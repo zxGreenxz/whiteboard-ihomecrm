@@ -307,7 +307,7 @@ const InvoiceListTable = ({
                       )}
 
                       {/* Thu tiền — ẩn khi đã thu đủ hoặc không có quyền */}
-                      {canRecordPayment && !isFullyPaid && !daThuVuot(invoice) && (
+                      {canRecordPayment && !isFullyPaid && !daThuVuot(invoice) && !refundableIds?.has(invoice.id) && (
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <Button

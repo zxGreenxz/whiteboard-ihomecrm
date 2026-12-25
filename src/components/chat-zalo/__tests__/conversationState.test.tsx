@@ -2,7 +2,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { PropsWithChildren } from 'react';
-import { conversationHasLabel, hasCrmLink, isTenantConversation, selectedZaloAccounts, zaloLabelKey } from '../conversationState';
+import { conversationHasLabel, countZaloLabels, filterConversations, hasCrmLink, isTenantConversation, selectedZaloAccounts, zaloLabelKey } from '../conversationState';
 import type { ZaloConversation, ZaloLabel } from '../types';
 import ThreadSearchBar from '../ThreadSearchBar';
 import BroadcastDialog from '../BroadcastDialog';
@@ -43,6 +43,47 @@ it('the same numeric label on two accounts does not match the other account', ()
   expect(conversationHasLabel(conv('B', 'account-b'), zaloLabelKey(labels[0]!))).toBe(false);
 });
 
+it('danh bạ có cả người đã nhắn và chưa nhắn, thẻ thêm cả nhóm cùng nick, tòa không tự cấp quyền CRM', () => {
+  const tenant = { ...conv('A', 'account-a'), name: 'Đông - 103 - Tòa Mẫu', workBuilding: 'Tòa Mẫu', peerName: 'Tên gốc' };
+  const rows = [
+    tenant,
+    { ...conv('B', 'account-a'), hasMessages: true, labelIds: [7, 7] },
+    { ...conv('C', 'account-a'), isGroup: true },
+    conv('D', 'account-b'),
+  ];
+  const ids = (...params: Parameters<typeof filterConversations>) => filterConversations(...params).map(c => c.id);
+  const key = zaloLabelKey(labels[0]!);
+  expect(ids(rows, 'all', '', null)).toEqual(['B', 'C']);
+  expect(ids(rows, 'contacts', '', null)).toEqual(['A', 'B', 'D']);
+  expect(ids(rows, 'all', '', key)).toEqual(['A', 'B', 'C']);
+  expect(ids(rows, 'tenant', '', null)).toEqual(['A']);
+  expect(hasCrmLink(tenant)).toBe(false);
+  expect(ids(rows, 'all', 'toa mau 103 dong', key)).toEqual(['A']);
+  expect(ids(rows, 'all', 'ten goc', null)).toEqual(['A']);
+  expect(countZaloLabels([...labels, { ...labels[0]!, labelId: 9 }], rows).map(x => x.conversationCount)).toEqual([3, 1, 0]);
+});
+
+it('mở thêm liên hệ cuối danh bạ và hiển thị số đếm theo thẻ', () => {
+  const rows = Array.from({ length: 101 }, (_, i) => conv(String(i), 'account-a'));
+  const onSelect = vi.fn();
+  render(<ConversationList conversations={rows} totalCount={105} activeId="" filter="contacts" search=""
+    labels={countZaloLabels(labels, rows)} onSelectLabel={vi.fn()} automationActive={0} onFilter={vi.fn()} onSearch={vi.fn()} onSelect={onSelect} />);
+  expect(screen.getByText('101/105')).toBeTruthy();
+  expect(screen.getByText('101')).toBeTruthy();
+  expect(screen.queryByText('Khách 100')).toBeNull();
+  fireEvent.click(screen.getByText(/Xem thêm/));
+  fireEvent.click(screen.getByText('Khách 100'));
+  expect(onSelect).toHaveBeenCalledWith('100');
+});
+
+it('mở được danh bạ khi nick có toàn liên hệ chưa nhắn', () => {
+  const onFilter = vi.fn();
+  render(<ConversationList conversations={[]} totalCount={5} activeId="" filter="all" search=""
+    automationActive={0} onFilter={onFilter} onSearch={vi.fn()} onSelect={vi.fn()} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Xem danh bạ' }));
+  expect(onFilter).toHaveBeenCalledWith('contacts');
+});
+
 it('broadcast filters and select-all retain only the account owning the selected label', async () => {
   const send = vi.fn().mockResolvedValue(1);
   popover.modal.length = 0;
@@ -51,6 +92,7 @@ it('broadcast filters and select-all retain only the account owning the selected
   expect(popover.modal.every((m) => m === true)).toBe(true);
   expect(screen.getByTitle('Sale A')).toBeTruthy();
   expect(screen.getByTitle('Sale B')).toBeTruthy();
+  fireEvent.change(screen.getByPlaceholderText('Tìm hội thoại…'), { target: { value: 'Không trùng' } });
   fireEvent.click(screen.getByRole('button', { name: 'Phân loại' }));
   fireEvent.click(screen.getByRole('button', { name: /Sale A/ }));
   expect(screen.queryByRole('button', { name: /Khách B/ })).toBeNull();

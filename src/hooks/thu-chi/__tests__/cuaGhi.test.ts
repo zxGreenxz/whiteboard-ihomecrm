@@ -171,6 +171,15 @@ describe('useThuChiChiNhieu', () => {
     await expect(chi()({ ...vars, voucherIds: Array.from({ length: 61 }, (_, index) => `x${index}`) })).rejects.toThrow('Mỗi lần chi tối đa 60 phiếu');
     expect(gui('thu_chi_chi_nhieu_v1')).toEqual([]); expect(pendingKeys()).toEqual([]);
   });
+  it('phiên bản từng phiếu đi kèm theo đúng phiếu; chọn thứ tự khác mà bấm lại thì vẫn là cùng một nội dung', async () => {
+    const ban = (id: string, so: number) => ({ voucherId: id, expectedApprovalVersion: so, expectedPostingVersion: 1 });
+    io.server.failNext('thu_chi_chi_nhieu_v1', 'rpc', 'drop-after');
+    await expect(chi()({ ...vars, expectedVersions: [ban('v2', 3), ban('v1', 1)] })).rejects.toMatchObject({ outcome: 'unknown' });
+    await expect(chi()({ ...vars, voucherIds: ['v1', 'v2'], expectedVersions: [ban('v1', 1), ban('v2', 3)] })).resolves.toMatchObject({ count: 2 });
+    const [dau, sau] = gui('thu_chi_chi_nhieu_v1');
+    expect(dau.expectedVersions).toEqual([ban('v1', 1), ban('v2', 3)]);
+    expect(sau).toEqual(dau);
+  });
   it('mất phản hồi, bấm lại đúng các phiếu đó (thứ tự chọn khác): gửi lại đúng mã, nhận kết quả cũ, không chi lần hai', async () => {
     io.server.failNext('thu_chi_chi_nhieu_v1', 'rpc', 'drop-after');
     await expect(chi()(vars)).rejects.toMatchObject({ outcome: 'unknown' });

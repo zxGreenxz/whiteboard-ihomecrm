@@ -1,11 +1,12 @@
 import { lazy, Suspense, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
-  ArrowLeft, Building2, CalendarDays, ChevronRight, DoorOpen, FileText, Home,
+  ArrowLeft, Building2, CalendarDays, ChevronRight, DoorOpen, FileText, History as HistoryIcon, Home,
   Map as MapIcon, Package, Pencil, Receipt, Users, type LucideIcon,
 } from "lucide-react";
 import { QueryRegion, type RegionQuery } from "@/components/errors/QueryRegion";
 import { LoadingState } from "@/components/loading/LoadingState";
+import { RoomAssetHandovers } from "@/components/assets/AssetHandoverHistory";
 import { RoomTurnoverPanel } from "@/components/rooms/RoomTurnoverPanel";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useMyPermissions } from "@/hooks/useMyPermissions";
@@ -14,6 +15,7 @@ import type {
   RoomDetailContract, useRoomDetailContracts, useRoomDetailTenants,
   useRoomDetailAssets, useRoomDetailInvoices,
 } from "@/hooks/usePropertyDetailQueries";
+import { assetConditionLabel } from "@/lib/assetHandover";
 import { canUse } from "@/lib/permissionCheck";
 import { resolveRoomPrice } from "@/lib/roomPrice";
 import { getRoomDisplayStatus } from "@/lib/roomStatus";
@@ -49,8 +51,7 @@ const sections = [
 const statuses: Record<string, string> = {
   DRAFT: "Nháp", ACTIVE: "Hiệu lực", TRANSFERRED: "Đã nhượng", TERMINATED: "Đã thanh lý",
   EXPIRED: "Hết hạn", APPROVED: "Đã duyệt", PAID: "Đã thanh toán", PARTIAL_PAID: "Đã thu một phần",
-  OVERDUE: "Quá hạn", CANCELLED: "Đã huỷ", NEW: "Mới", GOOD: "Tốt", FAIR: "Bình thường",
-  POOR: "Kém", BROKEN: "Hỏng", DAMAGED: "Hỏng",
+  OVERDUE: "Quá hạn", CANCELLED: "Đã huỷ",
 };
 
 const date = (value: string | null) => value ? value.slice(0, 10).split("-").reverse().join("/") : "—";
@@ -63,8 +64,10 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
   </div>;
 }
 
-function Details({ value, title, icon: Icon, query, children }: {
+function Details({ value, title, icon: Icon, query, children, after }: {
   value: string; title: string; icon: LucideIcon; query: RegionQuery & { data: unknown[] | undefined }; children: ReactNode;
+  /** Thẻ có nguồn riêng ở dưới, vẫn hiện khi danh sách chính chưa tải được. */
+  after?: ReactNode;
 }) {
   const count = query.data?.length;
   return <TabsContent value={value} className="mbody">
@@ -79,6 +82,7 @@ function Details({ value, title, icon: Icon, query, children }: {
           : <div className="cd-clist">{children}</div>}
       </section>
     </QueryRegion>
+    {after}
   </TabsContent>;
 }
 
@@ -211,10 +215,13 @@ export default function RoomDetailMobilePage({
                 </Link>)}
               </Details>
 
-              <Details value="assets" title="Tài sản" icon={Package} query={assetsQuery}>
+              <Details value="assets" title="Tài sản" icon={Package} query={assetsQuery} after={<section className="cd-card">
+                <div className="cd-card-h"><h2 className="cd-card-t"><HistoryIcon size={17} />Lịch sử bàn giao</h2></div>
+                <RoomAssetHandovers roomId={room.id} />
+              </section>}>
                 {assetsQuery.data?.map(a => <div key={a.id} className="cd-citem">
                   <div className="cd-citem-h"><strong>{a.name}</strong><span className="rd-tag">× {a.quantity}</span></div>
-                  <p className="cd-citem-room">{[a.asset_code, a.condition && (statuses[a.condition] ?? a.condition)].filter(Boolean).join(" · ")}</p>
+                  <p className="cd-citem-room">{[a.asset_code, assetConditionLabel(a.condition)].filter(Boolean).join(" · ")}</p>
                   <p className="cd-citem-price">{money(a.value)}</p>
                 </div>)}
               </Details>

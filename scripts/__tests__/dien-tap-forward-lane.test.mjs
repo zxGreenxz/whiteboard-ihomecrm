@@ -8,8 +8,9 @@
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { PGlite } from "@electric-sql/pglite";
 
-import { publicInvoiceFixture, lifecycleFixture, workAIFixture, TOI_THIEU_FILE, chonFileForwardLane, doiChieuKyVong } from "../dien-tap-forward-lane.mjs";
+import { publicInvoiceFixture, lifecycleFixture, workAIFixture, zaloRoomFixture, TOI_THIEU_FILE, chonFileForwardLane, doiChieuKyVong } from "../dien-tap-forward-lane.mjs";
 
 const CUTOFF = "20260805120000";
 
@@ -100,6 +101,67 @@ describe("work AI scheduler on plain PostgreSQL", () => {
     expect(check(false, measured.replace("cron", "app_private")).dat).toBe(false);
     expect(check(false, "psql:<stdin>:332: ERROR:  function cron.schedule does not exist").dat).toBe(false);
     expect(check(true, "").dat).toBe(false);
+  });
+});
+
+describe("khôi phục điều kiện cho gợi ý phòng Zalo", () => {
+  const org = "20260813100000_zalo_khu_rieng_theo_cong_ty.sql";
+  const media = "20260813110000_zalo_gui_media_va_idempotency.sql";
+  const read = file => readFileSync(new URL("../../supabase/" + file, import.meta.url), "utf8").replaceAll("\r\n", "\n");
+  const ledger = JSON.parse(read("baseline/forward-lane-expectations.json")).expectations;
+  const source = read("migrations/" + media);
+  const stops = [org, media].map(ten => ({ ten, ok: false, stderr: "ERROR: " + ledger[ten].thongDiep }));
+  const sql = zaloRoomFixture(source, stops, ledger);
+
+  it("chỉ trích DDL gốc đã ghim và không dựng dữ liệu hoặc helper phân quyền", () => {
+    expect(zaloRoomFixture(source.replaceAll("\n", "\r\n"), stops, ledger)).toBe(sql);
+    expect(() => zaloRoomFixture(source + " ", stops, ledger)).toThrow(/nguồn/);
+    expect(sql.match(/ALTER TABLE /g)).toHaveLength(3);
+    expect(sql).toContain("ADD COLUMN IF NOT EXISTS marked_unread boolean NOT NULL DEFAULT false");
+    expect(sql).not.toMatch(/CREATE (?:OR REPLACE )?(?:FUNCTION|POLICY)|INSERT INTO|GRANT |client_dedup_key/i);
+  });
+
+  it("chặn khi thiếu, trùng, sai thứ tự, sai lỗi, chạy sạch bất ngờ hoặc nới sổ", () => {
+    for (const file of [org, media]) {
+      for (const bad of [
+        stops.filter(r => r.ten !== file),
+        [...stops, stops.find(r => r.ten === file)],
+        [...stops].reverse(),
+        stops.map(r => r.ten === file ? { ...r, ok: true } : r),
+        stops.map(r => r.ten === file ? { ...r, stderr: "ERROR: missing column" } : r),
+      ]) expect(() => zaloRoomFixture(source, bad, ledger)).toThrow(/điểm dừng/);
+      const changed = { ...ledger, [file]: { ...ledger[file], thongDiep: "ERROR" } };
+      expect(() => zaloRoomFixture(source, stops, changed)).toThrow(/điểm dừng/);
+    }
+    expect(() => zaloRoomFixture(source, stops, {})).toThrow(/điểm dừng/);
+    expect(() => zaloRoomFixture(source, stops, { ...ledger, [media]: { ...ledger[media], tu: "other.sql" } })).toThrow(/điểm dừng/);
+  });
+
+  it("kiểm catalog trước/sau, nhận voice, giữ CHECK và hoàn tác nếu lệch", { timeout: 30_000 }, async () => {
+    const db = new PGlite();
+    try {
+      await db.exec(`CREATE TABLE public.zalo_conversations(is_sale_partner boolean NOT NULL DEFAULT false);
+        CREATE TABLE public.zalo_messages(hidden_at timestamptz, msg_type text NOT NULL
+          CHECK (msg_type IN ('text','image','file','sticker','sys','video')));`);
+      const voice = "INSERT INTO public.zalo_messages(msg_type) VALUES ('voice')";
+      await expect(db.exec(voice)).rejects.toThrow(/zalo_messages_msg_type_check/);
+      for (const [mutation, error] of [
+        ["ALTER TABLE public.zalo_messages DROP CONSTRAINT zalo_messages_msg_type_check", /trước phục hồi/],
+        ["INSERT INTO public.zalo_conversations DEFAULT VALUES", /trước phục hồi/],
+        ["ALTER TABLE public.zalo_messages DROP COLUMN hidden_at", /sau phục hồi/],
+        ["ALTER TABLE public.zalo_conversations ALTER COLUMN is_sale_partner SET DEFAULT true", /sau phục hồi/],
+      ]) {
+        await expect(db.exec(sql.replace("BEGIN;", "BEGIN; " + mutation + ";"))).rejects.toThrow(error);
+        await db.exec("ROLLBACK");
+      }
+      await db.exec(sql);
+      await expect(db.exec(sql)).rejects.toThrow(/trước phục hồi/);
+      await db.exec("ROLLBACK");
+      await db.exec(voice);
+      await expect(db.exec(voice.replace("'voice'", "'unknown'"))).rejects.toThrow(/zalo_messages_msg_type_check/);
+      const { rows } = await db.query("INSERT INTO public.zalo_conversations DEFAULT VALUES RETURNING marked_unread");
+      expect(rows).toEqual([{ marked_unread: false }]);
+    } finally { await db.close(); }
   });
 });
 

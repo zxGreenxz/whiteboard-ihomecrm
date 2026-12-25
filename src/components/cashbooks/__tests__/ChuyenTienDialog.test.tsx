@@ -47,6 +47,16 @@ describe('hộp Chuyển tiền', () => {
     expect(h.goi).toEqual([]);
   });
 
+  it('số tiền vượt mức máy chủ nhận: báo đúng lý do tại ô, không gửi; đúng mức thì gửi', async () => {
+    hien(); nhap('1000000000000'); bam();
+    expect(await screen.findByText('Số tiền quá lớn. Kiểm tra lại số tiền.')).toBeTruthy();
+    expect(o('Số tiền').getAttribute('aria-invalid')).toBe('true');
+    expect(h.goi).toEqual([]);
+    go('Số tiền', '999999999999'); bam();
+    await waitFor(() => expect(dong).toHaveBeenCalledWith(false));
+    expect(daGui()[0]).toMatchObject({ amount: 999999999999 });
+  });
+
   it('bấm một lần gửi đúng một yêu cầu, báo xong rồi đóng', async () => {
     hien(); nhap(); go('Ghi chú', '  nộp tiền mặt  ');
     const nut = screen.getByRole('button', { name: 'Chuyển' });

@@ -49,6 +49,7 @@ Trên mỗi dòng: badge trạng thái (**Còn hạn** / **Sắp hết hạn** /
 - **Khách hàng**: ấn **Thêm khách hàng** để chọn khách, đánh dấu khách đại diện. Chưa có hồ sơ thì tạo mới trong bộ chọn khách (có ô **Đọc CCCD** để dán/kéo thả/chụp ảnh thẻ — xem [cách đọc CCCD](/03-quan-ly-van-hanh/cu-dan/)).
 - **Tiền thuê & Tiền cọc**: **Tiền thuê**, **Chu kỳ thanh toán**, **Ngày BĐ tính tiền** / **Đến ngày** (kỳ đầu), **Tiền cọc**, **Tiền cọc phải đóng (gộp vào hoá đơn)**, mục **Đã đặt cọc (khách đã đưa tiền mặt)** với nút **Thêm lần cọc** (mỗi lần: số tiền, sổ quỹ, ngày nhận). Phiếu cọc giữ chỗ cũ của phòng hiện màu xám (chỉ xem; phiếu chưa duyệt ghi "chưa duyệt (chưa tính)"). Khung **Lịch hỗ trợ tiền thuê** mặc định thu gọn ("Chưa có hỗ trợ") — bấm để mở khi cần giảm tiền thuê theo từng giai đoạn (tháng bắt đầu, mức hỗ trợ, người chịu **Toà chịu** / **Sale chịu**, nguồn khấu trừ).
 - **Tiền phí dịch vụ**: dịch vụ áp cho hợp đồng; bật **Dùng dịch vụ riêng cho HĐ** nếu khác mặc định của toà.
+- **Tài sản bàn giao**: chọn phòng là hiện sẵn đồ trong phòng. Sửa **Số lượng**, **Tình trạng**, **Ghi chú**, bỏ món không giao hoặc **Thêm món** còn thiếu; kèm **Ảnh hiện trạng** nếu cần. Lần trả phòng trước có món mất hoặc hư thì form nhắc ở trên. Để trống vẫn ký được. Ký xong, danh sách thành biên bản **Nhận phòng**, và số lượng, tình trạng trong kho của phòng đổi theo nếu bạn có quyền sửa tài sản; nếu ngày bắt đầu chưa tới thì ghi là **Theo hợp đồng, chưa nhận phòng**.
 - **Xem trước hoá đơn cọc + tháng đầu**: các dòng tự sinh (**Mô tả / Đơn giá / Thành tiền**), **Tạm tính**, **Giảm trừ**, **Tổng cộng**; sửa trực tiếp được trước khi lưu.
 
 ![Hộp thoại Tạo hợp đồng mới: Thông tin chung, Khách hàng, Tiền thuê & Tiền cọc](./images/buoc-02-form-tao.webp)
@@ -79,7 +80,7 @@ Trên mỗi dòng: badge trạng thái (**Còn hạn** / **Sắp hết hạn** /
 - **Nguồn giữ chỗ/cọc của khách**: chọn giữ chỗ đang hiệu lực khớp phòng và khách (cọc đã nhận được chuyển đúng sang hợp đồng, không ghi phiếu cọc lần nữa) hoặc **Không chuyển nguồn giữ chỗ**.
 - Nếu cọc còn thiếu: **Theo dõi nợ cọc, bổ sung sau** hoặc **Gộp cọc vào hoá đơn đầu để thu sau**; tích/bỏ **Tạo hoá đơn đầu theo kỳ tính tiền và dịch vụ đã lưu**.
 
-Ấn **Xác nhận đã ký và nhận phòng**. Xong, hộp báo "Đã ghi nhận ký và nhận phòng · (mã hợp đồng)" và cho **Tải hợp đồng đã ký**.
+Ấn **Xác nhận đã ký và nhận phòng**. Xong, hộp báo "Đã ghi nhận ký và nhận phòng · (mã hợp đồng)" và cho **Tải hợp đồng đã ký**. Danh sách tài sản trong nháp thành biên bản nhận phòng. Bản nháp không giữ ảnh hiện trạng: muốn kèm ảnh, vào chi tiết hợp đồng ấn **Lập lại biên bản nhận**.
 
 **Bước 9**: Theo dõi báo trả phòng và quyết toán:
 

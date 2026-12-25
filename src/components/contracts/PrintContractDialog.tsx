@@ -24,7 +24,10 @@ import {
 import { supabase } from "@/integrations/supabase/client";
 import { ContractTemplatePicker } from './ContractTemplatePicker';
 import { friendlyError } from '@/lib/friendlyError';
+import { useContractAssetHandovers } from '@/hooks/useAssetHandovers';
 import { useContractRentSupport } from '@/hooks/useContractRentSupport';
+import { assetLinesForPrint, receivedHandover } from '@/lib/assetHandover';
+import { QueryRegion } from '@/components/errors/QueryRegion';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { canUse } from '@/lib/permissionPages';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -39,6 +42,8 @@ const VEHICLE_TYPE_LABELS: Record<string, string> = {
   OTHER: "Khác",
 };
 
+const ASSETS_UNREAD = 'Chưa đọc được danh sách tài sản bàn giao nên chưa in. Bấm «Tải lại» rồi in lại.';
+
 interface PrintContractDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -52,6 +57,8 @@ export function PrintContractDialog({
 }: PrintContractDialogProps) {
   const needsSupport = contractDiscountFields(contract?.discounts).version === 2;
   const support = useContractRentSupport({ contractIds: contract ? [contract.id] : [], enabled: open && !!contract && needsSupport });
+  const assetHandovers = useContractAssetHandovers(contract?.id, open);
+  const printedAssets = assetLinesForPrint(receivedHandover(assetHandovers.data ?? [], contract?.room_id)?.lines ?? []);
   // For now we surface contract templates (lease_contract). Later this could
   // branch by action — termination/extension/transfer — but the dialog stays
   // simple and works off the contract type the user is most likely to print.
@@ -141,7 +148,11 @@ export function PrintContractDialog({
       if (needsSupport && (support.isPending || support.isError)) throw new Error('Chưa đọc được lịch hỗ trợ. Thử lại sau khi tải dữ liệu.');
       const row = support.data?.rows.find(row => row.contract_id === contract.id);
       if (needsSupport && !row?.schedule) throw new Error('Chưa xác minh được lịch hỗ trợ của hợp đồng.');
-      const data = buildContractTemplateData({ contract, vehicles, rentSupport: row?.schedule ?? undefined });
+      // Đang tải hoặc đang làm mới thì chờ xong; đọc hỏng thì dừng, không in thiếu tài sản mà không ai biết.
+      const handovers = assetHandovers.isSuccess && !assetHandovers.isFetching ? assetHandovers : await assetHandovers.refetch();
+      if (!handovers.isSuccess) throw new Error(ASSETS_UNREAD);
+      const assets = assetLinesForPrint(receivedHandover(handovers.data, contract.room_id)?.lines ?? []);
+      const data = buildContractTemplateData({ contract, vehicles, assets, rentSupport: row?.schedule ?? undefined });
       const blob = await renderContractDocx(selected.file_url, data);
       const contractCode = contract.contract_number ?? contract.id.slice(0, 8);
       const fileName = (prefix: string) => `${prefix}_${contractCode}`.replace(/[\\/:*?"<>|]+/g, "_");
@@ -195,7 +206,7 @@ export function PrintContractDialog({
       onOpenChange(false);
     } catch (err) {
       console.error("Render contract template failed", err);
-      const feedback = friendlyError(err, 'Không thể tạo file hợp đồng', { operation: 'in hợp đồng' });
+      const feedback = friendlyError(err, 'Không thể tạo file hợp đồng', { operation: 'in hợp đồng', rules: [{ message: ASSETS_UNREAD, description: ASSETS_UNREAD }] });
       toast.error(feedback.title, { description: feedback.description });
     } finally {
       setIsRendering(false);
@@ -226,6 +237,16 @@ export function PrintContractDialog({
           )}
 
           <ContractTemplatePicker templates={templates} selectedId={selectedId} onSelect={setSelectedId} isLoading={isLoading} />
+
+          {contract && (
+            <QueryRegion label="danh sách tài sản bàn giao" queries={[assetHandovers]} rows={1}>
+              <p className="text-sm text-muted-foreground">
+                {printedAssets.length > 0
+                  ? `Bản in có danh sách ${printedAssets.length} món tài sản bàn giao.`
+                  : "Hợp đồng chưa có danh sách tài sản bàn giao."}
+              </p>
+            </QueryRegion>
+          )}
 
           {canPrintResidence && (
             <div className="rounded-md border px-3 py-2.5 space-y-2">

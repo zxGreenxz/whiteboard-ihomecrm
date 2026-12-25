@@ -53,6 +53,7 @@ export const RESET_TABLES = [
   { tbl: 'contract_customers', predicate: `contract_id IN ${DEMO_CONTRACTS}`, restore: true },
   { tbl: 'deposits', predicate: `user_id IN ${DU} OR contract_id IN ${DEMO_CONTRACTS}`, restore: true },
   { tbl: 'vehicles', predicate: `user_id IN ${DU} OR contract_id IN ${DEMO_CONTRACTS}`, restore: true },
+  { tbl: 'asset_handovers', predicate: `user_id IN ${DU} OR contract_id IN ${DEMO_CONTRACTS}`, restore: true },
   { tbl: 'contracts', predicate: `user_id IN ${DU}`, restore: true },
   { tbl: 'ct01_declarations', predicate: `user_id IN ${DU}`, restore: true },
   { tbl: 'tenants', predicate: `user_id IN ${DU}`, restore: true },
@@ -72,7 +73,6 @@ export const RESET_TABLES = [
   { tbl: 'materials', predicate: `user_id IN ${DU}`, restore: true },
   { tbl: 'asset_movements', predicate: `user_id IN ${DU}`, restore: true },
   { tbl: 'asset_maintenance', predicate: `user_id IN ${DU}`, restore: true },
-  { tbl: 'asset_handovers', predicate: `user_id IN ${DU}`, restore: true },
   { tbl: 'assets', predicate: `user_id IN ${DU}`, restore: true },
   // ===== NHÂN SỰ / CẤU TRÚC =====
   { tbl: 'staff_assignments', predicate: `user_id IN ${DU} OR staff_id IN ${DU}`, restore: true },

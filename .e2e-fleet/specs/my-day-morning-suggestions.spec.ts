@@ -27,6 +27,9 @@ for (const width of [390, 1366]) {
         account: "Nick TEST",
         source_day: "2026-12-18",
         reason: "Khách cần phản hồi trong buổi sáng",
+        building_id: i === 1 ? "b1" : null,
+        room: i === 1 ? "101" : null,
+        source_kind: i === 1 ? "voice" : "text",
         state: "new",
         job: null as string | null,
       }),
@@ -40,7 +43,15 @@ for (const width of [390, 1366]) {
         owner: false,
         revision: 1,
         settings: { timeline: true, zalo: true, photos: true },
-        accounts: [{ id: "qa1", name: "Nick TEST", status: "connected", mine: true, manager: "m" }],
+        accounts: [
+          {
+            id: "qa1",
+            name: "Nick TEST",
+            status: "connected",
+            mine: true,
+            manager: "m",
+          },
+        ],
         buildings: [{ id: "b1", name: "Toà thử" }],
         people: [],
         reviews: [],
@@ -74,7 +85,9 @@ for (const width of [390, 1366]) {
       .fill(process.env.FLEET_EMAIL_QUANLY || actor.email);
     await page.getByRole("textbox", { name: "Mật khẩu" }).fill(actor.pass);
     await page.getByRole("button", { name: "Đăng nhập" }).click();
-    await page.waitForURL((u) => !u.pathname.startsWith("/login"), { timeout: 45000 });
+    await page.waitForURL((u) => !u.pathname.startsWith("/login"), {
+      timeout: 45000,
+    });
     await page.goto(base + "/my-day");
     const card = (name: string) => page.getByRole("article", { name, exact: true });
     const fits = () => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
@@ -83,7 +96,10 @@ for (const width of [390, 1366]) {
     await expect(page.getByRole("button", { name: "Tạo nhanh", exact: true })).toHaveCount(3);
     await expect(card("Giải đáp phí xe")).toHaveCount(0);
     expect(await fits()).toBe(true);
-    await test.info().attach("Gợi ý " + width, { body: await hand.screenshot(), contentType: "image/png" });
+    await test.info().attach("Gợi ý " + width, {
+      body: await hand.screenshot(),
+      contentType: "image/png",
+    });
     await hand.getByText("Xác nhận đã tạo").click();
     await hand.getByText("Quay lại").click();
     expect(seen).toEqual([]);
@@ -93,10 +109,12 @@ for (const width of [390, 1366]) {
     await expect(card("Giải đáp phí xe")).toBeVisible();
     expect(seen).toEqual(["confirmed/s0"]);
     const quick = card("Sửa đèn hành lang");
-    await quick.getByLabel("Chọn toà nếu có").selectOption("b1");
+    await expect(quick.getByText("Toà thử · Phòng 101")).toBeVisible();
+    await expect(quick.getByText(/Tin thoại ngày/)).toBeVisible();
+    await expect(quick.getByLabel("Chọn toà nếu có")).toHaveCount(0);
     await quick.getByText("Tạo nhanh", { exact: true }).click();
     await expect(quick).toHaveCount(0);
-    await page.getByRole("link", { name: /Gợi ý buổi sáng.*2 đang chờ/ }).click();
+    await page.getByRole("link", { name: /Gợi ý từ Zalo.*2 đang chờ/ }).click();
     await expect(page.getByText("Đã tự tạo · Kiểm tra van nước")).toBeVisible();
     await expect(page.getByText("Đã tạo nhanh · Sửa đèn hành lang")).toBeVisible();
     const ignored = card("Giải đáp phí xe");

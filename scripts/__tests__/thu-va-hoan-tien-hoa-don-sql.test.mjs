@@ -86,6 +86,26 @@ describe('huỷ lần thu', () => {
     expect([await daThu(hd), await n.soDu(SO_A) - truoc]).toEqual([0, 0]);
   });
 
+  it('câu báo trước khi huỷ nói đúng từng phần: hoá đơn nợ lại phần đã áp, tiền thừa của khách bị rút; huỷ xong đúng như câu báo', async () => {
+    const du = 250_000, hd = await hoaDon();
+    const cau = await cauThu(hd, TIEN + du, SO_A);
+    cau[0] = cau[0].replace("'REJECT'", "'CREDIT'");
+    const { collection_id: dot } = xong(await n.bam(GIU_A, cau));
+    const { ie } = await n.mot('SELECT voucher_id ie FROM public.invoice_payment_tenders WHERE collection_id=$1', [dot]);
+    const conThua = async () => Number((await n.mot('SELECT COALESCE(sum(remaining_amount),0) t FROM public.customer_credit_lots WHERE source_collection_id=$1', [dot])).t);
+    expect([await daThu(hd), await conThua()]).toEqual([TIEN, du]);
+    const cauBao = async (x) => xong(await n.bam(GIU_A, lenh.thaoTac(x)))[0].cancel.effects;
+    const effects = await cauBao(ie);
+    expect(effects.filter((c) => c.includes('1.250.000đ'))).toHaveLength(1); // chỉ câu trừ khỏi sổ
+    expect(effects.find((c) => c.startsWith('Hoá đơn nợ lại'))).toContain('1.000.000đ');
+    expect(effects.find((c) => c.includes('tiền thừa'))).toContain('250.000đ');
+    xong(await n.bam(GIU_A, lenh.huy(ie)));
+    expect([await daThu(hd), await conThua()]).toEqual([0, 0]);
+    // Lần thu vừa đủ thì không nhắc tiền thừa.
+    const vuaDu = await cauBao((await thu(await hoaDon())).ie);
+    expect([vuaDu.some((c) => c.includes('tiền thừa')), vuaDu.find((c) => c.startsWith('Hoá đơn nợ lại'))]).toEqual([false, 'Hoá đơn nợ lại 1.000.000đ.']);
+  });
+
   it('người thu gọi thẳng cửa hoàn tác của trang Thu tiền cũng được', async () => {
     const hd = await hoaDon(), t = await thu(hd);
     xong(await n.bam(GIU_A, cauDao(t.dot)));

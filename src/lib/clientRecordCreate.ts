@@ -25,7 +25,7 @@ import { hasUnconfirmedResponse } from './operationOutcome';
 export type ClientCreateTable =
   | 'customers'
   | 'rooms' | 'meters' | 'buildings' | 'vehicles' | 'areas'
-  | 'assets' | 'asset_handovers' | 'asset_movements' | 'asset_maintenance'
+  | 'assets' | 'asset_movements' | 'asset_maintenance'
   | 'services' | 'service_quotas'
   | 'material_purchases' | 'material_adjustments' | 'material_usages'
   | 'income_expense_templates';

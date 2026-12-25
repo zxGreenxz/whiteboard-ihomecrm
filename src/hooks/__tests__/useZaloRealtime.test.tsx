@@ -110,7 +110,7 @@ describe("useZaloRealtime", () => {
     const query = {
       select: vi.fn(() => query), eq: vi.fn(() => query), order: vi.fn(() => query),
       in: vi.fn(async (_column: string, ids: string[]) => ({ data: rows.filter(row => ids.includes(row.id)), error: null })),
-      range: vi.fn(async (start: number) => ({ data: start === 0 ? rows.slice(0, 2) : [], error: null })),
+      range: vi.fn(async (start: number) => ({ data: start === 0 ? rows.slice(0, 2) : [], count: 2, error: null })),
     };
     harness.from.mockReturnValue(query);
     const hint = { current: null };
@@ -148,6 +148,7 @@ describe("useZaloRealtime", () => {
     await vi.advanceTimersByTimeAsync(ZALO_REALTIME_DEBOUNCE_MS);
     expect(cached().map(row => row.id)).toEqual(["00001","00002"]);
     expect(keys()).toContainEqual([...QK.accounts, "org-a"]);
+    expect(keys()).toContainEqual([...QK.labels, "org-a"]);
     await vi.advanceTimersByTimeAsync(120_000);
     expect(query.range).toHaveBeenCalledTimes(2);
     unmount();

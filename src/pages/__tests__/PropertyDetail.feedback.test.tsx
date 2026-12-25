@@ -3,14 +3,15 @@ import {cleanup,fireEvent,render,screen} from '@testing-library/react';
 import {MemoryRouter,Route,Routes} from 'react-router-dom';
 import {afterEach,expect,it,vi} from 'vitest';
 import type {ReactNode} from 'react';
-const h=vi.hoisted(()=>({primaryError:null as unknown,relatedError:{code:'500',message:'raw SQL table'} as unknown}));
+const h=vi.hoisted(()=>({primaryError:null as unknown,relatedError:{code:'500',message:'raw SQL table'} as unknown,assets:undefined as unknown}));
 const query=(data:unknown,error:unknown)=>({data,error,isError:!!error,isLoading:false,status:error?'error':'success',fetchStatus:'idle',refetch:vi.fn()});
 vi.mock('@/components/layout/MainLayout',()=>({default:({title,subtitle,children}:{title:string;subtitle?:string;children:ReactNode})=><main><h1>{title}</h1><p>{subtitle}</p>{children}</main>}));
 vi.mock('@/hooks/useRooms',()=>({useRoom:()=>query({id:'r',name:'Private room',code:'Private code',status:'AVAILABLE',rent_price:3000000,deposit_amount:3000000},h.primaryError),useRooms:()=>query(h.relatedError?undefined:[],h.relatedError)}));
 vi.mock('@/hooks/useBuildings',()=>({useBuilding:()=>query({id:'b',name:'Private building',code:'Private code',status:'ACTIVE',type:'APARTMENT'},h.primaryError)}));
 vi.mock('@/hooks/useCustomers',()=>({useCustomer:()=>query({id:'c',full_name:'Private customer'},h.primaryError)}));
 vi.mock('@/hooks/useVehicles',()=>({useVehicles:()=>query(undefined,h.relatedError)}));
-vi.mock('@/hooks/usePropertyDetailQueries',()=>({useRoomDetailContracts:()=>query(undefined,h.relatedError),useRoomDetailTenants:()=>query(undefined,h.relatedError),useRoomDetailInvoices:()=>query(undefined,h.relatedError),useRoomDetailAssets:()=>query(undefined,h.relatedError),useBuildingDetailContracts:()=>query(undefined,h.relatedError),useBuildingDetailInvoices:()=>query(undefined,h.relatedError)}));
+vi.mock('@/hooks/usePropertyDetailQueries',()=>({useRoomDetailContracts:()=>query(undefined,h.relatedError),useRoomDetailTenants:()=>query(undefined,h.relatedError),useRoomDetailInvoices:()=>query(undefined,h.relatedError),useRoomDetailAssets:()=>query(h.assets,h.relatedError),useBuildingDetailContracts:()=>query(undefined,h.relatedError),useBuildingDetailInvoices:()=>query(undefined,h.relatedError)}));
+vi.mock('@/hooks/useAssetHandovers',()=>({HANDOVER_HISTORY_LIMIT:100,useRoomAssetHandovers:()=>query(undefined,h.relatedError),useVoidAssetHandover:()=>({mutate:vi.fn(),isPending:false})}));
 vi.mock('@/hooks/useCustomerDetailContracts',()=>({useCustomerDetailContracts:()=>query(undefined,h.relatedError)}));
 vi.mock('@/hooks/use-mobile',()=>({usePhoneViewport:()=>false}));
 vi.mock('@/components/rooms/EditRoomDialog',()=>({EditRoomDialog:()=>null}));
@@ -21,7 +22,7 @@ vi.mock('@/components/deposits/RoomReservationPanel',()=>({RoomReservationPanel:
 import Room from '../rooms/RoomDetailPage';
 import Building from '../buildings/BuildingDetailPage';
 import Customer from '../customers/CustomerDetailPage';
-afterEach(()=>{cleanup();h.primaryError=null;h.relatedError={code:'500',message:'raw SQL table'};});
+afterEach(()=>{cleanup();h.primaryError=null;h.relatedError={code:'500',message:'raw SQL table'};h.assets=undefined;});
 function open(element:ReactNode){render(<MemoryRouter initialEntries={['/detail/id']}><Routes><Route path="/detail/:id" element={element}/></Routes></MemoryRouter>);}
 it.each([['room',<Room/>],['building',<Building/>],['customer',<Customer/>]])('hides cached %s identity after permission is revoked',(_name,element)=>{
  h.primaryError={code:'42501',message:'denied'};open(element);
@@ -33,6 +34,11 @@ it.each([['Khách hàng','khách hàng đang thuê phòng'],['Hợp đồng','h�
  fireEvent.mouseDown(trigger,{button:0,ctrlKey:false});
  expect(screen.getByText(`Chưa tải được ${label}.`)).toBeTruthy();expect(document.body.textContent).not.toContain('raw SQL');
  expect(document.body.textContent).not.toMatch(/Chưa có (hợp đồng|tài sản|hóa đơn)/);
+});
+it('hiện đúng chữ tình trạng của đồ trong phòng',()=>{
+ h.relatedError=null;h.assets=['NEW','GOOD','FAIR','POOR','BROKEN'].map(condition=>({id:condition,name:'Món '+condition,quantity:1,condition,value:0}));open(<Room/>);
+ fireEvent.mouseDown(screen.getByRole('tab',{name:/Tài sản/}),{button:0,ctrlKey:false});
+ for(const [condition,label] of [['NEW','Mới'],['GOOD','Tốt'],['FAIR','Khá'],['POOR','Kém'],['BROKEN','Hỏng']])expect(screen.getByRole('row',{name:new RegExp('Món '+condition)}).textContent).toContain(label);
 });
 it('blocks building statistics when the rooms source fails',()=>{
  open(<Building/>);expect(screen.getByText('Chưa tải được thống kê phòng của tòa nhà.')).toBeTruthy();

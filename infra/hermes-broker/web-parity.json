@@ -520,12 +520,17 @@
         {
           "path": "src/hooks/useZaloChat.ts",
           "region": "zalo-conversations",
-          "sha256": "dc76b1fd01d084e6e90ecfce69b44dd7d0a651273ac6b17eb9b5faa833e9112f"
+          "sha256": "1dd3f6a2973b7002a5df27e8aef07cbc85ecb4cdc640ee413687de29302e301c"
         },
         {
           "path": "src/pages/chat-zalo/ChatZaloPage.tsx",
           "region": "zalo-conversations",
-          "sha256": "bb35dbdb62e7cc58080ba93a27980d14fe8f1507c22bb2bdea652236b6cc2bb0"
+          "sha256": "5c5df8a8642f6890af85697cc7c6fabc16221409692fe329593fa59e0aefd858"
+        },
+        {
+          "path": "src/components/chat-zalo/conversationState.ts",
+          "region": "zalo-conversations",
+          "sha256": "62a48762c0fd8a373cda4f7abcbedf175131d6730289f28c05b9e65b5a71ba3e"
         }
       ],
       "hermes": [
@@ -541,7 +546,7 @@
           "contains": "crm.zalo_conversations"
         }
       ],
-      "notes": "Web hiện nhóm của nick đang xem kể cả khi chưa có tin. Liên hệ cá nhân chưa có tin hiện trong Danh bạ hoặc khi tìm kiếm, lọc nhãn. Web tìm cả tên phòng, không bỏ dấu; Hermes hiện mọi hội thoại, bỏ dấu, không tìm tên phòng."
+      "notes": "Web giữ nhóm trong hộp thư và hiện mọi liên hệ thuộc các nick đang xem ở Danh bạ. Nhãn lọc theo nick, gồm cả nhóm và người chưa nhắn tin. Web và Hermes cùng tìm bỏ dấu theo tên Zalo. Web tìm thêm tên gợi nhớ, phòng, tòa. Hermes vẫn hiện mọi hội thoại và giữ phạm vi dữ liệu cũ, không đọc hai trường nội bộ mới."
     },
     {
       "id": "pnl-pending",
@@ -1546,7 +1551,7 @@
           "contains": "crm.cashbook_daily_v1"
         }
       ],
-      "notes": "Dòng tiền năm dùng cashbook_cash_flow_v1 ở mục cash-flow-external-report. Sổ quỹ ngày vẫn giữ bút toán bàn giao, sổ ảo và hoàn tác để đối chiếu số dư. CRM có thêm cashbook_opening_balance_v2 và cashflow_by_day_v2 nhưng chưa màn web nào dùng; Hermes giữ bản đầu như trang cũ, nên canh thân hai hàm này thay cho canh lời gọi của web."
+      "notes": "Dòng tiền năm dùng cashbook_cash_flow_v1 ở mục cash-flow-external-report. Sổ quỹ ngày vẫn giữ bút toán bàn giao, sổ ảo và hoàn tác để đối chiếu số dư. CRM có thêm cashbook_opening_balance_v2 và cashflow_by_day_v2 nhưng chưa màn web nào dùng; Hermes giữ bản đầu như trang cũ, nên canh thân hai hàm này thay cho canh lời gọi của web. Từ 20261225115007 báo cáo chỉ cộng sổ người hỏi được xem số dư (giữ sổ, chủ công ty, quản trị)."
     },
     {
       "id": "cash-flow-external-report",
@@ -1630,7 +1635,7 @@
     {
       "id": "cashbook-closings",
       "kind": "rpc",
-      "description": "Chốt sổ quỹ (crm_read_report report=cashbook_closings): Hermes gọi cùng list_cashbook_closings_v1 như useCashbookClosings và đọc hai mảng pending/closures theo tên khoá của PendingClosure/ConfirmedClosure, nhưng chỉ giữ sổ người hỏi nhìn thấy (chặt hơn web).",
+      "description": "Chốt sổ quỹ (crm_read_report report=cashbook_closings): Hermes gọi cùng list_cashbook_closings_v1 như useCashbookClosings và đọc hai mảng pending/closures theo tên khoá của PendingClosure/ConfirmedClosure, thêm một lớp chỉ lấy sổ người hỏi mở được. Từ 20261225115007 số đếm và chênh lệch chỉ dành cho người giữ sổ, chủ công ty, quản trị, và hai bên của lần chốt; web và Hermes cùng luật vì cùng hàm.",
       "rpc": [
         "list_cashbook_closings_v1"
       ],

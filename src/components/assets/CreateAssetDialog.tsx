@@ -24,7 +24,7 @@ import {recordWriteMessage} from "@/lib/recordWriteOutcome";
 const assetSchema = z.object({
   code: z.string().optional(),
   name: z.string().min(1, "Tên tài sản là bắt buộc"),
-  category_id: z.string().min(1, "Phải chọn loại tài sản"),
+  category_id: z.string(),
   supplier_id: z.string().optional(),
   quantity: z.number().min(1, "Số lượng phải >= 1"),
   condition: z.enum(["NEW", "GOOD", "FAIR", "POOR", "BROKEN"]),
@@ -79,6 +79,7 @@ export function CreateAssetDialog({ open, onOpenChange }: CreateAssetDialogProps
   const onSubmit = async (data: AssetFormValues) => {
     if (sourceBlocked) return;
     form.clearErrors("root.server");
+    // Bỏ trống loại là hợp lệ.
     const message = assetChoiceError(data, { categories, suppliers, buildings, rooms });
     if (message) {
       form.setError("root.server", { type: "validate", message });
@@ -91,7 +92,7 @@ export function CreateAssetDialog({ open, onOpenChange }: CreateAssetDialogProps
       await createAsset.mutateAsync({
         name: data.name,
         code: data.code || null,
-        category_id: data.category_id,
+        category_id: data.category_id || null,
         supplier_id: data.supplier_id || null,
         quantity: data.quantity,
         condition: data.condition,
@@ -133,7 +134,7 @@ export function CreateAssetDialog({ open, onOpenChange }: CreateAssetDialogProps
               </div>
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <FormField control={form.control} name="category_id" render={({ field }) => (
-                  <FormItem><FormLabel>Loại tài sản *</FormLabel><Select onValueChange={field.onChange} value={field.value}><FormControl><SelectTrigger><SelectValue placeholder="Chọn loại" /></SelectTrigger></FormControl><SelectContent>{categories.map((cat) => (<SelectItem key={cat.id} value={cat.id}>{cat.name}</SelectItem>))}</SelectContent></Select><FormMessage /></FormItem>
+                  <FormItem><FormLabel>Loại tài sản</FormLabel><Select onValueChange={value => field.onChange(value === '__none__' ? '' : value)} value={field.value || '__none__'}><FormControl><SelectTrigger><SelectValue placeholder="Chọn loại" /></SelectTrigger></FormControl><SelectContent><SelectItem value="__none__">Không chọn</SelectItem>{categories.map((cat) => (<SelectItem key={cat.id} value={cat.id}>{cat.name}</SelectItem>))}</SelectContent></Select><FormMessage /></FormItem>
                 )} />
                 <FormField control={form.control} name="supplier_id" render={({ field }) => (
                   <FormItem>

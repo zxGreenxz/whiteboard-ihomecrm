@@ -105,13 +105,11 @@ const CONTRACT_SELECT = `
 // Requirements: 2.11, 2.13, 3.1
 //
 // opts.statuses (optional, backward-compatible): lọc status server-side bằng
-// .in('status', ...) — các dialog chỉ cần HĐ ACTIVE (GenerateInvoiceDialog,
-// AssetHandoverDialog) nên truyền { statuses: ['ACTIVE'] } để không kéo cả
-// bảng. Không truyền → giữ nguyên hành vi cũ (fetch tất cả).
+// .in('status', ...) — hộp chỉ cần HĐ ACTIVE (GenerateInvoiceDialog)
+// nên truyền { statuses: ['ACTIVE'] } để không kéo cả bảng. Không truyền → giữ nguyên hành vi cũ (fetch tất cả).
 // =============================================
 
-// Select rút gọn cho 2 dialog consumer duy nhất (GenerateInvoiceDialog +
-// AssetHandoverDialog): đúng cột dialog đọc, bỏ full-PII khách (CMND/STK/
+// Select rút gọn cho GenerateInvoiceDialog: đúng cột hộp đọc, bỏ full-PII khách (CMND/STK/
 // địa chỉ…) của CONTRACT_SELECT. Cần thêm cột → dùng useContract(id) (select đủ).
 const CONTRACT_DIALOG_SELECT = `
   id, status, room_id, rent_price, contract_number, discounts,
@@ -587,6 +585,10 @@ export const useCreateContract = () => {
       // Hợp đồng mới đầu tiên của phòng có thể vừa tự nối với hồ sơ trả phòng trước hạn (trigger máy chủ).
       queryClient.invalidateQueries({ queryKey: ["contract-exit-early-terms"] });
       queryClient.invalidateQueries({ queryKey: ["sale-room-inventory"] });
+      // Hợp đồng kèm tài sản thì máy chủ ghi luôn biên bản và có thể thêm, sửa món trong kho của phòng.
+      if (request?.payload?.assets !== undefined) {
+        for (const key of ["asset-handovers", "assets", "room-detail-assets"]) queryClient.invalidateQueries({ queryKey: [key] });
+      }
       markLocalWrite([
         "contracts",
         "rooms",

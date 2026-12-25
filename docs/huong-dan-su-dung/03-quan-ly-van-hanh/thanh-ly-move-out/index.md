@@ -40,6 +40,7 @@ Sau khi lưu: trang chi tiết hiện dải **Khách dự kiến trả phòng: d
 - **Ngày khách thực tế trả phòng \*** (mặc định hôm nay).
 - **Loại thanh lý \***: **Hết hạn hợp đồng**, **Trả phòng trước hạn** hoặc **Bỏ cọc** (bỏ cọc xem trang [Khách bỏ cọc](/03-quan-ly-van-hanh/thanh-ly-forfeit/)). Chọn **Trả phòng trước hạn** thì hiện thêm ô **Trường hợp trả phòng trước hạn** — bắt buộc chọn một trong ba (xem mục **Trả phòng trước hạn: ba trường hợp** bên dưới).
 - **Nội dung thanh lý \*** — bắt buộc, dùng để đối chiếu và **in trên phiếu hoàn cọc**. Có thể bấm **Dùng nội dung mẫu** rồi bổ sung.
+- **Kiểm đồ khách trả**: danh sách đồ khách đã nhận, mỗi món chọn **Đủ**, **Hư** hoặc **Mất** (mặc định **Đủ**, nên hãy xem hết trước khi tiếp tục); ghi chú và kèm **Ảnh hiện trạng** nếu cần. Trả phòng xong, danh sách thành biên bản **Trả phòng**. Để trống vẫn thanh lý được.
 - Bước này **không hỏi chỉ số**: số điện cuối nhập một lần ở mục **Tiền điện** khi quyết toán, và mốc trả phòng tự lấy số đó.
 
 ![Hộp Thanh lý hợp đồng: Ngày khách thực tế trả phòng, Loại thanh lý chọn Trả phòng trước hạn, Nội dung thanh lý điền mẫu, ghi chú số điện cuối nhập khi quyết toán](./images/buoc-02-tra-phong.webp)
@@ -56,7 +57,7 @@ Với hồ sơ đã trả phòng, mở lại từ tab **Chờ quyết toán** (n
 - **THÔNG TIN HỢP ĐỒNG**: Mã HĐ, Khách hàng, Phòng, Ngày BĐ, Ngày KT, **Ngày trả phòng đã xác nhận** (chỉ đọc).
 - **CÔNG NỢ KHÁCH HÀNG**: hoá đơn chưa thanh toán (Mã HĐ, Kỳ, Tổng tiền, Đã TT, Còn lại) hoặc *Không có hoá đơn chưa thanh toán*.
 - **HOÀN CỌC VÀ TIỀN THỪA**: **Tiền cọc hoàn trả** là số cọc hoàn cho khách theo thoả thuận, trước khấu trừ (mặc định bằng số nhỏ hơn giữa cọc **đã thu** và cọc theo HĐ, dòng dưới ghi "Cọc theo HĐ … · Đã thu …"; nhập quá số đã thu thì hệ thống chỉ hoàn tối đa số đã thu; nhập thấp hơn thì phần không hoàn thành dòng **Cọc giữ lại theo thoả thuận**, xem mục bên dưới) và **Tiền thừa của khách (credit) áp vào quyết toán** (mặc định 0; nếu khách có credit, ô ghi rõ số credit hiện có — phần không nhập vẫn treo trên hợp đồng).
-- **THU THÊM** (các khoản khách phải trả thêm): **Tiền phòng + Nước + PDV** theo khoảng **Ở từ → đến**, **Tiền điện** (số đầu → **Số cuối**), **Tiền vệ sinh** (mặc định 200.000 đ), và khoản tuỳ ý. Các khoản này vào **hoá đơn thanh lý riêng** (kỳ tháng trả phòng) và được khấu trừ vào cọc — không sửa hoá đơn tiền phòng hằng tháng.
+- **THU THÊM** (các khoản khách phải trả thêm): **Tiền phòng + Nước + PDV** theo khoảng **Ở từ → đến**, **Tiền điện** (số đầu → **Số cuối**), **Tiền vệ sinh** (mặc định 200.000 đ), và khoản tuỳ ý. Món hư hoặc mất ở bước kiểm đồ có sẵn một dòng như **Đền hư: Tủ quần áo (1 cái)** với số tiền để trống: nhập số tiền thì mới tính, để trống thì bỏ qua. Các khoản này vào **hoá đơn thanh lý riêng** (kỳ tháng trả phòng) và được khấu trừ vào cọc — không sửa hoá đơn tiền phòng hằng tháng.
 - **HOÀN LẠI KHÁCH**: **Tiền phòng ngày không ở** theo khoảng **Không ở từ → đến** và khoản hoàn tuỳ ý. Phần này **giảm lợi nhuận** (khác hoàn cọc là tiền giữ hộ); nếu khách còn nợ, nó được cấn thẳng vào công nợ trước.
 - **TỔNG HỢP**: Tổng công nợ, **Cọc đem ra quyết toán**, Tiền phòng thừa, Hoàn lại khách, Tổng thu thêm, **Tổng khấu trừ (công nợ + thu thêm)** và ô kết quả **Chủ nhà trả lại khách** hoặc **Khách còn phải trả**.
 - **Ghi chú**.

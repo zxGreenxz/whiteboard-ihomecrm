@@ -32,7 +32,7 @@ import type { IncomeExpenseWithRelations } from '@/hooks/income-expenses/types';
 import { useSoMinhGiu } from '@/hooks/thu-chi/useSoMinhGiu';
 import { useCuaChi } from '@/hooks/thu-chi/useThuChiChi';
 import { useThuChiChiNhieu } from '@/hooks/thu-chi/useThuChiChiNhieu';
-import { usePhienBanLucMo } from '@/hooks/thu-chi/usePhienBanLucMo';
+import { usePhienBanCacPhieu, usePhienBanLucMo } from '@/hooks/thu-chi/usePhienBanLucMo';
 import { useThuChiNut } from '@/hooks/thu-chi/useThuChiNut';
 import { useAuth } from '@/hooks/useAuth';
 import { useClipboardImagePaste } from '@/hooks/useClipboardImagePaste';
@@ -423,6 +423,7 @@ function HopChi({ vouchers, onClose, onDone }: HopChiProps) {
 
   const hoi = useThuChiNut(useMemo(() => vouchers.map(phieu => phieu.id), [vouchers]));
   const { phienBan, chotLai } = usePhienBanLucMo(mot, hoi);
+  const cacPhienBan = usePhienBanCacPhieu(nhieu ? vouchers : KHONG_PHIEU, hoi);
   const { so, truyVan } = useSoMinhGiu(organizationId);
   const anh = useDeferredPostingEvidence(true);
   // Hoa hồng của nhân viên hưởng lương phải chọn cách trả: chi một phiếu thì hỏi ngay ở đây, chi nhiều thì tách phiếu đó ra.
@@ -539,7 +540,10 @@ function HopChi({ vouchers, onClose, onDone }: HopChiProps) {
           const lanChi = { organizationId, cashbookId, postedOn, evidenceIds: [], attachmentUrls };
           return mot
             ? chiMot.mutateAsync({ ...lanChi, voucherId: mot.id, ...phienBan })
-            : chiNhieu.mutateAsync({ ...lanChi, voucherIds: lam.map(item => item.phieu.id), expectedTotal: tong });
+            : chiNhieu.mutateAsync({
+              ...lanChi, voucherIds: lam.map(item => item.phieu.id), expectedTotal: tong,
+              expectedVersions: cacPhienBan.phienBan.filter(item => lam.some(({ phieu }) => phieu.id === item.voucherId)),
+            });
         });
       }
       onDone();
@@ -547,6 +551,7 @@ function HopChi({ vouchers, onClose, onDone }: HopChiProps) {
       // Máy đối chiếu thấy lần bấm trước đã ghi: hook đã báo, chỉ còn đóng hộp và làm mới.
       if (error instanceof FinancialAlreadyRecordedError) { onDone(); return; }
       chotLai();
+      cacPhienBan.chotLai();
       setLoiGui(ledgerAwareVoucherFailure(error, quaLuong ? 'chuyển hoa hồng sang trả qua lương' : laThu ? 'thu tiền' : 'chi phiếu'));
     } finally {
       dangBam.current = false;
@@ -570,7 +575,7 @@ function HopChi({ vouchers, onClose, onDone }: HopChiProps) {
               {dong.map(({ phieu, lyDo }) => (
                 <li key={phieu.id} className="space-y-0.5 px-3 py-2">
                   <div className={cn('flex justify-between gap-3', lyDo && 'text-muted-foreground line-through')}>
-                    <span className="min-w-0 truncate">{phieu.name || phieu.code}</span>
+                    <span className="min-w-0 truncate">{[phieu.code, phieu.name].filter(Boolean).join(' · ')}</span>
                     <span className="shrink-0 tabular-nums">{formatVND(phieu.total_amount)}</span>
                   </div>
                   {lyDo && <p className="text-xs text-amber-700">Không chi trong lượt này. {lyDo}</p>}
@@ -676,8 +681,9 @@ function HopChi({ vouchers, onClose, onDone }: HopChiProps) {
             </>
           )}
 
-          {loiGui && <p role="alert" className="text-sm text-destructive">{loiGui}</p>}
           <DialogFooter className={DIALOG_STICKY_FOOTER}>
+            {/* Nằm trong chân hộp: đặt phía trên thì màn hẹp bị chân hộp dính đáy che mất. */}
+            {loiGui && <p role="alert" className="basis-full text-sm text-destructive">{loiGui}</p>}
             <Button type="button" variant="outline" className="min-h-11 flex-1 sm:min-h-10 sm:flex-none" disabled={dangGui} onClick={onClose}>Đóng</Button>
             {/* Ảnh đang tải KHÔNG khoá nút: bấm thì hộp chờ ảnh xong rồi tự đi tiếp. */}
             <Button type="submit" className="min-h-11 flex-1 sm:min-h-10 sm:flex-none" disabled={ban || !sanSang}>

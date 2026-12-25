@@ -17,6 +17,8 @@ vi.mock('@/hooks/contracts/useContractExitEarlyTerms', () => ({
   useReverseContractExitSupport: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: { __superadmin: true } }) }));
+vi.mock('@/hooks/useAssetHandovers', async () => (await import('./assetHandoversFixture')).assetHandoverHooks);
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ data: null }) }));
 vi.mock('@/hooks/useMeters', () => ({ useMeters: () => meters }));
 vi.mock('@/hooks/useContractExitSettlementDrafts', () => ({
   useContractExitSettlementDraft: () => ({ data: null, isPending: false, isError: false, isSuccess: true, isFetching: false, isFetchedAfterMount: true, refetch: vi.fn() }),

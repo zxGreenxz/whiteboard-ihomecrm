@@ -2,8 +2,8 @@
 // /luu-tru — lưu trữ riêng trên nick, dạng đoạn chat: gõ chữ hoặc gửi tệp, máy nào cùng nick cũng thấy.
 // Bấm «Chia sẻ» trên một mục mới sinh ID + mật khẩu cho người khác nick (trang /xem-file).
 // =============================================================================
-import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent } from "react";
-import { Copy, Paperclip, Send, Share2, Trash2, X } from "lucide-react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
+import { Copy, Paperclip, Send, Share2, Trash2, UploadCloud, X } from "lucide-react";
 import { toast } from "sonner";
 import MainLayout from "@/components/layout/MainLayout";
 import { SkeletonBar } from "@/components/loading/LoadingState";
@@ -25,7 +25,93 @@ import { BoxContent } from "./BoxContent";
 const PAGE = 50;
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : "Chưa làm được. Vui lòng thử lại.");
 
-function Composer({ userId, onSent }: { userId: string; onSent(): void }) {
+function transferFiles(data: DataTransfer) {
+  // Ảnh chụp màn hình có thể nằm trong cả files và items. Chỉ lấy từ một nguồn.
+  if (data.files?.length) return Array.from(data.files);
+  return Array.from(data.items ?? [])
+    .filter((item) => item.kind === "file")
+    .map((item) => item.getAsFile())
+    .filter((file): file is File => file !== null);
+}
+
+interface BoxFileTransferProps {
+  area: RefObject<HTMLDivElement>;
+  addFiles: (files: File[]) => void;
+  busy: boolean;
+}
+
+function BoxFileTransfer({ area, addFiles, busy }: BoxFileTransferProps) {
+  const [dragging, setDragging] = useState(false);
+
+  useEffect(() => {
+    const box = area.current;
+    if (!box) return;
+
+    const paste = (event: ClipboardEvent) => {
+      if (busy || event.defaultPrevented || !event.clipboardData) return;
+      // Khi chưa chọn ô nhập, Chrome có thể gửi paste tới chữ đang được chọn ở bất kỳ đâu trên trang.
+      const target = event.target;
+      if (box.closest('[aria-hidden="true"], [inert]')) return;
+      if (target instanceof Element && !box.contains(target) &&
+          target.closest('input, textarea, [contenteditable], [role="textbox"], [role="dialog"], [role="alertdialog"]')) return;
+      const files = transferFiles(event.clipboardData);
+      if (!files.length) return;
+      event.preventDefault();
+      addFiles(files);
+    };
+
+    const dragOver = (event: DragEvent) => {
+      if (!event.dataTransfer?.types.includes("Files")) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = busy ? "none" : "copy";
+      setDragging(!busy);
+    };
+    const dragLeave = (event: DragEvent) => {
+      if (event.relatedTarget instanceof Node && box.contains(event.relatedTarget)) return;
+      setDragging(false);
+    };
+    const drop = (event: DragEvent) => {
+      setDragging(false);
+      const data = event.dataTransfer;
+      if (!data || (!data.types?.includes("Files") && !data.files?.length)) return;
+      event.preventDefault();
+      if (!busy) addFiles(transferFiles(data));
+    };
+
+    document.addEventListener("paste", paste);
+    box.addEventListener("dragenter", dragOver);
+    box.addEventListener("dragover", dragOver);
+    box.addEventListener("dragleave", dragLeave);
+    box.addEventListener("drop", drop);
+    return () => {
+      document.removeEventListener("paste", paste);
+      box.removeEventListener("dragenter", dragOver);
+      box.removeEventListener("dragover", dragOver);
+      box.removeEventListener("dragleave", dragLeave);
+      box.removeEventListener("drop", drop);
+    };
+  }, [area, addFiles, busy]);
+
+  if (!dragging || busy) return null;
+  return (
+    <div role="status" className="pointer-events-none absolute inset-3 z-10 flex flex-col items-center justify-center gap-2 rounded-xl border-2 border-dashed border-primary bg-background/90 font-medium text-primary">
+      <UploadCloud className="h-9 w-9" aria-hidden="true" />
+      Thả tệp hoặc ảnh vào đây để đính kèm
+    </div>
+  );
+}
+
+function DraftImage({ file }: { file: File }) {
+  const [url, setUrl] = useState<string>();
+  useEffect(() => {
+    const preview = URL.createObjectURL(file);
+    setUrl(preview);
+    return () => URL.revokeObjectURL(preview);
+  }, [file]);
+  return <img src={url} alt="" onError={(event) => { event.currentTarget.hidden = true; }} className="h-8 w-8 shrink-0 rounded-full object-cover" />;
+}
+
+function Composer({ userId, area, onSent }: { userId: string; area: RefObject<HTMLDivElement>; onSent(): void }) {
   const [text, setText] = useState("");
   const [files, setFiles] = useState<DraftFile[]>([]);
   const [progress, setProgress] = useState(0);
@@ -33,16 +119,13 @@ function Composer({ userId, onSent }: { userId: string; onSent(): void }) {
   const picker = useRef<HTMLInputElement>(null);
   const send = useSendBoxItem();
 
-  const addFiles = (picked: File[]) => {
+  const addFiles = useCallback((picked: File[]) => {
     const fit = picked.filter((file) => file.size > 0 && file.size <= PERSONAL_BOX_MAX_BYTES);
     if (fit.length < picked.length) toast.error("Mỗi tệp tối đa 50 MB và không được rỗng.");
     if (files.length + fit.length > PERSONAL_BOX_MAX_FILES) toast.error(`Mỗi lần gửi tối đa ${PERSONAL_BOX_MAX_FILES} tệp.`);
-    setFiles([...files, ...fit.map((file) => ({ key: crypto.randomUUID(), file }))].slice(0, PERSONAL_BOX_MAX_FILES));
-  };
-  const paste = (event: ClipboardEvent) => {
-    const pasted = Array.from(event.clipboardData.files);
-    if (pasted.length && !send.isPending) { event.preventDefault(); addFiles(pasted); }
-  };
+    const added = fit.slice(0, PERSONAL_BOX_MAX_FILES).map((file) => ({ key: crypto.randomUUID(), file }));
+    if (added.length) setFiles((current) => [...current, ...added].slice(0, PERSONAL_BOX_MAX_FILES));
+  }, [files.length]);
   const submit = async (event?: FormEvent) => {
     event?.preventDefault();
     if (send.isPending || (!text.trim() && !files.length)) return;
@@ -59,12 +142,14 @@ function Composer({ userId, onSent }: { userId: string; onSent(): void }) {
 
   return (
     <form onSubmit={(event) => void submit(event)} className="shrink-0 border-t bg-background p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+      <BoxFileTransfer area={area} addFiles={addFiles} busy={send.isPending} />
       <div className="mx-auto max-w-3xl space-y-2">
         {files.length > 0 && (
-          <ul className="flex flex-wrap gap-2">
+          <ul aria-label="Tệp đính kèm" className="flex max-h-[30dvh] flex-wrap gap-2 overflow-y-auto">
             {files.map((draft) => (
               <li key={draft.key} className="flex max-w-full items-center gap-1 rounded-full bg-muted py-1 pl-3 pr-1 text-sm">
-                <span className="max-w-[200px] truncate">{draft.file.name}</span>
+                {draft.file.type.startsWith("image/") && <DraftImage file={draft.file} />}
+                <span className="max-w-[200px] truncate" title={draft.file.name}>{draft.file.name}</span>
                 <button type="button" aria-label={`Bỏ ${draft.file.name}`} disabled={send.isPending} className="flex h-7 w-7 items-center justify-center rounded-full hover:bg-background"
                   onClick={() => { setFiles(files.filter((row) => row.key !== draft.key)); void discardDraftFile(draft); }}>
                   <X className="h-4 w-4" aria-hidden="true" />
@@ -74,12 +159,12 @@ function Composer({ userId, onSent }: { userId: string; onSent(): void }) {
           </ul>
         )}
         <div className="flex items-end gap-2">
-          <input ref={picker} type="file" multiple hidden data-testid="box-file-input"
+          <input ref={picker} type="file" multiple hidden disabled={send.isPending} data-testid="box-file-input"
             onChange={(event) => { addFiles(Array.from(event.target.files ?? [])); event.target.value = ""; }} />
           <Button type="button" variant="outline" size="icon" className="h-11 w-11 shrink-0" aria-label="Chọn tệp" disabled={send.isPending} onClick={() => picker.current?.click()}>
             <Paperclip className="h-5 w-5" aria-hidden="true" />
           </Button>
-          <Textarea value={text} onChange={(event) => setText(event.target.value)} onPaste={paste} maxLength={PERSONAL_BOX_MAX_TEXT} rows={1} disabled={send.isPending}
+          <Textarea value={text} onChange={(event) => setText(event.target.value)} maxLength={PERSONAL_BOX_MAX_TEXT} rows={1} disabled={send.isPending}
             aria-label="Nội dung" placeholder="Nhập hoặc dán vào đây" className="max-h-40 min-h-[44px] flex-1 resize-none text-base"
             onKeyDown={(event) => {
               if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing || window.matchMedia("(pointer: coarse)").matches) return;
@@ -90,7 +175,9 @@ function Composer({ userId, onSent }: { userId: string; onSent(): void }) {
             <Send className="h-5 w-5" aria-hidden="true" />
           </Button>
         </div>
-        {send.isPending && <p role="status" className="text-xs text-muted-foreground">{files.length ? `Đang gửi tệp ${Math.min(progress + 1, files.length)}/${files.length}…` : "Đang gửi…"}</p>}
+        {send.isPending
+          ? <p role="status" className="text-xs text-muted-foreground">{files.length ? `Đang gửi tệp ${Math.min(progress + 1, files.length)}/${files.length}…` : "Đang gửi…"}</p>
+          : <p className="hidden text-center text-xs text-muted-foreground sm:block">Kéo thả hoặc nhấn Ctrl+V để đính kèm tệp và ảnh.</p>}
       </div>
     </form>
   );
@@ -128,6 +215,7 @@ export default function PersonalBoxPage() {
   const box = useBoxItems(user?.id, limit);
   const share = useShareBoxItem();
   const remove = useDeleteBoxItem();
+  const area = useRef<HTMLDivElement>(null);
   const end = useRef<HTMLDivElement>(null);
   const items = box.data?.items ?? [];
   const newestId = items.at(-1)?.id;
@@ -157,7 +245,7 @@ export default function PersonalBoxPage() {
 
   return (
     <MainLayout fullBleed>
-      <div className="flex h-full min-w-0 flex-col bg-muted/30">
+      <div ref={area} className="relative flex h-full min-w-0 flex-col bg-muted/30">
         <h1 className="hidden shrink-0 border-b bg-background px-4 py-3 text-base font-bold lg:block">Lưu trữ của tôi</h1>
         <div className="min-h-0 flex-1 overflow-y-auto px-3 py-4" data-testid="box-feed">
           <div className="mx-auto flex max-w-3xl flex-col gap-3">
@@ -191,7 +279,7 @@ export default function PersonalBoxPage() {
             <div ref={end} />
           </div>
         </div>
-        {user && !(box.isError && !box.data) && <Composer userId={user.id} onSent={() => end.current?.scrollIntoView({ block: "end" })} />}
+        {user && !(box.isError && !box.data) && <Composer key={user.id} userId={user.id} area={area} onSent={() => end.current?.scrollIntoView({ block: "end" })} />}
       </div>
       {sharingId && sharing && (
         <ShareDialog share={sharing} busy={share.isPending} onClose={() => setSharingId(null)}

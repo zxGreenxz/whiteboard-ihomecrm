@@ -1,5 +1,6 @@
 import { expect, it, vi } from 'vitest';
 import { syncAccountLabels } from '../lib/label-sync.js';
+import { refreshWorkZalo } from '../lib/work-zalo.js';
 
 function database(initial, failWrite = false) {
   const rows = [...initial];
@@ -41,6 +42,43 @@ function database(initial, failWrite = false) {
 }
 
 const run = (db, api) => syncAccountLabels(api, db, 'nick', 'owner', 'org');
+it('đổi nhãn ngay trên Zalo, cập nhật CRM bằng đúng dữ liệu trước RPC phòng', async () => {
+  const db = database([
+    { id:'1',thread_id:'1',thread_type:'user',label_ids:[9] },
+    { id:'2',thread_id:'2',thread_type:'user',label_ids:[8] },
+    { id:'3',thread_id:'3',thread_type:'group',label_ids:[] },
+  ]);
+  const api = {
+    getLabels:vi.fn(async () => ({ labelData:[{ id:8,text:'123QA',conversations:['1','g3'] }] })),
+    getAliasList:async () => ({ items:[{ userId:'1',alias:'An - 101 - 123QA' }] }),
+  };
+  db.rpc = vi.fn((_, params) => ({ abortSignal:async () => {
+    if (!params.p_rows) return { data:{ binding:'current' } };
+    expect(db.rows.map(r => r.label_ids)).toEqual([[8],[],[8]]);
+    expect(db.metadata).toMatchObject([{ label_id:8,name:'123QA' }]);
+    expect(params.p_rows).toMatchObject([{ label:8,thread:'1',building:'123QA',room:'101' }]);
+    return { data:{matched:1} };
+  } }));
+  const session = { api,ownerId:'owner',ownId:'7' };
+  await expect(refreshWorkZalo(db,'org','nick',session,()=>true)).resolves.toMatchObject({matched:1});
+  expect(api.getLabels).toHaveBeenCalledOnce();
+});
+
+it('mất phiên lúc xác minh khách ngoài danh bạ không ghi dữ liệu cho phiên mới', async () => {
+  const db = database([]);
+  let active = true;
+  const api = {
+    getLabels:async () => ({ labelData:[{id:8,text:'123QA',conversations:['1']}] }),
+    getUserInfo:async () => {
+      active = false;
+      return { changed_profiles:{ x:{userId:'1',displayName:'QA'} } };
+    },
+  };
+  await expect(syncAccountLabels(api,db,'nick','owner','org',{active:()=>active})).rejects.toThrow('stale_session');
+  expect(db.metadata).toEqual([]);
+  expect(db.rows).toEqual([]);
+});
+
 const getLabels = async () => ({ labelData: [
   { id: 8, text: 'Nhãn A', conversations: ['720', '1234567890123456789', 'g999', '720'] },
   { id: 9, text: 'Nhãn B', conversations: ['720'] },

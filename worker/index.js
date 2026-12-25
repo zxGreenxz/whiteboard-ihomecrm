@@ -27,7 +27,8 @@ import {
   sessions, loggingIn, orgCache,
 } from './lib/ctx.js';
 import { sessionKeyReady } from './lib/session-store.js';
-import { claimLease, heartbeatWithCheck, startLeaseHeartbeat, releaseLease, INSTANCE_ID } from './lib/lease.js';
+import { claimLease, heartbeatWithCheck, startLeaseHeartbeat, releaseLease, INSTANCE_ID, isLeaseActive } from './lib/lease.js';
+import { refreshWorkZalo } from './lib/work-zalo.js';
 import { startLoginQR, tryRelogin, shouldRelogin } from './lib/login.js';
 import { watchdogTick, WATCHDOG_MS } from './lib/watchdog.js';
 import { processJob, recoverInterruptedJobs } from './lib/queue.js';
@@ -225,6 +226,11 @@ async function main() {
   // — để nó chen vào tick gửi tin là làm chậm cả đường gửi thường.
   automationTimer = setInterval(() => {
     if (shuttingDown) return;
+    for (const [id, session] of sessions) {
+      const active = () => !shuttingDown && isLeaseActive() && sessions.get(id) === session;
+      void refreshWorkZalo(sb, orgCache.get(id), id, session, active)
+        .catch(() => log('Không đối chiếu được thẻ phòng Zalo, sẽ thử lại.'));
+    }
     tickTuDongHoa(ORG_FILTER).catch((e) => log('automation error', e?.message || e));
   }, AUTOMATION_MS);
 }

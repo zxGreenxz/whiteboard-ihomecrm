@@ -1,97 +1,83 @@
 ---
 title: "Loại tài sản"
-description: "Trạng thái màn Loại tài sản (và hai màn Lịch sử di chuyển, Lịch sử sửa chữa) trong Danh mục khác, và nơi loại tài sản thực sự được dùng."
+description: "Xem, tìm, thêm và sửa loại tài sản trong Danh mục khác; loại dùng để lọc và phân nhóm ở màn Tài sản."
 routes: ["/settings/categories/asset-types", "/settings/categories/asset-movements", "/settings/categories/asset-maintenance"]
 permissions: [{module: asset_types, action: view}, {module: assets, action: view}]
 viewport: desktop
 audience: [chu-nha, quan-ly-toa]
 captured:
-  date: "2026-10-07"
-  commit: "81c5a3cdf03740321061db919a40991c772bd4b4"
+  date: "2026-12-25"
+  commit: "8fde9e90c61b5ab258a9e45b67b3ce72c4a57232"
   account: demo.chunha
 status: published
 ---
 
 # Loại tài sản
 
-**Loại tài sản** dùng để gom các món tài sản/nội thất thành từng nhóm — ví dụ *Điện lạnh*, *Nội thất* — giúp lọc và đếm tài sản theo nhóm.
-
-Cần nắm ngay: màn **Loại tài sản** trong **Danh mục khác** hiện là **trang giữ chỗ** — chỉ hiện thông báo *"Tính năng đang phát triển"*, chưa có bảng hay nút thêm/sửa/xoá. Danh sách loại tài sản thực tế xuất hiện dưới dạng **ô chọn** ở màn [Tài sản](/03-quan-ly-van-hanh/tai-san/): ô lọc **Loại tài sản** đầu trang và trường **Loại tài sản \*** trong hộp thoại **Tạo tài sản mới** / **Chỉnh sửa tài sản**.
+**Loại tài sản** gom các món đồ thành từng nhóm, ví dụ *Điện lạnh*, *Nội thất*, để lọc và đếm tài sản theo nhóm ở màn [Tài sản](/03-quan-ly-van-hanh/tai-san/).
 
 ::: info Điều kiện tiên quyết
-- Mở màn **Loại tài sản** cần quyền `asset_types.view`. Hai màn **Lịch sử di chuyển** và **Lịch sử sửa chữa** cần quyền `assets.view`.
-- Muốn xem/dùng loại tài sản ở màn **Tài sản** cần quyền **Tài sản => Xem** (`assets.view`), thêm quyền tạo/sửa tài sản nếu muốn chọn loại khi khai báo.
+- Mở màn **Loại tài sản** cần quyền xem của cả **Loại tài sản** (`asset_types.view`) và **Tài sản** (`assets.view`).
+- Thêm hoặc sửa loại cần quyền tạo hoặc sửa tương ứng của cả hai trang đó. Thiếu một bên thì không thấy nút.
 :::
 
 ## Hướng dẫn từng bước
 
-**Bước 1**: Vào **Cài đặt hệ thống** => **Danh mục khác**. Nhóm **Tài sản** có năm thẻ: **Nhà cung cấp**, **Kho tài sản**, **Loại tài sản**, **Lịch sử di chuyển**, **Lịch sử sửa chữa**.
+**Bước 1**: Vào **Cài đặt hệ thống** => **Danh mục khác**, chọn nhóm **Tài sản**. Nhóm này có năm thẻ: **Nhà cung cấp**, **Kho tài sản**, **Loại tài sản**, **Lịch sử di chuyển**, **Lịch sử sửa chữa**.
 
-![Bước 1 - Trang Danh mục khác với nhóm Tài sản gồm năm thẻ](./images/buoc-01-danh-muc-tai-san.webp)
+![Bước 1 - Trang Danh mục khác, nhóm Tài sản gồm năm thẻ](./images/buoc-01-danh-muc-tai-san.webp)
 
-**Bước 2**: Chọn thẻ **Loại tài sản**. Màn hình có tiêu đề **Loại tài sản** ("Quản lý loại tài sản"), liên kết **Quay lại Danh mục khác** và khung *"Tính năng đang phát triển — Trang Loại tài sản sẽ sớm được hoàn thiện."* Chưa có thao tác nào khác tại đây.
+**Bước 2**: Chọn thẻ **Loại tài sản**. Danh sách hiện tên và mô tả từng loại, mỗi trang 20 loại. Gõ vào ô **Tìm theo tên, mô tả** để lọc, không cần gõ dấu.
 
-![Bước 2 - Màn Loại tài sản hiển thị Tính năng đang phát triển](./images/buoc-02-man-hinh.webp)
+![Bước 2 - Màn Loại tài sản với ô tìm và nút Thêm loại tài sản](./images/buoc-02-man-hinh.webp)
 
-**Bước 3**: Để xem các loại đang có, mở **Danh mục dữ liệu** => **Tài sản** rồi bấm ô lọc **Loại tài sản** ở đầu trang. Danh sách xổ xuống liệt kê các loại đã được khai trong hệ thống; chọn một loại để lọc bảng tài sản.
+**Bước 3**: Ấn **Thêm loại tài sản**, nhập **Tên loại tài sản** (bắt buộc) và **Mô tả** nếu cần, rồi ấn **Lưu**.
 
-**Bước 4**: Khi khai một tài sản mới, ở màn **Tài sản** ấn **Tạo tài sản**. Trong hộp thoại **Tạo tài sản mới**, trường **Loại tài sản \*** là bắt buộc (ô chọn hiện *"Chọn loại"*). Muốn đổi loại của một món đã khai, mở **Sửa** ở dòng tài sản đó, chọn lại **Loại tài sản** trong hộp thoại **Chỉnh sửa tài sản** rồi lưu — chỉ đổi loại của món đó, không đổi danh mục.
+**Bước 4**: Muốn đổi tên hoặc mô tả, ấn **Sửa** ở dòng của loại đó. Mọi tài sản đang thuộc loại sẽ hiện theo tên mới.
 
-::: warning Chưa thêm được loại mới trên giao diện
-Vì màn **Loại tài sản** chưa có nút thêm, danh sách loại chỉ gồm những loại đã có sẵn trong dữ liệu của công ty. Nếu ô chọn **Loại tài sản** trống, bạn chưa tạo được tài sản (trường bắt buộc) — hãy nhờ quản trị hệ thống bổ sung loại.
+**Bước 5**: Gán loại cho một món đồ ở màn **Tài sản**: chọn **Loại tài sản** trong hộp thoại **Tạo tài sản mới** hoặc **Chỉnh sửa tài sản**. Trường này không bắt buộc, để trống vẫn lưu được.
+
+::: warning Không xoá được loại trên giao diện
+Màn này chỉ thêm và sửa. Loại không còn dùng thì để nguyên, đừng đổi tên thành loại khác vì các món cũ sẽ đổi theo.
 :::
 
 ## Lịch sử di chuyển và Lịch sử sửa chữa
 
-Hai thẻ còn lại trong nhóm **Tài sản** cũng đang là trang giữ chỗ:
+Hai thẻ này mở thẳng tab cùng tên ở màn [Tài sản](/03-quan-ly-van-hanh/tai-san/). Đường dẫn cũ vẫn dùng được và tự chuyển sang tab mới.
 
-| Thẻ | Đường dẫn | Hiện trạng |
-| --- | --- | --- |
-| **Lịch sử di chuyển** | `/settings/categories/asset-movements` | Tiêu đề **Lịch sử di chuyển tài sản**, chỉ hiện *"Tính năng đang phát triển"*. |
-| **Lịch sử sửa chữa** | `/settings/categories/asset-maintenance` | Tiêu đề **Lịch sử sửa chữa tài sản**, chỉ hiện *"Tính năng đang phát triển"*. |
-
-**Bước 5**: Chọn thẻ **Lịch sử di chuyển** (hoặc **Lịch sử sửa chữa**) để xác nhận trạng thái hiện tại; ấn **Quay lại Danh mục khác** để trở về.
-
-![Bước 5 - Màn Lịch sử di chuyển tài sản hiển thị Tính năng đang phát triển](./images/buoc-05-lich-su-di-chuyen.webp)
-
-## Các tính năng khác trên màn hình
-
-| Vị trí trong hệ thống | Vai trò của Loại tài sản |
+| Thẻ | Mở tới |
 | --- | --- |
-| Ô lọc **Loại tài sản** (màn **Tài sản**) | Lọc bảng tài sản về đúng một loại. |
-| Trường **Loại tài sản \*** (hộp thoại **Tạo tài sản mới** / **Chỉnh sửa tài sản**) | Bắt buộc khi khai báo; quyết định món đồ thuộc nhóm nào. |
-| Liên kết **Quay lại Danh mục khác** (màn giữ chỗ) | Trở về trang **Danh mục khác**. |
+| **Lịch sử di chuyển** | `/assets?tab=movements` |
+| **Lịch sử sửa chữa** | `/assets?tab=maintenance` |
 
 ## Tình huống & lỗi thường gặp
 
 | Tình huống | Nguyên nhân & cách xử lý |
 | --- | --- |
-| Mở **Loại tài sản** chỉ thấy *"Tính năng đang phát triển"* | Đúng hiện trạng. Xem và dùng loại tài sản ở màn **Tài sản**. |
-| Ô chọn **Loại tài sản** ở màn Tài sản trống | Công ty chưa có loại nào, hoặc tài khoản chưa có quyền xem. Nhờ quản trị bổ sung loại / kiểm tra quyền nhóm **Tài sản & Kho**. |
-| Muốn đổi tên một loại | Chưa có thao tác trên giao diện; nhờ quản trị hệ thống. |
-| Gán nhầm loại cho một tài sản | Mở **Sửa** dòng tài sản đó => chọn lại **Loại tài sản** => lưu. |
-| Mở **Lịch sử di chuyển** / **Lịch sử sửa chữa** không thấy dữ liệu | Hai màn này đang là trang giữ chỗ, chưa hiển thị lịch sử. |
+| Không thấy nút **Thêm loại tài sản** hoặc **Sửa** | Tài khoản thiếu quyền tạo hoặc sửa ở trang **Loại tài sản** hoặc trang **Tài sản**. Nhờ quản trị kiểm tra ở [Phân quyền](/05-cai-dat/phan-quyen/). |
+| Màn hiện *"Cần quyền xem tài sản để đọc danh mục này."* | Tài khoản có quyền **Loại tài sản** nhưng chưa có quyền xem **Tài sản**. |
+| Ô chọn **Loại tài sản** ở màn Tài sản trống | Công ty chưa có loại nào. Thêm loại ở màn này, hoặc để trống ô đó. |
+| Gán nhầm loại cho một tài sản | Mở **Sửa** ở dòng tài sản đó, chọn lại **Loại tài sản** rồi lưu. |
 
 ## Thử trực tiếp trên sandbox
 
-<SandboxTry account="demo.chunha" app-path="/settings/categories/asset-types" app-label="Mở trang Loại tài sản" fixtures="Snapshot 07/10/2026: Loại tài sản, Lịch sử di chuyển và Lịch sử sửa chữa đều hiển thị Tính năng đang phát triển." view-only>
+<SandboxTry account="demo.chunha" app-path="/settings/categories/asset-types" app-label="Mở trang Loại tài sản" fixtures="Ảnh chụp 25/12/2026: DEMO chưa có loại tài sản nào." view-only>
 
 **Bài tập chỉ xem**
 
-1. Mở trang **Loại tài sản**, xác nhận thông báo **Tính năng đang phát triển**.
-2. Ấn **Quay lại Danh mục khác**, lần lượt mở **Lịch sử di chuyển** và **Lịch sử sửa chữa** để xác nhận cùng trạng thái.
-3. Sang màn **Tài sản**, mở ô lọc **Loại tài sản** để xem các loại đang có; không mở form tạo mới.
+1. Mở trang **Loại tài sản**, xem ô tìm và nút **Thêm loại tài sản**.
+2. Ấn **Danh mục** ở góc trên để trở về, rồi mở **Lịch sử di chuyển** và **Lịch sử sửa chữa**.
 
 **Kết quả mong đợi**
 
-- Ba màn giữ chỗ khớp mô tả; loại tài sản được xem qua màn **Tài sản**.
+- Hai thẻ lịch sử mở đúng tab ở màn **Tài sản**.
 - Không có dữ liệu DEMO nào bị tạo, sửa hoặc xoá.
 
 </SandboxTry>
 
 ## Quy trình liên quan
 
-- [Tài sản](/03-quan-ly-van-hanh/tai-san/) — nơi loại tài sản được dùng khi lọc và khai báo tài sản.
-- [Nhà cung cấp](/05-cai-dat/nha-cung-cap/) — danh mục nơi mua tài sản (mua *từ ai*), đi cùng loại tài sản (*là gì*).
+- [Tài sản](/03-quan-ly-van-hanh/tai-san/) — nơi loại tài sản được dùng khi lọc và khai báo.
+- [Nhà cung cấp](/05-cai-dat/nha-cung-cap/) — danh mục nơi mua tài sản.
 - [Kho (địa điểm lưu)](/05-cai-dat/kho-cai-dat/) — danh mục địa điểm cất tài sản.
 - [Phân quyền](/05-cai-dat/phan-quyen/) — cấp quyền nhóm **Tài sản & Kho**.

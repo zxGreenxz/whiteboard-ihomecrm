@@ -31,7 +31,11 @@ export default function WorkAIEntry() {
       >
         <Sparkles size={16} />
         <span className="flex-1">
-          {query.data ? "Gợi ý buổi sáng · " + query.data + " đang chờ" : "Gợi ý buổi sáng và đánh giá AI"}
+          {query.isError
+            ? "Chưa tải được số gợi ý Zalo · Mở để kiểm tra"
+            : query.data
+              ? "Gợi ý từ Zalo · " + query.data + " đang chờ"
+              : "Gợi ý từ Zalo và đánh giá AI"}
         </span>
         {!!query.data && <span className="text-xs">Xem tất cả</span>}
         <span aria-hidden="true">→</span>

@@ -7,7 +7,7 @@ import {financialReadNumber,financialReadRows} from '@/lib/financialReadValidati
 // xác nhận, kể cả khi chủ tổ chức mở khóa sổ sau đó; từng con số phải khớp
 // biên bản gốc trong máy.
 //
-// Dữ liệu lấy từ list_cashbook_closings_v1 (RPC đã lọc theo membership). RPC đó
+// Dữ liệu lấy từ list_cashbook_closings_v1 (chỉ trả sổ mình giữ và lần chốt mình là một bên; chủ công ty thấy hết). RPC đó
 // KHÔNG trả phiếu chênh lệch — confirm_cashbook_closing_v1 chỉ trả
 // difference_voucher_id một lần lúc ký rồi thôi, và bảng closures không có cột
 // neo. Nên phiếu lệch được dò lại theo đúng dấu vết hàm ghi ra:
@@ -169,7 +169,7 @@ export default function CashbookClosureRecord() {
     return (
       <div className="p-8 text-center">
         <p className="text-red-600">
-          Không tìm thấy biên bản chốt sổ #{closureId} — hoặc bạn không thuộc tổ chức giữ sổ này.
+          Không mở được biên bản chốt sổ #{closureId}. Chỉ người giữ sổ, hai bên đã ký và chủ công ty xem được biên bản.
         </p>
         <button
           onClick={() => navigate("/finance/cashbooks")}

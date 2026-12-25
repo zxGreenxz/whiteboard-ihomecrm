@@ -175,6 +175,18 @@ describe("buildCreateContractRpcArgs", () => {
     expect(payload.first_invoice?.due_date).toBe("2026-08-05");
   });
 
+  it("sends handover assets and photos only when the form has them", () => {
+    const plain = buildCreateContractRpcArgs(prepareContractCreateRequest(PAYLOAD, KEY)).p_payload;
+    expect(plain).not.toHaveProperty("assets");
+    expect(plain).not.toHaveProperty("asset_photos");
+
+    const assets = [{ asset_id: null, name: "Tủ lạnh", quantity: 1, unit: "cái", condition: "GOOD", note: "" }];
+    const asset_photos = ["https://example.com/tu-lanh.jpg"];
+    expect(
+      buildCreateContractRpcArgs(prepareContractCreateRequest({ ...PAYLOAD, assets, asset_photos }, KEY)).p_payload,
+    ).toEqual({ ...(plain as object), assets, asset_photos });
+  });
+
   it("matches the server fallback when end_billing_date is omitted", () => {
     const request = prepareContractCreateRequest(
       {

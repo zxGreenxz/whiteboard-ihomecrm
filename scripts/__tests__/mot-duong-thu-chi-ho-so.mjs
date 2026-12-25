@@ -100,7 +100,9 @@ export async function moHoSo({ goc = [] } = {}) {
       INSERT INTO public.salary_monthly(user_id,staff_id,period_month,status,organization_id,take_home,base_salary,gross_total) VALUES('${CHU}','${nv}','${KY}','LOCKED','${CTY}',${thucNhan},${thucNhan},${thucNhan})`);
     const tra = async (nguoi, tien, soQuy, them = {}) => ['SELECT public.thu_chi_tra_luong_v1($1::jsonb) r',
       [JSON.stringify({ staffId: nv, periodMonth: KY, takeHome: tien, cashbookId: soQuy, paidOn: homNay(), idempotencyKey: maBam(), attachmentUrls: [await n.anh(nguoi)], ...them })]];
-    return { nv, tra, hoSo: async () => { const r = await chay('SELECT paid, payout_voucher_id FROM public.salary_monthly WHERE staff_id=$1', [nv]); return { daTra: Number(r.paid), phieu: r.payout_voucher_id }; } };
+    /** Lập phiếu lương mà chưa chi, đúng hàm trợ lý AI gọi (copilot_execute_salary_chi_luong_v1); tiền ra khi có người bấm Chi ở trang Thu chi. */
+    const lapSan = async (tien, soQuy = SO_B) => (await goi(CHU, 'SELECT public.salary_payout_v1($1,$2,$3,$4,$5,NULL,$6,NULL,NULL)::jsonb r', [nv, KY, tien, soQuy, homNay(), maBam()])).salary_voucher_id;
+    return { nv, tra, lapSan, hoSo: async () => { const r = await chay('SELECT paid, payout_voucher_id FROM public.salary_monthly WHERE staff_id=$1', [nv]); return { daTra: Number(r.paid), phieu: r.payout_voucher_id }; } };
   }
 
   const nguon = {
@@ -188,6 +190,7 @@ export async function moHoSo({ goc = [] } = {}) {
     const r = await n.bam(nguoi, cau);
     assert.equal(r.ma, ma, `phải bị từ chối bằng ${ma}, nhận ${JSON.stringify(r)}`);
     assert.deepEqual(await chup(x), truoc);
+    return r;
   }
   /** Bấm được và nút tương ứng đang sáng (phiếu đã huỷ thì nút tắt, bấm lại vẫn êm). Gửi lại y nguyên câu đó thì nhận đúng câu trả lời cũ và không đổi gì thêm. */
   async function bamDuoc(nguoi, cau, x) {

@@ -640,21 +640,42 @@ Cập nhật sau 2026-06-10:
     (`settings.system_v5.feature_flags.v5_money`/`v5_coverage` — flags đang
     OFF, hệ cũ nguyên vẹn).
 
-### 5.1b. Bảng chính — `/bang-chinh` (23/12/2026)
+### 5.1b. Bảng chính — `/bang-chinh` (23/12/2026, hai mặt từ 25/12/2026)
 
 [BangChinhPage.tsx](src/pages/bang-chinh/BangChinhPage.tsx). Một màn để chủ theo dõi rồi xử lý ngay tại chỗ, không phải
-đi từng trang. Trang KHÔNG có bảng hay RPC riêng: mỗi ô dùng lại hook của trang thật, nên số trên bảng và số trên trang
-luôn cùng một nguồn.
+đi từng trang. Trang KHÔNG có bảng hay RPC riêng: ô dùng lại hook của trang thật nên số trên bảng và số trên trang cùng
+một nguồn. Phần chưa trang nào đọc thì nằm ở [useBangChinhFund.ts](src/hooks/useBangChinhFund.ts).
+
+- **Hai mặt**: «Phòng và tháng này» (11 ô) và «Quỹ và vận hành» (12 ô, hai ô ẩn sẵn). Mỗi ô thuộc cố định một mặt
+  (`TILE_CATALOG[id].face`), mỗi mặt nhớ cách xếp riêng. Chỉ mặt đang xem mới dựng ô và gọi mạng. Người chỉ xem được ô của
+  một mặt thì không thấy nút đổi mặt.
 
 - **Mỗi ô một chỉ số**, khung chia hai nửa: nửa trên là chuyện của **hôm nay** (bấm mở khung chi tiết), nửa dưới là số
   **hiện có** (bấm mở trang liên kết), tên nằm dưới khung. Danh mục ô, quyền đọc và trang mở ra:
-  [tileCatalog.ts](src/pages/bang-chinh/tileCatalog.ts); quy tắc tính: [metrics.ts](src/pages/bang-chinh/metrics.ts).
+  [tileCatalog.ts](src/pages/bang-chinh/tileCatalog.ts); quy tắc tính: [metrics.ts](src/pages/bang-chinh/metrics.ts) và
+  [fundMetrics.ts](src/pages/bang-chinh/fundMetrics.ts) cho mặt quỹ.
   Ô nào người xem không có quyền thì không dựng và không gọi mạng; ô không có trang nào mở được cũng ẩn.
 - **Phòng chỉ rơi vào một tình trạng** (`classifyRooms`): trống, sắp trống, chờ cọc, chờ ký, đang ở. Đợt giữ chỗ đang
   hiệu lực đứng trước trạng thái của kho phòng; phiếu cọc cũ treo ở phòng đang có khách không tính. «Tiền bị mất» là tổng giá niêm yết một tháng của phòng trống, đúng định
   nghĩa «Doanh thu bỏ lỡ» của báo cáo lấp đầy.
 - **Chi phí và tiền nhà** dùng cùng truy vấn với trang Thanh toán (`usePeriodFeeStatus`): đã có phiếu duyệt là đã trả;
   điện, nước lấy số dự kiến trước phiếu nháp (chưa có số dự kiến thì lấy số trên phiếu nháp, trang Thanh toán bỏ qua).
+- **Mặt quỹ và vận hành**:
+  - «Tiền trong quỹ» cộng số dư các sổ như trang Sổ quỹ (sổ đã ngưng mà hết tiền thì bỏ qua). Chỉ khi thấy số dư của MỌI sổ
+    (chủ công ty, quản trị hệ thống) ô mới trừ tiền nhà và chi phí tháng này chưa trả, và mới hiện thu chi trong ngày. Người
+    chỉ thấy vài sổ thì ô ghi rõ là số của các sổ đó. Thu chi trong ngày là đúng số trang Thu chi hiện khi lọc ngày đó.
+  - «Quản lý đang cầm tiền» là sổ tiền mặt không đứng tên chủ công ty. Chỉ chủ công ty và quản trị hệ thống thấy ô này
+    (`useSeesEveryBook`): người khác không đọc được sổ nào của chủ nên sẽ tính nhầm.
+  - «Lương chưa trả» là kỳ lương LIỀN TRƯỚC tháng đang xem; người chưa chốt thì ghi rõ là tạm tính.
+  - «Khách nợ từ các tháng trước» dùng cùng định nghĩa với biểu đồ công nợ (`invoice_effective_outstanding_v1`): nợ đã dồn
+    sang hoá đơn sau chỉ tính một lần, ở tháng phát sinh.
+  - «Lợi nhuận trong tháng» cần đủ hai quyền `reports_finance.profit_distribution` và `shareholder_profit.view_building_totals`.
+    Số lấy từ `useMonthlyBuildingProfit`, không gồm toà ảo (chi phí chung) và phiếu chờ duyệt nên có thể lệch trang Báo cáo
+    lợi nhuận; ô ghi rõ điều đó.
+  - «Khách trả phòng chờ quyết toán» mở `/contracts?tab=exits`. Trang Hợp đồng trên điện thoại không có thẻ quyết toán nên mở
+    nhóm Đã thanh lý.
+  - Số vừa ghi hôm nay của «Chưa ghi điện nước» tính theo lúc NHẬP, vì ngày ghi trên chỉ số thường để cuối kỳ.
+  - Ô nào không chia được theo toà thì khi đang lọc toà vẫn tính cả công ty và ghi rõ điều đó.
 - **Khung nổi** ([FloatingFrame.tsx](src/pages/bang-chinh/FloatingFrame.tsx)) dựng nguyên trang thật trong bộ định tuyến
   riêng, bỏ thanh bên và đầu trang nhờ `EmbeddedLayoutProvider` của `MainLayout`. Đi về `/`, `/dashboard` hoặc
   `/bang-chinh` từ trong khung là đóng khung. Địa chỉ `?mo=<ô>` nên nút lùi của trình duyệt cũng đóng được. Bộ lọc của
@@ -664,7 +685,10 @@ luôn cùng một nguồn.
   ([changeTracker.ts](src/pages/bang-chinh/changeTracker.ts), tên người lấy từ nhật ký phiếu, hoá đơn, nhân viên và cột người lập,
   người duyệt của phiếu). Mốc so
   sánh giữ trong `sessionStorage` theo người, công ty, tháng, toà, tối đa 12 giờ.
-- **Sắp xếp ô** lưu ở `profiles.ui_preferences['bang-chinh.v1']` (`set_my_ui_preference`), theo từng người.
+- **Thêm bớt ô** ([BoardSettings.tsx](src/pages/bang-chinh/BoardSettings.tsx)): thêm, ẩn (cả bằng nút X trên từng ô), đổi chỗ,
+  đổi dạng, đổi cỡ, chọn bộ khung sẵn cho từng mặt. Lưu ở `profiles.ui_preferences['bang-chinh.v1']`
+  (`set_my_ui_preference`), theo từng người; `columns` là số cột mặt phòng, `fundColumns` là số cột mặt quỹ, `tiles` chứa ô
+  của cả hai mặt. Bản lưu cũ chỉ có một mặt vẫn đọc nguyên.
 
 ### 5.2. Trang Thông báo — `/notifications`
 

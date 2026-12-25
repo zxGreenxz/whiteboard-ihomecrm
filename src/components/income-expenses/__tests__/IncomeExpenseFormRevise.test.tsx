@@ -9,7 +9,7 @@ vi.mock('@/contexts/OrganizationContext',()=>({useOrganization:()=>({selectedOrg
 //   3. đổi số tiền ⇒ phải ghi lý do ≥ 8 ký tự mới bấm Lưu được;
 //   4. phiếu hệ thống (hoa hồng) khoá khung, lệch phiên bản ⇒ khoá Lưu + báo.
 // Phiếu đã vào sổ: ô nào khoá là câu trả lời của máy chủ, xem khối «Form sửa phiếu đã chi».
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IncomeExpenseWithRelations } from '@/hooks/useIncomeExpenses';
 import { FinancialWorkflowError } from '@/lib/financialWorkflowError';
@@ -169,7 +169,7 @@ describe('Form sửa phiếu Chưa chi', () => {
     moForm(phieu());
     fireEvent.change(screen.getByDisplayValue('Chi sửa ống nước'), { target: { value: 'Chi thay vòi nước' } });
     fireEvent.click(nutLuu());
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/vừa được người khác thay đổi/));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/Phiếu vừa có thay đổi ở nơi khác/));
     expect(nutLuu().disabled).toBe(true);
   });
 
@@ -300,6 +300,55 @@ describe('Form sửa phiếu đã chi', () => {
     await waitFor(() => expect(nutLuu().disabled).toBe(true));
   });
 
+  it('người khác vừa sửa: chỉ một câu nói đúng việc, không báo «Chưa tải đủ» cả lúc đang tải lại lẫn khi tải xong', async () => {
+    const CAU = 'Phiếu vừa có thay đổi ở nơi khác. Đóng rồi mở lại để xem bản mới trước khi sửa tiếp.';
+    const baoDo = () => screen.queryAllByRole('alert').map((a) => a.textContent?.trim());
+    traLoi();
+    h.revise.mockRejectedValueOnce(new FinancialWorkflowError('Phiếu vừa có người đổi.', 'failure', [], { code: 'PT409', message: 'Phiếu vừa có người đổi.' }));
+    const v = daChi();
+    const view = moForm(v);
+    const veLai = () => view.rerender(<IncomeExpenseForm open onOpenChange={() => {}} voucher={v} />);
+    fireEvent.change(ten(), { target: { value: 'Chi thay vòi nước' } });
+    // Danh sách tự tải lại vì người khác vừa lưu, chưa biết bản mới thế nào.
+    h.fetching = true; veLai();
+    expect(baoDo()).toEqual([]);
+    expect(screen.getByText('Đang tải lại phiếu…')).toBeTruthy();
+    expect(nutLuu().disabled).toBe(true);
+    // Bấm Lưu bị máy chủ từ chối, phiếu tải lại rồi về bản mới.
+    h.fetching = false; veLai();
+    fireEvent.click(nutLuu());
+    await waitFor(() => expect(baoDo()).toEqual([CAU]));
+    h.fetching = true; veLai();
+    expect(baoDo()).toEqual([CAU]);
+    h.fetching = false; h.detail = { ...v, posting_version: 4, approval_version: 6 }; veLai();
+    expect(baoDo()).toEqual([CAU]);
+    expect(nutLuu().disabled).toBe(true);
+  });
+
+  it('phiếu chưa có ảnh: đổi số tiền hoặc ngày là báo ngay ở ô ảnh; có ảnh hoặc trả về như cũ thì thôi', async () => {
+    const bao = () => screen.queryByTestId('ie-form-thieu-anh');
+    traLoi();
+    moForm(daChi({ attachments: [] }));
+    fireEvent.change(ten(), { target: { value: 'Chi thay vòi nước' } });
+    expect(bao()).toBeNull();
+    doiTien('650000');
+    expect(bao()?.textContent).toBe('Đổi số tiền, sổ quỹ hoặc ngày thì phiếu phải có ảnh. Thêm ít nhất một ảnh rồi lưu.');
+    doiTien('500000');
+    expect(bao()).toBeNull();
+    fireEvent.change(oNgay(), { target: { value: '23' } });
+    await waitFor(() => expect(bao()).toBeTruthy());
+    await act(async () => { await (h.anh.at(-1)!.onChange as (ds: string[]) => unknown)(['https://kho.test/anh-moi.jpg']); });
+    expect(bao()).toBeNull();
+  });
+
+  it('ảnh nằm ở lần chi trước hoặc trên phiếu: đổi số tiền không đòi thêm ảnh', () => {
+    traLoi();
+    h.nut.data!.v1.pay.hasImage = true;
+    moForm(daChi({ attachments: [] }));
+    doiTien('650000');
+    expect(screen.queryByTestId('ie-form-thieu-anh')).toBeNull();
+  });
+
   it('câu trả lời cũ còn trong bộ nhớ, khác phiên bản phiếu: hỏi lại một lần, có câu mới mới cho sửa', async () => {
     traLoi({ postedOn: '2026-09-19' }, { postingVersion: 0 });
     h.nut.refetch = vi.fn(async () => { traLoi(); });
@@ -367,6 +416,16 @@ describe('Mục "Tạm Ứng" (tạm ứng cổ đông) chỉ mở cho phiếu T
     expect(selector.props.length).toBeGreaterThan(0);
     expect(selector.props.every((props) => props.shareholderAdvance === undefined)).toBe(true);
   });
+  it('tạo bản sao: ô ảnh khoá tới khi phiếu gốc đổ xong, để ảnh vừa chọn không bị đè mất', () => {
+    const source = phieu();
+    h.detail = source; h.fetching = true;
+    const ve = () => <IncomeExpenseForm open onOpenChange={() => {}} copyFrom={source} />;
+    const { rerender } = render(ve());
+    expect(h.anh.at(-1)).toMatchObject({ disabled: true });
+    h.fetching = false;
+    rerender(ve());
+    expect(h.anh.at(-1)).toMatchObject({ disabled: false });
+  });
   it('tạo bản sao từ phiếu cũ ⇒ không có mục Tạm Ứng', () => {
     const source = phieu();
     h.detail = source;
@@ -386,6 +445,11 @@ it('slot read failure stays beside items, has retry and does not block saving an
  fireEvent.click(screen.getByRole('button',{name:'Tải lại'}));await waitFor(()=>expect(h.retrySlots).toHaveBeenCalledOnce());
  fireEvent.change(screen.getByDisplayValue('Chi sửa ống nước'),{target:{value:'Chi sửa mới'}});
  fireEvent.click(nutLuu());await waitFor(()=>expect(h.revise).toHaveBeenCalledOnce());
+});
+it('cảnh báo trùng hạng mục ghi ngày phiếu kiểu ngày/tháng/năm',()=>{
+ h.slots={...h.slots,data:[{voucherId:'v9',code:'PC-CU',matchedAmount:1000,totalAmount:1000,typeNames:'Sửa chữa',creatorName:'An',voucherDate:'2026-12-25',approvalStatus:'APPROVED'}]};
+ const v=phieu();v.items=[{...v.items[0]!,start_date:'2026-12-01',end_date:'2026-12-31'}];moForm(v);
+ const chu=screen.getByTestId('voucher-slot-warning').textContent;expect(chu).toContain('An · 25/12/2026');expect(chu).not.toContain('2026-12-25');
 });
 describe('F06 — tháng đã chốt LN khoá phiếu có kỳ trong tháng đó', () => {
   const CAU = 'Tháng 08/2026 của toà Toà A đã chốt lợi nhuận — không ghi được phiếu có kỳ trong tháng này. Muốn ghi: mở khoá tháng ở tab Chốt LN.';
