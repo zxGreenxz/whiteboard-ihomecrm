@@ -30,5 +30,10 @@ export function createStorePool({ projectRef, host, role, password, ca,
     try { Promise.resolve(onIdleFailure({ code: 'store_idle_connection_failed' })).catch(() => {}); }
     catch { /* An observer must not become an unhandled background exception. */ }
   });
+  // The pool listener above covers IDLE clients only: pg-pool removes its own listener
+  // while a client is checked out. If the server drops that connection between two
+  // queries (57P01 on a database restart), the client emits 'error' with no listener and
+  // Node exits. Keep one listener per client; the next query fails and release discards it.
+  pool.on('connect', client => client.on('error', () => {}));
   return pool;
 }
