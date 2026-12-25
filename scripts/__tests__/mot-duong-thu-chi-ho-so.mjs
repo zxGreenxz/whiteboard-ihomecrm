@@ -16,7 +16,7 @@ const GOC_NGUON = ['public.thu_chi_tra_luong_v1', 'public.create_commission_vouc
   'public.confirm_cancel_handover', 'public.reject_cancel_handover', 'public.shareholder_profit_ledger_payout_v1', 'public.create_invoice_refund_obligation_v2',
   'public.preview_reservation_settlement_v1', 'public.settle_reservation_deposit_v1', 'public.pay_reservation_refund_v1'];
 
-export const [TOA_CHUNG, SO_GIAO, SO_NHAN, SO_AO, LOAI_THU, LOAI_COC, CO_DONG] = [111, 131, 132, 133, 144, 146, 151].map(id);
+export const [TOA_CHUNG, SO_GIAO, SO_NHAN, SO_AO, LOAI_THU, LOAI_COC] = [111, 131, 132, 133, 144, 146].map(id);
 /** Kỳ của hoá đơn và của bảng lương trong test: tháng này theo giờ Việt Nam. */
 export const KY = `${homNay().slice(0, 7)}-01`;
 
@@ -54,8 +54,7 @@ const GIEO = `
   INSERT INTO app_private.personal_cash_books(organization_id,membership_id,account_id) SELECT '${CTY}',m.id,'${SO_A}' FROM public.organization_memberships m WHERE m.user_id='${GIU_AB}' AND m.organization_id='${CTY}';
   -- Bậc hoa hồng 50% tiền phòng: lập đúng mức thì không phải ghi lý do.
   UPDATE public.buildings SET default_account_id_tk='${SO_B}',commission_tiers='[{"min_months":1,"max_months":24,"rate_percent":50}]' WHERE id='${TOA}';
-  INSERT INTO public.team_members(organization_id,team_id,member_id,user_id) SELECT '${CTY}','${id(171)}',u,'${CHU}' FROM unnest(ARRAY['${GIU_A}','${GIU_AB}','${LAP}']::uuid[]) u;
-  INSERT INTO public.shareholders(id,organization_id,user_id,name) VALUES('${CO_DONG}','${CTY}','${CHU}','Cổ đông thử');`;
+  INSERT INTO public.team_members(organization_id,team_id,member_id,user_id) SELECT '${CTY}','${id(171)}',u,'${CHU}' FROM unnest(ARRAY['${GIU_A}','${GIU_AB}','${LAP}']::uuid[]) u;`;
 
 /** Nền đủ trigger, đã gieo người và sổ, kèm các phép lập phiếu theo nguồn. */
 export async function moHoSo() {
@@ -134,10 +133,12 @@ export async function moHoSo() {
       const lap = async () => (await goi(nguoi, "SELECT public.pay_utility_bill($1,'ELECTRIC',450000,$2,$3,NULL,NULL,$4,$5,$6) r", [TOA, KY.slice(0, 7), homNay(), soQuy, JSON.stringify([await n.anh(nguoi)]), ma])).voucher_id;
       return { ie: await lap(), tien: 450_000, lapLai: lap, hoSo: async () => null };
     },
-    /** Chia lợi nhuận cho cổ đông từ Sổ B, chờ chủ công ty bấm Chi. */
+    /** Chia lợi nhuận cho một cổ đông mới từ Sổ B, chờ chủ công ty bấm Chi. */
     async loiNhuan() {
-      const lap = async () => (await goi(CHU, 'SELECT public.shareholder_profit_ledger_payout_v1($1,300000,$2,$3,NULL,true,$4) r', [CO_DONG, SO_B, homNay(), maBam()])).voucher_id;
-      return { ie: await lap(), tien: 300_000, lapLai: lap, hoSo: async () => (await chay("SELECT app_private.profit_ledger_balance_v1($1,'SHAREHOLDER',$2) r", [CTY, CO_DONG])).r };
+      const cd = id(++so * 10);
+      await n.pool.query(`INSERT INTO public.shareholders(id,organization_id,user_id,name) VALUES('${cd}','${CTY}','${CHU}','Cổ đông ${so}')`);
+      const lap = async () => (await goi(CHU, 'SELECT public.shareholder_profit_ledger_payout_v1($1,300000,$2,$3,NULL,true,$4) r', [cd, SO_B, homNay(), maBam()])).voucher_id;
+      return { ie: await lap(), tien: 300_000, lapLai: lap, hoSo: async () => { const { r } = await chay("SELECT app_private.profit_ledger_balance_v1($1,'SHAREHOLDER',$2) r", [CTY, cd]); return { cho: r.payouts_pending, daChia: r.payouts_approved }; } };
     },
     /** Khách bỏ cọc 2.000.000: một phiếu doanh thu, một phiếu cấn trừ, một hoá đơn bỏ cọc; không có tiền ra vào. */
     async boCoc() {
