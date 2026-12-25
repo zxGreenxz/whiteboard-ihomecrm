@@ -102,7 +102,8 @@ async function readFile(
     ? [{
       base: "https://openrouter.ai/api/v1",
       key,
-      model: kind === "voice" ? "google/chirp-3" : "google/gemini-3.5-flash",
+      // Cùng mô hình đã đọc được AAC Zalo ở Edge. Giữ riêng luồng tin của khách.
+      model: kind === "voice" ? "elevenlabs/scribe-v2" : "google/gemini-3.5-flash",
     }]
     : [];
   if (!routes.length) throw Error("media_source_unavailable");
@@ -141,7 +142,10 @@ async function readFile(
       const data = await res.json();
       if (speech) {
         const transcript = text(data.text).trim();
-        if (transcript && transcript.length <= 4000) return { spoken: transcript, evidence: "" };
+        // Scribe có thể chỉ trả nhãn âm thanh như "(tiếng ồn)" cho đoạn không rõ lời.
+        if (transcript.length > 4000) continue;
+        const words = transcript.replace(/\([^)]*\)|\[[^\]]*\]/gu, " ").trim();
+        if (/[\p{L}\p{N}]/u.test(words)) return { spoken: words, evidence: "" };
       } else {
         const result = JSON.parse(data.choices[0].message.content);
         if (result.readable === false) break;

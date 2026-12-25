@@ -524,7 +524,7 @@ Deno.test("Tin chữ, ảnh, thoại và video dùng đúng nguồn, thứ tự,
     const payload = JSON.parse(String(init.body));
     const auth = new Headers(init.headers).get("Authorization");
     if (url.endsWith("/audio/transcriptions")) {
-      check(auth === "Bearer mock-media" && payload.model === "google/chirp-3" && payload.language === "vi");
+      check(auth === "Bearer mock-media" && payload.model === "elevenlabs/scribe-v2" && payload.language === "vi");
       check(payload.input_audio.format === "aac" && atob(payload.input_audio.data).startsWith("\xff\xf1"));
       called.push("voice");
       return Response.json({ text: "Hẹn sửa vòi nước lúc 18h, gọi 0912345678" });
@@ -628,6 +628,27 @@ Deno.test("Một tệp lỗi không làm mất gợi ý từ chữ, AI không th
     return chatResponse({ items: [0, 1, 2, 3, 4].map((i) => sample(i, "Kiểm tra quạt")), unreadable: [] });
   });
   check(result.items.length === 1 && result.items[0].i === 4 && result.unreadable.join() === "1,2,3");
+});
+
+Deno.test("Scribe nhận AAC ADTS của Zalo, không biến nhãn tiếng nền thành lời khách", async () => {
+  let calls = 0;
+  const result = await mediaReview([voice, chat], async (url, init) => {
+    if (String(url) === audio) {
+      return new Response(new Uint8Array([255, 249, 80, 96, 1, 96, 0, 0, 208, 0, 7, 255]), {
+        headers: { "Content-Type": "audio/aac" },
+      });
+    }
+    const payload = JSON.parse(String(init?.body));
+    if (String(url).endsWith("transcriptions")) {
+      calls++;
+      check(payload.input_audio.format === "aac" && payload.model === "elevenlabs/scribe-v2");
+      return Response.json({ text: "(tiếng ồn) [im lặng] ..." });
+    }
+    const sent = JSON.parse(payload.messages[1].content);
+    check(!JSON.stringify(sent).includes("tiếng ồn") && sent.unreadable.join() === "2");
+    return chatResponse({ items: [sample(2), sample(4, "Kiểm tra quạt")] });
+  });
+  check(calls === 1 && result.items.length === 1 && result.items[0].i === 4 && result.unreadable.join() === "2");
 });
 
 Deno.test("Không có khóa đọc thoại và video, tránh tải tệp, khai báo đúng các mã chưa đọc", async () => {
