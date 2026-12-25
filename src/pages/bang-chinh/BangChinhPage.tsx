@@ -3,23 +3,26 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import MainLayout from '@/components/layout/MainLayout';
 import { SkeletonBar, SlowNotice, useSlowFlag } from '@/components/loading/LoadingState';
 import { useOrganization } from '@/contexts/OrganizationContext';
+import { useStaffViewer } from '@/hooks/staff-day/useStaffViewer';
 import { useAuth } from '@/hooks/useAuth';
 import { useBuildings } from '@/hooks/useBuildings';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { usePersistedState } from '@/hooks/usePersistedState';
 import { useSetUiPreference, useUiPreferences } from '@/hooks/useUiPreferences';
 import { friendlyError } from '@/lib/friendlyError';
+import { NETWORK_CENTER_RUNTIME_MODE } from '@/lib/network-center/runtime';
 import { compareBuildingNames } from '@/lib/roomSort';
 import { vnTodayISO } from '@/lib/vnDate';
 import { BoardHeader } from './BoardHeader';
 import { BoardSettings } from './BoardSettings';
-import { BOARD_PREF_KEY, onlyTiles, readLayout, writeLayout } from './boardPreferences';
+import { BOARD_PREF_KEY, changeTile, eachFace, onlyTiles, readBoard, writeBoard } from './boardPreferences';
 import type { TileChange } from './changeTracker';
 import { FRAME_PATH_PARAM, FRAME_TILE_PARAM, readFrame } from './framePlan';
-import { canSeeTile } from './tileCatalog';
+import { useSeesEveryBook } from './readingParts';
+import { canSeeTile, TILE_CATALOG } from './tileCatalog';
 import { TileHost } from './TileHost';
 import { useTileNotifications } from './tileNotifications';
-import { TILE_IDS, type BoardLayout, type BoardScope, type TileId } from './types';
+import { BOARD_FACES, TILE_IDS, type Board, type BoardFace, type BoardScope, type TileId } from './types';
 import { useBoardChanges } from './useBoardChanges';
 import { useHoldWatch } from './useHoldWatch';
 import { useShrink } from './useShrink';
@@ -77,7 +80,7 @@ function Message({ text, action, onAction }: { text: string; action?: string; on
   );
 }
 
-function Board({ root }: { root: RefObject<HTMLDivElement> }) {
+function BoardView({ root }: { root: RefObject<HTMLDivElement> }) {
   const navigate = useNavigate();
   const location = useLocation();
   const [params] = useSearchParams();
@@ -115,30 +118,50 @@ function Board({ root }: { root: RefObject<HTMLDivElement> }) {
   const board = useBoardChanges(scopeKey, user?.id ?? '');
 
   // ── Bố cục ──
-  const allowed = useMemo(() => new Set(TILE_IDS.filter((id) => canSeeTile(perms, id))), [perms]);
+  const { canView: seesTeam } = useStaffViewer();
+  const seesEveryBook = useSeesEveryBook();
+  const allowed = useMemo(() => {
+    const gates = { team: seesTeam, everyBook: seesEveryBook, network: NETWORK_CENTER_RUNTIME_MODE === 'production' };
+    return new Set(TILE_IDS.filter((id) => canSeeTile(perms, id, gates)));
+  }, [perms, seesEveryBook, seesTeam]);
   const savedValue = preferences.data?.[BOARD_PREF_KEY];
-  const everything = useMemo(() => readLayout(savedValue), [savedValue]);
-  const saved = useMemo(() => onlyTiles(everything, allowed), [allowed, everything]);
-  const [draft, setDraft] = useState<BoardLayout | null>(null);
-  const layout = draft ?? saved;
-  const visible = useMemo(() => layout.tiles.filter((tile) => !tile.hidden), [layout]);
-  const { stage, style: shrunk } = useShrink(draft !== null);
-  const saveDraft = () => {
-    if (!draft) return;
-    // Ô người này không có quyền xem vẫn giữ nguyên trong bản lưu, để khi được cấp quyền thì còn đúng chỗ.
-    const others = everything.tiles.filter((tile) => !allowed.has(tile.id));
-    savePreference.mutate(
-      { key: BOARD_PREF_KEY, value: writeLayout({ ...draft, tiles: [...draft.tiles, ...others] }, savedValue) },
-      { onSuccess: () => setDraft(null) },
-    );
-  };
-  const arrange = () => { savePreference.reset(); setDraft(saved); };
+  const everything = useMemo(() => readBoard(savedValue), [savedValue]);
+  const saved = useMemo(() => eachFace((side) => onlyTiles(everything[side], allowed)), [allowed, everything]);
+  const [draft, setDraft] = useState<Board | null>(null);
+  const layouts = draft ?? saved;
+  const shown = useMemo(() => new Set(BOARD_FACES.flatMap((side) => layouts[side].tiles.filter((tile) => !tile.hidden).map((tile) => tile.id))), [layouts]);
 
   // ── Khung nổi: nằm trên địa chỉ trang để nút lùi của trình duyệt cũng đóng được ──
   const plan = useMemo(() => {
     const wanted = readFrame(params, perms);
-    return wanted && visible.some((tile) => tile.id === wanted.tileId) ? wanted : null;
-  }, [params, perms, visible]);
+    return wanted && shown.has(wanted.tileId) ? wanted : null;
+  }, [params, perms, shown]);
+
+  // ── Mặt đang xem ── Mở thẳng địa chỉ của một ô thì bảng phải đứng ở mặt có ô đó, đóng khung ra vẫn đứng đấy.
+  const faces = useMemo(() => BOARD_FACES.filter((side) => saved[side].tiles.length > 0), [saved]);
+  const [chosenFace, setChosenFace] = usePersistedState<BoardFace>('flt:bang-chinh:face', 'phong');
+  const planFace = plan ? TILE_CATALOG[plan.tileId].face : null;
+  useEffect(() => { if (planFace) setChosenFace(planFace); }, [planFace, setChosenFace]);
+  const face = planFace ?? (faces.includes(chosenFace) ? chosenFace : faces[0] ?? 'phong');
+  const layout = layouts[face];
+  const visible = useMemo(() => layout.tiles.filter((tile) => !tile.hidden), [layout]);
+
+  // ── Thêm bớt ô ──
+  const { stage, style: shrunk } = useShrink(draft !== null);
+  const saveDraft = () => {
+    if (!draft) return;
+    // Ô người này không có quyền xem vẫn giữ nguyên trong bản lưu, để khi được cấp quyền thì còn đúng chỗ.
+    const full = eachFace((side) => ({
+      ...draft[side], tiles: [...draft[side].tiles, ...everything[side].tiles.filter((tile) => !allowed.has(tile.id))],
+    }));
+    savePreference.mutate({ key: BOARD_PREF_KEY, value: writeBoard(full, savedValue) }, { onSuccess: () => setDraft(null) });
+  };
+  const edit = () => { savePreference.reset(); setDraft(saved); };
+  const hide = useCallback((id: TileId) => {
+    const side = TILE_CATALOG[id].face;
+    setDraft((now) => now && { ...now, [side]: changeTile(now[side], id, { hidden: true }) });
+  }, []);
+
   const [detail, setDetail] = useState<OpenDetail | null>(null);
   const { changesOf, markSeen } = board;
   const open = useCallback((id: TileId, path?: string) => {
@@ -161,9 +184,10 @@ function Board({ root }: { root: RefObject<HTMLDivElement> }) {
 
   // ── Khung chi tiết: mở ra là đã xem ──
   const openDetail = useCallback((id: TileId) => {
+    setChosenFace(TILE_CATALOG[id].face);
     setDetail({ id, fresh: new Set(changesOf(id).filter((change) => !change.seen).map((change) => change.key)) });
     markSeen(id);
-  }, [changesOf, markSeen]);
+  }, [changesOf, markSeen, setChosenFace]);
   const detailId = detail?.id;
   const closeDetail = useCallback(() => {
     if (detailId) markSeen(detailId);
@@ -172,8 +196,8 @@ function Board({ root }: { root: RefObject<HTMLDivElement> }) {
 
   useHoldWatch(selectedOrganizationId, visible.some((tile) => ROOM_TILES.has(tile.id)));
 
-  const latest = visible.reduce<TileChange | null>((newest, tile) => {
-    const first = changesOf(tile.id)[0];
+  const latest = [...shown].reduce<TileChange | null>((newest, id) => {
+    const first = changesOf(id)[0];
     return first && (!newest || first.at > newest.at) ? first : newest;
   }, null);
 
@@ -185,8 +209,8 @@ function Board({ root }: { root: RefObject<HTMLDivElement> }) {
   };
   const failure = permissions.error ?? buildingList.error;
   const loading = organizationLoading || !user || permissions.isLoading || buildingList.isLoading || preferences.isLoading;
-  // Chưa đọc được bản đã lưu mà cho sắp xếp thì lần Lưu tới sẽ đè mất nó.
-  const canArrange = !loading && !!preferences.data;
+  // Chưa đọc được bản đã lưu mà cho thêm bớt thì lần Lưu tới sẽ đè mất nó.
+  const canEdit = !loading && !!preferences.data;
   const content = () => {
     if (loading) return <BoardSkeleton onRetry={reload} />;
     if (!selectedOrganizationId) return <Message text="Chọn công ty ở góc trên thanh bên trái, bảng sẽ hiện số của công ty đó." />;
@@ -198,15 +222,14 @@ function Board({ root }: { root: RefObject<HTMLDivElement> }) {
     }
     if (buildings.length === 0) return <Message text="Chưa có toà nhà nào để theo dõi. Thêm toà nhà ở mục Toà nhà, bảng sẽ tự có số." />;
     if (visible.length === 0) {
-      return draft ? <Message text="Mọi ô đang tắt. Bật ít nhất một ô ở danh sách bên cạnh." />
-        : <Message text="Mọi ô đang tắt." action={canArrange ? 'Chọn ô để hiện' : undefined} onAction={arrange} />;
+      return <Message text="Mọi ô của mặt này đang ẩn. Bấm Thêm bớt ô để đưa ô trở lại." action={canEdit && !draft ? 'Thêm bớt ô' : undefined} onAction={edit} />;
     }
     return (
       <div className="bc-grid" style={{ '--bc-columns': layout.columns } as CSSProperties}>
         {visible.map((tile) => (
           <TileHost
             key={tile.id} tile={tile} scope={scope} perms={perms} board={board} notices={notifications.of(tile.id)}
-            preview={draft !== null} covered={plan !== null || detail !== null} root={root}
+            onHide={draft ? hide : undefined} covered={plan !== null || detail !== null} root={root}
             plan={plan?.tileId === tile.id ? plan : null} detail={detail?.id === tile.id ? detail.fresh : null}
             onOpen={open} onDetail={openDetail} onCloseDetail={closeDetail} onCloseFrame={closeFrame}
           />
@@ -218,18 +241,18 @@ function Board({ root }: { root: RefObject<HTMLDivElement> }) {
     <div className="bc-stage" ref={stage} data-editing={draft ? '' : undefined}>
       <div className="bc-scroll" style={shrunk}>
         <BoardHeader
-          latest={latest} onNews={(change) => openDetail(change.tileId)}
+          faces={faces} face={face} onFace={setChosenFace} latest={latest} onNews={(change) => openDetail(change.tileId)}
           month={month} thisMonth={thisMonth} onMonth={(next) => setChosenMonth(next === thisMonth ? null : next)}
           buildings={buildings} selectedIds={selectedIds} onBuildings={setPickedIds}
-          editing={draft !== null} onArrange={canArrange ? arrange : null}
+          editing={draft !== null} onEdit={canEdit ? edit : null}
         />
         {content()}
       </div>
       {draft && (
         <BoardSettings
-          layout={draft} saved={saved} saving={savePreference.isPending}
-          error={savePreference.error ? friendlyError(savePreference.error, 'Chưa lưu được cách sắp xếp').title : null}
-          onChange={setDraft} onSave={saveDraft} onCancel={() => setDraft(null)}
+          faces={faces} face={face} onFace={setChosenFace} draft={draft} saved={saved} saving={savePreference.isPending}
+          error={savePreference.error ? friendlyError(savePreference.error, 'Chưa lưu được bảng').title : null}
+          onChange={(next) => setDraft({ ...draft, [face]: next })} onSave={saveDraft} onCancel={() => setDraft(null)}
         />
       )}
     </div>
@@ -241,7 +264,7 @@ export default function BangChinhPage() {
   return (
     <div ref={root} className="bc-root">
       <MainLayout fullBleed title="Bảng chính">
-        <Board root={root} />
+        <BoardView root={root} />
       </MainLayout>
     </div>
   );

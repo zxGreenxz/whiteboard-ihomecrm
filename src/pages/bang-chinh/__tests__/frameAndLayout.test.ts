@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
-import { changeTile, defaultLayout, moveTile, readLayout, sameLayout, writeLayout } from '../boardPreferences';
+import { BOARD_PRESETS, changeTile, defaultLayout, eachFace, moveTile, readBoard, sameBoard, showTile, writeBoard } from '../boardPreferences';
 import { filtersFor, isBoardPath, openablePath, primeFilters, safeAppPath } from '../framePlan';
-import type { BoardScope } from '../types';
+import { canSeeTile, SIZE_SPAN, TILE_CATALOG } from '../tileCatalog';
+import { BOARD_FACES, TILE_IDS, type BoardScope, type TileId } from '../types';
 
 beforeEach(() => sessionStorage.clear());
 
@@ -49,22 +50,83 @@ it('gỡ mọi bộ lọc còn sót của trang hợp đồng, cả bản điệ
   expect(sessionStorage.getItem('flt:contracts-mb:stat')).toBe('"EXPIRING"');
 });
 
-describe('bố cục', () => {
-  it('mặc định chín ô, ba cột; dữ liệu hỏng thì về mặc định', () => {
-    const base = defaultLayout();
-    expect([base.columns, base.tiles.filter((tile) => !tile.hidden).length, base.tiles.length]).toEqual([3, 9, 11]);
-    expect(sameLayout(readLayout('hỏng'), base)).toBe(true);
+it('ô nợ cũ mở trang Thu tiền ở tháng cũ gần nhất còn nợ; ô lương mở kỳ lương liền trước', () => {
+  const scope: BoardScope = { organizationId: 'o', month: '2026-12', buildings: [], selectedIds: [], scopeIds: ['b1'], today: '2026-12-23' };
+  const point = (month: string, value: number) => ({ month, label: month, value });
+  const debt = (trend: ReturnType<typeof point>[]) => filtersFor('no-cu', scope, { trend } as never)['flt:thu-tien:month'];
+  expect(debt([point('cu', 5), point('2026-10', 3), point('2026-11', 0)])).toBe('2026-10');
+  expect(debt([point('cu', 5), point('2026-11', 0)])).toBe('2026-11');
+  expect(filtersFor('luong', { ...scope, month: '2026-01' }, null)['flt:salary-manager:period']).toBe('2025-12-01');
+});
+
+it('ô lợi nhuận mở báo cáo đúng tháng và toà đang xem, ở cả bản máy tính lẫn điện thoại', () => {
+  const scope: BoardScope = { organizationId: 'o', month: '2026-03', buildings: [], selectedIds: ['b1'], scopeIds: ['b1'], today: '2026-12-23' };
+  const filters = filtersFor('loi-nhuan', scope, null);
+  expect(filters).toMatchObject({
+    'flt:rpt-profit-dist:month': '03-2026', 'flt:rpt-profit-dist:buildingIds': ['b1'],
+    'flt:rpt-profit-dist-mb:ym': { m: 3, y: 2026 }, 'flt:rpt-profit-dist-mb:buildingIds': ['b1'],
   });
-  it('lưu rồi đọc lại đúng như đã xếp, giữ ô mà bản này chưa biết', () => {
-    const arranged = moveTile(changeTile(defaultLayout(), 'het-han', { hidden: false }), 0, 3);
-    const saved = writeLayout(arranged, { columns: 3, tiles: [{ id: 'o-tuong-lai', form: 'x' }] });
+  expect(Object.keys(filters)).toContain('flt:rpt-profit-dist:roomId');
+});
+
+describe('bố cục hai mặt', () => {
+  const shown = (tiles: { hidden: boolean }[]) => tiles.filter((tile) => !tile.hidden).length;
+  it('mặc định: mặt phòng chín ô ba cột, mặt quỹ mười ô bốn cột; dữ liệu hỏng thì về mặc định', () => {
+    const base = eachFace(defaultLayout);
+    expect(BOARD_FACES.map((face) => [base[face].columns, shown(base[face].tiles), base[face].tiles.length])).toEqual([[3, 9, 11], [4, 10, 12]]);
+    expect(sameBoard(readBoard('hỏng'), base)).toBe(true);
+    expect(sameBoard(readBoard(undefined), base)).toBe(true);
+  });
+  it('bản lưu từ hồi bảng một mặt giữ nguyên cách xếp cũ, mặt quỹ hiện theo mặc định', () => {
+    const old = readBoard({ columns: 4, tiles: [{ id: 'chu-nha' }, { id: 'phong-trong', hidden: true }] });
+    expect(old.phong.columns).toBe(4);
+    expect(old.phong.tiles.slice(0, 2).map((tile) => [tile.id, tile.hidden])).toEqual([['chu-nha', false], ['phong-trong', true]]);
+    expect(sameBoard(old, { ...old, quy: defaultLayout('quy') })).toBe(true);
+  });
+  it('lưu rồi đọc lại đúng như đã xếp ở cả hai mặt, giữ ô mà bản này chưa biết', () => {
+    const arranged = {
+      phong: moveTile(changeTile(defaultLayout('phong'), 'het-han', { hidden: false }), 0, 3),
+      quy: { ...showTile(changeTile(defaultLayout('quy'), 'luong', { hidden: true }), 'vat-tu'), columns: 3 as const },
+    };
+    const saved = writeBoard(arranged, { columns: 3, tiles: [{ id: 'o-tuong-lai', form: 'x' }] });
     expect(saved.tiles.some((tile) => tile.id === 'o-tuong-lai')).toBe(true);
-    expect(sameLayout(readLayout(JSON.parse(JSON.stringify(saved))), arranged)).toBe(true);
+    expect(sameBoard(readBoard(JSON.parse(JSON.stringify(saved))), arranged)).toBe(true);
   });
-  it('ô trùng chỉ lấy một, ô thiếu được nối vào', () => {
-    const layout = readLayout({ columns: 9, tiles: [{ id: 'chu-nha' }, { id: 'chu-nha' }] });
-    expect(layout.columns).toBe(3);
-    expect(new Set(layout.tiles.map((tile) => tile.id)).size).toBe(11);
-    expect(layout.tiles).toHaveLength(11);
+  it('ô trùng chỉ lấy một, ô thiếu được nối vào, mỗi ô nằm đúng một mặt', () => {
+    const board = readBoard({ columns: 9, fundColumns: 9, tiles: [{ id: 'chu-nha' }, { id: 'chu-nha' }] });
+    expect([board.phong.columns, board.quy.columns]).toEqual([3, 4]);
+    const ids = BOARD_FACES.flatMap((face) => board[face].tiles.map((tile) => tile.id));
+    expect([...ids].sort()).toEqual([...TILE_IDS].sort());
+  });
+  it('bấm Thêm thì ô ra cuối mặt và hiện lên', () => {
+    expect(showTile(defaultLayout('quy'), 'diem-danh').tiles.at(-1)).toMatchObject({ id: 'diem-danh', hidden: false });
+  });
+  it('mỗi bộ khung sẵn xếp kín hàng cuối và không thiếu ô nào của mặt đó', () => {
+    for (const { face, id, layout } of BOARD_PRESETS) {
+      const cells = layout.tiles.filter((tile) => !tile.hidden).reduce((all, tile) => all + SIZE_SPAN[tile.size].cols * SIZE_SPAN[tile.size].rows, 0);
+      expect([id, cells % layout.columns]).toEqual([id, 0]);
+      expect(layout.tiles).toHaveLength(TILE_IDS.filter((tile) => TILE_CATALOG[tile].face === face).length);
+    }
+  });
+});
+
+describe('ai thấy ô nào', () => {
+  const off = { team: false, everyBook: false, network: false };
+  const sees = (id: TileId, perms: Record<string, Record<string, boolean>>, gates = off) => canSeeTile(perms, id, gates);
+  it('ô lợi nhuận cần đủ hai quyền', () => {
+    expect(sees('loi-nhuan', { reports_finance: { profit_distribution: true } })).toBe(false);
+    expect(sees('loi-nhuan', { reports_finance: { profit_distribution: true }, shareholder_profit: { view_building_totals: true } })).toBe(true);
+  });
+  it('ô tiền quản lý đang cầm chỉ cho người thấy sổ của cả công ty, kẻo tính cả tiền của chủ', () => {
+    const perms = { reports_finance: { handover_report: true } };
+    expect([sees('dang-cam', perms), sees('dang-cam', perms, { ...off, everyBook: true }), sees('dang-cam', {}, { ...off, everyBook: true })]).toEqual([false, true, false]);
+  });
+  it('ô mạng cần cả quyền lẫn Trung tâm mạng đang bật; ô điểm danh chỉ cho người xem được cả đội', () => {
+    const perms = { network_center: { view: true } };
+    expect([sees('mat-mang', perms), sees('mat-mang', perms, { ...off, network: true }), sees('mat-mang', {}, { ...off, network: true })]).toEqual([false, true, false]);
+    expect([sees('diem-danh', {}), sees('diem-danh', {}, { ...off, team: true })]).toEqual([false, true]);
+  });
+  it('không có quyền nào thì không thấy ô nào', () => {
+    expect(TILE_IDS.filter((id) => sees(id, {}))).toEqual([]);
   });
 });

@@ -45,7 +45,8 @@ export interface TileHostProps {
   perms: PermsLike;
   board: BoardChanges;
   notices: TileNotices;
-  preview: boolean;
+  /** Có khi đang thêm bớt ô. */
+  onHide?: (id: TileId) => void;
   /** Có khung nổi hoặc khung chi tiết đang che bảng. */
   covered: boolean;
   /** Khung nổi của ô này, nếu đang mở. */
@@ -62,7 +63,7 @@ export interface TileHostProps {
 
 /** Một ô và mọi thứ mở ra từ nó. Số liệu nằm ở đây nên một ô đổi số không bắt cả bảng vẽ lại. */
 export const TileHost = memo(function TileHost({
-  tile, scope, perms, board, notices, preview, covered, plan, detail, root, onOpen, onDetail, onCloseDetail, onCloseFrame,
+  tile, scope, perms, board, notices, onHide, covered, plan, detail, root, onOpen, onDetail, onCloseDetail, onCloseFrame,
 }: TileHostProps) {
   // Mỗi TileHost gắn với đúng một ô suốt đời nó (key theo ô), nên hook được chọn không bao giờ đổi.
   const useReading = TILE_READINGS[tile.id];
@@ -90,8 +91,8 @@ export const TileHost = memo(function TileHost({
   return (
     <>
       <BoardTile
-        tile={tile} reading={reading} changes={changes} unread={notices.unread} pageTitle={pageTitle} preview={preview}
-        onOpen={() => onOpen(tile.id)} onDetail={() => onDetail(tile.id)}
+        tile={tile} reading={reading} changes={changes} unread={notices.unread} pageTitle={pageTitle}
+        onOpen={() => onOpen(tile.id)} onDetail={() => onDetail(tile.id)} onHide={onHide && (() => onHide(tile.id))}
       />
       {detail && (
         <TileDetailPanel

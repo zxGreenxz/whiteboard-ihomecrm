@@ -12,8 +12,24 @@ export const TILE_IDS = [
   'phieu-duyet',
   'chi-phi',
   'chu-nha',
+  'tien-quy',
+  'dang-cam',
+  'luong',
+  'cho-quyet-toan',
+  'no-cu',
+  'loi-nhuan',
+  'chua-ghi-so',
+  'chua-lap-hd',
+  'qua-han',
+  'mat-mang',
+  'diem-danh',
+  'vat-tu',
 ] as const;
 export type TileId = (typeof TILE_IDS)[number];
+
+/** Hai mặt của bảng. Mỗi ô thuộc cố định một mặt; mỗi mặt nhớ cách xếp riêng. */
+export const BOARD_FACES = ['phong', 'quy'] as const;
+export type BoardFace = (typeof BOARD_FACES)[number];
 
 /** Dạng trình bày của một ô. */
 export const TILE_FORMS = [
@@ -26,6 +42,9 @@ export const TILE_FORMS = [
   'vong',
   'tung-loai',
   'truc-ngay',
+  'so-quy',
+  'thu-chi',
+  'khoi-toa',
   'con-so',
 ] as const;
 export type TileForm = (typeof TILE_FORMS)[number];
@@ -90,6 +109,15 @@ export interface MapBuilding {
   rooms: MapRoom[];
 }
 
+/** Đường mạng của một toà: có mạng, chập chờn, mất hẳn. */
+export type SiteState = 'on' | 'weak' | 'off';
+
+export interface TileSite {
+  id: string;
+  label: string;
+  state: SiteState;
+}
+
 export interface TileFact {
   label: string;
   value: string;
@@ -120,7 +148,10 @@ export interface TileModel {
   done?: Readonly<Record<string, readonly RowRef[]>>;
   groups?: TileGroup[];
   groupsKind?: ValueKind;
+  /** Nhóm theo gì khi không phải theo toà, vd «Người giữ sổ». */
+  groupsBy?: string;
   trend?: { month: string; label: string; value: number }[];
+  trendKind?: ValueKind;
   progress?: { done: number; total: number; label: string };
   meters?: TileMeter[];
   /** Từng mục của `progress` khi số mục đủ ít để vẽ mỗi mục một khối. */
@@ -131,6 +162,14 @@ export interface TileModel {
   /** Phần đã quá hạn, tách khỏi trục ngày. */
   overdue?: number;
   side?: { kind: ValueKind; value: number; label: string };
+  /** Khoản phải trả của tháng này so với tiền trong quỹ. Bỏ trống khi người xem không được xem khoản phải trả. */
+  owed?: { rent: number; fees: number; /** Số khoản chưa ai nhập số tiền. */ unknown: number };
+  /** Hai số đặt cạnh nhau, vd doanh thu và chi phí. */
+  pair?: TileGroup[];
+  /** Mỗi toà một khối, theo tình trạng đường mạng. */
+  sites?: TileSite[];
+  /** Câu của nửa trên khi ô không có số riêng cho hôm nay. */
+  idle?: string;
   /** Bỏ trống khi không tính được: thiếu quyền, hoặc đang xem tháng khác với ô đếm sự kiện của tháng. */
   today?: TileToday;
   facts: TileFact[];
@@ -146,10 +185,13 @@ export interface TileLayout {
 /** Số cột của bảng trên màn hình rộng. */
 export type BoardColumns = 3 | 4;
 
+/** Bố cục của MỘT mặt bảng. */
 export interface BoardLayout {
   columns: BoardColumns;
   tiles: TileLayout[];
 }
+
+export type Board = Record<BoardFace, BoardLayout>;
 
 /** Phạm vi đang xem; đổi phạm vi thì lấy mốc mới, không coi là «có thay đổi». */
 export interface BoardScope {

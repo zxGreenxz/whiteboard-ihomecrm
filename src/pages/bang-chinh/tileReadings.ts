@@ -2,76 +2,29 @@
  * Mỗi ô một hook đọc số liệu. Ô bị ẩn không được dựng nên không gọi mạng.
  * Hook ở đây chỉ gom truy vấn và đổi dạng; quy tắc tính nằm ở metrics.ts.
  */
-import { useIsAdmin, useIsSuperAdmin } from '@/hooks/useIsAdmin';
-import { useBuildings } from '@/hooks/useBuildings';
 import { useThuTienInvoices } from '@/hooks/useCollectionReport';
 import { useContractMovements } from '@/hooks/useContractMovements';
 import { useContractsPaged, type ContractListRow } from '@/hooks/useContracts';
 import { useHeldDepositSummary } from '@/hooks/useDepositDashboard';
-import { useIncomeExpenseFormBuildings } from '@/hooks/useIncomeExpenseFormScope';
 import { useIncomeExpenses, useIncomeExpenseUnposted } from '@/hooks/income-expenses/queries';
 import { EMPTY_INCOME_EXPENSE_FILTERS, type IncomeExpenseFilters } from '@/hooks/income-expenses/types';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
-import { usePeriodFeeStatus, usePeriodMaintenance } from '@/hooks/usePeriodFees';
 import { useRoomReservations } from '@/hooks/useRoomReservations';
 import { useSaleRoomInventory } from '@/hooks/useSaleRoomInventory';
 import { collectStatus, remainingOf, repCustomer } from '@/lib/collect';
-import { FEE_CATEGORIES, gridKeysFor } from '@/lib/feeCategories';
-import { friendlyError } from '@/lib/friendlyError';
 import { canUse } from '@/lib/permissionCheck';
 import { locTheoTrangThai } from '@/lib/thuChi/boLoc';
-import { vnTodayISO } from '@/lib/vnDate';
 import { useBoardForfeits, useRentedRoomsTrend } from './boardQueries';
 import {
   classifyRooms, expiringModel, forfeitModel, landlordModel, lostRentModel, rentedModel,
   unpaidFeeModel, unpaidModel, unpaidVoucherModel, vacantModel, waitingContractModel, waitingDepositModel,
-  type BoardRoom, type ExpiringFact, type FeeSlot,
+  type BoardRoom, type ExpiringFact,
 } from './metrics';
-import type { BoardScope, TileId, TileModel } from './types';
+import { FUND_READINGS } from './fundReadings';
+import { dayOf, inScope, read, useFeeSlots, useMaintenance, type QueryLike, type TileReading } from './readingParts';
+import type { BoardScope, TileId } from './types';
 
-export interface TileReading {
-  model: TileModel | null;
-  /** Chưa có gì để xem vì đọc lỗi. */
-  error: string | null;
-  /** Đang hiện số cũ: lần làm mới gần nhất bị lỗi. */
-  stale: boolean;
-  /** Số chính đã có, phần «hôm nay» còn đang tải. */
-  todayPending: boolean;
-  refreshing: boolean;
-  updatedAt: number;
-  retry: () => void;
-}
-
-interface QueryLike {
-  data: unknown;
-  error: unknown;
-  isFetching: boolean;
-  isPlaceholderData?: boolean;
-  dataUpdatedAt: number;
-  refetch: () => unknown;
-}
-
-/** Gộp nhiều truy vấn thành một lần đọc: thiếu một nguồn thì cả ô chưa có số, không cộng thiếu. */
-function read(queries: readonly QueryLike[], build: () => TileModel | null): TileReading {
-  const ready = queries.every((query) => query.data !== undefined && !query.isPlaceholderData);
-  const failed = queries.find((query) => query.error);
-  const model = ready ? build() : null;
-  return {
-    model,
-    error: !model && failed ? friendlyError(failed.error, 'Chưa tải được số liệu').title : null,
-    stale: !!model && !!failed,
-    todayPending: false,
-    refreshing: queries.some((query) => query.isFetching),
-    updatedAt: Math.max(0, ...queries.map((query) => query.dataUpdatedAt)),
-    retry: () => { for (const query of queries) if (query.error || query.data === undefined) void query.refetch(); },
-  };
-}
-
-/** Mốc thời gian của máy chủ thành ngày theo giờ Việt Nam. */
-const dayOf = (stamp: string | null | undefined): string | null => (stamp ? vnTodayISO(new Date(stamp)) : null);
-
-const inScope = (scope: BoardScope, buildingId: string | null | undefined): boolean =>
-  !!buildingId && scope.scopeIds.includes(buildingId);
+export type { TileReading };
 
 /** Các phòng đang giữ chỗ. Trang làm mới riêng truy vấn này vì giữ chỗ và khoá phòng không phát tín hiệu tức thời. */
 export const HELD_ROOMS = { status: 'HOLD' as const, limit: 200 };
@@ -212,58 +165,11 @@ const useUnpaidVouchers = (scope: BoardScope): TileReading => {
   ));
 };
 
-const UTILITY_LABELS: Record<string, string> = { dien: 'Điện', nuoc: 'Nước' };
-const feeLabel = (key: string): string =>
-  UTILITY_LABELS[key] ?? FEE_CATEGORIES.find((category) => category.serverKey === key)?.label ?? key;
-
-/**
- * Cùng truy vấn với bảng Tổng quan của trang Thanh toán. Hai nơi chỉ lệch nhau ở điện nước đã có phiếu chưa chi mà
- * chưa nhập số dự kiến: bảng cộng số trên phiếu, trang Thanh toán chưa cộng.
- */
-function useFeeSlots(scope: BoardScope): { queries: QueryLike[]; ids: string[]; slots: (keys: (key: string) => boolean) => FeeSlot[] } {
-  const perms = useMyPermissions();
-  const { data: isAdmin } = useIsAdmin();
-  const { data: isSuperAdmin } = useIsSuperAdmin();
-  const restricted = isAdmin === true || isSuperAdmin === true || canUse(perms.data, 'income_expenses', 'restricted_view');
-  const formBuildings = useIncomeExpenseFormBuildings({ failOnError: true });
-  const buildings = (formBuildings.data ?? []).filter((building) => !building.is_virtual);
-  const rawBuildings = useBuildings();
-  const keys = gridKeysFor(restricted);
-  const status = usePeriodFeeStatus(scope.month, keys, buildings.map((building) => building.id));
-  const elevators = new Set((rawBuildings.data ?? []).filter((building) => building.has_elevator).map((building) => building.id));
-  const mine = buildings.filter((building) => inScope(scope, building.id));
-  // Không có toà nào thì truy vấn trạng thái không chạy: đó là «không có gì để trả», không phải đang tải.
-  const statusQuery: QueryLike = formBuildings.data && buildings.length === 0 ? { ...status, data: [], error: null } : status;
-  return {
-    queries: [formBuildings, rawBuildings, statusQuery],
-    ids: buildings.map((building) => building.id),
-    slots: (wanted) => mine.flatMap((building) => keys.filter(wanted).flatMap((key): FeeSlot[] => {
-      const row = status.statusOf(building.id, key);
-      const touched = !!row && (row.paidAmount > 0 || row.draftAmount > 0);
-      if (key === 'thang_may' && !elevators.has(building.id) && !touched) return [];
-      return [{
-        buildingId: building.id, buildingName: building.name, category: key, categoryLabel: feeLabel(key),
-        paid: row?.paidAmount ?? 0, draft: row?.draftAmount ?? 0, expected: row?.expectedAmount ?? null,
-        notApplicable: row?.notApplicable ?? false, voucherIds: row?.voucherIds ?? [],
-        preferExpected: key in UTILITY_LABELS,
-        payments: (row?.vouchers ?? []).filter((voucher) => voucher.status === 'APPROVED')
-          .map((voucher) => ({ voucherId: voucher.id, date: voucher.date, amount: voucher.amount })),
-      }];
-    })),
-  };
-}
-
 const useUnpaidFees = (scope: BoardScope): TileReading => {
   const { queries, ids, slots } = useFeeSlots(scope);
-  const maintenance = usePeriodMaintenance(scope.month, ids);
-  const work: QueryLike = queries[0]?.data && ids.length === 0 ? { ...maintenance, data: [], error: null } : maintenance;
-  return read([...queries, work], () => unpaidFeeModel(
-    slots((key) => key !== 'tien_nha'),
-    (maintenance.data ?? []).filter((line) => inScope(scope, line.buildingId)).map((line) => ({
-      id: line.voucherId, buildingId: line.buildingId, buildingName: line.buildingName, amount: line.amount, pending: line.pending,
-      date: line.voucherDate,
-    })),
-    scope.month, scope.today,
+  const maintenance = useMaintenance(scope, queries[0], ids);
+  return read([...queries, maintenance.query], () => unpaidFeeModel(
+    slots((key) => key !== 'tien_nha'), maintenance.lines(), scope.month, scope.today,
   ));
 };
 
@@ -284,4 +190,5 @@ export const TILE_READINGS: Record<TileId, (scope: BoardScope) => TileReading> =
   'phieu-duyet': useUnpaidVouchers,
   'chi-phi': useUnpaidFees,
   'chu-nha': useLandlord,
+  ...FUND_READINGS,
 };

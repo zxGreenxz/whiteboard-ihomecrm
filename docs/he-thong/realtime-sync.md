@@ -235,6 +235,9 @@ trên `realtime.messages` so chuỗi topic) — ngoài phạm vi đợt 21/10.
 | `["contract-meter-followups"]` | 60 s | hàng chờ theo HĐ đọc qua app_private — `meter_readings` (hub từ 21/10) chỉ phủ một phần nguồn |
 | `["my-available-rooms"]`, phòng trống công khai | 5 s khi trang hiện | trang công khai/sale, có chủ ý |
 | `["room-reservations", …HOLD]` và `["room-sale-locks"]` ở Bảng chính | 10 s, **chỉ khi tab hiện** | giữ chỗ chưa thu tiền và khoá phòng không chạm `rooms`, hai bảng của chúng cũng không publish; danh sách khoá đổi mới tải lại kho phòng; mọi thay đổi khác của Bảng chính đi qua hub |
+| `["network-center","bang-chinh"]` (ô «Toà mất mạng») | 120 s, **chỉ khi tab hiện** | một lệnh đọc cả đội xe, không mở kênh riêng; mất mạng không phát tín hiệu tới trang này |
+| `["materials", …]` ở ô «Vật tư sắp hết» | 5 phút, **chỉ khi tab hiện** | kho vật tư không publish; trang Kho vật tư không poll |
+| `["manager-salary", …]` ở ô «Lương chưa trả» | 15 phút, **chỉ khi tab hiện** | chốt lương ở máy khác không phát tín hiệu; phiếu lương đổi thì hub đã phủ |
 | `dashboard-summary` | 5 phút | đọc leads/issues/deposits — bảng không publish |
 | `["cash-handovers"]`, Zalo accounts | 5 phút (từ 60 s) | hub/kênh Zalo đã phủ + bắt kịp; poll chỉ là lưới an toàn |
 | `["jobs","day"]` của hôm nay, `["contracts","move-out-due"]` | 5 phút (từ 60 s, 23/12) | hub đã phủ + bắt kịp; hàng chờ trả phòng còn đổi khi sang ngày mới |

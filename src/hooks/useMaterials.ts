@@ -17,8 +17,9 @@ interface MaterialFilters {
 
 const KEY_LIST = (f: MaterialFilters) => ['materials', 'list', f] as const;
 
-export const useMaterials = (filters: MaterialFilters = {}) => {
+export const useMaterials = (filters: MaterialFilters = {}, options?: { refetchInterval?: number }) => {
   return useQuery({
+    refetchInterval: options?.refetchInterval,
     queryKey: KEY_LIST(filters),
     queryFn: async (): Promise<MaterialWithCategory[]> => {
       // PHÂN TRANG: lọc `search`/`onlyLowStock` chạy CLIENT-SIDE bên dưới, nên
