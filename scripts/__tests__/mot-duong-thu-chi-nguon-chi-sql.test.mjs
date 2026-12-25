@@ -3,8 +3,8 @@
 //
 // Điều cần giữ: chi, hoàn tác, chi lại, huỷ xong thì sổ về đúng số cũ VÀ hồ sơ gốc về đúng trạng thái, lập lại được. Không ghim câu chữ báo lỗi.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { CHU, GIU_A, GIU_AB, LAP, NGOAI, SO_A, SO_B, lenh, maBam } from './mot-duong-thu-chi-nen.mjs';
-import { SO_GIAO, moHoSo } from './mot-duong-thu-chi-ho-so.mjs';
+import { CHU, CTY, GIU_A, GIU_AB, LAP, NGOAI, SO_A, SO_B, lenh, maBam } from './mot-duong-thu-chi-nen.mjs';
+import { SO_GIAO, SO_NHAN, moHoSo } from './mot-duong-thu-chi-ho-so.mjs';
 
 vi.setConfig({ testTimeout: 30_000 });
 
@@ -122,7 +122,11 @@ describe('ai được bấm', () => {
       await n.tuChoi('P0002', nguoi, await chi(x.ie, SO_B, nguoi), x);
       await n.tuChoi('P0002', nguoi, lenh.huy(x.ie), x);
     }
-    await n.tuChoi('42501', CHU, await chi(x.ie, SO_A, CHU), x);
+    // Chủ giữ thêm một sổ khác thì vẫn phải chi từ sổ đã lập.
+    await n.pool.query(`INSERT INTO public.cashbook_possession_bindings(organization_id,cashbook_id,membership_id,possession_kind,valid_from)
+      SELECT organization_id,$1,id,'CUSTODIAN','2020-01-01' FROM public.organization_memberships WHERE user_id=$2 AND organization_id=$3`, [SO_NHAN, CHU, CTY]);
+    expect(xong(await n.bam(CHU, lenh.thaoTac(x.ie)))[0].pay).toMatchObject({ allowed: true, lockedCashbookId: SO_B });
+    await n.tuChoi('55000', CHU, await chi(x.ie, SO_NHAN, CHU), x);
     xong(await n.bam(CHU, await chi(x.ie, SO_B, CHU)));
   });
 

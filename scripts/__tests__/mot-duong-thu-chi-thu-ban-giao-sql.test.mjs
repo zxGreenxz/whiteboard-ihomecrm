@@ -129,15 +129,17 @@ describe('bỏ cọc', () => {
 
 describe('bàn giao tiền', () => {
   const goi = (nguoi, ten, ...thamSo) => n.goiHoSo(nguoi, `SELECT public.${ten}(${thamSo.map((_, i) => `$${i + 1}`).join(',')}) r`, thamSo);
-  /** Người giữ «Sổ người giao» thu cọc 800.000 rồi giao cho người giữ «Sổ người nhận»; đã nhận. */
+  /** Người giữ «Sổ người giao» thu cọc 800.000, chi 200.000, rồi giao 600.000 còn lại cho người giữ «Sổ người nhận»; đã nhận. */
   async function daGiao() {
-    const h = await n.hopDong(), truoc = await n.cacSo(), goc = await n.thuCoc(h, 800_000, SO_GIAO, GIU_A), { id } = await goi(GIU_A, 'create_cash_handover', GIU_AB, [goc], null);
+    const h = await n.hopDong(), truoc = await n.cacSo(), goc = await n.thuCoc(h, 800_000, SO_GIAO, GIU_A), chi = xong(await n.lap({ nguoi: GIU_A, so: SO_GIAO, tien: 200_000 })).id;
+    expect(await n.doiSo(truoc)).toEqual(O_NGUOI_GIAO);
+    const { id } = await goi(GIU_A, 'create_cash_handover', GIU_AB, [goc, chi], null);
     await goi(GIU_AB, 'confirm_cash_handover', id, SO_NHAN);
     const { rows } = await n.pool.query('SELECT id FROM public.income_expenses WHERE handover_transfer_id=$1 AND organization_id=$2 ORDER BY type', [id, CTY]);
     const [ra, vao] = rows.map((r) => r.id);
-    return { id, goc, ie: ra, vao, truoc, hoSo: async () => ({ ...await n.chay('SELECT status, cancel_requested_by xin FROM public.cash_handovers WHERE id=$1', [id]), goc: await n.phieu(goc), vao: await n.phieu(vao) }) };
+    return { id, goc, chi, ie: ra, vao, truoc, hoSo: async () => ({ ...await n.chay('SELECT status, cancel_requested_by xin FROM public.cash_handovers WHERE id=$1', [id]), goc: await n.phieu(goc), vao: await n.phieu(vao) }) };
   }
-  const O_NGUOI_NHAN = { 'Sổ người nhận': 800_000 }, O_NGUOI_GIAO = { 'Sổ người giao': 800_000 };
+  const O_NGUOI_NHAN = { 'Sổ người nhận': 600_000 }, O_NGUOI_GIAO = { 'Sổ người giao': 600_000 };
 
   it('huỷ là gửi yêu cầu: tiền đứng yên tới khi người kia xác nhận, xác nhận xong mới về sổ người giao', async () => {
     const x = await daGiao();
@@ -151,8 +153,8 @@ describe('bàn giao tiền', () => {
     expect(await n.doiSo(x.truoc)).toEqual(O_NGUOI_GIAO);
     expect(await x.hoSo()).toMatchObject({ status: 'CANCELLED', goc: { duyet: 'APPROVED', so: 'POSTED' }, vao: { duyet: 'CANCELLED' } });
     expect(await n.phieu(x.ie)).toMatchObject({ duyet: 'CANCELLED' });
-    // Phiên hết thì phiếu gốc lại huỷ được như thường.
-    xong(await n.bam(CHU, lenh.huy(x.goc)));
+    // Phiên hết thì hai phiếu gốc lại huỷ được như thường.
+    for (const ie of [x.goc, x.chi]) xong(await n.bam(CHU, lenh.huy(ie)));
     expect(await n.doiSo(x.truoc)).toEqual({});
   });
 
@@ -173,7 +175,7 @@ describe('bàn giao tiền', () => {
       for (const ie of [x.ie, x.vao]) await n.tuChoi('42501', CHU, lenh.huy(ie), x);
       await n.tuChoi('P0002', NGOAI, lenh.huy(x.ie), x);
       await n.tuChoi('55000', GIU_A, lenh.hoanTac(x.ie), x);
-      for (const nguoi of [CHU, GIU_A]) await n.tuChoi('55000', nguoi, lenh.huy(x.goc), x);
+      for (const nguoi of [CHU, GIU_A]) for (const cau of [lenh.huy(x.goc), lenh.huy(x.chi), lenh.hoanTac(x.chi)]) await n.tuChoi('55000', nguoi, cau, x);
     };
     await (congTac === 'tắt' ? luocTat(thu) : thu());
     expect(await n.doiSo(x.truoc)).toEqual(O_NGUOI_NHAN);
@@ -183,6 +185,6 @@ describe('bàn giao tiền', () => {
     const h = await n.hopDong(), truoc = await n.cacSo(), ie = await n.thuCoc(h, 800_000, SO_GIAO, GIU_A);
     await goi(GIU_A, 'create_cash_handover', GIU_AB, [ie], null);
     await n.tuChoi('55000', CHU, lenh.huy(ie), { ie });
-    expect(await n.doiSo(truoc)).toEqual(O_NGUOI_GIAO);
+    expect(await n.doiSo(truoc)).toEqual({ 'Sổ người giao': 800_000 });
   });
 });

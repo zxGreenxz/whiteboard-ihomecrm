@@ -1,11 +1,12 @@
-// Nền chung cho ba test (mot-duong-thu-chi-sql, ghi-so-khoa-cong-ty-truoc-sql, loi-nhuan-thang-phat-sinh-sql): một cụm PostgreSQL tạm, dựng
-// TỪ REPO, không có bản chép tay nào của hàm tiền.
+// Nền chung cho các test chạy thật của lõi thu chi (mot-duong-thu-chi-*-sql, ghi-so-khoa-cong-ty-truoc-sql, loi-nhuan-thang-phat-sinh-sql): một cụm
+// PostgreSQL tạm, dựng TỪ REPO, không có bản chép tay nào của hàm tiền.
 //
 // - Hàm: đi từ các RPC gốc, hàm nào được gọi thì lấy thân đang sống (scripts/lib/than-ham-song.mjs, tính cả mẩu vá). Không có
 //   hàm giả. Lõi đổi, gọi thêm hàm mới thì nền tự lấy theo.
 // - Bảng: CREATE TABLE, khoá chính, khoá ngoại, chỉ mục từ baseline, rồi các lệnh ALTER, CREATE INDEX của migration sau baseline; view lấy lần tạo cuối.
 //   Khoá ngoại trỏ sang bảng không dựng thì bỏ. Khoá ngoại sang công ty, sổ quỹ đều giữ: chúng lấy KEY SHARE, có dự phần vào khoá chéo.
-// - Trigger: chỉ các trigger ở TRIGGER bên dưới. Trigger của cọc, hoàn khách, lương, tính lại hoá đơn, sổ cam kết chi KHÔNG dựng.
+// - Trigger: chỉ các trigger ở TRIGGER bên dưới. Trigger của cọc, hoàn khách, lương, tính lại hoá đơn, sổ cam kết chi KHÔNG dựng, trừ khi test xin
+//   đủ trigger của một bảng bằng `duTrigger` (mot-duong-thu-chi-ho-so.mjs).
 //
 // Mọi id, tên, số tiền đều là GIẢ.
 import { createHash } from 'node:crypto';
@@ -26,7 +27,7 @@ const MOC = JSON.parse(doc('supabase/migration-policy.json')).provisionalCutoff.
 const tenA = readdirSync(THU_MUC).find((f) => f.endsWith('_mot_duong_thu_chi.sql'));
 const tenB = readdirSync(THU_MUC).find((f) => f.endsWith('_loi_nhuan_theo_thang_phat_sinh.sql'));
 
-// RPC và hàm trong mà hai test gọi thẳng.
+// RPC và hàm trong mà các test gọi thẳng.
 const GOC = ['public.thu_chi_chi_v1', 'public.thu_chi_chi_nhieu_v1', 'public.thu_chi_hoan_tac_v1', 'public.thu_chi_huy_v1', 'public.thu_chi_thao_tac_v1',
   'app_private.thu_chi_chi_ngay_v1', 'public.create_income_expense_v1',
   // cửa cũ: web bản cũ, app điện thoại và Hermes còn gọi; chín cửa của khối $giu_cua_cu$ thêm ở dưới
