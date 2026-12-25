@@ -641,6 +641,8 @@ File: [CashbooksPage.tsx](src/pages/settings/finance/CashbooksPage.tsx). `useAcc
 > - nguồn sự thật ngày khoá là `app_private.cashbook_closures` (append-only), `accounts.lock_date` chỉ còn là cache đọc nhanh;
 > - **không ai mở lại được** — `lock_cashbook_period_v1(p_unlock => true)` luôn ném `[CASHBOOK_CLOSED]` và đã bị REVOKE khỏi `authenticated`.
 >
+> **Ai xem được số của một sổ** (migration `20261225115007`): số dư, số đếm, chênh lệch chỉ dành cho người giữ sổ (`CUSTODIAN`), chủ công ty và quản trị hệ thống, theo `public.so_xem_duoc_so_du_v1()`. Người chỉ biết sổ (`KNOWER`) hay chỉ đứng tên sổ thì không. Hai bên của lần chốt vẫn thấy đề nghị và biên bản của mình; người được mời ký đọc được số dư đúng ngày chốt khi đề nghị còn chờ. `cashbook_closing_monthly_status_v1` vẫn trả đủ sổ, riêng `balance_at_month_end` là NULL. Hàm mới trả số dư hay số đếm thì lọc bằng tập này; `ie_visible_cashbook_ids_v1` chỉ dùng cho phát sinh thu chi.
+>
 > **PA4 (31/07/2026)** thêm lực đẩy vận hành, không đổi nghi thức: thông báo họ **E6** (`E6a` nhắc chốt sau khi bàn giao được xác nhận · `E6b` gọi người ký · `E6c` gửi biên bản), deep-link `/finance/cashbooks?close=<id>` và `?confirm=<request_id>`, panel "còn N sổ chưa chốt tháng M" ở tab *Chốt LN tháng*, và RPC đọc `cashbook_closing_monthly_status_v1(p_organization_id, p_month)`. Người ký thứ hai: vai trò **Kế toán** (tạo sẵn, 0 người — chủ tự gán) + **Chủ sở hữu tổ chức**. Search theo name/code. Các mutation kiểm quyền qua RLS (`select("id")` rỗng → báo "không có quyền").
 
 [CashbookForm](src/components/cashbooks/CashbookForm.tsx) gồm thêm:

@@ -1,6 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { sharedW2, BUILDING, OTHER_BUILDING, ORG, FOREIGN, USER } from './wave2-sql-fixture.mjs';
 import { CASHBOOK, FOREIGN_CASHBOOK, CATEGORY, RESTRICTED_CATEGORY } from './finance-fixture.mjs';
+import { thanHamSong } from '../../scripts/lib/than-ham-song.mjs';
 
 // Gói B đợt 2 (sổ quỹ, dòng tiền, KQKD, lợi nhuận cổ đông, ví cá nhân, biến động số dư) — fixture RIÊNG
 // của Gói B, chỉ Gói B sửa. Dựng trên sharedW2 (đọc đầy đủ đợt 1 + nền đợt 2 + migration của CHÍNH gói B).
@@ -183,20 +184,19 @@ const PORTS = `
       FROM public.buildings b LEFT JOIN public.fixture_bp f ON f.building_id=b.id WHERE b.id=ANY(v) ORDER BY b.name;
   END $$;`;
 
-// Định nghĩa THẬT (bản cuối) của RPC web và hàm phạm vi mà báo cáo gọi.
+// Định nghĩa THẬT (bản cuối) của RPC web và hàm phạm vi mà báo cáo gọi. song: hàm về sau được vá bằng khối DO $va_than_ham$.
+const song = name => [thanHamSong(name).sql, name];
 const REAL = [
   [migration('20260708130100_nrm_vn_resolve_fixed_expense_type'), 'public.nrm_vn'],
   [baseline, 'app_private.my_possessed_cashbook_ids_v1'], [baseline, 'app_private.finance_v2_route_pure_v1'],
   [baseline, 'app_private.finance_v2_can_read_posting_v1'],
   [migration('20260924012853_chu_cong_ty_doc_moi_so_quy'), 'app_private.my_company_owner_org_ids_v1'],
   [migration('20260924012853_chu_cong_ty_doc_moi_so_quy'), 'app_private.ie_visible_cashbook_ids_v1'],
-  [migration('20260730101000_cashbook_aggregate_possession'), 'app_private.assert_cashbook_readable_v1'],
-  [migration('20260730101000_cashbook_aggregate_possession'), 'public.cashbook_period_totals_v2'],
-  [migration('20260730101000_cashbook_aggregate_possession'), 'public.cashbook_opening_balance_v2'],
-  [migration('20260730101000_cashbook_aggregate_possession'), 'public.cashflow_by_day_v2'],
+  song('app_private.my_custodian_cashbook_ids_v1'), song('public.so_xem_duoc_so_du_v1'), song('app_private.assert_cashbook_readable_v1'),
+  song('public.cashbook_period_totals_v2'), song('public.cashbook_opening_balance_v2'), song('public.cashflow_by_day_v2'),
   [baseline, 'public.cashbook_period_totals'], [baseline, 'public.cashbook_opening_balance'], [baseline, 'public.cashflow_by_day'],
   [migration('20260724160000_finance_v2_cashbook_visibility_flags'), 'public.list_cashbook_visibility_v2'],
-  [baseline, 'public.list_cashbook_closings_v1'], [baseline, 'public.get_my_share_buildings'],
+  song('public.list_cashbook_closings_v1'), [baseline, 'public.get_my_share_buildings'],
   [migration('20261003152559_danh_muc_chi_bao_cao_cong_gop'), 'public.fa_type_breakdown'],
   [migration('20260626000000_fa_accrual_pnl'), 'public.fa_type_breakdown_accrual'],
   // Nợ thực (20261021190215): receivable_total/tuổi nợ cộng public.invoice_effective_outstanding_v1 (nạp ở finance-fixture).
@@ -293,6 +293,8 @@ async function before(db) {
 // Dữ liệu tổng hợp nền (mỗi ca thêm/đổi trong BEGIN … ROLLBACK).
 async function seed(db) {
   await db.exec(vaQuyenTyLe());
+  // 20261225115007 vá hàm này sau dải Hermes: chỉ cộng sổ người hỏi được xem số dư.
+  await db.exec(thanHamSong('public.cashbook_daily_v1').sql);
   for (const { sql } of [cashFlowMigration, ...cashFlowSuccessors]) { await db.exec(sql); await db.exec(sql); }
   await db.exec(`
     INSERT INTO public.organizations(id,is_demo) VALUES('${ORG}',false),('${FOREIGN}',false) ON CONFLICT(id) DO UPDATE SET is_demo=false;
@@ -302,6 +304,9 @@ async function seed(db) {
     INSERT INTO public.accounts(id,organization_id,user_id,name,account_number,is_virtual,code,initial_amount,created_at) VALUES
       ('${FOREIGN_ORG_BOOK}','${FOREIGN}','${USER}','Sổ công ty khác','111',false,'TMX',0,'2026-01-03'),
       ('${OWNER_BOOK}','${ORG}','${OTHER_USER}','Quỹ ngân hàng','222',false,'NH01',0,'2026-01-04');
+    -- Người hỏi GIỮ sổ của mình: đứng tên sổ thôi thì không xem được số dư (20261225115007).
+    INSERT INTO public.cashbook_possession_bindings(organization_id,cashbook_id,membership_id,possession_kind) VALUES
+      ('${ORG}','${CASHBOOK}','${USER}','CUSTODIAN'),('${FOREIGN}','${FOREIGN_ORG_BOOK}','${USER}','CUSTODIAN');
     INSERT INTO public.buildings(id,organization_id,name,is_virtual) VALUES('${VIRTUAL}','${ORG}','Chung',true);
     INSERT INTO public.organization_memberships(id,user_id,organization_id,status) VALUES('${OTHER_USER}','${OTHER_USER}','${ORG}','ACTIVE');`);
   // Bút toán (posting truth): sổ của người hỏi ở toà A/B/không toà; sổ người khác; sổ công ty khác.

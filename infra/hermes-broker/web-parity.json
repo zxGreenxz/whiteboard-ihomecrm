@@ -1546,7 +1546,7 @@
           "contains": "crm.cashbook_daily_v1"
         }
       ],
-      "notes": "Dòng tiền năm dùng cashbook_cash_flow_v1 ở mục cash-flow-external-report. Sổ quỹ ngày vẫn giữ bút toán bàn giao, sổ ảo và hoàn tác để đối chiếu số dư. CRM có thêm cashbook_opening_balance_v2 và cashflow_by_day_v2 nhưng chưa màn web nào dùng; Hermes giữ bản đầu như trang cũ, nên canh thân hai hàm này thay cho canh lời gọi của web."
+      "notes": "Dòng tiền năm dùng cashbook_cash_flow_v1 ở mục cash-flow-external-report. Sổ quỹ ngày vẫn giữ bút toán bàn giao, sổ ảo và hoàn tác để đối chiếu số dư. CRM có thêm cashbook_opening_balance_v2 và cashflow_by_day_v2 nhưng chưa màn web nào dùng; Hermes giữ bản đầu như trang cũ, nên canh thân hai hàm này thay cho canh lời gọi của web. Từ 20261225115007 báo cáo chỉ cộng sổ người hỏi được xem số dư (giữ sổ, chủ công ty, quản trị)."
     },
     {
       "id": "cash-flow-external-report",
@@ -1630,7 +1630,7 @@
     {
       "id": "cashbook-closings",
       "kind": "rpc",
-      "description": "Chốt sổ quỹ (crm_read_report report=cashbook_closings): Hermes gọi cùng list_cashbook_closings_v1 như useCashbookClosings và đọc hai mảng pending/closures theo tên khoá của PendingClosure/ConfirmedClosure, nhưng chỉ giữ sổ người hỏi nhìn thấy (chặt hơn web).",
+      "description": "Chốt sổ quỹ (crm_read_report report=cashbook_closings): Hermes gọi cùng list_cashbook_closings_v1 như useCashbookClosings và đọc hai mảng pending/closures theo tên khoá của PendingClosure/ConfirmedClosure, thêm một lớp chỉ lấy sổ người hỏi mở được. Từ 20261225115007 số đếm và chênh lệch chỉ dành cho người giữ sổ, chủ công ty, quản trị, và hai bên của lần chốt; web và Hermes cùng luật vì cùng hàm.",
       "rpc": [
         "list_cashbook_closings_v1"
       ],
