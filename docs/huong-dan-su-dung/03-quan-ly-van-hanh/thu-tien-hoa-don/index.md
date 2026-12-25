@@ -108,5 +108,4 @@ Hoá đơn thu vượt và còn tiền dư thì có nút **Hoàn trả khách** 
 - [Chi tiết, in hoá đơn & QR tra cứu](/03-quan-ly-van-hanh/hoa-don-chi-tiet/)
 - [Thu tiền tại phòng trên điện thoại](/03-quan-ly-van-hanh/thu-tien-mobile/)
 - [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/)
-- [Tiền thừa](/03-quan-ly-van-hanh/tien-thua/)
 - [Thu chi](/03-quan-ly-van-hanh/thu-chi/)

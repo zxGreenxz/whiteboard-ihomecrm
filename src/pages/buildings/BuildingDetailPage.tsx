@@ -1,6 +1,6 @@
 import {useBuildingDetailContracts,useBuildingDetailInvoices} from '@/hooks/usePropertyDetailQueries';
 import { useParams, useNavigate } from 'react-router-dom';
-import { useState, type ReactNode } from 'react';
+import { useState } from 'react';
 import MainLayout from '@/components/layout/MainLayout';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -28,16 +28,9 @@ import { useBuilding } from '@/hooks/useBuildings';
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import { InlineSkeleton, LoadingState } from '@/components/loading/LoadingState';
 import { useRooms } from '@/hooks/useRooms';
-import { format } from 'date-fns';
-import { vi } from 'date-fns/locale';
+import { formatDate } from '@/lib/formatDate';
+import { formatCurrency, getContractStatusBadge, getInvoiceStatusBadge, tabCount } from '@/components/property/detailPresentation';
 import { EditBuildingDialog } from '@/components/buildings/EditBuildingDialog';
-
-/** Số trên tab: đang chờ thì vạch xám nhỏ (không in 0); nguồn hỏng giữ "…", lỗi hiện trong tab. */
-function tabCount(query: { data: unknown; isError: boolean }, count: number, label: string): ReactNode {
-  if (query.isError) return '…';
-  if (query.data === undefined) return <InlineSkeleton label={label} width="1.25rem" />;
-  return count;
-}
 
 type RoomStats = { total: number; available: number; occupied: number; reserved: number; maintenance: number };
 
@@ -166,67 +159,6 @@ const BuildingDetailPage = () => {
         {labels[status] || status}
       </Badge>
     );
-  };
-
-  const getContractStatusBadge = (status: string) => {
-    const variants: Record<string, 'default' | 'secondary' | 'destructive' | 'outline'> = {
-      DRAFT: 'outline',
-      ACTIVE: 'default',
-      TRANSFERRED: 'secondary',
-      TERMINATED: 'destructive',
-      EXPIRED: 'destructive',
-    };
-
-    const labels: Record<string, string> = {
-      DRAFT: 'Nháp',
-      ACTIVE: 'Đang hoạt động',
-      TRANSFERRED: 'Đã chuyển nhượng',
-      TERMINATED: 'Đã thanh lý',
-      EXPIRED: 'Hết hạn',
-    };
-
-    return (
-      <Badge variant={variants[status] || 'outline'}>
-        {labels[status] || status}
-      </Badge>
-    );
-  };
-
-  const getInvoiceStatusBadge = (status: string) => {
-    const variants: Record<string, 'default' | 'secondary' | 'destructive' | 'outline'> = {
-      DRAFT: 'outline',
-      SENT: 'secondary',
-      PAID: 'default',
-      PARTIAL: 'secondary',
-      OVERDUE: 'destructive',
-      CANCELLED: 'destructive',
-    };
-
-    const labels: Record<string, string> = {
-      DRAFT: 'Nháp',
-      SENT: 'Đã gửi',
-      PAID: 'Đã thanh toán',
-      PARTIAL: 'Thanh toán một phần',
-      OVERDUE: 'Quá hạn',
-      CANCELLED: 'Đã hủy',
-    };
-
-    return (
-      <Badge variant={variants[status] || 'outline'}>
-        {labels[status] || status}
-      </Badge>
-    );
-  };
-
-  const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat('vi-VN', {
-      style: 'currency',
-      currency: 'VND',
-    }).format(amount);
-  };
-
-  const formatDate = (dateString: string) => {
-    return format(new Date(dateString), 'dd/MM/yyyy', { locale: vi });
   };
 
   // Calculate room stats
@@ -372,7 +304,7 @@ const BuildingDetailPage = () => {
           <Card>
             <CardHeader className="flex flex-row items-center justify-between">
               <CardTitle>Danh sách Căn hộ</CardTitle>
-              <Button onClick={() => navigate('/rooms', { state: { buildingId: id } })}>
+              <Button onClick={() => navigate(`/apartments?building_id=${encodeURIComponent(building.id)}`)}>
                 Quản lý căn hộ
               </Button>
             </CardHeader>
@@ -402,7 +334,8 @@ const BuildingDetailPage = () => {
                           <Button
                             variant="ghost"
                             size="icon"
-                            onClick={() => navigate(`/rooms/${room.id}`)}
+                            aria-label={`Xem căn hộ ${room.name}`}
+                            onClick={() => navigate(`/apartments/${room.id}`)}
                           >
                             <Eye className="h-4 w-4" />
                           </Button>
@@ -459,6 +392,7 @@ const BuildingDetailPage = () => {
                           <Button
                             variant="ghost"
                             size="icon"
+                            aria-label={`Xem hợp đồng ${contract.contract_number || contract.id.slice(0, 8)}`}
                             onClick={() => navigate(`/contracts/${contract.id}`)}
                           >
                             <Eye className="h-4 w-4" />
@@ -514,6 +448,7 @@ const BuildingDetailPage = () => {
                           <Button
                             variant="ghost"
                             size="icon"
+                            aria-label={`Xem hóa đơn ${invoice.invoice_number || invoice.id.slice(0, 8)}`}
                             onClick={() => navigate(`/invoices/${invoice.id}`)}
                           >
                             <Eye className="h-4 w-4" />

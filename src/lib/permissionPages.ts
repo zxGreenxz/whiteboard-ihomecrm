@@ -292,6 +292,7 @@ export const PAGE_GROUPS: PageGroup[] = [
           f("invoices", "record_payment", "Thu tiền (ghi nhận thanh toán)", "manage"),
           f("invoices", "print", "In hoá đơn", "manage"),
           f("invoices", "export", "Xuất danh sách hoá đơn", "manage"),
+          ...crud("excess_amounts", "tiền thừa"),
         ],
       },
       {
@@ -342,13 +343,6 @@ export const PAGE_GROUPS: PageGroup[] = [
             desc: "Thấy & sửa các phiếu thuộc hạng mục 'hạn chế' trong bảng + cộng vào tổng. Người khác bị ẩn hoàn toàn (kể cả truy vấn trực tiếp).",
           }),
         ],
-      },
-      {
-        key: "excess_amounts",
-        label: "Tiền thừa",
-        route: "/reports/finance/overpayment",
-        desc: "Tiền khách nộp thừa / điều chỉnh gạch nợ.",
-        features: crud("excess_amounts", "tiền thừa"),
       },
     ],
   },
@@ -534,8 +528,8 @@ export const PAGE_GROUPS: PageGroup[] = [
           f("reports_finance", "profit_distribution", "Báo cáo Phân bổ lợi nhuận (KQKD)", "view"),
           // debt/customer_debt: 2 BC công nợ đã xoá (Phase 7) — không hiển thị
           // trong UI cấu hình mới; key legacy trong JSON role cũ được bỏ qua.
-          f("reports_finance", "payment_schedule", "Báo cáo Lịch thanh toán", "view"),
-          f("reports_finance", "overpayment", "Báo cáo Tiền thừa", "view"),
+          f("reports_finance", "payment_schedule", "Hermes đọc hạn thanh toán hoá đơn", "view"),
+          f("reports_finance", "overpayment", "Hermes đọc hoá đơn thu thừa", "view"),
           f("reports_finance", "deposits_report", "Báo cáo Danh sách cọc", "view"),
           f("reports_finance", "handover_report", "Báo cáo Bàn giao tiền & Đối soát sổ", "view"),
           f("reports_finance", "reconcile", "Chốt số / đối soát sổ quỹ", "manage"),
@@ -641,6 +635,21 @@ export const VISIBLE_PAGE_GROUPS: PageGroup[] = PAGE_GROUPS.map((g) => ({
   ...g,
   pages: g.pages.filter((p) => !UNSHIPPED_PAGE_KEYS.has(p.key)),
 })).filter((g) => g.pages.length > 0);
+
+// Tiền dư thuộc màn Hoá đơn, nhưng các nút Bật hết / Chỉ xem / Tắt hết của
+// từng nhóm vẫn phải tác động riêng như trước. Nhóm này chỉ dùng để cấp quyền.
+export function permissionPickerPages(page: PermissionPage): Omit<PermissionPage, "route">[] {
+  if (page.key !== "invoices") return [page];
+  return [
+    { ...page, features: page.features.filter(ft => ft.module !== "excess_amounts") },
+    {
+      key: "excess_amounts",
+      label: "Tiền dư trên hoá đơn",
+      desc: "Tiền khách nộp thừa / điều chỉnh gạch nợ.",
+      features: page.features.filter(ft => ft.module === "excess_amounts"),
+    },
+  ];
+}
 
 /** Flat list mọi feature trong catalog. */
 export const ALL_PAGE_FEATURES: PageFeature[] = ALL_PAGES.flatMap((p) => p.features);

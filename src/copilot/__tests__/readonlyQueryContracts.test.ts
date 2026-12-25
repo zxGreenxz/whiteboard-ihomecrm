@@ -1662,7 +1662,7 @@ describe('bao_cao_lich_thu_tien - server RPC boundary', () => {
     expect(result).toMatch(/qu. h.n 3 ng.y/i);
     expect(result).toMatch(/c.n 7 ng.y/i);
     expect(result).toContain('11');
-    expect(result).toContain('/reports/finance/payment-schedule');
+    expect(result).not.toContain('[link:');
   });
 
   it('preserves empty and error behavior', async () => {
@@ -1730,7 +1730,7 @@ describe('bao_cao_thu_thua - server RPC boundary', () => {
     const result = await tool('bao_cao_thu_thua').execute({ so_luong: 1 }, ctx);
     expect(result).toContain('6');
     expect(result).toContain('INV-7');
-    expect(result).toContain('/reports/finance/overpayment');
+    expect(result).not.toContain('[link:');
   });
 
   it('preserves empty and error behavior', async () => {

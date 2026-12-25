@@ -1992,19 +1992,7 @@
     {
       "id": "finance-payment-schedule",
       "kind": "mirrored",
-      "description": "Lịch thanh toán (/reports/finance/payment-schedule): hoá đơn chưa huỷ hạn ≤ hôm nay+365, gộp theo phòng, đến ngày = hạn xa nhất, khách của hoá đơn đầu (crm_read_report report=payment_schedule).",
-      "web": [
-        {
-          "path": "src/hooks/reports/financeReports.ts",
-          "region": "finance-payment-schedule",
-          "sha256": "98442b19e8182fe73d4abf3d6580bbd38a98d07999df56bb17273bf4d7ba8e3d"
-        },
-        {
-          "path": "src/pages/reports/finance/PaymentScheduleReport.tsx",
-          "region": "finance-payment-schedule",
-          "sha256": "8d190fd651e1a5b19364d611a8d0d3b7518930a1e6b5ddad6a3c02d651f72326"
-        }
-      ],
+      "description": "Hermes đọc lịch thanh toán theo phòng từ SQL (crm_read_report, payment_schedule).",
       "hermes": [
         {
           "sql": "public.finance_payment_schedule_v1"
@@ -2021,32 +2009,28 @@
           "contains": "crm.finance_payment_schedule_v1"
         }
       ],
-      "notes": "Web phân trang đủ (fetchAllRows, sắp due_date,id — #209); Hermes đọc đủ trong SQL cùng thứ tự due_date,id, trả ≤2000 phòng."
+      "sql": [
+        {
+          "function": "public.finance_payment_schedule_v1",
+          "sha256": "141168b0402232eb437cd22999a058ae811e89a4be0f520972ce40b28aa543fe"
+        }
+      ]
     },
     {
       "id": "finance-overpayment",
       "kind": "rpc",
-      "description": "Tiền thừa (/reports/finance/overpayment): hoá đơn đã thu > tổng (kể cả đã huỷ như web) + tổng RPC get_overpayment_summary (report=overpayment).",
+      "description": "Hermes đọc hoá đơn thu thừa và tổng theo toà từ SQL (crm_read_report, overpayment).",
       "rpc": [
         "get_overpayment_summary"
-      ],
-      "web": [
-        {
-          "path": "src/hooks/reports/financeReports.ts",
-          "region": "finance-overpayment",
-          "sha256": "874782848739aadf96b4006284501a9e1770bcd4b18a68e463cf4ae0f11b7d80"
-        }
-      ],
-      "webCalls": [
-        {
-          "path": "src/hooks/reports/financeReports.ts",
-          "rpc": "get_overpayment_summary"
-        }
       ],
       "sql": [
         {
           "function": "public.get_overpayment_summary",
           "sha256": "091812fab6905395c86b8a10cfe7fbcb1b93f36848f1d96aa6250f813fb857bd"
+        },
+        {
+          "function": "public.finance_overpayment_invoices_v1",
+          "sha256": "8d3d7e2a9fea3f67298c02a5b4ea5f2d4175b470abf6904f7339badfb87a0ea4"
         }
       ],
       "hermes": [
@@ -2065,6 +2049,9 @@
           "path": "infra/hermes-broker/wave2-a-contract.mjs",
           "contains": "crm.finance_overpayment_invoices_v1"
         }
+      ],
+      "successorGuard": [
+        "get_overpayment_summary"
       ]
     },
     {

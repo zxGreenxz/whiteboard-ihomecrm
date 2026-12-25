@@ -76,8 +76,6 @@ export const TerminationsReport = lazy(() => import("../pages/reports/real-estat
 export const ExpenseRatioReport = lazy(() => import("../pages/reports/real-estate/ExpenseRatioReport"));
 export const CashFlowReport = lazy(() => import("../pages/reports/finance/CashFlowReport"));
 export const CashbookClosureRecord = lazy(() => import("../pages/reports/finance/CashbookClosureRecord"));
-export const PaymentScheduleReport = lazy(() => import("../pages/reports/finance/PaymentScheduleReport"));
-export const OverpaymentReport = lazy(() => import("../pages/reports/finance/OverpaymentReport"));
 export const DepositsReport = lazy(() => import("../pages/reports/finance/DepositsReport"));
 export const ProfitHubPage = lazy(() => import("../pages/reports/finance/ProfitHubPage"));
 export const LandlordSettlementPage = lazy(() => import("../pages/reports/finance/LandlordSettlementPage"));
@@ -132,7 +130,6 @@ export const OwnerDashboardV5 = lazy(() => import("../pages/reports/OwnerDashboa
 // Tài khoản + Info + Public
 export const ProfilePage = lazy(() => import("../pages/account/ProfilePage"));
 export const NotificationSettingsPage = lazy(() => import("../pages/account/NotificationSettingsPage"));
-export const SubscriptionPage = lazy(() => import("../pages/account/SubscriptionPage"));
 export const PublicContractInvoicePage = lazy(() => import("../pages/public/PublicContractInvoicePage"));
 export const LandlordSettlementPublicPage = lazy(() => import("../pages/public/LandlordSettlementPublicPage"));
 export const LandlordPortalPage = lazy(() => import("../pages/public/LandlordPortalPage"));

@@ -59,14 +59,12 @@ import {
   Bell,
   List,
   ClipboardList,
-  UserCircle,
   HelpCircle,
   History,
   Smartphone,
   Wallet,
   TrendingUp,
   PieChart,
-  Calendar,
   Coins,
   Share2,
   MessageSquare,
@@ -94,7 +92,7 @@ interface NavItem {
    * Quyền cần để THẤY mục này trên sidebar — phải khớp đúng (module, action)
    * mà route guard <RequirePermission> dùng trong App.tsx. Thiếu quyền → ẩn
    * khỏi sidebar (không hiện rồi bấm-bị-đá-về-trang-chủ). Bỏ trống `module` =
-   * luôn hiện (vd Bảng chính, trang tài khoản cá nhân).
+   * luôn hiện (vd Bảng chính, Hôm nay).
    */
   module?: string;
   /** Action cần — mặc định "view". */
@@ -132,7 +130,7 @@ interface NavGroup {
 // Mỗi mục khai báo (module, action) ĐÚNG bằng quyền route guard
 // <RequirePermission> trong App.tsx kiểm — sidebar tự ẩn mục thiếu quyền (xem
 // useMyPermissions + canUse bên dưới). Mục KHÔNG có guard ở route (Bảng chính,
-// trang tài khoản cá nhân, FAQ…) thì bỏ `module` để luôn hiện.
+// Hôm nay…) thì bỏ `module` để luôn hiện.
 //
 // EXPORT có chủ đích: test đối chiếu cần đọc cấu trúc này như DỮ LIỆU. Trước đây
 // nó là biến nội bộ nên test buộc phải regex trên mã nguồn — một cách kiểm vừa
@@ -230,8 +228,6 @@ export const navigationGroups: NavGroup[] = [
           { title: 'Dòng tiền', href: '/reports/finance/cash-flow', icon: TrendingUp, module: 'reports_finance', action: 'cash_flow' },
           { title: 'Báo cáo Lợi Nhuận', href: '/reports/finance/profit-distribution', icon: PieChart, module: 'reports_finance', action: 'profit_distribution' },
           { title: 'Quyết toán vận hành', href: '/reports/finance/quyet-toan-van-hanh', icon: Handshake, requiresCompanyOwnerOrSuperAdmin: true },
-          { title: 'Lịch thanh toán', href: '/reports/finance/payment-schedule', icon: Calendar, module: 'reports_finance', action: 'payment_schedule' },
-          ...navFieldsFor('overpayment').map((x) => ({ ...x, icon: Coins }) satisfies NavItem),
           { title: 'Danh sách tiền cọc', href: '/reports/finance/deposits', icon: Wallet, module: 'reports_finance', action: 'deposits_report' },
         ],
       },
@@ -255,22 +251,6 @@ export const navigationGroups: NavGroup[] = [
           // Kết nối cá nhân: route cần đăng nhập, backend kiểm quyền và chủ sở hữu.
           { title: 'Kết nối Hermes', href: '/settings/hermes', icon: Bot },
           { title: 'Nguồn AI', href: '/settings/ai-routing', icon: Settings, superAdminOnly: true },
-        ],
-      },
-    ],
-  },
-  {
-    id: 'tai-khoan',
-    label: 'TÀI KHOẢN',
-    items: [
-      {
-        id: 'tai-khoan',
-        title: 'Tài khoản',
-        icon: UserCircle,
-        items: [
-          // Trang cá nhân — không gate quyền, luôn hiện.
-          { title: 'Thông tin cá nhân', href: '/account/profile', icon: User },
-          { title: 'Gói cước', href: '/account/subscription', icon: CreditCard },
         ],
       },
     ],
@@ -354,7 +334,7 @@ const Sidebar = ({
     canUse(perms, 'salary', 'distribute');
 
   // Mục chỉ hiện khi có quyền XEM tương ứng (đúng quyền route guard kiểm).
-  // Mục không khai báo `module` (Bảng chính, trang cá nhân) luôn hiện.
+  // Mục không khai báo `module` (Bảng chính, Hôm nay) luôn hiện.
   const canShow = (item: NavItem) => {
     if (item.requiresCompanyOwnerOrSuperAdmin) {
       return superAdmin.data === true || companyOwner.data === true;
@@ -638,11 +618,15 @@ const Sidebar = ({
           <div className="flex items-center gap-1 px-3">
             <Link
               to="/account/profile"
-              tabIndex={collapsed ? -1 : undefined}
-              className="flex min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-1.5 transition-colors hover:bg-sidebar-accent"
-              title={profile?.email || user?.email || 'Tài khoản của bạn'}
+              title="Mở hồ sơ cá nhân"
+              aria-current={isActive('/account/profile') ? 'page' : undefined}
+              className={cn(
+                'flex min-w-0 items-center gap-3 rounded-md px-2 py-1.5 transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring aria-[current=page]:bg-sidebar-accent',
+                collapsed ? 'w-12' : 'flex-1'
+              )}
             >
-              <Avatar className="h-8 w-8 flex-none ring-2 ring-primary/20">
+              <span className="sr-only">Mở hồ sơ cá nhân</span>
+              <Avatar aria-hidden="true" className="h-8 w-8 flex-none ring-2 ring-primary/20">
                 <AvatarImage src={profile?.avatar_url || undefined} />
                 <AvatarFallback className="bg-primary text-xs font-semibold text-white">
                   {getUserInitials()}
@@ -650,7 +634,7 @@ const Sidebar = ({
               </Avatar>
               <span className={cn('flex min-w-0 flex-col leading-tight', fadeLabel)}>
                 <span className="truncate text-[13px] font-semibold">
-                  {profile?.full_name || 'User'}
+                  {profile?.full_name || 'Người dùng'}
                 </span>
                 <span className="truncate text-[10px] text-muted-foreground">
                   {profile?.email || user?.email}

@@ -50,8 +50,6 @@ export const routeLabels: Record<string, string> = {
   '/reports/finance/cash-flow': 'Dòng tiền',
   '/reports/finance/profit-distribution': 'Báo cáo Lợi Nhuận',
   '/reports/finance/quyet-toan-van-hanh': 'Quyết toán vận hành',
-  '/reports/finance/payment-schedule': 'Lịch thanh toán',
-  '/reports/finance/overpayment': 'Tiền thừa',
   '/reports/finance/deposits': 'Danh sách tiền cọc',
   '/reports/finance/ban-giao': 'Bàn giao tiền & Đối soát sổ',
   '/reports/finance/thu-ban-giao': 'Chu kỳ Thu — Bàn giao',
@@ -86,7 +84,6 @@ export const routeLabels: Record<string, string> = {
   '/account': 'Tài khoản',
   '/account/profile': 'Thông tin cá nhân',
   '/account/notifications': 'Cài đặt thông báo',
-  '/account/subscription': 'Gói cước',
 
   // Thông tin khác
   '/faq': 'Câu hỏi thường gặp',

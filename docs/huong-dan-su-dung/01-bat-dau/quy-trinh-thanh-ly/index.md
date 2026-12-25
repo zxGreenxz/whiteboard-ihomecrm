@@ -115,7 +115,7 @@ Số quyết toán = (Cọc hoàn trả + Tiền thừa áp vào + Hoàn lại k
 | [Thanh lý — Khách bỏ cọc](/03-quan-ly-van-hanh/thanh-ly-forfeit/) | Form quyết toán bỏ cọc, huỷ nợ, hoá đơn thu thêm riêng. |
 | [Hoàn / bỏ cọc](/03-quan-ly-van-hanh/hoan-bo-coc/) | Tab **Hoàn / Bỏ cọc**, khối **Chờ hoàn cọc**, thẻ **Đối soát hoàn cọc**. |
 | [Thu chi](/03-quan-ly-van-hanh/thu-chi/) | Bấm **Chi** phiếu **Trả khách thanh lý**; phiếu **Doanh thu bỏ cọc** xem ở hồ sơ thanh lý của hợp đồng. |
-| [Tiền thừa](/03-quan-ly-van-hanh/tien-thua/) | Báo cáo legacy; credit chuẩn hiện ở ô credit của form quyết toán. |
+| Tiền dư của khách | Xem số dư tại ô **Tiền thừa của khách (credit) áp vào quyết toán**. |
 
 ## Tình huống & lỗi thường gặp
 
@@ -154,7 +154,6 @@ Không bấm **Lập hoá đơn & Thanh lý** hay **Trả phòng, quyết toán 
 - [Thanh lý — Khách rời phòng](/03-quan-ly-van-hanh/thanh-ly-move-out/) — thao tác chi tiết kịch bản rời phòng.
 - [Thanh lý — Khách bỏ cọc](/03-quan-ly-van-hanh/thanh-ly-forfeit/) — thao tác chi tiết kịch bản bỏ cọc.
 - [Hoàn / bỏ cọc](/03-quan-ly-van-hanh/hoan-bo-coc/) — theo dõi cọc đã hoàn / đã bỏ.
-- [Tiền thừa](/03-quan-ly-van-hanh/tien-thua/) — báo cáo legacy, khác credit chuẩn.
 - [Trang chi tiết hợp đồng](/03-quan-ly-van-hanh/hop-dong-chi-tiet/) · [Hợp đồng](/03-quan-ly-van-hanh/hop-dong/) — nơi mở thanh lý và tab Chờ quyết toán.
 - [Quy trình: Vòng đời khách thuê](/01-bat-dau/quy-trinh-khach-thue/) — bức tranh lớn từ đặt cọc đến thanh lý.
 - [Quy trình: Chốt tháng tài chính](/01-bat-dau/quy-trinh-chot-thang/) — chặng sau: doanh thu thanh lý vào lợi nhuận tháng.

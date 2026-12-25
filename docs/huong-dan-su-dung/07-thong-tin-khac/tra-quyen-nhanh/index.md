@@ -95,7 +95,7 @@ Các bảng dưới dùng đúng key `module.action`. Route là đường dẫn 
 | **Hoá đơn** · `/invoices` | `invoices.view/create/edit/delete/approve/cancel/record_payment/print/export`. `approve` là nhạy cảm; `record_payment` cho phép ghi nhận thanh toán nhưng posting vẫn bị server/sổ kiểm lại. |
 | **Thu tiền mobile** · `/thu-tien` | `thu_tien.view`, `thu_tien.collect`, `thu_tien.undo`, `thu_tien.report`. Các route báo cáo debt cũ đều chuyển hướng về trang này. |
 | **Thu chi** · `/income-expense` | `income_expenses.view/create/edit/delete/approve/cancel/print/export/all_buildings/restricted_create/restricted_view/reverse/self_approve_within_limit`; thêm `approvals.emergency_override`. Các key `approve`, `all_buildings`, `restricted_*`, `reverse`, `self_approve_within_limit` và `emergency_override` là nhạy cảm. Từ 25/12/2026 phiếu chi không còn bước Duyệt: ai đang **giữ sổ quỹ** thì bấm **Chi** được, không cần `approve`. Quyền `approve` chỉ còn cần cho phiếu thu đang chờ, phiếu bỏ cọc và tiền chia lợi nhuận (phiếu chi lợi nhuận / tạm ứng / lương điều hành cần thêm quyền chi lợi nhuận hoặc quyền trả lương điều hành); người có quyền này cũng nhận tin khi có khoản chi vượt mức. `/approvals` cũ chuyển về `/income-expense`, thẻ **Chưa chi**. |
-| **Tiền thừa** · `/reports/finance/overpayment` | `excess_amounts.view/create/edit/delete`. Lưu ý báo cáo hiện còn tính theo chênh lệch hoá đơn, không phải credit lot authoritative. |
+| **Tiền dư trên hoá đơn** | `excess_amounts.view/create/edit/delete`. Nhóm quyền này được cấp riêng với quyền Hoá đơn. |
 
 ::: danger Chi, hoàn tác và huỷ cần những gì
 - **Chi**: đang giữ sổ quỹ (vai trò có `cashbooks.post` trên đúng sổ).
@@ -137,7 +137,7 @@ Hệ thống giữ lịch sử của mọi lần chi, hoàn tác và huỷ, khô
 | Trang · route | Quyền hiện hành |
 |---|---|
 | **Báo cáo BĐS** · `/reports/real-estate` | `reports_real_estate.view`, `vacant_rooms`, `expiring`, `renewals_transfers`, `occupancy`, `promotions`, `new_leases`, `terminations`, `expense_ratio`, `export`. Mỗi báo cáo có key xem riêng. |
-| **Báo cáo tài chính** · `/reports/finance` | `reports_finance.view`, `analysis`, `daily_cashbook`, `cash_flow`, `profit_distribution`, `payment_schedule`, `overpayment`, `deposits_report`, `handover_report`, `reconcile`, `collection_cycle`, `export`. Hai key debt legacy không còn xuất hiện trong UI cấu hình mới. |
+| **Báo cáo tài chính** · `/reports/finance` | `reports_finance.view`, `analysis`, `daily_cashbook`, `cash_flow`, `profit_distribution`, `payment_schedule`, `overpayment`, `deposits_report`, `handover_report`, `reconcile`, `collection_cycle`, `export`. `payment_schedule` và `overpayment` vẫn dùng để Hermes đọc số liệu. Hai key debt legacy không còn xuất hiện trong UI cấu hình mới. |
 
 ### Cấu hình hệ thống
 

@@ -19,7 +19,6 @@ export const ERROR_PAGE_NAMES = [
   { route: "/invoices", label: "Hoá đơn" },
   { route: "/thu-tien", label: "Thu tiền (mobile)" },
   { route: "/income-expense", label: "Thu chi" },
-  { route: "/reports/finance/overpayment", label: "Tiền thừa" },
   { route: "/reports/finance/profit-distribution", label: "Lợi nhuận cổ đông" },
   { route: "/finance/salary", label: "Bảng lương quản lý" },
   { route: "/finance/personal-wallet", label: "Ví thu chi cá nhân" },
