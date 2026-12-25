@@ -269,6 +269,54 @@
       "tu": "20261224204938_mot_duong_thu_chi.sql",
       "thongDiep": "Chưa áp đủ ba migration nền, thiếu:",
       "why": "File bật công tắc kiểm trước sáu cửa thu_chi_* và ba hàm nền. Trên bản dựng lại 20261224204938 dừng đúng kỳ vọng (xem entry của nó) nên các hàm đó không có và file này dừng ở câu kiểm đầu tiên, chưa đổi gì. Trên production cả ba migration nền đã áp ngày 25/12/2026."
+    },
+    "20261225063436_thu_chi_sua_phieu_da_chi.sql": {
+      "kyVong": "cascade",
+      "tu": "20261224204938_mot_duong_thu_chi.sql",
+      "thongDiep": "Thiếu hàm app_private.thu_chi_chi_loi_v1(jsonb,text,boolean)",
+      "why": "Khối cuối file vá lõi Chi do 20261224204938 tạo. Trên bản dựng lại, 20261224204938 dừng đúng kỳ vọng (xem entry của nó) nên giao dịch đó cuộn lại và file này dừng theo, chưa đổi gì. Đo từ Restore Drill run 51768793728 (head 4a560514a, PR #736). Production đã áp 20261224204938 ngày 25/12/2026."
+    },
+    "20261225063443_thu_va_hoan_tien_hoa_don.sql": {
+      "kyVong": "cascade",
+      "tu": "20261224204938_mot_duong_thu_chi.sql",
+      "thongDiep": "function app_private.thu_chi_tien_v1(numeric) does not exist",
+      "why": "Hàm chặn chi vượt phần thu dư in số tiền bằng thu_chi_tien_v1, hàm do 20261224204938 tạo. Trên bản dựng lại, 20261224204938 dừng đúng kỳ vọng (xem entry của nó) nên giao dịch đó cuộn lại và file này dừng theo, chưa đổi gì. Đo từ Restore Drill run 51768793728 (head 4a560514a, PR #736). Production đã áp 20261224204938 ngày 25/12/2026."
+    },
+    "20261225064701_ngung_dung_so_quy.sql": {
+      "kyVong": "cascade",
+      "tu": "20261224204938_mot_duong_thu_chi.sql",
+      "thongDiep": "Thiếu hàm app_private.thu_chi_xet_chi_v1(income_expenses,jsonb)",
+      "why": "File thêm bước kiểm sổ đã ngưng vào phép xét Chi do 20261224204938 tạo. Trên bản dựng lại, 20261224204938 dừng đúng kỳ vọng (xem entry của nó) nên giao dịch đó cuộn lại và file này dừng theo, chưa đổi gì. Đo từ Restore Drill run 51768793728 (head 4a560514a, PR #736). Production đã áp 20261224204938 ngày 25/12/2026."
+    },
+    "20261225065658_chot_so_cuoi_nam.sql": {
+      "kyVong": "cascade",
+      "tu": "20261224204938_mot_duong_thu_chi.sql",
+      "thongDiep": "Thân public.income_expenses_check_lock() không phải bản đã rà (đang có 4251fd5b78874cc574b9e2b85912efb2, chờ adaa68fbe4a2dbe995904bd5ea9b9444)",
+      "why": "File ghim md5 trước khi thay: adaa68fb là thân do 20261224204938 đặt, còn 4251fd5b là thân của 20261222054737 ngay trước đó. Trên bản dựng lại, 20261224204938 dừng đúng kỳ vọng (xem entry của nó) nên giao dịch đó cuộn lại và file này dừng theo, chưa đổi gì. Đo từ Restore Drill run 51768793728 (head 4a560514a, PR #736). Production đã áp 20261224204938 ngày 25/12/2026."
+    },
+    "20261225071345_thu_chi_chu_va_luong_dot_2.sql": {
+      "kyVong": "cascade",
+      "tu": "20261224204938_mot_duong_thu_chi.sql",
+      "thongDiep": "Thân app_private.notify_ie_pending_refresh_v1(uuid,uuid) không phải bản đã rà (đang có 1d96f8fdbd23831183175b90983eb308, chờ dfd26750c0a5592b3a022d1feb32db29)",
+      "why": "File ghim md5 trước khi thay: dfd26750 là thân do 20261224204938 đặt, còn 1d96f8fd là thân của 20261021171249 ngay trước đó. Trên bản dựng lại, 20261224204938 dừng đúng kỳ vọng (xem entry của nó) nên giao dịch đó cuộn lại và file này dừng theo, chưa đổi gì. Đo từ Restore Drill run 51768793728 (head 4a560514a, PR #736). Production đã áp 20261224204938 ngày 25/12/2026."
+    },
+    "20261225071527_cai_dat_canh_bao_thu_chi.sql": {
+      "kyVong": "cascade",
+      "tu": "20261224204938_mot_duong_thu_chi.sql",
+      "thongDiep": "function \"app_private.thu_chi_ghi_canh_bao_v1(uuid, uuid, uuid)\" does not exist",
+      "why": "File thay hàm ghi cảnh báo do 20261224204938 tạo. Trên bản dựng lại, 20261224204938 dừng đúng kỳ vọng (xem entry của nó) nên giao dịch đó cuộn lại và file này dừng theo, chưa đổi gì. Đo từ Restore Drill run 51768793728 (head 4a560514a, PR #736). Production đã áp 20261224204938 ngày 25/12/2026."
+    },
+    "20261225072740_chuyen_tien_giua_hai_so.sql": {
+      "kyVong": "cascade",
+      "tu": "20261224204938_mot_duong_thu_chi.sql",
+      "thongDiep": "Thiếu hàm app_private.thu_chi_khoa_de_huy_v1(uuid)",
+      "why": "File vá bước khoá phiếu khi huỷ do 20261224204938 tạo. Trên bản dựng lại, 20261224204938 dừng đúng kỳ vọng (xem entry của nó) nên giao dịch đó cuộn lại và file này dừng theo, chưa đổi gì. Đo từ Restore Drill run 51768793728 (head 4a560514a, PR #736). Production đã áp 20261224204938 ngày 25/12/2026."
+    },
+    "20261225074512_doc_phieu_thu_chi.sql": {
+      "kyVong": "cascade",
+      "tu": "20261225071527_cai_dat_canh_bao_thu_chi.sql",
+      "thongDiep": "function public.thu_chi_co_canh_bao_v1(income_expenses) does not exist",
+      "why": "View phieu_thu_chi_v1 gọi hàm cờ cảnh báo do 20261225071527 tạo; file đó dừng theo 20261224204938. Trên bản dựng lại, 20261224204938 dừng đúng kỳ vọng (xem entry của nó) nên giao dịch đó cuộn lại và file này dừng theo, chưa đổi gì. Đo từ Restore Drill run 51768793728 (head 4a560514a, PR #736). Production đã áp 20261224204938 ngày 25/12/2026."
     }
   }
 }

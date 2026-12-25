@@ -64,6 +64,8 @@ vi.mock("@/hooks/useDeposits", () => ({
 vi.mock("@/hooks/useReservationHoldDeadlines", () => ({ useReservationHoldDeadlines: () => ({ data: {} }) }));
 vi.mock("@/components/buildings/BuildingFilterSelect", () => ({ BuildingFilterSelect: () => null }));
 vi.mock("@/components/ui/searchable-select", () => ({ SearchableSelect: () => null }));
+// Khung khoá phòng nạp chậm; có bài riêng. Không giả nó thì bài này đỏ hay xanh tuỳ lúc nó kịp nạp.
+vi.mock("@/components/deposits/RoomSaleLocksPanel", () => ({ RoomSaleLocksPanel: () => null }));
 vi.mock("@/components/deposits/CreateDepositDialog", () => ({ CreateDepositDialog: () => null }));
 vi.mock("@/components/deposits/HoldDeadlineDialog", () => ({ HoldDeadlineDialog: () => null }));
 vi.mock("@/components/contracts/ContractFormDialog", () => ({ ContractFormDialog: () => null }));
