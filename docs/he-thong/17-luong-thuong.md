@@ -155,7 +155,7 @@ erDiagram
 
 ### 4.1. `salary_work_ledger(p_period_month, p_staff_id)` — nguồn sự thật quy tắc thưởng v3
 
-RPC **SECURITY DEFINER** (đọc xuyên RLS jobs/contracts/income_expenses), bảo mật ở tầng hàm: **người không phải admin bị ép `v_staff := auth.uid()`** — chỉ xem của chính mình. Trả bảng kê từng dòng, gồm các nhánh:
+RPC **SECURITY DEFINER** (đọc xuyên RLS jobs/contracts/income_expenses), bảo mật ở tầng hàm, theo vai người gọi: **nhân viên** bị ép `v_staff := auth.uid()`, chỉ xem của chính mình; **Chủ công ty** (`app_private.my_company_owner_org_ids_v1`) xem mọi người có cấu hình lương đang bật ở công ty mình và chỉ những việc, phiếu thu thuộc công ty đó ([20261225115743](../../supabase/migrations/20261225115743_luong_chu_cong_ty_thay_du_doi.sql)); **quản trị hệ thống** xem danh sách do tài khoản quản trị đứng tên. Trước bản vá này Chủ công ty nhận bảng kê rỗng nên thấy, và có thể chốt, số lương thiếu thưởng việc. Trả bảng kê từng dòng, gồm các nhánh:
 
 - **(A) JOB** — việc `COMPLETED` của loại việc tính lương, quy về ngày/giờ VN bằng `completion_time` do server đóng dấu. `bonus_amount` = 0 nếu thiếu ảnh khi `requirePhoto` bật, việc có `exclude_from_salary=true`, hoặc việc ký HĐ hoàn thành trong giờ hành chính ngày thường. Ledger trả thêm cờ `excluded` để UI hiện nút **Không tính / Tính lại**.
 - **(B) DAY_BONUS** — phụ cấp `weekendRepair` (+20k) cho **mỗi NGÀY** CN/Lễ có ≥1 việc sửa chữa **hoặc** ký HĐ (mở rộng ở [20260630000001](supabase/migrations/20260630000001_bonus_rules_contract_combo.sql)).
@@ -206,7 +206,7 @@ Nguồn: [rentSupportFunding.ts](../../src/lib/rentSupportFunding.ts), [rentSupp
 
 ### 4.3. Chốt tháng (LOCK) & mở khoá — [useLockSalaryMonth / useUnlockSalaryMonth](src/hooks/useManagerSalary.ts)
 
-Chốt (quyền `salary.lock`): (1) duyệt các phiếu HH Sale **đã chuyển sang trả qua lương** đang tính vào lương (phiếu ở sổ ảo, không ra tiền; phiếu hoa hồng chưa chọn cách trả thì chặn chốt, xem §4.2); (2) upsert `salary_monthly` `LOCKED` với đầy đủ số đóng băng (tách `work_bonus` vs `contract_bonus` theo icon nhóm thưởng); (3) xoá + ghi lại `salary_work_ledger_snapshot` từ ledger hiện hành. Mở khoá (quyền `salary.unlock`): xoá snapshot + trả `DRAFT`. **Invariant:** tháng LOCKED không bao giờ đọc RPC live.
+Chốt (quyền `salary.lock`): (1) duyệt các phiếu HH Sale **đã chuyển sang trả qua lương** đang tính vào lương (phiếu ở sổ ảo, không ra tiền; phiếu hoa hồng chưa chọn cách trả thì chặn chốt, xem §4.2); (2) upsert `salary_monthly` `LOCKED` với đầy đủ số đóng băng (tách `work_bonus` vs `contract_bonus` theo icon nhóm thưởng); (3) xoá + ghi lại `salary_work_ledger_snapshot` từ ledger hiện hành. Mở khoá (quyền `salary.unlock`): xoá snapshot + trả `DRAFT`. **Invariant:** tháng LOCKED không bao giờ đọc RPC live. Máy chủ kiểm quyền, khoá, hoa hồng và lợi nhuận, nhưng **không tính lại** thưởng việc, chuyên cần, ứng lương, tiền phòng: các số này nhận từ màn hình (`p_managers`).
 
 ### 4.4. Trả lương + tự gạch nợ tiền phòng (cấn trừ vào lương — commit `9a06751`)
 
