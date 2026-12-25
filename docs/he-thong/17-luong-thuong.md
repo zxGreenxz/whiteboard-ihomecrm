@@ -51,8 +51,8 @@ Trong domain tồn tại **3 lớp chạy song song** trên production:
 - Key `staffMonths` ([20260629000003](supabase/migrations/20260629000003_salary_staff_visible_months.sql)) — override hiện/ẩn từng tháng cho self-view (mục 4.6).
 - 4 block V5 (seed ở [20260703000001](supabase/migrations/20260703000001_v5_foundation.sql)): `attendance_v5` (budget **6.000.000**, phép có lương 1 ngày/tháng, sàn mềm 13 ngày → 3tr), `streak_v5` (budget **3.000.000**, mốc 4/8/13/18/23/trọn-tháng, khiên free 3 + dự trữ cap 2), `coverage_v5` (SLA 4 ngày/3 ngày toà nóng, chuẩn ảnh/dwell theo cỡ toà), `system_v5` (feature flags/kill-switch, stage, lịch cron, `effective_from`, `pending_money_patch`, audit). Từ [20260720160000](supabase/migrations/20260720160000_ledger_excluded_and_v5_effective_from.sql), tháng trước `effective_from` không bị áp ngược V5.
 
-#### `salary_holidays` — lịch ngày lễ của owner
-`holiday_date` UNIQUE theo user. Đầu vào cho nhánh thưởng CN/Lễ (v3) **và** calendar ngày-làm V5 (`vn_workdays`). Quản lý ở tab Cấu hình (có nút thêm nhanh bộ lễ VN).
+#### `salary_holidays` — lịch ngày lễ của công ty
+`holiday_date` UNIQUE theo user. Mọi phép tính dò theo `organization_id`, không theo người thêm, từ [20261225122618](../../supabase/migrations/20261225122618_ngay_le_theo_cong_ty.sql) và bảng kê ở 20261225115743; riêng `v5_recompute_streak_legacy` (chuỗi trước tháng 09/2026) vẫn dò theo quản trị. Đầu vào cho nhánh thưởng CN/Lễ (v3) **và** calendar ngày-làm V5 (`vn_workdays`). Quản lý ở tab Cấu hình (có nút thêm nhanh bộ lễ VN).
 
 #### `salary_monthly` — chốt lương theo (quản lý × tháng), UNIQUE `(staff_id, period_month)`
 - `status` `DRAFT`/`LOCKED`; các cột đóng băng khi chốt: `base_salary`, `work_bonus` (việc + CN/Lễ), `contract_bonus` (ký HĐ ngoài giờ), `commission_total` (HH Sale), `investment_profit` (LN đầu tư của quản lý-là-cổ-đông), `adjustments_total` (thưởng/trừ tay, có dấu), `advances_total` (ứng), `room_rent`, `gross_total`, `take_home`, `paid`, `payout_voucher_id`, `locked_at/by`.
