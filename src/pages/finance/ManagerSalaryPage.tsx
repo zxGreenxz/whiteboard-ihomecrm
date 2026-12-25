@@ -39,6 +39,7 @@ import SalaryAdminMobile from "@/components/salary/SalaryAdminMobile";
 import { usePhoneViewport } from "@/hooks/use-mobile";
 import { usePersistedState } from "@/hooks/usePersistedState";
 import "@/components/salary/salary.css";
+import { openedWith } from "@/lib/openedWith";
 import { currentPeriodMonth, shiftPeriodMonth as shiftMonth } from "@/lib/salaryPeriod";
 import { resolveSalaryEngine, isUnqualifiedContractRow } from "@/lib/managerSalary";
 
@@ -114,7 +115,7 @@ export default function ManagerSalaryPage() {
   const [rawTab, setTab] = usePersistedState<"overview" | "people" | "ledger" | "leave" | "config" | "sheet">("flt:salary-manager:tab", "overview");
   // "sheet" = tab Bảng lương tháng cũ, nay là Tổng quan kỳ.
   const tab = rawTab === "sheet" ? "overview" : rawTab;
-  const [person, setPerson] = useState<string | null>(null);
+  const [person, setPerson] = useState<string | null>(() => openedWith("flt:salary-manager:person"));
   const [fundModal, setFundModal] = useState<"funding" | "rules" | null>(null);
   const [adjDialog, setAdjDialog] = useState<{ m: SalManager; edit?: SalAdjustment | null } | null>(null);
   const [amountEdit, setAmountEdit] = useState<{ m: SalManager; line: EditableLine } | null>(null);

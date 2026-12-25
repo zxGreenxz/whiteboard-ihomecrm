@@ -43,6 +43,7 @@ import { DepositLedgerSection } from './SettlementPanels';
 import { BookIcon } from './utilityIcons';
 import { AttachmentLightbox } from '@/components/ui/attachment-lightbox';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { openedWith } from '@/lib/openedWith';
 import { LoadingState } from '@/components/loading/LoadingState';
 
 interface Props {
@@ -70,6 +71,10 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
   const { data: allBuildings = [] } = useIncomeExpenseFormBuildings();
   const buildings = useMemo(() => allBuildings.filter((b) => !b.is_virtual).map((b) => ({ id: b.id, name: b.name })), [allBuildings]);
   const buildingIds = useMemo(() => buildings.map((b) => b.id), [buildings]);
+  // Màn hẹp không có ô chọn toà: Bảng chính mở từ một khoản chưa trả thì toà của khoản đó đứng đầu danh sách.
+  // Chỉ đổi thứ tự lúc vẽ, `buildingIds` giữ nguyên để không đọc lại phí lần hai.
+  const [firstId] = useState(() => openedWith('flt:thu-tien:fee-bld'));
+  const shownBuildings = useMemo(() => [...buildings].sort((a, b) => Number(b.id === firstId) - Number(a.id === firstId)), [buildings, firstId]);
   const { data: rawBuildings = [] } = useBuildings();
   const elevatorIds = useMemo(() => new Set(rawBuildings.filter((b: any) => b.has_elevator).map((b: any) => b.id)), [rawBuildings]);
   const { data: isAdminFlag } = useIsAdmin();
@@ -375,7 +380,7 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
   };
 
   const gridVisibleIds = fam === 'GRID' ? visibleIdsFor(cat!) : [];
-  const gridBlds = buildings.filter((b) => gridVisibleIds.includes(b.id));
+  const gridBlds = shownBuildings.filter((b) => gridVisibleIds.includes(b.id));
   const naRows = gridBlds.filter((b) => S.paidOf(b.id)?.notApplicable);
 
   const historyDays = (() => {
@@ -461,7 +466,7 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
                   Không đọc được dữ liệu điện nước.
                   <button type="button" className="ptt-btn ghost sm" onClick={() => { void EN.refetchDetails(); }}>Thử lại dữ liệu điện nước</button>
                 </div> : EN.loadingAccts || EN.loadingPay || EN.detailsLoading
-                  ? <LoadingState label="dữ liệu điện nước" variant="list" rows={4} /> : buildings.map((b) => {
+                  ? <LoadingState label="dữ liệu điện nước" variant="list" rows={4} /> : shownBuildings.map((b) => {
                   // Ô đã có phiếu (Đã chi HOẶC Chưa chi) không còn là việc phải đóng.
                   const done = (r: MeterRow) => !!EN.paidThisKy(r.accountId) || !!EN.pendingThisKy(r.accountId);
                   const rows = EN.metersOf(b.id).filter((r) => (enType === 'all' || r.type === enType) && !(onlyDue && done(r)));

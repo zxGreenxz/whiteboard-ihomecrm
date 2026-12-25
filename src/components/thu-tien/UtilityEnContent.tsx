@@ -25,6 +25,7 @@ import { UtilityBookMenu } from './UtilityBookMenu';
 import { MoPhieu } from '@/components/thu-chi/MoPhieu';
 import { useHopPhieu } from '@/components/thu-chi/useHopPhieu';
 import { nhacChuaChi } from '@/lib/periodFeeSlots';
+import { openedWith } from '@/lib/openedWith';
 import { NutPhieuPhi } from './NutPhieuPhi';
 import { ReceiptUploadStatus } from './ReceiptUploadStatus';
 import { UtilityReceiptThumb } from './UtilityReceiptThumb';
@@ -50,7 +51,7 @@ export function UtilityEnContent({ billingMonth, buildings, canRecordPayment, lo
   const hop = useHopPhieu();
 
   const [tab, setTab] = useState<Tab>('pay');
-  const [bldFilter, setBldFilter] = useState<string>('all');
+  const [bldFilter, setBldFilter] = useState<string>(() => openedWith('flt:thu-tien:fee-bld') ?? 'all');
   const [typeFilter, setTypeFilter] = useState<TypeFilter>('all');
   const [onlyDue, setOnlyDue] = useState(false);
   const [reportBld, setReportBld] = useState<string>('all');

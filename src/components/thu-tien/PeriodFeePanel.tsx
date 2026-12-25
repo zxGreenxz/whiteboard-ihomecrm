@@ -47,6 +47,7 @@ import { UtilityEnContent } from './UtilityEnContent';
 import { AttachmentLightbox } from '@/components/ui/attachment-lightbox';
 import { BookIcon } from './utilityIcons';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { openedWith } from '@/lib/openedWith';
 import { LoadingState } from '@/components/loading/LoadingState';
 
 interface Props {
@@ -89,7 +90,8 @@ export function PeriodFeePanel({ billingMonth, onBillingMonthChange, onClose, ca
   // Key cũ trong sessionStorage vẫn dẫn đúng chỗ sau khi gộp ba mục.
   const category = normalizeFeeCategoryKey(categoryLuu);
   const [menuOpen, setMenuOpen] = useState(false);
-  const [bldFilter, setBldFilter] = useState('all');
+  // Bảng chính mở trang này từ một khoản chưa trả thì đặt sẵn đúng toà của khoản đó.
+  const [bldFilter, setBldFilter] = useState(() => openedWith('flt:thu-tien:fee-bld') ?? 'all');
   const [onlyDue, setOnlyDue] = useState(false);
   const [gridTab, setGridTab] = useState<'pay' | 'history'>('pay');
   const [naOpen, setNaOpen] = useState(false);

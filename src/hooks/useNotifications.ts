@@ -209,35 +209,36 @@ export function useRecentNotifications(limit: number = 5) {
   });
 }
 
+/** Mỗi lượt gửi ngần này mã: danh sách mã nằm trên địa chỉ của lệnh, dài quá thì máy chủ từ chối. */
+const READ_BATCH = 100;
+
 /**
- * Hook to mark a notification as read
+ * Hook to mark one notification, or a list of them, as read
  */
 export function useMarkAsRead() {
   const queryClient = useQueryClient();
   const { data: user } = useAuth();
 
   return useMutation({
-    mutationFn: async (notificationId: string) => {
+    mutationFn: async (notificationIds: string | readonly string[]) => {
       if (!user?.id) throw new Error('User not authenticated');
+      const ids = typeof notificationIds === 'string' ? [notificationIds] : notificationIds;
 
-      // .maybeSingle() thay .single(): dòng không thuộc mình (hoặc đã bị xoá) trả null
-      // thay vì ném PGRST116 — trước đây lỗi này bị nuốt câm vì không có onError.
-      const { data, error } = await supabase
-        .from('notifications')
-        .update({ status: 'READ' })
-        .eq('id', notificationId)
-        .eq('user_id', user.id)
-        .select()
-        .maybeSingle();
-
-      if (error) throw error;
-      return data;
+      // Dòng không thuộc mình, hoặc đã bị xoá, thì đơn giản là không có dòng nào đổi.
+      for (let start = 0; start < ids.length; start += READ_BATCH) {
+        const { error } = await supabase
+          .from('notifications')
+          .update({ status: 'READ' })
+          .in('id', ids.slice(start, start + READ_BATCH))
+          .eq('user_id', user.id);
+        if (error) throw error;
+      }
     },
-    onSuccess: (_data, notificationId) => {
+    onSuccess: (_data, notificationIds) => {
       // Invalidate all notification queries to refresh
       queryClient.invalidateQueries({ queryKey: ['notifications'] });
       // Đã đọc trong app ⇒ thông báo cùng dòng trên màn khoá máy này hết ý nghĩa.
-      dongThongBaoHeDieuHanh([notificationId]);
+      dongThongBaoHeDieuHanh(typeof notificationIds === 'string' ? [notificationIds] : notificationIds);
     },
     onError: (error) => {
       notifyActionError(error, 'Chưa xác nhận được kết quả đánh dấu thông báo đã đọc');

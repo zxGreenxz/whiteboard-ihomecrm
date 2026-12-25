@@ -1,124 +1,89 @@
-import { useState } from 'react';
-import { Check, ChevronRight, ExternalLink } from 'lucide-react';
-import { toast } from 'sonner';
-import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
-import { useMarkAsRead, type Notification } from '@/hooks/useNotifications';
-import { dichThongBao, nhanHoThongBao } from '@/lib/notifications/notificationTarget';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronLeft, ChevronRight, CircleAlert, ExternalLink, Search, X } from 'lucide-react';
+import { SkeletonBar, SlowNotice, useSlowFlag } from '@/components/loading/LoadingState';
+import { useMarkAsRead } from '@/hooks/useNotifications';
 import type { PermsLike } from '@/lib/permissionCheck';
 import type { TileChange } from './changeTracker';
-import { clockVN, formatCount, formatValue, fullMoney, shortMoney } from './format';
+import { formatCount, formatValue, moneyParts } from './format';
 import { openablePath } from './framePlan';
+import { QuickFigure } from './QuickFigure';
+import { Moment, QuickJournal } from './QuickJournal';
+import { QuickList, QuickNumbers } from './QuickList';
+import { journalOf, type OpenRequest } from './quickView';
 import { MapLegend, RoomMap } from './TileForms';
 import { TILE_CATALOG } from './tileCatalog';
 import type { TileNotices } from './tileNotifications';
 import type { TileReading } from './tileReadings';
-import type { TileId, TileRow, TileToday } from './types';
+import type { TileId, TileModel, TileRow } from './types';
 
-const ROWS_FIRST = 30;
-const TODAY_FIRST = 6;
-const NOTICES_SHOWN = 12;
+type Part = 'danh-sach' | 'so-do' | 'nhat-ky' | 'so-lieu';
+/** Tới ô này bằng nút nào của ngăn: tiêu điểm ở lại đúng nút đó để bấm tiếp. */
+export type StepSide = 'truoc' | 'sau';
 
-const dayVN = (iso: string) => new Intl.DateTimeFormat('vi-VN', {
-  timeZone: 'Asia/Ho_Chi_Minh', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false,
-}).format(new Date(iso));
+/** Danh sách dài hơn mức này thì mới cần ô tìm. */
+const SEARCH_FROM = 12;
 
-function ChangeLog({ changes, fresh, perms, onOpenPath }: {
-  changes: readonly TileChange[]; fresh: ReadonlySet<string>; perms: PermsLike; onOpenPath: (path: string) => void;
-}) {
-  if (!changes.length) return <p className="bc-empty">Chưa có thay đổi nào từ lúc bạn mở bảng.</p>;
-  return (
-    <ol className="bc-log">
-      {changes.map((change) => {
-        const path = openablePath(change.path, perms);
-        return (<li key={change.key} data-fresh={!change.seen || fresh.has(change.key) || undefined}>
-          <time dateTime={new Date(change.at).toISOString()}>{clockVN(change.at)}</time>
-          <div>
-            <p>{change.actor && <b>{change.actor}: </b>}{change.text}</p>
-            {change.from !== change.to && (
-              <small>{formatValue(change.kind, change.from, change.unit)} → {formatValue(change.kind, change.to, change.unit)}</small>
-            )}
-          </div>
-          {path && (
-            <button type="button" className="bc-mini" onClick={() => onOpenPath(path)} aria-label={`Mở ${change.text}`}>
-              <ChevronRight aria-hidden="true" />
-            </button>
-          )}
-        </li>);
-      })}
-    </ol>
-  );
-}
-
-function NoticeList({ notices, perms, onOpenPath }: { notices: TileNotices; perms: PermsLike; onOpenPath: (path: string) => void }) {
-  const markRead = useMarkAsRead();
-  const [all, setAll] = useState(false);
-  if (!notices.list.length) return <p className="bc-empty">Không có thông báo nào thuộc ô này.</p>;
-  const sorted = [...notices.list].sort((a, b) => Number(a.status === 'READ') - Number(b.status === 'READ'));
-  const shown = all ? sorted : sorted.slice(0, NOTICES_SHOWN);
-  const open = (notice: Notification) => {
-    if (notice.status !== 'READ') markRead.mutate(notice.id);
-    const path = dichThongBao(notice, perms);
-    if (path) onOpenPath(path);
-    else toast.info('Thông báo này không gắn với trang nào.');
+function Head({ tileId, before, after, onGo, onClose }: Pick<TileDetailPanelProps, 'tileId' | 'before' | 'after' | 'onGo' | 'onClose'>) {
+  const spec = TILE_CATALOG[tileId];
+  const step = (side: StepSide, to: TileId) => {
+    const label = `${side === 'truoc' ? 'Ô trước' : 'Ô sau'}: ${TILE_CATALOG[to].title}`;
+    return (
+      <button type="button" data-step={side} aria-label={label} title={label} onClick={() => onGo(to, side)}>
+        {side === 'truoc' ? <ChevronLeft aria-hidden="true" /> : <ChevronRight aria-hidden="true" />}
+      </button>
+    );
   };
   return (
+    <header className="bc-q-head">
+      <h2 id="bc-ngan-ten">{spec.marker && <i className="bc-cell" data-state={spec.marker} aria-hidden="true" />}{spec.title}</h2>
+      {before !== tileId && <>{step('truoc', before)}{step('sau', after)}</>}
+      <button type="button" className="bc-q-close" aria-label="Đóng xem nhanh" title="Đóng" onClick={onClose}><X aria-hidden="true" /></button>
+    </header>
+  );
+}
+
+function Figures({ tileId, model, todayPending, onToday }: { tileId: TileId; model: TileModel; todayPending: boolean; onToday: () => void }) {
+  const { text, unit } = model.kind === 'money' ? moneyParts(model.value) : { text: formatCount(model.value), unit: '' };
+  const { today } = model;
+  const told = today && (
     <>
-      <ul className="bc-notices">
-        {shown.map((notice) => (
-          <li key={notice.id} data-fresh={notice.status !== 'READ' || undefined}>
-            <button type="button" onClick={() => open(notice)}>
-              <b>{notice.subject?.trim() || nhanHoThongBao(notice) || 'Thông báo'}</b>
-              <span>{notice.content}</span>
-              <time dateTime={notice.created_at}>{dayVN(notice.created_at)}</time>
-            </button>
-            {notice.status !== 'READ' && (
-              <button type="button" className="bc-mini" aria-label="Đánh dấu đã đọc" title="Đánh dấu đã đọc" onClick={() => markRead.mutate(notice.id)}>
-                <Check aria-hidden="true" />
-              </button>
-            )}
-          </li>
-        ))}
-      </ul>
-      {sorted.length > shown.length && (
-        <button type="button" className="bc-more" onClick={() => setAll(true)}>Xem thêm {formatCount(sorted.length - shown.length)} thông báo</button>
-      )}
+      <span>Hôm nay</span>
+      <strong>{formatValue(today.kind, today.value)}</strong>
+      <span>{today.what}{today.yesterday ? `, hôm qua ${formatValue(today.kind, today.yesterday)}` : ''}</span>
     </>
   );
-}
-
-function RowButtons({ rows, limit, onOpen }: { rows: readonly TileRow[]; limit: number; onOpen: (row: TileRow) => void }) {
   return (
-    <ul className="bc-details">
-      {rows.slice(0, limit).map((row) => (
-        <li key={row.id}>
-          <button type="button" onClick={() => onOpen(row)}>
-            <span className="bc-row-name"><b>{row.label}</b>{row.detail && <small>{row.detail}</small>}</span>
-            <span className="bc-row-figure" data-late={row.late || undefined}>
-              {row.amount !== undefined && <b>{fullMoney(row.amount)}</b>}
-              {row.hint && <small>{row.hint}</small>}
-            </span>
-            <ChevronRight aria-hidden="true" />
-          </button>
-        </li>
-      ))}
-    </ul>
+    <div className="bc-q-figures">
+      <div>
+        <p className="bc-q-big"><strong>{text}</strong><span>{[unit, TILE_CATALOG[tileId].now].filter(Boolean).join(' ')}</span></p>
+        <p className="bc-q-note">{model.note}</p>
+      </div>
+      {/* Có gì trong ngày thì bấm vào xem được là những dòng nào. */}
+      {told ? today.rows.length > 0
+        ? <button type="button" className="bc-q-today" onClick={onToday} title="Xem từng dòng của hôm nay">{told}</button>
+        : <div className="bc-q-today">{told}</div>
+        : todayPending ? <div className="bc-q-today"><SkeletonBar className="ld-appear h-6 w-28" /></div>
+          : model.idle && <div className="bc-q-today"><span>{model.idle}</span></div>}
+    </div>
   );
 }
 
-function TodaySection({ today, onOpen }: { today: TileToday; onOpen: (row: TileRow) => void }) {
-  const [all, setAll] = useState(false);
+function Loading({ reading, title }: { reading: TileReading; title: string }) {
+  const slow = useSlowFlag(!reading.error);
+  if (reading.error) {
+    return (
+      <div className="bc-q-body bc-error" role="alert">
+        <p>{reading.error}</p>
+        <button type="button" onClick={reading.retry}>Tải lại</button>
+      </div>
+    );
+  }
   return (
-    <section>
-      <h3>Hôm nay</h3>
-      <p className="bc-panel-today">
-        <strong>{formatValue(today.kind, today.value)}</strong> {today.what}
-        {today.yesterday !== undefined && <small>Hôm qua {formatValue(today.kind, today.yesterday)}</small>}
-      </p>
-      {today.rows.length > 0 && <RowButtons rows={today.rows} limit={all ? today.rows.length : TODAY_FIRST} onOpen={onOpen} />}
-      {today.rows.length > TODAY_FIRST && !all && (
-        <button type="button" className="bc-more" onClick={() => setAll(true)}>Xem thêm {formatCount(today.rows.length - TODAY_FIRST)} dòng</button>
-      )}
-    </section>
+    <div className="bc-q-body bc-loading ld-appear" role="status" aria-label={`Đang tải ${title}`}>
+      <SkeletonBar className="h-11 w-32" /><SkeletonBar className="h-4 w-48" />
+      <SkeletonBar className="h-14 w-full" /><SkeletonBar className="h-14 w-full" /><SkeletonBar className="h-14 w-full" />
+      {slow && <SlowNotice onRetry={reading.retry} />}
+    </div>
   );
 }
 
@@ -126,119 +91,139 @@ export interface TileDetailPanelProps {
   tileId: TileId;
   reading: TileReading;
   changes: readonly TileChange[];
-  /** Những tin chưa xem lúc mở khung, để vẫn thấy dòng nào mới sau khi đã tính là đã xem. */
-  fresh: ReadonlySet<string>;
   notices: TileNotices;
   perms: PermsLike;
+  today: string;
+  /** Trang chính mở ra từ ô này. */
+  page: string;
   pageTitle: string;
-  onOpenPage: () => void;
-  onOpenPath: (path: string) => void;
+  before: TileId;
+  after: TileId;
+  from: StepSide | undefined;
+  /** Đang có khung nổi che ngăn: phím Esc là của khung đó. */
+  covered: boolean;
+  onOpen: (request?: OpenRequest) => void;
+  onGo: (id: TileId, from: StepSide) => void;
+  onSeen: () => void;
   onClose: () => void;
 }
 
+/** Ngăn xem nhanh của một ô, nằm cạnh bảng: xem, lọc rồi vào thẳng việc của từng dòng mà bảng vẫn thấy được. */
 export function TileDetailPanel({
-  tileId, reading, changes, fresh, notices, perms, pageTitle, onOpenPage, onOpenPath, onClose,
+  tileId, reading, changes, notices, perms, today, page, pageTitle, before, after, from, covered, onOpen, onGo, onSeen, onClose,
 }: TileDetailPanelProps) {
   const spec = TILE_CATALOG[tileId];
   const { model } = reading;
-  const [limit, setLimit] = useState(ROWS_FIRST);
-  const rows = model?.rows ?? [];
-  const beyond = Math.max(0, (model?.rowsTotal ?? rows.length) - rows.length);
-  const groups = model?.groups ?? [];
-  const groupsBy = model?.groupsBy;
+  const markRead = useMarkAsRead();
+  const [part, setPart] = useState<Part>('danh-sach');
+  const [fee, setFee] = useState<string | null>(null);
+  const [searching, setSearching] = useState(false);
+  const panel = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const target = from && panel.current?.querySelector<HTMLElement>(`[data-step="${from}"]`);
+    (target || panel.current)?.focus({ preventScroll: true });
+  }, [from]);
+  useEffect(() => {
+    if (covered) return;
+    // Hộp chọn đang mở nhận Esc trước và báo là đã xử lý; chỉ khi không ai dùng thì Esc mới đóng ngăn.
+    const close = (event: KeyboardEvent) => { if (event.key === 'Escape' && !event.defaultPrevented) onClose(); };
+    document.addEventListener('keydown', close);
+    return () => document.removeEventListener('keydown', close);
+  }, [covered, onClose]);
+
+  const entries = useMemo(() => journalOf(changes, notices, perms), [changes, notices, perms]);
+  const fresh = entries.filter((entry) => entry.fresh);
+  const newest = fresh[0];
+  // Nút vừa bấm sẽ biến mất cùng tin: tiêu điểm về đầu ngăn để người dùng bàn phím không bị rơi ra ngoài.
+  const read = (ids: string | readonly string[]) => {
+    if (ids.length) markRead.mutate(ids);
+    panel.current?.focus({ preventScroll: true });
+  };
+  const seeAll = () => {
+    onSeen();
+    read(fresh.flatMap((entry) => entry.noticeId ?? []));
+  };
   const openRow = (row: TileRow) => {
     const path = openablePath(row.path, perms);
-    if (path) onOpenPath(path);
-    else onOpenPage();
+    onOpen(path ? { path } : undefined);
+  };
+
+  const rowCount = model ? model.rowsTotal ?? model.rows.length : 0;
+  const listed = model ? model.rows.length + (model.soon?.length ?? 0) : 0;
+  const parts: { id: Part; label: string; count?: number }[] = [
+    { id: 'danh-sach', label: 'Danh sách', count: rowCount },
+    ...(tileId === 'phong-trong' && model?.map?.length ? [{ id: 'so-do' as const, label: 'Sơ đồ' }] : []),
+    { id: 'nhat-ky', label: 'Nhật ký', count: entries.length + (model?.today?.rows.length ?? 0) },
+    { id: 'so-lieu', label: 'Số liệu' },
+  ];
+  const content = (shown: TileModel) => {
+    switch (part) {
+      case 'danh-sach':
+        return (
+          <QuickList
+            tileId={tileId} model={shown} today={today} perms={perms} page={page} pageTitle={pageTitle} fee={fee} searching={searching} onOpen={onOpen}
+          />
+        );
+      case 'so-do':
+        return <div className="bc-q-body bc-q-map"><MapLegend map={shown.map ?? []} /><RoomMap map={shown.map ?? []} /></div>;
+      case 'nhat-ky':
+        return (
+          <QuickJournal
+            entries={entries} todayPart={shown.today} today={today} onOpenRow={openRow} onOpen={onOpen} onRead={read}
+          />
+        );
+      case 'so-lieu':
+        return <QuickNumbers tileId={tileId} model={shown} />;
+    }
   };
   return (
-    <Sheet open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <SheetContent className="bc-panel" side="right">
-        <div className="bc-panel-top">
-          <SheetTitle className="bc-panel-title">{spec.title}</SheetTitle>
-          {model && <p className="bc-panel-figure">{formatValue(model.kind, model.value, model.unit)}</p>}
-          <SheetDescription className="bc-panel-meaning">{spec.meaning}</SheetDescription>
-          <button type="button" className="bc-primary" onClick={onOpenPage}>
-            <ExternalLink aria-hidden="true" /> Mở trang {pageTitle}
-          </button>
-        </div>
-
-        {model?.today && <TodaySection today={model.today} onOpen={openRow} />}
-
-        <section>
-          <h3>Vừa thay đổi</h3>
-          <ChangeLog changes={changes} fresh={fresh} perms={perms} onOpenPath={onOpenPath} />
-        </section>
-
-        <section>
-          <h3>Thông báo{notices.unread > 0 && <span className="bc-pill">{notices.unread}</span>}</h3>
-          <NoticeList notices={notices} perms={perms} onOpenPath={onOpenPath} />
-        </section>
-
+    <section className="bc-quick" ref={panel} tabIndex={-1} aria-labelledby="bc-ngan-ten">
+      <Head tileId={tileId} before={before} after={after} onGo={onGo} onClose={onClose} />
+      <div className="bc-q-scroll">
         {model ? (
           <>
-            <section>
-              <h3>Chỉ số</h3>
-              <dl className="bc-facts">
-                {model.facts.map((fact) => <div key={fact.label}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}
-              </dl>
-            </section>
-
-            {(model.map?.length ?? 0) > 0 && (
-              <section className="bc-panel-map">
-                <h3>Sơ đồ phòng</h3>
-                <RoomMap map={model.map ?? []} />
-                <MapLegend map={model.map ?? []} />
-              </section>
+            <Figures tileId={tileId} model={model} todayPending={reading.todayPending} onToday={() => setPart('nhat-ky')} />
+            {reading.stale && (
+              <p className="bc-stale bc-q-stale"><CircleAlert aria-hidden="true" /> <span>Chưa cập nhật được, đang hiện số lần trước</span></p>
             )}
-
-            {rows.length > 0 && (
-              <section>
-                <h3>Danh sách <small>{formatCount(model.rowsTotal ?? rows.length)}</small></h3>
-                <RowButtons rows={rows} limit={limit} onOpen={openRow} />
-                {rows.length > limit && (
-                  <button type="button" className="bc-more" onClick={() => setLimit(rows.length)}>
-                    Xem thêm {formatCount(rows.length - limit)} dòng
+            <QuickFigure
+              tileId={tileId} model={model} today={today} fee={fee} onFee={(id) => { setFee(id); setPart('danh-sach'); }}
+            />
+            {newest && (
+              <div className="bc-q-news">
+                <button type="button" onClick={() => setPart('nhat-ky')} title="Xem nhật ký">
+                  <Moment at={newest.at} today={today} />
+                  <span>
+                    <span>{newest.who && <b>{newest.who}: </b>}{newest.text}</span>
+                    {newest.noticeId && newest.note && <small>{newest.note}</small>}
+                    {fresh.length > 1 && <small>và {formatCount(fresh.length - 1)} tin nữa</small>}
+                  </span>
+                </button>
+                <button type="button" className="bc-q-seen" onClick={seeAll}>Đã xem</button>
+              </div>
+            )}
+            <div className="bc-q-parts">
+              <div role="group" aria-label="Phần của ngăn">
+                {parts.map((item) => (
+                  <button type="button" key={item.id} aria-pressed={part === item.id} onClick={() => setPart(item.id)}>
+                    {item.label}{!!item.count && <span>{formatCount(item.count)}</span>}
                   </button>
-                )}
-                {rows.length <= limit && beyond > 0 && (
-                  <p className="bc-empty">Còn {formatCount(beyond)} dòng nữa, mở trang {pageTitle} để xem hết.</p>
-                )}
-              </section>
-            )}
-
-            {(model.meters?.length ?? 0) > 0 && (
-              <section>
-                <h3>Theo loại phí</h3>
-                <table className="bc-table">
-                  <thead><tr><th scope="col">Loại phí</th><th scope="col">Đã trả</th><th scope="col">Còn phải trả</th></tr></thead>
-                  <tbody>
-                    {model.meters?.map((meter) => (
-                      <tr key={meter.id}><th scope="row">{meter.label}</th><td>{meter.done}/{meter.total}</td><td>{shortMoney(meter.due)}</td></tr>
-                    ))}
-                  </tbody>
-                </table>
-              </section>
-            )}
-
-            {groups.length > 1 && (
-              <section>
-                <h3>Theo {groupsBy ? groupsBy.toLocaleLowerCase('vi') : 'toà nhà'}</h3>
-                <table className="bc-table">
-                  <thead><tr><th scope="col">{groupsBy ?? 'Toà'}</th><th scope="col">{model.groupsKind === 'money' ? 'Số tiền' : 'Số lượng'}</th></tr></thead>
-                  <tbody>
-                    {groups.map((group) => (
-                      <tr key={group.id}><th scope="row">{group.label}</th><td>{model.groupsKind === 'money' ? fullMoney(group.value) : formatCount(group.value)}</td></tr>
-                    ))}
-                  </tbody>
-                </table>
-              </section>
-            )}
+                ))}
+              </div>
+              {part === 'danh-sach' && listed > SEARCH_FROM && (
+                <button type="button" className="bc-q-find" aria-pressed={searching} onClick={() => setSearching(!searching)}>
+                  <Search aria-hidden="true" /> Tìm
+                </button>
+              )}
+            </div>
+            {content(model)}
           </>
-        ) : (
-          <p className="bc-empty">{reading.error ?? 'Số liệu đang được tải.'}</p>
-        )}
-      </SheetContent>
-    </Sheet>
+        ) : <Loading reading={reading} title={spec.title} />}
+      </div>
+      <footer className="bc-q-foot">
+        <button type="button" className="bc-primary" onClick={() => onOpen()}><ExternalLink aria-hidden="true" /> Mở trang {pageTitle}</button>
+      </footer>
+    </section>
   );
 }

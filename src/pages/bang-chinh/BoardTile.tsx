@@ -32,10 +32,12 @@ export interface BoardTileProps {
   onDetail: () => void;
   /** Có khi đang thêm bớt ô: ô chỉ để xem trước, không mở trang, và có nút X để ẩn. */
   onHide?: () => void;
+  /** Ngăn xem nhanh đang mở đúng ô này. */
+  open: boolean;
 }
 
 /** Nửa trên: hôm nay có gì. Có tin chưa xem thì cả nửa này đổi vàng và nói thẳng ai vừa làm gì. */
-function TodayHalf({ model, reading, news, title, unseen, onDetail, preview }: {
+function TodayHalf({ model, reading, news, title, unseen, onDetail, preview, open }: {
   model: TileModel | null;
   reading: TileReading;
   news: ReturnType<typeof unseenSummary>;
@@ -43,16 +45,17 @@ function TodayHalf({ model, reading, news, title, unseen, onDetail, preview }: {
   unseen: number;
   onDetail: () => void;
   preview: boolean;
+  open: boolean;
 }) {
   const today = model?.today;
   const spoken = [
-    `Chi tiết ${title}`,
+    `Xem nhanh ${title}`,
     today ? `hôm nay ${formatValue(today.kind, today.value)} ${today.what}` : null,
     unseen ? `${formatCount(unseen)} tin chưa xem` : null,
   ].filter(Boolean).join(', ');
   return (
     <div className="bc-half bc-today">
-      <button type="button" className="bc-hit" onClick={onDetail} disabled={preview} aria-label={spoken} />
+      <button type="button" className="bc-hit" onClick={onDetail} disabled={preview} aria-label={spoken} aria-expanded={open} />
       {today ? <Figure kind={today.kind} value={today.value} words="hôm nay" />
         : reading.todayPending || !model ? !reading.error && <SkeletonBar className="ld-appear h-6 w-28" /> : null}
       {news ? (
@@ -60,17 +63,17 @@ function TodayHalf({ model, reading, news, title, unseen, onDetail, preview }: {
           <time dateTime={new Date(news.latest.at).toISOString()}>{clockVN(news.latest.at)}</time>{' '}
           {news.latest.actor && <b>{news.latest.actor}: </b>}{news.latest.text}
         </p>
-      ) : model && <p className="bc-what">{today ? todayLine(today) : model.idle ?? 'Bấm để xem chi tiết'}</p>}
+      ) : model && <p className="bc-what">{today ? todayLine(today) : model.idle ?? 'Bấm để xem nhanh'}</p>}
       {!preview && (
         <span className="bc-look" aria-hidden="true">
-          {unseen > 0 ? <span className="bc-pill">{unseen > 99 ? '99+' : unseen} tin</span> : <><span>Chi tiết</span><ChevronRight /></>}
+          {unseen > 0 ? <span className="bc-pill">{unseen > 99 ? '99+' : unseen} tin</span> : <><span>Xem<span> nhanh</span></span><ChevronRight /></>}
         </span>
       )}
     </div>
   );
 }
 
-export function BoardTile({ tile, reading, changes, unread, pageTitle, onOpen, onDetail, onHide }: BoardTileProps) {
+export function BoardTile({ tile, reading, changes, unread, pageTitle, onOpen, onDetail, onHide, open }: BoardTileProps) {
   const spec = TILE_CATALOG[tile.id];
   const { model } = reading;
   const preview = !!onHide;
@@ -91,6 +94,16 @@ export function BoardTile({ tile, reading, changes, unread, pageTitle, onOpen, o
     node.classList.add('bc-flip');
   }, [newest]);
 
+  // Mở ngăn thì bảng thu hẹp và các ô xếp lại: ô đang xem phải còn trong tầm mắt.
+  useEffect(() => {
+    if (!open) return;
+    const show = () => article.current?.scrollIntoView?.({ block: 'nearest' });
+    show();
+    // Đầu bảng còn xếp lại thêm một nhịp sau khi bảng đã hẹp, đẩy ô lệch đi vài chục điểm ảnh.
+    const timer = setTimeout(show, 200);
+    return () => clearTimeout(timer);
+  }, [open]);
+
   return (
     <article
       ref={article}
@@ -100,6 +113,7 @@ export function BoardTile({ tile, reading, changes, unread, pageTitle, onOpen, o
       data-size={tile.size}
       data-form={tile.form}
       data-news={news ? '' : undefined}
+      data-open={open ? '' : undefined}
       aria-labelledby={titleId}
       style={{ '--bc-w': span.cols, '--bc-h': span.rows } as CSSProperties}
     >
@@ -108,7 +122,7 @@ export function BoardTile({ tile, reading, changes, unread, pageTitle, onOpen, o
         <RefreshBar active={!!model && reading.refreshing && reading.stale} label={`Đang cập nhật ${spec.title}`} />
         <TodayHalf
           model={model} reading={reading} news={news} title={spec.title}
-          unseen={(news?.count ?? 0) + unread} onDetail={onDetail} preview={preview}
+          unseen={(news?.count ?? 0) + unread} onDetail={onDetail} preview={preview} open={open}
         />
         <div className="bc-half bc-now" data-beside={formBeside(tile.form, tile.size) || undefined}>
           <button

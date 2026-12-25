@@ -74,7 +74,7 @@ beforeEach(() => {
   }));
   sessionStorage.setItem('flt:thu-tien:fee-cat', JSON.stringify('hop_dong'));
 });
-afterEach(() => { cleanup(); sessionStorage.clear(); });
+afterEach(() => { cleanup(); sessionStorage.clear(); H.buildings.splice(1); });
 
 it.each(['panel', 'sheet'] as const)('%s hiện tiến độ đúng dòng và khoá đóng phí tới khi kho xác nhận', async (surface) => {
   let finish!: (url: string) => void;
@@ -155,6 +155,16 @@ describe('Phí kỳ — hoãn dữ liệu ngoài Hợp đồng & quyết toán',
     fireEvent.click(trigger);
     fireEvent.click(screen.getByRole('button', { name: /^Điện & Nước/ }));
     await waitFor(() => expect(H.reads).toEqual(expect.arrayContaining(['building_utility_accounts', 'income_expenses'])));
+  });
+
+  it.each([['panel', 'internet'], ['sheet', 'internet'], ['panel', 'dien_nuoc'], ['sheet', 'dien_nuoc']] as const)('Bảng chính mở từ một khoản: %s mục %s đưa đúng toà ra trước mắt', async (surface, cat) => {
+    H.buildings.push({ id: 'b2', name: 'Toà Hai', is_virtual: false, has_elevator: true });
+    sessionStorage.setItem('flt:thu-tien:fee-cat', JSON.stringify(cat));
+    sessionStorage.setItem('flt:thu-tien:fee-bld', JSON.stringify('b2'));
+    const view = render(surface === 'panel' ? <PeriodFeePanel {...props} /> : <PeriodFeeSheet {...props} show />, { wrapper: wrapper() });
+    // Bảng máy tính chỉ còn đúng toà đó; tờ điện thoại không có ô chọn toà nên toà đó đứng đầu.
+    await waitFor(() => expect(view.container.textContent).toContain(surface === 'panel' ? 'Thao tácToà Hai' : 'Chưa đóngToà Hai'));
+    if (surface === 'panel') expect(view.container.querySelectorAll('tbody tr td:first-child')[1]?.textContent ?? '').not.toBe('A');
   });
 
   it('các state hooks tắt I/O khi enabled false và mặc định vẫn tải như caller cũ', async () => {

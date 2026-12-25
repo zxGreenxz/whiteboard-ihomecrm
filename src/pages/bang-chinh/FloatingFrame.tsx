@@ -85,10 +85,12 @@ export interface FloatingFrameProps {
   figure: string | null;
   /** Phần bị khung che: không nhận bàn phím và trình đọc màn hình bỏ qua cho tới khi khung đóng. */
   behind: RefObject<HTMLElement>;
+  /** Đóng xong thì về đâu: bảng, hay ngăn xem nhanh còn mở phía sau. */
+  closeLabel: string;
   onClose: () => void;
 }
 
-export function FloatingFrame({ plan, figure, behind, onClose }: FloatingFrameProps) {
+export function FloatingFrame({ plan, figure, behind, closeLabel, onClose }: FloatingFrameProps) {
   const [bar, setBar] = useState<HTMLElement | null>(null);
   const close = useRef<HTMLButtonElement>(null);
   const opener = useMemo(() => (typeof document === 'undefined' ? null : document.activeElement), []);
@@ -111,7 +113,7 @@ export function FloatingFrame({ plan, figure, behind, onClose }: FloatingFramePr
           <div className="bc-frame-side" ref={setBar} />
           <h2 id="bc-khung-ten">{plan.title}{figure && <span>{figure}</span>}</h2>
           <button type="button" ref={close} className="bc-frame-close" onClick={onClose}>
-            Về bảng chính <X aria-hidden="true" />
+            {closeLabel} <X aria-hidden="true" />
           </button>
         </header>
         <FrameBody path={plan.path} title={plan.title} bar={bar} onClose={onClose} />
