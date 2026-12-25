@@ -681,8 +681,9 @@ function HopChi({ vouchers, onClose, onDone }: HopChiProps) {
             </>
           )}
 
-          {loiGui && <p role="alert" className="text-sm text-destructive">{loiGui}</p>}
           <DialogFooter className={DIALOG_STICKY_FOOTER}>
+            {/* Nằm trong chân hộp: đặt phía trên thì màn hẹp bị chân hộp dính đáy che mất. */}
+            {loiGui && <p role="alert" className="basis-full text-sm text-destructive">{loiGui}</p>}
             <Button type="button" variant="outline" className="min-h-11 flex-1 sm:min-h-10 sm:flex-none" disabled={dangGui} onClick={onClose}>Đóng</Button>
             {/* Ảnh đang tải KHÔNG khoá nút: bấm thì hộp chờ ảnh xong rồi tự đi tiếp. */}
             <Button type="submit" className="min-h-11 flex-1 sm:min-h-10 sm:flex-none" disabled={ban || !sanSang}>
