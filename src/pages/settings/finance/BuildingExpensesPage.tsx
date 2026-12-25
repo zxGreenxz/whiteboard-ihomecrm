@@ -122,7 +122,7 @@ function BuildingFees({ orgId, buildingId, month, access }: {
           })}
         </TableBody></Table>
       </div>
-      {canManage && <p className="text-sm text-muted-foreground">Bảng áp dụng cho một khoản đóng trọn tháng ở Thanh toán. Phiếu Thu chi lập tay, định kỳ và sinh hàng loạt còn xét nguồn phiếu, sổ quỹ và các dòng trong phiếu. Phiếu chờ duyệt cũng giữ chỗ trong hạn mức.</p>}
+      {canManage && <p className="text-sm text-muted-foreground">Bảng áp dụng cho một khoản đóng trọn tháng ở Thanh toán. Phiếu Thu chi lập tay, định kỳ và sinh hàng loạt còn xét nguồn phiếu, sổ quỹ và các dòng trong phiếu. Phiếu chưa chi cũng giữ chỗ trong hạn mức. Chi vượt mức vẫn vào sổ, chỉ kèm cảnh báo.</p>}
     </div>
   </QueryRegion>;
 }

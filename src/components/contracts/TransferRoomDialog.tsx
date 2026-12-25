@@ -57,7 +57,7 @@ function TransferAmounts({ quote }: { quote: RoomTransferQuote }) {
     ["Tiền thuê đã lập hóa đơn", dong(quote.billed_rent)],
     ...(quote.invoice_id ? [[quote.rent_delta === 0 ? "Chênh lệch" : quote.rent_delta < 0 ? "Điều chỉnh giảm" : "Điều chỉnh tăng", dong(Math.abs(quote.rent_delta))]] : []),
     ...(quote.invoice_id && quote.remaining_after !== undefined ? [["Còn phải thu trên hóa đơn", dong(quote.remaining_after)]] : []),
-    ...(quote.refund_pending ? [["Tiền thuê hoàn khách chờ duyệt", dong(quote.refund_pending)]] : []),
+    ...(quote.refund_pending ? [["Tiền thuê hoàn khách, chưa chi", dong(quote.refund_pending)]] : []),
   ];
   return (
     <section aria-label="Đối chiếu tiền khi chuyển phòng" className="rounded-md border bg-muted/40 p-3 text-sm">
@@ -67,7 +67,7 @@ function TransferAmounts({ quote }: { quote: RoomTransferQuote }) {
         {rows.map(([label, value]) => <div key={label} className="flex justify-between gap-3"><dt>{label}</dt><dd className="text-right font-medium tabular-nums">{value}</dd></div>)}
       </dl>
       {!quote.invoice_id && <p className="mt-2 text-muted-foreground">Kỳ này chưa có hóa đơn. Tiền thuê trên sẽ dùng khi lập hóa đơn cho kỳ chuyển phòng.</p>}
-      {quote.invoice_id && quote.rent_delta < 0 && <p className="mt-2 text-muted-foreground">Tiền thuê giảm sẽ trừ vào phần chưa thu. Phần khách đã trả vượt sẽ được ghi vào khoản hoàn tiền thuê chờ duyệt.</p>}
+      {quote.invoice_id && quote.rent_delta < 0 && <p className="mt-2 text-muted-foreground">Tiền thuê giảm sẽ trừ vào phần chưa thu. Phần khách đã trả vượt sẽ được ghi vào phiếu hoàn tiền thuê, trạng thái Chưa chi.</p>}
       {quote.deposit_shortfall > 0 && <p className="mt-2 text-muted-foreground">{quote.deposit_invoiced_shortfall
         ? "Thu phần cọc đã có trên hóa đơn qua chính hóa đơn đó. Khi nhận phần còn thiếu, lập phiếu thu cọc cho hợp đồng."
         : "Khi khách nộp thêm cọc, ghi nhận khoản thực thu trong hợp đồng."}</p>}
