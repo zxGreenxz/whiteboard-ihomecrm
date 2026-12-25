@@ -321,6 +321,27 @@ describe('phiếu thu lập tay', () => {
     xong(await n.bam(GIU_AB, lenh.huy(ie)));
     expect(await doi()).toEqual([0, 0]);
   });
+
+  it('nằm ở sổ đã ngưng: ba ô tiền khoá sẵn kèm lý do, kể cả với chủ; tên vẫn sửa được; mở lại sổ thì đổi được tiền', async () => {
+    const so = (await n.mot("INSERT INTO public.accounts(organization_id,user_id,name,code) VALUES($1,$2,'Sổ sắp ngưng','SONGUNG') RETURNING id", [CTY, CHU])).id;
+    await n.pool.query(`INSERT INTO public.cashbook_possession_bindings(organization_id,cashbook_id,membership_id,possession_kind,valid_from)
+      SELECT organization_id,$1,id,'CUSTODIAN','2020-01-01' FROM public.organization_memberships WHERE user_id=$2`, [so, GIU_AB]);
+    const ie = xong(await n.bam(GIU_AB, [`SELECT to_jsonb(public.create_income_expense_v1('INCOME','Thu thử',$1,NULL,NULL,NULL,NULL,NULL,NULL,$2,$3::jsonb,true,NULL,$4,$5::jsonb,$6)) r`,
+      [TOA, so, JSON.stringify([await n.anh(GIU_AB)]), homNay(-1), JSON.stringify(hang(TIEN, { income_expense_type_id: LOAI_THU })), 'lap-phieu-thu-so-ngung']])).id;
+    expect(await nutSua(GIU_AB, ie)).toMatchObject({ allowed: true, locked: {} });
+    await n.pool.query('UPDATE public.accounts SET stopped_at=now() WHERE id=$1', [so]);
+    for (const nguoi of [GIU_AB, CHU]) {
+      const { allowed, locked } = await nutSua(nguoi, ie);
+      expect([allowed, Object.keys(locked).sort()]).toEqual([true, ['amount', 'cashbook', 'date']]);
+      for (const nhom of ['amount', 'cashbook', 'date']) expect(locked[nhom]).toContain('ngưng dùng');
+    }
+    await biTuChoi('55000', GIU_AB, ie, { items: hang(TIEN + 1, { income_expense_type_id: LOAI_THU }), reason: LY_DO });
+    xong(await sua(GIU_AB, ie, { patch: { name: 'Tên khác' } }));
+    await n.pool.query('UPDATE public.accounts SET stopped_at=NULL WHERE id=$1', [so]);
+    expect(await nutSua(GIU_AB, ie)).toMatchObject({ allowed: true, locked: {} });
+    xong(await sua(GIU_AB, ie, { patch: { account_id: SO_A }, reason: LY_DO }));
+    xong(await n.bam(GIU_AB, lenh.huy(ie)));
+  });
 });
 
 describe('phiếu chưa vào sổ', () => {
