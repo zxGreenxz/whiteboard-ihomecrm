@@ -126,7 +126,7 @@ CREATE TABLE IF NOT EXISTS app_private.bank_links (
   confirmed_by uuid NOT NULL, confirmed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   request_id uuid NOT NULL, input_hash bytea NOT NULL CHECK (octet_length(input_hash)=32),
   rev bigint NOT NULL DEFAULT 1, closed_at timestamptz, closed_by uuid, close_reason text, unlink_request_id uuid,
-  payer_name text, payer_source text, contract_id uuid, tenant_id uuid, room_id uuid, forgotten_at timestamptz, forgotten_by uuid,
+  payer_name text, payer_source text, contract_id uuid, customer_id uuid, room_id uuid, forgotten_at timestamptz, forgotten_by uuid,
   UNIQUE (organization_id,request_id), UNIQUE (organization_id,unlink_request_id),
   FOREIGN KEY (organization_id,tx_id) REFERENCES app_private.bank_transactions(organization_id,id),
   CHECK (snapshot ?& ARRAY['voucher','tx'] AND (snapshot->'voucher') ?& ARRAY['id','book','org','building','day','amount','posting','generation','method','revision']
@@ -136,7 +136,7 @@ CREATE TABLE IF NOT EXISTS app_private.bank_links (
   CHECK ((closed_at IS NULL)=(close_reason IS NULL) AND (closed_at IS NOT NULL OR closed_by IS NULL)),
   CHECK (closed_at IS NULL OR close_reason='expired' OR (closed_by IS NOT NULL AND unlink_request_id IS NOT NULL)),
   CHECK ((forgotten_at IS NULL)=(forgotten_by IS NULL) AND (forgotten_at IS NULL OR payer_name IS NULL)),
-  CHECK (payer_name IS NULL OR (payer_source IS NOT NULL AND contract_id IS NOT NULL AND tenant_id IS NOT NULL AND room_id IS NOT NULL))
+  CHECK (payer_name IS NULL OR (payer_source IS NOT NULL AND contract_id IS NOT NULL AND room_id IS NOT NULL))
 );
 CREATE UNIQUE INDEX IF NOT EXISTS bank_open_tx ON app_private.bank_links(organization_id,tx_id) WHERE closed_at IS NULL;
 CREATE UNIQUE INDEX IF NOT EXISTS bank_open_group ON app_private.bank_links(organization_id,group_id) WHERE closed_at IS NULL;
@@ -257,13 +257,13 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
 $fn$;
 
 -- Cùng vai và RLS với ie_supplement_can_read_v1. Đọc cả tập một lần để xét cả đối thủ ngoài trang.
-CREATE OR REPLACE FUNCTION app_private.bank_rec_visible_v1(o uuid,books uuid[],read_books boolean)
+CREATE OR REPLACE FUNCTION app_private.bank_rec_visible_v1(o uuid,ids uuid[],read_books boolean)
 RETURNS SETOF uuid LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path=pg_catalog,pg_temp SET row_security=on AS $fn$
   SELECT v.id FROM public.income_expenses v WHERE NOT read_books AND auth.uid() IS NOT NULL
-    AND v.organization_id=o AND v.account_id=ANY(books) AND v.type='INCOME'
+    AND v.organization_id=o AND v.id=ANY(ids) AND v.type='INCOME'
   UNION ALL SELECT a.id FROM public.accounts a WHERE read_books AND auth.uid() IS NOT NULL
-    AND a.organization_id=o AND a.id=ANY(books)
+    AND a.organization_id=o AND a.id=ANY(ids)
 $fn$;
 DO $reader$
 BEGIN
@@ -298,18 +298,22 @@ $fn$;
 
 CREATE OR REPLACE FUNCTION app_private.bank_rec_name_v1(s text)
 RETURNS text LANGUAGE sql STABLE STRICT SET search_path=pg_catalog,pg_temp AS $fn$
-  WITH cleaned AS (
-    SELECT trim(regexp_replace(regexp_replace(upper(public.nrm_vn(s)),
-      '\m(CHUYEN (TIEN|KHOAN)|THANH TOAN|TIEN PHONG|CK)\M',' ','g'),'[[:space:]]+',' ','g')) AS name
+  WITH normalized AS (
+    SELECT trim(regexp_replace(upper(public.nrm_vn(s)),'[[:space:]]+',' ','g')) AS value,
+      -- TIEN PHONG cũng là tên người. Chỉ bỏ khi đi cùng động từ hoặc kỳ thu.
+      '(CHUYEN (TIEN|KHOAN)|CK|THANH TOAN|((DONG|TRA|NOP|GUI|TT|THANH TOAN) TIEN PHONG( (THANG ?)?[0-9]+)?|TIEN PHONG (THANG( ?[0-9]+)?|[0-9]+)))' AS phrase
+  ), cleaned AS (
+    SELECT trim(regexp_replace(value,'^('||phrase||'( |$))+|((^| )'||phrase||')+$','', 'g')) AS name
+    FROM normalized
   )
-  SELECT name FROM cleaned WHERE length(name)<=100 AND name ~ '^[A-Z]{2,}( [A-Z]{2,}){1,5}$'
-    AND name !~ '\m(IGNORE|PROMPT|SELECT|INSTRUCTIONS|SYSTEM|KHACH|HANG|BANK|TRANSFER|PHONG|TIEN|THUE|CHUYEN|KHOAN)\M'
+  SELECT name FROM cleaned WHERE length(name)<=100 AND name ~ '^[A-Z]{2,}( [A-Z]+){1,6}$'
+    AND name !~ '\m(IGNORE|PROMPT|SELECT|INSTRUCTIONS?|SYSTEM|TRANSFER|BANK|DELETE|DROP|UPDATE|INSERT|OTP)\M'
+    AND name <> 'KHACH HANG'
 $fn$;
 
 -- Cùng tập với phieu_chuyen_so_v1, kể cả khi gọi từ worker không có auth.uid().
-CREATE OR REPLACE FUNCTION app_private.bank_rec_receipts_v1(o uuid,books uuid[],lo date,hi date)
-RETURNS TABLE(id uuid,book uuid,building uuid,day date,amount numeric,kind text,eligibility text,snapshot jsonb)
-LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
+CREATE OR REPLACE FUNCTION app_private.bank_rec_excluded_v1(o uuid)
+RETURNS SETOF uuid LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
   WITH internal_type AS MATERIALIZED (
     SELECT t.id FROM public.income_expense_types t LEFT JOIN public.income_expense_types g ON g.id=t.merged_into_id
     WHERE 'noi_bo' IN (t.rule_key,g.rule_key)
@@ -319,18 +323,32 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
     SELECT d.reversal_of_income_expense_id AS id FROM public.income_expenses d
       WHERE d.organization_id=o AND d.reversal_of_income_expense_id IS NOT NULL AND d.posting_status='POSTED'
     UNION SELECT i.income_expense_id FROM public.income_expense_items i
+      JOIN public.income_expenses v ON v.id=i.income_expense_id AND v.organization_id=o
       WHERE i.income_expense_type_id IN (SELECT it.id FROM internal_type it)
-  ), base AS (
+    UNION SELECT v.id FROM public.income_expenses v WHERE v.organization_id=o AND
+      (v.handover_transfer_id IS NOT NULL OR v.reversal_of_income_expense_id IS NOT NULL
+        OR v.system_source IN ('handover.transfer','cashbook.transfer','cashbook.closing.diff'))
+  )
+  SELECT id FROM excluded
+$fn$;
+ALTER FUNCTION app_private.bank_rec_excluded_v1(uuid) OWNER TO postgres;
+REVOKE ALL ON FUNCTION app_private.bank_rec_excluded_v1(uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION app_private.bank_rec_receipts_v1(o uuid,books uuid[],lo date,hi date,only_ids uuid[] DEFAULT NULL,amounts numeric[] DEFAULT NULL)
+RETURNS TABLE(id uuid,book uuid,building uuid,day date,amount numeric,kind text,eligibility text,snapshot jsonb)
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
+  WITH base AS (
     SELECT v.*,t.id AS tender,c.id AS batch,p.id AS pay,
       coalesce(c.collection_date,p.payment_date,v.voucher_date) AS paid_day,
       coalesce(t.gross_amount,p.received_amount,v.total_amount) AS received,
       coalesce(t.payment_method::text,p.payment_method::text,'manual') AS method,
       c.receipt_image_url AS batch_image,p.receipt_image_url AS pay_image,
-      h.tenant_id AS contract_tenant,po.posting_generation,
+      po.posting_generation,
       v.approval_status='APPROVED' AND v.posting_status='POSTED' AND po.id IS NOT NULL
         AND po.account_id=v.account_id AND po.direction='INCOME' AND po.event_kind='POSTING'
         AND po.gross_amount=v.total_amount AND v.total_amount>0 AND trunc(v.total_amount)=v.total_amount
-        AND NOT EXISTS (SELECT FROM public.income_expense_postings rv WHERE rv.organization_id=o AND rv.reversal_of_id=po.id)
+        AND po.id NOT IN (SELECT rv.reversal_of_id FROM public.income_expense_postings rv
+          WHERE rv.organization_id=o AND rv.reversal_of_id IS NOT NULL)
       AND CASE
         WHEN v.payment_collection_id IS NOT NULL OR t.id IS NOT NULL OR v.system_source='invoice.collection.v5'
           OR p.tender_id IS NOT NULL OR p.collection_id IS NOT NULL THEN
@@ -368,15 +386,13 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
     LEFT JOIN public.payments p ON p.id=v.payment_id AND p.organization_id=o
     LEFT JOIN public.invoices inv ON inv.id=v.invoice_id AND inv.organization_id=o AND inv.building_id=v.building_id
     LEFT JOIN public.contracts h ON h.id=v.contract_id AND h.organization_id=o AND h.room_id=v.room_id
-      AND (v.tenant_id IS NULL OR h.tenant_id=v.tenant_id)
-    WHERE v.organization_id=o AND (books IS NULL OR v.account_id=ANY(books))
+    WHERE v.organization_id=o AND (books IS NULL OR v.account_id=ANY(books)) AND (only_ids IS NULL OR v.id=ANY(only_ids))
       AND v.type='INCOME' AND v.deleted_at IS NULL AND v.approval_status<>'CANCELLED'
       AND v.posting_status IS DISTINCT FROM 'REVERSED' AND (v.reversed_by_posting_id IS NULL OR v.active_posting_id_v2 IS NOT NULL)
       AND p.reversed_at IS NULL AND c.reversed_at IS NULL AND c.status IS DISTINCT FROM 'REVERSED'
-      AND v.handover_transfer_id IS NULL AND v.reversal_of_income_expense_id IS NULL
-      AND coalesce(v.system_source,'') NOT IN ('handover.transfer','cashbook.transfer','cashbook.closing.diff')
-      AND NOT EXISTS (SELECT FROM excluded ex WHERE ex.id=v.id)
+      AND v.id NOT IN (SELECT app_private.bank_rec_excluded_v1(o))
       AND coalesce(c.collection_date,p.payment_date,v.voucher_date) BETWEEN lo AND hi
+      AND (amounts IS NULL OR coalesce(t.gross_amount,p.received_amount,v.total_amount)=ANY(amounts))
   )
   SELECT v.id,v.account_id,v.building_id,v.paid_day,v.received,v.method,
     CASE WHEN v.method IN ('TM','CT') THEN 'not_applicable'
@@ -385,10 +401,10 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
       'tender',v.tender,'payment',v.payment_id,'collection',v.payment_collection_id,'invoice',v.invoice_id,
       'posting',v.active_posting_id_v2,'generation',v.posting_generation,'method',v.method,
       'day',v.paid_day,'voucherDay',v.voucher_date,'amount',trunc(v.received)::text,
-      'contract',v.contract_id,'tenant',coalesce(v.contract_tenant,v.tenant_id),'room',v.room_id,
+      'contract',v.contract_id,'room',v.room_id,
       'revision',coalesce((SELECT max(r.revision_no) FROM public.income_expense_revisions r
         WHERE r.organization_id=o AND r.income_expense_id=v.id AND (r.kind='COLLECTION_METHOD' OR
-          r.changed_fields && ARRAY['account_id','items','total_amount','posted_on','voucher_date','building_id','room_id','contract_id','tenant_id'])),0),
+          r.changed_fields && ARRAY['account_id','items','total_amount','posted_on','voucher_date','building_id','room_id','contract_id'])),0),
       'image',CASE WHEN v.batch_image IS NOT NULL OR v.pay_image IS NOT NULL OR v.attachments<>'[]' OR extra.images IS NOT NULL
           THEN encode(sha256(convert_to(jsonb_build_array(v.batch_image,v.pay_image,v.attachments,extra.images)::text,'UTF8')),'hex') END)
   FROM base v LEFT JOIN LATERAL (
@@ -402,19 +418,23 @@ RETURNS SETOF uuid LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn
   SELECT b.id FROM public.buildings b WHERE b.organization_id=o AND a IN (b.default_account_id_tk,b.default_account_id_tt)
   UNION SELECT r.building_id FROM app_private.building_receiving_cashbooks r
     WHERE r.organization_id=o AND r.account_id=a AND r.payment_method IN ('TK','TT')
-  UNION SELECT r.building FROM app_private.bank_rec_receipts_v1(o,ARRAY[a],'-infinity','infinity') r
-    WHERE r.eligibility<>'not_applicable'
+  -- Chỉ cần tập tòa của người gọi. Không dựng ảnh chụp hay tính phân bổ cho toàn lịch sử.
+  UNION SELECT v.building_id FROM public.income_expenses v
+    JOIN public.buildings b ON b.id=v.building_id AND b.organization_id=o
+    LEFT JOIN public.invoice_payment_tenders t ON t.voucher_id=v.id AND t.organization_id=o
+    LEFT JOIN public.payments p ON p.id=v.payment_id AND p.organization_id=o
+    LEFT JOIN public.invoice_payment_collections c ON c.id=v.payment_collection_id AND c.organization_id=o
+    WHERE v.organization_id=o AND v.account_id=a AND v.type='INCOME' AND v.deleted_at IS NULL
+      AND v.approval_status<>'CANCELLED' AND v.posting_status IS DISTINCT FROM 'REVERSED'
+      AND (v.reversed_by_posting_id IS NULL OR v.active_posting_id_v2 IS NOT NULL)
+      AND p.reversed_at IS NULL AND c.reversed_at IS NULL AND c.status IS DISTINCT FROM 'REVERSED'
+      AND coalesce(t.payment_method::text,p.payment_method::text,'manual') NOT IN ('TM','CT')
+      AND v.id NOT IN (SELECT app_private.bank_rec_excluded_v1(o))
   UNION SELECT (l.snapshot->'voucher'->>'building')::uuid FROM app_private.bank_links l
     WHERE l.organization_id=o AND l.account_id=a AND l.closed_at IS NULL
 $fn$;
 
-CREATE OR REPLACE FUNCTION app_private.bank_rec_whole_v1(o uuid,a uuid,mode text)
-RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
-  SELECT coalesce(bool_and(app_private.bank_rec_access_v1(o,b,a,mode) IS TRUE),false)
-  FROM app_private.bank_rec_buildings_v1(o,a) b
-$fn$;
-
-CREATE OR REPLACE FUNCTION app_private.bank_rec_tx_v1(o uuid,books uuid[])
+CREATE OR REPLACE FUNCTION app_private.bank_rec_tx_v1(o uuid,books uuid[],only_ids uuid[] DEFAULT NULL)
 RETURNS TABLE(id uuid,book uuid,gid uuid,day date,at_time timestamptz,amount numeric,payer text,
               conflict boolean,bank_time boolean,snapshot jsonb)
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $fn$
@@ -432,7 +452,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $fn
     AND m.source_id=e.source_id AND m.channel=e.channel AND m.sender_rule=e.sender_rule
   JOIN app_private.bank_event_sources s ON s.id=m.source_id AND (s.organization_id IS NULL OR s.organization_id=o)
   JOIN app_private.bank_inbound_events raw ON raw.id=e.event_id AND raw.source_id=s.id AND raw.event_type<>'gateway.test'
-  WHERE t.organization_id=o AND (books IS NULL OR t.account_id=ANY(books)) AND t.direction='in' AND t.state='active'
+  WHERE t.organization_id=o AND (books IS NULL OR t.account_id=ANY(books)) AND (only_ids IS NULL OR t.id=ANY(only_ids)) AND t.direction='in' AND t.state='active'
     AND m.revoked_at IS NULL AND m.valid @> t.effective_at AND r.valid @> t.effective_at
     AND (e.bank_code IS NULL OR r.bank_code=e.bank_code)
     AND (e.tail4 IS NULL OR r.tail4=e.tail4) AND (e.account_tag IS NULL OR r.account_tag=e.account_tag)
@@ -497,8 +517,8 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
     FROM links l LEFT JOIN public.income_expenses v ON v.id=l.voucher_id AND v.organization_id=o
     LEFT JOIN public.payments p ON p.id=l.payment_id AND p.organization_id=o
     LEFT JOIN public.invoice_payment_collections c ON c.id=(l.snapshot->'voucher'->>'collection')::uuid AND c.organization_id=o
-    LEFT JOIN app_private.bank_rec_receipts_v1(o,ARRAY(SELECT DISTINCT account_id FROM links),'-infinity','infinity') r ON r.id=l.voucher_id
-    LEFT JOIN app_private.bank_rec_tx_v1(o,ARRAY(SELECT DISTINCT account_id FROM links)) t ON t.id=l.tx_id
+    LEFT JOIN app_private.bank_rec_receipts_v1(o,ARRAY(SELECT DISTINCT account_id FROM links),'-infinity','infinity',ARRAY(SELECT voucher_id FROM links)) r ON r.id=l.voucher_id
+    LEFT JOIN app_private.bank_rec_tx_v1(o,ARRAY(SELECT DISTINCT account_id FROM links),ARRAY(SELECT tx_id FROM links)) t ON t.id=l.tx_id
   )
   SELECT e.id,e.st,CASE e.st WHEN 'expired' THEN 'reversed_or_deleted' WHEN 'review_held' THEN 'evidence_changed' END
   FROM examined e
@@ -515,47 +535,80 @@ RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
       (hi+1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh','[)')))
 $fn$;
 
-CREATE OR REPLACE FUNCTION app_private.bank_rec_match_v1(o uuid,target_kind text,ids uuid[],draft jsonb,days integer,delta numeric)
+CREATE OR REPLACE FUNCTION app_private.bank_rec_match_v1(o uuid,target_kind text,ids uuid[],draft jsonb,days integer,delta numeric,known jsonb DEFAULT '{}')
 RETURNS TABLE(subject_id uuid,state text,match jsonb)
 LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $fn$
   WITH targets_in AS MATERIALIZED (
-    SELECT v.account_id AS book,coalesce(c.collection_date,p.payment_date,v.voucher_date) AS day
+    SELECT v.account_id AS book,coalesce(c.collection_date,p.payment_date,v.voucher_date) AS day,
+      coalesce(t.gross_amount,p.received_amount,v.total_amount) AS amount
     FROM public.income_expenses v
+    LEFT JOIN public.invoice_payment_tenders t ON t.organization_id=o AND t.voucher_id=v.id
     LEFT JOIN public.invoice_payment_collections c ON c.id=v.payment_collection_id AND c.organization_id=o
     LEFT JOIN public.payments p ON p.id=v.payment_id AND p.organization_id=o
     WHERE target_kind IN ('voucher','collector','label') AND v.organization_id=o AND v.id=ANY(ids)
-    UNION ALL SELECT t.account_id,t.effective_day FROM app_private.bank_transactions t
+    UNION ALL SELECT t.account_id,t.effective_day,t.amount FROM app_private.bank_transactions t
       WHERE target_kind='tx' AND t.organization_id=o AND t.id=ANY(ids)
-    UNION ALL SELECT (draft->>'accountId')::uuid,(draft->>'day')::date WHERE target_kind='draft'
+    UNION ALL SELECT (draft->>'accountId')::uuid,(draft->>'day')::date,(draft->>'amount')::numeric WHERE target_kind='draft'
   ), books AS MATERIALIZED (
-    SELECT ARRAY(SELECT DISTINCT book FROM targets_in) AS a,min(day) AS lo,max(day) AS hi FROM targets_in
-  ), tx AS MATERIALIZED (
-    SELECT t.* FROM app_private.bank_rec_tx_v1(o,(SELECT a FROM books)) t
+    -- Khi dò đúng tiền, các cạnh và cả hai tập đối thủ đều giữ nguyên số tiền.
+    -- Với ngưỡng mở rộng, không cắt đối thủ theo số tiền của đích ban đầu.
+    SELECT ARRAY(SELECT DISTINCT book FROM targets_in) AS a,min(day) AS lo,max(day) AS hi,
+      CASE WHEN delta=0 AND cardinality(ids)<=100 THEN ARRAY(SELECT DISTINCT amount FROM targets_in) END AS amounts
+    FROM targets_in
   ), direct_groups AS MATERIALIZED (
-    SELECT DISTINCT t.gid FROM tx t CROSS JOIN books b WHERE
-      CASE WHEN target_kind='tx' THEN t.id=ANY(ids) ELSE t.day BETWEEN b.lo-days AND b.hi+days END
+    SELECT DISTINCT x.group_id AS gid FROM app_private.bank_transactions x CROSS JOIN books b
+    WHERE x.organization_id=o AND x.account_id=ANY(b.a) AND x.state='active'
+      AND (b.amounts IS NULL OR x.amount=ANY(b.amounts))
+      AND CASE WHEN target_kind='tx' THEN x.id=ANY(ids) ELSE x.effective_day BETWEEN b.lo-days AND b.hi+days END
   ), bounds AS MATERIALIZED (
     -- Nhóm có thể vắt qua nửa đêm. Mở biên theo mọi thành viên trước khi lấy đối thủ.
-    SELECT least(min(t.day)-days,(SELECT lo FROM books)) AS lo,
-           greatest(max(t.day)+days,(SELECT hi FROM books)) AS hi
-    FROM tx t JOIN direct_groups g USING(gid)
+    SELECT least(min(t.effective_day)-days,(SELECT lo FROM books)) AS lo,
+           greatest(max(t.effective_day)+days,(SELECT hi FROM books)) AS hi
+    FROM app_private.bank_transactions t JOIN direct_groups g ON g.gid=t.group_id
+    WHERE t.organization_id=o AND t.state='active'
+  ), related AS MATERIALIZED (
+    SELECT gid FROM direct_groups
+    UNION SELECT x.group_id FROM app_private.bank_transactions x CROSS JOIN books b CROSS JOIN bounds d
+    WHERE target_kind='tx' AND x.organization_id=o AND x.state='active' AND x.account_id=ANY(b.a)
+      AND (b.amounts IS NULL OR x.amount=ANY(b.amounts)) AND x.effective_day BETWEEN d.lo-days AND d.hi+days
+  ), tx AS MATERIALIZED (
+    SELECT t.* FROM app_private.bank_rec_tx_v1(o,(SELECT a FROM books),ARRAY(
+      SELECT x.id FROM app_private.bank_transactions x JOIN related g ON g.gid=x.group_id
+      WHERE x.organization_id=o AND x.state='active')) t
   ), groups AS MATERIALIZED (
     SELECT t.gid,bool_or(t.conflict) AS conflict,
       jsonb_agg(jsonb_build_array(t.id,t.snapshot) ORDER BY t.id) AS members
     FROM tx t GROUP BY t.gid
   ), receipts AS MATERIALIZED (
-    SELECT r.* FROM app_private.bank_rec_receipts_v1(o,(SELECT a FROM books),(SELECT lo FROM bounds),(SELECT hi FROM bounds)) r
+    SELECT r.* FROM app_private.bank_rec_receipts_v1(o,(SELECT a FROM books),(SELECT lo FROM bounds),(SELECT hi FROM bounds),NULL,(SELECT amounts FROM books)) r
     UNION ALL SELECT (draft->>'invoiceId')::uuid,(draft->>'accountId')::uuid,(draft->>'buildingId')::uuid,
       (draft->>'day')::date,(draft->>'amount')::numeric,draft->>'method','eligible',draft WHERE target_kind='draft'
+  ), relevant AS MATERIALIZED (
+    SELECT l.*,v.building_id AS current_building,v.account_id AS current_book,
+      (l.snapshot->'voucher'->>'building')::uuid AS old_building
+    FROM app_private.bank_links l LEFT JOIN public.income_expenses v ON v.id=l.voucher_id AND v.organization_id=o
+    WHERE l.organization_id=o AND l.closed_at IS NULL AND
+      (l.voucher_id IN (SELECT id FROM receipts) OR l.group_id IN (SELECT gid FROM tx))
   ), links AS MATERIALIZED (
-    SELECT l.*,ls.state AS st FROM app_private.bank_links l
-    JOIN app_private.bank_rec_link_state_v1(o,ARRAY(SELECT k.id FROM app_private.bank_links k
-      WHERE k.organization_id=o AND k.closed_at IS NULL)) ls ON ls.link_id=l.id
-    WHERE l.organization_id=o AND l.closed_at IS NULL AND ls.state IN ('linked','review_held')
+    SELECT l.*,ls.state AS st FROM relevant l
+    JOIN app_private.bank_rec_link_state_v1(o,ARRAY(SELECT id FROM relevant)) ls ON ls.link_id=l.id
+    WHERE ls.state IN ('linked','review_held')
   ), pairs AS MATERIALIZED (
-    SELECT DISTINCT r.building,r.book FROM receipts r
+    SELECT r.building,r.book FROM receipts r
+    UNION SELECT old_building,account_id FROM links
+    UNION SELECT current_building,current_book FROM links
   ), scope AS MATERIALIZED (
-    SELECT s.*,app_private.bank_rec_access_v1(o,s.building,s.book,'view') AS allowed FROM pairs s
+    -- known chỉ do RPC đã kiểm tra quyền truyền vào. Tòa/sổ còn lại kiểm đúng một lần.
+    SELECT s.*,coalesce((known->>(s.book::text||s.building::text))::boolean,
+      app_private.bank_rec_access_v1(o,s.building,s.book,'view')) AS allowed FROM pairs s
+  ), visible AS MATERIALIZED (
+    SELECT app_private.bank_rec_visible_v1(o,ARRAY(
+      SELECT id FROM receipts UNION SELECT voucher_id FROM links),false) AS id
+  ), readable_links AS MATERIALIZED (
+    SELECT l.id FROM links l
+    JOIN scope old ON old.building=l.old_building AND old.book=l.account_id AND old.allowed
+    JOIN scope cur ON cur.building=l.current_building AND cur.book=l.current_book AND cur.allowed
+    WHERE target_kind NOT IN ('label','collector','draft') AND l.voucher_id IN (SELECT id FROM visible)
   ), edges AS MATERIALIZED (
     -- Chọn một tin làm chứng cho một cạnh. Không cộng dồn chứng cứ từ nhiều tin.
     SELECT DISTINCT ON (r.id,t.gid) r.id AS vid,t.gid,t.id AS tid,t.book,t.amount AS incoming,r.amount AS paid,
@@ -563,9 +616,11 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $fn
       r.eligibility='eligible' AND NOT g.conflict AS ready,
       (lv.id IS NULL AND lt.id IS NULL) AS free,lv.id AS vl,lt.id AS tl,
       (r.eligibility='review' OR g.conflict OR lv.st='review_held' OR lt.st='review_held') IS TRUE AS blocked,
-      CASE WHEN target_kind IN ('draft','collector') THEN r.id=ANY(ids)
-        ELSE s.allowed AND r.id IN (SELECT app_private.bank_rec_visible_v1(o,(SELECT a FROM books),false)) END IS TRUE AS visible
-    FROM receipts r JOIN tx t ON t.book=r.book AND t.day BETWEEN r.day-days AND r.day+days
+      CASE WHEN target_kind='collector' THEN r.id=ANY(ids)
+        WHEN target_kind='draft' AND r.id=ANY(ids) THEN true
+        ELSE s.allowed AND r.id IN (SELECT id FROM visible) END IS TRUE AS visible
+    FROM receipts r JOIN tx t ON t.book=r.book AND (CASE WHEN delta=0 THEN t.amount ELSE 0 END)
+      =(CASE WHEN delta=0 THEN r.amount ELSE 0 END) AND t.day BETWEEN r.day-days AND r.day+days
       AND t.amount BETWEEN r.amount-delta AND r.amount+delta
     JOIN groups g ON g.gid=t.gid JOIN scope s ON s.building=r.building AND s.book=r.book
     LEFT JOIN links lv ON lv.voucher_id=r.id LEFT JOIN links lt ON lt.group_id=t.gid
@@ -585,12 +640,13 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $fn
   ), targets AS MATERIALIZED (
     SELECT r.id,r.id AS endpoint,r.kind AS method,r.eligibility,r.book,r.day,r.snapshot AS snap,false AS conflict
     FROM receipts r WHERE target_kind<>'tx' AND r.id=ANY(ids)
+      AND (target_kind<>'label' OR r.id IN (SELECT id FROM visible))
     UNION ALL
     SELECT t.id,t.gid,NULL,'eligible',t.book,t.day,t.snapshot,g.conflict
     FROM tx t JOIN groups g ON g.gid=t.gid WHERE target_kind='tx' AND t.id=ANY(ids)
   ), choices AS MATERIALIZED (
     SELECT d.*,CASE WHEN target_kind='tx' THEN d.gid ELSE d.vid END AS endpoint,
-      encode(sha256(convert_to(jsonb_build_array(d.vs,d.ts,g.members,d.vg,d.gv)::text,'UTF8')),'hex') AS ver
+      CASE WHEN target_kind<>'label' THEN encode(sha256(convert_to(jsonb_build_array(d.vs,d.ts,g.members,d.vg,d.gv)::text,'UTF8')),'hex') END AS ver
     FROM degrees d JOIN groups g ON g.gid=d.gid
     WHERE (CASE WHEN target_kind='tx' THEN d.gid ELSE d.vid END) IN (SELECT t.endpoint FROM targets t)
   ), results AS MATERIALIZED (
@@ -599,12 +655,13 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $fn
       bool_or(e.hidden OR NOT e.visible) AS hidden,
       bool_or(e.ready AND e.free AND e.diff=0 AND e.vd=1 AND e.gd=1) AS unique_pair,
       bool_or(e.diff=0 AND (e.vd>1 OR e.gd>1)) AS ambiguous,
-      jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
-        'id',CASE WHEN target_kind='tx' THEN e.vid ELSE e.tid END,'txId',e.tid,'voucherId',e.vid,
+      jsonb_agg(CASE WHEN target_kind='label' THEN jsonb_build_object('delta',e.diff)
+        ELSE jsonb_strip_nulls(jsonb_build_object(
+        'id',CASE WHEN target_kind='tx' THEN e.vid ELSE e.tid END,'txId',e.tid,'voucherId',CASE WHEN target_kind<>'draft' THEN e.vid END,
         'at',e.at_time,'day',e.day,'amount',trunc(CASE WHEN target_kind='tx' THEN e.paid ELSE e.incoming END)::text,
         'delta',trunc(e.diff)::text,'book',e.book,'payerName',e.payer,'version',e.ver,
         'selectable',e.free AND e.ready AND e.diff=0 AND NOT e.hidden AND NOT e.contested,
-        'used',NOT e.free)) ORDER BY e.free DESC,abs(e.diff),e.vid,e.gid)
+        'used',NOT e.free)) END ORDER BY e.free DESC,abs(e.diff),e.vid,e.gid)
         FILTER (WHERE e.visible) AS candidates
     FROM choices e GROUP BY e.endpoint
   ), coverage AS MATERIALIZED (
@@ -612,6 +669,8 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $fn
     FROM (SELECT DISTINCT t.book,t.day FROM targets t) x
   ), assessed AS MATERIALIZED (
     SELECT t.*,r.candidates,r.hidden,r.ambiguous,c.coverage,
+      CASE WHEN target_kind='collector' AND l.st='linked' THEN
+        jsonb_build_object('amount',l.snapshot#>>'{tx,amount}','at',l.snapshot#>>'{tx,at}') END AS confirmed,
       CASE WHEN l.id IS NOT NULL THEN l.st
         WHEN t.eligibility='not_applicable' OR (t.method='TT' AND NOT (c.coverage->>'mapped')::boolean) THEN 'not_applicable'
         WHEN t.eligibility='review' OR t.conflict OR r.hidden OR r.blocked THEN 'review'
@@ -620,17 +679,16 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $fn
         WHEN r.endpoint IS NOT NULL THEN 'used'
         WHEN target_kind='tx' THEN 'no_voucher'
         WHEN (c.coverage->>'covered')::boolean THEN 'not_seen' ELSE 'unavailable' END AS st,
-      CASE WHEN l.id IS NOT NULL AND app_private.ie_supplement_can_read_v1(l.voucher_id)
-          AND app_private.bank_rec_access_v1(o,(l.snapshot->'voucher'->>'building')::uuid,l.account_id,'view')
-          AND EXISTS (SELECT FROM public.income_expenses v WHERE v.id=l.voucher_id AND v.organization_id=o
-            AND app_private.bank_rec_access_v1(o,v.building_id,v.account_id,'view'))
+      CASE WHEN l.id IN (SELECT id FROM readable_links)
         THEN jsonb_build_object('id',l.id,'rev',l.rev,'txId',l.tx_id,'voucherId',l.voucher_id,
           'confirmedBy',l.confirmed_by,'confirmedAt',l.confirmed_at,'forgotten',l.forgotten_at IS NOT NULL) END AS link
     FROM targets t LEFT JOIN results r ON r.endpoint=t.endpoint
-    LEFT JOIN links l ON CASE WHEN target_kind='tx' THEN l.group_id=t.endpoint ELSE l.voucher_id=t.id END
+    LEFT JOIN links l ON (CASE WHEN target_kind='tx' THEN l.group_id ELSE l.voucher_id END)=t.endpoint
     JOIN coverage c ON c.book=t.book AND c.day=t.day
   )
-  SELECT a.id,a.st,jsonb_build_object('state',a.st,'coverage',a.coverage,'ai',jsonb_build_object('state','off'),
+  SELECT a.id,a.st,CASE WHEN target_kind='label' THEN jsonb_build_object(
+    'hasImage',a.snap->>'image' IS NOT NULL,'candidates',CASE WHEN a.hidden THEN '[]'::jsonb ELSE coalesce(a.candidates,'[]') END)
+    ELSE jsonb_build_object('state',a.st,'coverage',a.coverage,'ai',jsonb_build_object('state','off'),
     'version',CASE WHEN NOT coalesce(a.hidden,false) THEN a.candidates->0->>'version' END,
     'reasons',to_jsonb(array_remove(ARRAY[
       CASE WHEN a.st='suggested' THEN 'bank:exact_unique' END,
@@ -647,24 +705,23 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $fn
       CASE WHEN a.hidden THEN 'crm:review_required' WHEN a.ambiguous THEN 'crm:ambiguous' END,
       CASE WHEN a.eligibility='review' THEN 'crm:invalid_receipt' END,CASE WHEN a.conflict THEN 'bank:conflict' END
     ],NULL)),
-    'candidates',CASE WHEN a.hidden THEN '[]'::jsonb ELSE coalesce(a.candidates,'[]') END,
-    'link',a.link)
+    'candidates',CASE WHEN a.confirmed IS NOT NULL THEN jsonb_build_array(a.confirmed)
+      WHEN a.hidden THEN '[]'::jsonb ELSE coalesce(a.candidates,'[]') END,
+    'link',a.link) END
   FROM assessed a
 $fn$;
 
--- Không truyền nguyên Match qua ranh giới quyền thu. Sổ dùng chung không cho dò theo số tiền.
-CREATE OR REPLACE FUNCTION app_private.bank_rec_redact_v1(o uuid,b uuid,a uuid,m jsonb)
-RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
+-- Người chỉ có C thấy tối đa một khoản đúng tiền. Không đưa định danh hay số đối thủ qua ranh giới này.
+CREATE OR REPLACE FUNCTION app_private.bank_rec_redact_v1(m jsonb)
+RETURNS jsonb LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $fn$
   WITH safe AS (
-    SELECT CASE WHEN m->>'state'='not_applicable' THEN 'not_applicable'
-      WHEN EXISTS (SELECT FROM app_private.bank_rec_buildings_v1(o,a) x WHERE x<>b)
-      OR m->>'state' NOT IN ('suggested','not_applicable','not_seen','unavailable','linked')
-      THEN 'unavailable' ELSE m->>'state' END AS st
+    SELECT CASE WHEN m->>'state' IN ('suggested','not_applicable','not_seen','unavailable','linked')
+      THEN m->>'state' ELSE 'review' END AS st
   )
   SELECT jsonb_build_object('state',st,'reasons','[]'::jsonb,'missing','[]'::jsonb,'conflicts','[]'::jsonb,
     'coverage',NULL,'ai',jsonb_build_object('state','off'),'link',NULL,
-    'candidates',CASE WHEN st='suggested' THEN jsonb_build_array(jsonb_build_object(
-      'id','c1','at',m#>>'{candidates,0,at}','amount',m#>>'{candidates,0,amount}','book','****')) ELSE '[]'::jsonb END)
+    'candidates',CASE WHEN st IN ('suggested','linked') THEN jsonb_build_array(jsonb_build_object(
+      'at',m#>>'{candidates,0,at}','amount',m#>>'{candidates,0,amount}')) ELSE '[]'::jsonb END)
   FROM safe
 $fn$;
 
@@ -724,6 +781,7 @@ BEGIN
   IF (q IS NULL)<>(x IS NULL) THEN RAISE invalid_parameter_value; END IF;
   IF q IS NOT NULL THEN
     PERFORM app_private.bank_rec_input_v1(x,'{rev}','{enabled,confirmEnabled,aiEnabled,days,maxDelta,dailyLimit,visionModel,rankModel,retentionDays}');
+    IF app_private.bank_rec_member_v1(o) IS NULL AND public.is_super_admin() IS NOT TRUE THEN RAISE insufficient_privilege; END IF;
     IF app_private.lock_org_for_decision_v1(o) IS NULL THEN RAISE insufficient_privilege; END IF;
   END IF;
   owner_ok:=app_private.bank_rec_owner_v1(o);
@@ -769,7 +827,7 @@ CREATE OR REPLACE FUNCTION app_private.bank_rec_preview_core_v1(o uuid,x jsonb,v
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $fn$
 DECLARE
   actor uuid:=auth.uid(); s app_private.bank_settings; inv public.invoices; a uuid; money numeric; d date;
-  total integer; per_invoice integer; at_probe timestamptz; m jsonb; v text;
+  total integer; per_invoice integer; at_probe timestamptz; m jsonb; v text; full_view boolean;
 BEGIN
   IF auth.uid() IS NULL THEN RAISE insufficient_privilege; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended(o::text||actor::text,0));
@@ -794,8 +852,10 @@ BEGIN
     VALUES (o,actor,inv.id,money,at_probe)
   ON CONFLICT (organization_id,actor_id,invoice_id,amount) DO UPDATE SET seen_at=excluded.seen_at;
 
-  SELECT app_private.bank_rec_redact_v1(o,inv.building_id,a,r.match) INTO m
-  FROM app_private.bank_rec_match_v1(o,'draft',ARRAY[inv.id],x||jsonb_build_object('buildingId',inv.building_id),s.days,0) r;
+  full_view:=app_private.bank_rec_access_v1(o,inv.building_id,a,'view');
+  SELECT CASE WHEN full_view THEN r.match ELSE app_private.bank_rec_redact_v1(r.match) END INTO m
+  FROM app_private.bank_rec_match_v1(o,'draft',ARRAY[inv.id],x||jsonb_build_object('buildingId',inv.building_id),
+    s.days,CASE WHEN full_view THEN s.max_delta ELSE 0 END,jsonb_build_object(a::text||inv.building_id::text,full_view)) r;
   v:=encode(sha256(convert_to(jsonb_build_array(o,actor,x,m)::text,'UTF8')),'hex');
   RETURN jsonb_build_object('ok',true,'data',jsonb_build_object('match',m,'version',v));
 END
@@ -805,7 +865,7 @@ $fn$;
 CREATE OR REPLACE FUNCTION app_private.bank_rec_detail_core_v1(o uuid,x jsonb,ids uuid[],books uuid[],own_batch boolean)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $fn$
 DECLARE
-  s app_private.bank_settings; lines jsonb; collector boolean; can_act boolean;
+  s app_private.bank_settings; lines jsonb;
   m jsonb; d integer; spread numeric; line record;
 BEGIN
   IF auth.uid() IS NULL THEN RAISE insufficient_privilege; END IF;
@@ -819,25 +879,44 @@ BEGIN
   d:=coalesce((x->>'days')::integer,s.days); spread:=coalesce((x->>'delta')::numeric,s.max_delta);
   lines:='[]';
   FOR line IN
-    SELECT ie.id,ie.account_id,ie.building_id,t.id AS tender,t.payment_method::text AS method
-    FROM public.income_expenses ie LEFT JOIN public.invoice_payment_tenders t ON t.voucher_id=ie.id AND t.organization_id=o
-    WHERE ie.organization_id=o AND ie.type='INCOME' AND ie.deleted_at IS NULL AND ie.id=ANY(ids)
-      AND ie.account_id=ANY(books) AND app_private.ie_supplement_can_read_v1(ie.id)
-      AND (ie.id=(x->>'voucherId')::uuid OR (ie.payment_collection_id=(x->>'collectionId')::uuid
-        AND ie.invoice_id=(x->>'invoiceId')::uuid AND t.collection_id=ie.payment_collection_id AND t.payment_method::text IN ('TK','TT')))
-    ORDER BY t.line_index,ie.id
+    WITH selected AS MATERIALIZED (
+      SELECT ie.id,ie.account_id,ie.building_id,t.id AS tender,t.line_index,t.payment_method::text AS method
+      FROM public.income_expenses ie LEFT JOIN public.invoice_payment_tenders t ON t.voucher_id=ie.id AND t.organization_id=o
+      WHERE ie.organization_id=o AND ie.type='INCOME' AND ie.deleted_at IS NULL AND ie.id=ANY(ids)
+        AND ie.account_id=ANY(books) AND ie.id IN (SELECT app_private.bank_rec_visible_v1(o,ids,false))
+        AND (ie.id=(x->>'voucherId')::uuid OR (ie.payment_collection_id=(x->>'collectionId')::uuid
+          AND ie.invoice_id=(x->>'invoiceId')::uuid AND t.collection_id=ie.payment_collection_id AND t.payment_method::text IN ('TK','TT')))
+    ), pairs AS MATERIALIZED (
+      SELECT p.*,app_private.bank_rec_access_v1(o,p.building_id,p.account_id,'view') AS full_view
+      FROM (SELECT DISTINCT building_id,account_id FROM selected) p
+    ), rights AS MATERIALIZED (
+      SELECT p.*,p.full_view AND s.confirm_enabled
+        AND app_private.bank_rec_can_v1(o,'bank_reconcile.confirm',p.building_id,p.account_id) AS can_act
+      FROM pairs p
+    ), methods AS MATERIALIZED (
+      SELECT k.*,own_batch AND NOT x ? 'voucherId' AND
+        app_private.bank_rec_access_v1(o,k.building_id,k.account_id,k.method) AS can_collect
+      FROM (SELECT DISTINCT building_id,account_id,method FROM selected JOIN pairs USING(building_id,account_id)
+        WHERE NOT full_view) k
+    ), authorized AS MATERIALIZED (
+      SELECT v.*,p.full_view,p.can_act,p.full_view OR k.can_collect AS allowed
+      FROM selected v JOIN rights p USING(building_id,account_id)
+      LEFT JOIN methods k USING(building_id,account_id,method)
+    ), batches AS MATERIALIZED (
+      SELECT full_view,array_agg(id) AS vouchers FROM authorized WHERE allowed GROUP BY full_view
+    ), matches AS MATERIALIZED (
+      SELECT r.* FROM batches b CROSS JOIN LATERAL app_private.bank_rec_match_v1(o,
+        CASE WHEN b.full_view THEN 'voucher' ELSE 'collector' END,b.vouchers,NULL,d,CASE WHEN b.full_view THEN spread ELSE 0 END,
+        (SELECT jsonb_object_agg(account_id::text||building_id::text,full_view) FROM pairs)) r
+    )
+    SELECT v.*,r.match FROM authorized v LEFT JOIN matches r ON r.subject_id=v.id ORDER BY v.line_index,v.id
   LOOP
-    collector:=NOT app_private.bank_rec_access_v1(o,line.building_id,line.account_id,'view');
-    IF collector AND (own_batch IS NOT TRUE OR x ? 'voucherId'
-      OR app_private.bank_rec_access_v1(o,line.building_id,line.account_id,line.method) IS NOT TRUE) THEN RAISE insufficient_privilege; END IF;
-    SELECT r.match INTO m FROM app_private.bank_rec_match_v1(o,CASE WHEN collector THEN 'collector' ELSE 'voucher' END,
-      ARRAY[line.id],NULL,d,CASE WHEN collector THEN 0 ELSE spread END) r;
-    IF m IS NULL THEN RAISE insufficient_privilege; END IF;
-    IF collector THEN m:=app_private.bank_rec_redact_v1(o,line.building_id,line.account_id,m); END IF;
-    can_act:=NOT collector AND s.confirm_enabled AND app_private.bank_rec_access_v1(o,line.building_id,line.account_id,'confirm');
-    lines:=lines||jsonb_build_object('voucherId',line.id,'tenderId',line.tender,'match',m,'proofIds','[]'::jsonb,
-      'canConfirm',can_act AND EXISTS (SELECT FROM jsonb_array_elements(m->'candidates') e WHERE (e->>'selectable')::boolean),
-      'canUnlink',can_act AND m#>>'{link,id}' IS NOT NULL,'canForget',can_act AND m#>>'{link,forgotten}'='false');
+    IF line.allowed IS NOT TRUE OR line.match IS NULL THEN RAISE insufficient_privilege; END IF;
+    m:=CASE WHEN line.full_view THEN line.match ELSE app_private.bank_rec_redact_v1(line.match) END;
+    lines:=lines||(CASE WHEN line.full_view THEN jsonb_build_object('voucherId',line.id,'tenderId',line.tender) ELSE '{}'::jsonb END
+      || jsonb_build_object('match',m,'proofIds','[]'::jsonb,
+        'canConfirm',line.can_act AND EXISTS (SELECT FROM jsonb_array_elements(m->'candidates') e WHERE (e->>'selectable')::boolean),
+        'canUnlink',line.can_act AND m#>>'{link,id}' IS NOT NULL,'canForget',line.can_act AND m#>>'{link,forgotten}'='false'));
   END LOOP;
   IF lines='[]' THEN RAISE insufficient_privilege; END IF;
   RETURN jsonb_build_object('ok',true,'data',jsonb_build_object('lines',lines));
@@ -900,18 +979,29 @@ $fn$;
 CREATE OR REPLACE FUNCTION app_private.bank_rec_vouchers_core_v1(o uuid,f jsonb,c jsonb,n integer,ids uuid[],books uuid[])
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $fn$
 DECLARE
-  s app_private.bank_settings; token text; items jsonb; d integer; spread numeric; a uuid;
+  s app_private.bank_settings; token text; items jsonb; d integer; spread numeric; a uuid; access_map jsonb;
 BEGIN
   IF auth.uid() IS NULL THEN RAISE insufficient_privilege; END IF;
   s:=app_private.bank_rec_enabled_v1(o);
   token:=app_private.bank_rec_page_check_v1(o,f,c,n,false);
   d:=coalesce((f->>'days')::integer,s.days); spread:=coalesce((f->>'delta')::numeric,s.max_delta);
   a:=(f->>'accountId')::uuid;
-  IF NOT EXISTS (SELECT FROM unnest(books) book, LATERAL app_private.bank_rec_buildings_v1(o,book) b
-    WHERE (a IS NULL OR a=book) AND app_private.bank_rec_access_v1(o,b,book,'view')) THEN RAISE insufficient_privilege; END IF;
-  WITH raw AS MATERIALIZED (
-    SELECT v.id,v.account_id,v.building_id,v.total_amount,public.ngay_tien(v) AS day
-    FROM public.income_expenses v WHERE v.organization_id=o AND v.id=ANY(ids) AND v.account_id=ANY(books)
+  SELECT jsonb_object_agg(p.book::text||p.building::text,app_private.bank_rec_access_v1(o,p.building,p.book,'view'))
+    INTO access_map FROM (
+      SELECT DISTINCT v.account_id AS book,v.building_id AS building FROM public.income_expenses v
+      WHERE v.organization_id=o AND v.id=ANY(ids) AND v.account_id=ANY(books)
+        AND (a IS NULL OR v.account_id=a) AND v.building_id IS NOT NULL
+    ) p;
+  -- Danh sách trống vẫn phải có quyền với ít nhất một tòa của sổ.
+  IF NOT EXISTS (SELECT FROM jsonb_each_text(access_map) WHERE value='true') AND
+    (f ? 'voucherIds' OR NOT EXISTS (SELECT FROM unnest(books) book,LATERAL app_private.bank_rec_buildings_v1(o,book) b
+      WHERE (a IS NULL OR a=book) AND NOT coalesce(access_map ? (book::text||b::text),false)
+        AND app_private.bank_rec_access_v1(o,b,book,'view'))) THEN RAISE insufficient_privilege; END IF;
+  WITH base AS MATERIALIZED (
+    SELECT v.id,v.account_id,v.building_id,v.total_amount,coalesce(po.posted_on,v.voucher_date) AS day
+    FROM public.income_expenses v LEFT JOIN public.income_expense_postings po ON po.id=v.active_posting_id_v2
+      AND v.posting_status='POSTED' AND po.organization_id=o
+    WHERE (access_map->>(v.account_id::text||v.building_id::text))::boolean AND v.organization_id=o AND v.id=ANY(ids) AND v.account_id=ANY(books)
       AND v.type='INCOME' AND v.deleted_at IS NULL AND (a IS NULL OR v.account_id=a)
       AND (NOT f ? 'amount' OR v.total_amount=(f->>'amount')::numeric)
       AND (NOT f ? 'verified' OR (v.verified_at IS NOT NULL)=(f->>'verified')::boolean)
@@ -925,19 +1015,13 @@ BEGIN
       AND (NOT f ? 'period' OR EXISTS (SELECT FROM public.income_expense_items i WHERE i.organization_id=o
         AND i.income_expense_id=v.id AND i.start_date<((f->>'period')||'-01')::date+interval '1 month'
         AND i.end_date>=((f->>'period')||'-01')::date))
-  ), pairs AS MATERIALIZED (
-    SELECT DISTINCT building_id,account_id FROM raw
-  ), allowed AS MATERIALIZED (
-    SELECT * FROM pairs p
-    WHERE app_private.bank_rec_access_v1(o,p.building_id,p.account_id,'view')
-  ), base AS MATERIALIZED (
-    SELECT r.* FROM raw r JOIN allowed USING(building_id,account_id) WHERE r.id IN (SELECT app_private.bank_rec_visible_v1(o,books,false))
   ), matched AS MATERIALIZED (
-    SELECT * FROM app_private.bank_rec_match_v1(o,'label',ARRAY(SELECT id FROM base),NULL,d,spread)
-  ), filtered AS (
-    SELECT b.*,m.state,NOT (m.match->'missing' ? 'receipt:image') AS has_image
-    FROM base b JOIN matched m ON m.subject_id=b.id
+    -- Lọc trước khi JOIN. Với kế hoạch dùng lại, bộ lọc đắt có thể bị chạy cho từng cặp phiếu.
+    SELECT * FROM app_private.bank_rec_match_v1(o,'label',ARRAY(SELECT id FROM base),NULL,d,spread,access_map) m
     WHERE (NOT f ? 'state' OR m.state=f->>'state') AND app_private.bank_rec_diff_v1(f,m.match)
+  ), filtered AS MATERIALIZED (
+    SELECT b.*,m.state,(m.match->>'hasImage')::boolean AS has_image
+    FROM base b JOIN matched m ON m.subject_id=b.id
   )
   SELECT jsonb_agg(jsonb_build_object('id',v.id,'at',v.day,'amount',v.total_amount,'state',v.state,
     'row',jsonb_build_object('voucherId',v.id,'day',v.day,'state',v.state,'hasImage',v.has_image))) INTO items
@@ -951,54 +1035,92 @@ END
 $fn$;
 
 
-CREATE OR REPLACE FUNCTION app_private.bank_rec_hints_v1(o uuid,a uuid,payer text,d date,money numeric,visible uuid[],invoices uuid[])
-RETURNS jsonb LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
-  WITH history AS MATERIALIZED (
-    SELECT l.contract_id,l.tenant_id,l.room_id,count(*) AS times,max(l.confirmed_at) AS last_at,
+-- Dò theo tập cho các dòng chưa có phiếu trên trang. Không dùng quyền thấy khách để suy ra
+-- quyền thấy hợp đồng, hóa đơn hay phiếu lịch sử (và ngược lại).
+CREATE OR REPLACE FUNCTION app_private.bank_rec_hints_v1(o uuid,a uuid,targets jsonb,buildings uuid[],
+  contracts uuid[],invoices uuid[],parties uuid[])
+RETURNS TABLE(tx uuid,hints jsonb,many boolean)
+LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
+  WITH requests AS MATERIALIZED (
+    SELECT * FROM jsonb_to_recordset(targets) AS q(tx uuid,payer text,day date,money numeric)
+  ), prior AS MATERIALIZED (
+    SELECT l.* FROM app_private.bank_links l
+    WHERE l.organization_id=o AND l.account_id=a AND l.closed_at IS NULL AND l.forgotten_at IS NULL
+      AND l.payer_name IN (SELECT payer FROM requests)
+  ), history AS MATERIALIZED (
+    SELECT l.contract_id,l.room_id,l.payer_name,count(*) AS times,max(l.confirmed_at) AS last_at,
       array_agg(DISTINCT l.payer_source ORDER BY l.payer_source) AS sources
-    FROM app_private.bank_links l
-    JOIN app_private.bank_rec_link_state_v1(o,ARRAY(SELECT x.id FROM app_private.bank_links x
-      WHERE x.organization_id=o AND x.account_id=a AND x.payer_name=payer AND x.closed_at IS NULL)) ls ON ls.link_id=l.id
-    WHERE l.organization_id=o AND l.account_id=a AND l.payer_name=payer AND l.forgotten_at IS NULL AND ls.state='linked'
-      AND app_private.ie_supplement_can_read_v1(l.voucher_id)
-    GROUP BY l.contract_id,l.tenant_id,l.room_id
-  ), hints AS (
-    SELECT h.id,h.room_id,h.tenant_id,r.building_id,x.times,x.last_at,x.sources,i.id AS invoice,
-      i.id IS NOT NULL AND NOT EXISTS (SELECT FROM public.contracts other
-        WHERE other.organization_id=o AND other.room_id=h.room_id AND other.id<>h.id AND other.deleted_at IS NULL
-          AND other.status::text NOT IN ('DRAFT','CANCELLED') AND d BETWEEN other.start_date AND coalesce(other.actual_end_date,other.end_date))
-        AND (app_private.bank_rec_access_v1(o,r.building_id,a,'TK')
-        OR app_private.bank_rec_access_v1(o,r.building_id,a,'TT')) AS can_open
+    FROM prior l JOIN app_private.bank_rec_link_state_v1(o,ARRAY(SELECT id FROM prior)) ls ON ls.link_id=l.id
+    WHERE ls.state='linked' AND l.voucher_id IN (SELECT app_private.bank_rec_visible_v1(o,ARRAY(SELECT voucher_id FROM prior),false))
+    GROUP BY l.contract_id,l.room_id,l.payer_name
+  ), rooms AS MATERIALIZED (
+    SELECT h.id,h.room_id,r.building_id,h.start_date,coalesce(h.actual_end_date,h.end_date) AS end_date
     FROM public.contracts h JOIN public.rooms r ON r.organization_id=o AND r.id=h.room_id
-    JOIN public.tenants p ON p.id=h.tenant_id AND p.organization_id=o
-    LEFT JOIN history x ON (x.contract_id,x.tenant_id,x.room_id)=(h.id,h.tenant_id,h.room_id)
-    LEFT JOIN public.invoices i ON i.contract_id=h.id AND i.organization_id=o AND i.id=ANY(invoices)
-      AND i.room_id=h.room_id AND i.building_id=r.building_id AND i.deleted_at IS NULL
-      AND i.status IN ('APPROVED','PARTIAL_PAID','OVERDUE') AND i.total_amount-coalesce(i.paid_amount,0)=money
-    WHERE h.organization_id=o AND h.id=ANY(visible) AND h.deleted_at IS NULL AND h.status::text NOT IN ('DRAFT','CANCELLED')
-      AND d BETWEEN h.start_date AND coalesce(h.actual_end_date,h.end_date)
-      AND r.deleted_at IS NULL AND p.deleted_at IS NULL
-      AND r.building_id IN (SELECT app_private.bank_rec_buildings_v1(o,a))
-      AND (x.times>0 OR (app_private.bank_rec_name_v1(p.full_name)=payer AND i.id IS NOT NULL))
+    WHERE h.organization_id=o AND h.id=ANY(contracts) AND h.deleted_at IS NULL AND h.status<>'DRAFT'
+      AND r.deleted_at IS NULL AND r.building_id=ANY(buildings)
+  ), names AS MATERIALIZED (
+    SELECT cc.contract_id,cc.customer_id,cc.is_representative,app_private.bank_rec_name_v1(p.full_name) AS name
+    FROM public.contract_customers cc JOIN public.customers p ON p.id=cc.customer_id AND p.organization_id=o
+    WHERE cc.organization_id=o AND cc.id=ANY(parties) AND p.deleted_at IS NULL
+      AND cc.contract_id IN (SELECT id FROM rooms)
+  ), named AS MATERIALIZED (
+    SELECT contract_id,name,CASE WHEN count(*)=1 THEN (array_agg(customer_id))[1] END AS customer_id
+    FROM names WHERE name IS NOT NULL GROUP BY contract_id,name
+  ), due AS MATERIALIZED (
+    SELECT i.id,i.contract_id,i.total_amount-coalesce(i.paid_amount,0) AS amount
+    FROM public.invoices i JOIN rooms h ON h.id=i.contract_id AND i.room_id=h.room_id AND i.building_id=h.building_id
+    WHERE i.organization_id=o AND i.id=ANY(invoices) AND i.deleted_at IS NULL
+      AND i.status IN ('APPROVED','PARTIAL_PAID','OVERDUE') AND i.total_amount>coalesce(i.paid_amount,0)
+  ), options AS MATERIALIZED (
+    SELECT q.tx,q.day,h.id,h.room_id,h.building_id,x.times,x.last_at,x.sources,i.id AS invoice,
+      CASE WHEN p.contract_id IS NOT NULL THEN p.customer_id ELSE rep.customer_id END AS customer_id,
+      CASE WHEN x.times>0 THEN 'crm:confirmed_payer'
+           WHEN p.contract_id IS NOT NULL THEN 'crm:name_and_due'
+           ELSE 'crm:due_only' END AS reason
+    FROM requests q JOIN rooms h ON q.day BETWEEN h.start_date AND h.end_date
+    LEFT JOIN history x ON x.contract_id=h.id AND x.room_id=h.room_id AND x.payer_name=q.payer
+    LEFT JOIN named p ON p.contract_id=h.id AND p.name=q.payer
+    LEFT JOIN names rep ON rep.contract_id=h.id AND rep.is_representative
+    LEFT JOIN due i ON i.contract_id=h.id AND i.amount=q.money
+    WHERE x.times>0 OR i.id IS NOT NULL
+  ), picked AS MATERIALIZED (
+    SELECT p.* FROM (SELECT u.*,bool_or(reason<>'crm:due_only') OVER (PARTITION BY u.tx) AS strong FROM options u) p
+    WHERE NOT strong OR reason<>'crm:due_only'
+  ), counts AS MATERIALIZED (
+    SELECT p.tx,count(*)>5 AND NOT bool_or(strong) AS many FROM picked p GROUP BY p.tx
+  ), permitted AS MATERIALIZED (
+    SELECT b,app_private.bank_rec_access_v1(o,b,a,'TK') OR app_private.bank_rec_access_v1(o,b,a,'TT') AS can_collect
+    FROM (SELECT DISTINCT p.building_id AS b FROM picked p JOIN counts c USING(tx)
+      WHERE NOT c.many AND p.invoice IS NOT NULL) scopes
   )
-  SELECT coalesce(jsonb_agg(jsonb_build_object('roomId',room_id,'contractId',id,'tenantId',tenant_id,'buildingId',building_id,
-    'invoiceId',invoice,'count',coalesce(times,0),'lastAt',last_at,'sources',coalesce(sources,'{}'),'canOpen',can_open,
-    'reason',CASE WHEN times>0 THEN 'crm:confirmed_payer' ELSE 'crm:name_and_due' END)
-    ORDER BY times DESC NULLS LAST,id,invoice),'[]') FROM hints
+  SELECT c.tx,CASE WHEN c.many THEN '[]'::jsonb ELSE jsonb_agg(jsonb_build_object(
+      'roomId',p.room_id,'contractId',p.id,'customerId',p.customer_id,'buildingId',p.building_id,'invoiceId',p.invoice,
+      'count',coalesce(p.times,0),'lastAt',p.last_at,'sources',coalesce(p.sources,'{}'),'reason',p.reason,
+      'canOpen',p.invoice IS NOT NULL AND perm.can_collect AND NOT EXISTS (SELECT FROM public.contracts other
+        WHERE other.organization_id=o AND other.room_id=p.room_id AND other.id<>p.id AND other.deleted_at IS NULL
+          AND other.status<>'DRAFT' AND p.day BETWEEN other.start_date AND coalesce(other.actual_end_date,other.end_date)))
+      ORDER BY p.times DESC NULLS LAST,p.id,p.invoice) FILTER (WHERE NOT c.many) END,c.many
+  FROM counts c JOIN picked p USING(tx) LEFT JOIN permitted perm ON perm.b=p.building_id
+  GROUP BY c.tx,c.many
 $fn$;
 
-CREATE OR REPLACE FUNCTION app_private.bank_rec_incoming_core_v1(o uuid,f jsonb,c jsonb,n integer,books uuid[],contracts uuid[],invoices uuid[])
+CREATE OR REPLACE FUNCTION app_private.bank_rec_incoming_core_v1(o uuid,f jsonb,c jsonb,n integer,books uuid[],contracts uuid[],invoices uuid[],parties uuid[])
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $fn$
 DECLARE
-  s app_private.bank_settings; token text; items jsonb; d integer; spread numeric; a uuid; show_members boolean;
+  s app_private.bank_settings; token text; items jsonb; d integer; spread numeric; a uuid; show_members boolean; buildings uuid[]; access_map jsonb;
 BEGIN
   IF auth.uid() IS NULL THEN RAISE insufficient_privilege; END IF;
   s:=app_private.bank_rec_enabled_v1(o);
   token:=app_private.bank_rec_page_check_v1(o,f,c,n,true);
   d:=coalesce((f->>'days')::integer,s.days); spread:=coalesce((f->>'delta')::numeric,s.max_delta);
   a:=(f->>'accountId')::uuid;
-  IF (a=ANY(books)) IS NOT TRUE OR NOT app_private.bank_rec_whole_v1(o,a,'view') THEN RAISE insufficient_privilege; END IF;
-  show_members:=s.confirm_enabled AND app_private.bank_rec_whole_v1(o,a,'confirm');
+  IF (a=ANY(books)) IS NOT TRUE THEN RAISE insufficient_privilege; END IF;
+  buildings:=ARRAY(SELECT app_private.bank_rec_buildings_v1(o,a));
+  IF cardinality(buildings)=0 OR EXISTS (SELECT FROM unnest(buildings) b
+    WHERE app_private.bank_rec_access_v1(o,b,a,'view') IS NOT TRUE) THEN RAISE insufficient_privilege; END IF;
+  SELECT jsonb_object_agg(a::text||b::text,true) INTO access_map FROM unnest(buildings) b;
+  show_members:=s.confirm_enabled AND NOT EXISTS (SELECT FROM unnest(buildings) b
+    WHERE app_private.bank_rec_can_v1(o,'bank_reconcile.confirm',b,a) IS NOT TRUE);
   WITH tx AS MATERIALIZED (
     SELECT * FROM app_private.bank_rec_tx_v1(o,ARRAY[a])
   ), reps AS MATERIALIZED (
@@ -1010,22 +1132,32 @@ BEGIN
       AND (NOT f ? 'amount' OR t.amount=(f->>'amount')::numeric)
       AND (NOT f ? 'txId' OR EXISTS (SELECT FROM tx x WHERE x.gid=t.gid AND x.id=(f->>'txId')::uuid))
   ), matched AS MATERIALIZED (
-    SELECT * FROM app_private.bank_rec_match_v1(o,'tx',ARRAY(SELECT id FROM targets),NULL,d,spread)
-  ), filtered AS MATERIALIZED (
-    SELECT t.*,m.match,m.state,
-      CASE WHEN m.state='no_voucher' AND t.payer IS NOT NULL THEN
-        app_private.bank_rec_hints_v1(o,a,t.payer,t.day,t.amount,contracts,invoices) ELSE '[]'::jsonb END AS hints
-    FROM targets t JOIN matched m ON t.id=m.subject_id
+    SELECT * FROM app_private.bank_rec_match_v1(o,'tx',ARRAY(SELECT id FROM targets),NULL,d,spread,access_map) m
     WHERE (NOT f ? 'state' OR m.state=f->>'state') AND app_private.bank_rec_diff_v1(f,m.match)
-  )
-  SELECT jsonb_agg(jsonb_build_object('id',t.id,'at',t.at_time,'amount',t.amount,'state',t.state,
-    'row',jsonb_build_object('groupId',t.gid,'txId',t.id,'amount',trunc(t.amount)::text,'at',t.at_time,'payerName',t.payer,
-      'match',CASE WHEN t.hints='[]' AND t.state='no_voucher' THEN jsonb_set(t.match,'{missing}','["room_unknown"]') ELSE t.match END,
-      'roomHints',t.hints,'canOpen',t.state='no_voucher' AND jsonb_array_length(t.hints)=1 AND (t.hints#>>'{0,canOpen}')::boolean,
+  ), filtered AS MATERIALIZED (
+    SELECT t.*,m.match,m.state
+    FROM targets t JOIN matched m ON t.id=m.subject_id
+  ), page AS MATERIALIZED (
+    SELECT * FROM filtered t WHERE c IS NULL OR (t.at_time,t.id)<((c->>'at')::timestamptz,(c->>'id')::uuid)
+    ORDER BY t.at_time DESC,t.id DESC LIMIT n
+  ), hints AS MATERIALIZED (
+    SELECT * FROM app_private.bank_rec_hints_v1(o,a,(SELECT jsonb_agg(jsonb_build_object(
+      'tx',p.id,'day',p.day,'payer',p.payer,'money',p.amount)) FROM page p WHERE p.state='no_voucher'),
+      buildings,contracts,invoices,parties)
+  ), rendered AS MATERIALIZED (
+    SELECT t.id,jsonb_build_object('groupId',t.gid,'txId',t.id,'amount',trunc(t.amount)::text,'at',t.at_time,'payerName',t.payer,
+      'match',CASE WHEN h.many THEN t.match||'{"missing":["room_unknown"],"reasons":["crm:many_same_due"]}'::jsonb
+        WHEN h.tx IS NULL AND t.state='no_voucher' THEN jsonb_set(t.match,'{missing}','["room_unknown"]') ELSE t.match END,
+      'roomHints',coalesce(h.hints,'[]'),
+      'canOpen',h.tx IS NOT NULL AND jsonb_array_length(h.hints)=1 AND h.hints#>>'{0,reason}'<>'crm:due_only'
+        AND (h.hints#>>'{0,canOpen}')::boolean,
       'members',CASE WHEN show_members THEN (SELECT jsonb_agg(jsonb_build_object('txId',x.id,'rev',x.rev,'dupState',x.dup_state,
         'usedByGroup',t.state IN ('linked','review_held') AND x.id<>t.id) ORDER BY x.id)
-        FROM app_private.bank_transactions x WHERE x.organization_id=o AND x.group_id=t.gid AND x.state='active') END))) INTO items
-  FROM filtered t;
+        FROM app_private.bank_transactions x WHERE x.organization_id=o AND x.group_id=t.gid AND x.state='active') END) AS item
+    FROM page t LEFT JOIN hints h ON h.tx=t.id
+  )
+  SELECT jsonb_agg(jsonb_build_object('id',t.id,'at',t.at_time,'amount',t.amount,'state',t.state,'row',r.item)) INTO items
+  FROM filtered t LEFT JOIN rendered r ON r.id=t.id;
   IF f ? 'txId' AND items IS NULL THEN RAISE insufficient_privilege; END IF;
   RETURN app_private.bank_rec_page_v1(items,c,n,token,app_private.bank_rec_coverage_v1(o,a,(f->>'from')::date,(f->>'to')::date));
 END
@@ -1106,7 +1238,7 @@ DECLARE actor uuid:=auth.uid(); h bytea:=sha256(convert_to(x::text,'UTF8')); s a
   audit app_private.bank_audit; l app_private.bank_links; old_link app_private.bank_links;
   v public.income_expenses; t app_private.bank_transactions; r record; evidence record;
   vid uuid; tid uuid; d integer; spread numeric; reason_code text:=x->>'reason'; again boolean; st text;
-  candidate jsonb; result jsonb; payer text; original_rev bigint; replacing boolean:=x ? 'replaceLinkId';
+  candidate jsonb; result jsonb; payer text; representative uuid; original_rev bigint; replacing boolean:=x ? 'replaceLinkId';
 BEGIN
   IF actor IS NULL OR o IS NULL THEN RAISE insufficient_privilege; END IF;
   IF q IS NULL THEN RAISE invalid_parameter_value; END IF;
@@ -1120,6 +1252,7 @@ BEGIN
     IF x->>'action' NOT IN ('unlink','forget') OR reason_code NOT IN
       ('wrong_pair','wrong_payer','duplicate','receipt_changed','privacy','correction') THEN RAISE invalid_parameter_value; END IF;
   END IF;
+  IF app_private.bank_rec_member_v1(o) IS NULL THEN RAISE insufficient_privilege; END IF;
   PERFORM app_private.lock_org_for_decision_v1(o);
   IF auth.uid() IS NULL THEN RAISE insufficient_privilege; END IF;
   s:=app_private.bank_rec_enabled_v1(o);
@@ -1175,20 +1308,23 @@ BEGIN
           OR (result->>'state'='review' AND (reason_code IS NULL OR NOT (result->'conflicts' ? 'crm:ambiguous'))) THEN
           RAISE SQLSTATE 'PT409';
         END IF;
-        SELECT * INTO r FROM app_private.bank_rec_receipts_v1(o,ARRAY[v.account_id],'-infinity','infinity') WHERE id=vid;
-        SELECT * INTO evidence FROM app_private.bank_rec_tx_v1(o,ARRAY[v.account_id]) WHERE id=tid;
+        SELECT * INTO r FROM app_private.bank_rec_receipts_v1(o,ARRAY[v.account_id],'-infinity','infinity',ARRAY[vid]) WHERE id=vid;
+        SELECT * INTO evidence FROM app_private.bank_rec_tx_v1(o,ARRAY[v.account_id],ARRAY[tid]) WHERE id=tid;
         IF r.eligibility IS DISTINCT FROM 'eligible' OR evidence.id IS NULL OR evidence.conflict OR r.amount<>evidence.amount
           OR abs(r.day-evidence.day)>d THEN RAISE SQLSTATE 'PT409'; END IF;
-        IF EXISTS (SELECT FROM public.contracts h JOIN public.rooms rm ON rm.id=h.room_id AND rm.organization_id=o
-          JOIN public.tenants p ON p.id=h.tenant_id AND p.organization_id=o
-          WHERE h.id=v.contract_id AND h.organization_id=o AND h.room_id=v.room_id AND h.deleted_at IS NULL
-            AND rm.building_id=v.building_id AND h.tenant_id=(r.snapshot->>'tenant')::uuid
-            AND evidence.day BETWEEN h.start_date AND coalesce(h.actual_end_date,h.end_date)) THEN payer:=evidence.payer; END IF;
+        -- Học theo hợp đồng và phòng tại ngày chuyển. Đại diện chỉ để lưu dấu.
+        SELECT evidence.payer,p.id INTO payer,representative
+        FROM public.contracts h JOIN public.rooms rm ON rm.id=h.room_id AND rm.organization_id=o
+        LEFT JOIN public.contract_customers cc ON cc.contract_id=h.id AND cc.organization_id=o AND cc.is_representative
+        LEFT JOIN public.customers p ON p.id=cc.customer_id AND p.organization_id=o AND p.deleted_at IS NULL
+        WHERE h.id=v.contract_id AND h.organization_id=o AND h.room_id=v.room_id AND h.deleted_at IS NULL
+          AND rm.building_id=v.building_id AND rm.deleted_at IS NULL AND h.status<>'DRAFT'
+          AND evidence.day BETWEEN h.start_date AND coalesce(h.actual_end_date,h.end_date);
         INSERT INTO app_private.bank_links(organization_id,tx_id,group_id,voucher_id,tender_id,payment_id,account_id,snapshot,
-          confirmed_by,request_id,input_hash,payer_name,payer_source,contract_id,tenant_id,room_id)
+          confirmed_by,request_id,input_hash,payer_name,payer_source,contract_id,customer_id,room_id)
         VALUES(o,tid,evidence.gid,vid,(r.snapshot->>'tender')::uuid,v.payment_id,v.account_id,
           jsonb_build_object('voucher',r.snapshot,'tx',evidence.snapshot),actor,q,h,payer,
-          CASE WHEN payer IS NOT NULL THEN 'bank' END,v.contract_id,(r.snapshot->>'tenant')::uuid,v.room_id)
+          CASE WHEN payer IS NOT NULL THEN 'bank' END,v.contract_id,representative,v.room_id)
         RETURNING * INTO l;
       ELSE
         PERFORM app_private.bank_rec_check_link_v1(o,l);
@@ -1237,7 +1373,7 @@ CREATE OR REPLACE FUNCTION public.bank_rec_duplicates_v1(o uuid,q uuid,x jsonb)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $fn$
 DECLARE actor uuid:=auth.uid(); h bytea:=sha256(convert_to(x::text,'UTF8')); s app_private.bank_settings;
   audit app_private.bank_audit; gids uuid[]; tids uuid[]; a uuid; b uuid; part jsonb; pieces uuid[]; assigned uuid;
-  groups_out jsonb:='[]'; expected jsonb; l app_private.bank_links; n integer; again boolean;
+  buildings uuid[]; groups_out jsonb:='[]'; expected jsonb; l app_private.bank_links; n integer; again boolean;
 BEGIN
   IF actor IS NULL OR o IS NULL THEN RAISE insufficient_privilege; END IF;
   PERFORM app_private.bank_rec_input_v1(x,'{groupIds,txRevs,partitions,reason}','{}');
@@ -1247,6 +1383,7 @@ BEGIN
   IF cardinality(tids) NOT BETWEEN 1 AND 100 OR cardinality(tids)<>(SELECT count(DISTINCT id) FROM unnest(tids) id) THEN
     RAISE invalid_parameter_value;
   END IF;
+  IF app_private.bank_rec_member_v1(o) IS NULL THEN RAISE insufficient_privilege; END IF;
   PERFORM app_private.lock_org_for_decision_v1(o);
   IF auth.uid() IS NULL THEN RAISE insufficient_privilege; END IF;
   s:=app_private.bank_rec_enabled_v1(o);
@@ -1254,8 +1391,10 @@ BEGIN
   SELECT * INTO audit FROM app_private.bank_audit WHERE organization_id=o AND action='duplicates' AND request_id=q;
   again:=FOUND;
   SELECT t.account_id INTO a FROM app_private.bank_transactions t WHERE t.id=tids[1] AND t.organization_id=o;
-  IF NOT FOUND OR NOT app_private.bank_rec_whole_v1(o,a,'confirm') THEN RAISE insufficient_privilege; END IF;
-  FOR b IN SELECT app_private.bank_rec_buildings_v1(o,a) LOOP
+  IF NOT FOUND THEN RAISE insufficient_privilege; END IF;
+  buildings:=ARRAY(SELECT app_private.bank_rec_buildings_v1(o,a));
+  IF cardinality(buildings)=0 THEN RAISE insufficient_privilege; END IF;
+  FOREACH b IN ARRAY buildings LOOP
     PERFORM app_private.bank_rec_authorize_v1(o,b,a);
   END LOOP;
   IF EXISTS (SELECT FROM unnest(tids) AS input(tx) WHERE NOT EXISTS (
@@ -1347,9 +1486,12 @@ RETURNS jsonb LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path=pg_catalog,
 BEGIN ATOMIC
   SELECT app_private.bank_rec_incoming_core_v1(o,f,c,n,
     ARRAY(SELECT a.id FROM public.accounts a WHERE a.organization_id=o),
-    ARRAY(SELECT h.id FROM public.contracts h JOIN public.tenants t ON t.id=h.tenant_id AND t.organization_id=o
+    ARRAY(SELECT h.id FROM public.contracts h
       JOIN public.rooms r ON r.id=h.room_id AND r.organization_id=o WHERE h.organization_id=o),
-    ARRAY(SELECT i.id FROM public.invoices i WHERE i.organization_id=o));
+    ARRAY(SELECT i.id FROM public.invoices i WHERE i.organization_id=o AND i.deleted_at IS NULL
+      AND i.status IN ('APPROVED','PARTIAL_PAID','OVERDUE') AND i.total_amount>coalesce(i.paid_amount,0)),
+    ARRAY(SELECT cc.id FROM public.contract_customers cc JOIN public.customers p ON p.id=cc.customer_id
+      WHERE cc.organization_id=o AND p.organization_id=o AND p.deleted_at IS NULL));
 END;
 
 ALTER FUNCTION app_private.bank_rec_guard_v1() OWNER TO postgres;
@@ -1357,14 +1499,13 @@ ALTER FUNCTION app_private.bank_rec_member_v1(uuid) OWNER TO postgres;
 ALTER FUNCTION app_private.bank_rec_can_v1(uuid,text,uuid,uuid) OWNER TO postgres;
 ALTER FUNCTION app_private.bank_rec_access_v1(uuid,uuid,uuid,text) OWNER TO postgres;
 ALTER FUNCTION app_private.bank_rec_buildings_v1(uuid,uuid) OWNER TO postgres;
-ALTER FUNCTION app_private.bank_rec_whole_v1(uuid,uuid,text) OWNER TO postgres;
 ALTER FUNCTION app_private.bank_rec_name_v1(text) OWNER TO postgres;
-ALTER FUNCTION app_private.bank_rec_receipts_v1(uuid,uuid[],date,date) OWNER TO postgres;
-ALTER FUNCTION app_private.bank_rec_tx_v1(uuid,uuid[]) OWNER TO postgres;
+ALTER FUNCTION app_private.bank_rec_receipts_v1(uuid,uuid[],date,date,uuid[],numeric[]) OWNER TO postgres;
+ALTER FUNCTION app_private.bank_rec_tx_v1(uuid,uuid[],uuid[]) OWNER TO postgres;
 ALTER FUNCTION app_private.bank_rec_link_state_v1(uuid,uuid[]) OWNER TO postgres;
 ALTER FUNCTION app_private.bank_rec_coverage_v1(uuid,uuid,date,date) OWNER TO postgres;
-ALTER FUNCTION app_private.bank_rec_match_v1(uuid,text,uuid[],jsonb,integer,numeric) OWNER TO postgres;
-ALTER FUNCTION app_private.bank_rec_redact_v1(uuid,uuid,uuid,jsonb) OWNER TO postgres;
+ALTER FUNCTION app_private.bank_rec_match_v1(uuid,text,uuid[],jsonb,integer,numeric,jsonb) OWNER TO postgres;
+ALTER FUNCTION app_private.bank_rec_redact_v1(jsonb) OWNER TO postgres;
 ALTER FUNCTION app_private.bank_rec_input_v1(jsonb,text[],text[]) OWNER TO postgres;
 ALTER FUNCTION app_private.bank_rec_enabled_v1(uuid) OWNER TO postgres;
 ALTER FUNCTION public.bank_rec_settings_v1(uuid,uuid,jsonb) OWNER TO postgres;
@@ -1377,8 +1518,8 @@ ALTER FUNCTION app_private.bank_rec_page_v1(jsonb,jsonb,integer,text,jsonb) OWNE
 ALTER FUNCTION app_private.bank_rec_diff_v1(jsonb,jsonb) OWNER TO postgres;
 ALTER FUNCTION app_private.bank_rec_vouchers_core_v1(uuid,jsonb,jsonb,integer,uuid[],uuid[]) OWNER TO postgres;
 ALTER FUNCTION public.bank_rec_vouchers_v1(uuid,jsonb,jsonb,integer) OWNER TO postgres;
-ALTER FUNCTION app_private.bank_rec_hints_v1(uuid,uuid,text,date,numeric,uuid[],uuid[]) OWNER TO postgres;
-ALTER FUNCTION app_private.bank_rec_incoming_core_v1(uuid,jsonb,jsonb,integer,uuid[],uuid[],uuid[]) OWNER TO postgres;
+ALTER FUNCTION app_private.bank_rec_hints_v1(uuid,uuid,jsonb,uuid[],uuid[],uuid[],uuid[]) OWNER TO postgres;
+ALTER FUNCTION app_private.bank_rec_incoming_core_v1(uuid,jsonb,jsonb,integer,uuid[],uuid[],uuid[],uuid[]) OWNER TO postgres;
 ALTER FUNCTION public.bank_rec_incoming_v1(uuid,jsonb,jsonb,integer) OWNER TO postgres;
 ALTER FUNCTION app_private.bank_rec_authorize_v1(uuid,uuid,uuid) OWNER TO postgres;
 ALTER FUNCTION app_private.bank_rec_check_link_v1(uuid,app_private.bank_links) OWNER TO postgres;
@@ -1394,14 +1535,13 @@ REVOKE ALL ON FUNCTION app_private.bank_rec_member_v1(uuid) FROM PUBLIC,anon,aut
 REVOKE ALL ON FUNCTION app_private.bank_rec_can_v1(uuid,text,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION app_private.bank_rec_access_v1(uuid,uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION app_private.bank_rec_buildings_v1(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
-REVOKE ALL ON FUNCTION app_private.bank_rec_whole_v1(uuid,uuid,text) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION app_private.bank_rec_name_v1(text) FROM PUBLIC,anon,authenticated,service_role;
-REVOKE ALL ON FUNCTION app_private.bank_rec_receipts_v1(uuid,uuid[],date,date) FROM PUBLIC,anon,authenticated,service_role;
-REVOKE ALL ON FUNCTION app_private.bank_rec_tx_v1(uuid,uuid[]) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION app_private.bank_rec_receipts_v1(uuid,uuid[],date,date,uuid[],numeric[]) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION app_private.bank_rec_tx_v1(uuid,uuid[],uuid[]) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION app_private.bank_rec_link_state_v1(uuid,uuid[]) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION app_private.bank_rec_coverage_v1(uuid,uuid,date,date) FROM PUBLIC,anon,authenticated,service_role;
-REVOKE ALL ON FUNCTION app_private.bank_rec_match_v1(uuid,text,uuid[],jsonb,integer,numeric) FROM PUBLIC,anon,authenticated,service_role;
-REVOKE ALL ON FUNCTION app_private.bank_rec_redact_v1(uuid,uuid,uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION app_private.bank_rec_match_v1(uuid,text,uuid[],jsonb,integer,numeric,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION app_private.bank_rec_redact_v1(jsonb) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION app_private.bank_rec_input_v1(jsonb,text[],text[]) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION app_private.bank_rec_enabled_v1(uuid) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION public.bank_rec_settings_v1(uuid,uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
@@ -1414,8 +1554,8 @@ REVOKE ALL ON FUNCTION app_private.bank_rec_page_v1(jsonb,jsonb,integer,text,jso
 REVOKE ALL ON FUNCTION app_private.bank_rec_diff_v1(jsonb,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION app_private.bank_rec_vouchers_core_v1(uuid,jsonb,jsonb,integer,uuid[],uuid[]) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION public.bank_rec_vouchers_v1(uuid,jsonb,jsonb,integer) FROM PUBLIC,anon,authenticated,service_role;
-REVOKE ALL ON FUNCTION app_private.bank_rec_hints_v1(uuid,uuid,text,date,numeric,uuid[],uuid[]) FROM PUBLIC,anon,authenticated,service_role;
-REVOKE ALL ON FUNCTION app_private.bank_rec_incoming_core_v1(uuid,jsonb,jsonb,integer,uuid[],uuid[],uuid[]) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION app_private.bank_rec_hints_v1(uuid,uuid,jsonb,uuid[],uuid[],uuid[],uuid[]) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION app_private.bank_rec_incoming_core_v1(uuid,jsonb,jsonb,integer,uuid[],uuid[],uuid[],uuid[]) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION public.bank_rec_incoming_v1(uuid,jsonb,jsonb,integer) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION app_private.bank_rec_authorize_v1(uuid,uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 REVOKE ALL ON FUNCTION app_private.bank_rec_check_link_v1(uuid,app_private.bank_links) FROM PUBLIC,anon,authenticated,service_role;
@@ -1432,7 +1572,7 @@ GRANT EXECUTE ON FUNCTION app_private.bank_rec_detail_core_v1(uuid,jsonb,uuid[],
 GRANT EXECUTE ON FUNCTION public.bank_rec_detail_v1(uuid,jsonb) TO authenticated;
 GRANT EXECUTE ON FUNCTION app_private.bank_rec_vouchers_core_v1(uuid,jsonb,jsonb,integer,uuid[],uuid[]) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.bank_rec_vouchers_v1(uuid,jsonb,jsonb,integer) TO authenticated;
-GRANT EXECUTE ON FUNCTION app_private.bank_rec_incoming_core_v1(uuid,jsonb,jsonb,integer,uuid[],uuid[],uuid[]) TO authenticated;
+GRANT EXECUTE ON FUNCTION app_private.bank_rec_incoming_core_v1(uuid,jsonb,jsonb,integer,uuid[],uuid[],uuid[],uuid[]) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.bank_rec_incoming_v1(uuid,jsonb,jsonb,integer) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.bank_rec_confirm_v1(uuid,uuid,jsonb) TO authenticated;
 GRANT EXECUTE ON FUNCTION public.bank_rec_link_action_v1(uuid,uuid,jsonb) TO authenticated;
@@ -1471,7 +1611,7 @@ BEGIN
   IF EXISTS (SELECT FROM pg_proc p JOIN pg_namespace ns ON ns.oid=p.pronamespace
       WHERE ns.nspname IN ('public','app_private') AND p.proname=ANY(ARRAY[
         'bank_rec_event_guard_v1','bank_rec_owner_v1','bank_rec_visible_v1','bank_rec_guard_v1','bank_rec_member_v1','bank_rec_can_v1','bank_rec_access_v1',
-        'bank_rec_buildings_v1','bank_rec_whole_v1','bank_rec_name_v1','bank_rec_receipts_v1',
+        'bank_rec_buildings_v1','bank_rec_name_v1','bank_rec_excluded_v1','bank_rec_receipts_v1',
         'bank_rec_tx_v1','bank_rec_link_state_v1','bank_rec_coverage_v1','bank_rec_match_v1',
         'bank_rec_redact_v1','bank_rec_input_v1','bank_rec_enabled_v1','bank_rec_settings_v1',
         'bank_rec_preview_core_v1','bank_rec_preview_v1','bank_rec_detail_core_v1','bank_rec_detail_v1',

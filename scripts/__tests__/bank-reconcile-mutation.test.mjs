@@ -22,7 +22,6 @@ async function mutation({ fn, from, to, prepare, who = CHU, command, read, good,
   const definition = async () => (await query(`SELECT pg_get_functiondef(oid) src FROM pg_proc
     WHERE pronamespace='app_private'::regnamespace AND proname=$1`, ['bank_rec_'+fn+'_v1'])).rows[0].src;
   const original = await definition();
-  expect(original.split(from)).toHaveLength(2);
   const probe = async () => {
     await query('SAVEPOINT probe');
     try {
@@ -36,6 +35,7 @@ async function mutation({ fn, from, to, prepare, who = CHU, command, read, good,
   };
   try {
     await query('BEGIN');
+    expect(original.split(from)).toHaveLength(2);
     if (prepare) await prepare(query);
     expect(await probe()).toEqual(good);
     await query(original.replace(from, () => to));
@@ -90,7 +90,7 @@ it('Quyền sổ: cấp V nhưng không giữ hoặc biết sổ', async () => {
 });
 
 it('Quyền phiếu: RLS ẩn phiếu, bỏ lọc sẽ lộ ứng viên ở chiều tiền vào', async () => {
-  await mutation({ fn: 'match', from: 'r.id IN (SELECT app_private.bank_rec_visible_v1(o,(SELECT a FROM books),false))', to: 'true',
+  await mutation({ fn: 'match', from: 's.allowed AND r.id IN (SELECT id FROM visible)', to: 's.allowed',
     prepare: q => q(`CREATE POLICY test_hide ON public.income_expenses AS RESTRICTIVE FOR SELECT TO authenticated USING (id<>'${v}')`),
     command: rpc('incoming', { ...page, txId: t }), read: row => row.r.data.rows[0].match.candidates.map(e => e.voucherId),
     good: [], bad: [v] });
@@ -150,4 +150,39 @@ it('Hết hiệu lực: bỏ deleted_at làm nhóm tiền bị giữ sau khi xó
       await q('SET LOCAL session_replication_role=origin');
     }, command: rpc('incoming', { ...page, txId: tx }), read: row => row.r.data.rows[0].match.state,
     good: 'no_voucher', bad: 'review_held' });
+});
+
+
+it('S1. Chỉ dò tên đại diện sẽ bỏ sót người cùng hợp đồng', async () => {
+  const h = await n.hopDong({ roommate: 'Mẫu Như Ý' });
+  await n.hoaDon(713501, h);
+  const tx = await n.tx(713501, { payer: 'MAU NHU Y' });
+  await mutation({ fn: 'hints', from: 'cc.id=ANY(parties)', to: 'cc.id=ANY(parties) AND cc.is_representative',
+    command: rpc('incoming', { ...page, txId: tx }), read: row => row.r.data.rows[0].roomHints[0].reason,
+    good: 'crm:name_and_due', bad: 'crm:due_only' });
+});
+
+it('S1. Đòi có đại diện mới học sẽ mất lịch sử chuyển hộ', async () => {
+  const h = await n.hopDong({ representative: false }), v = await n.voucher(713502, h);
+  const payer = 'NGUOI CHUYEN HO';
+  await n.tx(713502, { payer });
+  await n.confirm(v);
+  const tx = await n.tx(713503, { payer });
+  await mutation({ fn: 'hints', from: 'l.forgotten_at IS NULL', to: 'l.forgotten_at IS NULL AND l.customer_id IS NOT NULL',
+    command: rpc('incoming', { ...page, txId: tx }), read: row => row.r.data.rows[0].roomHints.length,
+    good: 1, bad: 0 });
+});
+
+it('S2. Bỏ che dữ liệu khi chỉ có C làm lộ ID trên sổ chung', async () => {
+  const invoice = await n.hoaDon(723501), tx = await n.tx(723501, { payer: 'NGUOI MAU' });
+  await mutation({ fn: 'preview_core', from: 'CASE WHEN full_view THEN r.match', to: 'CASE WHEN true THEN r.match',
+    command: rpc('preview', n.preview(invoice, 723501)), who: GIU_AB,
+    read: row => row.r.data.match.candidates[0].txId, good: undefined, bad: tx });
+});
+
+it('S3. Cấm chữ đơn làm mất tên Như Ý', async () => {
+  const tx = await n.tx(733501, { payer: 'NHU Y' });
+  await mutation({ fn: 'name', from: '( [A-Z]+){1,6}', to: '( [A-Z]{2,}){1,6}',
+    command: rpc('incoming', { ...page, txId: tx }), read: row => row.r.data.rows[0].payerName,
+    good: 'NHU Y', bad: null });
 });

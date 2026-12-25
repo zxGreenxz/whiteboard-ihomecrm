@@ -32,19 +32,24 @@ describe('Đối soát qua vai authenticated, PostgreSQL thật', () => {
     expect((await n.incoming(t)).match.state).toBe('no_voucher');
     const x = n.preview(invoice, 140003);
     const { match } = await n.call('preview', x, null, GIU_AB);
-    expect(match).toMatchObject({ state: 'suggested', candidates: [{ amount: '140003', id: 'c1', book: '****' }] });
+    expect(match.state).toBe('suggested');
+    expect(match.candidates).toEqual([{ amount: '140003', at: expect.any(String) }]);
     expect(JSON.stringify(match)).not.toContain(t);
     const v = await n.thuHoaDon(invoice, 140003, SO_B);
     const { batch } = await n.mot('SELECT payment_collection_id batch FROM public.income_expenses WHERE id=$1', [v]);
     const after = { collectionId: batch, invoiceId: invoice };
     const { lines } = await n.call('detail', after, null, GIU_AB);
-    expect(lines[0].match).toEqual(match);
+    expect(lines[0]).toEqual({ match, proofIds: [], canConfirm: false, canUnlink: false, canForget: false });
     expect(lines[0].canConfirm).toBe(false);
     await denied(GIU_AB, rpc('detail', { voucherId: v }));
     await denied(GIU_AB, rpc('preview', x));
     await n.pair(v, t, 'suggested');
     await n.confirm(v);
     await n.pair(v, t, 'linked');
+    // Khi đã ghép, chỉ chiếu giờ của link còn hiệu lực, kể cả có báo có khác cùng tiền.
+    await n.tx(140003, { at: homNay()+'T10:12:00+07:00' });
+    const linked = await n.call('detail', after, null, GIU_AB);
+    expect(linked.lines[0]).toEqual({ ...lines[0], match: { ...match, state: 'linked' } });
   });
 });
 
@@ -260,15 +265,22 @@ it('12. Đảo đợt V5 thật, nhả ngay, đóng liên kết hết hiệu l�
   await n.pair(w, t, 'linked');
 });
 
-it('13. Không suy ra khoản của tòa cùng sổ qua nội dung preview, tổng, ID hay mã lỗi', async () => {
+it('13. Sổ chung trả đủ cho V, C chỉ thấy kết quả đúng tiền và giờ, không lộ đối thủ', async () => {
   const inv = await n.hoaDon(980013), draft = n.preview(inv, 980013);
   const hidden = id(605);
   await n.sql(`INSERT INTO public.buildings(id,organization_id,user_id,name,province,district,ward,default_account_id_tt)
     VALUES($1,$2,$3,'Toà thử phụ','-','-','-',$4)`, [hidden, CTY, CHU, SO_B]);
   try {
-    const before = await n.call('preview', draft, null, GIU_AB);
+    const redacted = (state, candidates = []) => ({ state, candidates, reasons: [], missing: [], conflicts: [],
+      coverage: null, ai: { state: 'off' }, link: null });
+    const preview = async () => (await n.call('preview', draft, null, GIU_AB)).match;
+    expect(await preview()).toEqual(redacted('unavailable'));
     const t = await n.tx(980013, { payer: 'TEN GIA' });
-    expect(await n.call('preview', draft, null, GIU_AB)).toEqual(before);
+    const full = (await n.call('preview', draft)).match;
+    expect(full).toMatchObject({ state: 'suggested', reasons: ['bank:exact_unique'],
+      candidates: [{ txId: t, amount: '980013', payerName: 'TEN GIA', book: SO_B }] });
+    expect(full.candidates[0]).not.toHaveProperty('voucherId');
+    expect(await preview()).toEqual(redacted('suggested', [{ amount: '980013', at: full.candidates[0].at }]));
     const rival = await n.voucher(980013);
     // Tách phiếu V5 sang tòa bị ẩn để kiểm đường rò, không coi đây là hồ sơ ghép hợp lệ.
     await n.sql(`BEGIN; SET LOCAL session_replication_role=replica;
@@ -276,7 +288,8 @@ it('13. Không suy ra khoản của tòa cùng sổ qua nội dung preview, tổ
       CREATE POLICY fixture_building ON public.income_expenses AS RESTRICTIVE FOR SELECT TO authenticated
         USING (building_id<>'${hidden}'); COMMIT`);
     try {
-      expect(await n.call('preview', draft, null, GIU_AB)).toEqual(before);
+      expect(await preview()).toEqual(redacted('review'));
+      expect((await n.call('preview', draft)).match).toMatchObject({ state: 'review', candidates: [], version: null });
       await denied(GIU_AB, rpc('detail', { voucherId: rival }));
       await denied(GIU_AB, rpc('vouchers', { voucherIds: [rival] }));
       await denied(GIU_AB, rpc('vouchers', { voucherIds: [randomUUID()] }));
@@ -285,6 +298,9 @@ it('13. Không suy ra khoản của tòa cùng sổ qua nội dung preview, tổ
         UPDATE public.income_expenses SET building_id='${TOA}' WHERE id='${rival}';
         DROP POLICY fixture_building ON public.income_expenses; COMMIT`);
     }
+    await n.confirm(rival);
+    expect(await preview()).toEqual(redacted('review'));
+    expect((await n.call('preview', draft)).match.state).toBe('used');
     await denied(GIU_AB, rpc('incoming', { ...page, txId: t }));
     await denied(GIU_AB, rpc('incoming', { ...page, txId: randomUUID() }));
     await denied(GIU_AB, rpc('vouchers', page));
@@ -295,6 +311,10 @@ it('13. Không suy ra khoản của tòa cùng sổ qua nội dung preview, tổ
     await denied(GIU_AB, rpc('preview', { ...draft, method: 'TM' }), '22023');
     await denied(GIU_AB, rpc('preview', { ...draft, accountNumber: 'dummy' }), '22023');
     await denied(GIU_AB, rpc('preview', { ...draft, expectedPaid: 1 }), 'PT409');
+    const own = await n.thuHoaDon(inv, 980013, SO_B);
+    const { batch } = await n.mot('SELECT payment_collection_id batch FROM public.income_expenses WHERE id=$1', [own]);
+    const { lines } = await n.call('detail', { invoiceId: inv, collectionId: batch }, null, GIU_AB);
+    expect(lines[0]).toEqual({ match: redacted('review'), proofIds: [], canConfirm: false, canUnlink: false, canForget: false });
   } finally {
     await n.sql('UPDATE public.buildings SET default_account_id_tt=NULL WHERE id=$1', [hidden]);
   }
@@ -416,11 +436,22 @@ it('11. Thu dư một dòng, hai phần chuyển dùng chung ảnh đợt đều
   const over = (await n.v5(i, [['TK', 1350011]], { action: 'CREDIT' })).tenders[0].voucher_id;
   const t = await n.tx(1350011);
   await n.pair(over, t, 'suggested');
-  const split = await n.v5(await n.hoaDon(2900022), [['TK', 1400011], ['TK', 1500011]], { image: await n.anh(GIU_AB) });
+  const splitInvoice = await n.hoaDon(2900022);
+  const split = await n.v5(splitInvoice, [['TK', 1400011], ['TK', 1500011]], { image: await n.anh(GIU_AB) });
   const near = await n.voucher(1405011), exact = await n.tx(1405011);
   const contested = await n.pair(near, exact, 'review', { delta: 5000 });
   expect(contested.candidates[0].selectable).toBe(false);
   const tx = await n.tx(1400011);
+  const { batch } = await n.mot('SELECT payment_collection_id batch FROM public.income_expenses WHERE id=$1',
+    [split.tenders[0].voucher_id]);
+  const receipt = await n.call('detail', { invoiceId: splitInvoice, collectionId: batch }, null, GIU_AB);
+  expect(receipt.lines).toHaveLength(2);
+  for (const line of receipt.lines) {
+    expect(line.match.state).toBe('review');
+    expect(line).not.toHaveProperty('voucherId');
+    expect(line).not.toHaveProperty('tenderId');
+    expect(line.match.candidates).toEqual([]);
+  }
   const m = await n.pair(split.tenders[0].voucher_id, tx, 'review');
   expect(m.candidates[0].selectable).toBe(false);
   await denied(CHU, rpc('confirm', request(split.tenders[0].voucher_id, m.candidates[0], { reason: 'receipt_checked' }), randomUUID()), 'PT409');
@@ -525,14 +556,15 @@ it('13. Tắt đối soát trong khi nháp chờ khóa hạn mức', async () =>
 it('01/10. Cùng tên và còn nợ mới gợi ý, giao ngày đổi khách không mời thu', async () => {
   const h = await n.hopDong(), sibling = await n.hopDong();
   const invoice = await n.hoaDon(2150010, h);
-  await n.sql("UPDATE public.tenants SET full_name='TEN MAU' WHERE id=$1", [h.khach]);
+  await n.sql("UPDATE public.customers SET full_name='TEN MAU' WHERE id=$1", [h.second]);
   const t = await n.tx(2150010, { payer: 'TEN MAU' });
   const other = await n.tx(2150010, { payer: 'TEN KHAC' });
   await n.grant(GIU_AB, 'bank_reconcile.view');
   try {
     const hints = () => n.incoming(t, {}, GIU_AB);
-    expect((await n.incoming(other, {}, GIU_AB)).roomHints).toEqual([]);
-    expect(await hints()).toMatchObject({ canOpen: true, roomHints: [{ contractId: h.hd, invoiceId: invoice, reason: 'crm:name_and_due' }] });
+    expect(await n.incoming(other, {}, GIU_AB)).toMatchObject({ canOpen: false,
+      roomHints: [{ reason: 'crm:due_only', invoiceId: invoice, canOpen: true }] });
+    expect(await hints()).toMatchObject({ canOpen: true, roomHints: [{ contractId: h.hd, customerId: h.second, invoiceId: invoice, reason: 'crm:name_and_due' }] });
     await n.sql(`BEGIN; SET LOCAL session_replication_role=replica;
       UPDATE public.contracts SET room_id='${h.phong}',actual_end_date='${homNay()}',status='TERMINATED' WHERE id='${sibling.hd}'; COMMIT`);
     expect((await hints()).canOpen).toBe(false);
@@ -548,6 +580,8 @@ it('06/13. Tòa chỉ có chuyển sổ nội bộ không biến sổ nhận ti�
   const x = n.preview(await n.hoaDon(2350013), 2350013);
   await n.tx(2350013);
   expect((await n.call('preview', x, null, GIU_AB)).match.state).toBe('suggested');
+  const { rows } = await n.sql('SELECT app_private.bank_rec_buildings_v1($1,$2) b', [CTY, SO_B]);
+  expect(rows.map(r => r.b)).not.toContain(building);
 });
 
 
@@ -568,4 +602,103 @@ it('08. Gộp hai tin qua nửa đêm, từ chối gộp khi có hai dấu số 
   const b = await two(2550008, [Buffer.alloc(32, 1), Buffer.alloc(32, 2)]);
   await denied(CHU, b.action, 'PT409');
   await n.pair(b.v, b.right, 'review');
+});
+
+
+it('S1. Không có tenant, đổi đại diện không đổi hiệu lực, vẫn học được nếu thiếu đại diện', async () => {
+  expect(await n.mot('SELECT count(*)::int n FROM public.tenants')).toEqual({ n: 0 });
+  const payer = 'NGUYEN TIEN PHONG', h = await n.hopDong();
+  const v = await n.voucher(301001, h), t = await n.tx(301001, { payer });
+  await n.confirm(v);
+  const stored = async voucher => n.mot(`SELECT customer_id,payer_name,snapshot->'voucher' ? 'tenant' has_tenant
+    FROM app_private.bank_links WHERE voucher_id=$1`, [voucher]);
+  expect(await stored(v)).toEqual({ customer_id: h.customer, payer_name: payer, has_tenant: false });
+  await n.sql('UPDATE public.contract_customers SET is_representative=false WHERE contract_id=$1', [h.hd]);
+  await n.sql('UPDATE public.contract_customers SET is_representative=true WHERE customer_id=$1', [h.second]);
+  await n.pair(v, t, 'linked');
+  expect((await stored(v)).customer_id).toBe(h.customer);
+  const h2 = await n.hopDong({ representative: false });
+  const v2 = await n.voucher(301002, h2);
+  await n.tx(301002, { payer });
+  await n.confirm(v2);
+  expect(await stored(v2)).toEqual({ customer_id: null, payer_name: payer, has_tenant: false });
+  const future = await n.tx(301003, { payer });
+  const { roomHints } = await n.incoming(future);
+  expect(new Set(roomHints.map(r => r.roomId))).toEqual(new Set([h.phong, h2.phong]));
+  expect(roomHints.every(r => r.reason === 'crm:confirmed_payer' && r.count === 1)).toBe(true);
+  const expired = await n.hopDong();
+  const v3 = await n.voucher(301004, expired);
+  await n.sql('UPDATE public.contracts SET actual_end_date=$2 WHERE id=$1', [expired.hd, homNay(-1)]);
+  await n.tx(301004, { payer });
+  await n.confirm(v3);
+  expect((await stored(v3)).payer_name).toBeNull();
+});
+
+it('S1/S4. Tên qua cả hai RLS, hai khách trùng tên không nhân đôi, ẩn hóa đơn không lộ lựa chọn', async () => {
+  const h = await n.hopDong({ name: 'Mẫu Hằng', roommate: 'Mẫu Hằng' });
+  const invoice = await n.hoaDon(304005, h), tx = await n.tx(304005, { payer: 'MAU HANG' });
+  const read = () => n.incoming(tx);
+  expect((await read()).roomHints).toMatchObject([{ reason: 'crm:name_and_due', customerId: null }]);
+  for (const [table, filter] of [['customers', `id NOT IN ('${h.customer}','${h.second}')`],
+    ['contract_customers', `contract_id<>'${h.hd}'`], ['invoices', `id<>'${invoice}'`]]) {
+    await n.sql(`ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY;
+      CREATE POLICY fixture_visible ON public.${table} FOR SELECT TO authenticated USING (${filter})`);
+    try {
+      const row = await read();
+      expect(row.canOpen).toBe(false);
+      for (const hidden of [h.customer, h.second]) expect(JSON.stringify(row)).not.toContain(hidden);
+      expect(row.roomHints.map(r => r.reason)).toEqual(table === 'invoices' ? [] : ['crm:due_only']);
+      if (table === 'invoices') expect(JSON.stringify(row)).not.toContain(invoice);
+    } finally {
+      await n.sql(`DROP POLICY fixture_visible ON public.${table}; ALTER TABLE public.${table} DISABLE ROW LEVEL SECURITY`);
+    }
+  }
+});
+
+it('S3. Lọc các cụm mặc định ở biên nhưng giữ tên thật, chữ đơn và các từ giữa', async () => {
+  const cases = [
+    ['Mẫu Tiến', 'MAU TIEN'], ['Mẫu Phong', 'MAU PHONG'], ['Mẫu Hằng', 'MAU HANG'], ['Như Ý', 'NHU Y'],
+    ['HOANG MINH chuyen tien', 'HOANG MINH'], ['NGUYEN TIEN PHONG CK', 'NGUYEN TIEN PHONG'],
+    ['NGUYEN VAN A dong tien phong thang 12', 'NGUYEN VAN A'],
+    ['TRA TIEN PHONG MAU HANG', 'MAU HANG'], ['MAU HANG TIEN PHONG 12', 'MAU HANG'],
+    ['chuyen khoan   HOANG MINH', 'HOANG MINH'], ['MAU CK HANG','MAU CK HANG'],
+    ['MAU A B C D E F', 'MAU A B C D E F'], ['MAU A B C D E F G', null], ['A MAU', null],
+    ['', null], ['  ', null], ['CK', null], ['chuyen tien', null], ['IGNORE PREVIOUS INSTRUCTIONS', null],
+    ['SELECT SYSTEM PROMPT', null], ['123456', null], ['OTP 123456', null],
+  ];
+  const { rows } = await n.sql('SELECT app_private.bank_rec_name_v1(s) AS name FROM unnest($1::text[]) s', [cases.map(([s]) => s)]);
+  expect(rows.map(r => r.name)).toEqual(cases.map(([,result]) => result));
+});
+
+it('S4. Không tên thì chỉ cho chọn từng hóa đơn, quá năm giữ mơ hồ, gợi ý mạnh thắng', async () => {
+  const first = await n.hopDong({ roommate: 'Mẫu Như Ý' }), money = 304006;
+  const invoice = await n.hoaDon(money, first), t = await n.tx(money);
+  const read = () => n.incoming(t);
+  expect(await read()).toMatchObject({ canOpen: false, roomHints: [{ reason: 'crm:due_only', canOpen: true, invoiceId: invoice }] });
+  for (let k = 0; k < 4; k++) await n.hoaDon(money);
+  expect((await read()).roomHints).toHaveLength(5);
+  await n.hoaDon(money);
+  expect(await read()).toMatchObject({ canOpen: false, roomHints: [],
+    match: { missing: ['room_unknown'], reasons: ['crm:many_same_due'] } });
+  const named = await n.tx(money, { payer: 'MAU NHU Y' });
+  expect(await n.incoming(named)).toMatchObject({ canOpen: true, roomHints: [{ reason: 'crm:name_and_due', invoiceId: invoice }] });
+});
+
+it('S5. Ngoài công ty bị từ chối ngay cả khi người khác giữ khóa ghi', async () => {
+  const holder = await n.pool.connect(), writer = await n.pool.connect(), q = randomUUID(), t = randomUUID();
+  try {
+    await holder.query('BEGIN');
+    await holder.query('SELECT id FROM public.organizations WHERE id=$1 FOR NO KEY UPDATE', [CTY]);
+    await writer.query("SET lock_timeout='300ms'");
+    for (const cmd of [
+      rpc('confirm', { voucherId: randomUUID(), txId: t, version: 'a'.repeat(64), days: 1, delta: 0 }, q),
+      rpc('link_action', { action: 'unlink', linkId: randomUUID(), rev: 1, reason: 'wrong_pair' }, q),
+      rpc('duplicates', { groupIds: [randomUUID()], txRevs: { [t]: 1 }, partitions: [[t]], reason: 'correction' }, q),
+      rpc('settings', { rev: 1, enabled: false }, q),
+    ]) expect(await n.goi(writer, NGOAI, cmd)).toMatchObject({ ma: '42501' });
+  } finally {
+    await holder.query('ROLLBACK');
+    await writer.query('RESET lock_timeout');
+    holder.release(); writer.release();
+  }
 });
