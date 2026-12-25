@@ -7,7 +7,7 @@ import { laWebTest, login, trackConsoleErrors } from './auth';
  *
  *   1. Phiếu chi Chờ duyệt: sửa tên (không cần lý do) rồi sửa số tiền (bắt lý do)
  *      trên form — mỗi lần là một dòng lịch sử, phiếu vẫn Chờ duyệt.
- *   2. Danh sách hiện "Đã sửa 2 lần"; hộp Duyệt hiện "đã được sửa 2 lần".
+ *   2. Danh sách hiện "Đã sửa 2 lần"; hộp chi tiết có lịch sử hai lần sửa kèm lý do.
  *   3. Sửa chồng bằng phiên bản cũ ⇒ PT409 (HTTP 409) ngay, không ghi, không treo.
  *   4. Đổi Chi → Thu ⇒ cấp mã mới tiền tố PT (sự cố PC2609124).
  *
@@ -132,15 +132,15 @@ test('sửa phiếu chờ duyệt có vết, duyệt thấy đã sửa gì, ch�
   expect(lichSu.slice(-2).map((r) => r.changed_fields)).toEqual([['name'], ['items']]);
   expect(lichSu[lichSu.length - 1].reason).toBe('Thợ báo giá lại (E2E)');
 
-  // ── 2. Danh sách + hộp Duyệt thấy đã sửa ─────────────────────────────────────
+  // ── 2. Danh sách + hộp chi tiết thấy đã sửa ─────────────────────────────────────
   await page.reload();
   await timKiem.fill(p0.code);
   await expect(dong.getByText(`Đã sửa ${daSuaTruoc + 2} lần`)).toBeVisible({ timeout: 60_000 });
-  await dong.getByTitle('Duyệt phiếu (đã thanh toán)').click();
-  const hopDuyet = page.getByRole('alertdialog');
-  await expect(hopDuyet.getByText(`Phiếu đã được sửa ${daSuaTruoc + 2} lần khi đang Chờ duyệt`)).toBeVisible();
-  await expect(hopDuyet.getByText('Lý do: Thợ báo giá lại (E2E)').last()).toBeVisible();
-  await hopDuyet.getByRole('button', { name: 'Đóng' }).click();
+  await dong.getByTitle('Xem chi tiết', { exact: true }).click();
+  const chiTiet = page.getByRole('dialog');
+  await expect(chiTiet.getByText(`Lịch sử sửa (${daSuaTruoc + 2})`)).toBeVisible({ timeout: 30_000 });
+  await expect(chiTiet.getByText('Lý do: Thợ báo giá lại (E2E)').first()).toBeVisible();
+  await page.keyboard.press('Escape');
 
   // ── 3. Sửa chồng bằng phiên bản cũ ⇒ PT409 ─────────────────────────────────
   const chong = await sbRpc(a, 'revise_pending_income_expense_v1', {
