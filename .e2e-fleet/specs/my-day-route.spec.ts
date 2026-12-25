@@ -383,9 +383,12 @@ test('Chủ xem ảnh hoàn thành trong Hành trình, từ ô +2 tới ảnh th
   }
   await group.getByText('+2').click();
   const dialog = page.getByRole('dialog');
-  await expect(dialog.getByRole('img')).toHaveAttribute('src', /\/4\.jpg\?/);
+  const enlarged = dialog.getByRole('img', { name: 'Đính kèm phóng lớn' });
+  await expect(enlarged).toHaveAttribute('src', /\/4\.jpg\?/);
+  await expect(enlarged).toHaveJSProperty('complete', true);
   await dialog.getByRole('button', { name: /Ảnh sau/ }).click();
-  await expect(dialog.getByRole('img')).toHaveAttribute('src', /\/5\.jpg\?/);
+  await expect(enlarged).toHaveAttribute('src', /\/5\.jpg\?/);
+  await expect.poll(() => enlarged.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
   await expect(dialog.getByText('5 / 5')).toBeVisible();
   expect(errors).toEqual([]);
 });
