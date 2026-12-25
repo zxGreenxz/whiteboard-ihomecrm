@@ -1073,7 +1073,7 @@
         "removedFunctions": 30,
         "removedTriggers": 3,
         "retainedTriggers": 2,
-        "forwardSuccessions": 10
+        "forwardSuccessions": 11
       },
       "witness": {
         "functions": [
@@ -1729,6 +1729,55 @@
               },
               "after": {
                 "md5": "976ed749111a5a436f8fa71786edc19f",
+                "owner": "postgres",
+                "acl": "{postgres=X/postgres}"
+              }
+            }
+          ]
+        },
+        {
+          "file": "20261224204938_mot_duong_thu_chi.sql",
+          "sha256": "f8e4789740db81b542ef9ef256dd60eaa3e3df4c5f57b2248bfe6813a4d5f1e4",
+          "appliedEvidencePath": "docs/generated/schema-change-evidence/20261224204938_mot_duong_thu_chi.json",
+          "expectedCounts": {
+            "functions": 3
+          },
+          "functions": [
+            {
+              "signature": "app_private.guard_income_expense_owned_payload()",
+              "before": {
+                "md5": "976ed749111a5a436f8fa71786edc19f",
+                "owner": "postgres",
+                "acl": "{postgres=X/postgres}"
+              },
+              "after": {
+                "md5": "b6042c75bf4e69a0e3798c9dcde4ff8b",
+                "owner": "postgres",
+                "acl": "{postgres=X/postgres}"
+              }
+            },
+            {
+              "signature": "public.reverse_posted_income_expense_v2(uuid,uuid,date,text,text)",
+              "before": {
+                "md5": "172864298949f72dd8272728072a0bec",
+                "owner": "postgres",
+                "acl": "{postgres=X/postgres,authenticated=X/postgres}"
+              },
+              "after": {
+                "md5": "5d25825dd03e20d3224a3617ead8d5dc",
+                "owner": "postgres",
+                "acl": "{postgres=X/postgres,authenticated=X/postgres}"
+              }
+            },
+            {
+              "signature": "app_private.finance_v2_post_manual_voucher(income_expenses,uuid,uuid,uuid,date,uuid[],text)",
+              "before": {
+                "md5": "c2d88ccaae0d8c8a0d425ac4d6cd7f7f",
+                "owner": "postgres",
+                "acl": "{postgres=X/postgres}"
+              },
+              "after": {
+                "md5": "9be77f44a22fc60c7ba2d896f24aee2b",
                 "owner": "postgres",
                 "acl": "{postgres=X/postgres}"
               }
