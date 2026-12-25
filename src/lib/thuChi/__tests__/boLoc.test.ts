@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import type { IncomeExpenseFilters } from '@/hooks/income-expenses/types';
+import { EMPTY_INCOME_EXPENSE_FILTERS, type IncomeExpenseFilters } from '@/hooks/income-expenses/types';
 import {
-  CHON_TRANG_THAI, chuanHoaBoLoc, chuanHoaTrangThai, locTheoTrangThai, phieuTongKhop, suaBoLoc, trangThaiDangLoc, trangThaiPhieuTong,
+  CHON_TRANG_THAI, chuKhongKhop, chuanHoaBoLoc, chuanHoaTrangThai, locTheoTrangThai, phieuTongKhop, suaBoLoc, trangThaiDangLoc, trangThaiPhieuTong,
   type ChonTrangThai,
 } from '../boLoc';
-import type { DongPhieu } from '../hopDong';
+import type { DongPhieu, ThuChiNut } from '../hopDong';
 
 const chi = (posting_status: string, approval_status = 'APPROVED'): DongPhieu => ({ type: 'EXPENSE', posting_mode: 'CASHBOOK', approval_status, posting_status });
 const chuaChi = chi('UNPOSTED', 'UNAPPROVED'), daChi = chi('POSTED'), daHuy = chi('UNPOSTED', 'CANCELLED');
@@ -53,7 +53,33 @@ describe('suaBoLoc: không để hai ô ngược nhau làm danh sách trống', 
   });
 });
 
+describe('chuKhongKhop: chữ của danh sách trống', () => {
+  const rong = EMPTY_INCOME_EXPENSE_FILTERS;
+  it('không tìm, không lọc thì đúng là chưa có phiếu', () => {
+    expect(chuKhongKhop(rong, '')).toBeNull();
+    expect(chuKhongKhop({ ...rong, building_ids: [] }, '   ')).toBeNull();
+  });
+  it('đang tìm hoặc đang lọc thì nói không khớp và chỉ chỗ của phiếu đã huỷ, phiếu nội bộ', () => {
+    const mong = { tieuDe: 'Không thấy phiếu khớp', moTa: 'Phiếu đã huỷ và phiếu nội bộ nằm ở tab riêng: Đã huỷ, Nội bộ.' };
+    expect(chuKhongKhop(rong, 'PC0001')).toEqual(mong);
+    expect(chuKhongKhop({ ...rong, building_ids: ['b1'] }, '')).toEqual(mong);
+    expect(chuKhongKhop({ ...rong, start_date: '2026-12-01' }, '')).toEqual(mong);
+    expect(chuKhongKhop({ ...rong, ...locTheoTrangThai('CHUA_CHI') }, '')).toEqual(mong);
+  });
+  it('đang ở chính tab Đã huỷ hay Nội bộ thì không chỉ sang tab đó nữa', () => {
+    for (const tab of ['DA_HUY', 'NOI_BO'] as const) {
+      expect(chuKhongKhop({ ...rong, ...locTheoTrangThai(tab) }, 'x')).toEqual({ tieuDe: 'Không thấy phiếu khớp', moTa: 'Thử đổi chữ tìm hoặc bỏ bớt bộ lọc.' });
+    }
+  });
+});
+
 describe('phiếu tổng', () => {
+  it('đã hỏi nút thì theo máy chủ: chi xong là Đã chi ngay', () => {
+    const con = [{ ...chuaChi, id: 'a' }, { ...chuaChi, id: 'b' }];
+    const nut = (state: ThuChiNut['state']) => ({ state }) as ThuChiNut;
+    expect(trangThaiPhieuTong(con, { a: nut('DA_CHI'), b: nut('DA_CHI') })).toBe('DA_CHI');
+    expect(trangThaiPhieuTong(con, { a: nut('DA_CHI') })).toBe('CHUA_CHI');
+  });
   it('còn một phiếu con chưa chi thì cả phiếu tổng là Chưa chi; chỉ Đã huỷ khi mọi phiếu con đã huỷ', () => {
     expect(trangThaiPhieuTong([daChi, chuaChi, daHuy])).toBe('CHUA_CHI');
     expect(trangThaiPhieuTong([daChi, daHuy])).toBe('DA_CHI');

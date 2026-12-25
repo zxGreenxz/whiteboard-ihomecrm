@@ -14,7 +14,7 @@ import { useUpdateBatchAccount } from "@/hooks/useIncomeExpenses";
 import type { VoucherActions } from "@/hooks/income-expenses/useVoucherActions";
 import { useThuChiNut } from "@/hooks/thu-chi/useThuChiNut";
 import { trangThaiPhieuTong } from "@/lib/thuChi/boLoc";
-import { suyTrangThai } from "@/lib/thuChi/hopDong";
+import { trangThaiPhieu } from "@/lib/thuChi/hopDong";
 import { VoucherBatchPayButton } from "./VoucherMoneyButtons";
 import { VoucherStatusTag } from "./VoucherStatusBadge";
 import { VoucherWarningMark } from "./VoucherWarnings";
@@ -141,7 +141,7 @@ function IncomeExpenseBatchDetailContent({
             <div className="vd-row-l">Tên đợt</div>
             <div className="vd-row-v">
               <b>{batch.name}</b>
-              <VoucherStatusTag state={trangThaiPhieuTong(batch.vouchers)} className="vd-tag" />
+              <VoucherStatusTag state={trangThaiPhieuTong(batch.vouchers, nut)} className="vd-tag" />
             </div>
           </div>
           <div className="vd-row">
@@ -256,7 +256,7 @@ function IncomeExpenseBatchDetailContent({
                 <div className="bchild-main" onClick={() => setChild(v)}>
                   <div className="bchild-l1">
                     <span className={"bchild-code" + (cancelled ? " off" : "")}>{v.code}</span>
-                    <VoucherStatusTag state={suyTrangThai(v)} className="vd-tag" />
+                    <VoucherStatusTag state={trangThaiPhieu(v, nut?.[v.id])} phieu={v} className="vd-tag" />
                     <VoucherWarningMark canhBao={nut?.[v.id]?.warnings} />
                   </div>
                   <div className="bchild-loc">

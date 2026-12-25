@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { VoucherWarnings } from '@/components/income-expenses/VoucherWarnings';
 import type { IncomeExpenseBatchSummary, IncomeExpenseWithRelations } from '@/hooks/income-expenses/types';
 import type { VoucherActions } from '@/hooks/income-expenses/useVoucherActions';
-import { CHI_NHIEU_TOI_DA, suyTrangThai, type ThuChiNut } from '@/lib/thuChi/hopDong';
+import { CHI_NHIEU_TOI_DA, trangThaiPhieu, type ThuChiNut } from '@/lib/thuChi/hopDong';
 import { cacNutTien, cauChuaBamDuoc } from '@/lib/thuChi/nutPhieu';
 import { cn } from '@/lib/utils';
 
@@ -70,7 +70,7 @@ export function VoucherBatchPayButton({ batch, actions, look, nut, onPressed }: 
   nut?: Record<string, ThuChiNut>;
   onPressed?: () => void;
 }) {
-  const chuaChi = batch.vouchers.filter(phieu => suyTrangThai(phieu) === 'CHUA_CHI');
+  const chuaChi = batch.vouchers.filter(phieu => trangThaiPhieu(phieu, nut?.[phieu.id]) === 'CHUA_CHI');
   if (!chuaChi.length) return null;
   // Phiếu tổng lớn thì chi từng lượt: bấm xong lượt này, nút còn lại phần sau.
   const con = chuaChi.slice(0, CHI_NHIEU_TOI_DA);
@@ -83,7 +83,7 @@ export function VoucherBatchPayButton({ batch, actions, look, nut, onPressed }: 
     return <button type="button" style={{ background: '#2563eb' }} disabled={mo} title={cau} onClick={bam}><Banknote size={16} aria-hidden="true" />{nhan}</button>;
   }
   if (look === 'card') {
-    return <button type="button" className="vch-qr vch-pay" aria-label={cau} onClick={event => { event.stopPropagation(); bam(); }}><Banknote size={15} /></button>;
+    return <button type="button" className="vch-qr vch-pay" aria-label={cau} onClick={event => { event.stopPropagation(); bam(); }}><Banknote size={18} /></button>;
   }
   return (
     <span title={cau} className="inline-flex shrink-0">

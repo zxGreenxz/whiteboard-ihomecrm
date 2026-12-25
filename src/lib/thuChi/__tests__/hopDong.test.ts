@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   chuTrangThai, docDanhSachNut, docKetQuaChi, docKetQuaChiNhieu, docKetQuaHoanTac, docKetQuaHuy, docKetQuaTraLuong,
-  duLyDo, gopCau, suyTrangThai, TRANG_THAI_PHIEU, type DongPhieu, type TrangThaiPhieu,
+  duLyDo, gopCau, nhanTrangThai, suyTrangThai, trangThaiPhieu, TRANG_THAI_PHIEU, type DongPhieu, type TrangThaiPhieu,
 } from '../hopDong';
 
 describe('chữ trạng thái', () => {
@@ -31,6 +31,35 @@ describe('suyTrangThai', () => {
     ['dòng đọc thiếu cột không bị coi là đã chi', { type: 'EXPENSE' }, 'CHUA_CHI'],
   ];
   it.each(ca)('%s', (_ten, row, state) => { expect(suyTrangThai(row)).toBe(state); });
+});
+
+describe('trangThaiPhieu: nhãn đi cùng nút', () => {
+  const chuaChi = { type: 'EXPENSE', posting_mode: 'CASHBOOK', approval_status: 'UNAPPROVED', posting_status: 'UNPOSTED' };
+  it('chưa có câu trả lời của máy chủ thì suy từ dòng; có rồi thì theo máy chủ dù dòng chưa kịp tải lại', () => {
+    expect(trangThaiPhieu(chuaChi, undefined)).toBe('CHUA_CHI');
+    expect(trangThaiPhieu(chuaChi, { state: 'DA_CHI' })).toBe('DA_CHI');
+    expect(trangThaiPhieu({ ...chuaChi, approval_status: 'APPROVED', posting_status: 'POSTED' }, { state: 'CHUA_CHI' })).toBe('CHUA_CHI');
+  });
+  it('phiếu chi ở sổ ảo vẫn là ghi nhận nội bộ (máy chủ không xét sổ ảo), trừ khi đã huỷ', () => {
+    const soAo = { ...chuaChi, posting_status: 'POSTED', account_is_virtual: true };
+    expect(trangThaiPhieu(soAo, { state: 'DA_CHI' })).toBe('GHI_NHAN');
+    expect(trangThaiPhieu(soAo, { state: 'DA_HUY' })).toBe('DA_HUY');
+    expect(trangThaiPhieu({ ...soAo, type: 'INCOME' }, { state: 'DA_THU' })).toBe('DA_THU');
+  });
+});
+
+describe('nhanTrangThai: hoa hồng trả qua lương có chữ riêng', () => {
+  const noiBo = { type: 'EXPENSE', posting_mode: 'NON_CASH', approval_status: 'APPROVED', posting_status: 'NOT_APPLICABLE' };
+  it('chỉ hoa hồng không ra tiền mới là «Trả qua lương»', () => {
+    expect(nhanTrangThai({ ...noiBo, system_source: 'contract.commission' })).toBe('Trả qua lương');
+    expect(nhanTrangThai({ ...noiBo, commission_kind: 'sale' })).toBe('Trả qua lương');
+    expect(nhanTrangThai({ ...noiBo, system_source: 'termination.offset' })).toBe('Ghi nhận nội bộ');
+    expect(nhanTrangThai({ ...noiBo, commission_kind: 'sale', account_is_virtual: true })).toBe('Ghi nhận nội bộ');
+  });
+  it('hoa hồng chi từ sổ hoặc đã huỷ thì mang chữ thường', () => {
+    expect(nhanTrangThai({ ...noiBo, commission_kind: 'broker' }, 'DA_CHI')).toBe('Đã chi');
+    expect(nhanTrangThai({ ...noiBo, commission_kind: 'broker', approval_status: 'CANCELLED' })).toBe('Đã huỷ');
+  });
 });
 
 it('duLyDo: từ 8 ký tự, không tính khoảng trắng hai đầu', () => {
@@ -85,7 +114,7 @@ it('gopCau: mỗi câu đúng một dấu chấm dù máy chủ có chấm hay k
 
 describe('docDanhSachNut', () => {
   const nut = {
-    voucherId: 'v1', state: 'CHUA_CHI', pay: { allowed: true, reason: null, lockedCashbookId: null, hasImage: true }, undo: { allowed: false, reason: 'Phiếu chưa chi.' },
+    voucherId: 'v1', state: 'CHUA_CHI', pay: { allowed: true, reason: null, lockedCashbookId: null, hasImage: true }, undo: { allowed: false, reason: 'Phiếu chưa chi.', effects: ['Sổ nhận lại đủ tiền phiếu'] },
     cancel: { allowed: true, reason: null, mode: 'THUONG', effects: ['Hoá đơn nợ lại'] }, warnings: [{ code: 'VUOT_TRAN', text: 'Vượt mức của người lập', at: '2026-12-25T01:00:00Z' }],
   };
   it('tra theo mã phiếu; mảng rỗng là không phiếu nào nhìn thấy được', () => {
@@ -94,7 +123,12 @@ describe('docDanhSachNut', () => {
   });
   it('thiếu phần phụ vẫn đọc được: không cảnh báo, không câu lý do', () => {
     expect(docDanhSachNut([{ voucherId: 'v1', state: 'DA_CHI', pay: { allowed: false }, undo: { allowed: true }, cancel: { allowed: false } }]).v1)
-      .toEqual({ voucherId: 'v1', state: 'DA_CHI', pay: { allowed: false, reason: null, lockedCashbookId: null, hasImage: false }, undo: { allowed: true, reason: null }, cancel: { allowed: false, reason: null, mode: null, effects: [] }, warnings: [] });
+      .toEqual({ voucherId: 'v1', state: 'DA_CHI', pay: { allowed: false, reason: null, lockedCashbookId: null, hasImage: false }, undo: { allowed: true, reason: null, effects: [] }, cancel: { allowed: false, reason: null, mode: null, effects: [] }, warnings: [] });
+  });
+  it('câu dặn khi hoàn tác: sai kiểu thì coi như không có, giữ các câu đọc được', () => {
+    const doc = (effects: unknown) => docDanhSachNut([{ ...nut, undo: { allowed: true, effects } }]).v1?.undo.effects;
+    expect(doc('x')).toEqual([]);
+    expect(doc(['Câu một.', '', null, 3, 'Câu hai.'])).toEqual(['Câu một.', 'Câu hai.']);
   });
   it.each([null, {}, [{}], [{ ...nut, state: 'KHAC' }], [{ ...nut, pay: {} }], [{ ...nut, voucherId: null }]])('%j là kết quả hỏng, không đoán nút', value => {
     expect(() => docDanhSachNut(value)).toThrow(TypeError);

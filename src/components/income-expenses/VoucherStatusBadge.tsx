@@ -1,10 +1,11 @@
 import type { CSSProperties } from "react";
 import { Badge } from "@/components/ui/badge";
 import { cn } from "@/lib/utils";
-import { chuTrangThai, type TrangThaiPhieu } from "@/lib/thuChi/hopDong";
+import { chuTrangThai, nhanTrangThai, type TrangThaiPhieu } from "@/lib/thuChi/hopDong";
 
 // Nhãn trạng thái phiếu: một nguồn chữ (chuTrangThai) và một bảng màu cho danh sách, chi tiết, phiếu tổng, điện thoại.
-// Trạng thái suy từ dòng phiếu bằng suyTrangThai (src/lib/thuChi/hopDong.ts), phiếu tổng bằng trangThaiPhieuTong.
+// Trạng thái của một phiếu lấy bằng trangThaiPhieu (src/lib/thuChi/hopDong.ts), phiếu tổng bằng trangThaiPhieuTong. Nhãn của
+// một phiếu thì đưa cả `phieu`: hoa hồng trả qua lương có chữ riêng.
 const MAU: Record<TrangThaiPhieu, string> = {
   CHUA_CHI: "bg-amber-100 text-amber-800 hover:bg-amber-100",
   CHO_THU: "bg-amber-100 text-amber-800 hover:bg-amber-100",
@@ -23,15 +24,18 @@ const MAU_THE: Record<TrangThaiPhieu, CSSProperties> = {
 };
 const NOI_BO = "Không có tiền ra vào sổ quỹ, không cộng vào tổng thu, tổng chi";
 
-export function VoucherStatusBadge({ state, className }: { state: TrangThaiPhieu; className?: string }) {
+interface NhanProps { state: TrangThaiPhieu; phieu?: Parameters<typeof nhanTrangThai>[0]; className?: string }
+const chuNhan = (state: TrangThaiPhieu, phieu: NhanProps["phieu"]) => (phieu ? nhanTrangThai(phieu, state) : chuTrangThai(state));
+
+export function VoucherStatusBadge({ state, phieu, className }: NhanProps) {
   return (
     <Badge variant="secondary" className={cn("whitespace-nowrap", MAU[state], className)} title={state === "GHI_NHAN" ? NOI_BO : undefined}>
-      {chuTrangThai(state)}
+      {chuNhan(state, phieu)}
     </Badge>
   );
 }
 
 /** Cùng nhãn, dáng thẻ nhỏ của màn điện thoại (`vch-tag` ở danh sách, `vd-tag` ở chi tiết). */
-export function VoucherStatusTag({ state, className = "vch-tag" }: { state: TrangThaiPhieu; className?: string }) {
-  return <span className={className} style={MAU_THE[state]}>{chuTrangThai(state)}</span>;
+export function VoucherStatusTag({ state, phieu, className = "vch-tag" }: NhanProps) {
+  return <span className={className} style={MAU_THE[state]}>{chuNhan(state, phieu)}</span>;
 }
