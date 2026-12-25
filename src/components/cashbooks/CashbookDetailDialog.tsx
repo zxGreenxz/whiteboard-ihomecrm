@@ -78,6 +78,10 @@ export function CashbookDetailDialog({
 
   if (!account) return null;
 
+  // Không đọc được số dư thì hiện «—» như ở danh sách; ép về số là thành «0 đ».
+  const balanceText = (amount: number | null | undefined) =>
+    account.balance_visible ? formatVND(Number(amount)) : "—";
+
   const showV2Access = v2AccessMode && !!access;
   const memberNames = (list: CashbookAccessMemberV2[]) =>
     list
@@ -162,19 +166,21 @@ export function CashbookDetailDialog({
             />
             <Row
               label="Số dư đầu kỳ:"
-              value={formatVND(Number(account.initial_amount))}
+              value={balanceText(account.initial_amount)}
             />
             <Row
               label="Số dư hiện tại:"
               value={
                 <span
                   className={
-                    Number(account.current_amount) < 0
-                      ? "text-red-600"
-                      : "text-emerald-600"
+                    !account.balance_visible
+                      ? "text-muted-foreground"
+                      : Number(account.current_amount) < 0
+                        ? "text-red-600"
+                        : "text-emerald-600"
                   }
                 >
-                  {formatVND(Number(account.current_amount))}
+                  {balanceText(account.current_amount)}
                 </span>
               }
             />
