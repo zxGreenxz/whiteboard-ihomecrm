@@ -18,10 +18,10 @@ async function single(page: Page, invoice: string, amount: number) {
   await page.goto('/invoices/' + invoice);
   await page.getByRole('button', { name: 'Ghi nhận thanh toán' }).click();
   const dialog = page.getByRole('dialog').filter({ hasText: 'Ghi nhận thanh toán' });
-  const line = dialog.getByText('Thanh toán #1', { exact: true }).locator('xpath=../..');
-  await line.getByRole('combobox').first().click();
+  // Một dòng thu thì hộp không đánh số «Thanh toán #1».
+  await dialog.getByText('Phương thức *', { exact: true }).locator('..').getByRole('combobox').click();
   await page.getByRole('option', { name: 'TT', exact: true }).click();
-  await line.locator('input[inputmode=numeric]').first().fill(String(amount));
+  await dialog.locator('#amount').fill(String(amount));
   return dialog;
 }
 
