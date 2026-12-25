@@ -173,7 +173,7 @@ describe("Thu chi", () => {
     const phieu = [
       { ...voucher("co", 20), ...co }, { ...voucher("co-2", 30), ...co }, { ...voucher("khong", 40), ...khong },
       { ...voucher("thang-khac", 50, "2026-07-31"), ...co },
-    ];
+    ].map((row) => ({ ...row, phieu_noi_bo: false, ngay_tien: row.voucher_date }));
     it("danh sách và tổng tiền chỉ gồm phiếu đã chi có cảnh báo, trong khoảng ngày đang chọn", async () => {
       mockTables({ income_expenses: phieu });
       const page = await incomeExpensesListQuery(canhBao, { page: 1, pageSize: 10 }).queryFn();

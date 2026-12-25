@@ -110,9 +110,11 @@ describe('huỷ', () => {
   });
 });
 
-// Báo cáo cần nhiều bảng ngoài nền này, nên ở đây chỉ giữ điều kiện loại trong thân hàm đang sống. cashbook_settlement_report cũng được vá, nhưng
-// thân của nó từng bị sửa bằng khối DO kiểu cũ nên than-ham-song.mjs không dựng lại được.
-it.each(['public.copilot_cashbook_settlement_v2', 'public.copilot_report_handover_v1', 'public.real_estate_expense_ratio_v1', 'public.ie_expense_categories_v1',
-  'public.copilot_report_expense_ratio_v1', 'public.copilot_report_cash_flow_v1', 'public.copilot_report_daily_cashbook_v1'])('%s không cộng tiền chuyển giữa hai sổ', (ham) => {
-  expect(thanHamSong(ham).than).toContain("COALESCE(ie.system_source, '') NOT IN ('cashbook.closing.diff', 'cashbook.transfer')");
+// Báo cáo cần nhiều bảng ngoài nền này, nên ở đây chỉ giữ điều kiện loại trong thân hàm đang sống. Bàn giao hỏi chung phieu_chuyen_so_v1; tỷ lệ chi phí
+// lấy từ bộ máy lợi nhuận, vốn không nhận dòng INTERNAL (20261225070946).
+it.each([['public.ie_expense_categories_v1', "'cashbook.closing.diff', 'cashbook.transfer'"], ['public.copilot_report_cash_flow_v1', "'cashbook.closing.diff', 'cashbook.transfer'"],
+  ['public.copilot_report_daily_cashbook_v1', "'cashbook.closing.diff', 'cashbook.transfer'"], ['public.phieu_chuyen_so_v1', "'cashbook.transfer'"],
+  ['public.copilot_cashbook_settlement_v2', 'phieu_chuyen_so_v1()'], ['public.copilot_report_handover_v1', 'phieu_chuyen_so_v1()'],
+  ['public.copilot_report_expense_ratio_v1', 'fa_accrual_allocations']])('%s không cộng tiền chuyển giữa hai sổ', (ham, doan) => {
+  expect(thanHamSong(ham).than).toContain(doan);
 });
