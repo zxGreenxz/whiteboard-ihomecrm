@@ -58,7 +58,7 @@ flowchart TD
   H --> E
 ```
 
-Chọn **Công ty** thì khoản đi vào luồng phiếu thu/chi công ty theo quyền và luật duyệt hiện có. Số liệu công ty không cộng vào Ví cá nhân. Ảnh cá nhân chỉ dùng để đọc, không lưu thành chứng từ; ảnh công ty được lưu cùng phiếu theo luồng hiện có.
+Chọn **Công ty** thì khoản đó thành phiếu ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/). Khoản chi có ảnh và ví gắn với sổ bạn đang giữ thì lưu là **Đã chi**; thiếu một trong hai thì phiếu nằm ở **Chưa chi**. Số liệu công ty không cộng vào Ví cá nhân. Ảnh cá nhân chỉ dùng để đọc, không lưu thành chứng từ; ảnh công ty được lưu cùng phiếu theo luồng hiện có.
 
 ### Cách gõ và nói
 
@@ -82,7 +82,8 @@ AI chỉ trợ giúp. AI lỗi tạm thời thì bấm **Thử AI lại** dướ
 
 | Thẻ hiện | Nghĩa là |
 | --- | --- |
-| **Đã lưu PC… · Đã duyệt** / **Chờ duyệt** | Phiếu đã tạo, trạng thái duyệt y như phiếu lập tay. Tiền chỉ thật sự ra sổ khi phiếu ở Thu chi mang nhãn **Đã Chi**/**Đã Thu**. |
+| **Đã chi … từ sổ …** | Phiếu đã lưu và tiền đã ra khỏi sổ quỹ. |
+| **Đã lưu phiếu PC…, chưa chi: …** | Phiếu đã lưu, tiền chưa ra khỏi sổ. Câu sau dấu hai chấm nói còn thiếu gì, ví dụ thiếu ảnh chứng từ. Người giữ sổ bấm **Chi** ở Thu chi. |
 | **Gửi lại y nguyên** | Mất mạng giữa chừng, chưa biết đã lưu chưa. Bấm nút này, đừng nhập lại thành khoản mới. |
 | Lỗi đỏ | Bị từ chối, ví dụ thiếu quyền ở toà đó. Sửa rồi lưu lại. |
 

@@ -73,17 +73,17 @@ Với hồ sơ đã trả phòng, mở lại từ tab **Chờ quyết toán** (n
 **Bước 6**: Ấn **Lập hoá đơn & Thanh lý**. Hộp **Xác nhận thanh lý — khách rời phòng** tóm tắt **Cọc hoàn/cấn (kẹp theo đã thu)**, **Cọc giữ lại theo thoả thuận (doanh thu)** (nếu có), **Công nợ được quyết toán**, **Thu thêm**, **Tiền thừa (credit) áp vào quyết toán**, **Hoàn lại khách** (tách phần cấn vào công nợ / chi trả khách), cảnh báo credit còn treo (nếu có) và dòng cuối **Trả lại khách** / **Khách trả thêm (ghi thu ngay)** / **Khách còn nợ (ghi nợ chờ thu)**. Ấn **Xem lại** để quay lại, hoặc **Xác nhận thanh lý** để chốt.
 
 ::: danger Xác nhận = ghi tiền và đóng hợp đồng ngay
-Khi xác nhận, hệ thống: tạo **hoá đơn thanh lý** kèm các khoản thu thêm; quyết toán các hoá đơn còn nợ; chuyển phần cọc đã cấn thành **doanh thu thanh lý** (vào KQKD; phần cọc giữ lại theo thoả thuận đứng hạng mục riêng **Cọc giữ lại theo thoả thuận**); tạo **phiếu chi hoàn cọc / trả khách** cho phần dư (hoàn cọc nằm ngoài KQKD, hoàn tiền phòng ngày không ở thì giảm lợi nhuận); đổi hợp đồng sang **Đã thanh lý** và giải phóng phòng. Phiếu chi **"Trả khách thanh lý"** có thể còn **chờ duyệt** — trang chi tiết sẽ nhắc vào phiếu, **chọn sổ quỹ chi tiền** rồi **Duyệt**; chỉ phiếu đã ghi sổ (**POSTED**) mới là tiền thật đã ra quỹ.
+Khi xác nhận, hệ thống: tạo **hoá đơn thanh lý** kèm các khoản thu thêm; quyết toán các hoá đơn còn nợ; chuyển phần cọc đã cấn thành **doanh thu thanh lý** (vào KQKD; phần cọc giữ lại theo thoả thuận đứng hạng mục riêng **Cọc giữ lại theo thoả thuận**); tạo **phiếu chi hoàn cọc / trả khách** cho phần dư (hoàn cọc nằm ngoài KQKD, hoàn tiền phòng ngày không ở thì giảm lợi nhuận); đổi hợp đồng sang **Đã thanh lý** và giải phóng phòng. Phiếu chi **"Trả khách thanh lý"** lập ra ở **Chưa chi**. Trả khách xong, người giữ sổ mở phiếu ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/) rồi bấm **Chi**: chọn sổ, thêm ảnh chuyển khoản. Chỉ phiếu **Đã chi** mới là tiền thật đã ra quỹ.
 :::
 
 **Bước 7 — Checklist sau thanh lý** (trước khi cho thuê lại hoặc chi tiền ngoài hệ thống):
 
 1. Hợp đồng ở **Đã thanh lý**, đúng ngày trả thực tế; khối **Hồ sơ trả phòng** ghi **Đã chốt quyết toán**; phòng thực sự trống.
 2. Hoá đơn còn nợ và hoá đơn thanh lý có trạng thái và số dư đúng.
-3. Phiếu hoàn cọc / trả khách tồn tại đúng một lần, đúng số, có **nội dung thanh lý**; đã chọn sổ quỹ, đã duyệt và đã ghi sổ.
+3. Phiếu hoàn cọc / trả khách tồn tại đúng một lần, đúng số, có **nội dung thanh lý** và đã là **Đã chi**.
 4. Chỉ số bàn giao: số điện cuối nhập ở ô **Tiền điện (chốt số)** lúc quyết toán, mốc trả phòng tự lấy số đó. Hồ sơ đã quyết toán mà chưa có số chốt nằm trong khối **Chờ bổ sung chỉ số bàn giao** (tab Chờ quyết toán) — bấm **Mở mốc bàn giao** rồi **Bổ sung / sửa chỉ số**. Bỏ cọc không cần số chốt.
 5. Credit còn treo (nếu cảnh báo có nhắc) được xử lý riêng.
-6. Sau khi phiếu hoàn đã duyệt, **cọc còn ghi trên hợp đồng về 0** (trừ phần sổ cọc ghi dôi trên cọc HĐ, xem mục dưới). Còn số dư thì không phải "cọc giữ lại" — đối chiếu phiếu cọc.
+6. Sau khi phiếu hoàn là **Đã chi**, **cọc còn ghi trên hợp đồng về 0** (trừ phần sổ cọc ghi dôi trên cọc HĐ, xem mục dưới). Còn số dư thì không phải "cọc giữ lại" — đối chiếu phiếu cọc.
 
 ## Cọc giữ lại theo thoả thuận
 
@@ -91,7 +91,7 @@ Từ 25/11/2026 thanh lý rời phòng (hết hạn hoặc trả trước hạn)
 
 - **Sàn** = số nhỏ hơn giữa **cọc đã thu** và **cọc theo HĐ**. Ô **Tiền cọc hoàn trả** mặc định bằng sàn.
 - Nhập **thấp hơn sàn**: ngay dưới ô hiện dòng **Cọc giữ lại theo thoả thuận: … đ** (bằng sàn trừ số nhập). Hệ thống tự đem **đủ sàn** ra quyết toán và tự thêm dòng khoá **Cọc giữ lại theo thoả thuận** vào khu **THU THÊM**; dòng này vào **hoá đơn thanh lý**, được cấn từ cọc và ghi **doanh thu** với hạng mục riêng **Cọc giữ lại theo thoả thuận**. Khách vẫn nhận đúng số đã nhập trừ các khoản khấu trừ. Hộp xác nhận nói rõ dòng này trước khi bấm.
-- Ví dụ: cọc 4.500.000 đ, thoả thuận hoàn 2.500.000 đ, tiền vệ sinh 200.000 đ ⇒ dòng giữ lại 2.000.000 đ, khách nhận 2.300.000 đ; duyệt phiếu hoàn xong cọc trên hợp đồng về 0.
+- Ví dụ: cọc 4.500.000 đ, thoả thuận hoàn 2.500.000 đ, tiền vệ sinh 200.000 đ ⇒ dòng giữ lại 2.000.000 đ, khách nhận 2.300.000 đ; bấm Chi phiếu hoàn xong thì cọc trên hợp đồng về 0.
 - **Sổ cọc ghi cao hơn mức thỏa thuận** (cọc đã thu lớn hơn cọc theo HĐ): màn hình nhắc **đối chiếu phiếu thu**. Nhập từ cọc HĐ trở lên (số cọc thực giữ) thì không có dòng giữ lại; phần sổ ghi dôi **không** thành doanh thu, vẫn còn trên hợp đồng để kiểm phiếu cọc (thường là phiếu đếm trùng). Nhập dưới cọc HĐ thì chỉ phần dưới cọc HĐ thành dòng giữ lại.
 - **Không áp dụng** cho **Bỏ cọc** (toàn bộ cọc đã thành doanh thu bỏ cọc) và cho hai trường hợp **sang nhượng phòng** (nhờ sale / tự tìm khách): ô hoàn cọc khoá ở cọc đã thu, máy chủ từ chối dòng giữ lại.
 - Bản nháp quyết toán lưu trước đây có số hoàn thấp hơn sàn: mở lại sẽ tự hiện dòng giữ lại theo cùng luật.
@@ -181,5 +181,5 @@ Kết quả mong đợi: bạn hiểu ba chặng báo trả → trả phòng →
 - [Hoàn / bỏ cọc](/03-quan-ly-van-hanh/hoan-bo-coc/) — theo dõi tiền cọc, hoàn cọc và bỏ cọc.
 - [Trang chi tiết hợp đồng](/03-quan-ly-van-hanh/hop-dong-chi-tiet/) — nơi có nút Thanh lý và khối Hồ sơ trả phòng.
 - [Ghi chỉ số](/03-quan-ly-van-hanh/ghi-chi-so/) — chỉ số điện nước của phòng.
-- [Thu chi](/03-quan-ly-van-hanh/thu-chi/) và [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/) — nơi duyệt phiếu "Trả khách thanh lý" và xem doanh thu thanh lý.
+- [Thu chi](/03-quan-ly-van-hanh/thu-chi/) và [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/) — nơi bấm Chi phiếu "Trả khách thanh lý" và xem doanh thu thanh lý.
 - [Quy trình thanh lý](/01-bat-dau/quy-trinh-thanh-ly/) — bức tranh tổng quát về thanh lý hợp đồng.

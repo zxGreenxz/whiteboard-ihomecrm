@@ -276,7 +276,7 @@ describe('thêm ảnh chứng từ thanh toán cũ (payment-receipt-upload)',()=
   expect(result).toMatchObject({voucherUpdated:false,voucherBlocked:blocked});
   expect(financialPending.read(target)).toBeNull();
   mutation.onSuccess?.(result);
-  expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({description:expect.stringMatching(blocked==='PENDING'?/chờ duyệt/:/huỷ/)}));
+  expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({description:expect.stringMatching(blocked==='PENDING'?/chưa vào sổ/:/huỷ/)}));
  });
  it('dấu cũ gieo sẵn mà phiếu thanh toán đã có ảnh ⇒ coi là xong: báo đã gắn ở lần trước, gỡ dấu, không tải lại',async()=>{
   seedOld(target,'old-upload-key',['p1']);

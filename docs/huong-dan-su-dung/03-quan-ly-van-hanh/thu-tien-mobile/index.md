@@ -45,7 +45,7 @@ Bấm **THU** ngay trên ô phòng mở bàn phím gọn: **Khách trả** đi�
 :::
 
 ::: info Một hoá đơn — một giao dịch nguyên tử
-Mọi dòng TM/TK/TT của một lần thu được ghi cùng nhau: hoặc tất cả thành công, hoặc không dòng nào được lưu. Phiếu thu tạo ra đã ở trạng thái duyệt, nhưng tiền chỉ coi là vào sổ quỹ khi phiếu ở trạng thái **Đã Thu** (đã ghi sổ); đối chiếu ở [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/) trước khi bàn giao.
+Mọi dòng TM/TK/TT của một lần thu được ghi cùng nhau: hoặc tất cả thành công, hoặc không dòng nào được lưu. Tiền chỉ coi là vào sổ quỹ khi phiếu thu là **Đã thu**; đối chiếu ở [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/) trước khi bàn giao.
 :::
 
 ## Thu nhiều phòng

@@ -14,7 +14,7 @@ status: published
 
 # Thông báo
 
-Màn **Thông báo** gom mọi thông báo trong app gửi cho **chính bạn**: phiếu đang chờ bạn duyệt, kết quả duyệt phiếu của bạn, nhắc thanh toán, hoá đơn quá hạn, hợp đồng sắp hết hạn, thiếu cọc, thưởng/lương… Dùng màn này khi chuông báo có số chưa đọc và bạn muốn xem đầy đủ, lọc theo loại hoặc dọn các thông báo đã đọc. Mỗi người chỉ thấy hộp thư của mình — nhân viên không xem được thông báo của chủ nhà và ngược lại.
+Màn **Thông báo** gom mọi thông báo trong app gửi cho **chính bạn**: phiếu chưa chi mà bạn chi được, khoản chi vượt mức cần xem lại, phiếu của bạn đã được chi hoặc bị huỷ, nhắc thanh toán, hoá đơn quá hạn, hợp đồng sắp hết hạn, thiếu cọc, thưởng/lương… Dùng màn này khi chuông báo có số chưa đọc và bạn muốn xem đầy đủ, lọc theo loại hoặc dọn các thông báo đã đọc. Mỗi người chỉ thấy hộp thư của mình — nhân viên không xem được thông báo của chủ nhà và ngược lại.
 
 ::: info Điều kiện tiên quyết
 - Route `/notifications` yêu cầu đăng nhập và `notifications.view`. Trang lấy tối đa **200** thông báo trong app (kênh `IN_APP`) mới nhất của chính bạn; chuông và trang tự cập nhật theo thời gian thực.
@@ -37,7 +37,7 @@ Màn **Thông báo** gom mọi thông báo trong app gửi cho **chính bạn**:
 **Bước 5**: Ấn nút **X** trên một thông báo để xoá nó, hoặc **Xóa đã đọc** (chỉ hiện khi có thông báo đã đọc) để xoá hàng loạt các thông báo đã đọc. Xoá là vĩnh viễn và chỉ tác động thông báo của chính bạn.
 
 ::: tip Chọn loại thông báo muốn nhận
-Vào **Tài khoản** => **Thông tin cá nhân**, khung **Thông báo tôi muốn nhận**: mỗi sự kiện (Phiếu chờ tôi duyệt, Phiếu của tôi được duyệt / bị từ chối, Việc được giao cho tôi, Bàn giao tiền mặt chờ tôi xác nhận, Chốt sổ quỹ…) có hai công tắc **Trong app** (chuông và trang này) và **Đẩy về máy**. Xem [Thông tin cá nhân](/06-tai-khoan/thong-tin-ca-nhan/).
+Vào **Tài khoản** => **Thông tin cá nhân**, khung **Thông báo tôi muốn nhận**: mỗi sự kiện (Phiếu chưa chi và khoản chi cần xem lại, Phiếu của tôi được chi hoặc bị huỷ, Việc được giao cho tôi, Bàn giao tiền mặt chờ tôi xác nhận, Chốt sổ quỹ…) có hai công tắc **Trong app** (chuông và trang này) và **Đẩy về máy**. Xem [Thông tin cá nhân](/06-tai-khoan/thong-tin-ca-nhan/).
 :::
 
 ## Trên điện thoại

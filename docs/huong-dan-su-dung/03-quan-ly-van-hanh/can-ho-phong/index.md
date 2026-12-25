@@ -86,7 +86,7 @@ Trang **chi tiết căn hộ** (`/apartments/<mã phòng>`) có khối **Theo d�
 | Không chọn được toà trong form thêm phòng | Ô Toà chỉ liệt kê toà **đang hoạt động**. Bật lại hoạt động cho toà ở màn [Toà nhà](/03-quan-ly-van-hanh/toa-nha/), hoặc dùng **Thêm toà nhà** để tạo nhanh. |
 | Giá trên bảng khác giá khách đang trả | Bảng hiện giá niêm yết; giá hợp đồng có thể khác (ký lại, giảm giá giữ khách, tăng khi gia hạn). Xem giá ở chi tiết hợp đồng. |
 | Phòng vẫn tính **Đang thuê** dù đã kết thúc hợp đồng | Trạng thái tự tính theo hợp đồng còn hiệu lực. Kiểm tra lại hợp đồng của phòng — nếu còn một hợp đồng đang chạy hoặc ca thanh lý chưa xong thì phòng chưa về Trống. |
-| Phòng tự chuyển sang **Đã đặt cọc** mà không ai đặt tay | Kiểm tra giữ chỗ/phiếu cọc chưa gắn hợp đồng ở [Đặt cọc](/03-quan-ly-van-hanh/dat-coc/). Phiếu cọc chờ duyệt không đồng nghĩa đã thu tiền; chỉ trạng thái ghi sổ **POSTED** mới chứng minh tiền đã vào sổ quỹ. |
+| Phòng tự chuyển sang **Đã đặt cọc** mà không ai đặt tay | Kiểm tra giữ chỗ/phiếu cọc chưa gắn hợp đồng ở [Đặt cọc](/03-quan-ly-van-hanh/dat-coc/). Phiếu cọc còn **Chờ thu** thì chưa thu tiền; chỉ phiếu **Đã thu** mới chứng minh tiền đã vào sổ quỹ. |
 
 ## Thử trực tiếp trên sandbox
 

@@ -2,7 +2,7 @@
 
 > **Phạm vi file này:** quy trình VẬN HÀNH cho người cầm tiền (ai thu, nộp về đâu, kiểm kê thế nào).
 > **KHÔNG nói về:** cấu trúc dữ liệu phiếu/sổ — `08-thu-chi-so-quy.md`; vòng đời hoá đơn —
-> `07-hoa-don-thanh-toan.md`; luật phê duyệt — `20-phe-duyet-tai-chinh.md`. Audit mới nhất:
+> `07-hoa-don-thanh-toan.md`; mức cảnh báo và phần duyệt còn lại — `20-phe-duyet-tai-chinh.md`. Audit mới nhất:
 > `docs/audits/AUDIT-THANH-TOAN-2026-08-31.md`.
 
 > Chốt bởi chủ nhà + hội đồng cố vấn 04/07/2026 (chương trình "Thống nhất tài
@@ -17,10 +17,11 @@
 | **Sổ tiền thật** | `false` | Két/tài khoản có tiền sờ được — số dư phải khớp kiểm kê | Hiển Thu, Hiệp Thu, TK939, TKHIEP, AG810 |
 | **Sổ theo dõi (ảo)** | `true` | Chỉ chứa bút toán kỹ thuật, net 0 mỗi thương vụ, KHÔNG phải tiền | Cấn trừ thanh lý (nội bộ), CỌC (giữ hộ khách — đã đóng), Làm tròn, %Thối |
 
-Phiếu trên trang Thu chi chia 3 lớp (suy tự động, không chọn tay):
-- **Tiền thật** (mặc định): APPROVED + sổ thực + không phải nguồn nội bộ → duy nhất lớp này cộng vào thẻ Thu/Chi.
-- **Nội bộ**: bút toán trên sổ ảo hoặc nguồn cấn cọc/backfill/điều chỉnh — hiển thị trung tính, không cộng tổng.
-- **Chờ xử lý**: phiếu nháp hoặc chưa chọn sổ — phải xử lý, chưa được tính.
+Phiếu trên trang Thu chi hiện một trong các trạng thái sau (máy tự suy, không chọn tay):
+- **Đã chi / Đã thu**: tiền đã vào sổ thật → chỉ nhóm này cộng vào số lớn của thẻ Thu/Chi và vào số dư sổ.
+- **Chưa chi**: phiếu chi đã lập, chưa có tiền ra, chưa gắn sổ quỹ nào. **Chờ thu**: phiếu thu chưa vào sổ.
+- **Ghi nhận nội bộ** (thẻ Nội bộ): bút toán trên sổ ảo hoặc nguồn cấn cọc/backfill/điều chỉnh — không cộng tổng.
+- **Đã huỷ**.
 
 ## 1. Sáu nghiệp vụ tiền chuẩn
 
@@ -29,7 +30,13 @@ Phiếu trên trang Thu chi chia 3 lớp (suy tự động, không chọn tay):
 - Tiền cọc: thu **tách phiếu** đánh dấu cọc (engine tự loại khỏi doanh thu). Tiền cọc nhận về là **vốn lưu động hợp pháp** — không cần két riêng; "đang giữ cọc bao nhiêu" xem module Tiền cọc (đếm theo hợp đồng), KHÔNG xem số dư sổ.
 
 ### 1.2 Chi vận hành
-- Chi từ đúng sổ đang cầm tiền; phiếu chi ghi rõ hạng mục (điện/nước/sửa chữa/lương…) — hạng mục quyết định P&L, không phải sổ.
+> Áp từ khi công tắc `thu_chi.mot_duong.v1` bật (25/12/2026, xem `08-thu-chi-so-quy.md` §4.2).
+
+- **Người giữ sổ chi một lần bấm:** mở phiếu Chưa chi ở Thu chi, chọn sổ mình đang cầm tiền, thêm ảnh chứng từ, bấm **Chi**. Không ai phải duyệt trước. Người giữ sổ tự lập phiếu, chọn sổ và gắn ảnh sẵn thì lưu xong là Đã chi.
+- Nhiều phiếu trả cùng một lần chuyển khoản: tick các phiếu Chưa chi rồi bấm **Chi N phiếu** (tối đa 60), dùng chung một ảnh.
+- Chỉ bấm Chi khi tiền đã thực sự ra khỏi sổ. Chi nhầm thì **Hoàn tác** (về Chưa chi) hoặc **Huỷ**.
+- Khoản vượt mức cảnh báo và hoa hồng vẫn chi đủ; chủ công ty nhận tin để xem lại. Riêng tiền chia lợi nhuận phải do chủ công ty bấm Chi.
+- Phiếu chi ghi rõ hạng mục (điện/nước/sửa chữa/lương…) — hạng mục quyết định P&L, không phải sổ.
 
 ### 1.3 Bàn giao tiền (sale/quản lý → két chính)
 - Nhịp **T2 & T5 hằng tuần** (hoặc khi két cá nhân vượt trần **20–30 triệu**).
@@ -38,10 +45,10 @@ Phiếu trên trang Thu chi chia 3 lớp (suy tự động, không chọn tay):
 ### 1.4 Thanh lý hợp đồng
 - **Cấn cọc → doanh thu**: hệ tự sinh CẶP bút toán trên **một sổ ảo duy nhất** "Cấn trừ thanh lý (nội bộ)" (net 0) — không đụng két thật.
 - **Khách trả thêm**: tiền thật — chọn **sổ nhận ngay trong form thanh lý** (mặc định sổ Thu của người bấm).
-- **Hoàn khách**: 1 phiếu chi nháp `[HOÀN KHÁCH THANH LÝ]` **chưa gắn sổ**; người duyệt chọn sổ thực nào chi ra rồi mới duyệt được (nghiệp vụ: rút từ dòng vốn đang vận hành, không "đợi đúng két cọc").
+- **Hoàn khách**: 1 phiếu Chưa chi `[HOÀN KHÁCH THANH LÝ]` **chưa gắn sổ**; người giữ sổ chọn sổ thực đang giữ, thêm ảnh chuyển khoản rồi bấm Chi (nghiệp vụ: rút từ dòng vốn đang vận hành, không "đợi đúng két cọc").
 
 ### 1.5 Chia lợi nhuận cổ đông
-- Theo nhịp tháng ở mục 2; phiếu chi từ **sổ thực của chủ**, hạng mục chia LN (ngoài KQKD), toà ảo Chung.
+- Theo nhịp tháng ở mục 2; phiếu chi từ **sổ thực của chủ**, hạng mục chia LN (ngoài KQKD), toà ảo Chung. Chủ công ty bấm Chi, từ đúng sổ đã chọn lúc lập.
 
 ### 1.6 Chốt sổ & bàn giao quỹ (nghi thức HAI BÊN)
 
@@ -49,7 +56,7 @@ Phiếu trên trang Thu chi chia 3 lớp (suy tự động, không chọn tay):
 
 Luồng hiện hành — trang **Tài chính → Sổ quỹ** (cả desktop lẫn app điện thoại):
 
-1. **Người đang giữ sổ** bấm *Chốt sổ & bàn giao quỹ*: hệ liệt kê rào chặn (phiếu chờ duyệt, phiếu đã duyệt chưa ghi sổ, phiên bàn giao đang treo…), rồi nhập **số đếm thật trong két** — sổ ngân hàng thì nhập **số dư trên sao kê** — chọn người ký, gõ `CHOT SO`. Bước này **chưa khoá gì cả**.
+1. **Người đang giữ sổ** bấm *Chốt sổ & bàn giao quỹ*: hệ liệt kê rào chặn (phiếu chưa vào sổ còn gắn sổ này, phiên bàn giao đang treo…; phiếu Chưa chi không gắn sổ nào nên không chặn), rồi nhập **số đếm thật trong két** — sổ ngân hàng thì nhập **số dư trên sao kê** — chọn người ký, gõ `CHOT SO`. Bước này **chưa khoá gì cả**.
 2. **Người nhận** (Chủ sở hữu tổ chức hoặc Kế toán) thấy đề nghị trong hộp thư đầu trang Sổ quỹ + thông báo `E6b`, đếm lại, **gõ lại con số** rồi ký. Lúc này kỳ mới khoá.
 3. Lệch số → hệ tự lập phiếu **"Thừa quỹ / Thiếu quỹ khi chốt sổ"** (`system_source = cashbook.closing.diff`, ngoài KQKD nên không đụng số đã chia cho cổ đông) và ghi **biên bản in được** (`/finance/cashbooks/closure/<id>`).
 4. **Xử lý sai sót sau chốt.** Vẫn bổ sung được ảnh chứng từ và ghi chú cho phiếu cũ. Nếu cần mở lại kỳ đã chốt, chỉ **chủ của tổ chức sở hữu sổ** được mở khóa. Xử lý đề nghị chốt đang chờ trước, kiểm tra ngày khóa và ghi lý do từ 10 đến 1.000 ký tự. Nếu trạng thái đã thay đổi, tải lại và đối chiếu trước khi tiếp tục.
@@ -62,7 +69,7 @@ Luồng hiện hành — trang **Tài chính → Sổ quỹ** (cả desktop lẫ
 
 | Nhịp | Việc |
 |---|---|
-| Hằng ngày | Thu tiền đúng sổ cá nhân; phiếu nháp không để quá 3 ngày (trang Thu chi lớp "Chờ xử lý" phải về 0) |
+| Hằng ngày | Thu tiền đúng sổ cá nhân; phiếu đã trả tiền thật thì bấm Chi ngay, không để quá 3 ngày (trang Thu chi, thẻ **Chưa chi**: phiếu còn lại chỉ là khoản chưa trả) |
 | T2 & T5 | Bàn giao tiền mặt về két chính/ngân hàng |
 | Sau mỗi lần bàn giao | Người giao nhận thông báo *"đã bàn giao xong — chốt sổ?"* → đếm số còn lại trong két và chốt sổ luôn (§1.6). Bỏ qua được, nhưng bỏ nhiều thì cuối tháng phải dò lại |
 | Cuối tháng | **Chốt sổ từng sổ (§1.6) → chốt LN tháng → chi LN** — đúng thứ tự |
@@ -81,8 +88,8 @@ Luồng hiện hành — trang **Tài chính → Sổ quỹ** (cả desktop lẫ
 
 Trang **Phân bổ lợi nhuận** có thanh Kiểm chứng (desktop + mobile):
 - `Tổng = Σ dòng hiển thị ✓` — tổng thẻ luôn cộng tay lại được.
-- `Không nằm trong tổng:` khoản ngoài-KQKD (cọc, điều chỉnh…) — tính **theo ngày phiếu, chỉ phiếu đã duyệt**; ở chế độ Dồn tích đây là cơ sở khác với tổng nên chỉ để tham khảo, và số âm được giữ nguyên (không che) — cùng phiếu chưa chọn sổ. Dòng `Đã huỷ trong kỳ` (theo ngày phiếu, phần tính KQKD) cho biết phiếu huỷ không còn trong tổng.
-- `Khớp engine (phần đã duyệt) ±0 ✓` — đối chiếu với `fa_monthly_pnl_accrual` (engine snapshot chia LN). Khớp chỉ chứng minh trang bằng engine **trên cùng tập phiếu đã duyệt**, không chứng minh đã nhập đủ phiếu. Chưa đối chiếu được engine (không phải Dồn tích + chỉ KQKD) ⇒ vàng `Chưa đối chiếu engine`, không xanh. **LỆCH đỏ thì DỪNG chia LN, điều tra trước**; mục "Lệch theo toà" nêu đúng toà lệch (theo mã toà) kèm số chênh. Lọc "Chỉ khoản thu/chi" thì chỉ so chiều đang xem.
+- `Không nằm trong tổng:` khoản ngoài-KQKD (cọc, điều chỉnh…) — tính **theo ngày phiếu, chỉ phiếu đã vào sổ**; ở chế độ Dồn tích đây là cơ sở khác với tổng nên chỉ để tham khảo, và số âm được giữ nguyên (không che) — cùng phiếu chưa chọn sổ. Dòng `Đã huỷ trong kỳ` (theo ngày phiếu, phần tính KQKD) cho biết phiếu huỷ không còn trong tổng.
+- `Khớp engine (phần đã tính lợi nhuận) ±0 ✓` — đối chiếu với `fa_monthly_pnl_accrual` (engine snapshot chia LN). Từ kỳ 12/2026 phiếu chi Chưa chi cũng được tính vào tháng phát sinh. Khớp chỉ chứng minh trang bằng engine **trên cùng tập phiếu đã tính lợi nhuận**, không chứng minh đã nhập đủ phiếu. Chưa đối chiếu được engine (không phải Dồn tích + chỉ KQKD) ⇒ vàng `Chưa đối chiếu engine`, không xanh. **LỆCH đỏ thì DỪNG chia LN, điều tra trước**; mục "Lệch theo toà" nêu đúng toà lệch (theo mã toà) kèm số chênh. Lọc "Chỉ khoản thu/chi" thì chỉ so chiều đang xem.
 - Tiền đã thu hoá đơn kỳ (đối chiếu dòng tiền — lệch với doanh thu ghi nhận là bình thường do thu trước/sau kỳ).
 
 ## 5. Việc chưa quyết (theo dõi)

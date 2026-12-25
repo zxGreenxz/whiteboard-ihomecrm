@@ -20,7 +20,7 @@ Bản đang chạy có **223 khoá quyền** `module.action`, thuộc **42 modul
 Đếm từ mã nguồn: registry `PERMISSION_GROUPS` trong `src/lib/permissions.ts` (42 module, mỗi module = các action `core` — mặc định view/create/edit/delete — cộng `extra`) cho **223** khoá; catalog theo trang `PAGE_GROUPS` trong `src/lib/permissionPages.ts` cho **223** khoá trên **41** trang. Hai danh sách khớp 1–1 (không khoá nào lệch). Số này **không** đổi so với lần rà 30/08/2026 (231 trừ 8 khoá OpenClaw Zalo đã gỡ). Danh sách khoá trong cơ sở dữ liệu production không được đếm lại lần này.
 :::
 
-Từ 15/09/2026, giao diện đọc quyền **theo công ty đang chọn và theo toà/sổ** (`get_my_permissions_v2`): một nhân viên chỉ được duyệt ở một toà sẽ chỉ thấy nút **Duyệt/Thu/Chi** ở đúng toà đó, và đổi công ty trên thanh chọn sẽ nạp lại quyền của công ty mới.
+Từ 15/09/2026, giao diện đọc quyền **theo công ty đang chọn và theo toà/sổ** (`get_my_permissions_v2`): một nhân viên chỉ có quyền ở một toà thì chỉ bấm được nút **Thu/Chi/Huỷ** của phiếu toà đó, và đổi công ty trên thanh chọn sẽ nạp lại quyền của công ty mới.
 
 ## Quyền hiệu lực trong RBAC V3
 
@@ -40,7 +40,7 @@ Vai trò hiện hành là gói quyền dùng chung thật. **Sửa một vai tr�
 
 ### Cách xử lý khi “có quyền nhưng vẫn không làm được”
 
-Kiểm theo đúng thứ tự: membership active → vai trò → binding → scope → override `DENY` → runtime flag → RLS/RPC. Với sổ quỹ, cần kiểm thêm người giữ sổ; với phiếu tiền, quyền **duyệt** và quyền **ghi sổ** là hai năng lực khác nhau.
+Kiểm theo đúng thứ tự: membership active → vai trò → binding → scope → override `DENY` → runtime flag → RLS/RPC. Với sổ quỹ, cần kiểm thêm người giữ sổ; với phiếu tiền, **giữ sổ quỹ** là điều kiện để bấm **Chi**, quyền duyệt thu chi không thay được.
 
 ## Ba mức hiển thị trong bộ chọn quyền
 
@@ -94,11 +94,15 @@ Các bảng dưới dùng đúng key `module.action`. Route là đường dẫn 
 | **Ghi chỉ số** · `/meter-readings` | `meter_readings.view/create/edit/delete/export`. |
 | **Hoá đơn** · `/invoices` | `invoices.view/create/edit/delete/approve/cancel/record_payment/print/export`. `approve` là nhạy cảm; `record_payment` cho phép ghi nhận thanh toán nhưng posting vẫn bị server/sổ kiểm lại. |
 | **Thu tiền mobile** · `/thu-tien` | `thu_tien.view`, `thu_tien.collect`, `thu_tien.undo`, `thu_tien.report`. Các route báo cáo debt cũ đều chuyển hướng về trang này. |
-| **Thu chi** · `/income-expense` | `income_expenses.view/create/edit/delete/approve/cancel/print/export/all_buildings/restricted_create/restricted_view/reverse/self_approve_within_limit`; thêm `approvals.emergency_override`. Các key `approve`, `all_buildings`, `restricted_*`, `reverse`, `self_approve_within_limit` và `emergency_override` là nhạy cảm. Từ 25/11/2026 màn Chờ duyệt đã bỏ: `/approvals` chuyển hướng về `/income-expense` (tab Chờ xử lý), mọi phiếu duyệt ở đây — phiếu chi lợi nhuận / tạm ứng / lương điều hành cần thêm quyền chi lợi nhuận (hoặc quyền trả lương điều hành) cùng `income_expenses.approve` ở toà của phiếu. |
+| **Thu chi** · `/income-expense` | `income_expenses.view/create/edit/delete/approve/cancel/print/export/all_buildings/restricted_create/restricted_view/reverse/self_approve_within_limit`; thêm `approvals.emergency_override`. Các key `approve`, `all_buildings`, `restricted_*`, `reverse`, `self_approve_within_limit` và `emergency_override` là nhạy cảm. Từ 25/12/2026 phiếu chi không còn bước Duyệt: ai đang **giữ sổ quỹ** thì bấm **Chi** được, không cần `approve`. Quyền `approve` chỉ còn cần cho phiếu thu đang chờ, phiếu bỏ cọc và tiền chia lợi nhuận (phiếu chi lợi nhuận / tạm ứng / lương điều hành cần thêm quyền chi lợi nhuận hoặc quyền trả lương điều hành); người có quyền này cũng nhận tin khi có khoản chi vượt mức. `/approvals` cũ chuyển về `/income-expense`, thẻ **Chưa chi**. |
 | **Tiền thừa** · `/reports/finance/overpayment` | `excess_amounts.view/create/edit/delete`. Lưu ý báo cáo hiện còn tính theo chênh lệch hoá đơn, không phải credit lot authoritative. |
 
-::: danger Duyệt, ghi sổ và đảo bút toán là ba quyền khác nhau
-`income_expenses.approve` chỉ quyết định workflow. Ghi tiền cần `cashbooks.post` cùng quyền/scope giữ sổ phù hợp. Đảo một posting đã hiệu lực cần `income_expenses.reverse`; hệ thống sinh bút toán ngược và giữ phiếu gốc, không xoá lịch sử.
+::: danger Chi, hoàn tác và huỷ cần những gì
+- **Chi**: đang giữ sổ quỹ (vai trò có `cashbooks.post` trên đúng sổ).
+- **Hoàn tác**: đang giữ sổ đã chi, và là người đã bấm Chi hoặc có `income_expenses.reverse`. Chủ công ty làm được với mọi sổ.
+- **Huỷ**: người lập phiếu hoặc người có `income_expenses.cancel` ở toà đó; phiếu đã chi thì còn phải đang giữ sổ đó. Chủ công ty làm được với mọi sổ.
+
+Hệ thống giữ lịch sử của mọi lần chi, hoàn tác và huỷ, không xoá phiếu.
 :::
 
 ### Cổ đông & tài chính cá nhân
@@ -166,10 +170,10 @@ Một số màn không có dòng riêng trong bộ chọn quyền; route của c
 | Tình huống | Cách hiểu và xử lý |
 |---|---|
 | Có key `view` nhưng không thấy dữ liệu của một toà | Scope binding không bao gồm toà đó, hoặc RLS lọc theo phạm vi. |
-| Có quyền duyệt phiếu nhưng không có nút Thu/Chi | Duyệt và posting tách nhau; kiểm `cashbooks.post`, custody và scope sổ. |
+| Có quyền duyệt thu chi nhưng nút Chi vẫn mờ | Bạn chưa giữ sổ quỹ nào. Nhờ chủ công ty giao sổ ở [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/), hoặc nhờ người giữ sổ bấm Chi. |
 | Có quyền Trung tâm mạng nhưng route 404/không hiện | Cờ phát hành của bản build đang `off` (bản production hiện bật). |
 | Có `network_center.execute` nhưng nút thao tác bị khoá | Toà đang ở chế độ **Chỉ đọc** hoặc **Đã tắt**; đó là cài đặt triển khai theo toà. |
-| Thấy nút Duyệt ở toà này nhưng không thấy ở toà khác | Đúng mô hình: quyền được đọc theo toà/sổ trong phạm vi binding. |
+| Bấm được nút ở toà này nhưng không bấm được ở toà khác | Đúng mô hình: quyền được đọc theo toà/sổ trong phạm vi binding. |
 | Sửa vai trò rồi nhiều người đổi quyền | Đúng mô hình V3: họ dùng chung vai trò. Muốn thay đổi riêng một người, chỉnh binding/scope/override hoặc tạo vai trò khác. |
 | Cấp quyền lương nhưng nhân viên chỉ thấy lương mình | `/finance/salary` tự rẽ theo năng lực và cấu hình; RLS không cho xem toàn bộ chỉ vì route mở được. |
 | Không thấy báo cáo công nợ cũ | Các route debt đã chuyển về `/thu-tien`; dùng quyền `thu_tien.*`. |

@@ -1,6 +1,6 @@
 ---
 title: "Câu hỏi thường gặp (FAQ)"
-description: "Giải đáp các điểm dễ nhầm trong bản hiện hành: duyệt khác ghi sổ, phiếu chờ duyệt và chốt lợi nhuận, cọc, làm tròn, nợ cũ, hoàn tiền, báo cáo legacy, route chuyển hướng và RBAC V3."
+description: "Giải đáp các điểm dễ nhầm trong bản hiện hành: phiếu Chưa chi khác Đã chi, phiếu Chưa chi và chốt lợi nhuận, cọc, làm tròn, nợ cũ, hoàn tiền, báo cáo legacy, route chuyển hướng và RBAC V3."
 routes: []
 permissions: []
 viewport: desktop
@@ -16,28 +16,32 @@ status: published
 
 Trang này trả lời các tình huống dễ bị hiểu sai khi vận hành ptcrm. Nội dung ưu tiên **hành vi của code và cấu trúc dữ liệu hiện hành**, đồng thời nói rõ chỗ nào của ứng dụng vẫn còn dùng nguồn legacy để bạn không lấy một con số chưa canonical làm căn cứ quyết định.
 
-## Phiếu đã duyệt có phải tiền đã vào hoặc ra quỹ chưa?
+## Lập phiếu rồi thì tiền đã vào hoặc ra quỹ chưa?
 
-**Không.** Finance V2 tách bốn trục độc lập:
+**Chưa chắc. Nhìn nhãn của phiếu:**
 
-| Trục | Trả lời câu hỏi |
+| Nhãn | Tiền trong sổ quỹ |
 |---|---|
-| `approval_status` | Phiếu đã được phê duyệt workflow chưa? |
-| `review_state` | Phiếu chờ duyệt, cần bổ sung hay đang tranh chấp? |
-| `posting_mode` | Phiếu có đi qua sổ quỹ hay chỉ là bút toán không tiền? |
-| `posting_status` | Posting đã ghi sổ, chưa ghi, đã đảo hay không áp dụng? |
-
-Một phiếu `APPROVED/UNPOSTED` chỉ là **Đã Duyệt - Chưa Thu/Chi**. Chỉ `posting_status=POSTED` mới hiện **Đã Thu** hoặc **Đã Chi** và mới được coi là tiền thật trong sổ. Phiếu `NON_CASH/NOT_APPLICABLE` là **Đã ghi nhận - Không qua sổ**; `REVERSED` là **Đã hoàn tác**.
+| **Chưa chi** | Chưa ra khỏi sổ. Người giữ sổ còn phải bấm **Chi**. |
+| **Đã chi** | Đã ra khỏi sổ. |
+| **Chờ thu** | Chưa vào sổ. |
+| **Đã thu** | Đã vào sổ. |
+| **Ghi nhận nội bộ** | Không có tiền ra vào, ví dụ cấn trừ cọc. |
+| **Đã huỷ** | Không tính. |
 
 ::: danger Khi đối soát tiền
-Không kết luận từ chữ **Đã duyệt**. Hãy mở phiếu, kiểm trạng thái **Đã Thu/Đã Chi**, sổ quỹ, posting và lịch sử hoàn tác. Báo cáo dòng tiền canonical đọc posting line còn hiệu lực, gồm cả dòng `POSTING` và `REVERSAL`.
+Mở phiếu, xem nhãn, sổ quỹ và **Lịch sử thao tác**. Báo cáo [Dòng tiền](/04-bao-cao/dong-tien/) chỉ cộng tiền đã vào ra sổ quỹ, kể cả các lần hoàn tác.
 :::
 
-## Phiếu chờ duyệt có tính vào lợi nhuận không? Vì sao không chốt được tháng?
+## Vì sao không còn nút Duyệt?
 
-Có. Báo cáo lợi nhuận hiện **đã tính** phiếu chờ duyệt thuộc kết quả kinh doanh vào tổng và ghi riêng một dòng *"Trong tổng có: n phiếu chờ duyệt (thu … · chi …)"*. Vì vậy số lợi nhuận không nhảy lần nữa khi phiếu được duyệt.
+Từ 25/12/2026, phiếu chi không còn bước Duyệt. Ai đang giữ sổ quỹ thì chọn sổ, thêm ảnh rồi bấm **Chi** một lần. Khoản chi vượt mức vẫn chi được, máy gắn dấu nhắc và báo cho chủ công ty xem lại. Riêng tiền chia lợi nhuận vẫn phải do chủ công ty bấm **Chi**. Xem [Thu chi](/03-quan-ly-van-hanh/thu-chi/).
 
-Khi chốt lợi nhuận một tháng của một toà, máy chủ **từ chối** nếu tháng đó (theo ngày phiếu) còn phiếu ở trạng thái chờ duyệt, với thông báo dạng *"Còn N phiếu chờ duyệt trong tháng MM/YYYY của toà …: mã phiếu… — duyệt hoặc huỷ trước khi chốt."* Phiếu **Đã Duyệt - Chưa Chi** không chặn chốt. Xem [Chia lợi nhuận cổ đông](/03-quan-ly-van-hanh/chia-loi-nhuan/) và [Thu chi](/03-quan-ly-van-hanh/thu-chi/) (tab **Chờ xử lý**) để xử lý phiếu chờ.
+## Phiếu Chưa chi có tính vào lợi nhuận không? Vì sao không chốt được tháng?
+
+**Có tính, từ tháng 12/2026.** Phiếu **Chưa chi** trừ ngay vào lợi nhuận của tháng phát sinh. Khi bạn bấm **Chi** ở tháng sau, sổ quỹ trừ ở ngày đó, còn lợi nhuận không trừ thêm lần nữa. Vì vậy phiếu Chưa chi không cản việc chốt lợi nhuận tháng.
+
+Khi chốt, máy chỉ còn từ chối nếu tháng đó của toà còn **phiếu thu Chờ thu** hoặc **phiếu chi cần rà** (nghi trùng). Câu báo có dạng *"Còn N phiếu chờ duyệt trong tháng MM/YYYY của toà …: mã phiếu…"* và ghi loại sau mỗi mã. Mở phiếu ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/): phiếu thu thì **Thu** hoặc **Huỷ**, phiếu cần rà thì **Chi** hoặc **Huỷ**, rồi chốt lại. Các tháng trước 12/2026 theo luật cũ: phiếu chi chưa chi cũng cản chốt. Xem [Chia lợi nhuận cổ đông](/03-quan-ly-van-hanh/chia-loi-nhuan/).
 
 ## Vì sao cọc không được tính vào doanh thu?
 
@@ -74,10 +78,10 @@ Các route báo cáo công nợ cũ `/reports/finance/new-contract-debt`, `/repo
 
 ## Hoàn tiền hoá đơn có chi tiền ngay không?
 
-**Không ở bước tạo nghĩa vụ hiện tại.** Core tạo phiếu hoàn ở trạng thái `UNAPPROVED/UNPOSTED`, chưa gán sổ (`account_id=NULL`). Nó chưa phải tiền đã chi. Chỉ khi phiếu được duyệt đúng workflow, gán sổ và posting thành `POSTED` thì mới là **Đã Chi**.
+**Không, trừ khi bạn bấm Chi.** Bấm **Lập phiếu chi** thì phiếu hoàn nằm ở **Chưa chi**, tiền còn trong quỹ.
 
-::: warning Kiểm phiếu thật sau khi lập yêu cầu hoàn
-Hộp hoàn tiền trên hoá đơn tự ghi rõ: *"Đây là bước lập yêu cầu hoàn tiền. Chưa thực hiện chi; kiểm tra sổ quỹ khi duyệt và chi phiếu."* Sau khi tạo yêu cầu, mở phiếu trong [Thu chi](/03-quan-ly-van-hanh/thu-chi/) và kiểm trạng thái; không suy "đã lập yêu cầu" là tiền đã ra quỹ.
+::: warning Trả khách rồi thì nhớ bấm Chi
+Hộp **Đã lập phiếu hoàn trả** có sẵn nút **Chi**: bạn đang giữ sổ và đã trả khách thì bấm ngay, chọn sổ, thêm ảnh. Bấm **Để sau** thì phiếu nằm ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/), thẻ **Chưa chi**, chờ người giữ sổ chi.
 :::
 
 Hoàn **cọc** khi thanh lý hợp đồng đi theo luồng riêng — xem [Hoàn / bỏ cọc](/03-quan-ly-van-hanh/hoan-bo-coc/).
@@ -86,9 +90,9 @@ Hoàn **cọc** khi thanh lý hợp đồng đi theo luồng riêng — xem [Ho�
 
 Chưa. Báo cáo hiện tính `paid_amount - total_amount` trên hoá đơn. Nguồn authoritative của credit còn lại là `customer_credit_lots.remaining_amount`, vì credit có thể đã được áp dụng hoặc hoàn ở bước khác. Dùng báo cáo hiện tại như **chỉ báo reconciliation theo hoá đơn**, không dùng nó làm số dư nghĩa vụ cuối cùng với khách. Xem [Tiền thừa](/03-quan-ly-van-hanh/tien-thua/) và tab **Tiền thừa** trong [Trung tâm báo cáo tài chính](/04-bao-cao/hub-tai-chinh/).
 
-## Vì sao phòng chuyển sang Đã cọc/Giữ chỗ dù phiếu chưa duyệt?
+## Vì sao phòng chuyển sang Đã cọc/Giữ chỗ dù phiếu cọc còn Chờ thu?
 
-Trạng thái giữ phòng là một quy tắc vận hành khác với trạng thái tiền. Khi có phiếu giữ chỗ chưa huỷ, phòng có thể chuyển `RESERVED` và bị loại khỏi danh sách phòng trống trước khi phiếu tiền được duyệt/post. Khi huỷ hoặc chuyển cọc vào hợp đồng, trạng thái phòng được tính lại. **Giữ phòng không chứng minh tiền đã vào sổ.**
+Trạng thái giữ phòng là một quy tắc vận hành khác với trạng thái tiền. Khi có phiếu giữ chỗ chưa huỷ, phòng có thể chuyển `RESERVED` và bị loại khỏi danh sách phòng trống trước khi tiền cọc vào sổ quỹ. Khi huỷ hoặc chuyển cọc vào hợp đồng, trạng thái phòng được tính lại. **Giữ phòng không chứng minh tiền đã vào sổ.**
 
 ## Hợp đồng gia hạn sao vẫn là ACTIVE?
 
@@ -126,8 +130,8 @@ Tương tự, hai liên kết **FAQ** (`/faq`, *Câu hỏi thường gặp* — 
 
 1. Dừng bấm lại để tránh yêu cầu trùng.
 2. Ghi lại URL, thời điểm, người thao tác, toà/phòng/hợp đồng/hoá đơn liên quan.
-3. Kiểm phiếu theo mã/id ở **Thu chi**, kiểm `posting_status`, sổ quỹ và lịch sử reversal.
-4. Kiểm **Sổ quỹ** hoặc báo cáo dựa trên posting; không chỉ nhìn badge duyệt.
+3. Tìm phiếu theo mã ở **Thu chi**, xem nhãn, sổ quỹ và **Lịch sử thao tác**.
+4. Kiểm số dư ở **Sổ quỹ**.
 5. Gửi báo lỗi theo mẫu tại [Kênh hỗ trợ](/07-thong-tin-khac/kenh-ho-tro/), không gửi mật khẩu hay dữ liệu nhạy cảm không cần thiết.
 
 ## Quy trình liên quan

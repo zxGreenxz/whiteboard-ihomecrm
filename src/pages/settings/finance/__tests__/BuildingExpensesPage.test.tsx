@@ -42,11 +42,11 @@ function openAt(month='2026-11') {
   fireEvent.change(screen.getByLabelText('Tháng'),{target:{value:month}});
 }
 it('mức duyệt theo đúng tòa và tháng, gập chi tiết khi đổi tòa', () => {
-  openAt();expect(screen.getByText('Duyệt trong hạn mức tháng')).toBeTruthy();
+  openAt();expect(screen.getByText('Cảnh báo khi vượt cam kết tháng')).toBeTruthy();
   expect(screen.getByText('400.000đ')).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'Internet'}));expect(screen.getByText('Chi tiết Internet')).toBeTruthy();
   fireEvent.change(screen.getByLabelText('Tòa nhà'), {target:{value:'b'}});
-  expect(screen.getByText('Duyệt đúng giá')).toBeTruthy();expect(screen.queryByText('Chi tiết Internet')).toBeNull();
+  expect(screen.getByText('Theo giá đã công bố')).toBeTruthy();expect(screen.queryByText('Chi tiết Internet')).toBeNull();
   fireEvent.change(screen.getByLabelText('Tháng'),{target:{value:'2026-12'}});
   expect(screen.getByText('600.000đ')).toBeTruthy();
 });
@@ -61,12 +61,12 @@ it('nhân viên thấy giá, chỉ chọn được tòa trong phạm vi và khô
 it('lỗi nguồn công tắc không được ngầm chuyển sang duyệt đúng giá', () => {
   state.fail=true;openAt();
   expect(screen.getByRole('alert')).toBeTruthy();
-  expect(screen.getByText('Chưa xác định cách duyệt')).toBeTruthy();
-  expect(screen.queryByText('Duyệt đúng giá')).toBeNull();
+  expect(screen.getByText('Chưa xác định quy tắc')).toBeTruthy();
+  expect(screen.queryByText('Theo giá đã công bố')).toBeNull();
 });
 it('chạy thử vẫn dùng luồng đóng phí và không hiện số còn lại như mức đang áp', () => {
   state.route='SHADOW';openAt();
-  expect(screen.getByText('Duyệt đúng giá')).toBeTruthy();
+  expect(screen.getByText('Theo giá đã công bố')).toBeTruthy();
   expect(screen.queryByText('400.000đ')).toBeNull();
 });
 it('chủ công ty vẫn mở được luật và lịch sử khi chưa có tòa', () => {

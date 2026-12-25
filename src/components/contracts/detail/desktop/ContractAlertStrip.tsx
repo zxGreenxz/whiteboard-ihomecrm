@@ -118,22 +118,21 @@ export function ContractAlertStrip({
           <p className="font-medium">Phiếu thanh lý chờ xử lý ({choXuLy} phiếu)</p>
           {pendingForfeitCount > 0 && (
             <p className="text-[length:var(--fs-sm)]">
-              Vào{' '}
+              Phiếu «Doanh thu bỏ cọc» chưa được ghi nhận, nên cọc chưa vào doanh thu và hoá đơn
+              thanh lý chưa tất toán. Báo chủ công ty kiểm phiếu này trong{' '}
               <a href="/income-expense" className="font-medium underline">
                 Thu chi
-              </a>{' '}
-              bấm <b>Duyệt</b> phiếu "Doanh thu bỏ cọc" thì cọc mới vào doanh thu và hoá đơn
-              thanh lý mới tất toán.
+              </a>
+              .
             </p>
           )}
           {pendingRefundCount > 0 && (
             <p className="text-[length:var(--fs-sm)]">
-              Phiếu chi <b>"Trả khách thanh lý"</b> đang chờ: vào{' '}
+              Phiếu trả khách thanh lý <b>chưa chi</b>. Người giữ sổ mở phiếu trong{' '}
               <a href="/income-expense" className="font-medium underline">
                 Thu chi
-              </a>{' '}
-              → Sửa phiếu → <b>chọn sổ quỹ chi tiền</b> → Duyệt (chưa chọn sổ sẽ không duyệt
-              được).
+              </a>
+              , bấm <b>Chi</b>, chọn sổ mình giữ và thêm ảnh.
             </p>
           )}
         </Dai>

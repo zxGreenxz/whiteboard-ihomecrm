@@ -115,15 +115,30 @@ Không cần mở khoá/xoá allocation bằng nhiều DML client như flow cũ.
 - `app_private.assert_period_open_for_edit_v1` (cửa của mọi writer sửa/huỷ/đổi hình thức thu) chặn thêm
   **phiếu thu của hoá đơn thuộc tháng đã chốt** dù ngày phiếu ở tháng sau. Thu mới nợ cũ và duyệt khoản thu đó
   không đi qua cửa này nên vẫn làm được.
-- Không chốt được khi toà còn phiếu **Chờ duyệt** có ngày trong tháng (trigger
-  `a10_profit_month_lock_requires_no_pending` trên `profit_monthly`, phủ mọi đường đặt `locked_at`).
+- Không chốt được khi toà còn phiếu chưa xong có ngày trong tháng (trigger
+  `a10_profit_month_lock_requires_no_pending` trên `profit_monthly`, phủ mọi đường đặt `locked_at`). Từ kỳ 12/2026 chỉ còn
+  hai loại chặn: **phiếu thu đang chờ** và **phiếu chi cần rà** (`review_state = CHANGES_REQUESTED`, vd phiếu lặp nghi trùng);
+  phiếu chi Chưa chi **không chặn**. Kỳ trước 12/2026: mọi phiếu `UNAPPROVED` đều chặn như cũ.
 - Mở khoá: `profit_unlock_v2` kèm lý do 8–1000 ký tự (lưu `profit_close_runs` + `profit_close_revisions`).
+
+**Tính theo tháng phát sinh từ kỳ 12/2026** (chủ chốt 25/12/2026, migration `20261224204937`; không theo công tắc
+`thu_chi.mot_duong.v1`):
+- Phiếu CHI Chưa chi trừ ngay vào lợi nhuận của tháng nó phát sinh; sổ quỹ trừ ở ngày Chi. Mốc nằm ở một chỗ
+  (`profit_unpaid_expense_since_v1()` = 2026-12-01), điều kiện ở một chỗ (`profit_unpaid_expense_counted_v1`: phiếu CHI
+  `UNAPPROVED`, không bị cần rà). Phiếu THU vẫn chỉ tính khi đã vào sổ.
+- `fa_accrual_allocations` (nguồn của báo cáo, bản xem trước và dấu nguồn khi chốt), danh sách phiếu chặn chốt, báo cáo LN và
+  cầu quyết toán chủ nhà dùng chung luật này. Phiếu trải nhiều tháng thì phần rơi vào tháng trước mốc không tính.
+- Tháng đã chốt từ mốc: vẫn **Chi**, **Hoàn tác** về Chưa chi, thêm ảnh, chuyển hoa hồng sang trả qua lương, vì khoản đó đã nằm
+  trong số chốt (trigger tự kiểm chỉ các cột duyệt / ghi sổ / sổ quỹ đổi: `ie_expense_pay_delta_ok_v1`). Sửa tiền, toà, kỳ,
+  hạng mục, gỡ ảnh và huỷ vẫn khoá.
+- Kỳ trước 12/2026 giữ nguyên luật cũ và từng đồng. Phiếu Chưa chi rơi vào tháng đã chốt trước mốc không lập, không chi được;
+  muốn chi thì chủ mở khoá tháng đó.
 
 **Khoá theo KỲ + phát sinh sau chốt** (rà 21/10 F06, chủ chốt 22/10/2026 "chặn hẳn", migration
 [20261022172918](../../supabase/migrations/20261022172918_khoa_ky_thang_da_chot_ln.sql)):
 - Lợi nhuận tính theo **kỳ** (`fa_accrual_allocations`: phiếu gắn hoá đơn ⇒ tháng hoá đơn; hạng mục có kỳ ⇒
   các tháng của kỳ; không kỳ ⇒ tháng ngày phiếu), nên ngoài ngày phiếu, trigger còn xét **tháng KQKD theo kỳ**:
-  phiếu (bản cũ đang tính LN = đã duyệt; bản mới đã duyệt hoặc chờ duyệt) có phần KQKD rơi vào tháng đã chốt của
+  phiếu (bản cũ đang tính LN = đã vào sổ, từ kỳ 12/2026 gồm cả phiếu chi Chưa chi; bản mới đã hoặc chưa vào sổ) có phần KQKD rơi vào tháng đã chốt của
   toà ⇒ khoá **cả phiếu** như khoá theo ngày phiếu — lập, sửa, xoá, huỷ, **duyệt**, khôi phục đều bị chặn, với mọi
   người. Cùng các ngoại lệ không đổi tiền ở trên. Hạng mục: trigger AFTER `a02_ie_items_profit_period_lock` (thêm /
   sửa / xoá dòng có kỳ trong tháng đã chốt). Câu lỗi: `[PROFIT_LOCKED] Tháng MM/YYYY của toà X đã chốt lợi nhuận —
@@ -132,7 +147,7 @@ Không cần mở khoá/xoá allocation bằng nhiều DML client như flow cũ.
 - **Thu mới nợ cũ** vẫn đi: phiếu theo hoá đơn (tháng KQKD = tháng hoá đơn) không bị cửa kỳ chặn — thu tiền hoá
   đơn của tháng đã chốt (kèm tiền thối/hoàn trả gắn hoá đơn) và duyệt khoản đó vẫn làm được. Phiếu chờ duyệt có kỳ
   trong tháng đã chốt (dữ liệu trước khoá kỳ) vẫn huỷ/xoá được.
-- **Chi / Thu phiếu đã duyệt vẫn đi** (chủ chốt 16/11/2026, migration
+- **Chi / Thu phiếu đã duyệt vẫn đi** (luật cho tháng chốt trước 12/2026; chủ chốt 16/11/2026, migration
   [20261116090142](../../supabase/migrations/20261116090142_chi_phieu_da_duyet_qua_khoa_thang_ln.sql)): cửa chặn
   chốt chỉ đòi hết phiếu chờ duyệt, nên tháng có thể chốt khi còn phiếu **đã duyệt chưa chi**. Ghi sổ không đổi lợi
   nhuận tháng (`fa_accrual_allocations` không đọc cột ghi sổ / sổ quỹ), nên trigger miễn đúng hai bước của nút Chi
@@ -147,7 +162,8 @@ Không cần mở khoá/xoá allocation bằng nhiều DML client như flow cũ.
   đã chốt (theo `fa_accrual_allocations`) mà **tạo hoặc duyệt sau lúc chốt** — thu tiền hoá đơn tháng đã chốt, hoặc
   dữ liệu cũ trước khoá kỳ. Báo cáo LN (chế độ theo kỳ) **không cộng** chúng vào tháng đã chốt: bỏ khỏi danh sách
   thu/chi và tổng (dòng "Của iHome", bộ dò, phần chờ duyệt tính trên tổng mới), hiện chip "Phát sinh sau chốt —
-  chưa cộng vào tháng đã chốt: N khoản · thu X · chi Y" kèm danh sách; thanh kiểm chứng trừ đúng phần này phía
+  chưa cộng vào tháng đã chốt: N khoản · thu X · chi Y" kèm danh sách. Từ kỳ 12/2026 phiếu CHI xét theo lúc **lập**, nên bấm
+  Chi sau khi chốt không thành khoản phát sinh mới; thanh kiểm chứng trừ đúng phần này phía
   engine (không báo LỆCH giả) và chuyển "cần xem lại". Tab Chốt LN gắn nhãn "N khoản phát sinh sau chốt (chưa
   cộng)". Muốn cộng: mở khoá tháng ở tab Chốt LN rồi chốt lại.
 
@@ -265,7 +281,7 @@ Toà do chủ nhà sở hữu, công ty vận hành và nhận % lợi nhuận t
 - Phần quản lý = `round(LN × %)` khi LN > 0, ngược lại 0đ. Chủ nhà trả quản lý = phần quản lý + quản lý chi − quản lý thu + cọc/tiền khách trả thừa/tiền thối đang nằm ở sổ chủ nhà (âm ⇒ quản lý trả lại chủ nhà). Làm tròn **không** tính (là phần khách trả thiếu được bỏ qua). Cọc ở sổ quản lý chỉ hiển thị.
 - % quản lý và sổ chủ nhà theo **phiên bản tháng** (`app_private.landlord_operation_terms`, tháng M dùng `valid_from` lớn nhất ≤ M). Sửa "từ tháng X" (mặc định ngay sau tháng chốt gần nhất): so với điều khoản đang áp ở X, **trường nào đổi thì ghi trường đó** cho X và mọi mốc sau X — đổi % không kéo theo sổ của mốc khác và ngược lại; tháng trước X giữ nguyên; X không được là tháng đã chốt. Không dời "áp dụng từ tháng" ra sau tháng đã chốt (55000). Sổ chủ nhà thêm mới phải là sổ quỹ thật, chưa xoá (sổ đang có mà sau bị xoá vẫn giữ được).
 - Thanh lý tách theo `system_source` (`termination.revenue`, `forfeit_revenue`, `extra_receipt`, `refund`, `offset`, `rent_refund_*`); mọi dòng thuộc đúng một nhóm (tính KQKD / cọc / không tính) — nhóm "không tính" vẫn liệt kê kèm lý do.
-- Chốt tháng: chỉ tháng đã qua, không còn phiếu chờ duyệt, không có phiếu đã duyệt mà bút toán sổ quỹ bị đảo hoặc chưa ghi sổ (UNPOSTED), không có phiếu dùng sổ chủ nhà của toà vận hành khác, không có phiếu của toà khác ghi vào sổ chủ nhà của toà này, tháng đầu tiên không còn phiếu chờ duyệt ghi ngày trước tháng áp dụng, số dư đầu kỳ đã được đánh dấu "đã đối chiếu với chủ nhà" (khi số dư hoặc cọc trước kỳ ở sổ chủ nhà khác 0). Dấu đối chiếu gắn với **cơ sở** lúc xác nhận (tháng áp dụng + cọc trước kỳ): dời tháng hay cọc trước kỳ đổi (phiếu nhập muộn, đổi sổ) thì hết hiệu lực; xác nhận mới chỉ được nhận khi cơ sở không đổi ngay trong lần lưu đó và đúng số cọc trước kỳ màn đã hiện (`p_opening_seen_pre_start`) — không ai "xác nhận" một con số chưa thấy. CAS theo `source_hash` (chỉ dòng KQKD và cọc ở sổ chủ nhà — duyệt cọc giữ chỗ ở sổ quản lý không làm tháng "đã đổi"), append-only. Chốt **không khoá phiếu**: phiếu đổi sau khi chốt ⇒ màn báo "đổi sau khi chốt"; mở chốt (lý do ≥ 8 ký tự) rồi chốt lại.
+- Chốt tháng (quyết toán chủ nhà không đổi theo luật tháng phát sinh ở §4.3): chỉ tháng đã qua, không còn phiếu chờ thu / chưa chi, không có phiếu đã duyệt mà bút toán sổ quỹ bị đảo hoặc chưa ghi sổ (UNPOSTED), không có phiếu dùng sổ chủ nhà của toà vận hành khác, không có phiếu của toà khác ghi vào sổ chủ nhà của toà này, tháng đầu tiên không còn phiếu chờ duyệt ghi ngày trước tháng áp dụng, số dư đầu kỳ đã được đánh dấu "đã đối chiếu với chủ nhà" (khi số dư hoặc cọc trước kỳ ở sổ chủ nhà khác 0). Dấu đối chiếu gắn với **cơ sở** lúc xác nhận (tháng áp dụng + cọc trước kỳ): dời tháng hay cọc trước kỳ đổi (phiếu nhập muộn, đổi sổ) thì hết hiệu lực; xác nhận mới chỉ được nhận khi cơ sở không đổi ngay trong lần lưu đó và đúng số cọc trước kỳ màn đã hiện (`p_opening_seen_pre_start`) — không ai "xác nhận" một con số chưa thấy. CAS theo `source_hash` (chỉ dòng KQKD và cọc ở sổ chủ nhà — duyệt cọc giữ chỗ ở sổ quản lý không làm tháng "đã đổi"), append-only. Chốt **không khoá phiếu**: phiếu đổi sau khi chốt ⇒ màn báo "đổi sau khi chốt"; mở chốt (lý do ≥ 8 ký tự) rồi chốt lại.
 - Màn quản trị (không có trên link chủ nhà) kèm: khối **đối chiếu với Báo cáo LN** (`fa_accrual_allocations`) — cùng luật kỳ nên khớp từng đồng; lệch chỉ khi tháng đã chốt mà phiếu đổi sau đó, hoặc luật kỳ của `fa_accrual_allocations` đổi mà bản chép chưa đổi (lỗi kỹ thuật, màn báo đỏ); cảnh báo khoản chi cố định chưa có phiếu (theo Phí cố định theo toà, điện/nước mặc định, bỏ tiền nhà; hạng mục đã gắn khoá là nguồn đúng), phiếu ở toà khác/toà ảo có nhắc tên toà (bỏ dấu), phiếu toà khác ghi vào sổ chủ nhà, phiếu chờ duyệt trước tháng áp dụng, khoản lãi lỗ có **kỳ trước tháng áp dụng** mà phiếu lập sau (không tính, không chặn chốt). Dòng lãi lỗ mà hạng mục không còn tồn tại (KQKD bỏ qua) hiện ở "không tính" kèm lý do. Hộp cài đặt đánh dấu sổ "dùng chung với N toà khác" và không gợi ý sổ dùng chung.
 - Link chủ nhà: không lộ id, phiếu thu hiện tên sổ quỹ và ô "Chủ nhà nhận" hiện tổng theo từng sổ. Phiếu chi dùng nhãn bên chi, tên phiếu có hạng mục hạn chế bị che; ghi chú chốt và ghi chú thanh toán chủ nhà xem được. Toà bị xoá mềm / chuyển toà ảo ⇒ link chết. Huỷ thanh toán / thu hồi link: id/token không có và không có quyền trả cùng lỗi 42501.
 - Thanh toán quyết toán giữa hai bên ghi ở `app_private.landlord_settlement_payments` (không sinh phiếu thu/chi, huỷ phải có lý do). Còn lại = số dư đầu kỳ + Σ quyết toán tháng đã chốt − chủ nhà đã trả + quản lý đã trả; chưa chốt tháng nào thì màn ghi "Chưa chốt tháng nào" thay vì 0 đ.
