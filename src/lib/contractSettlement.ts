@@ -3,21 +3,16 @@
 //
 // KHÔNG I/O, KHÔNG đọc Date.now(). Mọi thứ ở đây phải kiểm được bằng unit test.
 //
-// ── HAI LÀN LÀ HIỂN THỊ, KHÔNG PHẢI TRẠNG THÁI ──────────────────────────────
-// Phiếu nằm ở "Cần rà soát" hay "Chờ duyệt" thì với trang Thu chi nó vẫn chỉ là
-// một phiếu UNAPPROVED. Khu này KHÔNG sở hữu trạng thái nào, không ghi cột nào
-// để đánh dấu làn. Làn suy ra tại chỗ từ dữ liệu sẵn có.
+// ── TRẠNG THÁI PHIẾU DÙNG CHUNG VỚI TRANG THU CHI (25/12/2026) ──────────────
+// Chưa chi · Đã chi · Đã huỷ · Ghi nhận nội bộ, suy bằng đúng `suyTrangThai` của
+// trang Thu chi. Khu này KHÔNG sở hữu trạng thái nào.
 //
-// ── BLOCKER ≠ CẢNH BÁO: ĐÂY LÀ CHỖ BẢN v1 SAI NẶNG NHẤT ─────────────────────
-// v1 gộp mọi vướng mắc thành một loại, nên phiếu tồn kỳ cũ bị đẩy vào "Cần rà
-// soát" rồi ẩn mất nút Duyệt — mà cách duy nhất để hết vướng lại chính là duyệt.
-// Vòng kẹt. Đo thật 21/09/2026: 50/95 phiếu chờ duyệt thuộc kỳ trước, tức hơn
-// nửa danh sách sẽ kẹt.
-//
-// Từ đây: chỉ BLOCKER mới đẩy phiếu sang làn rà soát. Cảnh báo chỉ hiện nhãn.
+// "Cần rà soát" không phải trạng thái: đó là phiếu Chưa chi còn vướng mắc đáng
+// xem lại trước khi chi. Nó chỉ nhắc, không khoá nút Chi.
 // =============================================================================
 
 import type { SettlementKind, SettlementKindSignal } from '@/lib/settlementTypes';
+import { chuTrangThai, suyTrangThai } from '@/lib/thuChi/hopDong';
 
 export type { SettlementKind, SettlementKindSignal };
 
@@ -36,25 +31,15 @@ export const DAU_CAN_BO_SUNG = '[CẦN BỔ SUNG]';
 export const DAU_DA_BO_SUNG = '[ĐÃ BỔ SUNG]';
 
 /**
- * 'pending'   — UNAPPROVED (chờ duyệt). Chỉ trạng thái này mới có làn.
- * 'approved'  — APPROVED + chưa ghi sổ (chờ chi).
- * 'reversed'  — APPROVED + REVERSED: đã ghi sổ rồi bút toán bị ĐẢO.
- *               ⚠ Bản trước gộp vào 'approved', và hệ quả nhìn thấy được là
- *               modal hiện nút "Ghi nhận chi" cho một phiếu đã từng chi — tức
- *               MỜI CHI LẦN HAI chỉ vì mapping hiển thị xếp nhầm chỗ. Hoàn tác
- *               không phải "chưa từng chi", cũng không phải "còn phải chi";
- *               muốn chi lại thì làm bên Thu chi, không phải ở lớp mặt này.
- * 'noncash'   — APPROVED + NOT_APPLICABLE: đã duyệt nhưng KHÔNG ghi quỹ (sổ ảo).
- *               KHÔNG phải "đã chi tiền cho khách". Đo thật: 3 phiếu, 9.515.634đ
- *               trên sổ ảo "CỌC (giữ hộ khách)", không có dòng posting nào.
- * 'paid'      — APPROVED + POSTED
- * 'cancelled' — đã huỷ
- * 'unknown'   — tổ hợp lạ. KHÔNG được coi là pending thao tác được.
+ * 'unpaid'    — Chưa chi: mới lập, phiếu cũ đã duyệt mà chưa ghi sổ, hoặc đã chi
+ *               rồi hoàn tác (tiền đã về sổ nên chi lại được).
+ * 'noncash'   — Ghi nhận nội bộ: phiếu nằm ở sổ ảo, tiền không rời sổ quỹ.
+ *               KHÔNG phải "đã chi tiền cho khách".
+ * 'paid'      — Đã chi: đã vào sổ quỹ.
+ * 'cancelled' — Đã huỷ.
+ * 'unknown'   — thiếu hoặc lạ trạng thái. KHÔNG đoán là Chưa chi.
  */
-export type SettlementStatus =
-  | 'pending' | 'approved' | 'reversed' | 'noncash' | 'paid' | 'cancelled' | 'unknown';
-
-export type SettlementLane = 'can-ra-soat' | 'cho-duyet';
+export type SettlementStatus = 'unpaid' | 'noncash' | 'paid' | 'cancelled' | 'unknown';
 
 export type SettlementIssue =
   // Blocker. GỘP ba thứ làm một theo yêu cầu chủ 22/09/2026: thiếu tên người
@@ -71,8 +56,7 @@ export type SettlementIssue =
   | 'BASIS_NOT_APPLICABLE'   // ghi chú: loại này không có công thức căn cứ
   // Cảnh báo: các dấu phân loại chỏi nhau, hoặc không dấu nào xác định được
   // loại. CỐ Ý KHÔNG phải blocker: phân loại là việc HIỂN THỊ của khu này, còn
-  // phiếu thì vẫn là phiếu hợp lệ bên Thu chi. Biến nó thành blocker là dựng
-  // lại đúng vòng kẹt mô tả ở đầu file — người duyệt không có cách nào "sửa
+  // phiếu thì vẫn là phiếu hợp lệ bên Thu chi, và ở đây không có cách nào "sửa
   // phân loại" ngoài việc sửa hạng mục bên Thu chi.
   | 'CLASSIFICATION_REVIEW'
   | 'OLD_PERIOD';            // cảnh báo: phiếu thuộc kỳ trước
@@ -124,7 +108,7 @@ export interface SettlementRow {
    * (`kindConflict` thì KHÁC: nó có consumer thật, đừng gộp hai thứ.)
    */
   kindSource: SettlementKindSignal;
-  /** Các dấu phân loại chỏi nhau ⇒ cần người đối chiếu. Không chặn duyệt. */
+  /** Các dấu phân loại chỏi nhau ⇒ cần người đối chiếu. */
   kindConflict: boolean;
   voucherId: string;
   voucherCode: string | null;
@@ -161,8 +145,8 @@ export interface SettlementRow {
   /** Hook luôn gán; optional để giữ tương thích caller/fixture cũ. */
   validationState?: 'loading' | 'ready' | 'error';
   status: SettlementStatus;
-  /** Hai cột THÔ, giữ nguyên như DB — writer và bảng nút phải đọc chúng, không
-   *  suy ngược từ `status` (REVERSED và UNPOSTED cùng ra 'approved'). */
+  /** Hai cột THÔ, giữ nguyên như DB: phiếu mới và phiếu đã duyệt kiểu cũ cùng ra
+   *  Chưa chi nhưng chỉ phiếu mới còn sửa được người nhận. */
   approvalStatus: string | null;
   postingStatus: string | null;
   postingMode: string | null;
@@ -207,29 +191,24 @@ export interface SettlementRow {
 
 /** Trạng thái không còn việc để nhắc. */
 const DA_DONG: ReadonlySet<SettlementStatus> =
-  new Set(['paid', 'cancelled', 'noncash', 'reversed', 'unknown']);
+  new Set(['paid', 'cancelled', 'noncash', 'unknown']);
 
 export function settlementStatusOf(
   approval: string | null | undefined,
   posting: string | null | undefined,
+  mode?: string | null,
 ): SettlementStatus {
-  if (approval === 'CANCELLED') return 'cancelled';
-  if (approval === 'UNAPPROVED') return 'pending';
-  if (approval === 'APPROVED') {
-    if (posting === 'POSTED') return 'paid';
-    if (posting === 'NOT_APPLICABLE') return 'noncash';
-    // Bút toán bị ĐẢO có trạng thái riêng — xem chú thích của 'reversed'.
-    if (posting === 'REVERSED') return 'reversed';
-    // UNPOSTED và null là "đã duyệt, chưa ghi sổ".
-    return 'approved';
+  if (approval !== 'CANCELLED' && approval !== 'UNAPPROVED' && approval !== 'APPROVED') return 'unknown';
+  switch (suyTrangThai({ type: 'EXPENSE', approval_status: approval, posting_status: posting, posting_mode: mode })) {
+    case 'DA_HUY': return 'cancelled';
+    case 'DA_CHI': return 'paid';
+    case 'GHI_NHAN': return 'noncash';
+    default: return 'unpaid';
   }
-  // Giá trị lạ hoặc thiếu: KHÔNG đoán là pending. Đoán sai theo hướng đó là mời
-  // người dùng bấm duyệt một thứ mình không hiểu.
-  return 'unknown';
 }
 
 /**
- * Vướng mắc này có đẩy phiếu sang làn rà soát không?
+ * Vướng mắc này có đáng xếp phiếu vào "Cần rà soát" không?
  *
  * Thuần theo loại vướng mắc — không còn xét thuộc tính nào của dòng, vì điều
  * kiện "thiếu thông tin thanh toán" đã tự cân nhắc ảnh đính kèm lúc phát hiện.
@@ -286,24 +265,9 @@ export function detectIssues(
 }
 
 /**
- * Làn hiển thị. Chỉ phiếu CHỜ DUYỆT mới có làn — phiếu đã duyệt, đã chi, không
- * ghi quỹ, đã huỷ nằm ở các khối riêng của bảng và vẫn phải thao tác được.
- *
- * ⚠ Nút Chi phải dùng được với phiếu ĐÃ DUYỆT, mà phiếu đó trả `null` ở đây.
- * Đừng dùng hàm này làm điều kiện hiện nút Chi.
- */
-export function laneOf(
-  row: Pick<SettlementRow, 'status' | 'issues' | 'validationState'>,
-): SettlementLane | null {
-  if (row.status !== 'pending') return null;
-  if (row.validationState && row.validationState !== 'ready') return 'can-ra-soat';
-  return row.issues.some(isBlocker) ? 'can-ra-soat' : 'cho-duyet';
-}
-
-/**
  * Đọc dấu từ ghi chú bổ sung của MỘT phiếu.
  * Luật: dấu của dòng MANG DẤU mới nhất thắng. Ghi chú không mang dấu nào thì bỏ
- * qua — người ta vẫn ghi chú bình thường mà không định chuyển làn.
+ * qua — đó là ghi chú bình thường.
  *
  * `notes` phải sắp theo `created_at` TĂNG DẦN — đúng thứ tự
  * `hydrateIncomeExpenseSupplements` trả về.
@@ -332,32 +296,21 @@ export function sumOnVoucher(rows: Pick<SettlementRow, 'amount' | 'status'>[]): 
 // =============================================================================
 
 /**
- * Trạng thái NHÌN THẤY trên bảng. Khác `SettlementStatus` đúng một điểm:
- * 'review' được TÁCH RA khỏi 'pending'.
- *
- * Với Thu chi, cả hai vẫn là UNAPPROVED — 'review' chỉ nghĩa là phiếu chờ duyệt
- * còn vướng blocker. Xem khối "BLOCKER ≠ CẢNH BÁO" ở đầu file.
+ * Như `SettlementStatus`, thêm 'review': phiếu Chưa chi còn vướng mắc nên xem lại
+ * trước khi chi. Chữ trạng thái vẫn là Chưa chi, vướng mắc in ngay bên dưới.
  */
-export type ViewStatus =
-  | 'review' | 'pending' | 'approved' | 'reversed'
-  | 'noncash' | 'paid' | 'cancelled' | 'unknown';
+export type ViewStatus = SettlementStatus | 'review';
 
-/** Bộ lọc trạng thái trên thanh công cụ. 'pendpay' chỉ dùng khi bật gộp. */
+/** Bộ lọc trạng thái trên thanh công cụ. 'open' = mọi phiếu Chưa chi. */
 export type StatusFilter =
-  | 'open' | 'all' | 'review' | 'pending' | 'approved' | 'pendpay'
-  | 'noncash' | 'paid' | 'cancelled' | 'reversed' | 'unknown';
+  | 'open' | 'all' | 'review' | 'noncash' | 'paid' | 'cancelled' | 'unknown';
 
 export const STATUS_STYLE: Record<ViewStatus, { nhan: string; bg: string; fg: string }> = {
-  review: { nhan: 'Cần rà soát', bg: '#fcebe9', fg: '#d6453f' },
-  pending: { nhan: 'Chờ duyệt', bg: '#fbf1da', fg: '#c97a10' },
-  approved: { nhan: 'Đã duyệt · chờ chi', bg: '#e8f3ec', fg: '#1f7a52' },
-  // Đã ghi sổ rồi bị đảo. KHÔNG phải "chưa từng chi" — xem 'reversed' ở trên.
-  reversed: { nhan: 'Đã hoàn tác', bg: '#f3ecf7', fg: '#6b4a86' },
-  // KHÔNG gọi là "Đã chi": đây là phiếu duyệt xong nhưng ghi vào sổ ảo, tiền
-  // chưa hề rời két. Đo thật 21/09: 3 phiếu / 9.515.634đ trên sổ "CỌC (giữ hộ)".
-  noncash: { nhan: 'Không ghi quỹ', bg: '#eef2f7', fg: '#41607a' },
-  paid: { nhan: 'Đã chi', bg: '#e6f5ec', fg: '#1f9d57' },
-  cancelled: { nhan: 'Đã từ chối', bg: '#f0ede6', fg: '#8d8678' },
+  review: { nhan: chuTrangThai('CHUA_CHI'), bg: '#fcebe9', fg: '#d6453f' },
+  unpaid: { nhan: chuTrangThai('CHUA_CHI'), bg: '#fbf1da', fg: '#c97a10' },
+  noncash: { nhan: chuTrangThai('GHI_NHAN'), bg: '#eef2f7', fg: '#41607a' },
+  paid: { nhan: chuTrangThai('DA_CHI'), bg: '#e6f5ec', fg: '#1f9d57' },
+  cancelled: { nhan: chuTrangThai('DA_HUY'), bg: '#f0ede6', fg: '#8d8678' },
   unknown: { nhan: 'Không xác định', bg: '#f0ede6', fg: '#8d8678' },
 };
 
@@ -373,35 +326,29 @@ export const KIND_LABEL: Record<SettlementRowKind, string> = {
 /** Chữ trên nút cuối dòng, đổi theo trạng thái. */
 export const ACTION_LABEL: Record<ViewStatus, string> = {
   review: 'Rà soát',
-  pending: 'Duyệt và Chi',
-  approved: 'Chi tiền',
-  // ⚠ KHÔNG phải 'Chi tiền'. Phiếu hoàn tác đã từng ghi sổ; mời chi tiếp ở đây
-  // là dựng lại đúng cái bẫy mà bản trước tạo ra khi gộp REVERSED vào 'approved'.
-  reversed: 'Xem phiếu',
+  unpaid: 'Xem và chi',
   noncash: 'Xem phiếu',
   paid: 'Xem phiếu',
-  cancelled: 'Xem lý do',
+  cancelled: 'Xem phiếu',
   unknown: 'Xem phiếu',
 };
 
-/** Trạng thái để HIỂN THỊ: tách 'review' ra khỏi 'pending' bằng làn. */
+/** Trạng thái để HIỂN THỊ: phiếu Chưa chi còn vướng, hoặc chưa đối chiếu xong, là 'review'. */
 export function viewStatusOf(
   row: Pick<SettlementRow, 'status' | 'issues' | 'validationState'>,
 ): ViewStatus {
-  if (row.status === 'pending') {
-    return laneOf(row) === 'can-ra-soat' ? 'review' : 'pending';
-  }
-  return row.status;
+  if (row.status !== 'unpaid') return row.status;
+  const chuaDoiChieu = !!row.validationState && row.validationState !== 'ready';
+  return chuaDoiChieu || row.issues.some(isBlocker) ? 'review' : 'unpaid';
 }
 
 /**
- * Ba làn CÒN VIỆC PHẢI LÀM. Mọi thứ ngoài tập này là lịch sử: đã chi, không ghi
- * quỹ, hủy, hoàn tác, không xác định. Dùng chung cho bộ lọc "Cần xử lý", cho
- * định nghĩa Tồn Cũ và cho nhãn tồn — ba chỗ đó lệch nhau là bảng nói một đằng,
- * thẻ nói một nẻo.
+ * Phiếu CÒN VIỆC PHẢI LÀM: mọi phiếu Chưa chi. Ngoài tập này là lịch sử. Dùng
+ * chung cho bộ lọc "Chưa chi", cho định nghĩa Tồn Cũ và cho nhãn tồn — ba chỗ đó
+ * lệch nhau là bảng nói một đằng, thẻ nói một nẻo.
  */
 export const VIEC_CHUA_XONG: ReadonlySet<ViewStatus> =
-  new Set<ViewStatus>(['review', 'pending', 'approved']);
+  new Set<ViewStatus>(['review', 'unpaid']);
 
 /**
  * Phiếu có khớp bộ lọc trạng thái không.
@@ -415,22 +362,17 @@ export function matchStatus(view: ViewStatus, f: StatusFilter): boolean {
   switch (f) {
     case 'all': return true;
     case 'open': return VIEC_CHUA_XONG.has(view);
-    case 'pendpay': return view === 'pending' || view === 'approved';
     default: return view === f;
   }
 }
 
 export const STATUS_FILTER_LABEL: Record<StatusFilter, string> = {
-  open: 'Cần xử lý',
+  open: chuTrangThai('CHUA_CHI'),
   all: 'Tất cả trạng thái',
   review: 'Cần rà soát',
-  pending: 'Chờ duyệt',
-  approved: 'Chờ chi',
-  pendpay: 'Chờ duyệt và chi',
-  noncash: 'Không ghi quỹ',
-  paid: 'Đã chi',
-  cancelled: 'Từ chối / hủy',
-  reversed: 'Đã hoàn tác',
+  noncash: chuTrangThai('GHI_NHAN'),
+  paid: chuTrangThai('DA_CHI'),
+  cancelled: chuTrangThai('DA_HUY'),
   // Có mặt để KHÔNG GIẤU phiếu nào: tổ hợp trạng thái lạ vẫn phải soi được.
   unknown: 'Không xác định',
 };
@@ -456,17 +398,17 @@ export interface PeriodFilterState {
 
 /** Bộ lọc trạng thái này có phải "việc chưa xong" không. */
 const LOC_VIEC_CHUA_XONG: ReadonlySet<StatusFilter> =
-  new Set<StatusFilter>(['open', 'review', 'pending', 'approved', 'pendpay']);
+  new Set<StatusFilter>(['open', 'review']);
 
 /**
  * Phạm vi kỳ được phép chọn cho một bộ lọc trạng thái.
  *
- * Việc chưa xong có đủ ba. Trạng thái LỊCH SỬ (đã chi, không ghi quỹ, hủy, hoàn
- * tác, không xác định) chỉ có hai — "Tồn Cũ" theo định nghĩa là việc còn phải
+ * Việc chưa xong có đủ ba. Trạng thái LỊCH SỬ (đã chi, ghi nhận nội bộ, đã huỷ,
+ * không xác định) chỉ có hai — "Tồn Cũ" theo định nghĩa là việc còn phải
  * làm, nên ghép nó với một trạng thái đã xong luôn ra bảng rỗng.
  *
  * 'all' (Tất cả trạng thái) vẫn mở Tồn Cũ; chọn xong thì `normalisePeriodFilter`
- * kéo trạng thái về "Cần xử lý" cho đúng nghĩa.
+ * kéo trạng thái về "Chưa chi" cho đúng nghĩa.
  */
 export function periodScopeOptions(f: StatusFilter): PeriodScope[] {
   return f === 'all' || LOC_VIEC_CHUA_XONG.has(f)
@@ -492,7 +434,7 @@ export function periodScopeLabel(scope: PeriodScope, period: string): string {
  */
 export function normalisePeriodFilter(s: PeriodFilterState): PeriodFilterState {
   if (s.scope !== 'prior') return s;
-  // Tồn Cũ + "Tất cả trạng thái" ⇒ về Cần xử lý, giữ phạm vi.
+  // Tồn Cũ + "Tất cả trạng thái" ⇒ về Chưa chi, giữ phạm vi.
   if (s.status === 'all') return { scope: 'prior', status: 'open' };
   // Tồn Cũ + một trạng thái đã xong ⇒ về Kỳ hiện tại, giữ trạng thái.
   if (!LOC_VIEC_CHUA_XONG.has(s.status)) return { scope: 'current', status: s.status };
@@ -561,21 +503,6 @@ export function isOldPeriodWork(
   period: string,
 ): boolean {
   return matchScope(row, 'prior', period) === 'in';
-}
-
-export interface GroupTotal { count: number; total: number }
-
-/** Đếm và cộng đúng tập dòng của MỘT nhóm trạng thái hiển thị. */
-export function groupTotal(rows: SettlementRow[], views: ViewStatus[]): GroupTotal {
-  const chon = new Set(views);
-  let count = 0;
-  let total = 0;
-  for (const r of rows) {
-    if (!chon.has(viewStatusOf(r))) continue;
-    count += 1;
-    total += r.amount;
-  }
-  return { count, total };
 }
 
 /**

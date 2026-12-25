@@ -3,15 +3,14 @@ import {useOrganization} from '@/contexts/OrganizationContext';
 import {getSessionUser} from '@/lib/authSession';
 import {financialReadNumber,financialReadRows} from '@/lib/financialReadValidation';
 import { readCreatedVoucherReceipt } from '@/lib/createdVoucherReceipt';
-import { feeVoucherCancelledBefore } from '@/lib/feeFeedback';
 // =============================================
 // useUtilityBills — data layer cho "Đóng tiền Điện nước" (/thu-tien).
 //
 // Chủ nhà đóng tiền điện/nước cho NHÀ CUNG CẤP (EVN / cấp nước) theo từng
-// toà + kỳ. Mỗi lần đóng = 1 phiếu CHI (RPC pay_utility_bill, SECURITY DEFINER)
-// từ sổ do user CHỌN (mặc định "…Thu" của user), có thể đính ảnh phiếu.
+// toà + kỳ. Mỗi lần đóng = 1 phiếu CHI (RPC pay_utility_bill, SECURITY DEFINER):
+// có ảnh và sổ mình giữ thì phiếu Đã chi luôn, thiếu một thứ thì nằm ở Chưa chi.
 // Mã PE/nước + tên chủ hộ lưu ở building_utility_accounts (upsert inline).
-// Hủy phiếu = soft-delete qua cancel_utility_bill.
+// Chi và Huỷ phiếu dùng hộp chung của trang Thu chi (components/thu-chi).
 //
 // Gọi supabase.rpc như METHOD + cast any (types.ts chưa regen) — y hệt
 // useCashHandovers.
@@ -21,6 +20,8 @@ import { useMemo } from 'react';
 import { rpcNullable } from "@/lib/rpcNullable";
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { lamMoiThuChi } from '@/hooks/thu-chi/lamMoi';
+import { suyTrangThai } from '@/lib/thuChi/hopDong';
 import { monthToStartDate, monthToEndDate } from '@/lib/monthPeriod';
 import { jsonProp } from '@/lib/jsonValue';
 import { fetchAllRows } from '@/lib/supabaseFetchAll';
@@ -48,17 +49,14 @@ export interface UtilityMeter {
   holder: string;
 }
 
-/** 1 phiếu chi điện/nước đã ghi nhận (enriched cho Báo cáo + Hủy phiếu). */
+/** 1 phiếu chi điện/nước của kỳ (enriched cho Báo cáo). */
 export interface UtilityPaymentRow {
   voucher_id: string;
   /**
-   * true = phiếu CHỜ DUYỆT (UNAPPROVED). `pay_utility_bill` sinh phiếu
-   * UNAPPROVED khi số tiền ≥ ngưỡng `ie_auto_approve_config` (org thật đã hạ
-   * xuống 600.000đ ngày 29/07/2026 ⇒ hầu hết hoá đơn điện nước rơi vào nhánh
-   * này). Trước đây reader lọc cứng APPROVED nên phiếu đó VÔ HÌNH: dòng vẫn
-   * hiện "chưa đóng" và mời bấm lại ⇒ mỗi lần bấm là một phiếu 6–15tr mới
-   * (kiểm toán 30/07/2026 §−1.1). Nay trả về kèm cờ này, tiền CHƯA tính vào
-   * tổng đã chi.
+   * true = phiếu CHƯA CHI: đã lập nhưng tiền chưa ra khỏi sổ quỹ (thiếu ảnh hoặc
+   * sổ lúc đóng). Phải hiện ra kèm cờ này: ẩn đi thì dòng vẫn nói "chưa đóng" và
+   * mời bấm lại, mỗi lần bấm là một phiếu 6–15tr mới (kiểm toán 30/07/2026
+   * §−1.1). Tiền CHƯA tính vào tổng đã chi.
    */
   pending: boolean;
   account_id: string | null; // đồng hồ (utility_account_id)
@@ -83,15 +81,15 @@ export interface UtilityPaymentRow {
 
 /**
  * Trạng thái của 1 đồng hồ trong kỳ — dùng cho ô/thẻ. Cùng shape cho hai trạng
- * thái khác nhau: `paidThisKy` (phiếu ĐÃ DUYỆT — "đã đóng") và `pendingThisKy`
- * (phiếu CHỜ DUYỆT — "đã tạo, chờ duyệt"). Đừng gộp hai cái vào một: gộp là
- * quay lại đúng khuyết tật cũ (đếm tiền chưa duyệt như đã chi).
+ * thái khác nhau: `paidThisKy` (phiếu Đã chi — "đã đóng") và `pendingThisKy`
+ * (phiếu Chưa chi). Đừng gộp hai cái vào một: gộp là đếm tiền còn trong sổ như
+ * đã chi.
  */
 export interface PaidInfo {
   amount: number;   // tổng đã đóng trong kỳ (có thể > 1 phiếu)
   date: string;     // ngày phiếu gần nhất
   count: number;    // số phiếu
-  // Phiếu gần nhất — làm mục tiêu Hủy phiếu + hiển thị chi tiết.
+  // Phiếu gần nhất — nút Chi / Huỷ trên dòng + hiển thị chi tiết.
   voucherId: string;
   time: string;
   by: string;
@@ -102,7 +100,7 @@ export interface PaidInfo {
 
 export interface DayReportRow {
   voucher_id: string;
-  /** Phiếu chờ duyệt — KHÔNG cộng vào `DayGroup.sum`, chỉ hiện nhãn. */
+  /** Phiếu Chưa chi — KHÔNG cộng vào `DayGroup.sum`, chỉ hiện nhãn. */
   pending: boolean;
   building_id: string;
   buildingName: string;
@@ -118,7 +116,7 @@ export interface DayReportRow {
 
 export interface DayGroup {
   date: string;      // 'YYYY-MM-DD'
-  sum: number;       // chỉ phiếu ĐÃ DUYỆT
+  sum: number;       // chỉ phiếu Đã chi
   pendingSum: number;
   rows: DayReportRow[];
 }
@@ -299,7 +297,8 @@ export const usePayUtilityBill = () => {
       const receipt=await readCreatedVoucherReceipt(data);
       progress.recordCompleted([receipt.id]);
       if(!receipt.approval_status||!receipt.posting_status)throw new TypeError("Chưa xác nhận trạng thái phiếu phí đã tạo");
-      return receipt;
+      const ketQua=data as {posting_id?:unknown}|null;
+      return ketQua&&'posting_id' in ketQua?{...receipt,posting_id:typeof ketQua.posting_id==='string'?ketQua.posting_id:null}:receipt;
       },undefined,{operation:'đóng điện nước',reconcile:async pending=>{
         if(pending.completedIds.length)return {outcome:'already-written',message:'Phiếu điện/nước của kỳ này đã được tạo ở lần gửi trước.',recordIds:pending.completedIds};
         // pay_utility_bill (production 24/11/2026) khoá tư vấn theo công tơ × tháng rồi mới tìm phiếu của slot; đã có
@@ -307,43 +306,10 @@ export const usePayUtilityBill = () => {
         return {outcome:'not-written',serverDedupesRequestKey:true};
       }});
     },
-    onSuccess: (_d, vars) => {
-      qc.invalidateQueries({ queryKey: ['utility-payments', vars.billingMonth] });
-      qc.invalidateQueries({ queryKey: ['utility-chart'] });
-      qc.invalidateQueries({ queryKey: ['utility-accounts'] });
-      qc.invalidateQueries({ queryKey: ['income-expenses'] });
-      qc.invalidateQueries({ queryKey: ['accounts-with-balance'] });
-    },
-  });
-};
-
-/** Hủy (soft-delete) 1 phiếu chi điện/nước. */
-export const useCancelUtilityBill = (billingMonth: string) => {
-  const qc = useQueryClient();
-  const {selectedOrganizationId}=useOrganization();
-  return useMutation({
-    meta: {handlesFeedback: true},
-    mutationFn: async (voucherId: string) => {
-      const user=await getSessionUser();
-      // cancel_utility_bill (production 24/11/2026) khoá dòng rồi xét deleted_at: chạy lại không huỷ hai lần, "đã bị
-      // hủy trước đó" ở lần gửi lại nghĩa là xong (cách A).
-      let resend=false;
-      return runFinancialPending({namespace:'utility-cancel',userId:user?.id??'',organizationId:selectedOrganizationId??'',businessKey:voucherId},async progress=>{
-        const {data,error}=await supabase.rpc('cancel_utility_bill',{p_voucher_id:voucherId});
-        if(error){if(resend&&feeVoucherCancelledBefore(error)){progress.recordCompleted([voucherId]);return;}throw error;}
-        if(!data || typeof data!=='object' || Array.isArray(data) || data.ok!==true || data.voucher_id!==voucherId) throw new TypeError('Chưa xác nhận được phiếu điện/nước đã hủy.');
-        progress.recordCompleted([voucherId]);
-      },undefined,{operation:'huỷ phiếu điện nước',reconcile:async pending=>{
-        if(pending.completedIds.includes(voucherId))return {result:undefined};
-        resend=true;
-        return {outcome:'not-written',serverDedupesRequestKey:true};
-      }});
-    },
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['utility-payments', billingMonth] });
-      qc.invalidateQueries({ queryKey: ['utility-chart'] });
-      qc.invalidateQueries({ queryKey: ['income-expenses'] });
-      qc.invalidateQueries({ queryKey: ['accounts-with-balance'] });
+      lamMoiThuChi(qc);
+      // Đóng tiền có thể vừa ghi lại mã, chủ hộ của đồng hồ.
+      qc.invalidateQueries({ queryKey: ['utility-accounts'] });
     },
   });
 };
@@ -362,7 +328,7 @@ export const useUtilityPayments = (billingMonth: string, opts?: { enabled?: bool
       const rangeEnd = monthToEndDate(billingMonth);
 
       // Phiếu CHI có hạng mục thuộc type + kỳ chồng lấn billingMonth.
-      // approval_status: lấy CẢ 'UNAPPROVED' để phiếu chờ duyệt không còn vô hình
+      // approval_status: lấy CẢ 'UNAPPROVED' để phiếu Chưa chi không vô hình
       // (§−1.1). KHÔNG lấy 'CANCELLED' — trên prod phiếu CANCELLED có
       // `deleted_at IS NULL` (đã đo 30/07: 5 phiếu utility.bill dạng này) nên
       // filter deleted_at KHÔNG loại được chúng.
@@ -383,8 +349,10 @@ export const useUtilityPayments = (billingMonth: string, opts?: { enabled?: bool
         attachments: unknown;
         utility_account_id: string | null;
         approval_status: string;
+        posting_status: string | null;
+        posting_mode: string | null;
         building: { name: string } | null;
-        book: { name: string } | null;
+        book: { name: string; is_virtual: boolean | null } | null;
         meter: { provider_code: string | null; utility_type: string | null } | null;
         // PostgREST trả mảng cho quan hệ 1-n, nhưng dòng dưới vẫn phòng dạng đơn.
         it: UtilityPaymentItem[] | UtilityPaymentItem | null;
@@ -393,9 +361,9 @@ export const useUtilityPayments = (billingMonth: string, opts?: { enabled?: bool
           .from('income_expenses')
           .select(`
             id, building_id, total_amount, voucher_date, created_at, creator_name, attachments, utility_account_id,
-            approval_status,
+            approval_status, posting_status, posting_mode,
             building:buildings(name),
-            book:accounts!income_expenses_account_id_fkey(name),
+            book:accounts!income_expenses_account_id_fkey(name, is_virtual),
             meter:building_utility_accounts!income_expenses_utility_account_id_fkey(provider_code, utility_type),
             it:income_expense_items!inner ( income_expense_type_id, amount, start_date, end_date )
           `)
@@ -414,7 +382,8 @@ export const useUtilityPayments = (billingMonth: string, opts?: { enabled?: bool
 
       const out: UtilityPaymentRow[] = [];
       for (const v of data) {
-        if(!['UNAPPROVED','APPROVED'].includes(v.approval_status))throw new TypeError('Chưa đọc được trạng thái phiếu điện/nước.');
+        if(!['UNAPPROVED','APPROVED'].includes(v.approval_status) || v.posting_status === undefined)throw new TypeError('Chưa đọc được trạng thái phiếu điện/nước.');
+        const pending = suyTrangThai({ ...v, type: 'EXPENSE', account_is_virtual: v.book?.is_virtual }) === 'CHUA_CHI';
         const items = financialReadRows<UtilityPaymentItem>(Array.isArray(v.it) ? v.it : v.it ? [v.it] : null).map(item=>({...item,amount:financialReadNumber(item.amount)}));
         // attachments = jsonb array URL/path (chuẩn hoá string; bỏ phần tử lạ).
         const atts: string[] = (Array.isArray(v.attachments) ? v.attachments : [])
@@ -429,7 +398,7 @@ export const useUtilityPayments = (billingMonth: string, opts?: { enabled?: bool
         for (const part of utilityRowParts(items, elecIds, waterIds, items.every(item=>item.amount===0) ? 0 : financialReadNumber(v.total_amount))) {
           out.push({
             voucher_id: v.id,
-            pending: v.approval_status === 'UNAPPROVED',
+            pending,
             // Đồng hồ chỉ nhận phần tiền ĐÚNG loại của nó; phần loại kia rơi về
             // nhóm "chưa gắn công tơ" (hiện được, không giấu) thay vì cộng nhầm
             // tiền nước vào thẻ đồng hồ điện.
@@ -456,8 +425,8 @@ export const useUtilityPayments = (billingMonth: string, opts?: { enabled?: bool
 
   const rows = query.data ?? [];
 
-  // Theo TỪNG đồng hồ trong kỳ → tổng + phiếu gần nhất (mục tiêu Hủy phiếu).
-  // HAI map tách bạch: đã duyệt ("đã đóng") vs chờ duyệt ("đã tạo, chờ duyệt").
+  // Theo TỪNG đồng hồ trong kỳ → tổng + phiếu gần nhất.
+  // HAI map tách bạch: Đã chi ("đã đóng") vs Chưa chi.
   const { paidMap, pendingMap } = useMemo(() => {
     const fold = (src: UtilityPaymentRow[]) => {
       const m: Record<string, PaidInfo> = {};
@@ -492,12 +461,12 @@ export const useUtilityPayments = (billingMonth: string, opts?: { enabled?: bool
       pendingMap: fold(rows.filter((r) => r.pending)),
     };
   }, [rows]);
-  /** Trạng thái ĐÃ ĐÓNG (phiếu đã duyệt) của 1 đồng hồ (theo account id). */
+  /** Trạng thái ĐÃ ĐÓNG (phiếu Đã chi) của 1 đồng hồ (theo account id). */
   const paidThisKy = (accountId: string | null | undefined): PaidInfo | undefined =>
     accountId ? paidMap[accountId] : undefined;
   /**
-   * Trạng thái ĐÃ TẠO – CHỜ DUYỆT của 1 đồng hồ. Ô có phiếu chờ duyệt KHÔNG
-   * được hiện "chưa đóng" (mời bấm lại), nhưng cũng KHÔNG được coi là đã đóng.
+   * Phiếu CHƯA CHI của 1 đồng hồ. Ô có phiếu này KHÔNG được hiện "chưa đóng"
+   * (mời bấm lại), nhưng cũng KHÔNG được coi là đã đóng.
    */
   const pendingThisKy = (accountId: string | null | undefined): PaidInfo | undefined =>
     accountId ? pendingMap[accountId] : undefined;
@@ -541,7 +510,7 @@ export const useUtilityPayments = (billingMonth: string, opts?: { enabled?: bool
       if (!d) continue;
       let g = map.get(d);
       if (!g) { g = { date: d, sum: 0, pendingSum: 0, rows: [] }; map.set(d, g); }
-      // Tổng trong ngày chỉ đếm tiền ĐÃ DUYỆT — phiếu chờ duyệt tiền chưa ra khỏi két.
+      // Tổng trong ngày chỉ đếm phiếu Đã chi — phiếu Chưa chi tiền chưa ra khỏi két.
       if (r.pending) g.pendingSum += r.amount; else g.sum += r.amount;
       g.rows.push({
         voucher_id: r.voucher_id, pending: r.pending,
@@ -596,12 +565,16 @@ export const useUtilityChart = (
         const data = await fetchAllRows<{
           id: string;
           total_amount: number | string | null;
+          approval_status: string;
+          posting_status: string | null;
+          posting_mode: string | null;
+          book: { is_virtual: boolean | null } | null;
           it: UtilityChartItem[] | UtilityChartItem | null;
         }>(
           (from, to) => {
             let q = supabase
               .from('income_expenses')
-              .select(`id, total_amount, it:income_expense_items!inner ( income_expense_type_id, amount, start_date )`)
+              .select(`id, total_amount, approval_status, posting_status, posting_mode, book:accounts!income_expenses_account_id_fkey(is_virtual), it:income_expense_items!inner ( income_expense_type_id, amount, start_date )`)
               .eq('type', 'EXPENSE')
               .eq('approval_status', 'APPROVED')
               .is('deleted_at', null)
@@ -615,7 +588,8 @@ export const useUtilityChart = (
         );
         if (data === null) throw new Error('Không tải được dữ liệu biểu đồ điện nước — thử lại.');
         for (const v of data) {
-
+          // «Đã chi» là tiền đã ra khỏi sổ: phiếu cũ đã duyệt mà chưa chi không tính.
+          if (suyTrangThai({ ...v, type: 'EXPENSE', account_is_virtual: v.book?.is_virtual }) === 'CHUA_CHI') continue;
           const items = financialReadRows<UtilityChartItem>(Array.isArray(v.it) ? v.it : v.it ? [v.it] : null).map(item=>({...item,amount:financialReadNumber(item.amount)}));
           // Mỗi hạng mục đã được kiểm tiền; 0 thật không thay bằng tổng phiếu.
           for (const it of items) {

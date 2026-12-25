@@ -46,7 +46,7 @@ describe('contract-level commission reconciliation', () => {
   it('does not reuse the previous tenant contract, room-only link, or another org', () => {
     expect(check([voucher({ contract_id: 'previous-contract' }), voucher({ contract_id: null }), voucher({ organization_id: 'org-b' })]).state).toBe('MISSING');
   });
-  it('excludes cancelled/deleted vouchers but still flags two live reversed/pending vouchers', () => {
+  it('excludes cancelled/deleted vouchers but still flags two live unpaid vouchers', () => {
     expect(check([voucher({ approval_status: 'CANCELLED' }), voucher({ deleted_at: '2026-11-01' })]).state).toBe('MISSING');
     expect(check([voucher({ posting_status: 'REVERSED' }), voucher({ id: 'new', approval_status: 'UNAPPROVED' })]).state).toBe('DUPLICATE');
   });
@@ -66,8 +66,8 @@ describe('contract-level commission reconciliation', () => {
     expect(check([voucher({ commission_kind: 'sale' })]).state).toBe('UNVERIFIED');
   });
   it.each([
-    ['UNAPPROVED', 'UNPOSTED', 'pending'], ['APPROVED', 'UNPOSTED', 'approved'],
-    ['APPROVED', 'REVERSED', 'reversed'], ['APPROVED', 'NOT_APPLICABLE', 'noncash'],
+    ['UNAPPROVED', 'UNPOSTED', 'unpaid'], ['APPROVED', 'UNPOSTED', 'unpaid'],
+    ['APPROVED', 'REVERSED', 'unpaid'], ['APPROVED', 'NOT_APPLICABLE', 'noncash'],
   ])('keeps %s / %s distinct from paid', (approval_status, posting_status, expected) => {
     expect(check([voucher({ approval_status, posting_status })]).vouchers[0].status).toBe(expected);
   });

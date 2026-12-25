@@ -2,19 +2,17 @@
 // (lệnh chi cũ). Hộp "Chi tạm ứng cho tôi" của cổ đông tách sang ProfitSelfAdvanceDialog.tsx.
 //
 // Chủ chỉ chọn cổ đông và "Chốt đến hết tháng"; máy chủ tính (R5), KHÔNG có ô nhập số tiền:
-//   Lợi nhuận chưa chi đến tháng đó − Khấu trừ tạm ứng (đã duyệt) = Thực chi.
-//   Thực chi > 0 ⇒ chọn sổ quỹ + ngày chi; khối "Duyệt và Chi" bên dưới (19/11/2026, chủ chốt "gộp vào 1 màn hình
-//     luôn Duyệt và Chi có ảnh phía dưới như bình thường"): MỘT nút lập phiếu chi (W2 lưu phiếu ở Chờ duyệt) rồi cùng
-//     nick làm tiếp cho đúng phiếu đó — giữ sổ đã chọn ⇒ Duyệt và Chi kèm ảnh chứng từ (bắt buộc); không giữ sổ ⇒ chỉ
-//     duyệt, người giữ sổ bấm Chi ở Thu chi (useOwnerPayoutPosting). Bước sau hỏng ⇒ phiếu ở Chờ duyệt, hộp nói đúng
-//     trạng thái, "Làm tiếp" không lập phiếu thứ hai.
+//   Lợi nhuận chưa chi đến tháng đó − Khấu trừ tạm ứng (đã chi) = Thực chi.
+//   Thực chi > 0 ⇒ chọn sổ quỹ + ngày chi + ảnh chứng từ, MỘT nút: lập phiếu (W2 lưu phiếu ở Chưa chi) rồi chi luôn đúng
+//     phiếu đó bằng cửa Chi chung (useOwnerPayoutPosting). Không giữ sổ hoặc thiếu quyền ⇒ chỉ lập phiếu. Chi hỏng ⇒ phiếu
+//     nằm ở Chưa chi, «Chi phiếu này» không lập phiếu thứ hai.
 //   Thực chi = 0 ⇒ "Chốt, không ra tiền": không phiếu, có hiệu lực ngay ⇒ phải qua bước xác nhận.
 // Gửi (W2) kèm ĐÚNG hai số đang hiện (phần ghi nhận + thực chi). Số liệu vừa đổi ⇒ máy chủ từ chối (PT409):
 // hộp báo, tải lại xem trước, chủ xem số mới rồi tự bấm lại — KHÔNG tự gửi lại.
 // Tháng mặc định là tháng máy chủ trả (tháng đủ điều kiện mới nhất). Tháng đó có thể không còn gì để chốt:
 // hộp nói rõ và để chủ TỰ chọn tháng sớm hơn, không tự nhảy. Ngược lại, tháng chủ TỰ chọn mà xem trước lỗi (tháng
 // không còn chốt được, hay lỗi bất kỳ) ⇒ hộp đưa về tháng mặc định của máy chủ và nói vì sao — không khoá ô tháng.
-// Nhắc (không chặn): còn tạm ứng chờ duyệt (chưa được khấu trừ); cổ đông chưa có mốc "đã trả đủ" và chưa
+// Nhắc (không chặn): còn phiếu tạm ứng chưa chi (chưa được khấu trừ); cổ đông chưa có mốc "đã trả đủ" và chưa
 // chốt lần nào (lần chốt đầu gom toàn bộ phần được chia từ đầu) ⇒ đặt mốc trước nếu tháng cũ đã trả ngoài app.
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -23,6 +21,8 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { AlertTriangle, Info, Loader2, Lock } from 'lucide-react';
 import { toast } from 'sonner';
 import { QueryRegion, type RegionQuery } from '@/components/errors/QueryRegion';
+import { NutPhieu } from '@/components/thu-chi/NutPhieu';
+import { useHopPhieu } from '@/components/thu-chi/useHopPhieu';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
   AlertDialogHeader, AlertDialogTitle,
@@ -42,8 +42,10 @@ import {
 } from '@/hooks/profit-ledger/useProfitLedgerMutations';
 import {
   describeOwnerPayoutFailure, ownerPayoutCanResume, useOwnerPayoutPosting,
-  type OwnerPayoutStep, type OwnerPayoutStepFailure, type OwnerPayoutTarget,
+  type OwnerPayoutStepFailure, type OwnerPayoutTarget,
 } from '@/hooks/profit-ledger/useOwnerPayoutPosting';
+import { baoDaChi } from '@/hooks/thu-chi/useThuChiChi';
+import { useThuChiNut } from '@/hooks/thu-chi/useThuChiNut';
 import { todayISO } from '@/lib/collect';
 import { focusFirstError } from '@/lib/formErrors';
 import { profitLedgerErrorMessage, type ProfitLedgerErrorInfo } from '@/lib/profitLedger/errors';
@@ -56,13 +58,13 @@ import {
 } from '@/lib/profitLedger/positionView';
 import { sameMoney } from '@/lib/profitLedger/readPrimitives';
 import { profitLedgerRouteState } from '@/lib/profitLedger/route';
-import { cancelTargetFromSettlement, type ProfitPayoutCancelTarget } from '@/lib/profitLedger/vouchers';
+import { suyTrangThai } from '@/lib/thuChi/hopDong';
 import { formatVND } from '@/lib/utils';
 import {
-  OWNER_PAYOUT_APPROVE_LABEL, OWNER_PAYOUT_POST_LABEL, OWNER_PAYOUT_RESUME_LABEL, OwnerPayoutPostingSection,
+  OWNER_PAYOUT_CREATE_LABEL, OWNER_PAYOUT_POST_LABEL, OWNER_PAYOUT_RESUME_LABEL, OwnerPayoutPostingSection,
 } from './OwnerPayoutPostingSection';
-import { ProfitPayoutCancelDialog } from './ProfitPayoutCancelDialog';
 import { ProfitSettlementVoidDialog, type ProfitSettlementVoidTarget } from './ProfitSettlementVoidDialog';
+import { NUT_DONG_PHIEU } from './shareholderUtils';
 
 export interface ProfitDistributeDialogProps {
   open: boolean;
@@ -84,7 +86,7 @@ const emptyValues = (shareholderId: string): SettleFormValues => ({
 
 const WARN_BOX = 'flex gap-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200';
 
-/** Phiếu tiền của lần chốt đã lập (W2 xong) — bước Duyệt và Chi / Duyệt làm tiếp cho ĐÚNG phiếu này. */
+/** Phiếu tiền của lần chốt đã lập (W2 xong), chưa chi xong: chi tiếp ĐÚNG phiếu này. */
 interface CreatedPayout {
   target: OwnerPayoutTarget;
   code: string | null;
@@ -105,18 +107,18 @@ export default function ProfitDistributeDialog({
   const accountsQuery = useAccounts({ enabled: open });
   const ledgerQuery = useShareholderProfitLedger(open && !ledgerRows ? organizationId : null);
   const settleMut = useSettleShareholderProfit();
-  // Khối "Duyệt và Chi": ảnh chứng từ, sổ người bấm giữ, bước sau cho phiếu vừa lập.
+  // Khối «Chi»: ảnh chứng từ, sổ người bấm giữ, lệnh Chi cho phiếu vừa lập.
   const posting = useOwnerPayoutPosting(open, 'distribute');
   const dialogRef = useRef<HTMLDivElement>(null);
   const [failure, setFailure] = useState<ProfitLedgerErrorInfo | null>(null);
-  // Lần chốt chưa rõ kết quả: giữ ĐÚNG nội dung đã gửi (và bước sau đã chọn) để "Kiểm tra lại" gửi lại y nguyên (cùng khoá).
-  const [blocked, setBlocked] = useState<{ input: SettleShareholderProfitInput; step: OwnerPayoutStep | null; failure: ProfitLedgerErrorInfo } | null>(null);
+  // Lần chốt chưa rõ kết quả: giữ ĐÚNG nội dung đã gửi (và có chi luôn hay không) để "Kiểm tra lại" gửi lại y nguyên (cùng khoá).
+  const [blocked, setBlocked] = useState<{ input: SettleShareholderProfitInput; chiNgay: boolean; failure: ProfitLedgerErrorInfo } | null>(null);
   const saveBlocked = !!blocked;
-  // W2 đã lập phiếu, bước sau chưa xong: khoá form (không chốt lại), chỉ còn "Làm tiếp" cho đúng phiếu này.
+  // W2 đã lập phiếu mà chưa chi xong: khoá form (không chốt lại), chỉ còn nút chi đúng phiếu này.
   const [created, setCreated] = useState<CreatedPayout | null>(null);
   const [stepFailure, setStepFailure] = useState<OwnerPayoutStepFailure | null>(null);
   const [evidenceError, setEvidenceError] = useState<string | null>(null);
-  // Đang chờ ảnh tải / đang làm bước sau.
+  // Đang chờ ảnh tải / đang chi phiếu vừa lập.
   const [finishing, setFinishing] = useState(false);
   const formLocked = saveBlocked || !!created;
   const busy = settleMut.isPending || finishing || posting.pending;
@@ -127,7 +129,6 @@ export default function ProfitDistributeDialog({
   // Lần chốt không ra tiền đang chờ chủ xác nhận.
   const [confirmInput, setConfirmInput] = useState<SettleShareholderProfitInput | null>(null);
   const [voidTarget, setVoidTarget] = useState<ProfitSettlementVoidTarget | null>(null);
-  const [cancelTarget, setCancelTarget] = useState<ProfitPayoutCancelTarget | null>(null);
 
   const initialShareholder = defaultShareholderId ?? '';
   const form = useForm<SettleFormValues>({ resolver: zodResolver(settleFormSchema), defaultValues: emptyValues(initialShareholder) });
@@ -155,7 +156,7 @@ export default function ProfitDistributeDialog({
   const values = useWatch({ control: form.control });
   const shareholderId = values.shareholderId ?? '';
   const accountId = values.accountId ?? '';
-  // Phiếu đã lập (bước sau đang dở): giữ nguyên số đang hiện, không tính lại theo số mới của máy chủ.
+  // Phiếu đã lập mà chưa chi xong: giữ nguyên số đang hiện, không tính lại theo số mới của máy chủ.
   const previewQuery = useProfitSettlementPreview({
     shareholderId: shareholderId || null,
     throughMonth: pickedMonth,
@@ -253,42 +254,27 @@ export default function ProfitDistributeDialog({
 
   const payoutAccountName = (id: string | null) => payoutAccounts.find((account) => account.id === id)?.name ?? null;
 
-  /**
-   * Bước sau cho phiếu vừa lập (W2 đã lưu phiếu ở Chờ duyệt): Duyệt và Chi (giữ sổ, kèm ảnh) hoặc chỉ Duyệt. Xong thì
-   * nói đúng trạng thái thật rồi đóng; hỏng thì phiếu nằm ở bước đã tới, hộp giữ phiếu đó để "Làm tiếp".
-   */
+  /** Chi phiếu vừa lập (W2 đã lưu phiếu ở Chưa chi). Xong thì báo rồi đóng; hỏng thì hộp giữ phiếu đó để chi lại. */
   const finish = async (next: CreatedPayout) => {
     setStepFailure(null);
     setFinishing(true);
-    const posted = next.target.step === 'APPROVE_AND_POST';
-    const voucher = next.code ? `Phiếu ${next.code}` : 'Phiếu chi';
-    const book = next.accountName ? `sổ ${next.accountName}` : 'sổ quỹ đã chọn';
+    const voucher = next.code ? `phiếu ${next.code}` : 'phiếu chi';
     try {
-      const outcome = await posting.complete(next.target);
+      const canhBao = await posting.complete(next.target);
       setCreated(null);
-      if (outcome === 'POSTED') toast.success(`${next.head} ${voucher} đã duyệt và chi từ ${book}.`);
-      else if (posted) toast.success(`${next.head} ${voucher} đã được duyệt — bấm Chi (kèm ảnh chứng từ) ở Thu chi để chi tiền.`);
-      else toast.success(`${next.head} ${voucher} đã duyệt — người giữ ${book} bấm Chi (kèm ảnh chứng từ) ở Thu chi.`);
+      baoDaChi(`${next.head} Đã chi ${voucher} từ ${next.accountName ? `sổ ${next.accountName}` : 'sổ quỹ đã chọn'}.`, canhBao);
       onOpenChange(false);
     } catch (error) {
-      const failure = describeOwnerPayoutFailure(error, next.target.step);
-      if (failure.kind === 'APPROVE_ONLY') {
-        // Máy chủ không cho chính người nhận chi (quyền chi không phủ cả công ty): giao dịch lùi cả bước duyệt ⇒ làm tiếp
-        // chỉ Duyệt, người giữ sổ khác bấm Chi.
-        setCreated({ ...next, target: { ...next.target, step: 'APPROVE' } });
-        setStepFailure({ ...failure, message: `${failure.message} Bấm “${OWNER_PAYOUT_RESUME_LABEL}” để chỉ duyệt.` });
-      } else {
-        // Từ chối vì quyền / chưa rõ kết quả ⇒ khoá "Làm tiếp" (gửi lại vẫn y lỗi), chỉ đường sang Thu chi.
-        setStepFailure(failure);
-      }
-      toast.warning(`${next.head} ${voucher} đã lập, đang chờ duyệt — chưa ${posted ? 'duyệt và chi' : 'duyệt'} được.`);
+      const failure = describeOwnerPayoutFailure(error);
+      setStepFailure(failure);
+      toast.warning(`${next.head} Đã lập ${voucher}, ${failure.kind === 'RECONCILE' ? 'chưa rõ đã chi chưa' : 'chưa chi được'}.`);
     } finally {
       setFinishing(false);
     }
   };
 
-  /** `step`: bước sau đã chọn lúc bấm (null = lần chốt không ra tiền). */
-  const send = async (input: SettleShareholderProfitInput, shownOffset: number | null, step: OwnerPayoutStep | null) => {
+  /** `chiNgay`: lập xong thì chi luôn (người bấm giữ sổ và đủ quyền). */
+  const send = async (input: SettleShareholderProfitInput, shownOffset: number | null, chiNgay: boolean) => {
     if (settleMut.isPending) return;
     setFailure(null);
     let result: SettleShareholderProfitResult;
@@ -298,7 +284,7 @@ export default function ProfitDistributeDialog({
       const info = profitLedgerErrorMessage(error, 'settle');
       setFailure(info);
       if (info.kind === 'UNKNOWN_OUTCOME') {
-        setBlocked({ input, step, failure: info });
+        setBlocked({ input, chiNgay, failure: info });
         return;
       }
       setBlocked(null);
@@ -320,14 +306,13 @@ export default function ProfitDistributeDialog({
       onOpenChange(false);
       return;
     }
-    if (!step || !input.accountId || !input.voucherDate) {
-      // Người bấm không duyệt được (thiếu quyền duyệt thu chi): chỉ lập phiếu, nói đúng trạng thái phiếu.
-      toast.success(`${head} ${result.code ? `Phiếu ${result.code}` : 'Phiếu chi'} chờ duyệt, chưa chi tiền.`);
+    if (!chiNgay || !input.accountId || !input.voucherDate) {
+      toast.success(`${head} ${result.code ? `Phiếu ${result.code}` : 'Phiếu chi'} đang ở Chưa chi.`);
       onOpenChange(false);
       return;
     }
     const next: CreatedPayout = {
-      target: { voucherId: result.voucher_id, organizationId: input.organizationId, accountId: input.accountId, postedOn: input.voucherDate, step },
+      target: { voucherId: result.voucher_id, organizationId: input.organizationId, accountId: input.accountId, postedOn: input.voucherDate },
       code: result.code,
       head,
       accountName: payoutAccountName(input.accountId),
@@ -336,10 +321,7 @@ export default function ProfitDistributeDialog({
     await finish(next);
   };
 
-  /**
-   * Giữ sổ (Duyệt và Chi): phải có ảnh chứng từ, ảnh đang tải thì chờ xong — như hộp Duyệt và Chi của Thu chi.
-   * true = đi tiếp được.
-   */
+  /** Chi luôn thì phải có ảnh chứng từ, ảnh đang tải thì chờ xong. true = đi tiếp được. */
   const evidenceReady = async (label: string): Promise<boolean> => {
     setEvidenceError(null);
     setFinishing(true);
@@ -357,10 +339,10 @@ export default function ProfitDistributeDialog({
     return false;
   };
 
-  /** "Làm tiếp": bước sau cho ĐÚNG phiếu đã lập — không chốt lại, không lập phiếu thứ hai. */
+  /** Chi lại ĐÚNG phiếu đã lập: không chốt lại, không lập phiếu thứ hai. */
   const resume = async () => {
     if (!created || busy || !ownerPayoutCanResume(stepFailure)) return;
-    if (created.target.step === 'APPROVE_AND_POST' && !(await evidenceReady(OWNER_PAYOUT_RESUME_LABEL))) return;
+    if (!(await evidenceReady(OWNER_PAYOUT_RESUME_LABEL))) return;
     await finish(created);
   };
 
@@ -392,24 +374,25 @@ export default function ProfitDistributeDialog({
       voucherDate: hasCash ? data.voucherDate : null,
       note: data.note.trim() || null,
     };
-    // Không ra tiền = có hiệu lực ngay, không ai duyệt ⇒ bắt một bước xác nhận.
+    // Không ra tiền = có hiệu lực ngay ⇒ bắt một bước xác nhận.
     if (!hasCash) {
       setConfirmInput(input);
       return;
     }
-    // Có tiền: bước sau theo sổ người bấm đang GIỮ (như hộp Chi) và quyền — giữ ⇒ Duyệt và Chi kèm ảnh; không ⇒ chỉ duyệt.
-    const step = posting.stepFor(data.accountId);
-    if (step === undefined) {
+    // Có tiền: giữ sổ và đủ quyền ⇒ chi luôn kèm ảnh; không thì chỉ lập phiếu.
+    const xet = posting.xet(data.accountId);
+    if (!xet) {
       form.setError('root.preview', {
         type: 'cashbook',
         message: posting.cashbooksError
-          ? 'Chưa tải được danh sách sổ quỹ bạn đang giữ — bấm "Tải lại sổ quỹ" rồi gửi.'
-          : 'Đang kiểm sổ quỹ bạn đang giữ — đợi một chút rồi bấm lại.',
+          ? 'Chưa tải được danh sách sổ quỹ bạn đang giữ. Bấm "Tải lại sổ quỹ" rồi gửi.'
+          : 'Đang kiểm sổ quỹ bạn đang giữ. Đợi một chút rồi bấm lại.',
       });
       return;
     }
-    if (step === 'APPROVE_AND_POST' && !(await evidenceReady(OWNER_PAYOUT_POST_LABEL))) return;
-    await send(input, preview.advance_offset_amount, step);
+    const chiNgay = xet.vuong === null;
+    if (chiNgay && !(await evidenceReady(OWNER_PAYOUT_POST_LABEL))) return;
+    await send(input, preview.advance_offset_amount, chiNgay);
   };
 
   const onInvalid = (errors: unknown) => { void focusFirstError(errors, { root: dialogRef.current }); };
@@ -417,27 +400,21 @@ export default function ProfitDistributeDialog({
   const pending = busy;
   // Chỉ đang chờ ảnh tải thì vẫn đóng được (như hộp Thu/Chi): lượt bấm tự dừng, chưa gửi gì.
   const closeBlocked = busy && !posting.evidence.waiting;
-  const selectedStep = posting.stepFor(accountId);
   const submitLabel = zeroCash ? 'Chốt, không ra tiền'
-    : selectedStep === 'APPROVE' ? OWNER_PAYOUT_APPROVE_LABEL
-    : selectedStep === null ? 'Lập phiếu chờ duyệt'
+    : posting.xet(accountId)?.vuong ? OWNER_PAYOUT_CREATE_LABEL
     : OWNER_PAYOUT_POST_LABEL;
   const settlements = preview?.settlements ?? [];
   const remindMarker = settleable && !!preview && shouldRemindMarkerFirst({ marker_month: preview.position.marker_month, settlements: preview.settlements });
   const pendingAdvance = settleable && !!preview && !sameMoney(preview.advance_pending, 0) ? preview.advance_pending : 0;
-  // Phần lương đã trừ theo một phiếu tạm ứng còn CHỜ duyệt đang nằm trong tiền sắp chi (interface §8.1).
+  // Phần lương đã trừ theo một phiếu tạm ứng CHƯA CHI đang nằm trong tiền sắp chi (interface §8.1).
   const pendingAdvanceAtRisk = pendingAdvance > 0 && !!preview && preview.position.components.advance_overoffset > 0;
 
-  const openSettlementAction = (row: ProfitSettlementRow) => {
+  const openVoid = (row: ProfitSettlementRow) => {
     if (!organizationId) return;
-    if (settlementVoidable(row)) {
-      setVoidTarget({
-        settlementId: row.id, organizationId, subjectName: shareholderName, throughMonth: row.through_month,
-        recognizedAmount: row.recognized_amount, advanceOffsetAmount: row.advance_offset_amount,
-      });
-      return;
-    }
-    setCancelTarget(cancelTargetFromSettlement(row, { organizationId, subjectName: shareholderName }));
+    setVoidTarget({
+      settlementId: row.id, organizationId, subjectName: shareholderName, throughMonth: row.through_month,
+      recognizedAmount: row.recognized_amount, advanceOffsetAmount: row.advance_offset_amount,
+    });
   };
 
   return (
@@ -448,8 +425,7 @@ export default function ProfitDistributeDialog({
           <DialogHeader>
             <DialogTitle>Chi lợi nhuận cổ đông</DialogTitle>
             <DialogDescription>
-              Chốt đến hết một tháng: máy tính số, khấu trừ tạm ứng đã duyệt; phần còn lại lập phiếu chi rồi Duyệt và Chi ngay
-              trong hộp này.
+              Chốt đến hết một tháng: máy tính số, khấu trừ tạm ứng đã chi; phần còn lại chi luôn trong hộp này.
             </DialogDescription>
           </DialogHeader>
 
@@ -520,10 +496,10 @@ export default function ProfitDistributeDialog({
                     <p role="status" className={WARN_BOX} data-testid="profit-settle-pending-advance">
                       <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                       <span>
-                        Còn {formatVND(pendingAdvance)} tạm ứng chờ duyệt — chưa được khấu trừ trong lần chốt này.
+                        Còn {formatVND(pendingAdvance)} phiếu tạm ứng chưa chi, chưa được khấu trừ trong lần chốt này.
                         {pendingAdvanceAtRisk
-                          ? ' Một phần tiền sắp chi có thể đang treo theo phiếu tạm ứng đó: nên duyệt hoặc từ chối phiếu trước khi chốt.'
-                          : ' Muốn khấu trừ luôn thì duyệt phiếu tạm ứng trước rồi mới chốt.'}
+                          ? ' Một phần tiền sắp chi có thể đang treo theo phiếu tạm ứng đó: nên chi hoặc huỷ phiếu trước khi chốt.'
+                          : ' Muốn khấu trừ luôn thì chi phiếu tạm ứng trước rồi mới chốt.'}
                       </span>
                     </p>
                   )}
@@ -577,7 +553,7 @@ export default function ProfitDistributeDialog({
                   {zeroCash && (
                     <p role="status" className="rounded-md border bg-muted/30 p-3 text-sm" data-testid="profit-settle-zero-cash">
                       Lần chốt này không ra tiền: toàn bộ phần lợi nhuận chưa chi được khấu trừ vào tạm ứng. Không lập phiếu chi,
-                      không cần duyệt — có hiệu lực ngay.
+                      có hiệu lực ngay.
                     </p>
                   )}
 
@@ -592,15 +568,13 @@ export default function ProfitDistributeDialog({
                   )} />
                 </fieldset>
 
-                {/* Khối "Duyệt và Chi" bên dưới phần số liệu: cùng ô ảnh chứng từ với hộp Duyệt và Chi của Thu chi. */}
                 {(hasCash || !!created) && (
                   <OwnerPayoutPostingSection
                     posting={posting}
                     accountId={created ? created.target.accountId : accountId}
-                    accountName={created ? created.accountName : payoutAccountName(accountId)}
                     evidenceError={evidenceError}
                     disabled={pending || saveBlocked || (!!stepFailure && !ownerPayoutCanResume(stepFailure))}
-                    created={created ? { code: created.code, step: created.target.step } : null}
+                    created={created ? { code: created.code, voucherId: created.target.voucherId } : null}
                     stepFailure={stepFailure}
                   />
                 )}
@@ -618,9 +592,9 @@ export default function ProfitDistributeDialog({
                 {settlements.length > 0 && (
                   <SettlementList
                     rows={settlements}
+                    organizationId={organizationId}
                     disabled={pending || formLocked || !organizationId}
-                    onAction={openSettlementAction}
-                    canCancelVoucher={(row) => !!organizationId && cancelTargetFromSettlement(row, { organizationId, subjectName: shareholderName }) !== null}
+                    onVoid={openVoid}
                   />
                 )}
 
@@ -629,11 +603,11 @@ export default function ProfitDistributeDialog({
                   <Button type="button" variant="outline" className="flex-1 sm:flex-none" disabled={closeBlocked} onClick={() => onOpenChange(false)}>Đóng</Button>
                   {saveBlocked ? (
                     // Đối chiếu: gửi lại ĐÚNG nội dung với khoá cũ — máy chủ trả biên nhận cũ nếu đã chốt.
-                    <Button type="button" variant="secondary" className="flex-1 sm:flex-none" disabled={pending} onClick={() => { if (blocked) void send(blocked.input, null, blocked.step); }}>
+                    <Button type="button" variant="secondary" className="flex-1 sm:flex-none" disabled={pending} onClick={() => { if (blocked) void send(blocked.input, null, blocked.chiNgay); }}>
                       {pending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}Kiểm tra lại kết quả
                     </Button>
                   ) : created ? (
-                    // Phiếu đã lập, bước sau dở: làm tiếp cho ĐÚNG phiếu đó (không chốt lại, không lập phiếu mới).
+                    // Phiếu đã lập mà chưa chi: chi ĐÚNG phiếu đó (không chốt lại, không lập phiếu mới).
                     <Button type="button" className="flex-1 sm:flex-none" disabled={pending || !ownerPayoutCanResume(stepFailure)} onClick={() => { void resume(); }}>
                       {pending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{OWNER_PAYOUT_RESUME_LABEL}
                     </Button>
@@ -658,8 +632,8 @@ export default function ProfitDistributeDialog({
               {confirmInput && (
                 <>
                   Chốt chi lợi nhuận đến hết {settleMonthLabel(confirmInput.throughMonth)}{shareholderName ? ` cho ${shareholderName}` : ''}:
-                  ghi nhận {formatVND(confirmInput.expectedRecognized)} và khấu trừ hết vào tạm ứng. Không lập phiếu chi, không cần
-                  duyệt — có hiệu lực ngay. Muốn bỏ thì dùng "Huỷ chốt" (có lý do).
+                  ghi nhận {formatVND(confirmInput.expectedRecognized)} và khấu trừ hết vào tạm ứng. Không lập phiếu chi, có hiệu
+                  lực ngay. Muốn bỏ thì dùng "Huỷ chốt" (có lý do).
                 </>
               )}
             </AlertDialogDescription>
@@ -670,7 +644,7 @@ export default function ProfitDistributeDialog({
               onClick={() => {
                 const input = confirmInput;
                 setConfirmInput(null);
-                if (input) void send(input, input.expectedRecognized, null);
+                if (input) void send(input, input.expectedRecognized, false);
               }}
             >
               Xác nhận chốt
@@ -684,12 +658,6 @@ export default function ProfitDistributeDialog({
         onOpenChange={(next) => { if (!next) setVoidTarget(null); }}
         target={voidTarget}
         onVoided={() => { void previewQuery.refetch(); }}
-      />
-      <ProfitPayoutCancelDialog
-        open={!!cancelTarget}
-        onOpenChange={(next) => { if (!next) setCancelTarget(null); }}
-        target={cancelTarget}
-        onCancelled={() => { void previewQuery.refetch(); }}
       />
     </>
   );
@@ -766,19 +734,20 @@ function SettlePreviewBox({ loading, refreshing, error, onRetry, preview, otherS
   );
 }
 
-function SettlementList({ rows, disabled, onAction, canCancelVoucher }: {
+/** Lần chốt có phiếu tiền thì bấm thẳng trên phiếu (Chi, Huỷ như trang Thu chi); không có phiếu thì «Huỷ chốt». */
+function SettlementList({ rows, organizationId, disabled, onVoid }: {
   rows: readonly ProfitSettlementRow[];
+  organizationId: string | null;
   disabled: boolean;
-  onAction: (row: ProfitSettlementRow) => void;
-  canCancelVoucher: (row: ProfitSettlementRow) => boolean;
+  onVoid: (row: ProfitSettlementRow) => void;
 }) {
+  const hoi = useThuChiNut(useMemo(() => rows.flatMap((row) => (row.cash_voucher_id ? [row.cash_voucher_id] : [])), [rows]));
+  const hop = useHopPhieu();
   return (
     <div className="space-y-1.5" data-testid="profit-settle-list">
       <p className="text-sm font-medium">Các lần chốt còn hiệu lực</p>
       <ul className="divide-y rounded-md border text-sm">
         {rows.map((row) => {
-          const voidable = settlementVoidable(row);
-          const actionable = voidable || canCancelVoucher(row);
           return (
             <li key={row.id} data-testid={`profit-settle-row-${row.id}`} className={`flex items-start gap-2 px-3 py-2${row.excluded_by_marker ? ' opacity-60' : ''}`}>
               <div className="min-w-0 flex-1">
@@ -793,15 +762,23 @@ function SettlementList({ rows, disabled, onAction, canCancelVoucher }: {
                   {settlementCashLabel(row)}{row.cash_voucher_code ? ` · phiếu ${row.cash_voucher_code}` : ''}
                 </p>
               </div>
-              {actionable && (
-                <Button type="button" size="sm" variant="outline" className="h-7 shrink-0 px-2 text-xs" disabled={disabled} onClick={() => onAction(row)}>
-                  {voidable ? 'Huỷ chốt' : 'Huỷ phiếu chi'}
+              {settlementVoidable(row) ? (
+                <Button type="button" size="sm" variant="outline" className="h-7 shrink-0 px-2 text-xs" disabled={disabled} onClick={() => onVoid(row)}>
+                  Huỷ chốt
                 </Button>
+              ) : !disabled && row.cash_voucher_id && (
+                <div className="max-w-[45%] shrink-0">
+                  <NutPhieu
+                    voucherId={row.cash_voucher_id} organizationId={organizationId} hoi={hoi} hop={hop} {...NUT_DONG_PHIEU}
+                    trangThai={suyTrangThai({ type: 'EXPENSE', approval_status: row.cash_voucher_status, posting_status: row.cash_voucher_posting_status })}
+                  />
+                </div>
               )}
             </li>
           );
         })}
       </ul>
+      {hop.hop}
     </div>
   );
 }

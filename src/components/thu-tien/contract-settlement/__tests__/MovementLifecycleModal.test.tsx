@@ -26,16 +26,16 @@ beforeEach(() => { H.target = null; });
 afterEach(cleanup);
 
 describe('khoản chi liên quan của hồ sơ biến động', () => {
-  it('còn phải chi chỉ cộng rà soát, chờ duyệt và đã duyệt, loại huỷ/hoàn tác/không ghi quỹ', () => {
+  it('còn phải chi cộng mọi phiếu chưa chi, loại đã huỷ và ghi nhận nội bộ', () => {
     render(<MovementLifecycleModal ev={ev} lienQuan={[
-      row('pending', 1_000_000, ['MISSING_PAYMENT_INFO']), row('pending', 2_000_000),
-      row('approved', 3_000_000), row('paid', 4_000_000), row('cancelled', 5_000_000),
-      row('reversed', 6_000_000), row('noncash', 7_000_000),
+      row('unpaid', 1_000_000, ['MISSING_PAYMENT_INFO']), row('unpaid', 2_000_000),
+      row('unpaid', 3_000_000), row('paid', 4_000_000), row('cancelled', 5_000_000),
+      row('noncash', 7_000_000),
     ]} onMoPhieu={vi.fn()} onClose={vi.fn()} />);
     const outstanding = screen.getByText('Còn phải chi').parentElement!;
     expect(outstanding.textContent).toContain('6.000.000 đ');
     expect(amounts()).toContain('4.000.000 đ');
-    expect(outstanding.textContent).not.toContain('24.000.000 đ');
+    expect(outstanding.textContent).not.toContain('18.000.000 đ');
   });
 
   it('phiếu không xác định không được suy là khoản chi bằng không hoặc phải trả', () => {

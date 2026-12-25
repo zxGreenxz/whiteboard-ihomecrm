@@ -15,7 +15,7 @@ export default function ShareholderPeriodStatement({ ledger, view, year, month, 
   const lastMonth = Math.max(0, ...[...data.periods.keys()].filter(k => k.startsWith(year + '-')).map(k => Number(k.slice(5, 7))));
   const months = month === null ? Array.from({ length: lastMonth }, (_, i) => i + 1) : [month];
   const money = (amount?: number | null) => amount == null ? '—' : formatCurrency(amount);
-  const columns = ['Lợi nhuận phân bổ', 'Tạm ứng đã duyệt', 'Ứng chờ duyệt', 'Cấn qua chốt chi và lương', 'Chi lợi nhuận đã ghi sổ', 'Chênh kỳ', 'Dư ứng chuyển kỳ', 'Số dư cuối kỳ'];
+  const columns = ['Lợi nhuận phân bổ', 'Tạm ứng đã chi', 'Ứng chưa chi', 'Cấn qua chốt chi và lương', 'Chi lợi nhuận đã ghi sổ', 'Chênh kỳ', 'Dư ứng chuyển kỳ', 'Số dư cuối kỳ'];
   return (
     <section className="rounded-xl border bg-card text-card-foreground" aria-label="Đối chiếu lợi nhuận và tạm ứng">
       <div className="border-b px-4 py-3">

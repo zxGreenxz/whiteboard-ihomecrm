@@ -12,7 +12,7 @@ const h = vi.hoisted(() => ({
   /** Vị thế của chính mình (R2): dữ liệu, 'pending', hoặc lỗi đọc. */
   position: 'pending' as unknown,
   distribute: vi.fn(),
-  cancel: vi.fn(),
+  huy: vi.fn(),
 }));
 
 vi.mock('@/hooks/profit-ledger/useProfitLedgerQueries', () => ({
@@ -29,12 +29,7 @@ vi.mock('@/components/shareholders/ProfitSelfAdvanceDialog', () => ({
     return props.open ? createElement('div', { 'data-testid': 'advance-dialog' }) : null;
   },
 }));
-vi.mock('@/components/shareholders/ProfitPayoutCancelDialog', () => ({
-  ProfitPayoutCancelDialog: (props: Record<string, unknown>) => {
-    h.cancel(props);
-    return null;
-  },
-}));
+vi.mock('@/components/thu-chi/useHopPhieu', () => ({ useHopPhieu: () => ({ huy: h.huy, hop: null }) }));
 
 import ShareholderSelfMobile from '../ShareholderSelfMobile';
 import { PROFIT_LEDGER_OFF_TEXT } from '../MyProfitLedgerGate';
@@ -61,7 +56,7 @@ const view = (access: { canViewPercent?: boolean; canViewBuildingTotals?: boolea
     canViewBuildingTotals={access.canViewBuildingTotals ?? false}
     canAdvanceOwn={access.canAdvanceOwn ?? false} />);
 
-/** Vị thế của chính mình (R2): chưa chi 5.000.000, tạm ứng đã duyệt 1.200.000, còn 300.000 chờ duyệt. */
+/** Vị thế của chính mình (R2): chưa chi 5.000.000, tạm ứng đã chi 1.200.000, còn 300.000 chưa chi. */
 const myPosition = (over: Record<string, unknown> = {}) => ({
   organization_id: 'org-a', route: 'CANONICAL', shareholder: { id: 'sh-1', name: 'Cổ đông 1' },
   unpaid_profit: 5_000_000, advance_outstanding: 1_200_000, advance_pending: 300_000, settlement_cash_pending: 0, balance: 3_500_000,
@@ -102,7 +97,7 @@ describe('ShareholderSelfMobile — màn sổ tổng (ready)', () => {
     // Đầu thẻ: HAI số của vị thế, không còn "Còn được nhận".
     const balance = screen.getByTestId('self-mobile-balance').textContent ?? '';
     expect(balance).toMatch(/Lợi nhuận chưa chốt chi5tr/);
-    expect(balance).toMatch(/Tạm ứng đang có: 1,2tr.*chờ duyệt 300k/);
+    expect(balance).toMatch(/Tạm ứng đang có: 1,2tr.*chưa chi 300k/);
     expect(balance).not.toMatch(/Còn được nhận|Đang tạm ứng/);
   });
 
@@ -114,7 +109,7 @@ describe('ShareholderSelfMobile — màn sổ tổng (ready)', () => {
         cash_voucher_id: 'v-cash', cash_voucher_code: 'PC-CHOT', cash_voucher_status: 'APPROVED', cash_voucher_posting_status: 'POSTED',
         created_at: '2026-11-18T10:00:00+07:00', excluded_by_marker: false }] });
     const first = view();
-    expect(screen.getByTestId('self-settlement-st-1').textContent).toMatch(/Đến hết 10\/2026.*1,5tr.*Ghi nhận 2tr · khấu trừ tạm ứng 500k.*Đã chi tiền · PC-CHOT/);
+    expect(screen.getByTestId('self-settlement-st-1').textContent).toMatch(/Đến hết 10\/2026.*1,5tr.*Ghi nhận 2tr · khấu trừ tạm ứng 500k.*Đã chi · PC-CHOT/);
     // Lợi nhuận chưa chi ÂM: hiện đúng dấu + một dòng giải thích.
     expect(screen.getByTestId('self-mobile-balance').textContent).toMatch(/-400k/);
     expect(screen.getByRole('note').textContent).toMatch(/Lợi nhuận chưa chi âm/);

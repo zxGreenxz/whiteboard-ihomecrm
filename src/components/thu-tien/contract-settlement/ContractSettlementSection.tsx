@@ -5,7 +5,7 @@
 // "Thanh toan - Hop dong & quyet toan.dc.html"). Khác bản đầu của tôi ở chỗ:
 // MỘT bảng + thẻ số bấm để lọc, chứ không phải bốn khối xếp chồng.
 //
-// Phiếu chi hiện có giữ nguyên luồng Duyệt/Chi qua useSettlementActions.
+// Chi, Hoàn tác, Huỷ nằm trong hồ sơ phiếu và là đúng các hộp của trang Thu chi.
 // Làn Cần rà soát còn hiển thị lỗi tạo hoa hồng đã được ghi nhận: retry đúng
 // request qua writer chuẩn; các hồ sơ đó không có voucher ID hoặc tổng tiền.
 // =============================================================================
@@ -17,7 +17,7 @@ import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import {
   ACTION_LABEL, KIND_LABEL, STATUS_FILTER_LABEL, STATUS_STYLE,
-  boDau, fmtCompact, fmtMoney, fmtNgay, groupTotal, isOldPeriodWork,
+  boDau, fmtCompact, fmtMoney, fmtNgay, isOldPeriodWork,
   lyDoChuaXacMinhNgayChi, matchScope, matchStatus, normalisePeriodFilter,
   periodScopeLabel, periodScopeOptions, statValue, viewStatusOf,
   type PeriodScope, type PostingReadState, type SettlementRow, type StatValue,
@@ -162,7 +162,6 @@ export function ContractSettlementSection({ buildingIds, period, buildingsLoadin
   const organizationId = org.data;
 
   const [tab, setTab] = useState<Tab>('payments');
-  const [gop, setGop] = useState(true);
   const [locChi, setLocChi] = useState<BoLoc>(locMacDinh);
   const [locBd, setLocBd] = useState<BoLoc>(locMacDinh);
   const [dangMo, setDangMo] = useState<string | null>(null);
@@ -329,7 +328,7 @@ export function ContractSettlementSection({ buildingIds, period, buildingsLoadin
    * Thiếu nguồn để xếp kỳ — phải BÁO RA, không được lặng lẽ rơi khỏi bảng.
    *
    * ⚠ Đếm TRONG trạng thái và loại đang lọc. Đếm trên cả tập nền thì màn hình
-   * mặc định của chủ công ty (Cần xử lý · Kỳ hiện tại) sẽ treo suốt ngày câu
+   * mặc định của chủ công ty (Chưa chi · Kỳ hiện tại) sẽ treo suốt ngày câu
    * "Có 1139 khoản chưa xác định kỳ" — đúng sự thật, nhưng nói về một tập không
    * hề nằm trong bộ lọc người ta đang xem. Câu đúng sai ngữ cảnh vẫn là nhiễu.
    */
@@ -343,41 +342,27 @@ export function ContractSettlementSection({ buildingIds, period, buildingsLoadin
 
   const the = useMemo(() => {
     if (mv) return [];
-    const nhom = (vs: ViewStatus[]) => doThe.filter((r) => vs.includes(viewOf.get(r.key) ?? 'unknown'));
-    const mk = (key: StatusFilter, label: string, vs: ViewStatus[], dot: string,
-      needsPosting = false,
-      meta?: (rs: SettlementRow[], n: number) => string) => {
+    const mk = (key: StatusFilter, vs: ViewStatus[], dot: string, needsPosting = false) => {
       const v = statValue({ rows: nenThe, views: vs, scope: f.scope, period, needsPosting });
-      const rs = nhom(vs);
-      return {
-        key, label, dot, gtri: v,
-        so: soThe(v),
-        meta: meta && v.kind === 'number' ? meta(rs, cong(rs)) : metaThe(v, docButToan),
-      };
+      return { key, label: STATUS_FILTER_LABEL[key], dot, gtri: v, so: soThe(v), meta: metaThe(v, docButToan) };
     };
-    const raSoat = nhom(['review']);
+    const raSoat = doThe.filter((r) => viewOf.get(r.key) === 'review');
     return [
       {
-        key: 'review' as StatusFilter, label: 'Cần rà soát', dot: STATUS_STYLE.review.fg,
+        key: 'review' as StatusFilter, label: STATUS_FILTER_LABEL.review, dot: STATUS_STYLE.review.fg,
         gtri: { kind: 'number', count: raSoat.length, total: cong(raSoat) } as StatValue,
         so: failureEnabled && (failures.isError || failures.isPending) ? '…' : String(raSoat.length + failureTotal),
         meta: failures.isError && failureEnabled ? 'Chưa tải được lỗi tạo phiếu' : `${raSoat.length} phiếu cần kiểm tra${failureTotal ? ` · ${failureTotal} lỗi tạo phiếu` : ''}`,
       },
-      ...(gop
-        ? [mk('pendpay', 'Chờ Duyệt và Chi', ['pending', 'approved'], STATUS_STYLE.pending.fg, false,
-            (_rs, n) => `${groupTotal(doThe, ['pending']).count} chờ duyệt · `
-              + `${groupTotal(doThe, ['approved']).count} chờ chi · ${fmtMoney(n)}`)]
-        : [
-            mk('pending', 'Chờ duyệt', ['pending'], STATUS_STYLE.pending.fg),
-            mk('approved', 'Chờ chi', ['approved'], STATUS_STYLE.approved.fg),
-          ]),
+      // Gồm cả phiếu cần rà soát: cùng một con số với mục Chưa chi ở trang Thu chi.
+      mk('open', ['review', 'unpaid'], STATUS_STYLE.unpaid.fg),
       // ⚠ HAI THẺ RIÊNG. "Đã chi" chỉ cộng phiếu đã ghi sổ THẬT; phiếu ghi trên
       // sổ ảo có thẻ của nó. Gộp chung là nói dối về số tiền đã rời két — và
       // chính chỗ gộp ấy từng làm thẻ hiện 0đ trên một bảng đang có ba dòng.
-      mk('paid', 'Đã chi', ['paid'], STATUS_STYLE.paid.fg, true),
-      mk('noncash', 'Không ghi quỹ', ['noncash'], STATUS_STYLE.noncash.fg),
+      mk('paid', ['paid'], STATUS_STYLE.paid.fg, true),
+      mk('noncash', ['noncash'], STATUS_STYLE.noncash.fg),
     ];
-  }, [mv, doThe, nenThe, gop, viewOf, f.scope, period, docButToan, failureEnabled, failureTotal, failures.isError, failures.isPending]);
+  }, [mv, doThe, nenThe, viewOf, f.scope, period, docButToan, failureEnabled, failureTotal, failures.isError, failures.isPending]);
 
   const theBd = useMemo(() => {
     if (!mv) return [];
@@ -481,23 +466,6 @@ export function ContractSettlementSection({ buildingIds, period, buildingsLoadin
             Biến động
           </button>
         </div>
-        {!mv && (
-          <label className="cs-merge">
-            <input
-              type="checkbox" checked={gop}
-              onChange={() => {
-                setGop((g) => !g);
-                // Đang lọc theo một thẻ sắp biến mất thì thả về "Cần xử lý",
-                // kẻo bảng rỗng mà không ai hiểu vì sao. Vẫn đi qua normalizer
-                // để phạm vi và trạng thái không bao giờ lệch nhau.
-                setLocChi((c) => (['pending', 'approved', 'pendpay'].includes(c.status)
-                  ? { ...c, ...normalisePeriodFilter({ scope: c.scope, status: 'open' }) }
-                  : c));
-              }}
-            />
-            Gộp Chờ duyệt và Chi
-          </label>
-        )}
       </div>
 
       {/* ── Thẻ số ─────────────────────────────────────────────────────── */}
@@ -569,11 +537,10 @@ export function ContractSettlementSection({ buildingIds, period, buildingsLoadin
 
       {((!dangTai && !hong) || (!mv && failureEnabled && !org.isLoading && !org.isError)) && (
         <section className="cs-surface" style={{ position: 'relative' }}>
-          {/* Đang đối chiếu: vạch mảnh mép trên thay câu chữ (chủ chốt 02/10/2026); các khoản
-              liên quan vẫn khoá duyệt/chi như cũ cho tới khi đối chiếu xong. Lỗi mới hiện câu. */}
+          {/* Đang đối chiếu: vạch mảnh mép trên thay câu chữ (chủ chốt 02/10/2026). Lỗi mới hiện câu. */}
           <RefreshBar active={dangDoiChieu && !loiDoiChieu} label="Đang đối chiếu căn cứ và yêu cầu bổ sung" />
           {loiDoiChieu && <div className="cs-notice" role="status">
-            <span>Chưa đọc đủ dữ liệu đối chiếu. Các khoản liên quan chưa thể duyệt hoặc chi.</span>
+            <span>Chưa đọc đủ dữ liệu đối chiếu. Các khoản liên quan tạm xếp vào Cần rà soát.</span>
             <button type="button" className="cs-btn" onClick={() => chi.refetch()}>Thử lại</button>
           </div>}
           {/* ── Thanh công cụ ────────────────────────────────────────────── */}
@@ -627,12 +594,10 @@ export function ContractSettlementSection({ buildingIds, period, buildingsLoadin
                   </label>
                   <label>
                     Trạng thái
-                    {/* 'reversed' và 'unknown' có mặt để KHÔNG GIẤU phiếu nào:
-                        phiếu hoàn tác và tổ hợp trạng thái lạ vẫn phải soi được. */}
+                    {/* 'unknown' có mặt để KHÔNG GIẤU phiếu nào: tổ hợp trạng thái lạ vẫn phải soi được. */}
                     <select aria-label="Trạng thái" value={f.status}
                       onChange={(e) => datLoc({ status: e.target.value as StatusFilter })}>
-                      {(['open', 'all', 'review', 'pending', 'approved', 'paid', 'noncash',
-                        'reversed', 'cancelled', 'unknown'] as StatusFilter[])
+                      {(['open', 'all', 'review', 'paid', 'noncash', 'cancelled', 'unknown'] as StatusFilter[])
                         .map((k) => <option key={k} value={k}>{STATUS_FILTER_LABEL[k]}</option>)}
                     </select>
                   </label>
@@ -765,9 +730,8 @@ export function ContractSettlementSection({ buildingIds, period, buildingsLoadin
                             ngày, trong khi sự thật là mình không được phép đọc. */}
                         {v === 'paid'
                           ? (r.postedOn ? `Chi ${fmtNgay(r.postedOn)}` : 'Ngày chi chưa xác minh')
-                          : v === 'reversed' ? 'Đã ghi sổ rồi hoàn tác'
-                          : v === 'approved' ? 'Đã duyệt'
-                          : v === 'review' ? 'Đề nghị · chưa xác minh' : 'Đề nghị'}
+                          : r.status === 'unpaid' && r.postingStatus === 'REVERSED' ? 'Đã hoàn tác lần chi trước'
+                          : 'Đề nghị'}
                       </div>
                     </div>
                     <div>
@@ -779,7 +743,7 @@ export function ContractSettlementSection({ buildingIds, period, buildingsLoadin
                           {r.issues.length > 1 ? ` +${r.issues.length - 1}` : ''}</div>
                       )}
                     </div>
-                    <button type="button" className={`cs-go ${v === 'approved' ? 'hot' : ''}`}
+                    <button type="button" className={`cs-go ${v === 'unpaid' ? 'hot' : ''}`}
                       onClick={() => setDangMo(r.voucherId)}>
                       {ACTION_LABEL[v]}
                     </button>
@@ -849,8 +813,7 @@ export function ContractSettlementSection({ buildingIds, period, buildingsLoadin
                 ? 'Ngày ký · xác nhận gia hạn · thanh lý · xử lý cọc'
                 : f.status === 'paid'
                   ? 'Lọc theo ngày ghi sổ của bút toán hiệu lực'
-                  : f.status === 'open' || f.status === 'review' || f.status === 'pending'
-                    || f.status === 'approved' || f.status === 'pendpay'
+                  : f.status === 'open' || f.status === 'review'
                     ? 'Lọc theo ngày phiếu'
                     : 'Lọc theo ngày phiếu · riêng Đã chi theo ngày ghi sổ'}
             </span>

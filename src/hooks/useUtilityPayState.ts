@@ -1,14 +1,16 @@
 import {validateInputDrafts} from '@/lib/inputDraftValidation';
 import {focusFirstError} from '@/lib/formErrors';
-import { feeFailureMessage } from "@/lib/feeFeedback";
-import { createdVoucherFeedback, voucherFailureMessage } from '@/lib/voucherFeedback';
+import { cauDongPhi, feeFailureMessage } from "@/lib/feeFeedback";
+import { voucherFailureMessage } from '@/lib/voucherFeedback';
 // =============================================
 // useUtilityPayState — state + hành động dùng chung cho màn Đóng tiền Điện nước
 // (sheet mobile + panel desktop). Đơn vị là ĐỒNG HỒ (meter): 1 toà có thể nhiều
 // đồng hồ điện / nước, mỗi đồng hồ 1 dòng, đóng + theo dõi riêng.
 //
 // Gói: sửa mã/chủ hộ inline (autosave theo đồng hồ), nhập tiền, chọn sổ quỹ,
-// đính ảnh, đóng tiền, hủy phiếu, thêm/xoá đồng hồ, xem ảnh (lightbox).
+// đính ảnh, đóng tiền, thêm/xoá đồng hồ, xem ảnh (lightbox). Có ảnh và sổ mình
+// giữ thì đóng là Đã chi; thiếu thì phiếu ở Chưa chi. Chi và Huỷ phiếu dùng hộp
+// chung của trang Thu chi (components/thu-chi); hook này chỉ hỏi sẵn `nut`.
 //
 // 30/07/2026 (Slice −1):
 //   • §−1.5 KHÔNG GỬI ĐỒNG HỒ NULL. Dòng "synthetic" (toà chưa khai đồng hồ,
@@ -29,27 +31,25 @@ import { createdVoucherFeedback, voucherFailureMessage } from '@/lib/voucherFeed
 //     (meter id) nên gộp `attach` là làm đỏ spec đó.
 // =============================================
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { toast } from 'sonner';
 import { fmtFull } from '@/lib/collect';
-import { getSessionUser } from '@/lib/authSession';
 import { uploadReceiptToStorage, validateReceiptFile } from '@/lib/receiptUpload';
-import { useAccounts } from '@/hooks/useAccounts';
+import { soChonSan } from '@/lib/quickEntry/cashbook';
+import { useOrganization } from '@/contexts/OrganizationContext';
+import { useSoMinhGiu } from '@/hooks/thu-chi/useSoMinhGiu';
+import { useThuChiNut } from '@/hooks/thu-chi/useThuChiNut';
 import { useReceiptPasteTarget } from '@/hooks/useReceiptPasteTarget';
 import {
   useUtilityAccounts,
   useUtilityPayments,
   usePayUtilityBill,
-  useCancelUtilityBill,
   useSaveUtilityMeter,
   useAddUtilityMeter,
   useDeleteUtilityMeter,
   type UtilType,
   type PaidInfo,
 } from '@/hooks/useUtilityBills';
-import type { CancelTarget } from '@/components/thu-tien/UtilityCancelModal';
-
-const fmtDate = (d?: string | null) => (d ? d.slice(0, 10).split('-').reverse().join('/') : '');
 
 /** 1 dòng đồng hồ để render (đã lưu = có accountId; "synthetic" = dòng mặc định chưa lưu). */
 export interface MeterRow {
@@ -83,14 +83,17 @@ export function useUtilityPayState(
   const meterRead = useUtilityAccounts(opts);
   const { byBuilding, isLoading: loadingAccts } = meterRead;
   const payments = useUtilityPayments(billingMonth, opts);
-  const { paidThisKy, pendingThisKy, noMeterThisKy, byDay, isLoading: loadingPay } = payments;
+  const { rows: phieuTrongKy, paidThisKy, pendingThisKy, noMeterThisKy, byDay, isLoading: loadingPay } = payments;
   // Đăng ký nhận thay đổi của kho chống trùng (bề mặt kia đóng thì bên này cũng
   // đổi trạng thái ngay, không chờ refetch).
   useSyncExternalStore(subscribeUtility, getUtilityVersion, getUtilityVersion);
-  const accountRead = useAccounts(opts);
-  const { data: accounts = [] } = accountRead;
+  const enabled = opts?.enabled ?? true;
+  const { selectedOrganizationId } = useOrganization();
+  const { so: myBooks, truyVan: bookReads } = useSoMinhGiu(selectedOrganizationId, enabled);
+  const defaultBookId = soChonSan(myBooks);
+  /** Nút Chi / Hoàn tác / Huỷ của mọi phiếu trong kỳ, hỏi máy chủ một lượt. */
+  const nut = useThuChiNut(enabled ? phieuTrongKy.map((r) => r.voucher_id) : []);
   const payMut = usePayUtilityBill();
-  const cancelMut = useCancelUtilityBill(billingMonth);
   const saveMeterMut = useSaveUtilityMeter();
   const addMeterMut = useAddUtilityMeter();
   const deleteMeterMut = useDeleteUtilityMeter();
@@ -102,13 +105,9 @@ export function useUtilityPayState(
   const [attach, setAttach] = useState<Record<string, string>>({});
   const [uploadingKey, setUploadingKey] = useState<string | null>(null);
   const [payingKey, setPayingKey] = useState<string | null>(null);
-  const [cancelTarget, setCancelTarget] = useState<CancelTarget | null>(null);
   const [receiptView, setReceiptView] = useState<{ attachments: string[]; index: number | null }>({
     attachments: [], index: null,
   });
-
-  const [uid, setUid] = useState<string | null>(null);
-  useEffect(() => { getSessionUser().then((u) => setUid(u?.id ?? null)); }, []);
 
   const fileRef = useRef<HTMLInputElement>(null);
   const attachKeyRef = useRef<string | null>(null);
@@ -132,7 +131,7 @@ export function useUtilityPayState(
           rows.push({
             key: m.id, accountId: m.id, buildingId, buildingName: buildingName(buildingId),
             type, persistedCode: m.code, persistedHolder: m.holder, isSynthetic: false,
-            // Đồng hồ đã có phiếu CHỜ DUYỆT cũng không được xoá (server chặn,
+            // Đồng hồ đã có phiếu Chưa chi cũng không được xoá (server chặn,
             // nhưng đừng hiện nút mời bấm).
             canDelete: ms.length > 1 && !paidThisKy(m.id) && !pendingThisKy(m.id),
           }),
@@ -141,17 +140,6 @@ export function useUtilityPayState(
     });
     return rows;
   };
-
-  const myBooks = useMemo(
-    () => accounts.filter((a) => !a.is_virtual && (!uid || a.user_id === uid)).map((a) => ({ id: a.id, name: a.name })),
-    [accounts, uid],
-  );
-  const defaultBookId = useMemo(() => {
-    const thu = accounts
-      .filter((a) => !a.is_virtual && (!uid || a.user_id === uid) && a.name.trim().endsWith('Thu'))
-      .sort((a, b) => (b.is_default ? 1 : 0) - (a.is_default ? 1 : 0));
-    return thu[0]?.id ?? null;
-  }, [accounts, uid]);
 
   const codeOf = (row: MeterRow) => draft[row.key]?.code ?? row.persistedCode;
   const holderOf = (row: MeterRow) => draft[row.key]?.holder ?? row.persistedHolder;
@@ -247,18 +235,16 @@ export function useUtilityPayState(
     fileRef.current?.click();
   };
 
-  /**
-   * Ô vừa gửi phiếu xong nhưng reader chưa refetch kịp — trả số tiền vừa gửi.
-   * Tự tan khi reader đã thấy phiếu (đã duyệt HOẶC chờ duyệt).
-   */
-  const justPaidThisKy = (accountId: string | null | undefined): number | undefined => {
-    if (!accountId) return undefined;
-    const k = `${billingMonth}::${accountId}`;
-    const amt = utilityJustPaid.get(k);
-    if (amt == null) return undefined;
-    if (paidThisKy(accountId) || pendingThisKy(accountId)) { utilityJustPaid.delete(k); return undefined; }
-    return amt;
-  };
+  /** Ô vừa gửi phiếu xong nhưng reader chưa refetch kịp — trả số tiền vừa gửi. */
+  const justPaidThisKy = (accountId: string | null | undefined): number | undefined =>
+    !accountId || paidThisKy(accountId) || pendingThisKy(accountId) ? undefined : utilityJustPaid.get(`${billingMonth}::${accountId}`);
+  // Danh sách đã thấy phiếu thì bỏ dấu "vừa tạo": huỷ phiếu đó xong đồng hồ phải
+  // đóng lại được ngay, không bị dấu cũ chặn.
+  useEffect(() => {
+    let daBo = false;
+    for (const r of phieuTrongKy) daBo = utilityJustPaid.delete(`${billingMonth}::${r.account_id}`) || daBo;
+    if (daBo) bumpUtility();
+  }, [phieuTrongKy, billingMonth]);
 
   const submitPay = async (row: MeterRow, name: string, root?:HTMLElement|null) => {
     if(root && !validateInputDrafts(root))return;
@@ -291,15 +277,15 @@ export function useUtilityPayState(
       const receipt = await payMut.mutateAsync({
         buildingId: row.buildingId, type: row.type, billingMonth, amount,
         code: codeOf(row).trim(), holder: holderOf(row).trim(),
-        accountId: bookSel[row.key] ?? null,
+        accountId: bookSel[row.key] ?? defaultBookId,
         utilityAccountId: row.accountId,
         attachments: attach[row.key] ? [attach[row.key]] : undefined,
       });
       utilityJustPaid.set(`${billingMonth}::${row.accountId}`, amount);
       setAmounts((a) => { const n = { ...a }; delete n[row.key]; return n; });
       setAttach((a) => { const n = { ...a }; delete n[row.key]; return n; });
-      const feedback = createdVoucherFeedback(receipt);
-      toast[feedback.kind](`${feedback.message} ${fmtFull(amount)} tiền ${typeText(row.type)} · ${name}`);
+      const bao = cauDongPhi(receipt, `Tiền ${typeText(row.type)} · ${name} · ${fmtFull(amount)}`);
+      toast[bao.kind](bao.message, { description: bao.description });
     } catch (ex) {
       toast.error(voucherFailureMessage(ex, "tạo phiếu điện/nước"));
     } finally {
@@ -309,44 +295,13 @@ export function useUtilityPayState(
     }
   };
 
-  // Huỷ được cả phiếu ĐÃ DUYỆT và phiếu CHỜ DUYỆT: phiếu chờ duyệt chiếm slot
-  // (toà × loại × kỳ) nên không có lối huỷ là ô kẹt cho tới khi ai đó đi duyệt.
-  const requestCancel = (row: MeterRow) => {
-    const v = paidThisKy(row.accountId) ?? pendingThisKy(row.accountId);
-    if (!v) return;
-    setCancelTarget({
-      voucherId: v.voucherId,
-      bld: row.buildingName,
-      typeText: typeText(row.type),
-      amount: v.amount,
-      dateText: fmtDate(v.date),
-      timeText: v.time,
-      by: v.by,
-      book: v.book,
-    });
-  };
-  const confirmCancel = async () => {
-    if (!cancelTarget) return;
-    try {
-      await cancelMut.mutateAsync(cancelTarget.voucherId);
-      // Bỏ cờ "vừa tạo phiếu" của mọi đồng hồ — phiếu vừa huỷ phải cho đóng lại
-      // ngay, không bị cờ cũ chặn (cờ khoá theo meter, huỷ thì reader trả rỗng).
-      for (const k of [...utilityJustPaid.keys()]) if (k.startsWith(billingMonth + '::')) utilityJustPaid.delete(k);
-      bumpUtility();
-      toast.success('Đã hủy phiếu thanh toán');
-      setCancelTarget(null);
-    } catch (ex) {
-      toast.error(feeFailureMessage(ex, "hủy phiếu điện/nước"));
-    }
-  };
-
   return {
-    detailsLoading: accountRead.isLoading,
-    detailsError: meterRead.isError || payments.isError || accountRead.isError,
-    refetchDetails: () => Promise.all([meterRead.refetch(), payments.refetch(), accountRead.refetch()]),
+    detailsLoading: bookReads.some((q) => q.isLoading),
+    detailsError: meterRead.isError || payments.isError || bookReads.some((q) => q.isError),
+    refetchDetails: () => Promise.all([meterRead.refetch(), payments.refetch(), ...bookReads.map((q) => q.refetch())]),
     // data
     metersOf, paidThisKy, pendingThisKy, noMeterThisKy, justPaidThisKy, byDay, loadingPay, loadingAccts,
-    myBooks, defaultBookId,
+    myBooks, defaultBookId, nut,
     // per-row getters/setters
     codeOf, holderOf, amountOf, setField, setAmount, amountErrors,
     bookSel, setBook, attach, uploadingKey, saveMeter,
@@ -356,9 +311,6 @@ export function useUtilityPayState(
     createMeter, creatingMeter: saveMeterMut.isPending,
     // attach input (pasteProps: spread vào dòng để rê chuột + Ctrl+V dán ảnh)
     fileRef, onFileChange, onAttachClick, setActiveKey, pasteProps,
-    // cancel
-    cancelTarget, requestCancel, confirmCancel, cancelling: cancelMut.isPending,
-    closeCancel: () => setCancelTarget(null),
     // xem ảnh phiếu chi (lightbox)
     receiptView,
     viewReceipt: (attachments: string[], index = 0) => {

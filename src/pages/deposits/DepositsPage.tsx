@@ -60,7 +60,7 @@ import { useMyPermissions } from "@/hooks/useMyPermissions";
 import { canUse } from "@/lib/permissionPages";
 import { usePersistedState } from "@/hooks/usePersistedState";
 import { useReservationHoldDeadlines } from "@/hooks/useReservationHoldDeadlines";
-import { useApproveVoucher } from "@/hooks/income-expenses/statusMutations";
+import { useHopPhieu } from "@/components/thu-chi/useHopPhieu";
 import { vnTodayISO } from "@/lib/vnDate";
 import {
   buildDepositWorkQueue,
@@ -79,9 +79,9 @@ import { ReservationPendingRefundList } from "@/components/deposits/ReservationP
 const RoomReservationPanel = lazy(() => import('@/components/deposits/RoomReservationPanel').then(module => ({ default: module.RoomReservationPanel })));
 const RoomSaleLocksPanel = lazy(() => import('@/components/deposits/RoomSaleLocksPanel').then(module => ({ default: module.RoomSaleLocksPanel })));
 
-// Trạng thái phiếu giữ chỗ (theo approval_status của phiếu thu cọc mồ côi).
+// Trạng thái phiếu giữ chỗ (theo phiếu thu cọc mồ côi).
 const RESV_STATUS = {
-  UNAPPROVED: { label: "Chờ duyệt", color: "bg-yellow-100 text-yellow-800" },
+  UNAPPROVED: { label: "Chờ thu", color: "bg-yellow-100 text-yellow-800" },
   APPROVED: { label: "Đang giữ chỗ", color: "bg-green-100 text-green-800" },
   CANCELLED: { label: "Đã huỷ", color: "bg-gray-100 text-gray-700" },
 } as const;
@@ -219,7 +219,7 @@ const RefundRow = memo(function RefundRow({
         ) : r.settlement_net > 0 ? (
           <span
             className="text-xs text-orange-600"
-            title="Hồ sơ thanh lý ghi phải hoàn, nhưng chưa có phiếu chi nào được duyệt và vào sổ."
+            title="Hồ sơ thanh lý ghi phải hoàn, nhưng chưa có phiếu chi nào đã vào sổ."
           >
             Chưa có phiếu hoàn ·{" "}
             {formatCurrency(r.settlement_net)} theo hồ sơ
@@ -347,9 +347,9 @@ const DepositsDesktop = () => {
   const { data: perms } = useMyPermissions();
   const canCreateDeposit = canUse(perms, "deposits", "create");
   const canConvertDeposit = canUse(perms, "deposits", "convert");
-  const canApproveDeposit = canUse(perms, "deposits", "edit");
-  const approveVoucher = useApproveVoucher();
-  const [approvingId, setApprovingId] = useState<string | null>(null);
+  const canReceiveDeposit = canUse(perms, "deposits", "edit");
+  // Phiếu thu cọc đang Chờ thu: đúng hộp của trang Thu chi (chọn sổ, bấm Thu là tiền vào sổ).
+  const { chi: moHopThu, hop: hopThu } = useHopPhieu();
   const [deadlineTarget, setDeadlineTarget] = useState<HoldDeadlineTarget | null>(null);
   const [settlementVoucherId, setSettlementVoucherId] = useState<string | null>(null);
   const canSettleDeposit = canUse(perms, "deposits", "refund") && canUse(perms, "income_expenses", "approve");
@@ -547,20 +547,9 @@ const DepositsDesktop = () => {
   const ledgerCount = heldFiltered.length + reservations.length;
 
   // Callback ổn định để dòng/thẻ memo không dựng lại theo mỗi render của trang.
-  const { mutate: approveMutate } = approveVoucher;
-  const handleApproveTask = useCallback(
-    (task: DepositTask) => {
-      if (!task.voucherId || task.approvalVersion === null) return;
-      setApprovingId(task.voucherId);
-      // Kèm phiên bản đang xem: phiếu vừa bị sửa ⇒ máy chủ trả 40001, không duyệt nhầm.
-      approveMutate({ id: task.voucherId, expectedApprovalVersion: task.approvalVersion }, {
-        onSettled: () => {
-          setApprovingId(null);
-          queryClient.invalidateQueries({ queryKey: ["reservation-deposits"] });
-        },
-      });
-    },
-    [approveMutate, queryClient],
+  const handleReceiveTask = useCallback(
+    (task: DepositTask) => { if (task.voucherId) moHopThu({ id: task.voucherId }); },
+    [moHopThu],
   );
 
   const handleEditDeadline = useCallback(
@@ -702,7 +691,7 @@ const DepositsDesktop = () => {
         </Suspense>
 
         <Suspense fallback={<LoadingState label="hồ sơ giữ chỗ" rows={2} />}>
-          <RoomReservationPanel buildingIds={buildingIds} rows={reservations} balances={held} onContract={canConvertDeposit?(buildingId,roomId)=>{setResvPrefill({buildingId,roomId});setResvContractOpen(true);}:undefined} onApprove={canApproveDeposit?v=>approveMutate({id:v.id,expectedApprovalVersion:v.approval_version}):undefined}/>
+          <RoomReservationPanel buildingIds={buildingIds} rows={reservations} balances={held} onContract={canConvertDeposit?(buildingId,roomId)=>{setResvPrefill({buildingId,roomId});setResvContractOpen(true);}:undefined} onReceive={canReceiveDeposit?v=>moHopThu({id:v.id}):undefined}/>
         </Suspense>
 
         {/* ===== BÀN XỬ LÝ ===== */}
@@ -716,12 +705,11 @@ const DepositsDesktop = () => {
                 onOpenLedger={() => setView("ledger")}
                 actions={{
                   onCreateContract: handleCreateContractFromTask,
-                  onApprove: handleApproveTask,
+                  onReceive: handleReceiveTask,
                   onEditDeadline: handleEditDeadline,
                   canEditDeadline: task => canUse(perms, "deposits", "edit", task.buildingId),
                   canCreateContract: canConvertDeposit,
-                  canApprove: canApproveDeposit,
-                  approvingId,
+                  canReceive: canReceiveDeposit,
                 }}
               />
             </div>
@@ -890,7 +878,7 @@ const DepositsDesktop = () => {
               <strong>không trừ vào cọc</strong>; nếu nợ &gt; cọc thì khách còn
               nợ thêm.{" "}
               <strong>"Đã hoàn"</strong> chỉ hiện khi tiền đã thực sự ra khỏi két
-              — tức có phiếu chi hoàn cọc <strong>đã duyệt và đã vào sổ</strong>.
+              — tức phiếu chi hoàn cọc ở trạng thái <strong>Đã chi</strong>.
               Hồ sơ thanh lý ghi số phải hoàn mà chưa có phiếu vào sổ thì hiện{" "}
               <strong>"Chưa có phiếu hoàn"</strong>, không phải tick xanh.
             </p>
@@ -1040,6 +1028,7 @@ const DepositsDesktop = () => {
         </QueryRegion>
         {/* Dialogs */}
         <CreateDepositDialog open={createDialogOpen} onOpenChange={setCreateDialogOpen} />
+        {hopThu}
         <ReservationSettlementDialog voucherId={settlementVoucherId} open={!!settlementVoucherId} onOpenChange={(next) => !next && setSettlementVoucherId(null)} />
         <HoldDeadlineDialog
           target={deadlineTarget && canUse(perms, "deposits", "edit", deadlineTarget.buildingId) ? deadlineTarget : null}

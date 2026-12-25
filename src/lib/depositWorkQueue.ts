@@ -38,7 +38,7 @@ export type DepositTaskKind =
   | "HOLD_READY"
   /** Đã duyệt nhưng chưa xác nhận tiền thực nhận, hoặc chưa đủ cọc. */
   | "PENDING_RECEIPT"
-  /** Phiếu giữ chỗ chờ duyệt. */
+  /** Phiếu giữ chỗ chờ thu. */
   | "PENDING_APPROVAL"
   | "RECONCILE";
 
@@ -71,8 +71,6 @@ export interface DepositTask {
   code: string | null;
   contractId: string | null;
   voucherId: string | null;
-  /** Phiên bản duyệt của phiếu cọc (null ở nhánh hợp đồng) — Duyệt gửi kèm để chống duyệt nhầm bản đã bị sửa. */
-  approvalVersion: number | null;
 }
 
 export interface DepositTaskGroup {
@@ -91,7 +89,7 @@ const GROUP_META: Record<DepositTaskKind, { label: string; tone: DepositTaskTone
   HOLD_READY: { label: "GIỮ CHỖ SẴN SÀNG KÝ HĐ", tone: "ok" },
   PENDING_RECEIPT: { label: "CHƯA XÁC NHẬN ĐỦ TIỀN CỌC", tone: "pending" },
   RECONCILE: {label:"PHIẾU CỌC CẦN ĐỐI CHIẾU ĐỢT GIỮ CHỖ",tone:"warn"},
-  PENDING_APPROVAL: { label: "CHỜ DUYỆT", tone: "pending" },
+  PENDING_APPROVAL: { label: "CHỜ THU", tone: "pending" },
 };
 
 /**
@@ -183,7 +181,6 @@ export function buildDepositWorkQueue(input: BuildWorkQueueInput): DepositTaskGr
       code: r.contract_number,
       contractId: r.contract_id,
       voucherId: null,
-      approvalVersion: null,
     });
   }
 
@@ -229,8 +226,8 @@ export function buildDepositWorkQueue(input: BuildWorkQueueInput): DepositTaskGr
     const shortfall = target === null ? 0 : target - paid;
     const conThieu = shortfall >= DEPOSIT_ROUNDING_THRESHOLD;
 
-    // Thứ tự quyết định = thứ tự thiệt hại. Chưa duyệt thì việc cần làm là
-    // DUYỆT, mọi mốc khác chưa có nghĩa.
+    // Thứ tự quyết định = thứ tự thiệt hại. Tiền cọc chưa vào sổ thì việc cần làm là
+    // THU, mọi mốc khác chưa có nghĩa.
     let kind: DepositTaskKind;
     let dueDate: string | null;
     let daysToDue: number | null;
@@ -282,7 +279,6 @@ export function buildDepositWorkQueue(input: BuildWorkQueueInput): DepositTaskGr
       code: v.code,
       contractId: null,
       voucherId: v.id,
-      approvalVersion: v.approval_version,
     });
   }
 

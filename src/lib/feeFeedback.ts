@@ -1,5 +1,6 @@
 import { friendlyError } from './friendlyError';
-import { voucherFailureMessage, voucherOutcomeUnknown } from './voucherFeedback';
+import { gopCau } from './thuChi/hopDong';
+import { voucherFailureMessage, voucherOutcomeUnknown, type VoucherFeedback } from './voucherFeedback';
 // Exact reasons from utility/period-fee writers and 20260801011000_special_fee_wire_autopost.sql.
 const reasons = [
  ['Số tiền phải lớn hơn 0', 'Nhập số tiền lớn hơn 0.'],
@@ -9,21 +10,31 @@ const reasons = [
  ['Không tìm thấy đồng hồ điện/nước', 'Không tìm thấy đồng hồ điện/nước. Tải lại danh sách đồng hồ của tòa.'],
  ['Sổ quỹ không hợp lệ hoặc bạn không có quyền ghi chi vào sổ này', 'Chọn sổ quỹ bạn có quyền ghi chi.'],
  ['Sổ quỹ không hợp lệ hoặc là SỔ ẢO — phí cố định là tiền thật ra khỏi két', 'Chọn sổ quỹ tiền mặt hoặc ngân hàng có quyền ghi chi.'],
- ['Phiếu đã bị hủy trước đó', 'Phiếu đã được hủy trước đó. Tải lại danh sách; không cần hủy thêm.'],
  ['Bạn không có quyền thao tác trên toà này', 'Bạn chưa có quyền thao tác phí của tòa này. Liên hệ người quản lý quyền.'],
- ['Bạn không có quyền hủy phiếu này', 'Bạn chưa có quyền hủy phiếu phí này. Liên hệ người duyệt phiếu.'],
 ] as const;
 export function feeFailureMessage(error:unknown, action:string):string {
  if (voucherOutcomeUnknown(error)) return voucherFailureMessage(error,action);
  return friendlyError(error,`Chưa ${action}`,{operation:action,financial:true,rules:reasons.map(([message,description])=>({message,description}))}).description;
 }
-/**
- * cancel_period_fee / cancel_utility_bill (production 24/11/2026) khoá dòng phiếu rồi mới xét deleted_at; phiếu đã
- * huỷ thì ném đúng câu này (P0001). Ở lần gửi lại của một lần huỷ chưa rõ kết quả, câu này nghĩa là việc đã xong.
- */
-export function feeVoucherCancelledBefore(error:unknown):boolean {
- const e=error as {code?:unknown;message?:unknown}|null;
- return !!e && (e.code===undefined||e.code==='P0001') && String(e.message??'').trim()==='Phiếu đã bị hủy trước đó';
+/** Phiếu phí hoặc điện nước vừa lập, đủ để báo cho người bấm. */
+export interface PhieuPhiVuaLap {
+ posting_status:string|null;
+ /** `pay_utility_bill`: mã bút toán, null là phiếu còn Chưa chi. Máy chủ không trả ô này thì xét theo `posting_status`. */
+ posting_id?:string|null;
+ /** `pay_period_fee`: câu máy chủ viết sẵn cho người dùng. */
+ status_note?:string|null;
+ /** Cảnh báo của lần chi (vượt mức…): chỉ để nói cho biết. */
+ warnings?:readonly {text:string}[];
+}
+/** Câu báo sau khi đóng phí hay điện nước. Câu của máy chủ hiện nguyên văn; `khoan` là «hạng mục · toà · số tiền». */
+export function cauDongPhi(phieu:PhieuPhiVuaLap, khoan:string):VoucherFeedback & {description:string} {
+ const daChi = phieu.posting_id===undefined ? phieu.posting_status==='POSTED' : phieu.posting_id!==null;
+ const canhBao = (phieu.warnings??[]).map(item=>item.text);
+ return {
+  kind: canhBao.length?'warning':daChi?'success':'info',
+  message: phieu.status_note?.trim() || (daChi?'Đã chi và vào sổ quỹ.':'Đã lưu phiếu, chưa chi. Chọn sổ, thêm ảnh rồi bấm Chi.'),
+  description: gopCau([khoan,...canhBao]),
+ };
 }
 export function parseGeneratedFeeReceipt(value:unknown) {
  const d = value as {period?:unknown;created?:unknown;posted?:unknown;totalAmount?:unknown;voucherIds?:unknown;note?:unknown}|null;

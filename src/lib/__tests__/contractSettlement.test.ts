@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import {
-  settlementStatusOf, detectIssues, laneOf, isBlocker, supplementPending,
+  settlementStatusOf, detectIssues, isBlocker, supplementPending,
   sumOnVoucher, DAU_CAN_BO_SUNG, DAU_DA_BO_SUNG,
   viewStatusOf, matchStatus, fmtCompact, fmtMoney, fmtNgay, boDau, KIND_LABEL,
-  ACTION_LABEL, STATUS_FILTER_LABEL,
-  groupTotal, isOldPeriodWork, matchScope, normalisePeriodFilter,
+  STATUS_FILTER_LABEL, STATUS_STYLE,
+  isOldPeriodWork, matchScope, normalisePeriodFilter,
   periodAxisOf, periodDateOf, periodScopeLabel, periodScopeOptions, statValue,
   VIEC_CHUA_XONG,
   type PeriodScope, type SettlementRow, type StatusFilter, type ViewStatus,
@@ -18,7 +18,7 @@ const goc = (p: Partial<SettlementRow> = {}): SettlementRow => ({
   contractId: 'c1', contractNumber: 'HD-1', terminationId: null, roomId: 'r1',
   buildingName: 'A', roomName: '101', customerName: 'Khách', recipientName: 'Môi giới X',
   amount: 1_000_000, basis: { kind: 'matched', amount: 1_000_000 },
-  status: 'pending', approvalStatus: 'UNAPPROVED', postingStatus: 'UNPOSTED',
+  status: 'unpaid', approvalStatus: 'UNAPPROVED', postingStatus: 'UNPOSTED',
   postingMode: null, bankAccount: '0123', bankName: 'NH mẫu',
   attachments: [], hasAttachment: false,
   eventDate: '2026-09-10', origin: 'contract', eventLabel: 'Ký mới',
@@ -33,30 +33,23 @@ describe('settlementStatusOf', () => {
   it('APPROVED + POSTED là đã chi', () => {
     expect(settlementStatusOf('APPROVED', 'POSTED')).toBe('paid');
   });
-  it('APPROVED + UNPOSTED là chờ chi, KHÔNG phải đã chi', () => {
-    expect(settlementStatusOf('APPROVED', 'UNPOSTED')).toBe('approved');
-  });
-  it('APPROVED + NOT_APPLICABLE là không ghi quỹ, tách riêng khỏi đã chi', () => {
+  it('ghi nhận nội bộ tách riêng khỏi đã chi', () => {
     expect(settlementStatusOf('APPROVED', 'NOT_APPLICABLE')).toBe('noncash');
+    // Hoa hồng đã chuyển sang trả qua lương: phiếu ở sổ ảo, không còn là việc phải chi.
+    expect(settlementStatusOf('UNAPPROVED', 'NOT_APPLICABLE', 'NON_CASH')).toBe('noncash');
   });
-  // ⚠ ĐỔI CÓ CHỦ Ý (T5, plan §3.4). Bản trước gộp REVERSED vào 'approved' nên
-  // modal hiện đúng cái nút "Ghi nhận chi" cho một phiếu ĐÃ TỪNG CHI rồi bị đảo
-  // — tức mời chi lần hai chỉ vì mapping hiển thị xếp nhầm chỗ. Hoàn tác là một
-  // trạng thái RIÊNG: không phải "chưa từng chi", cũng không phải "còn phải chi".
-  it('APPROVED + REVERSED có trạng thái RIÊNG, KHÔNG phải chờ chi', () => {
-    expect(settlementStatusOf('APPROVED', 'REVERSED')).toBe('reversed');
-  });
-  it('phiếu hoàn tác không được mời chi lại bằng chữ trên nút', () => {
-    expect(ACTION_LABEL.reversed).toBe('Xem phiếu');
-  });
-  it('UNAPPROVED là chờ duyệt bất kể posting', () => {
-    expect(settlementStatusOf('UNAPPROVED', 'UNPOSTED')).toBe('pending');
-    expect(settlementStatusOf('UNAPPROVED', null)).toBe('pending');
+  // ĐỔI CÓ CHỦ Ý 25/12/2026: một đường Chi. Phiếu hoàn tác đã trả tiền về sổ nên
+  // về lại Chưa chi và chi lại được, y như ở trang Thu chi.
+  it.each([
+    ['UNAPPROVED', 'UNPOSTED'], ['UNAPPROVED', null],
+    ['APPROVED', 'UNPOSTED'], ['APPROVED', 'REVERSED'],
+  ] as const)('%s + %s là Chưa chi', (duyet, so) => {
+    expect(settlementStatusOf(duyet, so)).toBe('unpaid');
   });
   it('CANCELLED là đã huỷ', () => {
     expect(settlementStatusOf('CANCELLED', 'UNPOSTED')).toBe('cancelled');
   });
-  it('trạng thái lạ KHÔNG được coi là chờ duyệt thao tác được', () => {
+  it('trạng thái lạ KHÔNG được đoán là Chưa chi', () => {
     expect(settlementStatusOf('SOMETHING_ELSE', 'UNPOSTED')).toBe('unknown');
     expect(settlementStatusOf(null, null)).toBe('unknown');
   });
@@ -97,14 +90,13 @@ describe('detectIssues — chỉ cảnh báo, KHÔNG chặn', () => {
 });
 
 // Phân loại là việc HIỂN THỊ của khu này; phiếu thì vẫn là phiếu hợp lệ bên Thu
-// chi. Biến nhãn này thành blocker là dựng lại vòng kẹt của bản v1 — người duyệt
-// không có cách nào "sửa phân loại" ở đây, hạng mục nằm bên Thu chi.
+// chi, và ở đây không có cách nào "sửa phân loại".
 describe('detectIssues — cần đối chiếu phân loại', () => {
-  it('xung đột dấu phân loại ra nhãn cảnh báo, KHÔNG chặn duyệt', () => {
+  it('xung đột dấu phân loại ra nhãn cảnh báo, KHÔNG xếp vào Cần rà soát', () => {
     const r = goc({ kindConflict: true });
     expect(detectIssues(r, '2026-09')).toContain('CLASSIFICATION_REVIEW');
     expect(isBlocker('CLASSIFICATION_REVIEW')).toBe(false);
-    expect(laneOf({ ...r, issues: detectIssues(r, '2026-09') })).toBe('cho-duyet');
+    expect(viewStatusOf({ ...r, issues: detectIssues(r, '2026-09') })).toBe('unpaid');
   });
 
   it('chưa xác định loại cũng ra nhãn đó, không mặc định về Hoàn khách', () => {
@@ -155,12 +147,12 @@ describe('detectIssues — thông tin thanh toán gộp một nhãn', () => {
     expect(thieu({})).not.toContain('MISSING_PAYMENT_INFO');
   });
 
-  it('ẢNH ĐÍNH KÈM miễn hẳn điều kiện này — phiếu sang thẳng Chờ duyệt', () => {
+  it('ẢNH ĐÍNH KÈM miễn hẳn điều kiện này — phiếu không còn vướng', () => {
     const p = { recipientName: null, bankName: null, bankAccount: null };
     expect(thieu(p)).toContain('MISSING_PAYMENT_INFO');
     const coAnh = { ...p, attachments: ['anh.jpg'], hasAttachment: true };
     expect(thieu(coAnh)).not.toContain('MISSING_PAYMENT_INFO');
-    expect(viewStatusOf(goc({ ...coAnh, status: 'pending', issues: thieu(coAnh) }))).toBe('pending');
+    expect(viewStatusOf(goc({ ...coAnh, issues: thieu(coAnh) }))).toBe('unpaid');
   });
 
   it('thiếu thông tin thanh toán LÀ blocker', () => {
@@ -182,40 +174,6 @@ describe('detectIssues — trạng thái đã đóng', () => {
   it('thuần: gọi hai lần cho kết quả giống nhau', () => {
     const r = goc({ bankAccount: '' });
     expect(detectIssues(r, '2026-09')).toEqual(detectIssues(r, '2026-09'));
-  });
-});
-
-describe('laneOf', () => {
-  const withIssues = (p: Partial<SettlementRow>) => {
-    const r = goc(p);
-    return { ...r, issues: detectIssues(r, '2026-09') };
-  };
-
-  it('không vướng gì thì ở Chờ duyệt', () => {
-    expect(laneOf(withIssues({}))).toBe('cho-duyet');
-  });
-  it('thiếu tên thì ở Cần rà soát', () => {
-    expect(laneOf(withIssues({ recipientName: null }))).toBe('can-ra-soat');
-  });
-  it('TỒN KỲ CŨ VẪN Ở CHỜ DUYỆT — đây là vòng kẹt của bản v1', () => {
-    // v1 đẩy phiếu cũ vào Cần rà soát rồi ẩn nút Duyệt, mà cách duy nhất hết
-    // vướng lại là duyệt. 50/95 phiếu chờ duyệt thuộc kỳ trước.
-    expect(laneOf(withIssues({ eventDate: '2026-07-15' }))).toBe('cho-duyet');
-  });
-  it('thưởng sale không có căn cứ vẫn ở Chờ duyệt', () => {
-    expect(laneOf(withIssues({ kind: 'bonus', basis: { kind: 'not-applicable' } })))
-      .toBe('cho-duyet');
-  });
-  it('đọc căn cứ lỗi thì ở Cần rà soát', () => {
-    expect(laneOf(withIssues({ basis: { kind: 'unavailable', reason: 'lỗi mạng' } })))
-      .toBe('can-ra-soat');
-  });
-  it('phiếu không còn chờ duyệt thì không thuộc làn nào', () => {
-    expect(laneOf(goc({ status: 'approved' }))).toBeNull();
-    expect(laneOf(goc({ status: 'paid' }))).toBeNull();
-    expect(laneOf(goc({ status: 'noncash' }))).toBeNull();
-    expect(laneOf(goc({ status: 'cancelled' }))).toBeNull();
-    expect(laneOf(goc({ status: 'unknown' }))).toBeNull();
   });
 });
 
@@ -274,59 +232,52 @@ describe('sumOnVoucher', () => {
 // ── Từ vựng hiển thị (bản thiết kế 03) ─────────────────────────────────────
 
 describe('viewStatusOf', () => {
-  it('phiếu chờ duyệt còn BLOCKER thì hiện là Cần rà soát', () => {
-    expect(viewStatusOf(goc({ status: 'pending', issues: ['MISSING_PAYMENT_INFO'] }))).toBe('review');
+  const xem = (p: Partial<SettlementRow>) => {
+    const r = goc(p);
+    return viewStatusOf({ ...r, issues: detectIssues(r, '2026-09') });
+  };
+  it('phiếu Chưa chi còn vướng thì xếp vào Cần rà soát, chữ trạng thái vẫn là Chưa chi', () => {
+    expect(xem({ recipientName: null })).toBe('review');
+    expect(xem({ basis: { kind: 'unavailable', reason: 'lỗi mạng' } })).toBe('review');
+    expect(STATUS_STYLE.review.nhan).toBe('Chưa chi');
+    expect(STATUS_STYLE.unpaid.nhan).toBe('Chưa chi');
   });
-  it('phiếu chờ duyệt chỉ có CẢNH BÁO thì vẫn là Chờ duyệt', () => {
-    // Đây chính là chỗ bản v1 sai: tồn kỳ cũ bị đẩy sang rà soát rồi kẹt.
-    expect(viewStatusOf(goc({ status: 'pending', issues: ['OLD_PERIOD'] }))).toBe('pending');
-    expect(viewStatusOf(goc({ status: 'pending', issues: ['BASIS_NOT_FOUND'] }))).toBe('pending');
+  it('chỉ có CẢNH BÁO (tồn kỳ cũ, chưa có căn cứ) thì không phải rà soát', () => {
+    expect(xem({ eventDate: '2026-07-15' })).toBe('unpaid');
+    expect(xem({ kind: 'bonus', basis: { kind: 'not-applicable' } })).toBe('unpaid');
+    expect(xem({ basis: { kind: 'not-found', reason: 'chưa tra' } })).toBe('unpaid');
   });
-  it('phiếu có ảnh đính kèm thì không còn vướng thông tin thanh toán', () => {
-    const r = goc({
-      status: 'pending', recipientName: null, bankName: null, bankAccount: null,
-      attachments: ['anh.jpg'], hasAttachment: true,
-    });
-    expect(viewStatusOf({ ...r, issues: detectIssues(r, '2026-09') })).toBe('pending');
+  it('chưa đối chiếu xong hoặc đối chiếu lỗi thì xếp vào Cần rà soát', () => {
+    expect(viewStatusOf(goc({ validationState: 'loading' }))).toBe('review');
+    expect(viewStatusOf(goc({ validationState: 'error' }))).toBe('review');
+    expect(viewStatusOf(goc({ validationState: 'ready' }))).toBe('unpaid');
   });
-  it('trạng thái khác chờ duyệt thì giữ nguyên', () => {
-    expect(viewStatusOf(goc({ status: 'approved', issues: ['MISSING_PAYMENT_INFO'] }))).toBe('approved');
-    expect(viewStatusOf(goc({ status: 'paid', issues: [] }))).toBe('paid');
-    expect(viewStatusOf(goc({ status: 'noncash', issues: [] }))).toBe('noncash');
+  it('phiếu đã xong thì giữ nguyên trạng thái, không có Cần rà soát', () => {
+    for (const status of ['paid', 'noncash', 'cancelled', 'unknown'] as const) {
+      expect(viewStatusOf(goc({ status, issues: ['MISSING_PAYMENT_INFO'] })), status).toBe(status);
+    }
   });
 });
 
 describe('matchStatus', () => {
-  it('"Cần xử lý" gồm đúng ba làn còn việc', () => {
-    for (const v of ['review', 'pending', 'approved'] as const) {
-      expect(matchStatus(v, 'open')).toBe(true);
-    }
-    for (const v of ['paid', 'cancelled', 'noncash'] as const) {
+  it('bộ lọc "Chưa chi" gồm mọi phiếu Chưa chi, kể cả phiếu cần rà soát', () => {
+    expect(matchStatus('review', 'open')).toBe(true);
+    expect(matchStatus('unpaid', 'open')).toBe(true);
+    for (const v of ['paid', 'cancelled', 'noncash', 'unknown'] as const) {
       expect(matchStatus(v, 'open')).toBe(false);
     }
   });
-  it('thẻ gộp "Chờ duyệt và Chi" KHÔNG nuốt Cần rà soát', () => {
-    expect(matchStatus('pending', 'pendpay')).toBe(true);
-    expect(matchStatus('approved', 'pendpay')).toBe(true);
-    expect(matchStatus('review', 'pendpay')).toBe(false);
-  });
   // ⚠ ĐỔI CÓ CHỦ Ý (T5, plan §3.4). Bản trước cho 'noncash' lọt vào bộ lọc
   // 'paid' trong khi THẺ SỐ chỉ cộng 'paid' — nên thẻ hiện 0đ/0 phiếu ngay trên
-  // một cái bảng đang có ba dòng. Không ghi quỹ là bộ lọc/stat RIÊNG.
-  it('"Đã chi" KHÔNG nuốt phiếu không ghi quỹ — hai bộ lọc tách hẳn', () => {
+  // một cái bảng đang có ba dòng. Ghi nhận nội bộ là bộ lọc/stat RIÊNG.
+  it('"Đã chi" KHÔNG nuốt phiếu ghi nhận nội bộ — hai bộ lọc tách hẳn', () => {
     expect(matchStatus('paid', 'paid')).toBe(true);
     expect(matchStatus('noncash', 'paid')).toBe(false);
     expect(matchStatus('noncash', 'noncash')).toBe(true);
     expect(matchStatus('paid', 'noncash')).toBe(false);
   });
-  it('"Cần xử lý" không gồm phiếu hoàn tác — đó là lịch sử, không phải việc tồn', () => {
-    expect(matchStatus('reversed', 'open')).toBe(false);
-    expect(matchStatus('reversed', 'pendpay')).toBe(false);
-    expect(matchStatus('reversed', 'reversed')).toBe(true);
-  });
-  it('"Tất cả" nhận mọi trạng thái, KỂ CẢ không xác định và hoàn tác', () => {
-    for (const v of ['review', 'pending', 'approved', 'noncash', 'paid',
-      'cancelled', 'reversed', 'unknown'] as ViewStatus[]) {
+  it('"Tất cả" nhận mọi trạng thái, KỂ CẢ không xác định', () => {
+    for (const v of ['review', 'unpaid', 'noncash', 'paid', 'cancelled', 'unknown'] as ViewStatus[]) {
       expect(matchStatus(v, 'all'), v).toBe(true);
     }
   });
@@ -334,7 +285,6 @@ describe('matchStatus', () => {
     expect(matchStatus('unknown', 'unknown')).toBe(true);
     expect(matchStatus('paid', 'unknown')).toBe(false);
     expect(STATUS_FILTER_LABEL.unknown).toBeTruthy();
-    expect(STATUS_FILTER_LABEL.reversed).toBeTruthy();
   });
 });
 
@@ -349,7 +299,7 @@ describe('periodScopeOptions', () => {
   const HAI: PeriodScope[] = ['current', 'all'];
 
   it('việc chưa xong có đủ ba phạm vi', () => {
-    for (const f of ['open', 'review', 'pending', 'approved', 'pendpay'] as StatusFilter[]) {
+    for (const f of ['open', 'review'] as StatusFilter[]) {
       expect(periodScopeOptions(f), f).toEqual(BA);
     }
   });
@@ -360,12 +310,12 @@ describe('periodScopeOptions', () => {
   });
 
   it('các trạng thái lịch sử khác cũng chỉ hai', () => {
-    for (const f of ['noncash', 'cancelled', 'reversed', 'unknown'] as StatusFilter[]) {
+    for (const f of ['noncash', 'cancelled', 'unknown'] as StatusFilter[]) {
       expect(periodScopeOptions(f), f).toEqual(HAI);
     }
   });
 
-  it('Tất cả trạng thái vẫn mở Tồn Cũ (chọn xong sẽ về Cần xử lý)', () => {
+  it('Tất cả trạng thái vẫn mở Tồn Cũ (chọn xong sẽ về Chưa chi)', () => {
     expect(periodScopeOptions('all')).toEqual(BA);
   });
 });
@@ -388,20 +338,20 @@ describe('normalisePeriodFilter', () => {
       .toEqual({ scope: 'current', status: 'paid' });
   });
 
-  it('cùng luật đó cho Không ghi quỹ / Hủy / Hoàn tác / Không xác định', () => {
-    for (const status of ['noncash', 'cancelled', 'reversed', 'unknown'] as StatusFilter[]) {
+  it('cùng luật đó cho Ghi nhận nội bộ / Đã huỷ / Không xác định', () => {
+    for (const status of ['noncash', 'cancelled', 'unknown'] as StatusFilter[]) {
       expect(normalisePeriodFilter({ scope: 'prior', status }), status)
         .toEqual({ scope: 'current', status });
     }
   });
 
-  it('Tồn Cũ + Tất cả trạng thái: về Cần xử lý, GIỮ phạm vi Tồn Cũ', () => {
+  it('Tồn Cũ + Tất cả trạng thái: về Chưa chi, GIỮ phạm vi Tồn Cũ', () => {
     expect(normalisePeriodFilter({ scope: 'prior', status: 'all' }))
       .toEqual({ scope: 'prior', status: 'open' });
   });
 
   it('việc chưa xong ở Tồn Cũ thì giữ nguyên', () => {
-    for (const status of ['open', 'review', 'pending', 'approved', 'pendpay'] as StatusFilter[]) {
+    for (const status of ['open', 'review'] as StatusFilter[]) {
       expect(normalisePeriodFilter({ scope: 'prior', status }), status)
         .toEqual({ scope: 'prior', status });
     }
@@ -409,7 +359,7 @@ describe('normalisePeriodFilter', () => {
 
   it('Kỳ hiện tại và Tất Cả không bị đụng vào', () => {
     for (const scope of ['current', 'all'] as PeriodScope[]) {
-      for (const status of ['open', 'paid', 'noncash', 'all', 'reversed'] as StatusFilter[]) {
+      for (const status of ['open', 'paid', 'noncash', 'all'] as StatusFilter[]) {
         expect(normalisePeriodFilter({ scope, status }), `${scope}/${status}`)
           .toEqual({ scope, status });
       }
@@ -418,8 +368,7 @@ describe('normalisePeriodFilter', () => {
 
   it('thuần và bất động: chạy hai lần bằng chạy một lần', () => {
     for (const scope of ['current', 'prior', 'all'] as PeriodScope[]) {
-      for (const status of ['open', 'all', 'review', 'pending', 'approved', 'pendpay',
-        'paid', 'noncash', 'cancelled', 'reversed', 'unknown'] as StatusFilter[]) {
+      for (const status of ['open', 'all', 'review', 'paid', 'noncash', 'cancelled', 'unknown'] as StatusFilter[]) {
         const mot = normalisePeriodFilter({ scope, status });
         expect(normalisePeriodFilter(mot), `${scope}/${status}`).toEqual(mot);
         // Và kết quả phải luôn là một tổ hợp HỢP LỆ theo bảng lựa chọn.
@@ -434,8 +383,7 @@ describe('periodAxisOf — trục ngày xét kỳ theo trạng thái', () => {
     expect(periodAxisOf('paid')).toBe('posted');
   });
   it('mọi trạng thái còn lại xét theo ngày phiếu', () => {
-    for (const v of ['review', 'pending', 'approved', 'noncash',
-      'cancelled', 'reversed', 'unknown'] as ViewStatus[]) {
+    for (const v of ['review', 'unpaid', 'noncash', 'cancelled', 'unknown'] as ViewStatus[]) {
       expect(periodAxisOf(v), v).toBe('voucher');
     }
   });
@@ -446,26 +394,26 @@ describe('periodAxisOf — trục ngày xét kỳ theo trạng thái', () => {
 });
 
 describe('matchScope', () => {
-  const choDuyet = (p: Partial<SettlementRow> = {}) => goc({ status: 'pending', ...p });
+  const chuaChi = (p: Partial<SettlementRow> = {}) => goc({ status: 'unpaid', ...p });
   const daChi = (p: Partial<SettlementRow> = {}) =>
     goc({ status: 'paid', approvalStatus: 'APPROVED', postingStatus: 'POSTED', ...p });
 
-  it('Tất Cả không loại ngầm thứ gì — kể cả hủy, không xác định, hoàn tác', () => {
+  it('Tất Cả không loại ngầm thứ gì — kể cả đã huỷ và không xác định', () => {
     for (const r of [
-      choDuyet(), daChi({ postedOn: '2020-01-01' }),
+      chuaChi(), daChi({ postedOn: '2020-01-01' }),
       goc({ status: 'cancelled' }), goc({ status: 'unknown' }),
-      goc({ status: 'noncash' }), goc({ status: 'reversed' }),
-      choDuyet({ eventDate: null }), daChi({ postedOn: null }),
+      goc({ status: 'noncash' }),
+      chuaChi({ eventDate: null }), daChi({ postedOn: null }),
     ]) {
       expect(matchScope(r, 'all', '2026-09'), r.status).toBe('in');
     }
   });
 
   it('Kỳ hiện tại: việc chưa xong xét theo ngày phiếu, chuẩn ở mốc 31/08–01/09', () => {
-    expect(matchScope(choDuyet({ eventDate: '2026-08-31' }), 'current', '2026-09')).toBe('out');
-    expect(matchScope(choDuyet({ eventDate: '2026-09-01' }), 'current', '2026-09')).toBe('in');
-    expect(matchScope(choDuyet({ eventDate: '2026-09-30' }), 'current', '2026-09')).toBe('in');
-    expect(matchScope(choDuyet({ eventDate: '2026-10-01' }), 'current', '2026-09')).toBe('out');
+    expect(matchScope(chuaChi({ eventDate: '2026-08-31' }), 'current', '2026-09')).toBe('out');
+    expect(matchScope(chuaChi({ eventDate: '2026-09-01' }), 'current', '2026-09')).toBe('in');
+    expect(matchScope(chuaChi({ eventDate: '2026-09-30' }), 'current', '2026-09')).toBe('in');
+    expect(matchScope(chuaChi({ eventDate: '2026-10-01' }), 'current', '2026-09')).toBe('out');
   });
 
   // Đây là cái sai số 3 trong bản cũ: chọn tháng thì query lọc `voucher_date`,
@@ -485,30 +433,28 @@ describe('matchScope', () => {
   });
 
   it('ngày phiếu null là CHƯA XÁC ĐỊNH ở cả hai phạm vi lọc kỳ', () => {
-    expect(matchScope(choDuyet({ eventDate: null }), 'current', '2026-09')).toBe('undetermined');
-    expect(matchScope(choDuyet({ eventDate: null }), 'prior', '2026-09')).toBe('undetermined');
+    expect(matchScope(chuaChi({ eventDate: null }), 'current', '2026-09')).toBe('undetermined');
+    expect(matchScope(chuaChi({ eventDate: null }), 'prior', '2026-09')).toBe('undetermined');
   });
 
   it('ngày tương lai không bị nhét vào kỳ hiện tại, cũng không thành tồn cũ', () => {
-    const r = choDuyet({ eventDate: '2027-03-01' });
+    const r = chuaChi({ eventDate: '2027-03-01' });
     expect(matchScope(r, 'current', '2026-09')).toBe('out');
     expect(matchScope(r, 'prior', '2026-09')).toBe('out');
     expect(matchScope(r, 'all', '2026-09')).toBe('in');
   });
 
   it('Tồn Cũ: chỉ việc CHƯA XONG và ngày phiếu trước đầu kỳ', () => {
-    expect(matchScope(choDuyet({ eventDate: '2026-08-31' }), 'prior', '2026-09')).toBe('in');
-    expect(matchScope(choDuyet({ eventDate: '2026-09-01' }), 'prior', '2026-09')).toBe('out');
-    expect(matchScope(goc({ status: 'approved', eventDate: '2026-07-01' }), 'prior', '2026-09'))
-      .toBe('in');
-    // Cần rà soát vẫn là một phần của chờ duyệt ⇒ vẫn là việc chưa xong.
-    const raSoat = goc({ status: 'pending', eventDate: '2026-07-01', issues: ['MISSING_PAYMENT_INFO'] });
+    expect(matchScope(chuaChi({ eventDate: '2026-08-31' }), 'prior', '2026-09')).toBe('in');
+    expect(matchScope(chuaChi({ eventDate: '2026-09-01' }), 'prior', '2026-09')).toBe('out');
+    // Cần rà soát vẫn là phiếu Chưa chi ⇒ vẫn là việc chưa xong.
+    const raSoat = goc({ eventDate: '2026-07-01', issues: ['MISSING_PAYMENT_INFO'] });
     expect(viewStatusOf(raSoat)).toBe('review');
     expect(matchScope(raSoat, 'prior', '2026-09')).toBe('in');
   });
 
-  it('Tồn Cũ KHÔNG chứa đã chi / không ghi quỹ / hủy / hoàn tác / không xác định', () => {
-    for (const status of ['paid', 'noncash', 'cancelled', 'reversed', 'unknown'] as const) {
+  it('Tồn Cũ KHÔNG chứa đã chi / ghi nhận nội bộ / đã huỷ / không xác định', () => {
+    for (const status of ['paid', 'noncash', 'cancelled', 'unknown'] as const) {
       const r = goc({ status, eventDate: '2026-05-05', postedOn: '2026-05-06' });
       expect(matchScope(r, 'prior', '2026-09'), status).toBe('out');
     }
@@ -521,8 +467,8 @@ describe('matchScope', () => {
     expect(matchScope(daXong, 'all', '2026-09')).toBe('in');
   });
 
-  it('hoàn tác rồi chi lại: phiếu chi lại là phiếu ĐÃ CHI của kỳ ghi sổ mới', () => {
-    const daDao = goc({ status: 'reversed', eventDate: '2026-08-10' });
+  it('hoàn tác rồi chi lại: phiếu là ĐÃ CHI của kỳ ghi sổ mới', () => {
+    const daDao = goc({ status: 'unpaid', postingStatus: 'REVERSED', eventDate: '2026-08-10' });
     const chiLai = daChi({ eventDate: '2026-08-10', postedOn: '2026-09-05' });
     expect(matchScope(daDao, 'current', '2026-08')).toBe('in');
     expect(matchScope(daDao, 'current', '2026-09')).toBe('out');
@@ -536,12 +482,10 @@ describe('matchScope', () => {
 describe('ma trận phạm vi × trạng thái × loại khoản', () => {
   const SCOPES: PeriodScope[] = ['current', 'prior', 'all'];
   const TRANG_THAI = [
-    { status: 'pending', issues: [] as SettlementRow['issues'] },
-    { status: 'pending', issues: ['MISSING_PAYMENT_INFO'] as SettlementRow['issues'] },
-    { status: 'approved', issues: [] as SettlementRow['issues'] },
+    { status: 'unpaid', issues: [] as SettlementRow['issues'] },
+    { status: 'unpaid', issues: ['MISSING_PAYMENT_INFO'] as SettlementRow['issues'] },
     { status: 'paid', issues: [] as SettlementRow['issues'] },
     { status: 'noncash', issues: [] as SettlementRow['issues'] },
-    { status: 'reversed', issues: [] as SettlementRow['issues'] },
     { status: 'cancelled', issues: [] as SettlementRow['issues'] },
     { status: 'unknown', issues: [] as SettlementRow['issues'] },
   ] as const;
@@ -587,37 +531,18 @@ describe('ma trận phạm vi × trạng thái × loại khoản', () => {
 
 describe('isOldPeriodWork — nhãn tồn chỉ gắn cho việc còn phải làm', () => {
   it('việc chưa xong của kỳ trước là tồn', () => {
-    expect(isOldPeriodWork(goc({ status: 'pending', eventDate: '2026-08-31' }), '2026-09')).toBe(true);
-    expect(isOldPeriodWork(goc({ status: 'approved', eventDate: '2026-07-01' }), '2026-09')).toBe(true);
+    expect(isOldPeriodWork(goc({ eventDate: '2026-08-31' }), '2026-09')).toBe(true);
   });
   it('phiếu đã xong KHÔNG bị gắn nhãn tồn', () => {
-    for (const status of ['paid', 'noncash', 'cancelled', 'reversed', 'unknown'] as const) {
+    for (const status of ['paid', 'noncash', 'cancelled', 'unknown'] as const) {
       expect(isOldPeriodWork(goc({ status, eventDate: '2026-01-01' }), '2026-09'), status).toBe(false);
     }
   });
   it('việc chưa xong của chính kỳ này không phải tồn', () => {
-    expect(isOldPeriodWork(goc({ status: 'pending', eventDate: '2026-09-01' }), '2026-09')).toBe(false);
+    expect(isOldPeriodWork(goc({ eventDate: '2026-09-01' }), '2026-09')).toBe(false);
   });
   it('ngày phiếu null không bị suy thành tồn kỳ cũ', () => {
-    expect(isOldPeriodWork(goc({ status: 'pending', eventDate: null }), '2026-09')).toBe(false);
-  });
-});
-
-describe('groupTotal — bấm thẻ nào thì count/tiền khớp đúng tập dòng thẻ đó', () => {
-  const ds = [
-    goc({ key: 'a', status: 'paid', postedOn: '2026-09-02', amount: 1_000_000 }),
-    goc({ key: 'b', status: 'paid', postedOn: '2026-09-03', amount: 2_000_000 }),
-    goc({ key: 'c', status: 'noncash', amount: 9_000_000 }),
-    goc({ key: 'd', status: 'pending', amount: 500_000 }),
-  ];
-  it('Đã chi không cộng tiền của phiếu không ghi quỹ', () => {
-    expect(groupTotal(ds, ['paid'])).toEqual({ count: 2, total: 3_000_000 });
-  });
-  it('Không ghi quỹ là nhóm riêng', () => {
-    expect(groupTotal(ds, ['noncash'])).toEqual({ count: 1, total: 9_000_000 });
-  });
-  it('nhóm rỗng ra 0/0', () => {
-    expect(groupTotal(ds, ['cancelled'])).toEqual({ count: 0, total: 0 });
+    expect(isOldPeriodWork(goc({ eventDate: null }), '2026-09')).toBe(false);
   });
 });
 
@@ -641,8 +566,8 @@ describe('statValue', () => {
 
   it('Tồn Cũ: thẻ VIỆC CHƯA XONG vẫn phải có số thật', () => {
     expect(statValue({
-      rows: [goc({ status: 'pending', amount: 500_000, eventDate: '2026-08-15' })],
-      views: ['pending'], scope: 'prior', period: '2026-09', needsPosting: false,
+      rows: [goc({ amount: 500_000, eventDate: '2026-08-15' })],
+      views: ['review', 'unpaid'], scope: 'prior', period: '2026-09', needsPosting: false,
     })).toEqual({ kind: 'number', count: 1, total: 500_000 });
   });
 
@@ -700,7 +625,7 @@ describe('statValue', () => {
 
   it('không có phiếu đã chi nào thì 0 là kết quả THẬT, không phải thiếu dữ liệu', () => {
     expect(statValue({
-      rows: [goc({ status: 'pending' })], views: ['paid'], scope: 'current', period: '2026-09', needsPosting: true,
+      rows: [goc()], views: ['paid'], scope: 'current', period: '2026-09', needsPosting: true,
     })).toEqual({ kind: 'number', count: 0, total: 0 });
   });
 
@@ -711,7 +636,7 @@ describe('statValue', () => {
     })).toEqual({ kind: 'number', count: 1, total: 9_000_000 });
   });
 
-  it('phiếu đã chi KHÔNG bị hạ xuống chờ chi chỉ vì thiếu bút toán', () => {
+  it('phiếu đã chi KHÔNG bị hạ xuống Chưa chi chỉ vì thiếu bút toán', () => {
     const r = daChi(null);
     expect(viewStatusOf(r)).toBe('paid');
     expect(matchStatus(viewStatusOf(r), 'open')).toBe(false);

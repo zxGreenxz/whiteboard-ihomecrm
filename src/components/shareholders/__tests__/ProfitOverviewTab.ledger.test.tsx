@@ -92,7 +92,7 @@ const ROWS = [
   { ...base, shareholder_id: 'gone', name: 'Cũ', is_deleted: true, has_login: false, allocated: 50_000, payouts_approved: 0, payouts_pending: 0, balance: 50_000, status: 'OWED', open_advance: 0 },
 ];
 
-// Vị thế (R1) của đúng ba cổ đông trên: lợi nhuận chưa chi − tạm ứng đang có − tạm ứng chờ duyệt = số dư ròng.
+// Vị thế (R1) của đúng ba cổ đông trên: lợi nhuận chưa chi − tạm ứng đang có − tạm ứng chưa chi = số dư ròng.
 const position = (over: Record<string, unknown>) => ({
   is_active: true, is_deleted: false, has_login: true, has_advance_right: false, settlement_cash_pending: 0,
   settled: { recognized: 0, offset: 0, cash: 0 }, last_settled_through_month: null, marker_month: null,
@@ -101,7 +101,7 @@ const position = (over: Record<string, unknown>) => ({
   ...over,
 });
 const POSITIONS = [
-  // An: chưa chi 900.000 (trong đó 250.000 đang chờ chi theo một lần chốt), tạm ứng 300.000 + chờ duyệt 100.000.
+  // An: chưa chi 900.000 (trong đó 250.000 là phiếu chưa chi của một lần chốt), tạm ứng 300.000 + chưa chi 100.000.
   position({ shareholder_id: 's1', name: 'An', has_advance_right: true, unpaid_profit: 900_000, advance_outstanding: 300_000, advance_pending: 100_000, settlement_cash_pending: 250_000, balance: 500_000 }),
   // Bình: lợi nhuận chưa chi ÂM (đã chi nhiều hơn phần được chia), không tạm ứng.
   position({ shareholder_id: 's2', name: 'Bình', unpaid_profit: -200_000, advance_outstanding: 0, advance_pending: 0, balance: -200_000 }),
@@ -151,19 +151,19 @@ describe('Tổng quan chủ — sổ tổng (E1)', () => {
     m.route = 'CANONICAL';
     render(<ProfitOverviewTab />);
     expect(screen.queryByTestId('profit-ledger-route-banner')).toBeNull();
-    expect(within(screen.getByTestId('kpis')).getByText('Đã chi (đã duyệt)')).toBeTruthy();
+    expect(within(screen.getByTestId('kpis')).getByText('Đã chi')).toBeTruthy();
     // Hai con số đọc vị thế (R1): lợi nhuận chưa chi = 900.000 − 200.000 + 50.000 (người đã xoá còn số);
-    // tạm ứng đang có 300.000, chờ duyệt 100.000; qua lương 100.000.
+    // tạm ứng đang có 300.000, chưa chi 100.000; qua lương 100.000.
     const unpaid = screen.getByTestId('kpi-remaining');
     expect(within(unpaid).getByText('Lợi nhuận chưa chi')).toBeTruthy();
     expect(unpaid.textContent).toMatch(/750\.000/);
-    expect(unpaid.textContent).toMatch(/đang chờ chi 250\.000/);
+    expect(unpaid.textContent).toMatch(/phiếu chưa chi 250\.000/);
     expect(unpaid.textContent).toMatch(/có cổ đông âm/);
     expect(unpaid.textContent).not.toMatch(/Còn phải trả|đang tạm ứng/);
     const advance = screen.getByTestId('kpi-advance');
     expect(within(advance).getByText('Tạm ứng đang có')).toBeTruthy();
     expect(advance.textContent).toMatch(/300\.000/);
-    expect(advance.textContent).toMatch(/chờ duyệt 100\.000/);
+    expect(advance.textContent).toMatch(/chưa chi 100\.000/);
     expect(screen.getByTestId('kpi-paid').textContent).toMatch(/qua lương 100\.000/);
     // Ô "được chia" cùng gốc E1: Σ allocated sau mốc gồm cả cổ đông đã xoá còn số (1.000.000 + 100.000 + 50.000),
     // KHÔNG phải tổng phân bổ cộng dồn của cách cũ (7.000).
@@ -182,25 +182,25 @@ describe('Tổng quan chủ — sổ tổng (E1)', () => {
     expect(screen.queryByTestId('dist-dialog')).toBeNull();
   });
 
-  it('mỗi cổ đông HAI số: lợi nhuận chưa chi (âm vẫn hiện, có giải thích) và tạm ứng đang có (kèm chờ duyệt)', () => {
+  it('mỗi cổ đông HAI số: lợi nhuận chưa chi (âm vẫn hiện, có giải thích) và tạm ứng đang có (kèm chưa chi)', () => {
     m.route = 'CANONICAL';
     render(<ProfitOverviewTab />);
     const table = screen.getByTestId('shareholder-ledger-table');
     expect(within(table).getByText('Lợi nhuận chưa chi')).toBeTruthy();
     expect(within(table).getByText('Tạm ứng đang có')).toBeTruthy();
     expect(within(table).queryByText('Còn phải trả / tạm ứng')).toBeNull();
-    expect(screen.getByTestId('ledger-unpaid-s1').textContent).toMatch(/900\.000.*đang chờ chi 250\.000/);
-    expect(screen.getByTestId('ledger-advance-s1').textContent).toMatch(/300\.000.*chờ duyệt 100\.000/);
+    expect(screen.getByTestId('ledger-unpaid-s1').textContent).toMatch(/900\.000.*phiếu chưa chi 250\.000/);
+    expect(screen.getByTestId('ledger-advance-s1').textContent).toMatch(/300\.000.*chưa chi 100\.000/);
     expect(within(rowOf('s1')).getByText('được tạm ứng')).toBeTruthy();
     expect(within(rowOf('s2')).queryByText('được tạm ứng')).toBeNull();
-    // Bình: âm — hiện đúng số âm, tô cảnh báo, có câu giải thích; không kèm "chờ duyệt" khi bằng 0.
+    // Bình: âm — hiện đúng số âm, tô cảnh báo, có câu giải thích; không kèm "chưa chi" khi bằng 0.
     const negative = screen.getByTestId('ledger-unpaid-s2');
     expect(negative.textContent).toMatch(/-200\.000/);
     expect(negative.className).toMatch(/bad/);
     expect(negative.getAttribute('title')).toMatch(/đã chi nhiều hơn phần được chia/);
-    expect(screen.getByTestId('ledger-advance-s2').textContent).not.toMatch(/chờ duyệt/);
+    expect(screen.getByTestId('ledger-advance-s2').textContent).not.toMatch(/chưa chi/);
     expect(screen.getByTestId('ledger-unpaid-total').textContent).toMatch(/750\.000/);
-    expect(screen.getByTestId('ledger-advance-total').textContent).toMatch(/300\.000.*chờ duyệt 100\.000/);
+    expect(screen.getByTestId('ledger-advance-total').textContent).toMatch(/300\.000.*chưa chi 100\.000/);
     expect(screen.getByTestId('ledger-position-note').textContent).toMatch(/Lợi nhuận chưa chi âm/);
   });
 
@@ -247,7 +247,7 @@ describe('Tổng quan chủ — sổ tổng (E1)', () => {
 
   it.each([
     ['SHADOW', 'Đang đặt mốc đã trả đủ — chưa mở chi', false],
-    ['FROZEN', 'Sổ tổng đang đóng băng — chỉ huỷ được, chưa chi hay duyệt được', true],
+    ['FROZEN', 'Sổ tổng đang đóng băng — chỉ huỷ được, chưa chi được', true],
   ])('%s: Chi khoá + banner; nút Mốc theo trạng thái', (route, banner, markerLocked) => {
     m.route = route;
     render(<ProfitOverviewTab />);
@@ -313,7 +313,7 @@ describe('Tổng quan chủ — sổ tổng (E1)', () => {
       unpaid_profit: 1_000_000, advance_outstanding: 70_000, advance_pending: 0, balance: 930_000,
     })];
     render(<ProfitOverviewTab />);
-    // Bảng: ba dòng E1 ⇒ chưa chi 900.000 − 200.000 + 50.000 = 750.000; tạm ứng 300.000 (+ chờ duyệt 100.000).
+    // Bảng: ba dòng E1 ⇒ chưa chi 900.000 − 200.000 + 50.000 = 750.000; tạm ứng 300.000 (+ chưa chi 100.000).
     expect(screen.queryByTestId('ledger-row-r1-only')).toBeNull();
     expect(screen.getByTestId('ledger-unpaid-total').textContent).toMatch(/750\.000/);
     expect(screen.getByTestId('ledger-advance-total').textContent).toMatch(/300\.000/);
@@ -339,16 +339,16 @@ describe('Tổng quan chủ — sổ tổng (E1)', () => {
     expect(screen.getByTestId('kpi-advance').textContent).toMatch(/—.*thiếu số của một cổ đông/);
   });
 
-  it('bố cục: mốc là dòng phụ dưới tên, "Chờ duyệt" là dòng phụ của "Đã chi" (không còn cột riêng); KPI là lưới đều, không còn vạch ngăn rời', () => {
+  it('bố cục: mốc là dòng phụ dưới tên, "Chưa chi" là dòng phụ của "Đã chi" (không còn cột riêng); KPI là lưới đều, không còn vạch ngăn rời', () => {
     m.route = 'CANONICAL';
     render(<ProfitOverviewTab />);
     const heads = within(screen.getByTestId('shareholder-ledger-table')).getAllByRole('columnheader').map((th) => th.textContent);
     expect(heads).toEqual(['Cổ đông', 'Được chia (sau mốc)', 'Đã chi', 'Qua lương', 'Lợi nhuận chưa chi', 'Tạm ứng đang có', '']);
     expect(screen.getByTestId('ledger-marker-s2').textContent).toBe('mốc hết T09/2026');
     expect(screen.queryByTestId('ledger-marker-s1')).toBeNull(); // chưa có mốc: không thêm dòng
-    expect(screen.getByTestId('ledger-paid-s1').textContent).toMatch(/300\.000.*chờ duyệt 100\.000/);
-    expect(screen.getByTestId('ledger-paid-s2').textContent).not.toMatch(/chờ duyệt/);
-    expect(screen.getByTestId('ledger-paid-total').textContent).toMatch(/600\.000.*chờ duyệt 100\.000/);
+    expect(screen.getByTestId('ledger-paid-s1').textContent).toMatch(/300\.000.*chưa chi 100\.000/);
+    expect(screen.getByTestId('ledger-paid-s2').textContent).not.toMatch(/chưa chi/);
+    expect(screen.getByTestId('ledger-paid-total').textContent).toMatch(/600\.000.*chưa chi 100\.000/);
     const grid = screen.getByTestId('owner-kpi-grid');
     expect(grid.querySelectorAll(':scope > .ph-kpi-grid__in > .ph-kpi')).toHaveLength(6);
     expect(screen.getByTestId('kpis').querySelector('.ph-kpi__div')).toBeNull();

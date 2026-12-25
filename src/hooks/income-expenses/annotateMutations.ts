@@ -35,6 +35,7 @@ const INVALIDATE_KEYS = [
   ["ie-history"],
   ["utility-payments"],
   ["period-fee-status"],
+  ["thu-chi-nut"],
 ] as const;
 
 export const useAnnotateIncomeExpense = () => {

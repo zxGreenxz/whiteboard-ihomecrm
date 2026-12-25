@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// Đợt 3 (plan sửa khoá vĩnh viễn sau rớt mạng): đóng phí kỳ, trả phiếu nháp, huỷ phiếu phí, đóng và huỷ
-// điện nước, sinh phí đặc biệt, đề nghị đối soát. Mỗi nơi ba kịch bản: lệnh không tới máy chủ; tới nhưng mất
+// Đợt 3 (plan sửa khoá vĩnh viễn sau rớt mạng): đóng phí kỳ, đóng điện nước, sinh phí đặc biệt, đề nghị đối
+// soát (chi, hoàn tác, huỷ phiếu phí đi cửa chung: src/hooks/thu-chi/__tests__/cuaGhi.test.ts). Mỗi nơi ba kịch bản: lệnh không tới máy chủ; tới nhưng mất
 // phản hồi; dấu cũ gieo sẵn (dạng trước 24/11/2026, không có tên thao tác). Máy chủ giả làm đúng phần luật
 // chống trùng của thân hàm production (đọc 24/11/2026): khoá slot rồi đếm phiếu, khoá dòng rồi xét trạng thái.
 import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
@@ -30,8 +30,8 @@ vi.mock('@/integrations/supabase/client',()=>({supabase:{rpc:io.rpc,from:(table:
 }}}));
 vi.mock('@/lib/authSession',()=>({getSessionUser:async()=>({id:'u1'})}));
 vi.mock('@/contexts/OrganizationContext',()=>({useOrganization:()=>({selectedOrganizationId:'o1'})}));
-import {usePayPeriodFee,usePayDraftFeeVoucher,useCancelPeriodFee} from '../usePeriodFees';
-import {usePayUtilityBill,useCancelUtilityBill} from '../useUtilityBills';
+import {usePayPeriodFee} from '../usePeriodFees';
+import {usePayUtilityBill} from '../useUtilityBills';
 import {useGenerateSpecialFees} from '../useSpecialFeeBatch';
 import {useProposeReconciliation} from '../useReconciliations';
 import {FinancialPendingError,PENDING_SETTLE_MS,financialPending} from '@/lib/financialPending';
@@ -73,23 +73,7 @@ beforeEach(()=>{
         const existing=vouchers().filter(v=>v.slot===slot&&!v.deleted_at);
         if(existing.length&&!args.p_force)return {warning:'duplicate',existing_count:existing.length,existing_amount:1,can_force:true};
         const id=newId('pf');vouchers().push({id,slot,code:'PC-'+id,approval_status:'APPROVED',posting_status:'POSTED',deleted_at:null});
-        return {voucher_id:id,code:'PC-'+id};
-      });
-      // pay_draft_fee_voucher: khoá dòng, đòi UNAPPROVED, gắn sổ rồi duyệt.
-      case 'pay_draft_fee_voucher':return server(()=>{
-        const row=vouchers().find(v=>v.id===args.p_voucher_id);
-        if(!row)throw {code:'P0002',message:'Không tìm thấy phiếu'};
-        if(row.approval_status!=='UNAPPROVED')throw {code:'P0001',message:`Phiếu không ở trạng thái nháp (hiện: ${row.approval_status})`};
-        Object.assign(row,{approval_status:'APPROVED',posting_status:'POSTED',account_id:args.p_account_id});row.payCount=Number(row.payCount??0)+1;
-        return {ok:true,voucher_id:row.id,code:row.code};
-      });
-      // cancel_period_fee / cancel_utility_bill: khoá dòng; đã huỷ ⇒ lỗi P0001 "đã bị hủy trước đó".
-      case 'cancel_period_fee':case 'cancel_utility_bill':return server(()=>{
-        const row=vouchers().find(v=>v.id===args.p_voucher_id);
-        if(!row)throw {code:'P0002',message:'Không tìm thấy phiếu'};
-        if(row.deleted_at)throw {code:'P0001',message:'Phiếu đã bị hủy trước đó'};
-        row.deleted_at='2026-11-24T02:00:00Z';row.cancelCount=Number(row.cancelCount??0)+1;
-        return {ok:true,voucher_id:row.id};
+        return {voucher_id:id,code:'PC-'+id,status_note:'Đã chi và vào sổ quỹ.'};
       });
       // pay_utility_bill: khoá theo công tơ × tháng; đã có phiếu ⇒ 55000 [UTILITY_BILL_DUPLICATE].
       case 'pay_utility_bill':return server(()=>{
@@ -97,7 +81,7 @@ beforeEach(()=>{
         const existing=vouchers().find(v=>v.slot===slot&&!v.deleted_at);
         if(existing)throw {code:'55000',message:`[UTILITY_BILL_DUPLICATE] Kỳ của công tơ này ĐÃ CÓ phiếu chi ${existing.code}. Không tạo phiếu thứ hai.`};
         const id=newId('ub');vouchers().push({id,slot,code:'PC-'+id,approval_status:'APPROVED',posting_status:'POSTED',deleted_at:null});
-        return {voucher_id:id,code:'PC-'+id};
+        return {voucher_id:id,code:'PC-'+id,posting_id:null};
       });
       // generate_special_fees_v1: khoá theo kỳ, chỉ sinh ô chưa có phiếu.
       case 'generate_special_fees_v1':return server(()=>{
@@ -135,7 +119,7 @@ describe('đóng phí kỳ (cách A: chạy lại không ép)',()=>{
   it('lệnh không tới máy chủ: bấm lại gửi ngay, không ép, ra đúng một phiếu',async()=>{
     next='drop';await expect(call(usePayPeriodFee,feeArgs)).rejects.toThrow();
     expect(financialPending.read(feeScope)).not.toBeNull();
-    await expect(call(usePayPeriodFee,feeArgs)).resolves.toMatchObject({id:'pf-1'});
+    await expect(call(usePayPeriodFee,feeArgs)).resolves.toMatchObject({id:'pf-1',status_note:'Đã chi và vào sổ quỹ.'});
     expect(vouchers()).toHaveLength(1);expect(io.rpc).toHaveBeenCalledTimes(2);
     expect(io.rpc.mock.calls[1][1]).toMatchObject({p_force:false});
     expect(financialPending.read(feeScope)).toBeNull();
@@ -167,74 +151,12 @@ describe('đóng phí kỳ (cách A: chạy lại không ép)',()=>{
   });
 });
 
-const draftArgs={voucherId:'d1',accountId:'a1'};
-const draftScope={namespace:'draft-fee-pay',userId:'u1',organizationId:'o1',businessKey:'d1'};
-describe('trả phiếu nháp (cách C: đọc trạng thái phiếu)',()=>{
-  beforeEach(()=>{vouchers().push({id:'d1',code:'PC-d1',approval_status:'UNAPPROVED',posting_status:'UNPOSTED',account_id:null,deleted_at:null});});
-  it('lệnh không tới máy chủ: phiếu còn nháp ⇒ gửi lại ngay, trả một lần',async()=>{
-    next='drop';await expect(call(usePayDraftFeeVoucher,draftArgs)).rejects.toThrow();
-    await expect(call(usePayDraftFeeVoucher,draftArgs)).resolves.toMatchObject({id:'d1',approval_status:'APPROVED'});
-    expect(vouchers()[0].payCount).toBe(1);expect(financialPending.read(draftScope)).toBeNull();
-  });
-  it('tới nhưng mất phản hồi: phiếu đã duyệt đúng sổ ⇒ trả kết quả, không gửi lần hai',async()=>{
-    next='lost';await expect(call(usePayDraftFeeVoucher,draftArgs)).rejects.toThrow();
-    await expect(call(usePayDraftFeeVoucher,draftArgs)).resolves.toMatchObject({id:'d1',code:'PC-d1',approval_status:'APPROVED',posting_status:'POSTED'});
-    expect(io.rpc).toHaveBeenCalledTimes(1);expect(vouchers()[0].payCount).toBe(1);expect(financialPending.read(draftScope)).toBeNull();
-  });
-  it('dấu cũ gieo sẵn, phiếu đã duyệt vào sổ khác ⇒ báo đã duyệt ở lần trước, không gửi',async()=>{
-    Object.assign(vouchers()[0],{approval_status:'APPROVED',posting_status:'POSTED',account_id:'a-khac'});
-    seedOldMark('draft-fee-pay','d1');
-    await expect(call(usePayDraftFeeVoucher,draftArgs)).rejects.toBeInstanceOf(FinancialAlreadyRecordedError);
-    expect(io.rpc).not.toHaveBeenCalled();expect(financialPending.read(draftScope)).toBeNull();
-  });
-  it('review lượt 1: phiếu bị huỷ giữa hai lần ⇒ gửi lại nhận lỗi thật của máy chủ, KHÔNG báo "đã thanh toán ở lần trước"',async()=>{
-    next='drop';await expect(call(usePayDraftFeeVoucher,draftArgs)).rejects.toThrow();
-    vouchers()[0].approval_status='CANCELLED';
-    const error=await call(usePayDraftFeeVoucher,draftArgs).then(()=>null,(e:unknown)=>e);
-    expect(error).not.toBeInstanceOf(FinancialAlreadyRecordedError);expect((error as {message:string}).message).toMatch(/CANCELLED/);
-    expect(financialPending.read(draftScope)).toBeNull();
-  });
-  it('đọc trạng thái hỏng ⇒ giữ dấu, không gửi',async()=>{
-    next='drop';await expect(call(usePayDraftFeeVoucher,draftArgs)).rejects.toThrow();
-    io.failRead={code:'500',message:'Failed to fetch'};
-    await expect(call(usePayDraftFeeVoucher,draftArgs)).rejects.toBeInstanceOf(FinancialPendingError);
-    expect(io.rpc).toHaveBeenCalledTimes(1);expect(financialPending.read(draftScope)).not.toBeNull();
-  });
-});
-
-describe.each([
-  ['huỷ phiếu phí',()=>useCancelPeriodFee(),'period-fee-cancel'],
-  ['huỷ phiếu điện nước',()=>useCancelUtilityBill('2026-11'),'utility-cancel'],
-])('%s (cách A: chạy lại; "đã huỷ trước đó" là xong)',(_label,hook,namespace)=>{
-  const scope={namespace,userId:'u1',organizationId:'o1',businessKey:'c1'};
-  beforeEach(()=>{vouchers().push({id:'c1',code:'PC-c1',deleted_at:null});});
-  it('lệnh không tới máy chủ: bấm lại huỷ ngay',async()=>{
-    next='drop';await expect(call(hook,'c1')).rejects.toThrow();
-    await expect(call(hook,'c1')).resolves.toBeUndefined();
-    expect(vouchers()[0].cancelCount).toBe(1);expect(financialPending.read(scope)).toBeNull();
-  });
-  it('tới nhưng mất phản hồi: bấm lại nhận "đã huỷ trước đó" ⇒ xong, gỡ dấu',async()=>{
-    next='lost';await expect(call(hook,'c1')).rejects.toThrow();
-    await expect(call(hook,'c1')).resolves.toBeUndefined();
-    expect(vouchers()[0].cancelCount).toBe(1);expect(financialPending.read(scope)).toBeNull();
-  });
-  it('dấu cũ gieo sẵn: chạy lại, không khoá',async()=>{
-    seedOldMark(namespace,'c1');
-    await expect(call(hook,'c1')).resolves.toBeUndefined();
-    expect(vouchers()[0].cancelCount).toBe(1);expect(financialPending.read(scope)).toBeNull();
-  });
-  it('lần đầu (không có dấu) vẫn báo lỗi "đã huỷ trước đó" như cũ',async()=>{
-    vouchers()[0].deleted_at='x';
-    await expect(call(hook,'c1')).rejects.toMatchObject({message:'Phiếu đã bị hủy trước đó'});
-  });
-});
-
 const utilArgs={buildingId:'b1',type:'electric',billingMonth:'2026-11',amount:100,code:'PE1',holder:'A',utilityAccountId:'m1'};
 const utilScope={namespace:'utility-pay',userId:'u1',organizationId:'o1',businessKey:'b1:electric:m1:2026-11'};
 describe('đóng điện nước (cách A: máy chủ báo trùng nghĩa là đã có phiếu)',()=>{
   it('lệnh không tới máy chủ: bấm lại gửi ngay, một phiếu',async()=>{
     next='drop';await expect(call(usePayUtilityBill,utilArgs)).rejects.toThrow();
-    await expect(call(usePayUtilityBill,utilArgs)).resolves.toMatchObject({id:'ub-1'});
+    await expect(call(usePayUtilityBill,utilArgs)).resolves.toMatchObject({id:'ub-1',posting_id:null});
     expect(vouchers()).toHaveLength(1);expect(financialPending.read(utilScope)).toBeNull();
   });
   it('tới nhưng mất phản hồi: bấm lại nhận "ĐÃ CÓ phiếu chi" có mã, gỡ dấu, không phiếu thứ hai',async()=>{

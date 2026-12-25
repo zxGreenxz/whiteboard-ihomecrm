@@ -1,6 +1,6 @@
 # Cổ đông, Profit Close V2 và ví cá nhân
 
-> **Reviewed:** 2026-10-21 (mục 5–7 viết lại 2026-11-18 theo luồng tạm ứng + chốt chi theo tháng; 5.2, 5.5, 6, 7 sửa 2026-11-19: chủ Duyệt và Chi ngay trong hộp)
+> **Reviewed:** 2026-10-21 (mục 5–7 viết lại 2026-11-18 theo luồng tạm ứng + chốt chi theo tháng; 5.1–5.3, 5.5, 6, 7 sửa 2026-12-25: một nút Chi, không còn bước duyệt)
 > Nguồn hiện hành: `src/components/shareholders/**`, `src/hooks/useShareholderProfit.ts`, `src/hooks/income-expenses/specialized.ts`, `src/lib/profitLedger/**`, `src/hooks/profit-ledger/**` và migrations `20260720210000`–`20260720223000`, `20261118041911` (tạm ứng cổ đông + chốt chi lợi nhuận).
 
 ## 1. Phạm vi
@@ -175,8 +175,8 @@ Từ 18/11/2026 (migration [20261118041911](../../supabase/migrations/2026111804
 Chủ đọc qua `shareholder_profit_positions_v1` (mọi cổ đông, kể cả cổ đông đã xoá còn số); cổ đông tự xem qua `shareholder_profit_my_position_v1` (kèm các lần chốt):
 
 - **Lợi nhuận chưa chi** — phần được chia đã chốt (sau mốc "đã trả đủ") mà chủ chưa chốt chi. Có thể **âm** (vd một tháng đã chốt chi được mở chốt lại); lần chốt chi sau tự trừ lại.
-- **Tạm ứng đang có** — mọi phiếu chi lợi nhuận **đã duyệt** của cổ đông lập sau mốc "đã trả đủ" mà chưa được khấu trừ ở một lần chốt — gồm phiếu Tạm Ứng mới VÀ phiếu chi lập bằng lệnh cũ trước 18/11/2026 (`shareholder_profit_ledger_payout_v1`); phiếu tiền của chính các lần chốt không tính. Luôn ≥ 0. Giảm khi chủ chốt chi (khấu trừ), khi phiếu bị huỷ, khi lương giữ lại để trừ, hoặc khi đặt mốc "đã trả đủ" (phiếu trước mốc không còn tính). Tạm ứng **chờ duyệt** hiện riêng ("chờ duyệt …"), chưa được khấu trừ khi chốt.
-- Bất biến: lợi nhuận chưa chi − tạm ứng đang có − tạm ứng chờ duyệt = số dư ròng của sổ tổng. Lệch ⇒ máy chủ dừng (`PROFIT_LEDGER_POSITION_DRIFT`), giao diện không hiện số.
+- **Tạm ứng đang có** — mọi phiếu chi lợi nhuận **đã chi** của cổ đông lập sau mốc "đã trả đủ" mà chưa được khấu trừ ở một lần chốt — gồm phiếu Tạm Ứng mới VÀ phiếu chi lập bằng lệnh cũ trước 18/11/2026 (`shareholder_profit_ledger_payout_v1`); phiếu tiền của chính các lần chốt không tính. Luôn ≥ 0. Giảm khi chủ chốt chi (khấu trừ), khi phiếu bị huỷ, khi lương giữ lại để trừ, hoặc khi đặt mốc "đã trả đủ" (phiếu trước mốc không còn tính). Tạm ứng **chưa chi** hiện riêng ("chưa chi …"), chưa được khấu trừ khi chốt.
+- Bất biến: lợi nhuận chưa chi − tạm ứng đang có − tạm ứng chưa chi = số dư ròng của sổ tổng. Lệch ⇒ máy chủ dừng (`PROFIT_LEDGER_POSITION_DRIFT`), giao diện không hiện số.
 - Số đầu trang Tổng quan của chủ cộng đúng các dòng bảng "Sổ tổng theo cổ đông" đang hiện; chưa đọc được số thì hiện "—", không bao giờ hiện 0 thay số chưa biết.
 
 ### 5.2. Chi lợi nhuận = chốt đến hết một tháng, không nhập tay số tiền
@@ -185,27 +185,27 @@ Quyền `shareholder_profit.distribute`. Hộp "Chi lợi nhuận cổ đông" (
 
 1. Chọn cổ đông và **"Chốt đến hết tháng N"** — mặc định là tháng đủ điều kiện mới nhất do máy chủ trả; chỉ chọn được tháng còn lợi nhuận chưa chi (tháng đã chốt lợi nhuận, sau mốc, không trước lần chốt chi gần nhất).
 2. Máy chủ tính (`shareholder_profit_settlement_preview_v1`): **X** = lợi nhuận chưa chi đến hết N; **khấu trừ tạm ứng** K = min(X, tạm ứng đang có); **thực chi** = X − K. Ba dòng này khoá, không sửa được.
-3. Thực chi > 0 ⇒ chọn sổ quỹ + ngày chi; bên dưới là khối **"Duyệt và Chi"** (từ 19/11/2026 — chủ chốt "gộp vào 1 màn hình luôn Duyệt và Chi có ảnh phía dưới như bình thường", "làm đúng luồng thu chi"), cùng ô ảnh chứng từ với hộp "Duyệt và Chi" của Thu chi. MỘT nút làm hai bước, đúng luồng thu chi:
-   - lệnh chốt lập **phiếu chi chờ duyệt** và lưu xong ở trạng thái Chờ duyệt (giao dịch riêng);
-   - cùng tài khoản làm tiếp cho đúng phiếu đó: chủ **đang giữ** sổ quỹ đã chọn (như hộp Chi xác định người giữ sổ) và quyền chi phủ cả công ty ⇒ ảnh chứng từ **bắt buộc**, nút **"Duyệt và Chi"**: gắn ảnh lên phiếu (không gắn được — phiếu sổ tổng là hạng mục hạn chế — thì ảnh vào kho chứng từ riêng như hộp Chi) rồi `approve_and_post_income_expense_v2` ⇒ phiếu **đã chi**, tiền ra khỏi sổ. Chủ **không giữ** sổ đó (hoặc quyền chi chỉ theo toà — hộp chưa biết người bấm có phải người nhận) ⇒ không có ô ảnh, nút **"Lập phiếu và duyệt"**: `approve_income_expense_v2` ⇒ phiếu đã duyệt, người giữ sổ bấm **Chi** (kèm ảnh) ở Thu chi. Không có quyền duyệt thu chi ⇒ nút "Lập phiếu chờ duyệt" như trước;
-   - bước sau hỏng ⇒ phiếu nằm ở trạng thái Chờ duyệt, hộp nói rõ phiếu nào đang chờ và vì sao, nút **"Làm tiếp"** chỉ làm lại bước sau cho đúng phiếu đó (không chốt lại, không lập phiếu thứ hai); máy chủ chặn người nhận tự chi (`PROFIT_LEDGER_PAYEE_SELF_POST`) ⇒ "Làm tiếp" hạ về chỉ Duyệt; chưa rõ kết quả thì không làm tiếp ở hộp mà mở phiếu ở Thu chi đối chiếu. Phiếu cũng xử lý được ở Thu chi như phiếu thường (xem bước 6).
+3. Thực chi > 0 ⇒ chọn sổ quỹ + ngày chi + ảnh chứng từ rồi bấm **một nút «Chi»**:
+   - lệnh chốt lập phiếu và lưu ở **Chưa chi** (giao dịch riêng), rồi hộp chi luôn đúng phiếu đó bằng cửa Chi chung của trang Thu chi (`thu_chi_chi_v1`, hook `useThuChiChi`) ⇒ phiếu **Đã chi**, tiền ra khỏi sổ. Có cảnh báo (ví dụ vượt mức) thì báo kèm, không chặn;
+   - người bấm **không giữ sổ** đã chọn, không có quyền duyệt thu chi, hoặc quyền chi lợi nhuận chỉ theo toà ⇒ nút «Lập phiếu»: phiếu nằm ở Chưa chi, chủ công ty bấm Chi sau;
+   - chi hỏng ⇒ phiếu vẫn ở Chưa chi, hộp nói rõ phiếu nào và vì sao; nút **«Chi phiếu này»** chi lại đúng phiếu đó (không chốt lại, không lập phiếu thứ hai). Từ chối vì quyền hoặc chưa rõ kết quả thì khoá nút, chỉ còn lối mở phiếu ở trang Thu chi.
 
-   Thông báo theo trạng thái thật: đã duyệt và chi / đã duyệt, chờ người giữ sổ Chi / đã lập, đang chờ duyệt. Thực chi = 0 ⇒ nút "Chốt, không ra tiền" (có bước xác nhận): không lập phiếu, không có bước duyệt / chi, có hiệu lực ngay.
+   Thực chi = 0 ⇒ nút "Chốt, không ra tiền" (có bước xác nhận): không lập phiếu, có hiệu lực ngay.
 4. Lệnh chốt `shareholder_profit_settle_v1` gửi kèm đúng hai số đang hiện (`p_expected_recognized`, `p_expected_cash`). Số vừa đổi ⇒ PT409 `PROFIT_LEDGER_SETTLE_CHANGED`, không ghi gì; hộp tải lại xem trước để chủ xem số mới rồi tự bấm lại (không tự gửi lại).
-5. Máy chủ (chốt F1 `app_private.guard_profit_ledger_payout_v1`, nới 19/11/2026) với phiếu sổ tổng **do chủ lập** (`maker_kind = 'OWNER'`: phiếu tiền của lần chốt, phiếu lương điều hành): người có quyền chi của loại chủ thể (`shareholder_profit.distribute` / `shareholder_profit.pay_manager`) **tự duyệt** được phiếu mình lập, **duyệt** được dù mình là người nhận, **Chi** được dù mình là người nhận khi quyền chi đó phủ **cả công ty** (không ngoại lệ super admin) — ở mọi đường V2 (từ 25/11/2026 màn Chờ duyệt đã bỏ, đường web duy nhất là Thu chi). Hai luật V2 giữ nguyên: phiếu phải lưu ở Chờ duyệt trước rồi mới duyệt ở giao dịch sau; ghi sổ phải có chứng từ FINALIZED. Phiếu tạm ứng (`CUSTODIAN_*`) giữ luật cũ: người duyệt khác người lập và người nhận.
-6. Ở Thu chi, người lập phiếu chủ lập (có quyền chi của loại chủ thể và quyền duyệt thu chi ở toà của phiếu) có nút **Duyệt** (kèm "Duyệt và Chi…", chỉ chi từ đúng sổ lúc lập) ngay trên dòng phiếu. Từ 25/11/2026 (chủ chốt "duyệt phiếu một đường duy nhất ở Thu chi") **mọi** phiếu sổ tổng — chi lợi nhuận cổ đông, **tạm ứng lợi nhuận**, lương điều hành — đều duyệt ở Thu chi, không còn bị bắt sang màn Chờ duyệt (màn này đã bỏ, `/approvals` tự chuyển về Thu chi → Chờ xử lý). Hộp **Xác nhận duyệt phiếu** của các phiếu này có thêm **thẻ số dư sổ tổng**: loại phiếu + người nhận, "Lúc lập: …", "Bây giờ (không tính phiếu này): …" và lưu ý "Chỉ chi được từ sổ đã chọn lúc lập: <tên sổ>" — "Duyệt và Chi…" chỉ chi từ đúng sổ đó. Luật ai được duyệt **không đổi**: cần quyền chi của loại chủ thể (lương điều hành: quyền trả lương điều hành) **và** quyền duyệt thu chi ở toà của phiếu; phiếu tạm ứng thì người lập và người nhận không tự duyệt, cần người khác; phiếu chủ lập thì chủ tự duyệt được. Biết trước không duyệt được ⇒ nút Duyệt hiện mờ nhưng vẫn bấm, hộp ghi "Không duyệt được: <lý do>" và khoá nút xác nhận; sổ tổng chưa bật / đóng băng, phiếu vượt lương điều hành còn lại ⇒ thẻ số dư nói lý do và khoá nút. Không còn nút "Từ chối": bỏ phiếu dùng **Huỷ** có lý do (phiếu sổ tổng có hộp huỷ riêng). Nút Chi theo trạng thái như cũ.
+5. Ai được bấm Chi: phiếu chia lợi nhuận, tạm ứng và lương điều hành là loại duy nhất vẫn đòi người có quyền duyệt (`app_private.guard_profit_ledger_payout_v1`), và chỉ chi được từ **đúng sổ ghi trên phiếu lúc lập**. Phiếu **do chủ lập** (`maker_kind = 'OWNER'`): người có quyền chi của loại chủ thể (`shareholder_profit.distribute` / `shareholder_profit.pay_manager`) chi được phiếu mình lập; chi được cả khi mình là người nhận nếu quyền đó phủ **cả công ty**. Phiếu tạm ứng (`CUSTODIAN_*`): người chi khác người lập và người nhận. Thiếu điều kiện thì máy chủ trả nguyên câu, ví dụ «Tiền chia lợi nhuận phải do chủ công ty bấm Chi.».
+6. Phiếu đã lập hiện ở trang Thu chi như phiếu thường, và ngay tại màn lợi nhuận (sổ chi tiết cổ đông, sổ phiếu lương điều hành, các lần chốt trong hộp): nút Chi, Hoàn tác, Huỷ hỏi cùng một câu trả lời của máy chủ (`thu_chi_thao_tac_v1`) và mở đúng hộp của trang Thu chi.
 
-Hộp nhắc (không chặn) khi còn tạm ứng chờ duyệt (chưa được khấu trừ lần này), và khi cổ đông chưa có mốc "đã trả đủ" lẫn chưa chốt lần nào — lần chốt đầu gom toàn bộ phần được chia từ đầu, nên đặt mốc trước nếu tháng cũ đã trả ngoài app (có nút mở hộp đặt mốc, cả trên điện thoại). Các lần chốt còn hiệu lực liệt kê trong hộp: lần **không có phiếu tiền** huỷ bằng "Huỷ chốt" (`shareholder_profit_settlement_void_v1`, lý do 8–1000 ký tự); lần **có phiếu tiền** thì huỷ chính phiếu chi đó — lần chốt tự hết hiệu lực, hai con số tự trở lại.
+Hộp nhắc (không chặn) khi còn phiếu tạm ứng chưa chi (chưa được khấu trừ lần này), và khi cổ đông chưa có mốc "đã trả đủ" lẫn chưa chốt lần nào — lần chốt đầu gom toàn bộ phần được chia từ đầu, nên đặt mốc trước nếu tháng cũ đã trả ngoài app (có nút mở hộp đặt mốc, cả trên điện thoại). Các lần chốt còn hiệu lực liệt kê trong hộp: lần **không có phiếu tiền** huỷ bằng "Huỷ chốt" (`shareholder_profit_settlement_void_v1`, lý do 8–1000 ký tự); lần **có phiếu tiền** thì bấm Huỷ trên chính phiếu đó — lần chốt tự hết hiệu lực, hai con số tự trở lại.
 
 Web không còn gọi lệnh chi theo số tiền nhập tay (`shareholder_profit_ledger_payout_v1`) và xem trước cũ của nó cho cổ đông.
 
 ### 5.3. Tạm ứng của cổ đông
 
-Người được cấp quyền `shareholder_profit.advance_own_cashbook`. Mọi khoản ứng là **tạm ứng**, cộng dồn; ứng vượt lợi nhuận chưa chi chỉ **cảnh báo**, không chặn; mọi phiếu **chờ chủ duyệt** (người duyệt khác người lập và người nhận).
+Người được cấp quyền `shareholder_profit.advance_own_cashbook`. Mọi khoản ứng là **tạm ứng**, cộng dồn; ứng vượt lợi nhuận chưa chi chỉ **cảnh báo**, không chặn; mọi phiếu nằm ở **Chưa chi** tới khi chủ công ty bấm Chi (người bấm khác người lập và người nhận). Chính chủ tự ứng từ sổ mình giữ thì lập xong chi luôn như mục 5.2.
 
 - **Tự ứng** — nút "Chi tạm ứng cho tôi" ở màn tự xem, tab "Tạm ứng LN", và ở Tổng quan của chủ khi chính chủ là cổ đông của công ty đang xem và có quyền này. Chỉ chi từ sổ quỹ mình đang **giữ**; chưa giữ sổ nào ⇒ nhờ người đang giữ sổ lập phiếu Tạm Ứng hộ ở Thu chi.
 - **Lập ở Thu chi** — phiếu CHI tạo mới, chọn hạng mục **"Tạm Ứng"** (chỉ có khi `shareholder_profit_advance_options_v1` báo lập được: sổ tổng chạy thật, người lập đang giữ sổ, có người nhận). Toà khoá về Kho Văn Phòng Chung; "người nhận" là dropdown những cổ đông có quyền tạm ứng (kể cả chính mình); sổ quỹ chỉ còn các sổ người lập đang giữ (máy chủ đã loại sổ ảo); một số tiền. Lưu bằng `shareholder_profit_advance_v1`, không đi lệnh tạo phiếu thường. Không có ở form lô, tạo nhanh, ô ghi nhanh.
-- Người giữ sổ **lập hộ** không thấy số nào của cổ đông: xem trước, kết quả lập và câu lỗi không mang số; khi người đó tự huỷ phiếu chờ duyệt của mình, kết quả huỷ cũng không có số dư sau huỷ (máy chủ trả `balance_after` null cho người không có quyền chi lợi nhuận và không phải người nhận). Người lập (tự ứng hay lập hộ) tự huỷ được phiếu còn chờ duyệt; phiếu đã duyệt / đã chi thì chỉ người có quyền chi lợi nhuận huỷ.
+- Người giữ sổ **lập hộ** không thấy số nào của cổ đông: xem trước, kết quả lập và câu lỗi không mang số; Người lập (tự ứng hay lập hộ) tự huỷ được phiếu chưa chi; phiếu đã chi thì chỉ người có quyền chi lợi nhuận huỷ.
 
 ### 5.4. Mốc "đã trả đủ"
 
@@ -213,7 +213,7 @@ Người được cấp quyền `shareholder_profit.advance_own_cashbook`. Mọi
 
 ### 5.5. Lương điều hành và hạch toán
 
-- `manager_salary_payout_v1` lập phiếu lương điều hành (quyền `shareholder_profit.pay_manager`); số còn lại đọc từ sổ lương điều hành `profit_manager_ledger_v1`. Sổ tổng chạy thật (CANONICAL) ⇒ hộp "Chi lương điều hành" có cùng khối **"Duyệt và Chi"** như hộp chốt chi lợi nhuận (mục 5.2 bước 3, 5): giữ sổ ⇒ lập phiếu + Duyệt và Chi kèm ảnh chứng từ; không giữ sổ ⇒ lập phiếu + duyệt; bước sau hỏng ⇒ "Làm tiếp". Route khác chỉ lập phiếu chờ duyệt như trước.
+- `manager_salary_payout_v1` lập phiếu lương điều hành (quyền `shareholder_profit.pay_manager`); số còn lại đọc từ sổ lương điều hành `profit_manager_ledger_v1`. Sổ tổng chạy thật (CANONICAL) ⇒ hộp "Chi lương điều hành" có cùng khối **Chi** như hộp chốt chi lợi nhuận (mục 5.2 bước 3, 5). Route khác chỉ lập phiếu ở Chưa chi.
 - Phiếu chi lợi nhuận, tạm ứng và lương điều hành nằm trên toà ảo `Chung`, gắn `shareholder_id` hoặc `profit_manager_id`, và `business_result_accounting=false` để không trừ ngược KQKD đã dùng làm nguồn chia.
 
 Các adapter frontend vẫn có fallback coexistence được phân loại cho tới T7 drain; trạng thái 15/15 writer ON nằm ở [authorization/README.md](../authorization/README.md).
@@ -225,9 +225,9 @@ Các adapter frontend vẫn có fallback coexistence được phân loại cho t
 | `shareholder_profit.view` | Xem báo cáo/phần được chia trong phạm vi cho phép; cũng là quyền đọc `profit_total_group_peers_v2` (bản đồ toà nào phải chốt cùng toà nào) |
 | `shareholder_profit.lock` | Preview, close và reclose toàn kỳ |
 | `shareholder_profit.unlock` | Xem state và reset/unlock theo guard |
-| `shareholder_profit.distribute` | Chốt chi lợi nhuận cổ đông theo tháng (hộp chốt, không nhập tay số tiền) rồi Duyệt và Chi ngay trong hộp (tự duyệt được phiếu chủ lập, duyệt dù mình là người nhận; Chi khi mình là người nhận thì quyền phải phủ cả công ty), huỷ lần chốt không có phiếu tiền, đặt mốc "đã trả đủ"; xem hai con số của mọi cổ đông |
+| `shareholder_profit.distribute` | Chốt chi lợi nhuận cổ đông theo tháng (hộp chốt, không nhập tay số tiền) rồi chi ngay trong hộp (mình là người nhận thì quyền phải phủ cả công ty), huỷ lần chốt không có phiếu tiền, đặt mốc "đã trả đủ"; xem hai con số của mọi cổ đông |
 | `shareholder_profit.advance_own_cashbook` | Được tạm ứng lợi nhuận: tự ứng từ sổ quỹ mình đang giữ, hoặc nhận phiếu Tạm Ứng do người giữ sổ lập hộ ở Thu chi |
-| `shareholder_profit.pay_manager` | Chi lương điều hành (lương quản lý) từ lợi nhuận; tự duyệt được phiếu lương điều hành mình lập, duyệt dù mình là người nhận; Chi khi mình là người nhận thì quyền phải phủ cả công ty |
+| `shareholder_profit.pay_manager` | Chi lương điều hành (lương quản lý) từ lợi nhuận; chi được phiếu mình lập; mình là người nhận thì quyền phải phủ cả công ty |
 | `shareholder_profit.manage_shareholders` | Quản lý cổ đông, tỷ lệ và cấu hình liên quan |
 
 RPC/RLS kiểm organization và scope; ẩn/hiện tab ở frontend không phải lớp bảo vệ cuối.
@@ -236,11 +236,11 @@ RPC/RLS kiểm organization và scope; ẩn/hiện tab ở frontend không phả
 
 - `ProfitLockTab.tsx`: chọn organization/tháng, **tick từng toà**, preview, điều chỉnh, close/reclose/unlock/reset theo đúng vùng chọn. Tick một toà thuộc nhóm `TOTAL_GROUP` thì cả nhóm được chọn theo (và bỏ tick cũng bỏ cả nhóm) — logic thuần ở `expandTotalGroupSelection` trong `src/lib/profitClose.ts`.
 - `useProfitCloseOrganizations`, `useProfitCloseState`, `useProfitClosePreview`, `useCloseProfitPeriod`, `useResetProfitPeriod`: client của RPC V2.
-- `ProfitOverviewTab.tsx` / `ProfitOverviewMobile.tsx`: Tổng quan của chủ — bảng / thẻ "Sổ tổng theo cổ đông" (được chia sau mốc, đã chi kèm chờ duyệt, qua lương, lợi nhuận chưa chi, tạm ứng đang có) với nút Sổ / Mốc / Chi; "Chi tạm ứng cho tôi" khi chủ đồng thời là cổ đông có quyền tạm ứng.
+- `ProfitOverviewTab.tsx` / `ProfitOverviewMobile.tsx`: Tổng quan của chủ — bảng / thẻ "Sổ tổng theo cổ đông" (được chia sau mốc, đã chi kèm chưa chi, qua lương, lợi nhuận chưa chi, tạm ứng đang có) với nút Sổ / Mốc / Chi; "Chi tạm ứng cho tôi" khi chủ đồng thời là cổ đông có quyền tạm ứng.
 - `ShareConfigTab.tsx`: cổ đông, tỷ lệ và quản lý điều hành.
 - `ShareholderSelfView.tsx`, `ShareholderAdvanceTab.tsx`, `ProfitManagerSelfView.tsx`: self-view (hai con số, các lần chốt, phiếu của mình) và tab "Tạm ứng LN".
 - `ProfitDistributeDialog.tsx`: hộp chốt chi lợi nhuận theo tháng; `ProfitSelfAdvanceDialog.tsx`: tự tạm ứng; `ProfitLedgerMarkerDialog.tsx`: mốc "đã trả đủ"; `ShareholderAdvanceVoucherPanel.tsx` (form Thu chi): phiếu Tạm Ứng; `ManagerSalaryPayoutDialog.tsx`: lương điều hành.
-- Khối "Duyệt và Chi" của hai hộp chủ chi: `OwnerPayoutPostingSection.tsx` (ô ảnh `PostingEvidenceUpload` dùng chung với hộp Duyệt và Chi của Thu chi), `useOwnerPayoutPosting` (đọc lại phiếu vừa lập, chọn Duyệt và Chi / chỉ Duyệt theo sổ người bấm giữ, gọi đúng hook duyệt của Thu chi — hook của màn Chờ duyệt cũ đã bỏ 25/11/2026), `useDeferredPostingEvidence` (ảnh chọn trước khi phiếu được lập: tải lên kho, gắn lên phiếu khi bấm, đường lùi kho chứng từ riêng). Luật nút Thu chi của phiếu sổ tổng ở `src/lib/voucherActionRules.ts`.
+- Khối «Chi» của hai hộp chủ chi: `OwnerPayoutPostingSection.tsx` (ô ảnh `AnhChungTu` dùng chung với hộp Chi), `useOwnerPayoutPosting` (xét sổ người bấm giữ và quyền, đọc lại phiếu vừa lập rồi gọi `useThuChiChi`), `useDeferredPostingEvidence` (ảnh chọn trước khi phiếu được lập: tải lên kho, gắn lên phiếu khi bấm, đường lùi kho chứng từ riêng).
 - Số và chữ dùng chung ở `src/lib/profitLedger/positionView.ts` (hai con số, câu nhắc), bộ đọc RPC ở `positionReaders.ts`, hook ở `src/hooks/profit-ledger/`.
 
 ## 8. Kiểm tra khi thay đổi

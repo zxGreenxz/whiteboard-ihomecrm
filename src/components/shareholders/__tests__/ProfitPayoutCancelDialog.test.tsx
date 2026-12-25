@@ -100,7 +100,7 @@ describe('ProfitPayoutCancelDialog', () => {
     renderDialog(target());
     fireEvent.change(reason(), { target: { value: 'Rút lại khoản chi chưa cần' } });
     fireEvent.click(huy());
-    expect(await screen.findByText(/bây giờ: đã duyệt, chưa chi tiền/)).toBeTruthy();
+    expect(await screen.findByText(/bây giờ: chưa chi/)).toBeTruthy();
     expect(screen.getByTestId('profit-cancel-effect').textContent).toMatch(/đã duyệt nhưng chưa chi tiền/);
     fireEvent.click(huy());
     await waitFor(() => expect(m.rpc).toHaveBeenCalledTimes(2));

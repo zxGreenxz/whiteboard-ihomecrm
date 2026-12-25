@@ -294,9 +294,9 @@ export default function ProfitOverviewMobile({
         {kpiMode === "LEDGER" ? (
           <>
             <div className={`${CARD} px-3 py-2.5`} data-testid="kpi-paid">
-              <div className={kpiLabel}>Đã chi (đã duyệt)</div>
+              <div className={kpiLabel}>Đã chi</div>
               <div className={`${kpiVal} text-[#c97a10]`}>{fmtShort(ledgerSum.approved)}</div>
-              <div className={kpiSub}>chờ duyệt {fmtShort(ledgerSum.pending)} · qua lương {fmtShort(ledgerSum.viaSalary)}</div>
+              <div className={kpiSub}>chưa chi {fmtShort(ledgerSum.pending)} · qua lương {fmtShort(ledgerSum.viaSalary)}</div>
             </div>
             {/* Hai con số của vị thế (R1). */}
             <div className={`${CARD} px-3 py-2.5`} data-testid="kpi-remaining">
@@ -308,7 +308,7 @@ export default function ProfitOverviewMobile({
               </div>
               <div className={kpiSub}>
                 {positionSum
-                  ? positionSum.cashPending !== 0 ? `đang chờ chi ${fmtShort(positionSum.cashPending)}` : `${positionSum.unpaidCount} cổ đông còn chưa chi`
+                  ? positionSum.cashPending !== 0 ? `phiếu chưa chi ${fmtShort(positionSum.cashPending)}` : `${positionSum.unpaidCount} cổ đông còn chưa chi`
                   : positionsPending ? "" : positionGapNote}
               </div>
             </div>
@@ -321,7 +321,7 @@ export default function ProfitOverviewMobile({
               </div>
               <div className={kpiSub}>
                 {positionSum
-                  ? positionSum.advancePending !== 0 ? `chờ duyệt ${fmtShort(positionSum.advancePending)}` : "đã duyệt, chưa khấu trừ"
+                  ? positionSum.advancePending !== 0 ? `chưa chi ${fmtShort(positionSum.advancePending)}` : "chưa khấu trừ"
                   : positionsPending ? "" : positionGapNote}
               </div>
             </div>
@@ -344,7 +344,7 @@ export default function ProfitOverviewMobile({
         ) : (
           <>
             <div className={`${CARD} px-3 py-2.5`} data-testid="kpi-paid">
-              <div className={kpiLabel}>Đã chi (đã duyệt)</div>
+              <div className={kpiLabel}>Đã chi</div>
               <div className={`${kpiVal} text-[#1b1813]`}>
                 {kpiMode === "PENDING" ? <Skeleton className="h-5 w-16" aria-label="Đang tải sổ tổng" /> : "—"}
               </div>
@@ -538,7 +538,7 @@ export default function ProfitOverviewMobile({
                   </span>
                   <span className="text-[10.5px] font-semibold text-[#8d8678]">
                     Chia sau mốc <b className="font-mono text-[#0e7a47]">{fmtShort(row.allocated)}</b> · Đã chi{" "}
-                    <b className="font-mono text-[#c97a10]">{fmtShort(row.payouts_approved)}</b> · Chờ duyệt{" "}
+                    <b className="font-mono text-[#c97a10]">{fmtShort(row.payouts_approved)}</b> · Chưa chi{" "}
                     <b className="font-mono">{fmtShort(row.payouts_pending)}</b> · Qua lương{" "}
                     <b className="font-mono">{fmtShort(salaryNet(row))}</b>
                   </span>

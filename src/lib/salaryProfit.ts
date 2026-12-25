@@ -216,7 +216,7 @@ export function salaryProfitQuoteFor(m: SalManager, choice?: SalaryPayoutChoice 
   return { investmentSelected: round2(investment), offsetSelected: round2(profitOffsetFor(m, investment)) };
 }
 
-/** Tổng phiếu lương salary_payout_v1 sẽ lập: thực nhận + tiền phòng máy chủ kẹp theo nợ còn. */
+/** Tổng phiếu lương máy chủ sẽ lập: thực nhận + tiền phòng máy chủ kẹp theo nợ còn. */
 export function salaryVoucherTotal(takeHome: number, rent: { amount: number; remaining?: number | null } | null | undefined): number {
   if (!rent) return round2(takeHome);
   const remaining = rent.remaining ?? rent.amount;

@@ -1,35 +1,43 @@
 import { useSalaryFormFeedback } from "./useSalaryFormFeedback";
 // Tab "Thu nhập & thanh toán" — gộp Thu nhập theo người + Thanh toán (bản Claude
 // Design 26/09/2026). Trái: người nhận · Giữa: khoản theo 3 nhóm nguồn · Phải: khung
-// thanh toán. Ghi tiền đi qua onPayout (salary_payout_v1, phiếu chờ duyệt).
+// trả lương: chọn sổ quỹ, số tiền, ảnh rồi bấm Chi, tiền ra khỏi sổ ngay (onPay). Phiếu lương cũ
+// còn chưa chi thì bấm Chi / Huỷ ngay tại đây, bằng đúng hộp của trang Thu chi.
 // Super admin / chủ công ty sửa được số tiền từng khoản thu nhập (onEditAmount →
 // salary_line_override_set_v1); số đã sửa đã áp sẵn trong SalManager (useManagerSalary).
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
-import { Link } from "react-router-dom";
-import { todayISO } from "@/lib/collect";
+import { useMemo, useState, type CSSProperties } from "react";
+import { NutPhieu } from "@/components/thu-chi/NutPhieu";
+import { useHopPhieu, type HopPhieuNhanh } from "@/components/thu-chi/useHopPhieu";
+import { useThuChiNut } from "@/hooks/thu-chi/useThuChiNut";
+import type { SalaryPayOne } from "@/hooks/useSalaryPayment";
+import { formatSalaryAmountInput, parseSalaryAmount, typedSalaryAmount } from "@/lib/salaryAmountInput";
 import { salaryRemainOf, type SalAdjustment, type SalAdvanceItem, type SalManager } from "@/lib/managerSalary";
-import { profitDeductionsOf, profitOffsetFor, salaryProfitPayoutBlock, type SalaryPayoutChoice } from "@/lib/salaryProfit";
+import { profitDeductionsOf, profitOffsetFor, salaryProfitPayoutBlock } from "@/lib/salaryProfit";
 import type { EditableLine } from "./SalaryAmountEditDialog";
 import { INCOME_GROUP as GROUP, incomeItemsOf as itemsOf, type IncomeGroupKey as GroupKey, type IncomeItem as Item } from "./salaryIncomeItems";
 import type { PendingPayout } from "@/hooks/useSalaryFund";
-import type { SalaryAccount } from "./SalaryMonthly";
+import { SalaryPayFields } from "./SalaryPayFields";
 import { SalaryRentNotice } from "./SalaryRentNotice";
 import { salFmt } from "./salaryFormat";
+import { chuTrangThai } from "@/lib/thuChi/hopDong";
 import { MONO, MUTED, StChip, type ChipTone } from "./salaryFundUi";
+import { useSalaryPayForm, type SalaryAccount } from "./useSalaryPayForm";
 
 interface Props {
   managers: SalManager[];
   period: { label: string; year: number };
   selectedId: string | null;
   onSelect: (id: string) => void;
+  /** Phiếu lương chưa chi của kỳ. */
   pending: PendingPayout[];
+  /** Sổ quỹ người bấm đang giữ. */
   accounts: SalaryAccount[];
   canPay: boolean;
   /** `choice` (cổ đông, kỳ chưa chốt): phần lợi nhuận đầu tư được chọn trả — luỹ kế của tháng. */
-  onPayout: (staffId: string, staffName: string, amount: number, accountId: string, voucherDate: string, note: string, choice?: SalaryPayoutChoice) => Promise<unknown> | void;
-  /** Mutation trả lương đang chạy — khoá nút để không lập phiếu hai lần. */
+  onPay: (payment: SalaryPayOne) => Promise<unknown>;
+  /** Đang trả lương cho ai đó — khoá nút để không trả hai lần. */
   payBusy: boolean;
-  /** Bảng lương đang tải lại: phiếu vừa duyệt hết «chờ» trước khi cột đã trả kịp đổi, nên khoá nút lập phiếu trong lúc đó. */
+  /** Bảng lương đang tải lại: số còn phải trả có thể là số cũ, nên khoá nút Chi trong lúc đó. */
   refreshing?: boolean;
   onOpenLedger: (f: { who: string }) => void;
   onAdjust: (m: SalManager, edit?: SalAdjustment | null) => void;
@@ -38,7 +46,7 @@ interface Props {
   canEditAmounts: boolean;
   onEditAmount: (m: SalManager, line: EditableLine) => void;
   /**
-   * Gán phiếu hoa hồng (ở sổ thật, chưa chi — chờ duyệt hoặc đã duyệt) cho chính người này → chuyển sang sổ ảo
+   * Gán phiếu hoa hồng chưa chi cho chính người này → chuyển sang sổ ảo
    * "Hoa hồng QL chờ trả lương", tiền trả qua lương (assign_commission_manager_v1).
    * Không truyền = không hiện nút. Server tự kiểm quyền sửa phiếu.
    */
@@ -52,11 +60,8 @@ export default function SalaryIncomePay(props: Props) {
   const { managers, period, pending, onSelect } = props;
   const m = managers.find((x) => x.id === props.selectedId) || managers[0];
   const [trace, setTrace] = useState<Item | null>(null);
-  // Người vừa lập phiếu trong phiên: khoá cho tới khi danh sách phiếu chờ duyệt
-  // tải lại (paid chỉ tăng khi duyệt nên số tiền không tự giảm sau khi lập).
-  const [justPaid, setJustPaid] = useState<Set<string>>(new Set());
-  const pendingKey = pending.map((q) => q.voucherId).sort().join(",");
-  useEffect(() => { setJustPaid(new Set()); }, [pendingKey]);
+  const hop = useHopPhieu();
+  const nut = useThuChiNut(useMemo(() => pending.map((p) => p.voucherId), [pending]));
   if (!m) return null;
   const pendingOf = (id: string) => pending.filter((p) => p.staffId === id);
   const editOf = (i: Item): (() => void) | undefined =>
@@ -70,8 +75,9 @@ export default function SalaryIncomePay(props: Props) {
         <div style={{ padding: "14px 16px", borderBottom: "1px solid hsl(var(--border))", fontSize: 14, fontWeight: 700 }}>Người nhận · {period.label}/{period.year}</div>
         {managers.map((x) => {
           const a = x.id === m.id;
-          const inReq = pendingOf(x.id).reduce((s, q) => s + q.amount, 0);
-          const left = Math.max(0, salaryRemainOf(x) - inReq);
+          const unspent = pendingOf(x.id);
+          const inReq = unspent.reduce((s, q) => s + q.amount, 0);
+          const left = Math.max(0, salaryRemainOf(x) - unspent.reduce((s, q) => s + (q.inPaid ? 0 : q.amount), 0));
           return (
             <button key={x.id} onClick={() => onSelect(x.id)}
               style={{ display: "flex", alignItems: "center", gap: 11, width: "100%", textAlign: "left", border: 0, borderBottom: "1px solid hsl(var(--border) / .6)", background: a ? "hsl(var(--primary) / .08)" : "hsl(var(--card))", padding: "12px 16px", boxShadow: a ? "inset 3px 0 0 hsl(var(--primary))" : "none", cursor: "pointer" }}>
@@ -79,16 +85,14 @@ export default function SalaryIncomePay(props: Props) {
               <span style={{ flex: 1, minWidth: 0 }}><b style={{ display: "block", fontSize: 13.5 }}>{x.name}</b><span style={{ fontSize: 11.5, color: MUTED }}>{x.role}</span></span>
               <span style={{ textAlign: "right" }}>
                 <span style={{ ...MONO, display: "block", fontWeight: 700, color: "hsl(var(--primary))" }}>{salFmt(left)}</span>
-                <span style={{ fontSize: 10.5, color: MUTED }}>{inReq ? `còn phải trả · ${salFmt(inReq)} chờ duyệt` : "còn phải trả"}</span>
+                <span style={{ fontSize: 10.5, color: MUTED }}>{inReq ? `còn phải trả · ${salFmt(inReq)} chưa chi` : "còn phải trả"}</span>
               </span>
             </button>
           );
         })}
       </div>
 
-      <PersonDetail key={m.id} m={m} {...props} pendingList={pendingOf(m.id)} onTrace={setTrace} editOf={editOf}
-        justPaid={justPaid.has(m.id)}
-        onPayout={async (...a) => { const result = await props.onPayout(...a); setJustPaid((s) => new Set(s).add(a[0])); return result; }} />
+      <PersonDetail key={m.id} m={m} {...props} pendingList={pendingOf(m.id)} onTrace={setTrace} editOf={editOf} nut={nut} hop={hop} />
 
       {trace && <TraceDrawer item={trace} who={m.name} period={`${period.label}/${period.year}`} onClose={() => setTrace(null)}
         onOpenLedger={trace.g === "vh" && !trace.adj && !trace.id.startsWith("rec:") ? () => { setTrace(null); props.onOpenLedger({ who: m.id }); } : undefined}
@@ -99,21 +103,23 @@ export default function SalaryIncomePay(props: Props) {
           ? () => { const vid = trace.assignVoucherId!; const ver = trace.assignVersion; setTrace(null); props.onAssignCommission!(m, vid, ver); }
           : undefined}
         assignLabel={`Chuyển sang trả qua lương (gán ${m.short})`} assignBusy={!!props.assignBusy} />}
+      {hop.hop}
     </div>
   );
 }
 
-function PersonDetail({ m, period, accounts, canPay, onPayout, payBusy, refreshing = false, justPaid, onAdjust, pendingList, onTrace, editOf }: Props & {
-  m: SalManager; pendingList: PendingPayout[]; onTrace: (i: Item) => void; justPaid: boolean;
+function PersonDetail({ m, period, accounts, canPay, onPay, payBusy, refreshing = false, onAdjust, pendingList, onTrace, editOf, nut, hop }: Props & {
+  m: SalManager; pendingList: PendingPayout[]; onTrace: (i: Item) => void;
   editOf: (i: Item) => (() => void) | undefined;
+  nut: ReturnType<typeof useThuChiNut>; hop: HopPhieuNhanh;
 }) {
-  const feedback = useSalaryFormFeedback("lập phiếu chi lương");
+  const feedback = useSalaryFormFeedback("trả lương");
+  const form = useSalaryPayForm({ accounts, period });
   const items = useMemo(() => itemsOf(m), [m]);
   const [off, setOff] = useState<Record<string, boolean>>({});
-  const [acc, setAcc] = useState(accounts[0]?.id || "");
-  const [date, setDate] = useState(todayISO());
-  const [note, setNote] = useState(`Lương ${period.label}/${period.year}`);
-  const hasPending = pendingList.length > 0 || justPaid;
+  // Chưa gõ thì ô tiền đi theo số còn phải trả của các khoản đang chọn; trả làm nhiều đợt thì gõ số nhỏ hơn.
+  const [typed, setTyped] = useState<string | null>(null);
+  const hasPending = pendingList.length > 0;
   // Kỳ đã chốt: trả đúng số đóng băng — khoản HH/ứng/đầu tư live có thể trôi sau khi
   // chốt (phiếu HH duyệt ở nơi khác, ứng huỷ…), nên không cho chọn từng khoản.
   const fz = m.status === "LOCKED" ? m.frozen ?? null : null;
@@ -153,6 +159,12 @@ function PersonDetail({ m, period, accounts, canPay, onPayout, payBusy, refreshi
   const cash = lockedPay && m.calc
     ? Math.max(0, m.calc.takehome - m.paid)
     : Math.max(0, totalOb - advance - m.roomRent - paidOut - m.paid);
+  const owed = Math.round(cash);
+  const amountText = typed ?? String(owed);
+  const amount = parseSalaryAmount(amountText);
+  const amountIssue = owed <= 0 ? "Không còn tiền phải trả."
+    : !amountText.trim() || amount.value === 0 ? "Nhập số tiền lớn hơn 0 đồng."
+      : amount.error ?? ((amount.value ?? 0) > owed ? `Chỉ còn phải trả ${salFmt(owed)}.` : undefined);
 
   const Row = ({ k, v, dot, strong, fg }: { k: string; v: string; dot?: string; strong?: boolean; fg?: string }) => (
     <div style={{ display: "flex", justifyContent: "space-between", gap: 10, fontSize: 12.5, color: fg ?? (strong ? "hsl(var(--foreground))" : "hsl(var(--status-neutral-fg))"), fontWeight: strong ? 700 : 500, borderTop: strong ? "1px solid hsl(var(--border))" : "none", paddingTop: strong ? 7 : 0 }}>
@@ -188,10 +200,11 @@ function PersonDetail({ m, period, accounts, canPay, onPayout, payBusy, refreshi
       </div>
       {pendingList.map((q) => (
         <div key={q.voucherId} style={{ ...card, boxShadow: "none", borderColor: "hsl(var(--status-info) / .45)", padding: "12px 16px", display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
-          <StChip tone="info">Đang chờ chi</StChip>
-          <span style={{ flex: 1, minWidth: 200 }}><b style={{ fontSize: 13 }}>Phiếu chi lương · {salFmt(q.amount)}</b><br />
-            <span style={{ fontSize: 11.5, color: MUTED }}>Lập {q.voucherDate ? q.voucherDate.split("-").reverse().join("/") : "—"} · chờ người duyệt ký. Không lập phiếu mới cho người này tới khi duyệt hoặc huỷ.</span></span>
-          <Link to="/income-expense?approval_status=UNAPPROVED&layer=PENDING" className="sal-btn sal-btn--outline sal-btn--sm" style={{ textDecoration: "none" }}>Mở duyệt chi</Link>
+          <StChip tone="info">{chuTrangThai("CHUA_CHI")}</StChip>
+          <span style={{ flex: 1, minWidth: 200 }}><b style={{ fontSize: 13 }}>Phiếu lương · {salFmt(q.amount)}</b><br />
+            <span style={{ fontSize: 11.5, color: MUTED }}>Lập {q.voucherDate ? q.voucherDate.split("-").reverse().join("/") : "—"} · Chi hoặc huỷ phiếu này rồi mới trả tiếp.</span></span>
+          <NutPhieu voucherId={q.voucherId} organizationId={q.organizationId} hoi={nut} hop={hop} className="flex flex-wrap items-center gap-2"
+            chiClassName="sal-btn sal-btn--primary sal-btn--sm" huyClassName="sal-btn sal-btn--outline sal-btn--sm" lyDoClassName="basis-full text-xs text-muted-foreground" />
         </div>
       ))}
       {(["vh", "sale", "dh"] as GroupKey[]).map((g) => {
@@ -207,7 +220,7 @@ function PersonDetail({ m, period, accounts, canPay, onPayout, payBusy, refreshi
               return (
                 <div key={i.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 16px", borderBottom: "1px solid hsl(var(--border) / .45)", opacity: i.payable ? 1 : .7, flexWrap: "wrap" }}>
                   <input type="checkbox" aria-label={"Đưa vào thanh toán: " + i.label} checked={i.payable && (lockedPay || forced(i) || !off[i.id])} disabled={!ok}
-                    onChange={() => setOff((s) => ({ ...s, [i.id]: !s[i.id] }))} style={{ accentColor: "hsl(var(--primary))", width: 16, height: 16, margin: 0 }} />
+                    onChange={() => { setTyped(null); setOff((s) => ({ ...s, [i.id]: !s[i.id] })); }} style={{ accentColor: "hsl(var(--primary))", width: 16, height: 16, margin: 0 }} />
                   <button onClick={() => onTrace(i)} style={{ flex: 1, minWidth: 180, border: 0, background: "transparent", padding: 0, textAlign: "left", cursor: "pointer" }}>
                     <b style={{ display: "block", fontSize: 12.5, fontWeight: 600 }}>{i.label}</b><span style={{ fontSize: 11, color: MUTED }}>{i.why}</span>
                   </button>
@@ -235,7 +248,7 @@ function PersonDetail({ m, period, accounts, canPay, onPayout, payBusy, refreshi
     </div>
 
     <div ref={feedback.root} style={{ ...card, boxShadow: "var(--shadow-md)", position: "sticky", top: 16, flex: "1 1 300px", maxWidth: 380, minWidth: 280 }}>
-      <div style={{ padding: "14px 16px", borderBottom: "1px solid hsl(var(--border))" }}><b style={{ fontSize: 14 }}>Thanh toán cho {m.short}</b><div style={{ fontSize: 11.5, color: MUTED }}>Kỳ {period.label}/{period.year}</div></div>
+      <div style={{ padding: "14px 16px", borderBottom: "1px solid hsl(var(--border))" }}><b style={{ fontSize: 14 }}>Trả lương cho {m.short}</b><div style={{ fontSize: 11.5, color: MUTED }}>Kỳ {period.label}/{period.year}</div></div>
       <div style={{ padding: "14px 16px", display: "flex", flexDirection: "column", gap: 12 }}>
         <div style={{ display: "flex", flexDirection: "column", gap: 7 }}>
           <Row k="Quỹ lương vận hành" v={salFmt(vS)} dot={GROUP.vh.color} />
@@ -250,32 +263,30 @@ function PersonDetail({ m, period, accounts, canPay, onPayout, payBusy, refreshi
         </div>
         {unpaidSum > 0 && (
           <div role="note" data-testid="salary-unpaid-commission" style={{ fontSize: 12, borderRadius: 8, padding: "10px 12px", background: "hsl(var(--status-warning-bg))", color: "hsl(var(--status-warning-fg))" }}>
-            <b>Còn {salFmt(unpaidSum)} hoa hồng chưa chi</b> ({unpaid.length} phiếu) — chưa nằm trong tiền thực chuyển. Bấm tên khoản để chuyển sang trả qua lương, hoặc Chi phiếu từ sổ quỹ ở trang Thu chi.
+            <b>Còn {salFmt(unpaidSum)} hoa hồng chưa chi</b> ({unpaid.length} phiếu) — chưa nằm trong số phải trả. Bấm tên khoản để chuyển sang trả qua lương, hoặc Chi phiếu đó ở trang Thu chi.
           </div>
         )}
         <SalaryRentNotice manager={m} />
-        <div {...feedback.field("amount")} tabIndex={-1} style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", borderTop: "2px solid hsl(var(--border))", paddingTop: 10 }}>
-          <span style={{ fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".04em", color: "hsl(var(--primary))" }}>Tiền thực chuyển</span>
-          <span style={{ ...MONO, fontWeight: 800, fontSize: 18, color: "hsl(var(--primary))" }}>{salFmt(cash)}</span>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", borderTop: "2px solid hsl(var(--border))", paddingTop: 10 }}>
+          <span style={{ fontSize: 12, fontWeight: 700, textTransform: "uppercase", letterSpacing: ".04em", color: "hsl(var(--primary))" }}>Còn phải trả</span>
+          <span style={{ ...MONO, fontWeight: 800, fontSize: 18, color: "hsl(var(--primary))" }}>{salFmt(owed)}</span>
         </div>
-        <div className="sal-field"><label>Chi từ sổ</label>
-          <select className="sal-select" style={{ height: 40 }} {...feedback.field("account")} value={acc} onChange={(e) => setAcc(e.target.value)} disabled={blocked}>
-            {accounts.length === 0 ? <option value="">— Chưa có sổ quỹ —</option> : accounts.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-          </select>{feedback.issue("account")}</div>
-        <div className="sal-field"><label>Ngày chi</label>
-          <input type="date" className="sal-input mono" {...feedback.field("date")} value={date} onChange={(e) => setDate(e.target.value)} disabled={blocked} />{feedback.issue("date")}</div>
-        <div className="sal-field"><label>Ghi chú</label>
-          <input className="sal-input" value={note} onChange={(e) => setNote(e.target.value)} disabled={blocked} /></div>
+        <div className="sal-field"><label htmlFor={`pay-amount-${m.id}`}>Số tiền chi lần này</label>
+          <input id={`pay-amount-${m.id}`} className="sal-input mono" inputMode="numeric" {...feedback.field("amount")} value={formatSalaryAmountInput(amountText)}
+            onChange={(e) => setTyped(typedSalaryAmount(amountText, e))} disabled={blocked || feedback.saving} />{feedback.issue("amount")}</div>
+        <SalaryPayFields form={form} feedback={feedback} disabled={blocked} />
         {profitBlock && <div role="alert" style={{ fontSize: 12, borderRadius: 8, padding: "10px 12px", background: "hsl(var(--status-danger-bg))", color: "hsl(var(--status-danger-fg))" }}>{profitBlock}</div>}
         {investmentDrift !== null && <div role="note" style={{ fontSize: 12, borderRadius: 8, padding: "10px 12px", background: "hsl(var(--status-warning-bg))", color: "hsl(var(--status-warning-fg))" }}>Phần lợi nhuận đầu tư trên bảng ({salFmt(m.investment)}) khác số đã chốt hiện tại ({salFmt(investmentDrift)}) — bấm Tính lại trước khi trả hoặc chốt lương.</div>}
         {(m.profit?.needsReviewCount ?? 0) > 0 && <div role="note" style={{ fontSize: 12, borderRadius: 8, padding: "10px 12px", background: "hsl(var(--status-warning-bg))", color: "hsl(var(--status-warning-fg))" }}>Còn {m.profit?.needsReviewCount} phiếu lương cần chủ xem lại phần lợi nhuận — chi lợi nhuận cho {m.short} tạm khoá tới khi chủ xác nhận. Lương vẫn trả được.</div>}
         <button className="sal-btn sal-btn--primary" style={{ justifyContent: "center" }}
-          disabled={blocked || refreshing || feedback.saving || feedback.blocked}
-          onClick={() => void feedback.run(() => onPayout(m.id, m.name, cash, acc, date, note, m.profit && !lockedPay ? { investmentSelected } : undefined), () => {}, {amount: cash <= 0 ? "Không còn tiền phải chuyển." : undefined, account: !acc ? "Chọn sổ quỹ chi lương." : undefined, date: !date ? "Chọn ngày chi lương." : undefined}, {retryable: true})}>
-          {!canPay ? "Không có quyền trả lương" : payBusy ? "Đang lập phiếu…" : profitBlock ? "Chưa trả được — cần chốt lại" : hasPending ? "Đang có phiếu chờ duyệt" : cash <= 0 ? "Không còn tiền phải chuyển" : "Lập yêu cầu thanh toán"}
-        </button>{feedback.notice}{feedback.issue("amount")}
+          disabled={blocked || refreshing || owed <= 0 || feedback.saving || feedback.blocked}
+          onClick={() => void feedback.run(
+            () => form.send((place) => onPay({ ...place, staffId: m.id, staffName: m.name, amount: amount.value ?? 0, choice: m.profit && !lockedPay ? { investmentSelected } : undefined })),
+            () => setTyped(null), { amount: amountIssue, ...form.invalid }, { retryable: true })}>
+          {!canPay ? "Không có quyền trả lương" : profitBlock ? "Chưa trả được — cần chốt lại" : hasPending ? "Còn phiếu chưa chi" : owed <= 0 ? "Không còn tiền phải trả" : payBusy || feedback.saving ? "Đang chi…" : "Chi"}
+        </button>{feedback.notice}
         {lockedPay && <span style={{ fontSize: 11.5, color: "hsl(var(--status-warning-fg))" }}>Kỳ đã chốt — trả theo số đã chốt, không chọn từng khoản.</span>}
-        <span style={{ fontSize: 11.5, color: MUTED }}>Tạo một phiếu chi lương chờ duyệt (không tính KQKD). Khi đã có phiếu chờ duyệt, người này bị khóa để không lập trùng. Bấm tên khoản để xem căn cứ.</span>
+        <span style={{ fontSize: 11.5, color: MUTED }}>Bấm Chi là tiền ra khỏi sổ quỹ ngay. Trả làm nhiều đợt thì sửa số tiền rồi Chi từng lần. Bấm tên khoản để xem căn cứ.</span>
       </div>
     </div>
   </>;
@@ -315,7 +326,7 @@ function TraceDrawer({ item, who, period, onClose, onOpenLedger, onEdit, onRemov
         {onAssign && (
           <>
             <button className="sal-btn sal-btn--primary" disabled={assignBusy} onClick={onAssign}>{assignBusy ? "Đang chuyển…" : assignLabel}</button>
-            <span style={{ fontSize: 11.5, color: MUTED }}>Phiếu chuyển sang sổ ảo "Hoa hồng QL chờ trả lương": duyệt vẫn tính chi phí tòa nhưng không ra tiền sổ thật; tiền trả qua lương.</span>
+            <span style={{ fontSize: 11.5, color: MUTED }}>Khoản này sẽ trả chung trong lương, không chi riêng từ sổ quỹ nữa. Chi phí của tòa không đổi.</span>
           </>
         )}
         {onEditAmount && <button className="sal-btn sal-btn--outline" onClick={onEditAmount}>{item.ovr ? "Sửa lại số tiền / bỏ sửa tay" : "Sửa số tiền"}</button>}

@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 // Khối "Lương điều hành" theo sổ (E10) — D2.5/D2.6: người đã nghỉ còn số vẫn hiện nhưng không nút Chi,
-// Huỷ chỉ ở phiếu lập theo sổ tổng (profit.manager_salary), phiếu cũ ghi "huỷ theo đường cũ",
+// sổ phiếu mang nút Chi, Hoàn tác, Huỷ của trang Thu chi (kể cả phiếu lập trước sổ tổng),
 // đóng băng ⇒ khoá chi, không được xem ⇒ ẩn khối. Dữ liệu GIẢ.
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render as rtlRender, screen, within } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
@@ -10,6 +12,7 @@ const m = vi.hoisted(() => ({
   error: null as unknown,
   managers: [] as unknown[],
   payDialog: [] as { open: boolean; defaultManagerId?: string | null }[],
+  nut: {} as Record<string, unknown>, hoi: [] as string[][], chi: vi.fn(), hoanTac: vi.fn(), huy: vi.fn(),
 }));
 vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
 
@@ -34,10 +37,10 @@ vi.mock('../ManagerSalaryPayoutDialog', () => ({
     return p.open ? <div data-testid="pay-dialog">{p.defaultManagerId ?? 'none'}</div> : null;
   },
 }));
-vi.mock('../ProfitPayoutCancelDialog', () => ({
-  ProfitPayoutCancelDialog: (p: { open: boolean; target: { voucherId: string; kind: string } | null }) =>
-    p.open ? <div data-testid="cancel-dialog">{`${p.target?.kind}:${p.target?.voucherId}`}</div> : null,
+vi.mock('@/hooks/thu-chi/useThuChiNut', () => ({
+  useThuChiNut: (ids: readonly string[]) => { m.hoi.push([...ids]); return { data: m.nut, isError: false, isFetching: false, refetch: vi.fn() }; },
 }));
+vi.mock('@/components/thu-chi/useHopPhieu', () => ({ useHopPhieu: () => ({ chi: m.chi, hoanTac: m.hoanTac, huy: m.huy, hop: null }) }));
 vi.mock('../ProfitLedgerMarkerDialog', () => ({
   ProfitLedgerMarkerDialog: (p: { open: boolean; subjectKind: string; subject: { name: string } | null }) =>
     p.open ? <div data-testid="marker-dialog">{`${p.subjectKind}:${p.subject?.name}`}</div> : null,
@@ -45,13 +48,20 @@ vi.mock('../ProfitLedgerMarkerDialog', () => ({
 
 import { ManagerLedgerSection } from '../ManagerLedgerSection';
 
+/** Câu trả lời của máy chủ cho một phiếu (thu_chi_thao_tac_v1). */
+const nut = (voucherId: string, state: string, bam: Partial<Record<'pay' | 'undo' | 'cancel', boolean>>, reason: string | null = null) => ({
+  voucherId, state, pay: { allowed: !!bam.pay, reason, lockedCashbookId: 'a1', hasImage: false },
+  undo: { allowed: !!bam.undo, reason: null }, cancel: { allowed: !!bam.cancel, reason: null, mode: 'LOI_NHUAN', effects: [] }, warnings: [],
+});
+const render = (ui: ReactElement) => rtlRender(ui, { wrapper: MemoryRouter });
 const rowOf = (id: string) => screen.getByTestId(`manager-row-${id}`);
 
 beforeEach(() => {
   m.route = 'LEGACY';
   m.error = null;
   m.managers = [manager({}), manager({ manager_id: 'm-gone', name: 'Người cũ', is_deleted: true, balance: 400, payouts_pending: 0 })];
-  m.payDialog = [];
+  m.payDialog = []; m.hoi = [];
+  m.nut = { 'v-new': nut('v-new', 'DA_CHI', { undo: true, cancel: true }), 'v-old': nut('v-old', 'DA_CHI', { cancel: true }) };
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
@@ -66,17 +76,22 @@ describe('Lương điều hành theo sổ (máy tính)', () => {
     expect(screen.getByTestId('pay-dialog').textContent).toBe('m1');
   });
 
-  it('Huỷ chỉ ở phiếu lập theo sổ tổng; phiếu cũ ghi "huỷ theo đường cũ"', () => {
+  it('sổ phiếu: Hoàn tác, Huỷ mở đúng hộp chung cho cả phiếu cũ, mã phiếu mở thẳng trang Thu chi', () => {
     render(<ManagerLedgerSection organizationId="org-a" canPayManager variant="desktop" />);
     fireEvent.click(within(rowOf('m1')).getByRole('button', { name: 'Sổ phiếu' }));
-    const oldRow = screen.getByTestId('manager-payout-v-old');
-    expect(within(oldRow).queryByRole('button', { name: 'Huỷ' })).toBeNull();
-    expect(within(oldRow).getByText(/phiếu cũ — huỷ theo đường cũ ở Thu chi/)).toBeTruthy();
-    fireEvent.click(within(screen.getByTestId('manager-payout-v-new')).getByRole('button', { name: 'Huỷ' }));
-    expect(screen.getByTestId('cancel-dialog').textContent).toBe('MANAGER:v-new');
+    expect(m.hoi.at(-1)).toEqual(['v-new', 'v-old']);
+    const cu = within(screen.getByTestId('manager-payout-v-old'));
+    expect(cu.queryByText(/đường cũ/)).toBeNull();
+    fireEvent.click(cu.getByRole('button', { name: 'Huỷ' }));
+    expect(m.huy).toHaveBeenCalledWith({ id: 'v-old', organizationId: 'org-a' });
+    const moi = within(screen.getByTestId('manager-payout-v-new'));
+    fireEvent.click(moi.getByRole('button', { name: 'Hoàn tác' }));
+    expect(m.hoanTac).toHaveBeenCalledWith({ id: 'v-new', organizationId: 'org-a' });
+    expect(moi.getByRole('link', { name: 'PC0002' }).getAttribute('href')).toBe('/income-expense/voucher/v-new');
   });
 
-  it('không có quyền chi lương quản lý ⇒ không nút Chi / Mốc / Huỷ', () => {
+  it('không có quyền chi lương quản lý ⇒ không nút Chi / Mốc; nút trên phiếu theo máy chủ', () => {
+    m.nut = {};
     render(<ManagerLedgerSection organizationId="org-a" canPayManager={false} variant="desktop" />);
     expect(within(rowOf('m1')).queryByRole('button', { name: 'Chi' })).toBeNull();
     expect(within(rowOf('m1')).queryByRole('button', { name: 'Mốc' })).toBeNull();

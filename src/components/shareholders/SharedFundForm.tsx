@@ -205,7 +205,7 @@ export default function SharedFundForm({
           </label>
           {openingHolder && (
             <p className="text-sm text-muted-foreground">
-              Sổ hiện có {formatVND(openingHolder.advance_outstanding)} ứng đã duyệt còn dư và{' '}
+              Sổ hiện có {formatVND(openingHolder.advance_outstanding)} ứng đã chi còn dư và{' '}
               {formatVND(openingHolder.unpaid_profit)} lợi nhuận chưa chi. Nhập số dư cuối cùng theo biên bản
               sau khi đối chiếu từng phiếu và ngày thực chi.
             </p>

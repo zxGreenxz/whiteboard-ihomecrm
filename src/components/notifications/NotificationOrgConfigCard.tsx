@@ -216,7 +216,7 @@ export default function NotificationOrgConfigCard({ organizationId, organization
               {quietLength >= QUIET_HOURS_LONG_THRESHOLD && (
                 <p className="text-sm text-amber-700">
                   Khung yên dài {quietLength} giờ ({formatHour(quietStart)}–{formatHour(quietEnd)}): thông báo đẩy của
-                  CẢ công ty bị hoãn trong suốt khung này, kể cả phiếu chờ duyệt.
+                  CẢ công ty bị hoãn trong suốt khung này, kể cả cảnh báo chi vượt mức.
                 </p>
               )}
             </div>
@@ -237,8 +237,8 @@ export default function NotificationOrgConfigCard({ organizationId, organization
             </div>
 
             <p className="text-xs text-muted-foreground">
-              Ngưỡng tiền chỉ có ở loại thông tin có số tiền (phiếu được duyệt/từ chối, phiếu bị huỷ).
-              Phiếu chờ duyệt, việc được giao, bàn giao và chốt sổ là việc chờ bạn xử lý nên không lọc theo tiền.
+              Ngưỡng tiền chỉ có ở loại thông tin có số tiền (phiếu được chi, phiếu bị huỷ).
+              Phiếu chưa chi, khoản chi cần xem lại, việc được giao, bàn giao và chốt sổ luôn báo đủ, không lọc theo tiền.
             </p>
           </>
         )}

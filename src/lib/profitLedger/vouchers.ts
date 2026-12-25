@@ -3,8 +3,7 @@
 // nhóm này: chúng giữ luật huỷ / hoàn tác cũ.
 
 import { formatVND } from '@/lib/utils';
-import type { LedgerPayoutDetail, MyLedgerPayout, ShareholderLedgerEntry } from './ledgerReaders';
-import type { ProfitSettlementRow } from './positionReaders';
+import type { LedgerPayoutDetail } from './ledgerReaders';
 import type { ProfitLedgerSubjectKind } from './sharedReaders';
 
 export const PROFIT_LEDGER_SOURCES = ['profit.ledger_payout', 'profit.manager_salary'] as const;
@@ -69,72 +68,6 @@ export interface ProfitPayoutCancelTarget {
   postingStatus: string | null;
   subjectName: string | null;
   accountName: string | null;
-}
-
-/**
- * Từ một dòng PAYOUT của sổ chi tiết (E2). Dòng khác, phiếu cũ (không lập qua sổ tổng — E2 chỉ có
- * `maker_user_id` khi phiếu có dòng sổ C2) hoặc phiếu không còn huỷ được ⇒ null.
- */
-export function cancelTargetFromLedgerEntry(
-  entry: ShareholderLedgerEntry,
-  context: { organizationId: string; subjectName: string | null },
-): ProfitPayoutCancelTarget | null {
-  if (entry.kind !== 'PAYOUT' || !entry.voucher_id || !entry.voucher_status || !entry.maker_user_id) return null;
-  if (!expectedCancelState(entry.voucher_status, entry.posting_status)) return null;
-  return {
-    voucherId: entry.voucher_id,
-    organizationId: context.organizationId,
-    kind: 'SHAREHOLDER',
-    code: entry.voucher_code,
-    amount: -entry.amount,
-    approvalStatus: entry.voucher_status,
-    postingStatus: entry.posting_status,
-    subjectName: context.subjectName,
-    accountName: entry.account_name,
-  };
-}
-
-/** Từ một phiếu trong màn tự xem (E3) — chỉ phiếu của chính mình còn chờ duyệt mới tự huỷ được. */
-export function cancelTargetFromMyPayout(
-  payout: MyLedgerPayout,
-  context: { organizationId: string; subjectName: string | null },
-): ProfitPayoutCancelTarget | null {
-  if (!payout.is_mine_pending || !payout.status) return null;
-  if (expectedCancelState(payout.status, payout.posting_status) !== 'PENDING') return null;
-  return {
-    voucherId: payout.voucher_id,
-    organizationId: context.organizationId,
-    kind: 'SHAREHOLDER',
-    code: payout.voucher_code,
-    amount: payout.amount,
-    approvalStatus: payout.status,
-    postingStatus: payout.posting_status,
-    subjectName: context.subjectName,
-    accountName: null,
-  };
-}
-
-/**
- * Từ một lần chốt chi lợi nhuận CÓ phiếu tiền (R5 / R2): huỷ phiếu chi đó thì lần chốt tự hết hiệu lực.
- * Lần chốt không có phiếu (huỷ bằng lệnh huỷ chốt) hoặc phiếu không còn huỷ được ⇒ null.
- */
-export function cancelTargetFromSettlement(
-  settlement: Pick<ProfitSettlementRow, 'cash_voucher_id' | 'cash_voucher_code' | 'cash_voucher_status' | 'cash_voucher_posting_status' | 'cash_amount'>,
-  context: { organizationId: string; subjectName: string | null },
-): ProfitPayoutCancelTarget | null {
-  if (!settlement.cash_voucher_id || !settlement.cash_voucher_status) return null;
-  if (!expectedCancelState(settlement.cash_voucher_status, settlement.cash_voucher_posting_status)) return null;
-  return {
-    voucherId: settlement.cash_voucher_id,
-    organizationId: context.organizationId,
-    kind: 'SHAREHOLDER',
-    code: settlement.cash_voucher_code,
-    amount: settlement.cash_amount,
-    approvalStatus: settlement.cash_voucher_status,
-    postingStatus: settlement.cash_voucher_posting_status,
-    subjectName: context.subjectName,
-    accountName: null,
-  };
 }
 
 /** Từ chi tiết phiếu (E7) — dùng cho Thu chi / Hộp duyệt khi chỉ có mã phiếu. */

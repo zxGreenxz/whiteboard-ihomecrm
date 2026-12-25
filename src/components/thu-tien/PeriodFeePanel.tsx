@@ -3,16 +3,16 @@ import { voucherFailureMessage, voucherOutcomeUnknown, VoucherPartialError } fro
 // =============================================================================
 // PeriodFeePanel V2 — panel DESKTOP "Đóng tiền Tập trung theo Kỳ" (cột trái).
 // Ô chọn LOẠI PHÍ → family: Tổng quan · Điện & Nước (EN) · GRID · Hợp đồng &
-// quyết toán · Bảo trì · Cọc đã thu. V2 (10/07): 3 trạng thái ô (chưa đóng / CHỜ
-// DUYỆT chờ thanh toán / đã đóng), sửa/hủy/ảnh theo TỪNG phiếu, chống đóng trùng,
-// cờ Không-áp-dụng, thang máy hiện theo phiếu, ẩn Quản Lý theo quyền, tab Lịch
-// sử, form bảo trì đủ sổ/ngày/ảnh.
+// quyết toán · Bảo trì · Cọc đã thu. V2 (10/07): 3 trạng thái ô (chưa đóng / Chưa
+// chi / đã đóng), sửa/ảnh theo TỪNG phiếu, chống đóng trùng, cờ Không-áp-dụng,
+// thang máy hiện theo phiếu, ẩn Quản Lý theo quyền, tab Lịch sử, form bảo trì đủ
+// sổ/ngày/ảnh. Chi, Hoàn tác, Huỷ một phiếu: hộp chung của trang Thu chi (useHopPhieu).
 // =============================================================================
 
 import { useMemo, useRef, useState } from 'react';
 import {
   ArrowLeft, X, ChevronDown, Check, Camera, ArrowRight, Lock, Info, Plus, Trash2,
-  HandCoins, Edit3, Calendar, Ban, Pencil, History, ListChecks,
+  Edit3, Calendar, Ban, Pencil, History, ListChecks,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { fmtFull, fmtBillingMonth, todayISO } from '@/lib/collect';
@@ -30,11 +30,15 @@ import {
 } from '@/hooks/usePeriodFees';
 import { usePeriodFeeState, addMonths, rangeLabel } from '@/hooks/usePeriodFeeState';
 import { useCreateMaintenanceBatch, type MaintenanceBatchLine } from '@/hooks/useMaintenanceBatch';
+import { useThuChiNut } from '@/hooks/thu-chi/useThuChiNut';
+import { nhacChuaChi } from '@/lib/periodFeeSlots';
+import { MoPhieu } from '@/components/thu-chi/MoPhieu';
+import { useHopPhieu } from '@/components/thu-chi/useHopPhieu';
 import { uploadReceiptToStorage, validateReceiptFile } from '@/lib/receiptUpload';
 import { FEE_CATEGORIES, FEE_GROUPS, feeCategoryOf, normalizeFeeCategoryKey, gridKeysFor, type FeeCategory, LEDGER_FAMILIES } from '@/lib/feeCategories';
 import { FeeIcon } from './feeIcons';
 import { UtilityBookMenu } from './UtilityBookMenu';
-import { UtilityCancelModal } from './UtilityCancelModal';
+import { NutPhieuPhi } from './NutPhieuPhi';
 import { UtilityReceiptThumb } from './UtilityReceiptThumb';
 import { PeriodFeeSharedModals } from './PeriodFeeSharedModals';
 import { UtilityEnContent } from './UtilityEnContent';
@@ -123,6 +127,10 @@ export function PeriodFeePanel({ billingMonth, onBillingMonthChange, onClose, ca
   // chính đặc quyền của mình.
   const S = usePeriodFeeState(period, gridCat, buildings, feeStatus.statusOf, feeAccounts.accountOf, { canForce: canForceFee, enabled: !isHopDong });
 
+  // Chi / Hoàn tác / Huỷ mọi phiếu trên bảng này: hộp chung của trang Thu chi.
+  const hop = useHopPhieu();
+  const nutBaoTri = useThuChiNut(isBatch ? (maintenance.data ?? []).map((r) => r.voucherId) : []);
+
   // ── Helper: tòa hiển thị cho 1 hạng mục (thang máy = cờ ∪ tòa có phiếu kỳ này) ──
   const visibleIdsFor = (c: FeeCategory): string[] => {
     if (!c.elevatorGated) return buildingIds;
@@ -181,9 +189,7 @@ export function PeriodFeePanel({ billingMonth, onBillingMonthChange, onClose, ca
           }
         }
       } else if (c.family === 'MAINTENANCE_BATCH') {
-        // Slice −1 A3a: reader nay trả CẢ phiếu CHỜ DUYỆT. Chúng là "đã có phiếu"
-        // nhưng KHÔNG phải "đã chi" — cộng vào rowPaidSum là đếm tiền chưa duyệt
-        // như đã tiêu.
+        // Phiếu Chưa chi đã có phiếu nhưng tiền chưa ra: không cộng vào phần đã chi.
         const lines = maintenance.data ?? [];
         total = lines.length;
         paidN = lines.filter((l) => !l.pending).length;
@@ -204,7 +210,7 @@ export function PeriodFeePanel({ billingMonth, onBillingMonthChange, onClose, ca
   }, [buildingIds, feeStatus.byKey, maintenance.data, elevatorIds, buildings, visibleCats]);
 
   const pickCategory = (k: string) => { setCategory(k); setMenuOpen(false); setBldFilter('all'); setOnlyDue(false); setGridTab('pay'); setNaOpen(false); setExpectedEdit(null); };
-  const headerCat = (isOverview ? undefined : cat) ?? { label: 'Tổng quan kỳ', sub: 'Còn thiếu phiếu · khớp Báo cáo Lợi Nhuận', icon: 'overview', accent: '#514c42' } as any;
+  const headerCat = (isOverview ? undefined : cat) ?? { label: 'Tổng quan kỳ', sub: 'Khoản chưa đóng trong kỳ', icon: 'overview', accent: '#514c42' } as any;
 
   // ── GRID (tính thẳng mỗi render — rẻ, tránh memo dep theo array identity) ──
   const gridVisible = isGrid ? visibleIdsFor(cat!) : [];
@@ -240,7 +246,7 @@ export function PeriodFeePanel({ billingMonth, onBillingMonthChange, onClose, ca
         let g = map.get(v.date);
         if (!g) { g = { date: v.date, sum: 0, rows: [] }; map.set(v.date, g); }
         g.rows.push({ v, bld: b.name });
-        if (v.status === 'APPROVED') g.sum += v.amount;
+        if (v.trangThai !== 'CHUA_CHI') g.sum += v.amount;
       }
     }
     return [...map.values()].sort((a, b) => (a.date < b.date ? 1 : -1));
@@ -279,7 +285,6 @@ export function PeriodFeePanel({ billingMonth, onBillingMonthChange, onClose, ca
     const book = batchBook ?? S.defaultBookId;
     if (batchLocked) return;
     const errors:Record<string,string>={};
-    if (!book) errors.batchBook='Chọn sổ quỹ ghi chi';
     if (!batchDate) errors.batchDate='Chọn ngày phiếu';
     if (!batchLines.length) errors.batchLines='Thêm ít nhất một dòng bảo trì';
     batchLines.forEach((line,i)=>{
@@ -287,15 +292,15 @@ export function PeriodFeePanel({ billingMonth, onBillingMonthChange, onClose, ca
       if(!Number.isFinite(line.amount)||line.amount<=0)errors[`batchLines.${i}.amount`]='Nhập số tiền lớn hơn 0 cho dòng này';
     });
     setBatchErrors(errors);setBatchError(null);
-    if(Object.keys(errors).length){void focusFirstError(errors,{root:batchRoot.current,order:['batchDate','batchBook','batchLines']});return;}
+    if(Object.keys(errors).length){void focusFirstError(errors,{root:batchRoot.current,order:['batchDate','batchLines']});return;}
 
     try {
       const result=await createBatch.mutateAsync({
-        payerName: payer, voucherDate: batchDate, accountId: book!,
+        payerName: payer, voucherDate: batchDate, accountId: book ?? '',
         lines: batchLines,
         attachments: batchAtts,
       });
-      toast.success(`Đã tạo đợt bảo trì gồm ${result.voucherCount} phiếu. Xem trạng thái duyệt và thu/chi của từng phiếu.`);
+      toast.success(`Đã lưu đợt bảo trì gồm ${result.voucherCount} phiếu. Phiếu thiếu ảnh hoặc sổ nằm ở Chưa chi.`);
       setCreateOpen(false); setBatchLines([]); setPayer(''); setBatchAtts([]);
     } catch (ex) {
       const message=voucherFailureMessage(ex,'tạo đợt bảo trì');setBatchError(message);toast.error(message);
@@ -305,6 +310,16 @@ export function PeriodFeePanel({ billingMonth, onBillingMonthChange, onClose, ca
   };
 
   const mText = (m: 'ml' | 'mg') => (m === 'ml' ? 'Máy lạnh' : 'Máy giặt');
+
+  /** Sửa + Chi / Hoàn tác / Huỷ của phiếu duy nhất trong ô; nhiều phiếu thì mở danh sách phiếu. */
+  const renderVoucherActs = (bId: string, vouchers: PeriodFeeVoucher[], v: PeriodFeeVoucher | null) => (v ? (
+    <>
+      <button type="button" className={'ptt-edit-btn' + (v.isAuto ? ' auto' : '')} title="Sửa phiếu" onClick={() => S.openEdit(bId, v)}><Edit3 /></button>
+      <NutPhieuPhi voucherId={v.id} trangThai={v.trangThai} hoi={S.nut} hop={hop} />
+    </>
+  ) : (
+    <button type="button" className="ptt-edit-btn" title={`${vouchers.length} phiếu trong kỳ`} onClick={() => setVlistFor(bId)}><ListChecks /></button>
+  ));
 
   // ── Render 1 dòng GRID ──
   const renderGridRow = (b: { id: string; name: string }) => {
@@ -316,9 +331,10 @@ export function PeriodFeePanel({ billingMonth, onBillingMonthChange, onClose, ca
     const justPaid = !paid && !hasDraft ? S.justPaidOf(b.id) : undefined;
     if (onlyDue && paid) return null;
     const vouchers = S.vouchersOf(b.id);
-    const draftVoucher = vouchers.find((v) => v.status === 'UNAPPROVED');
-    const paidVouchers = vouchers.filter((v) => v.status === 'APPROVED');
-    const single = paidVouchers.length === 1 ? paidVouchers[0] : null;
+    // Ô có đúng một phiếu thì bấm ngay trên dòng; nhiều phiếu thì mở danh sách phiếu.
+    const duyNhat = vouchers.length === 1 ? vouchers[0] : null;
+    const paidVoucher = vouchers.find((v) => v.trangThai !== 'CHUA_CHI');
+    const book = S.bookSel[b.id] ?? S.defaultBookFor(b.id);
     const n = S.nOf(b.id);
     const amount = S.amountOf(b.id);
     const paying = S.payingKey === b.id;
@@ -327,9 +343,9 @@ export function PeriodFeePanel({ billingMonth, onBillingMonthChange, onClose, ca
     const isEditingExp = expectedEdit?.bId === b.id;
 
     // Rê chuột vào dòng + Ctrl+V = đính ảnh: chưa có phiếu → ảnh chờ đóng;
-    // đã có phiếu → append thẳng vào phiếu (như nút camera nhanh). Dòng phiếu
-    // NHÁP không có ô đính ảnh nên cũng không nhận dán.
-    const pasteVoucher = paid ? (single ?? paidVouchers[0])?.id ?? null : null;
+    // đã chi → thêm thẳng vào phiếu (như nút camera nhanh). Phiếu Chưa chi thì
+    // đính ảnh trong hộp Chi, nên dòng không nhận dán.
+    const pasteVoucher = paid ? paidVoucher?.id ?? null : null;
     const canPaste = paid ? !!pasteVoucher : !hasDraft && !justPaid;
     return (
       <tr key={b.id} {...(canPaste ? S.rowPasteProps(b.id, pasteVoucher) : {})}>
@@ -346,7 +362,7 @@ export function PeriodFeePanel({ billingMonth, onBillingMonthChange, onClose, ca
           {paid ? (
             <span className={'ud-bookchip' + (st!.accountIsEmpty ? ' empty' : '')}><BookIcon size={14} />{st!.accountName || 'chưa có sổ'}</span>
           ) : hasDraft ? (
-            <span className="ud-bookchip empty"><BookIcon size={14} />chưa có sổ</span>
+            <span className="ud-bookchip empty"><BookIcon size={14} />{duyNhat?.accountName || 'chưa có sổ'}</span>
           ) : (
             <UtilityBookMenu accounts={S.myBooks} valueId={S.bookSel[b.id] ?? null} defaultId={S.defaultBookFor(b.id)} onPick={(id) => S.setBook(b.id, id)} disabled={!canRecordPayment} />
           )}
@@ -369,13 +385,13 @@ export function PeriodFeePanel({ billingMonth, onBillingMonthChange, onClose, ca
         <td className="num">
           {paid ? (
             <div className="ud-paidamt">
-              <span className="ud-paidamt-a">{fmtFull(st!.paidAmount)}</span>
-              <span className="ud-paidamt-m">{fmtDate(st!.coveredStart)}{hasDraft ? ` · +${fmtFull(st!.draftAmount)} chờ duyệt` : ''}</span>
+              {duyNhat ? <MoPhieu voucherId={duyNhat.id} className="ud-paidamt-a ptt-mophieu">{fmtFull(st!.paidAmount)}</MoPhieu> : <span className="ud-paidamt-a">{fmtFull(st!.paidAmount)}</span>}
+              <span className="ud-paidamt-m">{fmtDate(st!.coveredStart)}{hasDraft ? ` · +${fmtFull(st!.draftAmount)} chưa chi` : ''}</span>
             </div>
           ) : hasDraft ? (
             <div className="ud-paidamt">
-              <span className="ud-paidamt-a draft">{fmtFull(st!.draftAmount)}</span>
-              <span className="ud-paidamt-m">đã tạo, chờ duyệt · chờ thanh toán</span>
+              {duyNhat ? <MoPhieu voucherId={duyNhat.id} className="ud-paidamt-a draft ptt-mophieu">{fmtFull(st!.draftAmount)}</MoPhieu> : <span className="ud-paidamt-a draft">{fmtFull(st!.draftAmount)}</span>}
+              <span className="ud-paidamt-m">đã lập phiếu{duyNhat ? ` ${fmtDate(duyNhat.date)}` : ` · ${vouchers.length} phiếu`}</span>
             </div>
           ) : justPaid ? (
             <div className="ud-paidamt">
@@ -397,36 +413,27 @@ export function PeriodFeePanel({ billingMonth, onBillingMonthChange, onClose, ca
                 value={formatVN(amount)} onChange={(e) => S.setAmount(b.id, parseVN(e.target.value))} /><span id={`${`fee_amount_${b.id}`}-error`} role={S.amountErrors?.[b.id]?"alert":undefined} className="text-xs text-destructive">{S.amountErrors?.[b.id]}</span></>
               <button type="button" className="ptt-exppencil" title={def ? `Sửa dự kiến (${formatVN(def)}/kỳ)` : 'Đặt số tiền dự kiến'} onClick={() => setExpectedEdit({ bId: b.id, value: def ?? 0 })}><Pencil /></button>
               {cat!.multiPeriod && n > 1 && amount > 0 && <span className="ptt-total">≈ <b>{fmtFull(Math.round(amount / n))}</b>/kỳ</span>}
+              {amount > 0 && nhacChuaChi(!!S.attach[b.id], !!book) && <span className="ptt-nhac">{nhacChuaChi(!!S.attach[b.id], !!book)}</span>}
             </span>
           )}
         </td>
         <td className="act">
           {paid ? (
             <span className="ud-acts">
-              {(single ?? paidVouchers[0])?.isAuto && <span className="ptt-auto">TỰ ĐỘNG</span>}
-              <UtilityReceiptThumb attachments={(single ?? paidVouchers[0])?.attachments ?? []} onView={onView} size="md" />
+              {paidVoucher?.isAuto && <span className="ptt-auto">TỰ ĐỘNG</span>}
+              <UtilityReceiptThumb attachments={paidVoucher?.attachments ?? []} onView={onView} size="md" />
               <button type="button" className="ptt-quickcam" title="Đính nhanh ảnh phiếu"
-                disabled={!canRecordPayment || S.uploadingKey === `__quick__${b.id}`}
-                onClick={() => S.onQuickAttachClick(b.id, (single ?? paidVouchers[0]).id)}>
+                disabled={!canRecordPayment || !paidVoucher || S.uploadingKey === `__quick__${b.id}`}
+                onClick={() => paidVoucher && S.onQuickAttachClick(b.id, paidVoucher.id)}>
                 {S.uploadingKey === `__quick__${b.id}` ? <span className="ub-spin dark" /> : <Camera />}
               </button>
-              {vouchers.length > 1 ? (
-                <button type="button" className="ptt-edit-btn" title={`${vouchers.length} phiếu trong kỳ`} onClick={() => setVlistFor(b.id)}><ListChecks /></button>
-              ) : (
-                <>
-                  <button type="button" className={'ptt-edit-btn' + (single?.isAuto ? ' auto' : '')} title="Sửa phiếu" onClick={() => S.openEdit(b.id, single ?? undefined)}><Edit3 /></button>
-                  {single?.cancellable && <button type="button" className="ud-cancel" title="Hủy phiếu" disabled={!canRecordPayment} onClick={() => S.requestCancel(b.id, single)}><X /></button>}
-                </>
-              )}
+              {renderVoucherActs(b.id, vouchers, duyNhat)}
             </span>
-          ) : hasDraft && draftVoucher ? (
+          ) : hasDraft ? (
             <span className="ud-acts">
-              {draftVoucher.isAuto && <span className="ptt-auto">TỰ ĐỘNG</span>}
-              <span className="ptt-badge-draft">CHỜ DUYỆT</span>
-              <button type="button" className="ptt-paydraft" disabled={!canRecordPayment} onClick={() => S.openPayDraft(b.id, draftVoucher)}>
-                <HandCoins />Thanh toán
-              </button>
-              {vouchers.length > 1 && <button type="button" className="ptt-edit-btn" title={`${vouchers.length} phiếu`} onClick={() => setVlistFor(b.id)}><ListChecks /></button>}
+              {duyNhat?.isAuto && <span className="ptt-auto">TỰ ĐỘNG</span>}
+              <span className="ptt-badge-draft">Chưa chi</span>
+              {renderVoucherActs(b.id, vouchers, duyNhat)}
             </span>
           ) : justPaid ? (
             <span className="ud-acts">
@@ -458,13 +465,13 @@ export function PeriodFeePanel({ billingMonth, onBillingMonthChange, onClose, ca
         <div className="ptt-titlewrap">
           <button type="button" className="ptt-trigger" onClick={() => setMenuOpen((v) => !v)}>
             <span className="ptt-title">{isOverview ? 'Tổng quan kỳ' : cat!.label}<ChevronDown /></span>
-            <span className="ptt-sub">Kỳ {fmtBillingMonth(period)} · {isOverview ? 'Còn thiếu phiếu · khớp Báo cáo Lợi Nhuận' : cat!.sub}</span>
+            <span className="ptt-sub">Kỳ {fmtBillingMonth(period)} · {isOverview ? headerCat.sub : cat!.sub}</span>
           </button>
           {menuOpen && (
             <div className="ptt-menu">
               <button type="button" className={'ptt-menu-item ov' + (isOverview ? ' on' : '')} onClick={() => pickCategory('overview')}>
                 <span className="ptt-menu-ic ov"><FeeIcon name="overview" style={{ width: 15, height: 15 }} /></span>
-                <span className="ptt-menu-txt"><span className="ptt-menu-lbl">Tổng quan kỳ</span><span className="ptt-menu-hint">Còn thiếu phiếu · khớp Báo cáo Lợi Nhuận</span></span>
+                <span className="ptt-menu-txt"><span className="ptt-menu-lbl">Tổng quan kỳ</span><span className="ptt-menu-hint">Khoản chưa đóng trong kỳ</span></span>
                 {overview.dueCount > 0 && <span className="ptt-badge">{overview.dueCount}</span>}
                 {isOverview && <Check className="ptt-menu-check" />}
               </button>
@@ -499,29 +506,28 @@ export function PeriodFeePanel({ billingMonth, onBillingMonthChange, onClose, ca
         <div className="ptt-scroll">
           <div className="ptt-ov-stats">
             <div className="ptt-ov-card red">
-              <div className="ptt-ov-lbl">Còn thiếu phiếu kỳ này</div>
+              <div className="ptt-ov-lbl">Chưa đóng kỳ này</div>
               <div className="ptt-ov-big">{overview.dueCount} khoản</div>
-              <div className="ptt-ov-sub">trên {overview.slots} khoản · {overview.dueBldCount} tòa{overview.draftCount > 0 ? ` · ${overview.draftCount} chờ duyệt chờ TT` : ''}</div>
+              <div className="ptt-ov-sub">trên {overview.slots} khoản · {overview.dueBldCount} tòa{overview.draftCount > 0 ? ` · ${overview.draftCount} phiếu chưa chi` : ''}</div>
             </div>
             <div className="ptt-ov-card amber">
               <div className="ptt-ov-lbl">Dự kiến còn phải chi</div>
               <div className="ptt-ov-big">{fmtFull(overview.dueSum)}</div>
-              <div className="ptt-ov-sub">theo dự kiến từng hạng mục + phiếu chờ duyệt</div>
+              <div className="ptt-ov-sub">theo dự kiến từng hạng mục và phiếu chưa chi</div>
             </div>
             <div className="ptt-ov-card green">
               <div className="ptt-ov-lbl">Đã chi trong kỳ</div>
               <div className="ptt-ov-big">{fmtFull(overview.paidSum)}</div>
-              <div className="ptt-ov-sub">{overview.paidCount} khoản đã có phiếu duyệt</div>
+              <div className="ptt-ov-sub">{overview.paidCount} khoản đã chi</div>
             </div>
           </div>
 
           <div className="ptt-ov-tablecard">
             <div className="ptt-ov-tablehead">
-              <span className="ptt-ov-th-title">Còn thiếu theo hạng mục</span>
-              <span className="ptt-ov-th-hint">khớp cột "Khoản chi (chưa có phiếu)" của Báo cáo Lợi Nhuận</span>
+              <span className="ptt-ov-th-title">Chưa đóng theo hạng mục</span>
             </div>
             <table className="ptt-ov-table">
-              <thead><tr><th>Hạng mục</th><th className="ctr">Tiến độ</th><th>Tòa chưa có phiếu</th><th className="num">Dự kiến còn lại</th><th className="ctr">Thao tác</th></tr></thead>
+              <thead><tr><th>Hạng mục</th><th className="ctr">Tiến độ</th><th>Tòa chưa đóng</th><th className="num">Dự kiến còn lại</th><th className="ctr">Thao tác</th></tr></thead>
               <tbody>
                 {overview.rows.map((r) => (
                   <tr key={r.cat.key}>
@@ -530,12 +536,12 @@ export function PeriodFeePanel({ billingMonth, onBillingMonthChange, onClose, ca
                         <span className="ptt-ov-hm-ic" style={{ background: r.cat.accent + '18', color: r.cat.accent }}><FeeIcon name={r.cat.icon} style={{ width: 15, height: 15 }} /></span>
                         <span className="ptt-ov-hm-lbl">{r.cat.label}</span>
                         {r.cat.restricted && <span className="ptt-tag-restricted">hạn chế</span>}
-                        {r.draftN > 0 && <span className="ptt-badge-draft">{r.draftN} chờ duyệt</span>}
+                        {r.draftN > 0 && <span className="ptt-badge-draft">{r.draftN} chưa chi</span>}
                       </span>
                     </td>
                     <td className="ctr"><span className="ptt-prog"><span className="ptt-prog-bar"><span className="ptt-prog-fill" style={{ width: r.pct + '%' }} /></span><span className="ptt-prog-t">{r.paidN}/{r.total}</span></span></td>
                     <td>
-                      {r.allPaid ? <span className="ptt-ov-done">Đã đủ phiếu</span> : r.empty ? <span className="ptt-ov-none">—</span> : (
+                      {r.allPaid ? <span className="ptt-ov-done">Đã đóng đủ</span> : r.empty ? <span className="ptt-ov-none">—</span> : (
                         <span className="ptt-ov-chips">{r.dueList.map((n) => <span key={n} className="ptt-chip due">{n}</span>)}</span>
                       )}
                     </td>
@@ -567,7 +573,7 @@ export function PeriodFeePanel({ billingMonth, onBillingMonthChange, onClose, ca
             <span className="ptt-gridstat-ic" style={{ background: cat!.accent + '18', color: cat!.accent }}><FeeIcon name={cat!.icon} style={{ width: 18, height: 18 }} /></span>
             <div className="ptt-gridstat-h">
               <div className="ptt-gridstat-title">{cat!.label} · kỳ {fmtBillingMonth(period)}</div>
-              <div className="ptt-gridstat-sub">{gridStat.paidN}/{gridStat.total} tòa đã có phiếu{gridStat.draft > 0 ? ` · chờ duyệt ${fmtFull(gridStat.draft)}` : ''}</div>
+              <div className="ptt-gridstat-sub">{gridStat.paidN}/{gridStat.total} tòa đã chi{gridStat.draft > 0 ? ` · chưa chi ${fmtFull(gridStat.draft)}` : ''}</div>
             </div>
             <div className="ptt-gridstat-amt"><div className="ptt-gridstat-num">{fmtFull(gridStat.sum)}</div><div className="ptt-gridstat-lbl">đã chi kỳ này</div></div>
             {gridStat.dueList.length > 0 && (
@@ -648,7 +654,7 @@ export function PeriodFeePanel({ billingMonth, onBillingMonthChange, onClose, ca
                       <div className="ud-rday-head">
                         <span className="ud-rday-d">{fmtDate(d.date)}</span>
                         <span className="ud-rday-c">{d.rows.length} phiếu</span>
-                        <span className="ud-rday-lbl">Đã duyệt trong ngày</span>
+                        <span className="ud-rday-lbl">Đã chi trong ngày</span>
                         <span className="ud-rday-s">{fmtFull(d.sum)}</span>
                       </div>
                       <table className="ud-rtable">
@@ -657,11 +663,11 @@ export function PeriodFeePanel({ billingMonth, onBillingMonthChange, onClose, ca
                           {d.rows.map(({ v, bld }) => (
                             <tr key={v.id}>
                               <td className="ud-mono">{bld}</td>
-                              <td>{v.status === 'UNAPPROVED' ? <span className="ptt-badge-draft">CHỜ DUYỆT</span> : v.isAuto ? <span className="ptt-auto">TỰ ĐỘNG</span> : <span className="ptt-comm-paid sm">Đã duyệt</span>}</td>
+                              <td>{v.trangThai === 'CHUA_CHI' ? <span className="ptt-badge-draft">Chưa chi</span> : v.isAuto ? <span className="ptt-auto">TỰ ĐỘNG</span> : <span className="ptt-comm-paid sm">Đã chi</span>}</td>
                               <td>{v.creatorName || '—'}</td>
                               <td><span className="ud-bookchip"><BookIcon size={14} />{v.accountName ?? '—'}</span></td>
                               <td className="ctr"><UtilityReceiptThumb attachments={v.attachments} onView={onView} size="md" /></td>
-                              <td className="num ud-mono">{fmtFull(v.amount)}</td>
+                              <td className="num ud-mono"><MoPhieu voucherId={v.id} className="ptt-mophieu">{fmtFull(v.amount)}</MoPhieu></td>
                             </tr>
                           ))}
                         </tbody>
@@ -701,7 +707,7 @@ export function PeriodFeePanel({ billingMonth, onBillingMonthChange, onClose, ca
               <div className="ptt-batch-formrow">
                 <label className="ptt-field grow"><span className="ptt-field-lbl">Nhà cung cấp</span><input className="ptt-field-in" value={payer} placeholder="Tên NCC" onChange={(e) => setPayer(e.target.value)} /></label>
                 <label className="ptt-field"><span className="ptt-field-lbl">Ngày phiếu</span><input type="date" name="batchDate" aria-invalid={!!batchErrors.batchDate} aria-describedby="batchDate-error" className="ptt-field-in aria-[invalid=true]:border-destructive" value={batchDate} onChange={(e) => setBatchDate(e.target.value)} /></label>
-                <label className="ptt-field"><span className="ptt-field-lbl">Sổ quỹ ghi chi</span><span data-field-name="batchBook" tabIndex={-1} aria-invalid={!!batchErrors.batchBook} className={batchErrors.batchBook?"rounded border border-destructive":""}><UtilityBookMenu accounts={S.myBooks} valueId={batchBook} defaultId={S.defaultBookId} onPick={setBatchBook} /></span></label>
+                <label className="ptt-field"><span className="ptt-field-lbl">Sổ quỹ ghi chi</span><UtilityBookMenu accounts={S.myBooks} valueId={batchBook} defaultId={S.defaultBookId} onPick={setBatchBook} /></label>
               </div>
               <div className="ptt-batch-lines">
                 {batchLines.map((ln, i) => (
@@ -722,6 +728,7 @@ export function PeriodFeePanel({ billingMonth, onBillingMonthChange, onClose, ca
                   {batchUploading ? <span className="ub-spin dark" /> : <Camera />}
                   {batchAtts.length > 0 ? `Đã có ${batchAtts.length} ảnh phiếu tổng` : 'Đính ảnh phiếu tổng NCC'}
                 </button>
+                {nhacChuaChi(batchAtts.length > 0, !!(batchBook ?? S.defaultBookId)) && <span className="ptt-nhac">{nhacChuaChi(batchAtts.length > 0, !!(batchBook ?? S.defaultBookId))}</span>}
               </div>
               <div className="ptt-batch-foot">
                 <span className="ptt-batch-totallbl">Tổng phiếu</span>
@@ -741,22 +748,23 @@ export function PeriodFeePanel({ billingMonth, onBillingMonthChange, onClose, ca
                       <span className="ptt-batch-gic"><FeeIcon name="wrench" style={{ width: 16, height: 16 }} /></span>
                       <div className="ptt-batch-gh"><div className="ptt-batch-gtitle">{bt.payerName ?? 'Phiếu tổng'}</div><div className="ptt-batch-gmeta">Phiếu tổng · {bt.lines.length} tòa</div></div>
                       {bt.hasReceipt && <span className="ptt-batch-gtag">Có ảnh phiếu</span>}
-                      {/* Tiền chờ duyệt hiện RIÊNG, không gộp vào tổng đã chi (A3a). */}
-                      {bt.pendingTotal > 0 && <span className="ptt-badge-draft">chờ duyệt {fmtFull(bt.pendingTotal)}</span>}
+                      {/* Tiền chưa chi hiện RIÊNG, không gộp vào tổng đã chi. */}
+                      {bt.pendingTotal > 0 && <span className="ptt-badge-draft">Chưa chi {fmtFull(bt.pendingTotal)}</span>}
                       <span className="ptt-batch-gtotal">{fmtFull(bt.total)}</span>
                     </div>
                     <table className="ud-table">
-                      <thead><tr><th>Tòa (phiếu con)</th><th>Loại máy</th><th>Sổ quỹ</th><th className="num">Số tiền</th></tr></thead>
+                      <thead><tr><th>Tòa (phiếu con)</th><th>Loại máy</th><th>Sổ quỹ</th><th className="num">Số tiền</th><th className="act">Thao tác</th></tr></thead>
                       <tbody>
                         {bt.lines.map((ln) => (
                           <tr key={ln.voucherId}>
                             <td className="ud-td-bld"><span className="ud-bldcode">{ln.buildingName}</span></td>
                             <td>
                               <span className={'ptt-mchip ' + ln.subtype}>{mText(ln.subtype)}</span>
-                              {ln.pending && <span className="ptt-badge-draft">CHỜ DUYỆT</span>}
+                              {ln.pending && <span className="ptt-badge-draft">Chưa chi</span>}
                             </td>
                             <td><span className="ud-bookchip"><BookIcon size={14} />{ln.accountName ?? '—'}</span></td>
-                            <td className="num ud-mono">{fmtFull(ln.amount)}</td>
+                            <td className="num ud-mono"><MoPhieu voucherId={ln.voucherId} className="ptt-mophieu">{fmtFull(ln.amount)}</MoPhieu></td>
+                            <td className="act"><NutPhieuPhi voucherId={ln.voucherId} trangThai={ln.pending ? 'CHUA_CHI' : 'DA_CHI'} hoi={nutBaoTri} hop={hop} /></td>
                           </tr>
                         ))}
                       </tbody>
@@ -771,9 +779,10 @@ export function PeriodFeePanel({ billingMonth, onBillingMonthChange, onClose, ca
                       <div className="ptt-batch-sorow" key={r.voucherId}>
                         <span className="ud-bldcode">{r.buildingName}</span>
                         <span className={'ptt-mchip ' + r.subtype}>{mText(r.subtype)}</span>
-                        {r.pending && <span className="ptt-badge-draft">CHỜ DUYỆT</span>}
+                        {r.pending && <span className="ptt-badge-draft">Chưa chi</span>}
                         <span className="ptt-batch-someta">{fmtDate(r.voucherDate)} · {r.accountName ?? '—'}</span>
-                        <span className="ptt-batch-soamt ud-mono">{fmtFull(r.amount)}</span>
+                        <MoPhieu voucherId={r.voucherId} className="ptt-batch-soamt ud-mono ptt-mophieu">{fmtFull(r.amount)}</MoPhieu>
+                        <NutPhieuPhi voucherId={r.voucherId} trangThai={r.pending ? 'CHUA_CHI' : 'DA_CHI'} hoi={nutBaoTri} hop={hop} />
                       </div>
                     ))}
                   </div>
@@ -789,15 +798,15 @@ export function PeriodFeePanel({ billingMonth, onBillingMonthChange, onClose, ca
       )}
 
       {/* ===== Modals ===== */}
-      {/* 31/08 (P3-02): 4 modal wiring trùng với Sheet gom về PeriodFeeSharedModals
+      {/* 31/08 (P3-02): modal wiring trùng với Sheet gom về PeriodFeeSharedModals
           — instance CỦA RIÊNG bề mặt này (modal local là chủ ý, xem comment hook). */}
       <PeriodFeeSharedModals
-        S={S} isAdmin={isAdmin} canRecordPayment={canRecordPayment}
+        S={S} hop={hop} isAdmin={isAdmin}
         cat={cat} buildings={buildings}
         vlistFor={vlistFor} setVlistFor={setVlistFor}
         onView={onView}
       />
-      <UtilityCancelModal target={S.cancelTarget} busy={S.cancelling} onClose={S.closeCancel} onConfirm={S.confirmCancel} />
+      {hop.hop}
       <AttachmentLightbox attachments={viewer.attachments} index={viewer.index} onIndexChange={(i) => setViewer((v) => ({ ...v, index: i }))} />
     </div>
   );

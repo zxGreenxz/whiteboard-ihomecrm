@@ -1,12 +1,12 @@
 // @vitest-environment jsdom
-// "Chủ Duyệt và Chi luôn" (chủ chốt 19/11/2026): hộp chốt chi lợi nhuận cổ đông + hộp chi lương điều hành — MỘT màn,
-// khối "Duyệt và Chi" bên dưới, ô ảnh chứng từ như hộp Duyệt và Chi của Thu chi. Chạy hook THẬT (useOwnerPayoutPosting,
-// useDeferredPostingEvidence); chỉ giả ở tầng lệnh: lệnh lập phiếu (W2 / E11), đọc lại phiếu, tải / gắn ảnh, duyệt,
-// duyệt-và-chi. Kiểm: thứ tự lập → đọc lại → gắn ảnh → Duyệt và Chi đúng phiếu; không giữ sổ ⇒ chỉ duyệt; thiếu ảnh ⇒ không
-// lập; bước sau lỗi ⇒ "Làm tiếp" không lập lại; không ra tiền ⇒ không duyệt; đường lùi kho chứng từ. Dữ liệu GIẢ.
+// Hộp chốt chi lợi nhuận cổ đông + hộp chi lương điều hành: MỘT nút lập phiếu rồi chi luôn, ô ảnh chứng từ như hộp Chi của
+// trang Thu chi. Chạy hook THẬT (useOwnerPayoutPosting, useDeferredPostingEvidence); chỉ giả ở tầng lệnh: lệnh lập phiếu (W2 / E11), đọc lại
+// phiếu, tải / gắn ảnh, cửa Chi chung. Kiểm: thứ tự lập → đọc lại → gắn ảnh → Chi đúng phiếu; không giữ sổ ⇒ chỉ lập phiếu; thiếu ảnh ⇒ không
+// lập; chi hỏng ⇒ «Chi phiếu này» không lập lại; không ra tiền ⇒ không chi; đường lùi kho chứng từ. Dữ liệu GIẢ.
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactElement } from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const URL_ANH = 'https://demo.supabase.co/storage/v1/object/public/income-expense-attachments/u-1/1-a-chung-tu.png';
@@ -18,8 +18,7 @@ const m = vi.hoisted(() => {
     settle: vi.fn(),
     managerCreate: vi.fn(),
     loadDetails: vi.fn(),
-    approveAndPost: vi.fn(),
-    approve: vi.fn(),
+    chi: vi.fn(),
     upload: vi.fn(),
     commit: vi.fn(),
     discard: vi.fn(),
@@ -56,12 +55,15 @@ vi.mock('@/hooks/useAccounts', () => ({
     { id: 'a2', name: 'Quỹ người giữ', code: 'Q2', is_virtual: false, organization_id: 'org-a' },
   ]),
 }));
-// Tầng lệnh của màn Chờ duyệt / hộp Thu-Chi — giả, ghi THỨ TỰ gọi.
+// Tầng lệnh của hộp Chi: giả, ghi THỨ TỰ gọi.
+vi.mock('@/hooks/thu-chi/useThuChiChi', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/hooks/thu-chi/useThuChiChi')>(),
+  useThuChiChi: (options: unknown) => ({ mutateAsync: (input: unknown) => { m.calls.push('chi'); return m.chi(input, options); }, isPending: false }),
+}));
+vi.mock('@/hooks/thu-chi/lamMoi', () => ({ useInvalidateMoney: () => m.invalidateMoney }));
+vi.mock('@/hooks/thu-chi/useThuChiNut', () => ({ useThuChiNut: () => ({ data: {}, isError: false, isFetching: false, refetch: vi.fn() }) }));
 vi.mock('@/hooks/income-expenses/financeV2Mutations', () => ({
   useCustodianCashbooksV2: () => ({ data: m.books, isError: false, refetch: m.refetchBooks }),
-  useApproveAndPostIncomeExpenseV2: () => ({ mutateAsync: (input: unknown) => { m.calls.push('approveAndPost'); return m.approveAndPost(input); }, isPending: false }),
-  useApproveIncomeExpenseV2: () => ({ mutateAsync: (args: unknown) => { m.calls.push('approve'); return m.approve(args); }, isPending: false }),
-  useInvalidateMoney: () => m.invalidateMoney,
   usePostingAttachmentDraft: () => m.draft,
   uploadFinanceEvidence: (...a: unknown[]) => { m.calls.push('uploadEvidence'); return m.uploadEvidence(...a); },
   adoptVoucherAttachmentsAsEvidence: (...a: unknown[]) => m.adopt(...a),
@@ -74,7 +76,6 @@ vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: m.
 vi.mock('@/hooks/profit-ledger/useProfitLedgerMutations', () => ({
   useSettleShareholderProfit: () => ({ mutateAsync: (input: unknown) => { m.calls.push('settle'); return m.settle(input); }, isPending: false }),
   useVoidProfitSettlement: () => ({ mutateAsync: vi.fn(), isPending: false }),
-  useCancelProfitLedgerPayout: () => ({ mutateAsync: vi.fn(), isPending: false }),
   invalidateProfitLedgerQueries: (...a: unknown[]) => m.invalidateLedger(...a),
 }));
 vi.mock('@/hooks/useIncomeExpenses', () => ({
@@ -132,12 +133,12 @@ const ANH = new File([new Uint8Array([137, 80, 78, 71])], 'chung-tu.png', { type
 
 function renderWith(ui: ReactElement) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+  return render(<MemoryRouter><QueryClientProvider client={client}>{ui}</QueryClientProvider></MemoryRouter>);
 }
 const settleDialog = () => renderWith(<ProfitDistributeDialog open onOpenChange={onOpenChange} organizationId="org-a" ledgerRows={LEDGER_ROWS} defaultShareholderId="s" />);
 const managerDialog = () => renderWith(<ManagerSalaryPayoutDialog open onOpenChange={onOpenChange} organizationId="org-a" ledger={MANAGER_LEDGER} defaultManagerId="m1" />);
 
-/** Chọn / dán một ảnh vào ô chứng từ của khối "Duyệt và Chi"; chờ ảnh nằm trong kho (chưa gắn phiếu). */
+/** Chọn / dán một ảnh vào ô chứng từ của khối «Chi»; chờ ảnh nằm trong kho (chưa gắn phiếu). */
 async function addImage() {
   const block = await screen.findByTestId('owner-payout-evidence');
   const input = block.querySelector('input[type="file"]') as HTMLInputElement;
@@ -158,8 +159,7 @@ beforeEach(() => {
   m.loadDetails.mockReset().mockImplementation(async (org: string, ids: string[]) => [{
     id: ids[0], organization_id: org, approval_status: 'UNAPPROVED', posting_status: 'UNPOSTED', approval_version: 3, posting_version: 5, account_id: 'a1',
   }]);
-  m.approveAndPost.mockReset().mockResolvedValue({});
-  m.approve.mockReset().mockResolvedValue({});
+  m.chi.mockReset().mockResolvedValue({ changed: true, warnings: [] });
   m.upload.mockReset().mockImplementation(async (file: File) => ({ url: URL_ANH, size: 4, elapsedMs: 1, attempts: 1, file }));
   m.commit.mockReset().mockResolvedValue({ ok: true, evidenceIds: ['ev-1'], skipped: [], message: null, periodBlocked: false });
   m.discard.mockReset().mockResolvedValue(undefined);
@@ -169,179 +169,195 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
-describe('hộp chốt chi lợi nhuận: một nút lập phiếu rồi Duyệt và Chi', () => {
-  it('giữ sổ + có ảnh ⇒ lập (W2) → đọc lại phiếu → gắn ảnh → Duyệt và Chi ĐÚNG phiếu vừa lập, đúng sổ, đúng phiên bản', async () => {
+describe('hộp chốt chi lợi nhuận: một nút lập phiếu rồi chi luôn', () => {
+  it('giữ sổ + có ảnh ⇒ lập (W2) → đọc lại phiếu → gắn ảnh → Chi ĐÚNG phiếu vừa lập bằng cửa Chi chung, đúng sổ, đúng phiên bản', async () => {
     settleDialog();
     fireEvent.change(field('accountId'), { target: { value: 'a1' } });
     await addImage();
-    fireEvent.click(button('Duyệt và Chi'));
+    fireEvent.click(button('Chi'));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-    expect(m.calls).toEqual(['settle', 'loadDetails', 'commit', 'approveAndPost']);
+    expect(m.calls).toEqual(['settle', 'loadDetails', 'commit', 'chi']);
     expect(m.loadDetails).toHaveBeenCalledWith('org-a', ['v9']);
     expect(m.commit).toHaveBeenCalledWith('v9', { add: [URL_ANH], remove: [] });
     const voucherDate = (m.settle.mock.calls[0]![0] as { voucherDate: string }).voucherDate;
-    expect(m.approveAndPost).toHaveBeenCalledWith(expect.objectContaining({
-      subjectKind: 'VOUCHER', subjectId: 'v9', cashbookId: 'a1', postedOn: voucherDate, evidenceIds: ['ev-1'],
-      expectedExecutionRevision: 0, expectedApprovalVersion: 3, expectedPostingVersion: 5, organizationId: 'org-a',
-    }));
-    expect(m.approve).not.toHaveBeenCalled();
+    // scope 'target': phiếu có thể thuộc công ty khác công ty đang chọn; hộp tự báo kết quả.
+    expect(m.chi).toHaveBeenCalledWith({
+      voucherId: 'v9', cashbookId: 'a1', postedOn: voucherDate, evidenceIds: ['ev-1'],
+      expectedApprovalVersion: 3, expectedPostingVersion: 5, organizationId: 'org-a',
+    }, { scope: 'target', deferFeedback: true });
     // Ảnh đã gắn lên phiếu: không bị xoá như rác khi hộp đóng.
     expect(m.discard).not.toHaveBeenCalledWith([URL_ANH]);
-    expect(vi.mocked(toast.success).mock.calls[0]![0]).toMatch(/thực chi 60\.000.*Phiếu PC2611999 đã duyệt và chi từ sổ Quỹ chủ/);
+    expect(vi.mocked(toast.success).mock.calls[0]![0]).toMatch(/thực chi 60\.000.*Đã chi phiếu PC2611999 từ sổ Quỹ chủ/);
     expect(m.invalidateLedger).toHaveBeenCalled();
+    expect(m.invalidateMoney).toHaveBeenCalled();
   });
 
-  it('giữ sổ mà chưa đính ảnh ⇒ không lập phiếu, báo thiếu chứng từ (như hộp Duyệt và Chi bình thường)', async () => {
+  it('máy chủ kèm cảnh báo ⇒ vẫn là đã chi, nói luôn cảnh báo', async () => {
+    m.chi.mockResolvedValue({ changed: true, warnings: [{ code: 'X', text: 'Vượt mức 5.000.000đ' }] });
+    settleDialog();
+    fireEvent.change(field('accountId'), { target: { value: 'a1' } });
+    await addImage();
+    fireEvent.click(button('Chi'));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    const [cau, them] = vi.mocked(toast.warning).mock.calls[0]!;
+    expect(cau).toMatch(/Đã chi phiếu PC2611999/);
+    expect(them).toMatchObject({ description: expect.stringMatching(/Vượt mức/) });
+  });
+
+  it('giữ sổ mà chưa đính ảnh ⇒ không lập phiếu, báo thiếu chứng từ', async () => {
     settleDialog();
     fireEvent.change(field('accountId'), { target: { value: 'a1' } });
     await screen.findByTestId('owner-payout-evidence');
-    fireEvent.click(button('Duyệt và Chi'));
+    fireEvent.click(button('Chi'));
     expect((await screen.findByTestId('owner-payout-evidence-error')).textContent).toMatch(/Thêm ít nhất một ảnh hoặc tệp chứng từ/);
     expect(m.settle).not.toHaveBeenCalled();
     expect(m.calls).toEqual([]);
   });
 
-  it('không giữ sổ đã chọn ⇒ không có ô ảnh, nút "Lập phiếu và duyệt": lập rồi CHỈ duyệt (người giữ sổ bấm Chi)', async () => {
+  it('không giữ sổ đã chọn ⇒ không có ô ảnh, chỉ lập phiếu: phiếu nằm ở Chưa chi, không gọi lệnh nào nữa', async () => {
     m.books = [{ id: 'a2', name: 'Quỹ người giữ' }];
     settleDialog();
     fireEvent.change(field('accountId'), { target: { value: 'a1' } });
-    expect((await screen.findByTestId('owner-payout-approve-only')).textContent).toMatch(/không giữ sổ Quỹ chủ/);
+    expect((await screen.findByTestId('owner-payout-create-only')).textContent).toMatch(/Bạn không giữ sổ này\..*Chưa chi/);
     expect(screen.queryByTestId('owner-payout-evidence')).toBeNull();
-    fireEvent.click(button('Lập phiếu và duyệt'));
+    fireEvent.click(button('Lập phiếu'));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-    expect(m.calls).toEqual(['settle', 'loadDetails', 'approve']);
-    expect(m.approve).toHaveBeenCalledWith({ voucherId: 'v9', expectedApprovalVersion: 3, organizationId: 'org-a' });
-    expect(m.approveAndPost).not.toHaveBeenCalled();
-    expect(m.commit).not.toHaveBeenCalled();
-    expect(vi.mocked(toast.success).mock.calls[0]![0]).toMatch(/Phiếu PC2611999 đã duyệt — người giữ sổ Quỹ chủ bấm Chi/);
+    expect(m.calls).toEqual(['settle']);
+    expect(vi.mocked(toast.success).mock.calls[0]![0]).toMatch(/Phiếu PC2611999 đang ở Chưa chi/);
   });
 
-  it('bước sau lỗi ⇒ phiếu ở Chờ duyệt, hộp nói đúng trạng thái; "Làm tiếp" làm lại bước sau cho ĐÚNG phiếu, không lập phiếu thứ hai', async () => {
-    m.approveAndPost.mockRejectedValueOnce({ code: '55000', message: 'approval_version mismatch (expected 3, found 4)' });
+  it('chi hỏng ⇒ phiếu ở Chưa chi, hộp nói đúng trạng thái; «Chi phiếu này» chi lại ĐÚNG phiếu, không lập phiếu thứ hai', async () => {
+    m.chi.mockRejectedValueOnce({ code: '55000', message: 'approval_version mismatch (expected 3, found 4)' });
     settleDialog();
     fireEvent.change(field('accountId'), { target: { value: 'a1' } });
     await addImage();
-    fireEvent.click(button('Duyệt và Chi'));
+    fireEvent.click(button('Chi'));
     const failure = await screen.findByTestId('owner-payout-step-failure');
-    expect(failure.textContent).toMatch(/Đã lập phiếu PC2611999 — phiếu đang CHỜ DUYỆT, chưa duyệt và chi được/);
+    expect(failure.textContent).toMatch(/Đã lập phiếu PC2611999, chưa chi được/);
     expect(failure.textContent).toMatch(/không lập phiếu mới/);
+    expect(within(failure).getByRole('link', { name: 'Mở phiếu ở trang Thu chi' }).getAttribute('href')).toBe('/income-expense/voucher/v9');
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
-    expect(screen.queryByRole('button', { name: 'Duyệt và Chi' })).toBeNull();
-    expect(vi.mocked(toast.warning).mock.calls.some(([text]) => /PC2611999 đã lập, đang chờ duyệt/.test(String(text)))).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Chi' })).toBeNull();
+    expect(vi.mocked(toast.warning).mock.calls.some(([text]) => /Đã lập phiếu PC2611999, chưa chi được/.test(String(text)))).toBe(true);
     // Form khoá: không chốt lại được.
     expect((field('note').closest('fieldset') as HTMLFieldSetElement).disabled).toBe(true);
-    fireEvent.click(button('Làm tiếp'));
+    fireEvent.click(button('Chi phiếu này'));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(m.settle).toHaveBeenCalledTimes(1);
     expect(m.commit).toHaveBeenCalledTimes(1); // chứng từ đã gắn được dùng lại
-    expect(m.approveAndPost).toHaveBeenCalledTimes(2);
-    for (const [input] of m.approveAndPost.mock.calls) expect(input).toMatchObject({ subjectId: 'v9', evidenceIds: ['ev-1'] });
-    expect(m.calls).toEqual(['settle', 'loadDetails', 'commit', 'approveAndPost', 'loadDetails', 'approveAndPost']);
+    expect(m.chi).toHaveBeenCalledTimes(2);
+    for (const [input] of m.chi.mock.calls) expect(input).toMatchObject({ voucherId: 'v9', evidenceIds: ['ev-1'] });
+    expect(m.calls).toEqual(['settle', 'loadDetails', 'commit', 'chi', 'loadDetails', 'chi']);
   });
 
-  // Review chéo 19/11: từ chối vì quyền (42501) khác PAYEE_SELF_POST thì gửi lại vẫn y lỗi ⇒ khoá "Làm tiếp".
-  it('máy chủ từ chối vì quyền (42501 PROFIT_LEDGER_MAKER_SELF_APPROVE) ⇒ khoá "Làm tiếp", chỉ đường về Thu chi', async () => {
-    m.approveAndPost.mockRejectedValueOnce({ code: '42501', message: 'PROFIT_LEDGER_MAKER_SELF_APPROVE: người lập phiếu không tự duyệt phiếu chi lợi nhuận của mình' });
+  it('chi lại mà đọc thấy phiếu đã vào sổ (lượt trước hoặc người khác vừa chi) ⇒ báo đã chi, không gửi lần nữa', async () => {
+    m.chi.mockRejectedValueOnce({ code: '55000', message: 'posting_version mismatch' });
     settleDialog();
     fireEvent.change(field('accountId'), { target: { value: 'a1' } });
     await addImage();
-    fireEvent.click(button('Duyệt và Chi'));
+    fireEvent.click(button('Chi'));
+    await screen.findByTestId('owner-payout-step-failure');
+    m.loadDetails.mockImplementationOnce(async (org: string, ids: string[]) => [{
+      id: ids[0], organization_id: org, approval_status: 'APPROVED', posting_status: 'POSTED', approval_version: 4, posting_version: 6, account_id: 'a1',
+    }]);
+    fireEvent.click(button('Chi phiếu này'));
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
+    expect(m.chi).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(toast.success).mock.calls[0]![0]).toMatch(/Đã chi phiếu PC2611999/);
+  });
+
+  // Từ chối vì quyền thì gửi lại vẫn y lỗi ⇒ khoá nút, hiện nguyên câu của máy chủ, chỉ đường mở phiếu. Cửa Chi chung bọc câu
+  // của máy chủ thành FinancialWorkflowError 'failure', lỗi gốc ở `cause` (cuaMayChu.ts).
+  it.each([
+    ['câu của máy chủ', { code: '42501', message: 'Tiền chia lợi nhuận phải do chủ công ty bấm Chi.' }, /phải do chủ công ty bấm Chi/],
+    ['người lập không tự chi', { code: '42501', message: 'PROFIT_LEDGER_MAKER_SELF_APPROVE: người lập phiếu không tự duyệt phiếu chi lợi nhuận của mình' }, /Người lập không tự chi được phiếu này/],
+    ['người nhận không tự chi', { code: '55000', message: 'PROFIT_LEDGER_PAYEE_SELF_POST: người nhận không tự chi' }, /Người nhận tiền không tự chi khoản này/],
+  ])('máy chủ từ chối vì quyền (%s) ⇒ khoá «Chi phiếu này», phiếu vẫn ở Chưa chi', async (_ten, loi, cau) => {
+    m.chi.mockRejectedValueOnce(new FinancialWorkflowError(loi.message, 'failure', [], loi));
+    settleDialog();
+    fireEvent.change(field('accountId'), { target: { value: 'a1' } });
+    await addImage();
+    fireEvent.click(button('Chi'));
     const failure = await screen.findByTestId('owner-payout-step-failure');
-    expect(failure.textContent).toMatch(/Người lập không tự duyệt được phiếu này/);
-    expect(failure.textContent).toMatch(/vẫn sẽ bị từ chối.*Phiếu vẫn nằm ở Chờ duyệt.*xử lý ở Thu chi/);
-    expect(failure.textContent).not.toMatch(/Chờ duyệt \/ Thu chi/);
-    expect(button('Làm tiếp').disabled).toBe(true);
-    fireEvent.click(button('Làm tiếp'));
+    expect(failure.textContent).toMatch(cau);
+    expect(failure.textContent).not.toMatch(/để thử lại/);
+    expect(button('Chi phiếu này').disabled).toBe(true);
+    fireEvent.click(button('Chi phiếu này'));
     await new Promise((done) => setTimeout(done, 0));
     expect(m.settle).toHaveBeenCalledTimes(1);
-    expect(m.approveAndPost).toHaveBeenCalledTimes(1);
+    expect(m.chi).toHaveBeenCalledTimes(1);
     expect(onOpenChange).not.toHaveBeenCalledWith(false);
   });
 
-  it('làm tiếp đọc lại thấy phiếu đã bị huỷ ⇒ dừng, khoá "Làm tiếp" (không gửi duyệt cho phiếu đã huỷ)', async () => {
-    m.approveAndPost.mockRejectedValueOnce({ code: '55000', message: 'approval_version mismatch (expected 3, found 4)' });
+  it('chi lại đọc thấy phiếu đã bị huỷ ⇒ dừng, khoá nút (không gửi Chi cho phiếu đã huỷ)', async () => {
+    m.chi.mockRejectedValueOnce({ code: '55000', message: 'approval_version mismatch (expected 3, found 4)' });
     settleDialog();
     fireEvent.change(field('accountId'), { target: { value: 'a1' } });
     await addImage();
-    fireEvent.click(button('Duyệt và Chi'));
+    fireEvent.click(button('Chi'));
     await screen.findByTestId('owner-payout-step-failure');
     m.loadDetails.mockImplementationOnce(async (org: string, ids: string[]) => [{
       id: ids[0], organization_id: org, approval_status: 'CANCELLED', posting_status: 'UNPOSTED', approval_version: 4, posting_version: 5, account_id: 'a1',
     }]);
-    fireEvent.click(button('Làm tiếp'));
+    fireEvent.click(button('Chi phiếu này'));
     await waitFor(() => expect(screen.getByTestId('owner-payout-step-failure').textContent).toMatch(/đã bị huỷ/));
-    expect(button('Làm tiếp').disabled).toBe(true);
-    expect(m.approveAndPost).toHaveBeenCalledTimes(1);
+    expect(button('Chi phiếu này').disabled).toBe(true);
+    expect(m.chi).toHaveBeenCalledTimes(1);
   });
 
-  it('chưa rõ kết quả bước sau ⇒ không cho làm tiếp ở hộp, chỉ đường đối chiếu ở Thu chi', async () => {
-    m.approveAndPost.mockRejectedValueOnce(new FinancialWorkflowError('Chưa xác nhận được kết quả duyệt và ghi nhận thu/chi.', 'unknown', []));
+  it('chưa rõ kết quả lần chi ⇒ không cho bấm lại ở hộp, chỉ đường mở phiếu ở trang Thu chi', async () => {
+    m.chi.mockRejectedValueOnce(new FinancialWorkflowError('Chưa xác nhận được kết quả chi phiếu.', 'unknown', []));
     settleDialog();
     fireEvent.change(field('accountId'), { target: { value: 'a1' } });
     await addImage();
-    fireEvent.click(button('Duyệt và Chi'));
-    expect((await screen.findByTestId('owner-payout-step-failure')).textContent).toMatch(/Chưa rõ kết quả bước này/);
-    expect(button('Làm tiếp').disabled).toBe(true);
+    fireEvent.click(button('Chi'));
+    const failure = await screen.findByTestId('owner-payout-step-failure');
+    expect(failure.textContent).toMatch(/chưa rõ đã chi chưa/);
+    expect(within(failure).getByRole('link', { name: 'Mở phiếu ở trang Thu chi' })).toBeTruthy();
+    expect(button('Chi phiếu này').disabled).toBe(true);
     expect(m.settle).toHaveBeenCalledTimes(1);
   });
 
-  it('máy chủ không cho gắn ảnh lên phiếu (hạng mục hạn chế) ⇒ đường lùi kho chứng từ riêng bằng đúng tệp, rồi mới Duyệt và Chi', async () => {
+  it('máy chủ không cho gắn ảnh lên phiếu (hạng mục hạn chế) ⇒ đường lùi kho chứng từ riêng bằng đúng tệp, rồi mới Chi', async () => {
     m.commit.mockResolvedValueOnce({ ok: false, evidenceIds: [], skipped: [], message: 'Không có quyền sửa phiếu', periodBlocked: false });
     settleDialog();
     fireEvent.change(field('accountId'), { target: { value: 'a1' } });
     await addImage();
-    fireEvent.click(button('Duyệt và Chi'));
+    fireEvent.click(button('Chi'));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-    expect(m.calls).toEqual(['settle', 'loadDetails', 'commit', 'uploadEvidence', 'approveAndPost']);
+    expect(m.calls).toEqual(['settle', 'loadDetails', 'commit', 'uploadEvidence', 'chi']);
     expect(m.uploadEvidence).toHaveBeenCalledWith(ANH, 'org-a');
-    expect(m.approveAndPost).toHaveBeenCalledWith(expect.objectContaining({ subjectId: 'v9', evidenceIds: ['ev-kho'] }));
+    expect(m.chi.mock.calls[0]![0]).toMatchObject({ voucherId: 'v9', evidenceIds: ['ev-kho'] });
     expect(m.discard).toHaveBeenCalledWith([URL_ANH]);
     expect(vi.mocked(toast.warning).mock.calls.some(([text]) => /chưa đính được lên phiếu/.test(String(text)))).toBe(true);
   });
 
-  // Máy chủ chỉ miễn "người nhận không tự Chi" khi quyền chi phủ CẢ CÔNG TY — hộp chưa biết người bấm có phải người nhận.
-  it('giữ sổ nhưng quyền chi lợi nhuận chỉ theo toà (không phủ cả công ty) ⇒ không hứa Chi: lập rồi chỉ Duyệt', async () => {
+  // Máy chủ chỉ miễn "người nhận không tự Chi" khi quyền chi phủ CẢ CÔNG TY. Hộp chưa biết người bấm có phải người nhận.
+  it('giữ sổ nhưng quyền chi lợi nhuận chỉ theo toà ⇒ không hứa Chi: chỉ lập phiếu', async () => {
     m.perms = {
       shareholder_profit: { distribute: { org_wide: false, building_ids: ['b-ao'] } },
       income_expenses: { approve: { org_wide: true, building_ids: [] } },
     };
     settleDialog();
     fireEvent.change(field('accountId'), { target: { value: 'a1' } });
-    expect((await screen.findByTestId('owner-payout-approve-only')).textContent).toMatch(/không phủ cả công ty/);
-    expect(screen.queryByTestId('owner-payout-evidence')).toBeNull();
-    fireEvent.click(button('Lập phiếu và duyệt'));
+    expect((await screen.findByTestId('owner-payout-create-only')).textContent).toMatch(/chưa phủ cả công ty/);
+    fireEvent.click(button('Lập phiếu'));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-    expect(m.calls).toEqual(['settle', 'loadDetails', 'approve']);
+    expect(m.calls).toEqual(['settle']);
   });
 
-  it('không có quyền duyệt thu chi ⇒ không hứa Duyệt: chỉ lập phiếu chờ duyệt như trước', async () => {
+  it('không có quyền duyệt thu chi ⇒ không hứa Chi: chỉ lập phiếu, chủ công ty bấm Chi', async () => {
     m.perms = { shareholder_profit: { distribute: { org_wide: true, building_ids: [] } } };
     settleDialog();
     fireEvent.change(field('accountId'), { target: { value: 'a1' } });
-    expect((await screen.findByTestId('owner-payout-create-only')).textContent).toMatch(/chưa có quyền duyệt thu chi/);
-    fireEvent.click(button('Lập phiếu chờ duyệt'));
+    expect((await screen.findByTestId('owner-payout-create-only')).textContent).toMatch(/phải do chủ công ty bấm Chi/);
+    fireEvent.click(button('Lập phiếu'));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(m.calls).toEqual(['settle']);
-    expect(vi.mocked(toast.success).mock.calls[0]![0]).toMatch(/Phiếu PC2611999 chờ duyệt, chưa chi tiền/);
+    expect(vi.mocked(toast.success).mock.calls[0]![0]).toMatch(/Phiếu PC2611999 đang ở Chưa chi/);
   });
 
-  it('máy chủ chặn người nhận tự chi (PROFIT_LEDGER_PAYEE_SELF_POST) ⇒ "Làm tiếp" hạ về chỉ Duyệt, không lập lại, không chi lại', async () => {
-    m.approveAndPost.mockRejectedValueOnce({ code: '55000', message: 'PROFIT_LEDGER_PAYEE_SELF_POST: người nhận không tự chi' });
-    settleDialog();
-    fireEvent.change(field('accountId'), { target: { value: 'a1' } });
-    await addImage();
-    fireEvent.click(button('Duyệt và Chi'));
-    const failure = await screen.findByTestId('owner-payout-step-failure');
-    expect(failure.textContent).toMatch(/Người nhận tiền không tự chi khoản này/);
-    expect(failure.textContent).toMatch(/để chỉ duyệt/);
-    expect(screen.getByTestId('owner-payout-approve-only')).toBeTruthy();
-    fireEvent.click(button('Làm tiếp'));
-    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-    expect(m.calls).toEqual(['settle', 'loadDetails', 'commit', 'approveAndPost', 'loadDetails', 'approve']);
-    expect(m.approve).toHaveBeenCalledWith({ voucherId: 'v9', expectedApprovalVersion: 3, organizationId: 'org-a' });
-  });
-
-  it('thực chi = 0 (W2 trả SETTLED) ⇒ không có khối Duyệt và Chi, không có phiếu, không gọi duyệt / chi', async () => {
+  it('thực chi = 0 (W2 trả SETTLED) ⇒ không có khối Chi, không có phiếu, không gọi chi', async () => {
     m.zeroCash = true;
     m.settle.mockResolvedValue({
       settlement_id: 'st-0', through_month: '2026-10-01', recognized_amount: 100_000, advance_offset_amount: 100_000, cash_amount: 0,
@@ -357,57 +373,45 @@ describe('hộp chốt chi lợi nhuận: một nút lập phiếu rồi Duyệt
   });
 });
 
-describe('hộp chi lương điều hành (sổ tổng chạy thật): cùng khối Duyệt và Chi', () => {
+describe('hộp chi lương điều hành (sổ tổng chạy thật): cùng khối Chi', () => {
   const fill = () => {
     fireEvent.change(field('amount'), { target: { value: '800' } });
     fireEvent.change(field('accountId'), { target: { value: 'a1' } });
   };
 
-  it('giữ sổ + có ảnh ⇒ lập (E11) → đọc lại → gắn ảnh → Duyệt và Chi đúng phiếu vừa lập', async () => {
+  it('giữ sổ + có ảnh ⇒ lập (E11) → đọc lại → gắn ảnh → Chi đúng phiếu vừa lập', async () => {
     managerDialog();
     fill();
     await addImage();
-    fireEvent.click(button('Duyệt và Chi'));
+    fireEvent.click(button('Chi'));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-    expect(m.calls).toEqual(['managerCreate', 'loadDetails', 'commit', 'approveAndPost']);
+    expect(m.calls).toEqual(['managerCreate', 'loadDetails', 'commit', 'chi']);
     expect(m.commit).toHaveBeenCalledWith('vm1', { add: [URL_ANH], remove: [] });
-    expect(m.approveAndPost).toHaveBeenCalledWith(expect.objectContaining({ subjectId: 'vm1', cashbookId: 'a1', evidenceIds: ['ev-1'], organizationId: 'org-a' }));
-    expect(vi.mocked(toast.success).mock.calls[0]![0]).toMatch(/Đã chi lương điều hành 800.*cho Quản lý 1: phiếu PCM1 đã duyệt và chi từ sổ Quỹ chủ.*còn lại: 1\.200/);
+    expect(m.chi.mock.calls[0]![0]).toMatchObject({ voucherId: 'vm1', cashbookId: 'a1', evidenceIds: ['ev-1'], organizationId: 'org-a' });
+    expect(vi.mocked(toast.success).mock.calls[0]![0]).toMatch(/Đã chi lương điều hành 800.*cho Quản lý 1: phiếu PCM1, từ sổ Quỹ chủ.*còn lại: 1\.200/);
   });
 
-  it('không giữ sổ ⇒ lập rồi chỉ duyệt', async () => {
+  it('không giữ sổ ⇒ chỉ lập phiếu, phiếu ở Chưa chi', async () => {
     m.books = [];
     managerDialog();
     fill();
-    await screen.findByTestId('owner-payout-approve-only');
-    fireEvent.click(button('Lập phiếu và duyệt'));
+    await screen.findByTestId('owner-payout-create-only');
+    fireEvent.click(button('Lập phiếu'));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-    expect(m.calls).toEqual(['managerCreate', 'loadDetails', 'approve']);
-    expect(m.approve).toHaveBeenCalledWith({ voucherId: 'vm1', expectedApprovalVersion: 3, organizationId: 'org-a' });
+    expect(m.calls).toEqual(['managerCreate']);
+    expect(vi.mocked(toast.success).mock.calls[0]![0]).toMatch(/Đã lập phiếu PCM1.*Phiếu đang ở Chưa chi/);
   });
 
-  it('không giữ sổ, máy chủ từ chối duyệt vì quyền (42501 thiếu quyền duyệt ở toà của phiếu) ⇒ khoá "Làm tiếp"', async () => {
-    m.books = [];
-    m.approve.mockRejectedValueOnce({ code: '42501', message: 'permission denied for income_expenses.approve' });
-    managerDialog();
-    fill();
-    await screen.findByTestId('owner-payout-approve-only');
-    fireEvent.click(button('Lập phiếu và duyệt'));
-    expect((await screen.findByTestId('owner-payout-step-failure')).textContent).toMatch(/Phiếu vẫn nằm ở Chờ duyệt/);
-    expect(button('Làm tiếp').disabled).toBe(true);
-    expect(m.calls).toEqual(['managerCreate', 'loadDetails', 'approve']);
-  });
-
-  it('bước sau lỗi ⇒ "Làm tiếp" không lập phiếu lương thứ hai', async () => {
-    m.approveAndPost.mockRejectedValueOnce({ code: '55000', message: 'approval_version mismatch (expected 3, found 4)' });
+  it('chi hỏng ⇒ «Chi phiếu này» không lập phiếu lương thứ hai', async () => {
+    m.chi.mockRejectedValueOnce({ code: '55000', message: 'approval_version mismatch (expected 3, found 4)' });
     managerDialog();
     fill();
     await addImage();
-    fireEvent.click(button('Duyệt và Chi'));
-    expect((await screen.findByTestId('owner-payout-step-failure')).textContent).toMatch(/Đã lập phiếu PCM1 — phiếu đang CHỜ DUYỆT/);
-    fireEvent.click(button('Làm tiếp'));
+    fireEvent.click(button('Chi'));
+    expect((await screen.findByTestId('owner-payout-step-failure')).textContent).toMatch(/Đã lập phiếu PCM1, chưa chi được/);
+    fireEvent.click(button('Chi phiếu này'));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(m.managerCreate).toHaveBeenCalledTimes(1);
-    expect(m.approveAndPost).toHaveBeenCalledTimes(2);
+    expect(m.chi).toHaveBeenCalledTimes(2);
   });
 });

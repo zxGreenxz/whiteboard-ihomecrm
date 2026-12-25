@@ -1,37 +1,25 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const source = readFileSync(
-  new URL("../useManagerSalary.ts", import.meta.url),
-  "utf8",
-);
+const read = (path: string) => readFileSync(new URL(path, import.meta.url), "utf8");
+const files = {
+  "useManagerSalary.ts": read("../useManagerSalary.ts"),
+  "useSalaryFund.ts": read("../useSalaryFund.ts"),
+  "useSalaryPayment.ts": read("../useSalaryPayment.ts"),
+  "useThuChiTraLuong.ts": read("../thu-chi/useThuChiTraLuong.ts"),
+};
 
-describe("useManagerSalary legacy fallback organization scope", () => {
-  it("resolves and creates salary expense types inside the voucher organization", () => {
-    expect(source).toMatch(
-      /from\("buildings"\)[\s\S]+?\.eq\("user_id", input\.ownerId\)[\s\S]+?\.eq\("is_virtual", true\)/,
-    );
-    expect(source).toMatch(/const organizationId\s*=/);
-    expect(source).toMatch(/\.eq\("organization_id", organizationId\)/);
-    expect(source).toMatch(/organization_id:\s*organizationId/);
+// Trước 12/2026 trình duyệt tự ghép phiếu lương, dòng phiếu, phiếu thu tiền phòng và khoản thu của hoá đơn, nên phải tự gửi đúng
+// công ty ở từng bảng. Nay trả lương là MỘT hàm máy chủ (thu_chi_tra_luong_v1): công ty của phiếu và của hoá đơn do máy chủ lấy.
+// Test canh để không ai đưa đường ghi rời đó trở lại.
+describe("trả lương: trình duyệt không tự ghi phiếu, công ty do máy chủ lấy", () => {
+  it.each(Object.entries(files))("%s không tạo phiếu, dòng phiếu, hạng mục hay khoản thu hoá đơn", (_name, source) => {
+    expect(source).not.toMatch(/from\(\s*["'](?:payments|income_expenses|income_expense_items|income_expense_types)["'][^;]*?\.(?:insert|upsert)\(/);
   });
 
-  it("keeps rent-offset income types and items inside the invoice organization", () => {
-    expect(source).toMatch(/const rentOrganizationId\s*=/);
-    expect(source).toMatch(/\.eq\("organization_id", rentOrganizationId\)/);
-    expect(source.match(/organization_id:\s*rentOrganizationId/g)?.length).toBeGreaterThanOrEqual(2);
-  });
-
-  // Plan I3: trigger payments chuyển sang autofill_org_strict. Payment khấu trừ
-  // lương có invoice_id nên vẫn suy được, nhưng gửi tường minh org của HOÁ ĐƠN
-  // là nguồn đúng hơn org đang chọn — cùng nguồn với phiếu thu đi kèm.
-  it("payment khấu trừ lương gửi organization_id của hoá đơn, không để trigger suy", () => {
-    expect(source).toMatch(
-      /from\("payments"\)\s*\.insert\(\{\s*user_id: invOwner,\s*organization_id: rentOrganizationId,/,
-    );
-  });
-
-  it("dòng phiếu chi lương đi qua withOrgAll với org của phiếu", () => {
-    expect(source).toMatch(/from\("income_expense_items"\)\s*\.insert\(withOrgAll\(salItems, organizationId\)\)/);
+  it("màn Lương trả tiền qua đúng một cửa", () => {
+    expect(files["useSalaryPayment.ts"]).toMatch(/useThuChiTraLuong\(/);
+    expect(files["useThuChiTraLuong.ts"]).toMatch(/goiTraLuong\(/);
+    for (const source of Object.values(files)) expect(source).not.toMatch(/salary_payout_v1|room_rent_offset_v1/);
   });
 });

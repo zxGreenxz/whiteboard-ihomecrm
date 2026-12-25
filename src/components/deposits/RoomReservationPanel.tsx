@@ -19,7 +19,7 @@ interface PanelActions {
   rows?: ReservationDepositRow[];
   balances?: {contract_id:string;deposit_paid:number}[];
   onContract?: (building: string, room: string) => void;
-  onApprove?: (voucher: ReservationDepositRow) => void;
+  onReceive?: (voucher: ReservationDepositRow) => void;
 }
 export function RoomReservationPanel({roomId,buildingId,enabled=true,buildingIds=[],...actions}:PanelActions & {roomId?:string;buildingId?:string;buildingIds?:string[];enabled?:boolean}){
  const[status,setStatus]=useState<'HOLD'|'CONVERTED'|'CANCELLED'|''>('HOLD');
@@ -35,7 +35,7 @@ export function RoomReservationPanel({roomId,buildingId,enabled=true,buildingIds
 
  </section>;
 }
-function ReservationRow({reservation:r,onMoneyClosed,onContract,onApprove,rows=[],balances=[]}:PanelActions & {reservation:RoomReservation;onMoneyClosed:()=>void}){
+function ReservationRow({reservation:r,onMoneyClosed,onContract,onReceive,rows=[],balances=[]}:PanelActions & {reservation:RoomReservation;onMoneyClosed:()=>void}){
  const{data:permissions}=useMyPermissions();const mutation=useUpdateRoomReservation();
  const[edit,setEdit]=useState<'deadline'|'topup'|null>(null);const[amount,setAmount]=useState('');const[accountId,setAccountId]=useState('');const[voucherDate,setVoucherDate]=useState(todayISO());const[error,setError]=useState('');const[settlementVoucher,setSettlementVoucher]=useState<string|null>(null);
  const[payer,setPayer]=useState(r.customer_hint??r.customer_name);
@@ -70,13 +70,13 @@ function ReservationRow({reservation:r,onMoneyClosed,onContract,onApprove,rows=[
   <p className="text-sm">{r.status==='CONVERTED'?'Nguồn cọc đã chuyển sang hợp đồng':`Đã nhận theo phiếu nguồn: ${formatCurrency(r.received_amount)}`}{!r.receipts.length?' · Giữ chỗ 0 đồng':''}</p>
   {r.status==='HOLD'&&<p className="text-sm">Dự kiến vào {r.intended_move_in_on??'—'} · Hẹn bổ sung {r.topup_due_on??'—'}{left!==null&&left>0?' · Còn thiếu '+formatCurrency(left):''}</p>}
   {sources.length>0&&<details><summary className="cursor-pointer text-sm">{sources.length} phiếu thu</summary>
-  {sources.map(p=><div key={p.source_voucher_id} className="text-sm"><span><a className="underline" href={`/income-expense/voucher/${p.source_voucher_id}`}>{p.code??p.source_voucher_id}</a> · {p.payer_name??'Chưa ghi người gửi'} · {p.released?'Đã xử lý/hủy':r.status==='CONVERTED'?'Đã chuyển hợp đồng':p.received?'Đã nhận':'Chờ duyệt/chưa nhận'} · {formatCurrency(p.amount)}</span>
-    {p.approval_status==='UNAPPROVED'&&onApprove&&rows.some(v=>v.id===p.source_voucher_id)&&<Button size="sm" variant="link" onClick={()=>{const v=rows.find(v=>v.id===p.source_voucher_id);if(v)onApprove(v);}}>Duyệt phiếu</Button>}
+  {sources.map(p=><div key={p.source_voucher_id} className="text-sm"><span><a className="underline" href={`/income-expense/voucher/${p.source_voucher_id}`}>{p.code??p.source_voucher_id}</a> · {p.payer_name??'Chưa ghi người gửi'} · {p.released?'Đã xử lý/hủy':r.status==='CONVERTED'?'Đã chuyển hợp đồng':p.received?'Đã nhận':'Chờ thu'} · {formatCurrency(p.amount)}</span>
+    {p.approval_status==='UNAPPROVED'&&onReceive&&rows.some(v=>v.id===p.source_voucher_id)&&<Button size="sm" variant="link" onClick={()=>{const v=rows.find(v=>v.id===p.source_voucher_id);if(v)onReceive(v);}}>Thu tiền</Button>}
     {r.status==='HOLD'&&p.received&&!p.released&&canUse(permissions,'deposits','refund',r.building_id)&&canUse(permissions,'income_expenses','approve',r.building_id)&&<Button size="sm" variant="link" onClick={()=>setSettlementVoucher(p.source_voucher_id)}>Xử lý cọc hiện tại</Button>}
   </div>)}</details>}
   {r.status==='HOLD'&&ready&&onContract&&<Button size="sm" onClick={()=>onContract(r.building_id,r.room_id)}>Tạo hợp đồng</Button>}
   {r.status==='HOLD'&&<div className="flex flex-wrap gap-2">{canEdit&&<Button size="sm" variant="outline" onClick={()=>{setEdit('deadline');setError('');}} disabled={mutation.isPending}>Điều chỉnh hạn</Button>}{canTopup&&<Button size="sm" variant="outline" onClick={()=>{setEdit('topup');setError('');}} disabled={mutation.isPending}>Bổ sung cọc</Button>}{canCancel&&<Button size="sm" variant="outline" disabled={mutation.isPending||moneyActive} onClick={()=>void submit('CANCEL')}>Hủy giữ chỗ</Button>}</div>}
-  {r.status==='HOLD'&&moneyActive&&<p className="text-xs text-muted-foreground">Hủy/đối soát phiếu cọc theo luồng hiện tại trước khi hủy giữ chỗ. Phiếu chờ duyệt/chưa nhận không cộng vào tiền đã nhận.</p>}
+  {r.status==='HOLD'&&moneyActive&&<p className="text-xs text-muted-foreground">Hủy/đối soát phiếu cọc theo luồng hiện tại trước khi hủy giữ chỗ. Phiếu Chờ thu không cộng vào tiền đã nhận.</p>}
   {edit==='deadline'&&<div className="flex flex-wrap items-end gap-2"><DepositScheduleFields voucherDate={todayISO()} value={schedule} onChange={setSchedule} disabled={mutation.isPending}/><Button size="sm" onClick={()=>void submit('UPDATE')} disabled={mutation.isPending}>Lưu hạn</Button></div>}
   {edit==='topup'&&<div className="grid gap-2 sm:grid-cols-2"><label className="text-sm">Người gửi<Input value={payer} onChange={e=>setPayer(e.target.value)} disabled={mutation.isPending}/></label><DepositScheduleFields value={schedule} onChange={setSchedule} voucherDate={voucherDate} disabled={mutation.isPending}/><label className="text-sm">Số tiền bổ sung<Input inputMode="numeric" value={amount} onChange={e=>setAmount(e.target.value.replace(/\D/g,''))} disabled={mutation.isPending}/></label><label className="text-sm">Sổ quỹ<select aria-label="Sổ quỹ bổ sung cọc" className="block w-full rounded border p-2" value={accountId} onChange={e=>setAccountId(e.target.value)} disabled={mutation.isPending}><option value="">Chọn sổ quỹ</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label><label className="text-sm">Ngày phiếu<Input type="date" value={voucherDate} onChange={e=>setVoucherDate(e.target.value)} disabled={mutation.isPending}/></label><Button className="self-end" onClick={()=>void submit('TOPUP')} disabled={mutation.isPending}>Tạo phiếu bổ sung cọc</Button></div>}
   {edit&&<Button size="sm" variant="ghost" onClick={()=>setEdit(null)} disabled={mutation.isPending}>Đóng thao tác</Button>}{error&&<p role="alert" className="text-sm text-destructive">{error}</p>}

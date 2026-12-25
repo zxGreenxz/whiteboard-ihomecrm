@@ -59,7 +59,7 @@ const VOUCHER_DAY = /^\d{4}-\d{2}-\d{2}$/;
 /**
  * Một phiếu tạm ứng: người nhận, số tiền, sổ quỹ đang giữ, ngày chi, ghi chú tuỳ ý.
  * KHÔNG có ô xác nhận và KHÔNG bắt lý do: mọi khoản ứng đều là tạm ứng; ứng vượt lợi nhuận chưa chi chỉ
- * được cảnh báo (máy chủ không chặn), phiếu nào cũng chờ chủ duyệt.
+ * được cảnh báo (máy chủ không chặn).
  */
 export const advanceFormSchema = z.object({
   shareholderId: z.string().min(1, PROFIT_FORM_MESSAGES.advancePayee),

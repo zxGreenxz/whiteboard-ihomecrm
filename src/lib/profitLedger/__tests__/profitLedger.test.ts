@@ -12,9 +12,7 @@ import {
 } from '../salaryReaders';
 import { ProfitLedgerPayloadError } from '../readPrimitives';
 import { profitPayoutAccounts } from '../payoutAccounts';
-import {
-  cancelTargetFromDetail, cancelTargetFromLedgerEntry, cancelTargetFromMyPayout, expectedCancelState, isProfitLedgerVoucher,
-} from '../vouchers';
+import { cancelTargetFromDetail, expectedCancelState, isProfitLedgerVoucher } from '../vouchers';
 
 const ORG = '00000000-0000-4000-8000-000000000001';
 const SH = '00000000-0000-4000-8000-000000000061';
@@ -248,6 +246,9 @@ describe('E6/E8/E9/E11/E16', () => {
   it('E11: khoá voucher_id mới; balance_before vắng ⇒ null (route cũ), có ⇒ số', () => {
     const base = { manager_salary_voucher_id: 'v1', voucher_id: 'v1', approval_request_id: 'r1', manager_id: 'm1', state: 'PENDING_APPROVAL' };
     expect(readManagerSalaryPayoutResult(base, 'm1').balance_before).toBeNull();
+    // Phiếu Chưa chi, hoặc máy chủ đã chi luôn: cả hai đều là biên nhận đúng; trạng thái lạ thì không.
+    expect(readManagerSalaryPayoutResult({ ...base, state: 'POSTED' }, 'm1').state).toBe('POSTED');
+    expect(() => readManagerSalaryPayoutResult({ ...base, state: 'VOID' }, 'm1')).toThrow();
     expect(readManagerSalaryPayoutResult({ ...base, balance_before: '300' }, 'm1').balance_before).toBe(300);
     expect(() => readManagerSalaryPayoutResult({ ...base, balance_before: null }, 'm1')).toThrow();
     expect(() => readManagerSalaryPayoutResult({ ...base, voucher_id: undefined }, 'm1')).toThrow();
@@ -328,16 +329,5 @@ describe('sổ quỹ chi + phiếu sổ tổng', () => {
     expect(expectedCancelState('APPROVED', 'POSTED')).toBe('POSTED');
     expect(expectedCancelState('APPROVED', 'REVERSED')).toBeNull();
     expect(expectedCancelState('CANCELLED', 'UNPOSTED')).toBeNull();
-  });
-  it('mục tiêu huỷ từ sổ chi tiết chỉ cho phiếu lập theo sổ tổng; từ màn tự xem chỉ phiếu của mình còn chờ', () => {
-    const r = readShareholderLedgerEntries(e2([
-      entry({ kind: 'PAYOUT', voucher_id: 'old', voucher_status: 'APPROVED', posting_status: 'POSTED', amount: -10, running_balance: -10, account_name: 'Quỹ' }),
-      entry({ kind: 'PAYOUT', voucher_id: 'new', voucher_status: 'APPROVED', posting_status: 'POSTED', amount: -20, running_balance: -30, maker_user_id: 'u1', account_name: 'Quỹ' }),
-    ], -30), ORG, SH);
-    expect(cancelTargetFromLedgerEntry(r.entries[0]!, { organizationId: ORG, subjectName: 'A' })).toBeNull();
-    expect(cancelTargetFromLedgerEntry(r.entries[1]!, { organizationId: ORG, subjectName: 'A' })).toMatchObject({ voucherId: 'new', amount: 20, postingStatus: 'POSTED' });
-    const mine = readMyProfitLedger(e3(), ORG).payouts[0]!;
-    expect(cancelTargetFromMyPayout(mine, { organizationId: ORG, subjectName: 'A' })).toMatchObject({ voucherId: 'v3', approvalStatus: 'UNAPPROVED' });
-    expect(cancelTargetFromMyPayout({ ...mine, is_mine_pending: false }, { organizationId: ORG, subjectName: 'A' })).toBeNull();
   });
 });

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { toast } from 'sonner';
+import { baoDaChi } from '@/hooks/thu-chi/useThuChiChi';
 import type { AdvanceResult } from '@/lib/profitLedger/positionReaders';
 import {
   describeOwnerPayoutFailure, ownerPayoutCanResume, useOwnerPayoutPosting,
@@ -19,40 +20,38 @@ export function useOwnerAdvancePosting(open: boolean, owner: boolean, accountId:
   useEffect(() => {
     if (!open) { setCreated(null); setFailure(null); setEvidenceError(null); }
   }, [open]);
-  const step = created?.target.step ?? posting.stepFor(accountId);
-  const label = created ? 'Làm tiếp trên phiếu đã lập' : step === 'APPROVE_AND_POST' ? 'Duyệt và Chi' : step === null ? 'Lập phiếu chờ duyệt' : 'Lập phiếu và duyệt';
-  const disabled = step === undefined || (!!failure && !ownerPayoutCanResume(failure));
+  const xet = posting.xet(accountId);
+  // Phiếu đã lập thì chỉ còn việc chi; chưa lập thì theo sổ đang chọn.
+  const chiNgay = !!created || xet?.vuong === null;
+  const label = created ? 'Chi phiếu này' : chiNgay ? 'Chi' : 'Lập phiếu';
+  const disabled = (!created && !xet) || (!!failure && !ownerPayoutCanResume(failure));
 
   async function save(create: () => Promise<Receipt>, organizationId: string, postedOn: string) {
-    if (saving.current || step === undefined || disabled) return false;
+    if (saving.current || disabled) return false;
     saving.current = true;
     setBusy(true);
     setEvidenceError(null);
     try {
-      if (step === 'APPROVE_AND_POST') {
+      if (chiNgay) {
         const error = await posting.evidence.ensureReady(label);
         if (error !== null) { setEvidenceError(error); return false; }
       }
       let current = created;
       if (!current) {
         const result = await create();
-        if (result.maker_kind !== 'OWNER' || step === null) {
-          toast.info('Đã lập phiếu tạm ứng, đang chờ người có quyền duyệt.');
+        if (result.maker_kind !== 'OWNER' || !chiNgay) {
+          toast.success(`Đã lập phiếu tạm ứng${result.code ? ` ${result.code}` : ''}. ${result.state === 'POSTED' ? 'Đã chi.' : 'Phiếu đang ở Chưa chi.'}`);
           return true;
         }
-        current = { code: result.code, target: { voucherId: result.voucher_id, organizationId, accountId, postedOn, step } };
+        current = { code: result.code, target: { voucherId: result.voucher_id, organizationId, accountId, postedOn } };
         setCreated(current);
       }
       try {
-        const outcome = await posting.complete(current.target);
-        toast.success(`Phiếu tạm ứng ${current.code ?? ''} ${outcome === 'POSTED' ? 'đã duyệt và ghi chi' : 'đã duyệt, chờ người giữ sổ chi'}.`);
+        const canhBao = await posting.complete(current.target);
+        baoDaChi(`Đã chi phiếu tạm ứng${current.code ? ` ${current.code}` : ''}. Sổ quỹ đã trừ tiền.`, canhBao);
         return true;
       } catch (error) {
-        const issue = describeOwnerPayoutFailure(error, current.target.step);
-        if (issue.kind === 'APPROVE_ONLY') {
-          setCreated({ ...current, target: { ...current.target, step: 'APPROVE' } });
-          setFailure({ kind: 'RETRY', message: 'Chỉ được duyệt phiếu này. Bấm Làm tiếp để duyệt và chuyển người giữ sổ chi.' });
-        } else setFailure(issue);
+        setFailure(describeOwnerPayoutFailure(error));
         return false;
       }
     } finally {
@@ -62,7 +61,7 @@ export function useOwnerAdvancePosting(open: boolean, owner: boolean, accountId:
   }
   return {
     active, busy, disabled, label, save, created,
-    section: { posting, accountId, accountName: null, evidenceError, disabled: busy,
-      created: created ? { code: created.code, step: created.target.step } : null, stepFailure: failure },
+    section: { posting, accountId, evidenceError, disabled: busy,
+      created: created ? { code: created.code, voucherId: created.target.voucherId } : null, stepFailure: failure },
   };
 }

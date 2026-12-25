@@ -38,9 +38,7 @@ vi.mock("@/lib/permissionPages", () => ({
   canUse: () => true,
 }));
 
-vi.mock("@/hooks/income-expenses/statusMutations", () => ({
-  useApproveVoucher: () => ({ mutate: vi.fn(), isPending: false }),
-}));
+vi.mock("@/components/thu-chi/useHopPhieu", () => ({ useHopPhieu: () => ({ chi: vi.fn(), hop: null }) }));
 
 vi.mock("@/hooks/useDepositDashboard", () => ({
   useHeldDeposits: () => ({ data: [], isLoading: false }),
