@@ -40,8 +40,6 @@ const TRIGGER = ['a000_ie_defaults_fill', 'a001_ie_lifecycle_normalize', 'a00_ie
   'a01_ie_posting_lines_check_lock', 'a01_ie_items_check_lock', 'a00_ie_item_owned_payload_freeze', 'a00_accounts_closed_book_guard', 'trigger_auto_recalc_total_amount',
   'trigger_auto_calc_item_amount', 'set_ie_item_accounting_class', 'ie_business_result', 'ie_items_business_result', 'trigger_auto_generate_voucher_code', 'a00_ie_cancellations_append_only'];
 
-// Hàm mà lần CREATE cuối trong repo không ra thân production (than-ham-song.mjs giải thích). Đường THU: hai test này không đo.
-const THAN_TRUOC = { 'public.cancel_income_voucher_v1': { truoc: tenA } };
 // Hàm có hai chữ ký cùng sống.
 const NHIEU_CHU_KY = {
   'app_private.resolve_finance_actor_v2': ['app_private.resolve_finance_actor_v2(\\)', 'app_private.resolve_finance_actor_v2(p_'],
@@ -68,7 +66,7 @@ for (const [, ten, md5Cu] of doc(`${THU_MUC}/${tenA}`).matchAll(/^ {4}\('(\w+)',
  *  còn lại lấy lần CREATE cuối trong `lanTao`. Hàm chỉ sửa trước mốc thì lấy baseline: baseline chụp production nên đúng hơn tệp đời đó. */
 function dinhNghia(ten, { lanTao, coVa }) {
   if (DOI_TEN[ten]) { const [cu, truoc] = DOI_TEN[ten]; return [thanHamSong(cu, { truoc }).sql.replace(cu, ten)]; }
-  if (NHIEU_CHU_KY[ten] || coVa.has(ten)) return (NHIEU_CHU_KY[ten] ?? [ten]).map((t) => thanHamSong(t, THAN_TRUOC[ten]).sql);
+  if (NHIEU_CHU_KY[ten] || coVa.has(ten)) return (NHIEU_CHU_KY[ten] ?? [ten]).map((t) => thanHamSong(t).sql);
   const con = lanTao.get(ten)(), nhan = /\bAS\s+(\$\w*\$)/i.exec(con), dau = nhan.index + nhan[0].length;
   return [`${con.slice(0, con.indexOf(nhan[1], dau) + nhan[1].length)};`];
 }
