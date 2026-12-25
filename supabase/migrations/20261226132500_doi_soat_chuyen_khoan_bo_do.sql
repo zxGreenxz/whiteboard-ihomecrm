@@ -227,49 +227,60 @@ BEGIN
 END
 $isolate$;
 
+-- Các hàm đọc lặp lại trong cùng một lần ghép dùng kế hoạch tham số hóa.
+-- PostgreSQL chỉ dùng lại kế hoạch, vẫn đọc dữ liệu và quyền ở snapshot của từng lệnh.
 CREATE OR REPLACE FUNCTION app_private.bank_rec_member_v1(o uuid)
-RETURNS uuid LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
-  SELECT m.id FROM public.organization_memberships m JOIN public.organizations g ON g.id=m.organization_id
+RETURNS uuid LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp SET plan_cache_mode=force_generic_plan AS $fn$
+BEGIN
+  RETURN (SELECT m.id FROM public.organization_memberships m JOIN public.organizations g ON g.id=m.organization_id
   WHERE m.organization_id=o AND o=ANY(public.my_org_ids()) AND m.user_id=auth.uid()
     AND g.status='ACTIVE' AND m.status='ACTIVE' AND coalesce(m.valid_from,'-infinity')<=now()
     AND (m.valid_to IS NULL OR m.valid_to>now())
     AND NOT coalesce(public.is_super_admin() AND o=ANY(public.sandbox_org_ids()),false)
-    AND NOT coalesce((public.is_admin() OR public.is_super_admin()) AND g.is_demo,false)
+    AND NOT coalesce((public.is_admin() OR public.is_super_admin()) AND g.is_demo,false));
+END
 $fn$;
 
 -- Tên vai tự đặt không chứng minh quyền chủ công ty.
 CREATE OR REPLACE FUNCTION app_private.bank_rec_owner_v1(o uuid)
-RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
-  SELECT app_private.ie_actor_is_company_owner_v1(o,auth.uid()) AND EXISTS (
+RETURNS boolean LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp SET plan_cache_mode=force_generic_plan AS $fn$
+BEGIN
+  RETURN (SELECT app_private.ie_actor_is_company_owner_v1(o,auth.uid()) AND EXISTS (
     SELECT FROM public.role_bindings rb JOIN public.organization_roles r ON r.id=rb.role_id AND r.organization_id=o
     WHERE rb.organization_id=o AND rb.membership_id=app_private.bank_rec_member_v1(o)
       AND r.status='ACTIVE' AND r.system_key='TENANT_OWNER' AND coalesce(rb.valid_from,'-infinity')<=now()
-      AND (rb.valid_to IS NULL OR rb.valid_to>now()))
+      AND (rb.valid_to IS NULL OR rb.valid_to>now())));
+END
 $fn$;
 ALTER FUNCTION app_private.bank_rec_owner_v1(uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION app_private.bank_rec_owner_v1(uuid) FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE OR REPLACE FUNCTION app_private.bank_rec_can_v1(o uuid,k text,b uuid,a uuid)
-RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
+RETURNS boolean LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp SET plan_cache_mode=force_generic_plan AS $fn$
+BEGIN
   -- can_v3 chỉ xét DENY qua vai khi valid_to IS NULL.
-  SELECT app_private.can_v3(k,b,a) AND NOT EXISTS (
+  RETURN (SELECT app_private.can_v3(k,b,a) AND NOT EXISTS (
     SELECT FROM public.role_bindings rb
     JOIN public.role_permissions rp ON rp.role_id=rb.role_id AND rp.organization_id=rb.organization_id
     JOIN public.role_binding_scopes rs ON rs.role_binding_id=rb.id
     JOIN public.authorization_scopes s ON s.id=rs.scope_id
     WHERE rb.organization_id=o AND rb.membership_id=app_private.bank_rec_member_v1(o)
       AND rp.permission_key=k AND rp.effect='DENY' AND rb.valid_to>now() AND coalesce(rb.valid_from,'-infinity')<=now()
-      AND app_private.scope_covers_v3(s.scope_type,s.building_id,s.cashbook_id,s.area_id,o,b,a))
+      AND app_private.scope_covers_v3(s.scope_type,s.building_id,s.cashbook_id,s.area_id,o,b,a)));
+END
 $fn$;
 
 -- Cùng vai và RLS với ie_supplement_can_read_v1. Đọc cả tập một lần để xét cả đối thủ ngoài trang.
 CREATE OR REPLACE FUNCTION app_private.bank_rec_visible_v1(o uuid,ids uuid[],read_books boolean)
-RETURNS SETOF uuid LANGUAGE sql STABLE SECURITY DEFINER
-SET search_path=pg_catalog,pg_temp SET row_security=on AS $fn$
+RETURNS SETOF uuid LANGUAGE plpgsql STABLE SECURITY DEFINER
+SET search_path=pg_catalog,pg_temp SET row_security=on SET plan_cache_mode=force_generic_plan AS $fn$
+BEGIN
+  RETURN QUERY
   SELECT v.id FROM public.income_expenses v WHERE NOT read_books AND auth.uid() IS NOT NULL
     AND v.organization_id=o AND v.id=ANY(ids) AND v.type='INCOME'
   UNION ALL SELECT a.id FROM public.accounts a WHERE read_books AND auth.uid() IS NOT NULL
-    AND a.organization_id=o AND a.id=ANY(ids)
+    AND a.organization_id=o AND a.id=ANY(ids);
+END
 $fn$;
 DO $reader$
 BEGIN
@@ -283,8 +294,9 @@ $reader$;
 REVOKE ALL ON FUNCTION app_private.bank_rec_visible_v1(uuid,uuid[],boolean) FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE OR REPLACE FUNCTION app_private.bank_rec_access_v1(o uuid,b uuid,a uuid,mode text)
-RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
-  SELECT EXISTS (
+RETURNS boolean LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp SET plan_cache_mode=force_generic_plan AS $fn$
+BEGIN
+  RETURN (SELECT EXISTS (
     SELECT FROM public.accounts ac JOIN public.buildings bl ON bl.id=b AND bl.organization_id=ac.organization_id
     CROSS JOIN (SELECT app_private.bank_rec_member_v1(o) AS id) m
     WHERE ac.organization_id=o AND ac.id=a AND NOT ac.is_virtual AND ac.deleted_at IS NULL
@@ -299,7 +311,8 @@ RETURNS boolean LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
         AND app_private.receiving_cashbook_allowed_v1(o,b,mode,m.id,a)
       ELSE mode IN ('view','confirm') AND app_private.bank_rec_can_v1(o,'bank_reconcile.view',b,a)
         AND (mode='view' OR app_private.bank_rec_can_v1(o,'bank_reconcile.confirm',b,a))
-      END)
+      END));
+END
 $fn$;
 
 CREATE OR REPLACE FUNCTION app_private.bank_rec_name_v1(s text)
@@ -342,7 +355,9 @@ $fn$;
 
 -- Cùng tập với phieu_chuyen_so_v1, kể cả khi gọi từ worker không có auth.uid().
 CREATE OR REPLACE FUNCTION app_private.bank_rec_excluded_v1(o uuid)
-RETURNS SETOF uuid LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
+RETURNS SETOF uuid LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp SET plan_cache_mode=force_generic_plan AS $fn$
+BEGIN
+  RETURN QUERY
   WITH internal_type AS MATERIALIZED (
     SELECT t.id FROM public.income_expense_types t LEFT JOIN public.income_expense_types g ON g.id=t.merged_into_id
     WHERE 'noi_bo' IN (t.rule_key,g.rule_key)
@@ -358,15 +373,38 @@ RETURNS SETOF uuid LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn
       (v.handover_transfer_id IS NOT NULL OR v.reversal_of_income_expense_id IS NOT NULL
         OR v.system_source IN ('handover.transfer','cashbook.transfer','cashbook.closing.diff'))
   )
-  SELECT id FROM excluded
+  SELECT id FROM excluded;
+END
 $fn$;
 ALTER FUNCTION app_private.bank_rec_excluded_v1(uuid) OWNER TO postgres;
 REVOKE ALL ON FUNCTION app_private.bank_rec_excluded_v1(uuid) FROM PUBLIC,anon,authenticated,service_role;
 
 CREATE OR REPLACE FUNCTION app_private.bank_rec_receipts_v1(o uuid,books uuid[],lo date,hi date,only_ids uuid[] DEFAULT NULL,amounts numeric[] DEFAULT NULL)
 RETURNS TABLE(id uuid,book uuid,building uuid,day date,amount numeric,kind text,eligibility text,snapshot jsonb)
-LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
-  WITH base AS (
+LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp SET plan_cache_mode=force_generic_plan AS $fn$
+BEGIN
+  RETURN QUERY
+  -- Cắt theo khóa phiếu trước các JOIN. Không để điều kiện tùy chọn làm mất chỉ mục id.
+  WITH selected AS MATERIALIZED (
+    SELECT v.id,v.account_id,v.building_id,v.payment_collection_id,v.payment_id,v.invoice_id,v.voucher_date,v.total_amount,
+      v.approval_status,v.posting_status,v.active_posting_id_v2,v.system_source,v.change_amount,v.contract_id,
+      v.room_id,v.organization_id,v.type,v.deleted_at,v.reversed_by_posting_id,v.attachments
+    FROM public.income_expenses v
+    WHERE only_ids IS NOT NULL AND v.organization_id=o AND v.id=ANY(only_ids)
+    UNION ALL
+    SELECT v.id,v.account_id,v.building_id,v.payment_collection_id,v.payment_id,v.invoice_id,v.voucher_date,v.total_amount,
+      v.approval_status,v.posting_status,v.active_posting_id_v2,v.system_source,v.change_amount,v.contract_id,
+      v.room_id,v.organization_id,v.type,v.deleted_at,v.reversed_by_posting_id,v.attachments
+    FROM public.income_expenses v
+    WHERE only_ids IS NULL AND v.organization_id=o AND v.type='INCOME' AND v.deleted_at IS NULL
+      AND (books IS NULL OR v.account_id=ANY(books))
+      -- Cả phiếu sai tiền so với tender/payment vẫn là đối thủ cần xét.
+      AND (amounts IS NULL OR v.total_amount=ANY(amounts)
+        OR v.id IN (SELECT t.voucher_id FROM public.invoice_payment_tenders t
+          WHERE t.organization_id=o AND t.gross_amount=ANY(amounts))
+        OR v.payment_id IN (SELECT p.id FROM public.payments p
+          WHERE p.organization_id=o AND p.received_amount=ANY(amounts)))
+  ), base AS (
     SELECT v.*,t.id AS tender,c.id AS batch,p.id AS pay,
       coalesce(c.collection_date,p.payment_date,v.voucher_date) AS paid_day,
       coalesce(t.gross_amount,p.received_amount,v.total_amount) AS received,
@@ -406,7 +444,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
             WHERE alt.organization_id=o AND alt.payment_id=p.id AND alt.id<>v.id)
         ELSE v.invoice_id IS NULL AND (v.system_source IS NULL OR v.system_source='contract.create.v2')
       END AS ready
-    FROM public.income_expenses v
+    FROM selected v
     JOIN public.accounts a ON a.id=v.account_id AND a.organization_id=o AND NOT a.is_virtual AND a.deleted_at IS NULL
     JOIN public.buildings b ON b.id=v.building_id AND b.organization_id=o
     LEFT JOIN public.income_expense_postings po ON po.id=v.active_posting_id_v2 AND po.organization_id=o AND po.voucher_id=v.id
@@ -415,7 +453,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
     LEFT JOIN public.payments p ON p.id=v.payment_id AND p.organization_id=o
     LEFT JOIN public.invoices inv ON inv.id=v.invoice_id AND inv.organization_id=o AND inv.building_id=v.building_id
     LEFT JOIN public.contracts h ON h.id=v.contract_id AND h.organization_id=o AND h.room_id=v.room_id
-    WHERE v.organization_id=o AND (books IS NULL OR v.account_id=ANY(books)) AND (only_ids IS NULL OR v.id=ANY(only_ids))
+    WHERE v.organization_id=o AND (books IS NULL OR v.account_id=ANY(books))
       AND v.type='INCOME' AND v.deleted_at IS NULL AND v.approval_status<>'CANCELLED'
       AND v.posting_status IS DISTINCT FROM 'REVERSED' AND (v.reversed_by_posting_id IS NULL OR v.active_posting_id_v2 IS NOT NULL)
       AND p.reversed_at IS NULL AND c.reversed_at IS NULL AND c.status IS DISTINCT FROM 'REVERSED'
@@ -439,7 +477,8 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
   FROM base v LEFT JOIN LATERAL (
     SELECT jsonb_agg(s.attachments ORDER BY s.id) AS images FROM public.income_expense_supplements s
     WHERE s.organization_id=o AND s.income_expense_id=v.id AND s.attachments<>'[]'
-  ) extra ON true
+  ) extra ON true;
+END
 $fn$;
 
 CREATE OR REPLACE FUNCTION app_private.bank_rec_buildings_v1(o uuid,a uuid)
@@ -466,7 +505,9 @@ $fn$;
 CREATE OR REPLACE FUNCTION app_private.bank_rec_tx_v1(o uuid,books uuid[],only_ids uuid[] DEFAULT NULL)
 RETURNS TABLE(id uuid,book uuid,gid uuid,day date,at_time timestamptz,amount numeric,payer text,
               conflict boolean,bank_time boolean,snapshot jsonb)
-LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $fn$
+LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' SET plan_cache_mode=force_generic_plan AS $fn$
+BEGIN
+  RETURN QUERY
   SELECT t.id,t.account_id,t.group_id,t.effective_day,t.effective_at,t.amount,
     app_private.bank_rec_name_v1(t.payer_name),t.dup_state='conflict',t.bank_at IS NOT NULL,
     jsonb_build_object('id',t.id,'receiver',r.id,'mapping',m.id,'group',t.group_id,'book',t.account_id,
@@ -485,7 +526,8 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $fn
     AND m.revoked_at IS NULL AND m.valid @> t.effective_at AND r.valid @> t.effective_at
     AND (e.bank_code IS NULL OR r.bank_code=e.bank_code)
     AND (e.tail4 IS NULL OR app_private.bank_rec_tail_v1(r.tail4,e.tail4)) AND (e.account_tag IS NULL OR r.account_tag=e.account_tag)
-    AND (e.tail4 IS NOT NULL OR e.account_tag IS NOT NULL OR m.single_account)
+    AND (e.tail4 IS NOT NULL OR e.account_tag IS NOT NULL OR m.single_account);
+END
 $fn$;
 
 -- Chèn khoản vào rồi gắn tin cùng giao dịch. Cuối giao dịch, quyền của RPC đã hết.
@@ -527,7 +569,9 @@ CREATE CONSTRAINT TRIGGER bank_linked_event AFTER UPDATE OR DELETE ON app_privat
 
 CREATE OR REPLACE FUNCTION app_private.bank_rec_link_state_v1(o uuid,ids uuid[])
 RETURNS TABLE(link_id uuid,state text,reason text)
-LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
+LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp SET plan_cache_mode=force_generic_plan AS $fn$
+BEGIN
+  RETURN QUERY
   WITH links AS MATERIALIZED (
     SELECT l.* FROM app_private.bank_links l WHERE l.organization_id=o AND (ids IS NULL OR l.id=ANY(ids))
   ), examined AS (
@@ -550,7 +594,8 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
     LEFT JOIN app_private.bank_rec_tx_v1(o,ARRAY(SELECT DISTINCT account_id FROM links),ARRAY(SELECT tx_id FROM links)) t ON t.id=l.tx_id
   )
   SELECT e.id,e.st,CASE e.st WHEN 'expired' THEN 'reversed_or_deleted' WHEN 'review_held' THEN 'evidence_changed' END
-  FROM examined e
+  FROM examined e;
+END
 $fn$;
 
 -- SQL 2 thay hàm này khi có lịch theo dõi. Chưa biết độ phủ thì không kết luận âm.
@@ -572,7 +617,9 @@ $fn$;
 
 CREATE OR REPLACE FUNCTION app_private.bank_rec_match_v1(o uuid,target_kind text,ids uuid[],draft jsonb,days integer,delta numeric,known jsonb DEFAULT '{}')
 RETURNS TABLE(subject_id uuid,state text,match jsonb)
-LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $fn$
+LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' SET plan_cache_mode=force_generic_plan AS $fn$
+BEGIN
+  RETURN QUERY
   WITH targets_in AS MATERIALIZED (
     SELECT v.account_id AS book,coalesce(c.collection_date,p.payment_date,v.voucher_date) AS day,
       coalesce(t.gross_amount,p.received_amount,v.total_amount) AS amount
@@ -747,7 +794,8 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $fn
     'candidates',CASE WHEN a.confirmed IS NOT NULL THEN jsonb_build_array(a.confirmed)
       WHEN a.hidden THEN '[]'::jsonb ELSE coalesce(a.candidates,'[]') END,
     'link',a.link) END
-  FROM assessed a
+  FROM assessed a;
+END
 $fn$;
 
 -- Người chỉ có C thấy tối đa một khoản đúng tiền. Không đưa định danh hay số đối thủ qua ranh giới này.
@@ -1055,9 +1103,9 @@ BEGIN
     ) p;
   -- Danh sách trống vẫn phải có quyền với ít nhất một tòa của sổ.
   IF NOT EXISTS (SELECT FROM jsonb_each_text(access_map) WHERE value='true') AND
-    (f ? 'voucherIds' OR NOT EXISTS (SELECT FROM unnest(books) book,LATERAL app_private.bank_rec_buildings_v1(o,book) b
+    NOT EXISTS (SELECT FROM unnest(books) book,LATERAL app_private.bank_rec_buildings_v1(o,book) b
       WHERE (a IS NULL OR a=book) AND NOT coalesce(access_map ? (book::text||b::text),false)
-        AND app_private.bank_rec_access_v1(o,b,book,'view'))) THEN RAISE insufficient_privilege; END IF;
+        AND app_private.bank_rec_access_v1(o,b,book,'view')) THEN RAISE insufficient_privilege; END IF;
   WITH base AS MATERIALIZED (
     SELECT v.id,v.code,v.account_id,v.building_id,v.total_amount,coalesce(po.posted_on,v.voucher_date) AS day
     FROM public.income_expenses v LEFT JOIN public.income_expense_postings po ON po.id=v.active_posting_id_v2
@@ -1099,9 +1147,7 @@ BEGIN
       app_private.bank_rec_coverage_v1(o,a,(f->>'from')::date,(f->>'to')::date) ELSE '{"covered":false}'::jsonb END),
       '{data,byState}',counts);
   END IF;
-  IF f ? 'voucherIds' AND coalesce(jsonb_array_length(items),0)<>jsonb_array_length(f->'voucherIds') THEN
-    RAISE insufficient_privilege;
-  END IF;
+  -- Nhãn là tập con đã qua RLS và quyền tòa/sổ. Không phân biệt phiếu thiếu với phiếu bị ẩn.
   RETURN app_private.bank_rec_page_v1(items,c,n,token,CASE WHEN a IS NOT NULL THEN
     app_private.bank_rec_coverage_v1(o,a,(f->>'from')::date,(f->>'to')::date) ELSE '{"covered":false}'::jsonb END);
 END
@@ -1253,14 +1299,12 @@ $fn$;
 -- Các lệnh ghi gọi sau lock_org, với quyền trên cả đích cũ và đích hiện tại.
 CREATE OR REPLACE FUNCTION app_private.bank_rec_authorize_v1(o uuid,b uuid,a uuid)
 RETURNS void LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $fn$
-DECLARE k text;
 BEGIN
   IF app_private.bank_rec_access_v1(o,b,a,'confirm') IS NOT TRUE THEN RAISE insufficient_privilege; END IF;
-  FOREACH k IN ARRAY ARRAY['bank_reconcile.view','bank_reconcile.confirm'] LOOP
-    IF (SELECT allowed FROM app_private.authorize_tenant_action_v3(auth.uid(),o,k,b,a)) IS NOT TRUE THEN
-      RAISE insufficient_privilege;
-    END IF;
-  END LOOP;
+  IF EXISTS (
+    SELECT FROM unnest(ARRAY['bank_reconcile.view','bank_reconcile.confirm']) keys(k)
+    WHERE (SELECT allowed FROM app_private.authorize_tenant_action_v3(auth.uid(),o,k,b,a)) IS NOT TRUE
+  ) THEN RAISE insufficient_privilege; END IF;
 END
 $fn$;
 
@@ -1290,14 +1334,17 @@ BEGIN
     INTO batches,pay_ids,inv_ids,book_ids FROM public.income_expenses v WHERE v.organization_id=o AND v.id=ANY(vids);
   SELECT array_agg(t.receiver_id),coalesce(book_ids,'{}')||coalesce(array_agg(t.account_id),'{}')
     INTO receivers,book_ids FROM app_private.bank_transactions t WHERE t.organization_id=o AND t.group_id=ANY(gids);
-  PERFORM FROM public.invoice_payment_collections WHERE organization_id=o AND id=ANY(batches) ORDER BY id FOR SHARE;
-  PERFORM FROM public.payments WHERE organization_id=o AND id=ANY(pay_ids) AND collection_id IS NULL ORDER BY id FOR SHARE;
-  PERFORM FROM public.invoices WHERE organization_id=o AND id=ANY(inv_ids) ORDER BY id FOR SHARE;
-  PERFORM FROM public.invoice_payment_tenders WHERE organization_id=o AND voucher_id=ANY(vids) ORDER BY id FOR SHARE;
-  PERFORM FROM public.payments WHERE organization_id=o AND id=ANY(pay_ids) AND collection_id IS NOT NULL ORDER BY id FOR SHARE;
-  PERFORM FROM public.income_expenses WHERE organization_id=o AND id=ANY(vids) ORDER BY id FOR SHARE;
-  PERFORM FROM public.income_expense_postings WHERE organization_id=o AND voucher_id=ANY(vids) ORDER BY id FOR SHARE;
-  PERFORM FROM public.accounts WHERE organization_id=o AND id=ANY(book_ids) ORDER BY id FOR SHARE;
+  -- Đường bổ sung/duyệt có thể giữ phiếu rồi xin SHARE công ty. Không xếp
+  -- hàng sau người đang ghi tiền khi đã giữ khóa công ty. Vẫn lấy đủ FOR SHARE.
+  PERFORM FROM public.invoice_payment_collections WHERE organization_id=o AND id=ANY(batches) ORDER BY id FOR SHARE NOWAIT;
+  -- attach_payment_receipt_v1 giữ payment trước invoice, kể cả payment của đợt V5.
+  -- Các đường V5 ghi/đảo đã tuần tự theo khóa công ty.
+  PERFORM FROM public.payments WHERE organization_id=o AND id=ANY(pay_ids) ORDER BY id FOR SHARE NOWAIT;
+  PERFORM FROM public.invoices WHERE organization_id=o AND id=ANY(inv_ids) ORDER BY id FOR SHARE NOWAIT;
+  PERFORM FROM public.invoice_payment_tenders WHERE organization_id=o AND voucher_id=ANY(vids) ORDER BY id FOR SHARE NOWAIT;
+  PERFORM FROM public.income_expenses WHERE organization_id=o AND id=ANY(vids) ORDER BY id FOR SHARE NOWAIT;
+  PERFORM FROM public.income_expense_postings WHERE organization_id=o AND voucher_id=ANY(vids) ORDER BY id FOR SHARE NOWAIT;
+  PERFORM FROM public.accounts WHERE organization_id=o AND id=ANY(book_ids) ORDER BY id FOR SHARE NOWAIT;
   PERFORM FROM app_private.bank_receivers WHERE organization_id=o AND id=ANY(receivers) ORDER BY id FOR UPDATE;
   PERFORM FROM app_private.bank_source_mappings WHERE organization_id=o AND receiver_id=ANY(receivers) ORDER BY id FOR UPDATE;
   PERFORM FROM app_private.bank_transactions WHERE organization_id=o AND group_id=ANY(gids) ORDER BY group_id,id FOR UPDATE;
@@ -1318,8 +1365,10 @@ RETURNS void LANGUAGE sql VOLATILE SET search_path=pg_catalog,pg_temp AS $fn$
     SELECT o,auth.uid(),'expired',id,rev-1,rev FROM expired
 $fn$;
 
+-- Giữ thứ tự JOIN trong phạm vi quyết định để giới hạn thời gian lập kế hoạch
+-- các phép kiểm quyền lặp lại dưới khóa. Dựng lại toàn bộ cạnh sau khi chờ.
 CREATE OR REPLACE FUNCTION app_private.bank_rec_decide_v1(o uuid,q uuid,x jsonb,op text)
-RETURNS jsonb LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp AS $fn$
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SET search_path=pg_catalog,pg_temp SET join_collapse_limit=1 AS $fn$
 DECLARE actor uuid:=auth.uid(); h bytea:=sha256(convert_to(x::text,'UTF8')); s app_private.bank_settings;
   audit app_private.bank_audit; l app_private.bank_links; old_link app_private.bank_links;
   v public.income_expenses; t app_private.bank_transactions; r record; evidence record;
@@ -1435,7 +1484,7 @@ BEGIN
   END IF;
   SELECT state INTO st FROM app_private.bank_rec_link_state_v1(o,ARRAY[l.id]);
   RETURN jsonb_build_object('ok',true,'data',jsonb_build_object('linkId',l.id,'rev',l.rev,'state',st,'replayed',again));
-EXCEPTION WHEN unique_violation THEN RAISE SQLSTATE 'PT409';
+EXCEPTION WHEN unique_violation OR lock_not_available THEN RAISE SQLSTATE 'PT409';
 END
 $fn$;
 
@@ -1546,16 +1595,18 @@ BEGIN
   END IF;
   RETURN jsonb_build_object('ok',true,'data',jsonb_build_object('groups',groups_out,'replayed',again));
 EXCEPTION WHEN data_exception THEN RAISE EXCEPTION 'Invalid input' USING ERRCODE='22023';
-  WHEN unique_violation THEN RAISE SQLSTATE 'PT409';
+  WHEN unique_violation OR lock_not_available THEN RAISE SQLSTATE 'PT409';
 END
 $fn$;
 
+-- Vỏ INVOKER chỉ dò bằng khóa UUID. Để core kiểm tham số và trả mã lỗi chung
+-- kể cả khi ID sai dạng, không ném lỗi ép kiểu kèm dữ liệu đầu vào.
 CREATE OR REPLACE FUNCTION app_private.bank_rec_probe_core_v1(o uuid,x jsonb)
 RETURNS jsonb LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path=pg_catalog,public
 BEGIN ATOMIC
   SELECT app_private.bank_rec_preview_core_v1(o,x,
-    EXISTS (SELECT FROM public.invoices i WHERE i.organization_id=o AND i.id::text=x->>'invoiceId')
-    AND EXISTS (SELECT FROM public.accounts a WHERE a.organization_id=o AND a.id::text=x->>'accountId'));
+    EXISTS (SELECT FROM public.invoices i WHERE i.organization_id=o AND i.id=CASE WHEN pg_input_is_valid(x->>'invoiceId','uuid') THEN (x->>'invoiceId')::uuid END)
+    AND EXISTS (SELECT FROM public.accounts a WHERE a.organization_id=o AND a.id=CASE WHEN pg_input_is_valid(x->>'accountId','uuid') THEN (x->>'accountId')::uuid END));
 END;
 
 -- Chờ hạn mức trước khi chụp quyền RLS. VOLATILE lấy snapshot mới sau khi chờ.
@@ -1571,20 +1622,29 @@ RETURNS jsonb LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path=pg_catalog,
 BEGIN ATOMIC
   SELECT app_private.bank_rec_detail_core_v1(o,x,
     ARRAY(SELECT v.id FROM public.income_expenses v WHERE v.organization_id=o
-      AND (v.id::text=x->>'voucherId' OR v.payment_collection_id::text=x->>'collectionId')),
+      AND (v.id=CASE WHEN pg_input_is_valid(x->>'voucherId','uuid') THEN (x->>'voucherId')::uuid END
+        OR v.payment_collection_id=CASE WHEN pg_input_is_valid(x->>'collectionId','uuid') THEN (x->>'collectionId')::uuid END)),
     ARRAY(SELECT a.id FROM public.accounts a WHERE a.organization_id=o),
     EXISTS (SELECT FROM public.invoice_payment_collections c JOIN public.invoices i ON i.id=c.invoice_id AND i.organization_id=o
-      WHERE c.organization_id=o AND c.id::text=x->>'collectionId' AND c.actor_id=auth.uid() AND i.id::text=x->>'invoiceId'));
+      WHERE c.organization_id=o AND c.id=CASE WHEN pg_input_is_valid(x->>'collectionId','uuid') THEN (x->>'collectionId')::uuid END
+        AND c.actor_id=auth.uid() AND i.id=CASE WHEN pg_input_is_valid(x->>'invoiceId','uuid') THEN (x->>'invoiceId')::uuid END));
 END;
 
 CREATE OR REPLACE FUNCTION public.bank_rec_vouchers_v1(o uuid,f jsonb,c jsonb,n integer)
 RETURNS jsonb LANGUAGE sql VOLATILE SECURITY INVOKER SET search_path=pg_catalog,public
 BEGIN ATOMIC
   SELECT app_private.bank_rec_vouchers_core_v1(o,f,c,n,
-    ARRAY(SELECT v.id FROM public.phieu_thu_chi_v1 v
-      WHERE v.organization_id=o AND v.type='INCOME' AND v.deleted_at IS NULL AND NOT v.phieu_noi_bo
-      AND CASE WHEN f ? 'voucherIds' THEN f->'voucherIds' ? v.id::text
-        ELSE v.ngay_tien::text BETWEEN f->>'from' AND f->>'to' END),
+    CASE WHEN f ? 'voucherIds' THEN
+      ARRAY(SELECT v.id FROM public.phieu_thu_chi_v1 v
+        WHERE v.organization_id=o AND v.type='INCOME' AND v.deleted_at IS NULL AND NOT v.phieu_noi_bo
+          AND v.id=ANY(ARRAY(SELECT CASE WHEN pg_input_is_valid(item,'uuid') THEN item::uuid END
+            FROM jsonb_array_elements_text(CASE WHEN jsonb_typeof(f->'voucherIds')='array'
+              THEN f->'voucherIds' ELSE '[]'::jsonb END) x(item))))
+    ELSE
+      ARRAY(SELECT v.id FROM public.phieu_thu_chi_v1 v
+        WHERE v.organization_id=o AND v.type='INCOME' AND v.deleted_at IS NULL AND NOT v.phieu_noi_bo
+          AND v.ngay_tien::text BETWEEN f->>'from' AND f->>'to')
+    END,
     ARRAY(SELECT a.id FROM public.accounts a WHERE a.organization_id=o));
 END;
 

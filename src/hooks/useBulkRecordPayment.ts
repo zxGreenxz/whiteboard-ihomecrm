@@ -28,7 +28,7 @@ import {
   type InvoiceCollectionTenderInput,
 } from '@/lib/paymentRecordRpc';
 import { deriveOverpayPolicy, planCollect } from '@/lib/collectPlan';
-import { savedCollection, type SavedCollection } from '@/lib/bank-reconcile/collection';
+import { reconcileAfterPayment, savedCollection, type SavedCollection } from '@/lib/bank-reconcile/collection';
 
 export interface BulkPaymentItem {
   invoice_id: string;
@@ -135,7 +135,7 @@ export const useBulkRecordPayment = (options?: {silentFeedback?:boolean}) => {
           const prior=await reconcilePendingCollection(user.id,item.invoice_id,lookupPendingCollection);
           const label = item.room_name || item.invoice_number || 'Hóa đơn';
           if (prior) {
-            transfers.push(...savedCollection(prior, item.invoice_id, label, false));
+            reconcileAfterPayment(() => { transfers.push(...savedCollection(prior, item.invoice_id, label, false)); });
             attemptsRef.current.delete(item.invoice_id);
             ok.push(item.invoice_id);
             continue;
@@ -294,7 +294,7 @@ export const useBulkRecordPayment = (options?: {silentFeedback?:boolean}) => {
           )),lookupPendingCollection);
           confirmedCollection(result);
           voucherIds.push(...resultVoucherIds(result));
-          transfers.push(...savedCollection(result, item.invoice_id, label, item.amount_tk > 0 || item.amount_tt > 0));
+          reconcileAfterPayment(() => { transfers.push(...savedCollection(result, item.invoice_id, label, item.amount_tk > 0 || item.amount_tt > 0)); });
           attemptsRef.current.delete(item.invoice_id);
           ok.push(item.invoice_id);
         } catch (error) {

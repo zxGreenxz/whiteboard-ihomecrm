@@ -178,8 +178,13 @@ function gom({ ra, ham, view, ...kho }, them) {
     for (const m of s.matchAll(/(?<![.\w])(\w+)\s*\(/g)) { const t = hamNgan.get(m[1].toLowerCase()); if (t) hoi.push(t); }
     for (const m of s.matchAll(/\b(?:from|join|into|update|only)\s+(?:only\s+)?(\w+)\b(?!\s*[.(])/gi)) { const t = bangNgan.get(m[1].toLowerCase()); if (t) bang.add(t); }
   };
-  // Ai thấy phiếu nào là do RLS của income_expenses quyết, nên lấy trọn chính sách của riêng bảng này.
-  const chinhSach = ra.filter((r) => r.loai === 'POLICY' && bangCua(r) === 'public.income_expenses').map((r) => r.sql);
+  // Nạp cả các hàm của policy từ baseline + các migration sau mốc, trước khi bật RLS.
+  const rls = new Set(['public.income_expenses', ...(them.rls ?? [])]);
+  for (const table of rls) {
+    if (!bangCo.has(table)) throw new Error('Không có bảng RLS ' + table);
+    bang.add(table);
+  }
+  const chinhSach = ra.filter((r) => r.loai === 'POLICY' && rls.has(bangCua(r))).map((r) => r.sql);
   chinhSach.forEach(quet);
   while (hoi.length || bang.size > daXem.size) {
     // Cột sinh, ràng buộc, chỉ mục của bảng cũng gọi hàm (vd. rooms.name_sort). Bảng nó trỏ khoá ngoại sang thì KHÔNG kéo theo.
@@ -268,6 +273,7 @@ async function dungNen(them) {
       // Hàm hỏi «thấy phiếu này không» chạy bằng vai đọc riêng, chịu RLS (20260928091816); để superuser làm chủ thì ai cũng thấy hết.
       await phien.query(`ALTER TABLE public.income_expenses ENABLE ROW LEVEL SECURITY; GRANT USAGE,CREATE ON SCHEMA app_private TO ie_detail_reader;
         ALTER FUNCTION app_private.ie_supplement_can_read_v1(uuid) OWNER TO ie_detail_reader; REVOKE CREATE ON SCHEMA app_private FROM ie_detail_reader`);
+      for (const table of them.rls ?? []) await phien.query('ALTER TABLE ' + table + ' ENABLE ROW LEVEL SECURITY');
       return { ...cum, loiNuot, hamDung, bang, trg };
     } finally { phien.release(); }
   } catch (e) { await pool.end(); cum.cleanup(); throw e; }

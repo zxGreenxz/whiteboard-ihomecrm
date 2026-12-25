@@ -1,4 +1,4 @@
-import { collectionTarget, type TransferDraft } from '@/lib/bank-reconcile/transfer';
+import { clearCollection, collectionTarget, type TransferDraft } from '@/lib/bank-reconcile/transfer';
 import { useReconcile } from '@/lib/bank-reconcile/context';
 import { lazy, Suspense } from 'react';
 import { ReconcileBoundary } from '@/components/bank-reconcile/ReconcileBoundary';
@@ -249,10 +249,19 @@ const ThuTien = () => {
   // ── Open/close helpers (mount → rAF set .show; close → bỏ .show rồi unmount) ──
   // Handler ô phòng bọc useCallback: RoomCell đã memo — arrow mới mỗi render sẽ
   // vô hiệu memo, mở/đóng drawer lại re-render cả lưới 50–300 ô.
+  // Lựa chọn trực tiếp có ưu tiên cả khi đang kiểm quyền lẫn khi chờ danh sách.
+  const nonce = target?.nonce;
+  const cancelTransfer = useCallback(() => {
+    if (nonce) clearCollection(nonce);
+    setWaiting(undefined);
+  }, [nonce]);
+  const pickMonth = (month: string) => { cancelTransfer(); setBillingMonth(month); };
+  const pickBuilding = (id: string) => { cancelTransfer(); setBuildingId(id); };
   const openRoom = useCallback((inv: InvoiceWithRelations, mode: 'view' | 'keypad') => {
+    cancelTransfer();
     setDrawer({ id: inv.id, mode, show: false });
     requestAnimationFrame(() => setDrawer((d) => ({ ...d, show: true })));
-  }, []);
+  }, [cancelTransfer]);
   const openCellView = useCallback((inv: InvoiceWithRelations) => openRoom(inv, 'view'), [openRoom]);
   const openCellKeypad = useCallback((inv: InvoiceWithRelations) => openRoom(inv, 'keypad'), [openRoom]);
   const closeDrawer = () => {
@@ -399,9 +408,9 @@ const ThuTien = () => {
       <ManagePanel
         buildings={buildingOpts}
         billingMonth={billingMonth}
-        onBillingMonthChange={setBillingMonth}
+        onBillingMonthChange={pickMonth}
         phoneBuildingId={buildingId}
-        onPickBuilding={setBuildingId}
+        onPickBuilding={pickBuilding}
         onBack={() => navigate(-1)}
         onOpenUtility={openUtility}
         canRecordPayment={canRecordPayment}
@@ -448,11 +457,11 @@ const ThuTien = () => {
                 className="ky-input"
                 type="month"
                 value={billingMonth}
-                onChange={(e) => setBillingMonth(e.target.value || currentMonth())}
+                onChange={(e) => pickMonth(e.target.value || currentMonth())}
               />
             </div>
           </div>
-          <QueryRegion label="danh sách tòa nhà" queries={[buildingsQuery]} loading={choToaNha}><BuildingPills buildings={buildingOpts} value={buildingId} onChange={setBuildingId} /></QueryRegion>
+          <QueryRegion label="danh sách tòa nhà" queries={[buildingsQuery]} loading={choToaNha}><BuildingPills buildings={buildingOpts} value={buildingId} onChange={pickBuilding} /></QueryRegion>
         </div>
 
         <div className="scroll">

@@ -1,7 +1,7 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useSyncExternalStore, useEffect, useRef, useState, type ReactNode } from 'react';
 import { ReconcileBoundary } from './ReconcileBoundary';
 import type { PermissionsMap } from '@/hooks/useMyPermissions';
-import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
+import { notifyManager, useQueryClient } from '@tanstack/react-query';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { flagKey, flagLifetime, ReconcileContext } from '@/lib/bank-reconcile/context';
 import type { SavedCollection } from '@/lib/bank-reconcile/collection';
@@ -13,20 +13,32 @@ type Batch = { org: string; actor: string; rows: SavedCollection[] };
 export function ReconcileProvider({ children }: { children: ReactNode }) {
   const { selectedOrganizationId: org } = useOrganization();
   const client = useQueryClient();
-  const auth = useQuery<{ id: string } | null>({ queryKey: ['auth', 'user'], queryFn: skipToken });
-  const rights = useQuery<PermissionsMap>({ queryKey: ['my-permissions', org], queryFn: skipToken });
-  const revision = useRef({ data: rights.data, value: 0 }).current;
-  if (revision.data !== rights.data) {
-    revision.data = rights.data;
+  // Không mở QueryObserver ở đây. Observer thứ hai có thể thay queryFn của hook sở hữu.
+  const subscribe = useCallback((notify: () => void) => {
+    // Cache báo «added» ngay trong lúc màn con đang vẽ. Dời sang sau lượt vẽ như useIsFetching của thư viện.
+    const later = notifyManager.batchCalls(notify);
+    return client.getQueryCache().subscribe(event => {
+      if (event.type !== 'updated' && event.type !== 'added' && event.type !== 'removed') return;
+      const key = event.query.queryKey;
+      if (key.length === 2 && ((key[0] === 'auth' && key[1] === 'user') ||
+          (key[0] === 'my-permissions' && key[1] === org))) later();
+    });
+  }, [client, org]);
+  const auth = useSyncExternalStore(subscribe, () => client.getQueryState<{ id: string } | null>(['auth', 'user']));
+  const rights = useSyncExternalStore(subscribe, () => client.getQueryState<PermissionsMap>(['my-permissions', org]));
+  const failed = rights?.status === 'error' || auth?.status === 'error';
+  const revision = useRef({ data: rights?.data, value: 0 }).current;
+  if (revision.data !== rights?.data) {
+    revision.data = rights?.data;
     revision.value++;
   }
-  const actor = auth.data?.id;
+  const actor = auth?.data?.id;
   const [batch, setBatch] = useState<Batch>();
   useEffect(() => {
-    if (batch && (batch.actor !== actor || batch.org !== org || rights.isError || auth.isError)) setBatch(undefined);
-  }, [actor, org, batch, rights.isError, auth.isError]);
-  const scope = org && actor && !rights.isError && !auth.isError ? {
-    org, actor, permissions: revision.value, rights: rights.data,
+    if (batch && (batch.actor !== actor || batch.org !== org || failed)) setBatch(undefined);
+  }, [actor, org, batch, failed]);
+  const scope = org && actor && !failed ? {
+    org, actor, permissions: revision.value, rights: rights?.data,
     afterSave: (company: string | null | undefined, rows?: SavedCollection[]) => {
       if (company !== org || !rows?.length) return;
       const flag = client.getQueryState<{ enabled: boolean }>(flagKey({ org, actor, permissions: revision.value }));

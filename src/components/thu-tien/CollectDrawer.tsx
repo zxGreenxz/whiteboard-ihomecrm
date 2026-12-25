@@ -25,6 +25,7 @@ import { fetchCollectionVoucherId, fetchRecentInvoiceCollections } from '@/hooks
 import { useUpdateInvoiceNote } from '@/hooks/useUpdateInvoiceNote';
 import { useInvoice } from '@/hooks/useInvoices';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { reconcileAfterPayment } from '@/lib/bank-reconcile/collection';
 import { useReconcile } from '@/lib/bank-reconcile/context';
 import { canUse } from '@/lib/permissionPages';
 import { getInvoiceEditMode } from '@/lib/invoiceUtils';
@@ -194,7 +195,7 @@ export function CollectDrawer({
     }
     if (!result.ok.includes(invoice.id)) {reportFailure(new TypeError('Unconfirmed invoice collection'));return false;}
     toast.success(`Đã ghi nhận khoản thu cho hóa đơn ${invoice.invoice_number || fullCode}.`);
-    reconcile?.afterSave(invoice.organization_id, result.transfers);
+    reconcileAfterPayment(() => reconcile?.afterSave(invoice.organization_id, result.transfers));
     return true;
   };
   /**

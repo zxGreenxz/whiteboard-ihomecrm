@@ -62,6 +62,7 @@ import { collectionClock, findRecentDuplicateCollection } from '@/lib/duplicateC
 import { useAuth } from '@/hooks/useAuth';
 import { BulkStatus } from '@/components/bank-reconcile/BulkStatus';
 import { TransferStatus } from '@/components/bank-reconcile/TransferStatus';
+import { reconcileAfterPayment } from '@/lib/bank-reconcile/collection';
 import { useReconcile } from '@/lib/bank-reconcile/context';
 import { supabase } from '@/integrations/supabase/client';
 import { restoredReceipt, uploadReceiptToStorage, validateReceiptFile } from '@/lib/receiptUpload';
@@ -726,7 +727,7 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
       });
 
       setConfirmedVoucherIds(previous=>[...new Set([...previous,...(result.voucherIds ?? [])])]);
-      reconcile?.afterSave(receivingOrgId, result.transfers);
+      reconcileAfterPayment(() => reconcile?.afterSave(receivingOrgId, result.transfers));
       result.ok.forEach(id=>unknownInvoicesRef.current.add(id));
       result.failures.filter(f=>f.outcomeUnknown).forEach(f=>unknownInvoicesRef.current.add(f.invoice_id));
       if (result.failures.length === 0) {

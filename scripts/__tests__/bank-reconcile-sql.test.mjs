@@ -405,7 +405,11 @@ it('05/13. Đối thủ bị RLS ẩn chặn ghép ở cả hai chiều, không 
   try {
     expect(await n.mot("SELECT count(*)::int AS n FROM public.income_expenses WHERE id=$1", [hidden])).toEqual({ n: 1 });
     await denied(CHU, rpc('detail', { voucherId: hidden }));
-    await denied(CHU, rpc('vouchers', { voucherIds: [v, hidden] }));
+    const labels = await n.call('vouchers', { voucherIds: [v, hidden] });
+    expect(labels.total).toBe(1);
+    expect(labels.rows.map(row => row.voucherId)).toEqual([v]);
+    expect(JSON.stringify(labels)).not.toContain(hidden);
+    expect(await n.call('vouchers', { voucherIds: [hidden] })).toMatchObject({ total: 0, rows: [] });
     const m = await n.pair(v, t, 'review'), back = await n.incoming(t);
     for (const match of [m, back.match]) {
       expect(JSON.stringify(match)).not.toContain(hidden);
@@ -646,8 +650,9 @@ it('S1/S4. Tên qua cả hai RLS, hai khách trùng tên không nhân đôi, ẩ
   expect((await read()).roomHints).toMatchObject([{ reason: 'crm:name_and_due', customerId: null }]);
   for (const [table, filter] of [['customers', `id NOT IN ('${h.customer}','${h.second}')`],
     ['contract_customers', `contract_id<>'${h.hd}'`], ['invoices', `id<>'${invoice}'`]]) {
+    const { enabled } = await n.mot('SELECT relrowsecurity enabled FROM pg_class WHERE oid=$1::regclass', ['public.' + table]);
     await n.sql(`ALTER TABLE public.${table} ENABLE ROW LEVEL SECURITY;
-      CREATE POLICY fixture_visible ON public.${table} FOR SELECT TO authenticated USING (${filter})`);
+      CREATE POLICY fixture_visible ON public.${table} ${enabled ? 'AS RESTRICTIVE' : ''} FOR SELECT TO authenticated USING (${filter})`);
     try {
       const row = await read();
       expect(row.canOpen).toBe(false);
@@ -655,7 +660,7 @@ it('S1/S4. Tên qua cả hai RLS, hai khách trùng tên không nhân đôi, ẩ
       expect(row.roomHints.map(r => r.reason)).toEqual(table === 'invoices' ? [] : ['crm:due_only']);
       if (table === 'invoices') expect(JSON.stringify(row)).not.toContain(invoice);
     } finally {
-      await n.sql(`DROP POLICY fixture_visible ON public.${table}; ALTER TABLE public.${table} DISABLE ROW LEVEL SECURITY`);
+      await n.sql(`DROP POLICY fixture_visible ON public.${table}; ${enabled ? '' : 'ALTER TABLE public.' + table + ' DISABLE ROW LEVEL SECURITY'}`);
     }
   }
 });
@@ -736,13 +741,13 @@ it('N8. Mã phòng chỉ phá hòa trong nợ nhìn thấy, trùng mã hay mâu 
   expect(ambiguous.canOpen).toBe(false);
   expect(ambiguous.roomHints.map(h=>h.reason)).toEqual(['crm:due_only','crm:due_only']);
   await n.sql(`ALTER TABLE public.invoices ENABLE ROW LEVEL SECURITY;
-    CREATE POLICY visible_room ON public.invoices FOR SELECT TO authenticated USING (id<>'${second}')`);
+    CREATE POLICY visible_room ON public.invoices AS RESTRICTIVE FOR SELECT TO authenticated USING (id<>'${second}')`);
   try {
     await rename(a,'A-12');
     expect((await n.incoming(match)).roomHints).toMatchObject([{invoiceId:first,reason:'crm:due_only'}]);
     expect(JSON.stringify(await n.incoming(match))).not.toContain(second);
   } finally {
-    await n.sql('DROP POLICY visible_room ON public.invoices; ALTER TABLE public.invoices DISABLE ROW LEVEL SECURITY');
+    await n.sql('DROP POLICY visible_room ON public.invoices');
   }
 });
 
@@ -809,7 +814,7 @@ it('13. rút RLS hóa đơn trong lúc chờ hạn mức thì không trả previ
     INSERT INTO public.probe_visible VALUES(true);
     GRANT SELECT ON public.probe_visible TO authenticated;
     ALTER TABLE public.invoices ENABLE ROW LEVEL SECURITY;
-    CREATE POLICY probe_invoice ON public.invoices FOR SELECT TO authenticated USING ((SELECT allowed FROM public.probe_visible));`);
+    CREATE POLICY probe_invoice ON public.invoices AS RESTRICTIVE FOR SELECT TO authenticated USING ((SELECT allowed FROM public.probe_visible));`);
   try {
     await n.call('preview',x,null,GIU_AB);
     await holder.query('BEGIN');
@@ -820,7 +825,7 @@ it('13. rút RLS hóa đơn trong lúc chờ hạn mức thì không trả previ
     expect(await ketQua).toMatchObject({ma:'42501'});
   } finally {
     await holder.query('ROLLBACK'); c.release(); holder.release();
-    await n.sql('DROP POLICY probe_invoice ON public.invoices; ALTER TABLE public.invoices DISABLE ROW LEVEL SECURITY; DROP TABLE public.probe_visible');
+    await n.sql('DROP POLICY probe_invoice ON public.invoices; DROP TABLE public.probe_visible');
   }
 });
 
@@ -832,4 +837,114 @@ it('10. hai kỳ nợ cùng phòng cùng số tiền vẫn phân biệt được
   expect(roomHints).toHaveLength(2);
   expect(roomHints.find(r=>r.invoiceId===first)).toMatchObject({billingMonth:'2020-08'});
   expect(roomHints.find(r=>r.invoiceId===second).billingMonth).not.toBe('2020-08');
+});
+
+it('lọc bằng UUID ở vỏ invoker, tham số sai dạng vẫn là 22023', async () => {
+  const bad = 'invalid-fixture-id';
+  for (const [name, x] of [
+    ['preview', n.preview(bad, 101)],
+    ['preview', n.preview(randomUUID(), 101, { accountId: bad })],
+    ['detail', { voucherId: bad }],
+    ['detail', { invoiceId: bad, collectionId: bad }],
+    ['vouchers', { voucherIds: [bad] }],
+    ['vouchers', { voucherIds: bad }],
+  ]) {
+    const res = await n.bam(CHU, rpc(name, x));
+    expect(res.ma).toBe('22023');
+    expect(res.loi).not.toContain(bad);
+  }
+  for (const fn of ['app_private.bank_rec_probe_core_v1(uuid,jsonb)', 'public.bank_rec_detail_v1(uuid,jsonb)',
+    'public.bank_rec_vouchers_v1(uuid,jsonb,jsonb,integer)']) {
+    const { body } = await n.mot('SELECT pg_get_functiondef($1::regprocedure) body', [fn]);
+    expect(body).not.toMatch(/\.(?:id|payment_collection_id)\)?::text/i);
+  }
+});
+
+it('RLS thật ở bảy bảng đọc, quyền JWT giả của tổ chức khác không nhìn thấy dòng mẫu', async () => {
+  const tables = ['invoices','accounts','contracts','rooms','buildings','income_expenses','payments'];
+  const { rows } = await n.sql(`SELECT c.relname, c.relrowsecurity,
+      array_agg(p.polname ORDER BY p.polname) FILTER (WHERE p.polcmd IN ('r','*')) AS policies
+    FROM pg_class c LEFT JOIN pg_policy p ON p.polrelid=c.oid
+    WHERE c.relnamespace='public'::regnamespace AND c.relname=ANY($1)
+    GROUP BY c.oid ORDER BY c.relname`, [tables]);
+  console.info('RLS', JSON.stringify(rows));
+  expect(rows.filter(r => r.relrowsecurity && r.policies?.length).map(r => r.relname)).toEqual(tables.sort());
+  await n.voucher(991771);
+  for (const table of tables) {
+    const query = ['SELECT count(*)::int r FROM public.' + table + ' WHERE organization_id=$1', [CTY]];
+    expect((await n.bam(CHU, query)).ok, table).toBeGreaterThan(0);
+    expect((await n.bam(NGOAI, query)).ok, table).toBe(0);
+  }
+});
+
+// Kết thúc sớm khi NOWAIT từ chối hoặc thấy cạnh chờ thật nếu thứ tự khóa bị đổi lại.
+async function conflictOrDone(proof, confirm, pending) {
+  let done = false;
+  void pending.then(() => { done = true; });
+  await vi.waitFor(async () => {
+    const { blocked } = await n.mot('SELECT $1=ANY(pg_blocking_pids($2)) blocked', [proof.processID, confirm.processID]);
+    expect(blocked || done).toBe(true);
+  }, { timeout: 3000, interval: 10 });
+}
+
+it('đua bổ sung chứng từ giữ payment V5 rồi xin invoice trong lúc xác nhận ghép', async () => {
+  const v = await n.voucher(991772);
+  const t = await n.tx(991772);
+  const match = await n.pair(v, t, 'suggested');
+  const { payment_id: payment } = await n.mot('SELECT payment_id FROM public.income_expenses WHERE id=$1', [v]);
+  const proof = await n.pool.connect(), confirm = await n.pool.connect();
+  let pending;
+  try {
+    await proof.query('BEGIN');
+    await proof.query('SELECT id FROM public.payments WHERE id=$1 AND collection_id IS NOT NULL FOR UPDATE', [payment])
+      .then(r => expect(r.rowCount).toBe(1));
+    const cmd = rpc('confirm', request(v, match.candidates[0]), randomUUID());
+    pending = n.goi(confirm, CHU, cmd);
+    await conflictOrDone(proof, confirm, pending);
+    // Đi tiếp đúng hàm cũ. Có thể bị từ chối sau khi đã khóa hóa đơn và phiếu.
+    await proof.query("SELECT set_config('request.jwt.claims',$1,true)", [JSON.stringify({ sub: CHU, role: 'authenticated' })]);
+    const err = await proof.query('SELECT public.attach_payment_receipt_v1($1,$2)', [payment, await n.anh(CHU)])
+      .then(() => null, e => e.code);
+    await proof.query('ROLLBACK');
+    const result = await pending;
+    expect([err, result.ma]).not.toContain('40P01');
+    expect([null, '42501', '55000']).toContain(err);
+    expect(result.ma).toBe('PT409');
+    expect((await n.bam(CHU, cmd)).ok?.data.state).toBe('linked');
+    await n.pair(v, t, 'linked');
+  } finally {
+    await proof.query('ROLLBACK');
+    await pending;
+    proof.release();
+    confirm.release();
+  }
+});
+
+it('đua ghi chú: bên giữ phiếu vẫn xin được quyền công ty, không chờ chéo với ghép', async () => {
+  const v = await n.voucher(991773), t = await n.tx(991773);
+  const match = await n.pair(v, t, 'suggested');
+  const proof = await n.pool.connect(), confirm = await n.pool.connect();
+  const cmd = rpc('confirm', request(v, match.candidates[0]), randomUUID());
+  let pending;
+  try {
+    await proof.query('BEGIN');
+    await proof.query('SELECT id FROM public.income_expenses WHERE id=$1 FOR UPDATE', [v]);
+    pending = n.goi(confirm, CHU, cmd);
+    await conflictOrDone(proof, confirm, pending);
+    await proof.query("SELECT set_config('request.jwt.claims',$1,true)", [JSON.stringify({ sub: GIU_AB, role: 'authenticated' })]);
+    const err = await proof.query("SELECT public.append_income_expense_supplement_v1($1,'Ghi chú mẫu','[]',$2)", [v, maBam()])
+      .then(() => null, e => e.code);
+    await proof.query('ROLLBACK');
+    const result = await pending;
+    expect([err, result.ma]).not.toContain('40P01');
+    expect(err).toBeNull();
+    expect(result.ma).toBe('PT409');
+    expect((await n.detail(v)).state).toBe('suggested');
+    expect((await n.bam(CHU, cmd)).ok?.data.state).toBe('linked');
+  } finally {
+    await proof.query('ROLLBACK');
+    await pending;
+    proof.release();
+    confirm.release();
+  }
 });

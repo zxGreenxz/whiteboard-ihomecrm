@@ -58,8 +58,8 @@ const GIEO = `
   INSERT INTO public.team_members(organization_id,team_id,member_id,user_id) SELECT '${CTY}','${id(171)}',u,'${CHU}' FROM unnest(ARRAY['${GIU_A}','${GIU_AB}','${LAP}']::uuid[]) u;`;
 
 /** Nền đủ trigger, đã gieo người và sổ, kèm các phép lập phiếu theo nguồn. `goc`: RPC riêng của một test. */
-export async function moHoSo({ goc = [] } = {}) {
-  const n = await moNen({ goc: [...GOC_NGUON, ...goc], duTrigger: BANG_TIEN });
+export async function moHoSo({ goc = [], rls = [] } = {}) {
+  const n = await moNen({ goc: [...GOC_NGUON, ...goc], rls, duTrigger: BANG_TIEN });
   try { await n.pool.query(GIEO); await n.batMotDuong(true); } catch (e) { await n.dong(); throw e; }
   let so = 1000;
   const chay = async (sql, p) => (await n.pool.query(sql, p)).rows[0];

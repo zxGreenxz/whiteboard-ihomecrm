@@ -81,7 +81,7 @@ test('Đối soát chuyển khoản từ tin giả đến V5, gỡ ghép, K1 và
     amount, room: randomUUID(), invoice: randomUUID(), customer: randomUUID(), contract: randomUUID(),
     label: 'P' + (501 + i), name: i ? 'MAU NHU Y' : 'MAU TRUC LAM',
   }));
-  const seed = rows.map(r => `
+  const seedRoom = (r: typeof rows[number]) => `
     INSERT INTO public.rooms(id,organization_id,building_id,name,rent_price,deposit_amount,status)
       VALUES('${r.room}','${org}','${house}','${r.label}',${r.amount},0,'AVAILABLE');
     INSERT INTO public.contracts(id,organization_id,user_id,room_id,contract_number,status,signed_date,start_date,end_date,rent_price,total_deposit)
@@ -91,7 +91,8 @@ test('Đối soát chuyển khoản từ tin giả đến V5, gỡ ghép, K1 và
     INSERT INTO public.contract_customers(organization_id,contract_id,customer_id,is_representative)
       VALUES('${org}','${r.contract}','${r.customer}',true);
     INSERT INTO public.invoices(id,organization_id,user_id,building_id,contract_id,room_id,billing_month,due_date,status,subtotal,total_amount)
-      VALUES('${r.invoice}','${org}','${actor}','${house}','${r.contract}','${r.room}','${day.slice(0,7)}',date '${day}'+5,'APPROVED',${r.amount},${r.amount});`).join('\n');
+      VALUES('${r.invoice}','${org}','${actor}','${house}','${r.contract}','${r.room}','${day.slice(0,7)}',date '${day}'+5,'APPROVED',${r.amount},${r.amount});`;
+  const seed = rows.map(seedRoom).join('\n');
   await sql(`BEGIN;
     DO $check$ BEGIN
       IF NOT EXISTS (SELECT FROM public.organizations o JOIN public.buildings b ON b.organization_id=o.id
@@ -237,6 +238,13 @@ test('Đối soát chuyển khoản từ tin giả đến V5, gỡ ghép, K1 và
       expect(entries.map(r => r.invoice_id).sort()).toEqual(rows.map(r => r.invoice).sort());
     });
     const target = uuid((await receipts()).find(row => row.invoice_id === one.invoice)?.id);
+    async function loginMaker(guest: Page) {
+      await guest.goto('/login');
+      await guest.getByRole('textbox', { name: 'Tài Khoản' }).fill(env.FLEET_EMAIL_DEPOSIT_MAKER!);
+      await guest.getByRole('textbox', { name: 'Mật khẩu' }).fill(env.FLEET_PASS_DEPOSIT_MAKER!);
+      await guest.getByRole('button', { name: 'Đăng nhập' }).click();
+      await guest.waitForURL(url => !url.pathname.startsWith('/login'));
+    }
     for (const wrongHouse of [false, true]) {
       await test.step(wrongHouse ? 'Quản lý được giao nhà khác' : 'Nhân viên thiếu quyền đối soát', async () => {
         if (wrongHouse) {
@@ -254,11 +262,7 @@ test('Đối soát chuyển khoản từ tin giả đến V5, gỡ ghép, K1 và
         }
         const guest = await page.context().browser()!.newPage({ baseURL: env.FLEET_BASE_URL });
         try {
-          await guest.goto('/login');
-          await guest.getByRole('textbox', { name: 'Tài Khoản' }).fill(env.FLEET_EMAIL_DEPOSIT_MAKER!);
-          await guest.getByRole('textbox', { name: 'Mật khẩu' }).fill(env.FLEET_PASS_DEPOSIT_MAKER!);
-          await guest.getByRole('button', { name: 'Đăng nhập' }).click();
-          await guest.waitForURL(url => !url.pathname.startsWith('/login'));
+          await loginMaker(guest);
           await guest.goto('/income-expense');
           await guest.getByRole('tab', { name: 'Phiếu lẻ' }).waitFor();
           await expect(tab(guest)).toHaveCount(0);
@@ -306,6 +310,92 @@ test('Đối soát chuyển khoản từ tin giả đến V5, gỡ ghép, K1 và
         }
       });
     }
+    await test.step('JWT có V ở nhà phụ và sổ chung không đọc được dữ liệu hoặc số đếm nhà chính', async () => {
+      const grant = randomUUID();
+      // Tin khảo sát chưa có phiếu. Tạo hóa đơn cùng tên và tiền để có gợi ý thật làm đối chứng.
+      const witness = { amount: 31700, label: 'P503', name: 'MAU VAN AN',
+        room: randomUUID(), contract: randomUUID(), customer: randomUUID(), invoice: randomUUID() };
+      await sql(`BEGIN; ${seedRoom(witness)} COMMIT;`);
+      const entries = await receipts();
+      expect(entries).toHaveLength(2);
+      const range = { accountId: book, from: since, to: now() };
+      const args = (f: Record<string, unknown>) => ({ o: org, f, c: null, n: 50 });
+      const read = (browser: Page, name: string, input: Record<string, unknown>) =>
+        browser.evaluate(async ({ api, name, input }) => {
+          const key = 'sb-' + new URL(api.url).hostname.split('.')[0] + '-auth-token';
+          const token = JSON.parse(localStorage.getItem(key) || '{}').access_token;
+          if (!token) throw Error('Thiếu JWT của phiên thử');
+          const response = await fetch(api.url + '/rest/v1/rpc/bank_rec_' + name + '_v1', {
+            method: 'POST', redirect: 'error',
+            headers: { apikey: api.key, authorization: 'Bearer ' + token,
+              'content-type': 'application/json', 'content-profile': 'public' },
+            body: JSON.stringify(input),
+          });
+          return { status: response.status, body: await response.json() };
+        }, { api, name, input });
+      const credit = args({ ...range, state: 'no_voucher', amount: witness.amount });
+      const control = await read(page, 'incoming', credit);
+      expect(control).toMatchObject({ status: 200, body: { data: { total: 1,
+        rows: [{ roomHints: [expect.objectContaining({ invoiceId: witness.invoice, roomId: witness.room })] }] } } });
+      const txId = uuid(control.body.data.rows[0].txId);
+      expect(await read(page, 'vouchers', args(range))).toMatchObject({ status: 200, body: { data: { total: 2 } } });
+
+      const guest = await page.context().browser()!.newPage({ baseURL: env.FLEET_BASE_URL });
+      try {
+        // Khóa view chỉ nhận scope ORGANIZATION. V còn bắt buộc quyền tòa và sổ,
+        // được kiểm trên cả hai tòa trước khi gọi qua phiên nhân viên.
+        await sql(`BEGIN;
+          UPDATE public.buildings SET default_account_id_tk='${book}' WHERE id='${other}' AND organization_id='${org}';
+          INSERT INTO public.member_permission_overrides(id,organization_id,membership_id,permission_key,effect,reason,scope_mode)
+            SELECT '${grant}',organization_id,id,'bank_reconcile.view','ALLOW','E2E JWT nhà phụ','ORGANIZATION'
+            FROM public.organization_memberships WHERE organization_id='${org}' AND user_id='${maker}';
+          INSERT INTO public.member_override_scopes(organization_id,override_id,scope_id)
+            SELECT '${org}','${grant}',id FROM public.authorization_scopes
+            WHERE organization_id='${org}' AND scope_type='ORGANIZATION';
+          ${claims(maker)}
+          DO $check$ BEGIN
+            IF app_private.can_v3('bank_reconcile.view','${other}','${book}') IS NOT TRUE
+              OR app_private.bank_rec_access_v1('${org}','${other}','${book}','view') IS NOT TRUE
+              OR app_private.bank_rec_access_v1('${org}','${house}','${book}','view') IS NOT FALSE
+              THEN RAISE EXCEPTION 'Sai quyền V nhà phụ'; END IF;
+          END $check$;
+          COMMIT;`);
+        await loginMaker(guest);
+        const forbidden = [house, txId, ...entries.flatMap(r => [r.id, r.code, r.batch]),
+          ...[...rows, witness].flatMap(r => [r.room, r.label, r.invoice, r.customer, r.name, r.contract])];
+        const checked = async (name: string, input: Record<string, unknown>) => {
+          const result = await read(guest, name, input);
+          const serialized = JSON.stringify(result.body).toLowerCase();
+          for (const value of forbidden) expect(serialized).not.toContain(value.toLowerCase());
+          return result;
+        };
+        for (const f of [range, { voucherIds: entries.map(r => r.id) }, { ...range, states: ['suggested', 'linked'] }]) {
+          const result = await checked('vouchers', args(f));
+          expect(result).toMatchObject({ status: 200, body: { ok: true, data: {
+            rows: [], total: 0, amountTotal: '0', next: null,
+          } } });
+          expect(result.body.data.byState).toEqual({});
+        }
+        // Gợi ý phòng nằm trong incoming. Sổ chung thiếu quyền một nhà phải bị từ chối cả trang.
+        for (const input of [args({ ...range, state: 'no_voucher' }), args({ ...range, txId })]) {
+          const result = await checked('incoming', input);
+          expect(result).toMatchObject({ status: 403, body: { code: '42501' } });
+          expect(result.body).not.toHaveProperty('data');
+        }
+        const detail = await checked('detail', { o: org, x: { voucherId: target } });
+        expect(detail).toMatchObject({ status: 403, body: { code: '42501' } });
+        expect(detail.body).not.toHaveProperty('data');
+      } finally {
+        try {
+          await sql(`BEGIN;
+            DELETE FROM public.member_permission_overrides WHERE id='${grant}' AND organization_id='${org}';
+            UPDATE public.buildings SET default_account_id_tk=NULL WHERE id='${other}' AND organization_id='${org}';
+            COMMIT;`);
+        } finally {
+          await guest.close();
+        }
+      }
+    });
   } finally {
     for (const batch of new Set((await receipts()).map(r => uuid(r.batch)))) {
       await sql(`BEGIN; ${claims(actor)} SET LOCAL ROLE authenticated;

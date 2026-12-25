@@ -7,7 +7,9 @@ import { CollectPayForm } from '@/components/thu-tien/CollectPayForm';
 import RecordPaymentDialog from '@/components/invoices/RecordPaymentDialog';
 import BulkRecordPaymentDialog from '@/components/invoices/BulkRecordPaymentDialog';
 import { ReconcileContext } from '@/lib/bank-reconcile/context';
+import * as collection from '@/lib/bank-reconcile/collection';
 import { bank, BankError, type Match } from '@/lib/bank-reconcile/service';
+import { useBankFlags, useDenied } from '@/lib/bank-reconcile/queries';
 import { messages } from '@/lib/bank-reconcile/messages';
 import Receipt from '../Receipt';
 import { TransferStatus } from '../TransferStatus';
@@ -294,3 +296,75 @@ it.each(['not_seen', 'unavailable', 'suggested', 'used', 'review', 'review_held'
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(!!screen.queryByRole('complementary')).toBe(['used', 'review', 'review_held'].includes(state));
   });
+
+it('đổi tiền sau lỗi cờ không gọi lại trong 5 phút, hết hạn thì đọc lại', async () => {
+  vi.useFakeTimers();
+  vi.mocked(bank.flags).mockRejectedValue(new Error('offline'));
+  collect();
+  const tick = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  change('Hình thức dòng 1', 'TK');
+  await tick(100);
+  change('Số tiền dòng 1', '300000');
+  await tick(299800);
+  change('Số tiền dòng 1', '250000');
+  await tick(1);
+  expect(bank.flags).toHaveBeenCalledOnce();
+  await tick(200);
+  change('Số tiền dòng 1', '200000');
+  await tick(1);
+  expect(bank.flags).toHaveBeenCalledTimes(2);
+  expect(bank.preview).not.toHaveBeenCalled();
+});
+
+it('đổi trang và useDenied vẫn đọc lại cờ lỗi ngay', async () => {
+  vi.mocked(bank.flags).mockRejectedValue(new Error('offline'));
+  function Flags() {
+    const flags = useBankFlags(scope);
+    const refresh = useDenied(scope);
+    return <button onClick={() => refresh(new BankError('42501'))}>{flags.errorUpdateCount}</button>;
+  }
+  const client = new QueryClient();
+  const tree = (key: string) => <QueryClientProvider client={client}><Flags key={key} /></QueryClientProvider>;
+  const view = render(tree('one'));
+  const path = location.pathname;
+  try {
+    fireEvent.click(await screen.findByText('1'));
+    await screen.findByText('2');
+    history.pushState({}, '', '/thu-tien');
+    view.rerender(tree('two'));
+    await screen.findByText('3');
+  } finally {
+    history.replaceState({}, '', path);
+  }
+});
+
+it.each(['single', 'bulk', 'savedCollection', 'async'])('lỗi đối soát sau ghi vẫn đóng %s và không báo thu lỗi', async kind => {
+  const fail = () => { throw new Error('fixture'); };
+  const saved = vi.spyOn(collection, 'savedCollection');
+  if (kind === 'savedCollection') saved.mockImplementationOnce(fail);
+  else if (kind === 'async') f.afterSave.mockRejectedValueOnce(new Error('fixture'));
+  else f.afterSave.mockImplementationOnce(fail);
+  const close = vi.fn();
+  if (kind !== 'bulk') {
+    mount(<RecordPaymentDialog open onOpenChange={close} invoice={f.invoice as never} />);
+    pick('TK');
+    fireEvent.click(screen.getByRole('button', { name: 'Ghi nhận thanh toán' }));
+  } else {
+    mount(<BulkRecordPaymentDialog open onOpenChange={close} />);
+    pick('Nhà mẫu');
+    fireEvent.click(screen.getByText('Tải dữ liệu'));
+    for (const name of ['Mẫu i1', 'Mẫu i2']) {
+      const row = (await screen.findByText(name)).closest('tr')!;
+      fireEvent.change(within(row).getAllByRole('textbox')[2], { target: { value: '450000' } });
+    }
+    fireEvent.click(screen.getByRole('button', { name: /Ghi nhận 2 thanh toán/ }));
+  }
+  await waitFor(() => expect(close).toHaveBeenCalledWith(false));
+  if (kind === 'savedCollection') {
+    expect(saved).toHaveBeenCalledOnce();
+    expect(f.afterSave).not.toHaveBeenCalled();
+  } else expect(f.afterSave).toHaveBeenCalledOnce();
+  expect(kind === 'bulk' ? f.bulk : f.record).toHaveBeenCalledOnce();
+  expect(screen.queryByText(/Chưa gửi lệnh thu tiền|Chưa xác nhận được kết quả thu/)).toBeNull();
+  expect(f.notify).not.toHaveBeenCalled();
+});

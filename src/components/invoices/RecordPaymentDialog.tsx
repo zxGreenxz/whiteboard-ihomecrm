@@ -55,7 +55,7 @@ import { duplicateCollectionQuestion, findRecentDuplicateCollection } from '@/li
 import { useAuth } from '@/hooks/useAuth';
 import { TransferStatus } from '@/components/bank-reconcile/TransferStatus';
 import { useReconcile } from '@/lib/bank-reconcile/context';
-import { savedCollection } from '@/lib/bank-reconcile/collection';
+import { reconcileAfterPayment, savedCollection } from '@/lib/bank-reconcile/collection';
 import type { InvoiceWithRelations } from '@/types/invoice';
 import { DollarSign, CheckCircle, Upload, X, Image, Loader2, Plus, Minus } from 'lucide-react';
 import { restoredReceipt, uploadReceiptToStorage, validateReceiptFile } from '@/lib/receiptUpload';
@@ -624,8 +624,8 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
       collectionAttemptRef.current = null;
       handleClose();
       timing.feedbackShown();
-      reconcile?.afterSave(receivingOrgId, savedCollection(result, invoice.id, invoice.invoice_number || 'Hóa đơn',
-        request.tenders.some(t => t.payment_method === 'TK' || t.payment_method === 'TT')));
+      reconcileAfterPayment(() => reconcile?.afterSave(receivingOrgId, savedCollection(result, invoice.id, invoice.invoice_number || 'Hóa đơn',
+        request.tenders.some(t => t.payment_method === 'TK' || t.payment_method === 'TT'))));
     } catch (error) {
       console.error('Payment error:', error);
       const started=!!collectionAttemptRef.current?.started;

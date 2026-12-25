@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
-type QueryFixture = { data: unknown; status: string; fetchStatus: string; isLoading: boolean; isError: boolean; error: unknown; refetch: ReturnType<typeof vi.fn> };
-const h=vi.hoisted(()=>({transfer: '', error:vi.fn(), info:vi.fn(), collect:vi.fn(), invoices:{} as QueryFixture,buildings:{} as QueryFixture,collectors:{} as QueryFixture}));
+type QueryFixture = { isFetching?: boolean; data: unknown; status: string; fetchStatus: string; isLoading: boolean; isError: boolean; error: unknown; refetch: ReturnType<typeof vi.fn> };
+const h=vi.hoisted(()=>({transfer: '', error:vi.fn(), info:vi.fn(), afterSave:vi.fn(), success:vi.fn(), collect:vi.fn(), invoices:{} as QueryFixture,buildings:{} as QueryFixture,collectors:{} as QueryFixture}));
 vi.mock('react-router-dom',()=>({useLocation:()=>({state:{transfer:h.transfer}}),useNavigate:()=>vi.fn(),useSearchParams:()=>[new URLSearchParams(),vi.fn()]}));
 vi.mock('@/hooks/useThuTienBuildings',()=>({useThuTienBuildings:()=>h.buildings}));
 vi.mock('@/hooks/useCollectionReport',()=>({useInvoiceItemsLite:()=>({data:[]}),useThuTienInvoices:()=>h.invoices}));
@@ -11,15 +11,15 @@ vi.mock('@/hooks/useMyPermissions',()=>({useMyPermissions:()=>({data:{}})}));
 vi.mock('@/lib/permissionPages',()=>({canUse:()=>true}));
 vi.mock('@/hooks/useCashHandovers',()=>({useCashHandoverList:()=>({actionCount:0})}));
 vi.mock('@/hooks/usePersistedState',async()=>{const {useState}=await import('react');return {usePersistedState:(_key:string,value:unknown)=>useState(value)};});
-vi.mock('@/components/thu-tien/BuildingPills',()=>({BuildingPills:()=>null}));
+vi.mock('@/components/thu-tien/BuildingPills',()=>({BuildingPills:({onChange}:{onChange:(id:string)=>void})=><button onClick={()=>onChange('second')}>Nhà khác</button>}));
 vi.mock('@/components/thu-tien/CollectSummaryBar',()=>({CollectSummaryBar:()=> <div>Tổng tiền theo dữ liệu</div>}));
 vi.mock('@/components/thu-tien/TimeFilter',()=>({TimeFilter:({onChange}:{onChange:(value:string)=>void})=><button onClick={()=>onChange('date')}>Chọn ngày</button>}));
 vi.mock('@/components/thu-tien/DatePanel',()=>({DatePanel:()=>null}));
 vi.mock('@/components/thu-tien/StatusFilter',()=>({StatusFilter:()=>null}));
-vi.mock('@/components/thu-tien/RoomCellGrid',()=>({RoomCellGrid:({list,emptyMessage,emptyIcon}:{list:unknown[];emptyMessage:string;emptyIcon:string})=> <><div>Danh sách thu tiền</div>{list.length===0&&<p>{emptyIcon} {emptyMessage}</p>}</>}));
+vi.mock('@/components/thu-tien/RoomCellGrid',()=>({RoomCellGrid:({list,emptyMessage,emptyIcon,onOpen}:{list:unknown[];onOpen:(i:unknown)=>void;emptyMessage:string;emptyIcon:string})=> <><div>Danh sách thu tiền</div>{list.length>1&&<button onClick={()=>onOpen(list[1])}>Phòng khác</button>}{list.length===0&&<p>{emptyIcon} {emptyMessage}</p>}</>}));
 
-vi.mock('sonner',()=>({toast:{error:h.error,info:h.info,success:vi.fn()}}));
-vi.mock('@/lib/bank-reconcile/context',()=>({useReconcile:()=>({org:'o',actor:'u'})}));
+vi.mock('sonner',()=>({toast:{error:h.error,info:h.info,success:h.success}}));
+vi.mock('@/lib/bank-reconcile/context',()=>({useReconcile:()=>({org:'o',actor:'u',afterSave:h.afterSave})}));
 vi.mock('@/components/bank-reconcile/IncomingDraft',async()=>{
   const {useEffect}=await import('react');
   return {default:function DraftFixture({open}:{open:(month:string,building:string,draft:unknown)=>void}){
@@ -89,9 +89,10 @@ it('không báo đã thu đủ theo ngày khi hóa đơn kỳ trước chỉ đ�
 });
 
 const current = {id:'i',organization_id:'o',building_id:'b',status:'APPROVED',payments:[],total_amount:100,paid_amount:0,remaining_amount:100};
-function handoff(rows:unknown[]) {
+function handoff(rows:unknown[], fetching = false) {
   h.buildings=ready([{id:'b',name:'Tòa mẫu'}]);
-  h.invoices=ready(rows);
+  h.invoices={...ready(rows),isFetching:fetching};
+  if (fetching) h.buildings=ready([{id:'b',name:'Tòa mẫu'},{id:'second',name:'Tòa phụ'}]);
   h.transfer=prepareCollection({org:'o',actor:'u',permissions:1},'a','t','2026-12-25',{
     invoiceId:'i',buildingId:'b',roomId:'r',roomName:'Mẫu',contractId:'c',canOpen:true,count:1,reason:'crm:confirmed_payer',customerName:null
   })!;
@@ -120,4 +121,32 @@ it('báo thiếu hóa đơn và đóng',async()=>{
   handoff([]);
   await waitFor(()=>expect(h.error).toHaveBeenCalledWith(expect.stringContaining('Không tìm thấy hóa đơn')));
   expect(screen.queryByText('Có điền sẵn')).toBeNull();
+});
+
+it('lỗi afterSave sau ghi không trở thành lỗi thu', async () => {
+  h.afterSave.mockImplementationOnce(() => { throw new Error('fixture'); });
+  h.collect.mockResolvedValue({ok:['i'],failures:[],transfers:[]});
+  handoff([current]);
+  await screen.findByText('Có điền sẵn');
+  const submit = screen.getByRole('button',{name:/^Thu /}) as HTMLButtonElement;
+  await waitFor(() => expect(submit.disabled).toBe(false));
+  fireEvent.click(submit);
+  await waitFor(() => expect(h.afterSave).toHaveBeenCalledOnce());
+  expect(h.success).toHaveBeenCalledOnce();
+  expect(h.collect).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it.each(['phòng','kỳ','nhà'])('bỏ bàn giao khi tự đổi %s trong lúc tải danh sách', async action => {
+  const rows = [current,{...current,id:'j'}];
+  const app=handoff(rows,true);
+  await waitFor(()=>expect((app.container.querySelector('input[type=month]') as HTMLInputElement).value).toBe('2026-12'));
+  await waitFor(()=>expect(screen.getByText('Phòng khác')).toBeTruthy());
+  if (action==='kỳ') fireEvent.change(app.container.querySelector('input[type=month]')!, {target:{value:'2026-11'}});
+  else fireEvent.click(screen.getByText(action==='phòng'?'Phòng khác':'Nhà khác'));
+  h.invoices=ready(rows);
+  app.rerender(<ThuTien/>);
+  expect(screen.queryByText('Có điền sẵn')).toBeNull();
+  expect(h.error).not.toHaveBeenCalled();
+  if(action==='phòng') expect(screen.getByText('Chưa điền')).toBeTruthy();
 });

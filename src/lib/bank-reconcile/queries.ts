@@ -5,9 +5,25 @@ import { flagKey, flagLifetime } from './context';
 
 export type Scope = { org: string; actor: string; permissions: number };
 
+// Mỗi query giữ lỗi riêng theo công ty, người và quyền. Không kéo dài tuổi cache.
+const failedPage = new WeakMap<object, string>();
+const page = () => globalThis.location?.pathname ?? '';
+
 export function useBankFlags(scope: Scope, enabled = true) {
   return useQuery({
-    queryKey: flagKey(scope), queryFn: () => bank.flags(scope.org), enabled,
+    queryKey: flagKey(scope),
+    queryFn: async ({ client, queryKey }) => {
+      const path = page();
+      try {
+        return await bank.flags(scope.org);
+      } catch (error) {
+        const query = client.getQueryCache().find({ queryKey, exact: true });
+        if (query) failedPage.set(query, path);
+        throw error;
+      }
+    },
+    enabled: query => enabled && !(query.state.status === 'error' &&
+      failedPage.get(query) === page() && Date.now() - query.state.errorUpdatedAt < 5 * 60_000),
     staleTime: flagLifetime, gcTime: flagLifetime, retry: false, refetchOnWindowFocus: false,
     meta: { silent: true }, networkMode: 'always',
   });
@@ -20,7 +36,10 @@ export function useDenied(scope: Scope | null, error?: unknown) {
   const { org, actor, permissions } = scope ?? {};
   const refresh = useCallback((issue: unknown) => {
     if (!org || !actor || permissions === undefined || !(issue instanceof BankError) || issue.code !== '42501') return;
-    void client.invalidateQueries({ queryKey: flagKey({ org, actor, permissions }), exact: true }, { cancelRefetch: false });
+    const filter = { queryKey: flagKey({ org, actor, permissions }), exact: true };
+    const query = client.getQueryCache().find(filter);
+    if (query) failedPage.delete(query);
+    void client.invalidateQueries(filter, { cancelRefetch: false });
   }, [client, org, actor, permissions]);
   useEffect(() => { refresh(error); }, [error, refresh]);
   return refresh;

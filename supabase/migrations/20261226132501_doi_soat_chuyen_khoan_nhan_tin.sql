@@ -109,10 +109,12 @@ BEGIN
   ELSE RAISE invalid_parameter_value;
   END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('bank_rec_map_v1',0));
+  -- Chỉ khóa công ty do quản trị viên truyền vào. Không chọn khóa theo chủ của nguồn.
+  IF o IS NOT NULL AND app_private.lock_org_for_decision_v1(o) IS NULL THEN RAISE insufficient_privilege; END IF;
   SELECT * INTO src FROM app_private.bank_event_sources WHERE id=sid FOR UPDATE;
   IF NOT FOUND OR (src.organization_id IS NOT NULL AND (NOT app_private.bank_rec_org_v1(src.organization_id)
     OR src.organization_id<>o)) THEN RAISE insufficient_privilege; END IF;
-  IF o IS NOT NULL AND app_private.lock_org_for_decision_v1(o) IS NULL THEN RAISE insufficient_privilege; END IF;
+  IF o IS NOT NULL AND NOT app_private.bank_rec_org_v1(o) THEN RAISE insufficient_privilege; END IF;
   IF public.is_super_admin() IS NOT TRUE THEN RAISE insufficient_privilege; END IF;
   SELECT * INTO prior FROM app_private.bank_event_audit WHERE action='reconcile_map' AND detail->>'requestId'=q::text;
   IF FOUND THEN
@@ -146,7 +148,7 @@ BEGIN
     IF NOT FOUND OR NOT src.enabled OR src.revoked_at IS NOT NULL OR (obs.tail4 IS NULL AND NOT single_ac)
       THEN RAISE insufficient_privilege; END IF;
     PERFORM FROM public.accounts ac WHERE ac.organization_id=o AND ac.id=a AND NOT ac.is_virtual AND ac.deleted_at IS NULL
-      AND (ac.stopped_at IS NULL OR hi<=ac.stopped_at) FOR SHARE;
+      AND (ac.stopped_at IS NULL OR hi<=ac.stopped_at) FOR SHARE NOWAIT;
     IF NOT FOUND THEN RAISE insufficient_privilege; END IF;
     IF obs.account_tag IS NULL AND obs.tail4 IS NOT NULL AND
       app_private.bank_rec_ambiguous_v1(sid,obs.bank_code,obs.tail4,span,obs.tail4,NULL)
@@ -229,7 +231,7 @@ BEGIN
     VALUES(actor,'reconcile_map',sid,jsonb_build_object('requestId',q,'hash',fingerprint,'result',result));
   RETURN jsonb_build_object('ok',true,'data',result);
 EXCEPTION WHEN data_exception THEN RAISE EXCEPTION 'Invalid input' USING ERRCODE='22023';
-  WHEN unique_violation THEN RAISE SQLSTATE 'PT409';
+  WHEN unique_violation OR lock_not_available THEN RAISE SQLSTATE 'PT409';
 END
 $fn$;
 
@@ -531,6 +533,7 @@ DECLARE
   outcome text:=x->>'state'; why text:=x->>'reason'; eff timestamptz; changed boolean; held boolean:=false;
   reject constant jsonb:='{"accepted":false,"state":"obsolete"}';
   weak_ids uuid[]; affected uuid[]; org_id uuid;
+  locked_groups jsonb:='{}';
 BEGIN
   IF version IS DISTINCT FROM '1' OR outcome IS NULL OR outcome NOT IN ('done','unmapped','failed','unknown','ignored')
     OR x-ARRAY['state','reason','senderRule','observation','balanceTag','mappingId','mapRev','settingsRev']<>'{}' THEN RETURN reject; END IF;
@@ -538,7 +541,10 @@ BEGIN
     AND j.state='running' AND NOT j.paused AND j.lease_until>clock_timestamp();
   IF NOT FOUND THEN RETURN reject; END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('bank_rec_map_v1',0));
-  PERFORM FROM app_private.bank_event_sources s WHERE s.id=e.source_id FOR UPDATE;
+  -- Chụp lại việc sau khi qua hàng đợi ánh xạ, chưa khóa nguồn khi chờ công ty.
+  SELECT * INTO e FROM app_private.bank_transaction_events j WHERE j.event_id=$1 AND j.lease=$2
+    AND j.state='running' AND NOT j.paused AND j.lease_until>clock_timestamp();
+  IF NOT FOUND THEN RETURN reject; END IF;
   SELECT * INTO r FROM app_private.bank_inbound_events raw WHERE raw.id=$1 AND raw.source_id=e.source_id;
   IF NOT FOUND OR r.event_type='gateway.test' THEN RETURN reject; END IF;
   IF outcome IN ('done','unmapped') THEN
@@ -584,26 +590,32 @@ BEGIN
   -- Khóa các công ty bị ảnh hưởng theo ID trước khi giữ nhóm. Không dời liên kết giữa công ty.
   o:=coalesce(old_tx.organization_id,m.organization_id);
   affected:=ARRAY(SELECT w.organization_id FROM app_private.bank_transactions w WHERE w.id=ANY(weak_ids)
-    UNION SELECT o WHERE o IS NOT NULL ORDER BY 1);
+    UNION SELECT o WHERE o IS NOT NULL
+    UNION SELECT m.organization_id WHERE m.organization_id IS NOT NULL ORDER BY 1);
   FOREACH org_id IN ARRAY affected LOOP
     IF app_private.lock_org_for_decision_v1(org_id) IS NULL THEN RETURN reject; END IF;
   END LOOP;
+  PERFORM FROM app_private.bank_event_sources s WHERE s.id=e.source_id FOR UPDATE;
+  IF NOT FOUND THEN RETURN reject; END IF;
+  -- Khi chờ, ingest có thể đã cập nhật nguồn. Tuyến, phiên bản và lease được
+  -- kiểm lại dưới khóa ở dưới, trước mọi thay đổi giao dịch của tin này.
   FOREACH org_id IN ARRAY affected LOOP
     gids:=ARRAY(SELECT DISTINCT u.group_id FROM app_private.bank_transactions u WHERE u.organization_id=org_id
       AND u.state<>'retired' AND (u.group_id=old_tx.group_id OR u.id=ANY(weak_ids) OR (u.receiver_id=m.receiver_id AND
         (u.amount=(ob->>'amount')::numeric OR (u.ref_type=ob->>'refType' AND u.ref_code=ob->>'refCode')))));
     IF cardinality(gids)>0 THEN
       PERFORM app_private.bank_rec_lock_v1(org_id,'{}',gids);
-      PERFORM app_private.bank_rec_expire_v1(org_id,'{}',gids);
+      locked_groups:=locked_groups||jsonb_build_object(org_id,gids);
     ELSIF m.id IS NOT NULL AND m.organization_id=org_id THEN
       PERFORM FROM public.accounts ac JOIN app_private.bank_receivers ar ON ar.account_id=ac.id
-        WHERE ar.id=m.receiver_id AND ac.organization_id=org_id FOR SHARE OF ac;
+        WHERE ar.id=m.receiver_id AND ac.organization_id=org_id FOR SHARE OF ac NOWAIT;
       PERFORM FROM app_private.bank_receivers ar WHERE ar.id=m.receiver_id FOR UPDATE;
       PERFORM FROM app_private.bank_source_mappings z WHERE z.id=m.id FOR UPDATE;
     END IF;
   END LOOP;
   SELECT * INTO old_tx FROM app_private.bank_transactions u WHERE u.id=e.tx_id;
   SELECT * INTO e FROM app_private.bank_transaction_events j WHERE j.event_id=$1 AND j.lease=$2
+    AND j.source_id=r.source_id AND j.tx_id IS NOT DISTINCT FROM old_tx.id
     AND j.state='running' AND NOT j.paused AND j.lease_until>clock_timestamp() FOR UPDATE;
   IF NOT FOUND THEN RETURN reject; END IF;
   IF before_lock IS NOT NULL THEN
@@ -613,6 +625,13 @@ BEGIN
       THEN RETURN reject; END IF;
     IF why IN ('clock','source_changed') THEN outcome:='unknown'; END IF;
   END IF;
+  -- Lease hoặc tuyến đã đổi thì không được đóng cả liên kết cũ.
+  FOREACH org_id IN ARRAY affected LOOP
+    IF locked_groups ? org_id::text THEN
+      gids:=ARRAY(SELECT value::uuid FROM jsonb_array_elements_text(locked_groups->org_id::text));
+      PERFORM app_private.bank_rec_expire_v1(org_id,'{}',gids);
+    END IF;
+  END LOOP;
   IF outcome='failed' AND e.attempts<3 THEN
     UPDATE app_private.bank_transaction_events j SET state='queued',reason=why,lease=NULL,lease_until=NULL,prepared=NULL,
       next_at=clock_timestamp()+CASE WHEN e.attempts=1 THEN interval '1 minute' ELSE interval '5 minutes' END WHERE j.event_id=$1;
@@ -681,6 +700,13 @@ BEGIN
   WHERE j.event_id=$1;
   RETURN jsonb_build_object('accepted',true,'state',outcome);
 EXCEPTION WHEN data_exception THEN RAISE EXCEPTION 'Invalid observation' USING ERRCODE='22023';
+  WHEN lock_not_available THEN
+    -- Khối trên đã rollback. Trả đúng lease, không tính tranh chấp là lỗi giải mã.
+    UPDATE app_private.bank_transaction_events j SET state='queued',lease=NULL,lease_until=NULL,prepared=NULL,
+      attempts=greatest(0,j.attempts-1),next_at=clock_timestamp()
+      WHERE j.event_id=$1 AND j.lease=$2 AND j.state='running' AND NOT j.paused AND j.lease_until>clock_timestamp();
+    IF NOT FOUND THEN RETURN reject; END IF;
+    RETURN '{"accepted":true,"state":"queued"}';
 END
 $fn$;
 
@@ -741,7 +767,9 @@ $fn$;
 
 -- Tính một lần theo sổ cho cả tập ngày của match. Cắt từng cửa sổ sau khi trừ lỗ và ngày tin lỗi.
 CREATE OR REPLACE FUNCTION app_private.bank_rec_windows_v1(o uuid,a uuid,starts date[],ends date[])
-RETURNS TABLE(day date,coverage jsonb) LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='Asia/Ho_Chi_Minh' AS $fn$
+RETURNS TABLE(day date,coverage jsonb) LANGUAGE plpgsql STABLE SET search_path=pg_catalog,pg_temp SET timezone='Asia/Ho_Chi_Minh' SET plan_cache_mode=force_generic_plan AS $fn$
+BEGIN
+  RETURN QUERY
   WITH spans AS MATERIALIZED (
     SELECT lo,hi,tstzrange(lo::timestamptz,greatest(lo::timestamptz,least((hi+1)::timestamptz,statement_timestamp())),'[)') w
     FROM unnest(starts,ends) i(lo,hi)
@@ -802,7 +830,8 @@ RETURNS TABLE(day date,coverage jsonb) LANGUAGE sql STABLE SET search_path=pg_ca
     'missing',coalesce((SELECT jsonb_agg(jsonb_build_object('from',lower(g),'to',upper(g)) ORDER BY lower(g)) FROM unnest(gaps) g),'[]'::jsonb))
   FROM sliced CROSS JOIN LATERAL (
     SELECT count(*)>0 AS mapped,min(first_day) AS first_day,max(monitor_at) AS monitored FROM channels WHERE period && w
-  ) v
+  ) v;
+END
 $fn$;
 
 CREATE OR REPLACE FUNCTION app_private.bank_rec_coverage_v1(o uuid,a uuid,lo date,hi date)

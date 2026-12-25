@@ -7,7 +7,7 @@ import { buildTransaction } from '../apply-reviewed-migration.mjs';
 import { moHoSo } from './mot-duong-thu-chi-ho-so.mjs';
 import { CHU, CTY, CTY_KHAC, GIU_AB, SO_A, SO_B, SO_KHAC, TOA, homNay, id, maBam } from './mot-duong-thu-chi-nen.mjs';
 
-const roots = ['app_private.receiving_cashbook_allowed_v1', 'public.ngay_tien', 'public.nrm_vn', 'public.can_access_building',
+const roots = ['public.attach_payment_receipt_v1', 'app_private.receiving_cashbook_allowed_v1', 'public.ngay_tien', 'public.nrm_vn', 'public.can_access_building',
   'public.reverse_invoice_collection_v5', 'public.get_income_expense_layer_stats', 'public.phieu_chuyen_so_v1', 'public.change_collection_tender_method_v1',
   'app_private.bank_event_metadata_v1', 'app_private.autofill_org_strict', 'public.sandbox_org_ids',
   'public.append_income_expense_supplement_v1', 'app_private.ie_actor_is_company_owner_v1'];
@@ -27,7 +27,10 @@ export function rpc(name, input, q = null, org = CTY, cursor = null, size = 100)
 }
 
 export async function setup(extraRoots = []) {
-  const n = await moHoSo({ goc: [...roots, ...extraRoots] });
+  const n = await moHoSo({
+    goc: [...roots, ...extraRoots],
+    rls: ['public.invoices', 'public.accounts', 'public.contracts', 'public.rooms', 'public.buildings', 'public.payments'],
+  });
   const sql = (s, p) => n.pool.query(s, p);
   async function call(name, input, q = null, who = CHU, org = CTY, cursor = null, size = 100) {
     const r = await n.bam(who, rpc(name, input, q, org, cursor, size));

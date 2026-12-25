@@ -2,7 +2,7 @@
 // cùng truy vấn và cùng claim. ROLLBACK cả DDL, kiểm lại định nghĩa sau từng ca.
 import { randomUUID } from 'node:crypto';
 import { beforeAll, afterAll, expect, it } from 'vitest';
-import { CHU, CTY, CTY_KHAC, GIU_A, GIU_AB, SO_A, homNay } from './mot-duong-thu-chi-nen.mjs';
+import { CHU, CTY, CTY_KHAC, GIU_A, GIU_AB, SO_A, SO_B, homNay } from './mot-duong-thu-chi-nen.mjs';
 import { page, request, rpc, setup } from './bank-reconcile-fixture.mjs';
 
 let n, t, v, w, payment;
@@ -86,6 +86,10 @@ it('Đảo: bỏ reversed_at của payment làm sống lại cạnh đã đảo'
 it('Quyền sổ: cấp V nhưng không giữ hoặc biết sổ', async () => {
   await n.grant(GIU_A, 'bank_reconcile.view');
   await mutation({ fn: 'access', from: 'app_private.ie_has_cashbook_possession_v1(o,a,m.id)', to: 'true',
+    // Cho đọc riêng dòng sổ này ở cả hai nhánh để RLS không che lỗi bỏ kiểm quyền giữ sổ.
+    // Quyền đọc mặc định vẫn được thử riêng ở bank-reconcile-sql. ROLLBACK xóa policy.
+    prepare: q => q(`CREATE POLICY test_read_book ON public.accounts FOR SELECT TO authenticated
+      USING (id='${SO_B}' AND auth.uid()='${GIU_A}')`),
     who: GIU_A, command: detail(), read: state, good: '42501', bad: 'suggested' });
 });
 
