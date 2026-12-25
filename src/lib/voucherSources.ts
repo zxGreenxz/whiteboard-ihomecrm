@@ -28,7 +28,13 @@ export interface VoucherSourceMeta {
 
 export const VOUCHER_SOURCES: Record<string, VoucherSourceMeta> = {
   "invoice.payment": { label: "Thu tiền hoá đơn", group: "Hoá đơn" },
+  "invoice.collection.v5": { label: "Thu tiền hoá đơn", group: "Hoá đơn" },
+  "invoice.collection.reverse.v5": { label: "Hoàn tác thu tiền hoá đơn", group: "Hoá đơn" },
+  "invoice.refund": { label: "Hoàn tiền hoá đơn", group: "Hoá đơn" },
   "contract.deposit": { label: "Thu cọc hợp đồng", group: "Cọc" },
+  "contract.create.v2": { label: "Thu cọc hợp đồng", group: "Cọc" },
+  "exit.support_out": { label: "Chuyển cọc đi", group: "Cọc" },
+  "exit.support_in": { label: "Nhận chuyển cọc", group: "Cọc" },
   "deposit.reservation": { label: "Cọc giữ chỗ", group: "Cọc" },
   "reservation.forfeit_offset": { label: "Giảm cọc bỏ giữ chỗ (nội bộ)", group: "Cọc", internal: true },
   "reservation.forfeit_revenue": { label: "Doanh thu bỏ cọc giữ chỗ", group: "Cọc", internal: true },
@@ -39,6 +45,8 @@ export const VOUCHER_SOURCES: Record<string, VoucherSourceMeta> = {
   "termination.revenue": { label: "Doanh thu thanh lý (cấn cọc)", group: "Thanh lý", internal: true },
   "termination.forfeit_offset": { label: "Cấn cọc bỏ cọc (nội bộ)", group: "Thanh lý", internal: true },
   "termination.forfeit_revenue": { label: "Doanh thu bỏ cọc (cấn cọc)", group: "Thanh lý", internal: true },
+  "termination.rent_refund_offset": { label: "Hoàn tiền phòng cấn công nợ (nội bộ)", group: "Thanh lý", internal: true },
+  "termination.rent_refund_revenue": { label: "Doanh thu thanh lý (khoản hoàn cấn nợ)", group: "Thanh lý", internal: true },
   "termination.refund": { label: "Hoàn khách thanh lý (tiền thật)", group: "Thanh lý" },
   "termination.extra_receipt": { label: "Khách trả thêm khi thanh lý", group: "Thanh lý" },
 
@@ -53,10 +61,12 @@ export const VOUCHER_SOURCES: Record<string, VoucherSourceMeta> = {
   // khi sổ tổng chạy thật. Tiền THẬT rời sổ quỹ ⇒ KHÔNG internal; thiếu
   // dòng ở đây thì Thu chi gọi nhầm là "Nhập tay" và lọc nhóm không thấy.
   "profit.ledger_payout": { label: "Chia lợi nhuận cổ đông", group: "Chia lợi nhuận" },
+  "profit.house_pool_return": { label: "Hoàn quỹ chung cho người góp", group: "Chia lợi nhuận" },
   "salary.staff": { label: "Lương nhân viên", group: "Lương" },
   "salary.manager": { label: "Lương điều hành", group: "Lương" },
   "profit.manager_salary": { label: "Lương điều hành", group: "Lương" },
   "utility.bill": { label: "Đóng điện/nước NCC", group: "Vận hành" },
+  "fixed_fee": { label: "Đóng phí theo kỳ", group: "Vận hành" },
 
   "adjustment.opening_balance": { label: "Điều chỉnh số dư đầu kỳ", group: "Điều chỉnh", internal: true },
   "adjustment.close_coc": { label: "Khoá sổ CỌC ảo (bút toán)", group: "Điều chỉnh", internal: true },
