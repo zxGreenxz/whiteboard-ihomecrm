@@ -41,6 +41,8 @@ interface Props {
   onBack: () => void;
   showPay: boolean;
   payIsRefund: boolean;
+  /** Câu cho hoá đơn thu quá tổng và còn phải làm gì với phần vượt không; null khi không thu vượt. */
+  thuVuot: { cau: string; conViec: boolean } | null;
   onRecordPayment: () => void;
   showEdit: boolean;
   onEdit: () => void;
@@ -94,6 +96,7 @@ export function InvoiceDetailMobile({
   onBack,
   showPay,
   payIsRefund,
+  thuVuot,
   onRecordPayment,
   showEdit,
   onEdit,
@@ -444,10 +447,10 @@ export function InvoiceDetailMobile({
                 </div>
               </div>
 
-              {invoice.status === "PAID" && (
-                <div className="inv-alert ok">
-                  <CheckCircle size={15} />
-                  Hoá đơn đã được thanh toán đầy đủ
+              {(thuVuot || invoice.status === "PAID") && (
+                <div className={"inv-alert " + (thuVuot?.conViec ? "bad" : "ok")}>
+                  {thuVuot?.conViec ? <AlertCircle size={15} /> : <CheckCircle size={15} />}
+                  {thuVuot?.cau ?? "Hoá đơn đã được thanh toán đầy đủ"}
                 </div>
               )}
               {isOverdue && outstanding > 0 && (

@@ -148,7 +148,7 @@ beforeAll(async()=>{
  // Chi, hoàn tác và huỷ chạy THẬT: lõi, luật của nút, người giữ sổ, gom ảnh, bút toán và chống bấm lặp lấy từ thân đang sống.
  // Chỉ giả phần không liên quan tới lý do hoa hồng: công tắc, quyền, khoá tháng lợi nhuận, kho tệp, tin cảnh báo, ruột ghi dấu huỷ.
  await db.exec(`
- ALTER TABLE income_expenses ADD COLUMN name text,ADD COLUMN invoice_id uuid,ADD COLUMN type text DEFAULT 'EXPENSE',ADD COLUMN posting_mode text DEFAULT 'CASHBOOK',
+ ALTER TABLE income_expenses ADD COLUMN name text,ADD COLUMN invoice_id uuid,ADD COLUMN payment_collection_id uuid,ADD COLUMN type text DEFAULT 'EXPENSE',ADD COLUMN posting_mode text DEFAULT 'CASHBOOK',
  ADD COLUMN review_state text DEFAULT 'PENDING',ADD COLUMN review_version bigint DEFAULT 1,ADD COLUMN posting_version bigint DEFAULT 1,
  ADD COLUMN birth_operation_id uuid,ADD COLUMN approved_by uuid,ADD COLUMN approved_at timestamptz,ADD COLUMN updated_at timestamptz,
  ADD COLUMN active_posting_id_v2 uuid,ADD COLUMN posting_id uuid,ADD COLUMN posted_at_v2 timestamptz,ADD COLUMN reversed_by_posting_id uuid,

@@ -174,6 +174,7 @@ export const useRecordRefundRPC = () => {
       queryClient.invalidateQueries({ queryKey: ['invoice'] });
       queryClient.invalidateQueries({ queryKey: ['invoice-vouchers'] });
       queryClient.invalidateQueries({ queryKey: ['payments'] });
+      queryClient.invalidateQueries({ queryKey: ['invoice-refundable'] });
       queryClient.invalidateQueries({ queryKey: ['invoice-statistics'] });
       queryClient.invalidateQueries({ queryKey: ['income-expenses'] });
       queryClient.invalidateQueries({ queryKey: ['accounts-with-balance'] });
@@ -187,6 +188,8 @@ export const useRecordRefundRPC = () => {
     onError: (error: Error) => {
       const already = error instanceof FinancialAlreadyRecordedError;
       if (already) for (const queryKey of [['invoices'], ['invoice'], ['invoice-vouchers'], ['income-expenses'], ['invoice-payments-summary']]) queryClient.invalidateQueries({ queryKey });
+      // Máy chủ từ chối vì hết phần dư thì số trong hộp đã cũ: đọc lại dù lỗi gì.
+      queryClient.invalidateQueries({ queryKey: ['invoice-refundable'] });
       toast({
         variant: 'destructive',
         title: already ? 'Phiếu hoàn trả đã được lập trước đó' : 'Có lỗi khi ghi nhận hoàn trả',

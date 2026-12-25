@@ -27,6 +27,8 @@ import { canUse } from '@/lib/permissionPages';
 import { useRoomIdsByCode } from '@/hooks/useRoomIdsByCode';
 import { isRoomCodeQuery, resolveSearch } from '@/lib/roomCodeSearch';
 import { getInvoiceTitle } from '@/lib/invoiceUtils';
+import { daThuVuot } from '@/lib/invoiceRefundable';
+import { useInvoiceRefundable } from '@/hooks/useInvoiceRefundable';
 import type { InvoiceWithRelations, InvoiceFilters } from '@/types/invoice';
 
 import InvoiceStatsSummary, { type StatMethodKey } from '@/components/invoices/InvoiceStatsSummary';
@@ -153,6 +155,12 @@ const InvoicesDesktopPage = () => {
   const isLoading = isLoadingRaw || resolvedSearch.pending;
   const invoices = invoicesData?.data ?? [];
   const totalCount = invoicesData?.count ?? 0;
+  const { data: phanHoan } = useInvoiceRefundable(useMemo(
+    () => (canRecordPayment ? (invoicesData?.data ?? []).filter(daThuVuot).map((invoice) => invoice.id) : []),
+    [canRecordPayment, invoicesData]));
+  const refundableIds = useMemo(
+    () => new Set(Object.entries(phanHoan ?? {}).filter(([, phan]) => phan.refundable > 0).map(([invoiceId]) => invoiceId)),
+    [phanHoan]);
 
   // Mutations
   const cancelMutation = useCancelInvoice();
@@ -406,6 +414,7 @@ const InvoicesDesktopPage = () => {
                   canEdit={canEdit}
                   canCancel={canCancel}
                   canRecordPayment={canRecordPayment}
+                  refundableIds={refundableIds}
                 />
                 <DataTablePagination
                   paginationInfo={paginationInfo}

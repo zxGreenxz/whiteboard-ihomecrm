@@ -135,10 +135,13 @@ Hệ quả cho báo cáo: **lọc `status = 'OVERDUE'` không còn đếm đủ 
 
 ## 7. Hoàn tác và hoàn trả
 
+- Ai huỷ được lần thu: người đứng tên phiếu, người thu thật (`invoice_payment_collections.actor_id`) khi còn quyền `thu_tien.collect` ở toà, hoặc chủ công ty. Nút và hàm ghi cùng hỏi `app_private.thu_chi_la_nguoi_thu_v1`.
 - Huỷ một lần thu là huỷ phiếu thu của lần đó: danh sách lần thanh toán và ngăn thu tiền mở đúng hộp Huỷ của trang Thu chi (`thu_chi_huy_v1`). Lần thu gồm nhiều phiếu thì huỷ cùng nhau; hoá đơn nợ lại số tiền.
 - `useDeletePayment` chỉ còn cho thanh toán kiểu cũ (trước 28/07/2026, không có lần thu): gọi `undo_invoice_payment_compat_v1` với lý do và mã yêu cầu, dọn luôn cặp phiếu tách cọc đi kèm.
 - Lỗi “đã hoàn tác”, conflict hoặc permission từ canonical phải hiển thị, không fallback sang xoá.
-- Hoàn trả hoá đơn âm lập một phiếu chi ở trạng thái Chưa chi; người giữ sổ bấm Chi ngay trong hộp vừa lập hoặc ở trang Thu chi.
+- Số còn hoàn được do `app_private.invoice_refund_parts_v1` tính: đã thu, trừ phần đã thành tiền thừa hoặc cấn trừ, trừ phiếu hoàn còn sống, trừ số phải thu của hoá đơn. Web đọc qua `invoice_refundable_v1` (nút **Hoàn trả khách**, trần của hộp); `reserve_invoice_refund_with_reason_v2` xét lại cùng công thức lúc ghi. Đừng lấy `paid_amount − total_amount`. Phiếu hoàn khi chuyển phòng giữ trần riêng là số đã thu.
+- Đường thu tiền khoá theo thứ tự công ty, đợt thu, hoá đơn, phiếu, sổ. Hàm mới trên đường này gọi `lock_org_for_decision_v1` ở câu khoá đầu tiên.
+- Hoàn trả lập một phiếu chi ở trạng thái Chưa chi; người giữ sổ bấm Chi ngay trong hộp vừa lập hoặc ở trang Thu chi.
 
 ## 8. Phê duyệt và quyền
 
