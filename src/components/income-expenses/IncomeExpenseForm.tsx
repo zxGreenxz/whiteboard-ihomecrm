@@ -323,6 +323,8 @@ const IncomeExpenseFormInner = ({
     hoiLaiNut();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nutLechPhieu]);
+  // Có người lưu phiếu này sau lúc biểu mẫu mở: máy chủ vừa từ chối, bản phiếu vừa tải về đã khác, hoặc đã hỏi lại mà vẫn lệch.
+  const nguoiKhacVuaSua = staleVersion || detailConflict || (nutLechPhieu && daHoiLaiNut.current && !hoiNut.isError);
   const forfeitKqkdMutation = useSetForfeitVoucherKqkd();
   // Lý do sửa — chỉ dùng cho cửa đổi KQKD của phiếu bỏ cọc. Không đưa vào zod
   // schema của phiếu vì nó không phải một trường của phiếu, nó là bằng chứng
@@ -1002,13 +1004,16 @@ const IncomeExpenseFormInner = ({
     Object.keys(buildRevisionPatch(editBaseline.values, watchedRevisionValues)).length > 0 ||
     revisionItemsChanged(toRevisableItems(editBaseline.rows), toRevisableItems(itemRows))
   );
+  const doiTienDaVaoSo = isRevising && daVaoSo && !!editBaseline && doiPhanTien(
+    { tong: tongHangMuc(editBaseline.rows), so: editBaseline.values.account_id, ngay: editBaseline.values.voucher_date },
+    { tong: totalAmount, so: watchedAccountId, ngay: watchedRevisionValues.voucher_date },
+  );
+  // Đổi phần nằm trong sổ quỹ thì máy chủ đòi ảnh; nói ngay ở ô ảnh, không đợi bấm Lưu.
+  const thieuAnhKhiDoiTien = doiTienDaVaoSo && !nutLucMo?.pay.hasImage && !watchedRevisionValues.attachments?.length;
   const revisionNeedsReason =
     isRevising &&
     !!editBaseline &&
-    (commissionRevisionChanged || (daVaoSo ? doiPhanTien(
-      { tong: tongHangMuc(editBaseline.rows), so: editBaseline.values.account_id, ngay: editBaseline.values.voucher_date },
-      { tong: totalAmount, so: watchedAccountId, ngay: watchedRevisionValues.voucher_date },
-    ) : requiresRevisionReason(
+    (commissionRevisionChanged || (daVaoSo ? doiTienDaVaoSo : requiresRevisionReason(
       {
         type: editBaseline.values.type,
         building_id: editBaseline.values.building_id,
@@ -1959,6 +1964,11 @@ const IncomeExpenseFormInner = ({
                         userId={authUser?.id ?? ''}
                       />
                     </FormControl>
+                    {thieuAnhKhiDoiTien && (
+                      <p role="status" data-testid="ie-form-thieu-anh" className="text-sm text-destructive">
+                        Đổi số tiền, sổ quỹ hoặc ngày thì phiếu phải có ảnh. Thêm ít nhất một ảnh rồi lưu.
+                      </p>
+                    )}
                     <FormMessage />
                   </FormItem>
                 )}
@@ -1993,18 +2003,18 @@ const IncomeExpenseFormInner = ({
                 </div>
               )}
 
-              {detailBlocked && <div role="alert" className="text-sm text-destructive">Chưa tải đủ chi tiết phiếu. <button type="button" onClick={() => { void detail.refetch(); if (choNut) hoiLaiNut(); }}>Thử lại</button></div>}
-              {detailConflict && <div role="alert" className="text-sm text-destructive">Phiếu đã thay đổi. Đóng và mở lại để tải bản mới trước khi lưu.</div>}
+              {!nguoiKhacVuaSua && detailBlocked && (editBaseline && detail.isFetching
+                ? <p role="status" className="text-sm text-muted-foreground">Đang tải lại phiếu…</p>
+                : <div role="alert" className="text-sm text-destructive">Chưa tải đủ chi tiết phiếu. <button type="button" onClick={() => { void detail.refetch(); if (choNut) hoiLaiNut(); }}>Thử lại</button></div>)}
               {isDepositIncome && (submitError || (showPassError && pass.error)) && (
                 <p role="alert" className="rounded border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{submitError || pass.error}</p>
               )}
-              {staleVersion && (
+              {nguoiKhacVuaSua && (
                 <p
                   role="alert"
                   className="text-sm text-destructive bg-destructive/5 border border-destructive/30 rounded px-3 py-2"
                 >
-                  Phiếu vừa được người khác thay đổi. Đóng form rồi mở lại
-                  phiếu để xem bản mới nhất trước khi sửa tiếp.
+                  Phiếu vừa được người khác thay đổi. Đóng rồi mở lại để xem bản mới trước khi sửa tiếp.
                 </p>
               )}
 
