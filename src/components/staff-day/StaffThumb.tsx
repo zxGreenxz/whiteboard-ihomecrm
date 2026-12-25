@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ImageOff } from "lucide-react";
 import { AttachmentLightbox } from "@/components/ui/attachment-lightbox";
 import { useSignedUrlQuery } from "@/hooks/useSignedUrl";
 import type { SessionPhoto } from "@/lib/staffDay";
@@ -8,22 +9,26 @@ function StaffThumb({ photo, onOpen }: {
   photo: SessionPhoto;
   onOpen: () => void;
 }) {
-  const url = useSignedUrlQuery(photo.path, undefined, { errorDisplay: "inline" }).data;
-  const [failed, setFailed] = useState(false);
+  const { data: url, isError } = useSignedUrlQuery(photo.path, undefined, { errorDisplay: "inline" });
+  const [failedUrl, setFailedUrl] = useState<string>();
+  const failed = isError || (!!url && url === failedUrl);
   const label = photo.label ?? photo.slot;
   return (
     <button
       type="button"
       aria-label={label ? `Xem ảnh ${label}` : "Xem ảnh kiểm tra"}
+      title={failed ? "Không tải được ảnh" : label ?? undefined}
       onClick={onOpen}
       className={cn(
         "relative min-w-0 flex-1 overflow-hidden rounded-lg bg-slate-200 text-left",
         photo.geofence_status === "out_of_range" && "border-2 border-dashed border-red-600",
       )}
     >
-      {url && !failed
-        ? <img src={url} alt={label ?? "Ảnh kiểm tra"} loading="lazy" className="h-full w-full object-cover" onError={() => setFailed(true)} />
-        : null}
+      {failed ? (
+        <ImageOff aria-label="Không tải được ảnh" className="mx-auto mb-2 h-4 w-4 text-slate-600" />
+      ) : url ? (
+        <img src={url} alt={label ?? "Ảnh kiểm tra"} loading="lazy" className="h-full w-full object-cover" onError={() => setFailedUrl(url)} />
+      ) : null}
       {label ? (
         <span className="absolute inset-x-0 bottom-0 truncate bg-black/50 px-1 text-[10px] font-semibold text-white">{label}</span>
       ) : null}
@@ -31,10 +36,11 @@ function StaffThumb({ photo, onOpen }: {
   );
 }
 
-export function StaffPhotoGallery({ photos, limit, className }: {
+export function StaffPhotoGallery({ photos, limit, className, label = "Ảnh đã chụp trong phiên" }: {
   photos: readonly SessionPhoto[];
   limit: number;
   className?: string;
+  label?: string;
 }) {
   const [index, setIndex] = useState<number | null>(null);
   const shown = photos.slice(0, limit);
@@ -42,7 +48,7 @@ export function StaffPhotoGallery({ photos, limit, className }: {
   if (!photos.length) return null;
 
   return (
-    <div className={cn("flex h-14 gap-1", className)} role="group" aria-label="Ảnh đã chụp trong phiên">
+    <div className={cn("flex h-14 gap-1", className)} role="group" aria-label={label}>
       {shown.map((photo, i) => (
         <StaffThumb key={photo.path} photo={photo} onOpen={() => setIndex(i)} />
       ))}

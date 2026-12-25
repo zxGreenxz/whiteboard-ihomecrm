@@ -18,20 +18,25 @@ import { BoardSettings } from './BoardSettings';
 import { BOARD_PREF_KEY, changeTile, eachFace, onlyTiles, readBoard, writeBoard } from './boardPreferences';
 import type { TileChange } from './changeTracker';
 import { FRAME_PATH_PARAM, FRAME_TILE_PARAM, readFrame } from './framePlan';
+import type { OpenRequest } from './quickView';
 import { useSeesEveryBook } from './readingParts';
 import { canSeeTile, TILE_CATALOG } from './tileCatalog';
+import type { StepSide } from './TileDetailPanel';
 import { TileHost } from './TileHost';
 import { useTileNotifications } from './tileNotifications';
 import { BOARD_FACES, TILE_IDS, type Board, type BoardFace, type BoardScope, type TileId } from './types';
 import { useBoardChanges } from './useBoardChanges';
 import { useHoldWatch } from './useHoldWatch';
-import { useShrink } from './useShrink';
+import { useBeside, useShrink } from './useShrink';
 import './bang-chinh.css';
 
 /** Ô đếm phòng theo tình trạng: đổi khi có người giữ chỗ hoặc khoá phòng. */
 const ROOM_TILES: ReadonlySet<TileId> = new Set<TileId>(['phong-trong', 'tien-mat', 'cho-coc', 'cho-ky']);
-/** Đánh dấu mục lịch sử do bảng tạo: đóng khung là lùi đúng một bước. */
-const OPENED_HERE = { bangChinh: true };
+/** Đi kèm mục lịch sử do bảng tạo: đóng khung là lùi đúng một bước, và F5 vẫn mở đúng dòng vừa bấm. */
+interface FrameState {
+  bangChinh: true;
+  request?: OpenRequest;
+}
 
 /** Ngày hôm nay theo giờ Việt Nam, tự sang ngày mới khi bảng mở qua đêm. */
 function useToday(): string {
@@ -50,7 +55,7 @@ function useToday(): string {
 
 interface OpenDetail {
   id: TileId;
-  fresh: ReadonlySet<string>;
+  from?: StepSide;
 }
 
 function BoardSkeleton({ onRetry }: { onRetry: () => void }) {
@@ -148,6 +153,7 @@ function BoardView({ root }: { root: RefObject<HTMLDivElement> }) {
 
   // ── Thêm bớt ô ──
   const { stage, style: shrunk } = useShrink(draft !== null);
+  const beside = useBeside(stage);
   const saveDraft = () => {
     if (!draft) return;
     // Ô người này không có quyền xem vẫn giữ nguyên trong bản lưu, để khi được cấp quyền thì còn đúng chỗ.
@@ -156,22 +162,27 @@ function BoardView({ root }: { root: RefObject<HTMLDivElement> }) {
     }));
     savePreference.mutate({ key: BOARD_PREF_KEY, value: writeBoard(full, savedValue) }, { onSuccess: () => setDraft(null) });
   };
-  const edit = () => { savePreference.reset(); setDraft(saved); };
+  const edit = () => { closeDetail(); savePreference.reset(); setDraft(saved); };
   const hide = useCallback((id: TileId) => {
     const side = TILE_CATALOG[id].face;
     setDraft((now) => now && { ...now, [side]: changeTile(now[side], id, { hidden: true }) });
   }, []);
 
   const [detail, setDetail] = useState<OpenDetail | null>(null);
+  const [slot, setSlot] = useState<HTMLDivElement | null>(null);
+  const watched = useRef<TileId | null>(null);
+  const leaving = useRef<TileId | null>(null);
   const { changesOf, markSeen } = board;
-  const open = useCallback((id: TileId, path?: string) => {
+  // Ngăn xem nhanh vẫn mở phía sau: làm xong một dòng, đóng khung là về đúng danh sách để làm dòng kế.
+  const open = useCallback((id: TileId, request?: OpenRequest) => {
     const next = new URLSearchParams({ [FRAME_TILE_PARAM]: id });
-    if (path) next.set(FRAME_PATH_PARAM, path);
-    setDetail(null);
+    if (request?.path) next.set(FRAME_PATH_PARAM, request.path);
     markSeen(id);
-    navigate({ search: `?${next.toString()}` }, { state: OPENED_HERE });
+    const state: FrameState = { bangChinh: true, request };
+    navigate({ search: `?${next.toString()}` }, { state });
   }, [markSeen, navigate]);
-  const openedHere = (location.state as Partial<typeof OPENED_HERE> | null)?.bangChinh === true;
+  const frameState = location.state as Partial<FrameState> | null;
+  const openedHere = frameState?.bangChinh === true;
   // Bấm X đúng lúc trang bên trong cũng tự quay về bảng thì chỉ được lùi MỘT bước.
   const closing = useRef(false);
   useEffect(() => { closing.current = false; }, [plan]);
@@ -182,17 +193,29 @@ function BoardView({ root }: { root: RefObject<HTMLDivElement> }) {
     else navigate({ search: '' }, { replace: true });
   }, [navigate, openedHere]);
 
-  // ── Khung chi tiết: mở ra là đã xem ──
-  const openDetail = useCallback((id: TileId) => {
+  // ── Ngăn xem nhanh: tin mới tính là đã xem khi bấm «Đã xem», đóng ngăn hoặc sang ô khác ──
+  const openDetail = useCallback((id: TileId, from?: StepSide) => {
+    if (watched.current && watched.current !== id) markSeen(watched.current);
+    watched.current = id;
     setChosenFace(TILE_CATALOG[id].face);
-    setDetail({ id, fresh: new Set(changesOf(id).filter((change) => !change.seen).map((change) => change.key)) });
-    markSeen(id);
-  }, [changesOf, markSeen, setChosenFace]);
-  const detailId = detail?.id;
+    setDetail({ id, from });
+  }, [markSeen, setChosenFace]);
   const closeDetail = useCallback(() => {
-    if (detailId) markSeen(detailId);
+    if (!watched.current) return;
+    markSeen(watched.current);
+    leaving.current = watched.current;
+    watched.current = null;
     setDetail(null);
-  }, [detailId, markSeen]);
+  }, [markSeen]);
+  // Đóng ngăn thì tiêu điểm về đúng ô vừa xem.
+  useEffect(() => {
+    if (detail || !leaving.current) return;
+    stage.current?.querySelector<HTMLElement>(`[data-tile="${leaving.current}"] .bc-hit`)?.focus({ preventScroll: true });
+    leaving.current = null;
+  }, [detail, stage]);
+  // Ngăn đi cùng ô của nó: sang mặt kia thì ô không còn trên bảng nên ngăn cũng đóng.
+  const orphaned = detail !== null && !visible.some((tile) => tile.id === detail.id);
+  useEffect(() => { if (orphaned) closeDetail(); }, [closeDetail, orphaned]);
 
   useHoldWatch(selectedOrganizationId, visible.some((tile) => ROOM_TILES.has(tile.id)));
 
@@ -226,28 +249,35 @@ function BoardView({ root }: { root: RefObject<HTMLDivElement> }) {
     }
     return (
       <div className="bc-grid" style={{ '--bc-columns': layout.columns } as CSSProperties}>
-        {visible.map((tile) => (
-          <TileHost
-            key={tile.id} tile={tile} scope={scope} perms={perms} board={board} notices={notifications.of(tile.id)}
-            onHide={draft ? hide : undefined} covered={plan !== null || detail !== null} root={root}
-            plan={plan?.tileId === tile.id ? plan : null} detail={detail?.id === tile.id ? detail.fresh : null}
-            onOpen={open} onDetail={openDetail} onCloseDetail={closeDetail} onCloseFrame={closeFrame}
-          />
-        ))}
+        {visible.map((tile, index) => {
+          const quick = detail?.id === tile.id;
+          const at = (step: number) => (quick ? visible[(index + step + visible.length) % visible.length]?.id : undefined);
+          const own = plan?.tileId === tile.id;
+          return (
+            <TileHost
+              key={tile.id} tile={tile} scope={scope} perms={perms} board={board} notices={notifications.of(tile.id)}
+              onHide={draft ? hide : undefined} covered={plan !== null || (detail !== null && !beside)} framed={plan !== null} root={root}
+              plan={own ? plan : null} request={own ? frameState?.request : undefined}
+              slot={quick ? slot : null} before={at(-1)} after={at(1)} from={quick ? detail.from : undefined}
+              onOpen={open} onDetail={openDetail} onCloseDetail={closeDetail} onCloseFrame={closeFrame}
+            />
+          );
+        })}
       </div>
     );
   };
   return (
-    <div className="bc-stage" ref={stage} data-editing={draft ? '' : undefined}>
+    <div className="bc-stage" ref={stage} data-editing={draft ? '' : undefined} data-beside={beside ? '' : undefined}>
       <div className="bc-scroll" style={shrunk}>
         <BoardHeader
-          faces={faces} face={face} onFace={setChosenFace} latest={latest} onNews={(change) => openDetail(change.tileId)}
+          faces={faces} face={face} onFace={setChosenFace} latest={latest} onNews={draft ? null : (change) => openDetail(change.tileId)}
           month={month} thisMonth={thisMonth} onMonth={(next) => setChosenMonth(next === thisMonth ? null : next)}
           buildings={buildings} selectedIds={selectedIds} onBuildings={setPickedIds}
           editing={draft !== null} onEdit={canEdit ? edit : null}
         />
         {content()}
       </div>
+      <div className="bc-slot" ref={setSlot} />
       {draft && (
         <BoardSettings
           faces={faces} face={face} onFace={setChosenFace} draft={draft} saved={saved} saving={savePreference.isPending}

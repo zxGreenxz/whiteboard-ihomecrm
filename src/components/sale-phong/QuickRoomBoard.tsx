@@ -1,4 +1,5 @@
 import { roomPhotoCount } from '@/lib/roomMedia';
+import { openedWith } from '@/lib/openedWith';
 import { compareBuildingNames } from '@/lib/roomSort';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, DoorOpen, ImagePlus, LockKeyhole, Megaphone, RefreshCw, Search, SlidersHorizontal, TimerReset, Wallet } from 'lucide-react';
@@ -68,15 +69,6 @@ const timeLabel = (value: string | null | undefined) => {
 };
 const rowLabel = (row: SaleRoomInventoryRow) => `${row.buildingName} · ${row.name}${row.code && row.code !== row.name ? ` (${row.code})` : ''}`;
 
-/** Bảng chính mở trang này từ ô «Phòng trống» thì đặt sẵn tình trạng và toà, đóng lại là xoá; mở cách khác thì không có khoá. */
-const openedWith = (key: 'status' | 'building'): string | null => {
-  let value: unknown = null;
-  try {
-    value = JSON.parse(sessionStorage.getItem(`flt:sale-phong:${key}`) ?? 'null');
-  } catch { /* Trình duyệt chặn kho lưu, hoặc giá trị hỏng: mở trang như thường, không đặt sẵn bộ lọc. */ }
-  return typeof value === 'string' ? value : null;
-};
-
 /** Full scoped inventory for operators. Public availability remains a separate projection. */
 export default function QuickRoomBoard({ mobile = false, onBusyChange }: { mobile?: boolean; onBusyChange?: (busy: boolean) => void }) {
   const { selectedOrganizationId } = useOrganization();
@@ -101,10 +93,11 @@ function QuickRoomBoardContent({ mobile, storageKey, organizationId, actorId, on
     && canUse(permissions, 'contracts', 'terminate', row.buildingId);
   const update = usePatchSaleRoom();
   const rows = inventory.data?.rooms ?? EMPTY_ROOMS;
-  const [search, setSearch] = useState('');
-  const [buildingId, setBuildingId] = useState(() => openedWith('building') ?? '');
+  // Bảng chính mở trang này từ ô «Phòng trống» thì đặt sẵn tình trạng và toà, từ một phòng thì đặt sẵn đúng phòng đó.
+  const [search, setSearch] = useState(() => openedWith('flt:sale-phong:search') ?? '');
+  const [buildingId, setBuildingId] = useState(() => openedWith('flt:sale-phong:building') ?? '');
   // Điện thoại mở sẵn phòng còn chào được; phòng đã thuê chỉ hiện khi chọn bộ lọc khác.
-  const [status, setStatus] = useState<StatusFilter>(() => FILTERS.find(({ value }) => value === openedWith('status'))?.value ?? (mobile ? 'open' : 'all'));
+  const [status, setStatus] = useState<StatusFilter>(() => FILTERS.find(({ value }) => value === openedWith('flt:sale-phong:status'))?.value ?? (mobile ? 'open' : 'all'));
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, QuickRoomDraft>>(() => readQuickRoomDrafts(storageKey));

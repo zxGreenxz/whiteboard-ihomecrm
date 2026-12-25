@@ -1,6 +1,8 @@
 /** Mở trang nào trong khung nổi, và đặt sẵn bộ lọc của trang đó cho khớp ô vừa bấm. */
+import { EMPTY_INCOME_EXPENSE_FILTERS } from '@/hooks/income-expenses/types';
 import { resolveNotificationUrl } from '@/lib/notificationRoutes';
 import type { PermsLike } from '@/lib/permissionCheck';
+import { locTheoTrangThai } from '@/lib/thuChi/boLoc';
 import { shiftMonth } from './format';
 import { TILE_CATALOG, tileTarget } from './tileCatalog';
 import { TILE_IDS, type BoardScope, type TileId, type TileModel } from './types';
@@ -67,9 +69,9 @@ export function filtersFor(tileId: TileId, scope: BoardScope, model: TileModel |
         'flt:thu-tien:buildingId': only,
       };
     case 'chi-phi':
-      return { 'flt:thu-tien:month': scope.month, 'flt:thu-tien:fee-cat': 'overview' };
+      return { 'flt:thu-tien:month': scope.month, 'flt:thu-tien:fee-cat': 'overview', 'flt:thu-tien:fee-bld': only };
     case 'chu-nha':
-      return { 'flt:thu-tien:month': scope.month, 'flt:thu-tien:fee-cat': 'tien_nha' };
+      return { 'flt:thu-tien:month': scope.month, 'flt:thu-tien:fee-cat': 'tien_nha', 'flt:thu-tien:fee-bld': only };
     case 'cho-coc':
     case 'cho-ky':
       return { ...deposits, 'flt:deposits:view': 'work', 'flt:deposits:mview': 'work' };
@@ -83,15 +85,22 @@ export function filtersFor(tileId: TileId, scope: BoardScope, model: TileModel |
       return { 'flt:rpt-vacant-rooms:buildingId': only, 'flt:rpt-vacant-rooms:floorId': undefined };
     case 'phong-trong':
       // Trang Sale phòng xếp phòng đang chuẩn bị vào nhóm riêng: có phòng như vậy thì mở nhóm rộng hơn cho đủ.
-      return { 'flt:sale-phong:status': model?.preparing ? 'open' : 'free', 'flt:sale-phong:building': only };
-    case 'phieu-duyet':
-      return {};
+      return {
+        'flt:sale-phong:status': model?.preparing ? 'open' : 'free', 'flt:sale-phong:building': only, 'flt:sale-phong:search': undefined,
+      };
+    case 'phieu-duyet': {
+      // Đặt trọn bộ lọc chứ không mở bằng `?approval_status=`: tham số đó giữ nguyên toà, ngày, người lập đang lọc dở.
+      const filters = { ...EMPTY_INCOME_EXPENSE_FILTERS, ...locTheoTrangThai('CHUA_CHI'), building_ids: scope.selectedIds };
+      return Object.fromEntries(['flt:income-expense', 'flt:income-expense-mb'].flatMap((page) => [
+        [`${page}:filters`, filters], [`${page}:search`, undefined], [`${page}:viewMode`, undefined],
+      ]));
+    }
     case 'tien-quy':
       return { 'flt:cashbooks:searchQuery': undefined, 'flt:cashbooks:search': undefined };
     case 'dang-cam':
       return { 'flt:rpt-ban-giao:dateRange': undefined };
     case 'luong':
-      return { 'flt:salary-manager:period': `${shiftMonth(scope.month, -1)}-01`, 'flt:salary-manager:tab': 'overview' };
+      return { 'flt:salary-manager:period': `${shiftMonth(scope.month, -1)}-01`, 'flt:salary-manager:tab': 'overview', 'flt:salary-manager:person': undefined };
     case 'cho-quyet-toan':
       // Máy tính mở thẳng thẻ quyết toán (`?tab=exits`). Điện thoại không có thẻ đó: khách chờ nằm trong nhóm Đã thanh lý.
       return { ...contracts('ALL'), 'flt:contracts-mb:stat': 'TERMINATED' };

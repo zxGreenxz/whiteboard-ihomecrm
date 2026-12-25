@@ -57,6 +57,13 @@ describe('phòng trống và tiền bị mất', () => {
     expect([model.value, model.preparing]).toEqual([3, 1]);
     expect(model.today?.value).toBe(0);
   });
+  it('phòng sắp trống đi riêng, phòng trống sớm đứng trước, không tính vào con số', () => {
+    const model = vacantModel(classifyRooms([
+      room('trong'), room('muon', { status: 'soon', availableOn: '2027-01-05' }), room('som', { status: 'soon', availableOn: '2026-12-31' }), room('chua', { status: 'soon' }),
+    ], [], TODAY), [], TODAY);
+    expect([model.value, model.rows.length]).toEqual([1, 1]);
+    expect(model.soon?.map((item) => [item.id, item.hint])).toEqual([['room:som', 'còn 8 ngày'], ['room:muon', 'còn 13 ngày'], ['room:chua', undefined]]);
+  });
   it('thiếu quyền xem hợp đồng thì bỏ phần hôm nay, không ghi 0', () => {
     expect(vacantModel(rooms, null, TODAY).today).toBeUndefined();
   });
@@ -101,6 +108,14 @@ it('bỏ cọc: chỉ đếm tháng đang xem, cộng tiền giữ lại', () =>
   expect([model.value, model.side?.value, model.today?.value]).toEqual([2, 2_000_000, 1]);
 });
 
+it('bỏ cọc: có hợp đồng thì mở hợp đồng, chỉ có phiếu cọc thì mở phiếu', () => {
+  const fact = { roomName: '1', buildingId: 'b1', buildingName: 'Toà A', customer: 'K', date: TODAY, kept: 1 };
+  const model = forfeitModel([{ ...fact, id: 'a', contractId: 'c1', voucherId: 'v1' }, { ...fact, id: 'b', voucherId: 'v2' }, { ...fact, id: 'c' }], MONTH, TODAY);
+  expect(Object.fromEntries(model.rows.map((item) => [item.id, item.path]))).toEqual({
+    'forfeit:a': '/contracts/c1', 'forfeit:b': '/income-expense/voucher/v2', 'forfeit:c': undefined,
+  });
+});
+
 it('hết hạn: dùng tổng thật của máy chủ chứ không phải số dòng đã tải', () => {
   const model = expiringModel({ rows: [], count: 11 }, { rows: [], count: 300 }, TODAY);
   expect([model.value, model.rowsTotal, model.overdue, model.today]).toEqual([311, 311, 11, undefined]);
@@ -117,6 +132,7 @@ it('chưa thu tiền: phòng hai hoá đơn chỉ xong khi cả hai đã đủ',
     invoice('i3', 'r2', {}),
   ], MONTH, TODAY);
   expect([model.value, model.side?.value, model.done]).toEqual([1, 60, { 'unpaid:r2': [{ kind: 'invoice', id: 'i3' }] }]);
+  expect(model.rows[0]?.group).toBe('dong-thieu');
   expect(model.progress).toMatchObject({ done: 1, total: 2 });
   expect([model.today?.value, model.today?.rows[0]?.amount]).toEqual([1, 100]);
 });
