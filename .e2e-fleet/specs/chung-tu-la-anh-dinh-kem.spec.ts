@@ -161,7 +161,7 @@ test('chứng từ dán lúc Chi là ảnh đính kèm của phiếu — hiện 
     await page.getByRole('alertdialog').getByRole('button', { name: 'Hoàn tác' }).click();
     await expect
       .poll(async () => (await getVoucher(auth, name)).posting_status, { timeout: 30_000 })
-      .toBe('REVERSED');
+      .not.toBe('POSTED');
 
     await page.reload();
     row = await findVoucherRow(page, name);

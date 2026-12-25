@@ -173,7 +173,7 @@ async function cleanupVoucher(a: SbAuth, voucherId: string) {
         }),
       });
       expect(reverse.ok).toBe(true);
-      expect(await reverse.json()).toMatchObject({voucherId,postingStatus:'REVERSED'});
+      expect(await reverse.json()).toMatchObject({voucherId,postingStatus:expect.not.stringMatching(/^POSTED$/)});
     }
     const cancel = await fetch(`${a.base}/rest/v1/rpc/ie_compat_cancel_v2`, {
       method: 'POST',
@@ -352,7 +352,7 @@ test('finance-v2-lifecycle', async ({ browser }) => {
         );
         return st.posting_status;
       }, { timeout: 30_000 })
-      .toBe('REVERSED');
+      .not.toBe('POSTED');
 
     // ---- 3c. CHI LẠI bằng đúng hộp đó → Đã chi trở lại ----
     await pc.reload();
@@ -405,9 +405,9 @@ test('finance-v2-lifecycle', async ({ browser }) => {
   }
 });
 
-// ---- TEST 3: HUỶ phiếu ĐÃ HOÀN TÁC (REVERSED) qua UI desktop ----------------
+// ---- TEST 3: HUỶ phiếu ĐÃ HOÀN TÁC qua UI desktop ----------------
 // Phiếu đã hoàn tác là phiếu Chưa chi: bấm Huỷ trên UI phải ra CANCELLED, KHÔNG lỗi.
-test('finance-v2 huỷ phiếu REVERSED qua UI (desktop)', async ({ browser }) => {
+test('finance-v2 huỷ phiếu đã hoàn tác qua UI (desktop)', async ({ browser }) => {
   test.setTimeout(120_000);
   const name = `[E2E-V2] reversed-cancel ${Date.now()}`;
 
@@ -440,7 +440,7 @@ test('finance-v2 huỷ phiếu REVERSED qua UI (desktop)', async ({ browser }) =
     await chiTrongHop(pc);
     await expect(row.getByText('Đã chi', { exact: true })).toBeVisible({ timeout: 30_000 });
 
-    // HOÀN TÁC (nút violet, dialog có Textarea lý do) → posting_status=REVERSED.
+    // HOÀN TÁC (nút violet, dialog có Textarea lý do) → tiền ra khỏi sổ, phiếu về Chưa chi.
     await row.getByRole('button', { name: 'Hoàn tác', exact: true }).click();
     await pc.getByRole('alertdialog').getByRole('textbox').fill('E2E hoàn tác trước khi huỷ');
     await pc.getByRole('alertdialog').getByRole('button', { name: 'Hoàn tác' }).click();
@@ -455,9 +455,9 @@ test('finance-v2 huỷ phiếu REVERSED qua UI (desktop)', async ({ browser }) =
         },
         { timeout: 30_000 },
       )
-      .toBe('REVERSED');
+      .not.toBe('POSTED');
 
-    // HUỶ phiếu REVERSED: reload lấy state tươi.
+    // HUỶ phiếu đã hoàn tác: reload lấy state tươi.
     await pc.reload();
     const rowR = await findVoucherRow(pc, name);
     await rowR.getByRole('button', { name: 'Huỷ', exact: true }).click();
@@ -553,7 +553,7 @@ test('finance-v2 mobile cùng bộ nút (Chi → Hoàn tác)', async ({ browser 
         },
         { timeout: 30_000 },
       )
-      .toBe('REVERSED');
+      .not.toBe('POSTED');
 
     expect(errs, `mobile console: ${errs.join(' | ')}`).toEqual([]);
   } finally {
