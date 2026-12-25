@@ -395,7 +395,8 @@ test('kiểm đồ khách trả: món mất thành dòng gợi ý chưa tính ti
   await page.getByRole('alertdialog').getByRole('button', { name: 'Xác nhận thanh lý', exact: true }).click();
   await expect(settlement).not.toBeVisible();
   const audit = audits.get(page)!;
-  expect(audit.order).toEqual(['confirm_contract_return_v2', 'record_asset_handover_v1']);
+  // Trả phòng xong hộp đổi tiêu đề sang bước lưu biên bản rồi mới gửi lệnh lưu, nên phải chờ lệnh đó.
+  await expect.poll(() => audit.order).toEqual(['confirm_contract_return_v2', 'record_asset_handover_v1']);
   expect(JSON.stringify(audit.writes[0].p_settlement)).not.toContain('Ghế gỗ');
   expect(audit.handovers[0]).toMatchObject({ p_contract_id: CONTRACT_ID, p_room_id: ROOM_ID, p_type: 'CHECK_OUT', p_items: [
     { name: 'Tủ lạnh', quantity: 1, result: 'OK' }, { name: 'Ghế gỗ', quantity: 4, result: 'MISSING', affected_quantity: 1 }] });
