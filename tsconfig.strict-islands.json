@@ -17,6 +17,8 @@
   "include": [],
   "files": [
     "src/components/sale-phong/copyRoomShareLink.ts",
+    "src/hooks/door-access/useDoorAccessMutations.test.ts",
+    "src/lib/amountDisplay.test.ts",
     "src/lib/amountDisplay.ts",
     "src/lib/customerDisplayDate.ts",
     "src/lib/feedbackRecordName.ts",
