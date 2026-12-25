@@ -19,7 +19,7 @@ Người có quyền Thanh toán xem giá công bố của tòa được giao. C
 Từ 25/12/2026, khoản chi vượt cam kết, vượt trần hoặc khác giá công bố vẫn ra khỏi sổ quỹ đủ số. Vượt cam kết hoặc vượt trần thì máy gắn dấu nhắc lên phiếu và báo cho chủ công ty xem lại.
 :::
 
-| Cột **Cách duyệt khi đóng phí** ghi | Nghĩa là | Khi đóng phí |
+| Cột **Cách kiểm khi đóng phí** ghi | Nghĩa là | Khi đóng phí |
 |---|---|---|
 | **Theo giá đã công bố** | Có giá công bố cho tháng này | Máy điền sẵn giá. Đóng khác giá vẫn chi được. |
 | **Cảnh báo khi vượt cam kết tháng** | Chủ công ty đã đặt số cam kết cho tòa, hạng mục và tháng | Còn 400.000đ mà chi 500.000đ thì vẫn chi đủ, phiếu có dấu nhắc. Phiếu **Chưa chi** cũng giữ chỗ trong số cam kết. Chưa ký cam kết thì khoản chi cũng kèm dấu nhắc. |

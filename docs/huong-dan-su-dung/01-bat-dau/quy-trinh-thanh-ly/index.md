@@ -33,7 +33,7 @@ flowchart TD
   W -->|"Quyết toán"| K{"Loại thanh lý"}
   Q -->|"Tiếp tục quyết toán ngay"| K
   K -->|"Hết hạn HĐ / Trả phòng trước hạn"| M["Quyết toán — Khách rời phòng<br/>cọc cấn nợ + thu thêm → phần dư trả khách"]
-  K -->|"Bỏ cọc"| F["Quyết toán — Khách bỏ cọc<br/>cọc thực đóng → doanh thu (tự duyệt)<br/>hoá đơn nợ cũ bị huỷ"]
+  K -->|"Bỏ cọc"| F["Quyết toán — Khách bỏ cọc<br/>cọc thực đóng → doanh thu<br/>hoá đơn nợ cũ bị huỷ"]
   M --> P["Phiếu 'Trả khách thanh lý' ở Chưa chi<br/>người giữ sổ bấm Chi, kèm ảnh"]
   F --> X["Thu thêm (nếu có) → hoá đơn thu tiền khách riêng"]
 ```
@@ -63,7 +63,7 @@ Hồ sơ để sau được mở lại bằng nút **Quyết toán** ở tab **C
 Phần dư trả khách sinh **phiếu chi "Trả khách thanh lý …" ở trạng thái Chưa chi, chưa có sổ quỹ**. Trang chi tiết hợp đồng hiện dải **Phiếu thanh lý chờ xử lý** để nhắc. Trả khách xong, người giữ sổ mở màn [Thu chi](/03-quan-ly-van-hanh/thu-chi/) (thẻ **Chưa chi**), bấm **Chi** trên phiếu đó, chọn sổ, thêm ảnh chuyển khoản. Tiền chỉ ra khỏi quỹ khi phiếu là **Đã chi**.
 :::
 
-**Bước 4b — Khách bỏ cọc** (loại **Bỏ cọc**): form **Quyết toán — Khách bỏ cọc** hiện **HOÁ ĐƠN SẼ BỊ HUỶ** (mọi hoá đơn còn nợ; hoá đơn đã thu một phần giữ phần đã thu, chỉ huỷ phần nợ), dòng **Tiền cọc chuyển thành doanh thu (tự duyệt)** = phần cọc **đã thu**, cảnh báo xoá credit (nếu có) và khu **THU THÊM**. Bấm **Lập hoá đơn & thanh lý** → hộp **Xác nhận thanh lý — khách bỏ cọc** → **Xác nhận thanh lý**. Chi tiết: [Thanh lý — Khách bỏ cọc](/03-quan-ly-van-hanh/thanh-ly-forfeit/).
+**Bước 4b — Khách bỏ cọc** (loại **Bỏ cọc**): form **Quyết toán — Khách bỏ cọc** hiện **HOÁ ĐƠN SẼ BỊ HUỶ** (mọi hoá đơn còn nợ; hoá đơn đã thu một phần giữ phần đã thu, chỉ huỷ phần nợ), dòng **Tiền cọc chuyển thành doanh thu** = phần cọc **đã thu**, cảnh báo xoá credit (nếu có) và khu **THU THÊM**. Bấm **Lập hoá đơn & thanh lý** → hộp **Xác nhận thanh lý — khách bỏ cọc** → **Xác nhận thanh lý**. Chi tiết: [Thanh lý — Khách bỏ cọc](/03-quan-ly-van-hanh/thanh-ly-forfeit/).
 
 ::: danger Bỏ cọc là bút toán nội bộ, máy làm xong ngay — không Thu/Chi tay
 Xác nhận bỏ cọc huỷ phần nợ của các hoá đơn cũ, tạo hoá đơn thanh lý bằng phần cọc thực đóng và cặp bút toán nội bộ chuyển cọc thành **Doanh thu bỏ cọc** — máy làm xong ngay, không đi qua sổ quỹ tiền thật, bạn không phải bấm thêm bước nào. Đây không phải tiền mới vào hay ra quỹ. Phần muốn đòi thêm ngoài cọc phải khai ở **Thu thêm** — hệ thống lập **hoá đơn thu tiền khách riêng** để thu sau.

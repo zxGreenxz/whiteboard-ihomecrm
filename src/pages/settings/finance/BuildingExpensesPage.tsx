@@ -59,9 +59,9 @@ function BuildingFees({ orgId, buildingId, month, access }: {
     if (canManage) for (const q of [switches, commitments, rules]) void q.refetch();
   };
   return <QueryRegion label="chi phí theo tòa" queries={[config, prices]} skeleton="table">
-    {restricted && <p className="text-sm text-muted-foreground">Bạn có thể xem giá và sửa số gợi ý. Quy tắc duyệt và hạn mức tháng thuộc quyền chủ công ty.</p>}
+    {restricted && <p className="text-sm text-muted-foreground">Bạn có thể xem giá và sửa số gợi ý. Quy tắc cảnh báo và hạn mức tháng thuộc quyền chủ công ty.</p>}
     {failure && <div role="alert" className="flex items-center gap-3 rounded-md border p-3 text-sm">
-      Chưa tải đủ quy tắc duyệt của công ty.
+      Chưa tải đủ quy tắc cảnh báo của công ty.
       <Button size="sm" variant="outline" onClick={() => {
         for (const q of [switches, commitments, rules]) if (q.isError) void q.refetch();
       }}>Tải lại quy tắc</Button>
@@ -70,7 +70,7 @@ function BuildingFees({ orgId, buildingId, month, access }: {
       <div className="flex justify-end"><Button type="button" variant="outline" size="sm" onClick={reload}>Tải lại bảng</Button></div>
       <div className="overflow-x-auto rounded-lg border">
         <Table><TableHeader className="max-sm:sr-only"><TableRow>
-          <TableHead>Hạng mục</TableHead><TableHead>{canManage ? 'Cách duyệt khi đóng phí' : 'Hạng mục áp dụng'}</TableHead>
+          <TableHead>Hạng mục</TableHead><TableHead>{canManage ? 'Cách kiểm khi đóng phí' : 'Hạng mục áp dụng'}</TableHead>
           <TableHead className="text-right">{canManage ? 'Mức áp dụng' : 'Giá công bố'}</TableHead>{canManage && <TableHead className="text-right">Còn được chi</TableHead>}
         </TableRow></TableHeader><TableBody>
           {FEE_KINDS.map(({ key, label }) => {

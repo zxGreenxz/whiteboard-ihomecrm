@@ -34,7 +34,7 @@ Khi khách **bỏ ngang, chịu mất cọc**, bạn thanh lý hợp đồng v�
 
 - **Ngày trả phòng đã xác nhận** (chỉ đọc).
 - **HOÁ ĐƠN SẼ BỊ HUỶ**: mọi hoá đơn còn nợ (Mã HĐ, Kỳ, Tổng tiền, Đã TT, Còn nợ) và dòng **Tổng còn nợ sẽ huỷ**; hoặc *Không có hoá đơn còn nợ*. Hoá đơn đã thu một phần giữ lại phần đã thu, chỉ huỷ phần nợ.
-- Dòng **Tiền cọc chuyển thành doanh thu (tự duyệt)** = phần cọc **đã thu** (không vượt cọc theo hợp đồng). Nếu cọc thu chưa đủ, dòng dưới ghi "Cọc theo HĐ …đ nhưng mới thu …đ — chỉ giữ được phần đã thu."
+- Dòng **Tiền cọc chuyển thành doanh thu** = phần cọc **đã thu** (không vượt cọc theo hợp đồng). Nếu cọc thu chưa đủ, dòng dưới ghi "Cọc theo HĐ …đ nhưng mới thu …đ — chỉ giữ được phần đã thu."
 - Nếu hợp đồng có credit (tiền khách trả dư), khung cam báo toàn bộ credit sẽ bị xoá khi bỏ cọc.
 - Hộp giải thích xanh về cơ chế bỏ cọc.
 - **THU THÊM**: **Tiền phòng + Nước + PDV** (theo **Ở từ → đến**), **Tiền điện** (số đầu → **Số cuối**), **Tiền vệ sinh** (mặc định 200.000 đ), khoản tuỳ ý; khi có số, dòng dưới báo sẽ tạo **hoá đơn thu tiền khách riêng**.
@@ -45,7 +45,7 @@ Khi khách **bỏ ngang, chịu mất cọc**, bạn thanh lý hợp đồng v�
 Nếu hộp báo "Không tải được công nợ và số dư khách hàng", đóng lại và tải lại trang. Chỉ tiếp tục khi bảng hoá đơn đã hiện ổn định và đã đối chiếu với số đang theo dõi.
 :::
 
-**Bước 5**: Ấn **Lập hoá đơn & thanh lý**. Hộp **Xác nhận thanh lý — khách bỏ cọc** tóm tắt **Cọc chuyển thành doanh thu (tự duyệt)**, **Hoá đơn còn nợ sẽ bị huỷ** (số hoá đơn và tổng), **Thu thêm (hoá đơn công nợ riêng)** nếu có. Ấn **Xem lại** để quay lại, hoặc **Xác nhận thanh lý** để chốt.
+**Bước 5**: Ấn **Lập hoá đơn & thanh lý**. Hộp **Xác nhận thanh lý — khách bỏ cọc** tóm tắt **Cọc chuyển thành doanh thu**, **Hoá đơn còn nợ sẽ bị huỷ** (số hoá đơn và tổng), **Thu thêm (hoá đơn công nợ riêng)** nếu có. Ấn **Xem lại** để quay lại, hoặc **Xác nhận thanh lý** để chốt.
 
 ::: danger Bỏ cọc là bút toán không tiền mặt, máy làm xong ngay, không Hoàn tác được
 Khi xác nhận, hệ thống huỷ phần nợ cũ, tạo **hoá đơn thanh lý** bằng phần cọc đã thực đóng, và tạo phiếu **"Doanh thu bỏ cọc"** rút từ sổ **CỌC** — **máy làm xong ngay**, không đụng sổ quỹ tiền thật, bạn không phải bấm thêm bước nào. Cọc vào doanh thu (KQKD) và hoá đơn thanh lý tất toán ngay; hợp đồng chuyển **Đã thanh lý**, phòng được giải phóng. Đây không phải tiền mới vào hay ra sổ quỹ thật.
@@ -59,7 +59,7 @@ Khi xác nhận, hệ thống huỷ phần nợ cũ, tạo **hoá đơn thanh l�
 | --- | --- |
 | **Loại thanh lý = Bỏ cọc** | Chọn ở bước ghi nhận trả phòng; quyết định form quyết toán bỏ cọc. |
 | Bảng **Hoá đơn sẽ bị huỷ** | Mọi hoá đơn còn nợ sẽ bị huỷ phần nợ; dòng **Tổng còn nợ sẽ huỷ**. |
-| Dòng **Tiền cọc chuyển thành doanh thu (tự duyệt)** | Số cọc thực thu sẽ thành doanh thu bỏ cọc. |
+| Dòng **Tiền cọc chuyển thành doanh thu** | Số cọc thực thu sẽ thành doanh thu bỏ cọc. |
 | Khu **Thu thêm** | Khoản đòi thêm; tạo **hoá đơn thu tiền khách riêng** chờ thu, không cấn vào cọc. |
 | **Quay lại** | Về bước ghi nhận trả phòng (đổi loại thanh lý nếu chọn nhầm). |
 | **Hủy** | Đóng hộp, không ghi gì. |
