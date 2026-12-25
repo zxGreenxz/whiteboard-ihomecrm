@@ -16,21 +16,21 @@ còn Edge Function (Deno), `services/` và `infra/` nằm ngoài hoàn toàn.
 
 | Chỉ số | Giá trị |
 |---|---|
-| RPC được gọi từ mã nguồn | 441 |
-| Hàm trong catalog (public + api) | 1786 |
-| File mã nguồn đã quét | 3590 |
-| SECURITY DEFINER | 405 |
+| RPC được gọi từ mã nguồn | 451 |
+| Hàm trong catalog (public + api) | 1801 |
+| File mã nguồn đã quét | 3625 |
+| SECURITY DEFINER | 414 |
 | **Gọi mà server KHÔNG CÓ** | **0** |
 
 ## Theo mức rủi ro
 
 | Mức | Số RPC | Nghĩa là |
 |---|---|---|
-| thường | 349 | còn lại |
-| tiền | 91 | có nơi gọi nằm trong màn tiền — sai là sai sổ sách |
+| thường | 356 | còn lại |
+| tiền | 94 | có nơi gọi nằm trong màn tiền — sai là sai sổ sách |
 | hạ tầng | 1 | nơi gọi thuộc Network Center |
 
-## 91 RPC chạm TIỀN
+## 94 RPC chạm TIỀN
 
 Đây là danh sách đáng đọc nhất trong trang này: mỗi dòng là một đường ghi hoặc
 đọc có thể làm lệch số trên sổ.
@@ -38,7 +38,6 @@ còn Edge Function (Deno), `services/` và `infra/` nằm ngoài hoàn toàn.
 | RPC | DEFINER | Nơi gọi |
 |---|---|---|
 | `adjust_invoice_v2` | ✔ | lib/invoiceAdjustmentRpc.ts |
-| `annotate_income_expense_v1` | ✔ | hooks/income-expenses/annotateMutations.ts |
 | `append_income_expense_supplement_v1` | ✔ | hooks/income-expenses/supplements.ts |
 | `award_job_bonus` | ✔ | lib/salaryBonusNotify.ts |
 | `bulk_approve_invoices_v1` | ✔ | hooks/useInvoices.ts |
@@ -47,6 +46,8 @@ còn Edge Function (Deno), `services/` và `infra/` nằm ngoài hoàn toàn.
 | `cashbook_close_confirmers_v1` | ✔ | hooks/useCashbookClosing.ts |
 | `cashbook_closing_blockers_v1` | ✔ | hooks/useCashbookClosing.ts |
 | `cashbook_closing_monthly_status_v1` | ✔ | hooks/useCashbookClosing.ts |
+| `cashbook_closing_sheet_v1` | ✔ | lib/cashbookYearEnd.ts |
+| `cashbook_closing_submit_v1` | ✔ | lib/cashbookYearEnd.ts |
 | `cashbook_reopening_state_v1` | ✔ | lib/cashbookReopening.ts |
 | `change_collection_tender_method_v1` | ✔ | hooks/useReceivingCashbooks.ts |
 | `commission_manager_options_v1` | ✔ | hooks/useCommissionManager.ts |
@@ -73,6 +74,7 @@ còn Edge Function (Deno), `services/` và `infra/` nằm ngoài hoàn toàn.
 | `invoice_adjustment_build_v1` |  | hooks/useInvoices.ts |
 | `invoice_amount_parts_v1` |  | hooks/useInvoiceAmountParts.ts |
 | `invoice_list_v1` |  | hooks/useInvoices.ts |
+| `invoice_refundable_v1` | ✔ | lib/invoiceRefundable.ts |
 | `invoice_statistics_v3` |  | hooks/useInvoices.ts |
 | `is_admin` | ✔ | hooks/useIsAdmin.ts, supabase/functions/salary-v5-jobs/index.ts |
 | `list_cashbook_closings_v1` | ✔ | hooks/useCashbookClosing.ts |
@@ -97,7 +99,6 @@ còn Edge Function (Deno), `services/` và `infra/` nằm ngoài hoàn toàn.
 | `reopen_cashbook_v1` | ✔ | lib/cashbookReopening.ts |
 | `restore_income_expense` | ✔ | hooks/income-expenses/statusMutations.ts |
 | `review_invoice_adjustment_v2` | ✔ | lib/invoiceAdjustmentRpc.ts |
-| `revise_pending_income_expense_v1` | ✔ | hooks/income-expenses/revisions.ts |
 | `room_transfer_invoice_rents_v1` | ✔ | hooks/invoices/useRoomTransferInvoiceRents.ts |
 | `salary_can_edit_amounts_v1` | ✔ | hooks/useSalaryExtras.ts |
 | `salary_commission_meta_v1` | ✔ | hooks/useManagerSalary.ts |
@@ -116,6 +117,8 @@ còn Edge Function (Deno), `services/` và `infra/` nằm ngoài hoàn toàn.
 | `set_forfeit_voucher_kqkd_v1` | ✔ | hooks/income-expenses/forfeitKqkd.ts |
 | `set_personal_cash_book_v1` | ✔ | hooks/useReceivingCashbooks.ts |
 | `set_salary_v5_config` | ✔ | hooks/salary-v5/useSalaryV5Admin.ts |
+| `thu_chi_canh_bao_cai_dat_v1` | ✔ | hooks/useVoucherWarningSettings.ts |
+| `thu_chi_canh_bao_dat_v1` | ✔ | hooks/useVoucherWarningSettings.ts |
 | `unlock_salary_month_v2` | ✔ | hooks/useManagerSalary.ts |
 | `update_invoice_v1` | ✔ | hooks/useInvoices.ts |
 | `v5_apply_lock_adjustments` | ✔ | hooks/salary-v5/useSalaryV5Admin.ts |

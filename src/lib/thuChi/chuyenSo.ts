@@ -23,12 +23,9 @@ const ketQuaSchema = z.object({
 });
 export type ThuChiChuyenSoResult = z.infer<typeof ketQuaSchema>;
 
-// types.ts sinh từ production nên chưa có hàm này; áp migration và sinh lại kiểu xong thì bỏ ép kiểu.
-type GoiChuyenSo = (ten: 'thu_chi_chuyen_so_v1', thamSo: { input: ThuChiChuyenSoInput & { idempotencyKey: string } }) => PromiseLike<{ data: unknown; error: LoiRpc | null }>;
-
 /** Một lần bấm ghi cả tiền ra và tiền vào. Gửi lại cùng mã yêu cầu thì máy chủ trả lại kết quả cũ. */
 export async function goiChuyenSo(input: ThuChiChuyenSoInput, idempotencyKey: string): Promise<ThuChiChuyenSoResult> {
-  const { data, error } = await (supabase.rpc as unknown as GoiChuyenSo)('thu_chi_chuyen_so_v1', { input: { ...input, idempotencyKey } });
+  const { data, error } = await supabase.rpc('thu_chi_chuyen_so_v1', { input: { ...input, idempotencyKey } });
   if (error) nemLoi(error, 'approve');
   const ketQua = ketQuaSchema.parse(data);
   if (ketQua.amount !== input.amount) throw new TypeError('Chưa xác nhận được số tiền đã chuyển.');

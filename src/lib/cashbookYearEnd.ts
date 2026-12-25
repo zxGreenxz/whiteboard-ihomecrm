@@ -1,7 +1,4 @@
 // Chốt sổ cuối năm: ngày chốt, dòng nào gửi được, câu lỗi từng dòng. Mọi phép tính tiền nằm ở máy chủ.
-//
-// Hai hàm máy chủ chưa có trong types.ts lúc viết (migration 20261225065658 chưa lên production) nên ép kiểu tại chỗ gọi và
-// đọc kết quả qua zod. Sau gen:types thì bỏ `as never`.
 import { z } from 'zod';
 import { supabase } from '@/integrations/supabase/client';
 import { periodBlockMessage } from '@/lib/cashbookClosing';
@@ -54,8 +51,8 @@ export function closingErrorText(error: unknown): string {
 }
 
 export async function fetchClosingSheet(organizationId: string, closedThrough: string): Promise<ClosingSheetRow[]> {
-  const { data, error } = await supabase.rpc('cashbook_closing_sheet_v1' as never,
-    { p_organization_id: organizationId, p_closed_through: closedThrough } as never);
+  const { data, error } = await supabase.rpc('cashbook_closing_sheet_v1',
+    { p_organization_id: organizationId, p_closed_through: closedThrough });
   if (error) throw error;
   return z.array(rowSchema).parse(data);
 }
@@ -68,9 +65,9 @@ export interface ClosingItem {
 }
 
 export async function submitClosing({ cashbookId, amount, seenBalance }: ClosingItem, closedThrough: string) {
-  const { data, error } = await supabase.rpc('cashbook_closing_submit_v1' as never, {
+  const { data, error } = await supabase.rpc('cashbook_closing_submit_v1', {
     p_cashbook: cashbookId, p_closed_through: closedThrough, p_counted_balance: amount, p_system_balance: seenBalance,
-  } as never);
+  });
   if (error) throw error;
   return receiptSchema.parse(data);
 }

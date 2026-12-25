@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-25T11:21:11.346Z",
+  "generatedAt": "2026-12-25T12:03:46.065Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1101,
-    "unknown": 101,
+    "ledger-applied": 1111,
+    "unknown": 91,
     "catalog-proven": 210,
     "superseded": 15
   },
@@ -16171,14 +16171,9 @@
       "name": "thu_chi_sua_phieu_da_chi",
       "scheme": "timestamp14",
       "sha256": "58dc1c3f1f9081ab30bd7eefebac725c7d524050eb84e8591297ee9716264dc4",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:app_private.thu_chi_ghi_dao_v1",
-        "function:app_private.thu_chi_kiem_so_v1",
-        "function:app_private.thu_chi_ho_so_sua_v1",
-        "function:app_private.thu_chi_goc_phieu_v1",
-        "function:app_private.thu_chi_xet_sua_v1"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T11:36:03.843Z|bien-nhan-backup"
       ]
     },
     {
@@ -16187,14 +16182,9 @@
       "name": "thu_va_hoan_tien_hoa_don",
       "scheme": "timestamp14",
       "sha256": "365fffe2c24623e48755d0e240f7b9cdc29da5c7f30939c3479e35d2166d4d75",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:app_private.thu_chi_la_nguoi_thu_v1",
-        "function:app_private.invoice_refund_parts_v1",
-        "function:app_private.invoice_refund_pay_block_v1",
-        "function:app_private.invoice_refund_conflict_v1",
-        "function:public.invoice_refundable_v1"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T11:38:47.173Z|bien-nhan-backup"
       ]
     },
     {
@@ -16203,14 +16193,9 @@
       "name": "moc_coc_va_no_tam",
       "scheme": "timestamp14",
       "sha256": "3161a7108bd4251c6cb3e0a32ec2219b44a6ed2dfe1c6070b4025c8df3b4404e",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "table:app_private.moc_coc_toa",
-        "function:app_private.coc_dang_giu_v1",
-        "function:app_private.moc_coc_nguoi_dung_v1",
-        "function:public.moc_coc_bang_v1",
-        "function:public.moc_coc_chi_tiet_v1"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T11:41:43.677Z|bien-nhan-backup"
       ]
     },
     {
@@ -16219,14 +16204,9 @@
       "name": "ngung_dung_so_quy",
       "scheme": "timestamp14",
       "sha256": "5696e694e80d30b0108fb61525236e4948bbdb2a5ede970ff783ba74643c0e14",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:app_private.thu_chi_so_ngung_v1",
-        "function:app_private.thu_chi_phieu_so_ngung_v1",
-        "function:app_private.guard_stopped_book_v1",
-        "function:app_private.guard_stopped_book_row_v1",
-        "function:public.set_cashbook_stopped_v1"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T11:44:33.849Z|bien-nhan-backup"
       ]
     },
     {
@@ -16235,12 +16215,9 @@
       "name": "chot_so_cuoi_nam",
       "scheme": "timestamp14",
       "sha256": "52dae3ee29515a47bb39d620b811d74a5d02e9c8eeec881fbaf8b41d72a86813",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:app_private.cashbook_closing_balance_v1",
-        "function:public.cashbook_closing_sheet_v1",
-        "function:public.cashbook_closing_submit_v1"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T11:48:04.122Z|bien-nhan-backup"
       ]
     },
     {
@@ -16260,14 +16237,9 @@
       "name": "thu_chi_bao_cao_theo_tien_that",
       "scheme": "timestamp14",
       "sha256": "623641eb4162c1a58b3d70f1ea53eb6f53e34b58c6937bbcb9a650c400f3b685",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:public.ngay_tien",
-        "function:public.phieu_chuyen_so_v1",
-        "function:app_private.loai_so_doi_soat_v1",
-        "function:app_private.toa_thay_phieu_chua_chi_v1",
-        "function:public.cashbook_settlement_report_v2"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T11:50:50.457Z|bien-nhan-backup"
       ]
     },
     {
@@ -16276,10 +16248,9 @@
       "name": "thu_chi_chu_va_luong_dot_2",
       "scheme": "timestamp14",
       "sha256": "dc79e7665b7cea93e090d99481f006d095e3b8a92db9e780b02cead73e313d57",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "policy:public.salary_monthly.salary_monthly_company_owner_insert_draft"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T11:53:44.381Z|bien-nhan-backup"
       ]
     },
     {
@@ -16288,12 +16259,9 @@
       "name": "cai_dat_canh_bao_thu_chi",
       "scheme": "timestamp14",
       "sha256": "69d58c3f277f002d08a789565dac790e98f902924bb31fe2d19faa32ee20acdd",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:public.thu_chi_canh_bao_cai_dat_v1",
-        "function:public.thu_chi_canh_bao_dat_v1",
-        "function:public.thu_chi_co_canh_bao_v1"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T11:56:41.208Z|bien-nhan-backup"
       ]
     },
     {
@@ -16302,14 +16270,9 @@
       "name": "chuyen_tien_giua_hai_so",
       "scheme": "timestamp14",
       "sha256": "d5c00258521883e406f9b42b6f04374223d8ef5fe295b3b78636d33a4a0c5aa9",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:app_private.thu_chi_ve_kia_chuyen_so_v1",
-        "function:app_private.guard_cashbook_transfer_pair_v1",
-        "function:app_private.thu_chi_hang_muc_noi_bo_v1",
-        "function:public.thu_chi_chuyen_so_v1",
-        "index:public.income_expenses_chuyen_so_uq"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T11:59:26.303Z|bien-nhan-backup"
       ]
     },
     {
@@ -16318,12 +16281,9 @@
       "name": "doc_phieu_thu_chi",
       "scheme": "timestamp14",
       "sha256": "e585556802c5a8b49b31ebc05bb2db83015cabe98e25435b69202f8077e5709c",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:app_private.phieu_lech_ngay_tien_v1",
-        "function:app_private.so_ao_v1",
-        "view:public.phieu_thu_chi_v1"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T12:03:17.214Z|bien-nhan-backup"
       ]
     },
     {

@@ -101,12 +101,14 @@
     "src/lib/profitLedger/salaryProfitApi.ts::salary_profit_inputs_v1",
     "src/lib/profitLedger/salaryProfitApi.ts::salary_profit_payout_quote_v1",
     "src/lib/profitLedger/salaryProfitApi.ts::salary_profit_settlement_freeze_v1",
+    "src/lib/thuChi/chuyenSo.ts::thu_chi_chuyen_so_v1",
     "src/lib/thuChi/cuaMayChu.ts::thu_chi_chi_nhieu_v1",
     "src/lib/thuChi/cuaMayChu.ts::thu_chi_chi_v1",
     "src/lib/thuChi/cuaMayChu.ts::thu_chi_hoan_tac_v1",
     "src/lib/thuChi/cuaMayChu.ts::thu_chi_huy_v1",
     "src/lib/thuChi/cuaMayChu.ts::thu_chi_sua_v1",
     "src/lib/thuChi/cuaMayChu.ts::thu_chi_thao_tac_v1",
-    "src/lib/thuChi/cuaMayChu.ts::thu_chi_tra_luong_v1"
+    "src/lib/thuChi/cuaMayChu.ts::thu_chi_tra_luong_v1",
+    "src/lib/thuChi/ngungSo.ts::set_cashbook_stopped_v1"
   ]
 }
