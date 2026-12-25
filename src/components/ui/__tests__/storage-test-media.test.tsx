@@ -16,6 +16,30 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllEnvs(); });
 
+it('thử ký lại chứng từ riêng tư, không dùng URL public hỏng làm ảnh', async () => {
+  vi.stubEnv('VITE_APP_ENV', 'production');
+  const { StorageImage } = await import('../storage-image');
+  const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
+  io.sign.mockResolvedValueOnce(null).mockResolvedValueOnce('https://kho.test/signed/proof.png');
+  render(<QueryClientProvider client={client}><StorageImage value={oldImage} alt="Biên nhận" /></QueryClientProvider>);
+  const img = await screen.findByRole('img', { name: 'Biên nhận' });
+  expect(img.getAttribute('src')).toBe('https://kho.test/signed/proof.png');
+  expect(io.sign).toHaveBeenCalledTimes(2);
+  client.clear();
+});
+
+it('ký bị từ chối thì báo không xem được, không gửi ảnh tới đường dẫn công khai', async () => {
+  vi.stubEnv('VITE_APP_ENV', 'production');
+  const { StorageImage } = await import('../storage-image');
+  const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
+  io.sign.mockResolvedValue(null);
+  render(<QueryClientProvider client={client}><StorageImage value={oldImage} alt="Xác nhận" /></QueryClientProvider>);
+  expect(await screen.findByRole('img', { name: /Không tải được ảnh/ })).toBeTruthy();
+  expect(document.querySelector('img')).toBeNull();
+  expect(io.sign).toHaveBeenCalledTimes(2);
+  client.clear();
+});
+
 it('ảnh clone có trạng thái TEST rõ ràng, không gửi URL vào img hay gọi ký', async () => {
   const { StorageImage } = await import('../storage-image');
   const client = new QueryClient();
