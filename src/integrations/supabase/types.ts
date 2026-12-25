@@ -1383,6 +1383,13 @@ export type Database = {
             foreignKeyName: "asset_handovers_building_id_fkey"
             columns: ["building_id"]
             isOneToOne: false
+            referencedRelation: "building_coverage"
+            referencedColumns: ["building_id"]
+          },
+          {
+            foreignKeyName: "asset_handovers_building_id_fkey"
+            columns: ["building_id"]
+            isOneToOne: false
             referencedRelation: "buildings"
             referencedColumns: ["id"]
           },
@@ -21611,6 +21618,8 @@ export type Database = {
           unread_count: number
           updated_at: string
           user_id: string
+          work_alias: string | null
+          work_building: string | null
         }
         ComputedFields: never
         Insert: {
@@ -21650,6 +21659,8 @@ export type Database = {
           unread_count?: number
           updated_at?: string
           user_id: string
+          work_alias?: string | null
+          work_building?: string | null
         }
         Update: {
           account_id?: string | null
@@ -21688,6 +21699,8 @@ export type Database = {
           unread_count?: number
           updated_at?: string
           user_id?: string
+          work_alias?: string | null
+          work_building?: string | null
         }
         Relationships: [
           {
@@ -33821,6 +33834,14 @@ export type Database = {
       vn_local_dow: { Args: { ts: string }; Returns: number }
       vn_local_time: { Args: { ts: string }; Returns: string }
       vn_workdays: { Args: { p_month: string }; Returns: string[] }
+      void_asset_handover_v1: {
+        Args: {
+          p_handover_id: string
+          p_organization_id: string
+          p_reason: string
+        }
+        Returns: Json
+      }
       warehouses_list_v1: {
         Args: {
           p_building_ids?: string[]
@@ -33851,14 +33872,6 @@ export type Database = {
         }
         Returns: Json
       }
-      void_asset_handover_v1: {
-        Args: {
-          p_handover_id: string
-          p_organization_id: string
-          p_reason: string
-        }
-        Returns: Json
-      }
       work_ai_action_v1: {
         Args: { p_action: string; p_options?: Json; p_org: string }
         Returns: Json
@@ -33873,6 +33886,16 @@ export type Database = {
         Returns: boolean
       }
       work_ai_unread_v1: { Args: { p_org: string }; Returns: number }
+      work_ai_zalo_contacts_v1: {
+        Args: {
+          p_account: string
+          p_binding: string
+          p_org: string
+          p_rows: Json
+          p_uid: string
+        }
+        Returns: Json
+      }
       work_book_v1: {
         Args: { p_day: string; p_org: string; p_user?: string }
         Returns: Json
@@ -33932,6 +33955,8 @@ export type Database = {
           unread_count: number
           updated_at: string
           user_id: string
+          work_alias: string | null
+          work_building: string | null
         }
         SetofOptions: {
           from: "*"
@@ -34082,6 +34107,8 @@ export type Database = {
           unread_count: number
           updated_at: string
           user_id: string
+          work_alias: string | null
+          work_building: string | null
         }
         SetofOptions: {
           from: "*"
@@ -34363,6 +34390,8 @@ export type Database = {
           unread_count: number
           updated_at: string
           user_id: string
+          work_alias: string | null
+          work_building: string | null
         }
         SetofOptions: {
           from: "*"
@@ -34442,6 +34471,8 @@ export type Database = {
           unread_count: number
           updated_at: string
           user_id: string
+          work_alias: string | null
+          work_building: string | null
         }
         SetofOptions: {
           from: "*"

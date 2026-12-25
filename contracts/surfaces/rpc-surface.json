@@ -1,21 +1,21 @@
 {
   "$comment": "BỀ MẶT RPC — hợp đồng ở biên TypeScript ↔ PostgreSQL, nơi mà không có nó thì hợp đồng chỉ là một chuỗi ký tự. Sinh từ HAI nguồn (call site trong mã nguồn + catalog live đã normalize) theo plan §P1.7; KHÔNG sinh từ văn bản migration vì 628 file không khớp ledger chính xác. Chỉ ghi RPC ĐANG ĐƯỢC GỌI: ghi cả 1040 hàm sẽ tạo file đổi theo mọi migration nội bộ và người ta sẽ ngừng đọc diff của nó. Sinh bởi scripts/generate-rpc-surface.mjs; kiểm bởi scripts/check-rpc-surface.mjs.",
   "generatedFrom": {
-    "sourceCallSites": 3625,
-    "catalogFunctions": 1801,
+    "sourceCallSites": 3654,
+    "catalogFunctions": 1804,
     "schemas": [
       "public",
       "api"
     ]
   },
   "counts": {
-    "calledRpcs": 451,
+    "calledRpcs": 453,
     "byRisk": {
-      "normal": 356,
+      "normal": 358,
       "financial": 94,
       "infrastructure": 1
     },
-    "securityDefiner": 414
+    "securityDefiner": 416
   },
   "missingOnServer": [],
   "rpcs": {
@@ -5470,6 +5470,25 @@
       ],
       "risk": "normal"
     },
+    "record_asset_handover_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_organization_id uuid, p_contract_id uuid, p_room_id uuid, p_type text, p_handover_date date, p_items jsonb, p_request_id uuid, p_photos jsonb DEFAULT '[]'::jsonb, p_notes text DEFAULT NULL::text",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public, app_private",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useAssetHandovers.ts"
+      ],
+      "risk": "normal"
+    },
     "record_contract_commission_event_v1": {
       "definitions": [
         {
@@ -8170,6 +8189,25 @@
       ],
       "callers": [
         "src/lib/rentSupportApi.ts"
+      ],
+      "risk": "normal"
+    },
+    "void_asset_handover_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_organization_id uuid, p_handover_id uuid, p_reason text",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public, app_private",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useAssetHandovers.ts"
       ],
       "risk": "normal"
     },
