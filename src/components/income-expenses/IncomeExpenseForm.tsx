@@ -500,10 +500,12 @@ const IncomeExpenseFormInner = ({
   const soTrenPhieu = voucher?.account_id ?? null;
   const selectableAccounts = useMemo(() => {
     if (voucherType === 'EXPENSE') return soDeChi(accounts, myAccess, soTrenPhieu);
-    if (!Array.isArray(myAccess)) return accounts;
+    // Sổ ảo không nhận tiền nên không đưa ra; phiếu cũ đang ghi sổ ảo thì giữ đúng sổ đó.
+    const soThat = accounts.filter((a) => !a.is_virtual || a.id === soTrenPhieu);
+    if (!Array.isArray(myAccess)) return soThat;
     const wanted = new Set(myAccess.filter((b) => b.possession_kind === 'CUSTODIAN' || b.possession_kind === 'KNOWER').map((b) => b.cashbook_id));
-    if (wanted.size === 0) return accounts;
-    return accounts.filter((a) => wanted.has(a.id) || a.is_virtual);
+    if (wanted.size === 0) return soThat;
+    return soThat.filter((a) => wanted.has(a.id) || a.id === soTrenPhieu);
   }, [accounts, myAccess, voucherType, soTrenPhieu]);
   // Lập phiếu chi mà sổ đang chọn không nằm trong danh sách (đổi từ Phiếu thu sang, bản sao phiếu của người khác): bỏ
   // chọn, không gửi ngầm một sổ người lập không thấy trên màn.

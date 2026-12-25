@@ -348,7 +348,7 @@ const IncomeExpenseBatchForm = ({
   const voucherType = form.watch('type');
   const sharedName = form.watch('shared_name') ?? '';
   const laPhieuChi = voucherType === 'EXPENSE';
-  const soChonDuoc = laPhieuChi ? soDeChi(accounts, myAccess) : accounts;
+  const soChonDuoc = laPhieuChi ? soDeChi(accounts, myAccess) : accounts.filter((a) => !a.is_virtual);
   // Sổ đã chọn cho phiếu thu có thể không phải sổ mình đang giữ: đổi sang phiếu chi thì bỏ chọn.
   const soDangChon = form.watch('account_id');
   const soLa = laPhieuChi && !!soDangChon && Array.isArray(myAccess) && accounts.length > 0 && !soChonDuoc.some((a) => a.id === soDangChon);

@@ -182,7 +182,7 @@ function IncomeExpenseBatchDetailContent({
                     color: "var(--ink)",
                   }}
                 >
-                  {accounts.map((a) => (
+                  {accounts.filter((a) => !a.is_virtual || a.id === batch.vouchers[0]?.account_id).map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.name}
                       {a.bank_name ? ` (${a.bank_name})` : ""}

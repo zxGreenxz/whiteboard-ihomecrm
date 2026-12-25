@@ -158,7 +158,8 @@ export const useAccountsWithBalance = (params?: {
       // hermes-parity:begin cashbook-list
       let query = supabase
         .from("accounts_with_balance" as any)
-        .select("*", { count: "exact" });
+        .select("*", { count: "exact" })
+        .eq("is_virtual", false); // sổ ảo chỉ chứa bút toán, không có két tiền
       if (!(await isDemoSession())) {
         query = (query as any).not("code", "ilike", "DEMO%");
       }

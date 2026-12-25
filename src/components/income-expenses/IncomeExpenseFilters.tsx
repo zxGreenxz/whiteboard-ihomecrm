@@ -156,7 +156,7 @@ export function IncomeExpenseFiltersBar({
         placeholder="Sổ quỹ"
         options={[
           { value: "ALL", label: "Sổ quỹ" },
-          ...(accounts || []).map((acc) => ({ value: acc.id, label: acc.name })),
+          ...(accounts || []).filter((acc) => !acc.is_virtual).map((acc) => ({ value: acc.id, label: acc.name })),
         ]}
       />
 

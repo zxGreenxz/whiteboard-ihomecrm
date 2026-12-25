@@ -282,7 +282,7 @@ export function IncomeExpenseFilterPanel({
               placeholder="Chọn sổ quỹ"
               options={[
                 { value: "ALL", label: "Tất cả sổ quỹ" },
-                ...(accounts || []).map((acc) => ({ value: acc.id, label: acc.name })),
+                ...(accounts || []).filter((acc) => !acc.is_virtual).map((acc) => ({ value: acc.id, label: acc.name })),
               ]}
             />
           </div>

@@ -91,6 +91,27 @@ describe("Thu chi", () => {
     expect(page.data.map((row) => row.id)).toEqual(["newer", "z", "shared", "other", "a"]);
   });
 
+  // Trang Thu chi gửi layer CASH. Phiếu gắn sổ ảo bị bỏ ở mọi tab; phiếu Chưa chi sổ trống thì không phải nội bộ nên vẫn hiện.
+  it("trang Thu chi bỏ phiếu sổ ảo, giữ phiếu Chưa chi sổ trống, lọc và xếp theo ngày tiền", async () => {
+    const dong = (id: string, them: Row) => ({ ...voucher(id, 10), phieu_noi_bo: false, ngay_tien: "2026-08-01", ...them });
+    mockTables({ income_expenses: [
+      dong("tra-muon", { voucher_date: "2026-07-05", ngay_tien: "2026-08-20" }),
+      dong("sang-thang-sau", { voucher_date: "2026-08-05", ngay_tien: "2026-09-02" }),
+      dong("chua-chi", { posting_status: "UNPOSTED", account_id: null, voucher_date: "2026-08-10", ngay_tien: "2026-08-10" }),
+      dong("can-tru", { posting_status: "NOT_APPLICABLE", phieu_noi_bo: true }),
+      dong("so-ao-da-huy", { approval_status: "CANCELLED", phieu_noi_bo: true }),
+      dong("da-huy", { approval_status: "CANCELLED" }),
+    ] });
+    const doc = async (approval_status: IncomeExpenseFilters["approval_status"], layer: IncomeExpenseFilters["layer"]) => {
+      const { data } = await incomeExpensesListQuery({ ...filters, approval_status, layer }, { page: 1, pageSize: 10 }).queryFn();
+      return data.map((row) => row.id);
+    };
+    await expect(doc("ALL_ACTIVE", "CASH")).resolves.toEqual(["tra-muon", "chua-chi"]);
+    await expect(doc("DA_HUY", "CASH")).resolves.toEqual(["da-huy"]);
+    // Màn khác không gửi layer: đủ mọi phiếu, theo ngày ghi trên phiếu.
+    await expect(doc("ALL_ACTIVE", undefined)).resolves.toEqual(["chua-chi", "sang-thang-sau", "can-tru"]);
+  });
+
   it("mất quyền xem chi tiết không trả bảng rỗng", async () => {
     mockTables({ income_expenses: [voucher("restricted", 10)] });
     const denied = { code: "42501" };

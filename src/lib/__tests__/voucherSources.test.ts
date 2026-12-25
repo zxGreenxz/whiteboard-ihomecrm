@@ -32,4 +32,7 @@ describe('nguồn phiếu sổ tổng lợi nhuận', () => {
       expect(voucherSourceLabel(source)).not.toBe('Nhập tay');
     }
   });
+  it('phiếu chênh lệch chốt sổ nằm trên sổ thật nhưng ngoài tổng Thu, Chi', () => {
+    expect(laPhieuNoiBo({ type: 'INCOME', approval_status: 'APPROVED', posting_status: 'POSTED', system_source: 'cashbook.closing.diff', account_is_virtual: false })).toBe(true);
+  });
 });

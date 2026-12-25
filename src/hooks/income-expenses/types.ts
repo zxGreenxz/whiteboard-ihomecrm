@@ -53,11 +53,9 @@ export interface IncomeExpenseFilters {
   // Định dạng 'YYYY-MM'. Chỉ xét item CÓ kỳ (bỏ qua item null-period).
   period_start_month?: string | null;
   period_end_month?: string | null;
-  // Chỉ có nghĩa khi trạng thái là "ALL_ACTIVE": trang Thu chi tách phiếu có tiền ra vào khỏi bút toán nội bộ.
-  //  CASH    = phiếu có tiền ra vào, kể cả chưa chi / chờ thu
-  //  INTERNAL= bút toán nội bộ, không có tiền ra vào (cấn cọc, backfill, điều chỉnh, sổ ảo)
-  // undefined/null = không tách (các trang khác).
-  layer?: 'CASH' | 'INTERNAL' | null;
+  // "CASH" = trang Thu chi: chỉ phiếu tiền thật (bỏ phiếu gắn sổ ảo), lọc và xếp theo NGÀY TIỀN VÀO SỔ, tổng chỉ cộng tiền
+  // đã vào sổ. undefined/null = mọi phiếu, theo ngày ghi trên phiếu (các trang khác).
+  layer?: 'CASH' | null;
   // Lọc theo NHÓM NGUỒN sinh phiếu (voucherSources.ts); 'Nhập tay' = source NULL.
   source_group?: string | null;
 }
@@ -136,6 +134,8 @@ export interface IncomeExpenseWithRelations {
   room_name: string | null;  tenant_id: string | null;
   tenant_name: string | null;
   voucher_date: string;
+  /** Ngày tiền vào sổ quỹ; chưa vào sổ thì bằng ngày phiếu. Chỉ danh sách của trang Thu chi mang trường này. */
+  ngay_tien?: string | null;
   total_amount: number;
   approval_status: "UNAPPROVED" | "APPROVED" | "CANCELLED";
   /** Huỷ kiểu nào: phiếu đã chi rồi mới huỷ (`CANCELLED_AFTER_POSTING`) thì không khôi phục được. */
@@ -269,6 +269,7 @@ export interface IncomeExpenseBatchSummary {
   created_at: string;
   // Aggregated từ phiếu con (đều giống nhau giữa các phiếu trong batch):
   voucher_date: string | null;
+  ngay_tien?: string | null;
   account_id: string | null;
   account_name: string | null;
   business_result_accounting: boolean | null;

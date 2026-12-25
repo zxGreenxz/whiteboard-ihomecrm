@@ -45,6 +45,7 @@ import { laPhieuNoiBo } from "@/lib/voucherSources";
 import { clearHint, pendingHint, statCardsForFilters, type StatCardValue } from "@/lib/incomeExpenseStatCards";
 import { CHON_TRANG_THAI, chuKhongKhop, locTheoTrangThai, suaBoLoc, trangThaiDangLoc } from "@/lib/thuChi/boLoc";
 import { trangThaiPhieu } from "@/lib/thuChi/hopDong";
+import { ngayMotDong } from "@/lib/thuChi/ngayPhieu";
 import { nguoiNhanPhieu } from "@/lib/thuChi/tenNguoi";
 import { VoucherStatusTag } from "@/components/income-expenses/VoucherStatusBadge";
 import { VoucherWarningMark } from "@/components/income-expenses/VoucherWarnings";
@@ -80,13 +81,6 @@ const compact = (n: number) => {
   if (a >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, "") + "tr";
   if (a >= 1e3) return (n / 1e3).toFixed(0) + "k";
   return n.toLocaleString("vi-VN");
-};
-
-const fmtDate = (s: string | null) => {
-  if (!s) return "—";
-  const d = new Date(s);
-  if (Number.isNaN(d.getTime())) return "—";
-  return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
 };
 
 function countActiveFilters(f: IncomeExpenseFilters): number {
@@ -431,14 +425,6 @@ export default function IncomeExpenseMobilePage() {
                             </span>
                             <VoucherStatusTag state={state} phieu={v} />
                             <VoucherWarningMark canhBao={nut?.warnings} />
-                            {internal && state !== "GHI_NHAN" && (
-                              <span
-                                className="vch-tag"
-                                style={{ color: "#475569", background: "#e2e8f0" }}
-                              >
-                                Nội bộ
-                              </span>
-                            )}
                             {!cancelled && v.verified_at && (
                               <span
                                 className="vch-tag"
@@ -479,7 +465,7 @@ export default function IncomeExpenseMobilePage() {
                         </div>
                         <div className="vch-l3">
                           <div className="vch-meta">
-                            {fmtDate(v.voucher_date)}
+                            {ngayMotDong(v)}
                             {v.account_name ? ` · ${v.account_name}` : ""}
                             {v.building_name ? ` · ${v.building_name}` : ""}
                             {v.room_name ? ` - ${v.room_name}` : ""}

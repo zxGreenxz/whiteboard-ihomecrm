@@ -3,8 +3,8 @@ import { enrichIncomeExpenseDetails } from "./detailRead";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { readsBetweenBatches } from "@/lib/moneyBatch";
-import { VOUCHER_SOURCES } from "@/lib/voucherSources";
-import { phieuTongKhop, trangThaiDangLoc } from "@/lib/thuChi/boLoc";
+import { NGUON_CHENH_LECH_CHOT_SO, VOUCHER_SOURCES } from "@/lib/voucherSources";
+import { phieuTongKhop } from "@/lib/thuChi/boLoc";
 import { batBuoc } from "@/lib/queryGuard";
 import { monthToStartDate, monthToEndDate } from "@/lib/monthPeriod";
 import { getAllIeTypesCached, type IeTypeLite } from "@/lib/ieTypesCache";
@@ -215,7 +215,7 @@ function applyItemFilterToQuery<T>(query: T, plan: ItemFilterPlan): T {
 // --- Query Hooks ---
 
 // Options factory dùng chung cho hook + prefetch (src/lib/prefetchPages.ts)
-// B4: nguồn BÚT TOÁN NỘI BỘ theo bản chất (không có tiền thật di chuyển).
+// Nguồn bút toán nội bộ, chỉ còn gửi cho báo cáo không lọc theo trang Thu chi.
 const INTERNAL_SOURCES = Object.entries(VOUCHER_SOURCES)
   .filter(([, m]) => m.internal)
   .map(([k]) => k);
@@ -234,16 +234,29 @@ interface CauLoc {
 /** Áp một chuỗi phép lọc mà giữ nguyên kiểu của câu đọc. */
 const loc = <T>(query: T, ap: (q: CauLoc) => CauLoc): T => ap(query as unknown as CauLoc) as unknown as T;
 
+// Hai cột tính sẵn của bảng phiếu (hàm máy chủ, migration 20261225070946). types.ts sinh từ production nên chưa có hai tên này.
+/** Phiếu gắn sổ ảo: bút toán nội bộ, không có tiền ra vào. Phiếu Chưa chi (sổ trống) KHÔNG phải nội bộ. */
+const COT_NOI_BO = "phieu_noi_bo";
+/** Ngày tiền vào sổ; phiếu chưa vào sổ thì là ngày ghi trên phiếu. */
+const COT_NGAY_TIEN = "ngay_tien";
+/** Trang Thu chi (luôn gửi `layer`) lọc và xếp theo ngày tiền; chỗ khác vẫn theo ngày ghi trên phiếu. */
+const cotNgay = (filters: IncomeExpenseFilters): string => (filters.layer ? COT_NGAY_TIEN : "voucher_date");
+
+/** Cột tính sẵn không nằm trong `*`, phải gọi tên. */
+const cotThem = (filters: IncomeExpenseFilters): string => (filters.layer ? `, ${COT_NGAY_TIEN}` : "");
+
 /** Các ô lọc theo dòng phiếu, chung cho danh sách phiếu lẻ, phiếu tổng và phần đếm phiếu chưa vào sổ. */
 const locDong = <T>(query: T, filters: IncomeExpenseFilters): T => loc(query, (q) => {
+  // Trang Thu chi chỉ nói về tiền thật. Phiếu nội bộ xem ở hồ sơ gốc (hợp đồng, thanh lý, lương) hoặc mở thẳng bằng đường dẫn.
+  if (filters.layer) q = q.is(COT_NOI_BO, false);
   // building_ids: mảng toà từ BuildingMultiSelect (khu vực = phím tắt chọn
   // nhóm toà ở UI, đã bung sẵn thành building_ids)
   if (filters.building_ids?.length) q = q.in("building_id", filters.building_ids);
   if (filters.building_id) q = q.eq("building_id", filters.building_id);
   if (filters.room_ids?.length) q = q.in("room_id", filters.room_ids);
   else if (filters.room_id) q = q.eq("room_id", filters.room_id);
-  if (filters.start_date) q = q.gte("voucher_date", filters.start_date);
-  if (filters.end_date) q = q.lte("voucher_date", filters.end_date);
+  if (filters.start_date) q = q.gte(cotNgay(filters), filters.start_date);
+  if (filters.end_date) q = q.lte(cotNgay(filters), filters.end_date);
   if (filters.creator_id) q = q.eq("user_id", filters.creator_id);
   if (filters.amount_target != null) {
     q = q
@@ -267,10 +280,6 @@ const locNguon = <T>(query: T, { source_group: nhom }: IncomeExpenseFilters): T 
   return nguon.length ? q.in("system_source", nguon) : q;
 });
 
-const NGUON_NOI_BO = `(${INTERNAL_SOURCES.join(",")})`;
-// Phiếu chênh lệch chốt sổ ngoài mọi tổng như phiếu nội bộ, nhưng phải hiện sẵn trong danh sách: thiếu nó thì người xem lịch
-// sử sổ không hiểu vì sao số dư đổi.
-const NGUON_AN = `(${INTERNAL_SOURCES.filter((k) => k !== "cashbook.closing.diff").join(",")})`;
 /** Phiếu tiền thật còn sống mà tiền chưa vào sổ quỹ: phiếu chi là Chưa chi, phiếu thu là Chờ thu. */
 const chuaVaoSo = (q: CauLoc): CauLoc => q
   .neq("approval_status", "CANCELLED")
@@ -284,20 +293,13 @@ const COT_CANH_BAO = "thu_chi_co_canh_bao_v1";
 const daVaoSo = (q: CauLoc): CauLoc => q.neq("approval_status", "CANCELLED").eq("posting_status", "POSTED");
 
 /** Lọc theo trạng thái người dùng thấy. CÙNG NGHĨA với suyTrangThai (src/lib/thuChi/hopDong.ts): sửa một nơi thì sửa cả hai. */
-const locTrangThai = <T>(query: T, { approval_status: status, layer }: IncomeExpenseFilters): T => loc(query, (q) => {
+const locTrangThai = <T>(query: T, { approval_status: status }: IncomeExpenseFilters): T => loc(query, (q) => {
   if (status === "CHUA_CHI") return chuaVaoSo(q.eq("type", "EXPENSE"));
   if (status === "DA_CHI") return daVaoSo(q.eq("type", "EXPENSE"));
   if (status === "CANH_BAO") return daVaoSo(q.eq("type", "EXPENSE")).is(COT_CANH_BAO, true);
   if (status === "DA_THU") return daVaoSo(q.eq("type", "INCOME"));
   if (status === "DA_HUY") return q.eq("approval_status", "CANCELLED");
-  if (status === "ALL_ACTIVE") q = q.in("approval_status", ["APPROVED", "UNAPPROVED"]);
-  if (layer === "INTERNAL") return q.or(`posting_status.eq.NOT_APPLICABLE,system_source.in.${NGUON_NOI_BO}`);
-  if (layer === "CASH") {
-    return q
-      .or("posting_status.is.null,posting_status.neq.NOT_APPLICABLE")
-      .or(`system_source.is.null,system_source.not.in.${NGUON_AN}`);
-  }
-  return q;
+  return status === "ALL_ACTIVE" ? q.in("approval_status", ["APPROVED", "UNAPPROVED"]) : q;
 });
 
 /** Đọc thẳng dòng để cộng, cho tập phiếu nhỏ (chưa vào sổ, có cảnh báo); fetchAllRows giữ cho không bao giờ cộng thiếu. */
@@ -391,7 +393,7 @@ export const incomeExpensesListQuery = (
           building:buildings!income_expenses_building_id_fkey ( id, name ),
           room:rooms!income_expenses_room_id_fkey ( id, name ),
           tenant:tenants!income_expenses_tenant_id_fkey ( id, full_name ),
-          account:accounts!income_expenses_account_id_fkey ( id, name, is_virtual )${itemFilterJoinSelect(itemPlan)}
+          account:accounts!income_expenses_account_id_fkey ( id, name, is_virtual )${cotThem(filters)}${itemFilterJoinSelect(itemPlan)}
         `,
           { count: "exact" }
         )
@@ -438,7 +440,7 @@ export const incomeExpensesListQuery = (
         }
       }
 
-      query = query.order("voucher_date", { ascending: false })
+      query = query.order(cotNgay(filters), { ascending: false })
         .order("id", { ascending: false });
 
       // Server-side pagination LUÔN áp dụng (kể cả khi search).
@@ -484,6 +486,7 @@ export const incomeExpensesListQuery = (
           tenant_id: v.tenant_id,
           tenant_name: v.tenant?.full_name ?? null,
           voucher_date: v.voucher_date,
+          ngay_tien: v.ngay_tien ?? null,
           total_amount: financialReadNumber(v.total_amount),
           approval_status: v.approval_status,
           approved_by: v.approved_by,
@@ -606,8 +609,8 @@ export const incomeExpenseStatsQuery = (
     }> => {
       const EMPTY_STATS = { totalIncome: 0, totalExpense: 0, difference: 0 };
       const status = filters.approval_status;
-      // Phiếu chưa chi, phiếu đã huỷ và bút toán nội bộ: không có đồng nào ra vào sổ quỹ.
-      if (status === 'CHUA_CHI' || status === 'DA_HUY' || trangThaiDangLoc(filters) === 'NOI_BO') return EMPTY_STATS;
+      // Phiếu chưa chi và phiếu đã huỷ: không có đồng nào ra vào sổ quỹ.
+      if (status === 'CHUA_CHI' || status === 'DA_HUY') return EMPTY_STATS;
       if (status === 'CANH_BAO') {
         const rows = await docDongTien(filters, 'ie-canh-bao', (query) => locSo(locTrangThai(query, filters), filters));
         if (rows === null) throw new Error('Chưa cộng được phiếu có cảnh báo.');
@@ -657,8 +660,8 @@ export const incomeExpenseStatsQuery = (
           p_start_date: filters.start_date ?? undefined,
           p_end_date: filters.end_date ?? undefined,
           p_approval: 'ALL_ACTIVE',
-          // Trang Thu chi (luôn gửi `layer`) chỉ cộng tiền đã thật sự vào sổ quỹ: phiếu cũ đã duyệt mà chưa chi, hoặc
-          // đã hoàn tác, là Chưa chi nên không nằm trong tổng. Báo cáo không gửi `layer` thì tính như cũ.
+          // Trang Thu chi (luôn gửi `layer`) chỉ cộng tiền đã thật sự vào sổ quỹ, theo ngày tiền, không kể tiền chuyển giữa hai
+          // sổ của mình: cùng số với báo cáo Dòng tiền. Báo cáo không gửi `layer` thì tính như cũ.
           p_posting: filters.layer || status === 'DA_CHI' || status === 'DA_THU' ? 'POSTED' : undefined,
           p_creator_id: filters.creator_id ?? undefined,
           p_amount: filters.amount_target ?? undefined,
@@ -668,7 +671,9 @@ export const incomeExpenseStatsQuery = (
           p_voucher_ids: periodVoucherIds ?? undefined,
           p_sources: groupSources ?? undefined,
           p_source_manual: filters.source_group === 'Nhập tay',
-          p_internal_sources: INTERNAL_SOURCES,
+          // Trang Thu chi phân nội bộ theo SỔ ẢO (máy chủ tự xét); đoán theo nguồn phiếu từng giấu cả tiền thật trên sổ thật.
+          // Riêng phiếu chênh lệch chốt sổ: vẫn hiện trong danh sách nhưng luôn ngoài tổng, kể cả khi lọc một sổ.
+          p_internal_sources: filters.layer ? [NGUON_CHENH_LECH_CHOT_SO] : INTERNAL_SOURCES,
           p_kqkd_only: businessResultOnly,
         }
       );
@@ -919,7 +924,7 @@ export const useIncomeExpenseBatches = (
           building:buildings!income_expenses_building_id_fkey ( id, name ),
           room:rooms!income_expenses_room_id_fkey ( id, name ),
           tenant:tenants!income_expenses_tenant_id_fkey ( id, full_name ),
-          account:accounts!income_expenses_account_id_fkey ( id, name, is_virtual )${trangThaiDangLoc(filters) === "CANH_BAO" ? `, ${COT_CANH_BAO}` : ""}${itemFilterJoinSelect(itemPlan)}
+          account:accounts!income_expenses_account_id_fkey ( id, name, is_virtual )${cotThem(filters)}${trangThaiDangLoc(filters) === "CANH_BAO" ? `, ${COT_CANH_BAO}` : ""}${itemFilterJoinSelect(itemPlan)}
         `
           )
           .is("deleted_at", null)
@@ -964,6 +969,7 @@ export const useIncomeExpenseBatches = (
           tenant_id: v.tenant_id,
           tenant_name: v.tenant?.full_name ?? null,
           voucher_date: v.voucher_date,
+          ngay_tien: v.ngay_tien ?? null,
           total_amount: financialReadNumber(v.total_amount),
           approval_status: v.approval_status,
           approved_by: v.approved_by,
@@ -1072,6 +1078,7 @@ export const useIncomeExpenseBatches = (
           notes: b.notes,
           created_at: b.created_at,
           voucher_date: first.voucher_date,
+          ngay_tien: first.ngay_tien ?? null,
           account_id: first.account_id,
           account_name: first.account_name,
           business_result_accounting: first.business_result_accounting,

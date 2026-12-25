@@ -5,9 +5,8 @@
 // - group: nhóm dùng cho bộ lọc "Nhóm" trang Thu chi (thay income_expense_types.category
 //   vốn đa số NULL).
 // - internal: true = bút toán nội bộ THEO BẢN CHẤT (không có tiền thật di chuyển
-//   ra/vào hệ thống) — cặp cấn cọc, backfill, điều chỉnh. Lưu ý lớp hiển thị
-//   cuối cùng của một phiếu vẫn ưu tiên suy từ SỔ (mọi chân đều sổ ảo → Nội bộ);
-//   cờ này là fallback khi phiếu lịch sử còn nằm trên sổ thực.
+//   ra/vào hệ thống) — cặp cấn cọc, backfill, điều chỉnh. Trang Thu chi KHÔNG dùng
+//   cờ này: phiếu là nội bộ hay không do SỔ ẢO quyết (laPhieuNoiBo, cột phieu_noi_bo).
 //   handover.transfer KHÔNG internal: tiền mặt thật di chuyển giữa hai két.
 
 import { suyTrangThai, type DongPhieu } from "./thuChi/hopDong";
@@ -90,6 +89,9 @@ export const VOUCHER_GROUPS: string[] = [
 export const isInternalSource = (src?: string | null): boolean =>
   !!(src && VOUCHER_SOURCES[src]?.internal);
 
-/** Phiếu không có tiền ra vào: hiện màu trung tính, không dấu cộng trừ, không nằm trong tổng Thu, Chi. */
+/** Phiếu kéo số dư sổ về số đếm thật khi chốt sổ: nằm trên sổ thật, hiện trong danh sách, nhưng ngoài mọi tổng thu chi. */
+export const NGUON_CHENH_LECH_CHOT_SO = "cashbook.closing.diff";
+
+/** Phiếu không nằm trong tổng Thu, Chi: hiện màu trung tính, không dấu cộng trừ. */
 export const laPhieuNoiBo = (v: DongPhieu & { system_source?: string | null }): boolean =>
-  suyTrangThai(v) === "GHI_NHAN" || isInternalSource(v.system_source);
+  suyTrangThai(v) === "GHI_NHAN" || v.account_is_virtual === true || v.system_source === NGUON_CHENH_LECH_CHOT_SO;
