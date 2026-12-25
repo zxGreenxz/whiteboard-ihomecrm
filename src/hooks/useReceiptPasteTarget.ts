@@ -32,6 +32,9 @@ let focusTarget: Target | null = null;
 
 const HINT = 'Đưa chuột vào dòng cần đính ảnh (hoặc bấm ô Số tiền) rồi dán lại';
 
+/** Hộp thoại đang mở (hộp Chi, hộp Huỷ…) tự nhận ảnh dán: dòng nằm phía sau không lấy thêm tấm đó. */
+const dangMoHop = () => document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]') !== null;
+
 /** Ảnh đầu tiên trong clipboard. Đọc `files` trước, `items` chỉ là fallback cho
  *  trình duyệt cũ — đọc cả hai sẽ nhân đôi cùng một ảnh. */
 export function clipboardImageFile(e: ClipboardEvent): File | null {
@@ -82,7 +85,7 @@ export function useReceiptPasteTarget(onImage: (key: string, file: File) => void
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       const file = clipboardImageFile(e);
-      if (!file) return; // dán text bình thường — không can thiệp
+      if (!file || dangMoHop()) return; // dán text bình thường — không can thiệp
       const t = hoverTarget ?? focusTarget;
       if (t && t.owner !== owner) return; // instance khác đang giữ đích
       e.preventDefault();

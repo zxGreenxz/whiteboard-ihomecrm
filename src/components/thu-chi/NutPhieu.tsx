@@ -1,24 +1,28 @@
-// Nút Chi và Huỷ của một phiếu chi trên các màn ngoài trang Thu chi. Bấm được hay không, vì sao, đều theo câu trả lời của
+// Nút Chi, Hoàn tác, Huỷ của một phiếu chi trên các màn ngoài trang Thu chi. Bấm được hay không, vì sao, đều theo câu trả lời của
 // máy chủ (useThuChiNut), nên nút ở đây và ở trang Thu chi luôn như nhau.
 import { useId } from 'react';
 import type { useThuChiNut } from '@/hooks/thu-chi/useThuChiNut';
+import type { TrangThaiPhieu } from '@/lib/thuChi/hopDong';
 import type { HopPhieuNhanh } from './useHopPhieu';
 
 export interface NutPhieuProps {
   voucherId: string;
   organizationId?: string | null;
+  /** Trạng thái đọc từ dòng dữ liệu, để phiếu Đã chi không nháy nút Chi trong lúc chờ hỏi. */
+  trangThai?: TrangThaiPhieu;
   /** Kết quả hỏi nút của cả danh sách trên màn (hỏi một lượt, không hỏi từng dòng). */
   hoi: Pick<ReturnType<typeof useThuChiNut>, 'data' | 'isError' | 'isFetching' | 'refetch'>;
-  hop: Pick<HopPhieuNhanh, 'chi' | 'huy'>;
-  /** Màn chỉ cho Chi, không bày nút Huỷ. */
-  khongHuy?: boolean;
+  hop: Pick<HopPhieuNhanh, 'chi' | 'hoanTac' | 'huy'>;
+  /** Màn chỉ cho Chi, không bày nút Hoàn tác và Huỷ. */
+  chiThoi?: boolean;
   className?: string;
   chiClassName?: string;
+  /** Kiểu của hai nút lùi việc: Hoàn tác và Huỷ. */
   huyClassName?: string;
   lyDoClassName?: string;
 }
 
-export function NutPhieu({ voucherId, organizationId, hoi, hop, khongHuy = false, className, chiClassName, huyClassName, lyDoClassName }: NutPhieuProps) {
+export function NutPhieu({ voucherId, organizationId, trangThai, hoi, hop, chiThoi = false, className, chiClassName, huyClassName, lyDoClassName }: NutPhieuProps) {
   const lyDoId = useId();
   const nut = hoi.data?.[voucherId];
   if (!nut && hoi.isError) {
@@ -31,16 +35,18 @@ export function NutPhieu({ voucherId, organizationId, hoi, hop, khongHuy = false
   }
   // Hỏi xong mà không có tên trong kết quả: người xem không có quyền với phiếu.
   if (!nut && hoi.data && !hoi.isFetching) return null;
-  const chuaChi = !nut || nut.state === 'CHUA_CHI';
-  const huyDuoc = !khongHuy && !!nut?.cancel.allowed;
+  const chuaChi = (nut?.state ?? trangThai ?? 'CHUA_CHI') === 'CHUA_CHI';
+  const hoanTacDuoc = !chiThoi && !!nut?.undo.allowed;
+  const huyDuoc = !chiThoi && !!nut?.cancel.allowed;
   const lyDo = chuaChi && nut && !nut.pay.allowed ? nut.pay.reason : null;
-  if (!chuaChi && !huyDuoc) return null;
+  if (!chuaChi && !hoanTacDuoc && !huyDuoc) return null;
   const phieu = { id: voucherId, organizationId };
   return (
     <div className={className}>
       {chuaChi && (
         <button type="button" className={chiClassName} disabled={!nut?.pay.allowed} aria-describedby={lyDo ? lyDoId : undefined} onClick={() => hop.chi(phieu)}>Chi</button>
       )}
+      {hoanTacDuoc && <button type="button" className={huyClassName} onClick={() => hop.hoanTac(phieu)}>Hoàn tác</button>}
       {huyDuoc && <button type="button" className={huyClassName} onClick={() => hop.huy(phieu)}>Huỷ</button>}
       {lyDo && <span id={lyDoId} className={lyDoClassName}>{lyDo}</span>}
     </div>

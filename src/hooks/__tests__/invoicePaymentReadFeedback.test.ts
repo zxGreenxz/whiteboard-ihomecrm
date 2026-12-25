@@ -23,10 +23,10 @@ import {useFeeConfigMatrix,useSaveFeeConfig} from '../useFeeConfigMatrix';
 import {useSpecialFeePrices,useSetSpecialFeePrice} from '../useSpecialFeePrices';
 import {useExistingCommissionVouchers} from '../useCommissionVoucher';
 import {useCommissionVoucherFacts} from '../useCommissionVoucherFacts';
-import {useCancelPeriodFee,useAppendFeeAttachment,useUpdatePeriodFee,useFeeAccounts,usePeriodMaintenance,useUpsertFeeAccount} from '../usePeriodFees';
+import {useUpdatePeriodFee,useFeeAccounts,usePeriodMaintenance,useUpsertFeeAccount} from '../usePeriodFees';
 import {useSetReservationHoldTerms,useReservationHoldDeadlines} from '../useReservationHoldDeadlines';
 import {useReservationDeposits,useCreateDeposit,useDeposits} from '../useDeposits';
-import {useUtilityAccounts,useSaveUtilityMeter,useAddUtilityMeter,useCancelUtilityBill,useDeleteUtilityMeter,useUtilityPayments} from '../useUtilityBills';
+import {useUtilityAccounts,useSaveUtilityMeter,useAddUtilityMeter,useDeleteUtilityMeter,useUtilityPayments} from '../useUtilityBills';
 import { useProfitReportInvoices } from '../useProfitReportInvoices';
 import { fetchInvoiceTenders, fetchRecentInvoiceCollections } from '../useCollectionTenders';
 
@@ -96,14 +96,6 @@ it.each([useSaveUtilityMeter,useAddUtilityMeter])('tạo/sửa đồng hồ thi�
  h.rpc.mockResolvedValue({data:null,error:null});const {result}=renderHook(()=>hook() as unknown);
  await expect((result.current as unknown as {mutationFn:(args:unknown)=>Promise<unknown>}).mutationFn({buildingId:'b1',type:'electric',code:'PE1',holder:'A'})).rejects.toThrow();
 });
-// Đợt 3 đổi: trước đây lần bấm sau không gửi lại (khoá mãi). Huỷ phiếu phí/điện nước là cách A: máy chủ khoá dòng
-// rồi xét deleted_at, nên lần sau chạy lại an toàn; biên nhận sai vẫn không được nói là đã huỷ.
-it.each([()=>useCancelUtilityBill('2026-09'),useCancelPeriodFee])('hủy phí thiếu/sai voucher receipt không nói thành công; lần sau chạy lại, vẫn không nói thành công',async hook=>{
- h.rpc.mockResolvedValue({data:{ok:true,voucher_id:'other'},error:null});const {result}=renderHook(()=>hook() as unknown);
- const mutate=(result.current as unknown as {mutationFn:(id:string)=>Promise<unknown>}).mutationFn;
- await expect(mutate('v1')).rejects.toThrow();const count=h.rpc.mock.calls.length;
- await expect(mutate('v1')).rejects.toThrow();expect(h.rpc).toHaveBeenCalledTimes(count+1);
-});
 it('xóa đồng hồ null không xác nhận đã xóa',async()=>{
  h.rpc.mockResolvedValue({data:null,error:null});const {result}=renderHook(useDeleteUtilityMeter);
  await expect((result.current as unknown as {mutationFn:(id:string)=>Promise<unknown>}).mutationFn('m1')).rejects.toThrow();
@@ -126,10 +118,10 @@ it.each([{approval_status:'unexpected',total_amount:100,it:[{income_expense_type
  await expect(query(()=>useUtilityPayments('2026-09'))).rejects.toThrow();
 });
 it('phiếu utility item0 không lấy tổng phiếu100 để báo đã đóng',async()=>{
- h.tables={income_expense_types:[{id:'e1',name:'Đóng tiền điện'}],income_expenses:[{id:'v1',approval_status:'APPROVED',total_amount:100,it:[{income_expense_type_id:'e1',amount:0}]}]};
- await expect(query(()=>useUtilityPayments('2026-09'))).resolves.toMatchObject([{amount:0}]);
+ h.tables={income_expense_types:[{id:'e1',name:'Đóng tiền điện'}],income_expenses:[{id:'v1',approval_status:'APPROVED',posting_status:'POSTED',total_amount:100,it:[{income_expense_type_id:'e1',amount:0}]}]};
+ await expect(query(()=>useUtilityPayments('2026-09'))).resolves.toMatchObject([{amount:0,pending:false}]);
 });
-it.each([useAppendFeeAttachment,useUpdatePeriodFee])('đính/sửa phiếu phí thiếu receipt target không tự báo đã lưu',async hook=>{
+it.each([useUpdatePeriodFee])('sửa phiếu phí thiếu receipt target không tự báo đã lưu',async hook=>{
  h.rpc.mockResolvedValue({data:null,error:null});const {result}=renderHook(()=>hook() as unknown);
  await expect((result.current as unknown as {mutationFn:(value:unknown)=>Promise<unknown>}).mutationFn({voucherId:'v1',url:'https://files/receipt.png'})).rejects.toThrow();
 });

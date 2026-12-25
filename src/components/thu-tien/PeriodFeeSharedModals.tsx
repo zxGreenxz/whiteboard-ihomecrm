@@ -1,5 +1,5 @@
 // =============================================================================
-// PeriodFeeSharedModals — cụm 4 modal mà PeriodFeePanel (desktop) và
+// PeriodFeeSharedModals — cụm 3 modal mà PeriodFeePanel (desktop) và
 // PeriodFeeSheet (mobile) trước đây mỗi bên chép một bản (audit 31/08 P3-02:
 // ~55 dòng wiring × 2, đã lệch nhau một lần suýt gây bug seed defaultBookId).
 //
@@ -9,19 +9,20 @@
 // không phải hợp nhất modal-instance.
 //
 // KHÔNG gom vào đây (khác nhau THẬT giữa hai bề mặt — đừng "thống nhất"):
-//   • UtilityCancelModal: Sheet trộn nguồn huỷ của cả Điện-Nước (EN), Panel không;
 //   • AttachmentLightbox: Sheet trộn 2 nguồn ảnh (GRID + EN receipt).
+// Hộp Chi / Huỷ là hộp chung của trang Thu chi: mỗi bề mặt tự vẽ `hop.hop`.
 // =============================================================================
 
 import type { usePeriodFeeState } from '@/hooks/usePeriodFeeState';
 import type { FeeCategory } from '@/lib/feeCategories';
 import { PeriodFeeEditModal } from './PeriodFeeEditModal';
-import { PeriodFeeVoucherList, PeriodFeePayDraftModal, PeriodFeeDupConfirmModal } from './PeriodFeeVoucherList';
+import type { HopPhieuNhanh } from '@/components/thu-chi/useHopPhieu';
+import { PeriodFeeVoucherList, PeriodFeeDupConfirmModal } from './PeriodFeeVoucherList';
 
 interface Props {
   S: ReturnType<typeof usePeriodFeeState>;
+  hop: HopPhieuNhanh;
   isAdmin: boolean;
-  canRecordPayment: boolean;
   cat: FeeCategory | undefined;
   buildings: { id: string; name: string }[];
   /** Toà đang mở danh sách phiếu (tab Lịch sử) — state của TỪNG bề mặt. */
@@ -31,7 +32,7 @@ interface Props {
 }
 
 export function PeriodFeeSharedModals({
-  S, isAdmin, canRecordPayment, cat, buildings,
+  S, hop, isAdmin, cat, buildings,
   vlistFor, setVlistFor, onView,
 }: Props) {
   return (
@@ -39,7 +40,6 @@ export function PeriodFeeSharedModals({
       <PeriodFeeEditModal
         target={S.editTarget}
         isAdmin={isAdmin}
-        myBooks={S.myBooks}
         saving={S.saving}
         error={S.editError}
         blocked={S.editBlocked}
@@ -53,24 +53,11 @@ export function PeriodFeeSharedModals({
         open={!!vlistFor}
         title={vlistFor ? `${cat?.label ?? ''} · ${buildings.find((b) => b.id === vlistFor)?.name ?? ''}` : ''}
         vouchers={vlistFor ? S.vouchersOf(vlistFor) : []}
-        canRecordPayment={canRecordPayment}
+        hoi={S.nut}
+        hop={hop}
         onView={onView}
         onEdit={(v) => { S.openEdit(vlistFor!, v); setVlistFor(null); }}
-        onCancel={(v) => { S.requestCancel(vlistFor!, v); setVlistFor(null); }}
-        onPayDraft={(v) => { S.openPayDraft(vlistFor!, v); setVlistFor(null); }}
         onClose={() => setVlistFor(null)}
-      />
-      <PeriodFeePayDraftModal
-        target={S.draftTarget}
-        myBooks={S.myBooks}
-        defaultBookId={S.draftTarget ? S.defaultBookFor(S.draftTarget.buildingId) : S.defaultBookId}
-        attachments={S.draftPayAttachments}
-        uploading={S.uploadingKey === '__draftpay__'}
-        busy={S.payingDraft}
-        onAttach={S.onDraftPayAttachClick}
-        onView={onView}
-        onClose={S.closePayDraft}
-        onSubmit={S.submitPayDraft}
       />
       <PeriodFeeDupConfirmModal
         target={S.dupConfirm}

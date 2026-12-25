@@ -503,7 +503,6 @@
     "src/components/thu-tien/StatusFilter.tsx",
     "src/components/thu-tien/TimeFilter.tsx",
     "src/components/thu-tien/UtilityBookMenu.tsx",
-    "src/components/thu-tien/UtilityCancelModal.tsx",
     "src/components/thu-tien/UtilityChart.tsx",
     "src/components/thu-tien/UtilityEnContent.tsx",
     "src/components/thu-tien/UtilityReceiptThumb.tsx",

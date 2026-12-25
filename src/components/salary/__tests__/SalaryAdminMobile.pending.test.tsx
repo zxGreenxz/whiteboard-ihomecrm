@@ -21,7 +21,7 @@ vi.mock("@/components/thu-chi/AnhChungTu", () => ({ AnhChungTu: () => null }));
 vi.mock("@/components/thu-chi/useHopPhieu", () => ({ useHopPhieu: () => ({ chi: h.chi, huy: h.huy, hop: null }) }));
 vi.mock("@/hooks/thu-chi/useThuChiNut", () => ({
   useThuChiNut: (ids: string[]) => ({
-    data: Object.fromEntries(ids.map((id) => [id, { voucherId: id, state: "CHUA_CHI", pay: { allowed: true, reason: null }, cancel: { allowed: true, reason: null } }])),
+    data: Object.fromEntries(ids.map((id) => [id, { voucherId: id, state: "CHUA_CHI", pay: { allowed: true, reason: null }, undo: { allowed: false, reason: null }, cancel: { allowed: true, reason: null } }])),
     isError: false, isFetching: false, refetch: vi.fn(),
   }),
 }));

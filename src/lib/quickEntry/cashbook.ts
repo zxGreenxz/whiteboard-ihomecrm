@@ -20,3 +20,7 @@ export function expenseCashbooksForOrg<T extends { id: string }>(
   const ok = new Set(accounts.filter((a) => a.organization_id === orgId && !a.is_virtual).map((a) => a.id));
   return custodian.filter((c) => ok.has(c.id));
 }
+
+/** Sổ chọn sẵn khi đóng phí, trong các sổ đang giữ: sổ tên «… Thu» như chủ quen dùng, không có thì sổ duy nhất. */
+export const soChonSan = (so: readonly { id: string; name: string }[]): string | null =>
+  (so.find((s) => s.name.trim().endsWith('Thu')) ?? (so.length === 1 ? so[0] : undefined))?.id ?? null;

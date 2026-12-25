@@ -1,4 +1,5 @@
-// Lối bấm nhanh Chi / Huỷ cho các màn ngoài trang Thu chi: gọi `chi(phieu)` hoặc `huy(phieu)`, vẽ `hop` ở đâu đó trong màn.
+// Lối bấm nhanh Chi / Hoàn tác / Huỷ cho các màn ngoài trang Thu chi: gọi `chi(phieu)`, `hoanTac(phieu)` hoặc
+// `huy(phieu)`, vẽ `hop` ở đâu đó trong màn.
 import { Suspense, useCallback, useMemo, useState, type ReactNode } from 'react';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { lazyWithRetry } from '@/lib/lazyWithRetry';
@@ -15,6 +16,8 @@ export interface PhieuCanMo {
 export interface HopPhieuNhanh {
   /** Mở hộp Chi của phiếu: đúng hộp ở trang Thu chi. */
   chi: (phieu: PhieuCanMo) => void;
+  /** Mở hộp Hoàn tác: phiếu Đã chi về lại Chưa chi, tiền về sổ. */
+  hoanTac: (phieu: PhieuCanMo) => void;
   /** Mở hộp Huỷ của phiếu: đúng hộp ở trang Thu chi. */
   huy: (phieu: PhieuCanMo) => void;
   /** Vẽ trong màn gọi. null khi không có hộp nào mở. */
@@ -25,10 +28,11 @@ export interface HopPhieuNhanh {
 export function useHopPhieu(onChanged?: () => void): HopPhieuNhanh {
   const [mo, setMo] = useState<{ viec: ViecPhieu; phieu: PhieuCanMo } | null>(null);
   const chi = useCallback((phieu: PhieuCanMo) => setMo({ viec: 'CHI', phieu }), []);
+  const hoanTac = useCallback((phieu: PhieuCanMo) => setMo({ viec: 'HOAN_TAC', phieu }), []);
   const huy = useCallback((phieu: PhieuCanMo) => setMo({ viec: 'HUY', phieu }), []);
   const dong = useCallback(() => setMo(null), []);
   return useMemo(() => ({
-    chi, huy,
+    chi, hoanTac, huy,
     hop: mo && (
       <Suspense fallback={
         <Dialog open onOpenChange={next => { if (!next) dong(); }}>
@@ -38,5 +42,5 @@ export function useHopPhieu(onChanged?: () => void): HopPhieuNhanh {
         <HopPhieu key={`${mo.viec}:${mo.phieu.id}`} viec={mo.viec} voucherId={mo.phieu.id} organizationId={mo.phieu.organizationId} onChanged={onChanged} onClose={dong} />
       </Suspense>
     ),
-  }), [chi, huy, dong, mo, onChanged]);
+  }), [chi, hoanTac, huy, dong, mo, onChanged]);
 }

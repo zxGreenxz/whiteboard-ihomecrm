@@ -652,9 +652,6 @@
 .tt-page .ubc-paid-m { font-family: var(--mono); font-size: 11px; font-weight: 500; color: var(--c-paid-d); line-height: 1.2; }
 .tt-page .ubc-bookchip { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; font-weight: 700; color: var(--ink-2); background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; }
 .tt-page .ubc-bookchip svg { color: var(--brand-600); flex-shrink: 0; }
-.tt-page .ubc-cancel { margin-left: auto; width: 32px; height: 30px; flex-shrink: 0; border-radius: 8px; border: 1px solid var(--c-unpaid-line); background: var(--c-unpaid-bg); color: var(--c-unpaid); display: grid; place-items: center; cursor: pointer; }
-.tt-page .ubc-cancel svg { width: 15px; height: 15px; }
-.tt-page .ubc-cancel:disabled { opacity: .5; cursor: default; }
 
 /* ===== Biểu đồ (mobile) ===== */
 .tt-page .ub-chart { padding: 16px 16px 6px; }
@@ -880,9 +877,6 @@
 .tt-udesk .ud-check svg { width: 14px; height: 14px; }
 .tt-udesk .ud-rc { width: 30px; height: 26px; border-radius: 7px; background: #f0efe9; border: 1px solid var(--line); color: var(--ink-3); display: grid; place-items: center; cursor: pointer; flex-shrink: 0; }
 .tt-udesk .ud-rc svg { width: 14px; height: 14px; }
-.tt-udesk .ud-cancel { width: 30px; height: 26px; border-radius: 7px; border: 1px solid var(--c-unpaid-line); background: var(--c-unpaid-bg); color: var(--c-unpaid); display: grid; place-items: center; cursor: pointer; flex-shrink: 0; }
-.tt-udesk .ud-cancel svg { width: 14px; height: 14px; }
-.tt-udesk .ud-cancel:disabled { opacity: .5; cursor: default; }
 
 .tt-udesk .ud-report { display: flex; flex-direction: column; gap: 16px; }
 .tt-udesk .ud-rday { background: var(--surface); border: 1px solid var(--line); border-radius: 16px; box-shadow: var(--sh-1); overflow: hidden; }
@@ -1239,7 +1233,16 @@
 .tt-page .ubc-paid-pill.draft { background: var(--st-soon-bg); border-color: var(--st-soon-line); }
 .tt-page .ubc-paid-pill.draft .ubc-paid-a, .tt-page .ubc-paid-pill.draft .ubc-paid-m { color: #8a6111; }
 
-/* Nút Thanh toán phiếu nháp */
+/* Nút Chi / Hoàn tác / Huỷ của một phiếu (NutPhieuPhi) và lối mở phiếu ở trang Thu chi */
+.tt-stage .ptt-nut { display: inline-flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px; }
+.tt-stage .ptt-huy { font-family: var(--font); font-size: 12px; font-weight: 700; color: var(--ink-2); background: var(--surface-2); border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; cursor: pointer; white-space: nowrap; flex-shrink: 0; }
+.tt-stage .ptt-huy:hover { color: var(--c-unpaid); border-color: var(--c-unpaid-line); background: var(--c-unpaid-bg); }
+.tt-stage .ptt-lydo { flex-basis: 100%; max-width: 260px; font-size: 11px; font-weight: 600; line-height: 1.35; color: var(--ink-3); text-align: right; white-space: normal; }
+.tt-page .ptt-nut .ptt-paydraft, .tt-page .ptt-nut .ptt-huy { min-height: 36px; }
+.tt-stage .ptt-mophieu { text-decoration: underline; text-decoration-style: dotted; text-underline-offset: 3px; cursor: pointer; }
+.tt-stage .ptt-mophieu:hover { text-decoration-style: solid; }
+/* Nhắc trước khi đóng: thiếu ảnh hoặc sổ thì phiếu nằm ở Chưa chi */
+.tt-stage .ptt-nhac { display: block; flex-basis: 100%; font-size: 11px; font-weight: 600; line-height: 1.35; color: #8a6111; white-space: normal; }
 .tt-stage .ptt-paydraft { display: inline-flex; align-items: center; gap: 5px; font-family: var(--font); font-size: 12px; font-weight: 700; color: #fff; background: var(--c-partial); border: 0; border-radius: 8px; padding: 7px 11px; cursor: pointer; box-shadow: 0 1px 2px rgba(201,122,16,.3); flex-shrink: 0; }
 .tt-stage .ptt-paydraft svg { width: 13px; height: 13px; }
 .tt-stage .ptt-paydraft:disabled { opacity: .5; cursor: not-allowed; }
