@@ -385,8 +385,30 @@ describe('chi nhiều phiếu một lần', () => {
     expect(H.taiLen).toHaveBeenCalledTimes(1);
     expect(H.chiNhieu).toHaveBeenCalledExactlyOnceWith({
       organizationId: 'org-1', voucherIds: ['a', 'b', 'c'], cashbookId: SO, postedOn: todayISO(), evidenceIds: [], attachmentUrls: [url], expectedTotal: 700,
+      expectedVersions: ['a', 'b', 'c'].map(id => ({ voucherId: id, expectedApprovalVersion: 2, expectedPostingVersion: 1 })),
     });
     expect(H.chi).not.toHaveBeenCalled();
+  });
+
+  it('hộp đang mở mà có người sửa một phiếu: vẫn gửi phiên bản đang thấy để máy chủ từ chối; bị từ chối rồi thì gửi phiên bản mới', async () => {
+    const co = (id: string, approvalVersion: number, amount: number) => ({ ...nut(id, { hasImage: true }), approvalVersion, postingVersion: 1, amount });
+    H.nut = { a: co('a', 2, 100), b: co('b', 2, 200) };
+    H.chiNhieu.mockRejectedValueOnce(new FinancialWorkflowError('PC-B: Phiếu vừa có người đổi. Tải lại rồi bấm Chi lần nữa.', 'failure', []));
+    const hai = ba.slice(0, 2), { rerender } = render(<Khung vouchers={hai} />);
+    // Bộ nút tự làm mới sau khi người khác sửa phiếu b; dòng phiếu trên hộp còn số cũ.
+    H.nut = { a: co('a', 2, 100), b: co('b', 3, 250) };
+    rerender(<QueryClientProvider client={new QueryClient()}><Khung vouchers={[...hai]} /></QueryClientProvider>);
+    fireEvent.click(nutBam('Chi 2 phiếu'));
+    expect(await screen.findByText(/PC-B: Phiếu vừa có người đổi/)).toBeTruthy();
+    const phienBan = (lan: number) => H.chiNhieu.mock.calls[lan]?.[0].expectedVersions.map((x: { expectedApprovalVersion: number }) => x.expectedApprovalVersion);
+    expect(phienBan(0)).toEqual([2, 2]);
+    // Câu báo gọi phiếu bằng mã, nên danh sách trong hộp cũng hiện mã.
+    expect(screen.getByText('PC-B · Internet')).toBeTruthy();
+    // Danh sách tải lại: hộp hiện số mới, lần bấm sau gửi phiên bản mới.
+    rerender(<QueryClientProvider client={new QueryClient()}><Khung vouchers={[hai[0]!, phieu({ id: 'b', code: 'PC-B', name: 'Internet', total_amount: 250, approval_version: 3 })]} /></QueryClientProvider>);
+    fireEvent.click(nutBam('Chi 2 phiếu'));
+    await waitFor(() => expect(H.chiNhieu).toHaveBeenCalledTimes(2));
+    expect(phienBan(1)).toEqual([2, 3]);
   });
 
   it('phiếu không chi được thì nằm ngoài lượt kèm lý do; tổng tiền và nút chỉ tính các phiếu còn lại', async () => {
@@ -398,7 +420,7 @@ describe('chi nhiều phiếu một lần', () => {
     expect(screen.getByText('Tổng tiền 1 phiếu').nextSibling?.textContent).toMatch(/^100/);
     fireEvent.click(nutBam('Chi 1 phiếu'));
     await waitFor(() => expect(H.chiNhieu).toHaveBeenCalledTimes(1));
-    expect(H.chiNhieu.mock.calls[0]?.[0]).toMatchObject({ voucherIds: ['a'], expectedTotal: 100 });
+    expect(H.chiNhieu.mock.calls[0]?.[0]).toMatchObject({ voucherIds: ['a'], expectedTotal: 100, expectedVersions: [{ voucherId: 'a' }] });
   });
 
   it('còn phiếu chưa có ảnh thì phải thêm ảnh chung', () => {

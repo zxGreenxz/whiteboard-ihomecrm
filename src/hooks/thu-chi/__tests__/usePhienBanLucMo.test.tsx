@@ -3,7 +3,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { docDanhSachNut } from '@/lib/thuChi/hopDong';
-import { usePhienBanLucMo } from '../usePhienBanLucMo';
+import { usePhienBanCacPhieu, usePhienBanLucMo } from '../usePhienBanLucMo';
 
 const dong = { id: 'v1', approval_version: 2, posting_version: 1, total_amount: 500_000 };
 const traLoi = (approvalVersion: number, postingVersion: number, amount = 500_000) => docDanhSachNut([
@@ -47,5 +47,18 @@ describe('usePhienBanLucMo', () => {
 
   it('không có phiếu đơn (chi nhiều phiếu): không gửi phiên bản', () => {
     expect(renderHook(() => usePhienBanLucMo(null, { data: traLoi(3, 2) })).result.current).toMatchObject({ phienBan: {}, nutLucMo: null });
+  });
+});
+
+describe('usePhienBanCacPhieu', () => {
+  it('chốt phiên bản mọi phiếu ở câu trả lời đầu; phiếu máy chủ chưa trả lời thì lấy của dòng; từ chối xong mới tính lại', () => {
+    const khac = { id: 'v2', approval_version: 7, posting_version: 4, total_amount: 900 };
+    const { result, rerender } = renderHook((p: { data?: ReturnType<typeof traLoi>; isFetching: boolean }) => usePhienBanCacPhieu([dong, khac], p), { initialProps: { data: traLoi(3, 2), isFetching: false } });
+    const v2 = { voucherId: 'v2', ...gui(7, 4) };
+    expect(result.current.phienBan).toEqual([{ voucherId: 'v1', ...gui(3, 2) }, v2]);
+    rerender({ data: traLoi(5, 4), isFetching: false });
+    expect(result.current.phienBan).toEqual([{ voucherId: 'v1', ...gui(3, 2) }, v2]);
+    act(() => result.current.chotLai());
+    expect(result.current.phienBan).toEqual([{ voucherId: 'v1', ...gui(5, 4) }, v2]);
   });
 });

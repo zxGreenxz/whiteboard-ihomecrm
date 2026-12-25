@@ -35,11 +35,13 @@ export function useThuChiChiNhieu(options: TuyChonThuChi = {}) {
   const { selectedOrganizationId } = useOrganization();
   const workflow = useRef(persistentFinancialWorkflow('thu-chi-chi-nhieu', options));
   return useMutation({
-    mutationFn: async ({ organizationId, cashbookId, postedOn, evidenceIds, attachmentUrls, expectedTotal, ...vars }: ThuChiChiNhieuVars): Promise<ThuChiChiNhieuResult> => {
+    mutationFn: async ({ organizationId, cashbookId, postedOn, evidenceIds, attachmentUrls, expectedTotal, expectedVersions, ...vars }: ThuChiChiNhieuVars): Promise<ThuChiChiNhieuResult> => {
       const voucherIds = [...new Set(vars.voucherIds)].sort();
       if (!voucherIds.length) throw new FinancialWorkflowError('Chọn ít nhất một phiếu để chi.', 'failure', []);
       if (voucherIds.length > CHI_NHIEU_TOI_DA) throw new FinancialWorkflowError(`Mỗi lần chi tối đa ${CHI_NHIEU_TOI_DA} phiếu. Bỏ bớt phiếu rồi bấm lại.`, 'failure', []);
-      const noiDung: ThuChiChiNhieuInput = { voucherIds, cashbookId, postedOn, evidenceIds, attachmentUrls, expectedTotal };
+      // Xếp theo thứ tự phiếu đã gửi: chọn phiếu theo thứ tự khác vẫn là cùng một nội dung khi bấm lại.
+      const phienBan = expectedVersions && voucherIds.flatMap(id => expectedVersions.find(item => item.voucherId === id) ?? []);
+      const noiDung: ThuChiChiNhieuInput = { voucherIds, cashbookId, postedOn, evidenceIds, attachmentUrls, expectedTotal, expectedVersions: phienBan };
       const payload = payloadFingerprint(noiDung);
       return workflow.current.run(payloadFingerprint(voucherIds), VIEC, async progress => {
         const ketQua = await goiChiNhieu(noiDung, progress.requestKey);
