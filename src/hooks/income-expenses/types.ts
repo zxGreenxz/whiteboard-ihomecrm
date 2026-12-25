@@ -25,7 +25,7 @@ export interface IncomeExpenseFilters {
   end_date?: string | null;
   // Trạng thái theo cách người dùng gọi (suyTrangThai, src/lib/thuChi/hopDong.ts). "ALL_ACTIVE" = mọi phiếu trừ Đã huỷ,
   // là mặc định. Giá trị của bản web cũ được đổi ở chuanHoaTrangThai (src/lib/thuChi/boLoc.ts).
-  approval_status?: "ALL_ACTIVE" | "CHUA_CHI" | "DA_CHI" | "DA_THU" | "DA_HUY" | null;
+  approval_status?: "ALL_ACTIVE" | "CHUA_CHI" | "DA_CHI" | "DA_THU" | "DA_HUY" | "CANH_BAO" | null;
   // Lọc theo hạng mục (income_expense_type) trong items của phiếu.
   // income_type_id: chỉ áp dụng cho phiếu thu, expense_type_id: cho phiếu chi.
   // Nếu cả 2 cùng có → union (phiếu thu khớp HOẶC phiếu chi khớp).

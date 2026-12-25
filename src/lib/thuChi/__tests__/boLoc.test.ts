@@ -12,7 +12,7 @@ const daThu: DongPhieu = { ...daChi, type: 'INCOME' }, choThu: DongPhieu = { ...
 const noiBo: DongPhieu = { type: 'EXPENSE', posting_mode: 'NON_CASH', approval_status: 'APPROVED', posting_status: 'NOT_APPLICABLE' };
 
 it('danh sách lựa chọn: đúng thứ tự, không còn chữ «duyệt»', () => {
-  expect(CHON_TRANG_THAI.map(item => item.label)).toEqual(['Tất cả', 'Chưa chi', 'Đã chi', 'Đã thu', 'Đã huỷ', 'Nội bộ']);
+  expect(CHON_TRANG_THAI.map(item => item.label)).toEqual(['Tất cả', 'Chưa chi', 'Đã chi', 'Đã thu', 'Đã huỷ', 'Nội bộ', 'Có cảnh báo']);
 });
 it('mỗi lựa chọn ghi vào bộ lọc rồi đọc lại đúng chính nó', () => {
   for (const { value } of CHON_TRANG_THAI) expect(trangThaiDangLoc(locTheoTrangThai(value))).toBe(value);
@@ -25,7 +25,7 @@ describe('bộ lọc và đường dẫn của bản web cũ', () => {
     ['ALL_ACTIVE', 'PENDING', 'CHUA_CHI'], ['CANCELLED', 'CASH', 'DA_HUY'], ['CANCELLED', 'PENDING', 'DA_HUY'],
     ['APPROVED', 'CASH', 'TAT_CA'], ['POSTED', null, 'TAT_CA'], ['ALL_ACTIVE', undefined, 'TAT_CA'], ['ALL_ACTIVE', null, 'TAT_CA'],
     ['ALL_ACTIVE', 'INTERNAL', 'NOI_BO'], [undefined, 'INTERNAL', 'NOI_BO'], ['LA', 'LA', 'TAT_CA'],
-    ['CHUA_CHI', undefined, 'CHUA_CHI'], ['DA_CHI', 'INTERNAL', 'DA_CHI'], ['DA_THU', 'CASH', 'DA_THU'], ['DA_HUY', null, 'DA_HUY'],
+    ['CHUA_CHI', undefined, 'CHUA_CHI'], ['DA_CHI', 'INTERNAL', 'DA_CHI'], ['DA_THU', 'CASH', 'DA_THU'], ['DA_HUY', null, 'DA_HUY'], ['CANH_BAO', 'CASH', 'CANH_BAO'],
   ];
   it.each(ca)('%s + %s thành %s', (status, layer, mong) => { expect(trangThaiDangLoc(chuanHoaTrangThai(status, layer))).toBe(mong); });
   it('chỉ đổi hai ô trạng thái, giữ nguyên các ô còn lại', () => {
@@ -67,7 +67,7 @@ describe('chuKhongKhop: chữ của danh sách trống', () => {
     expect(chuKhongKhop({ ...rong, ...locTheoTrangThai('CHUA_CHI') }, '')).toEqual(mong);
   });
   it('đang ở chính tab Đã huỷ hay Nội bộ thì không chỉ sang tab đó nữa', () => {
-    for (const tab of ['DA_HUY', 'NOI_BO'] as const) {
+    for (const tab of ['DA_HUY', 'NOI_BO', 'CANH_BAO'] as const) {
       expect(chuKhongKhop({ ...rong, ...locTheoTrangThai(tab) }, 'x')).toEqual({ tieuDe: 'Không thấy phiếu khớp', moTa: 'Thử đổi chữ tìm hoặc bỏ bớt bộ lọc.' });
     }
   });
@@ -95,5 +95,12 @@ describe('phiếu tổng', () => {
     expect(CHON_TRANG_THAI.filter(item => khop(item.value, [daChi, daHuy])).map(item => item.value)).toEqual(['TAT_CA', 'DA_CHI']);
     expect(khop('NOI_BO', [noiBo])).toBe(true);
     expect(phieuTongKhop([daHuy], {})).toBe(true);
+  });
+  it('Có cảnh báo: phiếu tổng có mặt khi một phiếu con có cảnh báo; chọn thì bỏ loại Phiếu thu, giữ khoảng ngày', () => {
+    const loc = locTheoTrangThai('CANH_BAO');
+    expect(phieuTongKhop([daChi, { ...daChi, co_canh_bao: true }], loc)).toBe(true);
+    expect(phieuTongKhop([daChi, { ...daChi, co_canh_bao: false }], loc)).toBe(false);
+    expect(suaBoLoc({ type: 'INCOME', start_date: '2026-12-01', end_date: '2026-12-31' }, loc))
+      .toEqual({ type: null, start_date: '2026-12-01', end_date: '2026-12-31', approval_status: 'CANH_BAO', layer: 'CASH' });
   });
 });

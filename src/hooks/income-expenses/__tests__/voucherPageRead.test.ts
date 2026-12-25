@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { incomeExpensesListQuery, useIncomeExpenseBatches } from "../queries";
+import { incomeExpensesListQuery, incomeExpenseStatsQuery, useIncomeExpenseBatches } from "../queries";
 import type { IncomeExpenseFilters, IncomeExpenseWithRelations } from "../types";
 
 const io = vi.hoisted(() => ({
@@ -8,6 +8,7 @@ const io = vi.hoisted(() => ({
   supplements: vi.fn(),
   creators: vi.fn(),
   search: vi.fn(),
+  select: vi.fn(),
 }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { from: io.from } }));
 vi.mock("@tanstack/react-query", () => ({ useQuery: (options: unknown) => options, keepPreviousData: vi.fn() }));
@@ -15,7 +16,7 @@ vi.mock("../detailRead", () => ({ enrichIncomeExpenseDetails: io.details }));
 vi.mock("../supplements", () => ({ hydrateIncomeExpenseSupplements: io.supplements }));
 vi.mock("../reservationCreators", () => ({ hydrateReservationCreators: io.creators }));
 
-type Row = Record<string, string | number | null>;
+type Row = Record<string, string | number | boolean | null>;
 const filters: IncomeExpenseFilters = {
   type: "EXPENSE", approval_status: "DA_CHI", business_result_only: true,
   start_date: "2026-08-01", end_date: "2026-08-31",
@@ -34,7 +35,7 @@ function mockTables(tables: Record<string, Row[]>) {
     const order: Array<[string, number]> = [];
     let start = 0, end = rows.length;
     const query: Record<string, unknown> = {};
-    query.select = () => query;
+    query.select = (columns: string) => { io.select(table, columns); return query; };
     query.ilike = (...args: string[]) => { io.search(table, "ilike", ...args); return query; };
     query.limit = (n: number) => { end = n; return query; };
     query.or = (params: string) => { io.search(table, "or", params); return query; };
@@ -44,7 +45,7 @@ function mockTables(tables: Record<string, Row[]>) {
     };
     query.range = (from: number, to: number) => { start = from; end = to + 1; return query; };
     for (const op of ["eq", "neq", "is", "gt", "gte", "lte", "in"]) {
-      query[op] = (name: string, target: string | number | null | string[]) => {
+      query[op] = (name: string, target: string | number | boolean | null | string[]) => {
         rows = rows.filter((row) => {
           const field = row[name];
           if (Array.isArray(target)) return target.includes(String(field));
@@ -144,6 +145,35 @@ describe("Thu chi", () => {
       expect(fn).toHaveBeenCalledTimes(1);
       expect(fn.mock.calls[0]![0].map((v: Row) => v.id)).toEqual(["a", "x"]);
     }
+  });
+  describe("lọc Có cảnh báo", () => {
+    const canhBao = { approval_status: "CANH_BAO", layer: "CASH", start_date: "2026-08-01", end_date: "2026-08-31" } as const;
+    const co = { thu_chi_co_canh_bao_v1: true }, khong = { thu_chi_co_canh_bao_v1: false };
+    const phieu = [
+      { ...voucher("co", 20), ...co }, { ...voucher("co-2", 30), ...co }, { ...voucher("khong", 40), ...khong },
+      { ...voucher("thang-khac", 50, "2026-07-31"), ...co },
+    ];
+    it("danh sách và tổng tiền chỉ gồm phiếu đã chi có cảnh báo, trong khoảng ngày đang chọn", async () => {
+      mockTables({ income_expenses: phieu });
+      const page = await incomeExpensesListQuery(canhBao, { page: 1, pageSize: 10 }).queryFn();
+      expect(page.data.map((row) => row.id)).toEqual(["co-2", "co"]);
+      expect(page.totalCount).toBe(2);
+      await expect(incomeExpenseStatsQuery(canhBao, false).queryFn()).resolves.toEqual({ totalIncome: 0, totalExpense: 50, difference: -50 });
+    });
+    it("phiếu tổng có mặt khi một phiếu con có cảnh báo và vẫn đủ phiếu con; lọc khác thì không đọc cột cảnh báo", async () => {
+      mockTables({
+        income_expense_batches: ["a", "b"].map((id) => ({ id, name: id, deleted_at: null })),
+        income_expense_batch_items: [["a", "co"], ["a", "khong"], ["b", "khong"]].map(([batch_id, id]) => ({ batch_id: batch_id!, income_expense_id: id! })),
+        income_expenses: phieu,
+      });
+      const useDoc = (loc: IncomeExpenseFilters) => (useIncomeExpenseBatches(loc, { page: 1, pageSize: 10 }) as unknown as { queryFn: () => Promise<unknown> }).queryFn();
+      await expect(useDoc(canhBao)).resolves.toMatchObject({ totalCount: 1, data: [{ id: "a", voucher_count: 2 }] });
+      const cot = () => io.select.mock.calls.filter(([table]) => table === "income_expenses").map(([, columns]) => String(columns));
+      expect(cot().every((columns) => columns.includes("thu_chi_co_canh_bao_v1"))).toBe(true);
+      io.select.mockClear();
+      await useDoc({ approval_status: "ALL_ACTIVE" });
+      expect(cot().some((columns) => columns.includes("thu_chi_co_canh_bao_v1"))).toBe(false);
+    });
   });
   it("không tải liên kết, chi tiết hay chứng từ khi không có mã cần đọc", async () => {
     mockTables({ income_expense_batches: [{ id: "1", name: "abc", deleted_at: null }], income_expenses: [] });

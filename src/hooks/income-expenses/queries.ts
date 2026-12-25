@@ -227,7 +227,7 @@ interface CauLoc {
   gte(column: string, value: unknown): CauLoc;
   lte(column: string, value: unknown): CauLoc;
   in(column: string, values: readonly unknown[]): CauLoc;
-  is(column: string, value: null): CauLoc;
+  is(column: string, value: boolean | null): CauLoc;
   not(column: string, operator: string, value: unknown): CauLoc;
   or(filters: string): CauLoc;
 }
@@ -273,12 +273,18 @@ const chuaVaoSo = (q: CauLoc): CauLoc => q
   .neq("approval_status", "CANCELLED")
   .or("posting_mode.is.null,posting_mode.eq.CASHBOOK")
   .or("posting_status.is.null,posting_status.in.(UNPOSTED,REVERSED)");
+/**
+ * Cột tính của income_expenses (migration 20261225071527): lần chi đang còn trong sổ có cảnh báo. Máy chủ tự lọc và phân trang,
+ * không phải gửi danh sách mã phiếu.
+ */
+const COT_CANH_BAO = "thu_chi_co_canh_bao_v1";
 const daVaoSo = (q: CauLoc): CauLoc => q.neq("approval_status", "CANCELLED").eq("posting_status", "POSTED");
 
 /** Lọc theo trạng thái người dùng thấy. CÙNG NGHĨA với suyTrangThai (src/lib/thuChi/hopDong.ts): sửa một nơi thì sửa cả hai. */
 const locTrangThai = <T>(query: T, { approval_status: status, layer }: IncomeExpenseFilters): T => loc(query, (q) => {
   if (status === "CHUA_CHI") return chuaVaoSo(q.eq("type", "EXPENSE"));
   if (status === "DA_CHI") return daVaoSo(q.eq("type", "EXPENSE"));
+  if (status === "CANH_BAO") return daVaoSo(q.eq("type", "EXPENSE")).is(COT_CANH_BAO, true);
   if (status === "DA_THU") return daVaoSo(q.eq("type", "INCOME"));
   if (status === "DA_HUY") return q.eq("approval_status", "CANCELLED");
   if (status === "ALL_ACTIVE") q = q.in("approval_status", ["APPROVED", "UNAPPROVED"]);
@@ -290,6 +296,21 @@ const locTrangThai = <T>(query: T, { approval_status: status, layer }: IncomeExp
   }
   return q;
 });
+
+/** Đọc thẳng dòng để cộng, cho tập phiếu nhỏ (chưa vào sổ, có cảnh báo); fetchAllRows giữ cho không bao giờ cộng thiếu. */
+async function docDongTien(filters: IncomeExpenseFilters, label: string, themLoc: <T>(query: T) => T) {
+  const itemPlan = await planItemFilters(filters);
+  if (itemPlan.empty) return [];
+  return fetchAllRows<{ type: string; total_amount: number | string }>((from, to) => {
+    const query = supabase
+      .from("income_expenses")
+      .select(`id, type, total_amount${itemFilterJoinSelect(itemPlan)}`)
+      .is("deleted_at", null);
+    return themLoc(locDong(locNguon(applyItemFilterToQuery(query, itemPlan), filters), filters))
+      .order("id", { ascending: true })
+      .range(from, to);
+  }, { label });
+}
 
 // Cả bốn nguồn chỉ cần đầu phiếu trên trang hiện tại. RPC chi tiết vẫn kiểm
 // snapshot và quyền. Lỗi ở bất kỳ nguồn nào đều phải làm truy vấn thất bại.
@@ -584,6 +605,12 @@ export const incomeExpenseStatsQuery = (
       const status = filters.approval_status;
       // Phiếu chưa chi, phiếu đã huỷ và bút toán nội bộ: không có đồng nào ra vào sổ quỹ.
       if (status === 'CHUA_CHI' || status === 'DA_HUY' || trangThaiDangLoc(filters) === 'NOI_BO') return EMPTY_STATS;
+      if (status === 'CANH_BAO') {
+        const rows = await docDongTien(filters, 'ie-canh-bao', (query) => locSo(locTrangThai(query, filters), filters));
+        if (rows === null) throw new Error('Chưa cộng được phiếu có cảnh báo.');
+        const totalExpense = rows.reduce((sum, row) => sum + financialReadNumber(row.total_amount), 0);
+        return { totalIncome: 0, totalExpense, difference: -totalExpense };
+      }
       // Kỳ áp dụng: RPC vẫn cần danh sách voucher_id (p_voucher_ids) — đi qua
       // POST body nên không dính giới hạn URL như `.in()` trên GET.
       const [itemPlan, periodVoucherIds] = await Promise.all([
@@ -714,18 +741,7 @@ export const incomeExpenseUnpostedQuery = (filters: IncomeExpenseFilters) => ({
   queryFn: async (): Promise<{ chuaChi: TienChuaVaoSo; choThu: TienChuaVaoSo }> => {
     const chuaChi: TienChuaVaoSo = { count: 0, total: 0 };
     const choThu: TienChuaVaoSo = { count: 0, total: 0 };
-    const itemPlan = await planItemFilters(filters);
-    if (itemPlan.empty) return { chuaChi, choThu };
-    // Phiếu còn treo chỉ vài chục, nên đọc thẳng dòng rồi cộng; fetchAllRows giữ cho không bao giờ cộng thiếu.
-    const rows = await fetchAllRows<{ type: string; total_amount: number | string }>((from, to) => {
-      const query = supabase
-        .from("income_expenses")
-        .select(`id, type, total_amount${itemFilterJoinSelect(itemPlan)}`)
-        .is("deleted_at", null);
-      return loc(locDong(locNguon(applyItemFilterToQuery(query, itemPlan), filters), filters), chuaVaoSo)
-        .order("id", { ascending: true })
-        .range(from, to);
-    }, { label: "ie-unposted" });
+    const rows = await docDongTien(filters, "ie-unposted", (query) => loc(query, chuaVaoSo));
     if (rows === null) throw new Error("Chưa đếm được phiếu chưa chi.");
     for (const row of rows) {
       const nhom = row.type === "INCOME" ? choThu : chuaChi;
@@ -900,7 +916,7 @@ export const useIncomeExpenseBatches = (
           building:buildings!income_expenses_building_id_fkey ( id, name ),
           room:rooms!income_expenses_room_id_fkey ( id, name ),
           tenant:tenants!income_expenses_tenant_id_fkey ( id, full_name ),
-          account:accounts!income_expenses_account_id_fkey ( id, name, is_virtual )${itemFilterJoinSelect(itemPlan)}
+          account:accounts!income_expenses_account_id_fkey ( id, name, is_virtual )${trangThaiDangLoc(filters) === "CANH_BAO" ? `, ${COT_CANH_BAO}` : ""}${itemFilterJoinSelect(itemPlan)}
         `
           )
           .is("deleted_at", null)
@@ -998,6 +1014,7 @@ export const useIncomeExpenseBatches = (
       }
 
       // 7. Lọc ở mức phiếu tổng bằng đầu phiếu. Đếm và phân trang SAU bước này.
+      const canhBao = new Set<string>(vouchers.filter((v) => v[COT_CANH_BAO] === true).map((v) => v.id));
       const matched: {
         b: BatchHeader;
         vIds: string[];
@@ -1020,7 +1037,7 @@ export const useIncomeExpenseBatches = (
           (v) => v.approval_status === "APPROVED"
         );
 
-        if (!phieuTongKhop(childVouchers, filters)) continue;
+        if (!phieuTongKhop(childVouchers.map((v) => ({ ...v, co_canh_bao: canhBao.has(v.id) })), filters)) continue;
         matched.push({ b, vIds, childVouchers, allCancelled, hasApproved });
       }
 
