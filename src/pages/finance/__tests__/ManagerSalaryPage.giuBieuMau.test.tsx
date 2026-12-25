@@ -52,10 +52,10 @@ beforeEach(() => { h.phone = false; h.salary = h.ok(bangLuong); h.rules = h.ok({
 afterEach(cleanup);
 
 it.each([
-  ["máy tính", false, "bảng lương", () => { h.salary = loi(bangLuong, { message: "canceling statement due to statement timeout", code: "57014" }); }],
-  ["máy tính", false, "quy tắc thưởng, lỗi không rõ loại", () => { h.rules = loi({ rules: {} }, new Error("Chưa tải đủ dữ liệu")); }],
-  ["điện thoại", true, "bảng lương", () => { h.salary = loi(bangLuong, new TypeError("Failed to fetch")); }],
-] as const)("%s: tải lại %s hỏng thì giữ sổ đã chọn, khoá nút Chi và báo số cũ", (_may, phone, _nguon, hong) => {
+  ["máy tính", "bảng lương", false, () => { h.salary = loi(bangLuong, { message: "canceling statement due to statement timeout", code: "57014" }); }],
+  ["máy tính", "quy tắc thưởng (lỗi không rõ loại)", false, () => { h.rules = loi({ rules: {} }, new Error("Chưa tải đủ dữ liệu")); }],
+  ["điện thoại", "bảng lương", true, () => { h.salary = loi(bangLuong, new TypeError("Failed to fetch")); }],
+] as const)("%s: tải lại %s hỏng thì giữ sổ đã chọn, khoá nút Chi và báo số cũ", (_may, _nguon, phone, hong) => {
   h.phone = phone;
   const { rerender } = render(trang());
   fireEvent.change(oSo(), { target: { value: "Sổ A" } });
