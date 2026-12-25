@@ -7,6 +7,7 @@ import {
   calculateBuildingDiffs,
   calculateEngineTieOut,
   calculateProfitVerificationInvariant,
+  pendingVoucherLabel,
   profitVerificationSides,
   resolveProfitVerificationVisualState,
   type ProfitVerificationClientRow,
@@ -14,7 +15,6 @@ import {
   type ProfitVerificationVoucherType,
 } from "@/lib/profitVerification";
 import { NO_ENGINE_EXCLUSIONS, subtractEngineExclusions, type EngineExclusions } from "@/lib/profitPostLock";
-import { pendingVoucherLabel } from "@/lib/profitReportChecks";
 
 /**
  * B5 (thống nhất tài chính 04/07): thanh KIỂM CHỨNG của trang Phân bổ lợi

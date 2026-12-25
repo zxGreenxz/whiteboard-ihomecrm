@@ -4,7 +4,7 @@ import { usePhoneViewport } from "@/hooks/use-mobile";
 import { ProfitHubSlot } from "@/pages/reports/finance/ProfitHubShell";
 import { useFaMonthlyPnl } from "@/hooks/useFinancialAnalysis";
 import { toMillions } from "@/components/shareholders/profitCharts";
-import { profitVerificationChipLabel, type ProfitVerificationVisualState } from "@/lib/profitVerification";
+import { pendingVoucherLabel, profitVerificationChipLabel, type ProfitVerificationVisualState } from "@/lib/profitVerification";
 import { usePersistedState } from "@/hooks/usePersistedState";
 import ProfitDistributionMobile from "./ProfitDistributionMobile";
 import type { IncomeExpenseFilters } from "@/hooks/useIncomeExpenses";
@@ -35,7 +35,6 @@ import {
   computeProfitReportChecks,
   endedUnsettledNoteText,
   fixedFeePrefillAmount,
-  pendingVoucherLabel,
   summarizeRoomNotes,
   type FixedFeeCell,
   type ProfitCheckBuilding,

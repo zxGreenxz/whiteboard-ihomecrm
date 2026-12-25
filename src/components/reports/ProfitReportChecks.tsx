@@ -1,13 +1,13 @@
 import { useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { formatCurrency } from "@/lib/utils";
-import {
-  pendingVoucherLabel,
-  type FixedFeeCell,
-  type ProfitReportChecksResult,
-  type RoomNotesSummary,
-  type StalePendingVoucher,
+import type {
+  FixedFeeCell,
+  ProfitReportChecksResult,
+  RoomNotesSummary,
+  StalePendingVoucher,
 } from "@/lib/profitReportChecks";
+import { pendingVoucherLabel } from "@/lib/profitVerification";
 
 // =============================================================================
 // Chip cảnh báo của Báo cáo Lợi Nhuận — trình bày kết quả `computeProfitReportChecks`

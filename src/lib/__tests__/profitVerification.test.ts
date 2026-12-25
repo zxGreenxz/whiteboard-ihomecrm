@@ -4,6 +4,7 @@ import {
   calculateEngineTieOut,
   calculateNonKqkdAmounts,
   calculateProfitVerificationInvariant,
+  pendingVoucherLabel,
   profitVerificationChipLabel,
   requireProfitVerificationRpcData,
   resolveProfitVerificationVisualState,
@@ -37,6 +38,14 @@ describe("F12: OK chỉ khi engine đã đối chiếu và khớp", () => {
     expect(profitVerificationChipLabel("OK")).toContain("Khớp engine (phần đã tính lợi nhuận)");
     expect(profitVerificationChipLabel("OK", "10:30")).toContain("10:30");
     expect(profitVerificationChipLabel("WARNING")).not.toContain("✓");
+  });
+});
+
+describe("pendingVoucherLabel", () => {
+  it("tên gọi theo phần có tiền: chờ thu / chưa chi / cả hai", () => {
+    expect(pendingVoucherLabel({ income: 1, expense: 0 })).toBe("chờ thu");
+    expect(pendingVoucherLabel({ income: 0, expense: 1 })).toBe("chưa chi");
+    expect(pendingVoucherLabel({ income: 1, expense: 1 })).toBe("chờ thu / chưa chi");
   });
 });
 

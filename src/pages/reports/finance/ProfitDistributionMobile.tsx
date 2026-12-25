@@ -54,11 +54,11 @@ import {
   computeProfitReportChecks,
   endedUnsettledNoteText,
   fixedFeePrefillAmount,
-  pendingVoucherLabel,
   summarizeRoomNotes,
   type FixedFeeCell,
   type ProfitCheckBuilding,
 } from "@/lib/profitReportChecks";
+import { pendingVoucherLabel } from "@/lib/profitVerification";
 import { useFeeConfigMatrix } from "@/hooks/useFeeConfigMatrix";
 import { useLandlordIhomeProfit } from "@/hooks/useLandlordSettlement";
 import { MobileHeader, fmtShort } from "@/components/shareholders/profitMobileShared";

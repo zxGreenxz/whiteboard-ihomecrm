@@ -10,7 +10,6 @@ import {
   computeProfitReportChecks,
   daysBetween,
   findStalePendingVouchers,
-  pendingVoucherLabel,
   resolveFixedFeeKey,
   summarizeRoomNotes,
   type ProfitCheckBuilding,
@@ -267,11 +266,6 @@ describe('findStalePendingVouchers — phiếu chưa vào lợi nhuận quá 30 
     const res = findStalePendingVouchers(rows, '2027-01-20');
     expect(res.vouchers.map((v) => v.voucherId)).toEqual(['chi-t11', 'thu-t12']);
     expect(res).toMatchObject({ count: 2, income: 3_000_000, expense: 1_000_000 });
-  });
-  it('tên gọi theo phần có tiền: chờ thu / chưa chi / cả hai', () => {
-    expect(pendingVoucherLabel({ income: 1, expense: 0 })).toBe('chờ thu');
-    expect(pendingVoucherLabel({ income: 0, expense: 1 })).toBe('chưa chi');
-    expect(pendingVoucherLabel({ income: 1, expense: 1 })).toBe('chờ thu / chưa chi');
   });
 });
 

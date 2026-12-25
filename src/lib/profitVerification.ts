@@ -3,6 +3,10 @@ export const PROFIT_VERIFICATION_TOLERANCE = 2;
 /** F48: bộ lọc loại phiếu của trang — chỉ so chiều đang xem. */
 export type ProfitVerificationVoucherType = "all" | "INCOME" | "EXPENSE";
 
+/** Chữ chung cho nhóm phiếu chưa thu, chưa chi: chỉ phiếu thu «chờ thu», chỉ phiếu chi «chưa chi», có cả hai thì ghi cả hai. */
+export const pendingVoucherLabel = (s: { income: number; expense: number }): string =>
+  s.expense === 0 && s.income !== 0 ? "chờ thu" : s.income === 0 && s.expense !== 0 ? "chưa chi" : "chờ thu / chưa chi";
+
 /** Chiều nào đang được so (F48). 'all' = cả hai. */
 export function profitVerificationSides(
   voucherType: ProfitVerificationVoucherType | undefined,

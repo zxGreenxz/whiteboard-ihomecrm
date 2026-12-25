@@ -503,10 +503,6 @@ export const computeProfitReportChecks = (input: ProfitReportChecksInput): Profi
   };
 };
 
-/** Chữ chung cho nhóm phiếu chưa thu, chưa chi: chỉ phiếu thu «chờ thu», chỉ phiếu chi «chưa chi», có cả hai thì ghi cả hai. */
-export const pendingVoucherLabel = (s: { income: number; expense: number }): string =>
-  s.expense === 0 && s.income !== 0 ? 'chờ thu' : s.income === 0 && s.expense !== 0 ? 'chưa chi' : 'chờ thu / chưa chi';
-
 // ───────────────────────────── ghi chú phòng ─────────────────────────────
 
 export interface RoomNotesSummary {

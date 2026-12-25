@@ -12,7 +12,8 @@
 // =============================================================================
 
 import { commissionNeedsReview, type CommissionCheckVoucher, type ProfitCommissionCheck } from '@/lib/profitCommissionChecks';
-import { pendingVoucherLabel, type ProfitReportChecksResult, type RoomNotesSummary } from '@/lib/profitReportChecks';
+import type { ProfitReportChecksResult, RoomNotesSummary } from '@/lib/profitReportChecks';
+import { pendingVoucherLabel } from '@/lib/profitVerification';
 
 export type MobileAlertGroup = 'skew' | 'todo' | 'info';
 /** Phần chi tiết mở khi chạm mục; null = mục chỉ để đọc. */
