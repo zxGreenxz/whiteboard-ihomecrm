@@ -1,0 +1,571 @@
+import { randomUUID } from 'node:crypto';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { CHU, CTY, CTY_KHAC, GIU_A, GIU_AB, LAP, NGOAI, SO_A, SO_B, SO_KHAC, TOA, homNay, id, maBam } from './mot-duong-thu-chi-nen.mjs';
+import { setup, dates, migration, page, request, rpc } from './bank-reconcile-fixture.mjs';
+import { SQL_STABLE_FN_LOCKS } from '../lib/stable-fn-locks-sql.mjs';
+
+vi.setConfig({ testTimeout: 40_000 });
+let n;
+beforeAll(async () => { n = await setup(); }, 120_000);
+afterAll(async () => { await n?.dong(); }, 60_000);
+const denied = async (who, cmd, code = '42501') => expect(await n.bam(who, cmd)).toMatchObject({ ma: code });
+
+describe('Đối soát qua vai authenticated, PostgreSQL thật', () => {
+  it('02. Phiếu V5 cũ, báo có sau, hai chiều dùng cùng phiên bản và cùng liên kết', async () => {
+    const v = await n.voucher(120001);
+    expect((await n.detail(v)).state).toBe('unavailable');
+    const t = await n.tx(120001);
+    const m = await n.pair(v, t, 'suggested');
+    const before = await Promise.all([n.phieu(v), n.butToan(v), n.soDu(SO_B), n.mot('SELECT count(*) FROM public.payments')]);
+    const q = randomUUID(), x = request(v, m.candidates[0]);
+    const link = await n.call('confirm', x, q);
+    expect(link).toMatchObject({ state: 'linked', rev: 1, replayed: false });
+    expect((await n.pair(v, t, 'linked')).link.id).toBe(link.linkId);
+    expect(await n.call('confirm', x, q)).toEqual({ ...link, replayed: true });
+    expect((await n.call('confirm', x, randomUUID())).linkId).toBe(link.linkId);
+    expect(await Promise.all([n.phieu(v), n.butToan(v), n.soDu(SO_B), n.mot('SELECT count(*) FROM public.payments')])).toEqual(before);
+    expect(await n.call('vouchers', { voucherIds: [v] })).toMatchObject({ total: 1, byState: { linked: 1 }, amountTotal: '120001' });
+  });
+
+  it('03. Tiền trước, preview hạn chế, biên nhận chỉ đúng người thu dù đã hết nợ', async () => {
+    const invoice = await n.hoaDon(140003), t = await n.tx(140003, { payer: 'KHACH THU' });
+    expect((await n.incoming(t)).match.state).toBe('no_voucher');
+    const x = n.preview(invoice, 140003);
+    const { match } = await n.call('preview', x, null, GIU_AB);
+    expect(match).toMatchObject({ state: 'suggested', candidates: [{ amount: '140003', id: 'c1', book: '****' }] });
+    expect(JSON.stringify(match)).not.toContain(t);
+    const v = await n.thuHoaDon(invoice, 140003, SO_B);
+    const { batch } = await n.mot('SELECT payment_collection_id batch FROM public.income_expenses WHERE id=$1', [v]);
+    const after = { collectionId: batch, invoiceId: invoice };
+    const { lines } = await n.call('detail', after, null, GIU_AB);
+    expect(lines[0].match).toEqual(match);
+    expect(lines[0].canConfirm).toBe(false);
+    await denied(GIU_AB, rpc('detail', { voucherId: v }));
+    await denied(GIU_AB, rpc('preview', x));
+    await n.pair(v, t, 'suggested');
+    await n.confirm(v);
+    await n.pair(v, t, 'linked');
+  });
+});
+
+it('01/10. Chuyển hộ, hai phòng, đổi số tiền, hết hợp đồng và quên không tự học lại', async () => {
+  const h = await n.hopDong(), other = await n.hopDong(), payer = 'NGUOI MAU';
+  const v = await n.voucher(210001, h), t = await n.tx(210001, { payer });
+  await n.pair(v, t, 'suggested');
+  const future = await n.tx(250001, { payer });
+  expect((await n.incoming(future)).roomHints).toEqual([]);
+  const link = await n.confirm(v);
+  expect((await n.incoming(future)).roomHints).toMatchObject([{ roomId: h.phong, count: 1, sources: ['bank'] }]);
+  const v2 = await n.voucher(220001, other);
+  await n.tx(220001, { payer });
+  await n.confirm(v2);
+  expect((await n.incoming(future)).roomHints).toHaveLength(2);
+  await n.sql('UPDATE public.contracts SET actual_end_date=$2 WHERE id=$1', [other.hd, homNay(-1)]);
+  expect((await n.incoming(future)).roomHints).toMatchObject([{ roomId: h.phong, count: 1, sources: ['bank'] }]);
+  const q = randomUUID(), x = { linkId: link.linkId, action: 'forget', reason: 'privacy', rev: 1 };
+  expect(await n.call('link_action', x, q)).toMatchObject({ rev: 2, state: 'linked' });
+  expect((await n.call('link_action', x, q)).replayed).toBe(true);
+  await n.confirm(v);
+  expect((await n.incoming(future)).roomHints).toEqual([]);
+  await n.pair(v, t, 'linked');
+});
+
+it('04/05. Hai khoản, hai phiếu tranh cùng khoản, một liên kết thắng dưới khóa thật', async () => {
+  const v = await n.voucher(340005), t = await n.tx(340005), before = await n.pair(v, t, 'suggested');
+  const w = await n.voucher(340005);
+  const a = await n.pair(v, t, 'review'), b = await n.detail(w);
+  await denied(CHU, rpc('confirm', request(v, before.candidates[0]), randomUUID()), 'PT409');
+  await denied(CHU, rpc('confirm', request(v, a.candidates[0]), randomUUID()), 'PT409');
+  const jobs = [[v, a], [w, b]].map(([key, match]) => [CHU,
+    rpc('confirm', request(key, match.candidates[0], { reason: 'verified_independently' }), randomUUID())]);
+  const results = await n.cungLuc(['SELECT id FROM public.organizations WHERE id=$1 FOR NO KEY UPDATE', [CTY]], jobs);
+  expect(results.map(r => r.ma ?? r.ok.data.state).sort()).toEqual(['PT409', 'linked']);
+  expect((await n.detail(results[0].ma ? v : w)).state).toBe('used');
+  const u = await n.voucher(350005), first = await n.tx(350005, { at: homNay()+'T09:12:00+07:00' });
+  const second = await n.tx(350005);
+  expect((await n.pair(u, first, 'review')).candidates).toHaveLength(2);
+  expect((await n.incoming(second)).match.state).toBe('review');
+});
+
+it('06. Sai công ty, sai sổ, tin thử, thu hồi ánh xạ, lịch sử sau đổi mặc định', async () => {
+  const v = await n.voucher(460006), foreign = await n.tx(460006, { target: n.other });
+  await expect(n.tx(460006, { eventType: 'gateway.test' })).rejects.toMatchObject({ code: '23514' });
+  expect((await n.detail(v)).state).toBe('unavailable');
+  await denied(CHU, rpc('incoming', { ...page, txId: foreign }));
+  await denied(NGOAI, rpc('detail', { voucherId: v }));
+  await denied(CHU, rpc('detail', { voucherId: v }, null, CTY_KHAC));
+  const t = await n.tx(460006);
+  try {
+    await n.sql('UPDATE public.buildings SET default_account_id_tk=NULL WHERE id=$1', [TOA]);
+    await n.pair(v, t, 'suggested');
+    await n.sql('UPDATE app_private.bank_source_mappings SET revoked_at=now() WHERE id=$1', [n.book.mapping]);
+    expect((await n.detail(v)).state).toBe('unavailable');
+    expect((await n.call('incoming', { ...page, amount: 460006 })).total).toBe(0);
+  } finally {
+    await n.sql('UPDATE public.buildings SET default_account_id_tk=$2 WHERE id=$1', [TOA, SO_B]);
+    await n.sql('UPDATE app_private.bank_source_mappings SET revoked_at=NULL WHERE id=$1', [n.book.mapping]);
+  }
+});
+
+it('07. Lệch hai dấu, mở rộng từng lần và không ghép sai tiền', async () => {
+  const v = await n.voucher(570007), plus = await n.tx(575007), minus = await n.tx(565007);
+  expect((await n.detail(v)).state).toBe('unavailable');
+  const m = await n.pair(v, plus, 'review', { delta: 5000 });
+  expect(m.candidates.map(c => c.delta).sort()).toEqual(['-5000', '5000']);
+  expect((await n.incoming(minus, { delta: 5000 })).match.state).toBe('review');
+  await denied(CHU, rpc('confirm', request(v, m.candidates[0], { delta: 5000, reason: 'receipt_checked' }), randomUUID()), 'PT409');
+  const f = { ...page, delta: 5000, minDiff: 4000, maxDiff: 5000, amount: 570007 };
+  expect((await n.call('vouchers', f)).total).toBe(1);
+  expect((await n.call('vouchers', { ...f, maxDiff: 4500 })).total).toBe(0);
+});
+
+it('07. Hạn mức trượt 6/7 và 300/301, lặp cùng tiền không tăng', async () => {
+  const i = await n.hoaDon(600007), j = await n.hoaDon(600008);
+  const probe = k => rpc('preview', n.preview(i, k));
+  for (const k of [1, 2, 3, 4, 5, 6, 6]) expect((await n.bam(GIU_AB, probe(k))).ma).toBeUndefined();
+  await denied(GIU_AB, probe(7), 'PT429');
+  await n.sql('DELETE FROM app_private.bank_probes WHERE actor_id=$1 AND invoice_id<>$2', [GIU_AB, i]);
+  await n.sql(`INSERT INTO app_private.bank_probes(organization_id,actor_id,invoice_id,amount)
+    SELECT $1,$2,$3,k FROM generate_series(7,293) k`, [CTY, GIU_AB, i]);
+  await n.sql(`INSERT INTO app_private.bank_probes(organization_id,actor_id,invoice_id,amount)
+    SELECT $1,$2,$3,k FROM generate_series(294,299) k`, [CTY, GIU_AB, i]);
+  await n.call('preview', n.preview(j, 1), null, GIU_AB);
+  await denied(GIU_AB, rpc('preview', n.preview(j, 2)), 'PT429');
+  await n.call('preview', n.preview(j, 1), null, GIU_AB);
+  await n.sql("UPDATE app_private.bank_probes SET seen_at=now()-interval '61 minutes' WHERE actor_id=$1", [GIU_AB]);
+  await n.call('preview', n.preview(i, 7), null, GIU_AB);
+});
+
+it('08. Một nhóm chỉ dùng một lần, tách giữ đúng phần đã ghép và không tách mã mạnh', async () => {
+  const group = randomUUID(), options = { group, dup: 'suspect' };
+  const a = await n.tx(680008, options), b = await n.tx(680008, options);
+  const v = await n.voucher(680008), m = await n.pair(v, [a, b].sort()[0], 'suggested');
+  expect(m.candidates).toHaveLength(1);
+  const used = m.candidates[0].txId, spare = used === a ? b : a;
+  await n.confirm(v);
+  const w = await n.voucher(680008);
+  expect((await n.detail(w)).state).toBe('used');
+  expect((await n.incoming(spare)).members.find(e => e.txId === spare).usedByGroup).toBe(true);
+  const q = randomUUID(), x = { groupIds: [group], partitions: [[a], [b]], txRevs: { [a]: 1, [b]: 1 }, reason: 'different_transactions' };
+  await denied(CHU, rpc('duplicates', { ...x, partitions: [[a]] }, randomUUID()), 'PT409');
+  const result = await n.call('duplicates', x, q);
+  expect(result.groups.find(e => e.txIds.includes(used)).groupId).toBe(group);
+  expect((await n.call('duplicates', x, q)).replayed).toBe(true);
+  await n.pair(v, used, 'linked');
+  await n.pair(w, spare, 'suggested');
+  const g = randomUUID(), opts = { group: g, ref: 'DEMO-STRONG', dup: 'merged' };
+  const t = await n.tx(690008, opts), u = await n.tx(690008, opts);
+  await denied(CHU, rpc('duplicates', { ...x, groupIds: [g], partitions: [[t], [u]], txRevs: { [t]: 1, [u]: 1 } }, randomUUID()), 'PT409');
+});
+
+
+it('09/15. Thiếu độ phủ không hạ kết quả dương, không dùng tiền ra, nguồn sai công ty hoặc tin chưa gắn', async () => {
+  const v = await n.voucher(790009);
+  const m = await n.detail(v);
+  expect(m).toMatchObject({ state: 'unavailable', coverage: { covered: false }, ai: { state: 'off' } });
+  const t = await n.tx(790009);
+  await expect(n.sql('DELETE FROM app_private.bank_transaction_events WHERE tx_id=$1', [t])).rejects.toMatchObject({ code: '23514' });
+  await expect(n.sql("UPDATE app_private.bank_transaction_events SET tail4='0000' WHERE tx_id=$1", [t])).rejects.toMatchObject({ code: '23514' });
+  await n.pair(v, t, 'suggested');
+  await expect(n.sql("UPDATE app_private.bank_transactions SET direction='out' WHERE id=$1", [t])).rejects.toMatchObject({ code: '23514' });
+  try {
+    await n.sql('UPDATE app_private.bank_event_sources SET organization_id=$1 WHERE id=$2', [CTY_KHAC, n.book.source]);
+    expect((await n.detail(v)).state).toBe('unavailable');
+    expect((await n.call('incoming', { ...page, amount: 790009 })).total).toBe(0);
+  } finally {
+    await n.sql('UPDATE app_private.bank_event_sources SET organization_id=$1 WHERE id=$2', [CTY, n.book.source]);
+  }
+});
+
+it('11. TM hết nợ rồi TK toàn dư, có ảnh chung, null payment, chỉ một CUSTOMER_CREDIT', async () => {
+  const h = await n.hopDong(), i = await n.hoaDon(810011, h);
+  const r = await n.v5(i, [['TM', 810011, SO_A], ['TK', 820011]], { action: 'CREDIT', image: await n.anh(GIU_AB) });
+  const [cash, bank] = r.tenders.map(x => x.voucher_id);
+  const row = await n.mot(`SELECT t.payment_id, v.payment_id AS p, t.gross_amount::int AS gross,
+      t.retained_amount::int AS retained, t.credit_amount::int AS credit, t.applied_amount::int AS applied,
+      (SELECT sum(amount)::int FROM public.invoice_payment_allocations WHERE tender_id=t.id AND accounting_class='CUSTOMER_CREDIT') AS allocation
+    FROM public.invoice_payment_tenders t JOIN public.income_expenses v ON v.id=t.voucher_id WHERE t.voucher_id=$1`, [bank]);
+  expect(row).toEqual({ payment_id: null, p: null, gross: 820011, retained: 820011, credit: 820011, applied: 0, allocation: 820011 });
+  expect((await n.detail(cash)).state).toBe('not_applicable');
+  const t = await n.tx(820011);
+  await n.pair(bank, t, 'suggested');
+  expect(await n.call('vouchers', { ...page, amount: 820011, hasImage: true })).toMatchObject({ total: 1, amountTotal: '820011' });
+  await n.sql('DELETE FROM public.invoice_payment_allocations WHERE voucher_id=$1', [bank]);
+  await n.pair(bank, t, 'review');
+});
+
+it('11. TT không ánh xạ, TT có ánh xạ, thu phần và cọc độc lập', async () => {
+  const invoice = await n.hoaDon(900011);
+  const draft = n.preview(invoice, 830011, { method: 'TT', accountId: SO_A });
+  const shared = randomUUID();
+  await n.sql(`INSERT INTO public.buildings(id,organization_id,user_id,name,province,district,ward,default_account_id_tt)
+    VALUES($1,$2,$3,'Tòa dùng chung TT','-','-','-',$4)`, [shared, CTY, CHU, SO_A]);
+  try {
+    expect((await n.call('preview', draft, null, GIU_AB)).match.state).toBe('not_applicable');
+  } finally { await n.sql('UPDATE public.buildings SET default_account_id_tt=NULL WHERE id=$1', [shared]); }
+  const v = (await n.v5(invoice, [['TT', 830011, SO_A]])).tenders[0].voucher_id;
+  expect((await n.detail(v)).state).toBe('not_applicable');
+  const target = await n.receive(SO_A);
+  expect((await n.detail(v)).reasons).toContain('may_settle_in_batch');
+  const t = await n.tx(830011, { target });
+  expect((await n.detail(v)).state).toBe('suggested');
+  expect((await n.incoming(t, { accountId: SO_A })).match.candidates[0].voucherId).toBe(v);
+  await n.confirm(v);
+  expect((await n.incoming(t, { accountId: SO_A })).match.state).toBe('linked');
+  const h = await n.hopDong(), deposit = await n.thuCoc(h, 840011, SO_B);
+  const depTx = await n.tx(840011, { at: homNay(-2)+'T12:00:00+07:00' });
+  expect((await n.pair(deposit, depTx, 'suggested')).reasons).toContain('crm:method_unspecified');
+});
+
+it('12. Đổi phương thức rồi đổi lại giữ chỗ, tái xác nhận theo rev, gỡ không ghi tiền', async () => {
+  const v = await n.voucher(950012), t = await n.tx(950012);
+  const original = await n.pair(v, t, 'suggested');
+  const q = randomUUID(), x = request(v, original.candidates[0]);
+  const linked = await n.call('confirm', x, q);
+  const { tender } = await n.mot('SELECT id AS tender FROM public.invoice_payment_tenders WHERE voucher_id=$1', [v]);
+  const change = (method, a) => n.goiHoSo(GIU_AB, "SELECT public.change_collection_tender_method_v1($1,$2,$3,'đổi cách thu thử',$4) r",
+    [tender, method, a, maBam()]);
+  await change('TT', SO_A);
+  const moved = await n.pair(v, t, 'review_held');
+  expect(moved.link.id).toBe(linked.linkId);
+  expect((await n.incoming(t)).match.link).toEqual(moved.link);
+  await change('TK', SO_B);
+  const held = await n.pair(v, t, 'review_held');
+  expect(held.candidates[0].version).not.toBe(x.version);
+  const replace = request(v, held.candidates[0], { replaceLinkId: linked.linkId, replaceRev: 1, reason: 'receipt_checked' });
+  await denied(CHU, rpc('confirm', { ...replace, replaceRev: 2 }, randomUUID()), 'PT409');
+  const fresh = await n.call('confirm', replace, randomUUID());
+  expect(fresh.state).toBe('linked');
+  expect(fresh.linkId).not.toBe(linked.linkId);
+  expect((await n.call('confirm', x, q)).state).toBe('closed');
+  const before = await n.cacSo(), unlink = { action: 'unlink', linkId: fresh.linkId, rev: 1, reason: 'wrong_pair' };
+  const key = randomUUID();
+  expect(await n.call('link_action', unlink, key)).toMatchObject({ state: 'closed', rev: 2 });
+  expect((await n.call('link_action', unlink, key)).replayed).toBe(true);
+  await denied(CHU, rpc('link_action', { ...unlink, reason: 'duplicate' }, key), 'PT409');
+  await n.pair(v, t, 'suggested');
+  expect(await n.cacSo()).toEqual(before);
+});
+
+it('12. Đảo đợt V5 thật, nhả ngay, đóng liên kết hết hiệu lực trước khi dùng lại', async () => {
+  const v = await n.voucher(960012), t = await n.tx(960012);
+  const old = await n.confirm(v);
+  const { batch } = await n.mot('SELECT payment_collection_id batch FROM public.income_expenses WHERE id=$1', [v]);
+  await n.goiHoSo(CHU, 'SELECT public.reverse_invoice_collection_v5($1,$2,$3,$4) r', [batch, homNay(), 'thu nhầm phòng', maBam()]);
+  expect((await n.incoming(t)).match.state).toBe('no_voucher');
+  const w = await n.voucher(960012);
+  await n.pair(w, t, 'suggested');
+  await n.confirm(w);
+  expect((await n.mot('SELECT close_reason FROM app_private.bank_links WHERE id=$1', [old.linkId])).close_reason).toBe('expired');
+  await n.pair(w, t, 'linked');
+});
+
+it('13. Không suy ra khoản của tòa cùng sổ qua nội dung preview, tổng, ID hay mã lỗi', async () => {
+  const inv = await n.hoaDon(980013), draft = n.preview(inv, 980013);
+  const hidden = id(605);
+  await n.sql(`INSERT INTO public.buildings(id,organization_id,user_id,name,province,district,ward,default_account_id_tt)
+    VALUES($1,$2,$3,'Toà thử phụ','-','-','-',$4)`, [hidden, CTY, CHU, SO_B]);
+  try {
+    const before = await n.call('preview', draft, null, GIU_AB);
+    const t = await n.tx(980013, { payer: 'TEN GIA' });
+    expect(await n.call('preview', draft, null, GIU_AB)).toEqual(before);
+    const rival = await n.voucher(980013);
+    // Tách phiếu V5 sang tòa bị ẩn để kiểm đường rò, không coi đây là hồ sơ ghép hợp lệ.
+    await n.sql(`BEGIN; SET LOCAL session_replication_role=replica;
+      UPDATE public.income_expenses SET building_id='${hidden}' WHERE id='${rival}';
+      CREATE POLICY fixture_building ON public.income_expenses AS RESTRICTIVE FOR SELECT TO authenticated
+        USING (building_id<>'${hidden}'); COMMIT`);
+    try {
+      expect(await n.call('preview', draft, null, GIU_AB)).toEqual(before);
+      await denied(GIU_AB, rpc('detail', { voucherId: rival }));
+      await denied(GIU_AB, rpc('vouchers', { voucherIds: [rival] }));
+      await denied(GIU_AB, rpc('vouchers', { voucherIds: [randomUUID()] }));
+    } finally {
+      await n.sql(`BEGIN; SET LOCAL session_replication_role=replica;
+        UPDATE public.income_expenses SET building_id='${TOA}' WHERE id='${rival}';
+        DROP POLICY fixture_building ON public.income_expenses; COMMIT`);
+    }
+    await denied(GIU_AB, rpc('incoming', { ...page, txId: t }));
+    await denied(GIU_AB, rpc('incoming', { ...page, txId: randomUUID() }));
+    await denied(GIU_AB, rpc('vouchers', page));
+    await denied(GIU_AB, rpc('detail', { voucherId: randomUUID() }));
+    await denied(GIU_AB, rpc('preview', { ...draft, invoiceId: randomUUID() }));
+    await denied(GIU_AB, rpc('preview', { ...draft, accountId: SO_KHAC }));
+    await denied(GIU_AB, rpc('preview', { ...draft, amount: '0' }), '22023');
+    await denied(GIU_AB, rpc('preview', { ...draft, method: 'TM' }), '22023');
+    await denied(GIU_AB, rpc('preview', { ...draft, accountNumber: 'dummy' }), '22023');
+    await denied(GIU_AB, rpc('preview', { ...draft, expectedPaid: 1 }), 'PT409');
+  } finally {
+    await n.sql('UPDATE public.buildings SET default_account_id_tt=NULL WHERE id=$1', [hidden]);
+  }
+});
+
+it('13. Quyền sổ, DENY và thu hồi trước replay, không gieo lại quyền đã gỡ', async () => {
+  const v = await n.voucher(990013), t = await n.tx(990013);
+  const m = await n.pair(v, t, 'suggested');
+  const x = request(v, m.candidates[0]), q = randomUUID();
+  await n.grant(GIU_A, 'bank_reconcile.view');
+  await denied(GIU_A, rpc('detail', { voucherId: v }));
+  await n.grant(GIU_AB, 'bank_reconcile.view');
+  await n.grant(GIU_AB, 'bank_reconcile.confirm', 'DENY');
+  await denied(GIU_AB, rpc('confirm', x, q));
+  await n.grant(GIU_AB, 'bank_reconcile.confirm');
+  expect((await n.call('confirm', x, q, GIU_AB)).state).toBe('linked');
+  await n.grant(GIU_AB, 'bank_reconcile.view', 'DENY');
+  await denied(GIU_AB, rpc('confirm', x, q));
+  await denied(GIU_AB, rpc('detail', { voucherId: v }));
+  await n.sql("DELETE FROM public.role_permissions WHERE organization_id=$1 AND role_id=$2 AND permission_key='bank_reconcile.confirm'", [CTY, id(1001)]);
+  try {
+    await n.sql(migration);
+    await denied(CHU, rpc('confirm', x, randomUUID()));
+    await denied(GIU_AB, rpc('incoming', page));
+  } finally { await n.grant(CHU, 'bank_reconcile.confirm'); }
+});
+
+it('13. ACL chặn vai và bảng riêng, công tắc mặc định tắt, kiểm phiên bản cài đặt', async () => {
+  const settings = await n.call('settings', null, null, NGOAI, CTY_KHAC);
+  expect(settings).toMatchObject({ rev: 0, enabled: false, aiEnabled: false, confirmEnabled: false });
+  await denied(NGOAI, rpc('vouchers', dates, null, CTY_KHAC));
+  await denied(LAP, rpc('settings', { rev: 1, enabled: false }, randomUUID()));
+  await denied(CHU, rpc('settings', { rev: 0, enabled: false }, randomUUID()), 'PT409');
+  await denied(CHU, rpc('settings', { rev: 1, aiEnabled: true }, randomUUID()), '22023');
+  await denied(CHU, ['SELECT * FROM app_private.bank_links', []]);
+  await denied(CHU, ["SELECT * FROM app_private.bank_rec_receipts_v1($1,NULL,'-infinity','infinity')", [CTY]]);
+  const { rows } = await n.sql(`SELECT p.proname, p.prosecdef,has_function_privilege('authenticated',p.oid,'EXECUTE') AS auth,
+    has_function_privilege('anon',p.oid,'EXECUTE') OR has_function_privilege('service_role',p.oid,'EXECUTE') AS extra
+    FROM pg_proc p WHERE p.proname LIKE 'bank_rec_%' AND p.pronamespace='public'::regnamespace`);
+  expect(rows.length).toBe(8);
+  expect(rows.every(r => r.auth && !r.extra)).toBe(true);
+  expect(rows.filter(r => !r.prosecdef)).toHaveLength(4);
+  expect((await n.sql(SQL_STABLE_FN_LOCKS)).rows.filter(r => r.fn_name.includes('bank_rec_'))).toEqual([]);
+});
+
+it('14. Gần nửa đêm giờ VN, ngày giáp ranh và đối thủ ngoài bộ lọc', async () => {
+  const i = await n.hoaDon(1010014), v = (await n.v5(i, [['TK', 1010014]], { at: homNay(-3) })).tenders[0].voucher_id;
+  const t = await n.tx(1010014, { at: homNay(-3)+'T17:02:00Z' });
+  expect((await n.detail(v, { days: 0 })).state).toBe('unavailable');
+  await n.pair(v, t, 'suggested');
+  const j = await n.hoaDon(1010014);
+  await n.v5(j, [['TK', 1010014]], { at: homNay(-1) });
+  await n.pair(v, t, 'review');
+  const slice = await n.call('vouchers', { ...page, from: homNay(-3), to: homNay(-3), amount: 1010014 });
+  expect(slice).toMatchObject({ total: 1, byState: { review: 1 } });
+});
+
+it('Mọi lệnh đọc hoàn tất khi có phiên đang giữ khóa công ty', async () => {
+  const inv = await n.hoaDon(1020014), t = await n.tx(1020014), v = await n.voucher(1030014);
+  const holder = await n.pool.connect(), reader = await n.pool.connect();
+  try {
+    await holder.query('BEGIN');
+    await holder.query('SELECT id FROM public.organizations WHERE id=$1 FOR NO KEY UPDATE', [CTY]);
+    await reader.query("SET lock_timeout='400ms'");
+    for (const [actor, command] of [[CHU, rpc('settings', null)], [CHU, rpc('vouchers', page)],
+      [CHU, rpc('detail', { voucherId: v })], [CHU, rpc('incoming', { ...page, txId: t })],
+      [GIU_AB, rpc('preview', n.preview(inv, 1020014))]]) {
+      expect(await n.goi(reader, actor, command)).toMatchObject({ ok: { ok: true } });
+    }
+  } finally {
+    await holder.query('ROLLBACK');
+    await reader.query('RESET lock_timeout');
+    holder.release(); reader.release();
+  }
+});
+
+
+it('05/13. Đối thủ bị RLS ẩn chặn ghép ở cả hai chiều, không lộ ID qua nhãn và tổng', async () => {
+  const v = await n.voucher(1150013), t = await n.tx(1150013);
+  const before = await n.pair(v, t, 'suggested'), hidden = await n.voucher(1150013);
+  await n.sql(`CREATE POLICY fixture_restricted ON public.income_expenses AS RESTRICTIVE FOR SELECT TO authenticated
+    USING (id<>'${hidden}')`);
+  try {
+    expect(await n.mot("SELECT count(*)::int AS n FROM public.income_expenses WHERE id=$1", [hidden])).toEqual({ n: 1 });
+    await denied(CHU, rpc('detail', { voucherId: hidden }));
+    await denied(CHU, rpc('vouchers', { voucherIds: [v, hidden] }));
+    const m = await n.pair(v, t, 'review'), back = await n.incoming(t);
+    for (const match of [m, back.match]) {
+      expect(JSON.stringify(match)).not.toContain(hidden);
+      expect(match).toMatchObject({ version: null, conflicts: ['crm:review_required'], candidates: [] });
+    }
+    const rows = await n.call('vouchers', { ...page, amount: 1150013 });
+    expect(rows).toMatchObject({ total: 1, amountTotal: '1150013', byState: { review: 1 } });
+    await denied(CHU, rpc('confirm', request(v, before.candidates[0], { reason: 'receipt_checked' }), randomUUID()), 'PT409');
+  } finally { await n.sql('DROP POLICY fixture_restricted ON public.income_expenses'); }
+});
+
+it('05. Sau khi chờ khóa phải thấy quyền bị thu hồi', async () => {
+  const v = await n.voucher(1250013), t = await n.tx(1250013);
+  const m = await n.pair(v, t, 'suggested');
+  const client = await n.pool.connect(), holder = await n.pool.connect();
+  try {
+    await holder.query('BEGIN');
+    await holder.query('SELECT id FROM public.organizations WHERE id=$1 FOR NO KEY UPDATE', [CTY]);
+    const { ketQua } = await n.guiRoiCho(client, CHU, rpc('confirm', request(v, m.candidates[0]), randomUUID()));
+    await holder.query('UPDATE app_private.bank_settings SET confirm_enabled=false WHERE organization_id=$1', [CTY]);
+    await holder.query('COMMIT');
+    expect(await ketQua).toMatchObject({ ma: '42501' });
+  } finally {
+    await holder.query('ROLLBACK');
+    await holder.query('UPDATE app_private.bank_settings SET confirm_enabled=true WHERE organization_id=$1', [CTY]);
+    client.release(); holder.release();
+  }
+  await n.pair(v, t, 'suggested');
+});
+
+it('11. Thu dư một dòng, hai phần chuyển dùng chung ảnh đợt đều cần kiểm tra', async () => {
+  const i = await n.hoaDon(1300011);
+  const over = (await n.v5(i, [['TK', 1350011]], { action: 'CREDIT' })).tenders[0].voucher_id;
+  const t = await n.tx(1350011);
+  await n.pair(over, t, 'suggested');
+  const split = await n.v5(await n.hoaDon(2900022), [['TK', 1400011], ['TK', 1500011]], { image: await n.anh(GIU_AB) });
+  const near = await n.voucher(1405011), exact = await n.tx(1405011);
+  const contested = await n.pair(near, exact, 'review', { delta: 5000 });
+  expect(contested.candidates[0].selectable).toBe(false);
+  const tx = await n.tx(1400011);
+  const m = await n.pair(split.tenders[0].voucher_id, tx, 'review');
+  expect(m.candidates[0].selectable).toBe(false);
+  await denied(CHU, rpc('confirm', request(split.tenders[0].voucher_id, m.candidates[0], { reason: 'receipt_checked' }), randomUUID()), 'PT409');
+});
+
+it('12. Đổi phiên bản giao dịch, tiền phiếu, xóa phiếu và gửi lại cùng mã yêu cầu', async () => {
+  const v = await n.voucher(1550012), t = await n.tx(1550012);
+  const old = await n.pair(v, t, 'suggested');
+  await n.sql('UPDATE app_private.bank_transactions SET rev=rev+1 WHERE id=$1', [t]);
+  await denied(CHU, rpc('confirm', request(v, old.candidates[0]), randomUUID()), 'PT409');
+  const q = randomUUID(), x = request(v, (await n.detail(v)).candidates[0]);
+  await n.call('confirm', x, q);
+  await denied(CHU, rpc('confirm', { ...x, days: 3 }, q), 'PT409');
+  const outside = await n.tx(1550012, { target: n.other });
+  for (const txId of [outside, randomUUID()]) await denied(CHU, rpc('confirm', { ...x, txId }, q), 'PT409');
+  await n.sql(`BEGIN; SET LOCAL session_replication_role=replica;
+    UPDATE public.income_expenses SET total_amount=total_amount+1 WHERE id='${v}'; COMMIT`);
+  await n.pair(v, t, 'review_held');
+  await n.sql(`BEGIN; SET LOCAL session_replication_role=replica;
+    UPDATE public.income_expenses SET deleted_at=now() WHERE id='${v}'; COMMIT`);
+  expect((await n.incoming(t)).match.state).toBe('no_voucher');
+});
+
+it('11/15. Dạng phiếu trước V5, thiếu received_amount cần xem lại, loại chuyển sổ và hạng mục đã gộp', async () => {
+  const v = await n.voucher(1650011), t = await n.tx(1650011);
+  // Chuyển riêng fixture sang hình dạng cũ. V5 ngoài ca này luôn được gọi thật.
+  await n.sql(`BEGIN; SET LOCAL session_replication_role=replica;
+    UPDATE public.payments SET tender_id=NULL,collection_id=NULL WHERE id=(SELECT payment_id FROM public.income_expenses WHERE id='${v}');
+    UPDATE public.invoice_payment_tenders SET voucher_id=NULL WHERE voucher_id='${v}';
+    UPDATE public.income_expenses SET system_source=NULL,payment_collection_id=NULL WHERE id='${v}'; COMMIT`);
+  await n.pair(v, t, 'suggested');
+  await n.sql(`BEGIN; SET LOCAL session_replication_role=replica;
+    UPDATE public.payments SET received_amount=NULL WHERE id=(SELECT payment_id FROM public.income_expenses WHERE id='${v}'); COMMIT`);
+  await n.pair(v, t, 'review');
+  const target = await n.voucher(1750011), targetTx = await n.tx(1750011);
+  const type = randomUUID(), merged = randomUUID();
+  await n.sql(`BEGIN; SET LOCAL session_replication_role=replica;
+    INSERT INTO public.income_expense_types(id,organization_id,user_id,name,type,merged_into_id)
+      VALUES('${merged}','${CTY}','${CHU}','Chuyen tien noi bo','income',NULL),('${type}','${CTY}','${CHU}','Thu mẫu','income','${merged}');
+    UPDATE public.income_expense_items SET income_expense_type_id='${type}' WHERE income_expense_id='${target}';
+    UPDATE public.income_expenses SET system_source='handover.transfer' WHERE id='${v}'; COMMIT`);
+  for (const [key, tx] of [[v, t], [target, targetTx]]) {
+    expect((await n.incoming(tx)).match.state).toBe('no_voucher');
+    await denied(CHU, rpc('detail', { voucherId: key }));
+    expect((await n.bam(CHU, ['SELECT $1::uuid IN (SELECT public.phieu_chuyen_so_v1()) r', [key]])).ok).toBe(true);
+  }
+});
+
+it('13. Không cấp quyền theo tên vai, DENY có thời hạn vẫn chặn khi có ALLOW khác', async () => {
+  await n.sql("UPDATE public.organization_roles SET name='Chủ công ty' WHERE id=$1", [id(1031)]);
+  await denied(LAP, rpc('settings', { rev: 1, enabled: false }, randomUUID()));
+  const v = await n.voucher(1850013);
+  const binding = randomUUID();
+  await n.sql(`INSERT INTO public.role_bindings(id,organization_id,membership_id,role_id,valid_from,valid_to)
+    VALUES($1,$2,$3,$4,now()-interval '1 day',now()+interval '1 day')`, [binding, CTY, id(1000), id(1011)]);
+  await n.sql(`INSERT INTO public.role_binding_scopes(organization_id,role_binding_id,scope_id)
+    SELECT $1,$2,id FROM public.authorization_scopes WHERE organization_id=$1 AND scope_type='ORGANIZATION' LIMIT 1`, [CTY, binding]);
+  try {
+    await n.grant(GIU_AB, 'bank_reconcile.view', 'DENY');
+    await denied(CHU, rpc('detail', { voucherId: v }));
+    await denied(CHU, rpc('vouchers', page));
+  } finally {
+    await n.sql('DELETE FROM public.role_binding_scopes WHERE role_binding_id=$1', [binding]);
+    await n.sql('DELETE FROM public.role_bindings WHERE id=$1', [binding]);
+  }
+});
+
+it('05/13. Phiếu ẩn lệch tiền cũng chặn khi mở rộng ngưỡng ở cả hai chiều', async () => {
+  const v = await n.voucher(1950013), t = await n.tx(1950013);
+  const hidden = await n.voucher(1955013);
+  await n.sql(`CREATE POLICY fixture_near ON public.income_expenses AS RESTRICTIVE FOR SELECT TO authenticated
+    USING (id<>'${hidden}')`);
+  try {
+    const base = await n.pair(v, t, 'suggested');
+    const opts = { delta: 5000 };
+    const m = await n.pair(v, t, 'review', opts);
+    for (const data of [m, (await n.incoming(t, opts)).match]) {
+      expect(data).toMatchObject({ version: null, candidates: [], conflicts: ['crm:review_required'] });
+    }
+    await denied(CHU, rpc('confirm', request(v, base.candidates[0], opts), randomUUID()), 'PT409');
+  } finally { await n.sql('DROP POLICY fixture_near ON public.income_expenses'); }
+});
+
+it('13. Tắt đối soát trong khi nháp chờ khóa hạn mức', async () => {
+  const x = n.preview(await n.hoaDon(2050013), 2050013);
+  const client = await n.pool.connect(), holder = await n.pool.connect();
+  try {
+    await holder.query('BEGIN');
+    await holder.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [CTY + GIU_AB]);
+    const { ketQua } = await n.guiRoiCho(client, GIU_AB, rpc('preview', x));
+    await holder.query('UPDATE app_private.bank_settings SET enabled=false,confirm_enabled=false WHERE organization_id=$1', [CTY]);
+    await holder.query('COMMIT');
+    expect(await ketQua).toMatchObject({ ma: '42501' });
+  } finally {
+    await holder.query('ROLLBACK');
+    await holder.query('UPDATE app_private.bank_settings SET enabled=true,confirm_enabled=true WHERE organization_id=$1', [CTY]);
+    client.release(); holder.release();
+  }
+});
+
+
+it('01/10. Cùng tên và còn nợ mới gợi ý, giao ngày đổi khách không mời thu', async () => {
+  const h = await n.hopDong(), sibling = await n.hopDong();
+  const invoice = await n.hoaDon(2150010, h);
+  await n.sql("UPDATE public.tenants SET full_name='TEN MAU' WHERE id=$1", [h.khach]);
+  const t = await n.tx(2150010, { payer: 'TEN MAU' });
+  const other = await n.tx(2150010, { payer: 'TEN KHAC' });
+  await n.grant(GIU_AB, 'bank_reconcile.view');
+  try {
+    const hints = () => n.incoming(t, {}, GIU_AB);
+    expect((await n.incoming(other, {}, GIU_AB)).roomHints).toEqual([]);
+    expect(await hints()).toMatchObject({ canOpen: true, roomHints: [{ contractId: h.hd, invoiceId: invoice, reason: 'crm:name_and_due' }] });
+    await n.sql(`BEGIN; SET LOCAL session_replication_role=replica;
+      UPDATE public.contracts SET room_id='${h.phong}',actual_end_date='${homNay()}',status='TERMINATED' WHERE id='${sibling.hd}'; COMMIT`);
+    expect((await hints()).canOpen).toBe(false);
+  } finally { await n.grant(GIU_AB, 'bank_reconcile.view', 'DENY'); }
+});
+
+it('06/13. Tòa chỉ có chuyển sổ nội bộ không biến sổ nhận tiền thành sổ dùng chung', async () => {
+  const transfer = await n.voucher(2250013), building = randomUUID();
+  await n.sql(`INSERT INTO public.buildings(id,organization_id,user_id,name,province,district,ward)
+    VALUES($1,$2,$3,'Tòa chuyển nội bộ','-','-','-')`, [building, CTY, CHU]);
+  await n.sql(`BEGIN; SET LOCAL session_replication_role=replica;
+    UPDATE public.income_expenses SET system_source='cashbook.transfer',building_id='${building}' WHERE id='${transfer}'; COMMIT`);
+  const x = n.preview(await n.hoaDon(2350013), 2350013);
+  await n.tx(2350013);
+  expect((await n.call('preview', x, null, GIU_AB)).match.state).toBe('suggested');
+});
+
+
+it('08. Gộp hai tin qua nửa đêm, từ chối gộp khi có hai dấu số dư khác nhau', async () => {
+  async function two(money, balance) {
+    const groups = [randomUUID(), randomUUID()];
+    const left = await n.tx(money, { group: groups[0], at: homNay(-1)+'T23:59:00+07:00', balance: balance?.[0] });
+    const right = await n.tx(money, { group: groups[1], at: homNay()+'T00:01:00+07:00', balance: balance?.[1] });
+    const x = { groupIds: groups, partitions: [[left, right]], txRevs: { [left]: 1, [right]: 1 }, reason: 'same_transaction' };
+    const v = await n.voucher(money);
+    await n.pair(v, left, 'review');
+    return { v, left, right, action: rpc('duplicates', x, randomUUID()) };
+  }
+  const a = await two(2450008);
+  expect(await n.bam(CHU, a.action)).toMatchObject({ ok: { ok: true } });
+  await n.pair(a.v, [a.left, a.right].sort()[0], 'suggested');
+  await n.pair(a.v, a.right, 'suggested', { days: 0 });
+  const b = await two(2550008, [Buffer.alloc(32, 1), Buffer.alloc(32, 2)]);
+  await denied(CHU, b.action, 'PT409');
+  await n.pair(b.v, b.right, 'review');
+});
