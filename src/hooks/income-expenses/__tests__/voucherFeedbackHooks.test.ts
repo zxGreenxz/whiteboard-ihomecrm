@@ -14,12 +14,11 @@ import { useCreateIncomeExpenseBatch, useImportIncomeExpenses } from '../batch';
 import { useMyCashbookAccessV2 } from '../financeV2Mutations';
 import { useVerifyIncomeExpense } from '../statusMutations';
 import { useThuChiHuy } from '@/hooks/thu-chi/useThuChiHuy';
-import { useAnnotateIncomeExpense } from '../annotateMutations';
+import { useThuChiSua } from '@/hooks/thu-chi/useThuChiSua';
 import { useGenerateRecurringVouchers } from '../recurring';
 import { VoucherPartialError } from '@/lib/voucherFeedback';
 import {useIncomeExpenseFormBuildings,useIncomeExpenseFormRooms} from '@/hooks/useIncomeExpenseFormScope';
 import {assignCommissionManager,useAssignCommissionManager} from '@/hooks/useCommissionManager';
-import {useReviseIncomeExpense} from '../revisions';
 type Mutation<T=unknown> = { mutationFn: (input: unknown) => Promise<T>; onSuccess: (data: unknown, input?: unknown) => unknown; onError: (error: unknown) => unknown };
 type ImportMutation=Mutation<Awaited<ReturnType<ReturnType<typeof useImportIncomeExpenses>['mutateAsync']>>>;
 type ReadResponse={data?:unknown;error:unknown};
@@ -27,9 +26,9 @@ interface VoucherQuery {select:()=>VoucherQuery;eq:()=>VoucherQuery;maybeSingle:
 const input = {type:'EXPENSE',name:'Sửa nước', shared_name:'Sửa nước',building_id:'b1',account_id:'a1',voucher_date:'2026-09-30',items:[{income_expense_type_id:'t1',quantity:1,unit_price:100,building_id:'b1',start_date:'2026-09-01',end_date:'2026-09-30'}]};
 beforeEach(() => { const values=new Map<string,string>();vi.stubGlobal("localStorage",{getItem:(k:string)=>values.get(k)??null,setItem:(k:string,v:string)=>{values.set(k,v)},removeItem:(k:string)=>{values.delete(k)}}); localStorage.setItem("ihomecrm.selectedOrganizationId","o1"); vi.clearAllMocks(); h.rpc.mockReset(); h.from.mockReset(); });
 it.each([
-  ['sửa ghi chú',useAnnotateIncomeExpense,{id:'v1',changed:true}],
   ['gán quản lý',useAssignCommissionManager,{voucher_id:'v1',moved:true}],
-  ['sửa phiếu',useReviseIncomeExpense,{id:'v1',changed:true,revision_no:2}],
+  ['sửa phiếu chưa vào sổ',useThuChiSua,{voucherId:'v1',changed:true,revisionNo:2,postingId:null,reversalPostingId:null,warnings:[]}],
+  ['sửa phiếu đã vào sổ',useThuChiSua,{voucherId:'v1',changed:true,revisionNo:2,postingId:'p2',reversalPostingId:'r1',warnings:[]}],
 ])('%s làm mới lịch sử hoa hồng sau lưu và khi chưa rõ kết quả',async(_label,hook,receipt)=>{
   const mutation=renderHook(()=>hook()).result.current as unknown as Mutation;
   await mutation.onSuccess(receipt,{silent:true});
@@ -53,8 +52,8 @@ it('báo kết quả sửa ngay khi RPC thành công dù danh sách còn tải',
   let finishRefresh!: () => void;
   const pendingRefresh = new Promise<void>(resolve => { finishRefresh = resolve; });
   h.invalidate.mockReturnValueOnce(pendingRefresh);
-  const mutation = useReviseIncomeExpense() as unknown as Mutation;
-  const done = mutation.onSuccess({changed:true, revision_no:1}, {});
+  const mutation = renderHook(()=>useThuChiSua()).result.current as unknown as Mutation;
+  const done = mutation.onSuccess({voucherId:'v1',changed:true,revisionNo:1,postingId:null,reversalPostingId:null,warnings:[]}, {});
   expect(h.success).toHaveBeenCalledWith('Đã lưu thay đổi phiếu (lần sửa 1).');
   finishRefresh();
   await done;
@@ -126,9 +125,9 @@ describe('C16–C21 — một phần, không thay đổi và kết quả kiểm'
     expect(h.error).toHaveBeenCalledOnce();expect(h.error.mock.calls[0][0]).toMatch(/Chưa xác nhận/);
     expect(h.success).not.toHaveBeenCalled();
   });
-  it('hủy lại, ghi chú không đổi và không phiếu định kỳ đều info', () => {
+  it('hủy lại, sửa mà không đổi gì và không phiếu định kỳ đều info', () => {
     (renderHook(()=>useThuChiHuy()).result.current as unknown as Mutation).onSuccess({voucherId:'v1',changed:false,pending:false,mode:null,effects:[],alsoCancelled:[]});
-    (useAnnotateIncomeExpense() as unknown as Mutation).onSuccess({id:'v1',changed:false});
+    (renderHook(()=>useThuChiSua()).result.current as unknown as Mutation).onSuccess({voucherId:'v1',changed:false,revisionNo:null,postingId:null,reversalPostingId:null,warnings:[]},{});
     (useGenerateRecurringVouchers() as unknown as Mutation).onSuccess([]);
     expect(h.info).toHaveBeenCalledTimes(3); expect(h.success).not.toHaveBeenCalled();
   });

@@ -1,5 +1,5 @@
 import {QueryRegion} from '@/components/errors/QueryRegion';
-// Lịch sử sửa phiếu chưa vào sổ / đổi hình thức thu (đợt 1 sửa phiếu, 25/09/2026).
+// Lịch sử sửa phiếu (chưa vào sổ và đã vào sổ) / đổi hình thức thu.
 //
 // Ba mảnh dùng chung cho mọi mặt Thu chi:
 //   RevisionCountBadges — dấu "Đã sửa N lần" trên bảng/danh sách
@@ -15,8 +15,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { useIncomeExpenseRevisions } from "@/hooks/income-expenses/revisions";
 import {
   diffRevisionSnapshots,
+  isVoucherEditRevision,
   revisionFieldLabel,
-  summarizePendingRevisions,
+  summarizeVoucherEdits,
   type IncomeExpenseRevision,
   type RevisionDiffRow,
 } from "@/lib/incomeExpenseRevision";
@@ -47,7 +48,7 @@ export function RevisionCountBadges({
         <Badge
           variant="secondary"
           className="shrink-0 gap-1 bg-amber-100 text-amber-800 hover:bg-amber-100"
-          title="Phiếu đã được sửa trước khi vào sổ — mở phiếu để xem đã đổi gì"
+          title="Phiếu đã được sửa. Mở phiếu để xem đã đổi gì"
         >
           <Pencil className="h-3 w-3" />
           Đã sửa {editCount} lần
@@ -74,7 +75,7 @@ export function VoucherRevisionBadges({ voucherId }: { voucherId: string }) {
   if(query.isError||query.data===undefined)return <QueryRegion label="lịch sử sửa phiếu" queries={[query]} skeleton="inline"><span /></QueryRegion>;
   return (
     <RevisionCountBadges
-      editCount={revisions.filter((r) => r.kind === "EDIT_PENDING").length}
+      editCount={revisions.filter(isVoucherEditRevision).length}
       methodChangeCount={revisions.filter((r) => r.kind === "COLLECTION_METHOD").length}
     />
   );
@@ -137,14 +138,14 @@ export function RevisionComparison({ voucherId }: { voucherId: string }) {
   const { data: revisions = [], isLoading }=query;
   if(query.isError||query.data===undefined)return <QueryRegion label="lịch sử sửa phiếu" queries={[query]} skeleton="inline"><span /></QueryRegion>;
   if (isLoading) return <Skeleton className="h-16 w-full" />;
-  const tom = summarizePendingRevisions(revisions);
+  const tom = summarizeVoucherEdits(revisions);
   if (!tom) return null;
-  const edits = revisions.filter((r) => r.kind === "EDIT_PENDING");
+  const edits = revisions.filter(isVoucherEditRevision);
   return (
     <div className="space-y-2 rounded-md border border-amber-200 bg-amber-50/60 p-3">
       <div className="flex items-center gap-2 text-sm font-medium text-amber-900">
         <History className="h-4 w-4" />
-        Phiếu đã được sửa {tom.count} lần trước khi vào sổ
+        Phiếu đã được sửa {tom.count} lần
       </div>
       <DiffTable rows={tom.diff} beforeTitle="Lúc lập" afterTitle="Hiện tại" />
       <ul className="space-y-1.5">

@@ -229,7 +229,7 @@ describe('chi một phiếu', () => {
     }];
     H.nut = { [PHIEU]: nut(PHIEU, { hasImage: true }) };
     render(<Khung />);
-    expect(screen.getByText('Phiếu đã được sửa 1 lần trước khi vào sổ')).toBeTruthy();
+    expect(screen.getByText('Phiếu đã được sửa 1 lần')).toBeTruthy();
     expect(screen.getByText('Lý do: Thợ báo giá lại')).toBeTruthy();
     const hop = screen.getByRole('dialog').textContent ?? '';
     expect(hop).toContain('Trần Bình');

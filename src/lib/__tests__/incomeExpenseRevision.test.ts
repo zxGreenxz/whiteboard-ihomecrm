@@ -13,13 +13,14 @@ import {
   requiresRevisionReason,
   revisionErrorMessage,
   revisionItemsChanged,
-  summarizePendingRevisions,
+  summarizeVoucherEdits,
   voucherEditAction,
   type IncomeExpenseRevision,
   type RevisableValues,
   type RevisionFormValues,
   type VoucherSnapshot,
 } from "@/lib/incomeExpenseRevision";
+import { FinancialWorkflowError } from "@/lib/financialWorkflowError";
 
 const truoc: VoucherSnapshot = {
   type: "EXPENSE",
@@ -111,11 +112,11 @@ describe("đổi Thu ↔ Chi: mã phiếu mới", () => {
   });
 });
 
-describe("summarizePendingRevisions", () => {
+describe("summarizeVoucherEdits", () => {
   it("so ảnh TRƯỚC lần sửa đầu với ảnh SAU lần sửa cuối, bỏ qua đổi hình thức thu", () => {
     const b = { ...truoc, name: "B" };
     const c = { ...truoc, name: "C" };
-    const tom = summarizePendingRevisions([
+    const tom = summarizeVoucherEdits([
       rev(2, "EDIT_PENDING", b, c),
       rev(3, "COLLECTION_METHOD", { payment_method: "TK" }, { payment_method: "TM" }),
       rev(1, "EDIT_PENDING", truoc, b),
@@ -127,7 +128,19 @@ describe("summarizePendingRevisions", () => {
   });
 
   it("chưa sửa lần nào ⇒ null", () => {
-    expect(summarizePendingRevisions([])).toBeNull();
+    expect(summarizeVoucherEdits([])).toBeNull();
+  });
+
+  it("tính cả lần sửa sau khi vào sổ; ngày chi chỉ so khi cả hai ảnh chụp đều có", () => {
+    const luc: VoucherSnapshot = { ...truoc, posted_on: "2026-09-23" };
+    const sau: VoucherSnapshot = { ...luc, posted_on: "2026-09-25", account: { id: "a2", name: "Sổ hai" } };
+    const tom = summarizeVoucherEdits([rev(1, "EDIT_PENDING", truoc, truoc), rev(2, "EDIT_POSTED", luc, sau)]);
+    expect(tom?.count).toBe(2);
+    expect(tom?.diff.map((r) => r.field)).toEqual(["account_id"]);
+    expect(diffRevisionSnapshots(luc, sau, "EDIT_POSTED")).toEqual([
+      { field: "posted_on", label: "Ngày chi/thu", before: ["23/09/2026"], after: ["25/09/2026"] },
+      expect.objectContaining({ field: "account_id", after: ["Sổ hai"] }),
+    ]);
   });
 });
 
@@ -291,6 +304,9 @@ describe("dịch lỗi", () => {
     expect(isStaleVersionError({ code: "40001", message: "x" })).toBe(true);
     expect(isStaleVersionError({ code: "55000", message: "approve_income_expense_v2: approval_version mismatch (expected 1, found 2)" })).toBe(true);
     expect(isStaleVersionError({ code: "22023", message: "x" })).toBe(false);
+    const boc = (code: string) => new FinancialWorkflowError("Phiếu vừa có người đổi.", "failure", [], { code, message: "x" });
+    expect(isStaleVersionError(boc("PT409"))).toBe(true);
+    expect(isStaleVersionError(boc("55000"))).toBe(false);
     expect(revisionErrorMessage({ code: "40001" })).toBe("Phiếu vừa được người khác sửa — tải lại để xem thay đổi.");
   });
   it("giữ câu tiếng Việt của máy chủ, bỏ tiền tố máy đọc", () => {

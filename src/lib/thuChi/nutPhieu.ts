@@ -26,13 +26,20 @@ export function cacNutTien(nut: ThuChiNut | undefined): CacNutTien {
   };
 }
 
-/** Câu «vì sao chưa bấm được» in dưới hàng nút: điện thoại không có chữ nổi khi rê chuột. Lý do trùng nhau chỉ nói một lần. */
-export function cauChuaBamDuoc({ chi, hoanTac, huy }: CacNutTien, laThu: boolean): string[] {
-  const theoLyDo = new Map<string, string[]>();
-  for (const [viec, nut] of [[laThu ? 'thu' : 'chi', chi], ['hoàn tác', hoanTac], ['huỷ', huy]] as const) {
-    if (nut.lyDo) theoLyDo.set(nut.lyDo, [...(theoLyDo.get(nut.lyDo) ?? []), viec]);
+/**
+ * Câu «vì sao chưa bấm được» in dưới hàng nút: điện thoại không có chữ nổi khi rê chuột. Lý do trùng nhau chỉ nói một lần;
+ * Sửa phiếu đã vào sổ mượn câu của Hoàn tác, chỉ khác động từ, nên cũng tính là trùng.
+ */
+export function cauChuaBamDuoc({ chi, hoanTac, huy }: CacNutTien, laThu: boolean, lyDoSua: string | null = null): string[] {
+  const theoLyDo = new Map<string, { lyDo: string; viec: string[] }>();
+  for (const [viec, lyDo] of [[laThu ? 'thu' : 'chi', chi.lyDo], ['hoàn tác', hoanTac.lyDo], ['sửa', lyDoSua], ['huỷ', huy.lyDo]] as const) {
+    if (!lyDo) continue;
+    const khoa = lyDo.replace(/hoàn tác/g, 'sửa');
+    const nhom = theoLyDo.get(khoa) ?? { lyDo, viec: [] };
+    nhom.viec.push(viec);
+    theoLyDo.set(khoa, nhom);
   }
-  return [...theoLyDo].map(([lyDo, viec]) => `Chưa ${viec.join(', ')} được: ${lyDo}`);
+  return [...theoLyDo.values()].map(({ lyDo, viec }) => `Chưa ${viec.join(', ')} được: ${lyDo}`);
 }
 
 /** Phiếu tick chọn được để Chi nhiều phiếu một lần. */

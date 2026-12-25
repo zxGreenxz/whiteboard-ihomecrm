@@ -1,5 +1,5 @@
 // Hợp đồng giữa web và máy chủ của MỘT ĐƯỜNG THU CHI (25/12/2026): mỗi thao tác tiền trên phiếu có đúng một hàm máy
-// chủ, mọi màn gọi chung. Tệp này giữ kiểu dữ liệu của sáu hàm `thu_chi_*_v1`, phép đọc kết quả có kiểm hình dạng, và chữ
+// chủ, mọi màn gọi chung. Tệp này giữ kiểu dữ liệu của bảy hàm `thu_chi_*_v1`, phép đọc kết quả có kiểm hình dạng, và chữ
 // trạng thái phiếu. Thuần dữ liệu: không gọi mạng, không React.
 //
 // ĐỌC KẾT QUẢ. Chặt với những ô trả lời «đúng phiếu chưa, xong chưa» (mã phiếu, trạng thái, `changed`, `allowed`): thiếu
@@ -65,7 +65,7 @@ export function nhanTrangThai(
   return quaLuong ? 'Trả qua lương' : chuTrangThai(state);
 }
 
-// ── Đầu vào của sáu hàm (chưa gồm mã yêu cầu: hook tự gắn) ───────────────────────────────────────────────────────────
+// ── Đầu vào của các hàm (chưa gồm mã yêu cầu: hook tự gắn) ───────────────────────────────────────────────────────────
 
 /** Lý do hoàn tác và huỷ phải đủ dài để còn đối soát về sau; máy chủ từ chối dưới 8 ký tự. */
 export const LY_DO_TOI_THIEU = 8;
@@ -103,6 +103,28 @@ export interface ThuChiHoanTacInput {
 export interface ThuChiHuyInput {
   voucherId: string;
   reason: string;
+  expectedApprovalVersion?: number | null;
+  expectedPostingVersion?: number | null;
+}
+/** Một dòng hạng mục gửi lên máy chủ. Kỳ trống là null. */
+export interface ThuChiHangMuc {
+  income_expense_type_id: string;
+  description?: string | null;
+  quantity: number;
+  unit_price: number;
+  start_date?: string | null;
+  end_date?: string | null;
+}
+/** Sửa phiếu ở mọi trạng thái. Hai phiên bản là của phiếu lúc MỞ biểu mẫu; chỉ thêm ảnh (`attachmentUrls`) thì không cần. */
+export interface ThuChiSuaInput {
+  voucherId: string;
+  /** Chỉ những ô đã đổi. Phiếu đã vào sổ: `account_id` là sổ quỹ, `voucher_date` là ngày chi hoặc ngày thu. */
+  patch?: Record<string, unknown>;
+  /** Cả danh sách hạng mục sau khi sửa; null hoặc bỏ trống là không đổi. */
+  items?: readonly ThuChiHangMuc[] | null;
+  /** Ảnh thêm vào phiếu. */
+  attachmentUrls?: readonly string[];
+  reason?: string | null;
   expectedApprovalVersion?: number | null;
   expectedPostingVersion?: number | null;
 }
@@ -166,13 +188,42 @@ export interface ThuChiHuyResult {
   effects: string[];
   alsoCancelled: { voucherId: string; code: string | null }[];
 }
+export interface ThuChiSuaResult {
+  voucherId: string;
+  /** false: nội dung gửi lên giống hệt phiếu đang có, không ghi gì. */
+  changed: boolean;
+  /** Lần sửa thứ mấy của phiếu. */
+  revisionNo: number | null;
+  /** Bút toán đang sống của phiếu sau khi sửa; trống là phiếu chưa vào sổ. */
+  postingId: string | null;
+  /** Bút toán ngược của lần chi cũ; có là sổ quỹ vừa đổi. */
+  reversalPostingId: string | null;
+  approvalVersion: number | null;
+  postingVersion: number | null;
+  warnings: ThuChiCanhBao[];
+}
 export interface ThuChiTraLuongResult {
   voucherId: string;
   postingId: string | null;
   rentOffset: number | null;
 }
 
-/** Câu trả lời của máy chủ cho một phiếu: trạng thái, ba nút, cảnh báo. Cảnh báo không bao giờ chặn nút. */
+/** Nhóm ô của biểu mẫu sửa phiếu đã vào sổ: số tiền, sổ quỹ, ngày, hạng mục, toà phòng, tên và người nhận, ảnh. */
+export const NHOM_SUA = ['amount', 'cashbook', 'date', 'items', 'place', 'content', 'images'] as const;
+export type NhomSua = (typeof NHOM_SUA)[number];
+export interface ThuChiNutSua {
+  allowed: boolean;
+  reason: string | null;
+  /** Nhóm ô đang khoá và vì sao. Nhóm vắng mặt là sửa được. */
+  locked: Partial<Record<NhomSua, string>>;
+  /** Sửa gì cũng phải ghi lý do (hoa hồng). */
+  needReason: boolean;
+  /** Ngày và sổ đang nằm trong sổ quỹ. Phiếu chưa vào sổ thì trống. */
+  postedOn: string | null;
+  cashbookId: string | null;
+}
+
+/** Câu trả lời của máy chủ cho một phiếu: trạng thái, các nút, cảnh báo. Cảnh báo không bao giờ chặn nút. */
 export interface ThuChiNut {
   voucherId: string;
   state: TrangThaiPhieu;
@@ -184,6 +235,8 @@ export interface ThuChiNut {
   /** `effects`: câu máy chủ dặn thêm khi hoàn tác, hiện nguyên văn như của Huỷ. Vắng là không có gì để dặn. */
   undo: { allowed: boolean; reason: string | null; effects?: string[] };
   cancel: { allowed: boolean; reason: string | null; mode: ThuChiCheDoHuy | null; effects: string[] };
+  /** Nút Sửa. Vắng là máy chủ chưa có cửa sửa phiếu đã chi. */
+  edit?: ThuChiNutSua;
   warnings: ThuChiCanhBao[];
 }
 
@@ -256,11 +309,36 @@ export function docKetQuaHuy(value: unknown, voucherId: string): ThuChiHuyResult
   };
 }
 
+export function docKetQuaSua(value: unknown, voucherId: string): ThuChiSuaResult {
+  const row = dong(value);
+  if (row.voucherId !== voucherId || typeof row.changed !== 'boolean') throw new TypeError('Chưa xác nhận được kết quả sửa của đúng phiếu.');
+  return {
+    voucherId, changed: row.changed, revisionNo: so(row.revisionNo), postingId: chu(row.postingId), reversalPostingId: chu(row.reversalPostingId),
+    approvalVersion: so(row.approvalVersion), postingVersion: so(row.postingVersion), warnings: cacCanhBao(row.warnings),
+  };
+}
+
 export function docKetQuaTraLuong(value: unknown): ThuChiTraLuongResult {
   const row = dong(value);
   const voucherId = chu(row.voucherId);
   if (!voucherId) throw new TypeError('Chưa xác nhận được phiếu lương vừa lập.');
   return { voucherId, postingId: chu(row.postingId), rentOffset: so(row.rentOffset) };
+}
+
+/** Câu khoá trống cũng là khoá: ô đó máy chủ sẽ từ chối. */
+function docNutSua(value: unknown): Pick<ThuChiNut, 'edit'> {
+  const row = dong(value), locked = dong(row.locked);
+  if (typeof row.allowed !== 'boolean') return {};
+  return {
+    edit: {
+      allowed: row.allowed,
+      reason: chu(row.reason),
+      locked: Object.fromEntries(NHOM_SUA.filter(nhom => nhom in locked).map(nhom => [nhom, chu(locked[nhom]) ?? 'Không sửa được ở đây.'])),
+      needReason: row.needReason === true,
+      postedOn: chu(row.postedOn),
+      cashbookId: chu(row.cashbookId),
+    },
+  };
 }
 
 function docNut(row: Record<string, unknown>): ThuChiNut {
@@ -279,6 +357,7 @@ function docNut(row: Record<string, unknown>): ThuChiNut {
     pay: { allowed: pay.allowed, reason: chu(pay.reason), lockedCashbookId: chu(pay.lockedCashbookId), hasImage: pay.hasImage === true },
     undo: { allowed: undo.allowed, reason: chu(undo.reason), effects: cacCau(undo.effects) },
     cancel: { allowed: cancel.allowed, reason: chu(cancel.reason), mode: cheDoHuy(cancel.mode), effects: cacCau(cancel.effects) },
+    ...docNutSua(row.edit),
     warnings: cacCanhBao(row.warnings),
   };
 }

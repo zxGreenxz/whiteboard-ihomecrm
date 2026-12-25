@@ -13,10 +13,7 @@ vi.mock('@/lib/permissionPages', () => ({ canUse: (_p: unknown, _page: string, a
 vi.mock('@/hooks/income-expenses/supplements', () => ({
   useAppendIncomeExpenseSupplement: () => ({ mutateAsync: H.supplement, isPending: false }),
 }));
-vi.mock('@/hooks/income-expenses/revisions', () => ({
-  reviseIncomeExpense: H.revise,
-  VOUCHER_QUERY_KEYS: [['income-expenses']],
-}));
+vi.mock('@/hooks/thu-chi/useThuChiSua', () => ({ useThuChiSua: () => ({ mutateAsync: H.revise, isPending: false }) }));
 
 const row = (patch: Partial<SettlementRow> = {}): SettlementRow => ({
   key: 'v', voucherId: 'v', organizationId: 'org', status: 'unpaid', approvalStatus: 'UNAPPROVED',
@@ -31,7 +28,7 @@ const run = (rows: SettlementRow[]) => {
 beforeEach(() => {
   H.quyen = new Set(['edit']); H.perms = {};
   H.supplement.mockReset().mockResolvedValue({});
-  H.revise.mockReset().mockResolvedValue({ id: 'v', changed: true, approval_version: 4, changed_fields: [] });
+  H.revise.mockReset().mockResolvedValue({ voucherId: 'v', changed: true });
 });
 
 describe('việc làm được trên một dòng', () => {
@@ -55,7 +52,7 @@ describe('việc làm được trên một dòng', () => {
 });
 
 describe('sửa người nhận', () => {
-  it('đi cửa sửa phiếu có lưu vết, patch thưa + phiên bản đang xem', async () => {
+  it('đi cửa Sửa chung có lưu vết, patch thưa + phiên bản đang xem', async () => {
     const { result } = run([row()]);
     await result.current.editRecipient({ voucherId: 'v', payerName: 'Anh Tư' });
     expect(H.revise).toHaveBeenCalledWith({

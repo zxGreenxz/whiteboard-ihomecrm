@@ -33,7 +33,8 @@ vi.mock('@/hooks/income-expenses/formCreatePending', () => ({
 vi.mock('@/hooks/income-expenses/detailRead', () => ({
   useIncomeExpenseDetail: () => ({ data: h.detail, isFetching: false, isError: false, isSuccess: true, isFetchedAfterMount: true, refetch: vi.fn() }),
 }));
-vi.mock('@/hooks/income-expenses/revisions', () => ({ useReviseIncomeExpense: () => ({ mutateAsync: vi.fn(), isPending: false }) }));
+vi.mock('@/hooks/thu-chi/useThuChiSua', () => ({ useThuChiSua: () => ({ mutateAsync: vi.fn(), isPending: false }) }));
+vi.mock('@/hooks/thu-chi/useThuChiNut', () => ({ useThuChiNut: () => ({ data: {}, isFetching: false, refetch: vi.fn() }) }));
 vi.mock('@/hooks/income-expenses/forfeitKqkd', () => ({ useSetForfeitVoucherKqkd: () => ({ mutateAsync: vi.fn(), isPending: false }) }));
 vi.mock('@/hooks/income-expenses/financeV2Mutations', () => ({ useMyCashbookAccessV2: () => ({ data: h.vai }) }));
 vi.mock('@/hooks/useDepositIncomeHold', () => ({ useDepositIncomeHold: () => ({ data: null, isError: false, isLoading: false, refetch: vi.fn() }) }));

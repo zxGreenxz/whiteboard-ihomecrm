@@ -1,13 +1,15 @@
 // Luật hiện các nút KHÔNG đụng tiền của một phiếu thu chi: Sửa, Bổ sung, Khôi phục, Bản sao, Đã kiểm, Dừng lặp. Dùng chung cho
-// dòng danh sách và hai hộp chi tiết, để một phiếu ở đâu cũng có cùng bộ nút. Chi, Hoàn tác, Huỷ do máy chủ trả lời từng
-// phiếu (`thu_chi_thao_tac_v1`, xem src/lib/thuChi/nutPhieu.ts), không suy ở đây.
+// dòng danh sách và hai hộp chi tiết, để một phiếu ở đâu cũng có cùng bộ nút. Chi, Hoàn tác, Huỷ và Sửa phiếu đã vào sổ do
+// máy chủ trả lời từng phiếu (`thu_chi_thao_tac_v1`, xem src/lib/thuChi/nutPhieu.ts và suaPhieu.ts), không suy ở đây.
 //
-// Chỉ là lớp hiển thị, máy chủ luôn là chốt cuối. Phiếu lập theo sổ tổng lợi nhuận không sửa, không khôi phục, không tạo bản
-// sao được: muốn đổi thì huỷ rồi lập lại ở trang chia lợi nhuận.
+// Chỉ là lớp hiển thị, máy chủ luôn là chốt cuối. Phiếu lập theo sổ tổng lợi nhuận chưa vào sổ thì không sửa, đã huỷ thì
+// không khôi phục, không tạo bản sao được: muốn đổi thì huỷ rồi lập lại ở trang chia lợi nhuận.
 import type { IncomeExpenseWithRelations } from "@/hooks/income-expenses/types";
 import { voucherEditAction } from "@/lib/incomeExpenseRevision";
 import { canUse, type PermsLike } from "@/lib/permissionCheck";
 import { isProfitLedgerVoucher } from "@/lib/profitLedger/vouchers";
+import type { ThuChiNut } from "@/lib/thuChi/hopDong";
+import { nutSuaDaVaoSo } from "@/lib/thuChi/suaPhieu";
 import { canShowAnnotateAction } from "@/lib/voucherAnnotate";
 
 /** Phiếu không gắn toà: chỉ quyền cấp công ty mới tính. */
@@ -23,7 +25,8 @@ export interface VoucherActionViewer {
 }
 
 export interface VoucherActionAvailability {
-  edit: { show: boolean; title: string };
+  /** `disabled`: nút mờ, `title` là lý do của máy chủ. */
+  edit: { show: boolean; title: string; disabled?: boolean };
   annotate: boolean;
   restore: boolean;
   copy: boolean;
@@ -61,13 +64,15 @@ const khoiPhucDuoc = (v: ActionVoucher): boolean =>
   v.cancellation_kind !== "CANCELLED_AFTER_POSTING" && !v.salary_staff_id && !v.handover_transfer_id
   && !v.system_source?.startsWith("profit.") && v.system_source !== "reservation.refund";
 
-export function voucherActionAvailability(v: ActionVoucher, viewer: VoucherActionViewer): VoucherActionAvailability {
+export function voucherActionAvailability(v: ActionVoucher, viewer: VoucherActionViewer, nut?: ThuChiNut): VoucherActionAvailability {
   const isCancelled = v.approval_status === "CANCELLED";
   const theoSoTong = isProfitLedgerVoucher(v.system_source);
   const canEdit = canUse(viewer.perms, "income_expenses", "edit", v.building_id ?? NO_BUILDING);
-  const edit = voucherEditAction(v, { isAdmin: viewer.isAdmin, isCompanyOwner: viewer.isCompanyOwner });
+  const chuaVaoSo = theoSoTong || isReservationLeg(v)
+    ? { show: false, title: "" }
+    : voucherEditAction(v, { isAdmin: viewer.isAdmin, isCompanyOwner: viewer.isCompanyOwner });
   return {
-    edit: theoSoTong || isReservationLeg(v) ? { show: false, title: "" } : edit,
+    edit: chuaVaoSo.show ? chuaVaoSo : nutSuaDaVaoSo(nut),
     annotate: canShowAnnotateAction({
       hasHandler: true,
       isUnapproved: v.approval_status === "UNAPPROVED",

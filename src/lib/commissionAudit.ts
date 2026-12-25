@@ -25,7 +25,7 @@ export type CommissionIntervention = z.infer<typeof commissionInterventionSchema
 
 export const COMMISSION_STAGE_LABELS: Record<string, string> = {
   CREATE: 'Lập phiếu hoa hồng', PREPARE: 'Xác nhận yêu cầu tạo hoa hồng',
-  CREATE_OVERRIDE: 'Lập phiếu khác cấu hình', EDIT_PENDING: 'Sửa phiếu chưa chi',
+  CREATE_OVERRIDE: 'Lập phiếu khác cấu hình', EDIT_PENDING: 'Sửa phiếu chưa chi', EDIT_PAID: 'Sửa phiếu đã chi',
   ASSIGN_MANAGER: 'Gán hoặc đổi quản lý nhận hoa hồng', ANNOTATE: 'Bổ sung hoặc sửa ghi chú, chứng từ',
   APPROVE: 'Ghi nhận phiếu', UNAPPROVE: 'Đưa phiếu về Chưa chi', CANCEL: 'Hủy phiếu', RESTORE: 'Khôi phục phiếu',
   BUILDING_CONFIG: 'Đổi cấu hình hoa hồng tòa nhà', CONTRACT_BASIS: 'Đổi căn cứ tính hoa hồng trên hợp đồng',
