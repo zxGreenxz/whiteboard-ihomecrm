@@ -50,6 +50,7 @@ const sections = [
 
 const statuses: Record<string, string> = {
   DRAFT: "Nháp", ACTIVE: "Hiệu lực", TRANSFERRED: "Đã nhượng", TERMINATED: "Đã thanh lý",
+  EXTENDED: "Đã gia hạn", PENDING_APPROVAL: "Chờ duyệt",
   EXPIRED: "Hết hạn", APPROVED: "Đã duyệt", PAID: "Đã thanh toán", PARTIAL_PAID: "Đã thu một phần",
   OVERDUE: "Quá hạn", CANCELLED: "Đã huỷ",
 };

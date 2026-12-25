@@ -44,7 +44,7 @@
     },
     {
       "path": "src/components/rooms/RoomListFilters.tsx",
-      "sha256": "48b47b9cc846b3b3c48e338fcb12a1f8661e97c265cd275039d96277bd950548"
+      "sha256": "20df6d50d3ca65dd409955b4055bb929829c0a6eacac5c636d53015799d65f49"
     },
     {
       "path": "src/components/ui/searchable-select.tsx",
@@ -19738,7 +19738,7 @@
             "id": "rooms.list.room.search",
             "source": {
               "path": "src/components/rooms/RoomListFilters.tsx",
-              "line": 63
+              "line": 68
             },
             "element": "Input"
           },
@@ -19808,7 +19808,7 @@
             "id": "rooms.list.room.status-filter",
             "source": {
               "path": "src/components/rooms/RoomListFilters.tsx",
-              "line": 94
+              "line": 99
             },
             "element": "SearchableSelect"
           }

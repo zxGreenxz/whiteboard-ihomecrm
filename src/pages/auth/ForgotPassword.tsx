@@ -1,12 +1,12 @@
 import { focusFirstError } from '@/lib/asyncFormErrors';
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
 import { useForgotPassword } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
-import { Building2, ArrowLeft, Mail } from 'lucide-react';
+import { Building2, Mail } from 'lucide-react';
+import { BackToLoginLink } from './BackToLoginLink';
 
 const ForgotPassword = () => {
   const [email, setEmail] = useState('');
@@ -84,12 +84,7 @@ const ForgotPassword = () => {
             >
               Gửi lại email
             </Button>
-            <Link to="/login" className="w-full">
-              <Button variant="ghost" className="w-full">
-                <ArrowLeft className="h-4 w-4 mr-2" />
-                Quay lại đăng nhập
-              </Button>
-            </Link>
+            <BackToLoginLink />
           </CardFooter>
         </Card>
       </div>
@@ -146,12 +141,7 @@ const ForgotPassword = () => {
               {forgotPasswordMutation.isPending ? 'Đang gửi...' : 'Gửi link đặt lại'}
             </Button>
 
-            <Link to="/login" className="w-full">
-              <Button variant="ghost" className="w-full">
-                <ArrowLeft className="h-4 w-4 mr-2" />
-                Quay lại đăng nhập
-              </Button>
-            </Link>
+            <BackToLoginLink />
           </CardFooter>
         </form>
       </Card>

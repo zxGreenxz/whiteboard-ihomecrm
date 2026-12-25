@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback, Suspense } from 'react';
+import { useState, useMemo, useEffect, useCallback, useRef, Suspense } from 'react';
 import { lazyPhonePage } from '@/lib/lazyWithRetry';
 import { useSearchParams } from 'react-router-dom';
 import { usePhoneViewport } from '@/hooks/use-mobile';
@@ -33,6 +33,7 @@ function RoomsDesktop() {
 
   // Pre-filter from URL query param
   const preselectedBuildingId = searchParams.get('building_id') || '';
+  const searchInput = useRef<HTMLInputElement>(null);
 
   // State — bộ lọc giữ qua F5 (sessionStorage); ?building_id trên URL vẫn
   // THẮNG giá trị khôi phục nhờ effect sync bên dưới.
@@ -49,10 +50,11 @@ function RoomsDesktop() {
   const [selectedRoom, setSelectedRoom] = useState<RoomWithRelations | null>(null);
   const [viewMode, setViewMode] = useState<'list' | 'grid'>('list');
 
-  // Sync building filter with URL param on mount
+  // Chỉ đồng bộ khi vào trang hoặc đổi URL. Tải lại cùng tòa vẫn giữ tầng.
   useEffect(() => {
-    if (preselectedBuildingId) {
+    if (preselectedBuildingId && (buildingIds.length !== 1 || buildingIds[0] !== preselectedBuildingId)) {
       setBuildingIds([preselectedBuildingId]);
+      setFloorFilter('all');
     }
   }, [preselectedBuildingId]);
 
@@ -200,6 +202,7 @@ function RoomsDesktop() {
         <RoomTurnoverQueue buildingIds={buildingIds} />
         {/* Filters */}
         <RoomListFilters
+          searchRef={searchInput}
           searchTerm={searchTerm}
           onSearchChange={setSearchTerm}
           buildingIds={buildingIds}
@@ -240,7 +243,7 @@ function RoomsDesktop() {
             </Button>
           </div>
           <div className="flex items-center gap-1">
-            <Button variant="ghost" size="icon" className="h-8 w-8" title="Tìm kiếm">
+            <Button variant="ghost" size="icon" className="h-8 w-8" title="Tìm kiếm" onClick={() => searchInput.current?.focus()}>
               <Search className="h-4 w-4" />
             </Button>
             <Button
