@@ -556,12 +556,12 @@
     {
       "id": "pnl-pending",
       "kind": "mirrored",
-      "description": "Phần thu/chi CHỜ DUYỆT của lãi lỗ: BC Doanh Thu Chi Phí cộng ALL_ACTIVE; Hermes chép cách phân bổ fa_accrual_allocations (dồn tích) và fa_monthly_pnl (tiền mặt), chỉ đổi approval_status. Từ 23/12/2026 web lọc trạng thái trong profit_report_month_rows_v1 (cùng luật ALL_ACTIVE = APPROVED + UNAPPROVED), không đổi con số.",
+      "description": "Phần thu/chi CHỜ DUYỆT của lãi lỗ: BC Doanh Thu Chi Phí cộng ALL_ACTIVE; Hermes chép cách phân bổ fa_accrual_allocations (dồn tích) và fa_monthly_pnl (tiền mặt), chỉ đổi approval_status. Từ 23/12/2026 web lọc trạng thái trong profit_report_month_rows_v1 (cùng luật ALL_ACTIVE = APPROVED + UNAPPROVED), không đổi con số. Từ kỳ 12/2026 phiếu chi Chưa chi đã nằm trong lợi nhuận nên không còn ở phần chờ: web đọc cột counted_in_profit của profit_report_month_rows_v1, Hermes bỏ các phiếu đó trong hermes_pnl_pending_v1.",
       "web": [
         {
           "path": "src/hooks/useAccrualReport.ts",
           "region": "pnl-pending",
-          "sha256": "45a9128981e4558abdafea128191059c07e957ffb88dda5facc81eb6a845af79"
+          "sha256": "4cfce534d6bda7f2cb7819304e8a0d2d5ce46b42ddc6d8aa938d91485a58615e"
         }
       ],
       "sql": [

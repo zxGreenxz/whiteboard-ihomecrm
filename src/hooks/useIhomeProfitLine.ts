@@ -15,7 +15,7 @@ export interface IhomeProfitLineOptions {
   enabled: boolean;
   /** Trang đang xem đúng cơ sở của phần chủ nhà: phân bổ theo kỳ + chỉ khoản tính KQKD. */
   sameBasis: boolean;
-  /** Toà có phiếu CHỜ DUYỆT nằm trong tổng đang xem. */
+  /** Toà có phiếu chờ thu / chưa chi nằm trong tổng đang xem. */
   pendingBuildingIds: ReadonlySet<string>;
 }
 

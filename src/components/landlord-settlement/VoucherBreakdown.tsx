@@ -2,7 +2,7 @@
 // nhà và quản lý đối chiếu được với sổ của mình. Mọi dòng server trả về đều thuộc ít
 // nhất một tab — kể cả dòng không tính (nội bộ, tắt KQKD) — để không khoản nào biến mất.
 // Giao diện v3: bốn nhóm thu/chi hiện ở thẻ Khoản thu / Khoản chi (tab Thu chi); các nhóm còn lại
-// (thanh lý, cọc, chờ duyệt, không tính) hiện ở khối "Khoản khác" bằng chính thành phần này (`only`).
+// (thanh lý, cọc, chờ thu / chưa chi, không tính) hiện ở khối "Khoản khác" bằng chính thành phần này (`only`).
 import { useMemo, useState } from 'react';
 import { formatVND } from '@/lib/utils';
 import {
@@ -35,8 +35,8 @@ const GROUPS: { key: GroupKey; label: string; match: (v: SettlementVoucher, hold
   // Lát cắt khác của cùng các dòng trên + dòng cọc: mọi phiếu do thanh lý hợp đồng sinh ra.
   { key: 'termination', label: 'Thanh lý', match: (v) => v.source !== null },
   { key: 'deposit', label: 'Cọc & trả thừa', match: (v) => v.group === 'DEPOSIT' },
-  // Đúng tập server đếm ở "phiếu chờ duyệt" (chặn chốt).
-  { key: 'pending', label: 'Chờ duyệt', match: (v, holder) => v.status === 'UNAPPROVED'
+  // Đúng tập server đếm ở `pending` (chặn chốt).
+  { key: 'pending', label: 'Chờ thu / chưa chi', match: (v, holder) => v.status === 'UNAPPROVED'
     && (v.group === 'PNL' || (v.group === 'DEPOSIT' && v.side === countedDepositSide(holder))) },
   { key: 'excluded', label: 'Không tính', match: (v) => v.group === 'EXCLUDED' },
 ];
@@ -59,7 +59,7 @@ export function VoucherBreakdown({
   periodMonth: string;
   /** Chỉ hiện các nhóm này (mặc định: mọi nhóm). */
   only?: readonly GroupKey[];
-  /** Người giữ cọc của tháng — quyết định cọc chờ duyệt ở sổ nào thuộc nhóm "Chờ duyệt". */
+  /** Người giữ cọc của tháng — quyết định cọc chờ thu / chưa chi ở sổ nào thuộc nhóm "Chờ thu / chưa chi". */
   depositHolder?: DepositHolder;
   title?: string;
 }) {

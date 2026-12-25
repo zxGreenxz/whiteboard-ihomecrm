@@ -45,6 +45,7 @@ const row = (p: Partial<ProfitCheckRow> & { buildingId: string | null }): Profit
   expense: p.expense ?? 0,
   countsInBusinessResult: p.countsInBusinessResult ?? true,
   approvalStatus: p.approvalStatus ?? 'APPROVED',
+  countedInProfit: p.countedInProfit ?? (p.approvalStatus ?? 'APPROVED') === 'APPROVED',
   ...p,
 });
 
@@ -233,7 +234,7 @@ describe('computeFixedFeeChecks — quét MỌI toà', () => {
   });
 });
 
-describe('findStalePendingVouchers — phiếu chờ duyệt quá 30 ngày', () => {
+describe('findStalePendingVouchers — phiếu chưa vào lợi nhuận quá 30 ngày', () => {
   const today = '2026-10-22';
   it('daysBetween theo lịch, sai dạng trả null', () => {
     expect(daysBetween('2026-09-22', today)).toBe(30);
@@ -241,7 +242,7 @@ describe('findStalePendingVouchers — phiếu chờ duyệt quá 30 ngày', () 
     expect(daysBetween('', today)).toBeNull();
     expect(daysBetween('2026-09-22', null)).toBeNull();
   });
-  it('chỉ phiếu CHỜ DUYỆT có ngày phiếu cũ hơn 30 ngày; gộp theo phiếu; cũ nhất trước', () => {
+  it('chỉ phiếu chưa tính lợi nhuận có ngày phiếu cũ hơn 30 ngày; gộp theo phiếu; cũ nhất trước', () => {
     const rows = [
       row({ buildingId: 'A', voucherId: 'p1', voucherDate: '2026-09-21', expense: 1_000_000, approvalStatus: 'UNAPPROVED' }),
       row({ buildingId: 'A', voucherId: 'p1', voucherDate: '2026-09-21', expense: 500_000, approvalStatus: 'UNAPPROVED' }),
@@ -254,6 +255,17 @@ describe('findStalePendingVouchers — phiếu chờ duyệt quá 30 ngày', () 
     expect(res.vouchers.map((v) => [v.voucherId, v.ageDays])).toEqual([['p0', 82], ['p1', 31]]);
     expect(res).toMatchObject({ thresholdDays: 30, count: 2, income: 2_000_000, expense: 1_500_000 });
     expect(findStalePendingVouchers(rows, today, 90).count).toBe(0);
+  });
+  it('phiếu chi Chưa chi để lâu: kỳ T11 còn báo, kỳ T12 đã tính lợi nhuận nên không báo; phiếu thu chờ thu vẫn báo', () => {
+    const cu = { buildingId: 'A', voucherDate: '2026-12-01', approvalStatus: 'UNAPPROVED' as const };
+    const rows = [
+      row({ ...cu, voucherId: 'chi-t11', voucherDate: '2026-11-30', expense: 1_000_000 }),
+      row({ ...cu, voucherId: 'chi-t12', expense: 2_000_000, countedInProfit: true }),
+      row({ ...cu, voucherId: 'thu-t12', income: 3_000_000 }),
+    ];
+    const res = findStalePendingVouchers(rows, '2027-01-20');
+    expect(res.vouchers.map((v) => v.voucherId)).toEqual(['chi-t11', 'thu-t12']);
+    expect(res).toMatchObject({ count: 2, income: 3_000_000, expense: 1_000_000 });
   });
 });
 

@@ -53,7 +53,7 @@ describe("ProfitCoverageCard (desktop)", () => {
   it("ma trận tháng × toà mang đúng trạng thái và các dòng đối chiếu có cơ sở", () => {
     render(<ProfitCoverageCard data={data()} year={2026} monthFilter={null} />);
     const card = screen.getByTestId("profit-coverage");
-    expect(within(card).getByText(/Cơ sở: dồn tích theo kỳ phân bổ · chỉ phiếu đã duyệt · chỉ KQKD/)).toBeTruthy();
+    expect(within(card).getByText(/Cơ sở: dồn tích theo kỳ phân bổ · phiếu đã duyệt, từ 12\/2026 gồm cả phiếu chưa chi · chỉ KQKD/)).toBeTruthy();
     const statuses = Array.from(card.querySelectorAll("[data-status]")).map((el) => el.getAttribute("data-status"));
     // T9: A chốt nhưng nguồn đổi, B chưa chốt · T10: A không phát sinh, B chưa chốt
     expect(statuses).toEqual(["LOCKED_CHANGED", "OPEN", "EMPTY", "OPEN"]);

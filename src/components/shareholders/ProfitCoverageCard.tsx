@@ -16,7 +16,7 @@ import { CARD, fmtShort } from "./profitMobileShared";
 // =============================================================================
 // Khối "Tình trạng chốt LN Tháng × Toà" của tab Tổng quan (rà 21/10, F18/F20).
 // Trình bày kết quả buildProfitCoverage; dữ liệu do useProfitOverviewCoverage nạp.
-// Mọi con số ghi rõ CƠ SỞ: dồn tích theo kỳ, chỉ phiếu đã duyệt, chỉ KQKD, trước
+// Mọi con số ghi rõ CƠ SỞ (COVERAGE_BASIS_NOTE): dồn tích theo kỳ, chỉ KQKD, trước
 // lương điều hành và trước chia; bỏ toà ảo (toà ảo chỉ vào dòng chi phí chung).
 // =============================================================================
 

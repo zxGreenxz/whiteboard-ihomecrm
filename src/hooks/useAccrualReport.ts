@@ -51,8 +51,13 @@ export interface AccrualReportRow {
   countsInBusinessResult: boolean;
   /** Hoá đơn nguồn (phiếu thu sinh từ thanh toán HĐ) — gộp khoản thu cùng HĐ. */
   invoiceId: string | null;
-  /** V2 §2.3: phiếu Chờ duyệt vẫn nằm trong tổng KQKD — đánh dấu để đếm riêng. */
+  /** UNAPPROVED = phiếu chi Chưa chi / phiếu thu chờ thu. Chỉ để ghi nhãn, KHÔNG dùng để tính lợi nhuận. */
   approvalStatus: "APPROVED" | "UNAPPROVED";
+  /**
+   * Dòng nằm trong lợi nhuận của tháng (máy chủ quyết). Từ kỳ 12/2026 phiếu chi Chưa chi đã tính vào tháng
+   * phát sinh, bấm Chi lúc nào cũng không đổi số; kỳ trước và phiếu thu: chỉ khi đã duyệt.
+   */
+  countedInProfit: boolean;
 }
 
 export interface AccrualReportResult {
@@ -60,11 +65,11 @@ export interface AccrualReportResult {
   totalExpense: number;
   difference: number;
   rows: AccrualReportRow[];
-  /** Phần thuộc phiếu CHỜ DUYỆT trong tổng (§2.3) — hiển thị counter riêng và
-   *  trừ ra khi tie-out engine chia cổ đông (engine chỉ tính APPROVED). */
+  /** Phần của tổng CHƯA nằm trong lợi nhuận (dòng countedInProfit = false): đếm riêng và trừ ra khi
+   *  đối chiếu với engine chia cổ đông. */
   pendingIncome: number;
   pendingExpense: number;
-  /** Số phiếu (distinct) chờ duyệt đóng góp vào tháng này. */
+  /** Số phiếu (distinct) có phần như vậy trong tháng. */
   pendingCount: number;
 }
 
@@ -137,7 +142,7 @@ export const useAccrualMonthReport = (
         p_room_ids: filters.room_ids?.length ? filters.room_ids : scopeIdsOf(undefined, filters.room_id),
         p_type: filters.type || undefined,
         // hermes-parity:begin pnl-pending — Hermes chép vùng này, xem infra/hermes-broker/web-parity.json
-        // ALL_ACTIVE = đã duyệt + chờ duyệt. businessResultOnly chỉ loại phiếu ÉP không-KQKD (override=false);
+        // ALL_ACTIVE = mọi phiếu chưa huỷ. businessResultOnly chỉ loại phiếu ÉP không-KQKD (override=false);
         // phiếu trộn (thu HĐ gộp cọc) vẫn vào, item cọc bị bỏ ở bước transform.
         p_approval: filters.approval_status || undefined,
         p_business_result_only: businessResultOnly,
@@ -196,6 +201,7 @@ export const useAccrualMonthReport = (
           countsInBusinessResult: rowCounts,
           invoiceId: voucher.invoice_id,
           approvalStatus: voucher.approval_status === "UNAPPROVED" ? "UNAPPROVED" : "APPROVED",
+          countedInProfit: voucher.counted_in_profit,
         });
       };
 
@@ -251,17 +257,19 @@ export const useAccrualMonthReport = (
         pushRow(voucher, noItemRow(voucher.id), voucher.total_amount, null, null);
       }
 
-      // §2.3: tách phần thuộc phiếu Chờ duyệt (đã nằm TRONG tổng) để hiển thị
-      // counter riêng + tie-out engine chia cổ đông (engine chỉ tính APPROVED).
+      // Phần đang chờ = phần của tổng mà lợi nhuận tháng chưa tính. Theo counted_in_profit của máy chủ,
+      // không theo trạng thái phiếu: từ kỳ 12/2026 phiếu chi Chưa chi đã nằm trong lợi nhuận.
+      // hermes-parity:begin pnl-pending
       let pendingIncome = 0;
       let pendingExpense = 0;
       const pendingVouchers = new Set<string>();
       for (const r of rows) {
-        if (r.approvalStatus !== "UNAPPROVED") continue;
+        if (r.countedInProfit) continue;
         pendingIncome += r.income;
         pendingExpense += r.expense;
         pendingVouchers.add(r.voucherId);
       }
+      // hermes-parity:end pnl-pending
 
       return {
         totalIncome,

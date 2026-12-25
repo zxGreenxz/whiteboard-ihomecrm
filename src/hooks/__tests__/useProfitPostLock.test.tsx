@@ -30,12 +30,12 @@ const goi = {
   ],
 };
 
-const row = (voucherId: string, income: number, expense: number, approvalStatus: "APPROVED" | "UNAPPROVED" = "APPROVED") => ({
-  itemId: `${voucherId}:i`, voucherId, buildingId: A, income, expense, approvalStatus,
+const row = (voucherId: string, income: number, expense: number, countedInProfit = true) => ({
+  itemId: `${voucherId}:i`, voucherId, buildingId: A, income, expense, countedInProfit,
 });
 const accrual = {
   totalIncome: 1300, totalExpense: 400, difference: 900,
-  rows: [row(V1, 300, 0), row(V2, 1000, 0), row("v3", 0, 400, "UNAPPROVED")],
+  rows: [row(V1, 300, 0), row(V2, 1000, 0), row("v3", 0, 400, false)],
   pendingIncome: 0, pendingExpense: 400, pendingCount: 1,
 };
 

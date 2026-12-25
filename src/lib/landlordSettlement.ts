@@ -207,9 +207,9 @@ export const settlementStatementSchema = z.object({
     voucher_count: z.number().int().nonnegative(),
     income: money,
     expense: money,
-    /** Cọc/trả thừa chờ duyệt ở sổ chủ nhà (vào dương, ra âm). */
+    /** Cọc/trả thừa chờ thu / chưa chi ở sổ chủ nhà (vào dương, ra âm). */
     landlord_deposit: money,
-    /** v3: cọc/trả thừa CHỜ DUYỆT ở bên sổ có tính vào quyết toán (theo deposit_holder), có dấu. */
+    /** v3: cọc/trả thừa chờ thu / chưa chi ở bên sổ có tính vào quyết toán (theo deposit_holder), có dấu. */
     deposit: money.nullish(),
   }).transform((p) => ({ ...p, deposit: p.deposit ?? p.landlord_deposit })),
   excluded: z.object({ voucher_count: z.number().int().nonnegative(), income: money, expense: money }),
@@ -257,7 +257,7 @@ export const settlementWarningsSchema = z.object({
   related_elsewhere: countedVouchersSchema,
   /** Phiếu của toà khác ghi vào sổ chủ nhà của toà này (chặn chốt). */
   landlord_account_elsewhere: countedVouchersSchema,
-  /** Phiếu chờ duyệt ghi ngày trước tháng áp dụng (chỉ ở tháng đầu tiên). */
+  /** Phiếu chờ thu / chưa chi ghi ngày trước tháng áp dụng (chỉ ở tháng đầu tiên). */
   pre_start_pending: countedVouchersSchema.extend({ income: money, expense: money }).nullable(),
   /** Khoản lãi lỗ có KỲ trước tháng áp dụng mà phiếu lập sau (chỉ ở tháng đầu tiên) — không tính, không chặn. */
   pre_start_period: countedVouchersSchema.extend({ income: money, expense: money }).nullable().optional(),
@@ -633,12 +633,12 @@ export const LANDLORD_CONFIRM_NOTE_MAX = 500;
 
 export const CLOSE_BLOCKER_LABEL: Record<CloseBlocker, string> = {
   MONTH_NOT_ENDED: 'Tháng chưa kết thúc — chỉ chốt được tháng đã qua',
-  PENDING_VOUCHERS: 'Còn phiếu chờ duyệt trong tháng — duyệt hoặc huỷ trước khi chốt',
+  PENDING_VOUCHERS: 'Còn phiếu chờ thu / chưa chi trong tháng — thu, chi hoặc huỷ trước khi chốt',
   REVERSED_POSTINGS: 'Có phiếu đã duyệt nhưng bút toán sổ quỹ đã bị đảo (tiền không ở sổ nào) — xử lý phiếu trước khi chốt',
   UNPOSTED_POSTINGS: 'Có phiếu đã duyệt nhưng chưa ghi sổ quỹ (tiền chưa thực vào/ra) — ghi sổ hoặc huỷ trước khi chốt',
   FOREIGN_LANDLORD_ACCOUNT: 'Có phiếu dùng sổ chủ nhà của toà vận hành khác — chuyển phiếu về đúng sổ, hoặc thêm sổ đó vào sổ chủ nhà của toà này',
   LANDLORD_ACCOUNT_ELSEWHERE: 'Có phiếu của toà khác ghi vào sổ chủ nhà của toà này — chuyển phiếu về đúng sổ trước khi chốt',
-  PRE_START_PENDING: 'Còn phiếu chờ duyệt ghi ngày trước tháng áp dụng — duyệt hoặc huỷ trước khi chốt tháng đầu tiên',
+  PRE_START_PENDING: 'Còn phiếu chờ thu / chưa chi ghi ngày trước tháng áp dụng — thu, chi hoặc huỷ trước khi chốt tháng đầu tiên',
   OPENING_UNCONFIRMED: 'Chưa xác nhận số dư đầu kỳ với chủ nhà (hoặc xác nhận cũ hết hiệu lực vì đã dời tháng áp dụng / cọc trước kỳ đổi) — mở Cài đặt toà, đối chiếu rồi đánh dấu đã xác nhận',
   INACTIVE: 'Toà đang ngừng áp dụng vận hành cho chủ nhà',
 };
@@ -646,12 +646,12 @@ export const CLOSE_BLOCKER_LABEL: Record<CloseBlocker, string> = {
 /** Nhãn ngắn cho chip "Chưa chốt được: …" ở đầu trang (câu đầy đủ ở CLOSE_BLOCKER_LABEL). */
 export const CLOSE_BLOCKER_SHORT: Record<CloseBlocker, string> = {
   MONTH_NOT_ENDED: 'tháng chưa kết thúc',
-  PENDING_VOUCHERS: 'còn phiếu chờ duyệt',
+  PENDING_VOUCHERS: 'còn phiếu chờ thu / chưa chi',
   REVERSED_POSTINGS: 'có bút toán sổ quỹ bị đảo',
   UNPOSTED_POSTINGS: 'có phiếu chưa ghi sổ quỹ',
   FOREIGN_LANDLORD_ACCOUNT: 'có phiếu dùng sổ chủ nhà toà khác',
   LANDLORD_ACCOUNT_ELSEWHERE: 'có phiếu toà khác vào sổ chủ nhà',
-  PRE_START_PENDING: 'còn phiếu chờ duyệt trước tháng áp dụng',
+  PRE_START_PENDING: 'còn phiếu chờ thu / chưa chi trước tháng áp dụng',
   OPENING_UNCONFIRMED: 'chưa đối chiếu số dư đầu kỳ',
   INACTIVE: 'toà đang ngừng áp dụng',
 };
@@ -813,8 +813,8 @@ export type IhomeLineDecision =
 
 /**
  * Quyết định dòng iHome. Phần chủ nhà (server) tính theo kỳ trên phiếu ĐÃ DUYỆT, chỉ KQKD ⇒ chỉ trừ vào
- * tổng cùng cơ sở (`sameBasis`); toà vận hành trong phạm vi còn phiếu CHỜ DUYỆT nằm trong tổng ⇒ phần chủ
- * nhà của các phiếu đó chưa trừ ⇒ "tạm tính", như tháng chưa chốt quyết toán.
+ * tổng cùng cơ sở (`sameBasis`); toà vận hành trong phạm vi còn phiếu chờ thu / chưa chi nằm trong tổng ⇒
+ * phần chủ nhà của các phiếu đó chưa trừ ⇒ "tạm tính", như tháng chưa chốt quyết toán.
  */
 export function ihomeLineOf(
   rows: readonly LandlordIhomeProfitRow[],
@@ -838,7 +838,11 @@ export function ihomeLineOf(
   return { kind: 'ready', profit: r.profit, operatedCount: r.operatedCount, provisional: r.provisional || pendingOperated };
 }
 
-/** Toà có phiếu chờ duyệt trong các dòng báo cáo đang xem (để đánh dấu "tạm tính"). */
+/**
+ * Toà có phiếu chờ thu / chưa chi trong các dòng báo cáo đang xem (để đánh dấu "tạm tính"). Xét theo TRẠNG THÁI
+ * phiếu, không theo countedInProfit: quyết toán chủ nhà chỉ tính phiếu đã duyệt ở mọi kỳ, kể cả từ 12/2026 khi
+ * Báo cáo LN đã tính phiếu chi Chưa chi.
+ */
 export function pendingBuildingIdsOf(
   rows: readonly { buildingId: string | null; approvalStatus: 'APPROVED' | 'UNAPPROVED' }[] | undefined,
 ): ReadonlySet<string> {
@@ -849,8 +853,8 @@ export function pendingBuildingIdsOf(
 
 /** Chữ giải thích dòng iHome (tooltip) — desktop và mobile dùng chung. */
 export function ihomeLineTitle(line: { operatedCount: number; provisional: boolean }): string {
-  return `Tổng lợi nhuận trừ phần của chủ nhà ở ${line.operatedCount} toà vận hành cho chủ nhà (theo kỳ, phiếu đã duyệt)`
-    + (line.provisional ? ' — tạm tính: còn tháng chưa chốt quyết toán hoặc phiếu chờ duyệt ở toà vận hành' : '');
+  return `Tổng lợi nhuận trừ phần của chủ nhà ở ${line.operatedCount} toà vận hành cho chủ nhà (theo kỳ, phiếu đã thu, đã chi)`
+    + (line.provisional ? ' — tạm tính: còn tháng chưa chốt quyết toán hoặc phiếu chờ thu / chưa chi ở toà vận hành' : '');
 }
 
 const FIXED_FEE_LABEL: Record<string, string> = {
@@ -948,7 +952,7 @@ export function voucherRowNote(
   if (v.cash_reversed) parts.push('bút toán sổ quỹ đã bị đảo');
   if (v.cash_unposted) parts.push('chưa ghi sổ quỹ');
   if (v.foreign_landlord_account) parts.push('sổ chủ nhà của toà khác — chặn chốt');
-  if (v.status === 'UNAPPROVED') parts.push('chờ duyệt');
+  if (v.status === 'UNAPPROVED') parts.push(v.type === 'INCOME' ? 'chờ thu' : 'chưa chi');
   return parts.length ? ` · ${parts.join(' · ')}` : '';
 }
 
