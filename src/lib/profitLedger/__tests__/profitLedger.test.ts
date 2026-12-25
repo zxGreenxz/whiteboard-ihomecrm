@@ -2,17 +2,17 @@
 import { describe, expect, it } from 'vitest';
 import { PROFIT_LEDGER_BANNERS, profitLedgerRouteState, readProfitLedgerRoute } from '../route';
 import {
-  readLedgerPayoutDetail, readManagerLedger, readMyProfitLedger, readShareholderLedger, readShareholderLedgerEntries,
+  readManagerLedger, readMyProfitLedger, readShareholderLedger, readShareholderLedgerEntries,
 } from '../ledgerReaders';
 import {
-  readLedgerCancelResult, readManagerSalaryPayoutResult, readMarkerPreview, readMarkerResult, readSalaryResolveResult,
+  readManagerSalaryPayoutResult, readMarkerPreview, readMarkerResult, readSalaryResolveResult,
 } from '../actionReaders';
 import {
   readSalaryFreezeResult, readSalaryProfitInputs, readSalaryQuoteResult, readUnlockSalaryImpact, unlockImpactNeedsAcknowledge,
 } from '../salaryReaders';
 import { ProfitLedgerPayloadError } from '../readPrimitives';
 import { profitPayoutAccounts } from '../payoutAccounts';
-import { cancelTargetFromDetail, expectedCancelState, isProfitLedgerVoucher } from '../vouchers';
+import { isProfitLedgerVoucher } from '../vouchers';
 
 const ORG = '00000000-0000-4000-8000-000000000001';
 const SH = '00000000-0000-4000-8000-000000000061';
@@ -34,24 +34,24 @@ describe('route: chuỗi lạ đóng an toàn, bảng hành vi theo route', () =
   });
   it('LEGACY: chỉ huỷ + lương điều hành; banner xem thử', () => {
     expect(profitLedgerRouteState('LEGACY')).toMatchObject({
-      canPayShareholder: false, canCancel: true, canSetMarker: false, canPayManager: true, canResolveSalary: false,
+      canPayShareholder: false, canSetMarker: false, canPayManager: true, canResolveSalary: false,
       canApprove: false, ledgerReady: false, banner: PROFIT_LEDGER_BANNERS.LEGACY,
     });
   });
   it('SHADOW: mốc + xác nhận lương, chưa chi', () => {
     expect(profitLedgerRouteState('SHADOW')).toMatchObject({
-      canPayShareholder: false, canCancel: true, canSetMarker: true, canPayManager: true, canResolveSalary: true,
+      canPayShareholder: false, canSetMarker: true, canPayManager: true, canResolveSalary: true,
       canApprove: false, ledgerReady: true, banner: PROFIT_LEDGER_BANNERS.SHADOW,
     });
   });
   it('CANONICAL: mở hết, không banner', () => {
     const s = profitLedgerRouteState('CANONICAL');
-    expect([s.canPayShareholder, s.canCancel, s.canSetMarker, s.canPayManager, s.canResolveSalary, s.canApprove, s.ledgerReady]).toEqual(Array(7).fill(true));
+    expect([s.canPayShareholder, s.canSetMarker, s.canPayManager, s.canResolveSalary, s.canApprove, s.ledgerReady]).toEqual(Array(6).fill(true));
     expect(s.banner).toBeNull();
   });
   it('FROZEN: chỉ huỷ được', () => {
     expect(profitLedgerRouteState('FROZEN')).toMatchObject({
-      canPayShareholder: false, canCancel: true, canSetMarker: false, canPayManager: false, canResolveSalary: false,
+      canPayShareholder: false, canSetMarker: false, canPayManager: false, canResolveSalary: false,
       canApprove: false, ledgerReady: true, banner: PROFIT_LEDGER_BANNERS.FROZEN,
     });
   });
@@ -187,35 +187,7 @@ describe('E3 cổ đông tự xem — không lọt khoá cấm', () => {
   });
 });
 
-describe('E7 chi tiết phiếu + E10 lương điều hành', () => {
-  const e7 = (over: Record<string, unknown> = {}) => ({
-    organization_id: ORG, route: 'CANONICAL',
-    voucher: { id: 'v3', code: 'PC-CHO', voucher_date: '2026-10-10', amount: 30, approval_status: 'UNAPPROVED', posting_status: 'UNPOSTED', system_source: 'profit.ledger_payout', account_id: 'a1', account_name: 'Quỹ tiền mặt', is_live: true, created_at: '2026-10-10T16:00:00+07:00' },
-    subject: { kind: 'SHAREHOLDER', id: SH, name: 'Cổ đông 1', is_deleted: false, has_login: true },
-    at_create: { balance_before: 25, within: 25, advance: 5, warnings: [{ code: 'ADVANCE' }], maker_kind: 'CUSTODIAN_ADVANCE', payee_is_maker: true },
-    now: { balance_excluding_this: 116.5, within: 30, advance: 0 },
-    ...over,
-  });
-  it('cảnh báo cũ không kèm số ⇒ null (không thành 0)', () => {
-    const r = readLedgerPayoutDetail(e7(), 'v3');
-    expect(r.at_create?.warnings).toEqual([{ code: 'ADVANCE', advance_amount: null }]);
-  });
-  it('within + advance ≠ số phiếu ⇒ lỗi', () => {
-    expect(() => readLedgerPayoutDetail(e7({ now: { balance_excluding_this: 1, within: 1, advance: 1 } }), 'v3')).toThrow();
-  });
-  it('phiếu tạm ứng người giữ sổ lập HỘ (CUSTODIAN_FOR_PAYEE) đọc được — màn Duyệt không vỡ', () => {
-    const forPayee = readLedgerPayoutDetail(e7({
-      at_create: { balance_before: 25, within: 0, advance: 30, warnings: [{ code: 'ADVANCE', advance_amount: 30 }], maker_kind: 'CUSTODIAN_FOR_PAYEE', payee_is_maker: false },
-    }), 'v3');
-    expect(forPayee.at_create).toMatchObject({ maker_kind: 'CUSTODIAN_FOR_PAYEE', payee_is_maker: false, within: 0, advance: 30 });
-    expect(() => readLedgerPayoutDetail(e7({ at_create: { ...e7().at_create, maker_kind: 'CACH_LAP_LA' } }), 'v3')).toThrow();
-  });
-  it('phiếu cũ không dòng sổ ⇒ at_create null; dựng mục tiêu huỷ chỉ cho phiếu sổ tổng', () => {
-    const old = readLedgerPayoutDetail(e7({ at_create: null, voucher: { ...e7().voucher, system_source: null } }), 'v3');
-    expect(old.at_create).toBeNull();
-    expect(cancelTargetFromDetail(old)).toBeNull();
-    expect(cancelTargetFromDetail(readLedgerPayoutDetail(e7(), 'v3'))).toMatchObject({ voucherId: 'v3', organizationId: ORG, kind: 'SHAREHOLDER', amount: 30 });
-  });
+describe('E10 lương điều hành', () => {
   it('E10 đọc người đã xoá còn số', () => {
     const r = readManagerLedger({ organization_id: ORG, route: 'LEGACY', as_of: '2026-11-15T16:26:06.212+07:00', managers: [
       { manager_id: 'm3', name: 'Quản lý đã nghỉ', is_active: true, is_deleted: true, has_login: false, marker: null, allocated: 7, payouts_approved: 0, payouts_pending: 0, balance: 7, status: 'OWED' },
@@ -226,16 +198,7 @@ describe('E7 chi tiết phiếu + E10 lương điều hành', () => {
 
 // E4/E5 (xem trước + lập phiếu chi theo số tiền nhập tay) đã bỏ khỏi web 18/11/2026 — bộ đọc tạm ứng / chốt chi
 // lợi nhuận kiểm ở positionReaders.test.ts.
-describe('E6/E8/E9/E11/E16', () => {
-  it('E6 huỷ phiếu đã chi phải có bút toán đảo', () => {
-    expect(readLedgerCancelResult({ voucher_id: 'v1', changed: true, cancellation_kind: 'CANCELLED_AFTER_POSTING', reversal_posting_id: 'p1', balance_after: 10 }, 'v1').balance_after).toBe(10);
-    expect(() => readLedgerCancelResult({ voucher_id: 'v1', changed: true, cancellation_kind: 'CANCELLED_AFTER_POSTING', reversal_posting_id: null, balance_after: 10 }, 'v1')).toThrow();
-    expect(readLedgerCancelResult({ voucher_id: 'v1', changed: false, cancellation_kind: null, reversal_posting_id: null, balance_after: -5 }, 'v1').changed).toBe(false);
-    expect(() => readLedgerCancelResult({ voucher_id: 'v1', changed: true, cancellation_kind: 'CANCELLED_UNPOSTED', reversal_posting_id: null }, 'v1')).toThrow();
-    // Máy chủ CHE số dư với người lập hộ (không có quyền chi, không phải người nhận): null là hợp lệ, khoá vắng vẫn là lỗi.
-    expect(readLedgerCancelResult({ voucher_id: 'v1', changed: true, cancellation_kind: 'CANCELLED_UNPOSTED', reversal_posting_id: null, balance_after: null }, 'v1').balance_after).toBeNull();
-    expect(readLedgerCancelResult({ voucher_id: 'v1', changed: false, cancellation_kind: null, reversal_posting_id: null, balance_after: null }, 'v1').balance_after).toBeNull();
-  });
+describe('E8/E9/E11/E16', () => {
   it('E8 requires_acknowledge phải khớp advance_erased; E9 dội lại tháng', () => {
     const e8 = { route: 'SHADOW', subject_kind: 'SHAREHOLDER', subject_id: SH, settled_through_month: '2026-09-01', current_marker: { id: 'm0', settled_through_month: null, ledger_seq: 7, created_at: '2026-11-15T11:47:17.239913+00:00' }, balance_now: 10, balance_after: 0, excluded: { allocated: 10, payouts: 0, salary: 0 }, advance_erased: 0, requires_acknowledge: false };
     expect(readMarkerPreview(e8, { subjectKind: 'SHAREHOLDER', subjectId: SH, settledThroughMonth: '2026-09-01' }).current_marker?.id).toBe('m0');
@@ -318,16 +281,10 @@ describe('sổ quỹ chi + phiếu sổ tổng', () => {
     expect(profitPayoutAccounts({ mode: 'SELF_ADVANCE', organizationId: ORG, accounts, access }).map((a) => a.id)).toEqual(['a2']);
     expect(profitPayoutAccounts({ mode: 'SELF_ADVANCE', organizationId: ORG, accounts, access: null })).toEqual([]);
   });
-  it('nguồn phiếu sổ tổng và trạng thái kỳ vọng khi huỷ', () => {
+  it('nguồn phiếu sổ tổng', () => {
     expect(isProfitLedgerVoucher('profit.ledger_payout')).toBe(true);
     expect(isProfitLedgerVoucher('profit.manager_salary')).toBe(true);
     expect(isProfitLedgerVoucher('profit.distribution')).toBe(false);
     expect(isProfitLedgerVoucher('salary.manager')).toBe(false);
-    expect(expectedCancelState('UNAPPROVED', 'UNPOSTED')).toBe('PENDING');
-    expect(expectedCancelState('APPROVED', null)).toBe('APPROVED_UNPOSTED');
-    expect(expectedCancelState('APPROVED', 'NOT_APPLICABLE')).toBe('APPROVED_UNPOSTED');
-    expect(expectedCancelState('APPROVED', 'POSTED')).toBe('POSTED');
-    expect(expectedCancelState('APPROVED', 'REVERSED')).toBeNull();
-    expect(expectedCancelState('CANCELLED', 'UNPOSTED')).toBeNull();
   });
 });

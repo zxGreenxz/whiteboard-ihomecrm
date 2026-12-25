@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Năm hook ghi của một đường thu chi. Máy chủ giả theo hợp đồng: khoá phiếu, tra mã yêu cầu TRƯỚC khi xét trạng thái (cùng
-// mã cùng nội dung ⇒ trả kết quả cũ; cùng mã khác nội dung ⇒ 23505). Phần chống gửi trùng của ba cửa Chi, Hoàn tác, Huỷ qua
-// hook tên cũ nằm ở financeV2Recovery và voucherLifecycleRecovery; ở đây là điều riêng của từng hook mới.
+// mã cùng nội dung ⇒ trả kết quả cũ; cùng mã khác nội dung ⇒ 23505). Phần chống gửi trùng của Chi, Hoàn tác nằm ở
+// chiHoanTacRecovery, của Huỷ ở voucherLifecycleRecovery; ở đây là điều riêng của từng hook.
 import { renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeRecordServer, pendingKeys, seedLegacyPending, type FakeRecordServer } from '../../__tests__/fakeRecordServer';

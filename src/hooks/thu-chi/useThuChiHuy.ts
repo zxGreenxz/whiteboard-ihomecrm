@@ -21,15 +21,14 @@ function baoDaHuy(ketQua: ThuChiHuyResult): void {
   toast.success('Đã huỷ phiếu.', { description: tacDong || (huyTheo.length ? `Huỷ theo: ${huyTheo.join(', ')}` : undefined) });
 }
 
-/** Thân duy nhất của cửa Huỷ; ba hook tên cũ (statusMutations, flexMutations, incomeVoucherCancel) dùng chung. */
-export function useCuaHuy<V>(doc: (vars: V) => ThuChiHuyInput, options: Pick<TuyChonThuChi, 'deferFeedback'> = {}) {
+/** Huỷ một phiếu, mọi loại (thu, chi), mọi nguồn (lương, hoa hồng, hoàn khách, bỏ cọc…). */
+export function useThuChiHuy(options: Pick<TuyChonThuChi, 'deferFeedback'> = {}) {
   const lamMoi = useInvalidateMoney();
   // Khoá theo phiếu, không theo công ty đang chọn: huỷ được mở từ cả màn xem nhiều công ty. Dấu khoá chung bản trước của
   // đúng phiếu này vẫn chặn và mở hộp cảnh báo (`legacy`).
   const workflow = useRef(persistentFinancialWorkflow('thu-chi-huy', { scope: 'actor', legacy: 'voucher-lifecycle' }));
   return useMutation({
-    mutationFn: async (vars: V): Promise<ThuChiHuyResult> => {
-      const { voucherId, reason, expectedApprovalVersion, expectedPostingVersion } = doc(vars);
+    mutationFn: async ({ voucherId, reason, expectedApprovalVersion, expectedPostingVersion }: ThuChiHuyInput): Promise<ThuChiHuyResult> => {
       batBuocMaPhieu(voucherId);
       if (!duLyDo(reason)) throw new FinancialWorkflowError(`Nhập lý do huỷ có ít nhất ${LY_DO_TOI_THIEU} ký tự.`, 'failure', []);
       const noiDung: ThuChiHuyInput = { voucherId, reason: reason.trim(), expectedApprovalVersion, expectedPostingVersion };
@@ -57,6 +56,3 @@ export function useCuaHuy<V>(doc: (vars: V) => ThuChiHuyInput, options: Pick<Tuy
     },
   });
 }
-
-/** Huỷ một phiếu, mọi loại (thu, chi), mọi nguồn (lương, hoa hồng, hoàn khách, bỏ cọc…). */
-export const useThuChiHuy = (options?: Pick<TuyChonThuChi, 'deferFeedback'>) => useCuaHuy<ThuChiHuyInput>(vars => vars, options);

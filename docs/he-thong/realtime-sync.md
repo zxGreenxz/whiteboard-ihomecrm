@@ -232,7 +232,6 @@ trên `realtime.messages` so chuỗi topic) — ngoài phạm vi đợt 21/10.
 
 | Query | Nhịp | Vì sao còn poll |
 |---|---|---|
-| `["pending-approvals"]` | 60 s + focus | từ chối/duyệt bước giữa chỉ ghi `approval_*` — không publish được (§2) |
 | `["contract-meter-followups"]` | 60 s | hàng chờ theo HĐ đọc qua app_private — `meter_readings` (hub từ 21/10) chỉ phủ một phần nguồn |
 | `["my-available-rooms"]`, phòng trống công khai | 5 s khi trang hiện | trang công khai/sale, có chủ ý |
 | `["room-reservations", …HOLD]` và `["room-sale-locks"]` ở Bảng chính | 10 s, **chỉ khi tab hiện** | giữ chỗ chưa thu tiền và khoá phòng không chạm `rooms`, hai bảng của chúng cũng không publish; danh sách khoá đổi mới tải lại kho phòng; mọi thay đổi khác của Bảng chính đi qua hub |
@@ -255,7 +254,7 @@ tốn vài lượt chứ không theo từng dòng.
 
 | Miền | File | Ghi chú dễ sai |
 |---|---|---|
-| Tiền: `invoices`, `income_expenses`, `income_expense_items`, `income_expense_supplements`, `payments`, `accounts`, `cash_handovers`, `reservation_deposit_settlements`, `building_fee_accounts`, `building_utility_accounts` | [finance.ts](../../src/hooks/realtime/finance.ts) | màn chi tiết đọc phiếu bằng key riêng: `contract-pending-forfeit`, `contract-termination-info`, `invoice-vouchers`, `cashbook-closing-blockers`, `income-cancel-eligibility`, `ie-related-invoice`, `room-detail-invoices`, `payments-summary` (RT-HUB-5) |
+| Tiền: `invoices`, `income_expenses`, `income_expense_items`, `income_expense_supplements`, `payments`, `accounts`, `cash_handovers`, `reservation_deposit_settlements`, `building_fee_accounts`, `building_utility_accounts` | [finance.ts](../../src/hooks/realtime/finance.ts) | màn chi tiết đọc phiếu bằng key riêng: `contract-pending-forfeit`, `contract-termination-info`, `invoice-vouchers`, `cashbook-closing-blockers`, `thu-chi-nut`, `ie-related-invoice`, `room-detail-invoices`, `payments-summary` (RT-HUB-5) |
 | Hợp đồng: `contracts`, `contract_terminations`, `contract_transfers` | [contracts.ts](../../src/hooks/realtime/contracts.ts) | `deposit-dashboard` gắn ở `contracts` vì queryFn đọc contracts + terminations; `rooms-with-contracts`, `room-*`, `building-detail-contracts`, `customer-contracts` (RT-HUB-3) |
 | Vận hành: `rooms`, `buildings`, `jobs`, `customers`, `meter_readings`, `meters` | [operations.ts](../../src/hooks/realtime/operations.ts) | `rooms` phải mang đủ key của Danh mục căn hộ và Sơ đồ toà — trước 21/10 Sơ đồ toà kẹt cả trên máy tự sửa |
 | Quyết toán/facts | [index.ts](../../src/hooks/realtime/index.ts) | luật cắt ngang miền |

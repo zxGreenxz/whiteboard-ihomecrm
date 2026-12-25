@@ -11,9 +11,9 @@ vi.mock('../accountingClass', () => ({ loadIncomeExpenseAccountingClassResolver:
 vi.mock('sonner', () => ({ toast: { error:h.error, success:h.success, info:h.info, warning:h.warning } }));
 import { useCreateIncomeExpense } from '../mutations';
 import { useCreateIncomeExpenseBatch, useImportIncomeExpenses } from '../batch';
-import { useMyCashbookAccessV2, useApproveIncomeExpenseV2, usePostApprovedIncomeExpenseV2 } from '../financeV2Mutations';
-import { useCancelIncomeExpense, useVerifyIncomeExpense } from '../statusMutations';
-import { useCancelVoucherFlex } from '../flexMutations';
+import { useMyCashbookAccessV2 } from '../financeV2Mutations';
+import { useVerifyIncomeExpense } from '../statusMutations';
+import { useThuChiHuy } from '@/hooks/thu-chi/useThuChiHuy';
 import { useAnnotateIncomeExpense } from '../annotateMutations';
 import { useGenerateRecurringVouchers } from '../recurring';
 import { VoucherPartialError } from '@/lib/voucherFeedback';
@@ -80,16 +80,6 @@ describe('C01/C02/C09 — một thông báo đúng kết quả', () => {
     const query = useMyCashbookAccessV2() as unknown as {queryFn:()=>Promise<unknown>};
     await expect(query.queryFn()).rejects.toBe(error);
   });
-  it('duyệt phiếu hệ thống chấp nhận biên nhận SQL và chặn kết quả thiếu trạng thái', async () => {
-    const mutation = renderHook(()=>useApproveIncomeExpenseV2()).result.current as unknown as Mutation;
-    h.rpc.mockResolvedValueOnce({data:null,error:{code:'42501',message:'owned by system flow'}})
-      .mockResolvedValueOnce({data:{refundVoucherId:'v1',approvalStatus:'APPROVED',reservationUnchanged:true},error:null});
-    const receipt = await mutation.mutationFn({voucherId:'v1',expectedApprovalVersion:1});
-    mutation.onSuccess(receipt);
-    expect(h.success).toHaveBeenCalledWith('Đã duyệt phiếu. Chưa ghi nhận thu/chi vào sổ quỹ.');
-    h.rpc.mockResolvedValueOnce({data:{},error:null});
-    await expect((renderHook(()=>usePostApprovedIncomeExpenseV2()).result.current as unknown as Mutation).mutationFn({})).rejects.toBeInstanceOf(TypeError);
-  });
 });
 
 describe('C22/C23 — biên nhận thao tác nhiều bước', () => {
@@ -122,22 +112,22 @@ describe('C16–C21 — một phần, không thay đổi và kết quả kiểm'
   it('huỷ: máy chủ từ chối thì hiện nguyên câu của máy chủ, không báo hai lần', async () => {
     const cau='Tháng 11 đã chốt lợi nhuận. Mở lại tháng rồi huỷ.';
     h.rpc.mockResolvedValueOnce({data:null,error:{code:'55000',message:cau}});
-    const mutation=renderHook(()=>useCancelIncomeExpense()).result.current as unknown as Mutation;
-    let caught:unknown;try{await mutation.mutationFn({id:'v1',reason:'Ghi phiếu bị trùng'});}catch(error){caught=error;}
+    const mutation=renderHook(()=>useThuChiHuy()).result.current as unknown as Mutation;
+    let caught:unknown;try{await mutation.mutationFn({voucherId:'v1',reason:'Ghi phiếu bị trùng'});}catch(error){caught=error;}
     expect(caught).toMatchObject({outcome:'failure',message:cau});expect(h.error).not.toHaveBeenCalled();
     mutation.onError(caught);
     expect(h.error).toHaveBeenCalledExactlyOnceWith(cau);
   });
   it('huỷ mất phản hồi: câu báo nói chưa xác nhận, không nói đã huỷ hay chưa huỷ', async () => {
     h.rpc.mockRejectedValueOnce(new TypeError('Failed to fetch'));
-    const mutation=renderHook(()=>useCancelIncomeExpense()).result.current as unknown as Mutation;
-    let caught:unknown;try{await mutation.mutationFn({id:'v1',reason:'Ghi phiếu bị trùng'});}catch(error){caught=error;}
+    const mutation=renderHook(()=>useThuChiHuy()).result.current as unknown as Mutation;
+    let caught:unknown;try{await mutation.mutationFn({voucherId:'v1',reason:'Ghi phiếu bị trùng'});}catch(error){caught=error;}
     expect(caught).toMatchObject({outcome:'unknown'});mutation.onError(caught);
     expect(h.error).toHaveBeenCalledOnce();expect(h.error.mock.calls[0][0]).toMatch(/Chưa xác nhận/);
     expect(h.success).not.toHaveBeenCalled();
   });
   it('hủy lại, ghi chú không đổi và không phiếu định kỳ đều info', () => {
-    (renderHook(()=>useCancelVoucherFlex()).result.current as unknown as Mutation).onSuccess({voucherId:'v1',changed:false,pending:false,mode:null,effects:[],alsoCancelled:[]});
+    (renderHook(()=>useThuChiHuy()).result.current as unknown as Mutation).onSuccess({voucherId:'v1',changed:false,pending:false,mode:null,effects:[],alsoCancelled:[]});
     (useAnnotateIncomeExpense() as unknown as Mutation).onSuccess({id:'v1',changed:false});
     (useGenerateRecurringVouchers() as unknown as Mutation).onSuccess([]);
     expect(h.info).toHaveBeenCalledTimes(3); expect(h.success).not.toHaveBeenCalled();

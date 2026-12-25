@@ -42,7 +42,12 @@ export interface PendingSweepSource {
  * (`npm run build` rồi `node scripts/generate-bundle-inventory.mjs`).
  */
 export const PENDING_SWEEP_SOURCES: readonly PendingSweepSource[] = [
-  { namespaces: ['voucher-unapprove', 'voucher-restore', 'voucher-verify'], load: async () => (await importInBackground(() => import('@/hooks/income-expenses/statusMutations'))).VOUCHER_PENDING_SWEEP },
+  { namespaces: [
+    'voucher-restore', 'voucher-verify',
+    // Dấu của các nút đã gỡ 25/12/2026: không ai ghi mới, chỉ còn đọc để gỡ.
+    'voucher-approve', 'voucher-v2-approve', 'voucher-unapprove', 'voucher-v2-post', 'voucher-v2-approve-post', 'voucher-v2-reverse',
+    'voucher-cancel', 'voucher-flex-cancel', 'voucher-income-cancel', 'profit-ledger-cancel',
+  ], load: async () => (await importInBackground(() => import('@/hooks/income-expenses/statusMutations'))).VOUCHER_PENDING_SWEEP },
 ];
 
 /**

@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
-// Đợt 5: các thao tác trên một phiếu thu chi không còn chung một dấu `voucher-lifecycle`. Duyệt chạy lại (cách A: máy chủ
-// khoá phiếu rồi trả «đã làm»); khôi phục, «đã kiểm» đọc trạng thái phiếu rồi so với lúc bấm (cách C). Huỷ (ba
-// hook tên cũ) đi một cửa `thu_chi_huy_v1` từ 25/12/2026: gửi lại đúng mã yêu cầu, máy chủ trả kết quả cũ (cách B).
-// Máy chủ giả dựng theo thân hàm production đọc ngày 25/11/2026 và hợp đồng của cửa Huỷ.
+// Đợt 5: các thao tác trên một phiếu thu chi không còn chung một dấu `voucher-lifecycle`. Khôi phục, «đã kiểm» đọc trạng thái
+// phiếu rồi so với lúc bấm (cách C). Huỷ mọi loại phiếu đi một cửa `thu_chi_huy_v1` từ 25/12/2026: gửi lại đúng mã yêu cầu,
+// máy chủ trả kết quả cũ (cách B). Máy chủ giả dựng theo thân hàm production đọc ngày 25/11/2026 và hợp đồng của cửa Huỷ.
 import { renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeRecordServer, pendingKeys, seedLegacyPending, type FakeRecordServer } from '../../__tests__/fakeRecordServer';
@@ -13,10 +12,9 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: { from: (table: str
 vi.mock('@/lib/authSession', () => ({ getSessionUser: async () => ({ id: 'actor' }) }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), warning: vi.fn(), success: vi.fn(), info: vi.fn() } }));
 
-import { useApproveVoucher, useCancelIncomeExpense, useRestoreIncomeExpense, useVerifyIncomeExpense } from '../statusMutations';
-import { useCancelVoucherFlex } from '../flexMutations';
-import { useCancelIncomeVoucher } from '../incomeVoucherCancel';
-import type { ThuChiHuyResult } from '@/lib/thuChi/hopDong';
+import { useRestoreIncomeExpense, useVerifyIncomeExpense } from '../statusMutations';
+import { useThuChiHuy } from '@/hooks/thu-chi/useThuChiHuy';
+import type { ThuChiHuyInput, ThuChiHuyResult } from '@/lib/thuChi/hopDong';
 
 type Row = Record<string, unknown>;
 const fn = <I, O = unknown>(hook: () => unknown) => {
@@ -42,14 +40,6 @@ beforeEach(() => {
   }));
   const find = (id: unknown) => io.server.rows.income_expenses.find(row => row.id === id) as Row;
   const h = io.server.rpcHandlers;
-  // approve_pending_income_expense_checked_v1: khoá phiếu, đã duyệt ⇒ already.
-  h.approve_pending_income_expense_checked_v1 = args => {
-    const row = find(args.p_voucher);
-    if (row.approval_status === 'APPROVED') return { data: { id: row.id, approved: true, already: true }, error: null };
-    if (row.approval_version !== args.p_expected_approval_version) return { data: null, error: { code: 'PT409', message: 'Phiếu vừa được sửa' } };
-    Object.assign(row, { approval_status: 'APPROVED', approval_version: Number(row.approval_version) + 1 });
-    return { data: { id: row.id, approved: true, already: false, mode: 'VOUCHER' }, error: null };
-  };
   // restore_income_expense: không khoá dòng; phiếu không ở Đã huỷ ⇒ P0001.
   h.restore_income_expense = args => {
     const row = find(args.p_id);
@@ -89,42 +79,9 @@ beforeEach(() => {
 });
 afterEach(() => { vi.useRealTimers(); });
 
-describe('duyệt phiếu (cách A)', () => {
-  const approve = () => fn<{ id: string; expectedApprovalVersion: number }, { already?: boolean; resent?: boolean }>(() => useApproveVoucher());
-  it('lệnh không tới máy chủ: bấm lại gửi lại ngay, duyệt đúng một lần, dấu được gỡ', async () => {
-    io.server.failNext('approve_pending_income_expense_checked_v1', 'rpc', 'drop-before');
-    await expect(approve()({ id: 'v1', expectedApprovalVersion: 1 })).rejects.toMatchObject({ outcome: 'unknown' });
-    await expect(approve()({ id: 'v1', expectedApprovalVersion: 1 })).resolves.toMatchObject({ already: false });
-    expect(voucher()).toMatchObject({ approval_status: 'APPROVED', approval_version: 2 });
-    expect(pendingKeys()).toEqual([]);
-  });
-  it('lệnh tới nhưng mất phản hồi: gửi lại, máy chủ trả «đã duyệt», không duyệt lần hai', async () => {
-    io.server.failNext('approve_pending_income_expense_checked_v1', 'rpc', 'drop-after');
-    await expect(approve()({ id: 'v1', expectedApprovalVersion: 1 })).rejects.toMatchObject({ outcome: 'unknown' });
-    await expect(approve()({ id: 'v1', expectedApprovalVersion: 1 })).resolves.toMatchObject({ already: true });
-    expect(voucher()).toMatchObject({ approval_status: 'APPROVED', approval_version: 2 });
-    expect(pendingKeys()).toEqual([]);
-  });
-  it('dấu khoá chung bản trước của đúng phiếu: chặn, không gửi; phiếu khác duyệt được', async () => {
-    seedLegacyPending(legacyScope('v1'), new Date(T0 - 10 * 60_000));
-    await expect(approve()({ id: 'v1', expectedApprovalVersion: 1 })).rejects.toMatchObject({ message: expect.stringContaining('đối chiếu') });
-    expect(calls('approve_pending_income_expense_checked_v1')).toBe(0);
-    await expect(approve()({ id: 'v2', expectedApprovalVersion: 1 })).resolves.toMatchObject({ already: false });
-  });
-  it('duyệt kẹt không chặn huỷ chính phiếu đó', async () => {
-    io.server.failNext('approve_pending_income_expense_checked_v1', 'rpc', 'drop-before');
-    await expect(approve()({ id: 'v1', expectedApprovalVersion: 1 })).rejects.toMatchObject({ outcome: 'unknown' });
-    await expect(fn<{ voucherId: string; reason: string }>(() => useCancelVoucherFlex())({ voucherId: 'v1', reason: 'Ghi phiếu bị trùng' })).resolves.toMatchObject({ changed: true });
-  });
-});
-
 const LY_DO = 'Ghi phiếu bị trùng';
-describe.each([
-  ['hook huỷ tên cũ', () => useCancelIncomeExpense(), (reason: string) => ({ id: 'v1', reason })],
-  ['hook huỷ linh hoạt tên cũ', () => useCancelVoucherFlex(), (reason: string) => ({ voucherId: 'v1', reason })],
-  ['hook huỷ phiếu thu tên cũ', () => useCancelIncomeVoucher(), (reason: string) => ({ voucherId: 'v1', reason })],
-] as const)('%s đi cửa Huỷ (cách B)', (_label, hook, dauVao) => {
-  const cancel = (reason = LY_DO) => fn<unknown, ThuChiHuyResult>(hook)(dauVao(reason));
+describe('Huỷ phiếu (cách B)', () => {
+  const cancel = (reason = LY_DO) => fn<ThuChiHuyInput, ThuChiHuyResult>(() => useThuChiHuy())({ voucherId: 'v1', reason });
   const keys = () => io.server.rpcCalls.filter(call => call.name === 'thu_chi_huy_v1').map(call => (call.args.input as Row).idempotencyKey);
   it('lệnh không tới máy chủ: bấm lại huỷ NGAY, không chờ 2 phút, đúng mã cũ', async () => {
     io.server.failNext('thu_chi_huy_v1', 'rpc', 'drop-before');
@@ -163,10 +120,16 @@ describe.each([
     await expect(cancel()).resolves.toMatchObject({ mode: 'THU' });
     expect(pendingKeys()).toEqual([]);
   });
-  it('dấu khoá chung bản trước: chặn đúng phiếu đó, không gửi', async () => {
+  it('dấu khoá chung bản trước: chặn đúng phiếu đó, không gửi; phiếu khác huỷ được', async () => {
     seedLegacyPending(legacyScope('v1'), new Date(T0 - 10 * 60_000));
     await expect(cancel()).rejects.toMatchObject({ message: expect.stringContaining('đối chiếu') });
     expect(calls('thu_chi_huy_v1')).toBe(0);
+    await expect(fn<ThuChiHuyInput, ThuChiHuyResult>(() => useThuChiHuy())({ voucherId: 'v2', reason: LY_DO })).resolves.toMatchObject({ voucherId: 'v2', changed: true });
+  });
+  it.each(['voucher-approve', 'voucher-cancel', 'voucher-flex-cancel', 'voucher-income-cancel'])('dấu `%s` của nút đã gỡ còn kẹt: không chặn huỷ chính phiếu đó', async namespace => {
+    seedLegacyPending({ ...legacyScope('v1'), namespace }, new Date(T0 - 10 * 60_000));
+    await expect(cancel()).resolves.toMatchObject({ changed: true });
+    expect(calls('thu_chi_huy_v1')).toBe(1);
   });
 });
 

@@ -83,7 +83,7 @@ Chủ công ty chốt **duyệt phiếu MỘT đường duy nhất ở Thu chi**
 - Màn **Chờ duyệt** (`/approvals`, menu Tài chính → Chờ duyệt) **đã bỏ**; mục menu không còn, đường dẫn cũ tự chuyển về `/income-expense?approval_status=UNAPPROVED&layer=PENDING`. Nút **Từ chối** chỉ màn đó có nên bỏ theo; bỏ phiếu chờ duyệt dùng **Huỷ** (bắt buộc lý do).
 - Web duyệt bằng nút **Duyệt** trên dòng phiếu / hộp chi tiết → hộp **Xác nhận duyệt phiếu** → `approve_income_expense_v2` (Chỉ duyệt) hoặc `approve_and_post_income_expense_v2` (Duyệt và Chi… / Duyệt và Thu…, khi người duyệt giữ sổ quỹ của phiếu).
 - Phiếu chi theo **sổ tổng lợi nhuận** (chi lợi nhuận cổ đông, tạm ứng lợi nhuận, lương điều hành) trước đây bắt sang màn Chờ duyệt; nay cũng duyệt ở Thu chi, hộp có thêm thẻ số dư sổ tổng và chỉ chi từ đúng sổ quỹ đã chọn lúc lập. Luật ai được duyệt không đổi (xem `12-co-dong-loi-nhuan.md`).
-- **Phía máy chủ không đổi:** bảng `approval_requests`, quy tắc duyệt, `list_my_pending_approvals_v1`, `decide_financial_request_v2`… vẫn chạy ngầm — chốt sổ tổng vẫn đòi phiếu có yêu cầu duyệt đang chờ, Hermes vẫn đọc hộp chờ. Chỉ bỏ màn hình web. Các hook `src/hooks/useApprovals.ts` còn trong mã (dọn ở đợt sau) nhưng không màn nào dùng.
+- **Phía máy chủ không đổi:** bảng `approval_requests`, quy tắc duyệt, `list_my_pending_approvals_v1`, `decide_financial_request_v2`… vẫn chạy ngầm — chốt sổ tổng vẫn đòi phiếu có yêu cầu duyệt đang chờ, Hermes vẫn đọc hộp chờ. Chỉ bỏ màn hình web. Hook đọc hộp chờ của web đã xoá 25/12/2026.
 
 ## Cấu hình ngưỡng
 

@@ -71,7 +71,7 @@ describe('lamMoiThuChi', () => {
   it('mọi chỗ đọc tiền của phiếu đều được đánh dấu cũ: danh sách, sổ quỹ, lương, hoa hồng, phí kỳ, quyết toán, hoá đơn, bàn giao', () => {
     const khoa = [
       ['income-expenses', 'org'], ['income-expense', 'v1'], ['income-expense-batches'], ['voucher-with-batch', 'v1'], ['thu-chi-nut', 'v1'], ['voucher-change-log', 'v1'],
-      ['accounts-with-balance'], ['cash-flow-by-day'], ['pending-approvals'],
+      ['accounts-with-balance'], ['cash-flow-by-day'],
       ['manager-salary', '2026-11-01'], ['salary-pending-payouts'], ['manager-salary-payouts'],
       ['commission-interventions'], ['contract-commission-followups'], ['existing-commission-vouchers'], ['commission-voucher-facts', 'v1'],
       ['period-fee-status'], ['invoices'], ['invoice', 'hd'], ['invoice-history', 'hd'], ['payments'], ['unpaid-invoices'],
@@ -79,6 +79,16 @@ describe('lamMoiThuChi', () => {
       ['reservation-settlements'], ['deposit-dashboard'], ['deposit-breakdown'], ['cash-handovers'], ['handover-vouchers', 'bg'],
       ['profit-ledger'], ['shared-fund'], ['monthly-building-profit'], ['settlement-report'],
     ];
+    for (const key of khoa) client.setQueryData(key, 1);
+    lamMoiThuChi(client);
+    expect(khoa.filter(key => !cu(key))).toEqual([]);
+  });
+  it('phiếu bỏ cọc của thanh lý kéo theo hoá đơn: danh sách và tổng hoá đơn, lần thu, bảng tổng quan, báo cáo đều cũ', () => {
+    const khoa = [
+      'invoices-legacy', 'invoice-vouchers', 'invoice-statistics', 'invoice-totals-by-ids', 'first-invoice-details', 'profit-report-invoices', 'invoice-collectors',
+      'ie-related-invoice', 'room-latest-invoice', 'payments-summary', 'invoice-payments-summary', 'dashboard-summary', 'dashboard-alerts', 'recent-activities',
+      'reports', 'profit-verification', 'income-expense-revisions',
+    ].map(ten => [ten]);
     for (const key of khoa) client.setQueryData(key, 1);
     lamMoiThuChi(client);
     expect(khoa.filter(key => !cu(key))).toEqual([]);

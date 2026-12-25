@@ -1,11 +1,9 @@
 import {financialReadRows} from '@/lib/financialReadValidation';
 import { voucherOutcomeUnknown } from '@/lib/voucherFeedback';
-// Sửa phiếu thu chi Chờ duyệt có lưu vết + duyệt có kiểm phiên bản (đợt 1, 25/09/2026).
+// Sửa phiếu thu chi chưa vào sổ, có lưu vết (đợt 1, 25/09/2026).
 //
-//   revise_pending_income_expense_v1   — mọi lần sửa phiếu Chờ duyệt (form Sửa, hộp
-//                                        Duyệt đổi sổ/ảnh, đổi sổ cả đợt, sửa người nhận)
-//   approve_pending_income_expense_checked_v1 — nút Duyệt gửi kèm phiên bản đang xem;
-//                                        phiếu vừa bị sửa ⇒ PT409 "tải lại"
+//   revise_pending_income_expense_v1   — mọi lần sửa phiếu (form Sửa, đổi sổ cả đợt, sửa người nhận); phiếu vừa bị
+//                                        người khác sửa ⇒ PT409 "tải lại"
 //   income_expense_revisions           — lịch sử sửa (RLS cùng tầm nhìn phiếu)
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -174,20 +172,3 @@ export function useReviseIncomeExpense() {
     },
   });
 }
-
-export interface ApproveCheckedInput {
-  voucherId: string;
-  expectedApprovalVersion: number;
-}
-
-export async function approveCheckedVoucher(input: ApproveCheckedInput) {
-  const { data, error } = await supabase.rpc("approve_pending_income_expense_checked_v1", {
-    p_voucher: input.voucherId,
-    p_expected_approval_version: input.expectedApprovalVersion,
-  });
-  if (error) throw error;
-  return z
-    .object({ id: z.string(), approved: z.boolean(), already: z.boolean().optional(), mode: z.string().optional() })
-    .parse(data);
-}
-

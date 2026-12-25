@@ -128,22 +128,12 @@
     {
       "id": "pending-approvals",
       "kind": "rpc",
-      "description": "Hộp /approvals: việc chờ chính người hỏi duyệt (crm_read_pending_approvals).",
+      "description": "Việc chờ chính người hỏi duyệt (crm_read_pending_approvals). Web không còn màn này, chỉ Hermes đọc.",
       "rpc": [
         "list_my_pending_approvals_v1"
       ],
-      "web": [
-        {
-          "path": "src/hooks/useApprovals.ts",
-          "region": "pending-approvals",
-          "sha256": "069149e58b7037c6c75d19323073166368bf9a673350412e54edc201347989ca"
-        }
-      ],
-      "webCalls": [
-        {
-          "path": "src/hooks/useApprovals.ts",
-          "rpc": "list_my_pending_approvals_v1"
-        }
+      "successorGuard": [
+        "list_my_pending_approvals_v1"
       ],
       "hermes": [
         {
