@@ -104,6 +104,25 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+describe('liên kết điều hướng', () => {
+  it('mỗi mục chỉ có một điểm dừng Tab và lương nhân viên vẫn mở ở tab mới', () => {
+    io.perms = { salary: { view: true } };
+    const view = mount(undefined, '/finance/salary');
+    const salary = nav().querySelector<HTMLAnchorElement>('a[href="/finance/my-salary"]');
+    expect(salary?.target).toBe('_blank');
+    expect(salary?.rel).toBe('noopener noreferrer');
+    expect(nav().querySelector('a[href="/finance/salary"]')).toBeNull();
+    for (const link of nav().querySelectorAll<HTMLAnchorElement>('a[href]')) {
+      expect(link.tabIndex).toBe(0);
+      expect(link.querySelector('button,a,input,[tabindex]')).toBeNull();
+    }
+    io.perms = { salary: { view: true, lock: true } };
+    view.rerender(tree());
+    expect(nav().querySelector('a[href="/finance/my-salary"]')).toBeNull();
+    expect(nav().querySelector<HTMLAnchorElement>('a[href="/finance/salary"]')?.target).toBe('');
+  });
+});
+
 describe('Cài đặt hệ thống', () => {
   it('tìm không dấu chỉ trả mục được xem, không nhầm AI với vai trò', () => {
     io.perms = { users: { view: true } };

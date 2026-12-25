@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
 import { cn, normalizeVietnamese } from '@/lib/utils';
 import { prefetchOnIntent } from '@/lib/prefetchIntent';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -421,25 +421,26 @@ const Sidebar = ({
     const active = isActive(item.href);
     const Icon = item.icon;
 
+    // Liên kết tự nhận kiểu nút để mỗi mục chỉ có một điểm dừng Tab.
+    const linkProps = {
+      className: cn(
+        buttonVariants({ variant: 'ghost' }),
+        'w-full justify-start gap-2 text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
+        active && 'bg-sidebar-accent text-sidebar-primary font-medium'
+      ),
+      title: collapsed ? item.title : undefined,
+    };
     const inner = (
-      <Button
-        variant="ghost"
-        className={cn(
-          'w-full justify-start gap-2 text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
-          active && 'bg-sidebar-accent text-sidebar-primary font-medium'
-        )}
-        // Ở rail chỉ còn icon: nhãn phải có title để vẫn đọc được khi hover.
-        title={collapsed ? item.title : undefined}
-      >
+      <>
         <Icon className="h-4 w-4 shrink-0" />
         <span className={cn('truncate text-sm', fadeLabel)}>{item.title}</span>
-      </Button>
+      </>
     );
 
     // Nhân viên (không phải admin module): mở trang self-view ở TAB MỚI.
     if (item.selfHref && !salaryAdmin) {
       return (
-        <a key={item.href} href={item.selfHref} target="_blank" rel="noopener noreferrer">
+        <a key={item.href} {...linkProps} href={item.selfHref} target="_blank" rel="noopener noreferrer">
           {inner}
         </a>
       );
@@ -450,6 +451,7 @@ const Sidebar = ({
     return (
       <Link
         key={item.href}
+        {...linkProps}
         to={item.href}
         aria-current={active ? 'page' : undefined}
         onClick={() => { setSearch(null); onNavigate?.(); }}

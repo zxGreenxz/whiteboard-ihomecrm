@@ -33,6 +33,13 @@ for (const role of ['chunha', 'quanly'] as const) {
       }
       await link('/settings/hermes').last().scrollIntoViewIfNeeded();
       await info.attach('menu-cai-dat', { body: await sidebar.screenshot({ animations: 'disabled' }), contentType: 'image/png' });
+      // Một lần Tab phải rời hẳn từng liên kết, kể cả khi có biểu tượng và nhãn bên trong.
+      for (const item of await nav.locator('a[href]:visible').all()) {
+        await item.focus();
+        await expect(item).toBeFocused();
+        await page.keyboard.press('Tab');
+        expect(await item.evaluate(el => el.contains(document.activeElement))).toBe(false);
+      }
       await group('Tìm cài đặt').click();
       const input = nav.getByRole('searchbox');
       await input.fill('nguon ai');
