@@ -36,7 +36,7 @@ export interface TileSpec {
   now: string;
   /** Màu tình trạng phòng đứng trước tên ô, cùng màu với sơ đồ phòng. */
   marker?: RoomState;
-  /** Giải thích một câu trong khung chi tiết: con số này đếm cái gì. */
+  /** Giải thích một câu trong ngăn xem nhanh: con số này đếm cái gì. */
   meaning: string;
   tone: TileTone;
   /** Dạng đầu tiên là dạng mặc định. */
@@ -140,7 +140,7 @@ export const TILE_CATALOG: Record<TileId, TileSpec> = {
     forms: ['con-so', 'danh-sach'],
     reads: [{ module: 'income_expenses', action: 'view' }],
     targets: [{
-      path: '/income-expense?approval_status=CHUA_CHI', title: 'Phiếu thu chi',
+      path: '/income-expense', title: 'Phiếu thu chi',
       module: 'income_expenses', action: 'view',
     }],
   },

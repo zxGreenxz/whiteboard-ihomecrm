@@ -98,6 +98,17 @@ it.each([false, true])('U01 — Chủ trọ: cho tôi tìm không dấu đúng t
   expect(screen.getByText('Tòa Bình Minh · 101')).toBeTruthy();
 });
 
+it.each([false, true])('Bảng chính mở từ một dòng: hiện đúng phòng đó, kể cả phòng đã thuê; giá trị lạ thì như mở thường, mobile=%s', mobile => {
+  sessionStorage.setItem('flt:sale-phong:status', '"all"'); sessionStorage.setItem('flt:sale-phong:search', '"Bình Minh 101"');
+  const view = render(<QuickRoomBoard mobile={mobile} />);
+  expect(screen.getByText('Tòa Bình Minh · 101')).toBeTruthy();
+  expect(screen.queryByText('Tòa Ánh Dương · 101')).toBeNull();
+  view.unmount();
+  sessionStorage.setItem('flt:sale-phong:status', '"la"'); sessionStorage.setItem('flt:sale-phong:search', '{hỏng');
+  render(<QuickRoomBoard mobile={mobile} />);
+  expect(screen.getByText('Tòa Ánh Dương · 101')).toBeTruthy();
+});
+
 it('U02 — Quản lý: chỉ lưu giá/chính sách vừa sửa, giữ các trường khác và báo đúng phòng đã lưu', async () => {
   render(<QuickRoomBoard />); openFirst(); changePrice('3250000');
   fireEvent.change(screen.getByLabelText('Khuyến mãi / chính sách gửi khách'), { target: { value: '' } });

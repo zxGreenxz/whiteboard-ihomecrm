@@ -1,5 +1,24 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties, type RefObject } from 'react';
 
+/** Dưới bề ngang này thì cạnh ngăn xem nhanh không còn đủ chỗ cho hai ô một hàng: ngăn che hết bảng. */
+const BESIDE_FROM = 880;
+
+/** Ngăn xem nhanh đứng cạnh bảng được, hay phải che bảng (điện thoại, máy tính bảng dựng dọc). */
+export function useBeside(stage: RefObject<HTMLElement>): boolean {
+  const [beside, setBeside] = useState(true);
+  useLayoutEffect(() => {
+    const node = stage.current;
+    if (!node) return;
+    const measure = () => setBeside(node.clientWidth >= BESIDE_FROM);
+    measure();
+    if (typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(measure);
+    watch.observe(node);
+    return () => watch.disconnect();
+  }, [stage]);
+  return beside;
+}
+
 /**
  * Đang sắp xếp thì cả bảng thu nhỏ cho vừa phần còn lại cạnh khung cài đặt: thứ nhìn thấy đúng là bố cục sẽ dùng,
  * không phải một bảng khác bị bóp hẹp. `--bc-full` là chiều cao màn thật, để các hàng giữ đúng tỷ lệ;

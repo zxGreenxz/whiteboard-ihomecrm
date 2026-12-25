@@ -14,7 +14,7 @@ const QUIET: Record<RealtimeLinkState, string> = {
 };
 
 /** Dòng tin mới nhất của cả bảng; chưa có tin thì nói bảng đang theo dõi hay đang mất kết nối. */
-function NewsLine({ latest, onOpen }: { latest: TileChange | null; onOpen: (change: TileChange) => void }) {
+function NewsLine({ latest, onOpen }: { latest: TileChange | null; onOpen: ((change: TileChange) => void) | null }) {
   const { state } = useRealtimeHealth();
   const title = latest ? TILE_CATALOG[latest.tileId].title : '';
   const said = latest ? `${latest.actor ? `${latest.actor}: ` : ''}${latest.text}` : '';
@@ -22,7 +22,7 @@ function NewsLine({ latest, onOpen }: { latest: TileChange | null; onOpen: (chan
     <div className="bc-line">
       <i className="bc-dot" data-state={state !== 'connected' ? 'off' : latest && !latest.seen ? 'fresh' : undefined} aria-hidden="true" />
       {latest ? (
-        <button type="button" onClick={() => onOpen(latest)} title={`Xem chi tiết ${title}`}>
+        <button type="button" disabled={!onOpen} onClick={() => onOpen?.(latest)} title={`Xem nhanh ${title}`}>
           <time dateTime={new Date(latest.at).toISOString()}>{clockVN(latest.at)}</time>{' '}
           {latest.actor && <b>{latest.actor}: </b>}{latest.text}
         </button>
@@ -53,7 +53,8 @@ export interface BoardHeaderProps {
   face: BoardFace;
   onFace: (face: BoardFace) => void;
   latest: TileChange | null;
-  onNews: (change: TileChange) => void;
+  /** Mở ngăn của ô vừa có tin; null khi đang thêm bớt ô. */
+  onNews: ((change: TileChange) => void) | null;
   month: string;
   /** Tháng chứa hôm nay. */
   thisMonth: string;

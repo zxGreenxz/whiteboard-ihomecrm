@@ -650,7 +650,7 @@ một nguồn. Phần chưa trang nào đọc thì nằm ở [useBangChinhFund.t
   (`TILE_CATALOG[id].face`), mỗi mặt nhớ cách xếp riêng. Chỉ mặt đang xem mới dựng ô và gọi mạng. Người chỉ xem được ô của
   một mặt thì không thấy nút đổi mặt.
 
-- **Mỗi ô một chỉ số**, khung chia hai nửa: nửa trên là chuyện của **hôm nay** (bấm mở khung chi tiết), nửa dưới là số
+- **Mỗi ô một chỉ số**, khung chia hai nửa: nửa trên là chuyện của **hôm nay** (bấm mở ngăn xem nhanh), nửa dưới là số
   **hiện có** (bấm mở trang liên kết), tên nằm dưới khung. Danh mục ô, quyền đọc và trang mở ra:
   [tileCatalog.ts](src/pages/bang-chinh/tileCatalog.ts); quy tắc tính: [metrics.ts](src/pages/bang-chinh/metrics.ts) và
   [fundMetrics.ts](src/pages/bang-chinh/fundMetrics.ts) cho mặt quỹ.
@@ -676,6 +676,18 @@ một nguồn. Phần chưa trang nào đọc thì nằm ở [useBangChinhFund.t
     nhóm Đã thanh lý.
   - Số vừa ghi hôm nay của «Chưa ghi điện nước» tính theo lúc NHẬP, vì ngày ghi trên chỉ số thường để cuối kỳ.
   - Ô nào không chia được theo toà thì khi đang lọc toà vẫn tính cả công ty và ghi rõ điều đó.
+- **Ngăn xem nhanh** ([TileDetailPanel.tsx](src/pages/bang-chinh/TileDetailPanel.tsx)) mở **cạnh bảng**: bảng xếp lại ít cột
+  hơn chứ không bị che, bấm ô khác hoặc nút ‹ › là đổi nội dung ngăn. Khung bảng hẹp dưới 880px (`useBeside`) thì ngăn
+  phủ kín bảng. Đổi sang mặt kia thì ngăn đóng, ‹ › chỉ đi trong mặt đang xem. Trong ngăn: con số lớn, chuyện hôm nay,
+  hình riêng của ô, rồi ba phần **Danh sách**, **Nhật ký** (thay đổi và thông báo gộp theo giờ), **Số liệu**; ô Phòng trống
+  có thêm **Sơ đồ**. Danh sách có nút lọc nhanh, từ 13 dòng có ô tìm.
+- **Mỗi dòng hai chỗ bấm** ([quickView.ts](src/pages/bang-chinh/quickView.ts)): tên mở hồ sơ, nút bên phải vào thẳng việc
+  (Thu tiền, Chi, Gia hạn, Giữ chỗ, Lập hợp đồng, Trả lương, Đối soát, Quyết toán, Ghi số, Lập hoá đơn…). Chữ trên nút theo
+  quyền của người xem ở đúng toà đó, thiếu quyền thì chỉ ghi «Xem…». Yêu cầu mở (`OpenRequest`) thu trang về toà của dòng rồi
+  đặt thêm bộ lọc riêng, đi trong `location.state` nên F5 vẫn còn; trang đích đọc bộ lọc chỉ nhận lúc mở bằng
+  [openedWith.ts](src/lib/openedWith.ts). Đóng khung là về đúng danh sách để làm dòng kế.
+- **Tin mới** tính là đã xem khi bấm «Đã xem», đóng ngăn, sang ô khác hoặc mở trang của ô; mở ngăn thôi thì chưa. Thông báo
+  chỉ thành đã đọc khi bấm «Đã xem», dấu tích ở Nhật ký, hoặc mở chính thông báo đó.
 - **Khung nổi** ([FloatingFrame.tsx](src/pages/bang-chinh/FloatingFrame.tsx)) dựng nguyên trang thật trong bộ định tuyến
   riêng, bỏ thanh bên và đầu trang nhờ `EmbeddedLayoutProvider` của `MainLayout`. Đi về `/`, `/dashboard` hoặc
   `/bang-chinh` từ trong khung là đóng khung. Địa chỉ `?mo=<ô>` nên nút lùi của trình duyệt cũng đóng được. Bộ lọc của
