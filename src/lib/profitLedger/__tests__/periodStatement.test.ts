@@ -21,11 +21,11 @@ const run = (s: ProfitSettlementRow[], extra: Partial<MyShareholderPosition> = {
   base as MyProfitLedger, { settlements: s, advance_outstanding: 30, ...extra } as MyShareholderPosition,
 );
 describe('đối chiếu kỳ lợi nhuận và đợt ứng tháng kế tiếp', () => {
-  it('qua năm, tách ứng chờ và phiếu tiền của lần chốt', () => {
+  it('qua năm, tách ứng chưa chi và phiếu tiền của lần chốt', () => {
     expect(adjacentPeriod('2026-01-20', -1)).toBe('2025-12-01');
     const { periods } = run([settlement()]);
     expect(periods.get('2025-11-01')).toMatchObject({ approved: 130, offset: 0, balance: 130, status: 'Chốt gộp đến 12/2025' });
-    expect(periods.get('2025-12-01')).toMatchObject({ approved: 0, pending: 90, offset: 100, balance: 30, cash: 0, status: 'Chờ ghi chi' });
+    expect(periods.get('2025-12-01')).toMatchObject({ approved: 0, pending: 90, offset: 100, balance: 30, cash: 0, status: 'Lần chốt chưa chi' });
     expect(postedCash(base.payouts)).toBe(130);
   });
   it('ghi tiền đúng một lần ở kỳ chốt cuối, chỉ sau khi ghi sổ', () => {

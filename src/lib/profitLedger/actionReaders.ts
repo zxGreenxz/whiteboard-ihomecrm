@@ -14,8 +14,8 @@ import {
   bool, fail, money, month, obj, oneOf, optMoney, optMonth, optStr, str,
 } from './readPrimitives';
 import {
-  readExcluded, readMarkerWithTime,
-  type ExcludedBeforeMarker, type ProfitLedgerMarkerWithTime, type ProfitLedgerSubjectKind,
+  LEDGER_PAYOUT_STATES, readExcluded, readMarkerWithTime,
+  type ExcludedBeforeMarker, type LedgerPayoutState, type ProfitLedgerMarkerWithTime, type ProfitLedgerSubjectKind,
 } from './sharedReaders';
 
 /* ───────────────────────────── E6 profit_ledger_payout_cancel_v1 ───────────────────────────── */
@@ -135,7 +135,8 @@ export interface ManagerSalaryPayoutResult {
   manager_salary_voucher_id: string;
   approval_request_id: string | null;
   manager_id: string;
-  state: 'PENDING_APPROVAL';
+  /** PENDING_APPROVAL: phiếu Chưa chi · POSTED: máy chủ đã chi luôn. */
+  state: LedgerPayoutState;
   /** Chỉ khi sổ tổng chạy thật (CANONICAL): số còn lại trước phiếu này; route khác ⇒ null. */
   balance_before: number | null;
 }
@@ -151,7 +152,7 @@ export function readManagerSalaryPayoutResult(value: unknown, managerId: string)
     manager_salary_voucher_id: legacyId,
     approval_request_id: optStr(root.approval_request_id ?? null, 'E11.approval_request_id'),
     manager_id: managerId,
-    state: oneOf(root.state, ['PENDING_APPROVAL'] as const, 'E11.state'),
+    state: oneOf(root.state, LEDGER_PAYOUT_STATES, 'E11.state'),
     // Nhánh LEGACY/SHADOW không có khoá này (thân cũ) — vắng mặt là hợp lệ, không phải 0.
     balance_before: 'balance_before' in root ? money(root.balance_before, 'E11.balance_before') : null,
   };

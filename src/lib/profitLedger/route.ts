@@ -36,7 +36,7 @@ export interface ProfitLedgerRouteState {
 export const PROFIT_LEDGER_BANNERS = {
   LEGACY: 'Sổ tổng đang xem thử — chưa chi lợi nhuận cổ đông được',
   SHADOW: 'Đang đặt mốc đã trả đủ — chưa mở chi',
-  FROZEN: 'Sổ tổng đang đóng băng — chỉ huỷ được, chưa chi hay duyệt được',
+  FROZEN: 'Sổ tổng đang đóng băng — chỉ huỷ được, chưa chi được',
 } as const;
 
 const ROUTE_STATES: Readonly<Record<ProfitLedgerRoute, Omit<ProfitLedgerRouteState, 'route'>>> = {

@@ -113,7 +113,7 @@ vi.mock('@/hooks/profit-ledger/useProfitLedgerQueries', () => ({
 }));
 vi.mock('@/hooks/profit-ledger/useOwnerPayoutPosting', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/hooks/profit-ledger/useOwnerPayoutPosting')>(),
-  useOwnerPayoutPosting: () => ({ stepFor: () => null }),
+  useOwnerPayoutPosting: () => ({ xet: () => ({ vuong: 'Bạn không giữ sổ này.' }) }),
 }));
 vi.mock('@/hooks/profit-ledger/useProfitLedgerMutations', () => ({
   useCreateShareholderAdvance: () => ({ mutateAsync: h.advance, isPending: false }),
@@ -265,7 +265,7 @@ describe('chế độ Tạm Ứng của form', () => {
     fireEvent.change(o('shareholderId')!, { target: { value: 'sh-1' } });
     fireEvent.change(o('accountId')!, { target: { value: 'a-giu' } });
     const box = await screen.findByTestId('profit-advance-preview');
-    expect(box.textContent).toMatch(/Bạn lập hộ: phiếu chờ người có quyền duyệt/);
+    expect(box.textContent).toMatch(/Bạn lập hộ, phiếu nằm ở Chưa chi chờ chủ công ty bấm Chi/);
     expect(screen.queryByTestId('profit-advance-position')).toBeNull();
     expect(panel().textContent).not.toMatch(/Lợi nhuận chưa chi|Tạm ứng đang có|7\.777\.000|1\.111\.000|6\.666\.000/);
     fireEvent.change(o('shareholderId')!, { target: { value: 'sh-toi' } });
@@ -290,7 +290,7 @@ describe('chế độ Tạm Ứng của form', () => {
     // Lần kiểm mới về (máy chủ không gửi số cho người lập hộ): vẫn không có số nào.
     h.holdPreview = false;
     fireEvent.change(o('note')!, { target: { value: 'Ứng hộ' } });
-    expect((await screen.findByTestId('profit-advance-preview')).textContent).toMatch(/Bạn lập hộ: phiếu chờ người có quyền duyệt/);
+    expect((await screen.findByTestId('profit-advance-preview')).textContent).toMatch(/Bạn lập hộ, phiếu nằm ở Chưa chi chờ chủ công ty bấm Chi/);
     expect(panel().textContent).not.toMatch(/Lợi nhuận chưa chi|Tạm ứng đang có|7\.777\.000|1\.111\.000|1\.611\.000|6\.666\.000|6\.166\.000/);
   });
   it('Lưu ⇒ gọi lệnh tạm ứng đúng nội dung, KHÔNG gọi lệnh tạo phiếu thường; xong thì đóng hộp', async () => {

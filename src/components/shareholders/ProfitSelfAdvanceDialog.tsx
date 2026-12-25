@@ -3,7 +3,7 @@
 //
 // Mọi khoản ứng đều là TẠM ỨNG, cộng dồn: KHÔNG còn ô "xác nhận phần vượt" và KHÔNG bắt lý do (ghi chú tuỳ
 // ý). Hộp hiện "Lợi nhuận chưa chi", "Tạm ứng đang có" và số sau phiếu này; ứng vượt lợi nhuận chưa chi chỉ
-// CẢNH BÁO, không chặn. Phiếu nào cũng CHỜ CHỦ DUYỆT — tiền chưa ra khỏi sổ. Sổ tổng chưa chạy thật / đóng
+// CẢNH BÁO, không chặn. Phiếu nằm ở Chưa chi tới khi chủ bấm Chi. Sổ tổng chưa chạy thật / đóng
 // băng / còn phiếu lương cần chủ xem lại / chưa giữ sổ nào ⇒ khoá gửi (máy chủ cũng chặn). Chưa giữ sổ nào thì hộp
 // chỉ đường: nhờ người đang giữ sổ quỹ lập phiếu Tạm Ứng hộ ở Thu chi (người nhận vẫn là mình).
 
@@ -146,7 +146,7 @@ export default function ProfitSelfAdvanceDialog({ open, onOpenChange, organizati
         return;
       }
       const result = await create();
-      toast.success(`Đã lập ${result.code ? `phiếu ${result.code}` : 'phiếu'} tạm ứng ${formatVND(result.advance_amount)}: chờ người có quyền duyệt, chưa chi tiền.`);
+      toast.success(`Đã lập ${result.code ? `phiếu ${result.code}` : 'phiếu'} tạm ứng ${formatVND(result.advance_amount)}. ${result.state === 'POSTED' ? 'Đã chi.' : 'Phiếu đang ở Chưa chi.'}`);
       onOpenChange(false);
     } catch (error) {
       const info = profitLedgerErrorMessage(error, 'advance');
@@ -165,7 +165,7 @@ export default function ProfitSelfAdvanceDialog({ open, onOpenChange, organizati
         <DialogHeader>
           <DialogTitle>Chi tạm ứng lợi nhuận cho tôi</DialogTitle>
           <DialogDescription>
-            Chỉ ứng cho chính bạn, từ sổ quỹ bạn đang giữ. Quy trình duyệt hiển thị theo tài khoản lập phiếu.
+            Chỉ ứng cho chính bạn, từ sổ quỹ bạn đang giữ.
           </DialogDescription>
         </DialogHeader>
 
@@ -261,7 +261,7 @@ export default function ProfitSelfAdvanceDialog({ open, onOpenChange, organizati
                   </Button>
                 ) : (
                   <Button type="submit" className="flex-1 sm:flex-none" disabled={(!owner.created && locked) || createMut.isPending || owner.busy || (owner.active && owner.disabled)}>
-                    {createMut.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{owner.active ? owner.label : 'Lập phiếu chờ duyệt'}
+                    {createMut.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}{owner.active ? owner.label : 'Lập phiếu'}
                   </Button>
                 )}
               </DialogFooter>
