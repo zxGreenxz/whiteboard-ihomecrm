@@ -12,6 +12,7 @@ export const suggestionSchema = z.object({
   account: text,
   state: text,
   source_day: text,
+  contact_alias: text.nullish(),
   building_id: text.nullish(),
   room: text.nullish(),
   source_kind: text.nullish(),
@@ -55,6 +56,12 @@ export function Suggestion({
               : "Tin"}{" "}
         ngày {item.source_day.slice(8)}/{item.source_day.slice(5, 7)}
       </div>
+      {item.contact_alias?.trim() && (
+        <p className="mt-2 w-fit max-w-full rounded-lg bg-teal-50 px-2 py-1 text-sm font-semibold text-teal-900 [overflow-wrap:anywhere]">
+          <span className="sr-only">Khách Zalo </span>
+          {item.contact_alias}
+        </p>
+      )}
       <h3 className="mt-1 break-words font-bold">{item.title}</h3>
       <p className="mb-3 mt-1 break-words text-sm text-slate-600">{item.reason}</p>
       {mode === "confirmed" ? (
