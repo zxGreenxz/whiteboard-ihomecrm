@@ -86,9 +86,9 @@ Hộp **Đã lập phiếu hoàn trả** có sẵn nút **Chi**: bạn đang gi�
 
 Hoàn **cọc** khi thanh lý hợp đồng đi theo luồng riêng — xem [Hoàn / bỏ cọc](/03-quan-ly-van-hanh/hoan-bo-coc/).
 
-## Báo cáo Tiền thừa có phải số dư credit khách hàng chính xác không?
+## Làm sao kiểm tra tiền khách trả dư?
 
-Chưa. Báo cáo hiện tính `paid_amount - total_amount` trên hoá đơn. Nguồn authoritative của credit còn lại là `customer_credit_lots.remaining_amount`, vì credit có thể đã được áp dụng hoặc hoàn ở bước khác. Dùng báo cáo hiện tại như **chỉ báo reconciliation theo hoá đơn**, không dùng nó làm số dư nghĩa vụ cuối cùng với khách. Xem [Tiền thừa](/03-quan-ly-van-hanh/tien-thua/) và tab **Tiền thừa** trong [Trung tâm báo cáo tài chính](/04-bao-cao/hub-tai-chinh/).
+Mở [Hoá đơn](/03-quan-ly-van-hanh/hoa-don/) để kiểm tra số đã thu. Khi xác định số dư còn lại, cần tính cả các khoản đã cấn trừ hoặc hoàn cho khách.
 
 ## Vì sao phòng chuyển sang Đã cọc/Giữ chỗ dù phiếu cọc còn Chờ thu?
 

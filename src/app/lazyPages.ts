@@ -76,8 +76,6 @@ export const TerminationsReport = lazy(() => import("../pages/reports/real-estat
 export const ExpenseRatioReport = lazy(() => import("../pages/reports/real-estate/ExpenseRatioReport"));
 export const CashFlowReport = lazy(() => import("../pages/reports/finance/CashFlowReport"));
 export const CashbookClosureRecord = lazy(() => import("../pages/reports/finance/CashbookClosureRecord"));
-export const PaymentScheduleReport = lazy(() => import("../pages/reports/finance/PaymentScheduleReport"));
-export const OverpaymentReport = lazy(() => import("../pages/reports/finance/OverpaymentReport"));
 export const DepositsReport = lazy(() => import("../pages/reports/finance/DepositsReport"));
 export const ProfitHubPage = lazy(() => import("../pages/reports/finance/ProfitHubPage"));
 export const LandlordSettlementPage = lazy(() => import("../pages/reports/finance/LandlordSettlementPage"));

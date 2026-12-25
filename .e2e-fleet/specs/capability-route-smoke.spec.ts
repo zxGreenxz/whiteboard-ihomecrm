@@ -61,7 +61,6 @@ const BE_MAT: ReadonlyArray<{ id: string; route: string; moc: string; ngoaiKhung
   { id: 'reports-real-estate', route: '/reports/real-estate', moc: 'Báo cáo' },
   { id: 'settings-general', route: '/settings/general', moc: 'Cài đặt' },
   { id: 'templates', route: '/settings/templates', moc: 'Mẫu biểu' },
-  { id: 'overpayment', route: '/reports/finance/overpayment', moc: 'Tiền thừa' },
 ];
 
 /**

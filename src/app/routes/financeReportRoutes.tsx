@@ -14,8 +14,6 @@ import {
   DepositsReport,
   FinanceReportsPage,
   LandlordSettlementPage,
-  OverpaymentReport,
-  PaymentScheduleReport,
   ProfitHubPage,
 } from "../lazyPages";
 import ProtectedRoute from "../../components/auth/ProtectedRoute";
@@ -47,8 +45,8 @@ export const financeReportRoutes = (
     <Route path="/report/finance-by-month" element={<Navigate to="/reports/finance/profit-distribution" replace />} />
     {/* 2 BC công nợ đã bỏ (Phase 7) — nghiệp vụ nợ xử lý ở màn Thu tiền */}
     <Route path="/report/finance/debt" element={<Navigate to="/thu-tien" replace />} />
-    <Route path="/report/finance/billing-calendar" element={<Navigate to="/reports/finance/payment-schedule" replace />} />
-    <Route path="/report/finance/prepaid" element={<Navigate to="/reports/finance/overpayment" replace />} />
+    <Route path="/report/finance/billing-calendar" element={<Navigate to="/reports/finance" replace />} />
+    <Route path="/report/finance/prepaid" element={<Navigate to="/reports/finance" replace />} />
     <Route path="/report/finance/deposit" element={<Navigate to="/reports/finance/deposits" replace />} />
     <Route path="/reports/finance" element={<ProtectedRoute><RequirePermission module="reports_finance"><FinanceReportsPage /></RequirePermission></ProtectedRoute>} />
     <Route path="/reports/finance/daily-cashbook" element={<Navigate to="/reports/finance/cash-flow" replace />} />
@@ -62,8 +60,8 @@ export const financeReportRoutes = (
     <Route path="/reports/finance/new-contract-debt" element={<Navigate to="/thu-tien" replace />} />
     <Route path="/reports/finance/debt" element={<Navigate to="/thu-tien" replace />} />
     <Route path="/reports/finance/customer-debt" element={<Navigate to="/thu-tien" replace />} />
-    <Route path="/reports/finance/payment-schedule" element={<ProtectedRoute><RequirePermission module="reports_finance" action="payment_schedule"><PaymentScheduleReport /></RequirePermission></ProtectedRoute>} />
-    <Route path="/reports/finance/overpayment" element={<ProtectedRoute><RequirePermission module="reports_finance" action="overpayment"><OverpaymentReport /></RequirePermission></ProtectedRoute>} />
+    <Route path="/reports/finance/payment-schedule" element={<Navigate to="/reports/finance" replace />} />
+    <Route path="/reports/finance/overpayment" element={<Navigate to="/reports/finance" replace />} />
     <Route path="/reports/finance/deposits" element={<ProtectedRoute><RequirePermission module="reports_finance" action="deposits_report"><DepositsReport /></RequirePermission></ProtectedRoute>} />
     <Route path="/reports/finance/business-performance" element={<ProtectedRoute><OldAnalysisRedirect /></ProtectedRoute>} />
     <Route path="/reports/finance/analysis" element={<ProtectedRoute><OldAnalysisRedirect /></ProtectedRoute>} />

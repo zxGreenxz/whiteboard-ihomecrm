@@ -82,7 +82,6 @@ export const sidebar: DefaultTheme.Sidebar = [
           { text: 'Thu chi — tạo phiếu', link: '/03-quan-ly-van-hanh/thu-chi/' },
           { text: 'Sổ quỹ', link: '/03-quan-ly-van-hanh/so-quy/' },
           { text: 'Bàn giao & đối soát', link: '/03-quan-ly-van-hanh/ban-giao-doi-soat/' },
-          { text: 'Tiền thừa', link: '/03-quan-ly-van-hanh/tien-thua/' },
           { text: 'Chia lợi nhuận cổ đông', link: '/03-quan-ly-van-hanh/chia-loi-nhuan/' },
           { text: 'Bảng lương quản lý', link: '/03-quan-ly-van-hanh/bang-luong/' },
           { text: 'Lương của tôi', link: '/03-quan-ly-van-hanh/luong-cua-toi/' },
@@ -128,7 +127,6 @@ export const sidebar: DefaultTheme.Sidebar = [
         items: [
           { text: 'Tổng quan', link: '/04-bao-cao/hub-tai-chinh/' },
           { text: 'Dòng tiền', link: '/04-bao-cao/dong-tien/' },
-          { text: 'Lịch thanh toán', link: '/04-bao-cao/lich-thanh-toan/' },
           { text: 'Danh sách tiền cọc', link: '/04-bao-cao/danh-sach-coc/' },
           { text: 'Chu kỳ Thu — Bàn giao', link: '/04-bao-cao/thu-ban-giao/' },
         ],

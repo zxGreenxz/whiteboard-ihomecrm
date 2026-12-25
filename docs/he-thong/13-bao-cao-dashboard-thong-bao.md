@@ -16,7 +16,7 @@ Domain này gồm 3 nhóm chức năng tách biệt về dữ liệu nhưng cùn
 |------|---------|--------------|
 | **Trang chủ** ([HomeRoute](src/pages/home/HomeRoute.tsx)) | Máy tính mở [Bảng chính](src/pages/bang-chinh/BangChinhPage.tsx), điện thoại mở [lưới chức năng](src/pages/home/HomeLauncher.tsx). Địa chỉ cũ `/dashboard` chuyển về `/`. | Dùng dữ liệu và quyền của từng màn |
 | **Báo cáo BĐS** (`/reports/real-estate/*`) | 8 báo cáo vận hành bất động sản: phòng trống, HĐ sắp hết hạn, lấp đầy, gia hạn/chuyển nhượng, khuyến mại, cho thuê mới, bỏ trả/thanh lý, tỉ lệ chi phí | Không — đọc `rooms`/`contracts`/`contract_extensions`/`income_expenses` |
-| **Báo cáo Tài chính** (`/reports/finance/*`) | Hub có **7** thẻ (ba trang phân tích và sổ quỹ ngày đã gỡ 22/12/2026, xem §5.8): **Bàn giao tiền & Đối soát sổ (§5.9)**, **Chu kỳ Thu — Bàn giao (§5.10)**, dòng tiền, phân bổ lợi nhuận (trang gộp ProfitHubPage — xem [doc 12](docs/he-thong/12-co-dong-loi-nhuan.md)), chia LN cổ đông (redirect vào trang gộp), công nợ HĐ mới, khách nợ, lịch thanh toán, tiền thừa, danh sách cọc | Không — đọc `income_expenses`/`invoices`/`payments`/`deposits` + RPC (`fa_*`, `cashbook_settlement_report`, `manager_collection_cycle_report`) |
+| **Báo cáo Tài chính** (`/reports/finance/*`) | Có **5** thẻ gồm Bàn giao tiền & Đối soát sổ (§5.9), Chu kỳ Thu — Bàn giao (§5.10), Dòng tiền, Báo cáo Lợi Nhuận và Danh sách tiền cọc | Không — đọc `income_expenses`/`invoices`/`payments`/`deposits` + RPC (`fa_*`, `cashbook_settlement_report`, `manager_collection_cycle_report`) |
 | **Thông báo** (`/notifications`, chuông header; trên điện thoại rẽ sang [NotificationsMobilePage](src/pages/NotificationsMobilePage.tsx)) | Hàng đợi thông báo đa kênh (IN_APP + **Web Push PWA** đang chạy thật — §4.5); auto-sinh nhắc HĐ hết hạn, nhắc/quá hạn hoá đơn, thiếu cọc; thông báo thưởng việc `SALARY_BONUS` | **Có** — `notifications`, `notification_logs`, `notification_templates`, **`push_subscriptions`** |
 
 **Điểm cốt lõi cần nhớ:**
@@ -769,7 +769,7 @@ client-side — chỉ phần `rooms` được lọc server-side.
 
 ### 5.5. Hub Báo cáo Tài chính — `/reports/finance`
 
-[FinanceReportsPage.tsx](src/pages/reports/FinanceReportsPage.tsx). Lưới **7 thẻ**.
+[FinanceReportsPage.tsx](src/pages/reports/FinanceReportsPage.tsx). Lưới **5 thẻ**. Đường dẫn Lịch thanh toán và Tiền thừa cùng hai bí danh cũ chuyển về `/reports/finance`. Hermes vẫn đọc số liệu theo quyền `reports_finance.payment_schedule` và `reports_finance.overpayment`.
 Báo cáo con:
 
 | Báo cáo | Route | Hook | Nguồn dữ liệu & bộ lọc |
@@ -781,8 +781,6 @@ Báo cáo con:
 | Chia LN cổ đông | `/finance/shareholder-profit` và `/reports/finance/shareholder-profit` đều **redirect** về trang gộp trên | (domain cổ đông) | → [doc 12](docs/he-thong/12-co-dong-loi-nhuan.md) |
 | Công nợ HĐ mới | `/reports/finance/new-contract-debt` (+ `/debt`) | `useDebtReport` | `invoices` APPROVED/PARTIAL_PAID/OVERDUE + aging. **Không** có filter tòa/khu vực nào — chỉ dựa RLS |
 | Khách nợ tiền | `/reports/finance/customer-debt` (+ alias legacy `/report/finance/debt` — ⚠️ KHÁC `/reports/finance/debt` vốn trỏ `DebtReport`) | `useCustomerDebtReport` | `invoices` gom theo khách (đại diện HĐ). Lọc tòa = `BuildingFilterSelect` đơn-chọn client-side theo `buildings.id`; cột "Khu vực" trong bảng vẫn luôn "—" (hook chỉ select `buildings(id,name)`, không có area) |
-| Lịch thanh toán | `/reports/finance/payment-schedule` (+ alias legacy `/report/finance/billing-calendar`) | `usePaymentScheduleReport(365)` | **Gom theo PHÒNG**, không phải danh sách hoá đơn: mỗi phòng 1 dòng với "Đã lên hóa đơn đến ngày" = max(`billing_period_end ?? due_date`) của mọi hoá đơn từng phòng — nhưng cột `billing_period_end` **không tồn tại** trong schema `invoices` hiện tại nên thực tế luôn là `due_date` muộn nhất. Hook chỉ có `.lte('due_date', today+365)` — **không lọc status/deleted_at, không cận dưới** → tính cả hoá đơn nháp/huỷ/xoá mềm. Lọc tòa = `BuildingFilterSelect` đơn-chọn client-side TRƯỚC khi gộp phòng; dropdown phòng chỉ 1 option |
-| Tiền thừa | `/reports/finance/overpayment` (+ alias legacy `/report/finance/prepaid`) | `useOverpaymentReport` | `invoices` `paid_amount > total_amount` (lọc overpaid ở JS sau khi tải mọi invoice `paid_amount>0`; **không** lọc `deleted_at`/status). Lọc tòa = `BuildingFilterSelect` đơn-chọn client-side |
 | Danh sách cọc | `/reports/finance/deposits` | `useDepositsReport` | `deposits` (+tenant +room). Lọc tòa = `BuildingFilterSelect` đơn-chọn client-side; xem caveat kiến trúc cọc ở §5.6 |
 
 Lưu ý: route `/debt` ≡ `/new-contract-debt` cùng
@@ -800,8 +798,6 @@ flowchart TD
     H --> CF["Dòng tiền<br/>useCashFlowReport"]
     H --> PD["Phân bổ LN (ProfitHubPage)<br/>accrual mặc định BẬT<br/>tắt → kqkd_amount theo ngày phiếu"]
     BG & CY & CF & PD --> IE[("income_expenses<br/>APPROVED, !deleted")]
-    H --> DBT["Công nợ / Khách nợ / Lịch thu / Tiền thừa"]
-    DBT --> INV[("invoices")]
     H --> DEP["Danh sách cọc"] --> DPT[("deposits")]
 ```
 
@@ -836,7 +832,7 @@ ghi lại để tránh hiểu nhầm khi đọc số / để biết chỗ cần 
   (server-side).
 - **Ô lọc tòa = `BuildingFilterSelect` phẳng ĐƠN-CHỌN toàn app** (3c3b7fa,
   2026-07-02): thay `BuildingMultiSelect` ở mọi Ô LỌC báo cáo (CustomerDebt,
-  PaymentSchedule, Overpayment, Deposits, ProfitDistribution…) — không nhóm khu vực, không multi-chọn ở ô lọc;
+  Deposits, ProfitDistribution…) — không nhóm khu vực, không multi-chọn ở ô lọc;
   `BuildingMultiSelect` chỉ còn cho form **cấu hình scope** (StaffPage,
   ProfitManagerForm, ManageAreasDialog). State vẫn giữ shape mảng 0/1 phần tử
   (`[] = tất cả`) để tương thích tham số `building_ids` của hook.
@@ -845,20 +841,16 @@ ghi lại để tránh hiểu nhầm khi đọc số / để biết chỗ cần 
   URL param thắng giá trị khôi phục; KHÔNG persist dialog/selection/pagination.
 - **Lọc tòa theo TÊN — đã sửa**: các trang trên so sánh `buildings.id`,
   hết rủi ro 2 tòa trùng tên lẫn dữ liệu.
-- **Dropdown "Chọn phòng" chết**: PaymentSchedule/CustomerDebt/ProfitDistribution
+- **Dropdown "Chọn phòng" chết**: CustomerDebt/ProfitDistribution
   chỉ có đúng 1 option "Tất cả phòng" (ProfitDistribution có truyền `room_id`
   vào hook nhưng không bao giờ có giá trị khác `all`).
-- **Phân trang client-side**: Deposits/Overpayment/CustomerDebt/PaymentSchedule/
+- **Phân trang client-side**: Deposits/CustomerDebt/
   ProfitDistribution có page/pageSize (10/20/50/100) nhưng cắt mảng ở JS sau
   khi fetch-all — không phải phân trang DB.
 - **Tòa ảo trong dropdown**: ExpenseRatio, CashFlow,
   ProfitDistribution gồm tòa ảo "Chung" (`useBuildings({ includeVirtual: true })`
   — ProfitDistribution map kết quả này vào `BuildingFilterSelect`); các trang
   invoice-based dùng nguồn mặc định của component (không có tòa ảo).
-- **Hook thiếu điều kiện vệ sinh dữ liệu**: `usePaymentScheduleReport` không lọc
-  `deleted_at`/status và không có cận dưới ngày (tải toàn bộ hoá đơn lịch sử);
-  `useOverpaymentReport` không lọc `deleted_at`/CANCELLED → hoá đơn huỷ/xoá mềm
-  có `paid_amount > total_amount` vẫn báo "tiền thừa cần hoàn".
 - **Hiệu năng**: 849fdc5 đã sửa 2 điểm nóng — `useRevenueChart` 12 query tuần tự
   → **1 query cả kỳ** group tháng client-side; `useDashboardStats` 7 query
   tuần tự → **`Promise.all`**. `DebtChart` đọc một lượt mọi hoá đơn còn nợ thay
@@ -936,7 +928,7 @@ phải là admin/super admin. Xem thêm [doc 08](docs/he-thong/08-thu-chi-so-quy
   `deposit_topup_due_date`, `deposit_debt_mode`, `discounts`); báo cáo gia hạn
   đọc bảng `contract_extensions` (nhất quán với `useRenewedContracts` của
   domain HĐ sau khi EXTENDED ngưng dùng); deep-link `/contracts/:id`.
-- → **Hoá đơn & Thanh toán**: công nợ/lịch thu/tiền thừa/sổ quỹ-dashboard đọc
+- → **Hoá đơn & Thanh toán**: công nợ/sổ quỹ-dashboard đọc
   `invoices`/`payments`; deep-link `/invoices/:id`.
 - → **Thu chi (income_expenses)**: sổ quỹ, dòng tiền, phân bổ LN (cả 2 chế độ),
   accrual, tỉ lệ chi phí — nguồn canonical ledger; là phụ thuộc lớn nhất của

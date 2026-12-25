@@ -2037,7 +2037,7 @@ export const baoCaoLichThuTien = dt({
         `, trong đó ${Number(th.so_qua_han) || 0} đã quá hạn (${formatVND(Number(th.con_lai_qua_han) || 0)}).\n`
       : '';
     const tran = data?.gioi_han ?? args.so_luong;
-    return `${tomTat}${rows.length} dòng (tối đa ${tran} mỗi lần hỏi):\n${dong.join('\n')}\n[link: /reports/finance/payment-schedule]`;
+    return `${tomTat}${rows.length} dòng (tối đa ${tran} mỗi lần hỏi):\n${dong.join('\n')}`;
   },
 });
 
@@ -2076,7 +2076,7 @@ export const baoCaoThuThua = dt({
       ? `Toàn phạm vi: ${Number(th.so_hoa_don) || 0} hoá đơn, tổng trả thừa ${formatVND(Number(th.tong_thu_thua) || 0)}.\n`
       : '';
     const tran = data?.gioi_han ?? args.so_luong;
-    return `${tomTat}${rows.length} dòng (tối đa ${tran} mỗi lần hỏi):\n${dong.join('\n')}\n[link: /reports/finance/overpayment]`;
+    return `${tomTat}${rows.length} dòng (tối đa ${tran} mỗi lần hỏi):\n${dong.join('\n')}`;
   },
 });
 
