@@ -28,8 +28,9 @@ const firstMessage = (result: { success: boolean; error?: { issues: { message: s
 
 describe('uuid dạng tự đặt (fixture dddd0000-…, id seed) vẫn được nhận', () => {
   it('sổ quỹ / biên nhận cọc giữ cách kiểm 8-4-4-4-12 cũ', () => {
-    expect(reservationRefundPaymentSchema.safeParse({ accountId: NON_RFC_UUID, paidOn: '2026-01-01', refundAttachments: [] }).success).toBe(true);
-    expect(reservationSettlementFormSchema.safeParse({ ...settlement, refundAmount: 100, refundMode: 'NOW', refundAccountId: NON_RFC_UUID }).success).toBe(true);
+    const refundAttachments = ['https://example.com/a.png'];
+    expect(reservationRefundPaymentSchema.safeParse({ accountId: NON_RFC_UUID, paidOn: '2026-01-01', refundAttachments }).success).toBe(true);
+    expect(reservationSettlementFormSchema.safeParse({ ...settlement, refundAmount: 100, refundMode: 'NOW', refundAccountId: NON_RFC_UUID, refundAttachments }).success).toBe(true);
     expect(firstMessage(reservationRefundPaymentSchema.safeParse({ accountId: 'không-phải-uuid', paidOn: '2026-01-01', refundAttachments: [] }))).toBe('Chọn sổ quỹ đã chi');
   });
 

@@ -142,7 +142,7 @@ Số cọc **Đã thu** của hợp đồng được tính lại từ các phi�
 | Giữ chỗ **quá hạn** mà phòng vẫn **Đã đặt cọc** | Đúng thiết kế: hạn chỉ để nhắc. Liên hệ khách rồi **Điều chỉnh hạn**, **Hủy giữ chỗ** (chưa nhận tiền) hoặc **Xử lý bỏ cọc** (đã nhận tiền). |
 | Nút **Hủy giữ chỗ** bị mờ | Giữ chỗ đang có phiếu tiền hiệu lực. Huỷ/đối soát phiếu cọc theo luồng hiện tại hoặc **Xử lý bỏ cọc** trước. |
 | **Xử lý bỏ cọc** báo "Phiếu chưa có bằng chứng tiền đã vào quỹ." | Phiếu cọc còn **Chờ thu**. Đã nhận tiền thì bấm **Thu tiền** trước; khách chưa trả tiền thì **Hủy giữ chỗ**. |
-| Chỉ chọn được **Hoàn sau** | Bạn chưa có quyền thực chi (chưa là người giữ sổ quỹ nào). Ghi nhận **Hoàn sau**, người giữ sổ sẽ bấm **Hoàn tiền** khi trả khách. |
+| Chỉ chọn được **Hoàn sau** | Bạn không giữ sổ quỹ nào. Ghi nhận **Hoàn sau**, người giữ sổ sẽ bấm **Hoàn tiền** khi trả khách. |
 | Tạo hợp đồng xong bị báo **thiếu cọc** dù khách đã đặt cọc | Kiểm tra phiếu cọc đã là **Đã thu** chưa và đúng khách/phòng chưa. Phiếu còn **Chờ thu** chưa được tính. |
 | Dải số liệu trống dù có hợp đồng | Thường do phạm vi toà: nhân viên chỉ thấy cọc của toà được gán. Kiểm tra ô lọc toà và phân quyền toà. |
 
