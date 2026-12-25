@@ -1,3 +1,5 @@
+import { formatHandoverAmount as fmt } from '@/lib/amountDisplay';
+import { HandoverStat } from './HandoverStat';
 import {focusFirstError} from '@/lib/formErrors';
 import {friendlyError} from '@/lib/friendlyError';
 import {voucherFailureMessage,voucherOutcomeUnknown} from '@/lib/voucherFeedback';
@@ -41,8 +43,6 @@ import { useAuth } from '@/hooks/useAuth';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { canUse } from '@/lib/permissionPages';
 
-const fmt = (n: number) =>
-  new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(n || 0);
 const toDate = (d: Date) => format(d, 'yyyy-MM-dd');
 const fmtDay = (d?: string | null) => (d ? d.slice(0, 10).split('-').reverse().join('/') : '');
 
@@ -76,15 +76,6 @@ export default function BanGiaoReport() {
 
   const [reconFor, setReconFor] = useState<SettlementAccount | null>(null);
 
-  const stat = (label: string, value: number, tone?: string) => (
-    <Card>
-      <CardContent className="pt-5">
-        <div className="text-xs font-medium text-muted-foreground">{label}</div>
-        <div className={`mt-1 text-xl font-bold tabular-nums ${tone ?? ''}`}>{fmt(value)}</div>
-      </CardContent>
-    </Card>
-  );
-
   return (
     <MainLayout>
       <div className="space-y-4">
@@ -110,10 +101,10 @@ export default function BanGiaoReport() {
 
         <QueryRegion label="báo cáo bàn giao và đối soát" queries={[settlementReportQuery]} skeleton="cards" rows={4}>
         <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
-          {stat('Đã thu (kỳ)', totals.collected, 'text-emerald-700')}
-          {stat('Đã chi (kỳ)', totals.spent, 'text-red-700')}
-          {stat('Đã bàn giao cho chủ (kỳ)', totals.handed, 'text-blue-700')}
-          {stat('Đang giữ (số dư hiện tại)', totals.balance)}
+          <HandoverStat label="Đã thu (kỳ)" value={totals.collected} tone="text-emerald-700" />
+          <HandoverStat label="Đã chi (kỳ)" value={totals.spent} tone="text-red-700" />
+          <HandoverStat label="Đã bàn giao cho chủ (kỳ)" value={totals.handed} tone="text-blue-700" />
+          <HandoverStat label="Đang giữ (số dư hiện tại)" value={totals.balance} />
         </div>
 
         {/* Bảng theo sổ */}

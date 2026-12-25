@@ -20,7 +20,7 @@ import {
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Plus, Copy, ExternalLink, Pencil, Trash2, Ban, RotateCcw } from "lucide-react";
-import { toast } from "sonner";
+import { copyRoomShareLink as copyLink } from "@/components/sale-phong/copyRoomShareLink";
 import { roomShareUrl } from "@/lib/publicLinks";
 import {
   usePublicRoomTokens, useCreatePublicRoomToken, useUpdateTokenLabel,
@@ -51,15 +51,6 @@ export default function ShareTokensTab() {
   const [editLabel, setEditLabel] = useState("");
   const [revoking, setRevoking] = useState<PublicRoomToken | null>(null);
   const [deleting, setDeleting] = useState<PublicRoomToken | null>(null);
-
-  const copyLink = async (token: string) => {
-    try {
-      await navigator.clipboard.writeText(roomShareUrl(token));
-      toast.success("Đã copy link — dán gửi khách ngay");
-    } catch {
-      toast.error("Trình duyệt chặn copy — hãy copy thủ công");
-    }
-  };
 
   const [writeError,setWriteError]=useState('');
   // Đợt 8: thao tác link không còn khoá màn khi kết quả chưa rõ — câu báo hiện tại chỗ, bấm lại được (hook tự đọc lại

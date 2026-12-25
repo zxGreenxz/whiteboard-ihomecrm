@@ -1,3 +1,4 @@
+import { customerDisplayDate as formatDate } from '@/lib/customerDisplayDate';
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Copy, Pencil, Trash2, Phone } from 'lucide-react';
@@ -39,15 +40,6 @@ const VEHICLE_TYPE_LABELS: Record<string, string> = {
   ELECTRIC_BIKE: 'Xe điện',
   OTHER: 'Khác',
 };
-
-function formatDate(dateStr: string | null | undefined): string {
-  if (!dateStr) return '—';
-  try {
-    return new Date(dateStr).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
-  } catch {
-    return '—';
-  }
-}
 
 /**
  * CustomerDetailModal

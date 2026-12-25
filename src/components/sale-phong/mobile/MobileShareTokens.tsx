@@ -4,7 +4,7 @@ import {createTokenErrorMessage,tokenAdminErrorMessage,tokenRemovalWarnings} fro
 import {useOrganization} from '@/contexts/OrganizationContext';
 import TokenRemovalWarnings from "../TokenRemovalWarnings";
 import { useEffect, useState } from "react";
-import { toast } from "sonner";
+import { copyRoomShareLink as copyLink } from "@/components/sale-phong/copyRoomShareLink";
 import {
   Info, Share2, Copy, ExternalLink, Pencil, Trash2, Ban, RotateCcw,
 } from "lucide-react";
@@ -51,15 +51,6 @@ export default function MobileShareTokens({ onHeaderAction }: { onHeaderAction: 
     return () => onHeaderAction(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [onHeaderAction,canWrite,busy,orgReady]);
-
-  const copyLink = async (token: string) => {
-    try {
-      await navigator.clipboard.writeText(roomShareUrl(token));
-      toast.success("Đã copy link — dán gửi khách ngay");
-    } catch {
-      toast.error("Trình duyệt chặn copy — hãy copy thủ công");
-    }
-  };
 
   const perform=async(task:()=>Promise<unknown>,done:()=>void,message:(error:unknown)=>string=error=>tokenAdminErrorMessage(error,'Không thao tác được link'))=>{
     if(!canWrite||busy)return;setWriteError('');

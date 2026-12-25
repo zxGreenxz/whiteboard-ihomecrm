@@ -1,7 +1,4 @@
-function feedbackRecordName(value:unknown,fallback?:string):string {
- const row=value&&typeof value==='object'?value as {name?:unknown;id?:unknown}:null;
- return typeof row?.name==='string'&&row.name.trim()?row.name: fallback?.trim()||(typeof row?.id==='string'?row.id:'bản ghi');
-}
+import { feedbackRecordName } from '@/lib/feedbackRecordName';
 import { FinancialWorkflowError } from '@/lib/financialWorkflow';
 import { confirmedRecordId, confirmedRecordBatch, recordWriteBlocked, recordWriteMessage, repeatableWrite, settleZeroRowDelete } from '@/lib/recordWriteOutcome';
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
