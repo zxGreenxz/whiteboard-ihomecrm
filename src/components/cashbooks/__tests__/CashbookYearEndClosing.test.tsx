@@ -80,7 +80,7 @@ describe('CashbookYearEndClosing', () => {
     expect((screen.getByLabelText('Số thật của sổ Sổ b') as HTMLInputElement).value).toBe('0');
     expect(dong('a').queryByRole('alert')).toBeNull();
     expect(dong('e').getByRole('button', { name: 'Mở khoá' })).toBeTruthy();
-    expect(dong('f').getByText('Số trên máy đã đổi, nhập lại số thật')).toBeTruthy();
+    expect(dong('f').getByText('Số trên máy đã đổi, chờ người giữ nhập lại')).toBeTruthy();
   });
 
   it('sổ có thu chi mới sau khi gõ số: gửi số trên máy lúc gõ để máy chủ từ chối, bấm lại thì theo số mới', async () => {

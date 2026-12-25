@@ -135,7 +135,7 @@ function SheetRow({ row, typed, started, disabled, running, error, onType, onReo
   const status = running ? 'Đang ghi…'
     : row.state === 'CLOSED' ? 'Đã chốt'
       : row.state === 'OPEN' ? 'Chưa nhập'
-        : row.stale ? 'Số trên máy đã đổi, nhập lại số thật'
+        : row.stale ? `Số trên máy đã đổi, ${row.can_enter ? 'nhập lại số thật' : 'chờ người giữ nhập lại'}`
           : row.can_close ? 'Đã nhập, chờ chốt' : 'Đã gửi, chờ chủ chốt';
   const o = 'flex items-center justify-between gap-3 py-1 md:table-cell md:py-2 md:pr-3 md:align-middle';
   const nhan = 'text-muted-foreground md:hidden';
