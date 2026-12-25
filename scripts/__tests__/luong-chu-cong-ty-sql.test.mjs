@@ -179,6 +179,24 @@ describe('sau khi vá', () => {
     expect(tom(await bangKe(CHU_A, null, them))).toEqual({ [AN]: AN_DU, [BINH]: BINH_A });
   });
 
+  it('ngày lễ ai trong công ty thêm cũng ra một số, hai người cùng thêm không tính hai lần, công ty khác thêm thì không ảnh hưởng', async () => {
+    const le = (nguoi, cty, ngay = '2026-10-06') => `INSERT INTO salary_holidays VALUES('${nguoi}','${cty}','${ngay}');`;
+    const quanTriThem = await bangKe(QUAN_TRI, AN, le(QUAN_TRI, A));
+    // 06/10 thành ngày lễ: hợp đồng ký trong giờ có thưởng, thêm một phụ cấp Lễ.
+    expect(tom(quanTriThem)).toEqual({ [AN]: '4 việc, 2 CN/lễ, 1 thu tiền mặt, thưởng 30000' });
+    for (const them of [le(CHU_A, A), le(QUAN_TRI, A) + le(CHU_A, A)]) for (const nguoi of [QUAN_TRI, CHU_A, AN]) expect(await bangKe(nguoi, AN, them)).toEqual(quanTriThem);
+    for (const them of [le(CHU_B, B), le(QUAN_TRI, B)]) expect(tom(await bangKe(QUAN_TRI, AN, them))).toEqual({ [AN]: AN_DU });
+  });
+
+  it('một ngày làm ở hai công ty mà chỉ một công ty nghỉ lễ thì vẫn một phụ cấp', async () => {
+    const them = `INSERT INTO salary_holidays VALUES('${CHU_A}','${A}','2026-10-11');
+      INSERT INTO jobs(id,organization_id,assignee_id,job_type_id,completion_time) VALUES('${id(991)}','${A}','${BINH}','${id(401)}','2026-10-11 08:00+07');`;
+    const dong = (await bangKe(QUAN_TRI, BINH, them)).filter((d) => d.item_type === 'DAY_BONUS' && d.occurred_date === '2026-10-11');
+    expect(dong.map((d) => d.day_label)).toEqual(['Lễ']);
+    const tach = thanHamSong('public.salary_work_ledger').sql.replace('GROUP BY 1, 2', 'GROUP BY 1, 2, j.organization_id');
+    expect((await bangKe(QUAN_TRI, BINH, them + tach)).filter((d) => d.item_type === 'DAY_BONUS' && d.occurred_date === '2026-10-11')).toHaveLength(2);
+  });
+
   it('thân lạ thì migration dừng, không đè', async () => {
     const la = thanHamSong('public.salary_work_ledger').sql.replace("'Không tính thưởng'", "'Bản khác'");
     await db.exec(la);

@@ -13,6 +13,8 @@
 --   1. Bảng kê: người gọi là Chủ công ty thì xem mọi nhân viên có cấu hình lương đang bật ở công ty mình, và chỉ những
 --      việc, phiếu thu thuộc công ty đó. Công ty lấy từ app_private.my_company_owner_org_ids_v1() ở máy chủ, không nhận
 --      từ người gọi. Nhân viên thường vẫn chỉ thấy của mình. Nhánh quản trị giữ nguyên. Luật thưởng không đổi.
+--      Ngày lễ dò theo công ty của việc, không theo người thêm: trước đây chỉ ngày lễ do quản trị thêm mới được tính, ngày
+--      lễ Chủ công ty thêm hiện trên màn Lương nhưng không ra phụ cấp.
 --   2. Hồ sơ: thêm một policy CHỈ ĐỌC cho Chủ công ty, giới hạn ở người vừa có hồ sơ thuộc công ty vừa có cấu hình
 --      lương ở công ty đó. Đường lùi: DROP POLICY profiles_company_owner_select ON public.profiles.
 --
@@ -32,7 +34,7 @@ BEGIN
   END IF;
   SELECT md5(replace(p.prosrc, chr(13), '')) INTO v_md5 FROM pg_catalog.pg_proc p
    WHERE p.oid = pg_catalog.to_regprocedure('public.salary_work_ledger(date,uuid)');
-  IF v_md5 IS NULL OR v_md5 NOT IN ('871d1a5410449a380e26d4ae6338b85e', '38410764df8ecec83a7db5b93971d38f') THEN
+  IF v_md5 IS NULL OR v_md5 NOT IN ('871d1a5410449a380e26d4ae6338b85e', '792fe4e6272498f1921459a9013ec7ad') THEN
     RAISE EXCEPTION 'Thân salary_work_ledger không phải bản đã rà (đang có %), không đè', v_md5 USING ERRCODE = '55000';
   END IF;
 END
@@ -88,7 +90,7 @@ BEGIN
     j.id,
     public.vn_local_date(j.completion_time),
     CASE
-      WHEN EXISTS (SELECT 1 FROM public.salary_holidays h WHERE h.user_id = v_owner AND h.holiday_date = public.vn_local_date(j.completion_time)) THEN 'Lễ'
+      WHEN EXISTS (SELECT 1 FROM public.salary_holidays h WHERE h.organization_id = j.organization_id AND h.holiday_date = public.vn_local_date(j.completion_time)) THEN 'Lễ'
       WHEN public.vn_local_dow(j.completion_time) = ANY(v_weekend) THEN 'CN'
       ELSE ''
     END,
@@ -109,7 +111,7 @@ BEGIN
        AND (NOT COALESCE(jt.is_contract, false)
             OR public.vn_local_time(j.completion_time) >= v_cutoff
             OR public.vn_local_dow(j.completion_time) = ANY(v_weekend)
-            OR EXISTS (SELECT 1 FROM public.salary_holidays h WHERE h.user_id = v_owner AND h.holiday_date = public.vn_local_date(j.completion_time)))
+            OR EXISTS (SELECT 1 FROM public.salary_holidays h WHERE h.organization_id = j.organization_id AND h.holiday_date = public.vn_local_date(j.completion_time)))
       THEN COALESCE(jt.bonus_amount, 0) ELSE 0
     END,
     COALESCE(jt.name, 'Việc'),
@@ -129,7 +131,8 @@ BEGIN
     AND public.vn_local_date(j.completion_time) BETWEEN v_start AND v_end
 
   UNION ALL
-  -- (B) DAY_BONUS: viec bi loai-tru KHONG kich hoat phu cap CN/Le
+  -- (B) DAY_BONUS: viec bi loai-tru KHONG kich hoat phu cap CN/Le.
+  --     Mỗi người mỗi ngày MỘT dòng, kể cả khi hôm đó làm ở hai công ty mà chỉ một công ty nghỉ lễ.
   SELECT
     d.staff_id, 'DAY_BONUS'::text, NULL::uuid, d.ld,
     CASE WHEN d.is_holiday THEN 'Lễ' ELSE 'CN' END,
@@ -137,10 +140,10 @@ BEGIN
     ''::text, NULL::text, true, false, 0::numeric, v_wk_day, 0::numeric, NULL::numeric, NULL::boolean,
     v_wk_day, 'CN/Lễ có sửa chữa hoặc ký HĐ'::text, false
   FROM (
-    SELECT DISTINCT
+    SELECT
       j.assignee_id AS staff_id,
       public.vn_local_date(j.completion_time) AS ld,
-      EXISTS (SELECT 1 FROM public.salary_holidays h WHERE h.user_id = v_owner AND h.holiday_date = public.vn_local_date(j.completion_time)) AS is_holiday
+      bool_or(EXISTS (SELECT 1 FROM public.salary_holidays h WHERE h.organization_id = j.organization_id AND h.holiday_date = public.vn_local_date(j.completion_time))) AS is_holiday
     FROM public.jobs j
     JOIN public.job_types jt ON jt.id = j.job_type_id
     WHERE j.status = 'COMPLETED'
@@ -153,7 +156,8 @@ BEGIN
       AND (v_orgs IS NULL OR j.organization_id = ANY (v_orgs) OR j.assignee_id = auth.uid())
       AND public.vn_local_date(j.completion_time) BETWEEN v_start AND v_end
       AND (public.vn_local_dow(j.completion_time) = ANY(v_weekend)
-           OR EXISTS (SELECT 1 FROM public.salary_holidays h WHERE h.user_id = v_owner AND h.holiday_date = public.vn_local_date(j.completion_time)))
+           OR EXISTS (SELECT 1 FROM public.salary_holidays h WHERE h.organization_id = j.organization_id AND h.holiday_date = public.vn_local_date(j.completion_time)))
+    GROUP BY 1, 2
   ) d
 
   UNION ALL
@@ -201,7 +205,7 @@ BEGIN
     INTO r
     FROM pg_catalog.pg_proc p
    WHERE p.oid = pg_catalog.to_regprocedure('public.salary_work_ledger(date,uuid)');
-  IF r.md5 IS DISTINCT FROM '38410764df8ecec83a7db5b93971d38f' THEN
+  IF r.md5 IS DISTINCT FROM '792fe4e6272498f1921459a9013ec7ad' THEN
     RAISE EXCEPTION 'Sau khi thay, thân salary_work_ledger không đúng bản mới (%)', r.md5 USING ERRCODE = '55000';
   END IF;
   IF NOT r.prosecdef OR r.provolatile <> 's' OR r.proconfig IS DISTINCT FROM ARRAY['search_path=public']
