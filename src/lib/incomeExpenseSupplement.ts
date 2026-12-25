@@ -26,9 +26,20 @@ export const appendSupplementInputSchema = supplementFormSchema.and(z.object({
   voucherId: z.string().guid(), idempotencyKey: z.string().trim().min(1).max(200),
 }));
 
+// postingConfirmationImage tạo ảnh này khi ghi chi. Ảnh có thể chỉ người
+// tải lên xem được, nên xếp sau chứng từ, kể cả chứng từ bổ sung về sau.
+const internalConfirmation = /(?:^|[/-])xac-nhan-noi-bo-[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}\.(?:png|webp|jpe?g)$/i;
+
 /** Presentation only: never send this union back through a financial writer. */
 export function getVoucherDisplayAttachments(voucher: SupplementedVoucher): string[] {
-  return [...new Set([...(voucher.attachments ?? []), ...(voucher.supplements ?? []).flatMap(s => s.attachments)])];
+  const urls = new Set([...(voucher.attachments ?? []), ...(voucher.supplements ?? []).flatMap(s => s.attachments)]);
+  const proofs: string[] = [];
+  const confirmations: string[] = [];
+  for (const url of urls) {
+    const path = url.split(/[?#]/, 1)[0] ?? '';
+    (internalConfirmation.test(path) ? confirmations : proofs).push(url);
+  }
+  return proofs.concat(confirmations);
 }
 
 export function formatSupplementAuthor(supplement: Pick<IncomeExpenseSupplement, 'actor_name' | 'created_at'>): string {

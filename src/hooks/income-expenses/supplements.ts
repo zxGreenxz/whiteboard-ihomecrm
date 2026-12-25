@@ -56,7 +56,7 @@ export function useAppendIncomeExpenseSupplement() {
     },
     onSuccess: async () => {
       await Promise.all(['income-expense-supplements', 'income-expenses', 'income-expense-batches',
-        'voucher-with-batch', 'income-expense', 'reservation-refund-evidence', 'ie-history', 'voucher-change-log']
+        'voucher-with-batch', 'income-expense', 'reservation-refund-evidence', 'ie-history', 'voucher-change-log', 'utility-payments']
         .map(key => client.invalidateQueries({ queryKey: [key] })));
       toast.success('Đã lưu bổ sung chứng từ / ghi chú.');
     },

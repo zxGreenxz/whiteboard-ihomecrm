@@ -226,7 +226,8 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
     const k = row.key; const paid = EN.paidThisKy(row.accountId); const amount = EN.amountOf(k); const paying = EN.payingKey === k;
     const chuaChi = EN.pendingThisKy(row.accountId);
     const pending = paid ? undefined : chuaChi;
-    const nhac = amount > 0 ? nhacChuaChi(!!EN.attach[k], !!(EN.bookSel[k] ?? EN.defaultBookId)) : null;
+    const uploading = EN.uploading(k);
+    const nhac = uploading ? 'Đang tải ảnh…' : amount > 0 ? nhacChuaChi(!!EN.attach[k], !!(EN.bookSel[k] ?? EN.defaultBookId)) : null;
     const justPaid = paid || pending ? undefined : EN.justPaidThisKy(row.accountId);
     const locked = !!paid || !!pending || justPaid != null;
     const Icon = row.type === 'electric' ? Zap : Droplet;
@@ -272,8 +273,8 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
           <div className="ubc-pay">
             <><input name={`utility_amount_${k}`} aria-invalid={!!EN.amountErrors?.[k]} aria-describedby={EN.amountErrors?.[k]?`${`utility_amount_${k}`}-error`:undefined} style={{borderColor:EN.amountErrors?.[k]?"hsl(var(--destructive))":undefined}} className="ub-amt" type="text" inputMode="numeric" placeholder="Số tiền" value={formatVN(amount)} onFocus={() => EN.setActiveKey(k)} onChange={(e) => EN.setAmount(k, parseVN(e.target.value))} /><span id={`${`utility_amount_${k}`}-error`} role={EN.amountErrors?.[k]?"alert":undefined} className="text-xs text-destructive">{EN.amountErrors?.[k]}</span></>
             <UtilityBookMenu accounts={EN.myBooks} valueId={EN.bookSel[k] ?? null} defaultId={EN.defaultBookId} onPick={(id) => EN.setBook(k, id)} compact disabled={!canRecordPayment} />
-            <button type="button" className={'ub-attach' + (EN.attach[k] ? ' has' : '')} disabled={!canRecordPayment || EN.uploadingKey === k} onClick={() => EN.onAttachClick(k)}>{EN.uploadingKey === k ? <span className="ub-spin dark" /> : <Camera />}</button>
-            <button type="button" className="ub-paybtn" disabled={!canRecordPayment || paying} onClick={(e) => EN.submitPay(row, row.buildingName,e.currentTarget.closest('tr')??e.currentTarget.parentElement)}>{paying ? <span className="ub-spin" /> : <Check />}</button>
+            <button type="button" className={'ub-attach' + (EN.attach[k] ? ' has' : '')} disabled={!canRecordPayment || uploading || paying} onClick={() => EN.onAttachClick(k)}>{uploading ? <span className="ub-spin dark" /> : <Camera />}</button>
+            <button type="button" className="ub-paybtn" disabled={!canRecordPayment || paying || uploading} onClick={(e) => EN.submitPay(row, row.buildingName,e.currentTarget.closest('tr')??e.currentTarget.parentElement)}>{paying ? <span className="ub-spin" /> : <Check />}</button>
             {nhac && <span className="ptt-nhac">{nhac}</span>}
           </div>
         )}

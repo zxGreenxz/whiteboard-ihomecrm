@@ -243,7 +243,8 @@ export function UtilityEnContent({ billingMonth, buildings, canRecordPayment, lo
                       const justPaid = paid || pending ? undefined : S.justPaidThisKy(row.accountId);
                       const locked = !!paid || !!pending || justPaid != null;
                       const amount = S.amountOf(k);
-                      const nhac = amount > 0 ? nhacChuaChi(!!S.attach[k], !!(S.bookSel[k] ?? S.defaultBookId)) : null;
+                      const uploading = S.uploading(k);
+                      const nhac = uploading ? 'Đang tải ảnh…' : amount > 0 ? nhacChuaChi(!!S.attach[k], !!(S.bookSel[k] ?? S.defaultBookId)) : null;
                       const paying = S.payingKey === k;
                       const Icon = t === 'electric' ? Zap : Droplet;
                       // Dòng synthetic không có đồng hồ để đính ảnh vào (ảnh sẽ
@@ -331,10 +332,10 @@ export function UtilityEnContent({ billingMonth, buildings, canRecordPayment, lo
                               </span>
                             ) : (
                               <span className="ud-acts">
-                                <button type="button" className={'ud-attach' + (S.attach[k] ? ' has' : '')} title={S.attach[k] ? 'Đã đính kèm ảnh phiếu' : 'Đính kèm ảnh phiếu'} disabled={!canRecordPayment || S.uploadingKey === k} onClick={() => S.onAttachClick(k)}>
-                                  {S.uploadingKey === k ? <span className="ub-spin dark" /> : <Camera />}
+                                <button type="button" className={'ud-attach' + (S.attach[k] ? ' has' : '')} title={S.attach[k] ? 'Đã đính kèm ảnh phiếu' : 'Đính kèm ảnh phiếu'} disabled={!canRecordPayment || uploading || paying} onClick={() => S.onAttachClick(k)}>
+                                  {uploading ? <span className="ub-spin dark" /> : <Camera />}
                                 </button>
-                                <button type="button" className="ud-pay" title="Đóng tiền" disabled={!canRecordPayment || paying} onClick={(e) => S.submitPay(row, row.buildingName,e.currentTarget.closest('tr')??e.currentTarget.parentElement)}>
+                                <button type="button" className="ud-pay" title="Đóng tiền" disabled={!canRecordPayment || paying || uploading} onClick={(e) => S.submitPay(row, row.buildingName,e.currentTarget.closest('tr')??e.currentTarget.parentElement)}>
                                   {paying ? <span className="ub-spin" /> : <Check />}
                                 </button>
                               </span>

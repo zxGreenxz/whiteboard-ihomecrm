@@ -26,6 +26,7 @@ import { monthToStartDate, monthToEndDate } from '@/lib/monthPeriod';
 import { jsonProp } from '@/lib/jsonValue';
 import { fetchAllRows } from '@/lib/supabaseFetchAll';
 import { utilityRowParts } from '@/lib/utilityVoucherSplit';
+import { getVoucherDisplayAttachments } from '@/lib/incomeExpenseSupplement';
 
 export type UtilType = 'electric' | 'water';
 
@@ -347,6 +348,7 @@ export const useUtilityPayments = (billingMonth: string, opts?: { enabled?: bool
         created_at: string | null;
         creator_name: string | null;
         attachments: unknown;
+        supplements: { attachments: unknown }[] | null;
         utility_account_id: string | null;
         approval_status: string;
         posting_status: string | null;
@@ -361,6 +363,7 @@ export const useUtilityPayments = (billingMonth: string, opts?: { enabled?: bool
           .from('income_expenses')
           .select(`
             id, building_id, total_amount, voucher_date, created_at, creator_name, attachments, utility_account_id,
+            supplements:income_expense_supplements(attachments),
             approval_status, posting_status, posting_mode,
             building:buildings(name),
             book:accounts!income_expenses_account_id_fkey(name, is_virtual),
@@ -386,9 +389,11 @@ export const useUtilityPayments = (billingMonth: string, opts?: { enabled?: bool
         const pending = suyTrangThai({ ...v, type: 'EXPENSE', account_is_virtual: v.book?.is_virtual }) === 'CHUA_CHI';
         const items = financialReadRows<UtilityPaymentItem>(Array.isArray(v.it) ? v.it : v.it ? [v.it] : null).map(item=>({...item,amount:financialReadNumber(item.amount)}));
         // attachments = jsonb array URL/path (chuẩn hoá string; bỏ phần tử lạ).
-        const atts: string[] = (Array.isArray(v.attachments) ? v.attachments : [])
-          .map((x: any) => (typeof x === 'string' ? x : x?.url))
-          .filter((x: any): x is string => typeof x === 'string' && x.length > 0);
+        const files = [v.attachments, ...(v.supplements ?? []).map(s => s.attachments)];
+        const attachments = files.flatMap(value => Array.isArray(value) ? value : [])
+          .map((x: unknown) => typeof x === 'object' && x && 'url' in x ? x.url : x)
+          .filter((x): x is string => typeof x === 'string' && x.length > 0);
+        const atts = getVoucherDisplayAttachments({ attachments });
         // P1-01 (audit 31/08): chia phiếu theo TỪNG dòng hạng mục thay vì gán cả
         // phiếu thành "điện" + total_amount. Phiếu gộp → 2 dòng, mỗi dòng đúng
         // phần tiền loại đó (fixture thật: 5916661a… 6.384.000 = 5.758.000+626.000).

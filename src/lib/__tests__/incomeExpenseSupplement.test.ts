@@ -6,6 +6,22 @@ const supplement = { id: 'one', note: '[THU TACH COC demo]\nMô tả nguyên vă
   actor_name: 'Kế toán DEMO', created_at: '2026-09-10T04:30:00Z' } as IncomeExpenseSupplement;
 
 describe('supplement presentation without mutating financial input', () => {
+  it('dùng biên nhận bổ sung làm ảnh đầu, vẫn giữ ảnh xác nhận nội bộ khi xem tiếp', () => {
+    const confirmation = 'https://kho.test/u/123-abc-xac-nhan-noi-bo-00000000-0000-4000-8000-000000000001.webp';
+    const receipt = 'https://kho.test/u/bien-nhan.webp';
+    const voucher = { attachments: [confirmation], supplements: [{ ...supplement, attachments: [receipt, receipt] }] };
+    expect(getVoucherDisplayAttachments(voucher)).toEqual([receipt, confirmation]);
+    expect(voucher.attachments).toEqual([confirmation]);
+    expect(voucher.supplements[0]?.attachments).toEqual([receipt, receipt]);
+  });
+  it('giữ thứ tự chứng từ, không bỏ xác nhận đứng một mình và không thêm ảnh vào phiếu trống', () => {
+    const confirmation = 'https://kho.test/u/xac-nhan-noi-bo-00000000-0000-4000-8000-000000000002.png?download=1';
+    const proof = 'https://kho.test/u/xac-nhan-noi-bo-cua-toa.jpg';
+    expect(getVoucherDisplayAttachments({ attachments: [proof, confirmation, 'other.pdf'] }))
+      .toEqual([proof, 'other.pdf', confirmation]);
+    expect(getVoucherDisplayAttachments({ attachments: [confirmation] })).toEqual([confirmation]);
+    expect(getVoucherDisplayAttachments({ attachments: [] })).toEqual([]);
+  });
   it('combines evidence in order without replacing original arrays or machine notes', () => {
     const voucher = Object.freeze({ notes: '[THU TACH COC demo]', attachments: ['proof-old'], supplements: [supplement] });
     expect(getVoucherDisplayAttachments(voucher)).toEqual(['proof-old', 'proof-new']);

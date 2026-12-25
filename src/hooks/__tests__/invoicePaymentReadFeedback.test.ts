@@ -116,6 +116,17 @@ it.each([{approval_status:'unexpected',total_amount:100,it:[{income_expense_type
  h.tables={income_expense_types:[{id:'e1',name:'Đóng tiền điện'}],income_expenses:[{id:'v1',...row}]};
  await expect(query(()=>useUtilityPayments('2026-09'))).rejects.toThrow();
 });
+it('điện nước hiển thị biên nhận bổ sung trước xác nhận, không đếm trùng ảnh',async()=>{
+ const confirmation='https://kho.test/u/123-abc-xac-nhan-noi-bo-00000000-0000-4000-8000-000000000001.webp';
+ const receipt='https://kho.test/u/anh.jpg';
+ h.tables={income_expense_types:[{id:'e1',name:'Đóng tiền điện'}],income_expenses:[{
+   id:'v1',approval_status:'APPROVED',posting_status:'POSTED',total_amount:100,it:[{income_expense_type_id:'e1',amount:100}],
+   attachments:[confirmation],supplements:[{attachments:[receipt,receipt]}],
+ }]};
+ await expect(query(()=>useUtilityPayments('2026-09'))).resolves.toMatchObject([
+   {amount:100,pending:false,hasReceipt:true,attachments:[receipt,confirmation]},
+ ]);
+});
 it('phiếu utility item0 không lấy tổng phiếu100 để báo đã đóng',async()=>{
  h.tables={income_expense_types:[{id:'e1',name:'Đóng tiền điện'}],income_expenses:[{id:'v1',approval_status:'APPROVED',posting_status:'POSTED',total_amount:100,it:[{income_expense_type_id:'e1',amount:0}]}]};
  await expect(query(()=>useUtilityPayments('2026-09'))).resolves.toMatchObject([{amount:0,pending:false}]);
