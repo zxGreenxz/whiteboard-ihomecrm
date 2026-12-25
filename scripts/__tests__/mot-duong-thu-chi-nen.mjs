@@ -40,8 +40,32 @@ const TRIGGER = ['a000_ie_defaults_fill', 'a001_ie_lifecycle_normalize', 'a00_ie
   'a01_ie_posting_lines_check_lock', 'a01_ie_items_check_lock', 'a00_ie_item_owned_payload_freeze', 'a00_accounts_closed_book_guard', 'trigger_auto_recalc_total_amount',
   'trigger_auto_calc_item_amount', 'set_ie_item_accounting_class', 'ie_business_result', 'ie_items_business_result', 'trigger_auto_generate_voucher_code', 'a00_ie_cancellations_append_only'];
 
-// Hàm mà lần CREATE cuối trong repo không ra thân production (than-ham-song.mjs giải thích). Đường THU: hai test này không đo.
-const THAN_TRUOC = { 'public.cancel_income_voucher_v1': { truoc: tenA } };
+// Hàm mà lần CREATE cuối trong repo không ra thân production, vì một migration cũ sửa thân tại chỗ bằng replace() trong khối DO. Ở đây áp lại đúng
+// lần sửa đó, đoạn chữ lấy từ chính tệp ấy, rồi so md5 với bản đã ghim: lệch một ký tự là báo ngay, không chạy test trên thân sai.
+const doanCua = (tep, mau) => mau.exec(doc(`${THU_MUC}/${readdirSync(THU_MUC).find((f) => f.endsWith(tep))}`))[1];
+const thayMot = (than, cu, moi) => { if (than.split(cu).length !== 2) throw new Error(`đoạn neo không xuất hiện đúng một lần: ${cu.slice(0, 80)}`); return than.replace(cu, () => moi); };
+const SUA_TAI_CHO = {
+  // Huỷ phiếu THU: 20261125133852 thêm khoá phòng, rồi mẩu vá của migration A thay chính đoạn đó.
+  'public.cancel_income_voucher_v1': () => {
+    const va = mauVaCua(doc(`${THU_MUC}/${tenA}`)).find((v) => v.ten === 'public.cancel_income_voucher_v1'), r = thanHamSong(va.ten, { truoc: tenA });
+    const neo = doanCua('_unified_deposit_voucher_workflow.sql', /marker text:='(SELECT \* INTO v FROM public\.income_expenses)'/), khoa = doanCua('_unified_deposit_voucher_workflow.sql', /prelock text:=\$sql\$([\s\S]*?)\$sql\$/);
+    return { r, than: va.cap.reduce((t, [cu, moi]) => thayMot(t, cu, moi), thayMot(r.than, neo, khoa + neo)), md5: va.md5Moi };
+  },
+  // Phiếu hoa hồng: 20260929154941 thêm một lời gọi vào public.create_commission_voucher, rồi 20260930101338 chép nó sang tên này và sửa ba chỗ.
+  'app_private.rent_support_legacy_commission_v1': () => {
+    const r = thanHamSong('public.create_commission_voucher', { truoc: '20260929154941' }), kiem = 'app_private.commission_autopay_check_v1(p_contract_id, ';
+    const goi = doanCua('_commission_failure_retry.sql', /bridge constant text:='([^']+)'/), neo = "RETURN jsonb_build_object('id', v_id, 'code', v_code);";
+    const than = [[neo, `${goi}\n  ${neo}`], [`${kiem}p_amount)`, `${kiem}app_private.rent_support_autopay_gross_v1(p_contract_id,p_kind,p_amount))`],
+      ['INSERT INTO public.income_expenses (', 'INSERT INTO public.income_expenses (total_amount,'], [') VALUES (\n    v_uid,', ') VALUES (\n    p_amount,\n    v_uid,']].reduce((t, [cu, moi]) => thayMot(t, cu, moi), r.than);
+    return { r, than, md5: '0177452b0824db833f18d01d370b6488' };
+  },
+};
+/** Định nghĩa đã áp lần sửa tại chỗ, mang đúng tên `ten`. */
+function suaTaiCho(ten) {
+  const { r, than, md5: cho } = SUA_TAI_CHO[ten]();
+  if (md5(than) !== cho) throw new Error(`${ten}: thân dựng lại có md5 ${md5(than)}, chờ ${cho}`);
+  return [r.sql.replace(r.than, () => than).replace(r.ten, ten)];
+}
 // Hàm có hai chữ ký cùng sống.
 const NHIEU_CHU_KY = {
   'app_private.resolve_finance_actor_v2': ['app_private.resolve_finance_actor_v2(\\)', 'app_private.resolve_finance_actor_v2(p_'],
@@ -56,6 +80,10 @@ const DOI_TEN = {
   'app_private.commission_reason_cancel_unposted_before_v1': ['public.cancel_unposted_income_expense_v2', '20261011074456'],
   // Production có thêm đoạn kiểm quyền mà lần CREATE cuối trong repo không có. Các test này không chạy tới thân đó.
   'app_private.commission_reason_compat_cancel_before_v1': ['public.ie_compat_cancel_v2', '20261011074456'],
+  'app_private.rent_support_salary_payout_before_v1': ['public.salary_payout_v1', '20260930112705'],
+  'app_private.invoice_rent_support_restore_before_lifecycle_v1': ['app_private.invoice_rent_support_restore_v1', '20260930113158'],
+  'app_private.invoice_rent_support_quote_before_lifecycle_v1': ['app_private.invoice_rent_support_quote_v1', '20260930113158'],
+  'app_private.rent_support_source_funding_before_lifecycle_v1': ['app_private.rent_support_source_funding_evidence_v1', '20260930113158'],
 };
 // Chín cửa cũ mà migration A viết lại: khối $giu_cua_cu$ chép thân trước A sang app_private.cu_<tên> để chạy khi công tắc tắt.
 for (const [, ten, md5Cu] of doc(`${THU_MUC}/${tenA}`).matchAll(/^ {4}\('(\w+)', '[^']*', '([0-9a-f]{32})', '[0-9a-f]{32}'\)/gm)) {
@@ -67,8 +95,9 @@ for (const [, ten, md5Cu] of doc(`${THU_MUC}/${tenA}`).matchAll(/^ {4}\('(\w+)',
 /** Định nghĩa đang sống. thanHamSong quét lại mọi migration cho từng hàm, nên chỉ hỏi nó khi hàm có mẩu vá hoặc có nhiều chữ ký;
  *  còn lại lấy lần CREATE cuối trong `lanTao`. Hàm chỉ sửa trước mốc thì lấy baseline: baseline chụp production nên đúng hơn tệp đời đó. */
 function dinhNghia(ten, { lanTao, coVa }) {
+  if (SUA_TAI_CHO[ten]) return suaTaiCho(ten);
   if (DOI_TEN[ten]) { const [cu, truoc] = DOI_TEN[ten]; return [thanHamSong(cu, { truoc }).sql.replace(cu, ten)]; }
-  if (NHIEU_CHU_KY[ten] || coVa.has(ten)) return (NHIEU_CHU_KY[ten] ?? [ten]).map((t) => thanHamSong(t, THAN_TRUOC[ten]).sql);
+  if (NHIEU_CHU_KY[ten] || coVa.has(ten)) return (NHIEU_CHU_KY[ten] ?? [ten]).map((t) => thanHamSong(t).sql);
   const con = lanTao.get(ten)(), nhan = /\bAS\s+(\$\w*\$)/i.exec(con), dau = nhan.index + nhan[0].length;
   return [`${con.slice(0, con.indexOf(nhan[1], dau) + nhan[1].length)};`];
 }
@@ -77,7 +106,7 @@ const boChuThich = (sql) => sql.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/--[^\
 
 /** Mọi lệnh DDL về bảng, theo thứ tự thời gian: baseline rồi các migration sau mốc. */
 function docLenhBang() {
-  const goc = doc('supabase/baseline/schema.sql'), ra = [], kieu = [], view = new Map(), lanTao = new Map(Object.keys(DOI_TEN).map((t) => [t, null])), coVa = new Set();
+  const goc = doc('supabase/baseline/schema.sql'), ra = [], kieu = [], view = new Map(), lanTao = new Map([...Object.keys(DOI_TEN), ...Object.keys(SUA_TAI_CHO)].map((t) => [t, null])), coVa = new Set();
   const ghiHam = (sql) => {
     for (const m of sql.matchAll(/^CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+((?:public|app_private)\.\w+)\s*\(/gim)) lanTao.set(m[1].toLowerCase(), () => sql.slice(m.index));
     for (const v of mauVaCua(sql)) coVa.add(v.ten);
@@ -129,6 +158,11 @@ function gom({ ra, ham, view, ...kho }, them) {
   for (const r of ra.filter((x) => x.loai === 'TRIGGER' && /^CREATE/i.test(x.sql))) { const t = /TRIGGER\s+(\w+)/i.exec(r.sql)[1]; if (canTrigger.includes(t)) trg.set(`${t} ${bangCua(r)}`, r.sql); }
   const thieu = canTrigger.filter((t) => ![...trg.keys()].some((k) => k.startsWith(`${t} `)));
   if (thieu.length) throw new Error(`không thấy trigger trong repo: ${thieu.join(', ')}`);
+  // `them.duTrigger`: các bảng cần MỌI trigger đang sống theo repo (lần CREATE sau cùng, chưa bị DROP).
+  for (const r of ra.filter((x) => x.loai === 'TRIGGER' && (them.duTrigger ?? []).includes(bangCua(x)))) {
+    const [, viec, t] = /^(CREATE|DROP)\s+(?:CONSTRAINT\s+)?TRIGGER\s+(?:IF\s+EXISTS\s+)?(\w+)/i.exec(r.sql);
+    if (/^CREATE/i.test(viec)) trg.set(`${t} ${bangCua(r)}`, r.sql); else trg.delete(`${t} ${bangCua(r)}`);
+  }
   const hoi = [...GOC, ...(them.goc ?? []), ...[...trg.values(), a].flatMap((s) => [...s.matchAll(/EXECUTE\s+(?:FUNCTION|PROCEDURE)\s+((?:public|app_private)\.\w+)/gi)].map((m) => m[1]))];
   const hamDung = new Map(), bang = new Set([...trg.keys()].map((k) => k.split(' ')[1])), viewDung = new Map(), daXem = new Set(), khongCo = new Set();
   const theoBang = new Map();
@@ -231,7 +265,7 @@ async function dungNen(them) {
       // Hàm hỏi «thấy phiếu này không» chạy bằng vai đọc riêng, chịu RLS (20260928091816); để superuser làm chủ thì ai cũng thấy hết.
       await phien.query(`ALTER TABLE public.income_expenses ENABLE ROW LEVEL SECURITY; GRANT USAGE,CREATE ON SCHEMA app_private TO ie_detail_reader;
         ALTER FUNCTION app_private.ie_supplement_can_read_v1(uuid) OWNER TO ie_detail_reader; REVOKE CREATE ON SCHEMA app_private FROM ie_detail_reader`);
-      return { ...cum, loiNuot, hamDung, bang };
+      return { ...cum, loiNuot, hamDung, bang, trg };
     } finally { phien.release(); }
   } catch (e) { await pool.end(); cum.cleanup(); throw e; }
 }
@@ -299,7 +333,8 @@ export const lenh = {
 
 const URL_ANH = 'https://du-an-thu.supabase.co/storage/v1/object/public/income-expense-attachments/';
 
-/** Cụm đã gieo dữ liệu, kèm các phép gọi và phép đo. `them.goc`, `them.trigger`: hàm và trigger riêng của một test (vd. chốt lợi nhuận). */
+/** Cụm đã gieo dữ liệu, kèm các phép gọi và phép đo. `them.goc`, `them.trigger`: hàm và trigger riêng của một test (vd. chốt lợi nhuận); `them.duTrigger`:
+ *  các bảng cần đủ mọi trigger đang sống. */
 export async function moNen(them = {}) {
   const nen = await dungNen(them), { pool } = nen;
   try { await pool.query(GIEO); } catch (e) { await pool.end(); nen.cleanup(); throw e; }
