@@ -110,7 +110,11 @@ for (const width of [390, 1366]) {
     await expect(card("Giải đáp phí xe")).toBeVisible();
     expect(seen).toEqual(["confirmed/s0"]);
     const quick = card("Sửa đèn hành lang");
-    await expect(quick.getByText("Khách Thử - 101 - Toà thử", { exact: true })).toBeVisible();
+    await expect(quick.getByText("Khách Zalo Khách Thử - 101 - Toà thử", { exact: true })).toBeVisible();
+    await test.info().attach("Tên gợi nhớ " + width, {
+      body: await quick.screenshot(),
+      contentType: "image/png",
+    });
     await expect(quick.getByText("Toà thử · Phòng 101")).toBeVisible();
     await expect(quick.getByText(/Tin thoại ngày/)).toBeVisible();
     await expect(quick.getByLabel("Chọn toà nếu có")).toHaveCount(0);
@@ -119,7 +123,7 @@ for (const width of [390, 1366]) {
     await page.getByRole("link", { name: /Gợi ý từ Zalo.*2 đang chờ/ }).click();
     await expect(page.getByText("Đã tự tạo · Kiểm tra van nước")).toBeVisible();
     await expect(page.getByText("Đã tạo nhanh · Sửa đèn hành lang")).toBeVisible();
-    await expect(page.getByText("Khách Thử - 101 - Toà thử", { exact: true })).toHaveCount(0);
+    await expect(page.getByText("Khách Thử - 101 - Toà thử")).toHaveCount(0);
     const ignored = card("Giải đáp phí xe");
     await ignored.getByText("Bỏ qua", { exact: true }).click();
     await expect(ignored.getByText("Xác nhận bỏ qua")).toBeDisabled();
