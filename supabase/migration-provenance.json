@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-25T12:03:46.065Z",
+  "generatedAt": "2026-12-25T12:16:22.328Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
     "ledger-applied": 1111,
-    "unknown": 91,
+    "unknown": 96,
     "catalog-proven": 210,
     "superseded": 15
   },
@@ -16284,6 +16284,66 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-25T12:03:17.214Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225114954_cau_huy_tien_thua_va_sua_phieu_thu_so_ngung.sql",
+      "version": "20261225114954",
+      "name": "cau_huy_tien_thua_va_sua_phieu_thu_so_ngung",
+      "scheme": "timestamp14",
+      "sha256": "aa45d51e55429171049847b32ba74fd9dd12b0960f82d08b47fd60d3df7a17ec",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "(file không CREATE object nào — chỉ ALTER/DML)"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225115007_so_du_so_quy_chi_nguoi_giu_so.sql",
+      "version": "20261225115007",
+      "name": "so_du_so_quy_chi_nguoi_giu_so",
+      "scheme": "timestamp14",
+      "sha256": "fe5b13ecc810e137b3cea59f8b56498ee980517a228d4716a81182ef82dff468",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:public.so_xem_duoc_so_du_v1"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225115743_luong_chu_cong_ty_thay_du_doi.sql",
+      "version": "20261225115743",
+      "name": "luong_chu_cong_ty_thay_du_doi",
+      "scheme": "timestamp14",
+      "sha256": "186d22c6ebfa10aa213cd16ac7dfaf9e702c4f26acb0c0e3cedeae8071c7fe22",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "policy:public.profiles.profiles_company_owner_select"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225120516_chan_chi_luong_vuot_va_phien_ban_tung_phieu.sql",
+      "version": "20261225120516",
+      "name": "chan_chi_luong_vuot_va_phien_ban_tung_phieu",
+      "scheme": "timestamp14",
+      "sha256": "baa1463b6a2b75d43d3288d028abd92cbe4a828b56d3d6d19956088b66699439",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:app_private.thu_chi_vuot_luong_v1"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225121037_siet_quyen_ghi_bang_luong.sql",
+      "version": "20261225121037",
+      "name": "siet_quyen_ghi_bang_luong",
+      "scheme": "timestamp14",
+      "sha256": "f036c09d2e068a02f2e47fce6c1b33e8128138d2c39f044f3c8d3f80d89a0930",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "(file không CREATE object nào — chỉ ALTER/DML)"
       ]
     },
     {
