@@ -46,6 +46,7 @@ beforeAll(async () => {
   // An (công ty A) đi làm mọi ngày thường của tháng 9 và 10, trừ 16/09, 07/10 và 14/10. Xuân (công ty B) y như vậy.
   await db.exec(`INSERT INTO super_admins VALUES('${QUAN_TRI}');
     INSERT INTO organization_memberships(organization_id,user_id) VALUES('${A}','${QUAN_TRI}'),('${A}','${CHU_A}'),('${B}','${CHU_B}'),('${A}','${AN}'),('${B}','${XUAN}');
+    INSERT INTO profiles VALUES('${AN}','${A}'),('${XUAN}','${B}');
     INSERT INTO salary_bonus_rules(user_id,organization_id,rules) VALUES('${QUAN_TRI}','${A}','${LUAT}'),('${CHU_B}','${B}','${LUAT}');
     INSERT INTO salary_attendance_day SELECT u, d::date, 'ticked', 'x' FROM unnest(ARRAY['${AN}','${XUAN}']::uuid[]) u, generate_series('2026-09-01'::date,'2026-10-31','1 day') d
       WHERE extract(dow FROM d) <> 0 AND d::date NOT IN ('2026-09-16','2026-10-07','2026-10-14');
@@ -94,6 +95,13 @@ describe('sau khi đổi', () => {
     expect(await so(AN, le(CHU_B, B))).toEqual(KHONG_LE);
     expect(await so(XUAN, le(QUAN_TRI, A) + le(CHU_A, A))).toEqual(KHONG_LE);
     expect(await so(XUAN, le(CHU_B, B))).toEqual(CO_LE);
+  });
+
+  it('người đã nghỉ (không còn là thành viên) vẫn giữ ngày lễ của công ty ghi trên hồ sơ khi tính lại tháng cũ', async () => {
+    const nghi = `UPDATE organization_memberships SET status = 'REVOKED' WHERE user_id = '${AN}';`;
+    const con = ({ khien, dutChuoi, chuoiDaiNhat, ngayPhaiLam }) => ({ khien, dutChuoi, chuoiDaiNhat, ngayPhaiLam });
+    expect(con(await so(AN, nghi + le(CHU_A, A)))).toEqual(con(CO_LE));
+    expect(con(await so(AN, nghi + le(CHU_B, B)))).toEqual(con(KHONG_LE));
   });
 
   it('thân lạ thì migration dừng, không đè', async () => {

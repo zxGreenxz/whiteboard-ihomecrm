@@ -45,27 +45,29 @@ $v1b$]
     ]),
     -- Chuỗi ngày làm và kho khiên: theo công ty của nhân viên. Số ngày chuẩn của tháng đã theo công ty từ 20260915074852, nên ngày lễ Chủ
     -- thêm bớt được ngày chuẩn mà chuỗi vẫn coi là ngày phải làm: nhân viên nghỉ lễ thì mất khiên hoặc đứt chuỗi.
-    ('public.v5_recompute_streak(uuid,date)', '0a4a650e09d245b3a67502116ffc4924', 'f8a752e8c7855d000f0ddb0a6b2cf8c0', ARRAY[
+    ('public.v5_recompute_streak(uuid,date)', '0a4a650e09d245b3a67502116ffc4924', 'a45c9eda02cf963628af40c495dc91ba', ARRAY[
 ARRAY[$v0a$  v_owner UUID := (SELECT user_id FROM public.super_admins ORDER BY created_at LIMIT 1);
 $v0a$,
-$v0b$  v_cty_le UUID := app_private.v5_salary_org_of_user_v1(p_user);  -- công ty tính ngày lễ, cùng cách với số ngày chuẩn (v5_n_chuan)
+$v0b$  -- Công ty tính ngày lễ. Người đã nghỉ không còn thành viên đang hoạt động: lấy công ty ghi trên hồ sơ, để tính lại tháng cũ không mất ngày lễ.
+  v_cty_le UUID := COALESCE(app_private.v5_salary_org_of_user_v1(p_user), (SELECT p.organization_id FROM public.profiles p WHERE p.id = p_user));
 $v0b$],
 ARRAY[$v1a$h.user_id = v_owner AND h.holiday_date = v_d$v1a$,
 $v1b$h.organization_id = v_cty_le AND h.holiday_date = v_d$v1b$]
     ]),
-    ('public.v5_shield_bank(uuid,date)', '16722e40d9c809037ad1967725cb602f', '53245aa630c61ba3692c6af2055706d9', ARRAY[
+    ('public.v5_shield_bank(uuid,date)', '16722e40d9c809037ad1967725cb602f', 'b9d83ffa4b27c5fd476e85ee4e2406bc', ARRAY[
 ARRAY[$v0a$  v_owner UUID := (SELECT user_id FROM public.super_admins ORDER BY created_at LIMIT 1);
 $v0a$,
-$v0b$  v_cty_le UUID := app_private.v5_salary_org_of_user_v1(p_user);  -- công ty tính ngày lễ, cùng cách với số ngày chuẩn (v5_n_chuan)
+$v0b$  -- Công ty tính ngày lễ. Người đã nghỉ không còn thành viên đang hoạt động: lấy công ty ghi trên hồ sơ, để tính lại tháng cũ không mất ngày lễ.
+  v_cty_le UUID := COALESCE(app_private.v5_salary_org_of_user_v1(p_user), (SELECT p.organization_id FROM public.profiles p WHERE p.id = p_user));
 $v0b$],
 ARRAY[$v1a$h.user_id = v_owner AND h.holiday_date = v_d$v1a$,
 $v1b$h.organization_id = v_cty_le AND h.holiday_date = v_d$v1b$]
     ]),
     -- Lịch ngày làm ở màn lương của nhân viên: chỉ để hiện.
-    ('public.get_salary_progress_v5(date)', '153c79958bbfa67c4ef86f1154ba584c', '753adad308aeae7af0c68921601c5e15', ARRAY[
+    ('public.get_salary_progress_v5(date)', '153c79958bbfa67c4ef86f1154ba584c', '74400c0f09e07c0a7175ecacb0596c65', ARRAY[
 ARRAY[$v0a$              WHERE h.user_id=(SELECT user_id FROM public.super_admins ORDER BY created_at LIMIT 1)
 $v0a$,
-$v0b$              WHERE h.organization_id = app_private.v5_salary_org_of_user_v1(v_uid)
+$v0b$              WHERE h.organization_id = COALESCE(app_private.v5_salary_org_of_user_v1(v_uid), (SELECT p.organization_id FROM public.profiles p WHERE p.id = v_uid))
 $v0b$]
     ])
   ) AS t(ham, md5_cu, md5_moi, cap) LOOP
