@@ -47,7 +47,7 @@ export function RevisionCountBadges({
         <Badge
           variant="secondary"
           className="shrink-0 gap-1 bg-amber-100 text-amber-800 hover:bg-amber-100"
-          title="Phiếu đã được sửa khi đang Chờ duyệt — mở phiếu để xem đã đổi gì"
+          title="Phiếu đã được sửa trước khi vào sổ — mở phiếu để xem đã đổi gì"
         >
           <Pencil className="h-3 w-3" />
           Đã sửa {editCount} lần
@@ -144,7 +144,7 @@ export function RevisionComparison({ voucherId }: { voucherId: string }) {
     <div className="space-y-2 rounded-md border border-amber-200 bg-amber-50/60 p-3">
       <div className="flex items-center gap-2 text-sm font-medium text-amber-900">
         <History className="h-4 w-4" />
-        Phiếu đã được sửa {tom.count} lần khi đang Chờ duyệt
+        Phiếu đã được sửa {tom.count} lần trước khi vào sổ
       </div>
       <DiffTable rows={tom.diff} beforeTitle="Lúc lập" afterTitle="Hiện tại" />
       <ul className="space-y-1.5">

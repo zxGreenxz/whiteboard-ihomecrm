@@ -79,6 +79,8 @@ describe('câu lỗi', () => {
 it('laTrungMaKhacNoiDung chỉ nhận đúng ca trùng mã yêu cầu, không nhận trùng khoá khác', () => {
   expect([
     { code: '23505', message: 'idempotency key x reused with a different payload' },
+    { code: '23505', message: 'Lần bấm này đã gửi với nội dung khác. Tải lại trang rồi bấm lại.' },
+    { code: '23505', message: 'Lần bấm này đã dùng để chi phiếu khác. Tải lại trang rồi bấm lại.' },
     { code: '23505', message: 'Mã yêu cầu đã dùng với nội dung khác' },
     { code: 'PT409', message: 'SALARY_REQUEST_CHANGED' },
   ].every(laTrungMaKhacNoiDung)).toBe(true);

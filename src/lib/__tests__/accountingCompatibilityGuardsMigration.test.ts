@@ -40,16 +40,12 @@ const tamUngChotSql = readFileSync(
   "supabase/migrations/20261118041911_tam_ung_co_dong_va_chot_chi_loi_nhuan.sql",
   "utf8",
 );
-// Hộp Duyệt đã gom về MỘT nguồn cho Thu chi máy tính/điện thoại và Báo cáo LN:
-// luật lọc sổ nằm ở hook, danh sách sổ được vẽ ở bộ hộp xác nhận dùng chung.
-const approvalActions = readFileSync(
-  "src/hooks/income-expenses/useVoucherActions.ts",
+// Hộp Chi dùng chung cho Thu chi máy tính, điện thoại, phiếu tổng và Báo cáo LN; danh sách sổ lấy từ một hook.
+const payDialog = readFileSync(
+  "src/components/income-expenses/IncomeExpensePostingDialog.tsx",
   "utf8",
 );
-const approvalDialogs = readFileSync(
-  "src/components/income-expenses/VoucherActionDialogs.tsx",
-  "utf8",
-);
+const heldBooks = readFileSync("src/hooks/thu-chi/useSoMinhGiu.ts", "utf8");
 
 const extractFunction = (sql: string, functionName: string) => {
   const start = sql.indexOf(`CREATE OR REPLACE FUNCTION public.${functionName}(`);
@@ -134,12 +130,10 @@ describe("accounting compatibility migration guards", () => {
     }
     expect(payoutDialog).toContain("mode: 'OWNER'");
     expect(selfAdvanceDialog).toContain("mode: 'SELF_ADVANCE'");
-    expect(approvalActions).toContain("!!approveTarget?.shareholder_id");
-    expect(approvalActions).toContain(
-      "accounts.filter((account) => !account.is_virtual)",
-    );
-    expect(approvalActions).toContain("accounts: approvalAccounts");
-    expect(approvalDialogs).toContain("approve.accounts.map");
+    // Hộp Chi của Thu chi (25/12/2026): một nguồn sổ, chỉ sổ mình giữ của đúng công ty và không phải sổ ảo.
+    expect(payDialog).toContain("useSoMinhGiu(");
+    expect(payDialog).not.toMatch(/useAccounts|useCustodianCashbooksV2/);
+    expect(heldBooks).toContain("expenseCashbooksForOrg(giu.data ?? [], tatCa.data, organizationId ?? null)");
   });
 
   it("form Thu chi chế độ Tạm Ứng: ô sổ quỹ chỉ vẽ danh sách máy chủ trả (đã loại sổ ảo), không thêm sổ nào khác", () => {

@@ -9,16 +9,21 @@ import IncomeExpenseMobilePage from "../IncomeExpenseMobilePage";
 
 // Dùng observer thật để đi qua enabled=false, đổi key và bật lại với placeholderData.
 const row = (id: string) => ({
-  id, name: id, type: "EXPENSE", approval_status: "APPROVED", total_amount: 100,
-  receive_bank_account: "test", voucher_date: "2026-12-01",
+  id, code: `PC-${id}`, name: id, type: "EXPENSE", approval_status: "UNAPPROVED", posting_status: "UNPOSTED", posting_mode: "CASHBOOK",
+  total_amount: 100, receive_bank_account: "test", voucher_date: "2026-12-01",
 });
 const page = (id: string) => ({ data: [row(id)], totalCount: 1 });
 const read = vi.fn(async (id: string) => page(id));
 const eligibility = vi.fn();
+const seenFilters = vi.fn();
+const pay = vi.fn();
+let nut: Record<string, unknown> | undefined;
 const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
 type Options = { enabled: boolean; keepPreviousData?: boolean };
-type ListArgs = [filters: { account_id?: string }, pagination: unknown, search: string, options: Options];
+type Filters = { account_id?: string; approval_status?: string; layer?: string };
+type ListArgs = [filters: Filters, pagination: unknown, search: string, options: Options];
 function useRows(mode: string, ...[filters, , search, options]: ListArgs) {
+  seenFilters(filters);
   const id = [mode, filters.account_id ?? "A", search].filter(Boolean).join("-");
   return useQuery({
     queryKey: ["test", id], queryFn: () => read(id), enabled: options.enabled,
@@ -33,13 +38,13 @@ vi.mock("@/hooks/useIncomeExpenses", () => ({
   useIncomeExpenseStats: () => ({ data: {
     totalIncome: 0, totalExpense: 0, difference: 0, pendingIncome: 0, pendingExpense: 0,
   }, status: "success", fetchStatus: "idle" }),
+  useIncomeExpenseUnposted: () => ({ data: { chuaChi: { count: 3, total: 300 }, choThu: { count: 0, total: 0 } } }),
   useGenerateRecurringVouchers: () => ({ isPending: false }),
 }));
 vi.mock("@/hooks/use-mobile", () => ({ usePhoneViewport: () => false }));
 vi.mock("@/hooks/useMyPermissions", () => ({ useMyPermissions: () => ({}) }));
 vi.mock("@/hooks/useRoomIdsByCode", () => ({ useRoomIdsByCode: () => ({}) }));
 vi.mock("@/hooks/useVoucherDisplayNames", () => ({ useVoucherDisplayNames: () => (v: { name: string }) => v.name }));
-vi.mock("@/lib/financeV2Route", () => ({ useFinanceV2Routes: () => ({ getOrg: () => null }), isCanonicalRead: () => false }));
 vi.mock("@/hooks/income-expenses/revisions", () => ({ useRevisionCounts: () => ({}) }));
 vi.mock("@/hooks/income-expenses/detailRead", () => ({
   useIncomeExpenseDetail: (id: string | null) => ({ data: id && row(id), isSuccess: true, fetchStatus: "idle" }),
@@ -47,16 +52,10 @@ vi.mock("@/hooks/income-expenses/detailRead", () => ({
 vi.mock("@/hooks/income-expenses/useVoucherActions", () => ({
   useVoucherActions: ({ vouchers }: { vouchers: { id: string }[] }) => {
     eligibility(vouchers.map(v => v.id));
-    return {};
+    return { nut, pay };
   },
 }));
 vi.mock("@/components/layout/MainLayout", () => ({ default: ({ children }: { children: ReactNode }) => children }));
-vi.mock("@/components/income-expenses/QuickExpenseProvider", () => ({
-  QuickExpenseProvider: ({ children }: { children: ReactNode }) => children, usePageQuickExpense: () => null,
-}));
-vi.mock("@/components/income-expenses/QuickExpenseActions", () => ({
-  QuickExpenseButton: () => null, QuickExpenseFeedback: () => null, QuickExpenseToolbar: () => null,
-}));
 vi.mock("@/components/income-expenses/VoucherActionDialogs", () => ({ default: () => null }));
 vi.mock("@/components/income-expenses/IncomeExpenseForm", () => ({ default: () => null }));
 vi.mock("@/components/income-expenses/IncomeExpenseQuickCreateDialog", () => ({ default: () => null }));
@@ -91,13 +90,16 @@ afterEach(() => {
   client.clear();
   read.mockReset();
   eligibility.mockClear();
+  seenFilters.mockClear();
+  pay.mockClear();
+  nut = undefined;
 });
 
 describe.each(["desktop", "mobile"])("Thu chi %s", device => {
   const mobile = device === "mobile";
-  function mount(initial: "individual" | "batch") {
+  function mount(initial: "individual" | "batch", url = "/income-expense") {
     sessionStorage.setItem(`flt:income-expense${mobile ? "-mb" : ""}:viewMode`, JSON.stringify(initial));
-    render(<QueryClientProvider client={client}><MemoryRouter>
+    render(<QueryClientProvider client={client}><MemoryRouter initialEntries={[url]}>
       {mobile ? <IncomeExpenseMobilePage /> : <IncomeExpensePage />}
     </MemoryRouter></QueryClientProvider>);
   }
@@ -173,5 +175,35 @@ describe.each(["desktop", "mobile"])("Thu chi %s", device => {
     switchMode(true);
     await screen.findByText("batch-A-fresh");
     expect(read.mock.calls.flat()).toEqual(["single-A-saved", "batch-A-fresh"]);
+  });
+
+  it("liên kết thông báo cũ mở đúng thẻ Chưa chi, kèm số phiếu đang chờ chi", async () => {
+    mount("individual", "/income-expense?approval_status=UNAPPROVED&layer=PENDING");
+    await screen.findByText("single-A");
+    expect(seenFilters).toHaveBeenLastCalledWith(expect.objectContaining({ approval_status: "CHUA_CHI", layer: "CASH" }));
+    const the = screen.getByRole(mobile ? "button" : "tab", { name: /Chưa chi/ });
+    expect(the.textContent).toContain("3");
+    expect(mobile ? the.className : the.getAttribute("data-state")).toMatch(mobile ? /\bon\b/ : /^active$/);
+    expect(screen.queryByText(/duyệt/i)).toBeNull();
+  });
+});
+
+describe("Thu chi điện thoại: Chi ngay trên dòng", () => {
+  const cho = (allowed: boolean) => ({ "single-A": { state: "CHUA_CHI", pay: { allowed, reason: allowed ? null : "Không giữ sổ" }, warnings: [] } });
+  const mo = async () => {
+    render(<QueryClientProvider client={client}><MemoryRouter><IncomeExpenseMobilePage /></MemoryRouter></QueryClientProvider>);
+    await screen.findByText("single-A");
+  };
+  it("phiếu Chưa chi mà máy chủ cho Chi: bấm là mở hộp Chi của đúng phiếu", async () => {
+    nut = cho(true);
+    await mo();
+    fireEvent.click(screen.getByRole("button", { name: "Chi phiếu PC-single-A" }));
+    expect(pay).toHaveBeenCalledExactlyOnceWith([expect.objectContaining({ id: "single-A" })]);
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+  it("máy chủ chưa cho Chi thì dòng không có nút, lý do nằm ở tấm chi tiết", async () => {
+    nut = cho(false);
+    await mo();
+    expect(screen.queryByRole("button", { name: /^Chi phiếu/ })).toBeNull();
   });
 });

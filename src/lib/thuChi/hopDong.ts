@@ -35,15 +35,16 @@ export interface DongPhieu {
 
 /**
  * Trạng thái phiếu suy ngay từ dòng dữ liệu, để danh sách hiện chữ mà không phải chờ hỏi nút (`thu_chi_thao_tac_v1`).
- * Tiền ra vào sổ chỉ đọc ở `posting_status`: phiếu chi đã duyệt mà chưa vào sổ, hoặc đã hoàn tác, vẫn là Chưa chi.
+ * Tiền ra vào sổ chỉ đọc ở `posting_status`: phiếu chi đã duyệt mà chưa vào sổ, hoặc đã hoàn tác, vẫn là Chưa chi. Phiếu thu
+ * cọc cũ mang `posting_mode = NON_CASH` nhưng tiền nằm thật trong sổ quỹ, nên POSTED được xét trước.
  */
 export function suyTrangThai(row: DongPhieu): TrangThaiPhieu {
   if (row.approval_status === 'CANCELLED') return 'DA_HUY';
   const laThu = row.type === 'INCOME';
-  if (row.posting_mode === 'NON_CASH' || row.posting_status === 'NOT_APPLICABLE' || (!laThu && row.account_is_virtual === true)) return 'GHI_NHAN';
-  const daVaoSo = row.posting_status === 'POSTED';
-  if (laThu) return daVaoSo ? 'DA_THU' : 'CHO_THU';
-  return daVaoSo ? 'DA_CHI' : 'CHUA_CHI';
+  if (!laThu && row.account_is_virtual === true) return 'GHI_NHAN';
+  if (row.posting_status === 'POSTED') return laThu ? 'DA_THU' : 'DA_CHI';
+  if (row.posting_mode === 'NON_CASH' || row.posting_status === 'NOT_APPLICABLE') return 'GHI_NHAN';
+  return laThu ? 'CHO_THU' : 'CHUA_CHI';
 }
 
 // ── Đầu vào của sáu hàm (chưa gồm mã yêu cầu: hook tự gắn) ───────────────────────────────────────────────────────────
@@ -63,6 +64,8 @@ interface LanChi {
   postedOn: string;
   /** Id ảnh chứng từ (`finance_evidence_objects`). Rỗng: máy chủ nhận ảnh đang đính trên phiếu; vẫn không có ảnh thì từ chối. */
   evidenceIds: readonly string[];
+  /** Đường dẫn ảnh vừa tải lên kho ảnh phiếu. Máy chủ đính vào (từng) phiếu rồi nhận luôn làm chứng từ, cùng lúc với lần chi. */
+  attachmentUrls?: readonly string[];
 }
 export interface ThuChiChiInput extends LanChi {
   voucherId: string;

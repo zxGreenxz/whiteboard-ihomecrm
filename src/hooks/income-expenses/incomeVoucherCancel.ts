@@ -1,11 +1,7 @@
-import {financialReadRows} from '@/lib/financialReadValidation';
 // Điều kiện huỷ của PHIẾU THU (can_cancel_income_voucher_v1): huỷ được không, huỷ cả đợt thu hay cả cặp bỏ cọc, vướng gì.
 // Việc huỷ đi cửa chung `thu_chi_huy_v1` như phiếu chi (src/hooks/thu-chi/useThuChiHuy, 25/12/2026); máy chủ tự mở lại
 // nợ hoá đơn và huỷ các phiếu đi cùng.
 
-import { useQuery } from "@tanstack/react-query";
-import { supabase } from "@/integrations/supabase/client";
-import { readsBetweenBatches } from "@/lib/moneyBatch";
 import { useThuChiHuy } from "@/hooks/thu-chi/useThuChiHuy";
 
 /** Cách server sẽ huỷ phiếu — quyết định câu hỏi xác nhận ở UI. */
@@ -94,27 +90,6 @@ export const incomeCancelGate = (
   if (row.eligible) return { canCancel: true, mode: row.mode, reason: null };
   return { canCancel: false, mode: row.mode, reason: incomeCancelBlockText(row) };
 };
-
-/** Hỏi server phiếu thu nào huỷ được, để không bày nút rồi mới báo lỗi. */
-export const useIncomeCancelEligibility = (ids: string[]) =>
-  useQuery({
-    queryKey: ["income-cancel-eligibility", [...ids].sort().join(",")],
-    enabled: ids.length > 0 && readsBetweenBatches,
-    staleTime: 30_000,
-    queryFn: async (): Promise<Record<string, IncomeCancelEligibility>> => {
-      const { data, error } = await supabase.rpc(
-        "can_cancel_income_voucher_v1",
-        { p_ids: ids },
-      );
-      if (error) throw error;
-      const map: Record<string, IncomeCancelEligibility> = {};
-      for (const row of financialReadRows(data)) {
-        if(typeof row.id!=='string'||!row.id||typeof row.eligible!=='boolean'||(row.mode!==null&&!['MANUAL','COLLECTION','FORFEIT_PAIR'].includes(row.mode))||(row.reason_code!==null&&!Object.prototype.hasOwnProperty.call(BLOCK_TEXT,row.reason_code))||(row.blocking_voucher_code!==null&&typeof row.blocking_voucher_code!=='string'))throw new TypeError('Chưa đọc được điều kiện huỷ phiếu thu.');
-        map[row.id]={...row,mode:row.mode as IncomeCancelMode|null,reason_code:row.reason_code as IncomeCancelBlockCode|null};
-      }
-      return map;
-    },
-  });
 
 // ── Quyết định dùng cửa nào ──────────────────────────────────────────────
 // Mọi màn hình hỏi CHUNG hàm này thay vì tự đoán theo type, để đường THU và

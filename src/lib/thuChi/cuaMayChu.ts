@@ -30,7 +30,7 @@ const MA_CO_CAU = new Set(['22023', '42501', 'P0002', '55000', 'P0001', 'PT409']
 /** Cùng mã yêu cầu nhưng khác nội dung: máy chủ đã ghi xong lần trước (dòng giữ mã nằm trong cùng giao dịch). */
 export const laTrungMaKhacNoiDung = (error: unknown): boolean => {
   const { code, message = '' } = (error ?? {}) as LoiRpc;
-  return (code === '23505' && /used with a different (?:payload|request)|đã dùng với nội dung khác/i.test(message))
+  return (code === '23505' && /used with a different (?:payload|request)|đã dùng với nội dung khác|Lần bấm này đã (?:gửi với nội dung khác|dùng để chi phiếu khác)/i.test(message))
     || (code === 'PT409' && message.startsWith('SALARY_REQUEST_CHANGED'));
 };
 

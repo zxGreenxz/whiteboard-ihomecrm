@@ -6,7 +6,7 @@ vi.mock('@/contexts/OrganizationContext',()=>({useOrganization:()=>({selectedOrg
 vi.mock('@/integrations/supabase/client',()=>({supabase:{from:()=>{const q={select:()=>q,eq:()=>q,is:()=>q,order:()=>q,limit:async()=>({data:[],error:null}),range:async()=>({data:[],error:null})};return q;},rpc:io.rpc}}));
 vi.mock('@tanstack/react-query',()=>({useQuery:(options:unknown)=>options,useMutation:(options:unknown)=>options,useQueryClient:()=>({invalidateQueries:vi.fn()}),keepPreviousData:(value:unknown)=>value}));
 vi.mock('@/lib/authSession',()=>({getSessionUser:async()=>({id:'u1'})}));
-import {useMyCashbookAccessV2,useCashbookVisibilityV2,useCustodianCashbooksV2} from '../income-expenses/financeV2Mutations';
+import {useMyCashbookAccessV2,useCustodianCashbooksV2} from '../income-expenses/financeV2Mutations';
 import {incomeExpenseStatsQuery} from '../income-expenses/queries';
 import {useHeldDepositSummary,useRefundForfeitSummary} from '../useDepositDashboard';
 import {usePendingApprovals} from '../useApprovals';
@@ -59,7 +59,7 @@ it('chu kỳ bàn giao giữ0 thật và mã lỗi quyền để UI phân loại
  const error={code:'42501',message:'permission denied'};io.rpc.mockResolvedValue({data:null,error});await expect(useCycleRead()).rejects.toBe(error);
 });
 
-it.each([useMyCashbookAccessV2,useCashbookVisibilityV2,()=>useCustodianCashbooksV2(true)])('danh mục quyền/sổ quỹ null không thành không có sổ',async hook=>{
+it.each([useMyCashbookAccessV2,()=>useCustodianCashbooksV2(true)])('danh mục quyền/sổ quỹ null không thành không có sổ',async hook=>{
  io.rpc.mockResolvedValue({data:null,error:null});await expect((hook() as unknown as {queryFn:()=>Promise<unknown>}).queryFn()).rejects.toThrow();
 });
 const feeStatus=(v:unknown)=>[{building_id:'b1',category_key:'wifi',paid_amount:0,draft_amount:100,vouchers:[v]}];

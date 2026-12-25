@@ -379,7 +379,8 @@ describe('nơi đăng ký quét nền', () => {
     expect(Object.keys(files).sort()).toEqual(registered);
     for (const source of PENDING_SWEEP_SOURCES) {
       const handlers = await source.load();
-      for (const namespace of source.namespaces) expect(guardScope(files[namespace], namespace), namespace).toEqual([handlers[namespace].scope]);
+      // Nút Bỏ duyệt đã gỡ 25/12/2026 nên không còn nơi ghi; quét nền chỉ dọn dấu cũ còn nằm trong trình duyệt.
+      for (const namespace of source.namespaces) expect(guardScope(files[namespace], namespace), namespace).toEqual(namespace === 'voucher-unapprove' ? [] : [handlers[namespace].scope]);
     }
   });
 

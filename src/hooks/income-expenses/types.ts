@@ -23,18 +23,9 @@ export interface IncomeExpenseFilters {
   type?: "INCOME" | "EXPENSE" | null;
   start_date?: string | null;
   end_date?: string | null;
-  // "ALL_ACTIVE" = Đã ghi nhận + Chờ duyệt (loại trừ Đã huỷ) — mặc định.
-  // V2 §12.1 (composite): APPROVED_UNPOSTED = Đã duyệt - Chưa thu/chi;
-  // POSTED = Đã thu/chi; REVERSED = Đã hoàn tác.
-  approval_status?:
-    | "UNAPPROVED"
-    | "APPROVED"
-    | "CANCELLED"
-    | "ALL_ACTIVE"
-    | "APPROVED_UNPOSTED"
-    | "POSTED"
-    | "REVERSED"
-    | null;
+  // Trạng thái theo cách người dùng gọi (suyTrangThai, src/lib/thuChi/hopDong.ts). "ALL_ACTIVE" = mọi phiếu trừ Đã huỷ,
+  // là mặc định. Giá trị của bản web cũ được đổi ở chuanHoaTrangThai (src/lib/thuChi/boLoc.ts).
+  approval_status?: "ALL_ACTIVE" | "CHUA_CHI" | "DA_CHI" | "DA_THU" | "DA_HUY" | null;
   // Lọc theo hạng mục (income_expense_type) trong items của phiếu.
   // income_type_id: chỉ áp dụng cho phiếu thu, expense_type_id: cho phiếu chi.
   // Nếu cả 2 cùng có → union (phiếu thu khớp HOẶC phiếu chi khớp).
@@ -62,12 +53,11 @@ export interface IncomeExpenseFilters {
   // Định dạng 'YYYY-MM'. Chỉ xét item CÓ kỳ (bỏ qua item null-period).
   period_start_month?: string | null;
   period_end_month?: string | null;
-  // B4 (04/07 — thống nhất tài chính): LỚP phiếu cho trang Thu chi.
-  //  CASH    = tiền thật đã vào sổ (APPROVED, sổ thực, không phải nguồn nội bộ)
-  //  INTERNAL= bút toán nội bộ (nguồn termination.*/backfill/adjustment hoặc sổ ảo)
-  //  PENDING = chờ xử lý (Nháp hoặc CHƯA CHỌN SỔ, chưa huỷ)
-  // undefined/null = không lọc lớp (các trang khác giữ nguyên hành vi cũ).
-  layer?: 'CASH' | 'INTERNAL' | 'PENDING' | null;
+  // Chỉ có nghĩa khi trạng thái là "ALL_ACTIVE": trang Thu chi tách phiếu có tiền ra vào khỏi bút toán nội bộ.
+  //  CASH    = phiếu có tiền ra vào, kể cả chưa chi / chờ thu
+  //  INTERNAL= bút toán nội bộ, không có tiền ra vào (cấn cọc, backfill, điều chỉnh, sổ ảo)
+  // undefined/null = không tách (các trang khác).
+  layer?: 'CASH' | 'INTERNAL' | null;
   // Lọc theo NHÓM NGUỒN sinh phiếu (voucherSources.ts); 'Nhập tay' = source NULL.
   source_group?: string | null;
 }
@@ -93,7 +83,7 @@ export const EMPTY_INCOME_EXPENSE_FILTERS: IncomeExpenseFilters = {
   verified_status: null,
   period_start_month: null,
   period_end_month: null,
-  // Mặc định TIỀN THẬT — user mới & nút Reset đều về lớp này.
+  // Mặc định và nút Reset: mọi phiếu có tiền ra vào.
   layer: "CASH",
   source_group: null,
 };

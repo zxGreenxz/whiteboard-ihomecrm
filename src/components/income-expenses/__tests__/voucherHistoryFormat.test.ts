@@ -101,7 +101,7 @@ describe("humanizeChangeEntry — dữ liệu thật từ prod", () => {
   it("dòng vòng đời dịch cả ba cột trạng thái sang chữ", () => {
     const e = humanizeChangeEntry(PROD_ENTRY_LIFECYCLE);
     const byLabel = Object.fromEntries(e.changes.map((c) => [c.label, c]));
-    expect(byLabel["Trạng thái duyệt"]).toMatchObject({
+    expect(byLabel["Trạng thái phiếu"]).toMatchObject({
       before: "Đã ghi nhận",
       after: "Đã huỷ",
     });

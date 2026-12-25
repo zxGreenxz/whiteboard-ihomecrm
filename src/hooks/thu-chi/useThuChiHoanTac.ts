@@ -18,14 +18,13 @@ export interface ThuChiHoanTacVars extends ThuChiHoanTacInput {
   organizationId?: string | null;
 }
 
-/** Thân duy nhất của cửa Hoàn tác; hook tên cũ `useReversePostingV2` dùng chung, chỉ khác hình dạng đầu vào. */
-export function useCuaHoanTac<V>(doc: (vars: V) => ThuChiHoanTacVars, options: TuyChonThuChi = {}) {
+/** Đưa phiếu Đã chi về Chưa chi (phiếu thu về Chờ thu): tiền về đúng sổ cũ, phiếu còn nguyên để làm lại hoặc Huỷ. */
+export function useThuChiHoanTac(options: TuyChonThuChi = {}) {
   const lamMoi = useInvalidateMoney();
   const { selectedOrganizationId } = useOrganization();
   const workflow = useRef(persistentFinancialWorkflow('thu-chi-hoan-tac', options));
   return useMutation({
-    mutationFn: async (vars: V): Promise<ThuChiHoanTacResult> => {
-      const { organizationId, voucherId, reason, expectedPostingVersion } = doc(vars);
+    mutationFn: async ({ organizationId, voucherId, reason, expectedPostingVersion }: ThuChiHoanTacVars): Promise<ThuChiHoanTacResult> => {
       batBuocMaPhieu(voucherId);
       if (!duLyDo(reason)) throw new FinancialWorkflowError(`Nhập lý do hoàn tác có ít nhất ${LY_DO_TOI_THIEU} ký tự.`, 'failure', []);
       const congTy = congTyCuaLanBam(organizationId, selectedOrganizationId, options);
@@ -53,6 +52,3 @@ export function useCuaHoanTac<V>(doc: (vars: V) => ThuChiHoanTacVars, options: T
     },
   });
 }
-
-/** Đưa phiếu Đã chi về Chưa chi (phiếu thu về Chờ thu): tiền về đúng sổ cũ, phiếu còn nguyên để làm lại hoặc Huỷ. */
-export const useThuChiHoanTac = (options?: TuyChonThuChi) => useCuaHoanTac<ThuChiHoanTacVars>(vars => vars, options);

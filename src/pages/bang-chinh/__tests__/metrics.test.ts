@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  pendingVoucherModel, classifyRooms, expiringModel, forfeitModel, landlordModel, lostRentModel, rentedModel, unpaidFeeModel, unpaidModel,
+  classifyRooms, expiringModel, forfeitModel, landlordModel, lostRentModel, rentedModel, unpaidFeeModel, unpaidModel, unpaidVoucherModel,
   vacantModel, waitingContractModel, waitingDepositModel,
   type FeeSlot, type HoldFact, type InventoryRoom, type InvoiceFact, type MovementFact,
 } from '../metrics';
@@ -75,10 +75,10 @@ it('chờ ký: giữ quá 14 ngày hoặc quá hạn là để quá lâu', () =>
   expect([model.value, model.overdue, model.today?.value]).toEqual([3, 2, 1]);
 });
 
-it('phiếu chờ duyệt: danh sách bị cắt thì không đếm phiếu để lâu và không chia theo toà', () => {
-  const voucher = { id: 'v1', code: 'PC1', type: 'EXPENSE' as const, amount: 100, name: 'Rác', creator: null, buildingId: 'b1', buildingName: 'Toà A', date: '2026-12-01', createdOn: '2026-12-01' };
-  const whole = pendingVoucherModel([voucher], { count: 1, amount: 100, income: 0, expense: 100 }, TODAY);
-  const cut = pendingVoucherModel([voucher], { count: 300, amount: 9_000, income: 0, expense: 9_000 }, TODAY);
+it('phiếu chưa chi: danh sách bị cắt thì không đếm phiếu để lâu và không chia theo toà', () => {
+  const voucher = { id: 'v1', code: 'PC1', amount: 100, name: 'Rác', creator: null, buildingId: 'b1', buildingName: 'Toà A', date: '2026-12-01', createdOn: '2026-12-01' };
+  const whole = unpaidVoucherModel([voucher], { count: 1, amount: 100 }, TODAY);
+  const cut = unpaidVoucherModel([voucher], { count: 300, amount: 9_000 }, TODAY);
   const labels = (model: typeof whole) => model.facts.map((fact) => fact.label);
   expect(labels(whole)).toContain('Để hơn 7 ngày');
   expect(labels(cut)).not.toContain('Để hơn 7 ngày');
@@ -136,7 +136,7 @@ describe('khoản phải trả', () => {
     expect(model.note).toBe('1 khoản, 1 chưa có số tiền');
     expect(model.rows[0]?.amount).toBeUndefined();
   });
-  it('bảo trì chờ duyệt tính vào còn phải trả, bảo trì đã trả hôm nay tính vào hôm nay', () => {
+  it('bảo trì chưa chi tính vào còn phải trả, bảo trì đã trả hôm nay tính vào hôm nay', () => {
     const work = { buildingId: 'b1', buildingName: 'Toà A', date: TODAY };
     const model = unpaidFeeModel([], [{ ...work, id: 'w1', amount: 300, pending: true }, { ...work, id: 'w2', amount: 50, pending: false }], MONTH, TODAY);
     expect([model.value, model.today?.value]).toEqual([300, 50]);

@@ -4,6 +4,7 @@ import { useBuildings } from "@/hooks/useBuildings";
 import { useAccounts } from "@/hooks/useAccounts";
 import { useIncomeExpenseTypes } from "@/hooks/useIncomeExpenseTypes";
 import { useStaffUsers } from "@/hooks/useStaffUsers";
+import { CHON_TRANG_THAI, locTheoTrangThai, trangThaiDangLoc } from "@/lib/thuChi/boLoc";
 import { format } from "date-fns";
 
 interface Props {
@@ -31,42 +32,13 @@ export function IncomeExpenseFilterChips({
 
   const chips: Chip[] = [];
 
-  // Trạng thái — chỉ hiển thị nếu khác mặc định "ALL_ACTIVE"
-  if (filters.approval_status === "CANCELLED") {
+  // Trạng thái: chỉ hiện khi khác mặc định Tất cả.
+  const trangThai = CHON_TRANG_THAI.find((item) => item.value === trangThaiDangLoc(filters));
+  if (trangThai && trangThai.value !== "TAT_CA") {
     chips.push({
       key: "approval_status",
-      label: "Đã huỷ",
-      patch: { approval_status: "ALL_ACTIVE" },
-    });
-  } else if (filters.approval_status === "UNAPPROVED") {
-    chips.push({
-      key: "approval_status",
-      label: "Chờ duyệt",
-      patch: { approval_status: "ALL_ACTIVE" },
-    });
-  } else if (filters.approval_status === "APPROVED") {
-    chips.push({
-      key: "approval_status",
-      label: "Đã duyệt (tất cả)",
-      patch: { approval_status: "ALL_ACTIVE" },
-    });
-  } else if (filters.approval_status === "APPROVED_UNPOSTED") {
-    chips.push({
-      key: "approval_status",
-      label: "Đã duyệt - Chưa thu/chi",
-      patch: { approval_status: "ALL_ACTIVE" },
-    });
-  } else if (filters.approval_status === "POSTED") {
-    chips.push({
-      key: "approval_status",
-      label: "Đã thu/chi",
-      patch: { approval_status: "ALL_ACTIVE" },
-    });
-  } else if (filters.approval_status === "REVERSED") {
-    chips.push({
-      key: "approval_status",
-      label: "Đã hoàn tác",
-      patch: { approval_status: "ALL_ACTIVE" },
+      label: trangThai.label,
+      patch: locTheoTrangThai("TAT_CA"),
     });
   }
 

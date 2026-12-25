@@ -2,7 +2,7 @@
 // là "Nhập tay" và bộ lọc nhóm không tìm thấy.
 import { describe, expect, it } from 'vitest';
 import {
-  VOUCHER_GROUPS, VOUCHER_SOURCES, isInternalSource, voucherLayer, voucherSourceGroup, voucherSourceLabel,
+  VOUCHER_GROUPS, VOUCHER_SOURCES, isInternalSource, laPhieuNoiBo, voucherSourceGroup, voucherSourceLabel,
 } from '../voucherSources';
 
 const sourcesOfGroup = (group: string) => Object.entries(VOUCHER_SOURCES).filter(([, m]) => m.group === group).map(([k]) => k);
@@ -24,10 +24,11 @@ describe('nguồn phiếu sổ tổng lợi nhuận', () => {
     expect(sourcesOfGroup('Lương')).toEqual(expect.arrayContaining(['salary.manager', 'profit.manager_salary']));
     expect(VOUCHER_GROUPS).toEqual(expect.arrayContaining(['Chia lợi nhuận', 'Lương']));
   });
-  it('phiếu đã duyệt trên sổ thật là TIỀN THẬT (không nhập tay, không nội bộ)', () => {
+  it('phiếu trên sổ thật là TIỀN THẬT, đã chi hay chưa chi (không nhập tay, không nội bộ)', () => {
     for (const source of ['profit.ledger_payout', 'profit.manager_salary']) {
-      expect(voucherLayer({ approval_status: 'APPROVED', account_id: 'a1', system_source: source, account_is_virtual: false }), source).toBe('CASH');
-      expect(voucherLayer({ approval_status: 'UNAPPROVED', account_id: 'a1', system_source: source, account_is_virtual: false }), source).toBe('PENDING');
+      for (const posting_status of ['POSTED', 'UNPOSTED']) {
+        expect(laPhieuNoiBo({ type: 'EXPENSE', approval_status: 'APPROVED', posting_status, system_source: source, account_is_virtual: false }), source).toBe(false);
+      }
       expect(voucherSourceLabel(source)).not.toBe('Nhập tay');
     }
   });

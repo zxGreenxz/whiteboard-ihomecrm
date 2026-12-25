@@ -17,11 +17,11 @@ vi.mock("../reservationCreators", () => ({ hydrateReservationCreators: io.creato
 
 type Row = Record<string, string | number | null>;
 const filters: IncomeExpenseFilters = {
-  type: "EXPENSE", approval_status: "APPROVED", business_result_only: true,
+  type: "EXPENSE", approval_status: "DA_CHI", business_result_only: true,
   start_date: "2026-08-01", end_date: "2026-08-31",
 };
 const voucher = (id: string, amount: number, date = "2026-08-01") => ({
-  id, organization_id: "org", type: "EXPENSE", approval_status: "APPROVED", deleted_at: null,
+  id, organization_id: "org", type: "EXPENSE", approval_status: "APPROVED", posting_status: "POSTED", deleted_at: null,
   voucher_date: date, building_id: "a", total_amount: amount, kqkd_amount: 1,
 });
 
@@ -43,11 +43,12 @@ function mockTables(tables: Record<string, Row[]>) {
       return query;
     };
     query.range = (from: number, to: number) => { start = from; end = to + 1; return query; };
-    for (const op of ["eq", "is", "gt", "gte", "lte", "in"]) {
+    for (const op of ["eq", "neq", "is", "gt", "gte", "lte", "in"]) {
       query[op] = (name: string, target: string | number | null | string[]) => {
         rows = rows.filter((row) => {
           const field = row[name];
           if (Array.isArray(target)) return target.includes(String(field));
+          if (op === "neq") return field !== target;
           if (op === "gt") return Number(field) > Number(target);
           if (op === "gte") return String(field) >= String(target);
           if (op === "lte") return String(field) <= String(target);
@@ -83,6 +84,7 @@ describe("Thu chi", () => {
     mockTables({ income_expenses: [
       { ...voucher("shared", 20), building_id: null }, voucher("z", 10), voucher("a", 10),
       voucher("newer", 10, "2026-08-02"), { ...voucher("other", 30), building_id: "b" },
+      { ...voucher("chua-chi", 10), posting_status: "UNPOSTED" }, { ...voucher("da-huy", 10), approval_status: "CANCELLED" },
     ] });
     const page = await incomeExpensesListQuery(filters, { page: 1, pageSize: 10 }, undefined, "org").queryFn();
     expect(page.data.map((row) => row.id)).toEqual(["newer", "z", "shared", "other", "a"]);

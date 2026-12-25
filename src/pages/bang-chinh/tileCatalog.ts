@@ -101,12 +101,12 @@ export const TILE_CATALOG: Record<TileId, TileSpec> = {
     targets: [{ path: '/thu-tien', title: 'Thu tiền', module: 'thu_tien', action: 'view' }],
   },
   'phieu-duyet': {
-    id: 'phieu-duyet', title: 'Phiếu chờ duyệt', now: 'phiếu đang chờ', tone: 'nhat', monthly: false,
-    meaning: 'Phiếu thu, phiếu chi đã lập nhưng chưa ai duyệt, tính mọi tháng.',
+    id: 'phieu-duyet', title: 'Phiếu chưa chi', now: 'phiếu chưa chi', tone: 'nhat', monthly: false,
+    meaning: 'Phiếu chi đã lập nhưng chưa chi, tính mọi tháng.',
     forms: ['con-so', 'danh-sach'],
     reads: [{ module: 'income_expenses', action: 'view' }],
     targets: [{
-      path: '/income-expense?approval_status=UNAPPROVED&layer=PENDING', title: 'Phiếu thu chi',
+      path: '/income-expense?approval_status=CHUA_CHI', title: 'Phiếu thu chi',
       module: 'income_expenses', action: 'view',
     }],
   },

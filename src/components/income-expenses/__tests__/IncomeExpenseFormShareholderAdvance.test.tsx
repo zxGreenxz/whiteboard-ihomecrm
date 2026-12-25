@@ -218,14 +218,12 @@ describe('mục "Tạm Ứng" trong ô chọn hạng mục', () => {
 });
 
 describe('chỉ form Thu chi đầy đủ có mục Tạm Ứng', () => {
-  it('form lô, tạo nhanh, Báo chi nhanh không gắn mục Tạm Ứng và không đọc lựa chọn tạm ứng', () => {
+  it('form lô, tạo nhanh không gắn mục Tạm Ứng và không đọc lựa chọn tạm ứng', () => {
     for (const file of [
       'src/components/income-expenses/IncomeExpenseBatchForm.tsx',
       'src/components/income-expenses/IncomeExpenseQuickCreateDialog.tsx',
       'src/components/income-expenses/IncomeExpenseQuickEditDialog.tsx',
       'src/components/income-expenses/QuickCategoryInput.tsx',
-      'src/components/income-expenses/QuickExpenseActions.tsx',
-      'src/components/income-expenses/QuickExpenseProvider.tsx',
     ]) {
       expect(readFileSync(file, 'utf8'), file).not.toMatch(/shareholderAdvance|ShareholderAdvance|shareholder_profit_advance/);
     }

@@ -163,7 +163,7 @@ const SENTENCES: Record<TileId, Sentence> = {
     );
   },
   'phieu-duyet': (diff) => list(
-    diff.added.length > 0 && `Phiếu mới chờ duyệt: ${names(diff.added, 'phiếu')}`,
+    diff.added.length > 0 && `Phiếu mới chưa chi: ${names(diff.added, 'phiếu')}`,
     diff.removed.length > 0 && `Đã xử lý phiếu ${names(diff.removed, 'phiếu')}`,
     diff.moved.length > 0 && `Đổi số tiền phiếu ${names(diff.moved, 'phiếu')}`,
   ),

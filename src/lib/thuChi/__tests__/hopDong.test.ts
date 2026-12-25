@@ -25,6 +25,7 @@ describe('suyTrangThai', () => {
     ['phiếu thu đã vào sổ', { ...thu, approval_status: 'APPROVED', posting_status: 'POSTED' }, 'DA_THU'],
     ['phiếu thu đã huỷ', { ...thu, approval_status: 'CANCELLED', posting_status: 'UNPOSTED' }, 'DA_HUY'],
     ['phiếu không động sổ quỹ', { type: 'EXPENSE', posting_mode: 'NON_CASH', approval_status: 'APPROVED', posting_status: 'NOT_APPLICABLE' }, 'GHI_NHAN'],
+    ['phiếu thu cọc cũ ghi «không động sổ» nhưng tiền nằm trong sổ quỹ', { type: 'INCOME', posting_mode: 'NON_CASH', approval_status: 'APPROVED', posting_status: 'POSTED' }, 'DA_THU'],
     ['phiếu chi ở sổ ảo', { ...chi, approval_status: 'APPROVED', posting_status: 'POSTED', account_is_virtual: true }, 'GHI_NHAN'],
     ['phiếu không động sổ quỹ đã huỷ', { type: 'EXPENSE', posting_mode: 'NON_CASH', approval_status: 'CANCELLED', posting_status: 'NOT_APPLICABLE' }, 'DA_HUY'],
     ['dòng đọc thiếu cột không bị coi là đã chi', { type: 'EXPENSE' }, 'CHUA_CHI'],

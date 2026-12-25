@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 // Duyệt, Chi, Hoàn tác khi mất phản hồi (cách B). Máy chủ khoá phiếu rồi tra mã yêu cầu trong canonical_write_operations:
 // cùng mã + cùng nội dung ⇒ trả kết quả cũ; cùng mã khác nội dung ⇒ 23505. Trình duyệt gửi lại đúng mã khi nội dung như
-// lần trước; nội dung đổi (đổi ảnh, đổi lý do) thì đọc trạng thái phiếu. Từ 25/12/2026 hai hook Chi tên cũ và hook Hoàn
-// tác tên cũ đi cửa chung `thu_chi_chi_v1`, `thu_chi_hoan_tac_v1`; test này giữ lời hứa cũ trên cửa mới.
+// lần trước; nội dung đổi (đổi ảnh, đổi lý do) thì đọc trạng thái phiếu. Từ 25/12/2026 hai hook Chi tên cũ đi cửa
+// chung `thu_chi_chi_v1`, Hoàn tác đi `thu_chi_hoan_tac_v1`; test này giữ lời hứa cũ trên cửa mới.
 import { renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeRecordServer, pendingKeys, seedLegacyPending, type FakeRecordServer } from '../../__tests__/fakeRecordServer';
@@ -14,7 +14,8 @@ vi.mock('@/lib/authSession', () => ({ getSessionUser: async () => ({ id: 'actor'
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'org-a' }) }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), warning: vi.fn(), success: vi.fn(), info: vi.fn() } }));
 
-import { useApproveAndPostIncomeExpenseV2, useApproveIncomeExpenseV2, usePostApprovedIncomeExpenseV2, useReversePostingV2 } from '../financeV2Mutations';
+import { useApproveAndPostIncomeExpenseV2, useApproveIncomeExpenseV2, usePostApprovedIncomeExpenseV2 } from '../financeV2Mutations';
+import { useThuChiHoanTac } from '@/hooks/thu-chi/useThuChiHoanTac';
 
 type Row = Record<string, unknown>;
 const fn = <I>(hook: () => unknown) => {
@@ -138,14 +139,14 @@ describe.each([
   });
 });
 
-describe('hook Hoàn tác tên cũ đi cửa Hoàn tác', () => {
+describe('Hoàn tác', () => {
   beforeEach(() => { Object.assign(voucher(), { approval_status: 'APPROVED', posting_status: 'POSTED', approval_version: 2, posting_version: 2 }); });
-  const reverse = () => fn<{ voucherId: string; cashbookId: string; reason?: string }>(() => useReversePostingV2());
+  const reverse = () => fn<{ voucherId: string; reason: string }>(() => useThuChiHoanTac());
   it('lệnh tới nhưng mất phản hồi, bấm lại hôm sau cùng lý do: ngày ghi do máy chủ lấy nên nội dung vẫn là một ⇒ gửi lại đúng mã cũ, nhận kết quả cũ, chỉ hoàn tác một lần', async () => {
     io.server.failNext('thu_chi_hoan_tac_v1', 'rpc', 'drop-after');
-    await expect(reverse()({ voucherId: 'v1', cashbookId: 'a1', reason: 'Chi nhầm sổ' })).rejects.toBeTruthy();
+    await expect(reverse()({ voucherId: 'v1', reason: 'Chi nhầm sổ' })).rejects.toBeTruthy();
     vi.setSystemTime(T0 + 26 * 60 * 60_000);
-    await expect(reverse()({ voucherId: 'v1', cashbookId: 'a1', reason: 'Chi nhầm sổ' })).resolves.toMatchObject({ postingStatus: 'UNPOSTED', postingVersion: 3 });
+    await expect(reverse()({ voucherId: 'v1', reason: 'Chi nhầm sổ' })).resolves.toMatchObject({ postingStatus: 'UNPOSTED', postingVersion: 3 });
     const calls = sent('thu_chi_hoan_tac_v1');
     expect(calls).toHaveLength(2); expect(calls[1].args).toEqual(calls[0].args);
     expect(voucher()).toMatchObject({ approval_status: 'UNAPPROVED', posting_status: 'UNPOSTED', posting_version: 3 });
@@ -153,24 +154,22 @@ describe('hook Hoàn tác tên cũ đi cửa Hoàn tác', () => {
   });
   it('lệnh tới nhưng mất phản hồi, lần sau đổi lý do: đọc thấy phiếu đã về Chưa chi ⇒ báo, không gửi', async () => {
     io.server.failNext('thu_chi_hoan_tac_v1', 'rpc', 'drop-after');
-    await expect(reverse()({ voucherId: 'v1', cashbookId: 'a1', reason: 'Chi nhầm sổ' })).rejects.toBeTruthy();
-    await expect(reverse()({ voucherId: 'v1', cashbookId: 'a1', reason: 'Chi nhầm số tiền' })).rejects.toMatchObject({ outcome: 'failure', message: expect.stringMatching(/PC2511009.*Chưa chi/) });
+    await expect(reverse()({ voucherId: 'v1', reason: 'Chi nhầm sổ' })).rejects.toBeTruthy();
+    await expect(reverse()({ voucherId: 'v1', reason: 'Chi nhầm số tiền' })).rejects.toMatchObject({ outcome: 'failure', message: expect.stringMatching(/PC2511009.*Chưa chi/) });
     expect(sent('thu_chi_hoan_tac_v1')).toHaveLength(1);
     expect(pendingKeys()).toEqual([]);
   });
   it('lệnh không tới máy chủ, lần sau đổi lý do: phiếu vẫn Đã chi ⇒ gửi lại đúng mã cũ với lý do mới', async () => {
     io.server.failNext('thu_chi_hoan_tac_v1', 'rpc', 'drop-before');
-    await expect(reverse()({ voucherId: 'v1', cashbookId: 'a1', reason: 'Chi nhầm sổ' })).rejects.toBeTruthy();
-    await expect(reverse()({ voucherId: 'v1', cashbookId: 'a1', reason: 'Chi nhầm số tiền' })).resolves.toMatchObject({ postingStatus: 'UNPOSTED' });
+    await expect(reverse()({ voucherId: 'v1', reason: 'Chi nhầm sổ' })).rejects.toBeTruthy();
+    await expect(reverse()({ voucherId: 'v1', reason: 'Chi nhầm số tiền' })).resolves.toMatchObject({ postingStatus: 'UNPOSTED' });
     const calls = sent('thu_chi_hoan_tac_v1');
     expect(calls).toHaveLength(2); expect(keyOf(calls[1].args)).toBe(keyOf(calls[0].args));
     expect(calls[1].args.input).toMatchObject({ reason: 'Chi nhầm số tiền' });
     expect(pendingKeys()).toEqual([]);
   });
-  it('không nhập lý do: dùng câu mặc định; nhập dưới 8 ký tự: từ chối, chưa gửi, chưa ghi dấu', async () => {
-    await expect(reverse()({ voucherId: 'v1', cashbookId: 'a1', reason: 'Sai sổ' })).rejects.toMatchObject({ outcome: 'failure', message: expect.stringContaining('ít nhất 8 ký tự') });
+  it('lý do trống hoặc dưới 8 ký tự: từ chối, chưa gửi, chưa ghi dấu', async () => {
+    for (const reason of ['', 'Sai sổ']) await expect(reverse()({ voucherId: 'v1', reason })).rejects.toMatchObject({ outcome: 'failure', message: expect.stringContaining('ít nhất 8 ký tự') });
     expect(sent('thu_chi_hoan_tac_v1')).toHaveLength(0); expect(pendingKeys()).toEqual([]);
-    await expect(reverse()({ voucherId: 'v1', cashbookId: 'a1' })).resolves.toMatchObject({ postingStatus: 'UNPOSTED' });
-    expect(sent('thu_chi_hoan_tac_v1')[0].args.input).toEqual({ voucherId: 'v1', reason: 'Hoàn tác thủ công', idempotencyKey: expect.any(String) });
   });
 });

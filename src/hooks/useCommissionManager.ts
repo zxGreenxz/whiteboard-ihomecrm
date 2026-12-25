@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { readSalarySourceParts } from '@/lib/rentSupportSalary';
 // Hoa hồng của quản lý đi sổ ảo, trả qua lương (migration 20260927155251).
 // Ô "QL" ở phiếu hoa hồng chọn quản lý nhận → assign_commission_manager_v1 chuyển phiếu
-// (Chờ duyệt, hoặc đã duyệt mà chưa chi) sang sổ ảo "Hoa hồng QL chờ trả lương": vẫn tính chi phí
+// (Chưa chi) sang sổ ảo "Hoa hồng QL chờ trả lương": vẫn tính chi phí
 // toà nhưng KHÔNG ra tiền sổ thật; tiền trả qua lương của quản lý.
 import { useContext } from "react";
 import { QueryClientContext, useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
@@ -52,6 +52,8 @@ export async function invalidateAfterCommissionAssign(qc: QueryClient | undefine
     qc.invalidateQueries({ queryKey: ['commission-support'] }),
     qc.invalidateQueries({ queryKey: ["income-expenses"] }),
     qc.invalidateQueries({ queryKey: ["accounts-with-balance"] }),
+    // Phiếu rời sổ quỹ nên nút Chi của nó cũng đổi.
+    qc.invalidateQueries({ queryKey: ["thu-chi-nut"] }),
   ]);
 }
 
@@ -114,7 +116,7 @@ export const useAssignCommissionManager = () => {
     mutationFn: assignCommissionManager,
     onSuccess: async (r) => {
       await invalidateAfterCommissionAssign(qc);
-      toast.success(r.moved ? "Đã gán quản lý — phiếu chuyển sang sổ ảo, tiền trả qua lương" : "Đã gán quản lý nhận hoa hồng");
+      toast.success(r.moved ? "Đã gán quản lý nhận hoa hồng. Tiền trả qua lương, không chi từ sổ quỹ." : "Đã gán quản lý nhận hoa hồng.");
     },
     onError: (e: unknown) => {
       if (voucherOutcomeUnknown(e)) void invalidateAfterCommissionAssign(qc);

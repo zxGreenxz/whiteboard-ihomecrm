@@ -1,0 +1,90 @@
+// @vitest-environment jsdom
+// Bảng phiếu Thu chi trên máy tính: mỗi dòng có đúng nút máy chủ cho, tick nhiều phiếu Chưa chi để Chi một lần.
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import type { IncomeExpenseWithRelations } from '@/hooks/useIncomeExpenses';
+import type { VoucherActions } from '@/hooks/income-expenses/useVoucherActions';
+import type { ThuChiNut } from '@/lib/thuChi/hopDong';
+
+vi.mock('@/hooks/income-expenses/useVoucherViewer', () => ({
+  useVoucherViewer: () => ({ perms: {}, isAdmin: false, isSuperAdmin: false, isCompanyOwner: false, currentUserId: 'u' }),
+}));
+vi.mock('@/hooks/income-expenses/revisions', () => ({ useRevisionCounts: () => ({ data: undefined }) }));
+vi.mock('@/hooks/useVoucherDisplayNames', () => ({ useVoucherDisplayNames: () => (v: { name: string }) => v.name }));
+vi.mock('@/components/ui/storage-image', () => ({ StorageImage: () => null }));
+vi.mock('@/components/ui/data-table-pagination', () => ({ DataTablePagination: () => null }));
+
+import IncomeExpenseList from '../IncomeExpenseList';
+
+const phieu = (id: string, p: Record<string, unknown> = {}) => ({
+  id, code: `PC-${id}`, name: `Phiếu ${id}`, type: 'EXPENSE', total_amount: 100, approval_status: 'UNAPPROVED', posting_status: 'UNPOSTED',
+  posting_mode: 'CASHBOOK', system_source: null, voucher_date: '2026-12-01', items: [], attachments: [], repeat_cycle: 'NONE', ...p,
+}) as unknown as IncomeExpenseWithRelations;
+const nut = (id: string, state: ThuChiNut['state'], pay: Partial<ThuChiNut['pay']> = {}, canhBao?: string): ThuChiNut => ({
+  voucherId: id, state, pay: { allowed: true, reason: null, lockedCashbookId: null, hasImage: false, ...pay },
+  undo: { allowed: true, reason: null }, cancel: { allowed: true, reason: null, mode: 'THUONG', effects: [] },
+  warnings: canhBao ? [{ code: 'VUOT_MUC', text: canhBao, at: null }] : [],
+});
+
+const cac = [
+  phieu('a'),
+  phieu('b', { system_source: 'payroll.salary' }),
+  phieu('c'),
+  phieu('d', { approval_status: 'APPROVED', posting_status: 'POSTED' }),
+];
+const cacNut = {
+  a: nut('a', 'CHUA_CHI'), b: nut('b', 'CHUA_CHI'), c: nut('c', 'CHUA_CHI', { allowed: false, reason: 'Bạn không giữ sổ quỹ nào.' }),
+  d: nut('d', 'DA_CHI', {}, 'Vượt mức 1.000.000 đ.'),
+};
+const ve = (chon: IncomeExpenseWithRelations[] = []) => {
+  const actions = { nut: cacNut, pay: vi.fn(), undo: vi.fn(), cancel: vi.fn(), history: vi.fn(), verify: vi.fn() };
+  const selection = { selected: chon, toggle: vi.fn(), clear: vi.fn() };
+  render(
+    <IncomeExpenseList vouchers={cac} isLoading={false} onView={vi.fn()} actions={actions as unknown as VoucherActions} selection={selection}
+      pagination={{ page: 1, pageSize: 20, setPage: vi.fn(), setPageSize: vi.fn() } as never} totalCount={4} />,
+  );
+  return { actions, selection };
+};
+const dong = (id: string) => within(screen.getByTestId(`voucher-row-${id}`));
+const chonTat = () => screen.getByRole('checkbox', { name: 'Chọn mọi phiếu chưa chi trên trang này' });
+afterEach(cleanup);
+
+it('mỗi dòng có nút theo câu trả lời của máy chủ, phiếu lương cũng vậy; không còn nút Duyệt', () => {
+  const { actions } = ve();
+  fireEvent.click(dong('b').getByRole('button', { name: 'Chi' }));
+  expect(actions.pay).toHaveBeenCalledExactlyOnceWith([cac[1]]);
+  fireEvent.click(dong('b').getByRole('button', { name: 'Huỷ' }));
+  expect(actions.cancel).toHaveBeenCalledExactlyOnceWith(cac[1]);
+  fireEvent.click(dong('d').getByRole('button', { name: 'Hoàn tác' }));
+  expect(actions.undo).toHaveBeenCalledExactlyOnceWith(cac[3]);
+  expect((dong('c').getByRole('button', { name: 'Chi: Bạn không giữ sổ quỹ nào.' }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.queryByRole('button', { name: /^(Duyệt|Huỷ duyệt|Mở lại)/ })).toBeNull();
+});
+
+it('nhãn trạng thái là Chưa chi, Đã chi; phiếu vượt mức có dấu cảnh báo', () => {
+  ve();
+  expect(dong('a').getByText('Chưa chi')).toBeTruthy();
+  expect(dong('d').getByText('Đã chi')).toBeTruthy();
+  expect(screen.getByTestId('voucher-row-d').innerHTML).toContain('Vượt mức 1.000.000 đ.');
+  expect(screen.queryByText(/[Cc]hờ duyệt/)).toBeNull();
+});
+
+it('chỉ tick được phiếu Chưa chi mà máy chủ cho Chi; tick cả trang lấy đúng các phiếu đó', () => {
+  const { selection } = ve();
+  expect((dong('c').getByRole('checkbox') as HTMLButtonElement).disabled).toBe(true);
+  expect(dong('d').queryByRole('checkbox')).toBeNull();
+  fireEvent.click(dong('a').getByRole('checkbox'));
+  expect(selection.toggle).toHaveBeenLastCalledWith([cac[0]], true);
+  fireEvent.click(chonTat());
+  expect(selection.toggle).toHaveBeenLastCalledWith([cac[0], cac[1]], true);
+});
+
+it('ô tick cả trang: chọn một phần thì gạch ngang, chọn đủ thì bấm là bỏ', () => {
+  ve([cac[0]!]);
+  expect(chonTat().getAttribute('aria-checked')).toBe('mixed');
+  cleanup();
+  const { selection } = ve([cac[0]!, cac[1]!]);
+  expect(chonTat().getAttribute('aria-checked')).toBe('true');
+  fireEvent.click(chonTat());
+  expect(selection.toggle).toHaveBeenLastCalledWith([cac[0], cac[1]], false);
+});

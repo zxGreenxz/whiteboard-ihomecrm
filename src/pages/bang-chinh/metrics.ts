@@ -603,7 +603,6 @@ export interface VoucherFact {
   id: string;
   code: string;
   name: string;
-  type: 'INCOME' | 'EXPENSE';
   amount: number;
   buildingId: string | null;
   buildingName: string;
@@ -613,9 +612,9 @@ export interface VoucherFact {
   createdOn: string;
 }
 
-export function pendingVoucherModel(
+export function unpaidVoucherModel(
   vouchers: readonly VoucherFact[],
-  totals: { count: number; amount: number; income: number; expense: number },
+  totals: { count: number; amount: number },
   today: string,
 ): TileModel {
   const rows = vouchers.map((voucher): TileRow => {
@@ -633,15 +632,14 @@ export function pendingVoucherModel(
   const madeToday = new Set(vouchers.filter((voucher) => voucher.createdOn === today).map((voucher) => `voucher:${voucher.id}`));
   return {
     kind: 'count', value: totals.count, unit: 'phiếu',
-    note: totals.count === 0 ? 'Không còn phiếu nào chờ' : `tổng ${shortMoney(totals.amount)}`,
+    note: totals.count === 0 ? 'Không còn phiếu nào chưa chi' : `tổng ${shortMoney(totals.amount)}`,
     rows, rowsTotal: totals.count, groups: partial ? undefined : groupBy(rows, (row) => row.amount ?? 0), groupsKind: 'money',
-    side: totals.count ? { kind: 'money', value: totals.amount, label: 'chờ duyệt' } : undefined,
+    side: totals.count ? { kind: 'money', value: totals.amount, label: 'chưa chi' } : undefined,
     today: partial ? undefined
       : todayOf('count', madeToday.size, 'phiếu vừa lập', 'chưa có phiếu mới', rows.filter((row) => madeToday.has(row.id))),
     facts: [
-      { label: 'Phiếu chờ duyệt', value: formatCount(totals.count) },
-      { label: 'Tiền chi chờ duyệt', value: fullMoney(totals.expense) },
-      { label: 'Tiền thu chờ duyệt', value: fullMoney(totals.income) },
+      { label: 'Phiếu chưa chi', value: formatCount(totals.count) },
+      { label: 'Tiền chưa chi', value: fullMoney(totals.amount) },
       ...(partial ? [] : [{ label: 'Để hơn 7 ngày', value: formatCount(rows.filter((row) => row.late).length) }]),
     ],
   };
@@ -709,12 +707,12 @@ export function unpaidFeeModel(
   const rows: TileRow[] = [
     ...due.map((slot): TileRow => ({
       id: `fee:${slot.buildingId}:${slot.category}`, label: feeName(slot),
-      detail: slot.draft > 0 ? 'Đã có phiếu, chờ duyệt' : slot.expected === null ? 'Chưa nhập số tiền dự kiến' : undefined,
+      detail: slot.draft > 0 ? 'Đã có phiếu, chưa chi' : slot.expected === null ? 'Chưa nhập số tiền dự kiến' : undefined,
       amount: isUnknown(slot) ? undefined : dueOf(slot), buildingId: slot.buildingId, buildingName: slot.buildingName,
       refs: voucherRefs(slot.voucherIds),
     })),
     ...pendingWork.map((line): TileRow => ({
-      id: `work:${line.id}`, label: `${line.buildingName}, bảo trì`, detail: 'Phiếu chờ duyệt', amount: line.amount,
+      id: `work:${line.id}`, label: `${line.buildingName}, bảo trì`, detail: 'Phiếu chưa chi', amount: line.amount,
       buildingId: line.buildingId, buildingName: line.buildingName, refs: voucherRefs([line.id]),
     })),
   ].sort((a, b) => (b.amount ?? 0) - (a.amount ?? 0) || byPlace(a, b));
@@ -759,7 +757,7 @@ export function unpaidFeeModel(
       { label: 'Còn phải trả', value: fullMoney(value) },
       { label: 'Số khoản chưa trả', value: `${formatCount(open)} trên ${formatCount(slotTotal)}` },
       { label: 'Khoản chưa có số tiền', value: formatCount(unknown) },
-      { label: 'Đã có phiếu, chờ duyệt', value: formatCount(due.filter((slot) => slot.draft > 0).length + pendingWork.length) },
+      { label: 'Đã có phiếu, chưa chi', value: formatCount(due.filter((slot) => slot.draft > 0).length + pendingWork.length) },
     ],
   };
 }
@@ -770,7 +768,7 @@ export function landlordModel(slots: readonly FeeSlot[], month: string, today: s
   const unknown = due.filter(isUnknown).length;
   const rows = due.map((slot): TileRow => ({
     id: `rent:${slot.buildingId}`, label: slot.buildingName,
-    detail: slot.draft > 0 ? 'Đã có phiếu, chờ duyệt' : slot.expected === null ? 'Chưa nhập số tiền' : undefined,
+    detail: slot.draft > 0 ? 'Đã có phiếu, chưa chi' : slot.expected === null ? 'Chưa nhập số tiền' : undefined,
     amount: isUnknown(slot) ? undefined : dueOf(slot), buildingId: slot.buildingId, buildingName: slot.buildingName,
     refs: voucherRefs(slot.voucherIds),
   })).sort((a, b) => (b.amount ?? 0) - (a.amount ?? 0) || byPlace(a, b));
@@ -794,7 +792,7 @@ export function landlordModel(slots: readonly FeeSlot[], month: string, today: s
       { label: 'Đã trả', value: fullMoney(paid.reduce((total, slot) => total + slot.paid, 0)) },
       { label: 'Toà chưa trả', value: `${formatCount(rows.length)} trên ${formatCount(active.length)}` },
       { label: 'Toà chưa có số tiền', value: formatCount(unknown) },
-      { label: 'Đã có phiếu, chờ duyệt', value: formatCount(due.filter((slot) => slot.draft > 0).length) },
+      { label: 'Đã có phiếu, chưa chi', value: formatCount(due.filter((slot) => slot.draft > 0).length) },
     ],
   };
 }

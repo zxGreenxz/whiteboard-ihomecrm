@@ -91,6 +91,10 @@ describe('useThuChiChi', () => {
     expect(io.lamMoi).toHaveBeenCalled();
     expect(pendingKeys()).toEqual([]);
   });
+  it('ảnh vừa tải đi cùng lần chi bằng đường dẫn, máy chủ tự đính vào phiếu', async () => {
+    await bam(() => useThuChiChi())({ ...vars, evidenceIds: [], attachmentUrls: ['https://kho.test/anh-1.jpg'] });
+    expect(gui('thu_chi_chi_v1')).toEqual([expect.objectContaining({ evidenceIds: [], attachmentUrls: ['https://kho.test/anh-1.jpg'] })]);
+  });
   it('chi vượt mức: vẫn báo đã chi, kèm cảnh báo cho người vừa bấm', async () => {
     cua('thu_chi_chi_v1', input => ({ data: { voucherId: input.voucherId, approvalStatus: 'APPROVED', postingStatus: 'POSTED', warnings: [{ code: 'VUOT_MUC', text: 'Khoản chi từ mức 500.000đ trở lên.' }] }, error: null }));
     await expect(bam(() => useThuChiChi())(vars)).resolves.toMatchObject({ warnings: [{ code: 'VUOT_MUC' }] });
@@ -151,6 +155,10 @@ describe('useThuChiChiNhieu', () => {
     expect(gui('thu_chi_chi_nhieu_v1')).toEqual([{ voucherIds: ['v1', 'v2'], cashbookId: 'a1', postedOn: '2026-12-25', evidenceIds: ['e1'], idempotencyKey: expect.any(String) }]);
     expect(io.toast.success).toHaveBeenCalledExactlyOnceWith('Đã chi 2 phiếu. Sổ quỹ đã trừ tiền.');
     expect(pendingKeys()).toEqual([]);
+  });
+  it('ảnh chung gửi một lần cho cả loạt', async () => {
+    await chi()({ ...vars, evidenceIds: [], attachmentUrls: ['https://kho.test/uy-nhiem-chi.jpg'] });
+    expect(gui('thu_chi_chi_nhieu_v1')).toEqual([expect.objectContaining({ voucherIds: ['v1', 'v2'], attachmentUrls: ['https://kho.test/uy-nhiem-chi.jpg'] })]);
   });
   it('có phiếu vượt mức: nói mấy phiếu, câu trùng chỉ nói một lần', async () => {
     const warnings = [{ code: 'VUOT_MUC', text: 'Khoản chi từ mức 500.000đ trở lên.' }];
