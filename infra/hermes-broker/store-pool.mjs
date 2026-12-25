@@ -33,7 +33,8 @@ export function createStorePool({ projectRef, host, role, password, ca,
   // The pool listener above covers IDLE clients only: pg-pool removes its own listener
   // while a client is checked out. If the server drops that connection between two
   // queries (57P01 on a database restart), the client emits 'error' with no listener and
-  // Node exits. Keep one listener per client; the next query fails and release discards it.
+  // Node exits. Keep one listener per client (pg emits twice, so not `once`). The running or
+  // next query still rejects; borrowers must release(true) on failure so the client is discarded.
   pool.on('connect', client => client.on('error', () => {}));
   return pool;
 }

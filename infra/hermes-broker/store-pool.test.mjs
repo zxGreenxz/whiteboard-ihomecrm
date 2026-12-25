@@ -71,7 +71,8 @@ test('losing the database while a client is checked out does not crash the proce
     query() { return this._queryable ? Promise.resolve({ rows: [] }) : Promise.reject(new Error('not queryable')); }
     end(done) { this._ending = true; if (done) setImmediate(done); return Promise.resolve(); }
     ref() {} unref() {}
-    lose() { this._queryable = false; this.emit('error', Object.assign(new Error('terminating connection'), { code: '57P01' })); }
+    lose() { this._queryable = false; this.emit('error', Object.assign(new Error('terminating connection'), { code: '57P01' }));
+      this.emit('error', new Error('Connection terminated unexpectedly')); }
   }
   class RealPool extends pg.Pool { constructor(config) { super({ ...config, Client: FakeClient }); } }
   const pool = createStorePool(input(), { Pool: RealPool });
