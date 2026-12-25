@@ -6,23 +6,33 @@
 //   - thân trigger phiếu ĐANG CHẠY production (cắt từ 20261022172918, tái lập md5 6e016a8f…) gắn
 //     vào bảng như production; dữ liệu dựng khi tháng còn mở rồi mới chốt tháng;
 //   - migration áp HAI lượt (lane kiểm idempotency);
-//   - khoá ngày phiếu, luật kỳ, fa_accrual_allocations: định nghĩa SỐNG trong thư mục migration.
+//   - rồi nạp thân ĐANG SỐNG của trigger, luật kỳ, fa_accrual_allocations và các hàm trigger gọi (thanHamSong,
+//     gồm cả khối vá của 20261224204937): mọi ca hành vi đo thân này.
 // Kiểm: đúng hai bước của nút Chi lọt qua khoá (ghi sổ phiếu đã duyệt bằng RPC vòng đời V2, thêm
 // ảnh chứng từ khi phiếu còn chờ ghi sổ); mọi thứ khác vẫn bị chặn như cũ — không token, bút toán
 // giả, kèm đổi cột tiền, duyệt, huỷ duyệt, hoàn tác ghi sổ, huỷ, xoá, gỡ ảnh, sửa ghi chú; lợi
 // nhuận tháng đã chốt không đổi sau khi chi.
+// Từ kỳ 12/2026 phiếu CHI chưa chi đã nằm trong số chốt (chủ chốt 25/12/2026), nên tháng 12 đã chốt còn cho Duyệt và
+// Chi, Hoàn tác về Chưa chi, thêm ảnh, chuyển hoa hồng sang trả qua lương. Tháng chốt trước mốc giữ khoá cũ.
 // Mọi số tiền / mã phiếu / tên ở đây là giả.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { thanHamSong } from '../../../scripts/lib/than-ham-song.mjs';
 
 const TEN_FILE = '20261116090142_chi_phieu_da_duyet_qua_khoa_thang_ln.sql';
 const FILE = process.env.CHI_QUA_KHOA_MIGRATION_FILE
   ?? 'supabase/migrations/20261116090142_chi_phieu_da_duyet_qua_khoa_thang_ln.sql';
 const KHOA_KY = 'supabase/migrations/20261022172918_khoa_ky_thang_da_chot_ln.sql';
-// Định nghĩa SỐNG của trigger phiếu từ 22/12/2026 (thêm cửa chuyển hoa hồng sang trả qua lương): các ca hành vi đo thân này.
-const THAN_SONG = 'supabase/migrations/20261222054737_hoa_hong_da_duyet_chua_chi_chuyen_sang_tra_qua_luong.sql';
+// Trigger phiếu và mọi hàm nó gọi có thân đổi sau migration đang kiểm, xếp theo thứ tự gọi.
+const HAM_SONG = [
+  'public.profit_unpaid_expense_since_v1', 'public.profit_unpaid_expense_counted_v1', 'public.fa_accrual_allocations',
+  'app_private.profit_line_locked_month_since_v1', 'app_private.ie_invoice_locked_month_v1',
+  'app_private.ie_profit_period_locked_month_v1', 'app_private.ie_touches_old_closed_profit_v1',
+  'app_private.ie_has_live_posting_v1', 'app_private.ie_expense_pay_delta_ok_v1',
+  'app_private.ie_commission_to_salary_delta_ok_v1', 'public.income_expenses_check_profit_lock',
+];
 const PROD_MD5 = '6e016a8f60e83129cfb6cf2ad2829fb5';
 // Chỉ cho scripts/dot-bien.mjs: thân trigger bị đột biến không khớp md5 ghim nên bỏ phép ghim và
 // lượt hai, để ca hành vi (không phải phép ghim) là thứ phải đỏ.
@@ -55,7 +65,7 @@ const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')
 const [ORG, CHU] = [1, 2].map(id);
 const TOA = id(11);
 const [LOAI_CHI, LOAI_THU] = [21, 22].map(id);
-const [SO_A, SO_B] = [31, 32].map(id);
+const [SO_A, SO_B, SO_LUONG] = [31, 32, 33].map(id);
 const ANH_CU = 'https://kho.test/cu.png';
 const ANH_MOI = 'https://kho.test/moi.png';
 
@@ -93,11 +103,14 @@ const CAU_KHOA_NGAY = (viec: string) =>
   `[PROFIT_LOCKED] Tháng 09/2026 của toà 99XY đã chốt lợi nhuận — mọi phiếu của tháng này bị khoá, không ${viec} được. Nhờ chủ công ty mở khoá tháng.`;
 const CAU_KHOA_KY =
   '[PROFIT_LOCKED] Tháng 09/2026 của toà 99XY đã chốt lợi nhuận — không ghi được phiếu có kỳ trong tháng này. Muốn ghi: mở khoá tháng ở tab Chốt LN.';
+/** Cùng câu báo, cho tháng 12/2026. */
+const T12 = (cau: string) => cau.replace('09/2026', '12/2026');
 async function biChan(sql: string, params: unknown[] = [], cau = CAU_KHOA_NGAY('sửa phiếu')) {
   const err = await loiCua(sql, params);
   expect(err?.code, err?.message ?? 'KHÔNG bị chặn').toBe('P0001');
   expect(err?.message).toBe(cau);
 }
+const biChanT12 = (sql: string, params: unknown[] = [], viec = 'sửa phiếu') => biChan(sql, params, T12(CAU_KHOA_NGAY(viec)));
 async function qua(sql: string, params: unknown[] = []) {
   const err = await loiCua(sql, params);
   expect(err?.message ?? null).toBeNull();
@@ -141,11 +154,29 @@ async function token(voucher: string, purpose = 'FINANCE_V2_LIFECYCLE', xid = 'p
      ON CONFLICT (income_expense_id) DO UPDATE SET xid = EXCLUDED.xid, purpose = EXCLUDED.purpose`,
     [voucher, purpose]);
 }
-/** Đúng câu đóng dấu đầu phiếu của post_approved_income_expense_v2. */
+// Đúng các câu lõi Chi (thu_chi_chi_loi_v1) và lõi Hoàn tác (thu_chi_hoan_tac_loi_v1) ghi lên đầu phiếu; ca so ở
+// cuối tệp buộc bốn bản chép này khớp lõi đang sống.
+const GIU_CHE_DO = "posting_mode = COALESCE(ie.posting_mode, 'CASHBOOK')";
 const DONG_DAU = `UPDATE public.income_expenses ie
-   SET active_posting_id_v2 = $2, posting_status = 'POSTED', account_id = $3, reversed_by_posting_id = NULL,
+   SET active_posting_id_v2 = $2, posting_status = 'POSTED', ${GIU_CHE_DO}, account_id = $3, reversed_by_posting_id = NULL,
        posting_id = $2, posted_at_v2 = now(), posting_version = ie.posting_version + 1, updated_at = now()`;
 const GHI_SO = `${DONG_DAU} WHERE ie.id = $1`;
+const DUYET = `UPDATE public.income_expenses ie
+   SET approval_status = 'APPROVED', approved_by = '${CHU}', approved_at = now(), review_state = 'RESOLVED',
+       approval_version = ie.approval_version + 1, updated_at = now()
+ WHERE ie.id = $1`;
+/** Hoàn tác khi đã bật một đường: phiếu CHI về Chưa chi. */
+const VE_CHUA_CHI = `UPDATE public.income_expenses ie
+   SET approval_status = 'UNAPPROVED', approved_by = NULL, approved_at = NULL, review_state = 'PENDING',
+       approval_version = ie.approval_version + 1, posting_status = 'UNPOSTED', active_posting_id_v2 = NULL,
+       posting_id = NULL, posted_at_v2 = NULL, reversed_by_posting_id = NULL, account_id = NULL,
+       posting_version = ie.posting_version + 1, updated_at = now()
+ WHERE ie.id = $1`;
+/** Hoàn tác khi còn nếp cũ: phiếu giữ Đã duyệt, dấu ghi sổ thành REVERSED. */
+const DA_DAO = `UPDATE public.income_expenses ie
+   SET active_posting_id_v2 = NULL, posting_status = 'REVERSED', reversed_by_posting_id = $2,
+       posting_version = ie.posting_version + 1, updated_at = now()
+ WHERE ie.id = $1`;
 async function scope(voucher: string, ten: string) {
   await db.query(
     `INSERT INTO app_private.ie_flex_writer_xids(income_expense_id, transaction_id, backend_pid, scope)
@@ -157,13 +188,15 @@ async function hang(voucher: string) {
   const r = await db.query<Record<string, unknown>>('SELECT * FROM public.income_expenses WHERE id = $1', [voucher]);
   return r.rows[0];
 }
-async function loiNhuanT9(): Promise<string> {
+async function loiNhuan(tu: string, den: string): Promise<string> {
   await db.query("SELECT set_config('request.jwt.claim.sub', $1, true)", [CHU]);
   const r = await db.query<{ s: string }>(
     `SELECT COALESCE(jsonb_agg(to_jsonb(a) ORDER BY a.voucher_id, a.month, a.side, a.type_id), '[]')::text AS s
-       FROM public.fa_accrual_allocations('2026-09-01', '2026-09-30', ARRAY['${TOA}']::uuid[]) a`);
+       FROM public.fa_accrual_allocations($1::date, $2::date, ARRAY['${TOA}']::uuid[]) a`, [tu, den]);
   return r.rows[0].s;
 }
+const loiNhuanT9 = () => loiNhuan('2026-09-01', '2026-09-30');
+const loiNhuanT12 = () => loiNhuan('2026-12-01', '2026-12-31');
 
 const P: Record<string, string> = {};
 let md5SauLuotMot = '';
@@ -210,9 +243,11 @@ beforeAll(async () => {
       scope text);
     CREATE TABLE app_private.ie_transition_authorization(income_expense_id uuid PRIMARY KEY, xid xid8 NOT NULL,
       purpose text NOT NULL, granted_at timestamptz NOT NULL DEFAULT clock_timestamp());
+    CREATE TABLE app_private.salary_commission_books(organization_id uuid PRIMARY KEY, account_id uuid NOT NULL);
 
     INSERT INTO public.memberships VALUES ('${CHU}','${ORG}');
     INSERT INTO public.buildings(id, organization_id, name) VALUES ('${TOA}','${ORG}','99XY');
+    INSERT INTO app_private.salary_commission_books VALUES ('${ORG}','${SO_LUONG}');
     INSERT INTO public.income_expense_types(id, name, category) VALUES
       ('${LOAI_CHI}','Hoa hồng','Hoa hồng'),('${LOAI_THU}','Tiền phòng','Phòng');
   `);
@@ -249,11 +284,24 @@ beforeAll(async () => {
   // Ngày phiếu tháng 10 (mở) nhưng kỳ hạng mục là tháng 09 đã chốt.
   P.kyT9 = await phieu({ ngay: '2026-10-05', ky: ['2026-09-01', '2026-09-30'], tien: 1_500_000, anh: [ANH_CU] });
   P.thangMo = await phieu({ ngay: '2026-10-07', tien: 123_000 });
-  const cu = await butToan(P.daChi, SO_A);
+  const cu = P.butToanT9 = await butToan(P.daChi, SO_A);
   await db.query(`UPDATE public.income_expenses SET active_posting_id_v2 = $2, posting_id = $2, posting_version = 1
                    WHERE id = $1`, [P.daChi, cu]);
-  await chay(`INSERT INTO public.profit_monthly(building_id, period_month, status, locked_at)
-              VALUES ('${TOA}','2026-09-01','LOCKED','2026-10-03T03:00:00Z')`);
+  // Tháng 12/2026: kỳ đầu tiên phiếu CHI chưa chi cũng nằm trong số chốt.
+  P.t12ChuaChi = await phieu({ ngay: '2026-12-05', trangThai: 'UNAPPROVED', tien: 610_000, anh: [ANH_CU] });
+  P.t12ChuaChi2 = await phieu({ ngay: '2026-12-06', trangThai: 'UNAPPROVED', tien: 620_000 });
+  P.t12ChoChi = await phieu({ ngay: '2026-12-07', tien: 630_000, anh: [ANH_CU] });
+  P.t12DaChi = await phieu({ ngay: '2026-12-08', ghiSo: 'POSTED', tien: 640_000, anh: [ANH_CU] });
+  P.t12ThuChoDuyet = await phieu({ ngay: '2026-12-09', loai: 'INCOME', trangThai: 'UNAPPROVED', tien: 650_000 });
+  // Ngày phiếu tháng 10 (mở), kỳ tháng 12; và phiếu tháng 12 có kỳ lấn về tháng 09.
+  P.kyT12 = await phieu({ ngay: '2026-10-08', ky: ['2026-12-01', '2026-12-31'], trangThai: 'UNAPPROVED', tien: 660_000 });
+  P.kyT9T12 = await phieu({ ngay: '2026-12-10', ky: ['2026-09-01', '2026-12-31'], trangThai: 'UNAPPROVED', tien: 800_000 });
+  P.t12ButToan = await butToan(P.t12DaChi, SO_A);
+  await db.query(`UPDATE public.income_expenses SET active_posting_id_v2 = $2, posting_id = $2, posting_version = 1
+                   WHERE id = $1`, [P.t12DaChi, P.t12ButToan]);
+  await chay(`INSERT INTO public.profit_monthly(building_id, period_month, status, locked_at) VALUES
+              ('${TOA}','2026-09-01','LOCKED','2026-10-03T03:00:00Z'),
+              ('${TOA}','2026-12-01','LOCKED','2027-01-03T03:00:00Z')`);
 
   // Bản production phải tái lập đúng md5 trước khi áp.
   const truoc = await db.query<{ m: string }>(
@@ -276,7 +324,7 @@ beforeAll(async () => {
   if (DOT_BIEN) return;
   if (!sql.includes(md5SauLuotMot)) throw new Error(`md5 lượt hai chưa ghim: trigger ${md5SauLuotMot}`);
   await chay(sql);
-  await chay(sliceFunction(THAN_SONG, DAU_HAM, '$function$;'));
+  for (const ten of HAM_SONG) await chay(thanHamSong(ten).sql);
 }, 120_000);
 afterAll(() => db.close());
 
@@ -421,7 +469,9 @@ describe('ghi sổ (Chi / Thu) phiếu đã duyệt của tháng đã chốt', (
     await trongGiaoDich(async () => {
       const pt = await butToan(P.choChi, SO_A);
       await token(P.choChi);
-      const err = await loiCua(`${DONG_DAU}, ${set} WHERE ie.id = $1`, [P.choChi, pt, SO_A]);
+      // Câu đóng dấu nay tự ghi posting_mode, nên ca đổi cột này thay vế cũ thay vì viết thêm một vế trùng cột.
+      const cau = set.startsWith('posting_mode') ? DONG_DAU.replace(GIU_CHE_DO, set) : `${DONG_DAU}, ${set}`;
+      const err = await loiCua(`${cau} WHERE ie.id = $1`, [P.choChi, pt, SO_A]);
       expect(err?.code, err?.message ?? 'KHÔNG bị chặn').toBe('P0001');
       expect(err?.message).toContain('[PROFIT_LOCKED]');
     });
@@ -465,6 +515,18 @@ describe('ghi sổ (Chi / Thu) phiếu đã duyệt của tháng đã chốt', (
       await token(P.choChi);
       await biChan(`UPDATE public.income_expenses SET active_posting_id_v2 = $2, account_id = $3,
                       posting_version = posting_version + 1 WHERE id = $1`, [P.choChi, pt2, SO_A]);
+    });
+  });
+
+  it('phiếu cũ chưa có posting_mode: lõi Chi điền CASHBOOK trong cùng câu đóng dấu, vẫn qua', async () => {
+    await trongGiaoDich(async () => {
+      await chay('ALTER TABLE public.income_expenses DISABLE TRIGGER a02_ie_profit_lock_upd');
+      await db.query('UPDATE public.income_expenses SET posting_mode = NULL WHERE id = $1', [P.choChi]);
+      await chay('ALTER TABLE public.income_expenses ENABLE TRIGGER a02_ie_profit_lock_upd');
+      const pt = await butToan(P.choChi, SO_A);
+      await token(P.choChi);
+      await qua(GHI_SO, [P.choChi, pt, SO_A]);
+      expect(await hang(P.choChi)).toMatchObject({ posting_mode: 'CASHBOOK', posting_status: 'POSTED' });
     });
   });
 
@@ -529,12 +591,34 @@ describe('ảnh chứng từ của lần chi', () => {
     });
   });
 
-  it('phiếu ĐÃ ghi sổ, phiếu chờ duyệt, phiếu chưa có posting_status: thêm ảnh vẫn chặn (dùng Bổ sung)', async () => {
+  it('phiếu ĐÃ ghi sổ, phiếu chưa có posting_status: thêm ảnh vẫn chặn (dùng Bổ sung)', async () => {
     await trongGiaoDich(async () => {
-      for (const v of [P.daChi, P.choDuyet, P.ghiSoNull]) {
+      for (const v of [P.daChi, P.ghiSoNull]) {
         await scope(v, 'ANNOTATE');
         await biChan(THEM_ANH, [v, j([ANH_CU, ANH_MOI])]);
       }
+    });
+  });
+
+  // Trước 25/12/2026 phiếu chờ duyệt cũng bị chặn ở đây. Nay phiếu CHI chưa chi thêm được ảnh và ghi chú, vì phải có
+  // ảnh mới Chi được; trigger không xét mốc nên tháng 09 cũng vậy (ảnh và ghi chú không đổi lợi nhuận).
+  it.skipIf(DOT_BIEN)('phiếu CHI chưa chi: thêm ảnh và ghi chú qua, gỡ ảnh hay kèm đổi tiền vẫn chặn', async () => {
+    const themAnhGhiChu = "UPDATE public.income_expenses SET attachments = $2::jsonb, notes = 'thêm chữ' WHERE id = $1";
+    for (const [v, thang] of [[P.t12ChuaChi, T12], [P.choDuyet, (cau: string) => cau]] as const) {
+      const cau = thang(CAU_KHOA_NGAY('sửa phiếu'));
+      await trongGiaoDich(async () => {
+        await biChan(themAnhGhiChu, [v, j([ANH_CU, ANH_MOI])], cau); // không scope
+        await scope(v, 'ANNOTATE');
+        await biChan(THEM_ANH, [v, j([ANH_MOI])], cau);
+        await biChan('UPDATE public.income_expenses SET attachments = $2::jsonb, total_amount = 1 WHERE id = $1',
+          [v, j([ANH_CU, ANH_MOI])], cau);
+        await qua(themAnhGhiChu, [v, j([ANH_CU, ANH_MOI])]);
+        expect(await hang(v)).toMatchObject({ attachments: [ANH_CU, ANH_MOI], notes: 'thêm chữ' });
+      });
+    }
+    await trongGiaoDich(async () => {
+      await scope(P.t12ThuChoDuyet, 'ANNOTATE');
+      await biChanT12(THEM_ANH, [P.t12ThuChoDuyet, j([ANH_MOI])]);
     });
   });
 
@@ -549,32 +633,215 @@ describe('ảnh chứng từ của lần chi', () => {
   });
 });
 
-// Test trên chép tay hai câu UPDATE của RPC. Phép so tĩnh này buộc bản chép và danh sách cột được
-// miễn trong trigger khớp định nghĩa SỐNG của RPC: RPC đóng dấu thêm một cột thì ca này đỏ, thay vì
-// test hành vi vẫn xanh còn nút Chi hỏng lại trên production.
+// Migration 20261224204937: từ kỳ 12/2026 phiếu CHI chưa chi đã nằm trong số chốt, nên chi hay hoàn tác không đổi lợi
+// nhuận tháng. Các ca này đo thân đang sống nên bỏ qua khi scripts/dot-bien.mjs đột biến file 16/11.
+describe.skipIf(DOT_BIEN)('tháng đã chốt từ kỳ 12/2026: phiếu CHI chưa chi', () => {
+  /** Bút toán đảo của lần chi đang nằm trên phiếu. */
+  const dao = (v: string, goc: string) => butToan(v, SO_A, { kind: 'REVERSAL', daoCua: goc });
+
+  it('Duyệt và Chi, rồi Hoàn tác về Chưa chi: qua, lợi nhuận tháng 12 không đổi một dòng nào', async () => {
+    await trongGiaoDich(async () => {
+      const truoc = await loiNhuanT12();
+      for (const v of [P.t12ChuaChi, P.kyT12, P.t12DaChi]) expect(truoc).toContain(v);
+      for (const v of [P.t12ChuaChi, P.kyT12]) {
+        const pt = await butToan(v, SO_B);
+        await token(v);
+        await qua(DUYET, [v]);
+        await qua(GHI_SO, [v, pt, SO_B]);
+        expect(await hang(v)).toMatchObject({ approval_status: 'APPROVED', posting_status: 'POSTED', account_id: SO_B });
+        expect(await loiNhuanT12()).toBe(truoc);
+        await dao(v, pt);
+        await qua(VE_CHUA_CHI, [v]);
+        expect(await hang(v)).toMatchObject({ approval_status: 'UNAPPROVED', posting_status: 'UNPOSTED', account_id: null });
+        expect(await loiNhuanT12()).toBe(truoc);
+      }
+    });
+  });
+
+  it('phiếu đã chi từ trước khi chốt: hoàn tác về Chưa chi hoặc theo nếp cũ đều qua', async () => {
+    for (const kieu of ['CHUA_CHI', 'DA_DAO']) {
+      await trongGiaoDich(async () => {
+        const truoc = await loiNhuanT12();
+        await token(P.t12DaChi);
+        const d = await dao(P.t12DaChi, P.t12ButToan);
+        if (kieu === 'CHUA_CHI') await qua(VE_CHUA_CHI, [P.t12DaChi]);
+        else await qua(DA_DAO, [P.t12DaChi, d]);
+        expect(await loiNhuanT12()).toBe(truoc);
+      });
+    }
+  });
+
+  it('hoàn tác thiếu token, hoặc bút toán chi chưa bị đảo: chặn', async () => {
+    await trongGiaoDich(async () => {
+      await token(P.t12DaChi);
+      await biChanT12(VE_CHUA_CHI, [P.t12DaChi]); // tiền còn trong sổ
+      await db.query('DELETE FROM app_private.ie_transition_authorization');
+      await dao(P.t12DaChi, P.t12ButToan);
+      await biChanT12(VE_CHUA_CHI, [P.t12DaChi]);
+    });
+  });
+
+  it.each([
+    ['số tiền', 'total_amount = 1'],
+    ['ngày phiếu', "voucher_date = '2026-12-06'"],
+    ['cờ KQKD', 'business_result_accounting = false'],
+    ['ghi chú', "notes = 'đổi'"],
+  ])('duyệt hoặc hoàn tác kèm đổi %s: chặn', async (_ten, set) => {
+    await trongGiaoDich(async () => {
+      const kem = (cau: string) => cau.replace(' WHERE ie.id = $1', `, ${set} WHERE ie.id = $1`);
+      await token(P.t12ChuaChi);
+      await biChanT12(kem(DUYET), [P.t12ChuaChi]);
+      await token(P.t12DaChi);
+      await dao(P.t12DaChi, P.t12ButToan);
+      await biChanT12(kem(VE_CHUA_CHI), [P.t12DaChi]);
+    });
+  });
+
+  it('chỉ đổi dấu duyệt (chốt lương duyệt phiếu trả qua lương): qua cả hai chiều, trừ bỏ duyệt phiếu đã chi', async () => {
+    await trongGiaoDich(async () => {
+      const boDuyet = "UPDATE public.income_expenses SET approval_status = 'UNAPPROVED', approved_at = NULL WHERE id = $1";
+      await qua(DUYET, [P.t12ChuaChi]);
+      await qua(boDuyet, [P.t12ChuaChi]);
+      await biChanT12(boDuyet, [P.t12DaChi]);
+    });
+  });
+
+  it('phiếu THU chờ duyệt không nằm trong số chốt: duyệt vẫn chặn', async () => {
+    await trongGiaoDich(async () => {
+      expect(await loiNhuanT12()).not.toContain(P.t12ThuChoDuyet);
+      await token(P.t12ThuChoDuyet);
+      await biChanT12(DUYET, [P.t12ThuChoDuyet]);
+    });
+  });
+
+  it('phiếu có phần kỳ rơi vào tháng chốt trước mốc: duyệt làm đổi số tháng đó nên chặn', async () => {
+    await trongGiaoDich(async () => {
+      expect(await loiNhuanT12()).toContain(P.kyT9T12);
+      expect(await loiNhuanT9()).not.toContain(P.kyT9T12);
+      await token(P.kyT9T12);
+      await biChanT12(DUYET, [P.kyT9T12]);
+    });
+  });
+
+  it('đánh dấu cần rà là rút phiếu khỏi số chốt: chặn; tháng trước mốc và phiếu đã duyệt không đổi lợi nhuận nên vẫn qua', async () => {
+    const CAN_RA = "UPDATE public.income_expenses SET review_state = 'CHANGES_REQUESTED' WHERE id = $1";
+    await trongGiaoDich(async () => {
+      await biChanT12(CAN_RA, [P.t12ChuaChi]);
+      await biChan(CAN_RA, [P.kyT12], T12(CAU_KHOA_KY));
+      await qua("UPDATE public.income_expenses SET review_state = 'PENDING' WHERE id = $1", [P.t12ChuaChi]);
+      const [t9, t12] = [await loiNhuanT9(), await loiNhuanT12()];
+      for (const v of [P.choDuyet, P.t12ChoChi]) await qua(CAN_RA, [v]);
+      expect([await loiNhuanT9(), await loiNhuanT12()]).toEqual([t9, t12]);
+    });
+  });
+
+  it('sửa tiền, huỷ, xoá mềm, xoá phiếu chưa chi: vẫn chặn dù có token', async () => {
+    await trongGiaoDich(async () => {
+      await token(P.t12ChuaChi);
+      await biChanT12('UPDATE public.income_expenses SET total_amount = 5 WHERE id = $1', [P.t12ChuaChi]);
+      await biChanT12("UPDATE public.income_expenses SET approval_status = 'CANCELLED' WHERE id = $1", [P.t12ChuaChi]);
+      await biChanT12('UPDATE public.income_expenses SET deleted_at = now() WHERE id = $1', [P.t12ChuaChi]);
+      await biChanT12('DELETE FROM public.income_expenses WHERE id = $1', [P.t12ChuaChi], 'xoá phiếu');
+    });
+  });
+
+  it('tháng 09/2026 chốt trước mốc: duyệt và hoàn tác vẫn chặn dù đủ token và bút toán đảo', async () => {
+    await trongGiaoDich(async () => {
+      await token(P.choDuyet);
+      await biChan(DUYET, [P.choDuyet]);
+      await token(P.daChi);
+      const d = await dao(P.daChi, P.butToanT9);
+      await biChan(VE_CHUA_CHI, [P.daChi]);
+      await biChan(DA_DAO, [P.daChi, d]);
+    });
+  });
+
+  // Cửa 22/12/2026 chỉ nhận hoa hồng ĐÃ DUYỆT. Từ kỳ 12/2026 hoa hồng chưa chi cũng đã nằm trong số chốt nên đi được.
+  it('chuyển hoa hồng sang trả qua lương: tháng 12 phiếu chưa chi cũng qua, tháng 09 vẫn chỉ phiếu đã duyệt', async () => {
+    const SANG_LUONG = `UPDATE public.income_expenses ie
+       SET account_id = $2, posting_mode = 'NON_CASH', posting_status = 'NOT_APPLICABLE',
+           approval_version = ie.approval_version + 1, updated_at = now()
+     WHERE ie.id = $1`;
+    await trongGiaoDich(async () => {
+      const truoc = await loiNhuanT12();
+      await biChanT12(SANG_LUONG, [P.t12ChuaChi, SO_LUONG]); // không scope
+      for (const v of [P.t12ChuaChi, P.t12ChoChi, P.choDuyet, P.choChi]) await scope(v, 'COMMISSION_TO_SALARY');
+      await biChanT12(SANG_LUONG, [P.t12ChuaChi, SO_A]); // không phải sổ hoa hồng của công ty
+      await qua(SANG_LUONG, [P.t12ChuaChi, SO_LUONG]);
+      await qua(SANG_LUONG, [P.t12ChoChi, SO_LUONG]);
+      expect(await loiNhuanT12()).toBe(truoc);
+      await biChan(SANG_LUONG, [P.choDuyet, SO_LUONG]);
+      await qua(SANG_LUONG, [P.choChi, SO_LUONG]);
+    });
+  });
+});
+
+// Test trên chép tay các câu UPDATE của lõi. Phép so tĩnh này buộc bản chép và danh sách cột được miễn trong trigger
+// khớp định nghĩa SỐNG của lõi: lõi ghi thêm một cột, hay thêm một câu UPDATE, thì ca này đỏ, thay vì test hành vi vẫn
+// xanh còn nút Chi hỏng lại trên production.
 describe('danh sách cột miễn khớp RPC sống', () => {
   const cotSet = (set: string) => [...set.matchAll(/([a-z_0-9]+)\s*=/g)].map((m) => m[1]).sort();
+  const cotCau = (cau: string) => cotSet(/\bSET([\s\S]*?)(?:WHERE|$)/.exec(cau)?.[1] ?? '');
+  const ten = (x: string | undefined) => [...(x ?? '').matchAll(/'([a-z_0-9]+)'/g)].map((m) => m[1]).sort();
+  /** Vế SET của MỌI câu UPDATE đầu phiếu trong thân hàm; sót câu nào thì hỏng. */
+  const cauGhiPhieu = (than: string): string[] => {
+    const cau = [...than.matchAll(/UPDATE public\.income_expenses(?: ie)?\s+SET([\s\S]*?)WHERE (?:ie\.)?id = \w+/g)].map((m) => m[1]);
+    expect(cau).toHaveLength([...than.matchAll(/UPDATE\s+(?:ONLY\s+)?public\.income_expenses\b/gi)].length);
+    return cau;
+  };
+  const trigger = thanHamSong('public.income_expenses_check_profit_lock').than;
 
-  it('câu đóng dấu ghi sổ của post_approved_income_expense_v2 đổi đúng các cột được miễn + updated_at', () => {
-    const rpc = liveFunctionSql('public', 'post_approved_income_expense_v2');
-    const set = /UPDATE public\.income_expenses ie\s+SET([\s\S]*?)WHERE ie\.id = v_voucher/.exec(rpc)?.[1] ?? '';
-    const cot = cotSet(set);
-    expect(cot.length).toBeGreaterThan(0);
-    const than = sliceFunction(FILE, DAU_HAM, '$function$;');
+  it('ba cửa Chi chỉ gọi lõi Chi, cửa Hoàn tác cũ và mới chỉ gọi lõi Hoàn tác', () => {
+    for (const [cua, loi] of [
+      ['public.post_approved_income_expense_v2', 'thu_chi_chi_loi_v1'],
+      ['public.approve_and_post_income_expense_v2', 'thu_chi_chi_loi_v1'],
+      ['public.thu_chi_chi_v1', 'thu_chi_chi_loi_v1'],
+      ['public.reverse_posted_income_expense_v2', 'thu_chi_hoan_tac_loi_v1'],
+      ['public.thu_chi_hoan_tac_v1', 'thu_chi_hoan_tac_loi_v1'],
+    ]) {
+      const { than } = thanHamSong(cua);
+      expect(than, cua).toContain(`app_private.${loi}(`);
+      expect(cauGhiPhieu(than), cua).toHaveLength(0);
+    }
+  });
+
+  it('câu đóng dấu ghi sổ của lõi Chi đổi đúng các cột được miễn + updated_at, và posting_mode khi còn trống', () => {
+    const cau = cauGhiPhieu(thanHamSong('app_private.thu_chi_chi_loi_v1').than);
+    expect(cau).toHaveLength(2); // câu duyệt, rồi câu đóng dấu
+    const [duyet, dongDau] = cau;
     const mien = /to_jsonb\(OLD\) - v_mien - ARRAY\[([^\]]+)\]\)\s+IS NOT DISTINCT FROM\s+\(to_jsonb\(NEW\) - v_mien - ARRAY\[([^\]]+)\]\) THEN\s+IF EXISTS/
-      .exec(than);
-    const ten = (x: string | undefined) => [...(x ?? '').matchAll(/'([a-z_0-9]+)'/g)].map((m) => m[1]).sort();
+      .exec(trigger);
+    expect(ten(mien?.[1]).length).toBeGreaterThan(0);
     expect(ten(mien?.[1])).toEqual(ten(mien?.[2]));
-    expect(than).toMatch(/v_mien := ARRAY\[[^\]]*'updated_at'\]/);
-    expect(cot).toEqual([...ten(mien?.[1]), 'updated_at'].sort());
-    expect(cotSet(DONG_DAU.slice(DONG_DAU.indexOf('SET')))).toEqual(cot);
+    expect(trigger).toMatch(/v_mien := ARRAY\[[^\]]*'updated_at'\]/);
+    // posting_mode chỉ được miễn chiều NULL -> giá trị, nên lõi phải giữ nguyên giá trị đang có.
+    expect(trigger).toContain("IF OLD.posting_mode IS NULL THEN v_mien := v_mien || 'posting_mode'::text; END IF;");
+    expect(dongDau).toContain(GIU_CHE_DO);
+    expect(cotSet(dongDau)).toEqual([...ten(mien?.[1]), 'posting_mode', 'updated_at'].sort());
+    expect(cotCau(DONG_DAU)).toEqual(cotSet(dongDau));
+    expect(cotCau(DUYET)).toEqual(cotSet(duyet));
+  });
+
+  it('câu duyệt và hai câu hoàn tác chỉ đổi cột ie_expense_pay_delta_ok_v1 cho phép', () => {
+    const phep = ten(/v_doi text\[\] := ARRAY\[([^\]]+)\]/
+      .exec(thanHamSong('app_private.ie_expense_pay_delta_ok_v1').than)?.[1]);
+    const hoanTac = cauGhiPhieu(thanHamSong('app_private.thu_chi_hoan_tac_loi_v1').than).map(cotSet);
+    expect(hoanTac).toEqual([cotCau(VE_CHUA_CHI), cotCau(DA_DAO)]);
+    for (const cot of [cotCau(DUYET), ...hoanTac]) {
+      expect(cot.length).toBeGreaterThan(0);
+      expect(phep).toEqual(expect.arrayContaining(cot));
+    }
   });
 
   it('annotate_income_expense_v1 chỉ ghi attachments và notes lên đầu phiếu', () => {
-    const rpc = liveFunctionSql('public', 'annotate_income_expense_v1');
-    const cau = [...rpc.matchAll(/UPDATE public\.income_expenses\s+SET([\s\S]*?)WHERE id = p_voucher/g)];
+    const cau = cauGhiPhieu(thanHamSong('public.annotate_income_expense_v1').than);
     expect(cau).toHaveLength(1);
-    expect(cotSet(cau[0][1])).toEqual(['attachments', 'notes']);
+    expect(cotSet(cau[0])).toEqual(['attachments', 'notes']);
+  });
+
+  it('bước đính ảnh lúc bấm Chi (thu_chi_dinh_anh_v1) chỉ ghi attachments lên đầu phiếu', () => {
+    const cau = cauGhiPhieu(thanHamSong('app_private.thu_chi_dinh_anh_v1').than);
+    expect(cau.map(cotSet)).toEqual([['attachments']]);
   });
 });
 

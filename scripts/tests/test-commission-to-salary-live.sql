@@ -1,12 +1,13 @@
 -- npm run test-env:thu-sql -- scripts/tests/test-commission-to-salary-live.sql   (chế độ ROLLBACK)
 -- Chỉ chạy trên ihomecrm-test, công ty DEMO, sau khi đã áp migration
--- 20261222054737_hoa_hong_da_duyet_chua_chi_chuyen_sang_tra_qua_luong
--- (hoặc dán migration — bỏ BEGIN/COMMIT — lên đầu cùng giao dịch).
+-- 20261222054737_hoa_hong_da_duyet_chua_chi_chuyen_sang_tra_qua_luong, 20261224204937_loi_nhuan_theo_thang_phat_sinh
+-- và 20261224204938_mot_duong_thu_chi (hoặc dán migration — bỏ BEGIN/COMMIT — lên đầu cùng giao dịch).
 --
 -- Kiểm trên ĐỦ chồng trigger thật của income_expenses: phiếu hoa hồng ĐÃ DUYỆT CHƯA CHI chuyển sang trả qua lương khi
 -- tháng lợi nhuận VÀ sổ quỹ đều đã chốt; cửa COMMISSION_TO_SALARY không cho đổi thứ gì khác; chốt lương từ chối khi
--- còn hoa hồng ở sổ thật chưa chi. RPC gọi dưới vai authenticated như PostgREST. Phiếu mẫu chèn thẳng (tắt trigger lúc
--- dựng), số tiền là số giả. Mọi thứ ROLLBACK.
+-- còn hoa hồng ở sổ thật chưa chi. Hoa hồng CHƯA CHI cũng chuyển được khi tháng đã chốt là từ kỳ 12/2026 (đã nằm trong số
+-- chốt); tháng 11/2026 trở về trước vẫn khoá, nên tháng thử ghim cứng chứ không theo đồng hồ. RPC gọi dưới vai
+-- authenticated như PostgREST. Phiếu mẫu chèn thẳng (tắt trigger lúc dựng), số tiền là số giả. Mọi thứ ROLLBACK.
 SET LOCAL statement_timeout = '60s';
 
 CREATE FUNCTION pg_temp.la(p_user uuid) RETURNS void LANGUAGE sql AS $f$
@@ -63,22 +64,31 @@ DO $test$
 DECLARE
   org constant uuid := 'dddd0000-0000-4000-8000-000000000001';
   chu uuid; ql uuid; ql2 uuid; nv uuid; mid uuid; bld uuid; bld_mo uuid; typ uuid; acc uuid; acc_mo uuid; so_ao uuid;
-  thang date;
+  thang constant date := DATE '2026-11-01';    -- kỳ cuối của luật cũ
+  thang12 constant date := DATE '2026-12-01';  -- kỳ đầu tính cả phiếu CHI chưa chi
+  ngay date;
   v uuid[] := '{}';
   moi uuid; org_khac uuid; phieu_khac uuid;
   ten constant text[] := ARRAY['1 chưa chi', '2 đã hoàn tác', '3 đã chi', '4 bút toán sống', '5 chờ duyệt', '6 đã huỷ',
                                '7 đã ở sổ ảo', '8 chốt lương', '9 chờ duyệt ở sổ thật', '10 thử lách', '11 canonical thử lách',
-                               '12 chờ duyệt sau khi chốt lương', '13 đã duyệt sau khi chốt lương'];
+                               '12 chờ duyệt sau khi chốt lương', '13 đã duyệt sau khi chốt lương', '14 kỳ 12 chưa chi',
+                               '15 kỳ 12 cần rà', '16 kỳ 12 thử lách'];
   tt text; pm text; ps text; acc_i uuid;
   r text;
-  truoc jsonb; sau jsonb; ln_truoc jsonb; pt_truoc bigint; dt_truoc jsonb; dt_sau jsonb;
+  truoc jsonb; sau jsonb; ln_truoc jsonb; pt_truoc bigint; dt_truoc jsonb; dt_sau jsonb; ln12 jsonb; dt12 jsonb;
   n int; pass int := 0; i int; dat text; khoa1 text := 'qa-hhl-' || gen_random_uuid();
   c_mien constant text[] := ARRAY['account_id', 'posting_mode', 'posting_status', 'approval_version', 'updated_at'];
+  -- Phiếu mẫu chèn lúc tắt trigger nên thiếu dấu gốc; trigger điền ở lượt ghi đầu tiên của phiếu chưa duyệt.
+  c_dau_goc constant text[] := ARRAY['birth_txid', 'birth_operation_id', 'source_payload_hash'];
 BEGIN
   IF to_regclass('test_env.danh_dau') IS NULL OR NOT EXISTS (
     SELECT 1 FROM public.organizations WHERE id = org AND is_demo) THEN RAISE EXCEPTION 'Fixture requires TEST / DEMO'; END IF;
   IF to_regprocedure('app_private.ie_commission_to_salary_delta_ok_v1(public.income_expenses,public.income_expenses)') IS NULL THEN
     RAISE EXCEPTION 'Migration 20261222054737 chưa áp';
+  END IF;
+  IF to_regprocedure('public.profit_unpaid_expense_since_v1()') IS NULL
+     OR to_regprocedure('app_private.thu_chi_ngay_vao_so_v1(public.income_expenses)') IS NULL THEN
+    RAISE EXCEPTION 'Migration 20261224204937 hoặc 20261224204938 chưa áp';
   END IF;
   SELECT id INTO STRICT chu FROM auth.users WHERE email = 'demo.chunha@username.ihomecrm.local';
   SELECT id INTO STRICT ql  FROM auth.users WHERE email = 'demo.quanly@username.ihomecrm.local';
@@ -93,25 +103,26 @@ BEGIN
   SELECT id INTO STRICT acc_mo FROM public.accounts WHERE organization_id = org AND deleted_at IS NULL AND NOT coalesce(is_virtual, false) AND id <> acc
      AND app_private.cashbook_closed_through_v1(id) IS NULL ORDER BY id LIMIT 1;
   so_ao := app_private.salary_commission_book_v1(org);
-  thang := date_trunc('month', public.vn_local_date(now()))::date - interval '1 month';
+  IF public.profit_unpaid_expense_since_v1() <> thang12 THEN RAISE EXCEPTION 'Mốc đổi luật không còn là 12/2026: sửa lại hai tháng thử'; END IF;
 
-  -- ── Dựng phiếu mẫu (tắt trigger): ngày phiếu + kỳ hạng mục ở tháng trước ──
+  -- ── Dựng phiếu mẫu (tắt trigger): ngày phiếu + kỳ hạng mục ở tháng 11, từ phiếu 14 ở tháng 12 ──
   SET LOCAL session_replication_role = replica;
-  DELETE FROM public.salary_monthly WHERE organization_id = org AND period_month = thang;
-  FOR i IN 1..13 LOOP
-    tt := CASE WHEN i IN (5, 9, 12) THEN 'UNAPPROVED' WHEN i = 6 THEN 'CANCELLED' ELSE 'APPROVED' END;
+  DELETE FROM public.salary_monthly WHERE organization_id = org AND period_month IN (thang, thang12);
+  FOR i IN 1..16 LOOP
+    ngay := CASE WHEN i >= 14 THEN thang12 ELSE thang END + 9;
+    tt := CASE WHEN i IN (5, 9, 12) OR i >= 14 THEN 'UNAPPROVED' WHEN i = 6 THEN 'CANCELLED' ELSE 'APPROVED' END;
     pm := CASE WHEN i = 7 THEN 'NON_CASH' ELSE 'CASHBOOK' END;
     ps := CASE i WHEN 2 THEN 'REVERSED' WHEN 3 THEN 'POSTED' WHEN 7 THEN 'NOT_APPLICABLE' ELSE 'UNPOSTED' END;
     acc_i := CASE i WHEN 7 THEN so_ao WHEN 9 THEN acc_mo WHEN 12 THEN acc_mo ELSE acc END;
     INSERT INTO public.income_expenses (organization_id, user_id, building_id, account_id, type, name, code, payer_name,
            total_amount, voucher_date, approval_status, posting_mode, posting_status, review_state, system_source)
-    VALUES (org, chu, CASE WHEN i IN (9, 12) THEN bld_mo ELSE bld END, acc_i, 'EXPENSE', 'QA hoa hồng ' || ten[i], 'QAHH' || i, 'QA', 1000 + i, thang + 9, tt, pm, ps,
-            CASE WHEN tt = 'UNAPPROVED' THEN 'PENDING' ELSE 'RESOLVED' END, 'contract.commission')
+    VALUES (org, chu, CASE WHEN i IN (9, 12) THEN bld_mo ELSE bld END, acc_i, 'EXPENSE', 'QA hoa hồng ' || ten[i], 'QAHH' || i, 'QA', 1000 + i, ngay, tt, pm, ps,
+            CASE WHEN i = 15 THEN 'CHANGES_REQUESTED' WHEN tt = 'UNAPPROVED' THEN 'PENDING' ELSE 'RESOLVED' END, 'contract.commission')
     RETURNING id INTO moi;
     v := v || moi;
     INSERT INTO public.income_expense_items (income_expense_id, organization_id, income_expense_type_id, quantity, unit_price,
            amount, start_date, end_date, accounting_class)
-    VALUES (moi, org, typ, 1, 1000 + i, 1000 + i, thang + 9, thang + 9, 'PNL');
+    VALUES (moi, org, typ, 1, 1000 + i, 1000 + i, ngay, ngay, 'PNL');
     -- Phiếu 3 chỉ có dấu Đã chi trên đầu phiếu (như phiếu cũ trước sổ bút toán); phiếu 4 ngược lại.
     IF i IN (2, 4) THEN
       INSERT INTO public.income_expense_postings (organization_id, posting_subject_kind, posting_subject_id, voucher_id, direction,
@@ -138,16 +149,17 @@ BEGIN
   VALUES (v[2], org, 'QA', md5('qa2'), chu, chu), (v[11], org, 'QA', md5('qa11'), chu, chu);
   -- Người lập phiếu 10 là nhân viên không có quyền duyệt.
   UPDATE public.income_expenses SET user_id = nv WHERE id = v[10];
-  -- Khoá tháng lợi nhuận của toà và chốt sổ quỹ thật.
-  DELETE FROM public.profit_monthly WHERE organization_id = org AND period_month = thang;
+  -- Khoá hai tháng lợi nhuận của toà và chốt sổ quỹ thật tới hết tháng 12.
+  DELETE FROM public.profit_monthly WHERE organization_id = org AND period_month IN (thang, thang12);
   INSERT INTO public.profit_monthly (organization_id, user_id, building_id, period_month, status, locked_at, locked_by, source_hash, source_captured_at, is_stale,
          source_revenue, source_expense, source_net_profit)
-  VALUES (org, chu, bld, thang, 'LOCKED', now(), chu, md5('qa'), now(), false, 0, 0, 0);
-  UPDATE public.accounts SET lock_date = (thang + interval '1 month' - interval '1 day')::date WHERE id = acc;
+  SELECT org, chu, bld, t, 'LOCKED', now(), chu, md5('qa'), now(), false, 0, 0, 0 FROM unnest(ARRAY[thang, thang12]) AS t;
+  UPDATE public.accounts SET lock_date = (thang12 + interval '1 month' - interval '1 day')::date WHERE id = acc;
   SET LOCAL session_replication_role = origin;
 
   IF NOT app_private.is_income_expense_flow_owned(v[2]) OR app_private.is_income_expense_flow_owned(v[1])
-     OR NOT app_private.profit_month_locked_v1(bld, thang + 9) OR app_private.cashbook_closed_through_v1(acc) IS NULL
+     OR NOT app_private.profit_month_locked_v1(bld, thang + 9) OR NOT app_private.profit_month_locked_v1(bld, thang12 + 9)
+     OR app_private.cashbook_closed_through_v1(acc) IS NULL
      OR app_private.ie_actor_is_company_owner_v1(org, nv) THEN
     RAISE EXCEPTION 'Tiền đề: phiếu 2 canonical, phiếu 1 legacy, tháng LN + sổ quỹ đã chốt, nhân viên không phải chủ';
   END IF;
@@ -156,6 +168,9 @@ BEGIN
   SELECT count(*) INTO pt_truoc FROM public.income_expense_postings;
   SELECT jsonb_agg(to_jsonb(f) ORDER BY to_jsonb(f)::text) INTO dt_truoc
     FROM public.fa_accrual_allocations(thang, (thang + interval '1 month' - interval '1 day')::date, ARRAY[bld]) f;
+  SELECT to_jsonb(pm0) INTO ln12 FROM public.profit_monthly pm0 WHERE pm0.building_id = bld AND pm0.period_month = thang12;
+  SELECT jsonb_agg(to_jsonb(f) ORDER BY to_jsonb(f)::text) INTO dt12
+    FROM public.fa_accrual_allocations(thang12, (thang12 + interval '1 month' - interval '1 day')::date, ARRAY[bld]) f;
 
   -- S1 — phiếu legacy đã duyệt chưa chi (S1a) và phiếu canonical đã hoàn tác chi (S1b): chủ công ty chuyển được dù tháng
   --      lợi nhuận và sổ quỹ đã chốt; chỉ năm cột đổi, vẫn Đã duyệt, có dấu người nhận + lịch sử + sự kiện.
@@ -206,9 +221,38 @@ BEGIN
     pass := pass + 1;
   END LOOP;
 
-  -- S5 — phiếu CHỜ DUYỆT ở tháng đã chốt vẫn bị khoá kỳ như trước (cửa mới chỉ cho phiếu đã duyệt).
-  r := pg_temp.gan(v[5], ql, NULL, 'qa-cho-duyet-' || gen_random_uuid());
-  IF r NOT LIKE 'P0001 [CASHBOOK_CLOSED]%hãy lập phiếu mới ở kỳ hiện tại%' THEN RAISE EXCEPTION 'S5 phiếu chờ duyệt ở kỳ đã chốt: %', r; END IF;
+  -- S5 — phiếu CHƯA CHI của tháng đã chốt theo luật cũ (5: tháng 11) và phiếu cần rà của tháng 12 (15): không nằm trong
+  --      số chốt nên vẫn bị khoá kỳ. Khoá theo tháng lợi nhuận: phiếu chưa chi chưa có ngày vào sổ nên sổ quỹ đã chốt
+  --      không giữ nó.
+  FOREACH i IN ARRAY ARRAY[5, 15] LOOP
+    SELECT to_jsonb(ie) INTO truoc FROM public.income_expenses ie WHERE id = v[i];
+    r := pg_temp.gan(v[i], ql, NULL, 'qa-cho-duyet-' || i || '-' || gen_random_uuid());
+    IF r NOT LIKE ('P0001 [PROFIT_LOCKED] Tháng ' || CASE i WHEN 5 THEN '11' ELSE '12' END || '/2026%')
+       OR truoc IS DISTINCT FROM (SELECT to_jsonb(ie) FROM public.income_expenses ie WHERE id = v[i]) THEN
+      RAISE EXCEPTION 'S5 phiếu % ở kỳ đã chốt: %', ten[i], r; END IF;
+    pass := pass + 1;
+  END LOOP;
+
+  -- S5b — phiếu CHƯA CHI của tháng 12 đã chốt (14): đã nằm trong số chốt nên chuyển được, vẫn Chưa chi, chỉ năm cột đổi,
+  --       lợi nhuận và bút toán giữ nguyên.
+  SELECT to_jsonb(ie) INTO truoc FROM public.income_expenses ie WHERE id = v[14];
+  r := pg_temp.gan(v[14], ql, (truoc->>'approval_version')::bigint, khoa1 || 14);
+  IF r <> 'OK' THEN RAISE EXCEPTION 'S5b không chuyển được: %', r; END IF;
+  SELECT to_jsonb(ie) INTO sau FROM public.income_expenses ie WHERE id = v[14];
+  SELECT jsonb_agg(to_jsonb(f) ORDER BY to_jsonb(f)::text) INTO dt_sau
+    FROM public.fa_accrual_allocations(thang12, (thang12 + interval '1 month' - interval '1 day')::date, ARRAY[bld]) f;
+  IF (truoc - c_mien - c_dau_goc) IS DISTINCT FROM (sau - c_mien - c_dau_goc) OR sau->>'approval_status' <> 'UNAPPROVED' OR sau->>'account_id' <> so_ao::text
+     OR sau->>'posting_mode' <> 'NON_CASH' OR sau->>'posting_status' <> 'NOT_APPLICABLE'
+     OR NOT EXISTS (SELECT 1 FROM app_private.commission_manager_links l WHERE l.voucher_id = v[14] AND l.manager_id = ql)
+     OR EXISTS (SELECT 1 FROM app_private.ie_flex_writer_xids w WHERE w.income_expense_id = v[14] AND w.transaction_id = pg_current_xact_id()) THEN
+    RAISE EXCEPTION 'S5b kết quả sai: %', sau - 'attachments';
+  END IF;
+  IF position(v[14]::text IN coalesce(dt12::text, '')) = 0 OR position(v[15]::text IN coalesce(dt12::text, '')) > 0 OR dt12 IS DISTINCT FROM dt_sau
+     OR ln12 IS DISTINCT FROM (SELECT to_jsonb(pm0) FROM public.profit_monthly pm0 WHERE pm0.building_id = bld AND pm0.period_month = thang12)
+     OR pt_truoc <> (SELECT count(*) FROM public.income_expense_postings) THEN
+    RAISE EXCEPTION 'S5b lợi nhuận tháng 12 hoặc bút toán đổi (phiếu chưa chi nằm trong số: %, phiếu cần rà nằm trong số: %, số giữ nguyên: %)',
+      position(v[14]::text IN coalesce(dt12::text, '')) > 0, position(v[15]::text IN coalesce(dt12::text, '')) > 0, dt12 IS NOT DISTINCT FROM dt_sau;
+  END IF;
   pass := pass + 1;
 
   -- S6 — người lập phiếu không có quyền duyệt: không chuyển được phiếu đã duyệt. Phiên bản cũ: PT409.
@@ -222,12 +266,12 @@ BEGIN
   IF r NOT LIKE '22023%' THEN RAISE EXCEPTION 'S6 người không hưởng lương: %', r; END IF;
   pass := pass + 1;
 
-  -- S7 — cửa đang mở vẫn chỉ nhận đúng một kiểu thay đổi, cho cả phiếu legacy lẫn canonical.
-  FOREACH moi IN ARRAY ARRAY[v[10], v[11]] LOOP
+  -- S7 — cửa đang mở vẫn chỉ nhận đúng một kiểu thay đổi, cho phiếu legacy, canonical, và phiếu chưa chi kỳ 12.
+  FOREACH moi IN ARRAY ARRAY[v[10], v[11], v[16]] LOOP
     FOREACH dat IN ARRAY ARRAY[
       format('account_id = %L, posting_mode = ''NON_CASH'', posting_status = ''NOT_APPLICABLE'', approval_version = approval_version + 1, total_amount = total_amount + 1', so_ao),
       format('account_id = %L, posting_mode = ''NON_CASH'', posting_status = ''NOT_APPLICABLE'', approval_version = approval_version + 1, voucher_date = voucher_date + 40', so_ao),
-      format('account_id = %L, posting_mode = ''NON_CASH'', posting_status = ''NOT_APPLICABLE'', approval_version = approval_version + 1, approval_status = ''UNAPPROVED''', so_ao),
+      format('account_id = %L, posting_mode = ''NON_CASH'', posting_status = ''NOT_APPLICABLE'', approval_version = approval_version + 1, approval_status = CASE approval_status WHEN ''APPROVED'' THEN ''UNAPPROVED'' ELSE ''APPROVED'' END', so_ao),
       format('account_id = %L, posting_mode = ''NON_CASH'', posting_status = ''NOT_APPLICABLE'', approval_version = approval_version + 1, payer_name = ''khác''', so_ao),
       format('account_id = %L, posting_mode = ''NON_CASH'', posting_status = ''NOT_APPLICABLE'', approval_version = approval_version + 1, deleted_at = now()', so_ao),
       format('account_id = %L, posting_mode = ''NON_CASH'', posting_status = ''NOT_APPLICABLE''', so_ao),
@@ -241,16 +285,20 @@ BEGIN
     END LOOP;
   END LOOP;
   -- Không mở cửa thì đúng delta đó cũng bị khoá.
-  BEGIN
-    UPDATE public.income_expenses SET account_id = so_ao, posting_mode = 'NON_CASH', posting_status = 'NOT_APPLICABLE',
-           approval_version = approval_version + 1 WHERE id = v[10];
-    r := 'OK';
-  EXCEPTION WHEN OTHERS THEN r := SQLSTATE; END;
-  IF r = 'OK' THEN RAISE EXCEPTION 'S7 đổi sổ không qua cửa mà vẫn ghi được'; END IF;
-  -- Cửa mở trên phiếu ĐÃ CHI / có bút toán sống / chờ duyệt: đúng delta cũng không nhận.
-  FOREACH i IN ARRAY ARRAY[3, 4, 5, 6] LOOP
+  FOREACH i IN ARRAY ARRAY[10, 16] LOOP
+    BEGIN
+      UPDATE public.income_expenses SET account_id = so_ao, posting_mode = 'NON_CASH', posting_status = 'NOT_APPLICABLE',
+             approval_version = approval_version + 1 WHERE id = v[i];
+      r := 'OK';
+    EXCEPTION WHEN OTHERS THEN r := SQLSTATE; END;
+    IF r = 'OK' THEN RAISE EXCEPTION 'S7 đổi sổ phiếu % không qua cửa mà vẫn ghi được', ten[i]; END IF;
+  END LOOP;
+  -- Cửa mở trên phiếu ĐÃ CHI / có bút toán sống / đã huỷ / cần rà: đúng delta cũng không nhận. Phiếu chưa chi của tháng
+  -- 11 đã chốt thì qua cửa nhưng khoá tháng lợi nhuận chặn.
+  FOREACH i IN ARRAY ARRAY[3, 4, 5, 6, 15] LOOP
     r := pg_temp.thu_lach(v[i], format('account_id = %L, posting_mode = ''NON_CASH'', posting_status = ''NOT_APPLICABLE'', approval_version = approval_version + 1', so_ao));
-    IF r NOT LIKE '55000 commission to salary scope%' THEN RAISE EXCEPTION 'S7 cửa nhận phiếu %: %', ten[i], r; END IF;
+    IF r NOT LIKE (CASE WHEN i = 5 THEN 'P0001 [PROFIT_LOCKED]%' ELSE '55000 commission to salary scope%' END) THEN
+      RAISE EXCEPTION 'S7 cửa nhận phiếu %: %', ten[i], r; END IF;
   END LOOP;
   pass := pass + 1;
 
@@ -333,6 +381,18 @@ BEGIN
      OR NOT EXISTS (SELECT 1 FROM public.salary_monthly WHERE staff_id = ql2 AND period_month = thang AND status = 'LOCKED' AND take_home = 500)
      OR (SELECT take_home FROM public.salary_monthly WHERE staff_id = ql AND period_month = thang) <> 3018 THEN
     RAISE EXCEPTION 'S11 chốt thêm người khi người trước đã chốt: %', r; END IF;
+  pass := pass + 1;
+
+  -- S12 — chốt lương tháng 12 duyệt luôn hoa hồng chưa chi 14, dù lợi nhuận tháng 12 đã chốt; lợi nhuận không đổi.
+  SELECT count(*) INTO pt_truoc FROM public.income_expense_postings;
+  r := pg_temp.chot(thang12, ql, ARRAY[v[14]], 1014, 0, 'qa-chot-t12-' || gen_random_uuid());
+  SELECT jsonb_agg(to_jsonb(f) ORDER BY to_jsonb(f)::text) INTO dt_sau
+    FROM public.fa_accrual_allocations(thang12, (thang12 + interval '1 month' - interval '1 day')::date, ARRAY[bld]) f;
+  IF r <> 'OK' OR (SELECT approval_status || posting_status FROM public.income_expenses WHERE id = v[14]) <> 'APPROVEDNOT_APPLICABLE'
+     OR NOT EXISTS (SELECT 1 FROM app_private.salary_commission_inclusions WHERE voucher_id = v[14] AND staff_id = ql AND period_month = thang12)
+     OR dt12 IS DISTINCT FROM dt_sau OR pt_truoc <> (SELECT count(*) FROM public.income_expense_postings)
+     OR ln12 IS DISTINCT FROM (SELECT to_jsonb(pm0) FROM public.profit_monthly pm0 WHERE pm0.building_id = bld AND pm0.period_month = thang12) THEN
+    RAISE EXCEPTION 'S12 chốt lương kỳ 12 (số lợi nhuận giữ nguyên: %): %', dt12 IS NOT DISTINCT FROM dt_sau, r; END IF;
   pass := pass + 1;
 
   RAISE NOTICE 'ĐẠT % nhóm kiểm', pass;
