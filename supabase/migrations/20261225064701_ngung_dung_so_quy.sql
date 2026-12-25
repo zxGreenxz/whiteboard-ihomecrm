@@ -16,6 +16,7 @@
 -- NGƯNG ĐƯỢC KHI: đã chốt sổ tới khoản cuối; không còn là sổ nhận tiền của toà nào, cũng không phải sổ tiền mặt của ai.
 --   Còn số dư, còn phiếu chưa vào sổ, còn phiên bàn giao chờ thì chỉ báo cho người bấm, không chặn.
 --
+-- THỨ TỰ: sau 20261225063443 (thu, hoàn hoá đơn): md5 của thu_chi_xet_huy_v1 ghim theo thân của migration đó.
 -- AN TOÀN CHẠY LẠI: cột IF NOT EXISTS, hàm OR REPLACE, trigger gỡ rồi tạo lại, hàm cũ vá có ghim md5 trước và sau, thân lạ thì dừng.
 -- LÙI: mở lại hết các sổ đã ngưng là mọi thứ chạy như trước, không phải gỡ hàm.
 -- =============================================================================
@@ -201,7 +202,7 @@ $v0b$  ELSIF app_private.thu_chi_phieu_so_ngung_v1(ARRAY[p_ie.id]) IS NOT NULL T
 $v0b$]
     ]),
     -- Huỷ đảo tiền ở sổ đã ngưng (phiếu này, phiếu đi kèm, hay phiên bàn giao): chặn, nói rõ phải mở lại sổ.
-    ('app_private.thu_chi_xet_huy_v1(income_expenses,jsonb)', '6a758c20fbd49ddf7ea50195f1cb0c4f', '1eb20b902186642ff9d60f1ceb76d4d8', ARRAY[
+    ('app_private.thu_chi_xet_huy_v1(income_expenses,jsonb)', '51d90fd8a27c7e0f7f623ee4bbb1bd78', 'dc912a86c31148fe00de4e9f4a5fa91f', ARRAY[
 ARRAY[$v0a$    ELSIF v_phien.cancel_requested_by IS NOT NULL THEN
 $v0a$,
 $v0b$    ELSIF app_private.thu_chi_so_ngung_v1(ARRAY[v_phien.from_account_id, v_phien.to_account_id]) IS NOT NULL THEN

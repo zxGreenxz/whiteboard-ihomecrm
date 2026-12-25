@@ -13,6 +13,8 @@
 --      thì bị chặn ở bảng lúc kết thúc giao dịch.
 --   4. Báo cáo cộng thu, chi theo phiếu bỏ hai phiếu này ra. Sổ quỹ từng sổ vẫn thấy tiền vào, tiền ra.
 --
+-- THỨ TỰ: sau 20261225063443 (thu, hoàn hoá đơn), 20261225064701 (ngưng sổ) và 20261225065658 (chốt sổ cuối năm): md5 ghim theo thân của ba
+--   migration đó.
 -- AN TOÀN CHẠY LẠI: hàm OR REPLACE, chỉ mục IF NOT EXISTS, trigger gỡ rồi tạo lại, hàm cũ vá có ghim md5, thân lạ thì dừng.
 -- LÙI: REVOKE EXECUTE thu_chi_chuyen_so_v1 khỏi authenticated là không chuyển thêm được; các lần đã chuyển vẫn huỷ được.
 -- =============================================================================
@@ -209,12 +211,13 @@ DECLARE
 BEGIN
   FOR r IN SELECT * FROM (VALUES
     -- Huỷ một lần chuyển khoá cả hai phiếu theo một thứ tự, để hai người bấm trên hai phiếu không chờ nhau.
-    ('app_private.thu_chi_khoa_de_huy_v1(uuid)', 'd0edec4eb1459b421f938b22b93f9dd7', '9c16c10af8ce679b92780ccc6ded32e0', ARRAY[
+    ('app_private.thu_chi_khoa_de_huy_v1(uuid)', 'cea657d0a191f994eccd407be27ba7e7', 'f0b670ca8790049992bc99bae2452a1d', ARRAY[
 ARRAY[$v0a$   WHERE f.revenue_voucher_id = p_voucher OR f.offset_voucher_id = p_voucher LIMIT 1;
   IF FOUND THEN
 $v0a$,
 $v0b$   WHERE f.revenue_voucher_id = p_voucher OR f.offset_voucher_id = p_voucher LIMIT 1;
   IF v_ie.system_source = 'cashbook.transfer' THEN
+    PERFORM app_private.lock_org_for_decision_v1(v_ie.organization_id);
     PERFORM 1 FROM public.income_expenses ie
      WHERE ie.system_source = 'cashbook.transfer' AND ie.correlation_id = v_ie.correlation_id ORDER BY ie.id FOR UPDATE;
   ELSIF FOUND THEN
@@ -230,7 +233,7 @@ $v0b$  ELSIF p_ie.system_source = 'cashbook.transfer' THEN
 $v0b$]
     ]),
     -- Huỷ một phiếu của lần chuyển là huỷ cả hai, nên xét cả hai: quyền ở sổ đi, phiên bàn giao, sổ đã chốt.
-    ('app_private.thu_chi_xet_huy_v1(income_expenses,jsonb)', '1eb20b902186642ff9d60f1ceb76d4d8', '7d38b4cf62907051893c012e95015a4a', ARRAY[
+    ('app_private.thu_chi_xet_huy_v1(income_expenses,jsonb)', 'dc912a86c31148fe00de4e9f4a5fa91f', 'a25aa0a0fb056eda87653e4f4d18bf37', ARRAY[
 ARRAY[$v0a$  v_phien  public.cash_handovers;
 $v0a$,
 $v0b$  v_phien  public.cash_handovers;
@@ -277,71 +280,51 @@ $v0b$    ('handover.transfer',              'INCOME'),
     ('cashbook.transfer',              'INCOME'),
 $v0b$]
     ]),
-    -- Báo cáo Bàn giao: tiền chuyển giữa hai sổ không phải tiền thu hay tiền chi trong kỳ.
-    ('public.cashbook_settlement_report(date,date)', '50d5c1fe2c026ee9680f519e53f2800f', '68926d176cf912208845f8aaa98e00de', ARRAY[
-ARRAY[$v0a$AND ie.type='INCOME'
-$v0a$,
-$v0b$AND ie.type='INCOME'
-                 AND ie.system_source IS DISTINCT FROM 'cashbook.transfer'
-$v0b$],
-ARRAY[$v1a$AND ie.type='EXPENSE'
-$v1a$,
-$v1b$AND ie.type='EXPENSE'
-                 AND ie.system_source IS DISTINCT FROM 'cashbook.transfer'
-$v1b$]
+    -- Từ đây xuống: báo cáo cộng thu, chi bỏ tiền chuyển giữa hai sổ, cùng chỗ với phiếu chênh lệch chốt sổ (20261225065658).
+    ('public.cashbook_settlement_report(date,date)', '2197c9434c11400d688abdf717f48b5c', '9b461576d868338766c6abe5e56c37c1', ARRAY[
+ARRAY[$v0a$ie.type='INCOME' AND ie.system_source IS DISTINCT FROM 'cashbook.closing.diff'$v0a$,
+$v0b$ie.type='INCOME' AND COALESCE(ie.system_source, '') NOT IN ('cashbook.closing.diff', 'cashbook.transfer')$v0b$],
+ARRAY[$v1a$ie.type='EXPENSE' AND ie.system_source IS DISTINCT FROM 'cashbook.closing.diff'$v1a$,
+$v1b$ie.type='EXPENSE' AND COALESCE(ie.system_source, '') NOT IN ('cashbook.closing.diff', 'cashbook.transfer')$v1b$]
     ]),
-    -- Cùng số với báo cáo Bàn giao trên web.
-    ('public.copilot_cashbook_settlement_v2(uuid,date,date)', 'bf2693ca904e8857f676e008b506411d', '66e5f01c6ed40ebffca57f02e1c6a827', ARRAY[
-ARRAY[$v0a$          AND ie.type = 'INCOME'
-$v0a$,
-$v0b$          AND ie.type = 'INCOME'
-          AND ie.system_source IS DISTINCT FROM 'cashbook.transfer'
-$v0b$],
-ARRAY[$v1a$          AND ie.type = 'EXPENSE'
-$v1a$,
-$v1b$          AND ie.type = 'EXPENSE'
-          AND ie.system_source IS DISTINCT FROM 'cashbook.transfer'
-$v1b$]
+    -- Trợ lý AI: báo cáo Bàn giao.
+    ('public.copilot_cashbook_settlement_v2(uuid,date,date)', '96907ab61d85361169813eff6ef1efbc', '6ba2f13e4af9321f755b964776c8a50d', ARRAY[
+ARRAY[$v0a$ie.type = 'INCOME' AND ie.system_source IS DISTINCT FROM 'cashbook.closing.diff'$v0a$,
+$v0b$ie.type = 'INCOME' AND COALESCE(ie.system_source, '') NOT IN ('cashbook.closing.diff', 'cashbook.transfer')$v0b$],
+ARRAY[$v1a$ie.type = 'EXPENSE' AND ie.system_source IS DISTINCT FROM 'cashbook.closing.diff'$v1a$,
+$v1b$ie.type = 'EXPENSE' AND COALESCE(ie.system_source, '') NOT IN ('cashbook.closing.diff', 'cashbook.transfer')$v1b$]
     ]),
-    -- Tỷ lệ chi phí: tiền chuyển giữa hai sổ không phải doanh thu hay chi phí.
-    ('public.real_estate_expense_ratio_v1(uuid,uuid[],date,date,text,uuid[])', 'e81232dc7f4c937f8ce35279db87d2a2', 'a8e8e558d796b376d30ed76797c03953', ARRAY[
-ARRAY[$v0a$      AND ie.approval_status='APPROVED' AND ie.deleted_at IS NULL AND ie.voucher_date BETWEEN v_from AND v_to
-$v0a$,
-$v0b$      AND ie.approval_status='APPROVED' AND ie.deleted_at IS NULL AND ie.voucher_date BETWEEN v_from AND v_to
-      AND ie.system_source IS DISTINCT FROM 'cashbook.transfer'
-$v0b$]
+    -- Trợ lý AI: bàn giao tiền mặt.
+    ('public.copilot_report_handover_v1(uuid,date,date,integer)', '2f1cedafd30f88252927a446e3294f1e', '37f72ada6ee23e7475b48fc51f399858', ARRAY[
+ARRAY[$v0a$ie.type='INCOME' AND ie.approval_status='APPROVED' AND ie.system_source IS DISTINCT FROM 'cashbook.closing.diff'$v0a$,
+$v0b$ie.type='INCOME' AND ie.approval_status='APPROVED' AND COALESCE(ie.system_source, '') NOT IN ('cashbook.closing.diff', 'cashbook.transfer')$v0b$],
+ARRAY[$v1a$ie.type='EXPENSE' AND ie.approval_status='APPROVED' AND ie.system_source IS DISTINCT FROM 'cashbook.closing.diff'$v1a$,
+$v1b$ie.type='EXPENSE' AND ie.approval_status='APPROVED' AND COALESCE(ie.system_source, '') NOT IN ('cashbook.closing.diff', 'cashbook.transfer')$v1b$]
     ]),
-    -- Chi theo hạng mục: bỏ tiền chuyển giữa hai sổ.
-    ('public.ie_expense_categories_v1(uuid,uuid[],date,date,text,boolean)', '3528c9af1e8ef93d57c1293bc736bade', 'e163a09baf18fda1c0ae1d57995fe37a', ARRAY[
-ARRAY[$v0a$    AND ie.voucher_date BETWEEN p_from AND p_to
-$v0a$,
-$v0b$    AND ie.voucher_date BETWEEN p_from AND p_to
-    AND ie.system_source IS DISTINCT FROM 'cashbook.transfer'
-$v0b$]
+    -- Tỷ lệ chi phí trên doanh thu.
+    ('public.real_estate_expense_ratio_v1(uuid,uuid[],date,date,text,uuid[])', '80a29b6427291772bc6ddc8af4f41f4d', '58ba6678d12c0cb2efde8a43903bde5e', ARRAY[
+ARRAY[$v0a$AND ie.system_source IS DISTINCT FROM 'cashbook.closing.diff'$v0a$,
+$v0b$AND COALESCE(ie.system_source, '') NOT IN ('cashbook.closing.diff', 'cashbook.transfer')$v0b$]
     ]),
-    -- Cùng số với báo cáo Tỷ lệ chi phí trên web.
-    ('public.copilot_report_expense_ratio_v1(uuid,date,date,uuid,integer)', '379dbadf262b1ca22ad2e30926d6ed12', 'af1d90af65398b1b027fea11615a969d', ARRAY[
-ARRAY[$v0a$      AND ie.voucher_date BETWEEN v_tu AND v_den
-$v0a$,
-$v0b$      AND ie.voucher_date BETWEEN v_tu AND v_den
-      AND ie.system_source IS DISTINCT FROM 'cashbook.transfer'
-$v0b$]
+    -- Chi theo hạng mục.
+    ('public.ie_expense_categories_v1(uuid,uuid[],date,date,text,boolean)', '21075d845141fe4e0f0647216657dd30', '41f6e4b67967ade42015c9d98bdcfdd4', ARRAY[
+ARRAY[$v0a$AND ie.system_source IS DISTINCT FROM 'cashbook.closing.diff'$v0a$,
+$v0b$AND COALESCE(ie.system_source, '') NOT IN ('cashbook.closing.diff', 'cashbook.transfer')$v0b$]
     ]),
-    -- Dòng tiền gộp mọi sổ: bỏ tiền chuyển giữa hai sổ, như báo cáo Dòng tiền trên web.
-    ('public.copilot_report_cash_flow_v1(uuid,date,date,uuid,integer)', 'b7fc97938e8102259ca6bf9fa5344e63', 'a40ae796e99db662dc3c58db031bb272', ARRAY[
-ARRAY[$v0a$      AND p.posted_on BETWEEN p_tu AND p_den
-$v0a$,
-$v0b$      AND p.posted_on BETWEEN p_tu AND p_den
-      AND ie.system_source IS DISTINCT FROM 'cashbook.transfer'
-$v0b$]
+    -- Trợ lý AI: tỷ lệ chi phí.
+    ('public.copilot_report_expense_ratio_v1(uuid,date,date,uuid,integer)', '26eb1fbe7ebb82afde6d02e22df2ffa7', '4c31e988ec323d0d0de66bd90b029110', ARRAY[
+ARRAY[$v0a$AND ie.system_source IS DISTINCT FROM 'cashbook.closing.diff'$v0a$,
+$v0b$AND COALESCE(ie.system_source, '') NOT IN ('cashbook.closing.diff', 'cashbook.transfer')$v0b$]
     ]),
-    -- Thu chi theo ngày gộp mọi sổ: bỏ tiền chuyển giữa hai sổ.
-    ('public.copilot_report_daily_cashbook_v1(uuid,date,date,uuid,integer)', '15c0be59ac5a7ae8eb54dd76d6c4695c', '1a9540928c7e867f3ba8e12b050d183d', ARRAY[
-ARRAY[$v0a$      AND p.posted_on BETWEEN p_tu AND p_den
-$v0a$,
-$v0b$      AND p.posted_on BETWEEN p_tu AND p_den
-      AND ie.system_source IS DISTINCT FROM 'cashbook.transfer'
-$v0b$]
+    -- Trợ lý AI: dòng tiền.
+    ('public.copilot_report_cash_flow_v1(uuid,date,date,uuid,integer)', '8c91abfa5c9d06b70d9cddad2817b87e', '46dfdd2052b29098846937131de263d6', ARRAY[
+ARRAY[$v0a$AND ie.system_source IS DISTINCT FROM 'cashbook.closing.diff'$v0a$,
+$v0b$AND COALESCE(ie.system_source, '') NOT IN ('cashbook.closing.diff', 'cashbook.transfer')$v0b$]
+    ]),
+    -- Trợ lý AI: thu chi theo ngày.
+    ('public.copilot_report_daily_cashbook_v1(uuid,date,date,uuid,integer)', '209ebb7ebd807aafcac0cf13824c466b', '73c807831159693cc0c7aa43fc431ba9', ARRAY[
+ARRAY[$v0a$AND ie.system_source IS DISTINCT FROM 'cashbook.closing.diff'$v0a$,
+$v0b$AND COALESCE(ie.system_source, '') NOT IN ('cashbook.closing.diff', 'cashbook.transfer')$v0b$]
     ])
   ) AS t(ham, md5_cu, md5_moi, cap) LOOP
     v_oid := pg_catalog.to_regprocedure(r.ham);
