@@ -21,7 +21,7 @@ const useRead=()=>{
 describe('pending salary payouts require complete data',()=>{
  it('đọc phiếu và dòng cấn trừ trong MỘT lệnh, trừ tiền phòng khỏi số chưa chi',async()=>{
   h.responses=[{data:[row({voucher:voucher({total_amount:'1200',items:[{description:'Lương Tháng 9/2026',quantity:1,unit_price:'1200'},{description:'Tiền phòng (khấu trừ) T10',quantity:'1',unit_price:'300'}]})})],error:null}];
-  await expect(useRead()).resolves.toEqual([{staffId:'staff',voucherId:'voucher',organizationId:'org',amount:900,voucherDate:'2026-09-05',inPaid:false}]);
+  await expect(useRead()).resolves.toEqual([{staffId:'staff',voucherId:'voucher',organizationId:'org',amount:900,voucherDate:'2026-09-05'}]);
   expect(h.tables).toEqual(['salary_monthly']);
  });
  it('does not turn null source into no pending salary',async()=>{
@@ -40,9 +40,9 @@ describe('pending salary payouts require complete data',()=>{
   expect(()=>pendingPayoutsOf([row({voucher:hidden})],['staff'])).toThrow();
  });
  // Đã chi hay chưa đọc từ việc vào sổ quỹ, không đọc từ approval_status: phiếu cũ «đã duyệt» mà chưa vào sổ, và phiếu vừa
- // được hoàn tác, đều là chưa chi. Loại phiếu đó đã nằm trong cột «đã trả» của bảng lương nên không trừ thêm lần nữa.
- it.each(['UNPOSTED','REVERSED'])('phiếu cũ đã duyệt, %s: vẫn là chưa chi, đánh dấu đã nằm trong số đã trả',posting_status=>{
-  expect(pendingPayoutsOf([row({voucher:voucher({approval_status:'APPROVED',posting_status})})],['staff'])).toEqual([expect.objectContaining({voucherId:'voucher',amount:900,inPaid:true})]);
+ // được hoàn tác, đều là chưa chi và không nằm trong cột «đã trả» của bảng lương.
+ it.each(['UNPOSTED','REVERSED'])('phiếu cũ đã duyệt, %s: vẫn là chưa chi',posting_status=>{
+  expect(pendingPayoutsOf([row({voucher:voucher({approval_status:'APPROVED',posting_status})})],['staff'])).toEqual([expect.objectContaining({voucherId:'voucher',amount:900})]);
  });
  it('bỏ phiếu đã chi, đã huỷ, đã xoá và phiếu của người không hiện trên bảng',()=>{
   expect(pendingPayoutsOf([

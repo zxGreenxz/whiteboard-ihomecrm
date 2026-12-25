@@ -43,7 +43,7 @@ function manager(id: string, short: string): SalManager {
   return m;
 }
 const an = manager("s1", "An"), binh = manager("s2", "Bình");
-const unspentOf = (staffId: string): PendingPayout => ({ staffId, voucherId: `v-${staffId}`, organizationId: "org-1", amount: 5_000_000, voucherDate: "2026-12-05", inPaid: false });
+const unspentOf = (staffId: string): PendingPayout => ({ staffId, voucherId: `v-${staffId}`, organizationId: "org-1", amount: 5_000_000, voucherDate: "2026-12-05" });
 
 function view(pending: PendingPayout[]) {
   const onPay = vi.fn(async (_payment: object) => undefined), onPayMany = vi.fn(async (_payment: object) => undefined);

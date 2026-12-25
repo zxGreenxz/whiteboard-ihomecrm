@@ -55,8 +55,6 @@ export interface PendingPayout {
   organizationId: string | null;
   amount: number;
   voucherDate: string | null;
-  /** Phiếu lập theo cách cũ, đã nằm trong cột «đã trả» của bảng lương dù sổ quỹ chưa chi: không trừ thêm lần nữa. */
-  inPaid: boolean;
 }
 
 type SalaryPayoutLink = {
@@ -90,7 +88,6 @@ export function pendingPayoutsOf(rows: SalaryPayoutLink[], staffIds: readonly st
       ? sum + financialReadNumber(item.quantity) * financialReadNumber(item.unit_price) : sum, 0);
     pending.push({
       staffId: staff_id, voucherId: voucher.id, organizationId: voucher.organization_id ?? null, voucherDate: voucher.voucher_date ?? null,
-      inPaid: voucher.approval_status === 'APPROVED',
       amount: Math.max(0, financialReadNumber(voucher.total_amount) - rent),
     });
   }

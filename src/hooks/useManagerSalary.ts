@@ -46,6 +46,7 @@ import { shiftPeriodMonth as shiftMonth, vnYmOf } from "@/lib/salaryPeriod";
 import { readRentMonthOffset } from "@/lib/rentMonthOffset";
 import { withOrgAll } from "@/lib/orgPayload";
 import { applySalaryExtras } from "@/lib/salaryOverrides";
+import { suyTrangThai } from "@/lib/thuChi/hopDong";
 import { EMPTY_SALARY_EXTRAS, fetchSalaryExtras, type SalaryExtras } from "@/hooks/useSalaryExtras";
 import {
   fetchSalaryProfitInputs, freezeSalaryProfitSettlement, salaryFreezeKey,
@@ -325,7 +326,7 @@ async function readManagerSalary(periodMonth: string, engine: SalaryEngine, scop
         wholeSheet ? fetchSalaryProfitInputs(periodMonth, staffIds) : { staff: [] as SalaryProfitStaff[] },
         wholeSheet ? (supabase
           .from("income_expenses")
-          .select("id, salary_staff_id, salary_role, name, total_amount, approval_status, voucher_date") as any)
+          .select("id, salary_staff_id, salary_role, name, total_amount, approval_status, posting_status, voucher_date") as any)
           .in("salary_staff_id", staffIds)
           .eq("salary_role", "ADVANCE")
           .is("deleted_at", null)
@@ -510,7 +511,7 @@ async function readManagerSalary(periodMonth: string, engine: SalaryEngine, scop
         // ứng lương
         const ieRows = ieByStaff.get(staff) || [];
         const advanceItems = ieRows
-          .filter((x) => x.salary_role === "ADVANCE" && x.approval_status === "APPROVED")
+          .filter((x) => x.salary_role === "ADVANCE" && suyTrangThai(x) === "DA_CHI")
           .map((x) => ({ date: fmtDM(x.voucher_date), label: x.name || "Ứng lương", amount: num(x.total_amount) }));
         const advance = advanceItems.reduce((s, x) => s + x.amount, 0);
 
@@ -1066,7 +1067,6 @@ export const useLockSalaryMonth = () => {
               room_rent: m.roomRent,
               gross_total: c.gross,
               take_home: c.takehome,
-              paid: m.paid,
               locked_at: nowIso,
               locked_by: user.id,
             },
