@@ -42,7 +42,7 @@ import { useRoomIdsByCode } from "@/hooks/useRoomIdsByCode";
 import { isRoomCodeQuery, resolveSearch } from "@/lib/roomCodeSearch";
 import { usePersistedState } from "@/hooks/usePersistedState";
 import { statCardsForFilters } from "@/lib/incomeExpenseStatCards";
-import { CHON_TRANG_THAI, locTheoTrangThai, suaBoLoc, trangThaiDangLoc, type ChonTrangThai } from "@/lib/thuChi/boLoc";
+import { CHON_TRANG_THAI, chuKhongKhop, locTheoTrangThai, suaBoLoc, trangThaiDangLoc, type ChonTrangThai } from "@/lib/thuChi/boLoc";
 import { useVoucherFilters } from "@/hooks/income-expenses/useVoucherFilters";
 import { useVoucherSelection } from "@/hooks/income-expenses/useVoucherSelection";
 // Thao tác trên phiếu + hộp xác nhận: một bộ dùng chung với trang điện thoại và Báo cáo lợi nhuận.
@@ -151,6 +151,7 @@ const IncomeExpenseDesktopPage = () => {
   // Khi bật lại một danh sách đã đổi bộ lọc lúc ẩn, placeholder vẫn mang
   // trạng thái thành công. Không dùng các dòng cũ cho thao tác hoặc tra quyền.
   const waitingForList = activeListQuery.isPlaceholderData || searchQuery !== debouncedSearch || parsedSearch.pending;
+  const khongKhop = chuKhongKhop(filters, debouncedSearch);
   const listVouchers = viewMode === "individual" && !listQuery.isPlaceholderData ? listResult?.data : undefined;
   const vouchers = listVouchers ?? [];
   const totalCount = listResult?.totalCount ?? 0;
@@ -350,6 +351,7 @@ const IncomeExpenseDesktopPage = () => {
             selection={selection}
             pagination={pagination}
             totalCount={totalCount}
+            khongKhop={khongKhop}
           />
         ) : (
           <IncomeExpenseBatchList
@@ -360,6 +362,7 @@ const IncomeExpenseDesktopPage = () => {
             onEdit={handleViewBatch}
             pagination={pagination}
             totalCount={batchTotalCount}
+            khongKhop={khongKhop}
           />
         )}
         </QueryRegion>

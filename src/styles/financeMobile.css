@@ -38,16 +38,20 @@
 /* ===== Thu chi — thẻ phiếu (voucher card) ===== */
 .cm-app .vch { background: var(--surface); border: 1px solid var(--line); border-left-width: 3px; border-radius: var(--r); padding: 12px 13px; box-shadow: var(--sh-1); cursor: pointer; transition: transform .12s; }
 .cm-app .vch:active { transform: scale(.99); }
-.cm-app .vch-l1 { display: flex; align-items: center; gap: 8px; }
+/* Mã và các nhãn được xuống dòng trong phần còn lại; số tiền giữ nguyên chỗ, nhiều nhãn mấy cũng không đẩy ra khỏi thẻ. */
+.cm-app .vch-l1 { display: flex; align-items: flex-start; gap: 8px; }
+.cm-app .vch-tags { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 5px 8px; }
 .cm-app .vch-chip { font-size: 11px; font-weight: 700; padding: 2px 9px; border-radius: 999px; white-space: nowrap; }
 .cm-app .vch-tag { font-size: 10.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
-.cm-app .vch-amt { font-family: var(--mono); font-weight: 700; font-size: 15px; letter-spacing: -.3px; white-space: nowrap; }
+.cm-app .vch-amt { flex-shrink: 0; font-family: var(--mono); font-weight: 700; font-size: 15px; letter-spacing: -.3px; white-space: nowrap; }
 .cm-app .vch-amt small { font-size: 10px; font-weight: 700; }
-.cm-app .vch-name { font-size: 13px; font-weight: 600; color: var(--ink-2); margin-top: 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cm-app .vch-name { font-size: 13px; font-weight: 600; color: var(--ink-2); margin-top: 8px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; overflow-wrap: anywhere; }
 .cm-app .vch-name b { font-weight: 700; color: var(--ink); }
 .cm-app .vch-payer { color: var(--ink-3); font-weight: 500; }
-.cm-app .vch-meta { font-size: 11.5px; font-weight: 500; color: var(--ink-faint); margin-top: 4px; font-family: var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cm-app .vch-qr { margin-left: auto; flex-shrink: 0; width: 28px; height: 28px; border-radius: 9px; border: 1px solid #bfe6cd; background: #e6f5ec; color: #1f9d57; display: grid; place-items: center; cursor: pointer; transition: transform .12s; }
+/* Dòng cuối của thẻ cao bằng nút, nên ngày, sổ, toà được hai dòng chữ. */
+.cm-app .vch-l3 { display: flex; align-items: center; gap: 8px; margin-top: 4px; }
+.cm-app .vch-meta { flex: 1; min-width: 0; font-size: 11.5px; font-weight: 500; color: var(--ink-faint); font-family: var(--mono); line-height: 1.4; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.cm-app .vch-qr { margin-left: auto; flex-shrink: 0; width: 44px; height: 44px; border-radius: 12px; border: 1px solid #bfe6cd; background: #e6f5ec; color: #1f9d57; display: grid; place-items: center; cursor: pointer; transition: transform .12s; }
 .cm-app .vch-qr:active { transform: scale(.9); }
 .cm-app .vch-qr.vch-pay { border-color: #bfd3fb; background: #e8effe; color: #2563eb; }
 

@@ -47,7 +47,9 @@ import {
   ChevronRight,
   CornerDownRight,
 } from 'lucide-react';
-import { suyTrangThai } from '@/lib/thuChi/hopDong';
+import type { ChuTrong } from '@/lib/thuChi/boLoc';
+import { trangThaiPhieu } from '@/lib/thuChi/hopDong';
+import { nguoiNhanPhieu, nguoiTaoPhieu } from '@/lib/thuChi/tenNguoi';
 import { chonChiDuoc } from '@/lib/thuChi/nutPhieu';
 import { voucherActionAvailability } from '@/lib/voucherActionRules';
 import { laPhieuNoiBo } from '@/lib/voucherSources';
@@ -73,6 +75,8 @@ interface IncomeExpenseListProps {
   selection: VoucherSelection;
   pagination: PaginationState;
   totalCount: number;
+  /** Đang tìm hoặc đang lọc: danh sách trống thì nói câu này thay cho «chưa có phiếu». */
+  khongKhop?: ChuTrong | null;
 }
 
 const formatVND = (amount: number): string => {
@@ -170,6 +174,7 @@ const IncomeExpenseList = ({
   selection,
   pagination,
   totalCount,
+  khongKhop,
 }: IncomeExpenseListProps) => {
   const paginationInfo = useMemo(
     () => calculatePaginationInfo(pagination.page, pagination.pageSize, totalCount),
@@ -237,8 +242,8 @@ const IncomeExpenseList = ({
     return (
       <EmptyState
         icon={Receipt}
-        title="Chưa có phiếu thu/chi nào"
-        description="Hãy thêm phiếu đầu tiên để bắt đầu quản lý thu chi"
+        title={khongKhop?.tieuDe ?? 'Chưa có phiếu thu/chi nào'}
+        description={khongKhop?.moTa ?? 'Hãy thêm phiếu đầu tiên để bắt đầu quản lý thu chi'}
       />
     );
   }
@@ -272,7 +277,7 @@ const IncomeExpenseList = ({
             const isVerified = !!voucher.verified_at;
             const nut = actions.nut?.[voucher.id];
             const can = voucherActionAvailability(voucher, viewer);
-            const state = suyTrangThai(voucher);
+            const state = trangThaiPhieu(voucher, nut);
             const isInternal = laPhieuNoiBo(voucher);
 
             const rowClass = [
@@ -435,7 +440,7 @@ const IncomeExpenseList = ({
                   </div>
                 </TableCell>
 
-                {/* Tên + Badge trạng thái */}
+                {/* Tên một dòng riêng, các nhãn xuống dòng dưới: phiếu nhiều nhãn không ép mất tên. */}
                 <TableCell className="max-w-[260px]">
                   <div className="flex items-center gap-2 min-w-0">
                     {/* Dòng con: mũi tên lùi vào cho thấy nó thuộc dòng trên */}
@@ -450,13 +455,15 @@ const IncomeExpenseList = ({
                       return (
                         <span
                           className={`truncate ${isCancelled ? 'line-through' : ''}`}
-                          title={shown !== voucher.name ? `${shown} (${voucher.name})` : undefined}
+                          title={shown !== voucher.name ? `${shown} (${voucher.name})` : shown}
                           data-testid="voucher-display-name"
                         >
                           {shown}
                         </span>
                       );
                     })()}
+                  </div>
+                  <div className={`mt-1 flex flex-wrap items-center gap-1 ${nested ? 'pl-8' : ''}`} data-testid="voucher-badges">
                     {/* Nhãn cho chính phiếu đối ứng khi mở ra xem */}
                     {nested && (
                       <Badge
@@ -494,7 +501,7 @@ const IncomeExpenseList = ({
                         {reversalCount > 1 ? ` (${reversalCount})` : ''}
                       </button>
                     )}
-                    <VoucherStatusBadge state={state} className="shrink-0" />
+                    <VoucherStatusBadge state={state} phieu={voucher} className="shrink-0" />
                     <VoucherWarningMark canhBao={nut?.warnings} />
                     {/* Đợt 1 sửa phiếu: dấu cho biết phiếu đã bị sửa */}
                     <RevisionCountBadges
@@ -526,7 +533,7 @@ const IncomeExpenseList = ({
                 </TableCell>
 
                 {/* Số tiền (có dấu + màu) */}
-                <TableCell className="text-right">
+                <TableCell className="whitespace-nowrap text-right">
                   {/* B4: bút toán nội bộ hiển thị trung tính (không +/- xanh đỏ) */}
                   {isInternal && !isCancelled ? (
                     <span className="text-slate-500 font-medium">
@@ -582,10 +589,10 @@ const IncomeExpenseList = ({
                 </TableCell>
 
                 {/* Người nhận/trả */}
-                <TableCell>{voucher.payer_name || '—'}</TableCell>
+                <TableCell>{nguoiNhanPhieu(voucher) ?? '—'}</TableCell>
 
                 {/* Người tạo */}
-                <TableCell>{voucher.creator_name || '—'}</TableCell>
+                <TableCell>{nguoiTaoPhieu(voucher) ?? '—'}</TableCell>
 
                 {/* Tài khoản */}
                 <TableCell>{voucher.account_name || '—'}</TableCell>
