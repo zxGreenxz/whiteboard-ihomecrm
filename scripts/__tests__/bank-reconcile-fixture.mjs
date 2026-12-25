@@ -26,8 +26,8 @@ export function rpc(name, input, q = null, org = CTY, cursor = null, size = 100)
   return [`SELECT public.bank_rec_${name}_v1(${params.map((_,i) => '$'+(i+1)).join(',')}) AS r`, params];
 }
 
-export async function setup() {
-  const n = await moHoSo({ goc: roots });
+export async function setup(extraRoots = []) {
+  const n = await moHoSo({ goc: [...roots, ...extraRoots] });
   const sql = (s, p) => n.pool.query(s, p);
   async function call(name, input, q = null, who = CHU, org = CTY, cursor = null, size = 100) {
     const r = await n.bam(who, rpc(name, input, q, org, cursor, size));

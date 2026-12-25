@@ -130,7 +130,7 @@ interface Money {
 type Region = readonly [number, number];
 
 /** Chữ thường + bỏ dấu, giữ nguyên độ dài từng ký tự để chỉ số khớp với bản NFC. */
-function fold(text: string): string {
+export function fold(text: string): string {
   let out = '';
   for (const ch of text.normalize('NFC')) {
     const cp = ch.codePointAt(0);
@@ -165,6 +165,55 @@ function bankByDomain(from: string): string | null {
   if (!domain) return null;
   for (const [name, , domains] of BANKS) if (domains.some((d) => domain === d || domain.endsWith(`.${d}`))) return name;
   return null;
+}
+
+// Đối soát chỉ tin nguồn đã nhận diện theo kênh. Không suy từ tiêu đề/tên hiển thị.
+export function bankSender(channel: string, sender: string): string | null {
+  for (const [name, aliases, domains, packages] of BANKS) {
+    if (channel === 'sms' && aliases.includes(sender)) return name;
+    if (channel === 'app' && packages.some(p => sender === p || sender.startsWith(p + '.'))) return name;
+    if (channel === 'email' && domains.some(d => sender === d || sender.endsWith('.' + d))) return name;
+  }
+  return null;
+}
+
+// Chỉ dùng trong bộ chuẩn hóa phía máy chủ, không đưa vào BankSummary.
+export function reconciliationFields(text: string) {
+  const t = clip(text.normalize('NFC'));
+  const f = fold(t);
+  const regions: Region[] = [];
+  labelledDescription(t, f, otpCodes(f), regions);
+  const plain = regions.reduce((s,[a,b]) => s.slice(0,a) + ' '.repeat(b-a) + s.slice(b), f);
+  let senderAccount = false;
+  const accounts = [...plain.matchAll(ACCOUNT_AT)].flatMap(m => {
+    const start = m.index + m[0].length;
+    if (/\b(?:tu|gui tu|nguoi gui|nguoi chuyen|from)\s*:?\s*$/.test(plain.slice(0,m.index))
+      || /^\s+(?:gui|chuyen|nguon|doi ung)\b/.test(plain.slice(start))) {
+      senderAccount = true;
+      return [];
+    }
+    const token = ACCOUNT_TOKEN.exec(plain.slice(start, start + 40))?.[1];
+    return token ? [token.replaceAll('.', '')] : [];
+  });
+  const amounts = scanMoney(plain);
+  const transfers = amounts.filter(m => !m.balance);
+  const after = amounts.filter(m => m.balance &&
+    /\b(?:sd|so du) sau (?:gd|giao dich)\s*[:=]?\s*$/.test(plain.slice(Math.max(0,m.start-50),m.start)));
+  const time = [DATE_TIME.exec(plain),TIME_DATE.exec(plain),ISO_DATE_TIME.exec(plain)]
+    .filter(m => m !== null).sort((a,b) => a.index-b.index)[0];
+  let bankAt = timestamp(plain);
+  const offset = time && /^([zZ]|[+-]\d\d:\d\d)/.exec(plain.slice(time.index + time[0].length));
+  if (offset && bankAt) {
+    const millis = Date.parse(bankAt.slice(0,19) + offset[0].toUpperCase());
+    bankAt = Number.isFinite(millis) ? new Date(millis + 7 * 3600000).toISOString().slice(0,19) + '+07:00' : null;
+  }
+  return {
+    plain, accounts, bankAt, seconds: time && /[:h]\d\d:\d\d/.test(time[0]),
+    credit: transfers.length === 1 && direction(plain, transfers[0]) === 'in' && !STRONG_OUT.test(plain)
+      && !senderAccount && (!time || !!bankAt) ? transfers[0].value : null,
+    blocked: OTP_RE.test(f) || PROMO_RE.test(plain),
+    balance: after.length === 1 ? after[0].value * (after[0].sign === '-' ? -1 : 1) : null,
+  };
 }
 
 function parseNumber(raw: string): { value: number; grouped: boolean } | null {

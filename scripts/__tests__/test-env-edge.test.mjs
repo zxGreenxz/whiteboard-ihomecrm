@@ -76,6 +76,21 @@ describe('test-env edge: secret cấm trên TEST', () => {
     expect(thuTu.some(call=>call.startsWith('POST '))).toBe(false);
   });
 
+  it('Gói nhận tin kiểm vé trong hàm, không nạp khóa khác, chặn lệch JWT', async () => {
+    const slug='bank-reconcile-worker';
+    const {phuThuoc,deploy}=gia({truoc:['SUPABASE_URL']});
+    phuThuoc.docKhoa=()=>{throw new Error('Không cần khóa khác');};
+    await expect(main(argv(slug),phuThuoc)).resolves.toBe(0);
+    expect(JSON.parse(deploy[0].init.body.get('metadata')).verify_jwt).toBe(false);
+    const names=deploy[0].init.body.getAll('file').map(f=>f.name);
+    expect(names).toEqual(expect.arrayContaining(['supabase/functions/_shared/bank-events.ts',
+      'supabase/functions/_shared/bank-events-parse.ts','supabase/functions/bank-reconcile-worker/normalize.ts']));
+    expect(names.some(name=>name.includes('.test.'))).toBe(false);
+    const drift=gia({functions:[{slug,verify_jwt:true}]});
+    await expect(main(argv(slug),drift.phuThuoc)).rejects.toThrow(/verify_jwt=false/);
+    expect(drift.deploy).toHaveLength(0);
+  });
+
   it('meter worker rejects gateway JWT enforcement drift before deploy and rejects wrong readback', async () => {
     const drift = gia({ functions:[{slug:'meter-capture-worker',verify_jwt:true}] });
     await expect(main(argv('meter-capture-worker'),drift.phuThuoc)).rejects.toThrow(/verify_jwt=false/);

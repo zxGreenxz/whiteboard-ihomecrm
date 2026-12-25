@@ -527,6 +527,7 @@
       "id": "bank-event-edge",
       "sourcePaths": [
         "supabase/functions/bank-event-ingest/**",
+        "supabase/functions/bank-reconcile-worker/**",
         "supabase/functions/bank-event-admin/**",
         "supabase/functions/_shared/bank-events*",
         "src/lib/bank-events/gmailScript.ts"
@@ -534,6 +535,7 @@
       "suiteId": "edge-deno-bank-events",
       "testPatterns": [
         "supabase/functions/bank-event-ingest/*.test.ts",
+        "supabase/functions/bank-reconcile-worker/*.test.ts",
         "supabase/functions/bank-event-admin/*.test.ts"
       ]
     },
@@ -2651,11 +2653,12 @@
       "ciExecutor": "gate-registry",
       "runner": "deno",
       "ciJob": "quality-gates",
-      "command": "deno test --config supabase/functions/bank-event-ingest/deno.json supabase/functions/bank-event-ingest/index.test.ts supabase/functions/bank-event-ingest/gmail-script.test.ts supabase/functions/bank-event-admin/index.test.ts supabase/functions/bank-event-admin/parse.test.ts --allow-env",
+      "command": "deno test --config supabase/functions/bank-event-ingest/deno.json supabase/functions/bank-event-ingest/index.test.ts supabase/functions/bank-event-ingest/gmail-script.test.ts supabase/functions/bank-event-admin/index.test.ts supabase/functions/bank-event-admin/parse.test.ts supabase/functions/bank-reconcile-worker/index.test.ts --allow-env",
       "runtime": "deno 2.9.4",
       "risk": "authorization",
       "includes": [
         "supabase/functions/bank-event-ingest/*.test.ts",
+        "supabase/functions/bank-reconcile-worker/*.test.ts",
         "supabase/functions/bank-event-admin/*.test.ts"
       ],
       "ciJobs": [
