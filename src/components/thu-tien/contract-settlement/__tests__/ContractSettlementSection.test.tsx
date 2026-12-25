@@ -126,7 +126,7 @@ const dong = (p: Partial<SettlementRow> = {}): SettlementRow => {
     customerName: 'Khách A', recipientName: 'Người nhận', amount: 1_000_000,
     notes: null, systemSource: 'termination.refund.v1', commissionKind: null,
     basis: { kind: 'not-applicable' },
-    status: 'pending', approvalStatus: 'UNAPPROVED', postingStatus: 'UNPOSTED',
+    status: 'unpaid', approvalStatus: 'UNAPPROVED', postingStatus: 'UNPOSTED',
     postingMode: null, bankAccount: '0123', bankName: 'VCB',
     attachments: [], hasAttachment: false,
     eventDate: '2026-09-05', origin: 'contract', eventLabel: 'Thanh lý',
@@ -171,7 +171,7 @@ const dongKetQua = () => document.querySelector('.cs-resline')?.textContent ?? '
 const chanTrang = () => document.querySelector('.cs-foot')?.textContent ?? '';
 /**
  * Trạng thái ĐANG LỌC đọc từ dòng kết quả, không từ ô select — ô đó chỉ tồn tại
- * khi mở vùng bộ lọc nâng cao, mà thẻ số và checkbox gộp đổi trạng thái được cả
+ * khi mở vùng bộ lọc nâng cao, mà thẻ số đổi trạng thái được cả
  * khi vùng đó đang đóng. Dòng kết quả là thứ người dùng thật sự nhìn.
  */
 const nhanTrangThai = () => (dongKetQua().split(' · ')[1] ?? '');
@@ -295,7 +295,7 @@ describe('đường tải theo nhu cầu', () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     H.modalError = true;
     ve([dong()]);
-    fireEvent.click(screen.getByRole('button', { name: 'Duyệt và Chi' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Xem và chi' }));
     await waitFor(() => expect(screen.getByText('Không tải được hồ sơ phiếu')).toBeTruthy());
     fireEvent.click(screen.getByRole('button', { name: 'Đóng' }));
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -365,13 +365,13 @@ describe('Tất Cả + Đã chi', () => {
     fireEvent.change(oKy(), { target: { value: 'all' } });
 
     expect(dongBang()).toHaveLength(2);
-    // Soi trong BẢNG: thẻ "Không ghi quỹ" vẫn có quyền hiện số của nó.
+    // Soi trong BẢNG: thẻ "Ghi nhận nội bộ" vẫn có quyền hiện số của nó.
     const bang = dongBang().map((d) => d.textContent ?? '').join(' ');
     expect(bang).not.toContain('9.515.634');
     expect(dongKetQua()).toContain('2 khoản');
   });
 
-  it('Không ghi quỹ là bộ lọc riêng, có tập dòng riêng', () => {
+  it('Ghi nhận nội bộ là bộ lọc riêng, có tập dòng riêng', () => {
     ve(tap());
     moBoLoc();
     fireEvent.change(oTrangThai(), { target: { value: 'noncash' } });
@@ -381,13 +381,13 @@ describe('Tất Cả + Đã chi', () => {
     expect(screen.getByText(fmtMoney(9_515_634))).toBeTruthy();
   });
 
-  it('thẻ Đã chi và thẻ Không ghi quỹ là HAI thẻ, số không lẫn nhau', () => {
+  it('thẻ Đã chi và thẻ Ghi nhận nội bộ là HAI thẻ, số không lẫn nhau', () => {
     ve(tap());
     fireEvent.change(oKy(), { target: { value: 'all' } });
     expect(the('Đã chi')?.textContent).toContain('2 phiếu');
     expect(the('Đã chi')?.textContent).toContain(fmtMoney(7_000_000));
-    expect(the('Không ghi quỹ')?.textContent).toContain('1 phiếu');
-    expect(the('Không ghi quỹ')?.textContent).toContain(fmtMoney(9_515_634));
+    expect(the('Ghi nhận nội bộ')?.textContent).toContain('1 phiếu');
+    expect(the('Ghi nhận nội bộ')?.textContent).toContain(fmtMoney(9_515_634));
   });
 });
 
@@ -397,8 +397,8 @@ describe('Tất Cả + Đã chi', () => {
 
 describe('ba phạm vi kỳ', () => {
   const tap = () => [
-    dong({ amount: 1_000_000, eventDate: '2026-09-05' }),            // kỳ này, chờ duyệt
-    dong({ amount: 2_000_000, eventDate: '2026-08-15' }),            // tồn cũ, chờ duyệt
+    dong({ amount: 1_000_000, eventDate: '2026-09-05' }),            // kỳ này, chưa chi
+    dong({ amount: 2_000_000, eventDate: '2026-08-15' }),            // tồn cũ, chưa chi
     daChi({ amount: 3_000_000, eventDate: '2026-08-20', postedOn: '2026-09-03' }),
     daChi({ amount: 4_000_000, eventDate: '2026-05-01', postedOn: '2026-05-02' }),
   ];
@@ -413,8 +413,8 @@ describe('ba phạm vi kỳ', () => {
 
   it('Kỳ hiện tại: việc chưa xong theo ngày phiếu, đã chi theo ngày ghi sổ', () => {
     ve(tap());
-    // 1 phiếu chờ duyệt của kỳ + 1 phiếu chi trong kỳ (lập từ tháng 8).
-    expect(dongBang()).toHaveLength(1);           // Cần xử lý là mặc định
+    // 1 phiếu chưa chi của kỳ + 1 phiếu chi trong kỳ (lập từ tháng 8).
+    expect(dongBang()).toHaveLength(1);           // Chưa chi là mặc định
     fireEvent.change(oKy(), { target: { value: 'current' } });
     moBoLoc();
     fireEvent.change(oTrangThai(), { target: { value: 'all' } });
@@ -481,8 +481,8 @@ describe('chuyển Tồn Cũ sang trạng thái lịch sử', () => {
     expect(dongBang()).toHaveLength(1);
   });
 
-  it('cùng luật đó cho Không ghi quỹ và Hoàn tác', () => {
-    for (const v of ['noncash', 'reversed', 'cancelled', 'unknown']) {
+  it('cùng luật đó cho mọi trạng thái đã xong', () => {
+    for (const v of ['noncash', 'cancelled', 'unknown']) {
       const { unmount } = ve(tap());
       fireEvent.change(oKy(), { target: { value: 'prior' } });
       moBoLoc();
@@ -493,7 +493,7 @@ describe('chuyển Tồn Cũ sang trạng thái lịch sử', () => {
     }
   });
 
-  it('Tồn Cũ + Tất cả trạng thái thì về Cần xử lý, giữ phạm vi', () => {
+  it('Tồn Cũ + Tất cả trạng thái thì về Chưa chi, giữ phạm vi', () => {
     ve(tap());
     moBoLoc();
     fireEvent.change(oTrangThai(), { target: { value: 'all' } });
@@ -508,19 +508,19 @@ describe('chuyển Tồn Cũ sang trạng thái lịch sử', () => {
 // ═══════════════════════════════════════════════════════════════════════════
 
 describe('thẻ lịch sử khi đang ở Tồn Cũ', () => {
-  it('Đã chi và Không ghi quỹ nói "Không áp dụng cho tồn cũ", không nói 0đ', () => {
+  it('Đã chi và Ghi nhận nội bộ nói "Không áp dụng cho tồn cũ", không nói 0đ', () => {
     ve([dong({ amount: 2_000_000, eventDate: '2026-08-15' })]);
     fireEvent.change(oKy(), { target: { value: 'prior' } });
 
     expect(the('Đã chi')?.textContent).toContain('Không áp dụng cho tồn cũ');
     expect(the('Đã chi')?.textContent).not.toContain('0 đ');
-    expect(the('Không ghi quỹ')?.textContent).toContain('Không áp dụng cho tồn cũ');
+    expect(the('Ghi nhận nội bộ')?.textContent).toContain('Không áp dụng cho tồn cũ');
   });
 
   it('thẻ việc chưa xong vẫn có số thật trên Tồn Cũ', () => {
     ve([dong({ amount: 2_000_000, eventDate: '2026-08-15' })]);
     fireEvent.change(oKy(), { target: { value: 'prior' } });
-    expect(the('Chờ Duyệt và Chi')?.textContent).toContain(fmtMoney(2_000_000));
+    expect(the('Chưa chi')?.textContent).toContain(fmtMoney(2_000_000));
   });
 });
 
@@ -556,8 +556,8 @@ describe('phiếu đã chi mà thiếu ngày ghi sổ', () => {
     const daChiRow = dongBang().find((d) => d.textContent?.includes('Ngày chi chưa xác minh'));
     expect(daChiRow, 'phải có dòng ngày chi chưa xác minh').toBeTruthy();
     expect(within(daChiRow!).getByText('Đã chi')).toBeTruthy();
-    // KHÔNG bị hạ xuống chờ chi và KHÔNG mời chi lại.
-    expect(within(daChiRow!).queryByText('Chi tiền')).toBeNull();
+    // KHÔNG bị hạ xuống Chưa chi và KHÔNG mời chi lại.
+    expect(within(daChiRow!).queryByText('Xem và chi')).toBeNull();
     expect(within(daChiRow!).getByText('Xem phiếu')).toBeTruthy();
   });
 
@@ -603,7 +603,8 @@ describe('một tập nền chung cho thẻ / chip / bảng / chân trang', () =
     ve(tap());
     fireEvent.click(the('Đã chi')!);
     expect(the('Cần rà soát')?.textContent).toContain('1');
-    expect(the('Chờ Duyệt và Chi')?.textContent).toContain(fmtMoney(1_000_000));
+    // Gồm cả phiếu cần rà soát: cùng con số với mục Chưa chi của trang Thu chi.
+    expect(the('Chưa chi')?.textContent).toContain(`2 phiếu · ${fmtMoney(3_000_000)}`);
   });
 
   it('chip loại TÔN TRỌNG trạng thái đang chọn', () => {
@@ -622,7 +623,7 @@ describe('một tập nền chung cho thẻ / chip / bảng / chân trang', () =
     fireEvent.change(oTrangThai(), { target: { value: 'all' } });
     fireEvent.change(screen.getByPlaceholderText(/Tìm phòng/), { target: { value: 'PC3' } });
     expect(dongBang()).toHaveLength(1);
-    expect(the('Chờ Duyệt và Chi')?.textContent).toContain('0 chờ duyệt');
+    expect(the('Chưa chi')?.textContent).toContain('0 phiếu');
   });
 });
 
@@ -704,7 +705,7 @@ describe('đổi kỳ chung và bỏ lọc', () => {
     expect(screen.getByText(fmtMoney(2_000_000))).toBeTruthy();
   });
 
-  it('Bỏ bộ lọc đưa về Kỳ hiện tại và Cần xử lý', () => {
+  it('Bỏ bộ lọc đưa về Kỳ hiện tại và Chưa chi', () => {
     ve(tap());
     moBoLoc();
     fireEvent.change(oTrangThai(), { target: { value: 'paid' } });
@@ -716,37 +717,28 @@ describe('đổi kỳ chung và bỏ lọc', () => {
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 9. Phiếu hoàn tác: có trạng thái riêng, KHÔNG mời chi lại
+// 9. Phiếu đã hoàn tác lần chi: về lại Chưa chi, chi lại được
 // ═══════════════════════════════════════════════════════════════════════════
 
-describe('phiếu hoàn tác', () => {
-  const tap = () => [dong({
-    status: 'reversed', approvalStatus: 'APPROVED', postingStatus: 'REVERSED',
-    amount: 700_000, eventDate: '2026-09-09',
-  })];
-
-  it('không nằm trong Cần xử lý và không có nút Chi tiền', () => {
-    ve(tap());
-    expect(dongBang()).toHaveLength(0);
-    moBoLoc();
-    fireEvent.change(oTrangThai(), { target: { value: 'reversed' } });
-    expect(dongBang()).toHaveLength(1);
-    const r = dongBang()[0];
-    expect(within(r).getByText('Đã hoàn tác')).toBeTruthy();
-    expect(within(r).queryByText('Chi tiền')).toBeNull();
-    expect(within(r).getByText('Xem phiếu')).toBeTruthy();
+describe('phiếu đã hoàn tác lần chi', () => {
+  const hoanTac = (eventDate: string) => dong({
+    status: 'unpaid', approvalStatus: 'APPROVED', postingStatus: 'REVERSED', amount: 700_000, eventDate,
   });
 
-  it('không bị gắn nhãn tồn kỳ trước như việc còn phải làm', () => {
-    ve([dong({
-      status: 'reversed', approvalStatus: 'APPROVED', postingStatus: 'REVERSED',
-      amount: 700_000, eventDate: '2026-07-09',
-    })]);
-    moBoLoc();
-    fireEvent.change(oTrangThai(), { target: { value: 'reversed' } });
-    fireEvent.change(oKy(), { target: { value: 'all' } });
-    expect(screen.queryByText('Tồn kỳ trước')).toBeNull();
-    expect(document.querySelector('.cs-tag-ton')).toBeNull();
+  it('nằm trong Chưa chi, nói rõ đã hoàn tác và mời chi lại', () => {
+    ve([hoanTac('2026-09-09')]);
+    expect(dongBang()).toHaveLength(1);
+    const r = within(dongBang()[0]);
+    expect(r.getByText('Chưa chi')).toBeTruthy();
+    expect(r.getByText('Đã hoàn tác lần chi trước')).toBeTruthy();
+    expect(r.getByText('Xem và chi')).toBeTruthy();
+  });
+
+  it('của kỳ trước thì là việc tồn như mọi phiếu chưa chi', () => {
+    ve([hoanTac('2026-07-09')]);
+    expect(dongBang()).toHaveLength(0);
+    fireEvent.change(oKy(), { target: { value: 'prior' } });
+    expect(dongBang()).toHaveLength(1);
   });
 });
 
@@ -885,7 +877,7 @@ describe('postingRead điều khiển lời giải thích', () => {
 // ═══════════════════════════════════════════════════════════════════════════
 // 13. Banner "chưa xác định kỳ" phải đếm TRONG trạng thái đang lọc
 //
-// Nếu không, màn hình mặc định của chủ công ty (Cần xử lý · Kỳ hiện tại) sẽ
+// Nếu không, màn hình mặc định của chủ công ty (Chưa chi · Kỳ hiện tại) sẽ
 // treo suốt ngày câu "Có 1139 khoản chưa xác định kỳ" — đúng sự thật nhưng nói
 // về một tập không hề nằm trong bộ lọc đang xem.
 // ═══════════════════════════════════════════════════════════════════════════
@@ -896,7 +888,7 @@ describe('banner chưa xác định kỳ', () => {
     dong({ amount: 1_000_000, eventDate: '2026-09-05' }),
   ];
 
-  it('KHÔNG hiện ở màn mặc định Cần xử lý vì phiếu đó là Đã chi', () => {
+  it('KHÔNG hiện ở màn mặc định Chưa chi vì phiếu đó là Đã chi', () => {
     ve(tap(), { postingRead: 'partial' });
     expect(document.body.textContent).not.toContain('chưa xác định kỳ');
   });
@@ -922,68 +914,29 @@ describe('banner chưa xác định kỳ', () => {
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
-// 14. Gộp Chờ duyệt–Chi: LỐI THỨ BA vào normalizer
-//
-// Hai lối kia (dropdown, thẻ số) đã có bài. Lối này thì chưa, mà nó cũng ghi
-// thẳng vào `{scope, status}`. Ở Tồn Cũ + pendpay, bỏ tick ra `{prior, open}` —
-// đúng, nhưng chỉ vì `LOC_VIEC_CHUA_XONG` tình cờ có 'open'. Đổi một dòng trong
-// `normalisePeriodFilter` là rơi thẳng vào bẫy "prior nấp sau trạng thái lịch
-// sử ⇒ bảng rỗng" mà cả nhiệm vụ này sinh ra để diệt.
+// 14. Phiếu đã duyệt kiểu cũ và phiếu chưa duyệt là MỘT nhóm Chưa chi
 // ═══════════════════════════════════════════════════════════════════════════
 
-describe('bật/tắt gộp Chờ duyệt và Chi', () => {
-  const oGop = () => screen.getByLabelText('Gộp Chờ duyệt và Chi') as HTMLInputElement;
+describe('Chưa chi là một nhóm', () => {
   const tap = () => [
     dong({ amount: 1_000_000, eventDate: '2026-09-05' }),
-    dong({ status: 'approved', approvalStatus: 'APPROVED', postingStatus: 'UNPOSTED',
-      amount: 2_000_000, eventDate: '2026-09-06' }),
+    dong({ approvalStatus: 'APPROVED', amount: 2_000_000, eventDate: '2026-09-06' }),
     dong({ amount: 3_000_000, eventDate: '2026-08-15' }),
     daChi({ amount: 4_000_000, eventDate: '2026-09-01', postedOn: '2026-09-03' }),
   ];
 
-  it('bật: một thẻ gộp; tắt: hai thẻ rời, số cộng lại bằng thẻ gộp', () => {
+  it('một thẻ, một nhãn, không còn chữ duyệt', () => {
     ve(tap());
-    expect(the('Chờ Duyệt và Chi')?.textContent).toContain(fmtMoney(3_000_000));
-    fireEvent.click(oGop());
-    expect(the('Chờ Duyệt và Chi')).toBeUndefined();
-    expect(the('Chờ duyệt')?.textContent).toContain(fmtMoney(1_000_000));
-    expect(the('Chờ chi')?.textContent).toContain(fmtMoney(2_000_000));
+    expect(the('Chưa chi')?.textContent).toContain(`2 phiếu · ${fmtMoney(3_000_000)}`);
+    expect(dongBang().map((d) => within(d).getByText('Chưa chi'))).toHaveLength(2);
+    expect(document.body.textContent).not.toMatch(/[Dd]uyệt/);
   });
 
-  it('tắt gộp khi ĐANG lọc theo thẻ gộp: về Cần xử lý, GIỮ phạm vi hiện tại', () => {
-    ve(tap());
-    fireEvent.click(the('Chờ Duyệt và Chi')!);
-    expect(nhanTrangThai()).toBe('Chờ duyệt và chi');
-    fireEvent.click(oGop());
-    expect(nhanTrangThai()).toBe('Cần xử lý');
-    expect(oKy().value).toBe('current');
-    expect(dongBang()).toHaveLength(2);
-  });
-
-  // Ô THỨ TƯ của ma trận (gộp × phạm vi) — chỗ dễ vỡ nhất.
-  it('ở Tồn Cũ, tắt gộp KHÔNG được để lại phạm vi nấp sau trạng thái lịch sử', () => {
+  it('bấm thẻ ở Tồn Cũ thì giữ phạm vi', () => {
     ve(tap());
     fireEvent.change(oKy(), { target: { value: 'prior' } });
-    fireEvent.click(the('Chờ Duyệt và Chi')!);
-    expect(oKy().value).toBe('prior');
-    expect(dongBang()).toHaveLength(1);           // đúng một phiếu tồn tháng 8
-
-    fireEvent.click(oGop());
-    // Tổ hợp còn lại PHẢI hợp lệ: trạng thái mới vẫn phải cho phép phạm vi đang giữ.
-    expect(nhanTrangThai()).toBe('Cần xử lý');
-    expect(oKy().value).toBe('prior');
-    expect(optionKy()).toContain('prior');
-    expect(dongBang()).toHaveLength(1);           // và bảng KHÔNG rỗng
-  });
-
-  it('bật lại gộp ở Tồn Cũ cũng không sinh tổ hợp chết', () => {
-    ve(tap());
-    fireEvent.change(oKy(), { target: { value: 'prior' } });
-    fireEvent.click(oGop());                       // tắt
-    fireEvent.click(the('Chờ duyệt')!);
-    expect(nhanTrangThai()).toBe('Chờ duyệt');
-    fireEvent.click(oGop());                       // bật lại
-    expect(nhanTrangThai()).toBe('Cần xử lý');
+    fireEvent.click(the('Chưa chi')!);
+    expect(nhanTrangThai()).toBe('Chưa chi');
     expect(oKy().value).toBe('prior');
     expect(dongBang()).toHaveLength(1);
   });
@@ -1010,7 +963,7 @@ describe('tòa, nguồn và vướng mắc cắt cùng một tập nền', () =>
     fireEvent.change(screen.getByLabelText('Tòa'), { target: { value: TOA_B } });
 
     expect(dongBang()).toHaveLength(1);
-    expect(the('Chờ Duyệt và Chi')?.textContent).toContain(fmtMoney(2_000_000));
+    expect(the('Chưa chi')?.textContent).toContain(fmtMoney(2_000_000));
     expect(the('Cần rà soát')?.textContent).toContain('0');
     expect(chanTrang()).toContain(fmtMoney(2_000_000));
     const chipTatCa = document.querySelector('.cs-chip')?.textContent ?? '';
@@ -1023,7 +976,7 @@ describe('tòa, nguồn và vướng mắc cắt cùng một tập nền', () =>
     fireEvent.change(screen.getByLabelText('Nguồn'), { target: { value: 'reservation' } });
 
     expect(dongBang()).toHaveLength(1);
-    expect(the('Chờ Duyệt và Chi')?.textContent).toContain(fmtMoney(4_000_000));
+    expect(the('Chưa chi')?.textContent).toContain(fmtMoney(4_000_000));
     expect(chanTrang()).toContain(fmtMoney(4_000_000));
   });
 
@@ -1034,7 +987,7 @@ describe('tòa, nguồn và vướng mắc cắt cùng một tập nền', () =>
 
     expect(dongBang()).toHaveLength(1);
     expect(the('Cần rà soát')?.textContent).toContain('1');
-    expect(the('Chờ Duyệt và Chi')?.textContent).toContain('0 chờ duyệt');
+    expect(the('Chưa chi')?.textContent).toContain(`1 phiếu · ${fmtMoney(8_000_000)}`);
     expect(chanTrang()).toContain(fmtMoney(8_000_000));
   });
 

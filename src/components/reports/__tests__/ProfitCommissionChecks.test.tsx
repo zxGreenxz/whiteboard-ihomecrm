@@ -65,7 +65,7 @@ it('shows voucher date, declared profit period and verified payment period separ
   fireEvent.click(screen.getByRole('button', { name: 'Xem từng hợp đồng và kỳ phiếu' }));
   expect(screen.getByText('Kỳ phiếu: 10/2026 · Kỳ phân bổ khai trên phiếu: 11/2026')).toBeTruthy();
   expect(screen.getByText('Kỳ chi theo ghi sổ: 12/2026')).toBeTruthy();
-  expect(screen.getByText('Đã chi · đã ghi sổ')).toBeTruthy();
+  expect(screen.getByText('Đã chi')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: 'DEMO-PC' }));
   expect((await screen.findByRole('dialog')).textContent).toContain('Phiếu voucher');
 });

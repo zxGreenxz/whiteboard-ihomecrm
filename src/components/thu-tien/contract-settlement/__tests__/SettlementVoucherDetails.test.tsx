@@ -146,7 +146,7 @@ const dong = (over: Partial<SettlementRow> = {}): SettlementRow => ({
   buildingName: '32PVC', roomName: '401', customerName: 'Khách 401',
   recipientName: 'Khách 401', amount: 3_076_000,
   basis: { kind: 'not-found', reason: CAN_CU_HOAN_TRA_KHI_MO_PHIEU },
-  status: 'approved', approvalStatus: 'APPROVED', postingStatus: 'UNPOSTED',
+  status: 'unpaid', approvalStatus: 'APPROVED', postingStatus: 'UNPOSTED',
   postingMode: null, bankAccount: '0123456789', bankName: 'VCB',
   attachments: [], hasAttachment: false,
   eventDate: '2026-09-05', origin: 'contract', eventLabel: 'Thanh lý',
