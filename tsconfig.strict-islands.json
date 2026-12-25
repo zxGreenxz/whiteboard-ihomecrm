@@ -92,6 +92,7 @@
     "src/lib/__tests__/staffReportMetrics.test.ts",
     "src/lib/__tests__/gpsCheckin.test.ts",
     "src/hooks/staff-day/useStaffDay.ts",
+    "src/hooks/staff-day/useJourneyJobPhotos.ts",
     "src/hooks/staff-day/useStaffViewer.ts",
     "src/hooks/staff-day/useBuildingDuties.ts",
     "src/components/staff-day/BuildingDutiesPanel.tsx",

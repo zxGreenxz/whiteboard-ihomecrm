@@ -1,5 +1,5 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { credentials, trackConsoleErrors } from './auth';
+import { credentials, login, trackConsoleErrors } from './auth';
 
 const APP_URL = (process.env.FLEET_BASE_URL || 'https://chillhome.io.vn').replace(/\/$/, '');
 const RPC = (name: string) => `**/rest/v1/rpc/${name}*`;
@@ -335,6 +335,62 @@ test('Chủ mở thẳng việc của từng quản lý, qua Hành trình và tr
   }
   expect(selfRequests).toEqual([]);
   expect(consoleErrors).toEqual([]);
+});
+
+test('Chủ xem ảnh hoàn thành trong Hành trình, từ ô +2 tới ảnh thứ năm', async ({ page }) => {
+  const errors = trackConsoleErrors(page);
+  await login(page, 'testchu');
+  const id = '10000000-0000-4000-8000-00000000a555';
+  const at = '2026-11-20T10:07:00+07:00';
+  await page.route(RPC('staff_day_journey_v1'), route => fulfillJson(route, {
+    date: '2026-11-20', is_today: false, as_of: at, user: { id, name: 'Quản lý TEST' },
+    day: { status: 'ticked' },
+    events: [{ kind: 'job_done', at, job_id: id, title: 'Trang trí phòng', photo_count: 5,
+      counted: false, geofence_status: 'ok', distance_m: 2 }],
+  }));
+  const labels = ['Toàn phòng', 'Thiết bị', 'Trang trí', 'Bếp', 'Đồ đạc'];
+  await page.route(/\/rest\/v1\/jobs\?/, async route => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.get('id') !== `in.(${id})`) return route.continue();
+    // Kiểm tra cả phép join bằng JWT trên TEST. Chỉ thay dữ liệu trả về cho mã giả.
+    const response = await route.fetch();
+    expect(response.ok()).toBe(true);
+    const paths = labels.map((_, i) => `fixture/jobs/${id}/${i + 1}.jpg`);
+    const files = paths.map(p => `${url.origin}/storage/v1/object/public/job-attachments/${p}`);
+    await fulfillJson(route, [{ id, attachments: files, completion_attachments: files,
+      job_types: { steps: labels.map((label, i) => ({ key: String(i), label })) },
+      job_photos: paths.map((storage_path, i) => ({ storage_path, step_key: String(i), geofence_status: 'ok' })),
+    }]);
+  });
+  await page.route('**/storage/v1/object/sign/job-attachments', route => {
+    const { paths } = route.request().postDataJSON() as { paths: string[] };
+    return fulfillJson(route, paths.map(path => ({ path, signedURL: `/object/sign/job-attachments/${path}?token=fixture` })));
+  });
+  await page.route('**/object/sign/job-attachments/fixture/jobs/**', route => {
+    const n = new URL(route.request().url()).pathname.split('/').pop()?.split('.')[0];
+    return route.fulfill({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="90">
+      <rect width="120" height="90" fill="#dbeafe"/><text x="55" y="40" font-size="22">${n}</text></svg>` });
+  });
+  await page.goto(`${APP_URL}/my-day/nguoi/${id}/hanh-trinh?ngay=2026-11-20`);
+  const group = page.getByRole('group', { name: /Ảnh công việc/ });
+  await expect(group.getByRole('img')).toHaveCount(3);
+  await expect(group.getByRole('img', { name: 'Thiết bị' })).toHaveAttribute('src', /\/2\.jpg\?/);
+  await expect.poll(() => group.locator('img').evaluateAll(images => images.every(img => img.naturalWidth > 0))).toBe(true);
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await test.info().attach('Ảnh hoàn thành ' + width, { body: await group.locator('..').screenshot(), contentType: 'image/png' });
+  }
+  await group.getByText('+2').click();
+  const dialog = page.getByRole('dialog');
+  const enlarged = dialog.getByRole('img', { name: 'Đính kèm phóng lớn' });
+  await expect(enlarged).toHaveAttribute('src', /\/4\.jpg\?/);
+  await expect(enlarged).toHaveJSProperty('complete', true);
+  await dialog.getByRole('button', { name: /Ảnh sau/ }).click();
+  await expect(enlarged).toHaveAttribute('src', /\/5\.jpg\?/);
+  await expect.poll(() => enlarged.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await expect(dialog.getByText('5 / 5')).toBeVisible();
+  expect(errors).toEqual([]);
 });
 
 test('Quản lý xác nhận kế hoạch một lần và mở lại vẫn có danh sách', async ({ page }) => {
