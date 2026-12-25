@@ -742,7 +742,7 @@
         {
           "path": "src/hooks/reports/realEstateReports.ts",
           "region": "w2d-re-expense-ratio",
-          "sha256": "d8ee755a37ef8c2f66433cc3498ca54130991011b529549d4a3340f732ff32d3"
+          "sha256": "02ee1785e9cdeb35657ec354daebda4d9b408330bf004d6c59e65e0eb043e5af"
         }
       ],
       "hermes": [
