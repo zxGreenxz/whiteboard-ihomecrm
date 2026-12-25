@@ -45,7 +45,8 @@ Mỗi phiếu có một nhãn:
 | **Đã chi** | Tiền đã ra khỏi sổ quỹ. |
 | **Chờ thu** | Phiếu thu đã lập, tiền chưa vào sổ. |
 | **Đã thu** | Tiền đã vào sổ quỹ. |
-| **Ghi nhận nội bộ** | Bút toán không có tiền ra vào, ví dụ cấn trừ cọc, hoa hồng trả qua lương. Xem ở thẻ **Nội bộ**. |
+| **Ghi nhận nội bộ** | Bút toán không có tiền ra vào, ví dụ cấn trừ cọc. Xem ở thẻ **Nội bộ**. |
+| **Trả qua lương** | Hoa hồng trả chung với lương, không chi riêng từ sổ. Xem ở thẻ **Nội bộ**. |
 | **Đã huỷ** | Phiếu đã huỷ, giữ lại để tra cứu. |
 
 Dấu tam giác vàng cạnh nhãn là lời nhắc, ví dụ khoản chi vượt mức. Mở phiếu để đọc đủ câu.
@@ -161,7 +162,7 @@ Phiếu thu của hoá đơn (lần thu còn hiệu lực) hiện **Hình thức
 Bấm **Hoàn tác** trên phiếu **Đã chi**, ghi **Lý do** (ít nhất 8 ký tự), bấm **Hoàn tác**. Tiền trả lại đúng sổ đã chi, ghi ngày hôm nay. Phiếu về **Chưa chi**, sửa được và chi lại được.
 
 - Người giữ sổ đó hoặc chủ công ty làm được. Người giữ sổ mà không phải người đã bấm Chi thì cần quyền hoàn tác.
-- Các phiếu sau **không có Hoàn tác**, sai thì Huỷ rồi lập lại: phiếu thu, tiền hoàn khách theo hoá đơn, phiếu chia lợi nhuận, phiếu đã tính vào quỹ chung.
+- Các phiếu sau **không có Hoàn tác**, sai thì Huỷ rồi lập lại: phiếu thu, tiền hoàn khách theo hoá đơn, tiền hoàn cọc giữ chỗ, phiếu chia lợi nhuận, phiếu đã tính vào quỹ chung.
 - Phiếu nằm trong phiên bàn giao tiền thì huỷ phiên đó trước.
 
 ### Huỷ: khoản này không có thật
@@ -182,7 +183,7 @@ Bấm **Huỷ**, đọc phần **Huỷ phiếu này thì:** để biết những
 - **Phiếu chi**: người lập phiếu, người có quyền huỷ ở toà đó và chủ công ty huỷ được. Phiếu đã chi thì còn phải đang giữ sổ đó, hoặc là chủ công ty.
 - **Phiếu thu**: chỉ người đã thu khoản đó hoặc chủ công ty huỷ được.
 - **Phiếu chia lợi nhuận** đã chi: người huỷ phải đang giữ đúng sổ đã chi, kể cả chủ công ty.
-- Tiền **hoàn cọc giữ chỗ** không huỷ riêng: dùng **Hoàn tác**, rồi chi lại ở phiếu cọc giữ chỗ của khách.
+- Tiền **hoàn cọc giữ chỗ** chi nhầm: bấm **Huỷ**, rồi hoàn lại ở trang **Đặt cọc**.
 - Công ty bật **Chuẩn kế toán** ở Cài đặt chung thì phiếu đã chi phải **Hoàn tác** trước rồi mới **Huỷ**.
 - Trong **Phiếu tổng**, nút **Huỷ cả đợt** huỷ mọi phiếu của đợt, chung một lý do.
 
@@ -190,7 +191,7 @@ Bấm **Huỷ**, đọc phần **Huỷ phiếu này thì:** để biết những
 
 - **Xem lịch sử phiếu**: ai lập, ai chi, ai huỷ, lúc nào, lý do gì.
 - **Tạo bản sao**: có trên phiếu đã huỷ, lập phiếu mới điền sẵn thông tin cũ.
-- **Khôi phục phiếu**: chỉ super admin. Phiếu chi trở về **Chưa chi**, sổ quỹ chưa đổi cho tới khi bấm Chi. Phiếu lương, bàn giao, chia lợi nhuận không khôi phục ở đây, phải lập lại từ trang của nó.
+- **Khôi phục phiếu**: chỉ super admin, và chỉ với phiếu huỷ khi chưa chi. Phiếu chi trở về **Chưa chi**, sổ quỹ chưa đổi cho tới khi bấm Chi. Phiếu lương, bàn giao, chia lợi nhuận không khôi phục ở đây, phải lập lại từ trang của nó.
 
 ::: danger Kỳ đã khoá
 - **Tháng đã chốt lợi nhuận** (từ tháng 12/2026): vẫn bấm **Chi**, **Hoàn tác** và thêm ảnh được, vì khoản đó đã tính vào lợi nhuận của tháng. Không sửa được số tiền, toà, hạng mục và không huỷ được. Muốn sửa thì nhờ chủ công ty mở khoá tháng, có lý do.

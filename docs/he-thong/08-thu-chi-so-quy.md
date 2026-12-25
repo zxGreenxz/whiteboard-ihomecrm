@@ -227,7 +227,7 @@ Chủ chốt 25/12/2026: phiếu chi **không còn bước Duyệt**. Người g
 
 #### 4.2.2 Trạng thái
 
-Chữ trên màn do `suyTrangThai` / `chuTrangThai` ([hopDong.ts](src/lib/thuChi/hopDong.ts)) suy; máy chủ suy cùng luật ở `app_private.thu_chi_trang_thai_v1`.
+Chữ trên màn do `suyTrangThai` / `chuTrangThai` ([hopDong.ts](src/lib/thuChi/hopDong.ts)) suy; máy chủ suy cùng luật ở `app_private.thu_chi_trang_thai_v1`. Màn đã hỏi nút (`thu_chi_thao_tac_v1`) thì nhãn lấy `state` trong câu trả lời đó (`trangThaiPhieu`), nên nhãn và nút đổi cùng lúc.
 
 | Chữ trên màn | Lưu trong database |
 |---|---|
@@ -235,7 +235,7 @@ Chữ trên màn do `suyTrangThai` / `chuTrangThai` ([hopDong.ts](src/lib/thuChi
 | **Đã chi** | phiếu chi `APPROVED` + `POSTED` |
 | **Chờ thu** / **Đã thu** | phiếu thu chưa / đã vào sổ |
 | **Đã huỷ** | `CANCELLED` |
-| **Ghi nhận nội bộ** | `posting_mode = 'NON_CASH'` hoặc phiếu chi ở sổ ảo (cấn trừ, hoa hồng trả qua lương) |
+| **Ghi nhận nội bộ** | `posting_mode = 'NON_CASH'` hoặc phiếu chi ở sổ ảo (cấn trừ). Riêng hoa hồng `NON_CASH` hiện **Trả qua lương** (`nhanTrangThai`) |
 
 #### 4.2.3 Cửa ghi
 
@@ -288,7 +288,7 @@ Không hoàn tác được: phiếu thu; tiền hoàn khách theo hoá đơn; ph
 | Phiếu bàn giao quỹ | chỉ gửi yêu cầu huỷ, bên kia xác nhận mới huỷ |
 | Phiếu lặp | phiếu con: kỳ đó không tự lập lại; phiếu gốc: dừng lịch lặp |
 
-Không huỷ riêng được: tiền hoàn cọc giữ chỗ (dùng Hoàn tác), dòng ghi nhận của hồ sơ trả phòng, phiếu thu tiền phòng đã trừ vào lương (huỷ phiếu lương). Công ty bật **Chuẩn kế toán**: phiếu đã chi phải Hoàn tác trước rồi mới Huỷ. Phiếu đã vào sổ đã chốt hoặc tháng đã chốt lợi nhuận thì không huỷ được.
+Tiền hoàn cọc giữ chỗ (`reservation.refund`) không có Hoàn tác: Huỷ rồi hoàn lại ở trang Đặt cọc. Không huỷ riêng được: dòng ghi nhận của hồ sơ trả phòng, phiếu thu tiền phòng đã trừ vào lương (huỷ phiếu lương). Công ty bật **Chuẩn kế toán**: phiếu đã chi phải Hoàn tác trước rồi mới Huỷ. Phiếu đã vào sổ đã chốt hoặc tháng đã chốt lợi nhuận thì không huỷ được.
 
 #### 4.2.7 Lợi nhuận theo tháng phát sinh
 
@@ -468,7 +468,7 @@ FE: [useCashHandovers](src/hooks/useCashHandovers.ts) + [HandoverSheet](src/comp
 - `restore_income_expense(p_id)` (SECURITY DEFINER): **CHỈ super admin**. Phiếu CHI bằng tiền về **Chưa chi**, sổ quỹ chưa đổi cho tới khi bấm Chi (25/12/2026, công tắc §4.2.1); phiếu khác từ `CANCELLED` về `APPROVED`; nếu là phiếu THU mirror hoá đơn đã mất payment (huỷ phiếu xoá payment — §5.1 #4) → **tạo lại payment** (chặn trùng) để hoá đơn trở lại đã thu. Phiếu gắn bảng lương, phiên bàn giao hoặc chia lợi nhuận thì **không khôi phục riêng**, lập lại từ trang của nó. Ghi nhật ký `RESTORED`.
 - `log_income_expense_action(p_id, action, note)`: helper ghi nhật ký cho luồng cũ; `thu_chi_huy_v1` và RPC restore tự ghi trong cùng giao dịch.
 - `get_income_expense_history(p_id)`: đọc nhật ký 1 phiếu (SECURITY DEFINER, né RLS).
-- UI: nút "Khôi phục phiếu (Super Admin)" trên phiếu CANCELLED + khối "Nhật ký thao tác" trong [IncomeExpenseDetailDialog](src/components/income-expenses/IncomeExpenseDetailDialog.tsx) (có cả bản mobile `IncomeExpenseDetailMobile`).
+- UI: nút "Khôi phục phiếu (Super Admin)" trên phiếu CANCELLED mà máy chủ còn nhận (không phải `CANCELLED_AFTER_POSTING`, không gắn bảng lương, bàn giao, chia lợi nhuận) + khối "Nhật ký thao tác" trong [IncomeExpenseDetailDialog](src/components/income-expenses/IncomeExpenseDetailDialog.tsx) (có cả bản mobile `IncomeExpenseDetailMobile`).
 
 ### 4.19 Trả lương tự gạch nợ tiền phòng — cấn trừ vào lương (commit 9a06751)
 
@@ -709,7 +709,7 @@ Thao tác **Xử lý bỏ cọc** trên phiếu thu cọc giữ nguyên chứng 
 
 Khoản hoàn sau chỉ là nghĩa vụ phải trả. Khi chọn **Hoàn tiền**, hệ thống tạo phiếu chi `reservation.refund` và chi luôn trong cùng giao dịch sau khi kiểm quyền và kỳ khóa. Phiếu hoàn có hạng mục `DEPOSIT`, không làm tăng chi phí KQKD. Hoàn ngay ghi tiền ra trong hôm nay; hoàn sau dùng ngày chi được chọn. Ghi nhận doanh thu và thực chi có thể thuộc hai ngày khác nhau.
 
-Phiếu nguồn và cặp nội bộ được bảo vệ khỏi sửa tiền, đổi sổ, xóa hoặc dùng lại cho hợp đồng. Phiếu hoàn chi nhầm thì **Hoàn tác**, không Huỷ riêng; khoản phải hoàn được tính lại từ posting còn hiệu lực. Chi tiết thao tác và ví dụ ở [Cọc giữ chỗ](04-coc-giu-cho.md).
+Phiếu nguồn và cặp nội bộ được bảo vệ khỏi sửa tiền, đổi sổ, xóa hoặc dùng lại cho hợp đồng. Phiếu hoàn chi nhầm thì **Huỷ** rồi hoàn lại ở trang Đặt cọc, không có Hoàn tác; khoản phải hoàn được tính lại từ posting còn hiệu lực. Chi tiết thao tác và ví dụ ở [Cọc giữ chỗ](04-coc-giu-cho.md).
 
 ## 6. Liên kết sang domain khác (vào / ra)
 
