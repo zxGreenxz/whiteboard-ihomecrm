@@ -30,6 +30,7 @@ import {
 } from '@/hooks/usePeriodFees';
 import { usePeriodFeeState, addMonths, rangeLabel } from '@/hooks/usePeriodFeeState';
 import { useCreateMaintenanceBatch, type MaintenanceBatchLine } from '@/hooks/useMaintenanceBatch';
+import { baoLapPhieu } from '@/hooks/income-expenses/baoPhieuVuaLap';
 import { useThuChiNut } from '@/hooks/thu-chi/useThuChiNut';
 import { nhacChuaChi } from '@/lib/periodFeeSlots';
 import { MoPhieu } from '@/components/thu-chi/MoPhieu';
@@ -300,7 +301,7 @@ export function PeriodFeePanel({ billingMonth, onBillingMonthChange, onClose, ca
         lines: batchLines,
         attachments: batchAtts,
       });
-      toast.success(`Đã lưu đợt bảo trì gồm ${result.voucherCount} phiếu. Phiếu thiếu ảnh hoặc sổ nằm ở Chưa chi.`);
+      if (result.ketQuaChi) baoLapPhieu(result.ketQuaChi);
       setCreateOpen(false); setBatchLines([]); setPayer(''); setBatchAtts([]);
     } catch (ex) {
       const message=voucherFailureMessage(ex,'tạo đợt bảo trì');setBatchError(message);toast.error(message);
