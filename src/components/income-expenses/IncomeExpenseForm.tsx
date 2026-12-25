@@ -118,6 +118,7 @@ import {
   postLockFormBlock,
   postLockFormMonths,
   type PostLockFormInput,
+  savedVoucherPeriodCounts,
 } from '@/lib/profitPostLock';
 
 interface IncomeExpenseFormProps {
@@ -1036,8 +1037,7 @@ const IncomeExpenseFormInner = ({
               input: postLockOriginal!,
               lockedMonths: lockedMonthsOf(postLockQuery.data, voucher.building_id),
               buildingName: postLockNameOf(voucher.building_id),
-              // Máy chủ chỉ xét kỳ của bản cũ khi phiếu đang tính LN (đã duyệt).
-              periodCounts: voucher.approval_status === 'APPROVED',
+              periodCounts: savedVoucherPeriodCounts(voucher),
             }
           : null,
         isEdit: !!voucher,

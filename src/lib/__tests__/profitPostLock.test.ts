@@ -10,6 +10,7 @@ import {
   postLockChipText,
   postLockEntriesFor,
   postLockFormBlock,
+  savedVoucherPeriodCounts,
   postLockFormMonths,
   postLockLockTabLabel,
   postLockQueryRange,
@@ -131,6 +132,20 @@ describe('postLockFormBlock — lỗi đỏ trong form', () => {
     expect(
       postLockFormBlock({ current, original: side({ ...goc, voucherDate: '2025-08-31' }, T8, { periodCounts: false }), isEdit: true }).kind,
     ).toBe('BLOCKED');
+  });
+
+  it('sửa phiếu chi Chưa chi: kỳ từ 12/2026 đã chốt ⇒ BLOCKED; kỳ trước mốc và phiếu thu chờ ⇒ NONE', () => {
+    const chot = new Set(['2026-11-01', '2026-12-01']);
+    const current = side({ voucherDate: '2027-01-05', items: [pnl('2027-01-01', '2027-01-31')] }, chot);
+    const goc = (thang: string) => ({ voucherDate: '2027-01-05', items: [pnl(`${thang}-01`, `${thang}-28`)] });
+    const chan = (thang: string, type: string, approval_status: string) => postLockFormBlock({
+      current, original: side(goc(thang), chot, { periodCounts: savedVoucherPeriodCounts({ type, approval_status }) }), isEdit: true,
+    }).kind;
+    expect(chan('2026-12', 'EXPENSE', 'UNAPPROVED')).toBe('BLOCKED');
+    expect(chan('2026-11', 'EXPENSE', 'UNAPPROVED')).toBe('NONE');
+    expect(chan('2026-11', 'EXPENSE', 'APPROVED')).toBe('BLOCKED');
+    expect(chan('2026-12', 'INCOME', 'UNAPPROVED')).toBe('NONE');
+    expect(chan('2026-12', 'EXPENSE', 'CANCELLED')).toBe('NONE');
   });
 
   it('đổi toà: mỗi bản xét tháng chốt của toà mình, câu nêu đúng toà', () => {

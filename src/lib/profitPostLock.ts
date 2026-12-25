@@ -383,6 +383,15 @@ export type PostLockFormBlock =
   | { kind: 'NONE' }
   | { kind: 'BLOCKED'; month: string; message: string };
 
+/** Từ kỳ này phiếu CHI chưa chi đã nằm trong lợi nhuận tháng. Khớp `public.profit_unpaid_expense_since_v1()`. */
+export const UNPAID_EXPENSE_COUNTS_SINCE = '2026-12-01';
+
+/** Kỳ của bản ĐANG LƯU có bị xét khoá tháng không, cùng luật trigger máy chủ. */
+export function savedVoucherPeriodCounts(v: { type: string | null | undefined; approval_status: string | null | undefined }): boolean | { since: string } {
+  if (v.approval_status === 'APPROVED') return true;
+  return v.type === 'EXPENSE' && v.approval_status === 'UNAPPROVED' ? { since: UNPAID_EXPENSE_COUNTS_SINCE } : false;
+}
+
 /** Một bản của phiếu (đang nhập / đang lưu) cùng các tháng ĐÃ CHỐT ('YYYY-MM-01') của toà của nó. */
 export interface PostLockFormSide {
   input: PostLockFormInput;
@@ -390,9 +399,9 @@ export interface PostLockFormSide {
   buildingName?: string | null;
   /**
    * Bản này có tính KQKD theo kỳ không (máy chủ: bản mới luôn tính; bản cũ chỉ khi đã duyệt, hoặc là
-   * phiếu chi Chưa chi của kỳ từ 12/2026). false ⇒ chỉ xét ngày phiếu. Mặc định true.
+   * phiếu chi Chưa chi của kỳ từ 12/2026: `{ since }`). false ⇒ chỉ xét ngày phiếu. Mặc định true.
    */
-  periodCounts?: boolean;
+  periodCounts?: boolean | { since: string };
 }
 
 /**
@@ -416,14 +425,16 @@ export function postLockFormBlock(opts: {
     const hit = (m: string) => hits.push({ month: m, buildingName: side.buildingName });
     const d = monthOf(v.voucherDate);
     if (d && lockedMonths.has(d)) hit(d);
-    if (side.periodCounts === false) return;
+    const counts = side.periodCounts ?? true;
+    if (counts === false) return;
+    const locked = (m: string) => lockedMonths.has(m) && (counts === true || m >= counts.since);
     const inv = invoiceMonthOf(v.invoiceMonth);
     if (inv) {
-      if (isEdit && lockedMonths.has(inv)) hit(inv);
+      if (isEdit && locked(inv)) hit(inv);
       return;
     }
     if (v.hasInvoice) return;
-    for (const m of voucherProfitMonths(v)) if (lockedMonths.has(m)) hit(m);
+    for (const m of voucherProfitMonths(v)) if (locked(m)) hit(m);
   };
   scan(current);
   if (original) scan(original);
