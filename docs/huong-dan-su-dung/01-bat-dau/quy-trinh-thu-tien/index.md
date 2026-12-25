@@ -65,7 +65,7 @@ Mỗi phòng được tạo riêng. Nếu lô dừng giữa chừng, **không b�
 :::
 
 ::: danger Không có sinh hoá đơn tự động
-Sau mỗi lượt, đối chiếu danh sách hợp đồng đang hiệu lực của toà với danh sách hoá đơn kỳ (lọc **Chọn tháng** + toà): phòng nào chưa có thì lập bổ sung bằng **Thêm**. [Lịch thanh toán](/04-bao-cao/lich-thanh-toan/) chỉ là báo cáo hỗ trợ.
+Sau mỗi lượt, đối chiếu danh sách hợp đồng đang hiệu lực của toà với danh sách hoá đơn kỳ (lọc **Chọn tháng** + toà): phòng nào chưa có thì lập bổ sung bằng **Thêm**.
 :::
 
 **Bước 3**: **Kiểm tra và gửi khách.** Mở [Chi tiết, in hoá đơn & QR tra cứu](/03-quan-ly-van-hanh/hoa-don-chi-tiet/) bằng **Xem chi tiết**: đối chiếu **Tổng hoá đơn**, **Chi tiết các khoản thu**, **Nợ cũ kỳ trước**, hạn thanh toán. Bấm **In hóa đơn** (Khổ A4 / 80mm, in, tải ảnh hoặc PDF) hoặc **QR hợp đồng** để gửi khách đường dẫn tự tra hoá đơn mới nhất. Cần sửa thì dùng nút bút chì (**Cập nhật** với nháp chưa thu, **Điều chỉnh hóa đơn** với hoá đơn đã phát hành).
@@ -86,7 +86,7 @@ Trước khi bấm, đối chiếu **số tiền**, **phương thức TM/TK/TT**
 
 - **Nhìn nhãn phiếu, không chỉ nhìn hoá đơn**: tiền chỉ coi là vào sổ quỹ khi phiếu thu là **Đã thu**. Kiểm ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/) và [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/) (cột **Tồn quỹ** chỉ cộng phiếu đã vào sổ).
 - **Khách trả thiếu**: hoá đơn ở **Trả 1 phần**; phần nợ được máy kéo vào ô **Nợ cũ** của hoá đơn kỳ sau.
-- **Khách trả thừa**: nhập **Tiền thối** thực tế, hoặc tích **Nợ khách (trừ kỳ sau)** để giữ phần dư làm credit của hợp đồng. Báo cáo [Tiền thừa](/03-quan-ly-van-hanh/tien-thua/) là báo cáo legacy, không phải số dư credit chuẩn.
+- **Khách trả thừa**: nhập **Tiền thối** thực tế, hoặc tích **Nợ khách (trừ kỳ sau)** để giữ phần dư làm credit của hợp đồng.
 - **Khoản thu/chi ngoài hoá đơn** (phí phạt, sửa chữa…) ghi ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/); khoản chưa trả nằm ở thẻ **Chưa chi** của màn đó.
 
 **Bước 6**: **Bàn giao tiền mặt và chốt sổ.** Tiền mặt người thu đang giữ được nộp cho người nhận qua nút **Bàn giao tiền mặt** trên màn Thu tiền (hai phía xác nhận), sau đó người giữ sổ chốt sổ ở **Sổ quỹ**. Xem [Quy trình: Bàn giao & đối soát](/01-bat-dau/quy-trinh-ban-giao/).
@@ -144,4 +144,4 @@ Kết quả mong đợi: bạn đọc được dữ liệu mỗi bước và kh�
 - [Ghi chỉ số điện nước](/03-quan-ly-van-hanh/ghi-chi-so/) · [Sinh hoá đơn hàng loạt](/03-quan-ly-van-hanh/sinh-hoa-don/)
 - [Hoá đơn — danh sách & tạo lẻ](/03-quan-ly-van-hanh/hoa-don/) · [Chi tiết, in hoá đơn & QR tra cứu](/03-quan-ly-van-hanh/hoa-don-chi-tiet/)
 - [Thu tiền tại hoá đơn](/03-quan-ly-van-hanh/thu-tien-hoa-don/) · [Thu tiền tại phòng (điện thoại)](/03-quan-ly-van-hanh/thu-tien-mobile/)
-- [Thu chi](/03-quan-ly-van-hanh/thu-chi/) · [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/) · [Tiền thừa](/03-quan-ly-van-hanh/tien-thua/)
+- [Thu chi](/03-quan-ly-van-hanh/thu-chi/) · [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/)

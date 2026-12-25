@@ -28,7 +28,7 @@
     },
     {
       "path": "src/app/capabilities/registry.ts",
-      "sha256": "cb81b98ea5db74663b0614f0abd40f2d78c57e7f2aa2c78831f8a4db1a525491"
+      "sha256": "c74ecdc34b41bafddfef8fd598d7f1c76853d2f4a208fcb41f532e2a4c95f74f"
     },
     {
       "path": "src/components/customers/CustomerListToolbar.tsx",
@@ -104,7 +104,7 @@
     },
     {
       "path": "src/copilot/tools/nghiepVuTools.ts",
-      "sha256": "bd55000ed3404a0aa55da8c5bf6f3d7c89aaf34926a175bc4472de521b3690a3"
+      "sha256": "d9bd4968b813d2a0ac62a379343aa0c4aca34f9c3fc9b9f11a4c4035f66d8931"
     },
     {
       "path": "src/copilot/tools/organizationScope.ts",
@@ -164,13 +164,13 @@
       "L4": 3,
       "L5": 25
     },
-    "capabilityCount": 28,
+    "capabilityCount": 27,
     "toolDispositions": {
       "migrate_to_gateway": 62,
       "retain_backend_executor": 1,
       "retain_ui": 1
     },
-    "pageContractCount": 43,
+    "pageContractCount": 41,
     "uiControlPageCount": 3,
     "safeControlCount": 6,
     "semanticControlToolCount": 3,
@@ -1963,7 +1963,7 @@
                 "path": "src/copilot/tools/nghiepVuTools.ts",
                 "line": 2040
               },
-              "expression": "`${tomTat}${rows.length} dòng (tối đa ${tran} mỗi lần hỏi):\\n${dong.join('\\n')}\\n[link: /reports/finance/payment-schedule]`"
+              "expression": "`${tomTat}${rows.length} dòng (tối đa ${tran} mỗi lần hỏi):\\n${dong.join('\\n')}`"
             }
           ],
           "coverage": "direct_body_only_helpers_and_nested_semantics_require_review"
@@ -2615,12 +2615,7 @@
         "uiControlOnly": false,
         "superAdminOnly": false
       },
-      "relatedCapabilities": [
-        {
-          "id": "overpayment",
-          "match": "same_permission_only"
-        }
-      ],
+      "relatedCapabilities": [],
       "disposition": "migrate_to_gateway",
       "migrationNote": "Tách browser dependencies và kiểm projection/phạm vi trước khi cấp qua gateway.",
       "hermesExposure": "not_implemented",
@@ -2705,7 +2700,7 @@
                 "path": "src/copilot/tools/nghiepVuTools.ts",
                 "line": 2079
               },
-              "expression": "`${tomTat}${rows.length} dòng (tối đa ${tran} mỗi lần hỏi):\\n${dong.join('\\n')}\\n[link: /reports/finance/overpayment]`"
+              "expression": "`${tomTat}${rows.length} dòng (tối đa ${tran} mỗi lần hỏi):\\n${dong.join('\\n')}`"
             }
           ],
           "coverage": "direct_body_only_helpers_and_nested_semantics_require_review"
@@ -15421,7 +15416,7 @@
       "id": "assets",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 398
+        "line": 396
       },
       "route": "/assets",
       "permission": "assets.view",
@@ -15474,7 +15469,7 @@
       "id": "bank-events",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 192
+        "line": 190
       },
       "route": "/bien-dong-so-du",
       "permission": null,
@@ -15525,7 +15520,7 @@
       "id": "buildings",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 368
+        "line": 366
       },
       "route": "/buildings",
       "permission": "buildings.view",
@@ -15579,7 +15574,7 @@
       "id": "cashbook",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 294
+        "line": 292
       },
       "route": "/income-expense",
       "permission": "income_expenses.view",
@@ -15632,7 +15627,7 @@
       "id": "chat-zalo",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 504
+        "line": 502
       },
       "route": "/chat-zalo",
       "permission": "chat_zalo.view",
@@ -15685,7 +15680,7 @@
       "id": "contracts",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 428
+        "line": 426
       },
       "route": "/contracts",
       "permission": "contracts.view",
@@ -15739,7 +15734,7 @@
       "id": "customers",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 443
+        "line": 441
       },
       "route": "/customers",
       "permission": "customers.view",
@@ -15793,7 +15788,7 @@
       "id": "deposits",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 413
+        "line": 411
       },
       "route": "/deposits",
       "permission": "deposits.view",
@@ -15846,7 +15841,7 @@
       "id": "door-access",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 233
+        "line": 231
       },
       "route": "/cua-van-tay",
       "permission": "door_access.view",
@@ -15897,7 +15892,7 @@
       "id": "funds",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 324
+        "line": 322
       },
       "route": "/finance/cashbooks",
       "permission": "cashbooks.view",
@@ -15950,7 +15945,7 @@
       "id": "invoices",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 278
+        "line": 276
       },
       "route": "/invoices",
       "permission": "invoices.view",
@@ -16005,7 +16000,7 @@
       "id": "map",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 654
+        "line": 652
       },
       "route": "/building-map",
       "permission": "buildings.view",
@@ -16056,7 +16051,7 @@
       "id": "materials",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 566
+        "line": 564
       },
       "route": "/materials",
       "permission": "materials.view",
@@ -16112,7 +16107,7 @@
       "id": "meters",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 474
+        "line": 472
       },
       "route": "/meter-readings",
       "permission": "meter_readings.view",
@@ -16165,7 +16160,7 @@
       "id": "network-center",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 209
+        "line": 207
       },
       "route": "/network-center",
       "permission": "network_center.view",
@@ -16216,7 +16211,7 @@
       "id": "notifications",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 519
+        "line": 517
       },
       "route": "/notifications",
       "permission": "notifications.view",
@@ -16264,63 +16259,10 @@
       }
     },
     {
-      "id": "overpayment",
-      "source": {
-        "path": "src/app/capabilities/registry.ts",
-        "line": 679
-      },
-      "route": "/reports/finance/overpayment",
-      "permission": "reports_finance.overpayment",
-      "superAdminOnly": false,
-      "disposition": "retain_ui",
-      "migrationNote": "Bề mặt UI được giữ; trùng khóa quyền không chứng minh đã có công cụ Hermes.",
-      "scope": {
-        "permission": "reports_finance.overpayment",
-        "superAdminOnly": false,
-        "evidence": "UI_registry_metadata_only"
-      },
-      "input": {
-        "route": "/reports/finance/overpayment",
-        "evidence": "route_declaration"
-      },
-      "output": {
-        "kind": "UI_surface",
-        "runtimeRender": "not_verified"
-      },
-      "consent": {
-        "current": "each_domain_action_keeps_own_consent",
-        "agentRestrictionDoesNotRemoveHumanPermission": true
-      },
-      "channels": {
-        "current": [
-          "crm_browser"
-        ],
-        "proposed": [
-          "retain_human_UI_or_deep_link"
-        ],
-        "runtime": "not_verified"
-      },
-      "phase": [
-        "P7",
-        "P8"
-      ],
-      "pageContractIds": [
-        "reports.finance.overpayment"
-      ],
-      "acceptance": {
-        "status": "proposed_not_run",
-        "requiredCases": [
-          "overpayment: đúng quyền user vẫn mở được /reports/finance/overpayment; tắt Hermes không tắt quyền UI của user.",
-          "overpayment: route và controls có trong contract được rà parity; không suy API ghi từ capability metadata."
-        ],
-        "evidence": []
-      }
-    },
-    {
       "id": "personal-wallet",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 309
+        "line": 307
       },
       "route": "/finance/personal-wallet",
       "permission": "personal_finance.view",
@@ -16371,7 +16313,7 @@
       "id": "reports",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 616
+        "line": 614
       },
       "route": "/reports/real-estate",
       "permission": "reports_real_estate.view",
@@ -16434,7 +16376,7 @@
       "id": "rooms",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 550
+        "line": 548
       },
       "route": "/apartments",
       "permission": "rooms.view",
@@ -16488,7 +16430,7 @@
       "id": "salary",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 339
+        "line": 337
       },
       "route": "/finance/salary",
       "permission": "salary.view",
@@ -16539,7 +16481,7 @@
       "id": "sale-phong",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 597
+        "line": 595
       },
       "route": "/sale-phong",
       "permission": "sale_phong.view",
@@ -16590,7 +16532,7 @@
       "id": "services",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 383
+        "line": 381
       },
       "route": "/services",
       "permission": "services.view",
@@ -16643,7 +16585,7 @@
       "id": "settings",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 635
+        "line": 633
       },
       "route": "/settings/general",
       "permission": "settings.view",
@@ -16694,7 +16636,7 @@
       "id": "tasks",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 489
+        "line": 487
       },
       "route": "/tasks",
       "permission": "tasks.view",
@@ -16747,7 +16689,7 @@
       "id": "templates",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 534
+        "line": 532
       },
       "route": "/settings/templates",
       "permission": "templates.view",
@@ -16798,7 +16740,7 @@
       "id": "thu-tien",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 581
+        "line": 579
       },
       "route": "/thu-tien",
       "permission": "thu_tien.view",
@@ -16851,7 +16793,7 @@
       "id": "vehicles",
       "source": {
         "path": "src/app/capabilities/registry.ts",
-        "line": 459
+        "line": 457
       },
       "route": "/vehicles",
       "permission": "vehicles.view",
@@ -17144,7 +17086,7 @@
         "id": "chat-zalo.list",
         "source": {
           "path": "src/app/capabilities/registry.ts",
-          "line": 92
+          "line": 90
         },
         "route": "/chat-zalo",
         "canonicalRoute": "/chat-zalo",
@@ -17982,7 +17924,7 @@
         "id": "meter-readings.list",
         "source": {
           "path": "src/app/capabilities/registry.ts",
-          "line": 88
+          "line": 86
         },
         "route": "/meter-readings",
         "canonicalRoute": "/meter-readings",
@@ -18159,7 +18101,7 @@
         "id": "reports.finance.collection",
         "source": {
           "path": "src/app/capabilities/registry.ts",
-          "line": 76
+          "line": 74
         },
         "route": "/reports/finance/thu-ban-giao",
         "canonicalRoute": "/reports/finance",
@@ -18218,7 +18160,7 @@
         "id": "reports.finance.deposits",
         "source": {
           "path": "src/app/capabilities/registry.ts",
-          "line": 74
+          "line": 72
         },
         "route": "/reports/finance/deposits",
         "canonicalRoute": "/reports/finance",
@@ -18277,7 +18219,7 @@
         "id": "reports.finance.handover",
         "source": {
           "path": "src/app/capabilities/registry.ts",
-          "line": 75
+          "line": 73
         },
         "route": "/reports/finance/ban-giao",
         "canonicalRoute": "/reports/finance",
@@ -18333,128 +18275,10 @@
         }
       },
       {
-        "id": "reports.finance.overpayment",
-        "source": {
-          "path": "src/app/capabilities/registry.ts",
-          "line": 73
-        },
-        "route": "/reports/finance/overpayment",
-        "canonicalRoute": "/reports/finance",
-        "mode": "read",
-        "dataClass": "financial",
-        "permission": "reports_finance.overpayment",
-        "rolloutKey": "reports.finance.overpayment",
-        "safeControlIds": [],
-        "markerFileHint": null,
-        "declaredUiControlCandidate": false,
-        "disposition": "retain_ui",
-        "scope": {
-          "currentPage": "reports.finance.overpayment",
-          "userOrganizationPermissionRequired": true,
-          "evidence": "page_contract_and_guard_source_only"
-        },
-        "input": {
-          "route": "/reports/finance/overpayment",
-          "controls": [],
-          "evidence": "declaration"
-        },
-        "output": {
-          "kind": "browser_page_or_filtered_view",
-          "projection": "not_runtime_verified"
-        },
-        "consent": {
-          "declared": "semantic_controls_do_not_grant_domain_write_consent",
-          "submit": "blocked_by_existing_guard"
-        },
-        "channels": {
-          "current": [
-            "crm_browser_page_agent"
-          ],
-          "proposed": [
-            "retain_crm_ui_or_deep_link"
-          ],
-          "runtime": "not_verified"
-        },
-        "phase": [
-          "P7",
-          "P8"
-        ],
-        "acceptance": {
-          "status": "proposed_not_run",
-          "requiredCases": [
-            "page:reports.finance.overpayment: đúng user/org và phạm vi được cấp trả kết quả đúng nguồn nghiệp vụ.",
-            "page:reports.finance.overpayment: thiếu quyền reports_finance.overpayment hoặc sai org/phạm vi bị từ chối tại server/guard phù hợp.",
-            "page:reports.finance.overpayment: restriction kết nối tắt hoặc bị thu hồi không được thực hiện dù caller giữ danh sách tool cũ.",
-            "page:reports.finance.overpayment: input sai schema bị từ chối; output/projection không lộ trường ngoài phạm vi.",
-            "reports.finance.overpayment: route/rollout đổi trước DOM dispatch phải dừng; control không khai báo hoặc submit không được tác động."
-          ],
-          "evidence": []
-        }
-      },
-      {
-        "id": "reports.finance.payment-schedule",
-        "source": {
-          "path": "src/app/capabilities/registry.ts",
-          "line": 72
-        },
-        "route": "/reports/finance/payment-schedule",
-        "canonicalRoute": "/reports/finance",
-        "mode": "read",
-        "dataClass": "financial",
-        "permission": "reports_finance.payment_schedule",
-        "rolloutKey": "reports.finance.payment-schedule",
-        "safeControlIds": [],
-        "markerFileHint": null,
-        "declaredUiControlCandidate": false,
-        "disposition": "retain_ui",
-        "scope": {
-          "currentPage": "reports.finance.payment-schedule",
-          "userOrganizationPermissionRequired": true,
-          "evidence": "page_contract_and_guard_source_only"
-        },
-        "input": {
-          "route": "/reports/finance/payment-schedule",
-          "controls": [],
-          "evidence": "declaration"
-        },
-        "output": {
-          "kind": "browser_page_or_filtered_view",
-          "projection": "not_runtime_verified"
-        },
-        "consent": {
-          "declared": "semantic_controls_do_not_grant_domain_write_consent",
-          "submit": "blocked_by_existing_guard"
-        },
-        "channels": {
-          "current": [
-            "crm_browser_page_agent"
-          ],
-          "proposed": [
-            "retain_crm_ui_or_deep_link"
-          ],
-          "runtime": "not_verified"
-        },
-        "phase": [
-          "P7",
-          "P8"
-        ],
-        "acceptance": {
-          "status": "proposed_not_run",
-          "requiredCases": [
-            "page:reports.finance.payment-schedule: đúng user/org và phạm vi được cấp trả kết quả đúng nguồn nghiệp vụ.",
-            "page:reports.finance.payment-schedule: thiếu quyền reports_finance.payment_schedule hoặc sai org/phạm vi bị từ chối tại server/guard phù hợp.",
-            "page:reports.finance.payment-schedule: restriction kết nối tắt hoặc bị thu hồi không được thực hiện dù caller giữ danh sách tool cũ.",
-            "page:reports.finance.payment-schedule: input sai schema bị từ chối; output/projection không lộ trường ngoài phạm vi.",
-            "reports.finance.payment-schedule: route/rollout đổi trước DOM dispatch phải dừng; control không khai báo hoặc submit không được tác động."
-          ],
-          "evidence": []
-        }
-      },
-      {
         "id": "reports.real-estate",
         "source": {
           "path": "src/app/capabilities/registry.ts",
-          "line": 77
+          "line": 75
         },
         "route": "/reports/real-estate",
         "canonicalRoute": "/reports/real-estate",
@@ -18513,7 +18337,7 @@
         "id": "reports.real-estate.expense-ratio",
         "source": {
           "path": "src/app/capabilities/registry.ts",
-          "line": 87
+          "line": 85
         },
         "route": "/reports/real-estate/expense-ratio",
         "canonicalRoute": "/reports/real-estate",
@@ -18572,7 +18396,7 @@
         "id": "reports.real-estate.expiring",
         "source": {
           "path": "src/app/capabilities/registry.ts",
-          "line": 80
+          "line": 78
         },
         "route": "/reports/real-estate/expiring-contracts",
         "canonicalRoute": "/reports/real-estate",
@@ -18631,7 +18455,7 @@
         "id": "reports.real-estate.expiring-alias",
         "source": {
           "path": "src/app/capabilities/registry.ts",
-          "line": 81
+          "line": 79
         },
         "route": "/reports/real-estate/expiring",
         "canonicalRoute": "/reports/real-estate",
@@ -18690,7 +18514,7 @@
         "id": "reports.real-estate.new-leases",
         "source": {
           "path": "src/app/capabilities/registry.ts",
-          "line": 85
+          "line": 83
         },
         "route": "/reports/real-estate/new-leases",
         "canonicalRoute": "/reports/real-estate",
@@ -18749,7 +18573,7 @@
         "id": "reports.real-estate.occupancy",
         "source": {
           "path": "src/app/capabilities/registry.ts",
-          "line": 83
+          "line": 81
         },
         "route": "/reports/real-estate/occupancy",
         "canonicalRoute": "/reports/real-estate",
@@ -18808,7 +18632,7 @@
         "id": "reports.real-estate.promotions",
         "source": {
           "path": "src/app/capabilities/registry.ts",
-          "line": 84
+          "line": 82
         },
         "route": "/reports/real-estate/promotions",
         "canonicalRoute": "/reports/real-estate",
@@ -18867,7 +18691,7 @@
         "id": "reports.real-estate.renewals",
         "source": {
           "path": "src/app/capabilities/registry.ts",
-          "line": 82
+          "line": 80
         },
         "route": "/reports/real-estate/renewals-transfers",
         "canonicalRoute": "/reports/real-estate",
@@ -18926,7 +18750,7 @@
         "id": "reports.real-estate.terminations",
         "source": {
           "path": "src/app/capabilities/registry.ts",
-          "line": 86
+          "line": 84
         },
         "route": "/reports/real-estate/terminations",
         "canonicalRoute": "/reports/real-estate",
@@ -18985,7 +18809,7 @@
         "id": "reports.real-estate.vacant",
         "source": {
           "path": "src/app/capabilities/registry.ts",
-          "line": 78
+          "line": 76
         },
         "route": "/reports/real-estate/vacant-rooms",
         "canonicalRoute": "/reports/real-estate",
@@ -19044,7 +18868,7 @@
         "id": "reports.real-estate.vacant-alias",
         "source": {
           "path": "src/app/capabilities/registry.ts",
-          "line": 79
+          "line": 77
         },
         "route": "/reports/real-estate/vacant",
         "canonicalRoute": "/reports/real-estate",
@@ -19286,7 +19110,7 @@
         "id": "tasks.list",
         "source": {
           "path": "src/app/capabilities/registry.ts",
-          "line": 93
+          "line": 91
         },
         "route": "/tasks",
         "canonicalRoute": "/tasks",
@@ -19345,7 +19169,7 @@
         "id": "thu-tien.list",
         "source": {
           "path": "src/app/capabilities/registry.ts",
-          "line": 89
+          "line": 87
         },
         "route": "/thu-tien",
         "canonicalRoute": "/thu-tien",

@@ -141,7 +141,7 @@ describe('copilot report RPC migration — 5 bao cao BDS + 5 bao cao tai chinh',
     }
   });
 
-  it('uses the SAME permission key the report route is guarded by', () => {
+  it('matches the route guard or the retained read permission for a retired page', () => {
     // Cross-check against the route table itself, so a renamed permission cannot
     // drift here unnoticed. `reports_real_estate.vacant_rooms` in this migration
     // and `action="vacant_rooms"` on the route are the same fact.
@@ -151,8 +151,8 @@ describe('copilot report RPC migration — 5 bao cao BDS + 5 bao cao tai chinh',
     const catalog = readFileSync('src/lib/permissionPages.ts', 'utf8');
     for (const key of Object.values(KHOA_QUYEN)) {
       const [module, action] = key.split('.');
-      if (key === 'reports_finance.daily_cashbook') {
-        // Trang Tài khoản theo ngày đã gỡ 22/12/2026; quyền còn trong danh mục cho công cụ này đọc.
+      if (['reports_finance.daily_cashbook', 'reports_finance.payment_schedule', 'reports_finance.overpayment'].includes(key)) {
+        // Các trang đã gỡ vẫn có quyền đọc riêng cho Hermes.
         expect(catalog, key).toContain(`f("${module}", "${action}"`);
         continue;
       }

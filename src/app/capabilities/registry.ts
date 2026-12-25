@@ -69,8 +69,6 @@ export const COPILOT_PAGE_CONTRACTS: readonly CopilotPageContract[] = [
   page({ key: "cashbooks.list", route: "/finance/cashbooks", mode: "read", permission: { module: "cashbooks", action: "view" }, dataClass: "financial", batch: "billing", safeControlIds: [] }),
   page({ key: "reports.finance", route: "/reports/finance", mode: "read", permission: { module: "reports_finance", action: "view" }, dataClass: "financial", batch: "reports", safeControlIds: [] }),
   page({ key: "reports.finance.cash-flow", route: "/reports/finance/cash-flow", canonicalRoute: "/reports/finance", mode: "read", permission: { module: "reports_finance", action: "cash_flow" }, dataClass: "financial", batch: "reports", safeControlIds: [] }),
-  page({ key: "reports.finance.payment-schedule", route: "/reports/finance/payment-schedule", canonicalRoute: "/reports/finance", mode: "read", permission: { module: "reports_finance", action: "payment_schedule" }, dataClass: "financial", batch: "reports", safeControlIds: [] }),
-  page({ key: "reports.finance.overpayment", route: "/reports/finance/overpayment", canonicalRoute: "/reports/finance", mode: "read", permission: { module: "reports_finance", action: "overpayment" }, dataClass: "financial", batch: "reports", safeControlIds: [] }),
   page({ key: "reports.finance.deposits", route: "/reports/finance/deposits", canonicalRoute: "/reports/finance", mode: "read", permission: { module: "reports_finance", action: "deposits_report" }, dataClass: "financial", batch: "reports", safeControlIds: [] }),
   page({ key: "reports.finance.handover", route: "/reports/finance/ban-giao", canonicalRoute: "/reports/finance", mode: "read", permission: { module: "reports_finance", action: "handover_report" }, dataClass: "financial", batch: "reports", safeControlIds: [] }),
   page({ key: "reports.finance.collection", route: "/reports/finance/thu-ban-giao", canonicalRoute: "/reports/finance", mode: "read", permission: { module: "reports_finance", action: "collection_cycle" }, dataClass: "financial", batch: "reports", safeControlIds: [] }),
@@ -674,31 +672,6 @@ export const CAPABILITIES: readonly CapabilityDefinition[] = [
     },
     e2e: { spec: ".e2e-fleet/specs/capability-route-smoke.spec.ts" },
     risk: "normal",
-  },
-  {
-    id: "overpayment",
-    primaryRoute: "/reports/finance/overpayment",
-    label: "Tiền thừa",
-    release: { enabled: true, runtimeModule: null },
-    permission: { module: "reports_finance", action: "overpayment" },
-    surfaces: {
-      desktopNav: true,
-      mobileLauncher: false,
-      // TRANG QUYỀN LÀ "/reports/finance", KHÔNG PHẢI route của chính nó.
-      // Route gác bằng `reports_finance.overpayment`, và ô cấp quyền đó nằm ở trang
-      // "Báo cáo tài chính". Trang `excess_amounts` trong picker CŨNG mang route
-      // "/reports/finance/overpayment" nhưng cấp một module KHÁC (quyền trên dữ liệu
-      // tiền thừa, cưỡng chế ở RLS) — bật nó KHÔNG mở được màn này. Đây là điểm dễ
-      // nhầm nhất trong bảng phân quyền, nên ghi thẳng ra đây.
-      permissionPage: "/reports/finance",
-    },
-    docs: {
-      systemDoc: "docs/he-thong/13-bao-cao-dashboard-thong-bao.md",
-      userDoc: "docs/huong-dan-su-dung/03-quan-ly-van-hanh/tien-thua/index.md",
-      visibility: "public",
-    },
-    e2e: { spec: ".e2e-fleet/specs/capability-route-smoke.spec.ts" },
-    risk: "financial",
   },
 ];
 
