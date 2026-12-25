@@ -1388,6 +1388,17 @@ BEGIN
       ('wrong_pair','wrong_payer','duplicate','receipt_changed','privacy','correction') THEN RAISE invalid_parameter_value; END IF;
   END IF;
   IF app_private.bank_rec_member_v1(o) IS NULL THEN RAISE insufficient_privilege; END IF;
+  -- Kết nối vừa mở phải lập kế hoạch cho các hàm kiểm quyền và dò. Làm việc đó
+  -- TRƯỚC khi giữ khóa công ty để người đang thu tiền không phải chờ. Kết quả ở đây
+  -- bị bỏ đi: mọi phép kiểm và dò dưới khóa vẫn chạy lại đầy đủ.
+  -- Chỉ gọi hàm STABLE. bank_rec_authorize_v1 khóa FOR SHARE dòng công ty, gọi ở đây
+  -- thì hai người cùng ghép sẽ chờ lẫn nhau (40P01).
+  IF op='confirm' AND EXISTS (SELECT FROM public.income_expenses z WHERE z.organization_id=o AND z.id=vid AND z.type='INCOME'
+      AND app_private.bank_rec_access_v1(o,z.building_id,z.account_id,'confirm') AND app_private.ie_supplement_can_read_v1(z.id)) THEN
+    PERFORM app_private.bank_rec_enabled_v1(o);
+    PERFORM FROM app_private.bank_rec_match_v1(o,'voucher',ARRAY[vid],NULL,1,0);
+    PERFORM FROM app_private.bank_rec_link_state_v1(o,ARRAY[vid]);
+  END IF;
   PERFORM app_private.lock_org_for_decision_v1(o);
   IF auth.uid() IS NULL THEN RAISE insufficient_privilege; END IF;
   s:=app_private.bank_rec_enabled_v1(o);

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { request, rpc } from './bank-reconcile-fixture.mjs';
 import { setTimeout as delay } from 'node:timers/promises';
+import pg from 'pg';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { CHU, CTY, SO_B, TOA, homNay } from './mot-duong-thu-chi-nen.mjs';
 import { bind, ready, receiveSetup } from './bank-reconcile-receive-fixture.mjs';
@@ -59,11 +60,11 @@ it.each(['finish', 'map'])('%s đợi công ty 3 giây vẫn nhận tin cùng ng
 }, 30000);
 
 // Đếm trang dữ liệu phải đọc thay vì đồng hồ: máy bận hay CI chậm không làm đổi số này.
-// Đo 26/12/2026: khoảng 1.560 trang mỗi lần; bản dò quét cả bảng phiếu là khoảng 23.960 trang.
+// Đo 26/12/2026: khoảng 2.370 trang mỗi lần (cả phần chuẩn bị trước khóa); bản quét cả bảng phiếu là khoảng 23.960 trang.
 it('10.000 phiếu, xác nhận không quét rộng bảng phiếu trong lúc giữ khóa công ty', async () => {
   const s = await ready(n, '7833');
   const ids = [];
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 15; i++) {
     ids.push(await n.voucher(710001 + i));
     await s.send(710001 + i);
   }
@@ -88,7 +89,7 @@ it('10.000 phiếu, xác nhận không quét rộng bảng phiếu trong lúc gi
     expect(def).toContain(lock);
     await c.query(def.replace(lock, lock + " PERFORM set_config('fixture.locked',clock_timestamp()::text,true);"));
     const samples = [], pages = [];
-    for (const id of ids) {
+    for (const id of ids.slice(0, 12)) {
       const match = await n.detail(id);
       expect(match.state).toBe('suggested');
       const [query, params] = rpc('confirm', request(id, match.candidates[0]), randomUUID());
@@ -111,6 +112,30 @@ it('10.000 phiếu, xác nhận không quét rộng bảng phiếu trong lúc gi
     const warm = samples.slice(3).sort((a,b) => a-b);
     console.info('confirm ms', samples.join(', '), 'median', warm[4], 'pages', pages.join(', '));
     expect(Math.max(...pages.slice(3))).toBeLessThan(4000);
+    // Kết nối vừa mở phải lập kế hoạch cho hàng chục câu lệnh. Phần đó phải xong trước khi giữ khóa,
+    // nên so tỉ lệ với cả lệnh, không so giờ tuyệt đối.
+    const share = [];
+    for (const id of ids.slice(12)) {
+      const match = await n.detail(id);
+      const fresh = new pg.Client(n.pool.options);
+      await fresh.connect();
+      try {
+        await fresh.query('BEGIN');
+        await fresh.query("SELECT set_config('request.jwt.claims',$1,true)", [JSON.stringify({ sub: CHU, role: 'authenticated' })]);
+        await fresh.query('SET LOCAL ROLE authenticated');
+        const start = performance.now();
+        const { rows } = await fresh.query(...rpc('confirm', request(id, match.candidates[0]), randomUUID()));
+        const total = performance.now() - start;
+        expect(rows[0].r.data.state).toBe('linked');
+        const held = await fresh.query("SELECT extract(epoch FROM clock_timestamp()-current_setting('fixture.locked')::timestamptz)*1000 ms");
+        await fresh.query('COMMIT');
+        share.push(Number(held.rows[0].ms) / total);
+        console.info('fresh ms', total, 'held', held.rows[0].ms);
+      } finally {
+        await fresh.end();
+      }
+    }
+    expect(Math.min(...share)).toBeLessThan(0.5);
   } finally {
     await c.query('ROLLBACK');
     c.release();
