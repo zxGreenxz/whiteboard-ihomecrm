@@ -55,6 +55,14 @@ it('lập xong thì nói Chưa chi, mở được phiếu và bấm Chi ngay t�
  expect(screen.queryByRole('button',{name:'Huỷ'})).toBeNull();
  act(()=>h.xong?.());expect(h.close).toHaveBeenCalledWith(false);
 });
+it('lập xong: nút Chi và Để sau cùng một hàng, cùng cỡ, cao 44px trên điện thoại',async()=>{
+ view();fireEvent.click(screen.getByRole('button',{name:'Lập phiếu chi'}));
+ const chi=await screen.findByRole('button',{name:'Chi'}),deSau=screen.getByRole('button',{name:'Để sau'});
+ for(const nut of [chi,deSau])expect([...nut.classList]).toEqual(expect.arrayContaining(['min-h-11','flex-1']));
+ const hang=deSau.parentElement!;expect([...hang.classList]).toContain('flex-row');expect([...hang.classList]).not.toContain('flex-col-reverse');
+ // Khung bọc nút Chi không tự thành một ô riêng, nếu không hai nút lệch cỡ.
+ expect(chi.parentElement!.parentElement).toBe(hang);expect(chi.parentElement!.className).toBe('contents');
+});
 it('không giữ sổ nào: hiện lý do, vẫn đóng được để người giữ sổ chi sau',async()=>{
  h.nut={rv1:{state:'CHUA_CHI',pay:{allowed:false,reason:'Bạn chưa giữ sổ quỹ nào.'},undo:{allowed:false},cancel:{allowed:false},warnings:[]}};
  view();fireEvent.click(screen.getByRole('button',{name:'Lập phiếu chi'}));

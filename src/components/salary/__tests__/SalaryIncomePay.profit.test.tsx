@@ -285,9 +285,18 @@ describe("phiếu lương chưa chi", () => {
     expect(document.body.textContent).toContain("Bạn không giữ sổ quỹ nào.");
   });
 
-  it("còn phải trả = thực nhận trừ đã trả trừ phiếu chưa chi", () => {
+  it.each(["DRAFT", "LOCKED"] as const)("kỳ %s: còn phải trả = thực nhận trừ đã trả trừ phiếu chưa chi, cột người nhận và khung trả lương cùng một số", (status) => {
     h.nut = nut({});
-    view(manager(null, { investment: 0, investmentBy: [], paid: 1_000_000 }), false, [unspent]);
-    expect(document.body.textContent).toContain("1.500.000₫còn phải trả");
+    view(manager(null, { investment: 0, investmentBy: [], paid: 1_000_000, status }), false, [unspent]);
+    const chu = document.body.textContent;
+    expect(chu).toContain("1.500.000₫còn phải trả · 2.000.000₫ chưa chi");
+    expect(chu).toContain("Còn phải trả1.500.000₫");
+    expect(chu).toContain("Đã lập phiếu, chưa chi−2.000.000₫");
+  });
+
+  it("không có phiếu chưa chi thì không thêm dòng nào", () => {
+    view(manager(null, { investment: 0, investmentBy: [], paid: 1_000_000 }));
+    expect(document.body.textContent).toContain("Còn phải trả3.500.000₫");
+    expect(document.body.textContent).not.toContain("Đã lập phiếu, chưa chi");
   });
 });

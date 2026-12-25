@@ -129,11 +129,13 @@ const RecordRefundDialog = ({ open, onOpenChange, invoice }: RecordRefundDialogP
               {' '}hoàn khách {formatCurrency(vuaLap.amount)}, chưa chi.
             </DialogDescription>
           </DialogHeader>
-          <DialogFooter className="items-center gap-2">
+          <DialogFooter className="flex-row flex-wrap items-center gap-2 sm:space-x-0">
+            {/* «contents» để nút Chi và nút Để sau cùng nằm một hàng; câu lý do chiếm riêng một dòng ở trên. */}
             <NutPhieu voucherId={vuaLap.id} organizationId={invoice.organization_id} hoi={hoiNut} hop={hop} chiThoi
-              className="flex flex-wrap items-center gap-2" lyDoClassName="text-sm text-muted-foreground"
-              chiClassName={buttonVariants({ className: 'order-last' })} huyClassName={buttonVariants({ variant: 'outline' })} />
-            <Button type="button" variant="outline" onClick={handleClose}>Để sau</Button>
+              className="contents" lyDoClassName="order-first basis-full text-sm text-muted-foreground"
+              chiClassName={buttonVariants({ className: 'order-last min-h-11 flex-1 sm:min-h-10 sm:flex-none' })}
+              huyClassName={buttonVariants({ variant: 'outline', className: 'min-h-11 flex-1 sm:min-h-10 sm:flex-none' })} />
+            <Button type="button" variant="outline" className="min-h-11 flex-1 sm:min-h-10 sm:flex-none" onClick={handleClose}>Để sau</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

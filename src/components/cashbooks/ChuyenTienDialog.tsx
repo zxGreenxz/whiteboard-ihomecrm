@@ -13,6 +13,7 @@ import { todayISO } from '@/lib/collect';
 import { FinancialAlreadyRecordedError } from '@/lib/financialWorkflow';
 import { focusFirstError } from '@/lib/formErrors';
 import { ledgerAwareVoucherFailure } from '@/lib/profitLedger/voucherFailure';
+import { CHUYEN_SO_TOI_DA } from '@/lib/thuChi/chuyenSo';
 import { cn } from '@/lib/utils';
 
 type Loi = Partial<Record<'fromCashbookId' | 'toCashbookId' | 'amount' | 'movedOn', string>>;
@@ -56,6 +57,7 @@ function HopChuyen({ onClose }: { onClose: () => void }) {
     if (!fromName) moi.fromCashbookId = 'Chọn sổ chuyển đi.';
     if (!toName) moi.toCashbookId = 'Chọn sổ nhận tiền.';
     if (!amount || !(amount > 0)) moi.amount = 'Nhập số tiền.';
+    else if (amount > CHUYEN_SO_TOI_DA) moi.amount = 'Số tiền quá lớn. Kiểm tra lại số tiền.';
     if (!movedOn) moi.movedOn = 'Chọn ngày chuyển.';
     else if (movedOn > todayISO()) moi.movedOn = 'Ngày chuyển không được sau hôm nay.';
     setLoi(moi);

@@ -23,6 +23,7 @@ import {
 } from "@/hooks/useCashbookClosing";
 import { useCanManageReceivingCashbooks } from "@/hooks/useCanManageReceivingCashbooks";
 import { deferDialog } from "@/lib/deferDialog";
+import { formatDate } from "@/lib/formatDate";
 
 const ChuyenTienDialog = deferDialog(() => import("@/components/cashbooks/ChuyenTienDialog"));
 
@@ -278,7 +279,7 @@ export default function CashbooksMobilePage() {
                   <div className="vd-row"><div className="vd-row-l">Số dư đầu kỳ</div><div className="vd-row-v">{fmtVnd(detail.initial_amount)}</div></div>
                   <div className="vd-row"><div className="vd-row-l">Mã sổ</div><div className="vd-row-v">{detail.code}</div></div>
                   {detail.lock_date && (
-                    <div className="vd-row"><div className="vd-row-l">Đã chốt tới</div><div className="vd-row-v">{detail.lock_date}</div></div>
+                    <div className="vd-row"><div className="vd-row-l">Đã chốt tới</div><div className="vd-row-v">{formatDate(detail.lock_date)}</div></div>
                   )}
                   {detail.is_default && (
                     <div className="vd-row"><div className="vd-row-l">Mặc định</div><div className="vd-row-v">Sổ quỹ mặc định</div></div>
@@ -290,7 +291,7 @@ export default function CashbooksMobilePage() {
                   <div className="vd-table" style={{ marginTop: 10 }}>
                     {detailClosures.map((c) => (
                       <div className="vd-row" key={c.closure_id}>
-                        <div className="vd-row-l">Biên bản #{c.closure_id} · {c.closed_through}</div>
+                        <div className="vd-row-l">Biên bản #{c.closure_id} · {formatDate(c.closed_through)}</div>
                         <div className="vd-row-v">
                           <button
                             type="button"

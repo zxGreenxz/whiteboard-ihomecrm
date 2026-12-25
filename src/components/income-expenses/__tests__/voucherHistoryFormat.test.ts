@@ -255,6 +255,71 @@ describe("humanizeChangeEntry — vị trí lúc thu tiền", () => {
   });
 });
 
+// Sửa hạng mục một phiếu đã chi: máy chủ thêm dòng mới, trigger cộng lại tổng, rồi mới bỏ dòng cũ, trigger cộng lại lần nữa.
+// Cả bốn dòng nhật ký cùng `at` (giờ của giao dịch). Mã và số tiền dưới đây là giả.
+describe("humanizeChangeLog — một lần sửa hạng mục", () => {
+  const LOAI_CU = "aaaaaaaa-0000-4000-8000-000000000001";
+  const LOAI_MOI = "aaaaaaaa-0000-4000-8000-000000000002";
+  const TEN = { [LOAI_CU]: "Sửa chữa", [LOAI_MOI]: "Vệ sinh" };
+  const chung = { at: "2026-12-25T07:00:00+00:00", actor_id: "u1", actor_name: "DEMO Kế Toán" };
+  const hang = (id: string, loai: string, amount: number, over: Record<string, unknown> = {}) => ({
+    id, income_expense_type_id: loai, description: null, quantity: 1, unit_price: amount, amount, start_date: null, end_date: null, ...over,
+  });
+  const them = (row: Record<string, unknown>): VoucherChangeLogEntry => ({ ...chung, op: "INSERT", scope: "ITEM", cols: ["*created*"], before: null, after: row });
+  const bo = (row: Record<string, unknown>): VoucherChangeLogEntry => ({ ...chung, op: "DELETE", scope: "ITEM", cols: ["*deleted*"], before: row, after: null });
+  const tong = (truoc: number, sau: number, over: Partial<VoucherChangeLogEntry> = {}): VoucherChangeLogEntry =>
+    ({ ...chung, op: "UPDATE", scope: "VOUCHER", cols: ["total_amount"], before: { total_amount: truoc }, after: { total_amount: sau }, ...over });
+  /** Máy chủ trả mới tới cũ; ở đây viết cũ tới mới cho dễ đọc. */
+  const nhatKy = (...cuToiMoi: VoucherChangeLogEntry[]) => humanizeChangeLog([...cuToiMoi].reverse(), TEN);
+  const dong = (e: { changes: { label: string; before: string; after: string }[] }) => e.changes.map((c) => [c.label, c.before, c.after]);
+
+  it("gộp thành một mục trước → sau, có tên hạng mục, không có mã và không có số tiền trung gian", () => {
+    const kq = nhatKy(them(hang("i2", LOAI_MOI, 11000)), tong(10000, 21000), bo(hang("i1", LOAI_CU, 10000)), tong(21000, 11000));
+    expect(kq).toHaveLength(1);
+    expect(kq[0].headline).toBe("DEMO Kế Toán sửa phiếu");
+    expect(dong(kq[0])).toEqual([
+      ["Số tiền", "10.000 đ", "11.000 đ"],
+      ["Hạng mục", "Sửa chữa", "Vệ sinh"],
+      ["Đơn giá", "10.000 đ", "11.000 đ"],
+      ["Thành tiền", "10.000 đ", "11.000 đ"],
+    ]);
+    expect(JSON.stringify(dong(kq[0]))).not.toMatch(/aaaaaaaa|21\.000/);
+  });
+
+  it("đổi mỗi loại hạng mục: tổng tiền không đổi nên không hiện dòng Số tiền", () => {
+    const kq = nhatKy(them(hang("i2", LOAI_MOI, 10000)), tong(10000, 20000), bo(hang("i1", LOAI_CU, 10000)), tong(20000, 10000));
+    expect(kq.map(dong)).toEqual([[["Hạng mục", "Sửa chữa", "Vệ sinh"]]]);
+  });
+
+  it("nhiều hạng mục: chỉ nêu dòng có đổi, dòng thêm và dòng bỏ nói riêng", () => {
+    const kq = nhatKy(
+      them(hang("n1", LOAI_CU, 10000)), them(hang("n2", LOAI_MOI, 7000)), them(hang("n3", LOAI_MOI, 3000, { description: "Lau kính" })),
+      tong(15000, 35000), bo(hang("c1", LOAI_CU, 10000)), bo(hang("c2", LOAI_MOI, 5000)), tong(35000, 20000),
+    );
+    expect(kq.map(dong)).toEqual([[
+      ["Số tiền", "15.000 đ", "20.000 đ"],
+      ["Dòng 2 · Đơn giá", "5.000 đ", "7.000 đ"],
+      ["Dòng 2 · Thành tiền", "5.000 đ", "7.000 đ"],
+      ["Thêm hạng mục", EMPTY_VALUE_TEXT, "Vệ sinh (Lau kính) · 3.000 đ"],
+    ]]);
+  });
+
+  it("hai lần sửa khác giờ vẫn là hai mục; mã không đọc được tên thì ghi «Không rõ tên»", () => {
+    const lan2 = { at: "2026-12-25T08:00:00+00:00" };
+    const kq = humanizeChangeLog([
+      { ...bo(hang("i2", LOAI_MOI, 10000)), ...lan2 }, { ...them(hang("i3", LOAI_CU, 10000)), ...lan2 },
+      bo(hang("i1", LOAI_CU, 10000)), them(hang("i2", LOAI_MOI, 10000)),
+    ], { [LOAI_CU]: "Sửa chữa" });
+    expect(kq.map(dong)).toEqual([[["Hạng mục", "Không rõ tên", "Sửa chữa"]], [["Hạng mục", "Sửa chữa", "Không rõ tên"]]]);
+  });
+
+  it("đổi sổ quỹ cũng ra tên, không ra mã", () => {
+    const so = "bbbbbbbb-0000-4000-8000-000000000001";
+    const kq = humanizeChangeLog([tong(0, 0, { cols: ["account_id"], before: { account_id: null }, after: { account_id: so } })], { [so]: "Sổ Hiệp" });
+    expect(kq[0].changes[0]).toMatchObject({ before: EMPTY_VALUE_TEXT, after: "Sổ Hiệp" });
+  });
+});
+
 describe("cancellationKindText", () => {
   it("nói rõ tiền có đụng tồn quỹ hay không", () => {
     expect(cancellationKindText("CANCELLED_AFTER_POSTING")?.hint).toContain(
