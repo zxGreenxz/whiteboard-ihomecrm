@@ -323,12 +323,13 @@ RETURNS text LANGUAGE sql IMMUTABLE STRICT SET search_path=pg_catalog,pg_temp AS
   WITH normalized AS (
     SELECT trim(regexp_replace(upper(translate(public.nrm_vn(s),'Đđ','DD')),'[[:space:]]+',' ','g')) AS v
   ), parsed AS (
-    SELECT regexp_replace(regexp_replace(v,'^(?:(?:(?:MBVCB|IBFT|FT)[ .:_/-]*)?[0-9]+[ .:_/-]+)+',''),
-      ' (?:DA )?(?:CK|CHUYEN|TRA|NOP|DONG|GUI|TT|THANH TOAN)\M.*$','') AS name FROM normalized
+    SELECT regexp_replace(regexp_replace(v,'^(?:(?:(?:MBVCB|IBFT|FT|CT DEN)[ .:_/-]*\d+|\d+IBT[A-Z0-9]+|\d+)[ .:_/-]+)+',''),
+      '[ :-]+(?:P\d{2,3}|(?:DA )?(?:CK|CHUYEN|THANH TOAN|NOP PHI|(?:TRA|NOP|DONG|GUI|TT)[ :-]+(?:TIEN|PHONG|COC|THANG|HOA DON|DIEN|NUOC|SO|P?\d+)))\M.*$','') AS name FROM normalized
     WHERE v !~ '\m(?:IGNORE|PROMPT|SYSTEM|INSTRUCTIONS?|ASSISTANT|SELECT|DELETE|DROP|UPDATE|INSERT|OTP|BO QUA|LENH AI)\M'
   )
   SELECT name FROM parsed WHERE length(name)<=100 AND name ~ '^[A-Z]{2,}( [A-Z]+){1,6}$'
-    AND name !~ '^(?:DONG|TRA|NOP|GUI|CHUYEN|CK|TT|THANH TOAN)\M'
+    AND name !~ ' (?:THI|VAN)$'
+    AND name !~ '^(?:DONG (?:TIEN|PHONG|COC|THANG|HOA DON|DIEN|NUOC|SO)|TRA|NOP|GUI|CHUYEN|CK|TT|THANH TOAN)\M'
     AND name !~ '\m(?:CUA HANG|SHOP|STORE|BANK|NGAN HANG|VIETCOMBANK|VCB|CONG TY|CTY|TNHH|DOANH NGHIEP|CO PHAN|DICH VU|NHA HANG|KHACH SAN|SIEU THI|QUAN AN|NGUOI THU|CHU NHA|KHACH HANG|NGUOI NHAN|THU HUONG|CHUYEN|GIAO DICH|NOI DUNG|THANG|CHO|TIEN THUE|DIEN NUOC|NAPAS|TRANSFER)\M'
     AND (name ~ '^(?:NGUYEN|TRAN|LE|PHAM|HOANG|HUYNH|PHAN|VU|VO|DANG|BUI|DO|HO|NGO|DUONG|LY|DINH|TRINH|MAI|TRUONG|CAO|LAM|LUU|LUONG|DOAN|DIEP|HA|TANG|THAI|TONG|PHUNG|CHAU|TA|LA|QUACH|TO|DAO|BACH|KIEU|TON|DONG|TRIEU|KHONG|VUONG|THACH|DAM|LAC|GIANG|KHUAT|HUA|LI|CHU|VAN|THIEU) '
       OR name ~ '^(?:MINH|BAO|ANH|THU|THUY|NGOC|KIM|GIA|THANH|QUOC|TUAN|NHU|HAI|HONG|NHAT|KHANH|DUC|QUANG|PHUONG|TRUC|THIEN|MY|YEN|XUAN) (?:AN|ANH|BAO|BINH|CHAU|CHI|DUNG|DUC|HA|HAI|HAN|HANG|HANH|HIEU|HOA|HOANG|HUY|HUONG|HUNG|KHANG|KHOA|LAN|LINH|LONG|MAI|MINH|NAM|NGA|NGOC|NHI|NHUNG|PHONG|PHUC|PHUONG|QUAN|QUYNH|SON|TAM|THAO|THU|THUY|TIEN|TRANG|TRINH|TU|TUAN|VY|Y)$')
@@ -827,6 +828,10 @@ BEGIN
     RAISE insufficient_privilege;
   END IF;
   SELECT * INTO s FROM app_private.bank_settings WHERE organization_id=o;
+  -- Người thu chỉ cần biết có nên mở khối dò. Quyền ghép lấy từ từng dòng detail.
+  IF q IS NULL AND owner_ok IS NOT TRUE AND public.is_super_admin() IS NOT TRUE THEN
+    RETURN jsonb_build_object('ok',true,'data',jsonb_build_object('enabled',coalesce(s.enabled,false)));
+  END IF;
   IF q IS NOT NULL THEN
     SELECT * INTO old_request FROM app_private.bank_audit WHERE organization_id=o AND action='settings' AND request_id=q;
     again:=FOUND;
@@ -852,7 +857,7 @@ BEGIN
     END IF;
   END IF;
   RETURN jsonb_build_object('ok',true,'data',jsonb_build_object(
-    'enabled',coalesce(s.enabled,false),'confirmEnabled',coalesce(s.confirm_enabled,false),'aiEnabled',coalesce(s.ai_enabled,false),
+    'canManage',owner_ok IS TRUE,'enabled',coalesce(s.enabled,false),'confirmEnabled',coalesce(s.confirm_enabled,false),'aiEnabled',coalesce(s.ai_enabled,false),
     'days',coalesce(s.days,1),'maxDelta',coalesce(s.max_delta,0),'rev',coalesce(s.rev,0),'replayed',again)
     || CASE WHEN owner_ok THEN jsonb_build_object('dailyLimit',coalesce(s.daily_limit,0),'retentionDays',coalesce(s.retention_days,90),
       'visionModel',s.vision_model,'rankModel',s.rank_model) ELSE '{}'::jsonb END);

@@ -28,7 +28,8 @@ it('Tin mã hóa, khảo sát khi tắt, xếp sổ N/K, bật sau khi gắn, ph
   expect((await n.inspect(sourceId)).queued).toBe(4);
   const data = await n.sources({ sourceId });
   if (process.env.SHOW_BANK_FIXTURE === '1') console.info(JSON.stringify({ ok: true, data }));
-  expect(data).toMatchObject({ remaining: 0, errors: 0, next: null });
+  expect(data).toMatchObject({ remaining: 0, inspecting: 0, errors: 0, next: null });
+  expect(new Set(data.rows.map(r => r.accountKey)).size).toBe(3);
   expect(data.rows).toHaveLength(3);
   const account = data.rows.find((r) => r.tail4 === '1101');
   expect(account.channels.map((c) => c.channel)).toEqual(['app', 'sms']);
@@ -63,6 +64,8 @@ it('Tin mã hóa, khảo sát khi tắt, xếp sổ N/K, bật sau khi gắn, ph
   expect(await n.map(action, q)).toEqual({ ...mapping, replayed: true });
   expect((await n.sources({ sourceId })).mappings[0]).toMatchObject({
     mappingId: mapping.mappingId,
+    observationId: row.observationId,
+    label: expect.any(String),
     accountId: SO_B,
   });
   await n.map(bind({ ...account, ...account.channels[0] }, { receiverId: mapping.receiverId }));

@@ -2,7 +2,7 @@ import { RecoveredPicker } from '@/components/PhotoRecovery';
 import {invoiceFailureMessage} from '@/lib/invoiceFeedback';
 import { voucherOutcomeUnknown } from "@/lib/voucherFeedback";
 import { collectionFailureMessage } from '@/lib/collectionFeedback';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { format } from 'date-fns';
 import {
   Wallet,
@@ -60,6 +60,8 @@ import { fetchRecentInvoiceCollections } from '@/hooks/useCollectionTenders';
 import { changeAccountOptions, ownChangeAccountName } from '@/lib/changeAccounts';
 import { collectionClock, findRecentDuplicateCollection } from '@/lib/duplicateCollection';
 import { useAuth } from '@/hooks/useAuth';
+import { TransferStatus } from '@/components/bank-reconcile/TransferStatus';
+import { useReconcile } from '@/lib/bank-reconcile/context';
 import { supabase } from '@/integrations/supabase/client';
 import { restoredReceipt, uploadReceiptToStorage, validateReceiptFile } from '@/lib/receiptUpload';
 import { startCollectionTiming } from '@/lib/collectionTiming';
@@ -141,6 +143,7 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
   const { data: buildings } = useBuildings({ enabled: open });
   const { data: accounts = [] } = useAccounts({ enabled: open });
   const { data: authUser } = useAuth();
+  const reconcile = useReconcile();
   const currentUserId = authUser?.id ?? null;
   const bulkMutation = useBulkRecordPayment();
   const { data: permissions } = useMyPermissions();
@@ -185,14 +188,14 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
   }>>(new Map());
   // ─── Toà đang chọn → tổ chức (lọc sổ thối / làm tròn cùng tổ chức) ───
   const selectedBuilding = useMemo(
-    () => (buildings ?? []).find((building: any) => building.id === buildingId) ?? null,
+    () => (buildings ?? []).find((building) => building.id === buildingId) ?? null,
     [buildings, buildingId],
   );
   const buildingOrganizationId = selectedBuilding?.organization_id ?? null;
   // Chỉ dùng sổ quỹ cùng tổ chức với toà đang chọn — tránh chọn nhầm sổ tenant khác.
   const organizationAccounts = useMemo(
     () =>
-      (accounts as any[]).filter(
+      accounts.filter(
         (account) =>
           !buildingOrganizationId || account.organization_id === buildingOrganizationId,
       ),
@@ -314,14 +317,14 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
       if (error) throw error;
 
       const next: RowData[] = (data || [])
-        .map((inv: any) => {
+        .map((inv) => {
           const total = Number(inv.total_amount) || 0;
           const paid = Number(inv.paid_amount) || 0;
           const remaining =
             Number(inv.remaining_amount) || Math.max(0, total - paid);
           const cc = inv.contract?.contract_customers ?? [];
           const rep =
-            cc.find((x: any) => x.is_representative)?.customer?.full_name ??
+            cc.find((x) => x.is_representative)?.customer?.full_name ??
             cc[0]?.customer?.full_name ??
             '—';
           return {
@@ -357,7 +360,7 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
       setRows(next);
       setLoadedBuildingId(buildingId);
       setLoaded(true);
-    } catch (err: any) {
+    } catch (err) {
       console.error(err);
       toast({
         variant: 'destructive',
@@ -722,6 +725,7 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
       });
 
       setConfirmedVoucherIds(previous=>[...new Set([...previous,...(result.voucherIds ?? [])])]);
+      reconcile?.afterSave(receivingOrgId, result.transfers);
       result.ok.forEach(id=>unknownInvoicesRef.current.add(id));
       result.failures.filter(f=>f.outcomeUnknown).forEach(f=>unknownInvoicesRef.current.add(f.invoice_id));
       if (result.failures.length === 0) {
@@ -744,7 +748,7 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
         );
         setFailures(result.failures);
       }
-    } catch (err: any) {
+    } catch (err) {
       console.error(err);
       if(moneyRequestStarted && voucherOutcomeUnknown(err)){selected.forEach(row=>unknownInvoicesRef.current.add(row.invoice_id));setRows(previous=>previous.map(row=>unknownInvoicesRef.current.has(row.invoice_id)?{...row,selected:false}:row));}
       setSubmitError(moneyRequestStarted ? collectionFailureMessage(err) : "Chưa gửi lệnh thu tiền. Không tải được chứng từ đã chọn; dữ liệu đã nhập vẫn được giữ để kiểm tra.");
@@ -756,7 +760,7 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
   return (
     <Dialog open={open} onOpenChange={handleClose}>
       <DialogContent
-        className="max-w-[1700px] max-h-[92vh] overflow-hidden flex flex-col"
+        className="group/bulk max-w-[1700px] max-h-[92vh] overflow-hidden flex flex-col"
         style={{ width: 'calc(100vw - 32px)' }}
       >
         <DialogHeader>
@@ -777,7 +781,7 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
                 <SelectValue placeholder="Chọn toà..." />
               </SelectTrigger>
               <SelectContent>
-                {(buildings ?? []).map((b: any) => (
+                {(buildings ?? []).map((b) => (
                   <SelectItem key={b.id} value={b.id}>
                     {b.name}
                   </SelectItem>
@@ -977,8 +981,8 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
                   newPaid > 0 && newPaid < r.total_amount && !willRound;
                 const noChange = net === 0;
                 return (
+                  <Fragment key={r.invoice_id}>
                   <tr
-                    key={r.invoice_id}
                     className={
                       r.error
                         ? 'bg-red-50'
@@ -1216,6 +1220,19 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
                       )}
                     </td>
                   </tr>
+                  {open && r.selected && !unknownInvoicesRef.current.has(r.invoice_id) &&
+                    (['TK', 'TT'] as const).map(method => {
+                      const amount = method === 'TK' ? r.amount_tk : r.amount_tt;
+                      if (!amount) return null;
+                      const accountId = rowBookId(r, method);
+                      const competing = rows.some(other => other.selected && (['TK', 'TT'] as const).some(m =>
+                        (other !== r || m !== method) && (m === 'TK' ? other.amount_tk : other.amount_tt) === amount
+                        && rowBookId(other, m) === accountId));
+                      return <TransferStatus key={method} org={receivingOrgId} invoiceId={r.invoice_id} paid={r.paid_amount}
+                        day={paymentDate} amount={amount} method={method} lineKey={method} image={r.receipt_preview_url}
+                        accountId={accountId} competing={competing} table={showAccountColumns ? 15 : 13} />;
+                    })}
+                  </Fragment>
                 );
               })}
             </tbody>
@@ -1256,14 +1273,14 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
           </div>
         )}
 
-        <DialogFooter className="pt-2">
+        <DialogFooter className="pt-2 max-sm:group-has-[[data-bank-status]]/bulk:flex-row max-sm:group-has-[[data-bank-status]]/bulk:gap-2 max-sm:group-has-[[data-bank-status]]/bulk:[&>button]:min-h-11">
           <Button variant="outline" onClick={handleClose} disabled={submitting}>
             Huỷ
           </Button>
           <Button
             onClick={handleSubmit}
             disabled={submitting || totals.count === 0}
-            className="bg-green-600 hover:bg-green-700"
+            className="bg-green-600 hover:bg-green-700 group-has-[[data-bank-status]]/bulk:bg-green-700 group-has-[[data-bank-status]]/bulk:hover:bg-green-800"
           >
             {submitting ? (
               <>

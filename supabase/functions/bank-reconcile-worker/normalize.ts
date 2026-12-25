@@ -12,11 +12,13 @@ export function payer(description: string | null) {
     /\b(?:IGNORE|PROMPT|SYSTEM|INSTRUCTIONS?|ASSISTANT|SELECT|DELETE|DROP|UPDATE|INSERT|OTP|BO QUA|LENH AI)\b/
       .test(text)
   ) return null;
-  const name = text.replace(/^(?:(?:(?:MBVCB|IBFT|FT)[ .:_/-]*)?\d+[ .:_/-]+)+/, '')
-    .replace(/ (?:DA )?(?:CK|CHUYEN|TRA|NOP|DONG|GUI|TT|THANH TOAN)\b.*$/, '');
+  // TRA, DONG cũng là thành phần tên. Chỉ cắt khi có bổ ngữ thanh toán.
+  const name = text.replace(/^(?:(?:(?:MBVCB|IBFT|FT|CT DEN)[ .:_/-]*\d+|\d+IBT[A-Z0-9]+|\d+)[ .:_/-]+)+/, '')
+    .replace(/[ :-]+(?:P\d{2,3}|(?:DA )?(?:CK|CHUYEN|THANH TOAN|NOP PHI|(?:TRA|NOP|DONG|GUI|TT)[ :-]+(?:TIEN|PHONG|COC|THANG|HOA DON|DIEN|NUOC|SO|P?\d+)))\b.*$/, '');
   if (
-    /^(?:DONG|TRA|NOP|GUI|CHUYEN|CK|TT|THANH TOAN)\b/.test(name) || name.length > 100 ||
-    !/^[A-Z]{2,}( [A-Z]+){1,6}$/.test(name) ||
+    /^(?:DONG (?:TIEN|PHONG|COC|THANG|HOA DON|DIEN|NUOC|SO)|TRA|NOP|GUI|CHUYEN|CK|TT|THANH TOAN)\b/.test(name) ||
+    name.length > 100 ||
+    / (?:THI|VAN)$/.test(name) || !/^[A-Z]{2,}( [A-Z]+){1,6}$/.test(name) ||
     /\b(?:CUA HANG|SHOP|STORE|BANK|NGAN HANG|VIETCOMBANK|VCB|CONG TY|CTY|TNHH|DOANH NGHIEP|CO PHAN|DICH VU|NHA HANG|KHACH SAN|SIEU THI|QUAN AN|NGUOI THU|CHU NHA|KHACH HANG|NGUOI NHAN|THU HUONG|CHUYEN|GIAO DICH|NOI DUNG|THANG|CHO|TIEN THUE|DIEN NUOC|NAPAS|TRANSFER)\b/
       .test(name)
   ) return null;

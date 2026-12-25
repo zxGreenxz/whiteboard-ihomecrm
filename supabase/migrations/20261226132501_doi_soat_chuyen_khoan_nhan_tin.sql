@@ -4,6 +4,8 @@ ALTER TABLE app_private.bank_transaction_events
   ADD COLUMN IF NOT EXISTS inspection boolean NOT NULL DEFAULT false,
   ADD COLUMN IF NOT EXISTS prepared bytea;
 ALTER TABLE app_private.bank_source_mappings ADD COLUMN IF NOT EXISTS scanned_event_at timestamptz;
+-- Giữ đúng tin đã chọn để sửa sổ trước cả lần chạy nền đầu tiên.
+ALTER TABLE app_private.bank_source_mappings ADD COLUMN IF NOT EXISTS observation_id uuid;
 CREATE INDEX IF NOT EXISTS bank_rec_parser ON app_private.bank_transaction_events(parser_rev,mapping_id)
   WHERE reason='disabled' OR parser_rev<1;
 CREATE INDEX IF NOT EXISTS bank_rec_pending ON app_private.bank_transaction_events(source_id,effective_day)
@@ -191,8 +193,8 @@ BEGIN
         WHERE e.source_id=sid AND span @> e.effective_at AND e.direction='in' AND (e.bank_code<>ar.bank_code
         OR (e.tail4 IS NOT NULL AND app_private.bank_rec_tail_v1(e.tail4,ar.tail4) IS NOT TRUE) OR e.account_tag<>ar.account_tag))
       THEN RAISE SQLSTATE 'PT409'; END IF;
-    INSERT INTO app_private.bank_source_mappings(organization_id,source_id,receiver_id,channel,sender_rule,single_account,valid,verified_by,monitored_device)
-      VALUES(o,sid,rid,obs.channel,obs.sender_rule,single_ac,span,actor,src.device_id) RETURNING id,rev INTO mid,new_rev;
+    INSERT INTO app_private.bank_source_mappings(organization_id,source_id,receiver_id,channel,sender_rule,single_account,valid,verified_by,monitored_device,observation_id)
+      VALUES(o,sid,rid,obs.channel,obs.sender_rule,single_ac,span,actor,src.device_id,obs.event_id) RETURNING id,rev INTO mid,new_rev;
     n:=app_private.bank_rec_queue_v1(sid,span,b,false,true);
   ELSE
     mid:=(x->>'mappingId')::uuid;
@@ -255,14 +257,18 @@ BEGIN
   END IF;
   WITH books AS MATERIALIZED (
     SELECT ac.id,ac.name FROM public.accounts ac WHERE ac.organization_id=o AND NOT ac.is_virtual
-      AND ac.deleted_at IS NULL AND (ac.stopped_at IS NULL OR ac.stopped_at>lo)
+      AND ac.deleted_at IS NULL AND ac.stopped_at IS NULL
       AND EXISTS (SELECT FROM app_private.bank_rec_buildings_v1(o,ac.id))
   ), receipts AS MATERIALIZED (
     SELECT DISTINCT v.book,v.day,v.amount FROM app_private.bank_rec_receipts_v1(o,ARRAY(SELECT id FROM books),lo,hi) v
       WHERE o IS NOT NULL AND v.eligibility='eligible'
-  ), scoped AS MATERIALIZED (
+  ), visible AS (
     SELECT e.*,m.rev,m.receiver_id,m.revoked_at,m.valid,m.single_account,s.enabled AND s.revoked_at IS NULL AS live,
-      s.last_seen_at,m.checked_at,m.monitor_at
+      s.last_seen_at,m.checked_at,m.monitor_at,raw.occurred_at,raw.received_at,
+      -- Khóa ghép các kỳ 90 ngày. Không xuất dấu tài khoản, không nối theo đuôi.
+      first_value(e.event_id) OVER (PARTITION BY e.source_id,e.bank_code,e.account_tag,e.tail4,
+        CASE WHEN e.account_tag IS NULL THEN e.channel END,CASE WHEN e.account_tag IS NULL THEN e.sender_rule END
+        ORDER BY e.effective_at,e.event_id) AS account_key
     FROM app_private.bank_transaction_events e JOIN app_private.bank_inbound_events raw ON raw.id=e.event_id AND raw.source_id=e.source_id
     JOIN app_private.bank_event_sources s ON s.id=e.source_id
     LEFT JOIN app_private.bank_source_mappings m ON m.id=e.mapping_id
@@ -273,14 +279,15 @@ BEGIN
         ON z.receiver_id=r.id AND z.revoked_at IS NULL AND z.valid @> e.effective_at
         WHERE z.organization_id<>o AND r.bank_code=e.bank_code AND (r.account_tag=e.account_tag OR
           (z.source_id=e.source_id AND (z.single_account OR app_private.bank_rec_tail_v1(r.tail4,e.tail4))))))
-      AND (e.effective_day BETWEEN lo AND hi OR (e.effective_day IS NULL AND
-        (raw.occurred_at::date BETWEEN lo AND hi OR raw.received_at::date BETWEEN lo AND hi)))
+  ), scoped AS MATERIALIZED (
+    SELECT * FROM visible e WHERE e.effective_day BETWEEN lo AND hi OR (e.effective_day IS NULL AND
+      (e.occurred_at::date BETWEEN lo AND hi OR e.received_at::date BETWEEN lo AND hi))
   ), representatives AS (
     SELECT e.*,row_number() OVER (PARTITION BY source_id,bank_code,account_tag,tail4,mapping_id,channel,sender_rule ORDER BY event_id) AS rn
     FROM scoped e WHERE e.direction='in' AND e.state NOT IN ('unknown','failed','ignored') AND (NOT coalesce((f->>'onlyUnmapped')::boolean,false)
       OR e.mapping_id IS NULL OR e.revoked_at IS NOT NULL OR NOT e.valid @> e.effective_at)
   ), observations AS MATERIALIZED (
-    SELECT (array_agg(e.event_id ORDER BY e.event_id))[1] AS id,e.source_id,e.bank_code,e.tail4,
+    SELECT (array_agg(e.event_id ORDER BY e.event_id))[1] AS id,e.source_id,e.bank_code,e.tail4,e.account_key,
       (array_agg(e.channel ORDER BY e.event_id))[1] AS channel,(array_agg(e.sender_rule ORDER BY e.event_id))[1] AS sender_rule,
       jsonb_agg(jsonb_build_object('channel',e.channel,'senderRule',e.sender_rule,'observationId',e.event_id)
         ORDER BY e.channel,e.sender_rule) FILTER(WHERE rn=1) AS channels,
@@ -291,13 +298,13 @@ BEGIN
         WHEN e.mapping_id IS NOT NULL THEN 'mapped'
         WHEN e.tail4 IS NULL THEN 'no_tail' ELSE 'unmapped' END AS status
     FROM representatives e
-    GROUP BY e.source_id,e.bank_code,e.tail4,e.account_tag,
+    GROUP BY e.source_id,e.bank_code,e.tail4,e.account_tag,e.account_key,
       CASE WHEN e.account_tag IS NULL THEN e.channel END,CASE WHEN e.account_tag IS NULL THEN e.sender_rule END,e.mapping_id,e.rev,
       e.receiver_id,e.revoked_at,e.valid,e.single_account,e.live,e.last_seen_at,e.checked_at
   ), page AS (
     SELECT * FROM observations WHERE after_id IS NULL OR id>after_id ORDER BY id LIMIT n+1
   ), rows_out AS (
-    SELECT p.id,jsonb_build_object('observationId',p.id,'sourceId',p.source_id,'bankCode',p.bank_code,'tail4',p.tail4,
+    SELECT p.id,jsonb_build_object('observationId',p.id,'accountKey',p.account_key,'sourceId',p.source_id,'bankCode',p.bank_code,'tail4',p.tail4,
       'channel',p.channel,'senderRule',p.sender_rule,'channels',p.channels,'firstDay',p.first_day,'n',p.total,'status',p.status,'active',p.live,
       'lastSeenAt',p.last_seen_at,'checkedAt',p.checked_at,'mappingId',p.mapping_id,'receiverId',p.receiver_id,'rev',coalesce(p.rev,0),
       'singleAccount',p.single_account,'from',lower(p.valid),'to',upper(p.valid),
@@ -312,6 +319,7 @@ BEGIN
   SELECT jsonb_build_object('rows',coalesce((SELECT jsonb_agg(row_data ORDER BY id) FROM rows_out),'[]'::jsonb),
     'next',CASE WHEN (SELECT count(*) FROM page)>n THEN jsonb_build_object('token',token,'id',(SELECT id FROM rows_out ORDER BY id DESC LIMIT 1)) END,
     'remaining',count(*) FILTER(WHERE state IN ('queued','running')),
+    'inspecting',count(*) FILTER(WHERE inspection AND NOT paused AND state IN ('queued','running')),
     'paused',count(*) FILTER(WHERE paused),'errors',count(*) FILTER(WHERE state IN ('failed','unknown') OR (state='done' AND reason IN ('timeout','source_changed'))),
     'reasons',coalesce((SELECT jsonb_object_agg(reason,num) FROM (SELECT reason,count(*) num FROM scoped WHERE reason IS NOT NULL GROUP BY reason) r),'{}'::jsonb))
   INTO data FROM scoped;
@@ -319,10 +327,12 @@ BEGIN
   IF o IS NOT NULL THEN
     data:=data||jsonb_build_object('mappings',coalesce((
       SELECT jsonb_agg(jsonb_build_object('sourceId',m.source_id,'mappingId',m.id,'rev',m.rev,'receiverId',r.id,
-        'accountId',r.account_id,'bankCode',r.bank_code,'tail4',r.tail4,'channel',m.channel,'senderRule',m.sender_rule,
+        'accountId',r.account_id,'label',ac.name,'observationId',m.observation_id,
+        'bankCode',r.bank_code,'tail4',r.tail4,'channel',m.channel,'senderRule',m.sender_rule,
         'singleAccount',m.single_account,'from',lower(m.valid),'to',upper(m.valid),'checkedAt',m.checked_at,
         'seenAt',m.seen_at,'gap',g.reason) ORDER BY m.source_id,m.id)
       FROM app_private.bank_source_mappings m JOIN app_private.bank_receivers r ON r.id=m.receiver_id AND r.organization_id=o
+      JOIN public.accounts ac ON ac.id=r.account_id AND ac.organization_id=o
       JOIN app_private.bank_event_sources s ON s.id=m.source_id AND (s.organization_id IS NULL OR s.organization_id=o)
       LEFT JOIN app_private.bank_source_gaps g ON g.mapping_id=m.id AND g.organization_id=o AND g.end_at IS NULL
       WHERE m.organization_id=o AND (sid IS NULL OR m.source_id=sid) AND m.revoked_at IS NULL

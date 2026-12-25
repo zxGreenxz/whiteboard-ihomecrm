@@ -347,6 +347,8 @@ it('13. Quyền sổ, DENY và thu hồi trước replay, không gieo lại quy�
 it('13. ACL chặn vai và bảng riêng, công tắc mặc định tắt, kiểm phiên bản cài đặt', async () => {
   const settings = await n.call('settings', null, null, NGOAI, CTY_KHAC);
   expect(settings).toMatchObject({ rev: 0, enabled: false, aiEnabled: false, confirmEnabled: false });
+  expect(await n.call('settings', null, null, GIU_AB)).toEqual({ enabled: true });
+  expect(await n.call('settings', null)).toMatchObject({ canManage: true, rev: 1, aiEnabled: false });
   await denied(NGOAI, rpc('vouchers', dates, null, CTY_KHAC));
   await denied(LAP, rpc('settings', { rev: 1, enabled: false }, randomUUID()));
   await denied(CHU, rpc('settings', { rev: 0, enabled: false }, randomUUID()), 'PT409');

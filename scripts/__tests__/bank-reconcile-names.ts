@@ -1,5 +1,18 @@
 // Dữ liệu giả dùng chung cho Deno và PostgreSQL.
 export const names: [string, string | null][] = [
+  ['NGUYEN THI TRA MY chuyen tien', 'NGUYEN THI TRA MY'],
+  ['LE VAN DONG chuyen tien', 'LE VAN DONG'],
+  ['DONG THI TRA MY CK', 'DONG THI TRA MY'],
+  ['LE VAN A tra so 305', 'LE VAN A'],
+  ['5123IBT1aW7Q9XYZ.NGUYEN VAN A tra tien phong', 'NGUYEN VAN A'],
+  ['CT DEN:0123 NGUYEN VAN A chuyen khoan', 'NGUYEN VAN A'],
+  ['NGUYEN VAN A-chuyen tien', 'NGUYEN VAN A'],
+  ['NGUYEN VAN A P305 T12', 'NGUYEN VAN A'],
+  ['NGUYEN THI chuyen tien', null],
+  ['LE VAN', null],
+  ['LE TRA MY gui coc', 'LE TRA MY'],
+  ['PHAM DONG HA dong 305', 'PHAM DONG HA'],
+  ['TRAN VAN A tt hoa don', 'TRAN VAN A'],
   ['NGUYEN VAN A da chuyen tien cho LE VAN B', 'NGUYEN VAN A'],
   ['NGUYEN VAN A chuyen tien', 'NGUYEN VAN A'],
   ['NGUYEN VAN A CK tien phong', 'NGUYEN VAN A'],

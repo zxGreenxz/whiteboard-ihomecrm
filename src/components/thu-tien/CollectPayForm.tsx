@@ -23,6 +23,7 @@ import { validateReceiptFile } from '@/lib/receiptUpload';
 import { fmtFull, fmtShort, todayISO } from '@/lib/collect';
 import { deriveOverpayPolicy, planCollect, type CollectMethod } from '@/lib/collectPlan';
 import { ChangeAmountInput } from './ChangeAmountInput';
+import { TransferStatus } from '@/components/bank-reconcile/TransferStatus';
 
 const formatVN = (n: number) => (n > 0 ? n.toLocaleString('vi-VN') : '');
 const parseVN = (s: string): number => {
@@ -65,6 +66,7 @@ export interface PayFormState {
 }
 
 interface Props {
+  probe?: { org?: string | null; invoiceId: string; paid: number };
   remaining: number;
   /** Sổ được nhận theo từng hình thức (máy chủ quyết); TM = [sổ tiền mặt riêng]. */
   books: Record<CollectMethod, PayFormBook[]>;
@@ -87,6 +89,7 @@ const ALL: CollectMethod[] = ['TM', 'TK', 'TT'];
 const MAC_DINH_THIEU_SO = (method: CollectMethod) => missingReceivingBookMessage(method);
 
 export function CollectPayForm({
+  probe,
   remaining,
   books,
   missingBookMessage = MAC_DINH_THIEU_SO,
@@ -319,6 +322,9 @@ export function CollectPayForm({
                   </button>
                 )}
               </div>
+              {probe && !lineBlocks[idx] && <TransferStatus {...probe} {...line} day={paymentDate} image={receiptPreview}
+                lineKey={String(idx)} competing={lines.some((other, i) => i !== idx && other.method !== 'TM'
+                  && other.accountId === line.accountId && other.amount === line.amount)} />}
               {issue(`lines.${idx}.method`)}
               {issue(`lines.${idx}.amount`)}
               {lineBlocks[idx] && !issueFor(`lines.${idx}.method`) && <p className="pf-hint err" role="alert">{lineBlocks[idx]}</p>}
