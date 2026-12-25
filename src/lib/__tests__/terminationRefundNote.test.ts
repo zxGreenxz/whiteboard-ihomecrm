@@ -50,7 +50,7 @@ const goc = (over: Partial<TerminationRefundFacts> = {}): TerminationRefundFacts
 describe("buildTerminationHeaderLines — từng dòng, không gộp cụm", () => {
   it("5 dòng đầu + phiếu cọc gộp hoá đơn ghi rõ phần cọc / tổng phiếu, kết bằng dấu -", () => {
     expect(buildTerminationHeaderLines(goc())).toEqual([
-      "[HOÀN KHÁCH THANH LÝ] Phiếu chi hoàn khách (tiền thật). CHỌN SỔ QUỸ chi tiền (Sửa phiếu) rồi mới duyệt được.",
+      "[HOÀN KHÁCH THANH LÝ] Phiếu chi hoàn khách (tiền thật). CHƯA CHI: người giữ sổ bấm Chi, chọn sổ và thêm ảnh.",
       "QUYẾT TOÁN THANH LÝ 01/08/2026 — HĐ HĐT-056021/01042025",
       "104/405PVB · bắt đầu 01/04/2025 · kết thúc 01/08/2026 (HĐT-056021/01042025 - 1)",
       "Cọc đã thu: 4.200.000 đ",
@@ -59,7 +59,7 @@ describe("buildTerminationHeaderLines — từng dòng, không gộp cụm", () 
     ]);
   });
 
-  it("phiếu đã duyệt / đã gán sổ ⇒ không còn nhắc CHỌN SỔ QUỸ", () => {
+  it("phiếu đã chi / đã gán sổ ⇒ không còn nhắc CHƯA CHI", () => {
     const lines = buildTerminationHeaderLines(
       goc({ voucher: { ...goc().voucher, approval_status: "APPROVED", account_id: "a1" } }),
     );

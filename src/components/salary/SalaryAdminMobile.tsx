@@ -47,6 +47,8 @@ interface AdminMobileProps {
   pending: PendingPayout[];
   /** Bảng lương đang tải lại: số còn nhận có thể là số cũ, nên khoá nút Chi trong lúc đó. */
   refreshing?: boolean;
+  /** Câu báo đang xem số cũ vì lượt tải lại hỏng, kèm nút Tải lại. */
+  notice?: React.ReactNode;
   canLock: boolean;
   canPay: boolean;
   canManageSalary: boolean;
@@ -576,8 +578,8 @@ function BreakdownSheet({ m, canPay, unspent, locked, onClose, onPay, onAdjust, 
   );
 }
 
-function PayoutSheet({ m, unspent, refreshing, accounts, period, onClose, onPay }: {
-  m: SalManager; unspent: UnspentProps; refreshing: boolean; accounts: SalaryAccount[]; period: { label: string; year: number };
+function PayoutSheet({ m, unspent, refreshing, notice, accounts, period, onClose, onPay }: {
+  m: SalManager; unspent: UnspentProps; refreshing: boolean; notice?: React.ReactNode; accounts: SalaryAccount[]; period: { label: string; year: number };
   onClose: () => void; onPay: (payment: SalaryPayOne) => Promise<unknown>;
 }) {
   const feedback = useSalaryFormFeedback("trả lương");
@@ -609,6 +611,7 @@ function PayoutSheet({ m, unspent, refreshing, accounts, period, onClose, onPay 
         <SalaryPayFields form={form} feedback={feedback} dark />
         <div className="flex items-start gap-2 text-[11.5px] text-[#9A8FC4]"><Info size={14} className="mt-0.5 shrink-0" />Bấm Chi là tiền ra khỏi sổ quỹ ngay. Trả làm nhiều đợt thì sửa số tiền rồi Chi từng lần.</div>
         {!feedback.saving && <UnspentNote {...unspent} />}
+        {notice && <div className="rounded-md bg-background text-foreground">{notice}</div>}
       </div>
       <div className="flex gap-2.5 mt-4">
         <button onClick={() => feedback.close(onClose)} className="flex-1 text-[13.5px] font-semibold rounded-[13px] py-3" style={{ color: "#CFC9E0", background: "#17132A", border: "1px solid #322A55" }}>Đóng</button>
@@ -622,8 +625,8 @@ function PayoutSheet({ m, unspent, refreshing, accounts, period, onClose, onPay 
   );
 }
 
-function BatchSheet({ managers, waiting, refreshing, accounts, period, onClose, onPay }: {
-  managers: SalManager[]; waiting: ReadonlySet<string>; refreshing: boolean; accounts: SalaryAccount[]; period: { label: string; year: number };
+function BatchSheet({ managers, waiting, refreshing, notice, accounts, period, onClose, onPay }: {
+  managers: SalManager[]; waiting: ReadonlySet<string>; refreshing: boolean; notice?: React.ReactNode; accounts: SalaryAccount[]; period: { label: string; year: number };
   onClose: () => void; onPay: (payment: SalaryPayMany) => Promise<unknown>;
 }) {
   const feedback = useSalaryFormFeedback("trả lương");
@@ -656,6 +659,7 @@ function BatchSheet({ managers, waiting, refreshing, accounts, period, onClose, 
       )}
 
       {rows.length > 0 && <div className="space-y-3"><SalaryPayFields form={form} feedback={feedback} dark /></div>}
+      {notice && <div className="mt-3 rounded-md bg-background text-foreground">{notice}</div>}
 
       <div className="flex gap-2.5 mt-3.5">
         <button onClick={() => feedback.close(onClose)} className="flex-1 text-[13.5px] font-semibold rounded-[13px] py-3" style={{ color: "#CFC9E0", background: "#17132A", border: "1px solid #322A55" }}>Đóng</button>
@@ -907,6 +911,7 @@ export default function SalaryAdminMobile(props: AdminMobileProps) {
         style={{ height: "100dvh", background: "radial-gradient(80% 30% at 50% 0%, #241a44 0%, transparent 55%), #17132A" }}>
         <div className="flex-1 overflow-y-auto [&::-webkit-scrollbar]:hidden"
           style={{ WebkitOverflowScrolling: "touch", paddingTop: "env(safe-area-inset-top)" }}>
+          {props.notice && <div className="m-3 rounded-md bg-background text-foreground">{props.notice}</div>}
           {leavesQuery.isError && <QueryRegion label="đơn nghỉ chờ duyệt" queries={[leavesQuery]} skeleton="none"><span /></QueryRegion>}
           {loading ? (
             <LoadingScreen period={period} {...headerNav} />
@@ -960,14 +965,14 @@ export default function SalaryAdminMobile(props: AdminMobileProps) {
             onGoLog={() => { setSheet(null); setTab("log"); }} />
         )}
         {sheet?.kind === "payout" && (
-          <PayoutSheet m={live(sheet.m)} unspent={unspentOf(sheet.m)} refreshing={props.refreshing ?? false} accounts={accounts} period={period} onClose={() => setSheet(null)} onPay={onPay} />
+          <PayoutSheet m={live(sheet.m)} unspent={unspentOf(sheet.m)} refreshing={props.refreshing ?? false} notice={props.notice} accounts={accounts} period={period} onClose={() => setSheet(null)} onPay={onPay} />
         )}
         {sheet?.kind === "adjust" && (
           <AdjustSheet m={sheet.m} edit={sheet.edit} onClose={() => setSheet(null)}
             onSave={(p) => onSaveAdjustment(sheet.m.id, p)} />
         )}
         {sheet?.kind === "batch" && (
-          <BatchSheet managers={managers} waiting={waiting} refreshing={props.refreshing ?? false} accounts={accounts} period={period} onClose={() => setSheet(null)} onPay={onPayMany} />
+          <BatchSheet managers={managers} waiting={waiting} refreshing={props.refreshing ?? false} notice={props.notice} accounts={accounts} period={period} onClose={() => setSheet(null)} onPay={onPayMany} />
         )}
         {sheet?.kind === "close" && (
           <CloseSheet locked={locked} period={period} unpaidCount={metrics.unpaidCount} onClose={() => setSheet(null)}

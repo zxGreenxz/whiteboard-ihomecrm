@@ -11,7 +11,7 @@ const state = vi.hoisted(() => ({
   invoices: { data: [] as unknown[], isLoading: false, isFetching: false, isError: false },
   outstanding: { data: [] as { id: string; amount_due: number }[], isLoading: false, isFetching: false, isError: false },
   deposits: { data: [], isLoading: false, isFetching: false, isError: false },
-  pending: { data: { refund: 0, forfeit: 0 }, isLoading: false, isFetching: false, isError: false },
+  pending: { data: { refund: 0, forfeit: 0, refundVouchers: [] as { id: string; code: string | null }[] }, isLoading: false, isFetching: false, isError: false },
   termination: { data: null as ContractTerminationInfo | null, isLoading: false, isFetching: false, isError: false },
   history: { data: [], isLoading: false, isFetching: false, isError: false },
 }));
@@ -62,7 +62,7 @@ beforeEach(() => {
   state.contract.error = null;
   state.invoices.data = [];
   state.outstanding.data = [];
-  state.pending.data = { refund: 0, forfeit: 0 };
+  state.pending.data = { refund: 0, forfeit: 0, refundVouchers: [] };
   for (const query of Object.values(state)) { query.isLoading = false; query.isFetching = false; query.isError = false; }
   state.termination.data = { termination_type: 'MOVE_OUT', actual_move_out_date: '2026-09-28',
     total_deposit: 2_000, total_deductions: 0, outstanding_debt: 0, early_termination_fee: 0,
@@ -109,11 +109,12 @@ it('maps actual View reader data and both pending counts into the real mobile st
   state.outstanding.data = [{ id: 'invoice', amount_due: 1_000 }];
   state.invoices.data = [{ id: 'invoice', status: 'APPROVED', total_amount: 1_000, paid_amount: 0 }];
   state.termination.data!.posted_refund = 0;
-  state.pending.data = { refund: 1, forfeit: 2 };
+  state.pending.data = { refund: 1, forfeit: 2, refundVouchers: [{ id: 'phieu-hoan', code: 'PC-DEMO' }] };
   const status = show();
   expect(status.getByText(/Nợ hoá đơn.*1\.000/)).toBeTruthy();
   expect(status.getByText(/Chưa hoàn khách.*2\.000/)).toBeTruthy();
-  expect(status.getByText('Phiếu hoàn chờ xử lý (1)')).toBeTruthy();
+  expect(status.getByText('Phiếu trả khách chưa chi (1)')).toBeTruthy();
+  expect(status.getByRole('link', { name: 'Mở phiếu PC-DEMO' })).toBeTruthy();
   expect(status.getByText('Phiếu bỏ cọc chờ xử lý (2)')).toBeTruthy();
 });
 it.each(['invoices', 'outstanding', 'deposits', 'pending', 'termination'] as const)('maps %s loading before displaying completion', key => {

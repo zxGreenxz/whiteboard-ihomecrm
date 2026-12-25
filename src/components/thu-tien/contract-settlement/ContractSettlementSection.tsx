@@ -719,7 +719,7 @@ export function ContractSettlementSection({ buildingIds, period, buildingsLoadin
                     <div style={{ minWidth: 0 }}>
                       <div style={{ fontSize: 12.5 }}>{r.recipientName ?? '—'}</div>
                       <div className={`cs-sub ${r.bankAccount ? '' : 'warn'}`}>
-                        {r.bankAccount ? 'Đã có thông tin nhận' : 'Thiếu tài khoản'}
+                        {r.bankAccount ? 'Đã có thông tin nhận' : 'Chưa có tài khoản nhận'}
                       </div>
                     </div>
                     <div className="cs-amt">
@@ -740,7 +740,7 @@ export function ContractSettlementSection({ buildingIds, period, buildingsLoadin
                         : <span className="cs-tag" style={{ background: st.bg, color: st.fg }}>{st.nhan}</span>}
                       {r.issues.length > 0 && (
                         <div className="cs-issue">{NHAN_VUONG_MAC.vuong[r.issues[0]].nhan}
-                          {r.issues.length > 1 ? ` +${r.issues.length - 1}` : ''}</div>
+                          {r.issues.length > 1 ? ` và ${r.issues.length - 1} điểm khác` : ''}</div>
                       )}
                     </div>
                     <button type="button" className={`cs-go ${v === 'unpaid' ? 'hot' : ''}`}

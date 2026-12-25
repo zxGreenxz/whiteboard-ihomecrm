@@ -24,7 +24,7 @@ export const NHAN_VUONG_MAC = {
     AMOUNT_MISMATCH: { nhan: 'Lệch căn cứ', mau: 'red' as Mau },
     BASIS_UNAVAILABLE: { nhan: 'Không đọc được căn cứ', mau: 'red' as Mau },
     SUPPLEMENT_PENDING: { nhan: 'Có yêu cầu bổ sung', mau: 'violet' as Mau },
-    BASIS_NOT_FOUND: { nhan: 'Chưa có căn cứ', mau: 'grey' as Mau },
+    BASIS_NOT_FOUND: { nhan: 'Chưa có số để đối chiếu', mau: 'grey' as Mau },
     BASIS_NOT_APPLICABLE: { nhan: 'Không có công thức căn cứ', mau: 'grey' as Mau },
     // Cảnh báo, KHÔNG chặn duyệt (isBlocker trả false) — xem chú thích của
     // 'CLASSIFICATION_REVIEW' trong contractSettlement.ts.

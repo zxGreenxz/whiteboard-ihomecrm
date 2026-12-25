@@ -233,7 +233,7 @@ export function detectIssues(
   const out: SettlementIssue[] = [];
 
   // ĐẶT TRƯỚC căn cứ: bảng chỉ hiện `issues[0]`, mà khi chưa biết loại thì
-  // "Chưa có căn cứ" là hệ quả chứ không phải nguyên nhân — nói nguyên nhân
+  // "Chưa có số để đối chiếu" là hệ quả chứ không phải nguyên nhân — nói nguyên nhân
   // trước thì người xem biết phải làm gì (mở phiếu bên Thu chi xem hạng mục).
   if (row.kindConflict || row.kind === 'unknown') out.push('CLASSIFICATION_REVIEW');
 
@@ -561,7 +561,7 @@ export type PostingReadState = true | 'partial' | false;
  */
 export function lyDoChuaXacMinhNgayChi(read: PostingReadState): string {
   if (read === false) return 'lỗi tải bút toán';
-  if (read === 'partial') return 'cần quyền giữ sổ quỹ để đọc bút toán';
+  if (read === 'partial') return 'có phiếu ở sổ quỹ bạn không giữ';
   return 'phiếu không có bút toán hiệu lực';
 }
 

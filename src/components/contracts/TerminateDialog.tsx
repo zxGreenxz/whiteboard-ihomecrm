@@ -719,7 +719,7 @@ function StepForfeit({
           ghi nhận thành <strong>phí phạt</strong>: hệ thống tạo{" "}
           <strong>phiếu thu "Doanh thu bỏ cọc" và ghi nhận ngay</strong> (rút từ
           sổ CỌC, không đụng sổ quỹ tiền thật) — cọc vào doanh thu (KQKD) và hoá
-          đơn thanh lý tất toán ngay, <strong>không cần bấm Duyệt</strong>.
+          đơn thanh lý tất toán ngay, <strong>không cần làm thêm bước nào</strong>.
         </div>
 
         {/* Thu thêm — tạo hoá đơn thu tiền khách RIÊNG với hoá đơn bù cọc */}

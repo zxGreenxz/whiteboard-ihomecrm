@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render as renderPlain, screen, waitFor, within } from '@testing-library/react';
+import type { ReactElement } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { MemoryRouter } from 'react-router-dom';
 import type { ContractCommissionFollowup } from '@/lib/contractCommissionFollowup';
 
 const mocks = vi.hoisted(() => ({
@@ -18,6 +20,7 @@ vi.mock('@/components/contracts/CommissionVoucherModal', () => ({
     open ? <div role="dialog" aria-label="Tạo phiếu hoa hồng">{contractId} {onlyKind} {replacementRequestId}<button onClick={() => onOpenChange(false)}>Đóng popup</button></div> : null,
 }));
 import { ContractCommissionFollowupPanel } from '../ContractCommissionFollowupPanel';
+const render = (ui: ReactElement) => renderPlain(ui, { wrapper: MemoryRouter });
 it('shows a zero-net completed support outcome without a voucher or failure retry', () => {
   mocks.query.data = { rows: [row({ state: 'SETTLED_BY_SUPPORT', voucher_id: null })], total: 1 };
   render(<ContractCommissionFollowupPanel contractId="contract-1" />);
@@ -153,7 +156,7 @@ it('existing vouchers disable creation and present only returned verified identi
     row({ kind: 'sale', state: 'VOUCHER_CREATED', can_manage: false })], total: 2 };
   render(<ContractCommissionFollowupPanel contractId="contract-1" />);
   expect(screen.getByRole('button', { name: 'Tạo phiếu hoa hồng' }).hasAttribute('disabled')).toBe(true);
-  expect(screen.getByText(/PC-001/)).toBeTruthy(); expect(screen.getByText(/Thưởng Sale: Đã có phiếu/)).toBeTruthy();
+  expect(screen.getByRole('link', { name: 'PC-001' }).getAttribute('href')).toBe('/income-expense/voucher/live'); expect(screen.getByText(/Thưởng Sale: Đã có phiếu/)).toBeTruthy();
 });
 it('contract-only users cannot see financial reasons, amounts or retry actions', () => {
   mocks.query.data = { rows: [row({ state: 'FAILED', can_manage: false, last_reason: 'secret-bank', attempted_amount: 999999, can_retry: false })], total: 1 };

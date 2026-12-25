@@ -1011,7 +1011,8 @@ export function buildLifecycleLanes(input: LaneInput): LifecycleView {
   const trangThaiButToan: SectionStatus =
     tuReadState(input.reads.postings)
     ?? (lanes.some((l) => l.deposit?.hasUnverified)
-      ? { kind: 'insufficient', reason: 'Chưa đối chiếu được bút toán hiệu lực — cần quyền giữ sổ quỹ' }
+      // Chỉ người giữ ĐÚNG sổ nhận cọc mới đọc được dòng ghi sổ; người giữ sổ khác và phiếu cũ chưa có dòng ghi sổ cũng rơi vào đây.
+      ? { kind: 'insufficient', reason: 'Có khoản cọc chưa đối chiếu được: nằm ở sổ quỹ bạn không giữ, hoặc là phiếu cũ' }
     : { kind: 'sufficient' });
 
   // ── Tình trạng phòng ────────────────────────────────────────────────────

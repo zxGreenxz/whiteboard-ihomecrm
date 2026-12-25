@@ -1,5 +1,5 @@
 // Các hộp của bảng lương trên máy tính: thưởng / trừ, trả lương hàng loạt, chốt tháng.
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { SalaryPayMany } from "@/hooks/useSalaryPayment";
 import type { SalManager, SalAdjustment } from "@/lib/managerSalary";
 import { parseSalaryAmount, formatSalaryAmountInput, typedSalaryAmount } from "@/lib/salaryAmountInput";
@@ -54,12 +54,14 @@ export function AdjustDialog({ m, edit, onClose, onSave }: { m: SalManager; edit
   );
 }
 
-export function BulkPayoutDialog({ managers, waiting, refreshing = false, accounts, period, onClose, onPay }: {
+export function BulkPayoutDialog({ managers, waiting, refreshing = false, notice, accounts, period, onClose, onPay }: {
   managers: SalManager[];
   /** Người đang có phiếu lương chưa chi: bỏ qua, để không trả hai lần. */
   waiting: ReadonlySet<string>;
   /** Bảng lương đang tải lại: số còn nhận có thể là số cũ, chưa cho trả. */
   refreshing?: boolean;
+  /** Câu báo đang xem số cũ vì lượt tải lại hỏng, kèm nút Tải lại. */
+  notice?: ReactNode;
   accounts: SalaryAccount[]; period: { label: string; year: number };
   onClose: () => void; onPay: (payment: SalaryPayMany) => Promise<unknown>;
 }) {
@@ -88,6 +90,7 @@ export function BulkPayoutDialog({ managers, waiting, refreshing = false, accoun
           ))}
         {skipped > 0 && <p style={{ fontSize: 12.5, color: "hsl(var(--status-warning-fg))" }}>{salarySkippedText(skipped)}</p>}
         {rows.length > 0 && <SalaryPayFields form={form} feedback={feedback} />}
+        {notice}
       </div>
       <div className="sal-modal-foot" style={{ alignItems: "center" }}>
         <div style={{ marginRight: "auto", fontSize: 13 }}>Tổng chi <b className="sal-num" style={{ color: "hsl(var(--primary))", fontSize: 16 }}>{salFmt(total)}</b></div>

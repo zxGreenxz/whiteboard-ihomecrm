@@ -77,7 +77,7 @@ Nếu đã thấy bất kỳ phiếu hoàn, phiếu chi "Trả khách thanh lý"
 | Tab **Hoàn / Bỏ cọc** có dòng **Chưa có phiếu hoàn** | Hồ sơ thanh lý ghi phải hoàn nhưng phiếu "Trả khách thanh lý" còn **Chưa chi**. Người giữ sổ mở phiếu ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/) rồi bấm **Chi**. |
 | Dòng báo hồ sơ và phiếu đã vào sổ "nói hai số khác nhau" | Cần rà tay; hệ thống không tự sửa. Báo kế toán đối chiếu. |
 | **Hoàn tiền** báo "Bạn cần là Người giữ ít nhất một sổ quỹ để hoàn tiền." | Nhờ người giữ sổ thực hiện, hoặc được gán làm người giữ sổ. |
-| **Xử lý bỏ cọc** chỉ cho **Hoàn sau** | Bạn chưa có quyền thực chi. Ghi nhận hoàn sau; khoản vào **Chờ hoàn cọc** để người giữ sổ trả. |
+| **Xử lý bỏ cọc** chỉ cho **Hoàn sau** | Bạn không giữ sổ quỹ nào. Ghi nhận hoàn sau; khoản vào **Chờ hoàn cọc** để người giữ sổ trả. |
 | Hợp đồng đã thanh lý nhưng không có dòng ở tab **Hoàn / Bỏ cọc** | Có thể thiếu bản ghi thanh lý. Báo quản trị kỹ thuật; không thanh lý hoặc hoàn cọc lại. |
 | Bỏ cọc nhưng **cọc thành doanh thu ít hơn** số cọc theo hợp đồng | Đúng thiết kế: chỉ chuyển thành doanh thu **phần khách đã thực đóng**. |
 | Số ở **Sổ tiền thối** không khớp tab **Hoàn / Bỏ cọc** | Hai nghiệp vụ khác nhau (tiền thối/làm tròn khi thu tiền vs hoàn cọc). Không ép hai tổng phải bằng nhau. |

@@ -386,7 +386,7 @@ export function useContractLifecycle(a: ContractLifecycleArgs) {
               { label: 'lifecycle.postings' },
             ) : [];
             if (postings === null) {
-              reads.postings = hong('Không đọc được bút toán để đối chiếu — cần quyền giữ sổ quỹ');
+              reads.postings = hong('Chưa tải được dòng ghi sổ quỹ để đối chiếu tiền cọc');
             }
 
             const chuThe: PostingSubject[] = vouchers.map((v) => ({
