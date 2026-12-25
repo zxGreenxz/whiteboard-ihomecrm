@@ -1,7 +1,6 @@
 // Hoa hồng của nhân viên hưởng lương: app phải hỏi trả qua lương hay chi từ sổ quỹ (chủ chốt 22/12/2026).
 import { describe, expect, it } from 'vitest';
-import { canMoveCommissionToPayroll, commissionNeedsPayRoute, payrollStaffByName, settlementCommissionVoucher, type CommissionPayVoucher } from '@/lib/commissionPayRoute';
-import type { SettlementRow } from '@/lib/contractSettlement';
+import { canMoveCommissionToPayroll, commissionNeedsPayRoute, payrollStaffByName, type CommissionPayVoucher } from '@/lib/commissionPayRoute';
 
 const STAFF = [
   { staffId: 'a', displayName: 'Trần Văn Mẫu', alias: 'Nathan' },
@@ -43,17 +42,12 @@ describe('canMoveCommissionToPayroll — khớp điều kiện của máy chủ'
   });
 });
 
-it('dòng ở Hợp đồng & quyết toán: phiếu hoa hồng gõ tay (không dấu nguồn) cũng phải hỏi, hoàn khách thì không', () => {
-  const dong = (p: Partial<SettlementRow>) => settlementCommissionVoucher({ voucherId: 'v', organizationId: 'org', recipientName: 'Nathan', systemSource: null, commissionKind: null,
-    approvalStatus: 'UNAPPROVED', postingStatus: 'UNPOSTED', postingMode: 'CASHBOOK', ...p } as SettlementRow);
-  expect(commissionNeedsPayRoute(dong({ kind: 'commission' }))).toBe(true);
-  expect(commissionNeedsPayRoute(dong({ kind: 'refund' }))).toBe(false);
-  expect(commissionNeedsPayRoute(dong({ kind: 'unknown' }))).toBe(false);
-});
-
-it('chỉ hỏi cách trả khi phiếu còn chờ duyệt ở sổ thật', () => {
+it('hỏi cách trả với mọi phiếu Chưa chi còn ở sổ thật, kể cả phiếu cũ đã duyệt hoặc đã hoàn tác lần chi', () => {
   expect(commissionNeedsPayRoute(phieu())).toBe(true);
-  expect(commissionNeedsPayRoute(phieu({ approval_status: 'APPROVED' }))).toBe(false);
+  expect(commissionNeedsPayRoute(phieu({ approval_status: 'APPROVED' }))).toBe(true);
+  expect(commissionNeedsPayRoute(phieu({ approval_status: 'APPROVED', posting_status: 'REVERSED' }))).toBe(true);
+  expect(commissionNeedsPayRoute(phieu({ approval_status: 'APPROVED', posting_status: 'POSTED' }))).toBe(false);
+  expect(commissionNeedsPayRoute(phieu({ approval_status: 'CANCELLED' }))).toBe(false);
   expect(commissionNeedsPayRoute(phieu({ posting_mode: 'NON_CASH', posting_status: 'NOT_APPLICABLE' }))).toBe(false);
   expect(commissionNeedsPayRoute(null)).toBe(false);
 });

@@ -28,7 +28,7 @@ import { webGuide } from './web-guide.mjs';
 import { WEB_ACTION_PAGES } from './web-action-spec.mjs';
 import { BrokerError, actionFacts, actionItem, actionRejected, rejectedDetail, ACTION_WEB_LINK } from './broker.mjs';
 import { ACTION_ID, canonicalJson, previewFirst, validateActionParams } from './action-catalog.mjs';
-import { EXPENSE_CREATE_MAX_ITEMS, expenseCreatePhotosProblem } from './expense-actions-contract.mjs';
+import { EXPENSE_CREATE_MAX_ITEMS, expenseApprovePhotosProblem, expenseApproveRefused, expenseCreatePhotosProblem } from './expense-actions-contract.mjs';
 import { expenseStatementTotalsGaps, expenseStatementTotalsProblem, normalizeExpenseStatementInput } from './expense-statement-input.mjs';
 import { statementGapAsk, statementPreview, statementPreviewText, statementReceipt } from './expense-statement-receipt.mjs';
 import { ACTION_INPUT_REASONS, ACTION_REASONS, ACTION_REJECT_REASONS } from './action-reasons.mjs';
@@ -54,6 +54,8 @@ const replyRule = action => action.id === ROOM_LOCK_ACTION ? ROOM_LOCK_CONSENT :
 // câu ra lệnh («huỷ đợt», «ok huỷ đợt», «huỷ đi», «Ok em, huỷ đợt vừa rồi») không bao giờ là lời đồng ý ⇒ không xem trước rồi huỷ trong cùng
 // lượt bằng chính câu yêu cầu. Lời nhắc bản xem trước dùng câu «câu yêu cầu ban đầu chưa phải đồng ý» (consentNote 'reversible').
 const STATEMENT_CANCEL_ACTION = 'expense.statement_cancel';
+// Thao tác nhận ảnh tin nhắn qua params.photos ⇒ phép kiểm chéo (hỏi lại trước mọi I/O). Cả hai đòi thêm khoá gắn ảnh.
+const MESSAGE_PHOTOS = Object.freeze({ 'expense.create': expenseCreatePhotosProblem, 'expense.approve': expenseApprovePhotosProblem });
 // Every web write requires a plain response, including money and deletion. A correction must be previewed again.
 const replyFloored = action => action.rpc === 'hermes_web_action_v1' || action.class === 'reversible' || action.id === STATEMENT_CANCEL_ACTION;
 // confirmation_invalid kèm câu tĩnh nói phần nào lệch (Thu chi lượt 14; action-contract.mjs CONFIRM_INVALID_DETAILS).
@@ -145,6 +147,7 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
     if (id === 'expense.statement_create') return statementReceipt(shown, params, { cancelable: data(effective) && usable(effective, STATEMENT_CANCEL_ACTION) });
     // Đợt 3b: huỷ cả đợt bảng kê ⇒ biên nhận khuôn đóng + tin kết quả dựng tất định.
     if (id === 'expense.statement_cancel') return statementCancelReceipt(shown);
+    if (id === 'expense.approve') return withoutUploadId(shown);
     return id === 'expense.create' ? compactExpenseReceipt(withoutUploadId(shown)) : shown;
   };
   // applyBudgetMs (lượt 14): trần cả lời gọi của broker; không truyền ⇒ không chặn theo thời gian (như cũ).
@@ -290,7 +293,10 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
       : income !== undefined ? `Dòng thu hồi incomes#${income}: ${text}` : `Mục #${outcome.item}: ${text}`;
     // Khuôn kết quả "unresolved" của hermes_write_name_resolve_v1 (field, wanted, why, candidates ≤ 8, more).
     // why unspecified (Công việc, Q31): trường chưa được nêu ⇒ wanted rỗng; mọi why khác phải nhắc lại đúng chuỗi người dùng nói.
-    if (!NAME_FIELDS.includes(outcome.field) || !(outcome.why === 'unspecified' ? outcome.wanted === '' : shortText(outcome.wanted, 200)) ||
+    // Chi phiếu (expense.approve): tên sổ chỉ toàn dấu câu được SQL coi như chưa nêu nhưng vẫn nhắc lại nguyên chuỗi ⇒ vẫn là "chưa nêu".
+    const payBook = plan.action === 'expense.approve' && outcome.field === 'cashbook';
+    if (!NAME_FIELDS.includes(outcome.field) ||
+        !(outcome.why === 'unspecified' ? outcome.wanted === '' || payBook && shortText(outcome.wanted, 200) : shortText(outcome.wanted, 200)) ||
         !(outcome.why === undefined || NAME_WHYS.includes(outcome.why)) ||
         !candidatesOf(outcome.candidates ?? []) || !(outcome.more === undefined || typeof outcome.more === 'boolean')) fail('backend_unavailable');
     // outside_scope không bao giờ kèm tên (SQL không trả tên ngoài phạm vi được ghi; review #253): bỏ mọi tên nếu có.
@@ -312,6 +318,15 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
         detail: `Các dòng chi của bảng kê đang ở nhiều sổ quỹ${candidates.length ? ` (${candidates.map(candidate => candidate.name).join(', ')})` : ''} `
           + 'nên chưa biết lập phiếu thu cho dòng thu hồi vào sổ nào. Chưa ghi phiếu nào. Hỏi người gửi một sổ cho cả bảng rồi gọi lại với '
           + 'cashbook đó trên MỌI dòng chi.' };
+    }
+    // Một đường thu chi (25/12/2026): ứng viên là các sổ người nhắn ĐANG GIỮ (kể cả khi tên họ nêu không khớp) ⇒ hỏi một câu, không tự chọn sổ.
+    if (payBook && candidates.length) {
+      const held = candidates.map(candidate => candidate.name).join(', ') + (outcome.more === true ? ', …' : '');
+      const lead = outcome.why === 'unspecified' ? `Anh/chị đang giữ nhiều sổ quỹ: ${held}`
+        : outcome.why === 'not_visible' ? `Trong các sổ quỹ anh/chị đang giữ không có “${outcome.wanted}”; đang giữ: ${held}`
+          : `“${outcome.wanted}” khớp nhiều sổ quỹ anh/chị đang giữ: ${held}`;
+      return { candidates, detail: `${lead}. Chưa chi phiếu nào. Hỏi người dùng chi từ sổ nào, không tự chọn, rồi gọi lại với cashbook là sổ đó `
+        + '(các tham số khác giữ nguyên).' };
     }
     if (plan.action === 'expense.attach_photos' && outcome.field === 'voucher' && candidates.length &&
         (outcome.why === undefined || outcome.why === 'ambiguous')) {
@@ -450,14 +465,15 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
       }
       plan.params = statement ? normalizeExpenseStatementInput(checked.value) : checked.value;
       // Review #611 N1 / Ni4: expense.create kèm ảnh chỉ khi lập MỘT khoản, ảnh không trùng nội dung ⇒ hỏi lại, chưa giữ ảnh, chưa gửi gì.
-      const photosProblem = action.id === 'expense.create' ? expenseCreatePhotosProblem(plan.params) : null;
+      const withPhotos = Object.hasOwn(MESSAGE_PHOTOS, action.id) && plan.params.photos !== undefined;
+      const photosProblem = withPhotos ? MESSAGE_PHOTOS[action.id](plan.params) : null;
       if (photosProblem !== null) {
         plan.immediate = needsInput({ action: action.id, reason: 'invalid_params', detail: photosProblem.detail, askUser: photosProblem.askUser });
         return Object.freeze({});
       }
-      // Đợt 4 bot Zalo: expense.create kèm ảnh cần cả khoá gắn ảnh (expense.attach_photos; SQL guard kiểm lại) — thiếu thì nói rõ, không lập
+      // Đợt 4 bot Zalo: lập / chi kèm ảnh cần cả khoá gắn ảnh (expense.attach_photos; SQL guard kiểm lại) — thiếu thì nói rõ, không lập
       // phiếu thiếu ảnh. Áp ở mọi lượt xem trước (kể cả lượt thay của REPLACE); lượt xác nhận đi bản ghi chờ, SQL kiểm lại.
-      if (action.id === 'expense.create' && plan.params.photos !== undefined && !usable(identity.effective, 'expense.attach_photos')) {
+      if (withPhotos && !usable(identity.effective, 'expense.attach_photos')) {
         const photoAction = catalog.get('expense.attach_photos');
         throw actionRejected(photoAction !== null && alive(photoAction.id) && permissionGaps?.lacks(identity.contextVersion, photoAction.key) === true
           ? 'forbidden' : 'action_disabled');
@@ -574,6 +590,10 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
         // Đợt 4 (review #588 Nit 1): lỗi ở phiếu THU của dòng thu hồi bảng kê ⇒ câu nêu "Dòng thu hồi incomes#k" (incomeItem), không
         // "Khoản N" của dòng chi.
         const income = statementIncomeNo(plan, outcome.item);
+        // Chi phiếu: invalid_params từ SQL có nghĩa cụ thể (chưa nhận ảnh kèm / không còn bước duyệt riêng) ⇒ nói đúng việc phải làm.
+        const refused = plan.action === 'expense.approve' && outcome.reason === 'invalid_params' && outcome.facts === undefined
+          ? expenseApproveRefused(plan.sqlParams ?? plan.params) : null;
+        if (refused !== null) return known(content(noted(needsInput({ action: plan.action, reason: outcome.reason, detail: refused.detail, askUser: refused.askUser }))));
         if (ACTION_INPUT_REASONS.includes(outcome.reason) && outcome.reason !== 'name_unresolved') return known(content(noted(needsInput({ action: plan.action, reason: outcome.reason,
           detail: outcome.item === undefined && outcome.facts === undefined ? undefined
             : rejectedDetail(outcome.reason, outcome.item, actionFacts(outcome.reason, outcome.facts), income) }))));

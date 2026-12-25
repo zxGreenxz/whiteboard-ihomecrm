@@ -46,7 +46,9 @@ export interface CashHandover extends HandoverLite {
 
 /**
  * Phiếu CHƯA bàn giao trong 1 SỔ của chính mình — CẢ phiếu THU lẫn CHI (bàn
- * giao theo số dư ròng). Mặc định sổ tiền mặt riêng của user (màn "Sổ nhận
+ * giao theo số dư ròng). Chỉ phiếu ĐÃ vào sổ (POSTED): phiếu Chưa chi, Chờ thu
+ * và phiếu đã Hoàn tác không có tiền trong sổ nên không vào danh sách lẫn tổng.
+ * Mặc định sổ tiền mặt riêng của user (màn "Sổ nhận
  * tiền"); chưa cài thì `accountId` rỗng và không tải gì. Truyền `sourceAccountId`
  * để bàn giao từ sổ khác (vd sổ chuyển khoản tkHiep). Loại phiếu CHI chuyển
  * ("Bàn giao tiền mặt →" do confirm sinh ra, mang handover_transfer_id) để
@@ -73,6 +75,7 @@ export const useUnhandedVouchers = (sourceAccountId?: string) => {
             .eq('account_id', accountId)
             .in('type', ['INCOME', 'EXPENSE'])
             .eq('approval_status', 'APPROVED')
+            .eq('posting_status', 'POSTED')
             .is('deleted_at', null)
             .is('handover_id', null)
             .or('handover_transfer_id.is.null,type.eq.INCOME')

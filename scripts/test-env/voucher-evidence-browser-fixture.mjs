@@ -21,23 +21,24 @@ export async function withVoucherEvidenceBrowserFixture(options, run) {
       SET LOCAL ROLE authenticated;
       SELECT set_config('request.jwt.claims',${lit(JSON.stringify({sub,role,aal}))},true);`;
     const scope = `organization_id=${lit(org)} AND building_id=${lit(building)}
-      AND account_id=${lit(book)} AND user_id=${lit(owner)} AND name=${lit(name)}`;
+      AND user_id=${lit(owner)} AND name=${lit(name)}`;
     try {
       await assertTestLease(lease,context.test);
-      // Creation and reversal commit together. A lost reply cannot leave the seed posted.
+      // Phiếu chi không có ảnh nên nằm ở Chưa chi, chưa có sổ: kịch bản chọn sổ và thêm ảnh lúc bấm Chi.
+      psql(context.test,`INSERT INTO public.income_expense_types(organization_id,user_id,name,type,is_deposit,is_default)
+        VALUES(${lit(org)},${lit(owner)},${lit(name)},'expense',false,false);`);
       psql(context.test,`${begin}
         DO $seed$ DECLARE category uuid; voucher uuid; BEGIN
           SELECT id INTO STRICT category FROM public.income_expense_types WHERE organization_id=${lit(org)}
-            AND type='income' AND is_default AND NOT is_deposit;
+            AND type='expense' AND name=${lit(name)};
           PERFORM public.ie_compat_insert_v2(jsonb_build_object('user_id',${lit(owner)}::text,'creator_name','E2E Fleet',
-            'type','INCOME','name',${lit(name)},'organization_id',${lit(org)}::text,'building_id',${lit(building)}::text,
+            'type','EXPENSE','name',${lit(name)},'organization_id',${lit(org)}::text,'building_id',${lit(building)}::text,
             'account_id',${lit(book)}::text,'attachments','[]'::jsonb,'repeat_cycle','NONE','repeat_infinity',false,
             'repeat_count',0,'repeat_auto_approve',true,'repeat_remaining',0,'voucher_date',current_date),
             jsonb_build_array(jsonb_build_object('income_expense_type_id',category,'accounting_class','PNL',
               'description','E2E ảnh chứng từ','quantity',1,'unit_price',33000)));
-          SELECT id INTO STRICT voucher FROM public.income_expenses WHERE ${scope} AND approval_status='APPROVED' AND posting_status='POSTED';
-          PERFORM public.reverse_posted_income_expense_v2(voucher,${lit(book)}::uuid,current_date,'E2E chuẩn bị thu lại',
-            ${lit('e2e-prepare-'+org)});
+          SELECT id INTO STRICT voucher FROM public.income_expenses WHERE ${scope} AND approval_status='UNAPPROVED'
+            AND posting_status IS DISTINCT FROM 'POSTED';
         END $seed$; COMMIT;`);
       await run({...actors,FLEET_EVIDENCE_VOUCHER_NAME:name});
     } finally {

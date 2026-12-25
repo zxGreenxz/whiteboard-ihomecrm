@@ -3,7 +3,7 @@ import {FinancialWorkflowError,workflowErrorMessage} from '@/lib/financialWorkfl
 import { focusFirstError } from '@/lib/formErrors';
 import { invoiceFailureMessage } from '@/lib/invoiceFeedback';
 import { voucherOutcomeUnknown } from '@/lib/voucherFeedback';
-import { useEffect, useState, useRef } from 'react';
+import { useEffect, useMemo, useState, useRef } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
@@ -15,10 +15,14 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { useRecordRefundRPC } from '@/hooks/useInvoicePayments';
+import { useThuChiNut } from '@/hooks/thu-chi/useThuChiNut';
+import { MoPhieu } from '@/components/thu-chi/MoPhieu';
+import { NutPhieu } from '@/components/thu-chi/NutPhieu';
+import { useHopPhieu } from '@/components/thu-chi/useHopPhieu';
 import type { InvoiceWithRelations } from '@/types/invoice';
 import { ArrowDownCircle, Loader2 } from 'lucide-react';
 
@@ -43,7 +47,11 @@ const RecordRefundDialog = ({ open, onOpenChange, invoice }: RecordRefundDialogP
   const [submitError,setSubmitError]=useState<string|null>(null);
   const [reconcileRequired,setReconcileRequired]=useState(false);
   const [receipts,setReceipts]=useState<readonly {id:string;label:string}[]>([]);
-  useEffect(()=>{setSubmitError(null);setReconcileRequired(false);setReceipts([]);},[invoice?.id]);
+  // Phiếu vừa lập còn Chưa chi: người giữ sổ bấm Chi ngay tại đây, bằng đúng hộp của trang Thu chi.
+  const [vuaLap,setVuaLap]=useState<{id:string;code:string;amount:number}|null>(null);
+  const hoiNut=useThuChiNut(useMemo(()=>vuaLap?[vuaLap.id]:[],[vuaLap]));
+  const hop=useHopPhieu(()=>handleClose());
+  useEffect(()=>{setSubmitError(null);setReconcileRequired(false);setReceipts([]);setVuaLap(null);},[invoice?.id]);
   // Phiếu hoàn tiền đã thu không thể vượt số đã thu. Máy chủ kiểm tiếp
   // các khoản HELD/CONSUMED ngay trong giao dịch, kể cả hai người cùng lập.
   const paid = Number(invoice?.paid_amount ?? 0);
@@ -73,6 +81,7 @@ const RecordRefundDialog = ({ open, onOpenChange, invoice }: RecordRefundDialogP
 
   const handleClose = () => {
     reset();
+    setVuaLap(null);
     onOpenChange(false);
   };
 
@@ -84,12 +93,12 @@ const RecordRefundDialog = ({ open, onOpenChange, invoice }: RecordRefundDialogP
     }
     setSubmitError(null);
     try {
-    await refund.mutateAsync({
+    const receipt = await refund.mutateAsync({
       invoice_id: invoice.id,
       amount: data.amount,
       notes: data.notes,
     });
-    handleClose();
+    setVuaLap({id:receipt.id,code:receipt.code,amount:data.amount});
     } catch(error) {
       setSubmitError(error instanceof FinancialWorkflowError?workflowErrorMessage(error,'lập phiếu hoàn trả'):invoiceFailureMessage(error,"lập phiếu hoàn trả"));
       if(error instanceof FinancialWorkflowError){setReceipts(error.completed);if(error.outcome!=='failure')setReconcileRequired(true);}
@@ -100,6 +109,29 @@ const RecordRefundDialog = ({ open, onOpenChange, invoice }: RecordRefundDialogP
   if (!invoice) return null;
 
   const watchedAmount = watch('amount');
+
+  if (vuaLap) return (
+    <>
+      <Dialog open={open} onOpenChange={handleClose}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Đã lập phiếu hoàn trả</DialogTitle>
+            <DialogDescription>
+              Phiếu <MoPhieu voucherId={vuaLap.id} className="font-mono font-semibold text-primary underline">{vuaLap.code || 'vừa lập'}</MoPhieu>
+              {' '}hoàn khách {formatCurrency(vuaLap.amount)}, chưa chi.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter className="items-center gap-2">
+            <NutPhieu voucherId={vuaLap.id} organizationId={invoice.organization_id} hoi={hoiNut} hop={hop} chiThoi
+              className="flex flex-wrap items-center gap-2" lyDoClassName="text-sm text-muted-foreground"
+              chiClassName={buttonVariants({ className: 'order-last' })} huyClassName={buttonVariants({ variant: 'outline' })} />
+            <Button type="button" variant="outline" onClick={handleClose}>Để sau</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {hop.hop}
+    </>
+  );
 
   return (
     <Dialog open={open} onOpenChange={handleClose}>
@@ -155,7 +187,7 @@ const RecordRefundDialog = ({ open, onOpenChange, invoice }: RecordRefundDialogP
           </div>
 
           <p className="text-xs text-muted-foreground">
-            Phiếu chờ duyệt. Ngày lập do hệ thống ghi nhận. Chọn sổ quỹ ở bước chi tiền.
+            Phiếu lập xong là Chưa chi. Sổ quỹ và ảnh chọn lúc bấm Chi.
             Số được hoàn còn phụ thuộc các phiếu đã lập.
           </p>
 

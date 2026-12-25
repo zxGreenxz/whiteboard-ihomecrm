@@ -1,7 +1,7 @@
 {
   "$comment": "BỀ MẶT RPC — hợp đồng ở biên TypeScript ↔ PostgreSQL, nơi mà không có nó thì hợp đồng chỉ là một chuỗi ký tự. Sinh từ HAI nguồn (call site trong mã nguồn + catalog live đã normalize) theo plan §P1.7; KHÔNG sinh từ văn bản migration vì 628 file không khớp ledger chính xác. Chỉ ghi RPC ĐANG ĐƯỢC GỌI: ghi cả 1040 hàm sẽ tạo file đổi theo mọi migration nội bộ và người ta sẽ ngừng đọc diff của nó. Sinh bởi scripts/generate-rpc-surface.mjs; kiểm bởi scripts/check-rpc-surface.mjs.",
   "generatedFrom": {
-    "sourceCallSites": 3564,
+    "sourceCallSites": 3578,
     "catalogFunctions": 1778,
     "schemas": [
       "public",
@@ -9,13 +9,13 @@
     ]
   },
   "counts": {
-    "calledRpcs": 454,
+    "calledRpcs": 446,
     "byRisk": {
       "normal": 350,
-      "financial": 103,
+      "financial": 95,
       "infrastructure": 1
     },
-    "securityDefiner": 418
+    "securityDefiner": 410
   },
   "missingOnServer": [],
   "rpcs": {
@@ -233,25 +233,6 @@
       ],
       "risk": "financial"
     },
-    "can_cancel_income_voucher_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_ids uuid[]",
-          "returns": "TABLE(id uuid, eligible boolean, mode text, reason_code text, blocking_voucher_code text)",
-          "volatility": "STABLE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/income-expenses/incomeVoucherCancel.ts"
-      ],
-      "risk": "financial"
-    },
     "can_flex_cancel_v1": {
       "definitions": [
         {
@@ -346,64 +327,6 @@
         "src/lib/workBook.ts"
       ],
       "risk": "normal"
-    },
-    "cancel_income_expense_flex_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_voucher uuid, p_reason text, p_expected_approval_version bigint DEFAULT NULL::bigint, p_expected_posting_version bigint DEFAULT NULL::bigint",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/income-expenses/flexMutations.ts",
-        "src/hooks/income-expenses/statusMutations.ts"
-      ],
-      "risk": "financial"
-    },
-    "cancel_income_expense_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_voucher_id uuid, p_reason text DEFAULT NULL::text",
-          "returns": "void",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/income-expenses/statusMutations.ts"
-      ],
-      "risk": "financial"
-    },
-    "cancel_income_voucher_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_voucher uuid, p_reason text",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/income-expenses/incomeVoucherCancel.ts"
-      ],
-      "risk": "financial"
     },
     "cancel_period_fee": {
       "definitions": [
@@ -1616,26 +1539,6 @@
         "src/hooks/staff-day/useJobRules.ts"
       ],
       "risk": "normal"
-    },
-    "decide_owned_income_expense_v2": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_voucher uuid, p_decision text, p_reason text, p_idempotency_key text",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public, app_private",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/income-expenses/statusMutations.ts"
-      ],
-      "risk": "financial"
     },
     "decide_turnover_clean_v1": {
       "definitions": [
@@ -4301,27 +4204,6 @@
       ],
       "risk": "financial"
     },
-    "log_income_expense_action": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_id uuid, p_action text, p_note text DEFAULT NULL::text",
-          "returns": "void",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public, app_private",
-          "execRoles": [
-            "anon",
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/income-expenses/statusMutations.ts"
-      ],
-      "risk": "financial"
-    },
     "manage_public_room_token_v1": {
       "definitions": [
         {
@@ -6152,25 +6034,6 @@
       ],
       "risk": "normal"
     },
-    "reverse_posted_income_expense_v2": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_voucher uuid, p_cashbook uuid, p_posted_on date, p_reason text, p_idempotency_key text",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/income-expenses/statusMutations.ts"
-      ],
-      "risk": "financial"
-    },
     "review_invoice_adjustment_v2": {
       "definitions": [
         {
@@ -7743,26 +7606,6 @@
         "src/lib/contract-lifecycle/roomTransferQuote.ts"
       ],
       "risk": "normal"
-    },
-    "unapprove_voucher": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "voucher_id uuid, p_expected_approval_version bigint DEFAULT NULL::bigint",
-          "returns": "void",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=public, app_private",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/income-expenses/statusMutations.ts"
-      ],
-      "risk": "financial"
     },
     "unlock_salary_month_v2": {
       "definitions": [

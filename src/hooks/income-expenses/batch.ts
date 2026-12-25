@@ -4,6 +4,13 @@ import {FinancialWorkflowError,isConfirmedFinancialRejection,workflowErrorMessag
 import {financialReadRows} from '@/lib/financialReadValidation';
 import {runFinancialPending} from '@/lib/financialPendingAction';
 import {formatPendingTime,priorAttemptSettled,type FinancialPendingRecord,type PendingReconciliation} from '@/lib/financialPending';
+import {GUI_LAI} from '@/hooks/thu-chi/doiChieu';
+import {lamMoiThuChi} from '@/hooks/thu-chi/lamMoi';
+import {readCreatedVoucherReceipts} from '@/lib/createdVoucherReceipt';
+import {goiHuy} from '@/lib/thuChi/cuaMayChu';
+import {gopCau} from '@/lib/thuChi/hopDong';
+import {cauLapPhieuTong} from '@/lib/thuChi/lapPhieu';
+import {loiLapPhieu} from '@/lib/thuChi/loiLapPhieu';
 import { VoucherPartialError, voucherFailureMessage, voucherOutcomeUnknown } from "@/lib/voucherFeedback";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -14,6 +21,7 @@ import type { ImportIncomeExpenseRow } from "./types";
 import { loadIncomeExpenseAccountingClassResolver } from "./accountingClass";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import { withOrg, withOrgAll } from "@/lib/orgPayload";
+import { baoLapPhieu } from "./baoPhieuVuaLap";
 import { reviseIncomeExpense, VOUCHER_QUERY_KEYS } from "./revisions";
 import { revisionErrorMessage } from "@/lib/incomeExpenseRevision";
 
@@ -33,55 +41,35 @@ const compatRpc = (
     a?: Record<string, unknown>,
   ) => PromiseLike<CompatRpcResult>)(fn, args);
 
+interface LoiHuyPhieu { id: string; message: string; outcomeUnknown: boolean }
+
 /**
- * Huỷ một danh sách phiếu lẫn lộn THU/CHI, mỗi loại đi ĐÚNG cửa của nó.
- *
- * ie_compat_cancel_v2 từ chối phiếu ĐÃ GHI SỔ ("dùng reversal, không hủy trực
- * tiếp"). Từ Đợt B, phiếu THU tự ghi sổ ngay khi tạo ⇒ mọi đợt có phiếu thu sẽ
- * hỏng nếu vẫn đẩy tất cả vào compat. Phiếu THU đi cửa riêng
- * cancel_income_voucher_v1 (tự đảo bút toán, tự mở lại nợ hoá đơn); phiếu CHI
- * giữ nguyên đường cũ.
- *
- * Trả về số phiếu đã huỷ + danh sách lỗi theo từng phiếu để caller báo cho
- * đúng, thay vì hỏng cả mẻ chỉ vì một phiếu.
+ * Huỷ từng phiếu của một đợt qua cửa Huỷ chung (`thu_chi_huy_v1`: phiếu thu hay chi, đã vào sổ hay chưa). Mỗi phiếu một mã
+ * yêu cầu `<mã lượt>:<mã phiếu>`: máy chủ khoá phiếu rồi tra mã, nên gửi lại không huỷ hai lần. Một phiếu hỏng không làm hỏng
+ * cả mẻ: trả số đã huỷ và lỗi của từng phiếu còn lại để nơi gọi báo cho đúng.
  */
-async function cancelVouchersSplitByType(
-  vouchers: { id: string; type?: string | null }[], reason: string,
-  recordCompleted?:(ids:string[])=>void,
-): Promise<{ cancelled: number; failures: { id: string; message: string; outcomeUnknown:boolean }[]; completedIds: string[] }> {
-  const incomes = vouchers.filter(v => v.type === "INCOME");
-  const others = vouchers.filter(v => v.type !== "INCOME");
-  const failures: {id:string;message:string;outcomeUnknown:boolean}[] = [];
+async function huyTungPhieu(
+  voucherIds: readonly string[], reason: string, requestKey: string, daHuy?: (id: string) => void,
+): Promise<{ cancelled: number; failures: LoiHuyPhieu[]; completedIds: string[] }> {
+  const failures: LoiHuyPhieu[] = [];
   const completedIds: string[] = [];
   let cancelled = 0;
-  if (others.length) {
+  for (const voucherId of voucherIds) {
     try {
-      const {data,error} = await compatRpc("ie_compat_cancel_v2", {p_ids:others.map(v=>v.id),p_reason:reason});
-      if (error) throw error;
-      const count = (data as {cancelled?:unknown} | null)?.cancelled;
-      if (typeof count !== "number" || !Number.isInteger(count) || count < 0 || count > others.length) throw new TypeError("Missing cancellation receipt");
-      if(recordCompleted && count!==others.length){
-        const {data:rows,error:readError}=await supabase.from('income_expenses').select('id,approval_status').in('id',others.map(v=>v.id));
-        if(readError || !Array.isArray(rows) || others.some(v=>!rows.some(row=>row.id===v.id&&row.approval_status==='CANCELLED')))throw new TypeError('Chưa xác nhận được từng phiếu chi trong đợt đã huỷ.');
+      const ketQua = await goiHuy({ voucherId, reason }, `${requestKey}:${voucherId}`);
+      // Phiếu nằm trong phiên bàn giao đã nhận: mới gửi yêu cầu, phiếu chưa huỷ.
+      if (ketQua.pending) {
+        failures.push({ id: voucherId, message: "Đã gửi yêu cầu huỷ, chờ bên kia đồng ý.", outcomeUnknown: false });
+        continue;
       }
-      cancelled += count; completedIds.push(...others.map(v=>v.id));
-      recordCompleted?.(others.map(v=>v.id));
-    } catch(error) {
-      failures.push(...others.map(v=>({id:v.id,message:voucherFailureMessage(error,"huỷ phiếu"),outcomeUnknown:!isConfirmedFinancialRejection(error)})));
+      if (ketQua.changed) cancelled++;
+      completedIds.push(voucherId);
+      daHuy?.(voucherId);
+    } catch (error) {
+      failures.push({ id: voucherId, message: voucherFailureMessage(error, "huỷ phiếu"), outcomeUnknown: !isConfirmedFinancialRejection(error) });
     }
   }
-  for (const v of incomes) {
-    try {
-      const {data,error} = await compatRpc("cancel_income_voucher_v1", {p_voucher:v.id,p_reason:reason});
-      if (error) throw error;
-      const receipt = data as {id?:unknown;changed?:unknown} | null;
-      if ((recordCompleted&&receipt?.id!==v.id) || typeof receipt?.changed !== "boolean") throw new TypeError("Missing cancellation receipt");
-      if (receipt.changed) cancelled++;
-      completedIds.push(v.id);
-      recordCompleted?.([v.id]);
-    } catch(error) { failures.push({id:v.id,message:voucherFailureMessage(error,"huỷ phiếu thu"),outcomeUnknown:!isConfirmedFinancialRejection(error)}); }
-  }
-  return {cancelled,failures,completedIds};
+  return { cancelled, failures, completedIds };
 }
 
 interface ExcelImportResult {
@@ -341,7 +329,7 @@ export const useImportIncomeExpenses = () => {
               type:row.type,name:row.name,building_id:row.building_id,room_id:row.room_id,
               payer_name:row.payer_name??null,voucher_date:row.voucher_date,batch_child:true,
             },args.p_items,{channel:'finance'}),error:null}:await compatRpc('ie_compat_insert_keyed_v1',{...args,p_request_key:rowKey});
-          if (compatError) throw compatError;
+          if (compatError) throw row.type === "EXPENSE" ? loiLapPhieu(compatError) : compatError;
 
           const receipt = created as {id?: string; code?: string} | null;
           if (typeof receipt?.id!=="string"||!receipt.id) throw new TypeError("Chưa xác nhận kết quả: Failed to fetch receipt");
@@ -388,7 +376,7 @@ export const useImportIncomeExpenses = () => {
         throw error;
       }
     },
-    onSuccess: (result) => {
+    onSuccess: (result, rows) => {
       queryClient.invalidateQueries({ queryKey: ["commission-interventions"] });
       queryClient.invalidateQueries({ queryKey: ["income-expenses"] });
       if (result.reconciledFrom) {
@@ -398,7 +386,8 @@ export const useImportIncomeExpenses = () => {
       } else if (result.failedCount > 0) {
         toast.warning(`Đã tạo ${result.successCount} phiếu${result.createdVouchers.length?": "+result.createdVouchers.map(v=>v.code??v.id).join(", "):""}; ${result.failedCount} dòng chưa hoàn tất. Xem lỗi từng dòng và đối chiếu trước khi nhập lại.`);
       } else if (result.successCount > 0) {
-        toast.success(`Đã tạo ${result.successCount} phiếu từ Excel. Xem trạng thái từng phiếu trong danh sách thu chi.`);
+        // Dòng Excel không có sổ và ảnh nên phiếu chi luôn nằm ở Chưa chi.
+        toast.success(`Đã tạo ${result.successCount} phiếu từ Excel. ${rows?.some(row => row.type === "EXPENSE") ? "Phiếu chi đang ở Chưa chi, bấm Chi khi trả tiền." : "Xem trạng thái từng phiếu trong danh sách thu chi."}`);
       } else toast.info("Không có dòng dữ liệu để nhập.");
     },
     onError: (error) => {
@@ -532,7 +521,7 @@ export const useCreateIncomeExpenseBatch = (options: {silent?:boolean} = {}) => 
         ? input.items.flatMap((item, index) => accountingClassFor(item.income_expense_type_id) === 'DEPOSIT' ? [index] : []).join(',')
         : '';
 
-      return runFinancialPending({namespace:"voucher-batch-create",userId:user.id,organizationId:selectedOrganizationId ?? "",businessKey:input.type},async progress=>{
+      const created = await runFinancialPending({namespace:"voucher-batch-create",userId:user.id,organizationId:selectedOrganizationId ?? "",businessKey:input.type},async progress=>{
       // 1. INSERT batch metadata. Mã đợt = mã yêu cầu của dấu (UUID do trình duyệt sinh): phép đối chiếu tra đúng
       //    đợt theo mã này, và lần gửi lại dùng lại đúng mã nên khoá chính chặn đợt thứ hai (cách D).
       const { data: batch, error: batchError } = await supabase
@@ -556,12 +545,11 @@ export const useCreateIncomeExpenseBatch = (options: {silent?:boolean} = {}) => 
       if(!batch.id)throw new TypeError("Chưa xác nhận mã đợt phiếu");
       progress.recordCompleted([batch.id]);
       // 2. Tạo N phiếu con qua ie_compat_insert_v2 (phiếu + item atomic mỗi
-      //    call, birth UNAPPROVED — §8). Tạo TỪNG phiếu để giữ thứ tự rõ ràng
-      //    (tương ứng với items input). Nếu lỗi ở giữa: rollback bằng cách xoá
-      //    batch (CASCADE xoá junction) + huỷ phiếu con đã tạo.
-      // Mang theo `type`: rollback phải biết phiếu nào đi cửa THU, phiếu nào đi
-      // đường compat cũ (cả đợt cùng một type nên gán thẳng từ input).
-      const childVouchers: { id: string; type?: string | null }[] = [];
+      //    call; phiếu CHI đủ ảnh và đúng sổ người lập giữ thì chi luôn trong lời
+      //    gọi đó). Tạo TỪNG phiếu để giữ thứ tự rõ ràng (tương ứng với items
+      //    input). Nếu lỗi ở giữa: rollback bằng cách xoá batch (CASCADE xoá
+      //    junction) + huỷ phiếu con đã tạo.
+      const childIds: string[] = [];
       try {
         for (const [itemIndex,item] of input.items.entries()) {
           const args={
@@ -572,7 +560,7 @@ export const useCreateIncomeExpenseBatch = (options: {silent?:boolean} = {}) => 
                 name: batchChildVoucherName(input.shared_name, item),
                 building_id: item.building_id,
                 room_id: item.room_id ?? null,
-                account_id: input.account_id,
+                account_id: input.account_id || null,
                 payer_name: input.payer_name ?? null,
                 attachments: input.attachments ?? [],
                 business_result_accounting: input.business_result_accounting ?? null,
@@ -605,17 +593,16 @@ export const useCreateIncomeExpenseBatch = (options: {silent?:boolean} = {}) => 
             : await compatRpc('ie_compat_insert_keyed_v1',{...args,p_request_key:childKey});
 
           const voucherId = (created as { id?: string } | null)?.id;
-          if (voucherError || !voucherId) {
-            throw voucherError ?? new Error("Không thể tạo phiếu con");
-          }
-          childVouchers.push({ id: voucherId, type: input.type });
+          if (voucherError) throw input.type === "EXPENSE" ? loiLapPhieu(voucherError) : voucherError;
+          if (!voucherId) throw new Error("Không thể tạo phiếu con");
+          childIds.push(voucherId);
           progress.recordCompleted([voucherId]);
         }
 
         // 3. INSERT junction rows (bảng batch_items — ngoài phạm vi drain).
-        const linkRows = childVouchers.map((v) => ({
-          batch_id: (batch as any).id,
-          income_expense_id: v.id,
+        const linkRows = childIds.map((id) => ({
+          batch_id: batch.id,
+          income_expense_id: id,
         }));
         const { error: linkError } = await supabase
           .from("income_expense_batch_items")
@@ -627,13 +614,13 @@ export const useCreateIncomeExpenseBatch = (options: {silent?:boolean} = {}) => 
         let cancelled = 0;
         let cleanupFailed = false;
         try {
-          if (childVouchers.length > 0) {
-            const cleanup = await cancelVouchersSplitByType(childVouchers, "Rollback tạo phiếu tổng lỗi");
+          if (childIds.length > 0) {
+            const cleanup = await huyTungPhieu(childIds, "Lập phiếu tổng bị lỗi giữa chừng", progress.attemptId);
             cancelled = cleanup.cancelled;
-            cleanupFailed = cleanup.failures.length > 0 || cleanup.cancelled !== childVouchers.length;
+            cleanupFailed = cleanup.failures.length > 0 || cleanup.cancelled !== childIds.length;
           }
           // Đọc lại đúng một dòng bị xoá: RLS có thể xoá 0 dòng mà không báo lỗi.
-          const removed = await supabase.from("income_expense_batches").delete().eq("id", (batch as any).id).select("id");
+          const removed = await supabase.from("income_expense_batches").delete().eq("id", batch.id).select("id");
           cleanupFailed ||= !!removed.error || !Array.isArray(removed.data) || removed.data.length !== 1;
         } catch { cleanupFailed = true; }
         // Bước hỏng bị từ chối rõ (không ghi gì) và mọi bước trước đã được dọn, kiểm lại: không còn gì chờ đối chiếu.
@@ -647,20 +634,27 @@ export const useCreateIncomeExpenseBatch = (options: {silent?:boolean} = {}) => 
           );
         }
         throw new VoucherPartialError(
-          `Chưa hoàn tất đợt phiếu. Đã nhận kết quả tạo ${childVouchers.length} phiếu, đã huỷ lại ${cancelled} phiếu.${cleanupFailed ? " Chưa xác nhận được việc dọn toàn bộ đợt." : ""} Hãy kiểm tra danh sách phiếu trước khi lập đợt mới.`,
-          childVouchers.map(v => v.id), (batch as any).id, error,
+          `Chưa hoàn tất đợt phiếu. Đã nhận kết quả tạo ${childIds.length} phiếu, đã huỷ lại ${cancelled} phiếu.${cleanupFailed ? " Chưa xác nhận được việc dọn toàn bộ đợt." : ""} Hãy kiểm tra danh sách phiếu trước khi lập đợt mới.`,
+          childIds, batch.id, error,
         );
       }
 
-      return { batch, voucherCount: childVouchers.length, voucherIds: childVouchers.map(v=>v.id) };
+      return { batch, voucherCount: childIds.length, voucherIds: childIds };
       },undefined,{operation:'tạo phiếu tổng',meta:{batchId:BATCH_ID_FROM_KEY,childMode:CHILD_MODE_ATTEMPT,children:input.items.length,depositAt},reconcile:pending=>reconcileBatchCreate(pending,input.type)});
+      // Đợt đã lưu xong. Phiếu CHI có thể đã chi ngay lúc lưu: đọc lại trạng thái thật để báo mấy phiếu đã chi, mấy phiếu chưa.
+      // `ketQuaChi` là câu báo sẵn cho nơi gọi `silent` (phiếu bảo trì nhiều toà); phiếu tổng THU không có.
+      const ketQuaChi = input.type === "EXPENSE"
+        ? cauLapPhieuTong(await readCreatedVoucherReceipts(created.voucherIds), created.voucherCount, {
+          accountId: input.account_id || null, soAnh: input.attachments?.length ?? 0, ngay: input.voucher_date,
+        })
+        : null;
+      return { ...created, ketQuaChi };
     },
     onSuccess: (result) => {
-      queryClient.invalidateQueries({ queryKey: ["commission-interventions"] });
-      queryClient.invalidateQueries({ queryKey: ["income-expenses"] });
-      queryClient.invalidateQueries({ queryKey: ["income-expense-batches"] });
-      queryClient.invalidateQueries({ queryKey: ["accounts-with-balance"] });
-      if (!options.silent) toast.success(`Đã tạo ${result.voucherCount} phiếu trong một đợt. Xem trạng thái từng phiếu trong danh sách thu chi.`);
+      lamMoiThuChi(queryClient);
+      if (options.silent) return;
+      if (result.ketQuaChi) baoLapPhieu(result.ketQuaChi);
+      else toast.success(`Đã tạo ${result.voucherCount} phiếu trong một đợt. Xem trạng thái từng phiếu trong danh sách thu chi.`);
     },
     onError: (error) => {
       queryClient.invalidateQueries({ queryKey: ["commission-interventions"] });
@@ -673,7 +667,7 @@ export const useCreateIncomeExpenseBatch = (options: {silent?:boolean} = {}) => 
 };
 
 class BatchCancelUnconfirmed extends TypeError {
-  constructor(readonly result:{count:number;failures:{id:string;message:string;outcomeUnknown:boolean}[];completedIds:string[]}){super('Một số phiếu trong đợt chưa được đối chiếu.');}
+  constructor(readonly result:{count:number;failures:LoiHuyPhieu[];completedIds:string[]}){super('Một số phiếu trong đợt chưa được đối chiếu.');}
 }
 // Huỷ tất cả phiếu con của 1 batch (1 click)
 export const useCancelIncomeExpenseBatch = () => {
@@ -683,101 +677,38 @@ export const useCancelIncomeExpenseBatch = () => {
 
   return useMutation({
     mutationFn: async (input: { batchId: string; reason: string }) => {
-      const { batchId, reason } = input;
-      if (reason.trim().length < 8 || reason.trim().length > 2000) throw new Error("Nhập lý do huỷ cả đợt từ 8 đến 2.000 ký tự.");
-      // 1–2. Phiếu CÒN HIỆU LỰC của đợt (đọc, không ghi): đọc lại mỗi lần, nên lần chạy sau chỉ huỷ phần còn lại.
-      const readBatchVoucherIds = async (): Promise<string[]> => {
+      const { batchId } = input;
+      const reason = input.reason.trim();
+      if (reason.length < 8 || reason.length > 2000) throw new Error("Nhập lý do huỷ cả đợt từ 8 đến 2.000 ký tự.");
+      // Đọc lại phiếu CÒN HIỆU LỰC mỗi lần chạy, nên lần bấm sau chỉ huỷ phần còn lại.
+      const readActiveVoucherIds = async (): Promise<string[]> => {
         const { data: links, error: linkError } = await supabase
           .from("income_expense_batch_items")
           .select("income_expense_id")
           .eq("batch_id", batchId);
         if (linkError) throw linkError;
-        return financialReadRows<{income_expense_id:string}>(links).map((l) => l.income_expense_id);
-      };
-      // Bước dọn khoản thanh toán của phiếu CHI đường cũ (đợt 5): lần trước đã huỷ phiếu nhưng chưa xoá được khoản đó thì
-      // phiếu không còn «hiệu lực» nữa, nên phải tìm riêng: phiếu chi đã huỷ của đợt mà khoản thanh toán vẫn còn.
-      const readLeftoverPayments = async (): Promise<string[]> => {
-        const ids = await readBatchVoucherIds();
+        const ids = financialReadRows(links).map((l) => l.income_expense_id);
         if (ids.length === 0) return [];
-        const { data: cancelledRows, error: cancelledError } = await supabase
-          .from("income_expenses").select("id, type, payment_id").in("id", ids).eq("approval_status", "CANCELLED");
-        if (cancelledError) throw cancelledError;
-        const paymentIds = financialReadRows<{type:string|null;payment_id:string|null}>(cancelledRows).filter(v => v.type !== "INCOME" && v.payment_id).map(v => v.payment_id as string);
-        if (paymentIds.length === 0) return [];
-        // Như cửa huỷ lẻ: khoản đã đánh dấu hoàn tác (reversed_at) không còn tính vào hoá đơn, không xoá.
-        const { data: alive, error: aliveError } = await supabase.from("payments").select("id").in("id", paymentIds).is("reversed_at", null);
-        if (aliveError) throw aliveError;
-        return financialReadRows<{id:string}>(alive).map(row => row.id);
-      };
-      // Đọc lại số dòng đã xoá: quyền (RLS) có thể làm lệnh xoá chạm 0 dòng mà không báo lỗi.
-      const removeLeftoverPayments = async (leftover: string[]) => {
-        if (leftover.length === 0) return;
-        const { data: deleted, error: deleteError } = await supabase.from("payments").delete().in("id", leftover).select("id");
-        if (deleteError || !Array.isArray(deleted) || deleted.length !== leftover.length) throw new VoucherPartialError(`Phiếu chi đã huỷ của đợt còn ${leftover.length} khoản thanh toán hoá đơn chưa cập nhật được. Hãy kiểm tra phiếu và hoá đơn liên quan trước khi thao tác tiếp.`, [], batchId, deleteError);
-      };
-      const readActiveVouchers = async () => {
-      const ids = await readBatchVoucherIds();
-      if (ids.length === 0) return [];
-
-      // Đọc (read-only) các phiếu còn hiệu lực để biết payment_id cần
-      // cascade xoá; sau đó huỷ qua ie_compat_cancel_v2 (Stage-7: client
-      // không còn UPDATE trực tiếp income_expenses). Phiếu đã POSTED (ghi
-      // sổ V2) sẽ bị server từ chối — dùng reversal thay vì huỷ.
-      const { data: vouchers, error: readError } = await supabase
-        .from("income_expenses")
-        .select("id, type, payment_id")
-        .in("id", ids)
-        .neq("approval_status", "CANCELLED");
-      if (readError) {
-        throw readError;
-      }
-      return financialReadRows<any>(vouchers);
+        const { data: vouchers, error: readError } = await supabase
+          .from("income_expenses")
+          .select("id, deleted_at")
+          .in("id", ids)
+          .neq("approval_status", "CANCELLED");
+        if (readError) throw readError;
+        return financialReadRows(vouchers).filter((v) => !v.deleted_at).map((v) => v.id);
       };
       const cancelRemaining = async (progress: FinancialWorkflowProgress) => {
-      const activeVouchers = await readActiveVouchers();
-      if (activeVouchers.length === 0) return { count: 0, failures: [], completedIds: [] };
-
-      const { cancelled, failures, completedIds } = await cancelVouchersSplitByType(
-        activeVouchers,
-        reason.trim(),
-        ids=>progress.completed.push(...ids.map(id=>({id,label:`Đã huỷ phiếu ${id}`}))),
-      );
-
-      // Phiếu THU đã được server gỡ khoản thanh toán bên trong
-      // cancel_income_voucher_v1 (đánh dấu reversed_at, hoá đơn tự mở lại nợ).
-      // Chỉ còn phiếu CHI đường cũ mới cần client dọn payments hộ.
-      const paymentIdsToDelete = activeVouchers
-        .filter((v) => v.type !== "INCOME" && v.payment_id && !failures.some(f => f.id === v.id))
-        .map((v) => v.payment_id);
-      if (paymentIdsToDelete.length > 0) {
-        const { error: payErr } = await supabase
-          .from("payments")
-          .delete()
-          .in("id", paymentIdsToDelete);
-        if (payErr) {
-          throw new VoucherPartialError(`Đã huỷ ${cancelled} phiếu nhưng chưa cập nhật được thanh toán hoá đơn. Hãy kiểm tra phiếu và hoá đơn liên quan trước khi thao tác tiếp.`, activeVouchers.filter(v => !failures.some(f => f.id === v.id)).map(v => v.id), batchId, payErr);
-        }
-      }
-
-      const result={count:cancelled,failures,completedIds};
-      if(failures.some(failure=>failure.outcomeUnknown))throw new BatchCancelUnconfirmed(result);
-      return result;
+        const { cancelled, failures, completedIds } = await huyTungPhieu(
+          await readActiveVoucherIds(), reason, progress.requestKey,
+          id => { progress.completed.push({ id, label: `Đã huỷ phiếu ${id}` }); },
+        );
+        const result = { count: cancelled, failures, completedIds };
+        if (failures.some(failure => failure.outcomeUnknown)) throw new BatchCancelUnconfirmed(result);
+        return result;
       };
-      try {return await workflow.run(batchId,'huỷ đợt phiếu',cancelRemaining,async (pending,progress)=>{
-        // Cách A (đợt 5): đọc lại phiếu còn hiệu lực rồi chỉ huỷ phần còn. Phiếu đã huỷ không tính là lỗi. Đường huỷ phiếu
-        // chi (ie_compat_cancel_v2, production 25/11/2026) không xét phiếu đã huỷ, nên phần còn lại chỉ được chạy khi lần
-        // gửi trước chắc chắn đã kết thúc; phiếu thu (cancel_income_voucher_v1) khoá phiếu rồi trả «đã huỷ trước đó».
-        // Khoản thanh toán của phiếu CHI đã huỷ mà còn sót được dọn ở cả hai nhánh: lần trước có thể đã huỷ phiếu chi rồi
-        // hỏng ở bước xoá khoản, trong khi đợt vẫn còn phiếu khác hiệu lực (review lượt 2).
-        const active = await readActiveVouchers();
-        const leftover = await readLeftoverPayments();
-        if (active.length === 0 && leftover.length === 0) return { result: { count: 0, failures: [], completedIds: [] } };
-        // Còn phiếu hiệu lực hoặc còn khoản chưa gỡ: chỉ chạy phần còn, khi lần trước chắc chắn đã kết thúc.
-        if (!priorAttemptSettled(pending)) return null;
-        await removeLeftoverPayments(leftover);
-        if (active.length === 0) return { result: { count: 0, failures: [], completedIds: [] } };
-        return { result: await cancelRemaining(progress) };
-      },selectedOrganizationId??undefined);
+      // Lần trước chưa rõ kết quả thì chạy ngay phần còn lại: phiếu đã huỷ không còn trong danh sách đọc lại, phiếu đang huỷ
+      // dở thì máy chủ khoá phiếu rồi tra đúng mã yêu cầu cũ.
+      try {return await workflow.run(batchId,'huỷ đợt phiếu',cancelRemaining,async()=>GUI_LAI,selectedOrganizationId??undefined);
       } catch(error) {
         let cause:unknown=error;const seen=new Set<unknown>();
         while(cause && !seen.has(cause)){
@@ -789,34 +720,23 @@ export const useCancelIncomeExpenseBatch = () => {
       }
     },
     onSuccess: ({ count, failures }) => {
-      queryClient.invalidateQueries({ queryKey: ["commission-interventions"] });
-      queryClient.invalidateQueries({ queryKey: ["income-expenses"] });
-      queryClient.invalidateQueries({ queryKey: ["income-expense-batches"] });
-      queryClient.invalidateQueries({ queryKey: ["accounts-with-balance"] });
-      queryClient.invalidateQueries({ queryKey: ["invoices"] });
-      queryClient.invalidateQueries({ queryKey: ["invoice"] });
-      queryClient.invalidateQueries({ queryKey: ["payments"] });
-      queryClient.invalidateQueries({ queryKey: ["invoice-statistics"] });
-      queryClient.invalidateQueries({ queryKey: ["utility-payments"] });
-      if (failures?.length) toast.warning(`Đã huỷ ${count} phiếu; ${failures.length} phiếu chưa huỷ được. Kiểm tra lại từng phiếu trước khi thực hiện tiếp.`);
+      lamMoiThuChi(queryClient);
+      if (failures.length) toast.warning(`Đã huỷ ${count} phiếu; ${failures.length} phiếu chưa huỷ được. Kiểm tra lại từng phiếu trước khi thực hiện tiếp.`, { description: gopCau(failures.map(failure => failure.message)) });
       else if (count === 0) toast.info("Không còn phiếu nào trong đợt cần huỷ. Không có thay đổi mới.");
       else toast.success(`Đã huỷ ${count} phiếu trong đợt.`);
     },
     onError: (error) => {
-      queryClient.invalidateQueries({ queryKey: ["commission-interventions"] });
-      queryClient.invalidateQueries({ queryKey: ["income-expenses"] });
-      queryClient.invalidateQueries({ queryKey: ["income-expense-batches"] });
-      queryClient.invalidateQueries({ queryKey: ["accounts-with-balance"] });
+      lamMoiThuChi(queryClient);
       toast.error(error instanceof FinancialWorkflowError?workflowErrorMessage(error,'huỷ đợt phiếu'):voucherFailureMessage(error, 'huỷ đợt phiếu'));
       console.error("Error cancelling income expense batch:", error);
     },
   });
 };
 
-// Đổi sổ quỹ đồng loạt cho các phiếu con CHỜ DUYỆT của một đợt (UI "Sửa sổ quỹ ở
-// phiếu tổng" — chỉ hiện khi mọi phiếu con đang cùng một sổ). Mỗi phiếu là một
+// Đổi sổ quỹ đồng loạt cho các phiếu con CHƯA VÀO SỔ của một đợt (UI "Sửa sổ quỹ
+// ở phiếu tổng" — chỉ hiện khi mọi phiếu con đang cùng một sổ). Mỗi phiếu là một
 // lần sửa có lưu vết (revise_pending_income_expense_v1) với cùng một lý do.
-// Đợt có phiếu đã duyệt thì từ chối CẢ ĐỢT trước khi ghi gì: đổi một nửa là đợt
+// Đợt có phiếu đã vào sổ thì từ chối CẢ ĐỢT trước khi ghi gì: đổi một nửa là đợt
 // lệch sổ. Phiếu đã huỷ bỏ qua.
 const batchAccountIssues=new Map<string,unknown>();
 export const getBatchAccountIssue=(batchId:string)=>batchAccountIssues.get(batchId);
@@ -849,11 +769,11 @@ export const useUpdateBatchAccount = () => {
         throw rowsError;
       }
       const live = financialReadRows(rows).filter((r) => r.approval_status !== "CANCELLED");
-      const daDuyet = live.filter((r) => r.approval_status !== "UNAPPROVED");
-      if (daDuyet.length > 0) {
+      const daVaoSo = live.filter((r) => r.approval_status !== "UNAPPROVED");
+      if (daVaoSo.length > 0) {
         const message =
-          `Đợt có ${daDuyet.length} phiếu đã duyệt (${daDuyet.slice(0, 3).map((r) => r.code).join(", ")}` +
-          `${daDuyet.length > 3 ? "…" : ""}) — chỉ đổi sổ được khi mọi phiếu còn Chờ duyệt.`;
+          `Đợt có ${daVaoSo.length} phiếu đã vào sổ quỹ (${daVaoSo.slice(0, 3).map((r) => r.code).join(", ")}` +
+          `${daVaoSo.length > 3 ? "…" : ""}). Chỉ đổi sổ cả đợt được khi chưa phiếu nào vào sổ.`;
         throw new FinancialWorkflowError(message,'failure',[]);
       }
 

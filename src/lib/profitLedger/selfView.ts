@@ -3,6 +3,7 @@
 // ở `percent_rows` / `building_totals` và màn hình chỉ vẽ khi CÓ QUYỀN (máy chủ cũng bỏ khoá khi thiếu).
 
 import type { MyLedgerMonth, MyLedgerPayout, MyProfitLedger } from './ledgerReaders';
+import { voucherStateLabel } from './ownerLedgerView';
 import { sameMoney } from './readPrimitives';
 import { profitLedgerRouteState } from './route';
 
@@ -46,7 +47,7 @@ export function ledgerYears(ledger: MyProfitLedger, currentYear: number): number
 
 /**
  * Phần lợi nhuận đã đi qua phiếu lương, trừ phần lương giữ lại để bù tạm ứng (Y − D). Cùng dấu với
- * công thức số dư ròng: được chia − đã nhận − chờ duyệt − (Y − D). null = không có dòng lương.
+ * công thức số dư ròng: được chia − đã nhận − chưa chi − (Y − D). null = không có dòng lương.
  * (Hai con số cổ đông thấy — "Lợi nhuận chưa chi" và "Tạm ứng đang có" — đọc từ vị thế R2, xem positionView.ts.)
  */
 export function salaryNet(ledger: MyProfitLedger): number | null {
@@ -131,12 +132,9 @@ export function buildingMatrix(months: readonly MyLedgerMonth[], columns: readon
   });
 }
 
-/** Trạng thái phiếu nói cho cổ đông (không lộ mã trạng thái kỹ thuật). */
-export function payoutStatusLabel(payout: Pick<MyLedgerPayout, 'status' | 'posting_status'>): string {
-  if (payout.status === 'UNAPPROVED') return 'Chờ duyệt';
-  if (payout.status !== 'APPROVED') return 'Đang xử lý';
-  return payout.posting_status === 'POSTED' ? 'Đã chi' : 'Đã duyệt, chưa chi';
-}
+/** Trạng thái phiếu nói cho cổ đông, cùng chữ với trang Thu chi. */
+export const payoutStatusLabel = (payout: Pick<MyLedgerPayout, 'status' | 'posting_status'>): string =>
+  voucherStateLabel(payout.status, payout.posting_status);
 
 /** Phiếu mới trước (E3 trả theo thứ tự vào sổ). */
 export function newestFirst<T>(rows: readonly T[]): T[] {

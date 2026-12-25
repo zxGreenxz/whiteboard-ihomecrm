@@ -1,4 +1,4 @@
-// Câu hỏi "trả hoa hồng cho nhân viên bằng cách nào" — dùng chung ở hộp lập phiếu hoa hồng và hộp duyệt phiếu.
+// Câu hỏi "trả hoa hồng cho nhân viên bằng cách nào" — dùng chung ở hộp lập phiếu hoa hồng và hộp Chi.
 // Không chọn sẵn: hai cách khác nhau ở chỗ tiền ra từ đâu, chọn hộ là lặp lại lỗi 22/12/2026.
 import type { CommissionPayRoute } from "@/lib/commissionPayRoute";
 

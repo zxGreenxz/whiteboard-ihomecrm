@@ -52,57 +52,35 @@ beforeEach(()=>{
 });
 afterEach(()=>{cleanup();vi.useRealTimers();});
 
-describe('hoàn tác lần thu (collection-reversal)',()=>{
- type Input={payment_id?:string|null;collection_id?:string|null;reason:string};
- const reverse=(input:Input)=>mount<Input,{mode:string;reversalMode:string|null}>(useDeletePayment).mutationFn(input);
+describe('hoàn tác thanh toán kiểu cũ (collection-reversal)',()=>{
+ type Input={payment_id:string;reason:string};
+ const reverse=(input:Input)=>mount<Input,{payment_id:string}>(useDeletePayment).mutationFn(input);
  const reason='Thu tiền bị trùng với lần trước';
- const reversed={data:{collection_id:'c1',status:'REVERSED',reversal_mode:'IN_PLACE_CANCEL'},error:null};
- const keyUsed={data:null,error:{code:'23505',message:'idempotency_key đã dùng với nội dung khác'}};
-
- it('lệnh không tới máy chủ: lần sau gửi lại CÙNG mã yêu cầu và xong',async()=>{
-  h.rpc.mockImplementationOnce(offline);
-  await expect(reverse({collection_id:'c1',reason})).rejects.toThrow();
-  const prior=financialPending.read(scope('collection-reversal','c1'));expect(prior?.requestKey).toEqual(expect.any(String));
-  h.rpc.mockResolvedValueOnce(reversed);
-  await expect(reverse({collection_id:'c1',reason})).resolves.toMatchObject({mode:'COLLECTION_REVERSED',reversalMode:'IN_PLACE_CANCEL'});
-  expect(keysOf('reverse_invoice_collection_v5')).toEqual([prior!.requestKey,prior!.requestKey]);
-  expect(financialPending.read(scope('collection-reversal','c1'))).toBeNull();
- });
- it('tới máy chủ nhưng mất phản hồi, thử lại qua ngày/đổi lý do: khoá đã dùng ⇒ xác nhận ALREADY_REVERSED, báo đã hoàn tác, gỡ dấu',async()=>{
-  h.rpc.mockImplementationOnce(offline);
-  await expect(reverse({collection_id:'c1',reason})).rejects.toThrow();
-  h.rpc.mockResolvedValueOnce(keyUsed).mockResolvedValueOnce({data:[{collection_id:'c1',mode:'BLOCKED',reason_code:'ALREADY_REVERSED'}],error:null});
-  const error=await reverse({collection_id:'c1',reason:'Đổi lý do khi thử lại hôm sau'}).catch(e=>e);
-  expect(error).toBeInstanceOf(FinancialAlreadyRecordedError);expect(error.recordIds).toEqual(['c1']);
-  expect(error.message).toMatch(/đã được hoàn tác/);
-  expect(h.rpc.mock.calls.map(call=>call[0])).toEqual(['reverse_invoice_collection_v5','reverse_invoice_collection_v5','can_reverse_collection_v1']);
-  expect(financialPending.read(scope('collection-reversal','c1'))).toBeNull();
- });
- it('khoá đã dùng mà can_reverse_collection_v1 báo còn hoàn tác được: chưa kết luận, giữ dấu',async()=>{
-  seedOld(scope('collection-reversal','c1'),'old-request-key');
-  h.rpc.mockResolvedValueOnce(keyUsed).mockResolvedValueOnce({data:[{collection_id:'c1',mode:'IN_PLACE_CANCEL',reason_code:null}],error:null});
-  await expect(reverse({collection_id:'c1',reason})).rejects.toMatchObject({outcome:'unknown'});
-  expect(financialPending.read(scope('collection-reversal','c1'))).not.toBeNull();
- });
- it('dấu cũ gieo sẵn: gửi lại đúng mã yêu cầu của dấu, xong thì gỡ',async()=>{
-  seedOld(scope('collection-reversal','c1'),'old-request-key');
-  h.rpc.mockResolvedValueOnce(reversed);
-  await expect(reverse({collection_id:'c1',reason})).resolves.toMatchObject({mode:'COLLECTION_REVERSED'});
-  expect(keysOf('reverse_invoice_collection_v5')).toEqual(['old-request-key']);
-  expect(financialPending.read(scope('collection-reversal','c1'))).toBeNull();
- });
-
- describe('thanh toán kiểu cũ (không có collection_id)',()=>{
-  beforeEach(()=>{h.db.mockImplementation(async(ctx:Ctx)=>ctx.table==='payments'&&ctx.columns==='id, collection_id'?{data:{id:'p1',collection_id:null},error:null}:{data:null,error:null});});
+ const keyUsed={data:null,error:{code:'23505',message:'Idempotency key reused with a different undo payload'}};
   const normal={data:{payment_id:'p1',mode:'REVERSED',result:{reversal_voucher_id:'rv1',original_payment_id:'p1',reversed_amount:100}},error:null};
+  it('lệnh không tới máy chủ: lần sau gửi lại CÙNG mã yêu cầu và xong',async()=>{
+   h.rpc.mockImplementationOnce(offline);
+   await expect(reverse({payment_id:'p1',reason})).rejects.toThrow();
+   const prior=financialPending.read(scope('collection-reversal','p1'));expect(prior?.requestKey).toEqual(expect.any(String));
+   h.rpc.mockResolvedValueOnce(normal);
+   await expect(reverse({payment_id:'p1',reason})).resolves.toEqual({payment_id:'p1'});
+   expect(keysOf('undo_invoice_payment_compat_v1')).toEqual([prior!.requestKey,prior!.requestKey]);
+   expect(financialPending.read(scope('collection-reversal','p1'))).toBeNull();
+  });
+  it('khoá đã dùng mà thanh toán còn sống: chưa kết luận, giữ dấu',async()=>{
+   seedOld(scope('collection-reversal','p1'),'old-request-key');
+   h.db.mockResolvedValue({data:{id:'p1',reversed_at:null},error:null});h.rpc.mockResolvedValueOnce(keyUsed);
+   await expect(reverse({payment_id:'p1',reason})).rejects.toMatchObject({outcome:'unknown'});
+   expect(financialPending.read(scope('collection-reversal','p1'))).not.toBeNull();
+  });
   it('máy chủ trả mode REVERSED ở nhánh thường: báo đã hoàn tác và gỡ dấu (trước đây báo lỗi, để lại dấu)',async()=>{
    h.rpc.mockResolvedValueOnce(normal);
-   await expect(reverse({payment_id:'p1',reason})).resolves.toMatchObject({mode:'LEGACY_PAYMENT_REVERSED',collection_id:null});
+   await expect(reverse({payment_id:'p1',reason})).resolves.toEqual({payment_id:'p1'});
    expect(financialPending.read(scope('collection-reversal','p1'))).toBeNull();
   });
   it('nhánh tách cọc trả mode DELETED vẫn nhận',async()=>{
    h.rpc.mockResolvedValueOnce({data:{payment_id:'p1',invoice_id:'i1',mode:'DELETED',deleted_voucher_count:2},error:null});
-   await expect(reverse({payment_id:'p1',reason})).resolves.toMatchObject({mode:'LEGACY_PAYMENT_REVERSED'});
+   await expect(reverse({payment_id:'p1',reason})).resolves.toEqual({payment_id:'p1'});
    expect(financialPending.read(scope('collection-reversal','p1'))).toBeNull();
   });
   it.each([
@@ -118,30 +96,29 @@ describe('hoàn tác lần thu (collection-reversal)',()=>{
   it('dấu cũ từ lần hoàn tác đã xong nhưng bị báo lỗi (mode REVERSED): gửi lại cùng mã ⇒ máy chủ trả kết quả cũ, gỡ dấu',async()=>{
    seedOld(scope('collection-reversal','p1'),'legacy-request-key');
    h.rpc.mockResolvedValueOnce(normal);
-   await expect(reverse({payment_id:'p1',reason})).resolves.toMatchObject({mode:'LEGACY_PAYMENT_REVERSED'});
+   await expect(reverse({payment_id:'p1',reason})).resolves.toEqual({payment_id:'p1'});
    expect(keysOf('undo_invoice_payment_compat_v1')).toEqual(['legacy-request-key']);
    expect(financialPending.read(scope('collection-reversal','p1'))).toBeNull();
   });
   it('khoá đã dùng với nội dung khác: thanh toán đã hoàn tác thì báo đã ghi, gỡ dấu',async()=>{
    seedOld(scope('collection-reversal','p1'),'legacy-request-key');
-   h.db.mockImplementation(async(ctx:Ctx)=>ctx.table==='payments'&&ctx.columns==='id, collection_id'?{data:{id:'p1',collection_id:null},error:null}:ctx.table==='payments'?{data:{id:'p1',reversed_at:'2026-11-24T02:00:00Z'},error:null}:{data:null,error:null});
-   h.rpc.mockResolvedValueOnce({data:null,error:{code:'23505',message:'Idempotency key reused with a different undo payload'}});
+   h.db.mockResolvedValue({data:{id:'p1',reversed_at:'2026-11-24T02:00:00Z'},error:null});
+   h.rpc.mockResolvedValueOnce(keyUsed);
    await expect(reverse({payment_id:'p1',reason})).rejects.toBeInstanceOf(FinancialAlreadyRecordedError);
    expect(financialPending.read(scope('collection-reversal','p1'))).toBeNull();
   });
- });
 
- it('guard bền qua các lần render: bấm lần hai khi lần đầu chưa xong bị chặn ngay, không gửi lần hai',async()=>{
+  it('guard bền qua các lần render: bấm lần hai khi lần đầu chưa xong bị chặn ngay, không gửi lần hai',async()=>{
   const hook=renderHook(useDeletePayment);
   const first=(hook.result.current as unknown as Mutation<Input>).mutationFn;
   hook.rerender();
   const second=(hook.result.current as unknown as Mutation<Input>).mutationFn;
   let finish:(value:unknown)=>void=()=>{};
   h.rpc.mockImplementationOnce(()=>new Promise(resolve=>{finish=resolve;}));
-  const running=first({collection_id:'c1',reason});
-  await expect(second({collection_id:'c1',reason})).rejects.toThrow(/đang được xử lý/);
+  const running=first({payment_id:'p1',reason});
+  await expect(second({payment_id:'p1',reason})).rejects.toThrow(/đang được xử lý/);
   await vi.waitFor(()=>expect(h.rpc).toHaveBeenCalledTimes(1));
-  finish(reversed);await expect(running).resolves.toMatchObject({mode:'COLLECTION_REVERSED'});
+  finish(normal);await expect(running).resolves.toEqual({payment_id:'p1'});
   expect(h.rpc).toHaveBeenCalledTimes(1);
  });
 });
@@ -299,7 +276,7 @@ describe('thêm ảnh chứng từ thanh toán cũ (payment-receipt-upload)',()=
   expect(result).toMatchObject({voucherUpdated:false,voucherBlocked:blocked});
   expect(financialPending.read(target)).toBeNull();
   mutation.onSuccess?.(result);
-  expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({description:expect.stringMatching(blocked==='PENDING'?/chờ duyệt/:/huỷ/)}));
+  expect(h.toast).toHaveBeenCalledWith(expect.objectContaining({description:expect.stringMatching(blocked==='PENDING'?/chưa vào sổ/:/huỷ/)}));
  });
  it('dấu cũ gieo sẵn mà phiếu thanh toán đã có ảnh ⇒ coi là xong: báo đã gắn ở lần trước, gỡ dấu, không tải lại',async()=>{
   seedOld(target,'old-upload-key',['p1']);

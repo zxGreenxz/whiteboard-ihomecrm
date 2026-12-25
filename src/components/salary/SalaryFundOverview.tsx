@@ -69,7 +69,7 @@ export default function SalaryFundOverview({ periods, managers: mgrs, feeBuildin
   // Cổ đông: "ứng" đã gồm phần trừ tạm ứng lợi nhuận và phần đầu tư đã trả theo mốc — ghi tách.
   const profitAdv = mgrs.reduce((s, m) => { const d = profitDeductionsOf(m); return s + d.offset + d.marker; }, 0);
   const pendingBy = new Map<string, number>();
-  for (const p of pending) pendingBy.set(p.staffId, (pendingBy.get(p.staffId) || 0) + p.amount);
+  for (const p of pending) if (!p.inPaid) pendingBy.set(p.staffId, (pendingBy.get(p.staffId) || 0) + p.amount);
   const pendingSum = pending.reduce((s, p) => s + p.amount, 0);
   const remain = mgrs.reduce((s, m) => {
     const left = Math.max(0, salaryRemainOf(m));
@@ -83,11 +83,11 @@ export default function SalaryFundOverview({ periods, managers: mgrs, feeBuildin
       // và bản điện thoại là thực nhận SAU khấu trừ — ghi rõ để hai con số không bị đọc lệch.
       sub: `${mgrs.length} người · trước khấu trừ ứng/tiền phòng · ${cur.locked ? "đã chốt kỳ" : "tạm tính, chưa chốt kỳ"}`, onClick: () => mgrs[0] && onOpenPerson(mgrs[0].id) },
     { label: "Đã trả", val: salFmt(paid + adv), bar: "hsl(var(--status-neutral-strong))", fg: undefined,
-      sub: `Phiếu chi đã duyệt ${salFmt(paid)}${adv - profitAdv ? " · ứng " + salFmt(adv - profitAdv) : ""}${profitAdv ? " · trừ lợi nhuận " + salFmt(profitAdv) : ""}`, onClick: () => mgrs[0] && onOpenPerson(mgrs[0].id) },
-    { label: "Đang chờ chi", val: salFmt(pendingSum), bar: "hsl(var(--status-info))", fg: "hsl(var(--status-info-fg))",
-      sub: `${pending.length} phiếu chi chờ duyệt`, onClick: () => pending[0] && onOpenPerson(pending[0].staffId) },
+      sub: `Lương đã chi ${salFmt(paid)}${adv - profitAdv ? " · ứng " + salFmt(adv - profitAdv) : ""}${profitAdv ? " · trừ lợi nhuận " + salFmt(profitAdv) : ""}`, onClick: () => mgrs[0] && onOpenPerson(mgrs[0].id) },
+    { label: "Phiếu chưa chi", val: salFmt(pendingSum), bar: "hsl(var(--status-info))", fg: "hsl(var(--status-info-fg))",
+      sub: `${pending.length} phiếu lương đã lập, sổ quỹ chưa chi`, onClick: () => pending[0] && onOpenPerson(pending[0].staffId) },
     { label: "Còn phải trả", val: salFmt(remain), bar: "hsl(var(--primary))", fg: "hsl(var(--primary))",
-      sub: "Thực nhận chưa lập phiếu · gồm Sale & đồng hành", onClick: () => mgrs[0] && onOpenPerson(mgrs[0].id) },
+      sub: "Thực nhận chưa trả · gồm Sale & đồng hành", onClick: () => mgrs[0] && onOpenPerson(mgrs[0].id) },
   ];
 
   // ---- Báo cáo cơ cấu ----
@@ -148,7 +148,7 @@ export default function SalaryFundOverview({ periods, managers: mgrs, feeBuildin
   if (feeUnpublished) exc.push({ tag: "Chưa có giá", tone: "warning", title: `${feeUnpublished} tòa chưa công bố giá phí Quản lý`, sub: "Không cộng vào nguồn lương tháng cho tới khi chủ công bố giá", cta: "Nguồn lương", onClick: () => onOpenFund("funding") });
   for (const m of mgrs) {
     if (m.commissionFlagged?.length) exc.push({ tag: "Cần đối chiếu", tone: "danger", title: `${m.name} · ${m.commissionFlagged.length} phiếu HH đã tính vào lương người khác`, sub: "Không cộng lại — nếu sai người thì mở chốt lương người kia kỳ này rồi chốt lại", cta: "Thu nhập", onClick: () => onOpenPerson(m.id) });
-    // Phiếu HH còn ở sổ thật mà sổ chưa ghi chi (chờ duyệt hoặc đã duyệt): chưa ai trả, và chốt
+    // Phiếu hoa hồng chưa chi và chưa chuyển sang trả qua lương: chưa ai trả, và chốt
     // lương sẽ bị từ chối cho tới khi chuyển sang trả qua lương hoặc Chi từ sổ.
     const chuaChi = m.status !== "LOCKED" ? m.commissionItems.filter((c) => (c.unpaidFromBook || 0) > 0) : [];
     if (chuaChi.length) exc.push({ tag: "HH chưa chi", tone: "warning", title: `${m.name} · ${chuaChi.length} phiếu hoa hồng chưa chi (${salFmt(chuaChi.reduce((s, c) => s + (c.unpaidFromBook || 0), 0))})`, sub: "Phải chọn cách trả trước khi chốt lương: bấm khoản đó rồi \"Chuyển sang trả qua lương\", hoặc Chi phiếu từ sổ quỹ", cta: "Thu nhập", onClick: () => onOpenPerson(m.id) });
@@ -157,7 +157,7 @@ export default function SalaryFundOverview({ periods, managers: mgrs, feeBuildin
   }
   for (const p of pending) {
     const m = mgrs.find((x) => x.id === p.staffId);
-    exc.push({ tag: "Đang xử lý", tone: "info", title: `${m?.name ?? "—"} · phiếu chi ${salFmt(p.amount)} chờ duyệt`, sub: "Đã khoá lập phiếu mới cho người này tới khi phiếu được duyệt hoặc huỷ", cta: "Thanh toán", onClick: () => onOpenPerson(p.staffId) });
+    exc.push({ tag: "Chưa chi", tone: "info", title: `${m?.name ?? "—"} · phiếu lương ${salFmt(p.amount)} chưa chi`, sub: "Chi hoặc huỷ phiếu này rồi mới trả tiếp cho người đó", cta: "Thanh toán", onClick: () => onOpenPerson(p.staffId) });
   }
 
   const card: CSSProperties = { background: "hsl(var(--card))", border: "1px solid hsl(var(--border))", borderRadius: 12, boxShadow: "var(--shadow-sm)" };

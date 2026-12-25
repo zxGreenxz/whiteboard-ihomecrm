@@ -1,11 +1,11 @@
 // Chuyển thẻ nháp đã kiểm sang dữ liệu ghi:
 //   - Công ty ⇒ đúng hình `CreateIncomeExpenseInput` cho `useCreateIncomeExpense` → writer
-//     `create_income_expense_v1` (bộ máy chi quyết Đã duyệt/Chờ duyệt như phiếu lập tay).
+//     `create_income_expense_v1` (đủ ảnh và đúng sổ người lập giữ thì chi luôn, như phiếu lập tay).
 //   - Cá nhân ⇒ các dòng `personal_transactions`.
 //
 // Luật tiền (có property test): tổng tiền giữ nguyên; mỗi dòng số lượng 1, đơn giá = số tiền
 // ("2 bóng đèn 120k" là TỔNG 120k, không nhân); dòng nào cũng có kỳ áp dụng (thiếu kỳ thì v1
-// bị bỏ qua và phiếu rơi sang đường compat luôn Chờ duyệt, không qua bộ máy chi); chỉ gửi ảnh
+// bị bỏ qua và phiếu rơi sang đường dự phòng không có khoá chống trùng); chỉ gửi ảnh
 // https; khoá chống trùng cố định theo thẻ để gửi lại y nguyên không sinh phiếu đôi.
 // Kiểu đầu ra khai cục bộ cho thư viện thuần; hook nhận nó sẽ được TypeScript so khớp.
 
@@ -31,7 +31,8 @@ export interface CompanyVoucherInput {
   payer_name: string | null;
   receive_bank_account: null;
   receive_bank_name: null;
-  account_id: string;
+  /** null: phiếu chi chưa chọn sổ, lưu ở Chưa chi. */
+  account_id: string | null;
   voucher_date: string;
   business_result_accounting: null;
   attachments: string[];
@@ -67,7 +68,7 @@ const clean = (s: string | null | undefined, max: number): string | null => {
 
 export function toCreateIncomeExpenseInput(d: QuickDraft): CompanyVoucherInput {
   if (d.mode !== "company") throw new Error("Khoản cá nhân không ghi thành phiếu chi công ty.");
-  if (!d.buildingId || !d.accountId) throw new Error("Thẻ chưa đủ toà nhà và sổ quỹ.");
+  if (!d.buildingId || (!d.accountId && d.transactionType === "INCOME")) throw new Error("Thẻ chưa đủ toà nhà và sổ quỹ.");
   const items = d.lines.map((l): CompanyVoucherItem => {
     if (!l.categoryId) throw new Error("Thẻ còn dòng chưa có hạng mục.");
     return {

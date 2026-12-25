@@ -358,7 +358,7 @@ describe("dòng \"Từ công ty\" đọc sổ tổng (D2.18)", () => {
     paid_via_salary: 3_500_000, advance_recovered: 500_000, marker: null, months: [], payouts: [], salary: [], ...over,
   });
   const line = () => document.querySelector("aside.pf-card")?.textContent ?? null;
-  // Vị thế (R2): lợi nhuận chưa chi − tạm ứng đang có − tạm ứng chờ duyệt = số dư ròng.
+  // Vị thế (R2): lợi nhuận chưa chi − tạm ứng đang có − tạm ứng chưa chi = số dư ròng.
   const myPosition = (over: Record<string, unknown> = {}) => ({
     organization_id: "org-a", route: "CANONICAL", shareholder: { id: "sh-1", name: "Cổ đông 1" },
     unpaid_profit: 2_500_000, advance_outstanding: 700_000, advance_pending: 300_000, settlement_cash_pending: 0, balance: 1_500_000,
@@ -368,7 +368,7 @@ describe("dòng \"Từ công ty\" đọc sổ tổng (D2.18)", () => {
     ...over,
   });
 
-  it("sổ tổng đã chạy ⇒ được chia · đã nhận + chờ duyệt · qua lương (E3) · HAI số của vị thế (R2)", () => {
+  it("sổ tổng đã chạy ⇒ được chia · đã nhận + chưa chi · qua lương (E3) · HAI số của vị thế (R2)", () => {
     profit.shareholder = shareholder;
     profit.perms = { reports_finance: { profit_distribution: true } };
     profit.ledger = { data: ledger(), error: null };
@@ -376,10 +376,10 @@ describe("dòng \"Từ công ty\" đọc sổ tổng (D2.18)", () => {
     render(<PersonalWalletPage />);
     expect(profit.ledgerHook).toHaveBeenCalledWith("org-a", { enabled: true });
     expect(profit.positionHook).toHaveBeenCalledWith("org-a", { enabled: true });
-    expect(line()).toBe("Từ công ty: Được chia 7.000.000 ₫ · Đã nhận 2.000.000 ₫ (+ chờ duyệt 500.000 ₫) · Qua lương 3.000.000 ₫ · Lợi nhuận chưa chi 2.500.000 ₫ · Tạm ứng đang có 700.000 ₫ (chờ duyệt 300.000 ₫)");
+    expect(line()).toBe("Từ công ty: Được chia 7.000.000 ₫ · Đã nhận 2.000.000 ₫ (+ chưa chi 500.000 ₫) · Qua lương 3.000.000 ₫ · Lợi nhuận chưa chi 2.500.000 ₫ · Tạm ứng đang có 700.000 ₫ (chưa chi 300.000 ₫)");
   });
 
-  it("lợi nhuận chưa chi ÂM hiện đúng dấu; không tạm ứng chờ duyệt thì không có ngoặc", () => {
+  it("lợi nhuận chưa chi ÂM hiện đúng dấu; không tạm ứng chưa chi thì không có ngoặc", () => {
     profit.shareholder = shareholder;
     profit.perms = { reports_finance: { profit_distribution: true } };
     profit.ledger = { data: ledger({ paid_pending: 0, salary: [], paid_via_salary: 0, advance_recovered: 0 }), error: null };

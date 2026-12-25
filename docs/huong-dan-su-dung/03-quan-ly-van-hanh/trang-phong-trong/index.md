@@ -88,7 +88,7 @@ Hộp thoại không còn lựa chọn **Giữ chỗ 0 đồng**. Muốn giữ p
 Giữ chỗ và phiếu cọc nguồn được tạo **trong cùng một lần ghi** ở máy chủ: thành công thì trang báo "Đã lưu cọc và giữ phòng …" (hoặc "… nhớ gắn khách trước khi ký" nếu bạn chỉ nhập tên gợi nhớ); lỗi thì không có bản ghi nào được tạo. Hạn giữ chỗ **chỉ để nhắc**: quá hạn, phòng vẫn giữ cho khách này đến khi bạn huỷ giữ chỗ hoặc ký hợp đồng.
 
 ::: danger Tạo phiếu cọc chưa phải là đã thu tiền
-Phiếu cọc đi theo luồng duyệt/nhận tiền hiện hành; phiếu **chờ duyệt** chưa tính là đã nhận. Chỉ phiếu đã ghi sổ (**POSTED**) trên một sổ quỹ thật mới chứng minh tiền đã vào quỹ. Sau khi tạo, mở [Đặt cọc](/03-quan-ly-van-hanh/dat-coc/) hoặc [Thu chi](/03-quan-ly-van-hanh/thu-chi/) để kiểm trạng thái phiếu. Khoản cọc được ghi riêng và **không tính vào KQKD**.
+Phiếu cọc còn **Chờ thu** chưa tính là đã nhận. Chỉ phiếu **Đã thu** trên một sổ quỹ thật mới chứng minh tiền đã vào quỹ. Sau khi tạo, mở [Đặt cọc](/03-quan-ly-van-hanh/dat-coc/) hoặc [Thu chi](/03-quan-ly-van-hanh/thu-chi/) để kiểm trạng thái phiếu. Khoản cọc được ghi riêng và **không tính vào KQKD**.
 :::
 
 ::: warning Khách gợi nhớ phải được gắn khách thật trước khi ký hợp đồng
@@ -164,7 +164,7 @@ Kết quả mong đợi: bạn biết nơi tạo link, nơi chỉnh cách trang 
 
 - [Sale Phòng](/03-quan-ly-van-hanh/sale-phong/) — nơi tạo liên kết chia sẻ, cấu hình hiển thị, ảnh sale, sơ đồ tầng và xem thống kê lượt truy cập.
 - [Đặt cọc](/03-quan-ly-van-hanh/dat-coc/) — theo dõi, bổ sung, huỷ giữ chỗ và xử lý cọc sau khi tạo trên trang công khai.
-- [Thu chi](/03-quan-ly-van-hanh/thu-chi/) — kiểm phiếu cọc đã duyệt và đã ghi sổ hay chưa.
+- [Thu chi](/03-quan-ly-van-hanh/thu-chi/) — kiểm phiếu cọc đã là **Đã thu** hay chưa.
 - [Hotline](/05-cai-dat/hotline/) — cấu hình số hotline mặc định hiển thị trên trang công khai.
 - [Phân quyền](/05-cai-dat/phan-quyen/) — cấp quyền `sale_phong.view`, `manage_tokens` và `deposits.create` (nút Tạo cọc giữ phòng) cho nhân viên.
 - [Căn hộ / Phòng](/03-quan-ly-van-hanh/can-ho-phong/) — quản lý phòng, giá và theo dõi dọn/sửa làm nguồn cho trang công khai.

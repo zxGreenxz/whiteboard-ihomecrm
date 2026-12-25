@@ -72,7 +72,7 @@ Dòng **+ Thêm toà nhà** trong form căn hộ mở hộp **Thêm toà nhà nh
 | Không tạo được phòng | Toà phải đang hoạt động; tên phòng phải duy nhất trong cùng toà. |
 | Không tạo được công tơ, báo chưa có dịch vụ | Dịch vụ điện/nước chưa chọn đúng loại phí *Tiền điện*/*Tiền nước* (gas: mã `GAS` hoặc tên **Gas**). |
 | Nhân viên chưa thu được tiền mặt / chuyển khoản | Chủ công ty chưa cài **Sổ nhận tiền** cho người đó hoặc cho toà đó. |
-| Phiếu đã duyệt nhưng sổ quỹ không đổi | Chỉ phiếu **Đã Thu / Đã Chi** (đã ghi sổ) mới thay đổi tồn quỹ. |
+| Đã lập phiếu nhưng sổ quỹ không đổi | Chỉ phiếu **Đã thu / Đã chi** mới thay đổi tồn quỹ. Phiếu còn **Chưa chi** thì người giữ sổ bấm **Chi** ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/). |
 | Vai trò đã gán nhưng người dùng vẫn không có quyền | Mỗi vai trò phải có ít nhất một phạm vi; **Cấm** trong vai trò/ngoại lệ luôn thắng **Cho**. |
 | Cần quyền cho mọi toà hiện tại và tương lai | Chọn phạm vi **Toàn tổ chức**. Phạm vi này không kết hợp đồng thời với khu/toà/sổ quỹ lẻ. |
 | Xoá toà bị chặn | Toà còn căn hộ chưa xoá; xử lý phòng trước. |

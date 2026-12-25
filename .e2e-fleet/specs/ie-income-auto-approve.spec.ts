@@ -10,9 +10,9 @@ import { login, trackConsoleErrors } from './auth';
  *
  *   2. (đổi 03/10/2026 — danh mục chi chuẩn) Quản lý KHÔNG tạo được hạng mục
  *      mới — chỉ superadmin và chủ công ty. Bài này đi thẳng PostgREST với ĐÚNG
- *      payload useCreateIncomeExpenseType gửi và đòi 403; rồi dựng phiếu chi dưới
- *      ngưỡng bằng hạng mục có sẵn: phải tự duyệt (không rơi sang compat "Chờ
- *      duyệt").
+ *      payload useCreateIncomeExpenseType gửi và đòi 403; rồi dựng phiếu chi bằng
+ *      hạng mục có sẵn, có chọn sổ mà không có ảnh: phiếu phải nằm ở Chưa chi,
+ *      để trống sổ, số dư không đổi (một đường thu chi, 25/12/2026).
  */
 
 const CANONICAL = /\/rest\/v1\/rpc\/create_deposit_income_v1\b/;
@@ -107,7 +107,7 @@ test('thu-tien-coc-tu-duyet-ngay', async ({ page }) => {
 });
 
 // Phiên quản lý là nhân viên. Chủ tổ chức được phép tạo hạng mục.
-test('quan-ly-khong-tao-duoc-hang-muc-va-chi-duoi-nguong-tu-duyet', async ({ page }) => {
+test('quan-ly-khong-tao-duoc-hang-muc-va-phieu-chi-thieu-anh-nam-o-chua-chi', async ({ page }) => {
   const stamp = Date.now();
   const typeName = `E2E phao bom ${stamp}`;
   let cashbook = '';
@@ -193,11 +193,11 @@ test('quan-ly-khong-tao-duoc-hang-muc-va-chi-duoi-nguong-tu-duyet', async ({ pag
         p_business_result_accounting: null,
         p_notes: null,
         p_voucher_date: today,
-        // 100.000đ — dưới ngưỡng tự duyệt của org DEMO (5.000.000đ).
+        // Số tiền không quyết định gì: thiếu ảnh thì phiếu nào cũng ở Chưa chi.
         p_items: [
           {
             income_expense_type_id: t.id,
-            description: 'e2e duoi nguong',
+            description: 'e2e thieu anh',
             quantity: 1,
             unit_price: 100_000,
             start_date: today,
@@ -210,26 +210,15 @@ test('quan-ly-khong-tao-duoc-hang-muc-va-chi-duoi-nguong-tu-duyet', async ({ pag
     expect(r.status, `writer canonical: ${await r.clone().text()}`).toBe(200);
     const v = (await r.json()) as { id: string; approval_status: string };
     voucherId = v.id;
-    expect(v.approval_status, 'phiếu chi dưới ngưỡng phải tự duyệt').toBe('APPROVED');
+    expect(v.approval_status, 'phiếu chi thiếu ảnh phải nằm ở Chưa chi').toBe('UNAPPROVED');
+    const [row] = await sbGet(auth, 'income_expenses?select=posting_status,account_id&id=eq.' + voucherId);
+    expect(row, 'phiếu chưa chi chưa vào sổ nào').toEqual({ posting_status: 'UNPOSTED', account_id: null });
+    expect(await balance(), 'sổ đã chọn không đổi số dư').toBe(balanceBefore);
   } finally {
     if (voucherId) {
-      const status = async () => (await sbGet(auth,'income_expenses?select=approval_status,posting_status,account_id&id=eq.'+voucherId))[0];
-      const before = await status();
-      expect(before.account_id).toBe(cashbook);
-      if (before.posting_status === 'POSTED') {
-        const reversal = await rpc('reverse_posted_income_expense_v2',{
-          p_voucher:voucherId,p_cashbook:cashbook,
-          p_posted_on:new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Ho_Chi_Minh'}).format(new Date()),
-          p_reason:'E2E cleanup expense',p_idempotency_key:crypto.randomUUID(),
-        });
-        expect(reversal).toMatchObject({voucherId,postingStatus:'REVERSED'});
-      }
-      if (before.approval_status === 'UNAPPROVED') {
-        await rpc('cancel_income_expense_v1',{p_voucher_id:voucherId,p_reason:'E2E cleanup expense'});
-      } else {
-        await rpc('ie_compat_cancel_v2',{p_ids:[voucherId],p_reason:'E2E cleanup expense'});
-      }
-      expect((await status()).approval_status).toBe('CANCELLED');
+      await rpc('thu_chi_huy_v1',{input:{voucherId,reason:'E2E cleanup expense',idempotencyKey:crypto.randomUUID()}});
+      const [after] = await sbGet(auth,'income_expenses?select=approval_status&id=eq.'+voucherId);
+      expect(after.approval_status).toBe('CANCELLED');
       await expect.poll(balance).toBe(balanceBefore);
     }
     if (typeId) {

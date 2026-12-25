@@ -113,7 +113,7 @@ vi.mock('@/hooks/profit-ledger/useProfitLedgerQueries', () => ({
 }));
 vi.mock('@/hooks/profit-ledger/useOwnerPayoutPosting', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/hooks/profit-ledger/useOwnerPayoutPosting')>(),
-  useOwnerPayoutPosting: () => ({ stepFor: () => null }),
+  useOwnerPayoutPosting: () => ({ xet: () => ({ vuong: 'Bạn không giữ sổ này.' }) }),
 }));
 vi.mock('@/hooks/profit-ledger/useProfitLedgerMutations', () => ({
   useCreateShareholderAdvance: () => ({ mutateAsync: h.advance, isPending: false }),
@@ -218,14 +218,12 @@ describe('mục "Tạm Ứng" trong ô chọn hạng mục', () => {
 });
 
 describe('chỉ form Thu chi đầy đủ có mục Tạm Ứng', () => {
-  it('form lô, tạo nhanh, Báo chi nhanh không gắn mục Tạm Ứng và không đọc lựa chọn tạm ứng', () => {
+  it('form lô, tạo nhanh không gắn mục Tạm Ứng và không đọc lựa chọn tạm ứng', () => {
     for (const file of [
       'src/components/income-expenses/IncomeExpenseBatchForm.tsx',
       'src/components/income-expenses/IncomeExpenseQuickCreateDialog.tsx',
       'src/components/income-expenses/IncomeExpenseQuickEditDialog.tsx',
       'src/components/income-expenses/QuickCategoryInput.tsx',
-      'src/components/income-expenses/QuickExpenseActions.tsx',
-      'src/components/income-expenses/QuickExpenseProvider.tsx',
     ]) {
       expect(readFileSync(file, 'utf8'), file).not.toMatch(/shareholderAdvance|ShareholderAdvance|shareholder_profit_advance/);
     }
@@ -265,7 +263,7 @@ describe('chế độ Tạm Ứng của form', () => {
     fireEvent.change(o('shareholderId')!, { target: { value: 'sh-1' } });
     fireEvent.change(o('accountId')!, { target: { value: 'a-giu' } });
     const box = await screen.findByTestId('profit-advance-preview');
-    expect(box.textContent).toMatch(/Bạn lập hộ: phiếu chờ người có quyền duyệt/);
+    expect(box.textContent).toMatch(/Bạn lập hộ, phiếu nằm ở Chưa chi chờ chủ công ty bấm Chi/);
     expect(screen.queryByTestId('profit-advance-position')).toBeNull();
     expect(panel().textContent).not.toMatch(/Lợi nhuận chưa chi|Tạm ứng đang có|7\.777\.000|1\.111\.000|6\.666\.000/);
     fireEvent.change(o('shareholderId')!, { target: { value: 'sh-toi' } });
@@ -290,7 +288,7 @@ describe('chế độ Tạm Ứng của form', () => {
     // Lần kiểm mới về (máy chủ không gửi số cho người lập hộ): vẫn không có số nào.
     h.holdPreview = false;
     fireEvent.change(o('note')!, { target: { value: 'Ứng hộ' } });
-    expect((await screen.findByTestId('profit-advance-preview')).textContent).toMatch(/Bạn lập hộ: phiếu chờ người có quyền duyệt/);
+    expect((await screen.findByTestId('profit-advance-preview')).textContent).toMatch(/Bạn lập hộ, phiếu nằm ở Chưa chi chờ chủ công ty bấm Chi/);
     expect(panel().textContent).not.toMatch(/Lợi nhuận chưa chi|Tạm ứng đang có|7\.777\.000|1\.111\.000|1\.611\.000|6\.666\.000|6\.166\.000/);
   });
   it('Lưu ⇒ gọi lệnh tạm ứng đúng nội dung, KHÔNG gọi lệnh tạo phiếu thường; xong thì đóng hộp', async () => {
@@ -311,7 +309,7 @@ describe('chế độ Tạm Ứng của form', () => {
     expect(h.create).not.toHaveBeenCalled();
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(onSaved).toHaveBeenCalledWith(500_000);
-    expect(h.toastSuccess.mock.calls[0]![0]).toMatch(/phiếu PC2611777 tạm ứng 500\.000.*cho Cổ đông Một.*chờ người có quyền duyệt/);
+    expect(h.toastSuccess.mock.calls[0]![0]).toMatch(/phiếu PC2611777 tạm ứng 500\.000.*cho Cổ đông Một.*đang ở Chưa chi/);
   });
   it('thiếu người nhận / sổ quỹ / số tiền ⇒ báo đúng ô, không gọi máy chủ', async () => {
     moForm();

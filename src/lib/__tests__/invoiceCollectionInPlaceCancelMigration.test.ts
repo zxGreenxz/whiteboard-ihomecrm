@@ -3,8 +3,6 @@ import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { COLLECTION_BLOCK_TEXT } from "@/hooks/useDeletePayment";
-import { readReversalMode } from "@/lib/paymentRecordRpc";
 
 function readMigration(basename: string): string {
   return readFileSync(resolve(process.cwd(), "supabase/migrations", basename), "utf8");
@@ -155,30 +153,5 @@ describe("Đợt 5 — huỷ tại chỗ phiếu thu hoá đơn", () => {
     const fn = sql.slice(sql.indexOf("FUNCTION public.can_reverse_collection_v1"));
     expect(fn).toContain("organization_memberships");
     expect(fn).toContain("is_super_admin()");
-  });
-});
-
-describe("Đợt 5 — mặt tiền FE", () => {
-  it("có câu giải thích cho mọi mã chặn server trả về", () => {
-    // Mã đến từ can_reverse_collection_v1; thiếu một mã là người dùng thấy
-    // "undefined" đúng lúc đang lo mất tiền.
-    for (const code of [
-      "ALREADY_REVERSED", "NOT_COLLECTOR", "NOT_LIFO", "CREDIT_USED",
-      "CASHBOOK_CLOSED", "HANDOVER_LOCKED", "PROFIT_LOCKED", "UNKNOWN",
-    ] as const) {
-      expect(COLLECTION_BLOCK_TEXT[code]).toBeTruthy();
-    }
-    // Đợt 1 sửa phiếu (25/09/2026): khoá tháng lợi nhuận là tuyệt đối — đường đi
-    // tiếp là chủ công ty mở khoá tháng, không còn "nhờ quản trị lập phiếu đối ứng".
-    expect(COLLECTION_BLOCK_TEXT.PROFIT_LOCKED).toMatch(/chủ công ty mở khoá tháng/);
-  });
-
-  it("đọc được đường nào đã chạy từ payload RPC", () => {
-    expect(readReversalMode({ reversal_mode: "IN_PLACE_CANCEL" })).toBe("IN_PLACE_CANCEL");
-    expect(readReversalMode({ reversal_mode: "COUNTER_VOUCHER" })).toBe("COUNTER_VOUCHER");
-    // Đường legacy v3 không trả trường này.
-    expect(readReversalMode({ collection_id: "x" })).toBeNull();
-    expect(readReversalMode(null)).toBeNull();
-    expect(readReversalMode({ reversal_mode: "BLAH" })).toBeNull();
   });
 });

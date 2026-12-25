@@ -13,9 +13,9 @@ import { fetchAllRows } from '@/lib/supabaseFetchAll';
 import { rpcNullable } from '@/lib/rpcNullable';
 import { isProfitLedgerForbidden } from '@/lib/profitLedger/errors';
 import {
-  readLedgerPayoutDetail, readManagerLedger, readMyProfitLedger, readShareholderLedger,
+  readManagerLedger, readMyProfitLedger, readShareholderLedger,
   readShareholderLedgerEntries,
-  type LedgerPayoutDetail, type ManagerLedger, type MyProfitLedger, type ShareholderLedger,
+  type ManagerLedger, type MyProfitLedger, type ShareholderLedger,
   type ShareholderLedgerEntries,
 } from '@/lib/profitLedger/ledgerReaders';
 import { readMarkerPreview, type MarkerPreview } from '@/lib/profitLedger/actionReaders';
@@ -228,23 +228,6 @@ export function useProfitSettlementPreview(input: {
       if (error) throw error;
       return readSettlementPreview(data, { shareholderId, throughMonth: input.throughMonth, accountId: input.accountId ?? null });
     },
-  });
-}
-
-/* E7 — chi tiết một phiếu chi lợi nhuận / lương điều hành để duyệt hoặc huỷ: lúc lập và bây giờ. */
-async function fetchProfitLedgerPayoutDetail(voucherId: string): Promise<LedgerPayoutDetail> {
-  const { data, error } = await supabase.rpc('profit_ledger_payout_detail_v1', { p_voucher_id: voucherId });
-  if (error) throw error;
-  return readLedgerPayoutDetail(data, voucherId);
-}
-
-export function useProfitLedgerPayoutDetail(voucherId: string | null | undefined, options: { enabled?: boolean } = {}) {
-  return useQuery({
-    queryKey: ['profit-ledger-payout', voucherId ?? null],
-    enabled: !!voucherId && (options.enabled ?? true),
-    retry: retryBusyOnce,
-    meta: { label: 'phiếu chi lợi nhuận', errorDisplay: 'inline' },
-    queryFn: () => fetchProfitLedgerPayoutDetail(voucherId as string),
   });
 }
 

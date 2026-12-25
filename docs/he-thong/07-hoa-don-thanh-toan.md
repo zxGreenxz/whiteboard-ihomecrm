@@ -135,10 +135,10 @@ Hệ quả cho báo cáo: **lọc `status = 'OVERDUE'` không còn đếm đủ 
 
 ## 7. Hoàn tác và hoàn trả
 
-- `useDeletePayment` mặc định gọi `reverse_invoice_payment_v3` với idempotency và reason. Writer tạo bút toán đối ứng, recompute hoá đơn và giữ audit.
-- Chỉ các payment legacy/paired đặc biệt mới rơi về đường xoá cũ theo tín hiệu được phân loại.
+- Huỷ một lần thu là huỷ phiếu thu của lần đó: danh sách lần thanh toán và ngăn thu tiền mở đúng hộp Huỷ của trang Thu chi (`thu_chi_huy_v1`). Lần thu gồm nhiều phiếu thì huỷ cùng nhau; hoá đơn nợ lại số tiền.
+- `useDeletePayment` chỉ còn cho thanh toán kiểu cũ (trước 28/07/2026, không có lần thu): gọi `undo_invoice_payment_compat_v1` với lý do và mã yêu cầu, dọn luôn cặp phiếu tách cọc đi kèm.
 - Lỗi “đã hoàn tác”, conflict hoặc permission từ canonical phải hiển thị, không fallback sang xoá.
-- Hoàn trả hoá đơn thanh lý âm là flow EXPENSE riêng và thuộc nhóm bắt buộc duyệt; chỉ phiếu đã duyệt mới được recompute tính vào settlement.
+- Hoàn trả hoá đơn âm lập một phiếu chi ở trạng thái Chưa chi; người giữ sổ bấm Chi ngay trong hộp vừa lập hoặc ở trang Thu chi.
 
 ## 8. Phê duyệt và quyền
 

@@ -36,7 +36,7 @@ Trên màn hình rộng, thanh bên mở sẵn. Màn hình hẹp hơn thì thanh
 - **QUẢN LÝ & VẬN HÀNH**
   - **Danh mục dữ liệu**: Toà nhà, Căn hộ, Dịch vụ, Sale Phòng, Tài sản, Kho vật tư.
   - **Khách hàng**: Đặt cọc, Hợp đồng, Khách hàng, Phương tiện.
-  - **Tài chính**: Ghi chỉ số, Hoá đơn, Thu tiền, Thanh toán, Thu chi, Chờ duyệt, Sổ quỹ, Phí cố định, Cam kết chi, Bảng lương, Ví cá nhân.
+  - **Tài chính**: Ghi chỉ số, Hoá đơn, Thu tiền, Thanh toán, Thu chi, Sổ quỹ, Chi phí theo tòa, Bảng lương, Ví cá nhân.
   - Các mục đơn: **Trung tâm mạng**, **Công việc**, **Thông báo**.
 - **BÁO CÁO** — Báo cáo bất động sản; **Báo cáo tài chính**: Dòng tiền, Báo cáo Lợi Nhuận, Lịch thanh toán, Tiền thừa, Danh sách tiền cọc.
 - **CÀI ĐẶT HỆ THỐNG** — **Cài đặt hệ thống**: Cài đặt chung, Danh mục khác, Mẫu biểu, Tổ chức, Thành viên, Mẫu vai trò, Kết nối Hermes.
@@ -44,14 +44,11 @@ Trên màn hình rộng, thanh bên mở sẵn. Màn hình hẹp hơn thì thanh
 
 **Bước 3**: Bấm tên một mục có mũi tên (vd **Tài chính**) để mở danh sách con. Mục chứa trang đang mở tự bung sẵn.
 
-![Thanh bên mở mục Tài chính: Ghi chỉ số, Hoá đơn, Thu tiền, Thanh toán, Thu chi, Báo chi nhanh, Chờ duyệt, Sổ quỹ…](./images/buoc-02-sidebar-tai-chinh.webp)
-
-Ảnh chụp trước 22/12/2026 nên còn mục **Báo chi nhanh**; mục này đã bỏ.
+Các mục **Báo chi nhanh** và **Chờ duyệt** cũ đã bỏ. Phiếu cần chi nằm ở **Thu chi**, thẻ **Chưa chi**.
 
 Menu được lọc theo capability chính xác, ví dụ `buildings.view`, `rooms.view`, `cashbooks.view`. Tên vai trò không phải gate trực tiếp và việc thấy menu không đồng nghĩa được tạo/sửa/xoá. Một số trường hợp đặc biệt:
 
-- **Chờ duyệt** luôn hiện; người không phải bước duyệt nào chỉ thấy danh sách rỗng.
-- **Thanh toán**, **Phí cố định**, **Cam kết chi** cần quyền thu tiền (`thu_tien.collect`); riêng **Cam kết chi** chỉ chủ công ty đọc/sửa được.
+- **Thanh toán** và **Chi phí theo tòa** cần quyền thu tiền (`thu_tien.collect`). Ở **Chi phí theo tòa**, chỉ chủ công ty hoặc quản trị xem và sửa được số cam kết của tháng.
 - **Bảng lương**: người không có quyền quản lý lương bấm vào sẽ mở **Lương của tôi** ở tab mới.
 
 **Bước 4**: Chân thanh bên có nút **Sắp xếp menu** để tự kéo thả, thêm, đổi tên hoặc ẩn các mục (xem [Sắp xếp menu bên trái](/06-tai-khoan/sap-xep-menu/)); liên kết **FAQ**, **Lịch sử** (ghi chú phiên bản), **Hướng dẫn App**; chuông thông báo (kèm số chưa đọc); tên tài khoản (mở **Thông tin cá nhân**) và nút **Đăng xuất**. Trang thông báo đầy đủ là `/notifications`, cần `notifications.view`.

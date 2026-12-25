@@ -35,11 +35,8 @@ import { AttachmentLightbox } from '@/components/ui/attachment-lightbox';
 import { supabase } from '@/integrations/supabase/client';
 import { useFirstInvoiceDetails, useContractDepositVouchers } from '@/hooks/useInvoices';
 import { useUploadPaymentReceipt } from '@/hooks/useUploadPaymentReceipt';
-import {
-  useDeletePayment,
-  useCollectionReversalEligibility,
-  COLLECTION_BLOCK_TEXT,
-} from '@/hooks/useDeletePayment';
+import { useHopPhieu } from '@/components/thu-chi/useHopPhieu';
+import { useDeletePayment } from '@/hooks/useDeletePayment';
 import {
   toChangeMethodTender,
   useInvoiceTenders,
@@ -207,6 +204,9 @@ const PaymentsSummaryDialog = ({ open, onOpenChange, invoice }: Props) => {
   });
 
   const {data:payments,isLoading,isError} = paymentsQuery;
+  // Huỷ một lần thu là huỷ phiếu thu của nó, bằng đúng hộp Huỷ của trang Thu chi. Khoản thu kiểu cũ (trước 28/07)
+  // không có lần thu nên vẫn đi cửa riêng, vì cửa đó dọn luôn phiếu tách cọc đi kèm.
+  const { huy: moHopHuy, hop: hopPhieu } = useHopPhieu();
   const deletePayment = useDeletePayment();
   const undoRoot = useRef<HTMLDivElement>(null);
   const [undoError,setUndoError] = useState<string|null>(null);
@@ -242,6 +242,9 @@ const PaymentsSummaryDialog = ({ open, onOpenChange, invoice }: Props) => {
     .filter((p) => p.receipt_image_url)
     .map((p) => p.receipt_image_url as string);
 
+  /** Phiếu thu của lần thu chứa dòng này. Một lần thu nhiều dòng thì huỷ phiếu nào cũng là huỷ cả lần. */
+  const phieuCuaLanThu = (p: PaymentReceiptRow) => p.voucher_id
+    ?? (payments ?? []).find((row) => row.collection_id === p.collection_id && row.voucher_id)?.voucher_id ?? null;
   const openUndoConfirm = (id: string) => {
     setUndoReason('');
     setUndoError(null);
@@ -257,15 +260,13 @@ const PaymentsSummaryDialog = ({ open, onOpenChange, invoice }: Props) => {
       void focusFirstError({undoReason:message},{root:undoRoot.current});
       return;
     }
-    if (confirmTarget?.collection_id && (eligibilityQuery.isError || !confirmEligibility)) return;
     setReasonError(null); setUndoError(null);
     const target = (payments ?? []).find((payment) => payment.id === confirmDeleteId);
-    if (!target) return;
+    if (!target?.payment_id) return;
     setDeletingId(target.id);
     deletePayment.mutate(
       {
         payment_id: target.payment_id,
-        collection_id: target.collection_id,
         reason: undoReason.trim(),
       },
       {
@@ -304,28 +305,6 @@ const PaymentsSummaryDialog = ({ open, onOpenChange, invoice }: Props) => {
 
   const confirmTarget = (payments ?? []).find((p) => p.id === confirmDeleteId);
   const confirmIdx = (payments ?? []).findIndex((p) => p.id === confirmDeleteId);
-  const confirmCollectionPayments = confirmTarget?.collection_id
-    ? (payments ?? []).filter((payment) => payment.collection_id === confirmTarget.collection_id)
-    : confirmTarget
-      ? [confirmTarget]
-      : [];
-  const confirmAmount = confirmCollectionPayments.reduce(
-    (sum, payment) => sum + payment.collected_amount,
-    0,
-  );
-
-  // Đợt 5: hỏi server TRƯỚC để hộp xác nhận nói đúng chuyện sắp xảy ra — huỷ
-  // tại chỗ (không sinh phiếu) hay sinh phiếu đối ứng — và để chặn ngay tại
-  // giao diện khi kỳ đã đóng, thay vì bấm rồi mới ăn lỗi.
-  const eligibilityQuery = useCollectionReversalEligibility(
-    (payments ?? []).map((p) => p.collection_id).filter(Boolean) as string[],
-  );
-  const {data:reversalEligibility} = eligibilityQuery;
-  const confirmEligibility = confirmTarget?.collection_id
-    ? reversalEligibility?.[confirmTarget.collection_id]
-    : undefined;
-  const confirmBlocked = confirmEligibility?.mode === 'BLOCKED';
-  const confirmInPlace = confirmEligibility?.mode === 'IN_PLACE_CANCEL';
 
   if (!invoice) return null;
 
@@ -352,7 +331,7 @@ const PaymentsSummaryDialog = ({ open, onOpenChange, invoice }: Props) => {
           </span>
         </div>
 
-        <QueryRegion label="các lần thanh toán và tiền cọc" queries={[paymentsQuery, firstDetailsQuery, tendersQuery, ...(firstDetail?.contractId ? [depositVouchersQuery] : []), ...((payments??[]).some(p=>p.collection_id) ? [eligibilityQuery] : [])]} skeleton="list" rows={3}>
+        <QueryRegion label="các lần thanh toán và tiền cọc" queries={[paymentsQuery, firstDetailsQuery, tendersQuery, ...(firstDetail?.contractId ? [depositVouchersQuery] : [])]} skeleton="list" rows={3}>
         {(() => {
           const fd = firstInvoiceDetails?.get(invoiceId);
           if (!fd) return null;
@@ -508,11 +487,11 @@ const PaymentsSummaryDialog = ({ open, onOpenChange, invoice }: Props) => {
                       </div>
                       {p.voucher_id ? (
                         <a
-                          href={`/income-expense/print/${p.voucher_id}`}
+                          href={`/income-expense/voucher/${p.voucher_id}`}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="mt-1 inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-xs font-medium text-blue-700 hover:bg-blue-100 hover:border-blue-300 transition"
-                          title="Mở phiếu thu trong sổ Thu/Chi (trang in — xem chi tiết)"
+                          title="Mở phiếu ở trang Thu chi"
                         >
                           <Receipt className="h-3 w-3" />
                           Phiếu thu{p.receipt_number ? ` ${p.receipt_number}` : ''}
@@ -578,10 +557,15 @@ const PaymentsSummaryDialog = ({ open, onOpenChange, invoice }: Props) => {
                     <button
                       type="button"
                       title={p.collection_id
-                        ? 'Hoàn tác toàn bộ lần thu V5 (mọi dòng TM/TK/TT)'
+                        ? 'Huỷ lần thu này (mọi dòng TM/TK/TT)'
                         : 'Hoàn tác phiếu thanh toán cũ'}
-                      disabled={deletingId === p.id}
-                      onClick={() => openUndoConfirm(p.id)}
+                      aria-label={p.collection_id ? 'Huỷ lần thu' : 'Hoàn tác phiếu thanh toán cũ'}
+                      disabled={deletingId === p.id || (!!p.collection_id && !phieuCuaLanThu(p))}
+                      onClick={() => {
+                        const voucherId = p.collection_id ? phieuCuaLanThu(p) : null;
+                        if (voucherId) moHopHuy({ id: voucherId, organizationId: invoice.organization_id });
+                        else openUndoConfirm(p.id);
+                      }}
                       className="shrink-0 grid place-items-center h-9 w-9 rounded-md text-red-600 hover:text-red-700 hover:bg-red-50 transition disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       {deletingId === p.id ? (
@@ -707,81 +691,61 @@ const PaymentsSummaryDialog = ({ open, onOpenChange, invoice }: Props) => {
       >
         <AlertDialogContent ref={undoRoot}>
           <AlertDialogHeader>
-            <AlertDialogTitle>
-              {confirmBlocked ? 'Không hoàn tác được khoản thu này' : 'Hoàn tác lần thu tiền?'}
-            </AlertDialogTitle>
+            <AlertDialogTitle>Hoàn tác phiếu thanh toán cũ?</AlertDialogTitle>
             <AlertDialogDescription>
-              {confirmBlocked ? (
-                COLLECTION_BLOCK_TEXT[confirmEligibility?.reason_code ?? 'UNKNOWN']
-              ) : confirmTarget ? (
+              {confirmTarget ? (
                 <>
-                  Bạn sắp hoàn tác {confirmTarget.collection_id ? 'toàn bộ lần thu chứa phiếu' : 'phiếu thanh toán cũ'}
-                  {confirmIdx >= 0 ? ` #${confirmIdx + 1}` : ''}{' '}
-                  <span className="font-semibold text-emerald-700">
-                    {fmtVND(confirmAmount)}
-                  </span>{' '}
-                  {confirmTarget.collection_id
-                    ? `tiền đã thu giữ (${confirmCollectionPayments.length} dòng TM/TK/TT). `
-                    : `(${confirmTarget.payment_method}). `}
-                  {confirmInPlace
-                    ? 'Phiếu thu sẽ chuyển sang ĐÃ HUỶ và tiền trừ thẳng khỏi sổ quỹ — không sinh thêm phiếu đối ứng nào trong danh sách thu chi.'
-                    : 'Hệ thống sẽ tạo phiếu chi đối ứng, giữ nguyên lịch sử gốc và tính lại số đã thu của hóa đơn.'}
+                  Bạn sắp hoàn tác phiếu thanh toán cũ{confirmIdx >= 0 ? ` #${confirmIdx + 1}` : ''}{' '}
+                  <span className="font-semibold text-emerald-700">{fmtVND(confirmTarget.collected_amount)}</span>{' '}
+                  ({confirmTarget.payment_method}). Tiền trừ khỏi sổ quỹ và hoá đơn nợ lại số tiền này.
                 </>
-              ) : (
-                'Hệ thống sẽ hoàn tác khoản thu và tính lại số đã thu của hóa đơn.'
-              )}
+              ) : 'Khoản thu này không còn trong danh sách. Đóng rồi mở lại để xem số mới.'}
             </AlertDialogDescription>
           </AlertDialogHeader>
-          {!confirmBlocked && (
-            <div className="space-y-1.5">
-              <Label htmlFor="ly-do-hoan-tac-thu">Lý do hoàn tác *</Label>
-              <Textarea
-                name="undoReason"
-                aria-invalid={!!reasonError}
-                aria-describedby={reasonError ? "undo-reason-error" : undefined}
-                id="ly-do-hoan-tac-thu"
-                rows={2}
-                maxLength={REVISION_REASON_MAX}
-                value={undoReason}
-                onChange={(e) => setUndoReason(e.target.value)}
-                placeholder="Vd: thu trùng — khoản này đã thu lúc 14:05"
-                disabled={deletePayment.isPending}
-              />
-              {reasonError && <p id="undo-reason-error" role="alert" className="text-sm text-destructive">{reasonError}</p>}
-              <p className={`text-xs ${undoReasonLength > 0 && !undoReasonOk ? 'text-red-600' : 'text-muted-foreground'}`}>
-                Bắt buộc, ít nhất {REVISION_REASON_MIN} ký tự — lý do được lưu cùng khoản thu đã hoàn tác.
-              </p>
-            </div>
-          )}
+          <div className="space-y-1.5">
+            <Label htmlFor="ly-do-hoan-tac-thu">Lý do hoàn tác *</Label>
+            <Textarea
+              name="undoReason"
+              aria-invalid={!!reasonError}
+              aria-describedby={reasonError ? "undo-reason-error" : undefined}
+              id="ly-do-hoan-tac-thu"
+              rows={2}
+              maxLength={REVISION_REASON_MAX}
+              value={undoReason}
+              onChange={(e) => setUndoReason(e.target.value)}
+              placeholder="Vd: thu trùng — khoản này đã thu lúc 14:05"
+              disabled={deletePayment.isPending}
+            />
+            {reasonError && <p id="undo-reason-error" role="alert" className="text-sm text-destructive">{reasonError}</p>}
+            <p className={`text-xs ${undoReasonLength > 0 && !undoReasonOk ? 'text-red-600' : 'text-muted-foreground'}`}>
+              Bắt buộc, ít nhất {REVISION_REASON_MIN} ký tự — lý do được lưu cùng khoản thu đã hoàn tác.
+            </p>
+          </div>
           {undoError && <p role="alert" className="text-sm text-destructive">{undoError}</p>}
-          {confirmTarget?.collection_id && (eligibilityQuery.isError || !confirmEligibility) && <p role="alert" className="text-sm text-destructive">Chưa xác minh được điều kiện hoàn tác. Tải lại các lần thanh toán trước khi tiếp tục.</p>}
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={deletePayment.isPending}>
-              {confirmBlocked ? 'Đóng' : 'Huỷ'}
-            </AlertDialogCancel>
-            {!confirmBlocked && (
-              <AlertDialogAction
-                onClick={(e) => {
-                  e.preventDefault();
-                  handleConfirmDelete();
-                }}
-                disabled={deletePayment.isPending || uncertainIds.has(confirmDeleteId??"") || (!!confirmTarget?.collection_id && (eligibilityQuery.isError || !confirmEligibility))}
-                className="bg-red-600 hover:bg-red-700 focus:ring-red-600"
-              >
-                {deletePayment.isPending ? (
-                  <>
-                    <Loader2 className="h-4 w-4 mr-2 animate-spin" />
-                    Đang hoàn tác...
-                  </>
-                ) : (
-                  'Hoàn tác'
-                )}
-              </AlertDialogAction>
-            )}
+            <AlertDialogCancel disabled={deletePayment.isPending}>Đóng</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault();
+                handleConfirmDelete();
+              }}
+              disabled={deletePayment.isPending || !confirmTarget || uncertainIds.has(confirmDeleteId ?? '')}
+              className="bg-red-600 hover:bg-red-700 focus:ring-red-600"
+            >
+              {deletePayment.isPending ? (
+                <>
+                  <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                  Đang hoàn tác...
+                </>
+              ) : (
+                'Hoàn tác'
+              )}
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
 
+      {hopPhieu}
       {changeTarget && (
         <ChangeCollectionMethodDialog
           open={!!changeTarget}

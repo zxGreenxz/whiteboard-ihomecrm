@@ -30,7 +30,7 @@ Khi khách rời đi hoặc không ký hợp đồng, tiền cọc phải đư�
 - **Giữ chỗ chưa ký hợp đồng**: khách đổi ý hoặc không đến ký thì dùng **Xử lý bỏ cọc** ngay trên màn [Đặt cọc](/03-quan-ly-van-hanh/dat-coc/) — nhập **Hoàn lại khách** (phần còn lại **Giữ lại → doanh thu**), chọn **Hoàn ngay** hoặc **Hoàn sau**, **Ngày xử lý**, **Lý do**.
 
 ::: danger Hoàn cọc và bỏ cọc có bản chất dòng tiền khác nhau
-**Hoàn cọc** là trả lại tiền giữ hộ — chỉ là tiền thật đi ra khi phiếu chi đã **duyệt và ghi sổ (POSTED)** vào đúng sổ quỹ. **Bỏ cọc** chuyển cọc đã giữ thành **doanh thu** (vào KQKD), không tạo tiền mới vào/ra sổ quỹ thật. Cả hai đều khó hoàn tác, chỉ thực hiện sau khi đối chiếu kỹ số cọc đã thu.
+**Hoàn cọc** là trả lại tiền giữ hộ — chỉ là tiền thật đi ra khi phiếu chi là **Đã chi** từ đúng sổ quỹ. **Bỏ cọc** chuyển cọc đã giữ thành **doanh thu** (vào KQKD), không tạo tiền mới vào/ra sổ quỹ thật. Cả hai đều khó hoàn tác, chỉ thực hiện sau khi đối chiếu kỹ số cọc đã thu.
 :::
 
 **Bước 2**: Mở **Khách hàng** => **Đặt cọc** (màn **Quản lý Cọc**). Đọc các số liên quan:
@@ -42,7 +42,7 @@ Khi khách rời đi hoặc không ký hợp đồng, tiền cọc phải đư�
 
 **Bước 3**: Trả khoản chờ hoàn — khi đã đưa tiền cho khách, ấn **Hoàn tiền** ở khối **Chờ hoàn cọc**. Hộp **Hoàn tiền cọc** ("Ghi sổ toàn bộ số còn phải hoàn") yêu cầu **Sổ quỹ đã chi** (sổ bạn đang giữ), **Ngày chi**, ảnh chứng từ, tích **Tôi xác nhận đã trả toàn bộ tiền hoàn cho khách** → **Ghi nhận hoàn tiền**.
 
-**Bước 4**: Đối chiếu lịch sử thanh lý hợp đồng — ấn **Sổ cọc đầy đủ** rồi tab **Hoàn / Bỏ cọc**. Bảng có cột **Ngày**, **Toà nhà**, **Phòng**, **Khách hàng** (bấm mở hợp đồng), **Loại** (**Bỏ cọc** / **Hoàn cọc**), **Cọc gốc**, **Tổng nợ tất toán**, **Net quyết toán (lịch sử)** và **Tiền đã ra khỏi két**. Cột cuối chỉ hiện "đã hoàn" khi có phiếu chi hoàn cọc **đã duyệt và đã vào sổ**; hồ sơ ghi phải hoàn mà chưa có phiếu vào sổ hiện **Chưa có phiếu hoàn**; khách nợ nhiều hơn cọc hiện **Khách còn nợ …**; không phát sinh hoàn thì ghi **Không phát sinh hoàn**.
+**Bước 4**: Đối chiếu lịch sử thanh lý hợp đồng — ấn **Sổ cọc đầy đủ** rồi tab **Hoàn / Bỏ cọc**. Bảng có cột **Ngày**, **Toà nhà**, **Phòng**, **Khách hàng** (bấm mở hợp đồng), **Loại** (**Bỏ cọc** / **Hoàn cọc**), **Cọc gốc**, **Tổng nợ tất toán**, **Net quyết toán (lịch sử)** và **Tiền đã ra khỏi két**. Cột cuối chỉ hiện "đã hoàn" khi phiếu chi hoàn cọc là **Đã chi**; hồ sơ ghi phải hoàn mà chưa có phiếu vào sổ hiện **Chưa có phiếu hoàn**; khách nợ nhiều hơn cọc hiện **Khách còn nợ …**; không phát sinh hoàn thì ghi **Không phát sinh hoàn**.
 
 ![Tab Hoàn / Bỏ cọc trên DEMO: 4 hồ sơ Hoàn cọc ngày 20/08/2026 ở DEMO Toà A, một dòng Khách còn nợ 2.000.000 đ, các dòng còn lại Không phát sinh hoàn](./images/buoc-02-hoan-bo-coc.webp)
 
@@ -74,7 +74,7 @@ Nếu đã thấy bất kỳ phiếu hoàn, phiếu chi "Trả khách thanh lý"
 
 | Tình huống | Cách xử lý |
 | --- | --- |
-| Tab **Hoàn / Bỏ cọc** có dòng **Chưa có phiếu hoàn** | Hồ sơ thanh lý ghi phải hoàn nhưng phiếu chi chưa duyệt/chưa vào sổ. Mở hợp đồng — dải cảnh báo nhắc phiếu "Trả khách thanh lý" cần chọn sổ quỹ chi tiền rồi **Duyệt**. |
+| Tab **Hoàn / Bỏ cọc** có dòng **Chưa có phiếu hoàn** | Hồ sơ thanh lý ghi phải hoàn nhưng phiếu "Trả khách thanh lý" còn **Chưa chi**. Người giữ sổ mở phiếu ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/) rồi bấm **Chi**. |
 | Dòng báo hồ sơ và phiếu đã vào sổ "nói hai số khác nhau" | Cần rà tay; hệ thống không tự sửa. Báo kế toán đối chiếu. |
 | **Hoàn tiền** báo "Bạn cần là Người giữ ít nhất một sổ quỹ để hoàn tiền." | Nhờ người giữ sổ thực hiện, hoặc được gán làm người giữ sổ. |
 | **Xử lý bỏ cọc** chỉ cho **Hoàn sau** | Bạn chưa có quyền thực chi. Ghi nhận hoàn sau; khoản vào **Chờ hoàn cọc** để người giữ sổ trả. |

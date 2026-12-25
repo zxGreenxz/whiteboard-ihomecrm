@@ -27,7 +27,7 @@ const accrualItemSchema = z.object({
   start_date: text,
   end_date: text,
 });
-const accrualVoucherSchema = z.object({
+const accrualVoucherRaw = z.object({
   /** INVOICE = theo tháng hoá đơn; PERIOD = có hạng mục thuộc tháng; DATED = chỉ vì ngày phiếu trong tháng. */
   branch: z.enum(['INVOICE', 'PERIOD', 'DATED']),
   id,
@@ -37,6 +37,8 @@ const accrualVoucherSchema = z.object({
   type: z.enum(['INCOME', 'EXPENSE']),
   voucher_date: z.string(),
   approval_status: z.enum(['UNAPPROVED', 'APPROVED', 'CANCELLED']),
+  /** Phiếu có nằm trong lợi nhuận của tháng đang xem không: máy chủ quyết, cùng luật với bản chốt tháng. */
+  counted_in_profit: z.boolean().nullish(),
   business_result_accounting: z.boolean().nullable(),
   building_id: id.nullable(),
   building_name: text,
@@ -49,6 +51,11 @@ const accrualVoucherSchema = z.object({
   issues: z.array(z.string()),
   items: z.array(accrualItemSchema),
 });
+/** Máy chủ chưa trả counted_in_profit thì theo luật cũ: chỉ phiếu đã duyệt nằm trong lợi nhuận. */
+const accrualVoucherSchema = accrualVoucherRaw.transform((v) => ({
+  ...v,
+  counted_in_profit: v.counted_in_profit ?? v.approval_status === 'APPROVED',
+}));
 const accrualMonthSchema = z.object({
   month: z.string(),
   expected: z.number().int().nonnegative(),

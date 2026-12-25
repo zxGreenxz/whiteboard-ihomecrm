@@ -459,7 +459,7 @@ const FORFEIT_REVENUE_SOURCE = "termination.forfeit_revenue";
 
 /**
  * Cây bút trên các mặt Thu chi (bảng, danh sách mobile, hộp chi tiết, trang chi tiết).
- * - Phiếu sửa được (canReviseVoucher) ⇒ "Sửa phiếu chờ duyệt".
+ * - Phiếu sửa được (canReviseVoucher) ⇒ "Sửa phiếu".
  * - Phiếu doanh thu bỏ cọc chưa huỷ + super admin / chủ công ty ⇒ chế độ đổi cờ KQKD
  *   (giữ nguyên cửa riêng set_forfeit_voucher_kqkd_v1).
  * - Còn lại ẩn — kể cả "Sửa phiếu (Super Admin)" cho phiếu đã duyệt/đã huỷ trước đây
@@ -469,7 +469,7 @@ export function voucherEditAction(
   v: RevisableVoucherLike,
   viewer: { isAdmin: boolean; isCompanyOwner: boolean },
 ): { show: boolean; title: string } {
-  if (canReviseVoucher(v)) return { show: true, title: "Sửa phiếu chờ duyệt" };
+  if (canReviseVoucher(v)) return { show: true, title: "Sửa phiếu" };
   if (
     v.system_source === FORFEIT_REVENUE_SOURCE &&
     v.approval_status !== "CANCELLED" &&

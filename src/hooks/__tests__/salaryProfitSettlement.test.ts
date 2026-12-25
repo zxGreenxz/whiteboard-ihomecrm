@@ -1,16 +1,20 @@
 // @vitest-environment jsdom
 // D2.10 — chốt / trả lương với phần lợi nhuận của sổ tổng: E13 trước MỌI nhánh chốt, E15 ngay trước
-// MỌI nhánh trả với ĐÚNG khoá của salary_payout_v1; lỗi ⇒ không chốt / không lập phiếu; nhân viên
-// thường giữ y đường cũ. Số liệu là số mẫu.
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+// lệnh trả lương với ĐÚNG mã yêu cầu của lệnh đó; lỗi ⇒ không chốt / không trả; nhân viên thường
+// không báo giá. Trả lương đi từ màn Lương (useSalaryPayment). Số liệu là số mẫu.
+import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({
   rpcMock: vi.fn(), calls: [] as [string, Record<string, unknown>][], responses: [] as { data: unknown; error: unknown }[],
   qc: { invalidateQueries: vi.fn() },
 }));
 vi.mock('react', async (original) => ({ ...await original<typeof import('react')>(), useRef: (current: unknown) => ({ current }) }));
-vi.mock('@tanstack/react-query', () => ({ useMutation: (options: unknown) => options, useQueryClient: () => h.qc }));
+vi.mock('@tanstack/react-query', () => ({
+  useMutation: (options: { mutationFn: unknown }) => ({ ...options, mutateAsync: options.mutationFn, isPending: false }),
+  useQueryClient: () => h.qc,
+}));
+vi.mock('@/lib/moneyBatch', () => ({ startMoneyBatch: () => ({ progress: () => undefined, end: async () => undefined }) }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), info: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 vi.mock('@/lib/authSession', () => ({ getSessionUser: async () => ({ id: 'actor', email: 'demo' }) }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {
   rpc: (name: string, args: Record<string, unknown>) => { h.calls.push([name, args]); return h.rpcMock(name, args); },
@@ -21,12 +25,13 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: {
     return builder;
   },
 } }));
-import { useLockSalaryMonth, useSalaryPayout, type SalaryPayoutInput } from '../useManagerSalary';
+import { useLockSalaryMonth } from '../useManagerSalary';
+import { useSalaryPayment, type SalaryPayOne } from '../useSalaryPayment';
 import { FinancialWorkflowError } from '@/lib/financialWorkflow';
 import { financialPending } from '@/lib/financialPending';
 import { salCalc, type SalManager } from '@/lib/managerSalary';
 import type { SalaryProfitStaff } from '@/lib/profitLedger/salaryReaders';
-import { SalaryProfitStopError, salaryProfitQuoteFor, withSalaryProfit } from '@/lib/salaryProfit';
+import { SalaryProfitStopError, withSalaryProfit } from '@/lib/salaryProfit';
 
 type Args = Record<string, unknown>;
 const mutation = (options: unknown) => (options as { mutationFn: (input: unknown) => Promise<unknown> }).mutationFn;
@@ -35,7 +40,9 @@ const argsOf = (name: string, nth = 0) => h.calls.filter(([n]) => n === name)[nt
 const STAFF = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
 const PERIOD = '2026-10-01';
-const receiptRow = { data: { code: 'PC1', approval_status: 'UNAPPROVED', posting_status: 'UNPOSTED' }, error: null };
+const TRA = 'thu_chi_tra_luong_v1', BAO_GIA = 'salary_profit_payout_quote_v1';
+const daTra = { data: { voucherId: 'voucher', postingId: 'posting', rentOffset: 0 }, error: null };
+const lenhTra = (nth = 0) => argsOf(TRA, nth).input as Args;
 
 const quoteReceipt = (args: Args, over: Args = {}) => ({
   quote_id: 'q-1', shareholder_id: 'sh-1', staff_id: args.p_staff_id, period_month: args.p_period_month, organization_id: 'org-1',
@@ -75,101 +82,97 @@ function manager(over: Partial<SalManager> = {}, profit: SalaryProfitStaff | nul
   m.calc = salCalc(m);
   return m;
 }
-const payout = (over: Partial<SalaryPayoutInput> = {}): SalaryPayoutInput => ({
-  ownerId: 'owner', staffId: STAFF, staffName: 'Nhân viên A', periodMonth: PERIOD, amount: 4_000_000,
-  account_id: 'account', voucher_date: '2026-11-05', note: null, rentInvoice: null,
-  profitQuote: { investmentSelected: 3_000_000, offsetSelected: 1_200_000 }, ...over,
-});
-const payoutScope = { namespace: 'salary-payout', userId: 'actor', organizationId: 'actor-scope', businessKey: `${STAFF}-${PERIOD}` };
+/** Màn Lương với đúng những dòng lương đang hiện. */
+const manLuong = (...managers: SalManager[]) => renderHook(() => useSalaryPayment({ periodMonth: PERIOD, managers })).result.current;
+const noiTra = { cashbookId: 'account', paidOn: '2026-11-05', attachmentUrls: ['kho/anh.jpg'], note: '' };
+const tra = (m: SalManager, over: Partial<SalaryPayOne> = {}) => manLuong(m).payOne({ ...noiTra, staffId: m.id, staffName: m.name, amount: 4_000_000, ...over });
+const payoutScope = { namespace: 'thu-chi-tra-luong', userId: 'actor', organizationId: 'actor-scope', businessKey: `${STAFF}-${PERIOD}` };
 
 beforeEach(() => { localStorage.clear(); h.rpcMock.mockReset(); h.calls = []; h.responses = []; h.qc.invalidateQueries.mockReset(); });
 
-describe('trả lương — báo giá phần lợi nhuận (E15) trước khi lập phiếu', () => {
-  it('cổ đông: E15 NGAY TRƯỚC salary_payout_v1, cùng khoá trả lương, số luỹ kế và tổng phiếu gồm tiền phòng kẹp theo nợ còn', async () => {
-    h.rpcMock.mockImplementation(async (name: string, args: Args) => {
-      if (name === 'salary_profit_payout_quote_v1') return { data: quoteReceipt(args), error: null };
-      if (name === 'salary_payout_v1') return { data: { salary_voucher_id: 'voucher' }, error: null };
-      throw new Error('unexpected ' + name);
-    });
-    h.responses = [receiptRow];
-    const input = payout({ rentInvoice: { invoiceId: 'inv', roomId: null, buildingId: null, contractId: null, amount: 1_000_000, remaining: 600_000 } });
-    await expect(mutation(useSalaryPayout())(input)).resolves.toMatchObject({ id: 'voucher' });
-    expect(names()).toEqual(['salary_profit_payout_quote_v1', 'salary_payout_v1']);
-    const quote = argsOf('salary_profit_payout_quote_v1');
-    const pay = argsOf('salary_payout_v1');
-    expect(quote.p_payout_idempotency_key).toBe(pay.p_idempotency_key);
-    expect(quote.p_idempotency_key).not.toBe(pay.p_idempotency_key);
-    expect(quote).toMatchObject({ p_staff_id: STAFF, p_period_month: PERIOD, p_investment_selected: 3_000_000, p_offset_selected: 1_200_000, p_expected_voucher_amount: 4_600_000 });
-    expect(pay).toMatchObject({ p_take_home: 4_000_000, p_rent_amount: 1_000_000 });
+describe('trả lương — báo giá phần lợi nhuận (E15) ngay trước lệnh trả', () => {
+  const traLoi = (baoGia: (args: Args) => { data: unknown; error: unknown }) => h.rpcMock.mockImplementation(async (name: string, args: Args) => {
+    if (name === BAO_GIA) return baoGia(args);
+    if (name === TRA) return daTra;
+    throw new Error('unexpected ' + name);
   });
 
-  it('E15 từ chối (số vừa đổi) ⇒ KHÔNG lập phiếu, báo tải lại; lần sau dùng khoá trả lương MỚI và khoá báo giá mới', async () => {
+  it('cổ đông: E15 NGAY TRƯỚC lệnh trả, cùng mã yêu cầu, số luỹ kế của dòng lương và tổng phiếu gồm tiền phòng kẹp theo nợ còn', async () => {
+    traLoi(args => ({ data: quoteReceipt(args), error: null }));
+    const m = manager({ roomRentInvoice: { invoiceId: 'inv', roomId: null, buildingId: null, contractId: null, amount: 1_000_000, remaining: 600_000 } });
+    await expect(tra(m)).resolves.toMatchObject({ voucherId: 'voucher' });
+    expect(names()).toEqual([BAO_GIA, TRA]);
+    const quote = argsOf(BAO_GIA);
+    expect(quote.p_payout_idempotency_key).toBe(lenhTra().idempotencyKey);
+    expect(quote.p_idempotency_key).not.toBe(lenhTra().idempotencyKey);
+    expect(quote).toMatchObject({ p_staff_id: STAFF, p_period_month: PERIOD, p_investment_selected: 3_000_000, p_offset_selected: 1_200_000, p_expected_voucher_amount: 4_600_000 });
+    expect(lenhTra()).toMatchObject({ takeHome: 4_000_000, rentInvoiceId: 'inv', rentAmount: 1_000_000 });
+  });
+
+  it('chọn trả bớt phần đầu tư ở màn Lương: báo giá đúng phần đã chọn, phần trừ tạm ứng không vượt phần đầu tư còn chọn', async () => {
+    traLoi(args => ({ data: quoteReceipt(args), error: null }));
+    await expect(tra(manager(), { choice: { investmentSelected: 800_000 } })).resolves.toMatchObject({ voucherId: 'voucher' });
+    expect(argsOf(BAO_GIA)).toMatchObject({ p_investment_selected: 800_000, p_offset_selected: 800_000 });
+  });
+
+  it('E15 từ chối (số vừa đổi) ⇒ KHÔNG trả, báo tải lại; lần sau dùng mã yêu cầu MỚI và mã báo giá mới', async () => {
     let quotes = 0;
-    h.rpcMock.mockImplementation(async (name: string, args: Args) => {
-      if (name === 'salary_profit_payout_quote_v1') {
-        quotes += 1;
-        return quotes === 1 ? { data: null, error: { code: 'PT409', message: 'SALARY_PROFIT_QUOTE_CHANGED: changed', details: null } } : { data: quoteReceipt(args), error: null };
-      }
-      if (name === 'salary_payout_v1') return { data: { salary_voucher_id: 'voucher' }, error: null };
-      throw new Error('unexpected ' + name);
+    traLoi(args => {
+      quotes += 1;
+      return quotes === 1 ? { data: null, error: { code: 'PT409', message: 'SALARY_PROFIT_QUOTE_CHANGED: changed', details: null } } : { data: quoteReceipt(args), error: null };
     });
-    const hook = useSalaryPayout();
-    const error = await mutation(hook)(payout()).catch((cause: unknown) => cause);
+    const error = await tra(manager()).catch((cause: unknown) => cause);
     expect(error).toBeInstanceOf(SalaryProfitStopError);
     expect(error).toMatchObject({ outcome: 'failure', reload: true, completed: [] });
     expect((error as Error).message).toMatch(/vừa đổi/);
-    expect(names()).toEqual(['salary_profit_payout_quote_v1']);
+    expect(names()).toEqual([BAO_GIA]);
     expect(financialPending.read(payoutScope)).toBeNull();
-    (hook as unknown as { onError: (e: unknown) => void }).onError(error);
-    expect(h.qc.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['manager-salary'] });
+    // Bảng lương tải lại ngay, không để người dùng bấm trả tiếp trên số cũ.
+    expect(h.qc.invalidateQueries).toHaveBeenCalled();
 
-    h.responses = [receiptRow];
-    await expect(mutation(useSalaryPayout())(payout())).resolves.toMatchObject({ id: 'voucher' });
-    const first = argsOf('salary_profit_payout_quote_v1', 0);
-    const second = argsOf('salary_profit_payout_quote_v1', 1);
+    await expect(tra(manager())).resolves.toMatchObject({ voucherId: 'voucher' });
+    const first = argsOf(BAO_GIA, 0), second = argsOf(BAO_GIA, 1);
     expect(second.p_payout_idempotency_key).not.toBe(first.p_payout_idempotency_key);
     expect(second.p_idempotency_key).not.toBe(first.p_idempotency_key);
-    expect(argsOf('salary_payout_v1').p_idempotency_key).toBe(second.p_payout_idempotency_key);
+    expect(lenhTra().idempotencyKey).toBe(second.p_payout_idempotency_key);
   });
 
-  it.each(['OFFSET_CONFLICT', 'MIXED_SIGN_SELECTION'])('E15 báo trước "%s" ⇒ dừng, không lập phiếu', async (reason) => {
-    h.rpcMock.mockImplementation(async (name: string, args: Args) => {
-      if (name === 'salary_profit_payout_quote_v1') return { data: quoteReceipt(args, { needs_review_reason: reason }), error: null };
-      throw new Error('unexpected ' + name);
-    });
-    await expect(mutation(useSalaryPayout())(payout())).rejects.toBeInstanceOf(SalaryProfitStopError);
-    expect(names()).toEqual(['salary_profit_payout_quote_v1']);
+  it.each(['OFFSET_CONFLICT', 'MIXED_SIGN_SELECTION'])('E15 báo trước "%s" ⇒ dừng, không trả', async (reason) => {
+    traLoi(args => ({ data: quoteReceipt(args, { needs_review_reason: reason }), error: null }));
+    await expect(tra(manager())).rejects.toBeInstanceOf(SalaryProfitStopError);
+    expect(names()).toEqual([BAO_GIA]);
   });
 
-  it('báo giá gắn khoá khác khoá trả lương ⇒ không lập phiếu', async () => {
-    h.rpcMock.mockImplementation(async (name: string, args: Args) => {
-      if (name === 'salary_profit_payout_quote_v1') return { data: quoteReceipt(args, { payout_request_key: 'khoa-khac-hoan-toan' }), error: null };
-      throw new Error('unexpected ' + name);
-    });
-    await expect(mutation(useSalaryPayout())(payout())).rejects.toBeInstanceOf(FinancialWorkflowError);
-    expect(names()).toEqual(['salary_profit_payout_quote_v1']);
+  it('báo giá gắn mã khác mã yêu cầu trả lương ⇒ không trả', async () => {
+    traLoi(args => ({ data: quoteReceipt(args, { payout_request_key: 'khoa-khac-hoan-toan' }), error: null }));
+    await expect(tra(manager())).rejects.toBeInstanceOf(FinancialWorkflowError);
+    expect(names()).toEqual([BAO_GIA]);
   });
 
-  it('nhánh lùi legacy cũng đi SAU báo giá', async () => {
-    h.rpcMock.mockImplementation(async (name: string, args: Args) => {
-      if (name === 'salary_profit_payout_quote_v1') return { data: quoteReceipt(args), error: null };
-      if (name === 'salary_payout_v1') return { data: null, error: { code: '55000', message: 'Writer chưa bật' } };
-      if (name === 'rent_support_salary_bridge_required_v1') return { data: false, error: null };
-      throw new Error('unexpected ' + name);
-    });
-    h.responses = [{ data: null, error: { code: '42501', message: 'denied' } }];
-    await expect(mutation(useSalaryPayout())(payout())).rejects.toBeTruthy();
-    expect(names()).toEqual(['salary_profit_payout_quote_v1', 'salary_payout_v1', 'rent_support_salary_bridge_required_v1']);
+  it('máy chủ không nhận lệnh trả: báo lỗi, không có đường ghi nào khác đi sau báo giá', async () => {
+    h.rpcMock.mockImplementation(async (name: string, args: Args) => name === BAO_GIA
+      ? { data: quoteReceipt(args), error: null } : { data: null, error: { code: '55000', message: 'Bạn không giữ sổ quỹ này nên không chi được.' } });
+    await expect(tra(manager())).rejects.toMatchObject({ outcome: 'failure', message: 'Bạn không giữ sổ quỹ này nên không chi được.' });
+    expect(names()).toEqual([BAO_GIA, TRA]);
   });
 
-  it.each([undefined, null])('hồi quy — nhân viên thường (profitQuote %s): không báo giá, gọi salary_payout_v1 như cũ', async (profitQuote) => {
-    h.rpcMock.mockImplementation(async (name: string) => {
-      if (name === 'salary_payout_v1') return { data: { salary_voucher_id: 'voucher' }, error: null };
-      throw new Error('unexpected ' + name);
-    });
-    h.responses = [receiptRow];
-    await expect(mutation(useSalaryPayout())(payout({ profitQuote }))).resolves.toMatchObject({ id: 'voucher' });
-    expect(names()).toEqual(['salary_payout_v1']);
+  it('hồi quy — nhân viên thường: không báo giá, chỉ một lệnh trả', async () => {
+    traLoi(() => { throw new Error('không được báo giá'); });
+    await expect(tra(manager({ id: OTHER, name: 'Nhân viên B', investment: 0, investmentBy: [] }, null))).resolves.toMatchObject({ voucherId: 'voucher' });
+    expect(names()).toEqual([TRA]);
+  });
+
+  it('trả nhiều người: cổ đông có báo giá riêng, nhân viên thường không; người bị phần lợi nhuận chặn chỉ mình người đó chưa trả', async () => {
+    traLoi(args => ({ data: quoteReceipt(args), error: null }));
+    const employee = manager({ id: OTHER, name: 'Nhân viên B', investment: 0, investmentBy: [] }, null);
+    const rowOf = (m: SalManager) => ({ staffId: m.id, staffName: m.name, amount: 4_000_000 });
+    await expect(manLuong(manager(), employee).payMany({ ...noiTra, rows: [rowOf(manager()), rowOf(employee)] })).resolves.toBeUndefined();
+    expect(names()).toEqual([BAO_GIA, TRA, TRA]);
+    h.calls = [];
+    const blocked = manager({ status: 'LOCKED' }, profitStaff({ sheet_status: 'LOCKED', offset_conflict: true }));
+    await expect(manLuong(blocked, employee).payMany({ ...noiTra, rows: [rowOf(blocked), rowOf(employee)] })).rejects.toMatchObject({ outcome: 'partial', message: expect.stringMatching(/1\/2 người.*Nhân viên A.*Mở chốt lương/) });
+    expect(names()).toEqual([TRA]);
+    expect(lenhTra().staffId).toBe(OTHER);
   });
 });
 
@@ -253,18 +256,5 @@ describe('chốt lương — đóng băng phần lợi nhuận (E13) trước kh
     });
     await expect(mutation(useLockSalaryMonth())({ ownerId: 'owner', periodMonth: PERIOD, managers: [employee] })).resolves.toEqual({ count: 1 });
     expect(names()).toEqual(['lock_salary_month_v2']);
-  });
-});
-
-describe('màn bảng lương nối phần lợi nhuận vào mọi lối trả', () => {
-  const page = readFileSync(resolve(process.cwd(), 'src/pages/finance/ManagerSalaryPage.tsx'), 'utf8');
-  it('trả từng người và trả hàng loạt đều dựng báo giá từ dòng lương đang hiện', () => {
-    expect(page).toMatch(/profitQuote: salaryProfitQuoteFor\(m, choice\)/);
-    expect(page).toMatch(/profitQuote:salaryProfitQuoteFor\(m\)/);
-  });
-  it('trả hàng loạt: người nào bị chặn vì phần lợi nhuận thì chỉ người đó lỗi', () => {
-    const blocked = manager({ status: 'LOCKED' }, profitStaff({ sheet_status: 'LOCKED', offset_conflict: true }));
-    expect(() => salaryProfitQuoteFor(blocked)).toThrow(SalaryProfitStopError);
-    expect(salaryProfitQuoteFor(manager({ id: OTHER }, null))).toBeNull();
   });
 });

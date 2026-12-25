@@ -9,15 +9,14 @@ vi.mock('@/hooks/useAuth',()=>({useAuth:()=>({data:{id:'u1'}})}));
 vi.mock('sonner',()=>({toast:{error:vi.fn(),warning:vi.fn(),success:vi.fn(),info:vi.fn()}}));
 import {useIncomeExpenseRevisions,useRevisionCounts} from '../revisions';
 import {useIncomeExpenseHistory} from '../queries';
-import {useFlexCancelEligibility,useVoucherChangeLog} from '../flexMutations';
-import {useIncomeCancelEligibility} from '../incomeVoucherCancel';
+import {useVoucherChangeLog} from '../flexMutations';
 import {useCancelIncomeExpenseBatch,useUpdateBatchAccount} from '../batch';
 import {adoptVoucherAttachmentsAsEvidence,uploadFinanceEvidence} from '../financeV2Mutations';
 beforeEach(()=>{
  vi.clearAllMocks();localStorage.clear();h.data=null;h.rpc.mockResolvedValue({data:null,error:null});
  h.from.mockImplementation(()=>{type QueryFixture={select:()=>QueryFixture;eq:()=>QueryFixture;in:()=>QueryFixture;order:()=>QueryFixture;neq:()=>QueryFixture;then:(done:(response:{data:unknown;error:null})=>unknown)=>Promise<unknown>};const b:QueryFixture={select:()=>b,eq:()=>b,in:()=>b,order:()=>b,neq:()=>b,then:done=>Promise.resolve({data:h.data,error:null}).then(done)};return b;});
 });
-it.each([()=>useIncomeExpenseRevisions('v1'),()=>useRevisionCounts(['v1']),()=>useIncomeExpenseHistory('v1'),()=>useFlexCancelEligibility(['v1']),()=>useIncomeCancelEligibility(['v1']),()=>useVoucherChangeLog('v1')])('nguồn lịch sử/điều kiện hủy null phải lỗi để UI không đọc như trống',async hook=>{
+it.each([()=>useIncomeExpenseRevisions('v1'),()=>useRevisionCounts(['v1']),()=>useIncomeExpenseHistory('v1'),()=>useVoucherChangeLog('v1')])('nguồn lịch sử null phải lỗi để UI không đọc như trống',async hook=>{
  await expect((hook() as unknown as {queryFn:()=>Promise<unknown>}).queryFn()).rejects.toThrow();
 });
 it.each([()=>({hook:useCancelIncomeExpenseBatch(),input:{batchId:'batch1',reason:'Huỷ đợt bị lập trùng'}}),()=>({hook:useUpdateBatchAccount(),input:{batchId:'batch1',accountId:'a1',reason:'đổi sổ'}})])('đợt phiếu có nguồn links null không thành không có thay đổi',async entry=>{
@@ -37,5 +36,4 @@ it('finalize đúng evidence và FINALIZED cho phép dùng đúng ID',async()=>{
  h.upload.mockResolvedValue({data:{path:'u1/file.png',fullPath:'documents/u1/file.png'},error:null});
  await expect(uploadFinanceEvidence(new File(['x'],'receipt.png'),'o1')).resolves.toBe('e1');
 });
-it.each([()=>useFlexCancelEligibility(['v1']),()=>useIncomeCancelEligibility(['v1'])])('reason_code lạ không mở đường hủy từ dữ liệu chưa rõ',async hook=>{h.rpc.mockResolvedValue({data:[{id:'v1',eligible:false,reason_code:'FUTURE',mode:'MANUAL',blocking_voucher_code:null}],error:null});await expect((hook() as unknown as {queryFn:()=>Promise<unknown>}).queryFn()).rejects.toThrow();});
 it('nhật ký before/after phải là object hoặc null, không nhận JSON string',async()=>{h.rpc.mockResolvedValue({data:[{at:'2026-09-30',actor_id:null,actor_name:null,scope:'VOUCHER',op:'UPDATE',cols:[],before:'bad',after:null}],error:null});await expect((useVoucherChangeLog('v1') as unknown as {queryFn:()=>Promise<unknown>}).queryFn()).rejects.toThrow();});

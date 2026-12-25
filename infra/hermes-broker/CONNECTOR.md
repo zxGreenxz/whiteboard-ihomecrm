@@ -4,9 +4,25 @@ Hermes là trợ lý upstream do người dùng cấu hình và cập nhật đ�
 
 ### Bảng kê chi từ một tin nhắn Zalo riêng
 
-`expense.statement_create` lập từ 1 đến 30 phiếu trong một giao dịch CRM. Mỗi phiếu gắn mọi tệp gốc của lần gửi (1–6 ảnh: bảng kê, có thể kèm ảnh chuyển khoản). Worker đối chiếu người gửi và album, connector kiểm khuôn từng dòng chi và dòng thu hồi. CRM so các số đọc trên ảnh (số dòng, tổng chi, khoản thu hồi, tiền chuyển) với các dòng: khớp, mọi dòng giải được và không dòng nào nghi trùng phiếu đã có thì ghi ngay; thiếu một điều thì hỏi đúng một lần (một câu gom mọi chỗ vướng, hoặc một bản xem trước chờ «ok» do worker ghi nhận). CRM giữ kế hoạch đã gắn của lệnh; sau «ok» chỉ gửi mã lệnh. CRM áp quyền lập phiếu và gắn ảnh của người gửi đối với từng tòa, giữ quy trình duyệt tiền hiện hành. Biên nhận trả mã, trạng thái và số ảnh của mỗi phiếu, kèm tin kết quả dựng sẵn. Khi gặp lỗi giữa giao dịch, CRM hoàn tác cả đợt. Khi đã ghi mà mất phản hồi, đọc lại biên nhận theo mã lệnh. `expense.statement_cancel` huỷ cả đợt vừa lập (mã `BK-` ở dòng cuối tin kết quả) của chính người gửi, qua đúng kết nối, trong 24 giờ: luôn xem trước, tất cả hoặc không, gọi lặp chỉ phát lại.
+`expense.statement_create` lập từ 1 đến 30 phiếu trong một giao dịch CRM. Mỗi phiếu gắn mọi tệp gốc của lần gửi (1–6 ảnh: bảng kê, có thể kèm ảnh chuyển khoản). Worker đối chiếu người gửi và album, connector kiểm khuôn từng dòng chi và dòng thu hồi. CRM so các số đọc trên ảnh (số dòng, tổng chi, khoản thu hồi, tiền chuyển) với các dòng: khớp, mọi dòng giải được và không dòng nào nghi trùng phiếu đã có thì ghi ngay; thiếu một điều thì hỏi đúng một lần (một câu gom mọi chỗ vướng, hoặc một bản xem trước chờ «ok» do worker ghi nhận). CRM giữ kế hoạch đã gắn của lệnh; sau «ok» chỉ gửi mã lệnh. CRM áp quyền lập phiếu và gắn ảnh của người gửi đối với từng tòa, trạng thái Đã chi / chưa chi do CRM quyết. Biên nhận trả mã, trạng thái và số ảnh của mỗi phiếu, kèm tin kết quả dựng sẵn. Khi gặp lỗi giữa giao dịch, CRM hoàn tác cả đợt. Khi đã ghi mà mất phản hồi, đọc lại biên nhận theo mã lệnh. `expense.statement_cancel` huỷ cả đợt vừa lập (mã `BK-` ở dòng cuối tin kết quả) của chính người gửi, qua đúng kết nối, trong 24 giờ: luôn xem trước, tất cả hoặc không, gọi lặp chỉ phát lại.
 
 Quản trị viên chọn quyền `income_expenses.statement_create` cùng `income_expenses.create` và `income_expenses.add_photo` ở chính sách công ty và kết nối. Ảnh và văn bản chuyển tiếp, ảnh chụp câu xác nhận và yêu cầu chỉ xem bảng không cấp mã lệnh ghi. Cách triển khai đến từng hồ sơ nằm trong [hướng dẫn phát hành skill](../hermes-skills/README.md).
+
+### Một đường thu chi: Chưa chi / Đã chi
+
+Từ migration `20261224204939_hermes_theo_mot_duong.sql`, công ty bật công tắc `thu_chi.mot_duong.v1` thì phiếu chi chỉ còn Chưa chi và Đã chi, không còn bước duyệt riêng. Tên thao tác và khoá quyền giữ nguyên; nghĩa của chúng theo công tắc, connector không đọc công tắc mà nói theo câu trả lời của SQL.
+
+| Thao tác | Công tắc BẬT | Công tắc TẮT, hoặc SQL bản trước |
+| --- | --- | --- |
+| `expense.approve` (không nêu gì thêm) | Chi: tiền ra khỏi sổ duy nhất người nhắn giữ. Giữ nhiều sổ ⇒ `needs_input` trường `cashbook`, ứng viên là các sổ đang giữ | Duyệt và chi từ sổ của phiếu; chưa có ảnh hoặc không giữ sổ ⇒ chỉ duyệt |
+| … kèm `cashbook` (tên sổ) | Chi từ sổ đó; không khớp ⇒ hỏi lại | Bị bỏ qua; bản xem trước nêu sổ sẽ chi |
+| … kèm `photos` (1–6 ảnh tin nhắn) | Ảnh thành chứng từ của mọi phiếu trong lô, cùng giao dịch với lần chi (`hermes_expense_create_photos_v1`; cần thêm khoá `income_expenses.add_photo`) | `needs_input`: gắn ảnh bằng `expense.attach_photos` rồi gọi lại không kèm ảnh. SQL bản trước raise 22023, connector đổi về cùng câu đó |
+| … `post=false` | `needs_input`: không còn bước duyệt riêng, hỏi người dùng có chi luôn không | Chỉ duyệt, chưa chi |
+| `expense.create` | Kèm ảnh và người nhắn giữ sổ ⇒ Đã chi ngay; thiếu một điều ⇒ Chưa chi, không gắn sổ | Vào sổ ngay hoặc chờ duyệt theo ngưỡng |
+| `expense.cancel` | Phiếu đã chi ⇒ tiền trả lại sổ, hồ sơ gốc đổi theo (nêu ở `warnings`) | Bút toán đảo |
+| `expense.statement_create` | Dòng chi nào cũng có ảnh nên ra Đã chi; phiếu vượt mức vẫn chi, `warnings` của biên nhận vào `tinKetQua` | Như trước |
+
+Kết quả từng phiếu của `expense.approve`: `outcome` là `paid` / `rejected` / `state_changed` (BẬT) hoặc `approved_posted` / `approved` / `rejected` / `state_changed` (TẮT), kèm `statusText` để đọc nguyên văn. Không nêu `cashbook`, `photos` thì lời gọi xuống SQL giống hệt bản connector trước, nên connector mới chạy được với SQL cũ. Phát hành: migration trước (công tắc còn TẮT), rồi connector và skill, sau cùng mới bật công tắc. Bật khi connector còn cũ thì người giữ nhiều sổ không chi được qua bot vì không có chỗ nêu sổ, và phiếu chưa có ảnh bị từ chối.
 
 ```mermaid
 flowchart LR

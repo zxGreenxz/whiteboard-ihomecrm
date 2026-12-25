@@ -25,7 +25,7 @@ interface UploadPaymentReceiptData {
   file: File;
 }
 
-/** Phiếu thu chi liên quan không nhận nối ảnh: đang chờ duyệt (0A000) hoặc đã huỷ (55000). */
+/** Phiếu thu chi liên quan không nhận nối ảnh: chưa vào sổ (0A000) hoặc đã huỷ (55000). */
 export type ReceiptVoucherBlock = 'PENDING' | 'CANCELLED';
 export interface UploadPaymentReceiptResult {
   url: string;
@@ -37,7 +37,7 @@ export interface UploadPaymentReceiptResult {
 // Tên thao tác được lưu vào dấu chờ đối chiếu và nhật ký tự gỡ: không nhúng tên tệp.
 const OPERATION = 'thêm ảnh chứng từ vào phiếu thu';
 const VOUCHER_BLOCK_TEXT: Record<ReceiptVoucherBlock, string> = {
-  PENDING: 'Phiếu thu chi liên quan đang chờ duyệt nên chưa bổ sung ảnh vào đó; người duyệt sửa phiếu để thêm ảnh.',
+  PENDING: 'Phiếu thu chi liên quan chưa vào sổ nên chưa bổ sung ảnh vào đó; sửa phiếu để thêm ảnh.',
   CANCELLED: 'Phiếu thu chi liên quan đã huỷ nên không bổ sung ảnh vào đó.',
 };
 const voucherBlockOf = (error: unknown): ReceiptVoucherBlock | null => {
@@ -119,7 +119,7 @@ export const useUploadPaymentReceipt = () => {
               p_items: null,
             },
           );
-          // Phiếu đang chờ duyệt hoặc đã huỷ: máy chủ từ chối TRƯỚC khi sửa. Ảnh đã nằm trên phiếu thanh toán;
+          // Phiếu chưa vào sổ hoặc đã huỷ: máy chủ từ chối TRƯỚC khi sửa. Ảnh đã nằm trên phiếu thanh toán;
           // đây là kết luận rõ, báo riêng và không giữ dấu chờ đối chiếu.
           voucherBlocked = voucherBlockOf(updVErr);
           if (updVErr && !voucherBlocked) throw updVErr;

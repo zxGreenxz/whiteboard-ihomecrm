@@ -3,6 +3,10 @@ export const PROFIT_VERIFICATION_TOLERANCE = 2;
 /** F48: bộ lọc loại phiếu của trang — chỉ so chiều đang xem. */
 export type ProfitVerificationVoucherType = "all" | "INCOME" | "EXPENSE";
 
+/** Chữ chung cho nhóm phiếu chưa thu, chưa chi: chỉ phiếu thu «chờ thu», chỉ phiếu chi «chưa chi», có cả hai thì ghi cả hai. */
+export const pendingVoucherLabel = (s: { income: number; expense: number }): string =>
+  s.expense === 0 && s.income !== 0 ? "chờ thu" : s.income === 0 && s.expense !== 0 ? "chưa chi" : "chờ thu / chưa chi";
+
 /** Chiều nào đang được so (F48). 'all' = cả hai. */
 export function profitVerificationSides(
   voucherType: ProfitVerificationVoucherType | undefined,
@@ -129,14 +133,14 @@ export function resolveProfitVerificationVisualState(input: {
   return "OK";
 }
 
-/** Nhãn chip kiểm chứng ở dải hero — F12: nói rõ chỉ khớp engine trên phần ĐÃ DUYỆT. */
+/** Nhãn chip kiểm chứng ở dải hero — F12: nói rõ chỉ khớp engine trên phần đã tính lợi nhuận. */
 export function profitVerificationChipLabel(
   state: ProfitVerificationVisualState,
   verifiedAt?: string | null,
 ): string {
   switch (state) {
     case "OK":
-      return `✓ Khớp engine (phần đã duyệt)${verifiedAt ? ` · ${verifiedAt}` : ""}`;
+      return `✓ Khớp engine (phần đã tính lợi nhuận)${verifiedAt ? ` · ${verifiedAt}` : ""}`;
     case "LOADING":
       return "Đang kiểm chứng…";
     case "WARNING":
@@ -154,8 +158,8 @@ export interface ProfitVerificationEngineTieOut {
 }
 
 /**
- * Tie-out với engine chia cổ đông (fa_monthly_pnl_accrual, chỉ tính APPROVED):
- * so (tổng − phần chờ duyệt) với engine, chỉ chiều đang xem (F48).
+ * Tie-out với engine chia cổ đông (fa_monthly_pnl_accrual): so (tổng − phần chưa tính lợi nhuận)
+ * với engine, chỉ chiều đang xem (F48).
  */
 export function calculateEngineTieOut(input: {
   totalIncome: number;
@@ -189,7 +193,8 @@ export interface ProfitVerificationClientRow {
   buildingName: string | null;
   income: number;
   expense: number;
-  approvalStatus?: string | null;
+  /** Dòng nằm trong lợi nhuận tháng (engine cũng tính). */
+  countedInProfit: boolean;
 }
 
 export interface ProfitVerificationBuildingDiff {
@@ -203,7 +208,7 @@ export const NO_BUILDING_KEY = "__no_building__";
 
 /**
  * F35: lệch (client − engine) THEO TOÀ, khoá bằng building_id. Phía client chỉ
- * gộp phần ĐÃ DUYỆT (engine chỉ tính APPROVED). Trả đúng các toà có |chênh| ≥
+ * gộp dòng đã tính lợi nhuận (đúng tập phiếu của engine). Trả đúng các toà có |chênh| ≥
  * ngưỡng ở chiều đang xem, sắp theo độ lớn giảm dần.
  */
 export function calculateBuildingDiffs(input: {
@@ -219,7 +224,7 @@ export function calculateBuildingDiffs(input: {
     { name: string; cIncome: number; cExpense: number }
   >();
   for (const r of input.clientRows) {
-    if (r.approvalStatus === "UNAPPROVED") continue;
+    if (!r.countedInProfit) continue;
     const key = r.buildingId ?? NO_BUILDING_KEY;
     const cur = acc.get(key) ?? {
       name: r.buildingName ?? (r.buildingId ? "Toà không tên" : "Không rõ toà"),

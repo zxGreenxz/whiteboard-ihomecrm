@@ -23,11 +23,10 @@ const phieu = (n: number, patch: Record<string, unknown> = {}) => ({ branch: 'PE
 const trong = (n: number, patch: Record<string, unknown> = {}) => phieu(n, { branch: 'DATED', expected_item_count: 0, items: [], ...patch });
 const tra = (rows: unknown[], patch: Record<string, unknown> = {}) => { mocks.reply = { data: { month: '2026-09', expected: rows.length, rows, ...patch }, error: null }; };
 
-type Row = { itemId: string; typeName: string; buildingName: string | null; income: number; expense: number; voucherId: string };
-const run = (filters: Record<string, unknown> = {}, opts?: { businessResultOnly?: boolean }) =>
-  (accrualQueryOptions('2026-09', filters, opts) as unknown as {
-    queryFn: () => Promise<{ totalIncome: number; totalExpense: number; rows: Row[] }>;
-  }).queryFn();
+type Row = { itemId: string; typeName: string; buildingName: string | null; income: number; expense: number; voucherId: string; countedInProfit: boolean };
+type KetQua = { totalIncome: number; totalExpense: number; pendingIncome: number; pendingExpense: number; pendingCount: number; rows: Row[] };
+const run = (filters: Record<string, unknown> = {}, opts?: { businessResultOnly?: boolean }, month = '2026-09') =>
+  (accrualQueryOptions(month, filters, opts) as unknown as { queryFn: () => Promise<KetQua> }).queryFn();
 
 beforeEach(() => { mocks.calls = []; tra([]); });
 
@@ -76,6 +75,50 @@ describe('báo cáo dùng chi tiết phiếu đầy đủ', () => {
   it('phiếu chỉ có ngày trong tháng mà hạng mục thuộc kỳ khác thì không cộng', async () => {
     tra([phieu(1, { branch: 'DATED', items: [item(1, { start_date: '2026-11-01', end_date: '2026-11-30' })] })]);
     expect(await run()).toMatchObject({ totalExpense: 0, rows: [] });
+  });
+});
+
+// Lợi nhuận theo tháng phát sinh: từ kỳ 12/2026 phiếu chi Chưa chi đã trừ vào lợi nhuận. Máy chủ quyết
+// từng phiếu bằng cột counted_in_profit, web chỉ đọc.
+describe('phần chưa nằm trong lợi nhuận theo counted_in_profit', () => {
+  const ky = (thang: string, cuoi: string) => ({ start_date: `${thang}-01`, end_date: `${thang}-${cuoi}` });
+  const docThang = async (thang: string, rows: unknown[]) => { tra(rows, { month: thang }); return run({}, undefined, thang); };
+  const chuaChi = (n: number, thang: string, cuoi: string, patch: Record<string, unknown> = {}) =>
+    phieu(n, { approval_status: 'UNAPPROVED', items: [item(n, ky(thang, cuoi))], ...patch });
+
+  it('T11 (luật cũ): phiếu chi Chưa chi vẫn cộng vào tổng nhưng nằm ở phần chưa tính', async () => {
+    const r = await docThang('2026-11', [
+      chuaChi(1, '2026-11', '30', { counted_in_profit: false }),
+      phieu(2, { counted_in_profit: true, items: [item(2, ky('2026-11', '30'))] }),
+    ]);
+    expect(r).toMatchObject({ totalExpense: 1800, pendingExpense: 900, pendingIncome: 0, pendingCount: 1 });
+    expect(r.rows.map((x) => x.countedInProfit)).toEqual([false, true]);
+  });
+
+  it('T12 (luật mới): phiếu chi Chưa chi đã tính vào lợi nhuận, không còn phần chưa tính', async () => {
+    const r = await docThang('2026-12', [chuaChi(1, '2026-12', '31', { counted_in_profit: true })]);
+    expect(r).toMatchObject({ totalExpense: 900, pendingExpense: 0, pendingCount: 0 });
+  });
+
+  it('phiếu T12 bấm Chi trong T1 ⇒ số của tháng 12 không đổi đồng nào', async () => {
+    const so = ({ rows, ...r }: KetQua) => ({ ...r, dong: rows.map((x) => [x.expense, x.countedInProfit]) });
+    const truoc = await docThang('2026-12', [chuaChi(1, '2026-12', '31', { counted_in_profit: true })]);
+    const sau = await docThang('2026-12', [phieu(1, { counted_in_profit: true, items: [item(1, ky('2026-12', '31'))] })]);
+    expect(so(sau)).toEqual(so(truoc));
+  });
+
+  it('T12: phiếu thu chờ thu và phiếu chi đang cần rà vẫn nằm ngoài lợi nhuận', async () => {
+    const r = await docThang('2026-12', [
+      chuaChi(1, '2026-12', '31', { type: 'INCOME', counted_in_profit: false }),
+      chuaChi(2, '2026-12', '31', { counted_in_profit: false }),
+    ]);
+    expect(r).toMatchObject({ pendingIncome: 900, pendingExpense: 900, pendingCount: 2 });
+  });
+
+  it('máy chủ chưa trả cột counted_in_profit ⇒ như cũ: chỉ phiếu đã duyệt được tính', async () => {
+    const r = await docThang('2026-12', [chuaChi(1, '2026-12', '31'), phieu(2, { items: [item(2, ky('2026-12', '31'))] })]);
+    expect(r).toMatchObject({ totalExpense: 1800, pendingExpense: 900, pendingCount: 1 });
+    expect(r.rows.map((x) => x.countedInProfit)).toEqual([false, true]);
   });
 });
 

@@ -215,8 +215,8 @@ function StatusChips({ month, mode, narrow, isFetching }: {
   }
   if (st) {
     chips.push(st.pending.voucher_count > 0
-      ? <Chip key="pd" tone="amber" dot testId="chip-pending">{st.pending.voucher_count} phiếu chờ duyệt</Chip>
-      : <Chip key="pd" tone="neutral" testId="chip-pending">Không còn phiếu chờ duyệt</Chip>);
+      ? <Chip key="pd" tone="amber" dot testId="chip-pending">{st.pending.voucher_count} phiếu chờ thu / chưa chi</Chip>
+      : <Chip key="pd" tone="neutral" testId="chip-pending">Không còn phiếu chờ thu / chưa chi</Chip>);
   }
   if (mode === 'admin' && month.kqkd_bridge) {
     const b = month.kqkd_bridge;

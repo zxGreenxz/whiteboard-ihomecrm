@@ -3,9 +3,9 @@
 //
 // Nghĩa (chủ dự án chốt 18/11/2026):
 //   Lợi nhuận chưa chi  phần lợi nhuận đã chốt của cổ đông mà chủ CHƯA chốt chi. Có thể ÂM.
-//   Tạm ứng đang có     phiếu tạm ứng ĐÃ duyệt, chưa được khấu trừ. Cộng dồn; chỉ giảm khi chủ chốt chi lợi nhuận
+//   Tạm ứng đang có     phiếu tạm ứng ĐÃ chi, chưa được khấu trừ. Cộng dồn; chỉ giảm khi chủ chốt chi lợi nhuận
 //                       (khấu trừ), khi phiếu bị huỷ, hoặc khi lương giữ lại để trừ.
-//   Tạm ứng chờ duyệt   chưa tính vào "đang có", chưa được khấu trừ khi chốt.
+//   Tạm ứng chưa chi    chưa tính vào "đang có", chưa được khấu trừ khi chốt.
 
 import type { AdvanceBlockedReason, AdvanceOptions, ProfitSettlementRow, ShareholderPosition } from './positionReaders';
 import { sameMoney } from './readPrimitives';
@@ -22,19 +22,19 @@ export const UNPAID_NEGATIVE_NOTE =
 
 /** Hai con số nghĩa là gì — một dòng, đặt dưới bảng / thẻ. */
 export const POSITION_EXPLAIN =
-  'Lợi nhuận chưa chi: phần được chia đã chốt mà chủ chưa chốt chi. Tạm ứng đang có: phiếu tạm ứng đã duyệt, được khấu trừ khi chủ chốt chi lợi nhuận.';
+  'Lợi nhuận chưa chi: phần được chia đã chốt mà chủ chưa chốt chi. Tạm ứng đang có: phiếu tạm ứng đã chi, được khấu trừ khi chủ chốt chi lợi nhuận.';
 
 export const isUnpaidNegative = (position: Pick<ShareholderPosition, 'unpaid_profit'>): boolean =>
   position.unpaid_profit < 0 && !sameMoney(position.unpaid_profit, 0);
 
-/** Dòng phụ dưới "Tạm ứng đang có": chỉ khi còn phiếu tạm ứng chờ duyệt. */
+/** Dòng phụ dưới "Tạm ứng đang có": chỉ khi còn phiếu tạm ứng chưa chi. */
 export function advancePendingText(position: Pick<ShareholderPosition, 'advance_pending'>, format: (n: number) => string = formatVND): string | null {
-  return sameMoney(position.advance_pending, 0) ? null : `chờ duyệt ${format(position.advance_pending)}`;
+  return sameMoney(position.advance_pending, 0) ? null : `chưa chi ${format(position.advance_pending)}`;
 }
 
-/** Dòng phụ dưới "Lợi nhuận chưa chi": tiền của lần chốt mà phiếu chi còn chờ duyệt. */
+/** Dòng phụ dưới "Lợi nhuận chưa chi": tiền của lần chốt mà phiếu chi chưa chi. */
 export function settlementCashPendingText(position: Pick<ShareholderPosition, 'settlement_cash_pending'>, format: (n: number) => string = formatVND): string | null {
-  return sameMoney(position.settlement_cash_pending, 0) ? null : `đang chờ chi ${format(position.settlement_cash_pending)}`;
+  return sameMoney(position.settlement_cash_pending, 0) ? null : `phiếu chưa chi ${format(position.settlement_cash_pending)}`;
 }
 
 export interface PositionSummary {
@@ -42,9 +42,9 @@ export interface PositionSummary {
   unpaid: number;
   /** Σ tạm ứng đang có. */
   advance: number;
-  /** Σ tạm ứng chờ duyệt. */
+  /** Σ tạm ứng chưa chi. */
   advancePending: number;
-  /** Σ tiền của các lần chốt còn chờ duyệt phiếu chi. */
+  /** Σ tiền của các lần chốt chưa chi. */
   cashPending: number;
   /** Số cổ đông còn lợi nhuận chưa chi (> 0). */
   unpaidCount: number;
@@ -110,9 +110,7 @@ export function settleMonthLabel(value: string): string {
 /** Trạng thái phần tiền của một lần chốt, nói cho người dùng (không lộ mã trạng thái kỹ thuật). */
 export function settlementCashLabel(row: Pick<ProfitSettlementRow, 'cash_voucher_id' | 'cash_voucher_status' | 'cash_voucher_posting_status'>): string {
   if (!row.cash_voucher_id) return 'Không ra tiền';
-  if (row.cash_voucher_status === 'UNAPPROVED') return 'Phiếu chi chờ duyệt';
-  if (row.cash_voucher_status !== 'APPROVED') return 'Phiếu chi đang xử lý';
-  return row.cash_voucher_posting_status === 'POSTED' ? 'Đã chi tiền' : 'Đã duyệt, chưa chi tiền';
+  return row.cash_voucher_posting_status === 'POSTED' ? 'Đã chi' : 'Chưa chi';
 }
 
 /** Lần chốt KHÔNG có phiếu tiền mới huỷ được bằng "Huỷ chốt"; có phiếu thì huỷ phiếu chi đó. */
@@ -158,8 +156,8 @@ export function advanceBlockedMessage(reason: AdvanceBlockedReason | null, self:
 }
 
 /**
- * Ứng vượt lợi nhuận chưa chi bao nhiêu SAU phiếu này (0 = không vượt): tổng tạm ứng (đang có + chờ duyệt, gồm
- * phiếu đang lập) trừ lợi nhuận chưa chi. Chỉ để CẢNH BÁO — máy chủ không chặn, phiếu nào cũng chờ chủ duyệt.
+ * Ứng vượt lợi nhuận chưa chi bao nhiêu SAU phiếu này (0 = không vượt): tổng tạm ứng (đang có + chưa chi, gồm
+ * phiếu đang lập) trừ lợi nhuận chưa chi. Chỉ để CẢNH BÁO — máy chủ không chặn.
  */
 export function advanceOverUnpaid(position: Pick<ShareholderPosition, 'unpaid_profit' | 'advance_outstanding'>, advancePendingAfter: number): number {
   const over = position.advance_outstanding + advancePendingAfter - Math.max(position.unpaid_profit, 0);

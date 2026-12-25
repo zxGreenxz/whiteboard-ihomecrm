@@ -31,7 +31,7 @@ export const ACTION_REASONS = Object.freeze({
   request_conflict: reason('rejected', 'preview', 'Mã yêu cầu này đã dùng cho lệnh khác; xem trước lại để lấy mã mới.'),
   period_locked: reason('rejected', 'never', 'Kỳ này đã chốt (lợi nhuận, sổ quỹ hoặc bàn giao); không ghi được.'),
   cashbook_not_held: reason('rejected', 'never', 'Anh/chị không giữ sổ quỹ này.'),
-  not_pending: reason('rejected', 'never', 'Phiếu đã vào sổ hoặc không còn chờ duyệt.'),
+  not_pending: reason('rejected', 'never', 'Phiếu đã chi, đã huỷ hoặc không còn ở trạng thái làm được việc này.'),
   quota_exceeded: reason('rejected', 'later', 'Vượt hạn mức của CRM; thử lại sau.'),
   strict_mode: reason('rejected', 'never', 'Công ty đang bật chế độ chặt; thao tác này làm trên web.'),
   web_only: reason('rejected', 'never', 'Trường hợp này phải làm trên web.'),
@@ -63,8 +63,8 @@ export const ACTION_PAGE_REASON_BLOCKS = Object.freeze({
 });
 function expenseReasons() {
   return {
-    system_voucher: reason('rejected', 'never', 'Phiếu thuộc luồng hệ thống (thu tiền hoá đơn, cọc, thanh lý, hoa hồng, bàn giao, lương); sửa/huỷ/duyệt ở màn gốc trên web.'),
-    evidence_required: reason('rejected', 'never', 'Phiếu chưa có chứng từ nên chưa chi được; thêm ảnh trên web hoặc chỉ duyệt.'),
+    system_voucher: reason('rejected', 'never', 'Phiếu thuộc luồng hệ thống (thu tiền hoá đơn, cọc, thanh lý, hoa hồng, bàn giao, lương); sửa/huỷ/chi ở màn gốc trên web.'),
+    evidence_required: reason('rejected', 'never', 'Phiếu chưa có ảnh chứng từ nên chưa chi được; gắn ảnh vào phiếu (gửi ảnh qua Zalo hoặc thêm trên web) rồi chi lại.'),
     photo_unavailable: reason('rejected', 'fix', 'Ảnh đã hết hạn hoặc thông tin ảnh đã đổi. Chuẩn bị lại đúng ảnh Zalo rồi xem trước.'),
     photo_cleanup_failed: reason('rejected', 'later', 'Chưa gắn ảnh vào phiếu. Việc dọn tệp đã gửi tới kho chứng từ cũng chưa được xác minh.'),
     photo_upload_failed: reason('rejected', 'later', 'Chưa tải được ảnh vào kho chứng từ. Kiểm tra trạng thái phiếu trước khi thử lại.'),

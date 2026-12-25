@@ -7,6 +7,7 @@ import {
   calculateBuildingDiffs,
   calculateEngineTieOut,
   calculateProfitVerificationInvariant,
+  pendingVoucherLabel,
   profitVerificationSides,
   resolveProfitVerificationVisualState,
   type ProfitVerificationClientRow,
@@ -21,12 +22,12 @@ import { NO_ENGINE_EXCLUSIONS, subtractEngineExclusions, type EngineExclusions }
  * "nhìn bảng phân bổ không chắc có đủ/thiếu gì không".
  *
  *  1. Tổng thẻ = Σ dòng hiển thị? (± phần dòng đang ẩn bởi "hạng mục đặc biệt")
- *  2. Finance V2 §2.3: phiếu CHỜ DUYỆT nằm TRONG tổng KQKD — nêu counter riêng
- *     (không còn "phiếu nháp bị loại"). Khoản ngoài-KQKD vẫn nêu phần bị loại.
+ *  2. Finance V2 §2.3: phiếu chưa thu / chưa chi nằm TRONG tổng KQKD. Phiếu nào số chốt
+ *     lợi nhuận chưa tính (phiếu thu chờ thu, phiếu chi chưa chi của kỳ trước 12/2026) thì nêu
+ *     counter riêng. Khoản ngoài-KQKD vẫn nêu phần bị loại.
  *     Phiếu đã duyệt chưa chọn sổ vẫn nằm trong tổng và được cảnh báo riêng.
- *  3. Khớp engine chia cổ đông (fa_monthly_pnl_accrual) — engine chỉ tính
- *     APPROVED nên tie-out so TỔNG TRỪ PHẦN CHỜ DUYỆT; lệch ≠ 0 là ĐỎ.
- *     "Khớp" chỉ chứng minh trang = engine trên CÙNG tập phiếu đã duyệt, KHÔNG
+ *  3. Khớp engine chia cổ đông (fa_monthly_pnl_accrual): so TỔNG TRỪ PHẦN CHƯA TÍNH LỢI
+ *     NHUẬN; lệch ≠ 0 là ĐỎ. "Khớp" chỉ chứng minh trang = engine trên CÙNG tập phiếu, KHÔNG
  *     chứng minh đã đủ phiếu; chưa đối chiếu được engine ⇒ WARNING (không OK).
  *  4. Đối chiếu tiền đã thu của hoá đơn kỳ (thông tin, lệch là bình thường).
  *
@@ -53,9 +54,8 @@ export interface ProfitVerificationBarProps {
   hiddenExpenseSum: number;
   /** Chế độ tiền mặt chạm trần danh sách: {shown, total} → không so Σ dòng được. */
   capWarning?: { shown: number; total: number } | null;
-  /** §2.3: phần thuộc phiếu CHỜ DUYỆT đã nằm TRONG tổng (client tính từ đúng
-   *  nguồn dữ liệu của tổng — accrual rows / list). Engine chia cổ đông chỉ tính
-   *  APPROVED nên tie-out sẽ trừ phần này ra trước khi so. */
+  /** §2.3: phần của tổng mà lợi nhuận tháng chưa tính (client tính từ đúng nguồn dữ
+   *  liệu của tổng — accrual rows / list). Tie-out trừ phần này ra trước khi so engine. */
   pendingCount?: number;
   pendingIncome?: number;
   pendingExpense?: number;
@@ -63,7 +63,7 @@ export interface ProfitVerificationBarProps {
    *  đang xem (Σ dòng, engine, thống kê ngoài-KQKD/đã huỷ). */
   voucherType?: ProfitVerificationVoucherType;
   /** F35: các dòng báo cáo dồn tích (accrual?.rows) để chỉ đúng toà lệch engine.
-   *  Chỉ phần APPROVED được gộp theo building_id. Không truyền ⇒ không chỉ được toà. */
+   *  Chỉ dòng đã tính lợi nhuận được gộp theo building_id. Không truyền ⇒ không chỉ được toà. */
   accrualRows?: readonly ProfitVerificationClientRow[];
   /** F12: cảnh báo từ bên ngoài (vd bộ dò thiếu chi cố định) — có ≥1 dòng thì
    *  trạng thái tối thiểu là WARNING. */
@@ -126,8 +126,8 @@ export function ProfitVerificationBar(props: ProfitVerificationBarProps) {
   });
   const hiddenSum = hiddenIncomeSum + hiddenExpenseSum;
 
-  // 3) Tie-out engine chia cổ đông (chỉ chạy accrual + pnlOnly). Engine SQL chỉ
-  // tính APPROVED → so phần APPROVED của tổng (tổng − phần chờ duyệt). faOk=null
+  // 3) Tie-out engine chia cổ đông (chỉ chạy accrual + pnlOnly): so phần đã tính lợi
+  // nhuận của tổng (tổng − phần đang chờ). faOk=null
   // = CHƯA đối chiếu được (không phải khớp) ⇒ WARNING.
   const tieOut = calculateEngineTieOut({
     totalIncome, totalExpense, pendingIncome, pendingExpense,
@@ -151,7 +151,7 @@ export function ProfitVerificationBar(props: ProfitVerificationBarProps) {
       (sides.expense && Math.round(v.cancelled.expense) !== 0));
   const anyExcluded = showNonKqkd;
 
-  // F35: toà thật sự lệch engine (khoá building_id, phía client chỉ phần đã duyệt).
+  // F35: toà thật sự lệch engine (khoá building_id, phía client chỉ dòng đã tính lợi nhuận).
   const buildingDiffs = useMemo(
     () =>
       engine && accrualRows
@@ -242,14 +242,14 @@ export function ProfitVerificationBar(props: ProfitVerificationBarProps) {
           </>
         )}
 
-        {/* 3) Engine chia cổ đông — "Khớp" chỉ trên phần ĐÃ DUYỆT, cùng tập phiếu. */}
+        {/* 3) Engine chia cổ đông — "Khớp" chỉ trên phần đã tính lợi nhuận, cùng tập phiếu. */}
         {visualState !== "UNAVAILABLE" && visualState !== "LOADING" && (
           v?.fa ? (
             faOk ? (
-              <span className="text-emerald-700">Khớp engine (phần đã duyệt) ±0 ✓</span>
+              <span className="text-emerald-700">Khớp engine (phần đã tính lợi nhuận) ±0 ✓</span>
             ) : (
               <span className="text-red-600 font-medium">
-                LỆCH engine chia cổ đông (phần đã duyệt):{" "}
+                LỆCH engine chia cổ đông (phần đã tính lợi nhuận):{" "}
                 {[
                   sides.income ? `thu ${fmt(faDiffIncome)}` : null,
                   sides.expense ? `chi ${fmt(faDiffExpense)}` : null,
@@ -272,14 +272,15 @@ export function ProfitVerificationBar(props: ProfitVerificationBarProps) {
       {/* Lúc chờ: vạch xám ngay trên thanh (ô kết quả) là đủ, vùng dưới không vẽ thêm. */}
       <QueryRegion label="số liệu đối chiếu lợi nhuận" queries={[regionQuery]} skeleton="none">
 
-      {/* Hàng 2a (§2.3): phiếu CHỜ DUYỆT nằm TRONG tổng — counter riêng. */}
+      {/* Hàng 2a (§2.3): phiếu chưa thu / chưa chi nằm TRONG tổng — counter riêng. */}
       {pendingCount > 0 && (
         <div className="px-3 pb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sky-700">
           <span className="font-medium">Trong tổng có:</span>
           <span>
-            <b className="tabular-nums">{pendingCount}</b> phiếu chờ duyệt
-            {" "}(thu {fmt(pendingIncome)} · chi {fmt(pendingExpense)}) — chi phí/doanh thu đã
-            ghi nhận KQKD, sẽ chốt tiền khi duyệt &amp; thu/chi
+            <b className="tabular-nums">{pendingCount}</b> phiếu{" "}
+            {pendingVoucherLabel({ income: pendingIncome, expense: pendingExpense })}
+            {" "}(thu {fmt(pendingIncome)} · chi {fmt(pendingExpense)}) —{" "}
+            {accrualMode ? "số chốt lợi nhuận chưa tính" : "tiền chưa qua sổ quỹ"}
           </span>
         </div>
       )}
@@ -389,7 +390,7 @@ export function ProfitVerificationBar(props: ProfitVerificationBarProps) {
           </QueryRegion>
           {v?.fa && !faOk && (
             <div className="text-red-600">
-              Lệch theo toà (trang − engine, phần đã duyệt):{" "}
+              Lệch theo toà (trang − engine, phần đã tính lợi nhuận):{" "}
               {buildingDiffs === null
                 ? "trang chưa cung cấp số theo toà nên chưa chỉ được toà lệch"
                 : buildingDiffs.length === 0
@@ -408,7 +409,7 @@ export function ProfitVerificationBar(props: ProfitVerificationBarProps) {
             </div>
           )}
           <div className="text-[12px]">
-            Khớp engine chỉ chứng minh trang bằng engine trên CÙNG tập phiếu đã duyệt;
+            Khớp engine chỉ chứng minh trang bằng engine trên CÙNG tập phiếu đã tính lợi nhuận;
             không chứng minh đã nhập đủ phiếu (thiếu phiếu thì cả hai cùng thiếu).
           </div>
           <div className="text-[12px]">

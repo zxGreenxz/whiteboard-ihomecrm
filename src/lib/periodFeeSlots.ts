@@ -15,6 +15,13 @@
 //     trong khe giữa lúc RPC trả về và lúc reader refetch xong (khe 460ms).
 // =============================================================================
 
+/**
+ * Nhắc trước khi đóng: thiếu ảnh hoặc sổ thì phiếu vẫn lập được nhưng nằm ở Chưa chi. Đủ cả hai thì không nhắc gì.
+ * Chỉ là lời nhắc, không chặn nút đóng.
+ */
+export const nhacChuaChi = (coAnh: boolean, coSo: boolean): string | null =>
+  (coAnh && coSo ? null : `Chưa có ${[!coAnh && 'ảnh', !coSo && 'sổ quỹ'].filter(Boolean).join(' và ')}: phiếu sẽ ở Chưa chi.`);
+
 /** Ô vừa gửi RPC xong nhưng reader chưa kịp thấy phiếu (khe refetch). */
 export interface JustPaidMark {
   amount: number;

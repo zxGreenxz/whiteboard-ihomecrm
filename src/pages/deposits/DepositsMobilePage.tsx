@@ -9,7 +9,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { usePersistedState } from "@/hooks/usePersistedState";
 import { useMyPermissions } from "@/hooks/useMyPermissions";
 import { canUse } from "@/lib/permissionPages";
-import { useApproveVoucher } from "@/hooks/income-expenses/statusMutations";
+import { useHopPhieu } from "@/components/thu-chi/useHopPhieu";
 import {
   useHeldDeposits,
   useHeldDepositSummary,
@@ -125,7 +125,7 @@ export default function DepositsMobilePage() {
   const { data: perms } = useMyPermissions();
   const canCreate = canUse(perms, "deposits", "create");
   const canConvert = canUse(perms, "deposits", "convert");
-  const canApprove = canUse(perms, "deposits", "edit");
+  const canReceive = canUse(perms, "deposits", "edit");
 
   const [view, setView] = usePersistedState<MobileView>("flt:deposits:mview", "work");
   const [ledgerFilter, setLedgerFilter] = usePersistedState<LedgerFilter>(
@@ -139,7 +139,8 @@ export default function DepositsMobilePage() {
   const [deadlineTarget, setDeadlineTarget] = useState<HoldDeadlineTarget | null>(null);
   const [settlementVoucherId, setSettlementVoucherId] = useState<string | null>(null);
 
-  const approveVoucher = useApproveVoucher();
+  // Phiếu thu cọc đang Chờ thu: đúng hộp của trang Thu chi (chọn sổ, bấm Thu là tiền vào sổ).
+  const { chi: moHopThu, hop: hopThu } = useHopPhieu();
   const heldDepositsQuery = useHeldDeposits();
   const { data: held = [], isLoading: heldLoading } = heldDepositsQuery;
   const reservationDepositsQuery = useReservationDeposits();
@@ -232,15 +233,10 @@ export default function DepositsMobilePage() {
     closeSheet();
   };
 
-  const handleApprove = (task: DepositTask) => {
-    if (!task.voucherId || task.approvalVersion === null) return;
-    // Kèm phiên bản đang xem: phiếu vừa bị sửa ⇒ máy chủ trả 40001, không duyệt nhầm.
-    approveVoucher.mutate({ id: task.voucherId, expectedApprovalVersion: task.approvalVersion }, {
-      onSettled: () => {
-        queryClient.invalidateQueries({ queryKey: ["reservation-deposits"] });
-        closeSheet();
-      },
-    });
+  const handleReceive = (task: DepositTask) => {
+    if (!task.voucherId) return;
+    moHopThu({ id: task.voucherId });
+    closeSheet();
   };
 
   const loading = heldLoading || resvLoading;
@@ -284,7 +280,7 @@ export default function DepositsMobilePage() {
             <RoomSaleLocksPanel enabled={view === 'work'} />
             <RoomReservationPanel enabled={view === 'work'} rows={reservations} balances={held}
               onContract={canConvert?(buildingId,roomId)=>{setPrefill({buildingId,roomId});setContractOpen(true);}:undefined}
-              onApprove={canApprove?v=>approveVoucher.mutate({id:v.id,expectedApprovalVersion:v.approval_version}):undefined}/>
+              onReceive={canReceive?v=>moHopThu({id:v.id}):undefined}/>
             {/* Màn tiền: dải KPI cộng từ nhiều nguồn nên vẫn chờ đủ nguồn (thiếu một nguồn
                 không được thành số 0); lúc chờ là khối xám dạng thẻ (chủ chốt 02/10/2026). */}
             <QueryRegion label="cọc và kỳ hạn xử lý" queries={[heldDepositsQuery, reservationDepositsQuery, heldDepositSummaryQuery, refundForfeitSummaryQuery, reservationDepositSettlementSummaryQuery, reservationHoldDeadlinesQuery]} skeleton="list" rows={5}>
@@ -581,14 +577,9 @@ export default function DepositsMobilePage() {
                       Mở hợp đồng
                     </Link>
                   )}
-                  {openTask.kind === "PENDING_APPROVAL" && canApprove && openTask.voucherId && (
-                    <button
-                      type="button"
-                      className="primary"
-                      disabled={approveVoucher.isPending}
-                      onClick={() => handleApprove(openTask)}
-                    >
-                      {approveVoucher.isPending ? "Đang duyệt…" : "Duyệt"}
+                  {openTask.kind === "PENDING_APPROVAL" && canReceive && openTask.voucherId && (
+                    <button type="button" className="primary" onClick={() => handleReceive(openTask)}>
+                      Thu tiền
                     </button>
                   )}
                   {(openTask.kind === "HOLD_READY" || openTask.kind === "HOLD_OVERDUE") &&
@@ -613,6 +604,7 @@ export default function DepositsMobilePage() {
       </div>
 
       <CreateDepositDialog open={createOpen} onOpenChange={setCreateOpen} />
+      {hopThu}
       <ReservationSettlementDialog voucherId={settlementVoucherId} open={!!settlementVoucherId} onOpenChange={(next) => !next && setSettlementVoucherId(null)} />
       <HoldDeadlineDialog
         target={deadlineTarget && canUse(perms, "deposits", "edit", deadlineTarget.buildingId) ? deadlineTarget : null}

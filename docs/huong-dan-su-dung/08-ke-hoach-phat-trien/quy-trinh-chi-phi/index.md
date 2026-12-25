@@ -18,6 +18,8 @@ status: published
 
 ::: danger PROPOSAL — KHÔNG PHẢI RUNTIME
 Flow, trạng thái và mô hình quyền dưới đây là đề xuất thiết kế, không xác nhận hệ thống production đang vận hành như mô tả. Các route trong metadata chỉ là bề mặt runtime liên quan để đối chiếu: `/income-expense`, `/finance/cashbooks` và `/reports/finance/profit-distribution`.
+
+**Từ 25/12/2026 luật thu chi đã đổi:** phiếu chi không còn bước Duyệt, chỉ còn **Chưa chi** và **Đã chi**. Cách làm đang dùng nằm ở trang [Thu chi](/03-quan-ly-van-hanh/thu-chi/).
 :::
 
 <div class="plan-hero">

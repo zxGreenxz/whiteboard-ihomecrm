@@ -272,8 +272,8 @@ describe("canReviseVoucher", () => {
 describe("voucherEditAction — cây bút trên mặt Thu chi", () => {
   const viewer = { isAdmin: false, isCompanyOwner: false };
   const cho = { approval_status: "UNAPPROVED", posting_status: "UNPOSTED", system_source: null };
-  it("phiếu chờ duyệt sửa được ⇒ hiện 'Sửa phiếu chờ duyệt'", () => {
-    expect(voucherEditAction(cho, viewer)).toEqual({ show: true, title: "Sửa phiếu chờ duyệt" });
+  it("phiếu chưa vào sổ sửa được ⇒ hiện 'Sửa phiếu', không nói «chờ duyệt»", () => {
+    expect(voucherEditAction(cho, viewer)).toEqual({ show: true, title: "Sửa phiếu" });
   });
   it("phiếu đã duyệt ⇒ ẩn, kể cả super admin (bỏ 'Sửa phiếu (Super Admin)')", () => {
     expect(voucherEditAction({ ...cho, approval_status: "APPROVED" }, { isAdmin: true, isCompanyOwner: true }).show).toBe(false);

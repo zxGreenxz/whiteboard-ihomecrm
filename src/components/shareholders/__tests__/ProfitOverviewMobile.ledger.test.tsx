@@ -75,7 +75,7 @@ const ROWS = [
   { ...base, shareholder_id: 's2', name: 'Bình', allocated: 100_000, payouts_approved: 300_000, payouts_pending: 0, balance: -200_000, status: 'ADVANCE', open_advance: 200_000, needs_review_count: 1 },
 ];
 
-// Vị thế (R1): lợi nhuận chưa chi − tạm ứng đang có − tạm ứng chờ duyệt = số dư ròng.
+// Vị thế (R1): lợi nhuận chưa chi − tạm ứng đang có − tạm ứng chưa chi = số dư ròng.
 const position = (over: Record<string, unknown>) => ({
   is_active: true, is_deleted: false, has_login: true, has_advance_right: false, settlement_cash_pending: 0,
   settled: { recognized: 0, offset: 0, cash: 0 }, last_settled_through_month: null, marker_month: null,
@@ -115,9 +115,9 @@ describe('Tổng quan chủ — điện thoại', () => {
     const an = cardOf('s1');
     expect(within(an).queryByText('Còn phải trả')).toBeNull();
     expect(screen.getByTestId('ledger-position-s1').textContent).toBe('900kchưa chi300ktạm ứng');
-    expect(within(an).getByText('tạm ứng chờ duyệt 100k')).toBeTruthy();
-    expect(within(an).getByText('đang chờ chi 250k')).toBeTruthy();
-    expect(an.textContent).toMatch(/Chia sau mốc 1tr · Đã chi 300k · Chờ duyệt 100k · Qua lương 100k/);
+    expect(within(an).getByText('tạm ứng chưa chi 100k')).toBeTruthy();
+    expect(within(an).getByText('phiếu chưa chi 250k')).toBeTruthy();
+    expect(an.textContent).toMatch(/Chia sau mốc 1tr · Đã chi 300k · Chưa chi 100k · Qua lương 100k/);
     const binh = cardOf('s2');
     expect(within(binh).queryByText('Đang tạm ứng')).toBeNull();
     expect(within(binh).getByText('cần xem lại (1)')).toBeTruthy();
@@ -130,8 +130,8 @@ describe('Tổng quan chủ — điện thoại', () => {
   it('số đầu trang: lợi nhuận chưa chi và tạm ứng đang có đọc vị thế; chưa đọc được thì không hiện 0', () => {
     m.route = 'CANONICAL';
     const view = renderMobile();
-    expect(screen.getByTestId('kpi-remaining').textContent).toMatch(/Lợi nhuận chưa chi700kđang chờ chi 250k/);
-    expect(screen.getByTestId('kpi-advance').textContent).toMatch(/Tạm ứng đang có300kchờ duyệt 100k/);
+    expect(screen.getByTestId('kpi-remaining').textContent).toMatch(/Lợi nhuận chưa chi700kphiếu chưa chi 250k/);
+    expect(screen.getByTestId('kpi-advance').textContent).toMatch(/Tạm ứng đang có300kchưa chi 100k/);
     view.unmount();
     m.positions = 'pending';
     const pending = renderMobile();
@@ -165,7 +165,7 @@ describe('Tổng quan chủ — điện thoại', () => {
     expect(chiOf('s2')!.disabled).toBe(true);
     fireEvent.click(chiOf('s1')!);
     expect(screen.getByTestId('dist-dialog').textContent).toBe('s1');
-    expect(screen.getByTestId('kpi-paid').textContent).toMatch(/Đã chi \(đã duyệt\)/);
+    expect(screen.getByTestId('kpi-paid').textContent).toMatch(/^Đã chi/);
     // Sổ tổng chạy: ô "được chia" đọc Σ allocated của E1 (1.000.000 + 100.000), cùng gốc hai ô kia.
     expect(screen.getByTestId('kpi-allocated').textContent).toMatch(/Được chia \(sau mốc\)/);
     expect(screen.getByTestId('kpi-allocated').textContent).toMatch(/1,1tr/);

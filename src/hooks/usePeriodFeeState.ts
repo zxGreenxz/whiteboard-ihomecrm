@@ -1,7 +1,7 @@
 import {validateInputDrafts} from '@/lib/inputDraftValidation';
 import {focusFirstError} from '@/lib/formErrors';
-import { feeFailureMessage } from "@/lib/feeFeedback";
-import { createdVoucherFeedback, voucherFailureMessage, voucherOutcomeUnknown } from '@/lib/voucherFeedback';
+import { cauDongPhi, feeFailureMessage } from "@/lib/feeFeedback";
+import { voucherFailureMessage, voucherOutcomeUnknown } from '@/lib/voucherFeedback';
 // =============================================================================
 // usePeriodFeeState V2 — state + hành động dùng chung (desktop panel + mobile sheet)
 // cho họ GRID của trang "Đóng tiền Tập trung theo Kỳ". 1 dòng / tòa.
@@ -9,13 +9,15 @@ import { createdVoucherFeedback, voucherFailureMessage, voucherOutcomeUnknown } 
 // V2 (10/07):
 //   - FIX leak: reset toàn bộ state khi đổi hạng mục/kỳ (trước đây tiền gõ ở
 //     Internet lây sang Rác, saveConfig ghi nhầm hạng mục).
-//   - Sổ mặc định tòa×hạng mục×user (profiles.ui_preferences key 'feeBooks').
+//   - Sổ chọn sẵn tòa×hạng mục×user (profiles.ui_preferences key 'feeBooks'), chỉ
+//     trong các sổ người đang bấm giữ. Có ảnh và sổ ⇒ Đã chi; thiếu ⇒ Chưa chi.
 //   - Đa kỳ = TỔNG cả khoảng (đã chốt): toast/hint không nhân n nữa.
 //   - Chống đóng trùng: pay lần 1 không force → RPC trả warning → expose
 //     dupConfirm để UI hiện hộp xác nhận → confirmPayDup() gọi lại force.
-//   - Sửa/hủy/thanh toán theo TỪNG PHIẾU (vouchers payload) — hết mất ảnh/ghi chú.
-//   - appendReceipt: camera nhanh đính ảnh vào phiếu ngay trên dòng.
-//   - Thanh toán phiếu NHÁP (recurring draft-mode): draftTarget + submitPayDraft.
+//   - Sửa theo TỪNG PHIẾU (vouchers payload) — hết mất ảnh/ghi chú.
+//   - Camera nhanh đính ảnh vào phiếu ngay trên dòng (cùng cửa với trang Thu chi).
+//   - Chi, Hoàn tác, Huỷ KHÔNG ở đây: mỗi bề mặt mở hộp chung của trang Thu chi
+//     (components/thu-chi: useHopPhieu, NutPhieu); hook này chỉ hỏi sẵn `nut`.
 //
 // V3 (30/07 — Slice −1 §−1.6): STATE NHẬP LIỆU RA KHO DÙNG CHUNG.
 //   /thanh-toan mount ĐỒNG THỜI PeriodFeePanel (cột trái) và PeriodFeeSheet
@@ -44,41 +46,36 @@ import { createdVoucherFeedback, voucherFailureMessage, voucherOutcomeUnknown } 
 //   KHÔNG hoist theo kiểu unmount một bề mặt theo breakpoint — làm vậy là làm
 //   đỏ chính spec ở trên. Cũng KHÔNG đụng `useReceiptPasteTarget` (arbitration
 //   cấp module đã đúng, có spec hồi quy riêng).
-//   Modal (edit/cancel/dup/draftpay) CỐ TÌNH giữ LOCAL từng bề mặt: mỗi bề mặt
-//   render bộ modal của mình, dùng chung state là mở hai hộp thoại xếp lớp.
+//   Modal (edit/dup) CỐ TÌNH giữ LOCAL từng bề mặt: mỗi bề mặt render bộ modal
+//   của mình, dùng chung state là mở hai hộp thoại xếp lớp.
 // =============================================================================
 
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { toast } from 'sonner';
 import { fmtFull } from '@/lib/collect';
-import { getSessionUser } from '@/lib/authSession';
 import { uploadReceiptToStorage, validateReceiptFile } from '@/lib/receiptUpload';
-import { useAccounts } from '@/hooks/useAccounts';
+import { soChonSan } from '@/lib/quickEntry/cashbook';
+import { useOrganization } from '@/contexts/OrganizationContext';
+import { useSoMinhGiu } from '@/hooks/thu-chi/useSoMinhGiu';
+import { useThuChiNut } from '@/hooks/thu-chi/useThuChiNut';
+import { useAnnotateIncomeExpense } from '@/hooks/income-expenses/annotateMutations';
 import { useUiPreferences, useSetUiPreference } from '@/hooks/useUiPreferences';
 import { useReceiptPasteTarget } from '@/hooks/useReceiptPasteTarget';
 import {
   usePayPeriodFee,
-  usePayDraftFeeVoucher,
-  useCancelPeriodFee,
   useUpdatePeriodFee,
   useUpsertFeeAccount,
-  useAppendFeeAttachment,
   type PeriodFeeStatus,
   type PeriodFeeVoucher,
   type FeeAccount,
 } from '@/hooks/usePeriodFees';
 import type { FeeCategory } from '@/lib/feeCategories';
-import type { CancelTarget } from '@/components/thu-tien/UtilityCancelModal';
 import {
   type FeeSlot,
   type JustPaidMark,
   addMonths,
   readSlot, writeSlot, subscribeSlot, retainSlot, releaseSlot, inflightPays,
 } from '@/lib/periodFeeSlots';
-
-const uncertainFeePays = new Set<string>();
-
-const fmtDate = (d?: string | null) => (d ? d.slice(0, 10).split('-').reverse().join('/') : '');
 
 // 31/08 (audit P3-03): kho slot + toán kỳ tách sang src/lib/periodFeeSlots.ts
 // để test được không cần React — re-export giữ nguyên đường import của
@@ -104,8 +101,10 @@ export interface FeeEditTarget {
   periodStart: string;
   periodEnd: string;
   multi: boolean;
+  /** Đã chi, hoặc phiếu lập từ trang Thu chi: ở đây chỉ thêm được ảnh và ghi chú. */
+  khoaTien: boolean;
+  daChi: boolean;
   bookName: string;
-  accountIsEmpty: boolean;
   itemCount: number;
   existingAttachments: string[];  // ảnh ĐANG có trên phiếu
   newAttachments: string[];       // ảnh vừa thêm trong modal (chưa lưu)
@@ -135,14 +134,6 @@ export interface DupConfirm {
   canForce: boolean;
 }
 
-/** Thanh toán phiếu NHÁP. */
-export interface DraftPayTarget {
-  voucher: PeriodFeeVoucher;
-  buildingId: string;
-  buildingName: string;
-  categoryLabel: string;
-}
-
 // ── KHO STATE DÙNG CHUNG (module-level) ─────────────────────────────────────
 // Khoá = `${hạng mục}|${kỳ}`. Cùng khuôn với `useReceiptPasteTarget`: hai
 // instance hook trên cùng một màn hình phải nói chuyện với nhau qua biến module,
@@ -168,16 +159,15 @@ export function usePeriodFeeState(
     canForce?: boolean;
   },
 ) {
-  const accountRead = useAccounts({ enabled: opts?.enabled });
-  const preferenceRead = useUiPreferences({ enabled: opts?.enabled });
-  const { data: accounts = [] } = accountRead;
+  const enabled = opts?.enabled ?? true;
+  const { selectedOrganizationId } = useOrganization();
+  const { so: myBooks, truyVan: bookReads } = useSoMinhGiu(selectedOrganizationId, enabled);
+  const preferenceRead = useUiPreferences({ enabled });
   const uiPrefs = preferenceRead.data;
   const setPref = useSetUiPreference();
   const payMut = usePayPeriodFee();
-  const payDraftMut = usePayDraftFeeVoucher();
-  const cancelMut = useCancelPeriodFee();
   const updateMut = useUpdatePeriodFee();
-  const appendMut = useAppendFeeAttachment();
+  const annotateMut = useAnnotateIncomeExpense();
   const upsertCfg = useUpsertFeeAccount();
 
   const key = category.serverKey;
@@ -203,62 +193,39 @@ export function usePeriodFeeState(
 
   // ── State CỦA RIÊNG BỀ MẶT (modal + spinner upload) ──
   const [uploadingKey, setUploadingKey] = useState<string | null>(null);
-  const [cancelTarget, setCancelTarget] = useState<CancelTarget | null>(null);
-  // Toà của phiếu đang chờ xác nhận huỷ. CancelTarget (dùng chung với Điện &
-  // Nước) chỉ mang TÊN toà, mà cờ `justPaid` khoá theo id ⇒ phải giữ id riêng,
-  // xem confirmCancel.
-  const [cancelBId, setCancelBId] = useState<string | null>(null);
   const [editTarget, setEditTarget] = useState<FeeEditTarget | null>(null);
   const [dupConfirm, setDupConfirm] = useState<DupConfirm | null>(null);
-  const [draftTarget, setDraftTarget] = useState<DraftPayTarget | null>(null);
 
   // Đổi hạng mục / kỳ → đóng modal đang treo. Input KHÔNG cần reset ở đây nữa:
   // đổi scope là đổi ô nhớ, và ô cũ bị xoá khi không còn bề mặt nào dùng.
   useEffect(() => {
-    setEditTarget(null); setCancelTarget(null); setCancelBId(null); setDupConfirm(null); setDraftTarget(null);
+    setEditTarget(null); setDupConfirm(null);
     attachKeyRef.current = null; attachModeRef.current = 'pay';
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [category.serverKey, period]);
 
-  const [uid, setUid] = useState<string | null>(null);
-  useEffect(() => { getSessionUser().then((u) => setUid(u?.id ?? null)); }, []);
-
   const fileRef = useRef<HTMLInputElement>(null);
   const attachKeyRef = useRef<string | null>(null);
   // 'pay' = đính cho ô sắp đóng; 'edit' = thêm vào modal Sửa; 'quick:<voucherId>' =
-  // camera nhanh trên dòng; 'draftpay' = ảnh CK trong modal Thanh toán nháp.
+  // camera nhanh trên dòng.
   const attachModeRef = useRef<string>('pay');
-  const [draftPayAttachments, setDraftPayAttachments] = useState<string[]>([]);
 
   const buildingName = (id: string) => buildings.find((b) => b.id === id)?.name ?? '';
 
-  const myBooks = useMemo(
-    () => accounts.filter((a) => !a.is_virtual && (!uid || a.user_id === uid)).map((a) => ({ id: a.id, name: a.name })),
-    [accounts, uid],
-  );
-  const thuBookId = useMemo(() => {
-    const thu = accounts
-      .filter((a) => !a.is_virtual && (!uid || a.user_id === uid) && a.name.trim().endsWith('Thu'))
-      .sort((a, b) => (b.is_default ? 1 : 0) - (a.is_default ? 1 : 0));
-    return thu[0]?.id ?? null;
-  }, [accounts, uid]);
-
-  // ── Sổ mặc định tòa×hạng mục×user (ui_preferences.feeBooks) ──
+  // ── Sổ chọn sẵn tòa×hạng mục×user (ui_preferences.feeBooks) ──
   const feeBooks = (uiPrefs?.feeBooks ?? {}) as Record<string, string>;
   const validBook = (id?: string | null) => (id && myBooks.some((b) => b.id === id) ? id : null);
+  const defaultBookId = soChonSan(myBooks);
   /**
-   * pref (tòa×hạng mục) → pref (hạng mục, last-used) → cấu hình toà
-   * (`building_fee_accounts.default_account_id` — server học first-write-wins)
-   * → heuristic sổ "…Thu" cuối cùng. Nấc cấu-hình-toà thêm 31/08 (audit P2-07):
-   * trước đó trang CHI tiền nhảy thẳng vào sổ tên "…Thu" và user không có sổ
-   * tên đó thì kẹt. validBook lọc theo sổ CỦA user nên default của toà thuộc
-   * user khác không bị mượn nhầm.
+   * pref (tòa×hạng mục) → pref (hạng mục, dùng gần nhất) → sổ cài sẵn của toà
+   * (`building_fee_accounts.default_account_id`) → `soChonSan`. Chỉ lấy sổ người
+   * đang bấm GIỮ: sổ của người khác thì có chọn cũng không chi được.
    */
   const defaultBookFor = (bId: string): string | null =>
     validBook(feeBooks[`${bId}:${key}`])
       ?? validBook(feeBooks[`cat:${key}`])
       ?? validBook(cfgOf(bId)?.defaultAccountId)
-      ?? thuBookId;
+      ?? defaultBookId;
   const rememberBook = (bId: string, accountId: string) => {
     const next = { ...feeBooks, [`${bId}:${key}`]: accountId, [`cat:${key}`]: accountId };
     setPref.mutate({ key: 'feeBooks', value: next });
@@ -273,6 +240,8 @@ export function usePeriodFeeState(
   const nOf = (bId: string) => (category.multiPeriod ? (periodN[bId] ?? 1) : 1);
   const paidOf = (bId: string) => statusOf(bId, key);
   const vouchersOf = (bId: string): PeriodFeeVoucher[] => paidOf(bId)?.vouchers ?? [];
+  /** Nút Chi / Hoàn tác / Huỷ của mọi phiếu trong hạng mục đang mở, hỏi máy chủ một lượt. */
+  const nut = useThuChiNut(enabled ? buildings.flatMap((b) => vouchersOf(b.id).map((v) => v.id)) : []);
 
   const setField = (bId: string, p: Partial<{ code: string; holder: string }>) =>
     patch((s) => ({ draft: { ...s.draft, [bId]: { code: codeOf(bId), holder: holderOf(bId), ...p } } }));
@@ -306,7 +275,7 @@ export function usePeriodFeeState(
       { onSuccess: () => toast.success(na ? `Đã đánh dấu KHÔNG áp dụng — ${buildingName(bId)}` : `Đã bật lại hạng mục — ${buildingName(bId)}`), onError:error=>toast.error(feeFailureMessage(error,"đổi áp dụng phí; trạng thái vẫn giữ theo lần lưu trước")) },
     );
 
-  // ── Đính ảnh (1 input file dùng chung 4 mode) ──
+  // ── Đính ảnh (1 input file dùng chung 3 mode) ──
   const onAttachClick = (bId: string) => {
     if (uploadingKey) return;
     attachKeyRef.current = bId; attachModeRef.current = 'pay';
@@ -322,18 +291,11 @@ export function usePeriodFeeState(
     attachKeyRef.current = bId; attachModeRef.current = `quick:${voucherId}`;
     fileRef.current?.click();
   };
-  const onDraftPayAttachClick = () => {
-    if (uploadingKey) return;
-    attachModeRef.current = 'draftpay';
-    fileRef.current?.click();
-  };
-
   /** Upload + gắn 1 ảnh theo chế độ — dùng chung cho chọn file lẫn Ctrl+V. */
   const runReceiptUpload = async (file: File, mode: string, bId: string | null) => {
     const err = validateReceiptFile(file);
     if (err) { toast.error(err); return; }
-    const busyKey = mode === 'edit' ? '__edit__' : mode === 'draftpay' ? '__draftpay__'
-      : mode.startsWith('quick:') ? `__quick__${bId}` : bId;
+    const busyKey = mode === 'edit' ? '__edit__' : mode.startsWith('quick:') ? `__quick__${bId}` : bId;
     if (!busyKey) return;
     setUploadingKey(busyKey);
     try {
@@ -341,14 +303,11 @@ export function usePeriodFeeState(
       if (mode === 'edit') {
         setEditTarget((t) => (t ? { ...t, newAttachments: [...t.newAttachments, url] } : t));
         toast.success('Đã thêm ảnh phiếu');
-      } else if (mode === 'draftpay') {
-        setDraftPayAttachments((a) => [...a, url]);
-        toast.success('Đã thêm ảnh chứng từ');
       } else if (mode.startsWith('quick:')) {
-        // Append server-side — không đè ảnh người khác vừa đính (RPC riêng).
-        const voucherId = mode.slice('quick:'.length);
-        await appendMut.mutateAsync({ voucherId, url });
-        toast.success('Đã đính ảnh vào phiếu');
+        // Cùng cửa thêm ảnh với trang Thu chi: máy chủ nối thêm nên không đè ảnh người khác vừa đính,
+        // phiếu đã chi vẫn thêm được. Cửa đó tự báo kết quả.
+        try { await annotateMut.mutateAsync({ voucherId: mode.slice('quick:'.length), addAttachments: [url] }); }
+        catch { /* useAnnotateIncomeExpense đã báo lỗi, không báo hai lần */ }
       } else {
         patch((s) => ({ attach: { ...s.attach, [bId!]: url } }));
         toast.success('Đã đính kèm ảnh phiếu');
@@ -383,14 +342,17 @@ export function usePeriodFeeState(
   // Ô "vừa tạo phiếu": RPC đã trả về nhưng reader (get_period_fee_status) chưa
   // refetch xong. Khe đó dài cỡ vài trăm ms — đúng khe đã sinh PC2606046/47 cách
   // nhau 460ms. Trong khe này ô phải hiện "đã tạo" và KHÔNG cho bấm nữa. Không
-  // dùng hẹn giờ: cờ tự tan ngay khi reader thấy phiếu (paid/draft > 0).
-  const justPaidOf = (bId: string): JustPaidMark | undefined => {
-    const mark = slot.justPaid[bId];
-    if (!mark) return undefined;
-    const st = statusOf(bId, key);
-    if (st && (st.paidAmount > 0 || st.draftAmount > 0)) return undefined;
-    return mark;
-  };
+  // dùng hẹn giờ: cờ tự tan ngay khi reader thấy phiếu.
+  const justPaidOf = (bId: string): JustPaidMark | undefined =>
+    vouchersOf(bId).length > 0 ? undefined : slot.justPaid[bId];
+  // Tan hẳn chứ không chỉ ẩn: huỷ phiếu đó xong thì ô phải đóng lại được ngay, còn
+  // cờ cũ là ô kẹt ở "đã tạo phiếu" cho tới khi đổi kỳ.
+  const daThayPhieu = Object.keys(slot.justPaid).filter((bId) => vouchersOf(bId).length > 0).join(',');
+  useEffect(() => {
+    if (!daThayPhieu) return;
+    const xong = new Set(daThayPhieu.split(','));
+    writeSlot(scope, (s) => ({ ...s, justPaid: Object.fromEntries(Object.entries(s.justPaid).filter(([bId]) => !xong.has(bId))) }));
+  }, [daThayPhieu, scope]);
 
   const doPay = async (bId: string, force: boolean) => {
     // Chốt đồng bộ: chặn cú bấm thứ hai (bề mặt kia, hoặc double-click) NGAY,
@@ -422,7 +384,7 @@ export function usePeriodFeeState(
         attachments: attach[bId] ? [attach[bId]] : undefined,
         force,
       });
-      if ('warning' in res && res.warning === 'duplicate') {
+      if ('warning' in res) {
         // Kỳ đã có phiếu. `p_force` là đặc quyền của chủ/superadmin — người khác
         // KHÔNG được mời bấm "Đóng thêm" (server cũng từ chối), chỉ được báo rõ.
         //
@@ -459,8 +421,8 @@ export function usePeriodFeeState(
         };
       });
       if (accountId) rememberBook(bId, accountId);
-      const feedback = createdVoucherFeedback(res);
-      toast[feedback.kind](`${feedback.message} ${fmtFull(amount)} — ${category.label} · ${buildingName(bId)}`);
+      const bao = cauDongPhi(res, `${category.label} · ${buildingName(bId)} · ${fmtFull(amount)}`);
+      toast[bao.kind](bao.message, { description: bao.description });
     } catch (ex) {
       toast.error(voucherFailureMessage(ex, "tạo phiếu phí định kỳ"));
     }
@@ -491,77 +453,6 @@ export function usePeriodFeeState(
     await doPay(bId, true);
   };
 
-  // ── Thanh toán phiếu NHÁP ──
-  const openPayDraft = (bId: string, voucher: PeriodFeeVoucher) => {
-    setDraftPayAttachments(voucher.attachments);
-    setDraftTarget({ voucher, buildingId: bId, buildingName: buildingName(bId), categoryLabel: category.label });
-  };
-  const submitPayDraft = async (accountId: string) => {
-    if (!draftTarget) return;
-    if (uncertainFeePays.has(`draft::${draftTarget.voucher.id}`)) { toast.error('Lần thanh toán trước chưa xác nhận kết quả. Mở phiếu để đối chiếu trước khi chi tiếp.'); return; }
-    try {
-      const res = await payDraftMut.mutateAsync({
-        voucherId: draftTarget.voucher.id,
-        accountId,
-        attachments: draftPayAttachments.length ? draftPayAttachments : null,
-      });
-      rememberBook(draftTarget.buildingId, accountId);
-      const feedback=createdVoucherFeedback(res); toast[feedback.kind](feedback.message.replace('Đã tạo','Đã cập nhật'));
-      if (res.posting_status !== 'POSTED') { uncertainFeePays.add(`draft::${draftTarget.voucher.id}`); return; }
-      setDraftTarget(null);
-      setDraftPayAttachments([]);
-    } catch (ex) { toast.error(feeFailureMessage(ex,"chi phiếu phí")); }
-  };
-
-  // ── Hủy phiếu (per-voucher) ──
-  const requestCancel = (bId: string, voucher?: PeriodFeeVoucher) => {
-    const vs = vouchersOf(bId);
-    const v = voucher ?? vs.find((x) => x.cancellable);
-    if (!v) return;
-    // Modal hiển thị "phiếu chi tiền {typeText}" → bỏ tiền tố "tiền " của label
-    // (tránh "tiền tiền nhà").
-    const label = category.label.toLowerCase().replace(/^tiền\s+/, '');
-    setCancelBId(bId);
-    setCancelTarget({
-      voucherId: v.id,
-      bld: buildingName(bId),
-      // Generator dedup theo (parent, ngày, deleted_at NULL) → hủy phiếu auto thì
-      // lần sinh sau CÓ THỂ tạo lại đúng phiếu này. Muốn dừng hẳn: sửa phiếu định kỳ gốc.
-      typeText: label + (v.isAuto ? ' (tự động lập — recurring có thể sinh LẠI, kể cả kỳ này; muốn dừng hẳn sửa phiếu định kỳ gốc)' : ''),
-      amount: v.amount,
-      dateText: fmtDate(v.date),
-      timeText: '',
-      by: v.creatorName ?? '',
-      book: v.accountName ?? '',
-    });
-  };
-  const confirmCancel = async () => {
-    if (!cancelTarget) return;
-    const bId = cancelBId;
-    try {
-      await cancelMut.mutateAsync(cancelTarget.voucherId);
-      // BỎ CỜ "vừa tạo phiếu" của ĐÚNG toà vừa huỷ. Không bỏ là ô kẹt vĩnh viễn:
-      // `justPaidOf` chỉ ẩn cờ khi reader thấy paid/draft > 0, mà cancel_period_fee
-      // đặt deleted_at nên reader trả về 0 lại ⇒ cờ cũ hiện lên, ô render "đã tạo
-      // phiếu — đang cập nhật danh sách" + badge ĐÃ TẠO, không còn nút đóng, và
-      // doPay từ chối "đừng bấm lại". Cờ chỉ chết khi ô nhớ dùng chung hết
-      // consumer (đổi kỳ / tải lại trang) — trong khi chính thông báo lỗi lại bảo
-      // "phiếu cũ sai thì HUỶ nó rồi đóng lại". useUtilityPayState.confirmCancel
-      // đã dọn cờ tương ứng của Điện & Nước; đây là chỗ đối xứng còn thiếu.
-      // Chỉ xoá cờ của toà này, KHÔNG xoá cả scope: toà khác đang trong khe
-      // refetch phải giữ chốt chống bấm hai lần.
-      if (bId) patch((s) => {
-        if (!s.justPaid[bId]) return {};
-        const next = { ...s.justPaid };
-        delete next[bId];
-        return { justPaid: next };
-      });
-      toast.success('Đã hủy phiếu chi');
-      setCancelTarget(null);
-      setCancelBId(null);
-    } catch (ex) { toast.error(feeFailureMessage(ex,"hủy phiếu phí")); }
-  };
-
   // ── Sửa phiếu (seed từ voucher CỤ THỂ) ──
   const openEdit = (bId: string, voucher?: PeriodFeeVoucher) => {
     const vs = vouchersOf(bId);
@@ -578,8 +469,9 @@ export function usePeriodFeeState(
       periodStart: (v.start ?? period + '-01').slice(0, 7),
       periodEnd: (v.end ?? v.start ?? period + '-01').slice(0, 7),
       multi: category.multiPeriod,
+      khoaTien: v.khoaTien,
+      daChi: v.trangThai !== 'CHUA_CHI',
       bookName: v.accountName ?? '',
-      accountIsEmpty: v.accountId == null,
       itemCount: v.itemCount,
       existingAttachments: v.attachments,
       newAttachments: [],
@@ -594,49 +486,53 @@ export function usePeriodFeeState(
     amount?: number;
     periodStart?: string;
     periodEnd?: string;
-    accountId?: string | null;
     notes?: string;
   }) => {
     if (!editTarget || blockedEdits.has(editTarget.voucherId)) return;
     setEditError(null);
     const t = editTarget;
-    const mergedAtts = t.newAttachments.length ? [...t.existingAttachments, ...t.newAttachments] : null;
-    const notesChanged = args.isAdmin && args.notes != null && args.notes !== t.notesOriginal;
+    const notes = args.isAdmin && args.notes != null && args.notes !== t.notesOriginal ? args.notes : null;
+    const suaPhieu = args.isAdmin && !t.khoaTien;
+    const suaTien = suaPhieu && t.itemCount <= 1;
     try {
-      await updateMut.mutateAsync({
-        voucherId: t.voucherId,
-        accountId: args.accountId ?? null,
-        attachments: mergedAtts,
-        amount: args.isAdmin && t.itemCount <= 1 ? args.amount ?? null : null,
-        periodStart: args.isAdmin && t.itemCount <= 1 ? args.periodStart ?? null : null,
-        periodEnd: args.isAdmin && t.itemCount <= 1 ? args.periodEnd ?? null : null,
-        notes: notesChanged ? args.notes! : null,
-        expectedUpdatedAt: t.updatedAt,
-      });
-      toast.success('Đã lưu thay đổi phiếu');
+      if (suaPhieu) {
+        await updateMut.mutateAsync({
+          voucherId: t.voucherId,
+          attachments: t.newAttachments.length ? [...t.existingAttachments, ...t.newAttachments] : null,
+          amount: suaTien ? args.amount ?? null : null,
+          periodStart: suaTien ? args.periodStart ?? null : null,
+          periodEnd: suaTien ? args.periodEnd ?? null : null,
+          notes,
+          expectedUpdatedAt: t.updatedAt,
+        });
+        toast.success('Đã lưu thay đổi phiếu');
+      } else {
+        // Phiếu khoá số tiền (hoặc người chỉ được thêm ảnh): cùng cửa thêm ảnh, ghi chú với trang Thu chi. Cửa đó tự báo kết quả.
+        await annotateMut.mutateAsync({ voucherId: t.voucherId, addAttachments: t.newAttachments, notes });
+      }
       setEditTarget(null);
-    } catch (ex) {const message=feeFailureMessage(ex,"sửa phiếu phí");setEditError(message);toast.error(message);if(voucherOutcomeUnknown(ex))setBlockedEdits(ids=>new Set([...ids,t.voucherId]));}
+    } catch (ex) {
+      const message = suaPhieu ? feeFailureMessage(ex, "sửa phiếu phí") : voucherFailureMessage(ex, "lưu chứng từ và ghi chú");
+      setEditError(message);
+      if (suaPhieu) toast.error(message);
+      if (voucherOutcomeUnknown(ex)) setBlockedEdits(ids => new Set([...ids, t.voucherId]));
+    }
   };
 
   return {
     amountErrors,editError,editBlocked:!!editTarget&&blockedEdits.has(editTarget.voucherId),
-    detailsLoading: accountRead.isLoading || preferenceRead.isLoading,
-    detailsError: accountRead.isError || preferenceRead.isError,
-    refetchDetails: () => Promise.all([accountRead.refetch(), preferenceRead.refetch()]),
-    myBooks, defaultBookFor, defaultBookId: thuBookId,
+    detailsLoading: bookReads.some((q) => q.isLoading) || preferenceRead.isLoading,
+    detailsError: bookReads.some((q) => q.isError) || preferenceRead.isError,
+    refetchDetails: () => Promise.all([...bookReads.map((q) => q.refetch()), preferenceRead.refetch()]),
+    myBooks, defaultBookFor, defaultBookId, nut,
     codeOf, holderOf, amountOf, defaultAmountOf, nOf, paidOf, vouchersOf, justPaidOf,
     setField, setAmount, setBook, setN, saveConfig, saveExpected, setNotApplicable,
     bookSel, attach, uploadingKey, payingKey, canForce,
-    fileRef, onFileChange, onAttachClick, onEditAttachClick, onQuickAttachClick, onDraftPayAttachClick,
+    fileRef, onFileChange, onAttachClick, onEditAttachClick, onQuickAttachClick,
     rowPasteProps,
     submitPay,
     dupConfirm, confirmPayDup, closeDupConfirm: () => setDupConfirm(null),
-    draftTarget, draftPayAttachments, openPayDraft, submitPayDraft,
-    closePayDraft: () => { setDraftTarget(null); setDraftPayAttachments([]); },
-    payingDraft: payDraftMut.isPending,
-    cancelTarget, requestCancel, confirmCancel, cancelling: cancelMut.isPending,
-    closeCancel: () => { setCancelTarget(null); setCancelBId(null); },
     editTarget, openEdit, submitEdit, closeEdit: () => setEditTarget(null),
-    saving: updateMut.isPending,
+    saving: updateMut.isPending || annotateMut.isPending,
   };
 }

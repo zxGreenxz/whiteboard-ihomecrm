@@ -49,7 +49,7 @@ export const VOUCHER_ERROR_RULES: readonly OperationErrorRule[] = [
   {code:'P0002',message:'Phiếu không tồn tại',description:'Không tìm thấy phiếu trong phạm vi bạn được xem. Tải lại danh sách để kiểm tra.'},
   {code:'22023',message:'Thiếu toà nhà',description:'Chọn toà nhà cho phiếu.',fieldErrors:{building_id:'Chọn toà nhà cho phiếu.'}},
   {code:'22023',message:'Ngày phiếu phải nằm trong khoảng 2000-01-01 đến 2100-12-31',description:'Ngày phiếu phải từ 01/01/2000 đến 31/12/2100.',fieldErrors:{voucher_date:'Ngày phiếu phải từ 01/01/2000 đến 31/12/2100.'}},
-  {message:/^Chỉ sửa được phiếu Chờ duyệt — phiếu này đang ở trạng thái /,description:'Phiếu không còn ở trạng thái Chờ duyệt. Giữ thông tin đang nhập và tải lại phiếu để kiểm tra.'},
+  {message:/^Chỉ sửa được phiếu Chờ duyệt — phiếu này đang ở trạng thái /,description:'Phiếu đã chi, đã thu hoặc đã huỷ nên không sửa được nữa. Giữ thông tin đang nhập và tải lại phiếu để kiểm tra.'},
   {message:/^Phiếu do hệ thống sinh \(.+\) — sửa ở luồng gốc$/,description:'Phiếu được tạo từ một nghiệp vụ khác. Mở nghiệp vụ gốc để thay đổi.'},
   {message:/^Thiếu phiếu hoặc phiên bản phiếu đang xem$|^idempotency_key phải dài /,description:'Thông tin phiếu chưa đầy đủ. Đóng hộp thoại và tải lại phiếu trước khi tiếp tục.'},
 ];

@@ -6,23 +6,26 @@
 // 758 dòng, audit P3-01; cần khảo cổ thì xem git history).
 //
 // 30/07/2026 (Slice −1) — ba trạng thái ô thay vì hai:
-//   đã đóng (phiếu đã duyệt) · ĐÃ TẠO CHỜ DUYỆT (§−1.1: `pay_utility_bill` sinh
-//   phiếu UNAPPROVED khi tiền ≥ ngưỡng org; trước đây reader lọc cứng APPROVED
-//   nên ô vẫn nói "chưa đóng" và mời bấm lại) · chưa đóng.
+//   đã đóng (phiếu Đã chi) · Chưa chi (§−1.1: đã có phiếu nhưng tiền chưa ra khỏi
+//   sổ; giấu đi thì ô vẫn nói "chưa đóng" và mời bấm lại) · chưa đóng.
+//   Chi, Hoàn tác, Huỷ phiếu: hộp chung của trang Thu chi (useHopPhieu).
 //   Dòng tổng hợp của toà CHƯA KHAI ĐỒNG HỒ không còn nút đóng tiền — đổi thành
 //   "Tạo công tơ" (§−1.5: bấm đóng ở dòng đó gửi meter id NULL, server tự tạo
 //   công tơ trong im lặng và ô không bao giờ hiện đã đóng).
 // =============================================================================
 
 import { useMemo, useState } from 'react';
-import { Zap, Droplet, Check, Camera, BarChart3, User, Plus, Trash2, X, Gauge } from 'lucide-react';
+import { Zap, Droplet, Check, Camera, BarChart3, User, Plus, Trash2, Gauge } from 'lucide-react';
 import { fmtFull, fmtBillingMonth } from '@/lib/collect';
 import { useUtilityChart, type UtilType } from '@/hooks/useUtilityBills';
 import { useUtilityPayState, type MeterRow } from '@/hooks/useUtilityPayState';
 import { AttachmentLightbox } from '@/components/ui/attachment-lightbox';
 import { UtilityChart } from './UtilityChart';
 import { UtilityBookMenu } from './UtilityBookMenu';
-import { UtilityCancelModal } from './UtilityCancelModal';
+import { MoPhieu } from '@/components/thu-chi/MoPhieu';
+import { useHopPhieu } from '@/components/thu-chi/useHopPhieu';
+import { nhacChuaChi } from '@/lib/periodFeeSlots';
+import { NutPhieuPhi } from './NutPhieuPhi';
 import { UtilityReceiptThumb } from './UtilityReceiptThumb';
 import { BookIcon } from './utilityIcons';
 import { LoadingState } from '@/components/loading/LoadingState';
@@ -43,6 +46,7 @@ const fmtDate = (d?: string | null) => (d ? d.slice(0, 10).split('-').reverse().
 
 export function UtilityEnContent({ billingMonth, buildings, canRecordPayment, loadingBuildings }: Props) {
   const S = useUtilityPayState(billingMonth, buildings);
+  const hop = useHopPhieu();
 
   const [tab, setTab] = useState<Tab>('pay');
   const [bldFilter, setBldFilter] = useState<string>('all');
@@ -83,8 +87,8 @@ export function UtilityEnContent({ billingMonth, buildings, canRecordPayment, lo
         if (nm.pendingAmount > 0) anyPending = true;
       }
       sum += bSum; pendingSum += bPending;
-      // Toà có phiếu chờ duyệt KHÔNG bị gọi là "chưa đóng" (tiền chưa ra két
-      // nhưng phiếu đã có) — nó có dòng riêng để chủ đi duyệt.
+      // Toà có phiếu Chưa chi KHÔNG bị gọi là "chưa đóng" (tiền chưa ra két
+      // nhưng phiếu đã có) — nó có dòng riêng để bấm Chi.
       if (allPaid) paidList.push(b.name);
       else {
         if (anyDue) dueList.push(b.name);
@@ -99,8 +103,8 @@ export function UtilityEnContent({ billingMonth, buildings, canRecordPayment, lo
   const fBuildings = bldFilter === 'all' ? buildings : buildings.filter((b) => b.id === bldFilter);
   const tblRows: { row: MeterRow; first: boolean }[] = [];
   for (const b of fBuildings) {
-    // "Chỉ tòa chưa đóng": ô đã có phiếu (duyệt HOẶC chờ duyệt) đều không còn là
-    // việc phải làm → ẩn cả hai, đừng để phiếu chờ duyệt nằm trong danh sách nhắc.
+    // "Chỉ tòa chưa đóng": ô đã có phiếu (Đã chi HOẶC Chưa chi) đều không còn là
+    // việc phải đóng → ẩn cả hai.
     const rows = S.metersOf(b.id).filter((r) => typeMatch(r.type)
       && !(onlyDue && (S.paidThisKy(r.accountId) || S.pendingThisKy(r.accountId))));
     rows.forEach((row, i) => tblRows.push({ row, first: i === 0 }));
@@ -113,7 +117,7 @@ export function UtilityEnContent({ billingMonth, buildings, canRecordPayment, lo
     : S.byDay
         .map((d) => {
           const rows = d.rows.filter((r) => r.building_id === reportBld);
-          // Tổng ngày CHỈ cộng phiếu đã duyệt — phiếu chờ duyệt tách riêng.
+          // Tổng ngày CHỈ cộng phiếu Đã chi — phiếu Chưa chi tách riêng.
           return rows.length ? {
             ...d, rows,
             sum: rows.filter((r) => !r.pending).reduce((s, r) => s + r.amount, 0),
@@ -149,7 +153,7 @@ export function UtilityEnContent({ billingMonth, buildings, canRecordPayment, lo
           </div>
           {stat.pendingList.length > 0 && (
             <div className="ud-stat-line">
-              <span className="ud-stat-lbl due">{stat.pendingList.length} tòa chờ duyệt · {fmtFull(stat.pendingSum)}</span>
+              <span className="ud-stat-lbl due">{stat.pendingList.length} tòa chưa chi · {fmtFull(stat.pendingSum)}</span>
               <div className="ud-stat-chips">
                 {stat.pendingList.map((n) => <span className="ud-chip due" key={n}>{n}</span>)}
               </div>
@@ -233,11 +237,13 @@ export function UtilityEnContent({ billingMonth, buildings, canRecordPayment, lo
                     {tblRows.map(({ row, first }) => {
                       const k = row.key; const t = row.type;
                       const paid = S.paidThisKy(row.accountId);
-                      const pending = paid ? undefined : S.pendingThisKy(row.accountId);
+                      const chuaChi = S.pendingThisKy(row.accountId);
+                      const pending = paid ? undefined : chuaChi;
                       // Vừa gửi RPC, reader chưa refetch — ô phải khoá lại ngay.
                       const justPaid = paid || pending ? undefined : S.justPaidThisKy(row.accountId);
                       const locked = !!paid || !!pending || justPaid != null;
                       const amount = S.amountOf(k);
+                      const nhac = amount > 0 ? nhacChuaChi(!!S.attach[k], !!(S.bookSel[k] ?? S.defaultBookId)) : null;
                       const paying = S.payingKey === k;
                       const Icon = t === 'electric' ? Zap : Droplet;
                       // Dòng synthetic không có đồng hồ để đính ảnh vào (ảnh sẽ
@@ -278,11 +284,15 @@ export function UtilityEnContent({ billingMonth, buildings, canRecordPayment, lo
                           </td>
                           <td className="num">
                             {paid ? (
-                              <div className="ud-paidamt"><span className="ud-paidamt-a">{fmtFull(paid.amount)}</span><span className="ud-paidamt-m">{fmtDate(paid.date)} · {paid.by}</span></div>
+                              <div className="ud-paidamt">
+                                <MoPhieu voucherId={paid.voucherId} className="ud-paidamt-a ptt-mophieu">{fmtFull(paid.amount)}</MoPhieu>
+                                <span className="ud-paidamt-m">{fmtDate(paid.date)} · {paid.by}</span>
+                                {chuaChi && <MoPhieu voucherId={chuaChi.voucherId} className="ud-paidamt-m ptt-mophieu">+{fmtFull(chuaChi.amount)} chưa chi</MoPhieu>}
+                              </div>
                             ) : pending ? (
                               <div className="ud-paidamt">
-                                <span className="ud-paidamt-a draft">{fmtFull(pending.amount)}</span>
-                                <span className="ud-paidamt-m">đã tạo, chờ duyệt · {fmtDate(pending.date)} · {pending.by}</span>
+                                <MoPhieu voucherId={pending.voucherId} className="ud-paidamt-a draft ptt-mophieu">{fmtFull(pending.amount)}</MoPhieu>
+                                <span className="ud-paidamt-m">đã lập phiếu {fmtDate(pending.date)} · {pending.by}</span>
                               </div>
                             ) : justPaid != null ? (
                               <div className="ud-paidamt">
@@ -292,7 +302,7 @@ export function UtilityEnContent({ billingMonth, buildings, canRecordPayment, lo
                             ) : row.isSynthetic ? (
                               <span className="ud-stat-none">chưa khai công tơ</span>
                             ) : (
-                              <><input name={`utility_amount_${k}`} aria-invalid={!!S.amountErrors?.[k]} aria-describedby={S.amountErrors?.[k]?`${`utility_amount_${k}`}-error`:undefined} style={{borderColor:S.amountErrors?.[k]?"hsl(var(--destructive))":undefined}} className="ud-amt" type="text" inputMode="numeric" placeholder="Số tiền" value={formatVN(amount)} onFocus={() => S.setActiveKey(k)} onChange={(e) => S.setAmount(k, parseVN(e.target.value))} /><span id={`${`utility_amount_${k}`}-error`} role={S.amountErrors?.[k]?"alert":undefined} className="text-xs text-destructive">{S.amountErrors?.[k]}</span></>
+                              <><input name={`utility_amount_${k}`} aria-invalid={!!S.amountErrors?.[k]} aria-describedby={S.amountErrors?.[k]?`${`utility_amount_${k}`}-error`:undefined} style={{borderColor:S.amountErrors?.[k]?"hsl(var(--destructive))":undefined}} className="ud-amt" type="text" inputMode="numeric" placeholder="Số tiền" value={formatVN(amount)} onFocus={() => S.setActiveKey(k)} onChange={(e) => S.setAmount(k, parseVN(e.target.value))} /><span id={`${`utility_amount_${k}`}-error`} role={S.amountErrors?.[k]?"alert":undefined} className="text-xs text-destructive">{S.amountErrors?.[k]}</span>{nhac && <span className="ptt-nhac">{nhac}</span>}</>
                             )}
                           </td>
                           <td className="act">
@@ -300,13 +310,13 @@ export function UtilityEnContent({ billingMonth, buildings, canRecordPayment, lo
                               <span className="ud-acts">
                                 <span className="ud-check"><Check /></span>
                                 <UtilityReceiptThumb attachments={paid.attachments} onView={S.viewReceipt} size="md" />
-                                <button type="button" className="ud-cancel" title="Hủy phiếu thanh toán" disabled={!canRecordPayment} onClick={() => S.requestCancel(row)}><X /></button>
+                                <NutPhieuPhi voucherId={paid.voucherId} trangThai="DA_CHI" hoi={S.nut} hop={hop} />
                               </span>
                             ) : pending ? (
                               <span className="ud-acts">
-                                <span className="ptt-badge-draft">CHỜ DUYỆT</span>
+                                <span className="ptt-badge-draft">Chưa chi</span>
                                 <UtilityReceiptThumb attachments={pending.attachments} onView={S.viewReceipt} size="md" />
-                                <button type="button" className="ud-cancel" title="Hủy phiếu chờ duyệt" disabled={!canRecordPayment} onClick={() => S.requestCancel(row)}><X /></button>
+                                <NutPhieuPhi voucherId={pending.voucherId} trangThai="CHUA_CHI" hoi={S.nut} hop={hop} />
                               </span>
                             ) : justPaid != null ? (
                               <span className="ud-acts"><span className="ptt-badge-draft">ĐÃ TẠO</span></span>
@@ -362,25 +372,26 @@ export function UtilityEnContent({ billingMonth, buildings, canRecordPayment, lo
                     <div className="ud-rday-head">
                       <span className="ud-rday-d">{fmtDate(d.date)}</span>
                       <span className="ud-rday-c">{d.rows.length} phiếu</span>
-                      <span className="ud-rday-lbl">Tổng chi trong ngày{d.pendingSum > 0 ? ` · chờ duyệt ${fmtFull(d.pendingSum)}` : ''}</span>
+                      <span className="ud-rday-lbl">Tổng chi trong ngày{d.pendingSum > 0 ? ` · chưa chi ${fmtFull(d.pendingSum)}` : ''}</span>
                       <span className="ud-rday-s">{fmtFull(d.sum)}</span>
                     </div>
                     <table className="ud-rtable">
-                      <thead><tr><th>Giờ</th><th>Khoản</th><th>Tòa</th><th>Mã NCC</th><th>Người đóng</th><th>Sổ quỹ ghi chi</th><th className="ctr">Chứng từ</th><th className="num">Số tiền</th></tr></thead>
+                      <thead><tr><th>Giờ</th><th>Khoản</th><th>Tòa</th><th>Mã NCC</th><th>Người đóng</th><th>Sổ quỹ ghi chi</th><th className="ctr">Chứng từ</th><th className="num">Số tiền</th><th className="act">Thao tác</th></tr></thead>
                       <tbody>
                         {d.rows.map((r) => (
-                          <tr key={r.voucher_id}>
+                          <tr key={`${r.voucher_id}:${r.type}`}>
                             <td className="ud-mono2">{r.time}</td>
                             <td>
                               <span className="ud-khoan"><span className={'ud-khoan-ic ' + r.type}>{r.type === 'electric' ? <Zap /> : <Droplet />}</span>{r.type === 'electric' ? 'Điện' : 'Nước'}</span>
-                              {r.pending && <span className="ptt-badge-draft">CHỜ DUYỆT</span>}
+                              {r.pending && <span className="ptt-badge-draft">Chưa chi</span>}
                             </td>
                             <td className="ud-mono">{r.buildingName}</td>
                             <td className="ud-mono2">{r.code || '—'}</td>
                             <td><span className="ud-by"><span className="ud-by-ic"><User /></span>{r.by || '—'}</span></td>
                             <td><span className="ud-bookchip"><BookIcon size={14} />{r.book}</span></td>
                             <td className="ctr"><UtilityReceiptThumb attachments={r.attachments} onView={S.viewReceipt} size="md" /></td>
-                            <td className="num ud-mono">{fmtFull(r.amount)}</td>
+                            <td className="num ud-mono"><MoPhieu voucherId={r.voucher_id} className="ptt-mophieu">{fmtFull(r.amount)}</MoPhieu></td>
+                            <td className="act"><NutPhieuPhi voucherId={r.voucher_id} trangThai={r.pending ? 'CHUA_CHI' : 'DA_CHI'} hoi={S.nut} hop={hop} /></td>
                           </tr>
                         ))}
                       </tbody>
@@ -414,7 +425,7 @@ export function UtilityEnContent({ billingMonth, buildings, canRecordPayment, lo
         </>
       )}
 
-      <UtilityCancelModal target={S.cancelTarget} busy={S.cancelling} onClose={S.closeCancel} onConfirm={S.confirmCancel} />
+      {hop.hop}
       <AttachmentLightbox attachments={S.receiptView.attachments} index={S.receiptView.index} onIndexChange={S.setReceiptIndex} />
     </>
   );

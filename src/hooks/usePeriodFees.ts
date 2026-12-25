@@ -4,21 +4,22 @@ import {useOrganization} from '@/contexts/OrganizationContext';
 import {getSessionUser} from '@/lib/authSession';
 import {financialReadNumber,financialReadRows} from '@/lib/financialReadValidation';
 import { readCreatedVoucherReceipt, type CreatedVoucherReceipt } from '@/lib/createdVoucherReceipt';
-import { feeVoucherCancelledBefore } from '@/lib/feeFeedback';
 // =============================================================================
 // usePeriodFees — data layer cho "Đóng tiền Tập trung theo Kỳ" (V2 — 10/07).
 //
 // GRID (Tiền nhà/Internet/Quản Lý/Vệ sinh/Công An/Rác/Thang máy):
-//   • usePeriodFeeStatus  → RPC get_period_fee_status v2: paid/draft tách riêng,
-//     vouchers[] chi tiết TỪNG phiếu (sửa/hủy/thumbnail per-voucher), not_applicable.
+//   • usePeriodFeeStatus  → RPC get_period_fee_status v2: vouchers[] chi tiết TỪNG
+//     phiếu, not_applicable. Đã chi hay Chưa chi đọc theo từng phiếu (tiền đã ra
+//     khỏi sổ quỹ chưa), không theo cột tổng của RPC.
 //   • usePayPeriodFee     → RPC pay_period_fee v2 (+p_force chống đóng trùng;
-//     trả {warning:'duplicate'} → FE confirm rồi gọi lại force).
-//   • useCancelPeriodFee  → RPC cancel_period_fee v2 (hủy được cả phiếu auto).
-//   • useUpdatePeriodFee  → RPC update_period_fee (admin full / manager ảnh+sổ trống).
-//   • usePayDraftFeeVoucher → RPC pay_draft_fee_voucher (thanh toán phiếu NHÁP:
-//     sổ + ảnh + duyệt nguyên tử — flow recurring draft-mode).
+//     trả {warning:'duplicate'} → FE confirm rồi gọi lại force). Có ảnh và sổ mình
+//     giữ thì phiếu Đã chi luôn; thiếu một thứ thì phiếu nằm ở Chưa chi.
+//   • useUpdatePeriodFee  → RPC update_period_fee: sửa tiền, kỳ của phiếu Chưa chi.
 //   • useFeeAccounts / useUpsertFeeAccount → mã NCC + dự kiến + Không-áp-dụng.
 // MAINTENANCE: usePeriodMaintenance → gom batch.
+//
+// Chi và Huỷ một phiếu phí KHÔNG có hàm riêng ở đây: các màn dùng chung hộp Chi và
+// hộp Huỷ của trang Thu chi (components/thu-chi: useHopPhieu, NutPhieu).
 //
 // supabase.rpc gọi như METHOD + cast any (types.ts chưa regen) — y hệt useUtilityBills.
 // =============================================================================
@@ -26,6 +27,8 @@ import { feeVoucherCancelledBefore } from '@/lib/feeFeedback';
 import { useMemo } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { lamMoiThuChi } from '@/hooks/thu-chi/lamMoi';
+import { suyTrangThai, type TrangThaiPhieu } from '@/lib/thuChi/hopDong';
 
 // ── Types ──────────────────────────────────────────────────────────────────
 /** 1 phiếu trong ô (từ vouchers jsonb của status RPC). */
@@ -39,19 +42,20 @@ export interface PeriodFeeVoucher {
    */
   amount: number;
   /**
-   * TỔNG CẢ PHIẾU (`ie.total_amount`). Dùng cho mọi chỗ nói "số tiền phiếu" —
-   * nhất là hộp thoại thanh toán phiếu nháp (nó duyệt & ghi sổ CẢ phiếu) và ô
-   * sửa số tiền. Ca thật trên prod: PC2606019 tổng 6.384.000 = 5.758.000 (điện)
-   * + 626.000 (nước); nếu hộp thoại nhãn 5.758.000 thì nó đang mời người dùng
-   * duyệt 6.384.000 dưới một con số khác.
+   * TỔNG CẢ PHIẾU (`ie.total_amount`). Dùng cho mọi chỗ nói "số tiền phiếu" và
+   * ô sửa số tiền. Ca thật trên prod: PC2606019 tổng 6.384.000 = 5.758.000 (điện)
+   * + 626.000 (nước); chi là chi CẢ phiếu nên phải nói rõ con số này.
    */
   voucherTotal: number;
   status: 'APPROVED' | 'UNAPPROVED';
+  /** Chưa chi hay Đã chi. Phiếu cũ đã duyệt mà tiền chưa ra khỏi sổ vẫn là Chưa chi. */
+  trangThai: TrangThaiPhieu;
+  /** Không sửa được số tiền, kỳ từ đây: phiếu đã chi, hoặc phiếu lập ở trang Thu chi (sửa ở trang đó). */
+  khoaTien: boolean;
   date: string;                 // voucher_date 'YYYY-MM-DD'
   source: string | null;        // system_source
   isAuto: boolean;              // tên chứa "(tự động lập)"
   inBatch: boolean;
-  cancellable: boolean;
   accountId: string | null;
   accountName: string | null;
   attachments: string[];
@@ -73,12 +77,10 @@ export interface PeriodFeeVoucher {
 export interface PeriodFeeStatus {
   buildingId: string;
   categoryKey: string;
-  paidAmount: number;           // Σ phiếu APPROVED
+  paidAmount: number;           // Σ phiếu đã ra khỏi sổ quỹ
   /**
-   * Σ phiếu CHỜ DUYỆT (UNAPPROVED) — hiện ra UI là "đã tạo, chờ duyệt", KHÔNG
-   * phải "chưa đóng", và ô đó KHÔNG còn nút đóng tiền (§−1.1/§−1.2).
-   * `draftAmount > 0` là điều kiện DUY NHẤT mà UI dùng để khoá ô, nên nếu reader
-   * SQL đổi tên cột sang `pending_amount` thì mapping dưới nhận cả hai tên.
+   * Σ phiếu CHƯA CHI — đã lập nhưng tiền chưa ra khỏi sổ. KHÔNG phải "chưa đóng":
+   * ô đó không còn nút đóng tiền (§−1.1/§−1.2), chỉ còn nút Chi của chính phiếu.
    */
   draftAmount: number;
   coveredStart: string | null;
@@ -102,8 +104,6 @@ export interface FeeAccount {
   notApplicable: boolean;
 }
 
-export type MaintenanceState = 'PENDING_APPROVAL' | 'APPROVED_UNPOSTED' | 'POSTED';
-
 export interface MaintenanceRow {
   batchId: string | null;
   payerName: string | null;
@@ -116,27 +116,16 @@ export interface MaintenanceRow {
   hasReceipt: boolean;
   voucherDate: string | null;
   isStandalone: boolean;
-  /**
-   * Slice −1 A3a: reader nay trả CẢ phiếu UNAPPROVED (trước đây phiếu bảo trì
-   * vừa tạo là VÔ HÌNH ⇒ tab mời tạo lại). Ba trường dưới đây BẮT BUỘC phải
-   * được đọc: `ie_compat_insert_v2` cưỡng chế `approval_status='UNAPPROVED'` nên
-   * MỌI phiếu tổng tạo từ UI này đều ra đời ở trạng thái chờ duyệt — coi chúng
-   * như đã chi là đổi lỗi "ghi vô hình" thành lỗi "đếm tiền chưa duyệt như đã
-   * tiêu", đúng cái mà useUtilityBills đã cẩn thận tách ra (paidMap/pendingMap).
-   */
-  approvalStatus: string | null;
-  postingStatus: string | null;
-  state: MaintenanceState;
-  /** Tắt gọn của `state === 'PENDING_APPROVAL'`. */
+  /** Phiếu CHƯA CHI: tiền chưa ra khỏi sổ quỹ, không cộng vào tổng đã chi. */
   pending: boolean;
 }
 
 export interface MaintenanceGroup {
   batchId: string | null;
   payerName: string | null;
-  /** Σ dòng ĐÃ DUYỆT (tiền đã/đang thực chi). */
+  /** Σ dòng ĐÃ CHI. */
   total: number;
-  /** Σ dòng CHỜ DUYỆT — hiện riêng, KHÔNG cộng vào `total`. */
+  /** Σ dòng CHƯA CHI — hiện riêng, KHÔNG cộng vào `total`. */
   pendingTotal: number;
   lines: MaintenanceRow[];
   hasReceipt: boolean;
@@ -153,23 +142,11 @@ export interface MaintenanceGroup {
  */
 export type PayPeriodFeeResult =
   | { warning: 'duplicate'; existing_count: number; existing_amount: number; can_force?: boolean }
-  | CreatedVoucherReceipt;
-
-// ── Invalidate helper ──────────────────────────────────────────────────────
-const invalidateFees = (qc: ReturnType<typeof useQueryClient>) => {
-  qc.invalidateQueries({ queryKey: ['spend-engine', 'commitments'] });
-  qc.invalidateQueries({ queryKey: ['fee-config-matrix'] });
-  qc.invalidateQueries({ queryKey: ['period-fee-status'] });
-  qc.invalidateQueries({ queryKey: ['period-maintenance'] });
-  qc.invalidateQueries({ queryKey: ['fee-accounts'] });
-  qc.invalidateQueries({ queryKey: ['income-expenses'] });
-  qc.invalidateQueries({ queryKey: ['income-expense-batches'] });
-  qc.invalidateQueries({ queryKey: ['accounts-with-balance'] });
-  qc.invalidateQueries({ queryKey: ['utility-payments'] });
-};
+  | (CreatedVoucherReceipt & { status_note: string | null });
 
 const mapVoucher = (v: any): PeriodFeeVoucher => {
-  if(!v || !['UNAPPROVED','APPROVED'].includes(v.status)) throw new TypeError('Chưa đọc được trạng thái phiếu phí.');
+  if(!v || !['UNAPPROVED','APPROVED'].includes(v.status) || v.posting_status === undefined) throw new TypeError('Chưa đọc được trạng thái phiếu phí.');
+  const trangThai = suyTrangThai({ type: 'EXPENSE', approval_status: v.status, posting_status: v.posting_status });
   return ({
   id: v.id,
   amount: financialReadNumber(v.amount),
@@ -177,11 +154,12 @@ const mapVoucher = (v: any): PeriodFeeVoucher => {
   // (đúng với phiếu một hạng mục, tức toàn bộ dữ liệu hiện tại).
   voucherTotal: financialReadNumber(v.voucher_total ?? v.amount),
   status: v.status === 'UNAPPROVED' ? 'UNAPPROVED' : 'APPROVED',
+  trangThai,
+  khoaTien: trangThai !== 'CHUA_CHI' || !!v.flow_owned,
   date: (v.date ?? '').slice(0, 10),
   source: v.source ?? null,
   isAuto: !!v.is_auto,
   inBatch: !!v.in_batch,
-  cancellable: !!v.cancellable,
   accountId: v.account_id ?? null,
   accountName: v.account_name ?? null,
   attachments: (Array.isArray(v.attachments) ? v.attachments : [])
@@ -214,24 +192,27 @@ export const usePeriodFeeStatus = (
         p_category_keys: categoryKeys,
       });
       if (error) throw error;
-      return financialReadRows(data as any[]).map((r) => ({
-        buildingId: r.building_id,
-        categoryKey: r.category_key,
-        paidAmount: financialReadNumber(r.paid_amount),
-        // `pending_amount` = tên cột mới nếu reader SQL đổi cách gọi trạng thái
-        // chờ duyệt; `draft_amount` = tên đang chạy trên prod. Nhận cả hai để lần
-        // đổi tên bên SQL không làm ô quay về "chưa đóng" trong im lặng.
-        draftAmount: financialReadNumber(r.pending_amount ?? r.draft_amount),
-        coveredStart: r.covered_start ?? null,
-        coveredEnd: r.covered_end ?? null,
-        voucherIds: Array.isArray(r.voucher_ids) ? r.voucher_ids : [],
-        vouchers: (Array.isArray(r.vouchers) ? r.vouchers : []).map(mapVoucher),
-        hasReceipt: !!r.has_receipt,
-        accountName: r.account_name ?? null,
-        accountIsEmpty: !!r.account_is_empty,
-        expectedAmount: r.expected_amount == null ? null : financialReadNumber(r.expected_amount),
-        notApplicable: !!r.not_applicable,
-      }));
+      return financialReadRows(data as any[]).map((r) => {
+        // Tiền đã đóng cộng từ danh sách phiếu: thiếu danh sách là đọc hỏng, không phải chưa đóng.
+        if (!Array.isArray(r.vouchers)) throw new TypeError('Chưa đọc được phiếu phí của kỳ này.');
+        const vouchers: PeriodFeeVoucher[] = r.vouchers.map(mapVoucher);
+        const tong = (chuaChi: boolean) => vouchers.reduce((sum, v) => sum + ((v.trangThai === 'CHUA_CHI') === chuaChi ? v.amount : 0), 0);
+        return {
+          buildingId: r.building_id,
+          categoryKey: r.category_key,
+          paidAmount: tong(false),
+          draftAmount: tong(true),
+          coveredStart: r.covered_start ?? null,
+          coveredEnd: r.covered_end ?? null,
+          voucherIds: Array.isArray(r.voucher_ids) ? r.voucher_ids : [],
+          vouchers,
+          hasReceipt: !!r.has_receipt,
+          accountName: r.account_name ?? null,
+          accountIsEmpty: !!r.account_is_empty,
+          expectedAmount: r.expected_amount == null ? null : financialReadNumber(r.expected_amount),
+          notApplicable: !!r.not_applicable,
+        };
+      });
     },
   });
 
@@ -293,7 +274,8 @@ export const usePayPeriodFee = () => {
       const receipt=await readCreatedVoucherReceipt(data);
       progress.recordCompleted([receipt.id]);
       if(!receipt.approval_status||!receipt.posting_status)throw new TypeError("Chưa xác nhận trạng thái phiếu phí đã tạo");
-      return receipt;
+      const statusNote=(data as {status_note?:unknown}|null)?.status_note;
+      return {...receipt,status_note:typeof statusNote==='string'?statusNote:null};
       },undefined,{operation:'đóng phí kỳ',reconcile:async pending=>{
         // Lần trước đã nhận mã phiếu (chỉ hỏng ở bước đọc trạng thái): đã ghi.
         if(pending.completedIds.length)return {outcome:'already-written',message:'Phiếu phí của kỳ này đã được tạo ở lần gửi trước.',recordIds:pending.completedIds};
@@ -302,111 +284,19 @@ export const usePayPeriodFee = () => {
       }});
     },
     onSuccess: (data) => {
-      // Cảnh báo trùng = CHƯA ghi gì → không cần invalidate.
-      if (!(data as any)?.warning) invalidateFees(qc);
+      // Cảnh báo trùng = CHƯA ghi gì → không cần làm mới.
+      if (!('warning' in data)) lamMoiThuChi(qc);
     },
   });
 };
 
-// ── Thanh toán phiếu NHÁP (recurring draft-mode): sổ + ảnh + duyệt ──────────
-export const usePayDraftFeeVoucher = () => {
-  const qc = useQueryClient();
-  const {selectedOrganizationId}=useOrganization();
-  return useMutation({
-    meta: {handlesFeedback: true},
-    mutationFn: async (args: { voucherId: string; accountId: string; attachments?: string[] | null }) => {
-      const user=await getSessionUser();
-      // pay_draft_fee_voucher (production 24/11/2026) khoá dòng phiếu rồi đòi trạng thái nháp: gửi lại khi phiếu còn
-      // nháp không thể duyệt hai lần. Đối chiếu bằng cách đọc trạng thái phiếu (cách C).
-      let resend=false;
-      return runFinancialPending<CreatedVoucherReceipt>({namespace:'draft-fee-pay',userId:user?.id??'',organizationId:selectedOrganizationId??'',businessKey:args.voucherId},async progress=>{
-      const { data, error } = await supabase.rpc('pay_draft_fee_voucher', {
-        p_voucher_id: args.voucherId,
-        p_account_id: args.accountId,
-        p_attachments: args.attachments ?? null,
-      });
-      if (error) {
-        // Lệnh cũ chạy xong giữa lúc đối chiếu và lúc gửi lại: phiếu đã rời trạng thái nháp.
-        if (resend && /không ở trạng thái nháp \(hiện: APPROVED\)/i.test(String((error as {message?:unknown}).message ?? ''))) throw new FinancialAlreadyRecordedError('Phiếu nháp này đã được duyệt ở lần gửi trước hoặc bởi người khác. Mở phiếu để kiểm tra sổ quỹ và ảnh chứng từ trước khi làm tiếp.',[args.voucherId]);
-        throw error;
-      }
-      const receipt=await readCreatedVoucherReceipt(data);
-      progress.recordCompleted([receipt.id]);
-      if(!receipt.approval_status||!receipt.posting_status)throw new TypeError("Chưa xác nhận trạng thái phiếu phí đã tạo");
-      return receipt;
-      },undefined,{operation:'trả phiếu phí nháp',reconcile:async ()=>{
-        const {data,error}=await supabase.from('income_expenses').select('id,code,approval_status,posting_status,account_id,deleted_at').eq('id',args.voucherId).maybeSingle();
-        if(error)throw error;
-        if(!data)return null; // Không đọc được phiếu: chưa kết luận được.
-        const row=data as {id:string;code:string|null;approval_status:string|null;posting_status:string|null;account_id:string|null;deleted_at:string|null};
-        if(row.approval_status==='APPROVED'&&!row.deleted_at){
-          // Đã duyệt vào đúng sổ đang chọn: chính là lần trả trước. Sổ khác: đã duyệt ở lần trước hoặc bởi người khác.
-          if(row.account_id===args.accountId&&row.posting_status)return {result:{id:row.id,voucher_id:row.id,code:row.code??'',approval_status:row.approval_status,posting_status:row.posting_status}};
-          return {outcome:'already-written',message:`Phiếu ${row.code??row.id} đã được duyệt ở lần gửi trước hoặc bởi người khác. Mở phiếu để kiểm tra sổ quỹ trước khi làm tiếp.`,recordIds:[row.code??row.id]};
-        }
-        // Còn nháp (hoặc đã huỷ): gửi lại; máy chủ khoá dòng và xét trạng thái nên không duyệt hai lần.
-        resend=true;
-        return {outcome:'not-written',serverDedupesRequestKey:true};
-      }});
-    },
-    onSuccess: () => invalidateFees(qc),
-  });
-};
-
-// ── Hủy phiếu (v2: cả phiếu auto khớp hạng mục) ─────────────────────────────
-export const useCancelPeriodFee = () => {
-  const qc = useQueryClient();
-  const {selectedOrganizationId}=useOrganization();
-  return useMutation({
-    meta: {handlesFeedback: true},
-    mutationFn: async (voucherId: string) => {
-      const user=await getSessionUser();
-      // cancel_period_fee (production 24/11/2026) khoá dòng phiếu rồi xét deleted_at: chạy lại không huỷ hai lần, và
-      // "đã bị hủy trước đó" ở lần gửi lại nghĩa là việc đã xong (cách A).
-      let resend=false;
-      return runFinancialPending({namespace:'period-fee-cancel',userId:user?.id??'',organizationId:selectedOrganizationId??'',businessKey:voucherId},async progress=>{
-        const {data,error}=await supabase.rpc('cancel_period_fee',{p_voucher_id:voucherId});
-        if(error){if(resend&&feeVoucherCancelledBefore(error)){progress.recordCompleted([voucherId]);return;}throw error;}
-        if(!data || typeof data!=='object' || Array.isArray(data) || data.ok!==true || data.voucher_id!==voucherId) throw new TypeError('Chưa xác nhận được phiếu phí đã hủy.');
-        progress.recordCompleted([voucherId]);
-      },undefined,{operation:'huỷ phiếu phí kỳ',reconcile:async pending=>{
-        if(pending.completedIds.includes(voucherId))return {result:undefined};
-        resend=true;
-        return {outcome:'not-written',serverDedupesRequestKey:true};
-      }});
-    },
-    onSuccess: () => invalidateFees(qc),
-  });
-};
-
-// ── Đính NHANH 1 ảnh (append server-side — 2 người cùng đính không đè nhau) ──
-export const useAppendFeeAttachment = () => {
-  const qc = useQueryClient();
-  return useMutation({
-    meta: {handlesFeedback: true},
-    mutationFn: async (args: { voucherId: string; url: string }) => {
-      const { data,error } = await supabase.rpc('append_fee_attachment', {
-        p_voucher_id: args.voucherId,
-        p_url: args.url,
-      });
-      if (error) throw error;
-      if(!data || typeof data!=='object' || Array.isArray(data) || data.ok!==true || data.voucher_id!==args.voucherId)throw new TypeError('Chưa xác nhận được thay đổi phiếu phí đã lưu.');
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['period-fee-status'] });
-      qc.invalidateQueries({ queryKey: ['income-expenses'] });
-    },
-  });
-};
-
-// ── Sửa phiếu (2 tầng quyền) ────────────────────────────────────────────────
+// ── Sửa phiếu Chưa chi. Thêm ảnh, ghi chú vào phiếu đã chi: useAnnotateIncomeExpense ──
 export const useUpdatePeriodFee = () => {
   const qc = useQueryClient();
   return useMutation({
     meta: {handlesFeedback: true},
     mutationFn: async (args: {
       voucherId: string;
-      accountId?: string | null;
       attachments?: string[] | null;  // mảng ĐẦY ĐỦ (cũ + mới); null = giữ nguyên
       amount?: number | null;
       periodStart?: string | null;
@@ -420,7 +310,6 @@ export const useUpdatePeriodFee = () => {
     }) => {
       const { data,error } = await supabase.rpc('update_period_fee', {
         p_voucher_id: args.voucherId,
-        p_account_id: args.accountId ?? undefined,
         p_attachments: args.attachments ?? null,
         p_amount: args.amount ?? undefined,
         p_period_start: args.periodStart ?? undefined,
@@ -431,7 +320,7 @@ export const useUpdatePeriodFee = () => {
       if (error) throw error;
       if(!data || typeof data!=='object' || Array.isArray(data) || data.ok!==true || data.voucher_id!==args.voucherId)throw new TypeError('Chưa xác nhận được thay đổi phiếu phí đã lưu.');
     },
-    onSuccess: () => invalidateFees(qc),
+    onSuccess: () => lamMoiThuChi(qc),
   });
 };
 
@@ -552,13 +441,7 @@ export const usePeriodMaintenance = (
       });
       if (error) throw error;
       return financialReadRows<any>(data).map((r) => {
-        const state:MaintenanceState =
-          ['PENDING_APPROVAL','POSTED','APPROVED_UNPOSTED'].includes(r.state) ? r.state
-          : r.approval_status==='UNAPPROVED' ? 'PENDING_APPROVAL'
-          : r.approval_status==='APPROVED' && r.posting_status==='POSTED' ? 'POSTED'
-          : r.approval_status==='APPROVED' && ['UNPOSTED','PENDING'].includes(r.posting_status) ? 'APPROVED_UNPOSTED'
-          : undefined;
-        if(!state)throw new TypeError('Chưa đọc được trạng thái phiếu bảo trì.');
+        if(!['UNAPPROVED','APPROVED'].includes(r.approval_status) || r.posting_status === undefined)throw new TypeError('Chưa đọc được trạng thái phiếu bảo trì.');
         return {
           batchId: r.batch_id ?? null,
           payerName: r.payer_name ?? null,
@@ -571,10 +454,7 @@ export const usePeriodMaintenance = (
           hasReceipt: !!r.has_receipt,
           voucherDate: r.voucher_date ?? null,
           isStandalone: !!r.is_standalone,
-          approvalStatus: r.approval_status ?? null,
-          postingStatus: r.posting_status ?? null,
-          state,
-          pending: state === 'PENDING_APPROVAL',
+          pending: suyTrangThai({ type: 'EXPENSE', approval_status: r.approval_status, posting_status: r.posting_status }) === 'CHUA_CHI',
         };
       });
     },
@@ -589,8 +469,8 @@ export const usePeriodMaintenance = (
         let g = bmap.get(r.batchId);
         if (!g) { g = { batchId: r.batchId, payerName: r.payerName, total: 0, pendingTotal: 0, lines: [], hasReceipt: false }; bmap.set(r.batchId, g); }
         g.lines.push(r);
-        // Phiếu CHỜ DUYỆT không phải tiền đã chi — cộng riêng (cùng nguyên tắc
-        // DayGroup.sum vs pendingSum của useUtilityBills).
+        // Phiếu CHƯA CHI cộng riêng (cùng nguyên tắc DayGroup.sum vs pendingSum
+        // của useUtilityBills).
         if (r.pending) g.pendingTotal += r.amount; else g.total += r.amount;
         g.hasReceipt = g.hasReceipt || r.hasReceipt;
       } else {

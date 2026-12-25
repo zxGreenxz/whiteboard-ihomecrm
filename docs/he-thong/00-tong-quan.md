@@ -40,7 +40,7 @@ chứ không nối thẳng vào `DB`.
 | 12–14 | Lợi nhuận, báo cáo/thông báo, cài đặt | `/reports/**`, `/notifications`, `/settings/**` |
 | 15–18 | Sale/public, thanh lý, lương, Zalo | public room/invoice routes, `/finance/salary`, `/chat-zalo` |
 | 19 | SOP tiền và sổ quỹ | quy trình kiểm soát |
-| 20 | Approval tài chính | duyệt ở `/income-expense` (màn `/approvals` đã bỏ 25/11/2026, tự chuyển về Thu chi) |
+| 20 | Mức cảnh báo khoản chi, phần duyệt còn lại | `/income-expense` thẻ **Chưa chi** (màn `/approvals` đã bỏ 25/11/2026, tự chuyển về đây) |
 | 21 | Trợ lý Hermes | **Kết nối Hermes** · `/settings/hermes`; nhắn bot trên Zalo |
 | [22](22-network-center.md) | Trung tâm mạng — fleet router MikroTik/RouterOS nhiều toà | `/network-center` |
 | [24](24-platform-delivery.md) | Phát hành nền tảng — deploy, cron, môi trường | không có route |
@@ -53,7 +53,7 @@ chứ không nối thẳng vào `DB`.
 ## Trạng thái platform
 
 - Authorization organization-model đang production; 15/15 canonical writer flags ON.
-- Bộ máy yêu cầu duyệt phía máy chủ live (màn web Chờ duyệt đã bỏ 25/11/2026, duyệt ở Thu chi); phiếu đặc biệt/chi vượt ngưỡng đi qua maker-checker.
+- Thu chi theo **một đường** (25/12/2026, công tắc `thu_chi.mot_duong.v1`): phiếu chi chỉ còn Chưa chi / Đã chi, người giữ sổ bấm Chi một lần kèm ảnh, vượt mức chỉ cảnh báo. Riêng tiền chia lợi nhuận còn đòi quyền chủ. Xem [08](08-thu-chi-so-quy.md) §4.2 và [20](20-phe-duyet-tai-chinh.md). Bộ máy yêu cầu duyệt phía máy chủ vẫn chạy ngầm, không có màn web riêng.
 - Hub báo cáo tài chính hiện có 7 báo cáo. Các route debt cũ chuyển về `/thu-tien`.
 - Profit Close V2 chốt lợi nhuận server-side bằng preview/source hash/revision; snapshot cũ được đánh dấu stale thay vì âm thầm ghi đè.
 - Hermes thực hiện thao tác theo quyền CRM của người dùng và phạm vi kết nối. Xem [hợp đồng của connector](../../infra/hermes-broker/CONNECTOR.md).

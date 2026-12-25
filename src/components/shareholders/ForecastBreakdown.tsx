@@ -10,11 +10,11 @@ import { formatISODateVN } from "@/lib/vnDate";
 type Bucket = ForecastEntry["bucket"];
 const sections: Record<"income" | "expense", { key: Bucket; label: string }[]> = {
   income: [
-    { key: "booked_income", label: "Đã ghi nhận" }, { key: "pending_income", label: "Phiếu chờ duyệt" },
+    { key: "booked_income", label: "Đã ghi nhận" }, { key: "pending_income", label: "Phiếu chờ thu" },
     { key: "unpaid", label: "Hóa đơn còn phải thu" }, { key: "unbilled", label: "Tiền thuê chưa lập hóa đơn" },
   ],
   expense: [
-    { key: "booked_cost", label: "Đã ghi nhận" }, { key: "pending_cost", label: "Phiếu chờ duyệt" },
+    { key: "booked_cost", label: "Đã ghi nhận" }, { key: "pending_cost", label: "Phiếu chưa chi" },
     { key: "fixed_cost", label: "Chi phí cố định dự kiến bổ sung" }, { key: "utility_cost", label: "Điện, nước dự kiến bổ sung" },
   ],
 };

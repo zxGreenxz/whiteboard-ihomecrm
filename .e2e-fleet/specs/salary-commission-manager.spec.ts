@@ -19,13 +19,12 @@ import {
 // đó màn lương báo "Máy chủ chưa có chức năng hoa hồng quản lý" và spec ĐỎ — cố ý.
 //
 // Đường thật của người dùng:
-//   1. Phiếu Thưởng nóng Sale (chờ duyệt) ở SỔ THẬT, người nhận = tên quản lý fixture
+//   1. Phiếu Thưởng nóng Sale (chưa chi) ở SỔ THẬT, người nhận = tên quản lý fixture
 //      ⇒ màn lương hiện "Chưa chi": có trong thu nhập, KHÔNG có trong tiền chuyển.
 //   2. Bấm khoản → "Chuyển sang trả qua lương" ⇒ chip "Trả qua lương", tiền chuyển
-//      tăng ĐÚNG số phiếu; phiếu nằm ở sổ ảo, NON_CASH / NOT_APPLICABLE, vẫn chờ duyệt.
-//   3. Hộp Duyệt (22/12/2026) hỏi trả qua lương hay chi từ sổ quỹ. Chọn chi từ sổ: phiếu đã
-//      duyệt CHƯA chi thì bảng lương không trừ như đã chi, và vẫn chuyển sang lương được.
-//      Chọn trả qua lương: chuyển phiếu rồi duyệt trong một lần bấm.
+//      tăng ĐÚNG số phiếu; phiếu nằm ở sổ ảo, NON_CASH / NOT_APPLICABLE, vẫn UNAPPROVED.
+//   3. Hộp Chi hỏi trả qua lương hay chi từ sổ quỹ. Chưa chọn thì báo tại chỗ, phiếu vẫn Chưa chi. Chọn trả qua
+//      lương: một lần bấm là phiếu sang sổ ảo, không có bước duyệt (25/12/2026).
 //
 // Phòng và khách riêng từng lượt trong DEMO của TEST. Cuối lượt hủy phiếu chờ,
 // quyết toán hợp đồng và giữ lịch sử chi trả có dấu nhận diện.
@@ -102,7 +101,7 @@ const addDays = (base: string, days: number) => {
 };
 const money = (s: string) => Number(s.replace(/[^\d-]/g, '')) || 0;
 const cashOf = async (page: Page) =>
-  money(await page.getByText('Tiền thực chuyển', { exact: true }).locator('xpath=following-sibling::span[1]').innerText());
+  money(await page.getByText('Còn phải trả', { exact: true }).locator('xpath=following-sibling::span[1]').innerText());
 
 async function openIncome(page: Page) {
   await page.goto('/finance/salary');
@@ -112,10 +111,10 @@ async function openIncome(page: Page) {
   const manager = page.getByRole('button').filter({ has: page.getByText(roleTitle, { exact: true }) });
   await expect(manager).toHaveCount(1);
   await manager.click();
-  await expect(page.getByText('Tiền thực chuyển', { exact: true })).toBeVisible();
+  await expect(page.getByText('Còn phải trả', { exact: true })).toBeVisible();
 }
 
-/** Phòng + hợp đồng + phiếu Thưởng nóng Sale chờ duyệt ở sổ thật, người nhận = biệt danh quản lý fixture. */
+/** Phòng + hợp đồng + phiếu Thưởng nóng Sale chưa chi ở sổ thật, người nhận = biệt danh quản lý fixture. */
 async function salePending(page: Page, onFixture: (ids: SalaryCommissionFixtureIds) => void) {
   const [auth] = await Promise.all([captureSupabaseAuth(page), page.goto('/income-expense')]);
   const fixture: SalaryCommissionFixtureIds = { actorId: auth.actorId, roomId: randomUUID(), customerId: randomUUID() };
@@ -164,15 +163,15 @@ const readVoucher = async (auth: SbAuth, id: string) => (await sbGet<{ account_i
   auth, `income_expenses?select=account_id,posting_mode,posting_status,approval_status&id=eq.${id}`))[0];
 const incomeLine = (page: Page, name: string) => page.getByRole('button', { name: new RegExp(name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) }).first();
 
-/** Mở hộp Duyệt của đúng phiếu ở Thu chi. */
-async function openApprove(page: Page, name: string) {
+/** Mở hộp Chi của đúng phiếu ở Thu chi. */
+async function openPay(page: Page, name: string) {
   await page.goto('/income-expense');
   await page.getByRole('tab', { name: 'Tất cả' }).click();
   await page.getByRole('textbox', { name: /Tìm mã phòng/ }).fill(name);
   const row = page.getByRole('row').filter({ hasText: name });
   await expect(row).toBeVisible({ timeout: 30_000 });
-  await row.getByRole('button', { name: 'Duyệt phiếu', exact: true }).click();
-  const dialog = page.getByRole('alertdialog', { name: 'Xác nhận duyệt phiếu' });
+  await row.getByRole('button', { name: 'Chi', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Chi phiếu' });
   await expect(dialog.getByRole('radio', { name: /Trả qua lương/ })).toBeVisible({ timeout: 30_000 });
   await expect(dialog.getByRole('radio', { name: /Chi từ sổ quỹ/ })).not.toBeChecked();
   await expect(dialog.getByRole('radio', { name: /Trả qua lương/ })).not.toBeChecked();
@@ -194,7 +193,7 @@ test('chủ công ty: phiếu HH của quản lý ở sổ thật → chuyển s
     await openIncome(page);
     const line = incomeLine(page, name);
     await expect(line, 'phiếu khớp tên người nhận phải hiện ở nhóm Hoa hồng').toBeVisible({ timeout: 30_000 });
-    await expect(line).toContainText('chưa chi — chưa chọn trả qua lương hay chi từ sổ');
+    await expect(line).toContainText('Chưa chi — chọn trả qua lương, hoặc Chi từ sổ quỹ');
     await expect(page.getByTestId('salary-unpaid-commission')).toBeVisible();
     await expect(page.getByText('Hoa hồng chi từ sổ thật (không chuyển lại)')).toHaveCount(0);
     const cash0 = await cashOf(page);
@@ -202,7 +201,7 @@ test('chủ công ty: phiếu HH của quản lý ở sổ thật → chuyển s
     // ── 2. Chuyển sang trả qua lương ────────────────────────────────────────
     await line.click();
     const drawer = page.getByRole('dialog', { name });
-    await expect(drawer.getByText('Chưa chi', { exact: true })).toBeVisible();
+    await expect(drawer.getByText('Chưa chi', { exact: true }).first()).toBeVisible();
     await drawer.getByRole('button', { name: /^Chuyển sang trả qua lương/ }).click();
     const assignDialog = page.getByRole('dialog', { name: 'Chuyển hoa hồng sang trả qua lương', exact: true });
     const assignButton = assignDialog.getByRole('button', { name: 'Chuyển sang lương', exact: true });
@@ -222,12 +221,12 @@ test('chủ công ty: phiếu HH của quản lý ở sổ thật → chuyển s
     await expect(page.getByText(/Đã gán quản lý/)).toBeVisible({ timeout: 30_000 });
     // Trước khi gán, dòng mô tả cũng có chữ "trả qua lương" — nên phải đo đúng câu của
     // trạng thái mới VÀ câu cũ đã biến mất.
-    await expect(line).toContainText('Chờ duyệt · tự duyệt khi chốt, trả qua lương', { timeout: 30_000 });
-    await expect(line).not.toContainText('chưa chi');
+    await expect(line).toContainText('Trả chung trong lương', { timeout: 30_000 });
+    await expect(line).not.toContainText('Chưa chi');
     await expect(page.getByTestId('salary-unpaid-commission')).toHaveCount(0);
     await expect.poll(() => cashOf(page), { timeout: 30_000 }).toBe(cash0 + AMOUNT);
 
-    // ── 3. Phía máy chủ: phiếu ở sổ ảo, không ghi sổ tiền, vẫn chờ duyệt ────
+    // ── 3. Phía máy chủ: phiếu ở sổ ảo, không ghi sổ tiền, vẫn UNAPPROVED ────
     const v1 = await readVoucher(auth, voucherId);
     expect(v1).toMatchObject({ posting_mode: 'NON_CASH', posting_status: 'NOT_APPLICABLE', approval_status: 'UNAPPROVED' });
     const [book] = await sbGet<{ name: string; is_virtual: boolean }[]>(auth, `accounts?select=name,is_virtual&id=eq.${v1.account_id}`);
@@ -243,74 +242,33 @@ test('chủ công ty: phiếu HH của quản lý ở sổ thật → chuyển s
   }
 });
 
-test('duyệt chọn chi từ sổ quỹ mà chưa chi: lương không trừ như đã chi, vẫn chuyển sang trả qua lương được', async ({ page }) => {
-  test.setTimeout(240_000);
-  const errs = trackConsoleErrors(page);
-  let fixture: SalaryCommissionFixtureIds | undefined;
-  try {
-    await login(page, 'chunha');
-    const { auth, marker, voucherId, name } = await salePending(page, ids => { fixture = ids; });
-    const before = await readVoucher(auth, voucherId);
-
-    // Chưa chọn cách trả ⇒ báo ngay tại câu hỏi, phiếu chưa duyệt.
-    const dialog = await openApprove(page, name);
-    await dialog.getByRole('button', { name: 'Chỉ duyệt', exact: true }).click();
-    await expect(dialog.getByRole('alert').filter({ hasText: 'Chọn trả qua lương hay chi từ sổ quỹ' })).toBeVisible();
-    expect(await readVoucher(auth, voucherId)).toMatchObject({ approval_status: 'UNAPPROVED' });
-
-    await dialog.getByRole('radio', { name: /Chi từ sổ quỹ/ }).check();
-    const [approved] = await Promise.all([isRpc(page, 'approve_income_expense_v2'),
-      dialog.getByRole('button', { name: 'Chỉ duyệt', exact: true }).click()]);
-    expect(approved.status(), await approved.text()).toBe(200);
-    expect(await readVoucher(auth, voucherId)).toEqual({
-      account_id: before.account_id, approval_status: 'APPROVED', posting_mode: 'CASHBOOK', posting_status: 'UNPOSTED' });
-
-    // Bảng lương: là thu nhập, chưa ai nhận tiền ⇒ không có dòng "đã chi", tiền chuyển chưa gồm.
-    await openIncome(page);
-    const line = incomeLine(page, name);
-    await expect(line).toContainText('Đã duyệt nhưng', { timeout: 30_000 });
-    await expect(page.getByTestId('salary-unpaid-commission')).toBeVisible();
-    await expect(page.getByText('Hoa hồng chi từ sổ thật (không chuyển lại)')).toHaveCount(0);
-    const cash0 = await cashOf(page);
-
-    await line.click();
-    await page.getByRole('dialog', { name }).getByRole('button', { name: /^Chuyển sang trả qua lương/ }).click();
-    const assignDialog = page.getByRole('dialog', { name: 'Chuyển hoa hồng sang trả qua lương', exact: true });
-    await assignDialog.getByRole('textbox', { name: /Lý do thay đổi hoa hồng/ }).fill('Đã duyệt nhưng trả qua lương ' + marker);
-    const [moved] = await Promise.all([isRpc(page, 'intervene_commission_v1'),
-      assignDialog.getByRole('button', { name: 'Chuyển sang lương', exact: true }).click()]);
-    expect(moved.status(), await moved.text()).toBe(200);
-    await expect(page.getByTestId('salary-unpaid-commission')).toHaveCount(0, { timeout: 30_000 });
-    await expect.poll(() => cashOf(page), { timeout: 30_000 }).toBe(cash0 + AMOUNT);
-    const after = await readVoucher(auth, voucherId);
-    expect(after).toMatchObject({ approval_status: 'APPROVED', posting_mode: 'NON_CASH', posting_status: 'NOT_APPLICABLE' });
-    expect(await sbGet(auth, `accounts?select=name,is_virtual&id=eq.${after.account_id}`)).toEqual([{ name: BOOK, is_virtual: true }]);
-    expect(errs, 'console errors: ' + errs.join(' | ')).toEqual([]);
-  } finally {
-    if (fixture) await cleanupDemoCommissionManagerFixture(fixture, staffId);
-  }
-});
-
-test('duyệt chọn trả qua lương: chuyển phiếu rồi duyệt trong một lần bấm', async ({ page }) => {
+test('hộp Chi: chưa chọn cách trả thì hỏi lại, chọn trả qua lương thì xong trong một lần bấm', async ({ page }) => {
   test.setTimeout(240_000);
   const errs = trackConsoleErrors(page);
   let fixture: SalaryCommissionFixtureIds | undefined;
   try {
     await login(page, 'chunha');
     const { auth, voucherId, name } = await salePending(page, ids => { fixture = ids; });
-    const dialog = await openApprove(page, name);
+    const dialog = await openPay(page, name);
+
+    // Chưa chọn cách trả ⇒ báo ngay tại câu hỏi, phiếu chưa đổi gì.
+    const before = await readVoucher(auth, voucherId);
+    await dialog.getByRole('button', { name: 'Chi', exact: true }).click();
+    await expect(dialog.getByRole('alert').filter({ hasText: 'Chọn trả qua lương hay chi từ sổ quỹ' })).toBeVisible();
+    expect(await readVoucher(auth, voucherId)).toEqual(before);
+
     await dialog.getByRole('radio', { name: /Trả qua lương/ }).check();
-    await expect(dialog.getByRole('button', { name: /Duyệt và Chi/ })).toHaveCount(0);
-    const [moved, approved] = await Promise.all([isRpc(page, 'intervene_commission_v1'), isRpc(page, 'approve_income_expense_v2'),
-      dialog.getByRole('button', { name: 'Duyệt, trả qua lương', exact: true }).click()]);
+    const [moved] = await Promise.all([isRpc(page, 'intervene_commission_v1'),
+      dialog.getByRole('button', { name: 'Trả qua lương', exact: true }).click()]);
     expect(moved.status(), await moved.text()).toBe(200);
     expect(moved.request().postDataJSON()).toMatchObject({ p_voucher_id: voucherId, p_stage: 'ASSIGN_MANAGER', p_payload: { manager_id: staffId } });
-    expect(approved.status(), await approved.text()).toBe(200);
     await expect(dialog).toHaveCount(0);
-    expect(await readVoucher(auth, voucherId)).toMatchObject({ approval_status: 'APPROVED', posting_mode: 'NON_CASH', posting_status: 'NOT_APPLICABLE' });
+    const after = await readVoucher(auth, voucherId);
+    expect(after).toMatchObject({ posting_mode: 'NON_CASH', posting_status: 'NOT_APPLICABLE' });
+    expect(await sbGet(auth, `accounts?select=name,is_virtual&id=eq.${after.account_id}`)).toEqual([{ name: BOOK, is_virtual: true }]);
 
     await openIncome(page);
-    await expect(incomeLine(page, name)).toContainText('trả qua lương', { timeout: 30_000 });
+    await expect(incomeLine(page, name)).toContainText('Trả chung trong lương', { timeout: 30_000 });
     await expect(page.getByTestId('salary-unpaid-commission')).toHaveCount(0);
     await expect(page.getByText('Hoa hồng chi từ sổ thật (không chuyển lại)')).toHaveCount(0);
     expect(errs, 'console errors: ' + errs.join(' | ')).toEqual([]);

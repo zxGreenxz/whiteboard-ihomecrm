@@ -88,9 +88,11 @@ beforeEach(()=>{
       vouchers.push({id,code:'PT-'+io.seq,type:'INCOME',approval_status:'APPROVED',deleted_at:null,user_id:'u1',created_at:new Date(clock).toISOString()});
       return {data:{id,code:'PT-'+io.seq,approval_status:'APPROVED',reservation_id:null,reservation:null},error:null};
     }
-    if(name==='ie_compat_cancel_v2'){
-      const ids=args.p_ids as string[];for(const v of vouchers)if(ids.includes(String(v.id)))v.approval_status='CANCELLED';
-      return {data:{cancelled:ids.length},error:null};
+    if(name==='thu_chi_huy_v1'){
+      const {voucherId}=args.input as {voucherId:string};const v=vouchers.find(row=>row.id===voucherId);
+      if(!v)return {data:null,error:{code:'P0002',message:'Không tìm thấy phiếu.'}};
+      const changed=v.approval_status!=='CANCELLED';v.approval_status='CANCELLED';
+      return {data:{voucherId,changed,pending:false,mode:'THUONG',effects:[],alsoCancelled:[]},error:null};
     }
     throw new Error('rpc lạ '+name);
   });
@@ -218,7 +220,7 @@ describe('phiếu tổng: mã đợt do trình duyệt sinh',()=>{
 it('đợt đã xoá nhưng huỷ lại phiếu con hỏng: báo mã phiếu con còn hiệu lực, không gửi lại',async()=>{
   io.rpc.mockImplementationOnce(async()=>({data:{id:'v-dau'},error:null}));
   (io.tables.income_expenses??=[]).push({id:'v-dau',code:'PC-dau',approval_status:'UNAPPROVED',deleted_at:null});
-  io.fail.ie_compat_insert_keyed_v1='reject';io.fail.ie_compat_cancel_v2='drop';
+  io.fail.ie_compat_insert_keyed_v1='reject';io.fail.thu_chi_huy_v1='drop';
   await expect(submit()).rejects.toBeInstanceOf(VoucherPartialError);
   expect(batches()).toHaveLength(0);expect(activeChildren()).toHaveLength(1);
   // Đợt 10a: phép đối chiếu có đọc theo mã yêu cầu (get_own_*), nên chỉ đếm lệnh GHI.

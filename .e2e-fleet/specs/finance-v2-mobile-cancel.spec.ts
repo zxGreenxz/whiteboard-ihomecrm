@@ -4,16 +4,12 @@ import { login, trackConsoleErrors } from './auth';
 /**
  * Finance V2 — HUỶ phiếu trên TRANG MOBILE (viewport 390×844, org DEMO).
  *
- * Bối cảnh vừa ship (working tree, chưa prod → chạy trên dev server localhost):
- *   - Dialog huỷ POSTED-AWARE: phiếu ĐÃ THU/CHI bấm Huỷ → cảnh báo "HOÀN TÁC
- *     tiền thật" + Textarea lý do + nút "Hoàn tác & Huỷ phiếu" (client tự reverse
- *     rồi cancel). Xem IncomeExpenseMobilePage.tsx (cancelTargetPosted).
- *   - Huỷ phiếu REVERSED: statusMutations.approvedShape đã nới phủ posting REVERSED
- *     → cancel_income_expense_v1 409 → fallback ie_compat_cancel_v2 → CANCELLED.
+ * Một hộp Huỷ cho mọi phiếu (25/12/2026): máy chủ kể những gì đổi theo, đòi lý do từ 8 ký tự. Phiếu
+ * đã chi thì cửa Huỷ trả tiền lại sổ và huỷ phiếu trong một lần bấm.
  *
- * 2 test (fleet CHUNHA — vừa có quyền duyệt vừa CUSTODIAN sổ "DEMO Quỹ tiền mặt"):
- *   1. Mobile huỷ phiếu ĐÃ CHI  → posted-aware → REVERSED + CANCELLED.
- *   2. Mobile huỷ phiếu REVERSED → dialog thường → CANCELLED.
+ * 2 test (fleet CHUNHA — CUSTODIAN sổ "DEMO Quỹ tiền mặt"):
+ *   1. Mobile huỷ phiếu ĐÃ CHI      → REVERSED + CANCELLED, tồn sổ về như cũ.
+ *   2. Mobile huỷ phiếu đã HOÀN TÁC → CANCELLED, tồn sổ không đổi thêm.
  *
  * Assert DB thật qua REST (sbGet), KHÔNG dựa UI list. Fixture tự dọn; xác nhận
  * balance sổ DEMO Quỹ tiền mặt về nguyên trạng (REST accounts_with_balance).
@@ -105,16 +101,7 @@ async function getCanaryCashbookId(a: SbAuth): Promise<string> {
   return book.id;
 }
 
-/**
- * Seed phiếu chi qua compat RPC.
- *
- * ⚠ ĐỢT B (01/08/2026): tên hàm này nay chỉ còn đúng với phiếu CHI. Theo quyết
- * định của chủ ("sau khi tạo thì đã tự duyệt và chi luôn"), phiếu THU đi đường
- * compat ra thẳng APPROVED và cầu a85b ghi sổ ngay trong cùng transaction.
- * Dùng `ensurePosted()` bên dưới thay vì gọi thẳng approve+post, nếu không sẽ
- * ăn 55000 "assert_committed_birth_boundary_v2 … has no birth provenance" —
- * đúng lỗi bài này từng đỏ.
- */
+/** Seed phiếu chi qua compat RPC, không có ảnh nên phiếu nằm ở Chưa chi (sổ có thể còn trống). */
 async function seedPendingVoucher(a: SbAuth, name: string, accountId: string) {
   const [b] = await sbGet(a, 'buildings?select=id,organization_id&name=eq.DEMO%20To%C3%A0%20A&limit=1');
   const acc = { id: accountId };
@@ -173,27 +160,6 @@ async function getVoucher(a: SbAuth, name: string) {
 }
 
 /**
- * Đưa phiếu vừa seed về trạng thái ĐÃ GHI SỔ, bất kể writer sinh ra nó ở trạng
- * thái nào. Phiếu THU nay tự duyệt + tự ghi sổ (Đợt B) nên hai bước cũ trở
- * thành thừa — và gọi thừa thì hỏng, vì approve_income_expense_v2 assert ranh
- * giới khai sinh trên một phiếu đã APPROVED sẵn.
- */
-async function ensurePosted(a: SbAuth, name: string, voucherId: string) {
-  const cur = await getVoucher(a, name);
-  if (cur.approval_status !== 'APPROVED') await approveVoucherRest(a, voucherId);
-  if (cur.posting_status !== 'POSTED') await postApprovedRest(a, name);
-}
-
-/** Duyệt-only V2 qua REST → APPROVED-UNPOSTED. */
-async function approveVoucherRest(a: SbAuth, voucherId: string) {
-  await sbRpc(a, 'approve_income_expense_v2', {
-    p_voucher: voucherId,
-    p_expected_approval_version: 1,
-    p_idempotency_key: `e2e-approve-${Date.now()}-${Math.random().toString(36).slice(2)}`,
-  });
-}
-
-/**
  * Upload chứng từ theo flow §6.3 qua REST: intent → upload storage → finalize.
  * Trả evidence_id (đã FINALIZED, dùng cho posting).
  */
@@ -219,36 +185,27 @@ async function uploadEvidenceRest(a: SbAuth, organizationId: string | null): Pro
   return intent.evidence_id;
 }
 
-/**
- * Thu/Chi phiếu ĐÃ DUYỆT vào sổ CUSTODIAN qua REST (post_approved_income_expense_v2)
- * — nhanh hơn bấm dialog UI cho phần SEED, evidence bắt buộc như flow thật.
- */
-async function postApprovedRest(a: SbAuth, name: string) {
+/** Chi phiếu vừa seed qua REST, đúng cửa Chi duy nhất của app (nhanh hơn bấm hộp Chi cho phần SEED). */
+async function chiRest(a: SbAuth, name: string, cashbookId: string) {
   const v = await getVoucher(a, name);
   const evidenceId = await uploadEvidenceRest(a, v.organization_id);
-  await sbRpc(a, 'post_approved_income_expense_v2', {
+  await sbRpc(a, 'thu_chi_chi_v1', {
     input: {
-      subjectKind: 'VOUCHER',
-      subjectId: v.id,
-      cashbookId: v.account_id,
+      voucherId: v.id,
+      cashbookId,
       postedOn: new Date().toISOString().slice(0, 10),
       evidenceIds: [evidenceId],
-      expectedExecutionRevision: 0,
-      expectedApprovalVersion: Number(v.approval_version ?? 1),
-      expectedPostingVersion: Number(v.posting_version ?? 1),
-      idempotencyKey: `e2e-post-${v.id}-${Date.now()}`,
+      expectedApprovalVersion: v.approval_version,
+      expectedPostingVersion: v.posting_version,
+      idempotencyKey: `e2e-chi-${v.id}-${Date.now()}`,
     },
   });
 }
 
-/** Hoàn tác phiếu ĐÃ GHI SỔ qua REST → posting_status=REVERSED. */
-async function reversePostedRest(a: SbAuth, voucherId: string, cashbookId: string) {
-  await sbRpc(a, 'reverse_posted_income_expense_v2', {
-    p_voucher: voucherId,
-    p_cashbook: cashbookId,
-    p_posted_on: new Date().toISOString().slice(0, 10),
-    p_reason: 'e2e reverse trước khi huỷ',
-    p_idempotency_key: `e2e-rev-${voucherId}-${Date.now()}`,
+/** Hoàn tác phiếu ĐÃ CHI qua REST → posting_status=REVERSED. */
+async function hoanTacRest(a: SbAuth, voucherId: string) {
+  await sbRpc(a, 'thu_chi_hoan_tac_v1', {
+    input: { voucherId, reason: 'e2e hoàn tác trước khi huỷ', idempotencyKey: `e2e-hoan-tac-${voucherId}-${Date.now()}` },
   });
 }
 
@@ -302,10 +259,10 @@ async function openMobileDetail(page: Page, name: string) {
   await expect(page.getByText('Thông tin chung')).toBeVisible({ timeout: 15_000 });
 }
 
-// ---- TEST 1: MOBILE huỷ phiếu ĐÃ CHI (posted-aware) -------------------------
-// seed → duyệt+chi (REST) → mobile sheet → Huỷ → dialog CẢNH BÁO hoàn tác + ô lý
-// do → "Hoàn tác & Huỷ phiếu" → REST: posting_status=REVERSED & approval=CANCELLED.
-test('finance-v2 mobile huỷ phiếu ĐÃ CHI (posted-aware)', async ({ browser }) => {
+// ---- TEST 1: MOBILE huỷ phiếu ĐÃ CHI ----------------------------------------
+// seed → chi (REST) → tấm chi tiết → Huỷ → hộp kể những gì đổi theo + ô lý do → "Huỷ phiếu" →
+// REST: posting_status=REVERSED & approval=CANCELLED.
+test('finance-v2 mobile huỷ phiếu ĐÃ CHI', async ({ browser }) => {
   test.setTimeout(120_000);
   const name = `[E2E-V2] mb cancel posted ${Date.now()}`;
 
@@ -324,11 +281,11 @@ test('finance-v2 mobile huỷ phiếu ĐÃ CHI (posted-aware)', async ({ browser
     const cashbookId = await getCanaryCashbookId(auth);
     balanceBefore = await canaryBalance(auth, cashbookId);
 
-    // Seed pending → duyệt REST → chi vào sổ CUSTODIAN (REST) → POSTED.
+    // Seed Chưa chi → chi vào sổ CUSTODIAN (REST) → POSTED.
     await seedPendingVoucher(auth, name, cashbookId);
     const seeded = await getVoucher(auth, name);
     voucherId = seeded.id;
-    await ensurePosted(auth, name, voucherId);
+    await chiRest(auth, name, cashbookId);
     await expect
       .poll(
         async () => (await getVoucher(auth!, name)).posting_status,
@@ -337,19 +294,20 @@ test('finance-v2 mobile huỷ phiếu ĐÃ CHI (posted-aware)', async ({ browser
       .toBe('POSTED');
 
     await expect.poll(() => canaryBalance(auth!,cashbookId)).toBe(balanceBefore - 45_000);
-    // Mở sheet chi tiết → nút Huỷ (aria-label "Huỷ").
+    // Mở tấm chi tiết → nút Huỷ.
     await openMobileDetail(pc, name);
-    await pc.getByRole('button', { name: 'Huỷ', exact: true }).click();
+    await pc.locator('.vd-money').getByRole('button', { name: 'Huỷ', exact: true }).click();
 
-    // Dialog POSTED-AWARE + ô lý do (Textarea).
+    // Hộp Huỷ kể những gì đổi theo + ô lý do.
     const dialog = pc.getByRole('alertdialog');
     await expect(dialog).toBeVisible({ timeout: 15_000 });
-    await expect(dialog).toContainText(/hoàn lại khoản này vào sổ quỹ/i);
+    await expect(dialog).toContainText('Huỷ phiếu này thì:', { timeout: 15_000 });
+    await expect(dialog.getByRole('listitem').first()).toBeVisible();
     const reason = dialog.getByRole('textbox');
     await expect(reason).toBeVisible();
     await reason.fill('E2E mobile huỷ phiếu đã chi');
 
-    await dialog.getByRole('button', { name: 'Huỷ phiếu và cập nhật sổ quỹ' }).click();
+    await dialog.getByRole('button', { name: 'Huỷ phiếu', exact: true }).click();
 
     // Assert DB thật: reverse (REVERSED) + cancel (CANCELLED). Poll ≤15s.
     await expect
@@ -374,10 +332,9 @@ test('finance-v2 mobile huỷ phiếu ĐÃ CHI (posted-aware)', async ({ browser
   }
 });
 
-// ---- TEST 2: MOBILE huỷ phiếu REVERSED (dialog thường) ----------------------
-// seed → duyệt+chi (REST) → reverse (REST) → mobile sheet phiếu REVERSED → Huỷ →
-// dialog THƯỜNG (không posted-warning) → "Huỷ phiếu" → REST: approval=CANCELLED.
-test('finance-v2 mobile huỷ phiếu REVERSED (dialog thường)', async ({ browser }) => {
+// ---- TEST 2: MOBILE huỷ phiếu đã HOÀN TÁC (REVERSED) -------------------------
+// seed → chi → hoàn tác (REST) → tấm chi tiết phiếu Chưa chi → Huỷ → "Huỷ phiếu" → REST: approval=CANCELLED.
+test('finance-v2 mobile huỷ phiếu REVERSED', async ({ browser }) => {
   test.setTimeout(120_000);
   const name = `[E2E-V2] mb cancel reversed ${Date.now()}`;
 
@@ -396,34 +353,30 @@ test('finance-v2 mobile huỷ phiếu REVERSED (dialog thường)', async ({ bro
     const cashbookId = await getCanaryCashbookId(auth);
     balanceBefore = await canaryBalance(auth, cashbookId);
 
-    // Seed → duyệt → chi → hoàn tác (REST) → REVERSED.
+    // Seed → chi → hoàn tác (REST) → REVERSED.
     await seedPendingVoucher(auth, name, cashbookId);
     const seeded = await getVoucher(auth, name);
     voucherId = seeded.id;
-    await ensurePosted(auth, name, voucherId);
+    await chiRest(auth, name, cashbookId);
     await expect
       .poll(async () => (await getVoucher(auth!, name)).posting_status, { timeout: 15_000 })
       .toBe('POSTED');
-    await reversePostedRest(auth, voucherId, seeded.account_id!);
+    await hoanTacRest(auth, voucherId);
     await expect
       .poll(async () => (await getVoucher(auth!, name)).posting_status, { timeout: 15_000 })
       .toBe('REVERSED');
 
-    // Mở sheet chi tiết phiếu (đã REVERSED) → nút Huỷ.
+    // Mở tấm chi tiết phiếu (đã hoàn tác) → nút Huỷ.
     await openMobileDetail(pc, name);
-    await pc.getByRole('button', { name: 'Huỷ', exact: true }).click();
+    await pc.locator('.vd-money').getByRole('button', { name: 'Huỷ', exact: true }).click();
 
-    // Dialog THƯỜNG: KHÔNG có nút posted-aware "Hoàn tác & Huỷ phiếu".
     const dialog = pc.getByRole('alertdialog');
     await expect(dialog).toBeVisible({ timeout: 15_000 });
-    await expect(dialog.getByRole('button', { name: 'Hoàn tác & Huỷ phiếu' })).toHaveCount(0);
-    // Lý do huỷ là BẮT BUỘC ở MỌI trạng thái (Đợt 4) — kể cả phiếu đã REVERSED,
-    // dialog "thường" vẫn khoá nút cho tới khi có ≥8 ký tự. Bài này trước đây
-    // bấm thẳng nên đỏ vì nút disabled, không phải vì luồng huỷ hỏng.
+    // Lý do huỷ BẮT BUỘC từ 8 ký tự ở MỌI trạng thái.
     const reasonReversed = dialog.getByRole('textbox');
     await expect(reasonReversed).toBeVisible();
     await reasonReversed.fill('E2E mobile huỷ phiếu đã hoàn tác');
-    await dialog.getByRole('button', { name: 'Huỷ phiếu' }).click();
+    await dialog.getByRole('button', { name: 'Huỷ phiếu', exact: true }).click();
 
     // Assert DB thật: approval_status=CANCELLED (poll ≤15s).
     await expect

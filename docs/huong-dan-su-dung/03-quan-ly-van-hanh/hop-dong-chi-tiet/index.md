@@ -33,7 +33,7 @@ Trang chi tiết là nơi bạn xem toàn cảnh một hợp đồng thuê **tr�
 
 ![Trang chi tiết HD-2026-00008 (DEMO Toà D · Phòng D-03): thanh đầu trang với chip Đang hoạt động, Còn công nợ 500.000, hàng nút thao tác, cảnh báo Còn thiếu 3.000.000 tiền cọc và khối Hợp đồng & Dịch vụ](./images/buoc-01-chi-tiet.webp)
 
-**Bước 3**: Đọc dải cảnh báo ngay dưới thanh đầu (chỉ hiện khi có): **Còn thiếu … tiền cọc** (kèm lý do cho nợ nếu có) hoặc **Còn … cọc — thu trong hoá đơn đầu**; **Khách dự kiến trả phòng / Đến ngày / Đã quá ngày dự kiến trả phòng** kèm nút **Sửa / hủy báo trả phòng**; **Phiếu thanh lý chờ xử lý** (ví dụ phiếu chi "Trả khách thanh lý" chưa chọn sổ quỹ). Nút **Tạo phiếu hoa hồng** hiện khi hợp đồng còn cần lập phiếu hoa hồng môi giới / thưởng Sale.
+**Bước 3**: Đọc dải cảnh báo ngay dưới thanh đầu (chỉ hiện khi có): **Còn thiếu … tiền cọc** (kèm lý do cho nợ nếu có) hoặc **Còn … cọc — thu trong hoá đơn đầu**; **Khách dự kiến trả phòng / Đến ngày / Đã quá ngày dự kiến trả phòng** kèm nút **Sửa / hủy báo trả phòng**; **Phiếu thanh lý chờ xử lý** (ví dụ phiếu "Trả khách thanh lý" còn **Chưa chi**: người giữ sổ bấm **Chi** ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/)). Nút **Tạo phiếu hoa hồng** hiện khi hợp đồng còn cần lập phiếu hoa hồng môi giới / thưởng Sale.
 
 **Bước 4**: Đọc khối **Hợp đồng & Dịch vụ**:
 
@@ -45,7 +45,7 @@ Trang chi tiết là nơi bạn xem toàn cảnh một hợp đồng thuê **tr�
 
 **Bước 6**: Đọc khối **Tài chính** — một bảng gom theo nhóm với cột **Khoản mục**, **Kỳ / ngày**, **Số tiền**, **Đã thu**, **Còn nợ**:
 
-- **Tiền cọc**: dòng **Tiền cọc theo hợp đồng** và các phiếu cọc thực thu (phiếu chưa duyệt không được tính).
+- **Tiền cọc**: dòng **Tiền cọc theo hợp đồng** và các phiếu cọc thực thu (phiếu còn **Chờ thu** không được tính).
 - **Hoá đơn**: từng hoá đơn của hợp đồng (bấm biểu tượng mắt để **Xem chi tiết hoá đơn**) và các lần thanh toán.
 - **Quyết toán** (hợp đồng đã thanh lý): **Cọc tính quyết toán**, **Công nợ cấn trừ**, **Phí phạt + thu thêm**, **Net quyết toán (hồ sơ)** hoặc **Cọc giữ làm doanh thu** (bỏ cọc).
 - Dòng **Tổng cộng**; góc phải có các chip **Nợ hoá đơn …**, **Thiếu cọc …**.
@@ -59,7 +59,7 @@ Trang chi tiết là nơi bạn xem toàn cảnh một hợp đồng thuê **tr�
 **Bước 9**: Với hợp đồng **đã thanh lý**, đầu trang hiện khối **Hồ sơ trả phòng** với trạng thái **Đã trả phòng · Chờ quyết toán** hoặc **Đã chốt quyết toán**, loại thanh lý ban đầu/hiện tại, **Nội dung thanh lý**; hồ sơ đang chờ có nút **Quyết toán hồ sơ này** (xem [Thanh lý — Khách rời phòng](/03-quan-ly-van-hanh/thanh-ly-move-out/)). Hồ sơ trả phòng trước hạn còn ghi **Trường hợp** (nhờ sale / tự tìm khách / chủ nhà hỗ trợ), **Phí môi giới**, tình trạng giữ phòng và nút **Lập phiếu hoa hồng** khi sale chưa có phiếu (xem [Gia hạn, chuyển phòng & sang nhượng phòng](/03-quan-ly-van-hanh/gia-han-chuyen-phong/)).
 
 ::: tip Tiền cọc là hệ quả của phiếu cọc
-Số **Đã thu** của nhóm Tiền cọc không phải ô bạn tự điền — nó được cộng từ các **phiếu cọc** đã duyệt gắn với hợp đồng (phiếu nhập lúc ký, phiếu giữ chỗ được chuyển sang, phiếu bổ sung cọc). Nếu số chưa khớp, kiểm tra từng phiếu và trạng thái duyệt/ghi sổ ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/); đừng chỉnh tay con số. Chỉ phiếu đã ghi sổ (**POSTED**) mới chứng minh tiền đã vào quỹ.
+Số **Đã thu** của nhóm Tiền cọc không phải ô bạn tự điền — nó được cộng từ các **phiếu cọc** Đã thu gắn với hợp đồng (phiếu nhập lúc ký, phiếu giữ chỗ được chuyển sang, phiếu bổ sung cọc). Nếu số chưa khớp, kiểm tra nhãn của từng phiếu ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/); đừng chỉnh tay con số. Chỉ phiếu **Đã thu** mới chứng minh tiền đã vào quỹ.
 :::
 
 ::: warning Thao tác vòng đời có thể khó hoàn tác
@@ -89,7 +89,7 @@ Các nút **Gia hạn**, **Chuyển phòng**, **Đăng ký chuyển đi** và nh
 | Không thấy một nút thao tác | Nút chỉ hiện khi bạn có đúng quyền (`edit`, `print`, `renew`, `transfer`, `terminate`, `delete`) và hợp đồng ở trạng thái phù hợp. Hợp đồng đã thanh lý không còn Gia hạn / Chuyển phòng / Thanh lý. |
 | Chip **Chưa xác minh được công nợ** ở đầu trang | Chưa tải được hoá đơn của hợp đồng. Tải lại trang trước khi đọc công nợ. |
 | Dải cảnh báo "Không tải được: …" | Một vài nguồn (phương tiện, tài chính…) chưa tải được; số liệu các mục đó có thể thiếu. Tải lại trang. |
-| Số **Đã thu** ở nhóm Tiền cọc không khớp | Mở từng phiếu cọc và trạng thái duyệt/ghi sổ để đối chiếu; phiếu chưa duyệt không được tính. Không hoàn/thu theo một con số đơn lẻ. |
+| Số **Đã thu** ở nhóm Tiền cọc không khớp | Mở từng phiếu cọc để đối chiếu; phiếu còn **Chờ thu** không được tính. Không hoàn/thu theo một con số đơn lẻ. |
 | Hợp đồng đã gia hạn nhưng chip vẫn **Đang hoạt động** | Đúng thiết kế: gia hạn giữ hợp đồng hiệu lực, chỉ dời ngày kết thúc. Xem dòng **GIA HẠN** ở **Lịch sử hợp đồng**. |
 | Không thấy nút **QR hợp đồng** | QR ẩn với hợp đồng **Nháp** và **Thanh lý**. |
 | Mở trang báo "ID hợp đồng không hợp lệ" / không tìm thấy | Đường dẫn sai hoặc hợp đồng đã bị xoá. Bấm **Quay lại danh sách** và mở lại từ [Hợp đồng](/03-quan-ly-van-hanh/hop-dong/). |

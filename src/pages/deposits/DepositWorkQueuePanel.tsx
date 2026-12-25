@@ -75,7 +75,7 @@ function taskDeadlineText(task: DepositTask): string {
   const { daysToDue: d, dueDate } = task;
   if (d === null || !dueDate) {
     return task.kind === "PENDING_APPROVAL" && task.heldDays !== null
-      ? `chờ duyệt ${task.heldDays} ngày`
+      ? `chờ thu ${task.heldDays} ngày`
       : "chưa đặt hạn";
   }
   const day = formatISODayMonth(dueDate);
@@ -95,14 +95,13 @@ function taskDeadlineText(task: DepositTask): string {
 export interface WorkQueueActions {
   /** Mở form hợp đồng prefill từ phiếu giữ chỗ. */
   onCreateContract: (task: DepositTask) => void;
-  /** Duyệt phiếu giữ chỗ đang chờ. */
-  onApprove: (task: DepositTask) => void;
+  /** Mở hộp Thu của phiếu giữ chỗ đang chờ. */
+  onReceive: (task: DepositTask) => void;
   /** Mở hộp thoại đặt/gia hạn "hạn phải làm hợp đồng". */
   onEditDeadline: (task: DepositTask) => void;
   canCreateContract: boolean;
   canEditDeadline: (task: DepositTask) => boolean;
-  canApprove: boolean;
-  approvingId: string | null;
+  canReceive: boolean;
 }
 
 function TaskCard({ task, tone, actions }: {
@@ -170,13 +169,9 @@ function TaskCard({ task, tone, actions }: {
             <Link to={`/contracts/${task.contractId}`}>Mở hợp đồng</Link>
           </Button>
         )}
-        {task.kind === "PENDING_APPROVAL" && actions.canApprove && task.voucherId && (
-          <Button
-            size="sm"
-            onClick={() => actions.onApprove(task)}
-            disabled={actions.approvingId === task.voucherId}
-          >
-            {actions.approvingId === task.voucherId ? "Đang duyệt..." : "Duyệt"}
+        {task.kind === "PENDING_APPROVAL" && actions.canReceive && task.voucherId && (
+          <Button size="sm" onClick={() => actions.onReceive(task)}>
+            Thu tiền
           </Button>
         )}
         {task.voucherId && task.kind !== "PENDING_APPROVAL" && task.kind !== "RECONCILE" && actions.canEditDeadline(task) && (

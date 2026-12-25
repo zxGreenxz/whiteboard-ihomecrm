@@ -70,6 +70,8 @@ import {
   type RevisableItem,
 } from '@/lib/incomeExpenseRevision';
 import { useReviseIncomeExpense } from '@/hooks/income-expenses/revisions';
+import { chuTrangThai, suyTrangThai } from '@/lib/thuChi/hopDong';
+import { BO_CHON_SO, NHAC_KHONG_GIU_SO, NHAC_SO_KHI_LAP_CHI, soDeChi } from '@/lib/thuChi/lapPhieu';
 import { addCycle, type RepeatCycle } from '@/lib/recurring';
 import {
   dateToMonth,
@@ -116,6 +118,7 @@ import {
   postLockFormBlock,
   postLockFormMonths,
   type PostLockFormInput,
+  savedVoucherPeriodCounts,
 } from '@/lib/profitPostLock';
 
 interface IncomeExpenseFormProps {
@@ -192,6 +195,10 @@ const toRevisableItems = (rows: FormItemRow[]): RevisableItem[] =>
     end_date: r.keepNullPeriod ? null : r.end_date,
   }));
 
+// Phiếu thu phải chọn sổ lúc lập; phiếu chi và phiếu có sẵn chưa có sổ thì được để trống.
+const KIEM_CO_SO = zodResolver(incomeExpenseFormSchema) as Resolver<IncomeExpenseFormValues>;
+const KIEM_TRONG_SO = zodResolver(incomeExpenseNoAccountFormSchema) as Resolver<IncomeExpenseFormValues>;
+
 /** Nhãn tiếng Việt cho contracts.status thô (dùng hiển thị trong dropdown HĐ). */
 const CONTRACT_STATUS_VI: Record<string, string> = {
   ACTIVE: 'Đang hiệu lực',
@@ -250,7 +257,7 @@ const IncomeExpenseFormInner = ({
   const {selectedOrganizationId}=useOrganization();
   const createMutation = useCreateIncomeExpense(selectedOrganizationId);
   const reviseMutation = useReviseIncomeExpense();
-  // Sửa phiếu Chờ duyệt (đợt 1, 25/09/2026): mọi lần lưu đi qua
+  // Sửa phiếu chưa vào sổ (đợt 1, 25/09/2026): mọi lần lưu đi qua
   // revise_pending_income_expense_v1 — có lưu vết, lý do khi đổi trục tiền, và
   // kiểm phiên bản (approval_version lúc MỞ form) để không đè lên người khác.
   const [revisionReason, setRevisionReason] = useState('');
@@ -270,7 +277,7 @@ const IncomeExpenseFormInner = ({
   // Phiếu hoa hồng / trả khách thanh lý: khung do hệ thống dựng, chỉ sửa tiền
   // của hạng mục đang có + sổ, ngày, người nhận, tên, ảnh (máy chủ cũng chặn).
   const isSystemVoucher = !!voucher && isSystemRevisableVoucher(voucher);
-  // Phiếu chưa có sổ: giữ được sổ trống, người duyệt chọn lúc duyệt.
+  // Phiếu có sẵn mà chưa có sổ: giữ được sổ trống, sổ chọn lúc bấm Chi (phiếu thu: lúc thu).
   const accountOptional = !!voucher && !voucher.account_id;
   const { data: authUser } = useAuth();
   const { data: isAdmin = false } = useIsAdmin();
@@ -379,7 +386,7 @@ const IncomeExpenseFormInner = ({
     // Phiếu có hạng mục cọc phải chọn phòng — xem depositRoomRule.ts.
     resolver: withFieldErrors(
       withDepositRoomRule(
-        zodResolver(accountOptional ? incomeExpenseNoAccountFormSchema : incomeExpenseFormSchema) as Resolver<IncomeExpenseFormValues>,
+        (values, context, options) => (accountOptional || values.type === 'EXPENSE' ? KIEM_TRONG_SO : KIEM_CO_SO)(values, context, options),
         (values) =>
           needsDepositRoom(values.items.map((it) => it.income_expense_type_id), values.room_id, depositTypeIds)
             ? ['room_id']
@@ -444,17 +451,28 @@ const IncomeExpenseFormInner = ({
     excludeId: voucher?.id ?? null,
   });
   const slotHits = slotWarning.data ?? [];
-  // §12.6 (V2): chọn sổ theo VAI TRÒ — Phiếu chi: chỉ sổ mình GIỮ (CUSTODIAN);
+  // §12.6 (V2): chọn sổ theo VAI TRÒ — Phiếu chi: chỉ sổ mình GIỮ (soDeChi);
   // Phiếu thu: sổ GIỮ + sổ BIẾT (KNOWER). RPC lỗi → fail-open giữ list cũ;
   // user chưa có binding nào → legacy list (ngoài ma trận, server vẫn chặn §9.2).
+  const laPhieuChi = voucherType === 'EXPENSE';
+  // Sửa phiếu chi chưa có sổ: lưu không chi, sổ để dành chọn ở hộp Chi.
+  const soChonLucChi = laPhieuChi && accountOptional;
+  const soTrenPhieu = voucher?.account_id ?? null;
   const selectableAccounts = useMemo(() => {
+    if (voucherType === 'EXPENSE') return soDeChi(accounts, myAccess, soTrenPhieu);
     if (!Array.isArray(myAccess)) return accounts;
-    const wanted = voucherType === 'EXPENSE'
-      ? new Set(myAccess.filter((b) => b.possession_kind === 'CUSTODIAN').map((b) => b.cashbook_id))
-      : new Set(myAccess.filter((b) => b.possession_kind === 'CUSTODIAN' || b.possession_kind === 'KNOWER').map((b) => b.cashbook_id));
+    const wanted = new Set(myAccess.filter((b) => b.possession_kind === 'CUSTODIAN' || b.possession_kind === 'KNOWER').map((b) => b.cashbook_id));
     if (wanted.size === 0) return accounts;
     return accounts.filter((a) => wanted.has(a.id) || a.is_virtual);
-  }, [accounts, myAccess, voucherType]);
+  }, [accounts, myAccess, voucherType, soTrenPhieu]);
+  // Lập phiếu chi mà sổ đang chọn không nằm trong danh sách (đổi từ Phiếu thu sang, bản sao phiếu của người khác): bỏ
+  // chọn, không gửi ngầm một sổ người lập không thấy trên màn.
+  const soDangChon = form.watch('account_id');
+  const soLa = !voucher && laPhieuChi && !!soDangChon && !!accountsQuery.data && Array.isArray(myAccess)
+    && !selectableAccounts.some((a) => a.id === soDangChon);
+  useEffect(() => {
+    if (soLa) form.setValue('account_id', '');
+  }, [soLa, form]);
 
   // When voucher type changes, reset items (income types differ from expense types)
   useEffect(() => {
@@ -693,7 +711,7 @@ const IncomeExpenseFormInner = ({
   const autoBusinessResult = !hasDepositItem && !hasInternalItem;
 
   const handleAccountChange = (accountId: string) => {
-    form.setValue('account_id', accountId);
+    form.setValue('account_id', accountId === BO_CHON_SO.value ? '' : accountId);
   };
 
   // Item selector callback
@@ -872,7 +890,7 @@ const IncomeExpenseFormInner = ({
         return;
       }
       // Lỗi đã được hook báo (toast). Riêng lệch phiên bản: phiếu vừa bị người
-      // khác sửa/duyệt — khoá nút Lưu, bảo người dùng mở lại phiếu.
+      // khác sửa/chi — khoá nút Lưu, bảo người dùng mở lại phiếu.
       if (isEditing && isStaleVersionError(error)) setStaleVersion(true);
       if (isDepositIncome && !data.contract_id && isStaleVersionError(error)) void holdQuery.refetch();
       // Tạo mới chưa rõ kết quả (rớt mạng): KHÔNG khoá nút Lưu. Lần bấm sau đi qua đối chiếu của createVoucherFromForm,
@@ -895,9 +913,9 @@ const IncomeExpenseFormInner = ({
     createMutation.isPending ||
     reviseMutation.isPending ||
     forfeitKqkdMutation.isPending;
-  // Tạo mới: sửa được. Phiếu có sẵn: chỉ phiếu Chờ duyệt sửa được (phiếu tay,
+  // Tạo mới: sửa được. Phiếu có sẵn: chỉ phiếu chưa vào sổ sửa được (phiếu tay,
   // hoa hồng, trả khách thanh lý) — xem forfeitKqkdGate/canReviseVoucher. Phiếu
-  // đã duyệt/đã huỷ chỉ xem, kể cả Super Admin (máy chủ không còn cửa ghi).
+  // đã chi/đã thu/đã huỷ chỉ xem, kể cả Super Admin (máy chủ không còn cửa ghi).
 
   // ── Cặp bút toán bỏ cọc: một cửa RẤT hẹp ───────────────────────────────
   // Trigger guard_termination_forfeit_voucher_v1 chặn MỌI ghi lên hai chân của
@@ -1019,8 +1037,7 @@ const IncomeExpenseFormInner = ({
               input: postLockOriginal!,
               lockedMonths: lockedMonthsOf(postLockQuery.data, voucher.building_id),
               buildingName: postLockNameOf(voucher.building_id),
-              // Máy chủ chỉ xét kỳ của bản cũ khi phiếu đang tính LN (đã duyệt).
-              periodCounts: voucher.approval_status === 'APPROVED',
+              periodCounts: savedVoucherPeriodCounts(voucher),
             }
           : null,
         isEdit: !!voucher,
@@ -1046,7 +1063,7 @@ const IncomeExpenseFormInner = ({
               {forfeitKqkdMode
                 ? 'HẠCH TOÁN KQKD — PHIẾU BỎ CỌC'
                 : isRevising
-                ? 'SỬA PHIẾU CHỜ DUYỆT'
+                ? `SỬA PHIẾU ${voucher?.type === 'EXPENSE' ? 'CHƯA CHI' : 'CHỜ THU'}`
                 : isViewing
                 ? 'CHI TIẾT PHIẾU'
                 : 'THÊM PHIẾU THU/CHI'}
@@ -1059,7 +1076,7 @@ const IncomeExpenseFormInner = ({
                 Đây là <b>bút toán bỏ cọc</b> — một chân của cặp phiếu do luồng
                 thanh lý sinh ra. Số tiền, sổ quỹ, hạng mục và hợp đồng{' '}
                 <b>không sửa được</b>: sửa lệch một chân là cặp phiếu kẹt vĩnh
-                viễn (không duyệt lại, không huỷ được).
+                viễn, không huỷ được nữa.
               </p>
               <p>
                 Thứ duy nhất đổi được ở đây là <b>hạch toán kết quả kinh doanh</b>.
@@ -1080,10 +1097,10 @@ const IncomeExpenseFormInner = ({
 
           {isRevising && (
             <p className="text-sm text-muted-foreground">
-              Phiếu đang <b>Chờ duyệt</b>. Sửa xong ấn <b>Lưu</b> — phiếu vẫn Chờ
-              duyệt, và mỗi lần sửa đều được lưu lại (ai sửa, lúc nào, trước →
-              sau) để người duyệt xem. Đổi số tiền, hạng mục, Thu/Chi, toà, sổ
-              quỹ hoặc KQKD phải ghi lý do.
+              Phiếu đang <b>{chuTrangThai(suyTrangThai(voucher ?? {}))}</b>. Sửa xong ấn <b>Lưu</b>, phiếu vẫn ở
+              trạng thái đó{voucher?.type === 'EXPENSE' && <>; khi trả tiền thì bấm <b>Chi</b> trên dòng phiếu</>}.
+              Mỗi lần sửa đều được lưu lại (ai sửa, lúc nào, trước → sau). Đổi số tiền, hạng mục,
+              Thu/Chi, toà, sổ quỹ hoặc KQKD phải ghi lý do.
             </p>
           )}
           {isRevising && isSystemVoucher && (
@@ -1104,8 +1121,9 @@ const IncomeExpenseFormInner = ({
                 <>Phiếu đã huỷ — chỉ xem.</>
               ) : (
                 <>
-                  Phiếu đã được ghi nhận. Để bỏ ghi nhận, hãy đóng dialog này và
-                  ấn nút <b>Huỷ phiếu</b> trên dòng phiếu.
+                  Phiếu đã được ghi nhận, chỉ xem. Ghi sai thì đóng hộp này rồi bấm{' '}
+                  <b>{voucher?.type === 'EXPENSE' ? 'Hoàn tác' : 'Huỷ phiếu'}</b> trên dòng phiếu
+                  {voucher?.type === 'EXPENSE' && ' để đưa về Chưa chi và sửa'}.
                 </>
               )}
             </p>
@@ -1238,19 +1256,22 @@ const IncomeExpenseFormInner = ({
                   render={({ field }) => (
                     <FormItem data-field-name={field.name}>
                       <FormLabel>
-                        {accountOptional ? 'Sổ quỹ (chọn lúc duyệt)' : 'Sổ quỹ *'}
+                        {soChonLucChi ? 'Sổ quỹ (chọn lúc bấm Chi)' : laPhieuChi ? 'Sổ quỹ' : accountOptional ? 'Sổ quỹ (chọn lúc thu)' : 'Sổ quỹ *'}
                       </FormLabel>
                       <FormControl>
                         <SearchableSelect
                           value={field.value || undefined}
                           onValueChange={handleAccountChange}
-                          disabled={!canEdit}
-                          placeholder="Chọn sổ quỹ"
+                          disabled={!canEdit || soChonLucChi}
+                          placeholder={soChonLucChi ? 'Chưa chọn' : 'Chọn sổ quỹ'}
                           searchPlaceholder="Tìm sổ quỹ..."
-                          options={selectableAccounts.map((a) => ({
-                            value: a.id,
-                            label: `${a.name}${a.bank_name ? ` (${a.bank_name})` : ''}`,
-                          }))}
+                          options={[
+                            ...(laPhieuChi && !voucher ? [BO_CHON_SO] : []),
+                            ...selectableAccounts.map((a) => ({
+                              value: a.id,
+                              label: `${a.name}${a.bank_name ? ` (${a.bank_name})` : ''}`,
+                            })),
+                          ]}
                         />
                       </FormControl>
                       <FormMessage />
@@ -1258,6 +1279,11 @@ const IncomeExpenseFormInner = ({
                   )}
                 />
               </div>
+              {laPhieuChi && !voucher && (
+                <p className="text-xs text-muted-foreground" data-testid="ie-form-nhac-so">
+                  {selectableAccounts.length ? NHAC_SO_KHI_LAP_CHI : NHAC_KHONG_GIU_SO}
+                </p>
+              )}
 
               {/* Row 1.5: Hợp đồng — chỉ hiển thị khi có room đã chọn + có HĐ
                   trên phòng đó. Phiếu cọc nên gắn HĐ để hệ thống tự đồng bộ
@@ -1571,7 +1597,7 @@ const IncomeExpenseFormInner = ({
                           {h.voucherDate ? ` · ${h.voucherDate}` : ''}
                           {h.approvalStatus === 'UNAPPROVED' && (
                             <span className="ml-1 text-amber-700 dark:text-amber-400">
-                              (đang chờ duyệt)
+                              ({laPhieuChi ? 'chưa chi' : 'chờ thu'})
                             </span>
                           )}
                         </li>
@@ -1820,32 +1846,33 @@ const IncomeExpenseFormInner = ({
                     }}
                   />
                 </div>
-                <FormField
-                  control={form.control}
-                  name="repeat_auto_approve"
-                  render={({ field }) => {
-                    const cycle = form.watch('repeat_cycle');
-                    const disabled = !canEditFrame || cycle === 'NONE';
-                    return (
-                      <FormItem className="flex items-center justify-between rounded-md border p-2">
-                        <div className="pr-3">
-                          <FormLabel className="text-xs">Phiếu sinh ra tự động duyệt</FormLabel>
-                          <p className="text-[11px] text-muted-foreground mt-0.5">
-                            Tắt = phiếu con sinh dạng <b>CHỜ DUYỆT, sổ quỹ trống</b> — thanh toán
-                            (chọn sổ + ảnh CK) và duyệt tại trang Đóng tiền tập trung.
-                          </p>
-                        </div>
-                        <FormControl>
-                          <Switch
-                            checked={field.value !== false}
-                            onCheckedChange={field.onChange}
-                            disabled={disabled}
-                          />
-                        </FormControl>
-                      </FormItem>
-                    );
-                  }}
-                />
+                {!laPhieuChi && (
+                  <FormField
+                    control={form.control}
+                    name="repeat_auto_approve"
+                    render={({ field }) => {
+                      const cycle = form.watch('repeat_cycle');
+                      const disabled = !canEditFrame || cycle === 'NONE';
+                      return (
+                        <FormItem className="flex items-center justify-between rounded-md border p-2">
+                          <div className="pr-3">
+                            <FormLabel className="text-xs">Tới kỳ tự ghi nhận đã thu</FormLabel>
+                            <p className="text-[11px] text-muted-foreground mt-0.5">
+                              Tắt = phiếu máy lập nằm ở <b>Chờ thu, sổ quỹ trống</b>.
+                            </p>
+                          </div>
+                          <FormControl>
+                            <Switch
+                              checked={field.value !== false}
+                              onCheckedChange={field.onChange}
+                              disabled={disabled}
+                            />
+                          </FormControl>
+                        </FormItem>
+                      );
+                    }}
+                  />
+                )}
                 {(() => {
                   const cycle = form.watch('repeat_cycle');
                   const vDate = form.watch('voucher_date');
@@ -1860,10 +1887,11 @@ const IncomeExpenseFormInner = ({
                   return null;
                 })()}
                 <p className="text-xs text-muted-foreground">
-                  Phiếu hiện tại là kỳ đầu. Hệ thống <b>tự động</b> sinh các phiếu
-                  kỳ tiếp theo mỗi ngày lúc 01:00 theo chu kỳ. "Số lần lặp" = số
-                  phiếu sinh thêm ngoài phiếu này. Bấm{' '}
-                  <b>Sinh phiếu lặp lại</b> trên thanh công cụ để chạy ngay.
+                  {laPhieuChi
+                    ? <>Tới kỳ máy lập sẵn phiếu <b>Chưa chi</b>, bấm <b>Chi</b> khi trả.</>
+                    : <>Tới kỳ máy lập sẵn phiếu thu.</>}{' '}
+                  Phiếu này là kỳ đầu; "Số lần lặp" là số phiếu lập thêm. Muốn có ngay thì bấm{' '}
+                  <b>Sinh phiếu lặp lại</b> trên thanh công cụ.
                 </p>
               </div>
 
@@ -1873,7 +1901,7 @@ const IncomeExpenseFormInner = ({
                 name="attachments"
                 render={({ field }) => (
                   <FormItem data-field-name={field.name}>
-                    <FormLabel>Đính kèm</FormLabel>
+                    <FormLabel>{laPhieuChi ? 'Ảnh chứng từ' : 'Đính kèm'}</FormLabel>
                     <FormControl>
                       <AttachmentUpload
                         onPendingChange={trackAttachment}
@@ -1909,7 +1937,7 @@ const IncomeExpenseFormInner = ({
                   <p className="text-xs text-muted-foreground">
                     {reasonError && !revisionReasonOk && <span role="alert" className="text-destructive">Nhập lý do có ít nhất 8 ký tự. </span>}
                     {revisionReasonOk
-                      ? 'Lý do được lưu cùng lần sửa — người duyệt sẽ thấy.'
+                      ? 'Lý do được lưu cùng lần sửa.'
                       : `Đổi số tiền, hạng mục, Thu/Chi, toà, sổ quỹ hoặc KQKD cần lý do (ít nhất ${REVISION_REASON_MIN} ký tự).`}
                   </p>
                 </div>
@@ -1925,7 +1953,7 @@ const IncomeExpenseFormInner = ({
                   role="alert"
                   className="text-sm text-destructive bg-destructive/5 border border-destructive/30 rounded px-3 py-2"
                 >
-                  Phiếu vừa được người khác sửa hoặc duyệt. Đóng form rồi mở lại
+                  Phiếu vừa được người khác thay đổi. Đóng form rồi mở lại
                   phiếu để xem bản mới nhất trước khi sửa tiếp.
                 </p>
               )}

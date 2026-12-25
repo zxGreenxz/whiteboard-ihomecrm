@@ -1,54 +1,47 @@
 // @vitest-environment jsdom
-// =============================================================================
-// Hộp Thu/Chi (IncomeExpensePostingDialog) — GOM thay đổi ảnh tới lúc xác nhận
-// (E2, chủ chốt 25/09/2026).
+// Hộp CHI của trang Thu chi (25/12/2026): chọn sổ, ngày, ảnh rồi bấm MỘT lần là tiền vào sổ, không có bước duyệt.
 //
-// Lỗi cũ: dán ảnh là ghi lên phiếu NGAY (annotate), bấm X là gỡ khỏi phiếu NGAY;
-// bấm Huỷ bỏ thì phiếu đã đổi rồi. Luật mới:
-//   - dán/thêm ảnh chỉ tải lên kho, KHÔNG gọi lệnh ghi ảnh;
-//   - Huỷ bỏ / đóng hộp ⇒ xoá đúng file vừa tải, phiếu không đổi, không ghi sổ;
-//   - xác nhận ⇒ MỘT lệnh ghi ảnh (thêm + gỡ) → adopt → rồi mới ghi sổ với mã
-//     chứng từ của chính các ảnh đó.
-//
-// Giả lập tới đâu: biên mạng (supabase.rpc, kho lưu trữ) và phiên đăng nhập.
-// Phần được kiểm là hộp thoại THẬT + hook gom ảnh THẬT trong financeV2Mutations
-// + adopt THẬT mà các trang truyền vào `onAdoptAttachments`.
-// =============================================================================
-
-import { useState } from 'react';
+// Hộp thật chạy với hook gom ảnh thật; giả ở kho tệp, câu trả lời «nút nào bấm được» của máy chủ và ba cửa ghi (Chi, Chi
+// nhiều, gán quản lý). Cửa ghi có bài kiểm riêng ở src/hooks/thu-chi/__tests__/cuaGhi.test.ts.
+import { useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render as ve, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { IncomeExpenseWithRelations } from '@/hooks/income-expenses/types';
+import type { ThuChiNut } from '@/lib/thuChi/hopDong';
 
 const USER = '00000000-0000-4000-8000-0000000000aa';
 
 const H = vi.hoisted(() => ({
-  /** supabase.rpc — cố ý KHÔNG đặt tên `rpc`. */
   goiMayChu: vi.fn(),
   taiLen: vi.fn(),
-  taoAnhXacNhan: vi.fn(),
   xoaFile: vi.fn(),
-  /** Ba đường ghi-ngay cũ mà trang vẫn truyền vào — hộp thoại không được gọi. */
-  dinhNgay: vi.fn(),
-  goNgay: vi.fn(),
-  /** Đường lùi: kho chứng từ riêng (uploadFinanceEvidence). */
-  khoChungTu: vi.fn(),
-  ghiSo: vi.fn(),
+  taoAnhXacNhan: vi.fn(),
   toastLoi: vi.fn(),
-  toastCanhBao: vi.fn(),
   /** Chuẩn bị đường tải (làm mới phiên + mở sẵn kết nối). */
   lamAm: vi.fn(),
+  chi: vi.fn(),
+  chiNhieu: vi.fn(),
+  ganQuanLy: vi.fn(),
+  dangGui: false,
+  /** Câu trả lời của máy chủ theo mã phiếu; undefined = còn đang hỏi. */
+  nut: {} as Record<string, unknown> | undefined,
+  hoiHong: false,
+  hoiLai: vi.fn(),
+  so: [] as { id: string; name: string }[],
+  soHong: false,
+  taiLaiSo: vi.fn(),
+  hoaHong: { staff: null as { staffId: string; displayName: string; alias: string | null } | null, cashbookBlocked: null as string | null, blockReason: null as string | null, failed: false, retry: vi.fn() },
+  tenNhanVien: new Map<string, string>(),
+  lanSua: [] as unknown[],
 }));
 
-vi.mock('@/integrations/supabase/client', () => ({
-  supabase: { rpc: (...a: unknown[]) => H.goiMayChu(...a) },
-}));
+vi.mock('@/integrations/supabase/client', () => ({ supabase: { rpc: (...a: unknown[]) => H.goiMayChu(...a) } }));
 vi.mock('@/lib/storage', () => ({
   uploadFile: (...a: unknown[]) => H.taiLen(...a),
   // Hộp tải bằng uploadFileDetailed (có số đo); cùng giả lập `taiLen` trả URL kho.
   uploadFileDetailed: async (bucket: string, path: string, file: File, opts?: unknown) => {
     const url = (await H.taiLen(bucket, path, file, opts)) as string;
-    // Như đường thật: trả kèm bản ĐÃ NÉN nằm trong kho (đổi đuôi .webp).
     const daNen = new File([file], file.name.replace(/\.[^.]+$/, '.webp'), { type: 'image/webp' });
     return { url, path, type: daNen.type, size: daNen.size, stats: { attempts: 1 }, file: daNen };
   },
@@ -62,125 +55,58 @@ vi.mock('@/lib/postingConfirmationImage', () => ({ createPostingConfirmationImag
 vi.mock('@/components/ui/storage-image', () => ({
   StorageImage: ({ value, alt }: { value: string; alt: string }) => <img src={value} alt={alt} />,
 }));
-vi.mock('sonner', () => ({
-  toast: {
-    error: (...a: unknown[]) => H.toastLoi(...a),
-    warning: (...a: unknown[]) => H.toastCanhBao(...a),
-    success: vi.fn(),
-    info: vi.fn(),
-  },
+vi.mock('sonner', () => ({ toast: { error: (...a: unknown[]) => H.toastLoi(...a), warning: vi.fn(), success: vi.fn(), info: vi.fn() } }));
+vi.mock('@/hooks/thu-chi/useThuChiNut', () => ({
+  useThuChiNut: () => ({ data: H.nut, isPending: !H.nut && !H.hoiHong, isError: H.hoiHong, refetch: H.hoiLai }),
 }));
+vi.mock('@/hooks/thu-chi/useSoMinhGiu', () => ({
+  useSoMinhGiu: () => ({ so: H.so, truyVan: [{ isLoading: false, isError: H.soHong, refetch: H.taiLaiSo }] }),
+}));
+vi.mock('@/hooks/thu-chi/useThuChiChi', () => ({ useCuaChi: () => ({ mutateAsync: H.chi, isPending: H.dangGui }) }));
+vi.mock('@/hooks/thu-chi/useThuChiChiNhieu', () => ({ useThuChiChiNhieu: () => ({ mutateAsync: H.chiNhieu, isPending: false }) }));
+vi.mock('@/hooks/useCommissionManager', () => ({ useAssignCommissionManager: () => ({ mutateAsync: H.ganQuanLy, isPending: false }) }));
+vi.mock('@/hooks/income-expenses/commissionPayRoute', () => ({
+  useCommissionPayCandidate: () => H.hoaHong,
+  usePayrollCommissions: () => ({ staffNames: H.tenNhanVien, blockReason: null, failed: false, retry: vi.fn() }),
+}));
+vi.mock('@/hooks/income-expenses/revisions', () => ({ useIncomeExpenseRevisions: () => ({ data: H.lanSua, isLoading: false, isError: false }) }));
 
 import IncomeExpensePostingDialog from '../IncomeExpensePostingDialog';
-import { adoptVoucherAttachmentsAsEvidence, commitPostingAttachmentChanges, useAttachPostingEvidence } from '@/hooks/income-expenses/financeV2Mutations';
-import { COMMISSION_EVIDENCE_ADD_REASON } from '@/lib/commissionAudit';
+import { commitPostingAttachmentChanges } from '@/hooks/income-expenses/financeV2Mutations';
+import { FinancialAlreadyRecordedError, FinancialWorkflowError } from '@/lib/financialWorkflow';
+import { todayISO } from '@/lib/collect';
 
 const PHIEU = '0f0f0f0f-0000-4000-8000-00000000000a';
 const SO = '0d0d0d0d-0000-4000-8000-000000000001';
+const SO_KHAC = '0d0d0d0d-0000-4000-8000-000000000002';
 const BUCKET = 'income-expense-attachments';
 const KHO = `https://kho.test/storage/v1/object/public/${BUCKET}/`;
 const ANH_CU = `${KHO}nguoi-lap/1758700000000-hoa-don.png`;
-const EV_CU = '0e0e0e0e-0000-4000-8000-000000000001';
 
-/** Máy chủ giả: ảnh đang nằm trên phiếu + lỗi (nếu có) của lệnh ghi ảnh. */
-const may = {
-  anh: [] as string[],
-  loiGhiAnh: null as null | { message: string },
-};
-const maChungTu = (url: string) => (url === ANH_CU ? EV_CU : `ev:${url.slice(KHO.length)}`);
+const phieu = (p: Partial<IncomeExpenseWithRelations> = {}) => ({
+  id: PHIEU, code: 'PC-TEST-01', name: 'Sửa máy bơm', type: 'EXPENSE', total_amount: 1_500_000, organization_id: 'org-1',
+  approval_status: 'UNAPPROVED', posting_status: 'UNPOSTED', approval_version: 2, posting_version: 1,
+  account_id: null, account_name: null, system_source: null, attachments: [], items: [], ...p,
+}) as unknown as IncomeExpenseWithRelations;
 
-function goiMayChuGia(fn: string, args: Record<string, unknown>) {
-  if (fn === 'adopt_voucher_attachments_as_evidence_v2') {
-    return Promise.resolve({
-      data: { evidence_ids: may.anh.map(maChungTu), skipped: [] },
-      error: null,
-    });
-  }
-  if (fn === 'intervene_commission_v1') {
-    const payload = args.p_payload as {add_attachments:string[];remove_attachments:string[]};
-    return goiMayChuGia('annotate_income_expense_v1', {p_add_attachments:payload.add_attachments,p_remove_attachments:payload.remove_attachments});
-  }
-  if (fn === 'annotate_income_expense_v1') {
-    if (may.loiGhiAnh) return Promise.resolve({ data: null, error: may.loiGhiAnh });
-    const go = (args.p_remove_attachments as string[] | null) ?? [];
-    const them = (args.p_add_attachments as string[] | null) ?? [];
-    may.anh = [...may.anh.filter((u) => !go.includes(u)), ...them.filter((u) => !may.anh.includes(u))];
-    return Promise.resolve({ data: { id: PHIEU, changed: true }, error: null });
-  }
-  return Promise.reject(new Error(`RPC ngoài kịch bản: ${fn}`));
-}
+const nut = (id: string, pay: Partial<ThuChiNut['pay']> = {}, warnings: string[] = []): ThuChiNut => ({
+  voucherId: id, state: 'CHUA_CHI',
+  pay: { allowed: true, reason: null, lockedCashbookId: null, hasImage: false, ...pay },
+  undo: { allowed: false, reason: null }, cancel: { allowed: true, reason: null, mode: 'THUONG', effects: [] },
+  warnings: warnings.map(text => ({ code: 'VUOT_MUC', text, at: null })),
+});
 
-const lenhGhiAnh = () =>
-  H.goiMayChu.mock.calls.filter(([fn]) => fn === 'annotate_income_expense_v1');
-
-function Khung({
-  choDuyet = true,
-  giuKhiDong = false,
-  loai = 'EXPENSE',
-  che = 'POST_APPROVED',
-  dangGhiSo = false,
-  hoaHong = false,
-  khoaSo = false,
-}: {
-  giuKhiDong?: boolean;
-  choDuyet?: boolean;
-  hoaHong?: boolean;
-  /** Phiếu chi theo sổ tổng: chỉ chi từ đúng sổ lúc lập. */
-  khoaSo?: boolean;
-  loai?: 'INCOME' | 'EXPENSE';
-  che?: 'POST_APPROVED' | 'APPROVE_AND_POST';
-  /** Như trang truyền `isPending` của lệnh ghi sổ. */
-  dangGhiSo?: boolean;
-}) {
+const xong = vi.fn();
+const render = (ui: ReactNode) => ve(<QueryClientProvider client={new QueryClient()}>{ui}</QueryClientProvider>);
+function Khung({ vouchers = [phieu()] }: { vouchers?: IncomeExpenseWithRelations[] }) {
   const [mo, setMo] = useState(true);
-  const [client] = useState(() => new QueryClient({ defaultOptions: { queries: { retry: false } } }));
-  // Như các trang: phiếu truyền vào là ẢNH CHỤP lúc bấm mở, không tự đổi theo máy chủ.
-  const [phieu] = useState(() => ({
-    subjectKind: 'VOUCHER' as const,
-    subjectId: PHIEU,
-    code: 'PC-TEST-01',
-    isCommission: hoaHong,
-    type: loai,
-    approvedTotal: 1_500_000,
-    name: 'Sửa máy bơm',
-    defaultCashbookId: SO,
-    cashbookLocked: khoaSo,
-    attachments: [...may.anh],
-  }));
-  const hop = (
-    <IncomeExpensePostingDialog
-      open={mo}
-      onOpenChange={setMo}
-      mode={che}
-      voucher={phieu}
-      capability={{ isCustodian: true, canApprove: choDuyet && che === 'APPROVE_AND_POST' }}
-      cashbookOptions={[{ id: SO, name: 'Tiền mặt Hiệp' }]}
-      expectedExecutionRevision={0}
-      expectedApprovalVersion={2}
-      expectedPostingVersion={1}
-      onAdoptAttachments={adoptVoucherAttachmentsAsEvidence}
-      onAttachEvidence={H.dinhNgay}
-      onRemoveAttachment={H.goNgay}
-      onUploadEvidence={H.khoChungTu}
-      onSubmit={async (input) => {
-        await H.ghiSo(input);
-        setMo(false); // như các trang: ghi sổ xong thì đóng hộp
-      }}
-      isSubmitting={dangGhiSo}
-    />
-  );
-  // Trang Thu chi có chỗ gỡ hẳn hộp khi đóng, có chỗ giữ lại với open=false.
-  return <QueryClientProvider client={client}>{giuKhiDong || mo ? hop : null}</QueryClientProvider>;
+  return <IncomeExpensePostingDialog open={mo} onOpenChange={setMo} vouchers={vouchers} onDone={() => { xong(); setMo(false); }} />;
 }
+const nutBam = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
 
 /** Ô ảnh theo URL kho — ảnh vừa thêm vẽ từ URL tạm trên máy nên không tra theo src. */
-function oAnh(url: string) {
-  return (
-    Array.from(document.querySelectorAll<HTMLElement>('[data-evidence-url]')).find(
-      (o) => o.dataset.evidenceUrl === url,
-    ) ?? null
-  );
-}
+const oAnh = (url: string) =>
+  Array.from(document.querySelectorAll<HTMLElement>('[data-evidence-url]')).find(o => o.dataset.evidenceUrl === url) ?? null;
 
 /** Chọn một ảnh mới qua ô "Thêm chứng từ"; trả URL + đường dẫn trong kho. */
 async function themAnh(ten = 'bien-lai.png') {
@@ -193,309 +119,321 @@ async function themAnh(ten = 'bien-lai.png') {
   await waitFor(() => expect(oAnh(url)).not.toBeNull());
   return { url, path };
 }
-
 function bamGo(url: string) {
-  const o = oAnh(url);
-  if (!o) throw new Error(`Không thấy ảnh ${url}`);
-  fireEvent.click(within(o).getByRole('button', { name: 'Gỡ chứng từ' }));
+  fireEvent.click(within(oAnh(url)!).getByRole('button', { name: 'Gỡ chứng từ' }));
 }
 
 beforeEach(() => {
   vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
-  may.anh = [];
-  may.loiGhiAnh = null;
-  H.goiMayChu.mockReset().mockImplementation(goiMayChuGia);
-  H.taiLen.mockReset().mockImplementation(
-    async (bucket: string, path: string) =>
-      `https://kho.test/storage/v1/object/public/${bucket}/${path}`,
-  );
-  H.xoaFile.mockReset().mockResolvedValue(undefined);
+  for (const fn of [H.goiMayChu, H.toastLoi, H.lamAm, H.hoiLai, H.taiLaiSo, xong]) fn.mockReset();
+  for (const fn of [H.chi, H.chiNhieu, H.ganQuanLy, H.xoaFile]) fn.mockReset().mockResolvedValue({});
+  H.taiLen.mockReset().mockImplementation(async (bucket: string, path: string) => `https://kho.test/storage/v1/object/public/${bucket}/${path}`);
   H.taoAnhXacNhan.mockReset().mockImplementation(async () => new File(['x'], 'xac-nhan.png', { type: 'image/png' }));
-  H.dinhNgay.mockReset();
-  H.goNgay.mockReset();
-  H.khoChungTu.mockReset().mockResolvedValue('ev-kho-chung-tu-rieng');
-  H.ghiSo.mockReset().mockResolvedValue(undefined);
-  H.toastLoi.mockReset();
-  H.toastCanhBao.mockReset();
-  H.lamAm.mockReset();
+  H.dangGui = false;
+  H.lanSua = [];
+  H.nut = { [PHIEU]: nut(PHIEU) };
+  H.hoiHong = false;
+  H.so = [{ id: SO, name: 'Tiền mặt Hiệp' }];
+  H.soHong = false;
+  Object.assign(H.hoaHong, { staff: null, cashbookBlocked: null, blockReason: null, failed: false });
+  H.tenNhanVien = new Map();
 });
 afterEach(cleanup);
 
-describe('Ảnh xác nhận của người đang duyệt và chi', () => {
-  const checkbox = () => screen.getByRole('checkbox', { name: 'Dùng ảnh xác nhận của tôi' });
-
-  it('tạo ảnh theo tài khoản và phiếu đang mở, chỉ ghi chứng từ sau khi bấm Duyệt và Chi', async () => {
-    render(<Khung che="APPROVE_AND_POST" />);
-    expect(checkbox().getAttribute('aria-checked')).toBe('false');
-    fireEvent.click(checkbox());
-    await waitFor(() => expect(H.taiLen).toHaveBeenCalledTimes(1));
-    expect(H.taoAnhXacNhan).toHaveBeenCalledWith({
-      actorId: USER, actorName: 'Nguyễn An', voucherId: PHIEU, voucherCode: 'PC-TEST-01', amount: 1_500_000,
+describe('chi một phiếu', () => {
+  it('chọn ảnh rồi bấm Chi MỘT lần: gửi đúng sổ mình giữ, ngày hôm nay, đường dẫn ảnh và hai phiên bản đang xem', async () => {
+    render(<Khung />);
+    const { url } = await themAnh();
+    expect(H.chi).not.toHaveBeenCalled();
+    fireEvent.click(nutBam('Chi'));
+    await waitFor(() => expect(xong).toHaveBeenCalledTimes(1));
+    expect(H.chi).toHaveBeenCalledExactlyOnceWith({
+      organizationId: 'org-1', voucherId: PHIEU, cashbookId: SO, postedOn: todayISO(), evidenceIds: [], attachmentUrls: [url],
+      expectedApprovalVersion: 2, expectedPostingVersion: 1,
     });
-    const [bucket, path, file] = H.taiLen.mock.calls[0];
-    expect([bucket, path.startsWith(`${USER}/`), file.type]).toEqual([BUCKET, true, 'image/png']);
-    const url = KHO + path;
-    await waitFor(() => expect(oAnh(url)).not.toBeNull());
-    expect(checkbox().getAttribute('aria-checked')).toBe('true');
-    expect(lenhGhiAnh()).toHaveLength(0);
-    expect(H.ghiSo).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Duyệt và Chi' }));
-    await waitFor(() => expect(H.ghiSo).toHaveBeenCalledTimes(1));
-    expect(H.ghiSo.mock.calls[0][0]).toMatchObject({ subjectId: PHIEU, evidenceIds: [maChungTu(url)] });
-    expect(may.anh).toEqual([url]);
+    // Ảnh do máy chủ đính cùng lần chi: không tự đăng ký chứng từ, chi xong không xoá tệp.
+    expect(H.goiMayChu).not.toHaveBeenCalled();
+    expect(H.xoaFile).not.toHaveBeenCalled();
   });
 
-  it('bỏ tick sau khi thêm ảnh thật chỉ gỡ ảnh xác nhận nội bộ', async () => {
-    render(<Khung che="APPROVE_AND_POST" />);
-    fireEvent.click(checkbox());
-    await waitFor(() => expect(H.taiLen).toHaveBeenCalledTimes(1));
-    const path = H.taiLen.mock.calls[0][1];
-    await waitFor(() => expect(oAnh(KHO + path)).not.toBeNull());
-    const { url } = await themAnh('chung-tu-that.png');
-    fireEvent.click(checkbox());
-    await waitFor(() => expect(H.xoaFile).toHaveBeenCalledWith(BUCKET, path));
-    expect(oAnh(KHO + path)).toBeNull();
+  it('phiếu đã có ảnh thì không bắt thêm ảnh; ảnh của phiếu không có nút gỡ', async () => {
+    H.nut = { [PHIEU]: nut(PHIEU, { hasImage: true }) };
+    render(<Khung vouchers={[phieu({ attachments: [ANH_CU] })]} />);
+    expect(within(oAnh(ANH_CU)!).queryByRole('button', { name: 'Gỡ chứng từ' })).toBeNull();
+    fireEvent.click(nutBam('Chi'));
+    await waitFor(() => expect(H.chi).toHaveBeenCalledTimes(1));
+    expect(H.chi.mock.calls[0]?.[0]).toMatchObject({ evidenceIds: [], attachmentUrls: [] });
+  });
+
+  it('thiếu ảnh, thiếu sổ: báo dưới đúng ô và đưa con trỏ tới ô đầu tiên, không gửi gì', async () => {
+    H.so = [{ id: SO, name: 'Sổ A' }, { id: SO_KHAC, name: 'Sổ B' }];
+    render(<Khung />);
+    fireEvent.click(nutBam('Chi'));
+    expect(screen.getByText('Chọn sổ quỹ.')).toBeTruthy();
+    expect(screen.getByText('Thêm ít nhất một ảnh chứng từ.')).toBeTruthy();
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('combobox')));
+    expect(H.chi).not.toHaveBeenCalled();
+  });
+
+  it('giữ nhiều sổ mà phiếu đã ghi sẵn một sổ mình giữ thì chọn sẵn sổ đó', async () => {
+    H.so = [{ id: SO, name: 'Sổ A' }, { id: SO_KHAC, name: 'Sổ B' }];
+    H.nut = { [PHIEU]: nut(PHIEU, { hasImage: true }) };
+    render(<Khung vouchers={[phieu({ account_id: SO_KHAC })]} />);
+    fireEvent.click(nutBam('Chi'));
+    await waitFor(() => expect(H.chi).toHaveBeenCalledTimes(1));
+    expect(H.chi.mock.calls[0]?.[0]).toMatchObject({ cashbookId: SO_KHAC });
+  });
+
+  it('máy chủ bắt chi từ một sổ: khoá sẵn sổ đó và nói vì sao', async () => {
+    H.nut = { [PHIEU]: nut(PHIEU, { hasImage: true, lockedCashbookId: SO_KHAC }) };
+    render(<Khung vouchers={[phieu({ account_id: SO_KHAC, account_name: 'Quỹ lợi nhuận', system_source: 'profit.ledger_payout' })]} />);
+    expect((screen.getByRole('combobox') as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('Phiếu chia lợi nhuận chỉ chi từ sổ đã chọn lúc lập phiếu.')).toBeTruthy();
+    fireEvent.click(nutBam('Chi'));
+    await waitFor(() => expect(H.chi).toHaveBeenCalledTimes(1));
+    expect(H.chi.mock.calls[0]?.[0]).toMatchObject({ cashbookId: SO_KHAC });
+  });
+
+  it('máy chủ nói chưa chi được: hiện nguyên câu, khoá nút Chi, không bày ô nhập', () => {
+    H.nut = { [PHIEU]: nut(PHIEU, { allowed: false, reason: 'Bạn không giữ sổ quỹ nào của công ty này.' }) };
+    render(<Khung />);
+    expect(screen.getByText('Bạn không giữ sổ quỹ nào của công ty này.')).toBeTruthy();
+    expect(nutBam('Chi').disabled).toBe(true);
+    expect(screen.queryByRole('combobox')).toBeNull();
+  });
+
+  it('vượt mức chỉ cảnh báo, vẫn chi được', async () => {
+    H.nut = { [PHIEU]: nut(PHIEU, { hasImage: true }, ['Vượt mức 1.000.000 đ của hạng mục Sửa chữa.']) };
+    render(<Khung />);
+    expect(screen.getByRole('note').textContent).toContain('Vượt mức 1.000.000 đ của hạng mục Sửa chữa.');
+    fireEvent.click(nutBam('Chi'));
+    await waitFor(() => expect(H.chi).toHaveBeenCalledTimes(1));
+  });
+
+  it('phiếu từng bị sửa sau khi lập: người chi thấy số tiền đổi từ đâu sang đâu, ai sửa, vì sao; vẫn chi được', async () => {
+    const truoc = { name: 'Sửa máy bơm', total_amount: 1_200_000 };
+    H.lanSua = [{
+      id: 'r1', income_expense_id: PHIEU, revision_no: 1, kind: 'EDIT_PENDING', actor_id: USER, actor_name: 'Trần Bình', reason: 'Thợ báo giá lại',
+      changed_fields: ['total_amount'], before_snapshot: truoc, after_snapshot: { ...truoc, total_amount: 1_500_000 }, created_at: '2026-12-24T03:00:00Z',
+    }];
+    H.nut = { [PHIEU]: nut(PHIEU, { hasImage: true }) };
+    render(<Khung />);
+    expect(screen.getByText('Phiếu đã được sửa 1 lần trước khi vào sổ')).toBeTruthy();
+    expect(screen.getByText('Lý do: Thợ báo giá lại')).toBeTruthy();
+    const hop = screen.getByRole('dialog').textContent ?? '';
+    expect(hop).toContain('Trần Bình');
+    expect(hop).toMatch(/1[.,]200[.,]000/);
+    fireEvent.click(nutBam('Chi'));
+    await waitFor(() => expect(H.chi).toHaveBeenCalledTimes(1));
+  });
+
+  it('chưa hỏi được máy chủ: báo tại chỗ kèm Thử lại, chưa cho Chi', () => {
+    H.nut = undefined;
+    H.hoiHong = true;
+    render(<Khung />);
+    expect(screen.getByRole('alert').textContent).toContain('Chưa kiểm được phiếu có chi được không.');
+    fireEvent.click(nutBam('Thử lại'));
+    expect(H.hoiLai).toHaveBeenCalledTimes(1);
+    expect(nutBam('Chi').disabled).toBe(true);
+  });
+
+  it('phiếu Chờ thu dùng cùng hộp với chữ Thu', async () => {
+    H.nut = { [PHIEU]: { ...nut(PHIEU, { hasImage: true }), state: 'CHO_THU' } };
+    render(<Khung vouchers={[phieu({ type: 'INCOME' })]} />);
+    expect(screen.getByRole('heading', { name: 'Thu tiền' })).toBeTruthy();
+    fireEvent.click(nutBam('Thu'));
+    await waitFor(() => expect(H.chi).toHaveBeenCalledTimes(1));
+  });
+
+  it('máy chủ từ chối: hộp giữ nguyên kèm câu báo, ảnh còn đó để bấm lại', async () => {
+    H.chi.mockRejectedValueOnce({ code: '55000', message: 'PROFIT_LEDGER_ACCOUNT_LOCKED: chỉ ghi sổ bằng sổ quỹ lúc lập', details: null });
+    render(<Khung />);
+    const { url } = await themAnh();
+    fireEvent.click(nutBam('Chi'));
+    await screen.findByText('Phiếu này chỉ chi được từ sổ quỹ đã chọn lúc lập.');
+    expect(xong).not.toHaveBeenCalled();
     expect(oAnh(url)).not.toBeNull();
-    expect(screen.queryByRole('checkbox', { name: 'Dùng ảnh xác nhận của tôi' })).toBeNull();
-    expect(lenhGhiAnh()).toHaveLength(0);
+    fireEvent.click(nutBam('Chi'));
+    await waitFor(() => expect(H.chi).toHaveBeenCalledTimes(2));
+    expect(H.chi.mock.calls[1]?.[0]).toMatchObject({ attachmentUrls: [url] });
   });
 
-  it('huỷ khi đang tạo ảnh bỏ kết quả đến trễ', async () => {
-    let finish!: (file: File) => void;
-    H.taoAnhXacNhan.mockImplementation(() => new Promise<File>(resolve => { finish = resolve; }));
-    render(<Khung che="APPROVE_AND_POST" giuKhiDong />);
-    fireEvent.click(checkbox());
-    fireEvent.click(screen.getByRole('button', { name: 'Huỷ bỏ' }));
-    await act(async () => finish(new File(['x'], 'tre.png', { type: 'image/png' })));
-    expect(H.taiLen).not.toHaveBeenCalled();
-    expect(H.ghiSo).not.toHaveBeenCalled();
+  it('mất mạng giữa lúc ghi: đóng hộp không xoá ảnh, vì ảnh có thể đã nằm trên phiếu', async () => {
+    H.chi.mockRejectedValueOnce(new FinancialWorkflowError('Chưa xác nhận được kết quả chi phiếu.', 'unknown', []));
+    render(<Khung />);
+    await themAnh();
+    fireEvent.click(nutBam('Chi'));
+    await screen.findByText(/Chưa xác nhận được kết quả chi phiếu/);
+    fireEvent.click(nutBam('Đóng'));
+    expect(H.xoaFile).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ['EXPENSE', 'POST_APPROVED', false],
-    ['INCOME', 'APPROVE_AND_POST', false],
-    ['EXPENSE', 'APPROVE_AND_POST', true],
-  ] as const)('ẩn lựa chọn cho %s, %s, có ảnh sẵn = %s', async (loai, che, coAnh) => {
-    if (coAnh) may.anh = [ANH_CU];
-    render(<Khung loai={loai} che={che} />);
-    if (coAnh) await waitFor(() => expect(oAnh(ANH_CU)).not.toBeNull());
-    expect(screen.queryByRole('checkbox', { name: 'Dùng ảnh xác nhận của tôi' })).toBeNull();
-    expect(H.taoAnhXacNhan).not.toHaveBeenCalled();
+  it('lần bấm trước đã ghi: đóng hộp và làm mới, không báo lỗi', async () => {
+    H.nut = { [PHIEU]: nut(PHIEU, { hasImage: true }) };
+    H.chi.mockRejectedValueOnce(new FinancialAlreadyRecordedError('Phiếu đã ở trạng thái Đã chi.', []));
+    render(<Khung />);
+    fireEvent.click(nutBam('Chi'));
+    await waitFor(() => expect(xong).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('đang gửi thì không đóng được hộp và không thêm ảnh được', () => {
+    H.dangGui = true;
+    render(<Khung />);
+    expect(nutBam('Đóng').disabled).toBe(true);
+    expect(nutBam('Thêm chứng từ').disabled).toBe(true);
+    expect((screen.getByRole('combobox') as HTMLButtonElement).disabled).toBe(true);
   });
 });
 
-describe('Hộp Thu/Chi — ảnh gom tới lúc xác nhận (E2)', () => {
-  it('dán ảnh rồi Huỷ bỏ: xoá đúng file vừa tải, không ghi ảnh lên phiếu, không ghi sổ', async () => {
+describe('ảnh xác nhận khi không có chứng từ', () => {
+  it('tạo ảnh theo người đang chi và phiếu đang mở, chi bằng chính ảnh đó', async () => {
+    render(<Khung />);
+    fireEvent.click(nutBam('Không có ảnh? Dùng ảnh xác nhận của tôi'));
+    await waitFor(() => expect(H.taiLen).toHaveBeenCalledTimes(1));
+    expect(H.taoAnhXacNhan).toHaveBeenCalledWith({ actorId: USER, actorName: 'Nguyễn An', voucherId: PHIEU, voucherCode: 'PC-TEST-01', amount: 1_500_000 });
+    const url = KHO + H.taiLen.mock.calls[0]![1];
+    await waitFor(() => expect(oAnh(url)).not.toBeNull());
+    fireEvent.click(nutBam('Chi'));
+    await waitFor(() => expect(H.chi).toHaveBeenCalledTimes(1));
+    expect(H.chi.mock.calls[0]?.[0]).toMatchObject({ attachmentUrls: [url] });
+  });
+
+  it('đóng hộp khi đang tạo ảnh thì bỏ kết quả đến trễ', async () => {
+    let traAnh!: (file: File) => void;
+    H.taoAnhXacNhan.mockImplementation(() => new Promise<File>(resolve => { traAnh = resolve; }));
+    render(<Khung />);
+    fireEvent.click(nutBam('Không có ảnh? Dùng ảnh xác nhận của tôi'));
+    fireEvent.click(nutBam('Đóng'));
+    await act(async () => traAnh(new File(['x'], 'tre.png', { type: 'image/png' })));
+    expect(H.taiLen).not.toHaveBeenCalled();
+  });
+
+  it('phiếu đã có ảnh, hoặc phiếu thu, thì không mời ảnh xác nhận', () => {
+    H.nut = { [PHIEU]: nut(PHIEU, { hasImage: true }) };
+    render(<Khung />);
+    expect(screen.queryByRole('button', { name: /ảnh xác nhận/ })).toBeNull();
+    cleanup();
+    H.nut = { [PHIEU]: { ...nut(PHIEU), state: 'CHO_THU' } };
+    render(<Khung vouchers={[phieu({ type: 'INCOME' })]} />);
+    expect(screen.queryByRole('button', { name: /ảnh xác nhận/ })).toBeNull();
+  });
+});
+
+describe('hoa hồng của nhân viên hưởng lương', () => {
+  beforeEach(() => { H.hoaHong.staff = { staffId: 'nv-1', displayName: 'Trần Văn Mẫu', alias: 'Nathan' }; H.nut = { [PHIEU]: nut(PHIEU, { hasImage: true }) }; });
+
+  it('phải chọn cách trả trước khi bấm; chưa chọn thì chưa hỏi sổ, chưa gửi gì', () => {
+    render(<Khung />);
+    expect(screen.queryByRole('combobox')).toBeNull();
+    fireEvent.click(nutBam('Chi'));
+    expect(screen.getByRole('alert').textContent).toContain('Chọn trả qua lương hay chi từ sổ quỹ');
+    expect(H.chi).not.toHaveBeenCalled();
+    expect(H.ganQuanLy).not.toHaveBeenCalled();
+  });
+
+  it('trả qua lương: gán quản lý đúng phiên bản đang xem, không chi từ sổ', async () => {
+    render(<Khung />);
+    fireEvent.click(screen.getByRole('radio', { name: /Trả qua lương/ }));
+    fireEvent.click(nutBam('Trả qua lương'));
+    await waitFor(() => expect(xong).toHaveBeenCalledTimes(1));
+    expect(H.ganQuanLy).toHaveBeenCalledWith(expect.objectContaining({ voucherId: PHIEU, managerId: 'nv-1', expectedVersion: 2 }));
+    expect(H.chi).not.toHaveBeenCalled();
+  });
+
+  it('chi từ sổ quỹ: hiện ô sổ, ngày, ảnh rồi chi như mọi phiếu', async () => {
+    render(<Khung />);
+    fireEvent.click(screen.getByRole('radio', { name: /Chi từ sổ quỹ/ }));
+    fireEvent.click(nutBam('Chi'));
+    await waitFor(() => expect(H.chi).toHaveBeenCalledTimes(1));
+    expect(H.ganQuanLy).not.toHaveBeenCalled();
+  });
+
+  it('chưa kiểm được người nhận: khoá nút, có Thử lại', () => {
+    Object.assign(H.hoaHong, { staff: null, blockReason: 'Chưa kiểm được người nhận hoa hồng.', failed: true });
+    render(<Khung />);
+    expect(nutBam('Chi').disabled).toBe(true);
+    fireEvent.click(nutBam('Thử lại'));
+    expect(H.hoaHong.retry).toHaveBeenCalled();
+  });
+});
+
+describe('chi nhiều phiếu một lần', () => {
+  const ba = [
+    phieu({ id: 'a', code: 'PC-A', name: 'Rác', total_amount: 100 }),
+    phieu({ id: 'b', code: 'PC-B', name: 'Internet', total_amount: 200 }),
+    phieu({ id: 'c', code: 'PC-C', name: 'Hoa hồng', total_amount: 400 }),
+  ];
+
+  it('một sổ, một ngày, ảnh tải MỘT lần dùng chung cho mọi phiếu', async () => {
+    H.nut = { a: nut('a'), b: nut('b'), c: nut('c') };
+    render(<Khung vouchers={ba} />);
+    const { url } = await themAnh();
+    fireEvent.click(nutBam('Chi 3 phiếu'));
+    await waitFor(() => expect(xong).toHaveBeenCalledTimes(1));
+    expect(H.taiLen).toHaveBeenCalledTimes(1);
+    expect(H.chiNhieu).toHaveBeenCalledExactlyOnceWith({
+      organizationId: 'org-1', voucherIds: ['a', 'b', 'c'], cashbookId: SO, postedOn: todayISO(), evidenceIds: [], attachmentUrls: [url],
+    });
+    expect(H.chi).not.toHaveBeenCalled();
+  });
+
+  it('phiếu không chi được thì nằm ngoài lượt kèm lý do; tổng tiền và nút chỉ tính các phiếu còn lại', async () => {
+    H.nut = { a: nut('a', { hasImage: true }), b: nut('b', { allowed: false, reason: 'Phiếu đã chi rồi.' }), c: nut('c', { hasImage: true }) };
+    H.tenNhanVien = new Map([['c', 'Trần Văn Mẫu']]);
+    render(<Khung vouchers={ba} />);
+    expect(screen.getByText('Không chi trong lượt này. Phiếu đã chi rồi.')).toBeTruthy();
+    expect(screen.getByText(/Không chi trong lượt này\. Trần Văn Mẫu hưởng lương/)).toBeTruthy();
+    expect(screen.getByText('Tổng tiền 1 phiếu').nextSibling?.textContent).toMatch(/^100/);
+    fireEvent.click(nutBam('Chi 1 phiếu'));
+    await waitFor(() => expect(H.chiNhieu).toHaveBeenCalledTimes(1));
+    expect(H.chiNhieu.mock.calls[0]?.[0]).toMatchObject({ voucherIds: ['a'] });
+  });
+
+  it('còn phiếu chưa có ảnh thì phải thêm ảnh chung', () => {
+    H.nut = { a: nut('a', { hasImage: true }), b: nut('b'), c: nut('c') };
+    render(<Khung vouchers={ba} />);
+    expect(screen.getByText(/2 phiếu chưa có ảnh/)).toBeTruthy();
+    fireEvent.click(nutBam('Chi 3 phiếu'));
+    expect(screen.getByText('Thêm ít nhất một ảnh chứng từ.')).toBeTruthy();
+    expect(H.chiNhieu).not.toHaveBeenCalled();
+  });
+
+  it('hai phiếu bắt buộc hai sổ khác nhau thì không chi chung', () => {
+    H.nut = { a: nut('a', { lockedCashbookId: SO }), b: nut('b', { lockedCashbookId: SO_KHAC }), c: nut('c') };
+    render(<Khung vouchers={ba} />);
+    expect(screen.getByText('Các phiếu này phải chi từ hai sổ khác nhau. Chi riêng từng phiếu.')).toBeTruthy();
+    expect(nutBam('Chi 3 phiếu').disabled).toBe(true);
+  });
+});
+
+describe('ảnh thêm ở hộp Chi chỉ thuộc phiếu khi đã chi', () => {
+  it('đóng hộp: xoá đúng tệp vừa tải, không gửi gì', async () => {
     render(<Khung />);
     const { path } = await themAnh();
     expect(path.startsWith(`${USER}/`)).toBe(true);
-    // Dán xong phiếu vẫn nguyên: không lệnh ghi ảnh nào, không đi đường ghi-ngay cũ.
-    expect(lenhGhiAnh()).toHaveLength(0);
-    expect(H.dinhNgay).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Huỷ bỏ' }));
-
-    await waitFor(() => expect(H.xoaFile).toHaveBeenCalledWith(BUCKET, path));
-    expect(H.xoaFile).toHaveBeenCalledTimes(1);
-    expect(lenhGhiAnh()).toHaveLength(0);
-    expect(H.ghiSo).not.toHaveBeenCalled();
-    expect(may.anh).toEqual([]);
+    fireEvent.click(nutBam('Đóng'));
+    await waitFor(() => expect(H.xoaFile).toHaveBeenCalledExactlyOnceWith(BUCKET, path));
+    expect(H.chi).not.toHaveBeenCalled();
   });
 
-  it('hộp chỉ đóng (vẫn gắn, open=false) cũng xoá file vừa tải', async () => {
-    render(<Khung giuKhiDong />);
-    const { path } = await themAnh();
-    fireEvent.click(screen.getByRole('button', { name: 'Huỷ bỏ' }));
-    await waitFor(() => expect(H.xoaFile).toHaveBeenCalledWith(BUCKET, path));
-    expect(lenhGhiAnh()).toHaveLength(0);
-    expect(H.ghiSo).not.toHaveBeenCalled();
-  });
-
-  it('X trên ảnh vừa thêm xoá file ngay; X trên ảnh cũ chỉ ẩn — Huỷ bỏ thì ảnh cũ còn nguyên', async () => {
-    may.anh = [ANH_CU];
+  it('gỡ ảnh vừa thêm: xoá tệp ngay và ảnh đó không đi theo lệnh Chi', async () => {
     render(<Khung />);
-    await waitFor(() => expect(oAnh(ANH_CU)).not.toBeNull());
-
-    const { url, path } = await themAnh();
-    bamGo(url);
-    await waitFor(() => expect(H.xoaFile).toHaveBeenCalledWith(BUCKET, path));
-
-    bamGo(ANH_CU);
-    await waitFor(() => expect(oAnh(ANH_CU)).toBeNull());
-    expect(H.goNgay).not.toHaveBeenCalled();
-    expect(lenhGhiAnh()).toHaveLength(0);
-
-    fireEvent.click(screen.getByRole('button', { name: 'Huỷ bỏ' }));
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Huỷ bỏ' })).toBeNull());
-    // Ảnh cũ là chứng từ của phiếu: không bao giờ bị xoá file, phiếu không đổi.
-    expect(H.xoaFile).toHaveBeenCalledTimes(1);
-    expect(lenhGhiAnh()).toHaveLength(0);
-    expect(may.anh).toEqual([ANH_CU]);
-    expect(H.ghiSo).not.toHaveBeenCalled();
+    const bo = await themAnh('nham.png');
+    const giu = await themAnh('dung.png');
+    bamGo(bo.url);
+    await waitFor(() => expect(H.xoaFile).toHaveBeenCalledWith(BUCKET, bo.path));
+    fireEvent.click(nutBam('Chi'));
+    await waitFor(() => expect(H.chi).toHaveBeenCalledTimes(1));
+    expect(H.chi.mock.calls[0]?.[0]).toMatchObject({ attachmentUrls: [giu.url] });
   });
 
-  it('xác nhận: MỘT lệnh ghi ảnh (thêm + gỡ) → adopt → rồi mới ghi sổ bằng chứng từ của ảnh mới', async () => {
-    may.anh = [ANH_CU];
+  it('không tải được danh sách sổ quỹ: báo dưới ô sổ, có nút tải lại', () => {
+    H.so = [];
+    H.soHong = true;
     render(<Khung />);
-    await waitFor(() => expect(oAnh(ANH_CU)).not.toBeNull());
-
-    const { url } = await themAnh();
-    bamGo(ANH_CU);
-    await waitFor(() => expect(oAnh(ANH_CU)).toBeNull());
-
-    fireEvent.click(screen.getByRole('button', { name: 'Chi' }));
-    await waitFor(() => expect(H.ghiSo).toHaveBeenCalledTimes(1));
-
-    expect(lenhGhiAnh()).toEqual([
-      ['annotate_income_expense_v1', {
-        p_voucher: PHIEU,
-        p_add_attachments: [url],
-        p_remove_attachments: [ANH_CU],
-      }],
-    ]);
-    const thuTu = (fn: string) =>
-      H.goiMayChu.mock.calls
-        .map(([ten], i) => (ten === fn ? H.goiMayChu.mock.invocationCallOrder[i] : -1))
-        .filter((n) => n >= 0);
-    const [ghiAnh] = thuTu('annotate_income_expense_v1');
-    const adoptSauGhiAnh = thuTu('adopt_voucher_attachments_as_evidence_v2').filter((n) => n > ghiAnh);
-    expect(adoptSauGhiAnh).toHaveLength(1);
-    expect(adoptSauGhiAnh[0]).toBeLessThan(H.ghiSo.mock.invocationCallOrder[0]);
-
-    expect(H.ghiSo.mock.calls[0][0]).toMatchObject({
-      subjectKind: 'VOUCHER',
-      subjectId: PHIEU,
-      cashbookId: SO,
-      evidenceIds: [maChungTu(url)],
-      expectedApprovalVersion: 2,
-      expectedPostingVersion: 1,
-    });
-    expect(may.anh).toEqual([url]);
-
-    // Ghi sổ xong trang đóng hộp: ảnh đã nằm trên phiếu nên KHÔNG được xoá.
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Chi' })).toBeNull());
-    expect(H.xoaFile).not.toHaveBeenCalled();
-    expect(H.dinhNgay).not.toHaveBeenCalled();
-    expect(H.goNgay).not.toHaveBeenCalled();
-  });
-
-  it('không đổi ảnh: ghi sổ thẳng bằng chứng từ adopt lúc mở, không có lệnh ghi ảnh', async () => {
-    may.anh = [ANH_CU];
-    render(<Khung />);
-    await waitFor(() => expect(oAnh(ANH_CU)).not.toBeNull());
-    await waitFor(() => expect(screen.queryByText('Đang kiểm ảnh của phiếu…')).toBeNull());
-
-    fireEvent.click(screen.getByRole('button', { name: 'Chi' }));
-    await waitFor(() => expect(H.ghiSo).toHaveBeenCalledTimes(1));
-    expect(H.ghiSo.mock.calls[0][0].evidenceIds).toEqual([EV_CU]);
-    expect(lenhGhiAnh()).toHaveLength(0);
-  });
-
-  it('đường lùi: máy chủ không cho đính ảnh ⇒ chứng từ đi kho riêng, file ở kho ảnh bị xoá, vẫn ghi sổ', async () => {
-    may.loiGhiAnh = { message: 'Không có quyền bổ sung ảnh/ghi chú cho phiếu này' };
-    render(<Khung />);
-    const { path } = await themAnh();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Chi' }));
-    await waitFor(() => expect(H.ghiSo).toHaveBeenCalledTimes(1));
-
-    expect(H.khoChungTu).toHaveBeenCalledTimes(1);
-    // Đường lùi tải lại BẢN ĐÃ NÉN, không phải ảnh gốc (có thể tới 25 MB) lúc hộp đang khoá.
-    expect((H.khoChungTu.mock.calls[0][0] as File).name).toBe('bien-lai.webp');
-    expect(H.ghiSo.mock.calls[0][0].evidenceIds).toEqual(['ev-kho-chung-tu-rieng']);
-    expect(H.xoaFile).toHaveBeenCalledWith(BUCKET, path);
-    expect(H.toastCanhBao).toHaveBeenCalled();
-    expect(may.anh).toEqual([]);
-  });
-
-  it('gỡ ảnh bị từ chối: phiếu không đổi, ảnh cũ trả lại danh sách, không ghi sổ', async () => {
-    may.anh = [ANH_CU];
-    render(<Khung />);
-    await waitFor(() => expect(oAnh(ANH_CU)).not.toBeNull());
-    await themAnh();
-    bamGo(ANH_CU);
-    await waitFor(() => expect(oAnh(ANH_CU)).toBeNull());
-
-    may.loiGhiAnh = { message: 'Chỉ người có quyền sửa thu chi mới gỡ được ảnh chứng từ' };
-    fireEvent.click(screen.getByRole('button', { name: 'Chi' }));
-
-    await waitFor(() => expect(H.toastLoi).toHaveBeenCalled());
-    expect(String(H.toastLoi.mock.calls[0][0])).toContain('Chỉ người có quyền sửa thu chi');
-    await waitFor(() => expect(oAnh(ANH_CU)).not.toBeNull());
-    expect(H.ghiSo).not.toHaveBeenCalled();
-    expect(H.khoChungTu).not.toHaveBeenCalled();
-    expect(may.anh).toEqual([ANH_CU]);
-  });
-});
-
-
-describe('C26/C27 — chứng từ lỗi có trạng thái bền vững', () => {
-  it('thiếu chứng từ báo đỏ và focus đúng nút thêm chứng từ', async () => {
-    render(<Khung />);
-    fireEvent.click(screen.getByRole('button', { name: 'Chi' }));
-    await screen.findByText('Thêm ít nhất một ảnh hoặc tệp chứng từ cho lần thu/chi này.');
-    const them = screen.getByRole('button', { name: 'Thêm chứng từ' });
-    await waitFor(() => expect(document.activeElement).toBe(them));
-    expect(them.getAttribute('aria-invalid')).toBe('true');
-    expect(H.ghiSo).not.toHaveBeenCalled();
-  });
-  it('không đọc được ảnh đã có báo lỗi, không giả danh sách rỗng', async () => {
-    may.anh = [ANH_CU];
-    H.goiMayChu.mockResolvedValue({data:null,error:{code:'42501',message:'permission denied'}});
-    render(<Khung />);
-    await screen.findByText(/Chưa kiểm tra được chứng từ đã đính kèm/);
-    expect(H.ghiSo).not.toHaveBeenCalled();
-  });
-  it('timeout ghi sổ giữ hộp thoại và chặn gửi lại', async () => {
-    may.anh = [ANH_CU]; H.ghiSo.mockRejectedValueOnce(new TypeError('Failed to fetch'));
-    render(<Khung />);
-    await waitFor(() => expect(H.goiMayChu).toHaveBeenCalled());
-    fireEvent.click(screen.getByRole('button', { name: 'Chi' }));
-    await screen.findByText(/Chưa xác nhận được kết quả ghi nhận thu\/chi/);
-    const ghi = screen.getByRole('button', { name: 'Chi' }) as HTMLButtonElement;
-    expect(ghi.disabled).toBe(true); fireEvent.click(ghi); expect(H.ghiSo).toHaveBeenCalledOnce();
-  });
-});
-
-
-// Đợt 2 sổ tổng: phiếu chi lợi nhuận / lương điều hành chỉ chi từ đúng sổ lúc lập; lỗi chốt F1/F1b của máy
-// chủ (mã PROFIT_LEDGER_…, phần lớn 55000 ⇒ HTTP 500) phải ra câu riêng, không phải câu chung chung.
-describe('phiếu chi theo sổ tổng', () => {
-  it('câu gợi ý nói rõ chỉ chi từ sổ lúc lập — không mời đổi sổ', () => {
-    render(<Khung khoaSo />);
-    expect(screen.getByTestId('posting-cashbook-locked').textContent).toBe('Phiếu chi theo sổ tổng chỉ chi được từ sổ quỹ đã chọn lúc lập.');
-    expect(screen.queryByText(/Đổi sổ khác cũng được/)).toBeNull();
-  });
-  it('máy chủ chặn bằng mã sổ tổng ⇒ câu tiếng Việt của sổ tổng; lỗi khác giữ câu cũ', async () => {
-    may.anh = [ANH_CU];
-    H.ghiSo.mockRejectedValueOnce({ code: '55000', message: 'PROFIT_LEDGER_ACCOUNT_LOCKED: chỉ ghi sổ bằng sổ quỹ lúc lập', details: null });
-    render(<Khung khoaSo />);
-    await waitFor(() => expect(H.goiMayChu).toHaveBeenCalled());
-    fireEvent.click(screen.getByRole('button', { name: 'Chi' }));
-    await screen.findByText('Phiếu này chỉ chi được từ sổ quỹ đã chọn lúc lập.');
-    expect(screen.queryByText(/Chưa xác định được nguyên nhân/)).toBeNull();
-    cleanup();
-    H.ghiSo.mockRejectedValueOnce({ code: '55000', message: 'PROFIT_LEDGER_ROUTE_OFF: sổ tổng chưa bật', details: '{"route":"LEGACY"}' });
-    render(<Khung khoaSo />);
-    await waitFor(() => expect(H.goiMayChu).toHaveBeenCalled());
-    fireEvent.click(screen.getByRole('button', { name: 'Chi' }));
-    await screen.findByText('Sổ tổng chưa bật — chưa duyệt hay chi phiếu này được (vẫn huỷ được).');
-  });
-});
-
-describe('chứng từ đã ghi nhưng kiểm tra lại lỗi', () => {
-  it('giữ ảnh đã đính, báo phần chưa hoàn tất và không xoá ảnh khi đóng', async () => {
-    render(<Khung />);
-    const uploaded = await themAnh();
-    H.goiMayChu.mockImplementation((fn, args) => fn === 'adopt_voucher_attachments_as_evidence_v2'
-      ? Promise.resolve({data:null,error:{code:'42501',message:'permission denied'}})
-      : goiMayChuGia(fn,args));
-    fireEvent.click(screen.getByRole('button',{name:'Chi'}));
-    await screen.findByText(/Ảnh đã lưu trên phiếu nhưng chưa kiểm tra được chứng từ/);
-    expect(H.ghiSo).not.toHaveBeenCalled();
-    expect(may.anh).toContain(uploaded.url);
-    fireEvent.click(screen.getByRole('button',{name:'Huỷ bỏ'}));
-    expect(H.xoaFile).not.toHaveBeenCalled();
+    fireEvent.click(nutBam('Tải lại sổ quỹ'));
+    expect(H.taiLaiSo).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -531,7 +469,7 @@ describe('ô ảnh vừa thêm hiện ngay từ máy', () => {
     // Không ô nào phải chờ ký URL kho cho ảnh vừa thêm.
     expect(screen.queryAllByRole('img').some((i) => (i.getAttribute('src') ?? '').startsWith(KHO))).toBe(false);
     expect(thuHoi).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Huỷ bỏ' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng' }));
     await waitFor(() => expect(thuHoi).toHaveBeenCalledWith('blob:anh-tren-may-1'));
   });
 
@@ -551,10 +489,10 @@ describe('ô ảnh vừa thêm hiện ngay từ máy', () => {
     const { url } = await themAnh();
     expect(oAnh(url)).not.toBeNull();
     expect(coAnh(url)).toBe(true); // StorageImage (giả) vẽ bằng URL kho
-    // Ảnh vẫn đi cùng lần xác nhận như mọi ảnh chờ ghi.
+    // Ảnh vẫn đi cùng lệnh Chi như mọi ảnh vừa thêm.
     fireEvent.click(screen.getByRole('button', { name: 'Chi' }));
-    await waitFor(() => expect(lenhGhiAnh()).toHaveLength(1));
-    expect(lenhGhiAnh()[0][1]).toMatchObject({ p_add_attachments: [url] });
+    await waitFor(() => expect(H.chi).toHaveBeenCalledTimes(1));
+    expect(H.chi.mock.calls[0]?.[0]).toMatchObject({ attachmentUrls: [url] });
   });
 
   it('ảnh trên máy không vẽ được thì ô ảnh quay về đọc từ kho', async () => {
@@ -576,7 +514,6 @@ describe('ô ảnh vừa thêm hiện ngay từ máy', () => {
 // (dành cho giao dịch) sai với ca này và khiến người chi kẹt, không chi được.
 describe('ảnh chứng từ tải quá hạn', () => {
   it('báo mạng chậm và mời tải lại — không bảo "đừng tải lại"', async () => {
-    const { FinancialWorkflowError } = await import('@/lib/financialWorkflowError');
     const { UploadTimeoutError } = await import('@/lib/uploadDeadline');
     // Đúng hình dạng storage.ts ném: lỗi giao dịch "chưa rõ" bọc UploadTimeoutError.
     H.taiLen.mockImplementationOnce(async () => {
@@ -588,7 +525,7 @@ describe('ảnh chứng từ tải quá hạn', () => {
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
     fireEvent.change(input, { target: { files: [new File(['x'], 'bill.png', { type: 'image/png' })] } });
     await waitFor(() => expect(H.toastLoi).toHaveBeenCalled());
-    const loi = String(H.toastLoi.mock.calls[0][0]);
+    const loi = String(H.toastLoi.mock.calls[0]?.[0]);
     expect(loi).toMatch(/Mạng chậm — quá 20 giây chưa tải xong “bill\.png”/);
     expect(loi).toMatch(/Ảnh chưa gắn vào phiếu — tải lại ảnh này/);
     expect(loi).not.toMatch(/không tải lại/);
@@ -603,81 +540,9 @@ describe('ảnh chứng từ tải quá hạn', () => {
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
     fireEvent.change(input, { target: { files: [new File(['x'], 'hoa-don.pdf', { type: 'application/pdf' })] } });
     await waitFor(() => expect(H.toastLoi).toHaveBeenCalled());
-    const loi = String(H.toastLoi.mock.calls[0][0]);
+    const loi = String(H.toastLoi.mock.calls[0]?.[0]);
     expect(loi).toMatch(/Mạng chậm — quá 60 giây chưa tải xong “hoa-don\.pdf”/);
     expect(loi).toMatch(/tải lại ảnh này/);
-  });
-});
-
-// Chủ chốt 30/09/2026: bước ghi ảnh lên phiếu (annotate + adopt) KHOÁ hộp vì chưa
-// rõ phiếu đã đổi hay chưa — nhưng chỉ chờ tối đa 20 giây. Quá hạn: mở khoá hộp,
-// báo chưa xác nhận, KHÔNG chi tiền; ảnh có thể đã nằm trên phiếu nên không xoá.
-describe('bước ghi ảnh lên phiếu kẹt mạng', () => {
-  it('quá 20 giây: mở khoá hộp, báo chưa xác nhận, không chi tiền, không xoá ảnh khi đóng', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      render(<Khung />);
-      const { path } = await themAnh();
-      H.goiMayChu.mockImplementation((fn: string, args: Record<string, unknown>) =>
-        fn === 'annotate_income_expense_v1' ? new Promise(() => {}) : goiMayChuGia(fn, args));
-      fireEvent.click(screen.getByRole('button', { name: 'Chi' }));
-      await waitFor(() => expect(lenhGhiAnh()).toHaveLength(1));
-      const huy = () => screen.getByRole('button', { name: 'Huỷ bỏ' }) as HTMLButtonElement;
-      expect(huy().disabled).toBe(true);
-      // Chưa tới 20 giây: vẫn khoá. Đồng hồ giả còn chạy theo giờ thật (shouldAdvanceTime)
-      // nên chừa 5 giây cho máy chạy đầy tải; vẫn bắt được hạn bị rút còn ≤ 15 giây.
-      await vi.advanceTimersByTimeAsync(15_000);
-      expect(huy().disabled).toBe(true);
-      await vi.advanceTimersByTimeAsync(5_000);
-      await waitFor(() => expect(huy().disabled).toBe(false));
-      expect(screen.getByRole('alert').textContent).toMatch(/quá 20 giây/);
-      expect(screen.getByRole('alert').textContent).toMatch(/Chưa gửi lệnh chi tiền/);
-      // Kết quả chưa rõ ⇒ không cho bấm Chi lần nữa trong hộp này (ảnh chụp phiếu đã cũ).
-      expect((screen.getByRole('button', { name: 'Chi' }) as HTMLButtonElement).disabled).toBe(true);
-      expect(H.ghiSo).not.toHaveBeenCalled();
-      fireEvent.click(screen.getByRole('button', { name: 'Huỷ bỏ' }));
-      await vi.advanceTimersByTimeAsync(50);
-      expect(H.xoaFile).not.toHaveBeenCalledWith(BUCKET, path);
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('phiếu thu: câu báo nói chưa ghi nhận thu, không nói "chi tiền"', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      render(<Khung loai="INCOME" />);
-      await themAnh();
-      H.goiMayChu.mockImplementation((fn: string, args: Record<string, unknown>) =>
-        fn === 'annotate_income_expense_v1' ? new Promise(() => {}) : goiMayChuGia(fn, args));
-      fireEvent.click(screen.getByRole('button', { name: 'Thu' }));
-      await waitFor(() => expect(lenhGhiAnh()).toHaveLength(1));
-      await vi.advanceTimersByTimeAsync(20_000);
-      await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/quá 20 giây/));
-      expect(screen.getByRole('alert').textContent).toMatch(/Chưa gửi lệnh ghi nhận thu/);
-      expect(screen.getByRole('alert').textContent).not.toMatch(/chi tiền/);
-      expect(H.ghiSo).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
-  });
-
-  it('Duyệt và Chi: câu báo nói rõ CHƯA GỬI lệnh duyệt và chi (không khẳng định trạng thái phiếu)', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      render(<Khung che="APPROVE_AND_POST" />);
-      await themAnh();
-      H.goiMayChu.mockImplementation((fn: string, args: Record<string, unknown>) =>
-        fn === 'annotate_income_expense_v1' ? new Promise(() => {}) : goiMayChuGia(fn, args));
-      fireEvent.click(screen.getByRole('button', { name: 'Duyệt và Chi' }));
-      await waitFor(() => expect(lenhGhiAnh()).toHaveLength(1));
-      await vi.advanceTimersByTimeAsync(20_000);
-      await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/quá 20 giây/));
-      expect(screen.getByRole('alert').textContent).toMatch(/Chưa gửi lệnh duyệt và chi\./);
-      expect(H.ghiSo).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
   });
 });
 
@@ -743,7 +608,7 @@ describe('tải ảnh nhanh và chịu mạng chập chờn', () => {
     expect(oAnh(tai.url())!.textContent).toMatch(/^1 KB · \d+,\ds$/);
   });
 
-  it('bấm Chi khi ảnh còn đang tải: nút báo đang chờ, ảnh xong tự ghi ảnh rồi ghi sổ', async () => {
+  it('bấm Chi khi ảnh còn đang tải: nút báo đang chờ, ảnh xong thì tự chi', async () => {
     const tai = taiCho();
     render(<Khung />);
     chon();
@@ -752,44 +617,39 @@ describe('tải ảnh nhanh và chịu mạng chập chờn', () => {
     expect(nut.disabled).toBe(false); // ảnh đang tải không khoá nút
 
     fireEvent.click(nut);
-    await screen.findByRole('button', { name: 'Đang chờ ảnh tải xong...' });
-    expect(lenhGhiAnh()).toHaveLength(0);
-    expect(H.ghiSo).not.toHaveBeenCalled();
+    await screen.findByRole('button', { name: 'Đang chờ ảnh tải xong…' });
+    expect(H.chi).not.toHaveBeenCalled();
 
     tai.xong();
-    await waitFor(() => expect(H.ghiSo).toHaveBeenCalledTimes(1));
-    expect(lenhGhiAnh()).toHaveLength(1);
-    expect(lenhGhiAnh()[0][1]).toMatchObject({ p_add_attachments: [tai.url()] });
-    expect(H.ghiSo.mock.calls[0][0].evidenceIds).toEqual([maChungTu(tai.url())]);
+    await waitFor(() => expect(H.chi).toHaveBeenCalledTimes(1));
+    expect(H.chi.mock.calls[0]?.[0]).toMatchObject({ attachmentUrls: [tai.url()] });
   });
 
   it('tải hỏng: giữ tệp, bấm Chi bị chặn có lý do; "Thử lại" tải lại đúng tệp đó rồi Chi được', async () => {
-    may.anh = [ANH_CU];
+    H.nut = { [PHIEU]: nut(PHIEU, { hasImage: true }) };
     H.taiLen.mockRejectedValueOnce(new TypeError('Failed to fetch'));
     render(<Khung />);
-    await waitFor(() => expect(screen.queryByText('Đang kiểm ảnh của phiếu…')).toBeNull());
     chon('bill-hong.png');
     await waitFor(() => expect(oDangTai()?.dataset.phase).toBe('failed'));
     expect(H.toastLoi).toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Chi' }));
     await screen.findByText(/Còn 1 ảnh chưa tải được/);
-    expect(H.ghiSo).not.toHaveBeenCalled();
-    expect(lenhGhiAnh()).toHaveLength(0);
+    expect(H.chi).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: 'Thử lại bill-hong.png' }));
     await waitFor(() => expect(H.taiLen).toHaveBeenCalledTimes(2));
-    expect((H.taiLen.mock.calls[1][2] as File).name).toBe('bill-hong.png');
+    expect((H.taiLen.mock.calls[1]![2] as File).name).toBe('bill-hong.png');
     await waitFor(() => expect(oDangTai()).toBeNull());
 
     fireEvent.click(screen.getByRole('button', { name: 'Chi' }));
-    await waitFor(() => expect(H.ghiSo).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(H.chi).toHaveBeenCalledTimes(1));
     const [, duongDan] = H.taiLen.mock.calls[1] as [string, string];
-    expect(lenhGhiAnh()[0][1]).toMatchObject({ p_add_attachments: [`${KHO}${duongDan}`] });
+    expect(H.chi.mock.calls[0]?.[0]).toMatchObject({ attachmentUrls: [`${KHO}${duongDan}`] });
   });
 
   it('gỡ ảnh đang tải: huỷ THẬT lệnh tải; máy chủ lỡ nhận xong thì xoá, ảnh không lên phiếu', async () => {
-    may.anh = [ANH_CU];
+    H.nut = { [PHIEU]: nut(PHIEU, { hasImage: true }) };
     const tai = taiCho();
     render(<Khung />);
     chon('bill.png');
@@ -800,25 +660,9 @@ describe('tải ảnh nhanh và chịu mạng chập chờn', () => {
 
     tai.xong();
     await waitFor(() => expect(H.xoaFile).toHaveBeenCalledWith(BUCKET, tai.url().slice(KHO.length)));
-    await waitFor(() => expect(screen.queryByText('Đang kiểm ảnh của phiếu…')).toBeNull());
     fireEvent.click(screen.getByRole('button', { name: 'Chi' }));
-    await waitFor(() => expect(H.ghiSo).toHaveBeenCalledTimes(1));
-    expect(lenhGhiAnh()).toHaveLength(0);
-    expect(H.ghiSo.mock.calls[0][0].evidenceIds).toEqual([EV_CU]);
-  });
-
-  it('mất quyền duyệt lúc chờ tải ảnh thì không ghi ảnh và không ghi tiền', async () => {
-    const tai = taiCho();
-    const { rerender } = render(<Khung che="APPROVE_AND_POST" />);
-    chon();
-    await waitFor(() => expect(H.taiLen).toHaveBeenCalledTimes(1));
-    fireEvent.click(screen.getByRole('button', { name: 'Duyệt và Chi' }));
-    await screen.findByRole('button', { name: 'Đang chờ ảnh tải xong...' });
-    rerender(<Khung che="APPROVE_AND_POST" choDuyet={false} />);
-    await act(async () => { tai.xong(); });
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Đang chờ ảnh tải xong...' })).toBeNull());
-    expect(lenhGhiAnh()).toHaveLength(0);
-    expect(H.ghiSo).not.toHaveBeenCalled();
+    await waitFor(() => expect(H.chi).toHaveBeenCalledTimes(1));
+    expect(H.chi.mock.calls[0]?.[0]).toMatchObject({ attachmentUrls: [] });
   });
 
   it('đã bấm Chi, đang chờ ảnh: ô Ngày / Sổ quỹ KHOÁ — tiền đi đúng sổ lúc bấm, không đổi được giữa chừng', async () => {
@@ -829,20 +673,14 @@ describe('tải ảnh nhanh và chịu mạng chập chờn', () => {
     const oSo = screen.getByRole('combobox') as HTMLButtonElement;
     expect(oSo.matches(':disabled')).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Chi' }));
-    await screen.findByRole('button', { name: 'Đang chờ ảnh tải xong...' });
+    await screen.findByRole('button', { name: 'Đang chờ ảnh tải xong…' });
     expect(oSo.matches(':disabled')).toBe(true);
-    const oNgay = Array.from(document.querySelectorAll('fieldset input')) as HTMLInputElement[];
+    const oNgay = Array.from(document.querySelectorAll('form input:not([type="file"])')) as HTMLInputElement[];
     expect(oNgay.length).toBeGreaterThan(0);
     expect(oNgay.every((i) => i.matches(':disabled'))).toBe(true);
     tai.xong();
-    await waitFor(() => expect(H.ghiSo).toHaveBeenCalledTimes(1));
-    expect(H.ghiSo.mock.calls[0][0]).toMatchObject({ cashbookId: SO });
-  });
-
-  it('lệnh ghi sổ đang chạy: khoá cả ô tiền LẪN nút thêm ảnh — ảnh thêm lúc này không đi kèm lệnh chi', () => {
-    render(<Khung dangGhiSo />);
-    expect((screen.getByRole('combobox') as HTMLButtonElement).matches(':disabled')).toBe(true);
-    expect((screen.getByRole('button', { name: 'Thêm chứng từ' }) as HTMLButtonElement).disabled).toBe(true);
+    await waitFor(() => expect(H.chi).toHaveBeenCalledTimes(1));
+    expect(H.chi.mock.calls[0]?.[0]).toMatchObject({ cashbookId: SO });
   });
 
   it('phiếu chưa có ảnh, ảnh duy nhất tải hỏng: bấm Chi ra đúng câu "còn ảnh chưa tải được"', async () => {
@@ -852,28 +690,26 @@ describe('tải ảnh nhanh và chịu mạng chập chờn', () => {
     await waitFor(() => expect(oDangTai()?.dataset.phase).toBe('failed'));
     fireEvent.click(screen.getByRole('button', { name: 'Chi' }));
     await screen.findByText(/Còn 1 ảnh chưa tải được/);
-    expect(screen.queryByText('Thêm ít nhất một ảnh hoặc tệp chứng từ cho lần thu/chi này.')).toBeNull();
-    expect(H.ghiSo).not.toHaveBeenCalled();
+    expect(screen.queryByText('Thêm ít nhất một ảnh chứng từ.')).toBeNull();
+    expect(H.chi).not.toHaveBeenCalled();
   });
 
   it('đang chờ ảnh mà gỡ ảnh đó: hộp thôi chờ nhưng KHÔNG tự chi bằng ảnh còn lại — phải bấm lại', async () => {
-    may.anh = [ANH_CU];
+    H.nut = { [PHIEU]: nut(PHIEU, { hasImage: true }) };
     const tai = taiCho();
     render(<Khung />);
-    await waitFor(() => expect(screen.queryByText('Đang kiểm ảnh của phiếu…')).toBeNull());
     chon('bill.png');
     await waitFor(() => expect(H.taiLen).toHaveBeenCalledTimes(1));
     fireEvent.click(screen.getByRole('button', { name: 'Chi' }));
-    await screen.findByRole('button', { name: 'Đang chờ ảnh tải xong...' });
+    await screen.findByRole('button', { name: 'Đang chờ ảnh tải xong…' });
     fireEvent.click(screen.getByRole('button', { name: 'Gỡ ảnh bill.png' }));
     expect(tai.opts().resilient?.signal?.aborted).toBe(true);
     await screen.findByText(/Bạn vừa gỡ ảnh trong lúc chờ tải/);
-    expect(H.ghiSo).not.toHaveBeenCalled();
-    expect(lenhGhiAnh()).toHaveLength(0);
-    // Người dùng xem lại rồi bấm lần nữa: chi bằng chứng từ của ảnh còn trên phiếu.
+    expect(H.chi).not.toHaveBeenCalled();
+    // Người dùng xem lại rồi bấm lần nữa: chi bằng ảnh đang có trên phiếu.
     fireEvent.click(screen.getByRole('button', { name: 'Chi' }));
-    await waitFor(() => expect(H.ghiSo).toHaveBeenCalledTimes(1));
-    expect(H.ghiSo.mock.calls[0][0].evidenceIds).toEqual([EV_CU]);
+    await waitFor(() => expect(H.chi).toHaveBeenCalledTimes(1));
+    expect(H.chi.mock.calls[0]?.[0]).toMatchObject({ attachmentUrls: [] });
   });
 
   it('đóng hộp khi ảnh đang tải: huỷ thật lệnh tải', async () => {
@@ -881,9 +717,9 @@ describe('tải ảnh nhanh và chịu mạng chập chờn', () => {
     render(<Khung />);
     chon();
     await waitFor(() => expect(H.taiLen).toHaveBeenCalledTimes(1));
-    fireEvent.click(screen.getByRole('button', { name: 'Huỷ bỏ' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Đóng' }));
     await waitFor(() => expect(tai.opts().resilient?.signal?.aborted).toBe(true));
-    expect(H.ghiSo).not.toHaveBeenCalled();
+    expect(H.chi).not.toHaveBeenCalled();
   });
 
   it('chọn 4 ảnh: tải cùng lúc tối đa 3 tấm, xong một tấm thì tấm thứ tư mới đi', async () => {
@@ -894,25 +730,19 @@ describe('tải ảnh nhanh và chịu mạng chập chờn', () => {
     await waitFor(() => expect(H.taiLen).toHaveBeenCalledTimes(3));
     await act(() => new Promise((r) => setTimeout(r, 30)));
     expect(H.taiLen).toHaveBeenCalledTimes(3);
-    lenh[0].xong();
+    lenh[0]!.xong();
     await waitFor(() => expect(H.taiLen).toHaveBeenCalledTimes(4));
-    expect((H.taiLen.mock.calls[3][2] as File).name).toBe('d.png');
+    expect((H.taiLen.mock.calls[3]![2] as File).name).toBe('d.png');
   });
 });
 
-it('thêm chứng từ hoa hồng: chỉ thêm ảnh thì không hỏi lý do, máy chủ nhận câu cố định', async () => {
-  render(<Khung hoaHong />);
-  const {url}=await themAnh('bo-sung-chung-tu.png');
-  expect(screen.queryByLabelText(/Lý do thay đổi chứng từ hoa hồng/)).toBeNull();
-  fireEvent.click(screen.getByRole('button',{name:'Chi'}));
-  await waitFor(()=>expect(H.ghiSo).toHaveBeenCalledOnce());
-  expect(screen.queryByText(/Nhập lý do cụ thể từ 8/)).toBeNull();
-  expect(H.goiMayChu).toHaveBeenCalledWith('intervene_commission_v1',expect.objectContaining({
-    p_stage:'ANNOTATE',p_reason:COMMISSION_EVIDENCE_ADD_REASON,p_payload:expect.objectContaining({add_attachments:[url],remove_attachments:[]}),
-  }));
-});
+/** Ghi ảnh lên phiếu, còn dùng ở hộp chốt chi lợi nhuận. */
+const nhanGhiAnh = () => H.goiMayChu.mockImplementation((fn: string) => Promise.resolve(fn === 'adopt_voucher_attachments_as_evidence_v2'
+  ? { data: { evidence_ids: ['ev-1'], skipped: [] }, error: null } : { data: { id: PHIEU, changed: true }, error: null }));
+const lenhGhiAnh = () => H.goiMayChu.mock.calls.filter(([fn]) => fn === 'annotate_income_expense_v1');
 
 it('commit add-only của hoa hồng giữ lý do đúng và không gọi writer thiếu lý do',async()=>{
+  nhanGhiAnh();
   const url=`${KHO}nguoi-lap/anh-moi.png`;
   const invalid=await commitPostingAttachmentChanges(PHIEU,{add:[url],remove:[],commissionReason:'   '});
   expect(invalid.ok).toBe(false);expect(H.goiMayChu).not.toHaveBeenCalled();
@@ -922,43 +752,12 @@ it('commit add-only của hoa hồng giữ lý do đúng và không gọi writer
   expect(lenhGhiAnh()).toHaveLength(0);
 });
 
-it('đính chứng từ ngay của hoa hồng chặn trước upload và truyền lý do vào ANNOTATE',async()=>{
-  const client=new QueryClient();
-  const {result}=renderHook(()=>useAttachPostingEvidence(),{wrapper:({children})=><QueryClientProvider client={client}>{children}</QueryClientProvider>});
-  const file=new File(['anh'],'chung-tu.png',{type:'image/png'});
-  await result.current(file,{voucherId:PHIEU,userId:USER,commissionReason:''});
-  expect(H.taiLen).not.toHaveBeenCalled();expect(H.goiMayChu).not.toHaveBeenCalled();
-  const receipt=await result.current(file,{voucherId:PHIEU,userId:USER,commissionReason:'Bổ sung bằng chứng chuyển khoản đúng'});
-  expect(receipt?.attachedToVoucher).toBe(true);
-  expect(H.goiMayChu).toHaveBeenCalledWith('intervene_commission_v1',expect.objectContaining({p_stage:'ANNOTATE',p_reason:'Bổ sung bằng chứng chuyển khoản đúng'}));
-  expect(lenhGhiAnh()).toHaveLength(0);
-});
-
-it('lỗi can thiệp chứng từ hoa hồng không đi đường lùi để ghi sổ',async()=>{
-  render(<Khung hoaHong />);
-  await themAnh('chung-tu-bi-tu-choi.png');
-  may.loiGhiAnh={message:'permission denied'};
-  fireEvent.click(screen.getByRole('button',{name:'Chi'}));
-  await waitFor(()=>expect(H.goiMayChu.mock.calls.some(([name])=>name==='intervene_commission_v1')).toBe(true));
-  await screen.findByRole('alert');
-  expect(H.ghiSo).not.toHaveBeenCalled();expect(H.khoChungTu).not.toHaveBeenCalled();
-});
-
-it('gỡ chứng từ hoa hồng: lý do bắt buộc trước mọi lệnh ghi và lưu đúng giai đoạn', async () => {
-  may.anh = [ANH_CU];
-  render(<Khung hoaHong />);
-  await waitFor(() => expect(oAnh(ANH_CU)).not.toBeNull());
-  const {url} = await themAnh('thay-chung-tu.png');
-  fireEvent.click(within(oAnh(ANH_CU)!).getByRole('button', {name:/Gỡ/}));
-  fireEvent.click(screen.getByRole('button', {name:'Chi'}));
-  await screen.findByText(/Nhập lý do cụ thể từ 8/);
-  expect(H.ghiSo).not.toHaveBeenCalled();
-  expect(H.goiMayChu.mock.calls.some(([name]) => name === 'intervene_commission_v1')).toBe(false);
-  fireEvent.change(screen.getByLabelText(/Lý do thay đổi chứng từ hoa hồng/), {target:{value:'Thay chứng từ đính nhầm bằng bản đúng'}});
-  fireEvent.click(screen.getByRole('button', {name:'Chi'}));
-  await waitFor(() => expect(H.ghiSo).toHaveBeenCalledOnce());
-  expect(H.goiMayChu).toHaveBeenCalledWith('intervene_commission_v1', expect.objectContaining({
-    p_voucher_id:PHIEU,p_stage:'ANNOTATE',p_reason:'Thay chứng từ đính nhầm bằng bản đúng',
-    p_payload:expect.objectContaining({add_attachments:[url],remove_attachments:[ANH_CU]}),
-  }));
+it('ảnh đã ghi lên phiếu nhưng đọc lại chứng từ hỏng: vẫn báo ảnh đã lưu, không báo hỏng cả lượt',async()=>{
+  const cau=vi.spyOn(console,'error').mockImplementation(()=>undefined);
+  H.goiMayChu.mockImplementation((fn: string) => Promise.resolve(fn === 'adopt_voucher_attachments_as_evidence_v2'
+    ? { data: null, error: { code: '42501', message: 'permission denied' } } : { data: { id: PHIEU, changed: true }, error: null }));
+  const result=await commitPostingAttachmentChanges(PHIEU,{add:[`${KHO}nguoi-lap/anh-moi.png`],remove:[]});
+  expect(result).toMatchObject({ok:true,evidenceReadFailed:true,evidenceIds:[],message:expect.stringContaining('Ảnh đã lưu trên phiếu')});
+  expect(lenhGhiAnh()).toHaveLength(1);
+  cau.mockRestore();
 });

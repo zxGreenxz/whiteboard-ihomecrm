@@ -3,7 +3,7 @@
 //
 //  - Bộ dò chi cố định dùng chung (computeProfitReportChecks, cùng hàm Báo cáo LN gọi)
 //    cho tháng đang chốt và ĐÚNG các toà đang chọn. Cơ sở dò = cơ sở chip trên Báo cáo
-//    LN: theo KỲ PHÂN BỔ, gồm phiếu CHỜ DUYỆT, chỉ KQKD, so với mức khai ở "Phí cố định
+//    LN: theo KỲ PHÂN BỔ, gồm phiếu chờ thu / chưa chi, chỉ KQKD, so với mức khai ở "Phí cố định
 //    theo toà". Chỉ tải khi người xem chốt được (`enabled`).
 //  - Toà vận hành cho chủ nhà trong kỳ (landlord_operations_list_v1): lỗi / không có quyền
 //    / RPC chưa lên production ⇒ IM LẶNG, tập rỗng — chỉ mất nhãn, không làm màn đỏ

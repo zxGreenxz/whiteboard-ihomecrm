@@ -323,7 +323,7 @@ it("chỉ tính dư hiệu lực và giữ cả lịch sử hủy, nháp, chuy�
     ] });
   expect(tong).toMatchObject({ soHoaDon: 4, noHoaDon: 1100, conNo: 1100 });
   const rows = nhom[1]!.dong;
-  expect(rows.find(row => row.id === "tt-p1")).toMatchObject({ daThu: null, ghiChu: "Đã đảo 21/11/2026 · Nhầm sổ" });
+  expect(rows.find(row => row.id === "tt-p1")).toMatchObject({ daThu: null, ghiChu: "Đã huỷ 21/11/2026 · Nhầm sổ" });
   expect(rows.filter(row => row.laDongCon && row.daThu)).toHaveLength(1);
 });
 

@@ -25,8 +25,8 @@ const COLUMN_LABELS: Record<string, string> = {
   contract_id: "Hợp đồng",
   invoice_id: "Hoá đơn",
   attachments: "Đính kèm",
-  approval_status: "Trạng thái duyệt",
-  approved_at: "Mốc duyệt",
+  approval_status: "Trạng thái phiếu",
+  approved_at: "Mốc ghi nhận",
   approved_by: "Người duyệt",
   posting_status: "Trạng thái ghi sổ",
   posting_mode: "Cách ghi sổ",
@@ -113,7 +113,7 @@ export const GEOFENCE_OK_UNMEASURED_TEXT = "Đã lấy vị trí — toà chưa 
 const ENUM_LABELS: Record<string, Record<string, string>> = {
   type: { INCOME: "Phiếu thu", EXPENSE: "Phiếu chi" },
   approval_status: {
-    UNAPPROVED: "Chờ duyệt",
+    UNAPPROVED: "Chưa ghi nhận",
     APPROVED: "Đã ghi nhận",
     CANCELLED: "Đã huỷ",
   },

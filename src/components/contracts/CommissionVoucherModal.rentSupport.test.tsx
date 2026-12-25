@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render as renderGoc, screen, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactElement } from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { RentSupportPayoutForm } from './RentSupportPayoutForm';
 import type { SupportRead } from '@/lib/rentSupportApi';
@@ -10,7 +12,6 @@ vi.mock('@/lib/rentSupportApi', async original => ({ ...await original<typeof im
   prepareContractPayoutsWithSupport: api.prepare, executeContractPayoutOperation: api.execute, readContractPayoutOperation: api.read, readContractPayoutRequest: api.readRequest,
   readRentSupportDepositCandidate: api.candidate, verifyRentSupportDepositPayee: api.verify, registerRentSupportParty: api.register }));
 vi.mock('@/hooks/useRentSupportParties', () => ({ useRentSupportParties: () => ({ data: [{ party_id: '11111111-1111-4111-8111-111111111111', kind: 'EXTERNAL', profile_id: null, display_name: 'Sale đã xác minh' }], isFetching: false, isError: false }) }));
-vi.mock('@/hooks/useAccounts', () => ({ useAccounts: () => ({ data: [{ id: '22222222-2222-4222-8222-222222222222', name: 'Sổ quỹ' }] }) }));
 vi.mock('@/hooks/useCommissionManager', () => ({ useCommissionManagerOptions: () => ({ data: [] }) }));
 vi.mock('@/hooks/useCommissionVoucher', () => ({ useRetryCommissionVoucher: () => ({ mutateAsync: api.retry, isPending: false }) }));
 vi.mock('@/components/income-expenses/AttachmentUpload', () => ({ default: () => null }));
@@ -27,6 +28,8 @@ const template={action:'ADOPT_DEPOSIT_BONUS',kind:'BONUS',source_id:sourceId,par
 const candidateReady={version:1,state:'READY',plan_revision:2,verification:null,candidate:{...facts,current_net:'500000',already_paid:'0',intent_template:template},issues:[]};
 const candidateUnverified={version:1,state:'NEEDS_REVIEW',plan_revision:2,candidate:null,verification:facts,issues:[{code:'PAYEE_UNVERIFIED',message:'private constraint'}]};
 function quote(_org: string, input: { payoutContext: PayoutContext }) { return { quote_hash: 'hash', payload_hash: 'payload', plan_revision: 2, payload: plan.financial!.payload, committed_total: '1800000', due_upfront: '1800000', unallocated: '0', state: 'READY', issues: [], months: [], sources: input.payoutContext.intents.map(intent => ({ source_id: intent.source_id ?? (intent.kind === 'BONUS' ? sourceId : party), kind: intent.kind, gross_original: intent.gross_amount, already_paid: '0', prior_withheld: '0', remaining_payable: intent.gross_amount, available_to_withhold: intent.gross_amount, current_withheld: intent.kind === 'BONUS' ? '500000' : '1800000', net_this_operation: intent.kind === 'BONUS' || intent.gross_amount === '1800000' ? '0' : '1200000', origin: intent.source_id ? 'EXISTING' : 'PROPOSED', intent_id: intent.intent_id, route: intent.route })) }; }
+// Phiếu vừa lập có lối mở ở trang Thu chi nên form luôn nằm trong router như trong app.
+const render = (ui: ReactElement) => renderGoc(ui, { wrapper: MemoryRouter });
 function setup(liveRows = rows, currentPlan = plan) { return render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><RentSupportPayoutForm organizationId="org1" contractId={contract} plan={currentPlan} prefill={prefill} rows={liveRows as never} refetchRows={api.refresh} /></QueryClientProvider>); }
 function deferred<T>() { let resolve!: (value: T) => void; const promise = new Promise<T>(done => { resolve = done; }); return { promise, resolve }; }
 async function selectParty() { fireEvent.change(screen.getByLabelText('Người hưởng hoa hồng'), { target: { value: party } }); await waitFor(() => expect((screen.getByRole('button', { name: 'Tạo phiếu ròng' }) as HTMLButtonElement).disabled).toBe(false)); }
@@ -278,7 +281,8 @@ it('uses ordinary voucher recipient details without another identity selector fo
   await waitFor(() => expect((screen.getByRole('button', { name: 'Tạo phiếu ròng' }) as HTMLButtonElement).disabled).toBe(false));
   expect(api.register.mock.calls[0][2]).toMatchObject({ profileId: null, displayName: 'Môi giới A' });
   fireEvent.click(screen.getByRole('button', { name: 'Tạo phiếu ròng' }));
-  await screen.findByText(/Đã có phiếu PC-NET/);
+  expect((await screen.findByRole('link', { name: 'PC-NET' })).getAttribute('href')).toBe(`/income-expense/voucher/${contract}`);
+  expect(screen.getByText(/chưa chi\./)).toBeTruthy();
   expect(api.prepare.mock.calls[0][1].payload.intents[0]).toMatchObject({ party_id: party, recipient_name: 'Môi giới A' });
 });
 

@@ -10,6 +10,7 @@ import { canUse } from "@/lib/permissionPages";
 import { CompanyWalletError } from "@/lib/companyWallet/service";
 import { expenseCashbooksForOrg } from "@/lib/quickEntry/cashbook";
 import { MoneyRangeError, sumMoney } from "@/lib/personalFinance/money";
+import { chuTrangThai, suyTrangThai } from "@/lib/thuChi/hopDong";
 import { money } from "./presentation";
 import { MonthPicker } from "./FinanceViews";
 
@@ -21,15 +22,8 @@ type Request = Parameters<ReturnType<typeof useCompanyWalletMutation>["mutateAsy
 const kinds = [["bank", "Ngân hàng"], ["sp_card", "Thẻ SP"], ["credit_card", "Thẻ tín dụng"], ["cash", "Tiền mặt"]] as const;
 const kindLabel = (kind: string) => kinds.find(([value]) => value === kind)?.[1] ?? kind;
 const isPosted = (t: Transaction) => t.approval_status !== "CANCELLED" && t.posting_status === "POSTED" && !t.deleted_at;
-function statusLabel(t: Transaction) {
-  if (t.approval_status === "CANCELLED" || t.deleted_at) return "Đã hủy";
-  if (t.posting_status === "REVERSED") return "Đã hoàn tác";
-  if (t.posting_status === "POSTED") return t.type === "INCOME" ? "Đã thu" : "Đã chi";
-  if (t.review_state === "CHANGES_REQUESTED") return "Cần bổ sung";
-  if (t.review_state === "DISPUTED") return "Đang tranh chấp";
-  if (t.approval_status === "APPROVED") return t.type === "INCOME" ? "Đã duyệt · Chưa thu" : "Đã duyệt · Chưa chi";
-  return "Chờ duyệt";
-}
+const isCancelled = (t: Transaction) => t.approval_status === "CANCELLED" || !!t.deleted_at;
+const statusLabel = (t: Transaction) => chuTrangThai(isCancelled(t) ? "DA_HUY" : suyTrangThai(t));
 
 export default function CompanyFinance({ view, month, onMonth, search = "", hidden = false, onManage, onEntry, onCreateCashbook }: {
   view: "overview" | "ledger" | "reports" | "settings";
@@ -151,13 +145,14 @@ function CompanyWalletActivity({ snapshot, view, month, onMonth, search, hidden,
   const rows = snapshot.transactions.filter(row => row.user_id === snapshot.owner_id && row.organization_id === snapshot.organization_id)
     .filter(row => view === "ledger" ? (!dateFrom || row.voucher_date >= dateFrom) && (!dateTo || row.voucher_date <= dateTo) : row.voucher_date.startsWith(month))
     .filter(row => (!walletId || row.wallet_id === walletId) && (type === "all" || row.type === type))
-    .filter(row => status === "all" || (status === "posted" ? isPosted(row) : status === "cancelled" ? row.approval_status === "CANCELLED" || !!row.deleted_at : status === "reversed" ? row.posting_status === "REVERSED" : !isPosted(row) && row.approval_status !== "CANCELLED" && row.posting_status !== "REVERSED" && !row.deleted_at))
+    .filter(row => status === "all" || (status === "posted" ? isPosted(row) : status === "cancelled" ? isCancelled(row) : !isPosted(row) && !isCancelled(row)))
     .filter(row => `${row.name} ${row.code} ${row.total_amount} ${snapshot.wallets.find(wallet => wallet.id === row.wallet_id)?.name ?? ""}`.toLocaleLowerCase("vi").includes(search.toLocaleLowerCase("vi")))
     .sort((a, b) => b.voucher_date.localeCompare(a.voucher_date) || b.created_at.localeCompare(a.created_at) || b.id.localeCompare(a.id));
-  let income = 0, expense = 0, balance: number | null = null;
+  let income = 0, expense = 0, unpaid = 0, balance: number | null = null;
   try {
     income = sumMoney(rows.filter(row => isPosted(row) && row.type === "INCOME").map(row => row.total_amount));
     expense = sumMoney(rows.filter(row => isPosted(row) && row.type === "EXPENSE").map(row => row.total_amount));
+    unpaid = sumMoney(rows.filter(row => row.type === "EXPENSE" && !isPosted(row) && !isCancelled(row)).map(row => row.total_amount));
     if (snapshot.wallets.every(wallet => wallet.balance_visible && wallet.balance !== null)) balance = sumMoney(snapshot.wallets.map(wallet => wallet.balance ?? 0));
   } catch (error) { if (error instanceof MoneyRangeError) return <p role="alert">{error.message}</p>; throw error; }
   return <>
@@ -172,10 +167,10 @@ function CompanyWalletActivity({ snapshot, view, month, onMonth, search, hidden,
       <label className="pf-field">Từ ngày<input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)} /></label><label className="pf-field">Đến ngày<input type="date" value={dateTo} min={dateFrom} onChange={e => setDateTo(e.target.value)} /></label>
       <label className="pf-field">Ví công ty<select aria-label="Ví công ty" value={walletId} onChange={e => setWalletId(e.target.value)}><option value="">Mọi ví công ty</option>{snapshot.wallets.map(wallet => <option key={wallet.id} value={wallet.id}>{wallet.name}</option>)}</select></label>
       <label className="pf-field">Loại giao dịch<select aria-label="Loại giao dịch" value={type} onChange={e => setType(e.target.value)}><option value="all">Thu và chi</option><option value="EXPENSE">Chi</option><option value="INCOME">Thu</option></select></label>
-      <label className="pf-field">Trạng thái phiếu<select aria-label="Trạng thái phiếu" value={status} onChange={e => setStatus(e.target.value)}><option value="all">Mọi trạng thái</option><option value="posted">Đã thu/chi</option><option value="pending">Chờ xử lý</option><option value="cancelled">Đã hủy</option><option value="reversed">Đã hoàn tác</option></select></label>
+      <label className="pf-field">Trạng thái phiếu<select aria-label="Trạng thái phiếu" value={status} onChange={e => setStatus(e.target.value)}><option value="all">Mọi trạng thái</option><option value="posted">Đã thu/chi</option><option value="pending">Chưa thu/chi</option><option value="cancelled">Đã huỷ</option></select></label>
     </div>}
     <section className="pf-card">
-      <div className="pf-between"><strong>{rows.length} phiếu công ty</strong><span data-testid="company-month-totals">Đã thu {hidden ? "••••" : money(income)} · Đã chi {hidden ? "••••" : money(expense)}</span></div>
+      <div className="pf-between"><strong>{rows.length} phiếu công ty</strong><span data-testid="company-month-totals">Đã thu {hidden ? "••••" : money(income)} · Đã chi {hidden ? "••••" : money(expense)}{unpaid > 0 && <> · Chưa chi {hidden ? "••••" : money(unpaid)}</>}</span></div>
       {!rows.length && <p className="pf-empty">Chưa có phiếu công ty phù hợp.</p>}
       {view === "reports" ? snapshot.wallets.map(wallet => {
         const posted = rows.filter(row => row.wallet_id === wallet.id && isPosted(row));

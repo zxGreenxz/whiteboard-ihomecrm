@@ -311,7 +311,7 @@ export const ACTION_LABELS: Record<ActionKey, string> = {
   view:           "Xem",
   create:         "Tạo",
   edit:           "Sửa",
-  edit_draft:     "Sửa phiếu chờ duyệt",
+  edit_draft:     "Sửa phiếu chưa chi, chờ thu",
   delete:         "Xoá",
   record_payment: "Thu tiền",
   approve:        "Duyệt",

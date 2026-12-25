@@ -1,0 +1,262 @@
+// Hợp đồng giữa web và máy chủ của MỘT ĐƯỜNG THU CHI (25/12/2026): mỗi thao tác tiền trên phiếu có đúng một hàm máy
+// chủ, mọi màn gọi chung. Tệp này giữ kiểu dữ liệu của sáu hàm `thu_chi_*_v1`, phép đọc kết quả có kiểm hình dạng, và chữ
+// trạng thái phiếu. Thuần dữ liệu: không gọi mạng, không React.
+//
+// ĐỌC KẾT QUẢ. Chặt với những ô trả lời «đúng phiếu chưa, xong chưa» (mã phiếu, trạng thái, `changed`, `allowed`): thiếu
+// hoặc lạ thì ném TypeError, và lõi chống gửi trùng coi lần ghi đó là CHƯA RÕ KẾT QUẢ (giữ dấu, lần bấm sau đối chiếu).
+// Ô chỉ để hiển thị (mã bút toán, phiên bản, câu tác động) thiếu thì thành null hoặc mảng rỗng: tiền đã vào sổ rồi, không
+// báo hỏng một lần chi chỉ vì thiếu chữ.
+
+// ── Trạng thái phiếu ────────────────────────────────────────────────────────────────────────────────────────────────
+
+export const TRANG_THAI_PHIEU = ['CHUA_CHI', 'DA_CHI', 'CHO_THU', 'DA_THU', 'DA_HUY', 'GHI_NHAN'] as const;
+export type TrangThaiPhieu = (typeof TRANG_THAI_PHIEU)[number];
+
+const CHU_TRANG_THAI: Readonly<Record<TrangThaiPhieu, string>> = {
+  CHUA_CHI: 'Chưa chi',
+  DA_CHI: 'Đã chi',
+  CHO_THU: 'Chờ thu',
+  DA_THU: 'Đã thu',
+  DA_HUY: 'Đã huỷ',
+  GHI_NHAN: 'Ghi nhận nội bộ',
+};
+
+/** Chữ hiện trên màn của một trạng thái phiếu. */
+export const chuTrangThai = (state: TrangThaiPhieu): string => CHU_TRANG_THAI[state];
+
+/** Các ô của một dòng phiếu đủ để biết trạng thái. `account_is_virtual`: sổ trên phiếu là sổ ảo (danh sách Thu chi có sẵn). */
+export interface DongPhieu {
+  type?: string | null;
+  approval_status?: string | null;
+  posting_status?: string | null;
+  posting_mode?: string | null;
+  account_is_virtual?: boolean | null;
+}
+
+/**
+ * Trạng thái phiếu suy ngay từ dòng dữ liệu, để danh sách hiện chữ mà không phải chờ hỏi nút (`thu_chi_thao_tac_v1`).
+ * Tiền ra vào sổ chỉ đọc ở `posting_status`: phiếu chi đã duyệt mà chưa vào sổ, hoặc đã hoàn tác, vẫn là Chưa chi. Phiếu thu
+ * cọc cũ mang `posting_mode = NON_CASH` nhưng tiền nằm thật trong sổ quỹ, nên POSTED được xét trước.
+ */
+export function suyTrangThai(row: DongPhieu): TrangThaiPhieu {
+  if (row.approval_status === 'CANCELLED') return 'DA_HUY';
+  const laThu = row.type === 'INCOME';
+  if (!laThu && row.account_is_virtual === true) return 'GHI_NHAN';
+  if (row.posting_status === 'POSTED') return laThu ? 'DA_THU' : 'DA_CHI';
+  if (row.posting_mode === 'NON_CASH' || row.posting_status === 'NOT_APPLICABLE') return 'GHI_NHAN';
+  return laThu ? 'CHO_THU' : 'CHUA_CHI';
+}
+
+// ── Đầu vào của sáu hàm (chưa gồm mã yêu cầu: hook tự gắn) ───────────────────────────────────────────────────────────
+
+/** Lý do hoàn tác và huỷ phải đủ dài để còn đối soát về sau; máy chủ từ chối dưới 8 ký tự. */
+export const LY_DO_TOI_THIEU = 8;
+export const duLyDo = (reason: string | null | undefined): boolean => (reason ?? '').trim().length >= LY_DO_TOI_THIEU;
+
+/** Mỗi lần Chi nhiều nhận tối đa chừng này phiếu. */
+export const CHI_NHIEU_TOI_DA = 60;
+/** Mỗi lượt hỏi nút nhận tối đa chừng này phiếu (hook tự chia lượt). */
+export const HOI_NUT_TOI_DA = 200;
+
+interface LanChi {
+  cashbookId: string;
+  /** Ngày chi, 'YYYY-MM-DD'. */
+  postedOn: string;
+  /** Id ảnh chứng từ (`finance_evidence_objects`). Rỗng: máy chủ nhận ảnh đang đính trên phiếu; vẫn không có ảnh thì từ chối. */
+  evidenceIds: readonly string[];
+  /** Đường dẫn ảnh vừa tải lên kho ảnh phiếu. Máy chủ đính vào (từng) phiếu rồi nhận luôn làm chứng từ, cùng lúc với lần chi. */
+  attachmentUrls?: readonly string[];
+}
+export interface ThuChiChiInput extends LanChi {
+  voucherId: string;
+  expectedApprovalVersion?: number | null;
+  expectedPostingVersion?: number | null;
+}
+export interface ThuChiChiNhieuInput extends LanChi {
+  voucherIds: readonly string[];
+}
+export interface ThuChiHoanTacInput {
+  voucherId: string;
+  reason: string;
+  expectedPostingVersion?: number | null;
+}
+export interface ThuChiHuyInput {
+  voucherId: string;
+  reason: string;
+  expectedApprovalVersion?: number | null;
+  expectedPostingVersion?: number | null;
+}
+export interface ThuChiTraLuongInput {
+  staffId: string;
+  /** Kỳ lương, ngày đầu tháng 'YYYY-MM-01'. */
+  periodMonth: string;
+  /** Tiền thực nhận, KHÔNG gồm tiền phòng trừ vào lương. */
+  takeHome: number;
+  cashbookId: string;
+  /** Ngày chi, 'YYYY-MM-DD'. */
+  paidOn: string;
+  note?: string | null;
+  evidenceIds: readonly string[];
+  /** Đường dẫn ảnh vừa tải lên kho ảnh phiếu. Máy chủ đính ảnh lên phiếu lương rồi nhận làm chứng từ, nên ảnh hiện ở danh sách Thu chi. */
+  attachmentUrls?: readonly string[];
+  /** Hoá đơn tiền phòng trừ vào lương và số tiền trừ. */
+  rentInvoiceId?: string | null;
+  rentAmount?: number | null;
+}
+
+// ── Kết quả ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Một câu cảnh báo của máy chủ (vượt mức, hoa hồng do người khác chi…). Chỉ để nói cho biết, không bao giờ chặn. */
+export interface ThuChiCanhBao { code: string; text: string; at: string | null }
+
+export interface ThuChiChiResult {
+  voucherId: string;
+  postingId: string | null;
+  approvalStatus: 'APPROVED';
+  postingStatus: 'POSTED';
+  approvalVersion: number | null;
+  postingVersion: number | null;
+  /** Cảnh báo của chính lần chi này, để báo ngay cho người vừa bấm. Phiếu vẫn đã vào sổ. */
+  warnings: ThuChiCanhBao[];
+}
+export interface ThuChiChiNhieuResult {
+  count: number;
+  total: number | null;
+  results: { voucherId: string; postingId: string | null; warnings: ThuChiCanhBao[] }[];
+}
+export interface ThuChiHoanTacResult {
+  voucherId: string;
+  reversalPostingId: string | null;
+  approvalStatus: string | null;
+  postingStatus: 'UNPOSTED' | 'REVERSED';
+  approvalVersion: number | null;
+  postingVersion: number | null;
+}
+
+const CHE_DO_HUY = ['THUONG', 'LUONG', 'HOA_HONG', 'HOAN_KHACH', 'BO_COC', 'LOI_NHUAN', 'BAN_GIAO', 'HOAN_HOA_DON', 'THU'] as const;
+export type ThuChiCheDoHuy = (typeof CHE_DO_HUY)[number];
+export interface ThuChiHuyResult {
+  voucherId: string;
+  /** false: phiếu đã huỷ từ trước, lần bấm này không đổi gì. */
+  changed: boolean;
+  /** true: mới gửi yêu cầu huỷ, còn chờ bên kia đồng ý (phiếu nằm trong phiên bàn giao đã nhận). */
+  pending: boolean;
+  mode: ThuChiCheDoHuy | null;
+  /** Câu tiếng Việt nói những gì đổi theo, hiện nguyên văn. */
+  effects: string[];
+  alsoCancelled: { voucherId: string; code: string | null }[];
+}
+export interface ThuChiTraLuongResult {
+  voucherId: string;
+  postingId: string | null;
+  rentOffset: number | null;
+}
+
+/** Câu trả lời của máy chủ cho một phiếu: trạng thái, ba nút, cảnh báo. Cảnh báo không bao giờ chặn nút. */
+export interface ThuChiNut {
+  voucherId: string;
+  state: TrangThaiPhieu;
+  pay: { allowed: boolean; reason: string | null; lockedCashbookId: string | null; hasImage: boolean };
+  undo: { allowed: boolean; reason: string | null };
+  cancel: { allowed: boolean; reason: string | null; mode: ThuChiCheDoHuy | null; effects: string[] };
+  warnings: ThuChiCanhBao[];
+}
+
+// ── Phép đọc ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+const dong = (value: unknown): Record<string, unknown> =>
+  value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : {};
+const mang = (value: unknown): Record<string, unknown>[] => (Array.isArray(value) ? value.map(dong) : []);
+const chu = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value : null);
+/** Số từ jsonb; `numeric` lớn có thể tới dưới dạng chuỗi. */
+const so = (value: unknown): number | null => {
+  const n = typeof value === 'string' && value.trim() ? Number(value) : value;
+  return typeof n === 'number' && Number.isFinite(n) ? n : null;
+};
+const cacCau = (value: unknown): string[] => (Array.isArray(value) ? value.flatMap(item => chu(item) ?? []) : []);
+const cheDoHuy = (value: unknown): ThuChiCheDoHuy | null => CHE_DO_HUY.find(item => item === value) ?? null;
+const cacCanhBao = (value: unknown): ThuChiCanhBao[] => mang(value).flatMap(item => {
+  const text = chu(item.text);
+  return text ? [{ code: chu(item.code) ?? '', text, at: chu(item.at) }] : [];
+});
+
+/** Nối các câu của máy chủ (tác động, cảnh báo) thành một đoạn: mỗi câu đúng một dấu chấm, câu trùng chỉ giữ một lần. */
+export const gopCau = (cau: readonly string[]): string =>
+  [...new Set(cau.map(item => item.trim()).filter(Boolean).map(item => (/[.!?…]$/.test(item) ? item : `${item}.`)))].join(' ');
+
+export function docKetQuaChi(value: unknown, voucherId: string): ThuChiChiResult {
+  const row = dong(value);
+  if (row.voucherId !== voucherId || row.approvalStatus !== 'APPROVED' || row.postingStatus !== 'POSTED') throw new TypeError('Chưa xác nhận được phiếu đã vào sổ quỹ.');
+  return {
+    voucherId, postingId: chu(row.postingId), approvalStatus: row.approvalStatus, postingStatus: row.postingStatus,
+    approvalVersion: so(row.approvalVersion), postingVersion: so(row.postingVersion), warnings: cacCanhBao(row.warnings),
+  };
+}
+
+/** Tất cả cùng vào sổ hoặc không phiếu nào: danh sách trả về phải đúng bằng danh sách đã gửi. */
+export function docKetQuaChiNhieu(value: unknown, voucherIds: readonly string[]): ThuChiChiNhieuResult {
+  const row = dong(value);
+  const results = mang(row.results).flatMap(item => {
+    const voucherId = chu(item.voucherId);
+    return voucherId ? [{ voucherId, postingId: chu(item.postingId), warnings: cacCanhBao(item.warnings) }] : [];
+  });
+  const daChi = new Set(results.map(item => item.voucherId));
+  if (daChi.size !== voucherIds.length || voucherIds.some(id => !daChi.has(id))) throw new TypeError('Chưa xác nhận được đủ các phiếu đã vào sổ quỹ.');
+  return { count: results.length, total: so(row.total), results };
+}
+
+export function docKetQuaHoanTac(value: unknown, voucherId: string): ThuChiHoanTacResult {
+  const row = dong(value);
+  if (row.voucherId !== voucherId || (row.postingStatus !== 'UNPOSTED' && row.postingStatus !== 'REVERSED')) throw new TypeError('Chưa xác nhận được phiếu đã hoàn tác.');
+  return {
+    voucherId, reversalPostingId: chu(row.reversalPostingId), approvalStatus: chu(row.approvalStatus), postingStatus: row.postingStatus,
+    approvalVersion: so(row.approvalVersion), postingVersion: so(row.postingVersion),
+  };
+}
+
+export function docKetQuaHuy(value: unknown, voucherId: string): ThuChiHuyResult {
+  const row = dong(value);
+  if (row.voucherId !== voucherId || typeof row.changed !== 'boolean') throw new TypeError('Chưa xác nhận được kết quả huỷ của đúng phiếu.');
+  const mode = cheDoHuy(row.mode);
+  return {
+    voucherId,
+    changed: row.changed,
+    pending: row.pending === true || mode === 'BAN_GIAO',
+    mode,
+    effects: cacCau(row.effects),
+    alsoCancelled: mang(row.alsoCancelled).flatMap(item => {
+      const id = chu(item.voucherId);
+      return id ? [{ voucherId: id, code: chu(item.code) }] : [];
+    }),
+  };
+}
+
+export function docKetQuaTraLuong(value: unknown): ThuChiTraLuongResult {
+  const row = dong(value);
+  const voucherId = chu(row.voucherId);
+  if (!voucherId) throw new TypeError('Chưa xác nhận được phiếu lương vừa lập.');
+  return { voucherId, postingId: chu(row.postingId), rentOffset: so(row.rentOffset) };
+}
+
+function docNut(row: Record<string, unknown>): ThuChiNut {
+  const pay = dong(row.pay), undo = dong(row.undo), cancel = dong(row.cancel);
+  const voucherId = chu(row.voucherId);
+  const state = TRANG_THAI_PHIEU.find(item => item === row.state);
+  if (!voucherId || !state || typeof pay.allowed !== 'boolean' || typeof undo.allowed !== 'boolean' || typeof cancel.allowed !== 'boolean') {
+    throw new TypeError('Chưa đọc được các nút thao tác của phiếu.');
+  }
+  return {
+    voucherId,
+    state,
+    pay: { allowed: pay.allowed, reason: chu(pay.reason), lockedCashbookId: chu(pay.lockedCashbookId), hasImage: pay.hasImage === true },
+    undo: { allowed: undo.allowed, reason: chu(undo.reason) },
+    cancel: { allowed: cancel.allowed, reason: chu(cancel.reason), mode: cheDoHuy(cancel.mode), effects: cacCau(cancel.effects) },
+    warnings: cacCanhBao(row.warnings),
+  };
+}
+
+/** Kết quả hỏi nút, tra theo mã phiếu. Phiếu người bấm không nhìn thấy thì không có trong kết quả. */
+export function docDanhSachNut(value: unknown): Record<string, ThuChiNut> {
+  if (!Array.isArray(value)) throw new TypeError('Chưa đọc được các nút thao tác của phiếu.');
+  return Object.fromEntries(value.map(item => docNut(dong(item))).map(nut => [nut.voucherId, nut]));
+}

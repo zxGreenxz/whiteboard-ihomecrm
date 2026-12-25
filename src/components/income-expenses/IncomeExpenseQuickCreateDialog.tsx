@@ -43,6 +43,10 @@ import {
   useCreateIncomeExpenseType,
 } from "@/hooks/useIncomeExpenseTypes";
 import { useCreateIncomeExpense } from "@/hooks/useIncomeExpenses";
+import { useMyCashbookAccessV2 } from "@/hooks/income-expenses/financeV2Mutations";
+import { useAttachmentGuard } from "@/hooks/useAttachmentGuard";
+import { useAuth } from "@/hooks/useAuth";
+import { BO_CHON_SO, NHAC_KHONG_GIU_SO, NHAC_SO_KHI_LAP_CHI, soDeChi } from "@/lib/thuChi/lapPhieu";
 import { useMyPermissions } from "@/hooks/useMyPermissions";
 import { useCanManageIeTypes } from "@/hooks/useCanManageIeTypes";
 import { canUse } from "@/lib/permissionPages";
@@ -56,6 +60,7 @@ import {
   type IeTypeRef,
 } from "@/lib/incomeExpenseQuickInput";
 import QuickCategoryInput from "./QuickCategoryInput";
+import AttachmentUpload from "./AttachmentUpload";
 import CategoryCombobox from "@/components/income-expense-types/CategoryCombobox";
 import { todayISO } from '@/lib/collect';
 import { DEPOSIT_ROOM_REQUIRED_MESSAGE, depositTypeIdSet, needsDepositRoom } from '@/lib/depositRoomRule';
@@ -86,6 +91,10 @@ const IncomeExpenseQuickCreateDialog = ({
   const [categoryEndIndex, setCategoryEndIndex] = useState<number | null>(null);
   const [accountId, setAccountId] = useState<string>("");
   const [accountTouched, setAccountTouched] = useState(false);
+  // Ảnh chứng từ của phiếu chi: có ảnh và đúng sổ thì lưu là Đã chi.
+  const [attachments, setAttachments] = useState<string[]>([]);
+  const { attachmentsBlocked, trackAttachment } = useAttachmentGuard();
+  const { data: authUser } = useAuth();
   // Bước phụ "Tạo hạng mục mới" (bắt buộc chọn Nhóm).
   const [creating, setCreating] = useState<{ name: string } | null>(null);
   const [newCategory, setNewCategory] = useState<string | null>(null);
@@ -104,6 +113,9 @@ const IncomeExpenseQuickCreateDialog = ({
   const placesIssue = placesFailed ? "Chưa tải được danh sách phòng."
     : buildingsQuery.isPending || roomsQuery.isPending ? "Đang tải danh sách phòng…" : undefined;
   const { data: accounts = [] } = useAccounts();
+  const { data: myAccess } = useMyCashbookAccessV2({ enabled: open });
+  const laPhieuChi = mode === "EXPENSE";
+  const soChonDuoc = useMemo(() => (laPhieuChi ? soDeChi(accounts, myAccess) : accounts), [laPhieuChi, accounts, myAccess]);
   const modeLower = mode === "INCOME" ? "income" : "expense";
   const { data: typeRows = [] } = useIncomeExpenseTypes(modeLower);
   const {selectedOrganizationId}=useOrganization();
@@ -197,21 +209,24 @@ const IncomeExpenseQuickCreateDialog = ({
       setCategoryEndIndex(null);
       setAccountId("");
       setAccountTouched(false);
+      setAttachments([]);
       setCreating(null);
       setNewCategory(null);
     }
   }, [open, defaultType]);
 
-  // Tự chọn sổ quỹ theo tòa nhà (đến khi user tự đổi).
+  // Tự chọn sổ quỹ theo tòa nhà (đến khi user tự đổi). Phiếu chi lưu là trừ tiền luôn nên không đoán bừa sổ đầu danh
+  // sách: chỉ lấy sổ của tòa, sổ mặc định, hoặc sổ duy nhất người lập đang giữ.
   useEffect(() => {
     if (!open || accountTouched || accounts.length === 0) return;
     const bid = parsed.buildingId;
     const byBuilding = bid
-      ? accounts.find((a) => a.quick_default_building_id === bid)
+      ? soChonDuoc.find((a) => a.quick_default_building_id === bid)
       : undefined;
-    const fallback = accounts.find((a) => a.is_default) ?? accounts[0];
+    const fallback = soChonDuoc.find((a) => a.is_default)
+      ?? (laPhieuChi && soChonDuoc.length > 1 ? undefined : soChonDuoc[0]);
     setAccountId((byBuilding ?? fallback)?.id ?? "");
-  }, [open, accountTouched, accounts, parsed.buildingId]);
+  }, [open, accountTouched, accounts, soChonDuoc, laPhieuChi, parsed.buildingId]);
 
   // Đưa con trỏ về cuối sau khi ghi đè input (chọn hạng mục).
   useEffect(() => {
@@ -239,6 +254,8 @@ const IncomeExpenseQuickCreateDialog = ({
     setMode(next);
     setLockedTypeId(null);
     setCategoryEndIndex(null);
+    // Danh sách sổ của phiếu thu và phiếu chi khác nhau: chọn lại theo loại mới.
+    setAccountTouched(false);
     setCreating(null);
     setNewCategory(null);
   };
@@ -294,7 +311,8 @@ const IncomeExpenseQuickCreateDialog = ({
     !depositNeedsRoom && (!isDeposit||(!hold.destinationChanged&&!hold.isError&&!hold.isLoading)) &&
     !!parsed.typeId &&
     parsed.amount != null &&
-    !!accountId &&
+    (laPhieuChi || !!accountId) &&
+    !attachmentsBlocked &&
     !createIE.isPending;
 
   const handleSubmit = async () => {
@@ -321,7 +339,7 @@ const IncomeExpenseQuickCreateDialog = ({
         repeat_cycle: "NONE",
         repeat_infinity: false,
         repeat_count: 0,
-        attachments: [],
+        attachments: laPhieuChi ? attachments : [],
         items: [
           {
             income_expense_type_id: parsed.typeId!,
@@ -334,13 +352,10 @@ const IncomeExpenseQuickCreateDialog = ({
         ],
       };
       setSaveError('');
-      if (isDeposit) {
-        const actor=await getSessionUser();
-        if (!actor || !selectedOrganizationId) throw new Error('Đăng nhập và chọn tổ chức trước khi lưu phiếu cọc.');
-        await createVoucherFromForm(input,{userId:actor.id,organizationId:selectedOrganizationId,create:createIE.mutateAsync});
-      } else {
-        await createIE.mutateAsync(input);
-      }
+      // Cùng một đường với form Thu chi: mất phản hồi rồi bấm Lưu lại thì đối chiếu, không lập (và không chi) lần hai.
+      const actor=await getSessionUser();
+      if (!actor || !selectedOrganizationId) throw new Error('Đăng nhập và chọn tổ chức trước khi lưu phiếu.');
+      await createVoucherFromForm(input,{userId:actor.id,organizationId:selectedOrganizationId,create:createIE.mutateAsync});
       onOpenChange(false);
       onSaved?.();
     } catch (error) {
@@ -466,27 +481,38 @@ const IncomeExpenseQuickCreateDialog = ({
       {/* Sổ quỹ */}
       <div className="space-y-1">
         <label className="text-[13px] font-medium block">
-          Sổ quỹ <span className="text-red-500">*</span>
+          Sổ quỹ {!laPhieuChi && <span className="text-red-500">*</span>}
         </label>
         <Select
-          value={accountId || undefined}
+          value={accountId}
           onValueChange={(v) => {
-            setAccountId(v);
+            setAccountId(v === BO_CHON_SO.value ? "" : v);
             setAccountTouched(true);
           }}
         >
-          <SelectTrigger>
+          <SelectTrigger aria-label="Sổ quỹ">
             <SelectValue placeholder="Chọn sổ quỹ" />
           </SelectTrigger>
           <SelectContent>
-            {accounts.map((a) => (
+            {laPhieuChi && <SelectItem value={BO_CHON_SO.value}>{BO_CHON_SO.label}</SelectItem>}
+            {soChonDuoc.map((a) => (
               <SelectItem key={a.id} value={a.id}>
                 {a.name}
               </SelectItem>
             ))}
           </SelectContent>
         </Select>
+        {laPhieuChi && (
+          <p className="text-xs text-muted-foreground">{soChonDuoc.length ? NHAC_SO_KHI_LAP_CHI : NHAC_KHONG_GIU_SO}</p>
+        )}
       </div>
+
+      {laPhieuChi && (
+        <div className="space-y-1">
+          <span className="text-[13px] font-medium block">Ảnh chứng từ</span>
+          <AttachmentUpload attachments={attachments} onChange={setAttachments} onPendingChange={trackAttachment} userId={authUser?.id ?? ""} />
+        </div>
+      )}
 
       {/* Preview */}
       {raw.trim().length > 0 && (

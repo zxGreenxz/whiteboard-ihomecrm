@@ -54,6 +54,6 @@ it('nhãn tiếng Việt: tiêu đề nhắc việc máy chủ, DISABLED/UNKNOWN
   expect(screen.getByText('Nhắc việc từ máy chủ')).toBeTruthy();
   expect(screen.getByText('Người nhận đã tắt đẩy về máy')).toBeTruthy();
   expect(screen.getByText('Chưa rõ kết quả')).toBeTruthy();
-  expect(screen.getByText('Phiếu chờ tôi duyệt · Không có người duyệt trong phạm vi')).toBeTruthy();
+  expect(screen.getByText('Phiếu chưa chi và khoản chi cần xem lại · Không có người duyệt trong phạm vi')).toBeTruthy();
   expect(screen.queryByText(/NO_APPROVER_IN_SCOPE/)).toBeNull();
 });

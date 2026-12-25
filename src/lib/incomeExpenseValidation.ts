@@ -96,8 +96,8 @@ const incomeExpenseFormBase = z.object({
     .optional(),
   repeat_infinity: z.boolean().optional(),
   repeat_count: z.coerce.number({ error: (issue) => (issue.input === undefined ? undefined : 'Nhập số lần lặp là số nguyên từ 1 đến 240.') }).int('Nhập số lần lặp là số nguyên từ 1 đến 240.').min(0, 'Nhập số lần lặp là số nguyên từ 1 đến 240.').max(240, 'Nhập số lần lặp là số nguyên từ 1 đến 240.').optional(),
-  // true (mặc định): phiếu định kỳ con tự APPROVED + kế thừa sổ. false: con sinh
-  // NHÁP (sổ trống) — thanh toán + duyệt tại trang Đóng tiền tập trung.
+  // Chỉ còn nghĩa với phiếu THU: true (mặc định) = phiếu con tự ghi nhận đã thu và kế thừa sổ, false = phiếu con nằm ở
+  // Chờ thu, sổ trống. Phiếu CHI lặp luôn sinh ở Chưa chi (25/12/2026) nên form không còn công tắc này cho phiếu chi.
   repeat_auto_approve: z.boolean().optional(),
   items: z.array(itemSchema).min(1, 'Vui lòng thêm ít nhất 1 hạng mục'),
 });
@@ -121,9 +121,8 @@ const repeatCountRule = (
 export const incomeExpenseFormSchema = incomeExpenseFormBase.superRefine(repeatCountRule);
 
 /**
- * Sửa phiếu Chờ duyệt CHƯA có sổ quỹ (phiếu hoa hồng, trả khách thanh lý, phiếu
- * con lặp chưa thanh toán…): được giữ sổ trống — người duyệt chọn sổ lúc duyệt.
- * Bắt chọn sổ ở đây là ép đổi dữ liệu chỉ để sửa một cái tên.
+ * Được để trống sổ quỹ: mọi phiếu CHI (sổ chọn lúc bấm Chi; bỏ trống thì phiếu lưu ở Chưa chi), và phiếu có sẵn mà chưa
+ * có sổ. Bắt chọn sổ ở đây là ép đổi dữ liệu chỉ để sửa một cái tên.
  */
 export const incomeExpenseNoAccountFormSchema = incomeExpenseFormBase
   .extend({ account_id: z.string() })
@@ -244,6 +243,9 @@ export const incomeExpenseBatchFormSchema = z.object({
 });
 
 export type IncomeExpenseBatchFormValues = z.infer<typeof incomeExpenseBatchFormSchema>;
+
+/** Phiếu tổng CHI: sổ được để trống, các phiếu lẻ lưu ở Chưa chi. */
+export const incomeExpenseBatchNoAccountFormSchema = incomeExpenseBatchFormSchema.extend({ account_id: z.string() });
 
 /**
  * Tên phiếu lẻ sinh ra từ một dòng của phiếu tổng.

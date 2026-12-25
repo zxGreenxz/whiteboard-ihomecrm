@@ -2,15 +2,15 @@ import { focusFirstError } from "@/lib/formErrors";
 import { voucherFailureMessage, voucherOutcomeUnknown, VoucherPartialError } from "@/lib/voucherFeedback";
 // =============================================================================
 // PeriodFeeSheet V2 — sheet MOBILE "Đóng tiền Tập trung theo Kỳ".
-// Mirror đầy đủ desktop V2: 3 trạng thái ô (chưa/CHỜ DUYỆT/đã đóng), sửa-hủy-ảnh
-// theo TỪNG phiếu, chống trùng, Không-áp-dụng, thang máy theo phiếu, ẩn Quản Lý
+// Mirror đầy đủ desktop V2: 3 trạng thái ô (chưa đóng/Chưa chi/đã đóng), sửa-ảnh
+// theo TỪNG phiếu (Chi, Hoàn tác, Huỷ: hộp chung của trang Thu chi, useHopPhieu), chống trùng, Không-áp-dụng, thang máy theo phiếu, ẩn Quản Lý
 // theo quyền, tab Lịch sử, form phiếu tổng bảo trì (sổ+ngày+ảnh) NGAY TRÊN MOBILE.
 // Ngoại lệ duy nhất: khu "Hợp đồng & quyết toán" chỉ có ở PeriodFeePanel (màn
 // rộng) — xem `menuCats` bên dưới.
 // =============================================================================
 
 import { useMemo, useRef, useState } from 'react';
-import { X, ChevronDown, Check, Camera, ArrowRight, LayoutGrid, Zap, Droplet, Calendar, HandCoins, Plus, Lock, Info, Edit3, Ban, Pencil, History, ListChecks, Trash2 } from 'lucide-react';
+import { X, ChevronDown, Check, Camera, ArrowRight, LayoutGrid, Zap, Droplet, Calendar, Plus, Lock, Info, Edit3, Ban, Pencil, History, ListChecks, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { fmtFull, fmtBillingMonth, todayISO } from '@/lib/collect';
 import { useIncomeExpenseFormBuildings } from '@/hooks/useIncomeExpenseFormScope';
@@ -26,11 +26,16 @@ import {
 } from '@/hooks/usePeriodFees';
 import { usePeriodFeeState, addMonths, rangeLabel } from '@/hooks/usePeriodFeeState';
 import { useCreateMaintenanceBatch, type MaintenanceBatchLine } from '@/hooks/useMaintenanceBatch';
+import { baoLapPhieu } from '@/hooks/income-expenses/baoPhieuVuaLap';
+import { useThuChiNut } from '@/hooks/thu-chi/useThuChiNut';
+import { nhacChuaChi } from '@/lib/periodFeeSlots';
+import { MoPhieu } from '@/components/thu-chi/MoPhieu';
+import { useHopPhieu } from '@/components/thu-chi/useHopPhieu';
 import { uploadReceiptToStorage, validateReceiptFile } from '@/lib/receiptUpload';
 import { FEE_CATEGORIES, FEE_GROUPS, feeCategoryOf, normalizeFeeCategoryKey, gridKeysFor, type FeeCategory, LEDGER_FAMILIES } from '@/lib/feeCategories';
 import { FeeIcon } from './feeIcons';
 import { UtilityBookMenu } from './UtilityBookMenu';
-import { UtilityCancelModal } from './UtilityCancelModal';
+import { NutPhieuPhi } from './NutPhieuPhi';
 import { UtilityReceiptThumb } from './UtilityReceiptThumb';
 import { PeriodFeeSharedModals } from './PeriodFeeSharedModals';
 import { DepositLedgerSection } from './SettlementPanels';
@@ -117,6 +122,10 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
   // module trong usePeriodFeeState (V3 §−1.6), không còn 2 Record độc lập.
   const S = usePeriodFeeState(period, gridCat, buildings, feeStatus.statusOf, feeAccounts.accountOf, { canForce: canForceFee, enabled: loadFeeDetails });
 
+  // Chi / Hoàn tác / Huỷ mọi phiếu trên sheet này: hộp chung của trang Thu chi.
+  const hop = useHopPhieu();
+  const nutBaoTri = useThuChiNut(show && fam === 'MAINTENANCE_BATCH' ? (maintenance.data ?? []).map((r) => r.voucherId) : []);
+
   const visibleIdsFor = (c: FeeCategory): string[] => {
     if (!c.elevatorGated) return buildingIds;
     return buildingIds.filter((id) => {
@@ -141,7 +150,7 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
       let total = 0, paidN = 0, rowDue = 0, rowDraftN = 0; const dueList: string[] = [];
       if (c.family === 'EN') { for (const b of buildingIds) for (const k of ['dien', 'nuoc'] as const) { const st = feeStatus.statusOf(b, k); if (st?.notApplicable) continue; total++; if (st && st.paidAmount > 0) paidN++; else { rowDue += st?.expectedAmount ?? 0; if (!dueList.includes(nameOf(b))) dueList.push(nameOf(b)); } } }
       else if (c.family === 'GRID') { for (const b of activeIdsFor(c)) { const st = feeStatus.statusOf(b, c.serverKey); total++; if (st && st.paidAmount > 0) paidN++; else { if (st && st.draftAmount > 0) { rowDraftN++; rowDue += st.draftAmount; } else rowDue += st?.expectedAmount ?? 0; dueList.push(nameOf(b)); } } }
-      // A3a: phiếu bảo trì CHỜ DUYỆT đã có phiếu nhưng chưa chi → không tính là paid.
+      // Phiếu bảo trì Chưa chi: đã có phiếu nhưng tiền chưa ra → không tính là đã chi.
       else if (c.family === 'MAINTENANCE_BATCH') {
         const l = maintenance.data ?? [];
         total = l.length;
@@ -155,7 +164,7 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
   }, [buildingIds, feeStatus.byKey, maintenance.data, elevatorIds, buildings, visibleCats]);
 
   const pick = (k: string) => { setCategory(k); setPickerOpen(false); setOnlyDue(false); setGridTab('pay'); setNaOpen(false); setExpectedEdit(null); };
-  const headerCat = (fam === 'over' ? undefined : cat) ?? { label: 'Tổng quan kỳ', sub: 'Còn thiếu phiếu · khớp Báo cáo Lợi Nhuận', icon: 'overview', accent: '#514c42' } as any;
+  const headerCat = (fam === 'over' ? undefined : cat) ?? { label: 'Tổng quan kỳ', sub: 'Khoản chưa đóng trong kỳ', icon: 'overview', accent: '#514c42' } as any;
 
   // ── Batch create (mobile) ──
   const [createOpen, setCreateOpen] = useState(false);
@@ -190,7 +199,6 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
     const book = batchBook ?? S.defaultBookId;
     if (batchLocked) return;
     const errors:Record<string,string>={};
-    if (!book) errors.batchBook='Chọn sổ quỹ ghi chi';
     if (!batchDate) errors.batchDate='Chọn ngày phiếu';
     if (!batchLines.length) errors.batchLines='Thêm ít nhất một dòng bảo trì';
     batchLines.forEach((line,i)=>{
@@ -198,11 +206,11 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
       if(!Number.isFinite(line.amount)||line.amount<=0)errors[`batchLines.${i}.amount`]='Nhập số tiền lớn hơn 0 cho dòng này';
     });
     setBatchErrors(errors);setBatchError(null);
-    if(Object.keys(errors).length){void focusFirstError(errors,{root:batchRoot.current,order:['batchDate','batchBook','batchLines']});return;}
+    if(Object.keys(errors).length){void focusFirstError(errors,{root:batchRoot.current,order:['batchDate','batchLines']});return;}
 
     try {
-      const result=await createBatch.mutateAsync({ payerName: payer, voucherDate: batchDate, accountId: book!, lines: batchLines, attachments: batchAtts });
-      toast.success(`Đã tạo đợt bảo trì gồm ${result.voucherCount} phiếu. Xem trạng thái duyệt và thu/chi của từng phiếu.`);
+      const result=await createBatch.mutateAsync({ payerName: payer, voucherDate: batchDate, accountId: book ?? '', lines: batchLines, attachments: batchAtts });
+      if (result.ketQuaChi) baoLapPhieu(result.ketQuaChi);
       setCreateOpen(false); setBatchLines([]); setPayer(''); setBatchAtts([]);
     } catch (ex) {
       const message=voucherFailureMessage(ex,'tạo đợt bảo trì');setBatchError(message);toast.error(message);
@@ -216,7 +224,9 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
   // ── EN card render (3 trạng thái + dòng chưa khai công tơ — §−1.1/§−1.5) ──
   const renderEnRow = (row: MeterRow) => {
     const k = row.key; const paid = EN.paidThisKy(row.accountId); const amount = EN.amountOf(k); const paying = EN.payingKey === k;
-    const pending = paid ? undefined : EN.pendingThisKy(row.accountId);
+    const chuaChi = EN.pendingThisKy(row.accountId);
+    const pending = paid ? undefined : chuaChi;
+    const nhac = amount > 0 ? nhacChuaChi(!!EN.attach[k], !!(EN.bookSel[k] ?? EN.defaultBookId)) : null;
     const justPaid = paid || pending ? undefined : EN.justPaidThisKy(row.accountId);
     const locked = !!paid || !!pending || justPaid != null;
     const Icon = row.type === 'electric' ? Zap : Droplet;
@@ -229,20 +239,20 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
         </div>
         {paid ? (
           <div className="ubc-paid">
-            <span className="ubc-paid-pill"><UtilityReceiptThumb attachments={paid.attachments} onView={EN.viewReceipt} size="sm" /><span className="ubc-paid-txt"><span className="ubc-paid-a">Đã đóng {paid.amount.toLocaleString('vi-VN')}</span><span className="ubc-paid-m">{fmtDate(paid.date)} · {paid.by}</span></span></span>
+            <span className="ubc-paid-pill"><UtilityReceiptThumb attachments={paid.attachments} onView={EN.viewReceipt} size="sm" /><span className="ubc-paid-txt"><MoPhieu voucherId={paid.voucherId} className="ubc-paid-a ptt-mophieu">Đã đóng {paid.amount.toLocaleString('vi-VN')}</MoPhieu><span className="ubc-paid-m">{fmtDate(paid.date)} · {paid.by}</span>{chuaChi && <MoPhieu voucherId={chuaChi.voucherId} className="ubc-paid-m ptt-mophieu">+{chuaChi.amount.toLocaleString('vi-VN')} chưa chi</MoPhieu>}</span></span>
             <span className="ubc-bookchip"><BookIcon size={13} />{paid.book}</span>
-            <button type="button" className="ubc-cancel" disabled={!canRecordPayment} onClick={() => EN.requestCancel(row)}><X /></button>
+            <NutPhieuPhi voucherId={paid.voucherId} trangThai="DA_CHI" hoi={EN.nut} hop={hop} />
           </div>
         ) : pending ? (
           <div className="ubc-paid">
             <span className="ubc-paid-pill draft">
               <UtilityReceiptThumb attachments={pending.attachments} onView={EN.viewReceipt} size="sm" />
               <span className="ubc-paid-txt">
-                <span className="ubc-paid-a">Đã tạo, chờ duyệt {pending.amount.toLocaleString('vi-VN')}</span>
+                <MoPhieu voucherId={pending.voucherId} className="ubc-paid-a ptt-mophieu">Chưa chi {pending.amount.toLocaleString('vi-VN')}</MoPhieu>
                 <span className="ubc-paid-m">{fmtDate(pending.date)} · {pending.by}</span>
               </span>
             </span>
-            <button type="button" className="ubc-cancel" title="Hủy phiếu chờ duyệt" disabled={!canRecordPayment} onClick={() => EN.requestCancel(row)}><X /></button>
+            <NutPhieuPhi voucherId={pending.voucherId} trangThai="CHUA_CHI" hoi={EN.nut} hop={hop} />
           </div>
         ) : justPaid != null ? (
           <div className="ubc-paid">
@@ -264,11 +274,22 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
             <UtilityBookMenu accounts={EN.myBooks} valueId={EN.bookSel[k] ?? null} defaultId={EN.defaultBookId} onPick={(id) => EN.setBook(k, id)} compact disabled={!canRecordPayment} />
             <button type="button" className={'ub-attach' + (EN.attach[k] ? ' has' : '')} disabled={!canRecordPayment || EN.uploadingKey === k} onClick={() => EN.onAttachClick(k)}>{EN.uploadingKey === k ? <span className="ub-spin dark" /> : <Camera />}</button>
             <button type="button" className="ub-paybtn" disabled={!canRecordPayment || paying} onClick={(e) => EN.submitPay(row, row.buildingName,e.currentTarget.closest('tr')??e.currentTarget.parentElement)}>{paying ? <span className="ub-spin" /> : <Check />}</button>
+            {nhac && <span className="ptt-nhac">{nhac}</span>}
           </div>
         )}
       </div>
     );
   };
+
+  /** Sửa + Chi / Hoàn tác / Huỷ của phiếu duy nhất trong ô; nhiều phiếu thì mở danh sách phiếu. */
+  const renderVoucherActs = (bId: string, v: PeriodFeeVoucher | null) => (v ? (
+    <>
+      <button type="button" className={'ptt-edit-btn' + (v.isAuto ? ' auto' : '')} title="Sửa phiếu" onClick={() => S.openEdit(bId, v)}><Edit3 /></button>
+      <NutPhieuPhi voucherId={v.id} trangThai={v.trangThai} hoi={S.nut} hop={hop} />
+    </>
+  ) : (
+    <button type="button" className="ptt-edit-btn" title="Các phiếu trong kỳ" onClick={() => setVlistFor(bId)}><ListChecks /></button>
+  ));
 
   // ── GRID card (3 trạng thái) ──
   const renderGridCard = (b: { id: string; name: string }) => {
@@ -280,13 +301,14 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
     const justPaid = !paid && !hasDraft ? S.justPaidOf(b.id) : undefined;
     if (onlyDue && paid) return null;
     const vouchers = S.vouchersOf(b.id);
-    const draftVoucher = vouchers.find((v) => v.status === 'UNAPPROVED');
-    const paidVouchers = vouchers.filter((v) => v.status === 'APPROVED');
-    const single = paidVouchers.length === 1 ? paidVouchers[0] : null;
+    // Ô có đúng một phiếu thì bấm ngay trên thẻ; nhiều phiếu thì mở danh sách phiếu.
+    const duyNhat = vouchers.length === 1 ? vouchers[0] : null;
+    const paidVoucher = vouchers.find((v) => v.trangThai !== 'CHUA_CHI');
     const n = S.nOf(b.id); const amount = S.amountOf(b.id); const paying = S.payingKey === b.id; const def = S.defaultAmountOf(b.id);
     const isEditingExp = expectedEdit?.bId === b.id;
-    // Rê chuột vào thẻ + Ctrl+V = đính ảnh (đã có phiếu thì append vào phiếu).
-    const pasteVoucher = paid ? (single ?? paidVouchers[0])?.id ?? null : null;
+    const nhac = amount > 0 ? nhacChuaChi(!!S.attach[b.id], !!(S.bookSel[b.id] ?? S.defaultBookFor(b.id))) : null;
+    // Rê chuột vào thẻ + Ctrl+V = đính ảnh (đã chi thì thêm thẳng vào phiếu).
+    const pasteVoucher = paid ? paidVoucher?.id ?? null : null;
     const canPaste = paid ? !!pasteVoucher : !hasDraft && !justPaid;
     return (
       <div className="ptt-m-card" key={b.id} {...(canPaste ? S.rowPasteProps(b.id, pasteVoucher) : {})}>
@@ -313,30 +335,20 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
         {paid ? (
           <div className="ubc-paid">
             <span className="ubc-paid-pill">
-              <UtilityReceiptThumb attachments={(single ?? paidVouchers[0])?.attachments ?? []} onView={onView} size="sm" />
-              <span className="ubc-paid-txt"><span className="ubc-paid-a">Đã đóng {st!.paidAmount.toLocaleString('vi-VN')}</span><span className="ubc-paid-m">{fmtDate(st!.coveredStart)}{hasDraft ? ` · +${formatVN(st!.draftAmount)} chờ duyệt` : ''}</span></span>
+              <UtilityReceiptThumb attachments={paidVoucher?.attachments ?? []} onView={onView} size="sm" />
+              <span className="ubc-paid-txt">{duyNhat ? <MoPhieu voucherId={duyNhat.id} className="ubc-paid-a ptt-mophieu">Đã đóng {st!.paidAmount.toLocaleString('vi-VN')}</MoPhieu> : <span className="ubc-paid-a">Đã đóng {st!.paidAmount.toLocaleString('vi-VN')}</span>}<span className="ubc-paid-m">{fmtDate(st!.coveredStart)}{hasDraft ? ` · +${formatVN(st!.draftAmount)} chưa chi` : ''}</span></span>
             </span>
-            {(single ?? paidVouchers[0])?.isAuto && <span className="ptt-auto">TỰ ĐỘNG</span>}
+            {paidVoucher?.isAuto && <span className="ptt-auto">TỰ ĐỘNG</span>}
             <span className="ptt-m-cardacts">
-              <button type="button" className="ptt-quickcam" title="Đính nhanh ảnh" disabled={!canRecordPayment || S.uploadingKey === `__quick__${b.id}`} onClick={() => S.onQuickAttachClick(b.id, (single ?? paidVouchers[0]).id)}>{S.uploadingKey === `__quick__${b.id}` ? <span className="ub-spin dark" /> : <Camera />}</button>
-              {vouchers.length > 1 ? (
-                <button type="button" className="ptt-edit-btn" onClick={() => setVlistFor(b.id)}><ListChecks /></button>
-              ) : (
-                <>
-                  <button type="button" className={'ptt-edit-btn' + (single?.isAuto ? ' auto' : '')} onClick={() => S.openEdit(b.id, single ?? undefined)}><Edit3 /></button>
-                  {single?.cancellable && <button type="button" className="ubc-cancel" disabled={!canRecordPayment} onClick={() => S.requestCancel(b.id, single)}><X /></button>}
-                </>
-              )}
+              <button type="button" className="ptt-quickcam" title="Đính nhanh ảnh" disabled={!canRecordPayment || !paidVoucher || S.uploadingKey === `__quick__${b.id}`} onClick={() => paidVoucher && S.onQuickAttachClick(b.id, paidVoucher.id)}>{S.uploadingKey === `__quick__${b.id}` ? <span className="ub-spin dark" /> : <Camera />}</button>
+              {renderVoucherActs(b.id, duyNhat)}
             </span>
           </div>
-        ) : hasDraft && draftVoucher ? (
+        ) : hasDraft ? (
           <div className="ubc-paid">
-            <span className="ubc-paid-pill draft"><span className="ubc-paid-txt"><span className="ubc-paid-a">Đã tạo, chờ duyệt {st!.draftAmount.toLocaleString('vi-VN')}</span><span className="ubc-paid-m">chờ thanh toán · {fmtDate(draftVoucher.date)}</span></span></span>
-            {draftVoucher.isAuto && <span className="ptt-auto">TỰ ĐỘNG</span>}
-            <span className="ptt-m-cardacts">
-              <button type="button" className="ptt-paydraft" disabled={!canRecordPayment} onClick={() => S.openPayDraft(b.id, draftVoucher)}><HandCoins />Thanh toán</button>
-              {vouchers.length > 1 && <button type="button" className="ptt-edit-btn" onClick={() => setVlistFor(b.id)}><ListChecks /></button>}
-            </span>
+            <span className="ubc-paid-pill draft"><span className="ubc-paid-txt">{duyNhat ? <MoPhieu voucherId={duyNhat.id} className="ubc-paid-a ptt-mophieu">Chưa chi {st!.draftAmount.toLocaleString('vi-VN')}</MoPhieu> : <span className="ubc-paid-a">Chưa chi {st!.draftAmount.toLocaleString('vi-VN')}</span>}<span className="ubc-paid-m">đã lập phiếu{duyNhat ? ` ${fmtDate(duyNhat.date)}` : ` · ${vouchers.length} phiếu`}</span></span></span>
+            {duyNhat?.isAuto && <span className="ptt-auto">TỰ ĐỘNG</span>}
+            <span className="ptt-m-cardacts">{renderVoucherActs(b.id, duyNhat)}</span>
           </div>
         ) : justPaid ? (
           <div className="ubc-paid">
@@ -362,6 +374,7 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
               <button type="button" className="ub-paybtn" disabled={!canRecordPayment || paying} onClick={(e) => S.submitPay(b.id,e.currentTarget.closest('tr')??e.currentTarget.parentElement)}>{paying ? <span className="ub-spin" /> : <Check />}</button>
             </div>
             {cat!.multiPeriod && n > 1 && amount > 0 && <div className="ptt-total">≈ <b>{fmtFull(Math.round(amount / n))}</b>/kỳ × {n} kỳ</div>}
+            {nhac && <span className="ptt-nhac">{nhac}</span>}
           </>
         )}
       </div>
@@ -379,7 +392,7 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
       let g = map.get(v.date);
       if (!g) { g = { date: v.date, sum: 0, rows: [] }; map.set(v.date, g); }
       g.rows.push({ v, bld: b.name });
-      if (v.status === 'APPROVED') g.sum += v.amount;
+      if (v.trangThai !== 'CHUA_CHI') g.sum += v.amount;
     }
     return [...map.values()].sort((a, b) => (a.date < b.date ? 1 : -1));
   })();
@@ -395,7 +408,7 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
         <div className="ptt-m-head">
           <button type="button" className="ptt-m-trigger" onClick={() => setPickerOpen(true)}>
             <span className="ptt-m-ic" style={{ background: headerCat.accent + '18', color: headerCat.accent }}><FeeIcon name={headerCat.icon} style={{ width: 18, height: 18 }} /></span>
-            <span className="ptt-m-tt"><span className="ptt-m-lbl"><span className="ptt-m-lbltxt">{fam === 'over' ? 'Tổng quan kỳ' : cat!.label}</span><ChevronDown /></span><span className="ptt-m-sub">Kỳ {fmtBillingMonth(period)} · {fam === 'over' ? 'Còn thiếu phiếu' : cat!.sub}</span></span>
+            <span className="ptt-m-tt"><span className="ptt-m-lbl"><span className="ptt-m-lbltxt">{fam === 'over' ? 'Tổng quan kỳ' : cat!.label}</span><ChevronDown /></span><span className="ptt-m-sub">Kỳ {fmtBillingMonth(period)} · {fam === 'over' ? headerCat.sub : cat!.sub}</span></span>
           </button>
           {/* Ô chọn kỳ NGAY TRONG header sheet: .sheet.full phủ kín .tt-page nên
               header của page phía sau (và ô <input type="month"> của nó) không
@@ -417,14 +430,14 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
           {fam === 'over' && (
             <div className="ptt-m-ov">
               <div className="ptt-m-ovtop">
-                <div className="ptt-m-ovcard red"><div className="ptt-ov-lbl">Còn thiếu</div><div className="ptt-m-ovbig">{overview.dueCount}</div><div className="ptt-ov-sub">khoản{overview.draftCount > 0 ? ` · ${overview.draftCount} chờ duyệt` : ''}</div></div>
+                <div className="ptt-m-ovcard red"><div className="ptt-ov-lbl">Chưa đóng</div><div className="ptt-m-ovbig">{overview.dueCount}</div><div className="ptt-ov-sub">khoản{overview.draftCount > 0 ? ` · ${overview.draftCount} phiếu chưa chi` : ''}</div></div>
                 <div className="ptt-m-ovcard amber"><div className="ptt-ov-lbl">Dự kiến</div><div className="ptt-m-ovmid">{fmtFull(overview.dueSum)}</div><div className="ptt-ov-sub">còn phải chi</div></div>
               </div>
               {overview.rows.map((r) => (
                 <div className="ptt-m-ovrow" key={r.cat.key}>
                   <div className="ptt-m-ovrow-top">
                     <span className="ptt-ov-hm-ic" style={{ background: r.cat.accent + '18', color: r.cat.accent }}><FeeIcon name={r.cat.icon} style={{ width: 15, height: 15 }} /></span>
-                    <span className="ptt-m-ovrow-lbl">{r.cat.label}{r.draftN > 0 && <span className="ptt-badge-draft">{r.draftN} chờ duyệt</span>}</span>
+                    <span className="ptt-m-ovrow-lbl">{r.cat.label}{r.draftN > 0 && <span className="ptt-badge-draft">{r.draftN} chưa chi</span>}</span>
                     <span className="ptt-m-ovrow-prog">{r.paidN}/{r.total}</span>
                     {r.dueN > 0 ? <button type="button" className="ptt-go sm" onClick={() => pick(r.cat.key)}>Đóng<ArrowRight /></button> : r.allPaid ? <span className="ptt-ov-check sm"><Check /></span> : null}
                   </div>
@@ -456,7 +469,7 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
                   <button type="button" className="ptt-btn ghost sm" onClick={() => { void EN.refetchDetails(); }}>Thử lại dữ liệu điện nước</button>
                 </div> : EN.loadingAccts || EN.loadingPay || EN.detailsLoading
                   ? <LoadingState label="dữ liệu điện nước" variant="list" rows={4} /> : buildings.map((b) => {
-                  // Ô đã có phiếu (duyệt HOẶC chờ duyệt) không còn là việc phải làm.
+                  // Ô đã có phiếu (Đã chi HOẶC Chưa chi) không còn là việc phải đóng.
                   const done = (r: MeterRow) => !!EN.paidThisKy(r.accountId) || !!EN.pendingThisKy(r.accountId);
                   const rows = EN.metersOf(b.id).filter((r) => (enType === 'all' || r.type === enType) && !(onlyDue && done(r)));
                   if (rows.length === 0) return null;
@@ -520,9 +533,9 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
                       {d.rows.map(({ v, bld }) => (
                         <div className="ptt-m-histrow" key={v.id}>
                           <span className="ud-bldcode">{bld}</span>
-                          {v.status === 'UNAPPROVED' ? <span className="ptt-badge-draft">CHỜ DUYỆT</span> : v.isAuto ? <span className="ptt-auto">TỰ ĐỘNG</span> : null}
+                          {v.trangThai === 'CHUA_CHI' ? <span className="ptt-badge-draft">Chưa chi</span> : v.isAuto ? <span className="ptt-auto">TỰ ĐỘNG</span> : null}
                           <UtilityReceiptThumb attachments={v.attachments} onView={onView} size="sm" />
-                          <span className="ptt-m-histamt ud-mono">{fmtFull(v.amount)}</span>
+                          <MoPhieu voucherId={v.id} className="ptt-m-histamt ud-mono ptt-mophieu">{fmtFull(v.amount)}</MoPhieu>
                         </div>
                       ))}
                     </div>
@@ -537,7 +550,7 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
               <Info />
               <span>
                 <b>Hợp đồng &amp; quyết toán</b> (hoa hồng, hoàn khách thanh lý, thưởng Sale) chỉ
-                làm trên màn hình máy tính. Mở trang Thanh toán bằng máy tính để rà soát, duyệt và chi.
+                làm trên màn hình máy tính. Mở trang Thanh toán bằng máy tính để rà soát và chi.
               </span>
             </div>
           )}
@@ -551,7 +564,7 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
                   <label className="ptt-field"><span className="ptt-field-lbl">Nhà cung cấp</span><input className="ptt-field-in" value={payer} placeholder="Tên NCC" onChange={(e) => setPayer(e.target.value)} /></label>
                   <div className="ptt-edit-row">
                     <label className="ptt-field"><span className="ptt-field-lbl">Ngày phiếu</span><input type="date" name="batchDate" aria-invalid={!!batchErrors.batchDate} aria-describedby="batchDate-error" className="ptt-field-in aria-[invalid=true]:border-destructive" value={batchDate} onChange={(e) => setBatchDate(e.target.value)} /></label>
-                    <label className="ptt-field"><span className="ptt-field-lbl">Sổ quỹ</span><span data-field-name="batchBook" tabIndex={-1} aria-invalid={!!batchErrors.batchBook} className={batchErrors.batchBook?"rounded border border-destructive":""}><UtilityBookMenu accounts={S.myBooks} valueId={batchBook} defaultId={S.defaultBookId} onPick={setBatchBook} compact /></span></label>
+                    <label className="ptt-field"><span className="ptt-field-lbl">Sổ quỹ</span><UtilityBookMenu accounts={S.myBooks} valueId={batchBook} defaultId={S.defaultBookId} onPick={setBatchBook} compact /></label>
                   </div>
                   <div className="ptt-batch-lines">
                     {batchLines.map((ln, i) => (
@@ -572,6 +585,7 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
                       {batchUploading ? <span className="ub-spin dark" /> : <Camera />}
                       {batchAtts.length > 0 ? `${batchAtts.length} ảnh` : 'Ảnh phiếu tổng'}
                     </button>
+                    {nhacChuaChi(batchAtts.length > 0, !!(batchBook ?? S.defaultBookId)) && <span className="ptt-nhac">{nhacChuaChi(batchAtts.length > 0, !!(batchBook ?? S.defaultBookId))}</span>}
                   </div>
                   <div className="ptt-batch-foot">
                     <span className="ptt-batch-totallbl">Tổng</span>
@@ -584,9 +598,9 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
 
               {maintenance.groups.map((bt) => (
                 <div className="ptt-m-batchgroup" key={bt.batchId}>
-                  <div className="ptt-m-batchhead"><span className="ptt-batch-gic"><FeeIcon name="wrench" style={{ width: 15, height: 15 }} /></span><div className="ptt-batch-gh"><div className="ptt-batch-gtitle">{bt.payerName ?? 'Phiếu tổng'}</div><div className="ptt-batch-gmeta">{bt.lines.length} tòa{bt.pendingTotal > 0 ? ` · chờ duyệt ${fmtFull(bt.pendingTotal)}` : ''}</div></div><span className="ptt-batch-gtotal">{fmtFull(bt.total)}</span></div>
+                  <div className="ptt-m-batchhead"><span className="ptt-batch-gic"><FeeIcon name="wrench" style={{ width: 15, height: 15 }} /></span><div className="ptt-batch-gh"><div className="ptt-batch-gtitle">{bt.payerName ?? 'Phiếu tổng'}</div><div className="ptt-batch-gmeta">{bt.lines.length} tòa{bt.pendingTotal > 0 ? ` · chưa chi ${fmtFull(bt.pendingTotal)}` : ''}</div></div><span className="ptt-batch-gtotal">{fmtFull(bt.total)}</span></div>
                   {bt.lines.map((ln) => (
-                    <div className="ptt-m-batchrow" key={ln.voucherId}><span className="ud-bldcode">{ln.buildingName}</span><span className={'ptt-mchip ' + ln.subtype}>{mText(ln.subtype)}</span>{ln.pending && <span className="ptt-badge-draft">CHỜ DUYỆT</span>}<span className="ptt-m-batchamt ud-mono">{fmtFull(ln.amount)}</span></div>
+                    <div className="ptt-m-batchrow" key={ln.voucherId}><span className="ud-bldcode">{ln.buildingName}</span><span className={'ptt-mchip ' + ln.subtype}>{mText(ln.subtype)}</span>{ln.pending && <span className="ptt-badge-draft">Chưa chi</span>}<MoPhieu voucherId={ln.voucherId} className="ptt-m-batchamt ud-mono ptt-mophieu">{fmtFull(ln.amount)}</MoPhieu><NutPhieuPhi voucherId={ln.voucherId} trangThai={ln.pending ? 'CHUA_CHI' : 'DA_CHI'} hoi={nutBaoTri} hop={hop} /></div>
                   ))}
                 </div>
               ))}
@@ -594,7 +608,7 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
                 <div className="ptt-m-batchgroup">
                   <div className="ptt-batch-sohead"><span className="ptt-batch-sotitle">Phiếu lẻ (chưa gộp)</span></div>
                   {maintenance.standalone.map((r) => (
-                    <div className="ptt-m-batchrow" key={r.voucherId}><span className="ud-bldcode">{r.buildingName}</span><span className={'ptt-mchip ' + r.subtype}>{mText(r.subtype)}</span>{r.pending && <span className="ptt-badge-draft">CHỜ DUYỆT</span>}<span className="ptt-m-batchamt ud-mono">{fmtFull(r.amount)}</span></div>
+                    <div className="ptt-m-batchrow" key={r.voucherId}><span className="ud-bldcode">{r.buildingName}</span><span className={'ptt-mchip ' + r.subtype}>{mText(r.subtype)}</span>{r.pending && <span className="ptt-badge-draft">Chưa chi</span>}<MoPhieu voucherId={r.voucherId} className="ptt-m-batchamt ud-mono ptt-mophieu">{fmtFull(r.amount)}</MoPhieu><NutPhieuPhi voucherId={r.voucherId} trangThai={r.pending ? 'CHUA_CHI' : 'DA_CHI'} hoi={nutBaoTri} hop={hop} /></div>
                   ))}
                 </div>
               )}
@@ -633,16 +647,15 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
       </div>
 
       {/* Modals dùng chung */}
-      {/* 31/08 (P3-02): 4 modal wiring trùng với Panel gom về PeriodFeeSharedModals
-          — instance CỦA RIÊNG bề mặt này. CancelModal ở dưới KHÔNG gom: Sheet trộn
-          nguồn huỷ của cả Điện-Nước (EN), Panel thì không. */}
+      {/* 31/08 (P3-02): modal wiring trùng với Panel gom về PeriodFeeSharedModals
+          — instance CỦA RIÊNG bề mặt này. */}
       <PeriodFeeSharedModals
-        S={S} isAdmin={isAdmin} canRecordPayment={canRecordPayment}
+        S={S} hop={hop} isAdmin={isAdmin}
         cat={cat} buildings={buildings}
         vlistFor={vlistFor} setVlistFor={setVlistFor}
         onView={onView}
       />
-      <UtilityCancelModal target={S.cancelTarget || EN.cancelTarget} busy={S.cancelling || EN.cancelling} onClose={() => { S.closeCancel(); EN.closeCancel(); }} onConfirm={S.cancelTarget ? S.confirmCancel : EN.confirmCancel} />
+      {hop.hop}
       {/* 2 nguồn ảnh (GRID viewer + EN receiptView) — chọn theo nguồn ĐANG MỞ
           (index != null), tránh dính ảnh cũ của nguồn kia sau khi đóng. */}
       <AttachmentLightbox

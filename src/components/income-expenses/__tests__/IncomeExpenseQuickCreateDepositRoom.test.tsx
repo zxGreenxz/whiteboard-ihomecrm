@@ -13,6 +13,9 @@ const h = vi.hoisted(() => ({ create: vi.fn(),rpc:vi.fn(),rooms:null as null|Rec
 vi.mock('@/lib/authSession',()=>({getSessionUser:async()=>({id:'user-a'})}));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { from: vi.fn(), rpc: h.rpc } }));
 vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }));
+vi.mock('@/hooks/income-expenses/financeV2Mutations', () => ({ useMyCashbookAccessV2: () => ({ data: [{ cashbook_id: 'a1', possession_kind: 'CUSTODIAN' }] }) }));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ data: { id: 'user-a' } }) }));
+vi.mock('../AttachmentUpload', () => ({ default: () => null }));
 vi.mock('@/hooks/useIncomeExpenseFormScope', () => ({
   useIncomeExpenseFormBuildings: () => ({ data: [{ id: 'b1', name: '1392QT', code: '1392QT' }] }),
   useIncomeExpenseFormRooms: () => h.rooms ?? { data: [{ id: 'g03', name: 'G03', code: null, building_id: 'b1' }] },

@@ -9,6 +9,7 @@ import {
 } from '@/types/contract';
 import type { ContractServiceItem, ContractDepositVoucher } from './types';
 import { deriveFinanceQueryState } from '@/lib/financeQueryState';
+import { MoPhieu } from '@/components/thu-chi/MoPhieu';
 import { depositVoucherLabel, unpaidDeposit } from './depositVoucherLabel';
 import { ContractDetailRegion, type ContractDetailQueries } from './ContractDetailRegions';
 
@@ -149,7 +150,7 @@ export function ContractInfoTab({
             {depositVouchers.map((r) => (
               <div className="cd-rcpt" key={r.id}>
                 <div className="cd-rcpt-l">
-                  <span className="lrow-code">{r.code || r.id.slice(0, 8)}</span>
+                  <MoPhieu voucherId={r.id} className="lrow-code">{r.code || r.id.slice(0, 8)}</MoPhieu>
                   <span className="cd-rcpt-sub">{fmtDate(r.voucher_date)}{r.account?.name ? ` · ${r.account.name}` : ''}</span>
                   <span className="cd-rcpt-sub">{depositVoucherLabel(r)}</span>
                 </div>

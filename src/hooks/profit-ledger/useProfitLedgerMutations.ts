@@ -1,6 +1,6 @@
 // Hook GHI của sổ tổng lợi nhuận cổ đông: W1 lập phiếu tạm ứng · W2 chốt chi lợi nhuận đến hết tháng N ·
-// W3 huỷ lần chốt không có phiếu tiền · E6 huỷ phiếu · E9 đặt/gỡ mốc ·
-// E16 xác nhận phần lợi nhuận trong phiếu lương.
+// W3 huỷ lần chốt không có phiếu tiền · E9 đặt/gỡ mốc · E16 xác nhận phần lợi nhuận trong phiếu lương.
+// Huỷ một phiếu chi đi cửa chung `useThuChiHuy` (25/12/2026).
 // (E5 `shareholder_profit_ledger_payout_v1` — lập phiếu chi theo số tiền nhập tay — web không còn gọi từ 18/11/2026.)
 //
 // KHOÁ CHỐNG GỬI TRÙNG: mỗi lượt bấm chạy qua persistentFinancialWorkflow(…, {scope:'target'}) gắn
@@ -23,8 +23,7 @@ import { persistentFinancialWorkflow } from '@/lib/persistentFinancialWorkflow';
 import { rpcNullable } from '@/lib/rpcNullable';
 import { withBusyRetry, type RpcResponse } from '@/lib/profitLedger/busyRetry';
 import {
-  readLedgerCancelResult, readMarkerResult, readSalaryResolveResult,
-  type LedgerCancelResult, type MarkerResult, type SalaryResolveResult,
+  readMarkerResult, readSalaryResolveResult, type MarkerResult, type SalaryResolveResult,
 } from '@/lib/profitLedger/actionReaders';
 import {
   readAdvanceResult, readSettleResult, readSettlementVoidResult,
@@ -34,9 +33,6 @@ import {
   isLedgerIdempotencyConflict, ProfitLedgerPriorWrittenError, type ProfitLedgerWriteOperation,
 } from '@/lib/profitLedger/errors';
 import type { ProfitLedgerSubjectKind } from '@/lib/profitLedger/sharedReaders';
-import type { ProfitCancelExpectedState } from '@/lib/profitLedger/vouchers';
-
-const CANCEL_EXPECTED_STATES: readonly ProfitCancelExpectedState[] = ['PENDING', 'APPROVED_UNPOSTED', 'POSTED'];
 
 /**
  * Mọi khoá màn hình đọc từ sổ tổng hoặc từ phiếu mà sổ tổng chạm. Gọi sau MỌI thao tác ghi của sổ
@@ -47,7 +43,6 @@ const CANCEL_EXPECTED_STATES: readonly ProfitCancelExpectedState[] = ['PENDING',
 export const PROFIT_LEDGER_INVALIDATE_KEYS = [
   ['profit-ledger'],
   ['profit-ledger-entries'],
-  ['profit-ledger-payout'],
   ['profit-ledger-marker-preview'],
   ['profit-positions'],
   ['shared-fund'],
@@ -63,7 +58,6 @@ export const PROFIT_LEDGER_INVALIDATE_KEYS = [
   ['income-expense'],
   ['voucher-with-batch'],
   ['accounts-with-balance'],
-  ['pending-approvals'],
   ['manager-salary'],
   ['cash-flow-by-day'],
   ['shareholder-distributions'],
@@ -323,52 +317,6 @@ export function useVoidProfitSettlement() {
         read: (data) => readSettlementVoidResult(data, settlementId),
         receiptId: (result) => result.settlement_id,
         receiptLabel: 'Lần chốt đã huỷ',
-      });
-    },
-    onSettled: () => invalidateProfitLedgerQueries(queryClient),
-  });
-}
-
-/* ───────────────────────────── E6 huỷ phiếu chi theo sổ tổng ───────────────────────────── */
-
-export interface CancelProfitLedgerPayoutInput {
-  voucherId: string;
-  /** Công ty của phiếu. */
-  organizationId: string;
-  /** 8..1000 ký tự (máy chủ cắt khoảng trắng). */
-  reason: string;
-  /** Trạng thái phiếu ĐANG HIỆN lúc bấm (expectedCancelState) — LUÔN gửi; phiếu đổi ⇒ PT409. */
-  expectedState: ProfitCancelExpectedState;
-}
-
-export function useCancelProfitLedgerPayout() {
-  const queryClient = useQueryClient();
-  const workflow = useRef(persistentFinancialWorkflow('profit-ledger-cancel', { scope: 'target' }));
-  return useMutation({
-    meta: { handlesFeedback: true },
-    mutationFn: async (input: CancelProfitLedgerPayoutInput): Promise<LedgerCancelResult> => {
-      const organizationId = requireId(input.organizationId, 'Chưa xác định được công ty của phiếu. Tải lại phiếu rồi huỷ.');
-      const voucherId = requireId(input.voucherId, 'Chưa xác định được phiếu cần huỷ.');
-      const expectedState = input.expectedState;
-      // Không bao giờ gửi kỳ vọng rỗng/lạ: thiếu kỳ vọng thì máy chủ huỷ không so trạng thái (đường cũ).
-      if (!CANCEL_EXPECTED_STATES.includes(expectedState)) {
-        throw new FinancialWorkflowError('Chưa xác định được trạng thái phiếu. Tải lại phiếu rồi huỷ.', 'failure', []);
-      }
-      return runLedgerWrite({
-        workflow: workflow.current,
-        kind: 'cancel',
-        businessKey: `voucher:${voucherId}`,
-        operation: 'huỷ phiếu chi',
-        organizationId,
-        call: (key) => supabase.rpc('profit_ledger_payout_cancel_v1', {
-          p_voucher_id: voucherId,
-          p_reason: input.reason.trim(),
-          p_idempotency_key: key,
-          p_expected_state: expectedState,
-        }),
-        read: (data) => readLedgerCancelResult(data, voucherId),
-        receiptId: (result) => result.voucher_id,
-        receiptLabel: 'Phiếu đã huỷ',
       });
     },
     onSettled: () => invalidateProfitLedgerQueries(queryClient),
