@@ -21555,6 +21555,8 @@ export type Database = {
           unread_count: number
           updated_at: string
           user_id: string
+          work_alias: string | null
+          work_building: string | null
         }
         ComputedFields: never
         Insert: {
@@ -21594,6 +21596,8 @@ export type Database = {
           unread_count?: number
           updated_at?: string
           user_id: string
+          work_alias?: string | null
+          work_building?: string | null
         }
         Update: {
           account_id?: string | null
@@ -21632,6 +21636,8 @@ export type Database = {
           unread_count?: number
           updated_at?: string
           user_id?: string
+          work_alias?: string | null
+          work_building?: string | null
         }
         Relationships: [
           {
@@ -33795,6 +33801,16 @@ export type Database = {
         Returns: boolean
       }
       work_ai_unread_v1: { Args: { p_org: string }; Returns: number }
+      work_ai_zalo_contacts_v1: {
+        Args: {
+          p_account: string
+          p_binding: string
+          p_org: string
+          p_rows: Json
+          p_uid: string
+        }
+        Returns: Json
+      }
       work_book_v1: {
         Args: { p_day: string; p_org: string; p_user?: string }
         Returns: Json
@@ -33854,6 +33870,8 @@ export type Database = {
           unread_count: number
           updated_at: string
           user_id: string
+          work_alias: string | null
+          work_building: string | null
         }
         SetofOptions: {
           from: "*"
@@ -34004,6 +34022,8 @@ export type Database = {
           unread_count: number
           updated_at: string
           user_id: string
+          work_alias: string | null
+          work_building: string | null
         }
         SetofOptions: {
           from: "*"
@@ -34285,6 +34305,8 @@ export type Database = {
           unread_count: number
           updated_at: string
           user_id: string
+          work_alias: string | null
+          work_building: string | null
         }
         SetofOptions: {
           from: "*"
@@ -34364,6 +34386,8 @@ export type Database = {
           unread_count: number
           updated_at: string
           user_id: string
+          work_alias: string | null
+          work_building: string | null
         }
         SetofOptions: {
           from: "*"
