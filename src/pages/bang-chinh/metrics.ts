@@ -17,7 +17,7 @@ const HOLD_STALE_DAYS = 14;
 export const roomLabel = (building: string, room: string | null | undefined): string =>
   [building.trim(), (room ?? '').trim()].filter(Boolean).join(' ');
 
-function groupBy(rows: readonly TileRow[], valueOf: (row: TileRow) => number): TileGroup[] {
+export function groupBy(rows: readonly TileRow[], valueOf: (row: TileRow) => number): TileGroup[] {
   const map = new Map<string, TileGroup>();
   for (const row of rows) {
     const id = row.buildingId ?? row.buildingName ?? '';
@@ -28,18 +28,18 @@ function groupBy(rows: readonly TileRow[], valueOf: (row: TileRow) => number): T
   return [...map.values()].sort((a, b) => b.value - a.value || compareBuildingNames(a.label, b.label));
 }
 
-const byPlace = (a: TileRow, b: TileRow) =>
+export const byPlace = (a: TileRow, b: TileRow) =>
   compareBuildingThenRoom(a.buildingName ?? '', a.label, b.buildingName ?? '', b.label);
 
-const sum = (rows: readonly TileRow[]) => rows.reduce((total, row) => total + (row.amount ?? 0), 0);
+export const sum = (rows: readonly TileRow[]) => rows.reduce((total, row) => total + (row.amount ?? 0), 0);
 
 // ── Hôm nay ─────────────────────────────────────────────────────────────────
 
-const yesterdayOf = (today: string): string => addDaysISO(today, -1) ?? '';
+export const yesterdayOf = (today: string): string => addDaysISO(today, -1) ?? '';
 const sameMonth = (a: string, b: string): boolean => a.slice(0, 7) === b.slice(0, 7);
 
 /** `what` nói con số đếm việc gì; hôm nay chưa có gì thì nói thẳng bằng `none`, không để trơ số 0. */
-function todayOf(
+export function todayOf(
   kind: ValueKind, value: number, what: string, none: string, rows: TileRow[], yesterday?: number,
 ): TileToday {
   return { kind, value, what: value > 0 ? what : none, rows, ...(yesterday === undefined ? {} : { yesterday }) };
