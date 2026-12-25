@@ -1,5 +1,5 @@
 import { friendlyError } from './friendlyError';
-import { gopCau } from './thuChi/hopDong';
+import { gopCau, suyTrangThai } from './thuChi/hopDong';
 import { voucherFailureMessage, voucherOutcomeUnknown, type VoucherFeedback } from './voucherFeedback';
 // Exact reasons from utility/period-fee writers and 20260801011000_special_fee_wire_autopost.sql.
 const reasons = [
@@ -28,7 +28,7 @@ export interface PhieuPhiVuaLap {
 }
 /** Câu báo sau khi đóng phí hay điện nước. Câu của máy chủ hiện nguyên văn; `khoan` là «hạng mục · toà · số tiền». */
 export function cauDongPhi(phieu:PhieuPhiVuaLap, khoan:string):VoucherFeedback & {description:string} {
- const daChi = phieu.posting_id===undefined ? phieu.posting_status==='POSTED' : phieu.posting_id!==null;
+ const daChi = phieu.posting_id===undefined ? suyTrangThai(phieu)==='DA_CHI' : phieu.posting_id!==null;
  const canhBao = (phieu.warnings??[]).map(item=>item.text);
  return {
   kind: canhBao.length?'warning':daChi?'success':'info',
