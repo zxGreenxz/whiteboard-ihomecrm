@@ -62,8 +62,7 @@ import {
   HoverCardContent,
   HoverCardTrigger,
 } from '@/components/ui/hover-card';
-import { format } from 'date-fns';
-import { vi } from 'date-fns/locale';
+import { NgayPhieuCell } from './NgayPhieuCell';
 
 interface IncomeExpenseListProps {
   vouchers: IncomeExpenseWithRelations[];
@@ -583,9 +582,7 @@ const IncomeExpenseList = ({
 
                 {/* Ngày thu/chi */}
                 <TableCell>
-                  {voucher.voucher_date
-                    ? format(new Date(voucher.voucher_date), 'dd/MM/yyyy', { locale: vi })
-                    : '—'}
+                  <NgayPhieuCell phieu={voucher} />
                 </TableCell>
 
                 {/* Người nhận/trả */}

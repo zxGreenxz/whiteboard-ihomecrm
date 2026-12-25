@@ -1579,12 +1579,12 @@
     {
       "id": "cashbook-list",
       "kind": "mirrored",
-      "description": "Danh sách /finance/cashbooks (crm_read_report report=cashbooks): web đọc view accounts_with_balance (bỏ mã DEMO ngoài phiên demo, tìm tên/mã), gắn tên người phụ trách từ profiles và chỉ hiện số dư đầu kỳ/tồn quỹ của sổ mà list_cashbook_visibility_v2 cho phép (còn lại null); Hermes cashbook_list_v1 chép đúng các bước đó, không trả số tài khoản/ngân hàng.",
+      "description": "Danh sách /finance/cashbooks (crm_read_report report=cashbooks): web đọc view accounts_with_balance (bỏ sổ ảo, bỏ mã DEMO ngoài phiên demo, tìm tên/mã), gắn tên người phụ trách từ profiles và chỉ hiện số dư đầu kỳ/tồn quỹ của sổ mà list_cashbook_visibility_v2 cho phép (còn lại null); Hermes cashbook_list_v1 chép đúng các bước đó, không trả số tài khoản/ngân hàng.",
       "web": [
         {
           "path": "src/hooks/useAccounts.ts",
           "region": "cashbook-list",
-          "sha256": "57f6bc96106d39c3562165a7307f358fc9b48f417e893790f7db83b4a792f050"
+          "sha256": "13fab09428ecea8c2acf4be5bd3755570b9d730b47b111db0e22bc7501320023"
         }
       ],
       "webCalls": [

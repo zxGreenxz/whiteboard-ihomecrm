@@ -27,7 +27,7 @@ describe('nguồn phiếu sổ tổng lợi nhuận', () => {
   it('phiếu trên sổ thật là TIỀN THẬT, đã chi hay chưa chi (không nhập tay, không nội bộ)', () => {
     for (const source of ['profit.ledger_payout', 'profit.manager_salary']) {
       for (const posting_status of ['POSTED', 'UNPOSTED']) {
-        expect(laPhieuNoiBo({ type: 'EXPENSE', approval_status: 'APPROVED', posting_status, system_source: source, account_is_virtual: false }), source).toBe(false);
+        expect(laPhieuNoiBo({ type: 'EXPENSE', approval_status: 'APPROVED', posting_status, account_is_virtual: false }), source).toBe(false);
       }
       expect(voucherSourceLabel(source)).not.toBe('Nhập tay');
     }

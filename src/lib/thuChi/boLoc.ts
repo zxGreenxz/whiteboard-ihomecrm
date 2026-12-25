@@ -1,5 +1,6 @@
 // Bộ lọc TRẠNG THÁI của trang Thu chi (25/12/2026): một danh sách lựa chọn cho hàng thẻ trên trang, thanh lọc, ngăn lọc và
 // chip. Phiếu chi chỉ còn Chưa chi / Đã chi, nên các lựa chọn cũ (Chờ duyệt, Đã duyệt chưa chi, Đã hoàn tác) gộp về Chưa chi.
+// Phiếu gắn sổ ảo (cấn cọc, hoa hồng trả qua lương…) không có tiền ra vào nên không nằm trong trang này: xem ở hồ sơ gốc.
 // Bộ lọc còn lưu trong trình duyệt và đường dẫn đã gửi đi từ trước vẫn mở đúng nhờ `chuanHoaTrangThai`.
 
 import type { IncomeExpenseFilters } from '@/hooks/income-expenses/types';
@@ -11,8 +12,6 @@ export const CHON_TRANG_THAI = [
   { value: 'DA_CHI', label: chuTrangThai('DA_CHI') },
   { value: 'DA_THU', label: chuTrangThai('DA_THU') },
   { value: 'DA_HUY', label: chuTrangThai('DA_HUY') },
-  // Bút toán không có tiền ra vào (cấn cọc, hoa hồng trả qua lương…): đứng riêng, không lẫn vào Tất cả.
-  { value: 'NOI_BO', label: 'Nội bộ' },
 ] as const;
 export type ChonTrangThai = (typeof CHON_TRANG_THAI)[number]['value'];
 
@@ -20,15 +19,13 @@ type LocTrangThai = Pick<IncomeExpenseFilters, 'approval_status' | 'layer'>;
 
 /** Hai ô của bộ lọc ứng với một lựa chọn. */
 export const locTheoTrangThai = (value: ChonTrangThai): Required<LocTrangThai> => ({
-  approval_status: value === 'TAT_CA' || value === 'NOI_BO' ? 'ALL_ACTIVE' : value,
-  layer: value === 'NOI_BO' ? 'INTERNAL' : 'CASH',
+  approval_status: value === 'TAT_CA' ? 'ALL_ACTIVE' : value,
+  layer: 'CASH',
 });
 
 /** Lựa chọn đang bật của một bộ lọc. */
-export const trangThaiDangLoc = ({ approval_status: status, layer }: LocTrangThai): ChonTrangThai => {
-  if (status && status !== 'ALL_ACTIVE') return status;
-  return layer === 'INTERNAL' ? 'NOI_BO' : 'TAT_CA';
-};
+export const trangThaiDangLoc = ({ approval_status: status }: LocTrangThai): ChonTrangThai =>
+  (status && status !== 'ALL_ACTIVE' ? status : 'TAT_CA');
 
 /** Lựa chọn chỉ có phiếu một chiều. */
 const CHI_MOT_CHIEU: Partial<Record<ChonTrangThai, 'INCOME' | 'EXPENSE'>> = { CHUA_CHI: 'EXPENSE', DA_CHI: 'EXPENSE', DA_THU: 'INCOME' };
@@ -52,13 +49,13 @@ export function suaBoLoc(filters: IncomeExpenseFilters, patch: Partial<IncomeExp
 /** Giá trị trạng thái của bản web trước 25/12/2026, còn nằm trong trình duyệt và trong đường dẫn của thông báo cũ. */
 const CU_CHUA_CHI = new Set<unknown>(['UNAPPROVED', 'APPROVED_UNPOSTED', 'REVERSED']);
 
-/** Đưa hai ô trạng thái về giá trị đang dùng. Giá trị lạ coi như Tất cả. */
+/** Đưa hai ô trạng thái về giá trị đang dùng. Giá trị lạ, và tab Nội bộ đã bỏ, coi như Tất cả. */
 export function chuanHoaTrangThai(status: unknown, layer: unknown): Required<LocTrangThai> {
   if (status === 'CANCELLED') return locTheoTrangThai('DA_HUY');
   const dangDung = CHON_TRANG_THAI.find(item => item.value === status)?.value;
   if (dangDung) return locTheoTrangThai(dangDung);
   if (CU_CHUA_CHI.has(status) || layer === 'PENDING') return locTheoTrangThai('CHUA_CHI');
-  return locTheoTrangThai(layer === 'INTERNAL' ? 'NOI_BO' : 'TAT_CA');
+  return locTheoTrangThai('TAT_CA');
 }
 
 export const chuanHoaBoLoc = (filters: IncomeExpenseFilters): IncomeExpenseFilters =>
@@ -74,9 +71,9 @@ export function chuKhongKhop(filters: IncomeExpenseFilters, tim: string): ChuTro
   if (!tim.trim() && !dangLoc) return null;
   return {
     tieuDe: 'Không thấy phiếu khớp',
-    moTa: trangThai === 'DA_HUY' || trangThai === 'NOI_BO'
+    moTa: trangThai === 'DA_HUY'
       ? 'Thử đổi chữ tìm hoặc bỏ bớt bộ lọc.'
-      : 'Phiếu đã huỷ và phiếu nội bộ nằm ở tab riêng: Đã huỷ, Nội bộ.',
+      : 'Phiếu đã huỷ nằm ở tab Đã huỷ. Phiếu nội bộ xem ở hợp đồng, thanh lý hoặc bảng lương.',
   };
 }
 
@@ -92,6 +89,5 @@ export function phieuTongKhop(con: readonly DongPhieu[], filters: LocTrangThai):
   const state = trangThaiPhieuTong(con);
   if (chon === 'DA_HUY') return state === 'DA_HUY';
   if (chon === 'TAT_CA') return filters.approval_status == null || state !== 'DA_HUY';
-  const can: TrangThaiPhieu = chon === 'NOI_BO' ? 'GHI_NHAN' : chon;
-  return con.some(row => suyTrangThai(row) === can);
+  return con.some(row => suyTrangThai(row) === chon);
 }

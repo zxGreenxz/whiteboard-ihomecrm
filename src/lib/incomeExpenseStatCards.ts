@@ -79,7 +79,7 @@ export function buildIncomeExpenseStatCards(totals: StatTotals): IncomeExpenseSt
 
 /**
  * Ba thẻ theo đúng bộ lọc đang xem. `showPending = false`: bộ lọc này không có phiếu chưa vào sổ nào (đang xem Đã chi, Đã thu,
- * Đã huỷ, Nội bộ, hay một sổ quỹ), hoặc chưa đếm xong, nên thẻ không hiện ngoặc lẫn dấu ✓.
+ * Đã huỷ, hay một sổ quỹ), hoặc chưa đếm xong, nên thẻ không hiện ngoặc lẫn dấu ✓.
  */
 export function statCardsForFilters(
   filters: IncomeExpenseFilters,

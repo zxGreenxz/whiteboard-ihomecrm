@@ -232,7 +232,7 @@ function IncomeExpenseBatchDetailContent({
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {accounts.map((a) => (
+                      {accounts.filter((a) => !a.is_virtual || a.id === batch.vouchers[0]?.account_id).map((a) => (
                         <SelectItem key={a.id} value={a.id}>
                           {a.name}
                           {a.bank_name ? ` (${a.bank_name})` : ''}
