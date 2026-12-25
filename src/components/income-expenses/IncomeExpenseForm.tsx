@@ -278,6 +278,8 @@ const IncomeExpenseFormInner = ({
     rows: FormItemRow[];
     phieu: PhieuCoPhienBan & { id: string };
   } | null>(null);
+  // Đã đổ phiếu nguồn (sửa hoặc tạo bản sao) vào form. Trước đó mà thêm ảnh thì lúc đổ sẽ đè mất.
+  const [daDoNguon, setDaDoNguon] = useState(false);
   // Phiếu hoa hồng / trả khách thanh lý: khung do hệ thống dựng, chỉ sửa tiền
   // của hạng mục đang có + sổ, ngày, người nhận, tên, ảnh (máy chủ cũng chặn).
   const isSystemVoucher = !!voucher && isSystemRevisableVoucher(voucher);
@@ -601,6 +603,7 @@ const IncomeExpenseFormInner = ({
       }));
       setItemRows(rows);
       setEditBaseline(voucher ? { values: form.getValues(), rows, phieu: src } : null);
+      setDaDoNguon(true);
     } else {
       const prefillBuilding = defaultPrefill?.building_id;
       const prefillRoom = defaultPrefill?.room_id ?? null;
@@ -1959,7 +1962,7 @@ const IncomeExpenseFormInner = ({
                         attachments={field.value ?? []}
                         onChange={field.onChange}
                         // Chưa đổ xong phiếu vào form thì ảnh chọn sớm sẽ bị danh sách ảnh cũ đè mất.
-                        disabled={!moO('images') || (isEditing && !editBaseline)}
+                        disabled={!moO('images') || (!!sourceId && !daDoNguon)}
                         keep={daVaoSo ? editBaseline?.values.attachments : undefined}
                         userId={authUser?.id ?? ''}
                       />
@@ -2014,7 +2017,7 @@ const IncomeExpenseFormInner = ({
                   role="alert"
                   className="text-sm text-destructive bg-destructive/5 border border-destructive/30 rounded px-3 py-2"
                 >
-                  Phiếu vừa được người khác thay đổi. Đóng rồi mở lại để xem bản mới trước khi sửa tiếp.
+                  Phiếu vừa có thay đổi ở nơi khác. Đóng rồi mở lại để xem bản mới trước khi sửa tiếp.
                 </p>
               )}
 

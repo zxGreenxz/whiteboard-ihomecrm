@@ -24,3 +24,8 @@ it('chưa biết còn dư hay không, hoặc không có quyền ghi nhận thanh
   ve({}); expect(nutHoan()).toEqual([]); cleanup();
   ve({ refundableIds: new Set(['DU']), canRecordPayment: false }); expect(nutHoan()).toEqual([]);
 });
+it('hoá đơn làm tròn thiếu dưới 1.000 đ mà còn dư để hoàn: chỉ có nút Hoàn trả khách, không có nút Thu tiền', () => {
+  ve({ invoices: [hoaDon('LE', 4_000_000, 3_999_500, 'PARTIAL_PAID')], refundableIds: new Set(['LE']) });
+  expect(nutHoan()).toEqual(['Hoàn trả khách, hoá đơn LE']);
+  expect(document.querySelectorAll('button.text-green-600')).toHaveLength(0);
+});

@@ -301,7 +301,7 @@ describe('Form sửa phiếu đã chi', () => {
   });
 
   it('người khác vừa sửa: chỉ một câu nói đúng việc, không báo «Chưa tải đủ» cả lúc đang tải lại lẫn khi tải xong', async () => {
-    const CAU = 'Phiếu vừa được người khác thay đổi. Đóng rồi mở lại để xem bản mới trước khi sửa tiếp.';
+    const CAU = 'Phiếu vừa có thay đổi ở nơi khác. Đóng rồi mở lại để xem bản mới trước khi sửa tiếp.';
     const baoDo = () => screen.queryAllByRole('alert').map((a) => a.textContent?.trim());
     traLoi();
     h.revise.mockRejectedValueOnce(new FinancialWorkflowError('Phiếu vừa có người đổi.', 'failure', [], { code: 'PT409', message: 'Phiếu vừa có người đổi.' }));
@@ -415,6 +415,16 @@ describe('Mục "Tạm Ứng" (tạm ứng cổ đông) chỉ mở cho phiếu T
     moForm(phieu());
     expect(selector.props.length).toBeGreaterThan(0);
     expect(selector.props.every((props) => props.shareholderAdvance === undefined)).toBe(true);
+  });
+  it('tạo bản sao: ô ảnh khoá tới khi phiếu gốc đổ xong, để ảnh vừa chọn không bị đè mất', () => {
+    const source = phieu();
+    h.detail = source; h.fetching = true;
+    const ve = () => <IncomeExpenseForm open onOpenChange={() => {}} copyFrom={source} />;
+    const { rerender } = render(ve());
+    expect(h.anh.at(-1)).toMatchObject({ disabled: true });
+    h.fetching = false;
+    rerender(ve());
+    expect(h.anh.at(-1)).toMatchObject({ disabled: false });
   });
   it('tạo bản sao từ phiếu cũ ⇒ không có mục Tạm Ứng', () => {
     const source = phieu();
