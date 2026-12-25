@@ -292,6 +292,15 @@ function dauLoi(stderr) {
   return (dong || String(stderr || "").trim().split(/\r?\n/)[0] || "(không có stderr)").slice(0, 220);
 }
 
+// Forward lane áp cả file trong MỘT giao dịch: hỏng ở đâu thì cuộn lại từ đầu. psql thì chạy
+// từng câu, nên file dừng giữa chừng để lại hàm đã tạo mà chưa có quyền — trạng thái production
+// không bao giờ có. Từ mốc này, file không tự mở giao dịch được bọc giống lane. Các file cũ giữ
+// cách chạy cũ vì thông điệp trong sổ kỳ vọng của chúng đã đo theo cách đó.
+export const MOC_BOC_GIAO_DICH = "20261226132500";
+export function thamSoGiaoDich(ten, sql) {
+  return ten >= MOC_BOC_GIAO_DICH && !/^\s*BEGIN\s*;/im.test(sql) ? ["--single-transaction"] : [];
+}
+
 /**
  * Đối chiếu kết quả chạy với sổ kỳ vọng. Thuần tuý, không I/O — test được.
  * ketQua: [{ ten, ok, stderr }] theo thứ tự chạy.
@@ -499,8 +508,9 @@ function main(argv) {
     }
     // Docker đã dùng stdin. Dùng cùng đường đọc với psql cài trực tiếp
     // để đối chiếu chính xác cả tiền tố psql:<stdin>:<dòng> trong sổ lỗi.
-    const r = goiPsql(["-d", dich, "-q", "-v", "ON_ERROR_STOP=1", "-f", "-"], {
-      ...psqlOptions, input: readFileSync(join(MIGRATIONS, ten), "utf8"),
+    const sql = readFileSync(join(MIGRATIONS, ten), "utf8");
+    const r = goiPsql(["-d", dich, "-q", "-v", "ON_ERROR_STOP=1", ...thamSoGiaoDich(ten, sql), "-f", "-"], {
+      ...psqlOptions, input: sql,
     });
     if (r.status !== 0 && restoreGroup.migrations.some(m => m.file === ten)) {
       console.error(`❌ Migration dựng đầu vào scenario phải chạy sạch, kể cả ngoài --moc: ${ten}: ${dauLoi(r.stderr)}`);
