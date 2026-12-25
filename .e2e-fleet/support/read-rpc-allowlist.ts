@@ -63,7 +63,7 @@ const PAGES = {
     'get_finance_v2_routes_v1', 'list_my_cashbook_access_v2', 'get_my_cashbook_access_v2', 'get_receiving_cashbooks_v1',
     'list_cashbooks_for_expense_v2', 'get_income_expense_layer_stats', 'get_income_expense_stats',
     'get_pending_approvals_count', 'list_active_memberships_v1', 'list_organization_members_v2',
-    'read_authorization_catalog_v1', 'can_flex_cancel_v1',
+    'read_authorization_catalog_v1',
     // Phiếu hoa hồng của nhân viên hưởng lương phải chọn cách trả: src/hooks/income-expenses/commissionPayRoute.ts.
     'commission_manager_options_v1',
   ],

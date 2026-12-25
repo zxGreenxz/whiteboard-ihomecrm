@@ -251,6 +251,18 @@
       "kyVong": "dung-vi-moi-truong",
       "thongDiep": "psql:<stdin>:332: ERROR:  schema \"cron\" does not exist",
       "why": "Restore Drill 50349357270, job 155322253045, 13c70da3b. PostgreSQL 17.6 trần thiếu pg_cron. Đúng dòng 332 kết thúc khối đăng ký work-ai-dispatch thì giao dịch bị cuộn lại, nên bản diễn tập này không có 6 bảng, 10 hàm và 3 chính sách AI. Không giả lập lịch hoặc sửa SQL đã áp. Bản kiểm riêng trên Supabase TEST với dấu TEST chặn đăng ký lịch đã nạp hai lần, thử quyền, phân công lại, tạo việc, lịch trình và ảnh trong ROLLBACK. Production đã có biên nhận cho đúng mã SHA-256, khớp 10/10 hàm, 6 bảng có RLS, 3 chính sách và lịch đã chạy thành công khi cờ tắt. Bài kiểm cố định digest và vị trí khối. Lỗi ở dòng khác hoặc chạy sạch phải kiểm lại sổ."
+    },
+    "20261224204938_mot_duong_thu_chi.sql": {
+      "kyVong": "cascade",
+      "tu": "20260926160000_noi_writer_vao_bo_may_chi.sql",
+      "thongDiep": "Thân public.pay_period_fee(uuid,text,numeric,text,text,date,text,text,uuid,jsonb,boolean) không phải bản đã rà (đang có 16503e8a61e897dc43f21e4fb396140b, chờ 6f04d52d042f929452339f8ec4f55d78)",
+      "why": "File vá 27 hàm đang chạy và ghim md5 prosrc của từng hàm trước khi thay. Restore Drill run 51731143279 (head 81e099639, PR #732) dừng ở đúng ghim của pay_period_fee: thân trên production do 20260926160000 tạo, mà trên bản dựng lại file đó dừng đúng kỳ vọng (chết theo 20260831162000, xem hai entry của chúng), nên hàm còn là bản cũ. Các hàm đứng trước trong cùng vòng vá đều khớp ghim. Không thêm md5 cũ vào danh sách chấp nhận vì đoạn neo của bản vá chỉ có ở thân production. Đọc production 25/12/2026: 67/67 hàm được ghim khớp. File đã chạy hai lượt trên Postgres 17 nạp thân hàm production và trên Supabase TEST. Hệ quả ở bản diễn tập: giao dịch cuộn lại nên không có cờ và sáu cửa thu_chi_*. Dừng ở hàm khác hoặc chạy sạch phải kiểm lại sổ."
+    },
+    "20261224204939_hermes_theo_mot_duong.sql": {
+      "kyVong": "cascade",
+      "tu": "20261224204938_mot_duong_thu_chi.sql",
+      "thongDiep": "Thiếu công tắc, lõi Chi, cửa Huỷ hoặc hàm hỏi nút của migration một đường thu chi: áp migration đó trước.",
+      "why": "Khối kiểm đầu file đòi công tắc và các hàm do 20261224204938 tạo. Trên bản dựng lại file đó dừng đúng kỳ vọng nên file này dừng theo, chưa đổi gì. Đo từ Restore Drill run 51731143279 (head 81e099639, PR #732). Production áp hai file theo đúng thứ tự tên."
     }
   }
 }

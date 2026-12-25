@@ -176,7 +176,7 @@ beforeAll(async()=>{
  CREATE TABLE cash_handovers(id uuid,code text,status text,created_at timestamptz);
  CREATE TABLE app_private.termination_forfeit_authorizations(revenue_voucher_id uuid,offset_voucher_id uuid);
  CREATE TABLE app_private.shareholder_advance_receipt_sources(voucher_id uuid);
- CREATE TABLE reservation_settlement_vouchers(voucher_id uuid);
+ CREATE TABLE reservation_settlement_vouchers(voucher_id uuid,settlement_id uuid);CREATE TABLE reservation_deposit_settlements(id uuid,source_voucher_id uuid);CREATE TABLE app_private.reservation_settlement_write_tokens(settlement_id uuid,xid xid8);
  CREATE TABLE app_private.house_pool_expense_status(voucher_id uuid,live boolean);
  CREATE SCHEMA storage;CREATE TABLE storage.objects(bucket_id text,name text,metadata jsonb);CREATE TABLE app_private.storage_object_links(bucket_id text,object_name text,organization_id uuid);
  CREATE TABLE payments(id uuid,invoice_id uuid,reversed_at timestamptz);

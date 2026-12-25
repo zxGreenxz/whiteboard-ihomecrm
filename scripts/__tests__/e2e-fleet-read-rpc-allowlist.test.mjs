@@ -15,8 +15,8 @@ const MODULE_PATH = fileURLToPath(new URL("../../.e2e-fleet/support/read-rpc-all
 const SURFACE_PATH = fileURLToPath(new URL("../../contracts/surfaces/rpc-surface.json", import.meta.url));
 
 /**
- * 15 tên VOLATILE kế thừa từ danh sách đọc cũ của các spec (trước PR #205; get_notification_org_config_v1 gỡ 22/10
- * vì web chuyển sang get_notification_org_config_v2 chỉ ở /account/notifications, PR #275). Mỗi tên chỉ được ở
+ * 14 tên VOLATILE kế thừa từ danh sách đọc cũ của các spec (trước PR #205; get_notification_org_config_v1 gỡ 22/10
+ * vì web chuyển sang get_notification_org_config_v2 chỉ ở /account/notifications, PR #275; can_flex_cancel_v1 gỡ 25/12 vì web hỏi nút qua thu_chi_thao_tac_v1). Mỗi tên chỉ được ở
  * nhóm khai ở đây; thêm tên VOLATILE mới hoặc chuyển nhóm phải sửa bảng này kèm lý do.
  * "Chỉ SELECT" = thân hàm ở migration định nghĩa cuối không INSERT/UPDATE/DELETE; chỉ thiếu khai STABLE.
  */
@@ -26,7 +26,6 @@ const VOLATILE_EXCEPTIONS = {
   get_my_notification_preferences_v1: { groups: ["SHELL"], reason: "chỉ SELECT; chuông thông báo đọc sở thích (useNotificationSettings)" },
   get_invoice_statistics_v2: { groups: ["dashboard", "invoices"], reason: "chỉ SELECT; thẻ thống kê hoá đơn cũ ở / và /invoices" },
   get_customer_credit_balance_v1: { groups: ["invoices"], reason: "chỉ SELECT, trả numeric; số dư có của khách ở /invoices/:id" },
-  can_flex_cancel_v1: { groups: ["incomeExpense"], reason: "chỉ SELECT; hỏi phiếu nào được huỷ linh hoạt, không huỷ (flexMutations)" },
   get_refund_forfeit_summary: { groups: ["deposits"], reason: "chỉ SELECT; thẻ tổng hoàn/mất cọc ở /deposits (useDepositDashboard)" },
   sale_bonus_status_v1: { groups: ["rentSupport"], reason: "chỉ SELECT; trạng thái thưởng sale trên chi tiết hợp đồng (useSaleBonus)" },
   get_room_cash_lifecycle_v1: { groups: ["rentSupport"], reason: "chỉ SELECT; vòng đời tiền phòng trên chi tiết hợp đồng (useRoomCashLifecycle)" },
