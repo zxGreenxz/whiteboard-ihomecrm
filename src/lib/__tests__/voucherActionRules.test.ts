@@ -24,13 +24,24 @@ const phieu = (p: Partial<V> = {}): V => ({
   building_id: "b1", user_id: "u-lap", repeat_cycle: "NONE", repeat_parent_id: null,
   deleted_at: null, invoice_id: null, shareholder_id: null, ...p,
 });
-const daHuy = { approval_status: "CANCELLED", posting_status: "REVERSED" } as const;
+const daHuy = { approval_status: "CANCELLED", posting_status: "UNPOSTED", cancellation_kind: "CANCELLED_UNPOSTED" } as const;
 
 describe("phiếu thường", () => {
   it("Khôi phục chỉ super admin; Tạo bản sao cho mọi người; chỉ trên phiếu đã huỷ", () => {
     expect(voucherActionAvailability(phieu(daHuy), quanTri)).toMatchObject({ restore: true, copy: true });
     expect(voucherActionAvailability(phieu(daHuy), viewer())).toMatchObject({ restore: false, copy: true });
     expect(voucherActionAvailability(phieu(), quanTri)).toMatchObject({ restore: false, copy: false });
+  });
+
+  // Đúng điều kiện của restore_income_expense: máy chủ luôn từ chối thì không bày nút.
+  it("Khôi phục: phiếu đã chi rồi mới huỷ thì huỷ là dứt, chỉ còn Tạo bản sao; phiếu hoàn tác rồi mới huỷ vẫn khôi phục được", () => {
+    expect(voucherActionAvailability(phieu({ ...daHuy, posting_status: "REVERSED", cancellation_kind: "CANCELLED_AFTER_POSTING" }), quanTri)).toMatchObject({ restore: false, copy: true });
+    expect(voucherActionAvailability(phieu({ ...daHuy, posting_status: "REVERSED" }), quanTri).restore).toBe(true);
+    expect(voucherActionAvailability(phieu({ ...daHuy, cancellation_kind: null }), quanTri).restore).toBe(true);
+  });
+
+  it.each([{ salary_staff_id: "nv-1" }, { handover_transfer_id: "bg-1" }, { system_source: "profit.distribution" }])("Khôi phục: %j lập lại từ trang của nó", (nguon) => {
+    expect(voucherActionAvailability(phieu({ ...daHuy, ...nguon }), quanTri)).toMatchObject({ restore: false, copy: true });
   });
 
   it("Đánh dấu đã kiểm: mọi phiếu chưa huỷ", () => {
@@ -76,8 +87,8 @@ describe("phiếu do luồng khác lập", () => {
     expect(voucherActionAvailability(phieu({ system_source, ...daHuy }), quanTri)).toMatchObject({ restore: false, copy: false, verify: false });
   });
 
-  it("nguồn chia lợi nhuận cũ (profit.distribution) giữ luật phiếu thường", () => {
-    expect(voucherActionAvailability(phieu({ system_source: "profit.distribution", ...daHuy }), quanTri)).toMatchObject({ restore: true, copy: true });
+  it("nguồn chia lợi nhuận cũ (profit.distribution) vẫn tạo bản sao được như phiếu thường", () => {
+    expect(voucherActionAvailability(phieu({ system_source: "profit.distribution", ...daHuy }), quanTri).copy).toBe(true);
   });
 });
 

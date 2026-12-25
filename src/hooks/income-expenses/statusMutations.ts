@@ -5,6 +5,8 @@ import {persistentFinancialWorkflow} from '@/lib/persistentFinancialWorkflow';
 import {FinancialWorkflowError,workflowErrorMessage,type FinancialWorkflowGuard,type FinancialWorkflowProgress,type PendingSweepHandler} from '@/lib/financialWorkflow';
 import {BEFORE_STATE,beforeStateMeta,transitionVerdict,type FinancialPendingMeta,type FinancialPendingRecord,type PendingReconciliation} from '@/lib/financialPending';
 import { VoucherPartialError, voucherFailureMessage } from "@/lib/voucherFeedback";
+import { periodBlockMessage } from "@/lib/cashbookClosing";
+import { readableServerText } from "@/lib/profitLedger/errors";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
@@ -63,6 +65,12 @@ const lifecycleMeta = async (id:string) => { const row=await readVoucherState(id
 // Lần bấm và quét nền khi mở app dùng CÙNG tên thao tác và trạng thái đích này, để hai bên không thể kết luận khác nhau.
 const RESTORE_OPERATION='khôi phục phiếu';
 const restoreReached=(row:VoucherState)=>row.approval_status==='APPROVED'||row.approval_status==='UNAPPROVED';
+/** Máy chủ từ chối kèm câu viết sẵn cho người bấm thì mọi nơi hiện nguyên câu đó (cùng khuôn với src/lib/thuChi/cuaMayChu.ts). */
+const loiKhoiPhuc=(error:unknown)=>{
+  const raw=String((error as {message?:unknown}|null)?.message??'');
+  const cau=periodBlockMessage(raw)??readableServerText(raw,600);
+  return cau?new FinancialWorkflowError(cau,'failure',[],error):error;
+};
 const VERIFY_OPERATION='cập nhật trạng thái đã kiểm';
 
 // Writer acknowledgement and the exact target's authoritative status are separate evidence.
@@ -96,11 +104,11 @@ export const useRestoreIncomeExpense = () => {
       const meta=await lifecycleMeta(id);
       return runVoucherLifecycle(workflow,id,RESTORE_OPERATION,async progress=>{
       if (typeof input !== 'string' && input.reason !== undefined) {
-        await interveneCommission(id, 'RESTORE', input.reason, {});
+        await interveneCommission(id, 'RESTORE', input.reason, {}).catch(error => { throw loiKhoiPhuc(error); });
       } else {
         const { error } = await supabase.rpc("restore_income_expense", { p_id: id });
         // Phiếu canonical đã huỷ là terminal (Phương án A) → dùng Tạo bản sao.
-        if (error) throw error;
+        if (error) throw loiKhoiPhuc(error);
       }
       const receipt=await readStatusReceipt(id);
       if(!['UNAPPROVED','APPROVED'].includes(String(receipt.approval_status)))throw new TypeError('Chưa xác nhận trạng thái khôi phục phiếu.');

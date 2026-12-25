@@ -35,6 +35,7 @@ type ActionVoucher = Pick<
   IncomeExpenseWithRelations,
   | "type" | "approval_status" | "posting_status" | "system_source" | "building_id" | "user_id"
   | "repeat_cycle" | "repeat_parent_id" | "invoice_id" | "shareholder_id"
+  | "cancellation_kind" | "salary_staff_id" | "handover_transfer_id"
 > & { deleted_at?: string | null };
 
 /** Phiếu do luồng xử lý cọc giữ chỗ lập: nội dung sửa ở luồng Đặt cọc. */
@@ -52,6 +53,14 @@ export function payoutPostAllowedAsPayee(perms: PermsLike, right: "distribute" |
   return !!raw && typeof raw === "object" && (raw as { org_wide?: unknown }).org_wide === true;
 }
 
+/**
+ * Phiếu đã huỷ mà `restore_income_expense` còn nhận. Phiếu đã chi rồi mới huỷ thì tiền đã đảo về sổ, huỷ là dứt; phiếu của
+ * bảng lương, phiên bàn giao, kỳ chia lợi nhuận thì lập lại từ trang đó.
+ */
+const khoiPhucDuoc = (v: ActionVoucher): boolean =>
+  v.cancellation_kind !== "CANCELLED_AFTER_POSTING" && !v.salary_staff_id && !v.handover_transfer_id
+  && !v.system_source?.startsWith("profit.");
+
 export function voucherActionAvailability(v: ActionVoucher, viewer: VoucherActionViewer): VoucherActionAvailability {
   const isCancelled = v.approval_status === "CANCELLED";
   const theoSoTong = isProfitLedgerVoucher(v.system_source);
@@ -66,7 +75,7 @@ export function voucherActionAvailability(v: ActionVoucher, viewer: VoucherActio
       isCreator: !!viewer.currentUserId && v.user_id === viewer.currentUserId,
       canEdit,
     }),
-    restore: isCancelled && viewer.isSuperAdmin && !theoSoTong,
+    restore: isCancelled && viewer.isSuperAdmin && khoiPhucDuoc(v),
     copy: isCancelled && !theoSoTong,
     verify: !isCancelled,
     stopRecurring: !!v.repeat_cycle && v.repeat_cycle !== "NONE" && !v.repeat_parent_id && !isCancelled && !theoSoTong && canEdit,

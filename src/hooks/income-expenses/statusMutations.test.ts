@@ -88,6 +88,28 @@ describe("khôi phục phiếu đã huỷ", () => {
     expect(Object.keys(localStorage).filter(key => key.startsWith("ihome:financial-pending:"))).toEqual([]);
   });
 
+  type KhoiPhuc = { mutationFn: (input: string | { id: string; reason?: string }) => Promise<unknown>; onError: (error: unknown) => void };
+  const tuChoi = async (input: Parameters<KhoiPhuc["mutationFn"]>[0], error: { code: string; message: string }) => {
+    mockVoucherRead({ data: null, error: null });
+    mocks.rpc.mockResolvedValue({ data: null, error });
+    const mutation = renderHook(() => useRestoreIncomeExpense()).result.current as unknown as KhoiPhuc;
+    mutation.onError(await mutation.mutationFn(input).then(() => null, (loi: unknown) => loi));
+    return mocks.toastError.mock.lastCall?.[0] as string;
+  };
+
+  it("máy chủ từ chối bằng câu tiếng Việt thì hiện nguyên câu, cả đường hoa hồng", async () => {
+    const loi = { code: "55000", message: "Phiếu đã chi rồi mới huỷ — không khôi phục được vì bút toán đã đảo về sổ. Hãy lập phiếu mới." };
+    expect(await tuChoi("voucher-1", loi)).toBe(loi.message);
+    expect(await tuChoi({ id: "voucher-2", reason: "Huỷ nhầm phiếu hoa hồng" }, loi)).toBe(loi.message);
+    // Đã biết chắc là bị từ chối: không để lại dấu «chưa rõ kết quả» chặn lần bấm sau.
+    expect(Object.keys(localStorage).filter(key => key.startsWith("ihome:financial-pending:"))).toEqual([]);
+  });
+
+  it("câu kỹ thuật của máy chủ thì không đưa ra màn", async () => {
+    expect(await tuChoi("voucher-1", { code: "55000", message: "canonical income expense voucher-1 is frozen" }))
+      .toBe("Phiếu đã huỷ không hỗ trợ khôi phục. Có thể dùng Tạo bản sao để lập phiếu mới sau khi kiểm tra.");
+  });
+
   it("báo đúng trạng thái mới của phiếu, không dùng chữ «duyệt»", () => {
     const { onSuccess } = renderHook(()=>useRestoreIncomeExpense()).result.current as unknown as { onSuccess: (row: unknown, input: string) => void };
     const row = { id: "v1", code: "PC01", type: "EXPENSE", approval_status: "APPROVED", posting_status: "UNPOSTED", posting_mode: "CASHBOOK" };
