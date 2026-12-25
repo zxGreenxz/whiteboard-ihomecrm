@@ -169,7 +169,7 @@ describe('Form sửa phiếu Chưa chi', () => {
     moForm(phieu());
     fireEvent.change(screen.getByDisplayValue('Chi sửa ống nước'), { target: { value: 'Chi thay vòi nước' } });
     fireEvent.click(nutLuu());
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/vừa được người khác thay đổi/));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/Phiếu vừa có thay đổi ở nơi khác/));
     expect(nutLuu().disabled).toBe(true);
   });
 
