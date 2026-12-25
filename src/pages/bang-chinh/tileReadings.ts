@@ -138,12 +138,18 @@ const useExpiring = (scope: BoardScope): TileReading => {
 const useUnpaid = (scope: BoardScope): TileReading => {
   const invoices = useThuTienInvoices(scope.month);
   return read([invoices], () => unpaidModel((invoices.data ?? [])
-    .filter((invoice) => inScope(scope, invoice.building_id))
+    .filter((invoice) => invoice.organization_id === scope.organizationId
+      && invoice.billing_month === scope.month && inScope(scope, invoice.building_id))
     .map((invoice) => ({
       id: invoice.id, roomId: invoice.room_id, roomName: invoice.room?.name ?? null,
-      buildingId: invoice.building_id, buildingName: invoice.building?.name ?? '', customer: repCustomer(invoice).name,
+      buildingId: invoice.building_id, buildingName: invoice.building?.name ?? '',
+      customer: invoice.contract?.id === invoice.contract_id ? repCustomer(invoice).name : '',
+      invoiceNumber: invoice.invoice_number, invoiceKind: invoice.kind, contractId: invoice.contract_id,
+      contractNumber: invoice.contract?.id === invoice.contract_id ? invoice.contract.contract_number : null,
+      contractStatus: invoice.contract?.id === invoice.contract_id ? invoice.contract.status : undefined,
       remaining: remainingOf(invoice), paid: invoice.paid_amount, status: collectStatus(invoice),
-      payments: (invoice.payments ?? []).map((payment) => ({ date: payment.payment_date, amount: payment.amount })),
+      payments: (invoice.payments ?? []).filter((p) => !p.reversed_at)
+        .map((p) => ({ date: p.payment_date, amount: p.amount, method: p.payment_method })),
     })), scope.month, scope.today));
 };
 

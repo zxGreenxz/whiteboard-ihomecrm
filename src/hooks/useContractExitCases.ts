@@ -41,9 +41,12 @@ const invoke:ContractExitRpcInvoker=(name,args)=>{
     case 'list_contract_exit_cases_v1': return supabase.rpc('list_contract_exit_cases_v1',args as Functions['list_contract_exit_cases_v1']['Args']);
   }
 };
+export function readContractExitCases(filters: ContractExitCaseFilters, organizationId: string) {
+  return listContractExitCases(invoke, filters, organizationId);
+}
 export function useContractExitCases(filters:ContractExitCaseFilters={},enabled=true) {
   const {selectedOrganizationId}=useOrganization();
-  return useQuery({queryKey:['contract-exit-cases',selectedOrganizationId,filters],queryFn:()=>listContractExitCases(invoke,filters,selectedOrganizationId!),enabled:enabled&&!!selectedOrganizationId,retry:false,refetchInterval:60_000,refetchIntervalInBackground:false});
+  return useQuery({queryKey:['contract-exit-cases',selectedOrganizationId,filters],queryFn:()=>readContractExitCases(filters,selectedOrganizationId!),enabled:enabled&&!!selectedOrganizationId,retry:false,refetchInterval:60_000,refetchIntervalInBackground:false});
 }
 export function useContractExitCase(caseId?:string|null) {
   const {selectedOrganizationId}=useOrganization();

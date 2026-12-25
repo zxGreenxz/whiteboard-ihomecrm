@@ -16,6 +16,8 @@ import { useCashHandoverList } from '@/hooks/useCashHandovers';
 import { fmtDateTime, handoverStatusLabel } from '@/lib/handover';
 import {
   collectStatus,
+  collectionCaption,
+  collectionOffsets,
   fmtBillingMonth,
   fmtFull,
   fmtK,
@@ -85,6 +87,7 @@ export function ManagePanel({
   );
 
   const totalCollected = collectedRows.reduce((s, r) => s + scopeCollected(r), 0);
+  const offsets = tSel === 'all' ? collectionOffsets(collectedRows) : collectionOffsets(collectedRows, scopeDay, scopeDay);
   const totalRemaining = dueRows.reduce((s, r) => s + remainingOf(r), 0);
   const periodPaid = filtered.reduce((s, r) => s + (r.paid_amount ?? 0), 0);
   const periodTotal = filtered.reduce((s, r) => s + (r.total_amount ?? 0), 0);
@@ -205,6 +208,7 @@ export function ManagePanel({
         <div className="tm-kpi">
           <span className="tm-kpi-l">{paidLabel}</span>
           <span className="tm-kpi-v paid">{fmtFull(totalCollected)}</span>
+          {offsets > 0 && <span className="tm-kpi-s">Trong đó cấn trừ {fmtFull(offsets)}</span>}
           <span className="tm-kpi-s">{collectedRows.length} {tSel === 'all' ? 'hóa đơn có số đã trả' : 'hóa đơn có phiếu thu'}</span>
         </div>
         <div className="tm-kpi">
@@ -242,7 +246,7 @@ export function ManagePanel({
               <thead>
                 <tr>
                   <th>Tòa</th>
-                  <th className="num">Phòng</th>
+                  <th className="num">Hoá đơn đủ / tổng</th>
                   <th className="num">{tSel === 'all' ? 'Đã trả' : 'Đã thu'}</th>
                   <th className="num">Còn phải thu</th>
                   <th className="bar">Tiến độ kỳ</th>
@@ -325,11 +329,11 @@ export function ManagePanel({
                 <div className="tm-due">
                   {dueByBuilding.map(({ b, rows }) => (
                     <div className="tm-due-grp" key={b.id}>
-                      <div className="tm-due-gb">{b.name} · {rows.length} phòng</div>
+                      <div className="tm-due-gb">{b.name} · {rows.length} hoá đơn</div>
                       <div className="rp-due-chips">
                         {rows.map((r) => (
                           <span className="rp-due-chip" key={r.id}>
-                            {r.room?.name} · {fmtK(remainingOf(r))}
+                            {r.room?.name} · {collectionCaption(r)} · {fmtFull(remainingOf(r))}
                           </span>
                         ))}
                       </div>

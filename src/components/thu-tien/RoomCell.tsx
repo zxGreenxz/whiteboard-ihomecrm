@@ -1,6 +1,6 @@
 import { memo } from 'react';
 import { Check, MessageCircle } from 'lucide-react';
-import { collectStatus, cellSubTextNamed, fmtK, repCustomer, zaloUrl } from '@/lib/collect';
+import { collectionCaption, collectStatus, cellSubTextNamed, fmtK, repCustomer, zaloUrl } from '@/lib/collect';
 import type { InvoiceWithRelations } from '@/types/invoice';
 
 interface Props {
@@ -38,6 +38,9 @@ export const RoomCell = memo(function RoomCell({ inv, collectors = [], canRecord
           </button>
         )}
       </div>
+      {(st !== 'paid' || inv.kind === 'SETTLEMENT') && (
+        <div className="text-xs break-words">{collectionCaption(inv)}</div>
+      )}
       <div className="it-main">
         <div className="it-amtwrap">
           <div className="ic-amt">{fmtK(inv.total_amount)}</div>
