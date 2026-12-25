@@ -1,10 +1,10 @@
 {
   "$comment": "Sinh bởi scripts/generate-repository-inventory.mjs. Con số khongPhanLoaiDuoc là MỘT PHẦN CỦA KẾT QUẢ: quét không dùng AST nên có phần không giải được biến, và làm tròn nó xuống sẽ biến \"chưa đo\" thành \"không có\".",
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
-  "tongSoFileTest": 2247,
-  "soFileDocBangFs": 567,
-  "tongLoiGoi": 1521,
-  "khongPhanLoaiDuoc": 682,
+  "tongSoFileTest": 2223,
+  "soFileDocBangFs": 564,
+  "tongLoiGoi": 1517,
+  "khongPhanLoaiDuoc": 679,
   "theoLoai": {
     "ma-nguon": {
       "soFile": 61,
@@ -19,7 +19,7 @@
       "moTa": "Đọc tài liệu/asset."
     },
     "sql": {
-      "soFile": 246,
+      "soFile": 245,
       "moTa": "Đọc migration/SQL. Thường hợp lệ: SQL không import được, và nội dung CHÍNH LÀ hợp đồng."
     },
     "powershell": {
@@ -257,6 +257,14 @@
       "khongPhanLoaiDuoc": 0
     },
     {
+      "file": "src/lib/__tests__/invoiceAdjustmentV2.test.ts",
+      "soGoi": 10,
+      "loai": {
+        "sql": 9
+      },
+      "khongPhanLoaiDuoc": 1
+    },
+    {
       "file": "src/lib/__tests__/saleReservationIntegrityMigration.test.ts",
       "soGoi": 10,
       "loai": {
@@ -301,14 +309,6 @@
         "ma-nguon": 3
       },
       "khongPhanLoaiDuoc": 6
-    },
-    {
-      "file": "src/lib/__tests__/invoiceAdjustmentV2.test.ts",
-      "soGoi": 9,
-      "loai": {
-        "sql": 9
-      },
-      "khongPhanLoaiDuoc": 0
     },
     {
       "file": "src/lib/__tests__/soTongLoiNhuanBanLuiMigration.test.ts",
@@ -369,14 +369,6 @@
       "khongPhanLoaiDuoc": 2
     },
     {
-      "file": "src/lib/__tests__/contractTerminationSecondRefundGuardMigration.test.ts",
-      "soGoi": 8,
-      "loai": {
-        "sql": 5
-      },
-      "khongPhanLoaiDuoc": 3
-    },
-    {
       "file": "src/lib/__tests__/selfApproveOverThresholdMigration.test.ts",
       "soGoi": 8,
       "loai": {
@@ -431,6 +423,14 @@
         "sql": 6
       },
       "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "src/lib/__tests__/contractTerminationSecondRefundGuardMigration.test.ts",
+      "soGoi": 7,
+      "loai": {
+        "sql": 5
+      },
+      "khongPhanLoaiDuoc": 2
     },
     {
       "file": "src/lib/__tests__/customerResidenceMigration.test.ts",
@@ -908,12 +908,6 @@
       "khongPhanLoaiDuoc": 0
     },
     {
-      "file": "src/copilot/plan/__tests__/actionCatalog.test.ts",
-      "soGoi": 4,
-      "loai": {},
-      "khongPhanLoaiDuoc": 4
-    },
-    {
       "file": "src/lib/__tests__/boSinhDinhKyChongTrungMigration.test.ts",
       "soGoi": 4,
       "loai": {
@@ -1239,6 +1233,12 @@
         "ma-nguon": 2
       },
       "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "src/copilot/plan/__tests__/actionCatalog.test.ts",
+      "soGoi": 3,
+      "loai": {},
+      "khongPhanLoaiDuoc": 3
     },
     {
       "file": "src/hooks/__tests__/incomeExpenseTypeWriterOrganizationScope.test.ts",
@@ -3007,12 +3007,6 @@
       "khongPhanLoaiDuoc": 0
     },
     {
-      "file": "scripts/__tests__/moc-coc-va-canh-bao-sql.test.mjs",
-      "soGoi": 1,
-      "loai": {},
-      "khongPhanLoaiDuoc": 1
-    },
-    {
       "file": "scripts/__tests__/mot-duong-thu-chi-sql.test.mjs",
       "soGoi": 1,
       "loai": {},
@@ -3110,12 +3104,6 @@
     },
     {
       "file": "scripts/__tests__/shareholder-approval-routing.test.mjs",
-      "soGoi": 1,
-      "loai": {},
-      "khongPhanLoaiDuoc": 1
-    },
-    {
-      "file": "scripts/__tests__/sua-phieu-da-chi-sql.test.mjs",
       "soGoi": 1,
       "loai": {},
       "khongPhanLoaiDuoc": 1
@@ -3892,14 +3880,6 @@
     },
     {
       "file": "src/lib/__tests__/luongChonThangTruTienPhongMigration.test.ts",
-      "soGoi": 1,
-      "loai": {
-        "sql": 1
-      },
-      "khongPhanLoaiDuoc": 0
-    },
-    {
-      "file": "src/lib/__tests__/luongDaTraThuongTruMigration.test.ts",
       "soGoi": 1,
       "loai": {
         "sql": 1

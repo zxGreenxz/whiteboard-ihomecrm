@@ -67,6 +67,8 @@ export interface MeterRow {
 // ── Chốt chống trùng dùng chung giữa MỌI instance (module-level) ─────────────
 /** `${kỳ}::${khoá dòng}` đang có RPC bay — chặn re-entry trước cả re-render. */
 const utilityInflight = new Set<string>();
+/** Cả hai bề mặt phải chờ tệp của đúng kỳ và đồng hồ, kể cả trước khi React vẽ lại. */
+const utilityUploading = new Set<string>();
 /** `${kỳ}::${meter id}` → số tiền vừa gửi, sống đến khi reader thấy phiếu. */
 const utilityJustPaid = new Map<string, number>();
 let utilityVersion = 0;
@@ -102,8 +104,15 @@ export function useUtilityPayState(
   const [amountErrors,setAmountErrors]=useState<Record<string,string>>({});
   const [amounts, setAmounts] = useState<Record<string, number>>({});
   const [bookSel, setBookSel] = useState<Record<string, string>>({});
-  const [attach, setAttach] = useState<Record<string, string>>({});
-  const [uploadingKey, setUploadingKey] = useState<string | null>(null);
+  const activeMonth = useRef<string | null>(billingMonth);
+  useEffect(() => {
+    activeMonth.current = billingMonth;
+    return () => { activeMonth.current = null; };
+  }, [billingMonth]);
+  const receipts = useRef(new Map<string, Record<string, string>>());
+  const attach = receipts.current.get(billingMonth) ?? {};
+  const uploadingRef = useRef<string | null>(null);
+  const uploading = (key: string) => utilityUploading.has(`${billingMonth}::${key}`);
   const [payingKey, setPayingKey] = useState<string | null>(null);
   const [receiptView, setReceiptView] = useState<{ attachments: string[]; index: number | null }>({
     attachments: [], index: null,
@@ -143,11 +152,11 @@ export function useUtilityPayState(
 
   const codeOf = (row: MeterRow) => draft[row.key]?.code ?? row.persistedCode;
   const holderOf = (row: MeterRow) => draft[row.key]?.holder ?? row.persistedHolder;
-  const amountOf = (key: string) => amounts[key] ?? 0;
+  const amountOf = (key: string) => amounts[`${billingMonth}::${key}`] ?? 0;
 
   const setField = (row: MeterRow, patch: Partial<{ code: string; holder: string }>) =>
     setDraft((d) => ({ ...d, [row.key]: { code: codeOf(row), holder: holderOf(row), ...patch } }));
-  const setAmount = (key: string, v: number) => setAmounts((a) => ({ ...a, [key]: v }));
+  const setAmount = (key: string, v: number) => setAmounts((a) => ({ ...a, [`${billingMonth}::${key}`]: v }));
   const setBook = (key: string, id: string) => setBookSel((s) => ({ ...s, [key]: id }));
 
   const saveMeter = (row: MeterRow) => {
@@ -197,19 +206,36 @@ export function useUtilityPayState(
 
   /** Upload 1 file cho khoản `k` — dùng chung cho chọn file lẫn Ctrl+V. */
   const attachFile = useCallback(async (k: string, file: File) => {
+    const lock = `${billingMonth}::${k}`;
+    if (uploadingRef.current || utilityUploading.has(lock)) {
+      toast.info('Đang tải ảnh, vui lòng chờ ảnh tải xong.');
+      return;
+    }
+    if (utilityInflight.has(lock) || utilityJustPaid.has(lock) || paidThisKy(k) || pendingThisKy(k)) {
+      toast.error('Phiếu đang gửi hoặc đã tạo. Hãy bổ sung ảnh trong chi tiết phiếu.');
+      return;
+    }
     const err = validateReceiptFile(file);
     if (err) { toast.error(err); return; }
-    setUploadingKey(k);
+    uploadingRef.current = k;
+    utilityUploading.add(lock);
+    bumpUtility();
     try {
       const url = await uploadReceiptToStorage(file);
-      setAttach((a) => ({ ...a, [k]: url }));
-      toast.success('Đã đính kèm ảnh phiếu');
+      if (activeMonth.current === null) {
+        toast.error('Đã rời màn hình điện nước. Ảnh tải xong nhưng chưa gắn vào phiếu. Hãy chọn lại ảnh khi lập phiếu.');
+        return;
+      }
+      receipts.current.set(billingMonth, { ...receipts.current.get(billingMonth), [k]: url });
+      toast.success('Đã đính kèm ảnh phiếu', { description: `Ảnh đang ở bản nháp kỳ ${billingMonth}. Bấm Đóng tiền để lưu phiếu.` });
     } catch (ex) {
       toast.error(`Chưa tải được ảnh ${file.name}. Giữ ảnh và kiểm tra kết nối trước khi tải lại.`);
     } finally {
-      setUploadingKey(null);
+      uploadingRef.current = null;
+      utilityUploading.delete(lock);
+      bumpUtility();
     }
-  }, []);
+  }, [billingMonth, paidThisKy, pendingThisKy]);
   const onFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
@@ -221,15 +247,12 @@ export function useUtilityPayState(
   // Ctrl+V ảnh chứng từ: đích là dòng đang RÊ CHUỘT, hoặc dòng vừa bấm ô Số
   // tiền. Đích nằm ở biến module (xem useReceiptPasteTarget) vì panel desktop
   // và sheet mobile cùng mount hook này → 2 instance tranh event 'paste'.
-  const uploadingRef = useRef<string | null>(null);
-  uploadingRef.current = uploadingKey;
   const { setActiveKey, pasteProps } = useReceiptPasteTarget((k, file) => {
-    if (uploadingRef.current) return;
     void attachFile(k, file);
   });
 
   const onAttachClick = (key: string) => {
-    if (uploadingKey) return;
+    if (uploadingRef.current || uploading(key) || utilityInflight.has(`${billingMonth}::${key}`)) return;
     attachKeyRef.current = key;
     setActiveKey(key);
     fileRef.current?.click();
@@ -263,6 +286,10 @@ export function useUtilityPayState(
     // Lần trước chưa rõ kết quả không chặn ở đây nữa: usePayUtilityBill tự đối chiếu (gửi lại; máy chủ khoá công tơ ×
     // tháng rồi báo "ĐÃ CÓ phiếu chi …" kèm mã nếu lần trước đã ghi).
     const lock = `${billingMonth}::${row.key}`;
+    if (utilityUploading.has(lock)) {
+      toast.info('Đang tải ảnh chứng từ. Chờ tải xong rồi đóng tiền.');
+      return;
+    }
     if (utilityInflight.has(lock)) {
       toast.error('Đang gửi phiếu cho đồng hồ này — chờ kết quả rồi hãy bấm lại.');
       return;
@@ -272,6 +299,7 @@ export function useUtilityPayState(
       return;
     }
     utilityInflight.add(lock);
+    const receiptUrl = receipts.current.get(billingMonth)?.[row.key];
     setPayingKey(row.key);
     try {
       const receipt = await payMut.mutateAsync({
@@ -279,11 +307,13 @@ export function useUtilityPayState(
         code: codeOf(row).trim(), holder: holderOf(row).trim(),
         accountId: bookSel[row.key] ?? defaultBookId,
         utilityAccountId: row.accountId,
-        attachments: attach[row.key] ? [attach[row.key]] : undefined,
+        attachments: receiptUrl ? [receiptUrl] : undefined,
       });
       utilityJustPaid.set(`${billingMonth}::${row.accountId}`, amount);
-      setAmounts((a) => { const n = { ...a }; delete n[row.key]; return n; });
-      setAttach((a) => { const n = { ...a }; delete n[row.key]; return n; });
+      setAmounts((a) => { const n = { ...a }; delete n[lock]; return n; });
+      const inMonth = { ...receipts.current.get(billingMonth) };
+      delete inMonth[row.key];
+      receipts.current.set(billingMonth, inMonth);
       const bao = cauDongPhi(receipt, `Tiền ${typeText(row.type)} · ${name} · ${fmtFull(amount)}`);
       toast[bao.kind](bao.message, { description: bao.description });
     } catch (ex) {
@@ -304,7 +334,7 @@ export function useUtilityPayState(
     myBooks, defaultBookId, nut,
     // per-row getters/setters
     codeOf, holderOf, amountOf, setField, setAmount, amountErrors,
-    bookSel, setBook, attach, uploadingKey, saveMeter,
+    bookSel, setBook, attach, uploading, saveMeter,
     payingKey, submitPay,
     // meters
     addMeter, adding: addMeterMut.isPending, deleteMeter, deleting: deleteMeterMut.isPending,

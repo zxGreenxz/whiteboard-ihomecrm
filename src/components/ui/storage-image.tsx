@@ -5,9 +5,9 @@
 // Dùng thay cho <img src={...}> ở mọi nơi hiển thị ảnh từ Storage.
 // =============================================================================
 
-import { ImageIcon } from 'lucide-react';
+import { ImageIcon, ImageOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { useSignedUrl } from '@/hooks/useSignedUrl';
+import { useSignedUrlQuery } from '@/hooks/useSignedUrl';
 import { isUnavailableTestMedia } from '@/lib/storage/testMedia';
 import { TestMediaPlaceholder } from './test-media-placeholder';
 
@@ -31,12 +31,21 @@ export function StorageImage({
   alt = '',
   ...imgProps
 }: StorageImageProps) {
-  const src = useSignedUrl(value, ttl);
+  const { data: src, isError } = useSignedUrlQuery(value, ttl, { errorDisplay: 'inline' });
 
   if (isUnavailableTestMedia(value)) return <TestMediaPlaceholder className={className} />;
 
   if (!src) {
     if (fallback !== undefined) return <>{fallback}</>;
+    if (isError) {
+      const message = 'Không tải được ảnh. Kiểm tra kết nối hoặc quyền xem.';
+      return (
+        <span role="img" aria-label={message} title={message}
+          className={cn('flex items-center justify-center bg-muted text-muted-foreground', className)}>
+          <ImageOff className="h-4 w-4 shrink-0" aria-hidden="true" />
+        </span>
+      );
+    }
     return (
       <div
         className={cn(

@@ -24,14 +24,22 @@ export function useSignedUrlQuery(
   options: {errorDisplay?: "inline"} = {},
 ) {
   const v = value || '';
-  const isStorage = !!parseStorageRef(v);
+  const ref = parseStorageRef(v);
+  const isStorage = !!ref;
+  const privateVoucherUrl = ref?.bucket === 'income-expense-attachments' && v.includes('/object/public/');
   const unavailableInTest = isUnavailableTestMedia(v);
 
   const query = useQuery({
     meta:{label:"ảnh hoặc tệp đính kèm",...options},
     queryKey: ['signed-url', v, expiresIn],
     enabled: !!v && isStorage && !unavailableInTest,
-    queryFn: () => createSignedUrlFromStored(v, expiresIn),
+    queryFn: async () => {
+      const url = await createSignedUrlFromStored(v, expiresIn);
+      // Kho chứng từ là riêng tư. Khi ký lỗi, URL public cũ không mở được.
+      // Cho Query thử lại thay vì lưu URL hỏng như một lần ký thành công.
+      if (privateVoucherUrl && url === v) throw new Error('Không mở được ảnh chứng từ.');
+      return url;
+    },
     staleTime: Math.max(0, (expiresIn - 300) * 1000), // làm mới trước khi hết hạn 5'
     gcTime: expiresIn * 1000,
     retry: 1,
