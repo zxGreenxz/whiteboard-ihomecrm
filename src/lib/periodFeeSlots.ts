@@ -30,6 +30,7 @@ export interface JustPaidMark {
 }
 
 export interface FeeSlot {
+  uploads?: Record<string, import('./receiptProgress').ReceiptProgress>;
   amounts: Record<string, number>;
   bookSel: Record<string, string>;
   attach: Record<string, string>;

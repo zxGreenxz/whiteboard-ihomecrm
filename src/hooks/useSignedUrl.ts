@@ -26,7 +26,8 @@ export function useSignedUrlQuery(
   const v = value || '';
   const ref = parseStorageRef(v);
   const isStorage = !!ref;
-  const privateVoucherUrl = ref?.bucket === 'income-expense-attachments' && v.includes('/object/public/');
+  const privateVoucherUrl = (ref?.bucket === 'income-expense-attachments' || ref?.bucket === 'payment-receipts')
+    && v.includes('/object/public/');
   const unavailableInTest = isUnavailableTestMedia(v);
 
   const query = useQuery({

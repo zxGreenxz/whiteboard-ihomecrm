@@ -156,6 +156,7 @@ export function AttachmentLightbox({
         <StorageImage
           value={url}
           alt="Đính kèm phóng lớn"
+          loading="eager"
           className="max-w-[95vw] max-h-[90vh] object-contain rounded-md shadow-2xl"
           onClick={(e) => e.stopPropagation()}
         />
