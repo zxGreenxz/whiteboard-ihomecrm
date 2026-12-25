@@ -30,6 +30,8 @@ vi.mock('@/hooks/useContractExitCases', () => ({
   useFinalizeContractExitCase: () => ({ mutateAsync: spies.finalize, isPending: false }),
   useUpdateContractExitKind: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
+vi.mock('@/hooks/useAssetHandovers', async () => (await import('./assetHandoversFixture')).assetHandoverHooks);
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ data: null }) }));
 vi.mock('@/hooks/useContracts', () => ({ useUnpaidInvoices: () => ({ data: [], isError: false, isPending: false }) }));
 vi.mock('@/hooks/useInvoices', () => ({ useExcessAmount: () => ({ data: 0, isError: false, isPending: false }) }));
 vi.mock('@/hooks/useAccounts', () => ({ useAccounts: () => ({ data: [], isSuccess: true }) }));

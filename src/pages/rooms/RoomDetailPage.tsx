@@ -34,7 +34,9 @@ import { InlineSkeleton, LoadingState } from '@/components/loading/LoadingState'
 import { format } from 'date-fns';
 import { vi } from 'date-fns/locale';
 import { EditRoomDialog } from '@/components/rooms/EditRoomDialog';
+import { RoomAssetHandovers } from '@/components/assets/AssetHandoverHistory';
 import { RoomTurnoverPanel } from '@/components/rooms/RoomTurnoverPanel';
+import { assetConditionLabel } from '@/lib/assetHandover';
 import { isContractInEffect } from '@/types/contract';
 
 const RoomDetailMobilePage = lazyPhonePage(() => import('./RoomDetailMobilePage'));
@@ -519,7 +521,7 @@ const RoomDetailPage = () => {
         </TabsContent>
 
         {/* Assets Tab */}
-        <TabsContent value="assets">
+        <TabsContent value="assets" className="space-y-4">
           <Card>
             <CardHeader>
               <CardTitle>Tài sản trong căn hộ</CardTitle>
@@ -546,8 +548,8 @@ const RoomDetailPage = () => {
                         <TableCell>{asset.name}</TableCell>
                         <TableCell className="text-right">{asset.quantity}</TableCell>
                         <TableCell>
-                          <Badge variant={asset.condition === 'GOOD' ? 'default' : asset.condition === 'DAMAGED' ? 'destructive' : 'secondary'}>
-                            {asset.condition === 'GOOD' ? 'Tốt' : asset.condition === 'DAMAGED' ? 'Hỏng' : asset.condition === 'FAIR' ? 'Bình thường' : asset.condition || '-'}
+                          <Badge variant={asset.condition === 'GOOD' ? 'default' : asset.condition === 'BROKEN' ? 'destructive' : 'secondary'}>
+                            {assetConditionLabel(asset.condition)}
                           </Badge>
                         </TableCell>
                         <TableCell className="text-right">
@@ -563,6 +565,14 @@ const RoomDetailPage = () => {
                 </div>
               )}
               </QueryRegion>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle>Lịch sử bàn giao</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <RoomAssetHandovers roomId={room.id} />
             </CardContent>
           </Card>
         </TabsContent>

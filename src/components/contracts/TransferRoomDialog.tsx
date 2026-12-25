@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
@@ -36,6 +36,10 @@ import type { RoomTransferQuote } from "@/lib/contract-lifecycle/roomTransferQuo
 import { isTransferRoomUnavailable, transferRoomFeedback } from "@/lib/contract-lifecycle/transferRoomFeedback";
 import { locPhongChuyenDuoc } from "@/lib/contractRoomFilter";
 import { isCommissionReasonValid, COMMISSION_REASON_MESSAGE, COMMISSION_REASON_MAX } from '@/lib/commissionAudit';
+import { HandoverBlock, HandoverLinesField } from './assets/HandoverBlock';
+import { HandoverSaveStep } from './assets/HandoverSaveStep';
+import { handoverSummary, hasHandoverLines, useReceiveLines, useReturnLines } from './assets/useHandoverLines';
+import { handoverSteps, useHandoverSave, type HandoverSave } from './assets/useHandoverSave';
 
 const dong = (value: number) => `${value.toLocaleString("vi-VN")} đ`;
 const ngay = (value: string) => value.split("-").reverse().join("/");
@@ -87,24 +91,31 @@ export function TransferRoomDialog({
   contract,
 }: TransferRoomDialogProps) {
   const transferRoom = useTransferRoom();
+  const handover = useHandoverSave(contract.id);
+  const resetHandover = handover.reset;
+  useEffect(() => { if (!open) resetHandover(); }, [open, resetHandover]);
+  const busy = transferRoom.isPending || handover.phase === "saving";
   return (
-    <Dialog open={open} onOpenChange={next => { if (!transferRoom.isPending) onOpenChange(next); }}>
-      <DialogContent className={`sm:max-w-lg ${DIALOG_SCROLL_BODY}`} hideClose={transferRoom.isPending}>
+    <Dialog open={open} onOpenChange={next => { if (!busy) onOpenChange(next); }}>
+      <DialogContent className={`sm:max-w-3xl ${DIALOG_SCROLL_BODY}`} hideClose={busy}>
         <DialogHeader>
           <DialogTitle>Chuyển phòng</DialogTitle>
           <DialogDescription>
-            Chọn phòng trống trong cùng tòa nhà. Nếu khách đổi tòa, hãy thanh lý hợp đồng hiện tại rồi lập hợp đồng mới.
+            {handover.phase !== "idle" ? "Phòng đã chuyển xong, chỉ còn biên bản tài sản."
+              : "Chọn phòng trống trong cùng tòa nhà. Nếu khách đổi tòa, hãy thanh lý hợp đồng hiện tại rồi lập hợp đồng mới."}
           </DialogDescription>
         </DialogHeader>
-        {open && <TransferRoomForm key={contract.id} open={open} contract={contract} transferRoom={transferRoom} onOpenChange={onOpenChange} />}
+        {open && <TransferRoomForm key={contract.id} open={open} contract={contract} transferRoom={transferRoom} handover={handover} onOpenChange={onOpenChange} />}
       </DialogContent>
     </Dialog>
   );
 }
 
 function TransferRoomForm({
-  open, onOpenChange, contract, transferRoom,
-}: TransferRoomDialogProps & { transferRoom: ReturnType<typeof useTransferRoom> }) {
+  open, onOpenChange, contract, transferRoom, handover,
+}: TransferRoomDialogProps & { transferRoom: ReturnType<typeof useTransferRoom>; handover: HandoverSave }) {
+  // Mở sẵn: biên bản ghi «Đủ» cho món không ai đụng tới, nên người chuyển phải thấy danh sách.
+  const [assetsOpen, setAssetsOpen] = useState(true);
   const buildingId = contract.room?.building_id ?? contract.room?.building?.id;
   const rooms = useRooms(buildingId, { enabled: open && !!buildingId });
   const [unavailableRooms, setUnavailableRooms] = useState<string[]>([]);
@@ -135,7 +146,17 @@ function TransferRoomForm({
   const previewError = quote.isError ? transferRoomFeedback(quote.error) : null;
   // Đợt 7: kết quả chưa rõ không khoá nút. Lần bấm sau tự đối chiếu theo mã yêu cầu của lần trước (đã chuyển thì báo kết
   // quả, chưa thì gửi lại đúng mã đó; máy chủ khoá hợp đồng rồi mới tra mã nên không chuyển hai lần).
-  const canSubmit = !!quoteInput && !!quote.data && !transferRoom.isPending;
+  // Máy chủ luôn từ chối ngày tương lai, còn bản xem trước tiền thì không: khoá nút và nói lý do ngay ở ô ngày.
+  const futureDate = !!date && date > vnTodayISO();
+  const canSubmit = !!quoteInput && !!quote.data && !futureDate && !transferRoom.isPending;
+
+  // Chuyển xong thì contract.room_id thành phòng mới, nên phòng cũ phải nhớ từ lúc mở hộp.
+  const [oldRoom] = useState(() => ({ id: contract.room_id, name: contract.room?.name ?? "cũ" }));
+  const newRoomName = availableRooms.find(room => room.id === selectedRoom)?.name;
+  const returned = useReturnLines(contract.id, oldRoom.id, open);
+  const received = useReceiveLines(selectedRoomAvailable ? selectedRoom : null, open);
+  const assetsRef = useRef<HTMLDivElement>(null);
+  const assetProblem = returned.problem ? `Phòng ${oldRoom.name}. ${returned.problem}` : received.problem ? `Phòng ${newRoomName}. ${received.problem}` : null;
 
   const onSubmit = (data: TransferRoomFormData) => {
     if (!canSubmit || !quote.data) return;
@@ -143,6 +164,15 @@ function TransferRoomForm({
       form.setError("notes", { message: COMMISSION_REASON_MESSAGE }, { shouldFocus: true });
       return;
     }
+    if (assetProblem) {
+      setAssetsOpen(true);
+      assetsRef.current?.scrollIntoView?.({ block: "start" });
+      return;
+    }
+    const steps = !oldRoom.id ? [] : handoverSteps([
+      { type: "CHECK_OUT", roomId: oldRoom.id, title: `Đồ trả ở phòng ${oldRoom.name}`, date: data.transfer_date, lines: returned.lines },
+      { type: "CHECK_IN", roomId: data.new_room_id, title: `Đồ nhận ở phòng ${newRoomName}`, date: data.transfer_date, lines: received.lines },
+    ]);
     const params = {
       contractId: contract.id,
       expectedUpdatedAt,
@@ -159,7 +189,10 @@ function TransferRoomForm({
     transferRoom.mutate(
       { ...params, requestId: noticeRequest.current.id },
       {
-        onSuccess: () => onOpenChange(false),
+        onSuccess: () => {
+          if (!steps.length) { onOpenChange(false); return; }
+          void handover.save(steps).then(saved => { if (saved) onOpenChange(false); });
+        },
         onError: error => {
           if (isTransferRoomUnavailable(error)) {
             setUnavailableRooms(previous => [...previous, data.new_room_id]);
@@ -176,6 +209,8 @@ function TransferRoomForm({
     (cc) => cc.is_representative
   );
   const currentCustomer = representativeCustomer?.customer?.full_name || "—";
+
+  if (handover.phase !== "idle") return <HandoverSaveStep done="Đã chuyển phòng" save={handover} onClose={() => onOpenChange(false)} />;
 
   return (
     <>
@@ -290,6 +325,7 @@ function TransferRoomForm({
                     name={field.name}
                   />
                 </FormControl>
+                {futureDate && <p role="alert" className="text-sm text-destructive">Ngày chuyển chưa tới. Chọn ngày khách thực tế chuyển phòng, từ hôm nay trở về trước.</p>}
                 <FormMessage />
               </FormItem>
             )}
@@ -301,6 +337,14 @@ function TransferRoomForm({
             <Button type="button" variant="link" onClick={() => void quote.refetch()}>Tải lại số liệu</Button>
           </div> : quote.data ? <TransferAmounts quote={quote.data} />
             : <p role="status" className="text-sm text-muted-foreground">Đang tính cọc và tiền thuê kỳ chuyển phòng…</p>)}
+
+          <div ref={assetsRef}><HandoverBlock title="Tài sản" open={assetsOpen} onOpenChange={setAssetsOpen} problem={assetProblem}
+              summary={<>Trả ở phòng {oldRoom.name}: {handoverSummary(returned, true)}. {newRoomName && <>Nhận ở phòng {newRoomName}: {handoverSummary(received, false)}. </>}
+                {hasHandoverLines(returned) || hasHandoverLines(received) ? "Chuyển xong sẽ lưu thành biên bản." : "Chuyển lúc này sẽ không kèm biên bản tài sản."}</>}>
+              <HandoverLinesField title={`Đồ trả ở phòng ${oldRoom.name}`} roomId={oldRoom.id} mode="return" list={returned} disabled={transferRoom.isPending} />
+              {newRoomName ? <HandoverLinesField title={`Đồ nhận ở phòng ${newRoomName}`} roomId={selectedRoom} mode="handover" list={received} disabled={transferRoom.isPending} />
+                : <p className="text-sm text-muted-foreground">Chọn phòng mới để ghi đồ khách nhận.</p>}
+            </HandoverBlock></div>
 
           {/* Notes */}
           <FormField

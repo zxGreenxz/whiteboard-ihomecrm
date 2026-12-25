@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Đợt 9 (luật 5): bốn hộp TẠO tài sản / biên bản bàn giao / di chuyển / bảo trì không còn tự khoá sau một kết quả chưa rõ.
+// Đợt 9 (luật 5): ba hộp TẠO tài sản / di chuyển / bảo trì không còn tự khoá sau một kết quả chưa rõ.
 // Hook thật + máy chủ giả: lần gửi đầu tới máy chủ nhưng mất phản hồi ⇒ hộp báo rõ, nút vẫn bấm được; bấm lại gửi ĐÚNG mã
 // cũ nên máy chủ chỉ có một bản ghi, hộp đóng như lưu thành công.
 import * as ReactQuery from '@tanstack/react-query';
@@ -17,7 +17,6 @@ vi.mock('@/lib/authSession', () => ({ getSessionUser: async () => ({ id: 'actor'
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn(), info: vi.fn() } }));
 vi.mock('@/hooks/useBuildings', () => ({ useBuildings: () => list([]) }));
 vi.mock('@/hooks/useRooms', () => ({ useRooms: () => list(['1', '2', '3'].map(n => ({ id: 'phong-' + n, organization_id: 'org-a', name: 'P' + n, building: { name: 'Toà A' } }))) }));
-vi.mock('@/hooks/useContracts', () => ({ useContracts: () => list([{ id: 'hd-1', contract_number: 'HĐ-01' }]) }));
 vi.mock('@/hooks/useAssets', async original => ({
   ...await original<typeof import('@/hooks/useAssets')>(),
   useAssets: () => list([{ id: 'ts-1', organization_id: 'org-a', name: 'Ghế', code: null, room: { name: 'P1' }, room_id: 'phong-1', quantity: 1 }]),
@@ -32,7 +31,6 @@ vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect()
 
 import { forgetUnconfirmedCreates } from '@/lib/clientRecordCreate';
 import { CreateAssetDialog } from '../CreateAssetDialog';
-import { AssetHandoverDialog } from '../AssetHandoverDialog';
 import { AssetMovementDialog } from '../AssetMovementDialog';
 import { AssetMaintenanceDialog } from '../AssetMaintenanceDialog';
 
@@ -60,14 +58,6 @@ const CASES: Array<[string, Case]> = [
       await screen.findByRole('option', { name: 'Bàn ghế' });
       fireEvent.change(screen.getByLabelText('Tên tài sản *'), { target: { value: 'Ghế xoay' } });
       fireEvent.change(combo(0), { target: { value: 'cat-1' } });
-    },
-  }],
-  ['tạo biên bản bàn giao', {
-    table: 'asset_handovers', button: 'Tạo biên bản',
-    mount: close => <AssetHandoverDialog open onOpenChange={close} />,
-    fill: async () => {
-      fireEvent.change(combo(0), { target: { value: 'hd-1' } });
-      fireEvent.change(screen.getByLabelText('Danh sách tài sản (JSON) *'), { target: { value: '{"items":[]}' } });
     },
   }],
   ['ghi di chuyển tài sản', {
@@ -110,6 +100,18 @@ describe.each(CASES)('%s', (_label, item) => {
     expect(sentIds(item.table)).toHaveLength(2);
     expect(new Set(sentIds(item.table)).size).toBe(1);
   });
+});
+
+it('công ty chưa có loại tài sản nào vẫn tạo được món mới', async () => {
+  io.server.rows.asset_categories = [];
+  const close = vi.fn();
+  render(withClient(<CreateAssetDialog open onOpenChange={close} />));
+  const submit = () => screen.getByRole('button', { name: 'Tạo tài sản' }) as HTMLButtonElement;
+  await waitFor(() => expect(submit().disabled).toBe(false));
+  fireEvent.change(screen.getByLabelText('Tên tài sản *'), { target: { value: 'Ghế xoay' } });
+  fireEvent.click(submit());
+  await waitFor(() => expect(close).toHaveBeenCalledWith(false));
+  expect(rows('assets')).toEqual([expect.objectContaining({ name: 'Ghế xoay', category_id: null })]);
 });
 
 it("giữ đúng mã và tên phòng đã chọn, chặn vượt lượng và trùng phòng", async () => {

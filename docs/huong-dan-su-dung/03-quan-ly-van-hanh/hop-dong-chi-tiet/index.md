@@ -43,6 +43,8 @@ Trang chi tiết là nơi bạn xem toàn cảnh một hợp đồng thuê **tr�
 
 **Bước 5**: Kéo xuống khối **Khách thuê** (số người, khách **ĐẠI DIỆN**, số điện thoại, giấy tờ, phương tiện). Biểu tượng mắt mở chi tiết khách; biểu tượng giấy tờ mở hộp ảnh CCCD kèm thông tin trên thẻ.
 
+Ngay dưới là thẻ **Tài sản bàn giao**: biên bản mới nhất của phòng mở sẵn (từng món, số lượng, tình trạng, ảnh, người lập), các biên bản cũ nằm ở **Biên bản khác**. Hợp đồng chưa có danh sách thì ấn **Khai tài sản**. Biên bản đã lưu không sửa được: sai thì ấn **Lập lại biên bản nhận**, hoặc **Huỷ biên bản** kèm lý do. Biên bản huỷ vẫn còn trong lịch sử với nhãn **Đã huỷ**.
+
 **Bước 6**: Đọc khối **Tài chính** — một bảng gom theo nhóm với cột **Khoản mục**, **Kỳ / ngày**, **Số tiền**, **Đã thu**, **Còn nợ**:
 
 - **Tiền cọc**: dòng **Tiền cọc theo hợp đồng** và các phiếu cọc thực thu (phiếu còn **Chờ thu** không được tính).
@@ -52,7 +54,7 @@ Trang chi tiết là nơi bạn xem toàn cảnh một hợp đồng thuê **tr�
 
 ![Phần dưới trang chi tiết: Lịch sử hợp đồng (TẠO MỚI), Khách thuê (DEMO Khách 08 · ĐẠI DIỆN) và bảng Tài chính với nhóm Tiền cọc, Hoá đơn, Tổng cộng](./images/buoc-02-chi-tiet-cuon.webp)
 
-**Bước 7**: In hợp đồng — ấn **In hợp đồng**, chọn mẫu biểu đã cấu hình, xem trước rồi in hoặc tải tài liệu.
+**Bước 7**: In hợp đồng — ấn **In hợp đồng**, chọn mẫu biểu đã cấu hình, xem trước rồi in hoặc tải tài liệu. Hợp đồng có danh sách tài sản thì bản in kèm **Danh mục tài sản bàn giao** ở cuối; mẫu đã chèn sẵn bảng tài sản thì bảng nằm đúng chỗ trong mẫu.
 
 **Bước 8**: Sửa thông tin — ấn **Cập nhật** để mở form **Cập nhật hợp đồng (mã HĐ)**, chỉnh xong ấn **Cập nhật**. Nút **Cập nhật** ẩn khi hợp đồng đã **Thanh lý**. Hợp đồng còn ở trạng thái **Nháp** có thêm nút **Xoá**.
 

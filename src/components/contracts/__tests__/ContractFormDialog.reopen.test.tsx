@@ -5,7 +5,7 @@ import { emptyContractDraftPayload, type ContractDraft } from '@/lib/contractDra
 import type { ContractFormState } from '../contract-form/useContractFormState';
 import { ContractFormDialog } from '../ContractFormDialog';
 
-const fixtures = vi.hoisted(() => ({ rows: [], save: vi.fn(), submit: vi.fn(), contractsOnly: false }));
+const fixtures = vi.hoisted(() => ({ rows: [], save: vi.fn(), submit: vi.fn(), contractsOnly: false, suggested: {} as object }));
 vi.mock('@/hooks/contracts/useContractExitEarlyTerms', () => ({ useContractExitEarlyTerms: () => ({ data: [], isError: false, error: null, refetch: () => undefined }) }));
 vi.mock('@/hooks/useContracts', () => ({ useCreateContract: () => ({ isPending: false }),
   useUpdateContract: () => ({ isPending: false }), useSyncContractCustomers: () => ({ isPending: false }),
@@ -15,6 +15,7 @@ vi.mock('@/hooks/useRooms', () => ({ useRooms: () => ({ data: fixtures.rows }) }
 vi.mock('@/hooks/useBuildingServices', () => ({ useBuildingServices: () => ({ data: fixtures.rows }) }));
 vi.mock('@/hooks/useDeposits', () => ({ useContractRoomDeposits: () => ({ data: {hold:null,vouchers:fixtures.rows} }) }));
 vi.mock('@/hooks/useAccounts', () => ({ useAccounts: () => ({ data: fixtures.rows }) }));
+vi.mock('@/hooks/useAssetHandovers', () => ({ useSuggestedAssetLines: () => ({ data: undefined, isError: false, refetch: vi.fn(), ...fixtures.suggested }) }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ data: { id: 'actor' } }) }));
 vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: fixtures.contractsOnly
   ? { contracts: { view: true, edit: true } } : { __superadmin: true } }) }));
@@ -53,7 +54,7 @@ const onOpenChange = vi.fn();
 const notesInput = () => screen.getByRole('textbox', { name: 'Nội dung đang soạn' }) as HTMLInputElement;
 const shownSupport = () => JSON.parse(screen.getByTestId('support').textContent ?? 'null');
 afterEach(cleanup);
-beforeEach(() => { fixtures.save.mockReset(); fixtures.submit.mockReset(); fixtures.contractsOnly = false; });
+beforeEach(() => { fixtures.save.mockReset(); fixtures.submit.mockReset(); fixtures.contractsOnly = false; fixtures.suggested = {}; });
 
 it('opens and closes all 12 customer benefit months without unlocking a redacted draft', async () => {
   fixtures.contractsOnly = true;
@@ -136,4 +137,45 @@ it('retains the locally persisted draft and post-signing modal when the parent d
   fireEvent.click(screen.getByRole('button', { name: 'Mở phiếu sau ký' }));
   rerender(<ContractFormDialog open={false} draft={initial} onOpenChange={onOpenChange} />);
   expect(screen.getByText('Phiếu sau ký signed-contract')).toBeTruthy();
+});
+
+const roomId = '77777777-7777-4777-8777-777777777777';
+const fridge = { asset_id: null, name: 'Tủ lạnh', quantity: 1, unit: 'cái', condition: 'GOOD' as const, note: '' };
+
+it('blocks saving a draft with an incomplete asset row, points at it, then saves the corrected list', async () => {
+  const initial = { ...draft(2, 'Có tài sản'), room_id: roomId };
+  initial.payload.form.room_id = roomId;
+  initial.payload.assets = [fridge];
+  fixtures.save.mockResolvedValue(initial);
+  render(<ContractFormDialog open draft={initial} onOpenChange={onOpenChange} />);
+  const name = await screen.findByLabelText('Tài sản');
+  fireEvent.change(name, { target: { value: '' } });
+  fireEvent.change(screen.getByLabelText('Ghi chú'), { target: { value: 'Trầy cửa' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+  await waitFor(() => expect(screen.getByText('Tài sản dòng 1: chưa có tên.')).toBeTruthy());
+  await waitFor(() => expect(document.activeElement).toBe(name));
+  expect(fixtures.save).not.toHaveBeenCalled();
+  fireEvent.change(name, { target: { value: 'Tủ đông' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+  await waitFor(() => expect(fixtures.save).toHaveBeenCalledOnce());
+  expect(fixtures.save.mock.calls[0][0].payload.assets).toEqual([{ ...fridge, name: 'Tủ đông', note: 'Trầy cửa' }]);
+});
+
+it('still saves a new draft when the room assets cannot be loaded', async () => {
+  fixtures.suggested = { isError: true };
+  fixtures.save.mockResolvedValue(draft(1, 'Mới'));
+  const prefill = { buildingId: '22222222-2222-4222-8222-222222222222', roomId };
+  render(<ContractFormDialog open prefill={prefill} onOpenChange={onOpenChange} />);
+  await waitFor(() => expect(screen.getByText(/Chưa tải được tài sản của phòng/)).toBeTruthy());
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+  await waitFor(() => expect(fixtures.save).toHaveBeenCalledOnce());
+  expect(fixtures.save.mock.calls[0][0].payload).not.toHaveProperty('assets');
+});
+
+it('does not offer the asset section when editing a signed contract', async () => {
+  const contract = { id: '88888888-8888-4888-8888-888888888888', room_id: roomId, room: { building_id: '22222222-2222-4222-8222-222222222222' }, contract_number: 'HD-1', notes: 'Đã ký',
+    signed_date: '2026-09-01', start_date: '2026-09-01', end_date: '2027-08-31', rent_price: 100, total_deposit: 0, contract_customers: [], contract_services: [] } as never;
+  render(<ContractFormDialog open contract={contract} onOpenChange={onOpenChange} />);
+  await waitFor(() => expect(notesInput().value).toBe('Đã ký'));
+  expect(screen.queryByText('Tài sản bàn giao')).toBeNull();
 });

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContractWithRelations } from '@/types/contract';
 import { TransferRoomDialog } from '../TransferRoomDialog';
+import { assetLine, handoverRecord, handoverState, resetHandoverState } from './assetHandoversFixture';
 
 const h = vi.hoisted(() => ({
   rooms: vi.fn(), quote: vi.fn(), mutate: vi.fn(), refetch: vi.fn(), close: vi.fn(), pending: false,
@@ -11,6 +12,7 @@ vi.mock('@/hooks/useContractOperations', () => ({
   useTransferRoom: () => ({ mutate: h.mutate, isPending: h.pending }),
 }));
 vi.mock('@/hooks/useRoomTransferQuote', () => ({ useRoomTransferQuote: h.quote }));
+vi.mock('@/hooks/useAssetHandovers', async () => (await import('./assetHandoversFixture')).assetHandoverHooks);
 vi.mock('@/hooks/useRooms', () => ({ useRooms: h.rooms }));
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
@@ -38,7 +40,7 @@ const quote = { period_start: '2026-10-01', period_end: '2026-10-31', old_days: 
   required_deposit: 130, held_deposit: 90, deposit_shortfall: 40, deposit_surplus: 0,
   period_rent: 230, billed_rent: 250, rent_delta: -20, invoice_id: id(25), invoice_status: 'APPROVED', quote_key: 'cccccccccccccccccccccccccccccccc' };
 beforeEach(() => {
-  vi.clearAllMocks(); h.pending = false; loadRooms();
+  vi.clearAllMocks(); h.pending = false; loadRooms(); resetHandoverState();
   h.quote.mockImplementation(input => ({ data: input ? quote : undefined, isError: false, refetch: h.refetch }));
 });
 afterEach(cleanup);
@@ -221,4 +223,112 @@ it('giải thích phần điều chỉnh đã có trên hóa đơn trong tổng 
   expect(screen.getByText('Tiền thuê theo số ngày ở từng phòng').nextElementSibling?.textContent).toBe('260 đ');
   expect(screen.getByText('Điều chỉnh đã có trên hóa đơn').nextElementSibling?.textContent).toBe('−30 đ');
   expect(screen.getByText('Tiền thuê cả kỳ').nextElementSibling?.textContent).toBe('230 đ');
+});
+
+describe('tài sản khi chuyển phòng', () => {
+  const lamp = assetLine('Đèn bàn', { asset_id: id(41) });
+  const loadAssets = () => {
+    handoverState.records = [handoverRecord({ contract_id: contract.id, room_id: id(2), lines: [assetLine('Tủ lạnh'), assetLine('Ghế', { quantity: 4 })] })];
+    handoverState.stock = { [id(4)]: { lines: [lamp], notes: [] } };
+  };
+  const fill = (day = '15102026') => {
+    chooseRoom(); enterReason();
+    fireEvent.change(screen.getByLabelText(/Ngày chuyển/), { target: { value: day } });
+  };
+  const toggleAssets = () => fireEvent.click(screen.getByRole('button', { name: /^Tài sản/ }));
+  const succeed = async () => {
+    fireEvent.click(submit());
+    await waitFor(() => expect(h.mutate).toHaveBeenCalledTimes(1));
+    await act(async () => { h.mutate.mock.calls[0][1].onSuccess(); });
+  };
+
+  it('chuyển xong mới ghi trả phòng cũ rồi nhận phòng mới, đúng danh sách và ngày chuyển', async () => {
+    loadAssets();
+    render(dialog());
+    fill();
+    fireEvent.click(within(screen.getByRole('radiogroup', { name: 'Kết quả kiểm Tủ lạnh' })).getByRole('radio', { name: 'Mất' }));
+    fireEvent.click(submit());
+    await waitFor(() => expect(h.mutate).toHaveBeenCalledTimes(1));
+    expect(Object.keys(h.mutate.mock.calls[0][0]).filter(key => /asset|photo|handover/i.test(key))).toEqual([]);
+    expect(handoverState.record).not.toHaveBeenCalled();
+    await act(async () => { h.mutate.mock.calls[0][1].onSuccess(); });
+    await waitFor(() => expect(h.close).toHaveBeenCalledWith(false));
+    expect(handoverState.record.mock.calls.map(([input]) => input)).toEqual([
+      expect.objectContaining({ contractId: contract.id, type: 'CHECK_OUT', roomId: id(2), date: '2026-10-15', requestId: expect.any(String), lines: [
+        expect.objectContaining({ name: 'Tủ lạnh', result: 'MISSING', affected_quantity: 1 }), expect.objectContaining({ name: 'Ghế', result: 'OK' })] }),
+      expect.objectContaining({ contractId: contract.id, type: 'CHECK_IN', roomId: id(4), date: '2026-10-15', requestId: expect.any(String), lines: [lamp] }),
+    ]);
+  });
+
+  it('ghi biên bản hỏng không thành chuyển phòng hỏng; bấm lại chỉ gửi phần chưa xong với đúng mã cũ', async () => {
+    loadAssets();
+    handoverState.record.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue({});
+    render(dialog());
+    fill();
+    await succeed();
+    expect((await screen.findByRole('alert')).textContent).toContain('Đã chuyển phòng. Chưa lưu được biên bản tài sản');
+    expect(h.close).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: 'Chuyển phòng' })).toBeNull();
+    expect(screen.getByDisplayValue('Tủ lạnh')).toBeTruthy();
+    expect(screen.queryByDisplayValue('Đèn bàn')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu lại biên bản' }));
+    await waitFor(() => expect(h.close).toHaveBeenCalledWith(false));
+    const calls = handoverState.record.mock.calls.map(([input]) => input);
+    expect(calls.map(input => input.type)).toEqual(['CHECK_OUT', 'CHECK_IN', 'CHECK_OUT']);
+    expect(calls[2]).toEqual(calls[0]);
+    expect(h.mutate).toHaveBeenCalledTimes(1);
+  });
+
+  it('sửa danh sách rồi mới lưu lại thì dùng mã mới, đóng hộp thì thôi', async () => {
+    loadAssets();
+    handoverState.record.mockRejectedValue(new TypeError('Failed to fetch'));
+    render(dialog());
+    fill();
+    await succeed();
+    await screen.findByRole('button', { name: 'Lưu lại biên bản' });
+    fireEvent.change(screen.getByDisplayValue('Tủ lạnh'), { target: { value: 'Tủ lạnh nhỏ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu lại biên bản' }));
+    await waitFor(() => expect(handoverState.record).toHaveBeenCalledTimes(4));
+    const calls = handoverState.record.mock.calls.map(([input]) => input);
+    expect(calls[2].requestId).not.toBe(calls[0].requestId);
+    expect(calls[2].lines[0].name).toBe('Tủ lạnh nhỏ');
+    expect(calls[3].requestId).toBe(calls[1].requestId);
+    fireEvent.click(await screen.findByRole('button', { name: 'Đóng' }));
+    expect(h.close).toHaveBeenCalledWith(false);
+  });
+
+  it('không có món nào hoặc chưa tải được danh sách thì vẫn chuyển và không gọi ghi biên bản', async () => {
+    handoverState.failed = true;
+    render(dialog());
+    fill();
+    expect(screen.getAllByText('Chưa tải được tài sản của phòng.')).toHaveLength(2);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Tải lại' })[0]);
+    expect(handoverState.refetch).toHaveBeenCalledOnce();
+    await succeed();
+    expect(h.close).toHaveBeenCalledWith(false);
+    expect(handoverState.record).not.toHaveBeenCalled();
+  });
+
+  it('ngày chuyển ở tương lai: máy chủ luôn từ chối nên khoá nút và nói cách sửa', () => {
+    loadAssets();
+    render(dialog());
+    fill('15102099');
+    expect(screen.getByText('Ngày chuyển chưa tới. Chọn ngày khách thực tế chuyển phòng, từ hôm nay trở về trước.')).toBeTruthy();
+    expect((submit() as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('dòng sai thì mở khối báo lỗi tại chỗ và chưa chuyển; sửa xong chuyển được', async () => {
+    loadAssets();
+    render(dialog());
+    fill();
+    fireEvent.change(screen.getByDisplayValue('Đèn bàn'), { target: { value: '' } });
+    toggleAssets();
+    fireEvent.click(submit());
+    expect((await within(screen.getByRole('region', { name: 'Tài sản' })).findByRole('alert')).textContent).toBe('Phòng Phòng đích. Tài sản dòng 1: chưa có tên.');
+    const name = await waitFor(() => screen.getAllByPlaceholderText('Ví dụ: Tủ lạnh').find(input => !(input as HTMLInputElement).value)!);
+    expect(h.mutate).not.toHaveBeenCalled();
+    fireEvent.change(name, { target: { value: 'Đèn đứng' } });
+    fireEvent.click(submit());
+    await waitFor(() => expect(h.mutate).toHaveBeenCalledTimes(1));
+  });
 });

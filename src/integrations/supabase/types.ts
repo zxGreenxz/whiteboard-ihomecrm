@@ -1297,46 +1297,102 @@ export type Database = {
       }
       asset_handovers: {
         Row: {
+          actor_name: string | null
+          building_id: string
+          building_name: string | null
           contract_id: string
           created_at: string
+          customer_name: string | null
+          exit_case_id: string | null
           handover_date: string
           id: string
           items: NonNullable<Json>
           landlord_signature: string | null
           notes: string | null
           organization_id: string
+          photos: NonNullable<Json>
+          request_hash: string | null
+          request_id: string | null
+          room_id: string
+          room_name: string | null
           tenant_signature: string | null
+          transfer_id: string | null
           type: string
           user_id: string
+          void_reason: string | null
+          voided_at: string | null
+          voided_by: string | null
         }
         ComputedFields: never
         Insert: {
+          actor_name?: string | null
+          building_id: string
+          building_name?: string | null
           contract_id: string
           created_at?: string
+          customer_name?: string | null
+          exit_case_id?: string | null
           handover_date: string
           id?: string
           items: NonNullable<Json>
           landlord_signature?: string | null
           notes?: string | null
           organization_id: string
+          photos?: NonNullable<Json>
+          request_hash?: string | null
+          request_id?: string | null
+          room_id: string
+          room_name?: string | null
           tenant_signature?: string | null
+          transfer_id?: string | null
           type: string
           user_id: string
+          void_reason?: string | null
+          voided_at?: string | null
+          voided_by?: string | null
         }
         Update: {
+          actor_name?: string | null
+          building_id?: string
+          building_name?: string | null
           contract_id?: string
           created_at?: string
+          customer_name?: string | null
+          exit_case_id?: string | null
           handover_date?: string
           id?: string
           items?: NonNullable<Json>
           landlord_signature?: string | null
           notes?: string | null
           organization_id?: string
+          photos?: NonNullable<Json>
+          request_hash?: string | null
+          request_id?: string | null
+          room_id?: string
+          room_name?: string | null
           tenant_signature?: string | null
+          transfer_id?: string | null
           type?: string
           user_id?: string
+          void_reason?: string | null
+          voided_at?: string | null
+          voided_by?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "asset_handovers_building_id_fkey"
+            columns: ["building_id"]
+            isOneToOne: false
+            referencedRelation: "building_coverage"
+            referencedColumns: ["building_id"]
+          },
+          {
+            foreignKeyName: "asset_handovers_building_id_fkey"
+            columns: ["building_id"]
+            isOneToOne: false
+            referencedRelation: "buildings"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "asset_handovers_contract_id_fkey"
             columns: ["contract_id"]
@@ -1349,6 +1405,13 @@ export type Database = {
             columns: ["organization_id"]
             isOneToOne: false
             referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "asset_handovers_room_id_fkey"
+            columns: ["room_id"]
+            isOneToOne: false
+            referencedRelation: "rooms"
             referencedColumns: ["id"]
           },
         ]
@@ -21555,6 +21618,8 @@ export type Database = {
           unread_count: number
           updated_at: string
           user_id: string
+          work_alias: string | null
+          work_building: string | null
         }
         ComputedFields: never
         Insert: {
@@ -21594,6 +21659,8 @@ export type Database = {
           unread_count?: number
           updated_at?: string
           user_id: string
+          work_alias?: string | null
+          work_building?: string | null
         }
         Update: {
           account_id?: string | null
@@ -21632,6 +21699,8 @@ export type Database = {
           unread_count?: number
           updated_at?: string
           user_id?: string
+          work_alias?: string | null
+          work_building?: string | null
         }
         Relationships: [
           {
@@ -31284,6 +31353,20 @@ export type Database = {
         }
         Returns: boolean
       }
+      record_asset_handover_v1: {
+        Args: {
+          p_contract_id: string
+          p_handover_date: string
+          p_items: Json
+          p_notes?: string
+          p_organization_id: string
+          p_photos?: Json
+          p_request_id: string
+          p_room_id: string
+          p_type: string
+        }
+        Returns: Json
+      }
       record_contract_commission_event_v1: {
         Args: {
           p_action: string
@@ -33751,6 +33834,14 @@ export type Database = {
       vn_local_dow: { Args: { ts: string }; Returns: number }
       vn_local_time: { Args: { ts: string }; Returns: string }
       vn_workdays: { Args: { p_month: string }; Returns: string[] }
+      void_asset_handover_v1: {
+        Args: {
+          p_handover_id: string
+          p_organization_id: string
+          p_reason: string
+        }
+        Returns: Json
+      }
       warehouses_list_v1: {
         Args: {
           p_building_ids?: string[]
@@ -33795,6 +33886,16 @@ export type Database = {
         Returns: boolean
       }
       work_ai_unread_v1: { Args: { p_org: string }; Returns: number }
+      work_ai_zalo_contacts_v1: {
+        Args: {
+          p_account: string
+          p_binding: string
+          p_org: string
+          p_rows: Json
+          p_uid: string
+        }
+        Returns: Json
+      }
       work_book_v1: {
         Args: { p_day: string; p_org: string; p_user?: string }
         Returns: Json
@@ -33854,6 +33955,8 @@ export type Database = {
           unread_count: number
           updated_at: string
           user_id: string
+          work_alias: string | null
+          work_building: string | null
         }
         SetofOptions: {
           from: "*"
@@ -34004,6 +34107,8 @@ export type Database = {
           unread_count: number
           updated_at: string
           user_id: string
+          work_alias: string | null
+          work_building: string | null
         }
         SetofOptions: {
           from: "*"
@@ -34285,6 +34390,8 @@ export type Database = {
           unread_count: number
           updated_at: string
           user_id: string
+          work_alias: string | null
+          work_building: string | null
         }
         SetofOptions: {
           from: "*"
@@ -34364,6 +34471,8 @@ export type Database = {
           unread_count: number
           updated_at: string
           user_id: string
+          work_alias: string | null
+          work_building: string | null
         }
         SetofOptions: {
           from: "*"

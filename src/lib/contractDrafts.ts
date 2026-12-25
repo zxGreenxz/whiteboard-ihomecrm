@@ -1,6 +1,7 @@
 import {FinancialWorkflowError,workflowFeedbackDescription} from '@/lib/financialWorkflowError';
 import { z } from 'zod';
 import { supportCustomerScheduleSchema, supportPlanInputSchema } from './rentSupport';
+import { assetLineSchema } from './assetHandover';
 import { todayISO } from '@/lib/collect';
 
 const customerSchema = z.object({
@@ -56,6 +57,8 @@ export const contractDraftPayloadSchema = z.object({
   owner: draftOwnerSchema.default(emptyDraftOwner),
   editor_state: contractDraftEditorStateSchema.optional(),
   rent_support: z.union([supportPlanInputSchema, supportCustomerScheduleSchema]).optional(),
+  /** Vắng là chưa biết danh sách tài sản (nháp cũ, hoặc lúc lưu chưa tải được); mảng rỗng là không bàn giao món nào. */
+  assets: z.array(assetLineSchema).optional(),
 }).strict().superRefine((payload, ctx) => {
   if (payload.rent_support && (payload.form.discount_months !== 0 || payload.form.discount_amount_per_month !== 0)) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['rent_support'], message: 'Lịch hỗ trợ không dùng đồng thời với giảm tiền thuê cũ.' });

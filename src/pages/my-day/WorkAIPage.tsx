@@ -30,6 +30,8 @@ const reviewSchema = z.object({
       note: text.optional(),
       action: text.nullish(),
       count: z.number().optional(),
+      unreadable: z.number().optional(),
+      media: z.number().optional(),
     })
     .nullable(),
   metrics: z
@@ -138,7 +140,7 @@ const tabs = {
   settings: "Cài đặt",
 };
 const labels = {
-  zalo: "Gợi ý việc từ tin chữ Zalo",
+  zalo: "Gợi ý việc từ Zalo",
   day: "Nhận xét lịch trình",
   photo: "Xem ảnh kiểm tra FULL",
 };
@@ -193,9 +195,10 @@ function Settings({ data, act }: { data: Board; act: Act }) {
       <section className={card}>
         <h2 className="font-bold">Cho phép AI đánh giá</h2>
         <p className="my-2 text-sm leading-relaxed text-slate-600">
-          Khi bật, CRM gửi dữ liệu cần thiết đến nguồn AI của công ty. Tin chữ của nick đã gán và lịch trình
-          ngày trước được xem lúc 1 giờ sáng. Ảnh FULL ở khu vực chung được xếp mỗi 15 phút. Tránh chụp người
-          và giấy tờ.
+          Khi bật, CRM gửi dữ liệu cần thiết đến nguồn AI của công ty. Khoảng 15 phút một lần, CRM kiểm tra
+          tin nhắn riêng, ảnh, tin thoại và video của khách khớp thẻ tòa và phòng đang thuê. Lần đầu kiểm tra
+          tối đa 7 ngày, từ lúc gán nick. Lịch trình được xem từ 1 giờ sáng. Ảnh FULL ở khu vực chung được xếp
+          mỗi 15 phút. Tránh chụp người và giấy tờ.
         </p>
         {(["timeline", "photos", "zalo"] as const).map((k) => (
           <label
@@ -378,6 +381,8 @@ function Report({
   const canRun = tab === "zalo" ? ownAccount : tab === "photo" ? data.owner : true;
   const runDay = tab === "day" && day === todayVN() ? dayBefore(day) : day;
   const pending = selected.filter((x) => x.state === "running" || x.state === "pending").length;
+  const { data: viewer } = useAuth();
+  const unread = selected.filter((x) => x.state === "failed" || (x.answer?.unreadable ?? 0) > 0);
   const assessed = selected.filter((x) => x.state === "done");
   const agreed = assessed.filter((x) => x.feedback === "agree").length,
     wrong = assessed.filter((x) => x.feedback === "wrong").length;
@@ -406,10 +411,10 @@ function Report({
         {tab === "zalo" && (
           <p className="mt-2 text-sm text-slate-600">
             {ownAccount
-              ? "Đọc tin chữ trong ngày kết thúc đã chọn. Tin đã đọc không bị tính hai lần."
+              ? "CRM kiểm tra tin riêng của khách khoảng 15 phút một lần, gồm chữ, ảnh, tin thoại và video. Đọc tin ngay dùng ngày đã chọn."
               : "Chưa có nick gán cho bạn."}{" "}
-            Mỗi sáng, bạn xem gợi ý từ tin hôm trước. Chỉ bạn thấy gợi ý của mình. AI không tự gửi tin hay tạo
-            việc.
+            Chỉ xét phòng đang thuê khớp thẻ tòa và tên gợi nhớ. Chỉ bạn thấy gợi ý của mình. AI không tự gửi
+            tin hay tạo việc.
           </p>
         )}
         {tab === "day" && (
@@ -441,7 +446,25 @@ function Report({
       </section>
       {tab === "zalo" ? (
         <>
-          <h2 className="font-bold">Gợi ý buổi sáng · {drafts.length} đang chờ</h2>
+          {unread.map((r) => (
+            <div
+              className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-950"
+              key={r.id}
+            >
+              <span>
+                {short(r.day)} · {r.building ?? r.name} {r.area} ·{" "}
+                {r.state === "failed"
+                  ? "Chưa đọc được hội thoại"
+                  : "Chưa đọc được " + r.answer?.unreadable + "/" + r.answer?.media + " tệp"}
+              </span>
+              {r.actor === viewer?.id && enabled && (
+                <button className={btn} onClick={() => act({ action: "retry_zalo", options: { id: r.id } })}>
+                  Đọc lại
+                </button>
+              )}
+            </div>
+          ))}
+          <h2 className="font-bold">Gợi ý từ Zalo · {drafts.length} đang chờ</h2>
           {!drafts.length && <p className="py-3 text-sm text-slate-600">Chưa có việc mới cần bạn xem.</p>}
           {drafts.length > 0 && (
             <p className="text-sm text-slate-600">
@@ -461,11 +484,6 @@ function Report({
               <p key={s.id} className="break-words border-t py-2 text-sm">
                 {names[s.state]} · {s.title}
               </p>
-            ))}
-          {selected
-            .filter((x) => x.state === "failed")
-            .map((x) => (
-              <Outcome key={x.id} x={x} owner={data.owner} act={act} />
             ))}
         </>
       ) : (

@@ -1,6 +1,7 @@
 import {FinancialWorkflowError,isConfirmedFinancialRejection} from '@/lib/financialWorkflow';
 import { z } from 'zod';
 import { supportPlanInputSchema } from '@/lib/rentSupport';
+import { assetLinesForPrint } from '@/lib/assetHandover';
 import { supabase } from '@/integrations/supabase/client';
 import type { Json } from '@/integrations/supabase/types';
 import type { DocumentTemplate } from '@/hooks/useDocumentTemplates';
@@ -39,6 +40,7 @@ export async function saveContractDraft(input: SaveContractDraftInput): Promise<
   if (payload.rent_support) supportPlanInputSchema.parse(payload.rent_support);
   const json: Json = { ...(payload.rent_support ? { rent_support: { ...payload.rent_support, segments: payload.rent_support.segments.map(segment => ({ ...segment })) } } : {}), form: { ...payload.form }, customers: payload.customers.map(c => ({ ...c })),
     services: payload.services.map(s => ({ ...s })), use_custom_services: payload.use_custom_services, owner: { ...payload.owner },
+    ...(payload.assets ? { assets: payload.assets.map(line => ({ ...line })) } : {}),
     ...(payload.editor_state ? { editor_state: {
       version: payload.editor_state.version, form: { ...payload.editor_state.form },
       deposit_rows: payload.editor_state.deposit_rows.map(row => ({ ...row, images: [...row.images] })),
@@ -90,7 +92,7 @@ async function buildDraftDocumentData(draft: ContractDraft): Promise<ContractTem
   };
   const representative = contract.contract_customers?.find(c => c.is_representative)?.customer;
   if (!representative?.full_name?.trim() || !representative.id_number?.trim()) throw new Error('Tài liệu: Khách đại diện cần có họ tên và số CCCD/hộ chiếu.');
-  return { ...buildContractTemplateData({ contract, rentSupport: draft.payload.rent_support, owner: { ...draft.payload.owner,
+  return { ...buildContractTemplateData({ contract, assets: assetLinesForPrint(draft.payload.assets ?? []), rentSupport: draft.payload.rent_support, owner: { ...draft.payload.owner,
     name: draft.payload.owner?.name || ownerResult.data?.full_name,
     phone: draft.payload.owner?.phone || ownerResult.data?.phone } }),
     DRAFT_TITLE: 'BẢN NHÁP', DRAFT_REVISION: draft.revision };

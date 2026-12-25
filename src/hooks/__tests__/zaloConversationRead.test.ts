@@ -1,6 +1,7 @@
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import type { ZaloConversation, ZaloLabel } from '@/components/chat-zalo/types';
-const mock = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[], select: vi.fn(), afterPage: vi.fn() }));
+const mock = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[], cap: 1000, select: vi.fn(), afterPage: vi.fn() }));
+afterEach(() => { mock.cap = 1000; });
 vi.mock('@tanstack/react-query', () => ({ useQuery: (query: unknown) => query }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ organization: { id: 'org-a' } }) }));
 vi.mock('@/integrations/supabase/client', () => {
@@ -25,9 +26,9 @@ vi.mock('@/integrations/supabase/client', () => {
           const time = sort[0] === 'last_message_at' ? String(b.last_message_at ?? '').localeCompare(String(a.last_message_at ?? '')) : 0;
           return time || String(a.id).localeCompare(String(b.id));
         });
-        const data = sorted.slice(start, end + 1).map(row => ({ ...row }));
+        const data = sorted.slice(start, Math.min(start + mock.cap, end + 1)).map(row => ({ ...row }));
         if (data.length === 1000) mock.afterPage();
-        return Promise.resolve({ data, error: null });
+        return Promise.resolve({ data, count: sorted.length, error: null });
       },
       then: (resolve: (value: unknown) => unknown) => Promise.resolve(resolve({ data: mock.rows, error: null })),
     };
@@ -48,6 +49,7 @@ it('includes archived personal threads when viewing one large account, within it
 });
 
 it('keeps equal label IDs from separate accounts instead of deduplicating them together', async () => {
+  mock.cap = 1;
   mock.rows = [{ account_id: 'account-a', label_id: 7, name: 'Sale A' }, { account_id: 'account-b', label_id: 7, name: 'Sale B' }];
   const query = useZaloLabels() as unknown as { queryFn: () => Promise<ZaloLabel[]> };
   await expect(query.queryFn()).resolves.toEqual(expect.arrayContaining([
@@ -55,6 +57,31 @@ it('keeps equal label IDs from separate accounts instead of deduplicating them t
     expect.objectContaining({ accountId: 'account-b', labelId: 7, name: 'Sale B' }),
   ]));
   expect(mock.select).toHaveBeenCalledWith(expect.stringContaining('account_id'));
+});
+
+it('đọc đủ nhiều nick khi trần PostgREST thấp, bỏ tên gợi nhớ đã mất thẻ hoặc của nhóm', async () => {
+  mock.cap = 2;
+  const tagged = { account_id: 'a', peer_name: 'Tên gốc', thread_type: 'user', label_ids: [7], work_alias: 'Tên lưu - 103 - Tòa A', work_building: 'Tòa A' };
+  mock.rows = [
+    { ...tagged, id: '1' },
+    { ...tagged, id: '2', account_id: 'b', work_alias: null },
+    { ...tagged, id: '3', label_ids: [] },
+    { ...tagged, id: '4', label_ids: [7, 8] },
+    { ...tagged, id: '5', thread_type: 'group' },
+    { ...tagged, id: '6', organization_id: 'org-b' },
+    { ...tagged, id: '7', account_id: 'c' },
+  ];
+  const inbox = useZaloConversations() as unknown as { queryFn: () => Promise<ZaloConversation[]> };
+  const directory = useZaloGroupDirectory(['a', 'b'], true, true) as unknown as { queryFn: () => Promise<ZaloConversation[]> };
+  expect((await inbox.queryFn()).map(c => c.id)).toEqual(['1', '2', '3', '4', '5', '7']);
+  const rows = await directory.queryFn();
+  expect(rows.map(c => c.id)).toEqual(['1', '2', '3', '4', '5']);
+  expect(rows[0]).toMatchObject({ name: tagged.work_alias, peerName: 'Tên gốc', workBuilding: 'Tòa A' });
+  expect(rows[1]).toMatchObject({ name: 'Tên gốc', workBuilding: 'Tòa A' });
+  for (const row of rows.slice(2)) {
+    expect(row.name).toBe('Tên gốc');
+    expect(row.workBuilding).toBeUndefined();
+  }
 });
 
 it('an explicit personal thread cannot become a group from an outdated profile snapshot', async () => {

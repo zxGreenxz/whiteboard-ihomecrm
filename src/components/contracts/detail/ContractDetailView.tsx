@@ -33,6 +33,7 @@ import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { usePhoneViewport } from '@/hooks/use-mobile';
 import { useBuildingServices } from '@/hooks/useBuildingServices';
 import { ContractDetailMobile } from '@/components/contracts/detail/ContractDetailMobile';
+import { ContractAssetsCard } from './ContractAssetsCard';
 import { ContractDetailLoadingFrame } from './ContractDetailLoadingFrame';
 // Types dùng chung với nhánh mobile (trước đây khai cục bộ ở đây).
 import type { ContractServiceItem as ContractService, ContractHistoryItem } from '@/components/contracts/detail/types';
@@ -254,6 +255,7 @@ const ContractDetailView = ({ id, onBack, showBackButton = true, title }: Contra
           animateEntry={frameShownFor !== id}
           queryStates={queryStates}
           commissionFollowup={<ContractCommissionFollowupPanel key={`commission:${contract.id}`} contractId={contract.id} />}
+          assetsCard={<ContractAssetsCard key={`assets:${contract.id}`} contract={contract} perms={perms} history={contractHistory} mobile />}
           exitCasePanel={contract.status === 'TERMINATED' ? <ContractExitCasePanel key={`exit:${contract.id}`} contract={contract} /> : null}
           services={contractServices}
           invoices={invoices ?? []}
@@ -288,6 +290,7 @@ const ContractDetailView = ({ id, onBack, showBackButton = true, title }: Contra
       <ContractDetailDesktop
         contract={contract}
         commissionFollowup={<ContractCommissionFollowupPanel key={`commission:${contract.id}`} contractId={contract.id} />}
+        assetsCard={<ContractAssetsCard key={`assets:${contract.id}`} contract={contract} perms={perms} history={contractHistory} />}
         queryStates={queryStates}
         perms={perms}
         isActive={isActive}

@@ -12,6 +12,9 @@ export const suggestionSchema = z.object({
   account: text,
   state: text,
   source_day: text,
+  building_id: text.nullish(),
+  room: text.nullish(),
+  source_kind: text.nullish(),
   job: text.nullable(),
 });
 const previewSchema = z.object({
@@ -42,7 +45,15 @@ export function Suggestion({
   return (
     <article aria-label={item.title} className={card}>
       <div className="break-words text-xs font-semibold text-teal-700">
-        {item.account} · Tin ngày {item.source_day.slice(8)}/{item.source_day.slice(5, 7)}
+        {item.account} ·{" "}
+        {item.source_kind === "image"
+          ? "Ảnh"
+          : item.source_kind === "video"
+            ? "Video"
+            : item.source_kind === "voice"
+              ? "Tin thoại"
+              : "Tin"}{" "}
+        ngày {item.source_day.slice(8)}/{item.source_day.slice(5, 7)}
       </div>
       <h3 className="mt-1 break-words font-bold">{item.title}</h3>
       <p className="mb-3 mt-1 break-words text-sm text-slate-600">{item.reason}</p>
@@ -94,27 +105,37 @@ export function Suggestion({
             Tạo nhanh sẽ giao cho bạn, hạn cuối hôm nay hoặc ngày làm việc kế tiếp nếu hôm nay nghỉ.
           </p>
           <div className="flex flex-wrap items-center gap-2">
-            {buildings.length > 0 && (
-              <select
-                className={select + " flex-auto sm:flex-initial"}
-                aria-label="Chọn toà nếu có"
-                value={building}
-                onChange={(e) => setBuilding(e.target.value)}
-              >
-                <option value="">Việc chung</option>
-                {buildings.map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </select>
+            {item.building_id ? (
+              <span className="flex-auto text-sm font-semibold text-teal-800">
+                {buildings.find((b) => b.id === item.building_id)?.name ?? "Tòa theo gợi ý"} · Phòng{" "}
+                {item.room}
+              </span>
+            ) : (
+              buildings.length > 0 && (
+                <select
+                  className={select + " flex-auto sm:flex-initial"}
+                  aria-label="Chọn toà nếu có"
+                  value={building}
+                  onChange={(e) => setBuilding(e.target.value)}
+                >
+                  <option value="">Việc chung</option>
+                  {buildings.map((b) => (
+                    <option key={b.id} value={b.id}>
+                      {b.name}
+                    </option>
+                  ))}
+                </select>
+              )
             )}
             <button
               className={primary}
               onClick={() =>
                 act({
                   action: "create",
-                  options: { id: item.id, building: building || null },
+                  options: {
+                    id: item.id,
+                    building: item.building_id || building || null,
+                  },
                 })
               }
             >

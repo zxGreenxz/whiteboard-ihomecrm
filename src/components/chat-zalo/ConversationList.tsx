@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Search, MessageSquarePlus, Zap, Megaphone } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { LoadingState, SkeletonBar } from '@/components/loading/LoadingState';
@@ -56,6 +56,10 @@ export default function ConversationList({
   onComposeNew, onTogglePin, onToggleMute, onToggleUnread, onLinkCrm, errorBanner, loading = false,
 }: Props) {
   const choDuLieu = loading && conversations.length === 0;
+  const scope = JSON.stringify([filter, selectedLabel, search]);
+  const [page, setPage] = useState({ scope, size: 100 });
+  const shown = scope === page.scope ? page.size : 100;
+  const isFiltered = !!(selectedLabel || filter !== 'all' || search.trim());
   return (
     <section className={cn('flex-col flex-none bg-white border-r', className)}>
       {topSlot}
@@ -68,7 +72,7 @@ export default function ConversationList({
               <span className="ld-appear" aria-hidden="true"><SkeletonBar className="h-4 rounded-lg" style={{ width: '1.75rem' }} /></span>
             ) : (
               <span style={{ background: 'hsl(152 30% 94%)', color: 'hsl(152 69% 28%)', fontSize: 11.5, fontWeight: 700, padding: '2px 8px', borderRadius: 8 }}>
-                {selectedLabel ? `${conversations.length}/${totalCount}` : totalCount}
+                {isFiltered ? `${conversations.length}/${totalCount}` : totalCount}
               </span>
             )}
           </div>
@@ -86,16 +90,18 @@ export default function ConversationList({
           <input
             value={search}
             onChange={(e) => onSearch(e.target.value)}
-            placeholder="Tìm theo tên, SĐT, mã phòng…"
-            style={{ flex: 1, border: 'none', background: 'transparent', fontFamily: 'inherit', fontSize: 13, color: 'hsl(160 30% 14%)' }}
+            placeholder="Tìm tên, SĐT, phòng, tòa…"
+            aria-label="Tìm tên, SĐT, phòng, tòa"
+            style={{ flex: 1, minWidth: 0, border: 'none', background: 'transparent', fontFamily: 'inherit', fontSize: 13, color: 'hsl(160 30% 14%)' }}
           />
         </div>
         <div className="wz-scroll" style={{ display: 'flex', gap: 7, flexWrap: 'wrap', paddingBottom: 2 }}>
           {FILTERS.map((f) => {
-            const on = f.key === filter;
+            const on = !selectedLabel && f.key === filter;
             return (
               <button
                 key={f.key}
+                aria-pressed={on}
                 onClick={() => onFilter(f.key)}
                 style={{
                   background: on ? EMERALD : '#fff',
@@ -113,26 +119,33 @@ export default function ConversationList({
 
       {errorBanner}
 
-      {/* List (giới hạn render để mượt với danh bạ lớn; lọc/tìm để thu hẹp) */}
-      <div className="wz-scroll" style={{ flex: 1, overflowY: 'auto' }}>
+      {/* Mở từng phần trong danh bạ dài, không cắt bỏ các liên hệ cuối danh sách. */}
+      <div key={scope} className="wz-scroll" style={{ flex: 1, overflowY: 'auto' }}>
         {choDuLieu ? (
           <LoadingState label="hội thoại" variant="list" rows={6} className="px-3" />
         ) : conversations.length === 0 ? (
-          <div style={{ padding: '40px 16px', textAlign: 'center', color: 'hsl(210 10% 50%)', fontSize: 13 }}>
-            Không có hội thoại phù hợp
+          errorBanner ? null : <div className="px-4 py-8 text-center text-sm text-muted-foreground">
+            {!isFiltered && totalCount > 0 ? <>
+              Chưa có tin nhắn. Danh bạ có {totalCount} liên hệ.
+              <button type="button" onClick={() => onFilter('contacts')} className="mx-auto mt-2 block min-h-10 px-3 font-semibold text-emerald-700">Xem danh bạ</button>
+            </> : selectedLabel && !search.trim()
+              ? 'Phân loại này chưa có hội thoại trong danh bạ đã đồng bộ.'
+              : 'Không có hội thoại phù hợp'}
+            {isFiltered && <button type="button" onClick={() => onFilter('all')} className="mx-auto mt-2 block min-h-10 px-3 font-semibold text-emerald-700">Bỏ lọc</button>}
           </div>
         ) : (
           <>
-            {conversations.slice(0, 300).map((c) => (
+            {conversations.slice(0, shown).map((c) => (
               <ConversationRow
                 key={c.id} conv={c} saleAction={saleAction} active={c.id === activeId} onSelect={onSelect}
                 onTogglePin={onTogglePin} onToggleMute={onToggleMute} onToggleUnread={onToggleUnread} onLinkCrm={onLinkCrm}
               />
             ))}
-            {conversations.length > 300 && (
-              <div style={{ padding: '12px 16px', textAlign: 'center', color: 'hsl(210 10% 50%)', fontSize: 12 }}>
-                Hiển thị 300/{conversations.length} — gõ tìm kiếm để thu hẹp
-              </div>
+            {conversations.length > shown && (
+              <button type="button" className="min-h-11 w-full px-3 py-2 text-sm font-semibold text-emerald-700"
+                onClick={() => setPage({ scope, size: shown + 100 })}>
+                Xem thêm · Đang hiện {shown}/{conversations.length}
+              </button>
             )}
           </>
         )}

@@ -1,12 +1,12 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-25T12:52:35.624Z",
+  "generatedAt": "2026-12-25T13:49:43.344Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1111,
+    "ledger-applied": 1113,
     "unknown": 97,
     "catalog-proven": 210,
     "superseded": 15
@@ -16287,6 +16287,17 @@
       ]
     },
     {
+      "path": "supabase/migrations/20261225082405_tai_san_theo_hop_dong.sql",
+      "version": "20261225082405",
+      "name": "tai_san_theo_hop_dong",
+      "scheme": "timestamp14",
+      "sha256": "b1f93617a0d2a287851e2f7dc6117967999e5629ec11bbf9e0f89105bd8f3fb8",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T13:05:41.492Z|bien-nhan-backup"
+      ]
+    },
+    {
       "path": "supabase/migrations/20261225114954_cau_huy_tien_thua_va_sua_phieu_thu_so_ngung.sql",
       "version": "20261225114954",
       "name": "cau_huy_tien_thua_va_sua_phieu_thu_so_ngung",
@@ -16356,6 +16367,17 @@
       "evidence": [],
       "missingObjects": [
         "(file không CREATE object nào — chỉ ALTER/DML)"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225123633_zalo_goi_y_phong_hom_nay.sql",
+      "version": "20261225123633",
+      "name": "zalo_goi_y_phong_hom_nay",
+      "scheme": "timestamp14",
+      "sha256": "adb31f50f7e6368b946c51c1f822fad753485ad3d884393eb3b12e343c46dd39",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T13:01:49.613Z|bien-nhan-backup"
       ]
     },
     {

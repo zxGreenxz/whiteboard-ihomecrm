@@ -40,6 +40,7 @@ import { fileURLToPath } from "node:url";
 import { giaiMoc, taoTruyVanRetirement } from "./check-forward-migration-idempotent.mjs";
 import { chanProduction, coPsql, goiPsql } from "./lib/goi-psql-dich.mjs";
 import { HERMES_RESTORE_BEFORE, HERMES_RESTORE_SOURCES, assertHermesRestoreStops, buildHermesRestoreFixture } from "./lib/restore-hermes-prerequisites.mjs";
+import { splitSqlStatements } from "./network-center-function-bodies.mjs";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const MIGRATIONS = join(repoRoot, "supabase", "migrations");
@@ -231,6 +232,61 @@ export function workAIFixture(source, stop, ledger) {
   ].join("\n");
 }
 
+const zaloOrgFile = "20260813100000_zalo_khu_rieng_theo_cong_ty.sql";
+const zaloMediaFile = "20260813110000_zalo_gui_media_va_idempotency.sql";
+const zaloRoomFile = "20261225123633_zalo_goi_y_phong_hom_nay.sql";
+
+// Hermes đã dựng is_sale_partner và zalo_raw. Phục hồi thêm đúng cờ mà trigger
+// theo nick cần và CHECK nhận tin thoại. Không tạo helper quyền hoặc bucket giả.
+export function zaloRoomFixture(source, results, ledger) {
+  const sql = source.replaceAll("\r\n", "\n");
+  if (sha256(sql) !== HERMES_RESTORE_SOURCES[zaloMediaFile]) throw Error("Sai nguồn media Zalo");
+  const stops = results.filter(r => r.ten === zaloOrgFile || r.ten === zaloMediaFile);
+  const org = ledger[zaloOrgFile], media = ledger[zaloMediaFile];
+  if (stops.length !== 2 || stops[0].ten !== zaloOrgFile || stops[1].ten !== zaloMediaFile
+      || stops.some(r => r.ok !== false)
+      || org?.kyVong !== "dung-vi-du-lieu" || org.thongDiep !== "Không có người dùng org DEMO để nghiệm thu"
+      || media?.kyVong !== "cascade" || media.tu !== zaloOrgFile
+      || media.thongDiep !== "zalo_authorized_org_ids(unknown) does not exist"
+      || !doiChieuKyVong(stops, { [zaloOrgFile]: org, [zaloMediaFile]: media }).dat)
+    throw Error("Sai điểm dừng Zalo trước khi phục hồi cột");
+  const statements = splitSqlStatements(sql).map(s => s.replace(/^(?:\s|--[^\n]*(?:\n|$))*/, ""));
+  const ddl = [
+    /^ALTER TABLE public\.zalo_messages DROP CONSTRAINT IF EXISTS zalo_messages_msg_type_check$/,
+    /^ALTER TABLE public\.zalo_messages ADD CONSTRAINT zalo_messages_msg_type_check\s+CHECK /,
+    /^ALTER TABLE public\.zalo_conversations ADD COLUMN IF NOT EXISTS marked_unread boolean NOT NULL DEFAULT false$/,
+    /^COMMENT ON COLUMN public\.zalo_conversations\.marked_unread IS /,
+  ].map(pattern => {
+    const matches = statements.filter(s => pattern.test(s));
+    if (matches.length !== 1) throw Error("Sai DDL gốc Zalo: " + pattern);
+    return matches[0];
+  });
+  const msgCheck = voice => `EXISTS (SELECT FROM pg_constraint WHERE conrelid='public.zalo_messages'::regclass
+    AND conname='zalo_messages_msg_type_check' AND convalidated AND pg_get_constraintdef(oid)=
+    $check$CHECK ((msg_type = ANY (ARRAY['text'::text, 'image'::text, 'file'::text, 'sticker'::text, 'sys'::text, 'video'::text${voice ? ", 'voice'::text" : ""}])))$check$)`;
+  return `BEGIN;
+DO $before_zalo$ BEGIN
+  IF current_user <> 'postgres' OR EXISTS (SELECT FROM public.zalo_conversations) OR EXISTS (SELECT FROM public.zalo_messages)
+     OR EXISTS (SELECT FROM pg_attribute WHERE attrelid='public.zalo_conversations'::regclass
+       AND attname IN ('marked_unread','work_alias','work_building') AND NOT attisdropped)
+     OR NOT ${msgCheck(false)} THEN
+    RAISE EXCEPTION 'Sai trạng thái trước phục hồi Zalo';
+  END IF;
+END $before_zalo$;
+${ddl.join(";\n")};
+DO $after_zalo$ BEGIN
+  IF (SELECT count(*) FROM pg_attribute a JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum
+      WHERE a.attrelid='public.zalo_conversations'::regclass AND a.attname IN ('marked_unread','is_sale_partner')
+        AND NOT a.attisdropped AND a.atttypid='boolean'::regtype AND a.attnotnull AND pg_get_expr(d.adbin,d.adrelid)='false') <> 2
+     OR NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid='public.zalo_messages'::regclass
+       AND attname='hidden_at' AND NOT attisdropped AND atttypid='timestamptz'::regtype)
+     OR NOT ${msgCheck(true)} THEN
+    RAISE EXCEPTION 'Sai trạng thái sau phục hồi Zalo';
+  END IF;
+END $after_zalo$;
+COMMIT;`;
+}
+
 function dauLoi(stderr) {
   const dong = String(stderr || "").split(/\r?\n/).find((l) => /ERROR|FATAL/.test(l));
   return (dong || String(stderr || "").trim().split(/\r?\n/)[0] || "(không có stderr)").slice(0, 220);
@@ -337,7 +393,7 @@ function main(argv) {
     // This fixture is for a disposable, local drill only, never a remote DB.
     if (!["localhost", "127.0.0.1", "[::1]"].includes(new URL(dich).hostname)) throw Error("drill ACL fixture requires a local disposable database");
     fixtureSql = taoFixtureAcl(readFileSync(ACL_FIXTURE, "utf8"), ACL_FIXTURE_SHA256, restoreGroup);
-    for (const file of [lifecycleFile, invoiceFile, windowFile, publicInvoiceFile, refundFile]) {
+    for (const file of [lifecycleFile, invoiceFile, windowFile, publicInvoiceFile, refundFile, zaloRoomFile]) {
       if (!files.includes(file)) throw Error("Thiếu file diễn tập: " + file);
     }
     if (!files.includes(HERMES_RESTORE_BEFORE)) throw Error("Hermes restore boundary missing");
@@ -393,6 +449,17 @@ function main(argv) {
     kiemCatalogPhucHoi(restoreGroup, JSON.parse(String(r.stdout).trim()), restored);
   };
   for (const ten of files) {
+    if (ten === zaloRoomFile) {
+      try {
+        const input = zaloRoomFixture(readFileSync(join(MIGRATIONS, zaloMediaFile), "utf8"), ketQua, kyVong);
+        const rebuilt = goiPsql(["-d", dich, "-q", "-v", "ON_ERROR_STOP=1", "-f", "-"], { ...psqlOptions, input });
+        if (rebuilt.status !== 0) throw Error(dauLoi(rebuilt.stderr));
+        console.log("→ Zalo giữ nguyên hai lần dừng, đã kiểm cờ chưa đọc và CHECK tin thoại trước khi áp gợi ý phòng.");
+      } catch (error) {
+        console.error("❌ Không khôi phục được điều kiện Zalo", error.message);
+        return 1;
+      }
+    }
     if (ten === HERMES_RESTORE_BEFORE) {
       try {
         assertHermesRestoreStops(ketQua, kyVong);
@@ -441,6 +508,10 @@ function main(argv) {
     }
     const stop = { ten, ok: r.status === 0, stderr: String(r.stderr || "") };
     ketQua.push(stop);
+    if (ten === zaloRoomFile && !stop.ok) {
+      console.error("❌ Không áp được gợi ý phòng sau phục hồi Zalo", dauLoi(stop.stderr));
+      return 1;
+    }
     if (ten === publicInvoiceFile) {
       try {
         const input = publicInvoiceFixture(readFileSync(join(MIGRATIONS, ten), "utf8"), stop, kyVong);
