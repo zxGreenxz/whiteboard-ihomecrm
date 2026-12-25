@@ -76,7 +76,8 @@ export function voucherActionAvailability(v: ActionVoucher, viewer: VoucherActio
       canEdit,
     }),
     restore: isCancelled && viewer.isSuperAdmin && khoiPhucDuoc(v),
-    copy: isCancelled && !theoSoTong,
+    // Bản sao chỉ lập lại một phiếu; chuyển tiền thì bấm Chuyển tiền lần nữa.
+    copy: isCancelled && !theoSoTong && v.system_source !== "cashbook.transfer",
     verify: !isCancelled,
     stopRecurring: !!v.repeat_cycle && v.repeat_cycle !== "NONE" && !v.repeat_parent_id && !isCancelled && !theoSoTong && canEdit,
   };

@@ -390,8 +390,8 @@ export function useExpenseRatioReport(
             .select("id, voucher_date, building_id, total_amount")
             .eq("type", "INCOME")
             .eq("approval_status", "APPROVED")
-            // Phiếu chênh lệch chốt sổ không phải khoản thu.
-            .or("system_source.is.null,system_source.neq.\"cashbook.closing.diff\"")
+            // Phiếu chênh lệch chốt sổ, tiền chuyển giữa hai sổ không phải khoản thu, khoản chi.
+            .or("system_source.is.null,system_source.not.in.(\"cashbook.closing.diff\",\"cashbook.transfer\")")
             .is("deleted_at", null)
             .gte("voucher_date", startDateStr)
             .lte("voucher_date", endDateStr);
@@ -423,7 +423,7 @@ export function useExpenseRatioReport(
             )
             .eq("type", "EXPENSE")
             .eq("approval_status", "APPROVED")
-            .or("system_source.is.null,system_source.neq.\"cashbook.closing.diff\"")
+            .or("system_source.is.null,system_source.not.in.(\"cashbook.closing.diff\",\"cashbook.transfer\")")
             .is("deleted_at", null)
             .gte("voucher_date", startDateStr)
             .lte("voucher_date", endDateStr);

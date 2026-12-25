@@ -17,7 +17,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { Plus, Search, Wallet } from "lucide-react";
+import { ArrowLeftRight, Plus, Search, Wallet } from "lucide-react";
 import {
   useCashbookClosingLabel,
   useAccountsWithBalance,
@@ -42,6 +42,9 @@ import {
 import CashbookDetailDialog from "@/components/cashbooks/CashbookDetailDialog";
 import ReceivingCashbookSettings from "@/components/cashbooks/ReceivingCashbookSettings";
 import { useCanManageReceivingCashbooks } from "@/hooks/useCanManageReceivingCashbooks";
+import { deferDialog } from "@/lib/deferDialog";
+
+const ChuyenTienDialog = deferDialog(() => import("@/components/cashbooks/ChuyenTienDialog"));
 
 // Tab "Sổ nhận tiền" (đợt 1 sửa phiếu) điều khiển bằng `?tab=` như Cài đặt chung,
 // để câu báo "nhờ chủ công ty cài ở Sổ nhận tiền" trỏ thẳng vào được.
@@ -66,6 +69,7 @@ const CashbooksDesktop = () => {
   const deleteMut = useDeleteAccount();
 
   const [formOpen, setFormOpen] = useState(false);
+  const [transferOpen, setTransferOpen] = useState(false);
   const [editing, setEditing] = useState<AccountWithBalance | null>(null);
   // Đợt 6 — nghi thức chốt & bàn giao thay cho khoá/mở khoá tay.
   const [closeOpen, setCloseOpen] = useState(false);
@@ -147,6 +151,10 @@ const CashbooksDesktop = () => {
         <Button onClick={handleAdd}>
           <Plus className="h-4 w-4 mr-2" />
           Thêm sổ quỹ
+        </Button>
+        <Button variant="outline" onClick={() => setTransferOpen(true)}>
+          <ArrowLeftRight className="h-4 w-4 mr-2" />
+          Chuyển tiền
         </Button>
         <CashbookYearEndClosing />
 
@@ -282,6 +290,7 @@ const CashbooksDesktop = () => {
         cashbookName={reopenTarget?.name}
       />
 
+      <ChuyenTienDialog open={transferOpen} onOpenChange={setTransferOpen} />
       <CashbookForm
         open={formOpen}
         onOpenChange={(o) => {

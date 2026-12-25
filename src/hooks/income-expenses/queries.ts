@@ -3,7 +3,7 @@ import { enrichIncomeExpenseDetails } from "./detailRead";
 import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { readsBetweenBatches } from "@/lib/moneyBatch";
-import { VOUCHER_SOURCES } from "@/lib/voucherSources";
+import { NGUON_NGOAI_TONG, VOUCHER_SOURCES } from "@/lib/voucherSources";
 import { phieuTongKhop, trangThaiDangLoc } from "@/lib/thuChi/boLoc";
 import { batBuoc } from "@/lib/queryGuard";
 import { monthToStartDate, monthToEndDate } from "@/lib/monthPeriod";
@@ -641,7 +641,8 @@ export const incomeExpenseStatsQuery = (
           p_voucher_ids: periodVoucherIds ?? undefined,
           p_sources: groupSources ?? undefined,
           p_source_manual: filters.source_group === 'Nhập tay',
-          p_internal_sources: INTERNAL_SOURCES,
+          // Xem một sổ thì tiền chuyển tới, chuyển đi là tiền ra vào của sổ đó; gộp mọi sổ thì không phải thu hay chi.
+          p_internal_sources: filters.account_id ? INTERNAL_SOURCES : NGUON_NGOAI_TONG,
           p_kqkd_only: businessResultOnly,
         }
       );

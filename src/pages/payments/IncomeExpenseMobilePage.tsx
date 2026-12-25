@@ -12,6 +12,7 @@ import {
   Wallet,
   Coins,
   FileText,
+  ArrowLeftRight,
   Layers,
   Zap,
   Share2,
@@ -63,6 +64,7 @@ import VoucherActionDialogs from "@/components/income-expenses/VoucherActionDial
 // Ba hộp lập phiếu chỉ gắn từ lần mở đầu, như trang máy tính: lúc đóng chúng từng kéo hai danh sách phòng của mọi toà.
 const IncomeExpenseForm = deferDialog(() => import("@/components/income-expenses/IncomeExpenseForm"));
 const IncomeExpenseQuickCreateDialog = deferDialog(() => import("@/components/income-expenses/IncomeExpenseQuickCreateDialog"));
+const ChuyenTienDialog = deferDialog(() => import("@/components/cashbooks/ChuyenTienDialog"));
 const IncomeExpenseBatchForm = deferDialog(() => import("@/components/income-expenses/IncomeExpenseBatchForm"));
 /** Mở bảng chọn loại phiếu là sắp cần một trong ba hộp: tải mã luôn lúc người dùng còn đang chọn. Đợi cả ba xong mới hết lượt
  * nền (allSettled): dừng ở mảnh hỏng đầu tiên thì mảnh hỏng thứ hai bị coi là hỏng thật và kéo cả trang tải lại. */
@@ -146,6 +148,7 @@ export default function IncomeExpenseMobilePage() {
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [isQuickOpen, setIsQuickOpen] = useState(false);
   const [isBatchFormOpen, setIsBatchFormOpen] = useState(false);
+  const [isTransferOpen, setIsTransferOpen] = useState(false);
   const [formType, setFormType] = useState<"INCOME" | "EXPENSE">("INCOME");
   const [detailBatchId, setDetailBatchId] = useState<string | null>(null);
 
@@ -669,6 +672,24 @@ export default function IncomeExpenseMobilePage() {
                       <span className="cmenu-s">Gom nhiều phiếu thành một đợt</span>
                     </span>
                   </button>
+                  <button
+                    className="cmenu-opt"
+                    onClick={() => {
+                      setCreateOpen(false);
+                      setIsTransferOpen(true);
+                    }}
+                  >
+                    <span
+                      className="cmenu-ic"
+                      style={{ background: "#e7eefc", color: "#2563eb" }}
+                    >
+                      <ArrowLeftRight size={19} />
+                    </span>
+                    <span className="cmenu-tx">
+                      <span className="cmenu-t">Chuyển tiền</span>
+                      <span className="cmenu-s">Từ sổ này sang sổ khác</span>
+                    </span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -698,6 +719,7 @@ export default function IncomeExpenseMobilePage() {
         voucher={null}
         defaultType={formType}
       />
+      <ChuyenTienDialog open={isTransferOpen} onOpenChange={setIsTransferOpen} />
       <IncomeExpenseBatchForm
         open={isBatchFormOpen}
         onOpenChange={setIsBatchFormOpen}

@@ -22,6 +22,9 @@ import {
   useCashbookClosings,
 } from "@/hooks/useCashbookClosing";
 import { useCanManageReceivingCashbooks } from "@/hooks/useCanManageReceivingCashbooks";
+import { deferDialog } from "@/lib/deferDialog";
+
+const ChuyenTienDialog = deferDialog(() => import("@/components/cashbooks/ChuyenTienDialog"));
 
 const compact = (n: number) => {
   const a = Math.abs(n);
@@ -60,6 +63,7 @@ export default function CashbooksMobilePage() {
 
   const [fabOpen, setFabOpen] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
+  const [transferOpen, setTransferOpen] = useState(false);
   const [editing, setEditing] = useState<AccountWithBalance | null>(null);
   // Đợt 6 — đề nghị chốt & bàn giao (thay cho khoá/mở khoá tay).
   const [closeOpen, setCloseOpen] = useState(false);
@@ -424,6 +428,13 @@ export default function CashbooksMobilePage() {
                       <span className="cmenu-s">Thêm tài khoản / quỹ tiền mặt</span>
                     </span>
                   </button>
+                  <button className="cmenu-opt" onClick={() => { setFabOpen(false); setTransferOpen(true); }}>
+                    <span className="cmenu-ic" style={{ background: "#e7eefc", color: "#2563eb" }}><ArrowLeftRight size={19} /></span>
+                    <span className="cmenu-tx">
+                      <span className="cmenu-t">Chuyển tiền</span>
+                      <span className="cmenu-s">Từ sổ này sang sổ khác</span>
+                    </span>
+                  </button>
                   <button
                     className="cmenu-opt"
                     onClick={() => {
@@ -431,7 +442,7 @@ export default function CashbooksMobilePage() {
                       navigate("/income-expense");
                     }}
                   >
-                    <span className="cmenu-ic" style={{ background: "#e7eefc", color: "#2563eb" }}><ArrowLeftRight size={19} /></span>
+                    <span className="cmenu-ic" style={{ background: "#e7eefc", color: "#2563eb" }}><ReceiptText size={19} /></span>
                     <span className="cmenu-tx">
                       <span className="cmenu-t">Ghi thu / chi nhanh</span>
                       <span className="cmenu-s">Tạo phiếu ghi vào sổ quỹ</span>
@@ -452,6 +463,7 @@ export default function CashbooksMobilePage() {
       />
 
       {/* Thêm / sửa sổ quỹ — dùng lại dialog desktop */}
+      <ChuyenTienDialog open={transferOpen} onOpenChange={setTransferOpen} />
       <CashbookForm
         open={formOpen}
         onOpenChange={(o) => {
