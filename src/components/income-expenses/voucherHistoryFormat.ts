@@ -150,6 +150,18 @@ const ENUM_LABELS: Record<string, Record<string, string>> = {
 
 export const EMPTY_VALUE_TEXT = "(trống)";
 
+/** Tên của các mã trong nhật ký: mã → tên (useVoucherLogNames). */
+export type LogNames = Readonly<Record<string, string>>;
+
+/** Cột chứa mã, và bảng giữ tên của mã đó. */
+export const NAMED_COLUMNS = {
+  income_expense_type_id: "income_expense_types",
+  account_id: "accounts",
+  building_id: "buildings",
+  room_id: "rooms",
+} as const;
+export const UNKNOWN_NAME_TEXT = "Không rõ tên";
+
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
 /**
@@ -176,13 +188,13 @@ export const formatMoney = (value: number): string =>
   `${value.toLocaleString("vi-VN")} đ`;
 
 /** Một giá trị thô trong jsonb before/after → chuỗi đọc được. */
-export const formatCellValue = (column: string, raw: unknown): string => {
+export const formatCellValue = (column: string, raw: unknown, names: LogNames = {}): string => {
   if (raw === null || raw === undefined) return EMPTY_VALUE_TEXT;
 
   if (Array.isArray(raw)) {
     if (raw.length === 0) return EMPTY_VALUE_TEXT;
     if (column === "attachments") return `${raw.length} tệp`;
-    return raw.map((x) => formatCellValue(column, x)).join(", ");
+    return raw.map((x) => formatCellValue(column, x, names)).join(", ");
   }
 
   if (typeof raw === "boolean") return raw ? "Có" : "Không";
@@ -193,6 +205,8 @@ export const formatCellValue = (column: string, raw: unknown): string => {
 
   const text = String(raw);
   if (text === "") return EMPTY_VALUE_TEXT;
+
+  if (column in NAMED_COLUMNS) return names[text] ?? UNKNOWN_NAME_TEXT;
 
   const enumMap = ENUM_LABELS[column];
   if (enumMap && enumMap[text]) return enumMap[text];
@@ -258,6 +272,7 @@ const sortChanges = (a: FieldChange, b: FieldChange) => {
 const formatSide = (
   column: string,
   row: Record<string, unknown> | null | undefined,
+  names?: LogNames,
 ): string => {
   const value = row?.[column] ?? null;
   if (column === "collect_lat") {
@@ -272,12 +287,13 @@ const formatSide = (
   ) {
     return GEOFENCE_OK_UNMEASURED_TEXT;
   }
-  return formatCellValue(column, value);
+  return formatCellValue(column, value, names);
 };
 
 /** Dịch một dòng nhật ký thô thành cấu trúc để render. */
 export const humanizeChangeEntry = (
   entry: VoucherChangeLogEntry,
+  names?: LogNames,
 ): HumanChangeEntry => {
   const scopeLabel = SCOPE_LABELS[entry.scope] ?? entry.scope;
   const verb = OP_VERBS[entry.op] ?? entry.op.toLowerCase();
@@ -303,8 +319,8 @@ export const humanizeChangeEntry = (
     return {
       column,
       label: label ?? column,
-      before: isCreate ? EMPTY_VALUE_TEXT : formatSide(column, entry.before),
-      after: isDelete ? EMPTY_VALUE_TEXT : formatSide(column, entry.after),
+      before: isCreate ? EMPTY_VALUE_TEXT : formatSide(column, entry.before, names),
+      after: isDelete ? EMPTY_VALUE_TEXT : formatSide(column, entry.after, names),
       technical: label === undefined,
     };
   });
@@ -320,9 +336,95 @@ export const humanizeChangeEntry = (
   };
 };
 
+type LogRow = Record<string, unknown>;
+
+/** Các cột người dùng nhập trên một dòng hạng mục, theo thứ tự hiện. */
+const ITEM_COLUMNS = ["income_expense_type_id", "description", "quantity", "unit_price", "amount", "start_date", "end_date"];
+const sameCell = (a: LogRow, b: LogRow, column: string) => String(a[column] ?? "") === String(b[column] ?? "");
+const sameItem = (a: LogRow, b: LogRow) => ITEM_COLUMNS.every((column) => sameCell(a, b, column));
+
+const itemText = (row: LogRow, names?: LogNames): string => {
+  const note = String(row.description ?? "").trim();
+  return `${formatCellValue("income_expense_type_id", row.income_expense_type_id, names)}${note ? ` (${note})` : ""} · ${formatCellValue("amount", row.amount)}`;
+};
+
+/** Hạng mục trước → sau. Lưu phiếu là chép lại cả danh sách, nên dòng cũ phải ghép với dòng mới để thấy đúng ô đã đổi. */
+const itemChanges = (removed: LogRow[], added: LogRow[], names?: LogNames): FieldChange[] => {
+  const cu = [...removed], moi = [...added], cap: [LogRow, LogRow][] = [];
+  const ghep = (hop: (a: LogRow, b: LogRow) => boolean) => {
+    for (const a of [...cu]) {
+      const i = moi.findIndex((b) => hop(a, b));
+      if (i < 0) continue;
+      cap.push([a, moi.splice(i, 1)[0]]);
+      cu.splice(cu.indexOf(a), 1);
+    }
+  };
+  ghep(sameItem);
+  ghep((a, b) => sameCell(a, b, "income_expense_type_id"));
+  ghep(() => true);
+  const changes: FieldChange[] = cap
+    .map(([a, b]) => ({ a, b, dong: added.indexOf(b) + 1 }))
+    .sort((x, y) => x.dong - y.dong)
+    .flatMap(({ a, b, dong }) => ITEM_COLUMNS.filter((column) => !sameCell(a, b, column)).map((column) => ({
+      column: `item.${dong}.${column}`,
+      label: `${added.length > 1 ? `Dòng ${dong} · ` : ""}${COLUMN_LABELS[column]}`,
+      before: formatCellValue(column, a[column], names),
+      after: formatCellValue(column, b[column], names),
+      technical: false,
+    })));
+  moi.forEach((row, i) => changes.push({ column: `item.them.${i}`, label: "Thêm hạng mục", before: EMPTY_VALUE_TEXT, after: itemText(row, names), technical: false }));
+  cu.forEach((row, i) => changes.push({ column: `item.bo.${i}`, label: "Bỏ hạng mục", before: itemText(row, names), after: EMPTY_VALUE_TEXT, technical: false }));
+  return changes;
+};
+
+/**
+ * Các dòng nhật ký của MỘT lần lưu có đụng hạng mục. Máy chủ thêm dòng mới trước rồi mới bỏ dòng cũ nên tổng tiền đi qua
+ * những số chưa từng có ngoài lần lưu đó; ở đây chỉ còn trước → sau của cả lần.
+ */
+const humanizeOneSave = (group: VoucherChangeLogEntry[], names?: LogNames): HumanChangeEntry[] => {
+  const cuToiMoi = [...group].reverse();
+  const dongPhieu = cuToiMoi.filter((e) => e.scope === "VOUCHER" && e.op === "UPDATE");
+  const dongHang = cuToiMoi.filter((e) => e.scope === "ITEM" && (e.op === "INSERT" || e.op === "DELETE"));
+  const rieng = group.filter((e) => !dongPhieu.includes(e) && !dongHang.includes(e)).map((e) => humanizeChangeEntry(e, names));
+
+  const before: LogRow = {}, after: LogRow = {};
+  for (const e of dongPhieu) {
+    for (const column of e.cols ?? []) {
+      if (!(column in before)) before[column] = e.before?.[column] ?? null;
+      after[column] = e.after?.[column] ?? null;
+    }
+  }
+  const cols = Object.keys(after).filter((column) => JSON.stringify(before[column]) !== JSON.stringify(after[column]));
+  const phieu = humanizeChangeEntry({ ...group[0], scope: "VOUCHER", op: "UPDATE", cols, before, after }, names);
+
+  const them = dongHang.flatMap((e) => (e.op === "INSERT" && e.after ? [e.after] : []));
+  const bo = dongHang.flatMap((e) => (e.op === "DELETE" && e.before ? [e.before] : []))
+    .sort((a, b) => String(a.created_at ?? "").localeCompare(String(b.created_at ?? "")));
+  // Dòng vừa thêm vừa bỏ trong cùng lần lưu thì coi như chưa từng có.
+  const coTrong = (rows: LogRow[], row: LogRow) => row.id != null && rows.some((x) => x.id === row.id);
+  const hang = itemChanges(bo.filter((row) => !coTrong(them, row)), them.filter((row) => !coTrong(bo, row)), names);
+
+  const changes = [...phieu.changes.filter((c) => !c.technical), ...hang, ...phieu.changes.filter((c) => c.technical)];
+  if (changes.length === 0) return rieng;
+  const headline = them.length > 0 && bo.length === 0 ? `${phieu.actorName} thêm hạng mục` : phieu.headline;
+  return [{ ...phieu, headline, changes }, ...rieng];
+};
+
+/** Nhật ký từ mới tới cũ. Mốc `at` là giờ của giao dịch, nên các dòng của một lần lưu có cùng `at` và cùng người. */
 export const humanizeChangeLog = (
   entries: VoucherChangeLogEntry[] | null | undefined,
-): HumanChangeEntry[] => (entries ?? []).map(humanizeChangeEntry);
+  names?: LogNames,
+): HumanChangeEntry[] => {
+  const groups: VoucherChangeLogEntry[][] = [];
+  for (const entry of entries ?? []) {
+    const cuoi = groups[groups.length - 1];
+    if (cuoi && cuoi[0].at === entry.at && cuoi[0].actor_id === entry.actor_id) cuoi.push(entry);
+    else groups.push([entry]);
+  }
+  return groups.flatMap((group) => group.length > 1 && group.some((e) => e.scope === "ITEM")
+    ? humanizeOneSave(group, names)
+    : group.map((entry) => humanizeChangeEntry(entry, names)));
+};
 
 /** Giải thích kiểu huỷ cho người không rành kế toán. */
 export const CANCELLATION_KIND_TEXT: Record<

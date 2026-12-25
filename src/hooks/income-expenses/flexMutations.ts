@@ -4,6 +4,7 @@ import {z} from 'zod';
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { batBuoc } from "@/lib/queryGuard";
+import { NAMED_COLUMNS, type LogNames } from "@/components/income-expenses/voucherHistoryFormat";
 
 export interface VoucherCancellation {
   cancelled_at: string | null;
@@ -69,3 +70,29 @@ export const useVoucherChangeLog = (voucherId: string | null | undefined) =>
       })).parse(data) as VoucherChangeLogEntry[];
     },
   });
+
+/** Tên của hạng mục, sổ quỹ, toà, phòng có mã nằm trong nhật ký. Mã nào không đọc được thì vắng mặt trong kết quả. */
+export const useVoucherLogNames = (entries: VoucherChangeLogEntry[] | undefined) => {
+  const ids = new Map<string, Set<string>>();
+  for (const { before, after } of entries ?? []) {
+    for (const [column, table] of Object.entries(NAMED_COLUMNS)) {
+      for (const id of [before?.[column], after?.[column]]) {
+        if (typeof id === "string" && id) ids.set(table, (ids.get(table) ?? new Set()).add(id));
+      }
+    }
+  }
+  const canHoi = [...ids].map(([table, set]) => [table, [...set].sort()] as const);
+  return useQuery({
+    queryKey: ["voucher-log-names", canHoi],
+    enabled: canHoi.length > 0,
+    staleTime: 60_000,
+    queryFn: async (): Promise<LogNames> => {
+      const lan = await Promise.all(canHoi.map(async ([table, list]) => {
+        const { data, error } = await supabase.from(table as (typeof NAMED_COLUMNS)[keyof typeof NAMED_COLUMNS]).select("id,name").in("id", list);
+        if (error) throw error;
+        return data.map((row) => [row.id, row.name] as const);
+      }));
+      return Object.fromEntries(lan.flat());
+    },
+  });
+};
