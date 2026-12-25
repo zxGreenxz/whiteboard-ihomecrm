@@ -295,6 +295,11 @@ GRANT EXECUTE ON FUNCTION public.propose_cashbook_closing_v1(uuid, numeric, uuid
 -- Ghim md5 trước và sau: thân đã là bản mới thì bỏ qua, thân lạ thì DỪNG, không đè.
 DO $va_than_ham$
 DECLARE
+  -- Thân do migration sau trong cùng đợt để lại: chạy lại tệp này thì giữ nguyên, không đè.
+  c_ban_sau CONSTANT text[] := ARRAY[
+    '35f07e255e4d8ac4eca4aa3d385d2ecb', '38d7e2a8d48eea78f0c2c6cdea79a45d', '41f6e4b67967ade42015c9d98bdcfdd4',
+    '46dfdd2052b29098846937131de263d6', '73c807831159693cc0c7aa43fc431ba9', '87885dc3f72e018d6edef404f2deeaad',
+    'ac6d534baf87b4f377efcf80310b44f3', 'f32413117e10134c594d62a8cff500cb'];
   r record; v_oid oid; v_md5 text; v_def text; i int;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
@@ -515,7 +520,7 @@ $v1b$]
     v_oid := pg_catalog.to_regprocedure(r.ham);
     IF v_oid IS NULL THEN RAISE EXCEPTION 'Thiếu hàm %', r.ham USING ERRCODE = '55000'; END IF;
     SELECT md5(replace(p.prosrc, chr(13), '')) INTO v_md5 FROM pg_catalog.pg_proc p WHERE p.oid = v_oid;
-    CONTINUE WHEN v_md5 = r.md5_moi;
+    CONTINUE WHEN v_md5 = r.md5_moi OR v_md5 = ANY (c_ban_sau);
     IF v_md5 <> r.md5_cu THEN
       RAISE EXCEPTION 'Thân % không phải bản đã rà (đang có %, chờ %) — lấy lại định nghĩa rồi rà lại, không đè', r.ham, v_md5, r.md5_cu USING ERRCODE = '55000';
     END IF;
