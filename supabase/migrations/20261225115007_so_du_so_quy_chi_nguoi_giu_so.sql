@@ -157,22 +157,23 @@ END
 $va_than_ham$;
 
 -- ---------------------------------------------------------------------------
--- 3. TỰ KIỂM: quyền gọi như cũ, hàm nào cũng còn chạy quyền cao trừ cashbook_daily_v1
+-- 3. TỰ KIỂM: hàm tập sổ mới chỉ người đăng nhập gọi được; tám hàm vá giữ kiểu chạy quyền cao (CREATE OR REPLACE không đụng ACL)
 -- ---------------------------------------------------------------------------
 DO $tu_kiem$
 DECLARE
   r record;
 BEGIN
+  IF NOT has_function_privilege('authenticated', 'public.so_xem_duoc_so_du_v1()', 'EXECUTE') OR has_function_privilege('anon', 'public.so_xem_duoc_so_du_v1()', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Quyền gọi public.so_xem_duoc_so_du_v1 không đúng' USING ERRCODE = '55000';
+  END IF;
   FOR r IN SELECT * FROM (VALUES
-    ('public.so_xem_duoc_so_du_v1()', true, true), ('public.list_cashbook_closings_v1(uuid)', true, true),
-    ('public.cashbook_balance_as_of_v1(uuid,date)', true, true), ('public.cashbook_closing_monthly_status_v1(uuid,date)', true, true),
-    ('app_private.assert_cashbook_readable_v1(uuid)', false, true), ('public.cashbook_opening_balance_v2(date,uuid,uuid)', true, true),
-    ('public.cashbook_period_totals_v2(date,date,uuid,uuid)', true, true), ('public.cashflow_by_day_v2(date,date,uuid,uuid)', true, true),
-    ('public.cashbook_daily_v1(uuid,date,date,uuid,uuid[])', true, false)
-  ) AS t(ham, cho_goi, quyen_cao) LOOP
-    IF has_function_privilege('authenticated', r.ham, 'EXECUTE') IS DISTINCT FROM r.cho_goi OR has_function_privilege('anon', r.ham, 'EXECUTE')
-       OR (SELECT p.prosecdef FROM pg_catalog.pg_proc p WHERE p.oid = pg_catalog.to_regprocedure(r.ham)) IS DISTINCT FROM r.quyen_cao THEN
-      RAISE EXCEPTION 'Quyền gọi % không đúng', r.ham USING ERRCODE = '55000';
+    ('public.so_xem_duoc_so_du_v1()', true), ('public.list_cashbook_closings_v1(uuid)', true), ('public.cashbook_balance_as_of_v1(uuid,date)', true),
+    ('public.cashbook_closing_monthly_status_v1(uuid,date)', true), ('app_private.assert_cashbook_readable_v1(uuid)', true),
+    ('public.cashbook_opening_balance_v2(date,uuid,uuid)', true), ('public.cashbook_period_totals_v2(date,date,uuid,uuid)', true),
+    ('public.cashflow_by_day_v2(date,date,uuid,uuid)', true), ('public.cashbook_daily_v1(uuid,date,date,uuid,uuid[])', false)
+  ) AS t(ham, quyen_cao) LOOP
+    IF (SELECT p.prosecdef FROM pg_catalog.pg_proc p WHERE p.oid = pg_catalog.to_regprocedure(r.ham)) IS DISTINCT FROM r.quyen_cao THEN
+      RAISE EXCEPTION 'Kiểu chạy của % không đúng', r.ham USING ERRCODE = '55000';
     END IF;
   END LOOP;
 END

@@ -1370,7 +1370,7 @@
       ]
     },
     "supabase/migrations/20261225115007_so_du_so_quy_chi_nguoi_giu_so.sql": {
-      "sha256": "fe5b13ecc810e137b3cea59f8b56498ee980517a228d4716a81182ef82dff468",
+      "sha256": "4ec5f0738ad48b52472347a067034348c2e30183b13cf28769543639f0f4c803",
       "missingObjects": [
         "function:public.so_xem_duoc_so_du_v1"
       ],
