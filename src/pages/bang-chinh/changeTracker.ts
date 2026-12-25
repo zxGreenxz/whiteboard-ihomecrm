@@ -185,6 +185,97 @@ const SENTENCES: Record<TileId, Sentence> = {
       gone.length > 0 && `${names(gone, 'toà')} không còn phải trả tiền nhà`,
     );
   },
+  'tien-quy': (diff) => {
+    const down = diff.moved.filter((row) => row.delta < 0);
+    const up = diff.moved.filter((row) => row.delta > 0);
+    return list(
+      up.length > 0 && `Thêm ${shortMoney(total(up))} vào ${names(up, 'sổ')}`,
+      down.length > 0 && `Bớt ${shortMoney(total(down))} ở ${names(down, 'sổ')}`,
+      diff.added.length > 0 && `Có thêm ${names(diff.added, 'sổ')}`,
+      diff.removed.length > 0 && `Không còn ${names(diff.removed, 'sổ')}`,
+    );
+  },
+  'dang-cam': (diff) => {
+    const down = diff.moved.filter((row) => row.delta < 0);
+    const up = diff.moved.filter((row) => row.delta > 0);
+    return list(
+      diff.removed.length > 0 && `${names(diff.removed, 'người')} không còn cầm tiền`,
+      down.length > 0 && `${names(down, 'người')} bớt ${shortMoney(total(down))}`,
+      up.length > 0 && `${names(up, 'người')} cầm thêm ${shortMoney(total(up))}`,
+      diff.added.length > 0 && `${names(diff.added, 'người')} bắt đầu cầm tiền`,
+    );
+  },
+  luong: (diff, model) => {
+    const { finished, gone, down, up } = split(diff, model);
+    return list(
+      finished.length > 0 && `Đã trả đủ lương cho ${names(finished, 'người')}`,
+      down.length > 0 && `Trả thêm ${shortMoney(total(down))} lương cho ${names(down, 'người')}`,
+      diff.added.length > 0 && `${names(diff.added, 'người')} có lương cần trả`,
+      up.length > 0 && `Lương ${names(up, 'người')} tăng ${shortMoney(total(up))}`,
+      gone.length > 0 && `${names(gone, 'người')} không còn lương phải trả`,
+    );
+  },
+  'cho-quyet-toan': (diff) => list(
+    diff.added.length > 0 && `${names(diff.added, 'phòng')} vừa trả phòng, chờ quyết toán`,
+    diff.removed.length > 0 && `${names(diff.removed, 'phòng')} đã quyết toán`,
+  ),
+  'no-cu': (diff) => {
+    const down = diff.moved.filter((row) => row.delta < 0);
+    const up = diff.moved.filter((row) => row.delta > 0);
+    return list(
+      diff.removed.length > 0 && `${names(diff.removed, 'phòng')} hết nợ cũ`,
+      down.length > 0 && `${names(down, 'phòng')} trả bớt ${shortMoney(total(down))}`,
+      diff.added.length > 0 && `${names(diff.added, 'phòng')} có nợ cũ`,
+      up.length > 0 && `${names(up, 'phòng')} nợ thêm ${shortMoney(total(up))}`,
+    );
+  },
+  'loi-nhuan': (diff) => {
+    const where = names([...diff.moved, ...diff.added, ...diff.removed], 'toà');
+    if (diff.gap === 0) return list(where && `Đổi thu chi ở ${where}`);
+    return [`${diff.gap > 0 ? 'Tăng' : 'Giảm'} ${shortMoney(Math.abs(diff.gap))}${where ? `, ${where}` : ''}`];
+  },
+  'chua-ghi-so': (diff, model) => {
+    const { finished } = split(diff, model);
+    return list(
+      finished.length > 0 && `${names(finished, 'toà')} đã ghi đủ`,
+      diff.gap < 0 && `Vừa ghi ${formatValue('count', -diff.gap)} công tơ`,
+      diff.gap > 0 && `Thêm ${formatValue('count', diff.gap)} công tơ chưa ghi`,
+    );
+  },
+  'chua-lap-hd': (diff, model) => {
+    const { finished, gone } = split(diff, model);
+    return list(
+      finished.length > 0 && `Đã lập hoá đơn ${names(finished, 'phòng')}`,
+      diff.added.length > 0 && `${names(diff.added, 'phòng')} chưa có hoá đơn`,
+      gone.length > 0 && `${names(gone, 'phòng')} không còn phải lập hoá đơn`,
+    );
+  },
+  'qua-han': (diff) => list(
+    diff.added.length > 0 && `Quá hạn: ${names(diff.added, 'việc')}`,
+    diff.removed.length > 0 && `Không còn quá hạn: ${names(diff.removed, 'việc')}`,
+  ),
+  'mat-mang': (diff, model) => {
+    const down = new Set((model.sites ?? []).filter((site) => site.state === 'off').map((site) => `site:${site.id}`));
+    const lost = diff.added.filter((row) => down.has(row.id));
+    const weak = diff.added.filter((row) => !down.has(row.id));
+    return list(
+      lost.length > 0 && `${names(lost, 'toà')} mất mạng`,
+      weak.length > 0 && `${names(weak, 'toà')} mạng chập chờn`,
+      diff.removed.length > 0 && `${names(diff.removed, 'toà')} có mạng trở lại`,
+    );
+  },
+  'diem-danh': (diff, model) => {
+    const { finished, gone } = split(diff, model);
+    return list(
+      finished.length > 0 && `${names(finished, 'người')} đã điểm danh`,
+      diff.added.length > 0 && `${names(diff.added, 'người')} chưa điểm danh`,
+      gone.length > 0 && `${names(gone, 'người')} được nghỉ`,
+    );
+  },
+  'vat-tu': (diff) => list(
+    diff.added.length > 0 && `Sắp hết ${names(diff.added, 'loại')}`,
+    diff.removed.length > 0 && `Đã có thêm ${names(diff.removed, 'loại')}`,
+  ),
 };
 
 function diffRows(previous: TileMark, model: TileModel): Diff {

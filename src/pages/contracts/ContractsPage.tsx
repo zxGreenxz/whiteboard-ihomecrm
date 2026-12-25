@@ -1,6 +1,7 @@
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import { LoadingState } from '@/components/loading/LoadingState';
 import { useState, useMemo, useCallback, useEffect, useRef, Suspense } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { lazyPhonePage } from '@/lib/lazyWithRetry';
 import { FileText, Plus, Upload, Download, Filter, Search, AlertTriangle } from 'lucide-react';
 import MainLayout from '@/components/layout/MainLayout';
@@ -75,7 +76,9 @@ function ContractsDesktopPage() {
   // State
   // =============================================
 
-  const [workspaceTab, setWorkspaceTab] = useState('contracts');
+  // `?tab=exits` mở thẳng thẻ quyết toán: ô «Khách trả phòng chờ quyết toán» ở Bảng chính trỏ vào đây.
+  const [searchParams] = useSearchParams();
+  const [workspaceTab, setWorkspaceTab] = useState(searchParams.get('tab') === 'exits' ? 'exits' : 'contracts');
   // Stats filter — giữ qua F5 trong cùng tab (sessionStorage)
   const [activeStatFilter, setActiveStatFilter] = usePersistedState<ContractStatFilter>('flt:contracts:stat', 'ALL');
 

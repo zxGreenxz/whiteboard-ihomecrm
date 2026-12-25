@@ -1,10 +1,11 @@
-import { ChevronLeft, ChevronRight } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Settings2 } from 'lucide-react';
 import { BuildingMultiSelect } from '@/components/buildings/BuildingMultiSelect';
 import type { BuildingLite } from '@/lib/buildingGroups';
 import { useRealtimeHealth, type RealtimeLinkState } from '@/lib/realtime/channelHealth';
 import type { TileChange } from './changeTracker';
 import { clockVN, monthTitle, shiftMonth } from './format';
-import { TILE_CATALOG } from './tileCatalog';
+import { FACE_NAMES, TILE_CATALOG } from './tileCatalog';
+import type { BoardFace } from './types';
 
 const QUIET: Record<RealtimeLinkState, string> = {
   connected: 'Đang theo dõi, có gì thay đổi sẽ báo ngay ở đây',
@@ -31,7 +32,26 @@ function NewsLine({ latest, onOpen }: { latest: TileChange | null; onOpen: (chan
   );
 }
 
+/** Hai nút đổi mặt, dùng ở đầu bảng và trong khung «Thêm bớt ô». */
+export function FaceSwitch({ faces, face, onFace, label, short = false }: {
+  faces: readonly BoardFace[]; face: BoardFace; onFace: (face: BoardFace) => void; label: string; short?: boolean;
+}) {
+  return (
+    <div className="bc-faces" role="group" aria-label={label}>
+      {faces.map((item) => (
+        <button key={item} type="button" aria-pressed={item === face} onClick={() => onFace(item)}>
+          {short ? FACE_NAMES[item].short : FACE_NAMES[item].title}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export interface BoardHeaderProps {
+  /** Các mặt người này được xem; một mặt thì không cần nút đổi mặt. */
+  faces: readonly BoardFace[];
+  face: BoardFace;
+  onFace: (face: BoardFace) => void;
   latest: TileChange | null;
   onNews: (change: TileChange) => void;
   month: string;
@@ -42,16 +62,17 @@ export interface BoardHeaderProps {
   selectedIds: string[];
   onBuildings: (ids: string[]) => void;
   editing: boolean;
-  /** null: chưa cho sắp xếp. */
-  onArrange: (() => void) | null;
+  /** null: chưa cho thêm bớt ô. */
+  onEdit: (() => void) | null;
 }
 
 export function BoardHeader({
-  latest, onNews, month, thisMonth, onMonth, buildings, selectedIds, onBuildings, editing, onArrange,
+  faces, face, onFace, latest, onNews, month, thisMonth, onMonth, buildings, selectedIds, onBuildings, editing, onEdit,
 }: BoardHeaderProps) {
   return (
     <header className="bc-top">
       <h1>Bảng chính</h1>
+      {faces.length > 1 && <FaceSwitch faces={faces} face={face} onFace={onFace} label="Chọn mặt bảng" />}
       <NewsLine latest={latest} onOpen={onNews} />
       <div className="bc-tools">
         <div className="bc-month" role="group" aria-label="Tháng đang xem">
@@ -63,7 +84,9 @@ export function BoardHeader({
         <div className="bc-buildings">
           <BuildingMultiSelect value={selectedIds} onChange={onBuildings} buildings={buildings} align="end" aria-label="Chọn toà nhà" />
         </div>
-        {!editing && <button type="button" className="bc-arrange" disabled={!onArrange} onClick={onArrange ?? undefined}>Sắp xếp ô</button>}
+        {!editing && (
+          <button type="button" className="bc-arrange" disabled={!onEdit} onClick={onEdit ?? undefined}><Settings2 aria-hidden="true" /> Thêm bớt ô</button>
+        )}
       </div>
     </header>
   );
