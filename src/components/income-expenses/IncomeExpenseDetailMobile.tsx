@@ -33,7 +33,8 @@ import { useThuChiNut } from "@/hooks/thu-chi/useThuChiNut";
 import { useReservationSettlementForVoucher } from "@/hooks/useReservationSettlement";
 import { canUse } from "@/lib/permissionPages";
 import { AUDIT_TONE_CLASSES, auditActionLabel } from "@/lib/incomeExpenseRevision";
-import { suyTrangThai } from "@/lib/thuChi/hopDong";
+import { trangThaiPhieu } from "@/lib/thuChi/hopDong";
+import { nguoiNhanPhieu, nguoiTaoPhieu } from "@/lib/thuChi/tenNguoi";
 import { voucherActionAvailability } from "@/lib/voucherActionRules";
 import { VoucherMoneyButtons, VoucherMoneyNotes } from "@/components/income-expenses/VoucherMoneyButtons";
 import { VoucherStatusTag } from "@/components/income-expenses/VoucherStatusBadge";
@@ -293,7 +294,7 @@ function IncomeExpenseDetailMobileContent({
             <div className="vd-row-l">Mã phiếu</div>
             <div className="vd-row-v">
               <b>{v.code}</b>
-              <VoucherStatusTag state={suyTrangThai(v)} className="vd-tag" />
+              <VoucherStatusTag state={trangThaiPhieu(v, nut)} phieu={v} className="vd-tag" />
               <VoucherRevisionBadges voucherId={v.id} />
             </div>
           </div>
@@ -344,7 +345,7 @@ function IncomeExpenseDetailMobileContent({
           />
           <Row
             label={isExpense ? "Người nhận" : "Người nộp"}
-            value={v.payer_name}
+            value={nguoiNhanPhieu(v)}
           />
           {/* Phiếu hoa hồng chưa chi: chọn quản lý nhận để trả qua lương. */}
           <CommissionManagerAction
@@ -374,7 +375,7 @@ function IncomeExpenseDetailMobileContent({
             }
             mono
           />
-          <Row label="Người tạo" value={v.creator_name} />
+          <Row label="Người tạo" value={nguoiTaoPhieu(v)} />
           {v.repeat_cycle && v.repeat_cycle !== "NONE" && (
             <Row
               label="Lặp lại"

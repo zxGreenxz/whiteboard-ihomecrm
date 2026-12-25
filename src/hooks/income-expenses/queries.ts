@@ -11,6 +11,7 @@ import { getAllIeTypesCached, type IeTypeLite } from "@/lib/ieTypesCache";
 import { AMOUNT_SEARCH_TOLERANCE } from "@/lib/roomCodeSearch";
 import { fetchAllRows } from "@/lib/supabaseFetchAll";
 import { hydrateReservationCreators } from "./reservationCreators";
+import { hydratePayeeNames } from "./payeeNames";
 import { hydrateIncomeExpenseSupplements } from './supplements';
 import type {
   IncomeExpenseFilters,
@@ -290,21 +291,23 @@ const locTrangThai = <T>(query: T, { approval_status: status, layer }: IncomeExp
   return q;
 });
 
-// Cả ba nguồn chỉ cần đầu phiếu trên trang hiện tại. RPC chi tiết vẫn kiểm
+// Cả bốn nguồn chỉ cần đầu phiếu trên trang hiện tại. RPC chi tiết vẫn kiểm
 // snapshot và quyền. Lỗi ở bất kỳ nguồn nào đều phải làm truy vấn thất bại.
 async function hydrateVoucherPage(rows: IncomeExpenseWithRelations[]) {
   if (!rows.length) return [];
-  const [details, creators, supplements] = await Promise.all([
+  const [details, creators, supplements, payees] = await Promise.all([
     enrichIncomeExpenseDetails(rows),
     hydrateReservationCreators(rows),
     hydrateIncomeExpenseSupplements(rows),
+    hydratePayeeNames(rows),
   ]);
-  // Cả ba hàm đều map theo thứ tự đầu vào.
+  // Cả bốn hàm đều map theo thứ tự đầu vào.
   return details.map((row, index) => ({
     ...row,
     // Giữ tên hợp lệ từ chi tiết. Phiếu cọc cũ có thể lưu tên rỗng hoặc toàn dấu cách.
     creator_name: row.creator_name?.trim() ? row.creator_name : creators[index]!.creator_name,
     supplements: supplements[index]!.supplements,
+    payee_name: payees[index]!.payee_name ?? null,
   }));
 }
 
@@ -467,6 +470,9 @@ export const incomeExpensesListQuery = (
           account_name: v.account?.name ?? null,
           account_is_virtual: v.account?.is_virtual ?? null,
           system_source: v.system_source ?? null,
+          cancellation_kind: v.cancellation_kind ?? null,
+          salary_staff_id: v.salary_staff_id ?? null,
+          handover_transfer_id: v.handover_transfer_id ?? null,
           commission_kind:
             v.commission_kind === "broker" || v.commission_kind === "sale"
               ? v.commission_kind
@@ -949,6 +955,9 @@ export const useIncomeExpenseBatches = (
           account_name: v.account?.name ?? null,
           account_is_virtual: v.account?.is_virtual ?? null,
           system_source: v.system_source ?? null,
+          cancellation_kind: v.cancellation_kind ?? null,
+          salary_staff_id: v.salary_staff_id ?? null,
+          handover_transfer_id: v.handover_transfer_id ?? null,
           commission_kind:
             v.commission_kind === "broker" || v.commission_kind === "sale"
               ? v.commission_kind

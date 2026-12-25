@@ -43,8 +43,9 @@ import IncomeExpenseFilterPanel from "@/components/income-expenses/IncomeExpense
 import IncomeExpenseFilterChips from "@/components/income-expenses/IncomeExpenseFilterChips";
 import { laPhieuNoiBo } from "@/lib/voucherSources";
 import { clearHint, pendingHint, statCardsForFilters, type StatCardValue } from "@/lib/incomeExpenseStatCards";
-import { CHON_TRANG_THAI, locTheoTrangThai, suaBoLoc, trangThaiDangLoc } from "@/lib/thuChi/boLoc";
-import { suyTrangThai } from "@/lib/thuChi/hopDong";
+import { CHON_TRANG_THAI, chuKhongKhop, locTheoTrangThai, suaBoLoc, trangThaiDangLoc } from "@/lib/thuChi/boLoc";
+import { trangThaiPhieu } from "@/lib/thuChi/hopDong";
+import { nguoiNhanPhieu } from "@/lib/thuChi/tenNguoi";
 import { VoucherStatusTag } from "@/components/income-expenses/VoucherStatusBadge";
 import { VoucherWarningMark } from "@/components/income-expenses/VoucherWarnings";
 import IncomeExpenseDetailMobile from "@/components/income-expenses/IncomeExpenseDetailMobile";
@@ -191,6 +192,7 @@ export default function IncomeExpenseMobilePage() {
   const activeListQuery = viewMode === "individual" ? listQuery : batchQuery;
   // Không cho mở phiếu hay gửi QR từ bộ lọc cũ trong lúc chờ danh sách mới.
   const waitingForList = activeListQuery.isPlaceholderData || search !== debounced || parsed.pending;
+  const khongKhop = chuKhongKhop(filters, debounced);
   const listVouchers = viewMode === "individual" && !listQuery.isPlaceholderData ? listResult?.data : undefined;
   const vouchers = useMemo(() => listVouchers ?? [], [listVouchers]);
   // Dấu "Đã sửa N lần": câu riêng, không làm chậm câu đọc danh sách.
@@ -377,19 +379,25 @@ export default function IncomeExpenseMobilePage() {
                 <LoadingState label="phiếu" variant="list" />
               ) : vouchers.length === 0 ? (
                 <div className="stub">
-                  <p>
-                    Chưa có phiếu nào. Tạo phiếu mới qua nút (+) hoặc nới bộ lọc.
-                  </p>
+                  {khongKhop ? (
+                    <>
+                      <p style={{ fontWeight: 700, color: "var(--ink-2)" }}>{khongKhop.tieuDe}</p>
+                      <p style={{ marginTop: 4 }}>{khongKhop.moTa}</p>
+                    </>
+                  ) : (
+                    <p>Chưa có phiếu nào. Tạo phiếu mới qua nút (+).</p>
+                  )}
                 </div>
               ) : (
                 <div className="rowlist">
                   {vouchers.map((v) => {
                     const inc = v.type === "INCOME";
-                    const state = suyTrangThai(v);
+                    const nut = actions.nut?.[v.id];
+                    const state = trangThaiPhieu(v, nut);
+                    const nguoiNhan = nguoiNhanPhieu(v);
                     const cancelled = state === "DA_HUY";
                     // Bút toán nội bộ: trung tính, không xanh/đỏ như tiền thật.
                     const internal = laPhieuNoiBo(v);
-                    const nut = actions.nut?.[v.id];
                     const accent = internal
                       ? "#94a3b8"
                       : inc
@@ -410,69 +418,66 @@ export default function IncomeExpenseMobilePage() {
                         }}
                       >
                         <div className="vch-l1">
-                          <span className="lrow-code">{v.code}</span>
-                          <span
-                            className="vch-chip"
-                            style={{
-                              color: inc ? "#047857" : "#b91c1c",
-                              background: inc ? "#d1fae5" : "#fee2e2",
-                            }}
-                          >
-                            {inc ? "Phiếu thu" : "Phiếu chi"}
-                          </span>
-                          <VoucherStatusTag state={state} />
-                          <VoucherWarningMark canhBao={nut?.warnings} />
-                          {internal && state !== "GHI_NHAN" && (
+                          <div className="vch-tags">
+                            <span className="lrow-code">{v.code}</span>
                             <span
-                              className="vch-tag"
-                              style={{ color: "#475569", background: "#e2e8f0" }}
+                              className="vch-chip"
+                              style={{
+                                color: inc ? "#047857" : "#b91c1c",
+                                background: inc ? "#d1fae5" : "#fee2e2",
+                              }}
                             >
-                              Nội bộ
+                              {inc ? "Phiếu thu" : "Phiếu chi"}
                             </span>
-                          )}
-                          {!cancelled && v.verified_at && (
-                            <span
-                              className="vch-tag"
-                              style={{ color: "#047857", background: "#d1fae5" }}
-                            >
-                              Đã đối chiếu
-                            </span>
-                          )}
-                          {/* Đợt 1 sửa phiếu: dấu đã sửa khi chưa chi / đã đổi
-                              hình thức thu — chạm phiếu để xem đổi gì. */}
-                          {(revisionCounts?.[v.id]?.edit ?? 0) > 0 && (
-                            <span
-                              className="vch-tag"
-                              style={{ color: "#92400e", background: "#fef3c7" }}
-                            >
-                              Đã sửa {revisionCounts?.[v.id]?.edit} lần
-                            </span>
-                          )}
-                          {(revisionCounts?.[v.id]?.method ?? 0) > 0 && (
-                            <span
-                              className="vch-tag"
-                              style={{ color: "#5b21b6", background: "#ede9fe" }}
-                            >
-                              Đổi HT thu {revisionCounts?.[v.id]?.method} lần
-                            </span>
-                          )}
-                          <span
-                            className="vch-amt"
-                            style={{ color: accent, marginLeft: "auto" }}
-                          >
+                            <VoucherStatusTag state={state} phieu={v} />
+                            <VoucherWarningMark canhBao={nut?.warnings} />
+                            {internal && state !== "GHI_NHAN" && (
+                              <span
+                                className="vch-tag"
+                                style={{ color: "#475569", background: "#e2e8f0" }}
+                              >
+                                Nội bộ
+                              </span>
+                            )}
+                            {!cancelled && v.verified_at && (
+                              <span
+                                className="vch-tag"
+                                style={{ color: "#047857", background: "#d1fae5" }}
+                              >
+                                Đã đối chiếu
+                              </span>
+                            )}
+                            {/* Đợt 1 sửa phiếu: dấu đã sửa khi chưa chi / đã đổi
+                                hình thức thu — chạm phiếu để xem đổi gì. */}
+                            {(revisionCounts?.[v.id]?.edit ?? 0) > 0 && (
+                              <span
+                                className="vch-tag"
+                                style={{ color: "#92400e", background: "#fef3c7" }}
+                              >
+                                Đã sửa {revisionCounts?.[v.id]?.edit} lần
+                              </span>
+                            )}
+                            {(revisionCounts?.[v.id]?.method ?? 0) > 0 && (
+                              <span
+                                className="vch-tag"
+                                style={{ color: "#5b21b6", background: "#ede9fe" }}
+                              >
+                                Đổi HT thu {revisionCounts?.[v.id]?.method} lần
+                              </span>
+                            )}
+                          </div>
+                          <span className="vch-amt" style={{ color: accent }}>
                             {internal ? "" : inc ? "+" : "−"}
                             {compact(v.total_amount)}
                           </span>
                         </div>
                         <div className="vch-name">
                           <b data-testid="voucher-display-name">{displayNameOf(v)}</b>
-                          {v.payer_name && (
-                            <span className="vch-payer"> · {v.payer_name}</span>
+                          {nguoiNhan && (
+                            <span className="vch-payer"> · {nguoiNhan}</span>
                           )}
                         </div>
-                        <div
-                          style={{ display: "flex", alignItems: "center", gap: 8 }}
-                        >
+                        <div className="vch-l3">
                           <div className="vch-meta">
                             {fmtDate(v.voucher_date)}
                             {v.account_name ? ` · ${v.account_name}` : ""}
@@ -490,7 +495,7 @@ export default function IncomeExpenseMobilePage() {
                                 actions.pay([v]);
                               }}
                             >
-                              <Banknote size={15} />
+                              <Banknote size={18} />
                             </button>
                           )}
                           {/* Đợt 4 (parity desktop): lịch sử phiếu — mốc
@@ -504,7 +509,7 @@ export default function IncomeExpenseMobilePage() {
                               actions.history(v);
                             }}
                           >
-                            <History size={15} />
+                            <History size={18} />
                           </button>
                           {canShareQR && (
                             <button
@@ -515,7 +520,7 @@ export default function IncomeExpenseMobilePage() {
                                 setShareVoucher(v);
                               }}
                             >
-                              <Share2 size={15} />
+                              <Share2 size={18} />
                             </button>
                           )}
                           </div>
@@ -545,6 +550,7 @@ export default function IncomeExpenseMobilePage() {
                 onLoadMore={() =>
                   pagination.setPageSize(pagination.pageSize + 50)
                 }
+                khongKhop={khongKhop}
               />
             )}
         </QueryRegion>

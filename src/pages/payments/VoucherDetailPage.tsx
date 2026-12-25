@@ -19,6 +19,7 @@ import { kqkdStatusLabel } from '@/lib/kqkd';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { IncomeExpenseWithRelations, IncomeExpenseBatchSummary } from '@/hooks/useIncomeExpenses';
 import { suyTrangThai } from '@/lib/thuChi/hopDong';
+import { nguoiNhanPhieu, nguoiTaoPhieu } from '@/lib/thuChi/tenNguoi';
 import { VoucherStatusBadge } from '@/components/income-expenses/VoucherStatusBadge';
 import {
   VoucherNote,
@@ -112,7 +113,7 @@ function VoucherCard({
           value={
             <span className="inline-flex items-center gap-2">
               <span className="font-medium">{v.code}</span>
-              <VoucherStatusBadge state={suyTrangThai(v)} />
+              <VoucherStatusBadge state={suyTrangThai(v)} phieu={v} />
             </span>
           }
         />
@@ -143,7 +144,7 @@ function VoucherCard({
             }
           />
         )}
-        <Row label={isExpense ? 'Người nhận' : 'Người nộp'} value={v.payer_name} />
+        <Row label={isExpense ? 'Người nhận' : 'Người nộp'} value={nguoiNhanPhieu(v)} />
         <Row
           label="Thời gian"
           value={v.voucher_date ? format(new Date(v.voucher_date), 'dd-MM-yyyy') : '—'}
@@ -152,7 +153,7 @@ function VoucherCard({
           label="Ngày tạo"
           value={v.created_at ? format(new Date(v.created_at), 'dd-MM-yyyy HH:mm') : '—'}
         />
-        <Row label="Người tạo" value={v.creator_name} />
+        <Row label="Người tạo" value={nguoiTaoPhieu(v)} />
         <Row label="Hạch toán kết quả kinh doanh" value={kqkdStatusLabel(v)} />
         {(v.notes || coGhiChuHeThong(v)) && (
           <Row
@@ -302,7 +303,7 @@ function BatchCard({
                 {fmtAmount(v.type, v.total_amount)}
               </div>
               <div className="px-3 py-2 flex items-center gap-1.5">
-                <VoucherStatusBadge state={suyTrangThai(v)} />
+                <VoucherStatusBadge state={suyTrangThai(v)} phieu={v} />
                 {isCurrent && <span className="text-[10px] text-violet-600 font-medium">đang xem</span>}
               </div>
             </div>

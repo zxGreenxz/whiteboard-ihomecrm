@@ -51,7 +51,7 @@ export function VoucherReasonDialog({ viec, voucher, onClose, onDone }: VoucherR
 
   const soTien = voucher.account_name ? `sổ «${voucher.account_name}»` : 'sổ quỹ cũ';
   const cacCau = !huy
-    ? [laThu ? `Tiền trừ khỏi ${soTien}, phiếu về Chờ thu.` : `Tiền trả lại ${soTien}, phiếu về Chưa chi.`]
+    ? [laThu ? `Tiền trừ khỏi ${soTien}, phiếu về Chờ thu.` : `Tiền trả lại ${soTien}, phiếu về Chưa chi.`, ...(nut?.undo.effects ?? [])]
     : nut?.cancel.effects.length ? nut.cancel.effects : ['Phiếu chuyển sang Đã huỷ và vẫn còn trong lịch sử.'];
 
   const bam = async () => {

@@ -157,6 +157,22 @@ describe('Hoàn tác', () => {
   });
 });
 
+describe('Hoàn tác có câu dặn của máy chủ', () => {
+  it('kể thêm nguyên văn dưới câu tiền về sổ nào', () => {
+    H.nut = nut({ undo: { effects: ['Lương này đã trừ 100 đ tiền phòng, khớp lại khi chi lại hoặc huỷ phiếu.'] } });
+    moHop(a => a.undo(phieu()));
+    expect(screen.getAllByRole('listitem').map(li => li.textContent)).toEqual([
+      'Tiền trả lại sổ «Tiền mặt Mẫu», phiếu về Chưa chi.',
+      'Lương này đã trừ 100 đ tiền phòng, khớp lại khi chi lại hoặc huỷ phiếu.',
+    ]);
+  });
+  it('hộp Huỷ không lẫn câu của Hoàn tác', () => {
+    H.nut = nut({ undo: { effects: ['Câu của hoàn tác.'] }, cancel: { effects: ['Câu của huỷ.'] } });
+    moHop(a => a.cancel(phieu()));
+    expect(screen.getAllByRole('listitem').map(li => li.textContent)).toEqual(['Câu của huỷ.']);
+  });
+});
+
 describe('Khôi phục phiếu đã huỷ', () => {
   it('phiếu thường: bấm là khôi phục, không hỏi lý do', async () => {
     moHop(a => a.restore(phieu()));

@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import VoucherActionDialogs from '@/components/income-expenses/VoucherActionDialogs';
 import { useIncomeExpenseDetail } from '@/hooks/income-expenses/detailRead';
 import { useVoucherActions } from '@/hooks/income-expenses/useVoucherActions';
-import { chuTrangThai, suyTrangThai, type TrangThaiPhieu } from '@/lib/thuChi/hopDong';
+import { nhanTrangThai, suyTrangThai, type TrangThaiPhieu } from '@/lib/thuChi/hopDong';
 
 export type ViecPhieu = 'CHI' | 'HOAN_TAC' | 'HUY';
 
@@ -54,8 +54,8 @@ export default function HopPhieu({ viec, voucherId, organizationId, onChanged, o
   const conHop = actions.anyOpen;
   useEffect(() => { if (daMo && !conHop) onClose(); }, [daMo, conHop, onClose]);
 
-  const cau = daXong && trangThai
-    ? `Phiếu${phieu?.code ? ` ${phieu.code}` : ''} đang ở trạng thái «${chuTrangThai(trangThai)}», không cần ${VIEC[viec].chu} nữa.`
+  const cau = daXong && phieu
+    ? `Phiếu${phieu.code ? ` ${phieu.code}` : ''} đang ở trạng thái «${nhanTrangThai(phieu)}», không cần ${VIEC[viec].chu} nữa.`
     : detail.isError ? 'Chưa tải được phiếu. Kiểm tra mạng rồi thử lại.'
       : detail.isFetchedAfterMount && !phieu ? 'Không tìm thấy phiếu, hoặc bạn không có quyền xem phiếu này.'
         : null;

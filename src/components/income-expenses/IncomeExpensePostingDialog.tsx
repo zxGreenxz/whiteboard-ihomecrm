@@ -45,6 +45,7 @@ import { createPostingConfirmationImage } from '@/lib/postingConfirmationImage';
 import { buildPostingEvidenceItems, isPdfAttachment, pendingPreviewKey, type PostingEvidenceItem } from '@/lib/postingEvidenceItems';
 import { ledgerAwareVoucherFailure } from '@/lib/profitLedger/voucherFailure';
 import { warmUploadConnection, type UploadPhase } from '@/lib/storage/resilientUpload';
+import { KHONG_GIU_SO_NAO } from '@/lib/thuChi/lapPhieu';
 import { soBatBuoc } from '@/lib/thuChi/nutPhieu';
 import { cn, formatVND } from '@/lib/utils';
 
@@ -620,7 +621,7 @@ function HopChi({ vouchers, onClose, onDone }: HopChiProps) {
                   options={khoa.cashbookId ? [{ value: khoa.cashbookId, label: tenSoKhoa }] : so.map(item => ({ value: item.id, label: item.name }))}
                   placeholder={truyVan.some(item => item.isLoading) ? 'Đang tải sổ quỹ…' : 'Chọn sổ quỹ'}
                   searchPlaceholder="Tìm sổ quỹ..."
-                  emptyText="Bạn chưa giữ sổ quỹ nào"
+                  emptyText={so.length ? 'Không có sổ nào khớp' : laThu ? 'Bạn chưa giữ sổ quỹ nào' : KHONG_GIU_SO_NAO}
                 />
                 {viSaoKhoa && <p className="text-xs text-amber-700">{viSaoKhoa}</p>}
                 {soHong.length > 0 && <DocHong nhan="Tải lại sổ quỹ" thuLai={() => { for (const item of soHong) void item.refetch(); }}>Chưa tải được danh sách sổ quỹ.</DocHong>}

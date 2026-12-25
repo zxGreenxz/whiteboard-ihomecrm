@@ -1,5 +1,5 @@
-// Hỏi máy chủ từng phiếu đang ở trạng thái nào, bấm được nút nào, có cảnh báo gì (`thu_chi_thao_tac_v1`). Danh sách vẫn
-// hiện chữ trạng thái ngay bằng `suyTrangThai(row)`; kết quả ở đây chỉ quyết nút và câu giải thích.
+// Hỏi máy chủ từng phiếu đang ở trạng thái nào, bấm được nút nào, có cảnh báo gì (`thu_chi_thao_tac_v1`). Đang chờ trả lời
+// thì nhãn suy từ dòng phiếu; có trả lời rồi thì nhãn theo đúng trạng thái đi kèm bộ nút (`trangThaiPhieu`).
 
 import { useMemo } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';

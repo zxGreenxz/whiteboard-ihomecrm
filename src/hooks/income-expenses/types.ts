@@ -138,10 +138,14 @@ export interface IncomeExpenseWithRelations {
   voucher_date: string;
   total_amount: number;
   approval_status: "UNAPPROVED" | "APPROVED" | "CANCELLED";
+  /** Huỷ kiểu nào: phiếu đã chi rồi mới huỷ (`CANCELLED_AFTER_POSTING`) thì không khôi phục được. */
+  cancellation_kind?: string | null;
   approved_by: string | null;
   approved_at: string | null;
   notes: string | null;
   payer_name: string | null;
+  /** Tên nhân viên hoặc khách nhận tiền, tra từ hồ sơ khi phiếu máy lập để trống `payer_name`. Chỉ để hiện, không lưu lên phiếu. */
+  payee_name?: string | null;
   account_id: string | null;
   account_name: string | null;
   // B4: sổ ảo? (embed accounts.is_virtual) + nguồn sinh phiếu (system_source).
@@ -151,6 +155,10 @@ export interface IncomeExpenseWithRelations {
    *  hiện ghi chú HĐ tính lúc xem (CommissionVoucherNote). */
   commission_kind: "broker" | "sale" | null;
   shareholder_id: string | null;
+  /** Phiếu lương của nhân viên này. */
+  salary_staff_id?: string | null;
+  /** Phiếu chuyển tiền của phiên bàn giao này. */
+  handover_transfer_id?: string | null;
   contract_id: string | null;
   // Hoá đơn liên quan — phiếu thu sinh từ thanh toán hoá đơn (deep-link 2 chiều).
   invoice_id: string | null;

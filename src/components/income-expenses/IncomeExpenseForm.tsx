@@ -70,7 +70,7 @@ import {
   type RevisableItem,
 } from '@/lib/incomeExpenseRevision';
 import { useReviseIncomeExpense } from '@/hooks/income-expenses/revisions';
-import { chuTrangThai, suyTrangThai } from '@/lib/thuChi/hopDong';
+import { nhanTrangThai } from '@/lib/thuChi/hopDong';
 import { BO_CHON_SO, NHAC_KHONG_GIU_SO, NHAC_SO_KHI_LAP_CHI, soDeChi } from '@/lib/thuChi/lapPhieu';
 import { addCycle, type RepeatCycle } from '@/lib/recurring';
 import {
@@ -1097,7 +1097,7 @@ const IncomeExpenseFormInner = ({
 
           {isRevising && (
             <p className="text-sm text-muted-foreground">
-              Phiếu đang <b>{chuTrangThai(suyTrangThai(voucher ?? {}))}</b>. Sửa xong ấn <b>Lưu</b>, phiếu vẫn ở
+              Phiếu đang <b>{nhanTrangThai(voucher ?? {})}</b>. Sửa xong ấn <b>Lưu</b>, phiếu vẫn ở
               trạng thái đó{voucher?.type === 'EXPENSE' && <>; khi trả tiền thì bấm <b>Chi</b> trên dòng phiếu</>}.
               Mỗi lần sửa đều được lưu lại (ai sửa, lúc nào, trước → sau). Đổi số tiền, hạng mục,
               Thu/Chi, toà, sổ quỹ hoặc KQKD phải ghi lý do.

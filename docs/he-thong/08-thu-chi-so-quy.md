@@ -227,7 +227,7 @@ Chủ chốt 25/12/2026: phiếu chi **không còn bước Duyệt**. Người g
 
 #### 4.2.2 Trạng thái
 
-Chữ trên màn do `suyTrangThai` / `chuTrangThai` ([hopDong.ts](src/lib/thuChi/hopDong.ts)) suy; máy chủ suy cùng luật ở `app_private.thu_chi_trang_thai_v1`.
+Chữ trên màn do `suyTrangThai` / `chuTrangThai` ([hopDong.ts](src/lib/thuChi/hopDong.ts)) suy; máy chủ suy cùng luật ở `app_private.thu_chi_trang_thai_v1`. Màn đã hỏi nút (`thu_chi_thao_tac_v1`) thì nhãn lấy `state` trong câu trả lời đó (`trangThaiPhieu`), nên nhãn và nút đổi cùng lúc.
 
 | Chữ trên màn | Lưu trong database |
 |---|---|
@@ -235,7 +235,7 @@ Chữ trên màn do `suyTrangThai` / `chuTrangThai` ([hopDong.ts](src/lib/thuChi
 | **Đã chi** | phiếu chi `APPROVED` + `POSTED` |
 | **Chờ thu** / **Đã thu** | phiếu thu chưa / đã vào sổ |
 | **Đã huỷ** | `CANCELLED` |
-| **Ghi nhận nội bộ** | `posting_mode = 'NON_CASH'` hoặc phiếu chi ở sổ ảo (cấn trừ, hoa hồng trả qua lương) |
+| **Ghi nhận nội bộ** | `posting_mode = 'NON_CASH'` hoặc phiếu chi ở sổ ảo (cấn trừ). Riêng hoa hồng `NON_CASH` hiện **Trả qua lương** (`nhanTrangThai`) |
 
 #### 4.2.3 Cửa ghi
 
@@ -469,7 +469,7 @@ FE: [useCashHandovers](src/hooks/useCashHandovers.ts) + [HandoverSheet](src/comp
 - `restore_income_expense(p_id)` (SECURITY DEFINER): **CHỈ super admin**. Phiếu CHI bằng tiền về **Chưa chi**, sổ quỹ chưa đổi cho tới khi bấm Chi (25/12/2026, công tắc §4.2.1); phiếu khác từ `CANCELLED` về `APPROVED`; nếu là phiếu THU mirror hoá đơn đã mất payment (huỷ phiếu xoá payment — §5.1 #4) → **tạo lại payment** (chặn trùng) để hoá đơn trở lại đã thu. Phiếu gắn bảng lương, phiên bàn giao hoặc chia lợi nhuận thì **không khôi phục riêng**, lập lại từ trang của nó. Ghi nhật ký `RESTORED`.
 - `log_income_expense_action(p_id, action, note)`: helper ghi nhật ký cho luồng cũ; `thu_chi_huy_v1` và RPC restore tự ghi trong cùng giao dịch.
 - `get_income_expense_history(p_id)`: đọc nhật ký 1 phiếu (SECURITY DEFINER, né RLS).
-- UI: nút "Khôi phục phiếu (Super Admin)" trên phiếu CANCELLED + khối "Nhật ký thao tác" trong [IncomeExpenseDetailDialog](src/components/income-expenses/IncomeExpenseDetailDialog.tsx) (có cả bản mobile `IncomeExpenseDetailMobile`).
+- UI: nút "Khôi phục phiếu (Super Admin)" trên phiếu CANCELLED mà máy chủ còn nhận (không phải `CANCELLED_AFTER_POSTING`, không gắn bảng lương, bàn giao, chia lợi nhuận) + khối "Nhật ký thao tác" trong [IncomeExpenseDetailDialog](src/components/income-expenses/IncomeExpenseDetailDialog.tsx) (có cả bản mobile `IncomeExpenseDetailMobile`).
 
 ### 4.19 Trả lương tự gạch nợ tiền phòng — cấn trừ vào lương (commit 9a06751)
 

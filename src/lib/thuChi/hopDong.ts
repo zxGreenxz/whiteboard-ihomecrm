@@ -47,6 +47,24 @@ export function suyTrangThai(row: DongPhieu): TrangThaiPhieu {
   return laThu ? 'CHO_THU' : 'CHUA_CHI';
 }
 
+/**
+ * Trạng thái để hiện khi màn đã hỏi nút: lấy đúng câu trả lời của máy chủ, nên nhãn và nút đổi cùng lúc (danh sách tải lại
+ * chậm hơn câu hỏi nút vài giây). Chưa có câu trả lời thì suy từ dòng. Riêng sổ ảo chỉ dòng dữ liệu biết.
+ */
+export function trangThaiPhieu(row: DongPhieu, nut: Pick<ThuChiNut, 'state'> | null | undefined): TrangThaiPhieu {
+  if (!nut) return suyTrangThai(row);
+  return nut.state !== 'DA_HUY' && row.type !== 'INCOME' && row.account_is_virtual === true ? 'GHI_NHAN' : nut.state;
+}
+
+/** Chữ trạng thái của một phiếu cụ thể: hoa hồng chọn trả qua lương thì nói đúng vậy, tiền của nó ra theo phiếu lương. */
+export function nhanTrangThai(
+  row: DongPhieu & { system_source?: string | null; commission_kind?: string | null },
+  state: TrangThaiPhieu = suyTrangThai(row),
+): string {
+  const quaLuong = state === 'GHI_NHAN' && row.account_is_virtual !== true && (row.system_source === 'contract.commission' || !!row.commission_kind);
+  return quaLuong ? 'Trả qua lương' : chuTrangThai(state);
+}
+
 // ── Đầu vào của sáu hàm (chưa gồm mã yêu cầu: hook tự gắn) ───────────────────────────────────────────────────────────
 
 /** Lý do hoàn tác và huỷ phải đủ dài để còn đối soát về sau; máy chủ từ chối dưới 8 ký tự. */
@@ -159,7 +177,8 @@ export interface ThuChiNut {
   voucherId: string;
   state: TrangThaiPhieu;
   pay: { allowed: boolean; reason: string | null; lockedCashbookId: string | null; hasImage: boolean };
-  undo: { allowed: boolean; reason: string | null };
+  /** `effects`: câu máy chủ dặn thêm khi hoàn tác, hiện nguyên văn như của Huỷ. Vắng là không có gì để dặn. */
+  undo: { allowed: boolean; reason: string | null; effects?: string[] };
   cancel: { allowed: boolean; reason: string | null; mode: ThuChiCheDoHuy | null; effects: string[] };
   warnings: ThuChiCanhBao[];
 }
@@ -251,7 +270,7 @@ function docNut(row: Record<string, unknown>): ThuChiNut {
     voucherId,
     state,
     pay: { allowed: pay.allowed, reason: chu(pay.reason), lockedCashbookId: chu(pay.lockedCashbookId), hasImage: pay.hasImage === true },
-    undo: { allowed: undo.allowed, reason: chu(undo.reason) },
+    undo: { allowed: undo.allowed, reason: chu(undo.reason), effects: cacCau(undo.effects) },
     cancel: { allowed: cancel.allowed, reason: chu(cancel.reason), mode: cheDoHuy(cancel.mode), effects: cacCau(cancel.effects) },
     warnings: cacCanhBao(row.warnings),
   };

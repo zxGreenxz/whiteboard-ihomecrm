@@ -3,7 +3,7 @@
 // Bộ lọc còn lưu trong trình duyệt và đường dẫn đã gửi đi từ trước vẫn mở đúng nhờ `chuanHoaTrangThai`.
 
 import type { IncomeExpenseFilters } from '@/hooks/income-expenses/types';
-import { chuTrangThai, suyTrangThai, type DongPhieu, type TrangThaiPhieu } from './hopDong';
+import { chuTrangThai, suyTrangThai, trangThaiPhieu, type DongPhieu, type ThuChiNut, type TrangThaiPhieu } from './hopDong';
 
 export const CHON_TRANG_THAI = [
   { value: 'TAT_CA', label: 'Tất cả' },
@@ -64,9 +64,25 @@ export function chuanHoaTrangThai(status: unknown, layer: unknown): Required<Loc
 export const chuanHoaBoLoc = (filters: IncomeExpenseFilters): IncomeExpenseFilters =>
   ({ ...filters, ...chuanHoaTrangThai(filters.approval_status, filters.layer) });
 
+export interface ChuTrong { tieuDe: string; moTa: string }
+
+/** Chữ của danh sách trống khi đang tìm hoặc đang lọc. Trả null khi không lọc gì: lúc đó mới đúng là chưa có phiếu. */
+export function chuKhongKhop(filters: IncomeExpenseFilters, tim: string): ChuTrong | null {
+  const { approval_status: _status, layer: _layer, ...khac } = filters;
+  const trangThai = trangThaiDangLoc(filters);
+  const dangLoc = trangThai !== 'TAT_CA' || Object.values(khac).some(o => (Array.isArray(o) ? o.length > 0 : !!o));
+  if (!tim.trim() && !dangLoc) return null;
+  return {
+    tieuDe: 'Không thấy phiếu khớp',
+    moTa: trangThai === 'DA_HUY' || trangThai === 'NOI_BO'
+      ? 'Thử đổi chữ tìm hoặc bỏ bớt bộ lọc.'
+      : 'Phiếu đã huỷ và phiếu nội bộ nằm ở tab riêng: Đã huỷ, Nội bộ.',
+  };
+}
+
 /** Trạng thái của phiếu tổng theo các phiếu con: còn phiếu chưa chi thì cả phiếu tổng là Chưa chi. */
-export function trangThaiPhieuTong(con: readonly DongPhieu[]): TrangThaiPhieu {
-  const co = new Set(con.map(suyTrangThai));
+export function trangThaiPhieuTong(con: readonly (DongPhieu & { id?: string })[], nut?: Record<string, ThuChiNut>): TrangThaiPhieu {
+  const co = new Set(con.map(row => trangThaiPhieu(row, nut?.[row.id ?? ''])));
   return (['CHUA_CHI', 'CHO_THU', 'DA_CHI', 'DA_THU', 'GHI_NHAN'] as const).find(state => co.has(state)) ?? 'DA_HUY';
 }
 

@@ -42,6 +42,8 @@ export function soDeChi<T extends { id: string; is_virtual?: boolean | null }>(
 export const NHAC_SO_KHI_LAP_CHI = 'Chọn sổ bạn đang giữ. Có ảnh và đúng sổ thì lưu là Đã chi.';
 /** Lời nhắc khi người lập không giữ sổ nào. */
 export const NHAC_KHONG_GIU_SO = 'Bạn chưa giữ sổ quỹ nào. Phiếu lưu ở Chưa chi, người giữ sổ sẽ bấm Chi.';
+/** Ô chọn sổ để chi mà người bấm không giữ sổ nào. */
+export const KHONG_GIU_SO_NAO = 'Bạn chưa giữ sổ quỹ nào nên không chi được. Nhờ chủ công ty giao sổ.';
 /** Dòng bỏ chọn sổ trong ô Sổ quỹ của phiếu chi. */
 export const BO_CHON_SO = { value: '__none__', label: 'Chưa chọn' } as const;
 

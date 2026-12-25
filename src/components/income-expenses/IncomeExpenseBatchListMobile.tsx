@@ -2,7 +2,7 @@ import { Building2, Layers } from "lucide-react";
 import { format } from "date-fns";
 import type { IncomeExpenseBatchSummary } from "@/hooks/useIncomeExpenses";
 import type { VoucherActions } from "@/hooks/income-expenses/useVoucherActions";
-import { trangThaiPhieuTong } from "@/lib/thuChi/boLoc";
+import { trangThaiPhieuTong, type ChuTrong } from "@/lib/thuChi/boLoc";
 import { LoadingState } from "@/components/loading/LoadingState";
 import { VoucherBatchPayButton } from "./VoucherMoneyButtons";
 import { VoucherStatusTag } from "./VoucherStatusBadge";
@@ -14,6 +14,8 @@ interface Props {
   actions: VoucherActions;
   totalCount: number;
   onLoadMore: () => void;
+  /** Đang tìm hoặc đang lọc: danh sách trống thì nói câu này thay cho «chưa có phiếu». */
+  khongKhop?: ChuTrong | null;
 }
 
 const compact = (n: number) => {
@@ -43,6 +45,7 @@ export function IncomeExpenseBatchListMobile({
   actions,
   totalCount,
   onLoadMore,
+  khongKhop,
 }: Props) {
   if (isLoading) {
     return <LoadingState label="phiếu tổng" variant="list" />;
@@ -51,10 +54,10 @@ export function IncomeExpenseBatchListMobile({
     return (
       <div className="stub" style={{ padding: "48px 24px" }}>
         <p style={{ fontWeight: 700, color: "var(--ink-2)" }}>
-          Chưa có phiếu tổng nào
+          {khongKhop?.tieuDe ?? "Chưa có phiếu tổng nào"}
         </p>
         <p style={{ marginTop: 4 }}>
-          Tạo "Phiếu tổng" để gom nhiều phiếu lẻ trong một đợt thanh toán.
+          {khongKhop?.moTa ?? 'Tạo "Phiếu tổng" để gom nhiều phiếu lẻ trong một đợt thanh toán.'}
         </p>
       </div>
     );

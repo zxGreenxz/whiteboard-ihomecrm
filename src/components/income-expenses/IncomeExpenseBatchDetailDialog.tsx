@@ -28,7 +28,7 @@ import { useUpdateBatchAccount } from '@/hooks/useIncomeExpenses';
 import type { VoucherActions } from '@/hooks/income-expenses/useVoucherActions';
 import { useThuChiNut } from '@/hooks/thu-chi/useThuChiNut';
 import { trangThaiPhieuTong } from '@/lib/thuChi/boLoc';
-import { suyTrangThai } from '@/lib/thuChi/hopDong';
+import { trangThaiPhieu } from '@/lib/thuChi/hopDong';
 import { VoucherBatchPayButton } from './VoucherMoneyButtons';
 import { VoucherStatusBadge } from './VoucherStatusBadge';
 import { VoucherWarningMark } from './VoucherWarnings';
@@ -192,7 +192,7 @@ function IncomeExpenseBatchDetailContent({
               value={
                 <div className="flex items-center gap-2">
                   <span className="font-medium">{batch.name}</span>
-                  <VoucherStatusBadge state={trangThaiPhieuTong(batch.vouchers)} />
+                  <VoucherStatusBadge state={trangThaiPhieuTong(batch.vouchers, nut)} />
                 </div>
               }
             />
@@ -374,7 +374,7 @@ function IncomeExpenseBatchDetailContent({
                     {formatVND(v.total_amount)}
                   </div>
                   <div className="px-3 py-2 border-r border-zinc-200">
-                    <VoucherStatusBadge state={suyTrangThai(v)} /> <VoucherWarningMark canhBao={nut?.[v.id]?.warnings} />
+                    <VoucherStatusBadge state={trangThaiPhieu(v, nut?.[v.id])} phieu={v} /> <VoucherWarningMark canhBao={nut?.[v.id]?.warnings} />
                   </div>
                   <div className="px-3 py-2 flex items-center justify-center gap-1">
                     <Button

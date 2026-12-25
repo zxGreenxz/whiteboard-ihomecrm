@@ -26,7 +26,7 @@ import {
 import type { IncomeExpenseBatchSummary } from '@/hooks/useIncomeExpenses';
 import { useIsAdmin } from '@/hooks/useIsAdmin';
 import type { VoucherActions } from '@/hooks/income-expenses/useVoucherActions';
-import { trangThaiPhieuTong } from '@/lib/thuChi/boLoc';
+import { trangThaiPhieuTong, type ChuTrong } from '@/lib/thuChi/boLoc';
 import { VoucherBatchPayButton } from './VoucherMoneyButtons';
 import { VoucherStatusBadge } from './VoucherStatusBadge';
 import {
@@ -48,6 +48,8 @@ interface IncomeExpenseBatchListProps {
   onEdit?: (batchId: string) => void;
   pagination: PaginationState;
   totalCount: number;
+  /** Đang tìm hoặc đang lọc: danh sách trống thì nói câu này thay cho «chưa có phiếu». */
+  khongKhop?: ChuTrong | null;
 }
 
 const formatVND = (amount: number): string =>
@@ -61,6 +63,7 @@ const IncomeExpenseBatchList = ({
   onEdit,
   pagination,
   totalCount,
+  khongKhop,
 }: IncomeExpenseBatchListProps) => {
   const { data: isAdmin = false } = useIsAdmin();
   const {
@@ -93,8 +96,8 @@ const IncomeExpenseBatchList = ({
     return (
       <EmptyState
         icon={Layers}
-        title="Chưa có phiếu tổng nào"
-        description='Ấn "Thêm phiếu" → "Phiếu tổng" để gom nhiều phiếu lẻ trong 1 lần thanh toán.'
+        title={khongKhop?.tieuDe ?? 'Chưa có phiếu tổng nào'}
+        description={khongKhop?.moTa ?? 'Ấn "Thêm phiếu" → "Phiếu tổng" để gom nhiều phiếu lẻ trong 1 lần thanh toán.'}
       />
     );
   }
