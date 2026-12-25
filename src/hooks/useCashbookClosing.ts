@@ -106,6 +106,7 @@ export interface MonthlyClosingStatus {
 
 /** Mọi thứ đọc được đều đổi sau một lần chốt — gom một chỗ để khỏi sót. */
 const CLOSING_KEYS = [
+  ["cashbook-closing-sheet"],
   ["cashbook-reopening"],
   ["cashbook-closings"],
   ["cashbook-closing-blockers"],
@@ -117,8 +118,8 @@ const CLOSING_KEYS = [
   ["income-expenses"],
 ];
 
-function invalidateAll(qc: ReturnType<typeof useQueryClient>) {
-  for (const key of CLOSING_KEYS) qc.invalidateQueries({ queryKey: key });
+export function invalidateCashbookClosing(qc: ReturnType<typeof useQueryClient>) {
+  return Promise.all(CLOSING_KEYS.map((queryKey) => qc.invalidateQueries({ queryKey })));
 }
 
 /** Còn vướng gì trước khi chốt. blocking=false là nhắc nhở, không chặn. */
@@ -296,7 +297,7 @@ export const useProposeCashbookClosing = () => {
       return { outcome: 'not-written', serverDedupesRequestKey: true };
     }),
     onSuccess: (_res, input) => {
-      invalidateAll(qc);
+      invalidateCashbookClosing(qc);
       toast.success('Đã gửi đề nghị chốt sổ ' + (input.cashbookName || '') + '. Đang chờ người nhận xác nhận.');
     },
   });
@@ -334,7 +335,7 @@ export const useConfirmCashbookClosing = () => {
     }, undefined, meta ? { meta } : {});
     },
     onSuccess: (res, input) => {
-      invalidateAll(qc);
+      invalidateCashbookClosing(qc);
       toast.success('Đã chốt sổ ' + (input.cashbookName || '') + ' đến ngày ' + format(new Date(res.closed_through), 'dd/MM/yyyy') + '. Các giao dịch đến ngày này đã khóa.');
     },
   });
@@ -404,7 +405,7 @@ export const useCancelCashbookClosing = () => {
       return value;
     }, async () => ({ outcome: 'not-written', serverDedupesRequestKey: true })),
     onSuccess: (res, input) => {
-      invalidateAll(qc);
+      invalidateCashbookClosing(qc);
       if (!res.changed) toast.info('Đề nghị chốt sổ ' + (input.cashbookName || '') + ' đã thay đổi trước đó. Danh sách đang được cập nhật.');
       else toast.success('Đã hủy đề nghị chốt sổ ' + (input.cashbookName || '') + '.');
     },

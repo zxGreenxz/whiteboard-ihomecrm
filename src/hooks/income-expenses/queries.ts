@@ -268,6 +268,9 @@ const locNguon = <T>(query: T, { source_group: nhom }: IncomeExpenseFilters): T 
 });
 
 const NGUON_NOI_BO = `(${INTERNAL_SOURCES.join(",")})`;
+// Phiếu chênh lệch chốt sổ ngoài mọi tổng như phiếu nội bộ, nhưng phải hiện sẵn trong danh sách: thiếu nó thì người xem lịch
+// sử sổ không hiểu vì sao số dư đổi.
+const NGUON_AN = `(${INTERNAL_SOURCES.filter((k) => k !== "cashbook.closing.diff").join(",")})`;
 /** Phiếu tiền thật còn sống mà tiền chưa vào sổ quỹ: phiếu chi là Chưa chi, phiếu thu là Chờ thu. */
 const chuaVaoSo = (q: CauLoc): CauLoc => q
   .neq("approval_status", "CANCELLED")
@@ -286,7 +289,7 @@ const locTrangThai = <T>(query: T, { approval_status: status, layer }: IncomeExp
   if (layer === "CASH") {
     return q
       .or("posting_status.is.null,posting_status.neq.NOT_APPLICABLE")
-      .or(`system_source.is.null,system_source.not.in.${NGUON_NOI_BO}`);
+      .or(`system_source.is.null,system_source.not.in.${NGUON_AN}`);
   }
   return q;
 });
