@@ -1,3 +1,4 @@
+import type { TransferDraft } from '@/lib/bank-reconcile/transfer';
 import { useEffect, useRef, useState } from 'react';
 import { quickCollectFailureMessage } from '@/lib/quickCollectFeedback';
 import { voucherOutcomeUnknown } from '@/lib/voucherFeedback';
@@ -24,6 +25,8 @@ import { fetchCollectionVoucherId, fetchRecentInvoiceCollections } from '@/hooks
 import { useUpdateInvoiceNote } from '@/hooks/useUpdateInvoiceNote';
 import { useInvoice } from '@/hooks/useInvoices';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { reconcileAfterPayment } from '@/lib/bank-reconcile/collection';
+import { useReconcile } from '@/lib/bank-reconcile/context';
 import { canUse } from '@/lib/permissionPages';
 import { getInvoiceEditMode } from '@/lib/invoiceUtils';
 import { duplicateCollectionQuestion, findRecentDuplicateCollection } from '@/lib/duplicateCollection';
@@ -51,6 +54,7 @@ import type { CollectorEntry } from '@/hooks/useInvoiceCollectors';
 import type { InvoiceWithRelations } from '@/types/invoice';
 
 interface Props {
+  initial?: TransferDraft;
   invoice: InvoiceWithRelations | null;
   show: boolean;
   /** keypad = mở từ nút "Thu 1P" (sheet gọn); view = tap ô (sheet đầy đủ). */
@@ -67,6 +71,7 @@ interface Props {
 }
 
 export function CollectDrawer({
+  initial,
   invoice,
   show,
   mode,
@@ -96,6 +101,7 @@ export function CollectDrawer({
   const [checkingDup, setCheckingDup] = useState(false);
   const updateNote = useUpdateInvoiceNote();
   const { data: permissions } = useMyPermissions();
+  const reconcile = useReconcile();
   const canEditInvoice = canUse(permissions, 'invoices', 'edit');
   const [editNoteOpen, setEditNoteOpen] = useState(false);
   const { data: fullInvoice, isLoading: loadingInvoice, isError: invoiceError } = useInvoice(editNoteOpen ? invoice?.id : undefined);
@@ -189,6 +195,7 @@ export function CollectDrawer({
     }
     if (!result.ok.includes(invoice.id)) {reportFailure(new TypeError('Unconfirmed invoice collection'));return false;}
     toast.success(`Đã ghi nhận khoản thu cho hóa đơn ${invoice.invoice_number || fullCode}.`);
+    reconcileAfterPayment(() => reconcile?.afterSave(invoice.organization_id, result.transfers));
     return true;
   };
   /**
@@ -483,6 +490,8 @@ export function CollectDrawer({
               </div>
               {loadingItems || itemsError ? itemsStatus : receivingStatus ?? <CollectPayForm
                 key={invoice.id}
+                initial={initial}
+                probe={show && !blocked ? { org: invoice.organization_id, invoiceId: invoice.id, paid: invoice.paid_amount ?? 0 } : undefined}
                 remaining={remaining}
                 books={receiving.books}
                 missingBookMessage={(m) => receivingBlockFor(m) ?? ''}

@@ -329,6 +329,24 @@
       "tu": "20261224204938_mot_duong_thu_chi.sql",
       "thongDiep": "Thiếu hàm app_private.thu_chi_xet_chi_v1(income_expenses,jsonb)",
       "why": "File thêm trần trả lương vào hàm xét Chi do 20261224204938 tạo. Trên bản dựng lại, 20261224204938 dừng đúng kỳ vọng (xem entry của nó) nên giao dịch đó cuộn lại và file này dừng theo, chưa đổi gì. Đo từ Restore Drill run 51783695270 (PR #739). Production đã áp 20261224204938 ngày 25/12/2026."
+    },
+    "20261226132500_doi_soat_chuyen_khoan_bo_do.sql": {
+      "kyVong": "cascade",
+      "tu": "20261225074512_doc_phieu_thu_chi.sql",
+      "thongDiep": "relation \"public.phieu_thu_chi_v1\" does not exist",
+      "why": "Hàm public.bank_rec_vouchers_v1 đọc view phieu_thu_chi_v1 do 20261225074512 tạo; file đó dừng theo 20261224204938 nên bản dựng lại không có view. File chạy trong một giao dịch như forward lane nên cuộn lại, chưa đổi gì. Đo từ Restore Drill run 51844475880 (PR #754) và diễn tập trên PostgreSQL 17 sạch ngày 26/12/2026. Production có view này và đã áp file sạch cùng ngày."
+    },
+    "20261226132501_doi_soat_chuyen_khoan_nhan_tin.sql": {
+      "kyVong": "cascade",
+      "tu": "20261226132500_doi_soat_chuyen_khoan_bo_do.sql",
+      "thongDiep": "relation \"app_private.bank_transaction_events\" does not exist",
+      "why": "File thêm cột vào bảng do 20261226132500 tạo; file đó dừng và cuộn lại trên bản dựng lại (xem entry của nó). Đo bằng diễn tập trên PostgreSQL 17 sạch ngày 26/12/2026 (PR #754). Production đã áp cả ba file đối soát ngày 26/12/2026."
+    },
+    "20261226132502_doi_soat_chuyen_khoan_ai.sql": {
+      "kyVong": "cascade",
+      "tu": "20261226132500_doi_soat_chuyen_khoan_bo_do.sql",
+      "thongDiep": "relation \"app_private.bank_settings\" does not exist",
+      "why": "File thêm cột vào bảng do 20261226132500 tạo; file đó dừng và cuộn lại trên bản dựng lại (xem entry của nó). Đo bằng diễn tập trên PostgreSQL 17 sạch ngày 26/12/2026 (PR #754). Production đã áp cả ba file đối soát ngày 26/12/2026."
     }
   }
 }

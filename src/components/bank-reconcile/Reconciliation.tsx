@@ -1,0 +1,185 @@
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
+import { ArrowRight, ChevronLeft, ChevronRight, RefreshCw, Settings2 } from 'lucide-react';
+import { useAccounts } from '@/hooks/useAccounts';
+import { useBuildings } from '@/hooks/useBuildings';
+import { Button } from '@/components/ui/button';
+import { ledger, type Cursor, type Incoming, type VoucherFilter } from '@/lib/bank-reconcile/ledger';
+import { BankError, type Match } from '@/lib/bank-reconcile/service';
+import { methodText, dateText, errorMessage, messages, moneyText, vnDay, vnTime } from '@/lib/bank-reconcile/messages';
+import { ledgerKey, ledgerOptions, type LedgerAccess } from '@/lib/bank-reconcile/useLedger';
+import { useDenied } from '@/lib/bank-reconcile/queries';
+import { prepareCollection } from '@/lib/bank-reconcile/transfer';
+import { BankBadge } from './LedgerSlot';
+import { CompanySwitches } from './CompanySwitches';
+
+const check = ['review', 'review_held', 'used'] as const;
+const todo = [...check, 'suggested'] as const;
+const groups: { label: string; states: Match['state'][] }[] = [
+  { label: 'Cần làm', states: [...todo] },
+  { label: messages.check, states: [...check] },
+  { label: messages.suggested, states: ['suggested'] },
+  { label: messages.unseen, states: ['not_seen'] },
+  { label: messages.unknown, states: ['unavailable'] },
+  { label: messages.linked, states: ['linked'] },
+  { label: 'Tất cả', states: [...todo, 'not_seen', 'unavailable', 'linked'] },
+];
+const field = 'mt-1 block h-11 w-full min-w-0 rounded-md border bg-background px-2 text-sm font-normal';
+function defaultFilters() {
+  const now = Date.now();
+  return { from: vnDay(new Date(now - 29 * 86400000).toISOString()), to: vnDay(new Date(now).toISOString()),
+    accountId: '', building: '', amount: '', image: '' };
+}
+
+type Props = { access: LedgerAccess; open: (id: string) => void };
+export default function Reconciliation({ access, open }: Props) {
+  const [incoming, setIncoming] = useState(false);
+  const [settings, setSettings] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [selected, setSelected] = useState(0);
+  const [draft, setDraft] = useState(defaultFilters);
+  const [filters, setFilters] = useState(defaultFilters);
+  const [pages, setPages] = useState<(Cursor | null)[]>([null]);
+  const accounts = useAccounts({ history: true });
+  const buildings = useBuildings({ includeVirtual: true });
+  const books = (accounts.data ?? []).filter(b => b.organization_id === access.org && !b.is_virtual);
+  const homes = (buildings.data ?? []).filter(b => b.organization_id === access.org);
+  const book = (id: string) => books.find(b => b.id === id)?.name || 'Sổ nhận';
+  const home = (id: string) => homes.find(b => b.id === id)?.name || 'Nhà';
+  const cursor = pages[pages.length - 1];
+  const { from, to, accountId, amount, building, image } = filters;
+  const common = { from, to, ...(amount ? { amount } : {}) };
+  const f: VoucherFilter = { ...common, states: groups[selected].states,
+    ...(accountId ? { accountId } : {}), ...(building ? { buildingIds: [building] } : {}),
+    ...(image ? { hasImage: image === 'yes' } : {}) };
+  const needBook = incoming && !accountId;
+  const vouchers = useQuery({
+    ...ledgerOptions, enabled: !incoming, queryKey: [...ledgerKey(access), 'vouchers', f, cursor],
+    queryFn: ({ signal }) => ledger.vouchers(access.org, f, cursor, signal),
+  });
+  const credits = useQuery({
+    ...ledgerOptions, enabled: incoming && !!accountId,
+    queryKey: [...ledgerKey(access), 'incoming', common, accountId, cursor],
+    queryFn: ({ signal }) => ledger.incoming(access.org, { ...common, accountId }, cursor, signal),
+  });
+  const query = incoming ? credits : vouchers;
+  const { error } = query;
+  useDenied(access, error);
+  const data = query.isError ? undefined : query.data;
+  const first = data?.coverage.firstDay;
+  const span = (Date.parse(draft.to) - Date.parse(draft.from)) / 86400000;
+  const valid = span >= 0 && span < 90 && (!draft.amount || /^[1-9]\d{0,17}$/.test(draft.amount));
+  const select = (key: keyof typeof draft) => ({
+    value: draft[key], onChange: (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
+      setDraft({ ...draft, [key]: e.target.value }),
+  });
+  return <section className="space-y-4 rounded-xl border bg-background p-3 text-sm text-foreground sm:p-5">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h2 className="sr-only text-lg font-semibold md:not-sr-only">Đối soát chuyển khoản</h2>
+      <Button variant="outline" aria-expanded={editing || needBook} className="min-h-11 md:hidden"
+        onClick={() => setEditing(!editing)}>Bộ lọc</Button>
+      <div className="flex gap-1">
+        <Button variant="ghost" className="min-h-11" disabled={needBook || query.isFetching}
+          onClick={() => void query.refetch()}><RefreshCw className="mr-2 h-4 w-4" />Tải lại</Button>
+        {access.owner && <Button variant="outline" className="min-h-11" aria-expanded={settings}
+          onClick={() => setSettings(!settings)}><Settings2 className="mr-2 h-4 w-4" />Cài đặt</Button>}
+      </div>
+    </div>
+    {access.owner && settings && <div className="space-y-2 rounded-lg bg-muted p-3">
+      <p>Chủ công ty và người được cấp quyền “Xác nhận đối soát chuyển khoản” có thể xác nhận ghép khi công tắc này bật.</p>
+      <CompanySwitches scope={access} />
+    </div>}
+    <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
+      {['Phiếu thu chuyển khoản', 'Tiền vào chưa có phiếu'].map((title, i) => <button key={title}
+        className="min-h-11 rounded-md px-2 py-1 font-medium aria-pressed:bg-background aria-pressed:shadow-sm"
+        aria-pressed={incoming === !!i} onClick={() => {
+          setIncoming(!!i); setPages([null]); setDraft(filters);
+        }}>{title}</button>)}
+    </div>
+    <form className={(editing || needBook ? 'grid' : 'hidden') + ' grid-cols-2 items-end gap-3 text-xs font-medium md:grid md:grid-cols-4 xl:grid-cols-7'}
+      onSubmit={event => { event.preventDefault(); if (valid) { setFilters(draft); setEditing(false); setPages([null]); } }}>
+      <label className="min-w-0">Từ ngày<input className={field} type="date" required {...select('from')} /></label>
+      <label className="min-w-0">Đến ngày<input className={field} type="date" required {...select('to')} /></label>
+      {!incoming && <label>Nhà<select className={field} {...select('building')}><option value="">Tất cả nhà</option>
+        {homes.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>}
+      <label>Sổ nhận<select aria-label="Sổ nhận" className={field} required={incoming} {...select('accountId')}>
+        <option value="">{incoming ? 'Chọn sổ' : 'Tất cả sổ'}</option>
+        {books.map(b => <option key={b.id} value={b.id}>{b.name}</option>)}</select></label>
+      <label>Số tiền (đ)<input className={field} placeholder="Tất cả" inputMode="numeric" maxLength={18} {...select('amount')} /></label>
+      {!incoming && <label>Ảnh bill<select className={field} {...select('image')}><option value="">Tất cả</option>
+        <option value="yes">Có ảnh</option><option value="no">Chưa có ảnh</option></select></label>}
+      <Button className="min-h-11" type="submit" disabled={!valid}>Áp dụng</Button>
+    </form>
+    {!valid && <p role="alert">Chọn từ 1 đến 90 ngày và nhập số tiền nguyên dương hoặc để trống.</p>}
+    {(accounts.isError || buildings.isError) && <p role="alert">Chưa đọc đủ danh sách nhà hoặc sổ.
+      <Button variant="link" onClick={() => { void accounts.refetch(); void buildings.refetch(); }}>Thử lại</Button></p>}
+    {!incoming && <div className="flex flex-wrap gap-1.5">
+      {groups.map(({ label, states }, index) => <button key={label} aria-pressed={selected === index}
+        className="min-h-11 rounded-full border px-3 text-xs font-medium aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground"
+        onClick={() => { setSelected(index); setPages([null]); }}>
+        {label} <span className="ml-1 tabular-nums">{data && !error ? states.reduce((n, s) => n + (data.byState[s] ?? 0), 0) : '…'}</span>
+      </button>)}
+    </div>}
+    <div className="space-y-1 rounded-lg bg-muted px-3 py-2 text-xs leading-5">
+      <p className="font-medium">Kỳ đang xem {dateText(from)} – {dateText(to)} · {accountId ? book(accountId) : 'Tất cả sổ'}</p>
+      <p>{!incoming && building && home(building) + ' · '}{amount && moneyText(amount) + ' · '}
+        {!incoming && image && (image === 'yes' ? 'Có ảnh bill' : 'Chưa có ảnh')}</p>
+      <p>{first && 'Sổ này bắt đầu từ ' + dateText(first) + '. '}
+        {accountId && data && !data.coverage.covered && 'Nguồn chưa phủ đủ kỳ đã chọn. '}
+        Thiếu tin không có nghĩa là khách chưa chuyển.</p>
+    </div>
+    {needBook ? <p className="py-5 text-center">Chọn sổ nhận rồi bấm Áp dụng để xem tiền vào.</p>
+      : error ? <p className="py-5 text-center" role="alert">{incoming && error instanceof BankError && error.code === '42501'
+        ? 'Chỉ xem được theo từng phiếu' : errorMessage(error)}</p>
+      : !data || query.isFetching ? <p role="status" className="py-5 text-center">Đang đọc đối soát…</p>
+      : <><div className="divide-y">
+        {!data.rows.length && <p className="py-5 text-center">{incoming
+          ? 'Không có khoản tiền vào chưa có phiếu trong dữ liệu đã nhận.' : 'Không có phiếu phù hợp bộ lọc.'}</p>}
+        {incoming ? credits.data?.rows.map(item => <Credit key={item.txId} item={item} access={access}
+          accountId={accountId} book={book(accountId)} home={home} />)
+          : vouchers.data?.rows.map(v => <button key={v.voucherId} onClick={() => open(v.voucherId)}
+            className="flex w-full flex-wrap items-center justify-between gap-3 py-3 text-left hover:bg-muted/60">
+            <span className="min-w-0 flex-1 space-y-1">
+              <strong className="block break-words">{v.code || 'Phiếu thu'} · {home(v.buildingId)}</strong>
+              <span className="block text-xs text-muted-foreground">{dateText(v.day)} · {book(v.accountId)} · {methodText(v.method)}
+                {v.hasImage ? ' · Có ảnh bill' : ' · Chưa có ảnh'}</span>
+            </span>
+            <span className="space-y-1 text-right"><strong className="block tabular-nums">{moneyText(v.amount)}</strong>
+              <BankBadge state={v.state} /></span><ChevronRight className="h-4 w-4" />
+          </button>)}
+      </div>
+      {!!data.total && <div className="flex items-center justify-between gap-2 border-t pt-3">
+        <Button variant="outline" disabled={!cursor} onClick={() => setPages(pages.slice(0, -1))}><ChevronLeft size={16} />Trước</Button>
+        <span>Trang {pages.length} · {data.total} {incoming ? 'khoản' : 'phiếu'}</span>
+        <Button variant="outline" disabled={!data.next} onClick={() => setPages([...pages, data.next])}>Sau<ChevronRight size={16} /></Button>
+      </div>}</>}
+  </section>;
+}
+
+function Credit({ item, access, accountId, book, home }: {
+  item: Incoming; access: LedgerAccess; accountId: string; book: string; home: (id: string) => string;
+}) {
+  const navigate = useNavigate();
+  const day = vnDay(item.at);
+  return <article className="space-y-2 py-4">
+    <div className="flex flex-wrap justify-between gap-1">
+      <strong className="text-base text-emerald-800 dark:text-emerald-300">+{moneyText(item.amount)}</strong>
+      <span>{item.basis === 'occurred' && 'Nhận tin lúc '}{vnTime(item.at)} · {dateText(day)} · {book}</span>
+    </div>
+    <p>{item.payerName || messages['bank:payer']}</p>
+    {!item.roomHints.length && <p>{messages.room_unknown} {item.match.reasons.map(code => messages[code]).join(' ')}</p>}
+    {item.roomHints.map((hint, i) => <div key={i} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted p-3">
+      <div className="min-w-0 flex-auto break-words">
+        <strong>{home(hint.buildingId)} · Phòng {hint.roomName}{hint.customerName && ' · Khách ' + hint.customerName}</strong>
+        {hint.billingMonth && <p>Kỳ {hint.billingMonth.slice(0, 7).split('-').reverse().join('/')}</p>}
+        <p className="mt-1 text-xs leading-5">{hint.reason === 'crm:confirmed_payer'
+          ? (item.payerName || 'Người này') + ' đã chuyển cho phòng này ' + hint.count + ' lần trước.'
+          : messages[hint.reason]}</p>
+      </div>
+      {hint.canOpen && hint.invoiceId && <Button className="min-h-11" variant="outline"
+        onClick={() => navigate('/thu-tien', { state: { transfer: prepareCollection(access, accountId, item.txId, day, hint) } })}>
+        Mở Thu tiền <ArrowRight className="ml-2 h-4 w-4" /></Button>}
+    </div>)}
+  </article>;
+}

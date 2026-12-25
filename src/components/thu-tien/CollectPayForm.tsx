@@ -1,3 +1,4 @@
+import type { TransferDraft } from '@/lib/bank-reconcile/transfer';
 // =============================================
 // CollectPayForm — form thu tiền trong drawer chi tiết phòng.
 // Tách nhiều dòng phương thức (TM/TK/TT, mỗi dòng vào đúng sổ riêng) +
@@ -23,6 +24,7 @@ import { validateReceiptFile } from '@/lib/receiptUpload';
 import { fmtFull, fmtShort, todayISO } from '@/lib/collect';
 import { deriveOverpayPolicy, planCollect, type CollectMethod } from '@/lib/collectPlan';
 import { ChangeAmountInput } from './ChangeAmountInput';
+import { TransferStatus } from '@/components/bank-reconcile/TransferStatus';
 
 const formatVN = (n: number) => (n > 0 ? n.toLocaleString('vi-VN') : '');
 const parseVN = (s: string): number => {
@@ -65,6 +67,8 @@ export interface PayFormState {
 }
 
 interface Props {
+  initial?: TransferDraft;
+  probe?: { org?: string | null; invoiceId: string; paid: number };
   remaining: number;
   /** Sổ được nhận theo từng hình thức (máy chủ quyết); TM = [sổ tiền mặt riêng]. */
   books: Record<CollectMethod, PayFormBook[]>;
@@ -87,6 +91,8 @@ const ALL: CollectMethod[] = ['TM', 'TK', 'TT'];
 const MAC_DINH_THIEU_SO = (method: CollectMethod) => missingReceivingBookMessage(method);
 
 export function CollectPayForm({
+  initial,
+  probe,
   remaining,
   books,
   missingBookMessage = MAC_DINH_THIEU_SO,
@@ -107,14 +113,15 @@ export function CollectPayForm({
   // Sổ mặc định (đầu danh sách) của một hình thức — '' nếu chưa có sổ nào.
   const defaultBookOf = (method: CollectMethod) => books[method][0]?.id ?? '';
 
-  // Dòng đầu luôn là TIỀN MẶT: thiếu sổ tiền mặt riêng thì báo để cài, chứ không
+  // Khi tự mở form, dòng đầu là TIỀN MẶT: thiếu sổ tiền mặt riêng thì báo để cài, chứ không
   // tự nhảy sang TK (tiền mặt bị ghi thành chuyển khoản là sai sổ).
   const [lines, setLines] = useState<PayLine[]>(() => [
+    initial ? { method: initial.method, amount: initial.amount, accountId: initial.accountId } :
     { method: 'TM', amount: remaining, accountId: defaultBookOf('TM') || undefined },
   ]);
   const [keepAsCredit, setKeepAsCredit] = useState(false);
   const [customChange, setCustomChange] = useState<number | null>(null);
-  const [paymentDate, setPaymentDate] = useState(todayISO());
+  const [paymentDate, setPaymentDate] = useState(initial?.day ?? todayISO());
   const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [receiptPreview, setReceiptPreview] = useState('');
   const [dragOver, setDragOver] = useState(false);
@@ -134,7 +141,7 @@ export function CollectPayForm({
       const next = prev.map((l) => {
         const list = books[l.method];
         if (l.accountId && list.some((b) => b.id === l.accountId)) return l;
-        const fallback = list[0]?.id;
+        const fallback = initial && l.method === initial.method ? undefined : list[0]?.id;
         if (l.accountId === fallback) return l;
         changed = true;
         return { ...l, accountId: fallback };
@@ -319,6 +326,9 @@ export function CollectPayForm({
                   </button>
                 )}
               </div>
+              {probe && !lineBlocks[idx] && <TransferStatus {...probe} {...line} day={paymentDate} image={receiptPreview}
+                lineKey={String(idx)} competing={lines.some((other, i) => i !== idx && other.method !== 'TM'
+                  && other.accountId === line.accountId && other.amount === line.amount)} />}
               {issue(`lines.${idx}.method`)}
               {issue(`lines.${idx}.amount`)}
               {lineBlocks[idx] && !issueFor(`lines.${idx}.method`) && <p className="pf-hint err" role="alert">{lineBlocks[idx]}</p>}

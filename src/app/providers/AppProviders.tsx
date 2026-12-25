@@ -8,6 +8,7 @@ import { RealtimeDataSync } from "@/hooks/useRealtimeDataSync";
 import { NotificationsRealtime } from "@/hooks/useNotifications";
 import { TamTruKetQuaSync } from "@/hooks/useTamTruKetQuaSync";
 import { OrganizationProvider } from "@/contexts/OrganizationContext";
+import { ReconcileProvider } from "@/components/bank-reconcile/ReconcileProvider";
 import { AuthCacheSync } from "./AuthCacheSync";
 import { QueryProvider } from "./QueryProvider";
 
@@ -72,7 +73,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
               dùng useQuery, và trong ErrorBoundary vì RPC hỏng thì chỉ mất phần
               hiển thị tổ chức chứ không được hạ cả cây. Đặt sau các listener để
               chúng không phải chờ một lần gọi mạng nữa mới đăng ký được. */}
-          <OrganizationProvider>{children}</OrganizationProvider>
+          <OrganizationProvider><ReconcileProvider>{children}</ReconcileProvider></OrganizationProvider>
         </ErrorBoundary>
       </TooltipProvider>
     </QueryProvider>

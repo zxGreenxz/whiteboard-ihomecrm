@@ -1,0 +1,268 @@
+// @vitest-environment jsdom
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { ReactElement } from 'react';
+import { MemoryRouter } from 'react-router-dom';
+import type { IncomeExpenseWithRelations } from '@/hooks/income-expenses/types';
+import { ReconcileContext } from '@/lib/bank-reconcile/context';
+import { bank, BankError, type DetailLine, type Match } from '@/lib/bank-reconcile/service';
+import { ledger, type VoucherRow } from '@/lib/bank-reconcile/ledger';
+import { messages } from '@/lib/bank-reconcile/messages';
+import { useLedgerAccess, useVoucherLabels } from '@/lib/bank-reconcile/useLedger';
+import { BankBadge, LedgerDetail } from '../LedgerSlot';
+import Reconciliation from '../Reconciliation';
+import Comparison from '../Comparison';
+
+vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
+vi.mock('@/components/ui/storage-image', () => ({ StorageImage: () => null }));
+vi.mock('@/hooks/useAccounts', () => ({ useAccounts: () => ({ data: [{ id: 'a', name: 'Sổ mẫu', organization_id: 'o' }] }) }));
+vi.mock('@/hooks/useBuildings', () => ({ useBuildings: () => ({ data: [{ id: 'b', name: 'Nhà mẫu', organization_id: 'o' }] }) }));
+const scope = { org: 'o', actor: 'actor', permissions: 1, afterSave: vi.fn(), owner: false, confirm: true, aiEnabled: false };
+const v = { id: 'v', organization_id: 'o', type: 'INCOME', invoice_id: 'inv', account_id: 'a', building_id: 'b',
+  voucher_date: '2026-12-24', total_amount: 100, approval_status: 'APPROVED', posting_status: 'POSTED' } as IncomeExpenseWithRelations;
+const props = { voucher: v, attachments: [], viewImage: vi.fn(), open: vi.fn() };
+const row: VoucherRow = { voucherId: 'v', code: 'PT-MAU', day: v.voucher_date, hasImage: false,
+  method: 'TK', amount: '100', state: 'suggested', mapped: true, buildingId: 'b', accountId: 'a' };
+const page = { rows: [row], total: 1, next: null, byState: { suggested: 1 }, coverage: { covered: true } };
+const candidate = { version: 'a'.repeat(64), txId: 't', selectable: true, at: '2026-12-24T02:20:00Z', delta: '0', amount: '100' };
+function detail(state: Match['state'] = 'suggested', extra: Partial<DetailLine> = {}) {
+  const match: Match = { state, method: 'TK', candidates: [candidate], reasons: [], missing: [], conflicts: [],
+    coverage: null, link: null };
+  return { lines: [{ voucherId: 'v', canConfirm: true, canForget: false, canUnlink: false, proofIds: [], match, ...extra }] };
+}
+function mount(node: ReactElement, confirm = true, view = true) {
+  const client = new QueryClient();
+  const value = { ...scope, rights: { bank_reconcile: { view, confirm } } };
+  const tree = (child: ReactElement) => <QueryClientProvider client={client}>
+    <MemoryRouter><ReconcileContext.Provider value={value}>{child}</ReconcileContext.Provider></MemoryRouter>
+  </QueryClientProvider>;
+  const app = render(tree(node));
+  return (child: ReactElement) => app.rerender(tree(child));
+}
+function List({ id = 'v' }: { id?: string }) {
+  const access = useLedgerAccess();
+  const labels = useVoucherLabels(access, [{ ...v, id }]);
+  return <button>{id}<BankBadge state={labels.get(id)} /></button>;
+}
+beforeEach(() => {
+  vi.spyOn(bank, 'flags').mockResolvedValue({ enabled: true });
+  vi.spyOn(ledger, 'vouchers').mockResolvedValue(page);
+  vi.spyOn(bank, 'detail').mockResolvedValue(detail());
+  vi.spyOn(bank, 'confirm').mockResolvedValue({ state: 'linked', linkId: 'l', rev: 1, replayed: false });
+});
+afterEach(() => { cleanup(); vi.restoreAllMocks(); vi.clearAllMocks(); });
+
+it.each([false, true])('thiếu V hoặc tắt thì không đọc danh sách và chi tiết (%s)', async view => {
+  vi.mocked(bank.flags).mockResolvedValue({ enabled: false });
+  mount(<><List /><Comparison {...props} /></>, true, view);
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+  expect(bank.flags).toHaveBeenCalledTimes(view ? 1 : 0);
+  expect(ledger.vouchers).not.toHaveBeenCalled();
+  expect(bank.detail).not.toHaveBeenCalled();
+});
+it('lỗi nhãn vẫn đọc được phiếu', async () => {
+  vi.mocked(ledger.vouchers).mockRejectedValue(new Error());
+  mount(<List />);
+  await waitFor(() => expect(ledger.vouchers).toHaveBeenCalledOnce());
+  expect(screen.getByRole('button').textContent).toBe('v');
+});
+it('đổi trang hủy nhãn cũ và bỏ phản hồi đến trễ', async () => {
+  let finish!: (p: typeof page) => void;
+  vi.mocked(ledger.vouchers).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }))
+    .mockResolvedValueOnce({ ...page, rows: [{ ...row, voucherId: 'w', state: 'linked' }] });
+  const change = mount(<List />);
+  await waitFor(() => expect(ledger.vouchers).toHaveBeenCalledOnce());
+  const signal = vi.mocked(ledger.vouchers).mock.calls[0][3];
+  change(<List id="w" />);
+  expect(signal.aborted, 'old labels').toBe(true);
+  await screen.findByText('Đã ghép');
+  await act(async () => finish(page));
+  expect(screen.queryByText('Gợi ý khớp')).toBeNull();
+  expect(screen.getByRole('button').textContent).toBe('wĐã ghép');
+});
+it.each([{ method: 'TM' }, { mapped: false }])('không gắn nhãn tiền mặt và sổ chưa gắn', async override => {
+  vi.mocked(ledger.vouchers).mockResolvedValue({ ...page, rows: [{ ...row, ...override }] });
+  mount(<List />);
+  await waitFor(() => expect(ledger.vouchers).toHaveBeenCalledOnce());
+  expect(screen.queryByText('Gợi ý khớp')).toBeNull();
+});
+it('thiếu G không có nút ghép kể cả khi RPC trả canConfirm', async () => {
+  mount(<Comparison {...props} />, false);
+  await screen.findByText('Gợi ý khớp');
+  expect(screen.queryByText('Ghép với khoản này'), 'missing G').toBeNull();
+});
+it('tắt xác nhận ẩn nút ghép', async () => {
+  vi.mocked(bank.detail).mockResolvedValue(detail('suggested', { canConfirm: false }));
+  mount(<Comparison {...props} />);
+  await screen.findByText('Gợi ý khớp');
+  expect(screen.queryByText('Ghép với khoản này')).toBeNull();
+});
+it('PT409 đọc lại, không tự gửi lần hai', async () => {
+  vi.mocked(bank.confirm).mockRejectedValue(new BankError('PT409'));
+  vi.mocked(bank.detail).mockResolvedValueOnce(detail()).mockRejectedValue(new BankError('42501'));
+  mount(<Comparison {...props} />);
+  fireEvent.click(await screen.findByText('Ghép với khoản này'));
+  fireEvent.click(screen.getByText('Xác nhận'));
+  await screen.findByText(messages.PT409);
+  await screen.findByText(/Phiếu không còn hiệu lực/);
+  expect(bank.detail).toHaveBeenCalledTimes(2);
+  expect(bank.confirm).toHaveBeenCalledOnce();
+});
+it('bấm đôi, mất mạng, thử lại giữ nguyên q, lý do và phiên bản cửa sổ đã xem', async () => {
+  vi.mocked(bank.detail).mockResolvedValue(detail('review'));
+  vi.mocked(bank.confirm).mockRejectedValueOnce(new TypeError());
+  mount(<Comparison {...props} />);
+  fireEvent.change(await screen.findByLabelText('Khoảng ngày'), { target: { value: '3' } });
+  fireEvent.change(await screen.findByLabelText('Lệch tối đa'), { target: { value: '5000' } });
+  fireEvent.click(await screen.findByText('Ghép với khoản này'));
+  const submit = screen.getByText('Xác nhận') as HTMLButtonElement;
+  expect(submit.disabled).toBe(true);
+  fireEvent.change(screen.getByLabelText('Lý do'), { target: { value: 'receipt_checked' } });
+  act(() => { submit.click(); submit.click(); });
+  expect(bank.confirm).toHaveBeenCalledOnce();
+  fireEvent.click(await screen.findByText('Thử lại'));
+  await waitFor(() => expect(bank.confirm).toHaveBeenCalledTimes(2));
+  const [a, b] = vi.mocked(bank.confirm).mock.calls;
+  expect(a[2]).toEqual({ days: 3, delta: 5000, reason: 'receipt_checked', version: candidate.version, voucherId: 'v', txId: 't' });
+  expect(a).toEqual(b);
+});
+it('phiếu hủy khi đang mở đóng hộp ghép', async () => {
+  const change = mount(<LedgerDetail {...props} />);
+  fireEvent.click(await screen.findByText('Ghép với khoản này'));
+  change(<LedgerDetail {...props} voucher={{ ...v, approval_status: 'CANCELLED' }} />);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(bank.confirm).not.toHaveBeenCalled();
+});
+it('phân trang đúng con trỏ, giữ bộ lọc, thiếu quyền cả sổ không hiện các khoản vào', async () => {
+  const cursor = { id: 'row', token: 'page', at: '2026-12-24T00:00:00Z' };
+  vi.mocked(ledger.vouchers).mockResolvedValueOnce({ ...page, next: cursor });
+  const incoming = vi.spyOn(ledger, 'incoming').mockRejectedValue(new BankError('42501'));
+  mount(<Reconciliation access={scope} open={props.open} />);
+  fireEvent.click(await screen.findByText('Sau'));
+  await waitFor(() => expect(ledger.vouchers).toHaveBeenCalledTimes(2));
+  expect(vi.mocked(ledger.vouchers).mock.calls[1][2]).toEqual(cursor);
+  expect(screen.queryByText('Cài đặt')).toBeNull();
+  fireEvent.click(screen.getByText('Tiền vào chưa có phiếu'));
+  expect(incoming).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText('Sổ nhận'), { target: { value: 'a' } });
+  fireEvent.click(screen.getByText('Áp dụng'));
+  await screen.findByText('Chỉ xem được theo từng phiếu');
+  expect(incoming).toHaveBeenCalledOnce();
+});
+
+it.each([['Gỡ ghép', 'unlink', 'wrong_pair'], ['Quên người chuyển này', 'forget', 'privacy']])(
+  '%s bắt chọn lý do và dùng đúng phiên bản liên kết', async (button, action, reason) => {
+    const data = detail('linked', { canUnlink: true, canForget: true });
+    data.lines[0].match.link = { id: 'l', rev: 7, txId: 't', voucherId: 'v', confirmedBy: 'actor',
+      confirmedAt: candidate.at, forgotten: false };
+    vi.mocked(bank.detail).mockResolvedValue(data);
+    const link = vi.spyOn(ledger, 'link').mockResolvedValue({ linkId: 'l', rev: 8, state: action, replayed: false });
+    mount(<Comparison {...props} />);
+    fireEvent.click(await screen.findByText(button));
+    const submit = screen.getByText('Xác nhận') as HTMLButtonElement;
+    expect(submit.disabled).toBe(true);
+    fireEvent.change(screen.getByLabelText('Lý do'), { target: { value: reason } });
+    fireEvent.click(submit);
+    await waitFor(() => expect(link).toHaveBeenCalledWith('o', expect.any(String), { action, linkId: 'l', rev: 7, reason }));
+    expect(bank.confirm).not.toHaveBeenCalled();
+  });
+
+it('tách tin dùng đủ mã và phiên bản của nhóm, không xác nhận ghép', async () => {
+  const data = detail('review');
+  data.lines[0].match.candidates = [{ ...candidate, groupId: 'g', reports: 2,
+    members: ['t', 't2'].map((txId, i) => ({ txId, rev: 3 + i, dupState: 'merged', at: candidate.at })) }];
+  vi.mocked(bank.detail).mockResolvedValue(data);
+  const duplicates = vi.spyOn(ledger, 'duplicates').mockResolvedValue({ groups: [], replayed: false });
+  mount(<Comparison {...props} />);
+  fireEvent.click(await screen.findByText('Xử lý tin trùng'));
+  fireEvent.click(screen.getByText('Tách tin'));
+  fireEvent.click(screen.getByText('Xác nhận'));
+  await waitFor(() => expect(duplicates).toHaveBeenCalledWith('o', expect.any(String), {
+    groupIds: ['g'], txRevs: { t: 3, t2: 4 }, partitions: [['t'], ['t2']], reason: 'different_transactions',
+  }));
+  expect(bank.confirm).not.toHaveBeenCalled();
+});
+
+it.each([true, false])('chỉ mở phiếu đã ghép khi máy chủ trả quyền xem (%s)', async visible => {
+  const data = detail('used');
+  data.lines[0].match.candidates = [{ ...candidate, used: true, usedVoucherId: visible ? 'other' : undefined }];
+  vi.mocked(bank.detail).mockResolvedValue(data);
+  mount(<Comparison {...props} />);
+  await screen.findByText('Đã ghép với phiếu khác.');
+  if (visible) {
+    fireEvent.click(screen.getByText('Mở phiếu đã ghép'));
+    expect(props.open).toHaveBeenCalledWith('other');
+  } else expect(screen.queryByText('Mở phiếu đã ghép')).toBeNull();
+  expect(screen.queryByText('Ghép với khoản này')).toBeNull();
+});
+
+it('ngưỡng mặc định do công ty đặt, không ghi đè bằng 0 khi đọc và gửi đúng ngưỡng lúc ghép', async () => {
+  const defaults = { days: 3, delta: 1000 } as const;
+  vi.mocked(bank.detail).mockResolvedValue(detail('suggested', { defaults }));
+  mount(<Comparison {...props} />);
+  fireEvent.click(await screen.findByText('Ghép với khoản này'));
+  expect(vi.mocked(bank.detail).mock.calls[0][1]).toEqual({ voucherId: 'v' });
+  fireEvent.click(screen.getByText('Xác nhận'));
+  await waitFor(() => expect(bank.confirm).toHaveBeenCalledWith('o', expect.any(String), expect.objectContaining(defaults)));
+});
+
+it('điện thoại nối thêm 50 phiếu chỉ đọc lô mới, không gọi theo dòng', async () => {
+  function Mobile({ count }: { count: number }) {
+    const access = useLedgerAccess();
+    useVoucherLabels(access, Array.from({ length: count }, (_, i) => ({ ...v, id: String(i) })), true);
+    return null;
+  }
+  const change = mount(<Mobile count={15} />);
+  await waitFor(() => expect(ledger.vouchers).toHaveBeenCalledOnce());
+  change(<Mobile count={65} />);
+  await waitFor(() => expect(ledger.vouchers).toHaveBeenCalledTimes(2));
+  change(<Mobile count={115} />);
+  await waitFor(() => expect(ledger.vouchers).toHaveBeenCalledTimes(3));
+  expect(vi.mocked(ledger.vouchers).mock.calls.map(([, filter]) =>
+    'voucherIds' in filter ? filter.voucherIds.length : 0)).toEqual([15, 50, 50]);
+  expect(bank.flags).toHaveBeenCalledOnce();
+});
+
+it.each(['not_seen','suggested'] as const)('dò rộng nằm sau tiền vào và mở khi chưa thấy %s',async state=>{
+  vi.mocked(bank.detail).mockResolvedValue(detail(state));
+  mount(<Comparison {...props}/>);
+  const more = await screen.findByText('Dò rộng hơn');
+  expect(more.closest('details')?.open).toBe(state==='not_seen');
+  expect(screen.getByText('Tiền vào ngân hàng').compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.getByText(/· Chuyển khoản/)).toBeTruthy();
+});
+
+it('42501 sau khi tải lại bỏ cả ngày phủ cũ và đọc lại cờ đang cache', async () => {
+  vi.mocked(ledger.vouchers).mockResolvedValueOnce({ ...page, coverage: { covered: true, firstDay: '2026-11-03' } })
+    .mockRejectedValueOnce(new BankError('42501'));
+  vi.mocked(bank.flags).mockResolvedValueOnce({ enabled: true }).mockResolvedValue({ enabled: false });
+  mount(<><Comparison {...props} /><Reconciliation access={scope} open={props.open} /></>);
+  await screen.findByText(/03.11.2026/);
+  await screen.findByText('Ghép với khoản này');
+  fireEvent.click(screen.getByText('Tải lại'));
+  await waitFor(() => expect(bank.flags).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.queryByText('Ghép với khoản này')).toBeNull());
+  expect(screen.queryByText(/03.11.2026/)).toBeNull();
+  expect(screen.queryByText(/PT-MAU/)).toBeNull();
+});
+
+it.each([1, 3])('tin yếu bắc cầu, %i nhóm conflict, giữ riêng nhóm còn lại và phiên bản của cả ba', async (count) => {
+  const data = detail('review_held');
+  data.lines[0].match.link = { id: 'l', rev: 7, txId: 't1', voucherId: 'v', confirmedBy: 'actor',
+    confirmedAt: candidate.at, forgotten: false };
+  data.lines[0].match.candidates = [1, 2, 3].map(i => ({ ...candidate, txId: 't' + i, groupId: 'g' + i,
+    members: [{ txId: 't' + i, rev: i, dupState: i <= count ? 'conflict' : 'single', at: candidate.at }] }));
+  vi.mocked(bank.detail).mockResolvedValue(data);
+  const duplicates = vi.spyOn(ledger, 'duplicates').mockResolvedValue({ groups: [], replayed: false });
+  mount(<Comparison {...props} />);
+  fireEvent.click((await screen.findAllByText(/Gộp với/))[0]);
+  expect(screen.queryByText('Đã ghép')).toBeNull();
+  expect(screen.getByText(/Giữ riêng khoản/)).toBeTruthy();
+  fireEvent.click(screen.getByText('Xác nhận'));
+  await waitFor(() => expect(duplicates).toHaveBeenCalledWith('o', expect.any(String), {
+    groupIds: ['g1', 'g2', 'g3'], txRevs: { t1: 1, t2: 2, t3: 3 },
+    partitions: [['t1', 't2'], ['t3']], reason: 'correction',
+  }));
+  expect(bank.confirm).not.toHaveBeenCalled();
+});

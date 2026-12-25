@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, AlertTriangle, ArrowRight, Check, ChevronRight, Copy, Download, Inbox, Info, Landmark, Mail, Plus, RefreshCw, ShieldCheck, Smartphone, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
@@ -20,6 +20,7 @@ import { SourcesPanel } from './SourcesPanel';
 import { gatewayApk } from './labels';
 import { LiveDot, ResponsiveModal } from './parts';
 
+const ReceivingAccounts = lazy(() => import('./ReceivingAccounts'));
 type Tab = 'events' | 'sources' | 'operations';
 type Secret = { actorId: string; name: string; token: string; kind: BankSourceKind; rotated: boolean };
 type Raw = { actorId: string; eventId: string; payload: Record<string, unknown> };
@@ -217,6 +218,9 @@ export default function BankEventsPage() {
     health={{ enabled: sourceList.filter(source => source.enabled && !source.revokedAt).length, total: sourceList.length, silent: silentSources.length, loading: sources.isPending }} />;
   const footnote = 'Số tiền và nội dung được tách tự động từ tin ngân hàng để tiện theo dõi; chưa dùng để tự xác nhận thanh toán hoặc ghi sổ.';
   const sourcesBlock = <StateBlock loading={sources.isPending} error={sources.isError} empty={!sourceList.length} retry={reload}>
+    {actorId && <Suspense fallback={<Skeleton className="mb-4 h-32 rounded-xl" />}>
+      <ReceivingAccounts actorId={actorId} today={day} sources={sourceList} />
+    </Suspense>}
     <SourcesPanel phone={phone} sources={sourceList} serverTime={serverTime} onAdd={() => { setError(null); setName(''); setNewKind('android'); setCreateOpen(true); }}
       actions={{ busy, onToggle: source => { void action(async id => { await bankEventService(id).enabled(source.id, !source.enabled); }); }, onRotate: source => { setError(null); setConfirm({ source, action: 'rotate' }); }, onRevoke: source => { setError(null); setConfirm({ source, action: 'revoke' }); } }} />
   </StateBlock>;

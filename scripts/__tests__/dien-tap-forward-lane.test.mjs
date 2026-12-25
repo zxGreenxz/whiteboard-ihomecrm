@@ -10,9 +10,20 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 
-import { publicInvoiceFixture, lifecycleFixture, workAIFixture, zaloRoomFixture, TOI_THIEU_FILE, chonFileForwardLane, doiChieuKyVong } from "../dien-tap-forward-lane.mjs";
+import { publicInvoiceFixture, lifecycleFixture, workAIFixture, zaloRoomFixture, TOI_THIEU_FILE, chonFileForwardLane, doiChieuKyVong, thamSoGiaoDich } from "../dien-tap-forward-lane.mjs";
 
 const CUTOFF = "20260805120000";
+
+describe("bọc giao dịch giống forward lane", () => {
+  const than = "CREATE FUNCTION f() RETURNS void LANGUAGE plpgsql AS $f$\nBEGIN\n  NULL;\nEND\n$f$;";
+  it("file mới không tự mở giao dịch thì chạy trong một giao dịch", () => {
+    expect(thamSoGiaoDich("20261226132500_a.sql", than)).toEqual(["--single-transaction"]);
+  });
+  it("file tự mở giao dịch và file cũ giữ cách chạy đã đo", () => {
+    expect(thamSoGiaoDich("20261226132500_a.sql", "BEGIN;\n" + than + "\nCOMMIT;")).toEqual([]);
+    expect(thamSoGiaoDich("20261225120516_a.sql", than)).toEqual([]);
+  });
+});
 
 describe("current lifecycle scheduler environment expectation", () => {
   const name = "20260928042301_lifecycle_reminder_cron.sql";

@@ -315,6 +315,10 @@ export const PAGE_GROUPS: PageGroup[] = [
         route: "/income-expense",
         features: [
           ...crud("income_expenses", "phiếu thu chi"),
+          f("bank_reconcile", "view", "Xem đối soát chuyển khoản và tiền vào", "elevated"),
+          f("bank_reconcile", "confirm", "Xác nhận, gỡ ghép, quên người chuyển và tách trùng", "elevated", {
+            desc: "Cần có quyền xem đối soát và quyền xem phiếu, sổ liên quan.",
+          }),
           f("income_expenses", "edit_draft", "Sửa phiếu chưa chi, chờ thu", "manage"),
           f("income_expenses", "approve", "Duyệt phiếu thu chi", "elevated"),
           f("income_expenses", "cancel", "Huỷ phiếu thu chi", "manage"),

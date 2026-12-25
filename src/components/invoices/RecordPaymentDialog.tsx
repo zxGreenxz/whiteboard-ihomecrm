@@ -4,7 +4,7 @@ import { collectionFailureMessage } from '@/lib/collectionFeedback';
 import { PriorCollectionSettledError } from '@/lib/pendingCollection';
 import { voucherOutcomeUnknown } from '@/lib/voucherFeedback';
 import { useEffect, useState, useRef, useMemo } from 'react';
-import { useForm, useFieldArray, type Resolver } from 'react-hook-form';
+import { useForm, useFieldArray, type Resolver, type FieldErrors } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import {
@@ -53,6 +53,9 @@ import { fetchRecentInvoiceCollections } from '@/hooks/useCollectionTenders';
 import { changeAccountOptions, findOwnChangeAccount } from '@/lib/changeAccounts';
 import { duplicateCollectionQuestion, findRecentDuplicateCollection } from '@/lib/duplicateCollection';
 import { useAuth } from '@/hooks/useAuth';
+import { TransferStatus } from '@/components/bank-reconcile/TransferStatus';
+import { useReconcile } from '@/lib/bank-reconcile/context';
+import { reconcileAfterPayment, savedCollection } from '@/lib/bank-reconcile/collection';
 import type { InvoiceWithRelations } from '@/types/invoice';
 import { DollarSign, CheckCircle, Upload, X, Image, Loader2, Plus, Minus } from 'lucide-react';
 import { restoredReceipt, uploadReceiptToStorage, validateReceiptFile } from '@/lib/receiptUpload';
@@ -108,6 +111,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
   const recordMutation = useRecordPaymentRPC();
   const { data: accounts = [] } = useAccounts();
   const { data: currentUser } = useAuth();
+  const reconcile = useReconcile();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [receiptImage, setReceiptImage] = useState<File | null>(null);
   const [receiptPreview, setReceiptPreview] = useState<string | null>(null);
@@ -160,7 +164,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
   // Chỉ dùng sổ quỹ cùng tổ chức với hóa đơn — tránh chọn nhầm sổ tenant khác.
   const organizationAccounts = useMemo(
     () =>
-      (accounts as any[]).filter(
+      accounts.filter(
         (account) =>
           !invoice?.organization_id ||
           account.organization_id === invoice.organization_id,
@@ -177,7 +181,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
   );
 
   const totalPaid = (watchedLines ?? []).reduce(
-    (s, l) => s + (Number((l as any)?.amount) || 0),
+    (s, l) => s + (Number(l?.amount) || 0),
     0,
   );
 
@@ -239,8 +243,8 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
   }, [open, receivingData, getValues, setValue]);
 
   const tmTotal = (watchedLines ?? [])
-    .filter((l: any) => l?.payment_method === 'TM')
-    .reduce((s, l: any) => s + (Number(l?.amount) || 0), 0);
+    .filter((l) => l?.payment_method === 'TM')
+    .reduce((s, l) => s + (Number(l?.amount) || 0), 0);
 
   const overpayPolicy = deriveOverpayPolicy({
     total: totalPaid,
@@ -271,7 +275,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
     if (!hasBuildingTT || !hasBuildingTK) return false;
     if (priorHasTmTt) return true;
     return (watchedLines ?? []).some(
-      (l: any, i) =>
+      (l, i) =>
         i !== idx && (l?.payment_method === 'TM' || l?.payment_method === 'TT'),
     );
   };
@@ -333,7 +337,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
   // là alternate (TM ↔ TT) — KHÔNG auto chọn TK. Muốn TK, người dùng
   // mở dropdown dòng mới, bấm dấu "+" ở vị trí thứ 3 để hiện TK.
   const handleAppendPaymentRow = () => {
-    const method = defaultMethodForNewRow(watchedLines as any);
+    const method = defaultMethodForNewRow(watchedLines);
     append({
       amount: 0,
       payment_method: method,
@@ -490,7 +494,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
         return;
       }
 
-      const depositDue = deriveInvoiceDepositDue(invoice as any);
+      const depositDue = deriveInvoiceDepositDue(invoice);
       const appliedAmount = Math.min(totalAcrossLines - actualChange, outstandingAmount);
       const residualAfter = outstandingAmount - appliedAmount;
       const revenueDue = Math.max((invoice.total_amount || 0) - depositDue, 0);
@@ -616,10 +620,12 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
       // Đánh dấu started TRƯỚC RPC đầu tiên: timeout vẫn có thể là server đã
       // commit, nên mọi lần retry phải tái dùng đúng request + idempotency_key.
       attempt.started = true;
-      await recordMutation.mutateAsync(request);
+      const result = await recordMutation.mutateAsync(request);
       collectionAttemptRef.current = null;
       handleClose();
       timing.feedbackShown();
+      reconcileAfterPayment(() => reconcile?.afterSave(receivingOrgId, savedCollection(result, invoice.id, invoice.invoice_number || 'Hóa đơn',
+        request.tenders.some(t => t.payment_method === 'TK' || t.payment_method === 'TT'))));
     } catch (error) {
       console.error('Payment error:', error);
       const started=!!collectionAttemptRef.current?.started;
@@ -652,7 +658,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
   // Áp dụng làm tròn tự động: residual > 0 và < 10K → coi như đã thanh toán
   // đủ; phần thiếu được ghi nhận vào sổ "Làm tròn tiền thiếu" (metadata).
   const ROUNDING_THRESHOLD = 10000;
-  const previewDepositDue = deriveInvoiceDepositDue(invoice as any);
+  const previewDepositDue = deriveInvoiceDepositDue(invoice);
   const previewRevenueDue = Math.max((invoice.total_amount || 0) - previewDepositDue, 0);
   const previewDepositAfter = Math.max(
     Math.min(
@@ -691,6 +697,17 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
       const list = booksFor((line?.payment_method ?? 'TM') as PaymentMethod);
       return !list.length || !list.some((b) => b.id === line?.account_id);
     });
+
+  const day = watch('payment_date');
+  const transferStatus = (idx: number) => {
+    const line = watchedLines?.[idx];
+    if (!open || reconcileRequired || !line || !booksFor(line.payment_method).some(b => b.id === line.account_id)) return null;
+    return <TransferStatus org={receivingOrgId} invoiceId={invoice.id} paid={invoice.paid_amount ?? 0}
+      lineKey={fields[idx]?.id ?? String(idx)} method={line.payment_method} amount={line.amount}
+      accountId={line.account_id} day={day} image={receiptPreview}
+      competing={watchedLines.some((other, i) => i !== idx && other.payment_method !== 'TM'
+        && other.account_id === line.account_id && other.amount === line.amount)} />;
+  };
 
   /** Ô "Sổ quỹ nhận" của một dòng: TM hiện sổ riêng (không chọn), TK/TT chọn trong danh sách. */
   const renderBookField = (idx: number) => {
@@ -742,7 +759,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
   // Hiển thị toast khi zod validation fail — trước đây handleSubmit nuốt lỗi
   // âm thầm, người dùng bấm "Ghi nhận thanh toán" mà không thấy gì xảy ra
   // (lúc được lúc không tuỳ account_id đã auto-fill kịp hay chưa).
-  const onInvalid = (formErrors: Record<string, any>) => {
+  const onInvalid = (formErrors: FieldErrors<PaymentFormData>) => {
     void focusFirstError(formErrors,{root:formRef.current});
     const lines: string[] = [];
     const pl = formErrors.payment_lines;
@@ -781,7 +798,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
           </DialogDescription>
         </DialogHeader>
 
-        <form ref={formRef} onSubmit={handleSubmit(onSubmit, onInvalid)} className="space-y-4">
+        <form ref={formRef} onSubmit={handleSubmit(onSubmit, onInvalid)} className="group/record space-y-4">
           {/* Invoice Info */}
           <div className="bg-gray-50 p-4 rounded-md space-y-2 text-sm">
             <div className="flex justify-between">
@@ -936,6 +953,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
                 </div>
                 <div className="flex-1 min-w-0">{renderBookField(0)}</div>
               </div>
+              {transferStatus(0)}
 
               {/* Ngày thanh toán */}
               <div className="space-y-2">
@@ -1059,6 +1077,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
                   {/* Sổ nhận của dòng: TM = sổ tiền mặt riêng, TK/TT = chọn trong
                       danh sách sổ của toà. */}
                   {renderBookField(idx)}
+                  {transferStatus(idx)}
                 </div>
               ))}
 
@@ -1138,7 +1157,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
                   <SelectValue placeholder="Chọn sổ ghi nhận tiền thối" />
                 </SelectTrigger>
                 <SelectContent>
-                  {changeAccountOptions(virtualAccounts, currentUser?.id).map((a: any) => (
+                  {changeAccountOptions(virtualAccounts, currentUser?.id).map((a) => (
                     <SelectItem key={a.id} value={a.id}>
                       {a.name}
                       {a.bank_name ? ` — ${a.bank_name}` : ''}
@@ -1317,7 +1336,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
           </div>
 
           {submitError && <p role="alert" className="text-sm text-destructive">{submitError}</p>}
-          <DialogFooter>
+          <DialogFooter className="max-sm:group-has-[[data-bank-status]]/record:sticky bottom-0 z-10 max-sm:group-has-[[data-bank-status]]/record:flex-row max-sm:group-has-[[data-bank-status]]/record:gap-2 bg-background max-sm:group-has-[[data-bank-status]]/record:py-2 max-sm:group-has-[[data-bank-status]]/record:[&>button]:min-h-11">
             <Button
               type="button"
               variant="outline"

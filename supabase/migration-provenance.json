@@ -1,12 +1,12 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-25T15:44:29.222Z",
+  "generatedAt": "2026-12-25T20:50:45.150Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1121,
+    "ledger-applied": 1124,
     "unknown": 91,
     "catalog-proven": 210,
     "superseded": 15
@@ -16394,6 +16394,39 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-25T14:47:19.582Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226132500_doi_soat_chuyen_khoan_bo_do.sql",
+      "version": "20261226132500",
+      "name": "doi_soat_chuyen_khoan_bo_do",
+      "scheme": "timestamp14",
+      "sha256": "68b53b360755638bd4ec6b77a22b159df3ee97f006f084ba0528b77e31a073e2",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T20:38:47.482Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226132501_doi_soat_chuyen_khoan_nhan_tin.sql",
+      "version": "20261226132501",
+      "name": "doi_soat_chuyen_khoan_nhan_tin",
+      "scheme": "timestamp14",
+      "sha256": "e49810b6f3c65f5e5df73a03405a0c296e603064471a1762166bfe3d1f8f7232",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T20:42:30.157Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226132502_doi_soat_chuyen_khoan_ai.sql",
+      "version": "20261226132502",
+      "name": "doi_soat_chuyen_khoan_ai",
+      "scheme": "timestamp14",
+      "sha256": "909559633227c2ba539aaa11d7cc64af689ee390327877e1430e72fcf3bec361",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T20:45:37.187Z|bien-nhan-backup"
       ]
     },
     {

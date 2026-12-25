@@ -118,6 +118,7 @@ export type ActionKey =
   | "post"                        // cashbooks — ghi sổ (hạch toán)
   | "close"                       // cashbooks — đề nghị chốt & bàn giao quỹ
   | "close_confirm"               // cashbooks — xác nhận nhận bàn giao (khoá vĩnh viễn)
+  | "confirm"                     // bank_reconcile — quyết định ghép và tách trùng
   | "reverse"                     // income_expenses — đảo bút toán
   | "self_approve_within_limit"   // income_expenses — tự duyệt dưới ngưỡng
   | "pay_manager"                 // shareholder_profit — chi lương quản lý
@@ -208,6 +209,7 @@ export const PERMISSION_GROUPS: GroupDef[] = [
     label: "Tài chính",
     modules: [
       { key: "cashbooks",       label: "Sổ quỹ", extra: ["share", "manage_custody", "post", "close", "close_confirm"] },
+      { key: "bank_reconcile",  label: "Đối soát chuyển khoản", core: ["view"], extra: ["confirm"] },
       { key: "meter_readings",  label: "Ghi chỉ số", extra: ["export"] },
       { key: "invoices",        label: "Hoá đơn",    extra: ["approve", "cancel", "record_payment", "print", "export"] },
       { key: "thu_tien",        label: "Thu tiền (mobile)", core: ["view"], extra: ["collect", "undo", "report"] },
@@ -378,6 +380,7 @@ export const ACTION_LABELS: Record<ActionKey, string> = {
   manage_custody: "Giao / nhận giữ sổ quỹ",
   close:          "Đề nghị chốt & bàn giao quỹ",
   close_confirm:  "Xác nhận nhận bàn giao (khoá vĩnh viễn)",
+  confirm:        "Xác nhận, gỡ ghép, quên người chuyển và tách trùng",
   post:           "Ghi sổ (hạch toán)",
   reverse:        "Đảo bút toán",
   self_approve_within_limit: "Tự duyệt phiếu dưới ngưỡng",
@@ -405,7 +408,7 @@ export function buildEmptyPermissions(): PermissionsMap {
 export function buildViewOnlyPermissions(): PermissionsMap {
   const out: PermissionsMap = {};
   for (const m of ALL_MODULES) {
-    out[m.key] = Object.fromEntries(actionsForModule(m.key).map((a) => [a, a === "view"])) as Partial<Record<ActionKey, boolean>>;
+    out[m.key] = Object.fromEntries(actionsForModule(m.key).map((a) => [a, m.key !== "bank_reconcile" && a === "view"])) as Partial<Record<ActionKey, boolean>>;
   }
   return out;
 }
@@ -546,7 +549,7 @@ export function applyGlobalPreset(_perms: PermissionsMap, preset: Preset): Permi
     const row: Partial<Record<ActionKey, boolean>> = {};
     // Module "users" (phân quyền nhân viên) là quyền nhạy cảm — preset
     // view/manage không tự cấp, chỉ preset "all" (hoặc tick tay) mới mở.
-    const sensitiveModule = m.key === "users";
+    const sensitiveModule = m.key === "users" || m.key === "bank_reconcile";
     for (const a of actionsForModule(m.key)) {
       switch (preset) {
         case "none":   row[a] = false; break;

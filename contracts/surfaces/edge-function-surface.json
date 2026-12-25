@@ -1,10 +1,10 @@
 {
   "$comment": "BỀ MẶT EDGE FUNCTION. Thư mục trong repo KHÔNG có nghĩa là hàm đang chạy — deploy là thao tác riêng, không gắn với git push. Sinh từ BA nguồn: thư mục supabase/functions/*, Management API (trạng thái đang chạy), và call site functions.invoke(). Sinh bởi scripts/generate-edge-surface.mjs; kiểm bởi scripts/check-edge-surface.mjs.",
   "counts": {
-    "source": 19,
-    "deployed": 18,
-    "invoked": 5,
-    "publiclyCallable": 9
+    "source": 21,
+    "deployed": 20,
+    "invoked": 6,
+    "publiclyCallable": 10
   },
   "sourceWithoutDeployment": [
     "network-watchdog"
@@ -60,7 +60,25 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 13,
+      "version": 14,
+      "verifyJwt": false,
+      "callers": []
+    },
+    "bank-reconcile-preview": {
+      "hasSource": true,
+      "deployed": true,
+      "status": "ACTIVE",
+      "version": 1,
+      "verifyJwt": true,
+      "callers": [
+        "src/lib/bank-reconcile/ai.ts"
+      ]
+    },
+    "bank-reconcile-worker": {
+      "hasSource": true,
+      "deployed": true,
+      "status": "ACTIVE",
+      "version": 1,
       "verifyJwt": false,
       "callers": []
     },

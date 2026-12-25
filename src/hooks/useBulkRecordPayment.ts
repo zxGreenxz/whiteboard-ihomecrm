@@ -28,6 +28,7 @@ import {
   type InvoiceCollectionTenderInput,
 } from '@/lib/paymentRecordRpc';
 import { deriveOverpayPolicy, planCollect } from '@/lib/collectPlan';
+import { reconcileAfterPayment, savedCollection, type SavedCollection } from '@/lib/bank-reconcile/collection';
 
 export interface BulkPaymentItem {
   invoice_id: string;
@@ -67,6 +68,7 @@ export interface BulkPaymentResult {
   ok: string[];
   failures: BulkPaymentFailure[];
   voucherIds?: string[];
+  transfers?: SavedCollection[];
 }
 
 interface PreparedAttempt {
@@ -126,23 +128,30 @@ export const useBulkRecordPayment = (options?: {silentFeedback?:boolean}) => {
       const ok: string[] = [];
       const failures: BulkPaymentFailure[] = [];
       const voucherIds: string[] = [];
+      const transfers: SavedCollection[] = [];
 
       for (const item of params.items) {
         try {
           const prior=await reconcilePendingCollection(user.id,item.invoice_id,lookupPendingCollection);
-          if(prior){attemptsRef.current.delete(item.invoice_id);ok.push(item.invoice_id);continue;}
+          const label = item.room_name || item.invoice_number || 'Hóa đơn';
+          if (prior) {
+            reconcileAfterPayment(() => { transfers.push(...savedCollection(prior, item.invoice_id, label, false)); });
+            attemptsRef.current.delete(item.invoice_id);
+            ok.push(item.invoice_id);
+            continue;
+          }
           const fingerprint = itemFingerprint(params.payment_date, item);
           const cached = attemptsRef.current.get(item.invoice_id);
           let attempt = cached?.fingerprint === fingerprint ? cached : null;
 
           if (!attempt) {
-            const { data: invoice, error: invoiceError } = await (supabase
+            const { data: invoice, error: invoiceError } = await supabase
               .from('invoices')
               .select(
                 'id, organization_id, invoice_number, total_amount, paid_amount, contract_id, previous_debt_sources, invoice_items(type, description, amount, accounting_class)',
               )
               .eq('id', item.invoice_id)
-              .single() as any);
+              .single();
             if (invoiceError || !invoice) {
               throw invoiceError ?? new Error('Không đọc được hóa đơn');
             }
@@ -189,9 +198,9 @@ export const useBulkRecordPayment = (options?: {silentFeedback?:boolean}) => {
             }
             if (item.change_account_id) accountIds.add(item.change_account_id);
             if (item.rounding_account_id) accountIds.add(item.rounding_account_id);
-            const { data: accountRows, error: accountError } = await (supabase
+            const { data: accountRows, error: accountError } = await supabase
               .from('accounts')
-              .select('id, is_virtual') as any)
+              .select('id, is_virtual')
               .in('id', [...accountIds]);
             if (accountError) throw accountError;
             const accountVirtuality = new Map(
@@ -285,6 +294,7 @@ export const useBulkRecordPayment = (options?: {silentFeedback?:boolean}) => {
           )),lookupPendingCollection);
           confirmedCollection(result);
           voucherIds.push(...resultVoucherIds(result));
+          reconcileAfterPayment(() => { transfers.push(...savedCollection(result, item.invoice_id, label, item.amount_tk > 0 || item.amount_tt > 0)); });
           attemptsRef.current.delete(item.invoice_id);
           ok.push(item.invoice_id);
         } catch (error) {
@@ -303,7 +313,7 @@ export const useBulkRecordPayment = (options?: {silentFeedback?:boolean}) => {
         }
       }
 
-      return { ok, failures, voucherIds };
+      return { ok, failures, voucherIds, transfers };
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['invoices'] });

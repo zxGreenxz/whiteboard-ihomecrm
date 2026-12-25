@@ -4,6 +4,7 @@ import { basename, join } from 'node:path';
 import { readdirSync } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
 import { financialRoomSpecs, withFinancialBrowserRoom } from './test-env/financial-browser-room.mjs';
+import { withBankReconcileFixture } from './test-env/bank-reconcile-browser-fixture.mjs';
 import { withAccountingBrowserFixture } from './test-env/accounting-browser-fixture.mjs';
 import { withVoucherEvidenceBrowserFixture } from './test-env/voucher-evidence-browser-fixture.mjs';
 import { withFinanceWritersBrowserFixture } from './test-env/finance-writers-browser-fixture.mjs';
@@ -100,6 +101,8 @@ export async function withLiveBrowserFixtures({files,context,lease,directory,env
     const spec=basename(file);
     if (financialRoomSpecs.has(spec)) {
       await withFinancialBrowserRoom(base,spec,variables=>run([file],variables));
+    } else if (spec==='bank-reconcile.spec.ts') {
+      await withBankReconcileFixture(base,variables=>run([file],variables));
     } else if (spec==='accounting-chain.spec.ts' || spec==='invoice-collection-v5.spec.ts') {
       await withAccountingBrowserFixture(base,variables=>run([file],variables));
     } else if (spec==='finance-writers-scope.spec.ts') {

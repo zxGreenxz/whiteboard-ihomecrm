@@ -23606,6 +23606,82 @@ export type Database = {
         }
         Returns: Json
       }
+      bank_rec_ai_v1: { Args: { o: string; x: Json }; Returns: Json }
+      bank_rec_claim_v1: { Args: { ticket: string }; Returns: Json }
+      bank_rec_confirm_v1: {
+        Args: { o: string; q: string; x: Json }
+        Returns: Json
+      }
+      bank_rec_detail_v1: { Args: { o: string; x: Json }; Returns: Json }
+      bank_rec_draft_v1: {
+        Args: {
+          actor_id: string
+          content_hash: string
+          preview_id: string
+          version: string
+        }
+        Returns: Json
+      }
+      bank_rec_duplicates_v1: {
+        Args: { o: string; q: string; x: Json }
+        Returns: Json
+      }
+      bank_rec_finish_v1:
+        | {
+            Args: {
+              actor_id: string
+              id: string
+              lease: string
+              version: string
+              x: Json
+            }
+            Returns: Json
+          }
+        | {
+            Args: { id: string; lease: string; version: string; x: Json }
+            Returns: Json
+          }
+      bank_rec_incoming_v1: {
+        Args: { c: Json; f: Json; n: number; o: string }
+        Returns: Json
+      }
+      bank_rec_link_action_v1: {
+        Args: { o: string; q: string; x: Json }
+        Returns: Json
+      }
+      bank_rec_map_v1: { Args: { q: string; x: Json }; Returns: Json }
+      bank_rec_prepare_v1:
+        | {
+            Args: {
+              actor_id: string
+              id: string
+              lease: string
+              purpose: string
+              version: string
+            }
+            Returns: Json
+          }
+        | {
+            Args: { id: string; lease: string; version: string; x: Json }
+            Returns: Json
+          }
+      bank_rec_preview_v1: { Args: { o: string; x: Json }; Returns: Json }
+      bank_rec_settings_v1: {
+        Args: { o: string; q: string; x: Json }
+        Returns: Json
+      }
+      bank_rec_sources_v1: {
+        Args: { c: Json; f: Json; n: number }
+        Returns: Json
+      }
+      bank_rec_vouchers_v1: {
+        Args: { c: Json; f: Json; n: number; o: string }
+        Returns: Json
+      }
+      bank_rec_wake_v1: {
+        Args: { event_id: string; source_id: string }
+        Returns: Json
+      }
       building_of_contract: { Args: { _id: string }; Returns: string }
       building_of_invoice: { Args: { _id: string }; Returns: string }
       building_of_payment: { Args: { _id: string }; Returns: string }

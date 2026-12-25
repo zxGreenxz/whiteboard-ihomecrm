@@ -59,7 +59,9 @@ const coBan = [
   '--incremental', '--tsBuildInfoFile', buildInfo,
   '-p', 'tsconfig.app.json',
 ];
-const args = useJsEntry ? [tscJs, ...coBan] : coBan;
+// Đo 26/12/2026: tsc dùng 4,4–4,6 GB cho cả src, còn trần mặc định của Node trên máy CI là
+// khoảng 4 GB nên tiến trình chết giữa chừng. Nới trần không đổi phạm vi hay tiêu chí kiểm.
+const args = useJsEntry ? ['--max-old-space-size=8192', tscJs, ...coBan] : coBan;
 const res = spawnSync(
   bin,
   args,

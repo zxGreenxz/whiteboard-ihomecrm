@@ -34,15 +34,16 @@ import { PROD_REF, credential, docVault, ghiLog, mgmt, repoRoot } from "./lib.mj
 // lifecycle-reminders: chỉ deploy MÃ. Secret LIFECYCLE_REMINDERS_SERVICE_JWT (khớp token trong Vault TEST) và
 // cron 15' do scripts/test-env/bootstrap-lifecycle-reminders.mjs --apply cài; chưa bootstrap thì hàm trả 401 cho
 // mọi lời gọi (đóng an toàn), deploy lại mã không đụng secret đã đặt.
+const BANK_MACHINE_ENDPOINTS = ['bank-event-ingest','bank-reconcile-worker'];
 export const DANH_SACH = [
   "admin-create-user", "admin-reset-user-password", "llm-proxy", "salary-v5-jobs", "demo-reset", "send-push",
   "quick-entry", "ai-routing", "door-access", "meter-capture-worker", "gps-checkin-ingest", "lifecycle-reminders",
-  "ai-review-worker",
+  "ai-review-worker", "bank-reconcile-preview", ...BANK_MACHINE_ENDPOINTS,
 ];
 
 // Hàm MỚI chưa từng lên production thì chưa có cờ verify_jwt để chép ⇒ khai sẵn ở đây. Lên production
 // rồi thì cờ production thắng (vòng dưới đọc production trước) — hai bên vẫn phải khớp.
-export const CHUA_CO_O_PRODUCTION = { "ai-routing": { verify_jwt: true }, "quick-entry": { verify_jwt: true }, "door-access": { verify_jwt: true }, "meter-capture-worker": { verify_jwt: false }, "admin-reset-user-password": { verify_jwt: true } };
+export const CHUA_CO_O_PRODUCTION = { "ai-routing": { verify_jwt: true }, "quick-entry": { verify_jwt: true }, "door-access": { verify_jwt: true }, "meter-capture-worker": { verify_jwt: false }, "admin-reset-user-password": { verify_jwt: true }, "bank-reconcile-worker": { verify_jwt: false }, "bank-reconcile-preview": { verify_jwt: true } };
 
 /**
  * Project TEST không giữ khóa gửi Web Push, APNs hoặc mở cửa thật.
@@ -162,6 +163,8 @@ export async function main(argv, phuThuoc = {}) {
   for (const slug of slugs) {
     const prod = cauHinhProd.get(slug) ?? CHUA_CO_O_PRODUCTION[slug];
     if (!prod) throw new Error(`Production không có function ${slug}.`);
+    if (slug === 'bank-reconcile-preview' && prod.verify_jwt !== true) throw new Error('bank-reconcile-preview phải verify_jwt=true.');
+    if (BANK_MACHINE_ENDPOINTS.includes(slug) && prod.verify_jwt !== false) throw new Error(`${slug} phải verify_jwt=false, kiểm vé hoặc khóa thiết bị trong hàm.`);
     if (slug === 'meter-capture-worker' && prod.verify_jwt !== false) throw new Error('meter-capture-worker phải verify_jwt=false; bearer worker và JWT người dùng được kiểm riêng trong handler.');
     const goi = dungGoiDeploy(slug);
     const files = goi.files;
@@ -180,7 +183,7 @@ export async function main(argv, phuThuoc = {}) {
   // Secret: chỉ nạp cái chưa có (giữ nguyên giá trị đã đặt ở lần trước).
   const coSan = new Set(await tenSecret());
   const moi = [];
-  if (slugs.some(slug => slug !== 'meter-capture-worker')) {
+  if (slugs.some(slug => slug !== 'meter-capture-worker' && slug !== 'bank-reconcile-preview' && !BANK_MACHINE_ENDPOINTS.includes(slug))) {
     const openrouter = docKhoa().match(/sk-or-v1-[a-f0-9]{64}/)?.[0] ?? process.env.OPENROUTER_API_KEY ?? null;
     if (!coSan.has("OPENROUTER_API_KEY") && openrouter) moi.push({ name: "OPENROUTER_API_KEY", value: openrouter });
     if (!coSan.has("CRON_SECRET")) moi.push({ name: "CRON_SECRET", value: randomBytes(32).toString("base64url") });
