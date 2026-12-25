@@ -2,12 +2,14 @@ import { lazy, Suspense, useCallback, useSyncExternalStore, useEffect, useRef, u
 import type { PermissionsMap } from '@/hooks/useMyPermissions';
 import { notifyManager, useQueryClient } from '@tanstack/react-query';
 import { useOrganization } from '@/contexts/OrganizationContext';
+import { importInBackground } from '@/lib/chunkReload';
 import { flagKey, flagLifetime, ReconcileContext } from '@/lib/bank-reconcile/context';
 import type { SavedCollection } from '@/lib/bank-reconcile/collection';
 
-// Tệp này nằm trong gói tải ngay khi mở web nên giữ thật nhỏ. Thiếu chunk thì bỏ khối báo, không hạ
-// trang; lỗi lúc vẽ do ReconcileBoundary bên trong Receipt bắt.
-const Receipt = lazy<typeof import('./Receipt').default>(() => import('./Receipt').catch(() => ({ default: () => null })));
+// Tệp này nằm trong gói tải ngay khi mở web nên giữ thật nhỏ. Thiếu chunk thì bỏ khối báo: không tải lại
+// trang (importInBackground), không hạ trang (catch). Lỗi lúc vẽ do ReconcileBoundary trong Receipt bắt.
+const Receipt = lazy<typeof import('./Receipt').default>(() =>
+  importInBackground(() => import('./Receipt')).catch(() => ({ default: () => null })));
 type Batch = { owner: string; rows: SavedCollection[] };
 
 // Chỉ theo dõi cache hiện có. Không tải quyền, phiên hay cờ khi mở ứng dụng.

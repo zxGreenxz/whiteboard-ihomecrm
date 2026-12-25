@@ -1,6 +1,7 @@
 import { ReconcileBoundary } from './ReconcileBoundary';
 import { lazy, Suspense, useContext, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, Clock3, Loader2 } from 'lucide-react';
+import { importInBackground } from '@/lib/chunkReload';
 import { useReconcile } from '@/lib/bank-reconcile/context';
 import { BulkReport } from '@/lib/bank-reconcile/transfer';
 import { bank, type Match, type Preview } from '@/lib/bank-reconcile/service';
@@ -8,7 +9,7 @@ import { methodText, errorMessage, matchText, messages } from '@/lib/bank-reconc
 import { limited, useDenied, useBankEnabled, type Scope } from '@/lib/bank-reconcile/queries';
 import { cn } from '@/lib/utils';
 
-const AIResult = lazy(() => import('./AIResult'));
+const AIResult = lazy(() => importInBackground(() => import('./AIResult')));
 
 interface Props {
   org?: string | null;

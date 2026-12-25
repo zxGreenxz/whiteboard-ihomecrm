@@ -8,13 +8,14 @@ import {
   sameCandidates,
   type Target,
 } from '@/lib/bank-reconcile/ai';
+import { importInBackground } from '@/lib/chunkReload';
 import { dateText, moneyText, vnDay, vnTime } from '@/lib/bank-reconcile/messages';
 import type { Match } from '@/lib/bank-reconcile/service';
 import { limitedRank, type Scope } from '@/lib/bank-reconcile/queries';
 import { Button } from '@/components/ui/button';
 import { ReconcileBoundary } from './ReconcileBoundary';
 
-const BillCrop = lazy(() => import('./BillCrop'));
+const BillCrop = lazy(() => importInBackground(() => import('./BillCrop')));
 type Props = {
   scope: Scope;
   target: Target;

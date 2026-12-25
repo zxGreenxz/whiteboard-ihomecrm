@@ -1,4 +1,5 @@
 import { clearCollection, collectionTarget, type TransferDraft } from '@/lib/bank-reconcile/transfer';
+import { importInBackground } from '@/lib/chunkReload';
 import { useReconcile } from '@/lib/bank-reconcile/context';
 import { lazy, Suspense } from 'react';
 import { ReconcileBoundary } from '@/components/bank-reconcile/ReconcileBoundary';
@@ -48,7 +49,7 @@ import InvoiceRoundingReportButton from '@/components/invoices/InvoiceRoundingRe
 // /thanh-toan nên hai trang phải cùng một cách tính.
 const currentMonth = currentMonthVN;
 
-const IncomingDraft = lazy(() => import('@/components/bank-reconcile/IncomingDraft'));
+const IncomingDraft = lazy(() => importInBackground(() => import('@/components/bank-reconcile/IncomingDraft')));
 
 const ThuTien = () => {
   const scope = useReconcile();

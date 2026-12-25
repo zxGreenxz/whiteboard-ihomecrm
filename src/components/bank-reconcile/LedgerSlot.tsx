@@ -1,13 +1,15 @@
 import { lazy, Suspense } from 'react';
 import type { IncomeExpenseWithRelations } from '@/hooks/income-expenses/types';
+import { importInBackground } from '@/lib/chunkReload';
 import { useReconcile } from '@/lib/bank-reconcile/context';
 import { stateLabel } from '@/lib/bank-reconcile/messages';
 import { eligible, useLedgerAccess, type LedgerAccess } from '@/lib/bank-reconcile/useLedger';
 import type { Match } from '@/lib/bank-reconcile/service';
 import { ReconcileBoundary } from './ReconcileBoundary';
 
+// Tab do người dùng tự mở và không có gì đang nhập: thiếu chunk thì để trang tự tải lại như các màn khác.
 const Reconciliation = lazy(() => import('./Reconciliation'));
-const Comparison = lazy(() => import('./Comparison'));
+const Comparison = lazy(() => importInBackground(() => import('./Comparison')));
 
 export function BankBadge({ state }: { state?: Match['state'] }) {
   if (!state || !stateLabel(state)) return null;

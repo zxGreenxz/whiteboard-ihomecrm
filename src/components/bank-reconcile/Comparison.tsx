@@ -4,6 +4,7 @@ import { MoreHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { StorageImage } from '@/components/ui/storage-image';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { importInBackground } from '@/lib/chunkReload';
 import { useDenied } from '@/lib/bank-reconcile/queries';
 import { ledgerKey, ledgerOptions, useLedgerAccess, type LedgerAccess } from '@/lib/bank-reconcile/useLedger';
 import { ledger, type LinkAction, type Partition } from '@/lib/bank-reconcile/ledger';
@@ -12,7 +13,7 @@ import { methodText, dateText, errorMessage, messages, moneyText, matchText, pay
 import { BankBadge, type ComparisonProps } from './LedgerSlot';
 import { ReconcileBoundary } from './ReconcileBoundary';
 
-const AIResult = lazy(() => import('./AIResult'));
+const AIResult = lazy(() => importInBackground(() => import('./AIResult')));
 
 type Candidate = Match['candidates'][number];
 type Choice =
