@@ -515,7 +515,7 @@ const GeneralSettingsPage = () => {
   const updateGeofence = useUpdateAcceptanceGeofenceSetting();
 
   const handleSettingChange = (key: string, value: boolean | string | number) => {
-    const label = [...CONTRACT_SETTINGS, ...INVOICE_SETTINGS, ...PAYMENT_SETTINGS].find(item => item.key === key)?.label;
+    const label = [...CONTRACT_SETTINGS, ...INVOICE_SETTINGS].find(item => item.key === key)?.label;
     updateSetting.mutate({ key, value, label });
   };
 
