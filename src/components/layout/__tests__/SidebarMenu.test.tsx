@@ -92,6 +92,7 @@ vi.setConfig({ testTimeout: 20_000 });
 // Tấm nạp lười: lần nạp đầu trên máy bận lâu hơn mức chờ của findBy*, nạp sẵn ở đây.
 beforeAll(async () => { await import('../SidebarMenuEditor'); }, 60_000);
 beforeEach(() => {
+  client.clear();
   stored = undefined;
   io.perms = MANAGER;
   io.superAdmin = false;
@@ -123,6 +124,17 @@ describe('Cài đặt hệ thống', () => {
     expect(screen.queryByRole('searchbox')).toBeNull();
   });
 
+  it.each(['nhân viên', 'lỗi đọc quyền'])('chỉ còn một công ty đang hoạt động, cờ chủ nơi khác không đủ khi %s', async reason => {
+    io.owner = true;
+    if (reason === 'nhân viên') vi.mocked(readWorkAI).mockResolvedValueOnce({ owner: false });
+    else vi.mocked(readWorkAI).mockRejectedValueOnce(new Error('offline'));
+    mount(undefined, '/settings/hermes');
+    expect(menuText()).not.toContain('AI công việc');
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(readWorkAI).toHaveBeenCalledWith(io.org, expect.any(String), 1);
+    expect(menuText()).not.toContain('AI công việc');
+  });
+
   it('chủ ở công ty A không thấy cài đặt AI công việc khi đổi sang công ty B hoặc đọc lỗi', async () => {
     io.multi = io.owner = true;
     io.org = 'org-a';
@@ -141,11 +153,13 @@ describe('Cài đặt hệ thống', () => {
     expect(vi.mocked(readWorkAI).mock.calls.map(([org]) => org)).toEqual(['org-a', 'org-b', 'org-c']);
   });
 
-  it('bốn nhóm độc lập, chỉ tab đang mở được đánh dấu, không đưa trang cá nhân vào Người dùng', () => {
+  it('bốn nhóm độc lập, chỉ tab đang mở được đánh dấu, không đưa trang cá nhân vào Người dùng', async () => {
     io.perms = { __superadmin: true };
     io.superAdmin = true;
     io.owner = true;
+    vi.mocked(readWorkAI).mockResolvedValueOnce({ owner: true });
     mount(undefined, '/settings/hermes?from=zalo&tab=bai-hoc');
+    await waitFor(() => expect(menuText()).toContain('AI công việc'));
     const group = screen.getByText('CÀI ĐẶT HỆ THỐNG').parentElement!;
     const toggles = [...group.querySelectorAll('button[aria-expanded][aria-controls]')];
     expect(toggles.map(el => el.textContent)).toEqual(['Văn phòng', 'Quản lý', 'Người dùng', 'AI']);
@@ -175,7 +189,7 @@ describe('Cài đặt hệ thống', () => {
     expect(menuText()).toContain('Kết nối Hermes');
   });
 
-  it('phân biệt quyền xem thành viên, quyền duyệt, chủ công ty và super admin', () => {
+  it('phân biệt quyền xem thành viên, quyền duyệt, chủ công ty và super admin', async () => {
     io.perms = { users: { view: true } };
     const view = mount(undefined, '/settings/hermes');
     expect(menuText()).toContain('Người dùng');
@@ -185,9 +199,11 @@ describe('Cài đặt hệ thống', () => {
     expect(menuText()).toContain('Bài học chờ duyệt');
     expect(menuText()).not.toContain('Người dùng');
     expect(menuText()).not.toContain('Nguồn AI');
+    expect(readWorkAI).not.toHaveBeenCalled();
     io.owner = true;
+    vi.mocked(readWorkAI).mockResolvedValueOnce({ owner: true });
     view.rerender(tree());
-    expect(menuText()).toContain('AI công việc');
+    await waitFor(() => expect(menuText()).toContain('AI công việc'));
     expect(menuText()).not.toContain('Nguồn AI');
     io.owner = false;
     io.superAdmin = true;

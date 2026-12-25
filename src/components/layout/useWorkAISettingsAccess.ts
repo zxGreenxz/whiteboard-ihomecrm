@@ -3,14 +3,14 @@ import { useOrganization } from '@/contexts/OrganizationContext';
 import { readWorkAI } from '@/lib/workAI';
 import { vnTodayISO } from '@/lib/vnDate';
 
-// Cờ chủ công ty dùng chung đúng khi chỉ có một công ty. Với nhiều công ty,
-// đối chiếu cờ owner của chính màn AI theo công ty đã chọn. Chỉ cache boolean.
+// Cờ chung có thể đến từ một công ty đã tạm dừng, không còn trong danh bạ.
+// Luôn xác nhận với màn AI theo công ty đã chọn. Chỉ cache boolean.
 export function useWorkAISettingsAccess(userId: string | undefined, owner: boolean) {
-  const { selectedOrganizationId: org, isMultiOrg, isLoading, isError } = useOrganization();
+  const { selectedOrganizationId: org, isLoading, isError } = useOrganization();
   const ready = owner && !!userId && !!org && !isLoading && !isError;
   const access = useQuery({
     queryKey: ['work-ai-settings-owner', org, userId],
-    enabled: ready && isMultiOrg,
+    enabled: ready,
     staleTime: 5 * 60_000,
     retry: false,
     queryFn: async () => {
@@ -22,5 +22,5 @@ export function useWorkAISettingsAccess(userId: string | undefined, owner: boole
       return board.owner;
     },
   });
-  return ready && (!isMultiOrg || (access.isSuccess && access.data === true));
+  return ready && access.isSuccess && access.data === true;
 }
