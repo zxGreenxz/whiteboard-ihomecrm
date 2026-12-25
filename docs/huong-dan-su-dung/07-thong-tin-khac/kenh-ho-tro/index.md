@@ -54,7 +54,7 @@ Repo hiện không công bố một số điện thoại, email hay endpoint h�
 4. Xác định sổ quỹ và người giữ sổ; bấm **Xem lịch sử phiếu** để biết ai đã chi, hoàn tác hay huỷ.
 5. Đối chiếu Sổ quỹ/Dòng tiền: chỉ phiếu **Đã thu/Đã chi** mới có tiền ra vào.
 6. Nếu là hoàn tiền hoá đơn, nhớ rằng phiếu hoàn lập xong là **Chưa chi**, tiền chưa ra khỏi quỹ cho tới khi người giữ sổ bấm **Chi**.
-7. Nếu là cọc hoặc tiền thừa, kiểm cảnh báo nguồn dữ liệu: báo cáo **Danh sách tiền cọc** (đọc bảng cọc cũ) và **Tiền thừa** (tính theo chênh lệch hoá đơn) hiện chưa phải nguồn chuẩn cuối cùng — đối chiếu lại ngày 07/10/2026.
+7. Đối chiếu tiền cọc tại **Đặt cọc**. Với tiền khách trả dư, kiểm tra hoá đơn, các lần cấn trừ và hoàn tiền.
 
 ::: danger Không “F5 rồi bấm lại” với giao dịch tiền
 Tải lại trang có thể hữu ích cho lỗi hiển thị, nhưng không phải cách xác định giao dịch đã ghi hay chưa. Trước khi thử lại, phải kiểm id giao dịch, posting, sổ quỹ và lịch sử idempotency/reversal. Nếu chưa xác định được, dừng và báo lỗi.

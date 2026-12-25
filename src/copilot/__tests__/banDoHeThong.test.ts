@@ -27,6 +27,18 @@ describe('timTrang — chỉ đường theo việc cần làm', () => {
     expect(k[0].page.route).toBe('/invoices');
   });
 
+  it('quyền tiền dư và đọc riêng của Hermes không mở thêm lối vào trên web', () => {
+    const readOnly: PermissionsMap = {
+      excess_amounts: { view: true },
+      reports_finance: { payment_schedule: true, overpayment: true },
+    };
+    expect(banDoGon(readOnly)).not.toMatch(/\/invoices|\/reports\/finance/);
+    expect(timTrang('tiền thừa', readOnly)).toEqual([]);
+    const withInvoices = { ...readOnly, invoices: { view: true } };
+    expect(timTrang('tiền thừa', withInvoices)[0]?.page.route).toBe('/invoices');
+    expect(banDoGon(SUPER)).not.toMatch(/\/reports\/finance\/(payment-schedule|overpayment)/);
+  });
+
   it('gõ KHÔNG DẤU vẫn ra', () => {
     expect(timTrang('hoa don', SUPER)[0].page.route).toBe('/invoices');
   });

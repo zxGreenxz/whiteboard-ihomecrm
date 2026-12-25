@@ -73,7 +73,7 @@ Nếu chọn nhầm tiền, sổ hoặc hoá đơn, dùng **Hoàn tác** rồi g
 ## Tiền cọc và tiền thừa
 
 - Phần cọc và phần doanh thu được phân bổ trong cùng lần thu, không tạo một phiếu cọc tách rời.
-- Tiền khách trả dư giữ làm **Nợ khách** của hợp đồng và trừ vào hoá đơn kỳ sau; báo cáo [Tiền thừa](/03-quan-ly-van-hanh/tien-thua/) là báo cáo cũ, không phải số dư credit chuẩn.
+- Tiền khách trả dư giữ làm **Nợ khách** của hợp đồng và trừ vào hoá đơn kỳ sau.
 
 ## Thử trực tiếp trên sandbox
 

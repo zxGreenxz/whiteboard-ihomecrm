@@ -23,9 +23,7 @@ it("liệt kê đúng các báo cáo tài chính còn lại", () => {
     "/reports/finance/thu-ban-giao",
     "/reports/finance/cash-flow",
     "/reports/finance/profit-distribution",
-    "/reports/finance/payment-schedule",
-    "/reports/finance/overpayment",
     "/reports/finance/deposits",
   ]);
-  expect(markup).toContain(">7 lo");
+  expect(markup).toContain(">5 loại báo cáo");
 });

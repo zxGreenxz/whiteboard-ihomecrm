@@ -39,7 +39,7 @@ afterEach(cleanup);
 
 const full = { reports_finance: { profit_distribution: true, cash_flow: true }, shareholder_profit: { view_building_totals: true } };
 
-describe("ba báo cáo tài chính đã gỡ", () => {
+describe("các báo cáo tài chính đã gỡ", () => {
   it.each(["/reports/finance/business-performance", "/reports/finance/analysis"])("%s chuyển theo quyền của người xem", (from) => {
     expect(landing(from, full)).toBe(profit);
     cleanup();
@@ -49,6 +49,10 @@ describe("ba báo cáo tài chính đã gỡ", () => {
   });
 
   it.each([
+    ["/reports/finance/payment-schedule", "/reports/finance"],
+    ["/reports/finance/overpayment", "/reports/finance"],
+    ["/report/finance/billing-calendar", "/reports/finance"],
+    ["/report/finance/prepaid", "/reports/finance"],
     ["/reports/finance/daily-cashbook", cashFlow],
     ["/reports/finance/cash-book", cashFlow],
     ["/report/finance/cashbook", cashFlow],
@@ -66,7 +70,7 @@ describe("ba báo cáo tài chính đã gỡ", () => {
   it("không còn mục nào trên menu trỏ tới đường dẫn cũ", () => {
     const hrefs = navigationGroups.flatMap((group) => group.items.flatMap((entry) => ("items" in entry ? entry.items : [entry]))).map((item) => item.href);
     expect(hrefs).toContain(cashFlow);
-    for (const path of ["business-performance", "analysis", "daily-cashbook", "cash-book"]) {
+    for (const path of ["business-performance", "analysis", "daily-cashbook", "cash-book", "payment-schedule", "overpayment"]) {
       expect(hrefs).not.toContain(`/reports/finance/${path}`);
     }
   });

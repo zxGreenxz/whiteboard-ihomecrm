@@ -51,9 +51,6 @@ contract giữ ngữ cảnh tên trang đã lọc quyền như trước; không 
   bằng chứng: chỉ báo chi tiết chưa xác minh, không suy đoán ID/tên từ bộ nhớ.
 - Nhiều dòng vật tư bung cùng lúc không đại diện cho một bản ghi duy nhất. Các thẻ việc cọc
   tổng hợp và form tạo/sửa không được giả làm thực thể đọc. Không gửi draft hoặc dữ liệu form.
-- Các ô phòng ở OverpaymentReport/PaymentScheduleReport hiện chỉ có “Tất cả phòng” và không
-  tham gia lọc dữ liệu; không khai room_id từ state đó. Lịch thu dùng ngày đã lên hóa đơn đến,
-  không coi khoảng ngày đó là ngày phát sinh phiếu.
 
 Kiểm thử: `activePageContext`, `mountedPageContext`, `roomsPageContext`, `reportPageContext`;
 các bộ kiểm thử `pageContextRich`, `banDoHeThong`, `ChatPanel` giữ hồi quy. Các test DOM dùng
