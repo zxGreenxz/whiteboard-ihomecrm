@@ -349,7 +349,10 @@ const noticeText = (notice: Notification): { text: string; note?: string } => {
 /** Thay đổi bảng tự thấy và thông báo của ô, gộp thành một dòng thời gian, mới nhất trước. */
 export function journalOf(changes: readonly TileChange[], notices: TileNotices, perms: PermsLike): JournalEntry[] {
   const seen = changes.map((change): JournalEntry => ({
-    key: change.key, at: change.at, who: change.actor, text: change.text, path: openablePath(change.path, perms), fresh: !change.seen,
+    key: change.key, at: change.at, text: change.text, fresh: !change.seen,
+    // Tin cũ lưu theo phòng có thể trỏ sang hoá đơn của hợp đồng khác. Chỉ mở từ dòng chứng từ.
+    who: change.tileId === 'chua-thu' && change.path ? undefined : change.actor,
+    path: change.tileId === 'chua-thu' ? null : openablePath(change.path, perms),
     note: change.from === change.to ? undefined
       : `${formatValue(change.kind, change.from, change.unit)} → ${formatValue(change.kind, change.to, change.unit)}`,
   }));
