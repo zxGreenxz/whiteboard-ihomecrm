@@ -1,3 +1,4 @@
+import { LedgerDetail } from "@/components/bank-reconcile/LedgerSlot";
 import {QueryRegion} from '@/components/errors/QueryRegion';
 import { RefreshBar } from '@/components/loading/LoadingState';
 import { useIncomeExpenseDetail } from "@/hooks/income-expenses/detailRead";
@@ -57,6 +58,7 @@ import { VoucherSheetReadState } from "@/components/income-expenses/VoucherReadS
 import { detailReadErrorMessage, useSheetStill, voucherDetailView } from "@/components/income-expenses/voucherSheetState";
 
 interface Props {
+  openBankVoucher?: (id: string) => void;
   voucher?: IncomeExpenseWithRelations;
   voucherId?: string;
   /** Tổ chức của dòng vừa bấm — chỉ để tải chi tiết song song (loadIncomeExpenseDetail). */
@@ -117,6 +119,7 @@ function IncomeExpenseDetailMobileContent({
   onClose,
   actions,
   still = false,
+  openBankVoucher,
   locked = false,
 }: Props & { voucher: IncomeExpenseWithRelations; still?: boolean; locked?: boolean }) {
   const navigate = useNavigate();
@@ -447,6 +450,9 @@ function IncomeExpenseDetailMobileContent({
         </fieldset>
 
         {/* Chỉ để xem — không khoá: mạng chậm vẫn mở được ảnh bill trong lúc chờ bản mới. */}
+        {!locked && <LedgerDetail voucher={v} attachments={attachments}
+            viewImage={setLightboxIdx} open={openBankVoucher} />}
+
         {attachments.length > 0 && (
           <>
             <div className="vd-sec">

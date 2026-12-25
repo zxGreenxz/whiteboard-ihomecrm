@@ -89,8 +89,8 @@ export function Panel({ sources, today, company, scope }: Props & { company: str
     </div>
     <div role="status" className="flex flex-wrap items-center justify-between gap-2 text-sm">
       <span>{busy ? 'Đang xử lý…' : !data ? (query.isError ? 'Chưa tải được tài khoản. ' + errorMessage(query.error) : 'Đang đọc tin…')
-        : 'Còn ' + data.remaining + ' tin' + (data.paused ? ' · Tạm dừng ' + data.paused : '')
-          + (data.errors ? ' · ' + data.errors + ' tin cần kiểm tra' : '')}</span>
+        : [data.remaining && 'Đang đọc, còn ' + data.remaining + ' tin', data.paused && 'Tạm dừng ' + data.paused,
+          data.errors && data.errors + ' tin cần kiểm tra'].filter(Boolean).join(' · ')}</span>
       <Button className="min-h-11" variant="outline" disabled={busy || query.isFetching}
         onClick={() => void query.refetch()}>Tải lại</Button>
     </div>

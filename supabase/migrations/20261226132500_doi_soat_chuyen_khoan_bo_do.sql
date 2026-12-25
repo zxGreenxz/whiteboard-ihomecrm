@@ -680,7 +680,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $fn
     SELECT t.id,t.gid,NULL,'eligible',t.book,t.day,t.snapshot,g.conflict
     FROM tx t JOIN groups g ON g.gid=t.gid WHERE target_kind='tx' AND t.id=ANY(ids)
   ), choices AS MATERIALIZED (
-    SELECT d.*,CASE WHEN target_kind='tx' THEN d.gid ELSE d.vid END AS endpoint,
+    SELECT d.*,jsonb_array_length(g.members) AS reports,CASE WHEN target_kind='tx' THEN d.gid ELSE d.vid END AS endpoint,
       CASE WHEN target_kind<>'label' THEN encode(sha256(convert_to(jsonb_build_array(d.vs,d.ts,g.members,d.vg,d.gv)::text,'UTF8')),'hex') END AS ver
     FROM degrees d JOIN groups g ON g.gid=d.gid
     WHERE (CASE WHEN target_kind='tx' THEN d.gid ELSE d.vid END) IN (SELECT t.endpoint FROM targets t)
@@ -696,7 +696,9 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $fn
         'at',e.at_time,'day',e.day,'amount',trunc(CASE WHEN target_kind='tx' THEN e.paid ELSE e.incoming END)::text,
         'delta',trunc(e.diff)::text,'book',e.book,'payerName',e.payer,'version',e.ver,
         'selectable',e.free AND e.ready AND e.diff=0 AND NOT e.hidden AND NOT e.contested,
-        'used',NOT e.free)) END ORDER BY e.free DESC,abs(e.diff),e.vid,e.gid)
+        'reports',e.reports,'used',NOT e.free,
+        'usedVoucherId',CASE WHEN target_kind='voucher' AND e.tl IN (SELECT id FROM readable_links)
+          THEN (SELECT l.voucher_id FROM links l WHERE l.id=e.tl AND l.voucher_id<>e.vid) END)) END ORDER BY e.free DESC,abs(e.diff),e.vid,e.gid)
         FILTER (WHERE e.visible) AS candidates
     FROM choices e GROUP BY e.endpoint
   ), coverage AS MATERIALIZED (
@@ -724,8 +726,8 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $fn
     JOIN coverage c ON c.book=t.book AND c.day=t.day
   )
   SELECT a.id,a.st,CASE WHEN target_kind='label' THEN jsonb_build_object(
-    'hasImage',a.snap->>'image' IS NOT NULL,'candidates',CASE WHEN a.hidden THEN '[]'::jsonb ELSE coalesce(a.candidates,'[]') END)
-    ELSE jsonb_build_object('state',a.st,'coverage',a.coverage,'ai',jsonb_build_object('state','off'),
+    'method',a.method,'mapped',a.coverage->'mapped','hasImage',a.snap->>'image' IS NOT NULL,'candidates',CASE WHEN a.hidden THEN '[]'::jsonb ELSE coalesce(a.candidates,'[]') END)
+    ELSE jsonb_build_object('state',a.st,'method',a.method,'coverage',a.coverage,'ai',jsonb_build_object('state','off'),
     'version',CASE WHEN NOT coalesce(a.hidden,false) THEN a.candidates->0->>'version' END,
     'reasons',to_jsonb(array_remove(ARRAY[
       CASE WHEN a.st='suggested' THEN 'bank:exact_unique' END,
@@ -785,6 +787,9 @@ BEGIN
       WHEN k IN ('enabled','confirmEnabled','aiEnabled','verified','hasImage') THEN jsonb_typeof(j)<>'boolean'
       WHEN k='version' THEN v !~ '^[a-f0-9]{64}$'
       WHEN k='method' THEN v NOT IN ('TK','TT')
+      WHEN k='states' THEN jsonb_array_length(j) NOT BETWEEN 1 AND 7 OR EXISTS (
+        SELECT FROM jsonb_array_elements_text(j) z WHERE z IS NULL OR z NOT IN
+          ('linked','review_held','suggested','review','used','unavailable','not_seen'))
       WHEN k='state' THEN v NOT IN ('not_applicable','linked','review_held','suggested','review','used','no_voucher','unavailable','not_seen')
       WHEN k='sources' THEN jsonb_array_length(j) NOT BETWEEN 1 AND 100 OR EXISTS (
         SELECT FROM jsonb_array_elements(j) src WHERE jsonb_typeof(src)<>'string' OR length(btrim(src#>>'{}')) NOT BETWEEN 1 AND 128)
@@ -954,7 +959,22 @@ BEGIN
   LOOP
     IF line.allowed IS NOT TRUE OR line.match IS NULL THEN RAISE insufficient_privilege; END IF;
     m:=CASE WHEN line.full_view THEN line.match ELSE app_private.bank_rec_redact_v1(line.match) END;
+    -- Chỉ trả nhóm và phiên bản từng tin cho G có quyền cả sổ.
+    IF x ? 'voucherId' AND line.can_act AND jsonb_array_length(m->'candidates')>0
+      AND EXISTS (SELECT FROM app_private.bank_rec_buildings_v1(o,line.account_id))
+      AND NOT EXISTS (SELECT FROM app_private.bank_rec_buildings_v1(o,line.account_id) b
+        WHERE app_private.bank_rec_access_v1(o,b,line.account_id,'confirm') IS NOT TRUE) THEN
+      SELECT jsonb_set(m,'{candidates}',jsonb_agg(e.item||jsonb_build_object(
+        'groupId',t.group_id,'members',(SELECT jsonb_agg(jsonb_build_object(
+          'txId',u.id,'rev',u.rev,'dupState',u.dup_state,'at',u.effective_at) ORDER BY u.id)
+          FROM app_private.bank_transactions u WHERE u.organization_id=o AND u.account_id=line.account_id
+            AND u.group_id=t.group_id AND u.state='active')) ORDER BY e.pos)) INTO m
+      FROM jsonb_array_elements(m->'candidates') WITH ORDINALITY e(item,pos)
+      JOIN app_private.bank_transactions t ON t.organization_id=o AND t.account_id=line.account_id AND t.id=(e.item->>'txId')::uuid;
+    END IF;
     lines:=lines||(CASE WHEN line.full_view THEN jsonb_build_object('voucherId',line.id,'tenderId',line.tender) ELSE '{}'::jsonb END
+      || CASE WHEN x ? 'voucherId' AND line.full_view THEN jsonb_build_object(
+        'defaults',jsonb_build_object('days',s.days,'delta',s.max_delta)) ELSE '{}'::jsonb END
       || jsonb_build_object('match',m,'proofIds','[]'::jsonb,
         'canConfirm',line.can_act AND EXISTS (SELECT FROM jsonb_array_elements(m->'candidates') e WHERE (e->>'selectable')::boolean),
         'canUnlink',line.can_act AND m#>>'{link,id}' IS NOT NULL,'canForget',line.can_act AND m#>>'{link,forgotten}'='false'));
@@ -976,8 +996,9 @@ BEGIN
     PERFORM app_private.bank_rec_input_v1(f,'{voucherIds}','{}');
   ELSE
     PERFORM app_private.bank_rec_input_v1(f,'{from,to}',
-      '{accountId,buildingIds,roomIds,state,amount,days,delta,minDiff,maxDiff,hasImage,verified,creatorId,sources,itemTypeIds,period,query}');
+      '{accountId,buildingIds,roomIds,state,states,amount,days,delta,minDiff,maxDiff,hasImage,verified,creatorId,sources,itemTypeIds,period,query}');
   END IF;
+  IF f ?& ARRAY['states','state'] THEN RAISE invalid_parameter_value; END IF;
   IF (f->>'to')::date-(f->>'from')::date NOT BETWEEN 0 AND 89 OR (f->>'minDiff')::int>(f->>'maxDiff')::int THEN
     RAISE invalid_parameter_value;
   END IF;
@@ -1020,7 +1041,7 @@ $fn$;
 CREATE OR REPLACE FUNCTION app_private.bank_rec_vouchers_core_v1(o uuid,f jsonb,c jsonb,n integer,ids uuid[],books uuid[])
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog,pg_temp SET timezone='UTC' AS $fn$
 DECLARE
-  s app_private.bank_settings; token text; items jsonb; d integer; spread numeric; a uuid; access_map jsonb;
+  s app_private.bank_settings; token text; items jsonb; counts jsonb; d integer; spread numeric; a uuid; access_map jsonb;
 BEGIN
   IF auth.uid() IS NULL THEN RAISE insufficient_privilege; END IF;
   s:=app_private.bank_rec_enabled_v1(o);
@@ -1039,7 +1060,7 @@ BEGIN
       WHERE (a IS NULL OR a=book) AND NOT coalesce(access_map ? (book::text||b::text),false)
         AND app_private.bank_rec_access_v1(o,b,book,'view'))) THEN RAISE insufficient_privilege; END IF;
   WITH base AS MATERIALIZED (
-    SELECT v.id,v.account_id,v.building_id,v.total_amount,coalesce(po.posted_on,v.voucher_date) AS day
+    SELECT v.id,v.code,v.account_id,v.building_id,v.total_amount,coalesce(po.posted_on,v.voucher_date) AS day
     FROM public.income_expenses v LEFT JOIN public.income_expense_postings po ON po.id=v.active_posting_id_v2
       AND v.posting_status='POSTED' AND po.organization_id=o
     WHERE (access_map->>(v.account_id::text||v.building_id::text))::boolean AND v.organization_id=o AND v.id=ANY(ids) AND v.account_id=ANY(books)
@@ -1061,12 +1082,24 @@ BEGIN
     SELECT * FROM app_private.bank_rec_match_v1(o,'label',ARRAY(SELECT id FROM base),NULL,d,spread,access_map) m
     WHERE (NOT f ? 'state' OR m.state=f->>'state') AND app_private.bank_rec_diff_v1(f,m.match)
   ), filtered AS MATERIALIZED (
-    SELECT b.*,m.state,(m.match->>'hasImage')::boolean AS has_image
+    SELECT b.*,m.state,m.match->>'method' AS method,(m.match->>'mapped')::boolean AS mapped,(m.match->>'hasImage')::boolean AS has_image
     FROM base b JOIN matched m ON m.subject_id=b.id
   )
   SELECT jsonb_agg(jsonb_build_object('id',v.id,'at',v.day,'amount',v.total_amount,'state',v.state,
-    'row',jsonb_build_object('voucherId',v.id,'day',v.day,'state',v.state,'hasImage',v.has_image))) INTO items
-  FROM filtered v WHERE NOT f ? 'hasImage' OR v.has_image=(f->>'hasImage')::boolean;
+    'row',jsonb_build_object('voucherId',v.id,'day',v.day,'state',v.state,'hasImage',v.has_image,
+      'method',v.method,'mapped',v.mapped,'code',v.code,'accountId',v.account_id,'buildingId',v.building_id,
+      'amount',trunc(v.total_amount)::text))) INTO items
+  FROM filtered v WHERE (NOT f ? 'hasImage' OR v.has_image=(f->>'hasImage')::boolean)
+    AND (NOT f ? 'states' OR (v.method IN ('TK','TT') AND v.state<>'not_applicable'));
+  IF f ? 'states' THEN
+    -- Đếm toàn kỳ sau các bộ lọc khác, rồi mới chọn nhóm trạng thái và trang.
+    SELECT coalesce(jsonb_object_agg(st,cnt),'{}') INTO counts FROM (
+      SELECT j->>'state' AS st,count(*) AS cnt FROM jsonb_array_elements(items) j GROUP BY 1) g;
+    SELECT jsonb_agg(j) INTO items FROM jsonb_array_elements(items) j WHERE f->'states' ? (j->>'state');
+    RETURN jsonb_set(app_private.bank_rec_page_v1(items,c,n,token,CASE WHEN a IS NOT NULL THEN
+      app_private.bank_rec_coverage_v1(o,a,(f->>'from')::date,(f->>'to')::date) ELSE '{"covered":false}'::jsonb END),
+      '{data,byState}',counts);
+  END IF;
   IF f ? 'voucherIds' AND coalesce(jsonb_array_length(items),0)<>jsonb_array_length(f->'voucherIds') THEN
     RAISE insufficient_privilege;
   END IF;
@@ -1096,12 +1129,12 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
     WHERE ls.state='linked' AND l.voucher_id IN (SELECT app_private.bank_rec_visible_v1(o,ARRAY(SELECT voucher_id FROM prior),false))
     GROUP BY l.contract_id,l.room_id,l.payer_name
   ), rooms AS MATERIALIZED (
-    SELECT h.id,h.room_id,r.building_id,regexp_replace(upper(trim(r.name)),'^P([0-9]{2,3})$','\1') AS code,h.start_date,coalesce(h.actual_end_date,h.end_date) AS end_date
+    SELECT h.id,h.room_id,r.name AS room_name,r.building_id,regexp_replace(upper(trim(r.name)),'^P([0-9]{2,3})$','\1') AS code,h.start_date,coalesce(h.actual_end_date,h.end_date) AS end_date
     FROM public.contracts h JOIN public.rooms r ON r.organization_id=o AND r.id=h.room_id
     WHERE h.organization_id=o AND h.id=ANY(contracts) AND h.deleted_at IS NULL AND h.status<>'DRAFT'
       AND r.deleted_at IS NULL AND r.building_id=ANY(buildings)
   ), names AS MATERIALIZED (
-    SELECT cc.contract_id,cc.customer_id,cc.is_representative,app_private.bank_rec_name_v1(p.full_name) AS name
+    SELECT cc.contract_id,cc.customer_id,p.full_name AS customer_name,cc.is_representative,app_private.bank_rec_name_v1(p.full_name) AS name
     FROM public.contract_customers cc JOIN public.customers p ON p.id=cc.customer_id AND p.organization_id=o
     WHERE cc.organization_id=o AND cc.id=ANY(parties) AND p.deleted_at IS NULL
       AND cc.contract_id IN (SELECT id FROM rooms)
@@ -1114,7 +1147,7 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
     WHERE i.organization_id=o AND i.id=ANY(invoices) AND i.deleted_at IS NULL
       AND i.status IN ('APPROVED','PARTIAL_PAID','OVERDUE') AND i.total_amount>coalesce(i.paid_amount,0)
   ), options AS MATERIALIZED (
-    SELECT q.tx,q.day,h.id,h.room_id,h.building_id,x.times,x.last_at,x.sources,i.id AS invoice,
+    SELECT q.tx,q.day,h.id,h.room_id,h.room_name,h.building_id,x.times,x.last_at,x.sources,i.id AS invoice,
       CASE WHEN p.contract_id IS NOT NULL THEN p.customer_id ELSE rep.customer_id END AS customer_id,
       (q.room_code=h.code AND i.id IS NOT NULL) IS TRUE AS room_match,
       CASE WHEN x.times>0 THEN 'crm:confirmed_payer'
@@ -1146,6 +1179,8 @@ LANGUAGE sql STABLE SET search_path=pg_catalog,pg_temp AS $fn$
       WHERE NOT c.many AND p.invoice IS NOT NULL) scopes
   )
   SELECT c.tx,CASE WHEN c.many THEN '[]'::jsonb ELSE jsonb_agg(jsonb_build_object(
+      'roomName',p.room_name,'customerName',(SELECT nm.customer_name FROM names nm
+        WHERE nm.customer_id=p.customer_id AND nm.contract_id=p.id LIMIT 1),
       'roomId',p.room_id,'contractId',p.id,'customerId',p.customer_id,'buildingId',p.building_id,'invoiceId',p.invoice,
       'count',coalesce(p.times,0),'lastAt',p.last_at,'sources',coalesce(p.sources,'{}'),'reason',p.reason,
       'canOpen',p.invoice IS NOT NULL AND perm.can_collect AND NOT EXISTS (SELECT FROM public.contracts other

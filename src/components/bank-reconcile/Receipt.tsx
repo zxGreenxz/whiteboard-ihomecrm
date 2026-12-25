@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { ledgerRoot } from '@/lib/bank-reconcile/context';
 import { Button } from '@/components/ui/button';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { bank, BankError, type DetailLine } from '@/lib/bank-reconcile/service';
 import { errorMessage, matchText, messages, paymentText } from '@/lib/bank-reconcile/messages';
 import { limited, useBankEnabled, type Scope } from '@/lib/bank-reconcile/queries';
@@ -11,10 +12,10 @@ type Result = { lines: DetailLine[]; error?: string };
 
 export default function Receipt({ scope, rows, close }: Props) {
   const flag = useBankEnabled(scope);
+  const client = useQueryClient();
   const [results, setResults] = useState<Record<string, Result>>({});
   const [claims, setClaims] = useState<Record<string, string>>({});
   const [refresh, setRefresh] = useState(0);
-  const closeButton = useRef<HTMLButtonElement>(null);
   const enabled = flag.data === true && !flag.isError;
   useEffect(() => {
     if (flag.data === false || flag.isError) close();
@@ -33,38 +34,35 @@ export default function Receipt({ scope, rows, close }: Props) {
     return () => controller.abort();
   }, [scope.org, rows, refresh, enabled]);
 
-  // Không bật hộp trống cho TT ngoài phạm vi, không đợi detail trong đường thu.
-  if (!enabled || !Object.values(results).some(r => r.error || r.lines.some(l => l.match.state !== 'not_applicable'))) return null;
-  return <Dialog open onOpenChange={open => { if (!open) close(); }}>
-    <DialogContent className="max-h-[85dvh] gap-3 overflow-y-auto pb-0" hideClose
-      onOpenAutoFocus={e => { e.preventDefault(); closeButton.current?.focus({ preventScroll: true }); }}>
-      <DialogTitle>Đã lưu phiếu thu</DialogTitle>
-      <DialogDescription>Đối chiếu tiền vào từng phiếu. Ghép không ghi thu thêm.</DialogDescription>
+  const actionable = ({ match, canConfirm, voucherId }: DetailLine) =>
+    ['used', 'review', 'review_held'].includes(match.state) ||
+    (match.state === 'suggested' && canConfirm && voucherId &&
+      match.candidates.filter(c => c.selectable && c.txId && c.version).length === 1);
+  if (!enabled || !Object.values(results).some(r => r.lines.some(actionable))) return null;
+  return <aside aria-label="Đã lưu phiếu thu" className="fixed right-2 top-[max(0.5rem,env(safe-area-inset-top))] z-40 max-h-[32dvh] w-[min(24rem,calc(100vw-1rem))] space-y-2 overflow-auto rounded-xl border bg-background p-3 shadow-lg sm:right-5 sm:top-5 sm:max-h-[50dvh]">
+      <div className="flex items-center justify-between gap-2">
+        <strong className="text-sm">Đã lưu phiếu thu</strong>
+        <Button variant="ghost" className="min-h-11 text-muted-foreground" onClick={close}>Đóng</Button>
+      </div>
+      <p className="text-xs">Ghép không đổi trạng thái phiếu, sổ quỹ hay công nợ.</p>
       {rows.map(row => {
         const result = results[row.collectionId];
-        const lines = result?.lines.filter(line => line.match.state !== 'not_applicable');
-        if (result && !result.error && !lines?.length) return null;
+        const lines = result?.lines.filter(actionable);
+        if (!lines?.length) return null;
         return <section key={row.collectionId} className="space-y-2 rounded-lg border p-3 text-sm">
           <h3 className="font-semibold">{row.label}{row.recovered && ' · Đã khôi phục lần thu trước'}</h3>
-          {!result && <p role="status">{messages.searching}</p>}
-          {result?.error && <p role="status">{messages.saved}. {result.error}</p>}
           {lines?.map((line, i) => <Pair key={line.voucherId ?? i} org={scope.org} line={line} claims={claims}
+            linked={() => void client.invalidateQueries({ queryKey: ledgerRoot(scope) })}
             claim={(tx, voucher) => setClaims(old => ({ ...old, [tx]: voucher }))}
             reload={() => { setClaims({}); setResults({}); setRefresh(r => r + 1); }} />)}
         </section>;
       })}
-      <div className="sticky bottom-0 flex flex-wrap justify-end gap-2 border-t bg-background py-3">
-        {Object.values(results).some(r => r.error) && <Button className="min-h-11" variant="outline"
-          onClick={() => setRefresh(r => r + 1)}>Đọc lại kết quả</Button>}
-        <Button ref={closeButton} className="min-h-11" onClick={close}>Đóng</Button>
-      </div>
-    </DialogContent>
-  </Dialog>;
+  </aside>;
 }
 
-function Pair({ org, line, reload, claims, claim }: {
+function Pair({ org, line, reload, claims, claim, linked }: {
   org: string; line: DetailLine; reload: () => void; claims: Record<string, string>;
-  claim: (tx: string, voucher: string) => void;
+  linked: () => void; claim: (tx: string, voucher: string) => void;
 }) {
   const { voucherId, match } = line;
   const [state, setState] = useState<'ready' | 'saving' | 'linked' | 'error' | 'expired'>('ready');
@@ -92,6 +90,7 @@ function Pair({ org, line, reload, claims, claim }: {
       });
       if (result.state !== 'linked') throw new BankError('PT409');
       setState('linked');
+      linked();
     } catch (error) {
       setIssue(errorMessage(error));
       setState(error instanceof BankError && ['42501', 'PT409'].includes(error.code) ? 'expired' : 'error');

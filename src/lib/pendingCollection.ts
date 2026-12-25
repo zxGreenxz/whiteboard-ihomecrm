@@ -93,8 +93,7 @@ function readLookup(value:unknown,pending:PendingCollection):LookupVerdict {
   if(typeof row.id!=='string'||!row.id||row.invoice_id!==pending.invoiceId||row.organization_id!==pending.organizationId||row.actor_id!==pending.userId||row.idempotency_key!==pending.idempotencyKey)return {kind:'unclear'};
   if(row.status==='REVERSED')return {kind:'reversed',collectionId:row.id};
   if(row.status!=='ACTIVE')return {kind:'unclear'};
-  const hasTransfer=Array.isArray(row.tenders)&&row.tenders.some(t=>t?.payment_method==='TK'||t?.payment_method==='TT');
-  try{return {kind:'active',receipt:{collection_id:row.id,invoice_id:row.invoice_id,applied_amount:financialReadNumber(row.applied_amount),recovered:true,has_transfer:hasTransfer}};}
+  try{return {kind:'active',receipt:{collection_id:row.id,invoice_id:row.invoice_id,applied_amount:financialReadNumber(row.applied_amount),recovered:true}};}
   catch{return {kind:'unclear'};}
 }
 const confirmedReceipt=(result:Record<string,unknown>,scope:CollectionScope)=>result&&result.invoice_id===scope.invoiceId&&typeof result.collection_id==='string'&&!!result.collection_id;

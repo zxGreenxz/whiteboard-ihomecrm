@@ -5,12 +5,15 @@ const id = z.guid();
 const version = z.string().regex(/^[a-f0-9]{64}$/);
 const time = z.iso.datetime({ offset: true });
 const candidate = z.object({
+  reports: z.int().positive().optional(), usedVoucherId: id.optional(), groupId: id.optional(),
+  members: z.array(z.object({ txId: id, rev: z.int(), dupState: z.string(), at: time })).optional(),
   amount: z.string().regex(/^[1-9]\d{0,17}$/), at: time,
   txId: id.optional(), voucherId: id.optional(), book: id.optional(), day: z.iso.date().optional(),
   payerName: z.string().max(100).optional(), delta: z.string().optional(),
   version: version.optional(), selectable: z.boolean().optional(), used: z.boolean().optional(),
 });
 export const matchSchema = z.object({
+  method: z.string().nullish(),
   state: z.enum(['suggested', 'review', 'review_held', 'used', 'linked', 'not_seen',
     'unavailable', 'not_applicable', 'no_voucher']),
   candidates: z.array(candidate),
@@ -25,6 +28,7 @@ export const matchSchema = z.object({
 });
 export type Match = z.infer<typeof matchSchema>;
 const detailLine = z.object({
+  defaults: z.object({ days: z.literal([0, 1, 3]), delta: z.literal([0, 1000, 5000, 10000]) }).optional(),
   voucherId: id.optional(), tenderId: id.nullish(), match: matchSchema, proofIds: z.array(id),
   canConfirm: z.boolean(), canUnlink: z.boolean(), canForget: z.boolean().nullable(),
 });
@@ -48,7 +52,7 @@ export class BankError extends Error {
 }
 
 // Giới hạn phần chưa có trong generated types vào một chỗ. Không đưa lỗi PostgREST hay dữ liệu thô vào toast/log.
-type Name = 'settings' | 'preview' | 'detail' | 'confirm' | 'map' | 'sources';
+type Name = 'vouchers' | 'incoming' | 'duplicates' | 'link_action' | 'settings' | 'preview' | 'detail' | 'confirm' | 'map' | 'sources';
 type Transport = (name: string, args: object) => {
   abortSignal(signal: AbortSignal): PromiseLike<{ data: unknown; error: { code?: string } | null }>;
 };
@@ -73,8 +77,9 @@ export async function readBank<T>(name: Name, args: object, schema: z.ZodType<T>
 }
 
 export const bank = {
-  enabled: async (o: string) =>
-    (await readBank('settings', { o, q: null, x: null }, z.object({ enabled: z.boolean() }))).enabled,
+  flags: (o: string) => readBank('settings', { o, q: null, x: null },
+    z.object({ enabled: z.boolean(), canManage: z.boolean().optional() })),
+  enabled: async (o: string) => (await bank.flags(o)).enabled,
   settings: (o: string, q: string | null = null, x: SettingChange | null = null) => readBank('settings', { o, q, x }, settings),
   preview: (o: string, x: Preview, signal: AbortSignal) =>
     readBank('preview', { o, x }, z.object({ match: matchSchema, version }), signal),

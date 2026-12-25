@@ -1,3 +1,5 @@
+import { BankBadge, LedgerTab } from "@/components/bank-reconcile/LedgerSlot";
+import { useLedgerAccess, useVoucherLabels } from "@/lib/bank-reconcile/useLedger";
 import { QueryRegion } from "@/components/errors/QueryRegion";
 import { LoadingState } from "@/components/loading/LoadingState";
 import { useIncomeExpenseDetail } from "@/hooks/income-expenses/detailRead";
@@ -121,6 +123,9 @@ export default function IncomeExpenseMobilePage() {
   const pagination = usePagination(MOBILE_FIRST_PAGE_SIZE);
   // Giữ qua F5; đường dẫn mở sẵn bộ lọc (Sổ quỹ, thông báo) vẫn thắng. Cùng một hook với trang máy tính.
   const [filters, setFilters] = useVoucherFilters("flt:income-expense-mb:filters", pagination.setPage);
+  const access = useLedgerAccess();
+  const [showLedger, setShowLedger] = useState(false);
+  const inLedger = showLedger && !!access;
   const [viewMode, setViewMode] = usePersistedState<"individual" | "batch">("flt:income-expense-mb:viewMode", "individual");
   const [filterOpen, setFilterOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -196,6 +201,20 @@ export default function IncomeExpenseMobilePage() {
   const { data: revisionCounts } = useRevisionCounts(vouchers.map((x) => x.id));
   // Tên hiển thị (chủ chốt 23/10/2026): thẻ đã có dòng "toà - phòng" nên không chèn phòng vào tên.
   const displayNameOf = useVoucherDisplayNames(vouchers, { includeRoom: false });
+  // Khi bấm Xem thêm, duy trì các lô nhãn đã đọc trong lúc chờ trang nối dài.
+  // Không dùng lại bản xem trước để vẽ dòng hoặc nhận thao tác.
+  const [appending, setAppending] = useState(false);
+  useEffect(() => {
+    if (!listQuery.isPlaceholderData) setAppending(false);
+  }, [listQuery.isPlaceholderData]);
+  const keepLabels = appending && listQuery.isPlaceholderData && viewMode === "individual"
+    && search === debounced && !parsed.pending;
+  const labels = useVoucherLabels(inLedger || (waitingForList && !keepLabels) ? null : access,
+    keepLabels ? listResult?.data ?? [] : vouchers, true);
+  const openBankVoucher = (id: string) => {
+    setDetailPreview(null);
+    setDetailVoucherId(id);
+  };
   const totalCount = listResult?.totalCount ?? 0;
   const batches = batchResult?.data ?? [];
   const batchTotalCount = batchResult?.totalCount ?? 0;
@@ -262,6 +281,7 @@ export default function IncomeExpenseMobilePage() {
           </div>
 
           <div className="mbody">
+            {!inLedger && <>
             {/* Tìm kiếm + nút lọc */}
             <div className="tksearch">
               <div className="tksearch-in">
@@ -344,11 +364,13 @@ export default function IncomeExpenseMobilePage() {
               onChange={setFilters}
             />
 
+            </>}
             {/* Phiếu lẻ / Phiếu tổng */}
             <div className="ieseg">
               <button
-                className={"ieseg-b" + (viewMode === "individual" ? " on" : "")}
+                className={"ieseg-b" + (!inLedger && viewMode === "individual" ? " on" : "")}
                 onClick={() => {
+                  setShowLedger(false);
                   setViewMode("individual");
                   setDebounced(search);
                   pagination.setPage(1);
@@ -357,8 +379,9 @@ export default function IncomeExpenseMobilePage() {
                 Phiếu lẻ
               </button>
               <button
-                className={"ieseg-b" + (viewMode === "batch" ? " on" : "")}
+                className={"ieseg-b" + (!inLedger && viewMode === "batch" ? " on" : "")}
                 onClick={() => {
+                  setShowLedger(false);
                   setViewMode("batch");
                   setDebounced(search);
                   pagination.setPage(1);
@@ -366,8 +389,11 @@ export default function IncomeExpenseMobilePage() {
               >
                 Phiếu tổng
               </button>
+              {access && <button type="button" className={'ieseg-b' + (inLedger ? ' on' : '')}
+                aria-pressed={inLedger} onClick={() => setShowLedger(true)}>Đối soát</button>}
             </div>
 
+            {inLedger ? <LedgerTab access={access} open={openBankVoucher} /> :
             <QueryRegion label="danh sách phiếu thu chi" queries={[activeListQuery]} skeleton="list">
         {waitingForList ? (
           <LoadingState label="danh sách phiếu thu chi" variant="list" onRetry={() => void activeListQuery.refetch()} />
@@ -427,6 +453,7 @@ export default function IncomeExpenseMobilePage() {
                               {inc ? "Phiếu thu" : "Phiếu chi"}
                             </span>
                             <VoucherStatusTag state={state} phieu={v} />
+                            <BankBadge state={labels.get(v.id)} />
                             <VoucherWarningMark canhBao={nut?.warnings} />
                             {!cancelled && v.verified_at && (
                               <span
@@ -520,9 +547,10 @@ export default function IncomeExpenseMobilePage() {
                   {totalCount > vouchers.length && (
                     <button
                       className="loadmore"
-                      onClick={() =>
-                        pagination.setPageSize(pagination.pageSize + 50)
-                      }
+                      onClick={() => {
+                        setAppending(true);
+                        pagination.setPageSize(pagination.pageSize + 50);
+                      }}
                     >
                       Xem thêm ({totalCount - vouchers.length})
                     </button>
@@ -542,7 +570,7 @@ export default function IncomeExpenseMobilePage() {
                 khongKhop={khongKhop}
               />
             )}
-        </QueryRegion>
+        </QueryRegion>}
           </div>
 
           {/* Chi tiết phiếu — bottom sheet */}
@@ -551,6 +579,7 @@ export default function IncomeExpenseMobilePage() {
               voucherId={detailVoucherId}
               organizationIdHint={detailOrgHint}
               previewVoucher={detailPreview}
+              openBankVoucher={openBankVoucher}
               voucher={detailVoucher ?? undefined}
               onClose={() => setDetailVoucher(null)}
               actions={actions}

@@ -112,13 +112,6 @@ describe('thu hàng loạt',()=>{
   expect(report).toHaveBeenCalledWith(expect.objectContaining({pending:expect.objectContaining({namespace:'pending-collection',businessKey:'inv-a',attemptId:'collect-stuck-key'})}));
   report.mockRestore();
  });
- it('khôi phục đúng đợt chuyển khoản dù biểu mẫu mở lại đang chọn tiền mặt',async()=>{
-  seed('inv-a','collect-saved-key');
-  m.lookup.mockResolvedValueOnce({data:{...collectionRow('inv-a','collect-saved-key'),tenders:[{payment_method:'TM'},{payment_method:'TK'}]},error:null});
-  const result=await runBulk(mountBulk(),bulk(['inv-a']));
-  expect(result.transfers).toEqual([{invoiceId:'inv-a',collectionId:'col-inv-a',recovered:true,label:'Hóa đơn'}]);
-  expect(m.rpc).not.toHaveBeenCalled();
- });
  it('dấu cũ gieo sẵn: hoá đơn có dấu gửi khoá cũ, hoá đơn khác gửi khoá của mình',async()=>{
   seed('inv-a','collect-seeded-key');
   const result=await runBulk(mountBulk(),bulk(['inv-a','inv-b']));

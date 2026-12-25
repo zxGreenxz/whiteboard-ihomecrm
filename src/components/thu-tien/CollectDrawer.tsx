@@ -1,3 +1,4 @@
+import type { TransferDraft } from '@/lib/bank-reconcile/transfer';
 import { useEffect, useRef, useState } from 'react';
 import { quickCollectFailureMessage } from '@/lib/quickCollectFeedback';
 import { voucherOutcomeUnknown } from '@/lib/voucherFeedback';
@@ -52,6 +53,7 @@ import type { CollectorEntry } from '@/hooks/useInvoiceCollectors';
 import type { InvoiceWithRelations } from '@/types/invoice';
 
 interface Props {
+  initial?: TransferDraft;
   invoice: InvoiceWithRelations | null;
   show: boolean;
   /** keypad = mở từ nút "Thu 1P" (sheet gọn); view = tap ô (sheet đầy đủ). */
@@ -68,6 +70,7 @@ interface Props {
 }
 
 export function CollectDrawer({
+  initial,
   invoice,
   show,
   mode,
@@ -486,6 +489,7 @@ export function CollectDrawer({
               </div>
               {loadingItems || itemsError ? itemsStatus : receivingStatus ?? <CollectPayForm
                 key={invoice.id}
+                initial={initial}
                 probe={show && !blocked ? { org: invoice.organization_id, invoiceId: invoice.id, paid: invoice.paid_amount ?? 0 } : undefined}
                 remaining={remaining}
                 books={receiving.books}

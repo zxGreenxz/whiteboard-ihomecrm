@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { ReconcileBoundary } from './ReconcileBoundary';
+import { useContext, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, Clock3, Loader2 } from 'lucide-react';
-import { useReconcile } from '@/lib/bank-reconcile/context';
+import { BulkReport, useReconcile } from '@/lib/bank-reconcile/context';
 import { bank, type Match, type Preview } from '@/lib/bank-reconcile/service';
 import { errorMessage, matchText, messages } from '@/lib/bank-reconcile/messages';
 import { limited, useBankEnabled, type Scope } from '@/lib/bank-reconcile/queries';
@@ -20,7 +21,11 @@ interface Props {
   table?: number;
 }
 
-export function TransferStatus({ org, invoiceId, paid, lineKey, method, accountId, amount, day, image, competing, table }: Props) {
+export function TransferStatus(props: Props) {
+  return <ReconcileBoundary><TransferLine {...props} /></ReconcileBoundary>;
+}
+
+function TransferLine({ org, invoiceId, paid, lineKey, method, accountId, amount, day, image, competing, table }: Props) {
   const scope = useReconcile();
   if (!scope || org !== scope.org || !invoiceId || !accountId || (method !== 'TK' && method !== 'TT')
     || !Number.isSafeInteger(amount) || amount <= 0 || !Number.isSafeInteger(paid) || paid < 0
@@ -34,6 +39,7 @@ export function TransferStatus({ org, invoiceId, paid, lineKey, method, accountI
 function Probe({ scope, input, competing, table }: {
   scope: Scope; input: Preview; competing?: boolean; table?: number;
 }) {
+  const report = useContext(BulkReport);
   const flag = useBankEnabled(scope);
   const [match, setMatch] = useState<Match>();
   const [failure, setFailure] = useState('');
@@ -55,21 +61,27 @@ function Probe({ scope, input, competing, table }: {
         const result = await limited(signal, () => bank.preview(scope.org, draft, signal));
         if (signal.aborted) return;
         setMatch(result.match);
-        if (result.match.state === 'not_seen') timer = setTimeout(run, 20000);
+        if (result.match.state === 'not_seen') timer = setTimeout(run, report ? 60000 : 20000);
       } catch (error) {
         if (!signal.aborted) setFailure(errorMessage(error));
       }
     }
     timer = setTimeout(run, 350);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [enabled, scope.org, draft]);
+  }, [enabled, scope.org, draft, report]);
 
-  if (!enabled && !flag.isError) return null;
-  const issue = flag.isError ? errorMessage(flag.error) : failure;
+  const issue = failure;
   const state = issue ? 'unavailable' : competing && match?.state === 'suggested' ? 'review' : match?.state ?? 'searching';
-  if (state === 'not_applicable') return null;
+  const group = enabled && (state === 'searching' || state === 'not_seen') ? state : undefined;
+  useEffect(() => {
+    if (!report || !group) return;
+    const key = draft.invoiceId + ':' + draft.lineKey;
+    report(key, group);
+    return () => report(key);
+  }, [report, draft, group]);
+  if (!enabled || state === 'not_applicable' || (report && group)) return null;
   const text = issue ? messages.unavailable + ' ' + issue
-    : match && match.state === state ? matchText(match, true) : messages[state];
+    : match && match.state === state ? matchText(match, true, input.day) : messages[state];
   const line = <StatusLine state={state} text={table ? input.method + ' · ' + text : text} />;
   return table ? <tr><td className="border-x px-2" colSpan={table}>
     <div className="sticky left-2 w-[min(36rem,74vw)]">{line}</div>

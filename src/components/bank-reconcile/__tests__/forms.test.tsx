@@ -76,7 +76,7 @@ function pick(name: string) {
 }
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.spyOn(bank, 'enabled').mockResolvedValue(true);
+  vi.spyOn(bank, 'flags').mockResolvedValue({ enabled: true });
   vi.spyOn(bank, 'preview').mockResolvedValue(result());
   f.recent.mockResolvedValue([]);
   f.record.mockResolvedValue({ invoice_id: 'i1', collection_id: 'batch' });
@@ -90,15 +90,15 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 it('tiền mặt không đọc cờ, TM + TK chỉ dò phần chuyển khoản, cờ tắt dùng chung', async () => {
-  vi.mocked(bank.enabled).mockResolvedValue(false);
+  vi.mocked(bank.flags).mockResolvedValue({ enabled: false });
   collect();
   change('Số tiền dòng 1', '150000');
-  expect(bank.enabled).not.toHaveBeenCalled();
+  expect(bank.flags).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('Thêm phương thức'));
-  await waitFor(() => expect(bank.enabled).toHaveBeenCalledOnce());
+  await waitFor(() => expect(bank.flags).toHaveBeenCalledOnce());
   change('Số tiền dòng 2', '200000');
   await new Promise(resolve => setTimeout(resolve, 410));
-  expect(bank.enabled).toHaveBeenCalledOnce();
+  expect(bank.flags).toHaveBeenCalledOnce();
   expect(bank.preview).not.toHaveBeenCalled();
   expect(screen.queryByText(messages.searching)).toBeNull();
   expect(onChange.mock.lastCall?.[0].canSubmit).toBe(true);
@@ -139,7 +139,7 @@ it.each(['treo', 'lỗi'])('RecordPaymentDialog vẫn ghi một lần khi RPC %s
   if (kind === 'treo') vi.mocked(bank.preview).mockImplementation(() => new Promise(() => {}));
   else vi.mocked(bank.preview).mockRejectedValue(new TypeError('network'));
   mount(<RecordPaymentDialog open onOpenChange={vi.fn()} invoice={f.invoice as never} />);
-  expect(bank.enabled).not.toHaveBeenCalled();
+  expect(bank.flags).not.toHaveBeenCalled();
   pick('TK');
   await waitFor(() => expect(bank.preview).toHaveBeenCalledOnce());
   if (kind === 'lỗi') expect(await screen.findByText(/Chưa kiểm tra được/)).toBeTruthy();
@@ -161,7 +161,7 @@ it('hai phòng cùng sổ và tiền không cùng nhận gợi ý kể cả ngư
   }
   await waitFor(() => expect(screen.getAllByText(messages.review, { exact: false })).toHaveLength(2));
   expect(screen.queryByText(/Đã thấy tiền vào/)).toBeNull();
-  expect(bank.enabled).toHaveBeenCalledOnce();
+  expect(bank.flags).toHaveBeenCalledOnce();
   expect(bank.preview).toHaveBeenCalledTimes(2);
   fireEvent.click(screen.getByRole('button', { name: /Ghi nhận 2 thanh toán/ }));
   await waitFor(() => expect(f.bulk).toHaveBeenCalledOnce());
@@ -228,7 +228,7 @@ it('chỉ dò lại not_seen khi tab hiện, sau 20 giây, dừng trong 5 phút'
   expect(calls).toBeLessThanOrEqual(15);
   await tick(60000);
   expect(bank.preview).toHaveBeenCalledTimes(calls);
-  expect(bank.enabled).toHaveBeenCalledOnce();
+  expect(bank.flags).toHaveBeenCalledOnce();
 });
 
 it.each([10, 30])('%i phòng dùng chung cờ, mỗi phòng một preview và một detail, không tự ghép', async n => {
@@ -240,8 +240,21 @@ it.each([10, 30])('%i phòng dùng chung cờ, mỗi phòng một preview và m�
     paid={0} day="2026-12-25" lineKey="TK" method="TK" accountId="bank" amount={450000} competing />)}
     <Receipt scope={scope} rows={rows} close={vi.fn()} /></>);
   await waitFor(() => expect(bank.preview).toHaveBeenCalledTimes(n));
-  expect(bank.enabled).toHaveBeenCalledOnce();
+  expect(bank.flags).toHaveBeenCalledOnce();
   expect(detail).toHaveBeenCalledTimes(n);
   expect(confirm).not.toHaveBeenCalled();
   expect(screen.queryByText('Ghép với khoản này')).toBeNull();
 });
+
+it.each(['not_seen', 'unavailable', 'suggested', 'used', 'review', 'review_held'] as const)(
+  'sau lưu %s chỉ hiện cảnh báo cần xử lý và không lấy focus', async state => {
+    vi.spyOn(bank, 'detail').mockResolvedValue({ lines: [{ canConfirm: false, canForget: null,
+      canUnlink: false, proofIds: [], match: { ...result().match, state } }] });
+    mount(<><input aria-label="Phòng sau" /><Receipt scope={scope} rows={[saved]} close={vi.fn()} /></>);
+    const field = screen.getByLabelText('Phòng sau');
+    field.focus();
+    await waitFor(() => expect(bank.detail).toHaveBeenCalledOnce());
+    expect(document.activeElement).toBe(field);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(!!screen.queryByRole('complementary')).toBe(['used', 'review', 'review_held'].includes(state));
+  });

@@ -66,6 +66,7 @@ import {
 import { NgayPhieuCell } from './NgayPhieuCell';
 
 interface IncomeExpenseListProps {
+  bankLabel?: (id: string) => React.ReactNode;
   vouchers: IncomeExpenseWithRelations[];
   isLoading: boolean;
   onView: (voucher: IncomeExpenseWithRelations) => void;
@@ -170,6 +171,7 @@ const IncomeExpenseList = ({
   vouchers,
   isLoading,
   onView,
+  bankLabel,
   actions,
   selection,
   pagination,
@@ -505,6 +507,7 @@ const IncomeExpenseList = ({
                       </button>
                     )}
                     <VoucherStatusBadge state={state} phieu={voucher} className="shrink-0" />
+                    {bankLabel?.(voucher.id)}
                     <VoucherWarningMark canhBao={nut?.warnings} />
                     {/* Đợt 1 sửa phiếu: dấu cho biết phiếu đã bị sửa */}
                     <RevisionCountBadges

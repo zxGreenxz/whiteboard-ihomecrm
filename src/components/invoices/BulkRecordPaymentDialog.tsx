@@ -60,6 +60,7 @@ import { fetchRecentInvoiceCollections } from '@/hooks/useCollectionTenders';
 import { changeAccountOptions, ownChangeAccountName } from '@/lib/changeAccounts';
 import { collectionClock, findRecentDuplicateCollection } from '@/lib/duplicateCollection';
 import { useAuth } from '@/hooks/useAuth';
+import { BulkStatus } from '@/components/bank-reconcile/BulkStatus';
 import { TransferStatus } from '@/components/bank-reconcile/TransferStatus';
 import { useReconcile } from '@/lib/bank-reconcile/context';
 import { supabase } from '@/integrations/supabase/client';
@@ -926,6 +927,7 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
           </div>
         )}
 
+        <BulkStatus compact={rows.reduce((n, r) => n + (r.selected ? Number(r.amount_tk > 0) + Number(r.amount_tt > 0) : 0), 0) > 5}>
         <div className="flex-1 overflow-auto border rounded-md">
           <table className="min-w-full text-sm">
             <thead className="bg-slate-100 sticky top-0 z-10">
@@ -1257,6 +1259,7 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
             )}
           </table>
         </div>
+        </BulkStatus>
 
         {submitError && <p role="alert" className="text-sm text-destructive">{submitError}</p>}
         {confirmedVoucherIds.length>0 && <div className="text-sm">Phiếu đã tạo — không thu lại các dòng này: {confirmedVoucherIds.map(id=><a key={id} className="ml-2 text-primary underline" href={`/income-expense/voucher/${id}`} target="_blank" rel="noreferrer">Xem phiếu</a>)}</div>}

@@ -4,12 +4,17 @@ import { flagKey, flagLifetime } from './context';
 
 export type Scope = { org: string; actor: string; permissions: number };
 
-export function useBankEnabled(scope: Scope) {
+export function useBankFlags(scope: Scope, enabled = true) {
   return useQuery({
-    queryKey: flagKey(scope), queryFn: () => bank.enabled(scope.org),
+    queryKey: flagKey(scope), queryFn: () => bank.flags(scope.org), enabled,
     staleTime: flagLifetime, gcTime: flagLifetime, retry: false, refetchOnWindowFocus: false,
     meta: { silent: true }, networkMode: 'always',
   });
+}
+
+export function useBankEnabled(scope: Scope) {
+  const flag = useBankFlags(scope);
+  return { data: flag.data?.enabled, isError: flag.isError };
 }
 
 // Dùng chung cho mọi dòng và mọi đợt. Lệnh ghi thu không đi qua hàng đợi này.

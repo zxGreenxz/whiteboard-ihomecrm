@@ -1,3 +1,4 @@
+import { LedgerDetail } from "@/components/bank-reconcile/LedgerSlot";
 import {QueryRegion} from '@/components/errors/QueryRegion';
 import { RefreshBar } from '@/components/loading/LoadingState';
 import { useIncomeExpenseDetail } from "@/hooks/income-expenses/detailRead";
@@ -63,6 +64,7 @@ import { VoucherDialogReadState } from "@/components/income-expenses/VoucherRead
 import { detailReadErrorMessage, voucherDetailView } from "@/components/income-expenses/voucherSheetState";
 
 interface Props {
+  openBankVoucher?: (id: string) => void;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   voucher: IncomeExpenseWithRelations | null;
@@ -127,6 +129,7 @@ function IncomeExpenseDetailDialogContent({
   onOpenChange,
   voucher,
   actions,
+  openBankVoucher,
   locked = false,
 }: Props & { locked?: boolean }) {
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
@@ -527,6 +530,9 @@ function IncomeExpenseDetailDialogContent({
           </fieldset>
 
           {/* Đính kèm — chỉ để xem, không khoá: mạng chậm vẫn mở được ảnh trong lúc chờ bản mới. */}
+          {!locked && <LedgerDetail voucher={voucher} attachments={attachments}
+            viewImage={setLightboxIdx} open={openBankVoucher} />}
+
           {attachments.length > 0 && (
             <>
               <SectionTitle>Đính kèm</SectionTitle>

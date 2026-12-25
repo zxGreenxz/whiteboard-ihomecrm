@@ -1,3 +1,8 @@
+import { collectionTarget, type TransferDraft } from '@/lib/bank-reconcile/transfer';
+import { useReconcile } from '@/lib/bank-reconcile/context';
+import { lazy, Suspense } from 'react';
+import { ReconcileBoundary } from '@/components/bank-reconcile/ReconcileBoundary';
+import { useLocation } from 'react-router-dom';
 import { QueryRegion, refetchStartedSources } from '@/components/errors/QueryRegion';
 import { LoadingState, SkeletonBar } from '@/components/loading/LoadingState';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -41,7 +46,12 @@ import InvoiceRoundingReportButton from '@/components/invoices/InvoiceRoundingRe
 // /thanh-toan nên hai trang phải cùng một cách tính.
 const currentMonth = currentMonthVN;
 
+const IncomingDraft = lazy(() => import('@/components/bank-reconcile/IncomingDraft'));
+
 const ThuTien = () => {
+  const scope = useReconcile();
+  const location = useLocation();
+  const target = collectionTarget(location.state?.transfer);
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const buildingsQuery = useThuTienBuildings();
@@ -63,7 +73,7 @@ const ThuTien = () => {
   const [statusFilter, setStatusFilter] = usePersistedState<StatusFilterValue>('flt:thu-tien:status', 'all');
 
   // Sheet/dialog/report: giữ DOM + toggle .show để chạy animation translateY.
-  const [drawer, setDrawer] = useState<{ id: string | null; mode: 'view' | 'keypad'; show: boolean }>({
+  const [drawer, setDrawer] = useState<{ id: string | null; mode: 'view' | 'keypad'; show: boolean; initial?: TransferDraft }>({
     id: null,
     mode: 'view',
     show: false,
@@ -213,7 +223,11 @@ const ThuTien = () => {
     [allRooms, lo, hi],
   );
 
-  const openInvoice = drawer.id ? allRooms.find((i) => i.id === drawer.id) ?? null : null;
+  const current = drawer.id ? allRooms.find((i) => i.id === drawer.id) ?? null : null;
+  const initial = drawer.initial;
+  const openInvoice = !initial || (scope?.org === initial.org && scope.actor === initial.actor &&
+    current?.id === initial.invoiceId && current.organization_id === initial.org &&
+    remainingOf(current) === initial.amount && (current.paid_amount ?? 0) === initial.paid) ? current : null;
   const idx = drawer.id ? list.findIndex((i) => i.id === drawer.id) : -1;
   const prev = idx > 0 ? list[idx - 1] : null;
   const next = idx >= 0 && idx < list.length - 1 ? list[idx + 1] : null;
@@ -307,7 +321,7 @@ const ThuTien = () => {
             ? 'Không có hóa đơn khớp bộ lọc trong khoảng đã chọn.'
             : 'Đã thu xong toàn bộ tòa này!';
 
-  const buildingOpts = buildings.map((b: any) => ({ id: b.id, name: b.name }));
+  const buildingOpts = buildings.map((b) => ({ id: b.id, name: b.name }));
 
   // Lúc chờ dữ liệu (chủ chốt 02/10/2026): khung (dải tổng, bộ lọc, nút) hiện ngay với vạch
   // xám thay số — không in 0 khi chưa đủ nguồn; chỗ ô phòng là thẻ xám. Lỗi vẫn do
@@ -346,6 +360,12 @@ const ThuTien = () => {
 
   return (
     <div className="tt-stage">
+      {target && !drawer.id && scope?.org === target.org && scope.actor === target.actor &&
+        <ReconcileBoundary><Suspense fallback={null}><IncomingDraft target={target} open={(month, building, draft) => {
+          setBillingMonth(month);
+          setBuildingId(building);
+          setDrawer({ id: draft.invoiceId, mode: 'view', show: true, initial: draft });
+        }} /></Suspense></ReconcileBoundary>}
       {/* Desktop ≥1024px: cột trái 75% là panel quản lý/báo cáo; CSS ẩn trên mobile.
           Nút "Điện nước" điều hướng sang page /thanh-toan. Dùng chung billingMonth
           qua sessionStorage nên đi qua lại giữ nguyên kỳ đang xem. */}
@@ -479,6 +499,7 @@ const ThuTien = () => {
 
         <CollectDrawer
           invoice={openInvoice}
+          initial={initial}
           show={drawer.show}
           mode={drawer.mode}
           collectors={openInvoice ? collectorsMap[openInvoice.id] ?? [] : []}
@@ -487,7 +508,7 @@ const ThuTien = () => {
           prev={prev}
           next={next}
           onClose={closeDrawer}
-          onNavigate={(inv) => setDrawer((d) => ({ ...d, id: inv.id, mode: 'view' }))}
+          onNavigate={(inv) => setDrawer((d) => ({ ...d, initial: undefined, id: inv.id, mode: 'view' }))}
         />
 
         {report.mounted && (

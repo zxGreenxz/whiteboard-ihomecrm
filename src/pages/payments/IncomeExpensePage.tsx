@@ -1,3 +1,5 @@
+import { BankBadge, LedgerTab } from "@/components/bank-reconcile/LedgerSlot";
+import { useLedgerAccess, useVoucherLabels } from "@/lib/bank-reconcile/useLedger";
 import { QueryRegion } from "@/components/errors/QueryRegion";
 import { LoadingState } from "@/components/loading/LoadingState";
 import { useIncomeExpenseDetail } from "@/hooks/income-expenses/detailRead";
@@ -68,6 +70,9 @@ const IncomeExpenseDesktopPage = () => {
   // thị searchQuery nên gõ phản hồi tức thì. Khởi tạo từ giá trị khôi phục để
   // F5 không fetch 2 lần.
   const [debouncedSearch, setDebouncedSearch] = useState(() => searchQuery);
+  const access = useLedgerAccess();
+  const [showLedger, setShowLedger] = useState(false);
+  const inLedger = showLedger && !!access;
   const [viewMode, setViewMode] = usePersistedState<"individual" | "batch">("flt:income-expense:viewMode", "individual");
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [isBatchFormOpen, setIsBatchFormOpen] = useState(false);
@@ -156,6 +161,11 @@ const IncomeExpenseDesktopPage = () => {
   const khongKhop = chuKhongKhop(filters, debouncedSearch);
   const listVouchers = viewMode === "individual" && !listQuery.isPlaceholderData ? listResult?.data : undefined;
   const vouchers = listVouchers ?? [];
+  const labels = useVoucherLabels(inLedger || waitingForList ? null : access, vouchers);
+  const openBankVoucher = (id: string) => {
+    setDetailPreview(null);
+    setDetailVoucherId(id);
+  };
   const totalCount = listResult?.totalCount ?? 0;
   const batches = batchResult?.data ?? [];
   const batchTotalCount = batchResult?.totalCount ?? 0;
@@ -222,6 +232,8 @@ const IncomeExpenseDesktopPage = () => {
 
   const handleViewModeChange = useCallback(
     (v: string) => {
+      setShowLedger(v === "ledger");
+      if (v === "ledger") return;
       setViewMode(v as "individual" | "batch");
       setDebouncedSearch(searchQuery);
       setPage(1);
@@ -233,6 +245,7 @@ const IncomeExpenseDesktopPage = () => {
   return (
     <MainLayout title="Thu chi" subtitle="Tài chính → Thu chi" icon={Receipt}>
       <div className="space-y-4">
+        {!inLedger && <>
         <div className="flex items-center gap-2">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -297,9 +310,10 @@ const IncomeExpenseDesktopPage = () => {
         />
         </QueryRegion>
 
+        </>}
         {/* View mode toggle + Search */}
         <div className="flex flex-wrap items-center gap-2">
-          <Tabs value={viewMode} onValueChange={handleViewModeChange}>
+          <Tabs value={inLedger ? "ledger" : viewMode} onValueChange={handleViewModeChange}>
             <TabsList>
               <TabsTrigger value="individual" className="gap-1.5">
                 <FileText className="h-4 w-4" />
@@ -309,8 +323,10 @@ const IncomeExpenseDesktopPage = () => {
                 <Layers className="h-4 w-4" />
                 Phiếu tổng (gom nhóm)
               </TabsTrigger>
+              {access && <TabsTrigger value="ledger">Đối soát</TabsTrigger>}
             </TabsList>
           </Tabs>
+          {!inLedger && <>
           <Tabs value={trangThai} onValueChange={(v) => setFilters(suaBoLoc(filters, locTheoTrangThai(v as ChonTrangThai)))}>
             <TabsList>
               {CHON_TRANG_THAI.map(({ value, label }) => (
@@ -342,8 +358,10 @@ const IncomeExpenseDesktopPage = () => {
               </span>
             )}
           </div>
+          </>}
         </div>
 
+        {inLedger ? <LedgerTab access={access} open={openBankVoucher} /> : <>
         <VoucherPayBar selection={selection} actions={actions} disabled={waitingForList} />
         <QueryRegion label="danh sách phiếu thu chi" queries={[activeListQuery]} skeleton="table" rows={8}>
         {waitingForList ? (
@@ -351,6 +369,7 @@ const IncomeExpenseDesktopPage = () => {
         ) : viewMode === "individual" ? (
           <IncomeExpenseList
             vouchers={vouchers}
+            bankLabel={id => <BankBadge state={labels.get(id)} />}
             isLoading={isLoading}
             onView={handleView}
             actions={actions}
@@ -372,6 +391,7 @@ const IncomeExpenseDesktopPage = () => {
           />
         )}
         </QueryRegion>
+        </>}
       </div>
 
       <IncomeExpenseForm
@@ -393,6 +413,7 @@ const IncomeExpenseDesktopPage = () => {
         voucherId={detailVoucherId}
         organizationIdHint={detailOrgHint}
         previewVoucher={detailPreview}
+        openBankVoucher={openBankVoucher}
         voucher={detailVoucher}
         actions={actions}
       />
