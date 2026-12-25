@@ -120,6 +120,7 @@ function PersonDetail({ m, period, accounts, canPay, onPay, payBusy, refreshing 
   // Chưa gõ thì ô tiền đi theo số còn phải trả của các khoản đang chọn; trả làm nhiều đợt thì gõ số nhỏ hơn.
   const [typed, setTyped] = useState<string | null>(null);
   const hasPending = pendingList.length > 0;
+  const pendingSum = pendingList.reduce((s, q) => s + q.amount, 0);
   // Kỳ đã chốt: trả đúng số đóng băng — khoản HH/ứng/đầu tư live có thể trôi sau khi
   // chốt (phiếu HH duyệt ở nơi khác, ứng huỷ…), nên không cho chọn từng khoản.
   const fz = m.status === "LOCKED" ? m.frozen ?? null : null;
@@ -155,10 +156,10 @@ function PersonDetail({ m, period, accounts, canPay, onPay, payBusy, refreshing 
   // Hoa hồng còn ở sổ thật chưa chi: không nằm trong tiền chuyển (tiền vẫn có thể ra từ sổ đó).
   const unpaid = items.filter((i) => (i.unpaidFromBook ?? 0) > 0);
   const unpaidSum = unpaid.reduce((s, i) => s + (i.unpaidFromBook ?? 0), 0);
-  // Chọn đủ mọi khoản ⇒ tiền chuyển = salaryRemainOf (thực nhận − đã trả − hoa hồng chưa chi).
+  // Chọn đủ mọi khoản ⇒ cùng số với cột người nhận: salaryRemainOf (thực nhận − đã trả − hoa hồng chưa chi) − phiếu lương chưa chi.
   const cash = lockedPay && m.calc
-    ? Math.max(0, m.calc.takehome - m.paid)
-    : Math.max(0, totalOb - advance - m.roomRent - paidOut - m.paid);
+    ? Math.max(0, m.calc.takehome - m.paid - pendingSum)
+    : Math.max(0, totalOb - advance - m.roomRent - paidOut - m.paid - pendingSum);
   const owed = Math.round(cash);
   const amountText = typed ?? String(owed);
   const amount = parseSalaryAmount(amountText);
@@ -260,6 +261,7 @@ function PersonDetail({ m, period, accounts, canPay, onPay, payBusy, refreshing 
           {markerPaid > 0 && <Row k="Lợi nhuận đã trả theo mốc (không chuyển lại)" v={"−" + salFmt(markerPaid)} fg="hsl(var(--status-danger-fg))" />}
           {paidOut > 0 && <Row k="Hoa hồng chi từ sổ thật (không chuyển lại)" v={"−" + salFmt(paidOut)} fg="hsl(var(--status-danger-fg))" />}
           {m.paid > 0 && <Row k="Đã trả trước đó" v={"−" + salFmt(m.paid)} fg="hsl(var(--status-danger-fg))" />}
+          {pendingSum > 0 && <Row k="Đã lập phiếu, chưa chi" v={"−" + salFmt(pendingSum)} fg="hsl(var(--status-info-fg))" />}
         </div>
         {unpaidSum > 0 && (
           <div role="note" data-testid="salary-unpaid-commission" style={{ fontSize: 12, borderRadius: 8, padding: "10px 12px", background: "hsl(var(--status-warning-bg))", color: "hsl(var(--status-warning-fg))" }}>

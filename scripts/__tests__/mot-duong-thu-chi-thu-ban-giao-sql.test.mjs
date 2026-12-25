@@ -4,13 +4,13 @@
 // Điều cần giữ: huỷ một khoản thu thì sổ, hoá đơn, cọc hợp đồng cùng về; tiền đang nằm trong một phiên bàn giao thì không ai rút riêng được; phiên chỉ
 // huỷ khi người kia xác nhận. Không ghim câu chữ báo lỗi.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { CHU, CTY, GIU_A, GIU_AB, LAP, NGOAI, SO_A, SO_B, lenh } from './mot-duong-thu-chi-nen.mjs';
+import { CHU, CTY, GIU_A, GIU_AB, LAP, NGOAI, SO_A, SO_B, homNay, lenh } from './mot-duong-thu-chi-nen.mjs';
 import { SO_GIAO, SO_NHAN, moHoSo } from './mot-duong-thu-chi-ho-so.mjs';
 
 vi.setConfig({ testTimeout: 30_000 });
 
 let n;
-beforeAll(async () => { n = await moHoSo(); }, 90_000);
+beforeAll(async () => { n = await moHoSo({ goc: ['public.get_income_expense_layer_stats'] }); }, 90_000);
 afterAll(async () => { await n?.dong(); }, 60_000);
 
 const xong = (r) => { expect(r.loi).toBeUndefined(); return r.ok; };
@@ -156,6 +156,18 @@ describe('bàn giao tiền', () => {
     // Phiên hết thì hai phiếu gốc lại huỷ được như thường.
     for (const ie of [x.goc, x.chi]) xong(await n.bam(CHU, lenh.huy(ie)));
     expect(await n.doiSo(x.truoc)).toEqual({});
+  });
+
+  it('ô tổng Thu, Chi của trang Thu chi không cộng phiếu bàn giao; danh sách vẫn có, và xem riêng một sổ thì vẫn là tiền ra vào sổ đó', async () => {
+    const tong = async (so = null) => {
+      const r = xong(await n.bam(CHU, ["SELECT to_jsonb(s) r FROM public.get_income_expense_layer_stats(p_start_date=>$1,p_end_date=>$2,p_posting=>'POSTED',p_account_id=>$3) s", [homNay(-5), homNay(), so]]));
+      return [Number(r.cash_income), Number(r.cash_expense)];
+    };
+    const [chung, soNhan] = [await tong(), await tong(SO_NHAN)], x = await daGiao();
+    // Thu cọc 800.000 và chi 200.000 là tiền với bên ngoài; 600.000 bàn giao thì không.
+    expect(await tong()).toEqual([chung[0] + 800_000, chung[1] + 200_000]);
+    expect(await tong(SO_NHAN)).toEqual([soNhan[0] + 600_000, soNhan[1]]);
+    expect(xong(await n.bam(CHU, ['SELECT count(*)::int r FROM public.phieu_thu_chi_v1 WHERE id = ANY ($1) AND NOT phieu_noi_bo', [[x.ie, x.vao]]]))).toBe(2);
   });
 
   it('người kia từ chối thì phiên còn nguyên, và xin lại được từ phía người nhận', async () => {

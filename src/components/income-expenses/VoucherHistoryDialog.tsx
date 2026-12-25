@@ -21,6 +21,7 @@ import { ArrowRight, CircleAlert, FilePlus2, History, Stamp, Ban } from "lucide-
 import {
   useVoucherCancellation,
   useVoucherChangeLog,
+  useVoucherLogNames,
 } from "@/hooks/income-expenses/flexMutations";
 import {
   cancellationKindText,
@@ -79,7 +80,10 @@ const VoucherHistoryDialog = ({ open, onOpenChange, voucher }: Props) => {
   const cancellationQuery=useVoucherCancellation(voucherId);
   const { data: cancellation, isLoading: loadingCancel } = cancellationQuery;
   const logQuery=useVoucherChangeLog(voucherId);
-  const { data: changeLog, isLoading: loadingLog, error: logError } =logQuery;
+  const { data: changeLog, error: logError } =logQuery;
+  // Không đọc được tên thì nhật ký vẫn hiện, chỗ đó ghi «Không rõ tên».
+  const { data: names, isLoading: loadingNames } = useVoucherLogNames(changeLog);
+  const loadingLog = logQuery.isLoading || loadingNames;
   const reservationSettlementQuery = useReservationSettlementForVoucher(voucherId, open);
   const reservationSettlement = reservationSettlementQuery.data;
   const settlementAudit = useReservationSettlementAudit(reservationSettlement?.id ?? null, open);
@@ -87,7 +91,7 @@ const VoucherHistoryDialog = ({ open, onOpenChange, voucher }: Props) => {
   const settlementReasonText = reservationSettlement && "reasonText" in reservationSettlement ? String(reservationSettlement.reasonText ?? "") : settlementAudit.data?.reason_text;
   const settlementDate = reservationSettlement && "settlementDate" in reservationSettlement ? String(reservationSettlement.settlementDate) : settlementAudit.data?.settlementDate;
 
-  const entries = humanizeChangeLog(changeLog);
+  const entries = humanizeChangeLog(changeLog, names);
   const kind = cancellationKindText(cancellation?.cancellation_kind);
 
   // Phiếu chưa huỷ thì bảng dấu vết chưa có dòng — mốc lập/duyệt vẫn lấy được

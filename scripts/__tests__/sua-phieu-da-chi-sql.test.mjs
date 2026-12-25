@@ -321,6 +321,27 @@ describe('phiếu thu lập tay', () => {
     xong(await n.bam(GIU_AB, lenh.huy(ie)));
     expect(await doi()).toEqual([0, 0]);
   });
+
+  it('nằm ở sổ đã ngưng: ba ô tiền khoá sẵn kèm lý do, kể cả với chủ; tên vẫn sửa được; mở lại sổ thì đổi được tiền', async () => {
+    const so = (await n.mot("INSERT INTO public.accounts(organization_id,user_id,name,code) VALUES($1,$2,'Sổ sắp ngưng','SONGUNG') RETURNING id", [CTY, CHU])).id;
+    await n.pool.query(`INSERT INTO public.cashbook_possession_bindings(organization_id,cashbook_id,membership_id,possession_kind,valid_from)
+      SELECT organization_id,$1,id,'CUSTODIAN','2020-01-01' FROM public.organization_memberships WHERE user_id=$2`, [so, GIU_AB]);
+    const ie = xong(await n.bam(GIU_AB, [`SELECT to_jsonb(public.create_income_expense_v1('INCOME','Thu thử',$1,NULL,NULL,NULL,NULL,NULL,NULL,$2,$3::jsonb,true,NULL,$4,$5::jsonb,$6)) r`,
+      [TOA, so, JSON.stringify([await n.anh(GIU_AB)]), homNay(-1), JSON.stringify(hang(TIEN, { income_expense_type_id: LOAI_THU })), 'lap-phieu-thu-so-ngung']])).id;
+    expect(await nutSua(GIU_AB, ie)).toMatchObject({ allowed: true, locked: {} });
+    await n.pool.query('UPDATE public.accounts SET stopped_at=now() WHERE id=$1', [so]);
+    for (const nguoi of [GIU_AB, CHU]) {
+      const { allowed, locked } = await nutSua(nguoi, ie);
+      expect([allowed, Object.keys(locked).sort()]).toEqual([true, ['amount', 'cashbook', 'date']]);
+      for (const nhom of ['amount', 'cashbook', 'date']) expect(locked[nhom]).toContain('ngưng dùng');
+    }
+    await biTuChoi('55000', GIU_AB, ie, { items: hang(TIEN + 1, { income_expense_type_id: LOAI_THU }), reason: LY_DO });
+    xong(await sua(GIU_AB, ie, { patch: { name: 'Tên khác' } }));
+    await n.pool.query('UPDATE public.accounts SET stopped_at=NULL WHERE id=$1', [so]);
+    expect(await nutSua(GIU_AB, ie)).toMatchObject({ allowed: true, locked: {} });
+    xong(await sua(GIU_AB, ie, { patch: { account_id: SO_A }, reason: LY_DO }));
+    xong(await n.bam(GIU_AB, lenh.huy(ie)));
+  });
 });
 
 describe('phiếu chưa vào sổ', () => {
@@ -332,6 +353,54 @@ describe('phiếu chưa vào sổ', () => {
     expect([await n.phieu(ie), await n.butToan(ie)]).toMatchObject([{ duyet: 'UNAPPROVED', so: 'UNPOSTED' }, []]);
     expect(await lichSu(ie)).toMatchObject([{ kind: 'EDIT_PENDING' }]);
     expect(await n.bam(LAP, lenh.sua(ie, { patch: { name: 'x' }, expectedApprovalVersion: 1, expectedPostingVersion: 1 }))).toMatchObject({ ma: 'PT409' });
+  });
+});
+
+describe('chi nhiều phiếu khi có phiếu vừa bị sửa', () => {
+  const dangThay = async (ds) => Promise.all(ds.map(async (ie) => { const p = await n.phieu(ie); return { voucherId: ie, expectedApprovalVersion: p.bacDuyet, expectedPostingVersion: p.bacSo }; }));
+  const chuaChi = async (ds) => { for (const ie of ds) expect([await n.phieu(ie), await n.butToan(ie)]).toMatchObject([{ duyet: 'UNAPPROVED', so: 'UNPOSTED' }, []]); };
+
+  it('hai phiếu bị sửa bù nhau nên tổng không đổi: từ chối, nêu đúng phiếu, không phiếu nào được chi; tải lại thì chi được', async () => {
+    const [a, b, c] = [await lapXong(), await lapXong(), await lapXong()], ds = [a, b, c], doi = await moc(), { code } = await n.mot('SELECT code FROM public.income_expenses WHERE id=$1', [b]);
+    const lucMo = await dangThay(ds), cau = (them) => n.bam(GIU_AB, lenh.chiNhieu(ds, SO_A, { expectedTotal: TIEN * 3, ...them }));
+    xong(await sua(LAP, b, { items: hang(TIEN + 50_000), reason: LY_DO }));
+    expect(await cau({ expectedVersions: lucMo })).toMatchObject({ ma: 'PT409', loi: expect.stringContaining(code) });
+    xong(await sua(LAP, c, { items: hang(TIEN - 50_000), reason: LY_DO }));
+    expect(await cau({ expectedVersions: lucMo })).toMatchObject({ ma: 'PT409' });
+    await chuaChi(ds);
+    expect(await doi()).toEqual([0, 0]);
+    // Người bấm tải lại, thấy số mới rồi bấm lại.
+    expect(xong(await cau({ expectedVersions: await dangThay(ds) }))).toMatchObject({ count: 3, total: TIEN * 3 });
+    expect(await doi()).toEqual([-TIEN * 3, 0]);
+  });
+
+  it('một phiếu được chi rồi hoàn tác trong lúc hộp đang mở: phiên bản sổ đổi nên cũng từ chối', async () => {
+    const ds = [await lapXong(), await lapXong()], lucMo = await dangThay(ds);
+    xong(await n.bam(GIU_AB, lenh.chi(ds[1], SO_A))); xong(await n.bam(GIU_AB, lenh.hoanTac(ds[1])));
+    expect(await n.bam(GIU_AB, lenh.chiNhieu(ds, SO_A, { expectedVersions: lucMo }))).toMatchObject({ ma: 'PT409' });
+    await chuaChi(ds.slice(0, 1));
+  });
+
+  it('danh sách phiên bản hỏng hoặc thiếu phiếu: từ chối, không lặng lẽ bỏ phép kiểm', async () => {
+    const ds = [await lapXong(), await lapXong()], [a, b] = await dangThay(ds), doi = await moc();
+    const { voucherId: _ma, ...khongMa } = b, { expectedPostingVersion: _so, ...khongSo } = b;
+    const hong = [null, 'x', {}, { [a.voucherId]: a }, [], [a], [a, null], [a, 5], [a, khongMa], [a, khongSo], [a, { ...b, voucherId: 'khong-phai-ma' }], [a, { ...b, voucherId: '00000000-0000-4000-8000-999999999999' }],
+      [a, a], [a, b, b], [a, b, {}], ...[null, '1', 'x', 1.5, -1, true].flatMap((v) => [[a, { ...b, expectedApprovalVersion: v }], [a, { ...b, expectedPostingVersion: v }]])];
+    for (const expectedVersions of hong) {
+      expect(await n.bam(GIU_AB, lenh.chiNhieu(ds, SO_A, { expectedVersions })), JSON.stringify(expectedVersions))
+        .toMatchObject({ ma: '22023', loi: 'Danh sách phiếu gửi lên chưa hợp lệ. Tải lại trang rồi chi lại.' });
+    }
+    await chuaChi(ds);
+    expect(await doi()).toEqual([0, 0]);
+    // Đủ và đúng thì chi, không kể thứ tự dòng hay chữ hoa trong mã.
+    expect(xong(await n.bam(GIU_AB, lenh.chiNhieu(ds, SO_A, { expectedVersions: [{ ...b, voucherId: b.voucherId.toUpperCase() }, a] })))).toMatchObject({ count: 2 });
+  });
+
+  it('gửi lại đúng lần bấm đó thì nhận kết quả cũ, dù phiên bản nay đã tăng; web bản cũ không gửi phiên bản vẫn chi được', async () => {
+    const ds = [await lapXong(), await lapXong()], cau = lenh.chiNhieu(ds, SO_A, { expectedVersions: await dangThay(ds) }), dau = xong(await n.bam(GIU_AB, cau)), doi = await moc();
+    expect(xong(await n.bam(GIU_AB, cau))).toEqual(dau);
+    expect(await doi()).toEqual([0, 0]);
+    expect(xong(await n.bam(GIU_AB, lenh.chiNhieu([await lapXong(), await lapXong()], SO_A)))).toMatchObject({ count: 2 });
   });
 });
 

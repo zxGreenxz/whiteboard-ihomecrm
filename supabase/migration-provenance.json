@@ -1,12 +1,12 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-25T13:46:33.854Z",
+  "generatedAt": "2026-12-25T14:54:08.962Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1113,
+    "ledger-applied": 1119,
     "unknown": 91,
     "catalog-proven": 210,
     "superseded": 15
@@ -16295,6 +16295,72 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-25T13:05:41.492Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225114954_cau_huy_tien_thua_va_sua_phieu_thu_so_ngung.sql",
+      "version": "20261225114954",
+      "name": "cau_huy_tien_thua_va_sua_phieu_thu_so_ngung",
+      "scheme": "timestamp14",
+      "sha256": "aa45d51e55429171049847b32ba74fd9dd12b0960f82d08b47fd60d3df7a17ec",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T14:28:28.649Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225115007_so_du_so_quy_chi_nguoi_giu_so.sql",
+      "version": "20261225115007",
+      "name": "so_du_so_quy_chi_nguoi_giu_so",
+      "scheme": "timestamp14",
+      "sha256": "4ec5f0738ad48b52472347a067034348c2e30183b13cf28769543639f0f4c803",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T14:31:42.381Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225115743_luong_chu_cong_ty_thay_du_doi.sql",
+      "version": "20261225115743",
+      "name": "luong_chu_cong_ty_thay_du_doi",
+      "scheme": "timestamp14",
+      "sha256": "08c531ff3487eaf7ec619fee9d0c3482a447c4bcedaa0589635e49571c738b09",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T14:34:35.826Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225120516_chan_chi_luong_vuot_va_phien_ban_tung_phieu.sql",
+      "version": "20261225120516",
+      "name": "chan_chi_luong_vuot_va_phien_ban_tung_phieu",
+      "scheme": "timestamp14",
+      "sha256": "042252d4f6cbb2aca017bd044fc93e91dde79749bbad6badffedc886f8b4bf58",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T14:38:13.972Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225121037_siet_quyen_ghi_bang_luong.sql",
+      "version": "20261225121037",
+      "name": "siet_quyen_ghi_bang_luong",
+      "scheme": "timestamp14",
+      "sha256": "f036c09d2e068a02f2e47fce6c1b33e8128138d2c39f044f3c8d3f80d89a0930",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T14:51:16.045Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225122618_ngay_le_theo_cong_ty.sql",
+      "version": "20261225122618",
+      "name": "ngay_le_theo_cong_ty",
+      "scheme": "timestamp14",
+      "sha256": "18f14c816c1948e24a17a3b6df943bb3fe43ec08b1a921d6e48b7789ddef350d",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T14:53:47.789Z|bien-nhan-backup"
       ]
     },
     {

@@ -7,6 +7,7 @@ import VoucherHistoryDialog from "../VoucherHistoryDialog";
 vi.mock("@/hooks/income-expenses/flexMutations", () => ({
   useVoucherCancellation: () => ({ data: null, isLoading: false }),
   useVoucherChangeLog: () => ({ data: [], isLoading: false, error: null }),
+  useVoucherLogNames: () => ({ data: undefined, isLoading: false }),
 }));
 vi.mock("@/hooks/useReservationSettlement", () => ({
   useReservationSettlementForVoucher: () => ({ data: {

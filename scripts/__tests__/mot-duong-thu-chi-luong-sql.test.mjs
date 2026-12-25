@@ -210,6 +210,98 @@ describe('không trả quá số còn phải trả', () => {
   });
 });
 
+describe('phiếu lương lập sẵn (trợ lý AI) rồi bấm Chi ở trang Thu chi', () => {
+  const nutChi = async (ie, nguoi = GIU_AB) => xong(await n.bam(nguoi, lenh.thaoTac(ie)))[0].pay;
+  const COI_SO = /\d\.\d{3}|đã trả đủ|thực nhận|0đ/;
+  /**
+   * Chi bị từ chối, nút Chi mờ kèm cùng câu đó. Chủ công ty thấy `con` (số còn được trả hoặc đã trả đủ); kế toán giữ sổ, là người bấm được
+   * nhưng không đọc được bảng lương, thì chỉ biết là không đủ.
+   */
+  async function vuot(ie, x, con) {
+    for (const [nguoi, soQuy] of [[GIU_AB, SO_A], [CHU, SO_B]]) {
+      const r = await n.tuChoi('55000', nguoi, await chi(ie, soQuy, nguoi), x), nut = await nutChi(ie, nguoi);
+      expect(nut).toMatchObject({ allowed: false });
+      expect(r.loi).toContain(nut.reason);
+      if (nguoi === CHU) expect(nut.reason).toContain(con);
+      else { expect(nut.reason).toContain('không còn đủ để trả phiếu này'); expect(nut.reason).not.toMatch(COI_SO); }
+    }
+  }
+  /** Câu báo khi người này hỏi, không qua quyền bấm phiếu. */
+  async function cauBao(nguoi, ie) {
+    const c = await n.pool.connect();
+    try {
+      await c.query('BEGIN');
+      await c.query("SELECT set_config('request.jwt.claims',$1,true)", [nguoi ? JSON.stringify({ sub: nguoi, role: 'authenticated' }) : '']);
+      return (await c.query('SELECT app_private.thu_chi_vuot_luong_v1(e) r FROM public.income_expenses e WHERE id=$1', [ie])).rows[0].r;
+    } finally { await c.query('ROLLBACK'); c.release(); }
+  }
+
+  it('kỳ đã chốt: vượt số còn lại thì từ chối và nói còn được trả bao nhiêu; đúng số còn lại thì chi được; hết thì thôi', async () => {
+    const luong = await n.bangLuong(5_000_000), truoc = await n.cacSo(), mot = await traDot(luong, 3_000_000);
+    const du = await luong.lapSan(2_000_001), vua = await luong.lapSan(2_000_000);
+    await vuot(du, mot, '2.000.000');
+    expect(await nutChi(vua)).toMatchObject({ allowed: true, reason: null });
+    xong(await n.bam(GIU_AB, await chi(vua, SO_A)));
+    expect((await luong.hoSo()).daTra).toBe(5_000_000);
+    await vuot(du, { ie: vua, hoSo: luong.hoSo }, 'đã trả đủ');
+    expect(await n.doiSo(truoc)).toEqual({ 'Sổ B': -3_000_000, 'Sổ A': -2_000_000 });
+  });
+
+  it('câu báo có số tiền chỉ cho người đọc được bảng lương đó: chủ công ty, chính người nhận, quản trị hệ thống', async () => {
+    const luong = await n.bangLuong(5_000_000), khac = await n.bangLuong();
+    await traDot(luong, 3_000_000);
+    const ie = await luong.lapSan(2_500_000), quanTri = khac.nv;
+    for (const nguoi of [CHU, luong.nv]) expect(await cauBao(nguoi, ie)).toContain('chỉ còn được trả 2.000.000');
+    // Kế toán, người giữ sổ khác, nhân viên khác, chủ công ty khác, và lời gọi không có người bấm.
+    for (const nguoi of [GIU_AB, GIU_A, quanTri, NGOAI, null]) {
+      const cau = await cauBao(nguoi, ie);
+      expect(cau).toContain('không còn đủ để trả phiếu này');
+      expect(cau).not.toMatch(COI_SO);
+    }
+    await n.pool.query('INSERT INTO public.super_admins(user_id) VALUES($1)', [quanTri]);
+    try { expect(await cauBao(quanTri, ie)).toContain('chỉ còn được trả 2.000.000'); } finally { await n.pool.query('DELETE FROM public.super_admins WHERE user_id=$1', [quanTri]); }
+  });
+
+  it('kỳ chốt không có tiền thực nhận mà chưa trả đồng nào: không nói là đã trả đủ', async () => {
+    const luong = await n.bangLuong(1_000_000), ie = await luong.lapSan(500_000);
+    for (const thucNhan of [0, -200_000]) {
+      await n.pool.query('UPDATE public.salary_monthly SET take_home=$2 WHERE staff_id=$1', [luong.nv, thucNhan]);
+      await vuot(ie, { ie, hoSo: luong.hoSo }, 'không có tiền thực nhận');
+      expect((await nutChi(ie, CHU)).reason).not.toContain('đã trả đủ');
+    }
+  });
+
+  it('chi nhiều phiếu: từng phiếu còn trong hạn mà cộng lại vượt thì không phiếu nào được chi', async () => {
+    const luong = await n.bangLuong(5_000_000), truoc = await n.cacSo(), ds = [await luong.lapSan(3_000_000), await luong.lapSan(3_000_000)];
+    for (const ie of ds) expect(await nutChi(ie)).toMatchObject({ allowed: true });
+    await n.tuChoi('55000', GIU_AB, lenh.chiNhieu(ds, SO_A, { attachmentUrls: [await n.anh(GIU_AB)] }), { ie: ds[0], hoSo: luong.hoSo });
+    expect([(await luong.hoSo()).daTra, await n.doiSo(truoc)]).toEqual([0, {}]);
+  });
+
+  it('hai người bấm Chi cùng lúc hai phiếu lương của một người: người sau thấy số người trước vừa trả', async () => {
+    const luong = await n.bangLuong(5_000_000), truoc = await n.cacSo(), [a, b] = [await luong.lapSan(3_000_000), await luong.lapSan(3_000_000)];
+    const kq = await n.cungLuc(['SELECT 1 FROM public.salary_monthly WHERE staff_id=$1 FOR UPDATE', [luong.nv]], [[GIU_AB, await chi(a, SO_B)], [CHU, await chi(b, SO_B, CHU)]]);
+    expect(kq.map((r) => r.ma ?? 'ok')).toEqual(['ok', '55000']);
+    expect([(await luong.hoSo()).daTra, await n.doiSo(truoc)]).toEqual([3_000_000, { 'Sổ B': -3_000_000 }]);
+  });
+
+  it('không chặn phiếu hợp lệ: lương trừ tiền phòng hoàn tác rồi chi lại, kỳ chưa chốt, phiếu cũ không ghi rõ kỳ', async () => {
+    // Phiếu 1.400.000 gồm 400.000 tiền phòng: chỉ 1.000.000 thực nhận tính vào hạn.
+    const luong = await n.bangLuong(1_000_000), phong = await traDot(luong, 1_000_000, SO_B, { rentInvoiceId: await n.hoaDon(900_000), rentAmount: 400_000 });
+    xong(await n.bam(CHU, lenh.hoanTac(phong.ie)));
+    xong(await n.bam(GIU_AB, await chi(phong.ie, SO_B)));
+    expect((await luong.hoSo()).daTra).toBe(1_000_000);
+
+    const nhap = await n.bangLuong(), ie = await nhap.lapSan(2_000_000);
+    await n.pool.query("UPDATE public.salary_monthly SET status='DRAFT',take_home=0 WHERE staff_id=$1", [nhap.nv]);
+    xong(await n.bam(GIU_AB, await chi(ie, SO_B)));
+
+    const cu = await n.bangLuong(1_000_000), khongKy = await cu.lapSan(2_000_000);
+    await n.pool.query('DELETE FROM app_private.canonical_write_operations WHERE subject_id=$1', [khongKy]);
+    xong(await n.bam(GIU_AB, await chi(khongKy, SO_B)));
+  });
+});
+
 describe('công tắc tắt: lương', () => {
   it('trả, hoàn tác, chi lại, huỷ vẫn khớp sổ; hoàn tác giữ dấu duyệt như trước', () => luocTat(async () => {
     const x = await traTruPhong();
