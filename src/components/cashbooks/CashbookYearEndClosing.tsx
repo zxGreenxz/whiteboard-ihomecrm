@@ -70,7 +70,7 @@ function ClosingSheetDialog({ date, started, onClose }: { date: string; started:
   return (
     <Dialog open onOpenChange={(next) => { if (!next && !submit.isPending) onClose(); }}>
       <DialogContent className="flex max-h-[92dvh] max-w-5xl flex-col gap-3">
-        <DialogHeader>
+        <DialogHeader className="pr-8">
           <DialogTitle>Chốt sổ cuối năm, tới hết {ngay(date)}</DialogTitle>
           <DialogDescription>
             {started

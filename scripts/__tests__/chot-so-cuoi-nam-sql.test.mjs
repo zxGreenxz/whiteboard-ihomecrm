@@ -46,6 +46,16 @@ const cauMoKhoa = async () => ['SELECT public.reopen_cashbook_v1($1,$2,$3,$4,$5)
 const phieuLech = async () => (await n.pool.query(`SELECT id FROM public.income_expenses
   WHERE account_id=$1 AND system_source='cashbook.closing.diff' AND approval_status='APPROVED'`, [so])).rows.map((r) => r.id);
 
+it('sổ đã ngưng không còn trong bảng chốt; kỳ đã chốt trước lúc ngưng thì vẫn xem lại được', async () => {
+  const ngung = () => n.pool.query('UPDATE public.accounts SET stopped_at=now() WHERE id=$1', [so]);
+  await ngung();
+  expect(await dong().catch(() => undefined)).toBeUndefined();
+  so = await soMoi(CHU);
+  xong(await gui(DAU));
+  await ngung();
+  expect(await dong()).toMatchObject({ state: 'CLOSED' });
+});
+
 describe('phiếu trong kỳ bị huỷ hay hoàn tác sau ngày chốt', () => {
   it.each(['huy', 'hoanTac'])('%s phiếu chi ghi nhầm rồi chốt lùi bằng số sao kê đúng: không lệch, không phiếu thừa', async (viec) => {
     const ie = await chi(600_000, TRONG_KY);

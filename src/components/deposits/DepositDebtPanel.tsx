@@ -18,6 +18,7 @@ import {
 } from '@/hooks/useDepositBaselines';
 import { actionErrorMessage } from '@/lib/actionFeedback';
 import { formatDate } from '@/lib/formatDate';
+import { readableServerText } from '@/lib/profitLedger/errors';
 import { validateInputDrafts } from '@/lib/inputDraftValidation';
 import { formatCurrency } from '@/lib/utils';
 import { formatISODateVN, vnTodayISO } from '@/lib/vnDate';
@@ -43,7 +44,7 @@ export function DepositDebtPanel() {
 
   const takeHeld = (row: DepositBaselineRow) => save.mutate({ buildingId: row.buildingId, tracked: true }, {
     onSuccess: receipt => toast.success(`Mốc toà ${row.buildingName}: ${formatCurrency(receipt.baseline)}.`),
-    onError: error => toast.error(actionErrorMessage(error, 'Chưa lưu được mốc cọc.')),
+    onError: error => toast.error(saveErrorText(error)),
   });
   const name = (row: DepositBaselineRow) => (
     <button type="button" className="min-h-9 text-left font-medium text-primary hover:underline" onClick={() => setOpenId(row.buildingId)}>
@@ -111,6 +112,10 @@ export function DepositDebtPanel() {
   );
 }
 
+/** Câu máy chủ viết cho người bấm (ví dụ ngày mốc sau hôm nay) thì hiện nguyên. */
+const saveErrorText = (error: unknown) =>
+  readableServerText(String((error as { message?: unknown } | null)?.message ?? '')) ?? actionErrorMessage(error, 'Chưa lưu được mốc cọc.');
+
 const KIND_LABEL: Record<DepositBaselineDetail['items'][number]['kind'], string> = {
   HOP_DONG: 'Hợp đồng đang ở',
   HO_SO_TREO: 'Đã trả phòng, chưa quyết toán',
@@ -142,7 +147,7 @@ function BuildingDialog({ row, organizationId, save, onSaved }: {
     };
     save.mutate(input, {
       onSuccess: () => { toast.success(`Đã lưu mốc cọc toà ${row.buildingName}.`); onSaved(); },
-      onError: failure => setError(actionErrorMessage(failure, 'Chưa lưu được mốc cọc.')),
+      onError: failure => setError(saveErrorText(failure)),
     });
   };
 

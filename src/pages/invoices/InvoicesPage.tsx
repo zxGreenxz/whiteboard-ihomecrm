@@ -27,7 +27,7 @@ import { canUse } from '@/lib/permissionPages';
 import { useRoomIdsByCode } from '@/hooks/useRoomIdsByCode';
 import { isRoomCodeQuery, resolveSearch } from '@/lib/roomCodeSearch';
 import { getInvoiceTitle } from '@/lib/invoiceUtils';
-import { daThuVuot } from '@/lib/invoiceRefundable';
+import { coTheConHoan } from '@/lib/invoiceRefundable';
 import { useInvoiceRefundable } from '@/hooks/useInvoiceRefundable';
 import type { InvoiceWithRelations, InvoiceFilters } from '@/types/invoice';
 
@@ -110,6 +110,8 @@ const InvoicesDesktopPage = () => {
   const [excelModeDialogOpen, setExcelModeDialogOpen] = useState(false);
   const [bulkPayDialogOpen, setBulkPayDialogOpen] = useState(false);
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
+  // Chốt lúc bấm nút: lập xong phiếu hoàn thì số còn hoàn về 0, hộp đang mở không được đổi sang thu tiền.
+  const [hopHoan, setHopHoan] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [paymentsSummaryOpen, setPaymentsSummaryOpen] = useState(false);
   const [historyDialogOpen, setHistoryDialogOpen] = useState(false);
@@ -156,7 +158,7 @@ const InvoicesDesktopPage = () => {
   const invoices = invoicesData?.data ?? [];
   const totalCount = invoicesData?.count ?? 0;
   const { data: phanHoan } = useInvoiceRefundable(useMemo(
-    () => (canRecordPayment ? (invoicesData?.data ?? []).filter(daThuVuot).map((invoice) => invoice.id) : []),
+    () => (canRecordPayment ? (invoicesData?.data ?? []).filter(coTheConHoan).map((invoice) => invoice.id) : []),
     [canRecordPayment, invoicesData]));
   const refundableIds = useMemo(
     () => new Set(Object.entries(phanHoan ?? {}).filter(([, phan]) => phan.refundable > 0).map(([invoiceId]) => invoiceId)),
@@ -274,8 +276,9 @@ const InvoicesDesktopPage = () => {
 
   const handleRecordPayment = useCallback((invoice: InvoiceWithRelations) => {
     setSelectedInvoice(invoice);
+    setHopHoan(refundableIds.has(invoice.id));
     setPaymentDialogOpen(true);
-  }, []);
+  }, [refundableIds]);
 
   const handleViewDetail = useCallback((invoice: InvoiceWithRelations) => {
     setDetailInvoice(invoice);
@@ -437,7 +440,7 @@ const InvoicesDesktopPage = () => {
       {selectedInvoice && (() => {
         const total = selectedInvoice.total_amount || 0;
         const paid = selectedInvoice.paid_amount || 0;
-        const isRefund = total < 0 || paid > total;
+        const isRefund = total < 0 || paid > total || hopHoan;
         return isRefund ? (
           <RecordRefundDialog
             open={paymentDialogOpen}

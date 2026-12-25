@@ -5,7 +5,7 @@
 // Hiển thị, in và bổ sung mô tả; sửa/huỷ làm ở trang /income-expense.
 // =============================================
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { ArrowLeft, Printer, FileText, FilePlus2, Layers } from 'lucide-react';
 import { format } from 'date-fns';
@@ -22,6 +22,8 @@ import { suyTrangThai } from '@/lib/thuChi/hopDong';
 import { dongNgayTien } from '@/lib/thuChi/ngayPhieu';
 import { nguoiNhanPhieu, nguoiTaoPhieu } from '@/lib/thuChi/tenNguoi';
 import { VoucherStatusBadge } from '@/components/income-expenses/VoucherStatusBadge';
+import { VoucherWarnings } from '@/components/income-expenses/VoucherWarnings';
+import { useThuChiNut } from '@/hooks/thu-chi/useThuChiNut';
 import {
   VoucherNote,
   coGhiChuHeThong,
@@ -321,6 +323,7 @@ function BatchCard({
 
 export default function VoucherDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const nut = useThuChiNut(useMemo(() => (id ? [id] : []), [id]));
   const navigate = useNavigate();
   const { data, isLoading, isFetching, isError, isFetchedAfterMount, refetch } = useVoucherWithBatch(id);
   const voucher = !isError && !isFetching && isFetchedAfterMount ? data?.voucher ?? null : null;
@@ -402,7 +405,10 @@ export default function VoucherDetailPage() {
                 : 'max-w-2xl mx-auto'
             }
           >
-            <VoucherCard v={voucher} onOpenLightbox={openLightbox} />
+            <div>
+              <VoucherWarnings canhBao={nut.data?.[voucher.id]?.warnings} className="mb-3" />
+              <VoucherCard v={voucher} onOpenLightbox={openLightbox} />
+            </div>
             {batch && (
               <BatchCard
                 batch={batch}

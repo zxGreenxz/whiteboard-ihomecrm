@@ -667,6 +667,8 @@ BEGIN
       FROM public.accounts a LEFT JOIN giu g ON g.so = a.id
      WHERE a.organization_id = p_organization_id AND a.deleted_at IS NULL AND NOT COALESCE(a.is_virtual, false)
        AND (v_chu OR COALESCE(g.toi, false))
+       -- Sổ đã ngưng thì không nhập số được nữa; chỉ còn hiện khi kỳ này đã chốt trước lúc ngưng.
+       AND (a.stopped_at IS NULL OR app_private.cashbook_closed_through_v1(a.id) >= p_closed_through)
   )
   SELECT s.id, s.ten, s.ngan_hang, s.nguoi_giu,
          CASE WHEN s.den >= p_closed_through THEN 'CLOSED' WHEN r.id IS NOT NULL THEN 'PENDING' ELSE 'OPEN' END,

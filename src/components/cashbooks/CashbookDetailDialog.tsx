@@ -2,6 +2,7 @@ import { useNavigate } from "react-router-dom";
 import {
   Dialog,
   DialogContent,
+  DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { History, X, Pencil, Trash2, Wallet } from "lucide-react";
@@ -116,9 +117,9 @@ export function CashbookDetailDialog({
           >
             <X className="h-6 w-6" />
           </button>
-          <h2 className="flex-1 text-center text-base font-bold uppercase tracking-wide">
+          <DialogTitle className="flex-1 text-center text-base font-bold uppercase tracking-wide">
             Thông tin sổ quỹ
-          </h2>
+          </DialogTitle>
         </header>
 
         {/* Body */}

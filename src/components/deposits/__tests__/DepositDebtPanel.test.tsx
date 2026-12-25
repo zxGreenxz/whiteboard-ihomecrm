@@ -98,10 +98,10 @@ describe('DepositDebtPanel', () => {
     expect(within(hop).getByRole('alert').textContent).toBe('Nhập số mốc.');
     expect(datGoi()).toHaveLength(0);
 
-    m.rpc.mockImplementationOnce(async () => ({ data: null, error: { code: '42501', message: 'Chỉ chủ công ty xem và đặt được mốc cọc.' } }));
+    m.rpc.mockImplementationOnce(async () => ({ data: null, error: { code: '22023', message: 'Ngày lấy mốc không được sau hôm nay.' } }));
     fireEvent.change(within(hop).getByLabelText('Mốc'), { target: { value: '5' } });
     fireEvent.click(within(hop).getByRole('button', { name: 'Lưu mốc' }));
-    await waitFor(() => expect(within(hop).getByRole('alert').textContent).not.toBe('Nhập số mốc.'));
+    await waitFor(() => expect(within(hop).getByRole('alert').textContent).toBe('Ngày lấy mốc không được sau hôm nay.'));
     expect(screen.getByRole('dialog')).toBeTruthy();
   });
 

@@ -1440,7 +1440,7 @@
       ]
     },
     "supabase/migrations/20261225065658_chot_so_cuoi_nam.sql": {
-      "sha256": "15a1bf9baa67de51be16be63a8bcdc52108076a4fa736939b7e3500196e02323",
+      "sha256": "52dae3ee29515a47bb39d620b811d74a5d02e9c8eeec881fbaf8b41d72a86813",
       "missingObjects": [
         "function:app_private.cashbook_closing_balance_v1",
         "function:public.cashbook_closing_sheet_v1",

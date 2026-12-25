@@ -160,6 +160,8 @@ interface InvoiceDetailViewProps {
 const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailViewProps) => {
   const isPhone = usePhoneViewport();
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
+  // Loại hộp chốt lúc bấm nút: lập xong phiếu hoàn thì số còn hoàn về 0, hộp đang mở không được đổi sang thu tiền.
+  const [hopHoan, setHopHoan] = useState(false);
   const [printDialogOpen, setPrintDialogOpen] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [qrDialogOpen, setQrDialogOpen] = useState(false);
@@ -318,6 +320,7 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
 
   // Điều kiện hiển thị nút thao tác (dùng chung desktop + mobile).
   const payIsRefund = total < 0 || paid > total || canHoan;
+  const moHopTien = () => { setHopHoan(payIsRefund); setPaymentDialogOpen(true); };
   // Thu vượt thì hoá đơn đã sang PAID: hiện nút theo số máy chủ nói còn hoàn được, không theo trạng thái.
   const showPay =
     canRecordPaymentPerm &&
@@ -341,7 +344,7 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
   // Dialog thanh toán / in / sửa / QR — dùng chung cả 2 layout.
   const dialogs = (
     <>
-      {payIsRefund ? (
+      {(paymentDialogOpen ? hopHoan : payIsRefund) ? (
         <RecordRefundDialog
           open={paymentDialogOpen}
           onOpenChange={setPaymentDialogOpen}
@@ -390,7 +393,7 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
           showPay={showPay}
           payIsRefund={payIsRefund}
           thuVuot={thuVuot && invoice.status !== 'CANCELLED' ? { cau: cauThuVuot(-outstandingAmount, phanHoan, formatCurrency), conViec: thuVuotConViec(phanHoan) } : null}
-          onRecordPayment={() => setPaymentDialogOpen(true)}
+          onRecordPayment={moHopTien}
           showEdit={showEditBtn}
           onEdit={() => setEditDialogOpen(true)}
           showCancel={showCancelBtn}
@@ -609,7 +612,7 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
                   className={`h-10 rounded-lg px-4 text-[14px] font-bold ${
                     payIsRefund ? 'bg-orange-600 hover:bg-orange-700' : ''
                   }`}
-                  onClick={() => setPaymentDialogOpen(true)}
+                  onClick={moHopTien}
                 >
                   <DollarSign className="mr-2 h-4 w-4" />
                   {payIsRefund ? (paid > 0 ? 'Hoàn trả khách' : 'Đối chiếu khoản hoàn') : 'Ghi nhận thanh toán'}
