@@ -58,7 +58,7 @@ export function conThieuGi(phieu: PhieuVuaLap, chon?: DaChonKhiLap, homNay: stri
     ...(ngay && ngay > homNay ? ['chưa tới ngày ghi trên phiếu'] : []),
   ];
   // Đủ cả ba mà phiếu vẫn để trống sổ: máy chủ thấy người lập không giữ sổ đó.
-  if (!thieu.length && phieu.account_id === null) thieu.push(chon ? 'bạn không giữ sổ này' : 'chưa chọn sổ quỹ bạn đang giữ');
+  if (!thieu.length && phieu.account_id === null) thieu.push(chon ? 'bạn không giữ sổ này hoặc sổ đã chốt ngày đó' : 'chưa chọn sổ quỹ bạn đang giữ');
   return thieu;
 }
 

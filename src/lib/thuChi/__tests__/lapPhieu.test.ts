@@ -21,7 +21,7 @@ describe('câu báo sau khi lập một phiếu chi', () => {
   });
   it.each([
     ['chưa có ảnh', { ...duHet, soAnh: 0 }, 'warning', 'Đã lưu phiếu PC01, chưa chi: thiếu ảnh chứng từ.'],
-    ['không giữ sổ đã chọn', duHet, 'warning', 'Đã lưu phiếu PC01, chưa chi: bạn không giữ sổ này.'],
+    ['không giữ sổ đã chọn', duHet, 'warning', 'Đã lưu phiếu PC01, chưa chi: bạn không giữ sổ này hoặc sổ đã chốt ngày đó.'],
     ['chưa chọn sổ (chủ động lưu trước, chi sau)', { ...duHet, accountId: null }, 'success', 'Đã lưu phiếu PC01, chưa chi: chưa chọn sổ quỹ.'],
     ['chưa chọn sổ và chưa có ảnh', { ...duHet, accountId: null, soAnh: 0 }, 'success', 'Đã lưu phiếu PC01, chưa chi: chưa chọn sổ quỹ, thiếu ảnh chứng từ.'],
     ['ngày phiếu ở tương lai', { ...duHet, ngay: '2026-12-26' }, 'warning', 'Đã lưu phiếu PC01, chưa chi: chưa tới ngày ghi trên phiếu.'],

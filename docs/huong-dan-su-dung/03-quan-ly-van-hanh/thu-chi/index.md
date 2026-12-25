@@ -63,7 +63,7 @@ Dấu tam giác vàng cạnh nhãn là lời nhắc, ví dụ khoản chi vượ
 **Bước 5**: Với phiếu chi, làm một trong hai cách:
 
 - **Đã trả tiền rồi:** chọn **Sổ quỹ** bạn đang giữ, thêm ảnh ở **Ảnh chứng từ**, bấm **Lưu**. Phiếu thành **Đã chi** ngay và máy báo đã chi bao nhiêu, từ sổ nào.
-- **Chưa trả tiền:** để trống sổ quỹ hoặc chưa thêm ảnh, bấm **Lưu**. Phiếu nằm ở **Chưa chi**, máy nói rõ còn thiếu gì: chưa có ảnh, chưa chọn sổ, bạn không giữ sổ này, hoặc chưa tới ngày ghi trên phiếu.
+- **Chưa trả tiền:** để trống sổ quỹ hoặc chưa thêm ảnh, bấm **Lưu**. Phiếu nằm ở **Chưa chi**, máy nói rõ còn thiếu gì: chưa có ảnh, chưa chọn sổ, bạn không giữ sổ này, sổ đã chốt ngày đó, hoặc chưa tới ngày ghi trên phiếu.
 
 Phiếu thu vẫn phải chọn **Sổ quỹ**.
 
