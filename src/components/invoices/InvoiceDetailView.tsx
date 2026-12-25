@@ -439,7 +439,7 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
       isRefund: false,
       code: v?.code ?? null,
       voucherId: v?.id ?? null,
-      kind: v ? 'Phiếu thu · đã duyệt' : 'Chưa nối phiếu thu',
+      kind: v ? 'Phiếu thu' : 'Chưa nối phiếu thu',
       fund: v?.account?.name ?? null,
       collector: v?.creator_name ?? null,
       receiptUrl: p.receipt_image_url ?? null,
@@ -458,7 +458,7 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
       isRefund: !isIncome,
       code: v.code ?? null,
       voucherId: v.id,
-      kind: isIncome ? 'Phiếu thu · đã duyệt' : 'Phiếu chi tiền thối · đã duyệt',
+      kind: isIncome ? 'Phiếu thu' : 'Phiếu chi',
       fund: v.account?.name ?? null,
       collector: v.creator_name ?? null,
       receiptUrl: null,
@@ -887,11 +887,11 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
                   {row.code &&
                     (row.voucherId ? (
                       <a
-                        href={`/income-expense/print/${row.voucherId}`}
+                        href={`/income-expense/voucher/${row.voucherId}`}
                         target="_blank"
                         rel="noopener noreferrer"
                         className="font-numeric text-[13.5px] font-bold text-primary hover:underline"
-                        title="Mở phiếu trong sổ Thu/Chi"
+                        title="Mở phiếu ở trang Thu chi"
                       >
                         {row.code}
                       </a>

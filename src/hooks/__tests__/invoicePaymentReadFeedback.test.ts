@@ -18,7 +18,6 @@ vi.mock('@/lib/authSession',()=>({getSessionUser:async()=>({id:'u1'})}));
 import { usePaymentScheduleReport,useOverpaymentReport,useDepositsReport } from '../reports/financeReports';
 import { useInvoice,useInvoiceTotalsByIds,useInvoicesLegacy,useInvoices,useFirstInvoiceDetails, useContractDepositVouchers } from '../useInvoices';
 import {incomeExpensesListQuery,useIncomeExpenseBatches} from '../income-expenses/queries';
-import {useCollectionReversalEligibility} from '../useDeletePayment';
 import {useFeeConfigMatrix,useSaveFeeConfig} from '../useFeeConfigMatrix';
 import {useSpecialFeePrices,useSetSpecialFeePrice} from '../useSpecialFeePrices';
 import {useExistingCommissionVouchers} from '../useCommissionVoucher';
@@ -129,7 +128,7 @@ it('lưu kỳ hạn thiếu target receipt không tự báo đã đặt kỳ h�
  h.rpc.mockResolvedValue({data:null,error:null});const {result}=renderHook(()=>useSetReservationHoldTerms());
  await expect((result.current as unknown as {mutationFn:(value:unknown)=>Promise<unknown>}).mutationFn({incomeExpenseId:'v1',holdUntil:'2026-10-01',topupDueDate:null,depositTarget:null})).rejects.toThrow();
 });
-it.each([()=>useInvoice('i1'),()=>useProfitReportInvoices({invoiceIds:['i1']}),()=>useProfitReportInvoices({organizationId:'org1',month:'2026-10'}),()=>useCollectionReversalEligibility(['c1']),()=>useIncomeExpenseBatches({},{page:1,pageSize:20})])('đọc invoice/kỳ/điều kiện hoàn tác/phiếu tổng null không thành trống',async hook=>{
+it.each([()=>useInvoice('i1'),()=>useProfitReportInvoices({invoiceIds:['i1']}),()=>useProfitReportInvoices({organizationId:'org1',month:'2026-10'}),()=>useIncomeExpenseBatches({},{page:1,pageSize:20})])('đọc invoice/kỳ/phiếu tổng null không thành trống',async hook=>{
  h.rpc.mockResolvedValue({data:null,error:null});await expect(query(hook)).rejects.toThrow();
 });
 it('list phiếu null không thành không có dữ liệu/tổng0',async()=>{

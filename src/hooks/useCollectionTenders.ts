@@ -10,8 +10,8 @@ import { financialReadNumber } from '@/lib/financialReadValidation';
 // thu đọc từ creator_name của phiếu thu (máy chủ lấy từ JWT lúc thu).
 //
 // Chỉ ĐỌC, qua supabase.from (RLS: xem được toà của hoá đơn). Mọi thao tác ghi đi
-// qua RPC ở hooks/useReceivingCashbooks (đổi hình thức) và hooks/useDeletePayment
-// (hoàn tác). Khoản thu kiểu cũ (payments không có collection) không có dòng nào ở đây.
+// qua RPC ở hooks/useReceivingCashbooks (đổi hình thức) và hộp Huỷ chung của trang
+// Thu chi (components/thu-chi: useHopPhieu). Khoản thu kiểu cũ (payments không có collection) không có dòng nào ở đây.
 // =============================================
 
 import { useQuery } from '@tanstack/react-query';
@@ -195,6 +195,19 @@ export async function fetchInvoiceTenders(invoiceId: string): Promise<Collection
       (a, b) =>
         (order.get(a.collection_id) ?? 0) - (order.get(b.collection_id) ?? 0) || a.line_index - b.line_index,
     );
+}
+
+/** Một phiếu thu của lần thu, để mở hộp Huỷ: huỷ phiếu nào của lần thu cũng là huỷ cả lần. */
+export async function fetchCollectionVoucherId(collectionId: string): Promise<string | null> {
+  const { data, error } = await supabase
+    .from('invoice_payment_tenders')
+    .select('voucher_id')
+    .eq('collection_id', collectionId)
+    .not('voucher_id', 'is', null)
+    .order('line_index', { ascending: true })
+    .limit(1);
+  if (error) throw error;
+  return z.array(z.object({ voucher_id: z.string() })).parse(data)[0]?.voucher_id ?? null;
 }
 
 /** Dòng thu sinh ra một phiếu thu (null khi phiếu không phải phiếu thu hoá đơn kiểu mới). */

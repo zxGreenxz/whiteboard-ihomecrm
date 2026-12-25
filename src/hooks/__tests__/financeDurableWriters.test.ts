@@ -91,20 +91,21 @@ it('hai hook Chi tên cũ chung một dấu: bấm ở nơi này chưa rõ kết
 it('V2 biểu mẫu thuộc org cũ không gọi writer trong org mới',async()=>{const entry=mount(usePostApprovedIncomeExpenseV2);localStorage.setItem('ihomecrm.selectedOrganizationId','org2');await expect(entry.mutation.mutationFn(posting)).rejects.toThrow(/tổ chức/);expect(h.rpc).not.toHaveBeenCalled();});
 
 // Đợt 2 (24/11/2026): máy chủ chống trùng theo khoá nên lần sau gửi lại CÙNG mã thay vì chặn mãi.
-it('hoàn tác collection timeout giữ dấu qua remount; gọi lại bằng payment liên kết gửi lại đúng mã cũ của collection',async()=>{
- h.rpc.mockRejectedValue(new TypeError('Failed to fetch'));await expect(mount(useDeletePayment).mutation.mutationFn({collection_id:'c1',reason:'Thu tiền bị trùng'})).rejects.toThrow();
- const prior=financialPending.read(scope('collection-reversal','c1'));expect(prior).not.toBeNull();
- h.read.mockResolvedValue({data:{id:'p1',collection_id:'c1'},error:null});h.rpc.mockResolvedValue({data:{collection_id:'c1',status:'REVERSED',reversal_mode:'IN_PLACE_CANCEL'},error:null});
- await expect(mount(useDeletePayment).mutation.mutationFn({payment_id:'p1',reason:'Thu tiền bị trùng'})).resolves.toMatchObject({mode:'COLLECTION_REVERSED'});
+const undone={data:{payment_id:'p1',mode:'DELETED'},error:null},undo={payment_id:'p1',reason:'Thu tiền bị trùng'};
+it('hoàn tác thanh toán cũ timeout giữ dấu qua remount; bấm lại gửi đúng mã cũ',async()=>{
+ h.rpc.mockRejectedValue(new TypeError('Failed to fetch'));await expect(mount(useDeletePayment).mutation.mutationFn(undo)).rejects.toThrow();
+ const prior=financialPending.read(scope('collection-reversal','p1'));expect(prior).not.toBeNull();
+ h.rpc.mockResolvedValue(undone);
+ await expect(mount(useDeletePayment).mutation.mutationFn(undo)).resolves.toEqual({payment_id:'p1'});
  expect(h.rpc.mock.calls.map(call=>call[1].p_idempotency_key)).toEqual([prior?.requestKey,prior?.requestKey]);
- expect(financialPending.read(scope('collection-reversal','c1'))).toBeNull();
+ expect(financialPending.read(scope('collection-reversal','p1'))).toBeNull();
 });
-it.each([null,{collection_id:'other',status:'REVERSED',reversal_mode:'IN_PLACE_CANCEL'},{collection_id:'c1',status:'REVERSED',reversal_mode:'NEW_MODE'}])('hoàn tác thiếu/sai receipt không báo đã hoàn tác: %s',async data=>{
- h.rpc.mockResolvedValue({data,error:null});await expect(mount(useDeletePayment).mutation.mutationFn({collection_id:'c1',reason:'Thu tiền bị trùng'})).rejects.toThrow();expect(financialPending.read(scope('collection-reversal','c1'))).not.toBeNull();
+it.each([null,{payment_id:'other',mode:'DELETED'},{payment_id:'p1',mode:'NEW_MODE'}])('hoàn tác thiếu/sai receipt không báo đã hoàn tác: %s',async data=>{
+ h.rpc.mockResolvedValue({data,error:null});await expect(mount(useDeletePayment).mutation.mutationFn(undo)).rejects.toThrow();expect(financialPending.read(scope('collection-reversal','p1'))).not.toBeNull();
 });
-it('hoàn tác receipt đúng source/state/mode dùng pkey lưu trước RPC',async()=>{
- h.rpc.mockImplementation((_name:string,args:{p_idempotency_key:string;input:{idempotencyKey:string}})=>{expect(args.p_idempotency_key).toBe(financialPending.read(scope('collection-reversal','c1'))?.requestKey);return Promise.resolve({data:{collection_id:'c1',status:'REVERSED',reversal_mode:'IN_PLACE_CANCEL'},error:null});});
- await expect(mount(useDeletePayment).mutation.mutationFn({collection_id:'c1',reason:'Thu tiền bị trùng'})).resolves.toMatchObject({reversalMode:'IN_PLACE_CANCEL'});expect(financialPending.read(scope('collection-reversal','c1'))).toBeNull();
+it('hoàn tác receipt đúng source/mode dùng pkey lưu trước RPC',async()=>{
+ h.rpc.mockImplementation((_name:string,args:{p_idempotency_key:string})=>{expect(args.p_idempotency_key).toBe(financialPending.read(scope('collection-reversal','p1'))?.requestKey);return Promise.resolve(undone);});
+ await expect(mount(useDeletePayment).mutation.mutationFn(undo)).resolves.toEqual({payment_id:'p1'});expect(financialPending.read(scope('collection-reversal','p1'))).toBeNull();
 });
 it('hủy đợt dòng một thành công dòng hai timeout giữ ID và khóa cả đợt qua remount',async()=>{
  h.tables={income_expense_batch_items:[{income_expense_id:'v1'},{income_expense_id:'v2'}],income_expenses:[{id:'v1',type:'INCOME',payment_id:null},{id:'v2',type:'INCOME',payment_id:null}]};

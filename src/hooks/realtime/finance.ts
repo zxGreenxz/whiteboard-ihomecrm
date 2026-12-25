@@ -139,7 +139,6 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "voucher-change-log",
       "ie-history",
       "flex-cancel-eligibility",
-      "can-reverse-collection",
       // --- 28/08 (C-INFRA-7): các khoá của /thanh-toan đọc phiếu theo kỳ.
       // usePeriodFees tự invalidate sau mutation CỦA MÌNH (:167-174), nhưng
       // phiếu do MÁY KHÁC tạo/duyệt thì chỉ đường realtime này gọi tới —
@@ -200,7 +199,6 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "payments",
       "invoice-statistics",
       "invoice-collectors",
-      "can-reverse-collection",
       "settlement-report",
       "payments-summary", // RT-HUB-5: usePayments — tổng thu theo kỳ
     ]),
