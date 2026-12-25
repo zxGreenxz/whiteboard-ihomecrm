@@ -377,8 +377,23 @@ describe('chi nhiều phiếu khi có phiếu vừa bị sửa', () => {
   it('một phiếu được chi rồi hoàn tác trong lúc hộp đang mở: phiên bản sổ đổi nên cũng từ chối', async () => {
     const ds = [await lapXong(), await lapXong()], lucMo = await dangThay(ds);
     xong(await n.bam(GIU_AB, lenh.chi(ds[1], SO_A))); xong(await n.bam(GIU_AB, lenh.hoanTac(ds[1])));
-    expect(await n.bam(GIU_AB, lenh.chiNhieu(ds, SO_A, { expectedVersions: [lucMo[0], { ...lucMo[1], expectedApprovalVersion: null }] }))).toMatchObject({ ma: 'PT409' });
+    expect(await n.bam(GIU_AB, lenh.chiNhieu(ds, SO_A, { expectedVersions: lucMo }))).toMatchObject({ ma: 'PT409' });
     await chuaChi(ds.slice(0, 1));
+  });
+
+  it('danh sách phiên bản hỏng hoặc thiếu phiếu: từ chối, không lặng lẽ bỏ phép kiểm', async () => {
+    const ds = [await lapXong(), await lapXong()], [a, b] = await dangThay(ds), doi = await moc();
+    const { voucherId: _ma, ...khongMa } = b, { expectedPostingVersion: _so, ...khongSo } = b;
+    const hong = [null, 'x', {}, { [a.voucherId]: a }, [], [a], [a, null], [a, 5], [a, khongMa], [a, khongSo], [a, { ...b, voucherId: 'khong-phai-ma' }], [a, { ...b, voucherId: '00000000-0000-4000-8000-999999999999' }],
+      [a, a], [a, b, b], [a, b, {}], ...[null, '1', 'x', 1.5, -1, true].flatMap((v) => [[a, { ...b, expectedApprovalVersion: v }], [a, { ...b, expectedPostingVersion: v }]])];
+    for (const expectedVersions of hong) {
+      expect(await n.bam(GIU_AB, lenh.chiNhieu(ds, SO_A, { expectedVersions })), JSON.stringify(expectedVersions))
+        .toMatchObject({ ma: '22023', loi: 'Danh sách phiếu gửi lên chưa hợp lệ. Tải lại trang rồi chi lại.' });
+    }
+    await chuaChi(ds);
+    expect(await doi()).toEqual([0, 0]);
+    // Đủ và đúng thì chi, không kể thứ tự dòng hay chữ hoa trong mã.
+    expect(xong(await n.bam(GIU_AB, lenh.chiNhieu(ds, SO_A, { expectedVersions: [{ ...b, voucherId: b.voucherId.toUpperCase() }, a] })))).toMatchObject({ count: 2 });
   });
 
   it('gửi lại đúng lần bấm đó thì nhận kết quả cũ, dù phiên bản nay đã tăng; web bản cũ không gửi phiên bản vẫn chi được', async () => {
