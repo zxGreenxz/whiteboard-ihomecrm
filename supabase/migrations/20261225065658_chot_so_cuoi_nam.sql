@@ -7,7 +7,8 @@
 --
 -- LÀM GÌ (giữ nguyên nghi thức, bảng đề nghị, bảng biên bản)
 --   1. Chốt được tới một ngày đã qua, lùi nhiều nhất 31 ngày. Số trên máy là số dư cuối ngày chốt, nên thu chi sau ngày chốt
---      không ảnh hưởng. Phiếu chênh lệch, biên bản và ngày khoá đều mang ngày chốt.
+--      không ảnh hưởng. Phiếu trong kỳ bị huỷ hay hoàn tác sau ngày chốt thì coi như chưa từng có (mục 0b). Phiếu chênh lệch,
+--      biên bản và ngày khoá đều mang ngày chốt.
 --   2. Chủ công ty tự xác nhận được sổ mình đếm, và xác nhận được đề nghị gửi cho chủ khác. Người khác vẫn cần chủ xác nhận.
 --   3. Phiếu Chưa chi, Chờ thu không cản chốt sổ (khi công tắc thu_chi.mot_duong.v1 bật): chi, thu sau thì tiền vào ngày sau.
 --   4. Hai RPC cho màn «Chốt sổ cuối năm»: đọc bảng sổ, và gửi số của MỘT sổ. Web gọi lần lượt từng sổ nên sổ hỏng không kéo
@@ -16,7 +17,7 @@
 --   6. Phiếu chênh lệch không vào tổng thu, tổng chi của các báo cáo; vẫn hiện trong lịch sử sổ và vẫn tính vào số dư.
 --
 -- HOÀN TÁC một lần chốt: dùng reopen_cashbook_v1 có sẵn (nút Mở khoá, chỉ chủ công ty).
--- KHOÁ: khoá công ty trước, rồi sổ, rồi đề nghị — cùng thứ tự với lõi Chi.
+-- KHOÁ: khoá công ty trước, rồi sổ, rồi đề nghị — cùng thứ tự với lõi Chi. reopen_cashbook_v1 đang khoá ngược nên đổi theo.
 -- AN TOÀN CHẠY LẠI: hàm bị thay ghim md5 trước và sau; thân lạ thì dừng. Đổi chữ ký hai hàm bằng tham số có mặc định nên web
 --   và Hermes đang chạy gọi như cũ.
 -- =============================================================================
@@ -33,8 +34,8 @@ DECLARE
   r record; v_md5 text; v_co boolean;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('cashbook_closing_blockers_v1', 'e15296de76aff8f045b8b7fbc84d448b', 'a6a58db132bbf16b9307bc860cb7a9a9'),
-    ('propose_cashbook_closing_v1',  '504299642c31ff01f4a8c80aaaa11daa', 'c73607134876efe5b735b27ec77fa44d')
+    ('cashbook_closing_blockers_v1', 'e15296de76aff8f045b8b7fbc84d448b', '7977c52ad1e48bafb0d3a671125f574f'),
+    ('propose_cashbook_closing_v1',  '504299642c31ff01f4a8c80aaaa11daa', '02bdc516acc16d156a4cdfadd7e5d0c8')
   ) AS t(ten, md5_cu, md5_moi) LOOP
     v_co := false;
     FOR v_md5 IN SELECT md5(replace(p.prosrc, chr(13), '')) FROM pg_catalog.pg_proc p
@@ -48,6 +49,34 @@ BEGIN
   END LOOP;
 END
 $ghim$;
+
+-- ---------------------------------------------------------------------------
+-- 0b. SỐ TRÊN MÁY ĐỂ CHỐT SỔ
+-- ---------------------------------------------------------------------------
+-- Bút toán đảo của Huỷ, Hoàn tác mang ngày bấm, còn khoản nó xoá có thể nằm trong kỳ chốt. Tính theo ngày bấm thì khoản đã huỷ
+-- vẫn nằm trong số cuối kỳ: phiếu chênh lệch bù một lần, bút toán đảo bù thêm lần nữa. Ở đây bút toán đảo tính theo ngày của bút
+-- toán gốc, nên: số dư hôm nay sau khi chốt = số người giữ nhập + thu chi thật sau ngày chốt.
+-- cashbook_balance_as_of_v1 giữ nguyên: đó là số dư từng ngày của lịch sử sổ, theo đúng ngày bút toán.
+CREATE OR REPLACE FUNCTION app_private.cashbook_closing_balance_v1(p_cashbook uuid, p_closed_through date)
+ RETURNS numeric
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public', 'app_private'
+AS $function$
+  SELECT a.initial_amount + COALESCE((
+    SELECT sum(l.signed_amount)
+      FROM public.income_expense_posting_lines l
+      JOIN public.income_expense_postings p ON p.id = l.posting_id
+      LEFT JOIN public.income_expense_postings g ON g.id = p.reversal_of_id
+     WHERE l.account_id = a.id
+       AND l.organization_id = a.organization_id
+       AND p.event_kind IN ('POSTING', 'REVERSAL')
+       AND COALESCE(g.posted_on, p.posted_on) <= p_closed_through
+  ), 0::numeric)
+  FROM public.accounts a
+  WHERE a.id = p_cashbook;
+$function$;
+REVOKE ALL ON FUNCTION app_private.cashbook_closing_balance_v1(uuid, date) FROM PUBLIC, anon, authenticated, service_role;
 
 -- ---------------------------------------------------------------------------
 -- 1. ĐIỀU KIỆN CHỐT, xét theo ngày chốt
@@ -66,6 +95,7 @@ DECLARE
   v_n integer;
   v_mot boolean;
   v_ngay date;
+  v_ma text;
 BEGIN
   IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Chưa đăng nhập' USING ERRCODE = '42501'; END IF;
   SELECT a.organization_id, COALESCE(a.is_virtual, false)
@@ -137,6 +167,22 @@ BEGIN
   IF v_n > 0 THEN
     code := 'HANDOVER_PENDING'; blocking := true; count_n := v_n;
     detail := format('%s phiên bàn giao tiền mặt đang chờ. Xác nhận hoặc huỷ hết trước khi chốt, nếu không chúng sẽ kẹt.', v_n);
+    RETURN NEXT;
+  END IF;
+
+  -- Phiên lập trong kỳ mà phiếu chuyển vào sổ sau ngày chốt: tiền rời tay trong kỳ, máy trừ ngoài kỳ. Chốt lúc này thì phiếu
+  -- chênh lệch trừ một lần, phiếu chuyển trừ lần nữa. Ngày phiếu chuyển là ngày xác nhận, hoặc muộn hơn nếu sổ kia đã chốt.
+  SELECT count(*), string_agg(h.code, ', ' ORDER BY h.code) INTO v_n, v_ma
+    FROM public.cash_handovers h
+   WHERE (h.from_account_id = p_cashbook OR h.to_account_id = p_cashbook)
+     AND h.status = 'CONFIRMED'
+     AND (h.created_at AT TIME ZONE app_private.org_timezone_v1(v_org))::date <= v_ngay
+     AND EXISTS (SELECT 1 FROM public.income_expenses t
+                  WHERE t.handover_transfer_id = h.id AND t.account_id = p_cashbook AND t.deleted_at IS NULL AND t.voucher_date > v_ngay);
+  IF v_n > 0 THEN
+    code := 'HANDOVER_CROSSES_CLOSING'; blocking := true; count_n := v_n;
+    detail := format('Phiên bàn giao %s lập tới hết ngày %s nhưng tiền vào sổ sau ngày đó. Huỷ phiên, chốt với số tiền như chưa bàn giao, rồi bàn giao lại.',
+                     v_ma, to_char(v_ngay, 'DD/MM/YYYY'));
     RETURN NEXT;
   END IF;
 
@@ -264,7 +310,7 @@ BEGIN
   IF v_blockers IS NOT NULL THEN
     RAISE EXCEPTION 'Chưa chốt được: %', v_blockers USING ERRCODE = '55000';
   END IF;
-  v_system := app_private.cashbook_balance_as_of_v1(p_cashbook, v_ngay);
+  v_system := app_private.cashbook_closing_balance_v1(p_cashbook, v_ngay);
   INSERT INTO app_private.cashbook_closure_requests
     (organization_id, cashbook_id, closed_through, counted_balance, system_balance,
      note, proposed_by, proposed_by_membership, confirmer_user_id)
@@ -304,7 +350,7 @@ DECLARE
 BEGIN
   FOR r IN SELECT * FROM (VALUES
     -- Chủ công ty tự xác nhận được; phiếu chênh lệch tránh toà đã chốt lợi nhuận tháng đó.
-    ('public.confirm_cashbook_closing_v1(uuid,numeric)', '080a1e19af70a2066b6f443689d48e61', '9bb9574cacf03e4ab05a74146469251d', ARRAY[
+    ('public.confirm_cashbook_closing_v1(uuid,numeric)', '080a1e19af70a2066b6f443689d48e61', '02675a0f60275a6cf00f6aa75fa60edc', ARRAY[
 ARRAY[$v0a$  v_on_behalf boolean := false;
 $v0a$,
 $v0b$  v_on_behalf boolean := false;
@@ -363,7 +409,33 @@ $v7b$    -- Toà mặc định của sổ trước, rồi toà lập sớm nhấ
     IF v_bld IS NULL THEN
       RAISE EXCEPTION 'Mọi toà đã chốt lợi nhuận tháng % nên không ghi được phiếu chênh lệch. Mở khoá lợi nhuận một toà rồi chốt sổ lại.',
         to_char(r.closed_through, 'MM/YYYY') USING ERRCODE = '55000';
-$v7b$]
+$v7b$],
+ARRAY[$v8a$  v_system := round(app_private.cashbook_balance_as_of_v1(r.cashbook_id, r.closed_through), 2);
+$v8a$,
+$v8b$  v_system := round(app_private.cashbook_closing_balance_v1(r.cashbook_id, r.closed_through), 2);
+$v8b$],
+ARRAY[$v9a$  v_after := round(app_private.cashbook_balance_as_of_v1(r.cashbook_id, r.closed_through), 2);
+$v9a$,
+$v9b$  v_after := round(app_private.cashbook_closing_balance_v1(r.cashbook_id, r.closed_through), 2);
+$v9b$]
+    ]),
+    -- Mở khoá sổ: công ty trước, sổ sau. Thứ tự cũ (sổ trước) khoá chéo với chốt sổ.
+    ('public.reopen_cashbook_v1(uuid,text,date,uuid,text)', '243fd52f8745d0dac0813c0188fd7f32', '2465fb9b48216d132d9ecb728d59838c', ARRAY[
+ARRAY[$v0a$  -- Cùng khóa với chốt sổ và writer phiếu. Không khóa request sau accounts:
+  -- confirm khóa request trước accounts; đọc pending rồi từ chối tránh đảo thứ tự.
+  SELECT * INTO v_account FROM public.accounts a WHERE a.id = p_cashbook AND a.deleted_at IS NULL FOR UPDATE;
+$v0a$,
+$v0b$  -- Cùng khóa, cùng thứ tự với chốt sổ và lõi thu chi: công ty, rồi sổ. Không khóa request, chỉ đọc pending rồi từ chối.
+  SELECT * INTO v_account FROM public.accounts a WHERE a.id = p_cashbook AND a.deleted_at IS NULL;
+$v0b$],
+ARRAY[$v1a$    RAISE EXCEPTION '[REOPEN_FORBIDDEN] Tổ chức của sổ không còn hoạt động.' USING ERRCODE = '42501';
+  END IF;
+$v1a$,
+$v1b$    RAISE EXCEPTION '[REOPEN_FORBIDDEN] Tổ chức của sổ không còn hoạt động.' USING ERRCODE = '42501';
+  END IF;
+  SELECT * INTO v_account FROM public.accounts a WHERE a.id = p_cashbook AND a.deleted_at IS NULL FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION '[REOPEN_FORBIDDEN] Không có quyền mở sổ này.' USING ERRCODE = '42501'; END IF;
+$v1b$]
     ]),
     -- Chủ công ty rút được đề nghị của người giữ sổ để nhập lại.
     ('public.cancel_cashbook_closing_v1(uuid,text)', '97eb507c9902b6bc3de67cf7a5e1fd25', '3e260e286b71a86907552f0a4177dee9', ARRAY[
@@ -591,7 +663,7 @@ BEGIN
   ), so AS (
     SELECT a.id, a.name::text AS ten, a.bank_name::text AS ngan_hang, g.ten AS nguoi_giu, COALESCE(g.toi, false) AS toi,
            app_private.cashbook_closed_through_v1(a.id) AS den,
-           round(app_private.cashbook_balance_as_of_v1(a.id, p_closed_through), 2) AS may
+           round(app_private.cashbook_closing_balance_v1(a.id, p_closed_through), 2) AS may
       FROM public.accounts a LEFT JOIN giu g ON g.so = a.id
      WHERE a.organization_id = p_organization_id AND a.deleted_at IS NULL AND NOT COALESCE(a.is_virtual, false)
        AND (v_chu OR COALESCE(g.toi, false))
@@ -676,7 +748,7 @@ BEGIN
       'difference', c.counted_balance - c.system_balance, 'lap', true);
   END IF;
 
-  v_may := round(app_private.cashbook_balance_as_of_v1(p_cashbook, p_closed_through), 2);
+  v_may := round(app_private.cashbook_closing_balance_v1(p_cashbook, p_closed_through), 2);
   IF c.id IS NULL AND v_may <> round(p_system_balance, 2) THEN
     RAISE EXCEPTION 'Số trên máy vừa đổi vì có thu chi mới. Xem lại số thật rồi bấm lại.' USING ERRCODE = 'PT409';
   END IF;
@@ -757,6 +829,11 @@ BEGIN
        AND t.tgname IN ('z95_notify_closing_request', 'z95_notify_closing_done')) <> 2 THEN
     v_thieu := v_thieu || ' trigger báo chốt sổ';
   END IF;
+  -- Mọi bước của chốt sổ phải cùng một số trên máy.
+  SELECT v_thieu || COALESCE(string_agg(' ' || p.proname || ' (chưa dùng số dư chốt sổ)', ''), '') INTO v_thieu FROM pg_catalog.pg_proc p
+   WHERE p.pronamespace = 'public'::regnamespace
+     AND p.proname IN ('propose_cashbook_closing_v1', 'confirm_cashbook_closing_v1', 'cashbook_closing_sheet_v1', 'cashbook_closing_submit_v1')
+     AND (p.prosrc LIKE '%cashbook_balance_as_of_v1%' OR p.prosrc NOT LIKE '%cashbook_closing_balance_v1%');
   IF v_thieu <> '' THEN RAISE EXCEPTION 'Chưa đủ:%', v_thieu USING ERRCODE = '55000'; END IF;
 END
 $kiem_sau$;
