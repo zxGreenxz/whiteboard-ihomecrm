@@ -11,6 +11,8 @@ import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { canUse } from '@/lib/permissionPages';
 import {
   collectStatus,
+  collectionOffsets,
+  fmtFull,
   currentMonthVN,
   paidAsOf,
   paymentsInRange,
@@ -172,6 +174,8 @@ const ThuTien = () => {
     return { collectedSum, remainingSum, paidRooms, dueRooms };
   }, [allRooms, timeFilter, lo, hi]);
   // hermes-parity:end thu-tien-collection
+
+  const offsets = useMemo(() => collectionOffsets(allRooms, lo, hi), [allRooms, lo, hi]);
 
   // Các nhóm theo ngày loại trừ nhau. Hiện riêng phần còn lại của nhóm đã thu
   // để không gọi "thu xong" khi phòng mới nộp một phần.
@@ -432,6 +436,7 @@ const ThuTien = () => {
               byDate={timeFilter !== 'all'}
               onOpenReport={openReport}
             />
+            {offsets > 0 && <p className="mb-2 text-xs text-muted-foreground">Trong đó cấn trừ {fmtFull(offsets)}.</p>}
             {partialBalance > 0 && (
               <p className="mb-2 text-xs text-muted-foreground">
                 Nhóm đã thu một phần còn <b>{fmtShort(partialBalance)}</b> ngoài mục Chưa thu.
@@ -447,7 +452,7 @@ const ThuTien = () => {
                 onChange={setDateRange}
                 resultText={
                   <>
-                    Thu được <b>{fmtShort(dateRangeSum)}</b> · {timeCounts.date} phòng
+                    Đã ghi nhận <b>{fmtShort(dateRangeSum)}</b> · {timeCounts.date} hoá đơn
                   </>
                 }
               />

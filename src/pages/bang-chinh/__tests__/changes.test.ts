@@ -25,7 +25,7 @@ describe('so hai lần đọc', () => {
   });
   it('phòng thu đủ khác với phòng không còn hoá đơn', () => {
     const mark = markOf(model(2, [row('A', 5), row('B', 5)]), 1);
-    expect(diffTile('chua-thu', mark, model(0, [], { done: { A: [] } }), 2)?.text).toBe('A đã thu đủ; B không còn hoá đơn chờ thu');
+    expect(diffTile('chua-thu', mark, model(0, [], { done: { A: [] } }), 2)?.text).toBe('A hết dư nợ; B không còn hoá đơn chờ thu');
   });
   it('khoản vừa trả xong mang theo mã phiếu mới để tra ai trả', () => {
     const paid = diffTile('chi-phi', markOf(model(5, [row('A', 5)]), 1), model(0, [], { done: { A: [{ kind: 'voucher', id: 'v1' }] } }), 2);

@@ -3,7 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { useThuTienBuildings } from '../useThuTienBuildings';
+import { CollectionBuildingScope, useThuTienBuildings } from '../useThuTienBuildings';
 import { useThuTienInvoices } from '../useCollectionReport';
 
 const mock = vi.hoisted(() => ({
@@ -51,9 +51,25 @@ describe('Thu tiền remains assigned while operations become company-wide', () 
     await waitFor(() => expect(hook.result.current.isSuccess).toBe(true));
     expect(mock.eq).toHaveBeenCalledWith('organization_id', 'org-a');
     const read = mock.from.mock.results.at(-1)?.value;
+    expect(read.is).toHaveBeenCalledWith('deleted_at', null);
+    expect(read.select.mock.calls[0][0]).toContain('contract_number, status');
     expect(read.neq).toHaveBeenCalledWith('status', 'DRAFT');
     expect(read.neq).toHaveBeenCalledWith('status', 'CANCELLED');
     expect(mock.in).toHaveBeenCalledWith('building_id', ['a']);
+  });
+  it('bỏ cả hoá đơn huỷ, nháp và xoá mềm trong dữ liệu cập nhật ở máy khách', async () => {
+    const row = { id: 'open', status: 'APPROVED', remaining_amount: 12, paid_amount: 0, total_amount: 12, payments: [] };
+    mock.range.mockResolvedValueOnce({ data: [row, { ...row, id: 'gone', deleted_at: '2026-10-01' },
+      { ...row, id: 'void', status: 'CANCELLED' }, { ...row, id: 'draft', status: 'DRAFT' }], error: null });
+    const hook = renderHook(() => useThuTienInvoices('2026-11'), { wrapper: wrapper() });
+    await waitFor(() => expect(hook.result.current.data?.map((i) => i.id)).toEqual(['open']));
+  });
+  it('khung Thu tiền chỉ lấy giao giữa toà đã chọn và quyền thu, không ảnh hưởng khi mở riêng', () => {
+    const embedded = renderHook(() => useThuTienBuildings(), {
+      wrapper: ({ children }) => <CollectionBuildingScope.Provider value={['b', 'c']}>{children}</CollectionBuildingScope.Provider>,
+    });
+    expect(embedded.result.current.data).toEqual([]);
+    expect(renderHook(() => useThuTienBuildings()).result.current.data?.map((b) => b.id)).toEqual(['a']);
   });
   it('does not issue an unbounded request while permissions are loading or empty', async () => {
     mock.permissions.data = undefined;

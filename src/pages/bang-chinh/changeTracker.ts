@@ -155,8 +155,8 @@ const SENTENCES: Record<TileId, Sentence> = {
   'chua-thu': (diff, model) => {
     const { finished, gone, down, up } = split(diff, model);
     return list(
-      finished.length > 0 && `${names(finished, 'phòng')} đã thu đủ`,
-      down.length > 0 && `${names(down, 'phòng')} thu thêm ${shortMoney(total(down))}`,
+      finished.length > 0 && `${names(finished, 'phòng')} hết dư nợ`,
+      down.length > 0 && `${names(down, 'phòng')} giảm dư nợ ${shortMoney(total(down))}`,
       diff.added.length > 0 && `${names(diff.added, 'phòng')} có tiền cần thu`,
       up.length > 0 && `${names(up, 'phòng')} phải thu thêm ${shortMoney(total(up))}`,
       gone.length > 0 && `${names(gone, 'phòng')} không còn hoá đơn chờ thu`,
@@ -313,7 +313,8 @@ export function diffTile(tileId: TileId, previous: TileMark, model: TileModel, a
     key: `${tileId}:${at}`, tileId, at, since: previous.at, kind: model.kind, unit: model.unit,
     from: previous.value, to: model.value, text,
     refs: [...new Map(refs.map((ref) => [`${ref.kind}:${ref.id}`, ref])).values()].slice(0, 40),
-    ...(touched.length === 1 && touched[0]?.path ? { path: touched[0].path } : {}),
+    ...(touched.length === 1 && touched[0]?.path && !(tileId === 'chua-thu' && diff.removed.length)
+      ? { path: touched[0].path } : {}),
     seen: false,
   };
 }

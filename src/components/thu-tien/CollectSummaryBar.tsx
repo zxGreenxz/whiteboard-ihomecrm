@@ -32,14 +32,14 @@ export function CollectSummaryBar({
         <span className="cs-dot" style={{ background: 'var(--c-paid)' }} />
         <span className="cs-k">{byDate ? 'Đã thu' : 'Đã trả'}</span>
         {loading ? <VachSo /> : <span className="cs-v paid">{fmtShort(collectedSum)}</span>}
-        {loading ? <VachPhong /> : <span className="cs-p">· {paidRooms}P</span>}
+        {loading ? <VachPhong /> : <span className="cs-p">· {paidRooms} HĐ</span>}
       </div>
       <span className="cs-div" />
       <div className="cs-item">
         <span className="cs-dot" style={{ background: 'var(--c-unpaid)' }} />
         <span className="cs-k">{byDate ? 'Chưa thu' : 'Phải thu'}</span>
         {loading ? <VachSo /> : <span className="cs-v due">{fmtShort(remainingSum)}</span>}
-        {loading ? <VachPhong /> : <span className="cs-p">· {dueRooms}P</span>}
+        {loading ? <VachPhong /> : <span className="cs-p">· {dueRooms} HĐ</span>}
       </div>
       <span className="cs-report">
         <ChevronRight />
