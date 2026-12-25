@@ -1,8 +1,5 @@
 // Mốc cọc và nợ Tâm theo toà (luật L7): nợ = mốc − cọc đang giữ. Mọi phép cộng nằm ở máy chủ
 // (app_private.coc_dang_giu_v1), web chỉ hiện. Ba RPC đều tự kiểm «chủ công ty».
-//
-// Ba hàm chưa có trong types.ts lúc viết (migration 20261225064138 chưa lên production) nên ép kiểu tại chỗ gọi và đọc
-// kết quả qua zod. Sau gen:types thì bỏ `as never`.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { supabase } from '@/integrations/supabase/client';
@@ -57,7 +54,7 @@ export function useDepositBaselines(organizationId: string | null, enabled: bool
     queryKey: [KEY, organizationId],
     enabled: enabled && !!organizationId,
     queryFn: async (): Promise<DepositBaselineBoard> => {
-      const { data, error } = await supabase.rpc('moc_coc_bang_v1' as never, { p_organization_id: organizationId } as never);
+      const { data, error } = await supabase.rpc('moc_coc_bang_v1', { p_organization_id: organizationId! });
       if (error) throw error;
       return boardSchema.parse(data);
     },
@@ -70,9 +67,9 @@ export function useDepositBaselineDetail(organizationId: string | null, building
     queryKey: [KEY, organizationId, buildingId],
     enabled: !!organizationId,
     queryFn: async (): Promise<DepositBaselineDetail> => {
-      const { data, error } = await supabase.rpc('moc_coc_chi_tiet_v1' as never, {
-        p_organization_id: organizationId, p_building_id: buildingId,
-      } as never);
+      const { data, error } = await supabase.rpc('moc_coc_chi_tiet_v1', {
+        p_organization_id: organizationId!, p_building_id: buildingId,
+      });
       if (error) throw error;
       return detailSchema.parse(data);
     },
@@ -95,12 +92,13 @@ export function useSetDepositBaseline(organizationId: string | null) {
   return useMutation({
     meta: { handlesFeedback: true },
     mutationFn: async (input: SetDepositBaselineInput) => {
+      if (!organizationId) throw new Error('Chưa xác định được công ty đang chọn');
       const { repeatableWrite } = await import('@/lib/recordWriteOutcome');
       return repeatableWrite('lưu mốc cọc', async () => {
-        const { data, error } = await supabase.rpc('moc_coc_dat_v1' as never, {
+        const { data, error } = await supabase.rpc('moc_coc_dat_v1', {
           p_organization_id: organizationId, p_building_id: input.buildingId, p_tracked: input.tracked,
           p_amount: input.amount, p_as_of: input.asOf, p_note: input.note,
-        } as never);
+        });
         if (error) throw error;
         const receipt = receiptSchema.parse(data);
         if (receipt.buildingId !== input.buildingId || receipt.tracked !== input.tracked

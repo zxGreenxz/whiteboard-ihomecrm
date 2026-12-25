@@ -44,12 +44,6 @@ export function cauThuVuot(vuot: number, phan: InvoiceRefundable | undefined, ti
   return `Đã thu vượt ${tien(vuot)}`;
 }
 
-interface KetQuaRpc { data: unknown; error: { code?: string; message?: string } | null }
-// Hàm chưa có trong types.ts cho tới lần sinh lại sau khi áp migration. Luôn gọi qua `supabase.rpc(…)`: tách hàm ra biến là
-// mất `this`.
-const rpc = (fn: string, args: Record<string, unknown>): PromiseLike<KetQuaRpc> =>
-  (supabase.rpc as unknown as (f: string, a: Record<string, unknown>) => PromiseLike<KetQuaRpc>)(fn, args);
-
 const so = (x: unknown): number => {
   const n = Number(x);
   if (x === null || x === undefined || !Number.isFinite(n)) throw new TypeError('Máy chủ trả số còn hoàn được không hợp lệ.');
@@ -58,10 +52,10 @@ const so = (x: unknown): number => {
 
 /** Hoá đơn không có trong kết quả là hoá đơn người này không được ghi nhận thanh toán. */
 export async function docConHoanDuoc(ids: readonly string[]): Promise<Record<string, InvoiceRefundable>> {
-  const { data, error } = await rpc('invoice_refundable_v1', { p_invoice_ids: [...ids] });
+  const { data, error } = await supabase.rpc('invoice_refundable_v1', { p_invoice_ids: [...ids] });
   if (error) throw error;
   if (!Array.isArray(data)) throw new TypeError('Máy chủ trả số còn hoàn được không hợp lệ.');
-  return Object.fromEntries((data as Record<string, unknown>[]).map((d) => [String(d.invoice_id), {
+  return Object.fromEntries(data.map((d) => [String(d.invoice_id), {
     refundable: so(d.refundable), pending: so(d.pending), refunded: so(d.refunded), credited: so(d.credited),
   }]));
 }

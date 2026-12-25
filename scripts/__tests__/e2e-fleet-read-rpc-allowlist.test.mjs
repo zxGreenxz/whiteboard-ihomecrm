@@ -52,7 +52,6 @@ const NOT_IN_SURFACE = {
   customer_search_patterns_v1: "helper IMMUTABLE của customer_list_v1 (20261017115708), web không gọi thẳng",
   get_contract_stats: "tên cũ trước contract_stats_v2; isContractStatsRead còn nhận",
   invoice_active_payment_methods: "đọc của màn hoá đơn cũ; danh sách dashboard/invoices cũ",
-  invoice_refundable_v1: "STABLE ở migration thu_va_hoan_tien_hoa_don; bề mặt chưa có cho tới khi áp trên production và sinh lại",
   invoice_payment_method_drilldown: "STABLE ở 20260721102000; web không còn gọi thẳng",
   get_finance_v2_client_flags_v1: "đọc cờ thu chi v2 cũ; danh sách incomeExpense cũ",
   get_finance_v2_routes_v1: "đọc tuyến thu chi v2 cũ; danh sách incomeExpense cũ",

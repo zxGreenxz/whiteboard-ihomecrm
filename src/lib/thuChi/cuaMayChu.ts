@@ -79,13 +79,9 @@ export async function goiTraLuong(input: ThuChiTraLuongInput, idempotencyKey: st
   return docKetQuaTraLuong(data);
 }
 
-// `thu_chi_sua_v1` lên production cùng đợt này nên types.ts chưa có. Sinh lại types sau khi áp migration thì gọi thẳng
-// `supabase.rpc('thu_chi_sua_v1', { input })` như các hàm trên và bỏ kiểu này. Không tách `supabase.rpc` ra biến: mất `this`.
-type RpcSua = (ham: 'thu_chi_sua_v1', args: { input: Json }) => PromiseLike<{ data: unknown; error: LoiRpc | null }>;
-
 /** Sửa phiếu ở mọi trạng thái. Phiếu đã vào sổ mà đổi số tiền, sổ quỹ hoặc ngày thì sổ quỹ đổi theo trong cùng một lần. */
 export async function goiSua(input: ThuChiSuaInput, idempotencyKey: string): Promise<ThuChiSuaResult> {
-  const { data, error } = await (supabase.rpc as unknown as RpcSua)('thu_chi_sua_v1', { input: khoi(input, idempotencyKey) });
+  const { data, error } = await supabase.rpc('thu_chi_sua_v1', { input: khoi(input, idempotencyKey) });
   if (error) nemLoi(error, 'approve');
   return docKetQuaSua(data, input.voucherId);
 }

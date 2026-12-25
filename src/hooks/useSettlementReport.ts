@@ -70,12 +70,11 @@ export const useSettlementReport = (from: string, to: string) => {
     queryKey: ['settlement-report', selectedOrganizationId, from, to],
     enabled: !!selectedOrganizationId && !!from && !!to,
     queryFn: async (): Promise<SettlementReport> => {
-      // types.ts sinh từ production nên chưa có hàm này (migration 20261225070946).
-      const { data, error } = await supabase.rpc('cashbook_settlement_report_v2' as never, {
-        p_organization_id: selectedOrganizationId,
+      const { data, error } = await supabase.rpc('cashbook_settlement_report_v2', {
+        p_organization_id: selectedOrganizationId!,
         p_from: from,
         p_to: to,
-      } as never);
+      });
       if (error) throw error;
       const value=data as unknown as Partial<SettlementReport>|null;
       if(!value || !Array.isArray(value.accounts) || !Array.isArray(value.sessions) || !Array.isArray(value.reconciliations)) throw new TypeError("Unconfirmed settlement report source");
