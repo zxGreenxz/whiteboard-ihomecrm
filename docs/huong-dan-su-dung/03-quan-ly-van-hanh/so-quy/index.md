@@ -29,7 +29,7 @@ Màn **Sổ quỹ** (menu **Tài chính → Sổ quỹ**, đường dẫn `/fina
 
 Bảng có các cột **Mã**, **Thao tác** (xem chi tiết, chốt sổ & bàn giao quỹ, chỉnh sửa, xoá), **Tên sổ quỹ**, **Phụ trách**, **Số dư đầu kỳ**, **Tồn quỹ** và **Ghi chú**. Ô tìm theo mã hoặc tên sổ ở góc phải; nút **Thêm sổ quỹ** để tạo sổ mới.
 
-- **Tồn quỹ** = số dư đầu kỳ cộng các bút toán **đã ghi sổ** (phiếu Đã Thu/Đã Chi). Phiếu chỉ mới duyệt chưa ghi sổ thì chưa tính vào đây.
+- **Tồn quỹ** = số dư đầu kỳ cộng các phiếu **Đã thu**, trừ các phiếu **Đã chi** của sổ. Phiếu còn **Chờ thu** hoặc **Chưa chi** thì chưa tính vào đây.
 - Bạn không giữ sổ (hoặc chỉ là **Người biết sổ** — KNOWER) thì cột tồn quỹ hiện dấu **—**. Dấu gạch không có nghĩa sổ bằng 0.
 - Nhãn **Sổ ảo** đánh dấu sổ bút toán/kỹ thuật (ví dụ hoa hồng quản lý chờ trả lương, cấn trừ thanh lý nội bộ) — không phải tiền thật trong két.
 
@@ -100,7 +100,7 @@ Trang [Bàn giao tiền & đối soát](/03-quan-ly-van-hanh/ban-giao-doi-soat/)
 
 **Kết quả mong đợi**
 
-- Phân biệt được tồn quỹ đã ghi sổ với phiếu mới duyệt.
+- Phân biệt được tồn quỹ với phiếu **Chưa chi**.
 - Không có đề nghị chốt sổ hay thay đổi cài đặt nào được gửi.
 
 </SandboxTry>

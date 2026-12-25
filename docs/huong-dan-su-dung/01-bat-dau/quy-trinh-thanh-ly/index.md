@@ -34,7 +34,7 @@ flowchart TD
   Q -->|"Tiếp tục quyết toán ngay"| K
   K -->|"Hết hạn HĐ / Trả phòng trước hạn"| M["Quyết toán — Khách rời phòng<br/>cọc cấn nợ + thu thêm → phần dư trả khách"]
   K -->|"Bỏ cọc"| F["Quyết toán — Khách bỏ cọc<br/>cọc thực đóng → doanh thu (tự duyệt)<br/>hoá đơn nợ cũ bị huỷ"]
-  M --> P["Phiếu chi 'Trả khách thanh lý' chờ duyệt<br/>chọn sổ quỹ → duyệt / chi"]
+  M --> P["Phiếu 'Trả khách thanh lý' ở Chưa chi<br/>người giữ sổ bấm Chi, kèm ảnh"]
   F --> X["Thu thêm (nếu có) → hoá đơn thu tiền khách riêng"]
 ```
 
@@ -60,13 +60,13 @@ Hồ sơ để sau được mở lại bằng nút **Quyết toán** ở tab **C
 **Bước 4a — Khách rời phòng** (loại **Hết hạn hợp đồng** / **Trả phòng trước hạn**): form **Quyết toán — Khách rời phòng** gồm **CÔNG NỢ KHÁCH HÀNG** (hoá đơn chưa thanh toán), **HOÀN CỌC VÀ TIỀN THỪA** (**Tiền cọc hoàn trả** là số hoàn theo thoả thuận, mặc định bằng cọc **đã thu** (không quá cọc HĐ); nhập thấp hơn thì phần không hoàn tự thành dòng **Cọc giữ lại theo thoả thuận** — doanh thu, không để treo cọc; ô **Tiền thừa của khách (credit) áp vào quyết toán**), **THU THÊM** (tiền phòng + nước + PDV theo ngày ở, tiền điện chốt, tiền vệ sinh, khoản tuỳ ý — vào **hoá đơn thanh lý riêng**), **HOÀN LẠI KHÁCH** (tiền phòng ngày không ở…) và **TỔNG HỢP** với kết quả **Chủ nhà trả lại khách** hoặc **Khách còn phải trả**. Nếu khách còn phải trả, chọn ghi nhận thu ngay (chọn sổ nhận tiền) hoặc **Ghi nợ**. Bấm **Lập hoá đơn & Thanh lý** → hộp **Xác nhận thanh lý — khách rời phòng** → **Xác nhận thanh lý**. Chi tiết: [Thanh lý — Khách rời phòng](/03-quan-ly-van-hanh/thanh-ly-move-out/).
 
 ::: danger Phiếu "Trả khách thanh lý" chưa phải tiền đã chi
-Phần dư trả khách sinh **phiếu chi "Trả khách thanh lý …" ở trạng thái Chờ duyệt và chưa có sổ quỹ**. Trang chi tiết hợp đồng hiện dải **Phiếu thanh lý chờ xử lý** để nhắc. Người có quyền mở phiếu (màn [Thu chi](/03-quan-ly-van-hanh/thu-chi/), tab **Chờ xử lý**), **chọn sổ quỹ chi tiền**, rồi duyệt/chi. Tiền chỉ thật sự ra khỏi quỹ khi phiếu ở trạng thái **Đã Chi** (`POSTED`).
+Phần dư trả khách sinh **phiếu chi "Trả khách thanh lý …" ở trạng thái Chưa chi, chưa có sổ quỹ**. Trang chi tiết hợp đồng hiện dải **Phiếu thanh lý chờ xử lý** để nhắc. Trả khách xong, người giữ sổ mở màn [Thu chi](/03-quan-ly-van-hanh/thu-chi/) (thẻ **Chưa chi**), bấm **Chi** trên phiếu đó, chọn sổ, thêm ảnh chuyển khoản. Tiền chỉ ra khỏi quỹ khi phiếu là **Đã chi**.
 :::
 
 **Bước 4b — Khách bỏ cọc** (loại **Bỏ cọc**): form **Quyết toán — Khách bỏ cọc** hiện **HOÁ ĐƠN SẼ BỊ HUỶ** (mọi hoá đơn còn nợ; hoá đơn đã thu một phần giữ phần đã thu, chỉ huỷ phần nợ), dòng **Tiền cọc chuyển thành doanh thu (tự duyệt)** = phần cọc **đã thu**, cảnh báo xoá credit (nếu có) và khu **THU THÊM**. Bấm **Lập hoá đơn & thanh lý** → hộp **Xác nhận thanh lý — khách bỏ cọc** → **Xác nhận thanh lý**. Chi tiết: [Thanh lý — Khách bỏ cọc](/03-quan-ly-van-hanh/thanh-ly-forfeit/).
 
-::: danger Bỏ cọc là bút toán nội bộ tự duyệt — không Thu/Chi tay
-Xác nhận bỏ cọc huỷ phần nợ của các hoá đơn cũ, tạo hoá đơn thanh lý bằng phần cọc thực đóng và cặp bút toán nội bộ chuyển cọc thành **Doanh thu bỏ cọc** — **tự duyệt ngay**, không đi qua sổ quỹ tiền thật, không cần bấm **Duyệt**. Đây không phải tiền mới vào hay ra quỹ. Phần muốn đòi thêm ngoài cọc phải khai ở **Thu thêm** — hệ thống lập **hoá đơn thu tiền khách riêng** để thu sau.
+::: danger Bỏ cọc là bút toán nội bộ, máy làm xong ngay — không Thu/Chi tay
+Xác nhận bỏ cọc huỷ phần nợ của các hoá đơn cũ, tạo hoá đơn thanh lý bằng phần cọc thực đóng và cặp bút toán nội bộ chuyển cọc thành **Doanh thu bỏ cọc** — máy làm xong ngay, không đi qua sổ quỹ tiền thật, bạn không phải bấm thêm bước nào. Đây không phải tiền mới vào hay ra quỹ. Phần muốn đòi thêm ngoài cọc phải khai ở **Thu thêm** — hệ thống lập **hoá đơn thu tiền khách riêng** để thu sau.
 :::
 
 ::: warning Chỉ có một đường hoàn tiền khách khi thanh lý
@@ -77,9 +77,9 @@ Từ 23/09/2026, đường hoàn khách thứ hai (lập phiếu hoàn cọc ri�
 
 1. Hợp đồng **Đã thanh lý** đúng ngày trả thực tế; khối **Hồ sơ trả phòng** ghi **Đã chốt quyết toán**; phòng thực sự trống.
 2. Hoá đơn còn nợ: đã quyết toán (rời phòng) hoặc đã huỷ phần nợ (bỏ cọc); hoá đơn thanh lý đúng số và trạng thái.
-3. Rời phòng: phiếu **Trả khách thanh lý** tồn tại đúng một lần, đúng số, có nội dung thanh lý, đã chọn sổ, đã duyệt và đã ghi sổ. Bỏ cọc: phiếu **Doanh thu bỏ cọc** đã duyệt; hoá đơn **Thu thêm** (nếu có) đang chờ thu ở [Thu tiền tại hoá đơn](/03-quan-ly-van-hanh/thu-tien-hoa-don/).
+3. Rời phòng: phiếu **Trả khách thanh lý** tồn tại đúng một lần, đúng số, có nội dung thanh lý và đã là **Đã chi**. Bỏ cọc: có phiếu **Doanh thu bỏ cọc** (nhãn **Ghi nhận nội bộ**); hoá đơn **Thu thêm** (nếu có) đang chờ thu ở [Thu tiền tại hoá đơn](/03-quan-ly-van-hanh/thu-tien-hoa-don/).
 4. Chỉ số: số điện cuối nhập ở ô **Tiền điện (chốt số)** lúc quyết toán; mốc trả phòng tự lấy số đó. Nếu đã quyết toán mà chưa có số chốt, hồ sơ nằm trong khối **Chờ bổ sung chỉ số bàn giao** (tab Chờ quyết toán) — bấm **Mở mốc bàn giao** để bổ sung. Bỏ cọc không cần số chốt.
-5. Tab **Hoàn / Bỏ cọc** của **Sổ cọc đầy đủ** (màn Đặt cọc) có dòng của hợp đồng; cột **Tiền đã ra khỏi két** chỉ ghi đã hoàn khi phiếu hoàn đã duyệt và đã vào sổ.
+5. Tab **Hoàn / Bỏ cọc** của **Sổ cọc đầy đủ** (màn Đặt cọc) có dòng của hợp đồng; cột **Tiền đã ra khỏi két** chỉ ghi đã hoàn khi phiếu hoàn là **Đã chi**.
 
 ## So sánh hai kịch bản
 
@@ -90,7 +90,7 @@ Từ 23/09/2026, đường hoàn khách thứ hai (lập phiếu hoàn cọc ri�
 | **Nợ vượt cọc** | Kết quả **Khách còn phải trả**: thu ngay hoặc **Ghi nợ** | Không tự đòi; khai **Thu thêm** để lập hoá đơn riêng |
 | **Khoản Thu thêm** | Vào **hoá đơn thanh lý**, cấn vào cọc | Tách thành **hoá đơn thu tiền khách riêng**, không cấn cọc |
 | **Credit của khách** | Nhập số muốn áp vào quyết toán; phần không nhập vẫn treo trên hợp đồng | Bị xoá khi bỏ cọc (form cảnh báo) |
-| **Chứng từ tiền ra** | Phiếu chi **Trả khách thanh lý** chờ duyệt, chưa có sổ — phải chọn sổ rồi duyệt/chi | Không có tiền ra; bút toán nội bộ tự duyệt |
+| **Chứng từ tiền ra** | Phiếu **Trả khách thanh lý** ở **Chưa chi** — người giữ sổ bấm **Chi** | Không có tiền ra; bút toán nội bộ, máy làm xong ngay |
 | **Vào KQKD** | Phần cọc đã cấn và khoản thu thêm; hoàn tiền phòng ngày không ở làm giảm lợi nhuận | Phần cọc thực đóng (phí phạt) |
 
 **Công thức kịch bản Khách rời phòng** (form tự tính, bạn đọc kết quả):
@@ -114,7 +114,7 @@ Số quyết toán = (Cọc hoàn trả + Tiền thừa áp vào + Hoàn lại k
 | [Thanh lý — Khách rời phòng](/03-quan-ly-van-hanh/thanh-ly-move-out/) | Form quyết toán rời phòng, hoàn cọc dư, thu thêm. |
 | [Thanh lý — Khách bỏ cọc](/03-quan-ly-van-hanh/thanh-ly-forfeit/) | Form quyết toán bỏ cọc, huỷ nợ, hoá đơn thu thêm riêng. |
 | [Hoàn / bỏ cọc](/03-quan-ly-van-hanh/hoan-bo-coc/) | Tab **Hoàn / Bỏ cọc**, khối **Chờ hoàn cọc**, thẻ **Đối soát hoàn cọc**. |
-| [Thu chi](/03-quan-ly-van-hanh/thu-chi/) | Chọn sổ và duyệt/chi phiếu **Trả khách thanh lý**; tra phiếu **Doanh thu bỏ cọc**. |
+| [Thu chi](/03-quan-ly-van-hanh/thu-chi/) | Bấm **Chi** phiếu **Trả khách thanh lý**; tra phiếu **Doanh thu bỏ cọc** ở thẻ **Nội bộ**. |
 | [Tiền thừa](/03-quan-ly-van-hanh/tien-thua/) | Báo cáo legacy; credit chuẩn hiện ở ô credit của form quyết toán. |
 
 ## Tình huống & lỗi thường gặp
@@ -125,10 +125,10 @@ Số quyết toán = (Cọc hoàn trả + Tiền thừa áp vào + Hoàn lại k
 | Nút **Trả phòng, quyết toán sau** / **Tiếp tục quyết toán ngay** mờ | Chưa chọn loại thanh lý hoặc chưa nhập **Nội dung thanh lý**. |
 | Form báo "Không tải được công nợ và số dư khách hàng" | Không quyết toán khi số nợ chưa tải được. Đóng hộp, tải lại trang rồi làm lại. |
 | **Tiền cọc hoàn trả = 0** dù hợp đồng ghi cọc | Khách chưa thực nộp cọc (đã thu 0 đ). |
-| Đã quyết toán nhưng khách chưa nhận tiền | Phiếu **Trả khách thanh lý** còn chờ duyệt, chưa có sổ quỹ. Chọn sổ, duyệt/chi; kiểm phiếu thành **Đã Chi**. |
+| Đã quyết toán nhưng khách chưa nhận tiền | Phiếu **Trả khách thanh lý** còn **Chưa chi**. Người giữ sổ bấm **Chi**, thêm ảnh; kiểm phiếu thành **Đã chi**. |
 | Bỏ cọc nhưng nợ lớn hơn cọc | Đúng thiết kế: bỏ cọc huỷ nợ cũ. Muốn đòi phần vượt, khai **Thu thêm** để lập hoá đơn riêng. |
 | Chọn nhầm loại thanh lý | Trước khi xác nhận: **Quay lại** đổi loại. Hồ sơ chờ quyết toán: đổi loại kèm **Lý do đổi loại thanh lý**. Sau khi xác nhận thì không hoàn tác — báo chủ nhà/kế toán. |
-| Tab **Hoàn / Bỏ cọc** ghi **Chưa có phiếu hoàn** | Hồ sơ ghi phải hoàn nhưng phiếu chi chưa duyệt/chưa vào sổ. Xử lý phiếu **Trả khách thanh lý** như trên. |
+| Tab **Hoàn / Bỏ cọc** ghi **Chưa có phiếu hoàn** | Hồ sơ ghi phải hoàn nhưng phiếu còn **Chưa chi**. Xử lý phiếu **Trả khách thanh lý** như trên. |
 
 ## Thử trực tiếp trên sandbox
 

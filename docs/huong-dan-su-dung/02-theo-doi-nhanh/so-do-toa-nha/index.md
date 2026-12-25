@@ -74,7 +74,7 @@ Các bộ lọc toà, tầng, trạng thái và ô tìm được giữ lại khi
 | Sơ đồ trống, ghi *Không tìm thấy căn hộ nào* | Toà chưa có căn, hoặc bộ lọc/từ khoá đang loại hết; đổi bộ lọc hoặc tạo tầng & phòng — xem [Tạo tầng & phòng](/01-bat-dau/tao-tang-phong/). |
 | Không thấy toà cần xem | Bạn chỉ thấy các toà được phân quyền; nhờ quản trị gán toà cho tài khoản. |
 | Căn vẫn hiện "Trống" dù khách đã cọc | "Đã đặt cọc" chỉ hiện khi căn đang ở trạng thái giữ chỗ; kiểm tra phiếu giữ chỗ/đặt cọc ở [Đặt cọc](/03-quan-ly-van-hanh/dat-coc/). |
-| Căn hiện "Đã đặt cọc" nhưng phiếu cọc chưa duyệt | Giữ phòng là quy tắc vận hành, không chứng minh tiền đã vào sổ — tiền thật chỉ tính khi phiếu ở trạng thái **Đã Thu**. |
+| Căn hiện "Đã đặt cọc" nhưng phiếu cọc còn **Chờ thu** | Giữ phòng là quy tắc vận hành, không chứng minh tiền đã vào sổ — tiền thật chỉ tính khi phiếu là **Đã thu**. |
 | Giá trên ô khác giá niêm yết | Ô hiển thị giá theo hợp đồng đang hiệu lực; số mờ bên cạnh là giá niêm yết. |
 | Muốn kéo-thả vị trí căn trên sơ đồ | Màn này chỉ để xem. Vẽ sơ đồ toạ độ theo tầng nằm ở [Sale Phòng](/03-quan-ly-van-hanh/sale-phong/). |
 

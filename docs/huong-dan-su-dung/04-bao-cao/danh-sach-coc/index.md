@@ -60,7 +60,7 @@ Báo cáo không đọc nghĩa vụ cọc của hợp đồng hay dòng cọc tr
 
 - Cọc là khoản đang giữ, là nghĩa vụ với khách, không phải doanh thu chỉ vì tiền đã vào quỹ.
 - Một lần thu có thể chứa cả dòng cọc và dòng doanh thu trong cùng phiếu.
-- Tiền cọc chỉ thật sự vào sổ quỹ khi phiếu thu ở trạng thái **Đã Thu**; phiếu mới được duyệt chưa phải tiền đã nhận.
+- Tiền cọc chỉ thật sự vào sổ quỹ khi phiếu thu là **Đã thu**; phiếu còn **Chờ thu** chưa phải tiền đã nhận.
 - Trạng thái giữ chỗ, chuyển hợp đồng, hoàn hoặc mất cọc phải đọc từ luồng cọc hiện hành, không suy ra chỉ từ một dòng của báo cáo này.
 
 ## Quy trình liên quan

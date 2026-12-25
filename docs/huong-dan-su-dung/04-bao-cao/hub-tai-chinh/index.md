@@ -49,8 +49,8 @@ Trang tổng hợp luôn hiện đủ các thẻ trên. Danh sách con dưới *
 
 ## Chọn báo cáo đúng câu hỏi
 
-- Muốn biết **tiền thật đã vào/ra sổ quỹ** (chỉ tính bút toán đã ghi sổ, tức phiếu ở trạng thái **Đã Thu/Đã Chi**): dùng **Dòng tiền**.
-- Muốn biết **doanh thu, chi phí, lãi/lỗ** theo kỳ: dùng **Báo cáo Lợi Nhuận**. Báo cáo này tính phiếu **đã duyệt**, nên số có thể khác số tiền thật đã ghi sổ.
+- Muốn biết **tiền thật đã vào/ra sổ quỹ** (chỉ tính phiếu **Đã thu/Đã chi**): dùng **Dòng tiền**.
+- Muốn biết **doanh thu, chi phí, lãi/lỗ** theo kỳ: dùng **Báo cáo Lợi Nhuận**. Báo cáo này tính theo tháng phát sinh, gồm cả phiếu **Chưa chi** từ tháng 12/2026, nên số có thể khác số tiền thật đã ra vào sổ quỹ.
 - Muốn kiểm tra cọc: ưu tiên màn [Đặt cọc](/03-quan-ly-van-hanh/dat-coc/); **Danh sách tiền cọc** đọc nguồn cọc cũ và có thể rỗng.
 - Muốn xem khoản khách trả dư: dùng **Tiền thừa**, nhưng đối chiếu thêm hoá đơn trước khi hoàn.
 - Muốn đối chiếu người đi thu và tiền đã nộp: dùng **Chu kỳ Thu — Bàn giao**, rồi kiểm tra **Tồn quỹ** ở màn [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/) để biết số dư chính xác.
