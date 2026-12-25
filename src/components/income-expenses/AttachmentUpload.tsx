@@ -91,6 +91,9 @@ export default function AttachmentUpload({
   const cameraRef = useRef<HTMLInputElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const uploadActive = useRef(false);
+  // Danh sách lúc tải XONG: form có thể đổ ảnh cũ của phiếu vào trong lúc ảnh mới còn đang tải.
+  const latestAttachments = useRef(attachments);
+  useEffect(() => { latestAttachments.current = attachments; }, [attachments]);
   const errorId = useId();
   const [failures, setFailures] = useState<Array<{ file: File; reason: string; retryable: boolean }>>([]);
   useEffect(()=>onFailuresChange?.(failures.length>0),[failures.length,onFailuresChange]);
@@ -214,7 +217,7 @@ export default function AttachmentUpload({
         const newUrls = results.filter((url): url is string => typeof url === 'string');
 
         if (newUrls.length > 0) {
-          onChange([...new Set([...attachments, ...newUrls])]);
+          onChange([...new Set([...latestAttachments.current, ...newUrls])]);
         }
         setFailures(previous => [...previous.filter(item => !fileArray.includes(item.file)), ...failed]);
         setSummary(`Đã tải ${newUrls.length}/${fileArray.length} tệp. ${failed.length ? `${failed.length} tệp chưa tải được.` : 'Các tệp đã được thêm vào biểu mẫu.'}`);

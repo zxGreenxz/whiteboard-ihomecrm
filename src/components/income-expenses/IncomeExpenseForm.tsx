@@ -1953,7 +1953,8 @@ const IncomeExpenseFormInner = ({
                         onPendingChange={trackAttachment}
                         attachments={field.value ?? []}
                         onChange={field.onChange}
-                        disabled={!moO('images')}
+                        // Chưa đổ xong phiếu vào form thì ảnh chọn sớm sẽ bị danh sách ảnh cũ đè mất.
+                        disabled={!moO('images') || (isEditing && !editBaseline)}
                         keep={daVaoSo ? editBaseline?.values.attachments : undefined}
                         userId={authUser?.id ?? ''}
                       />
