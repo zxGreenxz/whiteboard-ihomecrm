@@ -2178,6 +2178,8 @@
     "src/hooks/thu-chi/doiChieu.ts",
     "src/hooks/thu-chi/useThuChiNut.ts",
     "src/hooks/thu-chi/usePhienBanLucMo.ts",
+    "src/hooks/income-expenses/payeeNames.ts",
+    "src/lib/thuChi/tenNguoi.ts",
     "src/hooks/thu-chi/useThuChiChi.ts",
     "src/hooks/thu-chi/useThuChiChiNhieu.ts",
     "src/hooks/thu-chi/useThuChiHoanTac.ts",
