@@ -63,7 +63,9 @@ export default function ConversationRow({ conv, saleAction, active, onSelect, on
             </span>
             <span style={{ fontSize: 11, color: 'hsl(210 10% 50%)', flex: 'none' }}>{conv.time}</span>
           </div>
-          <div style={{ fontSize: 11.5, color: subColor, fontWeight: conv.subTone ? 600 : 400, margin: '1px 0 2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{conv.sub}</div>
+          <div style={{ fontSize: 11.5, color: subColor, fontWeight: conv.subTone ? 600 : 400, margin: '1px 0 2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {[conv.workBuilding, conv.peerName !== conv.name && conv.peerName, conv.sub].filter(Boolean).join(' · ')}
+          </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
             <span style={{ fontSize: 12.5, color: 'hsl(210 10% 45%)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{conv.preview}</span>
             <GroupSaleButton conv={conv} action={saleAction} />
