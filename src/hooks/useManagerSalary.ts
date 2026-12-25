@@ -165,8 +165,9 @@ async function readCommissionVouchers(periodMonth: string, start: string, end: s
 type SalaryEngine = "legacy" | "v5";
 
 /** Bảng lương đầy đủ của một kỳ. */
-export const useManagerSalary = (periodMonth: string, engine: SalaryEngine = "legacy") => {
+export const useManagerSalary = (periodMonth: string, engine: SalaryEngine = "legacy", options?: { refetchInterval?: number }) => {
   return useQuery<ManagerSalaryData>({
+    refetchInterval: options?.refetchInterval,
     queryKey: ["manager-salary", periodMonth, engine],
     enabled: !!periodMonth && readsBetweenBatches,
     queryFn: () => readManagerSalary(periodMonth, engine, "full"),

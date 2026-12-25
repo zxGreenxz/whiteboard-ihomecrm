@@ -145,6 +145,7 @@ export function TileDetailPanel({
   const rows = model?.rows ?? [];
   const beyond = Math.max(0, (model?.rowsTotal ?? rows.length) - rows.length);
   const groups = model?.groups ?? [];
+  const groupsBy = model?.groupsBy;
   const openRow = (row: TileRow) => {
     const path = openablePath(row.path, perms);
     if (path) onOpenPath(path);
@@ -222,9 +223,9 @@ export function TileDetailPanel({
 
             {groups.length > 1 && (
               <section>
-                <h3>Theo toà nhà</h3>
+                <h3>Theo {groupsBy ? groupsBy.toLocaleLowerCase('vi') : 'toà nhà'}</h3>
                 <table className="bc-table">
-                  <thead><tr><th scope="col">Toà</th><th scope="col">{model.groupsKind === 'money' ? 'Số tiền' : 'Số lượng'}</th></tr></thead>
+                  <thead><tr><th scope="col">{groupsBy ?? 'Toà'}</th><th scope="col">{model.groupsKind === 'money' ? 'Số tiền' : 'Số lượng'}</th></tr></thead>
                   <tbody>
                     {groups.map((group) => (
                       <tr key={group.id}><th scope="row">{group.label}</th><td>{model.groupsKind === 'money' ? fullMoney(group.value) : formatCount(group.value)}</td></tr>

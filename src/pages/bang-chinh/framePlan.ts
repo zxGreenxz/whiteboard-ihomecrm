@@ -1,6 +1,7 @@
 /** Mở trang nào trong khung nổi, và đặt sẵn bộ lọc của trang đó cho khớp ô vừa bấm. */
 import { resolveNotificationUrl } from '@/lib/notificationRoutes';
 import type { PermsLike } from '@/lib/permissionCheck';
+import { shiftMonth } from './format';
 import { TILE_CATALOG, tileTarget } from './tileCatalog';
 import { TILE_IDS, type BoardScope, type TileId, type TileModel } from './types';
 
@@ -85,6 +86,51 @@ export function filtersFor(tileId: TileId, scope: BoardScope, model: TileModel |
       return { 'flt:sale-phong:status': model?.preparing ? 'open' : 'free', 'flt:sale-phong:building': only };
     case 'phieu-duyet':
       return {};
+    case 'tien-quy':
+      return { 'flt:cashbooks:searchQuery': undefined, 'flt:cashbooks:search': undefined };
+    case 'dang-cam':
+      return { 'flt:rpt-ban-giao:dateRange': undefined };
+    case 'luong':
+      return { 'flt:salary-manager:period': `${shiftMonth(scope.month, -1)}-01`, 'flt:salary-manager:tab': 'overview' };
+    case 'cho-quyet-toan':
+      // Máy tính mở thẳng thẻ quyết toán (`?tab=exits`). Điện thoại không có thẻ đó: khách chờ nằm trong nhóm Đã thanh lý.
+      return { ...contracts('ALL'), 'flt:contracts-mb:stat': 'TERMINATED' };
+    case 'no-cu': {
+      // Trang Thu tiền xem từng tháng một: mở tháng cũ gần nhất còn nợ.
+      const newest = model?.trend?.filter((point) => point.value > 0).at(-1)?.month;
+      return {
+        'flt:thu-tien:month': newest && /^\d{4}-\d{2}$/.test(newest) ? newest : shiftMonth(scope.today.slice(0, 7), -1),
+        'flt:thu-tien:status': 'unpaid', 'flt:thu-tien:time': 'all', 'flt:thu-tien:buildingId': only,
+      };
+    }
+    case 'loi-nhuan': {
+      const [year, month] = scope.month.split('-');
+      return {
+        'flt:rpt-profit-dist:month': `${month}-${year}`, 'flt:rpt-profit-dist-mb:ym': { m: Number(month), y: Number(year) },
+        ...Object.fromEntries(['flt:rpt-profit-dist', 'flt:rpt-profit-dist-mb'].flatMap((page) => [
+          [`${page}:buildingIds`, scope.selectedIds], [`${page}:pnlOnly`, undefined], [`${page}:accrualMode`, undefined],
+        ])),
+        'flt:rpt-profit-dist:roomId': undefined, 'flt:rpt-profit-dist:voucherType': undefined,
+      };
+    }
+    case 'chua-ghi-so':
+      return { 'flt:meter-readings:filters': { month: scope.month, building_id: only ?? null } };
+    case 'chua-lap-hd':
+      return {
+        'flt:invoices:filters': { billing_month: scope.month, ...(scope.selectedIds.length ? { building_ids: scope.selectedIds } : {}) },
+        'flt:invoices:search': undefined, 'flt:invoices-mb:search': undefined, 'flt:invoices-mb:buildingId': only,
+        'flt:invoices-mb:roomName': undefined, 'flt:invoices-mb:stat': undefined, 'flt:invoices-mb:method': undefined,
+      };
+    case 'qua-han':
+      return Object.fromEntries(['flt:tasks', 'flt:tasks-mb'].flatMap((page) => [
+        [`${page}:status`, 'IN_PROGRESS'], [`${page}:filters`, undefined], [`${page}:applied`, undefined],
+        [`${page}:search`, undefined], [`${page}:tab`, undefined],
+      ]));
+    case 'mat-mang':
+    case 'diem-danh':
+      return {};
+    case 'vat-tu':
+      return { 'flt:materials:stockTab': 'low', 'flt:materials:search': undefined, 'flt:materials:category': undefined };
   }
 }
 

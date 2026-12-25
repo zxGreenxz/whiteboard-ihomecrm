@@ -1,5 +1,5 @@
 import { useEffect, useRef, type CSSProperties } from 'react';
-import { ChevronRight, CircleAlert } from 'lucide-react';
+import { ChevronRight, CircleAlert, X } from 'lucide-react';
 import { RefreshBar, SkeletonBar, SlowNotice, useSlowFlag } from '@/components/loading/LoadingState';
 import { unseenSummary, type TileChange } from './changeTracker';
 import { clockVN, formatCount, formatValue, moneyParts, movedText } from './format';
@@ -13,7 +13,7 @@ import type { TileLayout, TileModel, TileToday, ValueKind } from './types';
 function Figure({ kind, value, words }: { kind: ValueKind; value: number; words: string }) {
   const shown = useRollingNumber(value);
   const { text, unit } = kind === 'money' ? moneyParts(shown) : { text: formatCount(Math.round(shown)), unit: '' };
-  return <p className="bc-figure"><strong>{text}</strong><span>{[unit, words].filter(Boolean).join(' ')}</span></p>;
+  return <p className="bc-figure" data-kind={kind}><strong>{text}</strong><span>{[unit, words].filter(Boolean).join(' ')}</span></p>;
 }
 
 /** Hôm qua chỉ đáng nhắc khi hôm qua có chuyện. */
@@ -30,8 +30,8 @@ export interface BoardTileProps {
   pageTitle: string;
   onOpen: () => void;
   onDetail: () => void;
-  /** Đang sắp xếp: ô chỉ để xem trước, không mở trang. */
-  preview: boolean;
+  /** Có khi đang thêm bớt ô: ô chỉ để xem trước, không mở trang, và có nút X để ẩn. */
+  onHide?: () => void;
 }
 
 /** Nửa trên: hôm nay có gì. Có tin chưa xem thì cả nửa này đổi vàng và nói thẳng ai vừa làm gì. */
@@ -60,17 +60,20 @@ function TodayHalf({ model, reading, news, title, unseen, onDetail, preview }: {
           <time dateTime={new Date(news.latest.at).toISOString()}>{clockVN(news.latest.at)}</time>{' '}
           {news.latest.actor && <b>{news.latest.actor}: </b>}{news.latest.text}
         </p>
-      ) : model && <p className="bc-what">{today ? todayLine(today) : 'Bấm để xem chi tiết'}</p>}
-      <span className="bc-look" aria-hidden="true">
-        {unseen > 0 ? <span className="bc-pill">{unseen > 99 ? '99+' : unseen} tin</span> : <><span>Chi tiết</span><ChevronRight /></>}
-      </span>
+      ) : model && <p className="bc-what">{today ? todayLine(today) : model.idle ?? 'Bấm để xem chi tiết'}</p>}
+      {!preview && (
+        <span className="bc-look" aria-hidden="true">
+          {unseen > 0 ? <span className="bc-pill">{unseen > 99 ? '99+' : unseen} tin</span> : <><span>Chi tiết</span><ChevronRight /></>}
+        </span>
+      )}
     </div>
   );
 }
 
-export function BoardTile({ tile, reading, changes, unread, pageTitle, onOpen, onDetail, preview }: BoardTileProps) {
+export function BoardTile({ tile, reading, changes, unread, pageTitle, onOpen, onDetail, onHide }: BoardTileProps) {
   const spec = TILE_CATALOG[tile.id];
   const { model } = reading;
+  const preview = !!onHide;
   const news = unseenSummary(changes);
   const slow = useSlowFlag(!model && !reading.error);
   const span = SIZE_SPAN[tile.size];
@@ -100,6 +103,7 @@ export function BoardTile({ tile, reading, changes, unread, pageTitle, onOpen, o
       aria-labelledby={titleId}
       style={{ '--bc-w': span.cols, '--bc-h': span.rows } as CSSProperties}
     >
+      {onHide && <button type="button" className="bc-x" onClick={onHide} aria-label={`Ẩn ô ${spec.title}`} title={`Ẩn ô ${spec.title}`}><X aria-hidden="true" /></button>}
       <div className="bc-box">
         <RefreshBar active={!!model && reading.refreshing && reading.stale} label={`Đang cập nhật ${spec.title}`} />
         <TodayHalf
