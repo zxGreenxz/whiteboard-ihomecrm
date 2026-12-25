@@ -1,6 +1,6 @@
 # Thu chi & Sổ quỹ (Income/Expenses · Accounts/Cashbooks)
 
-> **Reviewed:** 2026-12-25 (phần Chi, Hoàn tác, Huỷ viết lại theo «Một đường thu chi», §4.2; các phần khác reviewed 2026-09-02). Thanh toán hoá đơn dùng writer atomic; approval canonical đã go-live, nhưng các flow batch/legacy khác trong domain vẫn phải đọc theo cảnh báo riêng.
+> **Reviewed:** 2026-12-25 (phần Chi, Hoàn tác, Huỷ, Sửa viết lại theo «Một đường thu chi», §4.2; các phần khác reviewed 2026-09-02). Thanh toán hoá đơn dùng writer atomic; approval canonical đã go-live, nhưng các flow batch/legacy khác trong domain vẫn phải đọc theo cảnh báo riêng.
 
 > **Phạm vi file này:** phiếu thu/chi (`income_expenses`), sổ quỹ (`accounts`), chi–posting–số dư
 > ở tầng dữ liệu. **KHÔNG nói về:** vòng đời hoá đơn — `07-hoa-don-thanh-toan.md`; SOP con người cầm
@@ -39,7 +39,7 @@ Các khái niệm phụ:
 - **Bàn giao tiền mặt (`cash_handovers` + `cash_handover_items`)**: quản lý/staff thu tiền hộ rồi bàn giao lại (cho chủ hoặc trong đội), xác nhận 2 phía; khi người nhận xác nhận, hệ thống sinh cặp phiếu chuyển nội bộ **1 phiếu CHI + 1 phiếu THU tổng** ngoài KQKD — xem §4.17 và HandoverSheet §5.10.
 - **Đối soát / chốt số sổ (`cashbook_reconciliations`)** + 2 trang báo cáo `/reports/finance/ban-giao` (Bàn giao & đối soát) và `/reports/finance/thu-ban-giao` (Chu kỳ Thu → Bàn giao) — xem §5.11–§5.12.
 - **Nhật ký thao tác phiếu (`income_expense_audit_log`)** + **khôi phục phiếu đã huỷ** (chỉ super admin, RPC `restore_income_expense`) — xem §4.18.
-- **Một đường thu chi (25/12/2026)**: phiếu chi chỉ còn **Chưa chi** và **Đã chi**; mỗi thao tác tiền (Chi, Hoàn tác, Huỷ) có đúng một hàm xử lý, trang Thu chi là trang gốc, trang khác chỉ là lối bấm nhanh gọi cùng hàm — xem §4.2.
+- **Một đường thu chi (25/12/2026)**: phiếu chi chỉ còn **Chưa chi** và **Đã chi**; mỗi thao tác tiền (Chi, Hoàn tác, Huỷ, Sửa) có đúng một hàm xử lý, trang Thu chi là trang gốc, trang khác chỉ là lối bấm nhanh gọi cùng hàm — xem §4.2.
 
 **Bất biến cốt lõi:**
 
@@ -214,9 +214,9 @@ flowchart TD
 - `auto_recalc_total_amount` (AFTER INS/UPD/DEL `income_expense_items`): cập nhật `income_expenses.total_amount = SUM(items.amount)`. **Bất biến**: total luôn khớp tổng items.
 - `generate_template_code` (BEFORE INSERT `income_expense_templates`): `MT + YYMM + seq`.
 
-### 4.2 Một đường thu chi: Chi, Hoàn tác, Huỷ (25/12/2026)
+### 4.2 Một đường thu chi: Chi, Hoàn tác, Huỷ, Sửa (25/12/2026)
 
-Chủ chốt 25/12/2026: phiếu chi **không còn bước Duyệt**. Người giữ sổ quỹ chọn sổ, thêm ảnh, bấm **Chi** một lần là tiền ra khỏi sổ. Vượt mức chỉ cảnh báo, không chặn. Phiếu thu giữ như cũ. Ba migration áp theo thứ tự: `20261224204937` (lợi nhuận theo tháng phát sinh) → `20261224204938` (Chi, Hoàn tác, Huỷ) → `20261224204939` (Hermes và Copilot).
+Chủ chốt 25/12/2026: phiếu chi **không còn bước Duyệt**. Người giữ sổ quỹ chọn sổ, thêm ảnh, bấm **Chi** một lần là tiền ra khỏi sổ. Vượt mức chỉ cảnh báo, không chặn. Phiếu thu giữ như cũ. Ba migration áp theo thứ tự: `20261224204937` (lợi nhuận theo tháng phát sinh) → `20261224204938` (Chi, Hoàn tác, Huỷ) → `20261224204939` (Hermes và Copilot). Đợt 2: `20261225063436` (Sửa phiếu đã vào sổ), áp **trước** khi phát hành web vì mọi lần sửa phiếu trên web đều gọi cửa mới.
 
 #### 4.2.1 Công tắc `thu_chi.mot_duong.v1`
 
@@ -245,10 +245,11 @@ Chữ trên màn do `suyTrangThai` / `chuTrangThai` ([hopDong.ts](src/lib/thuChi
 | Chi nhiều phiếu | `thu_chi_chi_nhieu_v1` | 1–60 phiếu, chung sổ, ngày, ảnh; cùng thành hoặc cùng không |
 | Hoàn tác | `thu_chi_hoan_tac_v1` | lý do 8–1000 ký tự |
 | Huỷ | `thu_chi_huy_v1` | lý do 8–1000 ký tự; trả về phần đã đổi theo ở hồ sơ gốc |
+| Sửa | `thu_chi_sua_v1` | phiếu ở mọi trạng thái; đổi tiền của phiếu đã vào sổ thì lý do 8–1000 ký tự (§4.2.9) |
 | Hỏi nút | `thu_chi_thao_tac_v1` | tối đa 200 phiếu; cùng hàm kiểm với cửa ghi nên nút sáng là bấm được, nút mờ kèm lý do |
 | Trả lương | `thu_chi_tra_luong_v1` | lập phiếu lương rồi chi trong cùng giao dịch |
 
-- Phía web có đúng một lớp hook: `src/hooks/thu-chi/` (`useThuChiChi`, `useThuChiChiNhieu`, `useThuChiHoanTac`, `useThuChiHuy`, `useThuChiNut`, `useThuChiTraLuong`). Bảng lương, Đóng phí, Hồ sơ quyết toán, Cọc, Hoá đơn, Chia lợi nhuận mở đúng hộp của trang Thu chi.
+- Phía web có đúng một lớp hook: `src/hooks/thu-chi/` (`useThuChiChi`, `useThuChiChiNhieu`, `useThuChiHoanTac`, `useThuChiHuy`, `useThuChiSua`, `useThuChiNut`, `useThuChiTraLuong`). Bảng lương, Đóng phí, Hồ sơ quyết toán, Cọc, Hoá đơn, Chia lợi nhuận mở đúng hộp của trang Thu chi.
 - **Cửa cũ thành vỏ mỏng gọi cùng lõi:** `approve_and_post_income_expense_v2`, `post_approved_income_expense_v2`, `reverse_posted_income_expense_v2`, `unapprove_voucher` (phiếu chi đã vào sổ), `cancel_income_expense_v1`, `cancel_income_expense_flex_v1`, `cancel_unposted_income_expense_v2`, `ie_compat_cancel_v2`, `cancel_utility_bill`, `cancel_period_fee`, `pay_draft_fee_voucher`.
 - **Bốn cửa Duyệt cũ** (`approve_voucher`, `approve_income_expense_v1`, `approve_income_expense_v2`, `decide_owned_income_expense_v2`) từ chối phiếu chi bằng tiền: «Phiếu chi không còn bước Duyệt. Bấm Chi, chọn sổ và thêm ảnh là tiền vào sổ.» Phiếu không ra tiền từ sổ (hoa hồng trả qua lương, cấn trừ) vẫn duyệt được, vì chốt lương và hồ sơ trả phòng cần dấu đó. Phiếu thu không đổi.
 
@@ -306,6 +307,19 @@ nhận lúc ảnh còn đang tải thì nút ghi "Đang chờ ảnh tải xong�
 khi chưa chi thì ảnh vừa tải bị xoá. Ảnh chụp màn hình điện thoại (bill chuyển khoản) nén còn khoảng 10–50 KB, ảnh camera
 giữ cạnh dài 1600 px; ảnh gốc tối đa 25MB, sau nén tối đa 5MB. Dưới ảnh vừa tải ghi cỡ và thời gian tải (vd "16 KB · 0,9s").
 Không có ảnh thì dùng ảnh xác nhận cá nhân: «Không có ảnh? Dùng ảnh xác nhận của tôi».
+
+#### 4.2.9 Sửa phiếu đã vào sổ
+
+Phiếu Đã chi và Đã thu sửa được trong một bước, không phải Hoàn tác rồi Chi lại. Nút **Sửa** mở đúng biểu mẫu sửa phiếu; ô nào không sửa được thì khoá kèm lý do. Luật nằm ở `app_private.thu_chi_xet_sua_v1`, dùng chung cho nút (`edit` trong câu trả lời của `thu_chi_thao_tac_v1`) và lúc ghi.
+
+- **Đổi số tiền, sổ quỹ, ngày chi (ngày thu):** trong cùng giao dịch, máy chủ ghi bút toán ngược cho lần cũ **đúng ngày của lần cũ** rồi ghi bút toán mới. Bút toán cũ không bị sửa, phiếu vẫn là một phiếu và vẫn Đã chi. Bắt buộc lý do và phiếu phải có ít nhất một ảnh, như Chi. Vượt mức chỉ cảnh báo.
+- **Đổi phần khác** (tên, người nhận, ghi chú, hạng mục, toà, phòng, thêm ảnh): ghi thẳng lên phiếu, sổ quỹ không đổi, không hỏi lý do. Riêng hoa hồng lần nào cũng phải ghi lý do.
+- **Ai đổi được tiền:** phiếu chi theo đúng luật Hoàn tác (§4.2.6); đổi sang sổ khác thì phải giữ cả sổ mới, hoặc là chủ công ty. Phiếu thu lập tay: đang giữ sổ đó, và có `income_expenses.reverse` hoặc chính mình đã ghi khoản thu; hoặc là chủ công ty.
+- **Ai đổi được phần khác:** người lập, người giữ sổ, người có `income_expenses.edit` ở toà, chủ công ty. Người chỉ lập phiếu không đổi được hạng mục, toà, phòng. Ghi chú chỉ viết thêm vào sau phần cũ (trừ chủ); ảnh chỉ thêm, không gỡ.
+- **Phiếu lập từ hồ sơ khác** (lương, hoa hồng, hoàn khách, cọc, chia lợi nhuận, hoá đơn, bàn giao, phí kỳ, điện nước): số tiền do hồ sơ gốc quyết định nên khoá, muốn đổi thì Hoàn tác hoặc Huỷ rồi làm lại ở hồ sơ đó. Phiếu chi loại này đổi được sổ và ngày khi Hoàn tác được; lương đã trừ tiền phòng thì không. Phiếu **thu** có hồ sơ gốc khoá cả ba. Tên, hạng mục, toà, phòng cũng theo hồ sơ gốc; riêng hoa hồng và tiền hoàn khách trả phòng sửa được tên, người nhận.
+- **Vẫn chặn:** sổ đã chốt tới ngày cũ hoặc ngày mới, tháng đã chốt lợi nhuận, khoản có tiền thối hoặc làm tròn đi kèm.
+- **Công tắc `OFF`:** đổi số tiền cần thêm quyền `income_expenses.approve`; quyền của chủ công ty theo luật cũ.
+- Mỗi lần sửa là một dòng `income_expense_revisions` loại `EDIT_POSTED` có ảnh chụp trước và sau. Hai phiên bản phiếu gửi kèm là của lúc mở biểu mẫu; lệch thì `PT409`.
 
 ### 4.3 Khoá sổ (`income_expenses_check_lock`, migration `20260425000001`)
 
@@ -434,7 +448,7 @@ Thao tác trên phiếu hạn chế người giữ tiền vừa thấy: chủ ch
 | Chi (`thu_chi_chi_v1`) | giữ tiền đúng sổ, có ảnh | Không |
 | Hoàn tác (`thu_chi_hoan_tac_v1`) | giữ tiền đúng sổ, và có `income_expenses.reverse` ở toà (vai Quản Lý Tòa hiện có) hoặc chính mình đã bấm Chi | Không |
 | Thu một phiếu thu đang chờ | giữ tiền đúng sổ và có `income_expenses.approve` ở toà (vai Quản Lý Tòa hiện không có) | Không |
-| Huỷ, Sửa, Chú thích, Bổ sung chứng từ, Dừng lặp | — | Có: vẫn chặn |
+| Huỷ, Sửa (kể cả phiếu đã vào sổ), Chú thích, Bổ sung chứng từ, Dừng lặp | — | Có: vẫn chặn |
 
 Các đường đọc khác vẫn theo luật cũ (ẩn hoặc che phiếu hạn chế với người giữ tiền không có `restricted_view`): danh sách phiếu khoá kỳ lợi nhuận (`profit_post_lock_vouchers_v1`, che mã và tên), `cash_flow_external_rows_v1`, `copilot_income_expense_search_v1` / `copilot_report_daily_cashbook_v1`, ô ghi nhanh (`ie_expense_vouchers_v1`), ô chọn và bộ lọc hạng mục (`income_expense_types_restricted_select`) và đường đọc của Hermes.
 
@@ -524,7 +538,7 @@ Trước 03/10 quản lý gõ hạng mục chi tự do ⇒ 77 hạng mục chi �
 
 ### 5.1 `/income-expense` — Thu chi (trang chính)
 
-File: [IncomeExpensePage.tsx](src/pages/payments/IncomeExpensePage.tsx). Mục đích: danh sách + lập/sửa phiếu, **Chi, Hoàn tác, Huỷ mọi loại phiếu** (gồm lương, hoa hồng, trả phòng, cọc, hoá đơn, lợi nhuận), thống kê tổng thu/chi/chênh lệch, phiếu tổng, sinh phiếu lặp.
+File: [IncomeExpensePage.tsx](src/pages/payments/IncomeExpensePage.tsx). Mục đích: danh sách + lập/sửa phiếu, **Chi, Hoàn tác, Huỷ, Sửa mọi loại phiếu** (gồm lương, hoa hồng, trả phòng, cọc, hoá đơn, lợi nhuận), thống kê tổng thu/chi/chênh lệch, phiếu tổng, sinh phiếu lặp.
 
 **Dữ liệu hiển thị**: `useIncomeExpenses` (list phiếu lẻ), `useIncomeExpenseBatches` (phiếu tổng), `useIncomeExpenseStats` (3 card). Toolbar có 2 view mode: "Phiếu lẻ" / "Phiếu tổng".
 
@@ -550,8 +564,8 @@ File: [IncomeExpensePage.tsx](src/pages/payments/IncomeExpensePage.tsx). Mục �
 1. *Tạo phiếu lẻ* → `IncomeExpenseForm` (zod `incomeExpenseFormSchema`) → `useCreateIncomeExpense`: INSERT phiếu (set `repeat_next_date = addCycle(voucher_date, cycle, 1)` nếu có lặp) → INSERT items → trigger tự tính total + code + KQKD. Validate: phiếu thu bắt buộc `account_id`, phiếu chi thì không (để trống thì phiếu nằm ở Chưa chi, §4.2.4), ≥1 item, item có start≤end, nếu chọn chu kỳ mà không vô hạn thì `repeat_count ≥ 1`. Dropdown toà/phòng lấy từ RPC `ie_form_buildings`/`ie_form_rooms` (§4.13). ⚠️ Không transaction: nếu INSERT items lỗi (vd `type_id` của user khác bị policy chặn), phiếu đã insert vẫn tồn tại với `total_amount = 0` (chỉ toast, không cleanup). Chi tiết form:
    - Ô `payer_name` đổi nhãn theo loại phiếu (commit 102c02b): phiếu THU = **"Người gửi"**, phiếu CHI = "Tên người nhận" — luôn cùng dòng với ô Ngày (cả desktop + mobile).
    - **Auto-gắn HĐ**: chọn phòng có đúng 1 HĐ ACTIVE → tự điền `contract_id`. **NGOẠI LỆ phiếu CỌC** (commit 2ebb066): HĐ active đã đóng **ĐỦ cọc** (`deposit_paid ≥ total_deposit`) → mặc định "-- Không gắn HĐ --" (cọc mới gần như chắc của khách KẾ TIẾP — để phiếu cọc mồ côi cho trigger DB tự link khi HĐ mới được tạo; gắn nhầm HĐ cũ làm phồng `deposit_paid` + form HĐ mới báo thiếu cọc — vụ PT2607014). HĐ active còn THIẾU cọc vẫn auto-gắn (thu bổ sung của chính khách đó); giá trị đã auto-gắn được tự gỡ khi user thêm item cọc sau, HĐ do user tự chọn thì tôn trọng. Xem thêm [04-coc-giu-cho.md](04-coc-giu-cho.md).
-2. *Sửa phiếu Chưa chi / Chờ thu* (đợt 1 sửa phiếu, 25/09/2026) → `useReviseIncomeExpense` ([revisions.ts](src/hooks/income-expenses/revisions.ts)) → RPC `revise_pending_income_expense_v1(p_voucher, p_expected_approval_version, p_patch, p_items, p_reason, p_idempotency_key)`:
-   - **Ai / phiếu nào:** người lập hoặc người có quyền sửa thu chi ở toà (super admin đi thẳng); chỉ phiếu chưa vào sổ (phiếu Đã chi thì Hoàn tác về Chưa chi rồi sửa), lập tay hoặc hoa hồng / trả khách thanh lý (hai loại sau chỉ đổi được tiền của hạng mục đang có + sổ/ngày/người nhận/tên/ảnh/ghi chú). Phiếu gắn hoá đơn, chia lợi nhuận, cặp bỏ cọc… sửa ở luồng gốc. Nút bút chì dùng `voucherEditAction` ([incomeExpenseRevision.ts](src/lib/incomeExpenseRevision.ts)); "Sửa phiếu (Super Admin)" cho phiếu đã vào sổ/đã huỷ **đã bỏ**. Phiếu chi không đổi sổ ở form sửa: ô ghi "Sổ quỹ (chọn lúc bấm Chi)".
+2. *Sửa phiếu* → `useThuChiSua` ([useThuChiSua.ts](src/hooks/thu-chi/useThuChiSua.ts)) → RPC `thu_chi_sua_v1`. Phiếu Đã chi, Đã thu: §4.2.9. Phiếu Chưa chi, Chờ thu: cửa này chuyển cho `revise_pending_income_expense_v1` (đợt 1 sửa phiếu, 25/09/2026), luật như dưới:
+   - **Ai / phiếu nào:** người lập hoặc người có quyền sửa thu chi ở toà (super admin đi thẳng); chỉ phiếu lập tay hoặc hoa hồng / trả khách thanh lý (hai loại sau chỉ đổi được tiền của hạng mục đang có + sổ/ngày/người nhận/tên/ảnh/ghi chú). Phiếu gắn hoá đơn, chia lợi nhuận, cặp bỏ cọc… sửa ở luồng gốc. Nút bút chì dùng `voucherEditAction` ([incomeExpenseRevision.ts](src/lib/incomeExpenseRevision.ts)), phiếu đã huỷ không sửa được. Phiếu chi không đổi sổ ở form sửa: ô ghi "Sổ quỹ (chọn lúc bấm Chi)".
    - **Form** chỉ gửi ô đã đổi so với ảnh chụp lúc mở (`buildRevisionPatch`), hạng mục chỉ gửi khi đổi; hạng mục chưa ghi kỳ giữ kỳ trống; phiếu chưa có sổ được giữ sổ trống (`incomeExpenseNoAccountFormSchema`).
    - **Lý do ≥ 8 ký tự** khi đổi Thu/Chi, toà, sổ quỹ (từ sổ này sang sổ khác), KQKD, hoặc số/loại/đơn giá/kỳ hạng mục (`requiresRevisionReason`, cùng luật máy chủ).
    - **Chống sửa chồng:** gửi `approval_version` lúc mở; lệch ⇒ `PT409` (HTTP 409), form khoá nút Lưu và bảo mở lại phiếu. Không dùng `40001` cho lỗi này: PostgREST coi 40001 là lỗi tuần tự hoá và tự chạy lại giao dịch mãi (đo trên TEST: treo 125 giây rồi 504, còn giữ khoá org).
@@ -604,7 +618,7 @@ sequenceDiagram
 
 `useCancelIncomeExpenseBatch` (nút **Huỷ cả đợt**) huỷ lần lượt mọi phiếu con còn hiệu lực qua lõi Huỷ (§4.2.6), cả phiếu Chưa chi lẫn Đã chi, chung một lý do. Phiếu nào không huỷ được thì giữ nguyên và báo từng phiếu; bấm lại chỉ huỷ phần còn lại. Phiếu tổng còn có nút **Chi N phiếu** cho các phiếu con Chưa chi.
 
-`useUpdateBatchAccount` đổi sổ quỹ cho các phiếu con **chưa vào sổ** của một đợt: mỗi phiếu là một lần sửa có lưu vết (`revise_pending_income_expense_v1`), chung một lý do. Đợt có phiếu đã vào sổ thì từ chối cả đợt trước khi ghi gì; phiếu đã huỷ bỏ qua. Phiếu chi Chưa chi để trống sổ nên đường này chủ yếu còn dùng cho phiếu thu. Hiển thị qua `useIncomeExpenseBatches` (group theo junction, tổng hợp building_names/total/has_approved/all_cancelled, apply filter ở mức batch).
+`useUpdateBatchAccount` đổi sổ quỹ cho các phiếu con **chưa vào sổ** của một đợt: mỗi phiếu là một lần sửa có lưu vết (`thu_chi_sua_v1`), chung một lý do. Đợt có phiếu đã vào sổ thì từ chối cả đợt trước khi ghi gì; phiếu đã huỷ bỏ qua. Phiếu chi Chưa chi để trống sổ nên đường này chủ yếu còn dùng cho phiếu thu. Hiển thị qua `useIncomeExpenseBatches` (group theo junction, tổng hợp building_names/total/has_approved/all_cancelled, apply filter ở mức batch).
 
 ### 5.3 `/income-expense/print/:id` — In phiếu A5
 
