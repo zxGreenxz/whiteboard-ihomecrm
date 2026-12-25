@@ -265,6 +265,8 @@
     "src/pages/PersonalTasksPage.tsx",
     "src/hooks/useContractRentSupport.ts",
     "src/lib/invoiceAmountParts.ts",
+    "src/lib/invoiceRefundable.ts",
+    "src/hooks/useInvoiceRefundable.ts",
     "src/lib/profitReportFilters.ts",
     "src/lib/tickLoader.ts",
     "src/lib/voucherActionRules.ts",

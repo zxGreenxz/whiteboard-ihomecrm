@@ -19,6 +19,7 @@ const detailVoucherPrefixes = [
   "invoice-vouchers", // InvoiceDetailView — phiếu của hoá đơn
   "cashbook-closing-blockers",
   "thu-chi-nut", // useThuChiNut — trạng thái, nút và cảnh báo của phiếu
+  "invoice-refundable", // useInvoiceRefundable — phiếu hoàn lập, chi, huỷ thì số còn hoàn đổi
 ] as const;
 
 /**
@@ -60,6 +61,7 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "room-latest-invoice",
       "ie-related-invoice", // RT-HUB-5: chi tiết phiếu hiện hoá đơn liên quan
       "thu-chi-nut", // huỷ phiếu thu tuỳ hoá đơn của nó
+      "invoice-refundable", // tổng hoặc số đã thu đổi thì phần thu vượt đổi
       "revenue-chart", // RT-HUB-11: biểu đồ Dashboard
       "debt-chart",
       "reports", // báo cáo lịch thu, thừa tiền… — ["reports",…]

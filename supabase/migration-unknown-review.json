@@ -1350,6 +1350,26 @@
           "trich_doan": "describe('zalo_worker_send_facts_v1', () => {"
         }
       ]
+    },
+    "supabase/migrations/20261225063443_thu_va_hoan_tien_hoa_don.sql": {
+      "sha256": "303b3ba8803a0700fa42151fba69ecbb0dff55ab706a130b71f77e500d221012",
+      "missingObjects": [
+        "function:app_private.thu_chi_la_nguoi_thu_v1",
+        "function:app_private.invoice_refund_parts_v1",
+        "function:public.invoice_refundable_v1"
+      ],
+      "ketLuan": "chua-ap-dung-cho-y",
+      "lyLe": "Người thu thật huỷ được lần thu của mình, đường thu tiền khoá công ty trước, hoàn hoá đơn không vượt phần thu dư. 29 ca trên PostgreSQL thật. Chờ forward lane, áp sau 20261224204939.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261225063443_thu_va_hoan_tien_hoa_don.sql",
+          "trich_doan": "CREATE OR REPLACE FUNCTION public.invoice_refundable_v1("
+        },
+        {
+          "duong_dan": "scripts/__tests__/thu-va-hoan-tien-hoa-don-sql.test.mjs",
+          "trich_doan": "describe('hoàn tiền hoá đơn'"
+        }
+      ]
     }
   }
 }

@@ -1,7 +1,8 @@
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { beforeAll, afterAll, describe, expect, it } from 'vitest';
 import { stripMigrationTransactionControl } from '../../../scripts/apply-accounting-rollout.mjs';
+import { thanHamSong } from '../../../scripts/lib/than-ham-song.mjs';
 
 const migrationPath = 'supabase/migrations/20260912065909_invoice_adjustment_atomic_revisions.sql';
 const conflictMigrationPath = 'supabase/migrations/20260912091403_invoice_domain_conflicts_http409.sql';
@@ -12,15 +13,6 @@ const building = '00000000-0000-4000-8000-000000000003';
 const collection = '00000000-0000-4000-8000-000000000004';
 const componentSource = readFileSync('supabase/migrations/20260728030000_business_performance_invoice_cohort_and_categories.sql', 'utf8');
 const adjustmentSource = readFileSync('supabase/migrations/20260911093834_invoice_adjustment_review.sql', 'utf8');
-/**
- * ĐỊNH NGHĨA SỐNG của một hàm = lần CREATE CUỐI CÙNG trên toàn thư mục migration,
- * không phải lần xuất hiện trong một file đã đóng băng. Ghim cứng một file làm
- * vế "actual" thành hằng số: repo chỉ sửa hành vi bằng forward-fix, nên định
- * nghĩa dời sang file khác còn bài test vẫn soi file cũ và xanh vĩnh viễn.
- * (Luật của scripts/check-migration-test-liveness.mjs — đã bắn thật ngày
- * 15/09/2026 khi migration hoa_don_guard_huy_no_keo_subtotal_ngay thay
- * record_invoice_collection_v5.)
- */
 /** Bản record_invoice_collection_v5 mà migration xung đột 20260912091403 chốt md5. */
 function banDaCapture(): string {
   const src = readFileSync('supabase/migrations/20260908041231_invoice_actual_change_rounding_report.sql','utf8');
@@ -28,31 +20,8 @@ function banDaCapture(): string {
   return src.slice(dau, src.indexOf('$function$', src.indexOf('AS $function$',dau)+14)+11);
 }
 
-const collectionLivePath =
-  'supabase/migrations/20260925083655_dong_duong_cu_sua_phieu.sql';
-
-function dinhNghiaSong(ten: string, mongDoi: string): string {
-  const dir = 'supabase/migrations';
-  const mo = `CREATE OR REPLACE FUNCTION public.${ten}(`;
-  for (const f of readdirSync(dir).filter((x) => x.endsWith('.sql')).sort().reverse()) {
-    const src = readFileSync(`${dir}/${f}`, 'utf8');
-    const dau = src.indexOf(mo);
-    if (dau < 0) continue;
-    // THÂN hàm luôn lấy động; ĐƯỜNG DẪN thì khẳng định. Hai việc khác nhau:
-    // lấy động để bài test không bao giờ đo một bản đã bị thay; khẳng định để
-    // lần sau có ai thay nữa thì bài này ĐỎ NGAY với câu nói rõ phải làm gì,
-    // thay vì âm thầm trôi. (check-migration-test-liveness cũng đọc hằng số này.)
-    if (`${dir}/${f}` !== mongDoi) {
-      throw new Error(
-        `Định nghĩa sống của ${ten} đã dời sang ${dir}/${f}. Cập nhật collectionLivePath ` +
-          `và chạy lại npm run gate:truoc-push.`,
-      );
-    }
-    const cuoi = src.indexOf('$function$', src.indexOf('AS $function$', dau) + 14) + 11;
-    return src.slice(dau, cuoi);
-  }
-  throw new Error(`Không tìm thấy định nghĩa sống của ${ten}`);
-}
+/** Thân đang sống: lần CREATE cuối cộng các mẩu vá về sau. */
+const collectionLive = () => thanHamSong('public.record_invoice_collection_v5').sql;
 const db = new PGlite();
 const item = (price = 100, cls = 'REVENUE') => ({type:'RENT', accounting_class:cls, unit_price:price, quantity:1, coefficient:1, description:'Rent'});
 
@@ -112,7 +81,7 @@ beforeAll(async () => {
   // được thiết kế, nhưng sai bối cảnh.
   await db.exec(banDaCapture()+';');
   if (existsSync(conflictMigrationPath)) await db.exec(readFileSync(conflictMigrationPath,'utf8'));
-  await db.exec(dinhNghiaSong('record_invoice_collection_v5', collectionLivePath)+';');
+  await db.exec(collectionLive());
   await db.exec('GRANT SELECT,INSERT,UPDATE,DELETE ON invoices,invoice_items TO authenticated');
 },30000);
 afterAll(async () => { await db.close(); });
@@ -218,7 +187,7 @@ describe('atomic issued invoice adjustment SQL',()=>{
     await db.exec(banDaCapture()+';');
     await db.exec(readFileSync(conflictMigrationPath,'utf8'));
     await db.exec(readFileSync(conflictMigrationPath,'utf8'));
-    await db.exec(dinhNghiaSong('record_invoice_collection_v5', collectionLivePath)+';');
+    await db.exec(collectionLive());
   });
   it('rejects an unexpected writer definition before applying the conflict migration',()=>scenario(async()=>{
     await db.exec(`ALTER FUNCTION public.adjust_invoice_v2(uuid,jsonb,numeric,text,text,text,bigint,numeric,timestamptz,text) SET search_path=public`);

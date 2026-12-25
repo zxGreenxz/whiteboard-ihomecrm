@@ -49,7 +49,7 @@ it.each(['40001', 'PT409'])('%s requires explicit reload after stale review', as
 });
 it('renders one shared history on mobile', () => {
   const noop = () => {};
-  render(<InvoiceDetailMobile invoice={invoice} relatedVouchers={[]} onBack={noop} showPay={false} payIsRefund={false} onRecordPayment={noop} showEdit={false} onEdit={noop} showCancel={false} onCancel={noop} showRestore={false} onRestore={noop} showQR={false} onShowQR={noop} />);
+  render(<InvoiceDetailMobile invoice={invoice} relatedVouchers={[]} onBack={noop} showPay={false} payIsRefund={false} thuVuot={null} onRecordPayment={noop} showEdit={false} onEdit={noop} showCancel={false} onCancel={noop} showRestore={false} onRestore={noop} showQR={false} onShowQR={noop} />);
   expect(screen.getAllByText('Lịch sử điều chỉnh')).toHaveLength(1);
   expect(screen.getByText('Hóa đơn gốc')).toBeTruthy();
 });
