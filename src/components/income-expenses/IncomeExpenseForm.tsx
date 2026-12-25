@@ -336,7 +336,7 @@ const IncomeExpenseFormInner = ({
   const managedBuildings = buildings.filter((b) => b.managed);
   const otherBuildings = buildings.filter((b) => !b.managed);
   const showBuildingGroups = managedBuildings.length > 0 && otherBuildings.length > 0;
-  const accountsQuery = useAccounts();
+  const accountsQuery = useAccounts({ keep: voucher?.account_id });
   const accounts=accountsQuery.data??[];
   const { data: myAccess, isError: cashbookAccessError, refetch: retryCashbooks } = useMyCashbookAccessV2();
   // Danh sách HĐ trên phòng đã chọn — để link phiếu cọc đúng HĐ.

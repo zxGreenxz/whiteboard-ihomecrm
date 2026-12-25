@@ -597,7 +597,7 @@ const SnapshotLine = ({
 const InvoiceHistoryDialog = ({ open, onOpenChange, invoice }: Props) => {
   const historyQuery = useInvoiceHistory(invoice?.id ?? null, open);
   const { data: entries, isLoading } = historyQuery;
-  const { data: accounts } = useAccounts({ enabled: open });
+  const { data: accounts } = useAccounts({ enabled: open, history: true });
 
   const accountMap = useMemo(
     () => new Map((accounts ?? []).map((acc) => [acc.id, acc.name])),

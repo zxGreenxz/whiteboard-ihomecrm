@@ -74,7 +74,7 @@ function IncomeExpenseBatchDetailContent({
   // Xem ảnh đính kèm dùng chung ngay trên trang (overlay), KHÔNG mở tab mới.
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const { data: isAdmin = false } = useIsAdmin();
-  const accountsQuery=useAccounts();
+  const accountsQuery=useAccounts({ keep: batch.vouchers[0]?.account_id });
   const {data:accounts=[]}=accountsQuery;
   const updateBatchAccount = useUpdateBatchAccount();
   const [changeError,setChangeError]=useState<unknown>(null);

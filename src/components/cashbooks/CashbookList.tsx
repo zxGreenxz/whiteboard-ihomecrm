@@ -105,8 +105,8 @@ const CashbookList = ({
             .map((acc) => {
             const isLocked = !!acc.lock_date;
             const balanceMasked = !acc.balance_visible;
-            const canManage = acc.can_manage === true;
-            const canDelete = acc.can_delete === true;
+            const canManage = acc.can_manage === true && !acc.stopped_at;
+            const canDelete = acc.can_delete === true && !acc.stopped_at;
             return (
               <TableRow key={acc.id} className={acc.is_virtual ? "bg-muted/40" : undefined}>
                 <TableCell>
@@ -121,6 +121,7 @@ const CashbookList = ({
                         Sổ ảo
                       </Badge>
                     )}
+                    {acc.stopped_at && <Badge variant="secondary">Đã ngưng</Badge>}
                     {isLocked && (
                       <Badge
                         variant="secondary"
@@ -142,7 +143,7 @@ const CashbookList = ({
                     >
                       <Eye className="h-4 w-4" />
                     </Button>
-                    <CashbookReopenAction cashbookId={acc.id} locked={isLocked} onClick={() => onReopen(acc)} compact />
+                    <CashbookReopenAction cashbookId={acc.id} locked={isLocked && !acc.stopped_at} onClick={() => onReopen(acc)} compact />
                     {canManage && !isLocked && (
                       <Button
                         variant="ghost"
