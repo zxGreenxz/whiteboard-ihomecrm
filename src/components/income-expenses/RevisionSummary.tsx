@@ -1,9 +1,9 @@
 import {QueryRegion} from '@/components/errors/QueryRegion';
-// Lịch sử sửa phiếu Chờ duyệt / đổi hình thức thu (đợt 1 sửa phiếu, 25/09/2026).
+// Lịch sử sửa phiếu chưa vào sổ / đổi hình thức thu (đợt 1 sửa phiếu, 25/09/2026).
 //
 // Ba mảnh dùng chung cho mọi mặt Thu chi:
 //   RevisionCountBadges — dấu "Đã sửa N lần" trên bảng/danh sách
-//   RevisionComparison  — hộp Duyệt: "trước khi sửa → hiện tại" + từng lần sửa (ai, lúc nào, lý do)
+//   RevisionComparison  — hộp Chi: "trước khi sửa → hiện tại" + từng lần sửa (ai, lúc nào, lý do)
 //   RevisionHistory     — màn chi tiết: từng lần sửa kèm các trường đổi
 // Dữ liệu: income_expense_revisions (RLS cùng tầm nhìn phiếu). Lần sửa cũ trước ngày
 // áp dụng không có ở đây — vẫn xem ở "Lịch sử phiếu".
@@ -131,7 +131,7 @@ function RevisionEntry({ revision }: { revision: IncomeExpenseRevision }) {
   );
 }
 
-/** Hộp Duyệt: người duyệt thấy phiếu đã bị đổi gì so với lúc lập, ai sửa, vì sao. */
+/** Hộp Chi: người chi thấy phiếu đã bị đổi gì so với lúc lập, ai sửa, vì sao. */
 export function RevisionComparison({ voucherId }: { voucherId: string }) {
   const query=useIncomeExpenseRevisions(voucherId);
   const { data: revisions = [], isLoading }=query;
