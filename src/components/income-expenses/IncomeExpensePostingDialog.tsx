@@ -24,6 +24,7 @@ import { DateSegmentInput } from '@/components/ui/date-segment-input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { StorageImage } from '@/components/ui/storage-image';
 import { CommissionPayRouteField } from '@/components/income-expenses/CommissionPayRouteField';
+import { RevisionComparison } from '@/components/income-expenses/RevisionSummary';
 import { VoucherWarnings } from '@/components/income-expenses/VoucherWarnings';
 import { useCommissionPayCandidate, usePayrollCommissions } from '@/hooks/income-expenses/commissionPayRoute';
 import { useDeferredPostingEvidence } from '@/hooks/income-expenses/deferredPostingEvidence';
@@ -580,6 +581,9 @@ function HopChi({ vouchers, onClose, onDone }: HopChiProps) {
           </div>
 
           <VoucherWarnings canhBao={dong.flatMap(({ phieu, nut }) => (nut?.warnings ?? []).map(item => (nhieu ? { ...item, text: `${phieu.code || phieu.name}: ${item.text}` } : item)))} />
+
+          {/* Phiếu từng bị sửa sau khi lập: người chi thấy số tiền, hạng mục đổi từ đâu sang đâu và ai sửa. */}
+          {mot && <RevisionComparison voucherId={mot.id} />}
 
           {hoi.isPending && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Đang kiểm tra phiếu…</p>}
           {hoi.isError && !hoi.data && <DocHong thuLai={() => void hoi.refetch()}>Chưa kiểm được phiếu có chi được không.</DocHong>}

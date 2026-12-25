@@ -19,6 +19,7 @@ import { isCommissionReasonValid } from "@/lib/commissionAudit";
 import { isCommissionVoucher } from "@/lib/commissionIntervention";
 import { deferDialog } from "@/lib/deferDialog";
 import { FinancialAlreadyRecordedError } from "@/lib/financialWorkflow";
+import { duLyDo } from "@/lib/thuChi/hopDong";
 import { voucherFailureMessage } from "@/lib/voucherFeedback";
 
 const IncomeExpenseForm = deferDialog(() => import("@/components/income-expenses/IncomeExpenseForm"));
@@ -106,7 +107,7 @@ function CancelBatchDialog({ batchId, onClose, onDone, onChanged }: { batchId: s
 
   const confirm = async () => {
     if (cancelBatch.isPending) return;
-    if (!isCommissionReasonValid(lyDo)) { setLoi("Nhập lý do huỷ cả đợt từ 8 đến 2.000 ký tự."); return; }
+    if (!duLyDo(lyDo) || lyDo.trim().length > 1000) { setLoi("Nhập lý do huỷ cả đợt từ 8 đến 1.000 ký tự."); return; }
     setLoi(null);
     try {
       const result = await cancelBatch.mutateAsync({ batchId, reason: lyDo });

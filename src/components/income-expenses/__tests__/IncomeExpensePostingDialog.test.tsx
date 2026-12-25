@@ -33,6 +33,7 @@ const H = vi.hoisted(() => ({
   taiLaiSo: vi.fn(),
   hoaHong: { staff: null as { staffId: string; displayName: string; alias: string | null } | null, cashbookBlocked: null as string | null, blockReason: null as string | null, failed: false, retry: vi.fn() },
   tenNhanVien: new Map<string, string>(),
+  lanSua: [] as unknown[],
 }));
 
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { rpc: (...a: unknown[]) => H.goiMayChu(...a) } }));
@@ -68,6 +69,7 @@ vi.mock('@/hooks/income-expenses/commissionPayRoute', () => ({
   useCommissionPayCandidate: () => H.hoaHong,
   usePayrollCommissions: () => ({ staffNames: H.tenNhanVien, blockReason: null, failed: false, retry: vi.fn() }),
 }));
+vi.mock('@/hooks/income-expenses/revisions', () => ({ useIncomeExpenseRevisions: () => ({ data: H.lanSua, isLoading: false, isError: false }) }));
 
 import IncomeExpensePostingDialog from '../IncomeExpensePostingDialog';
 import { commitPostingAttachmentChanges, useAttachPostingEvidence } from '@/hooks/income-expenses/financeV2Mutations';
@@ -128,6 +130,7 @@ beforeEach(() => {
   H.taiLen.mockReset().mockImplementation(async (bucket: string, path: string) => `https://kho.test/storage/v1/object/public/${bucket}/${path}`);
   H.taoAnhXacNhan.mockReset().mockImplementation(async () => new File(['x'], 'xac-nhan.png', { type: 'image/png' }));
   H.dangGui = false;
+  H.lanSua = [];
   H.nut = { [PHIEU]: nut(PHIEU) };
   H.hoiHong = false;
   H.so = [{ id: SO, name: 'Tiền mặt Hiệp' }];
@@ -203,6 +206,23 @@ describe('chi một phiếu', () => {
     H.nut = { [PHIEU]: nut(PHIEU, { hasImage: true }, ['Vượt mức 1.000.000 đ của hạng mục Sửa chữa.']) };
     render(<Khung />);
     expect(screen.getByRole('note').textContent).toContain('Vượt mức 1.000.000 đ của hạng mục Sửa chữa.');
+    fireEvent.click(nutBam('Chi'));
+    await waitFor(() => expect(H.chi).toHaveBeenCalledTimes(1));
+  });
+
+  it('phiếu từng bị sửa sau khi lập: người chi thấy số tiền đổi từ đâu sang đâu, ai sửa, vì sao; vẫn chi được', async () => {
+    const truoc = { name: 'Sửa máy bơm', total_amount: 1_200_000 };
+    H.lanSua = [{
+      id: 'r1', income_expense_id: PHIEU, revision_no: 1, kind: 'EDIT_PENDING', actor_id: USER, actor_name: 'Trần Bình', reason: 'Thợ báo giá lại',
+      changed_fields: ['total_amount'], before_snapshot: truoc, after_snapshot: { ...truoc, total_amount: 1_500_000 }, created_at: '2026-12-24T03:00:00Z',
+    }];
+    H.nut = { [PHIEU]: nut(PHIEU, { hasImage: true }) };
+    render(<Khung />);
+    expect(screen.getByText('Phiếu đã được sửa 1 lần trước khi vào sổ')).toBeTruthy();
+    expect(screen.getByText('Lý do: Thợ báo giá lại')).toBeTruthy();
+    const hop = screen.getByRole('dialog').textContent ?? '';
+    expect(hop).toContain('Trần Bình');
+    expect(hop).toMatch(/1[.,]200[.,]000/);
     fireEvent.click(nutBam('Chi'));
     await waitFor(() => expect(H.chi).toHaveBeenCalledTimes(1));
   });

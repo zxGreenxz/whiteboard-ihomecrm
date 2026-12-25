@@ -104,7 +104,7 @@ export function VoucherReasonDialog({ viec, voucher, onClose, onDone }: VoucherR
                 id="voucher-reason"
                 name="lyDo"
                 rows={2}
-                maxLength={2000}
+                maxLength={1000}
                 className="text-base sm:text-sm"
                 value={lyDo}
                 disabled={dangGui}
