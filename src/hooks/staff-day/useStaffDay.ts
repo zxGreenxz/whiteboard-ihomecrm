@@ -30,7 +30,7 @@ const HISTORY = { staleTime: 60_000 } as const;
 
 // Danh sách và tuyến phụ thuộc cả người đang xem. Giữ tiền tố để mọi thao tác
 // giao việc, nghỉ phép và điểm danh vẫn làm mới được các truy vấn đang mở.
-function useTeamScope() {
+export function useTeamScope() {
   const { selectedOrganizationId: org } = useOrganization();
   const { data: actor } = useAuth();
   const viewer = useStaffViewer();
@@ -75,9 +75,10 @@ export function useStaffDayRoute(userId: string | undefined, enabled = true) {
 }
 
 export function useStaffJourney(userId: string | undefined, date: string | undefined, isToday: boolean) {
+  const { org, actorId, role } = useTeamScope();
   return useQuery({
-    queryKey: ["staff-day", "journey", userId, date],
-    enabled: !!userId && !!date,
+    queryKey: ["staff-day", "journey", userId, date, org, actorId, role],
+    enabled: !!userId && !!date && !!actorId && !!role,
     queryFn: () => read(db.rpc("staff_day_journey_v1", { p_user: userId, p_date: date }), journeySchema),
     ...(isToday ? LIVE : HISTORY),
   });

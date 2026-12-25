@@ -8,6 +8,7 @@ import { Card, CardTitle, StaffHeader, StaffShell } from "@/components/staff-day
 import { JourneyMap } from "@/components/staff-day/JourneyMap";
 import { JourneyTimeline } from "@/components/staff-day/JourneyTimeline";
 import { useStaffJourney } from "@/hooks/staff-day/useStaffDay";
+import { useJourneyJobPhotos } from "@/hooks/staff-day/useJourneyJobPhotos";
 import {
   addDays, dayTitle, gpsCountsText, gpsMockText, journeyStops, journeyTotals, outOfRangePoints, timelineRows, vnDateOf, vnTime,
 } from "@/lib/staffDay";
@@ -30,6 +31,7 @@ export default function StaffJourneyPage() {
   const stops = useMemo(() => journeyStops(events), [events]);
   const outOfRange = useMemo(() => outOfRangePoints(events), [events]);
   const rows = useMemo(() => timelineRows(events, slots, day), [events, slots, day]);
+  const jobPhotos = useJourneyJobPhotos(rows);
   const totals = useMemo(() => journeyTotals(events), [events]);
   const name = data?.user.name ?? "Quản lý";
   const go = (delta: number) => {
@@ -78,7 +80,13 @@ export default function StaffJourneyPage() {
             >
               Theo giờ
             </CardTitle>
-            <JourneyTimeline rows={rows} />
+            {jobPhotos.isError && (
+              <p role="alert" className="py-1 text-xs text-red-700">
+                Chưa tải được ảnh công việc.{" "}
+                <button type="button" className="font-semibold underline" onClick={() => void jobPhotos.refetch()}>Thử lại</button>
+              </p>
+            )}
+            <JourneyTimeline rows={rows} jobPhotos={jobPhotos.data} loadingPhotos={jobPhotos.isLoading} />
           </Card>
 
           {data ? (

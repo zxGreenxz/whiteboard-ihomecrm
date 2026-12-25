@@ -375,6 +375,7 @@ export interface TimelineRow {
   strong: boolean;
   badge: { text: string; tone: "success" | "warning" } | null;
   photos: SessionPhoto[] | null;
+  photoJobId?: string;
 }
 
 const METHOD_LABEL: Record<string, string> = { TM: "tiền mặt", TK: "chuyển khoản", TT: "thẻ/ví", CT: "cấn trừ" };
@@ -455,6 +456,7 @@ export function eventRow(event: StaffEvent, dayKey: string): TimelineRow {
     case "job_done":
       return {
         ...base, key: `job-${event.job_id}`, tone: "job",
+        photoJobId: event.photo_count > 0 ? event.job_id : undefined,
         title: `Hoàn thành việc «${event.title}»${event.building_name ? ` · ${event.building_name}` : ""}`,
         sub: `${event.photo_count} ảnh · ${gpsPhrase(event.geofence_status, event.distance_m)}`,
         badge: event.counted ? { text: "Ngày công được tính từ việc này", tone: "success" } : null,
