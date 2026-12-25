@@ -67,7 +67,7 @@ AS $function$
   SELECT ie.id FROM public.income_expenses ie
    WHERE ie.organization_id IN (SELECT c.id FROM cong_ty c)
      AND (ie.handover_transfer_id IS NOT NULL OR ie.reversal_of_income_expense_id IS NOT NULL
-          OR ie.system_source IN ('handover.transfer', 'cashbook.closing.diff'))
+          OR ie.system_source IN ('handover.transfer', 'cashbook.transfer', 'cashbook.closing.diff'))
   UNION
   SELECT dao.reversal_of_income_expense_id FROM public.income_expenses dao
    WHERE dao.reversal_of_income_expense_id IS NOT NULL AND dao.posting_status = 'POSTED'

@@ -230,8 +230,8 @@ export default function ManagerSalaryPage() {
   // Còn số cũ mà lượt tải lại hỏng: báo cũ, và khoá nút trả lương tới khi tải lại được (số còn nhận có thể đã khác).
   const nguonHong = sources.filter(query => query.isError);
   const baoSoCu = nguonHong.length > 0 ? <QueryRegion label="bảng lương" queries={nguonHong} skeleton="none">{null}</QueryRegion> : null;
-  // Danh sách sổ quỹ cũng vậy: còn bản cũ thì giữ ô trả lương đang nhập, chỉ báo và khoá nút Chi.
-  const chanSoQuy = accountQueries.some(query => phaiGoTrang(query) || query.data === undefined);
+  // Danh sách sổ quỹ cũng vậy: còn bản cũ thì giữ ô trả lương đang nhập, chỉ báo và khoá nút Chi. Không có quyền trả lương thì không cần sổ nào.
+  const chanSoQuy = canPay && accountQueries.some(query => phaiGoTrang(query) || query.data === undefined);
   const soQuyHong = accountQueries.filter(query => query.isError);
   const baoSoQuy = soQuyHong.length > 0 ? <QueryRegion label="sổ quỹ chi lương" queries={soQuyHong} skeleton="none">{null}</QueryRegion> : null;
   const chuaChacSo = salaryQuery.isFetching || nguonHong.length > 0 || soQuyHong.length > 0;
