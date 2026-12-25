@@ -74,6 +74,8 @@ export interface ThuChiChiInput extends LanChi {
 }
 export interface ThuChiChiNhieuInput extends LanChi {
   voucherIds: readonly string[];
+  /** Tổng tiền người bấm nhìn thấy. Máy chủ thấy khác (có phiếu vừa bị sửa) thì không chi phiếu nào. */
+  expectedTotal?: number;
 }
 export interface ThuChiHoanTacInput {
   voucherId: string;

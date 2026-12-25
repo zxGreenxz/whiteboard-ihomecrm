@@ -634,8 +634,8 @@ export const LANDLORD_CONFIRM_NOTE_MAX = 500;
 export const CLOSE_BLOCKER_LABEL: Record<CloseBlocker, string> = {
   MONTH_NOT_ENDED: 'Tháng chưa kết thúc — chỉ chốt được tháng đã qua',
   PENDING_VOUCHERS: 'Còn phiếu chờ thu / chưa chi trong tháng — thu, chi hoặc huỷ trước khi chốt',
-  REVERSED_POSTINGS: 'Có phiếu đã duyệt nhưng bút toán sổ quỹ đã bị đảo (tiền không ở sổ nào) — xử lý phiếu trước khi chốt',
-  UNPOSTED_POSTINGS: 'Có phiếu đã duyệt nhưng chưa ghi sổ quỹ (tiền chưa thực vào/ra) — ghi sổ hoặc huỷ trước khi chốt',
+  REVERSED_POSTINGS: 'Có phiếu đã hoàn tác mà chưa chi lại — chi hoặc huỷ trước khi chốt',
+  UNPOSTED_POSTINGS: 'Có phiếu chưa vào sổ quỹ — thu, chi hoặc huỷ trước khi chốt',
   FOREIGN_LANDLORD_ACCOUNT: 'Có phiếu dùng sổ chủ nhà của toà vận hành khác — chuyển phiếu về đúng sổ, hoặc thêm sổ đó vào sổ chủ nhà của toà này',
   LANDLORD_ACCOUNT_ELSEWHERE: 'Có phiếu của toà khác ghi vào sổ chủ nhà của toà này — chuyển phiếu về đúng sổ trước khi chốt',
   PRE_START_PENDING: 'Còn phiếu chờ thu / chưa chi ghi ngày trước tháng áp dụng — thu, chi hoặc huỷ trước khi chốt tháng đầu tiên',

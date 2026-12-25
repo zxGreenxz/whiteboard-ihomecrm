@@ -100,7 +100,8 @@ Các bảng dưới dùng đúng key `module.action`. Route là đường dẫn 
 ::: danger Chi, hoàn tác và huỷ cần những gì
 - **Chi**: đang giữ sổ quỹ (vai trò có `cashbooks.post` trên đúng sổ).
 - **Hoàn tác**: đang giữ sổ đã chi, và là người đã bấm Chi hoặc có `income_expenses.reverse`. Chủ công ty làm được với mọi sổ.
-- **Huỷ**: người lập phiếu hoặc người có `income_expenses.cancel` ở toà đó; phiếu đã chi thì còn phải đang giữ sổ đó. Chủ công ty làm được với mọi sổ.
+- **Huỷ phiếu chi**: người lập phiếu hoặc người có `income_expenses.cancel` ở toà đó; phiếu đã chi thì còn phải đang giữ sổ đó. Chủ công ty làm được với mọi sổ, trừ phiếu chia lợi nhuận đã chi: phải đang giữ đúng sổ đã chi.
+- **Huỷ phiếu thu**: chỉ người đã thu khoản đó hoặc chủ công ty.
 
 Hệ thống giữ lịch sử của mọi lần chi, hoàn tác và huỷ, không xoá phiếu.
 :::

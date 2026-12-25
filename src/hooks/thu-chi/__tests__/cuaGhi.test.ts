@@ -148,11 +148,11 @@ describe('useThuChiChi', () => {
 });
 
 describe('useThuChiChiNhieu', () => {
-  const vars: ThuChiChiNhieuVars = { voucherIds: ['v2', 'v1', 'v2'], cashbookId: 'a1', postedOn: '2026-12-25', evidenceIds: ['e1'] };
+  const vars: ThuChiChiNhieuVars = { voucherIds: ['v2', 'v1', 'v2'], cashbookId: 'a1', postedOn: '2026-12-25', evidenceIds: ['e1'], expectedTotal: 300_000 };
   const chi = () => bam(() => useThuChiChiNhieu());
   it('bỏ phiếu chọn trùng, gửi một lệnh, báo đúng số phiếu', async () => {
     await expect(chi()(vars)).resolves.toMatchObject({ count: 2, total: 300_000 });
-    expect(gui('thu_chi_chi_nhieu_v1')).toEqual([{ voucherIds: ['v1', 'v2'], cashbookId: 'a1', postedOn: '2026-12-25', evidenceIds: ['e1'], idempotencyKey: expect.any(String) }]);
+    expect(gui('thu_chi_chi_nhieu_v1')).toEqual([{ voucherIds: ['v1', 'v2'], cashbookId: 'a1', postedOn: '2026-12-25', evidenceIds: ['e1'], expectedTotal: 300_000, idempotencyKey: expect.any(String) }]);
     expect(io.toast.success).toHaveBeenCalledExactlyOnceWith('Đã chi 2 phiếu. Sổ quỹ đã trừ tiền.');
     expect(pendingKeys()).toEqual([]);
   });

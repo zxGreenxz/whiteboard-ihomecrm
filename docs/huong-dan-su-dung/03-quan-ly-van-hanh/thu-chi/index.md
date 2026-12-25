@@ -127,11 +127,12 @@ Dùng khi bạn trả nhiều khoản trong một lần chuyển, chung một �
 - Mỗi lần tối đa **60 phiếu**, chung một sổ, một ngày, một bộ ảnh.
 - Tất cả cùng thành công hoặc không phiếu nào được chi. Không có chuyện chi dở một nửa.
 - Phiếu hoa hồng của nhân viên hưởng lương bị gạch khỏi lượt này. Mở riêng phiếu đó để chọn cách trả.
-- Trong **Phiếu tổng**, mở đợt rồi bấm **Chi … phiếu** để chi các phiếu còn lại của đợt.
+- Trong **Phiếu tổng**, mở đợt rồi bấm **Chi … phiếu** để chi các phiếu còn lại của đợt. Đợt trên 60 phiếu thì chi từng lượt 60 phiếu.
+- Có phiếu vừa bị sửa số tiền trong lúc bạn đang mở hộp thì máy không chi phiếu nào và báo tổng tiền mới. Tải lại rồi bấm lại.
 
 ## Khi khoản chi bị nhắc
 
-Tiền vẫn ra khỏi sổ đủ số, phiếu vẫn là **Đã chi**. Máy chỉ gắn dấu tam giác vàng lên phiếu và báo cho chủ công ty. Hai trường hợp hay gặp:
+Tiền vẫn ra khỏi sổ đủ số, phiếu vẫn là **Đã chi**. Máy chỉ gắn dấu tam giác vàng lên phiếu và báo cho chủ công ty cùng người có quyền duyệt ở toà đó. Hai trường hợp hay gặp:
 
 - Khoản chi từ **mức cảnh báo** của công ty trở lên, hoặc vượt số đã cam kết của tháng. Chủ công ty đặt mức ở [Cài đặt chung](/05-cai-dat/cai-dat-chung/).
 - **Hoa hồng** do người giữ sổ chi, không phải chủ công ty.
@@ -178,7 +179,9 @@ Bấm **Huỷ**, đọc phần **Huỷ phiếu này thì:** để biết những
 | Bàn giao tiền | Chỉ gửi yêu cầu. Người kia xác nhận thì mới huỷ (nút ghi **Gửi yêu cầu huỷ**). |
 | Phiếu lặp lại | Kỳ đó không tự lập lại. Huỷ phiếu gốc thì dừng luôn lịch lặp. |
 
-- Người lập phiếu, người có quyền huỷ ở toà đó và chủ công ty huỷ được. Phiếu đã chi thì còn phải đang giữ sổ đó, hoặc là chủ công ty.
+- **Phiếu chi**: người lập phiếu, người có quyền huỷ ở toà đó và chủ công ty huỷ được. Phiếu đã chi thì còn phải đang giữ sổ đó, hoặc là chủ công ty.
+- **Phiếu thu**: chỉ người đã thu khoản đó hoặc chủ công ty huỷ được.
+- **Phiếu chia lợi nhuận** đã chi: người huỷ phải đang giữ đúng sổ đã chi, kể cả chủ công ty.
 - Tiền **hoàn cọc giữ chỗ** không huỷ riêng: dùng **Hoàn tác**, rồi chi lại ở phiếu cọc giữ chỗ của khách.
 - Công ty bật **Chuẩn kế toán** ở Cài đặt chung thì phiếu đã chi phải **Hoàn tác** trước rồi mới **Huỷ**.
 - Trong **Phiếu tổng**, nút **Huỷ cả đợt** huỷ mọi phiếu của đợt, chung một lý do.

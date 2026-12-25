@@ -74,7 +74,7 @@ export function incomeApprovalToolText(f:IncomeApprovalFixture):string {
   }
   const rows=f.payload.hop_cho!;
   const lines=rows.map(r=>`- [${TYPE[r.loai]}] ${identifier(r)} — ${r.ten_phieu ?? '?'} — ${money(r.so_tien)}${r.gui_luc ? ` — gửi ${r.gui_luc.slice(0,10)}`:''} — lập bởi ${r.nguoi_lap}`);
-  return `${rows.length} phiếu đang chờ bạn chi hoặc thu (tối đa 20 dòng):\n${lines.join('\n')}\n[link: /income-expense]`;
+  return `${rows.length} phiếu đang chờ bạn xử lý (tối đa 20 dòng):\n${lines.join('\n')}\n[link: /income-expense]`;
 }
 /** Independent reconstruction of the supplementary product result, including empty and truncation behavior. */
 export function dailyCashbookToolText(f:IncomeApprovalFixture):string {

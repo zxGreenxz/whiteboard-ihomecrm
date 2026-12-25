@@ -275,7 +275,7 @@ Chữ trên màn do `suyTrangThai` / `chuTrangThai` ([hopDong.ts](src/lib/thuChi
 
 Không hoàn tác được: phiếu thu; tiền hoàn khách theo hoá đơn; phiếu chia lợi nhuận (ba loại này thì Huỷ rồi lập lại); phiếu đang ở phiên bàn giao; phiếu đã tính vào quỹ chung; dòng cấn trừ của hồ sơ trả phòng; sổ đã chốt qua ngày chi; tháng lợi nhuận đã chốt trước 12/2026.
 
-**Huỷ** làm được cho người lập, người có `income_expenses.cancel` ở toà, hoặc chủ; phiếu đã chi thì còn phải đang giữ sổ đó hoặc là chủ (`app_private.thu_chi_xet_huy_v1`). Hồ sơ gốc đổi theo trong cùng giao dịch, hộp Huỷ liệt kê trước các thay đổi:
+**Huỷ** phiếu chi làm được cho người lập, người có `income_expenses.cancel` ở toà, hoặc chủ; phiếu đã chi thì còn phải đang giữ sổ đó hoặc là chủ (`app_private.thu_chi_xet_huy_v1`). Hai loại có luật riêng: phiếu **thu** chỉ người đã thu khoản đó hoặc chủ huỷ được; phiếu **chia lợi nhuận** đã chi cần quyền chi lợi nhuận và đang giữ đúng sổ đã chi, kể cả chủ. Hồ sơ gốc đổi theo trong cùng giao dịch, hộp Huỷ liệt kê trước các thay đổi:
 
 | Phiếu | Khi huỷ |
 |---|---|

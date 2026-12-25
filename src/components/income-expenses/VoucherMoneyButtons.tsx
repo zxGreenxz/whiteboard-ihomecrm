@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { VoucherWarnings } from '@/components/income-expenses/VoucherWarnings';
 import type { IncomeExpenseBatchSummary, IncomeExpenseWithRelations } from '@/hooks/income-expenses/types';
 import type { VoucherActions } from '@/hooks/income-expenses/useVoucherActions';
-import { suyTrangThai, type ThuChiNut } from '@/lib/thuChi/hopDong';
+import { CHI_NHIEU_TOI_DA, suyTrangThai, type ThuChiNut } from '@/lib/thuChi/hopDong';
 import { cacNutTien, cauChuaBamDuoc } from '@/lib/thuChi/nutPhieu';
 import { cn } from '@/lib/utils';
 
@@ -70,11 +70,13 @@ export function VoucherBatchPayButton({ batch, actions, look, nut, onPressed }: 
   nut?: Record<string, ThuChiNut>;
   onPressed?: () => void;
 }) {
-  const con = batch.vouchers.filter(phieu => suyTrangThai(phieu) === 'CHUA_CHI');
-  if (!con.length) return null;
+  const chuaChi = batch.vouchers.filter(phieu => suyTrangThai(phieu) === 'CHUA_CHI');
+  if (!chuaChi.length) return null;
+  // Phiếu tổng lớn thì chi từng lượt: bấm xong lượt này, nút còn lại phần sau.
+  const con = chuaChi.slice(0, CHI_NHIEU_TOI_DA);
   const mo = !!nut && !con.some(phieu => nut[phieu.id]?.pay.allowed);
   const lyDo = mo ? con.map(phieu => nut[phieu.id]?.pay.reason).find(Boolean) : null;
-  const nhan = `Chi ${con.length} phiếu`;
+  const nhan = chuaChi.length > con.length ? `Chi ${con.length} trong ${chuaChi.length} phiếu` : `Chi ${con.length} phiếu`;
   const cau = lyDo ? `${nhan}: ${lyDo}` : nhan;
   const bam = () => { actions.pay(con); onPressed?.(); };
   if (look === 'sheet') {

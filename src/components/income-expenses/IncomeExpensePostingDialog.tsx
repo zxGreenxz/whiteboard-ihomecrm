@@ -536,7 +536,7 @@ function HopChi({ vouchers, onClose, onDone }: HopChiProps) {
           const lanChi = { organizationId, cashbookId, postedOn, evidenceIds: [], attachmentUrls };
           return mot
             ? chiMot.mutateAsync({ ...lanChi, voucherId: mot.id, expectedApprovalVersion: mot.approval_version, expectedPostingVersion: mot.posting_version })
-            : chiNhieu.mutateAsync({ ...lanChi, voucherIds: lam.map(item => item.phieu.id) });
+            : chiNhieu.mutateAsync({ ...lanChi, voucherIds: lam.map(item => item.phieu.id), expectedTotal: tong });
         });
       }
       onDone();
