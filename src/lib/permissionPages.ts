@@ -259,7 +259,7 @@ export const PAGE_GROUPS: PageGroup[] = [
             desc: "Bàn giao sổ quỹ giữa hai người. Việc bàn giao vẫn cần CẢ HAI bên xác nhận — quyền này chỉ mở được nút khởi tạo.",
           }),
           f("cashbooks", "post", "Ghi sổ (hạch toán vào sổ quỹ)", "elevated", {
-            desc: "Đẩy phiếu đã duyệt vào số dư sổ quỹ. Chỉ người đang GIỮ sổ mới ghi được, kể cả khi có quyền này.",
+            desc: "Bấm Chi, Thu để tiền ra vào số dư sổ quỹ. Chỉ người đang GIỮ sổ mới ghi được, kể cả khi có quyền này.",
           }),
           f("cashbooks", "close", "Đề nghị chốt & bàn giao quỹ", "elevated", {
             desc: "Đếm tiền mặt rồi gửi đề nghị chốt sổ tới người nhận. Chỉ người đang GIỮ sổ mới đề nghị được. Đề nghị chưa khoá gì cả — phải bên kia xác nhận.",
@@ -332,7 +332,7 @@ export const PAGE_GROUPS: PageGroup[] = [
             desc: "Sinh phiếu ngược để huỷ tác động của phiếu đã hạch toán. Không xoá phiếu gốc — dấu vết được giữ nguyên.",
           }),
           f("income_expenses", "self_approve_within_limit", "Tự duyệt phiếu chi dưới ngưỡng", "elevated", {
-            desc: "Người lập được tự duyệt phiếu chi khi số tiền dưới ngưỡng cấu hình. Trên ngưỡng vẫn phải người có quyền Duyệt.",
+            desc: "Không còn tác dụng với phiếu chi: từ 25/12/2026 phiếu chi không có bước duyệt, người giữ sổ bấm Chi.",
           }),
           f("income_expenses", "restricted_view", "Xem & sửa phiếu hạng mục HẠN CHẾ", "elevated", {
             desc: "Thấy & sửa các phiếu thuộc hạng mục 'hạn chế' trong bảng + cộng vào tổng. Người khác bị ẩn hoàn toàn (kể cả truy vấn trực tiếp).",

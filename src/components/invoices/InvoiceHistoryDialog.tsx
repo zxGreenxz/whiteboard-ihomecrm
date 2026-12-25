@@ -87,8 +87,8 @@ const STATUS_LABEL: Record<string, string> = {
 };
 
 const APPROVAL_STATUS_LABEL: Record<string, string> = {
-  PENDING: 'Chờ duyệt',
-  APPROVED: 'Đã duyệt',
+  UNAPPROVED: 'Chưa ghi nhận',
+  APPROVED: 'Đã ghi nhận',
   CANCELLED: 'Đã huỷ',
 };
 
@@ -413,9 +413,9 @@ const deriveEvent = (e: InvoiceAuditEntry): DerivedEvent => {
         return { title: `Huỷ ${kind}`, tone: 'cancel', score: 75, summary, snapshotFields: [] };
       }
       if (to === 'APPROVED') {
-        return { title: `Duyệt ${kind}`, tone: 'approve', score: 75, summary, snapshotFields: [] };
+        return { title: `Ghi nhận ${kind}`, tone: 'approve', score: 75, summary, snapshotFields: [] };
       }
-      return { title: `Huỷ duyệt ${kind}`, tone: 'cancel', score: 75, summary, snapshotFields: [] };
+      return { title: `Hoàn tác ${kind}`, tone: 'cancel', score: 75, summary, snapshotFields: [] };
     }
     if (has(e, 'account_id')) {
       return { title: 'Chuyển sổ quỹ', tone: 'update', score: 65, summary, snapshotFields: [] };

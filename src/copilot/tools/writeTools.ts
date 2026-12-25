@@ -328,7 +328,7 @@ const KHAI_BAO_TOOL_GHI: readonly KhaiBaoToolGhi[] = [
     description:
       'Lập ĐỀ XUẤT sửa GHI CHÚ của một phiếu thu/chi đã có. Tool này KHÔNG sửa gì: nó dựng bản xem ' +
       'trước (ghi chú cũ so với ghi chú mới) và hiện thẻ xác nhận cho người dùng bấm. Ghi chú mới ' +
-      'THAY THẾ toàn bộ ghi chú cũ. Không đụng số tiền, hạng mục, trạng thái duyệt hay ảnh chứng từ.',
+      'THAY THẾ toàn bộ ghi chú cũ. Không đụng số tiền, hạng mục, trạng thái phiếu hay ảnh chứng từ.',
     chatOnly: true,
     requiredPermission: { module: 'income_expenses', action: 'edit' },
     actionId: 'income_expense.annotate',
@@ -371,7 +371,7 @@ const KHAI_BAO_TOOL_GHI: readonly KhaiBaoToolGhi[] = [
     description:
       'Lập ĐỀ XUẤT phiếu cọc giữ chỗ cho một phòng. Tool này KHÔNG tạo gì: nó dựng bản xem trước ' +
       '(phòng, số tiền, hạn giữ chỗ) và hiện thẻ xác nhận cho người dùng bấm. Phiếu tạo ra sau đó ' +
-      'là bản CHỜ DUYỆT, chưa vào sổ quỹ, và tự hết hiệu lực sau 24 giờ.',
+      'ở trạng thái Chờ thu, chưa vào sổ quỹ, và tự hết hiệu lực sau 24 giờ.',
     chatOnly: true,
     requiredPermission: { module: 'deposits', action: 'create' },
     actionId: 'reservation_deposit.create',
@@ -443,7 +443,7 @@ const GIAI_THICH_LOI_HANH_DONG: Record<string, string> = {
   // và thấy nó không đúng hình dạng đã hứa, nên cuộn cả giao dịch. Không có gì
   // được ghi, nhưng cũng không phải lỗi của người dùng — đừng bảo họ sửa dữ liệu.
   copilot_draft_invariant_violation:
-    'Bản ghi tạo ra không ở trạng thái CHỜ DUYỆT như hệ thống yêu cầu nên đã bị huỷ. Không có gì được ghi. Báo người dùng liên hệ quản trị.',
+    'Bản ghi tạo ra không ở trạng thái chưa vào sổ như hệ thống yêu cầu nên đã bị huỷ. Không có gì được ghi. Báo người dùng liên hệ quản trị.',
   copilot_write_readback_mismatch:
     'Hệ thống đọc lại bản ghi vừa tạo và thấy không khớp nên đã huỷ. Không có gì được ghi. Báo người dùng liên hệ quản trị.',
   unauthenticated: 'Phiên đăng nhập đã hết hạn. Bảo người dùng đăng nhập lại.',

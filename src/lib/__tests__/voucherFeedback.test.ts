@@ -1,7 +1,7 @@
 import {FinancialWorkflowError} from '../financialWorkflowError';
 import { incomeExpenseFormSchema } from '../incomeExpenseValidation';
 import { describe, expect, it } from 'vitest';
-import { approvalDecisionFeedback, createdVoucherFeedback, voucherFailureMessage } from '../voucherFeedback';
+import { createdVoucherFeedback, voucherFailureMessage } from '../voucherFeedback';
 
 describe('Phản hồi dựa kết quả phiếu', () => {
   it('phiếu chi chưa vào sổ: nói chưa chi và thiếu gì, không nói đã chi hay chờ duyệt', () => {
@@ -21,12 +21,6 @@ describe('Phản hồi dựa kết quả phiếu', () => {
   it('chỉ kết luận ghi sổ khi máy chủ trả POSTED', () => {
     expect(createdVoucherFeedback({ id: 'v1', posting_status: 'POSTED' }).message).toBe('Đã tạo phiếu và ghi nhận thu/chi vào sổ quỹ.');
     expect(createdVoucherFeedback(null).kind).toBe('warning');
-  });
-  it('duyệt một bước vẫn chờ không báo duyệt hoàn tất', () => {
-    expect(approvalDecisionFeedback({ state: 'PENDING_APPROVAL' }, 'APPROVE').message).toBe('Đã ghi nhận bước duyệt của bạn. Yêu cầu vẫn đang chờ các bước duyệt còn lại.');
-    expect(approvalDecisionFeedback({ state: 'POSTED' }, 'APPROVE').message).toBe('Đã duyệt yêu cầu và ghi nhận thu/chi vào sổ quỹ.');
-    expect(approvalDecisionFeedback({ state: 'REJECTED' }, 'REJECT').message).toBe('Đã từ chối yêu cầu.');
-    expect(approvalDecisionFeedback({}, 'APPROVE').kind).toBe('warning');
   });
   it('timeout không khuyên thực hiện giao dịch thêm lần nữa; lỗi tiếng Việt cụ thể còn nguyên', () => {
     expect(voucherFailureMessage(new TypeError('Failed to fetch'), 'tạo phiếu')).toBe('Chưa xác nhận được kết quả tạo phiếu. Hãy tải lại danh sách và kiểm tra trạng thái phiếu trước khi thực hiện tiếp.');

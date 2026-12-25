@@ -436,7 +436,7 @@ describe('hàm thuần', () => {
     const text = moTaBuoc({
       stepNo: 2,
       actionId: 'income_expense.nop_ho_so',
-      labelVi: 'Nộp phiếu thu/chi vào hộp chờ duyệt',
+      labelVi: 'Nộp phiếu thu vào hộp chờ duyệt',
       risk: 'L5',
       executorKind: 'maker_submit_v1',
       status: 'PENDING',

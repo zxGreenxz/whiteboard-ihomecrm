@@ -251,7 +251,7 @@ export const SCHEMA_PHIEU_GIU_CHO = z.object({
  * mọi schema khác trong file này.
  */
 export const SCHEMA_IE_DUYET = z.object({
-  income_expense_id: z.string().uuid().describe('ID phiếu thu/chi cần duyệt'),
+  income_expense_id: z.string().uuid().describe('ID phiếu thu cần duyệt'),
 });
 
 export const SCHEMA_IE_VAO_SO = z.object({
@@ -582,7 +582,7 @@ export const SCHEMA_NOP_HO_SO = z.union([
     voucher_id: z
       .string()
       .uuid()
-      .describe('ID phiếu thu/chi nháp có sẵn (của chính bạn, chưa duyệt, chưa hạch toán)'),
+      .describe('ID phiếu thu có sẵn (của chính bạn, đang Chờ thu)'),
   }),
 ]);
 
@@ -722,7 +722,7 @@ export const ACTION_CATALOG = {
   'reservation_deposit.create': {
     actionId: 'reservation_deposit.create',
     version: 1,
-    labelVi: 'Tạo phiếu giữ chỗ chờ duyệt',
+    labelVi: 'Tạo phiếu giữ chỗ chờ thu',
     risk: 'L4',
     executorKind: 'nonce_abi_v1',
     consentRequired: 'click',
@@ -749,7 +749,7 @@ export const ACTION_CATALOG = {
   'income_expense.nop_ho_so': {
     actionId: 'income_expense.nop_ho_so',
     version: 1,
-    labelVi: 'Nộp phiếu thu/chi vào hộp chờ duyệt',
+    labelVi: 'Nộp phiếu thu vào hộp chờ duyệt',
     risk: 'L5',
     executorKind: 'maker_submit_v1',
     // `click`, không phải `step_up`: thứ người dùng đồng ý là NỘP hồ sơ cho một
@@ -784,7 +784,7 @@ export const ACTION_CATALOG = {
   'income_expense.duyet': {
     actionId: 'income_expense.duyet',
     version: 1,
-    labelVi: 'Duyệt phiếu thu/chi',
+    labelVi: 'Duyệt phiếu thu',
     risk: 'L5',
     executorKind: 'direct_l5_v1',
     consentRequired: 'step_up',
@@ -797,7 +797,7 @@ export const ACTION_CATALOG = {
   'income_expense.duyet_vao_so': {
     actionId: 'income_expense.duyet_vao_so',
     version: 1,
-    labelVi: 'Duyệt và vào sổ phiếu thu/chi',
+    labelVi: 'Duyệt và vào sổ phiếu thu',
     risk: 'L5',
     executorKind: 'direct_l5_v1',
     consentRequired: 'step_up',
@@ -810,7 +810,7 @@ export const ACTION_CATALOG = {
   'income_expense.vao_so': {
     actionId: 'income_expense.vao_so',
     version: 1,
-    labelVi: 'Vào sổ phiếu thu/chi đã duyệt',
+    labelVi: 'Vào sổ phiếu thu đã duyệt',
     risk: 'L5',
     executorKind: 'direct_l5_v1',
     consentRequired: 'step_up',
@@ -1106,7 +1106,7 @@ export const ACTION_CATALOG = {
   'salary.chi_luong': {
     actionId: 'salary.chi_luong',
     version: 1,
-    labelVi: 'Nộp hồ sơ chi lương chờ duyệt',
+    labelVi: 'Lập phiếu chi lương (Chưa chi)',
     risk: 'L5',
     executorKind: 'direct_l5_v1',
     consentRequired: 'step_up',

@@ -21,9 +21,10 @@ type Transaction = Snapshot["transactions"][number];
 type Request = Parameters<ReturnType<typeof useCompanyWalletMutation>["mutateAsync"]>[0];
 const kinds = [["bank", "Ngân hàng"], ["sp_card", "Thẻ SP"], ["credit_card", "Thẻ tín dụng"], ["cash", "Tiền mặt"]] as const;
 const kindLabel = (kind: string) => kinds.find(([value]) => value === kind)?.[1] ?? kind;
-const isPosted = (t: Transaction) => t.approval_status !== "CANCELLED" && t.posting_status === "POSTED" && !t.deleted_at;
-const isCancelled = (t: Transaction) => t.approval_status === "CANCELLED" || !!t.deleted_at;
-const statusLabel = (t: Transaction) => chuTrangThai(isCancelled(t) ? "DA_HUY" : suyTrangThai(t));
+const trangThai = (t: Transaction) => t.deleted_at ? "DA_HUY" : suyTrangThai(t);
+const isPosted = (t: Transaction) => ["DA_CHI", "DA_THU"].includes(trangThai(t));
+const isCancelled = (t: Transaction) => trangThai(t) === "DA_HUY";
+const statusLabel = (t: Transaction) => chuTrangThai(trangThai(t));
 
 export default function CompanyFinance({ view, month, onMonth, search = "", hidden = false, onManage, onEntry, onCreateCashbook }: {
   view: "overview" | "ledger" | "reports" | "settings";

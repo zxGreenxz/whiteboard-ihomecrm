@@ -67,7 +67,7 @@ export function PostLockList({ entries }: { entries: readonly PostLockVoucher[] 
           <div className="mt-0.5 text-muted-foreground">
             Ngày phiếu {fmtDay(v.voucher_date)} · {postLockReason(v)} · tháng chốt {v.month.slice(5, 7)}/{v.month.slice(0, 4)}{" "}
             lúc {fmtMoment(v.locked_at)}
-            {v.approved_at ? ` · duyệt ${fmtMoment(v.approved_at)}` : ""}
+            {v.approved_at ? ` · ghi nhận ${fmtMoment(v.approved_at)}` : ""}
           </div>
         </li>
       ))}
@@ -81,7 +81,7 @@ function Detail({ entries, title }: { entries: readonly PostLockVoucher[]; title
       <div className="px-4 pt-3 pb-2 border-b">
         <div className="text-sm font-semibold">{title}</div>
         <div className="text-xs text-muted-foreground mt-0.5">
-          Các khoản dưới đây tạo/duyệt SAU lúc chốt nên không nằm trong số đã chốt và không cộng vào
+          Các khoản dưới đây lập hoặc ghi nhận SAU lúc chốt nên không nằm trong số đã chốt và không cộng vào
           tổng, danh sách thu/chi của tháng. {POST_LOCK_HOW_TO_ADD}.
         </div>
       </div>

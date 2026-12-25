@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import {
   accountChangeNeedsReason,
   approvalEditPatch,
-  approvalErrorMessage,
   buildRevisionPatch,
   canReviseVoucher,
   diffRevisionSnapshots,
@@ -293,7 +292,6 @@ describe("dịch lỗi", () => {
     expect(isStaleVersionError({ code: "55000", message: "approve_income_expense_v2: approval_version mismatch (expected 1, found 2)" })).toBe(true);
     expect(isStaleVersionError({ code: "22023", message: "x" })).toBe(false);
     expect(revisionErrorMessage({ code: "40001" })).toBe("Phiếu vừa được người khác sửa — tải lại để xem thay đổi.");
-    expect(approvalErrorMessage({ code: "40001" })).toBe("Phiếu vừa được sửa — tải lại để xem thay đổi trước khi duyệt.");
   });
   it("giữ câu tiếng Việt của máy chủ, bỏ tiền tố máy đọc", () => {
     expect(revisionErrorMessage({ code: "P0001", message: "[PROFIT_LOCKED] Tháng 07/2026 của toà 15KV đã chốt" }))

@@ -55,7 +55,7 @@ Chọn số tiền mà bạn muốn được báo mỗi khi nhân viên chi. Đ�
 
 **Bước 6**: Mở thẻ **Thông báo**. Thẻ có hai khối:
 - **Cấu hình thông báo**: công tắc **Nhắc ngày lập hóa đơn** và **Nhắc hạn thanh toán** (tuỳ chọn theo tài khoản).
-- **Sự kiện phát thông báo**: van tổng cho **toàn tổ chức**. Mỗi sự kiện có công tắc riêng — **Phiếu chờ tôi duyệt**, **Phiếu của tôi được duyệt / bị từ chối**, **Phiếu chờ duyệt bị huỷ**, **Việc được giao cho tôi**, **Bàn giao tiền mặt chờ tôi xác nhận**, **Chốt sổ quỹ**, **Việc cần theo dõi khi trả phòng**. Sự kiện đang bật (trừ "Việc cần theo dõi khi trả phòng") có ô **Chỉ báo khi số tiền từ … đ** (để 0 = không lọc). Khối **Giờ yên tĩnh** đặt khoảng giờ (mặc định 21h–7h, giờ Việt Nam) mà thông báo vẫn ghi vào Bản tin nhưng không đẩy ra màn hình. Khối này **không tự lưu**: chỉnh xong bấm **Lưu cấu hình**, hoặc **Hoàn tác** để quay về trạng thái đã lưu.
+- **Sự kiện phát thông báo**: van tổng cho **toàn tổ chức**. Mỗi sự kiện có công tắc riêng — **Phiếu chưa chi và khoản chi cần xem lại**, **Phiếu của tôi được chi hoặc bị huỷ**, **Phiếu chờ thu bị huỷ**, **Việc được giao cho tôi**, **Bàn giao tiền mặt chờ tôi xác nhận**, **Chốt sổ quỹ**, **Việc cần theo dõi khi trả phòng**. Sự kiện đang bật (trừ "Việc cần theo dõi khi trả phòng") có ô **Chỉ báo khi số tiền từ … đ** (để 0 = không lọc). Khối **Giờ yên tĩnh** đặt khoảng giờ (mặc định 21h–7h, giờ Việt Nam) mà thông báo vẫn ghi vào Bản tin nhưng không đẩy ra màn hình. Khối này **không tự lưu**: chỉnh xong bấm **Lưu cấu hình**, hoặc **Hoàn tác** để quay về trạng thái đã lưu.
 
 ![Thẻ Thông báo: hai công tắc nhắc, khối Sự kiện phát thông báo với 7 sự kiện đang bật, Giờ yên tĩnh 21–7 giờ và nút Lưu cấu hình, Hoàn tác](./images/buoc-04-thong-bao.webp)
 
