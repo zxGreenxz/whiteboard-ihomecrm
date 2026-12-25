@@ -54,6 +54,7 @@ import {
   computeProfitReportChecks,
   endedUnsettledNoteText,
   fixedFeePrefillAmount,
+  pendingVoucherLabel,
   summarizeRoomNotes,
   type FixedFeeCell,
   type ProfitCheckBuilding,
@@ -219,7 +220,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
   const loading = !scopeReady || (accrualMode ? accrualLoading || postLock.isLoading : cashLoading);
   const skel = <span className="inline-block h-[15px] w-16 rounded bg-[#efece4] animate-pulse align-middle" aria-hidden />;
 
-  // §2.3: phần "chờ duyệt" trong tổng — đồng bộ công thức desktop.
+  // §2.3: phần đang chờ trong tổng — đồng bộ công thức desktop.
   const pendingInfo = useMemo(() => {
     if (accrualMode) {
       return {
@@ -565,7 +566,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
   };
 
   // Bộ dò dùng chung (đồng bộ desktop): chi cố định thiếu/thiếu số/có thể trùng ở MỌI toà trong phạm
-  // vi + phiếu chờ duyệt quá 30 ngày; chỉ chế độ phân bổ theo kỳ; toà vận hành cho chủ nhà bỏ tiền nhà.
+  // vi + phiếu chờ quá 30 ngày; chỉ chế độ phân bổ theo kỳ; toà vận hành cho chủ nhà bỏ tiền nhà.
   const checkFees = !loading && accrualMode;
   const { data: feeRates, isError: feeRatesError } = useFeeConfigMatrix(undefined, { enabled: checkFees });
   const checkMonth = checkFees ? `${ymStr}-01` : null;
@@ -593,7 +594,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
     if (f && f.missingBuildingCount > 0) out.push(`Thiếu chi cố định ở ${f.missingBuildingCount} toà`);
     if (f && f.duplicateBuildingCount > 0) out.push(`Có thể trùng chi cố định ở ${f.duplicateBuildingCount} toà`);
     const s = profitChecks?.stalePending;
-    if (s && s.count > 0) out.push(`${s.count} phiếu chờ duyệt quá ${s.thresholdDays} ngày vẫn đang nằm trong tổng`);
+    if (s && s.count > 0) out.push(`${s.count} phiếu ${pendingVoucherLabel(s)} quá ${s.thresholdDays} ngày, số chốt lợi nhuận chưa tính`);
     out.push(...postLock.warnings);
     return out;
   }, [profitChecks, postLock.warnings]);
@@ -701,7 +702,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
     pendingBuildingIds,
   });
   // Cách tính tổng đang lệch mặc định / dòng đang bị ẩn — nhãn nhỏ ở chân thẻ tổng (chủ yêu cầu 05/12/2026 gom
-  // thông báo đầu màn). Phiếu chờ duyệt nằm trong tổng chuyển vào tấm cảnh báo (nhóm "Để biết").
+  // thông báo đầu màn). Phiếu chờ nằm trong tổng chuyển vào tấm cảnh báo (nhóm "Để biết").
   const modeChips: { key: string; label: string; title: string }[] = [];
   if (hideSpecialTypes && hiddenCount > 0)
     modeChips.push({
@@ -717,7 +718,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
   // Chỉ báo khi lỗi mà CHƯA có dữ liệu — tải lại nền lỗi nhưng còn số cũ thì bộ dò vẫn chạy trên số đó.
   const alertsUnchecked: string[] = [];
   if (accrualMode && ((feeRatesError && !feeRates) || (landlordError && !landlordRows)))
-    alertsUnchecked.push("chi cố định và phiếu chờ duyệt lâu");
+    alertsUnchecked.push("chi cố định và phiếu chờ lâu");
   if (vacantNotesError && !vacantNotes) alertsUnchecked.push("phòng và hoá đơn");
   const showIhomeLine = ihomeLine.kind === "ready" || ihomeLine.kind === "other-basis" || ihomeLine.kind === "error";
 

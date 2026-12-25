@@ -59,7 +59,10 @@ export const profitPostLockSchema = z.object({
       locked_at: z.string(),
     }),
   ),
-  /** Phiếu đã duyệt, tạo/duyệt SAU khi chốt — số chốt không có chúng. */
+  /**
+   * Phiếu đang tính lợi nhuận mà số chốt chưa có: tạo hoặc duyệt SAU khi chốt. Từ kỳ 12/2026 phiếu chi chỉ xét
+   * lúc tạo, vì Chưa chi đã nằm trong số chốt; Chi sau chốt không phải khoản mới.
+   */
   after_lock: z.array(postLockVoucherSchema),
 });
 export type ProfitPostLockData = z.infer<typeof profitPostLockSchema>;
@@ -93,7 +96,8 @@ export interface PostLockRowLike {
   buildingId: string | null;
   income: number;
   expense: number;
-  approvalStatus?: string | null;
+  /** Dòng nằm trong lợi nhuận tháng. */
+  countedInProfit: boolean;
 }
 
 /** Kết quả báo cáo dồn tích tối thiểu (tập con AccrualReportResult). */
@@ -121,8 +125,8 @@ export interface PostLockSplit<R extends PostLockRowLike, A extends PostLockAccr
 
 /**
  * Tách khoản phát sinh sau chốt khỏi báo cáo một tháng: dòng của (phiếu, toà) có trong
- * `entries` (đã lọc đúng tháng) bị bỏ khỏi danh sách và tổng. Tổng / phần chờ duyệt tính
- * lại từ dòng còn lại ⇒ tổng mới = tổng cũ − phần tách ra.
+ * `entries` (đã lọc đúng tháng) bị bỏ khỏi danh sách và tổng. Tổng / phần chưa tính lợi nhuận
+ * tính lại từ dòng còn lại ⇒ tổng mới = tổng cũ − phần tách ra.
  */
 export function splitPostLock<R extends PostLockRowLike, A extends PostLockAccrualLike<R>>(
   accrual: A,
@@ -135,7 +139,7 @@ export function splitPostLock<R extends PostLockRowLike, A extends PostLockAccru
   const kept: R[] = [];
   const excludedRows: R[] = [];
   for (const r of accrual.rows) {
-    if (r.approvalStatus !== 'UNAPPROVED' && keys.has(entryKey(r.voucherId, r.buildingId))) excludedRows.push(r);
+    if (r.countedInProfit && keys.has(entryKey(r.voucherId, r.buildingId))) excludedRows.push(r);
     else kept.push(r);
   }
   if (excludedRows.length === 0) {
@@ -149,7 +153,7 @@ export function splitPostLock<R extends PostLockRowLike, A extends PostLockAccru
   for (const r of kept) {
     totalIncome += r.income;
     totalExpense += r.expense;
-    if (r.approvalStatus === 'UNAPPROVED') {
+    if (!r.countedInProfit) {
       pendingIncome += r.income;
       pendingExpense += r.expense;
       pending.add(r.voucherId);
@@ -385,8 +389,8 @@ export interface PostLockFormSide {
   lockedMonths: ReadonlySet<string>;
   buildingName?: string | null;
   /**
-   * Bản này có tính KQKD theo kỳ không (máy chủ: bản mới đã duyệt / chờ duyệt; bản cũ chỉ khi
-   * đã duyệt). false ⇒ chỉ xét ngày phiếu. Mặc định true.
+   * Bản này có tính KQKD theo kỳ không (máy chủ: bản mới luôn tính; bản cũ chỉ khi đã duyệt, hoặc là
+   * phiếu chi Chưa chi của kỳ từ 12/2026). false ⇒ chỉ xét ngày phiếu. Mặc định true.
    */
   periodCounts?: boolean;
 }

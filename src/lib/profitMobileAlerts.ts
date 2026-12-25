@@ -12,7 +12,7 @@
 // =============================================================================
 
 import { commissionNeedsReview, type CommissionCheckVoucher, type ProfitCommissionCheck } from '@/lib/profitCommissionChecks';
-import type { ProfitReportChecksResult, RoomNotesSummary } from '@/lib/profitReportChecks';
+import { pendingVoucherLabel, type ProfitReportChecksResult, type RoomNotesSummary } from '@/lib/profitReportChecks';
 
 export type MobileAlertGroup = 'skew' | 'todo' | 'info';
 /** Phần chi tiết mở khi chạm mục; null = mục chỉ để đọc. */
@@ -138,8 +138,8 @@ export function buildMobileProfitAlerts(input: MobileAlertsInput): MobileAlerts 
   if (checks && checks.stalePending.count > 0) {
     const s = checks.stalePending;
     push({
-      key: 'stale', group: 'todo', title: `Phiếu chờ duyệt quá ${s.thresholdDays} ngày`,
-      sub: `${s.count} phiếu · vẫn đang nằm trong tổng`, value: fmt(s.income + s.expense), detail: 'stale',
+      key: 'stale', group: 'todo', title: `Phiếu ${pendingVoucherLabel(s)} quá ${s.thresholdDays} ngày`,
+      sub: `${s.count} phiếu · số chốt lợi nhuận chưa tính`, value: fmt(s.income + s.expense), detail: 'stale',
     });
   }
   if (commission.status === 'error') {
@@ -173,7 +173,7 @@ export function buildMobileProfitAlerts(input: MobileAlertsInput): MobileAlerts 
   }
   if (pending.count > 0) {
     push({
-      key: 'pending', group: 'info', title: 'Phiếu chờ duyệt đang nằm trong tổng',
+      key: 'pending', group: 'info', title: `Phiếu ${pendingVoucherLabel(pending)} trong tổng`,
       sub: `thu ${fmt(pending.income)} · chi ${fmt(pending.expense)}`, value: `${pending.count} phiếu`, detail: null,
     });
   }

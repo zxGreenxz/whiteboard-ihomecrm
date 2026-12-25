@@ -35,6 +35,7 @@ import {
   computeProfitReportChecks,
   endedUnsettledNoteText,
   fixedFeePrefillAmount,
+  pendingVoucherLabel,
   summarizeRoomNotes,
   type FixedFeeCell,
   type ProfitCheckBuilding,
@@ -317,8 +318,8 @@ function ProfitDistributionDesktop() {
     type: voucherType === "all" ? undefined : (voucherType as any),
     start_date: startDate,
     end_date: endDate,
-    // Finance V2 §2.3: phiếu CHỜ DUYỆT vẫn ghi nhận KQKD (chi phí/doanh thu đã
-    // phát sinh) — báo cáo tính cả UNAPPROVED, thanh kiểm chứng nêu counter riêng.
+    // Finance V2 §2.3: phiếu chưa thu / chưa chi vẫn ghi nhận KQKD (chi phí/doanh thu đã
+    // phát sinh) — báo cáo tính cả UNAPPROVED; phần số chốt chưa tính có counter riêng.
     approval_status: "ALL_ACTIVE",
     business_result_only: pnlOnly,
   };
@@ -342,7 +343,7 @@ function ProfitDistributionDesktop() {
   );
   // F06 (chủ chốt 22/10/2026): toà × tháng ĐÃ CHỐT không cộng khoản phát sinh sau lúc chốt (vd thu
   // tiền hoá đơn của tháng đó) — tách khỏi danh sách và tổng, báo lên ở chip riêng. Mọi chỗ bên dưới
-  // (tổng, chờ duyệt, bộ dò, dòng "Của iHome", thanh kiểm chứng) dùng bản đã tách.
+  // (tổng, phần đang chờ, bộ dò, dòng "Của iHome", thanh kiểm chứng) dùng bản đã tách.
   const postLock = useProfitPostLockReport({
     ym,
     buildingIds: scopeIds,
@@ -351,8 +352,8 @@ function ProfitDistributionDesktop() {
   });
   const accrual = postLock.accrual;
 
-  // §2.3: phần "chờ duyệt" ĐANG NẰM TRONG tổng — accrual lấy từ hook (đúng phân
-  // bổ kỳ), tiền mặt tính từ list (kqkd khi pnlOnly, total khi không).
+  // §2.3: phần đang chờ NẰM TRONG tổng — accrual lấy từ hook (phần lợi nhuận chưa tính, đúng phân
+  // bổ kỳ), tiền mặt tính từ list: phiếu tiền chưa qua sổ (kqkd khi pnlOnly, total khi không).
   const pendingInfo = useMemo(() => {
     if (accrualMode) {
       return {
@@ -401,7 +402,7 @@ function ProfitDistributionDesktop() {
   const vacancyRefDate = endDate < todayStr ? endDate : todayStr;
 
   // Bộ dò dùng chung (F13/F17): chi cố định thiếu/thiếu số/có thể trùng ở MỌI toà trong phạm vi,
-  // phiếu chờ duyệt quá 30 ngày. Chỉ ở chế độ phân bổ theo kỳ (theo ngày phiếu thì phiếu tháng lân
+  // phiếu chờ quá 30 ngày. Chỉ ở chế độ phân bổ theo kỳ (theo ngày phiếu thì phiếu tháng lân
   // cận lệch tháng ⇒ dò không tin cậy). Toà vận hành cho chủ nhà không trả tiền nhà ⇒ bỏ khoản đó.
   const checkFees = !loading && accrualMode && voucherType !== "INCOME" && roomId === "all";
   const { data: feeRates } = useFeeConfigMatrix(undefined, { enabled: checkFees });
@@ -1001,8 +1002,8 @@ function ProfitDistributionDesktop() {
   const stepMonth = (delta: number) => setMonthStr(format(addMonths(monthDate, delta), "MM-yyyy"));
 
   // Cột LN 6 tháng gần nhất trên hero — CẢ 6 cột (kể cả tháng đang xem) lấy từ RPC
-  // fa_monthly_pnl (aggregate server, không dính cap 1000) cùng MỘT cơ sở: phiếu đã
-  // duyệt, chỉ KQKD. Trước đây cột tháng đang xem lấy số của trang (gồm chờ duyệt,
+  // fa_monthly_pnl (aggregate server, không dính cap 1000) cùng MỘT cơ sở: phần đã
+  // tính lợi nhuận, chỉ KQKD. Trước đây cột tháng đang xem lấy số của trang (gồm phiếu chờ,
   // có thể gồm ngoài-KQKD) nên so với 5 cột trước là so hai cơ sở khác nhau.
   const { data: faMonths = [] } = useFaMonthlyPnl(
     !loading ? format(startOfMonth(addMonths(monthDate, -5)), "yyyy-MM-dd") : undefined,
@@ -1026,10 +1027,10 @@ function ProfitDistributionDesktop() {
     });
   }, [faMonths, monthDate]);
   const prevMonthProfit = profitSeries[4]?.value ?? 0;
-  const curMonthApproved = profitSeries[5]?.value ?? 0;
-  // % so tháng trước: cùng cơ sở với cột (đã duyệt, chỉ KQKD) — không lấy số lớn (gồm chờ duyệt)
+  const curMonthCounted = profitSeries[5]?.value ?? 0;
+  // % so tháng trước: cùng cơ sở với cột (đã tính lợi nhuận, chỉ KQKD) — không lấy số lớn (gồm phiếu chờ)
   const momPct =
-    prevMonthProfit !== 0 ? ((curMonthApproved - prevMonthProfit) / Math.abs(prevMonthProfit)) * 100 : null;
+    prevMonthProfit !== 0 ? ((curMonthCounted - prevMonthProfit) / Math.abs(prevMonthProfit)) * 100 : null;
   // Thẻ Lợi nhuận chỉ có nghĩa khi xem cả thu lẫn chi
   const profitApplies = voucherType === "all";
   const pendingBuildingIds = useMemo(() => pendingBuildingIdsOf(accrual?.rows), [accrual]);
@@ -1058,7 +1059,7 @@ function ProfitDistributionDesktop() {
     if (f && f.missingBuildingCount > 0) out.push(`Thiếu chi cố định ở ${f.missingBuildingCount} toà`);
     if (f && f.duplicateBuildingCount > 0) out.push(`Có thể trùng chi cố định ở ${f.duplicateBuildingCount} toà`);
     const s = profitChecks?.stalePending;
-    if (s && s.count > 0) out.push(`${s.count} phiếu chờ duyệt quá ${s.thresholdDays} ngày vẫn đang nằm trong tổng`);
+    if (s && s.count > 0) out.push(`${s.count} phiếu ${pendingVoucherLabel(s)} quá ${s.thresholdDays} ngày, số chốt lợi nhuận chưa tính`);
     out.push(...postLock.warnings);
     return out;
   }, [profitChecks, postLock.warnings]);
@@ -1463,10 +1464,10 @@ function ProfitDistributionDesktop() {
                 {momPct !== null && (
                   <div
                     className={`ph-kpi__sub ${momPct >= 0 ? "ph-kpi__sub--mint" : "ph-kpi__sub--peach"}`}
-                    title="So phần đã duyệt, chỉ khoản tính KQKD — cùng cơ sở với cột 6 tháng"
+                    title="So phần đã tính lợi nhuận, chỉ khoản tính KQKD — cùng cơ sở với cột 6 tháng"
                   >
                     {momPct >= 0 ? "▲ +" : "▼ "}
-                    {momPct.toFixed(1).replace(".", ",")}% so với T{prevMonthLabel} (đã duyệt)
+                    {momPct.toFixed(1).replace(".", ",")}% so với T{prevMonthLabel}
                   </div>
                 )}
               </>
@@ -1488,7 +1489,7 @@ function ProfitDistributionDesktop() {
                     p.current ? " ph-spark__bar--cur" : i === 4 ? " ph-spark__bar--prev" : ""
                   }${p.value < 0 ? " ph-spark__bar--neg" : ""}`}
                   style={{ height: Math.max(4, Math.round((Math.abs(p.value) / sparkMax) * 62)) }}
-                  title={`${p.label}: ${p.value < 0 ? "lỗ " : ""}${formatCurrency(p.value)} (đã duyệt, chỉ KQKD)`}
+                  title={`${p.label}: ${p.value < 0 ? "lỗ " : ""}${formatCurrency(p.value)} (phần đã tính lợi nhuận, chỉ KQKD)`}
                 >
                   {p.current && (
                     <div className={`ph-spark__cap${p.value < 0 ? " ph-spark__cap--neg" : ""}`}>
@@ -1510,7 +1511,7 @@ function ProfitDistributionDesktop() {
       )}
 
       <ProfitHubSlot name="chips">
-        {/* Bộ dò chung (mọi toà trong phạm vi): chi cố định thiếu / có thể trùng, chờ duyệt quá 30
+        {/* Bộ dò chung (mọi toà trong phạm vi): chi cố định thiếu / có thể trùng, phiếu chờ quá 30
             ngày, phòng chưa có hoá đơn / có hoá đơn chưa thu, HĐ kết thúc chưa thanh lý, phòng trống. */}
         <ProfitReportChecks
           checks={profitChecks}
@@ -1525,7 +1526,7 @@ function ProfitDistributionDesktop() {
         />
         {pendingInfo.count > 0 && (
           <span className="ph-chip">
-            {pendingInfo.count} phiếu chờ duyệt · {toMillions(pendingInfo.income + pendingInfo.expense, 1)}tr
+            {pendingInfo.count} phiếu {pendingVoucherLabel(pendingInfo)} · {toMillions(pendingInfo.income + pendingInfo.expense, 1)}tr
           </span>
         )}
         <button

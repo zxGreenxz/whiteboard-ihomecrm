@@ -5,7 +5,8 @@
 // fa_monthly_pnl_accrual với useMonthlyBuildingProfit (hook LN theo toà của chốt LN)
 // nhưng GIỮ hạt tháng × toà và GIỮ dòng toà ảo, đủ để dựng ma trận và dòng chi phí
 // chung trong MỘT lần gọi cho cả năm (useMonthlyBuildingProfit gộp hết về 1 dòng/toà).
-// Cơ sở: dồn tích theo kỳ phân bổ, chỉ phiếu đã duyệt, chỉ KQKD, trước lương điều hành.
+// Cơ sở: dồn tích theo kỳ phân bổ, phiếu đã duyệt và từ kỳ 12/2026 cả phiếu chi Chưa chi, chỉ KQKD, trước
+// lương điều hành.
 //
 // Phạm vi = công ty đang chọn: RLS cho siêu quản trị thấy toà mọi công ty (gồm DEMO),
 // nên KHÔNG gọi RPC với danh sách toà rỗng (rỗng = mọi toà). Chưa chọn công ty / công ty

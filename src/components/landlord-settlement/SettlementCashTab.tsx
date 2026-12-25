@@ -1,5 +1,5 @@
 // Tab "Thu chi" của Quyết toán vận hành: thẻ Khoản thu / Khoản chi (tổng server, theo hạng mục, từng phiếu,
-// nút lọc theo ký hiệu sổ), khối "Khoản khác" (thanh lý, cọc, chờ duyệt, không tính — chỉ màn quản trị) và
+// nút lọc theo ký hiệu sổ), khối "Khoản khác" (thanh lý, cọc, chờ thu / chưa chi, không tính — chỉ màn quản trị) và
 // cuối cùng ô 2×2 "Ai thu, ai chi trong tháng" (bấm để lọc theo sổ). Mọi tổng là số server trả; tỷ trọng hạng
 // mục chỉ chia để hiển thị. Khoản thu theo thiết kế v2 (chủ chốt 25/10/2026): màn rộng là bảng Phòng · Tiền
 // phòng · Điện · Nước · PDV · Tổng, màn hẹp xếp bốn ô dưới "Tổng thu" — phần tách do server chia (parts).
@@ -408,7 +408,7 @@ export function SettlementCashTab({ st, mode, narrow, roomData = null, bookCodes
   };
   // nút lọc theo sổ ở dòng tiêu đề thẻ: chỉ đổi bộ lọc (giữ danh sách đang xem)
   const toggleSide = (side: Side) => setFilter((f) => (f === side ? 'ALL' : side));
-  // "Khoản khác" (thanh lý, cọc, chờ duyệt, không tính) chỉ ở màn quản trị — link chủ nhà bỏ (chủ nhắn 24/10/2026)
+  // "Khoản khác" (thanh lý, cọc, chờ thu / chưa chi, không tính) chỉ ở màn quản trị — link chủ nhà bỏ (chủ nhắn 24/10/2026)
   const hasOther = mode === 'admin'
     && st.vouchers.some((v) => v.source !== null || v.group !== 'PNL' || v.status === 'UNAPPROVED');
   const incCount = pnl.filter((v) => v.type === 'INCOME' && (filter === 'ALL' || v.side === filter)).length;
@@ -509,7 +509,7 @@ export function SettlementCashTab({ st, mode, narrow, roomData = null, bookCodes
 
       {hasOther && (
         <SectionCard title="Khoản khác" testId="settlement-other-vouchers"
-          description="Thanh lý hợp đồng, cọc & tiền khách trả thừa, phiếu chờ duyệt và phiếu không tính vào lợi nhuận — để đối chiếu với sổ.">
+          description="Thanh lý hợp đồng, cọc & tiền khách trả thừa, phiếu chờ thu / chưa chi và phiếu không tính vào lợi nhuận — để đối chiếu với sổ.">
           <div className="space-y-2 px-4 pb-4">
             {st.excluded.voucher_count > 0 && (
               <p className="text-xs text-muted-foreground">

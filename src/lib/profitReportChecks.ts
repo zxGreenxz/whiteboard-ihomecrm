@@ -14,7 +14,7 @@
 //                           chưa khai mức mà có ≥2 phiếu cùng số tiền;
 //      OK                 — còn lại (kể cả có phiếu mà chưa khai mức).
 //    Số "đã có" = phần chi PHÂN BỔ VÀO THÁNG của các dòng `useAccrualMonthReport`
-//    (phiếu đã duyệt + chờ duyệt, đúng như tổng trang đang cộng), bỏ dòng ngoài KQKD.
+//    (gồm cả phiếu Chưa chi, đúng như tổng trang đang cộng), bỏ dòng ngoài KQKD.
 //
 //    Khớp dòng ↔ khoản: MIRROR SQL `app_private.landlord_missing_fixed_v1` /
 //    `public.fee_type_matches` — hạng mục đã gắn khoá `income_expense_types.
@@ -29,8 +29,9 @@
 //    has_elevator. Bỏ qua toà ảo, toà INACTIVE và — với Tiền nhà — các toà trong
 //    `skipRentBuildingIds` (toà vận hành cho chủ nhà: iHome không trả tiền nhà).
 //
-// 2. PHIẾU CHỜ DUYỆT ĐÃ LÂU (F17): phiếu UNAPPROVED đang nằm trong tổng tháng mà
-//    ngày phiếu cũ hơn N ngày (mặc định 30) so với hôm nay.
+// 2. PHIẾU CHỜ ĐÃ LÂU (F17): phiếu nằm trong tổng tháng nhưng lợi nhuận chưa tính (phiếu thu chờ
+//    thu; phiếu chi Chưa chi của kỳ trước 12/2026) mà ngày phiếu cũ hơn N ngày (mặc định 30) so với
+//    hôm nay. Từ kỳ 12/2026 phiếu chi Chưa chi đã tính vào lợi nhuận nên không báo.
 //
 // 3. TÓM TẮT GHI CHÚ PHÒNG (F14/F45/F46): đếm từ kết quả useVacantRoomNotes —
 //    phòng trống (mọi ghi chú 'vacant', kể cả phòng có dòng thanh lý/bỏ cọc),
@@ -70,7 +71,7 @@ export const isFixedFeeKey = (v: unknown): v is FixedFeeKey =>
 /** Ngưỡng mặc định (đợt rà 21/10): < 70% mức = thiếu số, > 130% mức = có thể trùng. */
 export const DEFAULT_SHORT_RATIO = 0.7;
 export const DEFAULT_OVER_RATIO = 1.3;
-/** Phiếu chờ duyệt có ngày phiếu cũ hơn số ngày này (so với hôm nay) là "chờ lâu". */
+/** Phiếu chờ có ngày phiếu cũ hơn số ngày này (so với hôm nay) là "chờ lâu". */
 export const DEFAULT_STALE_PENDING_DAYS = 30;
 
 // ───────────────────────────── đầu vào ─────────────────────────────
@@ -90,6 +91,7 @@ export type ProfitCheckRow = Pick<
   | 'expense'
   | 'countsInBusinessResult'
   | 'approvalStatus'
+  | 'countedInProfit'
 >;
 
 /** Toà (từ useBuildings({ includeVirtual: true }) — dùng nguyên object). */
@@ -153,6 +155,7 @@ export interface FixedFeeVoucher {
   voucherDate: string | null;
   /** Phần chi của phiếu phân bổ vào tháng đang xem. */
   amount: number;
+  /** Phiếu còn Chưa chi (chỉ để ghi nhãn). */
   pending: boolean;
 }
 
@@ -164,9 +167,9 @@ export interface FixedFeeCell {
   status: FixedFeeStatus;
   /** Mức mỗi kỳ đã khai (> 0); null = chưa khai mức. */
   expected: number | null;
-  /** Đã có trong tháng (đã duyệt + chờ duyệt). */
+  /** Đã có trong tháng (đã chi + Chưa chi). */
   actual: number;
-  /** Phần của `actual` còn chờ duyệt. */
+  /** Phần của `actual` còn Chưa chi. */
   pendingAmount: number;
   /** MISSING/SHORT có mức: số còn thiếu; POSSIBLE_DUPLICATE có mức: số vượt; còn lại 0. */
   gap: number;
@@ -446,7 +449,7 @@ export const computeFixedFeeChecks = (
   };
 };
 
-/** Phiếu CHỜ DUYỆT có ngày phiếu cũ hơn `thresholdDays` ngày so với `today` mà đang nằm trong tổng. */
+/** Phiếu nằm trong tổng mà lợi nhuận chưa tính, có ngày phiếu cũ hơn `thresholdDays` ngày so với `today`. */
 export const findStalePendingVouchers = (
   rows: readonly ProfitCheckRow[],
   today: string,
@@ -454,7 +457,7 @@ export const findStalePendingVouchers = (
 ): StalePendingChecks => {
   const byVoucher = new Map<string, StalePendingVoucher>();
   for (const row of rows) {
-    if (row.approvalStatus !== 'UNAPPROVED') continue;
+    if (row.countedInProfit) continue;
     const age = daysBetween(row.voucherDate, today);
     if (age == null || age <= thresholdDays) continue;
     const v = byVoucher.get(row.voucherId);
@@ -499,6 +502,10 @@ export const computeProfitReportChecks = (input: ProfitReportChecksInput): Profi
     hasWarnings: fixedFees.issues.length > 0 || stalePending.count > 0,
   };
 };
+
+/** Chữ chung cho nhóm phiếu chưa thu, chưa chi: chỉ phiếu thu «chờ thu», chỉ phiếu chi «chưa chi», có cả hai thì ghi cả hai. */
+export const pendingVoucherLabel = (s: { income: number; expense: number }): string =>
+  s.expense === 0 && s.income !== 0 ? 'chờ thu' : s.income === 0 && s.expense !== 0 ? 'chưa chi' : 'chờ thu / chưa chi';
 
 // ───────────────────────────── ghi chú phòng ─────────────────────────────
 

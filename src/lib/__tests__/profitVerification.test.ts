@@ -33,8 +33,8 @@ describe("F12: OK chỉ khi engine đã đối chiếu và khớp", () => {
     ).toBe("ERROR");
   });
 
-  it("nhãn chip nêu rõ phạm vi 'phần đã duyệt'", () => {
-    expect(profitVerificationChipLabel("OK")).toContain("Khớp engine (phần đã duyệt)");
+  it("nhãn chip nêu rõ phạm vi 'phần đã tính lợi nhuận'", () => {
+    expect(profitVerificationChipLabel("OK")).toContain("Khớp engine (phần đã tính lợi nhuận)");
     expect(profitVerificationChipLabel("OK", "10:30")).toContain("10:30");
     expect(profitVerificationChipLabel("WARNING")).not.toContain("✓");
   });
@@ -112,23 +112,34 @@ describe("F35: lệch theo toà khoá bằng building_id", () => {
     buildingName: string | null,
     income: number,
     expense: number,
-    approvalStatus = "APPROVED",
-  ) => ({ buildingId, buildingName, income, expense, approvalStatus });
+    countedInProfit = true,
+  ) => ({ buildingId, buildingName, income, expense, countedInProfit });
 
-  it("chỉ liệt kê toà lệch, bỏ phần chờ duyệt, gộp theo id dù trùng tên", () => {
+  it("chỉ liệt kê toà lệch, bỏ phần chưa tính lợi nhuận, gộp theo id dù trùng tên", () => {
     const diffs = calculateBuildingDiffs({
       engine,
       clientRows: [
         row("b1", "Toà A", 600, 200),
         row("b1", "Toà A", 400, 0),
         row("b2", "Trùng tên", 500, 100),
-        row("b2", "Trùng tên", 999, 999, "UNAPPROVED"), // chờ duyệt: không tính
+        row("b2", "Trùng tên", 999, 999, false), // chưa tính lợi nhuận: không so
         row("b3", "Trùng tên", 250, 0),
       ],
     });
     expect(diffs).toEqual([
       { buildingId: "b3", name: "Trùng tên", incomeDiff: -50, expenseDiff: 0 },
     ]);
+  });
+
+  it("phiếu chi Chưa chi: T11 chưa tính, T12 đã tính — engine theo luật nào thì vẫn khớp", () => {
+    const chuaChi = (counted: boolean) => [row("b1", "Toà A", 1_000, 200), row("b1", "Toà A", 0, 70, counted)];
+    const engineT11 = new Map([["b1", { name: "Toà A", income: 1_000, expense: 200 }]]);
+    const engineT12 = new Map([["b1", { name: "Toà A", income: 1_000, expense: 270 }]]);
+    expect(calculateBuildingDiffs({ engine: engineT11, clientRows: chuaChi(false) })).toEqual([]);
+    expect(calculateBuildingDiffs({ engine: engineT12, clientRows: chuaChi(true) })).toEqual([]);
+    const tong = { totalIncome: 1_000, totalExpense: 270, pendingIncome: 0 };
+    expect(calculateEngineTieOut({ ...tong, pendingExpense: 70, fa: { income: 1_000, expense: 200 } }).matches).toBe(true);
+    expect(calculateEngineTieOut({ ...tong, pendingExpense: 0, fa: { income: 1_000, expense: 270 } }).matches).toBe(true);
   });
 
   it("toà chỉ có phía client / chỉ có engine / không gắn toà đều lộ ra, sắp theo độ lớn", () => {

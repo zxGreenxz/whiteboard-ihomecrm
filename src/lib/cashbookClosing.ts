@@ -32,8 +32,9 @@ export const PERIOD_BLOCK_DETAIL: Record<PeriodBlockCode, string> = {
   // trong tháng đã chốt, mọi loại, với mọi người kể cả chủ công ty. Từ 22/10/2026 (F06)
   // cả phiếu có KỲ tính lợi nhuận rơi vào tháng đó (trừ thu tiền hoá đơn).
   // Từ 16/11/2026: ghi sổ (Chi/Thu) phiếu đã duyệt chờ ghi sổ không bị khoá — không đổi lợi nhuận.
+  // Từ kỳ 12/2026: phiếu chi Chưa chi đã nằm trong số chốt nên Chi, Hoàn tác, thêm ảnh không bị khoá.
   PROFIT_LOCKED:
-    "Tháng của phiếu này đã chốt lợi nhuận — mọi phiếu có ngày hoặc có kỳ tính lợi nhuận trong tháng đó bị khoá với tất cả mọi người, kể cả chủ công ty. Muốn sửa, nhờ chủ công ty mở khoá tháng ở tab Chốt LN (phải ghi lý do). Chỉ cần thêm ảnh chứng từ hoặc ghi chú thì dùng nút “Bổ sung”. Phiếu đã duyệt chưa chi/thu vẫn bấm Chi/Thu được.",
+    "Tháng của phiếu này đã chốt lợi nhuận — mọi phiếu có ngày hoặc có kỳ tính lợi nhuận trong tháng đó không ai sửa hay huỷ được, kể cả chủ công ty. Muốn sửa, nhờ chủ công ty mở khoá tháng ở tab Chốt LN (phải ghi lý do). Chỉ cần thêm ảnh chứng từ hoặc ghi chú thì dùng nút “Bổ sung”. Từ kỳ 12/2026, phiếu chi vẫn bấm Chi và Hoàn tác được.",
   UNKNOWN:
     "Kỳ kế toán của phiếu này đã đóng nên không thao tác được nữa. Hãy lập phiếu điều chỉnh ở kỳ hiện tại.",
 };
