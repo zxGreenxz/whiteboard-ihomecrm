@@ -144,10 +144,10 @@ export function RulesTab({ orgId, fee }: { orgId: string; fee?: SpendFeeKey }) {
   return (
     <div ref={feedback.root} className="space-y-3">{feedback.notice}
       <p className="text-sm text-muted-foreground max-w-3xl">
-        Luật chi của hạng mục áp dụng <strong>cho toàn công ty</strong>: <strong>Theo cam kết</strong> (tiền nhà, internet, quản lý…) —
+        Khoản chi vượt mức vẫn vào sổ quỹ, chỉ kèm cảnh báo. Mức của hạng mục áp dụng <strong>cho toàn công ty</strong>: <strong>Theo cam kết</strong> (tiền nhà, internet, quản lý…) —
         so với số đã ký của tháng; <strong>Theo trần</strong> (điện, nước) — so với trần đã công bố;
-        <strong> Từng phiếu</strong> — như cũ: người có quyền duyệt tự duyệt, còn lại từ ngưỡng tự duyệt của công ty thì chờ duyệt.
-        Hạng mục mới mặc định Từng phiếu (chặt nhất). Chỉ chủ công ty đổi được.
+        <strong> Từng phiếu</strong> — so với mức cảnh báo khoản chi của công ty.
+        Hạng mục mới mặc định Từng phiếu. Chỉ chủ công ty đổi được.
       </p>
       {!fee && <label className="flex items-center gap-2 text-sm">
         <Checkbox checked={chiCoLuat} onCheckedChange={(v) => setChiCoLuat(v === true)} />

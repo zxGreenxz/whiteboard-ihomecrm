@@ -552,7 +552,7 @@ const SCHEMA_SALARY_MANAGER = z.object({
     .array(z.string().uuid())
     .optional()
     .describe(
-      'Mọi phiếu hoa hồng của quản lý tính vào lương kỳ này (chờ duyệt lẫn đã duyệt). Phiếu chờ duyệt được duyệt kèm; mọi phiếu được đánh dấu đã tính vào kỳ để không tính lần hai',
+      'Mọi phiếu hoa hồng của quản lý tính vào lương kỳ này (chưa chi lẫn đã chi). Mọi phiếu được đánh dấu đã tính vào kỳ để không tính lần hai',
     ),
   ledger: z.array(SCHEMA_SALARY_LEDGER_ITEM).optional().describe('Bảng kê công việc chốt kèm tháng này'),
 });
