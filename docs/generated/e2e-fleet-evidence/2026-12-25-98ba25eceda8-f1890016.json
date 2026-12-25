@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "e2e-fleet",
+  "jwtCases": 0,
+  "status": "passed",
+  "commit": "98ba25eceda86ec9033e1c835aede4d57ae8cd1d",
+  "fleetTree": "81c9d691bf53004cccfc3621110bd24c7f4e4114",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "98ba25eceda86ec9033e1c835aede4d57ae8cd1d",
+  "actor": {
+    "gitUser": "zxGreenxz",
+    "agent": "codex"
+  },
+  "reportSha256": "cce044e49b5044a17e3bc8740c0793f717d994febdd5eac61de40718dea6d6ae",
+  "runner": {
+    "node": "v24.22.3",
+    "playwright": "1.61.1"
+  },
+  "runId": "f1890016-77d5-4994-b6a5-a19b3c85bb3a",
+  "startedAt": "2026-12-25T17:25:30.347Z",
+  "completedAt": "2026-12-25T17:27:35.596Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/sidebar-auto-hide.spec.ts",
+      "tests": 6,
+      "passed": 6,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}
