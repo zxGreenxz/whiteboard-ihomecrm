@@ -32772,6 +32772,12 @@ export type Database = {
         }
         Returns: Json
       }
+      so_xem_duoc_so_du_v1: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          cashbook_id: string
+        }[]
+      }
       soft_delete_customer: {
         Args: { p_customer_id: string }
         Returns: undefined
