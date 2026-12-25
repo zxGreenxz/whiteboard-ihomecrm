@@ -1388,7 +1388,7 @@
       ]
     },
     "supabase/migrations/20261225115743_luong_chu_cong_ty_thay_du_doi.sql": {
-      "sha256": "186d22c6ebfa10aa213cd16ac7dfaf9e702c4f26acb0c0e3cedeae8071c7fe22",
+      "sha256": "08c531ff3487eaf7ec619fee9d0c3482a447c4bcedaa0589635e49571c738b09",
       "missingObjects": [
         "policy:public.profiles.profiles_company_owner_select"
       ],
@@ -1438,6 +1438,24 @@
         {
           "duong_dan": "scripts/__tests__/luong-quyen-ghi-sql.test.mjs",
           "trich_doan": "nhân viên không chèn, sửa, xoá được dòng nào"
+        }
+      ]
+    },
+    "supabase/migrations/20261225122618_ngay_le_theo_cong_ty.sql": {
+      "sha256": "293569d6789e20cd5154743ad0f71fd26e86812cbc97d7c9d558b58124c56123",
+      "missingObjects": [
+        "(file không CREATE object nào — chỉ ALTER/DML)"
+      ],
+      "ketLuan": "chua-ap-dung-cho-y",
+      "lyLe": "Thưởng chuyên cần, chuỗi ngày và lịch ngày làm đọc ngày lễ theo công ty, không theo người nhập. Chạy hai lượt trên bản sao schema production. Chờ forward lane, áp sau 20261225121037.",
+      "bangChung": [
+        {
+          "duong_dan": "supabase/migrations/20261225122618_ngay_le_theo_cong_ty.sql",
+          "trich_doan": "public.award_job_bonus("
+        },
+        {
+          "duong_dan": "scripts/__tests__/ngay-le-theo-cong-ty-sql.test.mjs",
+          "trich_doan": "ngày lễ Chủ thêm không có tác dụng; ngày lễ quản trị thêm ch"
         }
       ]
     }

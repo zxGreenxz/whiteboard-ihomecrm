@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-25T12:21:53.658Z",
+  "generatedAt": "2026-12-25T12:36:51.640Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
     "ledger-applied": 1111,
-    "unknown": 96,
+    "unknown": 97,
     "catalog-proven": 210,
     "superseded": 15
   },
@@ -16315,7 +16315,7 @@
       "version": "20261225115743",
       "name": "luong_chu_cong_ty_thay_du_doi",
       "scheme": "timestamp14",
-      "sha256": "186d22c6ebfa10aa213cd16ac7dfaf9e702c4f26acb0c0e3cedeae8071c7fe22",
+      "sha256": "08c531ff3487eaf7ec619fee9d0c3482a447c4bcedaa0589635e49571c738b09",
       "state": "unknown",
       "evidence": [],
       "missingObjects": [
@@ -16340,6 +16340,18 @@
       "name": "siet_quyen_ghi_bang_luong",
       "scheme": "timestamp14",
       "sha256": "f036c09d2e068a02f2e47fce6c1b33e8128138d2c39f044f3c8d3f80d89a0930",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "(file không CREATE object nào — chỉ ALTER/DML)"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225122618_ngay_le_theo_cong_ty.sql",
+      "version": "20261225122618",
+      "name": "ngay_le_theo_cong_ty",
+      "scheme": "timestamp14",
+      "sha256": "293569d6789e20cd5154743ad0f71fd26e86812cbc97d7c9d558b58124c56123",
       "state": "unknown",
       "evidence": [],
       "missingObjects": [
