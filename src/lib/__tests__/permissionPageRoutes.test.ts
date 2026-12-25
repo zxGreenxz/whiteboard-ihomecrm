@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ALL_PAGES } from "../permissionPages";
+import { ALL_PAGES, permissionPickerPages } from "../permissionPages";
 
 /**
  * `PermissionPage.route` phải trỏ tới một route CÓ THẬT và KHÔNG PHẢI redirect.
@@ -56,6 +56,20 @@ describe("PermissionPage.route trỏ tới route sống", () => {
     // trong catalog sẽ làm Copilot bảo người dùng đang ở trang "AI Copilot".
     const goc = ALL_PAGES.filter((p) => p.route === "/").map((p) => p.key);
     expect(goc).toEqual(["dashboard", "ai-copilot"]);
+  });
+
+  it("giữ quyền tiền dư tách khỏi quyền Hoá đơn và giữ cả hai quyền đọc của Hermes", () => {
+    const groups = ALL_PAGES.flatMap(permissionPickerPages);
+    const credit = groups.find(p => p.key === "excess_amounts");
+    expect(groups.find(p => p.key === "invoices")?.features.map(f => f.module)).not.toContain("excess_amounts");
+    expect(ALL_PAGES.some(p => p.key === "excess_amounts")).toBe(false);
+    expect(credit?.features.map(f => f.module + "." + f.action)).toEqual([
+      "excess_amounts.view", "excess_amounts.create", "excess_amounts.edit", "excess_amounts.delete",
+    ]);
+    const finance = ALL_PAGES.find(p => p.route === "/reports/finance");
+    expect(finance?.features.map(f => f.module + "." + f.action)).toEqual(expect.arrayContaining([
+      "reports_finance.payment_schedule", "reports_finance.overpayment",
+    ]));
   });
 
   it("KHÔNG trang nào trỏ vào route redirect", () => {

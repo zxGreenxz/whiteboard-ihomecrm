@@ -61,7 +61,6 @@ Hoá đơn mới vào **Đã duyệt** khi tổ chức bật **Tự động duy�
 ## Sau khi phát hành
 
 - Mở mẫu một số hoá đơn để đối chiếu dòng tiền và hạn thanh toán.
-- Dùng [Lịch thanh toán](/04-bao-cao/lich-thanh-toan/) như báo cáo hỗ trợ, nhưng lưu ý các giới hạn dữ liệu của báo cáo đó.
 - Khi khách thanh toán, dùng [Thu tiền tại hoá đơn](/03-quan-ly-van-hanh/thu-tien-hoa-don/) hoặc [Thu tiền tại phòng](/03-quan-ly-van-hanh/thu-tien-mobile/).
 
 ## Thử trực tiếp trên sandbox
@@ -85,4 +84,3 @@ Hoá đơn mới vào **Đã duyệt** khi tổ chức bật **Tự động duy�
 - [Hoá đơn — danh sách & tạo lẻ](/03-quan-ly-van-hanh/hoa-don/)
 - [Chi tiết, in hoá đơn & QR tra cứu](/03-quan-ly-van-hanh/hoa-don-chi-tiet/)
 - [Ghi chỉ số điện nước](/03-quan-ly-van-hanh/ghi-chi-so/)
-- [Lịch thanh toán](/04-bao-cao/lich-thanh-toan/)

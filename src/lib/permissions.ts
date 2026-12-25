@@ -367,8 +367,8 @@ export const ACTION_LABELS: Record<ActionKey, string> = {
   // hiển thị key legacy trong role cũ không rơi về key thô.
   debt:           "BC Công nợ HĐ mới (đã bỏ)",
   customer_debt:  "BC Khách nợ tiền (đã bỏ)",
-  payment_schedule: "BC Lịch thanh toán",
-  overpayment:    "BC Tiền thừa",
+  payment_schedule: "Hermes đọc hạn thanh toán hoá đơn",
+  overpayment:    "Hermes đọc hoá đơn thu thừa",
   deposits_report: "BC Danh sách cọc",
   analysis:       "BC Phân tích tài chính",
   handover_report: "BC Bàn giao tiền & Đối soát",

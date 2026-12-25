@@ -2,7 +2,7 @@ import { expect, test, type Page, type TestInfo } from '@playwright/test';
 import { login, trackConsoleErrors } from './auth';
 
 /**
- * Ba báo cáo Trung tâm tài chính, Phân tích tài chính, Tài khoản theo ngày đã gỡ 22/12/2026.
+ * Các báo cáo tài chính đã gỡ, kể cả Lịch thanh toán và Tiền thừa.
  * Chỉ đọc: menu không còn mục cũ, đường dẫn cũ chuyển đúng nơi, báo cáo còn lại vẫn mở.
  * Thay cho `business-performance.spec.ts`. Ma trận quyền nằm ở `retiredFinanceReports.test.tsx`.
  */
@@ -10,9 +10,12 @@ const PROFIT = '/reports/finance/profit-distribution';
 const CASH_FLOW = '/reports/finance/cash-flow';
 const OLD_ANALYSIS = ['/reports/finance/business-performance', '/reports/finance/analysis', '/report/finance/analysis'];
 const OLD_CASHBOOK = ['/reports/finance/daily-cashbook', '/reports/finance/cash-book', '/report/finance/cashbook', '/cash-book'];
-const REMAINING = [CASH_FLOW, PROFIT, '/reports/finance/payment-schedule', '/reports/finance/overpayment',
+const FINANCE = '/reports/finance';
+const OLD_INVOICE_REPORTS = ['/reports/finance/payment-schedule', '/reports/finance/overpayment',
+  '/report/finance/billing-calendar', '/report/finance/prepaid'];
+const REMAINING = [CASH_FLOW, PROFIT,
   '/reports/finance/deposits', '/reports/finance/ban-giao', '/reports/finance/thu-ban-giao'];
-const OLD_LINK = OLD_ANALYSIS.concat(OLD_CASHBOOK).map((path) => `a[href^="${path}"]`).join(', ');
+const OLD_LINK = OLD_ANALYSIS.concat(OLD_CASHBOOK, OLD_INVOICE_REPORTS).map((path) => `a[href^="${path}"]`).join(', ');
 
 const pathname = (page: Page) => new URL(page.url()).pathname;
 const shot = async (page: Page, info: TestInfo, name: string) =>
@@ -28,14 +31,14 @@ async function expectReportOpen(page: Page, path: string) {
 }
 
 for (const [device, viewport] of [['máy tính', { width: 1440, height: 900 }], ['điện thoại', { width: 390, height: 844 }]] as const) {
-  test(`${device}: menu, đường dẫn cũ và bảy báo cáo còn lại`, async ({ page }, info) => {
+  test(`${device}: menu, đường dẫn cũ và năm báo cáo còn lại`, async ({ page }, info) => {
     test.setTimeout(240_000);
     await page.setViewportSize(viewport);
     const errors = trackConsoleErrors(page);
     await login(page, 'chunha');
 
-    await page.goto('/reports/finance');
-    await expect(page.getByText('7 loại báo cáo')).toBeVisible();
+    await page.goto(FINANCE);
+    await expect(page.getByText('5 loại báo cáo')).toBeVisible();
     for (const path of REMAINING) await expect(page.locator(`main a[href="${path}"]`)).toHaveCount(1);
     await expect(page.locator(OLD_LINK)).toHaveCount(0);
     await shot(page, info, `trang-bao-cao-${viewport.width}`);
@@ -48,6 +51,22 @@ for (const [device, viewport] of [['máy tính', { width: 1440, height: 900 }], 
     await expect(page.locator(OLD_LINK)).toHaveCount(0);
     await menu.locator('a[href="/reports/finance/deposits"]').scrollIntoViewIfNeeded();
     await shot(page, info, `menu-${viewport.width}`);
+
+    const oldQueries: string[] = [];
+    page.on('request', request => {
+      const url = new URL(request.url());
+      if (url.pathname.endsWith('/rpc/get_overpayment_summary') ||
+          (url.pathname.endsWith('/rest/v1/invoices') &&
+           (url.searchParams.has('due_date') || url.searchParams.get('paid_amount') === 'gt.0'))) {
+        oldQueries.push(url.pathname);
+      }
+    });
+    for (const path of OLD_INVOICE_REPORTS) {
+      await page.goto(path);
+      await expect(page.getByText('5 loại báo cáo')).toBeVisible();
+      expect(pathname(page)).toBe(FINANCE);
+    }
+    expect(oldQueries).toEqual([]);
 
     for (const path of OLD_ANALYSIS) {
       await page.goto(path);
@@ -68,10 +87,11 @@ for (const [device, viewport] of [['máy tính', { width: 1440, height: 900 }], 
 
 test('quản lý toà mở đường dẫn cũ không kẹt ở trang đã gỡ', async ({ page }, info) => {
   await login(page, 'quanly');
-  for (const path of [OLD_ANALYSIS[0]!, OLD_ANALYSIS[1]!, OLD_CASHBOOK[0]!]) {
+  for (const path of [OLD_ANALYSIS[0]!, OLD_ANALYSIS[1]!, OLD_CASHBOOK[0]!, ...OLD_INVOICE_REPORTS]) {
     await page.goto(path);
     await expect.poll(() => pathname(page), { message: path }).not.toBe(path);
-    expect([PROFIT, CASH_FLOW, '/', '/my-day']).toContain(pathname(page));
+    const targets = OLD_INVOICE_REPORTS.includes(path) ? [FINANCE, '/', '/my-day'] : [PROFIT, CASH_FLOW, '/', '/my-day'];
+    expect(targets).toContain(pathname(page));
     info.annotations.push({ type: 'đích', description: `${path} → ${pathname(page)}` });
   }
 });

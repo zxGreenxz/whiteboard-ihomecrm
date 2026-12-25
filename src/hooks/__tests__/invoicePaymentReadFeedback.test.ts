@@ -15,7 +15,7 @@ vi.mock('@/integrations/supabase/client', () => ({
 vi.mock('@tanstack/react-query', () => ({ useQuery: (o: unknown) => o, useMutation:(o:unknown)=>o, useQueryClient: () => ({}), keepPreviousData: (v: unknown) => v }));
 vi.mock('@/contexts/OrganizationContext',()=>({useOrganization:()=>({selectedOrganizationId:'org1'})}));
 vi.mock('@/lib/authSession',()=>({getSessionUser:async()=>({id:'u1'})}));
-import { usePaymentScheduleReport,useOverpaymentReport,useDepositsReport } from '../reports/financeReports';
+import { useDepositsReport } from '../reports/financeReports';
 import { useInvoice,useInvoiceTotalsByIds,useInvoicesLegacy,useInvoices,useFirstInvoiceDetails, useContractDepositVouchers } from '../useInvoices';
 import {incomeExpensesListQuery,useIncomeExpenseBatches} from '../income-expenses/queries';
 import {useFeeConfigMatrix,useSaveFeeConfig} from '../useFeeConfigMatrix';
@@ -67,9 +67,6 @@ it.each([()=>useInvoices(),()=>useInvoicesLegacy(),()=>useInvoiceTotalsByIds(['i
 });
 it('tổng hóa đơn theo IDs thiếu số tiền không thành0',async()=>{
  h.response.data=[{id:'i1',total_amount:null,paid_amount:0,remaining_amount:0}];await expect(query(()=>useInvoiceTotalsByIds(['i1']))).rejects.toThrow();
-});
-it.each([()=>usePaymentScheduleReport(),()=>useOverpaymentReport()])('báo cáo hóa đơn có tiền thiếu phải báo lỗi nguồn',async hook=>{
- h.response.data=[{id:'i1',total_amount:null,paid_amount:100,remaining_amount:0,due_date:'2026-10-01'}];await expect(query(hook)).rejects.toThrow();
 });
 it('báo cáo cọc thiếu tiền không thành0',async()=>{
  h.response.data=[{id:'d1',amount:null,deposit_date:'2026-09-01'}];await expect(query(()=>useDepositsReport())).rejects.toThrow();
