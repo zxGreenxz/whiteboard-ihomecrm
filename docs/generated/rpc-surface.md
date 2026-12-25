@@ -16,9 +16,9 @@ còn Edge Function (Deno), `services/` và `infra/` nằm ngoài hoàn toàn.
 
 | Chỉ số | Giá trị |
 |---|---|
-| RPC được gọi từ mã nguồn | 454 |
-| Hàm trong catalog (public + api) | 1805 |
-| File mã nguồn đã quét | 3661 |
+| RPC được gọi từ mã nguồn | 453 |
+| Hàm trong catalog (public + api) | 1823 |
+| File mã nguồn đã quét | 3728 |
 | SECURITY DEFINER | 417 |
 | **Gọi mà server KHÔNG CÓ** | **0** |
 
@@ -27,10 +27,10 @@ còn Edge Function (Deno), `services/` và `infra/` nằm ngoài hoàn toàn.
 | Mức | Số RPC | Nghĩa là |
 |---|---|---|
 | thường | 359 | còn lại |
-| tiền | 94 | có nơi gọi nằm trong màn tiền — sai là sai sổ sách |
+| tiền | 93 | có nơi gọi nằm trong màn tiền — sai là sai sổ sách |
 | hạ tầng | 1 | nơi gọi thuộc Network Center |
 
-## 94 RPC chạm TIỀN
+## 93 RPC chạm TIỀN
 
 Đây là danh sách đáng đọc nhất trong trang này: mỗi dòng là một đường ghi hoặc
 đọc có thể làm lệch số trên sổ.
@@ -62,7 +62,6 @@ còn Edge Function (Deno), `services/` và `infra/` nằm ngoài hoàn toàn.
 | `get_income_expense_history` |  | hooks/income-expenses/queries.ts |
 | `get_income_expense_layer_stats` |  | hooks/income-expenses/queries.ts |
 | `get_my_permissions` | ✔ | hooks/personal-finance/usePersonalFinancePermissions.ts, hooks/useMyPermissions.ts |
-| `get_overpayment_summary` |  | hooks/reports/financeReports.ts |
 | `get_receiving_cashbooks_v1` | ✔ | hooks/useReceivingCashbooks.ts |
 | `get_salary_v5_config` | ✔ | hooks/salary-v5/useSalaryV5Admin.ts, hooks/useSalaryV5Config.ts |
 | `get_voucher_cancellation_v1` | ✔ | hooks/income-expenses/flexMutations.ts |
