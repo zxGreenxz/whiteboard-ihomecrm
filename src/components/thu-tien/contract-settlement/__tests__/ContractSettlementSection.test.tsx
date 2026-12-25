@@ -852,16 +852,16 @@ describe('postingRead điều khiển lời giải thích', () => {
     expect(the('Đã chi')?.textContent).toContain('lỗi tải bút toán');
   });
 
-  it('RLS giấu thì nói là cần quyền giữ sổ quỹ', () => {
+  it('RLS giấu thì nói là phiếu ở sổ quỹ mình không giữ', () => {
     ve(tap(), { postingRead: 'partial' });
-    expect(the('Đã chi')?.textContent).toContain('cần quyền giữ sổ quỹ');
+    expect(the('Đã chi')?.textContent).toContain('có phiếu ở sổ quỹ bạn không giữ');
     expect(the('Đã chi')?.textContent).not.toContain('lỗi tải');
   });
 
   it('đọc đủ mà phiếu vẫn không có bút toán thì nói đúng như vậy', () => {
     ve(tap(), { postingRead: true });
     expect(the('Đã chi')?.textContent).toContain('không có bút toán hiệu lực');
-    expect(the('Đã chi')?.textContent).not.toContain('cần quyền');
+    expect(the('Đã chi')?.textContent).not.toContain('bạn không giữ');
   });
 
   it('ba ca đều là Chưa đủ dữ liệu và đều có nút thử lại', () => {

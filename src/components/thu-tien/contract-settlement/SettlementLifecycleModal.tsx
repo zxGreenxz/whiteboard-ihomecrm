@@ -482,7 +482,7 @@ function SettlementLifecycleModalContent({ row, view, actions, onClose, onRetryS
                   <div>
                     {row.postedOn
                       ? `Chi ngày ${fmtNgay(row.postedOn)}`
-                      : 'Ngày chi chưa xác minh — cần quyền giữ sổ quỹ để đối chiếu'}
+                      : 'Chưa rõ ngày chi: phiếu ở sổ quỹ bạn không giữ, hoặc là phiếu cũ'}
                   </div>
                 </div>
               )}

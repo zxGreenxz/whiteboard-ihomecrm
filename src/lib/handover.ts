@@ -84,14 +84,14 @@ export const myRole = (h: Pick<HandoverLite, 'giver_id' | 'receiver_id'>, myId?:
 /**
  * Nhãn trạng thái theo góc nhìn của `myId`:
  *  - PENDING:    "Chờ tôi nhận" (mình là receiver) / "Chờ nhận"
- *  - có yêu cầu hủy chưa chốt: "Chờ tôi xác nhận hủy" / "Đang chờ hủy"
+ *  - có yêu cầu hủy chưa chốt: "Bạn cần xác nhận huỷ" / "Đang chờ hủy"
  *  - CONFIRMED:  "Đã nhận" · CANCELLED: "Đã hủy"
  */
 export const handoverStatusLabel = (h: HandoverLite, myId?: string | null): string => {
   if (h.status === 'CANCELLED') return 'Đã hủy';
   if (h.cancel_requested_by) {
     return myId && h.cancel_requested_by !== myId && myRole(h, myId) !== 'none'
-      ? 'Chờ tôi xác nhận hủy'
+      ? 'Bạn cần xác nhận huỷ'
       : 'Đang chờ hủy';
   }
   if (h.status === 'CONFIRMED') return 'Đã nhận';
