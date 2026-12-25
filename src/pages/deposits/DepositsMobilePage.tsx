@@ -1,6 +1,6 @@
 import { QueryRegion } from "@/components/errors/QueryRegion";
 import { InlineSkeleton, LoadingState } from "@/components/loading/LoadingState";
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowLeft, Plus } from "lucide-react";
 import "@/styles/mobileApp.css";
@@ -41,6 +41,9 @@ import {
 import { ReservationSettlementDialog } from "@/components/deposits/ReservationSettlementDialog";
 import { ReservationPendingRefundList } from "@/components/deposits/ReservationPendingRefundList";
 import { DepositRefundMobilePanel } from "./DepositRefundMobilePanel";
+import { useCanManageReceivingCashbooks } from "@/hooks/useCanManageReceivingCashbooks";
+
+const DepositDebtPanel = lazy(() => import("@/components/deposits/DepositDebtPanel").then(module => ({ default: module.DepositDebtPanel })));
 
 /**
  * Quản lý Cọc — màn hình app full-screen trên điện thoại (bản 2b của handoff
@@ -48,15 +51,15 @@ import { DepositRefundMobilePanel } from "./DepositRefundMobilePanel";
  * (`buildDepositWorkQueue`) nên hai màn không thể nói hai chuyện khác nhau về
  * việc nào đang gấp.
  *
- * Không có thanh tab dưới: điều hướng bằng hai pill "Cần xử lý" / "Sổ cọc",
- * đúng bản vẽ. Chạm một thẻ mở bảng thao tác trượt lên.
+ * Không có thanh tab dưới: điều hướng bằng pill "Cần xử lý" / "Sổ cọc" (chủ công ty
+ * có thêm "Nợ Tâm"), đúng bản vẽ. Chạm một thẻ mở bảng thao tác trượt lên.
  *
  * Nút + mở CHÍNH `CreateDepositDialog` của desktop thay vì dựng lại form trong
  * màn — form đó là nơi duy nhất biết luật tạo phiếu cọc (khoá giữ phòng, sổ quỹ
  * bắt buộc, thưởng Sale). Dựng bản thứ hai cho mobile là tạo ra hai luật.
  */
 
-type MobileView = "work" | "ledger";
+type MobileView = "work" | "ledger" | "debt";
 type LedgerFilter = "ALL" | "SHORT" | "HOLD";
 
 const TONE_CLASS: Record<DepositTaskTone, string> = {
@@ -127,7 +130,10 @@ export default function DepositsMobilePage() {
   const canConvert = canUse(perms, "deposits", "convert");
   const canReceive = canUse(perms, "deposits", "edit");
 
-  const [view, setView] = usePersistedState<MobileView>("flt:deposits:mview", "work");
+  // Nợ Tâm: chỉ chủ công ty xem (cùng cờ với sổ nhận tiền); máy chủ tự kiểm lại.
+  const { allowed: canSeeDebt } = useCanManageReceivingCashbooks();
+  const [savedView, setView] = usePersistedState<MobileView>("flt:deposits:mview", "work");
+  const view = savedView === "debt" && !canSeeDebt ? "work" : savedView;
   const [ledgerFilter, setLedgerFilter] = usePersistedState<LedgerFilter>(
     "flt:deposits:mfilter",
     "ALL",
@@ -250,7 +256,7 @@ export default function DepositsMobilePage() {
               <ArrowLeft />
             </button>
             <div className="mtitle">
-              <h1>{view === "work" ? "Quản lý Cọc" : "Sổ cọc"}</h1>
+              <h1>{view === "work" ? "Quản lý Cọc" : view === "debt" ? "Nợ Tâm" : "Sổ cọc"}</h1>
               <p>
                 {heldDepositSummaryQuery.isError || reservationDepositsQuery.isError
                   ? "Chưa tải được số liệu cọc"
@@ -351,7 +357,16 @@ export default function DepositsMobilePage() {
               >
                 Sổ cọc · {held.filter((r) => r.state !== "FULL").length + reservations.length}
               </button>
+              {canSeeDebt && (
+                <button type="button" className={view === "debt" ? "on" : ""} onClick={() => setView("debt")}>
+                  Nợ Tâm
+                </button>
+              )}
             </div>
+
+            {view === "debt" && (
+              <Suspense fallback={<LoadingState label="nợ Tâm theo toà" variant="table" rows={6} />}><DepositDebtPanel /></Suspense>
+            )}
 
             {view === "work" && (
               <>

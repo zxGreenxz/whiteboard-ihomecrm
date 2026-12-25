@@ -2094,6 +2094,8 @@
     "src/components/contracts/ExitSupportPanel.tsx",
     "src/components/contracts/contract-form/ExitSupportField.tsx",
     "src/components/deposits/DepositScheduleFields.tsx",
+    "src/components/deposits/DepositDebtPanel.tsx",
+    "src/hooks/useDepositBaselines.ts",
     "src/hooks/useDepositIncomeHold.ts",
     "src/hooks/useDepositPassNotice.ts",
     "src/lib/depositPassNotice.ts",

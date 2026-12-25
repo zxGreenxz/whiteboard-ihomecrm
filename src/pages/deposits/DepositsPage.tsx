@@ -75,9 +75,11 @@ import {
 } from "./DepositSidePanel";
 import { ReservationSettlementDialog } from "@/components/deposits/ReservationSettlementDialog";
 import { ReservationPendingRefundList } from "@/components/deposits/ReservationPendingRefundList";
+import { useCanManageReceivingCashbooks } from "@/hooks/useCanManageReceivingCashbooks";
 
 const RoomReservationPanel = lazy(() => import('@/components/deposits/RoomReservationPanel').then(module => ({ default: module.RoomReservationPanel })));
 const RoomSaleLocksPanel = lazy(() => import('@/components/deposits/RoomSaleLocksPanel').then(module => ({ default: module.RoomSaleLocksPanel })));
+const DepositDebtPanel = lazy(() => import('@/components/deposits/DepositDebtPanel').then(module => ({ default: module.DepositDebtPanel })));
 
 // Trạng thái phiếu giữ chỗ (theo phiếu thu cọc mồ côi).
 const RESV_STATUS = {
@@ -344,6 +346,8 @@ const DepositsDesktop = () => {
   // Hai pill của bản 2a: bàn xử lý ("work") vs sổ cọc đầy đủ ("ledger" — chính
   // là bốn tab cũ, KHÔNG bỏ tab nào).
   const [view, setView] = usePersistedState<"work" | "ledger">("flt:deposits:view", "work");
+  // Nợ Tâm: chỉ chủ công ty xem (cùng cờ với sổ nhận tiền); máy chủ tự kiểm lại.
+  const { allowed: canSeeDebt } = useCanManageReceivingCashbooks();
   const { data: perms } = useMyPermissions();
   const canCreateDeposit = canUse(perms, "deposits", "create");
   const canConvertDeposit = canUse(perms, "deposits", "convert");
@@ -729,13 +733,20 @@ const DepositsDesktop = () => {
 
         {/* ===== SỔ CỌC ĐẦY ĐỦ — nguyên bốn tab cũ ===== */}
         {view === "ledger" && (
-        <Tabs value={tab} onValueChange={setTab} className="space-y-4">
+        <Tabs value={tab === "debt" && !canSeeDebt ? "overview" : tab} onValueChange={setTab} className="space-y-4">
           <TabsList className="flex-wrap h-auto">
             <TabsTrigger value="overview">Tổng quan</TabsTrigger>
             <TabsTrigger value="rooms">Đủ / Thiếu cọc</TabsTrigger>
             <TabsTrigger value="refunds">Hoàn / Bỏ cọc</TabsTrigger>
             <TabsTrigger value="holds">Phiếu giữ chỗ</TabsTrigger>
+            {canSeeDebt && <TabsTrigger value="debt">Nợ Tâm</TabsTrigger>}
           </TabsList>
+
+          {canSeeDebt && (
+            <TabsContent value="debt">
+              <Suspense fallback={<LoadingState label="nợ Tâm theo toà" variant="table" rows={6} />}><DepositDebtPanel /></Suspense>
+            </TabsContent>
+          )}
 
           {/* ===== TAB 1: TỔNG QUAN ===== */}
           <TabsContent value="overview" className="space-y-4">
