@@ -263,6 +263,12 @@
       "tu": "20261224204938_mot_duong_thu_chi.sql",
       "thongDiep": "Thiếu công tắc, lõi Chi, cửa Huỷ hoặc hàm hỏi nút của migration một đường thu chi: áp migration đó trước.",
       "why": "Khối kiểm đầu file đòi công tắc và các hàm do 20261224204938 tạo. Trên bản dựng lại file đó dừng đúng kỳ vọng nên file này dừng theo, chưa đổi gì. Đo từ Restore Drill run 51731143279 (head 81e099639, PR #732). Production áp hai file theo đúng thứ tự tên."
+    },
+    "20261225070750_bat_mot_duong_thu_chi.sql": {
+      "kyVong": "cascade",
+      "tu": "20261224204938_mot_duong_thu_chi.sql",
+      "thongDiep": "Chưa áp đủ ba migration nền, thiếu:",
+      "why": "File bật công tắc kiểm trước sáu cửa thu_chi_* và ba hàm nền. Trên bản dựng lại 20261224204938 dừng đúng kỳ vọng (xem entry của nó) nên các hàm đó không có và file này dừng ở câu kiểm đầu tiên, chưa đổi gì. Trên production cả ba migration nền đã áp ngày 25/12/2026."
     }
   }
 }
