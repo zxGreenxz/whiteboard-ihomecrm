@@ -11,6 +11,8 @@ import {focusFirstError} from '@/lib/formErrors';
 import { useEffect, useRef, useState } from 'react';
 import { X, Edit3, Camera, Check, Info } from 'lucide-react';
 import { UtilityReceiptThumb } from './UtilityReceiptThumb';
+import { ReceiptUploadStatus } from './ReceiptUploadStatus';
+import type { ReceiptProgress } from '@/lib/receiptProgress';
 import type { FeeEditTarget } from '@/hooks/usePeriodFeeState';
 
 const formatVN = (n: number) => (n > 0 ? n.toLocaleString('vi-VN') : '');
@@ -21,6 +23,7 @@ interface Props {
   isAdmin: boolean;
   saving: boolean;
   uploading: boolean;
+  progress?: ReceiptProgress | null;
   error?:string|null;
   blocked?:boolean;
   onAttach: () => void;
@@ -29,7 +32,7 @@ interface Props {
   onSave: (args: { amount?: number; periodStart?: string; periodEnd?: string; notes?: string }) => void;
 }
 
-export function PeriodFeeEditModal({ target, isAdmin, saving, uploading, onAttach, onView, onClose, onSave, error, blocked=false }: Props) {
+export function PeriodFeeEditModal({ target, isAdmin, saving, uploading, progress, onAttach, onView, onClose, onSave, error, blocked=false }: Props) {
   const root=useRef<HTMLDivElement>(null);
   const [fieldErrors,setFieldErrors]=useState<Record<string,string>>({});
   const [amount, setAmount] = useState(0);
@@ -60,7 +63,7 @@ export function PeriodFeeEditModal({ target, isAdmin, saving, uploading, onAttac
   const allAtts = [...target.existingAttachments, ...target.newAttachments];
 
   const handleSave = () => {
-    if(blocked) return;
+    if(blocked || uploading) return;
     const errors:Record<string,string>={};
     if(!lockAmount) {
       if(amount<=0) errors.amount='Nhập số tiền lớn hơn 0 để cập nhật phiếu.';
@@ -138,9 +141,9 @@ export function PeriodFeeEditModal({ target, isAdmin, saving, uploading, onAttac
             <span className="ptt-field-lbl">Ảnh phiếu chi {allAtts.length > 0 ? `(${allAtts.length})` : ''}</span>
             <div className="ptt-edit-attach">
               <UtilityReceiptThumb attachments={allAtts} onView={onView} size="md" />
-              <button type="button" className="ptt-edit-addimg" disabled={uploading} onClick={onAttach}>
+              <button type="button" className="ptt-edit-addimg" disabled={uploading || saving} onClick={onAttach}>
                 {uploading ? <span className="ub-spin dark" /> : <Camera />}
-                {target.newAttachments.length > 0 ? `Đã thêm ${target.newAttachments.length} ảnh mới` : 'Thêm ảnh phiếu'}
+                {progress ? <ReceiptUploadStatus progress={progress} /> : target.newAttachments.length > 0 ? `Đã thêm ${target.newAttachments.length} ảnh mới` : 'Thêm ảnh phiếu'}
               </button>
             </div>
           </div>
@@ -149,7 +152,7 @@ export function PeriodFeeEditModal({ target, isAdmin, saving, uploading, onAttac
         {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
         <div className="ptt-modal-foot">
           <button type="button" className="ptt-btn ghost" onClick={onClose}>Đóng</button>
-          <button type="button" className="ptt-btn go" disabled={saving||blocked} onClick={handleSave}>
+          <button type="button" className="ptt-btn go" disabled={saving||blocked||uploading} onClick={handleSave}>
             {saving ? <span className="ub-spin" /> : <Check />}Lưu thay đổi
           </button>
         </div>

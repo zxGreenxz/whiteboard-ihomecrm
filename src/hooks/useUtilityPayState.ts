@@ -35,6 +35,8 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from '
 import { toast } from 'sonner';
 import { fmtFull } from '@/lib/collect';
 import { uploadReceiptToStorage, validateReceiptFile } from '@/lib/receiptUpload';
+import { createReceiptProgress, type ReceiptProgress } from '@/lib/receiptProgress';
+import { warmUploadConnection } from '@/lib/storage/resilientUpload';
 import { soChonSan } from '@/lib/quickEntry/cashbook';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useSoMinhGiu } from '@/hooks/thu-chi/useSoMinhGiu';
@@ -68,7 +70,7 @@ export interface MeterRow {
 /** `${kỳ}::${khoá dòng}` đang có RPC bay — chặn re-entry trước cả re-render. */
 const utilityInflight = new Set<string>();
 /** Cả hai bề mặt phải chờ tệp của đúng kỳ và đồng hồ, kể cả trước khi React vẽ lại. */
-const utilityUploading = new Set<string>();
+const utilityUploading = new Map<string, ReceiptProgress>();
 /** `${kỳ}::${meter id}` → số tiền vừa gửi, sống đến khi reader thấy phiếu. */
 const utilityJustPaid = new Map<string, number>();
 let utilityVersion = 0;
@@ -113,6 +115,7 @@ export function useUtilityPayState(
   const attach = receipts.current.get(billingMonth) ?? {};
   const uploadingRef = useRef<string | null>(null);
   const uploading = (key: string) => utilityUploading.has(`${billingMonth}::${key}`);
+  const progressOf = (key: string) => utilityUploading.get(`${billingMonth}::${key}`);
   const [payingKey, setPayingKey] = useState<string | null>(null);
   const [receiptView, setReceiptView] = useState<{ attachments: string[]; index: number | null }>({
     attachments: [], index: null,
@@ -218,16 +221,19 @@ export function useUtilityPayState(
     const err = validateReceiptFile(file);
     if (err) { toast.error(err); return; }
     uploadingRef.current = k;
-    utilityUploading.add(lock);
+    warmUploadConnection();
+    const progress = createReceiptProgress();
+    utilityUploading.set(lock, progress);
     bumpUtility();
     try {
-      const url = await uploadReceiptToStorage(file);
+      const url = await uploadReceiptToStorage(file, undefined, progress.report);
+      progress.confirmed();
       if (activeMonth.current === null) {
         toast.error('Đã rời màn hình điện nước. Ảnh tải xong nhưng chưa gắn vào phiếu. Hãy chọn lại ảnh khi lập phiếu.');
         return;
       }
       receipts.current.set(billingMonth, { ...receipts.current.get(billingMonth), [k]: url });
-      toast.success('Đã đính kèm ảnh phiếu', { description: `Ảnh đang ở bản nháp kỳ ${billingMonth}. Bấm Đóng tiền để lưu phiếu.` });
+      toast.success('Đã đính kèm ảnh phiếu', { description: `Đã tải ảnh 100% vào bản nháp kỳ ${billingMonth}. Bấm Đóng tiền để lưu phiếu.` });
     } catch (ex) {
       toast.error(`Chưa tải được ảnh ${file.name}. Giữ ảnh và kiểm tra kết nối trước khi tải lại.`);
     } finally {
@@ -254,6 +260,7 @@ export function useUtilityPayState(
   const onAttachClick = (key: string) => {
     if (uploadingRef.current || uploading(key) || utilityInflight.has(`${billingMonth}::${key}`)) return;
     attachKeyRef.current = key;
+    warmUploadConnection();
     setActiveKey(key);
     fileRef.current?.click();
   };
@@ -334,7 +341,7 @@ export function useUtilityPayState(
     myBooks, defaultBookId, nut,
     // per-row getters/setters
     codeOf, holderOf, amountOf, setField, setAmount, amountErrors,
-    bookSel, setBook, attach, uploading, saveMeter,
+    bookSel, setBook, attach, uploading, progressOf, saveMeter,
     payingKey, submitPay,
     // meters
     addMeter, adding: addMeterMut.isPending, deleteMeter, deleting: deleteMeterMut.isPending,

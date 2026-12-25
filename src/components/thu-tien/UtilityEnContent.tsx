@@ -26,6 +26,7 @@ import { MoPhieu } from '@/components/thu-chi/MoPhieu';
 import { useHopPhieu } from '@/components/thu-chi/useHopPhieu';
 import { nhacChuaChi } from '@/lib/periodFeeSlots';
 import { NutPhieuPhi } from './NutPhieuPhi';
+import { ReceiptUploadStatus } from './ReceiptUploadStatus';
 import { UtilityReceiptThumb } from './UtilityReceiptThumb';
 import { BookIcon } from './utilityIcons';
 import { LoadingState } from '@/components/loading/LoadingState';
@@ -243,8 +244,9 @@ export function UtilityEnContent({ billingMonth, buildings, canRecordPayment, lo
                       const justPaid = paid || pending ? undefined : S.justPaidThisKy(row.accountId);
                       const locked = !!paid || !!pending || justPaid != null;
                       const amount = S.amountOf(k);
-                      const uploading = S.uploading(k);
-                      const nhac = uploading ? 'Đang tải ảnh…' : amount > 0 ? nhacChuaChi(!!S.attach[k], !!(S.bookSel[k] ?? S.defaultBookId)) : null;
+                      const progress = S.progressOf(k);
+                      const uploading = !!progress;
+                      const nhac = amount > 0 ? nhacChuaChi(!!S.attach[k], !!(S.bookSel[k] ?? S.defaultBookId)) : null;
                       const paying = S.payingKey === k;
                       const Icon = t === 'electric' ? Zap : Droplet;
                       // Dòng synthetic không có đồng hồ để đính ảnh vào (ảnh sẽ
@@ -303,7 +305,7 @@ export function UtilityEnContent({ billingMonth, buildings, canRecordPayment, lo
                             ) : row.isSynthetic ? (
                               <span className="ud-stat-none">chưa khai công tơ</span>
                             ) : (
-                              <><input name={`utility_amount_${k}`} aria-invalid={!!S.amountErrors?.[k]} aria-describedby={S.amountErrors?.[k]?`${`utility_amount_${k}`}-error`:undefined} style={{borderColor:S.amountErrors?.[k]?"hsl(var(--destructive))":undefined}} className="ud-amt" type="text" inputMode="numeric" placeholder="Số tiền" value={formatVN(amount)} onFocus={() => S.setActiveKey(k)} onChange={(e) => S.setAmount(k, parseVN(e.target.value))} /><span id={`${`utility_amount_${k}`}-error`} role={S.amountErrors?.[k]?"alert":undefined} className="text-xs text-destructive">{S.amountErrors?.[k]}</span>{nhac && <span className="ptt-nhac">{nhac}</span>}</>
+                              <><input name={`utility_amount_${k}`} aria-invalid={!!S.amountErrors?.[k]} aria-describedby={S.amountErrors?.[k]?`${`utility_amount_${k}`}-error`:undefined} style={{borderColor:S.amountErrors?.[k]?"hsl(var(--destructive))":undefined}} className="ud-amt" type="text" inputMode="numeric" placeholder="Số tiền" value={formatVN(amount)} onFocus={() => S.setActiveKey(k)} onChange={(e) => S.setAmount(k, parseVN(e.target.value))} /><span id={`${`utility_amount_${k}`}-error`} role={S.amountErrors?.[k]?"alert":undefined} className="text-xs text-destructive">{S.amountErrors?.[k]}</span>{progress ? <ReceiptUploadStatus progress={progress} /> : nhac && <span className="ptt-nhac">{nhac}</span>}</>
                             )}
                           </td>
                           <td className="act">
