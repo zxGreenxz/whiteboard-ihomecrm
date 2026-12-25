@@ -4,27 +4,27 @@
   "suiteId": "e2e-fleet",
   "jwtCases": 0,
   "status": "passed",
-  "commit": "0a99bd6c93a8655b4176c8392d0b278c36d6db07",
-  "fleetTree": "7f47035566416e71cb739125bb1049735507f6ea",
+  "commit": "7a7318faca1316caf20dbc7874daad723362c949",
+  "fleetTree": "1b4626ee03a83863e0df1b569449abeedf0b3568",
   "environment": "TEST",
   "target": {
     "kind": "loopback",
     "origin": "http://127.0.0.1:5197"
   },
   "targetSupabaseRef": "hzulujxgonszuleqticb",
-  "targetBuildSha": "0a99bd6c93a8655b4176c8392d0b278c36d6db07",
+  "targetBuildSha": "7a7318faca1316caf20dbc7874daad723362c949",
   "actor": {
     "gitUser": "zxGreenxz",
     "agent": "claude"
   },
-  "reportSha256": "0a6045de62dae85c0ed28565501587ee9031d71fed86faa2afa6eae13b483f24",
+  "reportSha256": "e249efb0d68c7b44def387f8ace36ef06475371b11c87c5dfffaaa5beaed3e96",
   "runner": {
     "node": "v22.20.0",
     "playwright": "1.61.1"
   },
-  "runId": "dc2f30ba-22c0-4125-a140-95e2abb29e95",
-  "startedAt": "2026-12-25T11:33:22.989Z",
-  "completedAt": "2026-12-25T11:35:26.292Z",
+  "runId": "8ec6d902-382e-4a78-b75a-8a524324aa67",
+  "startedAt": "2026-12-25T12:59:44.433Z",
+  "completedAt": "2026-12-25T13:02:19.087Z",
   "specs": [
     {
       "file": ".e2e-fleet/specs/contract-moveout-deferred.spec.ts",
