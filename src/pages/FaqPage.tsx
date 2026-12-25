@@ -37,7 +37,7 @@ const faqItems = [
   {
     question: "Làm thế nào để phân quyền cho nhân viên?",
     answer:
-      "Vào Cài đặt hệ thống > Nhân viên. Tạo Loại tài khoản (vai trò) với các quyền phù hợp, sau đó gán nhân viên vào vai trò và toà nhà tương ứng.",
+      "Vào Cài đặt hệ thống > Người dùng > Mẫu vai trò để tạo vai trò với các quyền phù hợp. Sau đó mở Thành viên để gán vai trò và toà nhà cho từng nhân viên.",
   },
   {
     question: "Tôi có thể xuất báo cáo ra Excel/PDF không?",
@@ -52,7 +52,7 @@ const faqItems = [
   {
     question: "Làm thế nào để quản lý mẫu biểu?",
     answer:
-      "Vào Cài đặt hệ thống > Mẫu biểu. Hệ thống hỗ trợ 6 loại mẫu: Mẫu chữ ký, HĐ đặt cọc, HĐ thuê, Biên bản bàn giao, Mẫu hóa đơn, Mẫu thu chi.",
+      "Vào Cài đặt hệ thống > Văn phòng > Mẫu biểu. Hệ thống hỗ trợ 6 loại mẫu gồm Mẫu chữ ký, HĐ đặt cọc, HĐ thuê, Biên bản bàn giao, Mẫu hóa đơn và Mẫu thu chi."
   },
   {
     question: "Sơ đồ toà nhà hiển thị những gì?",

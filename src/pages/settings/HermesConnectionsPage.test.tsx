@@ -2,9 +2,14 @@
 import { StrictMode, type ReactNode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import HermesConnectionsPage from './HermesConnectionsPage';
+import { MemoryRouter } from 'react-router-dom';
+import Page from './HermesConnectionsPage';
 import type { HermesConnectionMetadata } from '@/hermes/connectionClient';
 import type { HermesOrgPolicySnapshot } from '@/hermes/orgPolicyClient';
+
+function HermesConnectionsPage() {
+  return <MemoryRouter initialEntries={['/settings/hermes']}><Page /></MemoryRouter>;
+}
 
 const identity = vi.hoisted(() => ({ userId: '11111111-1111-4111-8111-111111111111', email: 'fixture@example.invalid',
   organizationId: '22222222-2222-4222-8222-222222222222' as string | null, authLoading: false, orgLoading: false }));
@@ -672,11 +677,13 @@ describe('one-column setup guide', () => {
     await screen.findByText('Công ty chưa có bot Zalo. Nhờ quản trị chọn một nick Zalo phụ làm bot.');
     expect(screen.getByText('Bạn đang ở bước 1: Bật Hermes.')).toBeTruthy();
   });
-  it('still shows company tools when the permission read fails; the server decides', async () => {
+  it('keeps personal connections but hides company tools when permissions fail', async () => {
     permissionState.admin = false; permissionState.error = true;
     render(<HermesConnectionsPage />); await ready();
-    expect(screen.getByRole('region', { name: 'Chính sách Hermes của công ty' })).toBeTruthy();
-    expect(screen.getByRole('region', { name: 'Quản trị bot Zalo của công ty' })).toBeTruthy();
+    expect(screen.getByText(/Chưa kiểm tra được quyền quản trị/)).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Chính sách Hermes của công ty' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Quản trị bot Zalo của công ty' })).toBeNull();
+    expect(screen.queryByRole('tablist')).toBeNull();
   });
   it('moves to the Zalo step once connected, then waits on activation, then finishes', async () => {
     fetchMock.mockImplementation(zalo([]));

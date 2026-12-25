@@ -24,6 +24,7 @@ import {
   BarChart3,
   PieChart,
   Settings,
+  Bot,
   UserCircle,
   ClipboardList,
   ListTodo,
@@ -125,6 +126,7 @@ export const LAUNCHER_SECTIONS: LauncherSection[] = [
     items: [
       ...launcherFieldsFor('bank-events').map((x) => ({ ...x, icon: Banknote, accent: '#0f766e' }) satisfies LauncherTile),
       ...launcherFieldsFor('settings').map((x) => ({ ...x, icon: Settings, accent: '#6b7280' }) satisfies LauncherTile),
+      { id: 'hermes', title: 'Kết nối Hermes', href: '/settings/hermes', icon: Bot, accent: '#0f766e' },
       { id: 'account', title: 'Tài khoản', href: '/account/profile', icon: UserCircle, accent: '#6b7280' },
     ],
   },

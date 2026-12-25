@@ -6,13 +6,18 @@ import { useState } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PermissionsMap } from '@/hooks/useMyPermissions';
+import { readWorkAI } from '@/lib/workAI';
 
-const io = vi.hoisted(() => ({ perms: undefined as unknown, superAdmin: false, owner: false }));
+const io = vi.hoisted(() => ({ perms: undefined as unknown, superAdmin: false, owner: false, multi: false, org: 'test-org' }));
 vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: io.perms, isLoading: false }) }));
 vi.mock('@/hooks/useIsAdmin', () => ({
   useIsSuperAdmin: () => ({ data: io.superAdmin, isLoading: false, isPending: false, isError: false }),
 }));
-vi.mock('@/hooks/useIsCompanyOwner', () => ({ useIsCompanyOwner: () => ({ data: io.owner }) }));
+vi.mock('@/hooks/useIsCompanyOwner', () => ({ useIsCompanyOwner: () => ({ data: io.owner, isSuccess: true }) }));
+vi.mock('@/contexts/OrganizationContext', () => ({
+  useOrganization: () => ({ selectedOrganizationId: io.org, isMultiOrg: io.multi, isLoading: false, isError: false }),
+}));
+vi.mock('@/lib/workAI', () => ({ readWorkAI: vi.fn() }));
 vi.mock('@/hooks/useAuth', () => ({
   useAuth: () => ({ data: { id: 'u1', email: 'a@b.c' } }),
   useLogout: () => ({ mutate: vi.fn(), isPending: false }),
@@ -87,13 +92,159 @@ vi.setConfig({ testTimeout: 20_000 });
 // Tấm nạp lười: lần nạp đầu trên máy bận lâu hơn mức chờ của findBy*, nạp sẵn ở đây.
 beforeAll(async () => { await import('../SidebarMenuEditor'); }, 60_000);
 beforeEach(() => {
+  client.clear();
   stored = undefined;
   io.perms = MANAGER;
   io.superAdmin = false;
   io.owner = false;
+  io.org = 'test-org';
+  io.multi = false;
+  vi.mocked(readWorkAI).mockReset();
   save.mockReset().mockResolvedValue(undefined);
 });
 afterEach(cleanup);
+
+describe('liên kết điều hướng', () => {
+  it('mỗi mục chỉ có một điểm dừng Tab và lương nhân viên vẫn mở ở tab mới', () => {
+    io.perms = { salary: { view: true } };
+    const view = mount(undefined, '/finance/salary');
+    const salary = nav().querySelector<HTMLAnchorElement>('a[href="/finance/my-salary"]');
+    expect(salary?.target).toBe('_blank');
+    expect(salary?.rel).toBe('noopener noreferrer');
+    expect(nav().querySelector('a[href="/finance/salary"]')).toBeNull();
+    for (const link of nav().querySelectorAll<HTMLAnchorElement>('a[href]')) {
+      expect(link.tabIndex).toBe(0);
+      expect(link.querySelector('button,a,input,[tabindex]')).toBeNull();
+    }
+    io.perms = { salary: { view: true, lock: true } };
+    view.rerender(tree());
+    expect(nav().querySelector('a[href="/finance/my-salary"]')).toBeNull();
+    expect(nav().querySelector<HTMLAnchorElement>('a[href="/finance/salary"]')?.target).toBe('');
+  });
+});
+
+describe('Cài đặt hệ thống', () => {
+  it('tìm không dấu chỉ trả mục được xem, không nhầm AI với vai trò', () => {
+    io.perms = { users: { view: true } };
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Tìm cài đặt' }));
+    const input = screen.getByRole('searchbox');
+    const search = (value: string) => fireEvent.change(input, { target: { value } });
+    search('nguoi dung');
+    expect(menuText()).toContain('Mẫu vai trò');
+    search('ai');
+    expect(menuText()).not.toContain('Mẫu vai trò');
+    expect(menuText()).toContain('Kết nối Hermes');
+    search('nguon ai');
+    expect(menuText()).toContain('Không tìm thấy cài đặt');
+    search('nhan vien');
+    expect(menuText()).toContain('Thành viên');
+    fireEvent.keyDown(input, { key: 'Escape' });
+    expect(screen.queryByRole('searchbox')).toBeNull();
+  });
+
+  it.each(['nhân viên', 'lỗi đọc quyền'])('chỉ còn một công ty đang hoạt động, cờ chủ nơi khác không đủ khi %s', async reason => {
+    io.owner = true;
+    if (reason === 'nhân viên') vi.mocked(readWorkAI).mockResolvedValueOnce({ owner: false });
+    else vi.mocked(readWorkAI).mockRejectedValueOnce(new Error('offline'));
+    mount(undefined, '/settings/hermes');
+    expect(menuText()).not.toContain('AI công việc');
+    await waitFor(() => expect(client.isFetching()).toBe(0));
+    expect(readWorkAI).toHaveBeenCalledWith(io.org, expect.any(String), 1);
+    expect(menuText()).not.toContain('AI công việc');
+  });
+
+  it('chủ ở công ty A không thấy cài đặt AI công việc khi đổi sang công ty B hoặc đọc lỗi', async () => {
+    io.multi = io.owner = true;
+    io.org = 'org-a';
+    vi.mocked(readWorkAI).mockResolvedValueOnce({ owner: true }).mockResolvedValueOnce({ owner: false })
+      .mockRejectedValueOnce(new Error('offline'));
+    const view = mount(undefined, '/settings/hermes');
+    expect(menuText()).not.toContain('AI công việc');
+    await waitFor(() => expect(menuText()).toContain('AI công việc'));
+    for (const org of ['org-b', 'org-c']) {
+      io.org = org;
+      view.rerender(tree());
+      expect(menuText()).not.toContain('AI công việc');
+      await waitFor(() => expect(client.isFetching()).toBe(0));
+      expect(menuText()).not.toContain('AI công việc');
+    }
+    expect(vi.mocked(readWorkAI).mock.calls.map(([org]) => org)).toEqual(['org-a', 'org-b', 'org-c']);
+  });
+
+  it('bốn nhóm độc lập, chỉ tab đang mở được đánh dấu, không đưa trang cá nhân vào Người dùng', async () => {
+    io.perms = { __superadmin: true };
+    io.superAdmin = true;
+    io.owner = true;
+    vi.mocked(readWorkAI).mockResolvedValueOnce({ owner: true });
+    mount(undefined, '/settings/hermes?from=zalo&tab=bai-hoc');
+    await waitFor(() => expect(menuText()).toContain('AI công việc'));
+    const group = screen.getByText('CÀI ĐẶT HỆ THỐNG').parentElement!;
+    const toggles = [...group.querySelectorAll('button[aria-expanded][aria-controls]')];
+    expect(toggles.map(el => el.textContent)).toEqual(['Văn phòng', 'Quản lý', 'Người dùng', 'AI']);
+    for (const button of toggles.slice(0, 3)) fireEvent.click(button);
+    expect([...group.querySelectorAll('a')].map(a => a.getAttribute('href'))).toEqual([
+      '/settings/organization', '/settings/templates', '/settings/general', '/settings/categories',
+      '/settings/members', '/settings/roles', '/settings/hermes', '/settings/hermes?tab=bai-hoc',
+      '/my-day/ai?tab=settings', '/settings/ai-routing',
+    ]);
+    const current = () => [...nav().querySelectorAll('a[aria-current=page]')].map(a => a.textContent);
+    expect(current()).toEqual(['Bài học chờ duyệt']);
+    fireEvent.click(within(group).getByText('Kết nối Hermes'));
+    expect(current()).toEqual(['Kết nối Hermes']);
+    fireEvent.click(within(group).getByText('AI công việc'));
+    expect(current()).toEqual(['AI công việc']);
+  });
+
+  it('nhân viên chỉ thấy kết nối cá nhân, kể cả khi bản đã lưu đẩy link quản trị lên đầu', () => {
+    io.perms = {};
+    stored = { v: 1, groups: [{ id: 'theo-doi-nhanh', items: [
+      '/settings/hermes?tab=bai-hoc', '/my-day/ai?tab=settings', '/settings/ai-routing',
+    ] }] };
+    mount(undefined, '/settings/hermes');
+    for (const label of ['Văn phòng', 'Quản lý', 'Người dùng', 'Bài học chờ duyệt', 'AI công việc', 'Nguồn AI']) {
+      expect(menuText()).not.toContain(label);
+    }
+    expect(menuText()).toContain('Kết nối Hermes');
+  });
+
+  it('phân biệt quyền xem thành viên, quyền duyệt, chủ công ty và super admin', async () => {
+    io.perms = { users: { view: true } };
+    const view = mount(undefined, '/settings/hermes');
+    expect(menuText()).toContain('Người dùng');
+    expect(menuText()).not.toContain('Bài học chờ duyệt');
+    io.perms = { users: { edit: true } };
+    view.rerender(tree());
+    expect(menuText()).toContain('Bài học chờ duyệt');
+    expect(menuText()).not.toContain('Người dùng');
+    expect(menuText()).not.toContain('Nguồn AI');
+    expect(readWorkAI).not.toHaveBeenCalled();
+    io.owner = true;
+    vi.mocked(readWorkAI).mockResolvedValueOnce({ owner: true });
+    view.rerender(tree());
+    await waitFor(() => expect(menuText()).toContain('AI công việc'));
+    expect(menuText()).not.toContain('Nguồn AI');
+    io.owner = false;
+    io.superAdmin = true;
+    view.rerender(tree());
+    expect(menuText()).not.toContain('AI công việc');
+    expect(menuText()).toContain('Nguồn AI');
+  });
+
+  it('tách vỏ mặc định cũ và giữ nguyên trang đã ẩn hoặc đã chuyển chỗ', () => {
+    io.perms = { __superadmin: true };
+    stored = { v: 1, groups: [
+      { id: 'theo-doi-nhanh', items: ['/settings/templates'] },
+      { id: 'cai-dat-he-thong', items: [{ id: 'cai-dat-he-thong', pages: ['/settings/general', '/settings/members'] }] },
+    ], hidden: ['/settings/categories', '/settings/organization'] };
+    mount(undefined, '/settings/general');
+    expect(menuText()).not.toContain('Văn phòng');
+    expect(menuText()).not.toContain('Cài đặt hệ thống');
+    expect(menuText()).not.toContain('Danh mục khác');
+    expect(menuText()).toContain('Cài đặt chung');
+    expect(nav().querySelectorAll('a[href="/settings/templates"]')).toHaveLength(1);
+  });
+});
 
 describe('hồ sơ ở chân menu', () => {
   it('không đưa lại mục tài khoản từ menu đã lưu vào danh mục hoặc trình sắp xếp', async () => {
