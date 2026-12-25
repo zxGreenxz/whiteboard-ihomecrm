@@ -13,14 +13,14 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import {
-  Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter,
+  Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogFooter,
 } from "@/components/ui/dialog";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Plus, Copy, ExternalLink, Pencil, Trash2, Ban, RotateCcw } from "lucide-react";
-import { toast } from "sonner";
+import { copyRoomShareLink as copyLink } from "@/components/sale-phong/copyRoomShareLink";
 import { roomShareUrl } from "@/lib/publicLinks";
 import {
   usePublicRoomTokens, useCreatePublicRoomToken, useUpdateTokenLabel,
@@ -51,15 +51,6 @@ export default function ShareTokensTab() {
   const [editLabel, setEditLabel] = useState("");
   const [revoking, setRevoking] = useState<PublicRoomToken | null>(null);
   const [deleting, setDeleting] = useState<PublicRoomToken | null>(null);
-
-  const copyLink = async (token: string) => {
-    try {
-      await navigator.clipboard.writeText(roomShareUrl(token));
-      toast.success("Đã copy link — dán gửi khách ngay");
-    } catch {
-      toast.error("Trình duyệt chặn copy — hãy copy thủ công");
-    }
-  };
 
   const [writeError,setWriteError]=useState('');
   // Đợt 8: thao tác link không còn khoá màn khi kết quả chưa rõ — câu báo hiện tại chỗ, bấm lại được (hook tự đọc lại
@@ -171,7 +162,7 @@ export default function ShareTokensTab() {
             <Label htmlFor="new-label">Nhãn (tuỳ chọn)</Label>
             <Input id="new-label" placeholder="VD: Gửi sale khu Gò Vấp" value={newLabel}
               onChange={(e) => setNewLabel(e.target.value)} onKeyDown={(e) => e.key === "Enter" && doCreate()} />
-            <p className="text-xs text-muted-foreground">Link sẽ được tạo ngẫu nhiên và copy sẵn vào clipboard.</p>
+            <DialogDescription className="text-xs">Link sẽ được tạo ngẫu nhiên và copy sẵn vào clipboard.</DialogDescription>
           </div>
           {errorNotice}
           <DialogFooter>
@@ -184,7 +175,10 @@ export default function ShareTokensTab() {
       {/* Đổi nhãn */}
       <Dialog open={!!editing} onOpenChange={(o) => !o && setEditing(null)}>
         <DialogContent>
-          <DialogHeader><DialogTitle>Đổi nhãn link</DialogTitle></DialogHeader>
+          <DialogHeader>
+            <DialogTitle>Đổi nhãn link</DialogTitle>
+            <DialogDescription className="sr-only">Nhập nhãn mới để nhận biết link chia sẻ này.</DialogDescription>
+          </DialogHeader>
           <div className="space-y-2 py-2">
             <Label htmlFor="edit-label">Nhãn</Label>
             <Input id="edit-label" value={editLabel} onChange={(e) => setEditLabel(e.target.value)}

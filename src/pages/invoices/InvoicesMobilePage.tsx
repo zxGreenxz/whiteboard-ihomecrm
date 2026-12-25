@@ -1,3 +1,4 @@
+import { compactAmount as compact } from "@/lib/amountDisplay";
 import { QueryRegion } from "@/components/errors/QueryRegion";
 import { LoadingState, SkeletonBar } from "@/components/loading/LoadingState";
 import { useState, useEffect, useMemo } from "react";
@@ -28,14 +29,6 @@ import GenerateInvoiceDialog from "@/components/invoices/GenerateInvoiceDialog";
 import ChangeBreakdownDialog from "@/components/invoices/ChangeBreakdownDialog";
 import DepositBreakdownDialog from "@/components/invoices/DepositBreakdownDialog";
 import InvoiceRoundingReportButton from "@/components/invoices/InvoiceRoundingReportButton";
-
-const compact = (n: number) => {
-  const a = Math.abs(n);
-  if (a >= 1e9) return (n / 1e9).toFixed(1).replace(/\.0$/, "") + "tỷ";
-  if (a >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, "") + "tr";
-  if (a >= 1e3) return (n / 1e3).toFixed(0) + "k";
-  return n.toLocaleString("vi-VN");
-};
 
 const fmtBillingMonth = (m: string | null | undefined) => {
   if (!m) return null;

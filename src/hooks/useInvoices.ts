@@ -1401,6 +1401,16 @@ export const useRestoreInvoice = () => {
   });
 };
 
+function invoiceCancellationError(error: Error) {
+  return {
+    variant: 'destructive' as const,
+    title: 'Có lỗi xảy ra khi huỷ hoá đơn',
+    description: error instanceof FinancialWorkflowError
+      ? workflowErrorMessage(error, "huỷ hoá đơn")
+      : invoiceFailureMessage(error, "huỷ hoá đơn"),
+  };
+}
+
 /**
  * Super admin huỷ hoá đơn sau khi mọi payment đã được hoàn tác. Credit đã áp
  * được unwind bằng bút toán đối ứng; không hard-delete payment hay ledger.
@@ -1442,13 +1452,7 @@ export const useForceCancelInvoice = () => {
 
       toast(invoiceLifecycleFeedback(result,"huỷ"));
     },
-    onError: (error: Error, invoiceId: string) => {
-      toast({
-        variant: 'destructive',
-        title: 'Có lỗi xảy ra khi huỷ hoá đơn',
-        description: error instanceof FinancialWorkflowError ? workflowErrorMessage(error,"huỷ hoá đơn") : invoiceFailureMessage(error,"huỷ hoá đơn"),
-      });
-    },
+    onError: (error: Error) => { toast(invoiceCancellationError(error)); },
   });
 };
 
@@ -1504,12 +1508,6 @@ export const useCancelInvoice = () => {
 
       toast(invoiceLifecycleFeedback(result,"huỷ"));
     },
-    onError: (error: Error, invoiceId: string) => {
-      toast({
-        variant: 'destructive',
-        title: 'Có lỗi xảy ra khi huỷ hoá đơn',
-        description: error instanceof FinancialWorkflowError ? workflowErrorMessage(error,"huỷ hoá đơn") : invoiceFailureMessage(error,"huỷ hoá đơn"),
-      });
-    },
+    onError: (error: Error) => { toast(invoiceCancellationError(error)); },
   });
 };

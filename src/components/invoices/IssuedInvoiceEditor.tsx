@@ -1,3 +1,4 @@
+import { representativeName } from '@/lib/invoiceRepresentative';
 import { lazy, Suspense, useMemo, useRef, useState } from 'react';
 import { useForm, type Resolver } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -37,12 +38,6 @@ const adjustmentEntrySchema = invoiceEntrySchema.extend({
   reason: issuedInvoiceSchema.shape.reason,
 });
 type AdjustmentEntryValues = InvoiceEntryValues & { reason: string };
-
-function representativeName(invoice: InvoiceWithRelations): string {
-  const ccs = invoice.contract?.contract_customers ?? [];
-  const rep = ccs.find((c) => c.is_representative) ?? ccs[0];
-  return rep?.customer?.full_name ?? invoice.tenant?.full_name ?? '';
-}
 
 /** Ảnh chụp lúc mở: tài liệu + token đồng thời + bản tách về form, đi cùng nhau. */
 function openSnapshot(invoice: InvoiceWithRelations) {
