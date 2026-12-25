@@ -770,3 +770,89 @@ Deno.test("Lô toàn tệp quá giờ vẫn lưu danh sách chưa đọc, không
     check(response.status === 204 && calls.length === 4);
   });
 });
+
+const blocked = { ...chat, i: 2, body: "Hay bị nghẹt nước" };
+const promised = { ...chat, i: 0, side: "out", body: "Xíu a ghé làm cho" };
+const drainList = (messages: unknown[], existing: string[] = [], unreadable: number[] = []) =>
+  validate("zalo", { items: [] }, { messages, existing, unreadable }).items as { i: number; title: string }[];
+
+Deno.test("AI trả rỗng khi khách báo nghẹt và nhân viên hứa ghé, nhắc xác minh đúng nguồn một lần", async () => {
+  const messages = [
+    { ...chat, i: 1, body: "Với nước nó không chảy xuống hết á" },
+    blocked, { ...chat, i: 3, body: "Chỗ thoát nước á" }, promised,
+    { ...chat, i: 0, body: "Dạ cảm ơn anh" },
+  ];
+  const result = await mediaReview(messages, (_url, init) => {
+    const prompt = JSON.parse(String(init?.body)).messages[0].content;
+    check(prompt.includes("chưa xác nhận xong") && prompt.includes("phòng khác"));
+    return Promise.resolve(chatResponse({ items: [] }));
+  });
+  check(!result.unreadable.length && result.items.length === 1 && result.items[0].i === blocked.i);
+  check(result.items[0].title.includes("thoát nước") && !/\d|hẹn/i.test(result.items[0].title));
+  check(Object.keys(result.items[0]).sort().join() === "i,title,why");
+  const withTask = validate("zalo", { items: [sample(2, "Kiểm tra cống")] }, { messages });
+  check(Array.isArray(withTask.items) && withTask.items.length === 1 && withTask.items[0].title === "Kiểm tra cống");
+});
+
+Deno.test("Có cả lời báo nước không thoát và lời hứa ghé, không cần ngày giờ, không nhân đôi tin lặp", () => {
+  for (const body of [
+    "Với nước nó không chảy xuống hết á", "Nước không thoát", "Cống bị tắc", "Nghẹt ống thoát nước", "Nuoc khong rut",
+  ]) {
+    for (const reply of ["Xíu a ghé làm cho", "Anh sẽ qua xử lý", "Lát nữa anh ghé kiểm tra nhé"]) {
+      const source = { ...blocked, body };
+      const result = drainList([source, { ...source, i: 5 }, { ...promised, body: reply }]);
+      check(result.length === 1 && result[0].i === 5, body + " / " + reply);
+    }
+  }
+});
+
+Deno.test("Bỏ sửa xong, hủy, phủ định, lời hứa sai phòng, khác cuộc trò chuyện và nguồn cũ hoặc bị lỗi", () => {
+  for (const body of [
+    "Đã làm xong rồi nhé", "Đã xử lý rồi", "Hết nghẹt rồi", "Nước chảy bình thường", "Em hủy nhé", "Khỏi ghé nha",
+    "Không cần qua nữa", "Em nhầm ạ", "Không còn nghẹt", "Em tự sửa được rồi", "Đã xử lý", "Đừng qua nữa",
+  ]) {
+    check(!drainList([blocked, promised, { ...chat, i: 0, body }]).length, body);
+    check(!drainList([blocked, { ...promised, body }, promised]).length, body);
+  }
+  for (const body of [
+    "Chỗ thoát nước á", "Nước có bị nghẹt không?", "Không phải bị nghẹt nước", "Cống không bị tắc",
+    "Nếu bị nghẹt nước thì báo ai", "Hết nghẹt nước rồi", "Mất nước", "Vòi nước không chảy",
+  ]) check(!drainList([{ ...blocked, body }, promised]).length, body);
+  for (const body of [
+    "Xíu anh ghé làm cho được không?", "Xíu anh không ghé làm được", "Xíu anh ghé thu tiền", "Đã ghé xử lý rồi", "Ok",
+  ]) check(!drainList([blocked, { ...promised, body }]).length, body);
+  for (const messages of [
+    [blocked], [promised, blocked], [{ ...blocked, i: 0 }, promised], [{ ...blocked, side: "out" }, promised],
+    [blocked, { ...promised, side: "in" }], [blocked, { ...promised, room: "G04" }],
+    [blocked, { ...promised, thread: 2 }], [blocked, { ...promised, building: "121AB" }],
+    [blocked, { ...chat, body: "Máy lạnh lại hư rồi" }, promised],
+    [blocked, { ...promised, time: "2026-12-26 18:00" }], [blocked, { ...promised, time: "2026-12-24 12:00" }],
+  ]) check(!drainList(messages).length);
+  check(!drainList([blocked, promised], [], [blocked.i]).length);
+});
+
+Deno.test("Giữ lời hẹn sau khi trao đổi cách vào phòng, phân biệt câu hỏi với xác nhận hoàn tất", () => {
+  const messages = [
+    { ...chat, i: 1, body: "Với nước nó không chảy xuống hết á" }, blocked,
+    { ...promised, body: "Chỗ nào em?" }, { ...chat, i: 3, body: "Ở lỗ thoát nước" },
+    { ...promised, body: "Anh qua bây giờ được chứ?" },
+    { ...chat, i: 4, body: "Em sẽ mở cửa cho anh" },
+    { ...chat, i: 5, body: "Em đang ở nhà" }, { ...promised, body: "Được em" }, promised,
+  ];
+  check(drainList(messages).length === 1);
+  for (const body of ["Vẫn chưa xong", "Đã sửa nhưng vẫn nghẹt", "Xong chưa?"]) {
+    check(drainList([...messages, { ...chat, body }]).length === 1, body);
+  }
+  check(!drainList([...messages, { ...chat, body: "Xong rồi nha" }]).length);
+});
+
+Deno.test("Cùng sự cố thoát nước chỉ trùng khi cùng tòa và phòng đã xác minh", () => {
+  const batch = [blocked, promised];
+  for (const title of ["Thông cống", "Kiểm tra nghẹt nước", "Xử lý thoát nước", "Thông tắc bồn cầu"]) {
+    check(!drainList(batch, ["[321QA · G03] " + title]).length, title);
+    check(drainList(batch, ["[321QA · G04] " + title, "[121AB · G03] " + title]).length === 1, title);
+  }
+  check(drainList(batch, ["[321QA · G03] Sửa khóa cửa"]).length === 1);
+  check(!drainList(batch, ["Thông cống phòng G03 - 321QA"]).length);
+  check(drainList(batch, ["[321QA · G04] Sửa thoát nước giống G03"]).length === 1);
+});
