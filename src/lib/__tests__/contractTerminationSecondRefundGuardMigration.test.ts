@@ -438,7 +438,7 @@ describe('migration — ghim bản đang chạy và tự kiểm catalog', () => 
   // chỗ đóng hợp đồng và nguồn của phiếu hoàn; mẩu vá đụng tới thì bài này đỏ để người sửa cập nhật hàm giả.
   it('mẩu vá mới của hàm trả phòng thật không đổi phần mà hàm giả đang đứng thay', () => {
     const va = readdirSync('supabase/migrations').filter((f) => f.endsWith('.sql')).sort()
-      .flatMap((f) => mauVaCua(readFileSync(join('supabase/migrations', f), 'utf8').replaceAll('\r', '')))
+      .flatMap((f) => mauVaCua(readFileSync(join('supabase/migrations', f), 'utf8').replace(/\r/g, '')))
       .filter((v) => v.ten === 'public.terminate_contract_move_out_impl');
     expect(va.length).toBeGreaterThan(0);
     for (const [cu, moi] of va.flatMap((v) => v.cap)) {
