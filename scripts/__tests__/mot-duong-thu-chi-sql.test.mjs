@@ -3,10 +3,11 @@
 // ghi-so-khoa-cong-ty-truoc-sql.test.mjs.
 //
 // Test bám hợp đồng: mã lỗi, trạng thái phiếu, bút toán, số dư. Không ghim câu chữ báo lỗi.
-// Chưa phủ: lương, hoa hồng, chia lợi nhuận, hoàn khách, bỏ cọc, bàn giao tiền, phiếu THU, chốt lợi nhuận tháng.
+// Lương: chỉ phủ chỗ chặn trả hai lần. Chưa phủ: phần còn lại của lương, hoa hồng, chia lợi nhuận, hoàn khách, bỏ cọc, bàn giao tiền, phiếu THU, chốt lợi nhuận tháng.
 import { readFileSync, readdirSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CHU, CTY, GIU_A, GIU_AB, LAP, NGOAI, NGUONG, SO_A, SO_B, SO_KHAC, SO_KHOA, SO_SAP_CHOT, TOA, homNay, lenh, maBam, moNen } from './mot-duong-thu-chi-nen.mjs';
+import { thanHamSong } from '../lib/than-ham-song.mjs';
 
 const CHUA_CHI = { duyet: 'UNAPPROVED', so: 'UNPOSTED', xem: 'PENDING', soQuy: null };
 const daChi = (soQuy) => ({ duyet: 'APPROVED', so: 'POSTED', soQuy });
@@ -283,11 +284,49 @@ describe('chi nhiều', () => {
     expect([await n.soDu(SO_A), await n.soDu(SO_B)]).toEqual(truoc);
   });
 
+  it('tổng tiền khác số trên hộp (có phiếu vừa bị sửa): không phiếu nào được chi; đúng tổng thì chi', async () => {
+    const ds = [await lapXong(), await lapXong({ tien: 150_000 })], truoc = await n.soDu(SO_A);
+    expect(await n.bam(GIU_AB, lenh.chiNhieu(ds, SO_A, { expectedTotal: TIEN + 100_000 }))).toMatchObject({ ma: 'PT409' });
+    for (const ie of ds) expect(await n.phieu(ie)).toMatchObject(CHUA_CHI);
+    expect(await n.soDu(SO_A)).toBe(truoc);
+    expect(xong(await n.bam(GIU_AB, lenh.chiNhieu(ds, SO_A, { expectedTotal: TIEN + 150_000 })))).toMatchObject({ count: 2, total: TIEN + 150_000 });
+  });
+
   it('gửi lại cùng mã lần bấm: cùng câu trả lời, không chi thêm', async () => {
     const ds = [await lapXong(), await lapXong()], cau = lenh.chiNhieu(ds, SO_A);
     const dau = xong(await n.bam(GIU_AB, cau)), truoc = await n.soDu(SO_A);
     expect(xong(await n.bam(GIU_AB, cau))).toEqual(dau);
     expect(await n.soDu(SO_A)).toBe(truoc);
+  });
+});
+
+describe('trả lương nhiều đợt', () => {
+  // Cửa lập phiếu lương thật cần cả bảng lương nên không nằm trong nền; ở đây thay bằng hàm giả trả về phiếu đã lập sẵn, và ghi
+  // đúng dòng thao tác mà hàm trả lương tra. Thân hàm trả lương là thân thật.
+  const NV = LAP, KY = '2026-12-01';
+  const ghiThaoTac = (ie, khoa) => n.pool.query(`INSERT INTO app_private.canonical_write_operations(organization_id,operation,subject_scope,actor_id,idempotency_key,payload_hash,subject_id,response_payload,completed_at)
+    VALUES($1,'salary.payout.v1',$2,$3,$4,md5($4),$5,'{}',now())`, [CTY, `${NV}|${KY}`, CHU, khoa, ie]);
+  const lapSan = (ie) => n.pool.query(`CREATE OR REPLACE FUNCTION public.salary_payout_v1(p_staff_id uuid, p_period_month date, p_take_home numeric, p_account_id uuid, p_voucher_date date, p_note text,
+    p_idempotency_key text, p_rent_invoice_id uuid DEFAULT NULL, p_rent_amount numeric DEFAULT NULL) RETURNS json LANGUAGE sql AS $$ SELECT json_build_object('salary_voucher_id','${ie}') $$`);
+  const tra = (khoa) => ['SELECT public.thu_chi_tra_luong_v1($1::jsonb) r', [JSON.stringify({ staffId: NV, periodMonth: KY, takeHome: TIEN, cashbookId: SO_B, paidOn: homNay(), idempotencyKey: khoa })]];
+
+  it('kỳ còn một phiếu lương chưa chi thì không trả thêm; chi hoặc huỷ phiếu đó rồi mới trả tiếp; gửi lại lần đã xong vẫn trả đúng câu cũ', async () => {
+    const [cu, moi] = [await lapXong(), await lapXong()], truoc = await n.soDu(SO_B);
+    await ghiThaoTac(cu, maBam()); await ghiThaoTac(moi, maBam()); await lapSan(moi);
+    await n.pool.query(`${thanHamSong('public.thu_chi_tra_luong_v1').sql}; GRANT EXECUTE ON FUNCTION public.thu_chi_tra_luong_v1(jsonb) TO authenticated`);
+    const chan = await n.bam(CHU, tra('luong-dot-2'));
+    expect(chan, chan.loi).toMatchObject({ ma: '55000' });
+    expect(await n.phieu(moi)).toMatchObject(CHUA_CHI);
+    expect(await n.soDu(SO_B)).toBe(truoc);
+
+    xong(await n.bam(LAP, lenh.huy(cu)));
+    const kq = xong(await n.bam(CHU, tra('luong-dot-2')));
+    expect(kq.voucherId).toBe(moi);
+    expect(await n.soDu(SO_B)).toBe(truoc - TIEN);
+
+    const treo = await lapXong(); await ghiThaoTac(treo, maBam());
+    expect(xong(await n.bam(CHU, tra('luong-dot-2')))).toEqual(kq);
+    expect(await n.soDu(SO_B)).toBe(truoc - TIEN);
   });
 });
 

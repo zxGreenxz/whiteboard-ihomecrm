@@ -1578,6 +1578,7 @@ DECLARE
   v_ds   jsonb := '[]'::jsonb;
   v_da_chi uuid[];
   v_tong numeric := 0;
+  v_thay numeric := NULLIF(input->>'expectedTotal', '')::numeric;   -- tổng tiền người bấm nhìn thấy trên hộp
 BEGIN
   IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'Bạn chưa đăng nhập.' USING ERRCODE = '42501';
@@ -1604,12 +1605,17 @@ BEGIN
     WHERE ie.id = ANY (v_ids) AND ie.type = 'EXPENSE' AND ie.organization_id = ANY (public.my_org_ids()) ORDER BY ie.id FOR UPDATE;
   FOREACH v_id IN ARRAY v_ids LOOP
     v_kq := app_private.thu_chi_chi_loi_v1(
-      (input - ARRAY['voucherIds', 'expectedApprovalVersion', 'expectedPostingVersion'])
+      (input - ARRAY['voucherIds', 'expectedTotal', 'expectedApprovalVersion', 'expectedPostingVersion'])
       || jsonb_build_object('voucherId', v_id, 'idempotencyKey', v_khoa || ':' || v_id::text),
       'thu_chi.chi.v1');
     v_ds := v_ds || jsonb_build_object('voucherId', v_id, 'postingId', v_kq->>'postingId', 'warnings', v_kq->'warnings');
   END LOOP;
   SELECT COALESCE(sum(ie.total_amount), 0) INTO v_tong FROM public.income_expenses ie WHERE ie.id = ANY (v_ids);
+  -- Có phiếu vừa bị sửa tiền sau khi mở hộp: không phiếu nào được chi, người bấm xem lại số mới.
+  IF v_thay IS NOT NULL AND v_thay <> v_tong THEN
+    RAISE EXCEPTION 'Tổng tiền các phiếu vừa đổi từ % thành %. Tải lại rồi bấm lần nữa.', app_private.thu_chi_tien_v1(v_thay), app_private.thu_chi_tien_v1(v_tong)
+      USING ERRCODE = 'PT409';
+  END IF;
   RETURN jsonb_build_object('count', array_length(v_ids, 1), 'total', v_tong, 'results', v_ds);
 END
 $function$;
@@ -2505,6 +2511,14 @@ BEGIN
      WHERE ie.id = p_voucher;
   END IF;
   DELETE FROM app_private.commission_reason_contexts WHERE context_id = v_ctx;
+  -- Một kỳ lương trả nhiều đợt: dấu «phiếu trả lương» chuyển về phiếu vừa hoàn tác để màn Lương mở đúng phiếu còn phải chi.
+  IF v_ie.type = 'EXPENSE' AND v_ie.salary_staff_id IS NOT NULL THEN
+    UPDATE public.salary_monthly sm SET payout_voucher_id = p_voucher, updated_at = now()
+     WHERE sm.payout_voucher_id IS DISTINCT FROM p_voucher
+       AND EXISTS (SELECT 1 FROM app_private.canonical_write_operations o
+                    WHERE o.organization_id = v_ie.organization_id AND o.operation = 'salary.payout.v1' AND o.subject_id = p_voucher
+                      AND sm.organization_id = o.organization_id AND o.subject_scope = sm.staff_id::text || '|' || sm.period_month::text);
+  END IF;
 
   v_tra := jsonb_build_object('voucherId', p_voucher, 'reversalPostingId', v_dao,
                               'approvalStatus', CASE WHEN v_ve THEN 'UNAPPROVED' ELSE 'APPROVED' END,
@@ -3054,6 +3068,7 @@ DECLARE
   v_lap   jsonb;
   v_phieu uuid;
   v_chi   jsonb;
+  v_treo  text;
 BEGIN
   IF auth.uid() IS NULL THEN
     RAISE EXCEPTION 'Bạn chưa đăng nhập.' USING ERRCODE = '42501';
@@ -3077,6 +3092,19 @@ BEGIN
              NULLIF(btrim(COALESCE(input->>'note', '')), ''), v_khoa,
              CASE WHEN v_phong > 0 THEN v_hd END, CASE WHEN v_hd IS NOT NULL AND v_phong > 0 THEN v_phong END)::jsonb;
   v_phieu := (v_lap->>'salary_voucher_id')::uuid;
+  -- Kỳ này còn một phiếu lương chưa chi (thường là phiếu vừa hoàn tác) thì chi phiếu đó, không lập thêm: hai phiếu cùng chi
+  -- được là trả lương hai lần. Gửi lại một lần trả đã xong thì không xét.
+  SELECT app_private.thu_chi_ten_phieu_v1(e.code, e.name) INTO v_treo
+    FROM app_private.canonical_write_operations o
+    JOIN public.income_expenses e ON e.id = o.subject_id AND e.organization_id = o.organization_id
+   WHERE o.organization_id = (SELECT m.organization_id FROM public.income_expenses m WHERE m.id = v_phieu AND app_private.thu_chi_trang_thai_v1(m) = 'CHUA_CHI')
+     AND o.operation = 'salary.payout.v1'
+     AND o.subject_scope = v_nv::text || '|' || date_trunc('month', v_ky)::date::text
+     AND e.id <> v_phieu AND app_private.thu_chi_trang_thai_v1(e) = 'CHUA_CHI'
+   ORDER BY e.created_at DESC LIMIT 1;
+  IF v_treo IS NOT NULL THEN
+    RAISE EXCEPTION 'Kỳ này còn phiếu lương chưa chi: %. Mở phiếu đó ở trang Thu chi rồi bấm Chi hoặc Huỷ, sau đó mới trả tiếp.', v_treo USING ERRCODE = '55000';
+  END IF;
   v_chi := app_private.thu_chi_chi_loi_v1(jsonb_build_object(
              'voucherId', v_phieu, 'cashbookId', v_so, 'postedOn', v_ngay,
              'evidenceIds', COALESCE(input->'evidenceIds', '[]'::jsonb),
