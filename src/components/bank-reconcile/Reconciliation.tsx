@@ -172,7 +172,7 @@ function Credit({ item, access, accountId, book, home }: {
     {item.roomHints.map((hint, i) => <div key={i} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted p-3">
       <div className="min-w-0 flex-auto break-words">
         <strong>{home(hint.buildingId)} · Phòng {hint.roomName}{hint.customerName && ' · Khách ' + hint.customerName}</strong>
-        {hint.billingMonth && <p>Kỳ {hint.billingMonth}</p>}
+        {hint.billingMonth && <p>Kỳ {hint.billingMonth.slice(0, 7).split('-').reverse().join('/')}</p>}
         <p className="mt-1 text-xs leading-5">{hint.reason === 'crm:confirmed_payer'
           ? (item.payerName || 'Người này') + ' đã chuyển cho phòng này ' + hint.count + ' lần trước.'
           : messages[hint.reason]}</p>
