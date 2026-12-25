@@ -16,7 +16,27 @@ status: published
 
 Bộ hướng dẫn này được rà soát theo code, route, catalog quyền và database production hiện hành tại thời điểm ghi trong `captured.date`. Ngày này là **mốc đối chiếu tài liệu**, không phải số phiên bản sản phẩm. Mỗi trang có `captured.date` riêng; trang nào ghi ngày cũ hơn là trang chưa được chụp lại ở lần đồng bộ gần nhất.
 
+## Cập nhật 25/12/2026
+
+Chủ công ty chốt **một đường thu chi**: phiếu chi không còn bước Duyệt. Các thay đổi người dùng sẽ thấy:
+
+| Mảng | Thay đổi chính (25/12/2026) | Đọc ở trang |
+|---|---|---|
+| Phiếu chi | Chỉ còn **Chưa chi** và **Đã chi**. Người giữ sổ chọn sổ, thêm ảnh, bấm **Chi** một lần. Tự lập phiếu có ảnh và đúng sổ mình giữ thì lưu là **Đã chi** ngay. Phiếu thu làm như cũ. | [Thu chi](/03-quan-ly-van-hanh/thu-chi/) |
+| Chi nhiều phiếu | Thẻ **Chưa chi** có ô tick: chi tối đa 60 phiếu một lần, chung sổ, ngày và ảnh. | [Thu chi](/03-quan-ly-van-hanh/thu-chi/) |
+| Hoàn tác, Huỷ | Làm được ngay ở Thu chi, không phải sang trang gốc sửa lại. Vài loại phiếu chỉ có một trong hai nút. Hộp Huỷ nói trước những gì sẽ đổi theo; bảng lương, hoá đơn, cọc, hoa hồng tự tính lại. | [Thu chi](/03-quan-ly-van-hanh/thu-chi/) |
+| Mức cảnh báo | Ô **Ngưỡng tự duyệt phiếu chi** thành **Mức cảnh báo khoản chi**: vượt mức vẫn chi đủ, máy nhắc trên phiếu và báo cho chủ công ty. Công tắc **Tự động duyệt thu chi** đã gỡ. | [Cài đặt chung](/05-cai-dat/cai-dat-chung/), [Chi phí theo tòa](/05-cai-dat/chi-phi-theo-toa/) |
+| Lương | Bấm **Chi** trên bảng lương là tiền ra khỏi sổ quỹ ngay, không còn **Lập yêu cầu thanh toán**. | [Bảng lương quản lý](/03-quan-ly-van-hanh/bang-luong/) |
+| Lợi nhuận | Từ tháng 12/2026, phiếu **Chưa chi** trừ ngay vào lợi nhuận tháng phát sinh và không cản chốt tháng. Sổ quỹ trừ ở ngày bấm **Chi**. | [Quy trình chốt tháng](/01-bat-dau/quy-trinh-chot-thang/) |
+| Tiền chia lợi nhuận | Chi lợi nhuận cổ đông, tạm ứng lợi nhuận và lương điều hành vẫn phải do **chủ công ty** bấm **Chi**. | [Chia lợi nhuận](/03-quan-ly-van-hanh/chia-loi-nhuan/) |
+
+Ảnh minh hoạ của các trang trên chưa chụp lại; chỗ nào ảnh khác chữ thì làm theo chữ.
+
 ## Cập nhật 25/11/2026
+
+::: info Mục này là lịch sử
+Bước Duyệt và tab Chờ xử lý nói dưới đây đã bỏ từ 25/12/2026.
+:::
 
 Chủ công ty chốt **duyệt phiếu chỉ còn một đường duy nhất là màn Thu chi**. Các thay đổi người dùng sẽ thấy:
 
