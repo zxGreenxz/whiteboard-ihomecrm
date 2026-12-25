@@ -34,28 +34,40 @@ describe('buildPostingEvidenceItems', () => {
     expect(countUsableEvidence(items)).toBe(2);
   });
 
-  it('CHI LẠI sau khi huỷ chi: ảnh của lần chi trước mờ đi kèm lý do, ảnh mới vẫn dùng được', () => {
-    const items = buildPostingEvidenceItems({
-      attachments: [A, B],
-      sessionUploaded: [B],
-      skipped: [{ url: A, reason: 'ATTACHED' }],
-    });
-    expect(items[0]).toMatchObject({
-      url: A,
-      usable: false,
-      reason: 'ATTACHED',
-      reasonText: 'Đã dùng cho lần ghi sổ trước — mỗi lần chi cần chứng từ riêng',
-    });
-    expect(items[1]).toMatchObject({ url: B, usable: true, addedNow: true });
-    expect(countUsableEvidence(items)).toBe(1);
-  });
-
-  it('mọi ảnh đều đã dùng cho lần trước ⇒ không còn chứng từ nào ⇒ phải thêm ảnh mới', () => {
+  it('CHI LẠI sau khi Hoàn tác: ảnh của lần chi trước dùng lại được, không bắt chụp lại', () => {
     const items = buildPostingEvidenceItems({
       attachments: [A, B],
       skipped: [
         { url: A, reason: 'ATTACHED' },
         { url: B, reason: 'ATTACHED' },
+      ],
+    });
+    expect(items.every((i) => i.usable && !i.reasonText)).toBe(true);
+    expect(countUsableEvidence(items)).toBe(2);
+  });
+
+  it('ảnh hỏng mờ đi kèm lý do, ảnh mới vẫn dùng được', () => {
+    const items = buildPostingEvidenceItems({
+      attachments: [A, B],
+      sessionUploaded: [B],
+      skipped: [{ url: A, reason: 'QUARANTINED' }],
+    });
+    expect(items[0]).toMatchObject({
+      url: A,
+      usable: false,
+      reason: 'QUARANTINED',
+      reasonText: 'Ảnh đang bị cách ly',
+    });
+    expect(items[1]).toMatchObject({ url: B, usable: true, addedNow: true });
+    expect(countUsableEvidence(items)).toBe(1);
+  });
+
+  it('mọi ảnh đều hỏng ⇒ không còn chứng từ nào ⇒ phải thêm ảnh mới', () => {
+    const items = buildPostingEvidenceItems({
+      attachments: [A, B],
+      skipped: [
+        { url: A, reason: 'QUARANTINED' },
+        { url: B, reason: 'FILE_KHONG_CON_TRONG_STORAGE' },
       ],
     });
     expect(countUsableEvidence(items)).toBe(0);

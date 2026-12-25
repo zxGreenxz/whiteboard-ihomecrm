@@ -662,7 +662,7 @@ describe('Phiếu chi theo sổ tổng', () => {
       const { result, onChanged } = setup([choDuyet]);
       act(() => result.current.approve(choDuyet));
       await act(async () => { await result.current.dialogs.approve.confirm(); });
-      expect(result.current.dialogs.actionError).toMatch(/Bạn không có quyền duyệt khoản này/);
+      expect(result.current.dialogs.actionError).toMatch(/Bạn không có quyền chi khoản này/);
       expect(result.current.anyOpen).toBe(true);
       expect(m.invalidateLedger).not.toHaveBeenCalled();
       expect(onChanged).not.toHaveBeenCalled();

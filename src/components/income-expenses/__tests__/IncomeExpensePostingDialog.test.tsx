@@ -479,7 +479,7 @@ describe('phiếu chi theo sổ tổng', () => {
     render(<Khung khoaSo />);
     await waitFor(() => expect(H.goiMayChu).toHaveBeenCalled());
     fireEvent.click(screen.getByRole('button', { name: 'Chi' }));
-    await screen.findByText('Sổ tổng chưa bật — chưa duyệt hay chi phiếu này được (vẫn huỷ được).');
+    await screen.findByText('Sổ tổng chưa bật — chưa chi phiếu này được (vẫn huỷ được).');
   });
 });
 

@@ -263,7 +263,7 @@ it("làm mới từ trang sau tải lại trang đầu khi ứng dụng có cach
     .mockResolvedValueOnce({ data: { ...page, items: [{ ...item, event: "ADMIN_TEST" }] } });
   fireEvent.click(historyTab);
   fireEvent.click(await screen.findByText("Trang sau"));
-  await screen.findByText("Phiếu của tôi được duyệt / bị từ chối");
+  await screen.findByText("Phiếu của tôi được chi hoặc bị huỷ");
   fireEvent.click(screen.getByText("Làm mới"));
   expect(await screen.findByText("Thông báo thử", { selector: "span" })).toBeTruthy();
   expect(h.rpc.mock.calls.filter(([fn]) => fn === "notification_member_history_v1")).toHaveLength(3);

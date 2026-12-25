@@ -12,12 +12,12 @@ vi.mock('@/hooks/useNotificationSettings',async original=>({...await original<ty
 import NotificationOrgConfigCard from './NotificationOrgConfigCard';
 import {NotificationOrgConfigConflictError} from '@/hooks/useNotificationSettings';
 beforeEach(()=>{vi.clearAllMocks();m.data=fresh();});afterEach(cleanup);
-const threshold=()=>screen.getByRole('textbox',{name:/Ngưỡng tiền · Phiếu của tôi được duyệt/}) as HTMLInputElement;
+const threshold=()=>screen.getByRole('textbox',{name:/Ngưỡng tiền · Phiếu của tôi được chi/}) as HTMLInputElement;
 
-it('ngưỡng tiền chỉ có ở E2/E3, không có ở phiếu chờ duyệt (E1)',()=>{
+it('ngưỡng tiền chỉ có ở E2/E3, không có ở phiếu chưa chi và khoản chi cần xem lại (E1)',()=>{
  render(<NotificationOrgConfigCard organizationId="org-a" canEdit/>);
  expect(threshold()).toBeTruthy();
- expect(screen.queryByRole('textbox',{name:/Ngưỡng tiền · Phiếu chờ tôi duyệt/})).toBeNull();
+ expect(screen.queryByRole('textbox',{name:/Ngưỡng tiền · Phiếu chưa chi và khoản chi cần xem lại/})).toBeNull();
  expect(screen.getByText(/Cấu hình công ty · Công ty A/)).toBeTruthy();
 });
 it('currency invalid raw cannot turn into null then save',async()=>{
@@ -36,11 +36,11 @@ it('lưu chỉ gửi họ vừa đổi, kèm updated_at của bản mà bản nh
 it('PT409: báo người khác vừa sửa, bỏ bản nháp và hiện bản mới nhất',async()=>{
  m.save.mockImplementation((_change:unknown,opts:{onError:(e:Error)=>void})=>{m.data={...fresh(),events:{...fresh().events,E1:{enabled:false,min_amount:null}},updatedAt:'2026-10-21T03:00:00Z'};opts.onError(new NotificationOrgConfigConflictError({code:'PT409'}));});
  render(<NotificationOrgConfigCard organizationId="org-a" canEdit/>);
- fireEvent.click(screen.getByRole('switch',{name:'Phiếu của tôi được duyệt / bị từ chối'}));
+ fireEvent.click(screen.getByRole('switch',{name:'Phiếu của tôi được chi hoặc bị huỷ'}));
  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Lưu cấu hình'}));});
  expect(screen.getByRole('alert').textContent).toContain('Cấu hình vừa được người khác sửa — đã tải lại');
- await waitFor(()=>expect(screen.getByRole('switch',{name:'Phiếu chờ tôi duyệt'}).getAttribute('aria-checked')).toBe('false'));
- expect(screen.getByRole('switch',{name:'Phiếu của tôi được duyệt / bị từ chối'}).getAttribute('aria-checked')).toBe('true');
+ await waitFor(()=>expect(screen.getByRole('switch',{name:'Phiếu chưa chi và khoản chi cần xem lại'}).getAttribute('aria-checked')).toBe('false'));
+ expect(screen.getByRole('switch',{name:'Phiếu của tôi được chi hoặc bị huỷ'}).getAttribute('aria-checked')).toBe('true');
  expect((screen.getByRole('button',{name:'Lưu cấu hình'}) as HTMLButtonElement).disabled).toBe(true);
 });
 it('khung giờ yên công ty quá dài thì cảnh báo; chỉ xem thì khoá công tắc',()=>{
