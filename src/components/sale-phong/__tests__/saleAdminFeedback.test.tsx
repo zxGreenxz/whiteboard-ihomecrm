@@ -39,12 +39,15 @@ const openGear=(mobile:boolean)=>{if(mobile)act(()=>gear?.onClick());};
 const saveButton=(mobile:boolean)=>mobile?within(screen.getByRole('dialog')).getByRole('button',{name:'Lưu cài đặt'}):screen.getByRole('button',{name:'Lưu cài đặt'});
 function links(mobile:boolean){let header:{onClick:()=>void}|null=null;const node=mobile?<MobileShareTokens onHeaderAction={value=>{header=value;}}/>:<ShareTokensTab/>;return {node,create:()=>{if(mobile)header?.onClick();else fireEvent.click(screen.getByRole('button',{name:'Tạo link mới'}));}};}
 
-it.each(['Tạo link mới', 'Đổi nhãn'])('hộp thoại %s có mô tả đọc được', async action => {
-  const view = links(false);
+it.each([
+  [false, 'Tạo link mới'], [false, 'Đổi nhãn'], [true, 'Tạo link mới'], [true, 'Đổi nhãn'],
+] as const)('mobile=%s, hộp thoại %s có mô tả đọc được', async (mobile, action) => {
+  const view = links(mobile);
   render(view.node);
-  if (action === 'Tạo link mới') view.create();
+  if (action === 'Tạo link mới') act(() => view.create());
   else fireEvent.click(screen.getByTitle(action));
-  const dialog = await screen.findByRole('dialog');
+  const dialog = await screen.findByRole('dialog', { name: /Tạo link chia sẻ|Đổi nhãn link/ });
+  expect(within(dialog).getByRole('textbox', { name: /Nhãn/ })).toBeTruthy();
   const description = document.getElementById(dialog.getAttribute('aria-describedby') || '');
   expect(description?.textContent?.trim()).toBeTruthy();
 });

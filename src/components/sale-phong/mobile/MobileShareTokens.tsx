@@ -3,7 +3,7 @@ import {LoadingState} from '@/components/loading/LoadingState';
 import {createTokenErrorMessage,tokenAdminErrorMessage,tokenRemovalWarnings} from '@/lib/publicRoomFeedback';
 import {useOrganization} from '@/contexts/OrganizationContext';
 import TokenRemovalWarnings from "../TokenRemovalWarnings";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { copyRoomShareLink as copyLink } from "@/components/sale-phong/copyRoomShareLink";
 import {
   Info, Share2, Copy, ExternalLink, Pencil, Trash2, Ban, RotateCcw,
@@ -36,6 +36,7 @@ export default function MobileShareTokens({ onHeaderAction }: { onHeaderAction: 
   const orgReady=!!selectedOrganizationId;
 
   const [editing, setEditing] = useState<PublicRoomToken | null>(null); // null = create, token = edit
+  const sheetId = useId();
   const [sheetOpen, setSheetOpen] = useState(false);
   const [label, setLabel] = useState("");
   const [confirm, setConfirm] = useState<{ kind: "revoke" | "delete"; token: PublicRoomToken } | null>(null);
@@ -119,13 +120,14 @@ export default function MobileShareTokens({ onHeaderAction }: { onHeaderAction: 
       )}
 
       {/* create / edit link */}
-      <SaleSheet open={sheetOpen} onClose={() => setSheetOpen(false)}>
-        <h3>{editing ? "Đổi nhãn link" : "Tạo link chia sẻ"}</h3>
-        <p className="desc">
+      <SaleSheet open={sheetOpen} onClose={() => setSheetOpen(false)}
+        labelledBy={sheetId + "-title"} describedBy={sheetId + "-desc"}>
+        <h3 id={sheetId + "-title"}>{editing ? "Đổi nhãn link" : "Tạo link chia sẻ"}</h3>
+        <p id={sheetId + "-desc"} className="desc">
           {editing ? "Đặt tên dễ nhớ để phân biệt link gửi cho từng nhóm khách/sale." : "Link tạo ngẫu nhiên & copy sẵn vào clipboard để gửi khách."}
         </p>
-        <label className="sl">Nhãn link</label>
-        <input className="sp-input" value={label} placeholder="VD: Gửi sale khu Gò Vấp"
+        <label className="sl" htmlFor={sheetId + "-label"}>Nhãn link</label>
+        <input id={sheetId + "-label"} className="sp-input" value={label} placeholder="VD: Gửi sale khu Gò Vấp"
           onChange={(e) => setLabel(e.target.value)} onKeyDown={(e) => e.key === "Enter" && save()} />
         {errorNotice}
         <div className="sp-sheet-btns">
@@ -137,14 +139,15 @@ export default function MobileShareTokens({ onHeaderAction }: { onHeaderAction: 
       </SaleSheet>
 
       {/* confirm revoke / delete */}
-      <SaleSheet open={!!confirm} onClose={() => setConfirm(null)}>
+      <SaleSheet open={!!confirm} onClose={() => setConfirm(null)}
+        labelledBy={sheetId + "-confirm-title"} describedBy={sheetId + "-confirm-desc"}>
         {confirm && (
           <>
             <span className={"sp-confirm-ic " + (confirm.kind === "delete" ? "danger" : "warn")}>
               {confirm.kind === "delete" ? <Trash2 size={24} /> : <Ban size={24} />}
             </span>
-            <h3 className="center">{confirm.kind === "delete" ? "Xoá link vĩnh viễn?" : "Thu hồi link này?"}</h3>
-            <p className="desc center">
+            <h3 id={sheetId + "-confirm-title"} className="center">{confirm.kind === "delete" ? "Xoá link vĩnh viễn?" : "Thu hồi link này?"}</h3>
+            <p id={sheetId + "-confirm-desc"} className="desc center">
               {confirm.kind === "delete"
                 ? "Link sẽ bị xoá khỏi hệ thống, không thể khôi phục. Nếu chỉ muốn tạm tắt, hãy dùng Thu hồi."
                 : "Khách mở link đã thu hồi sẽ thấy \"Liên kết không hợp lệ\". Bạn có thể khôi phục lại sau."}
