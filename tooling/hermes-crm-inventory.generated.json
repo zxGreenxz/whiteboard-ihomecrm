@@ -76,7 +76,7 @@
     },
     {
       "path": "src/copilot/plan/actionCatalog.ts",
-      "sha256": "925870a80abeb35b14829546cd14a59ff9a26b40b6c106ba2cdb567a5f5898bb"
+      "sha256": "fdd60ddaf031e724afd9db755f11e21b8f85464b9def8b728f83cf6a89e981e1"
     },
     {
       "path": "src/copilot/plan/planClient.ts",
@@ -104,7 +104,7 @@
     },
     {
       "path": "src/copilot/tools/nghiepVuTools.ts",
-      "sha256": "72f70b52c4a173506cd65178d3017925a928efdfdd0d59f52c7594ee0d48d462"
+      "sha256": "bd55000ed3404a0aa55da8c5bf6f3d7c89aaf34926a175bc4472de521b3690a3"
     },
     {
       "path": "src/copilot/tools/organizationScope.ts",
@@ -120,7 +120,7 @@
     },
     {
       "path": "src/copilot/tools/writeTools.ts",
-      "sha256": "c7dedc1dea955838f1992181088be070bb39aa9c001c0551518b7779fd4089bd"
+      "sha256": "a25f39a0e63796b9371d9838341294d9e42dc3acd174b1848e027a060848bcd7"
     },
     {
       "path": "src/copilot/uiControlAvailability.ts",
@@ -335,7 +335,7 @@
       "id": "bang_luong_ky",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 2200
+        "line": 2201
       },
       "legacyCategory": "read",
       "semanticCategory": "read",
@@ -377,7 +377,7 @@
             "name": "chotToChuc",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2222
+              "line": 2223
             }
           }
         ],
@@ -389,7 +389,7 @@
         "declaration": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 2211
+            "line": 2212
           },
           "expression": "z.object({\n    ky: z\n      .string()\n      .regex(/^\\d{4}-\\d{2}$/)\n      .optional()\n      .describe('Kỳ lương YYYY-MM. Bỏ trống = kỳ mới nhất đang có dữ liệu.'),\n    so_luong: z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)'),\n  })"
         },
@@ -399,7 +399,7 @@
             "name": "ky",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2212
+              "line": 2213
             },
             "expression": "z\n      .string()\n      .regex(/^\\d{4}-\\d{2}$/)\n      .optional()\n      .describe('Kỳ lương YYYY-MM. Bỏ trống = kỳ mới nhất đang có dữ liệu.')"
           },
@@ -407,7 +407,7 @@
             "name": "so_luong",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2217
+              "line": 2218
             },
             "expression": "z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)')"
           }
@@ -420,7 +420,7 @@
         "body": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 2221
+            "line": 2222
           },
           "calls": [
             {
@@ -428,7 +428,7 @@
               "name": "chotToChuc",
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2222
+                "line": 2223
               }
             }
           ],
@@ -436,21 +436,21 @@
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2238
+                "line": 2239
               },
               "expression": "chiMinhToi\n        ? `Kỳ ${ky}: bạn chưa có bảng lương nào.`\n        : `Kỳ ${ky}: chưa có bảng lương nào.`"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2247
+                "line": 2248
               },
               "expression": "(\n        `- ${maskPii(r.nhan_vien ?? '(chưa có tên)')} — thực nhận ${formatVND(Number(r.thuc_nhan) || 0)}` +\n        ` (gộp ${formatVND(Number(r.tong_gross) || 0)})` +\n        ` — cơ bản ${formatVND(Number(r.luong_co_ban) || 0)}` +\n        `, thưởng ${formatVND((Number(r.thuong_viec) || 0) + (Number(r.thuong_hop_dong) || 0) + (Number(r.hoa_hong) || 0))}` +\n        `, trừ ${formatVND((Number(r.ung_luong) || 0) + (Number(r.tien_phong) || 0))}${phanDieuChinh}` +\n        ` — đã trả ${formatVND(Number(r.da_tra) || 0)} — ${tt}`\n      )"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2265
+                "line": 2266
               },
               "expression": "`${nhanPhamVi}${tomTat}${rows.length} dòng (tối đa ${tran} mỗi lần hỏi):\\n${dong.join('\\n')}\\n[link: /finance/salary]`"
             }
@@ -501,7 +501,7 @@
           "name": "copilot_salary_summary_v1",
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 2223
+            "line": 2224
           },
           "role": "literal_call",
           "via": {
@@ -518,7 +518,7 @@
       "id": "bao_cao_ban_giao",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 2631
+        "line": 2632
       },
       "legacyCategory": "read",
       "semanticCategory": "read",
@@ -555,7 +555,7 @@
             "name": "chotToChuc",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2637
+              "line": 2638
             }
           }
         ],
@@ -567,7 +567,7 @@
         "declaration": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 2633
+            "line": 2634
           },
           "expression": "thamSoBaoCaoBoSung"
         },
@@ -575,7 +575,7 @@
           {
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2582
+              "line": 2583
             },
             "expression": "z.object({\n  ky: z.string().regex(KY_RE).optional().describe('Kỳ YYYY-MM; bỏ qua tu/den khi có kỳ.'),\n  tu: z.string().regex(NGAY_RE).optional().describe('Từ ngày YYYY-MM-DD'),\n  den: z.string().regex(NGAY_RE).optional().describe('Đến ngày YYYY-MM-DD'),\n  so_luong: z.number().int().min(1).max(50).default(20),\n})"
           }
@@ -585,7 +585,7 @@
             "name": "ky",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2583
+              "line": 2584
             },
             "expression": "z.string().regex(KY_RE).optional().describe('Kỳ YYYY-MM; bỏ qua tu/den khi có kỳ.')"
           },
@@ -593,7 +593,7 @@
             "name": "tu",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2584
+              "line": 2585
             },
             "expression": "z.string().regex(NGAY_RE).optional().describe('Từ ngày YYYY-MM-DD')"
           },
@@ -601,7 +601,7 @@
             "name": "den",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2585
+              "line": 2586
             },
             "expression": "z.string().regex(NGAY_RE).optional().describe('Đến ngày YYYY-MM-DD')"
           },
@@ -609,7 +609,7 @@
             "name": "so_luong",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2586
+              "line": 2587
             },
             "expression": "z.number().int().min(1).max(50).default(20)"
           }
@@ -622,7 +622,7 @@
         "body": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 2636
+            "line": 2637
           },
           "calls": [
             {
@@ -630,7 +630,7 @@
               "name": "chotToChuc",
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2637
+                "line": 2638
               }
             }
           ],
@@ -638,7 +638,7 @@
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2654
+                "line": 2655
               },
               "expression": "`${text}\\n(nguồn: Báo cáo bàn giao tiền) [link: /reports/finance/ban-giao]`"
             }
@@ -689,7 +689,7 @@
           "name": "copilot_report_handover_v1",
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 2639
+            "line": 2640
           },
           "role": "literal_call",
           "via": {
@@ -706,7 +706,7 @@
       "id": "bao_cao_chu_ky_thu",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 2659
+        "line": 2660
       },
       "legacyCategory": "read",
       "semanticCategory": "read",
@@ -743,7 +743,7 @@
             "name": "chotToChuc",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2665
+              "line": 2666
             }
           }
         ],
@@ -755,7 +755,7 @@
         "declaration": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 2661
+            "line": 2662
           },
           "expression": "thamSoBaoCaoBoSung"
         },
@@ -763,7 +763,7 @@
           {
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2582
+              "line": 2583
             },
             "expression": "z.object({\n  ky: z.string().regex(KY_RE).optional().describe('Kỳ YYYY-MM; bỏ qua tu/den khi có kỳ.'),\n  tu: z.string().regex(NGAY_RE).optional().describe('Từ ngày YYYY-MM-DD'),\n  den: z.string().regex(NGAY_RE).optional().describe('Đến ngày YYYY-MM-DD'),\n  so_luong: z.number().int().min(1).max(50).default(20),\n})"
           }
@@ -773,7 +773,7 @@
             "name": "ky",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2583
+              "line": 2584
             },
             "expression": "z.string().regex(KY_RE).optional().describe('Kỳ YYYY-MM; bỏ qua tu/den khi có kỳ.')"
           },
@@ -781,7 +781,7 @@
             "name": "tu",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2584
+              "line": 2585
             },
             "expression": "z.string().regex(NGAY_RE).optional().describe('Từ ngày YYYY-MM-DD')"
           },
@@ -789,7 +789,7 @@
             "name": "den",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2585
+              "line": 2586
             },
             "expression": "z.string().regex(NGAY_RE).optional().describe('Đến ngày YYYY-MM-DD')"
           },
@@ -797,7 +797,7 @@
             "name": "so_luong",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2586
+              "line": 2587
             },
             "expression": "z.number().int().min(1).max(50).default(20)"
           }
@@ -810,7 +810,7 @@
         "body": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 2664
+            "line": 2665
           },
           "calls": [
             {
@@ -818,7 +818,7 @@
               "name": "chotToChuc",
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2665
+                "line": 2666
               }
             }
           ],
@@ -826,7 +826,7 @@
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2682
+                "line": 2683
               },
               "expression": "`${text}\\n(nguồn: Báo cáo chu kỳ thu → bàn giao) [link: /reports/finance/thu-ban-giao]`"
             }
@@ -877,7 +877,7 @@
           "name": "copilot_report_collection_cycle_v1",
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 2667
+            "line": 2668
           },
           "role": "literal_call",
           "via": {
@@ -894,7 +894,7 @@
       "id": "bao_cao_dat_coc",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 2083
+        "line": 2084
       },
       "legacyCategory": "read",
       "semanticCategory": "read",
@@ -931,7 +931,7 @@
             "name": "chotToChuc",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2098
+              "line": 2099
             }
           }
         ],
@@ -943,7 +943,7 @@
         "declaration": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 2088
+            "line": 2089
           },
           "expression": "z.object({\n    trang_thai: z\n      .enum(['cho_xac_nhan', 'da_xac_nhan', 'da_vao_hop_dong', 'da_hoan', 'mat_coc'])\n      .optional()\n      .describe('Lọc theo tình trạng phiếu cọc. Bỏ trống = mọi tình trạng.'),\n    so_luong: z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)'),\n  })"
         },
@@ -953,7 +953,7 @@
             "name": "trang_thai",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2089
+              "line": 2090
             },
             "expression": "z\n      .enum(['cho_xac_nhan', 'da_xac_nhan', 'da_vao_hop_dong', 'da_hoan', 'mat_coc'])\n      .optional()\n      .describe('Lọc theo tình trạng phiếu cọc. Bỏ trống = mọi tình trạng.')"
           },
@@ -961,7 +961,7 @@
             "name": "so_luong",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2093
+              "line": 2094
             },
             "expression": "z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)')"
           }
@@ -974,7 +974,7 @@
         "body": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 2097
+            "line": 2098
           },
           "calls": [
             {
@@ -982,7 +982,7 @@
               "name": "chotToChuc",
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2098
+                "line": 2099
               }
             }
           ],
@@ -990,21 +990,21 @@
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2109
+                "line": 2110
               },
               "expression": "'Không có phiếu đặt cọc giữ chỗ nào khớp điều kiện.'"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2117
+                "line": 2118
               },
               "expression": "(\n        `- ${r.ma ?? r.coc_id.slice(0, 8)} — ${r.khach_hang ?? '?'} — phòng ${r.phong ?? '?'}${toa}` +\n        ` — ${formatVND(Number(r.so_tien) || 0)} — cọc ngày ${r.ngay_coc ?? '?'}${giu}${ngay} — ${tt}`\n      )"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2127
+                "line": 2128
               },
               "expression": "`${tomTat}${rows.length} dòng (tối đa ${tran} mỗi lần hỏi):\\n${dong.join('\\n')}\\n[link: /reports/finance/deposits]`"
             }
@@ -1055,7 +1055,7 @@
           "name": "copilot_report_deposits_v1",
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 2099
+            "line": 2100
           },
           "role": "literal_call",
           "via": {
@@ -1072,7 +1072,7 @@
       "id": "bao_cao_dong_tien",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 1923
+        "line": 1924
       },
       "legacyCategory": "read",
       "semanticCategory": "read",
@@ -1109,7 +1109,7 @@
             "name": "chotToChuc",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1939
+              "line": 1940
             }
           }
         ],
@@ -1121,7 +1121,7 @@
         "declaration": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1929
+            "line": 1930
           },
           "expression": "z.object({\n    ky: z.string().regex(KY_RE).optional().describe('Kỳ YYYY-MM cho MỘT tháng. Có kỳ thì bỏ qua tu/den.'),\n    tu: z.string().regex(NGAY_RE).optional().describe('Từ ngày YYYY-MM-DD. Bỏ trống = 12 tháng gần nhất.'),\n    den: z.string().regex(NGAY_RE).optional().describe('Đến ngày YYYY-MM-DD. Bỏ trống = hôm nay.'),\n    toa_nha_id: z.string().regex(UUID_RE).optional().describe('UUID toà nhà, nếu muốn lọc một toà'),\n    so_luong: z.number().int().min(1).max(50).default(20).describe('Số tháng tối đa (trần 50)'),\n  })"
         },
@@ -1131,7 +1131,7 @@
             "name": "ky",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1930
+              "line": 1931
             },
             "expression": "z.string().regex(KY_RE).optional().describe('Kỳ YYYY-MM cho MỘT tháng. Có kỳ thì bỏ qua tu/den.')"
           },
@@ -1139,7 +1139,7 @@
             "name": "tu",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1931
+              "line": 1932
             },
             "expression": "z.string().regex(NGAY_RE).optional().describe('Từ ngày YYYY-MM-DD. Bỏ trống = 12 tháng gần nhất.')"
           },
@@ -1147,7 +1147,7 @@
             "name": "den",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1932
+              "line": 1933
             },
             "expression": "z.string().regex(NGAY_RE).optional().describe('Đến ngày YYYY-MM-DD. Bỏ trống = hôm nay.')"
           },
@@ -1155,7 +1155,7 @@
             "name": "toa_nha_id",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1933
+              "line": 1934
             },
             "expression": "z.string().regex(UUID_RE).optional().describe('UUID toà nhà, nếu muốn lọc một toà')"
           },
@@ -1163,7 +1163,7 @@
             "name": "so_luong",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1934
+              "line": 1935
             },
             "expression": "z.number().int().min(1).max(50).default(20).describe('Số tháng tối đa (trần 50)')"
           }
@@ -1176,7 +1176,7 @@
         "body": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1938
+            "line": 1939
           },
           "calls": [
             {
@@ -1184,7 +1184,7 @@
               "name": "chotToChuc",
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1939
+                "line": 1940
               }
             }
           ],
@@ -1192,14 +1192,14 @@
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1961
+                "line": 1962
               },
               "expression": "`${tu} → ${den}: không có phát sinh nào trong sổ quỹ bạn được xem.`"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1983
+                "line": 1984
               },
               "expression": "`${phan.join('\\n')}\\n[link: /reports/finance/cash-flow]`"
             }
@@ -1250,7 +1250,7 @@
           "name": "copilot_report_cash_flow_v1",
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1943
+            "line": 1944
           },
           "role": "literal_call",
           "via": {
@@ -1267,7 +1267,7 @@
       "id": "bao_cao_gia_han",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 1634
+        "line": 1635
       },
       "legacyCategory": "read",
       "semanticCategory": "read",
@@ -1304,7 +1304,7 @@
             "name": "chotToChuc",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1647
+              "line": 1648
             }
           }
         ],
@@ -1316,7 +1316,7 @@
         "declaration": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1638
+            "line": 1639
           },
           "expression": "z.object({\n    ky: z.string().regex(KY_RE).optional().describe('Kỳ YYYY-MM. Có kỳ thì bỏ qua tu/den.'),\n    tu: z.string().regex(NGAY_RE).optional().describe('Từ ngày YYYY-MM-DD'),\n    den: z.string().regex(NGAY_RE).optional().describe('Đến ngày YYYY-MM-DD'),\n    so_luong: z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)'),\n  })"
         },
@@ -1326,7 +1326,7 @@
             "name": "ky",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1639
+              "line": 1640
             },
             "expression": "z.string().regex(KY_RE).optional().describe('Kỳ YYYY-MM. Có kỳ thì bỏ qua tu/den.')"
           },
@@ -1334,7 +1334,7 @@
             "name": "tu",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1640
+              "line": 1641
             },
             "expression": "z.string().regex(NGAY_RE).optional().describe('Từ ngày YYYY-MM-DD')"
           },
@@ -1342,7 +1342,7 @@
             "name": "den",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1641
+              "line": 1642
             },
             "expression": "z.string().regex(NGAY_RE).optional().describe('Đến ngày YYYY-MM-DD')"
           },
@@ -1350,7 +1350,7 @@
             "name": "so_luong",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1642
+              "line": 1643
             },
             "expression": "z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)')"
           }
@@ -1363,7 +1363,7 @@
         "body": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1646
+            "line": 1647
           },
           "calls": [
             {
@@ -1371,7 +1371,7 @@
               "name": "chotToChuc",
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1647
+                "line": 1648
               }
             }
           ],
@@ -1379,21 +1379,21 @@
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1661
+                "line": 1662
               },
               "expression": "`Kỳ ${nhan}: không có hợp đồng nào gia hạn hay sang nhượng.`"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1667
+                "line": 1668
               },
               "expression": "(\n        `- [${loai}] ${r.so_hop_dong ?? '?'} — ${r.khach_hang ?? '?'} — phòng ${r.phong ?? '?'}${toa}` +\n        ` — ${r.ngay ?? '?'} — thuê ${formatVND(Number(r.tien_thue) || 0)}${moi}`\n      )"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1677
+                "line": 1678
               },
               "expression": "`${tomTat}${rows.length} dòng (tối đa ${tran} mỗi lần hỏi):\\n${dong.join('\\n')}\\n[link: /reports/real-estate/renewals-transfers]`"
             }
@@ -1444,7 +1444,7 @@
           "name": "copilot_report_renewals_v1",
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1649
+            "line": 1650
           },
           "role": "literal_call",
           "via": {
@@ -1461,7 +1461,7 @@
       "id": "bao_cao_hop_dong_moi",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 1735
+        "line": 1736
       },
       "legacyCategory": "read",
       "semanticCategory": "read",
@@ -1498,7 +1498,7 @@
             "name": "chotToChuc",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1748
+              "line": 1749
             }
           }
         ],
@@ -1510,7 +1510,7 @@
         "declaration": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1739
+            "line": 1740
           },
           "expression": "z.object({\n    ky: z.string().regex(KY_RE).optional().describe('Kỳ YYYY-MM. Có kỳ thì bỏ qua tu/den.'),\n    tu: z.string().regex(NGAY_RE).optional().describe('Từ ngày YYYY-MM-DD (theo ngày ký)'),\n    den: z.string().regex(NGAY_RE).optional().describe('Đến ngày YYYY-MM-DD (theo ngày ký)'),\n    so_luong: z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)'),\n  })"
         },
@@ -1520,7 +1520,7 @@
             "name": "ky",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1740
+              "line": 1741
             },
             "expression": "z.string().regex(KY_RE).optional().describe('Kỳ YYYY-MM. Có kỳ thì bỏ qua tu/den.')"
           },
@@ -1528,7 +1528,7 @@
             "name": "tu",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1741
+              "line": 1742
             },
             "expression": "z.string().regex(NGAY_RE).optional().describe('Từ ngày YYYY-MM-DD (theo ngày ký)')"
           },
@@ -1536,7 +1536,7 @@
             "name": "den",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1742
+              "line": 1743
             },
             "expression": "z.string().regex(NGAY_RE).optional().describe('Đến ngày YYYY-MM-DD (theo ngày ký)')"
           },
@@ -1544,7 +1544,7 @@
             "name": "so_luong",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1743
+              "line": 1744
             },
             "expression": "z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)')"
           }
@@ -1557,7 +1557,7 @@
         "body": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1747
+            "line": 1748
           },
           "calls": [
             {
@@ -1565,7 +1565,7 @@
               "name": "chotToChuc",
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1748
+                "line": 1749
               }
             }
           ],
@@ -1573,21 +1573,21 @@
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1762
+                "line": 1763
               },
               "expression": "`Kỳ ${nhan}: chưa ký hợp đồng mới nào.`"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1767
+                "line": 1768
               },
               "expression": "(\n        `- ${r.so_hop_dong ?? r.hop_dong_id.slice(0, 8)} — ${r.khach_hang ?? '?'} — phòng ${r.phong ?? '?'}${toa}` +\n        ` — ký ${r.ngay_ky ?? '?'}, thuê ${r.ngay_bat_dau ?? '?'} → ${r.ngay_ket_thuc ?? '?'} (${r.so_thang ?? '?'} tháng)` +\n        ` — ${formatVND(Number(r.tien_thue) || 0)}/tháng, cọc ${formatVND(Number(r.tien_coc) || 0)} — ${tt}` +\n        ` [link: /contracts/${r.hop_dong_id}]`\n      )"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1780
+                "line": 1781
               },
               "expression": "`${tomTat}${rows.length} dòng (tối đa ${tran} mỗi lần hỏi):\\n${dong.join('\\n')}\\n[link: /reports/real-estate/new-leases]`"
             }
@@ -1638,7 +1638,7 @@
           "name": "copilot_report_new_leases_v1",
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1750
+            "line": 1751
           },
           "role": "literal_call",
           "via": {
@@ -1655,7 +1655,7 @@
       "id": "bao_cao_khuyen_mai",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 2605
+        "line": 2606
       },
       "legacyCategory": "read",
       "semanticCategory": "read",
@@ -1692,7 +1692,7 @@
             "name": "chotToChuc",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2611
+              "line": 2612
             }
           }
         ],
@@ -1704,7 +1704,7 @@
         "declaration": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 2607
+            "line": 2608
           },
           "expression": "thamSoBaoCaoBoSung.extend({ toa_nha_id: z.string().uuid().optional() })"
         },
@@ -1712,7 +1712,7 @@
           {
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2582
+              "line": 2583
             },
             "expression": "z.object({\n  ky: z.string().regex(KY_RE).optional().describe('Kỳ YYYY-MM; bỏ qua tu/den khi có kỳ.'),\n  tu: z.string().regex(NGAY_RE).optional().describe('Từ ngày YYYY-MM-DD'),\n  den: z.string().regex(NGAY_RE).optional().describe('Đến ngày YYYY-MM-DD'),\n  so_luong: z.number().int().min(1).max(50).default(20),\n})"
           }
@@ -1722,7 +1722,7 @@
             "name": "ky",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2583
+              "line": 2584
             },
             "expression": "z.string().regex(KY_RE).optional().describe('Kỳ YYYY-MM; bỏ qua tu/den khi có kỳ.')"
           },
@@ -1730,7 +1730,7 @@
             "name": "tu",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2584
+              "line": 2585
             },
             "expression": "z.string().regex(NGAY_RE).optional().describe('Từ ngày YYYY-MM-DD')"
           },
@@ -1738,7 +1738,7 @@
             "name": "den",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2585
+              "line": 2586
             },
             "expression": "z.string().regex(NGAY_RE).optional().describe('Đến ngày YYYY-MM-DD')"
           },
@@ -1746,7 +1746,7 @@
             "name": "so_luong",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2586
+              "line": 2587
             },
             "expression": "z.number().int().min(1).max(50).default(20)"
           },
@@ -1754,7 +1754,7 @@
             "name": "toa_nha_id",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2607
+              "line": 2608
             },
             "expression": "z.string().uuid().optional()"
           }
@@ -1767,7 +1767,7 @@
         "body": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 2610
+            "line": 2611
           },
           "calls": [
             {
@@ -1775,7 +1775,7 @@
               "name": "chotToChuc",
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2611
+                "line": 2612
               }
             }
           ],
@@ -1783,7 +1783,7 @@
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2626
+                "line": 2627
               },
               "expression": "`${text}\\n(nguồn: Báo cáo khuyến mại) [link: /reports/real-estate/promotions]`"
             }
@@ -1834,7 +1834,7 @@
           "name": "copilot_report_promotions_v1",
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 2613
+            "line": 2614
           },
           "role": "literal_call",
           "via": {
@@ -1851,7 +1851,7 @@
       "id": "bao_cao_lich_thu_tien",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 1988
+        "line": 1989
       },
       "legacyCategory": "read",
       "semanticCategory": "read",
@@ -1888,7 +1888,7 @@
             "name": "chotToChuc",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2006
+              "line": 2007
             }
           }
         ],
@@ -1900,7 +1900,7 @@
         "declaration": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1993
+            "line": 1994
           },
           "expression": "z.object({\n    so_ngay: z\n      .number()\n      .int()\n      .min(1)\n      .max(365)\n      .default(30)\n      .describe('Cửa sổ nhìn tới, tính từ hôm nay (trần 365 ngày)'),\n    so_luong: z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)'),\n  })"
         },
@@ -1910,7 +1910,7 @@
             "name": "so_ngay",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1994
+              "line": 1995
             },
             "expression": "z\n      .number()\n      .int()\n      .min(1)\n      .max(365)\n      .default(30)\n      .describe('Cửa sổ nhìn tới, tính từ hôm nay (trần 365 ngày)')"
           },
@@ -1918,7 +1918,7 @@
             "name": "so_luong",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2001
+              "line": 2002
             },
             "expression": "z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)')"
           }
@@ -1931,7 +1931,7 @@
         "body": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 2005
+            "line": 2006
           },
           "calls": [
             {
@@ -1939,7 +1939,7 @@
               "name": "chotToChuc",
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2006
+                "line": 2007
               }
             }
           ],
@@ -1947,21 +1947,21 @@
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2018
+                "line": 2019
               },
               "expression": "`Không có khoản nào phải thu trong ${soNgay} ngày tới.`"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2028
+                "line": 2029
               },
               "expression": "(\n        `- ${r.so_hoa_don ?? r.hoa_don_id.slice(0, 8)} — ${r.khach_hang ?? '?'} — phòng ${r.phong ?? '?'}${toa}` +\n        ` — hạn ${r.han_thanh_toan ?? '?'} (${han}) — còn phải thu ${formatVND(Number(r.con_lai) || 0)}` +\n        `/${formatVND(Number(r.tong_tien) || 0)}`\n      )"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2039
+                "line": 2040
               },
               "expression": "`${tomTat}${rows.length} dòng (tối đa ${tran} mỗi lần hỏi):\\n${dong.join('\\n')}\\n[link: /reports/finance/payment-schedule]`"
             }
@@ -2012,7 +2012,7 @@
           "name": "copilot_report_payment_schedule_v1",
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 2007
+            "line": 2008
           },
           "role": "literal_call",
           "via": {
@@ -2029,7 +2029,7 @@
       "id": "bao_cao_phong_trong",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 1586
+        "line": 1587
       },
       "legacyCategory": "read",
       "semanticCategory": "read",
@@ -2066,7 +2066,7 @@
             "name": "chotToChuc",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1602
+              "line": 1603
             }
           }
         ],
@@ -2078,7 +2078,7 @@
         "declaration": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1591
+            "line": 1592
           },
           "expression": "z.object({\n    toa_nha_id: z\n      .string()\n      .regex(UUID_RE)\n      .optional()\n      .describe('UUID toà nhà, nếu biết. Bỏ trống = mọi toà trong phạm vi bạn được xem.'),\n    so_luong: z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)'),\n  })"
         },
@@ -2088,7 +2088,7 @@
             "name": "toa_nha_id",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1592
+              "line": 1593
             },
             "expression": "z\n      .string()\n      .regex(UUID_RE)\n      .optional()\n      .describe('UUID toà nhà, nếu biết. Bỏ trống = mọi toà trong phạm vi bạn được xem.')"
           },
@@ -2096,7 +2096,7 @@
             "name": "so_luong",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1597
+              "line": 1598
             },
             "expression": "z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)')"
           }
@@ -2109,7 +2109,7 @@
         "body": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1601
+            "line": 1602
           },
           "calls": [
             {
@@ -2117,7 +2117,7 @@
               "name": "chotToChuc",
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1602
+                "line": 1603
               }
             }
           ],
@@ -2125,21 +2125,21 @@
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1613
+                "line": 1614
               },
               "expression": "'Không có phòng nào đang trống trong phạm vi bạn được xem.'"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1622
+                "line": 1623
               },
               "expression": "`- ${r.phong ?? '?'}${toa} — ${ngay} — giá ${formatVND(Number(r.gia_thue) || 0)}${dienTich}`"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1629
+                "line": 1630
               },
               "expression": "`${tomTat}${rows.length} phòng (tối đa ${tran} dòng mỗi lần hỏi):\\n${dong.join('\\n')}\\n[link: /reports/real-estate/vacant-rooms]`"
             }
@@ -2190,7 +2190,7 @@
           "name": "copilot_report_vacant_rooms_v1",
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1603
+            "line": 1604
           },
           "role": "literal_call",
           "via": {
@@ -2207,7 +2207,7 @@
       "id": "bao_cao_thanh_ly",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 1682
+        "line": 1683
       },
       "legacyCategory": "read",
       "semanticCategory": "read",
@@ -2244,7 +2244,7 @@
             "name": "chotToChuc",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1696
+              "line": 1697
             }
           }
         ],
@@ -2256,7 +2256,7 @@
         "declaration": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1687
+            "line": 1688
           },
           "expression": "z.object({\n    ky: z.string().regex(KY_RE).optional().describe('Kỳ YYYY-MM. Có kỳ thì bỏ qua tu/den.'),\n    tu: z.string().regex(NGAY_RE).optional().describe('Từ ngày YYYY-MM-DD'),\n    den: z.string().regex(NGAY_RE).optional().describe('Đến ngày YYYY-MM-DD'),\n    so_luong: z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)'),\n  })"
         },
@@ -2266,7 +2266,7 @@
             "name": "ky",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1688
+              "line": 1689
             },
             "expression": "z.string().regex(KY_RE).optional().describe('Kỳ YYYY-MM. Có kỳ thì bỏ qua tu/den.')"
           },
@@ -2274,7 +2274,7 @@
             "name": "tu",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1689
+              "line": 1690
             },
             "expression": "z.string().regex(NGAY_RE).optional().describe('Từ ngày YYYY-MM-DD')"
           },
@@ -2282,7 +2282,7 @@
             "name": "den",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1690
+              "line": 1691
             },
             "expression": "z.string().regex(NGAY_RE).optional().describe('Đến ngày YYYY-MM-DD')"
           },
@@ -2290,7 +2290,7 @@
             "name": "so_luong",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1691
+              "line": 1692
             },
             "expression": "z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)')"
           }
@@ -2303,7 +2303,7 @@
         "body": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1695
+            "line": 1696
           },
           "calls": [
             {
@@ -2311,7 +2311,7 @@
               "name": "chotToChuc",
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1696
+                "line": 1697
               }
             }
           ],
@@ -2319,21 +2319,21 @@
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1710
+                "line": 1711
               },
               "expression": "`Kỳ ${nhan}: không có hợp đồng nào kết thúc.`"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1718
+                "line": 1719
               },
               "expression": "(\n        `- ${r.so_hop_dong ?? r.hop_dong_id.slice(0, 8)} — ${r.khach_hang ?? '?'} — phòng ${r.phong ?? '?'}${toa}` +\n        ` — kết thúc ${r.ngay_ket_thuc ?? '?'} — ${tt}${kieu}${oNgay}${hoan}` +\n        ` [link: /contracts/${r.hop_dong_id}]`\n      )"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1730
+                "line": 1731
               },
               "expression": "`${tomTat}${rows.length} dòng (tối đa ${tran} mỗi lần hỏi):\\n${dong.join('\\n')}\\n[link: /reports/real-estate/terminations]`"
             }
@@ -2384,7 +2384,7 @@
           "name": "copilot_report_terminations_v1",
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1698
+            "line": 1699
           },
           "role": "literal_call",
           "via": {
@@ -2401,7 +2401,7 @@
       "id": "bao_cao_thu_chi_theo_ngay",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 1856
+        "line": 1857
       },
       "legacyCategory": "read",
       "semanticCategory": "read",
@@ -2438,7 +2438,7 @@
             "name": "chotToChuc",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1873
+              "line": 1874
             }
           }
         ],
@@ -2450,7 +2450,7 @@
         "declaration": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1863
+            "line": 1864
           },
           "expression": "z.object({\n    ky: z.string().regex(KY_RE).optional().describe('Kỳ YYYY-MM. Có kỳ thì bỏ qua tu/den.'),\n    tu: z.string().regex(NGAY_RE).optional().describe('Từ ngày YYYY-MM-DD. Bỏ trống = đầu tháng này.'),\n    den: z.string().regex(NGAY_RE).optional().describe('Đến ngày YYYY-MM-DD. Bỏ trống = hôm nay.'),\n    toa_nha_id: z.string().regex(UUID_RE).optional().describe('UUID toà nhà, nếu muốn lọc một toà'),\n    so_luong: z.number().int().min(1).max(50).default(20).describe('Số ngày tối đa (trần 50)'),\n  })"
         },
@@ -2460,7 +2460,7 @@
             "name": "ky",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1864
+              "line": 1865
             },
             "expression": "z.string().regex(KY_RE).optional().describe('Kỳ YYYY-MM. Có kỳ thì bỏ qua tu/den.')"
           },
@@ -2468,7 +2468,7 @@
             "name": "tu",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1865
+              "line": 1866
             },
             "expression": "z.string().regex(NGAY_RE).optional().describe('Từ ngày YYYY-MM-DD. Bỏ trống = đầu tháng này.')"
           },
@@ -2476,7 +2476,7 @@
             "name": "den",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1866
+              "line": 1867
             },
             "expression": "z.string().regex(NGAY_RE).optional().describe('Đến ngày YYYY-MM-DD. Bỏ trống = hôm nay.')"
           },
@@ -2484,7 +2484,7 @@
             "name": "toa_nha_id",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1867
+              "line": 1868
             },
             "expression": "z.string().regex(UUID_RE).optional().describe('UUID toà nhà, nếu muốn lọc một toà')"
           },
@@ -2492,7 +2492,7 @@
             "name": "so_luong",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1868
+              "line": 1869
             },
             "expression": "z.number().int().min(1).max(50).default(20).describe('Số ngày tối đa (trần 50)')"
           }
@@ -2505,7 +2505,7 @@
         "body": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1872
+            "line": 1873
           },
           "calls": [
             {
@@ -2513,7 +2513,7 @@
               "name": "chotToChuc",
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1873
+                "line": 1874
               }
             }
           ],
@@ -2521,14 +2521,14 @@
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1895
+                "line": 1896
               },
               "expression": "`${tu} → ${den}: không có phát sinh nào trong sổ quỹ bạn được xem.`"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1918
+                "line": 1919
               },
               "expression": "phan.join('\\n')"
             }
@@ -2579,7 +2579,7 @@
           "name": "copilot_report_daily_cashbook_v1",
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1877
+            "line": 1878
           },
           "role": "literal_call",
           "via": {
@@ -2596,7 +2596,7 @@
       "id": "bao_cao_thu_thua",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 2044
+        "line": 2045
       },
       "legacyCategory": "read",
       "semanticCategory": "read",
@@ -2638,7 +2638,7 @@
             "name": "chotToChuc",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2054
+              "line": 2055
             }
           }
         ],
@@ -2650,7 +2650,7 @@
         "declaration": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 2048
+            "line": 2049
           },
           "expression": "z.object({\n    so_luong: z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)'),\n  })"
         },
@@ -2660,7 +2660,7 @@
             "name": "so_luong",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2049
+              "line": 2050
             },
             "expression": "z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)')"
           }
@@ -2673,7 +2673,7 @@
         "body": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 2053
+            "line": 2054
           },
           "calls": [
             {
@@ -2681,7 +2681,7 @@
               "name": "chotToChuc",
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2054
+                "line": 2055
               }
             }
           ],
@@ -2689,21 +2689,21 @@
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2064
+                "line": 2065
               },
               "expression": "'Không có hoá đơn nào khách trả thừa.'"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2068
+                "line": 2069
               },
               "expression": "(\n        `- ${r.so_hoa_don ?? r.hoa_don_id.slice(0, 8)} — ${r.khach_hang ?? '?'} — phòng ${r.phong ?? '?'}${toa}` +\n        ` — kỳ ${r.ky ?? '?'} — trả ${formatVND(Number(r.da_tra) || 0)}/${formatVND(Number(r.tong_tien) || 0)}` +\n        ` — thừa ${formatVND(Number(r.thu_thua) || 0)}`\n      )"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2078
+                "line": 2079
               },
               "expression": "`${tomTat}${rows.length} dòng (tối đa ${tran} mỗi lần hỏi):\\n${dong.join('\\n')}\\n[link: /reports/finance/overpayment]`"
             }
@@ -2754,7 +2754,7 @@
           "name": "copilot_report_overpayment_v1",
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 2055
+            "line": 2056
           },
           "role": "literal_call",
           "via": {
@@ -2771,7 +2771,7 @@
       "id": "bao_cao_ty_le_chi_phi",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 1785
+        "line": 1786
       },
       "legacyCategory": "read",
       "semanticCategory": "read",
@@ -2808,7 +2808,7 @@
             "name": "chotToChuc",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1800
+              "line": 1801
             }
           }
         ],
@@ -2820,7 +2820,7 @@
         "declaration": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1791
+            "line": 1792
           },
           "expression": "z.object({\n    tu: z.string().regex(NGAY_RE).optional().describe('Từ ngày YYYY-MM-DD. Bỏ trống = 6 tháng gần nhất.'),\n    den: z.string().regex(NGAY_RE).optional().describe('Đến ngày YYYY-MM-DD. Bỏ trống = hôm nay.'),\n    toa_nha_id: z.string().regex(UUID_RE).optional().describe('UUID toà nhà, nếu muốn lọc một toà'),\n    so_luong: z.number().int().min(1).max(50).default(20).describe('Số nhóm chi tối đa (trần 50)'),\n  })"
         },
@@ -2830,7 +2830,7 @@
             "name": "tu",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1792
+              "line": 1793
             },
             "expression": "z.string().regex(NGAY_RE).optional().describe('Từ ngày YYYY-MM-DD. Bỏ trống = 6 tháng gần nhất.')"
           },
@@ -2838,7 +2838,7 @@
             "name": "den",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1793
+              "line": 1794
             },
             "expression": "z.string().regex(NGAY_RE).optional().describe('Đến ngày YYYY-MM-DD. Bỏ trống = hôm nay.')"
           },
@@ -2846,7 +2846,7 @@
             "name": "toa_nha_id",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1794
+              "line": 1795
             },
             "expression": "z.string().regex(UUID_RE).optional().describe('UUID toà nhà, nếu muốn lọc một toà')"
           },
@@ -2854,7 +2854,7 @@
             "name": "so_luong",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1795
+              "line": 1796
             },
             "expression": "z.number().int().min(1).max(50).default(20).describe('Số nhóm chi tối đa (trần 50)')"
           }
@@ -2867,7 +2867,7 @@
         "body": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1799
+            "line": 1800
           },
           "calls": [
             {
@@ -2875,7 +2875,7 @@
               "name": "chotToChuc",
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1800
+                "line": 1801
               }
             }
           ],
@@ -2883,14 +2883,14 @@
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1822
+                "line": 1823
               },
               "expression": "`Kỳ ${nhan}: không có phiếu thu chi nào đã ghi nhận.`"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1851
+                "line": 1852
               },
               "expression": "`${phan.join('\\n')}\\n[link: /reports/real-estate/expense-ratio]`"
             }
@@ -2941,7 +2941,7 @@
           "name": "copilot_report_expense_ratio_v1",
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1801
+            "line": 1802
           },
           "role": "literal_call",
           "via": {
@@ -2958,7 +2958,7 @@
       "id": "chi_so_cong_to",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 1035
+        "line": 1036
       },
       "legacyCategory": "read",
       "semanticCategory": "read",
@@ -3000,7 +3000,7 @@
             "name": "chotToChuc",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1052
+              "line": 1053
             }
           }
         ],
@@ -3012,7 +3012,7 @@
         "declaration": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1040
+            "line": 1041
           },
           "expression": "z.object({\n    ky: z.string().regex(KY_RE).describe('Kỳ chốt số dạng YYYY-MM, vd 2026-07'),\n    toa_nha_id: z\n      .string()\n      .regex(UUID_RE)\n      .optional()\n      .describe('UUID toà nhà, nếu biết. Bỏ trống = mọi toà trong phạm vi bạn được xem.'),\n    so_luong: z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)'),\n  })"
         },
@@ -3022,7 +3022,7 @@
             "name": "ky",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1041
+              "line": 1042
             },
             "expression": "z.string().regex(KY_RE).describe('Kỳ chốt số dạng YYYY-MM, vd 2026-07')"
           },
@@ -3030,7 +3030,7 @@
             "name": "toa_nha_id",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1042
+              "line": 1043
             },
             "expression": "z\n      .string()\n      .regex(UUID_RE)\n      .optional()\n      .describe('UUID toà nhà, nếu biết. Bỏ trống = mọi toà trong phạm vi bạn được xem.')"
           },
@@ -3038,7 +3038,7 @@
             "name": "so_luong",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1047
+              "line": 1048
             },
             "expression": "z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)')"
           }
@@ -3051,7 +3051,7 @@
         "body": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1051
+            "line": 1052
           },
           "calls": [
             {
@@ -3059,7 +3059,7 @@
               "name": "chotToChuc",
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1052
+                "line": 1053
               }
             }
           ],
@@ -3067,28 +3067,28 @@
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1064
+                "line": 1065
               },
               "expression": "`Kỳ ${args.ky} chưa có dòng chỉ số nào trong phạm vi bạn được xem.`"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1068
+                "line": 1069
               },
               "expression": "`${loai}: ${t.so_dong ?? 0} dòng, tiêu thụ ${Number(t.tong_tieu_thu) || 0}`"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1075
+                "line": 1076
               },
               "expression": "(\n        `- phòng ${r.phong ?? '?'}${toa} — ${loai}: ${Number(r.chi_so_dau) || 0} → ${Number(r.chi_so_cuoi) || 0}` +\n        ` = ${Number(r.tieu_thu) || 0} — ghi ${r.ngay_ghi ?? '?'} — ${tt}`\n      )"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1081
+                "line": 1082
               },
               "expression": "(\n      `Chỉ số kỳ ${args.ky}${tongHop ? ` — toàn kỳ: ${tongHop}` : ''}\\n` +\n      `${rows.length} dòng (tối đa ${tran} dòng mỗi lần hỏi):\\n${dong.join('\\n')}\\n[link: /meter-readings]`\n    )"
             }
@@ -3139,7 +3139,7 @@
           "name": "copilot_meter_readings_v1",
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1053
+            "line": 1054
           },
           "role": "literal_call",
           "via": {
@@ -3675,7 +3675,7 @@
       "id": "cong_viec",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 1219
+        "line": 1220
       },
       "legacyCategory": "read",
       "semanticCategory": "read",
@@ -3717,7 +3717,7 @@
             "name": "chotToChuc",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1235
+              "line": 1236
             }
           }
         ],
@@ -3729,7 +3729,7 @@
         "declaration": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1225
+            "line": 1226
           },
           "expression": "z.object({\n    trang_thai: z\n      .enum(['dang_lam', 'xong'])\n      .optional()\n      .describe('dang_lam = đang thực hiện, xong = đã hoàn thành. Bỏ trống = cả hai.'),\n    so_luong: z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)'),\n  })"
         },
@@ -3739,7 +3739,7 @@
             "name": "trang_thai",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1226
+              "line": 1227
             },
             "expression": "z\n      .enum(['dang_lam', 'xong'])\n      .optional()\n      .describe('dang_lam = đang thực hiện, xong = đã hoàn thành. Bỏ trống = cả hai.')"
           },
@@ -3747,7 +3747,7 @@
             "name": "so_luong",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1230
+              "line": 1231
             },
             "expression": "z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)')"
           }
@@ -3760,7 +3760,7 @@
         "body": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1234
+            "line": 1235
           },
           "calls": [
             {
@@ -3768,7 +3768,7 @@
               "name": "chotToChuc",
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1235
+                "line": 1236
               }
             }
           ],
@@ -3776,21 +3776,21 @@
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1246
+                "line": 1247
               },
               "expression": "'Không có công việc nào khớp điều kiện.'"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1255
+                "line": 1256
               },
               "expression": "(\n        `- ${r.ma ?? r.cong_viec_id.slice(0, 8)}: ${r.tieu_de ?? '?'}` +\n        `${r.loai ? ` [${r.loai}]` : ''} — ${tt}${mucDo ? `, ${mucDo}` : ''}${nguoi}${han}` +\n        `${noi ? ` — ${noi}` : ''}`\n      )"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1262
+                "line": 1263
               },
               "expression": "`${rows.length} công việc (tối đa ${tran} dòng mỗi lần hỏi):\\n${dong.join('\\n')}\\n[link: /tasks]`"
             }
@@ -3841,7 +3841,7 @@
           "name": "copilot_tasks_v1",
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1236
+            "line": 1237
           },
           "role": "literal_call",
           "via": {
@@ -4220,7 +4220,7 @@
       "id": "danh_sach_dich_vu",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 1176
+        "line": 1177
       },
       "legacyCategory": "read",
       "semanticCategory": "read",
@@ -4262,7 +4262,7 @@
             "name": "chotToChuc",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1187
+              "line": 1188
             }
           }
         ],
@@ -4274,7 +4274,7 @@
         "declaration": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1180
+            "line": 1181
           },
           "expression": "z.object({\n    tu_khoa: z.string().optional().describe('Mã, tên dịch vụ hoặc tên toà nhà. Bỏ trống = liệt kê trong phạm vi được xem.'),\n    so_luong: z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)'),\n  })"
         },
@@ -4284,7 +4284,7 @@
             "name": "tu_khoa",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1181
+              "line": 1182
             },
             "expression": "z.string().optional().describe('Mã, tên dịch vụ hoặc tên toà nhà. Bỏ trống = liệt kê trong phạm vi được xem.')"
           },
@@ -4292,7 +4292,7 @@
             "name": "so_luong",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1182
+              "line": 1183
             },
             "expression": "z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)')"
           }
@@ -4305,7 +4305,7 @@
         "body": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1186
+            "line": 1187
           },
           "calls": [
             {
@@ -4313,7 +4313,7 @@
               "name": "chotToChuc",
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1187
+                "line": 1188
               }
             }
           ],
@@ -4321,21 +4321,21 @@
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1200
+                "line": 1201
               },
               "expression": "tuKhoa ? `Không tìm thấy dịch vụ nào khớp \"${tuKhoa}\".` : 'Không có dịch vụ nào trong phạm vi bạn được xem.'"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1209
+                "line": 1210
               },
               "expression": "`- ${r.ma ? `${r.ma} — ` : ''}${r.ten ?? '?'} — ${loaiPhi}, ${cachTinh}` +\n        ` — giá mặc định ${formatVND(Number(r.gia_mac_dinh) || 0)}${donVi}` +\n        `${r.bat_buoc ? ' — bắt buộc' : ''}${toa ? ` — áp dụng: ${toa}` : ''}`"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1214
+                "line": 1215
               },
               "expression": "`${rows.length} dịch vụ (tối đa ${tran} dòng mỗi lần hỏi):\\n${dong.join('\\n')}\\n[link: /services]`"
             }
@@ -4386,7 +4386,7 @@
           "name": "copilot_service_directory_v1",
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1189
+            "line": 1190
           },
           "role": "literal_call",
           "via": {
@@ -5826,7 +5826,7 @@
       "id": "danh_sach_tai_san",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 1133
+        "line": 1134
       },
       "legacyCategory": "read",
       "semanticCategory": "read",
@@ -5868,7 +5868,7 @@
             "name": "chotToChuc",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1144
+              "line": 1145
             }
           }
         ],
@@ -5880,7 +5880,7 @@
         "declaration": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1137
+            "line": 1138
           },
           "expression": "z.object({\n    tu_khoa: z.string().optional().describe('Mã, tên, nhóm hoặc tên phòng. Bỏ trống = liệt kê trong phạm vi được xem.'),\n    so_luong: z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)'),\n  })"
         },
@@ -5890,7 +5890,7 @@
             "name": "tu_khoa",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1138
+              "line": 1139
             },
             "expression": "z.string().optional().describe('Mã, tên, nhóm hoặc tên phòng. Bỏ trống = liệt kê trong phạm vi được xem.')"
           },
@@ -5898,7 +5898,7 @@
             "name": "so_luong",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1139
+              "line": 1140
             },
             "expression": "z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)')"
           }
@@ -5911,7 +5911,7 @@
         "body": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1143
+            "line": 1144
           },
           "calls": [
             {
@@ -5919,7 +5919,7 @@
               "name": "chotToChuc",
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1144
+                "line": 1145
               }
             }
           ],
@@ -5927,21 +5927,21 @@
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1157
+                "line": 1158
               },
               "expression": "tuKhoa ? `Không tìm thấy tài sản nào khớp \"${tuKhoa}\".` : 'Không có tài sản nào trong phạm vi bạn được xem.'"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1167
+                "line": 1168
               },
               "expression": "`- ${r.ma ? `${r.ma} — ` : ''}${r.ten ?? '?'}${nhom}: ${tinhTrang} — số lượng ${Number(r.so_luong) || 0}` +\n        `${noi ? ` — ${noi}` : ''}${baoTri}`"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1171
+                "line": 1172
               },
               "expression": "`${rows.length} tài sản (tối đa ${tran} dòng mỗi lần hỏi):\\n${dong.join('\\n')}\\n[link: /assets]`"
             }
@@ -5992,7 +5992,7 @@
           "name": "copilot_asset_directory_v1",
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1146
+            "line": 1147
           },
           "role": "literal_call",
           "via": {
@@ -7614,7 +7614,7 @@
       "id": "hoi_thoai_zalo",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 2427
+        "line": 2428
       },
       "legacyCategory": "read",
       "semanticCategory": "read",
@@ -7656,7 +7656,7 @@
             "name": "chotToChuc",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2443
+              "line": 2444
             }
           }
         ],
@@ -7668,7 +7668,7 @@
         "declaration": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 2433
+            "line": 2434
           },
           "expression": "z.object({\n    tu_khoa: z\n      .string()\n      .optional()\n      .describe('Tên hoặc số điện thoại người đối diện. Bỏ trống = không lọc theo chữ.'),\n    so_luong: z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)'),\n  })"
         },
@@ -7678,7 +7678,7 @@
             "name": "tu_khoa",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2434
+              "line": 2435
             },
             "expression": "z\n      .string()\n      .optional()\n      .describe('Tên hoặc số điện thoại người đối diện. Bỏ trống = không lọc theo chữ.')"
           },
@@ -7686,7 +7686,7 @@
             "name": "so_luong",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2438
+              "line": 2439
             },
             "expression": "z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)')"
           }
@@ -7699,7 +7699,7 @@
         "body": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 2442
+            "line": 2443
           },
           "calls": [
             {
@@ -7707,7 +7707,7 @@
               "name": "chotToChuc",
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2443
+                "line": 2444
               }
             }
           ],
@@ -7715,21 +7715,21 @@
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2454
+                "line": 2455
               },
               "expression": "'Không có hội thoại Zalo nào khớp điều kiện.'"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2470
+                "line": 2471
               },
               "expression": "(\n        `- ${maskPii(r.nguoi_nhan ?? '(không tên)')}${sdt}${phanLoai ? ` [${phanLoai}]` : ''}${noi}` +\n        `${dauChuaDoc}${r.tin_cuoi_luc ? ` — ${r.tin_cuoi_luc}` : ''}${tin}`\n      )"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2480
+                "line": 2481
               },
               "expression": "`${tomTat}${rows.length} dòng (tối đa ${tran} mỗi lần hỏi):\\n${dong.join('\\n')}\\n[link: /chat-zalo]`"
             }
@@ -7780,7 +7780,7 @@
           "name": "copilot_zalo_conversations_v1",
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 2444
+            "line": 2445
           },
           "role": "literal_call",
           "via": {
@@ -7839,7 +7839,7 @@
             "name": "chotToChuc",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 871
+              "line": 872
             }
           }
         ],
@@ -7851,7 +7851,7 @@
         "declaration": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 865
+            "line": 866
           },
           "expression": "z.object({\n    so_luong: z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)'),\n  })"
         },
@@ -7861,7 +7861,7 @@
             "name": "so_luong",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 866
+              "line": 867
             },
             "expression": "z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)')"
           }
@@ -7874,7 +7874,7 @@
         "body": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 870
+            "line": 871
           },
           "calls": [
             {
@@ -7882,7 +7882,7 @@
               "name": "chotToChuc",
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 871
+                "line": 872
               }
             }
           ],
@@ -7890,21 +7890,21 @@
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 881
+                "line": 882
               },
               "expression": "CAU_HOP_CHO_RONG"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 886
+                "line": 887
               },
               "expression": "(\n        `- [${loai}] ${r.ma_phieu ?? (r.phieu_id ?? r.yeu_cau_id).slice(0, 8)} — ${r.ten_phieu ?? '?'}` +\n        ` — ${formatVND(Number(r.so_tien) || 0)}${luc}${nguoi}`\n      )"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 892
+                "line": 893
               },
               "expression": "`${rows.length} ${TIEU_DE_HOP_CHO} (tối đa ${tran} dòng):\\n${dong.join('\\n')}\\n[link: /income-expense]`"
             }
@@ -7955,7 +7955,7 @@
           "name": "copilot_pending_requests_v1",
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 872
+            "line": 873
           },
           "role": "literal_call",
           "via": {
@@ -8301,7 +8301,7 @@
       "id": "loi_nhuan_co_dong",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 2311
+        "line": 2312
       },
       "legacyCategory": "read",
       "semanticCategory": "read",
@@ -8338,7 +8338,7 @@
             "name": "chotToChuc",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2327
+              "line": 2328
             }
           }
         ],
@@ -8350,7 +8350,7 @@
         "declaration": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 2316
+            "line": 2317
           },
           "expression": "z.object({\n    ky: z\n      .string()\n      .regex(/^\\d{4}-\\d{2}$/)\n      .optional()\n      .describe('Kỳ YYYY-MM. Bỏ trống = kỳ mới nhất đang có dữ liệu.'),\n    so_luong: z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)'),\n  })"
         },
@@ -8360,7 +8360,7 @@
             "name": "ky",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2317
+              "line": 2318
             },
             "expression": "z\n      .string()\n      .regex(/^\\d{4}-\\d{2}$/)\n      .optional()\n      .describe('Kỳ YYYY-MM. Bỏ trống = kỳ mới nhất đang có dữ liệu.')"
           },
@@ -8368,7 +8368,7 @@
             "name": "so_luong",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2322
+              "line": 2323
             },
             "expression": "z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)')"
           }
@@ -8381,7 +8381,7 @@
         "body": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 2326
+            "line": 2327
           },
           "calls": [
             {
@@ -8389,7 +8389,7 @@
               "name": "chotToChuc",
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2327
+                "line": 2328
               }
             }
           ],
@@ -8397,28 +8397,28 @@
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2338
+                "line": 2339
               },
               "expression": "'Bạn không có quyền xem phần chia lợi nhuận. Cần quyền \"Xem tỷ lệ % chia lợi nhuận\".'"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2349
+                "line": 2350
               },
               "expression": "chiMinhToi\n        ? `Kỳ ${ky}: bạn chưa có phần lợi nhuận nào.`\n        : `Kỳ ${ky}: chưa có số liệu lợi nhuận cổ đông.`"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2363
+                "line": 2364
               },
               "expression": "(\n        `- ${r.toa_nha ?? '?'} — lợi nhuận ${formatVND(Number(r.loi_nhuan_sau_dieu_chinh) || 0)}` +\n        ` (tính ${formatVND(Number(r.loi_nhuan_tinh) || 0)})` +\n        ` — lương quản lý ${formatVND(Number(r.luong_quan_ly) || 0)}` +\n        ` — chia cổ đông ${formatVND(Number(r.da_chia_co_dong) || 0)} (${pct(r.ty_le_co_dong)})` +\n        ` — chưa chia ${formatVND(Number(r.chua_chia) || 0)}${xuLy} — ${tt}${cu}`\n      )"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2393
+                "line": 2394
               },
               "expression": "`${phan.join('\\n\\n')}\\n[link: /reports/finance/profit-distribution]`"
             }
@@ -8469,7 +8469,7 @@
           "name": "copilot_shareholder_profit_v1",
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 2328
+            "line": 2329
           },
           "role": "literal_call",
           "via": {
@@ -10495,7 +10495,7 @@
             "path": "src/copilot/tools/nghiepVuTools.ts",
             "line": 801
           },
-          "expression": "z.object({\n    tu_khoa: z.string().optional().describe('Mã phiếu, tên phiếu hoặc tên người nộp/nhận'),\n    tu_ngay: z.string().regex(NGAY_RE).optional().describe('Từ ngày YYYY-MM-DD'),\n    den_ngay: z.string().regex(NGAY_RE).optional().describe('Đến ngày YYYY-MM-DD'),\n    loai: z.enum(['thu', 'chi']).optional().describe('thu = phiếu thu, chi = phiếu chi. Bỏ trống = cả hai.'),\n    trang_thai: z\n      .enum(['cho_xet', 'da_xong', 'da_huy'])\n      .optional()\n      .describe('cho_xet = chưa duyệt, da_xong = đã duyệt, da_huy = đã huỷ. Bỏ trống = mọi trạng thái.'),\n    so_luong: z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)'),\n  })"
+          "expression": "z.object({\n    tu_khoa: z.string().optional().describe('Mã phiếu, tên phiếu hoặc tên người nộp/nhận'),\n    tu_ngay: z.string().regex(NGAY_RE).optional().describe('Từ ngày YYYY-MM-DD'),\n    den_ngay: z.string().regex(NGAY_RE).optional().describe('Đến ngày YYYY-MM-DD'),\n    loai: z.enum(['thu', 'chi']).optional().describe('thu = phiếu thu, chi = phiếu chi. Bỏ trống = cả hai.'),\n    trang_thai: z\n      .enum(['cho_xet', 'da_xong', 'da_huy'])\n      .optional()\n      .describe('cho_xet = chưa chi hoặc chờ thu, da_xong = đã ghi nhận, da_huy = đã huỷ. Bỏ trống = mọi trạng thái.'),\n    so_luong: z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)'),\n  })"
         },
         "definitions": [],
         "fields": [
@@ -10537,7 +10537,7 @@
               "path": "src/copilot/tools/nghiepVuTools.ts",
               "line": 806
             },
-            "expression": "z\n      .enum(['cho_xet', 'da_xong', 'da_huy'])\n      .optional()\n      .describe('cho_xet = chưa duyệt, da_xong = đã duyệt, da_huy = đã huỷ. Bỏ trống = mọi trạng thái.')"
+            "expression": "z\n      .enum(['cho_xet', 'da_xong', 'da_huy'])\n      .optional()\n      .describe('cho_xet = chưa chi hoặc chờ thu, da_xong = đã ghi nhận, da_huy = đã huỷ. Bỏ trống = mọi trạng thái.')"
           },
           {
             "name": "so_luong",
@@ -10654,7 +10654,7 @@
       "id": "tim_xe",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 1089
+        "line": 1090
       },
       "legacyCategory": "read",
       "semanticCategory": "read",
@@ -10696,7 +10696,7 @@
             "name": "chotToChuc",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1104
+              "line": 1105
             }
           }
         ],
@@ -10708,7 +10708,7 @@
         "declaration": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1094
+            "line": 1095
           },
           "expression": "z.object({\n    tu_khoa: z\n      .string()\n      .optional()\n      .describe('Biển số / tên chủ xe / mã thẻ / tên phòng / tên cư dân. Bỏ trống = liệt kê theo toà.'),\n    so_luong: z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)'),\n  })"
         },
@@ -10718,7 +10718,7 @@
             "name": "tu_khoa",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1095
+              "line": 1096
             },
             "expression": "z\n      .string()\n      .optional()\n      .describe('Biển số / tên chủ xe / mã thẻ / tên phòng / tên cư dân. Bỏ trống = liệt kê theo toà.')"
           },
@@ -10726,7 +10726,7 @@
             "name": "so_luong",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1099
+              "line": 1100
             },
             "expression": "z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)')"
           }
@@ -10739,7 +10739,7 @@
         "body": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1103
+            "line": 1104
           },
           "calls": [
             {
@@ -10747,7 +10747,7 @@
               "name": "chotToChuc",
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1104
+                "line": 1105
               }
             }
           ],
@@ -10755,21 +10755,21 @@
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1117
+                "line": 1118
               },
               "expression": "tuKhoa ? `Không tìm thấy xe nào khớp \"${tuKhoa}\".` : 'Không có xe nào trong phạm vi bạn được xem.'"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1125
+                "line": 1126
               },
               "expression": "`- ${r.bien_so ?? '?'} — ${loai}${moTa} — ${r.chu_xe ?? '?'}${noi ? ` — ${noi}` : ''}${phi}${the}`"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1128
+                "line": 1129
               },
               "expression": "`${rows.length} xe (tối đa ${tran} dòng mỗi lần hỏi):\\n${dong.join('\\n')}\\n[link: /vehicles]`"
             }
@@ -10820,7 +10820,7 @@
           "name": "copilot_vehicle_search_v1",
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1106
+            "line": 1107
           },
           "role": "literal_call",
           "via": {
@@ -10837,7 +10837,7 @@
       "id": "ton_kho_vat_tu",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 1267
+        "line": 1268
       },
       "legacyCategory": "read",
       "semanticCategory": "read",
@@ -10879,7 +10879,7 @@
             "name": "chotToChuc",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1279
+              "line": 1280
             }
           }
         ],
@@ -10891,7 +10891,7 @@
         "declaration": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1272
+            "line": 1273
           },
           "expression": "z.object({\n    tu_khoa: z.string().optional().describe('Tên hoặc mã vật tư. Bỏ trống = toàn kho.'),\n    so_luong: z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)'),\n  })"
         },
@@ -10901,7 +10901,7 @@
             "name": "tu_khoa",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1273
+              "line": 1274
             },
             "expression": "z.string().optional().describe('Tên hoặc mã vật tư. Bỏ trống = toàn kho.')"
           },
@@ -10909,7 +10909,7 @@
             "name": "so_luong",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 1274
+              "line": 1275
             },
             "expression": "z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)')"
           }
@@ -10922,7 +10922,7 @@
         "body": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1278
+            "line": 1279
           },
           "calls": [
             {
@@ -10930,7 +10930,7 @@
               "name": "chotToChuc",
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1279
+                "line": 1280
               }
             }
           ],
@@ -10938,21 +10938,21 @@
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1292
+                "line": 1293
               },
               "expression": "tuKhoa ? `Không tìm thấy vật tư nào khớp \"${tuKhoa}\".` : 'Kho vật tư đang trống.'"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1298
+                "line": 1299
               },
               "expression": "(\n        `- ${r.ma ? `${r.ma} — ` : ''}${r.ten ?? '?'}${nhom}: còn ${Number(r.ton_kho) || 0} ${r.don_vi ?? ''}` +\n        ` (mức đặt lại ${Number(r.muc_dat_lai) || 0})${canh} — giá trị ${formatVND(Number(r.gia_tri_ton) || 0)}`\n      )"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 1308
+                "line": 1309
               },
               "expression": "`${tomTat}${rows.length} vật tư (tối đa ${tran} dòng mỗi lần hỏi):\\n${dong.join('\\n')}\\n[link: /materials]`"
             }
@@ -11003,7 +11003,7 @@
           "name": "copilot_material_stock_v1",
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 1281
+            "line": 1282
           },
           "role": "literal_call",
           "via": {
@@ -11183,7 +11183,7 @@
       "id": "trang_thai_mang",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 2524
+        "line": 2525
       },
       "legacyCategory": "read",
       "semanticCategory": "read",
@@ -11225,7 +11225,7 @@
             "name": "chotToChuc",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2540
+              "line": 2541
             }
           }
         ],
@@ -11237,7 +11237,7 @@
         "declaration": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 2529
+            "line": 2530
           },
           "expression": "z.object({\n    toa_nha_id: z\n      .string()\n      .regex(UUID_RE)\n      .optional()\n      .describe('Chỉ xem một toà (UUID). Bỏ trống = mọi toà trong phạm vi.'),\n    so_luong: z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)'),\n  })"
         },
@@ -11247,7 +11247,7 @@
             "name": "toa_nha_id",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2530
+              "line": 2531
             },
             "expression": "z\n      .string()\n      .regex(UUID_RE)\n      .optional()\n      .describe('Chỉ xem một toà (UUID). Bỏ trống = mọi toà trong phạm vi.')"
           },
@@ -11255,7 +11255,7 @@
             "name": "so_luong",
             "source": {
               "path": "src/copilot/tools/nghiepVuTools.ts",
-              "line": 2535
+              "line": 2536
             },
             "expression": "z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)')"
           }
@@ -11268,7 +11268,7 @@
         "body": {
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 2539
+            "line": 2540
           },
           "calls": [
             {
@@ -11276,7 +11276,7 @@
               "name": "chotToChuc",
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2540
+                "line": 2541
               }
             }
           ],
@@ -11284,28 +11284,28 @@
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2551
+                "line": 2552
               },
               "expression": "'Không có toà nào có dữ liệu mạng trong phạm vi của bạn.'"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2554
+                "line": 2555
               },
               "expression": "`- ${r.toa_nha ?? '?'} — chưa gắn router`"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2564
+                "line": 2565
               },
               "expression": "(\n        `- ${r.toa_nha ?? '?'} — ${trangThai} — ${maskPii(r.router)}` +\n        `${r.model ? ` (${r.model})` : ''} — sức khoẻ ${sk}${cpu}` +\n        ` — ${Number(r.thiet_bi_dang_ket_noi) || 0} thiết bị đang nối` +\n        ` — ${suCo} sự cố đang mở${sc}` +\n        `${r.thay_lan_cuoi ? ` — thấy lần cuối ${r.thay_lan_cuoi}` : ''}`\n      )"
             },
             {
               "source": {
                 "path": "src/copilot/tools/nghiepVuTools.ts",
-                "line": 2578
+                "line": 2579
               },
               "expression": "`${tomTat}${rows.length} dòng (tối đa ${tran} mỗi lần hỏi):\\n${dong.join('\\n')}\\n[link: /network-center]`"
             }
@@ -11356,7 +11356,7 @@
           "name": "copilot_network_status_v1",
           "source": {
             "path": "src/copilot/tools/nghiepVuTools.ts",
-            "line": 2541
+            "line": 2542
           },
           "role": "literal_call",
           "via": {
@@ -21829,7 +21829,7 @@
       "name": "copilot_pending_requests_v1",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 872
+        "line": 873
       },
       "expression": "goiRpcCopilot('copilot_pending_requests_v1')",
       "role": "literal_call",
@@ -21846,7 +21846,7 @@
       "name": "copilot_meter_readings_v1",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 1053
+        "line": 1054
       },
       "expression": "goiRpcCopilot('copilot_meter_readings_v1')",
       "role": "literal_call",
@@ -21863,7 +21863,7 @@
       "name": "copilot_vehicle_search_v1",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 1106
+        "line": 1107
       },
       "expression": "goiRpcCopilot('copilot_vehicle_search_v1')",
       "role": "literal_call",
@@ -21880,7 +21880,7 @@
       "name": "copilot_asset_directory_v1",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 1146
+        "line": 1147
       },
       "expression": "goiRpcCopilot('copilot_asset_directory_v1')",
       "role": "literal_call",
@@ -21897,7 +21897,7 @@
       "name": "copilot_service_directory_v1",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 1189
+        "line": 1190
       },
       "expression": "goiRpcCopilot('copilot_service_directory_v1')",
       "role": "literal_call",
@@ -21914,7 +21914,7 @@
       "name": "copilot_tasks_v1",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 1236
+        "line": 1237
       },
       "expression": "goiRpcCopilot('copilot_tasks_v1')",
       "role": "literal_call",
@@ -21931,7 +21931,7 @@
       "name": "copilot_material_stock_v1",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 1281
+        "line": 1282
       },
       "expression": "goiRpcCopilot('copilot_material_stock_v1')",
       "role": "literal_call",
@@ -21948,7 +21948,7 @@
       "name": "copilot_report_vacant_rooms_v1",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 1603
+        "line": 1604
       },
       "expression": "goiRpcCopilot('copilot_report_vacant_rooms_v1')",
       "role": "literal_call",
@@ -21965,7 +21965,7 @@
       "name": "copilot_report_renewals_v1",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 1649
+        "line": 1650
       },
       "expression": "goiRpcCopilot('copilot_report_renewals_v1')",
       "role": "literal_call",
@@ -21982,7 +21982,7 @@
       "name": "copilot_report_terminations_v1",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 1698
+        "line": 1699
       },
       "expression": "goiRpcCopilot('copilot_report_terminations_v1')",
       "role": "literal_call",
@@ -21999,7 +21999,7 @@
       "name": "copilot_report_new_leases_v1",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 1750
+        "line": 1751
       },
       "expression": "goiRpcCopilot('copilot_report_new_leases_v1')",
       "role": "literal_call",
@@ -22016,7 +22016,7 @@
       "name": "copilot_report_expense_ratio_v1",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 1801
+        "line": 1802
       },
       "expression": "goiRpcCopilot('copilot_report_expense_ratio_v1')",
       "role": "literal_call",
@@ -22033,7 +22033,7 @@
       "name": "copilot_report_daily_cashbook_v1",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 1877
+        "line": 1878
       },
       "expression": "goiRpcCopilot('copilot_report_daily_cashbook_v1')",
       "role": "literal_call",
@@ -22050,7 +22050,7 @@
       "name": "copilot_report_cash_flow_v1",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 1943
+        "line": 1944
       },
       "expression": "goiRpcCopilot('copilot_report_cash_flow_v1')",
       "role": "literal_call",
@@ -22067,7 +22067,7 @@
       "name": "copilot_report_payment_schedule_v1",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 2007
+        "line": 2008
       },
       "expression": "goiRpcCopilot('copilot_report_payment_schedule_v1')",
       "role": "literal_call",
@@ -22084,7 +22084,7 @@
       "name": "copilot_report_overpayment_v1",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 2055
+        "line": 2056
       },
       "expression": "goiRpcCopilot('copilot_report_overpayment_v1')",
       "role": "literal_call",
@@ -22101,7 +22101,7 @@
       "name": "copilot_report_deposits_v1",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 2099
+        "line": 2100
       },
       "expression": "goiRpcCopilot('copilot_report_deposits_v1')",
       "role": "literal_call",
@@ -22118,7 +22118,7 @@
       "name": "copilot_salary_summary_v1",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 2223
+        "line": 2224
       },
       "expression": "goiRpcCopilot('copilot_salary_summary_v1')",
       "role": "literal_call",
@@ -22135,7 +22135,7 @@
       "name": "copilot_shareholder_profit_v1",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 2328
+        "line": 2329
       },
       "expression": "goiRpcCopilot('copilot_shareholder_profit_v1')",
       "role": "literal_call",
@@ -22152,7 +22152,7 @@
       "name": "copilot_zalo_conversations_v1",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 2444
+        "line": 2445
       },
       "expression": "goiRpcCopilot('copilot_zalo_conversations_v1')",
       "role": "literal_call",
@@ -22169,7 +22169,7 @@
       "name": "copilot_network_status_v1",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 2541
+        "line": 2542
       },
       "expression": "goiRpcCopilot('copilot_network_status_v1')",
       "role": "literal_call",
@@ -22186,7 +22186,7 @@
       "name": "copilot_report_promotions_v1",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 2613
+        "line": 2614
       },
       "expression": "goiRpcCopilot('copilot_report_promotions_v1')",
       "role": "literal_call",
@@ -22203,7 +22203,7 @@
       "name": "copilot_report_handover_v1",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 2639
+        "line": 2640
       },
       "expression": "goiRpcCopilot('copilot_report_handover_v1')",
       "role": "literal_call",
@@ -22220,7 +22220,7 @@
       "name": "copilot_report_collection_cycle_v1",
       "source": {
         "path": "src/copilot/tools/nghiepVuTools.ts",
-        "line": 2667
+        "line": 2668
       },
       "expression": "goiRpcCopilot('copilot_report_collection_cycle_v1')",
       "role": "literal_call",
