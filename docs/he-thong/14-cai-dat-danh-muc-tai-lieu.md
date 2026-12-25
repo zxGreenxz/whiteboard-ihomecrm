@@ -407,34 +407,9 @@ Mỗi item là `<Link>` tĩnh; không gọi hook. Là "bản đồ" sang các do
 **Route:** `/settings/categories/general` · **File:** [GeneralCategoriesPage.tsx](src/pages/settings/categories/GeneralCategoriesPage.tsx)
 Hiện chỉ là **`PlaceholderPage`** (chưa cài đặt nội dung). Để trống chờ phát triển.
 
-### 5.7. `SubscriptionPage` — Gói cước
-**Route:** `/account/subscription` · **File:** [SubscriptionPage.tsx](src/pages/account/SubscriptionPage.tsx) · **Hook:** [useSubscription.ts](src/hooks/useSubscription.ts)
+### 5.7. Liên kết Gói cước cũ
 
-**Mục đích:** xem gói cước hiện tại + danh sách gói khả dụng + đăng ký gói.
-
-**Dữ liệu hiển thị:**
-- `useSubscriptionPlans()` — gói `is_active=true`, sắp theo `price` tăng dần.
-- `useUserSubscription()` — gói `status='active'` mới nhất của user, join `plan:subscription_plans(*)` (hook chỉ trả bản ghi; `isExpired = end_date < now` được tính ở **SubscriptionPage**, không phải trong hook).
-
-**Thao tác từng bước:**
-1. Bấm **"Đăng ký"** trên một gói → `handleSubscribe(planId, durationMonths)`: tính `start_date = hôm nay`, `end_date = +duration_months` → `useCreateUserSubscription.mutate({ plan_id, start_date, end_date, status:'active' })` → `INSERT { ...values, user_id }`.
-2. (Hook cũng có `useUpdateUserSubscription`, `useCancelUserSubscription` set `status='cancelled'` — chưa nối nút trên trang này.)
-
-**Validate / edge case:** gói đang dùng (`isCurrent`) bị disable nút. Chưa đăng ký gói nào → hiển thị "Bạn chưa đăng ký gói cước nào". `max_rooms`/`max_buildings` null = không giới hạn (ẩn dòng).
-
-**Lưu ý — toàn bộ luồng đăng ký là client-side, KHÔNG phải hàng rào nghiệp vụ:**
-- Bấm "Đăng ký" là INSERT trực tiếp `user_subscriptions` với `status='active'`; RLS `user_subscriptions_insert` chỉ check `user_id = auth.uid()` — **không thanh toán, không server validation**, user có thể tự cấp gói đắt nhất miễn phí.
-- Đăng ký nhiều lần tạo **nhiều bản ghi `active` chồng nhau** — `useUserSubscription` chỉ lấy bản mới nhất, các bản cũ "active" vĩnh viễn vì **không có job/trigger nào chuyển `expired`** (`isExpired` chỉ là cờ hiển thị ở trang).
-- `max_rooms`/`max_buildings` **không enforce ở đâu** trong tầng tạo phòng/toà.
-- Nếu subscription trở thành tính năng thật cần: chuyển INSERT qua RPC/edge function có kiểm thanh toán, thu hồi quyền INSERT trực tiếp, thêm job chuyển expired, enforce giới hạn tài nguyên. Hiện trạng nên coi là **demo**.
-
-```mermaid
-flowchart TD
-    plans["useSubscriptionPlans()<br/>(is_active, sort price)"] --> grid["Lưới gói cước"]
-    grid -->|bấm Đăng ký| calc["start=hôm nay<br/>end=+duration_months"]
-    calc --> ins["useCreateUserSubscription<br/>INSERT user_subscriptions status=active"]
-    ins --> cur["useUserSubscription()<br/>hiển thị gói hiện tại + isExpired"]
-```
+Đường dẫn `/account/subscription` chuyển đến hồ sơ cá nhân và thay thế mục cũ trong lịch sử trình duyệt. Trang hồ sơ vẫn yêu cầu đăng nhập. Việc gỡ giao diện giữ nguyên dữ liệu, hạn mức và các hàm trong [useSubscription.ts](src/hooks/useSubscription.ts).
 
 ---
 
@@ -453,7 +428,7 @@ flowchart TD
   - **Lệch key giữa FE và trigger DB sinh số:** `generate_invoice_number(_v2)`/`generate_contract_number` đọc settings key **`invoice_number_format`/`contract_number_format`** (field `value->>'invoice_prefix'`/`'contract_prefix'`), nhưng FE chỉ ghi key **`invoice_config`/`contract_config`** với field `invoice_number_prefix`/`contract_number_prefix` → prefix tuỳ chỉnh **không bao giờ được áp**, mã luôn fallback `INV-YYYY-00001`/`HD-YYYY-00001`. Counter cũng là `COUNT(*)+1` theo năm — xoá hoá đơn có thể gây trùng số (race song song thì ĐÃ được khoá từ 13bf498: `generate_invoice_number_v2` nay SECURITY DEFINER + advisory lock, xem §4.5 — nhưng lệch key và counter đếm-lỗ vẫn còn nguyên). (Hướng sửa: đồng bộ tên key, hoặc chuyển sang `code_sequences`/`generate_next_code` có `FOR UPDATE` đang bỏ không.)
 - **`hotlines` → module Sale Phòng**: [DisplaySettingsTab](src/components/sale-phong/DisplaySettingsTab.tsx) (`/sale-phong`) chọn "Hotline hiển thị" cho trang Phòng trống công khai `/r/:token` (mặc định lấy hotline đầu tiên).
 - **`code_sequences` → (không ai)**: engine `generate_code`/`generate_next_code` hiện mồ côi — không FE/trigger nào gọi (§4.5); mọi mã thực tế sinh bởi trigger riêng hoặc client-side.
-- **`subscription_plans.max_rooms/max_buildings` → Toà nhà / Phòng**: giới hạn tài nguyên (hiện chưa enforce cứng — §5.7).
+- **`subscription_plans.max_rooms/max_buildings` → Toà nhà / Phòng**: giới hạn tài nguyên (hiện chưa enforce cứng).
 - **`profiles.ui_preferences` → các trang có toggle hiển thị**: Phân bổ lợi nhuận (ẩn thẻ thống kê/số tổng/hạng mục đặc biệt — desktop + mobile), trang "Ngày hôm nay của tôi" (`v5_onboarding_ack`) — xem §2.8.
 - **Cấu hình "họ hàng" nằm NGOÀI domain này** (đừng tìm trong `settings`): `public_room_settings` (hiển thị kênh công khai — [15-kenh-cong-khai-sale-thu-tien.md](15-kenh-cong-khai-sale-thu-tien.md)) và cấu hình lương v5 + kill-switch trong `salary_bonus_rules.rules` qua RPC `get/set_salary_v5_config` ([17-luong-thuong.md](17-luong-thuong.md)) — bảng ranh giới ở §1.
 
