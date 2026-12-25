@@ -1,27 +1,30 @@
 // "Sổ chi tiết" một cổ đông (E2): từng khoản được chia / phiếu chi / phần trả qua lương, số dư chạy.
-// Dòng nằm trước mốc hiện mờ (không vào số dư). Phiếu chi lập theo sổ tổng còn huỷ được có nút Huỷ
-// (hộp huỷ dùng chung, có lý do). Phiếu lương "cần xem lại" có nút "Xác nhận phần lương" (máy tính).
-// Điện thoại (`compact`): mở từ dưới lên, chỉ xem + huỷ — xác nhận phần lương làm trên máy tính.
+// Dòng nằm trước mốc hiện mờ (không vào số dư). Phiếu chi có nút Chi, Hoàn tác, Huỷ của trang Thu chi. Phiếu lương "cần xem lại" có nút "Xác nhận phần lương" (máy tính).
+// Điện thoại (`compact`): mở từ dưới lên, xem và bấm phiếu; xác nhận phần lương làm trên máy tính.
 
-import { useState } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
+import { MoPhieu } from '@/components/thu-chi/MoPhieu';
+import { NutPhieu } from '@/components/thu-chi/NutPhieu';
+import { useHopPhieu } from '@/components/thu-chi/useHopPhieu';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useShareholderProfitLedgerEntries } from '@/hooks/profit-ledger/useProfitLedgerQueries';
+import { useThuChiNut } from '@/hooks/thu-chi/useThuChiNut';
 import type { ShareholderLedgerEntries, ShareholderLedgerEntry } from '@/lib/profitLedger/ledgerReaders';
 import {
-  canCancelLedgerEntry, LEDGER_ENTRY_KIND_LABEL, ledgerBalanceText, ledgerMonthLabel, markerText,
+  LEDGER_ENTRY_KIND_LABEL, ledgerBalanceText, ledgerMonthLabel, markerText,
   SHAREHOLDER_STATUS_LABEL, voucherStateLabel,
 } from '@/lib/profitLedger/ownerLedgerView';
 import { profitLedgerRouteState, type ProfitLedgerRoute } from '@/lib/profitLedger/route';
-import { cancelTargetFromLedgerEntry, type ProfitPayoutCancelTarget } from '@/lib/profitLedger/vouchers';
+import { suyTrangThai } from '@/lib/thuChi/hopDong';
 import { cn, formatVND } from '@/lib/utils';
 import { formatDate } from '@/lib/formatDate';
 import { formatISODateVN } from '@/lib/vnDate';
-import { ProfitPayoutCancelDialog } from './ProfitPayoutCancelDialog';
 import { ProfitLedgerReadError, ProfitLedgerRouteBanner } from './ProfitLedgerRouteBanner';
 import { SalaryProfitResolveDialog } from './SalaryProfitResolveDialog';
+import { NUT_DONG_PHIEU } from './shareholderUtils';
 
 export interface ShareholderLedgerSheetProps {
   open: boolean;
@@ -31,7 +34,7 @@ export interface ShareholderLedgerSheetProps {
   shareholder: { id: string; name: string } | null;
   /** Trạng thái sổ tổng theo E1 (undefined = chưa biết ⇒ đóng an toàn như LEGACY). */
   route: ProfitLedgerRoute | undefined;
-  /** Quyền chi lợi nhuận: huỷ mọi phiếu + xác nhận phần lương. */
+  /** Quyền chi lợi nhuận: xác nhận phần lương. */
   canDistribute: boolean;
   /** Điện thoại: sheet từ dưới lên, ẩn "Xác nhận phần lương". */
   compact?: boolean;
@@ -46,11 +49,18 @@ function entryWhen(entry: ShareholderLedgerEntry): string {
   return formatDate(entry.created_at);
 }
 
-function entryDetail(entry: ShareholderLedgerEntry): string {
+function entryDetail(entry: ShareholderLedgerEntry): ReactNode {
   switch (entry.kind) {
     case 'ALLOCATION': return entry.building_name ?? '—';
     case 'PAYOUT':
-      return [entry.voucher_code, entry.account_name ? `sổ ${entry.account_name}` : null].filter(Boolean).join(' · ') || '—';
+      return (
+        <>
+          {entry.voucher_id
+            ? <MoPhieu voucherId={entry.voucher_id} className="underline underline-offset-2">{entry.voucher_code ?? 'Mở phiếu'}</MoPhieu>
+            : entry.voucher_code ?? '—'}
+          {entry.account_name ? ` · sổ ${entry.account_name}` : ''}
+        </>
+      );
     case 'SALARY_REVIEW':
       return [entry.voucher_code, entry.suggested !== null ? `máy gợi ý ${formatVND(entry.suggested)}` : null].filter(Boolean).join(' · ') || '—';
     default:
@@ -63,26 +73,24 @@ export function ShareholderLedgerSheet({
 }: ShareholderLedgerSheetProps) {
   const query = useShareholderProfitLedgerEntries(open ? organizationId : null, shareholder?.id ?? null);
   const routeState = profitLedgerRouteState(route);
-  const [cancelTarget, setCancelTarget] = useState<ProfitPayoutCancelTarget | null>(null);
   const [resolveEntry, setResolveEntry] = useState<ShareholderLedgerEntry | null>(null);
   const data = query.data;
   const name = data?.shareholder.name ?? shareholder?.name ?? null;
+  const hoi = useThuChiNut(useMemo(
+    () => (data?.entries ?? []).flatMap((entry) => (entry.kind === 'PAYOUT' && entry.voucher_id ? [entry.voucher_id] : [])),
+    [data],
+  ));
+  const hop = useHopPhieu();
 
   const actionFor = (entry: ShareholderLedgerEntry) => {
     if (entry.kind === 'PAYOUT') {
-      const target = organizationId
-        ? cancelTargetFromLedgerEntry(entry, { organizationId, subjectName: name })
-        : null;
-      if (target && routeState.canCancel && canCancelLedgerEntry(entry, canDistribute)) {
-        return (
-          <Button type="button" size="sm" variant="outline" className="h-7 px-2 text-xs" onClick={() => setCancelTarget(target)}>
-            Huỷ
-          </Button>
-        );
-      }
-      // Phiếu cũ (lập trước sổ tổng) không có dòng sổ: huỷ theo đường cũ ở Thu chi.
-      if (!entry.maker_user_id) return <span className="text-xs text-muted-foreground">phiếu cũ — huỷ ở Thu chi</span>;
-      return null;
+      if (!entry.voucher_id) return null;
+      return (
+        <NutPhieu
+          voucherId={entry.voucher_id} organizationId={organizationId} hoi={hoi} hop={hop} {...NUT_DONG_PHIEU}
+          trangThai={suyTrangThai({ type: 'EXPENSE', approval_status: entry.voucher_status, posting_status: entry.posting_status })}
+        />
+      );
     }
     if (entry.kind === 'SALARY_REVIEW' && !compact && canDistribute && routeState.canResolveSalary && entry.line_id) {
       return (
@@ -187,11 +195,7 @@ export function ShareholderLedgerSheet({
           </div>
         </SheetContent>
       </Sheet>
-      <ProfitPayoutCancelDialog
-        open={!!cancelTarget}
-        onOpenChange={(next) => { if (!next) setCancelTarget(null); }}
-        target={cancelTarget}
-      />
+      {hop.hop}
       {!compact && (
         <SalaryProfitResolveDialog
           open={!!resolveEntry}
@@ -230,7 +234,7 @@ function LedgerTotals({ data, compact }: { data: ShareholderLedgerEntries; compa
       <div className={cn('grid gap-x-4 gap-y-1', compact ? 'grid-cols-2' : 'grid-cols-4')}>
         <span>Được chia: <b className="font-mono">{formatVND(totals.allocated)}</b></span>
         <span>Đã chi: <b className="font-mono">{formatVND(totals.payouts_approved)}</b></span>
-        <span>Chờ duyệt: <b className="font-mono">{formatVND(totals.payouts_pending)}</b></span>
+        <span>Chưa chi: <b className="font-mono">{formatVND(totals.payouts_pending)}</b></span>
         <span>Qua lương: <b className="font-mono">{formatVND(totals.salary_investment - totals.salary_advance_offset)}</b></span>
       </div>
       <p className="text-muted-foreground">Mốc đã trả đủ: {marker ?? 'chưa có'}</p>

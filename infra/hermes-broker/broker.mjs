@@ -195,11 +195,19 @@ export const EXPENSE_CREATE_PHOTO_FAILURE_TEXTS = Object.freeze({
   photo_cleanup_failed: 'Chưa lập phiếu nào, chưa gắn ảnh nào nhưng việc dọn tệp ảnh đã gửi tới kho chứng từ chưa được xác minh; sau ít phút '
     + 'chuẩn bị lại ảnh bằng zalo_stage_voucher_photo rồi gọi expense.create kèm photos để xem trước lại',
 });
-const CREATE_PHOTO_FACTS = code => ({ required: ['stage'], test: { stage: /^create$/ }, whole: true, text: () => EXPENSE_CREATE_PHOTO_FAILURE_TEXTS[code] });
+// Một đường thu chi (25/12/2026): expense.approve kèm ảnh — chi và gắn ảnh cùng một lần, hỏng ảnh nghĩa là CHƯA chi phiếu nào ⇒ facts {stage:'pay'}.
+export const EXPENSE_PAY_PHOTO_FAILURE_TEXTS = Object.freeze({
+  photo_upload_failed: 'Chưa tải được ảnh vào kho chứng từ nên chưa chi phiếu nào, chưa gắn ảnh nào; sau ít phút chuẩn bị lại ảnh bằng '
+    + 'zalo_stage_voucher_photo rồi gọi expense.approve kèm photos để xem trước lại',
+  photo_cleanup_failed: 'Chưa chi phiếu nào, chưa gắn ảnh nào nhưng việc dọn tệp ảnh đã gửi tới kho chứng từ chưa được xác minh; sau ít phút '
+    + 'chuẩn bị lại ảnh bằng zalo_stage_voucher_photo rồi gọi expense.approve kèm photos để xem trước lại',
+});
+const PHOTO_STAGE_TEXTS = Object.freeze({ create: EXPENSE_CREATE_PHOTO_FAILURE_TEXTS, pay: EXPENSE_PAY_PHOTO_FAILURE_TEXTS });
+const PHOTO_STAGE_FACTS = code => ({ required: ['stage'], test: { stage: /^(create|pay)$/ }, whole: true, text: f => PHOTO_STAGE_TEXTS[f.stage][code] });
 // whole: câu ghép THAY câu tĩnh (mã dạng needs_input mà SQL trả qua kind 'rejected'); không thì câu tĩnh + câu ghép.
 const ACTION_REJECT_FACTS = Object.freeze({
-  photo_upload_failed: CREATE_PHOTO_FACTS('photo_upload_failed'),
-  photo_cleanup_failed: CREATE_PHOTO_FACTS('photo_cleanup_failed'),
+  photo_upload_failed: PHOTO_STAGE_FACTS('photo_upload_failed'),
+  photo_cleanup_failed: PHOTO_STAGE_FACTS('photo_cleanup_failed'),
   learning_rule_duplicate: { required: ['state'], optional: ['number'], test: { state: /^(pending|rejected|active|retired|keyword)$/, number: FACT_PROPOSAL },
     text: f => (f.state !== 'keyword' && f.number === undefined ? '' : DUPLICATE_TEXT[f.state](f.number)) },
   learning_rule_conflict: { required: [], optional: ['numbers'], test: { numbers: FACT_PROPOSALS }, text: proposalsText },

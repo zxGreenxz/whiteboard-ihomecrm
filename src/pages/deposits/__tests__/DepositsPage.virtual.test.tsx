@@ -45,9 +45,7 @@ vi.mock("@/hooks/usePersistedState", () => ({
 }));
 vi.mock("@/hooks/useMyPermissions", () => ({ useMyPermissions: () => ({ data: {} }) }));
 vi.mock("@/lib/permissionPages", () => ({ canUse: () => true }));
-vi.mock("@/hooks/income-expenses/statusMutations", () => ({
-  useApproveVoucher: () => ({ mutate: vi.fn(), isPending: false }),
-}));
+vi.mock("@/components/thu-chi/useHopPhieu", () => ({ useHopPhieu: () => ({ chi: vi.fn(), hop: null }) }));
 vi.mock("@/hooks/useDepositDashboard", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useDepositDashboard")>()),
   useHeldDeposits: () => ({ data: fx.held, isLoading: false }),

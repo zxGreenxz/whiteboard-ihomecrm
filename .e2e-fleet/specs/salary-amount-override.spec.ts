@@ -48,7 +48,7 @@ test.afterAll(async () => {
 
 const money = (s: string) => Number(s.replace(/[^\d-]/g, '')) || 0;
 const cashOf = async (page: Page) =>
-  money(await page.getByText('Tiền thực chuyển', { exact: true }).locator('xpath=following-sibling::span[1]').innerText());
+  money(await page.getByText('Còn phải trả', { exact: true }).locator('xpath=following-sibling::span[1]').innerText());
 
 async function openIncome(page: Page) {
   await page.goto('/finance/salary');
@@ -58,7 +58,7 @@ async function openIncome(page: Page) {
   const manager = page.getByRole('button').filter({ has: page.getByText(roleTitle, { exact: true }) });
   await expect(manager).toHaveCount(1);
   await manager.click();
-  await expect(page.getByText('Tiền thực chuyển', { exact: true })).toBeVisible();
+  await expect(page.getByText('Còn phải trả', { exact: true })).toBeVisible();
 }
 
 test('chủ công ty: sửa số tiền một khoản rồi bỏ sửa tay', async ({ page }) => {

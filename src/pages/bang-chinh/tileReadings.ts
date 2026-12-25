@@ -9,7 +9,7 @@ import { useContractMovements } from '@/hooks/useContractMovements';
 import { useContractsPaged, type ContractListRow } from '@/hooks/useContracts';
 import { useHeldDepositSummary } from '@/hooks/useDepositDashboard';
 import { useIncomeExpenseFormBuildings } from '@/hooks/useIncomeExpenseFormScope';
-import { useIncomeExpenses, useIncomeExpenseStats } from '@/hooks/income-expenses/queries';
+import { useIncomeExpenses, useIncomeExpenseUnposted } from '@/hooks/income-expenses/queries';
 import { EMPTY_INCOME_EXPENSE_FILTERS, type IncomeExpenseFilters } from '@/hooks/income-expenses/types';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { usePeriodFeeStatus, usePeriodMaintenance } from '@/hooks/usePeriodFees';
@@ -19,11 +19,12 @@ import { collectStatus, remainingOf, repCustomer } from '@/lib/collect';
 import { FEE_CATEGORIES, gridKeysFor } from '@/lib/feeCategories';
 import { friendlyError } from '@/lib/friendlyError';
 import { canUse } from '@/lib/permissionCheck';
+import { locTheoTrangThai } from '@/lib/thuChi/boLoc';
 import { vnTodayISO } from '@/lib/vnDate';
 import { useBoardForfeits, useRentedRoomsTrend } from './boardQueries';
 import {
-  classifyRooms, expiringModel, forfeitModel, landlordModel, lostRentModel, pendingVoucherModel, rentedModel,
-  unpaidFeeModel, unpaidModel, vacantModel, waitingContractModel, waitingDepositModel,
+  classifyRooms, expiringModel, forfeitModel, landlordModel, lostRentModel, rentedModel,
+  unpaidFeeModel, unpaidModel, unpaidVoucherModel, vacantModel, waitingContractModel, waitingDepositModel,
   type BoardRoom, type ExpiringFact, type FeeSlot,
 } from './metrics';
 import type { BoardScope, TileId, TileModel } from './types';
@@ -193,22 +194,20 @@ const useUnpaid = (scope: BoardScope): TileReading => {
     })), scope.month, scope.today));
 };
 
-const usePendingVouchers = (scope: BoardScope): TileReading => {
+/** Đúng danh sách và số đếm của thẻ Chưa chi ở trang Thu chi. */
+const useUnpaidVouchers = (scope: BoardScope): TileReading => {
   const filters: IncomeExpenseFilters = {
-    ...EMPTY_INCOME_EXPENSE_FILTERS, building_ids: scope.selectedIds, approval_status: 'UNAPPROVED', layer: 'PENDING',
+    ...EMPTY_INCOME_EXPENSE_FILTERS, building_ids: scope.selectedIds, ...locTheoTrangThai('CHUA_CHI'),
   };
   const list = useIncomeExpenses(filters, { page: 1, pageSize: 100 }, undefined, { inlineErrors: true });
-  const stats = useIncomeExpenseStats(filters, { inlineErrors: true });
-  return read([list, stats], () => pendingVoucherModel(
+  const unposted = useIncomeExpenseUnposted(filters);
+  return read([list, unposted], () => unpaidVoucherModel(
     (list.data?.data ?? []).map((voucher) => ({
-      id: voucher.id, code: voucher.code ?? '', name: voucher.name, type: voucher.type, amount: voucher.total_amount,
+      id: voucher.id, code: voucher.code ?? '', name: voucher.name, amount: voucher.total_amount,
       buildingId: voucher.building_id, buildingName: voucher.building_name ?? 'Toàn công ty',
       creator: voucher.creator_name, date: voucher.voucher_date, createdOn: dayOf(voucher.created_at) ?? voucher.voucher_date,
     })),
-    {
-      count: stats.data?.pendingCount ?? 0, amount: stats.data?.pendingTotal ?? 0,
-      income: stats.data?.pendingIncome ?? 0, expense: stats.data?.pendingExpense ?? 0,
-    },
+    { count: unposted.data?.chuaChi.count ?? 0, amount: unposted.data?.chuaChi.total ?? 0 },
     scope.today,
   ));
 };
@@ -218,7 +217,7 @@ const feeLabel = (key: string): string =>
   UTILITY_LABELS[key] ?? FEE_CATEGORIES.find((category) => category.serverKey === key)?.label ?? key;
 
 /**
- * Cùng truy vấn với bảng Tổng quan của trang Thanh toán. Hai nơi chỉ lệch nhau ở điện nước đã có phiếu chờ duyệt mà
+ * Cùng truy vấn với bảng Tổng quan của trang Thanh toán. Hai nơi chỉ lệch nhau ở điện nước đã có phiếu chưa chi mà
  * chưa nhập số dự kiến: bảng cộng số trên phiếu, trang Thanh toán chưa cộng.
  */
 function useFeeSlots(scope: BoardScope): { queries: QueryLike[]; ids: string[]; slots: (keys: (key: string) => boolean) => FeeSlot[] } {
@@ -282,7 +281,7 @@ export const TILE_READINGS: Record<TileId, (scope: BoardScope) => TileReading> =
   'bo-coc': useForfeits,
   'het-han': useExpiring,
   'chua-thu': useUnpaid,
-  'phieu-duyet': usePendingVouchers,
+  'phieu-duyet': useUnpaidVouchers,
   'chi-phi': useUnpaidFees,
   'chu-nha': useLandlord,
 };

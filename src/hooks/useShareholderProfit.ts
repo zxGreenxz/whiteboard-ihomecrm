@@ -745,10 +745,8 @@ export const useUnlockProfitMonth = () => {
     onSuccess: (result, input) => {
       invalidateProfitCloseQueries(qc);
       qc.invalidateQueries({ queryKey: ["income-expenses"] });
-      // Nút Huỷ ở màn Thu chi đọc trạng thái khoá qua hai reader này (giữ 30 giây):
-      // không làm mới thì vừa mở khoá xong nút vẫn mờ vì "tháng đã chốt".
-      qc.invalidateQueries({ queryKey: ["income-cancel-eligibility"] });
-      qc.invalidateQueries({ queryKey: ["flex-cancel-eligibility"] });
+      // Nút của phiếu đọc trạng thái khoá tháng: không làm mới thì vừa mở khoá xong nút vẫn mờ vì "tháng đã chốt".
+      qc.invalidateQueries({ queryKey: ["thu-chi-nut"] });
       const thang = `${input.periodMonth.slice(5, 7)}/${input.periodMonth.slice(0, 4)}`;
       // Gửi lại sau một lần chưa rõ kết quả mà máy chủ trả kết quả cũ: báo đã mở ở lần trước, không báo như vừa mở.
       if (result.idempotent_replay) toast.info(`Yêu cầu đã hoàn tất trước đó: ${result.affected_buildings} toà tháng ${thang} đã được mở khoá ở lần gửi trước. Phần đã phân bổ cho cổ đông đã bị xoá, PHẢI chốt lại sau khi sửa xong.`);

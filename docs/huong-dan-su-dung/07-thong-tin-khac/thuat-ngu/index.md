@@ -1,6 +1,6 @@
 ---
 title: "Thuật ngữ & bảng trạng thái"
-description: "Từ điển trạng thái hiện hành cho hợp đồng, phòng, hoá đơn, cọc và Finance V2; phân biệt phê duyệt, review, ghi sổ và bút toán không tiền."
+description: "Từ điển trạng thái hiện hành cho hợp đồng, phòng, hoá đơn, cọc và phiếu thu chi; phân biệt phiếu Chưa chi, Đã chi và bút toán nội bộ không có tiền."
 routes: []
 permissions: []
 viewport: desktop
@@ -14,11 +14,11 @@ status: published
 
 # Thuật ngữ & bảng trạng thái
 
-Đây là từ điển tra cứu cho các mã và nhãn đang dùng trong ptcrm. Điểm quan trọng nhất của bản hiện hành là **không gom mọi trạng thái tài chính vào một chữ “Đã duyệt”**: phê duyệt và ghi sổ là hai việc độc lập.
+Đây là từ điển tra cứu cho các mã và nhãn đang dùng trong ptcrm. Điểm quan trọng nhất của bản hiện hành là **phiếu đã lập chưa phải là tiền đã ra vào sổ quỹ**: chỉ phiếu **Đã thu / Đã chi** mới có tiền thật.
 
 ::: tip Cách đọc
 - **Mã hệ thống** là giá trị lưu hoặc truyền giữa các lớp; nhãn tiếng Việt là cách UI diễn giải.
-- Một đối tượng có thể có nhiều trục trạng thái đồng thời. Ví dụ phiếu thu có thể `APPROVED` nhưng `UNPOSTED`.
+- Một đối tượng có thể có nhiều trục trạng thái đồng thời. Ví dụ một phiếu có trục `approval_status` và trục `posting_status`.
 - Khi kiểm tiền thật, ưu tiên `posting_status`, posting line, sổ quỹ và reversal; không suy từ `approval_status`.
 :::
 
@@ -26,7 +26,7 @@ status: published
 
 | Trục | Giá trị chính | Ý nghĩa |
 |---|---|---|
-| Phê duyệt | `approval_status`: `UNAPPROVED`, `APPROVED`, `CANCELLED` | Quyết định workflow; **không tự chứng minh tiền đã ghi sổ**. |
+| Phê duyệt | `approval_status`: `UNAPPROVED`, `APPROVED`, `CANCELLED` | Từ 25/12/2026 phiếu chi thành `APPROVED` cùng lúc bấm **Chi**; không còn bước duyệt riêng. |
 | Review | `review_state`: `PENDING`, `CHANGES_REQUESTED`, `DISPUTED`, `RESOLVED` | Substate trong quá trình xem xét phiếu chưa hoàn tất. |
 | Cách hạch toán | `posting_mode`: `CASHBOOK`, `NON_CASH` | Phiếu cần đi qua sổ quỹ hay chỉ ghi nhận nghiệp vụ không tiền. |
 | Ghi sổ | `posting_status`: `UNPOSTED`, `POSTED`, `REVERSED`, `NOT_APPLICABLE` | Trạng thái posting; đây là trục quyết định tiền thật. |
@@ -35,18 +35,15 @@ status: published
 
 | Điều kiện | Nhãn hiển thị | Có phải tiền thật đang hiệu lực? |
 |---|---|---|
-| `UNAPPROVED` + `PENDING` + `UNPOSTED` | **Chờ duyệt** | Không |
-| `UNAPPROVED` + `CHANGES_REQUESTED` | **Cần bổ sung** | Không |
-| `UNAPPROVED` + `DISPUTED` | **Đang tranh chấp** | Không |
-| `APPROVED` + `UNPOSTED`, phiếu thu | **Đã Duyệt - Chưa Thu** | Không |
-| `APPROVED` + `UNPOSTED`, phiếu chi | **Đã Duyệt - Chưa Chi** | Không |
-| `APPROVED` + `NON_CASH/NOT_APPLICABLE` | **Đã ghi nhận - Không qua sổ** | Không |
-| `posting_status=POSTED`, phiếu thu | **Đã Thu** | Có |
-| `posting_status=POSTED`, phiếu chi | **Đã Chi** | Có |
-| `posting_status=REVERSED` | **Đã hoàn tác** | Posting gốc đã bị đảo; đọc cả cặp posting/reversal |
-| `approval_status=CANCELLED` | **Đã hủy** | Không |
+| Phiếu chi, `UNAPPROVED` + `UNPOSTED` | **Chưa chi** | Không |
+| Phiếu chi cũ, `APPROVED` + `UNPOSTED` hoặc `REVERSED` | **Chưa chi** | Không |
+| Phiếu thu, `UNAPPROVED` + `UNPOSTED` | **Chờ thu** | Không |
+| `APPROVED` + `NON_CASH/NOT_APPLICABLE` | **Ghi nhận nội bộ** | Không |
+| `posting_status=POSTED`, phiếu thu | **Đã thu** | Có |
+| `posting_status=POSTED`, phiếu chi | **Đã chi** | Có |
+| `approval_status=CANCELLED` | **Đã huỷ** | Không |
 
-Nếu phiếu đã duyệt nhưng chưa được gán đúng sổ, UI có thể thêm hậu tố **· Chờ phân sổ**. “Duyệt và Thu/Chi” là thao tác gộp hai bước trong cùng transaction khi người thao tác vừa có quyền duyệt vừa là người giữ sổ; bản chất hai quyết định vẫn tách biệt.
+Phiếu chi bị **Hoàn tác** trở về **Chưa chi**, sổ quỹ để trống, chi lại được. Bút toán chi cũ và bút toán trả lại tiền vẫn nằm trong lịch sử.
 
 ::: danger Bất biến về tiền
 Chỉ `posting_status=POSTED` mới làm `isCash=true`. Báo cáo dòng tiền phải đọc posting line còn hiệu lực, kể cả line `POSTING` và `REVERSAL`, thay vì cộng mọi phiếu `APPROVED`.
@@ -126,8 +123,9 @@ Các nhãn này không phải nguồn authoritative cho số tiền cọc còn g
 | Thuật ngữ | Định nghĩa hiện hành |
 |---|---|
 | **Posting / ghi sổ** | Sự kiện đưa phiếu vào một sổ quỹ. Posting `POSTED` là nguồn tiền thật; reversal đảo tác động thay vì xoá lịch sử. |
-| **Approval / phê duyệt** | Quyết định chấp nhận phiếu về workflow. Approval không tự ghi tiền. |
-| **Người giữ sổ (custodian)** | Người có quyền thực hiện posting trên sổ được giao; khác với người lập và người duyệt. |
+| **Chi** | Người giữ sổ chọn sổ, ngày, ảnh chứng từ rồi bấm một lần: tiền ra khỏi sổ quỹ và phiếu thành **Đã chi**. |
+| **Mức cảnh báo khoản chi** | Số tiền chủ công ty đặt ở [Cài đặt chung](/05-cai-dat/cai-dat-chung/). Khoản chi từ mức này trở lên vẫn chi đủ, máy chỉ nhắc trên phiếu và báo cho chủ công ty. |
+| **Người giữ sổ (custodian)** | Người được giao sổ quỹ. Chỉ người giữ sổ mới bấm **Chi** hoặc **Thu** từ sổ đó được. |
 | **Bút toán không tiền** | Phiếu `NON_CASH/NOT_APPLICABLE`, dùng ghi nhận nghiệp vụ như cấn trừ nhưng không làm tăng/giảm số dư sổ tiền thật. |
 | **KQKD** | Kết quả kinh doanh/lãi lỗ; phân loại doanh thu và chi phí theo hạng mục, loại cọc và các khoản được đánh dấu không vào KQKD. |
 | **Dòng tiền** | Tổng tiền vào/ra theo posting. Có thể khác KQKD vì gồm cọc, chuyển nội bộ và khác kỳ ghi nhận. |
@@ -145,7 +143,7 @@ Các nhãn này không phải nguồn authoritative cho số tiền cọc còn g
 | **Override** | Ngoại lệ `ALLOW`/`DENY` cho thành viên; `DENY` thắng khi cùng áp dụng. |
 | **Runtime-off / cờ phát hành** | Tính năng có code/quyền trong catalog nhưng route không được dựng khi cờ của bản build là `off`. [Trung tâm mạng](/03-quan-ly-van-hanh/trung-tam-mang/) dùng cơ chế này; bản production hiện **bật**, và mỗi toà còn có chế độ riêng **Đã tắt / Chỉ đọc / Được thực thi**. |
 | **Danh mục chi chuẩn** | Danh sách hạng mục chi thống nhất của công ty (từ 03/10/2026); chỉ chủ công ty thêm/sửa/xoá, quản lý chỉ chọn. Xem [Sổ quỹ & loại thu chi](/01-bat-dau/so-quy-loai-thu-chi/). |
-| **Cam kết chi / luật chi theo hạng mục** | Cấu hình ở `/settings/finance/cam-ket-chi` (menu **Tài chính** => **Cam kết chi**, chỉ chủ công ty sửa được). Mỗi hạng mục chi đi theo một luật: **Theo cam kết** (so với số tiền đã ký của tháng — tiền nhà, internet, quản lý…), **Theo trần** (so với trần đã công bố — điện, nước) hoặc **Từng phiếu** (như cũ: người có quyền duyệt tự duyệt, phiếu từ 600.000đ của người khác chờ duyệt). Máy chỉ quyết thay khi bộ máy ở chế độ **đang áp dụng**; ở chế độ **đang chạy thử** mọi phiếu vẫn duyệt như cũ. Luật này chỉ quyết việc **duyệt**; tiền thật vẫn chỉ tính khi phiếu **Đã Chi**. |
+| **Cam kết chi / luật chi theo hạng mục** | Đặt ở menu **Tài chính** => **Chi phí theo tòa** (chỉ chủ công ty hoặc quản trị sửa được). Mỗi hạng mục đi theo một luật: **Theo cam kết** (so với số tiền đã ký của tháng — tiền nhà, internet, quản lý…), **Theo trần** (so với trần đã công bố — điện, nước) hoặc **Từng phiếu**. Từ 25/12/2026 các luật này chỉ dùng để **nhắc**: khoản chi vượt vẫn ra khỏi sổ quỹ đủ số, phiếu có dấu nhắc và chủ công ty nhận tin. Xem [Chi phí theo tòa](/05-cai-dat/chi-phi-theo-toa/). |
 | **Ghi nhanh** | Ô ở Ví cá nhân: gõ, nói hoặc chụp bill để tạo **thẻ nháp** khoản cá nhân hoặc phiếu công ty. Xem [Ví cá nhân](/03-quan-ly-van-hanh/vi-ca-nhan/). |
 | **Ngày công (v5)** | Ngày có ít nhất một việc thật (kiểm tra nhà, thu tiền kèm check nhà, sửa chữa) — tính trên màn [Hôm nay](/02-theo-doi-nhanh/viec-cua-toi/); số tiền hiển thị là TẠM TÍNH tới khi khoá sổ cuối tháng. |
 

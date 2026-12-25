@@ -3,8 +3,6 @@ import { resolve } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { FLEX_CANCEL_BLOCK_TEXT } from "@/hooks/income-expenses/flexMutations";
-
 function readMigration(basename: string): string {
   return readFileSync(resolve(process.cwd(), "supabase/migrations", basename), "utf8");
 }
@@ -107,20 +105,5 @@ describe("Đợt 4 — huỷ một nhát, không phiếu đối ứng", () => {
   it("KHÔNG đụng cầu a85 và guard đóng băng", () => {
     expect(code).not.toMatch(/FUNCTION\s+app_private\.finance_v2_auto_posting_bridge/i);
     expect(code).not.toMatch(/FUNCTION\s+app_private\.guard_income_expense_owned_payload/i);
-  });
-});
-
-describe("Đợt 4 — chữ hiển thị lý do không huỷ nhanh được", () => {
-  it("phủ đủ mọi mã server có thể trả", () => {
-    for (const code of [
-      "STRICT_MODE",
-      "NOT_MANUAL",
-      "CASHBOOK_CLOSED",
-      "HANDOVER_LOCKED",
-      "PROFIT_LOCKED",
-      "UNKNOWN",
-    ] as const) {
-      expect(FLEX_CANCEL_BLOCK_TEXT[code].length).toBeGreaterThan(0);
-    }
   });
 });

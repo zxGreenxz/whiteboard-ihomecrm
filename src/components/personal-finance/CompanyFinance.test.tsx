@@ -44,14 +44,15 @@ it("sums only posted origin rows belonging to the actor and active organization"
     transaction("foreign", { organization_id: "elsewhere" }), transaction("another-actor", { user_id: "someone-else" }),
   ];
   render(<CompanyFinance {...props} view="ledger" />);
-  expect(screen.getByTestId("company-month-totals").textContent).toBe("Đã thu 0 ₫ · Đã chi 100.000 ₫");
+  expect(screen.getByTestId("company-month-totals").textContent).toBe("Đã thu 0 ₫ · Đã chi 100.000 ₫ · Chưa chi 200.000 ₫");
   expect(screen.getByText("4 phiếu công ty")).toBeTruthy();
   expect(screen.queryByText("Khoản foreign")).toBeNull();
   expect(screen.queryByText("Khoản another-actor")).toBeNull();
   fireEvent.change(screen.getByLabelText("Trạng thái phiếu"), { target: { value: "pending" } });
   expect(screen.getByText("Khoản pending")).toBeTruthy();
+  expect(screen.getByText("Khoản reversed")).toBeTruthy();
   expect(screen.queryByText("Khoản posted")).toBeNull();
-  expect(screen.getByTestId("company-month-totals").textContent).toBe("Đã thu 0 ₫ · Đã chi 0 ₫");
+  expect(screen.getByTestId("company-month-totals").textContent).toBe("Đã thu 0 ₫ · Đã chi 0 ₫ · Chưa chi 200.000 ₫");
 });
 
 it("does not replace inaccessible linked balances with zero or a partial total", () => {
@@ -78,8 +79,8 @@ it("filters by date and text, opens evidence detail and refreshes changed compan
   fireEvent.click(screen.getByRole("button", { name: "Đóng chi tiết phiếu" }));
   expect(state.refetch).toHaveBeenCalledTimes(1);
   expect(screen.queryByText("Chi tiết bill")).toBeNull();
-  expect(screen.getByText(/Đã hoàn tác/, { selector: "small" })).toBeTruthy();
-  expect(screen.getByTestId("company-month-totals").textContent).toBe("Đã thu 0 ₫ · Đã chi 0 ₫");
+  expect(screen.getByText(/Chưa chi/, { selector: "small" })).toBeTruthy();
+  expect(screen.getByTestId("company-month-totals").textContent).toBe("Đã thu 0 ₫ · Đã chi 0 ₫ · Chưa chi 100.000 ₫");
   view.rerender(<CompanyFinance {...props} view="overview" />);
   expect(screen.getByTestId("company-total-balance").textContent).toBe("1.000.000 ₫");
   view.rerender(<CompanyFinance {...props} view="ledger" search="không tồn tại" />);

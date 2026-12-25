@@ -5,9 +5,9 @@ import { laWebTest, login, trackConsoleErrors } from './auth';
 /**
  * ĐỢT 1 SỬA PHIẾU THU CHI (25/09/2026) — chạy trên WEB TEST (bản sao production).
  *
- *   1. Phiếu chi Chờ duyệt: sửa tên (không cần lý do) rồi sửa số tiền (bắt lý do)
- *      trên form — mỗi lần là một dòng lịch sử, phiếu vẫn Chờ duyệt.
- *   2. Danh sách hiện "Đã sửa 2 lần"; hộp Duyệt hiện "đã được sửa 2 lần".
+ *   1. Phiếu Chưa chi: sửa tên (không cần lý do) rồi sửa số tiền (bắt lý do)
+ *      trên form — mỗi lần là một dòng lịch sử, phiếu vẫn Chưa chi.
+ *   2. Danh sách hiện "Đã sửa 2 lần"; hộp chi tiết có lịch sử hai lần sửa kèm lý do.
  *   3. Sửa chồng bằng phiên bản cũ ⇒ PT409 (HTTP 409) ngay, không ghi, không treo.
  *   4. Đổi Chi → Thu ⇒ cấp mã mới tiền tố PT (sự cố PC2609124).
  *
@@ -46,7 +46,7 @@ async function sbRpc(a: SbAuth, name: string, body: unknown) {
 const rnd = () => Math.random().toString(36).slice(2, 8);
 const homNay = () => new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
 
-test('sửa phiếu chờ duyệt có vết, duyệt thấy đã sửa gì, chặn sửa chồng, đổi loại cấp mã mới', async ({ page }) => {
+test('sửa phiếu chưa chi có vết, người chi thấy đã sửa gì, chặn sửa chồng, đổi loại cấp mã mới', async ({ page }) => {
   test.setTimeout(240_000);
   const fixtureId = ciFixtureId('FLEET_CI_VOUCHER_ID');
   const roomId = ciFixtureId('FLEET_CI_ROOM_ID');
@@ -83,11 +83,11 @@ test('sửa phiếu chờ duyệt có vết, duyệt thấy đã sửa gì, ch�
   const timKiem = page.getByPlaceholder('Tìm mã phòng, tên/mã phiếu hoặc số tiền (±5.000đ)...');
   await timKiem.fill(p0.code);
   // Ô tìm kiếm đã lọc còn đúng phiếu này (dòng không in mã phiếu).
-  const dong = page.getByRole('row').filter({ hasText: 'E2E-fin-' + roomId }).filter({ has: page.getByTitle('Sửa phiếu chờ duyệt') });
+  const dong = page.getByRole('row').filter({ hasText: 'E2E-fin-' + roomId }).filter({ has: page.getByTitle('Sửa phiếu', { exact: true }) });
   await expect(dong).toHaveCount(1);
   await expect(dong).toBeVisible({ timeout: 60_000 });
-  await dong.getByTitle('Sửa phiếu chờ duyệt').click();
-  await expect(page.getByRole('heading', { name: 'SỬA PHIẾU CHỜ DUYỆT' })).toBeVisible();
+  await dong.getByTitle('Sửa phiếu', { exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'SỬA PHIẾU CHƯA CHI' })).toBeVisible();
   const oTen = page.getByRole('dialog').locator('textarea[name="name"]');
   await expect(oTen).toHaveValue(ten);
   // Tên mới có đuôi ngẫu nhiên, bỏ đuôi của lượt chạy trước (tên không dài mãi).
@@ -96,12 +96,12 @@ test('sửa phiếu chờ duyệt có vết, duyệt thấy đã sửa gì, ch�
   const lan1 = page.waitForResponse((r) => /rpc\/revise_pending_income_expense_v1/.test(r.url()), { timeout: 60_000 });
   await page.getByTestId('ie-form-save').click();
   expect((await lan1).status()).toBe(200);
-  await expect(page.getByText(`Đã lưu thay đổi phiếu (lần sửa ${daSuaTruoc + 1}). Phiếu vẫn Chờ duyệt.`)).toBeVisible();
+  await expect(page.getByText(`Đã lưu thay đổi phiếu (lần sửa ${daSuaTruoc + 1}).`)).toBeVisible();
 
   // ── 1b. Sửa số tiền — phải có lý do ─────────────────────────────────────────
   // Như người dùng thật: bảng đã hiện tên mới rồi mới mở sửa lần hai.
   await expect(dong).toContainText(tenMoi, { timeout: 60_000 });
-  await dong.getByTitle('Sửa phiếu chờ duyệt').click();
+  await dong.getByTitle('Sửa phiếu', { exact: true }).click();
   const tien = page.getByRole('dialog').getByPlaceholder('Số tiền').first();
   await tien.click();
   // Số mới = số hiện có của hạng mục đầu + 1.000 (chạy lại nhiều lần vẫn là một lần đổi tiền).
@@ -132,15 +132,15 @@ test('sửa phiếu chờ duyệt có vết, duyệt thấy đã sửa gì, ch�
   expect(lichSu.slice(-2).map((r) => r.changed_fields)).toEqual([['name'], ['items']]);
   expect(lichSu[lichSu.length - 1].reason).toBe('Thợ báo giá lại (E2E)');
 
-  // ── 2. Danh sách + hộp Duyệt thấy đã sửa ─────────────────────────────────────
+  // ── 2. Danh sách + hộp chi tiết thấy đã sửa ─────────────────────────────────────
   await page.reload();
   await timKiem.fill(p0.code);
   await expect(dong.getByText(`Đã sửa ${daSuaTruoc + 2} lần`)).toBeVisible({ timeout: 60_000 });
-  await dong.getByTitle('Duyệt phiếu (đã thanh toán)').click();
-  const hopDuyet = page.getByRole('alertdialog');
-  await expect(hopDuyet.getByText(`Phiếu đã được sửa ${daSuaTruoc + 2} lần khi đang Chờ duyệt`)).toBeVisible();
-  await expect(hopDuyet.getByText('Lý do: Thợ báo giá lại (E2E)').last()).toBeVisible();
-  await hopDuyet.getByRole('button', { name: 'Đóng' }).click();
+  await dong.getByTitle('Xem chi tiết', { exact: true }).click();
+  const chiTiet = page.getByRole('dialog');
+  await expect(chiTiet.getByText(`Lịch sử sửa (${daSuaTruoc + 2})`)).toBeVisible({ timeout: 30_000 });
+  await expect(chiTiet.getByText('Lý do: Thợ báo giá lại (E2E)').first()).toBeVisible();
+  await page.keyboard.press('Escape');
 
   // ── 3. Sửa chồng bằng phiên bản cũ ⇒ PT409 ─────────────────────────────────
   const chong = await sbRpc(a, 'revise_pending_income_expense_v1', {

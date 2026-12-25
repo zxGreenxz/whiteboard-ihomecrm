@@ -1,6 +1,6 @@
 ---
 title: "Cài đặt chung"
-description: "Năm thẻ cấu hình: logo và kiểm tra vị trí nghiệm thu, tuỳ chọn hợp đồng, hoá đơn, thu chi (chuẩn kế toán, ngưỡng tự duyệt phiếu chi) và thông báo (sự kiện phát thông báo của tổ chức)."
+description: "Năm thẻ cấu hình: logo và kiểm tra vị trí nghiệm thu, tuỳ chọn hợp đồng, hoá đơn, thu chi (chuẩn kế toán, mức cảnh báo khoản chi) và thông báo (sự kiện phát thông báo của tổ chức)."
 routes: ["/settings/general"]
 permissions: [{module: settings, action: view}, {module: settings, action: edit}]
 viewport: desktop
@@ -16,12 +16,12 @@ status: published
 
 Trang **Cài đặt chung** gom các cấu hình hành vi của hệ thống vào **5 thẻ**: **Cài đặt cơ bản**, **Hợp đồng**, **Hóa đơn**, **Thu chi**, **Thông báo**. Trên cùng một trang có hai loại cấu hình khác nhau về phạm vi và hiệu lực, nên hãy đọc kỹ mục [Phạm vi và hiệu lực](#pham-vi-va-hieu-luc) trước khi gạt công tắc.
 
-- **Cấu hình của tổ chức** (có hiệu lực thật, chỉ **Chủ sở hữu tổ chức** đổi được): **Chuẩn kế toán**, **Ngưỡng tự duyệt phiếu chi**, **Sự kiện phát thông báo**. Kiểm tra vị trí khi nghiệm thu do chủ đặt cũng áp cho cả đội.
-- **Tuỳ chọn theo tài khoản**: các công tắc trong thẻ Hợp đồng, Hóa đơn, công tắc **Tự động duyệt thu chi** và hai công tắc nhắc trong thẻ Thông báo. Chúng được lưu cho **riêng tài khoản đang đăng nhập** và hiện chưa làm thay đổi hành vi hệ thống.
+- **Cấu hình của tổ chức** (có hiệu lực thật, chỉ **Chủ sở hữu tổ chức** đổi được): **Chuẩn kế toán**, **Mức cảnh báo khoản chi**, **Sự kiện phát thông báo**. Kiểm tra vị trí khi nghiệm thu do chủ đặt cũng áp cho cả đội.
+- **Tuỳ chọn theo tài khoản**: các công tắc trong thẻ Hợp đồng, Hóa đơn và hai công tắc nhắc trong thẻ Thông báo. Chúng được lưu cho **riêng tài khoản đang đăng nhập** và hiện chưa làm thay đổi hành vi hệ thống.
 
 ::: info Điều kiện tiên quyết
 - Quyền **Cài đặt chung** (module `settings`, hành động `view` để mở trang; `edit` để lưu cấu hình thông báo của tổ chức).
-- Muốn đổi **Chuẩn kế toán**, **Ngưỡng tự duyệt phiếu chi** hoặc **Sự kiện phát thông báo**: phải là **Chủ sở hữu tổ chức**. Người khác vẫn xem được nhưng ô bị khoá hoặc lưu bị từ chối.
+- Muốn đổi **Chuẩn kế toán**, **Mức cảnh báo khoản chi** hoặc **Sự kiện phát thông báo**: phải là **Chủ sở hữu tổ chức**. Người khác vẫn xem được nhưng ô bị khoá hoặc lưu bị từ chối.
 - Muốn dùng **Kiểm tra vị trí khi nghiệm thu**: toà nhà cần có **toạ độ (kinh độ/vĩ độ)** trong hồ sơ toà thì cảnh báo khoảng cách mới có ý nghĩa.
 :::
 
@@ -43,17 +43,14 @@ Trang **Cài đặt chung** gom các cấu hình hành vi của hệ thống và
 
 Mỗi lần gạt công tắc, đổi ô chọn hoặc ô số ở thẻ Hợp đồng/Hóa đơn, hệ thống lưu ngay và báo *Đã lưu cài đặt “<tên tuỳ chọn>”.* — không có nút Lưu.
 
-**Bước 5**: Mở thẻ **Thu chi**. Thẻ có ba khối:
-- **Cấu hình thu chi**: công tắc **Tự động duyệt thu chi** (tuỳ chọn theo tài khoản, xem lưu ý ở dưới).
-- **Chuẩn kế toán**: mỗi tổ chức bạn thuộc về là một dòng có công tắc. **Bật** — phiếu đã ghi sổ được giữ nguyên để đối chiếu; muốn sửa thì huỷ phiếu và tạo bản sao, huỷ khoản thu hoá đơn sẽ tạo phiếu đối ứng. **Tắt** — người giữ sổ có thể sửa hoặc huỷ phiếu trong kỳ chưa chốt. Mỗi lần đổi đều lưu người thực hiện và thời điểm.
-- **Ngưỡng tự duyệt phiếu chi**: nhập số tiền rồi bấm **Lưu ngưỡng**, hoặc bấm **Bỏ ngưỡng (tự duyệt tất cả)**. Dòng chữ bên dưới cho biết *Ngưỡng hiện tại: …đ* hoặc *Hiện chưa đặt ngưỡng — mọi phiếu chi thường đang tự duyệt.*
+**Bước 5**: Mở thẻ **Thu chi**. Thẻ có hai khối:
+- **Chuẩn kế toán**: mỗi tổ chức bạn thuộc về là một dòng có công tắc. **Bật**: phiếu đã ghi sổ được giữ nguyên để đối chiếu; phiếu đã chi phải **Hoàn tác** trước rồi mới **Huỷ**, huỷ khoản thu hoá đơn sẽ tạo phiếu đối ứng. **Tắt**: người giữ sổ huỷ thẳng được phiếu trong kỳ chưa chốt. Mỗi lần đổi đều lưu người thực hiện và thời điểm.
+- **Mức cảnh báo khoản chi**: nhập số tiền rồi bấm **Lưu mức**, hoặc bấm **Bỏ mức cảnh báo**. Dòng chữ bên dưới cho biết *Mức hiện tại: …đ.* hoặc *Chưa đặt mức: không cảnh báo theo số tiền.*
 
-![Thẻ Thu chi: công tắc Tự động duyệt thu chi, khối Chuẩn kế toán của tổ chức iHome CRM (Demo) đang tắt, khối Ngưỡng tự duyệt phiếu chi 5.000.000đ](./images/buoc-03-thu-chi.webp)
+**Mức cảnh báo không chặn chi tiền.** Khoản chi từ mức này trở lên vẫn ra khỏi sổ quỹ đủ số. Máy chỉ gắn dấu nhắc lên phiếu và báo cho chủ công ty để xem lại. Chủ công ty tự bấm Chi thì không có nhắc theo mức. **Phiếu thu không áp mức này.** Hạng mục có số cam kết hoặc mức trần riêng đặt ở màn [Chi phí theo tòa](/05-cai-dat/chi-phi-theo-toa/); chi vượt số đó cũng được nhắc như vậy.
 
-Cách ngưỡng hoạt động: phiếu **chi thường dưới ngưỡng** được tự duyệt ngay khi tạo; phiếu từ ngưỡng trở lên sinh ở trạng thái **Chờ duyệt**. Hạng mục đặc biệt (hoàn cọc, thanh lý, lương, lợi nhuận, hoa hồng, thưởng…) luôn phải duyệt bất kể số tiền. **Phiếu thu không áp ngưỡng.** Hạng mục chi có luật riêng (theo cam kết, theo trần) được xét ở màn [Cam kết chi](/05-cai-dat/cam-ket-chi/).
-
-::: danger Đã duyệt chưa phải là tiền đã ra khỏi quỹ
-Tự duyệt chỉ đưa phiếu qua bước **duyệt** (workflow). Tiền chỉ thật sự trừ vào sổ quỹ khi phiếu được ghi sổ (**Đã Chi**, trạng thái ghi sổ `POSTED`). Hạ ngưỡng quá thấp làm hàng chờ duyệt dày lên; nâng ngưỡng quá cao hoặc **Bỏ ngưỡng** thì phần lớn phiếu chi thường sẽ đi thẳng qua bước duyệt mà không ai rà soát. Hãy đặt ngưỡng theo đúng mức bạn chấp nhận cho nhân viên tự chi.
+::: tip Đặt mức bao nhiêu?
+Chọn số tiền mà bạn muốn được báo mỗi khi nhân viên chi. Đặt thấp quá thì tin báo nhiều, dễ bỏ sót tin cần xem. Bỏ mức thì khoản chi lớn không được báo nữa, chỉ còn nhắc hoa hồng và khoản vượt cam kết. Thấy khoản chi sai thì mở phiếu ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/) và bấm **Hoàn tác** hoặc **Huỷ**.
 :::
 
 **Bước 6**: Mở thẻ **Thông báo**. Thẻ có hai khối:
@@ -72,9 +69,9 @@ Tắt một sự kiện trong **Sự kiện phát thông báo** thì không ai t
 | --- | --- | --- | --- |
 | **Logo công ty** | Thông tin công ty của tài khoản đang đăng nhập | Người có quyền vào trang | Ảnh được lưu và hiện lại khi mở trang; hiện chưa được chèn tự động vào bản in. |
 | **Kiểm tra vị trí khi nghiệm thu** | Chủ đặt, nhân viên dùng cấu hình của chủ | Chủ nhà | Có hiệu lực: gắn GPS và cảnh báo khoảng cách khi hoàn thành công việc. |
-| Công tắc thẻ **Hợp đồng**, **Hóa đơn**, **Tự động duyệt thu chi**, hai công tắc nhắc ở thẻ **Thông báo** | Riêng tài khoản đang đăng nhập | Từng người tự gạt cho mình | Được lưu nhưng chưa luồng nào đọc tới — gạt công tắc **chưa làm đổi hành vi**. Riêng tự duyệt phiếu chi do **Ngưỡng tự duyệt phiếu chi** quyết định. |
+| Công tắc thẻ **Hợp đồng**, **Hóa đơn**, hai công tắc nhắc ở thẻ **Thông báo** | Riêng tài khoản đang đăng nhập | Từng người tự gạt cho mình | Được lưu nhưng chưa luồng nào đọc tới — gạt công tắc **chưa làm đổi hành vi**. |
 | **Chuẩn kế toán** | Theo từng tổ chức | Chủ sở hữu tổ chức | Có hiệu lực ngay cho tổ chức ghi trên dòng. |
-| **Ngưỡng tự duyệt phiếu chi** | Toàn tổ chức | Chủ sở hữu tổ chức | Có hiệu lực cho phiếu chi tạo sau khi lưu. |
+| **Mức cảnh báo khoản chi** | Toàn tổ chức | Chủ sở hữu tổ chức | Có hiệu lực cho các lần bấm Chi sau khi lưu. |
 | **Sự kiện phát thông báo** | Toàn tổ chức | Chủ sở hữu tổ chức (cần quyền `settings.edit`) | Có hiệu lực sau khi bấm **Lưu cấu hình**. |
 
 ## Các tính năng khác trên màn hình
@@ -84,45 +81,46 @@ Tắt một sự kiện trong **Sự kiện phát thông báo** thì không ai t
 | Thẻ **Cài đặt cơ bản** | Logo công ty; bật/tắt kiểm tra GPS và bán kính cho phép khi nghiệm thu. |
 | Thẻ **Hợp đồng** | 7 công tắc tuỳ chọn hợp đồng (lưu theo tài khoản). |
 | Thẻ **Hóa đơn** | 7 công tắc, 2 ô chọn và ô **Hạn thanh toán** (lưu theo tài khoản). |
-| Thẻ **Thu chi** | **Tự động duyệt thu chi**, **Chuẩn kế toán**, **Ngưỡng tự duyệt phiếu chi**. |
+| Thẻ **Thu chi** | **Chuẩn kế toán** và **Mức cảnh báo khoản chi**. |
 | Thẻ **Thông báo** | Hai công tắc nhắc và khối **Sự kiện phát thông báo** + **Giờ yên tĩnh** của tổ chức. |
-| Biểu tượng **(i)** | Rê chuột để đọc mô tả từng tuỳ chọn ở các thẻ Hợp đồng, Hóa đơn, Thu chi, Thông báo. |
-| **Lưu ngưỡng** / **Bỏ ngưỡng (tự duyệt tất cả)** | Lưu hoặc gỡ ngưỡng tự duyệt phiếu chi. Ô ngưỡng phải lớn hơn 0 mới bấm được Lưu ngưỡng. |
+| Biểu tượng **(i)** | Rê chuột để đọc mô tả từng tuỳ chọn ở các thẻ Hợp đồng, Hóa đơn, Thông báo. |
+| **Lưu mức** / **Bỏ mức cảnh báo** | Lưu hoặc gỡ mức cảnh báo khoản chi. Số phải lớn hơn 0 mới bấm được Lưu mức. |
 | **Lưu cấu hình** / **Hoàn tác** | Lưu hoặc huỷ chỉnh sửa trong khối Sự kiện phát thông báo. |
 
 ## Tình huống & lỗi thường gặp
 
 | Tình huống | Cách xử lý |
 | --- | --- |
-| Gạt **Tự động duyệt thu chi** nhưng phiếu chi vẫn vào hàng chờ (hoặc vẫn tự duyệt) | Công tắc này hiện không quyết định việc tự duyệt. Hãy xem **Ngưỡng tự duyệt phiếu chi** ở cùng thẻ và luật hạng mục ở [Cam kết chi](/05-cai-dat/cam-ket-chi/). |
+| Không còn thấy công tắc **Tự động duyệt thu chi** và ô **Ngưỡng tự duyệt phiếu chi** | Từ 25/12/2026 phiếu chi không còn bước duyệt nên công tắc đã gỡ. Ô ngưỡng đổi thành **Mức cảnh báo khoản chi**, giữ nguyên số tiền bạn đã đặt. |
+| Khoản chi vượt mức vẫn ra khỏi sổ quỹ | Đúng luật. Mức này chỉ để nhắc, không chặn. Khoản chi sai thì **Hoàn tác** hoặc **Huỷ** ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/). |
 | Gạt công tắc ở thẻ Hợp đồng / Hóa đơn nhưng hệ thống không đổi gì | Đúng với bản hiện hành: các công tắc này chỉ lưu tuỳ chọn cho tài khoản của bạn, chưa có luồng nào áp dụng. |
 | Nhân viên đổi công tắc nhưng chủ nhà không thấy | Tuỳ chọn ở thẻ Hợp đồng/Hóa đơn/Thông báo (phần công tắc nhắc) lưu theo **từng tài khoản**; mỗi người chỉ thấy lựa chọn của chính mình. |
-| Ô ngưỡng, công tắc Chuẩn kế toán hoặc khối Sự kiện phát thông báo bị mờ / báo không đủ quyền | Chỉ **Chủ sở hữu tổ chức** đổi được các cấu hình này. Khối thông báo còn ghi *"Bạn chỉ có quyền xem. Cần quyền "Cài đặt · sửa" để thay đổi."* khi thiếu quyền `settings.edit`. |
+| Ô mức cảnh báo, công tắc Chuẩn kế toán hoặc khối Sự kiện phát thông báo bị mờ / báo không đủ quyền | Chỉ **Chủ sở hữu tổ chức** đổi được các cấu hình này. Khối thông báo còn ghi *"Bạn chỉ có quyền xem. Cần quyền "Cài đặt · sửa" để thay đổi."* khi thiếu quyền `settings.edit`. |
 | Báo *"Chưa xác nhận được cấu hình thông báo đã lưu…"* | Mạng chập chờn khiến chưa biết đã lưu hay chưa. Bấm **Đọc lại trạng thái** trước khi chỉnh tiếp. |
 | Tải logo báo *"Ảnh đã tải lên nhưng chưa xác nhận được đã lưu vào cài đặt công ty…"* | Ảnh đã lên kho nhưng chưa ghi được vào cài đặt. Tải lại trang để kiểm tra trước khi chọn lại ảnh. |
 | Bật geo-fence nhưng không thấy cảnh báo khoảng cách | Toà nhà chưa có toạ độ. Bổ sung kinh độ/vĩ độ trong hồ sơ [Toà nhà](/03-quan-ly-van-hanh/toa-nha/). Geo-fence chỉ ghi nhận, không chặn. |
 
 ## Thử trực tiếp trên sandbox
 
-<SandboxTry account="demo.chunha" app-path="/settings/general" app-label="Mở màn Cài đặt chung" fixtures="Snapshot 07/10/2026: geo-fence bật, bán kính 70 mét; Chuẩn kế toán của iHome CRM (Demo) đang tắt; ngưỡng tự duyệt phiếu chi 5.000.000đ; 7 sự kiện thông báo đang bật, giờ yên tĩnh 21h–7h" view-only>
+<SandboxTry account="demo.chunha" app-path="/settings/general" app-label="Mở màn Cài đặt chung" fixtures="Snapshot 07/10/2026: geo-fence bật, bán kính 70 mét; Chuẩn kế toán của iHome CRM (Demo) đang tắt; mức cảnh báo khoản chi 5.000.000đ; 7 sự kiện thông báo đang bật, giờ yên tĩnh 21h–7h" view-only>
 
 **Bài tập chỉ xem**
 
 1. Mở lần lượt 5 thẻ **Cài đặt cơ bản**, **Hợp đồng**, **Hóa đơn**, **Thu chi**, **Thông báo**; để ý địa chỉ trang đổi theo `?tab=…`.
-2. Ở thẻ **Thu chi**, đọc **Ngưỡng hiện tại** và trạng thái công tắc **Chuẩn kế toán** của tổ chức DEMO.
-3. Ở thẻ **Thông báo**, xem danh sách sự kiện và **Giờ yên tĩnh**. Không bấm **Lưu cấu hình**, **Lưu ngưỡng** hay gạt công tắc.
+2. Ở thẻ **Thu chi**, đọc **Mức hiện tại** và trạng thái công tắc **Chuẩn kế toán** của tổ chức DEMO.
+3. Ở thẻ **Thông báo**, xem danh sách sự kiện và **Giờ yên tĩnh**. Không bấm **Lưu cấu hình**, **Lưu mức** hay gạt công tắc.
 
 **Kết quả mong đợi**
 
-- Bạn phân biệt được cấu hình của tổ chức (Chuẩn kế toán, ngưỡng, sự kiện thông báo) với tuỳ chọn theo tài khoản.
+- Bạn phân biệt được cấu hình của tổ chức (Chuẩn kế toán, mức cảnh báo, sự kiện thông báo) với tuỳ chọn theo tài khoản.
 - Không có cấu hình DEMO nào bị thay đổi.
 
 </SandboxTry>
 
 ## Quy trình liên quan
 
-- [Cam kết chi](/05-cai-dat/cam-ket-chi/) — luật duyệt chi theo hạng mục (theo cam kết, theo trần, từng phiếu).
-- [Thu chi](/03-quan-ly-van-hanh/thu-chi/) — nơi lập phiếu, duyệt (tab **Chờ xử lý** gom phiếu chi từ ngưỡng trở lên) và theo dõi trạng thái ghi sổ.
+- [Chi phí theo tòa](/05-cai-dat/chi-phi-theo-toa/) — giá phí, số cam kết và mức trần theo từng toà.
+- [Thu chi](/03-quan-ly-van-hanh/thu-chi/) — nơi lập phiếu, bấm Chi, xem lại khoản chi bị nhắc.
 - [Thông tin cá nhân](/06-tai-khoan/thong-tin-ca-nhan/) — sở thích nhận thông báo của từng người.
 - [Mẫu biểu](/05-cai-dat/mau-bieu/) — mẫu in hợp đồng, hoá đơn.
 - [Việc của tôi](/02-theo-doi-nhanh/viec-cua-toi/) — luồng hoàn thành công việc chịu ảnh hưởng của geo-fence.

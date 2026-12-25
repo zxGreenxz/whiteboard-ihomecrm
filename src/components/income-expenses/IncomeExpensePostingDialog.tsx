@@ -1,223 +1,62 @@
-import { CommissionReasonField } from './CommissionReasonField';
-import { isCommissionReasonValid, COMMISSION_REASON_MESSAGE, COMMISSION_EVIDENCE_ADD_REASON } from '@/lib/commissionAudit';
-import { focusFirstError } from "@/lib/formErrors";
-import { voucherOutcomeUnknown } from "@/lib/voucherFeedback";
-import { ledgerAwareVoucherFailure } from "@/lib/profitLedger/voucherFailure";
-import { FinancialWorkflowError } from "@/lib/financialWorkflowError";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useForm } from 'react-hook-form';
-import { zodResolver } from '@hookform/resolvers/zod';
-import { Upload, X, FileText } from 'lucide-react';
+// Hộp CHI của trang Thu chi: chọn sổ, ngày, ảnh rồi bấm một lần là tiền vào sổ. Không có bước duyệt.
+//
+//   một phiếu    → thu_chi_chi_v1. Phiếu thu đang Chờ thu đi cùng hộp này, chỉ khác chữ (Thu, cộng vào sổ);
+//   nhiều phiếu  → thu_chi_chi_nhieu_v1: một sổ, một ngày, ảnh dùng chung, tất cả cùng vào sổ hoặc không phiếu nào.
+//
+// Phiếu chi được không, phải chi từ sổ nào, đã có ảnh chưa đều do máy chủ trả lời (useThuChiNut); hộp chỉ hiện nguyên câu.
+// Ảnh đang có trên phiếu được dùng luôn. Ảnh thêm ở đây tải lên kho trước, lệnh Chi mang theo đường dẫn và máy chủ đính vào
+// phiếu trong cùng một lần ghi. Đóng hộp khi chưa chi thì ảnh vừa tải bị xoá, phiếu không đổi gì.
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { FileText, Loader2, Upload, X } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   DIALOG_SCROLL_BODY,
   DIALOG_STICKY_FOOTER,
   Dialog,
   DialogContent,
-  DialogHeader,
-  DialogTitle,
   DialogDescription,
   DialogFooter,
+  DialogHeader,
+  DialogTitle,
 } from '@/components/ui/dialog';
-import {
-  Form,
-  FormControl,
-  FormField,
-  FormItem,
-  FormLabel,
-  FormMessage,
-} from '@/components/ui/form';
 import { Button } from '@/components/ui/button';
-import { Checkbox } from '@/components/ui/checkbox';
-import { useAuth } from '@/hooks/useAuth';
-import { useProfile } from '@/hooks/useProfile';
-import { createPostingConfirmationImage } from '@/lib/postingConfirmationImage';
-import { CurrencyInput } from '@/components/ui/currency-input';
 import { DateSegmentInput } from '@/components/ui/date-segment-input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import { StorageImage } from '@/components/ui/storage-image';
+import { CommissionPayRouteField } from '@/components/income-expenses/CommissionPayRouteField';
+import { RevisionComparison } from '@/components/income-expenses/RevisionSummary';
+import { VoucherWarnings } from '@/components/income-expenses/VoucherWarnings';
+import { useCommissionPayCandidate, usePayrollCommissions } from '@/hooks/income-expenses/commissionPayRoute';
+import { useDeferredPostingEvidence } from '@/hooks/income-expenses/deferredPostingEvidence';
+import type { IncomeExpenseWithRelations } from '@/hooks/income-expenses/types';
+import { useSoMinhGiu } from '@/hooks/thu-chi/useSoMinhGiu';
+import { useCuaChi } from '@/hooks/thu-chi/useThuChiChi';
+import { useThuChiChiNhieu } from '@/hooks/thu-chi/useThuChiChiNhieu';
+import { usePhienBanLucMo } from '@/hooks/thu-chi/usePhienBanLucMo';
+import { useThuChiNut } from '@/hooks/thu-chi/useThuChiNut';
+import { useAuth } from '@/hooks/useAuth';
 import { useClipboardImagePaste } from '@/hooks/useClipboardImagePaste';
-import { cn, formatVND } from '@/lib/utils';
+import { useAssignCommissionManager } from '@/hooks/useCommissionManager';
+import { useProfile } from '@/hooks/useProfile';
 import { todayISO } from '@/lib/collect';
-import {
-  buildPostingEvidenceItems,
-  countUsableEvidence,
-  isPdfAttachment,
-  pendingPreviewKey,
-  type PostingEvidenceItem,
-} from '@/lib/postingEvidenceItems';
-import {
-  buildIncomeExpensePostingSchema,
-  type IncomeExpensePostingFormValues,
-  type PostFinanceExecutionInput,
-  type PostingSubjectKind,
-} from '@/lib/incomeExpensePostingValidation';
-import { usePostingAttachmentDraft } from '@/hooks/income-expenses/financeV2Mutations';
-import { validateAttachmentFile } from '@/components/income-expenses/AttachmentUpload';
-import { PARALLEL_UPLOADS } from '@/lib/evidenceUpload';
+import { COMMISSION_PAYROLL_REASON, COMMISSION_PAY_ROUTE_REQUIRED, type CommissionPayRoute } from '@/lib/commissionPayRoute';
+import { FinancialAlreadyRecordedError } from '@/lib/financialWorkflow';
+import { focusFirstError } from '@/lib/formErrors';
+import { createPostingConfirmationImage } from '@/lib/postingConfirmationImage';
+import { buildPostingEvidenceItems, isPdfAttachment, pendingPreviewKey, type PostingEvidenceItem } from '@/lib/postingEvidenceItems';
+import { ledgerAwareVoucherFailure } from '@/lib/profitLedger/voucherFailure';
 import { warmUploadConnection, type UploadPhase } from '@/lib/storage/resilientUpload';
-
-/** Chế độ mở dialog (§12.3/§12.4). */
-export type IncomeExpensePostingMode = 'POST_APPROVED' | 'APPROVE_AND_POST';
-
-/** Sổ quỹ actor đang là CUSTODIAN — nguồn duy nhất cho ô "Sổ quỹ" (§12.6). */
-export interface PostingCashbookOption {
-  id: string;
-  name: string;
-  bankName?: string | null;
-}
-
-/** Tóm tắt phiếu/đối tượng để dựng tiêu đề + quy tắc số tiền/chứng từ. */
-export interface PostingVoucherSummary {
-  subjectKind: PostingSubjectKind;
-  subjectId: string;
-  isCommission?: boolean;
-  /** Chọn cặp nhãn Chi/Thu. */
-  type: 'INCOME' | 'EXPENSE';
-  /** Tổng đã duyệt — số tiền read-only cho phiếu VOUCHER. */
-  approvedTotal: number;
-  /** Tên phiếu (hiển thị phụ, tùy chọn). */
-  name?: string;
-  code?: string;
-  /**
-   * MULTI_TRANCHE salary: số còn được phép chi (ceiling - đã chi). Chỉ dùng khi
-   * subjectKind='SALARY_AUTHORIZATION'.
-   */
-  remainingAmount?: number;
-  /**
-   * Manual Thu/Chi bắt buộc >= 1 chứng từ (mặc định true). System writer đã có
-   * SYSTEM_REFERENCE thì truyền false.
-   */
-  requiresEvidence?: boolean;
-  /**
-   * Sổ quỹ đang ghi trên phiếu — dùng để CHỌN SẴN ô "Sổ quỹ" khi mở hộp thoại.
-   * Chỉ là gợi ý: người chi vẫn đổi được, và tiền đi theo sổ tại thời điểm bấm
-   * lưu. Nếu sổ này không nằm trong `cashbookOptions` (actor không giữ sổ đó)
-   * thì ô để trống — chọn sẵn một sổ không được phép chỉ dẫn tới 42501.
-   */
-  defaultCashbookId?: string | null;
-  /**
-   * Phiếu chi theo sổ tổng lợi nhuận: chỉ chi được từ ĐÚNG sổ ghi trên phiếu (máy chủ chặn sổ khác —
-   * PROFIT_LEDGER_ACCOUNT_LOCKED). Màn gọi chỉ truyền sổ đó trong `cashbookOptions`; cờ này đổi câu gợi ý.
-   */
-  cashbookLocked?: boolean;
-  /**
-   * Ảnh đính kèm của phiếu (`income_expenses.attachments`) — TỪ 27/08/2026 đây
-   * CHÍNH LÀ danh sách chứng từ của hộp thoại này.
-   *
-   * Chứng từ vẫn là bản ghi riêng trong `finance_evidence_objects` (server kiểm
-   * FINALIZED theo tenant), nhưng nó trỏ vào đúng file đã đính kèm — một tấm
-   * ảnh, một file trong kho. Ảnh đã dùng cho lần ghi sổ trước sẽ hiện mờ kèm lý
-   * do, vì luật one-shot bắt mỗi lần ghi sổ phải có chứng từ riêng.
-   */
-  attachments?: string[] | null;
-}
-
-/** Capability server trả cho actor trên phiếu/sổ đang xét. */
-export interface PostingCapability {
-  isCustodian: boolean;
-  canApprove: boolean;
-  blockReason?: string | null;
-}
+import { KHONG_GIU_SO_NAO } from '@/lib/thuChi/lapPhieu';
+import { soBatBuoc } from '@/lib/thuChi/nutPhieu';
+import { cn, formatVND } from '@/lib/utils';
 
 export interface IncomeExpensePostingDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  mode: IncomeExpensePostingMode;
-  voucher: PostingVoucherSummary;
-  capability: PostingCapability;
-  /** Chỉ sổ actor đang là CUSTODIAN (§12.6). */
-  cashbookOptions: PostingCashbookOption[];
-  cashbookError?: boolean;
-  onRetryCashbooks?: () => unknown;
-  expectedExecutionRevision: number;
-  expectedApprovalVersion: number;
-  expectedPostingVersion: number;
-  /** Idempotency key do server cấp; thiếu thì dialog tự sinh 1 lần mỗi lần mở. */
-  idempotencyKey?: string;
-  /**
-   * Nối luồng upload chứng từ thật (create intent → upload → finalize) và trả
-   * evidenceId đã finalize. Không truyền → placeholder chỉ dựng giao diện.
-   */
-  onUploadEvidence?: (file: File) => Promise<string | null>;
-  /** Không gọi API trực tiếp — assemble input rồi trả về caller. */
-  onSubmit: (input: PostFinanceExecutionInput) => void | Promise<void>;
-  isSubmitting?: boolean;
-  /**
-   * 7ai: biến ảnh ĐÃ đính kèm trên phiếu thành chứng từ hợp lệ (không tải lại).
-   * Gọi 1 lần khi mở hộp thoại nếu phiếu có ảnh và chưa chọn chứng từ nào —
-   * nhờ vậy người chi bấm lưu được ngay, chỉ thêm ảnh khi cần bổ sung.
-   */
-  onAdoptAttachments?: (
-    voucherId: string,
-  ) => Promise<{ evidenceIds: string[]; skipped: { url: string; reason: string }[] }>;
-  /**
-   * Có truyền = chế độ ĐÍNH ẢNH LÊN PHIẾU (đường chính từ 27/08/2026): ảnh dán
-   * vào hộp thoại là ảnh đính kèm của phiếu và chính nó thành chứng từ. Không
-   * truyền thì rơi về `onUploadEvidence`, lúc đó ảnh chỉ nằm ở kho chứng từ và
-   * KHÔNG hiện ở dòng thu chi.
-   *
-   * TỪ 25/09/2026 (E2) hộp thoại KHÔNG gọi hàm này nữa, chỉ dùng nó làm công tắc:
-   * ảnh dán chỉ được tải lên kho và gom lại, bấm xác nhận mới ghi lên phiếu
-   * (`usePostingAttachmentDraft`); bấm Huỷ bỏ / đóng hộp thì file vừa tải bị xoá
-   * và phiếu giữ nguyên.
-   */
-  onAttachEvidence?: (file: File) => Promise<{
-    url: string | null;
-    evidenceIds: string[];
-    skipped: { url: string; reason: string }[];
-    attachedToVoucher: boolean;
-  } | null>;
-  /**
-   * Có truyền = cho gỡ ảnh đang có trên phiếu. TỪ 25/09/2026 (E2) hộp thoại không
-   * gọi hàm này nữa: bấm X chỉ ẩn ảnh, việc gỡ thật đi chung lệnh ghi ảnh lúc bấm
-   * xác nhận (server chỉ cho người có quyền sửa thu chi gỡ).
-   */
-  onRemoveAttachment?: (
-    url: string,
-  ) => Promise<{ evidenceIds: string[]; skipped: { url: string; reason: string }[] } | null>;
-}
-
-/**
- * Bước ghi ảnh lên phiếu (annotate + adopt) KHOÁ hộp vì chưa rõ phiếu đã đổi hay
- * chưa — chủ chốt 30/09/2026: chờ tối đa 20 giây. Quá hạn ném lỗi "chưa xác nhận
- * kết quả" (outcome 'unknown'): nhánh catch sẵn có coi ảnh là có thể đã nằm trên
- * phiếu (không xoá khi đóng), báo lỗi và chặn chi tiếp cho tới khi mở lại phiếu.
- * Tiền chưa đi: lệnh ghi sổ chỉ chạy SAU bước này.
- */
-const COMMIT_ATTACHMENTS_TIMEOUT_MS = 20_000;
-
-/**
- * @param chuaGhiSo câu nói lệnh của hộp chưa được gửi, theo chế độ + loại phiếu
- *   ("Chưa gửi lệnh chi tiền", "Chưa gửi lệnh duyệt và thu"…).
- */
-function withCommitDeadline<T>(commit: Promise<T>, chuaGhiSo: string): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const deadline = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new FinancialWorkflowError(
-      // "Các hộp": hộp Duyệt vẫn mở dưới hộp này; mở lại chính hộp này vẫn chặn gửi
-      // (reconcileRequired) vì ảnh chụp phiếu đã cũ — phải mở lại phiếu.
-      `Mạng chậm — quá ${COMMIT_ATTACHMENTS_TIMEOUT_MS / 1000} giây chưa xác nhận đã ghi ảnh lên phiếu. ${chuaGhiSo}. Đóng các hộp đang mở, mở lại phiếu để xem ảnh đã lên phiếu chưa rồi làm lại.`,
-      'unknown',
-      [],
-    )), COMMIT_ATTACHMENTS_TIMEOUT_MS);
-  });
-  return Promise.race([commit, deadline]).finally(() => clearTimeout(timer));
-}
-
-/** Sinh idempotency key khi server không cấp (chống double-post lúc retry UI). */
-function genIdempotencyKey(): string {
-  if (
-    typeof crypto !== 'undefined' &&
-    typeof crypto.randomUUID === 'function'
-  ) {
-    return crypto.randomUUID();
-  }
-  return `post-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-}
-
-function todayIso(): string {
-  return todayISO();
+  /** Một phiếu, hoặc nhiều phiếu chi. Nơi gọi đưa bản mới nhất: số tiền và hai phiên bản đi kèm lệnh Chi lấy từ đây. */
+  vouchers: readonly IncomeExpenseWithRelations[];
+  /** Đã ghi xong (hoặc máy báo phiếu đã xong từ trước): nơi gọi đóng hộp và làm mới số riêng của nó. */
+  onDone: () => void;
 }
 
 /**
@@ -270,49 +109,12 @@ function pendingPercent(upload: PendingEvidenceUpload): number {
   return upload.total > 0 ? Math.min(99, Math.round((upload.loaded / upload.total) * 100)) : 0;
 }
 
-/** Giới hạn số lệnh tải chạy cùng lúc trong một hộp. */
-interface UploadSlots {
-  active: number;
-  queue: Array<() => void>;
-}
-
-function acquireSlot(slots: UploadSlots): Promise<void> {
-  if (slots.active < PARALLEL_UPLOADS) {
-    slots.active += 1;
-    return Promise.resolve();
-  }
-  return new Promise((resolve) => {
-    slots.queue.push(() => {
-      slots.active += 1;
-      resolve();
-    });
-  });
-}
-
-function releaseSlot(slots: UploadSlots): void {
-  slots.active = Math.max(0, slots.active - 1);
-  slots.queue.shift()?.();
-}
-
 /**
- * Ô "Hình ảnh/chứng từ" — MỘT lưới ảnh duy nhất của phiếu.
+ * Ô ảnh chứng từ dùng chung: hộp Chi ở trang Thu chi, màn trả lương, hộp chốt chi lợi nhuận.
  *
- * Trước 27/08/2026 chỗ này vẽ hai khối tách nhau: khối thumbnail "ảnh đính kèm
- * sẵn" (chỉ để xem) và một danh sách CHỮ "Chứng từ 1, Chứng từ 2" cho ảnh vừa
- * dán — vì ảnh vừa dán chỉ trả về `evidenceId` (uuid), component không có URL
- * nào để vẽ. Chủ báo đúng hai triệu chứng của kiến trúc đó: dán ảnh xong không
- * thấy ảnh thu nhỏ, và chi xong ảnh không hiện ở dòng thu chi.
- *
- * Giờ ảnh chứng từ CHÍNH LÀ ảnh đính kèm của phiếu, nên chỉ còn một danh sách.
- * Ảnh không dùng được cho lần ghi sổ này (vd đã dùng cho lần chi trước) vẫn hiện
- * nhưng mờ đi và nói rõ lý do — im lặng bỏ qua là cách chắc chắn làm người dùng
- * tưởng hệ thống nuốt mất ảnh.
- *
- * Từ 25/09/2026 (E2) ảnh vừa thêm / ảnh cũ vừa gỡ CHƯA ghi lên phiếu: chúng chỉ
- * được ghi khi bấm nút xác nhận, nên ô này nói rõ điều đó thay vì "đã đính".
- *
- * Từ 19/11/2026 hộp chốt chi lợi nhuận / lương điều hành của chủ dùng lại đúng ô này cho khối
- * "Duyệt và Chi" (ảnh chọn trước khi phiếu được lập — useDeferredPostingEvidence).
+ * MỘT lưới ảnh duy nhất: ảnh chứng từ CHÍNH LÀ ảnh đính kèm của phiếu, nên chi xong ảnh hiện ngay ở dòng thu chi. Ảnh không
+ * dùng được cho lần này vẫn hiện nhưng mờ đi và nói rõ lý do, im lặng bỏ qua thì người dùng tưởng hệ thống nuốt mất ảnh.
+ * Ảnh vừa thêm chỉ lên phiếu khi bấm nút xác nhận của hộp; đóng hộp thì tệp vừa tải bị xoá.
  */
 export function PostingEvidenceUpload({
   items,
@@ -346,9 +148,9 @@ export function PostingEvidenceUpload({
   disabled?: boolean;
   /** Số chứng từ chỉ nằm ở kho chứng từ, không đính được lên phiếu (đường lùi). */
   fallbackCount: number;
-  /** Còn ảnh vừa thêm / vừa gỡ chưa ghi lên phiếu. */
+  /** Nhắc rằng ảnh vừa thêm chỉ lên phiếu khi bấm nút xác nhận. */
   pendingChanges: boolean;
-  /** Chữ trên nút xác nhận ("Chi", "Duyệt và Thu"…) — để câu nhắc nói đúng nút. */
+  /** Chữ trên nút xác nhận ("Chi", "Trả lương"…) — để câu nhắc nói đúng nút. */
   confirmLabel: string;
   invalid?: boolean;
   /** URL tạm `blob:` của ảnh vừa chọn, theo URL kho — ô ảnh vẽ ngay từ máy. */
@@ -386,8 +188,6 @@ export function PostingEvidenceUpload({
     multiple: true,
   });
 
-  const usable = countUsableEvidence(items);
-
   return (
     <div className="space-y-2" {...pasteHandlers}>
       <input
@@ -407,7 +207,7 @@ export function PostingEvidenceUpload({
           disabled={disabled || busy}
           data-field-name="evidenceIds"
           aria-invalid={invalid}
-          className={invalid ? "border-destructive" : undefined}
+          className={cn('min-h-11 sm:min-h-9', invalid && 'border-destructive')}
           onPointerDown={onWarm}
           onClick={() => {
             onWarm?.();
@@ -417,7 +217,7 @@ export function PostingEvidenceUpload({
           <Upload className="h-4 w-4 mr-1" />
           {busy ? 'Đang tải...' : 'Thêm chứng từ'}
         </Button>
-        <span className="text-xs text-muted-foreground">
+        <span className="hidden text-xs text-muted-foreground sm:inline">
           hoặc đưa chuột vào đây rồi bấm Ctrl+V để dán ảnh
         </span>
       </div>
@@ -434,7 +234,7 @@ export function PostingEvidenceUpload({
               // Ô ảnh có thể vẽ từ URL tạm trên máy — URL kho nằm ở đây để tra.
               data-evidence-url={item.url}
               className={cn(
-                'relative group h-20 w-20 overflow-hidden rounded-lg border bg-muted/40',
+                'relative h-20 w-20 overflow-hidden rounded-lg border bg-muted/40',
                 !item.usable && 'opacity-40 grayscale',
               )}
               title={
@@ -464,13 +264,14 @@ export function PostingEvidenceUpload({
                 />
               )}
               {onRemove && !disabled && (canRemove ? canRemove(item) : true) && (
+                // Vùng chạm rộng hơn dấu X: trên điện thoại phải bấm trúng bằng ngón tay.
                 <button
                   type="button"
-                  className="absolute right-0.5 top-0.5 rounded-full bg-red-500 p-0.5 text-white opacity-0 transition-opacity group-hover:opacity-100"
+                  className="absolute right-0 top-0 flex h-11 w-11 items-start justify-end p-0.5"
                   onClick={() => onRemove(item.url)}
                   aria-label="Gỡ chứng từ"
                 >
-                  <X className="h-3 w-3" />
+                  <span className="rounded-full bg-red-500 p-0.5 text-white"><X className="h-3 w-3" /></span>
                 </button>
               )}
               {item.addedNow && uploadStats?.[item.url] && (
@@ -533,7 +334,7 @@ export function PostingEvidenceUpload({
                 {failed && onRetryPending && !pendingLocked && (
                   <button
                     type="button"
-                    className="absolute inset-0 m-auto h-7 w-16 rounded bg-background/95 text-xs font-medium text-foreground shadow"
+                    className="absolute inset-x-1 bottom-4 h-7 rounded bg-background/95 text-xs font-medium text-foreground shadow"
                     onClick={() => onRetryPending(upload.id)}
                     aria-label={`Thử lại ${upload.name}`}
                   >
@@ -543,11 +344,11 @@ export function PostingEvidenceUpload({
                 {onRemovePending && !pendingLocked && (
                   <button
                     type="button"
-                    className="absolute right-0.5 top-1.5 rounded-full bg-red-500 p-0.5 text-white"
+                    className="absolute right-0 top-0 flex h-8 w-8 items-start justify-end p-1"
                     onClick={() => onRemovePending(upload.id)}
                     aria-label={`Gỡ ảnh ${upload.name}`}
                   >
-                    <X className="h-3 w-3" />
+                    <span className="rounded-full bg-red-500 p-0.5 text-white"><X className="h-3 w-3" /></span>
                   </button>
                 )}
               </div>
@@ -563,18 +364,9 @@ export function PostingEvidenceUpload({
         </p>
       )}
 
-      {items.length > 0 && (
-        <p className="text-xs text-muted-foreground">
-          {usable > 0
-            ? `${usable} ảnh tính là chứng từ cho lần ghi sổ này — cũng chính là ảnh đính kèm của phiếu.`
-            : 'Chưa có ảnh nào tính là chứng từ cho lần ghi sổ này.'}
-        </p>
-      )}
-
       {pendingChanges && (
         <p className="text-xs text-muted-foreground">
-          Ảnh vừa thêm/gỡ chỉ ghi lên phiếu khi bấm “{confirmLabel}”. Bấm Huỷ bỏ thì
-          phiếu giữ nguyên và ảnh vừa tải bị xoá.
+          Ảnh vừa thêm chỉ lên phiếu khi bấm “{confirmLabel}”. Đóng hộp thì phiếu giữ nguyên và ảnh vừa tải bị xoá.
         </p>
       )}
 
@@ -588,1028 +380,318 @@ export function PostingEvidenceUpload({
   );
 }
 
-/**
- * Posting dialog dùng chung (plan §12.3) cho page Thu Chi và Approval inbox.
- *
- * Chỉ ba trường người dùng nhập: Ngày Thu/Chi, Sổ quỹ, Hình ảnh/chứng từ. Số
- * tiền read-only = tổng đã duyệt, ngoại trừ MULTI_TRANCHE salary cho nhập tối đa
- * remaining. KHÔNG gọi API ghi sổ — assemble `PostFinanceExecutionInput` rồi
- * `onSubmit`. Riêng ảnh đi qua `usePostingAttachmentDraft` (tải lên kho, ghi lên
- * phiếu lúc xác nhận, xoá khi huỷ — E2). Tuyệt đối không có chữ "Nháp".
- */
-export default function IncomeExpensePostingDialog({
-  open,
-  onOpenChange,
-  mode,
-  voucher,
-  capability,
-  cashbookOptions,
-  cashbookError = false,
-  onRetryCashbooks,
-  expectedExecutionRevision,
-  expectedApprovalVersion,
-  expectedPostingVersion,
-  idempotencyKey,
-  onUploadEvidence,
-  onSubmit,
-  isSubmitting = false,
-  onAdoptAttachments,
-  onAttachEvidence,
-  onRemoveAttachment,
-}: IncomeExpensePostingDialogProps) {
-  const isExpense = voucher.type === 'EXPENSE';
-  const allowAmount = voucher.subjectKind === 'SALARY_AUTHORIZATION';
-  const requireEvidence = voucher.requiresEvidence ?? true;
+const KHONG_PHIEU: readonly IncomeExpenseWithRelations[] = [];
 
-  // Tiêu đề: "Chi"/"Thu" theo loại phiếu; mode Duyệt-và-Chi/Thu thêm tiền tố.
-  const baseWord = isExpense ? 'Chi' : 'Thu';
-  const title = mode === 'APPROVE_AND_POST' ? `Duyệt và ${baseWord}` : baseWord;
-  const dateLabel = isExpense ? 'Ngày Chi' : 'Ngày Thu';
+/** Mã phiếu in trên ảnh xác nhận; nhiều phiếu thì kể vài mã đầu. */
+function maTrenAnh(phieu: readonly IncomeExpenseWithRelations[]): string {
+  const ma = phieu.map(item => item.code || item.id);
+  return ma.length <= 3 ? ma.join(', ') : `${ma.slice(0, 3).join(', ')} và ${ma.length - 3} phiếu khác`;
+}
 
-  // Capability gate: POST cần CUSTODIAN; APPROVE_AND_POST cần cả hai (§12.4).
-  const capabilityOk =
-    mode === 'APPROVE_AND_POST'
-      ? capability.canApprove && capability.isCustodian
-      : capability.isCustodian;
-  // Trong lúc chờ ảnh, quyền hoặc lịch sử duyệt của phiếu có thể thay đổi.
-  const readySubject = useRef<string | null>(null);
-  useLayoutEffect(() => {
-    readySubject.current = open && capabilityOk && !cashbookError ? voucher.subjectId : null;
-    return () => { readySubject.current = null; };
-  }, [open, capabilityOk, cashbookError, voucher.subjectId]);
-
-  const schema = useMemo(
-    () =>
-      buildIncomeExpensePostingSchema({
-        requireEvidence,
-        allowAmount,
-        remainingAmount: voucher.remainingAmount,
-      }),
-    [requireEvidence, allowAmount, voucher.remainingAmount],
+/** Một ô của hộp: nhãn, ô nhập, câu báo lỗi ngay dưới ô. */
+function ONhap({ nhan, loi, children }: { nhan: string; loi?: string; children: ReactNode }) {
+  return (
+    <div className="space-y-1.5">
+      <p className="text-sm font-medium">{nhan} <span className="text-destructive">*</span></p>
+      {children}
+      {loi && <p role="alert" className="text-sm text-destructive">{loi}</p>}
+    </div>
   );
+}
 
-  /**
-   * Sổ chọn sẵn: ưu tiên sổ đang ghi trên phiếu (nếu actor thật sự giữ sổ đó),
-   * sau đó mới tới quy tắc cũ "chỉ có đúng 1 sổ thì chọn luôn".
-   * KHÔNG chọn sẵn sổ nằm ngoài quyền giữ sổ — server sẽ từ chối 42501.
-   */
-  const defaultCashbookId = voucher.defaultCashbookId ?? null;
-  const cashbookOnVoucherAllowed =
-    !!defaultCashbookId && cashbookOptions.some((c) => c.id === defaultCashbookId);
-  const resolvedCashbookId = useMemo(() => {
-    if (cashbookOnVoucherAllowed) return defaultCashbookId as string;
-    if (cashbookOptions.length === 1) return cashbookOptions[0].id;
-    return '';
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cashbookOnVoucherAllowed, defaultCashbookId, cashbookOptions]);
+/** Câu báo đọc hỏng kèm nút thử lại. */
+function DocHong({ children, thuLai, nhan = 'Thử lại' }: { children: ReactNode; thuLai: () => void; nhan?: string }) {
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
+      <span>{children}</span>
+      <Button type="button" variant="outline" size="sm" className="min-h-11 text-foreground sm:min-h-9" onClick={thuLai}>{nhan}</Button>
+    </div>
+  );
+}
+
+interface HopChiProps {
+  vouchers: readonly IncomeExpenseWithRelations[];
+  onClose: () => void;
+  onDone: () => void;
+}
+
+function HopChi({ vouchers, onClose, onDone }: HopChiProps) {
+  const nhieu = vouchers.length > 1;
+  const mot = nhieu ? null : vouchers[0] ?? null;
+  const laThu = mot?.type === 'INCOME';
+  const organizationId = vouchers[0]?.organization_id ?? null;
+
+  const hoi = useThuChiNut(useMemo(() => vouchers.map(phieu => phieu.id), [vouchers]));
+  const { phienBan, chotLai } = usePhienBanLucMo(mot, hoi);
+  const { so, truyVan } = useSoMinhGiu(organizationId);
+  const anh = useDeferredPostingEvidence(true);
+  // Hoa hồng của nhân viên hưởng lương phải chọn cách trả: chi một phiếu thì hỏi ngay ở đây, chi nhiều thì tách phiếu đó ra.
+  const hoaHong = useCommissionPayCandidate(mot);
+  const hoaHongNhieu = usePayrollCommissions(nhieu ? vouchers : KHONG_PHIEU);
+  const chuaRoNguoiNhan = nhieu ? hoaHongNhieu : hoaHong;
+
+  const chiMot = useCuaChi({
+    viec: laThu ? 'thu tiền' : 'chi phiếu',
+    xong: laThu ? 'Đã thu. Sổ quỹ đã cộng tiền.' : 'Đã chi. Sổ quỹ đã trừ tiền.',
+  });
+  const chiNhieu = useThuChiChiNhieu();
+  const ganQuanLy = useAssignCommissionManager();
+  const dangGui = chiMot.isPending || chiNhieu.isPending || ganQuanLy.isPending;
+  const ban = dangGui || anh.waiting;
 
   const formRef = useRef<HTMLFormElement>(null);
-  const [submitError, setSubmitError] = useState<string | null>(null);
-  const [commissionReason, setCommissionReason] = useState('');
-  const [adoptError, setAdoptError] = useState(false);
-  const [reconcileRequired, setReconcileRequired] = useState(false);
-  const form = useForm<IncomeExpensePostingFormValues>({
-    shouldFocusError: false,
-    resolver: zodResolver(schema),
-    defaultValues: {
-      postedOn: todayIso(),
-      cashbookId: resolvedCashbookId,
-      evidenceIds: [],
-      amount: allowAmount ? voucher.remainingAmount : undefined,
-    },
+  const [cachTra, setCachTra] = useState<CommissionPayRoute | null>(null);
+  const [soChon, setSoChon] = useState('');
+  const [postedOn, setPostedOn] = useState(todayISO);
+  const [loiO, setLoiO] = useState<{ payRoute?: string; cashbookId?: string; postedOn?: string; evidenceIds?: string }>({});
+  const [loiGui, setLoiGui] = useState<string | null>(null);
+
+  // ── Phiếu nào chi được trong lượt này ─────────────────────────────────────────────────────────────────────────────
+  const dong = vouchers.map(phieu => {
+    const nut = hoi.data?.[phieu.id];
+    const nhanVien = hoaHongNhieu.staffNames.get(phieu.id);
+    let lyDo: string | null = null;
+    if (hoi.data && !nut) lyDo = 'Bạn không có quyền xem phiếu này.';
+    else if (nut && !nut.pay.allowed) lyDo = nut.pay.reason ?? 'Phiếu này chưa chi được.';
+    else if (phieu.organization_id !== organizationId) lyDo = 'Phiếu của công ty khác, chi riêng phiếu này.';
+    else if (nhanVien) lyDo = `${nhanVien} hưởng lương. Bấm Chi riêng phiếu này để chọn trả qua lương hay chi từ sổ quỹ.`;
+    return { phieu, nut, lyDo };
   });
+  const lam = dong.flatMap(({ phieu, nut, lyDo }) => (nut && !lyDo ? [{ phieu, nut }] : []));
+  // Đang chờ máy chủ trả lời thì cứ bày ô nhập theo cả lượt, chỉ khoá nút: khỏi đợi rồi hộp mới bung ra.
+  const trongLuot = hoi.isPending ? vouchers : lam.map(item => item.phieu);
+  const tong = (mot ? vouchers : trongLuot).reduce((sum, phieu) => sum + (phieu.total_amount ?? 0), 0);
 
-  // Idempotency key: dùng key server cấp; thiếu thì sinh 1 lần mỗi lần MỞ để
-  // retry cùng phiên không tạo posting mới.
-  const generatedKey = useMemo(
-    () => idempotencyKey ?? genIdempotencyKey(),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [idempotencyKey, open, voucher.subjectId, mode],
-  );
+  // ── Sổ quỹ ────────────────────────────────────────────────────────────────────────────────────────────────────────
+  const khoa = soBatBuoc(lam.map(item => item.nut));
+  const soTrenPhieu = new Set(trongLuot.map(phieu => phieu.account_id));
+  // Chọn sẵn khi không phải đoán: chỉ giữ một sổ, hoặc phiếu đã ghi sẵn đúng một sổ mình giữ.
+  const soSan = so.length === 1 ? so[0]?.id : soTrenPhieu.size === 1 ? so.find(item => soTrenPhieu.has(item.id))?.id : undefined;
+  const cashbookId = khoa.cashbookId ?? (soChon || soSan || '');
+  const tenSoKhoa = khoa.cashbookId
+    ? so.find(item => item.id === khoa.cashbookId)?.name ?? trongLuot.find(phieu => phieu.account_id === khoa.cashbookId)?.account_name ?? 'sổ của phiếu'
+    : null;
+  const viSaoKhoa = !tenSoKhoa ? null
+    : nhieu ? `Trong các phiếu này có phiếu chỉ chi được từ sổ «${tenSoKhoa}».`
+      : mot?.system_source?.startsWith('profit.') ? 'Phiếu chia lợi nhuận chỉ chi từ sổ đã chọn lúc lập phiếu.'
+        : `Lương này đã trừ tiền phòng vào sổ «${tenSoKhoa}» nên chỉ chi từ sổ đó.`;
+  const soHong = truyVan.filter(item => item.isError);
 
-  // Reset form khi mở lại (đổi phiếu/mode).
-  useEffect(() => {
-    if (!open) return;
-    form.reset({
-      postedOn: todayIso(),
-      cashbookId: resolvedCashbookId,
-      evidenceIds: [],
-      amount: allowAmount ? voucher.remainingAmount : undefined,
-    });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, voucher.subjectId, mode]);
+  // ── Ảnh ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+  const anhTrenPhieu = useMemo(() => buildPostingEvidenceItems({ attachments: mot?.attachments }), [mot?.attachments]);
+  const thieuAnh = lam.filter(item => !item.nut.pay.hasImage).length;
+  const coAnhMoi = anh.items.length + anh.pendingUploads.length > 0;
 
-  /**
-   * Danh sách sổ nạp BẤT ĐỒNG BỘ (query chỉ bật khi dialog mở) nên lúc reset ở
-   * trên `cashbookOptions` thường còn rỗng ⇒ mọi giá trị chọn sẵn đều rơi mất.
-   * Khi danh sách về, điền lại — nhưng CHỈ khi ô còn trống, để không bao giờ
-   * đè lên sổ người dùng vừa tự chọn.
-   */
-  useEffect(() => {
-    if (!open || !resolvedCashbookId) return;
-    if (form.getValues('cashbookId')) return;
-    form.setValue('cashbookId', resolvedCashbookId, { shouldValidate: false });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, resolvedCashbookId]);
-
-  /**
-   * ẢNH/CHỨNG TỪ GOM TỚI LÚC XÁC NHẬN (E2, chủ chốt 25/09/2026).
-   *
-   * Trước đây dán ảnh là ghi lên phiếu ngay, bấm X là gỡ khỏi phiếu ngay — bấm
-   * Huỷ bỏ thì phiếu đã đổi. Giờ trong lúc hộp mở, phiếu KHÔNG bị đụng tới:
-   *   - ảnh dán/chọn chỉ được tải lên kho (`stagedUrls`), hiện xem trước;
-   *   - X trên ảnh vừa thêm xoá luôn file đó; X trên ảnh cũ chỉ ẩn nó (`removedUrls`);
-   *   - bấm xác nhận: một lệnh ghi ảnh (thêm + gỡ) → adopt → rồi mới ghi sổ;
-   *   - Huỷ bỏ / đóng hộp / unmount: xoá đúng các file tải lên trong lần mở này.
-   */
-  const isVoucher = voucher.subjectKind === 'VOUCHER';
-  /** Ảnh mới gom lại rồi đính lên phiếu lúc xác nhận (đường chính, thay cho đính khi dán). */
-  const stageUploads = isVoucher && !!onAttachEvidence;
   const { data: actor } = useAuth();
   const { data: profile } = useProfile();
-  const [creatingConfirmation, setCreatingConfirmation] = useState(false);
-  // Ô tick theo đúng ảnh của lần chọn này, từ mã tải tạm tới URL trong kho.
-  const [confirmationKey, setConfirmationKey] = useState<string | null>(null);
-  /** Cho gỡ ảnh đang có trên phiếu (gỡ thật lúc xác nhận). */
-  const canRemoveExisting = isVoucher && !!onRemoveAttachment;
-  const {
-    upload: uploadDraft,
-    commit: commitDraft,
-    discard: discardDraft,
-  } = usePostingAttachmentDraft();
-
-  /**
-   * 7ai: ảnh đã đính kèm trên phiếu ĐƯỢC DÙNG LUÔN làm chứng từ. Chạy 1 lần mỗi
-   * lần mở, chỉ khi phiếu có ảnh và chưa có chứng từ nào được chọn — người chi
-   * mở lên là bấm lưu được ngay, muốn bổ sung thì thêm ảnh mới.
-   */
-  const attachments = useMemo(
-    () => voucher.attachments ?? [],
-    [voucher.attachments],
-  );
-  const [adoptedIds, setAdoptedIds] = useState<string[]>([]);
-  const [adoptSkipped, setAdoptSkipped] = useState<
-    { url: string; reason: string }[]
-  >([]);
-  const [adopting, setAdopting] = useState(false);
-  /** Ảnh vừa tải lên kho trong lần mở này, CHƯA nằm trên phiếu. Huỷ/đóng hộp ⇒ xoá file. */
-  const [stagedUrls, setStagedUrls] = useState<string[]>([]);
-  /** Ảnh đang có trên phiếu mà người dùng bấm X — CHƯA gỡ khỏi phiếu. */
-  const [removedUrls, setRemovedUrls] = useState<string[]>([]);
-  /**
-   * Thay đổi ảnh ĐÃ ghi lên phiếu ở một lần xác nhận trước trong lần mở này (ghi
-   * ảnh xong nhưng lệnh ghi sổ lỗi). `voucher.attachments` là ảnh chụp lúc mở nên
-   * không tự cập nhật — giữ ở đây để danh sách hiển thị đúng phiếu hiện tại.
-   */
-  const [appliedAdds, setAppliedAdds] = useState<string[]>([]);
-  const [appliedRemovals, setAppliedRemovals] = useState<string[]>([]);
-  /** Chứng từ đi ĐƯỜNG LÙI: có trong kho chứng từ nhưng không đính được lên phiếu. */
-  const [fallbackIds, setFallbackIds] = useState<string[]>([]);
-  /** Đường cũ (không gom ảnh — subject không phải phiếu): tải lần lượt, khoá nút thêm. */
-  const [legacyUploading, setLegacyUploading] = useState(false);
-  /**
-   * Ảnh đã chọn mà chưa vào kho (03/10/2026): ô ảnh hiện ngay kèm %, tải tối đa
-   * PARALLEL_UPLOADS tấm cùng lúc, hỏng thì giữ tệp để "Thử lại" — không bắt chọn
-   * lại ảnh. Ref là bản mới nhất cho việc bất đồng bộ (bấm xác nhận khi đang tải).
-   */
-  const [pendingUploads, setPendingUploadsState] = useState<PendingEvidenceUpload[]>([]);
-  const pendingUploadsRef = useRef<PendingEvidenceUpload[]>([]);
-  const setPendingUploads = useCallback(
-    (update: (prev: PendingEvidenceUpload[]) => PendingEvidenceUpload[]) => {
-      const next = update(pendingUploadsRef.current);
-      pendingUploadsRef.current = next;
-      setPendingUploadsState(next);
-    },
-    [],
-  );
-  /** Tệp gốc của ảnh chưa vào kho — giữ để tải lại khi hỏng. */
-  const pendingFilesRef = useRef(new Map<string, File>());
-  /** Lệnh tải đang chạy: huỷ thật được, và nút xác nhận chờ được tới khi xong. */
-  const inFlightRef = useRef(new Map<string, { controller: AbortController; done: Promise<void> }>());
-  /**
-   * Đánh thức vòng "chờ ảnh tải xong" mỗi khi danh sách lệnh đang chạy đổi (gỡ ảnh,
-   * đóng hộp): không phụ thuộc lệnh tải đã huỷ kịp dừng hay chưa.
-   */
-  const inFlightWaitersRef = useRef(new Set<() => void>());
-  const notifyInFlightChange = useCallback(() => {
-    const waiters = [...inFlightWaitersRef.current];
-    inFlightWaitersRef.current.clear();
-    for (const wake of waiters) wake();
-  }, []);
-  const slotsRef = useRef<UploadSlots>({ active: 0, queue: [] });
-  const pendingSeqRef = useRef(0);
-  const [uploadStats, setUploadStats] = useState<Record<string, EvidenceUploadStat>>({});
-  /** Đã bấm xác nhận trong lúc ảnh còn đang tải — chờ ảnh xong rồi tự đi tiếp. */
-  const [waitingUploads, setWaitingUploads] = useState(false);
-  /**
-   * Trong lúc chờ ảnh mà người dùng gỡ một ảnh đang tải: KHÔNG tự chi tiếp bằng phần
-   * ảnh còn lại — lệnh tiền phải theo đúng bộ ảnh lúc bấm (re-review PR #117).
-   */
-  const waitingRef = useRef(false);
-  const removedWhileWaitingRef = useRef(false);
-  /** Đang ghi ảnh lên phiếu (bước đầu của xác nhận) — khoá Huỷ bỏ/đóng hộp. */
-  const [committing, setCommitting] = useState(false);
-
-  /**
-   * Việc bất đồng bộ + dọn dẹp cần giá trị MỚI NHẤT, closure của render cũ không
-   * có. `sessionRef` tăng mỗi lần mở/đóng: kết quả về muộn của lần mở cũ tự dọn
-   * thay vì chen vào lần mở mới.
-   */
-  const sessionRef = useRef(0);
-  const stagedRef = useRef<string[]>([]);
-  /** File gốc của ảnh đang chờ — cần khi phải đi đường lùi (tải lại vào kho chứng từ). */
-  const stagedFilesRef = useRef(new Map<string, File>());
-  const committingRef = useRef(false);
-
-  const setStaged = useCallback((next: string[]) => {
-    stagedRef.current = next;
-    setStagedUrls(next);
-  }, []);
-
-  /**
-   * Ô ảnh của file tải lên trong lần mở này vẽ thẳng từ file trên máy (URL tạm
-   * `blob:`), không phải ký URL rồi tải ngược cả ảnh từ kho về mới thấy (chủ chốt
-   * 30/09/2026). Chỉ để xem — thứ ghi lên phiếu vẫn là URL kho. Hết lần mở thì thu
-   * hồi hết. Trình duyệt không có `createObjectURL` hoặc không vẽ được file ⇒ ô ảnh
-   * đọc từ kho như cũ.
-   */
-  const [localPreviews, setLocalPreviews] = useState<Record<string, string>>({});
-  const localPreviewsRef = useRef(new Map<string, string>());
-  const addLocalPreview = useCallback((url: string, file: File) => {
-    if (!file.type.startsWith('image/') || typeof URL.createObjectURL !== 'function') return;
-    let blobUrl: string;
+  const [dangTaoAnh, setDangTaoAnh] = useState(false);
+  const conMo = useRef(true);
+  useEffect(() => { conMo.current = true; return () => { conMo.current = false; }; }, []);
+  const themAnhXacNhan = async () => {
+    const dau = trongLuot[0];
+    if (!actor || !dau || dangTaoAnh) return;
+    setDangTaoAnh(true);
     try {
-      blobUrl = URL.createObjectURL(file);
-    } catch {
-      // Chỉ là ảnh xem trước: không tạo được URL tạm thì ô ảnh đọc từ kho như cũ — không
-      // được làm hỏng việc đưa ảnh vừa tải vào danh sách chờ.
-      return;
-    }
-    localPreviewsRef.current.set(url, blobUrl);
-    setLocalPreviews(Object.fromEntries(localPreviewsRef.current));
-  }, []);
-  /** Ảnh tải xong: ô xem trước của ảnh đang tải chuyển sang URL kho, không vẽ lại. */
-  const movePreview = useCallback((from: string, to: string) => {
-    const previews = localPreviewsRef.current;
-    const blobUrl = previews.get(from);
-    if (!blobUrl) return;
-    previews.delete(from);
-    previews.set(to, blobUrl);
-    setLocalPreviews(Object.fromEntries(previews));
-  }, []);
-  /** Không truyền `urls` ⇒ thu hồi tất cả. */
-  const dropLocalPreviews = useCallback((urls?: string[]) => {
-    const previews = localPreviewsRef.current;
-    for (const url of urls ?? [...previews.keys()]) {
-      const blobUrl = previews.get(url);
-      if (!blobUrl) continue;
-      previews.delete(url);
-      URL.revokeObjectURL(blobUrl);
-    }
-    setLocalPreviews(Object.fromEntries(previews));
-  }, []);
-
-  /**
-   * Xoá khỏi kho mọi file tải lên trong lần mở này mà chưa ghi lên phiếu. Đang
-   * ghi ảnh dở dang thì KHÔNG xoá ở đây — file có thể vừa nằm trên phiếu; bước
-   * ghi tự dọn nếu nó hỏng (xem `applyAttachmentChanges`).
-   */
-  const discardStaged = useCallback(() => {
-    const urls = stagedRef.current;
-    stagedRef.current = [];
-    stagedFilesRef.current.clear();
-    if (committingRef.current || urls.length === 0) return;
-    void discardDraft(urls);
-  }, [discardDraft]);
-
-  /** Huỷ THẬT mọi lệnh tải đang chạy và bỏ các ô ảnh chưa vào kho. */
-  const abortPendingUploads = useCallback(() => {
-    for (const { controller } of inFlightRef.current.values()) controller.abort();
-    inFlightRef.current.clear();
-    pendingFilesRef.current.clear();
-    setPendingUploads(() => []);
-    notifyInFlightChange();
-  }, [setPendingUploads, notifyInFlightChange]);
-
-  // Một lần mở = một phiếu + một chế độ. Hết lần mở (đóng hộp, đổi phiếu, unmount)
-  // mà chưa xác nhận ⇒ file vừa tải thành rác: xoá. Phiếu không bị đụng tới.
-  useEffect(() => {
-    if (!open) return;
-    sessionRef.current += 1;
-    setCommissionReason('');
-    // Mở hộp là sắp chọn ảnh: chuẩn bị phiên + kết nối ngay từ bây giờ.
-    warmUploadConnection();
-    return () => {
-      sessionRef.current += 1;
-      abortPendingUploads();
-      discardStaged();
-      dropLocalPreviews();
-      setUploadStats({});
-      setStagedUrls([]);
-      setRemovedUrls([]);
-      setAppliedAdds([]);
-      setAppliedRemovals([]);
-      setConfirmationKey(null);
-      setCreatingConfirmation(false);
-    };
-  }, [open, voucher.subjectId, mode, discardStaged, dropLocalPreviews, abortPendingUploads]);
-
-  useEffect(() => {
-    if (!open) {
-      setAdoptedIds([]);
-      setAdoptSkipped([]);
-      setStagedUrls([]);
-      setRemovedUrls([]);
-      setAppliedAdds([]);
-      setAppliedRemovals([]);
-      setFallbackIds([]);
-      setLegacyUploading(false);
-      setWaitingUploads(false);
-      setCommitting(false);
-      return;
-    }
-    if (attachments.length === 0 || !onAdoptAttachments) return;
-    if ((form.getValues('evidenceIds') ?? []).length > 0) return;
-
-    let cancelled = false;
-    setAdopting(true);
-    setAdoptError(false);
-    onAdoptAttachments(voucher.subjectId)
-      .then((res) => {
-        if (cancelled) return;
-        setAdoptedIds(res.evidenceIds);
-        setAdoptSkipped(res.skipped ?? []);
-      })
-      .catch(() => { if (!cancelled) setAdoptError(true); })
-      .finally(() => {
-        if (!cancelled) setAdopting(false);
+      const ten = profile?.id === actor.id ? profile.full_name?.trim() : '';
+      const tep = await createPostingConfirmationImage({
+        actorId: actor.id, actorName: ten || actor.email || actor.phone || actor.id,
+        voucherId: dau.id, voucherCode: maTrenAnh(trongLuot), amount: tong,
       });
-    return () => {
-      cancelled = true;
-    };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, voucher.subjectId, mode, attachments.length]);
-
-  /** Danh sách đang hiện = ảnh của phiếu (trừ ảnh đã/đang gỡ) + ảnh vừa thêm chờ ghi. */
-  const evidenceItems = useMemo(
-    () =>
-      buildPostingEvidenceItems({
-        attachments: [...attachments, ...appliedAdds].filter(
-          (u) => !removedUrls.includes(u) && !appliedRemovals.includes(u),
-        ),
-        sessionUploaded: stagedUrls,
-        skipped: adoptSkipped,
-      }),
-    [attachments, appliedAdds, removedUrls, appliedRemovals, stagedUrls, adoptSkipped],
-  );
-
-  /**
-   * Ảnh đang tải / tải hỏng cũng là thay đổi chờ ghi: bấm xác nhận sẽ chờ ảnh đang tải,
-   * còn ảnh hỏng thì dừng và nói rõ (xem `submit`).
-   */
-  const hasPendingAttachmentChanges =
-    stagedUrls.length > 0 || removedUrls.length > 0 || pendingUploads.length > 0;
-  /** Phiếu hoa hồng chỉ hỏi lý do khi gỡ ảnh cũ; chỉ thêm ảnh dùng câu cố định (xem `COMMISSION_EVIDENCE_ADD_REASON`). */
-  const commissionReasonRequired = !!voucher.isCommission && removedUrls.length > 0;
-
-  /**
-   * `evidenceIds` của form LUÔN được suy ra, không bao giờ sửa tay. Không còn thay
-   * đổi ảnh chờ ghi: đúng mã chứng từ server đã nhận (adopt) + chứng từ đi đường
-   * lùi. Còn thay đổi chờ ghi: mã thật chỉ có sau khi xác nhận ghi ảnh lên phiếu,
-   * nên tạm đếm theo danh sách đang hiện (ảnh dùng được + ảnh vừa thêm) — chỉ để
-   * kiểm "ít nhất một chứng từ"; lúc gửi luôn dùng mã thật (xem `submit`).
-   */
-  const plannedEvidence = useMemo(
-    () =>
-      hasPendingAttachmentChanges
-        ? [
-            ...evidenceItems.filter((i) => i.usable).map((i) => `cho-ghi:${i.url}`),
-            // Ảnh đang tải và ảnh tải hỏng tính tạm: bấm xác nhận khi đó ra đúng câu báo
-            // ("đang chờ ảnh" / "còn ảnh chưa tải được"), không phải "thiếu chứng từ".
-            ...pendingUploads.map((u) => `dang-tai:${u.id}`),
-            ...fallbackIds,
-          ]
-        : [...adoptedIds, ...fallbackIds],
-    [hasPendingAttachmentChanges, evidenceItems, pendingUploads, adoptedIds, fallbackIds],
-  );
-
-  useEffect(() => {
-    const next = plannedEvidence;
-    const current = form.getValues('evidenceIds') ?? [];
-    if (current.length === next.length && current.every((v, i) => v === next[i])) return;
-    form.setValue('evidenceIds', next, { shouldValidate: next.length > 0 });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [plannedEvidence]);
-
-  /**
-   * Tải (hoặc tải lại) một ảnh đã chọn. Chỉ tải lên kho — phiếu chưa đổi gì cho
-   * tới khi bấm xác nhận. Xong thì ảnh chuyển sang danh sách chờ ghi (`stagedUrls`).
-   */
-  const startUpload = useCallback(
-    (id: string) => {
-      const file = pendingFilesRef.current.get(id);
-      if (!file) return;
-      const session = sessionRef.current;
-      const controller = new AbortController();
-      const patch = (next: Partial<PendingEvidenceUpload>) =>
-        setPendingUploads((prev) => prev.map((u) => (u.id === id ? { ...u, ...next } : u)));
-      patch({ phase: 'queued', loaded: 0, attempt: 1 });
-      const live = () => sessionRef.current === session && !controller.signal.aborted;
-      const done = (async () => {
-        await acquireSlot(slotsRef.current);
-        try {
-          if (!live()) return;
-          patch({ phase: 'sending' });
-          const res = await uploadDraft(file, {
-            signal: controller.signal,
-            onProgress: (p) => {
-              if (live()) patch({ phase: p.phase, loaded: p.loaded, total: p.total, attempt: p.attempt });
-            },
-          });
-          if (!live()) {
-            // Hộp đã đóng / ảnh đã bị gỡ trong lúc tải: file này không thuộc lần mở nào.
-            if (res) void discardDraft([res.url]);
-            return;
-          }
-          if (!res) {
-            patch({ phase: 'failed' }); // lý do đã được toast; tệp còn giữ để thử lại
-            return;
-          }
-          pendingFilesRef.current.delete(id);
-          setPendingUploads((prev) => prev.filter((u) => u.id !== id));
-          // Giữ bản ĐÃ NÉN: đường lùi (kho chứng từ riêng) tải lại tệp này lúc hộp đang
-          // khoá — tải ảnh gốc (tới 25 MB) ở đó là khoá hộp hàng phút.
-          stagedFilesRef.current.set(res.url, res.file);
-          setStaged([...stagedRef.current, res.url]);
-          setConfirmationKey(key => key === id ? res.url : key);
-          movePreview(PENDING_PREVIEW(id), res.url);
-          setUploadStats((prev) => ({ ...prev, [res.url]: { size: res.size, elapsedMs: res.elapsedMs } }));
-        } finally {
-          releaseSlot(slotsRef.current);
-          if (inFlightRef.current.get(id)?.controller === controller) inFlightRef.current.delete(id);
-          notifyInFlightChange();
-        }
-      })();
-      inFlightRef.current.set(id, { controller, done });
-    },
-    [uploadDraft, discardDraft, setStaged, setPendingUploads, movePreview, notifyInFlightChange],
-  );
-
-  const handlePendingRemove = useCallback(
-    (id: string) => {
-      if (waitingRef.current) removedWhileWaitingRef.current = true;
-      inFlightRef.current.get(id)?.controller.abort();
-      inFlightRef.current.delete(id);
-      pendingFilesRef.current.delete(id);
-      dropLocalPreviews([PENDING_PREVIEW(id)]);
-      setPendingUploads((prev) => prev.filter((u) => u.id !== id));
-      notifyInFlightChange();
-    },
-    [dropLocalPreviews, setPendingUploads, notifyInFlightChange],
-  );
-
-  const stageEvidenceFile = useCallback((file: File) => {
-    const invalid = validateAttachmentFile(file, { compressFirst: true });
-    if (invalid) {
-      toast.error(`“${file.name}”: ${invalid}`);
-      return null;
-    }
-    pendingSeqRef.current += 1;
-    const id = `u${pendingSeqRef.current}`;
-    pendingFilesRef.current.set(id, file);
-    addLocalPreview(PENDING_PREVIEW(id), file);
-    setPendingUploads(prev => [...prev, { id, name: file.name, loaded: 0, total: file.size, attempt: 1, phase: 'queued' }]);
-    startUpload(id);
-    return id;
-  }, [addLocalPreview, setPendingUploads, startUpload]);
-
-  const handleEvidenceFiles = useCallback(
-    async (files: FileList | File[] | null) => {
-      const list = files ? Array.from(files as ArrayLike<File>) : [];
-      if (list.length === 0) return;
-      warmUploadConnection();
-      if (stageUploads) {
-        for (const file of list) stageEvidenceFile(file);
-        return;
-      }
-      if (!onUploadEvidence) return;
-      const session = sessionRef.current;
-      setLegacyUploading(true);
-      try {
-        for (const file of list) {
-          const id = await onUploadEvidence(file);
-          if (sessionRef.current !== session) return;
-          if (id) setFallbackIds((prev) => [...prev, id]);
-        }
-      } finally {
-        if (sessionRef.current === session) setLegacyUploading(false);
-      }
-    },
-    [stageUploads, onUploadEvidence, stageEvidenceFile],
-  );
-
-  const handleEvidenceRemove = useCallback(
-    async (url: string) => {
-      if (stagedRef.current.includes(url)) {
-        // Ảnh vừa thêm trong lần mở này, chưa từng nằm trên phiếu: xoá file luôn.
-        setStaged(stagedRef.current.filter((u) => u !== url));
-        stagedFilesRef.current.delete(url);
-        dropLocalPreviews([url]);
-        await discardDraft([url]);
-        return;
-      }
-      if (!canRemoveExisting) return;
-      // Ảnh đang có trên phiếu: chỉ ẩn đi, KHÔNG xoá file — gỡ thật lúc xác nhận.
-      setRemovedUrls((prev) => (prev.includes(url) ? prev : [...prev, url]));
-    },
-    [canRemoveExisting, discardDraft, setStaged, dropLocalPreviews],
-  );
-
-  const canRemoveItem = useCallback(
-    (item: PostingEvidenceItem) => item.addedNow || canRemoveExisting,
-    [canRemoveExisting],
-  );
-
-  const confirmationSelected = confirmationKey !== null && (
-    pendingUploads.some(upload => upload.id === confirmationKey) || stagedUrls.includes(confirmationKey)
-  );
-  const showConfirmation = stageUploads && mode === 'APPROVE_AND_POST' && voucher.type === 'EXPENSE'
-    && (confirmationSelected || (pendingUploads.length === 0 && countUsableEvidence(evidenceItems) === 0 && fallbackIds.length === 0));
-
-  const toggleConfirmation = async (checked: boolean) => {
-    if (!checked && confirmationKey) {
-      if (stagedRef.current.includes(confirmationKey)) await handleEvidenceRemove(confirmationKey);
-      else handlePendingRemove(confirmationKey);
-      return;
-    }
-    if (!checked || !actor || creatingConfirmation || confirmationSelected) return;
-    const session = sessionRef.current;
-    setCreatingConfirmation(true);
-    try {
-      const profileName = profile?.id === actor.id ? profile.full_name?.trim() : '';
-      const file = await createPostingConfirmationImage({
-        actorId: actor.id, actorName: profileName || actor.email || actor.phone || actor.id,
-        voucherId: voucher.subjectId, voucherCode: voucher.code, amount: voucher.approvedTotal,
-      });
-      if (sessionRef.current === session) setConfirmationKey(stageEvidenceFile(file));
+      if (conMo.current) await anh.addFiles([tep]);
     } catch (error) {
-      if (sessionRef.current === session) toast.error(error instanceof Error ? error.message : 'Không tạo được ảnh xác nhận.');
+      toast.error(error instanceof Error ? error.message : 'Không tạo được ảnh xác nhận.');
     } finally {
-      if (sessionRef.current === session) setCreatingConfirmation(false);
+      if (conMo.current) setDangTaoAnh(false);
     }
   };
 
-  /**
-   * ĐƯỜNG LÙI (giữ tinh thần 27/08/2026): server không cho đính ảnh lên phiếu (vd
-   * thủ quỹ giữ sổ khác sổ ghi trên phiếu, không phải người lập) — thà ảnh không
-   * hiện ở dòng thu chi còn hơn chặn người ta chi tiền. Ảnh vừa thêm đi kho chứng
-   * từ riêng; bản trong kho ảnh đính kèm bị xoá cho khỏi rác.
-   */
-  const fallbackToEvidenceStore = async (
-    urls: string[],
-    reason: string,
-    session: number,
-  ): Promise<string[] | null> => {
-    if (!onUploadEvidence) {
-      toast.error(reason);
-      return null;
-    }
-    const ids: string[] = [];
-    const moved: string[] = [];
-    for (const url of urls) {
-      const file = stagedFilesRef.current.get(url);
-      const id = file ? await onUploadEvidence(file) : null;
-      if (!id) break; // uploadFinanceEvidence đã báo lý do
-      ids.push(id);
-      moved.push(url);
-    }
-    if (sessionRef.current !== session) {
-      void discardDraft(urls);
-      return null;
-    }
-    if (moved.length > 0) {
-      setStaged(stagedRef.current.filter((u) => !moved.includes(u)));
-      for (const u of moved) stagedFilesRef.current.delete(u);
-      dropLocalPreviews(moved);
-      void discardDraft(moved);
-      setFallbackIds((prev) => [...prev, ...ids]);
-    }
-    if (moved.length < urls.length) return null;
-    toast.warning(
-      'Ảnh đã lưu làm chứng từ, nhưng chưa đính được lên phiếu (thiếu quyền sửa) — nó sẽ không hiện ở dòng thu chi.',
-    );
-    return [...adoptedIds, ...fallbackIds, ...ids];
-  };
+  // ── Bấm ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+  const quaLuong = !!hoaHong.staff && cachTra === 'PAYROLL';
+  const chiTuSo = !hoaHong.staff || cachTra === 'CASHBOOK';
+  const nhanNut = quaLuong ? 'Trả qua lương' : nhieu ? `Chi ${trongLuot.length} phiếu` : laThu ? 'Thu' : 'Chi';
+  const sanSang = lam.length > 0 && !khoa.lech && !chuaRoNguoiNhan.blockReason && !dangTaoAnh;
 
-  /**
-   * Bước đầu của nút xác nhận: ghi thay đổi ảnh đã gom lên phiếu rồi lấy mã
-   * chứng từ thật cho lệnh ghi sổ. Trả null khi phải dừng (lỗi đã được báo).
-   *
-   * Phải ghi ảnh TRƯỚC lệnh ghi sổ: lệnh đó đòi mã chứng từ, mà chứng từ chỉ lập
-   * được từ file đang nằm trên phiếu. Hệ quả chấp nhận: ghi ảnh xong mà ghi sổ lỗi
-   * thì ảnh đã ở trên phiếu (người dùng đã bấm xác nhận) — chúng chuyển sang
-   * `applied*` và không bị xoá khi đóng hộp.
-   */
-  const applyAttachmentChanges = async (): Promise<string[] | null> => {
-    const add = [...stagedRef.current];
-    const remove = [...removedUrls];
-    const session = sessionRef.current;
-    committingRef.current = true;
-    setCommitting(true);
+  /** Chặn bấm đúp trong khe trước khi trạng thái đang gửi kịp vẽ lại. */
+  const dangBam = useRef(false);
+  const bam = async () => {
+    if (dangBam.current || ban || !sanSang) return;
+    const loi: typeof loiO = {};
+    if (!chiTuSo && !quaLuong) loi.payRoute = COMMISSION_PAY_ROUTE_REQUIRED;
+    if (chiTuSo) {
+      if (!cashbookId) loi.cashbookId = 'Chọn sổ quỹ.';
+      if (!postedOn) loi.postedOn = laThu ? 'Chọn ngày thu.' : 'Chọn ngày chi.';
+      else if (postedOn > todayISO()) loi.postedOn = `Ngày ${laThu ? 'thu' : 'chi'} không được sau hôm nay.`;
+      if (thieuAnh > 0 && !coAnhMoi) loi.evidenceIds = 'Thêm ít nhất một ảnh chứng từ.';
+    }
+    setLoiO(loi);
+    setLoiGui(null);
+    if (Object.keys(loi).length > 0) { void focusFirstError(loi, { root: formRef.current }); return; }
+
+    dangBam.current = true;
     try {
-      // Lệnh duyệt/ghi sổ của hộp này chỉ gửi SAU bước này ⇒ quá hạn ở đây thì chắc chắn
-      // hộp CHƯA GỬI lệnh đó. Không khẳng định trạng thái phiếu trên máy chủ: người khác
-      // có thể vừa duyệt song song.
-      const lenh = mode === 'APPROVE_AND_POST'
-        ? `duyệt và ${isExpense ? 'chi' : 'thu'}`
-        : isExpense ? 'chi tiền' : 'ghi nhận thu';
-      const res = await withCommitDeadline(
-        commitDraft(voucher.subjectId, { add, remove, ...(voucher.isCommission && (add.length || remove.length) ? { commissionReason: remove.length ? commissionReason.trim() : COMMISSION_EVIDENCE_ADD_REASON } : {}) }),
-        `Chưa gửi lệnh ${lenh}`,
-      );
-      if (sessionRef.current !== session) {
-        // Hộp bị đóng giữa chừng: ghi được thì file đã thuộc phiếu — giữ; không
-        // ghi được thì chúng là rác.
-        if (!res.ok) void discardDraft(add);
-        return null;
-      }
-      if (res.ok) {
-        // Từ đây ảnh vừa thêm đã nằm trên phiếu — KHÔNG còn là rác.
-        setStaged(stagedRef.current.filter((u) => !add.includes(u)));
-        for (const u of add) stagedFilesRef.current.delete(u);
-        setRemovedUrls((prev) => prev.filter((u) => !remove.includes(u)));
-        setAppliedAdds((prev) => [...prev, ...add]);
-        setAppliedRemovals((prev) => [...prev, ...remove]);
-        setAdoptedIds(res.evidenceIds);
-        setAdoptSkipped(res.skipped);
-        if (res.evidenceReadFailed) { setSubmitError(res.message); setAdoptError(true); return null; }
-        return [...res.evidenceIds, ...fallbackIds];
-      }
-      const loi = res.message ?? 'Không ghi được ảnh lên phiếu';
-      if (res.periodBlocked) {
-        toast.error(loi);
-        return null;
-      }
-      if (remove.length > 0) {
-        // Thêm và gỡ đi chung một lệnh nên phiếu CHƯA đổi gì. Hay gặp nhất: người
-        // chi không có quyền sửa thu chi nên không được gỡ ảnh — trả ảnh về chỗ cũ.
-        setRemovedUrls([]);
-        toast.error(
-          `${loi} — ảnh định gỡ đã được trả lại; bấm “${title}” lần nữa để tiếp tục mà không gỡ ảnh.`,
-        );
-        return null;
-      }
-      if (voucher.isCommission) { setSubmitError(loi); return null; }
-      return await fallbackToEvidenceStore(add, loi, session);
-    } catch (error) {
-      if (voucherOutcomeUnknown(error)) {
-        setStaged(stagedRef.current.filter(u => !add.includes(u)));
-        setAppliedAdds(prev => [...prev, ...add]);
-      }
-      throw error;
-    } finally {
-      committingRef.current = false;
-      if (sessionRef.current === session) setCommitting(false);
-    }
-  };
-
-  /**
-   * Chặn bấm đúp trong khe trước khi trạng thái "đang xử lý" kịp vẽ lại. Ghi theo
-   * lần mở hộp: đóng hộp giữa chừng rồi mở lại thì lần mới bấm được ngay.
-   */
-  const submitLockRef = useRef<number | null>(null);
-
-  const submit = form.handleSubmit(async (values) => {
-    const session = sessionRef.current;
-    if (commissionReasonRequired && !isCommissionReasonValid(commissionReason)) { setSubmitError(COMMISSION_REASON_MESSAGE); return; }
-    if (reconcileRequired || cashbookError || submitLockRef.current === session) return;
-    submitLockRef.current = session;
-    setSubmitError(null);
-    try {
-    // Bấm xác nhận khi ảnh còn đang tải (03/10/2026): không bắt người dùng canh ảnh
-    // xong mới bấm — chờ ở đây rồi tự đi tiếp. Lệnh ghi ảnh/ghi sổ chỉ gửi SAU đó.
-    if (inFlightRef.current.size > 0) {
-      setWaitingUploads(true);
-      waitingRef.current = true;
-      removedWhileWaitingRef.current = false;
-      try {
-        while (inFlightRef.current.size > 0 && sessionRef.current === session) {
-          const changed = new Promise<void>((wake) => inFlightWaitersRef.current.add(wake));
-          await Promise.race([
-            Promise.allSettled([...inFlightRef.current.values()].map((u) => u.done)),
-            changed,
-          ]);
-        }
-      } finally {
-        waitingRef.current = false;
-        if (sessionRef.current === session) setWaitingUploads(false);
-      }
-      if (sessionRef.current !== session) return; // hộp đã đóng trong lúc chờ
-      if (removedWhileWaitingRef.current) {
-        // Bộ ảnh đã khác lúc bấm: không tự chi bằng phần còn lại.
-        removedWhileWaitingRef.current = false;
-        setSubmitError(`Bạn vừa gỡ ảnh trong lúc chờ tải — kiểm tra lại ảnh chứng từ rồi bấm “${title}” lần nữa.`);
-        return;
-      }
-    }
-    if (readySubject.current !== voucher.subjectId || sessionRef.current !== session) return;
-    const failedUploads = pendingUploadsRef.current.filter((u) => u.phase === 'failed').length;
-    if (failedUploads > 0) {
-      setSubmitError(
-        `Còn ${failedUploads} ảnh chưa tải được. Bấm “Thử lại” trên ảnh đó, hoặc gỡ ảnh rồi bấm “${title}”.`,
-      );
-      return;
-    }
-    // `values.evidenceIds` có thể chứa mã tạm (`dang-tai:`/`cho-ghi:`) chỉ để qua bước
-    // kiểm "ít nhất một chứng từ" — KHÔNG BAO GIỜ gửi đi; mã gửi đi luôn lấy dưới đây.
-    let evidenceIds: string[];
-    if (stagedRef.current.length > 0 || removedUrls.length > 0) {
-      const applied = await applyAttachmentChanges();
-      if (!applied) return; // hộp giữ nguyên để thử lại hoặc Huỷ bỏ
-      evidenceIds = applied;
-      if (requireEvidence && evidenceIds.length === 0) {
-        form.setError('evidenceIds', {
-          type: 'manual',
-          message: 'Chưa có ảnh nào tính là chứng từ cho lần ghi sổ này — hãy thêm ảnh mới.',
+      if (quaLuong && hoaHong.staff && mot) {
+        await ganQuanLy.mutateAsync({ voucherId: mot.id, managerId: hoaHong.staff.staffId, expectedVersion: phienBan.expectedApprovalVersion ?? mot.approval_version, reason: COMMISSION_PAYROLL_REASON });
+      } else {
+        // Ảnh còn đang tải thì chờ ở đây rồi tự đi tiếp; ảnh hỏng, hoặc vừa gỡ ảnh trong lúc chờ, thì dừng và nói rõ.
+        const vuongAnh = coAnhMoi ? await anh.ensureReady(nhanNut) : null;
+        if (vuongAnh !== null) { if (vuongAnh) setLoiGui(vuongAnh); return; }
+        await anh.sendUrls(async (attachmentUrls): Promise<unknown> => {
+          const lanChi = { organizationId, cashbookId, postedOn, evidenceIds: [], attachmentUrls };
+          return mot
+            ? chiMot.mutateAsync({ ...lanChi, voucherId: mot.id, ...phienBan })
+            : chiNhieu.mutateAsync({ ...lanChi, voucherIds: lam.map(item => item.phieu.id), expectedTotal: tong });
         });
-        void focusFirstError({ evidenceIds: "Thiếu chứng từ" }, { root: formRef.current });
-        return;
       }
-    } else {
-      // Không đổi ảnh: đúng mã chứng từ đã có lúc bấm. Bỏ mã tạm — nếu chỉ còn mã tạm
-      // thì dừng ở bước kiểm thiếu chứng từ bên dưới, không gửi gì chưa xác nhận.
-      evidenceIds = values.evidenceIds.filter(
-        (id) => !id.startsWith('dang-tai:') && !id.startsWith('cho-ghi:'),
-      );
-    }
-    if (requireEvidence && evidenceIds.length === 0) {
-      form.setError('evidenceIds', {
-        type: 'manual',
-        message: 'Thêm ít nhất một ảnh hoặc tệp chứng từ cho lần thu/chi này.',
-      });
-      void focusFirstError({ evidenceIds: "Thiếu chứng từ" }, { root: formRef.current });
-      return;
-    }
-    // Tiền đi theo sổ/ngày/số tiền TẠI LÚC BẤM, và trong lúc chờ ảnh / ghi ảnh các ô đó bị
-    // khoá. Lớp chặn thứ hai: màn hình mà khác giá trị lúc bấm thì dừng, không gửi lệnh
-    // tiền theo giá trị người dùng không còn nhìn thấy.
-    const current = form.getValues();
-    if (
-      current.cashbookId !== values.cashbookId ||
-      current.postedOn !== values.postedOn ||
-      (allowAmount && current.amount !== values.amount)
-    ) {
-      setSubmitError(`Ngày, sổ quỹ hoặc số tiền vừa đổi trong lúc chờ — kiểm tra lại rồi bấm “${title}” lần nữa.`);
-      return;
-    }
-    const input: PostFinanceExecutionInput = {
-      subjectKind: voucher.subjectKind,
-      subjectId: voucher.subjectId,
-      cashbookId: values.cashbookId,
-      postedOn: values.postedOn,
-      evidenceIds,
-      amount: allowAmount ? values.amount : undefined,
-      expectedExecutionRevision,
-      expectedApprovalVersion,
-      expectedPostingVersion,
-      idempotencyKey: generatedKey,
-    };
-    if (readySubject.current !== voucher.subjectId || sessionRef.current !== session) return;
-    await onSubmit(input);
+      onDone();
     } catch (error) {
-      // Lỗi chốt sổ tổng (mã PROFIT_LEDGER_…, phần lớn là 55000 ⇒ HTTP 500) ra câu riêng; lỗi khác như cũ.
-      setSubmitError(ledgerAwareVoucherFailure(error, "ghi nhận thu/chi"));
-      if (voucherOutcomeUnknown(error)) setReconcileRequired(true);
+      // Máy đối chiếu thấy lần bấm trước đã ghi: hook đã báo, chỉ còn đóng hộp và làm mới.
+      if (error instanceof FinancialAlreadyRecordedError) { onDone(); return; }
+      chotLai();
+      setLoiGui(ledgerAwareVoucherFailure(error, quaLuong ? 'chuyển hoa hồng sang trả qua lương' : laThu ? 'thu tiền' : 'chi phiếu'));
     } finally {
-      if (submitLockRef.current === session) submitLockRef.current = null;
+      dangBam.current = false;
     }
-  }, errors => { void focusFirstError(errors, { root: formRef.current }); });
-
-  /** Đang ghi ảnh lên phiếu thì không cho đóng: không biết phiếu đã đổi hay chưa. */
-  const handleOpenChange = useCallback(
-    (next: boolean) => {
-      if (!next && committingRef.current) return;
-      onOpenChange(next);
-    },
-    [onOpenChange],
-  );
-
-  const remaining = voucher.remainingAmount;
+  };
 
   return (
-    <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className={cn("grid-cols-1 sm:max-w-[480px]", DIALOG_SCROLL_BODY)}>
-        <DialogHeader className="pr-8">
-          <DialogTitle>{title}</DialogTitle>
-          {voucher.name && (
-            <DialogDescription className="[overflow-wrap:anywhere]">
-              {voucher.name}
-            </DialogDescription>
-          )}
+    // Đang gửi thì không cho đóng: chưa biết tiền đã vào sổ hay chưa.
+    <Dialog open onOpenChange={next => { if (!next && !dangGui) onClose(); }}>
+      <DialogContent className={cn('grid-cols-1 sm:max-w-[480px]', DIALOG_SCROLL_BODY)}>
+        <DialogHeader className="pr-8 text-left">
+          <DialogTitle>{nhieu ? `Chi ${vouchers.length} phiếu` : laThu ? 'Thu tiền' : 'Chi phiếu'}</DialogTitle>
+          <DialogDescription className="[overflow-wrap:anywhere]">
+            {mot ? [mot.code, mot.name].filter(Boolean).join(' · ') : 'Chi một lần từ một sổ quỹ, cùng một ngày, dùng chung ảnh chứng từ.'}
+          </DialogDescription>
         </DialogHeader>
 
-        <Form {...form}>
-          <form ref={formRef} onSubmit={submit} className="space-y-4">
-            {/* Ngày, sổ quỹ, số tiền KHOÁ khi đã bấm xác nhận (đang chờ ảnh / đang ghi ảnh):
-                lệnh tiền đi theo giá trị lúc bấm, sửa ở đây lúc đó là sửa không có tác dụng. */}
-            <fieldset
-              disabled={waitingUploads || committing || isSubmitting}
-              className="m-0 min-w-0 space-y-4 border-0 p-0"
-            >
-            {/* Ngày Thu/Chi */}
-            <FormField
-              control={form.control}
-              name="postedOn"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>{dateLabel} *</FormLabel>
-                  <FormControl>
-                    <DateSegmentInput
-                      value={field.value || ''}
-                      onChange={field.onChange}
-                      onBlur={field.onBlur}
-                      name={field.name}
-                      disabled={waitingUploads || committing || isSubmitting}
-                    />
-                  </FormControl>
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
+        <form ref={formRef} className="space-y-4" onSubmit={event => { event.preventDefault(); void bam(); }}>
+          {nhieu && (
+            <ul aria-label="Các phiếu trong lượt chi" className="max-h-44 divide-y overflow-y-auto rounded-md border text-sm">
+              {dong.map(({ phieu, lyDo }) => (
+                <li key={phieu.id} className="space-y-0.5 px-3 py-2">
+                  <div className={cn('flex justify-between gap-3', lyDo && 'text-muted-foreground line-through')}>
+                    <span className="min-w-0 truncate">{phieu.name || phieu.code}</span>
+                    <span className="shrink-0 tabular-nums">{formatVND(phieu.total_amount)}</span>
+                  </div>
+                  {lyDo && <p className="text-xs text-amber-700">Không chi trong lượt này. {lyDo}</p>}
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="flex items-center justify-between gap-3 rounded-md border bg-muted/40 px-3 py-2.5">
+            <span className="text-sm text-muted-foreground">{nhieu ? `Tổng tiền ${trongLuot.length} phiếu` : 'Số tiền'}</span>
+            <span className="text-lg font-semibold tabular-nums">{formatVND(tong)}</span>
+          </div>
 
-            {/* Sổ quỹ — chỉ sổ actor đang là CUSTODIAN */}
-            <FormField
-              control={form.control}
-              name="cashbookId"
-              render={({ field }) => (
-                <FormItem>
-                  <FormLabel>Sổ quỹ *</FormLabel>
-                  <FormControl>
-                    <SearchableSelect
-                      value={field.value || undefined}
-                      onValueChange={field.onChange}
-                      placeholder="Chọn sổ quỹ"
-                      searchPlaceholder="Tìm sổ quỹ..."
-                      options={cashbookOptions.map((c) => ({
-                        value: c.id,
-                        label: c.bankName ? `${c.name} (${c.bankName})` : c.name,
-                      }))}
-                    />
-                  </FormControl>
-                  {voucher.cashbookLocked ? (
-                    <p className="text-xs text-amber-700" data-testid="posting-cashbook-locked">
-                      {cashbookOnVoucherAllowed
-                        ? `Phiếu chi theo sổ tổng chỉ ${baseWord.toLowerCase()} được từ sổ quỹ đã chọn lúc lập.`
-                        : `Phiếu chi theo sổ tổng chỉ ${baseWord.toLowerCase()} được từ sổ quỹ đã chọn lúc lập — bạn không giữ sổ đó, nhờ người giữ sổ ${baseWord.toLowerCase()}.`}
-                    </p>
-                  ) : defaultCashbookId && !cashbookOnVoucherAllowed && (
-                    <p className="text-xs text-amber-700">
-                      Sổ quỹ ghi trên phiếu không nằm trong các sổ bạn đang giữ —
-                      hãy chọn đúng sổ bạn thực {baseWord.toLowerCase()}.
-                    </p>
-                  )}
-                  {cashbookOnVoucherAllowed && !voucher.cashbookLocked && (
-                    <p className="text-xs text-muted-foreground">
-                      Đang chọn sẵn sổ ghi trên phiếu. Đổi sổ khác cũng được —
-                      tiền đi theo sổ tại thời điểm bấm “{title}”.
-                    </p>
-                  )}
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
+          <VoucherWarnings canhBao={dong.flatMap(({ phieu, nut }) => (nut?.warnings ?? []).map(item => (nhieu ? { ...item, text: `${phieu.code || phieu.name}: ${item.text}` } : item)))} />
 
-            {cashbookError && <div role="alert" className="text-sm text-destructive">Chưa tải được danh sách sổ quỹ được phép sử dụng. <Button type="button" variant="outline" onClick={() => onRetryCashbooks?.()}>Tải lại sổ quỹ</Button></div>}
-            {/* Số tiền: read-only = tổng đã duyệt, ngoại trừ MULTI_TRANCHE salary */}
-            {allowAmount ? (
-              <FormField
-                control={form.control}
-                name="amount"
-                render={({ field }) => (
-                  <FormItem>
-                    <FormLabel>Số tiền đợt chi *</FormLabel>
-                    <FormControl>
-                      <CurrencyInput
-                        value={field.value ?? null}
-                        onChange={field.onChange}
-                        onBlur={field.onBlur}
-                        placeholder="Nhập số tiền đợt này"
-                        disabled={waitingUploads || committing || isSubmitting}
-                      />
-                    </FormControl>
-                    {remaining != null && (
-                      <p className="text-xs text-muted-foreground">
-                        Tối đa còn lại: <b>{formatVND(remaining)}</b>
-                      </p>
-                    )}
-                    <FormMessage />
-                  </FormItem>
-                )}
+          {/* Phiếu từng bị sửa sau khi lập: người chi thấy số tiền, hạng mục đổi từ đâu sang đâu và ai sửa. */}
+          {mot && <RevisionComparison voucherId={mot.id} />}
+
+          {hoi.isPending && <p role="status" className="flex items-center gap-2 text-sm text-muted-foreground"><Loader2 className="h-4 w-4 animate-spin" />Đang kiểm tra phiếu…</p>}
+          {hoi.isError && !hoi.data && <DocHong thuLai={() => void hoi.refetch()}>Chưa kiểm được phiếu có chi được không.</DocHong>}
+          {mot && dong[0]?.lyDo && <p role="alert" className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800">{dong[0].lyDo}</p>}
+          {khoa.lech && <p role="alert" className="text-sm text-destructive">Các phiếu này phải chi từ hai sổ khác nhau. Chi riêng từng phiếu.</p>}
+          {chuaRoNguoiNhan.failed
+            ? <DocHong thuLai={chuaRoNguoiNhan.retry}>{chuaRoNguoiNhan.blockReason}</DocHong>
+            : chuaRoNguoiNhan.blockReason && <p role="status" className="text-sm text-muted-foreground">{chuaRoNguoiNhan.blockReason}</p>}
+
+          {hoaHong.staff && (
+            <fieldset disabled={ban} className="m-0 min-w-0 border-0 p-0">
+              <CommissionPayRouteField
+                name="payRoute"
+                staffName={hoaHong.staff.displayName}
+                value={cachTra}
+                onChange={value => { setCachTra(value); setLoiO({}); }}
+                cashbookBlocked={hoaHong.cashbookBlocked}
+                error={loiO.payRoute}
               />
-            ) : (
-              <FormItem>
-                <FormLabel>Số tiền</FormLabel>
-                <div className="flex h-10 items-center rounded-md border bg-muted/40 px-3 text-sm font-semibold tabular-nums">
-                  {formatVND(voucher.approvedTotal)}
-                </div>
-                <p className="text-xs text-muted-foreground">
-                  Số tiền cố định bằng tổng đã duyệt.
-                </p>
-              </FormItem>
-            )}
             </fieldset>
+          )}
 
-            {/* Hình ảnh / chứng từ */}
-            <FormField
-              control={form.control}
-              name="evidenceIds"
-              render={() => (
-                <FormItem>
-                  <FormLabel>
-                    Hình ảnh/chứng từ {requireEvidence ? '*' : '(tuỳ chọn)'}
-                  </FormLabel>
-                  <FormControl>
-                    <PostingEvidenceUpload
-                      invalid={!!form.formState.errors.evidenceIds}
-                      items={evidenceItems}
-                      onFiles={handleEvidenceFiles}
-                      onRemove={
-                        stageUploads || canRemoveExisting ? handleEvidenceRemove : undefined
-                      }
-                      canRemove={canRemoveItem}
-                      busy={legacyUploading}
-                      adopting={adopting}
-                      disabled={creatingConfirmation || committing || waitingUploads || isSubmitting}
-                      fallbackCount={fallbackIds.length}
-                      pendingChanges={hasPendingAttachmentChanges}
-                      confirmLabel={title}
-                      localPreviews={localPreviews}
-                      onLocalPreviewError={(url) => dropLocalPreviews([url])}
-                      pendingUploads={pendingUploads}
-                      onRetryPending={startUpload}
-                      onRemovePending={handlePendingRemove}
-                      uploadStats={uploadStats}
-                      onWarm={warmUploadConnection}
-                      pendingLocked={committing || isSubmitting}
-                    />
-                  </FormControl>
-                  {showConfirmation && (
-                    <label className="flex items-start gap-2 text-sm">
-                      <Checkbox
-                        className="mt-0.5"
-                        checked={creatingConfirmation || confirmationSelected}
-                        disabled={!actor || !capabilityOk || adopting || cashbookError || reconcileRequired || creatingConfirmation || committing || waitingUploads || isSubmitting}
-                        onCheckedChange={value => void toggleConfirmation(value === true)}
-                      />
-                      Dùng ảnh xác nhận của tôi
-                    </label>
-                  )}
-                  <FormMessage />
-                </FormItem>
-              )}
-            />
+          {chiTuSo && trongLuot.length > 0 && (
+            <>
+              <ONhap nhan={laThu ? 'Thu vào sổ' : 'Chi từ sổ'} loi={loiO.cashbookId}>
+                <SearchableSelect
+                  modal
+                  name="cashbookId"
+                  aria-label={laThu ? 'Thu vào sổ' : 'Chi từ sổ'}
+                  aria-invalid={!!loiO.cashbookId}
+                  className="min-h-11 sm:min-h-10"
+                  value={cashbookId}
+                  onValueChange={value => { setSoChon(value); setLoiO(loi => ({ ...loi, cashbookId: undefined })); }}
+                  disabled={ban || !!khoa.cashbookId}
+                  options={khoa.cashbookId ? [{ value: khoa.cashbookId, label: tenSoKhoa }] : so.map(item => ({ value: item.id, label: item.name }))}
+                  placeholder={truyVan.some(item => item.isLoading) ? 'Đang tải sổ quỹ…' : 'Chọn sổ quỹ'}
+                  searchPlaceholder="Tìm sổ quỹ..."
+                  emptyText={so.length ? 'Không có sổ nào khớp' : laThu ? 'Bạn chưa giữ sổ quỹ nào' : KHONG_GIU_SO_NAO}
+                />
+                {viSaoKhoa && <p className="text-xs text-amber-700">{viSaoKhoa}</p>}
+                {soHong.length > 0 && <DocHong nhan="Tải lại sổ quỹ" thuLai={() => { for (const item of soHong) void item.refetch(); }}>Chưa tải được danh sách sổ quỹ.</DocHong>}
+              </ONhap>
 
-            {commissionReasonRequired && <CommissionReasonField id="posting-commission-reason" label="Lý do thay đổi chứng từ hoa hồng" value={commissionReason} onChange={setCommissionReason} />}
-            {adoptError && <p role="alert" className="text-sm text-destructive">Chưa kiểm tra được chứng từ đã đính kèm. Đóng và mở lại phiếu để tải lại, hoặc thêm chứng từ mới.</p>}
-            {submitError && <p role="alert" className="text-sm text-destructive">{submitError}</p>}
-            {!capabilityOk && (
-              <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-700">
-                {capability.blockReason ?? (mode === 'APPROVE_AND_POST'
-                  ? 'Cần đồng thời quyền Duyệt và là Người giữ sổ quỹ để Duyệt và ' +
-                    baseWord.toLowerCase() +
-                    '.'
-                  : 'Chỉ Người giữ sổ quỹ mới ghi ' +
-                    baseWord.toLowerCase() +
-                    ' được.')}
-              </p>
-            )}
+              <ONhap nhan={laThu ? 'Ngày thu' : 'Ngày chi'} loi={loiO.postedOn}>
+                <DateSegmentInput
+                  name="postedOn"
+                  className={cn('min-h-11 sm:min-h-10', loiO.postedOn && 'border-destructive')}
+                  value={postedOn}
+                  onChange={value => { setPostedOn(value); setLoiO(loi => ({ ...loi, postedOn: undefined })); }}
+                  disabled={ban}
+                />
+              </ONhap>
 
-            <DialogFooter className={DIALOG_STICKY_FOOTER}>
-              <Button
-                type="button"
-                variant="outline"
-                className="flex-1 sm:flex-none"
-                disabled={committing}
-                onClick={() => handleOpenChange(false)}
-              >
-                Huỷ bỏ
-              </Button>
-              {/* Ảnh đang tải KHÔNG khoá nút: bấm thì hộp chờ ảnh xong rồi tự đi tiếp. */}
-              <Button
-                type="submit"
-                className="flex-1 sm:flex-none"
-                disabled={cashbookError || reconcileRequired || isSubmitting || committing || waitingUploads || legacyUploading || creatingConfirmation || !capabilityOk}
-              >
-                {waitingUploads
-                  ? 'Đang chờ ảnh tải xong...'
-                  : isSubmitting || committing
-                    ? 'Đang xử lý...'
-                    : title}
-              </Button>
-            </DialogFooter>
-          </form>
-        </Form>
+              <ONhap nhan="Ảnh chứng từ" loi={coAnhMoi ? undefined : loiO.evidenceIds}>
+                <PostingEvidenceUpload
+                  invalid={!coAnhMoi && !!loiO.evidenceIds}
+                  items={[...anhTrenPhieu, ...anh.items]}
+                  onFiles={anh.addFiles}
+                  onRemove={anh.remove}
+                  canRemove={item => item.addedNow}
+                  busy={false}
+                  adopting={false}
+                  disabled={ban || dangTaoAnh}
+                  fallbackCount={anh.fallbackCount}
+                  pendingChanges={false}
+                  confirmLabel={nhanNut}
+                  localPreviews={anh.localPreviews}
+                  onLocalPreviewError={anh.dropPreview}
+                  pendingUploads={anh.pendingUploads}
+                  onRetryPending={anh.retry}
+                  onRemovePending={anh.removePending}
+                  uploadStats={anh.uploadStats}
+                  onWarm={warmUploadConnection}
+                  pendingLocked={dangGui}
+                />
+                {nhieu && !hoi.isPending && (
+                  <p className="text-xs text-muted-foreground">
+                    {thieuAnh > 0 ? `${thieuAnh} phiếu chưa có ảnh. ` : 'Các phiếu đều đã có ảnh. '}Ảnh thêm ở đây đính vào cả {lam.length} phiếu.
+                  </p>
+                )}
+                {!laThu && thieuAnh > 0 && !coAnhMoi && (
+                  <Button type="button" variant="link" className="h-auto min-h-11 whitespace-normal px-0 text-left sm:min-h-0" disabled={!actor || ban || dangTaoAnh} onClick={() => void themAnhXacNhan()}>
+                    {dangTaoAnh ? 'Đang tạo ảnh…' : 'Không có ảnh? Dùng ảnh xác nhận của tôi'}
+                  </Button>
+                )}
+              </ONhap>
+            </>
+          )}
+
+          {loiGui && <p role="alert" className="text-sm text-destructive">{loiGui}</p>}
+          <DialogFooter className={DIALOG_STICKY_FOOTER}>
+            <Button type="button" variant="outline" className="min-h-11 flex-1 sm:min-h-10 sm:flex-none" disabled={dangGui} onClick={onClose}>Đóng</Button>
+            {/* Ảnh đang tải KHÔNG khoá nút: bấm thì hộp chờ ảnh xong rồi tự đi tiếp. */}
+            <Button type="submit" className="min-h-11 flex-1 sm:min-h-10 sm:flex-none" disabled={ban || !sanSang}>
+              {anh.waiting ? 'Đang chờ ảnh tải xong…' : dangGui ? 'Đang ghi…' : nhanNut}
+            </Button>
+          </DialogFooter>
+        </form>
       </DialogContent>
     </Dialog>
   );
+}
+
+/** Mỗi lần mở là một phiên mới: ô nhập, ảnh và câu lỗi không giữ lại từ phiếu trước. */
+export default function IncomeExpensePostingDialog({ open, onOpenChange, vouchers, onDone }: IncomeExpensePostingDialogProps) {
+  if (!open || vouchers.length === 0) return null;
+  return <HopChi key={vouchers.map(phieu => phieu.id).join()} vouchers={vouchers} onClose={() => onOpenChange(false)} onDone={onDone} />;
 }

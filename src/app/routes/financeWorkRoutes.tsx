@@ -63,9 +63,8 @@ export const financeWorkRoutes = (
     <Route path="/income-expense/print/:id" element={<ProtectedRoute><RequirePermission module="income_expenses" action="print"><IncomeExpensePrintPage /></RequirePermission></ProtectedRoute>} />
     <Route path="/income-expense/voucher/:id" element={<ProtectedRoute><RequirePermission module="income_expenses"><VoucherDetailPage /></RequirePermission></ProtectedRoute>} />
     <Route path="/finance/refund-log" element={<ProtectedRoute><RequirePermission module="deposits"><RefundLogPage /></RequirePermission></ProtectedRoute>} />
-    {/* Màn "Chờ duyệt" đã bỏ 25/11/2026 (chủ chốt: duyệt phiếu MỘT đường ở Thu chi). Giữ đường dẫn cũ cho dấu trang /
-        liên kết cũ: chuyển thẳng về tab "Chờ xử lý" của Thu chi (cần đủ hai tham số — xem notificationRoutes.ts). */}
-    <Route path="/approvals" element={<Navigate to="/income-expense?approval_status=UNAPPROVED&layer=PENDING" replace />} />
+    {/* Màn "Chờ duyệt" đã bỏ 25/11/2026. Dấu trang và liên kết cũ về thẳng thẻ Chưa chi của Thu chi. */}
+    <Route path="/approvals" element={<Navigate to="/income-expense?approval_status=CHUA_CHI" replace />} />
     {/* Trang "Báo chi nhanh" đã bỏ 22/12/2026 (chủ chốt). Dấu trang cũ về Thu chi; ô ghi nhanh còn ở Ví cá nhân. */}
     <Route path="/chi-tieu" element={<Navigate to="/income-expense" replace />} />
     <Route path="/payments" element={<Navigate to="/income-expense" replace />} />

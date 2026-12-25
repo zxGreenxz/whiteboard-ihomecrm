@@ -1001,7 +1001,7 @@ describe('buildLifecycleLanes — nhiều lane theo LỊCH SỬ PHÒNG', () => {
     expect(v.target?.deposit?.netHeld).toBe(3_076_000);
   });
 
-  it('CHỦ CÔNG TY không đọc nổi bút toán: CÙNG bộ nguồn ⇒ dải treo cảnh báo cần quyền giữ sổ', () => {
+  it('CHỦ CÔNG TY không đọc nổi bút toán: CÙNG bộ nguồn ⇒ dải nói khoản cọc nằm ở sổ không giữ', () => {
     const nguon = buildDepositSources(CA_THAT_TRUOC_HOAN).get(HD) ?? [];
 
     const coc = summariseDeposit(nguon, reconcilePostings(
@@ -1016,7 +1016,7 @@ describe('buildLifecycleLanes — nhiều lane theo LỊCH SỬ PHÒNG', () => {
       depositByContract: new Map([[HD, coc]]),
     });
     expect(v.status.postings.kind).toBe('insufficient');
-    expect((v.status.postings as { reason: string }).reason).toMatch(/sổ quỹ/);
+    expect((v.status.postings as { reason: string }).reason).toMatch(/sổ quỹ bạn không giữ/);
     // Và số tiền KHÔNG vì thế mà tụt về 0 — chưa xác minh khác không có đồng nào.
     expect(v.target?.deposit?.netHeld).toBe(3_076_000);
   });

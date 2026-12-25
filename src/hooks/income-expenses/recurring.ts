@@ -5,9 +5,6 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 
-// (Workflow Duyệt/Bỏ duyệt đã bị loại bỏ — phiếu mặc định APPROVED khi tạo,
-//  Huỷ thì set CANCELLED qua useCancelIncomeExpense.)
-
 // Dừng lặp lại cho 1 phiếu GỐC: giữ nguyên phiếu + các phiếu con đã sinh,
 // chỉ ngừng sinh phiếu con tương lai.
 //

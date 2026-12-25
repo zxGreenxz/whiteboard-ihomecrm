@@ -144,9 +144,9 @@ describe('handoverStatusLabel', () => {
     ).toBe('Đã hủy');
   });
 
-  it('có yêu cầu hủy: bên kia thấy "Chờ tôi xác nhận hủy", người yêu cầu thấy "Đang chờ hủy"', () => {
+  it('có yêu cầu hủy: người phải đồng ý thấy "Bạn cần xác nhận huỷ", người yêu cầu thấy "Đang chờ hủy"', () => {
     const hh = h({ cancel_requested_by: GIVER });
-    expect(handoverStatusLabel(hh, RECEIVER)).toBe('Chờ tôi xác nhận hủy');
+    expect(handoverStatusLabel(hh, RECEIVER)).toBe('Bạn cần xác nhận huỷ');
     expect(handoverStatusLabel(hh, GIVER)).toBe('Đang chờ hủy');
     expect(handoverStatusLabel(hh, OTHER)).toBe('Đang chờ hủy');
   });

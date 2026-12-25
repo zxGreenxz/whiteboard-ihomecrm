@@ -12,13 +12,13 @@ const reservationSettlementPrefixes = [
   "reservation-settlement-by-voucher",
 ] as const;
 const voucherDetailPrefixes = ["income-expense", "voucher-with-batch"] as const;
-/** Màn chi tiết khác (HĐ, hoá đơn, chốt sổ, huỷ phiếu thu) đọc phiếu thu chi. */
+/** Màn chi tiết khác (HĐ, hoá đơn, chốt sổ, nút của phiếu) đọc phiếu thu chi. */
 const detailVoucherPrefixes = [
   "contract-pending-forfeit", // useContractDetailData — phiếu bỏ cọc chờ
   "contract-termination-info", // thẻ Quyết toán thanh lý (đọc cả phiếu hoàn)
   "invoice-vouchers", // InvoiceDetailView — phiếu của hoá đơn
   "cashbook-closing-blockers",
-  "income-cancel-eligibility",
+  "thu-chi-nut", // useThuChiNut — trạng thái, nút và cảnh báo của phiếu
 ] as const;
 
 /**
@@ -59,7 +59,7 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "building-detail-invoices",
       "room-latest-invoice",
       "ie-related-invoice", // RT-HUB-5: chi tiết phiếu hiện hoá đơn liên quan
-      "income-cancel-eligibility",
+      "thu-chi-nut", // huỷ phiếu thu tuỳ hoá đơn của nó
       "revenue-chart", // RT-HUB-11: biểu đồ Dashboard
       "debt-chart",
       "reports", // báo cáo lịch thu, thừa tiền… — ["reports",…]
@@ -106,7 +106,6 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "profit-ledger-entries",
       "shared-fund",
       "house-pool",
-      "profit-ledger-payout",
       "profit-ledger-marker-preview",
       // 18/11/2026 tạm ứng + chốt chi lợi nhuận: hai con số của vị thế và hai bản xem trước cũng đổi khi máy
       // khác lập / duyệt / huỷ phiếu tạm ứng hay phiếu tiền của một lần chốt.
@@ -137,8 +136,6 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "voucher-cancellation",
       "voucher-change-log",
       "ie-history",
-      "flex-cancel-eligibility",
-      "can-reverse-collection",
       // --- 28/08 (C-INFRA-7): các khoá của /thanh-toan đọc phiếu theo kỳ.
       // usePeriodFees tự invalidate sau mutation CỦA MÌNH (:167-174), nhưng
       // phiếu do MÁY KHÁC tạo/duyệt thì chỉ đường realtime này gọi tới —
@@ -159,12 +156,6 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       ...detailVoucherPrefixes,
       "revenue-chart", // RT-HUB-11
       "reports",
-      // RT-HUB-4: hộp duyệt. Chỉ phủ lúc NỘP và bước duyệt CUỐI (hai lúc đó mới
-      // ghi income_expenses); từ chối / duyệt bước giữa chỉ ghi
-      // approval_request_steps — bảng đó KHÔNG publish được (không có policy
-      // SELECT nào cho authenticated, xem migration realtime_publication_toi_uu),
-      // nên usePendingApprovals tự poll 60s + làm tươi khi focus.
-      "pending-approvals",
     ]),
   },
 
@@ -199,7 +190,6 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "payments",
       "invoice-statistics",
       "invoice-collectors",
-      "can-reverse-collection",
       "settlement-report",
       "payments-summary", // RT-HUB-5: usePayments — tổng thu theo kỳ
     ]),
@@ -233,6 +223,7 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "cashbook-closings",
       "cashbook-closing-blockers",
       "cashbook-balance-as-of",
+      "thu-chi-nut", // đổi người giữ sổ, chốt sổ: ai chi được đổi theo
     ]),
   },
   // cash_handovers: phiên bàn giao đổi trạng thái là hai bên phải thấy ngay.
@@ -243,6 +234,7 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "handover-vouchers",
       "settlement-report",
       "cashbook-closing-blockers",
+      "thu-chi-nut", // phiếu trong phiên bàn giao: huỷ phải chờ bên kia
     ]),
   },
 

@@ -65,7 +65,7 @@ it('đầu trang: Doanh thu − Chi phí = Lợi nhuận, phần quản lý, chi
   // thanh = phần quản lý / lợi nhuận (chỉ để vẽ)
   expect(screen.getByTestId('settlement-manager-bar').style.width).toBe('15%');
   expect(screen.getByTestId('chip-status').textContent).toBe('Tạm tính — tháng đang chạy');
-  expect(screen.getByTestId('chip-pending').textContent).toBe('Không còn phiếu chờ duyệt');
+  expect(screen.getByTestId('chip-pending').textContent).toBe('Không còn phiếu chờ thu / chưa chi');
   const sau = screen.getByRole('button', { name: 'Tháng sau' }) as HTMLButtonElement;
   expect(sau.disabled).toBe(true);
   expect(sau.title).toBe('Chưa có tháng sau');

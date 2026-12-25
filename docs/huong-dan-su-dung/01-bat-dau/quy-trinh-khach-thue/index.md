@@ -14,7 +14,7 @@ status: published
 
 # Quy trình: Vòng đời khách thuê
 
-Một khách trong ptcrm thường đi qua bốn chặng: **Giữ chỗ / Đặt cọc => Ký hợp đồng => Ở => Thanh lý**. Trang này là bản đồ: mỗi chặng nói bạn làm gì, trạng thái phòng/hợp đồng đổi ra sao và trang chi tiết nào hướng dẫn thao tác. Phần tiền (cọc, hoá đơn, hoàn cọc) luôn phân biệt **đã duyệt** với **đã vào sổ quỹ**: chỉ phiếu ở trạng thái **Đã Thu/Đã Chi** (đã ghi sổ — `POSTED`) mới là tiền thật vào/ra quỹ.
+Một khách trong ptcrm thường đi qua bốn chặng: **Giữ chỗ / Đặt cọc => Ký hợp đồng => Ở => Thanh lý**. Trang này là bản đồ: mỗi chặng nói bạn làm gì, trạng thái phòng/hợp đồng đổi ra sao và trang chi tiết nào hướng dẫn thao tác. Phần tiền (cọc, hoá đơn, hoàn cọc) luôn nhìn nhãn phiếu: chỉ phiếu **Đã thu/Đã chi** mới là tiền thật vào/ra quỹ, phiếu **Chờ thu/Chưa chi** thì chưa.
 
 ::: info Điều kiện tiên quyết
 - Đã dựng xong dữ liệu nền cho toà nhà: toà, tầng/phòng, dịch vụ, công tơ, sổ quỹ. Nếu chưa, xem [Khởi tạo dữ liệu — thứ tự chuẩn](/01-bat-dau/khoi-tao-du-lieu/).
@@ -42,7 +42,7 @@ flowchart TD
 **Bước 1**: **Giữ chỗ / Đặt cọc.** Vào **Khách hàng => Đặt cọc** (màn **Quản lý Cọc**; địa chỉ cũ `/reservations` tự chuyển về `/deposits`). Bấm **Tạo đặt cọc** để mở hộp **Giữ chỗ / Tạo phiếu cọc**: chọn **Khách hàng** (trong danh bạ, hoặc gõ tên khách gợi nhớ), **Căn hộ**, **Số tiền cọc** (phải lớn hơn 0), **Ngày đặt cọc**, **Giữ phòng đến** (hạn phải làm hợp đồng), **Sổ quỹ ghi cọc** và hạn bổ sung nếu cọc chưa đủ; bấm **Tạo cọc & giữ chỗ**. Giữ chỗ và phiếu cọc được ghi trong cùng một lần ở máy chủ, phòng chuyển **Đã đặt cọc**. Nếu mới nhập tên gợi nhớ, phải bấm **Gắn khách** ở hồ sơ giữ chỗ trước khi ký hợp đồng. Muốn giữ phòng ngắn hạn mà chưa thu tiền thì dùng **Lock tạm** ở danh sách phòng trống. Chi tiết: [Đặt cọc giữ chỗ](/03-quan-ly-van-hanh/dat-coc/).
 
 ::: danger Tạo phiếu cọc chưa phải là tiền đã vào quỹ
-Phiếu cọc **chờ duyệt** chưa được tính là đã nhận. Đọc thông báo sau khi lưu ("đã xác nhận khoản cọc đã thu" hay "Chưa xác nhận tiền vào quỹ"); chỉ phiếu đã ghi sổ (**POSTED**) đúng sổ quỹ mới chứng minh tiền đã vào. Nếu một bước phụ (kỳ hạn, thưởng Sale) báo chưa xong, mở hồ sơ đã tạo để bổ sung — **không tạo lại cọc**.
+Phiếu cọc còn **Chờ thu** chưa được tính là đã nhận. Đọc thông báo sau khi lưu ("đã xác nhận khoản cọc đã thu" hay "Chưa xác nhận tiền vào quỹ"); chỉ phiếu **Đã thu** đúng sổ quỹ mới chứng minh tiền đã vào. Khách đưa tiền rồi thì người giữ sổ bấm **Thu tiền** ở màn Đặt cọc. Nếu một bước phụ (kỳ hạn, thưởng Sale) báo chưa xong, mở hồ sơ đã tạo để bổ sung — **không tạo lại cọc**.
 :::
 
 ::: warning Hạn giữ phòng chỉ để nhắc
@@ -63,7 +63,7 @@ Nếu số cọc đã đặt chưa bằng **Tiền cọc**, form hiện khung đ
 :::
 
 ::: danger Ký hợp đồng là thao tác ghi tiền
-**Xác nhận ký** ghi phiếu cọc vào đúng sổ quỹ bạn chọn, gắn phiếu cọc giữ chỗ của phòng và lập hoá đơn tháng đầu. Sau khi lưu, mở [Trang chi tiết hợp đồng](/03-quan-ly-van-hanh/hop-dong-chi-tiet/) kiểm khối **Tài chính** (nhóm Tiền cọc và Hoá đơn). Số **Đã thu** của cọc cộng từ phiếu cọc đã duyệt gắn hợp đồng — không sửa tay; đối soát tiền thật vẫn phải kiểm **POSTED**.
+**Xác nhận ký** ghi phiếu cọc vào đúng sổ quỹ bạn chọn, gắn phiếu cọc giữ chỗ của phòng và lập hoá đơn tháng đầu. Sau khi lưu, mở [Trang chi tiết hợp đồng](/03-quan-ly-van-hanh/hop-dong-chi-tiet/) kiểm khối **Tài chính** (nhóm Tiền cọc và Hoá đơn). Số **Đã thu** của cọc cộng từ các phiếu cọc **Đã thu** gắn hợp đồng — không sửa tay.
 :::
 
 **Bước 3**: **Ở — vận hành.** Mỗi tháng phòng đi qua chu kỳ ghi chỉ số, lập hoá đơn và thu tiền — xem [Quy trình: Chu kỳ thu tiền hàng tháng](/01-bat-dau/quy-trinh-thu-tien/). Trong lúc khách ở:
@@ -76,7 +76,7 @@ Chi tiết: [Gia hạn, chuyển phòng & sang nhượng phòng](/03-quan-ly-van
 **Bước 4**: **Thanh lý.** Khi khách báo sẽ trả, bấm **Đăng ký chuyển đi** để ghi ngày dự kiến (hợp đồng vẫn đang ở, không ghi tiền). Khi khách bàn giao thực tế, bấm **Thanh lý**: nhập **Ngày khách thực tế trả phòng**, chọn **Loại thanh lý** (**Hết hạn hợp đồng** / **Trả phòng trước hạn** / **Bỏ cọc**), **Nội dung thanh lý** (bắt buộc) và chỉ số bàn giao (được chọn bổ sung sau), rồi chọn **Trả phòng, quyết toán sau** (hồ sơ vào tab **Chờ quyết toán**) hoặc **Tiếp tục quyết toán ngay**. Toàn bộ chặng này xem [Quy trình: Thanh lý hợp đồng](/01-bat-dau/quy-trinh-thanh-ly/).
 
 ::: danger Quyết toán thanh lý ghi tiền và không hoàn tác
-Quyết toán tạo hoá đơn thanh lý, quyết toán công nợ, chuyển cọc đã cấn thành doanh thu và lập phiếu chi trả khách phần dư (hoặc, với bỏ cọc, giữ cọc thực đóng làm doanh thu và huỷ nợ cũ). Phiếu chi **"Trả khách thanh lý"** sinh ra còn chờ duyệt và chưa có sổ quỹ — tiền chỉ ra khỏi quỹ khi đã chọn sổ, duyệt và ghi sổ (**Đã Chi**).
+Quyết toán tạo hoá đơn thanh lý, quyết toán công nợ, chuyển cọc đã cấn thành doanh thu và lập phiếu chi trả khách phần dư (hoặc, với bỏ cọc, giữ cọc thực đóng làm doanh thu và huỷ nợ cũ). Phiếu chi **"Trả khách thanh lý"** sinh ra ở **Chưa chi**. Tiền chỉ ra khỏi quỹ khi người giữ sổ bấm **Chi** (chọn sổ, thêm ảnh) và phiếu thành **Đã chi**.
 :::
 
 ## Các màn trong vòng đời
@@ -99,7 +99,7 @@ Quyết toán tạo hoá đơn thanh lý, quyết toán công nợ, chuyển c�
 | Không chọn được phòng khi ký hợp đồng | Phòng đang có hợp đồng hiệu lực khác. Thanh lý hợp đồng cũ trước, hoặc chọn phòng khác. |
 | Bấm **Lưu** bị chặn vì cọc | Cọc chưa đủ mà chưa chọn **Đóng đủ trong hoá đơn** hoặc **Nợ cọc** (nợ cọc cần lý do và ngày hẹn). |
 | Nút **Xác nhận đã ký và nhận phòng** mờ | Chưa tích đủ hai xác nhận, chưa nhập chỉ số bàn giao đã kiểm tra, ngày nhận phòng không khớp tài liệu, hoặc nháp đã sửa sau lần in (phải **In** lại). |
-| Hợp đồng hiện **Thiếu cọc** dù khách nói đã đóng | Số đã thu tính từ phiếu cọc **đã duyệt** gắn hợp đồng. Kiểm khối **Tài chính** ở trang chi tiết và màn Đặt cọc; không sửa tay con số. |
+| Hợp đồng hiện **Thiếu cọc** dù khách nói đã đóng | Số đã thu tính từ phiếu cọc **Đã thu** gắn hợp đồng; phiếu còn **Chờ thu** chưa được tính. Kiểm khối **Tài chính** ở trang chi tiết và màn Đặt cọc; không sửa tay con số. |
 | Gia hạn xong không thấy hợp đồng "mới" | Đúng thiết kế: gia hạn giữ nguyên hợp đồng, chỉ dời ngày kết thúc; xem dòng **GIA HẠN** ở **Lịch sử hợp đồng**. |
 | Muốn sang nhượng phòng và cấn cọc cũ sang khách nhận | Hệ thống không tự chuyển cọc giữa hai hợp đồng. Khách cũ quyết toán cọc theo thanh lý (phí môi giới, nếu có, trừ vào cọc cũ), khách nhận nộp cọc riêng. |
 

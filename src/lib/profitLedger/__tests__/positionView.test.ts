@@ -5,7 +5,6 @@ import {
   advanceOverUnpaid, advancePendingText, isUnpaidNegative, positionsForLedgerRows, settleMonthLabel, settlementCashLabel,
   settlementCashPendingText, settlementVoidable, shouldRemindMarkerFirst, summarizeLedgerRowPositions, summarizePositions,
 } from '../positionView';
-import { cancelTargetFromSettlement } from '../vouchers';
 
 const position = (over: Partial<ShareholderPosition> = {}): ShareholderPosition => ({
   unpaid_profit: 100, advance_outstanding: 40, advance_pending: 5, settlement_cash_pending: 0, balance: 55,
@@ -17,10 +16,10 @@ const position = (over: Partial<ShareholderPosition> = {}): ShareholderPosition 
 const plain = (n: number) => String(n);
 
 describe('positionView — dòng phụ và tổng', () => {
-  it('"chờ duyệt" / "đang chờ chi" chỉ hiện khi khác 0', () => {
-    expect(advancePendingText(position(), plain)).toBe('chờ duyệt 5');
+  it('"chưa chi" chỉ hiện khi khác 0', () => {
+    expect(advancePendingText(position(), plain)).toBe('chưa chi 5');
     expect(advancePendingText(position({ advance_pending: 0 }), plain)).toBeNull();
-    expect(settlementCashPendingText(position({ settlement_cash_pending: 60 }), plain)).toBe('đang chờ chi 60');
+    expect(settlementCashPendingText(position({ settlement_cash_pending: 60 }), plain)).toBe('phiếu chưa chi 60');
     expect(settlementCashPendingText(position(), plain)).toBeNull();
   });
   it('tổng: lợi nhuận chưa chi giữ dấu (âm trừ vào tổng), đếm đúng người còn chưa chi / đang có tạm ứng, báo có người âm', () => {
@@ -61,7 +60,7 @@ describe('positionView — dòng phụ và tổng', () => {
 });
 
 describe('positionView — ứng vượt lợi nhuận chưa chi (chỉ để cảnh báo)', () => {
-  it('tổng tạm ứng (đang có + chờ duyệt sau phiếu) vượt lợi nhuận chưa chi bao nhiêu', () => {
+  it('tổng tạm ứng (đang có + chưa chi sau phiếu) vượt lợi nhuận chưa chi bao nhiêu', () => {
     expect(advanceOverUnpaid(position(), 60)).toBe(0); // 40 + 60 = 100, vừa đủ
     expect(advanceOverUnpaid(position(), 80)).toBe(20);
     expect(advanceOverUnpaid(position(), 10)).toBe(0);
@@ -76,23 +75,13 @@ describe('positionView — lần chốt', () => {
   const withCash = (status: string, posting: string | null) => ({ cash_voucher_id: 'v1', cash_voucher_code: 'PC-1', cash_voucher_status: status, cash_voucher_posting_status: posting, cash_amount: 60 });
   it('trạng thái phần tiền nói bằng tiếng Việt, không lộ mã', () => {
     expect(settlementCashLabel(noCash)).toBe('Không ra tiền');
-    expect(settlementCashLabel(withCash('UNAPPROVED', 'UNPOSTED'))).toBe('Phiếu chi chờ duyệt');
-    expect(settlementCashLabel(withCash('APPROVED', 'UNPOSTED'))).toBe('Đã duyệt, chưa chi tiền');
-    expect(settlementCashLabel(withCash('APPROVED', 'POSTED'))).toBe('Đã chi tiền');
-    expect(settlementCashLabel(withCash('TRANG_THAI_LA', null))).toBe('Phiếu chi đang xử lý');
+    expect(settlementCashLabel(withCash('UNAPPROVED', 'UNPOSTED'))).toBe('Chưa chi');
+    expect(settlementCashLabel(withCash('APPROVED', 'UNPOSTED'))).toBe('Chưa chi');
+    expect(settlementCashLabel(withCash('APPROVED', 'POSTED'))).toBe('Đã chi');
   });
-  it('chỉ lần chốt KHÔNG có phiếu tiền mới "Huỷ chốt"; có phiếu thì dựng mục tiêu huỷ PHIẾU', () => {
+  it('chỉ lần chốt KHÔNG có phiếu tiền mới "Huỷ chốt"; có phiếu thì huỷ ngay trên phiếu', () => {
     expect(settlementVoidable(noCash)).toBe(true);
     expect(settlementVoidable(withCash('UNAPPROVED', 'UNPOSTED'))).toBe(false);
-    const context = { organizationId: 'org-a', subjectName: 'Cổ đông 1' };
-    expect(cancelTargetFromSettlement(noCash, context)).toBeNull();
-    expect(cancelTargetFromSettlement(withCash('APPROVED', 'POSTED'), context)).toEqual({
-      voucherId: 'v1', organizationId: 'org-a', kind: 'SHAREHOLDER', code: 'PC-1', amount: 60,
-      approvalStatus: 'APPROVED', postingStatus: 'POSTED', subjectName: 'Cổ đông 1', accountName: null,
-    });
-    // Phiếu đã đảo / trạng thái lạ: không đoán — không có nút huỷ.
-    expect(cancelTargetFromSettlement(withCash('APPROVED', 'REVERSED'), context)).toBeNull();
-    expect(cancelTargetFromSettlement(withCash('CANCELLED', null), context)).toBeNull();
   });
   it('nhắc đặt mốc trước: chỉ khi CHƯA có mốc VÀ chưa có lần chốt nào', () => {
     expect(shouldRemindMarkerFirst({ marker_month: null, settlements: [] })).toBe(true);

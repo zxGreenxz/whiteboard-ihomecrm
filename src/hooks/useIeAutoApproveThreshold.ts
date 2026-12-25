@@ -6,8 +6,8 @@ import { rpcNullable } from "@/lib/rpcNullable";
 import { supabase } from '@/integrations/supabase/client';
 
 /**
- * Ngưỡng tự duyệt phiếu chi: phiếu từ mức này trở lên sinh ở trạng thái CHỜ
- * DUYỆT thay vì tự duyệt. `null` = bỏ ngưỡng, mọi phiếu chi thường tự duyệt.
+ * Mức cảnh báo khoản chi: từ mức này trở lên vẫn vào sổ quỹ đủ số tiền, kèm cảnh báo trên phiếu và báo cho chủ.
+ * `null` = không cảnh báo theo số tiền. Tên hàm máy chủ giữ như cũ («ngưỡng tự duyệt», trước 25/12/2026).
  *
  * Đọc và ghi để cạnh nhau vì chúng dùng CHUNG một query key: tách ra hai nơi thì
  * người sửa đường ghi rất dễ quên vô hiệu hoá cache của đường đọc, và giao diện
@@ -37,7 +37,7 @@ export function useSetIeAutoApproveThreshold() {
   return async (nguong: number | null): Promise<void> => {
     // Nạp động: tệp này chưa từng nạp tĩnh module đó (cửa bundle-inventory).
     const { repeatableWrite } = await import('@/lib/recordWriteOutcome');
-    await repeatableWrite("lưu ngưỡng tự duyệt phiếu chi", async () => {
+    await repeatableWrite("lưu mức cảnh báo khoản chi", async () => {
       const { data, error } = await supabase.rpc('set_ie_auto_approve_threshold_v1', {
         p_threshold: rpcNullable(nguong),
       });

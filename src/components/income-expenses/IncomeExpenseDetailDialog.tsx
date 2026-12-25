@@ -1,10 +1,8 @@
-import { QuickExpenseButton, QuickExpenseFeedback } from './QuickExpenseActions';
-import type { QuickExpenseActions } from '@/hooks/income-expenses/useQuickExpense';
 import {QueryRegion} from '@/components/errors/QueryRegion';
 import { RefreshBar } from '@/components/loading/LoadingState';
 import { useIncomeExpenseDetail } from "@/hooks/income-expenses/detailRead";
 import { hasCompleteVoucherDetail } from "@/lib/incomeExpenseDetailRead";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useMemo } from "react";
 import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import {
@@ -15,15 +13,12 @@ import {
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import {
-  Ban,
   Printer,
   FileText,
   Pencil,
   FilePlus2,
-  CheckCircle2,
   ExternalLink,
   Banknote,
-  Undo2,
   RotateCcw,
   History,
   CopyPlus,
@@ -40,21 +35,21 @@ import { batBuoc } from "@/lib/queryGuard";
 import type { IncomeExpenseWithRelations } from "@/hooks/useIncomeExpenses";
 import { kqkdStatusLabel } from "@/lib/kqkd";
 import { useIncomeExpenseHistory } from "@/hooks/useIncomeExpenses";
-import { useIsAdmin, useIsSuperAdmin } from "@/hooks/useIsAdmin";
-import { useMyPermissions } from "@/hooks/useMyPermissions";
+import type { VoucherActions } from "@/hooks/income-expenses/useVoucherActions";
+import { useVoucherViewer } from "@/hooks/income-expenses/useVoucherViewer";
+import { useThuChiNut } from "@/hooks/thu-chi/useThuChiNut";
 import { useReservationSettlementForVoucher } from "@/hooks/useReservationSettlement";
 import { canUse } from "@/lib/permissionPages";
 import { AUDIT_TONE_CLASSES, auditActionLabel } from "@/lib/incomeExpenseRevision";
+import { trangThaiPhieu } from "@/lib/thuChi/hopDong";
+import { nguoiNhanPhieu, nguoiTaoPhieu } from "@/lib/thuChi/tenNguoi";
 import { voucherActionAvailability } from "@/lib/voucherActionRules";
-import { useFinanceV2Routes, isCanonicalRead } from "@/lib/financeV2Route";
-import type { FlexCancelEligibility } from "@/hooks/income-expenses/flexMutations";
-import type { IncomeCancelEligibility } from "@/hooks/income-expenses/incomeVoucherCancel";
-import { useIsCompanyOwner } from "@/hooks/useIsCompanyOwner";
+import { VoucherMoneyButtons, VoucherMoneyNotes } from "@/components/income-expenses/VoucherMoneyButtons";
+import { VoucherStatusBadge } from "@/components/income-expenses/VoucherStatusBadge";
 import { RevisionHistory, VoucherRevisionBadges } from "@/components/income-expenses/RevisionSummary";
 import { CollectionMethodAction } from "@/components/income-expenses/CollectionMethodAction";
 import { CommissionManagerAction } from "./CommissionManagerAction";
 import { getVoucherDisplayAttachments } from '@/lib/incomeExpenseSupplement';
-import { useAuth } from "@/hooks/useAuth";
 import { StorageImage } from "@/components/ui/storage-image";
 import { AttachmentLightbox } from "@/components/ui/attachment-lightbox";
 import { ReservationSettlementDetails } from "@/components/deposits/ReservationSettlementDetails";
@@ -75,35 +70,8 @@ interface Props {
   organizationIdHint?: string | null;
   /** Dòng danh sách vừa bấm: hiện ngay làm bản xem trước, nút khoá tới khi bản đọc mới về. */
   previewVoucher?: IncomeExpenseWithRelations | null;
-  /** Kèm phiếu: phiếu chi theo sổ tổng mở hộp huỷ có lý do riêng. */
-  onCancel?: (id: string, type?: string | null, voucher?: IncomeExpenseWithRelations) => void;
-  onEdit?: (voucher: IncomeExpenseWithRelations) => void;
-  /** Append-only narrative/evidence, independent of the financial edit form. */
-  onQuickEdit?: (voucher: IncomeExpenseWithRelations) => void;
-  onApprove?: (voucher: IncomeExpenseWithRelations) => void;
-  quickExpense?: QuickExpenseActions;
-  /** Huỷ duyệt: đưa phiếu đã ghi nhận về Nháp (chỉ super admin). */
-  onUnapprove?: (id: string) => void;
-  /** Khôi phục phiếu đã huỷ (chỉ super admin). */
-  onRestore?: (id: string) => void;
-  /** Tạo bản sao từ phiếu đã HUỶ: mở form tạo mới prefill toàn bộ (kể cả ảnh). */
-  onCopy?: (voucher: IncomeExpenseWithRelations) => void;
-  // Các nút dưới đây trước 28/10/2026 chỉ có ở dòng danh sách Thu chi máy tính (tấm chi tiết
-  // điện thoại đã có Chi / Hoàn tác). Màn nào truyền thì hộp hiện nút — luật hiện chung ở
-  // src/lib/voucherActionRules.ts.
-  /** Thu / Chi phiếu đã duyệt (kể cả thu / chi lại sau hoàn tác). */
-  onPostApproved?: (voucher: IncomeExpenseWithRelations) => void;
-  /** Hoàn tác / Mở lại phiếu đã ghi sổ. */
-  onReversePosting?: (voucher: IncomeExpenseWithRelations) => void;
-  /** Đánh dấu đã kiểm tra. */
-  onVerify?: (voucher: IncomeExpenseWithRelations) => void;
-  /** Lịch sử phiếu (mốc lập / duyệt / huỷ + thay đổi). */
-  onHistory?: (voucher: IncomeExpenseWithRelations) => void;
-  /** Dừng lặp lại phiếu gốc đang lặp (ghi ngay, như ở danh sách). */
-  onStopRecurring?: (id: string) => void;
-  /** Câu trả lời trước của máy chủ cho nút Huỷ (can_flex_cancel_v1 / can_cancel_income_voucher_v1). */
-  cancelEligibility?: Record<string, FlexCancelEligibility>;
-  incomeCancelEligibility?: Record<string, IncomeCancelEligibility>;
+  /** Bộ thao tác của màn đang đặt hộp. Không đưa thì hộp chỉ để xem. */
+  actions?: VoucherActions;
 }
 
 // "2026-05" → "05/2026" (nhãn kỳ hoá đơn)
@@ -157,21 +125,7 @@ function IncomeExpenseDetailDialogContent({
   open,
   onOpenChange,
   voucher,
-  onCancel,
-  onEdit,
-  onQuickEdit,
-  onApprove,
-  quickExpense,
-  onUnapprove,
-  onRestore,
-  onCopy,
-  onPostApproved,
-  onReversePosting,
-  onVerify,
-  onHistory,
-  onStopRecurring,
-  cancelEligibility,
-  incomeCancelEligibility,
+  actions,
   locked = false,
 }: Props & { locked?: boolean }) {
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
@@ -186,13 +140,8 @@ function IncomeExpenseDetailDialogContent({
     setSettlementOpen(false);
   }, [locked]);
   const isMobile = useIsMobile();
-  const { data: isAdmin = false } = useIsAdmin();
-  const { data: perms } = useMyPermissions();
-  const { data: isSuperAdmin = false } = useIsSuperAdmin();
-  const { data: isCompanyOwner = false } = useIsCompanyOwner();
-  const { data: authUser } = useAuth();
-  const currentUserId = authUser?.id ?? null;
-  const v2Routes = useFinanceV2Routes();
+  const viewer = useVoucherViewer();
+  const hoiNut = useThuChiNut(useMemo(() => (voucher ? [voucher.id] : []), [voucher]));
 
   // Nhật ký thao tác (huỷ / khôi phục) — chỉ tải khi mở dialog.
   const historyQuery = useIncomeExpenseHistory(
@@ -236,33 +185,22 @@ function IncomeExpenseDetailDialogContent({
   const isSettlementLeg = voucher?.system_source?.startsWith("reservation.") ?? false;
   const needsSettlementLookup = isSettlementLeg || !!(voucher?.type === "INCOME" && !voucher.contract_id && voucher.items.some((item) => item.is_deposit));
   const settlement = useReservationSettlementForVoucher(voucher?.id ?? null, open && needsSettlementLookup);
-  const monetaryActionsAllowed = !isSettlementLeg && (!needsSettlementLookup || (settlement.isSuccess && !settlement.data));
+  /** Phiếu không thuộc hồ sơ xử lý cọc nào. */
+  const chuaXuLyCoc = !isSettlementLeg && (!needsSettlementLookup || (settlement.isSuccess && !settlement.data));
 
   if (!voucher) return null;
 
   const isCancelled = voucher.approval_status === "CANCELLED";
-  const isUnapproved = voucher.approval_status === "UNAPPROVED";
   const isExpense = voucher.type === "EXPENSE";
-  // Nút nào hiện: MỘT bảng luật dùng chung với dòng danh sách và tấm điện thoại
-  // (src/lib/voucherActionRules.ts — đối chiếu hàm SQL thật). Sửa: chỉ phiếu Chờ duyệt sửa
-  // được (có lưu vết) hoặc chế độ đổi cờ KQKD phiếu bỏ cọc.
-  const can = voucherActionAvailability(
-    voucher,
-    { perms, isAdmin, isSuperAdmin, isCompanyOwner, currentUserId },
-    {
-      canonicalRead: isCanonicalRead(v2Routes.getOrg(voucher.organization_id ?? null)),
-      monetaryActionsAllowed,
-      canReverseSettlementRefund: voucher.system_source === "reservation.refund" && settlement.isSuccess && !!settlement.data,
-      flexEligibility: cancelEligibility?.[voucher.id],
-      incomeEligibility: incomeCancelEligibility?.[voucher.id],
-    },
-  );
-  const showFullEdit = !!onEdit && can.edit.show;
-  const showQuickEdit = !!onQuickEdit && can.annotate;
+  // Chi, Hoàn tác, Huỷ: máy chủ trả lời từng phiếu. Các nút còn lại: src/lib/voucherActionRules.ts.
+  const nut = hoiNut.data?.[voucher.id] ?? actions?.nut?.[voucher.id];
+  const can = voucherActionAvailability(voucher, viewer);
+  /** Mở một hộp thao tác rồi đóng hộp chi tiết. */
+  const mo = (open: () => void) => () => { open(); onOpenChange(false); };
   const isVerified = !!voucher.verified_at;
-  const canSettleReservation = monetaryActionsAllowed && voucher.type === "INCOME" && !voucher.contract_id &&
+  const canSettleReservation = chuaXuLyCoc && voucher.type === "INCOME" && !voucher.contract_id &&
     voucher.approval_status === "APPROVED" && voucher.items.some((item) => item.is_deposit) &&
-    canUse(perms, "deposits", "refund") && canUse(perms, "income_expenses", "approve");
+    canUse(viewer.perms, "deposits", "refund") && canUse(viewer.perms, "income_expenses", "approve");
 
   return (
     <>
@@ -305,201 +243,61 @@ function IncomeExpenseDetailDialogContent({
               MỌI nút thao tác khoá tới khi bản đọc mới về. Ngoài fieldset chỉ còn phần CHỈ
               ĐỂ XEM: nút đóng, Thử lại của vùng đọc phụ, ô ảnh đính kèm, lịch sử. `grid
               gap-4` giữ khoảng cách như khi các khối là con trực tiếp của DialogContent. */}
-          <fieldset className="m-0 grid min-w-0 gap-4 border-0 p-0" disabled={locked || quickExpense?.busy || quickExpense?.collecting}>
+          <fieldset className="m-0 grid min-w-0 gap-4 border-0 p-0" disabled={locked}>
           {/* Section header với action buttons bên phải */}
           <div className="flex items-center justify-between mt-1">
             <SectionTitle>Thông tin chung</SectionTitle>
-            <div className="flex items-center gap-1.5">
-              {showFullEdit && (
-                <Button
-                  size="icon"
-                  variant="default"
-                  className="h-8 w-8 bg-amber-500 hover:bg-amber-600"
-                  title={can.edit.title}
-                  onClick={() => {
-                    onEdit!(voucher);
-                    onOpenChange(false);
-                  }}
-                >
-                  <Pencil className="h-4 w-4 text-white" />
-                </Button>
-              )}
-              {showQuickEdit && (
-                <Button
-                  size="icon"
-                  variant="default"
-                  className="h-8 w-8 bg-sky-600 hover:bg-sky-700"
-                  title="Bổ sung chứng từ / ghi chú"
-                  aria-label="Bổ sung chứng từ / ghi chú"
-                  onClick={() => {
-                    onQuickEdit!(voucher);
-                    onOpenChange(false);
-                  }}
-                >
-                  <FilePlus2 className="h-4 w-4 text-white" />
-                </Button>
-              )}
-              {can.approve && onApprove && (
-                <Button
-                  size="icon"
-                  variant="default"
-                  className="h-8 w-8 bg-green-600 hover:bg-green-700"
-                  // Phiếu chi theo sổ tổng cũng duyệt ở đây: hộp xác nhận hiện số dư sổ tổng và nói rõ khi không duyệt được.
-                  title={can.approveBlockedReason ? `Duyệt phiếu — ${can.approveBlockedReason}` : "Duyệt phiếu"}
-                  aria-label="Duyệt phiếu"
-                  onClick={() => {
-                    onApprove(voucher);
-                    onOpenChange(false);
-                  }}
-                >
-                  <CheckCircle2 className="h-4 w-4 text-white" />
-                </Button>
-              )}
-              {monetaryActionsAllowed && !locked && <QuickExpenseButton voucher={voucher} quick={quickExpense} />}
-              {/* V2 §12.3: Thu/Chi phiếu ĐÃ DUYỆT - CHƯA GHI SỔ (giữ sổ, không cần quyền duyệt);
-                  phiếu ĐÃ HOÀN TÁC cũng Thu/Chi LẠI được. */}
-              {can.postApproved && onPostApproved && (
-                <Button
-                  size="icon"
-                  variant="default"
-                  className="h-8 w-8 bg-blue-600 hover:bg-blue-700"
-                  title={
-                    voucher.posting_status === "REVERSED"
-                      ? (voucher.type === "INCOME"
-                          ? "Thu LẠI vào sổ (bút toán mới sau hoàn tác)"
-                          : "Chi LẠI từ sổ (bút toán mới sau hoàn tác)")
-                      : voucher.type === "INCOME"
-                        ? "Thu tiền vào sổ (phiếu đã duyệt)"
-                        : "Chi tiền từ sổ (phiếu đã duyệt)"
-                  }
-                  onClick={() => {
-                    onPostApproved(voucher);
-                    onOpenChange(false);
-                  }}
-                >
-                  <Banknote className="h-4 w-4 text-white" />
-                </Button>
-              )}
-              {/* Mô hình 2 nút: HOÀN TÁC phiếu ĐÃ GHI SỔ (tiền về sổ, phiếu chờ Chi lại hoặc Huỷ). */}
-              {can.reverse && onReversePosting && (
-                <Button
-                  size="icon"
-                  variant="default"
-                  className="h-8 w-8 bg-violet-600 hover:bg-violet-700"
-                  title={voucher.type === "INCOME"
-                    ? "Mở lại (tiền rời sổ, rồi thu lại hoặc huỷ)"
-                    : "Mở lại (tiền về sổ, rồi chi lại hoặc huỷ)"}
-                  onClick={() => {
-                    onReversePosting(voucher);
-                    onOpenChange(false);
-                  }}
-                >
-                  <RotateCcw className="h-4 w-4 text-white" />
-                </Button>
-              )}
-              {can.unapprove && onUnapprove && (
-                <Button
-                  size="icon"
-                  variant="default"
-                  className="h-8 w-8 bg-amber-500 hover:bg-amber-600"
-                  title="Huỷ duyệt (chuyển về Chờ duyệt) — Super Admin"
-                  onClick={() => {
-                    onUnapprove(voucher.id);
-                    onOpenChange(false);
-                  }}
-                >
-                  <Undo2 className="h-4 w-4 text-white" />
-                </Button>
-              )}
-              {/* Máy chủ chặn vì khoá sổ / chốt lãi… thì VẪN cho bấm: hộp xác nhận nói rõ "Không huỷ
-                  được: …" và khoá nút xác nhận (nút mờ không hiện được lý do — review 28/10/2026). */}
-              {can.cancel.show && onCancel && (
-                <Button
-                  size="icon"
-                  variant="default"
-                  className="h-8 w-8 bg-orange-500 hover:bg-orange-600"
-                  title={can.cancel.reason ? `Huỷ phiếu — ${can.cancel.reason}`
-                    : can.cancel.via === "PROFIT_LEDGER" ? "Huỷ phiếu chi theo sổ tổng (ghi lý do)" : "Huỷ phiếu"}
-                  onClick={() => {
-                    onCancel(voucher.id, voucher.type, voucher);
-                    onOpenChange(false);
-                  }}
-                >
-                  <Ban className="h-4 w-4 text-white" />
-                </Button>
-              )}
-              {can.restore && onRestore && (
-                <Button
-                  size="icon"
-                  variant="default"
-                  className="h-8 w-8 bg-green-600 hover:bg-green-700"
-                  title="Khôi phục phiếu (Super Admin)"
-                  onClick={() => {
-                    onRestore(voucher.id);
-                    onOpenChange(false);
-                  }}
-                >
-                  <RotateCcw className="h-4 w-4 text-white" />
-                </Button>
-              )}
-              {/* Tạo bản sao: phiếu đã huỷ → form tạo mới prefill toàn bộ */}
-              {can.copy && onCopy && (
-                <Button
-                  size="icon"
-                  variant="default"
-                  className="h-8 w-8 bg-blue-600 hover:bg-blue-700"
-                  title="Tạo bản sao (phiếu mới với thông tin phiếu này)"
-                  onClick={() => {
-                    onCopy(voucher);
-                    onOpenChange(false);
-                  }}
-                >
-                  <CopyPlus className="h-4 w-4 text-white" />
-                </Button>
-              )}
-              {can.verify && onVerify && (
-                <Button
-                  size="icon"
-                  variant="default"
-                  className={isVerified ? "h-8 w-8 bg-emerald-600 hover:bg-emerald-700" : "h-8 w-8 bg-zinc-400 hover:bg-emerald-600"}
-                  title={isVerified
-                    ? `Đã kiểm bởi ${voucher.verified_by_name ?? ""}${voucher.verified_note ? " — " + voucher.verified_note : ""}`
-                    : "Đánh dấu đã kiểm tra"}
-                  onClick={() => {
-                    onVerify(voucher);
-                    onOpenChange(false);
-                  }}
-                >
-                  <BadgeCheck className="h-4 w-4 text-white" />
-                </Button>
-              )}
-              {onHistory && (
-                <Button
-                  size="icon"
-                  variant="default"
-                  className="h-8 w-8 bg-slate-500 hover:bg-slate-600"
-                  title="Xem lịch sử phiếu (mốc lập/duyệt/huỷ + thay đổi)"
-                  onClick={() => {
-                    onHistory(voucher);
-                    onOpenChange(false);
-                  }}
-                >
-                  <History className="h-4 w-4 text-white" />
-                </Button>
-              )}
-              {can.stopRecurring && onStopRecurring && (
-                <Button
-                  size="icon"
-                  variant="default"
-                  className="h-8 w-8 bg-zinc-500 hover:bg-zinc-600"
-                  title="Dừng lặp lại (giữ phiếu + các phiếu đã sinh)"
-                  onClick={() => {
-                    onStopRecurring(voucher.id);
-                    onOpenChange(false);
-                  }}
-                >
-                  <CalendarX className="h-4 w-4 text-white" />
-                </Button>
+            <div className="flex flex-wrap items-center justify-end gap-1.5">
+              {actions && (
+                <>
+                  <VoucherMoneyButtons look="dialog" voucher={voucher} nut={nut} actions={actions} onPressed={() => onOpenChange(false)} />
+                  {can.edit.show && chuaXuLyCoc && (
+                    <Button size="icon" className="h-8 w-8 bg-amber-500 hover:bg-amber-600" title={can.edit.title} onClick={mo(() => actions.edit(voucher))}>
+                      <Pencil className="h-4 w-4 text-white" />
+                    </Button>
+                  )}
+                  {can.annotate && (
+                    <Button
+                      size="icon"
+                      className="h-8 w-8 bg-sky-600 hover:bg-sky-700"
+                      title="Bổ sung chứng từ / ghi chú"
+                      aria-label="Bổ sung chứng từ / ghi chú"
+                      onClick={mo(() => actions.quickEdit(voucher))}
+                    >
+                      <FilePlus2 className="h-4 w-4 text-white" />
+                    </Button>
+                  )}
+                  {can.restore && (
+                    <Button size="icon" className="h-8 w-8 bg-green-600 hover:bg-green-700" title="Khôi phục phiếu (Super Admin)" onClick={mo(() => actions.restore(voucher))}>
+                      <RotateCcw className="h-4 w-4 text-white" />
+                    </Button>
+                  )}
+                  {can.copy && (
+                    <Button size="icon" className="h-8 w-8 bg-blue-600 hover:bg-blue-700" title="Tạo bản sao (phiếu mới với thông tin phiếu này)" onClick={mo(() => actions.copy(voucher))}>
+                      <CopyPlus className="h-4 w-4 text-white" />
+                    </Button>
+                  )}
+                  {can.verify && (
+                    <Button
+                      size="icon"
+                      className={isVerified ? "h-8 w-8 bg-emerald-600 hover:bg-emerald-700" : "h-8 w-8 bg-zinc-400 hover:bg-emerald-600"}
+                      title={isVerified
+                        ? `Đã kiểm bởi ${voucher.verified_by_name ?? ""}${voucher.verified_note ? " — " + voucher.verified_note : ""}`
+                        : "Đánh dấu đã kiểm tra"}
+                      onClick={mo(() => actions.verify(voucher))}
+                    >
+                      <BadgeCheck className="h-4 w-4 text-white" />
+                    </Button>
+                  )}
+                  <Button size="icon" className="h-8 w-8 bg-slate-500 hover:bg-slate-600" title="Xem lịch sử phiếu" onClick={mo(() => actions.history(voucher))}>
+                    <History className="h-4 w-4 text-white" />
+                  </Button>
+                  {can.stopRecurring && (
+                    <Button size="icon" className="h-8 w-8 bg-zinc-500 hover:bg-zinc-600" title="Dừng lặp lại (giữ phiếu + các phiếu đã sinh)" onClick={mo(() => actions.stopRecurring(voucher.id))}>
+                      <CalendarX className="h-4 w-4 text-white" />
+                    </Button>
+                  )}
+                </>
               )}
               <Button
                 size="icon"
@@ -519,7 +317,7 @@ function IncomeExpenseDetailDialogContent({
             </div>
           </div>
 
-          {quickExpense && <QuickExpenseFeedback quick={quickExpense} />}
+          <VoucherMoneyNotes voucher={voucher} nut={nut} coNut={!!actions} docHong={hoiNut.isError} onRetry={() => void hoiNut.refetch()} />
           {/* Bảng key-value */}
           <div className="rounded-md border border-zinc-200 overflow-hidden">
             <Row
@@ -527,16 +325,7 @@ function IncomeExpenseDetailDialogContent({
               value={
                 <div className="flex items-center gap-2">
                   <span className="font-medium">{voucher.code}</span>
-                  {isCancelled && (
-                    <span className="px-2 py-0.5 text-xs rounded bg-red-100 text-red-700">
-                      Đã huỷ
-                    </span>
-                  )}
-                  {isUnapproved && (
-                    <span className="px-2 py-0.5 text-xs rounded bg-amber-100 text-amber-700">
-                      Chờ duyệt
-                    </span>
-                  )}
+                  <VoucherStatusBadge state={trangThaiPhieu(voucher, nut)} phieu={voucher} />
                   <VoucherRevisionBadges voucherId={voucher.id} />
                 </div>
               }
@@ -597,9 +386,9 @@ function IncomeExpenseDetailDialogContent({
             />
             <Row
               label={isExpense ? "Người nhận" : "Người nộp"}
-              value={voucher.payer_name}
+              value={nguoiNhanPhieu(voucher)}
             />
-            {/* Phiếu hoa hồng chờ duyệt: gán quản lý nhận → sổ ảo, trả qua lương (20260927155251). */}
+            {/* Phiếu hoa hồng chưa chi: chọn quản lý nhận để trả qua lương. */}
             <CommissionManagerAction
               voucher={voucher}
               row={(label, value) => <Row label={label} value={value} />}
@@ -627,7 +416,7 @@ function IncomeExpenseDetailDialogContent({
                   : "—"
               }
             />
-            <Row label="Người tạo" value={voucher.creator_name} />
+            <Row label="Người tạo" value={nguoiTaoPhieu(voucher)} />
             {voucher.repeat_cycle && voucher.repeat_cycle !== "NONE" && (
               <Row
                 label="Lặp lại"
@@ -762,7 +551,7 @@ function IncomeExpenseDetailDialogContent({
             </>
           )}
 
-          {/* Đợt 1 sửa phiếu: từng lần sửa khi Chờ duyệt / đổi hình thức thu */}
+          {/* Từng lần sửa phiếu khi chưa chi, và lần đổi hình thức thu */}
           <div className="mt-4">
             <RevisionHistory voucherId={voucher.id} />
           </div>
@@ -814,7 +603,7 @@ function IncomeExpenseDetailDialogContent({
             </>
           )}
           {canSettleReservation && (
-            <fieldset className="m-0 min-w-0 border-0 p-0" disabled={locked || quickExpense?.busy || quickExpense?.collecting}>
+            <fieldset className="m-0 min-w-0 border-0 p-0" disabled={locked}>
               <Button variant="outline" className="mt-4 w-full" onClick={() => setSettlementOpen(true)}>Xử lý bỏ cọc</Button>
             </fieldset>
           )}

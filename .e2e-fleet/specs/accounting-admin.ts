@@ -199,6 +199,20 @@ const FLEET_SALARY_FIXTURE_NOTE = 'FLEET_FIXTURE salary-mobile-period';
  * viên" — cấu hình tạo qua app luôn mang org.
  */
 export async function ensureDemoSalaryConfig(): Promise<'existing' | 'created'> {
+  // Cấu hình mẫu của một lượt chết giữa chừng (lần đồng bộ TEST chép cả từ production sang) thì dọn trước: màn lương lấy
+  // chủ bảng lương ở dòng cấu hình đầu tiên, còn dòng của tài khoản khác là lượt này bị từ chối khi ghi khoản thưởng.
+  if (process.env.TEST_ENV_ONLY === '1') {
+    await runSql(`
+WITH sot AS (
+  DELETE FROM public.manager_salary_config
+  WHERE note = ${sqlLiteral(FLEET_SALARY_FIXTURE_NOTE)}
+    AND organization_id = ${sqlLiteral(DEMO_ORG_ID)}::uuid
+    AND created_at < now() - interval '1 hour'
+  RETURNING id
+)
+SELECT count(*)::int AS deleted FROM sot;
+`);
+  }
   const rows = await runSql<{ existing: number; created: number }>(`
 WITH staff AS (
   SELECT id FROM auth.users WHERE email = ${sqlLiteral(DEMO_STAFF_EMAIL)}

@@ -18,7 +18,7 @@ Màn **Quản lý Cọc** là trung tâm theo dõi tiền cọc toàn hệ thố
 
 ::: info Điều kiện tiên quyết
 - Quyền **Đặt cọc => Xem** (module `deposits`, action `view`) để mở màn.
-- **Tạo đặt cọc** cần `deposits.create`; **Tạo hợp đồng / Tạo HĐ** từ giữ chỗ cần `deposits.convert`; **Duyệt** phiếu cọc chờ duyệt và **Điều chỉnh hạn** cần `deposits.edit`; **Hủy giữ chỗ** cần `deposits.delete`.
+- **Tạo đặt cọc** cần `deposits.create`; **Tạo hợp đồng / Tạo HĐ** từ giữ chỗ cần `deposits.convert`; **Thu tiền** phiếu cọc đang chờ thu và **Điều chỉnh hạn** cần `deposits.edit` (thu tiền còn phải đang giữ sổ quỹ nhận cọc); **Hủy giữ chỗ** cần `deposits.delete`.
 - **Xử lý bỏ cọc** và **Hoàn tiền** cần đồng thời **Hoàn / bỏ cọc** (`deposits.refund`) và **Duyệt thu chi** (`income_expenses.approve`).
 - Đã có **toà nhà**, **phòng**, **khách hàng** và ít nhất một **sổ quỹ** để ghi tiền cọc (xem [Sổ quỹ & loại thu chi](/01-bat-dau/so-quy-loai-thu-chi/)).
 - Là nhân viên, bạn chỉ thấy và thao tác cọc của các toà được gán phạm vi cho mình.
@@ -44,12 +44,14 @@ Màn **Quản lý Cọc** là trung tâm theo dõi tiền cọc toàn hệ thố
 | **QUÁ HẠN LÀM HỢP ĐỒNG** | Quá **hạn phải làm hợp đồng** mà chưa ký. |
 | **QUÁ HẠN HẸN BỔ SUNG CỌC** | Hợp đồng đã ký còn nợ cọc, quá ngày hẹn bổ sung. |
 | **SẮP HẾT HẠN BỔ SUNG CỌC** / **SẮP ĐẾN HẠN** | Sắp tới các mốc trên. |
-| **GIỮ CHỖ SẴN SÀNG KÝ HĐ** | Giữ chỗ đã duyệt, có thể ký hợp đồng. |
-| **CHỜ DUYỆT** | Phiếu cọc chưa duyệt. |
+| **GIỮ CHỖ SẴN SÀNG KÝ HĐ** | Đã thu cọc, có thể ký hợp đồng. |
+| **CHỜ THU** | Phiếu cọc đã lập, tiền chưa vào sổ quỹ. |
 
-Mỗi dòng có nút phù hợp: **Mở hợp đồng**, **Duyệt**, **Đặt kỳ hạn / Sửa kỳ hạn**, **Tạo hợp đồng**. Cột bên phải tóm tắt **Phiếu giữ chỗ** (Chờ duyệt / Đang giữ chỗ / Đã huỷ), **Đủ / thiếu theo toà** và **Đối soát hoàn cọc**. Khi không còn việc, màn báo **Hết việc cần xử lý hôm nay**.
+Mỗi dòng có nút phù hợp: **Mở hợp đồng**, **Thu tiền**, **Đặt kỳ hạn / Sửa kỳ hạn**, **Tạo hợp đồng**. Cột bên phải tóm tắt **Phiếu giữ chỗ** (Chờ thu / Đang giữ chỗ / Đã huỷ), **Đủ / thiếu theo toà** và **Đối soát hoàn cọc**. Khi không còn việc, màn báo **Hết việc cần xử lý hôm nay**.
 
 ![Chế độ Cần xử lý: khối Giữ chỗ / Cọc trước hợp đồng, nhóm GIỮ CHỖ SẴN SÀNG KÝ HĐ với nút Đặt kỳ hạn / Tạo hợp đồng và cột tóm tắt bên phải](./images/buoc-02-can-xu-ly.webp)
+
+Ảnh chụp trước ngày 25/12/2026: nhãn **Chờ duyệt** trong ảnh nay là **Chờ thu**.
 
 **Bước 3**: Giữ chỗ hoặc nhận cọc mới — ấn **Tạo đặt cọc**. Hộp thoại **Giữ chỗ / Tạo phiếu cọc** mở ra:
 
@@ -60,14 +62,14 @@ Mỗi dòng có nút phù hợp: **Mở hợp đồng**, **Duyệt**, **Đặt k
 - Khối **Cọc cần đủ & hạn bổ sung** (để trống nếu khách đã cọc đủ ngay): **Cọc cần đủ** (mặc định = giá phòng) và **Hạn bổ sung cho đủ**.
 - **Sổ quỹ ghi cọc \***: bạn tự chọn sổ nhận tiền — hệ thống không tự đoán.
 - **CTV (cộng tác viên)**, **Ghi chú**, **Ảnh chứng từ** (ảnh chuyển khoản, uỷ nhiệm chi…).
-- Khối **Thưởng nóng Sale** (tuỳ chọn): số tiền thưởng, người nhận, STK, ngân hàng, sổ quỹ chi thưởng, ảnh chứng từ — tạo một phiếu thưởng **chờ duyệt** gắn với phiếu cọc.
+- Khối **Thưởng nóng Sale** (tuỳ chọn): số tiền thưởng, người nhận, STK, ngân hàng, ảnh chứng từ — tạo một phiếu thưởng **Chưa chi** gắn với phiếu cọc. Người giữ sổ chọn sổ lúc bấm **Chi**.
 
 Ấn **Tạo cọc & giữ chỗ**. Muốn giữ phòng mà chưa thu tiền, dùng **Lock tạm** ở danh sách phòng trống (xem [Trang phòng trống công khai](/03-quan-ly-van-hanh/trang-phong-trong/)); các giữ chỗ 0 đồng tạo từ trước vẫn còn hiệu lực và vẫn hiện trong màn này.
 
 ![Hộp thoại Giữ chỗ / Tạo phiếu cọc: Khách hàng, Căn hộ, Giá phòng, Số tiền cọc, Ngày đặt cọc, Giữ phòng đến, Cọc cần đủ & hạn bổ sung, Sổ quỹ ghi cọc](./images/buoc-03-form-giu-cho.webp)
 
 ::: danger Tạo phiếu cọc chưa phải là đã thu tiền
-Giữ chỗ và phiếu cọc nguồn được tạo **trong cùng một lần ghi** ở máy chủ; phòng tự chuyển sang **Đã đặt cọc**. Nhưng phiếu cọc vẫn đi theo luồng duyệt hiện hành: thông báo sau khi lưu nói rõ "đã xác nhận khoản cọc đã thu" hay "Chưa xác nhận tiền vào quỹ". Phiếu **chờ duyệt** chưa tính là đã nhận; chỉ phiếu đã ghi sổ (**POSTED**) trên sổ quỹ thật mới chứng minh tiền đã vào quỹ. Kỳ hạn và thưởng Sale là các bước phụ chạy sau — nếu một bước phụ lỗi, hộp thoại báo phần nào chưa xong và cho mở hồ sơ đã tạo; **không tạo lại cọc**.
+Giữ chỗ và phiếu cọc nguồn được tạo **trong cùng một lần ghi** ở máy chủ; phòng tự chuyển sang **Đã đặt cọc**. Thông báo sau khi lưu nói rõ "đã xác nhận khoản cọc đã thu" hay "Chưa xác nhận tiền vào quỹ". Phiếu còn **Chờ thu** chưa tính là đã nhận; người giữ sổ bấm **Thu tiền** thì phiếu thành **Đã thu** và tiền mới vào quỹ. Kỳ hạn và thưởng Sale là các bước phụ chạy sau — nếu một bước phụ lỗi, hộp thoại báo phần nào chưa xong và cho mở hồ sơ đã tạo; **không tạo lại cọc**.
 :::
 
 ::: warning Khách gợi nhớ: phải gắn khách thật trước khi ký hợp đồng
@@ -104,13 +106,13 @@ Tên gợi nhớ được ghi làm **người nộp** và vào ghi chú của ph
 
 - **Tổng quan**: bảng theo toà với **Số HĐ**, **Cọc cần thu**, **Đang giữ**, **Thiếu cọc**, **Đủ / Thiếu**. Có thể kèm dòng giải thích phần **không phải cọc** trong ô Đã hoàn cọc (tiền thừa, tiền phòng ngày không ở — tính vào lãi lỗ) và cảnh báo phiếu hoàn chưa nối hồ sơ thanh lý.
 - **Đủ / Thiếu cọc**: hợp đồng chưa đủ cọc với **Cần thu / Đã thu / Còn thiếu**, trạng thái **Thu ở HĐ đầu** (gộp vào hoá đơn tháng đầu) hoặc **Nợ cọc**, cột **Hẹn bổ sung**; nút **Chỉ hiện thiếu cọc**.
-- **Hoàn / Bỏ cọc**: lịch sử từ các lần thanh lý hợp đồng — **Loại** (**Bỏ cọc** / **Hoàn cọc**), **Cọc gốc**, **Tổng nợ tất toán** và cột **Tiền đã ra khỏi két** (chỉ coi là đã hoàn khi có phiếu chi hoàn cọc đã duyệt **và đã vào sổ**).
-- **Phiếu giữ chỗ**: 3 thẻ **Chờ duyệt / Đang giữ chỗ / Đã huỷ**, ô **Tìm mã, nội dung, người nộp, phòng...**, lọc trạng thái, bảng Mã phiếu, Nội dung, Toà nhà, Phòng, Người nộp, Số tiền, Ngày, Trạng thái (hoặc **Đã bỏ cọc / Đã bỏ cọc một phần / Chờ hoàn cọc / Đã hoàn cọc** sau khi xử lý) và nút **Tạo HĐ**, **Xử lý bỏ cọc**.
+- **Hoàn / Bỏ cọc**: lịch sử từ các lần thanh lý hợp đồng — **Loại** (**Bỏ cọc** / **Hoàn cọc**), **Cọc gốc**, **Tổng nợ tất toán** và cột **Tiền đã ra khỏi két** (chỉ coi là đã hoàn khi phiếu chi hoàn cọc là **Đã chi**).
+- **Phiếu giữ chỗ**: 3 thẻ **Chờ thu / Đang giữ chỗ / Đã huỷ**, ô **Tìm mã, nội dung, người nộp, phòng...**, lọc trạng thái, bảng Mã phiếu, Nội dung, Toà nhà, Phòng, Người nộp, Số tiền, Ngày, Trạng thái (hoặc **Đã bỏ cọc / Đã bỏ cọc một phần / Chờ hoàn cọc / Đã hoàn cọc** sau khi xử lý) và nút **Tạo HĐ**, **Xử lý bỏ cọc**.
 
 ![Chế độ Sổ cọc đầy đủ: 4 tab Tổng quan, Đủ / Thiếu cọc, Hoàn / Bỏ cọc, Phiếu giữ chỗ; bảng Tổng quan theo 4 toà DEMO](./images/buoc-04-so-coc.webp)
 
 ::: tip Số "đã thu" của hợp đồng tính từ phiếu, không sửa tay
-Số cọc **Đã thu** của hợp đồng được tính lại từ các phiếu hạng mục **Tiền cọc** gắn vào hợp đồng. Bạn không sửa số này bằng tay. Khi đối soát tiền thật vẫn phải kiểm phiếu đã ghi sổ (**POSTED**), đúng sổ quỹ và không bị đảo.
+Số cọc **Đã thu** của hợp đồng được tính lại từ các phiếu hạng mục **Tiền cọc** gắn vào hợp đồng. Bạn không sửa số này bằng tay. Khi đối soát tiền thật, kiểm phiếu là **Đã thu** và đúng sổ quỹ.
 :::
 
 ## Các tính năng khác trên màn hình
@@ -120,7 +122,7 @@ Số cọc **Đã thu** của hợp đồng được tính lại từ các phi�
 | Ô **Tất cả toà nhà** | Chọn đúng **1 toà** hoặc tất cả; áp cho dải số liệu, hàng việc và sổ cọc. |
 | **Tạo đặt cọc** | Mở hộp **Giữ chỗ / Tạo phiếu cọc** (cần `deposits.create`). |
 | **Cần xử lý · N** / **Sổ cọc đầy đủ · N** | Đổi giữa bàn xử lý việc và 4 tab sổ cọc. |
-| **Duyệt** (nhóm CHỜ DUYỆT) | Duyệt phiếu cọc ngay tại hàng việc (cần `deposits.edit`). |
+| **Thu tiền** (nhóm CHỜ THU) | Ghi nhận đã nhận tiền cọc ngay tại hàng việc: chọn sổ, ngày, thêm ảnh rồi bấm **Thu** (cần `deposits.edit` và đang giữ sổ). |
 | **Đặt kỳ hạn / Sửa kỳ hạn** | Đặt hạn bổ sung cọc, cọc cần đủ, hạn phải làm hợp đồng. |
 | **Tạo hợp đồng** / **Tạo HĐ** | Mở form hợp đồng điền sẵn toà/phòng của giữ chỗ (cần `deposits.convert`). |
 | **Mở hợp đồng** | Đi tới chi tiết hợp đồng còn nợ cọc. |
@@ -139,9 +141,9 @@ Số cọc **Đã thu** của hợp đồng được tính lại từ các phi�
 | Hộp báo "Hồ sơ đã tạo. Kiểm tra trước khi bổ sung bước còn thiếu." | Giữ chỗ/phiếu cọc đã lưu nhưng kỳ hạn hoặc thưởng Sale chưa xong. Mở các liên kết trong hộp để kiểm tra, rồi đặt lại kỳ hạn bằng **Đặt kỳ hạn**; không tạo lại cọc. |
 | Giữ chỗ **quá hạn** mà phòng vẫn **Đã đặt cọc** | Đúng thiết kế: hạn chỉ để nhắc. Liên hệ khách rồi **Điều chỉnh hạn**, **Hủy giữ chỗ** (chưa nhận tiền) hoặc **Xử lý bỏ cọc** (đã nhận tiền). |
 | Nút **Hủy giữ chỗ** bị mờ | Giữ chỗ đang có phiếu tiền hiệu lực. Huỷ/đối soát phiếu cọc theo luồng hiện tại hoặc **Xử lý bỏ cọc** trước. |
-| **Xử lý bỏ cọc** báo "Phiếu chưa có bằng chứng tiền đã vào quỹ." | Phiếu cọc chưa duyệt/chưa ghi sổ. Duyệt phiếu trước, hoặc nếu khách chưa trả tiền thì **Hủy giữ chỗ**. |
-| Chỉ chọn được **Hoàn sau** | Bạn chưa có quyền thực chi (chưa là người giữ sổ quỹ nào). Ghi nhận **Hoàn sau**, người giữ sổ sẽ bấm **Hoàn tiền** khi trả khách. |
-| Tạo hợp đồng xong bị báo **thiếu cọc** dù khách đã đặt cọc | Kiểm tra phiếu cọc đã **duyệt** chưa và đúng khách/phòng chưa. Phiếu chưa duyệt chưa được tính; khi đối soát tiền thật vẫn phải kiểm trạng thái ghi sổ **POSTED**. |
+| **Xử lý bỏ cọc** báo "Phiếu chưa có bằng chứng tiền đã vào quỹ." | Phiếu cọc còn **Chờ thu**. Đã nhận tiền thì bấm **Thu tiền** trước; khách chưa trả tiền thì **Hủy giữ chỗ**. |
+| Chỉ chọn được **Hoàn sau** | Bạn không giữ sổ quỹ nào. Ghi nhận **Hoàn sau**, người giữ sổ sẽ bấm **Hoàn tiền** khi trả khách. |
+| Tạo hợp đồng xong bị báo **thiếu cọc** dù khách đã đặt cọc | Kiểm tra phiếu cọc đã là **Đã thu** chưa và đúng khách/phòng chưa. Phiếu còn **Chờ thu** chưa được tính. |
 | Dải số liệu trống dù có hợp đồng | Thường do phạm vi toà: nhân viên chỉ thấy cọc của toà được gán. Kiểm tra ô lọc toà và phân quyền toà. |
 
 ## Thử trực tiếp trên sandbox

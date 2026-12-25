@@ -1,17 +1,21 @@
-import type { QuickExpenseActions } from "@/hooks/income-expenses/useQuickExpense";
-import { QuickExpenseBatchButton } from "./QuickExpenseActions";
 import { Building2, Layers } from "lucide-react";
 import { format } from "date-fns";
 import type { IncomeExpenseBatchSummary } from "@/hooks/useIncomeExpenses";
+import type { VoucherActions } from "@/hooks/income-expenses/useVoucherActions";
+import { trangThaiPhieuTong, type ChuTrong } from "@/lib/thuChi/boLoc";
 import { LoadingState } from "@/components/loading/LoadingState";
+import { VoucherBatchPayButton } from "./VoucherMoneyButtons";
+import { VoucherStatusTag } from "./VoucherStatusBadge";
 
 interface Props {
-  quickExpense?: QuickExpenseActions;
   batches: IncomeExpenseBatchSummary[];
   isLoading: boolean;
   onView: (batchId: string) => void;
+  actions: VoucherActions;
   totalCount: number;
   onLoadMore: () => void;
+  /** Đang tìm hoặc đang lọc: danh sách trống thì nói câu này thay cho «chưa có phiếu». */
+  khongKhop?: ChuTrong | null;
 }
 
 const compact = (n: number) => {
@@ -36,11 +40,12 @@ const fmtDate = (s: string | null) => {
  */
 export function IncomeExpenseBatchListMobile({
   batches,
-  quickExpense,
   isLoading,
   onView,
+  actions,
   totalCount,
   onLoadMore,
+  khongKhop,
 }: Props) {
   if (isLoading) {
     return <LoadingState label="phiếu tổng" variant="list" />;
@@ -49,10 +54,10 @@ export function IncomeExpenseBatchListMobile({
     return (
       <div className="stub" style={{ padding: "48px 24px" }}>
         <p style={{ fontWeight: 700, color: "var(--ink-2)" }}>
-          Chưa có phiếu tổng nào
+          {khongKhop?.tieuDe ?? "Chưa có phiếu tổng nào"}
         </p>
         <p style={{ marginTop: 4 }}>
-          Tạo "Phiếu tổng" để gom nhiều phiếu lẻ trong một đợt thanh toán.
+          {khongKhop?.moTa ?? 'Tạo "Phiếu tổng" để gom nhiều phiếu lẻ trong một đợt thanh toán.'}
         </p>
       </div>
     );
@@ -80,21 +85,7 @@ export function IncomeExpenseBatchListMobile({
                 {firstCode}
               </span>
               {extra > 0 && <span className="bvch-plus">+{extra}</span>}
-              {b.all_cancelled ? (
-                <span
-                  className="vch-tag"
-                  style={{ color: "#b91c1c", background: "#fee2e2" }}
-                >
-                  Đã huỷ
-                </span>
-              ) : (
-                <span
-                  className="vch-tag"
-                  style={{ color: "#047857", background: "#d1fae5" }}
-                >
-                  Đã ghi nhận
-                </span>
-              )}
+              <VoucherStatusTag state={trangThaiPhieuTong(b.vouchers)} />
               <span className="vch-amt" style={{ color: accent, marginLeft: "auto" }}>
                 {inc ? "+" : "−"}
                 {compact(b.total_amount)}
@@ -122,7 +113,7 @@ export function IncomeExpenseBatchListMobile({
                 <Layers size={11} style={{ verticalAlign: "-1px", marginRight: 3 }} />
                 {b.voucher_count} phiếu
               </span>
-              <QuickExpenseBatchButton batch={b} quick={quickExpense} />
+              <VoucherBatchPayButton look="card" batch={b} actions={actions} />
             </div>
           </div>
         );

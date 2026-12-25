@@ -10,12 +10,15 @@ import { useFeeAccounts } from '@/hooks/usePeriodFees';
 import { usePeriodFeeState } from '@/hooks/usePeriodFeeState';
 import { useUtilityPayState } from '@/hooks/useUtilityPayState';
 import { FEE_CATEGORIES } from '@/lib/feeCategories';
+import { MemoryRouter } from 'react-router-dom';
+import { toast } from 'sonner';
 
 // Chỉ giả lập I/O và phần nội dung khác. Parent, menu, state hooks và React
 // Query thật phải chứng minh không gửi request khi chưa cần dữ liệu phí.
 const H = vi.hoisted(() => ({
   reads: [] as string[],
   readRpc: vi.fn(),
+  chi: vi.fn(), hoanTac: vi.fn(), huy: vi.fn(), lapBaoTri: vi.fn(),
   pending: new Map<string, Promise<{ data: unknown; error: { message: string } | null }>>(),
   buildings: [{ id: 'building', name: 'A', is_virtual: false, has_elevator: true }],
 }));
@@ -44,11 +47,11 @@ vi.mock('@/hooks/useBuildings', () => ({ useBuildings: () => ({ data: H.building
 vi.mock('@/hooks/useIsAdmin', () => ({ useIsAdmin: () => ({ data: true }), useIsSuperAdmin: () => ({ data: false }) }));
 vi.mock('@/hooks/useIsOrgOwner', () => ({ useIsOrgOwner: () => ({ data: true }) }));
 vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: [] }) }));
-vi.mock('@/hooks/useMaintenanceBatch', () => ({ useCreateMaintenanceBatch: () => ({ isPending: false }) }));
+vi.mock('@/hooks/useMaintenanceBatch', () => ({ useCreateMaintenanceBatch: () => ({ isPending: false, mutateAsync: H.lapBaoTri }) }));
 vi.mock('../contract-settlement/ContractSettlementSection', () => ({ ContractSettlementSection: () => <div>Hồ sơ hợp đồng</div> }));
 vi.mock('../SettlementPanels', () => ({ DepositLedgerSection: () => null }));
 vi.mock('../PeriodFeeSharedModals', () => ({ PeriodFeeSharedModals: () => null }));
-vi.mock('../UtilityCancelModal', () => ({ UtilityCancelModal: () => null }));
+vi.mock('@/components/thu-chi/useHopPhieu', () => ({ useHopPhieu: () => ({ chi: H.chi, hoanTac: H.hoanTac, huy: H.huy, hop: null }) }));
 vi.mock('@/components/ui/attachment-lightbox', () => ({ AttachmentLightbox: () => null }));
 
 const wrapper = () => {
@@ -154,4 +157,61 @@ it.each([NaN,Infinity])('manual pay chặn số tiền %s trước writer ở c�
  act(()=>{result.current.fee.setAmount('building',amount);result.current.utility.setAmount('meter',amount);});
  await act(async()=>{await result.current.fee.submitPay('building');await result.current.utility.submitPay({key:'meter',accountId:'m1',buildingId:'building',buildingName:'A',type:'electric',persistedCode:'',persistedHolder:'',isSynthetic:false,canDelete:false},'A');});
  expect(H.readRpc).not.toHaveBeenCalled();expect(result.current.fee.amountErrors.building).toBeTruthy();expect(result.current.utility.amountErrors.meter).toBeTruthy();
+});
+
+describe('Phí kỳ: phiếu trong ô mở đúng hộp chung và mở được ở trang Thu chi', () => {
+  const phieu = (over: Record<string, unknown>) => ({
+    id: 'pc1', amount: 500000, voucher_total: 500000, status: 'UNAPPROVED', posting_status: 'UNPOSTED', date: '2026-09-03', attachments: [], item_count: 1, ...over,
+  });
+  const nutMayChu = (state: string, over: Record<string, unknown> = {}) => ({
+    voucherId: 'pc1', state, pay: { allowed: state === 'CHUA_CHI' }, undo: { allowed: state === 'DA_CHI' }, cancel: { allowed: true, mode: 'THUONG', effects: [] }, warnings: [], ...over,
+  });
+  const moInternet = async (surface: 'panel' | 'sheet', dong: Record<string, unknown>, nut: unknown) => {
+    H.readRpc.mockImplementation(async (name: string) => ({
+      data: name === 'get_period_fee_status' ? [{ building_id: 'building', category_key: 'internet', expected_amount: null, vouchers: [dong] }]
+        : name === 'thu_chi_thao_tac_v1' ? [nut] : [],
+      error: null,
+    }));
+    const view = render(<MemoryRouter>{surface === 'panel' ? <PeriodFeePanel {...props} /> : <PeriodFeeSheet {...props} show />}</MemoryRouter>, { wrapper: wrapper() });
+    fireEvent.click(view.container.querySelector(surface === 'panel' ? '.ptt-trigger' : '.ptt-m-trigger')!);
+    fireEvent.click(screen.getByRole('button', { name: /^Internet/ }));
+    return view;
+  };
+  it.each(['panel', 'sheet'] as const)('%s: phiếu Chưa chi có nút Chi, Huỷ; không mời đóng thêm', async (surface) => {
+    await moInternet(surface, phieu({}), nutMayChu('CHUA_CHI'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Huỷ' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Chi' }));
+    expect(H.chi).toHaveBeenCalledWith(expect.objectContaining({ id: 'pc1' }));
+    expect(H.huy).toHaveBeenCalledWith(expect.objectContaining({ id: 'pc1' }));
+    expect(screen.queryByPlaceholderText('Số tiền')).toBeNull();
+    expect(screen.getByRole('link', { name: /500\.000/ }).getAttribute('href')).toBe('/income-expense/voucher/pc1');
+  });
+  it.each(['panel', 'sheet'] as const)('%s: phiếu Đã chi có nút Hoàn tác', async (surface) => {
+    await moInternet(surface, phieu({ status: 'APPROVED', posting_status: 'POSTED' }), nutMayChu('DA_CHI'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Hoàn tác' }));
+    expect(H.hoanTac).toHaveBeenCalledWith(expect.objectContaining({ id: 'pc1' }));
+  });
+  it.each(['panel', 'sheet'] as const)('%s: phiếu cũ đã duyệt mà tiền chưa ra sổ vẫn là Chưa chi', async (surface) => {
+    await moInternet(surface, phieu({ status: 'APPROVED' }), nutMayChu('CHUA_CHI'));
+    expect(await screen.findByRole('button', { name: 'Chi' })).toBeTruthy();
+  });
+});
+
+// Lưu phiếu tổng bảo trì: một câu theo kết quả thật (mấy phiếu đã chi, thiếu gì), không phải câu chung chung.
+describe('Phí kỳ — lập phiếu tổng bảo trì', () => {
+  afterEach(() => { vi.restoreAllMocks(); });
+  it.each(['panel', 'sheet'] as const)('%s: báo đúng câu máy chủ trả sau khi lưu', async (surface) => {
+    const cau = 'Đã lưu phiếu tổng: 1 phiếu chưa chi (thiếu ảnh chứng từ).';
+    H.lapBaoTri.mockReset().mockResolvedValue({ voucherCount: 1, ketQuaChi: { kind: 'warning', cau, canhBao: [], daChi: 0, chuaChi: 1 } });
+    const canhBao = vi.spyOn(toast, 'warning').mockReturnValue(1), xong = vi.spyOn(toast, 'success').mockReturnValue(1);
+    const view = render(surface === 'panel' ? <PeriodFeePanel {...props} /> : <PeriodFeeSheet {...props} show />, { wrapper: wrapper() });
+    fireEvent.click(view.container.querySelector(surface === 'panel' ? '.ptt-trigger' : '.ptt-m-trigger')!);
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${FEE_CATEGORIES.find((c) => c.family === 'MAINTENANCE_BATCH')!.label}`) }));
+    fireEvent.click(await screen.findByRole('button', { name: /Tạo phiếu tổng/ }));
+    fireEvent.change(view.container.querySelector('input[name="batchLines.0.amount"]')!, { target: { value: '200000' } });
+    fireEvent.click(screen.getByRole('button', { name: /^Lưu/ }));
+    await waitFor(() => expect(canhBao).toHaveBeenCalledExactlyOnceWith(cau));
+    expect(H.lapBaoTri).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ lines: [{ buildingId: 'building', subtype: 'ml', amount: 200_000 }] }));
+    expect(xong).not.toHaveBeenCalled();
+  });
 });

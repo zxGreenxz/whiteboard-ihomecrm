@@ -4,7 +4,7 @@ import {voucherFailureMessage} from '@/lib/voucherFeedback';
 //
 // Chủ chấp nhận cho huỷ thẳng (trừ luôn khỏi sổ quỹ, không sinh phiếu đối ứng)
 // với điều kiện phiếu phải TỰ GIẢI THÍCH ĐƯỢC về sau. Màn này là chỗ đọc lại:
-//   • mốc lập / duyệt / huỷ + ai huỷ + lý do   → get_voucher_cancellation_v1
+//   • mốc lập / ghi nhận / huỷ + ai huỷ + lý do   → get_voucher_cancellation_v1
 //   • giá trị TRƯỚC / SAU của mọi lần sửa      → get_voucher_change_log_v1
 // Dùng chung desktop và mobile (Dialog render qua portal).
 
@@ -110,7 +110,7 @@ const VoucherHistoryDialog = ({ open, onOpenChange, voucher }: Props) => {
         </DialogHeader>
 
         <QueryRegion label="lịch sử phiếu" queries={[cancellationQuery,logQuery,reservationSettlementQuery,...(reservationSettlement?.id?[settlementAudit]:[])]} skeleton="detail" rows={4}>
-        {/* ── Mốc lập / duyệt / huỷ ───────────────────────────────────────── */}
+        {/* ── Mốc lập / ghi nhận / huỷ ───────────────────────────────────────── */}
         <section className="space-y-3 rounded-lg border border-zinc-200 p-3">
           <h3 className="text-sm font-semibold">Mốc thời gian</h3>
           {loadingCancel ? (
@@ -132,9 +132,9 @@ const VoucherHistoryDialog = ({ open, onOpenChange, voucher }: Props) => {
               />
               <Milestone
                 icon={<Stamp className="h-4 w-4" />}
-                label="Duyệt"
+                label="Ghi nhận"
                 tone="bg-emerald-100 text-emerald-700"
-                value={approvedAt ? formatLogMoment(approvedAt) : "Chưa duyệt"}
+                value={approvedAt ? formatLogMoment(approvedAt) : "Chưa ghi nhận"}
               />
               {cancellation?.cancelled_at ? (
                 <Milestone

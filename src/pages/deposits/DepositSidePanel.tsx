@@ -10,7 +10,7 @@ import type { ReservationDepositRow } from "@/hooks/useDeposits";
  */
 
 const RESV_ROWS = [
-  { key: "UNAPPROVED" as const, label: "Chờ duyệt", dot: "bg-amber-500" },
+  { key: "UNAPPROVED" as const, label: "Chờ thu", dot: "bg-amber-500" },
   { key: "APPROVED" as const, label: "Đang giữ chỗ", dot: "bg-emerald-500" },
   { key: "CANCELLED" as const, label: "Đã huỷ", dot: "bg-muted-foreground/50" },
 ];

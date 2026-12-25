@@ -56,8 +56,9 @@ export const companyWalletMutationReceiptSchema = z.object({
  wallet: z.union([companyWalletRecordSchema, z.object({ id: uuid, user_id: uuid, organization_id: uuid, version: z.number().int().positive(), deleted: z.literal(true) })]),
 });
 export type CompanyWalletMutationReceipt = z.infer<typeof companyWalletMutationReceiptSchema>;
+/** Phiếu chi còn ở Chưa chi để trống sổ (`account_id` null): tiền chưa ra khỏi sổ nào. Phiếu đã vào sổ thì phải có sổ. */
 export const companyWalletVoucherReceiptSchema = z.object({
- id: uuid, organization_id: uuid, wallet_id: uuid, account_id: uuid, user_id: uuid, maker_user_id: uuid.nullable().optional(),
+ id: uuid, organization_id: uuid, wallet_id: uuid, account_id: uuid.nullable(), user_id: uuid, maker_user_id: uuid.nullable().optional(),
  code: z.string().nullable(), approval_status: z.enum(['UNAPPROVED', 'APPROVED', 'CANCELLED']), posting_status: z.string().nullable(), origin: z.literal('personal_wallet'),
-}).passthrough();
+}).passthrough().refine(receipt => receipt.account_id !== null || receipt.approval_status === 'UNAPPROVED', 'Phiếu đã vào sổ phải có sổ quỹ.');
 export type CompanyWalletVoucherReceipt = z.infer<typeof companyWalletVoucherReceiptSchema>;

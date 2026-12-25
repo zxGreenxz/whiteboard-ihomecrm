@@ -3,6 +3,7 @@ import { join, relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 import ts from "typescript";
 import { PENDING_STRATEGIES, pendingStrategyOf, type PendingStrategy } from "@/lib/pendingStrategies";
+import { PENDING_SWEEP_SOURCES } from "@/lib/pendingSweep";
 
 // Gate chống tái phát: mọi nơi dựng bộ chống ghi trùng bền phải dùng một namespace đã khai trong sổ chiến
 // lược. Namespace mới chưa khai là đỏ: người thêm phải quyết nơi đó đối chiếu với máy chủ bằng cách nào
@@ -179,7 +180,9 @@ describe("sổ chiến lược đối chiếu", () => {
   });
 
   it("sổ không giữ dòng nào mà mã nguồn không còn dùng", () => {
-    expect(Object.keys(PENDING_STRATEGIES).filter((namespace) => !scan.used.has(namespace))).toEqual([]);
+    // Thao tác đã gỡ nút vẫn được giữ dòng khi quét nền còn đọc dấu cũ của nó.
+    const quetNen = new Set(PENDING_SWEEP_SOURCES.flatMap((source) => [...source.namespaces]));
+    expect(Object.keys(PENDING_STRATEGIES).filter((namespace) => !scan.used.has(namespace) && !quetNen.has(namespace))).toEqual([]);
   });
 
   it("nơi không viết thẳng namespace, hoặc dựng guard trực tiếp, phải được khai tên ở đầu tệp này", () => {

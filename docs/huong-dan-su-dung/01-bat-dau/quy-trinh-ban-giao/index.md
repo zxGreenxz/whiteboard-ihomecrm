@@ -43,8 +43,8 @@ flowchart TD
 
 **Bước 1**: **Thu tiền vào sổ.** Mỗi lần thu tạo phiếu thu "Thu tiền theo HĐ …". Tiền mặt (`TM`) luôn vào **Sổ tiền mặt riêng** của người thu; chuyển khoản (`TK`) và thanh toán (`TT`) vào sổ nhận của toà mà người thu chọn. Thao tác thu xem [Thu tiền tại hoá đơn](/03-quan-ly-van-hanh/thu-tien-hoa-don/) và [Thu tiền tại phòng (điện thoại)](/03-quan-ly-van-hanh/thu-tien-mobile/).
 
-::: danger Đã duyệt chưa phải là tiền đã vào sổ
-Phiếu thu từ lần thu đã ở trạng thái duyệt, nhưng tiền chỉ coi là vào sổ quỹ khi phiếu là **Đã Thu** (đã ghi sổ — `POSTED`). Cột **Tồn quỹ** ở Sổ quỹ chỉ cộng bút toán đã ghi sổ. Đối chiếu trạng thái này trước khi bàn giao hoặc chốt sổ.
+::: danger Lập phiếu chưa phải là tiền đã vào sổ
+Tiền chỉ coi là vào sổ quỹ khi phiếu là **Đã thu**, và ra khỏi sổ khi phiếu là **Đã chi**. Cột **Tồn quỹ** ở Sổ quỹ chỉ cộng các phiếu này. Đối chiếu nhãn phiếu trước khi bàn giao hoặc chốt sổ.
 :::
 
 **Bước 2**: **Bàn giao tiền mặt.** Cuối ngày/ca, người thu mở **Tài chính => Thu tiền**, bấm nút **Bàn giao tiền mặt** (biểu tượng bàn tay cầm tiền, có số đếm) trên thanh đầu trang. Tấm **Bàn giao tiền mặt** ("Nộp số dư (thu − chi) · xác nhận 2 phía để không lộn tiền") có ba tab **Bàn giao / Phiên chờ / Lịch sử**. Ở tab **Bàn giao**:

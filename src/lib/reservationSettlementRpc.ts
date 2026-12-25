@@ -1,5 +1,6 @@
 import { voucherOutcomeUnknown } from "./voucherFeedback";
 import { friendlyError } from "./friendlyError";
+import { readableServerText } from "./profitLedger/errors";
 import { z } from "zod";
 
 export type RefundMode = "NONE" | "NOW" | "LATER";
@@ -193,7 +194,9 @@ export function reservationSettlementErrorMessage(error?: string | { message?: s
   if (matched) return matched[1];
   const normalized = message.toLocaleLowerCase("vi");
   if (error && typeof error !== "string" && error.code === "22023" && normalized.includes("chứng từ")) return "Chứng từ hoàn tiền chưa hợp lệ. Hãy tải lại tệp bằng tài khoản đang xử lý trong công ty này (tối đa 10 tệp).";
-  if (normalized.includes("không có quyền") || normalized.includes("không phải người giữ") || error && typeof error !== "string" && error.code === "42501") return "Bạn chưa đủ quyền thực hiện thao tác này.";
+  // Máy chủ nói rõ thiếu gì (thiếu quyền nào, sổ không dùng được…) thì hiện nguyên câu; chỉ câu kỹ thuật mới đổi thành câu chung.
+  if (normalized.includes("không có quyền") || normalized.includes("không phải người giữ") || error && typeof error !== "string" && error.code === "42501")
+    return readableServerText((typeof error === "string" ? error : error?.message) ?? "") ?? "Bạn chưa đủ quyền thực hiện thao tác này.";
   if (normalized.includes("đã thay đổi") || normalized.includes("nội dung khác") || error && typeof error !== "string" && (error.code === "PT409" || error.code === "40001")) return "Phiếu đã thay đổi. Hãy tải lại trước khi xử lý.";
   if (normalized.includes("kỳ khóa") || normalized.includes("kỳ đã khóa") || normalized.includes("kỳ ghi nhận") && normalized.includes("đã khoá") || normalized.includes("sổ quỹ đã chốt tới sau ngày")) return "Ngày đã chọn nằm trong kỳ sổ quỹ đã khóa.";
   if (normalized.includes("chưa nhận tiền")) return "Phiếu chưa có bằng chứng tiền đã vào quỹ.";

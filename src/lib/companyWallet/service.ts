@@ -1,6 +1,8 @@
 import { z } from 'zod';
 import type { CreateIncomeExpenseInput } from '@/hooks/income-expenses/types';
 import type { Json } from '@/integrations/supabase/types';
+import { FinancialWorkflowError } from '@/lib/financialWorkflowError';
+import { loiLapPhieu } from '@/lib/thuChi/loiLapPhieu';
 import { companyWalletMutationSchema, companyWalletMutationReceiptSchema, companyWalletVoucherReceiptSchema, parseCompanyWalletSnapshot, type CompanyWalletMutation, type CompanyWalletMutationReceipt, type CompanyWalletSnapshot, type CompanyWalletVoucherReceipt } from './contract';
 
 export class CompanyWalletError extends Error {
@@ -25,6 +27,9 @@ export function mapCompanyWalletError(error: unknown, writing = false): CompanyW
  if (['42501', 'PGRST301', 'PGRST302'].includes(code)) return new CompanyWalletError('permission', 'Bạn không còn quyền dùng ví hoặc sổ quỹ tại công ty này.', error, false, code);
  if (['PT409', '40001', '23505', '23514', '23503'].includes(code)) return new CompanyWalletError('conflict', 'Ví đã thay đổi hoặc còn lịch sử liên kết. Hãy tải lại; ví có lịch sử chỉ được ẩn.', error, false, code);
  if (code.startsWith('22') || code === '23502') return new CompanyWalletError('validation', 'Thông tin ví Công ty chưa hợp lệ. Vui lòng kiểm tra lại.', error, false, code);
+ // Tháng đã chốt lợi nhuận, sổ đã chốt: máy chủ từ chối kèm câu cho người bấm, chưa ghi gì.
+ const tuChoi = writing ? loiLapPhieu(error) : null;
+ if (tuChoi instanceof FinancialWorkflowError) return new CompanyWalletError('conflict', tuChoi.message, error, false, code);
  const network = error instanceof TypeError || code === '' && typeof error === 'object' && error !== null && 'message' in error && /network|fetch|timeout/i.test(String(error.message));
  return new CompanyWalletError(network ? 'network' : 'internal', writing ? 'Chưa xác nhận kết quả. Giữ nguyên yêu cầu và gửi lại để kiểm tra.' : 'Không tải được dữ liệu ví Công ty. Vui lòng thử lại.', error, writing, code);
 }
@@ -36,7 +41,7 @@ export function companyVoucherPayload(input: CreateIncomeExpenseInput): Json {
   type: input.type, name: input.name, building_id: input.building_id, room_id: input.room_id ?? null,
   tenant_id: input.tenant_id ?? null, contract_id: input.contract_id ?? null, payer_name: input.payer_name ?? null,
   receive_bank_account: input.receive_bank_account || null, receive_bank_name: input.receive_bank_name || null,
-  account_id: input.account_id ?? null, attachments: input.attachments ?? [], business_result_accounting: input.business_result_accounting ?? null,
+  account_id: input.account_id || null, attachments: input.attachments ?? [], business_result_accounting: input.business_result_accounting ?? null,
   notes: null, voucher_date: input.voucher_date, items: input.items.map(item => ({
    income_expense_type_id: item.income_expense_type_id, description: item.description ?? null, quantity: item.quantity,
    unit_price: item.unit_price, start_date: item.start_date!, end_date: item.end_date!,
@@ -79,7 +84,8 @@ export function createCompanyWalletService(client: CompanyWalletRpcClient, owner
     if (response.error) throw response.error;
     try {
      const result = companyWalletVoucherReceiptSchema.parse(response.data);
-     if (result.organization_id !== organization || result.wallet_id !== request.walletId || result.account_id !== request.input.account_id ||
+     const dungSo = result.account_id === request.input.account_id || result.account_id === null && request.input.type === 'EXPENSE';
+     if (result.organization_id !== organization || result.wallet_id !== request.walletId || !dungSo ||
       (result.maker_user_id ?? result.user_id) !== owner) throw new Error('Company voucher receipt mismatch');
      return result;
     } catch (error) { throw new CompanyWalletError('internal', 'Chưa xác nhận phiếu đã lưu. Gửi lại nguyên yêu cầu để kiểm tra.', error, true); }

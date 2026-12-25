@@ -43,7 +43,7 @@ màn hình nào trong tình huống nào. Không đặt heading "Mục đích".
 <!-- ::: tip cho mẹo làm nhanh -->
 
 <!-- Với phiếu tài chính, luôn tách approval_status / review_state / posting_mode / posting_status. -->
-<!-- Không viết "Đã duyệt = tiền thật": chỉ posting_status=POSTED mới là Đã Thu/Đã Chi. -->
+<!-- Phiếu chi chỉ có hai nhãn: Chưa chi (tiền còn trong sổ) và Đã chi (tiền đã ra khỏi sổ). Không viết bước Duyệt cho phiếu chi. -->
 <!-- Route phải dùng đường canonical hiện tại; nếu nhắc route cũ, ghi rõ đó là redirect. -->
 <!-- Trang thuộc 08-ke-hoach-phat-trien phải có lifecycle: proposal và banner "không phải runtime". -->
 
@@ -55,7 +55,7 @@ màn hình nào trong tình huống nào. Không đặt heading "Mục đích".
 **Bài tập chỉ xem**
 
 1. Mở đúng màn hình và đối chiếu các nhãn, cột, số liệu hoặc trạng thái được mô tả trong bài.
-2. Nếu cần kiểm tra form/dialog, chỉ mở để xem trường rồi **Đóng/Huỷ**; không bấm **Lưu**, **Duyệt**, **Thu tiền** hoặc thao tác ghi khác.
+2. Nếu cần kiểm tra form/dialog, chỉ mở để xem trường rồi **Đóng/Huỷ**; không bấm **Lưu**, **Chi**, **Thu tiền** hoặc thao tác ghi khác.
 
 **Kết quả mong đợi**
 

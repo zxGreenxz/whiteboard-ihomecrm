@@ -1,5 +1,5 @@
 // Bộ đọc các RPC ĐỌC của sổ tổng: E1 (sổ tổng cổ đông), E2 (sổ chi tiết), E3 (cổ đông tự xem),
-// E7 (chi tiết một phiếu chi), E10 (sổ lương điều hành).
+// E10 (sổ lương điều hành).
 // Nguồn hợp đồng: supabase/migrations/20261115083533_so_tong_loi_nhuan_doc.sql (+ d1_doc_interface.md).
 
 import { readProfitLedgerRoute, type ProfitLedgerRoute } from './route';
@@ -8,10 +8,8 @@ import {
   sameMoney, str, uniqueBy, type PayloadRow,
 } from './readPrimitives';
 import {
-  PAYOUT_MAKER_KINDS, PROFIT_LEDGER_SUBJECT_KINDS, readBalanceStatus, readExcluded, readMarker,
-  readNeedsReview, readWarnings,
-  type ExcludedBeforeMarker, type LedgerBalanceStatus, type NeedsReviewSummary, type PayoutMakerKind,
-  type PayoutWarning, type ProfitLedgerMarker, type ProfitLedgerSubjectKind,
+  readBalanceStatus, readExcluded, readMarker, readNeedsReview,
+  type ExcludedBeforeMarker, type LedgerBalanceStatus, type NeedsReviewSummary, type ProfitLedgerMarker,
 } from './sharedReaders';
 
 /* ───────────────────────────── E1 shareholder_profit_ledger_v1 ───────────────────────────── */
@@ -406,97 +404,6 @@ export function readMyProfitLedger(value: unknown, organizationId: string): MyPr
     }));
   }
   return result;
-}
-
-/* ───────────────────────────── E7 profit_ledger_payout_detail_v1 ───────────────────────────── */
-
-export interface LedgerPayoutDetail {
-  organization_id: string;
-  route: ProfitLedgerRoute;
-  voucher: {
-    id: string;
-    code: string | null;
-    voucher_date: string;
-    amount: number;
-    approval_status: string;
-    posting_status: string | null;
-    system_source: string | null;
-    account_id: string | null;
-    account_name: string | null;
-    /** Phiếu còn sống (đã duyệt, hoặc chờ duyệt mà yêu cầu chưa bị từ chối/rút). */
-    is_live: boolean;
-    created_at: string;
-  };
-  subject: { kind: ProfitLedgerSubjectKind; id: string; name: string; is_deleted: boolean; has_login: boolean };
-  /** Lúc lập (dòng sổ C2); null với phiếu cũ không lập qua sổ tổng. */
-  at_create: {
-    balance_before: number;
-    within: number;
-    advance: number;
-    warnings: PayoutWarning[];
-    maker_kind: PayoutMakerKind;
-    payout_kind?: 'ADVANCE' | 'SETTLEMENT';
-    payee_is_maker: boolean;
-  } | null;
-  /** Bây giờ: số dư nếu bỏ chính phiếu này; MANAGER mà advance > 0 ⇒ duyệt sẽ bị từ chối. */
-  now: { balance_excluding_this: number; within: number; advance: number };
-}
-
-export function readLedgerPayoutDetail(value: unknown, voucherId: string): LedgerPayoutDetail {
-  const root = obj(value, 'E7');
-  const v = obj(root.voucher, 'E7.voucher');
-  if (v.id !== voucherId) fail('E7.voucher.id');
-  const amount = money(v.amount, 'E7.voucher.amount');
-  const s = obj(root.subject, 'E7.subject');
-  const atCreateRow = optObj(root.at_create, 'E7.at_create');
-  const nowRow = obj(root.now, 'E7.now');
-  const now = {
-    balance_excluding_this: money(nowRow.balance_excluding_this, 'E7.now.balance_excluding_this'),
-    within: money(nowRow.within, 'E7.now.within'),
-    advance: money(nowRow.advance, 'E7.now.advance'),
-  };
-  if (!sameMoney(now.within + now.advance, amount)) fail('E7.now');
-  let atCreate: LedgerPayoutDetail['at_create'] = null;
-  if (atCreateRow) {
-    atCreate = {
-      balance_before: money(atCreateRow.balance_before, 'E7.at_create.balance_before'),
-      within: money(atCreateRow.within, 'E7.at_create.within'),
-      advance: money(atCreateRow.advance, 'E7.at_create.advance'),
-      warnings: readWarnings(atCreateRow.warnings, 'E7.at_create.warnings'),
-      maker_kind: oneOf(atCreateRow.maker_kind, PAYOUT_MAKER_KINDS, 'E7.at_create.maker_kind'),
-      ...(atCreateRow.payout_kind == null ? {} : {
-        payout_kind: oneOf(atCreateRow.payout_kind, ['ADVANCE', 'SETTLEMENT'] as const, 'E7.at_create.payout_kind'),
-      }),
-      payee_is_maker: bool(atCreateRow.payee_is_maker, 'E7.at_create.payee_is_maker'),
-    };
-    if (!sameMoney(atCreate.within + atCreate.advance, amount)) fail('E7.at_create');
-  }
-  return {
-    organization_id: str(root.organization_id, 'E7.organization_id'),
-    route: readProfitLedgerRoute(str(root.route, 'E7.route')),
-    voucher: {
-      id: voucherId,
-      code: optStr(v.code, 'E7.voucher.code'),
-      voucher_date: day(v.voucher_date, 'E7.voucher.voucher_date'),
-      amount,
-      approval_status: str(v.approval_status, 'E7.voucher.approval_status'),
-      posting_status: optStr(v.posting_status, 'E7.voucher.posting_status'),
-      system_source: optStr(v.system_source, 'E7.voucher.system_source'),
-      account_id: optStr(v.account_id, 'E7.voucher.account_id'),
-      account_name: optStr(v.account_name, 'E7.voucher.account_name'),
-      is_live: bool(v.is_live, 'E7.voucher.is_live'),
-      created_at: instant(v.created_at, 'E7.voucher.created_at'),
-    },
-    subject: {
-      kind: oneOf(s.kind, PROFIT_LEDGER_SUBJECT_KINDS, 'E7.subject.kind'),
-      id: str(s.id, 'E7.subject.id'),
-      name: str(s.name, 'E7.subject.name'),
-      is_deleted: bool(s.is_deleted, 'E7.subject.is_deleted'),
-      has_login: bool(s.has_login, 'E7.subject.has_login'),
-    },
-    at_create: atCreate,
-    now,
-  };
 }
 
 /* ───────────────────────────── E10 profit_manager_ledger_v1 ───────────────────────────── */

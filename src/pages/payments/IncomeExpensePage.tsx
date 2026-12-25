@@ -1,11 +1,8 @@
-import { QuickExpenseProvider, usePageQuickExpense } from '@/components/income-expenses/QuickExpenseProvider';
-import { QuickExpenseFeedback, QuickExpenseToolbar } from '@/components/income-expenses/QuickExpenseActions';
 import { QueryRegion } from "@/components/errors/QueryRegion";
 import { LoadingState } from "@/components/loading/LoadingState";
 import { useIncomeExpenseDetail } from "@/hooks/income-expenses/detailRead";
 import { useState, useCallback, useEffect, useMemo, useRef, Suspense } from "react";
 import { lazyPhonePage } from "@/lib/lazyWithRetry";
-import { useSearchParams } from "react-router-dom";
 import MainLayout from "@/components/layout/MainLayout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,6 +18,7 @@ import { IncomeExpenseStats } from "@/components/income-expenses/IncomeExpenseSt
 import { IncomeExpenseFiltersBar } from "@/components/income-expenses/IncomeExpenseFilters";
 import IncomeExpenseFilterPanel from "@/components/income-expenses/IncomeExpenseFilterPanel";
 import IncomeExpenseList from "@/components/income-expenses/IncomeExpenseList";
+import { VoucherPayBar } from "@/components/income-expenses/VoucherPayBar";
 import { deferDialog } from "@/lib/deferDialog";
 const IncomeExpenseForm = deferDialog(() => import("@/components/income-expenses/IncomeExpenseForm"));
 const IncomeExpenseDetailDialog = deferDialog(() => import("@/components/income-expenses/IncomeExpenseDetailDialog"));
@@ -31,6 +29,7 @@ const IncomeExpenseBatchDetailDialog = deferDialog(() => import("@/components/in
 import {
   useIncomeExpenses,
   useIncomeExpenseStats,
+  useIncomeExpenseUnposted,
   useGenerateRecurringVouchers,
   useIncomeExpenseBatches,
   EMPTY_INCOME_EXPENSE_FILTERS,
@@ -42,10 +41,10 @@ import { usePhoneViewport } from "@/hooks/use-mobile";
 import { useRoomIdsByCode } from "@/hooks/useRoomIdsByCode";
 import { isRoomCodeQuery, resolveSearch } from "@/lib/roomCodeSearch";
 import { usePersistedState } from "@/hooks/usePersistedState";
-import {
-  IE_APPROVAL_STATUS_PARAM_VALUES,
-  IE_LAYER_PARAM_VALUES,
-} from "@/lib/notificationRoutes";
+import { statCardsForFilters } from "@/lib/incomeExpenseStatCards";
+import { CHON_TRANG_THAI, chuKhongKhop, locTheoTrangThai, suaBoLoc, trangThaiDangLoc, type ChonTrangThai } from "@/lib/thuChi/boLoc";
+import { useVoucherFilters } from "@/hooks/income-expenses/useVoucherFilters";
+import { useVoucherSelection } from "@/hooks/income-expenses/useVoucherSelection";
 // Thao tác trên phiếu + hộp xác nhận: một bộ dùng chung với trang điện thoại và Báo cáo lợi nhuận.
 import { useVoucherActions } from "@/hooks/income-expenses/useVoucherActions";
 import VoucherActionDialogs from "@/components/income-expenses/VoucherActionDialogs";
@@ -54,20 +53,13 @@ const IncomeExpenseMobilePage = lazyPhonePage(() => import("./IncomeExpenseMobil
 
 const EMPTY_FILTERS: IncomeExpenseFilters = EMPTY_INCOME_EXPENSE_FILTERS;
 
-// Khoá sessionStorage của bộ lọc — dùng lại ở effect khôi phục sau deep-link,
-// nên khai hằng để hai chỗ không trôi khỏi nhau.
-const FILTERS_STORAGE_KEY = "flt:income-expense:filters";
-
 const IncomeExpenseDesktopPage = () => {
-  const [searchParams, setSearchParams] = useSearchParams();
-
-  // Giữ qua F5 (sessionStorage); param trên URL vẫn THẮNG nhờ effect deep-link.
-  const [filters, setFilters] = usePersistedState<IncomeExpenseFilters>(FILTERS_STORAGE_KEY, () => {
-    const accountId = searchParams.get("account_id");
-    return accountId
-      ? { ...EMPTY_FILTERS, account_id: accountId }
-      : EMPTY_FILTERS;
-  });
+  const pagination = usePagination(20);
+  // setPage là useCallback ổn định, còn `pagination` là object MỚI mỗi render —
+  // đưa cả object vào deps effect dưới là reset trang mỗi render.
+  const { setPage } = pagination;
+  // Giữ qua F5; đường dẫn mở sẵn bộ lọc (Sổ quỹ, thông báo) vẫn thắng.
+  const [filters, setFilters] = useVoucherFilters("flt:income-expense:filters", setPage);
 
   const [searchQuery, setSearchQuery] = usePersistedState("flt:income-expense:search", "");
   // Search đẩy xuống server (list + stats RPC + rooms-lookup) → debounce 350ms
@@ -94,97 +86,6 @@ const IncomeExpenseDesktopPage = () => {
   const detailVoucher = selectedDetail.isSuccess && selectedDetail.fetchStatus === "idle" ? selectedDetail.data ?? null : null;
   const [detailBatchId, setDetailBatchId] = useState<string | null>(null);
   const [formType, setFormType] = useState<"INCOME" | "EXPENSE">("INCOME");
-
-  const pagination = usePagination(20);
-  // setPage là useCallback ổn định, còn `pagination` là object MỚI mỗi render —
-  // đưa cả object vào deps effect dưới là reset trang mỗi render.
-  const { setPage } = pagination;
-
-  // ── Deep-link vào trang Thu chi ───────────────────────────────────────────
-  //  ?account_id=<uuid>                        → lọc theo sổ quỹ (đường cũ, từ màn Sổ quỹ)
-  //  ?approval_status=UNAPPROVED&layer=PENDING → thông báo "Phiếu chờ bạn duyệt"
-  //
-  // BẮT BUỘC có `layer` đi kèm khi lọc theo approval_status: lớp mặc định CASH
-  // tự ép thêm `.eq('approval_status','APPROVED')`, mà postgrest-js append 2 `.eq`
-  // cùng cột thành AND ⇒ danh sách ra 0 DÒNG (bẫy đã đo).
-  //
-  // Deps là [searchParams] (KHÔNG phải [] như trước) để bấm thông báo lúc đang
-  // đứng sẵn ở /income-expense cũng áp được bộ lọc. Chống lặp: xử lý xong là xoá
-  // param khỏi URL + nhớ chữ ký query vừa xử lý.
-  const handledDeepLinkRef = useRef<string | null>(null);
-  // `filters` là usePersistedState (sessionStorage) ⇒ ép layer/approval_status là
-  // GHI ĐÈ bộ lọc user đã chọn, còn dính lại sau khi rời trang. Chụp đúng chuỗi
-  // đã lưu TRƯỚC khi ép và trả lại nguyên trạng lúc unmount.
-  const savedFiltersSnapshotRef = useRef<string | null | undefined>(undefined);
-
-  useEffect(() => {
-    const accountId = searchParams.get("account_id");
-    const rawApproval = searchParams.get("approval_status");
-    const rawLayer = searchParams.get("layer");
-    if (!accountId && !rawApproval && !rawLayer) {
-      handledDeepLinkRef.current = null;
-      return;
-    }
-    const signature = `${accountId ?? ""}|${rawApproval ?? ""}|${rawLayer ?? ""}`;
-    if (handledDeepLinkRef.current === signature) return;
-    handledDeepLinkRef.current = signature;
-
-    const approvalStatus =
-      rawApproval && IE_APPROVAL_STATUS_PARAM_VALUES.has(rawApproval)
-        ? (rawApproval as IncomeExpenseFilters["approval_status"])
-        : null;
-    const layer =
-      rawLayer && IE_LAYER_PARAM_VALUES.has(rawLayer)
-        ? (rawLayer as IncomeExpenseFilters["layer"])
-        : null;
-    // Link chạm tới danh sách ⇒ cặp (approval_status, layer) do LINK quyết định
-    // HOÀN TOÀN, không trộn với giá trị đang lưu. Trộn là đẻ ra tổ hợp mâu thuẫn
-    // ⇒ 0 DÒNG: lớp CASH ép `.eq('APPROVED')` cạnh `.eq('UNAPPROVED')`, lớp
-    // PENDING ép `.neq('CANCELLED')` cạnh `.eq('CANCELLED')`.
-    // Thiếu vế nào thì lấy mặc định trung tính: approval `ALL_ACTIVE`, layer null
-    // (= "Tất cả", không ràng buộc lớp).
-    const hasListIntent = approvalStatus !== null || layer !== null;
-
-    if (hasListIntent && savedFiltersSnapshotRef.current === undefined) {
-      try {
-        savedFiltersSnapshotRef.current = sessionStorage.getItem(FILTERS_STORAGE_KEY);
-      } catch {
-        savedFiltersSnapshotRef.current = null;
-      }
-    }
-
-    setFilters((f) => ({
-      ...f,
-      ...(accountId ? { account_id: accountId } : null),
-      ...(hasListIntent
-        ? { approval_status: approvalStatus ?? "ALL_ACTIVE", layer }
-        : null),
-    }));
-    setPage(1);
-
-    // Xoá query để URL sạch — filter chip vẫn hiển thị cái đang lọc.
-    const next = new URLSearchParams(searchParams);
-    next.delete("account_id");
-    next.delete("approval_status");
-    next.delete("layer");
-    setSearchParams(next, { replace: true });
-  }, [searchParams, setFilters, setSearchParams, setPage]);
-
-  // Rời trang → trả bộ lọc đã lưu về đúng trạng thái trước deep-link. Phải ghi
-  // THẲNG sessionStorage: setState lúc unmount không còn effect nào chạy để lưu.
-  useEffect(
-    () => () => {
-      const snapshot = savedFiltersSnapshotRef.current;
-      if (snapshot === undefined) return;
-      try {
-        if (snapshot === null) sessionStorage.removeItem(FILTERS_STORAGE_KEY);
-        else sessionStorage.setItem(FILTERS_STORAGE_KEY, snapshot);
-      } catch {
-        // Storage bị chặn — bỏ qua, bộ lọc chỉ không khôi phục được.
-      }
-    },
-    [],
-  );
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(searchQuery), 350);
@@ -222,8 +123,6 @@ const IncomeExpenseDesktopPage = () => {
     // chọn đúng 1 toà thì truyền kèm building_id đơn để view đó vẫn lọc được
     // (với list/stats, building_ids ưu tiên nên không đổi kết quả).
     building_id: buildingIds.length === 1 ? buildingIds[0] : null,
-    // B4: lớp phiếu — mặc định TIỀN THẬT; user đổi qua tab (null = Tất cả).
-    layer: filters.layer === undefined ? 'CASH' : filters.layer,
     amount_target: parsedSearch.amountTarget,
     // Tìm theo mã phòng → ghi đè bộ lọc phòng (nếu có) bằng các phòng khớp.
     room_ids: parsedSearch.roomIds ?? filters.room_ids,
@@ -252,7 +151,7 @@ const IncomeExpenseDesktopPage = () => {
   // Khi bật lại một danh sách đã đổi bộ lọc lúc ẩn, placeholder vẫn mang
   // trạng thái thành công. Không dùng các dòng cũ cho thao tác hoặc tra quyền.
   const waitingForList = activeListQuery.isPlaceholderData || searchQuery !== debouncedSearch || parsedSearch.pending;
-  const quickExpense = usePageQuickExpense(JSON.stringify([effectiveFilters, searchQuery, viewMode]), activeListQuery.isSuccess && !activeListQuery.isFetching && !waitingForList);
+  const khongKhop = chuKhongKhop(filters, debouncedSearch);
   const listVouchers = viewMode === "individual" && !listQuery.isPlaceholderData ? listResult?.data : undefined;
   const vouchers = listVouchers ?? [];
   const totalCount = listResult?.totalCount ?? 0;
@@ -266,24 +165,18 @@ const IncomeExpenseDesktopPage = () => {
 
   const statsQuery = useIncomeExpenseStats(effectiveFilters, { keepPreviousData: true, inlineErrors: true });
   const { data: stats, isLoading: isStatsLoading } = statsQuery;
+  const { data: unposted } = useIncomeExpenseUnposted(effectiveFilters);
+  const trangThai = trangThaiDangLoc(filters);
 
   const generateRecurringMutation = useGenerateRecurringVouchers();
-  // Mọi thao tác trên phiếu (duyệt, chi, huỷ, khôi phục…) + hộp xác nhận: một bộ dùng chung với
-  // trang điện thoại và Báo cáo lợi nhuận (useVoucherActions / VoucherActionDialogs). Phiếu đang
-  // mở chi tiết cũng được hỏi máy chủ trước (nút Huỷ) dù không nằm trong trang danh sách.
+  // Mọi thao tác trên phiếu (chi, hoàn tác, huỷ, sửa…) và hộp của chúng: một bộ dùng chung với trang điện thoại và Báo cáo
+  // lợi nhuận. Phiếu đang mở chi tiết cũng được hỏi trước các nút dù không nằm trong trang danh sách.
   const actionVouchers = useMemo(() => {
     const list = listVouchers ?? [];
     return detailVoucher && !list.some((v) => v.id === detailVoucher.id) ? [...list, detailVoucher] : list;
   }, [listVouchers, detailVoucher]);
-  const actions = useVoucherActions({ vouchers: actionVouchers });
-
-  const handleFiltersChange = useCallback(
-    (newFilters: IncomeExpenseFilters) => {
-      setFilters(newFilters);
-      setPage(1);
-    },
-    [setFilters, setPage]
-  );
+  const selection = useVoucherSelection(JSON.stringify([effectiveFilters, searchQuery, viewMode]), actionVouchers);
+  const actions = useVoucherActions({ vouchers: actionVouchers, onChanged: selection.clear });
 
   // Chỉ cập nhật ô nhập; reset trang do effect trên debouncedSearch lo.
   const handleSearchChange = useCallback(
@@ -333,19 +226,6 @@ const IncomeExpenseDesktopPage = () => {
     },
     [searchQuery, setPage, setViewMode]
   );
-
-  const statsData = stats ?? {
-    totalIncome: 0,
-    totalExpense: 0,
-    difference: 0,
-    internalCount: 0,
-    internalIncome: 0,
-    internalExpense: 0,
-    pendingCount: 0,
-    pendingTotal: 0,
-    pendingIncome: 0,
-    pendingExpense: 0,
-  };
 
   // ============== DESKTOP LAYOUT ==============
   return (
@@ -401,20 +281,18 @@ const IncomeExpenseDesktopPage = () => {
 
         <IncomeExpenseFiltersBar
           filters={filters}
-          onChange={handleFiltersChange}
+          onChange={setFilters}
         />
 
         <QueryRegion label="thống kê thu chi" queries={[statsQuery]} skeleton="cards" rows={3}>
         <IncomeExpenseStats
-          stats={statsData}
+          cards={statCardsForFilters(filters, stats, unposted)}
           isLoading={isStatsLoading}
-          onShowInternal={() => handleFiltersChange({ ...filters, layer: 'INTERNAL' })}
-          onShowPending={() => handleFiltersChange({ ...filters, layer: 'PENDING' })}
         />
         </QueryRegion>
 
         {/* View mode toggle + Search */}
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Tabs value={viewMode} onValueChange={handleViewModeChange}>
             <TabsList>
               <TabsTrigger value="individual" className="gap-1.5">
@@ -427,42 +305,18 @@ const IncomeExpenseDesktopPage = () => {
               </TabsTrigger>
             </TabsList>
           </Tabs>
-          {/* B4: LỚP phiếu — Tiền thật (mặc định) / Nội bộ / Chờ xử lý / Tất cả */}
-          {viewMode === "individual" && (
-            <Tabs
-              value={filters.layer === undefined ? 'CASH' : filters.layer ?? 'ALL'}
-              onValueChange={(v) =>
-                handleFiltersChange({
-                  ...filters,
-                  layer: v === 'ALL' ? null : (v as 'CASH' | 'INTERNAL' | 'PENDING'),
-                })
-              }
-            >
-              <TabsList>
-                <TabsTrigger value="CASH">Tiền thật</TabsTrigger>
-                <TabsTrigger value="INTERNAL" className="gap-1">
-                  Nội bộ
-                  {(statsData.internalCount ?? 0) > 0 && (
-                    <span className="rounded-full bg-slate-200 px-1.5 text-[11px] tabular-nums">
-                      {statsData.internalCount}
-                    </span>
+          <Tabs value={trangThai} onValueChange={(v) => setFilters(suaBoLoc(filters, locTheoTrangThai(v as ChonTrangThai)))}>
+            <TabsList>
+              {CHON_TRANG_THAI.map(({ value, label }) => (
+                <TabsTrigger key={value} value={value} className="gap-1">
+                  {label}
+                  {value === "CHUA_CHI" && !!unposted?.chuaChi.count && (
+                    <span className="rounded-full bg-amber-200 px-1.5 text-[11px] tabular-nums">{unposted.chuaChi.count}</span>
                   )}
                 </TabsTrigger>
-                <TabsTrigger value="PENDING" className="gap-1">
-                  Chờ xử lý
-                  {(statsData.pendingCount ?? 0) > 0 && (
-                    <span className="rounded-full bg-amber-200 px-1.5 text-[11px] tabular-nums">
-                      {statsData.pendingCount}
-                    </span>
-                  )}
-                </TabsTrigger>
-                <TabsTrigger value="ALL">Tất cả</TabsTrigger>
-              </TabsList>
-              {(filters.layer === undefined || filters.layer === 'CASH') && (
-                <p className="mt-1 text-xs text-muted-foreground">Phiếu đã duyệt trên sổ thật, loại trừ nguồn nội bộ. Kiểm tra trạng thái ghi sổ khi đối chiếu.</p>
-              )}
-            </Tabs>
-          )}
+              ))}
+            </TabsList>
+          </Tabs>
           <div className="relative flex-1 max-w-md ml-auto">
             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
             <Input
@@ -484,43 +338,31 @@ const IncomeExpenseDesktopPage = () => {
           </div>
         </div>
 
-        {viewMode === "individual" ? <QuickExpenseToolbar quick={quickExpense} filters={effectiveFilters} search={parsedSearch.text} /> : <QuickExpenseFeedback quick={quickExpense} />}
+        <VoucherPayBar selection={selection} actions={actions} disabled={waitingForList} />
         <QueryRegion label="danh sách phiếu thu chi" queries={[activeListQuery]} skeleton="table" rows={8}>
         {waitingForList ? (
           <LoadingState label="danh sách phiếu thu chi" variant="table" rows={8} onRetry={() => void activeListQuery.refetch()} />
         ) : viewMode === "individual" ? (
           <IncomeExpenseList
-            quickExpense={quickExpense}
             vouchers={vouchers}
             isLoading={isLoading}
             onView={handleView}
-            onCancel={actions.cancel}
-            onRestore={actions.restore}
-            onStopRecurring={actions.stopRecurring}
-            onEdit={actions.edit}
-            onQuickEdit={actions.quickEdit}
-            onApprove={actions.approve}
-            onPostApproved={actions.postApproved}
-            onReversePosting={actions.reverse}
-            onUnapprove={actions.unapprove}
-            onVerify={actions.verify}
-            onCopy={actions.copy}
-            onHistory={actions.history}
-            cancelEligibility={actions.cancelEligibility}
-            incomeCancelEligibility={actions.incomeCancelEligibility}
+            actions={actions}
+            selection={selection}
             pagination={pagination}
             totalCount={totalCount}
+            khongKhop={khongKhop}
           />
         ) : (
           <IncomeExpenseBatchList
-            quickExpense={quickExpense}
             batches={batches}
             isLoading={isBatchLoading}
             onView={handleViewBatch}
-            onCancel={actions.cancelBatch}
+            actions={actions}
             onEdit={handleViewBatch}
             pagination={pagination}
             totalCount={batchTotalCount}
+            khongKhop={khongKhop}
           />
         )}
         </QueryRegion>
@@ -538,7 +380,6 @@ const IncomeExpenseDesktopPage = () => {
         defaultType={formType}
       />
       <IncomeExpenseDetailDialog
-        quickExpense={quickExpense}
         open={!!detailVoucherId}
         onOpenChange={(o) => {
           if (!o) setDetailVoucher(null);
@@ -547,32 +388,15 @@ const IncomeExpenseDesktopPage = () => {
         organizationIdHint={detailOrgHint}
         previewVoucher={detailPreview}
         voucher={detailVoucher}
-        onCancel={actions.cancel}
-        onRestore={actions.restore}
-        onEdit={actions.edit}
-        onQuickEdit={actions.quickEdit}
-        onApprove={actions.approve}
-        onUnapprove={actions.unapprove}
-        onCopy={actions.copy}
-        onPostApproved={actions.postApproved}
-        onReversePosting={actions.reverse}
-        onVerify={actions.verify}
-        onHistory={actions.history}
-        onStopRecurring={actions.stopRecurring}
-        cancelEligibility={actions.cancelEligibility}
-        incomeCancelEligibility={actions.incomeCancelEligibility}
+        actions={actions}
       />
       <IncomeExpenseBatchDetailDialog
-        quickExpense={quickExpense}
         open={!!detailBatch}
         onOpenChange={(o) => {
           if (!o) setDetailBatchId(null);
         }}
         batch={detailBatch}
-        onCancel={actions.cancelBatch}
-        onEditVoucher={actions.edit}
-        onCancelVoucher={actions.cancel}
-        onApproveVoucher={actions.approve}
+        actions={actions}
       />
       <IncomeExpenseImportDialog
         open={isImportOpen}
@@ -583,7 +407,7 @@ const IncomeExpenseDesktopPage = () => {
         onOpenChange={setIsFilterPanelOpen}
         filters={filters}
         emptyFilters={EMPTY_FILTERS}
-        onApply={handleFiltersChange}
+        onApply={setFilters}
         side="right"
       />
 
@@ -597,13 +421,9 @@ const IncomeExpenseDesktopPage = () => {
 // từ matchMedia để không nháy desktop / không mount query nặng trên điện thoại.
 export default function IncomeExpensePage() {
   const isPhone = usePhoneViewport();
-  return (
-    <QuickExpenseProvider>
-      {isPhone ? (
-        <Suspense fallback={null}>
-          <IncomeExpenseMobilePage />
-        </Suspense>
-      ) : <IncomeExpenseDesktopPage />}
-    </QuickExpenseProvider>
-  );
+  return isPhone ? (
+    <Suspense fallback={null}>
+      <IncomeExpenseMobilePage />
+    </Suspense>
+  ) : <IncomeExpenseDesktopPage />;
 }

@@ -6,7 +6,7 @@
 // lại"; chỉ khi hỏng mới có nút Thử lại/Đóng rõ ràng. Ràng buộc đợt 28/09 giữ
 // nguyên: chưa có bản đọc đầy đủ vừa tải thì không hiện dữ liệu phiếu.
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import type { ReactNode } from "react";
@@ -38,6 +38,16 @@ vi.mock("@/hooks/useIncomeExpenses", () => ({
   useUpdateBatchAccount: () => ({ mutate: vi.fn(), isPending: false }),
 }));
 vi.mock("@/hooks/useIsAdmin", () => ({ useIsAdmin: () => ({ data: false }), useIsSuperAdmin: () => ({ data: false }) }));
+// Phiếu nào làm được gì do máy chủ trả lời; bài này kiểm KHOÁ nút lúc đọc lại nên cho sẵn đủ nút.
+vi.mock("@/hooks/thu-chi/useThuChiNut", () => ({
+  useThuChiNut: () => ({
+    data: { v: {
+      voucherId: "v", state: "CHUA_CHI", pay: { allowed: true, reason: null, lockedCashbookId: null, hasImage: false },
+      undo: { allowed: true, reason: null }, cancel: { allowed: true, reason: null, mode: "THUONG", effects: [] }, warnings: [],
+    } },
+    isError: false, refetch: vi.fn(),
+  }),
+}));
 const quyen = vi.hoisted(() => ({ data: {} as Record<string, unknown> }));
 vi.mock("@/hooks/useMyPermissions", () => ({ useMyPermissions: () => ({ data: quyen.data }) }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ data: { id: "u" } }) }));
@@ -48,7 +58,6 @@ vi.mock("@/hooks/useIsCompanyOwner", () => ({ useIsCompanyOwner: () => ({ data: 
 vi.mock("@/hooks/useReservationSettlement", () => ({
   useReservationSettlementForVoucher: () => ({ data: null, error: null, isSuccess: true, isLoading: false }),
 }));
-vi.mock("@/lib/financeV2Route", () => ({ useFinanceV2Routes: () => ({ getOrg: () => null }), isCanonicalRead: () => false }));
 vi.mock("@/components/income-expenses/PayViaBankAppSheet", () => {
   const Tam = ({ open }: { open: boolean }) => (open ? <div>tam-chi-qua-app</div> : null);
   return { default: Tam, PayViaBankAppSheet: Tam };
@@ -72,6 +81,7 @@ import IncomeExpenseDetailMobile from "../IncomeExpenseDetailMobile";
 import { IncomeExpenseDetailDialog } from "../IncomeExpenseDetailDialog";
 import { IncomeExpenseBatchDetailMobile } from "../IncomeExpenseBatchDetailMobile";
 import type { IncomeExpenseBatchSummary } from "@/hooks/useIncomeExpenses";
+import type { VoucherActions } from "@/hooks/income-expenses/useVoucherActions";
 
 function wrap(node: ReactNode) {
   return (
@@ -80,10 +90,13 @@ function wrap(node: ReactNode) {
     </QueryClientProvider>
   );
 }
+const LENH = ["pay", "undo", "cancel", "edit", "quickEdit", "restore", "copy", "verify", "history", "stopRecurring"];
+const boThaoTac = (rieng: Record<string, unknown> = {}) =>
+  ({ ...Object.fromEntries(LENH.map((k) => [k, vi.fn()])), ...rieng }) as unknown as VoucherActions;
 function setState(next: Partial<typeof detail>) {
   Object.assign(detail, { data: null, error: null, isFetching: false, isFetchedAfterMount: true, isSuccess: false, isPlaceholderData: false, isPaused: false }, next);
 }
-/** Phiếu chờ duyệt đầy đủ hạng mục — như dòng danh sách đã làm giàu bằng RPC chi tiết. */
+/** Phiếu chưa chi đầy đủ hạng mục — như dòng danh sách đã làm giàu bằng RPC chi tiết. */
 const listRow = {
   id: "v", type: "EXPENSE", code: "PC-TEST", name: "Phiếu thử", total_amount: 100, user_id: "u",
   approval_status: "UNAPPROVED", attachments: [], items: [], contract_id: null, invoice_id: null,
@@ -103,43 +116,39 @@ afterEach(() => {
 // Chủ chốt 30/09/2026: bấm phiếu là hiện NGAY từ dòng danh sách; nút thao tác khoá
 // tới khi bản đọc mới về; bản mới báo hết quyền hoặc lỗi thì ẩn nội dung.
 describe("chi tiết phiếu hiện ngay từ dòng danh sách", () => {
-  const open = (onApprove = vi.fn()) =>
-    wrap(<IncomeExpenseDetailMobile voucherId="v" onClose={() => {}} onApprove={onApprove} />);
-  // Từ 28/10/2026 nút Duyệt xét quyền duyệt ở toà của phiếu như máy chủ (voucherActionRules); phiếu thử
-  // không gắn toà ⇒ cần quyền cấp công ty. Khối này kiểm KHOÁ nút, không kiểm quyền — cấp sẵn quyền duyệt.
-  beforeEach(() => { quyen.data = { income_expenses: { approve: { org_wide: true, building_ids: [] } } }; });
-  afterEach(() => { quyen.data = {}; });
+  const open = (pay = vi.fn()) =>
+    wrap(<IncomeExpenseDetailMobile voucherId="v" onClose={() => {}} actions={boThaoTac({ pay })} />);
 
   it("có bản xem trước: nội dung hiện ngay, nút thao tác khoá, báo đang cập nhật", () => {
     setState({ data: listRow, isPlaceholderData: true, isSuccess: true, isFetching: true, isFetchedAfterMount: false });
     render(open());
     expect(screen.getByText("PC-TEST")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Duyệt" }).matches(":disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Chi" }).matches(":disabled")).toBe(true);
     expect(screen.getByText(/Đang cập nhật/)).toBeTruthy();
     expect(screen.queryByText("Thử lại")).toBeNull();
   });
 
   it("bản xem trước KHÔNG BAO GIỜ mở khoá nút — kể cả khi các cờ khác báo đã tải xong", () => {
-    // Nút duyệt/chi chỉ mở theo bản đọc mới. Cờ isPlaceholderData là hàng rào cuối,
+    // Nút tiền chỉ mở theo bản đọc mới. Cờ isPlaceholderData là hàng rào cuối,
     // không dựa vào việc thư viện luôn kèm isFetching=true cho bản xem trước.
     setState({ data: listRow, isPlaceholderData: true, isSuccess: true, isFetching: false, isFetchedAfterMount: true });
     render(open());
     expect(screen.getByText("PC-TEST")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Duyệt" }).matches(":disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Chi" }).matches(":disabled")).toBe(true);
     expect(screen.getByText(/Đang cập nhật/)).toBeTruthy();
   });
 
   it("bản đọc mới về: mở khoá nút, hết dòng đang cập nhật", () => {
     setState({ data: listRow, isPlaceholderData: true, isSuccess: true, isFetching: true, isFetchedAfterMount: false });
-    const onApprove = vi.fn();
-    const view = render(open(onApprove));
+    const pay = vi.fn();
+    const view = render(open(pay));
     setState({ data: listRow, isSuccess: true, isFetching: false, isFetchedAfterMount: true });
-    view.rerender(open(onApprove));
-    const approve = screen.getByRole("button", { name: "Duyệt" });
-    expect(approve.matches(":disabled")).toBe(false);
+    view.rerender(open(pay));
+    const chi = screen.getByRole("button", { name: "Chi" });
+    expect(chi.matches(":disabled")).toBe(false);
     expect(screen.queryByText(/Đang cập nhật/)).toBeNull();
-    fireEvent.click(approve);
-    expect(onApprove).toHaveBeenCalledTimes(1);
+    fireEvent.click(chi);
+    expect(pay).toHaveBeenCalledTimes(1);
   });
 
   it("bản đọc mới báo hết quyền: ẩn nội dung đang xem trước", () => {
@@ -155,7 +164,7 @@ describe("chi tiết phiếu hiện ngay từ dòng danh sách", () => {
     setState({ data: listRow, isSuccess: true, isFetching: true, isFetchedAfterMount: true });
     render(open());
     expect(screen.getByText("PC-TEST")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Duyệt" }).matches(":disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Chi" }).matches(":disabled")).toBe(true);
   });
 
   it("làm mới hỏng: không giữ nội dung cũ, báo lỗi kèm Thử lại", () => {
@@ -165,11 +174,11 @@ describe("chi tiết phiếu hiện ngay từ dòng danh sách", () => {
     expect(screen.getByRole("button", { name: "Thử lại" })).toBeTruthy();
   });
 
-  it("máy tính: bản xem trước hiện ngay, nút Duyệt khoá tới khi bản mới về", () => {
+  it("máy tính: bản xem trước hiện ngay, nút Chi khoá tới khi bản mới về", () => {
     setState({ data: listRow, isPlaceholderData: true, isSuccess: true, isFetching: true, isFetchedAfterMount: false });
-    render(wrap(<IncomeExpenseDetailDialog open voucherId="v" voucher={null} onOpenChange={() => {}} onApprove={() => {}} />));
+    render(wrap(<IncomeExpenseDetailDialog open voucherId="v" voucher={null} onOpenChange={() => {}} actions={boThaoTac()} />));
     expect(screen.getByText("PC-TEST")).toBeTruthy();
-    expect(screen.getByTitle("Duyệt phiếu").matches(":disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Chi" }).matches(":disabled")).toBe(true);
     // Các khối vẫn cách nhau như khi là con trực tiếp của lưới DialogContent (gap-4).
     expect(document.querySelector("fieldset")?.className).toMatch(/(^|\s)grid(\s|$)/);
     expect(document.querySelector("fieldset")?.className).toMatch(/(^|\s)gap-4(\s|$)/);
@@ -181,9 +190,7 @@ describe("chi tiết phiếu hiện ngay từ dòng danh sách", () => {
     attachments: ["https://kho.test/a.png"],
   };
   const openAll = () =>
-    wrap(<IncomeExpenseDetailMobile voucherId="v" onClose={() => {}} onApprove={vi.fn()} onEdit={vi.fn()}
-      onQuickEdit={vi.fn()} onCancel={vi.fn()} onRestore={vi.fn()} onCopy={vi.fn()} onPostApproved={vi.fn()}
-      onReversePosting={vi.fn()} />);
+    wrap(<IncomeExpenseDetailMobile voucherId="v" onClose={() => {}} actions={boThaoTac()} />);
 
   it("đang khoá: MỌI nút thao tác khoá; chỉ nút Đóng và ô ảnh đính kèm (chỉ để xem) còn bấm được", () => {
     setState({ data: payable, isPlaceholderData: true, isSuccess: true, isFetching: true, isFetchedAfterMount: false });
@@ -193,6 +200,7 @@ describe("chi tiết phiếu hiện ngay từ dòng danh sách", () => {
     expect(nut.filter(chiDeXem).length).toBeGreaterThanOrEqual(2); // Đóng + 1 ô ảnh
     expect(nut.filter(chiDeXem).every((b) => !b.matches(":disabled"))).toBe(true);
     const thaoTac = nut.filter((b) => !chiDeXem(b));
+    for (const ten of ["Chi", "Huỷ"]) expect(thaoTac.some((b) => b.textContent === ten)).toBe(true);
     expect(thaoTac.some((b) => /Chi tiền qua app/.test(b.textContent ?? ""))).toBe(true);
     expect(thaoTac.filter((b) => !b.matches(":disabled")).map((b) => b.textContent || b.title)).toEqual([]);
   });
@@ -247,7 +255,7 @@ describe("chi tiết phiếu hiện ngay từ dòng danh sách", () => {
     setState({ data: listRow, isSuccess: true, isFetching: false, isFetchedAfterMount: true, isPaused: true });
     render(open());
     expect(screen.getByText("PC-TEST")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Duyệt" }).matches(":disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "Chi" }).matches(":disabled")).toBe(true);
   });
 });
 
@@ -407,7 +415,7 @@ describe("chi tiết phiếu trên điện thoại — trạng thái đọc", ()
 
   it("chi tiết đợt đang tải: cũng không mời Thử lại", () => {
     setState({ isFetching: true, isFetchedAfterMount: false });
-    render(wrap(<IncomeExpenseBatchDetailMobile batch={batch} onClose={() => {}} />));
+    render(wrap(<IncomeExpenseBatchDetailMobile batch={batch} actions={boThaoTac()} onClose={() => {}} />));
     expect(screen.getByRole("status").textContent).toContain("Đang tải chi tiết đợt…");
     expect(screen.queryByText("Thử lại")).toBeNull();
     expect(screen.queryByText("Đợt thử")).toBeNull();

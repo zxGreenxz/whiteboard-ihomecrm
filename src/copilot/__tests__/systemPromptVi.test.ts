@@ -49,21 +49,21 @@ describe('prompt KHÔNG được nhắc tool không tồn tại', () => {
 
 describe('từ điển nghiệp vụ — nghĩa RIÊNG của sản phẩm này', () => {
   it('nêu đủ các khái niệm dễ hiểu sai nhất', () => {
-    for (const khai of ['Cọc', 'thanh lý', 'gia hạn', 'nhượng', 'công tơ', 'UNAPPROVED', 'POSTED', 'Sổ quỹ', 'maker']) {
+    for (const khai of ['Cọc', 'thanh lý', 'gia hạn', 'nhượng', 'công tơ', 'Chưa chi', 'Đã chi', 'POSTED', 'Sổ quỹ', 'Hoàn tác']) {
       expect(TU_DIEN_NGHIEP_VU.toLowerCase(), khai).toContain(khai.toLowerCase());
     }
   });
 
-  it('phân biệt ĐÃ DUYỆT với ĐÃ VÀO SỔ, và doanh thu với tiền đã thu', () => {
-    // Hai chỗ nhầm đắt nhất: mô hình coi APPROVED là tiền đã vào sổ, và coi
+  it('phân biệt CHƯA CHI với ĐÃ CHI, và doanh thu với tiền đã thu', () => {
+    // Hai chỗ nhầm đắt nhất: mô hình coi phiếu Chưa chi là tiền đã ra khỏi sổ, và coi
     // doanh thu là tiền mặt đã thu. Cả hai đều cho một con số nghe rất hợp lý.
-    expect(TU_DIEN_NGHIEP_VU).toContain('vào sổ');
+    expect(TU_DIEN_NGHIEP_VU).toContain('chưa trừ sổ quỹ');
     expect(TU_DIEN_NGHIEP_VU).toMatch(/Doanh thu ≠ tiền đã thu/);
   });
 
-  it('nói rõ giới hạn: chỉ lập NHÁP, người dùng mới là người duyệt', () => {
-    expect(TU_DIEN_NGHIEP_VU).toMatch(/NH[ÁA]P/);
-    expect(TU_DIEN_NGHIEP_VU).toMatch(/không phải người phê duyệt|không.*duyệt/i);
+  it('nói rõ giới hạn: chỉ lập phiếu Chưa chi, người giữ sổ mới bấm Chi', () => {
+    expect(TU_DIEN_NGHIEP_VU).toMatch(/lập được phiếu chi ở Chưa chi/);
+    expect(TU_DIEN_NGHIEP_VU).toMatch(/không bấm Chi, không vào sổ/);
   });
 
   it('gọn — dưới 40 dòng, vì nó đi kèm MỌI request', () => {
@@ -83,7 +83,7 @@ describe('luật trích nguồn', () => {
     expect(viDuCoSo.length).toBeGreaterThanOrEqual(3);
     // Ví dụ 5 là đường GHI: nó cố ý không có nguồn tra cứu mà có câu dừng lại.
     for (const d of viDuCoSo) {
-      expect(d.includes('(nguồn:') || d.includes('chờ duyệt'), d).toBe(true);
+      expect(d.includes('(nguồn:') || d.includes('Không tự xác nhận'), d).toBe(true);
     }
     expect(VI_DU_MAU).toContain('1.500.000 đ');
   });

@@ -80,8 +80,8 @@ export type NotificationEventKey = (typeof NOTIFICATION_EVENT_KEYS)[number];
 export const PUSH_FOLLOWS_IN_APP_KEYS: ReadonlySet<NotificationEventKey> = new Set<NotificationEventKey>(["E1", "E2", "E3", "E4", "E5", "E6", ...ADDITIONAL_NOTIFICATION_KEYS]);
 
 /**
- * Ô ngưỡng tiền chỉ có nghĩa ở họ THÔNG TIN có truyền số tiền (NOTIF-SETTINGS-9): E1/E4 truyền
- * NULL nên ngưỡng vô tác dụng; E5/E6a/E6b là việc chờ tôi — lọc theo tiền là nuốt việc. Cấu hình
+ * Ô ngưỡng tiền chỉ có nghĩa ở họ THÔNG TIN có truyền số tiền (NOTIF-SETTINGS-9): E4 và phần đếm
+ * phiếu của E1 truyền NULL nên ngưỡng vô tác dụng, còn cảnh báo chi vượt mức (cùng họ E1) phải tới đủ; E5/E6a/E6b là việc chờ tôi — lọc theo tiền là nuốt việc. Cấu hình
  * chỉ có MỘT khoá `E6` cho cả E6a/b/c nên chưa tách được E6c ⇒ chỉ E2, E3.
  */
 export const ORG_MIN_AMOUNT_KEYS: ReadonlySet<NotificationEventKey> = new Set<NotificationEventKey>(["E2", "E3"]);
@@ -92,16 +92,17 @@ export const NOTIFICATION_EVENT_LABELS: Record<
   { title: string; desc: string }
 > = {
   E1: {
-    title: "Phiếu chờ tôi duyệt",
-    desc: "Gộp mỗi lượt: có bao nhiêu phiếu thu chi đang chờ chữ ký của bạn.",
+    title: "Phiếu chưa chi và khoản chi cần xem lại",
+    desc: "Có bao nhiêu phiếu chưa chi bạn được chi; báo ngay khi có khoản chi vượt mức.",
   },
   E2: {
-    title: "Phiếu của tôi được duyệt / bị từ chối",
+    title: "Phiếu của tôi được chi hoặc bị huỷ",
     desc: "Kết quả xử lý phiếu do bạn lập.",
   },
   E3: {
-    title: "Phiếu chờ duyệt bị huỷ",
-    desc: "Báo người duyệt biết khỏi phải chờ nữa.",
+    // Máy chủ chỉ còn gửi E3 cho phiếu THU đang chờ (`notify_ie_lifecycle_v1`); phiếu chi chưa chi bị huỷ thì không gửi.
+    title: "Phiếu chờ thu bị huỷ",
+    desc: "Báo người duyệt phiếu thu biết không cần xử lý nữa.",
   },
   E4: {
     title: "Việc được giao & nhắc việc",

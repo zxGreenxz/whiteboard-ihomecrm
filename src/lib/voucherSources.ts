@@ -10,6 +10,8 @@
 //   cờ này là fallback khi phiếu lịch sử còn nằm trên sổ thực.
 //   handover.transfer KHÔNG internal: tiền mặt thật di chuyển giữa hai két.
 
+import { suyTrangThai, type DongPhieu } from "./thuChi/hopDong";
+
 export interface VoucherSourceMeta {
   label: string;
   group:
@@ -89,29 +91,6 @@ export const VOUCHER_GROUPS: string[] = [
 export const isInternalSource = (src?: string | null): boolean =>
   !!(src && VOUCHER_SOURCES[src]?.internal);
 
-/**
- * Phân lớp phiếu cho trang Thu chi (đúng mô hình đã chốt 04/07):
- * - PENDING : chờ xử lý (nháp/chưa duyệt hoặc CHƯA CHỌN SỔ) — không vào tổng.
- * - INTERNAL: bút toán nội bộ — mọi chân đều sổ ảo, HOẶC nguồn internal
- *             (phiếu lịch sử còn nằm sổ thực) — hiển thị trung tính, không vào
- *             tổng TIỀN THẬT.
- * - CASH    : tiền thật đã vào sổ.
- * - CANCELLED: đã huỷ.
- */
-export type VoucherLayer = "CASH" | "INTERNAL" | "PENDING" | "CANCELLED";
-
-export function voucherLayer(v: {
-  approval_status?: string | null;
-  account_id?: string | null;
-  system_source?: string | null;
-  account_is_virtual?: boolean | null;
-  change_account_is_virtual?: boolean | null;
-}): VoucherLayer {
-  if (v.approval_status === "CANCELLED") return "CANCELLED";
-  if (v.approval_status === "UNAPPROVED" || !v.account_id) return "PENDING";
-  const legsVirtual =
-    v.account_is_virtual === true &&
-    (v.change_account_is_virtual == null || v.change_account_is_virtual === true);
-  if (legsVirtual || isInternalSource(v.system_source)) return "INTERNAL";
-  return "CASH";
-}
+/** Phiếu không có tiền ra vào: hiện màu trung tính, không dấu cộng trừ, không nằm trong tổng Thu, Chi. */
+export const laPhieuNoiBo = (v: DongPhieu & { system_source?: string | null }): boolean =>
+  suyTrangThai(v) === "GHI_NHAN" || isInternalSource(v.system_source);

@@ -1,6 +1,6 @@
 ---
-title: "Thu chi — tạo phiếu, duyệt & in"
-description: "Lập phiếu thu/chi theo hạng mục, sửa phiếu chờ duyệt có lưu vết, phân biệt Duyệt với Thu/Chi (ghi sổ), mở lại và huỷ phiếu."
+title: "Thu chi — lập phiếu, Chi, Hoàn tác, Huỷ"
+description: "Lập phiếu thu/chi, bấm Chi một lần từ sổ bạn đang giữ, chi nhiều phiếu cùng lúc, sửa phiếu chưa chi, hoàn tác và huỷ phiếu."
 routes: ["/income-expense", "/income-expense/voucher/:id"]
 permissions: [{module: income_expenses, action: view}]
 viewport: desktop
@@ -12,43 +12,44 @@ captured:
 status: published
 ---
 
-# Thu chi — tạo phiếu, duyệt & in
+# Thu chi — lập phiếu, Chi, Hoàn tác, Huỷ
 
-Màn **Thu chi** (menu **Tài chính → Thu chi**, đường dẫn `/income-expense`) quản lý mọi phiếu thu/chi của công ty: phiếu lập tay, phiếu ghi nhanh từ [Ví cá nhân](/03-quan-ly-van-hanh/vi-ca-nhan/), và phiếu hệ thống sinh từ thu tiền hoá đơn, cọc, hoa hồng, thanh lý. Các đường dẫn cũ `/payments`, `/payments/income-expense` tự chuyển về `/income-expense`.
+Màn **Thu chi** (menu **Tài chính → Thu chi**, đường dẫn `/income-expense`) quản lý mọi phiếu thu/chi của công ty: phiếu lập tay, phiếu ghi nhanh từ [Ví cá nhân](/03-quan-ly-van-hanh/vi-ca-nhan/), và phiếu máy lập từ hoá đơn, cọc, hoa hồng, lương, trả phòng, chia lợi nhuận. Mọi việc với phiếu đều làm được ở đây. Các trang khác có nút **Chi** hay **Huỷ** thì cũng mở đúng hộp của màn này.
 
-::: info Điều kiện tiên quyết
-- Quyền **Thu chi ⇒ Xem** (module `income_expenses`) để mở màn; **Tạo**, **Duyệt**, **Huỷ**, **In** là các quyền riêng.
-- Muốn thu/chi tiền vào sổ, bạn phải đang **giữ sổ quỹ** đó (người giữ sổ — CUSTODIAN). Xem [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/).
+::: tip Cách làm từ 25/12/2026
+Phiếu chi chỉ còn hai trạng thái: **Chưa chi** và **Đã chi**. Không còn bước Duyệt. Người giữ sổ chọn sổ, thêm ảnh, bấm **Chi** một lần là xong. Phiếu thu vẫn làm như trước.
+:::
+
+::: info Trước khi bắt đầu
+- Cần quyền **Thu chi ⇒ Xem** để mở màn. **Tạo**, **Huỷ**, **In** là các quyền riêng.
+- Muốn bấm **Chi** hoặc **Thu**, bạn phải đang **giữ sổ quỹ** đó. Xem [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/).
+- Ảnh trong trang chụp trước ngày 25/12/2026 nên vài nút, vài dòng chữ khác với màn hiện nay. Làm theo phần chữ.
 :::
 
 ## Đọc màn danh sách
 
 **Bước 1**: Vào **Tài chính → Thu chi**.
 
-![Màn Thu chi DEMO: thanh nút Thêm phiếu, Import, Sinh phiếu lặp lại, Lọc dữ liệu, ba thẻ Thu, Chi, Thu - chi và bảng phiếu lẻ ở tab Tiền thật](./images/buoc-01-danh-sach.webp)
-
-- **Thanh nút**: **Thêm phiếu** (chọn **Thêm phiếu lẻ** hoặc **Thêm phiếu tổng** — gom nhiều toà), **Import**, **Sinh phiếu lặp lại** (sinh các phiếu định kỳ đã đến hạn), **Lọc dữ liệu**.
+- **Thanh nút**: **Thêm phiếu** (chọn **Thêm phiếu lẻ**, hoặc **Thêm phiếu tổng** để gom nhiều toà), **Import**, **Sinh phiếu lặp lại** (lập các phiếu định kỳ đã đến hạn), **Lọc dữ liệu**.
 - **Hàng bộ lọc**: từ ngày – đến ngày, toà, phòng, sổ quỹ, hạng mục thu, hạng mục chi, nhóm (loại), loại phiếu, người tạo…
-- **Ba thẻ Thu / Chi / Thu - chi**: số lớn chỉ tính **tiền thật** đã vào sổ. Số trong ngoặc là số sẽ thành nếu duyệt hết phiếu chờ xử lý; dấu ✓ nghĩa là duyệt hết cũng không đổi số đó.
-- Dòng phụ dưới thẻ: **Bút toán nội bộ kỳ này** (cấn cọc, điều chỉnh — không có tiền thật ra/vào két) và **Chờ xử lý** (phiếu chờ duyệt hoặc chưa chọn sổ quỹ). Bấm **xem** để lọc nhanh.
-- Hai chế độ xem: **Phiếu lẻ** và **Phiếu tổng (gom nhóm)**. Ở Phiếu lẻ có bốn lớp: **Tiền thật** (mặc định), **Nội bộ**, **Chờ xử lý**, **Tất cả**.
-- Ô tìm kiếm nhận mã phòng, tên/mã phiếu hoặc số tiền (sai số ±5.000đ).
+- **Ba thẻ Thu / Chi / Thu - chi**: số lớn chỉ tính tiền **đã vào sổ quỹ**. Số trong ngoặc là số sẽ thành nếu chi hết các phiếu chưa chi. Dấu ✓ nghĩa là chi hết các phiếu chưa chi cũng không đổi số này.
+- **Hai kiểu xem**: **Phiếu lẻ** và **Phiếu tổng (gom nhóm)**.
+- **Hàng thẻ trạng thái**: **Tất cả**, **Chưa chi** (kèm số phiếu), **Đã chi**, **Đã thu**, **Đã huỷ**, **Nội bộ**. Bấm **Chưa chi** để thấy các khoản còn phải trả.
+- **Ô tìm kiếm** nhận mã phòng, tên hoặc mã phiếu, hoặc số tiền (lệch ±5.000đ vẫn ra).
 
-Mỗi phiếu có nhãn trạng thái:
+Mỗi phiếu có một nhãn:
 
 | Nhãn | Nghĩa |
 | --- | --- |
-| **Chờ duyệt** | Phiếu đã lập, chưa duyệt. Không ảnh hưởng tồn quỹ. |
-| **Đã Duyệt - Chưa Chi** / **Đã Duyệt - Chưa Thu** | Đã phê duyệt nhưng **chưa ghi sổ** — tiền chưa ra/vào sổ quỹ. Có thể kèm “· Chờ phân sổ”. |
-| **Đã Chi** / **Đã Thu** | Đã ghi sổ: **tiền thật** đã ra/vào sổ quỹ. |
-| **Đã ghi nhận - Không qua sổ** | Bút toán nội bộ, không di chuyển tiền thật. |
-| **Đã hoàn tác** | Lần ghi sổ đã bị đảo; phiếu chờ thu/chi lại hoặc huỷ. |
-| **Cần bổ sung** / **Đang tranh chấp** | Người duyệt yêu cầu sửa / phiếu đang tranh chấp. |
-| **Đã hủy** | Phiếu đã huỷ, giữ lại trong lịch sử. |
+| **Chưa chi** | Phiếu chi đã lập, tiền chưa ra khỏi sổ. Ô sổ quỹ để trống. |
+| **Đã chi** | Tiền đã ra khỏi sổ quỹ. |
+| **Chờ thu** | Phiếu thu đã lập, tiền chưa vào sổ. |
+| **Đã thu** | Tiền đã vào sổ quỹ. |
+| **Ghi nhận nội bộ** | Bút toán không có tiền ra vào, ví dụ cấn trừ cọc. Xem ở thẻ **Nội bộ**. |
+| **Trả qua lương** | Hoa hồng trả chung với lương, không chi riêng từ sổ. Xem ở thẻ **Nội bộ**. |
+| **Đã huỷ** | Phiếu đã huỷ, giữ lại để tra cứu. |
 
-::: warning Đã duyệt chưa phải tiền thật
-Chỉ nhãn **Đã Chi**/**Đã Thu** nghĩa là tiền đã ra/vào sổ quỹ. Tab **Tiền thật** liệt kê phiếu đã duyệt ở sổ thật, nên vẫn có thể có phiếu **Đã Duyệt - Chưa Thu/Chi** — đọc nhãn của từng phiếu.
-:::
+Dấu tam giác vàng cạnh nhãn là lời nhắc, ví dụ khoản chi vượt mức. Mở phiếu để đọc đủ câu.
 
 ## Lập phiếu
 
@@ -56,121 +57,173 @@ Chỉ nhãn **Đã Chi**/**Đã Thu** nghĩa là tiền đã ra/vào sổ quỹ.
 
 ![Hộp Thêm phiếu thu/chi với hai nút Phiếu thu và Phiếu chi, các ô Tòa nhà, Phòng, Sổ quỹ, Người gửi, Ngày thực thu, Tên phiếu thu, công tắc Hạch toán kết quả kinh doanh, phần Hạng mục và Cài đặt lặp lại](./images/buoc-02-form-phieu-le.webp)
 
-**Bước 3**: Chọn **Phiếu thu** hoặc **Phiếu chi**, rồi điền **Tòa nhà**, **Phòng** (nếu có), **Sổ quỹ**, người gửi/nhận, ngày thực thu/chi và **Tên phiếu**. Công tắc **Hạch toán kết quả kinh doanh?** mặc định tự động tính vào lợi nhuận.
+**Bước 3**: Chọn **Phiếu thu** hoặc **Phiếu chi**, rồi điền **Tòa nhà**, **Phòng** (nếu có), người gửi/nhận, ngày và **Tên phiếu**. Công tắc **Hạch toán kết quả kinh doanh?** mặc định tự tính vào lợi nhuận.
 
-**Bước 4**: Bấm **Thêm hạng mục** để thêm từng dòng hạng mục và số tiền; tổng phiếu cộng từ các dòng. Ô chọn hạng mục chi xếp theo nhóm của **danh mục chi chuẩn** (từ 03/10/2026); gõ vài chữ để tìm theo tên hoặc cụm từ hay nói. Chỉ chủ công ty thêm được hạng mục mới — quản lý cần mục mới thì báo chủ công ty.
+**Bước 4**: Bấm **Thêm hạng mục** để thêm từng dòng hạng mục và số tiền; tổng phiếu cộng từ các dòng. Ô chọn hạng mục chi xếp theo nhóm của **danh mục chi chuẩn**; gõ vài chữ để tìm. Chỉ chủ công ty thêm được hạng mục mới. Quản lý cần mục mới thì báo chủ công ty.
 
-**Bước 5**: Nếu cần, đặt **Cài đặt lặp lại** (chu kỳ hàng tuần/tháng/quý/năm, số lần lặp hoặc lặp vô hạn, phiếu con có tự duyệt hay không). Thêm ảnh ở **Đính kèm** rồi lưu.
+**Bước 5**: Với phiếu chi, làm một trong hai cách:
+
+- **Đã trả tiền rồi:** chọn **Sổ quỹ** bạn đang giữ, thêm ảnh ở **Ảnh chứng từ**, bấm **Lưu**. Phiếu thành **Đã chi** ngay và máy báo đã chi bao nhiêu, từ sổ nào.
+- **Chưa trả tiền:** để trống sổ quỹ hoặc chưa thêm ảnh, bấm **Lưu**. Phiếu nằm ở **Chưa chi**, máy nói rõ còn thiếu gì: chưa có ảnh, chưa chọn sổ, bạn không giữ sổ này, sổ đã chốt ngày đó, hoặc chưa tới ngày ghi trên phiếu.
+
+Phiếu thu vẫn phải chọn **Sổ quỹ**.
+
+**Bước 6** (nếu cần): đặt **Cài đặt lặp lại** (hàng tuần/tháng/quý/năm, số lần lặp hoặc lặp vô hạn). Tới kỳ, máy lập sẵn phiếu **Chưa chi**; bạn trả tiền rồi bấm **Chi**. Phiếu thu lặp có thêm công tắc **Tới kỳ tự ghi nhận đã thu**.
 
 ::: info Hạng mục không lập tay được
-**Hoa hồng môi giới** và **Thưởng nóng Sale** chỉ tạo từ hợp đồng, phiếu cọc, "Tạo phiếu hoa hồng" hoặc "Tạo lại" ở Cần rà soát — lập tay ở Thu chi bị từ chối với câu "Không lập tay được hạng mục này". **Chuyển tiền nội bộ** và **Chia lợi nhuận cổ đông** luôn ghi ngoài kết quả kinh doanh (không tính lãi lỗ). Một phiếu thu có thể vừa có dòng cọc vừa có dòng doanh thu; dòng cọc không vào lãi lỗ.
+**Hoa hồng môi giới** và **Thưởng nóng Sale** chỉ tạo từ hợp đồng, phiếu cọc, "Tạo phiếu hoa hồng" hoặc "Tạo lại" ở Cần rà soát. Lập tay ở Thu chi bị từ chối với câu "Không lập tay được hạng mục này". **Chuyển tiền nội bộ** và **Chia lợi nhuận cổ đông** luôn ghi ngoài lãi lỗ. Một phiếu thu có thể vừa có dòng cọc vừa có dòng doanh thu; dòng cọc không vào lãi lỗ.
 :::
 
-Sau khi lưu, **máy chủ quyết** phiếu được tự duyệt hay vào **Chờ duyệt** theo luật chi của công ty (ngưỡng tiền, cam kết chi theo hạng mục ở **Tài chính → Cam kết chi**; nhóm cọc, hoa hồng, thưởng luôn phải có người duyệt). Phiếu cần người duyệt nằm ở tab **Chờ xử lý** của màn này (xem mục [Duyệt và ghi sổ](#duyet-va-ghi-so)).
-
 ::: tip Ảnh chứng từ khi mạng chập chờn
-Ảnh chứng từ được nén và tải lên ngay khi chọn; mạng đứng thì máy tự tải lại. Trong lúc ảnh đang tải, các ô ngày, sổ quỹ và số tiền tạm khoá để không lưu nhầm.
+Ảnh được nén và tải lên ngay khi chọn; mạng đứng thì máy tự tải lại. Trong lúc ảnh đang tải, các ô ngày, sổ quỹ và số tiền tạm khoá để không lưu nhầm.
 :::
 
 ## Xem chi tiết phiếu
 
-**Bước 6**: Bấm biểu tượng mắt **Xem chi tiết** ở cột Thao tác. Hộp **THÔNG TIN THU/CHI** hiện ngay từ dữ liệu của dòng, rồi tự cập nhật bản mới nhất; các nút thao tác chỉ bấm được khi bản mới đã về.
+Bấm biểu tượng mắt **Xem chi tiết** ở cột Thao tác. Hộp **THÔNG TIN THU/CHI** hiện ngay, rồi tự cập nhật bản mới nhất; các nút chỉ bấm được khi bản mới đã về.
 
-![Hộp Thông tin thu/chi của phiếu PC2609050 với các nút Bổ sung chứng từ, Huỷ phiếu, In phiếu, bảng thông tin chung, hạng mục và dòng Lịch sử thao tác](./images/buoc-03-chi-tiet-phieu.webp)
+![Hộp Thông tin thu/chi của phiếu PC2609050 với bảng thông tin chung, hạng mục và dòng Lịch sử thao tác](./images/buoc-03-chi-tiet-phieu.webp)
 
-Hộp có **Thông tin chung** (mã phiếu, tên, số tiền, sổ quỹ, toà, người nhận, thời gian, người tạo, hạch toán kết quả kinh doanh, ghi chú), **Hạng mục**, **Đính kèm** và **Lịch sử thao tác**. Các nút ở góc: **Bổ sung chứng từ / ghi chú**, **Huỷ phiếu**, **In phiếu**. Phiếu thu của hoá đơn có thêm dòng **Hình thức thu** và nút **Đổi hình thức thu**. Mở trang riêng của phiếu theo dạng `/income-expense/voucher/<mã>` (ví dụ bấm vào thông báo có mã phiếu, hoặc bấm mã phiếu trong danh sách).
+Hộp có **Thông tin chung**, **Hạng mục**, **Đính kèm** và **Lịch sử thao tác**. Các nút ở góc tuỳ theo phiếu: **Chi** (hoặc **Thu**), **Hoàn tác**, **Huỷ**, **Bổ sung chứng từ / ghi chú**, **In phiếu**. Nút nào chưa bấm được thì dưới hàng nút có câu nói vì sao, ví dụ *Chưa chi được: Bạn không giữ sổ quỹ nào nên không ghi được.*
 
-## Duyệt và ghi sổ
+Phiếu thu của hoá đơn có thêm dòng **Hình thức thu** và nút **Đổi hình thức thu**. Bấm vào thông báo có mã phiếu, hoặc bấm mã phiếu trong danh sách, thì mở trang riêng của phiếu.
 
-**Bước 7**: Chọn tab **Chờ xử lý** để thấy các phiếu chờ duyệt hoặc chưa chọn sổ quỹ.
+## Chi một phiếu
 
-![Tab Chờ xử lý với 40 phiếu Chờ duyệt, mỗi dòng có các nút Xem, Đánh dấu đã kiểm tra, Sửa phiếu chờ duyệt, Bổ sung, Duyệt, Huỷ và Lịch sử](./images/buoc-04-cho-xu-ly.webp)
+**Bước 1**: Mở thẻ **Chưa chi**, tìm phiếu cần trả.
 
-**Bước 8**: Bấm nút **Duyệt phiếu (đã thanh toán)** (dấu tích xanh). Hộp **Xác nhận duyệt phiếu** mở ra:
+**Bước 2**: Bấm nút **Chi** trên dòng phiếu. Hộp **Chi phiếu** mở ra.
 
-![Hộp Xác nhận duyệt phiếu với ba nút Đóng, Duyệt và Chi… và Chỉ duyệt](./images/buoc-05-duyet-phieu.webp)
+**Bước 3**: Điền ba ô:
 
-- **Chỉ duyệt**: chỉ đổi trạng thái phê duyệt, **không** thay đổi tồn quỹ. Phiếu thành **Đã Duyệt - Chưa Chi/Chưa Thu**.
-- **Duyệt và Chi…** / **Duyệt và Thu…**: mở hộp thu/chi để duyệt và ghi sổ trong một lần (cần đủ ngày, sổ quỹ và chứng từ). Chỉ hiện khi bạn giữ sổ quỹ; phiếu nội bộ không bao giờ có nút này.
-- Phiếu **hoa hồng của nhân viên hưởng lương**: hộp hỏi thêm **trả qua lương** hay **chi từ sổ quỹ**, phải chọn mới duyệt được. Chọn trả qua lương thì nút thành **Duyệt, trả qua lương** và không còn **Duyệt và Chi…**; tiền nằm trong bảng lương của người đó. Lỡ duyệt rồi mà chưa chi thì mở chi tiết phiếu, bấm **Trả qua lương**, làm được cả khi tháng đã chốt lợi nhuận. Lương tháng đó đã chốt thì phải mở chốt lương trước. Phiếu có hỗ trợ tiền nhà chỉ trả qua lương. Hộp duyệt ở **Thu tiền → Hợp đồng & quyết toán** hỏi giống vậy; duyệt qua trợ lý hoặc bot thì chưa hỏi, bảng lương sẽ hiện phiếu là **Chưa chi**.
-- Nếu phiếu từng được sửa khi Chờ duyệt, hộp hiện **trước khi sửa → hiện tại** và từng lần sửa (ai sửa, lúc nào, lý do) để người duyệt đối chiếu.
+- **Chi từ sổ**: chỉ hiện các sổ bạn đang giữ. Giữ một sổ thì máy chọn sẵn.
+- **Ngày chi**: ngày tiền thực sự ra khỏi sổ, không được là ngày mai trở đi.
+- **Ảnh chứng từ**: bấm **Thêm chứng từ**, hoặc đưa chuột vào ô rồi bấm Ctrl+V để dán ảnh. Phiếu đã có ảnh sẵn thì không phải thêm nữa. Không có ảnh chuyển khoản thì bấm **Không có ảnh? Dùng ảnh xác nhận của tôi**.
 
-Phiếu đã duyệt nhưng chưa ghi sổ có nút **Chi tiền từ sổ (phiếu đã duyệt)** / **Thu tiền vào sổ (phiếu đã duyệt)** cho người giữ sổ. Từ 25/11/2026, duyệt phiếu **chỉ còn một đường là màn Thu chi này**: màn **Chờ duyệt** cũ (menu **Tài chính → Chờ duyệt**, đường dẫn `/approvals`) đã bỏ, và đường dẫn cũ tự chuyển về **Thu chi → tab Chờ xử lý**. Mọi loại phiếu — kể cả phiếu chi lợi nhuận cổ đông, phiếu tạm ứng lợi nhuận và phiếu lương điều hành — đều duyệt ngay ở đây.
+**Bước 4**: Bấm **Chi**. Máy báo *Đã chi. Sổ quỹ đã trừ tiền.* và phiếu chuyển sang **Đã chi**.
 
-### Phiếu chi theo sổ tổng lợi nhuận
+Đóng hộp khi chưa bấm Chi thì ảnh vừa thêm bị xoá, phiếu vẫn ở Chưa chi. Phiếu thu đang chờ làm y như vậy: nút là **Thu**, hộp là **Thu tiền**, và bạn cần thêm quyền duyệt thu chi ở toà đó.
 
-Phiếu **chi lợi nhuận cổ đông**, **tạm ứng lợi nhuận** và **lương điều hành** trước đây phải sang màn Chờ duyệt mới duyệt được; nay bấm **Duyệt** ngay trên dòng phiếu hoặc trong hộp chi tiết như phiếu thường. Hộp **Xác nhận duyệt phiếu** của các phiếu này có thêm **thẻ số dư sổ tổng**:
+### Phiếu hoa hồng của nhân viên hưởng lương
 
-- Tên loại phiếu và người nhận.
-- Dòng **Lúc lập: …** — số dư sổ tổng tại thời điểm lập phiếu.
-- Dòng **Bây giờ (không tính phiếu này): …** — số dư hiện tại, chưa trừ phiếu đang duyệt, để đối chiếu trước khi quyết.
-- Lưu ý **Chỉ chi được từ sổ đã chọn lúc lập: <tên sổ>**: **Duyệt và Chi…** của phiếu loại này chỉ chi từ đúng sổ quỹ đã chọn lúc lập, không đổi sang sổ khác.
+Hộp Chi hỏi thêm trả bằng cách nào, phải chọn mới bấm được:
 
-### Ai duyệt được, khi nào nút bị khoá
+- **Trả qua lương**: không ra tiền từ sổ. Khoản này nằm trong bảng lương của người đó.
+- **Chi từ sổ quỹ**: trả tiền ngay như phiếu thường.
 
-Luật ai được duyệt **không đổi** so với màn cũ:
+Lương tháng đó đã chốt thì phải mở chốt lương trước. Hoa hồng có hỗ trợ tiền nhà chỉ trả qua lương. Hoa hồng chưa chọn cách trả sẽ chặn chốt lương tháng.
 
-- Cần quyền **chi lợi nhuận** (với phiếu lương điều hành thì cần quyền **trả lương điều hành**) **và** quyền duyệt thu chi ở toà của phiếu.
-- Phiếu **tạm ứng**: người lập và người nhận không tự duyệt — cần một người khác có quyền.
-- Phiếu do **chủ công ty lập** (chốt chi lợi nhuận, lương điều hành): chủ tự duyệt được.
+### Phiếu chia lợi nhuận
 
-Khi hệ thống biết trước là bạn không duyệt được, nút **Duyệt** hiện **mờ nhưng vẫn bấm được**; hộp mở ra có dòng **Không duyệt được: <lý do>** và khoá nút xác nhận, ví dụ:
+Phiếu **chi lợi nhuận cổ đông**, **tạm ứng lợi nhuận** và **lương điều hành** phải do **chủ công ty** bấm Chi, từ đúng sổ đã chọn lúc lập. Người khác thấy nút mờ kèm câu *Tiền chia lợi nhuận phải do chủ công ty bấm Chi.* Phiếu tạm ứng thì người lập và người nhận không tự chi được. Xem [Chia lợi nhuận](/03-quan-ly-van-hanh/chia-loi-nhuan/).
 
-- *Phiếu tạm ứng do chính bạn lập — người lập không tự duyệt được, cần một người khác có quyền chi lợi nhuận duyệt.*
-- *Cần thêm quyền duyệt thu chi ở toà của phiếu mới duyệt được phiếu này.*
+## Chi nhiều phiếu một lần
 
-Các trường hợp khác — sổ tổng chưa bật hoặc đang đóng băng, phiếu lương điều hành vượt phần còn lại — thì thẻ số dư nói rõ lý do và nút cũng bị khoá.
+Dùng khi bạn trả nhiều khoản trong một lần chuyển, chung một ảnh.
 
-### Không còn nút Từ chối
+1. Mở thẻ **Chưa chi**, tick ô đầu dòng của từng phiếu. Tick ô trên cùng để chọn mọi phiếu chưa chi của trang đang xem.
+2. Thanh bên trên hiện *Đã chọn … phiếu, tổng …*. Bấm **Chi … phiếu**.
+3. Chọn sổ, ngày và thêm ảnh như chi một phiếu, rồi bấm **Chi … phiếu**.
 
-Nút **Từ chối** (kèm lý do) chỉ có ở màn Chờ duyệt cũ nên đã bỏ cùng màn đó. Muốn bỏ một phiếu đang chờ duyệt, dùng **Huỷ phiếu** và **ghi lý do** (xem mục [Mở lại, huỷ và khôi phục](#mo-lai-huy-va-khoi-phuc)). Phiếu sổ tổng lợi nhuận có hộp huỷ riêng, cũng bắt buộc ghi lý do. Nếu chỉ cần người lập sửa lại, dùng **Sửa phiếu chờ duyệt** hoặc báo người lập lập phiếu mới.
+- Mỗi lần tối đa **60 phiếu**, chung một sổ, một ngày, một bộ ảnh.
+- Tất cả cùng thành công hoặc không phiếu nào được chi. Không có chuyện chi dở một nửa.
+- Phiếu hoa hồng của nhân viên hưởng lương bị gạch khỏi lượt này. Mở riêng phiếu đó để chọn cách trả.
+- Trong **Phiếu tổng**, mở đợt rồi bấm **Chi … phiếu** để chi các phiếu còn lại của đợt. Đợt trên 60 phiếu thì chi từng lượt 60 phiếu.
+- Có phiếu vừa bị sửa số tiền trong lúc bạn đang mở hộp thì máy không chi phiếu nào và báo tổng tiền mới. Tải lại rồi bấm lại.
 
-::: info Bộ máy "yêu cầu duyệt" vẫn chạy ngầm
-Chỉ màn hình web bị bỏ. Phía máy chủ vẫn lập và theo dõi yêu cầu duyệt như trước (phiếu chi theo sổ tổng lợi nhuận chỉ duyệt được khi yêu cầu duyệt của nó còn đang chờ; trợ lý Hermes vẫn đọc được hộp chờ). Khi bạn hỏi trợ lý trong app "có gì chờ tôi duyệt", trợ lý dẫn về **Thu chi**.
-:::
+## Khi khoản chi bị nhắc
 
-## Sửa phiếu chờ duyệt (có lưu vết)
+Tiền vẫn ra khỏi sổ đủ số, phiếu vẫn là **Đã chi**. Máy chỉ gắn dấu tam giác vàng lên phiếu và báo cho chủ công ty cùng người có quyền duyệt ở toà đó. Hai trường hợp hay gặp:
 
-Chỉ phiếu **Chờ duyệt** mới sửa được, bằng nút bút chì **Sửa phiếu chờ duyệt** (hộp **SỬA PHIẾU CHỜ DUYỆT**). Sửa xong bấm **Lưu**: phiếu vẫn Chờ duyệt, và mỗi lần sửa được lưu lại (ai sửa, lúc nào, trước → sau). Đổi số tiền, hạng mục, Thu/Chi, toà, sổ quỹ hoặc hạch toán kết quả kinh doanh thì phải ghi **Lý do sửa** (ít nhất 8 ký tự). Bảng hiện dấu **Đã sửa N lần**.
+- Khoản chi từ **mức cảnh báo** của công ty trở lên, hoặc vượt số đã cam kết của tháng. Chủ công ty đặt mức ở [Cài đặt chung](/05-cai-dat/cai-dat-chung/).
+- **Hoa hồng** do người giữ sổ chi, không phải chủ công ty.
 
-- Phiếu hệ thống (hoa hồng, trả khách thanh lý) chỉ sửa được số tiền các hạng mục đang có, sổ quỹ, ngày, người nhận, tên phiếu và ảnh.
-- Phiếu thu hoá đơn và phiếu chia lợi nhuận cổ đông sửa ở luồng gốc, không sửa ở đây.
-- Phiếu đã duyệt không sửa được. Nếu sai, huỷ phiếu rồi dùng **Tạo bản sao** trên phiếu đã huỷ để lập phiếu mới đã điền sẵn (kể cả ảnh); phiếu đã ghi sổ mà chỉ sai sổ quỹ thì **Mở lại** rồi chi/thu lại đúng sổ.
-- Chỉ cần thêm ảnh hoặc ghi chú thì dùng **Bổ sung chứng từ / ghi chú** — dùng được cả với phiếu đã duyệt hoặc đã khoá kỳ.
+Bạn không phải làm gì thêm. Chủ công ty xem lại; sai thì **Hoàn tác** hoặc **Huỷ**.
+
+## Sửa phiếu chưa chi
+
+Bấm nút bút chì trên phiếu **Chưa chi** hoặc **Chờ thu**. Hộp **SỬA PHIẾU CHƯA CHI** (hoặc **SỬA PHIẾU CHỜ THU**) mở ra. Sửa xong bấm **Lưu**. Đổi số tiền, hạng mục, Thu/Chi, toà hoặc cách tính lãi lỗ thì phải ghi **Lý do sửa** (ít nhất 8 ký tự). Mỗi lần sửa được lưu lại: ai sửa, lúc nào, trước và sau. Người bấm Chi cũng thấy phiếu đã sửa những gì.
+
+- Sổ quỹ của phiếu chi chọn lúc bấm Chi, không chọn ở hộp sửa.
+- Phiếu hoa hồng và phiếu trả khách thanh lý chỉ sửa được số tiền các hạng mục đang có, ngày, người nhận, tên phiếu và ảnh.
+- Phiếu thu hoá đơn và phiếu chia lợi nhuận sửa ở trang gốc, không sửa ở đây.
+- **Phiếu Đã chi** không sửa thẳng. Bấm **Hoàn tác** để đưa về Chưa chi, sửa, rồi Chi lại.
+- **Phiếu Đã thu** bị sai thì **Huỷ** rồi lập lại. Phiếu đã huỷ có nút **Tạo bản sao** để lập phiếu mới điền sẵn thông tin.
+- Chỉ cần thêm ảnh hoặc ghi chú thì dùng **Bổ sung chứng từ / ghi chú**, dùng được ở mọi trạng thái.
 
 ## Đổi hình thức thu
 
 Phiếu thu của hoá đơn (lần thu còn hiệu lực) hiện **Hình thức thu** (tiền mặt, chuyển khoản, thanh toán · sổ nhận). Người đã thu, chủ công ty hoặc super admin thấy nút **Đổi hình thức thu**: sổ nhận đi theo hình thức mới và phải ghi lý do. Sổ nhận của từng hình thức do chủ công ty cài ở tab **Sổ nhận tiền** của [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/).
 
-## Mở lại, huỷ và khôi phục
+## Hoàn tác, huỷ và khôi phục
 
-- **Mở lại** (nút mũi tên vòng, chỉ phiếu đã ghi sổ): hệ thống tạo bút toán đối dấu ghi ngày hôm nay — tiền về sổ (phiếu chi) hoặc rời sổ (phiếu thu), **tồn quỹ thay đổi**. Phiếu chuyển **Đã hoàn tác** và chờ **Chi lại/Thu lại** (ví dụ đúng sổ khác) hoặc **Huỷ**. Bút toán gốc giữ nguyên trong lịch sử.
-- **Huỷ phiếu**: bắt buộc nhập lý do (ít nhất 8 ký tự). Nếu phiếu đã thu/chi tiền thật, nút xác nhận là **Huỷ phiếu và cập nhật sổ quỹ** — khoản đó bị trừ khỏi tồn quỹ ngay. Huỷ khoản thu của hoá đơn sẽ gỡ cả lần thu đó và **mở lại nợ** trên hoá đơn. Nút bị mờ kèm lý do khi bạn không có quyền huỷ.
-- **Lịch sử phiếu**: mốc lập/duyệt/huỷ, lý do và nhật ký trước/sau (Sửa phiếu, Đổi hình thức thu, Đổi sổ quỹ…).
-- **Tạo bản sao** từ phiếu đã huỷ; **Khôi phục phiếu** và **Huỷ duyệt** chỉ dành cho super admin.
+### Hoàn tác: chi nhầm sổ, nhầm ngày, nhầm ảnh
 
-::: danger Kỳ đã khoá không sửa được
-Phiếu có ngày nằm trong **tháng đã chốt lợi nhuận** bị khoá với mọi người, kể cả chủ công ty (muốn sửa phải nhờ chủ công ty mở khoá tháng, có lý do). Phiếu thuộc **kỳ sổ quỹ đã chốt & bàn giao** bị khoá vĩnh viễn — sai sót xử lý bằng phiếu điều chỉnh ở kỳ hiện tại. Cả hai trường hợp vẫn **Bổ sung** ảnh/ghi chú được. Riêng phiếu **đã duyệt nhưng chưa chi/thu** của tháng đã chốt lợi nhuận vẫn bấm **Chi**/**Thu** được (kèm ảnh chứng từ): tiền vào sổ quỹ ở ngày chi, lợi nhuận tháng đã chốt không đổi.
+Bấm **Hoàn tác** trên phiếu **Đã chi**, ghi **Lý do** (ít nhất 8 ký tự), bấm **Hoàn tác**. Tiền trả lại đúng sổ đã chi, ghi ngày hôm nay. Phiếu về **Chưa chi**, sửa được và chi lại được.
+
+- Người giữ sổ đó hoặc chủ công ty làm được. Người giữ sổ mà không phải người đã bấm Chi thì cần quyền hoàn tác.
+- Các phiếu sau **không có Hoàn tác**, sai thì Huỷ rồi lập lại: phiếu thu, tiền hoàn khách theo hoá đơn, tiền hoàn cọc giữ chỗ, phiếu chia lợi nhuận, phiếu đã tính vào quỹ chung.
+- Phiếu nằm trong phiên bàn giao tiền thì huỷ phiên đó trước.
+
+### Huỷ: khoản này không có thật
+
+Bấm **Huỷ**, đọc phần **Huỷ phiếu này thì:** để biết những gì sẽ đổi theo, ghi **Lý do** (ít nhất 8 ký tự), bấm **Huỷ phiếu**. Bạn không phải sang trang gốc sửa lại nữa:
+
+| Phiếu | Khi huỷ thì |
+|---|---|
+| Lương | Số đã trả trên bảng lương giảm lại. Tiền phòng đã trừ vào lương được trả về, hoá đơn nợ lại. |
+| Hoa hồng | Khoản hoa hồng trở về chưa lập, lập lại từ hợp đồng. |
+| Trả khách khi trả phòng | Khoản hoàn bỏ khỏi hồ sơ trả phòng. |
+| Bỏ cọc | Huỷ cả hai phiếu của lần bỏ cọc, hoá đơn bỏ cọc về chưa thu. |
+| Phiếu thu của hoá đơn, của cọc | Hoá đơn nợ lại số tiền đó, hoặc số cọc đã đóng tính lại. |
+| Chia lợi nhuận | Số đã chia cho người nhận giảm lại. |
+| Bàn giao tiền | Chỉ gửi yêu cầu. Người kia xác nhận thì mới huỷ (nút ghi **Gửi yêu cầu huỷ**). |
+| Phiếu lặp lại | Kỳ đó không tự lập lại. Huỷ phiếu gốc thì dừng luôn lịch lặp. |
+
+- **Phiếu chi**: người lập phiếu, người có quyền huỷ ở toà đó và chủ công ty huỷ được. Phiếu đã chi thì còn phải đang giữ sổ đó, hoặc là chủ công ty.
+- **Phiếu thu**: chỉ người đã thu khoản đó hoặc chủ công ty huỷ được.
+- **Phiếu chia lợi nhuận** đã chi: người huỷ phải đang giữ đúng sổ đã chi, kể cả chủ công ty.
+- Tiền **hoàn cọc giữ chỗ** chi nhầm: bấm **Huỷ**, rồi hoàn lại ở trang **Đặt cọc**.
+- Công ty bật **Chuẩn kế toán** ở Cài đặt chung thì phiếu đã chi phải **Hoàn tác** trước rồi mới **Huỷ**.
+- Trong **Phiếu tổng**, nút **Huỷ cả đợt** huỷ mọi phiếu của đợt, chung một lý do.
+
+### Lịch sử, bản sao, khôi phục
+
+- **Xem lịch sử phiếu**: ai lập, ai chi, ai huỷ, lúc nào, lý do gì.
+- **Tạo bản sao**: có trên phiếu đã huỷ, lập phiếu mới điền sẵn thông tin cũ.
+- **Khôi phục phiếu**: chỉ super admin, và chỉ với phiếu huỷ khi chưa chi. Phiếu chi trở về **Chưa chi**, sổ quỹ chưa đổi cho tới khi bấm Chi. Phiếu lương, bàn giao, chia lợi nhuận không khôi phục ở đây, phải lập lại từ trang của nó.
+
+::: danger Kỳ đã khoá
+- **Tháng đã chốt lợi nhuận** (từ tháng 12/2026): vẫn bấm **Chi**, **Hoàn tác** và thêm ảnh được, vì khoản đó đã tính vào lợi nhuận của tháng. Không sửa được số tiền, toà, hạng mục và không huỷ được. Muốn sửa thì nhờ chủ công ty mở khoá tháng, có lý do.
+- **Tháng trước 12/2026 đã chốt lợi nhuận**: không lập và không chi được phiếu chi chưa chi của tháng đó. Nhờ chủ công ty mở khoá tháng.
+- **Sổ quỹ đã chốt**: không chi, hoàn tác hay huỷ vào ngày đã chốt của sổ đó. Phiếu tháng trước mà trả trong tháng này thì vẫn chi được, chọn ngày chi trong kỳ chưa chốt.
+- Lúc nào cũng thêm ảnh và ghi chú được bằng **Bổ sung chứng từ / ghi chú**.
 :::
+
+## Phiếu chưa chi và lợi nhuận tháng
+
+Từ tháng 12/2026, phiếu **Chưa chi** trừ ngay vào **lợi nhuận** của tháng mà nó phát sinh. **Sổ quỹ** thì chỉ trừ ở **ngày bấm Chi**. Ví dụ tiền điện tháng 12 trả ngày 05/01: lợi nhuận tháng 12 đã trừ khoản này, còn sổ quỹ trừ vào ngày 05/01.
+
+Vì vậy phiếu Chưa chi không cản việc chốt lợi nhuận tháng. Chỉ còn hai loại cản: phiếu thu đang **Chờ thu**, và phiếu chi máy ghi là **cần rà trước khi chi** (nghi trùng). Xem phiếu cần rà: đúng thì Chi, trùng thì Huỷ.
 
 ## Trên điện thoại
 
-Màn Thu chi trên điện thoại có nút **+ Phiếu**, ô tìm, nút lọc, ba thẻ **Tổng thu / Tổng chi / Thu – chi** (số trong ngoặc gồm phiếu chờ), bốn lớp Tiền thật / Nội bộ / Chờ xử lý / Tất cả và hai chế độ Phiếu lẻ / Phiếu tổng. Chạm một phiếu để mở chi tiết với cùng các nút thao tác như máy tính.
+Màn Thu chi trên điện thoại có nút **+ Phiếu** (Phiếu thu, Phiếu chi, Tạo nhanh, Phiếu tổng), ô tìm, nút lọc, ba thẻ **Tổng thu / Tổng chi / Thu − chi**, hàng thẻ trạng thái và hai kiểu xem **Phiếu lẻ** / **Phiếu tổng**. Bấm biểu tượng tờ tiền trên thẻ phiếu để Chi ngay. Chạm vào phiếu để mở chi tiết với các nút lớn **Chi**, **Hoàn tác**, **Huỷ**. Nút nào chưa bấm được thì ngay dưới có câu nói vì sao. Phiếu có số tài khoản người nhận còn có nút **Chi tiền qua app ngân hàng**.
 
 ## Thử trực tiếp trên sandbox
 
-<SandboxTry account="demo.chunha" app-path="/income-expense" app-label="Mở Thu chi" fixtures="Ngày 07/10/2026: tab Tiền thật có các phiếu E2E Đã Chi 1.000 đ ở DEMO Toà A; Chờ xử lý 40 phiếu; Nội bộ 2 phiếu." view-only>
+<SandboxTry account="demo.chunha" app-path="/income-expense" app-label="Mở Thu chi" fixtures="Thẻ Đã chi có các phiếu E2E 1.000 đ ở DEMO Toà A; thẻ Chưa chi có sẵn nhiều phiếu; thẻ Nội bộ có vài phiếu." view-only>
 
 **Bài tập chỉ xem**
 
-1. Đổi qua bốn lớp **Tiền thật / Nội bộ / Chờ xử lý / Tất cả** và đọc nhãn trạng thái từng phiếu.
+1. Bấm lần lượt các thẻ **Tất cả / Chưa chi / Đã chi / Đã thu / Đã huỷ / Nội bộ** và đọc nhãn từng phiếu.
 2. Mở **Xem chi tiết** một phiếu, rồi mở **Thêm phiếu → Thêm phiếu lẻ** để xem các ô; đóng mà không lưu.
-3. Ở tab Chờ xử lý, bấm **Duyệt phiếu** chỉ để đọc hộp xác nhận rồi bấm **Đóng**.
+3. Ở thẻ Chưa chi, bấm **Chi** chỉ để đọc hộp rồi bấm **Đóng**.
 
 **Kết quả mong đợi**
 
-- Phân biệt được **Chờ duyệt**, **Đã Duyệt - Chưa Chi** và **Đã Chi**.
-- Không có phiếu DEMO nào bị tạo, sửa, duyệt hay ghi sổ.
+- Phân biệt được **Chưa chi** và **Đã chi**, biết hộp Chi cần sổ, ngày và ảnh.
+- Không có phiếu DEMO nào bị tạo, sửa, chi hay huỷ.
 
 </SandboxTry>
 
@@ -178,15 +231,17 @@ Màn Thu chi trên điện thoại có nút **+ Phiếu**, ô tìm, nút lọc, 
 
 | Tình huống | Nguyên nhân & cách xử lý |
 |---|---|
-| Duyệt rồi mà tồn quỹ không đổi | Bạn mới **Chỉ duyệt**. Người giữ sổ cần bấm Chi/Thu (hoặc dùng **Duyệt và Chi…**). |
-| Không thấy nút bút chì | Phiếu không còn Chờ duyệt, hoặc là phiếu hoá đơn/cổ đông phải sửa ở luồng gốc. |
-| Báo "Ngày đã chọn nằm trong kỳ sổ quỹ đã khóa" | Đổi sang ngày ở kỳ hiện tại; kỳ đã chốt không ghi thêm được. |
-| Phiếu mới vào Chờ duyệt dù số tiền nhỏ | Hạng mục thuộc nhóm bắt buộc duyệt, vượt cam kết chi, hoặc bạn không giữ sổ đã chọn. |
-| Hộp **Xác nhận duyệt phiếu** khoá nút duyệt, kèm câu "Phiếu chi từ … trở lên cần người có quyền duyệt thu chi duyệt" | Bạn là người lập phiếu chi từ ngưỡng tự duyệt trở lên và không có quyền duyệt thu chi — chủ chốt 21/10/2026: phiếu vượt ngưỡng phải do người có quyền duyệt duyệt. Nhờ người có quyền duyệt duyệt phiếu; phiếu dưới ngưỡng vẫn vào sổ ngay như cũ. Hệ thống kiểm trước khi lưu nên sổ quỹ/ảnh vừa chọn trong hộp không bị lưu dở. |
-| Nút **Duyệt** của phiếu chi lợi nhuận / tạm ứng / lương điều hành hiện mờ, hộp báo **Không duyệt được: …** | Bạn là người lập phiếu tạm ứng đó, hoặc thiếu quyền duyệt thu chi ở toà của phiếu. Đọc lý do trong hộp rồi nhờ một người khác có đủ quyền duyệt. (Người không có quyền chi lợi nhuận / trả lương điều hành thì không thấy nút Duyệt của các phiếu này; người nhận tiền của phiếu tạm ứng bấm duyệt sẽ được máy chủ báo cần người khác duyệt.) |
-| Không còn thấy màn **Chờ duyệt** trong menu Tài chính | Màn đã bỏ từ 25/11/2026. Mở **Thu chi → Chờ xử lý**; đường dẫn `/approvals` cũ tự chuyển về đó. |
-| Muốn **Từ chối** một phiếu chờ duyệt | Không còn nút Từ chối. Dùng **Huỷ phiếu** và ghi lý do. |
-| Chi tiết phiếu báo chưa tải được | Bấm **Thử lại**; trong lúc đọc lại, các nút thao tác bị khoá để tránh thao tác trên bản cũ. |
+| Không thấy nút Duyệt, không thấy màn **Chờ duyệt** | Phiếu chi không còn bước Duyệt. Mở **Thu chi → Chưa chi** rồi bấm **Chi**. Đường dẫn `/approvals` cũ tự chuyển về đây. |
+| Nút **Chi** mờ, báo bạn không giữ sổ quỹ nào | Nhờ người đang giữ sổ bấm Chi, hoặc nhờ chủ công ty giao sổ cho bạn ở [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/). |
+| Lưu phiếu xong vẫn là **Chưa chi** | Đọc câu máy báo: thiếu ảnh, chưa chọn sổ, bạn không giữ sổ đó, hoặc ngày trên phiếu chưa tới. Bổ sung rồi bấm **Chi**. |
+| Chi rồi mà có dấu tam giác vàng | Chỉ là lời nhắc vượt mức hoặc hoa hồng. Tiền đã chi đủ, không phải làm gì thêm. |
+| Bấm **Chi** báo tiền chia lợi nhuận phải do chủ công ty bấm | Đúng luật. Nhờ chủ công ty Chi phiếu đó. |
+| Lọc theo sổ quỹ thì không thấy phiếu chưa chi | Phiếu chưa chi chưa có sổ. Bỏ lọc sổ quỹ và bấm thẻ **Chưa chi**. |
+| Phiếu chưa chi nhưng lợi nhuận tháng đã trừ | Đúng luật từ tháng 12/2026: lợi nhuận tính theo tháng phát sinh. |
+| Không thấy nút bút chì | Phiếu đã vào sổ hoặc phải sửa ở trang gốc. Phiếu đã chi thì **Hoàn tác** trước. |
+| Không thấy nút **Hoàn tác** ở phiếu thu | Phiếu thu sai thì **Huỷ** rồi lập lại. |
+| Báo sổ đã chốt tới ngày … | Chọn ngày chi ở kỳ chưa chốt. Kỳ đã chốt không ghi thêm được. |
+| Chi tiết phiếu báo chưa tải được | Bấm **Thử lại**; trong lúc đọc lại, các nút bị khoá để tránh thao tác trên bản cũ. |
 
 ## Quy trình liên quan
 

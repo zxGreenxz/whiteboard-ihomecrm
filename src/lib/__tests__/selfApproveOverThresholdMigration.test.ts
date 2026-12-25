@@ -3,8 +3,11 @@
 // Chạy logic THẬT trên PGlite: approve_income_expense_v1 + approve_pending_income_expense_
 // checked_v1 bản đang chạy (20260925080906), approve_voucher + lock_salary_month_v1 bản
 // baseline, pay_draft_fee_voucher (20260831161000) — md5 của bốn writer duyệt khớp production
-// 22/10/2026 — rồi migration vá (áp hai lượt như lane). Helper quyền (super admin, quyền
+// 22/10/2026 — rồi migration vá (áp hai lượt như lane), rồi nạp thân ĐANG SỐNG của năm writer (thanHamSong,
+// gồm mẩu vá của 20261224204938): mọi ca «sau vá» đo thân này. Helper quyền (super admin, quyền
 // income_expenses.approve theo toà, ngưỡng) là stub đọc bảng giả; engine/sổ sách ngoài phạm vi.
+// Công tắc thu_chi.mot_duong.v1 mặc định TẮT: các ca cũ phải ra y như trước 25/12/2026. Mục «một đường thu
+// chi» bật công tắc: phiếu chi bằng tiền không còn bước Duyệt riêng.
 // Copilot/Hermes không dựng lại được trên PGlite (xác nhận + kế hoạch L5): soi thân định nghĩa
 // SỐNG — chỉ duyệt qua hai writer đã vá hoặc cửa cặp bỏ cọc (đòi quyền duyệt).
 // require_building_perm_v1 (câu 26, md5 production) đổi sang gọi has_building_perm_v1: ma trận
@@ -12,14 +15,21 @@
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { thanHamSong } from '../../../scripts/lib/than-ham-song.mjs';
 
 const PATCH = 'supabase/migrations/20261021231237_chan_tu_duyet_phieu_chi_vuot_nguong_v1.sql';
 const SUA_PHIEU = 'supabase/migrations/20260925080906_sua_phieu_cho_duyet.sql';
 const PAY_DRAFT = 'supabase/migrations/20260831161000_pay_draft_fee_voucher_gate_truoc_doc.sql';
 const COPILOT_DUYET = 'supabase/migrations/20260906012317_copilot_ie_duyet_thang_ba_bac_v1.sql';
-const HERMES_EXPENSE = 'supabase/migrations/20261015120100_hermes_expense_create_action_v1.sql';
 const CAU26 = 'supabase/migrations/20261021180057_contract_lifecycle_permission_guard_v1.sql';
 const BASELINE = 'supabase/baseline/schema.sql';
+
+// Năm writer và cửa «không còn bước Duyệt» chúng hỏi, xếp theo thứ tự gọi.
+const HAM_SONG = [
+  'app_private.thu_chi_mot_duong_v1', 'app_private.thu_chi_ten_phieu_v1', 'app_private.thu_chi_chan_duyet_v1',
+  'public.approve_voucher', 'public.approve_income_expense_v1', 'public.approve_pending_income_expense_checked_v1',
+  'public.pay_draft_fee_voucher', 'public.lock_salary_month_v1',
+];
 
 // md5(pg_get_functiondef) đọc trên production 22/10/2026 (chỉ đọc; TEST cùng md5).
 const PROD_MD5 = {
@@ -54,6 +64,7 @@ const ORG_APPROVER = id(29); // có quyền duyệt phạm vi CÔNG TY, không s
 const ACC_MAKER = id(31);
 const ACC_MAKER_APPROVER = id(32);
 const ACC_LOCKER = id(33);
+const ACC_VIRTUAL = id(34); // sổ ảo (cấn trừ, trả qua lương)
 
 function cut(path: string, header: string, end: string): string {
   const sql = readFileSync(path, 'utf8');
@@ -90,15 +101,17 @@ async function build(db: PGlite, { patch }: { patch: boolean }) {
     INSERT INTO public.buildings(id, organization_id, user_id, is_virtual) VALUES
       ('${B_A}', '${ORG}', '${OWNER}', false), ('${B_B}', '${ORG}', '${OWNER}', false),
       ('${B_FREE}', '${ORG_NO_THRESHOLD}', '${OWNER}', false), ('${B_VIRTUAL}', '${ORG}', '${OWNER}', true);
-    CREATE TABLE public.accounts(id uuid PRIMARY KEY, user_id uuid, deleted_at timestamptz);
+    CREATE TABLE public.accounts(id uuid PRIMARY KEY, user_id uuid, deleted_at timestamptz, is_virtual boolean DEFAULT false);
     INSERT INTO public.accounts(id, user_id) VALUES
       ('${ACC_MAKER}', '${MAKER}'), ('${ACC_MAKER_APPROVER}', '${MAKER_APPROVER}'), ('${ACC_LOCKER}', '${LOCKER_NO_APPROVE}');
+    INSERT INTO public.accounts(id, user_id, is_virtual) VALUES ('${ACC_VIRTUAL}', '${OWNER}', true);
 
     CREATE TABLE public.income_expenses(
       id uuid PRIMARY KEY, organization_id uuid, user_id uuid, type text, name text, code text,
       building_id uuid, account_id uuid, total_amount numeric,
       approval_status text NOT NULL DEFAULT 'UNAPPROVED', approval_version bigint NOT NULL DEFAULT 1,
-      approved_by uuid, approved_at timestamptz, deleted_at timestamptz, attachments jsonb DEFAULT '[]');
+      approved_by uuid, approved_at timestamptz, deleted_at timestamptz, attachments jsonb DEFAULT '[]',
+      posting_mode text, posting_status text, posting_version bigint NOT NULL DEFAULT 0);
 
     CREATE TABLE app_private.ie_auto_approve_config(organization_id uuid PRIMARY KEY, threshold numeric);
     INSERT INTO app_private.ie_auto_approve_config VALUES ('${ORG}', 600000), ('${ORG_NO_THRESHOLD}', NULL);
@@ -158,7 +171,18 @@ async function build(db: PGlite, { patch }: { patch: boolean }) {
       actor_id uuid, idempotency_key text, payload_hash text, subject_id uuid, response_payload jsonb,
       created_at timestamptz DEFAULT now(), completed_at timestamptz,
       UNIQUE (organization_id, operation, subject_scope, actor_id, idempotency_key));
-    CREATE FUNCTION app_private.evaluate_feature_route(text, uuid) RETURNS text LANGUAGE sql AS $$ SELECT 'CANONICAL' $$;
+    -- Chốt lương luôn bật như production; công tắc một đường thu chi đọc GUC test.mot_duong, bỏ trống là TẮT.
+    CREATE FUNCTION app_private.evaluate_feature_route(text, uuid) RETURNS text LANGUAGE sql STABLE AS $$
+      SELECT CASE WHEN $1 <> 'thu_chi.mot_duong.v1' OR current_setting('test.mot_duong', true) = 'CANONICAL'
+                  THEN 'CANONICAL' ELSE 'LEGACY' END $$;
+    -- Bản thật để RLS của income_expenses trả lời; ở đây một bảng giả nói ai không xem được phiếu.
+    CREATE TABLE app_private.khong_xem_phieu(actor uuid);
+    CREATE FUNCTION app_private.ie_supplement_can_read_v1(uuid) RETURNS boolean LANGUAGE sql STABLE
+      AS $$ SELECT auth.uid() IS NOT NULL AND NOT EXISTS (SELECT 1 FROM app_private.khong_xem_phieu WHERE actor = auth.uid()) $$;
+    -- Lõi Chi có test riêng trên PostgreSQL thật (mot-duong-thu-chi-sql.test.mjs); ở đây chỉ ghi lại lời gọi.
+    CREATE TABLE app_private.goi_loi_chi(actor uuid, noi_dung jsonb);
+    CREATE FUNCTION app_private.thu_chi_chi_loi_v1(jsonb) RETURNS jsonb LANGUAGE sql
+      AS $$ INSERT INTO app_private.goi_loi_chi VALUES (auth.uid(), $1) RETURNING '{}'::jsonb $$;
     CREATE TABLE public.profit_monthly(organization_id uuid, period_month date, status text);
     CREATE TABLE public.salary_monthly(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid, staff_id uuid,
       period_month date, status text, base_salary numeric, work_bonus numeric, contract_bonus numeric,
@@ -181,6 +205,8 @@ async function build(db: PGlite, { patch }: { patch: boolean }) {
     // Lane chạy file hai lượt: lượt hai phải đi nhánh "đã vá".
     await db.exec(readFileSync(PATCH, 'utf8'));
     await db.exec(readFileSync(PATCH, 'utf8'));
+    // Rồi thân ĐANG SỐNG. lock_salary_month_v1 nằm ở baseline nên thiếu OR REPLACE.
+    for (const ham of HAM_SONG) await db.exec(`${thanHamSong(ham).sql.replace(/^CREATE FUNCTION/, 'CREATE OR REPLACE FUNCTION')};`);
   }
 }
 
@@ -193,14 +219,15 @@ type Voucher = {
   org?: string;
   account?: string | null;
   owned?: boolean;
+  mode?: 'CASHBOOK' | 'NON_CASH';
 };
 
 async function seed(db: PGlite, v: Voucher) {
   await db.query(
-    `INSERT INTO public.income_expenses(id, organization_id, user_id, type, name, code, building_id, account_id, total_amount)
-     VALUES ($1, $2, $3, $4, 'Phiếu thử', 'PC-THU', $5, $6, $7)`,
+    `INSERT INTO public.income_expenses(id, organization_id, user_id, type, name, code, building_id, account_id, total_amount, posting_mode)
+     VALUES ($1, $2, $3, $4, 'Phiếu thử', 'PC-THU', $5, $6, $7, $8)`,
     [v.id, v.org ?? ORG, v.maker, v.type ?? 'EXPENSE', v.building === undefined ? B_A : v.building,
-      v.account === undefined ? ACC_MAKER : v.account, v.total],
+      v.account === undefined ? ACC_MAKER : v.account, v.total, v.mode ?? null],
   );
   if (v.owned) await db.query('INSERT INTO app_private.income_expense_flow_ownership VALUES ($1)', [v.id]);
 }
@@ -233,6 +260,9 @@ async function expectSelfApproveBlocked(run: Promise<unknown>) {
   expect(e.hint).toBe(REASON);
 }
 
+/** Dựng PGlite và nạp hàm mất vài giây; máy đang bận thì quá hạn mặc định của vitest. */
+const HAN_DUNG = 60_000;
+
 const md5 = async (db: PGlite, sig: string) =>
   (await db.query<{ m: string }>('SELECT md5(pg_get_functiondef($1::regprocedure)) AS m', [sig])).rows[0].m;
 
@@ -241,7 +271,7 @@ describe('câu 25 — nền: bản đang chạy khớp production và lỗ có t
   beforeAll(async () => {
     db = new PGlite();
     await build(db, { patch: false });
-  });
+  }, HAN_DUNG);
   afterAll(async () => db.close());
 
   it('năm writer duyệt + require_building_perm_v1 (câu 26) dựng trên PGlite khớp md5 production 22/10/2026', async () => {
@@ -277,7 +307,7 @@ describe('câu 25 — sau vá', () => {
   beforeAll(async () => {
     db = new PGlite();
     await build(db, { patch: true });
-  });
+  }, HAN_DUNG);
   afterAll(async () => db.close());
 
   it('người lập không có quyền duyệt: phiếu chi 1,2tr ⇒ 42501 + HINT mã đọc được, phiếu vẫn chờ duyệt (approve_voucher)', async () => {
@@ -508,6 +538,93 @@ describe('câu 25 — sau vá', () => {
   });
 });
 
+describe('một đường thu chi (25/12/2026) — công tắc bật', () => {
+  const CAU = 'PC-THU: Phiếu chi không còn bước Duyệt. Bấm Chi, chọn sổ và thêm ảnh là tiền vào sổ.';
+  const CUA = {
+    approve_voucher: 'SELECT public.approve_voucher($1)',
+    approve_income_expense_v1: 'SELECT public.approve_income_expense_v1($1)',
+    approve_pending_income_expense_checked_v1: 'SELECT public.approve_pending_income_expense_checked_v1($1, 1)',
+  };
+  let db: PGlite;
+  beforeAll(async () => {
+    db = new PGlite();
+    await build(db, { patch: true });
+    await db.query(`SELECT set_config('test.mot_duong', 'CANONICAL', false)`);
+  }, HAN_DUNG);
+  afterAll(async () => db.close());
+
+  async function chanDuyet(run: Promise<unknown>) {
+    const e = await failure(run);
+    expect(e).toMatchObject({ code: '55000', message: CAU, hint: 'thu_chi_khong_con_buoc_duyet' });
+  }
+  const chotLuong = (ky: string, voucher: string, ma: string) => db.query<{ r: { commission_approved: number } }>(
+    'SELECT public.lock_salary_month_v1($1::date, $2::jsonb, $3)::jsonb AS r',
+    [ky, JSON.stringify([{ staff_id: STAFF, commission_voucher_ids: [voucher] }]), ma]);
+
+  it('phiếu CHI bằng tiền: ba cửa duyệt cũ đều chỉ sang nút Chi, với cả người duyệt, chủ công ty và phiếu dưới ngưỡng', async () => {
+    let n = 301;
+    for (const [cua, sql] of Object.entries(CUA)) {
+      for (const [nguoi, total] of [[APPROVER, 1_200_000], [OWNER, 5_000_000], [MAKER, 300_000]] as const) {
+        const phieu = id(n++);
+        await seed(db, { id: phieu, maker: MAKER, total, owned: cua !== 'approve_voucher' });
+        await as(db, nguoi);
+        await chanDuyet(db.query(sql, [phieu]));
+        expect(await status(db, phieu), cua).toMatchObject({ approval_status: 'UNAPPROVED', approved_by: null });
+      }
+    }
+    expect((await db.query('SELECT 1 FROM app_private.events')).rows).toHaveLength(0);
+  });
+
+  it('phiếu THU, phiếu trả qua lương (NON_CASH) và phiếu trên sổ ảo vẫn duyệt được như cũ', async () => {
+    await seed(db, { id: id(320), maker: MAKER, total: 1_200_000, type: 'INCOME' });
+    await seed(db, { id: id(321), maker: MAKER, total: 1_200_000, mode: 'NON_CASH', owned: true });
+    await seed(db, { id: id(322), maker: MAKER, total: 1_200_000, account: ACC_VIRTUAL });
+    await as(db, APPROVER);
+    await db.query(CUA.approve_voucher, [id(320)]);
+    await db.query(CUA.approve_income_expense_v1, [id(321)]);
+    await db.query(CUA.approve_pending_income_expense_checked_v1, [id(322)]);
+    for (const v of [id(320), id(321), id(322)]) {
+      expect(await status(db, v)).toMatchObject({ approval_status: 'APPROVED', approved_by: APPROVER });
+    }
+  });
+
+  it('người không xem được phiếu nhận đúng câu trả lời cũ, không lộ là có phiếu', async () => {
+    await seed(db, { id: id(323), maker: MAKER, total: 1_200_000 });
+    await db.query('INSERT INTO app_private.khong_xem_phieu VALUES ($1)', [OTHER_SCOPE]);
+    await as(db, OTHER_SCOPE);
+    const coPhieu = await failure(db.query(CUA.approve_voucher, [id(323)]));
+    const khongCo = await failure(db.query(CUA.approve_voucher, [id(998)]));
+    expect(coPhieu).toMatchObject({ code: '42501' });
+    expect([coPhieu.code, coPhieu.message]).toEqual([khongCo.code, khongCo.message]);
+  });
+
+  it('«Thanh toán phiếu phí nháp» chỉ chuyển lời cho lõi Chi: không tự duyệt, không tự ghi sổ hay ảnh lên phiếu', async () => {
+    await seed(db, { id: id(324), maker: MAKER, total: 3_000_000, account: null });
+    await as(db, MAKER);
+    const r = await db.query<{ r: unknown }>('SELECT public.pay_draft_fee_voucher($1, $2, $3::jsonb) AS r',
+      [id(324), ACC_MAKER, JSON.stringify(['https://kho.test/1.png'])]);
+    expect(r.rows[0].r).toEqual({ ok: true, voucher_id: id(324), code: 'PC-THU' });
+    const goi = await db.query<{ actor: string; noi_dung: Record<string, unknown> }>('SELECT * FROM app_private.goi_loi_chi');
+    expect(goi.rows).toEqual([{ actor: MAKER, noi_dung: {
+      voucherId: id(324), cashbookId: ACC_MAKER, attachmentUrls: ['https://kho.test/1.png'],
+      postedOn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), idempotencyKey: `phi:${id(324)}:1:0`,
+    } }]);
+    expect(await status(db, id(324))).toMatchObject({ approval_status: 'UNAPPROVED', approved_by: null, account_id: null });
+  });
+
+  it('chốt lương: hoa hồng còn chờ chi bằng tiền ⇒ dừng, nêu mã phiếu; hoa hồng trả qua lương ⇒ duyệt và chốt', async () => {
+    await seed(db, { id: id(325), maker: MAKER_APPROVER, total: 1_500_000, account: ACC_MAKER_APPROVER });
+    await seed(db, { id: id(326), maker: MAKER_APPROVER, total: 1_500_000, account: ACC_VIRTUAL, mode: 'NON_CASH' });
+    await as(db, MAKER_APPROVER);
+    expect(await failure(chotLuong('2026-10-01', id(325), 'q25-mot-duong-0001'))).toMatchObject({ code: '55000',
+      message: 'Hoa hồng chưa chi từ sổ quỹ và chưa chuyển sang trả qua lương: PC-THU. Chọn cách trả cho từng phiếu rồi chốt lương.' });
+    expect((await status(db, id(325))).approval_status).toBe('UNAPPROVED');
+    expect((await db.query('SELECT 1 FROM public.salary_monthly')).rows).toHaveLength(0);
+    expect((await chotLuong('2026-10-01', id(326), 'q25-mot-duong-0002')).rows[0].r).toMatchObject({ commission_approved: 1 });
+    expect(await status(db, id(326))).toMatchObject({ approval_status: 'APPROVED', approved_by: MAKER_APPROVER });
+  });
+});
+
 describe('câu 25 — require_building_perm_v1 (câu 26) gọi has_building_perm_v1: hành vi y hệt bản production', () => {
   // Một ma trận người × toà × khoá × việc; ghi kết quả TRƯỚC vá (bản câu 26 đang chạy) rồi SAU vá
   // (hai lượt như lane) — phải trùng từng ca: qua / ERRCODE / câu báo / HINT.
@@ -561,7 +678,7 @@ describe('câu 25 — require_building_perm_v1 (câu 26) gọi has_building_perm
     } finally {
       await db.close();
     }
-  });
+  }, HAN_DUNG);
 
   it('tiền kiểm: require_building_perm_v1 khác bản câu 26 đã đối chiếu ⇒ dừng 55000', async () => {
     const db = new PGlite();
@@ -574,7 +691,7 @@ describe('câu 25 — require_building_perm_v1 (câu 26) gọi has_building_perm
     } finally {
       await db.close();
     }
-  });
+  }, HAN_DUNG);
 });
 
 describe('câu 25 — tiền kiểm của migration', () => {
@@ -591,7 +708,7 @@ describe('câu 25 — tiền kiểm của migration', () => {
     } finally {
       await db.close();
     }
-  });
+  }, HAN_DUNG);
 });
 
 describe('câu 25 — Copilot / Hermes đi cùng luật', () => {
@@ -617,7 +734,7 @@ describe('câu 25 — Copilot / Hermes đi cùng luật', () => {
   });
 
   it('Hermes chưa có đường duyệt: ghi phiếu chi chỉ qua create_income_expense_v1, không gọi writer duyệt', () => {
-    const fn = thanHam(HERMES_EXPENSE, 'CREATE OR REPLACE FUNCTION public.hermes_expense_action_v1');
+    const fn = thanHamSong('public.hermes_expense_action_v1').than;
     expect(fn).toContain('public.create_income_expense_v1(');
     expect(fn).not.toMatch(/approve_voucher|approve_income_expense_v1|approve_pending_income_expense_checked_v1/);
     expect(fn).not.toMatch(/UPDATE\s+public\.income_expenses/i);

@@ -134,7 +134,7 @@ export const taoPhieuThuChiNhap: DomainTool<Input> = {
   name: 'tao_phieu_thu_chi_nhap',
   description:
     'Lập ĐỀ XUẤT phiếu thu/chi để người dùng xác nhận. Tool này KHÔNG tạo phiếu: nó chỉ dựng bản xem ' +
-    'trước và hiện một thẻ xác nhận cho người dùng bấm. Phiếu tạo ra sau đó là bản CHỜ DUYỆT, chưa vào sổ quỹ.',
+    'trước và hiện một thẻ xác nhận cho người dùng bấm. Phiếu tạo ra sau đó ở trạng thái CHƯA CHI, chưa vào sổ quỹ.',
   inputSchema,
   requiredPermission: { module: 'income_expenses', action: 'create' },
   // Chat mới được cầm tool này. UI-control (PageAgent) thì KHÔNG — xem chú
@@ -195,7 +195,7 @@ export const taoPhieuThuChiNhap: DomainTool<Input> = {
       `- Toà: ${p.toa_nha}\n` +
       `- Hạng mục: ${p.hang_muc}\n` +
       `- Ngày: ${p.ngay}\n` +
-      `- Trạng thái sau khi tạo: ${p.trang_thai} (chưa duyệt, chưa vào sổ)`;
+      `- Trạng thái sau khi tạo: ${p.trang_thai} (chưa vào sổ quỹ)`;
 
     return `${banXemTruoc}\n\n${TEXT_XEM_TRUOC_MAU}`;
   },
@@ -272,7 +272,7 @@ export async function thucThiXacNhan(
     .maybeSingle();
   if (!codeError && typeof codeRow?.code === 'string') code = codeRow.code;
   } catch { /* Entity creation is confirmed; a readback failure must not invite creation again. */ }
-  return `✅ Đã tạo phiếu CHỜ DUYỆT ${code}. Phiếu chưa duyệt, chưa vào sổ; kiểm tra và duyệt tại [Thu chi](/income-expense).`;
+  return `✅ Đã tạo phiếu ${code}, chưa vào sổ quỹ. Người giữ sổ quỹ thêm ảnh rồi bấm Chi (phiếu thu: bấm Thu) tại [Thu chi](/income-expense).`;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

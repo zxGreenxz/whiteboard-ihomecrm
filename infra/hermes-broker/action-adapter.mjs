@@ -21,17 +21,18 @@ const BINDING_KEYS = ['connectionId', 'tokenDigest', 'expectedEpoch', 'expectedP
 const PHASES = Object.freeze(['preview', 'auto', 'apply']);
 const ACTION_RPCS = Object.freeze(['hermes_action_capabilities_v1', 'hermes_action_status_v1']);
 // Đợt 4 bot Zalo: expense.create kèm ảnh đi RPC riêng (20261209145315, bao bước ghi của expense.create); không ảnh ⇒ RPC của danh mục như cũ.
+// Một đường thu chi (25/12/2026): expense.approve kèm ảnh đi cùng RPC đó, cùng cách tải (xem trước không tải, ghi mới tải).
 // Ảnh của bản xem trước được giữ tới hết hạn token xác nhận (+ 1 phút: token cấp sau khi SQL trả bản xem trước).
 export const EXPENSE_CREATE_PHOTOS_RPC = 'hermes_expense_create_photos_v1';
 const CREATE_PHOTO_HOLD_MS = CONFIRM_TTL_MS + 60_000;
-// Review #611 N4: hỏng tải / dọn ảnh của expense.create ⇒ facts {stage:'create'} ⇒ câu "chưa lập phiếu nào" (broker.mjs), không phải câu của
-// expense.attach_photos (phiếu đã có).
-const CREATE_PHOTO_FAILURES = Object.freeze(['photo_upload_failed', 'photo_cleanup_failed']);
-const CREATE_STAGE = Object.freeze({ stage: 'create' });
-const createPhotoOutcome = outcome => plain(outcome) && outcome.kind === 'rejected' && CREATE_PHOTO_FAILURES.includes(outcome.reason) &&
-  outcome.facts === undefined ? { ...outcome, facts: CREATE_STAGE } : outcome;
-const createPhotoError = error => error?.code === 'action_rejected' && CREATE_PHOTO_FAILURES.includes(error.reason) && error.facts === undefined
-  ? actionRejected(error.reason, CREATE_STAGE) : error;
+// Review #611 N4: hỏng tải / dọn ảnh ⇒ facts {stage} ⇒ câu đúng việc (broker.mjs): 'create' "chưa lập phiếu nào", 'pay' "chưa chi phiếu nào" —
+// không phải câu của expense.attach_photos (phiếu đã có, chỉ thiếu ảnh).
+const PHOTO_FAILURES = Object.freeze(['photo_upload_failed', 'photo_cleanup_failed']);
+const PHOTO_STAGES = Object.freeze({ 'expense.create': Object.freeze({ stage: 'create' }), 'expense.approve': Object.freeze({ stage: 'pay' }) });
+const stagedOutcome = (outcome, facts) => plain(outcome) && outcome.kind === 'rejected' && PHOTO_FAILURES.includes(outcome.reason) &&
+  outcome.facts === undefined ? { ...outcome, facts } : outcome;
+const stagedError = (error, facts) => error?.code === 'action_rejected' && PHOTO_FAILURES.includes(error.reason) && error.facts === undefined
+  ? actionRejected(error.reason, facts) : error;
 
 /** Kiểm yêu cầu runtime gửi xuống (action-runtime.mjs handle). TypeError ⇒ invalid_request ở bound-user-operation. */
 export function actionRequest(catalog, operation, request) {
@@ -52,9 +53,9 @@ export function actionRequest(catalog, operation, request) {
 
 export function createActionReads({ catalog, voucherPhotos, statementOrders, ...options } = {}) {
   if (!catalog || !Array.isArray(catalog.rpcs)) throw new TypeError('invalid_action_reads');
-  const createPhotos = typeof catalog.get === 'function' && catalog.get('expense.create') !== null ? [EXPENSE_CREATE_PHOTOS_RPC] : [];
+  const messagePhotos = typeof catalog.get === 'function' && Object.keys(PHOTO_STAGES).some(id => catalog.get(id) !== null) ? [EXPENSE_CREATE_PHOTOS_RPC] : [];
   const capabilitiesRpc = catalog.rpcs.includes('hermes_web_action_v1') ? 'hermes_web_capabilities_v1' : 'hermes_action_capabilities_v1';
-  const rpc = createBoundUserRpcTransport({ ...options, allowedNames: [...new Set([...ACTION_RPCS, capabilitiesRpc]), ...catalog.rpcs, ...createPhotos, ...(capabilitiesRpc === 'hermes_web_capabilities_v1' ? ['hermes_web_read_v1'] : [])] });
+  const rpc = createBoundUserRpcTransport({ ...options, allowedNames: [...new Set([...ACTION_RPCS, capabilitiesRpc]), ...catalog.rpcs, ...messagePhotos, ...(capabilitiesRpc === 'hermes_web_capabilities_v1' ? ['hermes_web_read_v1'] : [])] });
   return Object.freeze({
     async capabilities({ accessToken, organizationId }, callOptions) {
       if (!domainId(organizationId)) fail('invalid_request');
@@ -130,13 +131,22 @@ export function createActionReads({ catalog, voucherPhotos, statementOrders, ...
       }
       // Đợt 4 bot Zalo: expense.create kèm 1–6 ảnh. Xem trước: mọi ảnh phải đang được giữ cho đúng kết nối + phiên, rồi được giữ tiếp tới hết
       // hạn token. Ghi (sau «ok»): tải ảnh lên kho chứng từ rồi MỘT lời gọi SQL lập phiếu + gắn ảnh; SQL từ chối ⇒ applyVoucherPhoto dọn tệp.
-      if (input.action === 'expense.create' && input.params.photos !== undefined) {
-        if (!voucherPhotos || createPhotos.length === 0) throw actionRejected('action_disabled');
+      // Một đường thu chi: expense.approve kèm ảnh đi đúng đường này, lời gọi SQL gắn ảnh + chi.
+      const stage = Object.hasOwn(PHOTO_STAGES, input.action) ? PHOTO_STAGES[input.action] : null;
+      if (stage !== null && input.params.photos !== undefined) {
+        if (!voucherPhotos || messagePhotos.length === 0) throw actionRejected('action_disabled');
         if (!Array.isArray(input.params.photos) || !['preview', 'apply'].includes(input.phase)) fail('invalid_request');
         const holdMs = input.phase === 'preview' ? CREATE_PHOTO_HOLD_MS : 0;
         const photos = input.params.photos.map(image => voucherPhotos.resolve(value.binding, image, { holdMs }));
         if (new Set(photos.map(photo => photo.meta.sha256)).size !== photos.length) fail('invalid_request');
-        if (input.phase === 'preview') return rpc(EXPENSE_CREATE_PHOTOS_RPC, value.accessToken, args, callOptions, { write: false, action: true });
+        if (input.phase === 'preview') {
+          try { return await rpc(EXPENSE_CREATE_PHOTOS_RPC, value.accessToken, args, callOptions, { write: false, action: true }); }
+          catch (error) {
+            // RPC bản trước 25/12/2026 chỉ nhận expense.create (RAISE 22023) ⇒ cùng nghĩa với công tắc TẮT: chưa nhận ảnh kèm lúc chi.
+            if (input.action === 'expense.approve' && error?.code === 'invalid_request') return { kind: 'rejected', reason: 'invalid_params' };
+            throw error;
+          }
+        }
         // Review #611 N3: kết cục xác định (SQL trả lời: đã ghi / phát lại / từ chối; hoặc lệnh ghi chưa gửi, hay bị từ chối dứt khoát) ⇒ nhả ảnh
         // ngay. Đã gửi mà mất phản hồi ⇒ giữ ảnh tới hạn như cũ (crm_action_status là chuẩn; chưa chắc đã ghi).
         let sent = false, refused = false;
@@ -148,10 +158,10 @@ export function createActionReads({ catalog, voucherPhotos, statementOrders, ...
               onRejected() { refused = true; rejectUpload(); callOptions.onRejected(); },
             }, { write: true, action: true })));
           voucherPhotos.release(value.binding, photos);
-          return createPhotoOutcome(outcome);
+          return stagedOutcome(outcome, stage);
         } catch (error) {
           if (!sent || refused) voucherPhotos.release(value.binding, photos);
-          throw createPhotoError(error);
+          throw stagedError(error, stage);
         }
       }
       const batch = input.action === 'expense.attach_photos';

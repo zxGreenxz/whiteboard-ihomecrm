@@ -50,10 +50,10 @@ Repo hiện không công bố một số điện thoại, email hay endpoint h�
 
 1. **Dừng thao tác lặp lại.** Không bấm Thu/Chi/Hoàn/Bàn giao nhiều lần để “thử”.
 2. Ghi id hoá đơn, payment, phiếu thu chi, hợp đồng, termination hoặc phiên bàn giao liên quan.
-3. Kiểm bốn trục của phiếu: `approval_status`, `review_state`, `posting_mode`, `posting_status`.
-4. Xác định sổ quỹ và người giữ sổ; kiểm có posting `POSTED` hay reversal `REVERSED`.
-5. Đối chiếu Sổ quỹ/Dòng tiền dựa trên posting. **Không chỉ nhìn chữ Đã duyệt.**
-6. Nếu là hoàn tiền hoá đơn, nhớ rằng bước tạo nghĩa vụ hiện tại có thể chỉ tạo `UNAPPROVED/UNPOSTED`, chưa gán sổ và chưa phải tiền đã chi.
+3. Đọc nhãn của phiếu ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/): **Chưa chi**, **Đã chi**, **Chờ thu**, **Đã thu**, **Ghi nhận nội bộ** hay **Đã huỷ**.
+4. Xác định sổ quỹ và người giữ sổ; bấm **Xem lịch sử phiếu** để biết ai đã chi, hoàn tác hay huỷ.
+5. Đối chiếu Sổ quỹ/Dòng tiền: chỉ phiếu **Đã thu/Đã chi** mới có tiền ra vào.
+6. Nếu là hoàn tiền hoá đơn, nhớ rằng phiếu hoàn lập xong là **Chưa chi**, tiền chưa ra khỏi quỹ cho tới khi người giữ sổ bấm **Chi**.
 7. Nếu là cọc hoặc tiền thừa, kiểm cảnh báo nguồn dữ liệu: báo cáo **Danh sách tiền cọc** (đọc bảng cọc cũ) và **Tiền thừa** (tính theo chênh lệch hoá đơn) hiện chưa phải nguồn chuẩn cuối cùng — đối chiếu lại ngày 07/10/2026.
 
 ::: danger Không “F5 rồi bấm lại” với giao dịch tiền
@@ -119,7 +119,7 @@ Không thử một lỗi production bằng cách ghi vào tổ chức thật ch�
 - Toàn bộ file cấu hình môi trường.
 - Ảnh chứa PII không liên quan.
 - Câu “hệ thống lỗi” không có URL, thời điểm và bước tái hiện.
-- Kết luận “đã mất tiền” chỉ dựa trên badge **Đã duyệt** mà chưa kiểm posting/sổ.
+- Kết luận “đã mất tiền” khi chưa xem nhãn phiếu và sổ quỹ.
 
 ## Quy trình liên quan
 

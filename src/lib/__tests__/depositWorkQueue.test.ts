@@ -136,7 +136,7 @@ describe("buildDepositWorkQueue — nợ cọc theo ngày hẹn", () => {
 });
 
 describe("buildDepositWorkQueue — phiếu giữ chỗ", () => {
-  it("chờ duyệt luôn vào CHỜ DUYỆT dù hạn làm HĐ đã qua", () => {
+  it("phiếu chưa thu luôn vào CHỜ THU dù hạn làm HĐ đã qua", () => {
     // Phiếu chưa duyệt thì việc cần làm là DUYỆT, không phải đi ký hợp đồng.
     const groups = buildDepositWorkQueue({
       today: TODAY,
@@ -301,7 +301,7 @@ describe("buildDepositWorkQueue — hạn BỔ SUNG CỌC của phiếu giữ ch
     expect(kinds(groups)).toEqual(["HOLD_READY"]);
   });
 
-  it("chưa duyệt thì vẫn là CHỜ DUYỆT, không phải quá hạn bổ sung", () => {
+  it("chưa thu thì vẫn là CHỜ THU, không phải quá hạn bổ sung", () => {
     const groups = buildDepositWorkQueue({
       today: "2026-08-30",
       held: [],

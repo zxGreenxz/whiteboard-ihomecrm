@@ -1,5 +1,5 @@
-import { readFileSync, readdirSync } from 'node:fs';
-import { splitSqlStatements } from '../../../scripts/network-center-function-bodies.mjs';
+import { readFileSync } from 'node:fs';
+import { thanHamSong } from '../../../scripts/lib/than-ham-song.mjs';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { differenceInMonths, parseISO } from 'date-fns';
@@ -16,27 +16,22 @@ if(mutation&&(!['skip_reason','skip_read_scope','skip_support_basis'].includes(m
 // unchanged migration; no source or deployment artifact is edited by this probe.
 const sql=!mutation?originalSql:originalSql.replace(anchor,mutation!=='skip_read_scope'?"IF false THEN":"IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Không có quyền xem lịch sử hoa hồng'");
 const db=new PGlite();
-function liveDefinitionOf(name: string): string {
- const directory='supabase/migrations';
- const head=new RegExp(`^CREATE\\s+(?:OR\\s+REPLACE\\s+)?FUNCTION\\s+${name.replace('.', '\\.')}\\s*\\(`, 'i');
- for (const file of readdirSync(directory).filter(f=>f.endsWith('.sql')).sort().reverse()) {
-  const sql=readFileSync(`${directory}/${file}`,'utf8');
-  if (!sql.toLowerCase().includes(name)) continue;
-  const statement=splitSqlStatements(sql).reverse().find((part: string)=>head.test(part.replace(/^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)+/,'')));
-  if (statement) return statement;
- }
- throw new Error(`Missing migration definition for ${name}`);
-}
 const id=(n:number)=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 const org=id(1),actor=id(2),building=id(3),room=id(4),contract=id(5),type=id(6),other=id(7);
 const reason='Điều chỉnh theo thỏa thuận đã xác nhận';
-const book=id(20),otherBook=id(21),evidence=id(22);
-const writers=readFileSync('supabase/migrations/20260723050000_finance_v2_writers.sql','utf8');
-function writer(name:string,tag:string){
- const start=writers.indexOf(`CREATE FUNCTION ${name}(`);
- const end=writers.indexOf(`\n$${tag}$;`,start);
- if(start<0||end<0)throw new Error(`Missing canonical writer ${name}`);
- return writers.slice(start,end+tag.length+4);
+const book=id(20),otherBook=id(21),evidence=id(22),member=id(23),freshEvidence=id(24);
+// Từ 25/12/2026 hai RPC chi cũ chỉ còn là vỏ gọi app_private.thu_chi_chi_loi_v1, nên đột biến đánh vào lõi đó.
+const coreMutations:Record<string,[string,string]>={
+ skip_context:["  IF v_hoa_hong THEN\n    v_ctx := app_private.begin_commission_reason_v1(v_voucher, v_ie.contract_id, v_ie.commission_kind, 'POST',","  IF false THEN\n    v_ctx := app_private.begin_commission_reason_v1(v_voucher, v_ie.contract_id, v_ie.commission_kind, 'POST',"],
+ skip_attach_context:["    IF v_hoa_hong THEN\n      v_ctx := app_private.begin_commission_reason_v1(v_voucher, v_ie.contract_id, v_ie.commission_kind, 'ANNOTATE',","    IF false THEN\n      v_ctx := app_private.begin_commission_reason_v1(v_voucher, v_ie.contract_id, v_ie.commission_kind, 'ANNOTATE',"],
+ skip_repay_reason:["THEN 'Chi lại sau khi hoàn tác' END","THEN NULL END"],
+};
+function payCore():string{
+ const live=thanHamSong('app_private.thu_chi_chi_loi_v1').sql,name=process.env.COMMISSION_POST_MUTATION;
+ for(const [anchor] of Object.values(coreMutations))if(live.split(anchor).length!==2)throw new Error(`Changed commission context in the pay core: ${anchor}`);
+ if(!name)return live;
+ if(!coreMutations[name])throw new Error(`Unknown mutation ${name}`);
+ return live.replace(...coreMutations[name]);
 }
 type Event={stage:string;reason:string|null;actor_id:string;actor_name:string;at:string;baseline:Record<string,unknown>|null;before:Record<string,unknown>|null;after:Record<string,unknown>|null};
 
@@ -149,49 +144,89 @@ beforeAll(async()=>{
  // Dependency writers above model only their API boundaries. The entire new
  // migration, triggers, role ACLs, snapshots and adapters execute unmodified twice.
  await db.exec(sql);await db.exec(sql);
- await db.exec(liveDefinitionOf('app_private.transfer_room_finance_v1'));
- await db.exec(liveDefinitionOf('public.transfer_room'));
- // Execute the real canonical posting, ledger/evidence and idempotency writers.
- // Only unrelated actor/period services are small deterministic boundaries.
+ for(const name of ['app_private.transfer_room_finance_v1','public.transfer_room'])await db.exec(thanHamSong(name).sql);
+ // Chi, hoàn tác và huỷ chạy THẬT: lõi, luật của nút, người giữ sổ, gom ảnh, bút toán và chống bấm lặp lấy từ thân đang sống.
+ // Chỉ giả phần không liên quan tới lý do hoa hồng: công tắc, quyền, khoá tháng lợi nhuận, kho tệp, tin cảnh báo, ruột ghi dấu huỷ.
  await db.exec(`
- ALTER TABLE income_expenses ADD COLUMN type text DEFAULT 'EXPENSE',ADD COLUMN posting_mode text DEFAULT 'CASHBOOK',
+ ALTER TABLE income_expenses ADD COLUMN name text,ADD COLUMN invoice_id uuid,ADD COLUMN type text DEFAULT 'EXPENSE',ADD COLUMN posting_mode text DEFAULT 'CASHBOOK',
  ADD COLUMN review_state text DEFAULT 'PENDING',ADD COLUMN review_version bigint DEFAULT 1,ADD COLUMN posting_version bigint DEFAULT 1,
  ADD COLUMN birth_operation_id uuid,ADD COLUMN approved_by uuid,ADD COLUMN approved_at timestamptz,ADD COLUMN updated_at timestamptz,
- ADD COLUMN active_posting_id_v2 uuid,ADD COLUMN posting_id uuid,ADD COLUMN posted_at_v2 timestamptz,ADD COLUMN reversed_by_posting_id uuid;
- ALTER TABLE accounts ADD COLUMN organization_id uuid,ADD COLUMN deleted_at timestamptz;
+ ADD COLUMN active_posting_id_v2 uuid,ADD COLUMN posting_id uuid,ADD COLUMN posted_at_v2 timestamptz,ADD COLUMN reversed_by_posting_id uuid,
+ ADD COLUMN salary_staff_id uuid,ADD COLUMN shareholder_id uuid,ADD COLUMN handover_id uuid,ADD COLUMN handover_transfer_id uuid,ADD COLUMN reversal_of_income_expense_id uuid,
+ ADD COLUMN voucher_date date,ADD COLUMN repeat_parent_id uuid,ADD COLUMN repeat_cycle text,ADD COLUMN has_restricted_item boolean;
+ ALTER TABLE accounts ADD COLUMN organization_id uuid,ADD COLUMN deleted_at timestamptz,ADD COLUMN is_virtual boolean NOT NULL DEFAULT false,ADD COLUMN lock_date date;
  INSERT INTO accounts(id,name,organization_id) VALUES('${book}','Sổ dự kiến','${org}'),('${otherBook}','Sổ thanh toán','${org}');
+ CREATE TABLE organization_memberships(id uuid PRIMARY KEY,user_id uuid,organization_id uuid,status text,valid_from timestamptz,valid_to timestamptz);
+ INSERT INTO organization_memberships VALUES('${member}','${actor}','${org}','ACTIVE',NULL,NULL);
+ CREATE TABLE cashbook_possession_bindings(organization_id uuid,cashbook_id uuid,membership_id uuid,possession_kind text,valid_from timestamptz DEFAULT '2026-01-01',valid_to timestamptz);
+ INSERT INTO cashbook_possession_bindings(organization_id,cashbook_id,membership_id,possession_kind) VALUES('${org}','${book}','${member}','CUSTODIAN'),('${org}','${otherBook}','${member}','CUSTODIAN');
  CREATE TABLE app_private.canonical_write_operations(organization_id uuid,operation text,subject_scope text,actor_id uuid,idempotency_key text,payload_hash text,subject_id uuid,actor_membership_id uuid,transaction_id xid8,completed_at timestamptz,response_payload jsonb,outcome_kind text,resulting_review_version bigint,resulting_approval_version bigint,resulting_posting_version bigint,UNIQUE(organization_id,operation,subject_scope,actor_id,idempotency_key));
- CREATE TABLE approval_requests(organization_id uuid,subject_type text,subject_id uuid,state text,outcome_kind text,closed_by_membership_id uuid,closed_at timestamptz);
- CREATE TABLE income_expense_postings(id uuid PRIMARY KEY,organization_id uuid,voucher_id uuid,posting_subject_kind text,posting_subject_id uuid,direction text,account_id uuid,gross_amount numeric,voucher_amount_snapshot numeric,amount_basis text,net_cash_effect numeric,posted_on date,posted_by_membership_id uuid,posted_by_user_id uuid,approval_version bigint,event_kind text,idempotency_key text,source_kind text,posting_generation integer,created_at timestamptz,reversal_of_id uuid,UNIQUE(organization_id,idempotency_key));
+ CREATE TABLE app_private.ie_transition_authorization(income_expense_id uuid PRIMARY KEY,xid xid8 NOT NULL,purpose text NOT NULL,granted_at timestamptz DEFAULT now());
+ CREATE TABLE app_private.ie_flex_writer_xids(transaction_id xid8,backend_pid integer,income_expense_id uuid,scope text,opened_at timestamptz DEFAULT now(),PRIMARY KEY(transaction_id,backend_pid,income_expense_id));
+ CREATE TABLE approval_requests(organization_id uuid,subject_type text,subject_id uuid,state text,outcome_kind text,outcome_reason text,closed_by_membership_id uuid,closed_at timestamptz);
+ CREATE TABLE income_expense_postings(id uuid PRIMARY KEY,organization_id uuid,voucher_id uuid,posting_subject_kind text,posting_subject_id uuid,direction text,account_id uuid,gross_amount numeric,voucher_amount_snapshot numeric,amount_basis text,net_cash_effect numeric,posted_on date,posted_by_membership_id uuid,posted_by_user_id uuid,approval_version bigint,event_kind text,idempotency_key text,source_kind text,posting_generation integer,created_at timestamptz,reversal_of_id uuid,reversal_reason text,UNIQUE(organization_id,idempotency_key));
  CREATE TABLE income_expense_posting_lines(id uuid,organization_id uuid,posting_id uuid,account_id uuid,line_kind text,signed_amount numeric,created_at timestamptz);
- CREATE TABLE finance_evidence_objects(id uuid PRIMARY KEY,organization_id uuid,state text);
- CREATE TABLE income_expense_posting_evidence(id uuid,organization_id uuid,posting_id uuid,evidence_id uuid,relation_kind text,created_at timestamptz);
- CREATE FUNCTION app_private.resolve_finance_actor_v2(uuid) RETURNS TABLE(user_id uuid,membership_id uuid) LANGUAGE plpgsql AS $$BEGIN IF auth.uid() IS DISTINCT FROM '${actor}'::uuid OR $1<>'${org}' THEN RAISE EXCEPTION 'Denied' USING ERRCODE='42501';END IF;RETURN QUERY SELECT auth.uid(),auth.uid();END$$;
- CREATE FUNCTION app_private.assert_income_expense_flow_owner_v2(uuid,text) RETURNS void LANGUAGE sql AS $$SELECT$$;
- CREATE FUNCTION app_private.authorize_tenant_action_v3(uuid,uuid,text,uuid,uuid) RETURNS TABLE(allowed boolean) LANGUAGE sql AS $$SELECT $1='${actor}' AND $2='${org}' AND current_setting('test.approve',true) IS DISTINCT FROM 'no'$$;
+ CREATE TABLE finance_evidence_objects(id uuid PRIMARY KEY,organization_id uuid,state text,uploader_user_id uuid,bucket_id text,object_name text);
+ CREATE TABLE income_expense_posting_evidence(id uuid,organization_id uuid,posting_id uuid,evidence_id uuid,relation_kind text,inherited_from_link_id uuid,created_at timestamptz);
+ -- Bảng của luồng khác mà lõi có hỏi tới; phiếu hoa hồng không nằm ở đây nên để trống.
+ CREATE TABLE app_private.income_expense_flow_ownership(income_expense_id uuid,flow_kind text);
+ CREATE TABLE app_private.invoice_refund_reservations(id uuid,refund_voucher_id uuid,reservation_state text,state_version bigint);
+ CREATE TABLE app_private.rent_support_source_aliases(organization_id uuid,alias_id uuid);
+ CREATE TABLE app_private.shareholder_profit_openings(organization_id uuid,shareholder_id uuid,reconciled_vouchers jsonb);
+ CREATE TABLE cash_handovers(id uuid,code text,status text,created_at timestamptz);
+ CREATE TABLE app_private.termination_forfeit_authorizations(revenue_voucher_id uuid,offset_voucher_id uuid);
+ CREATE TABLE app_private.shareholder_advance_receipt_sources(voucher_id uuid);
+ CREATE TABLE reservation_settlement_vouchers(voucher_id uuid,settlement_id uuid);CREATE TABLE reservation_deposit_settlements(id uuid,source_voucher_id uuid);CREATE TABLE app_private.reservation_settlement_write_tokens(settlement_id uuid,xid xid8);
+ CREATE TABLE app_private.house_pool_expense_status(voucher_id uuid,live boolean);
+ CREATE SCHEMA storage;CREATE TABLE storage.objects(bucket_id text,name text,metadata jsonb);CREATE TABLE app_private.storage_object_links(bucket_id text,object_name text,organization_id uuid);
+ CREATE TABLE payments(id uuid,invoice_id uuid,reversed_at timestamptz);
+ CREATE TABLE salary_monthly(id uuid,organization_id uuid,staff_id uuid,status text,period_month date,paid numeric,payout_voucher_id uuid);
+ CREATE TABLE special_fee_claims(voucher_id uuid,status text,cancelled_at timestamptz,cancelled_by uuid,cancel_reason text);
+ CREATE FUNCTION app_private.evaluate_feature_route(text,uuid) RETURNS text LANGUAGE sql AS $$SELECT CASE WHEN current_setting('test.mot_duong',true)='yes' THEN 'CANONICAL' ELSE 'LEGACY' END$$;
+ -- Bộ này đo lõi mới ở cả hai chế độ, nên vỏ cửa cũ luôn vào lõi. Nhánh chạy thân cũ khi tắt: scripts/__tests__/ghi-so-khoa-cong-ty-truoc-sql.test.mjs.
+ CREATE FUNCTION app_private.thu_chi_theo_luat_cu_v1(uuid[]) RETURNS boolean LANGUAGE sql AS $$SELECT false$$;
+ CREATE FUNCTION app_private.authorize_tenant_action_v3(uuid,uuid,text,uuid,uuid) RETURNS TABLE(allowed boolean) LANGUAGE sql AS $$SELECT $1='${actor}' AND $2='${org}' AND ($3<>'income_expenses.approve' OR current_setting('test.approve',true) IS DISTINCT FROM 'no')$$;
+ CREATE FUNCTION app_private.can_v3(text,uuid,uuid) RETURNS boolean LANGUAGE sql AS $$SELECT $1<>'income_expenses.approve' OR current_setting('test.approve',true) IS DISTINCT FROM 'no'$$;
+ CREATE FUNCTION app_private.finance_v2_has_covering_deny(uuid,uuid,uuid,text[]) RETURNS boolean LANGUAGE sql AS $$SELECT false$$;
+ CREATE FUNCTION public.is_admin() RETURNS boolean LANGUAGE sql AS $$SELECT false$$;
+ CREATE FUNCTION app_private.is_org_owner_v1(uuid,uuid) RETURNS boolean LANGUAGE sql AS $$SELECT false$$;
+ CREATE FUNCTION public.can_view_restricted_ie() RETURNS boolean LANGUAGE sql AS $$SELECT false$$;
+ CREATE FUNCTION app_private.ie_accounting_strict_v1(uuid) RETURNS boolean LANGUAGE sql AS $$SELECT false$$;
+ CREATE FUNCTION app_private.ie_touches_old_closed_profit_v1(public.income_expenses,boolean) RETURNS boolean LANGUAGE sql AS $$SELECT false$$;
  CREATE FUNCTION app_private.assert_committed_birth_boundary_v2(uuid,uuid) RETURNS void LANGUAGE sql AS $$SELECT$$;
- CREATE FUNCTION app_private.assert_cashbook_access_v2(uuid,uuid,text,uuid) RETURNS void LANGUAGE plpgsql AS $$BEGIN IF $1<>'${org}' OR $4<>'${actor}' OR current_setting('test.custodian',true)='no' THEN RAISE EXCEPTION 'Denied' USING ERRCODE='42501';END IF;END$$;
- CREATE FUNCTION app_private.finance_v2_is_cashbook_period_open(uuid,uuid,date) RETURNS boolean LANGUAGE sql AS $$SELECT current_setting('test.period_closed',true) IS DISTINCT FROM 'yes'$$;
+ CREATE FUNCTION app_private.cashbook_closed_through_v1(uuid) RETURNS date LANGUAGE sql AS $$SELECT lock_date FROM public.accounts WHERE id=$1$$;
+ CREATE FUNCTION app_private.reservation_authorize_reversal_v1(uuid,uuid) RETURNS void LANGUAGE sql AS $$SELECT$$;
+ CREATE FUNCTION app_private.assert_period_open_for_edit_v1(uuid,text) RETURNS void LANGUAGE sql AS $$SELECT$$;
+ CREATE FUNCTION app_private.ie_profit_period_locked_month_v1(public.income_expenses,boolean) RETURNS date LANGUAGE sql AS $$SELECT NULL::date$$;
+ CREATE FUNCTION public.ie_has_deposit_item(uuid) RETURNS boolean LANGUAGE sql AS $$SELECT false$$;
+ CREATE FUNCTION app_private.cancel_income_voucher_core_v1(uuid,text,uuid,uuid) RETURNS jsonb LANGUAGE sql AS $$UPDATE public.income_expenses SET approval_status='CANCELLED' WHERE id=$1;SELECT '{}'::jsonb$$;
  CREATE FUNCTION app_private.finance_v2_log_event(uuid,text,uuid,uuid,text) RETURNS void LANGUAGE sql AS $$SELECT$$;
+ CREATE FUNCTION app_private.thu_chi_ghi_canh_bao_v1(uuid,uuid,uuid) RETURNS jsonb LANGUAGE sql AS $$SELECT '[]'::jsonb$$;
+ CREATE FUNCTION public.adopt_voucher_attachments_as_evidence_v2(uuid) RETURNS jsonb LANGUAGE sql AS $$SELECT jsonb_build_object('evidence_ids',COALESCE((SELECT jsonb_agg(e.id) FROM public.finance_evidence_objects e JOIN public.income_expenses v ON v.attachments?e.object_name WHERE v.id=$1 AND e.state='FINALIZED'),'[]'::jsonb),'skipped','[]'::jsonb)$$;
  `);
- for(const [name,tag]of [
-  ['app_private.finance_v2_begin_canonical_op','begin_op'],['app_private.finance_v2_finish_canonical_op','finish_op'],
-  ['app_private.finance_v2_post_manual_voucher','post_manual'],
- ])await db.exec(writer(name,tag));
- const generation=readFileSync('supabase/migrations/20260724130000_finance_v2_repost_reversed.sql','utf8');
- await db.exec(generation.slice(generation.indexOf('DO $gen$'),generation.indexOf('$gen$;')+'$gen$;'.length));
- // Hai RPC chi: định nghĩa đang sống, không dựng lại từ chuỗi migration cũ.
- const firstPostContext="IF v_ie.posting_status = 'UNPOSTED' AND app_private.is_commission_voucher_v1(v_voucher) THEN";
- for(const name of ['public.post_approved_income_expense_v2','public.approve_and_post_income_expense_v2']){
-  const live=liveDefinitionOf(name);
-  if(live.split(firstPostContext).length!==2)throw new Error(`Changed first-post context in ${name}`);
-  await db.exec(process.env.COMMISSION_POST_MUTATION==='skip_context'?live.replace(firstPostContext,'IF false THEN'):live);
- }
+ for(const name of [
+  'app_private.finance_v2_begin_canonical_op','app_private.finance_v2_finish_canonical_op','app_private.finance_v2_post_manual_voucher','app_private.finance_v2_is_cashbook_period_open',
+  'app_private.ie_attachments_union_v1','app_private.begin_ie_flex_write_v1','app_private.end_ie_flex_write_v1',
+  'app_private.thu_chi_mot_duong_v1','app_private.thu_chi_nguoi_bam_v1','app_private.thu_chi_giu_so_v1','app_private.thu_chi_ten_phieu_v1','app_private.thu_chi_tien_v1','app_private.thu_chi_but_toan_song_v1',
+  'app_private.thu_chi_co_anh_v1','app_private.thu_chi_gom_anh_v1','app_private.thu_chi_ma_lan_bam_v1','app_private.thu_chi_ly_do_v1','app_private.thu_chi_mo_lan_bam_v1','app_private.thu_chi_khoa_phieu_v1',
+  'app_private.thu_chi_khoa_de_huy_v1','app_private.thu_chi_ky_luong_v1','app_private.thu_chi_phieu_tru_phong_v1','app_private.thu_chi_luong_cua_phieu_tru_phong_v1','app_private.thu_chi_doi_so_hop_le_v1','app_private.thu_chi_ho_so_nguoi_v1',
+  'app_private.thu_chi_co_quyen_v1','app_private.thu_chi_trang_thai_v1','app_private.thu_chi_khoa_ky_v1','app_private.thu_chi_thang_da_chot_v1','app_private.thu_chi_la_can_cu_dau_ky_v1','app_private.thu_chi_phien_ban_giao_v1',
+  'app_private.thu_chi_xet_chi_v1','app_private.thu_chi_xet_hoan_tac_v1','app_private.thu_chi_xet_huy_v1','app_private.thu_chi_so_bat_buoc_v1','app_private.thu_chi_dinh_anh_v1','app_private.thu_chi_ngay_vao_so_v1',
+  'app_private.thu_chi_hoan_tac_loi_v1','app_private.thu_chi_huy_luong_v1','app_private.thu_chi_huy_loi_v1','app_private.thu_chi_ly_do_huy_v1','app_private.thu_chi_phai_thay_v1',
+ ])await db.exec(thanHamSong(name).sql);
+ // Hàm cấp token còn một bản vá cũ (cấp lại cho phiếu từng có token) mà thanHamSong không theo dõi: chạy đúng khối vá đó.
+ const token=readFileSync('supabase/migrations/20260724100000_finance_v2_compat_cancel_token.sql','utf8');
+ await db.exec(token.slice(token.indexOf('DO $begintok$'),token.indexOf('$begintok$;')+'$begintok$;'.length));
+ await db.exec(payCore());
+ for(const name of ['public.approve_and_post_income_expense_v2','public.post_approved_income_expense_v2','public.thu_chi_chi_v1','public.reverse_posted_income_expense_v2',
+  'public.cancel_income_expense_v1','public.cancel_income_expense_flex_v1','public.cancel_unposted_income_expense_v2','public.ie_compat_cancel_v2'])await db.exec(thanHamSong(name).sql);
  await db.exec('GRANT SELECT ON ALL TABLES IN SCHEMA public TO authenticated;');
 },60000);
 afterAll(()=>db.close());
 async function tx(run:()=>Promise<void>){await db.exec(`BEGIN;SET LOCAL test.actor='${actor}';SET LOCAL ROLE authenticated;`);try{await run();}finally{await db.exec('ROLLBACK');}}
-async function denied(run:()=>Promise<unknown>,code='22023'){await db.exec('SAVEPOINT deny');try{await expect(run()).rejects.toMatchObject({code});}finally{await db.exec('ROLLBACK TO SAVEPOINT deny;RELEASE SAVEPOINT deny');}}
+async function denied(run:()=>Promise<unknown>,code='22023',message=/./){await db.exec('SAVEPOINT deny');try{await expect(run()).rejects.toMatchObject({code,message:expect.stringMatching(message)});}finally{await db.exec('ROLLBACK TO SAVEPOINT deny;RELEASE SAVEPOINT deny');}}
+/** Chi xong hoặc bị từ chối: không được sót ngữ cảnh lý do, cũng không sót quyền ghi của phiếu. */
+async function noLeak(tables:string[]=[]){for(const t of ['commission_reason_contexts','ie_transition_authorization','ie_flex_writer_xids',...tables])await owner(`DO $$BEGIN IF EXISTS(SELECT 1 FROM app_private.${t}) THEN RAISE EXCEPTION 'Leaked ${t}';END IF;END$$`);}
 async function owner(q:string){await db.exec(`RESET ROLE;${q};SET LOCAL ROLE authenticated;`);}
 const intent=(amount=1200000,why:string|null=null,request=id(10),kind='broker')=>({contract_id:contract,request_id:request,kind,amount,voucher_date:'2026-01-01',commission_reason:why});
 async function prepare(i= intent()){return db.query('SELECT public.prepare_commission_requests_v1($1,$2)',[org,JSON.stringify([i])]);}
@@ -215,7 +250,7 @@ describe('commission canonical posting cashbook',()=>{
    expect((await db.query('SELECT account_id,signed_amount::integer FROM income_expense_posting_lines WHERE posting_id=$1',[first.postingId])).rows).toEqual([{account_id:otherBook,signed_amount:-1200000}]);
    const post=(await history(v.id)).filter(e=>e.stage==='POST');expect(post).toHaveLength(1);expect(post[0].reason).toBeNull();
    if(plannedBook!==otherBook){expect(post[0].before?.account_id).toBe(plannedBook);expect(post[0].after?.account_id).toBe(otherBook);}
-   await owner("DO $$BEGIN IF EXISTS(SELECT 1 FROM app_private.commission_reason_contexts) THEN RAISE EXCEPTION 'Leaked context';END IF;END$$");
+   await noLeak();
    await denied(()=>db.query('UPDATE income_expenses SET account_id=$1 WHERE id=$2',[book,v.id]));
   }));
   it(`${mode}: rejected posting rolls back approval, ledger, evidence and private context`,()=>tx(async()=>{
@@ -224,33 +259,73 @@ describe('commission canonical posting cashbook',()=>{
    if(mode==='post_approved')await db.query("UPDATE income_expenses SET approval_status='APPROVED' WHERE id=$1",[v.id]);
    const input={subjectKind:'VOUCHER',subjectId:v.id,cashbookId:otherBook,postedOn:'2026-10-18',evidenceIds:[evidence],expectedApprovalVersion:2,expectedPostingVersion:1,idempotencyKey:'denied-payment'};
    const call=()=>db.query(`SELECT public.${mode}_income_expense_v2($1)`,[JSON.stringify(input)]);
-   // The actual ledger writer inserts its posting before rejecting missing evidence.
-   await denied(call,'55000');
+   // Lõi mới từ chối ảnh lạ TRƯỚC khi ghi bút toán (bản cũ ghi rồi mới từ chối); ca hỏng muộn ở dưới vẫn đo việc lùi bút toán.
+   await denied(call,'55000',/Ảnh chứng từ chưa tải xong/);
+   await denied(()=>db.query(`SELECT public.${mode}_income_expense_v2($1)`,[JSON.stringify({...input,evidenceIds:[]})]),'55000',/Phiếu chưa có ảnh/);
    await owner(`INSERT INTO finance_evidence_objects VALUES('${evidence}','${org}','FINALIZED')`);
-   await owner("SET LOCAL test.custodian='no'");await denied(call,'42501');await owner("SET LOCAL test.custodian='yes'");
-   if(mode==='approve_and_post'){await owner("SET LOCAL test.approve='no'");await denied(call,'42501');await owner("SET LOCAL test.approve='yes'");}
-   await owner("SET LOCAL test.period_closed='yes'");await denied(call,'55000');await owner("SET LOCAL test.period_closed='no'");
+   // Người giữ sổ xét theo dòng giao sổ thật: thôi giữ đúng sổ này, rồi thôi giữ mọi sổ.
+   await owner(`UPDATE cashbook_possession_bindings SET valid_to=now() WHERE cashbook_id='${otherBook}'`);await denied(call,'42501',/không giữ sổ «Sổ thanh toán»/);
+   await owner('UPDATE cashbook_possession_bindings SET valid_to=now()');await denied(call,'42501',/không giữ sổ quỹ nào/);
+   await owner('UPDATE cashbook_possession_bindings SET valid_to=NULL');
+   // Công tắc «một đường» đang tắt nên phiếu chờ vẫn đòi quyền duyệt; bật thì xem ca thu_chi_chi_v1.
+   if(mode==='approve_and_post'){await owner("SET LOCAL test.approve='no'");await denied(call,'42501',/không có quyền duyệt/);await owner("SET LOCAL test.approve='yes'");}
+   await owner(`UPDATE accounts SET lock_date='2026-10-18' WHERE id='${otherBook}'`);await denied(call,'55000',/đã chốt tới ngày 18\/10\/2026/);await owner('UPDATE accounts SET lock_date=NULL');
    await owner(`CREATE FUNCTION reject_post_stamp() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN IF NEW.posting_status='POSTED' THEN RAISE EXCEPTION 'late stamp failure' USING ERRCODE='23514';END IF;RETURN NEW;END$$;
     CREATE TRIGGER zz_test_late_failure BEFORE UPDATE ON income_expenses FOR EACH ROW EXECUTE FUNCTION reject_post_stamp();`);
-   await denied(call,'23514');
+   await denied(call,'23514',/late stamp failure/);
    expect((await db.query('SELECT account_id,approval_status,posting_status FROM income_expenses WHERE id=$1',[v.id])).rows[0]).toEqual({account_id:book,approval_status:mode==='post_approved'?'APPROVED':'UNAPPROVED',posting_status:'UNPOSTED'});
    expect((await db.query('SELECT * FROM income_expense_postings')).rows).toHaveLength(0);
    expect((await db.query<{state:string}>('SELECT state FROM finance_evidence_objects WHERE id=$1',[evidence])).rows[0].state).toBe('FINALIZED');
    expect((await history(v.id)).filter(e=>e.stage==='POST')).toHaveLength(0);
-   await owner("DO $$BEGIN IF EXISTS(SELECT 1 FROM app_private.commission_reason_contexts) OR EXISTS(SELECT 1 FROM app_private.canonical_write_operations) THEN RAISE EXCEPTION 'Leaked transaction';END IF;END$$");
+   await noLeak(['canonical_write_operations']);
   }));
  }
  it('keeps reversed commissions outside the first-payment exemption and prevents a second live posting',()=>tx(async()=>{
   await prepare();const v=await execute();
   await db.query("UPDATE income_expenses SET approval_status='APPROVED' WHERE id=$1",[v.id]);
-  await db.query('SELECT reverse_posted_income_expense_v2($1,$2,$3,$4,$5)',[v.id,book,'2026-10-18',reason,'reversal']);
-  await owner(`INSERT INTO finance_evidence_objects VALUES('${evidence}','${org}','FINALIZED')`);
-  const input={subjectKind:'VOUCHER',subjectId:v.id,cashbookId:otherBook,postedOn:'2026-10-18',evidenceIds:[evidence],expectedApprovalVersion:1,expectedPostingVersion:1,idempotencyKey:'repeat-payment'};
-  await denied(()=>db.query('SELECT post_approved_income_expense_v2($1)',[JSON.stringify(input)]));
+  await owner(`INSERT INTO finance_evidence_objects VALUES('${evidence}','${org}','FINALIZED'),('${freshEvidence}','${org}','FINALIZED')`);
+  const pay=(idempotencyKey:string,evidenceId=evidence)=>db.query('SELECT post_approved_income_expense_v2($1)',[JSON.stringify({subjectKind:'VOUCHER',subjectId:v.id,cashbookId:otherBook,postedOn:'2026-10-18',evidenceIds:[evidenceId],idempotencyKey})]);
+  const count=async()=>(await db.query<{n:number}>('SELECT count(*)::integer n FROM income_expense_postings')).rows[0].n;
+  await pay('first-payment');
+  await denied(()=>db.query('SELECT reverse_posted_income_expense_v2($1,$2,$3,$4,$5)',[v.id,otherBook,'2026-10-18',null,'reversal']));
+  await db.query('SELECT reverse_posted_income_expense_v2($1,$2,$3,$4,$5)',[v.id,otherBook,'2026-10-18',reason,'reversal']);
+  expect((await db.query('SELECT approval_status,posting_status FROM income_expenses WHERE id=$1',[v.id])).rows[0]).toEqual({approval_status:'APPROVED',posting_status:'REVERSED'});
+  await denied(()=>db.query('UPDATE income_expenses SET account_id=$1 WHERE id=$2',[book,v.id]),'22023',/không được sửa trực tiếp/);
+  // Đầu phiếu nói đã hoàn tác mà sổ quỹ còn một bút toán sống: không được ghi thêm cái thứ hai.
+  await db.exec('SAVEPOINT stray');
   await owner(`INSERT INTO income_expense_postings(id,voucher_id,event_kind) VALUES('${id(25)}','${v.id}','POSTING')`);
-  await denied(()=>db.query('SELECT post_approved_income_expense_v2($1)',[JSON.stringify(input)]),'55000');
-  expect((await db.query<{n:number}>('SELECT count(*)::integer n FROM income_expense_postings')).rows[0].n).toBe(1);
-  expect((await db.query<{state:string}>('SELECT state FROM finance_evidence_objects WHERE id=$1',[evidence])).rows[0].state).toBe('FINALIZED');
+  await denied(()=>pay('repeat-payment',freshEvidence),'55000',/đã nằm trong sổ quỹ/);
+  expect(await count()).toBe(3);
+  expect((await db.query<{state:string}>('SELECT state FROM finance_evidence_objects WHERE id=$1',[freshEvidence])).rows[0].state).toBe('FINALIZED');
+  await db.exec('ROLLBACK TO SAVEPOINT stray');
+  // Luật mới 25/12/2026: chi lại không còn bị chặn 22023. Lõi tự ghi lý do, nên lần chi này không lẫn với lần chi đầu.
+  await pay('repeat-payment');
+  expect((await history(v.id)).filter(e=>['POST','REVERSE'].includes(e.stage)).map(e=>[e.stage,e.reason])).toEqual([['POST','Chi lại sau khi hoàn tác'],['REVERSE',reason],['POST',null]]);
+  await denied(()=>pay('third-payment',freshEvidence),'55000',/đã nằm trong sổ quỹ/);
+  expect(await count()).toBe(3);
+  await noLeak();
+ }));
+ // Công tắc bật (luật mới 25/12/2026): ai giữ sổ thì chi được, không cần quyền duyệt; ảnh đính ngay lúc bấm Chi.
+ it('thu_chi_chi_v1 khi bật một đường: người giữ sổ không có quyền duyệt chi được, đính ảnh có lý do ghi sẵn, hoàn tác về Chưa chi',()=>tx(async()=>{
+  const url='https://du-an-thu.supabase.co/storage/v1/object/public/payment-receipts/hoa-hong.png';
+  await prepare();const v=await execute();
+  await dispatch(v.id,'EDIT_PENDING',reason,{expected_approval_version:1,patch:{account_id:book},idempotency_key:'plan'});
+  await owner(`INSERT INTO finance_evidence_objects VALUES('${evidence}','${org}','FINALIZED','${actor}','payment-receipts','${url}')`);
+  await owner(`INSERT INTO storage.objects VALUES('payment-receipts','hoa-hong.png','{"mimetype":"image/png"}')`);
+  await owner("SET LOCAL test.approve='no'");
+  const pay=(idempotencyKey:string)=>db.query<{r:{postingStatus:string}}>('SELECT public.thu_chi_chi_v1($1) r',[JSON.stringify({voucherId:v.id,cashbookId:otherBook,postedOn:'2026-10-18',attachmentUrls:[url],idempotencyKey})]);
+  await denied(()=>pay('switch-off'),'42501',/không có quyền duyệt/);
+  await owner("SET LOCAL test.mot_duong='yes'");
+  expect((await pay('switch-on')).rows[0].r.postingStatus).toBe('POSTED');
+  expect((await db.query('SELECT account_id,approval_status,posting_status,attachments FROM income_expenses WHERE id=$1',[v.id])).rows[0]).toEqual({account_id:otherBook,approval_status:'APPROVED',posting_status:'POSTED',attachments:[url]});
+  // Đính ảnh và chi là hai dòng lịch sử riêng: ảnh có lý do ghi sẵn, lần chi đầu không cần lý do.
+  const events=await history(v.id),anh=events.filter(e=>e.stage==='ANNOTATE'),post=events.filter(e=>e.stage==='POST');
+  expect(anh.map(e=>[e.reason,e.after])).toEqual([['Đính ảnh lúc bấm Chi',expect.objectContaining({attachments:[url]})]]);
+  expect(post.map(e=>[e.reason,e.after])).toEqual([[null,expect.objectContaining({posting_status:'POSTED',account_id:otherBook})]]);
+  await db.query('SELECT reverse_posted_income_expense_v2($1,$2,$3,$4,$5)',[v.id,otherBook,'2026-10-18',reason,'reversal']);
+  expect((await db.query('SELECT account_id,approval_status,posting_status FROM income_expenses WHERE id=$1',[v.id])).rows[0]).toEqual({account_id:null,approval_status:'UNAPPROVED',posting_status:'UNPOSTED'});
+  expect((await history(v.id)).find(e=>e.stage==='REVERSE')?.reason).toBe(reason);
+  await noLeak();
  }));
 });
 
@@ -297,7 +372,11 @@ describe('server-enforced commission explanations and evidence',()=>{
   await dispatch(v.id,'ANNOTATE',reason,{notes:'New note'});
   await denied(()=>db.query('SELECT public.assign_commission_manager_v1($1,$2,NULL,$3)',[v.id,other,'manager-direct']));
   await dispatch(v.id,'ASSIGN_MANAGER',reason,{manager_id:other,idempotency_key:'manager'});
+  // Bốn cửa huỷ cũ nay chung lõi Huỷ, có cửa tự điền lý do thay cho phiếu thường. Phiếu hoa hồng thì không cửa nào cho qua.
   await denied(()=>db.query('SELECT public.cancel_income_expense_v1($1)',[v.id]));
+  await denied(()=>db.query('SELECT public.cancel_income_expense_flex_v1($1,NULL)',[v.id]));
+  await denied(()=>db.query("SELECT public.cancel_unposted_income_expense_v2($1,1,2,NULL,'cancel-unposted')",[v.id]));
+  await denied(()=>db.query('SELECT public.ie_compat_cancel_v2(ARRAY[$1::uuid])',[v.id]));
   await db.query('SELECT public.cancel_income_expense_v1($1,$2)',[v.id,reason]);
   await denied(()=>db.query('SELECT public.restore_income_expense($1)',[v.id]));
   await dispatch(v.id,'RESTORE',reason,{});

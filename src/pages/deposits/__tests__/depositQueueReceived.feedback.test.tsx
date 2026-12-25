@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   reservations: [] as ReservationDepositRow[],
   terms: {} as Record<string, { holdUntil: string | null; topupDueDate: string | null; depositTarget: number | null }>,
   editBuildings: ['b1'],
+  chi: vi.fn(),
 }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { rpc: vi.fn(), from: vi.fn() } }));
 vi.mock('@/hooks/use-mobile', () => ({ usePhoneViewport: () => false }));
@@ -22,7 +23,7 @@ vi.mock('@/hooks/usePersistedState', () => ({ usePersistedState: <T,>(_key: stri
 vi.mock('@/hooks/useMyPermissions', () => ({
   useMyPermissions: () => ({ data: { deposits: { edit: { org_wide: false, building_ids: state.editBuildings }, convert: true } } }),
 }));
-vi.mock('@/hooks/income-expenses/statusMutations', () => ({ useApproveVoucher: () => ({ mutate: vi.fn(), isPending: false }) }));
+vi.mock('@/components/thu-chi/useHopPhieu', () => ({ useHopPhieu: () => ({ chi: state.chi, hop: null }) }));
 vi.mock('@/hooks/useDepositDashboard', async original => ({
   ...(await original<typeof import('@/hooks/useDepositDashboard')>()),
   useHeldDeposits: () => ({ data: [], isLoading: false }),
@@ -62,6 +63,7 @@ function voucher(facts: Partial<ReservationDepositRow> = {}): ReservationDeposit
   };
 }
 beforeEach(() => {
+  state.chi.mockClear();
   state.reservations = [voucher()];
   state.editBuildings = ['b1'];
   state.terms = { v1: { holdUntil: '2026-01-02', topupDueDate: null, depositTarget: 5_000_000 } };
@@ -107,6 +109,14 @@ describe.each([
     } else {
       expect(screen.getByText(/hạn làm HĐ 02\/01/)).toBeTruthy();
     }
+  });
+  it('phiếu cọc chờ thu: «Thu tiền» mở đúng hộp của phiếu, không còn nút Duyệt', () => {
+    state.reservations = [voucher({ approval_status: 'UNAPPROVED' })];
+    const { container } = render(<Component />);
+    openTask(container);
+    expect(screen.queryByRole('button', { name: /duyệt/i })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Thu tiền' }));
+    expect(state.chi).toHaveBeenCalledWith({ id: 'v1' });
   });
   it('có edit ở tòa B không được mở kỳ hạn tòa A; mất quyền khi đang mở thì form đóng', () => {
     const { container, rerender } = render(<Component />);

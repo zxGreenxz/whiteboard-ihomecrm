@@ -82,8 +82,8 @@ const MA_TRANG_THAI_PHIEU: Record<string, string> = {
   da_huy: 'CANCELLED',
 };
 const NHAN_TRANG_THAI_PHIEU: Record<string, string> = {
-  UNAPPROVED: 'chờ duyệt',
-  APPROVED: 'đã duyệt',
+  UNAPPROVED: 'chưa chi hoặc chờ thu',
+  APPROVED: 'đã ghi nhận',
   CANCELLED: 'đã huỷ',
 };
 const NHAN_GHI_NHAN: Record<string, string> = {
@@ -239,9 +239,9 @@ const NHAN_NHOM_HOI_THOAI: Record<string, string> = {
  */
 const TEN_TOOL_HOP_CHO = 'hop_cho_duyet';
 
-/** Câu hiển thị có chữ "duyệt" — cùng lý do như bảng tra ở trên. */
-const CAU_HOP_CHO_RONG = 'Bạn không có phiếu nào đang chờ duyệt.';
-const TIEU_DE_HOP_CHO = 'phiếu đang chờ bạn duyệt';
+// Hộp này chỉ có phiếu đã gửi yêu cầu tới đúng người hỏi. Phiếu chi «Chưa chi» không gửi cho riêng ai, nên câu trống phải chỉ sang chỗ xem.
+const CAU_HOP_CHO_RONG = 'Không có phiếu nào gửi riêng cho bạn xử lý. Phiếu chi chưa chi thì xem ở trang Thu chi, thẻ «Chưa chi».';
+const TIEU_DE_HOP_CHO = 'phiếu đang chờ bạn xử lý';
 
 // ── Lấp đầy ─────────────────────────────────────────────────────────────────
 
@@ -796,8 +796,8 @@ export const timPhieuThuChi = dt({
   name: 'tim_phieu_thu_chi',
   description:
     'Tìm phiếu thu / phiếu chi theo khoảng ngày, loại, trạng thái hoặc từ khoá (mã phiếu, tên phiếu, người nộp). ' +
-    'Trả mã phiếu, số tiền, hạng mục, sổ quỹ, trạng thái duyệt và trạng thái vào sổ, người tạo. ' +
-    'Dùng khi hỏi "chi cái gì tháng này", "phiếu chi nào chưa duyệt", "tìm phiếu ...".',
+    'Trả mã phiếu, số tiền, hạng mục, sổ quỹ, trạng thái (chưa chi, đã chi, đã huỷ), người tạo. ' +
+    'Dùng khi hỏi "chi cái gì tháng này", "phiếu nào chưa chi", "phiếu nào chờ tôi chi", "tìm phiếu ...".',
   inputSchema: z.object({
     tu_khoa: z.string().optional().describe('Mã phiếu, tên phiếu hoặc tên người nộp/nhận'),
     tu_ngay: z.string().regex(NGAY_RE).optional().describe('Từ ngày YYYY-MM-DD'),
@@ -806,7 +806,7 @@ export const timPhieuThuChi = dt({
     trang_thai: z
       .enum(['cho_xet', 'da_xong', 'da_huy'])
       .optional()
-      .describe('cho_xet = chưa duyệt, da_xong = đã duyệt, da_huy = đã huỷ. Bỏ trống = mọi trạng thái.'),
+      .describe('cho_xet = chưa chi hoặc chờ thu, da_xong = đã ghi nhận, da_huy = đã huỷ. Bỏ trống = mọi trạng thái.'),
     so_luong: z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)'),
   }),
   requiredPermission: { module: 'income_expenses', action: 'view' },
@@ -859,8 +859,9 @@ export const timPhieuThuChi = dt({
 export const hopChoDuyet = dt({
   name: 'hop_cho_duyet',
   description:
-    'Hộp chờ duyệt của CHÍNH bạn: các phiếu thu chi đang đợi bạn xử lý, kèm mã phiếu, số tiền, người lập, thời điểm gửi. ' +
-    'Chỉ ĐỌC — Copilot không duyệt, không ghi sổ; việc đó làm bằng tay ở trang Thu chi (/income-expense), tab Chờ xử lý. ' +
+    'Các phiếu thu chi đã gửi yêu cầu tới CHÍNH bạn xử lý, kèm mã phiếu, số tiền, người lập, thời điểm gửi. ' +
+    'KHÔNG gồm mọi phiếu chi chưa chi: hỏi "phiếu nào chưa chi", "phiếu nào chờ tôi chi" thì dùng tim_phieu_thu_chi với loai = chi, trang_thai = cho_xet. ' +
+    'Chỉ ĐỌC — Copilot không chi, không ghi sổ; việc đó làm bằng tay ở trang Thu chi (/income-expense). ' +
     'Dùng khi hỏi "có gì chờ tôi duyệt không", "hộp thư duyệt của tôi".',
   inputSchema: z.object({
     so_luong: z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)'),

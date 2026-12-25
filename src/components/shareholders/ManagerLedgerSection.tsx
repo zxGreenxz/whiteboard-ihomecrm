@@ -1,5 +1,5 @@
 // Khối "Lương điều hành" trên trang lợi nhuận của chủ, đọc sổ lương điều hành (E10):
-// được nhận (sau mốc) − đã trả − chờ duyệt = còn lại. Người nhận đã xoá mà còn số vẫn hiện (mờ,
+// được nhận (sau mốc) − đã trả − chưa chi = còn lại. Người nhận đã xoá mà còn số vẫn hiện (mờ,
 // không nút Chi). Máy tính: bảng + Sổ phiếu + Mốc + Chi. Điện thoại: thẻ + Chi + sổ phiếu từ dưới lên
 // (đặt mốc chỉ làm trên máy tính).
 
@@ -74,7 +74,7 @@ export function ManagerLedgerSection({ organizationId, canPayManager, variant }:
             <th>Mốc đã trả đủ</th>
             <th className="num">Được nhận (sau mốc)</th>
             <th className="num">Đã trả</th>
-            <th className="num">Chờ duyệt</th>
+            <th className="num">Chưa chi</th>
             <th className="num">Còn lại</th>
             <th />
           </tr>
@@ -183,8 +183,6 @@ export function ManagerLedgerSection({ organizationId, canPayManager, variant }:
         onOpenChange={(next) => { if (!next) setPayoutsFor(null); }}
         organizationId={organizationId}
         manager={payoutsFor}
-        route={ledger?.route}
-        canPayManager={canPayManager}
         compact={mobile}
       />
       {!mobile && (
@@ -222,7 +220,7 @@ function MobileManagerRow({ row, payBlock, canPayManager, onOpen, onPay }: {
         <span className="text-[10.5px] font-semibold text-[#8d8678]">
           Được nhận <b className="font-mono text-[#c2570f]">{fmtShort(row.allocated)}</b> · Đã trả{' '}
           <b className="font-mono text-[#c97a10]">{fmtShort(row.payouts_approved)}</b>
-          {row.payouts_pending !== 0 && <> · Chờ duyệt <b className="font-mono">{fmtShort(row.payouts_pending)}</b></>}
+          {row.payouts_pending !== 0 && <> · Chưa chi <b className="font-mono">{fmtShort(row.payouts_pending)}</b></>}
         </span>
       </button>
       <div className="flex shrink-0 flex-col items-end">

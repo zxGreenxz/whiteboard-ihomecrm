@@ -23,8 +23,8 @@ status: published
 - Chuẩn bị số dư đầu kỳ, ngày chốt đầu kỳ và danh sách toà dùng cho phiếu nhanh.
 :::
 
-::: warning "Đã duyệt" chưa phải là tiền đã vào/ra sổ
-Phiếu thu chi đi qua bước duyệt (workflow) rồi mới được **ghi sổ**. Chỉ phiếu ở trạng thái **Đã Thu / Đã Chi** (đã ghi sổ — `posting_status = POSTED`) mới làm thay đổi **Tồn quỹ**. Phiếu *đã duyệt* nhưng chưa ghi sổ không cộng/trừ vào số dư.
+::: warning Lập phiếu chưa phải là tiền đã vào/ra sổ
+Chỉ phiếu **Đã thu / Đã chi** mới làm thay đổi **Tồn quỹ**. Phiếu **Chờ thu** hoặc **Chưa chi** đã lập nhưng tiền chưa vào hay ra sổ, nên chưa cộng/trừ vào số dư. Người giữ sổ bấm **Thu** hoặc **Chi** thì số dư mới đổi.
 :::
 
 ## Tạo sổ quỹ
@@ -90,7 +90,7 @@ Cờ **Hạng mục hạn chế** không nằm trên trang này mà ở hộp th
 :::
 
 ::: tip Cam kết chi
-Nếu công ty bật duyệt chi theo cam kết, chủ công ty cấu hình ở **Tài chính** => **Cam kết chi** (`/settings/finance/cam-ket-chi`). Màn này chỉ chủ công ty đọc/sửa được.
+Chủ công ty đặt được số cam kết chi mỗi tháng cho từng toà và hạng mục ở **Tài chính** => **Chi phí theo tòa**. Khoản chi vượt số đó vẫn chi được, máy chỉ nhắc trên phiếu và báo cho chủ công ty. Xem [Chi phí theo tòa](/05-cai-dat/chi-phi-theo-toa/).
 :::
 
 ## Các tính năng và trạng thái
@@ -98,7 +98,7 @@ Nếu công ty bật duyệt chi theo cam kết, chủ công ty cấu hình ở 
 | Thành phần | Ý nghĩa |
 |---|---|
 | Số dư / ngày đầu kỳ | Mốc tính số dư trước các phiếu đã ghi sổ. |
-| **Tồn quỹ** | Số dư theo sổ, chỉ tính phiếu đã ghi sổ (**Đã Thu / Đã Chi**). |
+| **Tồn quỹ** | Số dư theo sổ, chỉ tính phiếu **Đã thu / Đã chi**. |
 | **Sổ ảo** | Sổ bút toán/kỹ thuật, không phải tiền thật trong két. |
 | Thao tác trên dòng sổ | **Xem chi tiết** (mắt), **Chốt sổ & bàn giao quỹ** (ổ khoá), **Chỉnh sửa** (bút chì), **Xoá** (thùng rác). |
 | Toà mặc định | Gợi ý sổ khi tạo phiếu nhanh cho toà; không phải quyền truy cập toà. |
@@ -124,7 +124,7 @@ Hộp **Chốt sổ & bàn giao quỹ** đi qua 3 bước: dọn các việc cò
 | Nhân viên không thu được tiền mặt | Chưa cài **Sổ tiền mặt riêng** cho người đó; nếu ô bị mờ, giao quyền giữ sổ cho họ trước. |
 | Không thấy nút **Thêm loại** | Tài khoản không phải chủ công ty — báo chủ công ty thêm hạng mục. |
 | Không thấy tuỳ chọn **Hạng mục hạn chế** | Cờ này chỉ có ở hộp thêm hạng mục nhanh trong phiếu và cần `income_expenses.restricted_view`. |
-| Phiếu đã duyệt nhưng **Tồn quỹ** không đổi | Phiếu chưa được ghi sổ (chưa ở trạng thái **Đã Thu / Đã Chi**). |
+| Đã lập phiếu nhưng **Tồn quỹ** không đổi | Phiếu còn **Chờ thu** hoặc **Chưa chi**. Người giữ sổ bấm **Thu** hoặc **Chi** ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/). |
 | Số dư không khớp | Kiểm tra số dư/ngày đầu kỳ và trạng thái ghi sổ của các phiếu. |
 
 ## Thử trực tiếp trên sandbox
@@ -143,7 +143,7 @@ Snapshot 07/10/2026 (nhìn bằng `demo.chunha`): năm sổ **DEMO-QAB** (Quỹ 
 
 - [Khởi tạo dữ liệu](/01-bat-dau/khoi-tao-du-lieu/)
 - [Sổ quỹ (vận hành)](/03-quan-ly-van-hanh/so-quy/) — chốt sổ, bàn giao và đối chiếu hằng ngày.
-- [Thu chi](/03-quan-ly-van-hanh/thu-chi/) — lập, duyệt và ghi sổ phiếu thu chi.
+- [Thu chi](/03-quan-ly-van-hanh/thu-chi/) — lập phiếu, bấm Chi, hoàn tác và huỷ.
 - [Ví cá nhân](/03-quan-ly-van-hanh/vi-ca-nhan/) — ghi nhanh khoản chi công ty bằng giọng nói/ảnh, dùng danh mục chi chuẩn.
 - [Tạo khu vực & toà nhà](/01-bat-dau/tao-toa-nha/)
 - [Thêm nhân viên & phân quyền](/01-bat-dau/them-nhan-vien/)

@@ -1,12 +1,12 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-23T16:38:40.158Z",
+  "generatedAt": "2026-12-25T05:47:58.661Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1097,
+    "ledger-applied": 1100,
     "unknown": 91,
     "catalog-proven": 210,
     "superseded": 15
@@ -16130,6 +16130,39 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-23T13:11:05.976Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261224204937_loi_nhuan_theo_thang_phat_sinh.sql",
+      "version": "20261224204937",
+      "name": "loi_nhuan_theo_thang_phat_sinh",
+      "scheme": "timestamp14",
+      "sha256": "2a576a2c63da1417b463cc4a470db2645e0b33953ce13a84bacce644d7fa2738",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T05:34:35.967Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261224204938_mot_duong_thu_chi.sql",
+      "version": "20261224204938",
+      "name": "mot_duong_thu_chi",
+      "scheme": "timestamp14",
+      "sha256": "f8e4789740db81b542ef9ef256dd60eaa3e3df4c5f57b2248bfe6813a4d5f1e4",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T05:37:35.836Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261224204939_hermes_theo_mot_duong.sql",
+      "version": "20261224204939",
+      "name": "hermes_theo_mot_duong",
+      "scheme": "timestamp14",
+      "sha256": "7b8bd81de296a589b9f2caef9b3f6e57eeab09278d6f6a3e40909e52962fbc07",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T05:41:23.731Z|bien-nhan-backup"
       ]
     },
     {

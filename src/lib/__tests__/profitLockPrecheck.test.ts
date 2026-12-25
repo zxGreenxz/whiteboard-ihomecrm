@@ -34,6 +34,7 @@ const rent = (buildingId: string, expense: number, voucherId: string): ProfitChe
   expense,
   countsInBusinessResult: true,
   approvalStatus: 'APPROVED',
+  countedInProfit: true,
 });
 const TYPES = [{ id: 't-rent', fee_category: 'tien_nha' }];
 const RATES = [

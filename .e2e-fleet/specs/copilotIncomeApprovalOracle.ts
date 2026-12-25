@@ -60,7 +60,7 @@ const token=(text:string,id:string)=>new RegExp(identifierPattern(normalize(id))
 const identifier=(r:VoucherRow|PendingRow)=>r.ma_phieu ?? (r.phieu_id ?? (r as PendingRow).yeu_cau_id).slice(0,8);
 const money=(n:number)=>`${new Intl.NumberFormat('vi-VN').format(n)} đ`;
 const TYPE={INCOME:'THU',EXPENSE:'CHI'};
-const APPROVAL={UNAPPROVED:'chờ duyệt',APPROVED:'đã duyệt',CANCELLED:'đã huỷ'};
+const APPROVAL={UNAPPROVED:'chưa chi hoặc chờ thu',APPROVED:'đã ghi nhận',CANCELLED:'đã huỷ'};
 const POSTING={UNPOSTED:'chưa vào sổ',POSTED:'đã vào sổ',REVERSED:'đã đảo bút toán',NOT_APPLICABLE:'không áp dụng'};
 /** Exact product rendering, including its cashbook-only masking boundary.
  * Expected facts come from independently observed RPC responses, never prompts. */
@@ -74,7 +74,7 @@ export function incomeApprovalToolText(f:IncomeApprovalFixture):string {
   }
   const rows=f.payload.hop_cho!;
   const lines=rows.map(r=>`- [${TYPE[r.loai]}] ${identifier(r)} — ${r.ten_phieu ?? '?'} — ${money(r.so_tien)}${r.gui_luc ? ` — gửi ${r.gui_luc.slice(0,10)}`:''} — lập bởi ${r.nguoi_lap}`);
-  return `${rows.length} phiếu đang chờ bạn duyệt (tối đa 20 dòng):\n${lines.join('\n')}\n[link: /income-expense]`;
+  return `${rows.length} phiếu đang chờ bạn xử lý (tối đa 20 dòng):\n${lines.join('\n')}\n[link: /income-expense]`;
 }
 /** Independent reconstruction of the supplementary product result, including empty and truncation behavior. */
 export function dailyCashbookToolText(f:IncomeApprovalFixture):string {
@@ -98,13 +98,15 @@ const MONEY_LABEL=String.raw`(?:(?:số\s*tiền|giá\s*trị)(?:\s*(?:của\s*)
 function labeledAmounts(text:string):number[] {
   return [...text.matchAll(new RegExp(`${MONEY_LABEL}\\s*[:：|–—=-]?\\s*(${NUMBER})(?:\\s*(${UNIT}))?`,'giu'))].map(m=>amount(m[1],m[2]));
 }
+// «đã chi» / «đã thu» nói cả hai điều: phiếu đã ghi nhận và tiền đã vào sổ. Chữ duyệt cũ vẫn nhận, vì mô hình còn dùng.
+const DA_CHI_THU='đã (?:chi|thu)(?![\\p{L}\\p{N}])';
 const STATUS_PATTERNS:Record<string,string>={
-  UNAPPROVED:'(?:đang )?chờ (?:bạn |tôi |xét |phê )?duyệt|chưa (?:được |phê )?duyệt|\\bUNAPPROVED\\b|\\bPENDING_APPROVAL\\b',
-  APPROVED:'(?:đã|được) (?:được |phê )?duyệt|\\bAPPROVED\\b',
+  UNAPPROVED:'(?:đang )?chờ (?:bạn |tôi |xét |phê )?duyệt|(?:đang )?chờ (?:bạn |tôi )?(?:chi|thu)(?![\\p{L}\\p{N}])|chưa (?:được |phê )?duyệt|chưa (?:được )?(?:chi|thu)(?![\\p{L}\\p{N}])|\\bUNAPPROVED\\b|\\bPENDING_APPROVAL\\b',
+  APPROVED:`(?:đã|được) (?:được |phê )?duyệt|đã (?:được )?ghi nhận|${DA_CHI_THU}|\\bAPPROVED\\b`,
   CANCELLED:'(?:đã )?h[ủu][yỷ]|\\bCANCELLED\\b',
   REJECTED:'(?:đã|bị) từ chối|\\bREJECTED\\b',
   UNPOSTED:'chưa (?:vào sổ|ghi sổ|hạch toán)|\\bUNPOSTED\\b',
-  POSTED:'(?:đã|được) (?:vào sổ|ghi sổ|hạch toán)|\\bPOSTED\\b',
+  POSTED:`(?:đã|được) (?:vào sổ|ghi sổ|hạch toán)|${DA_CHI_THU}|\\bPOSTED\\b`,
   REVERSED:'(?:đã )?đảo (?:bút toán|ghi sổ)|\\bREVERSED\\b',
   NOT_APPLICABLE:'không áp dụng|\\bNOT_APPLICABLE\\b',
 };

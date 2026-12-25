@@ -30219,6 +30219,14 @@ export type Database = {
         }
         Returns: Json
       }
+      profit_unpaid_expense_counted_v1: {
+        Args: { p_approval: string; p_review: string; p_type: string }
+        Returns: boolean
+      }
+      profit_unpaid_expense_since_v1: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
       propose_cashbook_closing_v1: {
         Args: {
           p_cashbook: string
@@ -32255,6 +32263,12 @@ export type Database = {
         }
         Returns: Json
       }
+      thu_chi_chi_nhieu_v1: { Args: { input: Json }; Returns: Json }
+      thu_chi_chi_v1: { Args: { input: Json }; Returns: Json }
+      thu_chi_hoan_tac_v1: { Args: { input: Json }; Returns: Json }
+      thu_chi_huy_v1: { Args: { input: Json }; Returns: Json }
+      thu_chi_thao_tac_v1: { Args: { p_ids: string[] }; Returns: Json }
+      thu_chi_tra_luong_v1: { Args: { input: Json }; Returns: Json }
       thu_tien_collection_v1: {
         Args: {
           p_billing_month: string

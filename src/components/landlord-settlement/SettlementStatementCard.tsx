@@ -47,7 +47,7 @@ function TerminationBlock({ st }: { st: SettlementStatement }) {
       </dl>
       {tl.pending_refund > 0 && (
         <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">
-          Còn {formatVND(tl.pending_refund)} tiền trả thêm cho khách đang chờ duyệt — chưa tính, duyệt xong mới vào quyết toán.
+          Còn {formatVND(tl.pending_refund)} tiền trả thêm cho khách chưa chi — chi xong mới vào quyết toán.
         </p>
       )}
     </div>
@@ -234,7 +234,7 @@ export function SettlementStatementCard({ month, mode, onRequestDepositHolder, h
       )}
       {st.pending.voucher_count > 0 && (
         <Alert tone="amber">
-          Còn {st.pending.voucher_count} phiếu chờ duyệt (thu {formatVND(st.pending.income)}, chi {formatVND(st.pending.expense)}
+          Còn {st.pending.voucher_count} phiếu chờ thu / chưa chi (thu {formatVND(st.pending.income)}, chi {formatVND(st.pending.expense)}
           {st.pending.deposit !== 0 && <>, cọc/trả thừa ở {pendingSide} {formatVND(st.pending.deposit)}</>}) — chưa tính vào quyết toán.
         </Alert>
       )}

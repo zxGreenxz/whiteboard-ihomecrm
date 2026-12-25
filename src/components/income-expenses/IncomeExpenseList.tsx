@@ -1,5 +1,3 @@
-import { QuickExpenseButton } from './QuickExpenseActions';
-import type { QuickExpenseActions } from '@/hooks/income-expenses/useQuickExpense';
 import { useMemo, useState } from 'react';
 import {
   Table,
@@ -10,9 +8,11 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { Badge } from '@/components/ui/badge';
-import { VoucherStatusBadge, InternalBadge } from '@/components/income-expenses/VoucherStatusBadge';
-import { voucherLayer } from '@/lib/voucherSources';
+import { VoucherMoneyButtons } from '@/components/income-expenses/VoucherMoneyButtons';
+import { VoucherStatusBadge } from '@/components/income-expenses/VoucherStatusBadge';
+import { VoucherWarningMark } from '@/components/income-expenses/VoucherWarnings';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Skeleton } from '@/components/ui/skeleton';
 import { DataTablePagination } from '@/components/ui/data-table-pagination';
 import EmptyState from '@/components/ui/EmptyState';
@@ -24,28 +24,22 @@ import {
   type PaginationState,
 } from '@/hooks/usePagination';
 import type { IncomeExpenseWithRelations } from '@/hooks/useIncomeExpenses';
-import { useIsAdmin, useIsSuperAdmin } from '@/hooks/useIsAdmin';
-import { useAuth } from '@/hooks/useAuth';
-import { useMyPermissions } from '@/hooks/useMyPermissions';
-import { useIsCompanyOwner } from '@/hooks/useIsCompanyOwner';
+import type { VoucherActions } from '@/hooks/income-expenses/useVoucherActions';
+import type { VoucherSelection } from '@/hooks/income-expenses/useVoucherSelection';
+import { useVoucherViewer } from '@/hooks/income-expenses/useVoucherViewer';
 import { RevisionCountBadges } from '@/components/income-expenses/RevisionSummary';
 import { useRevisionCounts } from '@/hooks/income-expenses/revisions';
 import { useVoucherDisplayNames } from '@/hooks/useVoucherDisplayNames';
 import { getVoucherDisplayAttachments } from '@/lib/incomeExpenseSupplement';
-import { useFinanceV2Routes, isCanonicalRead } from '@/lib/financeV2Route';
 import {
   Eye,
-  Ban,
   Receipt,
   Pencil,
   FilePlus2,
-  CheckCircle2,
   BadgeCheck,
   FileText as FileIcon,
   Repeat,
   CalendarX,
-  Undo2,
-  Banknote,
   RotateCcw,
   CopyPlus,
   History,
@@ -53,9 +47,12 @@ import {
   ChevronRight,
   CornerDownRight,
 } from 'lucide-react';
-import type { FlexCancelEligibility } from '@/hooks/income-expenses/flexMutations';
-import type { IncomeCancelEligibility } from '@/hooks/income-expenses/incomeVoucherCancel';
-import { isReservationLeg, voucherActionAvailability } from '@/lib/voucherActionRules';
+import type { ChuTrong } from '@/lib/thuChi/boLoc';
+import { trangThaiPhieu } from '@/lib/thuChi/hopDong';
+import { nguoiNhanPhieu, nguoiTaoPhieu } from '@/lib/thuChi/tenNguoi';
+import { chonChiDuoc } from '@/lib/thuChi/nutPhieu';
+import { voucherActionAvailability } from '@/lib/voucherActionRules';
+import { laPhieuNoiBo } from '@/lib/voucherSources';
 import {
   groupReversalVouchers,
   groupNetAmount,
@@ -72,38 +69,14 @@ interface IncomeExpenseListProps {
   vouchers: IncomeExpenseWithRelations[];
   isLoading: boolean;
   onView: (voucher: IncomeExpenseWithRelations) => void;
-  /** Kèm `type` để trang cha biết đi cửa THU hay đường CHI mà không phải tra ngược; kèm phiếu để phiếu
-   *  chi theo sổ tổng mở đúng hộp huỷ có lý do. */
-  onCancel: (id: string, type?: string | null, voucher?: IncomeExpenseWithRelations) => void;
-  /** Khôi phục phiếu đã huỷ (chỉ super admin). */
-  onRestore?: (id: string) => void;
-  /** Dừng lặp lại cho 1 phiếu gốc (repeat_cycle != NONE, không phải phiếu con). */
-  onStopRecurring?: (id: string) => void;
-  onEdit?: (voucher: IncomeExpenseWithRelations) => void;
-  /** Append-only narrative/evidence; available independently of financial edits. */
-  onQuickEdit?: (voucher: IncomeExpenseWithRelations) => void;
-  onApprove?: (voucher: IncomeExpenseWithRelations) => void;
-  quickExpense?: QuickExpenseActions;
-  /** Finance V2 §12.3: CUSTODIAN Thu/Chi phiếu ĐÃ DUYỆT-CHƯA GHI SỔ (không cần
-   *  quyền duyệt). Chỉ hiện khi org CANONICAL read + phiếu APPROVED+UNPOSTED,
-   *  và cả phiếu ĐÃ HOÀN TÁC (chi lại — thế hệ bút toán mới). */
-  onPostApproved?: (voucher: IncomeExpenseWithRelations) => void;
-  /** Mô hình 2 nút: HOÀN TÁC phiếu ĐÃ GHI SỔ (tiền về sổ, phiếu chờ chi lại/huỷ). */
-  onReversePosting?: (voucher: IncomeExpenseWithRelations) => void;
-  /** Huỷ duyệt: đưa phiếu đã ghi nhận về Nháp (chỉ super admin). */
-  onUnapprove?: (id: string) => void;
-  onVerify?: (voucher: IncomeExpenseWithRelations) => void;
-  /** Tạo bản sao từ phiếu đã HUỶ: mở form tạo mới prefill toàn bộ (kể cả ảnh). */
-  onCopy?: (voucher: IncomeExpenseWithRelations) => void;
-  /** Đợt 4: mở màn lịch sử (mốc lập/duyệt/huỷ + nhật ký trước/sau). */
-  onHistory?: (voucher: IncomeExpenseWithRelations) => void;
-  /** Đợt 4: kết quả can_flex_cancel_v1 theo id — mờ nút Huỷ kèm lý do thay vì
-   *  bày nút rồi mới bắn toast lỗi. Thiếu (undefined) = chưa biết, giữ nút bật. */
-  cancelEligibility?: Record<string, FlexCancelEligibility>;
-  /** ĐỢT A: kết quả can_cancel_income_voucher_v1 — chỉ dùng cho phiếu THU. */
-  incomeCancelEligibility?: Record<string, IncomeCancelEligibility>;
+  /** Bộ thao tác của màn đang đặt danh sách này. */
+  actions: VoucherActions;
+  /** Phiếu đang tick để Chi một lần. */
+  selection: VoucherSelection;
   pagination: PaginationState;
   totalCount: number;
+  /** Đang tìm hoặc đang lọc: danh sách trống thì nói câu này thay cho «chưa có phiếu». */
+  khongKhop?: ChuTrong | null;
 }
 
 const formatVND = (amount: number): string => {
@@ -197,42 +170,21 @@ const IncomeExpenseList = ({
   vouchers,
   isLoading,
   onView,
-  onCancel,
-  onRestore,
-  onStopRecurring,
-  onEdit,
-  onQuickEdit,
-  onApprove,
-  quickExpense,
-  onPostApproved,
-  onReversePosting,
-  onUnapprove,
-  onVerify,
-  onCopy,
-  onHistory,
-  cancelEligibility,
-  incomeCancelEligibility,
+  actions,
+  selection,
   pagination,
   totalCount,
+  khongKhop,
 }: IncomeExpenseListProps) => {
   const paginationInfo = useMemo(
     () => calculatePaginationInfo(pagination.page, pagination.pageSize, totalCount),
     [pagination.page, pagination.pageSize, totalCount],
   );
-  const { data: isAdmin = false } = useIsAdmin();
-  const { data: isSuperAdmin = false } = useIsSuperAdmin();
-  const { data: isCompanyOwner = false } = useIsCompanyOwner();
-  const { data: authUser } = useAuth();
-  const { data: perms } = useMyPermissions();
-  const currentUserId = authUser?.id ?? null;
-  // Finance V2 §12.1: org CANONICAL read → badge composite 4 trục (Đã Duyệt -
-  // Chưa Chi / Đã Chi / Đã hoàn tác…); org LEGACY giữ nhãn cũ.
-  const v2Routes = useFinanceV2Routes();
-  // Nút nào hiện trên dòng: MỘT bảng luật dùng chung với hộp chi tiết (src/lib/voucherActionRules.ts).
-  const viewer = useMemo(
-    () => ({ perms, isAdmin, isSuperAdmin, isCompanyOwner, currentUserId }),
-    [perms, isAdmin, isSuperAdmin, isCompanyOwner, currentUserId],
-  );
+  const viewer = useVoucherViewer();
+  // Tick được đúng những phiếu bấm Chi được.
+  const chiDuoc = vouchers.filter((v) => chonChiDuoc(actions.nut?.[v.id]));
+  const dangTick = new Set(selection.selected.map((v) => v.id));
+  const soDaTick = chiDuoc.filter((v) => dangTick.has(v.id)).length;
   // --- Gộp ẩn phiếu đối ứng DI SẢN vào dòng phiếu gốc (plan Đợt 5) ---
   // Trước Đợt 5 mỗi lần hoàn tác khoản thu là sinh thêm một phiếu chi riêng, nên
   // lịch sử cũ có hai dòng rời rạc cho cùng một nghiệp vụ. Phiếu đã sinh thì
@@ -290,8 +242,8 @@ const IncomeExpenseList = ({
     return (
       <EmptyState
         icon={Receipt}
-        title="Chưa có phiếu thu/chi nào"
-        description="Hãy thêm phiếu đầu tiên để bắt đầu quản lý thu chi"
+        title={khongKhop?.tieuDe ?? 'Chưa có phiếu thu/chi nào'}
+        description={khongKhop?.moTa ?? 'Hãy thêm phiếu đầu tiên để bắt đầu quản lý thu chi'}
       />
     );
   }
@@ -301,11 +253,14 @@ const IncomeExpenseList = ({
       <Table className="[&_th]:border-r [&_th]:border-b [&_th]:border-zinc-200 [&_td]:border-r [&_td]:border-b [&_td]:border-zinc-200 [&_tr>*:last-child]:border-r-0 [&_tbody_tr:last-child>td]:border-b-0">
         <TableHeader>
           <TableRow>
-            {quickExpense && <TableHead className="w-10"><input type="checkbox" aria-label="Chọn tất cả phiếu đủ điều kiện trên trang"
-              disabled={!vouchers.some(v => !quickExpense.reason(v)) || quickExpense.busy || quickExpense.collecting}
-              checked={vouchers.some(v => !quickExpense.reason(v)) && vouchers.filter(v => !quickExpense.reason(v)).every(v => quickExpense.selected.some(s => s.id === v.id))}
-              ref={node => { if (node) { const eligible = vouchers.filter(v => !quickExpense.reason(v)); const n = eligible.filter(v => quickExpense.selected.some(s => s.id === v.id)).length; node.indeterminate = n > 0 && n < eligible.length; } }}
-              onChange={e => quickExpense.togglePage(vouchers, e.target.checked)} /></TableHead>}
+            <TableHead className="w-10">
+              <Checkbox
+                aria-label="Chọn mọi phiếu chưa chi trên trang này"
+                disabled={!chiDuoc.length}
+                checked={soDaTick === 0 ? false : soDaTick === chiDuoc.length ? true : 'indeterminate'}
+                onCheckedChange={(checked) => selection.toggle(chiDuoc, checked === true)}
+              />
+            </TableHead>
             <TableHead>Thao tác</TableHead>
             <TableHead>Tên</TableHead>
             <TableHead className="text-right">Số tiền</TableHead>
@@ -320,28 +275,10 @@ const IncomeExpenseList = ({
           {displayRows.map(({ voucher, reversalCount, netAmount, nested }) => {
             const isCancelled = voucher.approval_status === 'CANCELLED';
             const isVerified = !!voucher.verified_at;
-            // Đợt 4 / ĐỢT A: server đã nói trước phiếu này huỷ được hay không (phiếu THU hỏi
-            // reader riêng). Danh sách không tra hồ sơ cọc từng dòng: chân xử lý cọc
-            // (reservation.*) không thao tác tiền ở đây — riêng chân hoàn cọc vẫn hoàn tác được.
-            const can = voucherActionAvailability(voucher, viewer, {
-              canonicalRead: isCanonicalRead(v2Routes.getOrg(voucher.organization_id ?? null)),
-              monetaryActionsAllowed: !isReservationLeg(voucher),
-              canReverseSettlementRefund: voucher.system_source === 'reservation.refund',
-              flexEligibility: cancelEligibility?.[voucher.id],
-              incomeEligibility: incomeCancelEligibility?.[voucher.id],
-            });
-            // B4: lớp phiếu — Nội bộ (bút toán) hiển thị trung tính.
-            const layer = voucherLayer({
-              approval_status: voucher.approval_status,
-              account_id: voucher.account_id,
-              system_source: (voucher as any).system_source,
-              account_is_virtual: (voucher as any).account_is_virtual,
-            });
-            const isInternal = layer === 'INTERNAL';
-            // Đợt 1 sửa phiếu: cây bút chỉ cho phiếu Chờ duyệt sửa được (có lưu vết) hoặc chế độ
-            // đổi cờ KQKD phiếu bỏ cọc. Bổ sung chứng từ là thao tác riêng cho mọi trạng thái.
-            const showFullEdit = !!onEdit && can.edit.show;
-            const showQuickEdit = !!onQuickEdit && can.annotate;
+            const nut = actions.nut?.[voucher.id];
+            const can = voucherActionAvailability(voucher, viewer);
+            const state = trangThaiPhieu(voucher, nut);
+            const isInternal = laPhieuNoiBo(voucher);
 
             const rowClass = [
               isCancelled ? 'opacity-60' : '',
@@ -355,11 +292,17 @@ const IncomeExpenseList = ({
 
             return (
               <TableRow key={voucher.id} data-testid={`voucher-row-${voucher.id}`} className={rowClass}>
-                {quickExpense && <TableCell><span title={quickExpense.reason(voucher) ?? 'Chọn để duyệt và chi nhanh'}><input type="checkbox"
-                  aria-label={`Chọn phiếu ${voucher.code || voucher.name}`} className="disabled:opacity-30 disabled:cursor-not-allowed"
-                  disabled={!!quickExpense.reason(voucher) || quickExpense.busy || quickExpense.collecting}
-                  checked={quickExpense.selected.some(v => v.id === voucher.id)}
-                  onChange={e => quickExpense.toggle(voucher, e.target.checked)} /></span></TableCell>}
+                <TableCell>
+                  {state === 'CHUA_CHI' && (
+                    <Checkbox
+                      aria-label={`Chọn phiếu ${voucher.code || voucher.name}`}
+                      title={nut?.pay.reason ?? undefined}
+                      disabled={!chonChiDuoc(nut)}
+                      checked={dangTick.has(voucher.id)}
+                      onCheckedChange={(checked) => selection.toggle([voucher], checked === true)}
+                    />
+                  )}
+                </TableCell>
                 {/* Thao tác */}
                 <TableCell>
                   <div className="flex items-center gap-1">
@@ -374,8 +317,10 @@ const IncomeExpenseList = ({
                       <Eye className="h-4 w-4" />
                     </Button>
 
+                    <VoucherMoneyButtons look="row" voucher={voucher} nut={nut} actions={actions} />
+
                     {/* Đánh dấu đã kiểm */}
-                    {onVerify && can.verify && (
+                    {can.verify && (
                       <Button
                         variant="ghost"
                         size="icon"
@@ -384,7 +329,7 @@ const IncomeExpenseList = ({
                             ? 'h-8 w-8 text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50'
                             : 'h-8 w-8 text-zinc-400 hover:text-emerald-600 hover:bg-emerald-50'
                         }
-                        onClick={() => onVerify(voucher)}
+                        onClick={() => actions.verify(voucher)}
                         title={
                           isVerified
                             ? `Đã kiểm bởi ${voucher.verified_by_name ?? ''}${voucher.verified_note ? ' — ' + voucher.verified_note : ''}`
@@ -395,13 +340,13 @@ const IncomeExpenseList = ({
                       </Button>
                     )}
 
-                    {/* Sửa phiếu Chờ duyệt (có lưu vết) / đổi cờ KQKD phiếu bỏ cọc */}
-                    {showFullEdit && (
+                    {/* Sửa phiếu chưa chi (có lưu vết) / đổi cờ KQKD phiếu bỏ cọc */}
+                    {can.edit.show && (
                       <Button
                         variant="ghost"
                         size="icon"
                         className="h-8 w-8 text-amber-600 hover:text-amber-700 hover:bg-amber-50"
-                        onClick={() => onEdit!(voucher)}
+                        onClick={() => actions.edit(voucher)}
                         title={can.edit.title}
                       >
                         <Pencil className="h-4 w-4" />
@@ -409,12 +354,12 @@ const IncomeExpenseList = ({
                     )}
 
                     {/* Bổ sung độc lập với quyền/trạng thái sửa phiếu. */}
-                    {showQuickEdit && (
+                    {can.annotate && (
                       <Button
                         variant="ghost"
                         size="icon"
                         className="h-8 w-8 text-sky-600 hover:text-sky-700 hover:bg-sky-50"
-                        onClick={() => onQuickEdit!(voucher)}
+                        onClick={() => actions.quickEdit(voucher)}
                         title="Bổ sung chứng từ / ghi chú"
                         aria-label="Bổ sung chứng từ / ghi chú"
                       >
@@ -422,147 +367,27 @@ const IncomeExpenseList = ({
                       </Button>
                     )}
 
-                    {/* Duyệt (chỉ khi nháp; quyền duyệt ở đúng toà của phiếu). Phiếu chi theo sổ tổng cũng
-                        duyệt ở đây: hộp xác nhận hiện số dư sổ tổng. Biết trước máy chủ từ chối (vd người lập
-                        phiếu tạm ứng) ⇒ nút mờ nhưng VẪN bấm được, hộp xác nhận nói rõ lý do và khoá duyệt. */}
-                    {can.approve && onApprove && (
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className={
-                          can.approveBlockedReason
-                            ? 'h-8 w-8 text-zinc-400 hover:text-zinc-500 hover:bg-zinc-100'
-                            : 'h-8 w-8 text-green-600 hover:text-green-700 hover:bg-green-50'
-                        }
-                        onClick={() => onApprove(voucher)}
-                        title={can.approveBlockedReason ? `Duyệt phiếu — ${can.approveBlockedReason}` : 'Duyệt phiếu (đã thanh toán)'}
-                        aria-label={can.approveBlockedReason ? `Duyệt phiếu — ${can.approveBlockedReason}` : 'Duyệt phiếu'}
-                      >
-                        <CheckCircle2 className="h-4 w-4" />
-                      </Button>
-                    )}
+                    {/* Lịch sử phiếu: ai lập, ai chi, ai huỷ, vì sao và đổi những gì. */}
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-8 w-8 text-slate-500 hover:text-slate-700 hover:bg-slate-100"
+                      onClick={() => actions.history(voucher)}
+                      title="Xem lịch sử phiếu"
+                    >
+                      <History className="h-4 w-4" />
+                    </Button>
 
-                    {/* Finance V2 §12.3: Thu/Chi phiếu ĐÃ DUYỆT - CHƯA GHI SỔ
-                        (CUSTODIAN, không cần quyền duyệt) — chỉ org CANONICAL.
-                        Phiếu ĐÃ HOÀN TÁC cũng chi lại được (thế hệ mới, 7x). */}
-                    {onPostApproved && can.postApproved && (
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 text-blue-600 hover:text-blue-700 hover:bg-blue-50"
-                          onClick={() => onPostApproved(voucher)}
-                          title={
-                            voucher.posting_status === 'REVERSED'
-                              ? (voucher.type === 'INCOME'
-                                  ? 'Thu LẠI vào sổ (bút toán mới sau hoàn tác)'
-                                  : 'Chi LẠI từ sổ (bút toán mới sau hoàn tác)')
-                              : voucher.type === 'INCOME'
-                                ? 'Thu tiền vào sổ (phiếu đã duyệt)'
-                                : 'Chi tiền từ sổ (phiếu đã duyệt)'
-                          }
-                        >
-                          <Banknote className="h-4 w-4" />
-                        </Button>
-                      )}
-
-                    {/* Mô hình 2 nút: HOÀN TÁC phiếu ĐÃ GHI SỔ (tiền về sổ,
-                        phiếu nằm chờ Chi lại hoặc Huỷ). Quyền hoàn tác ở toà; máy chủ còn đòi
-                        giữ đúng sổ. */}
-                    {onReversePosting && can.reverse && (
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          className="h-8 w-8 text-violet-600 hover:text-violet-700 hover:bg-violet-50"
-                          onClick={() => onReversePosting(voucher)}
-                          title={
-                            // Đợt 4: đây CHÍNH LÀ nút "Mở lại" của chủ. Nó gọi
-                            // reverse_posted_income_expense_v2 sẵn có: tiền quay
-                            // về sổ, phiếu ở trạng thái Đã duyệt - chưa chi, chi
-                            // lại hoặc huỷ được.
-                            //
-                            // Đợt 1 sửa phiếu (25/09/2026): bỏ chữ "sửa được" —
-                            // phiếu đã duyệt KHÔNG sửa được (chỉ phiếu Chờ duyệt
-                            // mới sửa, có lưu vết); sửa phiếu đã duyệt để đợt 2.
-                            //
-                            // CỐ Ý KHÔNG đưa phiếu về "Chờ duyệt":
-                            // unapprove_voucher không reset review_state, mà cả
-                            // hai writer duyệt đều đòi review_state PENDING/
-                            // CHANGES_REQUESTED ⇒ tiền ra khỏi sổ rồi kẹt ở đó
-                            // vĩnh viễn, không ai duyệt lại được.
-                            voucher.type === 'INCOME'
-                              ? 'Mở lại (tiền rời sổ, rồi thu lại hoặc huỷ)'
-                              : 'Mở lại (tiền về sổ, rồi chi lại hoặc huỷ)'
-                          }
-                        >
-                          <RotateCcw className="h-4 w-4" />
-                        </Button>
-                      )}
-
-                    {/* Huỷ duyệt: phiếu đã ghi nhận -> Nháp (chỉ super admin) */}
-                    {can.unapprove && onUnapprove && (
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8 text-amber-600 hover:text-amber-700 hover:bg-amber-50"
-                        onClick={() => onUnapprove(voucher.id)}
-                        title="Huỷ duyệt (chuyển về Chờ duyệt) — Super Admin"
-                      >
-                        <Undo2 className="h-4 w-4" />
-                      </Button>
-                    )}
-
-                    {/* Huỷ phiếu (chỉ khi chưa huỷ). Đợt 4: máy chủ đã trả lời trước — không
-                        bấm được thì mờ nút và NÓI RÕ vì sao, thay vì để người dùng bấm rồi ăn
-                        toast lỗi; máy chủ nói không có quyền thì không bày nút. */}
-                    {can.cancel.show && (
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        disabled={can.cancel.disabled}
-                        className={
-                          !can.cancel.disabled
-                            ? 'h-8 w-8 text-red-500 hover:text-red-600 hover:bg-red-50'
-                            : 'h-8 w-8 text-zinc-300'
-                        }
-                        onClick={() => onCancel(voucher.id, voucher.type, voucher)}
-                        title={
-                          can.cancel.reason
-                            ? `Huỷ phiếu — ${can.cancel.reason}`
-                            : can.cancel.via === 'PROFIT_LEDGER'
-                              ? 'Huỷ phiếu chi theo sổ tổng (ghi lý do)'
-                              : 'Huỷ phiếu'
-                        }
-                      >
-                        <Ban className="h-4 w-4" />
-                      </Button>
-                    )}
-
-                    {/* Lịch sử phiếu: mốc lập/duyệt/huỷ + lý do + nhật ký
-                        trước/sau. Với phiếu đã huỷ đây là chỗ đối soát duy nhất
-                        (Đợt 4 không sinh phiếu đối ứng để mà nhìn). */}
-                    {onHistory && (
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8 text-slate-500 hover:text-slate-700 hover:bg-slate-100"
-                        onClick={() => onHistory(voucher)}
-                        title="Xem lịch sử phiếu (mốc lập/duyệt/huỷ + thay đổi)"
-                      >
-                        <History className="h-4 w-4" />
-                      </Button>
-                    )}
-
-                    <QuickExpenseButton voucher={voucher} quick={quickExpense} />
                     {/* Tạo bản sao từ phiếu đã huỷ: mở form tạo mới prefill
                         toàn bộ thông tin (kể cả hình ảnh) — sửa nhanh chỗ sai
                         rồi lưu thành phiếu mới. Thay cho "sửa" phiếu canonical
                         (bất biến sau khi tạo). */}
-                    {can.copy && onCopy && (
+                    {can.copy && (
                       <Button
                         variant="ghost"
                         size="icon"
                         className="h-8 w-8 text-blue-600 hover:text-blue-700 hover:bg-blue-50"
-                        onClick={() => onCopy(voucher)}
+                        onClick={() => actions.copy(voucher)}
                         title="Tạo bản sao (phiếu mới với thông tin phiếu này)"
                       >
                         <CopyPlus className="h-4 w-4" />
@@ -570,12 +395,12 @@ const IncomeExpenseList = ({
                     )}
 
                     {/* Khôi phục phiếu đã huỷ — chỉ super admin */}
-                    {can.restore && onRestore && (
+                    {can.restore && (
                       <Button
                         variant="ghost"
                         size="icon"
                         className="h-8 w-8 text-green-600 hover:text-green-700 hover:bg-green-50"
-                        onClick={() => onRestore(voucher.id)}
+                        onClick={() => actions.restore(voucher)}
                         title="Khôi phục phiếu (Super Admin)"
                       >
                         <RotateCcw className="h-4 w-4" />
@@ -583,12 +408,12 @@ const IncomeExpenseList = ({
                     )}
 
                     {/* Dừng lặp lại — chỉ phiếu GỐC đang lặp, chưa huỷ; quyền sửa ở toà */}
-                    {onStopRecurring && can.stopRecurring && (
+                    {can.stopRecurring && (
                         <Button
                           variant="ghost"
                           size="icon"
                           className="h-8 w-8 text-orange-500 hover:text-orange-600 hover:bg-orange-50"
-                          onClick={() => onStopRecurring(voucher.id)}
+                          onClick={() => actions.stopRecurring(voucher.id)}
                           title="Dừng lặp lại (giữ phiếu + các phiếu đã sinh)"
                         >
                           <CalendarX className="h-4 w-4" />
@@ -615,7 +440,7 @@ const IncomeExpenseList = ({
                   </div>
                 </TableCell>
 
-                {/* Tên + Badge trạng thái */}
+                {/* Tên một dòng riêng, các nhãn xuống dòng dưới: phiếu nhiều nhãn không ép mất tên. */}
                 <TableCell className="max-w-[260px]">
                   <div className="flex items-center gap-2 min-w-0">
                     {/* Dòng con: mũi tên lùi vào cho thấy nó thuộc dòng trên */}
@@ -630,13 +455,15 @@ const IncomeExpenseList = ({
                       return (
                         <span
                           className={`truncate ${isCancelled ? 'line-through' : ''}`}
-                          title={shown !== voucher.name ? `${shown} (${voucher.name})` : undefined}
+                          title={shown !== voucher.name ? `${shown} (${voucher.name})` : shown}
                           data-testid="voucher-display-name"
                         >
                           {shown}
                         </span>
                       );
                     })()}
+                  </div>
+                  <div className={`mt-1 flex flex-wrap items-center gap-1 ${nested ? 'pl-8' : ''}`} data-testid="voucher-badges">
                     {/* Nhãn cho chính phiếu đối ứng khi mở ra xem */}
                     {nested && (
                       <Badge
@@ -670,31 +497,13 @@ const IncomeExpenseList = ({
                         ) : (
                           <ChevronRight className="h-3 w-3" />
                         )}
-                        Đã hoàn tác
+                        Phiếu đối ứng
                         {reversalCount > 1 ? ` (${reversalCount})` : ''}
                       </button>
                     )}
-                    {/* B4: badge trạng thái DÙNG CHUNG desktop=mobile */}
-                    <span className="shrink-0">
-                      <VoucherStatusBadge
-                        status={voucher.approval_status}
-                        verifiedAt={voucher.verified_at}
-                        v2={
-                          isCanonicalRead(v2Routes.getOrg(voucher.organization_id ?? null))
-                            ? {
-                                review_state: voucher.review_state,
-                                posting_mode: voucher.posting_mode,
-                                posting_status: voucher.posting_status,
-                                type: voucher.type,
-                              }
-                            : null
-                        }
-                      />
-                    </span>
-                    {isInternal && !isCancelled && (
-                      <span className="shrink-0"><InternalBadge /></span>
-                    )}
-                    {/* Đợt 1 sửa phiếu: dấu cho người duyệt biết phiếu đã bị sửa */}
+                    <VoucherStatusBadge state={state} phieu={voucher} className="shrink-0" />
+                    <VoucherWarningMark canhBao={nut?.warnings} />
+                    {/* Đợt 1 sửa phiếu: dấu cho biết phiếu đã bị sửa */}
                     <RevisionCountBadges
                       editCount={revisionCounts?.[voucher.id]?.edit ?? 0}
                       methodChangeCount={revisionCounts?.[voucher.id]?.method ?? 0}
@@ -724,7 +533,7 @@ const IncomeExpenseList = ({
                 </TableCell>
 
                 {/* Số tiền (có dấu + màu) */}
-                <TableCell className="text-right">
+                <TableCell className="whitespace-nowrap text-right">
                   {/* B4: bút toán nội bộ hiển thị trung tính (không +/- xanh đỏ) */}
                   {isInternal && !isCancelled ? (
                     <span className="text-slate-500 font-medium">
@@ -780,10 +589,10 @@ const IncomeExpenseList = ({
                 </TableCell>
 
                 {/* Người nhận/trả */}
-                <TableCell>{voucher.payer_name || '—'}</TableCell>
+                <TableCell>{nguoiNhanPhieu(voucher) ?? '—'}</TableCell>
 
                 {/* Người tạo */}
-                <TableCell>{voucher.creator_name || '—'}</TableCell>
+                <TableCell>{nguoiTaoPhieu(voucher) ?? '—'}</TableCell>
 
                 {/* Tài khoản */}
                 <TableCell>{voucher.account_name || '—'}</TableCell>

@@ -13,13 +13,13 @@ import { login, trackConsoleErrors } from './auth';
  *   1. Tạo phiếu thu → TỰ DUYỆT + TỰ GHI SỔ ngay (Đợt B).
  *   2. Huỷ ngay tại trang Thu chi → phiếu về "Đã huỷ" (Đợt A).
  *   3. Không còn chuỗi lỗi tiếng Anh nào lọt ra console/toast.
- *   4. Reader can_cancel_income_voucher_v1 nói trước được ai huỷ được (Đợt A).
+ *   4. Máy chủ nói trước được ai huỷ được (hỏi nút của trang Thu chi, và reader cũ).
  *
  * Chỉ ghi vào org DEMO; fixture tự dọn ở cuối bài.
  */
 
 const CANONICAL = /\/rest\/v1\/rpc\/create_income_expense_v1\b/;
-const CANCEL_DOOR = /\/rest\/v1\/rpc\/cancel_income_voucher_v1\b/;
+const CANCEL_DOOR = /\/rest\/v1\/rpc\/thu_chi_huy_v1\b/;
 
 /** Chuỗi kỹ thuật KHÔNG được phép hiện ra trước mặt người dùng nữa. */
 const LEAKY_ENGLISH = [
@@ -110,42 +110,34 @@ test('phieu-thu-tao-la-tu-ghi-so-va-huy-duoc-ngay-tai-trang-thu-chi', async ({ p
     );
     expect(afterCreate.posting_status, 'phiếu thu phải tự GHI SỔ ngay khi tạo').toBe('POSTED');
 
-    // ── (4) Reader nói trước là huỷ được ──────────────────────────────
-    const gate = await sbRpc(auth, 'can_cancel_income_voucher_v1', { p_ids: [voucherId] });
-    expect(gate.status, `reader: ${gate.body}`).toBe(200);
-    const rows = JSON.parse(gate.body) as {
-      eligible: boolean;
-      mode: string;
-      reason_code: string | null;
-    }[];
-    expect(rows[0]?.eligible, `reader phải cho huỷ: ${gate.body}`).toBe(true);
-    expect(rows[0]?.mode).toBe('MANUAL');
+    // ── (4) Máy chủ nói trước là huỷ được ─────────────────────────────
+    const gate = await sbRpc(auth, 'thu_chi_thao_tac_v1', { p_ids: [voucherId] });
+    expect(gate.status, `hỏi nút: ${gate.body}`).toBe(200);
+    const rows = JSON.parse(gate.body) as { voucherId: string; state: string; cancel: { allowed: boolean; mode: string } }[];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ voucherId, state: 'DA_THU', cancel: { allowed: true, mode: 'THU' } });
 
     // ── (2) Huỷ ngay tại trang Thu chi ────────────────────────────────
     await page.goto('/income-expense');
     const row = page.locator('tr', { hasText: name }).first();
     await expect(row).toBeVisible({ timeout: 30_000 });
-    // Phiếu vừa tạo phải hiện "Đã Thu" — tự duyệt + tự ghi sổ, không phải bấm
+    // Phiếu vừa tạo phải hiện "Đã thu" — tự duyệt + tự ghi sổ, không phải bấm
     // thêm bước nào (Đợt B, đo trên chính giao diện).
-    await expect(row).toContainText('Đã Thu');
+    await expect(row).toContainText('Đã thu');
 
-    // Nút icon-only: accessible name lấy từ `title`. Dùng title CHÍNH XÁC để
-    // không dính "Huỷ duyệt" của super admin.
-    const cancelBtn = row.locator('button[title="Huỷ phiếu"]');
+    const cancelBtn = row.getByRole('button', { name: 'Huỷ', exact: true });
     await expect(cancelBtn).toBeVisible({ timeout: 15_000 });
     await cancelBtn.click();
 
     const dialog = page.getByRole('alertdialog');
     await expect(dialog).toBeVisible();
-    // Câu quyền phải là luật MỚI của phiếu thu, không nhắc CUSTODIAN nữa.
-    await expect(dialog).toContainText('chính người đã thu');
+    // Hộp Huỷ kể những gì đổi theo trước khi hỏi lý do.
+    await expect(dialog).toContainText('Huỷ phiếu này thì:', { timeout: 15_000 });
     await dialog.getByRole('textbox').fill('E2E huy phieu thu dot A');
 
     const [cancelResp] = await Promise.all([
       page.waitForResponse((r) => CANCEL_DOOR.test(r.url()), { timeout: 30_000 }),
-      // Nút hành động là nút CUỐI của AlertDialogFooter ("Huỷ phiếu" hoặc
-      // "Huỷ phiếu và cập nhật sổ quỹ" tuỳ phiếu đã ghi sổ hay chưa).
-      dialog.getByRole('button').last().click(),
+      dialog.getByRole('button', { name: 'Huỷ phiếu', exact: true }).click(),
     ]);
     expect(
       cancelResp.status(),
@@ -153,7 +145,7 @@ test('phieu-thu-tao-la-tu-ghi-so-va-huy-duoc-ngay-tai-trang-thu-chi', async ({ p
     ).toBe(200);
 
     cancelled = true;
-    await expect(page.getByText('Đã huỷ phiếu thu. Số liệu sổ quỹ đã được cập nhật.',{exact:true}).first()).toBeVisible({timeout:15_000});
+    await expect(page.getByText('Đã huỷ phiếu.',{exact:true}).first()).toBeVisible({timeout:15_000});
     // ── (3) Trạng thái thật + bút toán đã triệt tiêu ──────────────────
     const [afterCancel] = await sbGet(
       auth,

@@ -1,5 +1,3 @@
-import type { QuickExpenseActions } from '@/hooks/income-expenses/useQuickExpense';
-import { QuickExpenseBatchButton } from './QuickExpenseActions';
 import { useMemo } from 'react';
 import {
   Table,
@@ -27,6 +25,10 @@ import {
 } from '@/hooks/usePagination';
 import type { IncomeExpenseBatchSummary } from '@/hooks/useIncomeExpenses';
 import { useIsAdmin } from '@/hooks/useIsAdmin';
+import type { VoucherActions } from '@/hooks/income-expenses/useVoucherActions';
+import { trangThaiPhieuTong, type ChuTrong } from '@/lib/thuChi/boLoc';
+import { VoucherBatchPayButton } from './VoucherMoneyButtons';
+import { VoucherStatusBadge } from './VoucherStatusBadge';
 import {
   BATCH_COLUMNS,
   useBatchColumnVisibility,
@@ -36,16 +38,18 @@ import { format } from 'date-fns';
 import { vi } from 'date-fns/locale';
 
 interface IncomeExpenseBatchListProps {
-  quickExpense?: QuickExpenseActions;
   batches: IncomeExpenseBatchSummary[];
   isLoading: boolean;
   onView: (batchId: string) => void;
-  onCancel: (batchId: string) => void;
+  /** Bộ thao tác của màn đang đặt danh sách này. */
+  actions: VoucherActions;
   /** Mở dialog chi tiết đợt ở chế độ "sửa nhanh" — Super Admin (cho phép
    *  chỉnh sửa từng phiếu con bên trong đợt). */
   onEdit?: (batchId: string) => void;
   pagination: PaginationState;
   totalCount: number;
+  /** Đang tìm hoặc đang lọc: danh sách trống thì nói câu này thay cho «chưa có phiếu». */
+  khongKhop?: ChuTrong | null;
 }
 
 const formatVND = (amount: number): string =>
@@ -53,13 +57,13 @@ const formatVND = (amount: number): string =>
 
 const IncomeExpenseBatchList = ({
   batches,
-  quickExpense,
   isLoading,
   onView,
-  onCancel,
+  actions,
   onEdit,
   pagination,
   totalCount,
+  khongKhop,
 }: IncomeExpenseBatchListProps) => {
   const { data: isAdmin = false } = useIsAdmin();
   const {
@@ -92,8 +96,8 @@ const IncomeExpenseBatchList = ({
     return (
       <EmptyState
         icon={Layers}
-        title="Chưa có phiếu tổng nào"
-        description='Ấn "Thêm phiếu" → "Phiếu tổng" để gom nhiều phiếu lẻ trong 1 lần thanh toán.'
+        title={khongKhop?.tieuDe ?? 'Chưa có phiếu tổng nào'}
+        description={khongKhop?.moTa ?? 'Ấn "Thêm phiếu" → "Phiếu tổng" để gom nhiều phiếu lẻ trong 1 lần thanh toán.'}
       />
     );
   }
@@ -177,22 +181,6 @@ const IncomeExpenseBatchList = ({
               )
             );
 
-            const statusBadge = batch.all_cancelled ? (
-              <Badge
-                variant="secondary"
-                className="bg-red-100 text-red-700 hover:bg-red-100"
-              >
-                Đã huỷ
-              </Badge>
-            ) : (
-              <Badge
-                variant="default"
-                className="bg-green-100 text-green-800 hover:bg-green-100"
-              >
-                Đã ghi nhận
-              </Badge>
-            );
-
             return (
               <TableRow
                 key={batch.id}
@@ -231,34 +219,31 @@ const IncomeExpenseBatchList = ({
                     >
                       <Eye className="h-4 w-4" />
                     </Button>
-                    <QuickExpenseBatchButton batch={batch} quick={quickExpense} />
+                    <VoucherBatchPayButton look="row" batch={batch} actions={actions} />
                     {isAdmin && onEdit && (
                       <Button
                         variant="ghost"
                         size="icon"
                         className="h-8 w-8 text-amber-600 hover:text-amber-700 hover:bg-amber-50"
-                        disabled={quickExpense?.busy || quickExpense?.collecting}
                         onClick={() => onEdit(batch.id)}
                         title="Sửa phiếu trong đợt (Super Admin)"
                       >
                         <Pencil className="h-4 w-4" />
                       </Button>
                     )}
-                    {batch.has_approved && (
+                    {!batch.all_cancelled && (
                       <Button
                         variant="ghost"
                         size="icon"
                         className="h-8 w-8 text-red-500 hover:text-red-600 hover:bg-red-50"
-                        disabled={quickExpense?.busy || quickExpense?.collecting}
-                        onClick={() => onCancel(batch.id)}
+                        onClick={() => actions.cancelBatch(batch.id)}
                         title="Huỷ cả đợt"
                       >
                         <Ban className="h-4 w-4" />
                       </Button>
                     )}
-                    {/* Trạng thái — chuyển từ cột mã phiếu sang đây để vẫn thấy
-                        khi ẩn cột Đợt */}
-                    {statusBadge}
+                    {/* Ở đây chứ không ở cột Đợt, để vẫn thấy khi ẩn cột đó. */}
+                    <VoucherStatusBadge state={trangThaiPhieuTong(batch.vouchers)} />
                   </div>
                 </TableCell>
 

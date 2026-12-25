@@ -91,10 +91,11 @@ const ContractDetailView = ({ id, onBack, showBackButton = true, title }: Contra
   const depositVouchersQ = useContractDepositVouchers(id);
   const depositVouchers = depositVouchersQ.data ?? [];
 
-  // Phiếu thanh lý đang CHỜ XỬ LÝ (forfeit chờ duyệt / refund nháp chưa có sổ).
+  // Phiếu thanh lý đang CHỜ XỬ LÝ (cấn cọc chưa ghi nhận / phiếu trả khách chưa chi).
   const pendingTerminationQ = useContractPendingTermination(id);
   const pendingForfeitCount = pendingTerminationQ.data?.forfeit ?? 0;
   const pendingRefundCount = pendingTerminationQ.data?.refund ?? 0;
+  const pendingRefundVouchers = pendingTerminationQ.data?.refundVouchers ?? [];
 
   // Quyết toán thanh lý (audit contract_terminations).
   const terminationInfoQ = useContractTerminationInfo(id, contract?.status);
@@ -261,6 +262,7 @@ const ContractDetailView = ({ id, onBack, showBackButton = true, title }: Contra
           terminationInfo={terminationInfo}
           pendingForfeitCount={pendingForfeitCount}
           pendingRefundCount={pendingRefundCount}
+          pendingRefundVouchers={pendingRefundVouchers}
           statusLoading={financeLoading}
           sideLoadErrors={mobileSettlementLoadErrors}
           perms={perms}
@@ -311,6 +313,7 @@ const ContractDetailView = ({ id, onBack, showBackButton = true, title }: Contra
         terminationInfo={terminationInfo}
         pendingForfeitCount={pendingForfeitCount}
         pendingRefundCount={pendingRefundCount}
+        pendingRefundVouchers={pendingRefundVouchers}
         onBack={onBack}
         onEdit={() => setEditDialogOpen(true)}
         onPrint={() => setPrintDialogOpen(true)}

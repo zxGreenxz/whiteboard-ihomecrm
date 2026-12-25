@@ -5,6 +5,7 @@ import { hasCompleteVoucherDetail } from "@/lib/incomeExpenseDetailRead";
 export { loadIncomeExpenseDetails } from "@/lib/incomeExpenseDetailRpc";
 import type { IncomeExpenseWithRelations } from "./types";
 import { hydrateReservationCreators } from "./reservationCreators";
+import { hydratePayeeNames } from "./payeeNames";
 import { hydrateIncomeExpenseSupplements } from "./supplements";
 /** Keep ordinary RLS relation labels only while their FK still matches the snapshot. */
 export async function enrichIncomeExpenseDetails(
@@ -112,7 +113,8 @@ export async function loadIncomeExpenseDetail(
   const [detail] = details;
   if (!detail) throw new Error("Không tải đủ chi tiết phiếu. Vui lòng thử lại.");
   if (supplements.status === "rejected") throw supplements.reason;
-  const [named] = await hydrateReservationCreators([
+  // Không phiếu nào cần cả hai lượt tra tên, nên nối tiếp vẫn chỉ tốn nhiều nhất một lượt đọc.
+  const [named] = await hydratePayeeNames(await hydrateReservationCreators([
     {
       ...detail,
       room_name: data.room?.id === detail.room_id ? data.room.name : null,
@@ -125,7 +127,7 @@ export async function loadIncomeExpenseDetail(
           ? data.account.is_virtual
           : null,
     },
-  ]);
+  ]));
   if (!named) throw new Error("Không tải đủ chi tiết phiếu. Vui lòng thử lại.");
   return { ...named, supplements: supplements.value[0]?.supplements };
 }

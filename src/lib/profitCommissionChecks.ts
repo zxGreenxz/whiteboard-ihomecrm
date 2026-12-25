@@ -134,7 +134,7 @@ export function buildProfitCommissionChecks(input: {
 /** Hợp đồng cần người xem lại: thiếu/trùng/chưa xác minh, hoặc có phiếu xung đột / chưa rõ kỳ chi. */
 export const commissionNeedsReview = (row: ProfitCommissionCheck): boolean =>
   row.state === 'MISSING' || row.state === 'DUPLICATE' || row.state === 'UNVERIFIED'
-  || row.vouchers.some(v => v.conflict || v.status === 'unknown' || v.status === 'reversed' || (v.status === 'paid' && !v.postedOn));
+  || row.vouchers.some(v => v.conflict || v.status === 'unknown' || (v.status === 'paid' && !v.postedOn));
 
 export const commissionCheckLabel = (row: ProfitCommissionCheck): string => ({
   MISSING: 'Chưa có phiếu hoa hồng', DUPLICATE: `Có ${row.complete ? '' : 'ít nhất '}${row.vouchers.length} phiếu hoa hồng — cần rà soát trùng`,
@@ -143,7 +143,6 @@ export const commissionCheckLabel = (row: ProfitCommissionCheck): string => ({
 })[row.state];
 
 export const commissionPaymentLabel: Record<SettlementStatus, string> = {
-  pending: 'Chờ duyệt', approved: 'Đã duyệt · chưa chi', paid: 'Đã chi · đã ghi sổ',
-  reversed: 'Đã hoàn tác ghi sổ · cần đối chiếu', noncash: 'Sổ ảo · không phải đã chi tiền',
-  cancelled: 'Đã hủy', unknown: 'Chưa xác minh trạng thái thanh toán',
+  unpaid: 'Chưa chi', paid: 'Đã chi', noncash: 'Ghi nhận nội bộ',
+  cancelled: 'Đã huỷ', unknown: 'Chưa xác minh trạng thái thanh toán',
 };

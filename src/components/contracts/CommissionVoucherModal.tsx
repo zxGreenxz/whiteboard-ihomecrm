@@ -19,13 +19,6 @@ import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { LoadingState } from "@/components/loading/LoadingState";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { toast } from "sonner";
 
 import {
@@ -47,7 +40,6 @@ import { CommissionRequestEvidence } from './CommissionRequestEvidence';
 import { commissionItemDescription, commissionNeedsReason, commissionReasonValid, defaultCommissionAmount } from '@/lib/commissionCreationPolicy';
 import { safeCommissionReason, matchesCommissionReplacement } from '@/lib/contractCommissionFollowup';
 import type { CommissionKind, PreparedCommissionRequest, ContractCommissionFollowup, CommissionReplacement } from '@/lib/contractCommissionFollowup';
-import { useAccounts } from "@/hooks/useAccounts";
 import { useAuth } from "@/hooks/useAuth";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import BankSelect from "@/components/income-expenses/BankSelect";
@@ -55,6 +47,8 @@ import AttachmentUpload from "@/components/income-expenses/AttachmentUpload";
 import { QlManagerSelectForBuilding } from "@/components/income-expenses/QlManagerSelect";
 import { useCommissionManagerOptions, useOrganizationOfBuilding, type CommissionManagerOption } from '@/hooks/useCommissionManager';
 import { CommissionPayRouteField } from '@/components/income-expenses/CommissionPayRouteField';
+import { MoPhieu } from '@/components/thu-chi/MoPhieu';
+import { chuTrangThai, nhanTrangThai } from '@/lib/thuChi/hopDong';
 import { COMMISSION_PAY_ROUTE_REQUIRED, payrollStaffByName } from '@/lib/commissionPayRoute';
 
 interface CommissionVoucherModalProps {
@@ -80,7 +74,7 @@ function formatDateVN(s: string | null | undefined): string {
   ).padStart(2, "0")}-${d.getFullYear()}`;
 }
 
-/** Có phiếu chưa chứng minh khoản tiền đã được thanh toán. */
+/** Phiếu đã có của hợp đồng, kèm trạng thái thật và lối mở phiếu ở trang Thu chi. */
 function ExistingVoucherBanner({
   voucher,
   label,
@@ -90,10 +84,8 @@ function ExistingVoucherBanner({
 }) {
   return (
     <div className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2.5 text-sm text-emerald-800">
-      Đã có phiếu {label} cho HĐ này: <b>{voucher.code ?? "?"}</b> —{" "}
-      <b>{formatVND(Number(voucher.total_amount) || 0)}</b>
-      {voucher.approval_status === "UNAPPROVED" ? " (chờ duyệt)" : voucher.approval_status === "APPROVED" ? " (đã duyệt)" : ""}.
-      {' '}Đã có phiếu không đồng nghĩa đã thanh toán. Đối chiếu tại Thu chi trước khi xử lý tiếp.
+      Đã có phiếu {label} cho HĐ này: <MoPhieu voucherId={voucher.id} className="font-bold underline">{voucher.code ?? "Mở phiếu"}</MoPhieu> —{" "}
+      <b>{formatVND(Number(voucher.total_amount) || 0)}</b> ({nhanTrangThai(voucher)}).
     </div>
   );
 }
@@ -174,7 +166,7 @@ function QlNote() {
   return (
     <p className="col-span-2 md:col-span-3 rounded-md border border-violet-200 bg-violet-50 px-3 py-2 text-xs text-violet-800">
       Hoa hồng của quản lý: phiếu sẽ chuyển sang sổ ảo <b>Hoa hồng QL chờ trả lương</b> —
-      duyệt vẫn tính chi phí tòa nhưng <b>không chi tiền từ sổ quỹ</b>; tiền trả qua lương
+      vẫn tính chi phí tòa nhưng <b>không chi tiền từ sổ quỹ</b>; tiền trả qua lương
       của quản lý.
     </p>
   );
@@ -194,7 +186,6 @@ export function CommissionVoucherModal({
     error: prefillError,
     refetch: refetchPrefill,
   } = useCommissionPrefill(open ? contractId : null);
-  const { data: accounts = [] } = useAccounts();
   const { data: authUser } = useAuth();
   const createVoucher = useRetryCommissionVoucher();
   const prepareVouchers = usePrepareCommissionVouchers();
@@ -269,7 +260,6 @@ export function CommissionVoucherModal({
   }, [open, contractId, selectedOrganizationId]);
 
   // ---- Form state (no react-hook-form — lightweight modal) ----
-  const [accountId, setAccountId] = useState<string>("");
   const [voucherDate, setVoucherDate] = useState<string>("");
 
   // Mục 2 — Đơn vị MG
@@ -285,15 +275,13 @@ export function CommissionVoucherModal({
   const [brokerManagerId, setBrokerManagerId] = useState<string>("");
   const [brokerCashFor, setBrokerCashFor] = useState<string>("");
 
-  // Mục 3 — Sale (optional). Sổ quỹ riêng: mặc định theo sổ quỹ chung (mục 1),
-  // đổi được độc lập để chi thưởng nóng từ quỹ khác quỹ chi hoa hồng MG.
+  // Mục 3 — Sale (optional).
   const [saleAmount, setSaleAmount] = useState<number | "">("");
   const [saleReason, setSaleReason] = useState('');
   const [saleName, setSaleName] = useState<string>("");
   const [saleAccountNumber, setSaleAccountNumber] = useState<string>("");
   const [saleBank, setSaleBank] = useState<string>("");
   const [saleRecipient, setSaleRecipient] = useState<string>("");
-  const [saleAccountId, setSaleAccountId] = useState<string>("");
   const [saleAttachments, setSaleAttachments] = useState<string[]>([]);
   const [saleQl, setSaleQl] = useState(false);
   const [saleManagerId, setSaleManagerId] = useState<string>("");
@@ -302,29 +290,12 @@ export function CommissionVoucherModal({
   /**
    * Gõ tên một nhân viên hưởng lương mà không tích QL ⇒ hỏi trả qua lương hay chi từ sổ quỹ (chủ chốt 22/12/2026):
    * bảng lương khớp theo tên nên khoản này vẫn vào lương người đó. `…CashFor` = đã chọn "Chi từ sổ quỹ" cho ĐÚNG
-   * người đó; đổi tên sang người khác thì hỏi lại. Chưa tải được danh sách thì không chặn lập phiếu — hộp Duyệt hỏi.
+   * người đó; đổi tên sang người khác thì hỏi lại. Chưa tải được danh sách thì không chặn lập phiếu — hộp Chi hỏi.
    */
   const { data: payrollOrg } = useOrganizationOfBuilding(open ? prefill?.building_id : null);
   const { data: payrollOptions } = useCommissionManagerOptions(open ? payrollOrg : null);
   const brokerStaff = brokerQl ? null : payrollStaffByName(payrollOptions, brokerName, brokerRecipient);
   const saleStaff = saleQl ? null : payrollStaffByName(payrollOptions, saleName, saleRecipient);
-
-  /**
-   * Sổ quỹ mặc định = sổ CÙNG TÊN với toà nhà, chọn ngay trên danh sách dropdown
-   * đang hiển thị.
-   *
-   * Trước 15/09/2026 việc này là một round-trip `accounts` chạy tuần tự sau
-   * contracts bên trong prefill. Hai cái giá: prefill chậm gấp đôi (mà nó chạy
-   * đúng lúc vừa tạo HĐ xong, giữa cơn bão refetch), và sổ nó chọn có thể KHÔNG
-   * nằm trong dropdown này — dropdown lọc sổ DEMO còn truy vấn kia thì không —
-   * nên ô sổ quỹ hiện trống mà không ai hiểu vì sao.
-   */
-  const defaultAccountId = useMemo(() => {
-    const ten = prefill?.building_name?.trim().toLowerCase();
-    if (!ten) return "";
-    const khop = accounts.filter((a) => a.name?.trim().toLowerCase() === ten);
-    return (khop.find((a) => a.is_default) ?? khop[0])?.id ?? "";
-  }, [accounts, prefill?.building_name]);
 
   /**
    * Mồi form ĐÚNG MỘT LẦN cho mỗi hợp đồng.
@@ -340,12 +311,10 @@ export function CommissionVoucherModal({
    * đụng tới thứ người dùng đã nhập. Đóng modal thì quên, để lần mở sau mồi lại.
    */
   const seededForContractId = useRef<string | null>(null);
-  const seededAccountForContractId = useRef<string | null>(null);
 
   useEffect(() => {
     if (!open) {
       seededForContractId.current = null;
-      seededAccountForContractId.current = null;
       return;
     }
     if (!prefill) return;
@@ -382,20 +351,6 @@ export function CommissionVoucherModal({
     setSaleManagerId("");
     setSaleCashFor("");
   }, [open, prefill]);
-
-  /**
-   * Sổ quỹ mồi riêng một nhịp: danh sách sổ là truy vấn KHÁC prefill nên có thể
-   * về sau. Gộp chung effect trên thì lần seed duy nhất rơi vào lúc danh sách
-   * còn rỗng và ô sổ quỹ ở lại trống mãi. Vẫn chỉ mồi một lần cho mỗi hợp đồng,
-   * nên sổ người dùng tự chọn không bị đặt lại.
-   */
-  useEffect(() => {
-    if (!open || !prefill || !defaultAccountId) return;
-    if (seededAccountForContractId.current === prefill.contract_id) return;
-    seededAccountForContractId.current = prefill.contract_id;
-    setAccountId((cur) => (cur === "" ? defaultAccountId : cur));
-    setSaleAccountId((cur) => (cur === "" ? defaultAccountId : cur));
-  }, [open, prefill, defaultAccountId]);
 
   const tierLabel = useMemo(() => {
     if (!prefill?.matched_tier) return null;
@@ -539,12 +494,12 @@ export function CommissionVoucherModal({
       const common = { contract_id: prefill.contract_id, contract_number: prefill.contract_number,
         building_id: prefill.building_id, room_id: prefill.room_id, tenant_id: prefill.tenant_id, voucher_date: voucherDate };
       const selected: CreateCommissionVoucherInput[] = [];
-      if (willCreateBroker) selected.push({ ...common, kind: 'broker', account_id: accountId || null, amount: brokerAmount,
+      if (willCreateBroker) selected.push({ ...common, kind: 'broker', amount: brokerAmount,
         payer_name: brokerName || null, recipient_name: brokerRecipient || null, recipient_bank: brokerBank || null,
         recipient_account_number: brokerAccountNumber || null, attachments: brokerAttachments, manager_id: brokerQl ? brokerManagerId : null,
         commission_reason: replacement?.kind === 'broker' || commissionNeedsReason(brokerAmount, defaultBrokerAmount) ? brokerReason.trim() : null,
         item_description: commissionItemDescription({ amount: brokerAmount, rentPrice: prefill.rent_price, months: prefill.months, ratePercent: prefill.matched_tier?.rate_percent }) });
-      if (willCreateSale) selected.push({ ...common, kind: 'sale', account_id: saleAccountId || null, amount: saleAmt,
+      if (willCreateSale) selected.push({ ...common, kind: 'sale', amount: saleAmt,
         payer_name: saleName || null, recipient_name: saleRecipient || null, recipient_bank: saleBank || null,
         recipient_account_number: saleAccountNumber || null, attachments: saleAttachments, manager_id: saleQl ? saleManagerId : null,
         commission_reason: saleReason.trim(),
@@ -786,29 +741,6 @@ export function CommissionVoucherModal({
                       onChange={setVoucherDate}
                     />
                   </div>}
-                  {brokerEditable && <div className="space-y-1 md:col-span-2">
-                    <Label className="text-xs">Sổ quỹ (chi hoa hồng MG)</Label>
-                    <Select
-                      value={accountId}
-                      onValueChange={(v) => setAccountId(v)}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Chọn sổ quỹ..." />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {accounts.map((a) => (
-                          <SelectItem key={a.id} value={a.id}>
-                            {a.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    {defaultAccountId && (
-                      <p className="text-xs text-muted-foreground">
-                        Mặc định: sổ quỹ cùng tên với tòa nhà.
-                      </p>
-                    )}
-                  </div>}
                 </div>
               </div>
 
@@ -937,12 +869,10 @@ export function CommissionVoucherModal({
                     <div className="font-medium text-muted-foreground">
                       Hợp đồng này đã có phiếu thưởng Sale từ phiếu cọc
                     </div>
-                    <p className="text-muted-foreground">{saleBonus?.code ? `Phiếu ${saleBonus.code}. ` : ''}Đã có phiếu không đồng nghĩa đã thanh toán.</p>
-                    {saleBonus?.status === "UNAPPROVED" && (
-                      <p className="text-xs text-amber-600 dark:text-amber-400">
-                        Phiếu đó đang chờ duyệt.
-                      </p>
-                    )}
+                    {saleBonus?.voucherId && <p className="text-muted-foreground">
+                      Phiếu <MoPhieu voucherId={saleBonus.voucherId} className="underline">{saleBonus.code ?? 'thưởng Sale'}</MoPhieu>
+                      {saleBonus.status === "UNAPPROVED" ? ` đang ở trạng thái ${chuTrangThai('CHUA_CHI')}.` : '.'}
+                    </p>}
                   </div>
                 ) : saleDone ? <p className="text-sm text-muted-foreground">{saleFollowup?.state === 'NOT_APPLICABLE' ? 'Đã ghi nhận không phát sinh thưởng Sale. Có thể mở lại tại phần theo dõi trên hợp đồng.' : 'Đã có phiếu thưởng Sale; đối chiếu tại Thu chi.'}</p> : saleSaved ? savedNotice('sale', saleFollowup) : (
                 <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
@@ -1018,27 +948,6 @@ export function CommissionVoucherModal({
                       onChange={setSaleBank}
                       className="h-10"
                     />
-                  </div>
-                  <div className="space-y-1 col-span-2 md:col-span-2">
-                    <Label className="text-xs">Sổ quỹ chi thưởng nóng</Label>
-                    <Select
-                      value={saleAccountId}
-                      onValueChange={(v) => setSaleAccountId(v)}
-                    >
-                      <SelectTrigger>
-                        <SelectValue placeholder="Chọn sổ quỹ..." />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {accounts.map((a) => (
-                          <SelectItem key={a.id} value={a.id}>
-                            {a.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                    <p className="text-xs text-muted-foreground">
-                      Riêng cho thưởng nóng — mặc định theo sổ quỹ cùng tên tòa nhà.
-                    </p>
                   </div>
                   {authUser?.id && (
                     <div className="space-y-1 col-span-2 md:col-span-3">

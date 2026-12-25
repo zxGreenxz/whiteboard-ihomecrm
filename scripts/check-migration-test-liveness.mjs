@@ -32,6 +32,7 @@
 import { readFileSync, readdirSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { mauVaCua } from "./lib/than-ham-song.mjs";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const MIG_DIR = join(repoRoot, "supabase", "migrations");
@@ -43,12 +44,16 @@ const stripComments = (sql) => sql.replace(/--[^\n]*/g, "");
 export function bangDinhNghiaCuoi(migDir = MIG_DIR) {
   const cuoi = new Map();
   for (const f of readdirSync(migDir).filter((x) => x.endsWith(".sql")).sort()) {
-    const sql = stripComments(readFileSync(join(migDir, f), "utf8"));
+    const tho = readFileSync(join(migDir, f), "utf8");
+    const sql = stripComments(tho);
     for (const m of sql.matchAll(
       /create\s+(?:or\s+replace\s+)?function\s+([a-z_]+)\.([a-z0-9_]+)/gi,
     )) {
       cuoi.set(`${m[1].toLowerCase()}.${m[2].toLowerCase()}`, f);
     }
+    // Từ 25/12/2026 có migration đổi hàm bằng mẩu vá (khối `DO $va_than_ham$`) chứ không CREATE lại cả thân. Thân sống
+    // khi đó là CREATE cũ cộng mẩu vá, nên file vá cũng là nơi định nghĩa cuối.
+    for (const v of mauVaCua(tho.replaceAll("\r", ""))) cuoi.set(v.ten, f);
   }
   return cuoi;
 }
@@ -135,7 +140,12 @@ export function timTestGhimLoiThoi(cuoi, files) {
       ),
     ];
     // Giữ lại đúng những hàm test THẬT SỰ trích thân ra để soi.
-    const hams = hams0.filter((h) => trichThan.has(h.split(".")[1]));
+    // Trừ hàm test đã nạp thân đang sống qua thanHamSong('schema.ten'): CREATE còn lại trong test là hàm giả dựng nền cho
+    // migration cũ, thân đem đo là bản sống.
+    const napSong = /from\s+["'][^"']*than-ham-song\.mjs["']/.test(s)
+      ? new Set([...s.matchAll(/["'`]((?:public|app_private)\.[a-z0-9_]+)["'`(]/g)].map((m) => m[1]))
+      : new Set();
+    const hams = hams0.filter((h) => trichThan.has(h.split(".")[1]) && !napSong.has(h));
     // Tiêu chí ĐÚNG: file bị ghim PHẢI thực sự định nghĩa hàm đó, VÀ một file
     // muộn hơn đã định nghĩa lại. Chỉ khi đó test mới đang đo một bản đã bị thay.
     //

@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ManagerLedgerRow, ShareholderLedgerRow } from '../ledgerReaders';
 import {
-  canCancelLedgerEntry, cancelTargetFromManagerPayout, ledgerBalanceText, ledgerMonthLabel, managerPayBlock,
+  ledgerBalanceText, ledgerMonthLabel, managerPayBlock,
   markerText, ownerLedgerMode, previousYearMonth, shareholderPayBlock, summarizeShareholderLedger, voucherStateLabel,
 } from '../ownerLedgerView';
 import { profitLedgerRouteState } from '../route';
@@ -38,7 +38,7 @@ describe('ownerLedgerMode — số đầu trang theo công tắc sổ tổng', (
 });
 
 describe('summarizeShareholderLedger', () => {
-  it('tổng các cột E1: được chia, đã chi, chờ duyệt, qua lương = Σ(Y − D) — hai con số của vị thế KHÔNG tính ở đây', () => {
+  it('tổng các cột E1: được chia, đã chi, chưa chi, qua lương = Σ(Y − D) — hai con số của vị thế KHÔNG tính ở đây', () => {
     const sum = summarizeShareholderLedger([
       row(),
       row({ shareholder_id: 's2', balance: -300, status: 'ADVANCE', open_advance: 300, salary_investment: 0, salary_advance_offset: 0 }),
@@ -71,28 +71,6 @@ describe('nút Chi', () => {
   });
 });
 
-describe('huỷ phiếu', () => {
-  it('người có quyền chi huỷ mọi phiếu; người lập chỉ tự huỷ phiếu còn chờ duyệt', () => {
-    expect(canCancelLedgerEntry({ is_mine: false, voucher_status: 'APPROVED' }, true)).toBe(true);
-    expect(canCancelLedgerEntry({ is_mine: true, voucher_status: 'UNAPPROVED' }, false)).toBe(true);
-    expect(canCancelLedgerEntry({ is_mine: true, voucher_status: 'APPROVED' }, false)).toBe(false);
-    expect(canCancelLedgerEntry({ is_mine: false, voucher_status: 'UNAPPROVED' }, false)).toBe(false);
-  });
-  it('phiếu lương điều hành: chỉ phiếu lập theo sổ tổng, trạng thái còn huỷ được', () => {
-    const payout = {
-      id: 'v1', code: 'PC1', total_amount: 500, approval_status: 'APPROVED', posting_status: 'POSTED',
-      account_name: 'Quỹ', is_ledger_voucher: true,
-    };
-    expect(cancelTargetFromManagerPayout(payout, { organizationId: 'org', subjectName: 'Quản lý' })).toEqual({
-      voucherId: 'v1', organizationId: 'org', kind: 'MANAGER', code: 'PC1', amount: 500,
-      approvalStatus: 'APPROVED', postingStatus: 'POSTED', subjectName: 'Quản lý', accountName: 'Quỹ',
-    });
-    expect(cancelTargetFromManagerPayout({ ...payout, is_ledger_voucher: false }, { organizationId: 'org', subjectName: null })).toBeNull();
-    expect(cancelTargetFromManagerPayout({ ...payout, approval_status: 'CANCELLED' }, { organizationId: 'org', subjectName: null })).toBeNull();
-    expect(cancelTargetFromManagerPayout({ ...payout, posting_status: 'REVERSED' }, { organizationId: 'org', subjectName: null })).toBeNull();
-  });
-});
-
 describe('nhãn', () => {
   it('mốc, tháng, số dư, trạng thái phiếu', () => {
     expect(markerText({ settled_through_month: '2026-09-01' })).toBe('hết T09/2026');
@@ -102,11 +80,11 @@ describe('nhãn', () => {
     // Số dư RÒNG âm nói là "âm" — không gọi là "tạm ứng" ("Tạm ứng đang có" là con số khác, đọc từ vị thế).
     expect(ledgerBalanceText(-1500)).toBe('âm 1.500 đ');
     expect(ledgerBalanceText(0)).toBe('0 đ');
-    expect(voucherStateLabel('UNAPPROVED', null)).toBe('Chờ duyệt');
+    expect(voucherStateLabel('UNAPPROVED', null)).toBe('Chưa chi');
     expect(voucherStateLabel('APPROVED', 'POSTED')).toBe('Đã chi');
-    expect(voucherStateLabel('APPROVED', 'UNPOSTED')).toBe('Đã duyệt, chưa chi');
+    expect(voucherStateLabel('APPROVED', 'UNPOSTED')).toBe('Chưa chi');
     expect(voucherStateLabel('CANCELLED', null)).toBe('Đã huỷ');
-    expect(voucherStateLabel('GÌ ĐÓ', null)).toBe('—');
+    expect(voucherStateLabel(null, null)).toBe('—');
     expect(previousYearMonth('2026-01')).toBe('2025-12');
     expect(previousYearMonth('2026-11')).toBe('2026-10');
   });

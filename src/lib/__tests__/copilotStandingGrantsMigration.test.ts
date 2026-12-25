@@ -1,8 +1,7 @@
-import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { PGlite } from '@electric-sql/pglite';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
-import { describe, expect, it } from 'vitest';
-
+import { thanHamSong } from '../../../scripts/lib/than-ham-song.mjs';
 import { boCommentSql, docSql, thanHam } from './helpers/sqlTestUtils';
 
 // G5-B — uỷ quyền đứng (standing grant): điểm nối #4 của Mức 3 toàn quyền.
@@ -34,44 +33,17 @@ function than(ten: string, schema = 'public'): string {
 }
 
 // ---------------------------------------------------------------------------
-// ĐỊNH NGHĨA SỐNG của `copilot_plan_execute_step_v1` — gate
+// THÂN ĐANG SỐNG của `copilot_plan_create_v1` và `copilot_plan_execute_step_v1` — gate
 // `check-migration-test-liveness.mjs`.
 //
-// G5-C (`20260903190255_copilot_action_ie_duyet_v1.sql`) CREATE OR REPLACE lại
-// đúng hàm này để thêm nhánh `executor_kind = 'direct_l5_v1'` — định nghĩa
-// SỐNG dời sang file đó, muộn hơn migration G5-B ở trên. Đọc thẳng
-// `migration`/`than()` (frozen) cho hàm NÀY sẽ là đo một bản đã bị thay, y hệt
-// lớp lỗi mà `copilotIncomeExpenseRpcHardeningMigration.test.ts` đã ghim
-// trước đó (xem báo cáo G2-D mục 5). Khuôn `liveDefinitionOf()` lấy TỪ
-// `src/lib/__tests__/salaryCompletionDate.test.ts`, viết lại cục bộ ở đây vì
-// không có ích khi kéo thành một helper dùng chung (chỉ một hàm cần).
-const MIG_DIR = 'supabase/migrations';
-const stripComments = (sql: string) => sql.replace(/--[^\n]*/g, '');
-let corpusCache: { file: string; sql: string }[] | null = null;
-function migrationCorpus(): { file: string; sql: string }[] {
-  if (!corpusCache) {
-    corpusCache = readdirSync(MIG_DIR)
-      .filter((f) => f.endsWith('.sql'))
-      .sort()
-      .map((f) => ({ file: f, sql: stripComments(readFileSync(join(MIG_DIR, f), 'utf8')) }));
-  }
-  return corpusCache;
-}
-function liveDefinitionOf(fnName: string): { file: string; sql: string } {
-  const re = new RegExp(`CREATE\\s+(OR\\s+REPLACE\\s+)?FUNCTION\\s+public\\.${fnName}\\s*\\(`, 'i');
-  let hit: { file: string; sql: string } | null = null;
-  for (const m of migrationCorpus()) {
-    if (re.test(m.sql)) hit = m;
-  }
-  if (!hit) throw new Error(`Không tìm thấy định nghĩa nào của public.${fnName}`);
-  return hit;
-}
-/** Thân hàm SỐNG (không phải bản đóng băng của migration G5-B). */
+// Hai hàm này đã được định nghĩa lại nhiều lần sau G5-B, lần gần nhất là mẩu vá của
+// `20261224204939_hermes_theo_mot_duong.sql` lên `copilot_plan_create_v1`. Đọc `migration`/`than()`
+// (đóng băng) cho chúng là đo một bản đã bị thay. `thanHamSong` dựng đúng thân đang chạy: lần CREATE
+// cuối cộng mọi mẩu vá sau đó.
+/** Thân hàm SỐNG (không phải bản đóng băng của migration G5-B), đã lột bình luận. */
 function thanSong(ten: string): string {
-  const { sql } = liveDefinitionOf(ten);
-  const sach = boCommentSql(sql);
-  const rong = thanHam(sach, ten);
-  const dong = /\n\$[a-z_]*\$;/.exec(rong);
+  const rong = boCommentSql(thanHamSong(ten).sql);
+  const dong = /\n\$[a-z_]*\$;?\s*$/.exec(rong);
   return dong ? rong.slice(0, dong.index) : rong;
 }
 
@@ -125,11 +97,11 @@ describe('G5-B — khung migration', () => {
     );
     // Chữ ký của `copilot_plan_execute_step_v1` được ghim ở khối "định nghĩa
     // SỐNG" phía dưới (G5-C định nghĩa lại hàm này để thêm nhánh direct_l5_v1
-    // — xem chú thích `liveDefinitionOf`).
+    // — xem chú thích `thanSong`).
   });
 
   it('KHÔNG đổi chữ ký ABI của copilot_plan_create_v1 ở ĐỊNH NGHĨA SỐNG (G5-C2 thêm direct_l5_v1 + pin_always, G5-E-FIX tách khoá standing grant — không đổi tham số)', () => {
-    // Định nghĩa SỐNG của hàm này đã dời HAI lần, đều muộn hơn G5-B:
+    // Định nghĩa SỐNG của hàm này đã đổi BA lần, đều muộn hơn G5-B:
     //   1. supabase/migrations/20260903212600_copilot_action_member_cap_quyen_v1.sql
     //      — thêm nhánh direct_l5_v1 + đọc cột pin_always.
     //   2. supabase/migrations/20260905091725_copilot_plan_create_grant_lock_fix_v1.sql
@@ -137,17 +109,15 @@ describe('G5-B — khung migration', () => {
     //      PERFORM … FOR UPDATE → đọc lại tập đã khoá), vì bản cũ trộn `array_agg`
     //      với `FOR UPDATE` trong CÙNG một câu nên Postgres từ chối lúc CHẠY
     //      (0A000 "FOR UPDATE is not allowed with aggregate functions") — nhánh tự
-    //      duyệt chưa từng chạy nổi trên production. Ghi tên file SỐNG ở đây là
-    //      bắt buộc: `check-migration-test-liveness.mjs` chỉ tha khi test biết
-    //      định nghĩa hiện hành nằm ở đâu.
-    // Đọc `migration` (frozen G5-B) cho hàm NÀY từ giờ là đo một bản đã bị thay —
-    // gate `check-migration-test-liveness.mjs` bắt đúng lớp lỗi này.
-    const { sql } = liveDefinitionOf('copilot_plan_create_v1');
+    //      duyệt chưa từng chạy nổi trên production.
+    //   3. supabase/migrations/20261224204939_hermes_theo_mot_duong.sql — mẩu vá chặn
+    //      bước nộp hồ sơ cho phiếu chi khi một đường thu chi đã bật.
+    const { sql } = thanHamSong('public.copilot_plan_create_v1');
     // KHÔNG neo "CREATE OR REPLACE " ở đầu — cùng lý do đã dùng ở bài kiểm chữ
     // ký sống của copilot_plan_execute_step_v1 phía dưới: gate
     // `check-migration-test-liveness.mjs` quét đúng cụm CREATE-statement để
-    // phát hiện pin-vào-file-đóng-băng; bài này ĐÃ đọc từ liveDefinitionOf()
-    // (đúng nguồn), nên tránh chuỗi khớp mẫu quét của gate.
+    // phát hiện pin-vào-file-đóng-băng; bài này ĐÃ đọc thân đang sống, nên tránh
+    // chuỗi khớp mẫu quét của gate.
     expect(sql).toMatch(
       /FUNCTION public\.copilot_plan_create_v1\(p_organization_id uuid, p_client_request_id text, p_steps jsonb\)/,
     );
@@ -500,8 +470,8 @@ describe('G5-B — RPC 1..5: REVOKE ALL PUBLIC + guarded anon/service_role, GRAN
   }
 });
 
-describe('G5-B — nhánh tự duyệt trong copilot_plan_create_v1 (đọc định nghĩa SỐNG — xem chú thích liveDefinitionOf)', () => {
-  const body = thanSong('copilot_plan_create_v1');
+describe('G5-B — nhánh tự duyệt trong copilot_plan_create_v1 (đọc định nghĩa SỐNG — xem chú thích thanSong)', () => {
+  const body = thanSong('public.copilot_plan_create_v1');
 
   it('mỗi bước trong v_gom mang khoá grantable lấy từ v_reg.grantable', () => {
     expect(body).toMatch(/'grantable',\s*v_reg\.grantable,/);
@@ -609,27 +579,97 @@ describe('G5-B — nhánh tự duyệt trong copilot_plan_create_v1 (đọc đ�
   });
 });
 
+describe('Một đường thu chi (25/12/2026) — bước nộp hồ sơ của phiếu chi trong copilot_plan_create_v1', () => {
+  const body = thanSong('public.copilot_plan_create_v1');
+  const TO_CHUC = '00000000-0000-4000-8000-000000000001';
+  const SO_AO = '00000000-0000-4000-8000-000000000002';
+  const SO_THAT = '00000000-0000-4000-8000-000000000003';
+  const CAU = 'chi_tren_trang_thu_chi: Phiếu chi chỉ còn nút Chi. Mở trang Thu chi, chọn phiếu rồi bấm Chi.';
+  const CHO_CHI = { type: 'EXPENSE', approval_status: 'UNAPPROVED', posting_mode: 'CASHBOOK', posting_status: 'UNPOSTED' };
+  const db = new PGlite();
+
+  beforeAll(async () => {
+    await db.exec(`CREATE ROLE anon; CREATE ROLE authenticated; CREATE ROLE service_role; CREATE SCHEMA app_private;
+      CREATE TABLE public.accounts(id uuid PRIMARY KEY, is_virtual boolean NOT NULL);
+      INSERT INTO public.accounts VALUES ('${SO_AO}', true), ('${SO_THAT}', false);
+      CREATE TABLE public.income_expenses(id uuid PRIMARY KEY, organization_id uuid, type text, approval_status text,
+        posting_mode text, posting_status text, account_id uuid);
+      CREATE FUNCTION app_private.evaluate_feature_route(p_feature_key text, p_organization_id uuid) RETURNS text
+        LANGUAGE sql STABLE AS $$ SELECT CASE WHEN p_feature_key = 'thu_chi.mot_duong.v1'
+          AND current_setting('test.mot_duong', true) = 'CANONICAL' THEN 'CANONICAL' ELSE 'LEGACY' END $$;`);
+    for (const ham of ['app_private.thu_chi_mot_duong_v1', 'app_private.copilot_chan_phieu_chi_v1']) {
+      await db.exec(`${thanHamSong(ham).sql};`);
+    }
+  }, 60_000);
+  afterAll(() => db.close());
+
+  async function hoi(bat: boolean, phieu: Record<string, unknown>) {
+    await db.query("SELECT set_config('test.mot_duong', $1, false)", [bat ? 'CANONICAL' : 'LEGACY']);
+    try {
+      await db.query(`SELECT app_private.copilot_chan_phieu_chi_v1(
+        jsonb_populate_record(NULL::public.income_expenses, $1::jsonb))`, [JSON.stringify({ organization_id: TO_CHUC, ...phieu })]);
+      return 'qua';
+    } catch (e) {
+      const { code, message } = e as { code?: string; message?: string };
+      return `${code} ${message}`;
+    }
+  }
+
+  it('cả hai nhánh (phiếu của bước trước, phiếu có sẵn) hỏi cửa chặn TRƯỚC khi chốt nội dung bước', () => {
+    const nhanhRef = body.slice(body.indexOf("IF v_du_lieu ? '$ref_step' THEN"), body.indexOf("ELSIF v_du_lieu ? 'voucher_id' THEN"));
+    const nhanhPhieu = body.slice(body.indexOf("ELSIF v_du_lieu ? 'voucher_id' THEN"));
+    for (const [nhanh, chot] of [[nhanhRef, "v_canonical := jsonb_build_object('$ref_step', v_ref);"],
+      [nhanhPhieu, "v_canonical := jsonb_build_object('voucher_id', v_voucher);"]]) {
+      const iChan = nhanh.indexOf('PERFORM app_private.copilot_chan_phieu_chi_v1(');
+      expect(iChan).toBeGreaterThan(-1);
+      expect(nhanh.indexOf(chot)).toBeGreaterThan(iChan);
+    }
+  });
+
+  it('công tắc tắt: phiếu chi vẫn nộp hồ sơ được như trước', async () => {
+    expect(await hoi(false, CHO_CHI)).toBe('qua');
+    expect(await hoi(false, { type: 'EXPENSE' })).toBe('qua');
+  });
+
+  it('công tắc bật: từ chối phiếu chi còn chờ chi, cả khi mới chỉ biết loại phiếu của bước trước', async () => {
+    for (const phieu of [CHO_CHI, { type: 'EXPENSE' }, { ...CHO_CHI, account_id: SO_THAT }, { ...CHO_CHI, approval_status: 'APPROVED' }]) {
+      expect(await hoi(true, phieu)).toBe(`55000 ${CAU}`);
+    }
+  });
+
+  it.each([
+    ['phiếu thu', { type: 'INCOME' }],
+    ['trả qua lương (NON_CASH)', { posting_mode: 'NON_CASH' }],
+    ['không cần vào sổ', { posting_status: 'NOT_APPLICABLE' }],
+    ['đã vào sổ', { approval_status: 'APPROVED', posting_status: 'POSTED' }],
+    ['phiếu đời cũ đã duyệt, chưa có cột vào sổ', { approval_status: 'APPROVED', posting_status: null }],
+    ['sổ ảo', { account_id: SO_AO }],
+  ])('công tắc bật vẫn cho qua: %s', async (_ten, doi) => {
+    expect(await hoi(true, { ...CHO_CHI, ...doi })).toBe('qua');
+  });
+});
+
 describe('G5-B — nhánh amount trong copilot_plan_execute_step_v1 (đọc định nghĩa SỐNG)', () => {
   it('sự kiện step_done ghi amount từ v_step.canonical (đã chốt ở preview), không từ payload thô', () => {
-    const body = thanSong('copilot_plan_execute_step_v1');
+    const body = thanSong('public.copilot_plan_execute_step_v1');
     expect(body).toMatch(/'amount',\s*NULLIF\(v_step\.canonical ->> 'amount', ''\),/);
   });
 
   it('chữ ký ABI KHÔNG đổi ở định nghĩa sống (G5-C chỉ thêm một nhánh, không đổi tham số)', () => {
-    const { sql } = liveDefinitionOf('copilot_plan_execute_step_v1');
+    const { sql } = thanHamSong('public.copilot_plan_execute_step_v1');
     expect(sql).toMatch(
       /FUNCTION public\.copilot_plan_execute_step_v1\(p_plan_id uuid, p_step_no integer, p_expected_plan_version integer, p_organization_id uuid\)/,
     );
   });
 
   it('định nghĩa sống mang nhánh direct_l5_v1 (G5-C) — chi tiết đầy đủ do copilotActionsL5Migration.test.ts ghim', () => {
-    const body = thanSong('copilot_plan_execute_step_v1');
+    const body = thanSong('public.copilot_plan_execute_step_v1');
     expect(body).toMatch(/executor_kind = 'direct_l5_v1'/);
   });
 });
 
 describe('G5-B — thu hồi giữa chừng chặn được kế hoạch đang chạy (Fix round 1, F2) (đọc định nghĩa SỐNG)', () => {
-  const body = thanSong('copilot_plan_execute_step_v1');
+  const body = thanSong('public.copilot_plan_execute_step_v1');
 
   it('kiểm consent_kind=standing_grant NGAY ở đầu TIỀN KIỂM, trước cả registry/policy', () => {
     const iFlag = body.indexOf('copilot_feature_disabled');
@@ -742,7 +782,7 @@ describe('G5-B — đột biến thứ hai (Fix round 1, F3): FOR UPDATE trong k
   // tự duyệt" phía trên: assertion thật đọc `thanSong`, nên đột biến chứng
   // minh nó cũng phải nhắm đúng nguồn đó.
   const MOC = 'ORDER BY g.id\n       FOR UPDATE;';
-  const thoSong = readFileSync(join(MIG_DIR, liveDefinitionOf('copilot_plan_create_v1').file), 'utf8');
+  const thoSong = thanHamSong('public.copilot_plan_create_v1').sql;
 
   it('gỡ FOR UPDATE khỏi khối khoá một pha làm assertion phía trên đỏ', () => {
     expect(thoSong).toContain(MOC);

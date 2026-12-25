@@ -1,7 +1,6 @@
-// Phiếu hoa hồng trên màn Thu chi: nút "Gán QL" chọn quản lý nhận hoa hồng → phiếu chuyển
-// sang sổ ảo "Hoa hồng QL chờ trả lương" (migration 20260927155251): duyệt vẫn tính chi phí
-// toà nhưng không ra tiền sổ thật; tiền trả qua lương quản lý. Từ 22/12/2026 phiếu ĐÃ DUYỆT
-// mà sổ quỹ chưa chi (hoặc đã hoàn tác lần chi) cũng chuyển được, kể cả tháng đã chốt.
+// Phiếu hoa hồng Chưa chi trên màn Thu chi: nút "Trả qua lương" chọn quản lý nhận hoa hồng → phiếu chuyển
+// sang sổ ảo "Hoa hồng QL chờ trả lương" (migration 20260927155251): vẫn tính chi phí toà nhưng không ra
+// tiền sổ thật; tiền trả qua lương quản lý. Kể cả phiếu đã hoàn tác lần chi, hoặc của tháng đã chốt.
 //
 // Nút chỉ hiện khi phiếu còn đủ điều kiện server nhận (canMoveCommissionToPayroll). Quyền thật do
 // assign_commission_manager_v1 quyết — thiếu quyền thì lỗi hiện nguyên văn.
@@ -53,8 +52,6 @@ export function CommissionManagerAction({ voucher, row, locked = false }: Props)
     voucher.type === "EXPENSE" &&
     (voucher.items || []).some((i) => isCommissionType({ category: i.category, name: i.type_name }));
   const assignable = isCommission && canMoveCommissionToPayroll(voucher);
-  // Đã duyệt mà sổ quỹ chưa chi: chưa ai trả nhân viên, còn chuyển sang trả qua lương được.
-  const approvedUnpaid = assignable && voucher.approval_status === "APPROVED";
   const [open, setOpen] = useState(false);
   const [managerId, setManagerId] = useState("");
   const [reason, setReason] = useState("");
@@ -76,7 +73,7 @@ export function CommissionManagerAction({ voucher, row, locked = false }: Props)
       {row(
         "Quản lý nhận HH",
         <span className="inline-flex flex-wrap items-center gap-2">
-          <span>{onBook ? "Sổ ảo HH QL — tiền trả qua lương" : approvedUnpaid ? "Chưa gán — đã duyệt, sổ quỹ chưa chi" : "Chưa gán (tiền chi từ sổ quỹ)"}</span>
+          <span>{onBook ? "Đã gán — tiền trả qua lương" : "Chưa gán — sổ quỹ chưa chi"}</span>
           {assignable && (
             <Button
               type="button"
@@ -86,7 +83,7 @@ export function CommissionManagerAction({ voucher, row, locked = false }: Props)
               onClick={() => { setReason(""); setOpen(true); }}
               data-testid="ie-assign-commission-manager"
             >
-              {onBook ? "Đổi QL" : approvedUnpaid ? "Trả qua lương" : "Gán QL"}
+              {onBook ? "Đổi quản lý" : "Trả qua lương"}
             </Button>
           )}
         </span>,
@@ -99,9 +96,8 @@ export function CommissionManagerAction({ voucher, row, locked = false }: Props)
             <DialogHeader>
               <DialogTitle>Gán quản lý nhận hoa hồng</DialogTitle>
               <DialogDescription>
-                Phiếu chuyển sang sổ ảo <b>{COMMISSION_MANAGER_BOOK_NAME}</b>: {approvedUnpaid
-                  ? "phiếu vẫn Đã duyệt, chi phí và lợi nhuận tháng không đổi"
-                  : "duyệt vẫn tính chi phí tòa"} nhưng không chi tiền từ sổ quỹ; tiền trả qua lương của quản lý.
+                Phiếu chuyển sang sổ ảo <b>{COMMISSION_MANAGER_BOOK_NAME}</b>: chi phí toà và lợi nhuận tháng không đổi, nhưng
+                sổ quỹ không chi khoản này; tiền trả qua lương của quản lý.
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-1">

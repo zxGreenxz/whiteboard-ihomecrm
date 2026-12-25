@@ -1,5 +1,3 @@
-import { CommissionReasonField } from '@/components/income-expenses/CommissionReasonField';
-import { isCommissionReasonValid, COMMISSION_REASON_MESSAGE, COMMISSION_EVIDENCE_ADD_REASON } from '@/lib/commissionAudit';
 // =============================================================================
 // SettlementLifecycleModal — hồ sơ một khoản chi, theo bản thiết kế 03.
 //
@@ -8,43 +6,28 @@ import { isCommissionReasonValid, COMMISSION_REASON_MESSAGE, COMMISSION_EVIDENCE
 // ⚠ MỌI NÚT TIỀN TÁC ĐỘNG ĐÚNG `voucherId` ĐANG MỞ. Không bao giờ chuyển sang
 // phiếu khác chỉ vì cùng phòng hay cùng hợp đồng.
 //
-// Modal này ĐỌC và PHÁT LỆNH, không tự chọn writer — mọi lệnh đi qua
-// `useSettlementActions`, và hộp thoại ghi sổ dùng nguyên
-// `IncomeExpensePostingDialog` của Thu chi, KHÔNG sửa dialog đó.
-//
-// ── "Xác nhận & Chuyển Chờ Duyệt" làm gì ───────────────────────────────────
-// KHÔNG lập phiếu — phiếu đã có sẵn từ Thu chi rồi. Nút này chỉ gỡ các vướng
-// mắc mà màn này gỡ được (điền tên/ngân hàng/số tài khoản, đóng yêu cầu bổ
-// sung). Gỡ hết blocker thì dòng TỰ chuyển sang làn Chờ duyệt, vì làn được suy
-// ra chứ không lưu ở đâu. Lệch căn cứ thì phải sửa phiếu bên Thu chi.
+// Chi, Hoàn tác, Huỷ là đúng các hộp của trang Thu chi (NutPhieu + useHopPhieu).
+// Màn này chỉ có hai việc riêng: sửa thông tin nhận tiền và ghi chú bổ sung.
 // =============================================================================
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useQueryClient } from '@tanstack/react-query';
-import { toast } from 'sonner';
-import {
-  validatePostFinanceExecutionInput,
-  type PostFinanceExecutionInput,
-} from '@/lib/incomeExpensePostingValidation';
-import {
-  useCustodianCashbooksV2, useAttachPostingEvidence, adoptVoucherAttachmentsAsEvidence,
-} from '@/hooks/income-expenses/financeV2Mutations';
-import {
-  describeEvidenceSkipReason, type PostingEvidenceSkip,
-} from '@/lib/postingEvidenceItems';
-import { useClipboardImagePaste } from '@/hooks/useClipboardImagePaste';
-import { useAuth } from '@/hooks/useAuth';
-import { buildVietQRImageUrl, matchRecipientBankCode, RECIPIENT_BANKS } from '@/lib/vietqrDeeplink';
+import { CommissionReasonField } from '@/components/income-expenses/CommissionReasonField';
 import BankSelect from '@/components/income-expenses/BankSelect';
+import { MoPhieu } from '@/components/thu-chi/MoPhieu';
+import { NutPhieu } from '@/components/thu-chi/NutPhieu';
+import { useHopPhieu } from '@/components/thu-chi/useHopPhieu';
+import { useThuChiNut } from '@/hooks/thu-chi/useThuChiNut';
+import { suyTrangThai } from '@/lib/thuChi/hopDong';
+import { isCommissionReasonValid, COMMISSION_REASON_MESSAGE } from '@/lib/commissionAudit';
+import { buildVietQRImageUrl, matchRecipientBankCode, RECIPIENT_BANKS } from '@/lib/vietqrDeeplink';
 import { ChungTuThanhToan } from './ChungTuThanhToan';
-import { useAccounts } from '@/hooks/useAccounts';
 import { useIncomeExpenseSupplements } from '@/hooks/income-expenses/supplements';
 import { formatSupplementAuthor } from '@/lib/incomeExpenseSupplement';
 import { ContractLifecycleBand } from './ContractLifecycleBand';
 import { RentSupportReconciliationPanel } from '@/components/contracts/RentSupportReconciliationPanel';
 import { SettlementVoucherDetails } from './SettlementVoucherDetails';
-import { InlineSkeleton, LoadingState } from '@/components/loading/LoadingState';
+import { LoadingState } from '@/components/loading/LoadingState';
 import { mocNgayNghiepVu, type LaneSubject } from '@/lib/contractLifecycle';
 import { vnTodayISO } from '@/lib/vnDate';
 import {
@@ -54,10 +37,7 @@ import {
 import type { useSettlementActions } from '@/hooks/useSettlementActions';
 import { NHAN_VUONG_MAC } from './nhan';
 import type { ModalReadState } from './modalReadState';
-import { VoucherPartialError, voucherFailureMessage, voucherOutcomeUnknown } from '@/lib/voucherFeedback';
-import { CommissionPayRouteField } from '@/components/income-expenses/CommissionPayRouteField';
-import { useCommissionPayCandidate } from '@/hooks/income-expenses/commissionPayRoute';
-import { COMMISSION_PAY_ROUTE_REQUIRED, settlementCommissionVoucher, type CommissionPayRoute } from '@/lib/commissionPayRoute';
+import { voucherFailureMessage } from '@/lib/voucherFeedback';
 
 type Actions = ReturnType<typeof useSettlementActions>;
 
@@ -91,7 +71,7 @@ function chuanHoaNganHang(tho: string | null | undefined): string {
 }
 
 export function SettlementLifecycleModal(props: Props) {
-  // Draft, chứng từ và lệnh đang chạy chỉ thuộc một phiếu. Đổi phiếu tạo phiên
+  // Chữ đang gõ và lệnh đang chạy chỉ thuộc một phiếu. Đổi phiếu tạo phiên
   // mới; completion của phiên đã unmount không được đóng/cập nhật phiên mới.
   return <SettlementLifecycleModalContent key={props.row.voucherId} {...props} />;
 }
@@ -106,7 +86,6 @@ function SettlementLifecycleModalContent({ row, view, actions, onClose, onRetryS
     basisReadState,
   ];
   const coNguonLoi = nguonDoiChieu.includes('error');
-  const daXacMinh = !coNguonLoi && !nguonDoiChieu.includes('loading');
   /**
    * Vai của lane đích lấy từ ĐÚNG loại phiếu. `row.kind` có thể là 'unknown'
    * (phiếu thủ công chưa nhận được loại) — khi đó lane mang nhãn trung tính,
@@ -123,8 +102,6 @@ function SettlementLifecycleModalContent({ row, view, actions, onClose, onRetryS
   const [loiLyDo, setLoiLyDo] = useState<string | null>(null);
   const lyDoRef = useRef<HTMLTextAreaElement>(null);
   const maxLyDo = 5000 - (row.supplementPending ? DAU_DA_BO_SUNG : DAU_CAN_BO_SUNG).length - 1;
-  const [chuoiTuChoi, setChuoiTuChoi] = useState(false);
-  const [daDoiChieu, setDaDoiChieu] = useState(false);
   const [nguoiNhan, setNguoiNhan] = useState(row.recipientName ?? '');
   /**
    * Ngân hàng lưu theo `shortName` như form Thu chi, prefill từ giá trị ĐANG CÓ
@@ -137,71 +114,18 @@ function SettlementLifecycleModalContent({ row, view, actions, onClose, onRetryS
   const [dangLuuNhan, setDangLuuNhan] = useState(false);
   const [recipientReason, setRecipientReason] = useState('');
   const isCommission = row.kind === 'commission' || row.kind === 'bonus' || row.commissionKind === 'broker' || row.commissionKind === 'sale';
-  /**
-   * Hoa hồng của nhân viên hưởng lương (chủ chốt 22/12/2026): hỏi trả qua lương hay chi từ sổ quỹ như hộp Duyệt của
-   * Thu chi, không chọn sẵn. Lựa chọn gắn với đúng người nhận đang thấy, đổi người nhận là hỏi lại.
-   */
-  const cachTra = useCommissionPayCandidate(settlementCommissionVoucher(row));
-  const nhanVien = cachTra.staff;
-  const [chonCachTra, setChonCachTra] = useState<{ staffId: string; route: CommissionPayRoute } | null>(null);
-  const [loiCachTra, setLoiCachTra] = useState(false);
-  const cachDaChon = nhanVien && chonCachTra?.staffId === nhanVien.staffId ? chonCachTra.route : null;
-  const traQuaLuong = cachDaChon === 'PAYROLL';
-  /** Form "Duyệt & Chi" đang mở mà người nhận vừa đổi thành nhân viên hưởng lương ⇒ phải quay lại chọn cách trả. */
-  const chuaDuocChiSo = !!cachTra.blockReason || (!!nhanVien && cachDaChon !== 'CASHBOOK');
-  const thieuCachTra = () => {
-    if (!nhanVien || cachDaChon) return false;
-    setLoiCachTra(true);
-    return true;
-  };
   /** URL ảnh QR tải hỏng; so theo URL nên đổi tài khoản là tự hết lỗi cũ. */
   const [qrHong, setQrHong] = useState<string | null>(null);
   /** Đổi để React dựng lại <img> — thử lại mà KHÔNG bịa thêm tham số vào URL. */
   const [lanQR, setLanQR] = useState(0);
-  /** null = chưa mở form chi. Khác null = đang chi, và nhớ sẽ gọi hàm nào. */
-  const [dangChi, setDangChi] =
-    useState<'APPROVE_AND_POST' | 'POST_APPROVED' | null>(null);
-  const [soQuy, setSoQuy] = useState('');
-  /**
-   * NGÀY CHI MẶC ĐỊNH THEO GIỜ VIỆT NAM (plan §3.5).
-   *
-   * Bản cũ dùng `new Date().toISOString().slice(0, 10)` — đó là ngày UTC, nên
-   * trong khoảng 00:00–06:59 giờ Việt Nam nó tự điền NGÀY HÔM QUA, và qua giao
-   * tháng/giao năm thì lệch hẳn kỳ. `vnTodayISO()` ghim `Asia/Ho_Chi_Minh` nên
-   * đúng cả trên máy/trình duyệt chạy UTC.
-   *
-   * KHÔNG thay bằng `todayISO()` của `collect.ts`: hàm đó còn đọc giờ MÁY.
-   *
-   * Khởi tạo MỘT LẦN: ngày người dùng tự chọn không bị refetch, tải ảnh hay
-   * lưu thông tin người nhận ghi đè, và đi thẳng vào `postedOn` dạng chuỗi —
-   * không vòng qua timestamp UTC.
-   */
-  const [ngayChi, setNgayChi] = useState(() => vnTodayISO());
-  /** Chứng từ hợp lệ server nhận từ ẢNH TRÊN PHIẾU — luôn thay nguyên cụm. */
-  const [idTuAnhPhieu, setIdTuAnhPhieu] = useState<string[]>([]);
-  /** Chứng từ đi ĐƯỜNG LÙI: có trong kho chứng từ nhưng không đính được lên phiếu. */
-  const [idDuongLui, setIdDuongLui] = useState<string[]>([]);
-  /** Ảnh server KHÔNG nhận cho lần ghi sổ này, kèm lý do thô. */
-  const [boQua, setBoQua] = useState<PostingEvidenceSkip[]>([]);
-  /** URL vừa tải/dán trong phiên — `row.attachments` là ảnh chụp lúc đọc. */
-  const [anhTrongPhien, setAnhTrongPhien] = useState<string[]>([]);
-  const [dangNhanAnh, setDangNhanAnh] = useState(false);
-  /** Adopt không trả về id nào VÀ cũng không nói ảnh nào bị loại ⇒ đọc hỏng. */
-  const [nhanAnhHong, setNhanAnhHong] = useState(false);
-  const [canDoiChieuChungTu, setCanDoiChieuChungTu] = useState(false);
-  useEffect(() => { setCanDoiChieuChungTu(false); }, [row.voucherId]);
-  const [dangTaiAnh, setDangTaiAnh] = useState(false);
-  const [dangGhiSo, setDangGhiSo] = useState(false);
   const lenhBoSung = useRef<{ command: string; idempotencyKey: string } | null>(null);
-  const [dangPhatLenh, setDangPhatLenh] = useState(false);
-  const dangPhatLenhRef = useRef(false);
-  const luotPhatLenh = useRef(0);
-  /** Sinh MỘT LẦN mỗi lần mở form chi — thử lại không ghi sổ hai lần. */
-  const [khoaGhiSo, setKhoaGhiSo] = useState(khoaMoi);
+  const [dangGhiChu, setDangGhiChu] = useState(false);
+  const dangGhiChuRef = useRef(false);
 
-  const { data: authUser } = useAuth();
-  const dinhChungTu = useAttachPostingEvidence();
-  const qc = useQueryClient();
+  // ── Nút tiền: trạng thái và lý do khoá do máy chủ trả lời, hộp là hộp của trang Thu chi ──
+  const idHoi = useMemo(() => [row.voucherId], [row.voucherId]);
+  const hoiNut = useThuChiNut(idHoi);
+  const hopPhieu = useHopPhieu();
 
   /** Mọi kết quả await phải còn thuộc phiên phiếu đang mở. */
   const phieuHienTai = useRef(row.voucherId);
@@ -217,46 +141,14 @@ function SettlementLifecycleModalContent({ row, view, actions, onClose, onRetryS
     [],
   );
   const supplements = useIncomeExpenseSupplements(row.voucherId, true);
-  const nguonCustodian = useCustodianCashbooksV2(!!dangChi);
-  const nguonAccounts = useAccounts({ enabled: !!dangChi });
-  const soCustodian = nguonCustodian.data;
-  const moiSo = nguonAccounts.data;
-  const soDangTai = nguonCustodian.isLoading || nguonAccounts.isLoading
-    || nguonCustodian.isFetching || nguonAccounts.isFetching;
-  const soBiLoi = nguonCustodian.isError || nguonAccounts.isError;
-  const soSanSang = !soDangTai && !soBiLoi;
-
-  /**
-   * ⚠ `list_cashbooks_for_expense_v2()` KHÔNG nhận tham số tổ chức — nó trả mọi
-   * sổ CUSTODIAN qua mọi membership đang hoạt động, và chỉ có id + name. Người
-   * nhiều tổ chức sẽ thấy sổ của org khác, bấm vào thì writer từ chối. Giao với
-   * `useAccounts` (có organization_id + is_virtual) để lọc theo org CỦA PHIẾU.
-   */
-  const soDungOrg = useMemo(() => {
-    const hopLe = new Set(
-      ((moiSo ?? []) as { id: string; organization_id?: string; is_virtual?: boolean }[])
-        .filter((a) => a.organization_id === row.organizationId && !a.is_virtual)
-        .map((a) => a.id),
-    );
-    return (soCustodian ?? []).filter((b) => hopLe.has(b.id));
-  }, [moiSo, soCustodian, row.organizationId]);
 
   /**
    * THÔNG TIN NHẬN TIỀN ĐÃ LƯU — nguồn DUY NHẤT dựng QR và là mốc so "đã sửa".
    *
    * ĐỌC THẲNG TỪ `row`, tức từ bản vừa đọc lại của server. KHÔNG có ảnh chụp
    * client nào xen vào: `editRecipient` đã `await lamMoi()` trước khi resolve
-   * (`useSettlementActions.ts`), nên tới nhịp lưu-xong thì `row` đã là bản mới.
-   *
-   * ⚠ Bản trước giữ một ảnh chụp giá trị VỪA GÕ và ưu tiên nó cho tới khi đổi
-   * phiếu. Vì refetch đã xong từ trước, nó không còn tác dụng "hiện ngay" nào —
-   * chỉ còn tác dụng CHE: RPC/trigger chuẩn hoá hay cắt bớt thứ gửi lên thì QR
-   * và khối chỉ-đọc vẫn in con số của client, và màn hình không bao giờ tự sửa
-   * lại chừng nào hộp thoại còn mở. Bỏ ảnh chụp ⇒ lệch nào cũng lộ ra ngay dưới
-   * dạng "đang sửa, chưa lưu".
-   *
-   * ⚠ KHÔNG hứa chống ghi đè liên phiên (plan §7): `editRecipient` gọi RPC
-   * không có khoá phiên bản. Máy khác sửa cùng lúc thì bản đọc lại có thể khác.
+   * (`useSettlementActions.ts`), nên tới nhịp lưu-xong thì `row` đã là bản mới,
+   * và máy chủ chuẩn hoá khác thứ vừa gõ thì lệch lộ ra ngay là "đang sửa, chưa lưu".
    */
   const nhanTien = useMemo(() => ({
     ten: (row.recipientName ?? '').trim(),
@@ -267,12 +159,13 @@ function SettlementLifecycleModalContent({ row, view, actions, onClose, onRetryS
   /**
    * "Đã sửa" = LỆCH SO VỚI BẢN ĐÃ LƯU ĐÃ CHUẨN HOÁ, không phải "ô ngân hàng
    * khác rỗng". Nhờ vậy phiếu vốn có sẵn ngân hàng — kể cả viết là
-   * "VIETTINBANK" — mở lên không tự nhận là vừa bị sửa.
+   * "VIETTINBANK" — mở lên không tự nhận là vừa bị sửa. Phiếu không sửa được ở
+   * đây thì không có gì đang dở.
    */
-  const doiNguoiNhan =
+  const doiNguoiNhan = kha.editRecipient && (
     nguoiNhan.trim() !== nhanTien.ten
     || nganHang.trim() !== nhanTien.nganHang
-    || soTk.trim() !== nhanTien.soTk;
+    || soTk.trim() !== nhanTien.soTk);
 
   /** Chuỗi ngân hàng đang giữ nhưng danh mục chung không nhận ra. */
   const nganHangLa = nganHang.trim();
@@ -304,38 +197,10 @@ function SettlementLifecycleModalContent({ row, view, actions, onClose, onRetryS
   }, [nhanTien]);
 
   /**
-   * Chỉ phiếu CÒN PHẢI CHI mới hiện QR. Phiếu đã chi / hoàn tác / huỷ / ghi sổ
-   * ảo mà vẫn treo QR là mời chuyển khoản lần hai cho một khoản đã xong.
+   * Chỉ phiếu Chưa chi mới hiện QR. Phiếu đã chi, đã huỷ hay ghi nhận nội bộ mà
+   * vẫn treo QR là mời chuyển khoản lần hai cho một khoản đã xong.
    */
-  const conPhaiChi = view === 'review' || view === 'pending' || view === 'approved';
-
-  /**
-   * Dọn sạch mọi thứ thuộc về MỘT lần ghi chi — kể cả cờ "đang tải".
-   *
-   * ⚠ Cờ `dangTaiAnh` PHẢI nằm ở đây: lần tải của phiếu cũ về muộn sẽ bị chặn
-   * ở `conDungPhieu` nên không tự tắt cờ được, và nếu không dọn thì form của
-   * phiếu mới mở lên đã kẹt sẵn ở "Đang tải…" với nút xác nhận khoá cứng.
-   */
-  const xoaChungTu = useCallback(() => {
-    setIdTuAnhPhieu([]);
-    setIdDuongLui([]);
-    setBoQua([]);
-    setAnhTrongPhien([]);
-    setNhanAnhHong(false);
-    setDangTaiAnh(false);
-  }, []);
-
-  /** Form chi đang mở cho ĐÚNG phiếu nào — chốt tại lúc bấm, không suy lại. */
-  const phieuCuaForm = useRef<string | null>(null);
-
-  const moFormChi = (mode: 'APPROVE_AND_POST' | 'POST_APPROVED') => {
-    if (!daXacMinh || dangPhatLenhRef.current || actions.isBusy) return;
-    phieuCuaForm.current = row.voucherId;
-    setDangChi(mode);
-    setKhoaGhiSo(khoaMoi());
-    xoaChungTu();
-    setSoQuy('');
-  };
+  const chuaChi = view === 'review' || view === 'unpaid';
 
   /**
    * Dropdown ngân hàng đi portal RIÊNG của Radix, là ANH EM của `.cs-scrim`
@@ -349,235 +214,21 @@ function SettlementLifecycleModalContent({ row, view, actions, onClose, onRetryS
     return () => { document.body.classList.remove('cs-modal-mo'); };
   }, []);
 
-  /**
-   * MỞ BƯỚC GHI CHI LÀ TỰ NHẬN ẢNH CÓ SẴN LÀM CHỨNG TỪ (plan §3.1).
-   *
-   * Giống hệt `IncomeExpensePostingDialog` từ 27/08/2026: phiếu đã có ảnh
-   * chuyển khoản thì mở lên là bấm chi được ngay, không bắt bấm thêm một nút
-   * "Dùng ảnh có sẵn" nữa.
-   *
-   * ⚠ RANH GIỚI: việc này CHỈ chuẩn bị chứng từ. Nó không duyệt, không ghi
-   * tiền, và KHÔNG thay điều kiện chọn sổ quỹ — tiền chỉ đi khi người dùng bấm
-   * "Xác nhận đã chi đủ".
-   */
-  const luotNhanAnh = useRef(0);
-  useEffect(() => {
-    // `phieuCuaForm` chốt tại lúc BẤM mở form. Nhờ nó, lần render ngay sau khi
-    // cha đổi `row` — form của phiếu cũ còn đang mở — không kéo theo một lượt
-    // adopt cho phiếu mới mà người dùng chưa hề mở.
-    if (!dangChi || phieuCuaForm.current !== row.voucherId) return;
-    if (row.attachments.length === 0) return;
-    const idPhieu = row.voucherId;
-    const luot = luotNhanAnh.current + 1;
-    luotNhanAnh.current = luot;
-    const conHieuLuc = () => luotNhanAnh.current === luot && conDungPhieu(idPhieu);
-
-    setDangNhanAnh(true);
-    setNhanAnhHong(false);
-    void adoptVoucherAttachmentsAsEvidence(idPhieu)
-      .then((kq) => {
-        if (!conHieuLuc()) return;
-        setIdTuAnhPhieu(kq.evidenceIds);
-        setBoQua(kq.skipped ?? []);
-        // Không id nào VÀ không lý do nào = RPC đọc hỏng, không phải "ảnh bị loại".
-        setNhanAnhHong(kq.evidenceIds.length === 0 && (kq.skipped ?? []).length === 0);
-      })
-      .catch((error) => {
-        if (!conHieuLuc()) return;
-        setNhanAnhHong(true);
-        setCanDoiChieuChungTu(true);
-        toast.error(voucherFailureMessage(error, 'kiểm tra chứng từ trên phiếu'));
-      })
-      .finally(() => { if (conHieuLuc()) setDangNhanAnh(false); });
-
-    return () => { luotNhanAnh.current += 1; setDangNhanAnh(false); };
-    // `row.attachments` cố ý KHÔNG nằm trong deps: adopt một lần mỗi lần mở
-    // form; ảnh thêm sau đi đường `themAnh` và đã trả về danh sách mới.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [dangChi, row.voucherId]);
-
-  /**
-   * Khu này có query riêng (`contract-settlement`); `useAttachPostingEvidence`
-   * chỉ làm mới các key của Thu chi. Làm mới tại ĐÂY — adapter của khu — thay
-   * vì sửa hook dùng chung.
-   */
-  const lamMoiHoSo = useCallback(() => {
-    void qc.invalidateQueries({ queryKey: ['contract-settlement'] });
-  }, [qc]);
-
-  /**
-   * Tải ảnh lên rồi biến chính nó thành chứng từ — ĐÚNG đường của Thu chi.
-   * Dán ảnh (Ctrl/Cmd+V) và chọn tệp đi CHUNG hàm này, không có đường thứ hai.
-   */
-  const themAnh = useCallback(async (files: File[]) => {
-    if (files.length === 0) return;
-    const idPhieu = phieuHienTai.current;
-    setDangTaiAnh(true);
-    let coThem = false;
-    try {
-      for (const file of files) {
-        const kq = await dinhChungTu(file, {
-          voucherId: idPhieu,
-          userId: authUser?.id ?? '',
-          organizationId: row.organizationId,
-          // Chỉ thêm ảnh, không gỡ ⇒ không hỏi lý do; máy chủ vẫn nhận câu cố định cho lịch sử hoa hồng.
-          ...(isCommission ? {commissionReason:COMMISSION_EVIDENCE_ADD_REASON} : {}),
-        });
-        if (!conDungPhieu(idPhieu)) return;
-        // Hook đã toast lý do khi trả null — đừng toast đè lên nó.
-        if (!kq) continue;
-        coThem = true;
-        const urlMoi = kq.url;
-        if (kq.attachedToVoucher) {
-          if (urlMoi) {
-            setAnhTrongPhien((p) => (p.includes(urlMoi) ? p : [...p, urlMoi]));
-          }
-          setIdTuAnhPhieu(kq.evidenceIds);
-          setBoQua(kq.skipped ?? []);
-        } else {
-          setIdDuongLui((p) => [...p, ...kq.evidenceIds]);
-        }
-        setNhanAnhHong(false);
-      }
-    } catch (error) {
-      if (conDungPhieu(idPhieu)) {
-        if (error instanceof VoucherPartialError || voucherOutcomeUnknown(error)) {
-          setCanDoiChieuChungTu(true);
-          lamMoiHoSo();
-        }
-        toast.error(voucherFailureMessage(error, 'đính ảnh chứng từ'));
-      }
-    } finally {
-      if (conDungPhieu(idPhieu)) setDangTaiAnh(false);
-    }
-    if (coThem) lamMoiHoSo();
-  }, [dinhChungTu, authUser?.id, row.organizationId, conDungPhieu, lamMoiHoSo, isCommission]);
-
-  const nhanTepDan = useCallback((files: File[]) => { void themAnh(files); }, [themAnh]);
-  const tayDan = useClipboardImagePaste({
-    onFiles: nhanTepDan,
-    enabled: !!dangChi && !dangTaiAnh,
-    multiple: true,
-  });
-
-  /** Chỉ id THẬT mới được gửi đi; trùng thì tính một lần. */
-  const chungTuHopLe = useMemo(() => {
-    const s = new Set<string>();
-    for (const id of [...idTuAnhPhieu, ...idDuongLui]) {
-      if (typeof id === 'string' && id.trim() !== '') s.add(id);
-    }
-    return [...s];
-  }, [idTuAnhPhieu, idDuongLui]);
-
-  /**
-   * Dựng input y hệt hộp thoại Thu chi. Một chỗ duy nhất tạo ra nó, để form và
-   * nút "Xác nhận" không thể lệch nhau về luật.
-   */
-  const duLieuGhiChi = (): PostFinanceExecutionInput => ({
-    subjectKind: 'VOUCHER',
-    subjectId: row.voucherId,
-    cashbookId: soQuy,
-    postedOn: ngayChi,
-    evidenceIds: chungTuHopLe,
-    /* Thu chi truyền 0 và KHÔNG có cột DB nào tương ứng — giữ y hệt, không
-       bịa ra trường để đọc. */
-    expectedExecutionRevision: 0,
-    expectedApprovalVersion: row.approvalVersion,
-    expectedPostingVersion: row.postingVersion,
-    idempotencyKey: khoaGhiSo,
-  });
-
-  /**
-   * Luật hợp lệ lấy NGUYÊN của Thu chi (`validatePostFinanceExecutionInput`),
-   * không tự viết lại — viết lại là mời hai bề mặt lệch luật nhau.
-   */
-  const kiemTra = validatePostFinanceExecutionInput(duLieuGhiChi());
-  const loiDauTien = Object.values(kiemTra.errors)[0] ?? null;
-
-  /**
-   * Đang xử lý ảnh hoặc đang ghi sổ thì khoá xác nhận — VÀ khoá luôn khi thông
-   * tin người nhận còn sửa dở. Form chi nằm ngay dưới khối Người nhận tiền nên
-   * hoàn toàn có thể sửa ngân hàng khi form đã mở; chi theo một QR dựng từ số
-   * tài khoản CŨ trong lúc người dùng tin là đã đổi xong là cách mất tiền.
-   */
-  const khoaXacNhan =
-    actions.isBusy || dangTaiAnh || dangNhanAnh || dangGhiSo || !kiemTra.ok
-    || doiNguoiNhan || dangLuuNhan || !daXacMinh || dangPhatLenh
-    || !soSanSang || !soDungOrg.some((s) => s.id === soQuy) || canDoiChieuChungTu
-    || (dangChi === 'APPROVE_AND_POST' && chuaDuocChiSo);
-
-  /**
-   * Chống bấm hai lần: `actions.isBusy` chỉ đổi sau một vòng render, còn hai cú
-   * bấm liên tiếp nằm trong CÙNG một vòng. Ref chặn ngay lập tức.
-   *
-   * Thử lại sau lỗi vẫn dùng NGUYÊN `khoaGhiSo` của lần mở form này — writer
-   * nhận cùng idempotency key nên không ghi sổ lần hai.
-   */
-  const dangGhiRef = useRef(false);
-  const luotGhi = useRef(0);
-  const ghiChi = () => {
-    if (!dangChi || khoaXacNhan || dangGhiRef.current) return;
-    dangGhiRef.current = true;
-    setDangGhiSo(true);
-    const input = duLieuGhiChi();
-    const luot = ++luotGhi.current;
-    const conDungLuot = () => conDungPhieu(input.subjectId) && luotGhi.current === luot;
-    void chay(async () => {
-      if (dangChi === 'APPROVE_AND_POST') await actions.approveAndPost(input);
-      else await actions.post(input);
-      if (!conDungLuot()) return;
-      setDangChi(null);
-      onClose();
-    }).finally(() => {
-      if (conDungLuot()) {
-        dangGhiRef.current = false;
-        setDangGhiSo(false);
-      }
-    });
-  };
-
   const st = STATUS_STYLE[view];
-  const chay = async (fn: () => Promise<void>) => {
-    try { await fn(); } catch (error) { setLoiLuu(voucherFailureMessage(error, 'cập nhật phiếu')); /* mutation owns its toast */ }
-  };
-  const chayLenh = (fn: (conDungLuot: () => boolean) => Promise<void>) => {
-    if (!daXacMinh || actions.isBusy || dangPhatLenhRef.current || dangGhiRef.current) return;
-    const id = row.voucherId;
-    const luot = ++luotPhatLenh.current;
-    const conDungLuot = () => conDungPhieu(id) && luotPhatLenh.current === luot;
-    dangPhatLenhRef.current = true;
-    setDangPhatLenh(true);
-    void chay(() => fn(conDungLuot)).finally(() => {
-      if (!conDungLuot()) return;
-      dangPhatLenhRef.current = false;
-      setDangPhatLenh(false);
-    });
-  };
-
-  // ── Vướng mắc còn chặn, sau khi trừ những thứ nút bên dưới gỡ được ────────
-  const blocker = row.issues.filter(isBlocker);
-  /** Blocker mà màn này KHÔNG gỡ được — phải sửa phiếu bên Thu chi. */
-  const blockerNgoaiTam = blocker.filter(
-    (i) => i !== 'MISSING_PAYMENT_INFO' && i !== 'SUPPLEMENT_PENDING',
-  );
+  /** Vướng mắc đáng xem lại trước khi chi. Chỉ nhắc, không khoá nút. */
+  const vuongMac = row.issues.filter(isBlocker);
 
   /**
-   * ĐƯỜNG LƯU DUY NHẤT của thông tin người nhận. Nút "Lưu thông tin nhận tiền"
-   * và nút "Xác nhận & Chuyển Chờ Duyệt" cùng gọi đây, để hai bề mặt không thể
-   * lệch nhau về patch hay về thứ được coi là "đã lưu".
-   *
    * PATCH THƯA: chỉ gửi khoá ĐÃ ĐỔI, và không gửi `p_items` — server giữ nguyên
    * các dòng hạng mục. Ngân hàng chỉ viết khi người dùng chọn cái khác: chữ cũ
    * viết lệch chuẩn ("VIETTINBANK") vẫn ra đúng BIN nên không có lý do gì để
    * lặng lẽ viết đè lên dữ liệu thật của phiếu.
-   *
-   * Trả về `true` khi đã lưu xong (hoặc không có gì để lưu).
    */
   const dangLuuRef = useRef(false);
-  const luuNhanTien = async (): Promise<boolean> => {
+  const luuNhanTien = async () => {
     // `dangLuuNhan` chỉ đổi sau một vòng render nên hai cú bấm trong CÙNG vòng
-    // vẫn lọt — ref chặn ngay, y như `dangGhiRef` của nút ghi chi.
-    if (!daXacMinh || dangLuuRef.current) return false;
+    // vẫn lọt — ref chặn ngay.
+    if (dangLuuRef.current) return;
     const id = row.voucherId;
     const ten = nguoiNhan.trim();
     const nh = nganHang.trim();
@@ -587,8 +238,8 @@ function SettlementLifecycleModalContent({ row, view, actions, onClose, onRetryS
     if (ten !== nhanTien.ten) patch.payerName = ten || null;
     if (nh !== nhanTien.nganHang) patch.bankName = nh || null;
     if (tk !== nhanTien.soTk) patch.bankAccount = tk || null;
-    if (Object.keys(patch).length === 1) return true;
-    if (isCommission && !isCommissionReasonValid(recipientReason)) { setLoiLuu(COMMISSION_REASON_MESSAGE); return false; }
+    if (Object.keys(patch).length === 1) return;
+    if (isCommission && !isCommissionReasonValid(recipientReason)) { setLoiLuu(COMMISSION_REASON_MESSAGE); return; }
     if (isCommission) patch.reason = recipientReason.trim();
 
     dangLuuRef.current = true;
@@ -598,56 +249,46 @@ function SettlementLifecycleModalContent({ row, view, actions, onClose, onRetryS
       // `editRecipient` chỉ resolve SAU `lamMoi()`, nên khi tới đây `row` đã
       // được đọc lại. Không chụp lại giá trị client ở đây — xem `nhanTien`.
       await actions.editRecipient(patch);
-      // Phiếu đổi giữa chừng thì kết quả này KHÔNG được gắn sang phiếu mới.
-      return conDungPhieu(id);
     } catch (e) {
+      // Phiếu đổi giữa chừng thì kết quả này KHÔNG được gắn sang phiếu mới.
       if (conDungPhieu(id)) setLoiLuu(voucherFailureMessage(e, 'lưu thông tin người nhận'));
-      return false;
     } finally {
       dangLuuRef.current = false;
       if (conDungPhieu(id)) setDangLuuNhan(false);
     }
   };
 
-  const boSung = async (xong: boolean, noiDung: string, conDungLuot: () => boolean) => {
-    const max = 5000 - (xong ? DAU_DA_BO_SUNG : DAU_CAN_BO_SUNG).length - 1;
-    const error = !noiDung.trim() ? 'Nhập lý do bổ sung thông tin cho phiếu.' : noiDung.length > max ? `Lý do được nhập tối đa ${max} ký tự. Hãy rút ngắn nội dung.` : null;
-    if (error) { setLoiLyDo(error); lyDoRef.current?.scrollIntoView?.({block:'center'}); lyDoRef.current?.focus(); throw new Error(error); }
+  /** Gửi yêu cầu bổ sung, hoặc báo đã bổ sung xong nếu phiếu đang có yêu cầu. */
+  const guiGhiChu = async () => {
+    if (dangGhiChuRef.current || actions.isBusy) return;
+    const xong = row.supplementPending;
+    const noiDung = lyDo.trim();
+    if (!noiDung || noiDung.length > maxLyDo) {
+      setLoiLyDo(noiDung ? `Lý do được nhập tối đa ${maxLyDo} ký tự. Hãy rút ngắn nội dung.` : 'Nhập lý do bổ sung thông tin cho phiếu.');
+      lyDoRef.current?.focus();
+      return;
+    }
     setLoiLyDo(null);
-    const command = JSON.stringify([row.voucherId, xong ? 'done' : 'request', noiDung]);
-    if (lenhBoSung.current?.command !== command) {
-      lenhBoSung.current = { command, idempotencyKey: khoaMoi() };
-    }
+    const id = row.voucherId;
+    const command = JSON.stringify([id, xong ? 'done' : 'request', noiDung]);
+    // Thử lại đúng nội dung cũ thì giữ khoá để máy chủ không ghi hai dòng; lệnh khác lấy khoá mới.
+    if (lenhBoSung.current?.command !== command) lenhBoSung.current = { command, idempotencyKey: khoaMoi() };
     const lenh = lenhBoSung.current;
-    const f = xong ? actions.markSupplementDone : actions.requestSupplement;
-    await f({ voucherId: row.voucherId, noiDung, idempotencyKey: lenh.idempotencyKey });
-    if (!conDungLuot()) return;
-    // Thành công kết thúc logical command. Retry sau lỗi giữ nguyên khoá;
-    // loại lệnh hoặc nội dung khác luôn lấy khoá mới.
-    if (lenhBoSung.current === lenh) lenhBoSung.current = null;
-    await supplements.refetch();
-  };
-
-  const xacNhanChuyenLan = () => chayLenh(async (conDungLuot) => {
-    // Lưu hỏng thì DỪNG: không đóng yêu cầu bổ sung, không báo thành công.
-    if (doiNguoiNhan && !(await luuNhanTien())) return;
-    if (!conDungLuot()) return;
-    if (row.supplementPending && kha.markSupplementDone) {
-      await boSung(true, lyDo.trim() || 'Đã đối chiếu, đủ dữ kiện', conDungLuot);
+    dangGhiChuRef.current = true;
+    setDangGhiChu(true);
+    try {
+      await (xong ? actions.markSupplementDone : actions.requestSupplement)({ voucherId: id, noiDung, idempotencyKey: lenh.idempotencyKey });
+      if (!conDungPhieu(id)) return;
+      lenhBoSung.current = null;
+      setLyDo((hienTai) => hienTai.trim() === noiDung ? '' : hienTai);
+      await supplements.refetch();
+    } catch (error) {
+      if (conDungPhieu(id)) setLoiLyDo(voucherFailureMessage(error, 'gửi ghi chú bổ sung'));
+    } finally {
+      dangGhiChuRef.current = false;
+      if (conDungPhieu(id)) setDangGhiChu(false);
     }
-    if (!conDungLuot()) return;
-    toast.success(
-      blockerNgoaiTam.length
-        ? 'Đã lưu. Phiếu vẫn ở Cần rà soát vì còn vướng ngoài tầm màn này.'
-        : 'Đã xác nhận. Phiếu chuyển sang Chờ duyệt.',
-    );
-    setLyDo((hienTai) => hienTai === lyDo ? '' : hienTai);
-  });
-
-  const ghiChuBoSung = (xong: boolean) => chayLenh(async (conDungLuot) => {
-    await boSung(xong, lyDo.trim(), conDungLuot);
-    if (conDungLuot()) setLyDo((hienTai) => hienTai === lyDo ? '' : hienTai);
-  });
+  };
 
   // ⚠ PHẢI dựng qua portal ra document.body.
   //
@@ -656,7 +297,10 @@ function SettlementLifecycleModalContent({ row, view, actions, onClose, onRetryS
   // dụng BÊN TRONG context ấy. Đã dính thật khi thử tay: nút trong modal bị
   // `.ptt-m-ovrow` của khung điện thoại chắn pointer event. Đừng chữa bằng cách
   // nâng z-index — nâng bao nhiêu cũng vô ích.
-  return createPortal(
+  //
+  // Hộp Chi / Hoàn tác / Huỷ đứng NGOÀI `.cs-scrim`: sự kiện bấm của React nổi theo
+  // cây component, đặt bên trong thì bấm trong hộp là đóng luôn hồ sơ này.
+  return <>{createPortal(
     <div className="cs-scrim" onClick={onClose}>
       <div className="cs-modal" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
 
@@ -664,7 +308,8 @@ function SettlementLifecycleModalContent({ row, view, actions, onClose, onRetryS
         <div className="cs-m-head">
           <div style={{ minWidth: 0 }}>
             <div className="cs-m-code">
-              {row.voucherCode ?? 'Chưa có mã'} · {row.contractNumber ?? 'Chưa gắn hợp đồng'}
+              <MoPhieu voucherId={row.voucherId} className="cs-linkbtn">{row.voucherCode ?? 'Mở phiếu'}</MoPhieu>
+              {' · '}{row.contractNumber ?? 'Chưa gắn hợp đồng'}
             </div>
             <h2 className="cs-m-title">
               {KIND_LABEL[row.kind]} <span className="sl">/</span>{' '}
@@ -758,24 +403,19 @@ function SettlementLifecycleModalContent({ row, view, actions, onClose, onRetryS
                   {doiNguoiNhan && isCommission && <CommissionReasonField id="settlement-recipient-reason" value={recipientReason} onChange={setRecipientReason} label="Lý do đổi thông tin nhận hoa hồng" />}
                   {doiNguoiNhan && (
                     <button type="button" className="cs-btn primary sm"
-                      disabled={!daXacMinh || actions.isBusy || dangPhatLenh || dangLuuNhan}
+                      disabled={actions.isBusy || dangLuuNhan}
                       onClick={() => { void luuNhanTien(); }}>
                       {dangLuuNhan ? 'Đang lưu…' : 'Lưu thông tin nhận tiền'}
                     </button>
                   )}
-                  {/* ⚠ Phải kèm `doiNguoiNhan`. `loiLuu` chỉ bị dọn khi lưu
-                      lần nữa hoặc đổi phiếu, nên sau một lần lưu hỏng mà người
-                      dùng gõ lại đúng giá trị cũ thì draft = bản đã lưu: QR về,
-                      nút duyệt/chi mở khoá, mà dòng đỏ vẫn đứng đó bảo "chưa
-                      lưu thì không duyệt/chi được". Câu đó khi ấy là sai. */}
+                  {/* ⚠ Phải kèm `doiNguoiNhan`. `loiLuu` chỉ bị dọn khi lưu lần nữa
+                      hoặc đổi phiếu; người dùng gõ lại đúng giá trị cũ thì không
+                      còn gì chưa lưu, để dòng đỏ đứng đó là nói sai. */}
                   {loiLuu && doiNguoiNhan && (
                     <div className="cs-note-s" style={{ color: 'var(--c-unpaid)' }}>
-                      {loiLuu} Thông tin vừa gõ vẫn còn đây. Tải lại phiếu để đối chiếu trước khi duyệt/chi.
+                      {loiLuu} Thông tin vừa gõ vẫn còn đây. Tải lại phiếu để đối chiếu trước khi chi.
                     </div>
                   )}
-                  <div className="cs-note-s">
-                    Hai người cùng sửa sẽ ghi đè nhau — đường ghi này chưa có khoá phiên bản.
-                  </div>
                 </div>
               ) : (
                 <>
@@ -785,19 +425,15 @@ function SettlementLifecycleModalContent({ row, view, actions, onClose, onRetryS
                     <span className="k">Số tài khoản</span>
                     <span style={{ fontFamily: 'var(--mono)' }}>{nhanTien.soTk || '—'}</span>
                   </div>
-                  <div className="cs-note-s" style={{ marginTop: 6 }}>
-                    {row.status === 'pending'
-                      ? 'Cần quyền sửa phiếu thu chi để đổi thông tin này.'
-                      : 'Phiếu đã duyệt — không sửa được trục tiền.'}
-                  </div>
+                  {chuaChi && row.approvalStatus === 'UNAPPROVED' && (
+                    <div className="cs-note-s" style={{ marginTop: 6 }}>Cần quyền sửa phiếu thu chi để đổi thông tin này.</div>
+                  )}
                 </>
               )}
 
               {/* ── QR chuyển khoản ──────────────────────────────────────────
-                  Ở ĐÂY chứ không nằm trong form chi: làn Cần rà soát không có
-                  form chi, mà vẫn phải quét được QR sau khi lưu tài khoản.
                   Nguồn dữ kiện là `nhanTien` — bản ĐÃ LƯU, không phải draft. */}
-              {conPhaiChi && (
+              {chuaChi && (
                 <div style={{ marginTop: 10 }}>
                   {doiNguoiNhan ? (
                     <div className="cs-note-s" style={{ color: 'var(--c-partial)' }}>
@@ -837,7 +473,7 @@ function SettlementLifecycleModalContent({ row, view, actions, onClose, onRetryS
 
             <div>
               <h4>Chứng từ thanh toán</h4>
-              {!dangChi && view === 'paid' && (
+              {view === 'paid' && (
                 <div className="cs-proof" style={{ marginBottom: 8 }}>
                   <div>{row.bookName ?? 'Sổ không rõ'}</div>
                   <div className="val">{fmtMoney(row.amount)}</div>
@@ -846,16 +482,12 @@ function SettlementLifecycleModalContent({ row, view, actions, onClose, onRetryS
                   <div>
                     {row.postedOn
                       ? `Chi ngày ${fmtNgay(row.postedOn)}`
-                      : 'Ngày chi chưa xác minh — cần quyền giữ sổ quỹ để đối chiếu'}
+                      : 'Chưa rõ ngày chi: phiếu ở sổ quỹ bạn không giữ, hoặc là phiếu cũ'}
                   </div>
                 </div>
               )}
-              <ChungTuThanhToan
-                attachments={row.attachments}
-                anhTrongPhien={anhTrongPhien}
-                boQua={boQua}
-              />
-              {row.hasAttachment && view !== 'paid' && (
+              <ChungTuThanhToan attachments={row.attachments} />
+              {row.hasAttachment && chuaChi && (
                 <div className="cs-note-s" style={{ marginTop: 6, color: 'var(--brand)' }}>
                   Đã có ảnh nên phiếu không còn vướng thông tin thanh toán.
                 </div>
@@ -864,339 +496,60 @@ function SettlementLifecycleModalContent({ row, view, actions, onClose, onRetryS
 
             {/* ── Nút ──────────────────────────────────────────────────── */}
             <div className="cs-acts">
-              {/* Còn đang đọc nguồn: vạch xám thay câu "Đang xác minh…" (chủ chốt 02/10/2026) —
-                  mọi nút tiền bên dưới VẪN khoá theo daXacMinh như cũ. Nguồn lỗi mới hiện câu. */}
-              {!daXacMinh && !coNguonLoi && (
-                <InlineSkeleton label="dữ liệu phiếu để duyệt hoặc chi" width="16rem" />
-              )}
-              {!daXacMinh && coNguonLoi && (
+              {coNguonLoi && chuaChi && (
                 <div className="cs-warnbox" role="status">
-                  Chưa xác minh được dữ liệu phiếu. Hãy thử lại nguồn bị lỗi trước khi duyệt hoặc chi.
+                  Chưa đọc đủ căn cứ của phiếu. Kiểm tra lại trước khi chi.
                   {row.validationState === 'error' && onRetrySources && (
                     <button type="button" className="cs-btn sm" onClick={onRetrySources}>Thử lại dữ liệu phiếu</button>
                   )}
                 </div>
               )}
-              {/* Một câu duy nhất giải thích vì sao mọi nút tiền đang khoá —
-                  nút xám không kèm lý do là thứ người dùng bấm mãi rồi bỏ. */}
-              {doiNguoiNhan && (
+              {chuaChi && vuongMac.length > 0 && (
                 <div className="cs-warnbox">
-                  Thông tin nhận tiền đang sửa và chưa lưu. Bấm <b>Lưu thông tin nhận tiền</b> ở
-                  khối trên trước; duyệt/chi theo bản chưa lưu là chi vào tài khoản cũ.
+                  Cần rà soát trước khi chi: {vuongMac.map((i) => NHAN_VUONG_MAC.vuong[i].nhan).join(' · ')}.
                 </div>
               )}
-              {/* ── Form ghi chi, DỰNG NGAY TẠI ĐÂY theo bản thiết kế 03 ────
-                  Không mở hộp thoại của Thu chi nữa. Hàm gọi xuống và hình dạng
-                  `PostFinanceExecutionInput` giữ NGUYÊN — chỉ đổi giao diện. */}
-              {dangChi && (
+              {view === 'noncash' && (
+                <div className="cs-cancelbox">Phiếu ghi nhận nội bộ. Tiền không ra từ sổ quỹ.</div>
+              )}
+              {view === 'cancelled' && <div className="cs-cancelbox">Phiếu đã huỷ.</div>}
+
+              {/* Số tài khoản đang sửa dở thì chưa cho chi: QR và hộp Chi đều theo bản ĐÃ LƯU,
+                  chi lúc này là chi vào tài khoản cũ. */}
+              {doiNguoiNhan || dangLuuNhan ? (
+                <div className="cs-warnbox">
+                  Thông tin nhận tiền đang sửa và chưa lưu. Bấm <b>Lưu thông tin nhận tiền</b> rồi mới chi.
+                </div>
+              ) : (
+                <NutPhieu voucherId={row.voucherId} organizationId={row.organizationId}
+                  trangThai={suyTrangThai({ type: 'EXPENSE', approval_status: row.approvalStatus, posting_status: row.postingStatus, posting_mode: row.postingMode })}
+                  hoi={hoiNut} hop={hopPhieu}
+                  className="cs-nut" chiClassName="cs-btn primary" huyClassName="cs-btn sm" lyDoClassName="cs-note-s" />
+              )}
+
+              {(kha.requestSupplement || kha.markSupplementDone) && (
                 <>
-                  <div className="cs-form-t">
-                    {dangChi === 'APPROVE_AND_POST' ? 'Duyệt và ghi chi' : 'Ghi nhận chi'}
-                  </div>
-
-                  <label className="cs-lb">
-                    Sổ chi
-                    <select className="cs-in" value={soQuy} onChange={(e) => setSoQuy(e.target.value)}>
-                      <option value="">— Chọn sổ quỹ —</option>
-                      {soDungOrg.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
-                    </select>
-                  </label>
-                  {soBiLoi ? (
-                    <div className="cs-note-s" role="status">
-                      Không đọc được sổ quỹ. Chưa thể ghi chi.
-                      <button type="button" className="cs-btn sm" onClick={() => {
-                        void nguonCustodian.refetch();
-                        void nguonAccounts.refetch();
-                      }}>Thử lại sổ quỹ</button>
-                    </div>
-                  ) : soDangTai ? (
-                    // Vạch xám thay chữ (chủ chốt 02/10/2026); nút ghi chi vẫn khoá tới khi sổ về.
-                    <InlineSkeleton label="sổ quỹ" width="10rem" />
-                  ) :soDungOrg.length === 0 && (
-                    <div className="cs-note-s" style={{ color: 'var(--c-unpaid)' }}>
-                      Bạn không giữ sổ quỹ nào của tổ chức này nên không ghi chi được.
-                    </div>
-                  )}
-
-                  <label className="cs-lb">
-                    Ngày chi
-                    <input type="date" className="cs-in mono" value={ngayChi}
-                      onChange={(e) => setNgayChi(e.target.value)} />
-                  </label>
-
-                  {/* QR đã chuyển lên khối "Người nhận tiền" — một chỗ duy nhất
-                      dựng QR, và làn Cần rà soát (không có form chi) cũng thấy
-                      được nó sau khi lưu tài khoản. */}
-
-                  {/* ── Chứng từ ────────────────────────────────────────────
-                      KHÔNG còn nút "Dùng ảnh có sẵn": ảnh trên phiếu đã được
-                      nhận tự động lúc mở form. Ô này chỉ để BỔ SUNG. */}
-                  <div>
-                    <div className="cs-lb-t">Ảnh chuyển khoản</div>
-                    {canDoiChieuChungTu && (
-                      <div role="alert" className="cs-note-s" style={{ color: 'var(--c-unpaid)' }}>
-                        Chứng từ trên phiếu chưa được xác minh sau thao tác vừa rồi. Tải lại phiếu để đối chiếu trước khi chi; không tải lại cùng ảnh.
-                      </div>
-                    )}
-                    {dangNhanAnh ? (
-                      <div className="cs-note-s">Đang nhận ảnh của phiếu làm chứng từ…</div>
-                    ) : chungTuHopLe.length > 0 ? (
-                      <div className="cs-note-s" style={{ color: 'var(--brand)' }}>
-                        {chungTuHopLe.length} ảnh dùng làm chứng từ cho lần chi này.
-                      </div>
-                    ) : (
-                      <div className="cs-note-s" style={{ color: 'var(--c-unpaid)' }}>
-                        {nhanAnhHong
-                          ? 'Không nhận được ảnh trên phiếu làm chứng từ. Tải hoặc dán ảnh mới để chi.'
-                          : 'Chưa có ảnh nào dùng được làm chứng từ cho lần chi này.'}
-                      </div>
-                    )}
-                    {/* Mỗi ảnh bị loại có CÂU RIÊNG. Một ảnh hỏng không phủ nhận
-                        ảnh còn lại — nói rõ để người dùng không tưởng mất hết. */}
-                    {boQua.map((s) => (
-                      <div key={s.url} className="cs-note-s" style={{ color: 'var(--c-partial)' }}>
-                        Một ảnh không dùng được: {describeEvidenceSkipReason(s.reason)}.
-                        {chungTuHopLe.length > 0
-                          ? ' Ảnh còn lại vẫn tính là chứng từ.'
-                          : ' Tải hoặc dán ảnh khác để chi.'}
-                      </div>
-                    ))}
-                    <div className="cs-tai" {...tayDan}>
-                      <div className="cs-note-s">
-                        Tải thêm ảnh, hoặc đưa chuột vào đây rồi bấm Ctrl/Cmd+V để dán ảnh.
-                      </div>
-                      <label className={`cs-btn primary sm ${dangTaiAnh ? 'mo' : ''}`}
-                        style={{ textAlign: 'center', cursor: dangTaiAnh ? 'wait' : 'pointer' }}>
-                        {dangTaiAnh ? 'Đang tải…' : 'Tải hoặc Dán Ảnh'}
-                        <input type="file" accept="image/*" multiple style={{ display: 'none' }}
-                          disabled={dangTaiAnh || canDoiChieuChungTu}
-                          onChange={(e) => {
-                            const fs = [...(e.target.files ?? [])];
-                            // Xoá giá trị để chọn lại CÙNG một file vẫn kích hoạt onChange.
-                            e.target.value = '';
-                            if (fs.length > 0) void themAnh(fs);
-                          }} />
-                      </label>
-                    </div>
-                  </div>
-
-                  <button type="button" className="cs-btn primary"
-                    disabled={khoaXacNhan}
-                    onClick={ghiChi}>
-                    Xác nhận đã chi đủ {fmtMoney(row.amount)}
-                  </button>
-                  {loiDauTien && <div className="cs-note-s">{loiDauTien}</div>}
-                  {dangChi === 'APPROVE_AND_POST' && chuaDuocChiSo && (
-                    <div className="cs-note-s" role="alert" style={{ color: 'var(--c-unpaid)' }}>
-                      {cachTra.blockReason ?? `Người nhận ${nhanVien?.displayName} hưởng lương. Bấm "Chưa chi, quay lại" để chọn trả qua lương hay chi từ sổ quỹ.`}
-                    </div>
-                  )}
-                  {/* Bỏ dở lần chi thì dọn luôn chứng từ của lần đó: ảnh mờ và
-                      câu "không tính cho lần chi này" là trạng thái CỦA MỘT LẦN
-                      ghi sổ, để lại trên màn khi không còn lần nào đang mở là
-                      nói về một việc không tồn tại. */}
-                  <button type="button" className="cs-btn sm"
-                    disabled={dangGhiSo}
-                    onClick={() => { setDangChi(null); xoaChungTu(); }}>
-                    Chưa chi, quay lại
+                  <textarea ref={lyDoRef} aria-label={row.supplementPending ? 'Đã bổ sung gì' : 'Cần bổ sung gì'} aria-invalid={!!loiLyDo} aria-describedby="settlement-reason-message"
+                    className={`cs-ta ${loiLyDo ? 'loi' : ''}`} rows={2} value={lyDo}
+                    onChange={(e) => { setLyDo(e.target.value); setLoiLyDo(null); }}
+                    placeholder={row.supplementPending ? 'Đã bổ sung gì…' : 'Cần bổ sung gì…'} />
+                  {loiLyDo && <p id="settlement-reason-message" className="cs-note-s" style={{ color: 'var(--c-unpaid)' }}>{loiLyDo}</p>}
+                  <button type="button" className="cs-btn sm" disabled={actions.isBusy || dangGhiChu || !lyDo.trim()}
+                    onClick={() => { void guiGhiChu(); }}>
+                    {row.supplementPending ? 'Đã bổ sung' : 'Cần bổ sung'}
                   </button>
                 </>
               )}
-
-              {!dangChi && view === 'review' && (
-                <>
-                  {blockerNgoaiTam.length > 0 && (
-                    <div className="cs-warnbox">
-                      Còn vướng ngoài tầm màn này:{' '}
-                      {blockerNgoaiTam.map((i) => NHAN_VUONG_MAC.vuong[i].nhan).join(' · ')}.
-                      Phải sửa phiếu bên Thu chi thì dòng mới sang được Chờ duyệt.
-                    </div>
-                  )}
-                  {row.supplementPending && (
-                    <>
-                    <textarea ref={lyDoRef} aria-invalid={!!loiLyDo || (chuoiTuChoi && lyDo.trim().length < 8)} aria-describedby="settlement-reason-message" style={loiLyDo || (chuoiTuChoi && lyDo.trim().length < 8) ? {borderColor: "var(--c-unpaid)"} : undefined} className="cs-ta" rows={2} value={lyDo}
-                      onChange={(e) => { setLyDo(e.target.value); setLoiLyDo(null); }} placeholder="Đã bổ sung gì…" />
-                    <p id="settlement-reason-message" className={loiLyDo ? "text-sm text-destructive" : "cs-note-s"}>{loiLyDo || `Còn ${Math.max(0, maxLyDo - lyDo.length)} ký tự có thể nhập.`}</p>
-                    </>
-                  )}
-                  <label className="cs-note-s" style={{ display: 'flex', gap: 8, alignItems: 'flex-start' }}>
-                    <input type="checkbox" checked={daDoiChieu} style={{ marginTop: 3, accentColor: 'var(--brand)' }}
-                      onChange={() => setDaDoiChieu((c) => !c)} />
-                    Tôi đã đối chiếu thông tin người nhận và căn cứ của khoản chi này.
-                  </label>
-                  <button type="button" className="cs-btn primary"
-                    disabled={!daXacMinh || actions.isBusy || dangPhatLenh || !daDoiChieu || (!doiNguoiNhan && !row.supplementPending)}
-                    onClick={xacNhanChuyenLan}>
-                    Xác nhận &amp; Chuyển Chờ Duyệt
-                  </button>
-                  <div className="cs-note-s">
-                    Không lập phiếu mới — phiếu đã có sẵn bên Thu chi và vẫn là phiếu Chờ duyệt.
-                    Nút này chỉ lưu thông tin còn thiếu; hết vướng thì dòng tự sang làn Chờ duyệt.
-                  </div>
-                </>
-              )}
-
-              {!dangChi && view === 'pending' && (
-                <>
-                  {/* ⚠ HAI NÚT DƯỚI ĐÂY LÀ CHỖ SAI CŨ: làn Chờ duyệt duyệt/chi
-                      thẳng, BỎ QUA thông tin người nhận vừa gõ. Người dùng sửa
-                      số tài khoản rồi bấm Duyệt & Chi là phiếu đi tiếp trên
-                      dữ liệu CŨ. Chặn bằng `doiNguoiNhan` cho tới khi lưu. */}
-                  {nhanVien && kha.approve && (
-                    <CommissionPayRouteField name="settlement-pay-route" staffName={nhanVien.displayName}
-                      value={cachDaChon} cashbookBlocked={cachTra.cashbookBlocked}
-                      error={loiCachTra && !cachDaChon ? COMMISSION_PAY_ROUTE_REQUIRED : null}
-                      onChange={(route) => { setLoiCachTra(false); setChonCachTra({ staffId: nhanVien.staffId, route }); }} />
-                  )}
-                  {cachTra.blockReason && kha.approve && (
-                    <div role="status" className="cs-note-s">
-                      {cachTra.blockReason}{' '}
-                      {cachTra.failed && <button type="button" className="cs-btn sm" onClick={cachTra.retry}>Thử lại</button>}
-                    </div>
-                  )}
-                  {kha.approve && traQuaLuong && nhanVien && (
-                    <button type="button" className="cs-btn primary"
-                      disabled={!daXacMinh || actions.isBusy || dangPhatLenh || doiNguoiNhan || dangLuuNhan}
-                      onClick={() => chayLenh(async (conDungLuot) => {
-                        await actions.approveViaPayroll(row, nhanVien.staffId);
-                        if (conDungLuot()) onClose();
-                      })}>
-                      Duyệt, trả qua lương {fmtMoney(row.amount)}
-                    </button>
-                  )}
-                  {kha.approveAndPost && !traQuaLuong && (
-                    <button type="button" className="cs-btn primary"
-                      disabled={!daXacMinh || !!cachTra.blockReason || actions.isBusy || dangPhatLenh || doiNguoiNhan || dangLuuNhan}
-                      onClick={() => { if (!thieuCachTra()) moFormChi('APPROVE_AND_POST'); }}>
-                      Duyệt &amp; Chi {fmtMoney(row.amount)}
-                    </button>
-                  )}
-                  <div className="pair">
-                    <button type="button" className="cs-btn sm"
-                      disabled={!daXacMinh || actions.isBusy || dangPhatLenh || !kha.requestSupplement || !lyDo.trim()}
-                      onClick={() => ghiChuBoSung(false)}>
-                      Cần bổ sung
-                    </button>
-                    {kha.approve && !traQuaLuong && (
-                      <button type="button" className="cs-btn ghost sm"
-                        disabled={!daXacMinh || !!cachTra.blockReason || actions.isBusy || dangPhatLenh || doiNguoiNhan || dangLuuNhan}
-                        onClick={() => { if (thieuCachTra()) return; chayLenh(async (conDungLuot) => {
-                          await actions.approve(row);
-                          if (conDungLuot()) onClose();
-                        }); }}>
-                        Duyệt Chờ Chi
-                      </button>
-                    )}
-                  </div>
-                  {kha.requestSupplement && (
-                    <>
-                    <textarea ref={lyDoRef} aria-invalid={!!loiLyDo || (chuoiTuChoi && lyDo.trim().length < 8)} aria-describedby="settlement-reason-message" style={loiLyDo || (chuoiTuChoi && lyDo.trim().length < 8) ? {borderColor: "var(--c-unpaid)"} : undefined} className="cs-ta" rows={2} value={lyDo}
-                      onChange={(e) => { setLyDo(e.target.value); setLoiLyDo(null); }} placeholder="Cần bổ sung gì…" />
-                    <p id="settlement-reason-message" className={loiLyDo ? "text-sm text-destructive" : "cs-note-s"}>{loiLyDo || (!lyDo.trim() ? 'Nhập nội dung cần bổ sung để gửi yêu cầu.' : `Còn ${Math.max(0, maxLyDo - lyDo.length)} ký tự có thể nhập.`)}</p>
-                    </>
-                  )}
-                  <div className="cs-note-s">
-                    <b>Duyệt &amp; Chi</b>: duyệt rồi ghi sổ ngay. <b>Duyệt Chờ Chi</b>: chuyển Chờ
-                    chi, số dư chưa đổi. <b>Cần bổ sung</b>: ghi chú rồi đưa phiếu về Cần rà soát —
-                    với Thu chi phiếu vẫn nguyên trạng thái Chờ duyệt.
-                  </div>
-                </>
-              )}
-
-              {!dangChi && view === 'approved' && (
-                <>
-                  {kha.post ? (
-                    <button type="button" className="cs-btn primary"
-                      disabled={!daXacMinh || actions.isBusy || dangPhatLenh || doiNguoiNhan || dangLuuNhan}
-                      onClick={() => moFormChi('POST_APPROVED')}>
-                      Ghi nhận chi {fmtMoney(row.amount)}
-                    </button>
-                  ) : (
-                    <div className="cs-note-s">Không đủ quyền ghi sổ cho tổ chức của phiếu này.</div>
-                  )}
-                  <div className="cs-note-s">
-                    Đã duyệt. Chi một lần đủ số tiền phiếu, sau đó đính chứng từ.
-                  </div>
-                </>
-              )}
-
-              {!dangChi && view === 'paid' && (
-                <div className="cs-donebox">
-                  {row.postedOn
-                    ? `Đã chi đủ ngày ${fmtNgay(row.postedOn)}. Không có nút chi lại.`
-                    : 'Đã chi đủ. Ngày chi chưa xác minh được (cần quyền giữ sổ quỹ). '
-                      + 'Không có nút chi lại.'}
-                </div>
-              )}
-              {/* PHIẾU HOÀN TÁC — chỗ bản trước sai nặng nhất.
-                  REVERSED từng bị gộp vào 'approved', nên đúng cái nút "Ghi
-                  nhận chi" hiện ra cho một phiếu ĐÃ TỪNG CHI rồi bị đảo: lời
-                  mời chi lần hai. Ở đây không có nút nào; muốn chi lại thì làm
-                  bên Thu chi, nơi có writer và cổng quyền thật. */}
-              {!dangChi && view === 'reversed' && (
-                <div className="cs-cancelbox">
-                  <b>Bút toán đã bị hoàn tác.</b> Phiếu này từng được ghi sổ rồi bị đảo — không
-                  phải phiếu chưa chi. Cần chi lại thì xử lý bên Thu chi, khu này không mời chi
-                  lần hai.
-                </div>
-              )}
-              {!dangChi && view === 'noncash' && (
-                <div className="cs-cancelbox">
-                  <b>Đã duyệt nhưng không ghi quỹ.</b> Phiếu ghi trên sổ ảo, tiền chưa rời két —
-                  đừng đọc thành đã trả cho khách.
-                </div>
-              )}
-              {!dangChi && view === 'cancelled' && (
-                <div className="cs-cancelbox"><b>Đã từ chối.</b> Phiếu không còn trong danh sách cần xử lý.</div>
-              )}
-
-              {/* Từ chối VẪN mở cho phiếu hoàn tác: tiền đã quay về, huỷ phiếu
-                  là bước tiếp theo hợp lý. Chỉ lời mời CHI LẠI mới bị gỡ. Cổng
-                  quyền `kha.cancel` không đổi một dòng nào. */}
-              {!dangChi && view !== 'paid' && view !== 'cancelled' && (
-                !chuoiTuChoi ? (
-                  <button type="button" className="cs-btn danger sm"
-                    disabled={!daXacMinh || actions.isBusy || dangPhatLenh || !kha.cancel}
-                    title={kha.cancelReason ?? undefined}
-                    onClick={() => setChuoiTuChoi(true)}>
-                    Từ chối phiếu
-                  </button>
-                ) : (
-                  <>
-                    <textarea ref={lyDoRef} aria-invalid={!!loiLyDo || (chuoiTuChoi && lyDo.trim().length < 8)} aria-describedby="settlement-reason-message" style={loiLyDo || (chuoiTuChoi && lyDo.trim().length < 8) ? {borderColor: "var(--c-unpaid)"} : undefined} className="cs-ta" rows={2} value={lyDo}
-                      onChange={(e) => { setLyDo(e.target.value); setLoiLyDo(null); }}
-                      placeholder="Lý do từ chối (tối thiểu 8 ký tự)…" autoFocus />
-                    <p id="settlement-reason-message" className={lyDo.trim().length < 8 ? "text-sm text-destructive" : "cs-note-s"}>{lyDo.trim().length < 8 ? "Nhập lý do từ chối phiếu, tối thiểu 8 ký tự." : loiLyDo}</p>
-                    <div className="pair">
-                      <button type="button" className="cs-btn sm"
-                        onClick={() => { setChuoiTuChoi(false); setLyDo(''); }}>
-                        Quay lại
-                      </button>
-                      <button type="button" className="cs-btn danger sm"
-                        disabled={!daXacMinh || actions.isBusy || dangPhatLenh || lyDo.trim().length < 8}
-                        onClick={() => chayLenh(async (conDungLuot) => {
-                          await actions.cancel(row, lyDo.trim());
-                          if (!conDungLuot()) return;
-                          // The cancellation hook owns the confirmed result notification.
-                          onClose();
-                        })}>
-                        Xác nhận
-                      </button>
-                    </div>
-                  </>
-                )
-              )}
-              {kha.cancelReason && <div className="cs-note-s">Không huỷ được: {kha.cancelReason}</div>}
             </div>
           </div>
         </div>
 
         <div className="cs-m-foot">
-          Chỉ duyệt và chi đúng phiếu đang mở. Hợp đồng trong dòng thời gian dùng để đối chiếu.
+          Chỉ chi đúng phiếu đang mở. Hợp đồng trong dòng thời gian dùng để đối chiếu.
         </div>
       </div>
 
     </div>,
     document.body,
-  );
+  )}{hopPhieu.hop}</>;
 }

@@ -29,8 +29,6 @@
 .cs-pills { display: flex; gap: 3px; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }
 .cs-pill { border: 0; padding: 7px 15px; border-radius: 7px; font-size: 13px; font-weight: 600; background: transparent; color: var(--ink-3); cursor: pointer; }
 .cs-pill.on { background: var(--brand-50); color: var(--brand); }
-.cs-merge { display: flex; align-items: center; gap: 7px; background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px; font-size: 12px; font-weight: 600; color: var(--ink-2); cursor: pointer; }
-.cs-merge input { accent-color: var(--brand); margin: 0; }
 
 /* ── Thẻ số ───────────────────────────────────────────────────────────────── */
 .cs-stats { display: grid; gap: 12px; }
@@ -236,17 +234,15 @@
 .cs-log span { display: block; font-family: var(--mono); font-size: 10.5px; color: var(--ink-3); }
 
 .cs-acts { border-top: 1px solid var(--line); padding-top: 14px; display: grid; gap: 8px; }
-.cs-acts .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.cs-acts .cs-nut { display: grid; gap: 8px; }
+.cs-ta.loi { border-color: var(--c-unpaid); }
 .cs-btn { border-radius: 9px; padding: 11px; font-weight: 600; font-size: 13px; cursor: pointer; border: 1px solid var(--line); background: var(--surface); color: var(--ink-2); font-family: inherit; }
 .cs-btn.primary { background: var(--brand); color: #fff; border-color: var(--brand); }
-.cs-btn.ghost { border-color: var(--brand); color: var(--brand); background: var(--surface); }
-.cs-btn.danger { color: var(--c-unpaid); }
 .cs-btn.sm { padding: 9px; font-size: 12.5px; }
 .cs-btn:disabled { opacity: .5; cursor: not-allowed; }
 .cs-note-s { font-size: 11.5px; color: var(--ink-3); line-height: 1.6; }
 .cs-ok { padding: 9px 11px; background: var(--brand-50); color: var(--brand-600); border-radius: 8px; font-size: 12px; }
 .cs-warnbox { padding: 9px 11px; background: var(--st-soon-bg); color: #8a6111; border-radius: 8px; font-size: 12px; line-height: 1.6; }
-.cs-donebox { padding: 10px 12px; background: var(--c-paid-bg); border: 1px solid var(--c-paid-line); border-radius: 8px; font-size: 12px; color: var(--c-paid-d); font-weight: 600; }
 .cs-cancelbox { padding: 10px 12px; background: var(--line-2); border-radius: 8px; font-size: 12px; color: var(--ink-2); }
 .cs-ta { border: 1px solid var(--line); border-radius: 8px; padding: 9px; font-size: 12.5px; resize: vertical; font-family: inherit; color: var(--ink); background: var(--surface); }
 .cs-m-foot { padding: 10px 22px; border-top: 1px solid var(--line); font-size: 11.5px; color: var(--ink-3); }
@@ -264,10 +260,7 @@
 .cs-anh img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .cs-anh-cho { display: block; width: 100%; height: 100%; background: var(--line-2); animation: cs-pulse 1.4s ease-in-out infinite; }
 
-/* ── Form ghi chi dựng tại chỗ ───────────────────────────────────────────── */
-.cs-form-t { font-size: 13px; font-weight: 700; }
-.cs-lb { display: flex; flex-direction: column; gap: 4px; font-size: 11.5px; color: var(--ink-3); }
-.cs-lb-t { font-size: 11.5px; color: var(--ink-3); margin-bottom: 6px; }
+/* ── QR chuyển khoản ─────────────────────────────────────────────────────────────────────────────────────────────── */
 .cs-qr { padding: 10px; background: var(--surface-2); border-radius: 8px; text-align: center; }
 .cs-qr img { width: 150px; height: 150px; display: block; margin: 0 auto 6px; border-radius: 6px; background: #fff; }
 
@@ -302,9 +295,3 @@
  * luật không bao giờ khớp và không ai biết. Bộ chọn này được ghim bằng bài
  * "dropdown thật" trong test của modal. */
 body.cs-modal-mo [data-radix-popper-content-wrapper] { z-index: 60 !important; }
-.cs-tai { display: grid; gap: 6px; padding: 12px; border: 1px dashed var(--brand-100); border-radius: 9px; background: #f7fbf8; text-align: center; }
-.cs-anh-ok { display: flex; align-items: center; gap: 9px; padding: 9px 10px; border: 1px solid var(--c-paid-line); border-radius: 9px; background: var(--c-paid-bg); }
-.cs-anh-oknho { width: 34px; height: 34px; border-radius: 6px; flex-shrink: 0; background: repeating-linear-gradient(45deg, #cfe7d8 0 4px, #fff 4px 8px); }
-.cs-anh-okten { display: block; font-size: 12px; font-weight: 600; color: var(--brand-600); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cs-anh-oksub { font-size: 11px; color: var(--brand); }
-.cs-anh-okx { background: none; border: 0; color: var(--brand-600); font-size: 15px; line-height: 1; padding: 2px 4px; cursor: pointer; }

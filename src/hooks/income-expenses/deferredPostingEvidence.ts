@@ -1,13 +1,14 @@
-// Ảnh chứng từ chọn TRƯỚC khi phiếu được lập — khối "Duyệt và Chi" của hộp chốt chi lợi nhuận cổ đông và hộp chi
-// lương điều hành của chủ (chủ chốt 19/11/2026: một màn, bấm một nút là lập phiếu rồi Duyệt và Chi có ảnh).
+// Ảnh chứng từ chọn TRƯỚC khi phiếu được lập: màn trả lương, hộp chi lợi nhuận cổ đông và hộp chi lương điều hành của chủ
+// (một màn, bấm một nút là lập phiếu rồi chi, có ảnh).
 //
-// Cùng đường với hộp "Duyệt và Chi" của Thu chi / Chờ duyệt (IncomeExpensePostingDialog), không đường chứng từ mới:
+// Cùng đường với hộp Chi của trang Thu chi (IncomeExpensePostingDialog), không đường chứng từ mới:
 //   chọn / dán ảnh → usePostingAttachmentDraft().upload: chỉ tải lên kho ảnh đính kèm (thư mục của người bấm), chưa
 //     gắn phiếu nào; ô ảnh hiện ngay kèm %, tải tối đa PARALLEL_UPLOADS tấm, hỏng thì giữ tệp để "Thử lại";
 //   phiếu lập xong → commitTo: MỘT lệnh annotate_income_expense_v1 thêm ảnh lên phiếu → adopt thành chứng từ
 //     FINALIZED (commitPostingAttachmentChanges), chờ tối đa 20 giây như hộp Thu/Chi;
 //   máy chủ không cho gắn ảnh lên phiếu (phiếu sổ tổng là hạng mục hạn chế) → ĐƯỜNG LÙI uploadFinanceEvidence: đúng
 //     tệp đã nén vào kho chứng từ riêng, xoá bản trong kho ảnh (như fallbackToEvidenceStore của hộp Thu/Chi);
+//   trả lương → sendUrls: máy chủ tự đính ảnh lên phiếu lương vừa lập trong cùng giao dịch với lệnh chi, nên chỉ gửi đường dẫn;
 //   đóng hộp → huỷ lượt tải đang chạy, xoá các tệp đã tải mà chưa gắn phiếu.
 // Không có ảnh cũ của phiếu, không gỡ ảnh khỏi phiếu, không hoa hồng — phiếu vừa lập chưa có ảnh nào.
 
@@ -61,11 +62,16 @@ export interface DeferredPostingEvidence {
    */
   ensureReady: (confirmLabel: string) => Promise<string | null>;
   /**
-   * Gắn ảnh lên phiếu vừa lập rồi trả mã chứng từ cho lệnh Duyệt và Chi. Lượt trước đã gắn xong thì dùng lại đúng mã
+   * Gắn ảnh lên phiếu vừa lập rồi trả mã chứng từ cho lệnh Chi. Lượt trước đã gắn xong thì dùng lại đúng mã
    * đó (lệnh ghi sổ hỏng thì giao dịch lùi, chứng từ chưa bị dùng). Ném lỗi có câu tiếng Việt khi phải dừng; quá hạn
    * ⇒ FinancialWorkflowError 'unknown' (ảnh có thể đã lên phiếu — người gọi không làm tiếp, đối chiếu ở Thu chi).
    */
   commitTo: (voucherId: string, organizationId: string) => Promise<string[]>;
+  /**
+   * Cho lệnh tự đính ảnh ở máy chủ (trả lương): giao đường dẫn các ảnh đã tải. Xong thì ô ảnh trống lại cho lần sau. Máy chủ
+   * từ chối thì ảnh còn nguyên để bấm lại. Đang gửi hoặc chưa rõ kết quả thì đóng hộp không xoá tệp: ảnh có thể đã nằm trên phiếu.
+   */
+  sendUrls: <T>(send: (urls: string[]) => Promise<T>) => Promise<T>;
 }
 
 interface UploadSlots {
@@ -95,7 +101,7 @@ function withDeadline<T>(work: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<never>((_, reject) => {
     timer = setTimeout(() => reject(new FinancialWorkflowError(
-      `Mạng chậm — quá ${DEFERRED_COMMIT_TIMEOUT_MS / 1000} giây chưa xác nhận đã ghi ảnh lên phiếu. Chưa gửi lệnh duyệt và chi. Đóng hộp, mở phiếu ở Thu chi xem ảnh đã lên phiếu chưa rồi Duyệt và Chi ở đó.`,
+      `Mạng chậm — quá ${DEFERRED_COMMIT_TIMEOUT_MS / 1000} giây chưa xác nhận đã ghi ảnh lên phiếu. Chưa chi đồng nào. Đóng hộp, mở phiếu ở trang Thu chi xem ảnh đã lên phiếu chưa rồi bấm Chi ở đó.`,
       'unknown',
       [],
     )), DEFERRED_COMMIT_TIMEOUT_MS);
@@ -147,6 +153,8 @@ export function useDeferredPostingEvidence(active: boolean): DeferredPostingEvid
   }, []);
   /** Tệp ĐÃ NÉN của ảnh trong kho — đường lùi tải lại đúng tệp này, không tải ảnh gốc. */
   const stagedFilesRef = useRef(new Map<string, File>());
+  /** Ảnh đã giao cho lệnh tự đính ở máy chủ mà chưa biết chắc là bị từ chối: có thể đã nằm trên phiếu, không xoá tệp. */
+  const sentRef = useRef(new Set<string>());
 
   const [applied, setAppliedState] = useState<AppliedEvidence | null>(null);
   const appliedRef = useRef<AppliedEvidence | null>(null);
@@ -213,7 +221,7 @@ export function useDeferredPostingEvidence(active: boolean): DeferredPostingEvid
    * tệp có thể vừa nằm trên phiếu; bước ghi tự dọn khi nó hỏng.
    */
   const discardStaged = useCallback(() => {
-    const urls = stagedRef.current;
+    const urls = stagedRef.current.filter((u) => !sentRef.current.has(u));
     stagedRef.current = [];
     stagedFilesRef.current.clear();
     if (committingRef.current || urls.length === 0) return;
@@ -310,7 +318,7 @@ export function useDeferredPostingEvidence(active: boolean): DeferredPostingEvid
     setStaged(stagedRef.current.filter((u) => u !== url));
     stagedFilesRef.current.delete(url);
     dropPreviews([url]);
-    await discard([url]);
+    if (!sentRef.current.has(url)) await discard([url]);
   }, [discard, dropPreviews, setStaged]);
 
   const removePending = useCallback((id: string) => {
@@ -382,7 +390,7 @@ export function useDeferredPostingEvidence(active: boolean): DeferredPostingEvid
       if (sessionRef.current !== session) {
         // Hộp bị đóng giữa chừng: gắn được thì tệp đã thuộc phiếu — giữ; không gắn được thì là rác.
         if (!res.ok) void discard(add);
-        throw new DeferredEvidenceError('Hộp đã đóng trong lúc ghi ảnh lên phiếu — mở phiếu ở Thu chi để Duyệt và Chi.');
+        throw new DeferredEvidenceError('Hộp đã đóng trong lúc ghi ảnh lên phiếu — mở phiếu ở trang Thu chi rồi bấm Chi.');
       }
       if (res.ok) {
         // Từ đây ảnh đã nằm trên phiếu — KHÔNG còn là rác.
@@ -391,7 +399,7 @@ export function useDeferredPostingEvidence(active: boolean): DeferredPostingEvid
         const urls = [...(prior?.urls ?? []), ...add];
         if (res.evidenceReadFailed) {
           setApplied({ voucherId, urls, evidenceIds: null });
-          throw new DeferredEvidenceError(res.message ?? 'Ảnh đã lưu trên phiếu nhưng chưa kiểm tra được chứng từ. Bấm "Làm tiếp" để đọc lại.');
+          throw new DeferredEvidenceError(res.message ?? 'Ảnh đã lưu trên phiếu nhưng chưa kiểm tra được chứng từ. Bấm Chi lần nữa để đọc lại.');
         }
         setApplied({ voucherId, urls, evidenceIds: res.evidenceIds });
         return [...res.evidenceIds, ...priorFallback];
@@ -410,7 +418,7 @@ export function useDeferredPostingEvidence(active: boolean): DeferredPostingEvid
       }
       if (sessionRef.current !== session) {
         void discard(add);
-        throw new DeferredEvidenceError('Hộp đã đóng trong lúc lưu chứng từ — mở phiếu ở Thu chi để Duyệt và Chi.');
+        throw new DeferredEvidenceError('Hộp đã đóng trong lúc lưu chứng từ — mở phiếu ở trang Thu chi rồi bấm Chi.');
       }
       const fallbackIds = [...priorFallback, ...ids];
       if (moved.length > 0) {
@@ -421,7 +429,7 @@ export function useDeferredPostingEvidence(active: boolean): DeferredPostingEvid
         setFallback({ voucherId, ids: fallbackIds });
       }
       if (moved.length < add.length) {
-        throw new DeferredEvidenceError(`Chưa lưu được ảnh chứng từ: ${res.message ?? 'không gắn được ảnh lên phiếu'}. Kiểm tra ảnh rồi bấm "Làm tiếp".`);
+        throw new DeferredEvidenceError(`Chưa lưu được ảnh chứng từ: ${res.message ?? 'không gắn được ảnh lên phiếu'}. Kiểm tra ảnh rồi bấm Chi lần nữa.`);
       }
       toast.warning('Ảnh đã lưu làm chứng từ, nhưng chưa đính được lên phiếu (thiếu quyền sửa) — nó sẽ không hiện ở dòng thu chi.');
       return [...(prior?.evidenceIds ?? []), ...fallbackIds];
@@ -437,6 +445,29 @@ export function useDeferredPostingEvidence(active: boolean): DeferredPostingEvid
       if (sessionRef.current === session) setCommitting(false);
     }
   }, [commit, discard, dropPreviews, setApplied, setFallback, setStaged]);
+
+  const sendUrls = useCallback(async <T>(send: (urls: string[]) => Promise<T>): Promise<T> => {
+    const urls = [...stagedRef.current];
+    const fresh = urls.filter((u) => !sentRef.current.has(u));
+    const session = sessionRef.current;
+    for (const url of fresh) sentRef.current.add(url);
+    try {
+      const result = await send(urls);
+      if (sessionRef.current === session) {
+        setStaged(stagedRef.current.filter((u) => !urls.includes(u)));
+        for (const u of urls) stagedFilesRef.current.delete(u);
+        dropPreviews(urls);
+      }
+      return result;
+    } catch (error) {
+      if (!voucherOutcomeUnknown(error)) {
+        for (const url of fresh) sentRef.current.delete(url);
+        // Hộp đã đóng trong lúc gửi mà máy chủ từ chối: ảnh không thuộc phiếu nào.
+        if (sessionRef.current !== session && fresh.length > 0) void discard(fresh);
+      }
+      throw error;
+    }
+  }, [discard, dropPreviews, setStaged]);
 
   const items = useMemo(() => buildPostingEvidenceItems({
     attachments: applied?.urls ?? [],
@@ -464,5 +495,6 @@ export function useDeferredPostingEvidence(active: boolean): DeferredPostingEvid
     waitForUploads,
     ensureReady,
     commitTo,
+    sendUrls,
   };
 }

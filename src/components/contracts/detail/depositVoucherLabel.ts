@@ -1,9 +1,10 @@
+import { chuTrangThai, suyTrangThai } from '@/lib/thuChi/hopDong';
 import type { ContractDepositVoucher } from './types';
 
 export function depositVoucherLabel(voucher: ContractDepositVoucher) {
-  const status = voucher.approval_status === 'APPROVED' ? 'Đã duyệt'
-    : voucher.approval_status === 'CANCELLED' ? 'Đã huỷ'
-    : voucher.approval_status === 'UNAPPROVED' ? 'Chờ duyệt' : voucher.approval_status;
+  // Chiều tiền nằm ở dấu của phần cọc: phiếu chi cho số âm. Phiếu không vào sổ quỹ thì chữ nguồn đã nói đủ.
+  const state = suyTrangThai({ ...voucher, type: voucher.deposit_amount < 0 ? 'EXPENSE' : 'INCOME' });
+  const status = state === 'GHI_NHAN' ? null : chuTrangThai(state);
   const source = voucher.system_source === 'exit.support_out' ? 'Chuyển cọc đi'
     : voucher.system_source === 'exit.support_in' ? 'Nhận chuyển cọc'
     : voucher.system_source === 'termination.refund' ? 'Hoàn cọc'
@@ -12,7 +13,7 @@ export function depositVoucherLabel(voucher: ContractDepositVoucher) {
   return [source, status].filter(Boolean).join(' · ');
 }
 
-// deposit_remaining tăng trở lại khi phiếu cấn, hoàn hoặc chuyển cọc đã duyệt
+// deposit_remaining tăng trở lại khi phiếu cấn, hoàn hoặc chuyển cọc đã chi
 // làm giảm deposit_paid. Đó không phải phần khách cũ còn phải nộp.
 export function unpaidDeposit(contract: { status: string; deposit_remaining?: number | null }, vouchers: ContractDepositVoucher[]) {
   const released = contract.status === 'TERMINATED' ? vouchers.reduce((sum, voucher) =>

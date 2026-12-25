@@ -21,6 +21,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { loadInBackground } from "@/lib/chunkReload";
 import { canUse } from "@/lib/permissionPages";
 import { resolveSearch } from "@/lib/roomCodeSearch";
+import { chuanHoaBoLoc } from "@/lib/thuChi/boLoc";
 import {
   invoicesListQuery,
   invoiceStatisticsQuery,
@@ -135,10 +136,10 @@ function prefetchInvoices(qc: QueryClient) {
 
 function prefetchIncomeExpenses(qc: QueryClient) {
   const mb = isPhoneViewport();
-  const filters = readPersisted<IncomeExpenseFilters>(
+  const filters = chuanHoaBoLoc(readPersisted<IncomeExpenseFilters>(
     mb ? "flt:income-expense-mb:filters" : "flt:income-expense:filters",
     EMPTY_INCOME_EXPENSE_FILTERS,
-  );
+  ));
   // Desktop dùng search persisted NGAY từ render đầu; mobile debounce khởi
   // tạo '' nên key đầu luôn không search.
   const search = mb
@@ -152,8 +153,6 @@ function prefetchIncomeExpenses(qc: QueryClient) {
     ...filters,
     building_ids: buildingIds.length ? buildingIds : undefined,
     building_id: buildingIds.length === 1 ? buildingIds[0] : null,
-    // B4: khớp default lớp TIỀN THẬT của trang (persisted cũ thiếu key layer).
-    layer: filters.layer === undefined ? "CASH" : filters.layer,
     amount_target: parsed.amountTarget,
     room_ids: parsed.roomIds ?? filters.room_ids,
   };

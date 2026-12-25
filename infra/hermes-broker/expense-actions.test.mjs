@@ -283,7 +283,7 @@ test('Đợt 4: dòng thu hồi của bảng kê thành phiếu thu sau bản xe
   assert.equal(statementReceipt(result).incomeVouchers.length, 1);
   assert.match(statementReceipt({ ...result, incomeVouchers: [{ ...incomeVouchers[0], amount: 299999 }] }).tinKetQua, /tổng 299\.999 đ; thực trả 110\.001 đ\./);
   assert.equal(statementReceipt(result).tinKetQua, ['Đã lập 2 phiếu chi, tổng 410.000 đ; 1 phiếu thu cho khoản thu hồi, tổng 300.000 đ; thực trả 110.000 đ.',
-    'Vào sổ ngay: 2 phiếu; chờ duyệt: 1 phiếu.', 'Mỗi phiếu gắn 2 ảnh bảng kê.'].join('\n'));
+    'Đã chi: 1 phiếu; chưa chi, chờ duyệt: 1 phiếu.', 'Phiếu thu đã vào sổ: 1 phiếu.', 'Mỗi phiếu gắn 2 ảnh bảng kê.'].join('\n'));
   for (const bad of [{ ...result, incomeVouchers: [{ ...incomeVouchers[0], sourceRow: 2 }] }, { ...result, cashbooks: [] }, { ...result, askedRows: [3, 2] },
     { ...result, askedRows: [0] }, { ...result, totals: { ...totals, count: 0 } }]) {
     assert.throws(() => statementReceipt(bad), /invalid_expense_statement_receipt/, JSON.stringify(bad.incomeVouchers));
@@ -392,6 +392,99 @@ test('Mốc 4: expense.edit / expense.cancel chỉ dùng khuôn đã có; mỗi 
     assert.equal(validateActionParams(EXPENSE_CANCEL, params).ok, false, JSON.stringify(params).slice(0, 60));
 });
 
+// Một đường thu chi (25/12/2026): phiếu chi chỉ còn Chưa chi / Đã chi, expense.approve là CHI. Các câu trả lời giả dưới đây chép khuôn của
+// 20261224204939_hermes_theo_mot_duong.sql (công tắc BẬT); ca «không nêu gì mới» giữ đúng lời gọi của bản trước cho máy chủ cũ / công tắc TẮT.
+const PAY_KEY = 'income_expenses.approve_vouchers';
+const PAY_RESOLVED = { vouchers: [{ voucherId: id('7'), voucherCode: 'PC2612001', buildingId: id('f'), approvalVersion: 0, postingVersion: 0, plan: 'pay' },
+  { voucherId: id('8'), voucherCode: 'PC2612002', buildingId: id('f'), approvalVersion: 0, postingVersion: 0, plan: 'skip', skip: 'evidence_required' }],
+cashbookId: id('3'), cashbookName: 'Sổ thử A' };
+const PAY_PREVIEW = { kind: 'preview', preview: { summary: 'CHI 1 phiếu từ sổ Sổ thử A, tổng 220.000đ; không chi 1 phiếu.', cashbook: 'Sổ thử A', items: [
+  { stt: 1, code: 'PC2612001', plan: 'CHI 220.000đ từ sổ Sổ thử A' }, { stt: 2, code: 'PC2612002', plan: 'không chi: thiếu ảnh chứng từ — gửi kèm ảnh rồi chi lại' }] },
+basis: 'e'.repeat(32), resolved: PAY_RESOLVED, confirm: 'required', warnings: ['1 phiếu không chi được — xem cột plan của từng phiếu'] };
+
+test('một đường thu chi: expense.approve là CHI — nhận cashbook, photos; không nêu thì lời gọi y như bản trước', async t => {
+  const [approve] = expenseCatalog().listing({ action: [PAY_KEY] });
+  assert.match(approve.title, /^Chi phiếu CHI: tiền ra khỏi sổ/); assert.doesNotMatch(approve.title, /duyệt/i);
+  assert.deepEqual(Object.entries(approve.params).map(([name, spec]) => [name, spec.required === true]),
+    [['voucherCodes', true], ['cashbook', false], ['photos', false], ['post', false], ['buildingName', false]]);
+  assert.match(EXPENSE_EDIT.title, /^Sửa phiếu CHI chưa chi /); assert.match(EXPENSE_CANCEL.title, /đã chi ⇒ tiền trả lại sổ/);
+  for (const [reason, pattern] of [['evidence_required', /chưa có ảnh chứng từ nên chưa chi được; gắn ảnh vào phiếu/], ['not_pending', /^Phiếu đã chi, đã huỷ/],
+    ['system_voucher', /sửa\/huỷ\/chi ở màn gốc/]]) assert.match(ACTION_REASONS[reason].text, pattern, reason);
+  const env = setup(t, { action: [PAY_KEY], respond: () => PAY_PREVIEW });
+  for (const extra of [{}, { cashbook: '', photos: null, post: null }]) {
+    assert.equal((await env.call({ action: 'expense.approve', params: { voucherCodes: ['PC2612001'], ...extra } })).outcome, 'confirmation_required');
+    assert.deepEqual(env.requests.at(-1).params, { voucherCodes: ['PC2612001'] }, 'khoá người dùng không nêu thì không gửi xuống máy chủ');
+  }
+  // Nêu sổ ⇒ gửi đúng chữ người dùng nói; «ok» gửi lại đúng bản đã giải; kết quả từng phiếu (paid / rejected / state_changed) tới nguyên vẹn.
+  const result = { items: [{ code: 'PC2612001', outcome: 'paid', statusText: 'Đã chi từ sổ Sổ thử A; lưu ý: Khoản chi từ mức 200.000 đ trở lên.' },
+    { code: 'PC2612002', outcome: 'rejected', reason: 'evidence_required', statusText: 'Không chi: thiếu ảnh chứng từ — gửi kèm ảnh rồi chi lại' },
+    { code: 'PC2612003', outcome: 'state_changed', statusText: 'Phiếu vừa đổi sau bản xem trước — xem trước lại' }],
+  cashbook: 'Sổ thử A', totalPosted: 220_000, totalPostedText: '220.000đ' };
+  const pay = setup(t, { action: [PAY_KEY], respond: request => request.phase === 'apply' ? { kind: 'applied', result, link: '/income-expense' } : PAY_PREVIEW });
+  const params = { voucherCodes: ['PC2612001', 'PC2612002', 'PC2612003'], cashbook: 'sổ thử a' };
+  const first = await pay.call({ action: 'expense.approve', params });
+  assert.deepEqual([first.preview.cashbook, first.warnings], ['Sổ thử A', PAY_PREVIEW.warnings]);
+  const done = await pay.call({ action: 'expense.approve', confirmToken: first.confirmToken });
+  assert.deepEqual(pay.requests.at(-1), { op: 'run', action: 'expense.approve', phase: 'apply', requestId: first.requestId, params, resolved: PAY_RESOLVED, basis: 'e'.repeat(32) });
+  assert.deepEqual([done.outcome, done.result], ['applied', result]);
+});
+
+test('một đường thu chi: giữ nhiều sổ / nêu sổ không khớp ⇒ hỏi chi từ sổ nào kèm các sổ đang giữ; mơ hồ sổ của thao tác khác giữ câu cũ', async t => {
+  const ask = outcome => setup(t, { action: [PAY_KEY, 'income_expenses.edit'], respond: () => ({ kind: 'needs_input', reason: 'name_unresolved', field: 'cashbook', ...outcome }) });
+  const candidates = [{ name: 'Sổ thử A' }, { name: 'Sổ thử B' }];
+  const tail = '. Chưa chi phiếu nào. Hỏi người dùng chi từ sổ nào, không tự chọn, rồi gọi lại với cashbook là sổ đó (các tham số khác giữ nguyên).';
+  const params = { voucherCodes: ['PC2612001'] };
+  for (const [outcome, lead] of [
+    [{ wanted: '', why: 'unspecified', candidates, more: false }, 'Anh/chị đang giữ nhiều sổ quỹ: Sổ thử A, Sổ thử B'],
+    [{ wanted: '', why: 'unspecified', candidates, more: true }, 'Anh/chị đang giữ nhiều sổ quỹ: Sổ thử A, Sổ thử B, …'],
+    [{ wanted: 'Quỹ lạ', why: 'not_visible', candidates, more: false }, 'Trong các sổ quỹ anh/chị đang giữ không có “Quỹ lạ”; đang giữ: Sổ thử A, Sổ thử B'],
+    [{ wanted: 'thử', why: 'ambiguous', candidates, more: false }, '“thử” khớp nhiều sổ quỹ anh/chị đang giữ: Sổ thử A, Sổ thử B'],
+    // Tên sổ chỉ toàn dấu câu: SQL coi như chưa nêu nhưng nhắc lại nguyên chuỗi.
+    [{ wanted: '---', why: 'unspecified', candidates, more: false }, 'Anh/chị đang giữ nhiều sổ quỹ: Sổ thử A, Sổ thử B']]) {
+    const asked = await ask(outcome).call({ action: 'expense.approve', params });
+    assert.deepEqual([asked.outcome, asked.applied, asked.reason, asked.candidates, asked.detail], ['needs_input', false, 'name_unresolved', candidates, lead + tail]);
+  }
+  // Khuôn lệch vẫn bị từ chối: thiếu wanted ở dạng không khớp, hoặc "chưa nêu" kèm chữ ở trường / thao tác khác.
+  await assert.rejects(ask({ wanted: '', why: 'not_visible', candidates }).broker.callTool(TOKEN, 'crm_action_run', { action: 'expense.approve', params }), { code: 'backend_unavailable' });
+  const edit = { voucherCode: 'PC2612001', cashbook: 'thử', reason: 'đổi sang sổ khác' };
+  await assert.rejects(ask({ wanted: '---', why: 'unspecified', candidates }).broker.callTool(TOKEN, 'crm_action_run', { action: 'expense.edit', params: edit }), { code: 'backend_unavailable' });
+  const other = await ask({ wanted: 'thử', why: 'ambiguous', candidates }).call({ action: 'expense.edit', params: edit });
+  assert.match(other.detail, /^Sổ quỹ 'thử' khớp nhiều: Sổ thử A, Sổ thử B — hỏi người dùng nêu rõ\.$/);
+});
+
+test('một đường thu chi: máy chủ trả invalid_params cho expense.approve ⇒ câu nói đúng việc phải làm, không phải lỗi', async t => {
+  const refuse = () => setup(t, { action: [PAY_KEY, 'income_expenses.add_photo', 'income_expenses.edit'], respond: () => ({ kind: 'rejected', reason: 'invalid_params' }) });
+  // post=false khi không còn bước duyệt riêng: ý định đổi ⇒ hỏi người dùng, không tự bỏ post rồi chi.
+  const only = await refuse().call({ action: 'expense.approve', params: { voucherCodes: ['PC2612001'], post: false } });
+  assert.deepEqual([only.outcome, only.applied, only.reason], ['needs_input', false, 'invalid_params']);
+  assert.match(only.detail, /^Phiếu chi không còn bước duyệt riêng, chỉ có Chưa chi và Đã chi; chưa đổi phiếu nào\. Hỏi người dùng có chi luôn không: có thì gọi lại bỏ post/);
+  // Chưa nhận ảnh kèm lúc chi (công tắc TẮT / máy chủ bản cũ): chỉ đường gắn ảnh trước.
+  const image = { photoRef: 'zimg_' + 'a'.repeat(32), sha256: 'a'.repeat(64), mime: 'image/jpeg', bytes: 100 };
+  const photos = await refuse().call({ action: 'expense.approve', params: { voucherCodes: ['PC2612001'], photos: [image] } });
+  assert.match(photos.detail, /^CRM chưa nhận ảnh kèm lúc chi; chưa chi phiếu nào, chưa gắn ảnh nào\. Gắn ảnh vào phiếu bằng expense\.attach_photos rồi gọi lại expense\.approve không kèm photos$/);
+  assert.notEqual(only.huongDan, photos.huongDan, 'một câu hỏi người dùng, một câu tự sửa rồi gọi lại');
+  // Tham số khác, thao tác khác: câu tĩnh như cũ.
+  for (const args of [{ action: 'expense.approve', params: { voucherCodes: ['PC2612001'] } },
+    { action: 'expense.edit', params: { voucherCode: 'PC2612001', amount: 1000, reason: 'ghi nhầm số tiền' } }])
+    assert.equal((await refuse().call(args)).detail, ACTION_REASONS.invalid_params.text, args.action);
+});
+
+test('một đường thu chi: tin kết quả bảng kê nói Đã chi / chưa chi và nêu cảnh báo vượt mức; cảnh báo sai khuôn chỉ bị bỏ', () => {
+  const row = (n, extra) => ({ sourceRow: n, amount: 100_000 * n, voucherId: id(String(n)), code: `PC261200${n}`, photoCount: 1, approvalStatus: 'APPROVED', postingStatus: 'POSTED', ...extra });
+  const result = { vouchers: [row(1), row(2)], voucherCount: 2, photoCount: 1, totals: { count: 2 }, batchCode: 'BK-AC34MN' };
+  const lines = receipt => receipt.tinKetQua.split('\n');
+  assert.equal(lines(statementReceipt(result))[1], 'Đã chi: 2 phiếu.');
+  assert.equal(statementReceipt(result).warnings, undefined);
+  const text = 'Khoản chi từ mức 200.000 đ trở lên.';
+  const warned = statementReceipt({ ...result, warnings: [{ text, codes: ['PC2612002'] }] });
+  assert.deepEqual(warned.warnings, [{ text, codes: ['PC2612002'] }]);
+  // Dòng cuối vẫn là dòng huỷ đợt (worker đọc đúng dòng này), cảnh báo đứng ngay trước.
+  assert.deepEqual(lines(warned).slice(-2), [`Lưu ý: ${text} Phiếu: PC2612002.`, 'Muốn huỷ cả đợt này thì trả lời "huỷ đợt" vào tin này · mã BK-AC34MN']);
+  for (const bad of ['x', [{ text, codes: ['PC-LẠ'] }], [{ text, codes: [] }], [{ text: 'a\nb', codes: ['PC2612002'] }], [{ text, codes: ['PC2612002'], more: 1 }], [null]])
+    assert.deepEqual(statementReceipt({ ...result, warnings: bad }), statementReceipt(result), JSON.stringify(bad));
+  assert.equal(lines(statementReceipt({ ...result, vouchers: [row(1), row(2, { postingStatus: 'UNPOSTED' })] }))[1], 'Đã chi: 1 phiếu; chưa chi, đã duyệt: 1 phiếu.');
+});
+
 test('Mốc 5: expense.approve — khoá riêng approve_vouchers, lô 1–10 mã, post tuỳ chọn; luôn xem trước, lượt 2 gửi đúng bản đã giải', async t => {
   const catalog = expenseCatalog();
   const [approve] = catalog.listing({ action: ['income_expenses.approve_vouchers'] });
@@ -418,7 +511,7 @@ test('Mốc 5: expense.approve — khoá riêng approve_vouchers, lô 1–10 mã
   const batch = setup(t, { action: ['income_expenses.approve_vouchers'], respond: () => ({ kind: 'rejected', reason: 'not_pending', item: 2 }) });
   await assert.rejects(batch.broker.callTool(TOKEN, 'crm_action_run', { action: 'expense.approve', params: { voucherCodes: ['PC2610001', 'PC2610002'] } }),
     error => error.code === 'action_rejected' && error.reason === 'not_pending' && error.detail === `Khoản 2: ${ACTION_REASONS.not_pending.text}`);
-  // Kết nối chỉ giữ khoá lập phiếu ⇒ không chạy được duyệt.
+  // Kết nối chỉ giữ khoá lập phiếu ⇒ không chi được.
   const createOnly = setup(t, { respond: () => preview() });
   await assert.rejects(createOnly.broker.callTool(TOKEN, 'crm_action_run', { action: 'expense.approve', params }),
     error => error.code === 'action_rejected' && error.reason === 'action_disabled');
@@ -586,7 +679,7 @@ test('Đợt 3a bảng kê: chỉ {orderId} ⇒ gửi nguyên {orderId}; SQL tr�
   reply = { kind: 'applied', result, statementPlan: params };
   const applied = await env.call({ action, params: { orderId } });
   assert.deepEqual([applied.outcome, applied.result.voucherCount, applied.result.askedRows, applied.result.cashbooks], ['applied', 2, [2], ['Sổ thử']]);
-  assert.equal(applied.result.tinKetQua, ['Đã lập 2 phiếu chi, tổng 410.000 đ.', 'Vào sổ ngay: 0 phiếu; chờ duyệt: 2 phiếu.', 'Sổ quỹ: Sổ thử.',
+  assert.equal(applied.result.tinKetQua, ['Đã lập 2 phiếu chi, tổng 410.000 đ.', 'Đã chi: 0 phiếu; chưa chi, chờ duyệt: 2 phiếu.', 'Sổ quỹ: Sổ thử.',
     'Mỗi phiếu gắn 2 ảnh bảng kê.', 'Dòng vừa hỏi thêm: dòng 2.'].join('\n'));
   assert.match(applied.huongDan, /result\.tinKetQua chép NGUYÊN VĂN/);
   // Câu hỏi của lượt {orderId}: số khoản dòng thu hồi tính theo kế hoạch đã gắn.

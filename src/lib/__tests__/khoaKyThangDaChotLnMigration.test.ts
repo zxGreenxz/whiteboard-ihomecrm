@@ -6,8 +6,11 @@
 //     vào bảng như production; dữ liệu dựng khi tháng còn mở (gồm cả phiếu "sau chốt" lập trước
 //     khi có khoá kỳ), rồi chốt tháng;
 //   - migration 20261022172918 áp HAI lượt (lane kiểm idempotency);
-//   - fa_accrual_allocations, khoá ngày phiếu, bộ sinh phiếu định kỳ: định nghĩa SỐNG (CREATE
-//     cuối cùng trong thư mục migration).
+//   - rồi nạp thân ĐANG SỐNG (thanHamSong, gồm mẩu vá của 20261224204937 và 20261224204938) của trigger
+//     phiếu, trigger dòng, cửa chặn chốt, luật kỳ, RPC sau chốt, fa_accrual_allocations và bộ sinh phiếu
+//     định kỳ: mọi ca hành vi đo các thân này. Công tắc thu_chi.mot_duong.v1 TẮT.
+// Dữ liệu ở đây nằm trước mốc 12/2026 nên phải ra y như luật cũ; luật từ kỳ 12/2026 (phiếu CHI chưa chi được
+// tính vào tháng phát sinh) đo ở scripts/__tests__/loi-nhuan-thang-phat-sinh-sql.test.mjs.
 // Kiểm: chặn lập / sửa / xoá / huỷ / DUYỆT phiếu có kỳ trong tháng đã chốt với mọi người; kỳ tháng
 // mở và ngoại lệ không đổi tiền vẫn qua; phiếu chờ duyệt kẹt vẫn huỷ/xoá được; thu tiền hoá đơn
 // tháng đã chốt vẫn lập + duyệt được và hiện ở RPC; RPC đúng luật kỳ, đúng quyền, che phiếu hạn chế,
@@ -19,14 +22,23 @@ import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { profitPostLockSchema } from '@/lib/profitPostLock';
+import { thanHamSong } from '../../../scripts/lib/than-ham-song.mjs';
 
 const FILE = process.env.KHOA_KY_MIGRATION_FILE ?? 'supabase/migrations/20261022172918_khoa_ky_thang_da_chot_ln.sql';
 const KHOA_NGAY = 'supabase/migrations/20260925073251_khoa_thang_loi_nhuan_tuyet_doi.sql';
-// Định nghĩa SỐNG của trigger phiếu từ 16/11/2026 (thêm ngoại lệ ghi sổ / thêm ảnh cho phiếu đã duyệt
-// chờ ghi sổ). Áp tiếp sau hai lượt của file khoá kỳ để các ca hành vi đo thân đang chạy.
+// 16/11/2026: thêm ngoại lệ ghi sổ / thêm ảnh cho phiếu đã duyệt chờ ghi sổ (tạo ie_has_live_posting_v1).
 const CHI_QUA_KHOA = 'supabase/migrations/20261116090142_chi_phieu_da_duyet_qua_khoa_thang_ln.sql';
-// Từ 22/12/2026 thêm cửa chuyển hoa hồng sang trả qua lương; áp sau cùng.
-const THAN_SONG = 'supabase/migrations/20261222054737_hoa_hong_da_duyet_chua_chi_chuyen_sang_tra_qua_luong.sql';
+// Các cửa khoá tháng và mọi hàm chúng gọi có thân đổi sau 20261022172918, xếp theo thứ tự gọi. Nạp sau cùng.
+const HAM_SONG = [
+  'public.profit_unpaid_expense_since_v1', 'public.profit_unpaid_expense_counted_v1', 'public.fa_accrual_allocations',
+  'app_private.profit_line_locked_month_since_v1', 'app_private.ie_invoice_locked_month_v1',
+  'app_private.ie_profit_period_locked_month_v1', 'app_private.ie_touches_old_closed_profit_v1',
+  'app_private.ie_has_live_posting_v1', 'app_private.ie_expense_pay_delta_ok_v1',
+  'app_private.ie_commission_to_salary_delta_ok_v1', 'public.income_expenses_check_profit_lock',
+  'app_private.guard_ie_item_profit_period_v1', 'app_private.guard_profit_month_lock_pending_v1',
+  'public.profit_post_lock_vouchers_v1', 'app_private.thu_chi_mot_duong_v1', 'app_private.thu_chi_thang_da_chot_v1',
+  'public.generate_recurring_vouchers',
+];
 const PROD_MD5 = '877f88c3b7371acb6633ce5f091e85d4';
 const PROD_MD5_CUA_CHOT = 'a388bdb80d2ff6a213c4e2866f7e49fa';
 const MIG_DIR = join(process.cwd(), 'supabase', 'migrations');
@@ -231,6 +243,8 @@ beforeAll(async () => {
     CREATE FUNCTION app_private.ie_spend_gate_v1(p_org uuid, p_building uuid, p_direction text, p_writer text,
       p_system_source text, p_account uuid, p_voucher_date date, p_lines jsonb, p_exclude_voucher uuid DEFAULT NULL,
       p_context jsonb DEFAULT '{}'::jsonb) RETURNS jsonb LANGUAGE sql AS $$ SELECT '{"enforce": false}'::jsonb $$;
+    CREATE FUNCTION app_private.evaluate_feature_route(p_feature_key text, p_organization_id uuid) RETURNS text
+      LANGUAGE sql STABLE AS $$ SELECT 'LEGACY'::text $$;
 
     INSERT INTO public.memberships VALUES ('${CHU_A}','${ORG_A}'),('${NV_A}','${ORG_A}'),('${CHU_B}','${ORG_B}');
     INSERT INTO public.super_admins VALUES ('${SUPER}');
@@ -249,7 +263,6 @@ beforeAll(async () => {
     liveFunctionSql('app_private', 'profit_month_locked_v1'),
     liveFunctionSql('app_private', 'assert_profit_month_open_v2'),
     liveFunctionSql('public', 'income_expense_items_check_profit_lock'),
-    liveFunctionSql('public', 'generate_recurring_vouchers'),
     // Thân trigger phiếu ĐANG CHẠY production (trước migration này).
     sliceFunction(KHOA_NGAY, 'CREATE OR REPLACE FUNCTION public.income_expenses_check_profit_lock()', '$function$;'),
     // Cửa chặn chốt ĐANG CHẠY production (chỉ đếm phiếu chờ theo ngày phiếu).
@@ -326,10 +339,10 @@ beforeAll(async () => {
     throw new Error(`md5 lượt hai chưa ghim: trigger ${md5SauLuotMot}, cửa chặn chốt ${md5CuaChotSauLuotMot}`);
   }
   await chay(sql);
-  // Từ đây trigger phiếu chạy thân SỐNG (20261116090142): mọi ca hành vi bên dưới đo thân đó.
   await chay(readFileSync(CHI_QUA_KHOA, 'utf8'));
   await chay(readFileSync(CHI_QUA_KHOA, 'utf8'));
-  await chay(sliceFunction(THAN_SONG, 'CREATE OR REPLACE FUNCTION public.income_expenses_check_profit_lock()', '$function$;'));
+  // Từ đây mọi ca hành vi đo thân ĐANG SỐNG.
+  for (const ham of HAM_SONG) await chay(`${thanHamSong(ham).sql};`);
 }, 120_000);
 afterAll(() => db.close());
 

@@ -191,15 +191,6 @@ const INVOICE_SETTINGS: SettingItem[] = [
   },
 ];
 
-const PAYMENT_SETTINGS: SettingItem[] = [
-  {
-    type: 'toggle',
-    key: 'payment_auto_approve',
-    label: 'Tự động duyệt thu chi',
-    tooltip: 'Phiếu thu/chi được tự động duyệt ngay sau khi tạo, không cần xác nhận thủ công',
-  },
-];
-
 // Tab Thông báo KHÔNG còn công tắc riêng: ba công tắc cũ ('Nhắc ngày lập hóa đơn', 'Nhắc hạn
 // thanh toán', 'Nhận thông báo quá hạn HĐ') lưu vào bảng `settings` mà không nơi nào đọc —
 // cài đặt giả (NOTIF-SETTINGS-1). Nhắc hoá đơn/HĐ/cọc nay chạy ở máy chủ và bật/tắt theo họ
@@ -315,9 +306,9 @@ function SettingsTabContent({ title, description, items, settings, onSettingChan
 }
 
 // =============================================
-// Ngưỡng tự duyệt phiếu CHI (t5_23 — org-wide, chỉ Chủ sở hữu đổi được)
+// Mức cảnh báo khoản chi (org-wide, chỉ Chủ sở hữu đổi được)
 // Nguồn sự thật: app_private.ie_auto_approve_config qua RPC get/set.
-// Bỏ trống = tự duyệt mọi phiếu chi thường; đặt số = chi >= ngưỡng sinh ở NHÁP.
+// Từ 25/12/2026 mức này không chặn chi: khoản chi từ mức trở lên vẫn vào sổ đủ, kèm cảnh báo trên phiếu và báo cho chủ.
 // =============================================
 
 export function IeAutoApproveThresholdCard() {
@@ -346,13 +337,13 @@ export function IeAutoApproveThresholdCard() {
       edited.current=false;
       toast.success(
         v === null
-          ? 'Đã bỏ ngưỡng — mọi phiếu chi thường tự duyệt khi tạo'
-          : `Đã đặt ngưỡng ${v.toLocaleString('vi-VN')}đ — phiếu chi từ mức này sinh ở CHỜ DUYỆT`,
+          ? 'Đã bỏ mức cảnh báo theo số tiền.'
+          : `Khoản chi từ ${v.toLocaleString('vi-VN')}đ trở lên sẽ kèm cảnh báo.`,
       );
     } catch (e) {
-      const message=actionErrorMessage(e,"lưu ngưỡng tự duyệt phiếu chi");
+      const message=actionErrorMessage(e,"lưu mức cảnh báo khoản chi");
       setFailure(message);
-      notifyActionError(e, "Chưa xác nhận được kết quả lưu ngưỡng tự duyệt phiếu chi");
+      notifyActionError(e, "Chưa xác nhận được kết quả lưu mức cảnh báo khoản chi");
     } finally {
       setSaving(false);
     }
@@ -361,26 +352,25 @@ export function IeAutoApproveThresholdCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Ngưỡng tự duyệt phiếu chi</CardTitle>
+        <CardTitle>Mức cảnh báo khoản chi</CardTitle>
         <CardDescription>
-          Phiếu CHI thường DƯỚI ngưỡng tự duyệt ngay khi tạo; từ ngưỡng trở lên sinh ở
-          trạng thái Chờ duyệt. Hạng mục đặc biệt (hoàn cọc, thanh lý, lương, lợi
-          nhuận, hoa hồng, thưởng…) luôn phải duyệt bất kể số tiền. Phiếu thu không áp
-          ngưỡng. Chỉ Chủ sở hữu tổ chức thay đổi được.
+          Khoản chi từ mức này trở lên vẫn vào sổ quỹ đủ số tiền, kèm cảnh báo trên phiếu
+          và báo cho chủ công ty. Phiếu thu không áp mức này. Chỉ Chủ sở hữu tổ chức thay
+          đổi được.
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <QueryRegion label="ngưỡng tự duyệt phiếu chi" queries={[thresholdQuery]}>
+        <QueryRegion label="mức cảnh báo khoản chi" queries={[thresholdQuery]}>
         {failure&&<p role="alert" className="mb-3 text-sm text-destructive">{failure}</p>}
         <div className="flex items-center gap-3" ref={inputRoot}>
-          <CurrencyInput aria-label="Ngưỡng tự duyệt phiếu chi" value={value} onChange={(v: number) => {edited.current=true;setValue(v);}} />
+          <CurrencyInput aria-label="Mức cảnh báo khoản chi" value={value} onChange={(v: number) => {edited.current=true;setValue(v);}} />
           <span className="text-sm text-muted-foreground">đ</span>
           <Button
             size="sm"
             disabled={saving || isLoading || !Number.isFinite(value) || value <= 0}
             onClick={() => save(value)}
           >
-            Lưu ngưỡng
+            Lưu mức
           </Button>
           <Button
             size="sm"
@@ -388,17 +378,17 @@ export function IeAutoApproveThresholdCard() {
             disabled={saving || isLoading || threshold == null}
             onClick={() => save(null)}
           >
-            Bỏ ngưỡng (tự duyệt tất cả)
+            Bỏ mức cảnh báo
           </Button>
         </div>
         <p className="mt-2 text-xs text-muted-foreground">
           {isLoading
-            ? <InlineSkeleton label="ngưỡng tự duyệt" width="14rem" />
+            ? <InlineSkeleton label="mức cảnh báo" width="14rem" />
             : threshold == null
-              ? 'Hiện chưa đặt ngưỡng — mọi phiếu chi thường đang tự duyệt.'
-              : `Ngưỡng hiện tại: ${Number(threshold).toLocaleString('vi-VN')}đ.`}
+              ? 'Chưa đặt mức: không cảnh báo theo số tiền.'
+              : `Mức hiện tại: ${Number(threshold).toLocaleString('vi-VN')}đ.`}
         </p>
-        {value<=0&&<p className="mt-2 text-xs text-muted-foreground">Nhập ngưỡng lớn hơn 0 để lưu, hoặc chọn Bỏ ngưỡng.</p>}
+        {value<=0&&<p className="mt-2 text-xs text-muted-foreground">Nhập số lớn hơn 0 để lưu, hoặc chọn Bỏ mức cảnh báo.</p>}
         </QueryRegion>
       </CardContent>
     </Card>
@@ -525,7 +515,7 @@ const GeneralSettingsPage = () => {
   const updateGeofence = useUpdateAcceptanceGeofenceSetting();
 
   const handleSettingChange = (key: string, value: boolean | string | number) => {
-    const label = [...CONTRACT_SETTINGS, ...INVOICE_SETTINGS, ...PAYMENT_SETTINGS].find(item => item.key === key)?.label;
+    const label = [...CONTRACT_SETTINGS, ...INVOICE_SETTINGS].find(item => item.key === key)?.label;
     updateSetting.mutate({ key, value, label });
   };
 
@@ -753,13 +743,6 @@ const GeneralSettingsPage = () => {
           {/* Tab: Thu chi */}
           <TabsContent value="payment">
             <div className="space-y-4">
-              <SettingsTabContent
-                title="Cấu hình thu chi"
-                description="Các tùy chọn liên quan đến quản lý thu chi"
-                items={PAYMENT_SETTINGS}
-                settings={settings}
-                onSettingChange={handleSettingChange}
-              />
               <AccountingStandardCard />
               <IeAutoApproveThresholdCard />
             </div>

@@ -34,6 +34,21 @@ describe('company wallet typed service', () => {
    await expect(createCompanyWalletService(client, owner, org).createVoucher({ walletId, idempotencyKey: 'key', input })).rejects.toMatchObject({ outcomeUnknown: true });
   }
  });
+ it('phiếu chi còn ở Chưa chi được để trống sổ; đã vào sổ, hoặc phiếu thu, mà thiếu sổ thì không nhận', async () => {
+  const base = { id: id(8), user_id: owner, organization_id: org, wallet_id: walletId, account_id: null, code: 'PC1', approval_status: 'UNAPPROVED', posting_status: 'UNPOSTED', origin: 'personal_wallet' };
+  const lap = (patch: object, type: CreateIncomeExpenseInput['type'] = 'EXPENSE') =>
+   createCompanyWalletService({ rpc: async () => ({ data: { ...base, ...patch }, error: null }) }, owner, org).createVoucher({ walletId, idempotencyKey: 'key', input: { ...input, type } });
+  await expect(lap({})).resolves.toMatchObject({ id: id(8), account_id: null, approval_status: 'UNAPPROVED' });
+  await expect(lap({ approval_status: 'APPROVED', posting_status: 'POSTED' })).rejects.toMatchObject({ outcomeUnknown: true });
+  await expect(lap({}, 'INCOME')).rejects.toMatchObject({ outcomeUnknown: true });
+ });
+ it.each([
+  ['55000', 'Sổ «Két A» đã chốt tới ngày 30/11/2026. Chọn ngày chi sau ngày đó hoặc sổ khác.', 'Sổ «Két A» đã chốt tới ngày 30/11/2026. Chọn ngày chi sau ngày đó hoặc sổ khác.'],
+  ['P0001', '[PROFIT_LOCKED] Tháng 11/2026 của toà A đã chốt lợi nhuận.', 'Tháng 11/2026 của toà A đã chốt lợi nhuận.'],
+ ])('sổ hoặc tháng đã chốt (%s) ⇒ từ chối chắc chắn, hiện đúng câu của máy chủ', async (code, message, cau) => {
+  const rpc = vi.fn(async () => ({ data: null, error: { code, message } }));
+  await expect(createCompanyWalletService({ rpc }, owner, org).createVoucher({ walletId, idempotencyKey: 'key', input })).rejects.toMatchObject({ kind: 'conflict', outcomeUnknown: false, message: cau });
+ });
  it('rejects unsupported recurring input before transport and validates mutation receipt identity', async () => {
   const rpc = vi.fn(async () => ({ data: {}, error: null })); const service = createCompanyWalletService({ rpc }, owner, org);
   await expect(service.createVoucher({ walletId, idempotencyKey: 'key', input: { ...input, repeat_cycle: 'MONTH' } })).rejects.toMatchObject({ outcomeUnknown: false, kind: 'validation' }); expect(rpc).not.toHaveBeenCalled();

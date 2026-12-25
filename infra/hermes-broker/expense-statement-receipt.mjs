@@ -155,25 +155,44 @@ const voucherRow = (row, ids, expectedRow, photoCount) => {
 };
 
 // Đợt 3a: tin kết quả do máy chủ dựng TẤT ĐỊNH từ biên nhận đã kiểm (mô hình chép NGUYÊN VĂN): số phiếu chi + tổng, số phiếu thu + tổng thu
-// hồi, thực trả, số phiếu vào sổ ngay / chờ duyệt, sổ quỹ, số ảnh mỗi phiếu, các dòng vừa hỏi thêm. Đợt 3b: biên nhận có mã đợt (SQL 20261209144613)
-// ⇒ DÒNG CUỐI chỉ cách huỷ cả đợt (STATEMENT_CANCEL_LINE); biên nhận cũ (đợt ghi trước migration) không có dòng này. Review #612 Q1: kết nối
+// hồi, thực trả, số phiếu đã chi / chưa chi (phiếu thu: đã vào sổ / chờ duyệt), sổ quỹ, số ảnh mỗi phiếu, các dòng vừa hỏi thêm, cảnh báo vượt
+// mức. Đợt 3b: biên nhận có mã đợt (SQL 20261209144613) ⇒ DÒNG CUỐI chỉ cách huỷ cả đợt (STATEMENT_CANCEL_LINE); biên nhận cũ (đợt ghi trước migration) không có dòng này. Review #612 Q1: kết nối
 // không có khoá huỷ phiếu (income_expenses.cancel ⇒ expense.statement_cancel không dùng được) ⇒ không in dòng này (cancelable false).
+// Một đường thu chi (25/12/2026): dòng chi nào cũng có ảnh nên ra Đã chi; «chưa chi, chờ duyệt» chỉ còn khi công ty còn bước duyệt.
 export function statementResultText(receipt, { cancelable = true } = {}) {
-  const all = [...receipt.vouchers, ...(receipt.incomeVouchers ?? [])];
   const spent = sumOf(receipt.vouchers), recovered = sumOf(receipt.incomeVouchers ?? []);
-  const posted = all.filter(v => v.postingStatus === 'POSTED').length;
-  const waiting = all.filter(v => v.postingStatus !== 'POSTED' && v.approvalStatus !== 'APPROVED').length;
-  const approved = all.length - posted - waiting;
+  const states = rows => {
+    const posted = rows.filter(v => v.postingStatus === 'POSTED').length;
+    const waiting = rows.filter(v => v.postingStatus !== 'POSTED' && v.approvalStatus !== 'APPROVED').length;
+    return { posted, waiting, approved: rows.length - posted - waiting };
+  };
+  const paid = states(receipt.vouchers);
   const lines = [`Đã lập ${receipt.vouchers.length} phiếu chi, tổng ${thousands(spent)} đ` + (receipt.incomeMode === 'create'
     ? `; ${receipt.incomeVouchers.length} phiếu thu cho khoản thu hồi, tổng ${thousands(recovered)} đ; thực trả ${thousands(spent - recovered)} đ.` : '.'),
-  `Vào sổ ngay: ${posted} phiếu; chờ duyệt: ${waiting} phiếu${approved ? `; đã duyệt, chưa vào sổ: ${approved} phiếu` : ''}.`];
+  `Đã chi: ${paid.posted} phiếu${paid.waiting ? `; chưa chi, chờ duyệt: ${paid.waiting} phiếu` : ''}${
+    paid.approved ? `; chưa chi, đã duyệt: ${paid.approved} phiếu` : ''}.`];
+  if (receipt.incomeMode === 'create') {
+    const got = states(receipt.incomeVouchers);
+    lines.push(`Phiếu thu đã vào sổ: ${got.posted} phiếu${got.waiting ? `; chờ duyệt: ${got.waiting} phiếu` : ''}${
+      got.approved ? `; đã duyệt, chưa vào sổ: ${got.approved} phiếu` : ''}.`);
+  }
   if (receipt.cashbooks?.length) lines.push(`Sổ quỹ: ${receipt.cashbooks.join(', ')}.`);
   lines.push(`Mỗi phiếu gắn ${receipt.photoCount} ảnh bảng kê.`);
   if (receipt.askedRows?.length) lines.push(`Dòng vừa hỏi thêm: ${receipt.askedRows.map(row => `dòng ${row}`).join(', ')}.`);
   if (receipt.incomeMode === 'skipped') lines.push(STATEMENT_INCOME_SKIPPED_RECEIPT(receipt.incomesSkipped));
+  for (const { text, codes } of receipt.warnings ?? []) lines.push(`Lưu ý: ${text} Phiếu: ${codes.join(', ')}.`);
   if (receipt.batchCode !== undefined && cancelable === true) lines.push(STATEMENT_CANCEL_LINE(receipt.batchCode));
   return lines.join('\n');
 }
+
+// Một đường thu chi: cảnh báo vượt mức của các phiếu vừa chi, gom theo câu ({text, codes}); máy chủ bản cũ không có khoá này. Tiền đã ghi xong nên
+// mục sai khuôn chỉ bị bỏ (không biến lần ghi thành "chưa rõ"); ký tự điều khiển bị bỏ để không chen được dòng lạ vào tin kết quả.
+const statementWarnings = (warnings, vouchers) => {
+  const codes = new Set(vouchers.map(row => row.code));
+  return (Array.isArray(warnings) ? warnings : []).filter(row => keysExactly(row, ['text', 'codes']) && shortText(row.text, 200) &&
+    Array.isArray(row.codes) && row.codes.length >= 1 && row.codes.length <= 30 && row.codes.every(code => codes.has(code)))
+    .slice(0, 5).map(({ text, codes: list }) => ({ text: text.trim(), codes: [...list] }));
+};
 
 // A run and a later status read must report the same vouchers. Storage upload IDs are internal.
 // Đợt 4: phiếu thu của dòng thu hồi tách riêng (incomeVouchers, cùng khuôn từng phiếu); incomeMode 'skipped' ⇒ không phiếu thu nào, kèm số
@@ -203,6 +222,8 @@ export function statementReceipt(result, expected, { cancelable = true } = {}) {
   let out = { totals, voucherCount, photoCount, vouchers: verified, ...(batchCode === undefined ? {} : { batchCode }),
     ...(cashbooks === undefined ? {} : { cashbooks: [...cashbooks] }),
     ...(askedRows === undefined ? {} : { askedRows: [...askedRows] }) };
+  const warnings = statementWarnings(result.warnings, verified);
+  if (warnings.length) out = { ...out, warnings };
   if (income && result.incomeMode === 'create') {
     const rows = result.incomeVouchers;
     if (Object.hasOwn(result, 'incomesSkipped') || !Array.isArray(rows) || rows.length < 1 || rows.length + vouchers.length > 30 ||

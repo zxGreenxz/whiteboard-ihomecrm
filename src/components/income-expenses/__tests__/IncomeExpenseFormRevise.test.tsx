@@ -2,7 +2,7 @@
 vi.mock('@/hooks/useDepositIncomeHold',()=>({useDepositIncomeHold:()=>({data:null,isError:false,isLoading:false,refetch:vi.fn()})}));
 vi.mock('@/contexts/OrganizationContext',()=>({useOrganization:()=>({selectedOrganizationId:'o1'})}));
 //
-// Form SỬA phiếu Chờ duyệt (đợt 1 sửa phiếu, 25/09/2026): lưu đi qua
+// Form SỬA phiếu Chưa chi (đợt 1 sửa phiếu, 25/09/2026): lưu đi qua
 // revise_pending_income_expense_v1. Chốt bốn điều người dùng thấy được:
 //   1. chỉ gửi ô đã đổi (mở form rồi Lưu không sinh "lần sửa" ma);
 //   2. hạng mục chưa ghi kỳ giữ kỳ trống, không bị gán tháng hiện tại;
@@ -92,7 +92,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe('Form sửa phiếu Chờ duyệt', () => {
+describe('Form sửa phiếu Chưa chi', () => {
   it('chỉ đổi tên ⇒ gửi đúng khoá name, không gửi hạng mục, kèm phiên bản lúc mở', async () => {
     moForm(phieu());
     fireEvent.change(screen.getByDisplayValue('Chi sửa ống nước'), { target: { value: 'Chi thay vòi nước' } });
@@ -149,7 +149,7 @@ describe('Form sửa phiếu Chờ duyệt', () => {
     moForm(phieu({ system_source: 'contract.commission', account_id: null }));
     expect(screen.getByText(/Phiếu do hệ thống lập \(hoa hồng/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: /Thêm hạng mục/ })).toBeNull();
-    expect(screen.getByText('Sổ quỹ (chọn lúc duyệt)')).toBeTruthy();
+    expect(screen.getByText('Sổ quỹ (chọn lúc bấm Chi)')).toBeTruthy();
     fireEvent.change(screen.getByDisplayValue('Chi sửa ống nước'), { target: { value: 'Hoa hồng P101' } });
     fireEvent.click(nutLuu());
     await waitFor(() => expect(screen.getByTestId('revision-reason').getAttribute('aria-invalid')).toBe('true'));
@@ -165,14 +165,22 @@ describe('Form sửa phiếu Chờ duyệt', () => {
     moForm(phieu());
     fireEvent.change(screen.getByDisplayValue('Chi sửa ống nước'), { target: { value: 'Chi thay vòi nước' } });
     fireEvent.click(nutLuu());
-    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/vừa được người khác sửa hoặc duyệt/));
+    await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/vừa được người khác thay đổi/));
     expect(nutLuu().disabled).toBe(true);
   });
 
-  it('phiếu đã duyệt ⇒ chỉ xem, không có nút Lưu', () => {
+  it('tiêu đề và lời dẫn nói đúng trạng thái: Chưa chi, trả tiền thì bấm Chi', () => {
+    moForm(phieu());
+    expect(screen.getByText('SỬA PHIẾU CHƯA CHI')).toBeTruthy();
+    expect(screen.getByRole('dialog').textContent).toMatch(/Phiếu đang Chưa chi\..*khi trả tiền thì bấm Chi/);
+    expect(screen.getByRole('dialog').textContent).not.toMatch(/duyệt/i);
+  });
+
+  it('phiếu đã chi ⇒ chỉ xem, không có nút Lưu, chỉ sang nút Hoàn tác', () => {
     moForm(phieu({ approval_status: 'APPROVED', posting_status: 'POSTED' }));
     expect(screen.getByText('CHI TIẾT PHIẾU')).toBeTruthy();
     expect(screen.queryByTestId('ie-form-save')).toBeNull();
+    expect(screen.getByRole('dialog').textContent).toMatch(/bấm Hoàn tác trên dòng phiếu để đưa về Chưa chi/);
   });
 });
 
@@ -216,7 +224,7 @@ describe('Mục "Tạm Ứng" (tạm ứng cổ đông) chỉ mở cho phiếu T
     render(<IncomeExpenseForm open onOpenChange={() => {}} defaultType="EXPENSE" />);
     expect(lastSelector().shareholderAdvance).toMatchObject({ organizationId: 'o1' });
   });
-  it('sửa phiếu chờ duyệt ⇒ không có mục Tạm Ứng', () => {
+  it('sửa phiếu Chưa chi ⇒ không có mục Tạm Ứng', () => {
     moForm(phieu());
     expect(selector.props.length).toBeGreaterThan(0);
     expect(selector.props.every((props) => props.shareholderAdvance === undefined)).toBe(true);

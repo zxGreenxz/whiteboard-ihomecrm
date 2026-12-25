@@ -144,16 +144,16 @@ describe('RPC mới — một nguồn tiền, hoa hồng là mốc (số giả)'
   };
   const kpi = (label: string) => screen.getByText(label).parentElement!.textContent!;
 
-  it('phiếu chờ duyệt chấm rỗng, phiếu đã đảo gạch ngang số tiền; dòng Ký HĐ in hạn gốc', () => {
+  it('phiếu chưa chi chấm rỗng, phiếu đã hoàn tác gạch ngang số tiền; dòng Ký HĐ in hạn gốc', () => {
     H.payload = voi([phieu('SALE_BONUS_PENDING', 'PC-GIA-1'), phieu('COMMISSION_REVERSED', 'PC-GIA-2')]);
     moChiTiet();
     const dong = (title: string) => screen.getByText(title).closest('.rcl-ev') as HTMLElement;
     const cho = dong('Thưởng Sale');
     expect((cho.querySelector('.rcl-ev__dot') as HTMLElement).style.background).toMatch(/#fff|rgb\(255, 255, 255\)/);
-    expect(cho.textContent).toContain('Chờ duyệt');
+    expect(cho.textContent).toContain('Chưa chi');
     const dao = dong('Hoa hồng môi giới');
     expect((dao.querySelector('.rcl-ev__amt > div') as HTMLElement).style.textDecoration).toBe('line-through');
-    expect(dao.textContent).toContain('Đã đảo');
+    expect(dao.textContent).toContain('Đã hoàn tác');
     expect(screen.getByText('HĐ-B · thời hạn 10/08/2026 → 09/11/2026 · gia hạn tới 09/02/2027')).toBeTruthy();
   });
 

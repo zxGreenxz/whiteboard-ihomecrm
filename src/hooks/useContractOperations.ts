@@ -178,7 +178,7 @@ export const useTransferRoom = () => {
       queryClient.invalidateQueries({ queryKey: ["commission-interventions"] });
       for (const key of [
         'room-transfer-preview', 'room-transfer-invoice-rents', 'invoices', 'invoices-legacy', 'invoice', 'invoice-history',
-        'invoice-statistics', 'unpaid-invoices', 'income-expenses', 'pending-approvals', 'deposit-dashboard',
+        'invoice-statistics', 'unpaid-invoices', 'income-expenses', 'deposit-dashboard',
       ]) {
         void queryClient.invalidateQueries({ queryKey: [key] });
       }

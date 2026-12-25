@@ -15,13 +15,13 @@ const sw=(name:string)=>screen.getByRole('switch',{name}) as HTMLButtonElement;
 
 it('gạt một công tắc chỉ gửi đúng khoá × trường đó',()=>{
  render(<NotificationPreferencesCard organizationId="org-a"/>);
- fireEvent.click(sw('Đẩy về máy · Phiếu của tôi được duyệt / bị từ chối'));
+ fireEvent.click(sw('Đẩy về máy · Phiếu của tôi được chi hoặc bị huỷ'));
  expect(m.mutate).toHaveBeenCalledTimes(1);
  expect(m.mutate.mock.calls[0][0]).toEqual({key:'E2',field:'push',value:false});
 });
 it('"Đẩy về máy" bị khoá khi "Trong app" tắt ở họ E1–E6, kèm giải thích; lane lifecycle không khoá',()=>{
  render(<NotificationPreferencesCard organizationId="org-a"/>);
- const e1=sw('Đẩy về máy · Phiếu chờ tôi duyệt');
+ const e1=sw('Đẩy về máy · Phiếu chưa chi và khoản chi cần xem lại');
  expect(e1.disabled).toBe(true);expect(e1.getAttribute('aria-checked')).toBe('false');
  expect(document.getElementById(e1.getAttribute('aria-describedby') ?? '')?.textContent).toMatch(/bật "Trong app" trước/);
  fireEvent.click(e1);expect(m.mutate).not.toHaveBeenCalled();

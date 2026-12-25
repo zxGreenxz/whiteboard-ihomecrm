@@ -88,7 +88,7 @@ Mỗi hoá đơn được huỷ riêng. Nếu có dòng lỗi, màn hiện danh 
 ## Lưu ý đối soát
 
 - **Còn nợ** là số phải thu của hoá đơn, không phải số dư sổ quỹ.
-- **Đã duyệt** (trạng thái hoá đơn) khác **Đã Thu** (phiếu thu đã ghi sổ — posting `POSTED`). Tiền chỉ coi là đã vào sổ quỹ khi phiếu thu của lần thu ở trạng thái **Đã Thu**; kiểm tra ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/) hoặc [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/).
+- **Đã duyệt** (trạng thái hoá đơn) khác **Đã thu** (trạng thái phiếu thu). Tiền chỉ coi là đã vào sổ quỹ khi phiếu thu của lần thu là **Đã thu**; kiểm tra ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/) hoặc [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/).
 - Nếu thu sai, dùng **Hoàn tác** lần thu hoặc **Đổi hình thức thu**; không huỷ hoá đơn để sửa lịch sử thu.
 
 ## Tình huống & lỗi thường gặp
@@ -97,7 +97,7 @@ Mỗi hoá đơn được huỷ riêng. Nếu có dòng lỗi, màn hiện danh 
 |---|---|
 | Bảng hiện **Không tải được danh sách hoá đơn** kèm nút **Thử lại** | Lỗi tải (mạng, quá thời gian, quyền). Bấm **Thử lại**; đây không phải trạng thái "chưa có hoá đơn". |
 | Bảng hiện **Chưa có hoá đơn nào** | Bộ lọc hiện tại không có hoá đơn. Kiểm tra lại tháng, toà, trạng thái (mặc định ẩn hoá đơn **Đã huỷ**). |
-| Không thấy nút **Huỷ** trên một hoá đơn | Hoá đơn đã có tiền thu hoặc không ở trạng thái Nháp/Đã duyệt. Hoàn tác các lần thu trước, hoặc dùng **Điều chỉnh hóa đơn**. |
+| Không thấy nút **Huỷ** trên một hoá đơn | Hoá đơn đã có tiền thu hoặc không ở trạng thái Nháp/Đã duyệt. Huỷ các lần thu trước, hoặc dùng **Điều chỉnh hóa đơn**. |
 | Báo lợi nhuận tháng **đã chốt** khi thu/hoàn tác/điều chỉnh | Tháng đó đã khoá lợi nhuận và chia cho cổ đông. Lập phiếu ở tháng hiện tại, hoặc nhờ chủ tổ chức mở khoá tháng. |
 | Khi đang tải, bảng là các khối xám | Trạng thái chờ dữ liệu; số liệu hiện khi tải xong. |
 

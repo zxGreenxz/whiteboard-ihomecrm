@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({create:vi.fn()}));
 vi.mock('@/hooks/useIncomeExpenses', () => ({useCreateIncomeExpenseBatch:()=>({mutateAsync:h.create,isPending:false})}));
+vi.mock('@/hooks/income-expenses/financeV2Mutations', () => ({ useMyCashbookAccessV2: () => ({ data: [{ cashbook_id: 'a1', possession_kind: 'CUSTODIAN' }] }) }));
 vi.mock('@/hooks/useIncomeExpenseFormScope', () => ({useIncomeExpenseFormBuildings:()=>({data:[{id:'b1',name:'Toà A',managed:true}]}),useIncomeExpenseFormRooms:()=>({data:[]})}));
 vi.mock('@/hooks/useAccounts', () => ({useAccounts:()=>({data:[{id:'a1',name:'Tiền mặt'}]})}));
 vi.mock('@/hooks/useIncomeExpenseTypes', () => ({useIncomeExpenseTypes:()=>({data:[]})}));
@@ -15,8 +16,12 @@ class ResizeObserverFake { observe(){} unobserve(){} disconnect(){} }
 vi.stubGlobal('ResizeObserver', ResizeObserverFake);
 afterEach(cleanup);
 describe('C03/C04 phiếu tổng', () => {
-  it('hiện lỗi Tòa nhà tại đúng dòng, không âm thầm bỏ qua lỗi items', async () => {
-    render(<IncomeExpenseBatchForm open onOpenChange={()=>{}} />);
+  // Phiếu thu bắt chọn sổ nên con trỏ về ô Sổ quỹ. Phiếu chi được để trống sổ nên con trỏ về ô thiếu kế tiếp: Tên phiếu.
+  it.each([
+    ['INCOME', () => screen.getByRole('combobox',{name:'Sổ quỹ *'})],
+    ['EXPENSE', () => screen.getByPlaceholderText('VD: Vệ sinh máy lạnh + sửa máy giặt T5/2026')],
+  ] as const)('%s: hiện lỗi Tòa nhà tại đúng dòng, không âm thầm bỏ qua lỗi items', async (loai, oThieuDauTien) => {
+    render(<IncomeExpenseBatchForm open onOpenChange={()=>{}} defaultType={loai} />);
     fireEvent.click(screen.getByRole('button',{name:'Thêm hạng mục'}));
     fireEvent.click(screen.getByText('Chọn sửa chữa'));
     fireEvent.click(screen.getByRole('button',{name:'Lưu 1 phiếu'}));
@@ -24,8 +29,7 @@ describe('C03/C04 phiếu tổng', () => {
     await waitFor(()=>expect(toa.getAttribute('aria-invalid')).toBe('true'));
     expect(screen.getByText('Vui lòng chọn tòa nhà')).toBeTruthy();
     expect(toa.getAttribute('aria-describedby')).toBe('batch-item-0-building_id-error');
-    const so = screen.getByRole('combobox',{name:'Sổ quỹ *'});
-    await waitFor(()=>expect(document.activeElement).toBe(so));
+    await waitFor(()=>expect(document.activeElement).toBe(oThieuDauTien()));
     expect(h.create).not.toHaveBeenCalled();
   });
   it('ô Tên phiếu lẻ của từng dòng: xem trước tên phiếu lẻ = tên lẻ + tên phiếu tổng', async () => {

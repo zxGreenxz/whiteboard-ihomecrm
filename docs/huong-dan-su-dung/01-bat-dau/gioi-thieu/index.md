@@ -34,7 +34,7 @@ flowchart LR
   K -.-> L[Hoàn cọc / bỏ cọc]
 ```
 
-Tiền chỉ thật sự vào/ra sổ quỹ khi phiếu thu chi ở trạng thái **Đã Thu / Đã Chi** (đã ghi sổ). Phiếu được duyệt là bước kiểm soát quy trình, chưa phải tiền thật vào sổ.
+Tiền chỉ thật sự vào/ra sổ quỹ khi phiếu thu chi ở trạng thái **Đã thu / Đã chi**. Phiếu **Chờ thu** hoặc **Chưa chi** mới là phiếu đã lập, tiền chưa vào hay ra sổ.
 
 Xem bản đồ từng luồng: [Khách thuê](/01-bat-dau/quy-trinh-khach-thue/), [Thu tiền](/01-bat-dau/quy-trinh-thu-tien/), [Bàn giao](/01-bat-dau/quy-trinh-ban-giao/), [Thanh lý](/01-bat-dau/quy-trinh-thanh-ly/), [Chốt tháng](/01-bat-dau/quy-trinh-chot-thang/).
 

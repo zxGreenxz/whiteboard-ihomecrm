@@ -10,6 +10,8 @@ import type { InvoiceWithRelations } from '@/types/invoice';
 const mocks = vi.hoisted(() => ({
   collect: vi.fn(),
   undo: vi.fn(),
+  huy: vi.fn(),
+  phieuThu: vi.fn(),
   recent: vi.fn(),
   blockTm: null as string | null,
   file: null as File | null,
@@ -27,10 +29,9 @@ vi.mock('@/hooks/useQuickCollect', () => ({
 }));
 vi.mock('@/hooks/useDeletePayment', () => ({
   useDeletePayment: () => ({ mutate: mocks.undo, isPending: false }),
-  useCollectionReversalEligibility: () => ({ data: {} }),
-  COLLECTION_BLOCK_TEXT: {},
 }));
-vi.mock('@/hooks/useCollectionTenders', () => ({ fetchRecentInvoiceCollections: mocks.recent }));
+vi.mock('@/components/thu-chi/useHopPhieu', () => ({ useHopPhieu: () => ({ huy: mocks.huy, hop: null }) }));
+vi.mock('@/hooks/useCollectionTenders', () => ({ fetchRecentInvoiceCollections: mocks.recent, fetchCollectionVoucherId: mocks.phieuThu }));
 vi.mock('@/hooks/useCollectionReport', () => ({ useInvoiceItemsLite: () => ({ data: [], isLoading: false, isError: false }) }));
 vi.mock('@/hooks/useUpdateInvoiceNote', () => ({ useUpdateInvoiceNote: () => ({ mutate: vi.fn() }) }));
 vi.mock('@/hooks/useInvoices', () => ({ useInvoice: () => ({ data: undefined, isLoading: false, isError: false }) }));
@@ -183,14 +184,26 @@ describe('CollectDrawer — thu trùng', () => {
   });
 });
 
-describe('CollectDrawer — hoàn tác phải có lý do', () => {
-  const paid = {
+describe('CollectDrawer — huỷ lần thu', () => {
+  const daThu = (collection_id: string | null) => ({
     ...invoice,
+    organization_id: 'org',
     paid_amount: 1000,
-    payments: [{ id: 'p1', amount: 1000, payment_date: '2026-09-25', collection_id: 'c1', reversed_at: null }],
-  } as unknown as InvoiceWithRelations;
+    payments: [{ id: 'p1', amount: 1000, payment_date: '2026-09-25', collection_id, reversed_at: null }],
+  }) as unknown as InvoiceWithRelations;
+  const paid = daThu(null);
 
-  it('mở ô lý do, chỉ cho xác nhận khi đủ 8 ký tự, gửi đúng lý do đã gõ', () => {
+  it('lần thu kiểu mới: mở đúng hộp Huỷ của phiếu thu, không đi cửa hoàn tác riêng', async () => {
+    mocks.phieuThu.mockResolvedValue('phieu-thu');
+    render(<CollectDrawer {...props} invoice={daThu('c1')} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Huỷ lần thu gần nhất' }));
+    await waitFor(() => expect(mocks.huy).toHaveBeenCalledWith({ id: 'phieu-thu', organizationId: 'org' }));
+    expect(mocks.phieuThu).toHaveBeenCalledWith('c1');
+    expect(screen.queryByRole('textbox', { name: 'Lý do hoàn tác' })).toBeNull();
+    expect(mocks.undo).not.toHaveBeenCalled();
+  });
+
+  it('khoản thu kiểu cũ: mở ô lý do, chỉ cho xác nhận khi đủ 8 ký tự, gửi đúng lý do đã gõ', () => {
     render(<CollectDrawer {...props} invoice={paid} />);
     fireEvent.click(screen.getByRole('button', { name: 'Hoàn tác' }));
     const xacNhan = screen.getByRole('button', { name: 'Xác nhận hoàn tác' }) as HTMLButtonElement;
@@ -207,7 +220,7 @@ describe('CollectDrawer — hoàn tác phải có lý do', () => {
     expect(xacNhan.disabled).toBe(false);
     fireEvent.click(xacNhan);
     expect(mocks.undo).toHaveBeenCalledWith(
-      { payment_id: 'p1', collection_id: 'c1', reason: 'Thu trùng với anh Hiển' },
+      { payment_id: 'p1', reason: 'Thu trùng với anh Hiển' },
       expect.objectContaining({ onSuccess: expect.any(Function) }),
     );
   });

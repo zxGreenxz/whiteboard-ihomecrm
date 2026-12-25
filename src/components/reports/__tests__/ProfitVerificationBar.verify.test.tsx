@@ -80,16 +80,30 @@ describe("ProfitVerificationBar", () => {
     expect(states.at(-1)).toBe("WARNING");
   });
 
-  it("F12: khớp engine ⇒ OK, nhãn nói rõ phần đã duyệt, không chữ LỆCH/≠/UNAVAILABLE", () => {
+  it("F12: khớp engine ⇒ OK, nhãn nói rõ phần đã tính lợi nhuận, không chữ LỆCH/≠/UNAVAILABLE", () => {
     m.data = { ...baseData, fa: engine(1000, 400) };
     const states: string[] = [];
     render(<ProfitVerificationBar {...baseProps} onStateChange={(s) => states.push(s)} />);
     const btn = screen.getByRole("button", { name: /Kiểm chứng T9/ });
     expect(btn.textContent).toContain("Thu = Σ dòng ✓");
     expect(btn.textContent).toContain("Chi = Σ dòng ✓");
-    expect(btn.textContent).toContain("Khớp engine (phần đã duyệt)");
+    expect(btn.textContent).toContain("Khớp engine (phần đã tính lợi nhuận)");
     expect(btn.textContent).not.toMatch(/UNAVAILABLE|LỆCH|≠/);
     expect(states.at(-1)).toBe("OK");
+  });
+
+  it("phần chưa tính lợi nhuận trừ ra khi so engine và gọi đúng tên phiếu; đã tính hết (T12) thì không có hàng này", () => {
+    m.data = { ...baseData, fa: engine(1000, 400) };
+    const states: string[] = [];
+    const { rerender } = render(
+      <ProfitVerificationBar {...baseProps} totalExpense={470} shownExpenseSum={470} pendingExpense={70} pendingCount={1} onStateChange={(s) => states.push(s)} />,
+    );
+    expect(states.at(-1)).not.toBe("ERROR");
+    expect(document.body.textContent).toContain("phiếu chưa chi");
+    m.data = { ...baseData, fa: engine(1000, 470) };
+    rerender(<ProfitVerificationBar {...baseProps} totalExpense={470} shownExpenseSum={470} onStateChange={(s) => states.push(s)} />);
+    expect(states.at(-1)).toBe("OK");
+    expect(document.body.textContent).not.toContain("phiếu chưa chi");
   });
 
   it("F12: cảnh báo ngoài thanh đẩy OK lên WARNING", () => {
@@ -129,9 +143,9 @@ describe("ProfitVerificationBar", () => {
         totalIncome={1100}
         shownIncomeSum={1100}
         accrualRows={[
-          { buildingId: "b1", buildingName: "Toà A", income: 1000, expense: 0, approvalStatus: "APPROVED" },
-          { buildingId: "b2", buildingName: "Toà B", income: 100, expense: 0, approvalStatus: "APPROVED" },
-          { buildingId: "b1", buildingName: "Toà A", income: 0, expense: 400, approvalStatus: "APPROVED" },
+          { buildingId: "b1", buildingName: "Toà A", income: 1000, expense: 0, countedInProfit: true },
+          { buildingId: "b2", buildingName: "Toà B", income: 100, expense: 0, countedInProfit: true },
+          { buildingId: "b1", buildingName: "Toà A", income: 0, expense: 400, countedInProfit: true },
         ]}
       />,
     );
@@ -174,7 +188,7 @@ describe("ProfitVerificationBar", () => {
     render(
       <ProfitVerificationBar
         {...baseProps}
-        accrualRows={[{ buildingId: "b1", buildingName: "Toà A", income: 1000, expense: 400 }]}
+        accrualRows={[{ buildingId: "b1", buildingName: "Toà A", income: 1000, expense: 400, countedInProfit: true }]}
         engineExclusions={ex}
         extraWarnings={["2 khoản phát sinh sau chốt chưa cộng"]}
         onStateChange={(s) => states.push(s)}

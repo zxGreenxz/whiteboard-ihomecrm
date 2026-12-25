@@ -1,5 +1,3 @@
-import { QuickExpenseButton, QuickExpenseFeedback } from './QuickExpenseActions';
-import type { QuickExpenseActions } from '@/hooks/income-expenses/useQuickExpense';
 import {QueryRegion} from '@/components/errors/QueryRegion';
 import { RefreshBar } from '@/components/loading/LoadingState';
 import { useIncomeExpenseDetail } from "@/hooks/income-expenses/detailRead";
@@ -11,8 +9,6 @@ import {
   X,
   Pencil,
   FilePlus2,
-  CheckCircle2,
-  Ban,
   Printer,
   ChevronRight,
   Banknote,
@@ -20,11 +16,10 @@ import {
   RotateCcw,
   History,
   CopyPlus,
-  Undo2,
   BadgeCheck,
   CalendarX,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { format } from "date-fns";
 import { supabase } from "@/integrations/supabase/client";
 import { batBuoc } from "@/lib/queryGuard";
@@ -32,28 +27,26 @@ import { StorageImage } from "@/components/ui/storage-image";
 import { AttachmentLightbox } from "@/components/ui/attachment-lightbox";
 import { formatPeriod } from "@/lib/monthPeriod";
 import { kqkdStatusLabel } from "@/lib/kqkd";
-import { useIsAdmin, useIsSuperAdmin } from "@/hooks/useIsAdmin";
-import { useMyPermissions } from "@/hooks/useMyPermissions";
+import type { VoucherActions } from "@/hooks/income-expenses/useVoucherActions";
+import { useVoucherViewer } from "@/hooks/income-expenses/useVoucherViewer";
+import { useThuChiNut } from "@/hooks/thu-chi/useThuChiNut";
 import { useReservationSettlementForVoucher } from "@/hooks/useReservationSettlement";
 import { canUse } from "@/lib/permissionPages";
 import { AUDIT_TONE_CLASSES, auditActionLabel } from "@/lib/incomeExpenseRevision";
+import { trangThaiPhieu } from "@/lib/thuChi/hopDong";
+import { nguoiNhanPhieu, nguoiTaoPhieu } from "@/lib/thuChi/tenNguoi";
 import { voucherActionAvailability } from "@/lib/voucherActionRules";
-import type { FlexCancelEligibility } from "@/hooks/income-expenses/flexMutations";
-import type { IncomeCancelEligibility } from "@/hooks/income-expenses/incomeVoucherCancel";
-import { useIsCompanyOwner } from "@/hooks/useIsCompanyOwner";
+import { VoucherMoneyButtons, VoucherMoneyNotes } from "@/components/income-expenses/VoucherMoneyButtons";
+import { VoucherStatusTag } from "@/components/income-expenses/VoucherStatusBadge";
 import { RevisionHistory, VoucherRevisionBadges } from "@/components/income-expenses/RevisionSummary";
 import { CollectionMethodAction } from "@/components/income-expenses/CollectionMethodAction";
 import { CommissionManagerAction } from "./CommissionManagerAction";
 import { getVoucherDisplayAttachments } from '@/lib/incomeExpenseSupplement';
-import { useAuth } from "@/hooks/useAuth";
 import PayViaBankAppSheet from "@/components/income-expenses/PayViaBankAppSheet";
 import {
   VoucherNote,
   coGhiChuHeThong,
 } from "@/components/income-expenses/VoucherNote";
-// Finance V2 (§12.2 mobile parity): nút Thu/Chi phiếu đã duyệt + Hoàn tác phiếu
-// đã ghi sổ — chỉ hiện khi org đọc CANONICAL (đối xứng IncomeExpenseList desktop).
-import { useFinanceV2Routes, isCanonicalRead } from "@/lib/financeV2Route";
 import {
   useIncomeExpenseHistory,
   type IncomeExpenseWithRelations,
@@ -70,32 +63,8 @@ interface Props {
   /** Dòng danh sách vừa bấm: hiện ngay làm bản xem trước, nút khoá tới khi bản đọc mới về. */
   previewVoucher?: IncomeExpenseWithRelations | null;
   onClose: () => void;
-  onEdit?: (v: IncomeExpenseWithRelations) => void;
-  onQuickEdit?: (v: IncomeExpenseWithRelations) => void;
-  onApprove?: (voucher: IncomeExpenseWithRelations) => void;
-  quickExpense?: QuickExpenseActions;
-  /** Kèm phiếu: phiếu chi theo sổ tổng mở hộp huỷ có lý do riêng. */
-  onCancel?: (id: string, type?: string | null, voucher?: IncomeExpenseWithRelations) => void;
-  /** Khôi phục phiếu đã huỷ (chỉ super admin). */
-  onRestore?: (id: string) => void;
-  /** Tạo bản sao từ phiếu đã HUỶ: mở form tạo mới prefill toàn bộ (kể cả ảnh). */
-  onCopy?: (v: IncomeExpenseWithRelations) => void;
-  /** V2 §12.3: Thu/Chi phiếu ĐÃ DUYỆT - CHƯA GHI SỔ (gồm cả Thu/Chi LẠI sau hoàn tác). */
-  onPostApproved?: (v: IncomeExpenseWithRelations) => void;
-  /** Mô hình 2 nút: HOÀN TÁC phiếu ĐÃ GHI SỔ (tiền về sổ, phiếu chờ chi lại/huỷ). */
-  onReversePosting?: (v: IncomeExpenseWithRelations) => void;
-  // Đủ nút như bản máy tính (28/10/2026) — luật hiện chung ở src/lib/voucherActionRules.ts.
-  /** Huỷ duyệt: đưa phiếu đã ghi nhận về Chờ duyệt (chỉ super admin). */
-  onUnapprove?: (id: string) => void;
-  /** Đánh dấu đã kiểm tra. */
-  onVerify?: (v: IncomeExpenseWithRelations) => void;
-  /** Lịch sử phiếu (mốc lập / duyệt / huỷ + thay đổi). */
-  onHistory?: (v: IncomeExpenseWithRelations) => void;
-  /** Dừng lặp lại phiếu gốc đang lặp (ghi ngay, như ở danh sách máy tính). */
-  onStopRecurring?: (id: string) => void;
-  /** Câu trả lời trước của máy chủ cho nút Huỷ (can_flex_cancel_v1 / can_cancel_income_voucher_v1). */
-  cancelEligibility?: Record<string, FlexCancelEligibility>;
-  incomeCancelEligibility?: Record<string, IncomeCancelEligibility>;
+  /** Bộ thao tác của màn đang đặt tấm này. Không đưa thì chỉ để xem. */
+  actions?: VoucherActions;
 }
 
 const fmtVND = (n: number) => `${n.toLocaleString("vi-VN")} đ`;
@@ -115,8 +84,7 @@ const REPEAT_LABEL: Record<string, string> = {
 /**
  * Chi tiết phiếu thu/chi — bottom-sheet warm-neutral, dựng theo handoff Claude
  * Design (ui_kits/mobile-app: VoucherDetailSheet). Nối dữ liệu THẬT
- * (IncomeExpenseWithRelations) + cùng logic quyền như IncomeExpenseDetailDialog
- * (sửa đầy đủ / sửa nhanh / duyệt / huỷ / in). Hiển thị trong khung .cm-app.
+ * (IncomeExpenseWithRelations), cùng bộ nút với IncomeExpenseDetailDialog. Hiển thị trong khung .cm-app.
  */
 export function IncomeExpenseDetailMobile(props: Props) {
   const detail = useIncomeExpenseDetail(
@@ -146,21 +114,7 @@ export function IncomeExpenseDetailMobile(props: Props) {
 function IncomeExpenseDetailMobileContent({
   voucher: v,
   onClose,
-  onEdit,
-  onQuickEdit,
-  onApprove,
-  quickExpense,
-  onCancel,
-  onRestore,
-  onCopy,
-  onPostApproved,
-  onReversePosting,
-  onUnapprove,
-  onVerify,
-  onHistory,
-  onStopRecurring,
-  cancelEligibility,
-  incomeCancelEligibility,
+  actions,
   still = false,
   locked = false,
 }: Props & { voucher: IncomeExpenseWithRelations; still?: boolean; locked?: boolean }) {
@@ -178,20 +132,16 @@ function IncomeExpenseDetailMobileContent({
   }, [locked]);
   // Xem ảnh đính kèm ngay trên trang (overlay), KHÔNG mở tab mới.
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
-  const { data: isAdmin = false } = useIsAdmin();
-  const { data: perms } = useMyPermissions();
-  const { data: isSuperAdmin = false } = useIsSuperAdmin();
-  const { data: isCompanyOwner = false } = useIsCompanyOwner();
-  const { data: authUser } = useAuth();
-  const currentUserId = authUser?.id ?? null;
+  const viewer = useVoucherViewer();
+  const hoiNut = useThuChiNut(useMemo(() => [v.id], [v.id]));
   const isSettlementLeg = v.system_source?.startsWith("reservation.") ?? false;
   const needsSettlementLookup = isSettlementLeg || (v.type === "INCOME" && !v.contract_id && v.items.some((item) => item.is_deposit));
   const settlement = useReservationSettlementForVoucher(v.id, needsSettlementLookup);
-  const monetaryActionsAllowed = !isSettlementLeg && (!needsSettlementLookup || (settlement.isSuccess && !settlement.data));
-  const canReverseSettlementRefund = v.system_source === "reservation.refund" && settlement.isSuccess && !!settlement.data;
-  const canSettleReservation = monetaryActionsAllowed && v.type === "INCOME" && !v.contract_id &&
+  /** Phiếu không thuộc hồ sơ xử lý cọc nào. */
+  const chuaXuLyCoc = !isSettlementLeg && (!needsSettlementLookup || (settlement.isSuccess && !settlement.data));
+  const canSettleReservation = chuaXuLyCoc && v.type === "INCOME" && !v.contract_id &&
     v.approval_status === "APPROVED" && v.items.some((item) => item.is_deposit) &&
-    canUse(perms, "deposits", "refund") && canUse(perms, "income_expenses", "approve");
+    canUse(viewer.perms, "deposits", "refund") && canUse(viewer.perms, "income_expenses", "approve");
   const historyQuery = useIncomeExpenseHistory(v.id);
   const history=historyQuery.data??[];
 
@@ -217,29 +167,13 @@ function IncomeExpenseDetailMobileContent({
   const relatedInvoice=relatedInvoiceQuery.data;
 
   const isCancelled = v.approval_status === "CANCELLED";
-  const isUnapproved = v.approval_status === "UNAPPROVED";
-  // V2 route-aware: posting_status/organization_id chưa vào generated types → cast.
-  const v2Routes = useFinanceV2Routes();
-  const vv = v as { organization_id?: string | null; posting_status?: string | null };
-  const canonicalV2 = isCanonicalRead(v2Routes.getOrg(vv.organization_id ?? null));
   const isExpense = v.type === "EXPENSE";
   const accent = v.type === "INCOME" ? "#1f9d57" : "#d6453f";
-  // Nút nào hiện: MỘT bảng luật dùng chung với bản máy tính (src/lib/voucherActionRules.ts —
-  // đối chiếu hàm SQL thật). Sửa: chỉ phiếu Chờ duyệt sửa được (có lưu vết) hoặc chế độ đổi cờ
-  // KQKD phiếu bỏ cọc.
-  const can = voucherActionAvailability(
-    v,
-    { perms, isAdmin, isSuperAdmin, isCompanyOwner, currentUserId },
-    {
-      canonicalRead: canonicalV2,
-      monetaryActionsAllowed,
-      canReverseSettlementRefund,
-      flexEligibility: cancelEligibility?.[v.id],
-      incomeEligibility: incomeCancelEligibility?.[v.id],
-    },
-  );
-  const showFullEdit = !!onEdit && can.edit.show;
-  const showQuickEdit = !!onQuickEdit && can.annotate;
+  // Chi, Hoàn tác, Huỷ: máy chủ trả lời từng phiếu. Các nút còn lại: src/lib/voucherActionRules.ts.
+  const nut = hoiNut.data?.[v.id] ?? actions?.nut?.[v.id];
+  const can = voucherActionAvailability(v, viewer);
+  /** Mở một hộp thao tác rồi đóng tấm chi tiết. */
+  const mo = (open: () => void) => () => { open(); onClose(); };
   const isVerified = !!v.verified_at;
 
   const Row = ({
@@ -288,185 +222,52 @@ function IncomeExpenseDetailMobileContent({
             MỌI nút thao tác khoá tới khi bản đọc mới về — fieldset disabled khoá cả nút của
             component con (Đổi hình thức thu, gán QL…). Ngoài fieldset chỉ còn phần CHỈ ĐỂ
             XEM: nút Đóng, Thử lại của vùng đọc phụ, ô ảnh đính kèm, lịch sử. */}
-        {quickExpense && <QuickExpenseFeedback quick={quickExpense} />}
-        <fieldset className="vd-lock" disabled={locked || quickExpense?.busy || quickExpense?.collecting}>
+        <fieldset className="vd-lock" disabled={locked}>
         <div className="vd-sec">
           <span className="vd-sec-t">Thông tin chung</span>
           <div className="vd-acts">
-            {showFullEdit && (
-              <button
-                className="vd-act"
-                style={{ background: "#f59e0b" }}
-                aria-label={can.edit.title || "Sửa"}
-                title={can.edit.title}
-                onClick={() => {
-                  onEdit!(v);
-                  onClose();
-                }}
-              >
-                <Pencil size={15} />
-              </button>
-            )}
-            {showQuickEdit && (
-              <button
-                className="vd-act"
-                style={{ background: "#0284c7" }}
-                aria-label="Bổ sung chứng từ / ghi chú"
-                title="Bổ sung chứng từ / ghi chú"
-                onClick={() => {
-                  onQuickEdit!(v);
-                  onClose();
-                }}
-              >
-                <FilePlus2 size={15} />
-              </button>
-            )}
-            {can.approve && onApprove && (
-              <button
-                className="vd-act"
-                style={{ background: "#16a34a" }}
-                aria-label="Duyệt"
-                // Phiếu chi theo sổ tổng cũng duyệt ở đây: hộp xác nhận hiện số dư sổ tổng và nói rõ khi không duyệt được.
-                title={can.approveBlockedReason ? `Duyệt phiếu — ${can.approveBlockedReason}` : undefined}
-                onClick={() => {
-                  onApprove(v);
-                  onClose();
-                }}
-              >
-                <CheckCircle2 size={15} />
-              </button>
-            )}
-            {monetaryActionsAllowed && !locked && <QuickExpenseButton voucher={v} quick={quickExpense} />}
-            {/* V2 §12.3: Thu/Chi phiếu ĐÃ DUYỆT - CHƯA GHI SỔ (CUSTODIAN, không
-                cần quyền duyệt); phiếu ĐÃ HOÀN TÁC cũng Thu/Chi LẠI được. */}
-            {can.postApproved && onPostApproved && (
-                <button
-                  className="vd-act"
-                  style={{ background: "#2563eb" }}
-                  aria-label={v.type === "INCOME" ? "Thu tiền vào sổ" : "Chi tiền từ sổ"}
-                  onClick={() => {
-                    onPostApproved(v);
-                    onClose();
-                  }}
-                >
-                  <Banknote size={15} />
+            {actions && (
+              <>
+                {can.edit.show && chuaXuLyCoc && (
+                  <button className="vd-act" style={{ background: "#f59e0b" }} aria-label={can.edit.title} title={can.edit.title} onClick={mo(() => actions.edit(v))}>
+                    <Pencil size={15} />
+                  </button>
+                )}
+                {can.annotate && (
+                  <button className="vd-act" style={{ background: "#0284c7" }} aria-label="Bổ sung chứng từ / ghi chú" onClick={mo(() => actions.quickEdit(v))}>
+                    <FilePlus2 size={15} />
+                  </button>
+                )}
+                {can.restore && (
+                  <button className="vd-act" style={{ background: "#16a34a" }} aria-label="Khôi phục" onClick={mo(() => actions.restore(v))}>
+                    <RotateCcw size={15} />
+                  </button>
+                )}
+                {can.copy && (
+                  <button className="vd-act" style={{ background: "#2563eb" }} aria-label="Tạo bản sao" onClick={mo(() => actions.copy(v))}>
+                    <CopyPlus size={15} />
+                  </button>
+                )}
+                {can.verify && (
+                  <button
+                    className="vd-act"
+                    style={{ background: isVerified ? "#059669" : "#a1a1aa" }}
+                    aria-label={isVerified ? "Đã kiểm tra" : "Đánh dấu đã kiểm tra"}
+                    title={isVerified ? `Đã kiểm bởi ${v.verified_by_name ?? ""}${v.verified_note ? " — " + v.verified_note : ""}` : undefined}
+                    onClick={mo(() => actions.verify(v))}
+                  >
+                    <BadgeCheck size={15} />
+                  </button>
+                )}
+                <button className="vd-act" style={{ background: "#64748b" }} aria-label="Xem lịch sử phiếu" onClick={mo(() => actions.history(v))}>
+                  <History size={15} />
                 </button>
-              )}
-            {/* Mô hình 2 nút: HOÀN TÁC phiếu ĐÃ GHI SỔ. */}
-            {can.reverse && onReversePosting && (
-                <button
-                  className="vd-act"
-                  style={{ background: "#7c3aed" }}
-                  aria-label="Hoàn tác"
-                  onClick={() => {
-                    onReversePosting(v);
-                    onClose();
-                  }}
-                >
-                  <RotateCcw size={15} />
-                </button>
-              )}
-            {/* Huỷ duyệt: phiếu đã ghi nhận → Chờ duyệt (chỉ super admin), như bản máy tính. */}
-            {can.unapprove && onUnapprove && (
-              <button
-                className="vd-act"
-                style={{ background: "#d97706" }}
-                aria-label="Huỷ duyệt"
-                title="Huỷ duyệt (chuyển về Chờ duyệt) — Super Admin"
-                onClick={() => {
-                  onUnapprove(v.id);
-                  onClose();
-                }}
-              >
-                <Undo2 size={15} />
-              </button>
-            )}
-            {/* Máy chủ chặn vì khoá sổ / chốt lãi… thì VẪN cho chạm: hộp xác nhận nói rõ "Không huỷ
-                được: …" (điện thoại không có tooltip để đọc lý do trên nút mờ). */}
-            {can.cancel.show && onCancel && (
-              <button
-                className="vd-act"
-                style={{ background: "#f97316" }}
-                aria-label="Huỷ"
-                title={can.cancel.reason ? `Huỷ phiếu — ${can.cancel.reason}`
-                  : can.cancel.via === "PROFIT_LEDGER" ? "Huỷ phiếu chi theo sổ tổng (ghi lý do)" : undefined}
-                onClick={() => {
-                  onCancel(v.id, v.type, v);
-                  onClose();
-                }}
-              >
-                <Ban size={15} />
-              </button>
-            )}
-            {can.restore && onRestore && (
-              <button
-                className="vd-act"
-                style={{ background: "#16a34a" }}
-                aria-label="Khôi phục"
-                onClick={() => {
-                  onRestore(v.id);
-                  onClose();
-                }}
-              >
-                <RotateCcw size={15} />
-              </button>
-            )}
-            {/* Tạo bản sao: phiếu đã huỷ → form tạo mới prefill toàn bộ */}
-            {can.copy && onCopy && (
-              <button
-                className="vd-act"
-                style={{ background: "#2563eb" }}
-                aria-label="Tạo bản sao"
-                onClick={() => {
-                  onCopy(v);
-                  onClose();
-                }}
-              >
-                <CopyPlus size={15} />
-              </button>
-            )}
-            {can.verify && onVerify && (
-              <button
-                className="vd-act"
-                style={{ background: isVerified ? "#059669" : "#a1a1aa" }}
-                aria-label={isVerified ? "Đã kiểm tra" : "Đánh dấu đã kiểm tra"}
-                title={isVerified
-                  ? `Đã kiểm bởi ${v.verified_by_name ?? ""}${v.verified_note ? " — " + v.verified_note : ""}`
-                  : "Đánh dấu đã kiểm tra"}
-                onClick={() => {
-                  onVerify(v);
-                  onClose();
-                }}
-              >
-                <BadgeCheck size={15} />
-              </button>
-            )}
-            {onHistory && (
-              <button
-                className="vd-act"
-                style={{ background: "#64748b" }}
-                aria-label="Xem lịch sử phiếu"
-                onClick={() => {
-                  onHistory(v);
-                  onClose();
-                }}
-              >
-                <History size={15} />
-              </button>
-            )}
-            {can.stopRecurring && onStopRecurring && (
-              <button
-                className="vd-act"
-                style={{ background: "#71717a" }}
-                aria-label="Dừng lặp lại"
-                title="Dừng lặp lại (giữ phiếu + các phiếu đã sinh)"
-                onClick={() => {
-                  onStopRecurring(v.id);
-                  onClose();
-                }}
-              >
-                <CalendarX size={15} />
-              </button>
+                {can.stopRecurring && (
+                  <button className="vd-act" style={{ background: "#71717a" }} aria-label="Dừng lặp lại" onClick={mo(() => actions.stopRecurring(v.id))}>
+                    <CalendarX size={15} />
+                  </button>
+                )}
+              </>
             )}
             <button
               className="vd-act"
@@ -485,27 +286,15 @@ function IncomeExpenseDetailMobileContent({
           </div>
         </div>
 
+        {actions && <VoucherMoneyButtons look="sheet" voucher={v} nut={nut} actions={actions} onPressed={onClose} />}
+        <VoucherMoneyNotes voucher={v} nut={nut} coNut={!!actions} docHong={hoiNut.isError} onRetry={() => void hoiNut.refetch()} />
+
         <div className="vd-table">
           <div className="vd-row">
             <div className="vd-row-l">Mã phiếu</div>
             <div className="vd-row-v">
               <b>{v.code}</b>
-              {isCancelled && (
-                <span
-                  className="vd-tag"
-                  style={{ color: "#b91c1c", background: "#fee2e2" }}
-                >
-                  Đã huỷ
-                </span>
-              )}
-              {isUnapproved && (
-                <span
-                  className="vd-tag"
-                  style={{ color: "#b45309", background: "#fef3c7" }}
-                >
-                  Chờ duyệt
-                </span>
-              )}
+              <VoucherStatusTag state={trangThaiPhieu(v, nut)} phieu={v} className="vd-tag" />
               <VoucherRevisionBadges voucherId={v.id} />
             </div>
           </div>
@@ -556,9 +345,9 @@ function IncomeExpenseDetailMobileContent({
           />
           <Row
             label={isExpense ? "Người nhận" : "Người nộp"}
-            value={v.payer_name}
+            value={nguoiNhanPhieu(v)}
           />
-          {/* Phiếu hoa hồng chờ duyệt: gán quản lý nhận → sổ ảo, trả qua lương (20260927155251). */}
+          {/* Phiếu hoa hồng chưa chi: chọn quản lý nhận để trả qua lương. */}
           <CommissionManagerAction
             voucher={v}
             row={(label, value) => <Row label={label} value={value} />}
@@ -586,7 +375,7 @@ function IncomeExpenseDetailMobileContent({
             }
             mono
           />
-          <Row label="Người tạo" value={v.creator_name} />
+          <Row label="Người tạo" value={nguoiTaoPhieu(v)} />
           {v.repeat_cycle && v.repeat_cycle !== "NONE" && (
             <Row
               label="Lặp lại"
@@ -680,7 +469,7 @@ function IncomeExpenseDetailMobileContent({
           </>
         )}
 
-        {/* Đợt 1 sửa phiếu: từng lần sửa khi Chờ duyệt / đổi hình thức thu */}
+        {/* Từng lần sửa phiếu khi chưa chi, và lần đổi hình thức thu */}
         <div className="px-1 pt-3">
           <RevisionHistory voucherId={v.id} />
         </div>
@@ -725,7 +514,7 @@ function IncomeExpenseDetailMobileContent({
           </>
         )}
         {canSettleReservation && (
-          <fieldset className="vd-lock" disabled={locked || quickExpense?.busy || quickExpense?.collecting}>
+          <fieldset className="vd-lock" disabled={locked}>
             <button className="vd-pay" onClick={() => setSettlementOpen(true)}>Xử lý bỏ cọc</button>
           </fieldset>
         )}

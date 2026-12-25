@@ -15,7 +15,7 @@ const LABELS: Readonly<Record<string, string>> = Object.freeze({
   // Đợt 1 nền chung thao tác ghi: hai khoá riêng Hermes (seed TẮT; chỉ hiện ở màn tạo kết nối khi đã bật).
   'income_expenses.add_photo': 'Gắn ảnh chứng từ từ Zalo vào một hoặc nhiều phiếu thu chi',
   'income_expenses.statement_create': 'Lập phiếu chi từ một tin Zalo riêng kèm bảng kê và ảnh chứng từ',
-  'income_expenses.approve_vouchers': 'Duyệt, hoặc duyệt và chi, phiếu CHI lập tay (Hermes, tối đa 10 phiếu, luôn xem trước)',
+  'income_expenses.approve_vouchers': 'Chi phiếu CHI lập tay từ sổ mình giữ (Hermes, tối đa 10 phiếu, luôn xem trước)',
   'assistant.action_probe': 'Thao tác thử của Hermes (chỉ môi trường TEST, chỉ ghi biên nhận)',
   // Đợt 3 Hoá đơn: khoá riêng Hermes của thu tiền (seed TẮT); quyền CRM giao vào là Thu tiền.
   'thu_tien.collect_transfer': 'Ghi khách đã chuyển khoản / thanh toán POS (Hermes, không tiền mặt, có xem trước)',
@@ -50,9 +50,9 @@ const HINTS: Readonly<Record<string, string>> = Object.freeze({
   'tasks.delete': 'Hermes: huỷ công việc khi bạn yêu cầu rõ',
   'customers.create': 'Hermes: tạo khách cá nhân chưa gắn tòa; cần phạm vi Toàn tổ chức',
   'leads.create': 'Hermes: tạo khách hẹn mới chưa gắn tòa; cần phạm vi Toàn tổ chức',
-  // Đợt 2 Thu chi: thang duyệt CRM quyết trạng thái như web; phiếu ra đời đã duyệt thì CRM vào sổ quỹ ngay.
-  'income_expenses.create': 'Hermes: lập phiếu CHI lập tay (luôn xem trước, dưới ngưỡng hoặc người lập có quyền duyệt thì vào sổ ngay) và ghi chú phiếu',
-  'income_expenses.approve': 'Hermes: không công cụ nào dùng khoá này; duyệt phiếu qua Hermes dùng khoá riêng "Duyệt, hoặc duyệt và chi, phiếu CHI lập tay"',
+  // Đợt 2 Thu chi: CRM quyết trạng thái phiếu như web (25/12/2026: đủ ảnh và người lập giữ sổ thì Đã chi, thiếu thì Chưa chi).
+  'income_expenses.create': 'Hermes: lập phiếu CHI lập tay (luôn xem trước; đủ ảnh và người lập giữ sổ quỹ thì vào sổ ngay, thiếu thì để Chưa chi) và ghi chú phiếu',
+  'income_expenses.approve': 'Hermes: không công cụ nào dùng khoá này; chi phiếu qua Hermes dùng khoá riêng "Chi phiếu CHI lập tay từ sổ mình giữ"',
   'rooms.edit': 'Hermes: sửa thông tin Sale phòng theo phiên bản hiện tại; chữ công khai cần duyệt trước',
   'sale_phong.edit': 'Hermes: cập nhật thông tin Sale và chương trình có thời hạn trực tiếp; xem trước nội dung công khai',
   'sale_phong.manage_images': 'Hermes: thay danh sách ảnh phòng bằng URL HTTPS đã tải lên',
@@ -98,7 +98,7 @@ const HINTS: Readonly<Record<string, string>> = Object.freeze({
   'reports_real_estate.terminations': 'Hermes: báo cáo thanh lý',
   'reports_real_estate.expense_ratio': 'Hermes: báo cáo tỷ lệ chi phí',
   // Đợt 1 nền chung thao tác ghi (seed TẮT, bật theo từng trang): phần Hermes làm, luôn qua bản xem trước nếu có tiền.
-  'income_expenses.edit': 'Hermes: sửa phiếu chi đang chờ duyệt, có xem trước',
+  'income_expenses.edit': 'Hermes: sửa phiếu Chưa chi, có xem trước',
   'income_expenses.cancel': 'Hermes: huỷ phiếu chi lập tay, bắt lý do, có xem trước',
   'meter_readings.create': 'Hermes: ghi chỉ số điện nước, chống trùng tháng, có xem trước',
   'invoices.edit': 'Hermes: điều chỉnh hoá đơn (dòng không có chỉ số), có xem trước',

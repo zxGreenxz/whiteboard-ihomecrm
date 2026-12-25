@@ -11,7 +11,8 @@ import { Label } from "@/components/ui/label";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Checkbox } from "@/components/ui/checkbox";
-import { useCustodianCashbooksV2 } from "@/hooks/income-expenses/financeV2Mutations";
+import { useOrganization } from "@/contexts/OrganizationContext";
+import { useSoMinhGiu } from "@/hooks/thu-chi/useSoMinhGiu";
 import { useMyPermissions } from "@/hooks/useMyPermissions";
 import { can } from "@/lib/permissions";
 import { vnTodayISO } from "@/lib/vnDate";
@@ -34,8 +35,10 @@ export function ReservationSettlementDialog({ voucherId, open, onOpenChange }: {
   } as Record<string, string>)[blocker] ?? "phòng còn ràng buộc khác";
   const preview = useReservationSettlementPreview(voucherId, open);
   const settle = useSettleReservationDeposit();
-  const accountsQuery = useCustodianCashbooksV2(open);
-  const realAccounts = accountsQuery.data ?? [];
+  const { selectedOrganizationId } = useOrganization();
+  const { so: realAccounts, truyVan } = useSoMinhGiu(selectedOrganizationId, open);
+  const accountsError = truyVan.some((query) => query.isError);
+  const accountsLoading = truyVan.some((query) => query.isLoading);
   const { data: perms } = useMyPermissions();
   const hasSettlementPermission = can(perms, "deposits", "refund") && can(perms, "income_expenses", "approve");
   const form = useForm<ReservationSettlementFormValues>({ shouldFocusError: false, resolver: zodResolver(reservationSettlementFormSchema) as Resolver<ReservationSettlementFormValues>, defaultValues: { depositAmount: 1, refundAmount: 0, refundMode: "NONE", refundAccountId: null, reasonCode: "CHANGED_MIND", reasonText: "", settlementDate: vnTodayISO() } });
@@ -69,7 +72,7 @@ export function ReservationSettlementDialog({ voucherId, open, onOpenChange }: {
   }, [preview.data, refundAmount]);
 
   const submit = form.handleSubmit((values) => {
-    if (!voucherId || !preview.data || uncertain || (refundMode === "NOW" && (accountsQuery.isError || accountsQuery.isLoading)) || uploading || settle.isPending) return;
+    if (!voucherId || !preview.data || uncertain || (refundMode === "NOW" && (accountsError || accountsLoading)) || uploading || settle.isPending) return;
     settle.mutate({
       voucherId, refundAmount: values.refundAmount, refundMode: values.refundMode, settlementDate: values.settlementDate, reasonCode: values.reasonCode,
       reasonText: values.reasonText.trim(), refundAccountId: values.refundMode === "NOW" ? values.refundAccountId : null,
@@ -80,7 +83,7 @@ export function ReservationSettlementDialog({ voucherId, open, onOpenChange }: {
       if (!result.roomReleased) toast.info(`Phòng chưa thể trả trống vì ${roomBlockerText(result.roomBlockers[0])}.`);
       onOpenChange(false);
     }, onError: (error) => { const message = reservationSettlementErrorMessage(error); setSubmitError(message); if (voucherOutcomeUnknown(error)) setUncertain(true); toast.error(message); } });
-  }, (errors) => void focusFirstError(errors, { root: formRoot.current, order: ["refundAmount", "refundMode", "refundAccountId", "settlementDate", "reasonCode", "reasonText"] }));
+  }, (errors) => void focusFirstError(errors, { root: formRoot.current, order: ["refundAmount", "refundMode", "refundAccountId", "refundAttachments", "settlementDate", "reasonCode", "reasonText"] }));
 
   const blockerMessage = preview.data?.blockers[0] ? ({
     NOT_RECEIVED: "Phiếu chưa có bằng chứng tiền đã vào quỹ.", ALREADY_USED: "Phiếu đã được dùng cho nghiệp vụ khác.",
@@ -96,18 +99,19 @@ export function ReservationSettlementDialog({ voucherId, open, onOpenChange }: {
       {preview.data.roomBlockers.length > 0 && <Alert><AlertDescription>Cọc vẫn được xử lý, nhưng phòng chưa thể trả trống vì {roomBlockerText(preview.data.roomBlockers[0])}.</AlertDescription></Alert>}
       {!hasSettlementPermission && <Alert><AlertDescription>Cần quyền Hoàn / bỏ cọc và Duyệt thu chi để xác nhận.</AlertDescription></Alert>}
       {submitError && <p role="alert" className="text-sm text-destructive">{submitError}</p>}
-      {refundMode === "NOW" && accountsQuery.isError && <div role="alert" className="text-sm text-destructive"><p>Chưa tải được sổ quỹ hoàn tiền. Tải lại danh sách trước khi ghi nhận.</p><Button variant="outline" onClick={() => void accountsQuery.refetch()}>Tải lại sổ quỹ</Button></div>}
+      {refundMode === "NOW" && accountsError && <div role="alert" className="text-sm text-destructive"><p>Chưa tải được sổ quỹ hoàn tiền. Tải lại danh sách trước khi ghi nhận.</p><Button variant="outline" onClick={() => truyVan.forEach((query) => void query.refetch())}>Tải lại sổ quỹ</Button></div>}
       <fieldset disabled={uploading || settle.isPending} className="space-y-4">
       <div><Label htmlFor="reservation-refund-amount">Hoàn lại khách</Label><Input id="reservation-refund-amount" type="number" min={0} max={preview.data.depositAmount} step={1} aria-invalid={!!form.formState.errors.refundAmount} aria-describedby={form.formState.errors.refundAmount ? "refundAmount-error" : undefined} {...form.register("refundAmount", { valueAsNumber: true })} />{form.formState.errors.refundAmount && <p id="refundAmount-error" role="alert" className="text-sm text-destructive">{form.formState.errors.refundAmount?.message}</p>}</div>
       <div className="rounded-md border p-3"><span className="text-muted-foreground">Giữ lại → doanh thu</span><b className="float-right">{split ? formatCurrency(split.retainedAmount) : "—"}</b></div>
-      {refundAmount > 0 && <div><Label htmlFor="reservation-refund-mode">Cách hoàn</Label><select id="reservation-refund-mode" className="h-10 w-full rounded-md border bg-background px-3 text-sm aria-[invalid=true]:border-destructive" aria-invalid={!!form.formState.errors.refundMode} aria-describedby={form.formState.errors.refundMode ? "refundMode-error" : undefined} {...form.register("refundMode")}>{preview.data.canRefundNow && <option value="NOW">Hoàn ngay — tôi đã trả tiền cho khách</option>}<option value="LATER">Hoàn sau — ghi nhận phải trả</option></select>{!preview.data.canRefundNow && <p className="mt-1 text-xs text-muted-foreground">Bạn chưa có quyền thực chi; có thể ghi nhận Hoàn sau.</p>}{form.formState.errors.refundMode && <p id="refundMode-error" role="alert" className="text-sm text-destructive">{form.formState.errors.refundMode?.message}</p>}</div>}
+      {refundAmount > 0 && <div><Label htmlFor="reservation-refund-mode">Cách hoàn</Label><select id="reservation-refund-mode" className="h-10 w-full rounded-md border bg-background px-3 text-sm aria-[invalid=true]:border-destructive" aria-invalid={!!form.formState.errors.refundMode} aria-describedby={form.formState.errors.refundMode ? "refundMode-error" : undefined} {...form.register("refundMode")}>{preview.data.canRefundNow && <option value="NOW">Hoàn ngay — tôi đã trả tiền cho khách</option>}<option value="LATER">Hoàn sau — ghi nhận phải trả</option></select>{!preview.data.canRefundNow && <p className="mt-1 text-xs text-muted-foreground">Bạn không giữ sổ quỹ nào nên chỉ ghi nhận Hoàn sau được.</p>}{form.formState.errors.refundMode && <p id="refundMode-error" role="alert" className="text-sm text-destructive">{form.formState.errors.refundMode?.message}</p>}</div>}
       {refundMode === "NOW" && <div><Label htmlFor="reservation-refund-account">Sổ quỹ đã chi</Label><select id="reservation-refund-account" className="h-10 w-full rounded-md border bg-background px-3 text-sm aria-[invalid=true]:border-destructive" aria-invalid={!!form.formState.errors.refundAccountId} aria-describedby={form.formState.errors.refundAccountId ? "refundAccountId-error" : undefined} {...form.register("refundAccountId", { setValueAs: value => value || null })}><option value="">Chọn sổ quỹ</option>{realAccounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}</select>{form.formState.errors.refundAccountId && <p id="refundAccountId-error" role="alert" className="text-sm text-destructive">{form.formState.errors.refundAccountId?.message}</p>}</div>}
       {refundMode === "NOW" && <label className="flex items-start gap-2 text-sm"><Checkbox checked={confirmedPaid} onCheckedChange={(value) => setConfirmedPaid(value === true)} aria-label="Xác nhận đã trả tiền cho khách" /><span>Tôi xác nhận đã trả tiền cho khách. Khoản hoàn được ghi nhận hôm nay, dù ngày xử lý doanh thu sớm hơn.</span></label>}
-      {refundMode === "NOW" && <ReservationRefundAttachments attachments={refundAttachments} onChange={(urls) => form.setValue("refundAttachments", urls, { shouldDirty: true })} disabled={settle.isPending} onUploadingChange={setUploading} />}
+      {refundMode === "NOW" && <ReservationRefundAttachments attachments={refundAttachments} onChange={(urls) => form.setValue("refundAttachments", urls, { shouldDirty: true, shouldValidate: form.formState.isSubmitted })} disabled={settle.isPending} onUploadingChange={setUploading}
+        error={form.formState.errors.refundAttachments?.message} />}
       <div><Label htmlFor="reservation-settlement-date">Ngày xử lý</Label><Input id="reservation-settlement-date" type="date" min={preview.data.voucherDate} max={vnTodayISO()} aria-invalid={!!form.formState.errors.settlementDate} aria-describedby={form.formState.errors.settlementDate ? "settlementDate-error" : undefined} {...form.register("settlementDate")} />{form.formState.errors.settlementDate && <p id="settlementDate-error" role="alert" className="text-sm text-destructive">{form.formState.errors.settlementDate?.message}</p>}</div>
       <div><Label htmlFor="reservation-reason-code">Lý do</Label><select id="reservation-reason-code" className="h-10 w-full rounded-md border bg-background px-3 text-sm aria-[invalid=true]:border-destructive" aria-invalid={!!form.formState.errors.reasonCode} aria-describedby={form.formState.errors.reasonCode ? "reasonCode-error" : undefined} {...form.register("reasonCode")}><option value="CHANGED_MIND">Khách đổi ý</option><option value="NO_SHOW">Không đến ký hợp đồng</option><option value="OTHER">Khác</option></select>{form.formState.errors.reasonCode && <p id="reasonCode-error" role="alert" className="text-sm text-destructive">{form.formState.errors.reasonCode?.message}</p>}</div>
       {reasonCode === "OTHER" && <div><Label htmlFor="reservation-reason-text">Nội dung lý do</Label><Input id="reservation-reason-text" aria-invalid={!!form.formState.errors.reasonText} aria-describedby={form.formState.errors.reasonText ? "reasonText-error" : undefined} {...form.register("reasonText")} />{form.formState.errors.reasonText && <p id="reasonText-error" role="alert" className="text-sm text-destructive">{form.formState.errors.reasonText?.message}</p>}</div>}
-      <Button className="w-full" disabled={!preview.data.canSettle || !hasSettlementPermission || uncertain || (refundMode === "NOW" && (accountsQuery.isError || accountsQuery.isLoading)) || (refundMode === "NOW" && !confirmedPaid) || uploading || settle.isPending} onClick={submit}>Xác nhận xử lý</Button>
+      <Button className="w-full" disabled={!preview.data.canSettle || !hasSettlementPermission || uncertain || (refundMode === "NOW" && (accountsError || accountsLoading)) || (refundMode === "NOW" && !confirmedPaid) || uploading || settle.isPending} onClick={submit}>Xác nhận xử lý</Button>
       </fieldset>
     </div>}
   </DialogContent></Dialog>;

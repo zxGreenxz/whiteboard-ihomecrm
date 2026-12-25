@@ -44,7 +44,7 @@ describe('LifecycleTimeline — hậu tố "chưa vào sổ thật"', () => {
     render(<LifecycleTimeline payload={payload([
       su('COMMISSION_REVERSED', '2026-03-02', false, { voucherId: 'v1', code: 'PC-GIA-1', name: 'HH giả' }),
     ])} />);
-    expect(dong('Hoa hồng môi giới · đã đảo').textContent).not.toContain('chưa vào sổ thật');
+    expect(dong('Hoa hồng môi giới · đã hoàn tác').textContent).not.toContain('chưa vào sổ thật');
   });
 
   it('mốc chưa đáng tin khác vẫn giữ hậu tố', () => {
@@ -72,12 +72,12 @@ describe('LifecycleTimeline — tông màu', () => {
     expect(dong('Thu tiền hoá đơn').className).toContain('tone-in');
   });
 
-  it('chấm trên lane theo cùng nhãn: phiếu chờ duyệt tông warn', () => {
+  it('chấm trên lane theo cùng nhãn: phiếu chưa chi tông warn', () => {
     const { container } = render(<LifecycleTimeline payload={payload([
       su('SALE_BONUS_PENDING', '2026-03-02', false, { voucherId: 'v4', code: 'PC-GIA-4', name: 'Thưởng giả' }),
     ])} />);
     const cham = container.querySelector('.rl-dot') as HTMLElement;
     expect(cham.className).toContain('tone-warn');
-    expect(cham.getAttribute('title')).toContain('Thưởng Sale · chờ duyệt');
+    expect(cham.getAttribute('title')).toContain('Thưởng Sale · chưa chi');
   });
 });
