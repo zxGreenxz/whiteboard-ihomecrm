@@ -325,7 +325,7 @@ function classifyCoded(
         message: `Hạng mục "${op === 'advance' ? 'Tạm Ứng' : 'Chia lợi nhuận cổ đông'}" phải bật "Bắt buộc duyệt" mới lập được phiếu. Báo chủ công ty kiểm tra.`,
       }, detail);
     case 'PROFIT_LEDGER_REQUEST_NOT_PENDING':
-      return withDetail({ ...base, kind: 'CONFIG', message: 'Luật duyệt của công ty không đưa phiếu này vào hàng chờ duyệt — chưa lập phiếu. Báo chủ công ty kiểm tra luật duyệt.' }, detail);
+      return withDetail({ ...base, kind: 'CONFIG', message: 'Luật duyệt của công ty không cho lưu phiếu này ở Chưa chi nên chưa lập phiếu. Báo chủ công ty kiểm tra luật duyệt.' }, detail);
     case 'PROFIT_LEDGER_PROFIT_MONTH_LOCKED':
     case 'PROFIT_LEDGER_CASHBOOK_CLOSED':
       return withDetail({ ...base, kind: 'PERIOD_LOCKED', message: readableServerText(serverText) ?? 'Kỳ của phiếu đã chốt — chọn ngày chi khác.' }, detail);

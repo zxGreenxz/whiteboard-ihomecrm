@@ -100,8 +100,9 @@ export const NOTIFICATION_EVENT_LABELS: Record<
     desc: "Kết quả xử lý phiếu do bạn lập.",
   },
   E3: {
-    title: "Phiếu chưa chi bị huỷ",
-    desc: "Báo người được chi biết không phải chi nữa.",
+    // Máy chủ chỉ còn gửi E3 cho phiếu THU đang chờ (`notify_ie_lifecycle_v1`); phiếu chi chưa chi bị huỷ thì không gửi.
+    title: "Phiếu chờ thu bị huỷ",
+    desc: "Báo người duyệt phiếu thu biết không cần xử lý nữa.",
   },
   E4: {
     title: "Việc được giao & nhắc việc",

@@ -239,9 +239,8 @@ const NHAN_NHOM_HOI_THOAI: Record<string, string> = {
  */
 const TEN_TOOL_HOP_CHO = 'hop_cho_duyet';
 
-/** Câu hiển thị có chữ "duyệt" — cùng lý do như bảng tra ở trên. */
-const CAU_HOP_CHO_RONG = 'Bạn không có phiếu nào đang chờ duyệt.';
-const TIEU_DE_HOP_CHO = 'phiếu đang chờ bạn duyệt';
+const CAU_HOP_CHO_RONG = 'Bạn không có phiếu nào đang chờ chi hoặc chờ thu.';
+const TIEU_DE_HOP_CHO = 'phiếu đang chờ bạn chi hoặc thu';
 
 // ── Lấp đầy ─────────────────────────────────────────────────────────────────
 
@@ -859,9 +858,9 @@ export const timPhieuThuChi = dt({
 export const hopChoDuyet = dt({
   name: 'hop_cho_duyet',
   description:
-    'Hộp chờ duyệt của CHÍNH bạn: các phiếu thu chi đang đợi bạn xử lý, kèm mã phiếu, số tiền, người lập, thời điểm gửi. ' +
-    'Chỉ ĐỌC — Copilot không duyệt, không ghi sổ; việc đó làm bằng tay ở trang Thu chi (/income-expense), tab Chờ xử lý. ' +
-    'Dùng khi hỏi "có gì chờ tôi duyệt không", "hộp thư duyệt của tôi".',
+    'Các phiếu thu chi đang chờ CHÍNH bạn chi hoặc thu, kèm mã phiếu, số tiền, người lập, thời điểm gửi. ' +
+    'Chỉ ĐỌC — Copilot không chi, không ghi sổ; việc đó làm bằng tay ở trang Thu chi (/income-expense), thẻ «Chưa chi». ' +
+    'Dùng khi hỏi "phiếu nào chờ tôi chi", "có gì chờ tôi duyệt không", "hộp thư duyệt của tôi".',
   inputSchema: z.object({
     so_luong: z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)'),
   }),
