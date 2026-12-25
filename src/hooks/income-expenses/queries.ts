@@ -4,7 +4,7 @@ import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { readsBetweenBatches } from "@/lib/moneyBatch";
 import { VOUCHER_SOURCES } from "@/lib/voucherSources";
-import { phieuTongKhop } from "@/lib/thuChi/boLoc";
+import { phieuTongKhop, trangThaiDangLoc } from "@/lib/thuChi/boLoc";
 import { batBuoc } from "@/lib/queryGuard";
 import { monthToStartDate, monthToEndDate } from "@/lib/monthPeriod";
 import { getAllIeTypesCached, type IeTypeLite } from "@/lib/ieTypesCache";
@@ -576,8 +576,8 @@ export const incomeExpenseStatsQuery = (
     }> => {
       const EMPTY_STATS = { totalIncome: 0, totalExpense: 0, difference: 0 };
       const status = filters.approval_status;
-      // Phiếu chưa chi và phiếu đã huỷ: chưa có đồng nào ra vào sổ quỹ.
-      if (status === 'CHUA_CHI' || status === 'DA_HUY') return EMPTY_STATS;
+      // Phiếu chưa chi, phiếu đã huỷ và bút toán nội bộ: không có đồng nào ra vào sổ quỹ.
+      if (status === 'CHUA_CHI' || status === 'DA_HUY' || trangThaiDangLoc(filters) === 'NOI_BO') return EMPTY_STATS;
       // Kỳ áp dụng: RPC vẫn cần danh sách voucher_id (p_voucher_ids) — đi qua
       // POST body nên không dính giới hạn URL như `.in()` trên GET.
       const [itemPlan, periodVoucherIds] = await Promise.all([

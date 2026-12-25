@@ -91,6 +91,13 @@ describe('Chi cả phiếu tổng', () => {
     expect(a.pay).toHaveBeenCalledExactlyOnceWith([con[0], con[2]]);
   });
 
+  it('quá 60 phiếu con: mỗi lượt đưa 60 phiếu, nhãn nói còn bao nhiêu', () => {
+    const a = lenh(), nhieu = Array.from({ length: 65 }, (_, i) => phieu({ id: `p${i}` }));
+    render(<VoucherBatchPayButton look="dialog" batch={dot(nhieu)} actions={a} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Chi 60 trong 65 phiếu' }));
+    expect(a.pay).toHaveBeenCalledExactlyOnceWith(nhieu.slice(0, 60));
+  });
+
   it('không phiếu con nào chi được: nút mờ kèm lý do; đợt đã chi hết: không có nút', () => {
     const chan = nut('CHUA_CHI', { pay: { allowed: false, reason: 'Bạn không giữ sổ quỹ nào.' } });
     const view = render(<VoucherBatchPayButton look="dialog" batch={dot(con)} actions={lenh()} nut={{ a: chan, c: chan }} />);

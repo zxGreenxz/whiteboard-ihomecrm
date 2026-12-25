@@ -373,7 +373,7 @@ describe('chi nhiều phiếu một lần', () => {
     await waitFor(() => expect(xong).toHaveBeenCalledTimes(1));
     expect(H.taiLen).toHaveBeenCalledTimes(1);
     expect(H.chiNhieu).toHaveBeenCalledExactlyOnceWith({
-      organizationId: 'org-1', voucherIds: ['a', 'b', 'c'], cashbookId: SO, postedOn: todayISO(), evidenceIds: [], attachmentUrls: [url],
+      organizationId: 'org-1', voucherIds: ['a', 'b', 'c'], cashbookId: SO, postedOn: todayISO(), evidenceIds: [], attachmentUrls: [url], expectedTotal: 700,
     });
     expect(H.chi).not.toHaveBeenCalled();
   });
@@ -387,7 +387,7 @@ describe('chi nhiều phiếu một lần', () => {
     expect(screen.getByText('Tổng tiền 1 phiếu').nextSibling?.textContent).toMatch(/^100/);
     fireEvent.click(nutBam('Chi 1 phiếu'));
     await waitFor(() => expect(H.chiNhieu).toHaveBeenCalledTimes(1));
-    expect(H.chiNhieu.mock.calls[0]?.[0]).toMatchObject({ voucherIds: ['a'] });
+    expect(H.chiNhieu.mock.calls[0]?.[0]).toMatchObject({ voucherIds: ['a'], expectedTotal: 100 });
   });
 
   it('còn phiếu chưa có ảnh thì phải thêm ảnh chung', () => {
