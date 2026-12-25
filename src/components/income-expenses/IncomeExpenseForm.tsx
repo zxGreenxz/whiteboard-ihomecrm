@@ -52,6 +52,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Button } from '@/components/ui/button';
 import { Plus, Trash2, ArrowUp, ArrowDown, AlertTriangle } from 'lucide-react';
 import { useVoucherSlotWarning } from '@/hooks/useVoucherSlotWarning';
+import { formatDate } from '@/lib/formatDate';
 import {
   depositAmountRequiredMessage,
   depositAmountErrorRows,
@@ -1648,7 +1649,7 @@ const IncomeExpenseFormInner = ({
                           )}
                           {' · '}{h.typeNames}
                           {' · '}{h.creatorName}
-                          {h.voucherDate ? ` · ${h.voucherDate}` : ''}
+                          {h.voucherDate ? ` · ${formatDate(h.voucherDate)}` : ''}
                           {h.approvalStatus === 'UNAPPROVED' && (
                             <span className="ml-1 text-amber-700 dark:text-amber-400">
                               ({laPhieuChi ? 'chưa chi' : 'chờ thu'})

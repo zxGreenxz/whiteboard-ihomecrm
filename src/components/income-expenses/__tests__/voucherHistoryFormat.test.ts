@@ -9,6 +9,7 @@ import {
   COORDINATE_RECORDED_TEXT,
   EMPTY_VALUE_TEXT,
   GEOFENCE_OK_UNMEASURED_TEXT,
+  RECORDED_CHANGED_TEXT,
   cancellationKindText,
   formatCellValue,
   formatMoney,
@@ -317,6 +318,38 @@ describe("humanizeChangeLog — một lần sửa hạng mục", () => {
     const so = "bbbbbbbb-0000-4000-8000-000000000001";
     const kq = humanizeChangeLog([tong(0, 0, { cols: ["account_id"], before: { account_id: null }, after: { account_id: so } })], { [so]: "Sổ Hiệp" });
     expect(kq[0].changes[0]).toMatchObject({ before: EMPTY_VALUE_TEXT, after: "Sổ Hiệp" });
+  });
+});
+
+describe("humanizeChangeLog — không để lộ mã", () => {
+  const ma = (n: number) => `cccccccc-0000-4000-8000-${String(n).padStart(12, "0")}`;
+  const sua = (before: Record<string, unknown>, after: Record<string, unknown>, over: Partial<VoucherChangeLogEntry> = {}): VoucherChangeLogEntry =>
+    ({ at: "2026-12-25T07:00:00+00:00", op: "UPDATE", scope: "VOUCHER", cols: Object.keys(after), before, after, actor_id: ma(1), actor_name: "DEMO Kế Toán", ...over });
+
+  it("mọi cột chứa mã, có nhãn hay không, đều ra tên hoặc «Đã ghi»; mục thêm, xoá, sửa đều vậy", () => {
+    const cot = ["approved_by", "verified_by", "handover_id", "contract_id", "tenant_id", "invoice_id", "shareholder_id", "account_id", "building_id", "room_id", "handover_transfer_id", "salary_staff_id"];
+    const dong = (tu: number) => Object.fromEntries(cot.map((c, i) => [c, ma(tu + i)]));
+    const kq = humanizeChangeLog([
+      sua(dong(20), dong(40)),
+      sua(Object.fromEntries(cot.map((c) => [c, null])), dong(20), { at: "2026-12-25T06:00:00+00:00" }),
+      { ...sua({}, dong(20)), op: "INSERT", cols: ["*created*"], before: null, at: "2026-12-25T05:00:00+00:00" },
+      { ...sua({}, {}), op: "DELETE", cols: ["*deleted*"], before: dong(20), after: null, at: "2026-12-25T04:00:00+00:00" },
+    ]);
+    expect(kq.map((e) => e.changes.length)).toEqual([cot.length, cot.length, 10, 10]);
+    for (const c of kq.flatMap((e) => e.changes)) expect(`${c.label} ${c.before} ${c.after}`).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}/i);
+  });
+
+  it("người ghi nhận lấy tên từ chính nhật ký; lần bàn giao có nhãn tiếng Việt", () => {
+    const [e] = humanizeChangeLog([sua({ approved_by: null, handover_id: null }, { approved_by: ma(1), handover_id: ma(9) })]);
+    expect(e!.changes.map((c) => [c.label, c.before, c.after, c.technical])).toEqual([
+      ["Lần bàn giao", EMPTY_VALUE_TEXT, COORDINATE_RECORDED_TEXT, false],
+      ["Người ghi nhận", EMPTY_VALUE_TEXT, "DEMO Kế Toán", false],
+    ]);
+  });
+
+  it("đổi từ hợp đồng này sang hợp đồng khác thì nói «Đã đổi», không ghi «Đã ghi → Đã ghi»", () => {
+    const [e] = humanizeChangeLog([sua({ contract_id: ma(5) }, { contract_id: ma(6) })]);
+    expect(e!.changes[0]).toMatchObject({ label: "Hợp đồng", before: COORDINATE_RECORDED_TEXT, after: RECORDED_CHANGED_TEXT });
   });
 });
 

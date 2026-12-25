@@ -359,7 +359,7 @@ export default function CashbooksMobilePage() {
                 {!!detail.lock_date && !detail.stopped_at && (
                   <p style={{ margin: "10px 2px 0", fontSize: 12, color: "#8d8678", display: "flex", gap: 6 }}>
                     <FileText size={14} />
-                    Sổ đã chốt tới {detail.lock_date}. Chỉ chủ tổ chức được mở khóa và phải ghi lý do.
+                    Sổ đã chốt tới {formatDate(detail.lock_date)}. Chỉ chủ tổ chức được mở khóa và phải ghi lý do.
                   </p>
                 )}
               </div>

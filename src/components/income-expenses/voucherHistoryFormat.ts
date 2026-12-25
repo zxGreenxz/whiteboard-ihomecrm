@@ -24,6 +24,7 @@ const COLUMN_LABELS: Record<string, string> = {
   tenant_id: "Khách thuê",
   contract_id: "Hợp đồng",
   invoice_id: "Hoá đơn",
+  handover_id: "Lần bàn giao",
   attachments: "Đính kèm",
   approval_status: "Trạng thái phiếu",
   approved_at: "Mốc ghi nhận",
@@ -98,6 +99,7 @@ const COLUMN_ALIAS: Record<string, string> = { collect_lng: "collect_lat" };
 /** Toạ độ người thu: chỉ nói đã ghi hay chưa, không đưa số thô lên màn kế toán. */
 const COORDINATE_COLUMNS = new Set(["collect_lat", "collect_lng"]);
 export const COORDINATE_RECORDED_TEXT = "Đã ghi";
+export const RECORDED_CHANGED_TEXT = "Đã đổi";
 
 /** Cột có nhãn nhưng ít giá trị đối soát — xếp sau các cột có nhãn khác. */
 const LATE_COLUMNS = new Set(["collect_lat"]);
@@ -161,6 +163,7 @@ export const NAMED_COLUMNS = {
   room_id: "rooms",
 } as const;
 export const UNKNOWN_NAME_TEXT = "Không rõ tên";
+const UUID_PATTERN = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 
 const pad2 = (n: number) => String(n).padStart(2, "0");
 
@@ -207,6 +210,8 @@ export const formatCellValue = (column: string, raw: unknown, names: LogNames = 
   if (text === "") return EMPTY_VALUE_TEXT;
 
   if (column in NAMED_COLUMNS) return names[text] ?? UNKNOWN_NAME_TEXT;
+  // Cột khác cũng có thể chứa mã (người ghi nhận, hợp đồng, lần bàn giao…): có tên thì nói tên, không thì chỉ nói đã ghi.
+  if (UUID_PATTERN.test(text)) return names[text] ?? COORDINATE_RECORDED_TEXT;
 
   const enumMap = ENUM_LABELS[column];
   if (enumMap && enumMap[text]) return enumMap[text];
@@ -316,11 +321,14 @@ export const humanizeChangeEntry = (
 
   const changes: FieldChange[] = columns.map((column) => {
     const label = labelOf(column);
+    const before = isCreate ? EMPTY_VALUE_TEXT : formatSide(column, entry.before, names);
+    const after = isDelete ? EMPTY_VALUE_TEXT : formatSide(column, entry.after, names);
     return {
       column,
       label: label ?? column,
-      before: isCreate ? EMPTY_VALUE_TEXT : formatSide(column, entry.before, names),
-      after: isDelete ? EMPTY_VALUE_TEXT : formatSide(column, entry.after, names),
+      before,
+      // Đổi từ mã này sang mã khác mà cả hai không có tên: «Đã ghi → Đã ghi» đọc như không đổi gì.
+      after: before === COORDINATE_RECORDED_TEXT && after === before ? RECORDED_CHANGED_TEXT : after,
       technical: label === undefined,
     };
   });
@@ -416,8 +424,13 @@ const humanizeOneSave = (group: SaveGroup, names?: LogNames): HumanChangeEntry[]
 /** Nhật ký từ mới tới cũ. Mốc `at` là giờ của giao dịch, nên các dòng của một lần lưu có cùng `at` và cùng người. */
 export const humanizeChangeLog = (
   entries: VoucherChangeLogEntry[] | null | undefined,
-  names?: LogNames,
+  tenTheoMa?: LogNames,
 ): HumanChangeEntry[] => {
+  // Người ghi nhận, người kiểm thường cũng là người thao tác, nên tên có sẵn trong chính nhật ký.
+  const names: LogNames = {
+    ...Object.fromEntries((entries ?? []).flatMap((e) => (e.actor_id && e.actor_name ? [[e.actor_id, e.actor_name]] : []))),
+    ...tenTheoMa,
+  };
   const groups: SaveGroup[] = [];
   for (const entry of entries ?? []) {
     const cuoi = groups[groups.length - 1];

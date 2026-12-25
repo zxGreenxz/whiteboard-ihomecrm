@@ -261,7 +261,12 @@ describe('chi một phiếu', () => {
     render(<Khung />);
     const { url } = await themAnh();
     fireEvent.click(nutBam('Chi'));
-    await screen.findByText('Phiếu này chỉ chi được từ sổ quỹ đã chọn lúc lập.');
+    const cau = await screen.findByText('Phiếu này chỉ chi được từ sổ quỹ đã chọn lúc lập.');
+    // Câu báo nằm trong chân hộp dính đáy, chiếm riêng một dòng trên hàng nút; nằm ngoài thì màn hẹp bị chân hộp che.
+    // jsdom không dựng hình nên chỉ kiểm được vị trí trong cây và kiểu.
+    const chan = nutBam('Chi').parentElement!;
+    expect(cau.parentElement).toBe(chan);
+    expect([chan.classList.contains('sticky'), chan.firstElementChild === cau, cau.classList.contains('basis-full')]).toEqual([true, true, true]);
     expect(xong).not.toHaveBeenCalled();
     expect(oAnh(url)).not.toBeNull();
     fireEvent.click(nutBam('Chi'));

@@ -14,8 +14,10 @@ import {
   type CashbookAccessMemberV2,
 } from "@/components/cashbooks/CashbookForm";
 import { useFinanceV2Routes, isCanonicalAccess } from "@/lib/financeV2Route";
-import { format } from "date-fns";
 import { useIsMobile } from "@/hooks/use-mobile";
+import { useMyPermissions } from "@/hooks/useMyPermissions";
+import { formatDate } from "@/lib/formatDate";
+import { canUse } from "@/lib/permissionPages";
 import { formatVND } from "@/lib/utils";
 import { InlineSkeleton } from "@/components/loading/LoadingState";
 import CashbookStopAction from "@/components/cashbooks/CashbookStopAction";
@@ -58,16 +60,19 @@ export function CashbookDetailDialog({
 
   // ── Finance V2 (route-aware): khi org của sổ có access route CANONICAL,
   //    hiển thị 2 dòng CUSTODIAN/KNOWER (get_cashbook_access_admin_v2) thay
-  //    dòng "Người được phép sử dụng". Chưa CANONICAL / RPC lỗi (vd không đủ
-  //    quyền cashbooks.share) → giữ NGUYÊN hiển thị legacy như hôm nay.
+  //    dòng "Người được phép sử dụng". Chưa CANONICAL → giữ NGUYÊN hiển thị
+  //    legacy. Máy chủ đòi quyền cashbooks.share: không có thì không hỏi và
+  //    không bày dòng phân quyền.
   const v2Routes = useFinanceV2Routes();
   const orgFromAccount = account?.organization_id ?? null;
   const orgIdQuery = useCashbookOrgId(open ? account?.id : null, orgFromAccount);
   const cashbookOrgId = orgFromAccount ?? orgIdQuery.data ?? null;
   const v2AccessMode = isCanonicalAccess(v2Routes.getOrg(cashbookOrgId));
+  const permsQuery = useMyPermissions();
+  const canSeeAccess = canUse(permsQuery.data, "cashbooks", "share");
   const accessQuery = useCashbookAccessAdminV2(
     account?.id ?? null,
-    open && v2AccessMode
+    open && v2AccessMode && canSeeAccess
   );
   const access = accessQuery.data ?? null;
   const { data: profileLabels, isLoading: dangTaiTen } = useProfileLabels(
@@ -83,6 +88,7 @@ export function CashbookDetailDialog({
     account.balance_visible ? formatVND(Number(amount)) : "—";
 
   const showV2Access = v2AccessMode && !!access;
+  const hideAccess = v2AccessMode && !!permsQuery.data && !canSeeAccess;
   const memberNames = (list: CashbookAccessMemberV2[]) =>
     list.length > 0 && dangTaiTen
       ? <InlineSkeleton label="tên người giữ sổ" width="8rem" />
@@ -142,15 +148,15 @@ export function CashbookDetailDialog({
                   value={memberNames(access.knowers) || "—"}
                 />
               </>
-            ) : (
+            ) : hideAccess ? null : (
               // Đang chờ: vạch xám trong ô (chủ chốt 02/10/2026). Đọc hỏng thì nói rõ là chưa
               // tải được — "—" dễ bị đọc thành "sổ không ai có quyền". Route chưa CANONICAL: "—".
               <Row
                 label="Phân quyền sổ:"
                 value={
-                  v2Routes.isLoading || orgIdQuery.isLoading || accessQuery.isLoading
+                  v2Routes.isLoading || orgIdQuery.isLoading || accessQuery.isLoading || (v2AccessMode && permsQuery.isLoading)
                     ? <InlineSkeleton label="phân quyền sổ" width="8rem" />
-                    : orgIdQuery.isError || accessQuery.isError
+                    : orgIdQuery.isError || accessQuery.isError || (v2AccessMode && permsQuery.isError)
                       ? <span className="text-destructive">Chưa tải được phân quyền sổ</span>
                       : "—"
                 }
@@ -160,7 +166,7 @@ export function CashbookDetailDialog({
               label="Ngày chốt số dư đầu kỳ:"
               value={
                 account.initial_date
-                  ? format(new Date(account.initial_date), "dd-MM-yyyy")
+                  ? formatDate(account.initial_date)
                   : "—"
               }
             />
@@ -187,11 +193,11 @@ export function CashbookDetailDialog({
             {account.lock_date && (
               <Row
                 label="Ngày khoá sổ:"
-                value={format(new Date(account.lock_date), "dd-MM-yyyy")}
+                value={formatDate(account.lock_date)}
               />
             )}
             {account.stopped_at && (
-              <Row label="Ngưng dùng từ:" value={format(new Date(account.stopped_at), "dd-MM-yyyy")} />
+              <Row label="Ngưng dùng từ:" value={formatDate(account.stopped_at)} />
             )}
             {account.description && (
               <Row label="Mô tả:" value={account.description} />

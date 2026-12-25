@@ -446,6 +446,11 @@ it('slot read failure stays beside items, has retry and does not block saving an
  fireEvent.change(screen.getByDisplayValue('Chi sửa ống nước'),{target:{value:'Chi sửa mới'}});
  fireEvent.click(nutLuu());await waitFor(()=>expect(h.revise).toHaveBeenCalledOnce());
 });
+it('cảnh báo trùng hạng mục ghi ngày phiếu kiểu ngày/tháng/năm',()=>{
+ h.slots={...h.slots,data:[{voucherId:'v9',code:'PC-CU',matchedAmount:1000,totalAmount:1000,typeNames:'Sửa chữa',creatorName:'An',voucherDate:'2026-12-25',approvalStatus:'APPROVED'}]};
+ const v=phieu();v.items=[{...v.items[0]!,start_date:'2026-12-01',end_date:'2026-12-31'}];moForm(v);
+ const chu=screen.getByTestId('voucher-slot-warning').textContent;expect(chu).toContain('An · 25/12/2026');expect(chu).not.toContain('2026-12-25');
+});
 describe('F06 — tháng đã chốt LN khoá phiếu có kỳ trong tháng đó', () => {
   const CAU = 'Tháng 08/2026 của toà Toà A đã chốt lợi nhuận — không ghi được phiếu có kỳ trong tháng này. Muốn ghi: mở khoá tháng ở tab Chốt LN.';
   const chotT8 = { data: { from: '2026-08-01', to: '2026-09-01', after_lock: [],
