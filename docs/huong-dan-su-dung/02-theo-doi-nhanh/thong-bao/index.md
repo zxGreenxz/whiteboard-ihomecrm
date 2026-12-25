@@ -37,7 +37,7 @@ Màn **Thông báo** gom mọi thông báo trong app gửi cho **chính bạn**:
 **Bước 5**: Ấn nút **X** trên một thông báo để xoá nó, hoặc **Xóa đã đọc** (chỉ hiện khi có thông báo đã đọc) để xoá hàng loạt các thông báo đã đọc. Xoá là vĩnh viễn và chỉ tác động thông báo của chính bạn.
 
 ::: tip Chọn loại thông báo muốn nhận
-Vào **Tài khoản** => **Thông tin cá nhân**, khung **Thông báo tôi muốn nhận**: mỗi sự kiện (Phiếu chưa chi và khoản chi cần xem lại, Phiếu của tôi được chi hoặc bị huỷ, Việc được giao cho tôi, Bàn giao tiền mặt chờ tôi xác nhận, Chốt sổ quỹ…) có hai công tắc **Trong app** (chuông và trang này) và **Đẩy về máy**. Xem [Thông tin cá nhân](/06-tai-khoan/thong-tin-ca-nhan/).
+Bấm ảnh hoặc tên ở chân menu, chọn **Cài đặt thông báo** rồi tìm **Thông báo tôi muốn nhận**. Tại đây, mỗi sự kiện (Phiếu chưa chi và khoản chi cần xem lại, Phiếu của tôi được chi hoặc bị huỷ, Việc được giao cho tôi, Bàn giao tiền mặt chờ tôi xác nhận, Chốt sổ quỹ…) có hai công tắc **Trong app** (chuông và trang này) và **Đẩy về máy**. Xem [Thông tin cá nhân](/06-tai-khoan/thong-tin-ca-nhan/).
 :::
 
 ## Trên điện thoại

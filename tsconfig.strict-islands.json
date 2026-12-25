@@ -1676,7 +1676,6 @@
     "src/pages/account/AccountMobilePage.tsx",
     "src/pages/account/NotificationSettingsPage.tsx",
     "src/pages/account/ProfilePage.tsx",
-    "src/pages/account/SubscriptionPage.tsx",
     "src/pages/admin/UsersPage.tsx",
     "src/pages/assets/AssetsPage.tsx",
     "src/pages/auth/AcceptInvitation.tsx",

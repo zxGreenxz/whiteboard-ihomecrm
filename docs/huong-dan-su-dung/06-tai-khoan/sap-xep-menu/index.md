@@ -23,7 +23,7 @@ Bạn có thể đưa những mục hay dùng lên đầu, gom chúng vào một
 
 ## Hướng dẫn từng bước
 
-**Bước 1**: Ở chân menu trái, bấm **Sắp xếp menu**. Trên điện thoại, mở một trang có nút **☰** ở góc trên bên trái (ví dụ **Kho vật tư** hoặc **Gói cước**), chạm **☰** rồi chạm **Sắp xếp menu**.
+**Bước 1**: Ở chân menu trái, bấm **Sắp xếp menu**. Trên điện thoại, mở một trang có nút **☰** ở góc trên bên trái (ví dụ **FAQ**), chạm **☰** rồi chạm **Sắp xếp menu**.
 
 ![Bước 1 - Nút Sắp xếp menu ở chân menu trái](./images/buoc-01-nut-sap-xep.webp)
 
@@ -59,7 +59,7 @@ Bạn có thể đưa những mục hay dùng lên đầu, gom chúng vào một
 | Tình huống | Nguyên nhân & cách xử lý |
 |---|---|
 | Không thấy một mục mà đồng nghiệp có | Tài khoản của bạn không có quyền xem trang đó, hoặc bạn đã ẩn nó. Xem phần **Đang ẩn** trước, rồi hỏi người quản lý phân quyền. |
-| Không đổi được tên nhóm chữ xám (**BÁO CÁO**, **TÀI KHOẢN**…) | Đúng thiết kế: nhóm chữ xám cố định. Bạn kéo được mục qua lại giữa các nhóm; nhóm không còn mục nào thì tự ẩn. |
+| Không đổi được tên nhóm chữ xám (**BÁO CÁO**, **THEO DÕI NHANH**…) | Đúng thiết kế: nhóm chữ xám cố định. Bạn kéo được mục qua lại giữa các nhóm; nhóm không còn mục nào thì tự ẩn. |
 | CRM có trang mới | Trang mới tự hiện ở vị trí mặc định của nó, không cần sắp xếp lại. |
 | Báo **Chưa lưu được cách sắp xếp menu** | Bản đang sửa vẫn còn trên màn hình. Kiểm tra mạng rồi bấm **Lưu** lại. |
 | Báo **Đang mất mạng nên chưa lưu được** | Giữ trang này mở. Có mạng lại thì CRM tự lưu, không cần bấm lại. |

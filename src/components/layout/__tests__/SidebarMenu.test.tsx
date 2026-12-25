@@ -24,7 +24,7 @@ vi.mock('@/hooks/useAuth', () => ({
 }));
 vi.mock('@/hooks/useProfile', () => ({ useProfile: () => ({ data: { full_name: 'Nguyễn Văn A' } }) }));
 
-import Sidebar from '../Sidebar';
+import Sidebar, { navigationGroups } from '../Sidebar';
 import { parseSavedMenu } from '../sidebarMenuLayout';
 import type { SidebarMenuPreference } from '../useSidebarMenu';
 
@@ -224,6 +224,45 @@ describe('Cài đặt hệ thống', () => {
     expect(menuText()).not.toContain('Danh mục khác');
     expect(menuText()).toContain('Cài đặt chung');
     expect(nav().querySelectorAll('a[href="/settings/templates"]')).toHaveLength(1);
+  });
+});
+
+describe('hồ sơ ở chân menu', () => {
+  it('không đưa lại mục tài khoản từ menu đã lưu vào danh mục hoặc trình sắp xếp', async () => {
+    stored = {
+      v: 1,
+      groups: [
+        { id: 'tai-khoan', items: [{ id: 'tai-khoan', pages: ['/account/subscription'] }] },
+        { id: 'theo-doi-nhanh', items: ['/account/profile'] },
+      ],
+    };
+    mount();
+    expect(navigationGroups.some(group => group.id === 'tai-khoan')).toBe(false);
+    expect(nav().querySelector('a[href^="/account/"]')).toBeNull();
+    expect(menuText()).not.toContain('TÀI KHOẢN');
+    const profile = screen.getByRole('link', { name: /Mở hồ sơ cá nhân/ });
+    expect(profile.contains(screen.getByText('Nguyễn Văn A'))).toBe(true);
+    expect(profile.getAttribute('href')).toBe('/account/profile');
+    fireEvent.click(screen.getByText('Nguyễn Văn A'));
+    expect(profile.getAttribute('aria-current')).toBe('page');
+    await openEditor();
+    for (const key of ['g:tai-khoan', 's:tai-khoan', 'p:/account/profile', 'p:/account/subscription']) {
+      expect(rowKeys()).not.toContain(key);
+    }
+    expect(save).not.toHaveBeenCalled();
+  });
+
+  it('khi thu gọn và không có quyền nghiệp vụ, vẫn dùng được ảnh và bàn phím', () => {
+    io.perms = {};
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter><Sidebar collapsed /></MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const profile = screen.getByRole('link', { name: /Mở hồ sơ cá nhân/ });
+    expect(profile.tabIndex).toBe(0);
+    fireEvent.click(screen.getByText('NA'));
+    expect(profile.getAttribute('aria-current')).toBe('page');
   });
 });
 
