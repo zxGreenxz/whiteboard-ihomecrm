@@ -38,7 +38,7 @@ export function restoredReceipt(url: string, item: SavedPhoto) {
 
 /** Upload lên Storage, trả public URL. Throw lỗi thật của bucket nếu fail. */
 export const uploadReceiptToStorage = async (
-  file: File, invoiceId?: string, onProgress?: (progress: UploadProgress) => void,
+  file: File, invoiceId?: string, onProgress?: (progress: UploadProgress) => void, signal?: AbortSignal,
 ): Promise<string> => {
   const invalid = validateReceiptFile(file);
   if (invalid) throw new Error(invalid);
@@ -57,6 +57,6 @@ export const uploadReceiptToStorage = async (
   const fileName = `${user.id}/${crypto.randomUUID()}_receipt.${ext}`;
   return uploadFile('payment-receipts', fileName, file, {
     ...(field && { field }), imagePolicy: 'evidence',
-    resilient: { onProgress }, maxBytes: MAX_ATTACHMENT_BYTES,
+    resilient: { onProgress, signal }, maxBytes: MAX_ATTACHMENT_BYTES,
   });
 };

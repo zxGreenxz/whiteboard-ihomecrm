@@ -259,7 +259,7 @@ export function PeriodFeePanel({ billingMonth, onBillingMonthChange, onClose, ca
   const [payer, setPayer] = useState('');
   const [batchBook, setBatchBook] = useState<string | null>(null);
   const [batchDate, setBatchDate] = useState(() => todayISO());
-  const { batchAtts, setBatchAtts, batchFileRef, batchProgress, pickBatchFile, onBatchFile } = useBatchReceipts();
+  const { batchAtts, resetBatchImages, otherPeriod, batchFileRef, batchProgress, pickBatchFile, onBatchFile } = useBatchReceipts(period);
   const batchRoot=useRef<HTMLDivElement>(null);
   const [batchErrors,setBatchErrors]=useState<Record<string,string>>({});
   const [batchError,setBatchError]=useState<string|null>(null);
@@ -273,7 +273,7 @@ export function PeriodFeePanel({ billingMonth, onBillingMonthChange, onClose, ca
   const batchTotal = batchLines.reduce((s, l) => s + (l.amount || 0), 0);
   const saveBatch = async () => {
     const book = batchBook ?? S.defaultBookId;
-    if (batchLocked || batchProgress) return;
+    if (batchLocked || batchProgress || otherPeriod) return;
     const errors:Record<string,string>={};
     if (!batchDate) errors.batchDate='Chọn ngày phiếu';
     if (!batchLines.length) errors.batchLines='Thêm ít nhất một dòng bảo trì';
@@ -291,7 +291,7 @@ export function PeriodFeePanel({ billingMonth, onBillingMonthChange, onClose, ca
         attachments: batchAtts,
       });
       if (result.ketQuaChi) baoLapPhieu(result.ketQuaChi);
-      setCreateOpen(false); setBatchLines([]); setPayer(''); setBatchAtts([]);
+      setCreateOpen(false); setBatchLines([]); setPayer(''); resetBatchImages();
     } catch (ex) {
       const message=voucherFailureMessage(ex,'tạo đợt bảo trì');setBatchError(message);toast.error(message);
       if(ex instanceof VoucherPartialError){setBatchReceipts([...ex.completedIds]);setBatchLocked(true);}
@@ -690,7 +690,13 @@ export function PeriodFeePanel({ billingMonth, onBillingMonthChange, onClose, ca
             <button type="button" className={'ptt-batch-create' + (createOpen ? ' on' : '')} disabled={!canRecordPayment} onClick={() => { setCreateOpen((v) => !v); if (!createOpen && batchLines.length === 0) addLine(); }}><Plus />Tạo phiếu tổng</button>
           </div>
 
-          {createOpen && (
+          {createOpen && otherPeriod && (
+            <div className="ptt-note info">
+              <span>Ảnh phiếu tổng thuộc bản nháp kỳ {otherPeriod}. </span>
+              <button type="button" className="underline" onClick={() => onBillingMonthChange(otherPeriod)}>Quay lại kỳ {otherPeriod}</button>
+            </div>
+          )}
+          {createOpen && !otherPeriod && (
             <div ref={batchRoot} className="ptt-batch-form">
               {batchError && <p role="alert" className="text-sm text-destructive">{batchError}</p>}
               {batchReceipts.map(id=><a className="block text-sm underline" key={id} href={`/income-expense/voucher/${id}`}>Mở phiếu {id}</a>)}
@@ -725,7 +731,7 @@ export function PeriodFeePanel({ billingMonth, onBillingMonthChange, onClose, ca
               <div className="ptt-batch-foot">
                 <span className="ptt-batch-totallbl">Tổng phiếu</span>
                 <span className="ptt-batch-total">{fmtFull(batchTotal)}</span>
-                <button type="button" className="ptt-btn ghost" onClick={() => setCreateOpen(false)}>Hủy</button>
+                <button type="button" className="ptt-btn ghost" disabled={createBatch.isPending} onClick={() => { setCreateOpen(false); if (!batchLocked) resetBatchImages(); }}>Hủy</button>
                 <button type="button" className="ptt-btn go" disabled={createBatch.isPending || batchLocked || !!batchProgress} onClick={saveBatch}>{createBatch.isPending ? <span className="ub-spin" /> : <Check />}Lưu phiếu tổng · {batchLines.length} tòa</button>
               </div>
             </div>

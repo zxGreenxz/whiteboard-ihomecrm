@@ -172,7 +172,7 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
   const [payer, setPayer] = useState('');
   const [batchBook, setBatchBook] = useState<string | null>(null);
   const [batchDate, setBatchDate] = useState(() => todayISO());
-  const { batchAtts, setBatchAtts, batchFileRef, batchProgress, pickBatchFile, onBatchFile } = useBatchReceipts();
+  const { batchAtts, resetBatchImages, otherPeriod, batchFileRef, batchProgress, pickBatchFile, onBatchFile } = useBatchReceipts(period);
   const batchRoot=useRef<HTMLDivElement>(null);
   const [batchErrors,setBatchErrors]=useState<Record<string,string>>({});
   const [batchError,setBatchError]=useState<string|null>(null);
@@ -186,7 +186,7 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
   const batchTotal = batchLines.reduce((s, l) => s + (l.amount || 0), 0);
   const saveBatch = async () => {
     const book = batchBook ?? S.defaultBookId;
-    if (batchLocked || batchProgress) return;
+    if (batchLocked || batchProgress || otherPeriod) return;
     const errors:Record<string,string>={};
     if (!batchDate) errors.batchDate='Chọn ngày phiếu';
     if (!batchLines.length) errors.batchLines='Thêm ít nhất một dòng bảo trì';
@@ -200,7 +200,7 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
     try {
       const result=await createBatch.mutateAsync({ payerName: payer, voucherDate: batchDate, accountId: book ?? '', lines: batchLines, attachments: batchAtts });
       if (result.ketQuaChi) baoLapPhieu(result.ketQuaChi);
-      setCreateOpen(false); setBatchLines([]); setPayer(''); setBatchAtts([]);
+      setCreateOpen(false); setBatchLines([]); setPayer(''); resetBatchImages();
     } catch (ex) {
       const message=voucherFailureMessage(ex,'tạo đợt bảo trì');setBatchError(message);toast.error(message);
       if(ex instanceof VoucherPartialError){setBatchReceipts([...ex.completedIds]);setBatchLocked(true);}
@@ -552,7 +552,13 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
             <div className="ptt-m-batch">
               <button type="button" className={'ptt-batch-create wide' + (createOpen ? ' on' : '')} disabled={!canRecordPayment} onClick={() => { setCreateOpen((v) => !v); if (!createOpen && batchLines.length === 0) addLine(); }}><Plus />Tạo phiếu tổng mới</button>
 
-              {createOpen && (
+              {createOpen && otherPeriod && (
+                <div className="ptt-note info">
+                  <span>Ảnh phiếu tổng thuộc bản nháp kỳ {otherPeriod}. </span>
+                  {onBillingMonthChange && <button type="button" className="underline" onClick={() => onBillingMonthChange(otherPeriod)}>Quay lại kỳ {otherPeriod}</button>}
+                </div>
+              )}
+              {createOpen && !otherPeriod && (
                 <div className="ptt-batch-form m">
                   <label className="ptt-field"><span className="ptt-field-lbl">Nhà cung cấp</span><input className="ptt-field-in" value={payer} placeholder="Tên NCC" onChange={(e) => setPayer(e.target.value)} /></label>
                   <div className="ptt-edit-row">
@@ -583,7 +589,7 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
                   <div className="ptt-batch-foot">
                     <span className="ptt-batch-totallbl">Tổng</span>
                     <span className="ptt-batch-total">{fmtFull(batchTotal)}</span>
-                    <button type="button" className="ptt-btn ghost sm" onClick={() => setCreateOpen(false)}>Hủy</button>
+                    <button type="button" className="ptt-btn ghost sm" disabled={createBatch.isPending} onClick={() => { setCreateOpen(false); if (!batchLocked) resetBatchImages(); }}>Hủy</button>
                     <button type="button" className="ptt-btn go sm" disabled={createBatch.isPending || batchLocked || !!batchProgress} onClick={saveBatch}>{createBatch.isPending ? <span className="ub-spin" /> : <Check />}Lưu</button>
                   </div>
                 </div>

@@ -230,6 +230,38 @@ describe('Phí kỳ: phiếu trong ô mở đúng hộp chung và mở được 
 // Lưu phiếu tổng bảo trì: một câu theo kết quả thật (mấy phiếu đã chi, thiếu gì), không phải câu chung chung.
 describe('Phí kỳ — lập phiếu tổng bảo trì', () => {
   afterEach(() => { vi.restoreAllMocks(); });
+  it.each(['panel', 'sheet'] as const)('%s giữ ảnh đúng kỳ và bỏ kết quả đến sau khi hủy phiếu tổng', async surface => {
+    let finish!: (url: string) => void;
+    const pending = new Promise<string>(resolve => { finish = resolve; });
+    H.upload.mockReturnValueOnce(pending);
+    const form = (billingMonth: string) => surface === 'panel'
+      ? <PeriodFeePanel {...props} billingMonth={billingMonth} />
+      : <PeriodFeeSheet {...props} billingMonth={billingMonth} show />;
+    const view = render(form('2026-09'), { wrapper: wrapper() });
+    fireEvent.click(view.container.querySelector(surface === 'panel' ? '.ptt-trigger' : '.ptt-m-trigger')!);
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${FEE_CATEGORIES.find(c => c.family === 'MAINTENANCE_BATCH')!.label}`) }));
+    fireEvent.click(await screen.findByRole('button', { name: /Tạo phiếu tổng/ }));
+    const send = () => fireEvent.change(Array.from(view.container.querySelectorAll('input[type=file]')).at(-1)!, {
+      target: { files: [new File(['test'], 'bill.jpg', { type: 'image/jpeg' })] },
+    });
+    send();
+    view.rerender(form('2026-10'));
+    expect(screen.queryByRole('button', { name: /^Lưu/ })).toBeNull();
+    await act(async () => { finish('https://proof.test/sep.jpg'); await pending; });
+    expect(screen.getByRole('button', { name: /Quay lại kỳ 2026-09/ })).toBeTruthy();
+    view.rerender(form('2026-09'));
+    expect(view.container.querySelector('.urt-has')).toBeTruthy();
+    const late = new Promise<string>(resolve => { finish = resolve; });
+    H.upload.mockReturnValueOnce(late);
+    send();
+    const signal = H.upload.mock.calls.at(-1)![3];
+    fireEvent.click(screen.getByRole('button', { name: 'Hủy' }));
+    expect(signal.aborted).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: /Tạo phiếu tổng/ }));
+    await act(async () => { finish('https://proof.test/late.jpg'); await late; });
+    expect(view.container.querySelector('.urt-has')).toBeNull();
+  });
+
   it.each(['panel', 'sheet'] as const)('%s khoá lưu phiếu tổng khi tải, mở lại nếu ảnh lỗi', async surface => {
     let fail!: (error: Error) => void;
     const pending = new Promise<string>((_, reject) => { fail = reject; });

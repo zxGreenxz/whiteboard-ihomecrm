@@ -40,10 +40,11 @@ describe('uploadFileDetailed — đường chịu mạng chập chờn', () => {
   it('ảnh chụp phiếu lớn nén một lần, truyền tiến độ thật và giữ chính sách ảnh màn hình', async () => {
     const onProgress = vi.fn();
     const camera = new File([new Uint8Array(1500000)], 'bill.jpg', { type: 'image/jpeg' });
+    const signal = new AbortController().signal;
     h.compress.mockClear();
     h.resilient.mockResolvedValue({ path: 'u/bill.webp', attempts: 1, elapsedMs: 100 });
-    await uploadReceiptToStorage(camera, undefined, onProgress);
-    expect(h.resilient).toHaveBeenCalledWith('payment-receipts', expect.any(String), camera, expect.objectContaining({ onProgress }));
+    await uploadReceiptToStorage(camera, undefined, onProgress, signal);
+    expect(h.resilient).toHaveBeenCalledWith('payment-receipts', expect.any(String), camera, expect.objectContaining({ onProgress, signal }));
     expect(h.compress).toHaveBeenCalledExactlyOnceWith(camera, expect.objectContaining({ profile: 'evidence', quality: 0.77 }));
     await uploadReceiptToStorage(anh(1500000), undefined, onProgress);
     expect(h.compress.mock.calls.at(-1)?.[1]).not.toHaveProperty('quality');
