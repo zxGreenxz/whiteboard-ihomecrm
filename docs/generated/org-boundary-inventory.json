@@ -1,8 +1,8 @@
 {
   "note": "Sinh bằng máy. Giai đoạn LẤY TỪ việc quét docs/plans/PLAN-TACH-DU-LIEU-DA-CONG-TY-V2.md, miễn trừ LẤY TỪ app_private.org_boundary_exemptions. Đừng sửa tay.",
   "projectRef": "tryymsxyyckgbrmmvozx",
-  "capturedAt": "2026-12-23T16:39:00.287Z",
-  "catalogFingerprint": "a3a190ac08691518c44712515624d8490c06920d46dd460a6cb8712b355a865e",
+  "capturedAt": "2026-12-25T05:41:58.607Z",
+  "catalogFingerprint": "06389583f4bd06d184f2b4bc0774861e634bdbf364ac39516f86af1671846ba5",
   "counts": {
     "DA_CO_BOUNDARY": 277,
     "NO_ORG_COLUMN": 22,

@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-25T05:30:48.786Z",
+  "generatedAt": "2026-12-25T05:47:58.661Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1097,
-    "unknown": 94,
+    "ledger-applied": 1100,
+    "unknown": 91,
     "catalog-proven": 210,
     "superseded": 15
   },
@@ -16138,14 +16138,9 @@
       "name": "loi_nhuan_theo_thang_phat_sinh",
       "scheme": "timestamp14",
       "sha256": "2a576a2c63da1417b463cc4a470db2645e0b33953ce13a84bacce644d7fa2738",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:public.profit_unpaid_expense_since_v1",
-        "function:public.profit_unpaid_expense_counted_v1",
-        "function:app_private.profit_line_locked_month_since_v1",
-        "function:app_private.ie_touches_old_closed_profit_v1",
-        "function:app_private.ie_expense_pay_delta_ok_v1"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T05:34:35.967Z|bien-nhan-backup"
       ]
     },
     {
@@ -16154,14 +16149,9 @@
       "name": "mot_duong_thu_chi",
       "scheme": "timestamp14",
       "sha256": "f8e4789740db81b542ef9ef256dd60eaa3e3df4c5f57b2248bfe6813a4d5f1e4",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "table:app_private.thu_chi_canh_bao",
-        "function:app_private.thu_chi_mot_duong_v1",
-        "function:app_private.thu_chi_theo_luat_cu_v1",
-        "function:app_private.thu_chi_nguoi_bam_v1",
-        "function:app_private.thu_chi_giu_so_v1"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T05:37:35.836Z|bien-nhan-backup"
       ]
     },
     {
@@ -16170,11 +16160,9 @@
       "name": "hermes_theo_mot_duong",
       "scheme": "timestamp14",
       "sha256": "7b8bd81de296a589b9f2caef9b3f6e57eeab09278d6f6a3e40909e52962fbc07",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:app_private.salary_chan_hoa_hong_chua_chi_v1",
-        "function:app_private.copilot_chan_phieu_chi_v1"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T05:41:23.731Z|bien-nhan-backup"
       ]
     },
     {

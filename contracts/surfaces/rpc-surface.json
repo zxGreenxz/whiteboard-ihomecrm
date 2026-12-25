@@ -2,20 +2,20 @@
   "$comment": "BỀ MẶT RPC — hợp đồng ở biên TypeScript ↔ PostgreSQL, nơi mà không có nó thì hợp đồng chỉ là một chuỗi ký tự. Sinh từ HAI nguồn (call site trong mã nguồn + catalog live đã normalize) theo plan §P1.7; KHÔNG sinh từ văn bản migration vì 628 file không khớp ledger chính xác. Chỉ ghi RPC ĐANG ĐƯỢC GỌI: ghi cả 1040 hàm sẽ tạo file đổi theo mọi migration nội bộ và người ta sẽ ngừng đọc diff của nó. Sinh bởi scripts/generate-rpc-surface.mjs; kiểm bởi scripts/check-rpc-surface.mjs.",
   "generatedFrom": {
     "sourceCallSites": 3590,
-    "catalogFunctions": 1778,
+    "catalogFunctions": 1786,
     "schemas": [
       "public",
       "api"
     ]
   },
   "counts": {
-    "calledRpcs": 435,
+    "calledRpcs": 441,
     "byRisk": {
-      "normal": 343,
+      "normal": 349,
       "financial": 91,
       "infrastructure": 1
     },
-    "securityDefiner": 399
+    "securityDefiner": 405
   },
   "missingOnServer": [],
   "rpcs": {
@@ -7349,6 +7349,126 @@
       ],
       "callers": [
         "src/hooks/staff-day/useStaffDay.ts"
+      ],
+      "risk": "normal"
+    },
+    "thu_chi_chi_nhieu_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "input jsonb",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public, app_private",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/thuChi/cuaMayChu.ts"
+      ],
+      "risk": "normal"
+    },
+    "thu_chi_chi_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "input jsonb",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, app_private",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/thuChi/cuaMayChu.ts"
+      ],
+      "risk": "normal"
+    },
+    "thu_chi_hoan_tac_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "input jsonb",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, app_private",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/thuChi/cuaMayChu.ts"
+      ],
+      "risk": "normal"
+    },
+    "thu_chi_huy_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "input jsonb",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, app_private",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/thuChi/cuaMayChu.ts"
+      ],
+      "risk": "normal"
+    },
+    "thu_chi_thao_tac_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_ids uuid[]",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public, app_private",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/thuChi/cuaMayChu.ts"
+      ],
+      "risk": "normal"
+    },
+    "thu_chi_tra_luong_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "input jsonb",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public, app_private",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/thuChi/cuaMayChu.ts"
       ],
       "risk": "normal"
     },

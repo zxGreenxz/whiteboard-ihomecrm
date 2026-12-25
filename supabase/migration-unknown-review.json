@@ -1350,69 +1350,6 @@
           "trich_doan": "describe('zalo_worker_send_facts_v1', () => {"
         }
       ]
-    },
-    "supabase/migrations/20261224204937_loi_nhuan_theo_thang_phat_sinh.sql": {
-      "sha256": "2a576a2c63da1417b463cc4a470db2645e0b33953ce13a84bacce644d7fa2738",
-      "missingObjects": [
-        "function:public.profit_unpaid_expense_since_v1",
-        "function:public.profit_unpaid_expense_counted_v1",
-        "function:app_private.profit_line_locked_month_since_v1",
-        "function:app_private.ie_touches_old_closed_profit_v1",
-        "function:app_private.ie_expense_pay_delta_ok_v1"
-      ],
-      "ketLuan": "chua-ap-dung-cho-y",
-      "lyLe": "Phiếu chi chưa chi từ kỳ 12/2026 tính vào lợi nhuận tháng phát sinh. 41 ca trên PostgreSQL thật. Chờ forward lane, áp ngay trước 20261224204938.",
-      "bangChung": [
-        {
-          "duong_dan": "supabase/migrations/20261224204937_loi_nhuan_theo_thang_phat_sinh.sql",
-          "trich_doan": "CREATE OR REPLACE FUNCTION public.profit_unpaid_expense_since_v1("
-        },
-        {
-          "duong_dan": "scripts/__tests__/loi-nhuan-thang-phat-sinh-sql.test.mjs",
-          "trich_doan": "moNen"
-        }
-      ]
-    },
-    "supabase/migrations/20261224204938_mot_duong_thu_chi.sql": {
-      "sha256": "f8e4789740db81b542ef9ef256dd60eaa3e3df4c5f57b2248bfe6813a4d5f1e4",
-      "missingObjects": [
-        "table:app_private.thu_chi_canh_bao",
-        "function:app_private.thu_chi_mot_duong_v1",
-        "function:app_private.thu_chi_theo_luat_cu_v1",
-        "function:app_private.thu_chi_nguoi_bam_v1",
-        "function:app_private.thu_chi_giu_so_v1"
-      ],
-      "ketLuan": "chua-ap-dung-cho-y",
-      "lyLe": "Lõi Chi, Hoàn tác, Huỷ dùng chung, luật mới nằm sau công tắc thu_chi.mot_duong.v1 đang tắt; khi tắt chín cửa cũ chạy thân cũ. 44 ca lõi và 34 ca nhiều phiên trên PostgreSQL thật. Chờ forward lane, áp sau 20261224204937.",
-      "bangChung": [
-        {
-          "duong_dan": "supabase/migrations/20261224204938_mot_duong_thu_chi.sql",
-          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.thu_chi_mot_duong_v1("
-        },
-        {
-          "duong_dan": "scripts/__tests__/mot-duong-thu-chi-sql.test.mjs",
-          "trich_doan": "describe('chín cửa cũ'"
-        }
-      ]
-    },
-    "supabase/migrations/20261224204939_hermes_theo_mot_duong.sql": {
-      "sha256": "7b8bd81de296a589b9f2caef9b3f6e57eeab09278d6f6a3e40909e52962fbc07",
-      "missingObjects": [
-        "function:app_private.salary_chan_hoa_hong_chua_chi_v1",
-        "function:app_private.copilot_chan_phieu_chi_v1"
-      ],
-      "ketLuan": "chua-ap-dung-cho-y",
-      "lyLe": "Hermes, Copilot và khoá bảng lương đọc luật chi mới khi công tắc bật. Chờ forward lane, áp sau 20261224204938.",
-      "bangChung": [
-        {
-          "duong_dan": "supabase/migrations/20261224204939_hermes_theo_mot_duong.sql",
-          "trich_doan": "CREATE OR REPLACE FUNCTION app_private.copilot_chan_phieu_chi_v1("
-        },
-        {
-          "duong_dan": "src/lib/__tests__/copilotStandingGrantsMigration.test.ts",
-          "trich_doan": "hermes_theo_mot_duong"
-        }
-      ]
     }
   }
 }

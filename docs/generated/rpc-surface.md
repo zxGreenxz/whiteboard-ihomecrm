@@ -16,17 +16,17 @@ còn Edge Function (Deno), `services/` và `infra/` nằm ngoài hoàn toàn.
 
 | Chỉ số | Giá trị |
 |---|---|
-| RPC được gọi từ mã nguồn | 435 |
-| Hàm trong catalog (public + api) | 1778 |
+| RPC được gọi từ mã nguồn | 441 |
+| Hàm trong catalog (public + api) | 1786 |
 | File mã nguồn đã quét | 3590 |
-| SECURITY DEFINER | 399 |
+| SECURITY DEFINER | 405 |
 | **Gọi mà server KHÔNG CÓ** | **0** |
 
 ## Theo mức rủi ro
 
 | Mức | Số RPC | Nghĩa là |
 |---|---|---|
-| thường | 343 | còn lại |
+| thường | 349 | còn lại |
 | tiền | 91 | có nơi gọi nằm trong màn tiền — sai là sai sổ sách |
 | hạ tầng | 1 | nơi gọi thuộc Network Center |
 
