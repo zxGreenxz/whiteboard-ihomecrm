@@ -17,6 +17,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { DataTablePagination } from '@/components/ui/data-table-pagination';
 import EmptyState from '@/components/ui/EmptyState';
 import { StorageImage } from '@/components/ui/storage-image';
+import { ReceiptThumbnail } from '@/components/ui/receipt-thumbnail';
 import { AttachmentLightbox } from '@/components/ui/attachment-lightbox';
 import { openStoredFile } from '@/lib/storage';
 import {
@@ -130,11 +131,10 @@ const AttachmentPreview = ({ urls }: AttachmentPreviewProps) => {
               setLightboxIdx(0);
             }}
           >
-            <StorageImage
+            <ReceiptThumbnail
               value={first}
               alt="Đính kèm"
               className="h-7 w-7 rounded border border-zinc-200 object-cover hover:ring-2 hover:ring-blue-300"
-              loading="lazy"
             />
             {extra > 0 && (
               <span className="ml-0.5 text-[10px] text-muted-foreground">
@@ -151,6 +151,7 @@ const AttachmentPreview = ({ urls }: AttachmentPreviewProps) => {
           <StorageImage
             value={first}
             alt="Đính kèm full-size"
+            loading="eager"
             className="max-h-[420px] max-w-[460px] object-contain rounded"
           />
         </HoverCardContent>

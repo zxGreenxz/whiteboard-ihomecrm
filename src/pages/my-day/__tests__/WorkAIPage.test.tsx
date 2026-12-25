@@ -119,7 +119,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 describe("Gợi ý và đánh giá", () => {
-  it("khóa đúng tòa khi tạo và cho đọc lại tệp bị lỗi riêng từng lượt", async () => {
+  it("Hôm nay hiện tên gợi nhớ riêng, giữ đúng tòa và không gửi tên khách khi tạo việc", async () => {
     const data = board(false);
     api.rpc.mockImplementation(async (fn) => ({
       error: null,
@@ -132,6 +132,7 @@ describe("Gợi ý và đánh giá", () => {
                 suggestions: [
                   {
                     ...data.suggestions[0],
+                    contact_alias: "Khách Mẫu - 401 - Toà A",
                     building_id: "b",
                     room: "401",
                     source_kind: "video",
@@ -142,6 +143,8 @@ describe("Gợi ý và đánh giá", () => {
     }));
     const entry = renderEntry();
     expect(await screen.findByText(/Video ngày/)).toBeTruthy();
+    expect(screen.getByText("Khách Mẫu - 401 - Toà A")).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Sửa quạt" })).toBeTruthy();
     expect(screen.getByText("Toà A · Phòng 401")).toBeTruthy();
     expect(screen.queryByLabelText("Chọn toà nếu có")).toBeNull();
     fireEvent.click(screen.getByText("Tạo nhanh"));
@@ -152,6 +155,28 @@ describe("Gợi ý và đánh giá", () => {
       }),
     );
     entry.unmount();
+  });
+  it("Gợi ý chỉ hiện tên trên đúng thẻ chờ, chấp nhận thiếu tên hoặc tên null", async () => {
+    const data = board(false);
+    const item = data.suggestions[0]!;
+    api.rpc.mockResolvedValueOnce({
+      error: null,
+      data: {
+        ...data,
+        suggestions: [
+          item,
+          { ...item, id: "s2", title: "Sửa đèn", contact_alias: null },
+          { ...item, id: "s3", title: "Sửa cửa", contact_alias: "Khách Mẫu - 402 - Toà A" },
+          { ...item, id: "s4", state: "confirmed", contact_alias: "Khách cũ - 403 - Toà A" },
+        ],
+      },
+    });
+    open(false);
+    const card = await screen.findByRole("article", { name: "Sửa cửa" });
+    expect(within(card).getByText("Khách Mẫu - 402 - Toà A")).toBeTruthy();
+    expect(screen.getAllByText("Khách Zalo")).toHaveLength(1);
+    expect(screen.queryByText("Khách cũ - 403 - Toà A")).toBeNull();
+    expect(screen.getAllByRole("button", { name: "Tạo nhanh" })).toHaveLength(3);
   });
   it("chỉ cho đọc lại tệp của chính người dùng", async () => {
     open(false);

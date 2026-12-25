@@ -211,7 +211,9 @@ async function transfer(bucket: string, path: string, file: File, options: Uploa
     ? identityOriginal(file)
     : await compressImage(file, {
         ...(options.imagePolicy === 'evidence' ? { profile: 'evidence' as const } : {}),
-        // Giữ độ phân giải của chứng từ, chỉ hạ chất lượng ảnh thông thường.
+        // Ảnh JPEG lớn của phiếu: mã hoá một lần, giữ cạnh 1600px để đọc chữ nhỏ.
+        ...(bucket === 'payment-receipts' && options.imagePolicy === 'evidence'
+          && file.size >= 1024 * 1024 && /^image\/jpe?g$/i.test(file.type) ? { quality: 0.77 } : {}),
         ...(options.imagePolicy === 'evidence' ? {} : { targetBytes: 420 * 1024 }),
         signal: options.resilient?.signal,
       });

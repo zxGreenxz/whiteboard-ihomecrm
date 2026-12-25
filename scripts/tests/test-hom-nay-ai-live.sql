@@ -7,7 +7,7 @@ DECLARE
  rented uuid; empty_room uuid; media_conv uuid; batch_binding uuid; directory jsonb; batch jsonb;
  sources int; media_sources int; kind_list text[]:='{}'; sources_total int:=0; try_id uuid;
  worker_uid constant text:='90909090909090909';
- chat_grant uuid; op text;
+ chat_grant uuid; op text; repair_id uuid; repair_msg uuid; media_tip uuid;
 BEGIN
  IF NOT EXISTS(SELECT 1 FROM test_env.danh_dau WHERE ref='hzulujxgonszuleqticb') THEN RAISE EXCEPTION 'Chỉ TEST'; END IF;
  SELECT u.id INTO STRICT owner_id FROM auth.users u JOIN public.organization_memberships mm ON mm.user_id=u.id
@@ -44,7 +44,7 @@ BEGIN
  WHERE bld.organization_id=org_id AND bld.deleted_at IS NULL AND NOT bld.is_virtual AND public.can_access_building(bld.id)
    AND app_private.duty_can_view_v1(m,bld.id) AND NOT app_private.building_excluded_v1(bld.id)
    AND (SELECT count(*) FROM public.contracts ct WHERE ct.room_id=rr.id AND ct.organization_id=org_id
-          AND ct.deleted_at IS NULL AND ct.status='ACTIVE' AND ct.start_date<=d)=1
+          AND ct.deleted_at IS NULL AND ct.status='ACTIVE' AND ct.start_date<=public.vn_local_date(now()-interval '15 minutes'))=1
    AND NOT EXISTS(SELECT 1 FROM public.contracts ct WHERE ct.room_id=free.id AND ct.organization_id=org_id
           AND ct.deleted_at IS NULL AND ct.status='ACTIVE')
  ORDER BY bld.id,rr.id,free.id LIMIT 1;
@@ -148,6 +148,7 @@ BEGIN
  b:=public.work_ai_board_v1(org_id,d,7);
  IF sources_total<>27 OR public.work_ai_unread_v1(org_id)<>1 OR jsonb_array_length(b->'suggestions')<>1 OR (b->>'owner')::boolean THEN RAISE EXCEPTION 'Trùng gợi ý'; END IF;
  IF b#>>'{suggestions,0,building_id}' IS DISTINCT FROM h::text OR b#>>'{suggestions,0,room}' IS DISTINCT FROM 'G01'
+   OR b#>>'{suggestions,0,contact_alias}' IS DISTINCT FROM 'QA G01-999TEST'
    OR b#>>'{suggestions,0,title}' IS DISTINCT FROM '[999TEST · G01] QA kiểm tra khoá cửa'
    OR b#>>'{suggestions,0,source_day}' IS DISTINCT FROM d::text THEN RAISE EXCEPTION 'Sai tòa, phòng hoặc ngày'; END IF;
  suggestion:=(b#>>'{suggestions,0,id}')::uuid;
@@ -158,6 +159,8 @@ BEGIN
    SET LOCAL ROLE authenticated;
    IF public.work_ai_action_v1(org_id,'confirmed',jsonb_build_object('id',suggestion))->>'confirmed' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'Thiếu xác nhận'; END IF;
    IF public.work_ai_unread_v1(org_id)<>0 THEN RAISE EXCEPTION 'Vẫn còn chờ'; END IF;
+   IF public.work_ai_board_v1(org_id,d,7)#>>'{suggestions,0,contact_alias}' IS NOT NULL
+      THEN RAISE EXCEPTION 'Tên gợi nhớ còn hiện trong lịch sử'; END IF;
    IF public.work_ai_action_v1(org_id,'confirmed',jsonb_build_object('id',suggestion))->>'confirmed' IS DISTINCT FROM 'true'
       THEN RAISE EXCEPTION 'Xác nhận lần hai'; END IF;
    BEGIN
@@ -265,6 +268,49 @@ BEGIN
    OR NOT EXISTS(SELECT FROM app_private.work_ai_queue WHERE id=try_id AND state='done' AND result @> '{"media":3,"unreadable":1,"count":1}')
    OR EXISTS(SELECT FROM app_private.work_ai_suggestions WHERE queued=try_id AND title LIKE '%QA nguồn lỗi')
    THEN RAISE EXCEPTION 'Sai thống kê hoặc gợi ý từ media lỗi'; END IF;
+ -- Sau khi thử quét nền, hoàn tác cả khối để kiểm lại nút Thử lại trên đúng lô cũ bên dưới.
+ BEGIN
+   SELECT id INTO STRICT media_tip FROM app_private.work_ai_suggestions WHERE queued=try_id;
+   UPDATE app_private.work_ai_queue SET reviewed_at=now()-interval '4 minutes' WHERE id=try_id;
+   IF public.work_ai_zalo_contacts_v1(org_id,a,worker_uid,batch_binding,directory)->>'added' IS DISTINCT FROM '0'
+     THEN RAISE EXCEPTION 'Đọc lại media quá sớm'; END IF;
+   UPDATE app_private.work_ai_queue SET reviewed_at=now()-interval '6 minutes' WHERE id=try_id;
+   IF app_private.work_ai_enqueue_v1(org_id,d,'zalo',m)<>0
+      OR app_private.work_ai_enqueue_v1(org_id,d,'zalo-live:'||a,owner_id)<>0
+      OR app_private.work_ai_enqueue_v1(org_id,d,'zalo-live:'||gen_random_uuid(),m)<>0
+     THEN RAISE EXCEPTION 'Đọc lại media ngoài lượt nền, sai quản lý hoặc nick'; END IF;
+   BEGIN
+     SET LOCAL ROLE authenticated;
+     PERFORM public.work_ai_action_v1(org_id,'confirmed',jsonb_build_object('id',media_tip));
+     RESET ROLE;
+     IF app_private.work_ai_enqueue_v1(org_id,d,'zalo-live:'||a,m)<>0
+       THEN RAISE EXCEPTION 'Quét lại lô đã xác nhận'; END IF;
+     RAISE EXCEPTION 'Quay lại' USING ERRCODE='Z0010';
+   EXCEPTION WHEN SQLSTATE 'Z0010' THEN NULL; END;
+   BEGIN
+     UPDATE app_private.work_ai_queue SET binding=gen_random_uuid() WHERE id=try_id;
+     IF app_private.work_ai_enqueue_v1(org_id,d,'zalo-live:'||a,m)<>0
+       THEN RAISE EXCEPTION 'Đọc lại lô thuộc lần gán cũ'; END IF;
+     RAISE EXCEPTION 'Quay lại' USING ERRCODE='Z0010';
+   EXCEPTION WHEN SQLSTATE 'Z0010' THEN NULL; END;
+   SET LOCAL ROLE service_role;
+   b:=public.work_ai_zalo_contacts_v1(org_id,a,worker_uid,batch_binding,directory);
+   RESET ROLE;
+   IF b->>'added' IS DISTINCT FROM '1' OR NOT EXISTS(SELECT FROM app_private.work_ai_queue
+     WHERE id=try_id AND state='pending' AND attempts=1 AND available_at<=now() AND lease IS NULL)
+     THEN RAISE EXCEPTION 'Không đọc lại đúng lô media hoặc đặt lại số lần'; END IF;
+   INSERT INTO app_private.work_ai_dispatch(expires) VALUES(now()+interval '2 min') RETURNING nonce INTO n;
+   f:=public.work_ai_claim_v1(n);
+   IF (f->>'id')::uuid IS DISTINCT FROM try_id OR NOT public.work_ai_finish_v1(try_id,(f->>'lease')::uuid,
+     '{"result":{"unreadable":[1],"items":[{"i":2,"title":"QA sửa vòi thêm lần nữa","why":"Vòi hỏng"}]}}')
+     THEN RAISE EXCEPTION 'Không xử lý được lượt đọc lại media'; END IF;
+   UPDATE app_private.work_ai_queue SET reviewed_at=now()-interval '6 minutes' WHERE id=try_id AND state='done' AND attempts=2;
+   IF NOT FOUND OR app_private.work_ai_enqueue_v1(org_id,d,'zalo-live:'||a,m)<>0
+      OR (SELECT count(*) FROM app_private.work_ai_suggestions WHERE queued=try_id)<>1
+     THEN RAISE EXCEPTION 'Lặp lần ba hoặc nhân đôi gợi ý media'; END IF;
+   RAISE EXCEPTION 'Quay lại' USING ERRCODE='Z0010';
+ EXCEPTION WHEN SQLSTATE 'Z0010' THEN NULL; END;
+ RAISE NOTICE 'Đạt tự đọc lại media một lần, giữ số lượt và chặn gợi ý đã xác nhận, sai nick hoặc sai quản lý';
  SET LOCAL ROLE authenticated;
  b:=public.work_ai_board_v1(org_id,d,7);
  IF NOT EXISTS(SELECT FROM jsonb_array_elements(b->'suggestions') s WHERE s->>'title' LIKE '%QA sửa vòi'
@@ -281,6 +327,57 @@ BEGIN
    OR NOT EXISTS(SELECT FROM app_private.work_ai_suggestions WHERE queued=try_id AND title LIKE '%QA sửa đèn')
    THEN RAISE EXCEPTION 'Thử lại thiếu hoặc nhân đôi gợi ý'; END IF;
  RAISE NOTICE 'Đạt tự quét, tách hội thoại, chia 4 tệp thành 2 lô, không dùng nguồn lỗi, thử lại không nhân đôi';
+ -- Đọc lần đầu chưa có lời hẹn. Dùng thời gian nhận thay cho sent_at và tách khỏi tin của các ca trước.
+ BEGIN
+   UPDATE public.zalo_messages SET hidden_at=now() WHERE account_id=a AND conversation_id=c;
+   UPDATE app_private.work_ai_accounts SET changed_at=now()-interval '15 minutes' WHERE account=a;
+   INSERT INTO public.zalo_messages(organization_id,user_id,conversation_id,account_id,direction,body,msg_type,created_at)
+     VALUES(org_id,owner_id,c,a,'in','Cống bị nghẹt, nước không thoát','text',now()-interval '12 minutes')
+     RETURNING id INTO repair_msg;
+   b:=public.work_ai_zalo_contacts_v1(org_id,a,worker_uid,batch_binding,directory);
+   INSERT INTO app_private.work_ai_dispatch(expires) VALUES(now()+interval '2 min') RETURNING nonce INTO n;
+   f:=public.work_ai_claim_v1(n);
+   repair_id:=(f->>'id')::uuid;
+   IF b->>'added' IS DISTINCT FROM '1' OR repair_id IS NULL OR jsonb_array_length(f#>'{input,messages}') IS DISTINCT FROM 1
+     OR NOT public.work_ai_finish_v1(repair_id,(f->>'lease')::uuid,'{"result":{"items":[]}}')
+     THEN RAISE EXCEPTION 'Không mô phỏng được lần đầu bỏ sót sửa chữa'; END IF;
+   UPDATE app_private.work_ai_queue SET reviewed_at=now()-interval '6 minutes'
+     WHERE id=repair_id AND state='done' AND attempts=1 AND result->>'count'='0' AND source_ids=ARRAY[repair_msg];
+   IF NOT FOUND THEN RAISE EXCEPTION 'Không có lô nguồn sửa chữa'; END IF;
+   INSERT INTO public.zalo_messages(organization_id,user_id,conversation_id,account_id,direction,body,msg_type,sent_at,hidden_at)
+   VALUES(org_id,owner_id,media_conv,a,'out','Chiều anh ghé kiểm tra nhé','text',now()-interval '2 minutes',NULL),
+         (org_id,owner_id,c,a,'out','Chiều anh ghé kiểm tra nhé','text',now()-interval '13 minutes',NULL),
+         (org_id,owner_id,c,a,'out','Chiều anh ghé kiểm tra nhé','text',now()-interval '2 minutes',now());
+   IF app_private.work_ai_enqueue_v1(org_id,d,'zalo-live:'||a,m)<>0
+     THEN RAISE EXCEPTION 'Ghép lời hẹn khác hội thoại, trước yêu cầu hoặc đã ẩn'; END IF;
+   INSERT INTO public.zalo_messages(organization_id,user_id,conversation_id,account_id,direction,body,msg_type,created_at)
+     VALUES(org_id,owner_id,c,a,'out','Chiều anh ghé kiểm tra nhé','text',now()-interval '2 minutes');
+   BEGIN
+     INSERT INTO public.zalo_messages(organization_id,user_id,conversation_id,account_id,direction,body,msg_type,sent_at)
+       VALUES(org_id,owner_id,c,a,'out','Đã sửa xong rồi','text',now());
+     IF app_private.work_ai_enqueue_v1(org_id,d,'zalo-live:'||a,m)<>0
+       THEN RAISE EXCEPTION 'Đọc lại sửa chữa đã xong'; END IF;
+     RAISE EXCEPTION 'Quay lại' USING ERRCODE='Z0010';
+   EXCEPTION WHEN SQLSTATE 'Z0010' THEN NULL; END;
+   IF app_private.work_ai_enqueue_v1(org_id,d+7,'zalo-live:'||a,m)<>0
+     THEN RAISE EXCEPTION 'Đọc lại sự cố ngoài bảy ngày'; END IF;
+   b:=public.work_ai_zalo_contacts_v1(org_id,a,worker_uid,batch_binding,directory);
+   IF b->>'added' IS DISTINCT FROM '1' OR public.work_ai_zalo_contacts_v1(org_id,a,worker_uid,batch_binding,directory)->>'added' IS DISTINCT FROM '0'
+     THEN RAISE EXCEPTION 'Không đọc lại sự cố đúng một lần'; END IF;
+   INSERT INTO app_private.work_ai_dispatch(expires) VALUES(now()+interval '2 min') RETURNING nonce INTO n;
+   f:=public.work_ai_claim_v1(n);
+   IF (f->>'id')::uuid IS DISTINCT FROM repair_id OR NOT EXISTS(SELECT FROM jsonb_array_elements(f#>'{input,messages}') j
+      WHERE j->>'i'='0' AND j->>'side'='out' AND j->>'body'='Chiều anh ghé kiểm tra nhé')
+     OR NOT public.work_ai_finish_v1(repair_id,(f->>'lease')::uuid,
+       '{"result":{"items":[{"i":1,"title":"QA kiểm tra thoát nước","why":"Có lời hẹn sửa"}]}}')
+     THEN RAISE EXCEPTION 'Không nhận đúng sự cố và ngữ cảnh hẹn sửa'; END IF;
+   IF NOT EXISTS(SELECT FROM app_private.work_ai_suggestions WHERE queued=repair_id AND source=repair_msg AND actor=m
+       AND title='[999TEST · G01] QA kiểm tra thoát nước' AND state='new')
+     OR NOT EXISTS(SELECT FROM app_private.work_ai_queue WHERE id=repair_id AND state='done' AND attempts=2)
+     THEN RAISE EXCEPTION 'Thiếu gợi ý sửa chữa đúng người và nguồn'; END IF;
+   RAISE EXCEPTION 'Quay lại' USING ERRCODE='Z0010';
+ EXCEPTION WHEN SQLSTATE 'Z0010' THEN NULL; END;
+ RAISE NOTICE 'Đạt đọc lại sự cố còn hẹn, chặn hẹn sai hội thoại, quá hạn và đã sửa xong';
  PERFORM set_config('request.jwt.claim.sub',owner_id::text,true),set_config('request.jwt.claims',jsonb_build_object('sub',owner_id,'role','authenticated')::text,true);
  SET LOCAL ROLE authenticated;
  IF jsonb_array_length(public.work_ai_board_v1(org_id,d,7)->'suggestions')<>0 THEN RAISE EXCEPTION 'Chủ thấy nội dung người khác'; END IF;

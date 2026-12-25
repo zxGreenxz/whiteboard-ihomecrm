@@ -33,7 +33,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 6,
+      "version": 8,
       "verifyJwt": false,
       "callers": []
     },

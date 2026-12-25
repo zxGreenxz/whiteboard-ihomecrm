@@ -4,7 +4,7 @@
 // thì mời tải lại (không bảo "đừng tải lại"), và 5 MB tính SAU khi nén.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const h = vi.hoisted(() => ({ resilient: vi.fn(), storageUpload: vi.fn() }));
+const h = vi.hoisted(() => ({ resilient: vi.fn(), storageUpload: vi.fn(), compress: vi.fn(async (f: File, _opts?: unknown) => f) }));
 
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
@@ -21,7 +21,7 @@ vi.mock('../signedUrlBatcher', () => ({ createSignedUrlBatched: vi.fn() }));
 vi.mock('../storage/r2Client', () => ({ uploadToR2: vi.fn(), signR2: vi.fn() }));
 vi.mock('../storage/resilientUpload', () => ({ uploadResilient: h.resilient }));
 // Ảnh nhỏ (dưới mức bỏ qua) nên không qua bước nén — chỉ kiểm phần đi đường tải.
-vi.mock('../imageCompress', async importOriginal => ({ ...await importOriginal<typeof import('../imageCompress')>(), compressImage: async (f: File) => f }));
+vi.mock('../imageCompress', async importOriginal => ({ ...await importOriginal<typeof import('../imageCompress')>(), compressImage: h.compress }));
 
 import { uploadIdImagesFromUrls } from '../customerExcelHelpers';
 import { validateReceiptFile, uploadReceiptToStorage } from '../receiptUpload';
@@ -37,6 +37,19 @@ beforeEach(() => {
 });
 
 describe('uploadFileDetailed — đường chịu mạng chập chờn', () => {
+  it('ảnh chụp phiếu lớn nén một lần, truyền tiến độ thật và giữ chính sách ảnh màn hình', async () => {
+    const onProgress = vi.fn();
+    const camera = new File([new Uint8Array(1500000)], 'bill.jpg', { type: 'image/jpeg' });
+    const signal = new AbortController().signal;
+    h.compress.mockClear();
+    h.resilient.mockResolvedValue({ path: 'u/bill.webp', attempts: 1, elapsedMs: 100 });
+    await uploadReceiptToStorage(camera, undefined, onProgress, signal);
+    expect(h.resilient).toHaveBeenCalledWith('payment-receipts', expect.any(String), camera, expect.objectContaining({ onProgress, signal }));
+    expect(h.compress).toHaveBeenCalledExactlyOnceWith(camera, expect.objectContaining({ profile: 'evidence', quality: 0.77 }));
+    await uploadReceiptToStorage(anh(1500000), undefined, onProgress);
+    expect(h.compress.mock.calls.at(-1)?.[1]).not.toHaveProperty('quality');
+  });
+
   it('có `resilient` thì đi đường mới (không gọi storage-js), trả URL + số đo', async () => {
     const signal = new AbortController().signal;
     h.resilient.mockResolvedValue({ path: 'u/k-bill.png', attempts: 2, elapsedMs: 640 });

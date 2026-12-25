@@ -2,11 +2,11 @@
 // UtilityReceiptThumb — ô ảnh phiếu chi: có ảnh → hiện thumbnail thật (ký signed
 // URL qua StorageImage, tự cache → mở lightbox tức thì); chưa có → placeholder
 // mờ "chưa có ảnh" (viền nét đứt). Bấm khi có ảnh → mở lightbox.
-// Thumbnail render sẵn = tải nền ảnh trước, xem khi cần là hiện ngay.
+// Chỉ tải ảnh ở gần vùng nhìn, tránh tranh băng thông với ảnh đang xem.
 // =============================================
 
 import { ImageOff } from 'lucide-react';
-import { StorageImage } from '@/components/ui/storage-image';
+import { ReceiptThumbnail } from '@/components/ui/receipt-thumbnail';
 
 interface Props {
   attachments: string[];
@@ -29,7 +29,7 @@ export function UtilityReceiptThumb({ attachments, onView, size = 'md' }: Props)
       title={'Xem ảnh phiếu' + (attachments.length > 1 ? ` (${attachments.length})` : '')}
       onClick={() => onView(attachments)}
     >
-      <StorageImage value={attachments[0]} alt="Ảnh phiếu chi" className="urt-img" />
+      <ReceiptThumbnail value={attachments[0]} alt="Ảnh phiếu chi" className="urt-img" />
       {attachments.length > 1 && <span className="urt-cnt">{attachments.length}</span>}
     </button>
   );
