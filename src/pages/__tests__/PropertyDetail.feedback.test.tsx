@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import {cleanup,fireEvent,render,screen} from '@testing-library/react';
-import {MemoryRouter,Route,Routes} from 'react-router-dom';
+import {MemoryRouter,Route,Routes,useSearchParams} from 'react-router-dom';
 import {afterEach,expect,it,vi} from 'vitest';
 import type {ReactNode} from 'react';
 const h=vi.hoisted(()=>({primaryError:null as unknown,relatedError:{code:'500',message:'raw SQL table'} as unknown,assets:undefined as unknown}));
@@ -47,4 +47,23 @@ it('blocks building statistics when the rooms source fails',()=>{
 it.each([['Hợp đồng','hợp đồng của tòa nhà'],['Hóa đơn','hóa đơn của tòa nhà']])('shows building %s failure rather than zero/empty', (tab,label)=>{
  open(<Building/>);fireEvent.mouseDown(screen.getByRole('tab',{name:new RegExp(tab)}),{button:0,ctrlKey:false});
  expect(screen.getByText(`Chưa tải được ${label}.`)).toBeTruthy();expect(document.body.textContent).not.toMatch(/Chưa có (hợp đồng|hóa đơn)/);
+});
+
+it('từ chi tiết tòa mở danh sách căn hộ đúng tòa', () => {
+  h.relatedError = null;
+  function Rooms() {
+    const [params] = useSearchParams();
+    return <output>{params.get('building_id')}</output>;
+  }
+  render(
+    <MemoryRouter initialEntries={['/buildings/b']}>
+      <Routes>
+        <Route path="/buildings/:id" element={<Building />} />
+        <Route path="/apartments" element={<Rooms />} />
+      </Routes>
+    </MemoryRouter>,
+  );
+  fireEvent.mouseDown(screen.getByRole('tab', { name: /Căn hộ/ }), { button: 0, ctrlKey: false });
+  fireEvent.click(screen.getByRole('button', { name: 'Quản lý căn hộ' }));
+  expect(screen.getByText('b', { selector: 'output' }).textContent).toBe('b');
 });
