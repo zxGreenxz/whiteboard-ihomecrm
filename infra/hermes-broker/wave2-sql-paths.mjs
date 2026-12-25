@@ -98,7 +98,7 @@ const REVIEWED_SUCCESSORS = new Map([
   }],
   // Tỷ lệ chi phí lấy từ máy tính lợi nhuận; web đổi sang gọi cùng hàm (web-parity w2d-re-expense-ratio). Cột trả về giữ nguyên.
   ['20261225070946_thu_chi_bao_cao_theo_tien_that.sql', {
-    sha256: '97e9f495b30a86bb787eba2f9a4f7ef7ba93952d99b9d22b782f5249afeb94d7',
+    sha256: '623641eb4162c1a58b3d70f1ea53eb6f53e34b58c6937bbcb9a650c400f3b685',
     functions: ['public.real_estate_expense_ratio_v1'],
   }],
 ]);
