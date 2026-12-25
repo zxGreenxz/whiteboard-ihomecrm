@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-25T15:44:29.222Z",
+  "generatedAt": "2026-12-25T20:19:52.198Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
     "ledger-applied": 1121,
-    "unknown": 91,
+    "unknown": 94,
     "catalog-proven": 210,
     "superseded": 15
   },
@@ -16394,6 +16394,54 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-25T14:47:19.582Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226132500_doi_soat_chuyen_khoan_bo_do.sql",
+      "version": "20261226132500",
+      "name": "doi_soat_chuyen_khoan_bo_do",
+      "scheme": "timestamp14",
+      "sha256": "0a927fe0a7f3f288c3fb22041074af5c667f53e48aea5bce62644759b48fbb79",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "table:app_private.bank_settings",
+        "table:app_private.bank_receivers",
+        "table:app_private.bank_source_mappings",
+        "table:app_private.bank_source_gaps",
+        "table:app_private.bank_transactions"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226132501_doi_soat_chuyen_khoan_nhan_tin.sql",
+      "version": "20261226132501",
+      "name": "doi_soat_chuyen_khoan_nhan_tin",
+      "scheme": "timestamp14",
+      "sha256": "e49810b6f3c65f5e5df73a03405a0c296e603064471a1762166bfe3d1f8f7232",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:app_private.bank_rec_channel_v1",
+        "function:app_private.bank_rec_org_v1",
+        "function:app_private.bank_rec_enabled_source_v1",
+        "function:app_private.bank_rec_ambiguous_v1",
+        "function:app_private.bank_rec_queue_v1"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226132502_doi_soat_chuyen_khoan_ai.sql",
+      "version": "20261226132502",
+      "name": "doi_soat_chuyen_khoan_ai",
+      "scheme": "timestamp14",
+      "sha256": "909559633227c2ba539aaa11d7cc64af689ee390327877e1430e72fcf3bec361",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "table:app_private.bank_receipt_facts",
+        "table:app_private.bank_receipt_images",
+        "table:app_private.bank_ai_jobs",
+        "function:public.bank_rec_settings_v1",
+        "function:app_private.bank_rec_ai_owner_v1"
       ]
     },
     {
