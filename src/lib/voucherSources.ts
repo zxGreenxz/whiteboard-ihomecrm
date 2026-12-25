@@ -59,10 +59,9 @@ export const VOUCHER_SOURCES: Record<string, VoucherSourceMeta> = {
 
   "adjustment.opening_balance": { label: "Điều chỉnh số dư đầu kỳ", group: "Điều chỉnh", internal: true },
   "adjustment.close_coc": { label: "Khoá sổ CỌC ảo (bút toán)", group: "Điều chỉnh", internal: true },
-  // Đợt 6: confirm_cashbook_closing_v1 lập phiếu này khi số đếm lệch số sổ.
-  // KHÔNG internal — tiền mặt thật thừa/thiếu trong két, chỉ là để ngoài KQKD
-  // để không đụng vào số đã chia cho cổ đông.
-  "cashbook.closing.diff": { label: "Chênh lệch kiểm quỹ khi chốt sổ", group: "Điều chỉnh" },
+  // confirm_cashbook_closing_v1 lập phiếu này khi số đếm lệch số sổ. internal từ 25/12/2026: chỉ kéo số dư về số thật chứ
+  // không phải khoản thu hay chi, nên ngoài tổng Thu, tổng Chi và lợi nhuận; vẫn hiện trong lịch sử sổ.
+  "cashbook.closing.diff": { label: "Chênh lệch kiểm quỹ khi chốt sổ", group: "Điều chỉnh", internal: true },
 };
 
 /** Nhãn nguồn phiếu; null/không rõ → "Nhập tay". */
