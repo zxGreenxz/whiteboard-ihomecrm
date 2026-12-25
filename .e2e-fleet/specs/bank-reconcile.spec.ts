@@ -267,7 +267,8 @@ test('Đối soát chuyển khoản từ tin giả đến V5, gỡ ghép, K1 và
             const token = JSON.parse(localStorage.getItem(key) || '{}').access_token;
             if (!token) throw Error('Thiếu phiên người thử');
             const res = await fetch(api.url + '/rest/v1/rpc/bank_rec_detail_v1', {
-              method: 'POST', headers: { apikey: api.key, authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+              method: 'POST', headers: { apikey: api.key, authorization: 'Bearer ' + token, 'content-type': 'application/json',
+                'content-profile': 'public' }, // Schema mặc định của PostgREST là api.
               body: JSON.stringify({ o: org, x: { voucherId: target } }), redirect: 'error',
             });
             return (await res.json()).code;
