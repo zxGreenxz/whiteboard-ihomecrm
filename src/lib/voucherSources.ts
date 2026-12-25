@@ -51,6 +51,7 @@ export const VOUCHER_SOURCES: Record<string, VoucherSourceMeta> = {
   "termination.extra_receipt": { label: "Khách trả thêm khi thanh lý", group: "Thanh lý" },
 
   "handover.transfer": { label: "Bàn giao tiền mặt", group: "Bàn giao" },
+  "cashbook.transfer": { label: "Chuyển tiền giữa hai sổ", group: "Bàn giao" },
   "backfill.initial_deposit": { label: "Ghi nhận cọc ban đầu (bút toán)", group: "Cọc", internal: true },
 
   "profit.distribution": { label: "Chia lợi nhuận cổ đông", group: "Chia lợi nhuận" },
