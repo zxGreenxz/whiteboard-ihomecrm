@@ -2,7 +2,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProper
 import { formatCount, formatValue, shortMoney } from './format';
 import { roomStateWord } from './metrics';
 import { isTall } from './tileCatalog';
-import type { MapBuilding, RoomState, TileForm, TileId, TileMeter, TileModel, TileRow, TileSize } from './types';
+import type { MapBuilding, RoomState, SiteState, TileForm, TileId, TileMeter, TileModel, TileRow, TileSize } from './types';
 import { fixedRoom, useFit, useRoomResize } from './useFit';
 
 interface FormProps {
@@ -122,16 +122,21 @@ function BuildingBars({ model, size, tone }: FormProps & { tone: 'loss' | 'work'
   );
 }
 
+/** Sáu cột đứng cạnh nhau thì phải cùng một đơn vị: luôn là triệu, kể cả khi một cột lên tới tỷ. */
+const inMillions = (value: number): string =>
+  (value / 1_000_000).toLocaleString('vi-VN', { maximumFractionDigits: Math.abs(value) >= 100_000_000 ? 0 : 1 });
+
 // ── Cột sáu tháng ───────────────────────────────────────────────────────────
 
 function MonthColumns({ model }: FormProps) {
   const trend = model.trend ?? [];
   const most = Math.max(1, ...trend.map((point) => point.value));
+  const kind = model.trendKind ?? 'count';
   return (
-    <div className="bc-columns" role="img" aria-label={trend.map((point) => `${point.label} ${point.value}`).join(', ')}>
+    <div className="bc-columns" data-kind={kind} role="img" aria-label={trend.map((point) => `${point.label} ${formatValue(kind, point.value)}`).join(', ')}>
       {trend.map((point, index) => (
-        <span className="bc-column" key={point.month} data-now={index === trend.length - 1 || undefined}>
-          <b>{formatCount(point.value)}</b>
+        <span className="bc-column" key={point.month} data-now={index === trend.length - 1 || undefined} title={formatValue(kind, point.value)}>
+          <b>{kind === 'money' ? inMillions(point.value) : formatCount(point.value)}</b>
           <span className="bc-column-track"><i style={{ height: `${percent(point.value, most)}%` }} /></span>
           <span>{point.label}</span>
         </span>
@@ -168,8 +173,8 @@ function RoomChips({ model, size }: FormProps) {
 
 function RowFigure({ row }: { row: TileRow }) {
   if (row.amount !== undefined) return <>{shortMoney(row.amount)}</>;
-  // Ô hẹp bỏ chữ «giữ», «hạn» cho đủ chỗ; «còn», «quá» thì phải giữ vì đổi hẳn nghĩa.
-  const [, verb, rest] = /^(giữ |hạn )(.+)$/.exec(row.hint ?? '') ?? [];
+  // Ô hẹp bỏ chữ «giữ», «hạn», «chờ», «trễ» cho đủ chỗ; «còn», «quá» thì phải giữ vì đổi hẳn nghĩa.
+  const [, verb, rest] = /^(giữ |hạn |chờ |trễ )(.+)$/.exec(row.hint ?? '') ?? [];
   return rest ? <><i>{verb}</i>{rest}</> : <>{row.hint}</>;
 }
 
@@ -296,6 +301,97 @@ function DayAxis({ model }: FormProps) {
   );
 }
 
+// ── Tiền trong quỹ ──────────────────────────────────────────────────────────
+
+/** Đủ chỗ cho chừng này người giữ tiền, còn lại gộp vào một dòng. */
+const HOLDERS_SHOWN = 4;
+
+/** Ai đang giữ bao nhiêu, và trả hết khoản của tháng này thì quỹ còn lại gì. */
+function FundPicture({ model }: FormProps) {
+  const groups = model.groups ?? [];
+  const shown = groups.length <= HOLDERS_SHOWN + 1 ? groups : groups.slice(0, HOLDERS_SHOWN);
+  const hidden = groups.slice(shown.length);
+  const most = Math.max(1, ...groups.map((group) => group.value));
+  const { owed } = model;
+  const left = owed ? model.value - owed.rent - owed.fees : 0;
+  const parts = owed && owed.rent + owed.fees > 0 ? [
+    { id: 'nha', label: 'Tiền nhà cho chủ', value: owed.rent },
+    { id: 'phi', label: 'Chi phí', value: owed.fees },
+    { id: 'du', label: 'Dư', value: left },
+  ].filter((part) => part.value > 0) : [];
+  return (
+    <>
+      <div className="bc-fund">
+        {shown.map((group) => (
+          <div className="bc-fund-row" key={group.id}>
+            <span title={group.label}>{group.label}</span>
+            <span><i style={{ width: `${percent(group.value, most)}%` }} /></span>
+            <b data-late={group.value < 0 || undefined}>{shortMoney(group.value)}</b>
+          </div>
+        ))}
+        {hidden.length > 0 && (
+          <p className="bc-rest">và {formatCount(hidden.length)} người nữa, {shortMoney(hidden.reduce((all, group) => all + group.value, 0))}</p>
+        )}
+      </div>
+      {owed && (
+        <div className="bc-owed">
+          {owed.rent + owed.fees > 0 ? (
+            <p>
+              Còn phải trả tháng này <b>{shortMoney(owed.rent + owed.fees)}</b>, trả hết thì quỹ{' '}
+              {left >= 0 ? 'dư' : 'thiếu'} <b data-state={left >= 0 ? 'du' : 'thieu'}>{shortMoney(Math.abs(left))}</b>
+              {owed.unknown > 0 && `, chưa kể ${formatCount(owed.unknown)} khoản chưa có số tiền`}
+            </p>
+          ) : <p>{owed.unknown > 0 ? `Còn ${formatCount(owed.unknown)} khoản tháng này chưa có số tiền` : 'Tiền nhà và chi phí tháng này đã trả hết'}</p>}
+          {parts.length > 0 && <>
+            <span className="bc-owed-bar" aria-hidden="true">
+              {parts.map((part) => <i key={part.id} data-part={part.id} style={{ flexGrow: part.value }} />)}
+            </span>
+            <ul>
+              {parts.map((part) => <li key={part.id}><i data-part={part.id} />{part.label} {shortMoney(part.value)}</li>)}
+            </ul>
+          </>}
+        </div>
+      )}
+    </>
+  );
+}
+
+// ── Hai thanh thu và chi ────────────────────────────────────────────────────
+
+function PairBars({ model }: FormProps) {
+  const pair = model.pair ?? [];
+  const most = Math.max(1, ...pair.map((item) => item.value));
+  return (
+    <div className="bc-pair">
+      {pair.map((item) => (
+        <div key={item.id} data-part={item.id}>
+          <span>{item.label}</span>
+          <span className="bc-pair-track"><i style={{ width: `${percent(item.value, most)}%` }} /></span>
+          <b>{shortMoney(item.value)}</b>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// ── Mỗi toà một khối ────────────────────────────────────────────────────────
+
+const SITE_WORDS: Record<SiteState, string> = { off: 'mất mạng', weak: 'chập chờn', on: 'có mạng' };
+const SITES_AT_MOST = 30;
+
+function SiteBlocks({ model }: FormProps) {
+  const sites = model.sites ?? [];
+  const spoken = (['off', 'weak', 'on'] as const).flatMap((state) => {
+    const count = sites.filter((site) => site.state === state).length;
+    return count ? [`${formatCount(count)} toà ${SITE_WORDS[state]}`] : [];
+  }).join(', ');
+  return (
+    <div className="bc-sites" role="img" aria-label={spoken} data-many={sites.length > SITES_AT_MOST || undefined}>
+      {sites.map((site) => <i key={site.id} data-state={site.state} title={`${site.label}: ${SITE_WORDS[site.state]}`} />)}
+    </div>
+  );
+}
+
 /** Con số phụ bên phải, vd tiền cọc giữ lại của các phòng bỏ cọc. */
 function SideFigure({ model }: FormProps) {
   const side = model.side;
@@ -320,6 +416,9 @@ function drawing({ id, form, model, size }: { id: TileId; form: TileForm; model:
     case 'vong': return <ProgressRing {...props} />;
     case 'tung-loai': return <FeeMeters {...props} />;
     case 'truc-ngay': return <DayAxis {...props} />;
+    case 'so-quy': return <FundPicture {...props} />;
+    case 'thu-chi': return <PairBars {...props} />;
+    case 'khoi-toa': return <SiteBlocks {...props} />;
     case 'con-so': return <SideFigure {...props} />;
   }
 }
