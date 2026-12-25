@@ -1,13 +1,13 @@
 {
   "$comment": "Sinh bởi scripts/generate-repository-inventory.mjs. Con số khongPhanLoaiDuoc là MỘT PHẦN CỦA KẾT QUẢ: quét không dùng AST nên có phần không giải được biến, và làm tròn nó xuống sẽ biến \"chưa đo\" thành \"không có\".",
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
-  "tongSoFileTest": 2216,
-  "soFileDocBangFs": 566,
-  "tongLoiGoi": 1521,
+  "tongSoFileTest": 2217,
+  "soFileDocBangFs": 564,
+  "tongLoiGoi": 1517,
   "khongPhanLoaiDuoc": 679,
   "theoLoai": {
     "ma-nguon": {
-      "soFile": 64,
+      "soFile": 61,
       "moTa": "Đọc mã nguồn rồi khẳng định trên văn bản — thứ cần chuyển sang data-driven."
     },
     "manifest": {
@@ -67,9 +67,7 @@
     "src/hooks/__tests__/accountsWithBalanceMasking.test.ts",
     "src/hooks/__tests__/incomeExpenseTypeWriterOrganizationScope.test.ts",
     "src/hooks/__tests__/realtimeTenantBoundary.test.ts",
-    "src/hooks/__tests__/salaryProfitSettlement.test.ts",
     "src/hooks/__tests__/useCustomers.deleteActiveContractGuard.test.ts",
-    "src/hooks/__tests__/useManagerSalaryOrganizationScope.test.ts",
     "src/hooks/__tests__/useManagerSalaryV5Bulk.test.ts",
     "src/hooks/__tests__/useMeterReadings.noLegacyFallback.test.ts",
     "src/hooks/__tests__/useMeters.serviceResolve.test.ts",
@@ -82,7 +80,6 @@
     "src/lib/__tests__/copilotSensitiveRpcMigration.test.ts",
     "src/lib/__tests__/docsDemoSeedP3.test.ts",
     "src/lib/__tests__/errorPageNames.test.ts",
-    "src/lib/__tests__/financeV2Characterization.test.ts",
     "src/lib/__tests__/ieGuardHandoverScopeMigration.test.ts",
     "src/lib/__tests__/networkCenterDatabaseRuntimeSafety.test.ts",
     "src/lib/__tests__/networkCenterSettingsBoundsMatchDatabase.test.ts",
@@ -925,14 +922,6 @@
         "sql": 4
       },
       "khongPhanLoaiDuoc": 0
-    },
-    {
-      "file": "src/lib/__tests__/commissionReasonAuditMigration.test.ts",
-      "soGoi": 4,
-      "loai": {
-        "sql": 3
-      },
-      "khongPhanLoaiDuoc": 1
     },
     {
       "file": "src/lib/__tests__/contractLifecyclePermissionGuardMigration.test.ts",
@@ -2017,6 +2006,14 @@
       "khongPhanLoaiDuoc": 1
     },
     {
+      "file": "src/lib/__tests__/commissionReasonAuditMigration.test.ts",
+      "soGoi": 2,
+      "loai": {
+        "sql": 2
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
       "file": "src/lib/__tests__/contractCommissionFollowupMigration.test.ts",
       "soGoi": 2,
       "loai": {
@@ -2047,12 +2044,6 @@
         "sql": 1
       },
       "khongPhanLoaiDuoc": 1
-    },
-    {
-      "file": "src/lib/__tests__/copilotStandingGrantsMigration.test.ts",
-      "soGoi": 2,
-      "loai": {},
-      "khongPhanLoaiDuoc": 2
     },
     {
       "file": "src/lib/__tests__/ct01HuyDocument.test.ts",
@@ -2151,6 +2142,12 @@
     },
     {
       "file": "src/lib/__tests__/networkCenterWorkerIdentityMigration.test.ts",
+      "soGoi": 2,
+      "loai": {},
+      "khongPhanLoaiDuoc": 2
+    },
+    {
+      "file": "src/lib/__tests__/pendingSweep.test.ts",
       "soGoi": 2,
       "loai": {},
       "khongPhanLoaiDuoc": 2
@@ -2910,12 +2907,6 @@
       "khongPhanLoaiDuoc": 0
     },
     {
-      "file": "scripts/__tests__/ghi-so-khoa-cong-ty-truoc-sql.test.mjs",
-      "soGoi": 1,
-      "loai": {},
-      "khongPhanLoaiDuoc": 1
-    },
-    {
       "file": "scripts/__tests__/hermes-connection-renewal-schema.test.mjs",
       "soGoi": 1,
       "loai": {},
@@ -3014,6 +3005,12 @@
         "ma-nguon": 1
       },
       "khongPhanLoaiDuoc": 0
+    },
+    {
+      "file": "scripts/__tests__/mot-duong-thu-chi-sql.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
     },
     {
       "file": "scripts/__tests__/nc-clients-customer-scope-sql.test.mjs",
@@ -3232,20 +3229,10 @@
       "khongPhanLoaiDuoc": 0
     },
     {
-      "file": "src/hooks/__tests__/salaryProfitSettlement.test.ts",
-      "soGoi": 1,
-      "loai": {
-        "ma-nguon": 1
-      },
-      "khongPhanLoaiDuoc": 0
-    },
-    {
       "file": "src/hooks/__tests__/useManagerSalaryOrganizationScope.test.ts",
       "soGoi": 1,
-      "loai": {
-        "ma-nguon": 1
-      },
-      "khongPhanLoaiDuoc": 0
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
     },
     {
       "file": "src/hooks/__tests__/useManagerSalaryV5Bulk.test.ts",
@@ -3684,10 +3671,8 @@
     {
       "file": "src/lib/__tests__/financeV2Characterization.test.ts",
       "soGoi": 1,
-      "loai": {
-        "ma-nguon": 1
-      },
-      "khongPhanLoaiDuoc": 0
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
     },
     {
       "file": "src/lib/__tests__/financeV2ContainmentMigration.test.ts",
@@ -3953,12 +3938,6 @@
     },
     {
       "file": "src/lib/__tests__/paidInvoiceAdjustmentGuard.test.ts",
-      "soGoi": 1,
-      "loai": {},
-      "khongPhanLoaiDuoc": 1
-    },
-    {
-      "file": "src/lib/__tests__/pendingSweep.test.ts",
       "soGoi": 1,
       "loai": {},
       "khongPhanLoaiDuoc": 1

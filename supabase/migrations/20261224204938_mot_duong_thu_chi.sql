@@ -15,14 +15,17 @@
 --   4. Huỷ phiếu ở Thu chi thì hồ sơ gốc đổi theo (bảng lương về chưa trả, cặp bỏ cọc, quyết toán…).
 --
 -- CÔNG TẮC `thu_chi.mot_duong.v1`, tạo ở OFF. OFF: phiếu sinh như trước, Chi phiếu chờ vẫn đòi quyền duyệt.
---   Chín cửa cũ (Duyệt và chi, Ghi sổ, Hoàn tác, Huỷ) khi OFF chạy ĐÚNG thân cũ, giữ ở app_private.cu_<tên>.
+--   Chín cửa cũ (Duyệt và chi, Ghi sổ, Hoàn tác, Huỷ) khi OFF chạy ĐÚNG thân cũ, giữ ở app_private.cu_<tên>. Hai chỗ dùng
+--   chung nới hơn trước ngay cả khi OFF: ảnh đã gắn một phiếu dùng lại được cho phiếu khác, và người có quyền duyệt chi được
+--   từ sổ khác với sổ ghi trên phiếu (tiền trừ đúng sổ đã chọn).
 --   ON: luật mới. Lõi và RPC mới có mặt ở cả hai chế độ, web không phải hỏi công tắc.
 --
 -- THỨ TỰ: chạy SAU migration «lợi nhuận tính theo tháng phát sinh» (nó tạo hàm hỏi tháng đã chốt mà lõi Chi và Hoàn tác
 --   dùng), chạy TRƯỚC migration «Hermes và Copilot theo cửa Chi mới».
 --
 -- AN TOÀN CHẠY LẠI: hàm mới CREATE OR REPLACE; hàm cũ vá có ghim md5 trước và sau, thân lạ thì dừng.
--- LÙI: đặt công tắc về OFF là luật cũ trở lại ngay, không phải gỡ hàm.
+-- LÙI: đặt công tắc về OFF thì web bản cũ và Hermes chạy lại luật cũ ngay, không phải gỡ hàm. Web bản mới luôn gọi thu_chi_*,
+--   nên muốn trở lại hẳn như trước thì lùi cả bản web.
 -- =============================================================================
 
 BEGIN;
@@ -960,7 +963,8 @@ BEGIN
     v_ly_do := 'Phiếu chia lợi nhuận thì Huỷ rồi lập phiếu mới, không hoàn tác.';
   ELSIF EXISTS (SELECT 1 FROM app_private.rent_support_source_aliases s WHERE s.organization_id = p_ie.organization_id AND s.alias_id = p_ie.id) THEN
     v_ly_do := 'Phiếu đang gắn khoản hỗ trợ tiền phòng. Xử lý ở hồ sơ hỗ trợ trước.';
-  ELSIF v_khoa IS NOT NULL AND v_goc.posted_on <= v_khoa THEN
+  -- Công tắc tắt thì trigger khoá sổ còn so theo ngày phiếu, nên xét cả hai ngày.
+  ELSIF v_khoa IS NOT NULL AND LEAST(v_goc.posted_on, app_private.thu_chi_ngay_vao_so_v1(p_ie)) <= v_khoa THEN
     v_ly_do := format('Sổ «%s» đã chốt tới ngày %s nên khoản này không hoàn tác được nữa.', v_ten, to_char(v_khoa, 'DD/MM/YYYY'));
   -- Tháng chốt lợi nhuận trước 12/2026 tính theo phiếu đã duyệt nên giữ khoá cũ. Từ 12/2026 phiếu chưa chi cũng được
   -- tính (migration lợi nhuận theo tháng phát sinh), nên hoàn tác không làm đổi số đã chốt.
@@ -2152,14 +2156,14 @@ $v0b$  -- 25/12/2026: phiếu chi đã vào sổ thì bỏ duyệt chính là Ho
   UPDATE public.income_expenses ie$v0b$]
     ]),
     -- Khôi phục phiếu chi: về Chưa chi, người giữ sổ bấm Chi thì tiền mới vào sổ.
-    ('public.restore_income_expense(uuid)', '9f79d45d428515a1fbfadde654cd4f4a', '88e836a3be6c6d186446ec8ed981dd44', ARRAY[
+    ('public.restore_income_expense(uuid)', '9f79d45d428515a1fbfadde654cd4f4a', 'c22c329f08bad2820c6d3b99a34aec0b', ARRAY[
 ARRAY[$v0a$  v_existing_payment uuid; v_actor_name text; v_note text; v_org uuid;$v0a$,
 $v0b$  v_existing_payment uuid; v_actor_name text; v_note text; v_org uuid;
   v_mot boolean := false;  -- 25/12/2026: phiếu chi theo một đường thu chi$v0b$],
 ARRAY[$v1a$  if v_rec.approval_status <> 'CANCELLED' then$v1a$,
 $v1b$  -- 25/12/2026: phiếu có hồ sơ gốc đi kèm (bảng lương, phiên bàn giao, chia lợi nhuận) huỷ là hồ sơ đã đổi theo;
   -- dựng lại một mình phiếu thì hồ sơ lệch. Lập lại từ trang của nó.
-  if exists (select 1 from public.income_expenses x where x.id = p_id
+  if exists (select 1 from public.income_expenses x where x.id = p_id and app_private.thu_chi_mot_duong_v1(x.organization_id)
               and (x.salary_staff_id is not null or x.handover_transfer_id is not null or coalesce(x.system_source, '') like 'profit.%')) then
     raise exception 'Phiếu này gắn với bảng lương, phiên bàn giao hoặc kỳ chia lợi nhuận. Lập lại từ trang đó, không khôi phục riêng.' using errcode = '55000';
   end if;

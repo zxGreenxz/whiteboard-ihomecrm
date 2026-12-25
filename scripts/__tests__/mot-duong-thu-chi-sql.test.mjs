@@ -336,6 +336,7 @@ describe('nút trong thu_chi_thao_tac_v1 khớp với việc bấm thật', () =
     'DA_CHI từ sổ A do người khác chi': async () => { const ie = await lapXong(); xong(await n.bam(GIU_AB, lenh.chi(ie, SO_A))); return ie; },
     'DA_CHI từ sổ B': async () => { const ie = await lapXong({ nguoi: GIU_A }); xong(await n.bam(GIU_AB, lenh.chi(ie, SO_B))); return ie; },
     'DA_CHI từ sổ đã chốt': chiRoiChot,
+    'DA_CHI, ngày phiếu trong kỳ sổ đã chốt nhưng chi sau ngày chốt': async () => { const ie = await lapXong({ ngay: homNay(-60) }); xong(await n.bam(GIU_AB, lenh.chi(ie, SO_SAP_CHOT))); return ie; },
     DA_HUY: async () => { const ie = await lapXong(); xong(await n.bam(LAP, lenh.huy(ie))); return ie; },
   };
   const NGUOI = { chủ: CHU, 'giữ hai sổ': GIU_AB, 'giữ một sổ': GIU_A, 'người lập': LAP };
