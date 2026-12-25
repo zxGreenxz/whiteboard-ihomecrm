@@ -1,14 +1,14 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-25T14:43:12.648Z",
+  "generatedAt": "2026-12-25T14:47:23.182Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1114,
+    "ledger-applied": 1115,
     "unknown": 91,
-    "catalog-proven": 211,
+    "catalog-proven": 210,
     "superseded": 15
   },
   "duplicateVersions": {
@@ -16325,9 +16325,9 @@
       "name": "zalo_ten_goi_nho_tren_goi_y",
       "scheme": "timestamp14",
       "sha256": "199ed2e8ee6491ba3713ad504cbc23beb6b5fa39861531126cda9f7329c76f28",
-      "state": "catalog-proven",
+      "state": "ledger-applied",
       "evidence": [
-        "catalog:function:public.work_ai_board_v1"
+        "receipt:2026-12-25T14:47:19.582Z|bien-nhan-backup"
       ]
     },
     {
