@@ -2,13 +2,14 @@
 // Test bám hợp đồng: mã lỗi, trạng thái sổ, bút toán, số dư. Phiếu THU, bàn giao, lương không đo ở đây.
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CHU, CTY, GIU_AB, LAP, NGOAI, SO_B, TOA, homNay, lenh, moNen } from './mot-duong-thu-chi-nen.mjs';
+import { thanHamSong } from '../lib/than-ham-song.mjs';
 
 vi.setConfig({ testTimeout: 30_000 });
 const TIEN = 200_000;
 
 let n;
 beforeAll(async () => {
-  n = await moNen({ goc: ['public.set_cashbook_stopped_v1', 'public.list_cashbooks_for_expense_v2'], trigger: ['guard_stopped_book'] });
+  n = await moNen({ goc: ['public.set_cashbook_stopped_v1', 'public.list_cashbooks_for_expense_v2', 'public.pay_period_fee', 'public._collector_thu_account'], trigger: ['guard_stopped_book'] });
   await n.batMotDuong(true);
 }, 60_000);
 afterAll(async () => { await n?.dong(); }, 60_000);
@@ -124,5 +125,47 @@ describe('sổ đã ngưng', () => {
       [[GIU_AB, lenh.chi(ie, so)]]);
     expect(kq).toMatchObject({ ma: '55000' });
     expect([await n.soDu(so), await n.butToan(ie)]).toEqual([truoc, []]);
+  });
+});
+
+describe('hàm tự chọn sổ khi người bấm không chọn', () => {
+  const thang = homNay().slice(0, 7);
+  const dongPhi = async (loai, soChon = null) => n.bam(GIU_AB, ['SELECT public.pay_period_fee($1,$2,$3,$4,$4,p_account_id=>$5,p_attachments=>$6::jsonb) r',
+    [TOA, loai, TIEN, thang, soChon, JSON.stringify([await n.anh(GIU_AB)])]]);
+  const soMacDinh = async (loai) => (await n.mot('SELECT default_account_id v FROM public.building_fee_accounts WHERE building_id=$1 AND fee_category=$2', [TOA, loai])).v;
+
+  it('ô phí cố định còn nhớ sổ đó: chủ được báo tên toà mà vẫn ngưng được; đóng phí không chọn sổ thì phiếu nằm ở Chưa chi, chọn sổ khác thì ô phí nhớ sổ mới', async () => {
+    expect(xong(await dongPhi('internet', so)).posting_id).not.toBeNull();
+    expect(await soMacDinh('internet')).toBe(so);
+    // Sổ còn dùng thì ô phí tự lấy sổ đã nhớ và chi ngay.
+    await n.pool.query("INSERT INTO public.building_fee_accounts(organization_id,building_id,fee_category,default_account_id,user_id) VALUES($1,$2,'rac',$3,$4)", [CTY, TOA, so, CHU]);
+    expect(xong(await dongPhi('rac'))).toMatchObject({ account_id: so, posting_id: expect.any(String) });
+    await n.pool.query("INSERT INTO public.building_fee_accounts(organization_id,building_id,fee_category,default_account_id,user_id) VALUES($1,$2,'cong_an',$3,$4)", [CTY, TOA, so, CHU]);
+    await chot();
+    const hoi = xong(await n.bam(CHU, dat(so, true, true)));
+    expect(hoi.blockers).toEqual([]);
+    expect(hoi.warnings.filter((c) => c.includes('phí cố định') && c.includes('Toà thử 11'))).toHaveLength(1);
+    xong(await n.bam(CHU, dat(so, true)));
+
+    const truoc = await n.soDu(so), kq = xong(await dongPhi('cong_an'));
+    expect(kq).toMatchObject({ posting_id: null, account_id: null });
+    expect(await n.phieu(kq.voucher_id)).toMatchObject({ duyet: 'UNAPPROVED', so: 'UNPOSTED', soQuy: null });
+    expect([await n.soDu(so), await soMacDinh('cong_an')]).toEqual([truoc, so]); // chưa chọn sổ khác thì giữ, để mở lại sổ là dùng tiếp
+    xong(await n.bam(GIU_AB, lenh.huy(kq.voucher_id)));
+    expect(xong(await dongPhi('cong_an', SO_B))).toMatchObject({ account_id: SO_B, posting_id: expect.any(String) });
+    expect(await soMacDinh('cong_an')).toBe(SO_B);
+  });
+
+  it('sổ «…Thu» của người bấm lúc trả phòng: ngưng thì bỏ qua', async () => {
+    const tim = async () => (await n.mot('SELECT public._collector_thu_account($1) v', [GIU_AB])).v;
+    await n.pool.query("UPDATE public.accounts SET name='Sổ thử Thu', user_id=$2 WHERE id=$1", [so, GIU_AB]);
+    expect(await tim()).toBe(so);
+    await n.pool.query('UPDATE public.accounts SET stopped_at=now() WHERE id=$1', [so]);
+    expect(await tim()).toBeNull();
+  });
+
+  // Hai hàm này cần nhiều bảng ngoài nền, nên ở đây chỉ giữ điều kiện trong câu tự chọn sổ của thân hàm đang sống.
+  it.each([['public.confirm_cash_handover', "AND stopped_at IS NULL AND btrim(name) LIKE '%Thu'"], ['public.pay_utility_bill', "AND stopped_at IS NULL AND btrim(name) LIKE '%Thu'"]])('%s không tự chọn sổ đã ngưng', (ham, doan) => {
+    expect(thanHamSong(ham).than).toContain(doan);
   });
 });
