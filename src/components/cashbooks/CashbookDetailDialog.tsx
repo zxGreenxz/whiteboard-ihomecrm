@@ -70,7 +70,7 @@ export function CashbookDetailDialog({
     open && v2AccessMode
   );
   const access = accessQuery.data ?? null;
-  const { data: profileLabels } = useProfileLabels(
+  const { data: profileLabels, isLoading: dangTaiTen } = useProfileLabels(
     access
       ? [...access.custodians, ...access.knowers].map((m) => m.user_id)
       : []
@@ -84,9 +84,9 @@ export function CashbookDetailDialog({
 
   const showV2Access = v2AccessMode && !!access;
   const memberNames = (list: CashbookAccessMemberV2[]) =>
-    list
-      .map((m) => profileLabels?.get(m.user_id) ?? m.user_id.slice(0, 8))
-      .join(", ");
+    list.length > 0 && dangTaiTen
+      ? <InlineSkeleton label="tên người giữ sổ" width="8rem" />
+      : list.map((m) => profileLabels?.get(m.user_id) ?? "Không rõ tên").join(", ");
 
   const isRefundLogAccount =
     typeof account.name === "string" &&

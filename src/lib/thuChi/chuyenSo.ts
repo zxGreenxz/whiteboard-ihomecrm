@@ -3,6 +3,9 @@ import { z } from 'zod';
 import { supabase } from '@/integrations/supabase/client';
 import { nemLoi, type LoiRpc } from './cuaMayChu';
 
+/** Số tiền lớn nhất máy chủ nhận cho một lần chuyển. */
+export const CHUYEN_SO_TOI_DA = 999_999_999_999;
+
 export interface ThuChiChuyenSoInput {
   fromCashbookId: string;
   toCashbookId: string;
