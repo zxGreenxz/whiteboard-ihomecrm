@@ -229,7 +229,7 @@ try {
       await go('/income-expense?layer=PENDING&approval_status=UNAPPROVED');
       await page.getByPlaceholder('Tìm mã phòng, tên/mã phiếu hoặc số tiền (±5.000đ)...').fill(voucher.code);
       let row=page.getByRole('row').filter({hasText:voucher.name}); await expect(row).toHaveCount(1);
-      await row.getByTitle('Sửa phiếu chờ duyệt').click();
+      await row.getByTitle('Sửa phiếu', { exact: true }).click();
       const form=page.getByRole('dialog').filter({has:page.getByTestId('ie-form-save')});
       await form.getByLabel('Tên phiếu chi *').fill(`${MARKER}-edited`);
       await form.getByTestId('ie-form-save').click();

@@ -2,11 +2,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderHook } from "@testing-library/react";
 
-const h = vi.hoisted(() => ({ createWalletVoucher:vi.fn(), createIE: vi.fn(), createPersonal: vi.fn(), prepare: vi.fn(), upload: vi.fn() }));
+const h = vi.hoisted(() => ({ docLai: vi.fn(), createWalletVoucher:vi.fn(), createIE: vi.fn(), createPersonal: vi.fn(), prepare: vi.fn(), upload: vi.fn() }));
 vi.mock('@/hooks/company-wallet/useCompanyWallets',()=>({useCreateCompanyWalletVoucher:()=>({mutateAsync:h.createWalletVoucher})}));
 vi.mock("@/hooks/income-expenses/mutations", () => ({ useCreateIncomeExpense: () => ({ mutateAsync: h.createIE }) }));
 vi.mock("@/hooks/personal-finance/usePersonalFinance", () => ({ usePersonalFinanceMutation: () => ({ mutateAsync: h.createPersonal, prepare:h.prepare, pending:[] }) }));
 vi.mock("@/lib/storage", () => ({ uploadFileDetailed: h.upload }));
+// Phiếu vừa lưu được đọc lại từ máy chủ để nói đúng đã chi hay chưa chi.
+vi.mock("@/lib/createdVoucherReceipt", () => ({ readCreatedVoucherReceipt: h.docLai }));
 vi.mock("@/lib/authSession", () => ({ getSessionUser: async () => ({ id: "u1" }) }));
 
 import { useQuickEntrySave } from "../useQuickEntrySave";
@@ -40,6 +42,7 @@ const personal: QuickDraft = {
 };
 
 beforeEach(() => {
+  h.docLai.mockReset().mockImplementation(async (row: { id: string; code?: string }) => ({ ...row, voucher_id: row.id, code: row.code ?? "", posting_status: null }));
   h.createWalletVoucher.mockReset();
   h.createIE.mockReset();
   h.createPersonal.mockReset(); h.prepare.mockImplementation((payload,requestKey)=>({ownerId:ID,payload,requestKey}));
@@ -70,11 +73,23 @@ describe("useQuickEntrySave — công ty", () => {
     expect(h.createWalletVoucher).not.toHaveBeenCalled();
     expect(h.createIE).not.toHaveBeenCalled();
   });
-  it("gửi đúng hình phiếu với khoá chống trùng của thẻ; trả mã + trạng thái máy chủ quyết", async () => {
-    h.createIE.mockResolvedValueOnce({ id: "v1", code: "PC2610001", approval_status: "UNAPPROVED" });
+  it("gửi đúng hình phiếu với khoá chống trùng của thẻ; câu báo theo phiếu đọc lại: đã chi từ sổ nào", async () => {
+    h.createIE.mockResolvedValueOnce({ id: "v1" });
+    h.docLai.mockResolvedValueOnce({ id: "v1", voucher_id: "v1", code: "PC2610001", type: "EXPENSE", approval_status: "APPROVED", posting_status: "POSTED",
+      total_amount: 120_000, account_id: "acc1", account_name: "Quỹ 102", warnings: [] });
     const out = await save().saveCompany(company);
     expect(h.createIE.mock.calls[0][0]).toMatchObject({ idempotency_key: `qe-${ID}`, building_id: "b102", account_id: "acc1" });
-    expect(out).toMatchObject({ kind: "saved", code: "PC2610001", approvalStatus: "UNAPPROVED", ids: ["v1"], done: 1 });
+    expect(h.docLai).toHaveBeenCalledWith({ id: "v1" });
+    expect(out).toMatchObject({ kind: "saved", code: "PC2610001", ids: ["v1"], done: 1 });
+    expect(out.message.replace(/\s/g, " ")).toBe("Đã chi 120.000 đ từ sổ Quỹ 102 (phiếu PC2610001).");
+  });
+
+  it("chưa có ảnh ⇒ vẫn lưu, câu báo nói phiếu chưa chi vì thiếu gì", async () => {
+    h.createIE.mockResolvedValueOnce({ id: "v1" });
+    h.docLai.mockResolvedValueOnce({ id: "v1", voucher_id: "v1", code: "PC2610001", type: "EXPENSE", approval_status: "UNAPPROVED", posting_status: "UNPOSTED",
+      total_amount: 120_000, account_id: null, warnings: [] });
+    const out = await save().saveCompany({ ...company, attachmentUrls: [] });
+    expect(out).toMatchObject({ kind: "saved", message: "Đã lưu phiếu PC2610001, chưa chi: thiếu ảnh chứng từ." });
   });
 
   it("rớt mạng ⇒ 'unknown' (thẻ phải khoá, chỉ thử lại y nguyên)", async () => {

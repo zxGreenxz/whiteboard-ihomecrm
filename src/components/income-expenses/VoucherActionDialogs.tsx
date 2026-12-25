@@ -222,17 +222,6 @@ export function VoucherActionDialogs({ actions }: { actions: VoucherActions }) {
             </AlertDialogDescription>
           </AlertDialogHeader>
 
-          {/* Câu 25: máy chủ báo người đang xem là người lập không được tự duyệt phiếu này. */}
-          {approve.selfGate.blocked && (
-            <p
-              id="ie-self-approve-note"
-              role="note"
-              className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-800"
-            >
-              {approve.selfGate.message}
-            </p>
-          )}
-
           {/* Phiếu chi theo sổ tổng (chi lợi nhuận / tạm ứng / lương điều hành): người duyệt thấy số dư sổ tổng lúc
               lập và bây giờ ngay trong hộp này — một đường duyệt ở Thu chi, không còn màn Chờ duyệt riêng. */}
           {approveTarget && approve.ledger.isLedger && <ProfitLedgerApprovalNote voucherId={approveTarget.id} />}
@@ -321,7 +310,7 @@ export function VoucherActionDialogs({ actions }: { actions: VoucherActions }) {
 
           {d.actionError && <p role="alert" className="text-sm text-destructive">{d.actionError}</p>}
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={approve.pending || approve.selfChecking}>
+            <AlertDialogCancel disabled={approve.pending}>
               Đóng
             </AlertDialogCancel>
             {/* 7af: phiếu NỘI BỘ (bút toán không tiền, sổ ảo) không bao giờ được chào ghi tiền
@@ -330,9 +319,9 @@ export function VoucherActionDialogs({ actions }: { actions: VoucherActions }) {
               <Button
                 variant="outline"
                 className="border-blue-600 text-blue-700 hover:bg-blue-50"
-                disabled={approve.historyBlocked || !!approve.payRoute.blockReason || attachmentsBlocked || approve.pending || approveAndPost.pending || approve.selfGate.blocked || approve.selfChecking || approve.ledger.blocked}
-                aria-describedby={approve.selfGate.blocked ? "ie-self-approve-note" : approve.ledger.viewerReason ? "ie-ledger-approve-note" : undefined}
-                onClick={() => { void approve.openApproveAndPost(); }}
+                disabled={approve.historyBlocked || !!approve.payRoute.blockReason || attachmentsBlocked || approve.pending || approveAndPost.pending || approve.ledger.blocked}
+                aria-describedby={approve.ledger.viewerReason ? "ie-ledger-approve-note" : undefined}
+                onClick={approve.openApproveAndPost}
               >
                 {approveTarget?.type === "INCOME" ? "Duyệt và Thu…" : "Duyệt và Chi…"}
               </Button>
@@ -346,14 +335,12 @@ export function VoucherActionDialogs({ actions }: { actions: VoucherActions }) {
                 approve.historyBlocked || !!approve.payRoute.blockReason || attachmentsBlocked || approve.pending ||
                 (!approve.v2ApproveOnly && approve.isShareholderPayout && !approve.accountId) ||
                 d.blockedVoucherId === approveTarget?.id ||
-                approve.selfGate.blocked ||
-                approve.selfChecking ||
                 approve.ledger.blocked
               }
-              aria-describedby={approve.selfGate.blocked ? "ie-self-approve-note" : approve.ledger.viewerReason ? "ie-ledger-approve-note" : undefined}
+              aria-describedby={approve.ledger.viewerReason ? "ie-ledger-approve-note" : undefined}
               className="bg-green-600 hover:bg-green-700"
             >
-              {approve.pending || approve.selfChecking
+              {approve.pending
                 ? "Đang duyệt…"
                 : approve.payRoute.viaPayroll
                   ? "Duyệt, trả qua lương"

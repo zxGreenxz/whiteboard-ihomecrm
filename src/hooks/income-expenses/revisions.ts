@@ -160,13 +160,13 @@ export function useReviseIncomeExpense() {
     mutationFn: reviseIncomeExpense,
     onSuccess: async (result, input) => {
       if (!input.silent) {
-        if (result.changed) toast.success(`Đã lưu thay đổi phiếu (lần sửa ${result.revision_no ?? ""}). Phiếu vẫn Chờ duyệt.`);
+        if (result.changed) toast.success(`Đã lưu thay đổi phiếu (lần sửa ${result.revision_no ?? ""}).`);
         else toast.info("Nội dung phiếu không có thay đổi mới.");
       }
       await Promise.all(VOUCHER_QUERY_KEYS.map((key) => client.invalidateQueries({ queryKey: key })));
     },
     onError: (error) => {
-      // Phiếu vừa bị người khác sửa/duyệt: kéo bản mới về cho mọi màn đang mở.
+      // Phiếu vừa bị người khác sửa hoặc chi: kéo bản mới về cho mọi màn đang mở.
       if (isStaleVersionError(error) || voucherOutcomeUnknown(error)) {
         void Promise.all(VOUCHER_QUERY_KEYS.map((key) => client.invalidateQueries({ queryKey: key })));
       }

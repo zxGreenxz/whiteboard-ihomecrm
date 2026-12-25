@@ -6,6 +6,8 @@ import { withAuthBootstrapTimeout } from "@/lib/authBootstrap";
 import { rpcNullable } from "@/lib/rpcNullable";
 import { toast } from "sonner";
 import { createdVoucherFeedback, voucherFailureMessage } from "@/lib/voucherFeedback";
+import { loiLapPhieu } from "@/lib/thuChi/loiLapPhieu";
+import { lamMoiThuChi } from "@/hooks/thu-chi/lamMoi";
 import { SYSTEM_ONLY_MANUAL_BLOCKED_FEEDBACK, isSystemOnlyManualBlocked } from "@/lib/friendlyError";
 import { addCycle, type RepeatCycle } from "@/lib/recurring";
 import { isIeCreateFallbackSignal } from "@/lib/canonicalFallback";
@@ -16,6 +18,7 @@ import type {
 } from "./types";
 import { loadIncomeExpenseAccountingClassResolver } from "./accountingClass";
 import { withDetailReadDeadline } from "./detailRead";
+import { baoPhieuChiVuaLap } from "./baoPhieuVuaLap";
 
 // --- Mutation Hooks ---
 
@@ -105,7 +108,7 @@ export const useCreateIncomeExpense = (selectedOrganizationId?:string|null) => {
         return recordDepositIncome(selectedOrganizationId,input.idempotency_key??crypto.randomUUID(),{
           ...(input.voucher_id?{id:input.voucher_id}:{}),type:input.type,name:input.name,
           room_id:input.room_id??null,building_id:input.building_id,contract_id:input.contract_id??null,
-          payer_name:input.payer_name??null,tenant_id:input.tenant_id??null,account_id:input.account_id??null,
+          payer_name:input.payer_name??null,tenant_id:input.tenant_id??null,account_id:input.account_id||null,
           receive_bank_account:input.receive_bank_account??null,receive_bank_name:input.receive_bank_name??null,
           business_result_accounting:input.business_result_accounting??null,attachments:input.attachments??[],
           voucher_date:input.voucher_date,repeat_cycle:cycle,repeat_count:input.repeat_count??0,
@@ -131,7 +134,7 @@ export const useCreateIncomeExpense = (selectedOrganizationId?:string|null) => {
           p_payer_name: rpcNullable(input.payer_name ?? null),
           p_receive_bank_account: rpcNullable(input.receive_bank_account || null),
           p_receive_bank_name: rpcNullable(input.receive_bank_name || null),
-          p_account_id: input.account_id ?? null,
+          p_account_id: rpcNullable(input.account_id || null),
           p_attachments: input.attachments ?? [],
           p_business_result_accounting: rpcNullable(input.business_result_accounting ?? null),
           p_notes: rpcNullable<string>(null),
@@ -161,7 +164,7 @@ export const useCreateIncomeExpense = (selectedOrganizationId?:string|null) => {
         // LIỆU. Hạng mục tạo tay bị thiếu organization_id làm v1 raise 42501
         // "Loại hạng mục 1 không thuộc tổ chức hoặc sai chiều thu/chi"; FE nuốt
         // im rồi rơi sang compat (ép UNAPPROVED, KHÔNG chạy thang ngưỡng) nên
-        // phiếu chi 250k < ngưỡng 300k vẫn nằm "Chờ duyệt" mà không báo gì.
+        // phiếu chi 250k < ngưỡng 300k vẫn nằm chờ mà không báo gì.
         // canonicalFallback.ts đã ghi rõ: 42501 là từ chối THẬT, phải nổi lên.
         // Gửi lại cùng khoá mà máy chủ báo "khoá đã dùng với nội dung khác": lần trước ĐÃ lập phiếu (claim chỉ còn khi
         // giao dịch của nó đã commit). Không lập thêm; người dùng mở danh sách để xem phiếu đó.
@@ -172,7 +175,7 @@ export const useCreateIncomeExpense = (selectedOrganizationId?:string|null) => {
         const v1CashbookPermission =
           canonical.error.code === "42501" && V1_CASHBOOK_FALLBACK_MESSAGE.test(msg);
         if (!isIeCreateFallbackSignal(canonical.error) && !v1CashbookPermission) {
-          throw canonical.error;
+          throw input.type === "EXPENSE" ? loiLapPhieu(canonical.error) : canonical.error;
         }
       }
 
@@ -208,7 +211,7 @@ export const useCreateIncomeExpense = (selectedOrganizationId?:string|null) => {
           payer_name: input.payer_name ?? null,
           receive_bank_account: input.receive_bank_account || null,
           receive_bank_name: input.receive_bank_name || null,
-          account_id: input.account_id ?? null,
+          account_id: input.account_id || null,
           attachments: input.attachments ?? [],
           // null = tự động (DB suy theo hạng mục cọc); false/true = override tay.
           business_result_accounting: input.business_result_accounting ?? null,
@@ -261,7 +264,7 @@ export const useCreateIncomeExpense = (selectedOrganizationId?:string|null) => {
         if (input.resend && input.voucher_id && errorCode(compat.error) === "23505") {
           throw new FinancialAlreadyRecordedError("Có thể phiếu đã được lập ở lần gửi trước. Kiểm tra danh sách phiếu trước khi lập lại.", [input.voucher_id]);
         }
-        throw viaCompat(compat.error);
+        throw viaCompat(input.type === "EXPENSE" ? loiLapPhieu(compat.error) : compat.error);
       }
 
       if (!(compat.data as {id?:string} | null)?.id) throw viaCompat(new TypeError("Missing voucher creation confirmation"));
@@ -272,11 +275,16 @@ export const useCreateIncomeExpense = (selectedOrganizationId?:string|null) => {
         for (const key of ['contracts', 'contract-history', 'my-available-rooms'])
           void queryClient.invalidateQueries({queryKey:[key]});
       }
-      queryClient.invalidateQueries({ queryKey: ["income-expenses"] });
+      // Lưu phiếu có thể là tiền đã vào sổ luôn: làm mới mọi màn đọc tiền, không chỉ danh sách phiếu.
+      lamMoiThuChi(queryClient);
       for (const key of ['deposit-income-hold','room-reservations','orphan-deposit-vouchers','reservation-deposits','reservation-hold-deadlines','rooms','sale-room-inventory','phong-trong']) {
         void queryClient.invalidateQueries({queryKey:[key]});
       }
-      const feedback = createdVoucherFeedback(data);
+      if (input?.type === "EXPENSE") {
+        void baoPhieuChiVuaLap(data, { accountId: input.account_id || null, soAnh: input.attachments?.length ?? 0, ngay: input.voucher_date });
+        return;
+      }
+      const feedback = createdVoucherFeedback(data && typeof data === "object" ? { type: input?.type, ...data } : data);
       toast[feedback.kind](feedback.message);
     },
     onError: (error) => {

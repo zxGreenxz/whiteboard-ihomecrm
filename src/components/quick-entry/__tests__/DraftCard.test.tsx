@@ -112,17 +112,40 @@ describe("DraftCard — lưu", () => {
     expect(screen.getByText(/Chọn hạng mục chi\./)).toBeTruthy();
   });
 
-  it("người dùng không được giao sổ quỹ nào ⇒ nói rõ lý do, không bảo 'chọn sổ' khi không có gì để chọn", () => {
+  it("phiếu chi, người lập không giữ sổ nào ⇒ nói rõ phiếu sẽ ở Chưa chi, vẫn lưu được", () => {
     render(<Harness initial={state({ accountId: null })} cashbookList={[]} />);
-    expect(screen.getByTestId("no-cashbook").textContent).toMatch(/chưa được giao sổ quỹ/);
-    expect(screen.queryByText(/Chọn sổ quỹ chi tiền\./)).toBeNull();
-    expect(screen.getByRole("button", { name: "Lưu phiếu chi" })).toHaveProperty("disabled", true);
+    expect(screen.getByTestId("no-cashbook").textContent).toContain("Bạn chưa giữ sổ quỹ nào. Phiếu lưu ở Chưa chi, người giữ sổ sẽ bấm Chi.");
+    expect(screen.getByRole("button", { name: "Lưu phiếu chi" })).toHaveProperty("disabled", false);
   });
 
-  it("có sổ nhưng chưa chọn ⇒ vẫn nhắc chọn sổ, không có lời 'chưa được giao'", () => {
+  it("phiếu chi chưa chọn sổ ⇒ nhắc điều kiện để lưu là Đã chi, không chặn", () => {
     render(<Harness initial={state({ accountId: null })} />);
-    expect(screen.getByText(/Chọn sổ quỹ chi tiền\./)).toBeTruthy();
+    expect(screen.getByText("Chọn sổ bạn đang giữ. Có ảnh và đúng sổ thì lưu là Đã chi.")).toBeTruthy();
     expect(screen.queryByTestId("no-cashbook")).toBeNull();
+    expect(screen.getByRole("button", { name: "Lưu phiếu chi" })).toHaveProperty("disabled", false);
+  });
+
+  it("phiếu chi đã có sẵn sổ ⇒ bỏ chọn được, đổi toà không tự điền lại", () => {
+    const spy = vi.fn();
+    vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+    Element.prototype.scrollIntoView = vi.fn();
+    render(<Harness initial={state()} spy={spy} />);
+    fireEvent.click(screen.getByRole("combobox", { name: "Sổ quỹ" }));
+    fireEvent.click(screen.getByRole("option", { name: "Chưa chọn" }));
+    expect(lastOf(spy).draft.accountId).toBeNull();
+    expect(lastOf(spy).touched).toContain("accountId");
+    vi.unstubAllGlobals();
+  });
+
+  it("phiếu thu vẫn phải có sổ: chưa được giao sổ thì nói rõ, có sổ chưa chọn thì nhắc chọn", () => {
+    const thu = { transactionType: "INCOME" as const, accountId: null, lines: [{ ...state().draft.lines[0], transactionType: "INCOME" as const }] };
+    const { unmount } = render(<Harness initial={state(thu)} cashbookList={[]} />);
+    expect(screen.getByTestId("no-cashbook").textContent).toMatch(/chưa được giao sổ quỹ nào để nhận tiền/);
+    expect(screen.getByRole("button", { name: "Lưu phiếu thu" })).toHaveProperty("disabled", true);
+    unmount();
+    render(<Harness initial={state(thu)} />);
+    expect(screen.getByText(/Chọn sổ quỹ nhận tiền\./)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Lưu phiếu thu" })).toHaveProperty("disabled", true);
   });
 
   it("toà có tên trùng mã ⇒ hiện một lần, không lặp '102LVT — 102LVT'", () => {
@@ -267,14 +290,13 @@ describe("DraftCard — trạng thái máy chủ", () => {
     expect(onDiscard).toHaveBeenCalledTimes(1);
   });
 
-  it("đã lưu ⇒ biên nhận mã phiếu và trạng thái duyệt do máy chủ quyết", () => {
-    const { unmount } = render(
-      <Harness initial={state()} status={{ kind: "saved", code: "PC2610001", approvalStatus: "UNAPPROVED" }} />,
-    );
-    expect(screen.getByTestId("saved-receipt").textContent).toContain("Đã lưu PC2610001 · Chờ duyệt");
+  it("đã lưu ⇒ hiện nguyên câu theo trạng thái thật; thẻ cũ chưa có câu thì hiện mã phiếu", () => {
+    const cau = "Đã lưu phiếu PC2610001, chưa chi: thiếu ảnh chứng từ.";
+    const { unmount } = render(<Harness initial={state()} status={{ kind: "saved", code: "PC2610001", message: cau }} />);
+    expect(screen.getByTestId("saved-receipt").textContent).toContain(cau);
     unmount();
-    render(<Harness initial={state()} status={{ kind: "saved", code: "PC2610002", approvalStatus: "APPROVED" }} />);
-    expect(screen.getByTestId("saved-receipt").textContent).toContain("Đã lưu PC2610002 · Đã duyệt");
+    render(<Harness initial={state()} status={{ kind: "saved", code: "PC2610002" }} />);
+    expect(screen.getByTestId("saved-receipt").textContent).toContain("Đã lưu phiếu PC2610002");
   });
 
   it("bị từ chối ⇒ hiện lời máy chủ, vẫn sửa và lưu lại được", () => {

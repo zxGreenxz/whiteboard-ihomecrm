@@ -678,7 +678,7 @@ describe("useQuickEntryFeed — lưu", () => {
     h.uploadPhoto.mockResolvedValue("https://cdn.test/u/a.jpg");
     h.saveCompany
       .mockResolvedValueOnce({ kind: "unknown", ids: [], done: 0, message: "Chưa rõ" })
-      .mockResolvedValueOnce({ kind: "saved", code: "PC2610001", approvalStatus: "UNAPPROVED", ids: ["v1"], done: 1, message: "ok" });
+      .mockResolvedValueOnce({ kind: "saved", code: "PC2610001", ids: ["v1"], done: 1, message: "ok" });
     const { result } = mount();
     await act(async () => result.current.submitPhoto(new File(["img"], "bill.jpg", { type: "image/jpeg" }), "company"));
     const id = cardsOf(result)[0].id;
@@ -689,7 +689,7 @@ describe("useQuickEntryFeed — lưu", () => {
     expect(h.saveCompany).toHaveBeenCalledTimes(2);
     expect(h.saveCompany.mock.calls[1][0]).toEqual(h.saveCompany.mock.calls[0][0]);
     expect(h.saveCompany.mock.calls[0][0]).toMatchObject({ id, attachmentUrls: ["https://cdn.test/u/a.jpg"] });
-    expect(result.current.cards[id].status).toMatchObject({ kind: "saved", code: "PC2610001", approvalStatus: "UNAPPROVED" });
+    expect(result.current.cards[id].status).toMatchObject({ kind: "saved", code: "PC2610001" });
   });
 
   it("bấm Lưu hai lần liền ⇒ chỉ gửi một lần", async () => {
@@ -700,14 +700,14 @@ describe("useQuickEntryFeed — lưu", () => {
     await act(async () => {
       const a = result.current.saveCard(c.id);
       const b = result.current.saveCard(c.id);
-      resolve({ kind: "saved", code: "PC1", approvalStatus: "APPROVED", ids: [], done: 1, message: "" });
+      resolve({ kind: "saved", code: "PC1", ids: [], done: 1, message: "" });
       await Promise.all([a, b]);
     });
     expect(h.saveCompany).toHaveBeenCalledTimes(1);
   });
 
   it("đã lưu ⇒ nhớ sổ vừa dùng cho lần sau", async () => {
-    h.saveCompany.mockResolvedValue({ kind: "saved", code: "PC1", approvalStatus: "APPROVED", ids: ["v1"], done: 1, message: "" });
+    h.saveCompany.mockResolvedValue({ kind: "saved", code: "PC1", ids: ["v1"], done: 1, message: "" });
     const { result } = mount();
     const c = await filledText(result);
     await act(async () => result.current.saveCard(c.id));
@@ -720,7 +720,7 @@ describe("useQuickEntryFeed — lưu", () => {
     );
     h.savePersonal
       .mockResolvedValueOnce({ kind: "unknown", ids: [], done: 0, message: "Chưa rõ" })
-      .mockResolvedValueOnce({ kind: "saved", code: null, approvalStatus: null, ids: ["p2"], done: 2, message: "" });
+      .mockResolvedValueOnce({ kind: "saved", code: null, ids: ["p2"], done: 2, message: "" });
     const { result } = mount();
     await act(async () => result.current.submitText("bún 50k, xăng 100k", "personal"));
     const id = cardsOf(result)[0].id;
@@ -752,7 +752,7 @@ describe("useQuickEntryFeed — lưu", () => {
     expect(result.current.cards[id].status.kind).toBe("saving");
     await waitFor(() => expect(localStorage.getItem(draftsKey(USER, ORG)) ?? "").toContain('"personalDone":0'));
     await act(async () => {
-      release({ kind: "saved", code: null, approvalStatus: null, ids: ["p1", "p2"], done: 2, message: "" });
+      release({ kind: "saved", code: null, ids: ["p1", "p2"], done: 2, message: "" });
       await pending;
     });
     expect(result.current.cards[id].personalDone).toBe(2);

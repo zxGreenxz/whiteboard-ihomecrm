@@ -15,7 +15,6 @@ import { COMMISSION_PAYROLL_REASON, COMMISSION_PAY_ROUTE_REQUIRED, type Commissi
 import { isCommissionVoucher } from "@/lib/commissionIntervention";
 import { isCommissionReasonValid } from "@/lib/commissionAudit";
 import { useIncomeExpenseRevisions, useReviseIncomeExpense } from "@/hooks/income-expenses/revisions";
-import { checkSelfApproveBeforeApprove, useSelfApproveGate } from "@/hooks/income-expenses/selfApproveGate";
 import { focusFirstError } from "@/lib/formErrors";
 import { voucherFailureMessage } from "@/lib/voucherFeedback";
 import { FinancialAlreadyRecordedError } from "@/lib/financialWorkflow";
@@ -137,10 +136,6 @@ export function useVoucherActions({ vouchers, onChanged }: VoucherActionsOptions
   const [approveTarget, setApproveTarget] = useState<IncomeExpenseWithRelations | null>(null);
   const approveHistoryQuery = useIncomeExpenseRevisions(approveTarget?.id);
   const approveHistoryBlocked = !!approveTarget && (approveHistoryQuery.isError || approveHistoryQuery.isLoading || approveHistoryQuery.data === undefined);
-  // Câu 25: hộp xác nhận là MỘT chỗ cho mọi nơi bấm Duyệt (dòng danh sách, hộp chi tiết, hộp đợt).
-  const approveSelfGate = useSelfApproveGate(approveTarget?.id, !!approveTarget);
-  // Đang hỏi lại cổng ngay trước khi lưu/duyệt ⇒ khoá các nút của hộp, không bấm hai lần lúc chờ.
-  const [selfApproveChecking, setSelfApproveChecking] = useState(false);
   // Duyệt phiếu: cho bổ sung/đổi sổ quỹ + đính kèm ngay trước khi ghi vào tồn quỹ.
   const [approveAccountId, setApproveAccountId] = useState<string>("");
   const [approveAttachments, setApproveAttachments] = useState<string[]>([]);
@@ -239,7 +234,7 @@ export function useVoucherActions({ vouchers, onChanged }: VoucherActionsOptions
   const postBlockReason = approvalBlockReason
     ?? (approveLedger && !v2ApproveAndPost ? "Chưa thể duyệt và chi từ sổ quỹ này." : null)
     ?? (viaPayroll ? "Hoa hồng trả qua lương không chi từ sổ quỹ." : null);
-  // Sau khi chờ cổng tự duyệt hoặc tải chứng từ, kiểm lại đúng phiếu và trạng thái mới nhất trước khi ghi.
+  // Sau khi chờ một lượt ghi trước hoặc tải chứng từ, kiểm lại đúng phiếu và trạng thái mới nhất trước khi ghi.
   const approvalState = useRef({ id: approveTarget?.id, approvalBlockReason, postBlockReason });
   useLayoutEffect(() => {
     approvalState.current = { id: approveTarget?.id, approvalBlockReason, postBlockReason };
@@ -385,16 +380,6 @@ export function useVoucherActions({ vouchers, onChanged }: VoucherActionsOptions
       return;
     }
     setActionError(null);
-    // Câu 25: hỏi lại máy chủ NGAY TRƯỚC khi lưu đổi sổ/ảnh hay duyệt — bị chặn thì không lưu gì
-    // (bị chặn: ghi chú trong hộp tự hiện từ cache cổng; chưa kiểm được: báo lỗi ở đây).
-    setSelfApproveChecking(true);
-    const selfCheck = await checkSelfApproveBeforeApprove(queryClient, target.id);
-    setSelfApproveChecking(false);
-    if (approvalState.current.id !== target.id || approvalState.current.approvalBlockReason) return;
-    if (!selfCheck.ok) {
-      if (selfCheck.reason === "unverified") setActionError(selfCheck.message);
-      return;
-    }
     // V2 CANONICAL: duyệt-only qua RPC canonical — KHÔNG đổi tồn quỹ, không quick-update sổ/ảnh
     // (posting fields thuộc Posting dialog, §12.3). Không có fallback legacy.
     if (v2ApproveOnly) {
@@ -482,20 +467,11 @@ export function useVoucherActions({ vouchers, onChanged }: VoucherActionsOptions
     changed,
   ]);
 
-  // "Duyệt và Thu/Chi…": kiểm cổng tự duyệt trước khi mở hộp ghi sổ (hộp đó nhận chứng từ
-  // trước khi duyệt).
-  const openApproveAndPost = useCallback(async () => {
+  // "Duyệt và Thu/Chi…": mở hộp ghi sổ (hộp đó nhận chứng từ trước khi duyệt).
+  const openApproveAndPost = useCallback(() => {
     if (!approveTarget || postBlockReason || missingPayRoute()) return;
-    setSelfApproveChecking(true);
-    const selfCheck = await checkSelfApproveBeforeApprove(queryClient, approveTarget.id);
-    setSelfApproveChecking(false);
-    if (approvalState.current.id !== approveTarget.id || approvalState.current.postBlockReason) return;
-    if (!selfCheck.ok) {
-      if (selfCheck.reason === "unverified") setActionError(selfCheck.message);
-      return;
-    }
     setApproveAndPostOpen(true);
-  }, [approveTarget, postBlockReason, missingPayRoute, queryClient]);
+  }, [approveTarget, postBlockReason, missingPayRoute]);
 
   const confirmUnapprove = async () => {
     if (!unapproveTarget || unapproveMutation.isPending) return;
@@ -634,7 +610,7 @@ export function useVoucherActions({ vouchers, onChanged }: VoucherActionsOptions
       },
       approve: {
         target: approveTarget, close: closeApprove, confirm: confirmApprove, openApproveAndPost,
-        v2ApproveOnly, v2ApproveAndPost, selfGate: approveSelfGate, selfChecking: selfApproveChecking,
+        v2ApproveOnly, v2ApproveAndPost,
         historyBlocked: approveHistoryBlocked, accounts: approvalAccounts, isShareholderPayout,
         accountId: approveAccountId, setAccountId: setApproveAccountId,
         attachments: approveAttachments, setAttachments: setApproveAttachments,

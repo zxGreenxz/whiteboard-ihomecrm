@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import {renderHook} from '@testing-library/react';
+import {renderHook,waitFor} from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({ rpc: vi.fn(), from: vi.fn(), error: vi.fn(), success: vi.fn(), info: vi.fn(), warning: vi.fn(), invalidate: vi.fn() }));
 vi.mock('@tanstack/react-query', () => ({ useMutation: (options: unknown) => options, useQuery: (options: unknown) => options, useQueryClient: () => ({ invalidateQueries: h.invalidate }) }));
@@ -55,17 +55,21 @@ it('báo kết quả sửa ngay khi RPC thành công dù danh sách còn tải',
   h.invalidate.mockReturnValueOnce(pendingRefresh);
   const mutation = useReviseIncomeExpense() as unknown as Mutation;
   const done = mutation.onSuccess({changed:true, revision_no:1}, {});
-  expect(h.success).toHaveBeenCalledWith('Đã lưu thay đổi phiếu (lần sửa 1). Phiếu vẫn Chờ duyệt.');
+  expect(h.success).toHaveBeenCalledWith('Đã lưu thay đổi phiếu (lần sửa 1).');
   finishRefresh();
   await done;
 });
 
 describe('C01/C02/C09 — một thông báo đúng kết quả', () => {
-  it('tạo chờ duyệt báo đúng trạng thái, transport exception do onError báo một lần', async () => {
+  it('tạo phiếu chi: đọc lại rồi báo đúng trạng thái thật, transport exception do onError báo một lần', async () => {
     const mutation = useCreateIncomeExpense() as unknown as Mutation;
+    // Biên nhận của hàm lập phiếu có thể thiếu trạng thái vào sổ, nên câu báo chỉ dựa trên phiếu đọc lại.
+    const reader:VoucherQuery={select:()=>reader,eq:()=>reader,maybeSingle:async()=>({data:{id:'v1',code:'PC01',type:'EXPENSE',approval_status:'UNAPPROVED',posting_status:'UNPOSTED',account_id:null,attachments:[]},error:null})};
+    h.from.mockReturnValue(reader);
     h.rpc.mockResolvedValueOnce({data:{id:'v1',code:'PC01',approval_status:'UNAPPROVED'},error:null});
-    const data = await mutation.mutationFn(input); mutation.onSuccess(data);
-    expect(h.success).toHaveBeenCalledWith('Đã tạo phiếu PC01. Phiếu đang chờ duyệt, chưa ghi nhận thu/chi.');
+    const data = await mutation.mutationFn(input); mutation.onSuccess(data, input);
+    await waitFor(()=>expect(h.warning).toHaveBeenCalledExactlyOnceWith('Đã lưu phiếu PC01, chưa chi: thiếu ảnh chứng từ.'));
+    expect(h.success).not.toHaveBeenCalled();
     const timeout = new TypeError('Failed to fetch'); h.rpc.mockRejectedValueOnce(timeout);
     await expect(mutation.mutationFn(input)).rejects.toBe(timeout);
     expect(h.error).not.toHaveBeenCalled(); mutation.onError(timeout);

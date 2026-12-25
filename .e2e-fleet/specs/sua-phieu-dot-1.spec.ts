@@ -83,11 +83,11 @@ test('sửa phiếu chờ duyệt có vết, duyệt thấy đã sửa gì, ch�
   const timKiem = page.getByPlaceholder('Tìm mã phòng, tên/mã phiếu hoặc số tiền (±5.000đ)...');
   await timKiem.fill(p0.code);
   // Ô tìm kiếm đã lọc còn đúng phiếu này (dòng không in mã phiếu).
-  const dong = page.getByRole('row').filter({ hasText: 'E2E-fin-' + roomId }).filter({ has: page.getByTitle('Sửa phiếu chờ duyệt') });
+  const dong = page.getByRole('row').filter({ hasText: 'E2E-fin-' + roomId }).filter({ has: page.getByTitle('Sửa phiếu', { exact: true }) });
   await expect(dong).toHaveCount(1);
   await expect(dong).toBeVisible({ timeout: 60_000 });
-  await dong.getByTitle('Sửa phiếu chờ duyệt').click();
-  await expect(page.getByRole('heading', { name: 'SỬA PHIẾU CHỜ DUYỆT' })).toBeVisible();
+  await dong.getByTitle('Sửa phiếu', { exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'SỬA PHIẾU CHƯA CHI' })).toBeVisible();
   const oTen = page.getByRole('dialog').locator('textarea[name="name"]');
   await expect(oTen).toHaveValue(ten);
   // Tên mới có đuôi ngẫu nhiên, bỏ đuôi của lượt chạy trước (tên không dài mãi).
@@ -96,12 +96,12 @@ test('sửa phiếu chờ duyệt có vết, duyệt thấy đã sửa gì, ch�
   const lan1 = page.waitForResponse((r) => /rpc\/revise_pending_income_expense_v1/.test(r.url()), { timeout: 60_000 });
   await page.getByTestId('ie-form-save').click();
   expect((await lan1).status()).toBe(200);
-  await expect(page.getByText(`Đã lưu thay đổi phiếu (lần sửa ${daSuaTruoc + 1}). Phiếu vẫn Chờ duyệt.`)).toBeVisible();
+  await expect(page.getByText(`Đã lưu thay đổi phiếu (lần sửa ${daSuaTruoc + 1}).`)).toBeVisible();
 
   // ── 1b. Sửa số tiền — phải có lý do ─────────────────────────────────────────
   // Như người dùng thật: bảng đã hiện tên mới rồi mới mở sửa lần hai.
   await expect(dong).toContainText(tenMoi, { timeout: 60_000 });
-  await dong.getByTitle('Sửa phiếu chờ duyệt').click();
+  await dong.getByTitle('Sửa phiếu', { exact: true }).click();
   const tien = page.getByRole('dialog').getByPlaceholder('Số tiền').first();
   await tien.click();
   // Số mới = số hiện có của hạng mục đầu + 1.000 (chạy lại nhiều lần vẫn là một lần đổi tiền).

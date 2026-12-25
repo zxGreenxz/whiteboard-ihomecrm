@@ -4,9 +4,19 @@ import { describe, expect, it } from 'vitest';
 import { approvalDecisionFeedback, createdVoucherFeedback, voucherFailureMessage } from '../voucherFeedback';
 
 describe('Phản hồi dựa kết quả phiếu', () => {
-  it('tạo chờ duyệt không khẳng định đã thu chi', () => {
-    expect(createdVoucherFeedback({ id: 'v1', approval_status: 'UNAPPROVED', code: 'PC01' }).message).toBe('Đã tạo phiếu PC01. Phiếu đang chờ duyệt, chưa ghi nhận thu/chi.');
-    expect(createdVoucherFeedback({ id: 'v1', approval_status: 'APPROVED', posting_status: 'UNPOSTED' }).message).toBe('Đã tạo phiếu. Phiếu đã được duyệt, chưa ghi nhận thu/chi.');
+  it('phiếu chi chưa vào sổ: nói chưa chi và thiếu gì, không nói đã chi hay chờ duyệt', () => {
+    const phieu = { id: 'v1', type: 'EXPENSE', code: 'PC01', approval_status: 'UNAPPROVED', posting_status: 'UNPOSTED', account_id: null };
+    expect(createdVoucherFeedback(phieu, { accountId: 'a1', soAnh: 0, ngay: '2026-12-01' })).toEqual({ kind: 'warning', message: 'Đã lưu phiếu PC01, chưa chi: thiếu ảnh chứng từ.' });
+    // Hàm lập phiếu trả thiếu trạng thái vào sổ: không kết luận, nhắc tải lại.
+    expect(createdVoucherFeedback({ ...phieu, posting_status: undefined })).toEqual({ kind: 'warning', message: 'Đã lưu phiếu PC01. Tải lại danh sách để xem phiếu đã chi chưa.' });
+  });
+  it('phiếu chi đã vào sổ: câu chính kèm luôn cảnh báo, cho nơi chỉ hiện được một dòng', () => {
+    const phieu = { id: 'v1', type: 'EXPENSE', code: 'PC01', approval_status: 'APPROVED', posting_status: 'POSTED', total_amount: 100_000, account_id: 'a1', account_name: 'Quỹ A', warnings: [{ code: 'VUOT_MUC', text: 'Vượt mức của tháng.', at: null }] };
+    expect(createdVoucherFeedback(phieu)).toEqual({ kind: 'warning', message: 'Đã chi 100.000 đ từ sổ Quỹ A (phiếu PC01). Cảnh báo: Vượt mức của tháng.' });
+  });
+  it('phiếu thu chờ thu không khẳng định đã thu; không biết loại phiếu thì nói chung', () => {
+    expect(createdVoucherFeedback({ id: 'v1', type: 'INCOME', approval_status: 'UNAPPROVED', code: 'PT01' }).message).toBe('Đã tạo phiếu PT01. Phiếu đang Chờ thu, tiền chưa vào sổ quỹ.');
+    expect(createdVoucherFeedback({ id: 'v1', approval_status: 'APPROVED', posting_status: 'UNPOSTED' }).message).toBe('Đã tạo phiếu. Phiếu chưa ghi nhận thu/chi vào sổ quỹ.');
   });
   it('chỉ kết luận ghi sổ khi máy chủ trả POSTED', () => {
     expect(createdVoucherFeedback({ id: 'v1', posting_status: 'POSTED' }).message).toBe('Đã tạo phiếu và ghi nhận thu/chi vào sổ quỹ.');

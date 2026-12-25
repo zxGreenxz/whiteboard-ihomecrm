@@ -3,8 +3,9 @@
 // Người đang GIỮ một sổ quỹ lập phiếu tạm ứng cho một cổ đông được cấp quyền tạm ứng (hoặc cho chính mình):
 //   toà khoá về toà ảo của công ty · "người nhận" là dropdown các cổ đông có quyền tạm ứng · sổ quỹ chỉ còn
 //   các sổ mình đang giữ · một hạng mục, một số tiền · không phòng / hợp đồng / lặp lại / KQKD / đính kèm.
-// Lưu bằng lệnh tạm ứng (W1 shareholder_profit_advance_v1) — KHÔNG đi đường tạo phiếu thường. Mọi phiếu
-// chờ người có quyền duyệt (người duyệt khác người lập và người nhận), tiền chưa ra khỏi sổ.
+// Lưu bằng lệnh tạm ứng (W1 shareholder_profit_advance_v1) — KHÔNG đi đường tạo phiếu thường. Lưu xong
+// phiếu nằm ở Chưa chi, tiền chưa ra khỏi sổ. Riêng tiền chia lợi nhuận, người bấm Chi phải có quyền duyệt và đang giữ đúng
+// sổ đã chọn (thu_chi_xet_chi_v1).
 // Người lập HỘ không thấy số của cổ đông: máy chủ không gửi (xem ShareholderAdvancePreviewBox).
 
 import { useEffect, useRef, useState } from 'react';
@@ -138,7 +139,7 @@ export function ShareholderAdvanceVoucherPanel({
       }
       const result = await create();
       toast.success(
-        `Đã lập ${result.code ? `phiếu ${result.code}` : 'phiếu'} tạm ứng ${formatVND(result.advance_amount)}${payee ? ` cho ${payee.name}` : ''}: chờ người có quyền duyệt, chưa chi tiền.`,
+        `Đã lập ${result.code ? `phiếu ${result.code}` : 'phiếu'} tạm ứng ${formatVND(result.advance_amount)}${payee ? ` cho ${payee.name}` : ''}. Phiếu đang ở Chưa chi.`,
       );
       onSaved?.(result.advance_amount);
       onClose();
@@ -161,7 +162,7 @@ export function ShareholderAdvanceVoucherPanel({
         data-testid="shareholder-advance-panel"
       >
         <p className="text-sm text-muted-foreground">
-          Phiếu <b>{typeName}</b> cho cổ đông: một hạng mục, chi từ sổ quỹ bạn đang giữ, {owner.active ? 'superadmin hoặc chủ công ty có quyền duyệt và ghi chi khi giữ sổ, kèm chứng từ.' : 'chờ người có quyền duyệt rồi mới chi tiền.'}
+          Phiếu <b>{typeName}</b> cho cổ đông: một hạng mục, chi từ sổ quỹ bạn đang giữ. {owner.active ? 'Có ảnh chứng từ thì lưu là chi luôn.' : 'Lưu xong phiếu nằm ở Chưa chi, tiền chưa ra khỏi sổ.'}{' '}
           Tên phiếu do hệ thống đặt theo người nhận.
         </p>
 

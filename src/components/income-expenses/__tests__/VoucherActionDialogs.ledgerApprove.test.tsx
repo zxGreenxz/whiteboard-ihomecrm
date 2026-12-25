@@ -63,7 +63,7 @@ function actions(target: ReturnType<typeof voucher>, ledger: Ledger): VoucherAct
     unapprove: { ...closed, needsReason: false },
     approve: {
       target, close: vi.fn(), confirm: spies.confirm, openApproveAndPost: spies.openApproveAndPost,
-      v2ApproveOnly: true, v2ApproveAndPost: true, selfGate: { blocked: false, message: null }, selfChecking: false,
+      v2ApproveOnly: true, v2ApproveAndPost: true,
       historyBlocked: false, accounts: [], isShareholderPayout: false, accountId: "acc-1", setAccountId: vi.fn(),
       attachments: [], setAttachments: vi.fn(), needsReason: false, reason: "", setReason: vi.fn(), pending: false, ledger,
       payRoute: { staff: null, value: null, viaPayroll: false, setValue: spies.setPayRoute, blockReason: null, failed: false, retry: spies.retryStaff },

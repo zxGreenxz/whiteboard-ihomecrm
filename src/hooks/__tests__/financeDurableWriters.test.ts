@@ -106,11 +106,16 @@ it('hoàn tác receipt đúng source/state/mode dùng pkey lưu trước RPC',as
  h.rpc.mockImplementation((_name:string,args:{p_idempotency_key:string;input:{idempotencyKey:string}})=>{expect(args.p_idempotency_key).toBe(financialPending.read(scope('collection-reversal','c1'))?.requestKey);return Promise.resolve({data:{collection_id:'c1',status:'REVERSED',reversal_mode:'IN_PLACE_CANCEL'},error:null});});
  await expect(mount(useDeletePayment).mutation.mutationFn({collection_id:'c1',reason:'Thu tiền bị trùng'})).resolves.toMatchObject({reversalMode:'IN_PLACE_CANCEL'});expect(financialPending.read(scope('collection-reversal','c1'))).toBeNull();
 });
-it('hủy đợt dòng một thành công dòng hai timeout giữ ID và khóa cả đợt qua remount',async()=>{
- h.tables={income_expense_batch_items:[{income_expense_id:'v1'},{income_expense_id:'v2'}],income_expenses:[{id:'v1',type:'INCOME',payment_id:null},{id:'v2',type:'INCOME',payment_id:null}]};
- h.rpc.mockResolvedValueOnce({data:{id:'v1',changed:true},error:null}).mockRejectedValueOnce(new TypeError('Failed to fetch'));
- const result=await mount(useCancelIncomeExpenseBatch).mutation.mutationFn({batchId:'b1',reason:'Huỷ đợt phiếu lập nhầm'});expect(result).toMatchObject({count:1,completedIds:['v1'],failures:[{id:'v2'}]});expect(financialPending.read(scope('voucher-batch-cancel','b1'))?.completedIds).toEqual(['v1']);
- await expect(mount(useCancelIncomeExpenseBatch).mutation.mutationFn({batchId:'b1',reason:'Huỷ đợt phiếu lập nhầm'})).rejects.toThrow(/đối chiếu/);expect(h.rpc).toHaveBeenCalledTimes(2);
+it('hủy đợt dòng một thành công dòng hai timeout giữ ID qua remount; bấm lại chỉ gửi phần còn, đúng mã cũ',async()=>{
+ const huy=(voucherId:string)=>({data:{voucherId,changed:true},error:null});const vars={batchId:'b1',reason:'Huỷ đợt phiếu lập nhầm'};
+ h.tables={income_expense_batch_items:[{income_expense_id:'v1'},{income_expense_id:'v2'}],income_expenses:[{id:'v1',deleted_at:null},{id:'v2',deleted_at:null}]};
+ h.rpc.mockResolvedValueOnce(huy('v1')).mockRejectedValueOnce(new TypeError('Failed to fetch'));
+ const result=await mount(useCancelIncomeExpenseBatch).mutation.mutationFn(vars);expect(result).toMatchObject({count:1,completedIds:['v1'],failures:[{id:'v2'}]});
+ const prior=financialPending.read(scope('voucher-batch-cancel','b1'));expect(prior?.completedIds).toEqual(['v1']);
+ h.tables.income_expenses=[{id:'v2',deleted_at:null}];h.rpc.mockResolvedValueOnce(huy('v2'));
+ await expect(mount(useCancelIncomeExpenseBatch).mutation.mutationFn(vars)).resolves.toMatchObject({count:1,completedIds:['v2'],failures:[]});
+ expect(h.rpc.mock.calls.map(call=>call[1].input.idempotencyKey)).toEqual(['v1','v2','v2'].map(id=>`${prior?.requestKey}:${id}`));
+ expect(financialPending.read(scope('voucher-batch-cancel','b1'))).toBeNull();
 });
 it('đổi sổ đợt giữ ID đổi xong và cùng requestKey qua timeout/remount, rồi chạy lại cùng requestKey',async()=>{
  h.tables={income_expense_batch_items:[{income_expense_id:'v1'},{income_expense_id:'v2'}],income_expenses:[{id:'v1',code:'PC01',approval_status:'UNAPPROVED',approval_version:1,account_id:'old'},{id:'v2',code:'PC02',approval_status:'UNAPPROVED',approval_version:1,account_id:'old'}]};

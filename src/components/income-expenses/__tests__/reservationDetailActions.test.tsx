@@ -43,11 +43,11 @@ describe('reservation voucher detail lifecycle', () => {
     const supplement = screen.getByRole('button', { name: 'Bổ sung chứng từ / ghi chú' });
     expect(supplement.querySelector('svg')?.classList.contains('lucide-file-plus2')).toBe(true);
     expect(screen.queryByTitle('Sửa phiếu (Super Admin)')).toBeNull();
-    expect(screen.queryByTitle('Sửa phiếu chờ duyệt')).toBeNull();
+    expect(screen.queryByTitle('Sửa phiếu')).toBeNull();
   });
   it('phiếu cọc Chờ duyệt: nút sửa riêng, tách khỏi Bổ sung chứng từ', () => {
     render(fixture({ ...source, approval_status: 'UNAPPROVED', posting_status: 'UNPOSTED' }, new QueryClient()));
-    const edit = screen.getByTitle('Sửa phiếu chờ duyệt');
+    const edit = screen.getByTitle('Sửa phiếu');
     expect(edit.querySelector('svg')?.classList.contains('lucide-pencil')).toBe(true);
     expect(screen.getByRole('button', { name: 'Bổ sung chứng từ / ghi chú' })).toBeTruthy();
   });
@@ -62,7 +62,7 @@ describe('reservation voucher detail lifecycle', () => {
     render(fixture({ ...source, system_source, type: system_source.endsWith('revenue') ? 'INCOME' : 'EXPENSE', items: [] }, new QueryClient()));
     expect(screen.queryByTitle('Huỷ phiếu')).toBeNull();
     expect(screen.queryByTitle(/Huỷ duyệt/)).toBeNull();
-    expect(screen.queryByTitle('Sửa phiếu chờ duyệt')).toBeNull();
+    expect(screen.queryByTitle('Sửa phiếu')).toBeNull();
     expect(screen.getByRole('button', { name: 'Bổ sung chứng từ / ghi chú' })).toBeTruthy();
   });
   it('does not offer money actions when settlement lookup failed', () => {
@@ -70,12 +70,12 @@ describe('reservation voucher detail lifecycle', () => {
     render(fixture(source, new QueryClient()));
     expect(screen.queryByTitle('Huỷ phiếu')).toBeNull();
     expect(screen.queryByTitle(/Huỷ duyệt/)).toBeNull();
-    expect(screen.queryByTitle('Sửa phiếu chờ duyệt')).toBeNull();
+    expect(screen.queryByTitle('Sửa phiếu')).toBeNull();
   });
   it('tra cứu xử lý cọc lỗi thì phiếu Chờ duyệt cũng không mời sửa', () => {
     state.error = new Error('lookup failed'); state.isSuccess = false;
     render(fixture({ ...source, approval_status: 'UNAPPROVED', posting_status: 'UNPOSTED' }, new QueryClient()));
-    expect(screen.queryByTitle('Sửa phiếu chờ duyệt')).toBeNull();
+    expect(screen.queryByTitle('Sửa phiếu')).toBeNull();
   });
 });
 

@@ -11,7 +11,6 @@ const m = vi.hoisted(() => ({
   cancelLegacy: vi.fn(), cancelFlex: vi.fn(), cancelIncome: vi.fn(), restore: vi.fn(), cancelBatch: vi.fn(),
   approveLegacy: vi.fn(), unapprove: vi.fn(), revise: vi.fn(), stopRecurring: vi.fn(),
   approveV2: vi.fn(), approveAndPost: vi.fn(), postApproved: vi.fn(), reverse: vi.fn(),
-  selfCheck: vi.fn(),
   history: { isError: false, isLoading: false, data: [] as unknown[] | undefined },
   routes: { readSemantics: 'CANONICAL', workflow: 'CANONICAL', posting: 'CANONICAL', access: 'CANONICAL', accountingStandardStrict: false },
   flexRows: {} as Record<string, unknown>,
@@ -42,10 +41,6 @@ vi.mock('@/hooks/useIncomeExpenses', () => ({
 vi.mock('@/hooks/income-expenses/revisions', () => ({
   useIncomeExpenseRevisions: () => m.history,
   useReviseIncomeExpense: () => mutation(m.revise),
-}));
-vi.mock('@/hooks/income-expenses/selfApproveGate', () => ({
-  checkSelfApproveBeforeApprove: (...args: unknown[]) => m.selfCheck(...args),
-  useSelfApproveGate: () => ({ blocked: false, message: null }),
 }));
 vi.mock('sonner', () => ({ toast: { error: m.toastError, info: m.toastInfo, success: vi.fn() } }));
 vi.mock('@/hooks/useCommissionManager', () => ({
@@ -114,9 +109,7 @@ beforeEach(() => {
     fn.mockReset();
     fn.mockResolvedValue({});
   }
-  m.selfCheck.mockReset();
   m.history = { isError: false, isLoading: false, data: [] };
-  m.selfCheck.mockResolvedValue({ ok: true, reason: null, message: null });
   m.routes = { readSemantics: 'CANONICAL', workflow: 'CANONICAL', posting: 'CANONICAL', access: 'CANONICAL', accountingStandardStrict: false };
   m.flexRows = {};
   m.incomeRows = {};
@@ -306,20 +299,19 @@ describe('Duyệt', () => {
     expect(onChanged).toHaveBeenCalledTimes(1);
   });
 
-  it('ngừng duyệt khi mất lịch sử trong lúc xác nhận quyền tự duyệt', async () => {
-    const { result, rerender } = setup([phieu()]);
-    act(() => result.current.approve(phieu()));
-    let release!: () => void;
-    m.selfCheck.mockImplementationOnce(() => new Promise(resolve => {
-      release = () => resolve({ ok: true });
-    }));
+  // 25/12/2026: bỏ bước hỏi trước «phiếu vượt mức thì người lập không tự duyệt». Vượt mức chỉ còn là lời nhắc sau khi chi.
+  it('người lập làm tiếp phiếu số tiền lớn của chính mình ⇒ bấm là gửi ngay, không có bước hỏi trước', async () => {
+    const cuaToi = phieu({ user_id: 'u-1', total_amount: 50_000_000 });
+    const { result } = setup([cuaToi]);
+    act(() => result.current.approve(cuaToi));
+    act(() => result.current.dialogs.approve.openApproveAndPost());
+    expect(result.current.dialogs.approveAndPost.open).toBe(true);
+    act(() => result.current.dialogs.approveAndPost.setOpen(false));
     let work!: Promise<void>;
     act(() => { work = result.current.dialogs.approve.confirm(); });
-    m.history = { isLoading: false, isError: true, data: [] };
-    rerender();
-    await act(async () => { release(); await work; });
-    expect(m.approveV2).not.toHaveBeenCalled();
-    expect(result.current.anyOpen).toBe(true);
+    expect(m.approveV2).toHaveBeenCalledTimes(1);
+    await act(async () => { await work; });
+    expect(result.current.dialogs.actionError).toBeNull();
   });
 
   it('chờ lịch sử trước khi duyệt và chặn gửi nếu lịch sử lỗi trong lúc tải ảnh', async () => {
@@ -328,7 +320,6 @@ describe('Duyệt', () => {
     act(() => result.current.approve(phieu()));
     await act(async () => { await result.current.dialogs.approve.confirm(); });
     await act(async () => { await result.current.dialogs.approve.openApproveAndPost(); });
-    expect(m.selfCheck).not.toHaveBeenCalled();
     expect(m.approveV2).not.toHaveBeenCalled();
     expect(result.current.dialogs.approveAndPost.open).toBe(false);
     m.history = { isLoading: false, isError: false, data: [] };
@@ -340,16 +331,6 @@ describe('Duyệt', () => {
     rerender();
     await expect(submit({ subjectId: 'v-1' } as Parameters<typeof submit>[0])).rejects.toThrow(/lịch sử/);
     expect(m.approveAndPost).not.toHaveBeenCalled();
-  });
-
-  it('cổng tự duyệt chưa kiểm được ⇒ báo lỗi, KHÔNG ghi gì', async () => {
-    m.selfCheck.mockResolvedValue({ ok: false, reason: 'unverified', message: 'Chưa kiểm được quyền tự duyệt.' });
-    const { result, onChanged } = setup([phieu()]);
-    act(() => result.current.approve(phieu()));
-    await act(async () => { await result.current.dialogs.approve.confirm(); });
-    expect(m.approveV2).not.toHaveBeenCalled();
-    expect(result.current.dialogs.actionError).toBe('Chưa kiểm được quyền tự duyệt.');
-    expect(onChanged).not.toHaveBeenCalled();
   });
 
   it('chi cổ đông kiểu cũ: chỉ cho chọn sổ thật, sổ ảo đang gắn bị bỏ trống để buộc chọn lại', () => {
@@ -597,7 +578,6 @@ describe('Phiếu chi theo sổ tổng', () => {
       await act(async () => { await result.current.dialogs.approve.confirm(); });
       await act(async () => { await result.current.dialogs.approve.openApproveAndPost(); });
       expect(m.approveV2).not.toHaveBeenCalled();
-      expect(m.selfCheck).not.toHaveBeenCalled();
       expect(result.current.dialogs.approveAndPost.open).toBe(false);
     });
 
@@ -738,7 +718,6 @@ describe('duyệt hoa hồng của nhân viên hưởng lương — hỏi cách 
     expect(s.result.current.dialogs.reasonError).toBe('approvePayRoute');
     await act(async () => { await s.result.current.dialogs.approve.openApproveAndPost(); });
     expect(s.result.current.dialogs.approveAndPost.open).toBe(false);
-    expect(m.selfCheck).not.toHaveBeenCalled();
     expect(m.assign).not.toHaveBeenCalled();
     expect(m.approveV2).not.toHaveBeenCalled();
   });

@@ -193,7 +193,9 @@ export interface IncomeExpenseWithRelations {
 
 // --- Mutation Input Types ---
 
-export interface CreateIncomeExpenseInput extends IncomeExpenseFormValues {
+export interface CreateIncomeExpenseInput extends Omit<IncomeExpenseFormValues, "account_id"> {
+  /** Trống (null hoặc chuỗi rỗng): phiếu chi chưa chọn sổ, lưu ở Chưa chi. */
+  account_id: string | null;
   /**
    * Khoá chống trùng do NGƯỜI GỌI giữ cố định (vd trang Báo chi nhanh: `qe-<id thẻ>`), để gửi lại
    * y nguyên sau khi rớt mạng không sinh phiếu đôi. Vắng ⇒ sinh ngẫu nhiên mỗi lần như cũ.

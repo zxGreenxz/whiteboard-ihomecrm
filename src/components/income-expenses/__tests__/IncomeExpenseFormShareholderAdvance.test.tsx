@@ -311,7 +311,7 @@ describe('chế độ Tạm Ứng của form', () => {
     expect(h.create).not.toHaveBeenCalled();
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(onSaved).toHaveBeenCalledWith(500_000);
-    expect(h.toastSuccess.mock.calls[0]![0]).toMatch(/phiếu PC2611777 tạm ứng 500\.000.*cho Cổ đông Một.*chờ người có quyền duyệt/);
+    expect(h.toastSuccess.mock.calls[0]![0]).toMatch(/phiếu PC2611777 tạm ứng 500\.000.*cho Cổ đông Một.*đang ở Chưa chi/);
   });
   it('thiếu người nhận / sổ quỹ / số tiền ⇒ báo đúng ô, không gọi máy chủ', async () => {
     moForm();

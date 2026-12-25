@@ -162,7 +162,7 @@ export interface ManualPersonalValues {
 }
 
 function statusOf(out: SaveOutcome): CardStatus {
-  if (out.kind === "saved") return { kind: "saved", code: out.code, approvalStatus: out.approvalStatus, message: out.message };
+  if (out.kind === "saved") return { kind: "saved", code: out.code, message: out.message };
   return { kind: out.kind, message: out.message };
 }
 

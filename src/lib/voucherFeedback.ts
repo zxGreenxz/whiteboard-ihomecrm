@@ -4,6 +4,7 @@ import { friendlyError } from './friendlyError';
 import { periodBlockMessage } from './cashbookClosing';
 import { hasUnconfirmedResponse } from './operationOutcome';
 import {FinancialPendingError,FinancialPendingStorageError} from './financialPending';
+import {cauKemCanhBao,cauLapPhieuChi,type DaChonKhiLap,type PhieuVuaLap} from './thuChi/lapPhieu';
 
 export interface VoucherFeedback { kind: 'success' | 'info' | 'warning'; message: string }
 const record = (value: unknown): Record<string, unknown> => value && typeof value === 'object' ? value as Record<string, unknown> : {};
@@ -79,13 +80,21 @@ export class VoucherPartialError extends Error {
   constructor(message: string, readonly completedIds: readonly string[], readonly batchId?: string, readonly cause?: unknown) { super(message); }
 }
 
-export function createdVoucherFeedback(value: unknown): VoucherFeedback {
+/**
+ * Câu báo sau khi lập phiếu, theo trạng thái máy chủ trả về. Phiếu chi nói Đã chi / Chưa chi kèm lý do và luôn mang theo
+ * cảnh báo (vượt mức…). `chon`: sổ, ảnh, ngày người lập đã chọn, để nói đúng vì sao phiếu chưa chi.
+ */
+export function createdVoucherFeedback(value: unknown, chon?: DaChonKhiLap): VoucherFeedback {
   const row = record(value);
+  if (row.type === 'EXPENSE' && row.id) {
+    const cau = cauLapPhieuChi(row as PhieuVuaLap, chon);
+    return {kind:cau.kind,message:cauKemCanhBao(cau)};
+  }
   const name = typeof row.code === 'string' && row.code ? `phiếu ${row.code}` : 'phiếu';
   if (row.posting_status === 'POSTED' || row.postingStatus === 'POSTED') return {kind:'success',message:`Đã tạo ${name} và ghi nhận thu/chi vào sổ quỹ.`};
-  if (row.approval_status === 'UNAPPROVED') return {kind:'success',message:`Đã tạo ${name}. Phiếu đang chờ duyệt, chưa ghi nhận thu/chi.`};
-  if (row.approval_status === 'APPROVED' && (row.posting_status === 'UNPOSTED' || row.postingStatus === 'UNPOSTED')) return {kind:'success',message:`Đã tạo ${name}. Phiếu đã được duyệt, chưa ghi nhận thu/chi.`};
-  return {kind:'warning',message:row.id ? `Đã tạo ${name}. Hãy tải lại danh sách để kiểm tra trạng thái duyệt và thu/chi.` : 'Chưa xác nhận được kết quả tạo phiếu. Hãy tải lại danh sách và kiểm tra trước khi tạo thêm.'};
+  if (row.approval_status === 'UNAPPROVED' || (row.approval_status === 'APPROVED' && (row.posting_status === 'UNPOSTED' || row.postingStatus === 'UNPOSTED')))
+    return {kind:'success',message:`Đã tạo ${name}. ${row.type === 'INCOME' ? 'Phiếu đang Chờ thu, tiền chưa vào sổ quỹ.' : 'Phiếu chưa ghi nhận thu/chi vào sổ quỹ.'}`};
+  return {kind:'warning',message:row.id ? `Đã tạo ${name}. Hãy tải lại danh sách để kiểm tra trạng thái phiếu.` : 'Chưa xác nhận được kết quả tạo phiếu. Hãy tải lại danh sách và kiểm tra trước khi tạo thêm.'};
 }
 
 export function approvalDecisionFeedback(value: unknown, decision: 'APPROVE' | 'REJECT' | 'WITHDRAW'): VoucherFeedback {

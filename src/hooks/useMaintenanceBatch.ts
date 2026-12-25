@@ -7,9 +7,12 @@
 // mục (RLS chặn người khác). "vệ sinh máy lạnh/giặt" giữ tên, chỉ ẩn khỏi ô chọn tay
 // để công cụ này nhận diện; mục đã lưu trữ (gộp vào "Điện lạnh") không được chọn.
 // Thiếu hạng mục ⇒ báo người dùng nhờ chủ công ty tạo/khôi phục.
+//
+// Sổ quỹ và ảnh được để trống (25/12/2026): thiếu một thứ thì phiếu lưu ở Chưa chi. Kết quả trả kèm `ketQuaChi`, câu báo
+// sẵn «N phiếu đã chi, M phiếu chưa chi (thiếu gì)»; nơi gọi hiện bằng `baoLapPhieu`.
 // =============================================================================
 
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { getSessionUser } from '@/lib/authSession';
 import { FinancialWorkflowError } from '@/lib/financialWorkflowError';
@@ -49,14 +52,13 @@ export interface MaintenanceBatchLine {
 }
 
 export function useCreateMaintenanceBatch(period: string) {
-  const qc = useQueryClient();
+  // Hook phiếu tổng tự làm mới mọi màn đọc tiền, kể cả danh sách phiếu bảo trì của kỳ.
   const createBatch = useCreateIncomeExpenseBatch({silent:true});
   return useMutation({
     meta: {handlesFeedback: true},
-    mutationFn: async (args: { payerName: string; voucherDate: string; accountId: string; lines: MaintenanceBatchLine[]; attachments?: string[] }) => {
+    mutationFn: async (args: { payerName: string; voucherDate: string; accountId: string | null; lines: MaintenanceBatchLine[]; attachments?: string[] }) => {
       const uid = (await getSessionUser())?.id;
       if (!uid) throw new Error('Bạn chưa đăng nhập');
-      if (!args.accountId) throw new Error('Chọn sổ quỹ ghi chi');
       if (!args.lines.length) throw new Error('Thêm ít nhất 1 dòng (tòa × loại máy)');
 
       const buildingIds = Array.from(new Set(args.lines.map((line) => line.buildingId)));
@@ -87,7 +89,7 @@ export function useCreateMaintenanceBatch(period: string) {
       return await createBatch.mutateAsync({
         type: 'EXPENSE',
         shared_name: `Bảo trì · ${args.payerName || 'NCC'}`,
-        account_id: args.accountId,
+        account_id: args.accountId ?? '',
         voucher_date: args.voucherDate,
         payer_name: args.payerName || null,
         business_result_accounting: null,
@@ -104,12 +106,6 @@ export function useCreateMaintenanceBatch(period: string) {
           end_date: end,
         })),
       } as any);
-    },
-    onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ['period-maintenance'] });
-      qc.invalidateQueries({ queryKey: ['income-expenses'] });
-      qc.invalidateQueries({ queryKey: ['income-expense-batches'] });
-      qc.invalidateQueries({ queryKey: ['accounts-with-balance'] });
     },
   });
 }

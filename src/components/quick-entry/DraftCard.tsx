@@ -24,6 +24,7 @@ import { DEPOSIT_ROOM_REQUIRED_MESSAGE, depositTypeIdSet, needsDepositRoom } fro
 import type { PersonalCategoryRef } from '@/lib/quickEntry/personalRefs';
 import type { Wallet } from '@/lib/personalFinance/contract';
 import type { CompanyWallet } from '@/lib/companyWallet/contract';
+import { BO_CHON_SO, NHAC_KHONG_GIU_SO, NHAC_SO_KHI_LAP_CHI } from '@/lib/thuChi/lapPhieu';
 
 const WHOLE_BUILDING = "__ca_toa__";
 const AMOUNT_PATH = /^lines\.(\d+)\.amount$/;
@@ -100,8 +101,8 @@ function issueTexts(d: QuickDraft, noCashbook: boolean): string[] {
   return [...new Set(texts)];
 }
 
-const NO_CASHBOOK =
-  "Bạn chưa được giao sổ quỹ nào để chi, nên chưa lưu được phiếu chi ở đây. Nhờ chủ sổ hoặc chủ công ty giao sổ cho bạn.";
+const NO_CASHBOOK_INCOME =
+  "Bạn chưa được giao sổ quỹ nào để nhận tiền, nên chưa lưu được phiếu thu ở đây. Nhờ chủ sổ hoặc chủ công ty giao sổ cho bạn.";
 
 /** "102LVT — Toà 102 Lê Văn Thọ"; tên trùng mã thì chỉ hiện một lần. */
 function buildingLabel(b: IeFormBuilding): string {
@@ -129,6 +130,7 @@ export function DraftCard(props: DraftCardProps) {
   const depositNeedsRoom = hasDepositLine && !d.roomId;
   const canSave = validateDraft(d).ok && !depositNeedsRoom;
   const noCashbook = company && props.cashbooks.length === 0;
+  const laChi = company && d.transactionType !== 'INCOME';
   const issues = issueTexts(d, noCashbook);
   const total = d.lines.reduce((s, l) => s + (l.amount > 0 ? l.amount : 0), 0);
 
@@ -184,7 +186,10 @@ export function DraftCard(props: DraftCardProps) {
     group: c.category ?? "Khác",
     keywords: [c.name, c.category ?? ""],
   }));
-  const cashbookOptions: SearchableSelectOption[] = props.cashbooks.map((c) => ({ value: c.id, label: c.label }));
+  const cashbookOptions: SearchableSelectOption[] = [
+    ...(laChi && !noCashbook && d.entrySource !== 'personal_wallet' ? [BO_CHON_SO] : []),
+    ...props.cashbooks.map((c) => ({ value: c.id, label: c.label })),
+  ];
   const personalOptions=(selected:string|null|undefined):SearchableSelectOption[]=>props.personalCategories.filter(c=>c.type===(d.transactionType??'EXPENSE')&&(!c.hidden||c.id===selected)).map(c=>({value:c.id,label:c.name}));
   const walletOptions=(props.personalWallets??[]).map(w=>({value:w.id,label:w.name}));
   const reviewHref = company ? "/income-expense" : "/finance/personal-wallet";
@@ -285,14 +290,15 @@ export function DraftCard(props: DraftCardProps) {
                   aria-invalid={depositNeedsRoom || undefined}
                 />
               </Field>
-              <Field label={d.entrySource === 'personal_wallet' ? 'Ví Công ty' : 'Sổ quỹ chi tiền'}>
+              <Field label={d.entrySource === 'personal_wallet' ? 'Ví Công ty' : 'Sổ quỹ'}>
                 <SearchableSelect modal={props.inDialog} contentClassName={props.inDialog ? "z-[70]" : undefined}
                   value={d.accountId ?? undefined}
-                  onValueChange={(v) => update("accountId", { accountId: v, ...(d.entrySource === 'personal_wallet' ? {companyWalletId:props.companyWallets?.find(w => w.account_id === v)?.id ?? null} : {}) })}
+                  onValueChange={(v) => update("accountId", { accountId: v === BO_CHON_SO.value ? null : v, ...(d.entrySource === 'personal_wallet' ? {companyWalletId:props.companyWallets?.find(w => w.account_id === v)?.id ?? null} : {}) })}
                   options={cashbookOptions}
                   placeholder={d.entrySource === 'personal_wallet' ? 'Chọn ví Công ty đã cài đặt' : cashbookOptions.length ? "Chọn sổ" : "Bạn chưa giữ sổ nào"}
                   aria-label={d.entrySource === 'personal_wallet' ? 'Ví Công ty' : 'Sổ quỹ'}
                 />
+                {laChi && !noCashbook && <span className="mt-1 block text-xs text-muted-foreground">{d.entrySource === 'personal_wallet' ? 'Có ảnh và ví gắn sổ bạn đang giữ thì lưu là Đã chi.' : NHAC_SO_KHI_LAP_CHI}</span>}
               </Field>
             </div>
           )}
@@ -385,7 +391,7 @@ export function DraftCard(props: DraftCardProps) {
           )}
           {noCashbook && (
             <p className="flex items-start gap-1 text-xs text-amber-700" data-testid="no-cashbook">
-              <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" /> {d.entrySource === 'personal_wallet' ? 'Chưa có ví Công ty dùng được. Mở Quản lý ví → Công ty để gắn sổ quỹ bạn được phép sử dụng.' : NO_CASHBOOK}
+              <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0" /> {d.entrySource === 'personal_wallet' ? 'Chưa có ví Công ty dùng được. Mở Quản lý ví → Công ty để gắn sổ quỹ bạn được phép sử dụng.' : laChi ? NHAC_KHONG_GIU_SO : NO_CASHBOOK_INCOME}
             </p>
           )}
           {status.kind === "rejected" && status.message && (
@@ -419,9 +425,7 @@ export function DraftCard(props: DraftCardProps) {
       {status.kind === "saved" && (
         <p className="flex flex-wrap items-center gap-2 text-sm text-emerald-700" data-testid="saved-receipt">
           <CheckCircle2 className="h-4 w-4" />
-          {company
-            ? `Đã lưu ${status.code ?? "phiếu"} · ${status.approvalStatus === "APPROVED" ? "Đã duyệt" : "Chờ duyệt"}`
-            : "Đã ghi vào Ví cá nhân"}
+          {company ? status.message || `Đã lưu phiếu ${status.code ?? ""}`.trim() : "Đã ghi vào Ví cá nhân"}
           <Link className="ml-auto underline" to={reviewHref}>
             {company ? "Xem trong Thu chi" : "Xem ví"}
           </Link>

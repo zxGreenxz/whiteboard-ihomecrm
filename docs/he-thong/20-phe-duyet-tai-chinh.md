@@ -105,9 +105,8 @@ Owner mở `/settings/general` → tab **Thu chi**:
   chung, `require_building_perm_v1` của câu 26 cũng gọi hàm này); phiếu không gắn toà chỉ super admin. Mọi đường cùng một hàm luật
   `app_private.ie_self_approve_over_threshold_blocked_v1`: REST thẳng `approve_income_expense_v1`/`approve_voucher`,
   nút Duyệt của công ty còn luồng LEGACY, Thanh toán phiếu phí nháp và Chốt lương. Hermes cũng kiểm hàm này khi xử lý `expense.approve`. Khi duyệt qua RPC của CRM, bị chặn ⇒ 42501 +
-  HINT `ie_self_approve_over_threshold`; web hỏi cổng `ie_self_approve_gate_v1` ở hộp **Xác nhận duyệt phiếu**
-  (mọi nơi bấm Duyệt đều qua hộp này): khoá nút + giải thích, và hỏi lại ngay trước khi lưu đổi sổ/ảnh hay
-  duyệt. Người khác có quyền duyệt vẫn duyệt bình thường. Phiếu chờ duyệt **dưới** ngưỡng (hạng mục bắt buộc
+  HINT `ie_self_approve_over_threshold`. Web không hỏi trước cổng `ie_self_approve_gate_v1` nữa (25/12/2026): phiếu chi
+  không còn bước Duyệt, người giữ sổ có ảnh là chi được, vượt mức chỉ là lời nhắc sau khi chi. Người khác có quyền duyệt vẫn duyệt bình thường. Phiếu chờ duyệt **dưới** ngưỡng (hạng mục bắt buộc
   duyệt, bộ máy chi, G6) người lập vẫn tự duyệt được — ngoài câu 25.
 - Phiếu tiền nhà/điện/… bất ngờ về chờ duyệt khi bộ máy đã bật: xem thẻ **Máy chấm thử** — lý do nằm ở cột
   "Máy quyết" (vượt cam kết, tháng chưa ký, vượt trần, phiếu chờ khác đang giữ chỗ…). Tắt công tắc của
