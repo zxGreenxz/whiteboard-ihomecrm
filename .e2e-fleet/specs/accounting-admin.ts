@@ -207,7 +207,7 @@ WITH sot AS (
   DELETE FROM public.manager_salary_config
   WHERE note = ${sqlLiteral(FLEET_SALARY_FIXTURE_NOTE)}
     AND organization_id = ${sqlLiteral(DEMO_ORG_ID)}::uuid
-    AND created_at < now() - interval '1 day'
+    AND created_at < now() - interval '1 hour'
   RETURNING id
 )
 SELECT count(*)::int AS deleted FROM sot;

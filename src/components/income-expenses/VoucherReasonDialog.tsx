@@ -15,17 +15,18 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import type { IncomeExpenseWithRelations } from '@/hooks/income-expenses/types';
+import { usePhienBanLucMo } from '@/hooks/thu-chi/usePhienBanLucMo';
 import { useThuChiHoanTac } from '@/hooks/thu-chi/useThuChiHoanTac';
 import { useThuChiHuy } from '@/hooks/thu-chi/useThuChiHuy';
 import { useThuChiNut } from '@/hooks/thu-chi/useThuChiNut';
 import { FinancialAlreadyRecordedError } from '@/lib/financialWorkflow';
 import { focusFirstError } from '@/lib/formErrors';
 import { ledgerAwareVoucherFailure } from '@/lib/profitLedger/voucherFailure';
-import { duLyDo, LY_DO_TOI_THIEU, phienBanGuiKem } from '@/lib/thuChi/hopDong';
+import { duLyDo, LY_DO_TOI_THIEU } from '@/lib/thuChi/hopDong';
 
 export interface VoucherReasonDialogProps {
   viec: 'HUY' | 'HOAN_TAC';
-  /** Phiếu như màn gọi đang thấy. Chỉ có mã phiếu cũng được: phiên bản gửi kèm lấy theo câu trả lời của máy chủ (`phienBanGuiKem`). */
+  /** Phiếu như màn gọi đang thấy. Chỉ có mã phiếu cũng được: phiên bản gửi kèm lấy theo câu trả lời của máy chủ (`usePhienBanLucMo`). */
   voucher: Pick<IncomeExpenseWithRelations, 'id'> & Partial<IncomeExpenseWithRelations>;
   onClose: () => void;
   /** Đã ghi xong (hoặc máy báo phiếu đã xong từ trước): nơi gọi đóng hộp và làm mới số riêng của nó. */
@@ -36,6 +37,7 @@ export function VoucherReasonDialog({ viec, voucher, onClose, onDone }: VoucherR
   const huy = viec === 'HUY';
   const hoi = useThuChiNut(useMemo(() => [voucher.id], [voucher.id]));
   const nut = hoi.data?.[voucher.id];
+  const { phienBan, chotLai } = usePhienBanLucMo(voucher, hoi);
   const luat = huy ? nut?.cancel : nut?.undo;
   // Phiếu nằm trong phiên bàn giao đã nhận: bấm Huỷ mới là gửi yêu cầu, chờ bên kia đồng ý.
   const chiGuiYeuCau = huy && nut?.cancel.mode === 'BAN_GIAO';
@@ -60,7 +62,6 @@ export function VoucherReasonDialog({ viec, voucher, onClose, onDone }: VoucherR
     if (dangGui || !luat?.allowed) return;
     if (!duLyDo(lyDo)) { setThieuLyDo(true); void focusFirstError({ lyDo: 'Thiếu lý do' }, { root: hopRef.current }); return; }
     setLoiGui(null);
-    const phienBan = phienBanGuiKem(voucher, nut);
     try {
       if (huy) await lenhHuy.mutateAsync({ voucherId: voucher.id, reason: lyDo, ...phienBan });
       else await lenhHoanTac.mutateAsync({ voucherId: voucher.id, reason: lyDo, expectedPostingVersion: phienBan.expectedPostingVersion, organizationId: voucher.organization_id });
@@ -68,6 +69,7 @@ export function VoucherReasonDialog({ viec, voucher, onClose, onDone }: VoucherR
     } catch (error) {
       // Máy đối chiếu thấy lần bấm trước đã ghi: hook đã báo, chỉ còn đóng hộp và làm mới.
       if (error instanceof FinancialAlreadyRecordedError) { onDone(); return; }
+      chotLai();
       setLoiGui(ledgerAwareVoucherFailure(error, huy ? 'huỷ phiếu' : 'hoàn tác phiếu', 'cancel'));
     }
   };

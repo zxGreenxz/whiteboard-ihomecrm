@@ -283,17 +283,19 @@ function docNut(row: Record<string, unknown>): ThuChiNut {
   };
 }
 
+export interface PhieuCoPhienBan { approval_version?: number | null; posting_version?: number | null; total_amount?: number | null }
 /**
- * Hai phiên bản gửi kèm lệnh ghi, để máy chủ từ chối khi phiếu đã đổi sau lúc người bấm nhìn thấy. Lấy của câu trả lời nút: nhãn
- * và nút trên màn theo đúng câu đó, còn dòng danh sách tải lại sau nên ngay sau một lần Chi hay Hoàn tác vẫn mang phiên bản cũ.
- * Số tiền trên dòng khác số tiền máy chủ thấy thì gửi phiên bản của dòng: người bấm đang nhìn số cũ, phải bị từ chối.
+ * Hai phiên bản gửi kèm lệnh ghi, để máy chủ từ chối khi phiếu đã đổi sau lúc người bấm nhìn thấy. Bình thường là của dòng đang
+ * xem. Dòng tải lại sau nhãn và nút, nên ngay sau một lần Chi hay Hoàn tác nó còn mang phiên bản sổ cũ: lúc đó gửi phiên bản
+ * của câu trả lời nút (`usePhienBanLucMo` chốt câu nào). Sửa phiếu chỉ tăng phiên bản duyệt nên vẫn bị từ chối; số tiền trên
+ * dòng khác số máy chủ thấy cũng vậy.
  */
 export function phienBanGuiKem(
-  phieu: { approval_version?: number | null; posting_version?: number | null; total_amount?: number | null },
+  phieu: PhieuCoPhienBan,
   nut: ThuChiNut | undefined,
 ): { expectedApprovalVersion?: number | null; expectedPostingVersion?: number | null } {
   const cungTien = nut?.amount == null || phieu.total_amount == null || nut.amount === Number(phieu.total_amount);
-  return nut?.approvalVersion != null && nut.postingVersion != null && cungTien
+  return nut?.approvalVersion != null && nut.postingVersion != null && nut.postingVersion !== phieu.posting_version && cungTien
     ? { expectedApprovalVersion: nut.approvalVersion, expectedPostingVersion: nut.postingVersion }
     : { expectedApprovalVersion: phieu.approval_version, expectedPostingVersion: phieu.posting_version };
 }

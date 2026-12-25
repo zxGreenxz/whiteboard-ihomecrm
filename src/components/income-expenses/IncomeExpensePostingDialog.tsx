@@ -32,6 +32,7 @@ import type { IncomeExpenseWithRelations } from '@/hooks/income-expenses/types';
 import { useSoMinhGiu } from '@/hooks/thu-chi/useSoMinhGiu';
 import { useCuaChi } from '@/hooks/thu-chi/useThuChiChi';
 import { useThuChiChiNhieu } from '@/hooks/thu-chi/useThuChiChiNhieu';
+import { usePhienBanLucMo } from '@/hooks/thu-chi/usePhienBanLucMo';
 import { useThuChiNut } from '@/hooks/thu-chi/useThuChiNut';
 import { useAuth } from '@/hooks/useAuth';
 import { useClipboardImagePaste } from '@/hooks/useClipboardImagePaste';
@@ -45,7 +46,6 @@ import { createPostingConfirmationImage } from '@/lib/postingConfirmationImage';
 import { buildPostingEvidenceItems, isPdfAttachment, pendingPreviewKey, type PostingEvidenceItem } from '@/lib/postingEvidenceItems';
 import { ledgerAwareVoucherFailure } from '@/lib/profitLedger/voucherFailure';
 import { warmUploadConnection, type UploadPhase } from '@/lib/storage/resilientUpload';
-import { phienBanGuiKem } from '@/lib/thuChi/hopDong';
 import { KHONG_GIU_SO_NAO } from '@/lib/thuChi/lapPhieu';
 import { soBatBuoc } from '@/lib/thuChi/nutPhieu';
 import { cn, formatVND } from '@/lib/utils';
@@ -422,6 +422,7 @@ function HopChi({ vouchers, onClose, onDone }: HopChiProps) {
   const organizationId = vouchers[0]?.organization_id ?? null;
 
   const hoi = useThuChiNut(useMemo(() => vouchers.map(phieu => phieu.id), [vouchers]));
+  const { phienBan, chotLai } = usePhienBanLucMo(mot, hoi);
   const { so, truyVan } = useSoMinhGiu(organizationId);
   const anh = useDeferredPostingEvidence(true);
   // Hoa hồng của nhân viên hưởng lương phải chọn cách trả: chi một phiếu thì hỏi ngay ở đây, chi nhiều thì tách phiếu đó ra.
@@ -524,7 +525,6 @@ function HopChi({ vouchers, onClose, onDone }: HopChiProps) {
     }
     setLoiO(loi);
     setLoiGui(null);
-    const phienBan = mot ? phienBanGuiKem(mot, hoi.data?.[mot.id]) : {};
     if (Object.keys(loi).length > 0) { void focusFirstError(loi, { root: formRef.current }); return; }
 
     dangBam.current = true;
@@ -546,6 +546,7 @@ function HopChi({ vouchers, onClose, onDone }: HopChiProps) {
     } catch (error) {
       // Máy đối chiếu thấy lần bấm trước đã ghi: hook đã báo, chỉ còn đóng hộp và làm mới.
       if (error instanceof FinancialAlreadyRecordedError) { onDone(); return; }
+      chotLai();
       setLoiGui(ledgerAwareVoucherFailure(error, quaLuong ? 'chuyển hoa hồng sang trả qua lương' : laThu ? 'thu tiền' : 'chi phiếu'));
     } finally {
       dangBam.current = false;

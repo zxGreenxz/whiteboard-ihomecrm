@@ -119,8 +119,9 @@ describe('phienBanGuiKem', () => {
     expect(phienBanGuiKem(dongCu, nut)).toEqual({ expectedApprovalVersion: 3, expectedPostingVersion: 2 });
     expect(phienBanGuiKem({}, nut)).toEqual({ expectedApprovalVersion: 3, expectedPostingVersion: 2 });
   });
-  it('số tiền trên dòng đã khác: gửi phiên bản của dòng để máy chủ từ chối', () => {
+  it('số tiền trên dòng đã khác, hoặc có người vừa sửa phiếu: gửi phiên bản của dòng để máy chủ từ chối', () => {
     expect(phienBanGuiKem({ ...dongCu, total_amount: 900_000 }, nut)).toEqual({ expectedApprovalVersion: 2, expectedPostingVersion: 1 });
+    expect(phienBanGuiKem(dongCu, nut && { ...nut, postingVersion: 1 })).toEqual({ expectedApprovalVersion: 2, expectedPostingVersion: 1 });
   });
   it('chưa có câu trả lời hoặc thiếu phiên bản: dùng của dòng', () => {
     expect(phienBanGuiKem(dongCu, undefined)).toEqual({ expectedApprovalVersion: 2, expectedPostingVersion: 1 });
