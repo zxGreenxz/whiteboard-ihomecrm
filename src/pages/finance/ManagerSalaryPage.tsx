@@ -230,7 +230,11 @@ export default function ManagerSalaryPage() {
   // Còn số cũ mà lượt tải lại hỏng: báo cũ, và khoá nút trả lương tới khi tải lại được (số còn nhận có thể đã khác).
   const nguonHong = sources.filter(query => query.isError);
   const baoSoCu = nguonHong.length > 0 ? <QueryRegion label="bảng lương" queries={nguonHong} skeleton="none">{null}</QueryRegion> : null;
-  const chuaChacSo = salaryQuery.isFetching || nguonHong.length > 0;
+  // Danh sách sổ quỹ cũng vậy: còn bản cũ thì giữ ô trả lương đang nhập, chỉ báo và khoá nút Chi. Không có quyền trả lương thì không cần sổ nào.
+  const chanSoQuy = canPay && accountQueries.some(query => phaiGoTrang(query) || query.data === undefined);
+  const soQuyHong = accountQueries.filter(query => query.isError);
+  const baoSoQuy = soQuyHong.length > 0 ? <QueryRegion label="sổ quỹ chi lương" queries={soQuyHong} skeleton="none">{null}</QueryRegion> : null;
+  const chuaChacSo = salaryQuery.isFetching || nguonHong.length > 0 || soQuyHong.length > 0;
   // PHONE: gộp TOÀN BỘ nhánh mobile — KHÔNG bao giờ dùng MainLayout desktop,
   // kể cả lúc quyền đang tải. Trước đây khi useMyPermissions còn tải, isAdmin
   // tạm = false → admin lẫn nhân viên đều RƠI xuống nhánh desktop MainLayout
@@ -394,8 +398,8 @@ export default function ManagerSalaryPage() {
                 pending={pendingPayouts} onOpenFund={setFundModal} onOpenPerson={openPerson}
               />
               </QueryRegion>
-            ) : tab === "people" ? (
-              <QueryRegion label="sổ quỹ chi lương" queries={accountQueries} skeleton="cards" rows={3}>
+            ) : tab === "people" ? (chanSoQuy ? <QueryRegion label="sổ quỹ chi lương" queries={accountQueries} skeleton="cards" rows={3}>{null}</QueryRegion> : <>
+              {baoSoQuy}
               <SalaryIncomePay
                 managers={managers} period={period} selectedId={person} onSelect={setPerson}
                 pending={pendingPayouts} accounts={accounts} canPay={canPay}
@@ -405,8 +409,7 @@ export default function ManagerSalaryPage() {
                 onAssignCommission={isAdmin ? (m, voucherId, expectedVersion) => { setAssignReason(""); setAssignTarget({ voucherId, managerId: m.id, managerName: m.name, expectedVersion: expectedVersion ?? null }); } : undefined}
                 assignBusy={assignCommission.isPending}
               />
-              </QueryRegion>
-            ) : (
+            </>) : (
               <>
                 {ledgerFilter?.who && (
                   <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12, fontSize: 13 }}>
@@ -446,10 +449,9 @@ export default function ManagerSalaryPage() {
         {adjDialog && <AdjustDialog m={adjDialog.m} edit={adjDialog.edit} onClose={() => setAdjDialog(null)}
           onSave={(p) => onSaveAdjustment(adjDialog.m.id, p)} />}
         {showLock && <LockDialog locked={monthLocked} period={period} onClose={() => setShowLock(false)} onConfirm={() => monthLocked ? onUnlock() : onLock()} />}
-        {showBulk && (<QueryRegion label="sổ quỹ chi lương" queries={accountQueries} skeleton="none">
-          <BulkPayoutDialog managers={managers} waiting={new Set(pendingPayouts.map((p) => p.staffId))} refreshing={chuaChacSo} notice={baoSoCu} accounts={accounts} period={period}
-            onClose={() => setShowBulk(false)} onPay={payMany} />
-        </QueryRegion>)}
+        {showBulk && (chanSoQuy ? <QueryRegion label="sổ quỹ chi lương" queries={accountQueries} skeleton="none">{null}</QueryRegion>
+          : <BulkPayoutDialog managers={managers} waiting={new Set(pendingPayouts.map((p) => p.staffId))} refreshing={chuaChacSo} notice={<>{baoSoCu}{baoSoQuy}</>} accounts={accounts} period={period}
+            onClose={() => setShowBulk(false)} onPay={payMany} />)}
       </div>
     </MainLayout>
   );
