@@ -1,7 +1,7 @@
 {
   "$comment": "BỀ MẶT RPC — hợp đồng ở biên TypeScript ↔ PostgreSQL, nơi mà không có nó thì hợp đồng chỉ là một chuỗi ký tự. Sinh từ HAI nguồn (call site trong mã nguồn + catalog live đã normalize) theo plan §P1.7; KHÔNG sinh từ văn bản migration vì 628 file không khớp ledger chính xác. Chỉ ghi RPC ĐANG ĐƯỢC GỌI: ghi cả 1040 hàm sẽ tạo file đổi theo mọi migration nội bộ và người ta sẽ ngừng đọc diff của nó. Sinh bởi scripts/generate-rpc-surface.mjs; kiểm bởi scripts/check-rpc-surface.mjs.",
   "generatedFrom": {
-    "sourceCallSites": 3654,
+    "sourceCallSites": 3659,
     "catalogFunctions": 1804,
     "schemas": [
       "public",
@@ -9,13 +9,13 @@
     ]
   },
   "counts": {
-    "calledRpcs": 453,
+    "calledRpcs": 454,
     "byRisk": {
-      "normal": 358,
+      "normal": 359,
       "financial": 94,
       "infrastructure": 1
     },
-    "securityDefiner": 416
+    "securityDefiner": 417
   },
   "missingOnServer": [],
   "rpcs": {
@@ -3396,6 +3396,7 @@
         }
       ],
       "callers": [
+        "src/hooks/useBangChinhFund.ts",
         "src/hooks/useContracts.ts",
         "src/hooks/useDebtChart.ts"
       ],
@@ -4258,6 +4259,25 @@
       ],
       "callers": [
         "src/lib/myOrgIds.ts"
+      ],
+      "risk": "normal"
+    },
+    "network_center_list_fleet_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useBangChinhFund.ts"
       ],
       "risk": "normal"
     },
