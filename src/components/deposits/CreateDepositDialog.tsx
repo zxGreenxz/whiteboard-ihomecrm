@@ -119,7 +119,6 @@ const depositSchema = z.object({
   // Thưởng nóng Sale — tuỳ chọn, tạo ngay cùng lúc với phiếu cọc.
   sale_bonus_amount: z.coerce.number().min(0).optional(),
   sale_bonus_recipient: z.string().optional(),
-  sale_bonus_account_id: z.string().optional(),
   sale_bonus_account_number: z.string().optional(),
   sale_bonus_bank: z.string().optional(),
   sale_bonus_reason: z.string().max(COMMISSION_REASON_MAX).optional(),
@@ -200,7 +199,6 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId }: Creat
       account_id: "",
       sale_bonus_amount: 0,
       sale_bonus_recipient: "",
-      sale_bonus_account_id: "",
       sale_bonus_account_number: "",
       sale_bonus_bank: "",
       sale_bonus_reason: "",
@@ -390,7 +388,6 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId }: Creat
             recipient: data.sale_bonus_recipient || undefined,
             accountNumber: data.sale_bonus_account_number || undefined,
             bank: data.sale_bonus_bank || undefined,
-            accountId: data.sale_bonus_account_id || null,
             attachments: bonusAttachments,
           });
           if (!r?.voucherId) throw new TypeError("Chưa nhận được mã phiếu thưởng Sale");
@@ -760,7 +757,7 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId }: Creat
               </div>
 
               {/* Thưởng nóng Sale — tạo ngay cùng phiếu cọc.
-                  Để trống thì không tạo gì. Phiếu thưởng ra ở trạng thái CHỜ DUYỆT,
+                  Để trống thì không tạo gì. Phiếu thưởng ra ở trạng thái Chưa chi,
                   và khi hợp đồng của phiếu cọc này được ký thì màn hình ký sẽ tự
                   biết là đã thưởng rồi. */}
               {selfFoundHold && <p className="rounded-md border p-3 text-sm text-muted-foreground" data-testid="deposit-no-sale-bonus">
@@ -853,39 +850,6 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId }: Creat
                   />
                 </div>
 
-                {/* Sổ quỹ chi thưởng — để trống được: chi thưởng có thể ra từ quỹ
-                    khác quỹ nhận cọc, và người duyệt mới là người biết quỹ nào. */}
-                <FormField
-                  control={form.control}
-                  name="sale_bonus_account_id"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel className="text-xs">
-                        Sổ quỹ chi thưởng{" "}
-                        <span className="font-normal text-muted-foreground">
-                          (tuỳ chọn)
-                        </span>
-                      </FormLabel>
-                      <Select onValueChange={field.onChange} value={field.value ?? ""}>
-                        <FormControl>
-                          <SelectTrigger>
-                            <SelectValue placeholder="Chưa chọn — điền sau khi duyệt" />
-                          </SelectTrigger>
-                        </FormControl>
-                        <SelectContent>
-                          {sortedAccounts.map((acc) => (
-                            <SelectItem key={acc.id} value={acc.id}>
-                              {acc.name}
-                              {acc.code ? ` (${acc.code})` : ""}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-
                 <div className="space-y-2">
                   <div className="text-xs font-medium">
                     Ảnh chứng từ thưởng{" "}
@@ -903,7 +867,7 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId }: Creat
                 </div>
 
                 <p className="text-[11px] text-muted-foreground">
-                  Phiếu thưởng tạo ra ở trạng thái <strong>chờ duyệt</strong>. Mỗi phiếu cọc
+                  Phiếu thưởng tạo ra ở trạng thái <strong>Chưa chi</strong>. Mỗi phiếu cọc
                   chỉ thưởng một lần — khi ký hợp đồng, ô thưởng bên đó sẽ tự tô xám.
                 </p>
               </div>

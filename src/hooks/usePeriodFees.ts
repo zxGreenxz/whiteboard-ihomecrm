@@ -193,7 +193,9 @@ export const usePeriodFeeStatus = (
       });
       if (error) throw error;
       return financialReadRows(data as any[]).map((r) => {
-        const vouchers: PeriodFeeVoucher[] = (Array.isArray(r.vouchers) ? r.vouchers : []).map(mapVoucher);
+        // Tiền đã đóng cộng từ danh sách phiếu: thiếu danh sách là đọc hỏng, không phải chưa đóng.
+        if (!Array.isArray(r.vouchers)) throw new TypeError('Chưa đọc được phiếu phí của kỳ này.');
+        const vouchers: PeriodFeeVoucher[] = r.vouchers.map(mapVoucher);
         const tong = (chuaChi: boolean) => vouchers.reduce((sum, v) => sum + ((v.trangThai === 'CHUA_CHI') === chuaChi ? v.amount : 0), 0);
         return {
           buildingId: r.building_id,
