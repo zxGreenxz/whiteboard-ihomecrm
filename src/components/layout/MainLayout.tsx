@@ -170,7 +170,7 @@ const FullLayout = (props: MainLayoutProps) => {
             {/* Radix Dialog đòi title cho screen reader — ẩn khỏi mắt thường. */}
             <SheetTitle className="sr-only">Điều hướng</SheetTitle>
             {/* Chuông đã có sẵn trên thanh header mobile — không lặp lại trong drawer. */}
-            <Sidebar className="border-r-0" menu={sidebarMenu} />
+            <Sidebar className="border-r-0" menu={sidebarMenu} onNavigate={() => setMobileMenuOpen(false)} />
           </SheetContent>
         </Sheet>
 

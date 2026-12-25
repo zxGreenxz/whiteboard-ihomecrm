@@ -25,6 +25,12 @@ vi.mock("@/lib/network-center/runtime", async (importOriginal) => {
   };
 });
 
+// Sidebar còn đọc công ty hiện hành để lọc lối tắt AI. Giữ nguyên phép kiểm cờ Network Center.
+vi.mock("@/contexts/OrganizationContext", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/contexts/OrganizationContext")>()),
+  useOrganization: () => ({ selectedOrganizationId: "org-a", isMultiOrg: false, isLoading: false, isError: false }),
+}));
+
 vi.mock("@/hooks/useMyPermissions", () => ({
   useMyPermissions: () => ({
     data: {

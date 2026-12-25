@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "e2e-fleet",
+  "jwtCases": 0,
+  "status": "passed",
+  "commit": "735adc79cc637b2254bcf8e8f7adfd40781f68fb",
+  "fleetTree": "e7b3efd21b6fcef494d4e776db088b4f0c2534e1",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "735adc79cc637b2254bcf8e8f7adfd40781f68fb",
+  "actor": {
+    "gitUser": "zxGreenxz",
+    "agent": "codex"
+  },
+  "reportSha256": "c9115cca52ddff3410c882e71677bdace2aacb5a383332b0ee670897691ed809",
+  "runner": {
+    "node": "v24.22.0",
+    "playwright": "1.61.1"
+  },
+  "runId": "7661e794-b2c8-44e5-bfcb-cecf9592e1e2",
+  "startedAt": "2026-12-25T17:59:47.146Z",
+  "completedAt": "2026-12-25T18:01:40.900Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/home-navigation.spec.ts",
+      "tests": 4,
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    {
+      "file": ".e2e-fleet/specs/moi-truong-test.spec.ts",
+      "tests": 4,
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    {
+      "file": ".e2e-fleet/specs/sidebar-auto-hide.spec.ts",
+      "tests": 6,
+      "passed": 6,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    {
+      "file": ".e2e-fleet/specs/system-settings.spec.ts",
+      "tests": 4,
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}
