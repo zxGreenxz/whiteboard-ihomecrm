@@ -8,51 +8,10 @@ import { VoucherPartialError, voucherFailureMessage } from "@/lib/voucherFeedbac
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
-import { approveCheckedVoucher } from "@/hooks/income-expenses/revisions";
-import { useCuaHuy } from "@/hooks/thu-chi/useThuChiHuy";
 import { chuTrangThai, suyTrangThai } from "@/lib/thuChi/hopDong";
 
-const TERMINATION_FORFEIT_QUERY_KEYS = [
-  ["invoices"],
-  ["invoices-legacy"],
-  ["invoice"],
-  ["invoice-history"],
-  ["invoice-vouchers"],
-  ["invoice-statistics"],
-  ["invoice-totals-by-ids"],
-  ["first-invoice-details"],
-  ["profit-report-invoices"],
-  ["invoice-collectors"],
-  ["unpaid-invoices"],
-  ["ie-related-invoice"],
-  ["room-latest-invoice"],
-  ["payments"],
-  ["payments-summary"],
-  ["invoice-payments-summary"],
-  ["dashboard-summary"],
-  ["dashboard-alerts"],
-  ["recent-activities"],
-  ["deposit-dashboard"],
-  ["cash-flow-by-day"],
-  ["settlement-report"],
-  ["financial-analysis"],
-  ["reports"],
-  ["monthly-building-profit"],
-  ["profit-verification"],
-] as const;
-
-const invalidateTerminationForfeitQueries = (
-  queryClient: ReturnType<typeof useQueryClient>,
-) => {
-  for (const queryKey of TERMINATION_FORFEIT_QUERY_KEYS) {
-    queryClient.invalidateQueries({ queryKey });
-  }
-};
-
-// Đợt 5 (25/11/2026): mỗi thao tác một namespace (`voucher-approve`, `voucher-restore`, `voucher-verify`;
-// chi, hoàn tác, huỷ ở src/hooks/thu-chi). Trước đó cả nhóm chung một dấu `voucher-lifecycle` theo mã
-// phiếu, nên duyệt kẹt chặn cả huỷ, và hàm đối chiếu không biết mình đang đối chiếu việc gì. Dấu cũ ở khoá chung vẫn
-// chặn đúng phiếu đó qua hộp cảnh báo (`legacy`).
+// Khôi phục và «Đã kiểm». Chi, hoàn tác, huỷ đi cửa chung ở src/hooks/thu-chi (25/12/2026). Mỗi thao tác một namespace
+// (đợt 5, 25/11/2026); dấu cũ ở khoá chung `voucher-lifecycle` vẫn chặn đúng phiếu đó qua hộp cảnh báo (`legacy`).
 type VoucherReconcile<T> = (pending:FinancialPendingRecord,progress:FinancialWorkflowProgress)=>Promise<PendingReconciliation<T>>;
 const runVoucherLifecycle = async <T,>(workflow:FinancialWorkflowGuard,id:string,operation:string,task:(progress:FinancialWorkflowProgress)=>Promise<T>,reconcile?:VoucherReconcile<T>,meta?:FinancialPendingMeta) => {
   try{return await workflow.run(id,operation,task,reconcile,undefined,meta?{meta}:{});}
@@ -101,71 +60,10 @@ const reconcileVoucherTransition = (id:string,operation:string,reached:(row:Vouc
 };
 /** Đọc phiếu trước khi ghi dấu; không thấy phiếu thì dấu không mang chữ ký (lần bấm sau chỉ còn hộp cảnh báo). */
 const lifecycleMeta = async (id:string) => { const row=await readVoucherState(id); return row?beforeStateMeta(lifecycleSignature(row)):undefined; };
-// Tên thao tác và trạng thái đích của các chuyển trạng thái mà quét nền khi mở app (đợt 11) cũng đối chiếu: lần bấm và quét
-// nền dùng CÙNG hằng này, để hai bên không thể kết luận khác nhau.
-// Nút Bỏ duyệt đã gỡ 25/12/2026 (việc đó nay là Hoàn tác); quét nền còn đối chiếu dấu cũ nằm lại trong trình duyệt.
-const UNAPPROVE_OPERATION='bỏ duyệt phiếu';
-const unapproveReached=(row:VoucherState)=>row.approval_status==='UNAPPROVED';
+// Lần bấm và quét nền khi mở app dùng CÙNG tên thao tác và trạng thái đích này, để hai bên không thể kết luận khác nhau.
 const RESTORE_OPERATION='khôi phục phiếu';
 const restoreReached=(row:VoucherState)=>row.approval_status==='APPROVED'||row.approval_status==='UNAPPROVED';
 const VERIFY_OPERATION='cập nhật trạng thái đã kiểm';
-
-// Duyệt phiếu thu/chi (UNAPPROVED → APPROVED). Dùng khi đã thực thanh toán
-// phiếu nháp (vd phiếu chi hoa hồng tạo cùng hợp đồng).
-//
-// Luôn kèm phiên bản đang xem (đợt 1 sửa phiếu, 25/09/2026): một RPC
-// approve_pending_income_expense_checked_v1 làm đủ thang ba bậc (cặp bỏ cọc →
-// canonical → legacy) dưới khoá dòng và so approval_version — phiếu vừa bị sửa
-// ⇒ PT409 "tải lại", người duyệt không duyệt nhầm một nội dung chưa xem. Thang
-// ba bậc phía client (không kiểm phiên bản) đã gỡ cùng đợt.
-export type ApproveVoucherInput = { id: string; expectedApprovalVersion: number };
-
-export const useApproveVoucher = () => {
-  const workflow=useRef(persistentFinancialWorkflow('voucher-approve',{scope:'actor',legacy:'voucher-lifecycle'})).current;
-  const queryClient = useQueryClient();
-
-  return useMutation({
-    mutationFn: async (input: ApproveVoucherInput) => {
-      // Cách A: approve_pending_income_expense_checked_v1 (production 25/11/2026) khoá công ty + khoá phiếu FOR UPDATE
-      // rồi mới xét trạng thái, phiếu đã duyệt thì trả `already`; cặp bỏ cọc đi set_termination_forfeit_status_v1 (khoá
-      // hai chân, chỉ đổi chân còn khác trạng thái). Gửi lại luôn an toàn, nên dấu cũ luôn được gửi lại ngay.
-      let resent=false;
-      const result=await runVoucherLifecycle(workflow,input.id,'duyệt phiếu',async progress=>{
-        const result=await approveCheckedVoucher({voucherId:input.id,expectedApprovalVersion:input.expectedApprovalVersion});
-        if(result.id!==input.id || result.approved!==true || (result.mode!==undefined && !['VOUCHER','FORFEIT_PAIR'].includes(result.mode)))throw new TypeError('Chưa xác nhận được kết quả duyệt của đúng phiếu.');
-        completedVoucher(progress,input.id,`Đã duyệt phiếu ${input.id}`);
-        return result;
-      },async()=>{resent=true;return {outcome:'not-written',serverDedupesRequestKey:true};});
-      // Gửi lại sau một lần chưa rõ: cặp bỏ cọc không cho biết lần nào đã duyệt, nên không báo như vừa duyệt xong.
-      return resent?{...result,resent:true}:result;
-    },
-    onSuccess: (result) => {
-      queryClient.invalidateQueries({ queryKey: ["commission-interventions"] });
-      queryClient.invalidateQueries({ queryKey: ["income-expenses"] });
-      queryClient.invalidateQueries({ queryKey: ["income-expense-batches"] });
-      queryClient.invalidateQueries({ queryKey: ["income-expense"] });
-      queryClient.invalidateQueries({ queryKey: ["accounts-with-balance"] });
-      queryClient.invalidateQueries({ queryKey: ["voucher-with-batch"] });
-      queryClient.invalidateQueries({ queryKey: ["income-expense-revisions"] });
-      if (result.mode === "FORFEIT_PAIR") {
-        invalidateTerminationForfeitQueries(queryClient);
-      }
-      if (result.already) toast.info("Phiếu đã được duyệt trước đó. Không có thay đổi mới.");
-      else if ('resent' in result && result.resent) toast.success("Phiếu đã ở trạng thái Đã duyệt (đã gửi lại yêu cầu trước chưa rõ kết quả; máy chủ không duyệt hai lần). Hãy xem trạng thái thu/chi trên phiếu.");
-      else toast.success("Đã duyệt phiếu. Hãy xem trạng thái thu/chi trên phiếu.");
-    },
-    onError: (error) => {
-      console.error("Error approving voucher:", error);
-      toast.error(error instanceof FinancialWorkflowError?workflowErrorMessage(error,"duyệt phiếu") : voucherFailureMessage(error,"duyệt phiếu"));
-    },
-  });
-};
-
-// Huỷ phiếu thu/chi: tên cũ của cửa Huỷ chung (`thu_chi_huy_v1`, src/hooks/thu-chi/useThuChiHuy). Bậc thang bảy RPC ở đây đã
-// gỡ 25/12/2026: hoàn tác bút toán, cặp bỏ cọc, phiếu do hệ thống lập, gỡ khoản thu của hoá đơn và nhật ký đều do máy chủ
-// làm trong MỘT giao dịch, nên không còn trạng thái «đã hoàn tác mà chưa huỷ».
-export const useCancelIncomeExpense = () =>
-  useCuaHuy((input: { id: string; reason?: string | null }) => ({ voucherId: input.id, reason: input.reason ?? '' }));
 
 // Writer acknowledgement and the exact target's authoritative status are separate evidence.
 const readStatusReceipt = async (id:string) => {
@@ -335,12 +233,35 @@ export const useVerifyIncomeExpense = () => {
 };
 
 const VOUCHER_SWEEP_KEYS=['commission-interventions','income-expenses','income-expense-batches','voucher-with-batch','income-expense','accounts-with-balance','invoices','invoice','payments','invoice-statistics'] as const;
+const daDuyet=(row:VoucherState)=>row.approval_status==='APPROVED';
+const daChi=(row:VoucherState)=>row.posting_status==='POSTED';
+const daHuy=(row:VoucherState)=>row.approval_status==='CANCELLED';
 /**
- * Quét nền khi mở app (đợt 11, `src/lib/pendingSweep.ts`): ba chuyển trạng thái phiếu có hàm đối chiếu CHỈ ĐỌC dựng được từ
- * dấu (khoá nghiệp vụ = mã phiếu, phạm vi `actor`). Đúng hàm lần bấm dùng. Duyệt và huỷ (gửi lại ngay cùng mã) không đăng ký.
+ * Dấu của một nút đã gỡ 25/12/2026 (duyệt, bỏ duyệt, chi, hoàn tác, huỷ bản cũ). Không nơi nào ghi dấu mới; chỉ còn đọc trạng
+ * thái phiếu để báo lần gửi trước đã ghi hay chưa, rồi gỡ. Dấu này không chặn nút mới: `thu_chi_*` tự xét phiếu dưới khoá.
+ */
+const dauNutDaGo=(scope:PendingSweepHandler['scope'],reached:(row:VoucherState)=>boolean):PendingSweepHandler=>({scope,invalidate:VOUCHER_SWEEP_KEYS,reconcile:async pending=>{
+  // Dấu huỷ khoản chi lợi nhuận ghi khoá `voucher:<mã phiếu>`; các dấu khác ghi thẳng mã phiếu.
+  const row=await readVoucherState(pending.businessKey.replace(/^voucher:/,''));
+  if(!row)return null;
+  if(!reached(row)&&!daHuy(row))return {outcome:'not-written'};
+  return {outcome:'already-written',message:`Phiếu ${voucherName(row)} đang ở trạng thái ${voucherStateLabel(row)}.`,recordIds:[voucherName(row)]};
+}});
+/**
+ * Quét nền khi mở app (đợt 11, `src/lib/pendingSweep.ts`): hàm đối chiếu CHỈ ĐỌC dựng được từ dấu (khoá nghiệp vụ = mã
+ * phiếu). Khôi phục và «Đã kiểm» dùng đúng hàm của lần bấm; còn lại là dấu của nút đã gỡ.
  */
 export const VOUCHER_PENDING_SWEEP:Readonly<Record<string,PendingSweepHandler>>={
-  'voucher-unapprove':{scope:'actor',invalidate:VOUCHER_SWEEP_KEYS,reconcile:pending=>reconcileVoucherTransition(pending.businessKey,UNAPPROVE_OPERATION,unapproveReached)(pending)},
   'voucher-restore':{scope:'actor',invalidate:VOUCHER_SWEEP_KEYS,reconcile:pending=>reconcileVoucherTransition(pending.businessKey,RESTORE_OPERATION,restoreReached)(pending)},
   'voucher-verify':{scope:'actor',invalidate:VOUCHER_SWEEP_KEYS,reconcile:pending=>reconcileVoucherVerify(pending.businessKey,undefined)(pending)},
+  'voucher-approve':dauNutDaGo('actor',daDuyet),
+  'voucher-v2-approve':dauNutDaGo('selected',daDuyet),
+  'voucher-unapprove':dauNutDaGo('actor',row=>row.approval_status==='UNAPPROVED'),
+  'voucher-v2-post':dauNutDaGo('selected',daChi),
+  'voucher-v2-approve-post':dauNutDaGo('selected',daChi),
+  'voucher-v2-reverse':dauNutDaGo('selected',row=>!daChi(row)),
+  'voucher-cancel':dauNutDaGo('actor',daHuy),
+  'voucher-flex-cancel':dauNutDaGo('actor',daHuy),
+  'voucher-income-cancel':dauNutDaGo('actor',daHuy),
+  'profit-ledger-cancel':dauNutDaGo('selected',daHuy),
 };

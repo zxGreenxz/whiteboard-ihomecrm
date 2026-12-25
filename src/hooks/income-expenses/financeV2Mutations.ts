@@ -1,137 +1,26 @@
-import { COMMISSION_REASON_MESSAGE, isCommissionReasonValid } from '@/lib/commissionAudit';
 import { interveneCommission } from './commissionIntervention';
-import {useOrganization} from '@/contexts/OrganizationContext';
-import {persistentFinancialWorkflow} from '@/lib/persistentFinancialWorkflow';
 import {FinancialWorkflowError} from '@/lib/financialWorkflow';
-import {payloadFingerprint} from '@/lib/financialPending';
-import {dauNoiDung,doiChieuPhieu,type PhieuDoc,type TuyChonThuChi} from '@/hooks/thu-chi/doiChieu';
-import {useInvalidateMoney} from '@/hooks/thu-chi/lamMoi';
-import {useCuaChi} from '@/hooks/thu-chi/useThuChiChi';
 import {financialReadRows} from '@/lib/financialReadValidation';
-// Finance V2 — mutation hooks gọi RPC canonical (Stage-5 writers, plan §7.2).
-//
-// CHỈ dùng khi route workflow/posting của org là CANONICAL (caller gate bằng
-// useFinanceV2Routes + canWriteWorkflow/canWritePosting). Không có fallback raw
-// DML: RPC lỗi = fail, hiển thị lỗi — đúng nguyên tắc §8 (42501 thật phải fail).
-//
-// RPC duyệt (Stage-5 20260723050000):
-//   approve_income_expense_v2(p_voucher uuid, p_expected_approval_version bigint,
-//                             p_idempotency_key text) -> jsonb
-// Chi và Hoàn tác đi cửa chung ở src/hooks/thu-chi (25/12/2026).
+// Ảnh chứng từ của phiếu và danh sách sổ mình giữ (Finance V2). Chi, Hoàn tác, Huỷ đi cửa chung ở src/hooks/thu-chi
+// (25/12/2026). Không có đường lùi ghi thẳng bảng: RPC lỗi thì báo lỗi.
 
-import { useCallback, useMemo, useRef } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useCallback, useMemo } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
-import { VoucherPartialError, voucherFailureMessage, voucherLifecycleFeedback, voucherOutcomeUnknown } from "@/lib/voucherFeedback";
+import { voucherFailureMessage, voucherOutcomeUnknown } from "@/lib/voucherFeedback";
 import { useAuth } from "@/hooks/useAuth";
-import type { PostFinanceExecutionInput } from "@/lib/incomeExpensePostingValidation";
 import { isAbortError, UploadTimeoutError, UploadTooLargeError } from '@/lib/uploadDeadline';
 import { uploadFileDetailed, deleteFile, sanitizeStorageFileName, uploadToStorageWithDeadline } from "@/lib/storage";
 import type { UploadProgress } from "@/lib/storage/resilientUpload";
 import { validateAttachmentFile } from "@/components/income-expenses/AttachmentUpload";
 import { MAX_ATTACHMENT_BYTES, uploadToken } from "@/lib/evidenceUpload";
 import { periodBlockMessage } from "@/lib/cashbookClosing";
-import { isStaleVersionError } from "@/lib/incomeExpenseRevision";
-// Phiếu chi theo sổ tổng: lỗi chốt F1/F1b (mã PROFIT_LEDGER_…) ra câu riêng thay câu chung chung.
-import { ledgerAwareWorkflowError } from "@/lib/profitLedger/voucherFailure";
 
 // RPC v2 chưa có trong generated types cho tới lần regen sau forward-apply.
 type RpcResult = { data: unknown; error: { code?: string; message?: string } | null };
 const rpc = (fn: string, args?: Record<string, unknown>): PromiseLike<RpcResult> =>
   (supabase.rpc as unknown as (f: string, a?: Record<string, unknown>) => PromiseLike<RpcResult>)(fn, args);
-
-function requireSubjectId(value:unknown):asserts value is string {
-  if(typeof value!=='string'||!value)throw new TypeError('Chưa xác định được phiếu cần xử lý.');
-}
-function confirmApproveReceipt(value:unknown,voucherId:string):unknown {
-  const receipt=value && typeof value==='object'?value as Record<string,unknown>:{};
-  const id=receipt.voucherId??receipt.refundVoucherId;
-  if(id!==voucherId || voucherLifecycleFeedback(value).kind==='warning')throw new TypeError('Chưa xác nhận được đúng phiếu và trạng thái sau thao tác.');
-  return value;
-}
-
-export type FinancePostingInput=PostFinanceExecutionInput & {organizationId?:string|null};
-
-// Màn duyệt nói theo trạng thái DUYỆT, không theo Chưa chi / Đã chi: phiếu thu và phiếu chi cùng đi cửa này.
-const V2_STATE_LABEL:Record<string,string>={APPROVED:'Đã duyệt',UNAPPROVED:'Chờ duyệt',CANCELLED:'Đã huỷ',POSTED:'đã thu/chi vào sổ',REVERSED:'đã hoàn tác thu/chi',UNPOSTED:'chưa thu/chi'};
-const v2StateLabel=(row:PhieuDoc)=>[row.approval_status,row.posting_status].map(value=>V2_STATE_LABEL[value??'']).filter(Boolean).join(', ')||'không rõ';
-
-export {useInvalidateMoney};
-
-/** Phiếu do FLOW HỆ THỐNG sở hữu (vd Hoàn tiền hoá đơn): RPC thủ công từ chối
- * "owned by system flow" — phải quyết định qua dispatcher §8. */
-function isOwnedBySystemFlow(message: string | null | undefined): boolean {
-  return /owned by system flow/i.test(message ?? "");
-}
-
-/**
- * Duyệt-only V2: balance KHÔNG đổi (khác legacy).
- * `deferFeedback`: người gọi tự báo + tự làm mới (hộp chốt chi của chủ nói theo trạng thái thật của cả lượt).
- */
-export function useApproveIncomeExpenseV2(options:{scope?:'target'; deferFeedback?:boolean}={}) {
-  const invalidate = useInvalidateMoney();
-  const {selectedOrganizationId}=useOrganization();
-  const workflow=useRef(persistentFinancialWorkflow('voucher-v2-approve',options));
-  return useMutation({
-    mutationFn: async (args: { voucherId: string; expectedApprovalVersion?: number; organizationId?:string|null }) => {
-      requireSubjectId(args.voucherId);
-      if(options.scope==='target'&&!args.organizationId)throw new FinancialWorkflowError('Chưa xác định được tổ chức của phiếu. Tải lại yêu cầu trước khi tiếp tục.','failure',[]);
-      const expectedApprovalVersion=args.expectedApprovalVersion ?? 1;
-      const payload=payloadFingerprint({voucherId:args.voucherId,expectedApprovalVersion});
-      return workflow.current.run(args.voucherId,'duyệt phiếu',async progress=>{
-      const { data, error } = await rpc("approve_income_expense_v2", {
-        p_voucher: args.voucherId,
-        p_expected_approval_version: expectedApprovalVersion,
-        p_idempotency_key: progress.requestKey,
-      });
-      if (error && isOwnedBySystemFlow(error.message)) {
-        // 7ac: phiếu flow-owned (INVOICE_REFUND/TERMINATION_REFUND) duyệt qua
-        // entrypoint dispatch — cùng quyền income_expenses.approve, không đổi cash.
-        const owned = await rpc("decide_owned_income_expense_v2", {
-          p_voucher: args.voucherId,
-          p_decision: "approve",
-          p_reason: null,
-          p_idempotency_key: progress.requestKey,
-        });
-        if (owned.error) throw owned.error;
-        const receipt=confirmApproveReceipt(owned.data,args.voucherId);
-        progress.completed.push({id:args.voucherId,label:'Đã duyệt phiếu'});
-        return receipt;
-      }
-      if (error) throw error;
-      const receipt=confirmApproveReceipt(data,args.voucherId);
-      progress.completed.push({id:args.voucherId,label:'Đã xác nhận duyệt phiếu'});
-      return receipt;
-      },doiChieuPhieu<unknown>({voucherId:args.voucherId,payload,viec:'duyệt phiếu',daXong:row=>row.approval_status==='APPROVED',conLamDuoc:row=>row.approval_status==='UNAPPROVED',nhan:v2StateLabel}),args.organizationId??selectedOrganizationId??undefined,dauNoiDung(payload));
-    },
-    onSuccess: (data) => {
-      if (options.deferFeedback) return;
-      invalidate();
-      const feedback = voucherLifecycleFeedback(data);
-      toast[feedback.kind](feedback.message);
-    },
-    onError: (e: Error) => {
-      if (options.deferFeedback) return;
-      // Phiếu vừa bị sửa khi đang mở hộp Duyệt (đợt 1 sửa phiếu): nói bằng lời
-      // người đọc được và kéo bản mới về, thay cho "approval_version mismatch".
-      if (isStaleVersionError(e) || voucherOutcomeUnknown(e)) invalidate();
-      toast.error(ledgerAwareWorkflowError(e,'duyệt phiếu'));
-    },
-  });
-}
-
-// ── Hook tên cũ của cửa Chi ─────────────────────────────────────────────────────────────────────────────────────────
-// Ruột là một (src/hooks/thu-chi: `thu_chi_chi_v1`); ở đây chỉ đổi hình dạng đầu vào của nơi gọi cũ (Hợp đồng và quyết toán,
-// Chia lợi nhuận), hết nơi gọi thì xoá. Còn phục vụ cả phiếu THU chờ thu nên câu báo giữ chữ «thu/chi».
-const CHI_TU_HOP_CU = {
-  doc: ({ subjectId, cashbookId, postedOn, evidenceIds, expectedApprovalVersion, expectedPostingVersion, organizationId }: FinancePostingInput) =>
-    ({ voucherId: subjectId, cashbookId, postedOn, evidenceIds, expectedApprovalVersion, expectedPostingVersion, organizationId }),
-  viec: 'ghi nhận thu/chi',
-  xong: 'Đã ghi nhận thu/chi vào sổ quỹ.',
-};
-export const usePostApprovedIncomeExpenseV2 = () => useCuaChi<FinancePostingInput>(CHI_TU_HOP_CU);
-export const useApproveAndPostIncomeExpenseV2 = (options?: TuyChonThuChi) => useCuaChi<FinancePostingInput>(CHI_TU_HOP_CU, options);
 
 /**
  * Upload chứng từ theo flow §6.3: intent (server cấp path) → upload storage →
@@ -251,27 +140,6 @@ export function useCustodianCashbooksV2(enabled: boolean) {
   });
 }
 
-/**
- * Kết quả một lần dán ảnh trong hộp thoại Thu/Chi.
- * `attachedToVoucher=false` nghĩa là phải đi ĐƯỜNG LÙI: ảnh chỉ nằm trong kho
- * chứng từ, không đính được lên phiếu (nên KHÔNG hiện ở dòng thu chi).
- */
-export interface AttachPostingEvidenceResult {
-  /** URL ảnh trên phiếu; null khi đi đường lùi. */
-  url: string | null;
-  /** Toàn bộ chứng từ hợp lệ của phiếu sau lần dán này. */
-  evidenceIds: string[];
-  skipped: { url: string; reason: string }[];
-  attachedToVoucher: boolean;
-}
-
-export interface AttachPostingEvidenceOptions {
-  voucherId: string;
-  userId: string;
-  organizationId?: string | null;
-  commissionReason?: string;
-}
-
 /** Kho ảnh đính kèm của phiếu thu chi — cũng là kho mà adopt nhận làm chứng từ (7ai). */
 const POSTING_ATTACHMENT_BUCKET = "income-expense-attachments";
 
@@ -361,119 +229,6 @@ async function uploadPostingAttachmentFile(
   return null;
 }
 
-/**
- * DÁN ẢNH TRONG HỘP THOẠI THU/CHI = ĐÍNH ẢNH LÊN PHIẾU, rồi nhận chính file đó
- * làm chứng từ. Một tấm ảnh, một file trong kho, hai bản ghi trỏ về nó.
- *
- * VÌ SAO ĐỔI (chủ báo 27/08/2026): "bấm huỷ chi rồi bấm chi lại thêm ảnh chứng
- * từ nhưng sau đó không thấy ảnh đó trong dòng thu chi". Đường cũ
- * (`uploadFinanceEvidence`) ghi ảnh vào `finance_evidence_objects` với path
- * `v2/<org>/<mid>/<uuid>` — KHÔNG có đuôi file và KHÔNG nằm trong
- * `income_expenses.attachments`, mà mọi chỗ hiển thị (dòng thu chi, chi tiết
- * phiếu, mobile) chỉ đọc `attachments`. Nên ảnh chi xong là biến mất khỏi mắt
- * người dùng dù server vẫn giữ đủ bằng chứng.
- *
- * Đường mới đi bằng hai RPC đã có sẵn, không cần migration:
- *   uploadFile(...)  → publicUrl CÓ ĐUÔI FILE (isImageUrl bắt được ⇒ có thumbnail)
- *   annotate_income_expense_v1(add)      → URL vào attachments ⇒ dòng thu chi thấy ngay
- *   adopt_voucher_attachments_as_evidence_v2 → chính file đó thành evidence FINALIZED
- *
- * ĐƯỜNG LÙI: `annotate` từ chối 42501 khi actor không đủ quyền đính ảnh (vd thủ
- * quỹ giữ sổ khác sổ đang ghi trên phiếu). Lúc đó xoá file vừa tải cho khỏi rác
- * rồi quay về đường cũ — thà ảnh không hiện ở dòng còn hơn chặn người ta chi tiền.
- *
- * TỪ 25/09/2026 hộp Thu/Chi (`IncomeExpensePostingDialog`) KHÔNG dùng hàm này nữa
- * — nó gom ảnh tới lúc xác nhận (`usePostingAttachmentDraft`). Hàm còn phục vụ
- * `SettlementLifecycleModal`, vẫn ghi ngay khi dán (ghi nhận cho đợt 2).
- */
-export function useAttachPostingEvidence() {
-  const qc = useQueryClient();
-
-  return useCallback(
-    async (
-      file: File,
-      opts: AttachPostingEvidenceOptions,
-    ): Promise<AttachPostingEvidenceResult | null> => {
-      if (opts.commissionReason !== undefined && !isCommissionReasonValid(opts.commissionReason)) {
-        toast.error(COMMISSION_REASON_MESSAGE); return null;
-      }
-      const bucket = POSTING_ATTACHMENT_BUCKET;
-      const url = (await uploadPostingAttachmentFile(file, opts.userId))?.url;
-      if (!url) return null;
-
-      let ann: RpcResult;
-      if (opts.commissionReason !== undefined) {
-        try {
-          const data=await interveneCommission(opts.voucherId,'ANNOTATE',opts.commissionReason,{add_attachments:[url],idempotency_key:crypto.randomUUID()});
-          ann={data,error:null};
-        } catch(error) {
-          if (voucherOutcomeUnknown(error)) {
-            qc.invalidateQueries({queryKey:['commission-interventions']});
-            throw error;
-          }
-          await cleanupOrphanUpload(bucket,url);
-          toast.error(voucherFailureMessage(error,'bổ sung chứng từ hoa hồng'));
-          return null;
-        }
-      } else {
-        ann = await rpc("annotate_income_expense_v1", {
-          p_voucher: opts.voucherId,
-          p_add_attachments: [url],
-        });
-      }
-
-      if (ann.error) {
-        // Kỳ đã đóng là lỗi THẬT — chi cũng sẽ hỏng, nói thẳng thay vì lùi âm thầm.
-        const blocked = periodBlockMessage(ann.error.message);
-        if (blocked) {
-          toast.error(blocked);
-          await cleanupOrphanUpload(bucket, url);
-          return null;
-        }
-
-        // Thiếu quyền đính ảnh lên phiếu → vẫn chi được bằng đường chứng từ cũ.
-        await cleanupOrphanUpload(bucket, url);
-        const evidenceId = await uploadFinanceEvidence(file, opts.organizationId);
-        if (!evidenceId) return null;
-        toast.warning(
-          "Ảnh đã lưu làm chứng từ chi, nhưng chưa đính được lên phiếu (thiếu quyền sửa) — nó sẽ không hiện ở dòng thu chi.",
-        );
-        return {
-          url: null,
-          evidenceIds: [evidenceId],
-          skipped: [],
-          attachedToVoucher: false,
-        };
-      }
-
-      // Dòng thu chi phải thấy ảnh NGAY, kể cả khi người dùng bấm Huỷ bỏ sau đó.
-      qc.invalidateQueries({ queryKey: ["commission-interventions"] });
-      qc.invalidateQueries({ queryKey: ["income-expenses"] });
-      qc.invalidateQueries({ queryKey: ["income-expense-batches"] });
-      qc.invalidateQueries({ queryKey: ["income-expense"] });
-      qc.invalidateQueries({ queryKey: ["voucher-with-batch"] });
-
-      let adopted;
-      try {
-        adopted = await adoptVoucherAttachmentsAsEvidence(opts.voucherId);
-      } catch (error) {
-        throw new VoucherPartialError(
-          "Ảnh đã đính vào phiếu nhưng chưa kiểm tra được chứng từ. Hãy tải lại phiếu để kiểm tra trước khi thu/chi; không tải lại cùng ảnh.",
-          [opts.voucherId], undefined, error,
-        );
-      }
-
-      return {
-        url,
-        evidenceIds: adopted.evidenceIds,
-        skipped: adopted.skipped,
-        attachedToVoucher: true,
-      };
-    },
-    [qc],
-  );
-}
-
 /** Xoá file vừa tải khi bước sau hỏng — không để lại rác trong kho. Lỗi thì bỏ qua. */
 async function cleanupOrphanUpload(bucket: string, publicUrl: string): Promise<void> {
   try {
@@ -486,12 +241,10 @@ async function cleanupOrphanUpload(bucket: string, publicUrl: string): Promise<v
   }
 }
 
-
 // ─────────────────────────────────────────────────────────────────────────────
 // Hộp Thu/Chi GOM thay đổi ảnh tới lúc xác nhận (E2, chủ chốt 25/09/2026).
 //
-// Trước đây dán ảnh = ghi lên phiếu NGAY (useAttachPostingEvidence), gỡ ảnh cũng
-// vậy — bấm Huỷ bỏ thì phiếu đã đổi rồi. Luật mới:
+// Bấm Huỷ bỏ thì phiếu không được đổi, nên không ghi ảnh lên phiếu ngay lúc dán:
 //   dán/thêm  → chỉ tải lên kho, hộp thoại giữ URL trong danh sách chờ;
 //   bấm X     → ảnh vừa thêm: xoá file luôn; ảnh cũ của phiếu: chỉ ẩn đi;
 //   xác nhận  → MỘT lệnh annotate (thêm + gỡ) → adopt → rồi mới ghi sổ;

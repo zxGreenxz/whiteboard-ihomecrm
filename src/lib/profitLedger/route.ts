@@ -17,8 +17,6 @@ export interface ProfitLedgerRouteState {
   route: ProfitLedgerRoute;
   /** Lập phiếu chi lợi nhuận cổ đông (E5), kể cả tạm ứng của người giữ sổ. */
   canPayShareholder: boolean;
-  /** Huỷ phiếu chi theo sổ tổng (E6) — chạy ở mọi route. */
-  canCancel: boolean;
   /** Đặt / gỡ mốc "đã trả đủ đến hết tháng X" (E9: SHADOW hoặc CANONICAL). */
   canSetMarker: boolean;
   /** Lập phiếu lương điều hành (manager_salary_payout_v1: FROZEN thì dừng). */
@@ -41,19 +39,19 @@ export const PROFIT_LEDGER_BANNERS = {
 
 const ROUTE_STATES: Readonly<Record<ProfitLedgerRoute, Omit<ProfitLedgerRouteState, 'route'>>> = {
   LEGACY: {
-    canPayShareholder: false, canCancel: true, canSetMarker: false, canPayManager: true,
+    canPayShareholder: false, canSetMarker: false, canPayManager: true,
     canResolveSalary: false, canApprove: false, ledgerReady: false, banner: PROFIT_LEDGER_BANNERS.LEGACY,
   },
   SHADOW: {
-    canPayShareholder: false, canCancel: true, canSetMarker: true, canPayManager: true,
+    canPayShareholder: false, canSetMarker: true, canPayManager: true,
     canResolveSalary: true, canApprove: false, ledgerReady: true, banner: PROFIT_LEDGER_BANNERS.SHADOW,
   },
   CANONICAL: {
-    canPayShareholder: true, canCancel: true, canSetMarker: true, canPayManager: true,
+    canPayShareholder: true, canSetMarker: true, canPayManager: true,
     canResolveSalary: true, canApprove: true, ledgerReady: true, banner: null,
   },
   FROZEN: {
-    canPayShareholder: false, canCancel: true, canSetMarker: false, canPayManager: false,
+    canPayShareholder: false, canSetMarker: false, canPayManager: false,
     canResolveSalary: false, canApprove: false, ledgerReady: true, banner: PROFIT_LEDGER_BANNERS.FROZEN,
   },
 };

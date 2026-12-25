@@ -1,5 +1,5 @@
 // Bộ đọc các RPC GHI / XEM TRƯỚC của sổ tổng:
-//   E6 huỷ phiếu · E8 xem trước mốc · E9 đặt mốc
+//   E8 xem trước mốc · E9 đặt mốc
 //   E11 lương điều hành (manager_salary_payout_v1, khoá `voucher_id` mới) · E16 xác nhận phần lương.
 // Nguồn: 20261115084108_so_tong_loi_nhuan_tao.sql, 20261115084015_so_tong_loi_nhuan_chan.sql,
 // 20261115083422_so_tong_loi_nhuan_luong.sql (+ d1_tao/d1_chan/d1_luong_interface.md).
@@ -11,49 +11,12 @@
 
 import { readProfitLedgerRoute, type ProfitLedgerRoute } from './route';
 import {
-  bool, fail, money, month, obj, oneOf, optMoney, optMonth, optStr, str,
+  bool, fail, money, month, obj, oneOf, optMonth, optStr, str,
 } from './readPrimitives';
 import {
   LEDGER_PAYOUT_STATES, readExcluded, readMarkerWithTime,
   type ExcludedBeforeMarker, type LedgerPayoutState, type ProfitLedgerMarkerWithTime, type ProfitLedgerSubjectKind,
 } from './sharedReaders';
-
-/* ───────────────────────────── E6 profit_ledger_payout_cancel_v1 ───────────────────────────── */
-
-export const CANCELLATION_KINDS = ['CANCELLED_UNPOSTED', 'CANCELLED_AFTER_POSTING'] as const;
-export type CancellationKind = (typeof CANCELLATION_KINDS)[number];
-
-export interface LedgerCancelResult {
-  voucher_id: string;
-  /** false: phiếu đã huỷ từ trước (lệnh phát lại / người khác vừa huỷ). */
-  changed: boolean;
-  cancellation_kind: CancellationKind | null;
-  reversal_posting_id: string | null;
-  /**
-   * Số dư sổ tổng của chủ thể sau huỷ (dương = công ty còn nợ, âm = đang tạm ứng). null = máy chủ CHE: người gọi
-   * không có quyền chi của loại chủ thể và không phải người nhận (vd người giữ sổ huỷ phiếu tạm ứng mình lập hộ).
-   */
-  balance_after: number | null;
-}
-
-export function readLedgerCancelResult(value: unknown, voucherId: string): LedgerCancelResult {
-  const root = obj(value, 'E6');
-  if (root.voucher_id !== voucherId) fail('E6.voucher_id');
-  const changed = bool(root.changed, 'E6.changed');
-  const kind = root.cancellation_kind === null && !changed
-    ? null
-    : oneOf(root.cancellation_kind, CANCELLATION_KINDS, 'E6.cancellation_kind');
-  const reversal = optStr(root.reversal_posting_id, 'E6.reversal_posting_id');
-  // Huỷ phiếu đã chi phải có bút toán đảo; huỷ phiếu chưa chi thì không.
-  if (changed && (kind === 'CANCELLED_AFTER_POSTING') !== (reversal !== null)) fail('E6.reversal_posting_id');
-  return {
-    voucher_id: voucherId,
-    changed,
-    cancellation_kind: kind,
-    reversal_posting_id: reversal,
-    balance_after: optMoney(root.balance_after, 'E6.balance_after'),
-  };
-}
 
 /* ───────────────────────────── E8 profit_ledger_marker_preview_v1 ───────────────────────────── */
 

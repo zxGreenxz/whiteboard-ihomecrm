@@ -14,30 +14,32 @@ import { queryTestFixture } from '../support/test-project-sql';
  *   0. Đọc trạng thái sổ tổng trên TEST. Nếu đang LEGACY, kiểm thông báo "xem thử" và nút Chi khoá.
  *   1. Với LEGACY, bật ON tạm bằng fixture SQL có kiểm phiên bản. Với CANONICAL, dùng cấu hình hiện tại.
  *   2. Cổ đông (có quyền tạm ứng, đang giữ một sổ quỹ) tự lập phiếu TẠM ỨNG ở hộp "Chi tạm ứng cho tôi":
- *      không ô tick xác nhận, ghi chú không bắt buộc ⇒ phiếu chờ duyệt, "tạm ứng chờ duyệt" tăng đúng số đó.
- *   3. Chủ công ty duyệt phiếu tạm ứng ở Thu chi ⇒ "Tạm ứng đang có" tăng, "Lợi nhuận chưa chi" không đổi.
+ *      không ô tick xác nhận, ghi chú không bắt buộc ⇒ phiếu Chưa chi, "tạm ứng chưa chi" tăng đúng số đó.
+ *   3. Chủ công ty (cùng giữ sổ đó) bấm Chi phiếu tạm ứng ở Thu chi ⇒ phiếu Đã chi, "Tạm ứng đang có" tăng, "Lợi nhuận
+ *      chưa chi" không đổi.
  *   4. Chủ thứ hai (tài khoản hệ thống TEST) mở hộp chốt "Chi lợi nhuận cổ đông": KHÔNG có ô nhập số tiền; ba
- *      dòng máy tính khớp xem trước của máy chủ, phần khấu trừ đã gồm khoản tạm ứng vừa duyệt. Chọn một sổ quỹ
+ *      dòng máy tính khớp xem trước của máy chủ, phần khấu trừ đã gồm khoản tạm ứng vừa chi. Chọn một sổ quỹ
  *      mà CHÍNH chủ thứ hai đang giữ (đọc lúc chạy bằng list_cashbooks_for_expense_v2 — không ghi tên sổ vào
- *      repo), đính một ảnh PNG 1×1 (dữ liệu giả) vào khối "Duyệt và Chi" rồi bấm MỘT nút: lệnh chốt lập phiếu
- *      (lưu ở Chờ duyệt) rồi cùng nick Duyệt và Chi phiếu đó ngay (chốt F1 nới 19/11/2026 cho chủ tự duyệt phiếu
- *      chủ lập) ⇒ phiếu ĐÃ CHI từ đúng sổ đã chọn, số dư sổ tổng đúng.
+ *      repo), đính một ảnh PNG 1×1 (dữ liệu giả) rồi bấm MỘT nút Chi: lệnh chốt lập phiếu ở Chưa chi rồi cùng nick
+ *      chi phiếu đó ngay ⇒ phiếu ĐÃ CHI từ đúng sổ đã chọn, số dư sổ tổng đúng.
  *   5. Cổ đông đăng nhập: thấy HAI con số và lần chốt của CHÍNH MÌNH, không thấy tên cổ đông khác.
- *   6. Chủ công ty huỷ có lý do phiếu tiền ĐÃ CHI của lần chốt bằng hộp huỷ phiếu đã chi (đảo bút toán, lần chốt
- *      tự hết hiệu lực) rồi huỷ phiếu tạm ứng ⇒ hai con số về như trước.
+ *   6. Chủ công ty huỷ có lý do phiếu tiền ĐÃ CHI của lần chốt bằng hộp Huỷ chung (tiền về sổ, lần chốt tự hết
+ *      hiệu lực) rồi huỷ phiếu tạm ứng ⇒ hai con số về như trước.
  *   afterAll: huỷ bằng API mọi phiếu thử còn sống (phiếu tiền của lần chốt TRƯỚC, phiếu tạm ứng SAU) và trả
  *   công tắc về OFF nếu do lượt này bật (kiểm lại LEGACY) — phiếu đã huỷ ở lại TEST làm vết như quy ước TEST.
  *
- * Phiếu tạm ứng: người duyệt là chủ công ty (chỉ thuộc công ty thật), khác người lập và khác người nhận (luật cũ của
- * phiếu người giữ sổ lập). Phiếu tiền của lần chốt: chủ thứ hai lập và tự Duyệt và Chi (phiếu chủ lập).
+ * Phiếu tạm ứng: người bấm Chi là chủ công ty (chỉ thuộc công ty thật), khác người lập và khác người nhận. Phiếu tiền của
+ * lần chốt: chủ thứ hai lập và chi luôn.
  *
  * Điều kiện dữ liệu trên TEST (spec KIỂM và báo rõ, không tự bỏ qua bước nào):
  *   - cổ đông thử có trang Báo cáo Lợi Nhuận, có quyền "Được tạm ứng lợi nhuận" và đang GIỮ ít nhất một sổ quỹ
  *     tiền thật (máy chủ trả `can_create` + chính mình trong danh sách người nhận);
+ *   - trong các sổ cổ đông thử đang giữ có ít nhất một sổ mà chủ công ty CÙNG giữ: phiếu chia lợi nhuận chỉ chi được từ
+ *     sổ đã chọn lúc lập, và phải do người vừa giữ sổ đó vừa có quyền duyệt thu chi bấm;
  *   - cổ đông thử còn lợi nhuận chưa chi: thực chi của lần chốt mặc định phải lớn hơn số tạm ứng thử, và
  *     không có phiếu lương đang chờ chủ xem lại;
  *   - chủ thứ hai đang GIỮ (CUSTODIAN) ít nhất một sổ quỹ tiền thật của công ty thử (đo 19/11/2026 trên TEST:
- *     có nhiều sổ như vậy) — hộp chốt chỉ Duyệt và Chi khi người bấm giữ sổ đã chọn.
+ *     có nhiều sổ như vậy) — hộp chốt chỉ chi luôn khi người bấm giữ sổ đã chọn.
  *
  * Chạy (một lượt, cùng dev server loopback như các spec TEST khác):
  *   FLEET_BASE_URL=http://127.0.0.1:5197 FLEET_TARGET_ENV=TEST FLEET_WORKERS=1 \
@@ -224,7 +226,7 @@ async function positionOf(jwt: string, shareholderId: string): Promise<Position>
     overoffset: money((row.components as Record<string, unknown> | undefined)?.advance_overoffset, 'components.advance_overoffset'),
   };
   // Bất biến của máy chủ trên số trả ra.
-  expect(position.unpaid - position.advance - position.advancePending, 'lợi nhuận chưa chi − tạm ứng đang có − tạm ứng chờ duyệt = số dư ròng').toBeCloseTo(position.balance, 2);
+  expect(position.unpaid - position.advance - position.advancePending, 'lợi nhuận chưa chi − tạm ứng đang có − tạm ứng chưa chi = số dư ròng').toBeCloseTo(position.balance, 2);
   expect(position.advance, 'tạm ứng đang có không bao giờ âm').toBeGreaterThanOrEqual(0);
   return position;
 }
@@ -322,104 +324,101 @@ function amountText(amount: number): RegExp {
   return new RegExp(`(^|[^\\d.])${digits}(?![\\d.])`);
 }
 
-/** Chọn dòng đầu của ô chọn sổ quỹ (danh sách thả cũng mang role=dialog ⇒ chọn theo chữ gợi ý của ô). */
-async function pickFirstCashbook(page: Page, dialog: Locator) {
+/** Các sổ quỹ một nick đang GIỮ, đọc bằng đúng RPC mà hộp Chi dùng. Không ghi tên sổ vào repo (repo public). */
+async function heldCashbooks(jwt: string): Promise<Array<{ id: string; name: string }>> {
+  const held = await readRpc<Array<{ id?: unknown; name?: unknown }>>(jwt, 'list_cashbooks_for_expense_v2', {});
+  expect(held.status, 'danh sách sổ quỹ đang giữ').toBe(200);
+  return (Array.isArray(held.data) ? held.data : [])
+    .map((row) => ({ id: String(row.id ?? ''), name: String(row.name ?? '').trim() }))
+    .filter((row) => row.id);
+}
+
+/** Chọn sổ theo tên ở ô "Chi từ sổ quỹ" (danh sách thả cũng mang role=dialog ⇒ tìm ô theo chữ gợi ý). */
+async function pickCashbook(page: Page, dialog: Locator, name: string) {
   await dialog.getByRole('combobox').filter({ hasText: 'Chọn sổ quỹ' }).click();
-  if(ciDemo)await page.getByRole('option',{name:requiredEnvironment('FLEET_PROFIT_ADVANCE_BOOK'),exact:true}).click();
-  else await page.getByRole('option').first().click();
+  await page.getByRole('option', { name, exact: true }).click();
 }
 
 /**
- * Chọn ở ô "Chi từ sổ quỹ" một sổ mà người bấm đang GIỮ (CUSTODIAN) — đọc lúc chạy bằng đúng RPC hộp chốt dùng để
- * biết "giữ sổ" (list_cashbooks_for_expense_v2), giao với các sổ hộp chào (sổ tiền thật của công ty). Không ghi tên sổ
- * vào repo (repo public).
+ * Chọn ở ô "Chi từ sổ quỹ" một sổ mà người bấm đang GIỮ (CUSTODIAN), giao với các sổ hộp chào (sổ tiền thật của
+ * công ty).
  */
 async function pickCustodianCashbook(page: Page, dialog: Locator, jwt: string): Promise<{ id: string; name: string }> {
-  const held = await readRpc<Array<{ id?: unknown; name?: unknown }>>(jwt, 'list_cashbooks_for_expense_v2', {});
-  expect(held.status, 'danh sách sổ quỹ người bấm đang giữ').toBe(200);
+  const held = await heldCashbooks(jwt);
   await dialog.getByRole('combobox').filter({ hasText: 'Chọn sổ quỹ' }).click();
   const offered = (await page.getByRole('option').allInnerTexts()).map((text) => text.trim());
-  const book = (Array.isArray(held.data) ? held.data : [])
-    .map((row) => ({ id: String(row.id ?? ''), name: String(row.name ?? '').trim() }))
-    .find((row) => row.id && (!ciDemo || row.id===requiredEnvironment('FLEET_PROFIT_PAYOUT_BOOK_ID')) && offered.filter((text) => text === row.name).length === 1);
+  const book = held
+    .find((row) => (!ciDemo || row.id===requiredEnvironment('FLEET_PROFIT_PAYOUT_BOOK_ID')) && offered.filter((text) => text === row.name).length === 1);
   expect(book, 'chủ thứ hai phải đang GIỮ ít nhất một sổ quỹ tiền thật của công ty thử trên TEST').toBeTruthy();
   await page.getByRole('option', { name: book!.name, exact: true }).click();
   return book!;
 }
 
-/** Đính một ảnh chứng từ GIẢ vào khối "Duyệt và Chi" và chờ ảnh nằm trong kho (chưa gắn phiếu nào). */
+/** Đính một ảnh chứng từ GIẢ trong hộp đang mở và chờ tải xong. */
 async function addEvidence(page: Page, dialog: Locator) {
-  const block = dialog.getByTestId('owner-payout-evidence');
-  await expect(block).toBeVisible({ timeout: 60_000 });
   const [chooser] = await Promise.all([
     page.waitForEvent('filechooser'),
-    block.getByRole('button', { name: 'Thêm chứng từ' }).click(),
+    dialog.getByRole('button', { name: 'Thêm chứng từ' }).click(),
   ]);
   await chooser.setFiles({ name: `e2e-so-tong-${RUN_TAG}.png`, mimeType: 'image/png', buffer: EVIDENCE_PNG });
-  await expect(block.locator('[data-evidence-url]')).toHaveCount(1, { timeout: 90_000 });
-  await expect(block.locator('[data-evidence-pending]')).toHaveCount(0, { timeout: 90_000 });
+  await expect(dialog.getByRole('button', { name: 'Gỡ chứng từ' })).toHaveCount(1, { timeout: 90_000 });
 }
 
-/** Hộp huỷ dùng chung: phiếu ĐÃ CHI ⇒ huỷ có lý do, máy chủ đảo bút toán (tiền về đúng sổ của phiếu). */
-async function cancelPostedVoucher(page: Page, code: string, reason: string) {
-  const dialog = page.getByRole('dialog', { name: 'Huỷ phiếu chi lợi nhuận' });
-  await expect(dialog.getByTestId('profit-cancel-effect')).toContainText('Phiếu đã chi tiền', { timeout: 30_000 });
-  await dialog.locator('textarea').fill(reason);
-  const response = page.waitForResponse((r) => isRpc(r, 'profit_ledger_payout_cancel_v1'), { timeout: 90_000 });
-  await dialog.getByRole('button', { name: 'Huỷ phiếu' }).click();
-  const answer = await response;
-  expect(requestBody(answer).p_expected_state, 'hộp gửi đúng trạng thái đang thấy: đã chi').toBe('POSTED');
-  const body = await answer.json() as { changed?: boolean; cancellation_kind?: string };
-  expect(body.changed).toBe(true);
-  expect(body.cancellation_kind).toBe('CANCELLED_AFTER_POSTING');
-  await expect(page.locator('[data-sonner-toast]').filter({ hasText: `Đã huỷ phiếu ${code} và đảo bút toán` }).first()).toBeVisible({ timeout: 30_000 });
+/** Lệnh Chi đã gửi: đúng phiếu, đúng sổ. Trả phần thân để ca kiểm xét thêm chứng từ. */
+async function expectPaid(answer: Response, voucherId: string, cashbookId: string) {
+  expect(answer.status(), await answer.text()).toBe(200);
+  const input = (requestBody(answer).input ?? {}) as { voucherId?: unknown; cashbookId?: unknown; evidenceIds?: unknown; attachmentUrls?: unknown };
+  expect(input.voucherId).toBe(voucherId);
+  expect(input.cashbookId).toBe(cashbookId);
+  return input;
 }
 
 /**
- * Chủ công ty duyệt một phiếu NGAY Ở THU CHI sau khi đọc thẻ số dư sổ tổng trong hộp Duyệt.
- * Màn Chờ duyệt đã bỏ 25/11/2026 (chủ chốt: duyệt một đường ở Thu chi) — đi từ đường dẫn cũ để kiểm luôn việc
- * chuyển hướng về Thu chi › Chờ xử lý.
+ * Chủ công ty bấm Chi phiếu tạm ứng NGAY Ở THU CHI, một lần: hộp khoá sẵn sổ đã chọn lúc lập, chỉ còn thêm ảnh.
+ * Màn Chờ duyệt đã bỏ 25/11/2026: đi từ đường dẫn cũ để kiểm luôn việc chuyển hướng về thẻ Chưa chi.
  */
-async function approveAtCashbook(page: Page, voucherId: string, code: string, noteTexts: readonly string[]) {
+async function payAtCashbook(page: Page, voucherId: string, code: string, book: { id: string; name: string }) {
   await page.goto('/approvals');
   await expect(page).toHaveURL((url) => url.pathname === '/income-expense', { timeout: 60_000 });
-  await expect(page.getByRole('tab', { name: /^Chờ xử lý/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('tab', { name: /^Chưa chi/ })).toHaveAttribute('aria-selected', 'true');
   await page.getByPlaceholder('Tìm mã phòng, tên/mã phiếu hoặc số tiền (±5.000đ)...').fill(code);
   const row = page.getByTestId(`voucher-row-${voucherId}`);
   await expect(row).toBeVisible({ timeout: 90_000 });
-  await row.getByTitle('Duyệt phiếu (đã thanh toán)').click();
-  const dialog = page.getByRole('alertdialog', { name: 'Xác nhận duyệt phiếu' });
-  const note = dialog.getByTestId('ledger-approval-note');
-  for (const text of noteTexts) await expect(note).toContainText(text, { timeout: 60_000 });
-  const approve = dialog.getByRole('button', { name: 'Chỉ duyệt', exact: true });
-  await expect(approve).toBeEnabled({ timeout: 60_000 });
-  const response = page.waitForResponse((r) => /\/rest\/v1\/rpc\/approve_income_expense_v2$/.test(new URL(r.url()).pathname), { timeout: 90_000 });
-  await approve.click();
-  expect((await response).status()).toBe(200);
-  await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Đã duyệt phiếu' }).first()).toBeVisible({ timeout: 30_000 });
+  await row.getByRole('button', { name: 'Chi', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Chi phiếu' });
+  const cashbook = dialog.getByRole('combobox', { name: 'Chi từ sổ' });
+  await expect(cashbook).toBeDisabled({ timeout: 60_000 });
+  await expect(cashbook).toContainText(book.name);
+  await expect(dialog).toContainText('chỉ chi từ sổ đã chọn lúc lập phiếu');
+  await addEvidence(page, dialog);
+  const response = page.waitForResponse((r) => isRpc(r, 'thu_chi_chi_v1'), { timeout: 90_000 });
+  await dialog.getByRole('button', { name: 'Chi', exact: true }).click();
+  await expectPaid(await response, voucherId, book.id);
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Đã chi. Sổ quỹ đã trừ tiền.' }).first()).toBeVisible({ timeout: 30_000 });
 }
 
-/** Hộp huỷ dùng chung: phiếu đã duyệt, chưa chi tiền ⇒ huỷ có lý do, không có bút toán đảo. */
-async function cancelApprovedVoucher(page: Page, code: string, reason: string) {
-  const dialog = page.getByRole('dialog', { name: 'Huỷ phiếu chi lợi nhuận' });
-  await expect(dialog).toContainText('đã duyệt nhưng chưa chi tiền', { timeout: 30_000 });
-  await dialog.locator('textarea').fill(reason);
-  const response = page.waitForResponse((r) => isRpc(r, 'profit_ledger_payout_cancel_v1'), { timeout: 90_000 });
-  await dialog.getByRole('button', { name: 'Huỷ phiếu' }).click();
-  const body = await (await response).json() as { changed?: boolean; cancellation_kind?: string };
-  expect(body.changed).toBe(true);
-  expect(body.cancellation_kind).toBe('CANCELLED_UNPOSTED');
-  await expect(page.locator('[data-sonner-toast]').filter({ hasText: `Đã huỷ phiếu ${code}` }).first()).toBeVisible({ timeout: 30_000 });
+/** Hộp Huỷ chung của trang Thu chi: phiếu Đã chi ⇒ huỷ có lý do, tiền trả lại đúng sổ. */
+async function cancelPaidVoucher(page: Page, voucherId: string, bookName: string, reason: string) {
+  const dialog = page.getByRole('alertdialog', { name: 'Huỷ phiếu' });
+  await expect(dialog).toContainText(`vào sổ «${bookName}»`, { timeout: 60_000 });
+  await dialog.getByRole('textbox').fill(reason);
+  const response = page.waitForResponse((r) => isRpc(r, 'thu_chi_huy_v1'), { timeout: 90_000 });
+  await dialog.getByRole('button', { name: 'Huỷ phiếu', exact: true }).click();
+  const answer = await response;
+  expect(answer.status(), await answer.text()).toBe(200);
+  expect(((requestBody(answer).input ?? {}) as { voucherId?: unknown }).voucherId).toBe(voucherId);
+  await expect(page.locator('[data-sonner-toast]').filter({ hasText: 'Đã huỷ phiếu.' }).first()).toBeVisible({ timeout: 30_000 });
 }
 
 // ---------------------------------------------------------------- trạng thái dùng chung cho afterAll
 
-/** Phiếu thử theo THỨ TỰ lập: phiếu tạm ứng trước, phiếu tiền của lần chốt sau. */
-const created: string[] = [];
+/**
+ * Phiếu thử theo THỨ TỰ lập: phiếu tạm ứng trước, phiếu tiền của lần chốt sau. `jwt`: nick giữ sổ của phiếu, vì phiếu đã
+ * chi thì chỉ người giữ đúng sổ đó huỷ được.
+ */
+const created: Array<{ voucherId: string; jwt: string }> = [];
 let routeTouched = false;
 let ownerJwtForCleanup: string | null = null;
-/** Chủ thứ hai — người GIỮ sổ quỹ của phiếu tiền đã chi: phiếu đã ghi sổ chỉ người giữ đúng sổ quỹ đó huỷ được (E6). */
-let makerJwtForCleanup: string | null = null;
 
 test.afterAll(async () => {
   test.setTimeout(300_000);
@@ -427,15 +426,13 @@ test.afterAll(async () => {
   if (ownerJwtForCleanup) {
     // Huỷ NGƯỢC thứ tự lập: phiếu tiền của lần chốt trước (lần chốt tự hết hiệu lực, phần khấu trừ được nhả),
     // rồi mới tới phiếu tạm ứng mà lần chốt đó đã khấu trừ.
-    for (const voucherId of [...created].reverse()) {
-      const detail = await readRpc<{ voucher?: { approval_status?: string; posting_status?: string | null } }>(ownerJwtForCleanup, 'profit_ledger_payout_detail_v1', { p_voucher_id: voucherId });
+    for (const { voucherId, jwt } of [...created].reverse()) {
+      const detail = await readRpc<{ voucher?: { approval_status?: string } }>(ownerJwtForCleanup, 'profit_ledger_payout_detail_v1', { p_voucher_id: voucherId });
       const status = detail.data?.voucher?.approval_status;
       if (detail.status !== 200 || !status) { problems.push(`không đọc được phiếu thử ${voucherId}`); continue; }
       if (status === 'CANCELLED') continue;
-      const expectedState = status === 'UNAPPROVED' ? 'PENDING' : detail.data.voucher?.posting_status === 'POSTED' ? 'POSTED' : 'APPROVED_UNPOSTED';
-      const cancelJwt = expectedState === 'POSTED' && makerJwtForCleanup ? makerJwtForCleanup : ownerJwtForCleanup;
-      const cancel = await rpc(cancelJwt, 'profit_ledger_payout_cancel_v1', {
-        p_voucher_id: voucherId, p_reason: `E2E profit-ledger ${RUN_TAG}: dọn phiếu thử`, p_idempotency_key: randomUUID(), p_expected_state: expectedState,
+      const cancel = await rpc(jwt, 'thu_chi_huy_v1', {
+        input: { voucherId, reason: `E2E profit-ledger ${RUN_TAG}: dọn phiếu thử`, idempotencyKey: randomUUID() },
       });
       if (cancel.status !== 200) problems.push(`không huỷ được phiếu thử ${voucherId} (HTTP ${cancel.status})`);
     }
@@ -450,7 +447,7 @@ test.afterAll(async () => {
   expect(problems, 'dọn TEST sau spec sổ tổng').toEqual([]);
 });
 
-test('sổ tổng lợi nhuận: cổ đông tạm ứng → chủ duyệt → chủ chốt chi theo tháng (khấu trừ tạm ứng) rồi Duyệt và Chi ngay → cổ đông tự xem → huỷ có lý do', async ({ browser }) => {
+test('sổ tổng lợi nhuận: cổ đông tạm ứng → chủ chi → chủ chốt chi theo tháng (khấu trừ tạm ứng) và chi luôn → cổ đông tự xem → huỷ có lý do', async ({ browser }) => {
   test.setTimeout(1_200_000);
   expect(requiredEnvironment('FLEET_BASE_URL'), 'chỉ chạy tại dev server loopback trỏ TEST').toBe(APP_ORIGIN);
   const ownerEmail = ciDemo ? requiredEnvironment('FLEET_EMAIL_CHUNHA') : USERS.testchu;
@@ -491,12 +488,16 @@ test('sổ tổng lợi nhuận: cổ đông tạm ứng → chủ duyệt → c
     expect((await ownerLedgerRoute(ownerJwt)).route, 'sổ tổng sẵn sàng thử luồng chi').toBe('CANONICAL');
 
     // Điều kiện dữ liệu của TEST — đọc khi sổ tổng đã chạy thật, TRƯỚC mọi lệnh ghi của spec.
-    const options = await readRpc<{ can_create?: boolean; accounts?: unknown[]; payees?: Array<{ shareholder_id?: string; is_self?: boolean }> }>(
+    const options = await readRpc<{ can_create?: boolean; accounts?: Array<{ account_id?: string }>; payees?: Array<{ shareholder_id?: string; is_self?: boolean }> }>(
       shareholderJwt, 'shareholder_profit_advance_options_v1', { p_organization_id: ORGANIZATION_ID });
     expect(options.status, 'R3 danh sách lập phiếu tạm ứng của cổ đông thử').toBe(200);
     expect(options.data.can_create === true && (options.data.accounts ?? []).length > 0
       && (options.data.payees ?? []).some((p) => p.shareholder_id === shareholderId && p.is_self === true),
     'cổ đông thử phải có quyền "Được tạm ứng lợi nhuận" và đang giữ một sổ quỹ tiền thật trên TEST').toBe(true);
+    const holderBooks = new Set((options.data.accounts ?? []).map((account) => account.account_id));
+    const advanceBook = (await heldCashbooks(ownerJwt))
+      .find((row) => holderBooks.has(row.id) && (!ciDemo || row.name === requiredEnvironment('FLEET_PROFIT_ADVANCE_BOOK')))!;
+    expect(advanceBook, 'cổ đông thử và chủ công ty phải cùng giữ một sổ quỹ tiền thật trên TEST').toBeTruthy();
     const position0 = await positionOf(ownerJwt, shareholderId);
     expect(position0.overoffset, 'cổ đông thử không ở trạng thái tạm ứng đã bị khấu trừ vượt (số thử mới cộng trừ thẳng được)').toBe(0);
     const preview0 = await settlePreviewOf(ownerJwt, shareholderId);
@@ -524,13 +525,13 @@ test('sổ tổng lợi nhuận: cổ đông tạm ứng → chủ duyệt → c
         const body = requestBody(r);
         return Number(body.p_amount) === AMOUNT && typeof body.p_account_id === 'string';
       }, { timeout: 90_000 });
-      await pickFirstCashbook(page, dialog);
+      await pickCashbook(page, dialog, advanceBook.name);
       expect((await checked).status(), 'R4 kiểm phiếu tạm ứng đúng số tiền + sổ').toBe(200);
       await expect(dialog.getByTestId('profit-advance-after')).toContainText(amountText(position0.advancePending + AMOUNT), { timeout: 60_000 });
       await expect(dialog.getByText('Đang tính lại…')).toHaveCount(0);
       await expect(dialog.getByTestId('profit-advance-blocked')).toHaveCount(0);
       const response = page.waitForResponse((r) => isRpc(r, 'shareholder_profit_advance_v1'), { timeout: 90_000 });
-      await dialog.getByRole('button', { name: 'Lập phiếu chờ duyệt' }).click();
+      await dialog.getByRole('button', { name: 'Lập phiếu', exact: true }).click();
       const body = await (await response).json() as { voucher_id?: string; state?: string; within_amount?: number; advance_amount?: number; payout_kind?: string; maker_kind?: string };
       expect(body.state).toBe('PENDING_APPROVAL');
       expect(body.payout_kind).toBe('ADVANCE');
@@ -538,45 +539,43 @@ test('sổ tổng lợi nhuận: cổ đông tạm ứng → chủ duyệt → c
       sameMoney(money(body.within_amount, 'within_amount'), 0, 'phiếu tạm ứng không có phần "trong số dư"');
       sameMoney(money(body.advance_amount, 'advance_amount'), AMOUNT, 'cả số tiền là tạm ứng');
       advanceVoucherId = String(body.voucher_id);
-      created.push(advanceVoucherId);
+      created.push({ voucherId: advanceVoucherId, jwt: ownerJwt });
       const toast = page.locator('[data-sonner-toast]').filter({ hasText: 'tạm ứng' }).first();
-      await expect(toast).toContainText('chờ người có quyền duyệt, chưa chi tiền', { timeout: 30_000 });
+      await expect(toast).toContainText('Phiếu đang ở Chưa chi', { timeout: 30_000 });
       advanceCode = ((await toast.innerText()).match(/PC\d+/) ?? [''])[0];
       expect(advanceCode, 'mã phiếu tạm ứng trong thông báo').toMatch(/^PC\d+$/);
       const after = await positionOf(ownerJwt, shareholderId);
-      sameMoney(after.advancePending, position0.advancePending + AMOUNT, 'tạm ứng chờ duyệt tăng đúng số vừa lập');
-      sameMoney(after.advance, position0.advance, 'tạm ứng đang có chưa đổi khi phiếu còn chờ duyệt');
+      sameMoney(after.advancePending, position0.advancePending + AMOUNT, 'tạm ứng chưa chi tăng đúng số vừa lập');
+      sameMoney(after.advance, position0.advance, 'tạm ứng đang có chưa đổi khi phiếu còn Chưa chi');
       sameMoney(after.unpaid, position0.unpaid, 'tạm ứng không đụng lợi nhuận chưa chi');
     });
 
-    // 3. Chủ công ty duyệt phiếu tạm ứng.
-    await test.step('chủ công ty duyệt phiếu tạm ứng ⇒ tạm ứng đang có tăng, lợi nhuận chưa chi không đổi', async () => {
-      await approveAtCashbook(owner!.page, advanceVoucherId, advanceCode, [
-        'Tạm ứng lợi nhuận', 'Lúc lập', 'Người giữ sổ tự lập phiếu tạm ứng cho chính mình', 'Chỉ chi được từ sổ đã chọn lúc lập',
-      ]);
+    // 3. Chủ công ty chi phiếu tạm ứng.
+    await test.step('chủ công ty chi phiếu tạm ứng ⇒ tạm ứng đang có tăng, lợi nhuận chưa chi không đổi', async () => {
+      await payAtCashbook(owner!.page, advanceVoucherId, advanceCode, advanceBook);
       const after = await positionOf(ownerJwt, shareholderId);
-      sameMoney(after.advance, position0.advance + AMOUNT, 'tạm ứng đang có tăng đúng số vừa duyệt (cộng dồn)');
-      sameMoney(after.advancePending, position0.advancePending, 'tạm ứng chờ duyệt về như trước');
-      sameMoney(after.unpaid, position0.unpaid, 'duyệt tạm ứng không đụng lợi nhuận chưa chi');
+      sameMoney(after.advance, position0.advance + AMOUNT, 'tạm ứng đang có tăng đúng số vừa chi (cộng dồn)');
+      sameMoney(after.advancePending, position0.advancePending, 'tạm ứng chưa chi về như trước');
+      sameMoney(after.unpaid, position0.unpaid, 'chi tạm ứng không đụng lợi nhuận chưa chi');
     });
 
-    // 4. Chủ thứ hai chốt chi lợi nhuận: máy tính số, khấu trừ khoản tạm ứng vừa duyệt; Duyệt và Chi ngay trong hộp.
+    // 4. Chủ thứ hai chốt chi lợi nhuận: máy tính số, khấu trừ khoản tạm ứng vừa chi; chi luôn trong hộp.
     const position1 = await positionOf(ownerJwt, shareholderId);
     const preview1 = await settlePreviewOf(ownerJwt, shareholderId);
     expect(preview1.through).toBe(preview0.through);
     sameMoney(preview1.recognized, preview0.recognized ?? Number.NaN, 'phần ghi nhận không đổi vì tạm ứng không đụng lợi nhuận chưa chi');
-    sameMoney(preview1.offset, (preview0.offset ?? Number.NaN) + AMOUNT, 'khấu trừ gồm cả khoản tạm ứng vừa duyệt');
-    sameMoney(preview1.cash, (preview0.cash ?? Number.NaN) - AMOUNT, 'thực chi giảm đúng bằng khoản tạm ứng vừa duyệt');
+    sameMoney(preview1.offset, (preview0.offset ?? Number.NaN) + AMOUNT, 'khấu trừ gồm cả khoản tạm ứng vừa chi');
+    sameMoney(preview1.cash, (preview0.cash ?? Number.NaN) - AMOUNT, 'thực chi giảm đúng bằng khoản tạm ứng vừa chi');
     const recognized = preview1.recognized ?? 0;
     const offset = preview1.offset ?? 0;
     const cash = preview1.cash ?? 0;
     const makerJwt = await passwordGrant(makerEmail, makerPassword);
-    makerJwtForCleanup = makerJwt;
     maker = await openSession(browser, makerEmail, makerPassword);
     let settlementId = '';
     let cashVoucherId = '';
     let cashCode = '';
-    await test.step('chủ thứ hai chốt chi lợi nhuận và Duyệt và Chi ngay (sổ mình giữ + ảnh chứng từ) ⇒ phiếu đã chi', async () => {
+    let payoutBook = { id: '', name: '' };
+    await test.step('chủ thứ hai chốt chi lợi nhuận và chi luôn (sổ mình giữ + ảnh chứng từ) ⇒ phiếu đã chi', async () => {
       const page = maker!.page;
       await openOwnerOverview(page);
       await expect(page.getByTestId('profit-ledger-route-banner')).toHaveCount(0);
@@ -595,16 +594,18 @@ test('sổ tổng lợi nhuận: cổ đông tạm ứng → chủ duyệt → c
       await expect(dialog.getByTestId('profit-settle-pending-advance')).toHaveCount(preview1.advancePending > 0 ? 1 : 0);
       const recalculated = page.waitForResponse((r) => isRpc(r, 'shareholder_profit_settlement_preview_v1') && typeof requestBody(r).p_account_id === 'string', { timeout: 90_000 });
       const book = await pickCustodianCashbook(page, dialog, makerJwt);
+      payoutBook = book;
       expect((await recalculated).status(), 'R5 tính lại theo sổ quỹ đã chọn').toBe(200);
       await expect(dialog.getByText('Đang tính lại…')).toHaveCount(0);
       await expect(dialog.getByTestId('profit-settle-cash')).toContainText(amountText(cash));
       await dialog.locator('textarea[name=note]').fill(SETTLE_NOTE);
-      // Khối "Duyệt và Chi" bên dưới: giữ sổ ⇒ có ô ảnh chứng từ (bắt buộc), nút "Duyệt và Chi".
-      await expect(dialog.getByTestId('owner-payout-approve-only')).toHaveCount(0);
+      // Giữ sổ và đủ quyền ⇒ hộp có ô ảnh chứng từ (bắt buộc) và nút Chi, không phải «Lập phiếu».
+      await expect(dialog.getByTestId('owner-payout-evidence')).toBeVisible({ timeout: 60_000 });
+      await expect(dialog.getByTestId('owner-payout-create-only')).toHaveCount(0);
       await addEvidence(page, dialog);
       const response = page.waitForResponse((r) => isRpc(r, 'shareholder_profit_settle_v1'), { timeout: 90_000 });
-      const posted = page.waitForResponse((r) => isRpc(r, 'approve_and_post_income_expense_v2'), { timeout: 120_000 });
-      await dialog.getByRole('button', { name: 'Duyệt và Chi', exact: true }).click();
+      const posted = page.waitForResponse((r) => isRpc(r, 'thu_chi_chi_v1'), { timeout: 120_000 });
+      await dialog.getByRole('button', { name: 'Chi', exact: true }).click();
       const settled = await response;
       const sent = requestBody(settled);
       sameMoney(money(sent.p_expected_recognized, 'p_expected_recognized'), recognized, 'gửi đúng phần ghi nhận đang hiện');
@@ -612,22 +613,18 @@ test('sổ tổng lợi nhuận: cổ đông tạm ứng → chủ duyệt → c
       expect(sent.p_through_month).toBe(preview1.through);
       expect(sent.p_account_id, 'phiếu lập từ đúng sổ chủ thứ hai đang giữ').toBe(book.id);
       const body = await settled.json() as { state?: string; settlement_id?: string; voucher_id?: string | null; recognized_amount?: number; advance_offset_amount?: number; cash_amount?: number };
-      expect(body.state, 'lệnh chốt lưu phiếu ở Chờ duyệt trước').toBe('PENDING_APPROVAL');
+      expect(body.state, 'lệnh chốt lưu phiếu ở Chưa chi trước').toBe('PENDING_APPROVAL');
       sameMoney(money(body.recognized_amount, 'recognized_amount'), recognized, 'máy chủ ghi đúng phần ghi nhận đã xem');
       sameMoney(money(body.advance_offset_amount, 'advance_offset_amount'), offset, 'máy chủ ghi đúng phần khấu trừ đã xem');
       sameMoney(money(body.cash_amount, 'cash_amount'), cash, 'máy chủ ghi đúng thực chi đã xem');
       settlementId = String(body.settlement_id);
       cashVoucherId = String(body.voucher_id);
-      created.push(cashVoucherId);
-      // Cùng nick, giao dịch SAU: Duyệt và Chi đúng phiếu vừa lập, từ đúng sổ, kèm chứng từ.
-      const postAnswer = await posted;
-      expect(postAnswer.status(), 'Duyệt và Chi phiếu chủ vừa lập (F1 cho chủ tự duyệt)').toBe(200);
-      const postInput = (requestBody(postAnswer).input ?? {}) as { subjectId?: unknown; cashbookId?: unknown; evidenceIds?: unknown };
-      expect(postInput.subjectId).toBe(cashVoucherId);
-      expect(postInput.cashbookId).toBe(book.id);
-      expect(Array.isArray(postInput.evidenceIds) && postInput.evidenceIds.length > 0, 'gửi kèm chứng từ').toBe(true);
+      created.push({ voucherId: cashVoucherId, jwt: makerJwt });
+      // Cùng nick, giao dịch SAU: chi đúng phiếu vừa lập, từ đúng sổ, kèm chứng từ.
+      const paid = await expectPaid(await posted, cashVoucherId, book.id);
+      expect(Array.isArray(paid.evidenceIds) && paid.evidenceIds.length > 0, 'gửi kèm chứng từ').toBe(true);
       const toast = page.locator('[data-sonner-toast]').filter({ hasText: 'Đã chốt chi lợi nhuận' }).first();
-      await expect(toast).toContainText('đã duyệt và chi', { timeout: 60_000 });
+      await expect(toast).toContainText(/Đã chi phiếu PC\d+ từ sổ/, { timeout: 60_000 });
       cashCode = ((await toast.innerText()).match(/PC\d+/) ?? [''])[0];
       expect(cashCode, 'mã phiếu tiền của lần chốt trong thông báo').toMatch(/^PC\d+$/);
       await expect(dialog).toHaveCount(0, { timeout: 30_000 });
@@ -639,8 +636,8 @@ test('sổ tổng lợi nhuận: cổ đông tạm ứng → chủ duyệt → c
       const after = await positionOf(ownerJwt, shareholderId);
       sameMoney(after.unpaid, position1.unpaid - recognized, 'lợi nhuận chưa chi giảm đúng phần ghi nhận');
       sameMoney(after.advance, position1.advance - offset, 'tạm ứng đang có giảm đúng phần khấu trừ (phiếu tiền đã chi không thành tạm ứng)');
-      sameMoney(after.advancePending, position1.advancePending, 'phiếu tiền của lần chốt KHÔNG tính là tạm ứng chờ duyệt');
-      sameMoney(after.cashPending, position1.cashPending, 'tiền của lần chốt đã chi — không còn chờ duyệt');
+      sameMoney(after.advancePending, position1.advancePending, 'phiếu tiền của lần chốt KHÔNG tính là tạm ứng chưa chi');
+      sameMoney(after.cashPending, position1.cashPending, 'tiền của lần chốt đã chi, không còn Chưa chi');
     });
 
     // 5. Cổ đông chỉ thấy tiền của mình: hai con số + lần chốt.
@@ -673,16 +670,16 @@ test('sổ tổng lợi nhuận: cổ đông tạm ứng → chủ duyệt → c
     });
 
     // 6. Huỷ có lý do: phiếu tiền ĐÃ CHI của lần chốt trước (người huỷ phải GIỮ đúng sổ quỹ của phiếu đã ghi sổ ⇒ chủ thứ
-    //    hai, người vừa chi), phiếu tạm ứng sau (chủ công ty) ⇒ hai con số về như cũ.
-    await test.step('chủ thứ hai (giữ sổ quỹ) huỷ phiếu tiền ĐÃ CHI của lần chốt (đảo bút toán) ⇒ lần chốt hết hiệu lực', async () => {
+    //    hai, người vừa chi), phiếu tạm ứng sau (chủ công ty, cùng giữ sổ đó) ⇒ hai con số về như cũ.
+    await test.step('chủ thứ hai (giữ sổ quỹ) huỷ phiếu tiền ĐÃ CHI của lần chốt (tiền về sổ) ⇒ lần chốt hết hiệu lực', async () => {
       const page = maker!.page;
       await openOwnerOverview(page);
       await page.getByTestId(`ledger-row-${shareholderId}`).getByRole('button', { name: 'Chi', exact: true }).click();
       const dialog = page.getByRole('dialog', { name: 'Chi lợi nhuận cổ đông' });
       const settlement = dialog.getByTestId(`profit-settle-row-${settlementId}`);
       await expect(settlement).toContainText(cashCode, { timeout: 90_000 });
-      await settlement.getByRole('button', { name: 'Huỷ phiếu chi' }).click();
-      await cancelPostedVoucher(page, cashCode, `E2E sổ tổng ${RUN_TAG}: huỷ phiếu tiền đã chi của lần chốt thử`);
+      await settlement.getByRole('button', { name: 'Huỷ', exact: true }).click();
+      await cancelPaidVoucher(page, cashVoucherId, payoutBook.name, `E2E sổ tổng ${RUN_TAG}: huỷ phiếu tiền đã chi của lần chốt thử`);
       await expect(dialog.getByTestId(`profit-settle-row-${settlementId}`)).toHaveCount(0, { timeout: 60_000 });
       expect((await settlePreviewOf(ownerJwt, shareholderId)).settlements.some((s) => s.id === settlementId), 'lần chốt không còn hiệu lực').toBe(false);
       const after = await positionOf(ownerJwt, shareholderId);
@@ -697,7 +694,7 @@ test('sổ tổng lợi nhuận: cổ đông tạm ứng → chủ duyệt → c
       const entry = page.getByTestId(`ledger-entry-PAYOUT:${advanceVoucherId}`);
       await expect(entry).toBeVisible({ timeout: 90_000 });
       await entry.getByRole('button', { name: 'Huỷ', exact: true }).click();
-      await cancelApprovedVoucher(page, advanceCode, `E2E sổ tổng ${RUN_TAG}: huỷ phiếu tạm ứng thử sau khi duyệt`);
+      await cancelPaidVoucher(page, advanceVoucherId, advanceBook.name, `E2E sổ tổng ${RUN_TAG}: huỷ phiếu tạm ứng thử đã chi`);
       expect(await positionOf(ownerJwt, shareholderId), 'hai con số về đúng như trước khi thử').toEqual(position0);
     });
   } finally {

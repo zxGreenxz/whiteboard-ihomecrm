@@ -30,7 +30,7 @@ import { useCommissionPayCandidate, usePayrollCommissions } from '@/hooks/income
 import { useDeferredPostingEvidence } from '@/hooks/income-expenses/deferredPostingEvidence';
 import type { IncomeExpenseWithRelations } from '@/hooks/income-expenses/types';
 import { useSoMinhGiu } from '@/hooks/thu-chi/useSoMinhGiu';
-import { useCuaChi, type ThuChiChiVars } from '@/hooks/thu-chi/useThuChiChi';
+import { useCuaChi } from '@/hooks/thu-chi/useThuChiChi';
 import { useThuChiChiNhieu } from '@/hooks/thu-chi/useThuChiChiNhieu';
 import { useThuChiNut } from '@/hooks/thu-chi/useThuChiNut';
 import { useAuth } from '@/hooks/useAuth';
@@ -427,8 +427,7 @@ function HopChi({ vouchers, onClose, onDone }: HopChiProps) {
   const hoaHongNhieu = usePayrollCommissions(nhieu ? vouchers : KHONG_PHIEU);
   const chuaRoNguoiNhan = nhieu ? hoaHongNhieu : hoaHong;
 
-  const chiMot = useCuaChi<ThuChiChiVars>({
-    doc: vars => vars,
+  const chiMot = useCuaChi({
     viec: laThu ? 'thu tiền' : 'chi phiếu',
     xong: laThu ? 'Đã thu. Sổ quỹ đã cộng tiền.' : 'Đã chi. Sổ quỹ đã trừ tiền.',
   });

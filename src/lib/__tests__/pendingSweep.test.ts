@@ -166,8 +166,8 @@ describe('quét nền — dấu không được đụng tới', () => {
       seedMark('invoice-restore', 'i2', { organizationId: 'org-b', meta: { before: 'CANCELLED||0' } }),
       // Phạm vi lệch với nơi ghi (phiếu dùng phạm vi người dùng): không phải dấu của nơi ghi này.
       seedMark('voucher-unapprove', 'v6', { organizationId: ORG, meta: { before: 'APPROVED|POSTED|3|1' } }),
-      // Namespace có hàm đối chiếu ghi tiếp (huỷ phiếu) hoặc chưa đăng ký: không đụng.
-      seedMark('voucher-cancel', 'v6', { meta: { before: 'APPROVED|POSTED|3|1' } }),
+      // Namespace chưa đăng ký (dấu của nút Huỷ đang dùng: lần bấm lại tự gửi đúng mã cũ): không đụng.
+      seedMark('thu-chi-huy', 'v6', { meta: { before: 'APPROVED|POSTED|3|1' } }),
       seedMark('voucher-lifecycle', 'v6'),
       seedMark('invoice-approve', 'i2', { organizationId: ORG }),
     ];
@@ -214,6 +214,26 @@ describe('quét nền — dấu «Đã kiểm» bản trước và chạy trùng
     expect(report.settled.map(item => [item.pending.businessKey, item.outcome.kind])).toEqual([['v8', 'written']]);
     expect(pendingSweepNotice(report.settled)?.description).toMatch(/Đã kiểm/);
     expect(io.writes).toEqual([]);
+  });
+
+  // Nút Duyệt, Duyệt và chi, Huỷ bản cũ đã gỡ 25/12/2026. Ai còn mang dấu của chúng thì mở app là biết phiếu đang ở đâu.
+  it('dấu của nút đã gỡ: phiếu ở đích thì báo trạng thái phiếu, phiếu chưa đổi thì nói chưa ghi; cả hai đều gỡ dấu', async () => {
+    io.server.rows.income_expenses = [
+      voucher('g1', { type: 'EXPENSE', posting_status: 'UNPOSTED' }), voucher('g2', { type: 'EXPENSE' }),
+      voucher('g3', { type: 'EXPENSE', approval_status: 'CANCELLED', posting_status: 'REVERSED' }), voucher('g4', { type: 'EXPENSE' }),
+    ];
+    const keys = [
+      seedMark('voucher-approve', 'g1', { operation: 'duyệt phiếu' }),
+      seedMark('voucher-v2-approve-post', 'g2', { organizationId: ORG, operation: 'duyệt và ghi nhận thu/chi' }),
+      seedMark('profit-ledger-cancel', 'voucher:g3', { organizationId: ORG, operation: 'huỷ phiếu chi' }),
+      seedMark('voucher-flex-cancel', 'g4', { operation: 'huỷ phiếu' }),
+    ];
+    const report = await sweep();
+    expect(keys.map(key => localStorage.getItem(key))).toEqual([null, null, null, null]);
+    expect(Object.fromEntries(report.settled.map(item => [item.pending.businessKey, item.outcome.kind]))).toEqual({ g1: 'written', g2: 'written', 'voucher:g3': 'written', g4: 'not-written' });
+    const cau = pendingSweepNotice(report.settled)?.description;
+    expect(cau).toMatch(/PT-g1 đang ở trạng thái Chưa chi/); expect(cau).toMatch(/PT-g2 đang ở trạng thái Đã chi/); expect(cau).toMatch(/PT-g3 đang ở trạng thái Đã huỷ/);
+    expect(io.writes).toEqual([]); expect(io.rpc).not.toHaveBeenCalled();
   });
 
   it('kết luận `{result}` ⇒ câu báo nêu mã bản ghi người dùng nhận ra (`resultRecordIds`)', async () => {
@@ -354,10 +374,11 @@ describe('nơi đăng ký quét nền', () => {
 
   // Phạm vi công ty mà quét nền lọc phải trùng phạm vi guard của nơi ghi (đọc cây cú pháp của tệp hook).
   it('phạm vi khai cho quét nền trùng phạm vi guard của nơi ghi', async () => {
-    const files: Record<string, string> = {
-      'voucher-unapprove': 'src/hooks/income-expenses/statusMutations.ts', 'voucher-restore': 'src/hooks/income-expenses/statusMutations.ts',
-      'voucher-verify': 'src/hooks/income-expenses/statusMutations.ts',
+    // Nút còn dùng: nơi ghi ở tệp này. Namespace không có ở đây là dấu của nút đã gỡ, không được còn nơi nào ghi.
+    const writers: Record<string, string> = {
+      'voucher-restore': 'src/hooks/income-expenses/statusMutations.ts', 'voucher-verify': 'src/hooks/income-expenses/statusMutations.ts',
     };
+    const moiTepHook = ts.sys.readDirectory(join(process.cwd(), 'src'), ['.ts', '.tsx'], ['**/__tests__/**', '**/*.test.*']);
     const guardScope = (file: string, namespace: string) => {
       const source = ts.createSourceFile(file, readFileSync(join(process.cwd(), file), 'utf8'), ts.ScriptTarget.Latest, true);
       const found: string[] = [];
@@ -375,17 +396,28 @@ describe('nơi đăng ký quét nền', () => {
       visit(source);
       return found;
     };
-    const registered = PENDING_SWEEP_SOURCES.flatMap(source => [...source.namespaces]).sort();
-    expect(Object.keys(files).sort()).toEqual(registered);
+    const nguon = moiTepHook.map(tep => readFileSync(tep, 'utf8')).filter(chu => chu.includes('persistentFinancialWorkflow('));
     for (const source of PENDING_SWEEP_SOURCES) {
       const handlers = await source.load();
-      // Nút Bỏ duyệt đã gỡ 25/12/2026 nên không còn nơi ghi; quét nền chỉ dọn dấu cũ còn nằm trong trình duyệt.
-      for (const namespace of source.namespaces) expect(guardScope(files[namespace], namespace), namespace).toEqual(namespace === 'voucher-unapprove' ? [] : [handlers[namespace].scope]);
+      for (const namespace of source.namespaces) {
+        if (writers[namespace]) expect(guardScope(writers[namespace], namespace), namespace).toEqual([handlers[namespace].scope]);
+        else expect(nguon.filter(chu => new RegExp(`persistentFinancialWorkflow\\(\\s*['"]${namespace}['"]`).test(chu)), namespace).toEqual([]);
+      }
     }
   });
 
   it('mọi namespace đăng ký: quét nền không gửi lệnh ghi nào, dù bản ghi ở đích, như cũ, đã đổi hay không thấy', async () => {
-    const tables: Record<string, { table: string; organizationId: string; row: (state: 'reached' | 'same' | 'other') => Record<string, unknown>; before: string }> = {
+    type Dong = { table: string; organizationId: string; khoa?: string; row: (state: 'reached' | 'same' | 'other') => Record<string, unknown>; before: string };
+    /** Dấu của nút đã gỡ: `dich` là phiếu ở đích, `nhuCu` là phiếu như lúc bấm; «đã đổi» luôn là phiếu đã bị huỷ. */
+    const nutDaGo = (organizationId: string, dich: Record<string, unknown>, nhuCu: Record<string, unknown>, khoa?: string): Dong => ({
+      table: 'income_expenses', organizationId, khoa, before: '', row: s => voucher('x', s === 'reached' ? dich : s === 'same' ? nhuCu : { approval_status: 'CANCELLED' }),
+    });
+    const chuaDuyet = { approval_status: 'UNAPPROVED', posting_status: 'UNPOSTED' }, chuaChi = { posting_status: 'UNPOSTED' }, daHuy = { approval_status: 'CANCELLED', posting_status: 'REVERSED' };
+    const tables: Record<string, Dong> = {
+      'voucher-approve': nutDaGo('actor-scope', chuaChi, chuaDuyet), 'voucher-v2-approve': nutDaGo(ORG, chuaChi, chuaDuyet),
+      'voucher-v2-post': nutDaGo(ORG, {}, chuaChi), 'voucher-v2-approve-post': nutDaGo(ORG, {}, chuaDuyet), 'voucher-v2-reverse': nutDaGo(ORG, chuaDuyet, {}),
+      'voucher-cancel': nutDaGo('actor-scope', daHuy, {}), 'voucher-flex-cancel': nutDaGo('actor-scope', daHuy, {}), 'voucher-income-cancel': nutDaGo('actor-scope', daHuy, {}),
+      'profit-ledger-cancel': nutDaGo(ORG, daHuy, {}, 'voucher:x'),
       'voucher-unapprove': { table: 'income_expenses', organizationId: 'actor-scope', before: 'APPROVED|POSTED|3|1', row: s => voucher('x', s === 'reached' ? { approval_status: 'UNAPPROVED' } : s === 'other' ? { approval_status: 'CANCELLED' } : {}) },
       'voucher-restore': { table: 'income_expenses', organizationId: 'actor-scope', before: 'CANCELLED|REVERSED|3|1', row: s => voucher('x', s === 'reached' ? { approval_status: 'APPROVED' } : s === 'other' ? { posting_status: 'UNPOSTED' } : { approval_status: 'CANCELLED', posting_status: 'REVERSED' }) },
       'voucher-verify': { table: 'income_expenses', organizationId: 'actor-scope', before: 'chua-kiem', row: s => voucher('x', s === 'same' ? {} : { verified_at: '2026-11-20T03:00:00.000Z' }) },
@@ -397,7 +429,7 @@ describe('nơi đăng ký quét nền', () => {
         io.server = fakeRecordServer();
         io.writes = [];
         io.server.rows[spec.table] = state === 'missing' ? [] : [spec.row(state)];
-        const key = seedMark(namespace, 'x', { organizationId: spec.organizationId, meta: { before: spec.before } });
+        const key = seedMark(namespace, spec.khoa ?? 'x', { organizationId: spec.organizationId, meta: { before: spec.before } });
         const report = await sweep();
         expect(io.writes, `${namespace}/${state}`).toEqual([]);
         expect(io.rpc, `${namespace}/${state}`).not.toHaveBeenCalled();

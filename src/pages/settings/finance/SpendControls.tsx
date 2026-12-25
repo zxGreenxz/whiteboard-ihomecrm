@@ -47,14 +47,15 @@ export interface SpendCell {
 
 const ROUTE_LABEL: Record<string, { text: string; tone: 'secondary' | 'default' | 'destructive' | 'outline' }> = {
   LEGACY: { text: 'Đang tắt', tone: 'outline' },
-  SHADOW: { text: 'Đang chạy thử — chưa đổi cách duyệt', tone: 'secondary' },
+  SHADOW: { text: 'Đang chạy thử, chưa cảnh báo', tone: 'secondary' },
   CANONICAL: { text: 'Đang áp dụng', tone: 'default' },
   FROZEN: { text: 'Tạm đóng băng — đi luật cũ', tone: 'destructive' },
 };
 
-const STATUS_LABEL: Record<string, string> = {
-  APPROVED: 'Đã duyệt', UNAPPROVED: 'Chờ duyệt', CANCELLED: 'Đã huỷ',
-};
+/** Trạng thái lúc lập phiếu. */
+const BIRTH_LABEL: Record<string, string> = { APPROVED: 'Đã duyệt', UNAPPROVED: 'Chưa chi', CANCELLED: 'Đã huỷ' };
+/** Kết quả máy chấm. Máy chỉ cảnh báo, không chặn chi. */
+const ENGINE_LABEL: Record<string, string> = { APPROVED: 'Trong mức', UNAPPROVED: 'Cần xem lại' };
 
 // ─────────────────────────────── Cam kết tháng ───────────────────────────────
 interface EditCommit { buildingId: string; buildingName: string; fee: SpendFeeKey; month: string; amount: string; note: string; current: SpendCommitmentRow | null }
@@ -212,8 +213,8 @@ export function SwitchesTab({ orgId, route, cell }: { orgId: string; route?: str
     await feedback.run(async()=>{
       const r=await set.mutateAsync({orgId,feeCategory:fee,fromMonth:from,toMonth:to||null,buildingId:building==='ALL'?null:building,on:true});
       const context=`${SPEND_FEE_LABEL[fee]}, từ tháng ${from}`;
-      const message=r.active ? `Đã bật áp dụng quy tắc ${context}.` : `Đã lưu phạm vi ${context}. Chưa áp dụng vì quy tắc duyệt chi hiện chưa được bật.`;
-      toast[r.missing.length?'warning':r.active?'success':'info'](message+(r.missing.length?` ${r.missing.length} tòa chưa ký cam kết; các phiếu thuộc phạm vi thiếu cam kết sẽ chờ duyệt.`:''));
+      const message=r.active ? `Đã bật áp dụng quy tắc ${context}.` : `Đã lưu phạm vi ${context}. Chưa áp dụng vì quy tắc chi hiện chưa được bật.`;
+      toast[r.missing.length?'warning':r.active?'success':'info'](message+(r.missing.length?` ${r.missing.length} tòa chưa ký cam kết; khoản chi của các tòa này sẽ kèm cảnh báo.`:''));
     },()=>undefined,validateSpendSwitch(from,to));
   };
   const off=async(s:{fee_category:SpendFeeKey;building_id:string|null;period_from:string})=>{
@@ -227,7 +228,7 @@ export function SwitchesTab({ orgId, route, cell }: { orgId: string; route?: str
     <QueryRegion label="phạm vi áp dụng quy tắc chi" queries={[q,buildings]} skeleton="detail" rows={5}><div ref={feedback.root} className="space-y-3">{feedback.notice}
       <div className={`rounded-md border p-3 text-sm ${route === 'CANONICAL' ? 'border-primary/40 bg-primary/5' : 'bg-muted/40'}`}>
         {route === 'CANONICAL'
-          ? <>Bộ máy <strong>đang áp dụng</strong>: hạng mục × toà × tháng nào có công tắc dưới đây thì phiếu chi được máy quyết theo luật; còn lại đi như cũ.</>
+          ? <>Bộ máy <strong>đang áp dụng</strong>: hạng mục × toà × tháng nào có công tắc dưới đây thì khoản chi vượt mức có cảnh báo; còn lại chỉ so với mức cảnh báo chung của công ty.</>
           : <>Trạng thái: <strong>{ROUTE_LABEL[route ?? '']?.text ?? 'Chưa xác định'}</strong>. Phạm vi đã lưu sẽ có hiệu lực khi bộ máy áp dụng.</>}
       </div>
       <div className="flex flex-wrap items-end gap-3 rounded-md border p-3">
@@ -301,10 +302,9 @@ export function ShadowTab({ orgId }: { orgId: string }) {
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground max-w-3xl">
-        Mỗi phiếu sinh ra, máy chấm ngay lúc đó: <strong>thực tế</strong> phiếu đã duyệt hay chờ, và <strong>máy</strong> sẽ
-        quyết thế nào theo luật hạng mục. Lệch là chỗ cần xem: hoặc đó chính là thay đổi bạn muốn (vd quản lý trả tiền nhà
-        trong cam kết thì máy duyệt), hoặc là máy sai. “Không giữ sổ”: người lập không giữ sổ đó để chi — khi bật kiểm sổ,
-        phiếu này sẽ chờ duyệt.
+        Mỗi phiếu lập ra, máy chấm ngay theo luật hạng mục: <strong>trong mức</strong>, hay <strong>cần xem lại</strong> vì
+        vượt mức hoặc thiếu cam kết. Máy chỉ cảnh báo, người giữ sổ vẫn chi được. “Không giữ sổ”: người lập không giữ sổ đó
+        nên không tự chi được, phiếu nằm ở Chưa chi.
       </p>
       <div className="flex flex-wrap items-end gap-3">
         <div className="space-y-1"><Label htmlFor="sh-tu">Từ ngày</Label><Input id="sh-tu" type="date" value={from} onChange={(e) => e.target.value && setFrom(e.target.value)} className="w-40" /></div>
@@ -323,7 +323,7 @@ export function ShadowTab({ orgId }: { orgId: string }) {
               <TableRow>
                 <TableHead>Ngày</TableHead><TableHead>Mã</TableHead><TableHead>Toà</TableHead><TableHead>Cửa</TableHead>
                 <TableHead>Hạng mục</TableHead><TableHead className="text-right">Số tiền</TableHead>
-                <TableHead>Thực tế</TableHead><TableHead>Máy quyết</TableHead><TableHead>Khớp</TableHead>
+                <TableHead>Lúc lập</TableHead><TableHead>Máy chấm</TableHead><TableHead>Khớp</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -338,9 +338,9 @@ export function ShadowTab({ orgId }: { orgId: string }) {
                   <TableCell className="whitespace-nowrap">{SPEND_WRITER_LABEL[r.writer] ?? r.writer}</TableCell>
                   <TableCell>{r.fee_categories ? r.fee_categories.split(', ').map((k) => SPEND_FEE_LABEL[k as SpendFeeKey] ?? k).join(', ') : '—'}</TableCell>
                   <TableCell className="text-right whitespace-nowrap">{fmt(r.amount)}</TableCell>
-                  <TableCell>{STATUS_LABEL[r.birth_status] ?? r.birth_status}</TableCell>
+                  <TableCell>{BIRTH_LABEL[r.birth_status] ?? r.birth_status}</TableCell>
                   <TableCell>
-                    {STATUS_LABEL[r.engine_status] ?? r.engine_status}
+                    {ENGINE_LABEL[r.engine_status] ?? r.engine_status}
                     <span className="block text-xs text-muted-foreground">{SPEND_REASON_LABEL[r.engine_reason] ?? r.engine_reason}</span>
                     {r.cashbook_ok === false && <Badge variant="outline" className="mt-1 text-amber-700 border-amber-400">Không giữ sổ</Badge>}
                     {r.enforced && <Badge className="mt-1 ml-1">Đã áp</Badge>}

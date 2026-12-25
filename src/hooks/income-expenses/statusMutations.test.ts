@@ -32,46 +32,7 @@ vi.mock("sonner", () => ({
   },
 }));
 
-import {
-  useApproveVoucher,
-  useRestoreIncomeExpense,
-} from "./statusMutations";
-
-const FORFEIT_INVALIDATION_KEYS = [
-  "income-expenses",
-  "accounts-with-balance",
-  "invoices",
-  "invoices-legacy",
-  "invoice",
-  "invoice-history",
-  "invoice-vouchers",
-  "invoice-statistics",
-  "invoice-totals-by-ids",
-  "first-invoice-details",
-  "profit-report-invoices",
-  "invoice-collectors",
-  "unpaid-invoices",
-  "ie-related-invoice",
-  "room-latest-invoice",
-  "payments",
-  "payments-summary",
-  "invoice-payments-summary",
-  "dashboard-summary",
-  "dashboard-alerts",
-  "recent-activities",
-  "deposit-dashboard",
-  "cash-flow-by-day",
-  "settlement-report",
-  "financial-analysis",
-  "reports",
-  "monthly-building-profit",
-  "profit-verification",
-] as const;
-
-const getInvalidatedRoots = () =>
-  mocks.invalidateQueries.mock.calls.map(
-    ([filters]) => (filters as { queryKey: readonly unknown[] }).queryKey[0],
-  );
+import { useRestoreIncomeExpense } from "./statusMutations";
 
 let readbackPostingStatus: string | null = 'UNPOSTED';
 // Đợt 5: phép đọc trạng thái phiếu TRƯỚC khi ghi dấu (readVoucherState). Mặc định thấy phiếu; ca nào cần nó hỏng thì đặt.
@@ -134,58 +95,6 @@ describe("khôi phục phiếu đã huỷ", () => {
     expect(mocks.toastSuccess).toHaveBeenLastCalledWith("Đã khôi phục phiếu PC01. Phiếu đang ở trạng thái Chưa chi.");
     onSuccess({ ...row, type: "INCOME", posting_status: "POSTED" }, "v1");
     expect(mocks.toastSuccess).toHaveBeenLastCalledWith("Đã khôi phục phiếu PC01. Phiếu đang ở trạng thái Đã thu.");
-  });
-});
-
-describe("duyệt phiếu — luôn kèm phiên bản đang xem (đợt 1 sửa phiếu)", () => {
-  type ApproveMutation = {
-    mutationFn: (input: { id: string; expectedApprovalVersion: number }) => Promise<{id:string;approved:boolean;mode?:string;already?:boolean}>;
-    onSuccess: (result: {id:string;approved:boolean;mode?:string;already?:boolean}) => void;
-  onError: (error: unknown) => void;
-  };
-
-  it("gọi RPC duyệt có kiểm phiên bản, không tự đi thang ba bậc ở client", async () => {
-    mocks.rpc.mockResolvedValueOnce({
-      data: { id: "voucher-1", approved: true, mode: "VOUCHER" },
-      error: null,
-    });
-    const mutation = renderHook(()=>useApproveVoucher()).result.current as unknown as ApproveMutation;
-    await expect(
-      mutation.mutationFn({ id: "voucher-1", expectedApprovalVersion: 3 }),
-    ).resolves.toMatchObject({approved:true,mode:"VOUCHER"});
-    expect(mocks.rpc).toHaveBeenCalledTimes(1);
-    expect(mocks.rpc).toHaveBeenCalledWith("approve_pending_income_expense_checked_v1", {
-      p_voucher: "voucher-1",
-      p_expected_approval_version: 3,
-    });
-  });
-
-  it("cặp bỏ cọc ⇒ làm mới cả hoá đơn / báo cáo như trước", async () => {
-    mocks.rpc.mockResolvedValueOnce({
-      data: { id: "forfeit-voucher", approved: true, mode: "FORFEIT_PAIR" },
-      error: null,
-    });
-    const mutation = renderHook(()=>useApproveVoucher()).result.current as unknown as ApproveMutation;
-    const result = await mutation.mutationFn({ id: "forfeit-voucher", expectedApprovalVersion: 1 });
-    mutation.onSuccess(result);
-    expect(result).toMatchObject({approved:true,mode:"FORFEIT_PAIR"});
-    expect(getInvalidatedRoots()).toEqual(
-      expect.arrayContaining([...FORFEIT_INVALIDATION_KEYS, "income-expense-revisions"]),
-    );
-  });
-
-  it("phiếu vừa bị sửa (PT409) ⇒ báo tải lại, không duyệt", async () => {
-    const error = { code: "PT409", message: "Phiếu vừa được sửa" };
-    mocks.rpc.mockResolvedValueOnce({ data: null, error });
-    const mutation = renderHook(()=>useApproveVoucher()).result.current as unknown as ApproveMutation;
-    await expect(
-      mutation.mutationFn({ id: "voucher-1", expectedApprovalVersion: 1 }),
-    ).rejects.toEqual(error);
-    expect(mocks.toastError).not.toHaveBeenCalled();
-    mutation.onError(error);
-    expect(mocks.toastError).toHaveBeenCalledWith(
-      "Phiếu vừa được sửa — tải lại để xem thay đổi trước khi duyệt.",
-    );
   });
 });
 

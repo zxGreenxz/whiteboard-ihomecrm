@@ -15,9 +15,7 @@ export interface ThuChiChiVars extends ThuChiChiInput {
   organizationId?: string | null;
 }
 
-interface CuaChi<V> {
-  /** Đổi dữ liệu của nơi gọi thành đầu vào của cửa Chi. */
-  doc: (vars: V) => ThuChiChiVars;
+interface CuaChi {
   /** Tên việc trong câu báo. */
   viec: string;
   /** Câu báo xong. */
@@ -30,14 +28,14 @@ export function baoDaChi(xong: string, canhBao: readonly ThuChiCanhBao[], dau = 
   else toast.success(xong);
 }
 
-/** Thân duy nhất của cửa Chi. Hai hook tên cũ trong financeV2Mutations dùng chung thân này, chỉ khác hình dạng đầu vào và chữ. */
-export function useCuaChi<V>({ doc, viec, xong }: CuaChi<V>, options: TuyChonThuChi = {}) {
+/** Thân duy nhất của cửa Chi. Hộp Chi dùng thẳng thân này để đổi chữ khi phiếu là phiếu thu. */
+export function useCuaChi({ viec, xong }: CuaChi, options: TuyChonThuChi = {}) {
   const lamMoi = useInvalidateMoney();
   const { selectedOrganizationId } = useOrganization();
   const workflow = useRef(persistentFinancialWorkflow('thu-chi-chi', options));
   return useMutation({
-    mutationFn: async (vars: V): Promise<ThuChiChiResult> => {
-      const { organizationId, voucherId, cashbookId, postedOn, evidenceIds, attachmentUrls, expectedApprovalVersion, expectedPostingVersion } = doc(vars);
+    mutationFn: async (vars: ThuChiChiVars): Promise<ThuChiChiResult> => {
+      const { organizationId, voucherId, cashbookId, postedOn, evidenceIds, attachmentUrls, expectedApprovalVersion, expectedPostingVersion } = vars;
       batBuocMaPhieu(voucherId);
       const congTy = congTyCuaLanBam(organizationId, selectedOrganizationId, options);
       const noiDung: ThuChiChiInput = { voucherId, cashbookId, postedOn, evidenceIds, attachmentUrls, expectedApprovalVersion, expectedPostingVersion };
@@ -67,4 +65,4 @@ export function useCuaChi<V>({ doc, viec, xong }: CuaChi<V>, options: TuyChonThu
 
 /** Chi một phiếu: phiếu thành Đã chi và sổ quỹ trừ tiền trong cùng một lần. */
 export const useThuChiChi = (options?: TuyChonThuChi) =>
-  useCuaChi<ThuChiChiVars>({ doc: vars => vars, viec: 'chi phiếu', xong: 'Đã chi. Sổ quỹ đã trừ tiền.' }, options);
+  useCuaChi({ viec: 'chi phiếu', xong: 'Đã chi. Sổ quỹ đã trừ tiền.' }, options);

@@ -2,10 +2,11 @@ import { test, expect } from '@playwright/test';
 import { login, trackConsoleErrors } from './auth';
 
 /**
- * Hộp thoại "Tạo phiếu cọc giữ chỗ" (20/08/2026): sổ quỹ + ảnh chứng từ cho CẢ
+ * Hộp thoại "Tạo phiếu cọc giữ chỗ" (20/08/2026): sổ quỹ của phiếu cọc, ảnh chứng từ cho CẢ
  * phiếu cọc lẫn phiếu thưởng Sale, và STK/ngân hàng người nhận thưởng.
+ * Phiếu thưởng nằm ở Chưa chi, sổ quỹ chọn lúc bấm Chi (25/12/2026) nên hộp này không hỏi sổ chi.
  *
- * BÀI NÀY ĐO CÁI GÌ: dialog có gửi đúng bốn thứ mới sang đúng hàm hay không.
+ * BÀI NÀY ĐO CÁI GÌ: dialog có gửi đủ các thứ đó sang đúng hàm hay không.
  * Chúng nằm trên HAI đường ghi khác nhau — phiếu cọc đi
  * `create_deposit_income_v1`, phiếu thưởng đi `create_sale_bonus_from_deposit_v1`
  * — nên đây là chỗ dễ nối nhầm nhất, và cũng là chỗ đã hở suốt ba tuần (ô thưởng
@@ -90,8 +91,6 @@ test('dialog-coc-gui-du-so-quy-anh-va-stk-sang-hai-rpc', async ({ page }) => {
   await page.getByRole('textbox', { name: 'Người nhận', exact: true }).fill(`E2E sale ${stamp}`);
   await page.getByRole('textbox', { name: 'STK người nhận' }).fill(stk);
   await page.getByRole('textbox', { name: 'Ngân hàng' }).fill(bank);
-  await page.getByRole('combobox', { name: /Sổ quỹ chi thưởng/ }).click();
-  await page.getByRole('option').first().click();
   await fileInputs
     .nth(1)
     .setInputFiles({ name: 'thuong.png', mimeType: 'image/png', buffer: PNG_1PX });
@@ -113,12 +112,12 @@ test('dialog-coc-gui-du-so-quy-anh-va-stk-sang-hai-rpc', async ({ page }) => {
   expect((dep.attachments as string[])?.length, 'ảnh chứng từ phiếu cọc').toBe(1);
   expect((dep.attachments as string[])[0]).toMatch(/^https:\/\//);
 
-  // ── Phiếu thưởng: bốn trường mới đi đúng tham số của RPC.
+  // ── Phiếu thưởng: người nhận và ảnh đi đúng tham số của RPC, không kèm sổ quỹ.
   const bon = bonusPayload as unknown as Record<string, unknown>;
   expect(bon.p_deposit_voucher_id, 'thưởng phải neo vào phiếu cọc vừa tạo').toBe(FAKE_DEPOSIT_ID);
   expect(bon.p_account_number, 'STK người nhận').toBe(stk);
   expect(bon.p_bank, 'ngân hàng người nhận').toBe(bank);
-  expect(bon.p_account_id, 'sổ quỹ chi thưởng').toBeTruthy();
+  expect(bon.p_account_id ?? null, 'phiếu thưởng chưa chọn sổ').toBeNull();
   expect((bon.p_attachments as string[])?.length, 'ảnh chứng từ thưởng').toBe(1);
 
   expect(errs, `console: ${errs.join(' | ')}`).toEqual([]);

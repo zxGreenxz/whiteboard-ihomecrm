@@ -26,8 +26,6 @@ export const PROFIT_FORM_MESSAGES = {
   settleMonth: 'Chọn tháng chốt.',
   settleVoidReasonLength: 'Lý do huỷ chốt phải từ 8 đến 1000 ký tự',
   settleVoidReasonSystem: 'Lý do huỷ chốt đang chép câu báo lỗi của hệ thống — ghi lý do thật',
-  cancelReasonLength: 'Lý do huỷ phải từ 8 đến 1000 ký tự',
-  cancelReasonSystem: 'Lý do huỷ đang chép câu báo lỗi của hệ thống — ghi lý do thật',
   markerMonth: 'Chọn tháng đã qua (trước tháng hiện tại).',
   markerReasonLength: 'Lý do đặt mốc phải từ 8 đến 1000 ký tự',
   markerReasonSystem: 'Lý do đặt mốc đang chép câu báo lỗi của hệ thống — ghi lý do thật',
@@ -94,8 +92,6 @@ export const settleFormSchema = z.object({
 
 export type SettleFormValues = z.infer<typeof settleFormSchema>;
 
-/* ───────────────────────────── Hộp huỷ phiếu (E6) ───────────────────────────── */
-
 function reasonIssue(
   ctx: z.RefinementCtx,
   reason: string,
@@ -105,12 +101,6 @@ function reasonIssue(
   const problem = reasonProblem(reason, PROFIT_REASON_MIN, max);
   if (problem) ctx.addIssue({ code: 'custom', path: ['reason'], message: problem === 'SYSTEM_MESSAGE' ? messages.system : messages.length });
 }
-
-export const cancelFormSchema = z.object({ reason: z.string() }).superRefine((values, ctx) => {
-  reasonIssue(ctx, values.reason, { length: PROFIT_FORM_MESSAGES.cancelReasonLength, system: PROFIT_FORM_MESSAGES.cancelReasonSystem });
-});
-
-export type CancelFormValues = z.infer<typeof cancelFormSchema>;
 
 /* ───────────────────────────── Huỷ lần chốt không có phiếu tiền (W3) ───────────────────────────── */
 

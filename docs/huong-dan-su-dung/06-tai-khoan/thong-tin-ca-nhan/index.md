@@ -54,7 +54,7 @@ Theo mã nguồn hiện hành, hệ thống đổi mật khẩu cho **phiên đa
 |---|---|
 | **Phiếu chưa chi và khoản chi cần xem lại** | Có bao nhiêu phiếu chưa chi bạn được chi; báo ngay khi có khoản chi vượt mức |
 | **Phiếu của tôi được chi hoặc bị huỷ** | Kết quả xử lý phiếu do bạn lập |
-| **Phiếu chưa chi bị huỷ** | Báo người được chi biết không phải chi nữa |
+| **Phiếu chờ thu bị huỷ** | Báo người duyệt phiếu thu biết không cần xử lý nữa |
 | **Việc được giao cho tôi** | Có công việc mới gán về tên bạn |
 | **Bàn giao tiền mặt chờ tôi xác nhận** | Ai đó bàn giao quỹ và đang đợi bạn nhận |
 | **Chốt sổ quỹ** | Nhắc chốt sổ sau khi bàn giao, đề nghị chốt chờ bạn ký, biên bản đã ký |

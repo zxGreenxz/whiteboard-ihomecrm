@@ -9,7 +9,6 @@ vi.mock('@/lib/authSession',()=>({getSessionUser:async()=>({id:'u1'})}));
 import {useMyCashbookAccessV2,useCustodianCashbooksV2} from '../income-expenses/financeV2Mutations';
 import {incomeExpenseStatsQuery} from '../income-expenses/queries';
 import {useHeldDepositSummary,useRefundForfeitSummary} from '../useDepositDashboard';
-import {usePendingApprovals} from '../useApprovals';
 import {invoiceStatisticsQuery} from '../useInvoices';
 import {useReservationDepositSummary} from '../useDeposits';
 import {usePeriodFeeStatus} from '../usePeriodFees';
@@ -41,7 +40,6 @@ it('thiếu mã phiếu thưởng vừa tạo là chưa xác nhận',async()=>{i
 it.each([null,{}, {total_amount:'not-a-number'}])('thống kê hoá đơn không biến dữ liệu thiếu thành zero %s',async data=>{io.rpc.mockResolvedValue({data,error:null});await expect(invoiceStatisticsQuery().queryFn()).rejects.toThrow();});
 
 it('tổng phiếu thu chi thiếu phản hồi không thành zero',async()=>{io.rpc.mockResolvedValue({data:null,error:null});await expect(incomeExpenseStatsQuery({},false).queryFn()).rejects.toThrow();});
-it('danh sách chờ duyệt null không thành không có phiếu',async()=>{io.rpc.mockResolvedValue({data:null,error:null});await expect((usePendingApprovals() as unknown as {queryFn:()=>Promise<unknown>}).queryFn()).rejects.toThrow();});
 // get_held_deposit_summary: `SUM(...) FILTER (WHERE st='SHORT')` trả NULL cho toà không có HĐ thiếu cọc — prod 01/10/2026: 17/18 toà.
 const heldRow={building_id:'b1',building_name:'331PHI',contract_count:5,expected:25000000,held:25000000,shortfall_all:0,full_count:5,short_count:0,first_invoice_count:0};
 it('toà không có HĐ thiếu cọc (SUM FILTER rỗng = NULL) đọc là 0đ, không làm hỏng cả trang cọc',async()=>{io.rpc.mockResolvedValue({data:[{...heldRow,shortfall_short:null}],error:null});await expect((useHeldDepositSummary() as unknown as {queryFn:()=>Promise<unknown>}).queryFn()).resolves.toMatchObject([{shortfallShort:0,held:25000000}]);});

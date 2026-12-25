@@ -5,7 +5,7 @@
 // nhiều, gán quản lý). Cửa ghi có bài kiểm riêng ở src/hooks/thu-chi/__tests__/cuaGhi.test.ts.
 import { useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render as ve, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render as ve, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IncomeExpenseWithRelations } from '@/hooks/income-expenses/types';
 import type { ThuChiNut } from '@/lib/thuChi/hopDong';
@@ -72,7 +72,7 @@ vi.mock('@/hooks/income-expenses/commissionPayRoute', () => ({
 vi.mock('@/hooks/income-expenses/revisions', () => ({ useIncomeExpenseRevisions: () => ({ data: H.lanSua, isLoading: false, isError: false }) }));
 
 import IncomeExpensePostingDialog from '../IncomeExpensePostingDialog';
-import { commitPostingAttachmentChanges, useAttachPostingEvidence } from '@/hooks/income-expenses/financeV2Mutations';
+import { commitPostingAttachmentChanges } from '@/hooks/income-expenses/financeV2Mutations';
 import { FinancialAlreadyRecordedError, FinancialWorkflowError } from '@/lib/financialWorkflow';
 import { todayISO } from '@/lib/collect';
 
@@ -736,7 +736,7 @@ describe('tải ảnh nhanh và chịu mạng chập chờn', () => {
   });
 });
 
-/** Hai hook gắn ảnh lên phiếu hoa hồng, còn dùng ở Hợp đồng và quyết toán và hộp chốt chi lợi nhuận. */
+/** Ghi ảnh lên phiếu, còn dùng ở hộp chốt chi lợi nhuận. */
 const nhanGhiAnh = () => H.goiMayChu.mockImplementation((fn: string) => Promise.resolve(fn === 'adopt_voucher_attachments_as_evidence_v2'
   ? { data: { evidence_ids: ['ev-1'], skipped: [] }, error: null } : { data: { id: PHIEU, changed: true }, error: null }));
 const lenhGhiAnh = () => H.goiMayChu.mock.calls.filter(([fn]) => fn === 'annotate_income_expense_v1');
@@ -752,15 +752,12 @@ it('commit add-only của hoa hồng giữ lý do đúng và không gọi writer
   expect(lenhGhiAnh()).toHaveLength(0);
 });
 
-it('đính chứng từ ngay của hoa hồng chặn trước upload và truyền lý do vào ANNOTATE',async()=>{
-  nhanGhiAnh();
-  const client=new QueryClient();
-  const {result}=renderHook(()=>useAttachPostingEvidence(),{wrapper:({children}:{children:ReactNode})=><QueryClientProvider client={client}>{children}</QueryClientProvider>});
-  const file=new File(['anh'],'chung-tu.png',{type:'image/png'});
-  await result.current(file,{voucherId:PHIEU,userId:USER,commissionReason:''});
-  expect(H.taiLen).not.toHaveBeenCalled();expect(H.goiMayChu).not.toHaveBeenCalled();
-  const receipt=await result.current(file,{voucherId:PHIEU,userId:USER,commissionReason:'Bổ sung bằng chứng chuyển khoản đúng'});
-  expect(receipt?.attachedToVoucher).toBe(true);
-  expect(H.goiMayChu).toHaveBeenCalledWith('intervene_commission_v1',expect.objectContaining({p_stage:'ANNOTATE',p_reason:'Bổ sung bằng chứng chuyển khoản đúng'}));
-  expect(lenhGhiAnh()).toHaveLength(0);
+it('ảnh đã ghi lên phiếu nhưng đọc lại chứng từ hỏng: vẫn báo ảnh đã lưu, không báo hỏng cả lượt',async()=>{
+  const cau=vi.spyOn(console,'error').mockImplementation(()=>undefined);
+  H.goiMayChu.mockImplementation((fn: string) => Promise.resolve(fn === 'adopt_voucher_attachments_as_evidence_v2'
+    ? { data: null, error: { code: '42501', message: 'permission denied' } } : { data: { id: PHIEU, changed: true }, error: null }));
+  const result=await commitPostingAttachmentChanges(PHIEU,{add:[`${KHO}nguoi-lap/anh-moi.png`],remove:[]});
+  expect(result).toMatchObject({ok:true,evidenceReadFailed:true,evidenceIds:[],message:expect.stringContaining('Ảnh đã lưu trên phiếu')});
+  expect(lenhGhiAnh()).toHaveLength(1);
+  cau.mockRestore();
 });

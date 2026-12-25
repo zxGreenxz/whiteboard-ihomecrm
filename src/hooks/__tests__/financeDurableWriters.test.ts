@@ -9,8 +9,9 @@ vi.mock('@/lib/authSession',()=>({getSessionUser:async()=>({id:'u1'})}));
 vi.mock('sonner',()=>({toast:{error:vi.fn(),warning:vi.fn(),success:vi.fn(),info:vi.fn()}}));
 import {useCancelInvoice,useForceCancelInvoice,useRestoreInvoice} from '../useInvoices';
 import {useRecordRefundRPC} from '../useInvoicePayments';
-import {useApproveIncomeExpenseV2,usePostApprovedIncomeExpenseV2,useApproveAndPostIncomeExpenseV2} from '../income-expenses/financeV2Mutations';
+import {useThuChiChi} from '../thu-chi/useThuChiChi';
 import {useThuChiHoanTac} from '../thu-chi/useThuChiHoanTac';
+import {useThuChiHuy} from '../thu-chi/useThuChiHuy';
 import {useDeletePayment} from '../useDeletePayment';
 import {useCancelIncomeExpenseBatch,useUpdateBatchAccount} from '../income-expenses/batch';
 vi.mock('@/lib/receiptUpload',()=>({validateReceiptFile:()=>null,uploadReceiptToStorage:h.upload}));
@@ -19,9 +20,7 @@ import {useUploadPaymentReceipt} from '../useUploadPaymentReceipt';
 import {useGenerateRecurringVouchers,useStopRecurring} from '../income-expenses/recurring';
 import {useSetForfeitVoucherKqkd} from '../income-expenses/forfeitKqkd';
 import {financialPending} from '@/lib/financialPending';
-import {useApproveVoucher,useCancelIncomeExpense,useRestoreIncomeExpense,useVerifyIncomeExpense} from '../income-expenses/statusMutations';
-import {useCancelVoucherFlex} from '../income-expenses/flexMutations';
-import {useCancelIncomeVoucher} from '../income-expenses/incomeVoucherCancel';
+import {useRestoreIncomeExpense,useVerifyIncomeExpense} from '../income-expenses/statusMutations';
 type Mutation<T=unknown>={mutationFn:(input:unknown)=>Promise<T>};
 type HookReceipt<T>=T extends {mutateAsync:(...args:never[])=>Promise<infer R>}?R:unknown;
 const mount=<H extends()=>unknown>(hook:H)=>{const result=renderHook(hook);return {...result,mutation:result.result.current as unknown as Mutation<HookReceipt<ReturnType<H>>>};};
@@ -60,9 +59,8 @@ it('hoàn trả gửi đúng key đã lưu trước RPC và thành công chờ d
  h.read.mockResolvedValue({data:{code:'PC01',approval_status:'UNAPPROVED',posting_status:'UNPOSTED'},error:null});const receipt=await mount(useRecordRefundRPC).mutation.mutationFn(refund);expect(receipt.id).toBe('rv1');expect(financialPending.read(scope('invoice-refund'))).toBeNull();
 });
 it.each([NaN,Infinity,-1,0])('hoàn trả số tiền sai %s chặn trước writer',async amount=>{await expect(mount(useRecordRefundRPC).mutation.mutationFn({...refund,amount})).rejects.toThrow();expect(h.rpc).not.toHaveBeenCalled();});
-const posting={subjectKind:'VOUCHER',subjectId:'v1',cashbookId:'a1',postedOn:'2026-09-30',evidenceIds:[],expectedApprovalVersion:1,expectedPostingVersion:1,idempotencyKey:'ui-key'};
-// 25/12/2026: hai hook Chi tên cũ chung một dấu `thu-chi-chi`, Hoàn tác dùng dấu `thu-chi-hoan-tac`.
-const v2Cases=[['voucher-v2-approve',useApproveIncomeExpenseV2,{voucherId:'v1'}],['thu-chi-chi',usePostApprovedIncomeExpenseV2,posting],['thu-chi-chi',useApproveAndPostIncomeExpenseV2,posting],['thu-chi-hoan-tac',useThuChiHoanTac,{voucherId:'v1',reason:'Chi nhầm sổ quỹ'}]] as const;
+const posting={voucherId:'v1',cashbookId:'a1',postedOn:'2026-09-30',evidenceIds:[],expectedApprovalVersion:1,expectedPostingVersion:1};
+const thuChiCases=[['thu-chi-chi',useThuChiChi,posting],['thu-chi-hoan-tac',useThuChiHoanTac,{voucherId:'v1',reason:'Chi nhầm sổ quỹ'}]] as const;
 const v2Receipt=(namespace:string,voucherId='v1')=>({data:{voucherId,approvalStatus:'APPROVED',postingStatus:namespace==='thu-chi-hoan-tac'?'REVERSED':'POSTED'},error:null});
 it('hoàn tác không được tự sinh lý do thay cho người dùng',async()=>{
  h.rpc.mockResolvedValue({data:{voucherId:'v1',approvalStatus:'APPROVED',postingStatus:'REVERSED'},error:null});
@@ -72,24 +70,19 @@ it('hoàn tác không được tự sinh lý do thay cho người dùng',async()
  expect(h.rpc).toHaveBeenCalledWith('thu_chi_hoan_tac_v1',{input:expect.objectContaining({voucherId:'v1',reason:'Hoàn tác do chuyển sai sổ quỹ'})});
 });
 // Đợt 5 (cách B): cùng nội dung ⇒ gửi lại NGAY đúng mã cũ qua remount (máy chủ khoá phiếu rồi tra mã, trả kết quả cũ).
-it.each(v2Cases)('%s: timeout giữ key; lần sau cùng nội dung gửi lại đúng key cũ qua remount',async(namespace,hook,input)=>{
+it.each(thuChiCases)('%s: timeout giữ key; lần sau cùng nội dung gửi lại đúng key cũ qua remount',async(namespace,hook,input)=>{
  h.rpc.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(v2Receipt(namespace));const first=mount(hook);await expect(first.mutation.mutationFn(input)).rejects.toThrow();const prior=financialPending.read(scope(namespace,'v1'));expect(prior?.requestKey).toEqual(expect.any(String));first.unmount();
  await expect(mount(hook).mutation.mutationFn(input)).resolves.toBeDefined();expect(h.rpc).toHaveBeenCalledTimes(2);
  const keys=h.rpc.mock.calls.map(call=>(call[1] as {p_idempotency_key?:string;input?:{idempotencyKey:string}}).p_idempotency_key??(call[1] as {input:{idempotencyKey:string}}).input.idempotencyKey);
  expect(keys).toEqual([prior?.requestKey,prior?.requestKey]);expect(financialPending.read(scope(namespace,'v1'))).toBeNull();
 });
-it.each(v2Cases)('%s: trạng thái đúng nhưng receipt của phiếu khác vẫn khóa',async(namespace,hook,input)=>{
+it.each(thuChiCases)('%s: trạng thái đúng nhưng receipt của phiếu khác vẫn khóa',async(namespace,hook,input)=>{
  h.rpc.mockResolvedValue(v2Receipt(namespace,'other'));await expect(mount(hook).mutation.mutationFn(input)).rejects.toThrow();expect(financialPending.read(scope(namespace,'v1'))).not.toBeNull();
 });
-it.each(v2Cases)('%s: đúng receipt dùng key bền vững và gỡ pending',async(namespace,hook,input)=>{
+it.each(thuChiCases)('%s: đúng receipt dùng key bền vững và gỡ pending',async(namespace,hook,input)=>{
  h.rpc.mockImplementation((_name:string,args:{p_idempotency_key:string;input:{idempotencyKey:string}})=>{expect(args.p_idempotency_key??args.input.idempotencyKey).toBe(financialPending.read(scope(namespace,'v1'))?.requestKey);return Promise.resolve(v2Receipt(namespace));});await expect(mount(hook).mutation.mutationFn(input)).resolves.toBeDefined();expect(financialPending.read(scope(namespace,'v1'))).toBeNull();
 });
-it('hai hook Chi tên cũ chung một dấu: bấm ở nơi này chưa rõ kết quả, bấm lại ở nơi kia vẫn gửi đúng mã cũ',async()=>{
- h.rpc.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(v2Receipt('thu-chi-chi'));await expect(mount(usePostApprovedIncomeExpenseV2).mutation.mutationFn(posting)).rejects.toThrow();
- await expect(mount(useApproveAndPostIncomeExpenseV2).mutation.mutationFn(posting)).resolves.toMatchObject({postingStatus:'POSTED'});
- const [first,second]=h.rpc.mock.calls;expect(first[0]).toBe('thu_chi_chi_v1');expect(second).toEqual(first);
-});
-it('V2 biểu mẫu thuộc org cũ không gọi writer trong org mới',async()=>{const entry=mount(usePostApprovedIncomeExpenseV2);localStorage.setItem('ihomecrm.selectedOrganizationId','org2');await expect(entry.mutation.mutationFn(posting)).rejects.toThrow(/tổ chức/);expect(h.rpc).not.toHaveBeenCalled();});
+it('Chi mở ở công ty cũ không gửi sau khi đã đổi công ty',async()=>{const entry=mount(useThuChiChi);localStorage.setItem('ihomecrm.selectedOrganizationId','org2');await expect(entry.mutation.mutationFn(posting)).rejects.toThrow(/tổ chức/);expect(h.rpc).not.toHaveBeenCalled();});
 
 // Đợt 2 (24/11/2026): máy chủ chống trùng theo khoá nên lần sau gửi lại CÙNG mã thay vì chặn mãi.
 const undone={data:{payment_id:'p1',mode:'DELETED'},error:null},undo={payment_id:'p1',reason:'Thu tiền bị trùng'};
@@ -132,9 +125,9 @@ it('đổi sổ đợt giữ ID đổi xong và cùng requestKey qua timeout/rem
 });
 
 // Đợt 5: mỗi thao tác phiếu một namespace riêng (trước: chung `voucher-lifecycle`). Dấu vẫn theo phạm vi người dùng
-// (đổi công ty đang chọn không vượt được); thao tác khác trên cùng phiếu không còn bị chặn. Huỷ: ba hook tên cũ chung một
-// dấu `thu-chi-huy` từ 25/12/2026.
-const voucherLifecycleCases=[['duyệt','voucher-approve',useApproveVoucher,{id:'v1',expectedApprovalVersion:1}],['huỷ','thu-chi-huy',useCancelIncomeExpense,{id:'v1',reason:'Ghi phiếu bị trùng'}],['khôi phục','voucher-restore',useRestoreIncomeExpense,'v1'],['đổi kiểm','voucher-verify',useVerifyIncomeExpense,{id:'v1',note:null,verified:true}]] as const;
+// (đổi công ty đang chọn không vượt được); thao tác khác trên cùng phiếu không còn bị chặn. Huỷ mọi loại phiếu dùng
+// một dấu `thu-chi-huy` từ 25/12/2026.
+const voucherLifecycleCases=[['huỷ','thu-chi-huy',useThuChiHuy,{voucherId:'v1',reason:'Ghi phiếu bị trùng'}],['khôi phục','voucher-restore',useRestoreIncomeExpense,'v1'],['đổi kiểm','voucher-verify',useVerifyIncomeExpense,{id:'v1',note:null,verified:true}]] as const;
 const voucherScope=(namespace:string)=>({...scope(namespace,'v1'),organizationId:'actor-scope'});
 const voucherLifecycleScope=voucherScope('voucher-lifecycle');
 it.each(voucherLifecycleCases)('lifecycle phiếu %s timeout giữ dấu ở namespace riêng (phạm vi người dùng), không ghi dấu chung',async(_label,namespace,hook,input)=>{
@@ -147,9 +140,6 @@ it('dấu chung `voucher-lifecycle` bản trước chặn mọi thao tác trên 
  localStorage.setItem('ihomecrm.selectedOrganizationId','org2');
  for(const [,,hook,input] of voucherLifecycleCases)await expect(mount(hook).mutation.mutationFn(input)).rejects.toThrow(/đối chiếu/);
  expect(h.rpc).not.toHaveBeenCalled();
-});
-it('duyệt checked trả ID khác không đủ bằng chứng duyệt target',async()=>{
- h.rpc.mockResolvedValue({data:{id:'other',approved:true,already:false,mode:'VOUCHER'},error:null});await expect(mount(useApproveVoucher).mutation.mutationFn({id:'v1',expectedApprovalVersion:1})).rejects.toThrow();expect(financialPending.read(voucherScope('voucher-approve'))).not.toBeNull();
 });
 it.each([null,{id:'other',approval_status:'UNAPPROVED',posting_status:'UNPOSTED'},{id:'v1',approval_status:'NEW_STATE',posting_status:'UNPOSTED'}])('khôi phục RPC void cần readback đúng target/status: %s',async data=>{
  h.rpc.mockResolvedValueOnce({data:null,error:null});h.read.mockResolvedValueOnce({data:{id:'v1',approval_status:'CANCELLED'},error:null}).mockResolvedValue({data,error:null});await expect(mount(useRestoreIncomeExpense).mutation.mutationFn('v1')).rejects.toThrow();expect(financialPending.read(voucherScope('voucher-restore'))).not.toBeNull();
@@ -164,40 +154,39 @@ it.each([useRestoreIncomeExpense,useVerifyIncomeExpense])('đọc phiếu hỏng
  expect(h.rpc).not.toHaveBeenCalled();expect(financialPending.read(voucherScope('voucher-restore'))).toBeNull();expect(financialPending.read(voucherScope('voucher-verify'))).toBeNull();
 });
 it('huỷ: biên nhận thiếu ID/changed không phải thành công, giữ dấu',async()=>{
- h.rpc.mockResolvedValue({data:{},error:null});await expect(mount(useCancelIncomeExpense).mutation.mutationFn({id:'v1',reason:'Ghi phiếu bị trùng'})).rejects.toThrow();expect(financialPending.read(voucherScope('thu-chi-huy'))).not.toBeNull();
+ h.rpc.mockResolvedValue({data:{},error:null});await expect(mount(useThuChiHuy).mutation.mutationFn({voucherId:'v1',reason:'Ghi phiếu bị trùng'})).rejects.toThrow();expect(financialPending.read(voucherScope('thu-chi-huy'))).not.toBeNull();
 });
 it('huỷ gọi ĐÚNG MỘT hàm máy chủ với mã yêu cầu của dấu; máy chủ từ chối ⇒ hiện nguyên câu, gỡ dấu, không thử đường khác',async()=>{
  h.rpc.mockImplementationOnce((name:string,args:{input:{idempotencyKey:string}})=>{expect(name).toBe('thu_chi_huy_v1');expect(args.input.idempotencyKey).toBe(financialPending.read(voucherScope('thu-chi-huy'))?.requestKey);return Promise.resolve({data:null,error:{code:'42501',message:'Chỉ người giữ sổ quỹ mới huỷ được phiếu đã chi.'}});});
- await expect(mount(useCancelIncomeExpense).mutation.mutationFn({id:'v1',reason:'Ghi phiếu bị trùng'})).rejects.toMatchObject({outcome:'failure',message:'Chỉ người giữ sổ quỹ mới huỷ được phiếu đã chi.'});
+ await expect(mount(useThuChiHuy).mutation.mutationFn({voucherId:'v1',reason:'Ghi phiếu bị trùng'})).rejects.toMatchObject({outcome:'failure',message:'Chỉ người giữ sổ quỹ mới huỷ được phiếu đã chi.'});
  expect(h.rpc).toHaveBeenCalledOnce();expect(financialPending.read(voucherScope('thu-chi-huy'))).toBeNull();
 });
-it('duyệt và bỏ kiểm có receipt thật giải phóng marker và giữ trạng thái trả về',async()=>{
- h.rpc.mockResolvedValueOnce({data:{id:'v1',approved:true,already:false,mode:'VOUCHER'},error:null});await expect(mount(useApproveVoucher).mutation.mutationFn({id:'v1',expectedApprovalVersion:1})).resolves.toMatchObject({approved:true});expect(financialPending.read(voucherScope('voucher-approve'))).toBeNull();
+it('bỏ kiểm có receipt thật giải phóng marker và giữ trạng thái trả về',async()=>{
  h.rpc.mockResolvedValueOnce({data:{id:'v1',changed:true,verified:false,verified_at:null,verified_by_name:null},error:null});h.read.mockResolvedValue({data:{id:'v1',code:'PT01',verified_at:null},error:null});await expect(mount(useVerifyIncomeExpense).mutation.mutationFn({id:'v1',note:null,verified:false})).resolves.toMatchObject({verified_at:null,changed:true});expect(financialPending.read(voucherScope('voucher-verify'))).toBeNull();
  // Đợt 10c: «bỏ kiểm» trả void (bản bật/tắt) không còn là biên nhận: giữ dấu, không báo thành công.
  h.rpc.mockResolvedValueOnce({data:null,error:null});await expect(mount(useVerifyIncomeExpense).mutation.mutationFn({id:'v1',note:null,verified:false})).rejects.toThrow();expect(financialPending.read(voucherScope('voucher-verify'))).not.toBeNull();
 });
 
 it('huỷ có biên nhận đúng phiếu: gỡ dấu ngay, không cần đọc lại phiếu',async()=>{
- h.rpc.mockResolvedValueOnce({data:{voucherId:'v1',changed:true},error:null});await expect(mount(useCancelIncomeExpense).mutation.mutationFn({id:'v1',reason:'Ghi phiếu bị trùng'})).resolves.toMatchObject({voucherId:'v1',changed:true,pending:false});
+ h.rpc.mockResolvedValueOnce({data:{voucherId:'v1',changed:true},error:null});await expect(mount(useThuChiHuy).mutation.mutationFn({voucherId:'v1',reason:'Ghi phiếu bị trùng'})).resolves.toMatchObject({voucherId:'v1',changed:true,pending:false});
  expect(h.read).not.toHaveBeenCalled();expect(financialPending.read(voucherScope('thu-chi-huy'))).toBeNull();
 });
 it('huỷ không có lý do hoặc lý do quá ngắn: từ chối trước khi gửi, không ghi dấu',async()=>{
- for(const input of [{id:'v1'},{id:'v1',reason:'  trùng  '}])await expect(mount(useCancelIncomeExpense).mutation.mutationFn(input)).rejects.toThrow(/lý do huỷ có ít nhất 8 ký tự/);
+ for(const input of [{voucherId:'v1'},{voucherId:'v1',reason:'  trùng  '}])await expect(mount(useThuChiHuy).mutation.mutationFn(input)).rejects.toThrow(/lý do huỷ có ít nhất 8 ký tự/);
  expect(h.rpc).not.toHaveBeenCalled();expect(financialPending.read(voucherScope('thu-chi-huy'))).toBeNull();
 });
 
-it.each([['huỷ linh hoạt',useCancelVoucherFlex],['huỷ phiếu thu',useCancelIncomeVoucher]] as const)('%s: timeout ghi dấu riêng; thao tác khác trên cùng phiếu không bị chặn',async(_label,hook)=>{
- h.rpc.mockRejectedValue(new TypeError('Failed to fetch'));await expect(mount(hook).mutation.mutationFn({voucherId:'v1',reason:'Ghi phiếu bị trùng'})).rejects.toThrow();expect(financialPending.read(voucherScope('thu-chi-huy'))).not.toBeNull();expect(financialPending.read(voucherLifecycleScope)).toBeNull();
+it('huỷ: timeout ghi dấu riêng; thao tác khác trên cùng phiếu không bị chặn',async()=>{
+ h.rpc.mockRejectedValue(new TypeError('Failed to fetch'));await expect(mount(useThuChiHuy).mutation.mutationFn({voucherId:'v1',reason:'Ghi phiếu bị trùng'})).rejects.toThrow();expect(financialPending.read(voucherScope('thu-chi-huy'))).not.toBeNull();expect(financialPending.read(voucherLifecycleScope)).toBeNull();
  h.read.mockResolvedValue({data:{id:'v1',code:'PT01',approval_status:'CANCELLED'},error:null});
  // Lệnh khôi phục tới được máy chủ (lần gọi thứ hai), không bị dấu huỷ chặn.
  await expect(mount(useRestoreIncomeExpense).mutation.mutationFn('v1')).rejects.toBeTruthy();expect(h.rpc).toHaveBeenCalledTimes(2);expect(h.rpc.mock.calls[1][0]).toBe('restore_income_expense');
 });
-it.each([['huỷ linh hoạt',useCancelVoucherFlex],['huỷ phiếu thu',useCancelIncomeVoucher]] as const)('%s: receipt ID khác phải giữ khóa',async(_label,hook)=>{
- h.rpc.mockResolvedValue({data:{voucherId:'other',changed:true,mode:'THUONG'},error:null});await expect(mount(hook).mutation.mutationFn({voucherId:'v1',reason:'Ghi phiếu bị trùng'})).rejects.toThrow();expect(financialPending.read(voucherScope('thu-chi-huy'))).not.toBeNull();
+it('huỷ: receipt ID khác phải giữ khóa',async()=>{
+ h.rpc.mockResolvedValue({data:{voucherId:'other',changed:true,mode:'THUONG'},error:null});await expect(mount(useThuChiHuy).mutation.mutationFn({voucherId:'v1',reason:'Ghi phiếu bị trùng'})).rejects.toThrow();expect(financialPending.read(voucherScope('thu-chi-huy'))).not.toBeNull();
 });
-it.each([['huỷ linh hoạt',useCancelVoucherFlex],['huỷ phiếu thu',useCancelIncomeVoucher]] as const)('%s: receipt đúng/noop giải phóng marker',async(_label,hook)=>{
- h.rpc.mockResolvedValue({data:{voucherId:'v1',changed:false},error:null});await expect(mount(hook).mutation.mutationFn({voucherId:'v1',reason:'Ghi phiếu bị trùng'})).resolves.toMatchObject({changed:false});expect(financialPending.read(voucherScope('thu-chi-huy'))).toBeNull();
+it('huỷ: receipt đúng/noop giải phóng marker',async()=>{
+ h.rpc.mockResolvedValue({data:{voucherId:'v1',changed:false},error:null});await expect(mount(useThuChiHuy).mutation.mutationFn({voucherId:'v1',reason:'Ghi phiếu bị trùng'})).resolves.toMatchObject({changed:false});expect(financialPending.read(voucherScope('thu-chi-huy'))).toBeNull();
 });
 
 // Đợt 2 (24/11/2026): ô ảnh của phiếu thanh toán đã có = lần trước đã gắn; báo đã ghi và gỡ dấu thay vì chặn mãi.
