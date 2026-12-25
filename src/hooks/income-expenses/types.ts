@@ -134,7 +134,7 @@ export interface IncomeExpenseWithRelations {
   room_name: string | null;  tenant_id: string | null;
   tenant_name: string | null;
   voucher_date: string;
-  /** Ngày tiền vào sổ quỹ; chưa vào sổ thì bằng ngày phiếu. Chỉ danh sách của trang Thu chi mang trường này. */
+  /** Ngày tiền vào sổ quỹ; chưa vào sổ thì bằng ngày phiếu. Danh sách và màn chi tiết mang trường này. */
   ngay_tien?: string | null;
   total_amount: number;
   approval_status: "UNAPPROVED" | "APPROVED" | "CANCELLED";

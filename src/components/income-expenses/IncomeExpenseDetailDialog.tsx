@@ -42,6 +42,7 @@ import { useReservationSettlementForVoucher } from "@/hooks/useReservationSettle
 import { canUse } from "@/lib/permissionPages";
 import { AUDIT_TONE_CLASSES, auditActionLabel } from "@/lib/incomeExpenseRevision";
 import { trangThaiPhieu } from "@/lib/thuChi/hopDong";
+import { dongNgayTien } from "@/lib/thuChi/ngayPhieu";
 import { nguoiNhanPhieu, nguoiTaoPhieu } from "@/lib/thuChi/tenNguoi";
 import { voucherActionAvailability } from "@/lib/voucherActionRules";
 import { VoucherMoneyButtons, VoucherMoneyNotes } from "@/components/income-expenses/VoucherMoneyButtons";
@@ -192,6 +193,7 @@ function IncomeExpenseDetailDialogContent({
 
   const isCancelled = voucher.approval_status === "CANCELLED";
   const isExpense = voucher.type === "EXPENSE";
+  const ngayTien = dongNgayTien(voucher.type, voucher);
   // Chi, Hoàn tác, Huỷ: máy chủ trả lời từng phiếu. Các nút còn lại: src/lib/voucherActionRules.ts.
   const nut = hoiNut.data?.[voucher.id] ?? actions?.nut?.[voucher.id];
   const can = voucherActionAvailability(voucher, viewer, nut);
@@ -410,6 +412,7 @@ function IncomeExpenseDetailDialogContent({
                   : "—"
               }
             />
+            {ngayTien && <Row {...ngayTien} />}
             <Row
               label="Ngày tạo"
               value={

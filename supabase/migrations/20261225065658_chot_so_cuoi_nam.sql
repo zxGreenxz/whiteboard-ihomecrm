@@ -297,7 +297,7 @@ DO $va_than_ham$
 DECLARE
   -- Thân do migration sau trong cùng đợt để lại: chạy lại tệp này thì giữ nguyên, không đè.
   c_ban_sau CONSTANT text[] := ARRAY[
-    '35f07e255e4d8ac4eca4aa3d385d2ecb', '38d7e2a8d48eea78f0c2c6cdea79a45d', '41f6e4b67967ade42015c9d98bdcfdd4',
+    'ca96c34dc300ab33517c70bce42b1c97', '9018fdc596ef658b1fc280ce123b9f12', '41f6e4b67967ade42015c9d98bdcfdd4',
     '46dfdd2052b29098846937131de263d6', '73c807831159693cc0c7aa43fc431ba9', '87885dc3f72e018d6edef404f2deeaad',
     'ac6d534baf87b4f377efcf80310b44f3', 'f32413117e10134c594d62a8cff500cb'];
   r record; v_oid oid; v_md5 text; v_def text; i int;

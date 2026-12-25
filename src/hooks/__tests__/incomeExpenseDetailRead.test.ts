@@ -116,7 +116,9 @@ function setup() {
 describe("detail query boundary", () => {
   it("takes header/items/building from RPC snapshot and drops mismatched old relation labels", async () => {
     setup();
+    Object.assign(mock.header!, { ngay_tien: "2026-12-20" });
     const v = await loadIncomeExpenseDetail(id);
+    expect(v?.ngay_tien).toBe("2026-12-20");
     expect(v?.name).toBe("Snapshot");
     expect(v?.approval_version).toBe(2);
     expect(v?.building_name).toBe("Đúng quyền phiếu");
@@ -179,6 +181,7 @@ it("hydrates only allowed relation labels for batch children and matches snapsho
     ],
     accounts: [{ id, name: "Sổ đúng", is_virtual: false }],
     tenants: [],
+    income_expenses: [{ id, ngay_tien: "2026-12-20" }],
   };
   const [v] = await hydrateIncomeExpenseDetailRelations([
     { ...base, account_id: id },
@@ -187,4 +190,5 @@ it("hydrates only allowed relation labels for batch children and matches snapsho
   expect(v.account_name).toBe("Sổ đúng");
   expect(v.account_is_virtual).toBe(false);
   expect(v.tenant_name).toBeNull();
+  expect(v.ngay_tien).toBe("2026-12-20");
 });

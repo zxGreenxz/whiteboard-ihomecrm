@@ -29,6 +29,7 @@ import type { VoucherActions } from '@/hooks/income-expenses/useVoucherActions';
 import { useThuChiNut } from '@/hooks/thu-chi/useThuChiNut';
 import { trangThaiPhieuTong } from '@/lib/thuChi/boLoc';
 import { trangThaiPhieu } from '@/lib/thuChi/hopDong';
+import { dongNgayTien } from '@/lib/thuChi/ngayPhieu';
 import { VoucherBatchPayButton } from './VoucherMoneyButtons';
 import { VoucherStatusBadge } from './VoucherStatusBadge';
 import { VoucherWarningMark } from './VoucherWarnings';
@@ -132,6 +133,7 @@ function IncomeExpenseBatchDetailContent({
   if (!batch) return null;
 
   const isExpense = batch.type === 'EXPENSE';
+  const ngayTien = dongNgayTien(batch.type, ...batch.vouchers);
 
   return (
     <>
@@ -257,6 +259,7 @@ function IncomeExpenseBatchDetailContent({
                   : '—'
               }
             />
+            {ngayTien && <Row {...ngayTien} />}
             <Row
               label="Ngày tạo"
               value={

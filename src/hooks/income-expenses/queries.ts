@@ -234,16 +234,17 @@ interface CauLoc {
 /** Áp một chuỗi phép lọc mà giữ nguyên kiểu của câu đọc. */
 const loc = <T>(query: T, ap: (q: CauLoc) => CauLoc): T => ap(query as unknown as CauLoc) as unknown as T;
 
-// Hai cột tính sẵn của bảng phiếu (hàm máy chủ, migration 20261225070946). types.ts sinh từ production nên chưa có hai tên này.
+/**
+ * Danh sách, số đếm và ô tổng cùng đọc view này (migration 20261225074512): mọi cột của income_expenses, thêm ba cột dưới đây và tên
+ * building, room, tenant, account. Chỉ có phiếu của công ty mình. types.ts sinh từ production nên chưa có, mượn kiểu của bảng gốc.
+ */
+const BANG_PHIEU = "phieu_thu_chi_v1" as unknown as "income_expenses";
 /** Phiếu gắn sổ ảo: bút toán nội bộ, không có tiền ra vào. Phiếu Chưa chi (sổ trống) KHÔNG phải nội bộ. */
 const COT_NOI_BO = "phieu_noi_bo";
 /** Ngày tiền vào sổ; phiếu chưa vào sổ thì là ngày ghi trên phiếu. */
 const COT_NGAY_TIEN = "ngay_tien";
 /** Trang Thu chi (luôn gửi `layer`) lọc và xếp theo ngày tiền; chỗ khác vẫn theo ngày ghi trên phiếu. */
 const cotNgay = (filters: IncomeExpenseFilters): string => (filters.layer ? COT_NGAY_TIEN : "voucher_date");
-
-/** Cột tính sẵn không nằm trong `*`, phải gọi tên. */
-const cotThem = (filters: IncomeExpenseFilters): string => (filters.layer ? `, ${COT_NGAY_TIEN}` : "");
 
 /** Các ô lọc theo dòng phiếu, chung cho danh sách phiếu lẻ, phiếu tổng và phần đếm phiếu chưa vào sổ. */
 const locDong = <T>(query: T, filters: IncomeExpenseFilters): T => loc(query, (q) => {
@@ -286,7 +287,7 @@ const chuaVaoSo = (q: CauLoc): CauLoc => q
   .or("posting_mode.is.null,posting_mode.eq.CASHBOOK")
   .or("posting_status.is.null,posting_status.in.(UNPOSTED,REVERSED)");
 /**
- * Cột tính của income_expenses (migration 20261225071527): lần chi đang còn trong sổ có cảnh báo. Máy chủ tự lọc và phân trang,
+ * Lần chi đang còn trong sổ có cảnh báo (migration 20261225071527). Máy chủ tự lọc và phân trang,
  * không phải gửi danh sách mã phiếu.
  */
 const COT_CANH_BAO = "thu_chi_co_canh_bao_v1";
@@ -308,7 +309,7 @@ async function docDongTien(filters: IncomeExpenseFilters, label: string, themLoc
   if (itemPlan.empty) return [];
   return fetchAllRows<{ type: string; total_amount: number | string }>((from, to) => {
     const query = supabase
-      .from("income_expenses")
+      .from(BANG_PHIEU)
       .select(`id, type, total_amount${itemFilterJoinSelect(itemPlan)}`)
       .is("deleted_at", null);
     return themLoc(locDong(locNguon(applyItemFilterToQuery(query, itemPlan), filters), filters))
@@ -384,19 +385,10 @@ export const incomeExpensesListQuery = (
         return { data: [], totalCount: 0 };
       }
 
-      // Build the main query with joins (kèm inner-join lọc hạng mục nếu có)
+      // Kèm inner-join lọc hạng mục nếu có
       let query = supabase
-        .from("income_expenses")
-        .select(
-          `
-          *,
-          building:buildings!income_expenses_building_id_fkey ( id, name ),
-          room:rooms!income_expenses_room_id_fkey ( id, name ),
-          tenant:tenants!income_expenses_tenant_id_fkey ( id, full_name ),
-          account:accounts!income_expenses_account_id_fkey ( id, name, is_virtual )${cotThem(filters)}${itemFilterJoinSelect(itemPlan)}
-        `,
-          { count: "exact" }
-        )
+        .from(BANG_PHIEU)
+        .select(`*${itemFilterJoinSelect(itemPlan)}`, { count: "exact" })
         .is("deleted_at", null);
 
       if (organizationId) query = query.eq("organization_id", organizationId);
@@ -920,16 +912,8 @@ export const useIncomeExpenseBatches = (
       //    ≤100 id (id là PK) nên không thể chạm cap 1000.
       const buildVoucherChunkQuery = (ids: string[]) => {
         let voucherQuery = supabase
-          .from("income_expenses")
-          .select(
-            `
-          *,
-          building:buildings!income_expenses_building_id_fkey ( id, name ),
-          room:rooms!income_expenses_room_id_fkey ( id, name ),
-          tenant:tenants!income_expenses_tenant_id_fkey ( id, full_name ),
-          account:accounts!income_expenses_account_id_fkey ( id, name, is_virtual )${cotThem(filters)}${trangThaiDangLoc(filters) === "CANH_BAO" ? `, ${COT_CANH_BAO}` : ""}${itemFilterJoinSelect(itemPlan)}
-        `
-          )
+          .from(BANG_PHIEU)
+          .select(`*${itemFilterJoinSelect(itemPlan)}`)
           .is("deleted_at", null)
           .in("id", ids);
 

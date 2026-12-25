@@ -55,6 +55,12 @@ const SUA_TAI_CHO = {
       ['INSERT INTO public.income_expenses (', 'INSERT INTO public.income_expenses (total_amount,'], [') VALUES (\n    v_uid,', ') VALUES (\n    p_amount,\n    v_uid,']].reduce((t, [cu, moi]) => thayMot(t, cu, moi), r.than);
     return { r, than, md5: '0177452b0824db833f18d01d370b6488' };
   },
+  // Ô tổng Thu chi: 20260724080000 thêm p_posting tại chỗ, nên lấy thân từ baseline rồi áp mẩu vá của migration dựng view phieu_thu_chi_v1.
+  'public.get_income_expense_layer_stats': () => {
+    const ten = 'public.get_income_expense_layer_stats', r = thanHamSong(ten, { truoc: '2026' });
+    const va = mauVaCua(doc(`${THU_MUC}/${readdirSync(THU_MUC).find((f) => f.endsWith('_doc_phieu_thu_chi.sql'))}`)).find((v) => v.ten === ten);
+    return { r, than: va.cap.reduce((t, [cu, moi]) => thayMot(t, cu, moi), r.than), md5: va.md5Moi };
+  },
 };
 /** Định nghĩa đã áp lần sửa tại chỗ, mang đúng tên `ten`. */
 function suaTaiCho(ten) {

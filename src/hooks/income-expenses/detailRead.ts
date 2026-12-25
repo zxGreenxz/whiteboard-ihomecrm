@@ -7,6 +7,8 @@ import type { IncomeExpenseWithRelations } from "./types";
 import { hydrateReservationCreators } from "./reservationCreators";
 import { hydratePayeeNames } from "./payeeNames";
 import { hydrateIncomeExpenseSupplements } from "./supplements";
+/** Cột tính sẵn của income_expenses (migration 20261225070946); types.ts sinh từ production nên chưa có, mượn kiểu của ngày phiếu. */
+const COT_NGAY_TIEN = "ngay_tien" as unknown as "ngay_tien:voucher_date";
 /** Keep ordinary RLS relation labels only while their FK still matches the snapshot. */
 export async function enrichIncomeExpenseDetails(
   rows: IncomeExpenseWithRelations[],
@@ -82,7 +84,7 @@ export async function loadIncomeExpenseDetail(
   const headerRead = supabase
     .from("income_expenses")
     .select(
-      "organization_id, room:rooms!income_expenses_room_id_fkey(id,name), tenant:tenants!income_expenses_tenant_id_fkey(id,full_name), account:accounts!income_expenses_account_id_fkey(id,name,is_virtual)",
+      `${COT_NGAY_TIEN}, organization_id, room:rooms!income_expenses_room_id_fkey(id,name), tenant:tenants!income_expenses_tenant_id_fkey(id,full_name), account:accounts!income_expenses_account_id_fkey(id,name,is_virtual)`,
     )
     .eq("id", id)
     .is("deleted_at", null)
@@ -117,6 +119,7 @@ export async function loadIncomeExpenseDetail(
   const [named] = await hydratePayeeNames(await hydrateReservationCreators([
     {
       ...detail,
+      ngay_tien: data.ngay_tien,
       room_name: data.room?.id === detail.room_id ? data.room.name : null,
       tenant_name:
         data.tenant?.id === detail.tenant_id ? data.tenant.full_name : null,
@@ -201,7 +204,12 @@ export async function hydrateIncomeExpenseDetailRelations(
       result.push(unique.slice(offset, offset + 100));
     return result;
   };
-  const [roomResults, tenantResults, accountResults] = await Promise.all([
+  const [ngayResults, roomResults, tenantResults, accountResults] = await Promise.all([
+    Promise.all(
+      chunks(rows.map((row) => row.id)).map((ids) =>
+        supabase.from("income_expenses").select(`id, ${COT_NGAY_TIEN}`).in("id", ids),
+      ),
+    ),
     Promise.all(
       chunks(rows.map((row) => row.room_id)).map((ids) =>
         supabase.from("rooms").select("id,name").in("id", ids),
@@ -218,8 +226,13 @@ export async function hydrateIncomeExpenseDetailRelations(
       ),
     ),
   ]);
-  for (const result of [...roomResults, ...tenantResults, ...accountResults])
+  for (const result of [...ngayResults, ...roomResults, ...tenantResults, ...accountResults])
     if (result.error) throw result.error;
+  const ngayTien = new Map(
+    ngayResults
+      .flatMap((result) => result.data ?? [])
+      .map((row) => [row.id, row.ngay_tien]),
+  );
   const rooms = new Map(
     roomResults
       .flatMap((result) => result.data ?? [])
@@ -237,6 +250,7 @@ export async function hydrateIncomeExpenseDetailRelations(
   );
   return rows.map((row) => ({
     ...row,
+    ngay_tien: ngayTien.get(row.id) ?? null,
     room_name: row.room_id ? (rooms.get(row.room_id)?.name ?? null) : null,
     tenant_name: row.tenant_id
       ? (tenants.get(row.tenant_id)?.full_name ?? null)

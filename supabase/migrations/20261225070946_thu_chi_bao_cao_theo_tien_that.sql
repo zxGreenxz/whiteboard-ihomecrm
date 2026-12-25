@@ -7,16 +7,14 @@
 --   theo nguồn phiếu nên tiền thật cũng bị giấu. «Tỷ lệ chi phí» cộng cả tiền cọc vào doanh thu, khác báo cáo Lợi nhuận.
 --
 -- LÀM GÌ
---   1. Ba câu hỏi về một phiếu, mỗi câu MỘT hàm, mọi nơi gọi chung (PostgREST đọc như cột tính sẵn của income_expenses):
---        phieu_noi_bo    phiếu gắn sổ ảo (accounts.is_virtual) → không có tiền ra vào. Phiếu Chưa chi (sổ trống) KHÔNG phải nội bộ.
---        ngay_tien       ngày tiền vào sổ nếu đã vào sổ, chưa thì ngày trên phiếu.
+--   1. Hai câu hỏi về một phiếu, mỗi câu MỘT hàm, mọi nơi gọi chung:
+--        ngay_tien       ngày tiền vào sổ nếu đã vào sổ, chưa thì ngày trên phiếu (PostgREST đọc như cột tính sẵn của income_expenses).
 --        phieu_chuyen_so_v1  danh sách phiếu tiền đi giữa hai sổ của mình (bàn giao, chuyển nội bộ), cặp phiếu đảo kiểu cũ, chênh lệch chốt sổ:
 --                        không phải thu hay chi với bên ngoài. CÙNG LUẬT với cash_flow_external_voucher_rows_v1 (Dòng tiền).
---   2. get_income_expense_layer_stats: nhánh p_posting (trang Thu chi) lọc theo ngay_tien và bỏ phieu_chuyen_so_v1, nên tổng tháng
---      bằng Dòng tiền. Đang lọc đúng một sổ, một hạng mục hay một nhóm nguồn thì cộng đủ, để khớp sổ đó. Báo cáo gọi hàm này mà
---      không gửi p_posting tính như cũ.
+--   2. Danh sách và ô tổng của trang Thu chi: ở 20261225074512, dùng lại các hàm này.
 --   3. Bàn giao tiền (web và hai bản của trợ lý AI): đã thu, đã chi là tiền đã vào sổ, theo ngay_tien. Sổ được chọn theo CÀI
---      ĐẶT sổ nhận tiền (loai_so_doi_soat_v1), không theo tên sổ.
+--      ĐẶT sổ nhận tiền (loai_so_doi_soat_v1), không theo tên sổ. Web gọi bản mới cashbook_settlement_report_v2: chỉ người có quyền
+--      xem báo cáo Bàn giao, chỉ sổ của công ty đang chọn. Bản cũ (web chưa tải lại còn gọi) dùng chung thân đó.
 --   4. create_cash_handover chỉ nhận phiếu đã vào sổ.
 --   5. Tỷ lệ chi phí (web, Hermes, trợ lý AI): doanh thu và chi phí lấy từ fa_accrual_allocations, bộ máy tính Lợi nhuận.
 --   6. cashbook_list_v1 (Hermes) bỏ sổ ảo như danh sách Sổ quỹ trên web.
@@ -32,18 +30,10 @@ BEGIN;
 SET LOCAL lock_timeout = '15s';
 
 -- ---------------------------------------------------------------------------
--- 1. BA CÂU HỎI VỀ MỘT PHIẾU
--- DEFINER vì người xem được phiếu có thể không xem được sổ ảo, bút toán hay hạng mục của nó; hàm chỉ trả đúng / sai, một ngày, hoặc
--- mã phiếu trong công ty của người hỏi.
+-- 1. HAI CÂU HỎI VỀ MỘT PHIẾU
+-- DEFINER vì người xem được phiếu có thể không xem được bút toán hay hạng mục của nó; hàm chỉ trả một ngày, hoặc mã phiếu trong công ty
+-- của người hỏi.
 -- ---------------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION public.phieu_noi_bo(p_phieu public.income_expenses)
-RETURNS boolean LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog', 'public'
-AS $function$
-BEGIN
-  RETURN EXISTS (SELECT 1 FROM public.accounts a WHERE a.id = p_phieu.account_id AND a.is_virtual);
-END
-$function$;
-
 CREATE OR REPLACE FUNCTION public.ngay_tien(p_phieu public.income_expenses)
 RETURNS date LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'pg_catalog', 'public'
 AS $function$
@@ -77,7 +67,6 @@ AS $function$
    WHERE i.income_expense_type_id IN (SELECT l.id FROM loai l) AND ie.organization_id IN (SELECT c.id FROM cong_ty c);
 $function$;
 
-COMMENT ON FUNCTION public.phieu_noi_bo(public.income_expenses) IS 'Phiếu gắn sổ ảo: bút toán nội bộ, không có tiền ra vào. Phiếu chưa có sổ thì không phải.';
 COMMENT ON FUNCTION public.ngay_tien(public.income_expenses) IS 'Ngày tiền vào sổ quỹ; phiếu chưa vào sổ thì là ngày ghi trên phiếu.';
 COMMENT ON FUNCTION public.phieu_chuyen_so_v1() IS 'Tiền đi giữa hai sổ của mình, cặp phiếu đảo kiểu cũ hoặc chênh lệch chốt sổ: không tính vào tổng thu, tổng chi. Cùng luật với app_private.cash_flow_external_voucher_rows_v1.';
 
@@ -96,10 +85,8 @@ AS $function$
   FROM public.accounts a WHERE a.id = p_account_id AND NOT a.is_virtual;
 $function$;
 
-REVOKE ALL ON FUNCTION public.phieu_noi_bo(public.income_expenses), public.ngay_tien(public.income_expenses),
-  public.phieu_chuyen_so_v1(), app_private.loai_so_doi_soat_v1(uuid) FROM PUBLIC, anon;
-GRANT EXECUTE ON FUNCTION public.phieu_noi_bo(public.income_expenses), public.ngay_tien(public.income_expenses),
-  public.phieu_chuyen_so_v1() TO authenticated, service_role;
+REVOKE ALL ON FUNCTION public.ngay_tien(public.income_expenses), public.phieu_chuyen_so_v1(), app_private.loai_so_doi_soat_v1(uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.ngay_tien(public.income_expenses), public.phieu_chuyen_so_v1() TO authenticated, service_role;
 REVOKE ALL ON FUNCTION app_private.loai_so_doi_soat_v1(uuid) FROM authenticated, service_role;
 
 -- Phiếu Chưa chi để TRỐNG sổ. Trước 25/12 người giữ sổ thấy phiếu nhờ sổ ghi sẵn trên phiếu; sổ trống thì chỉ còn đường «quyền
@@ -125,40 +112,13 @@ CREATE POLICY income_expenses_select_chua_chi ON public.income_expenses FOR SELE
          AND building_id IN (SELECT app_private.toa_thay_phieu_chua_chi_v1()));
 
 -- ---------------------------------------------------------------------------
--- 2. VÁ BA HÀM ĐANG CHẠY (ghim md5 trước và sau; mỗi đoạn neo xuất hiện đúng một lần)
+-- 2. VÁ HAI HÀM ĐANG CHẠY (ghim md5 trước và sau; mỗi đoạn neo xuất hiện đúng một lần)
 -- ---------------------------------------------------------------------------
 DO $va_than_ham$
 DECLARE
   r record; v_oid oid; v_md5 text; v_def text; i int;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    -- Ô tổng thu, tổng chi của trang Thu chi.
-    ('public.get_income_expense_layer_stats(uuid[],uuid[],uuid,text,date,date,text,uuid,numeric,numeric,text,uuid[],uuid[],text[],boolean,text[],boolean,text)', 'a025efce8f3c900c5403f2af8c7073a0', 'dad9a8bf40f53b80fd1978959cc9f22f', ARRAY[
-ARRAY[$v0a$WITH base AS (
-$v0a$,
-$v0b$WITH base AS MATERIALIZED ( -- tính một lần: mỗi ô tổng bên dưới đều hỏi lại phiếu có phải nội bộ không
-$v0b$],
-ARRAY[$v1a$         COALESCE(a.is_virtual, FALSE) AS acc_virtual
-  FROM public.income_expenses ie
-  LEFT JOIN public.accounts a ON a.id = ie.account_id
-$v1a$,
-$v1b$         public.phieu_noi_bo(ie) AS acc_virtual
-  FROM public.income_expenses ie
-$v1b$],
-ARRAY[$v2a$    AND (p_start_date IS NULL OR ie.voucher_date >= p_start_date)
-    AND (p_end_date   IS NULL OR ie.voucher_date <= p_end_date)
-$v2a$,
-$v2b$    AND (p_start_date IS NULL OR CASE WHEN p_posting IS NULL THEN ie.voucher_date ELSE public.ngay_tien(ie) END >= p_start_date)
-    AND (p_end_date   IS NULL OR CASE WHEN p_posting IS NULL THEN ie.voucher_date ELSE public.ngay_tien(ie) END <= p_end_date)
-$v2b$],
-ARRAY[$v3a$    AND (NOT p_kqkd_only OR ie.kqkd_amount > 0)
-$v3a$,
-$v3b$    AND (NOT p_kqkd_only OR ie.kqkd_amount > 0)
-    -- Tổng chung chỉ là tiền với bên ngoài; đang lọc một sổ, một hạng mục hay một nhóm nguồn thì cộng đủ phiếu của bộ lọc đó.
-    AND (p_posting IS DISTINCT FROM 'POSTED' OR p_account_id IS NOT NULL OR p_item_type_ids IS NOT NULL OR p_sources IS NOT NULL
-         OR ie.id NOT IN (SELECT public.phieu_chuyen_so_v1()))
-$v3b$]
-    ]),
     -- Lập phiên bàn giao: chỉ nhận phiếu tiền đã vào sổ.
     ('public.create_cash_handover(uuid,uuid[],text)', '3ad1120e5bb1b6ef82d8fef9888a127f', 'cc9b92d5856df867c89c57b661e5db31', ARRAY[
 ARRAY[$v0a$     AND type IN ('INCOME', 'EXPENSE') AND approval_status = 'APPROVED'
@@ -207,8 +167,8 @@ DECLARE
   r record; v_md5 text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public.cashbook_settlement_report(date,date)', ARRAY['50d5c1fe2c026ee9680f519e53f2800f', '2197c9434c11400d688abdf717f48b5c', '35f07e255e4d8ac4eca4aa3d385d2ecb']),
-    ('public.copilot_cashbook_settlement_v2(uuid,date,date)', ARRAY['bf2693ca904e8857f676e008b506411d', '96907ab61d85361169813eff6ef1efbc', '38d7e2a8d48eea78f0c2c6cdea79a45d']),
+    ('public.cashbook_settlement_report(date,date)', ARRAY['50d5c1fe2c026ee9680f519e53f2800f', '2197c9434c11400d688abdf717f48b5c', 'ca96c34dc300ab33517c70bce42b1c97']),
+    ('public.copilot_cashbook_settlement_v2(uuid,date,date)', ARRAY['bf2693ca904e8857f676e008b506411d', '96907ab61d85361169813eff6ef1efbc', '9018fdc596ef658b1fc280ce123b9f12']),
     ('public.copilot_report_handover_v1(uuid,date,date,integer)', ARRAY['ff363b6f2e2f9a65b16818815e5170d1', '2f1cedafd30f88252927a446e3294f1e', 'ac6d534baf87b4f377efcf80310b44f3']),
     ('public.real_estate_expense_ratio_v1(uuid,uuid[],date,date,text,uuid[])', ARRAY['e81232dc7f4c937f8ce35279db87d2a2', '80a29b6427291772bc6ddc8af4f41f4d', 'f32413117e10134c594d62a8cff500cb']),
     ('public.copilot_report_expense_ratio_v1(uuid,date,date,uuid,integer)', ARRAY['379dbadf262b1ca22ad2e30926d6ed12', '26eb1fbe7ebb82afde6d02e22df2ffa7', '87885dc3f72e018d6edef404f2deeaad'])
@@ -222,7 +182,8 @@ END
 $ghim_than$;
 
 -- 3a. Báo cáo Bàn giao tiền trên web: đã thu, đã chi = tiền đã vào sổ trong kỳ, không kể tiền chuyển giữa hai sổ của mình.
-CREATE OR REPLACE FUNCTION public.cashbook_settlement_report(p_from date, p_to date)
+--     p_organization_id trống = mọi công ty mà người gọi có quyền xem báo cáo này.
+CREATE OR REPLACE FUNCTION public.cashbook_settlement_report_v2(p_organization_id uuid, p_from date, p_to date)
  RETURNS jsonb
  LANGUAGE plpgsql
  SECURITY DEFINER
@@ -232,8 +193,18 @@ DECLARE
   v_accounts jsonb;
   v_sessions jsonb;
   v_recons   jsonb;
+  v_cong_ty  uuid[];
 BEGIN
   IF auth.uid() IS NULL THEN RAISE EXCEPTION 'Bạn chưa đăng nhập' USING ERRCODE='42501'; END IF;
+  -- Hàm chạy quyền cao nên tự xét: khoá web của màn (RequirePermission reports_finance action=handover_report), từng công ty một.
+  v_cong_ty := ARRAY(
+    SELECT ct.id FROM unnest(public.my_org_ids()) AS ct(id)
+     WHERE (p_organization_id IS NULL OR ct.id = p_organization_id)
+       AND (public.is_super_admin()
+            OR (SELECT s.org_wide FROM app_private.authorized_scope_v3('reports_finance.handover_report', ct.id) s)));
+  IF cardinality(v_cong_ty) = 0 THEN
+    RAISE EXCEPTION 'Bạn không có quyền xem báo cáo Bàn giao tiền' USING ERRCODE='42501';
+  END IF;
 
   WITH scope AS (
     SELECT a.id, a.name, a.user_id, a.bank_name,
@@ -243,8 +214,10 @@ BEGIN
     LEFT JOIN profiles p ON p.id = a.user_id
     LEFT JOIN accounts_with_balance awb ON awb.id = a.id
     WHERE a.deleted_at IS NULL
+      AND a.organization_id = ANY (v_cong_ty)
       AND NOT a.is_virtual          -- guard cờ ảo (M1): sổ bút toán không bao giờ vào đối soát két
-      AND (public.is_super_admin() OR a.user_id = auth.uid() OR public.same_team(a.user_id))
+      AND (public.is_super_admin() OR a.user_id = auth.uid() OR public.same_team(a.user_id)
+           OR a.organization_id IN (SELECT app_private.my_company_owner_org_ids_v1()))   -- chủ công ty, như RLS của accounts
       -- ORG_ISOLATION_ACCOUNTS: cùng hai luật RLS đang áp trên public.accounts.
       AND NOT (public.is_super_admin()
                AND a.organization_id = ANY(public.sandbox_org_ids()))
@@ -284,7 +257,7 @@ BEGIN
          ) ORDER BY (app_private.loai_so_doi_soat_v1(s.id) = 'BANK'), s.name)
     INTO v_accounts FROM scope s;
 
-  -- Phiên bàn giao trong kỳ mà tôi tham gia (RLS cash_handovers đã lọc; super admin thấy hết)
+  -- Phiên bàn giao trong kỳ mà tôi tham gia; chủ công ty và super admin thấy hết
   SELECT jsonb_agg(jsonb_build_object(
            'code', ch.code, 'giver_name', ch.giver_name, 'receiver_name', ch.receiver_name,
            'gross', ch.gross_amount, 'expense', ch.expense_amount, 'net', ch.total_amount,
@@ -297,7 +270,9 @@ BEGIN
     LEFT JOIN accounts fa ON fa.id = ch.from_account_id
    WHERE ch.status = 'CONFIRMED'
      AND ch.confirmed_at::date BETWEEN p_from AND p_to
-     AND (public.is_super_admin() OR ch.receiver_id = auth.uid() OR ch.giver_id = auth.uid());
+     AND COALESCE(ch.organization_id, fa.organization_id) = ANY (v_cong_ty)
+     AND (public.is_super_admin() OR ch.receiver_id = auth.uid() OR ch.giver_id = auth.uid()
+          OR COALESCE(ch.organization_id, fa.organization_id) IN (SELECT app_private.my_company_owner_org_ids_v1()));
 
   -- Lần chốt đối soát trong kỳ
   SELECT jsonb_agg(jsonb_build_object(
@@ -310,14 +285,29 @@ BEGIN
     JOIN accounts a ON a.id = r.account_id
    WHERE r.status = 'CONFIRMED'
      AND r.as_of_date BETWEEN p_from AND p_to
+     AND a.organization_id = ANY (v_cong_ty)
      AND (public.is_super_admin() OR a.user_id = auth.uid() OR public.same_team(a.user_id)
-          OR r.proposed_by = auth.uid() OR r.counterparty_id = auth.uid());
+          OR r.proposed_by = auth.uid() OR r.counterparty_id = auth.uid()
+          OR a.organization_id IN (SELECT app_private.my_company_owner_org_ids_v1()));
 
   RETURN jsonb_build_object(
     'from', p_from, 'to', p_to,
     'accounts', COALESCE(v_accounts, '[]'::jsonb),
     'sessions', COALESCE(v_sessions, '[]'::jsonb),
     'reconciliations', COALESCE(v_recons, '[]'::jsonb));
+END;
+$fn$;
+REVOKE ALL ON FUNCTION public.cashbook_settlement_report_v2(uuid, date, date) FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.cashbook_settlement_report_v2(uuid, date, date) TO authenticated;
+
+CREATE OR REPLACE FUNCTION public.cashbook_settlement_report(p_from date, p_to date)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $fn$
+BEGIN
+  RETURN public.cashbook_settlement_report_v2(NULL, p_from, p_to);
 END;
 $fn$;
 
@@ -335,6 +325,8 @@ DECLARE
   v_recons jsonb;
 BEGIN
   v_scope := app_private.copilot_scope_cashbooks_v1('cashbooks.view', p_organization_id);
+  -- Quyền xem Sổ quỹ cấp theo cả công ty, còn số dư chỉ của sổ người này mở được, như copilot_report_handover_v1.
+  v_scope := ARRAY(SELECT s.cashbook_id FROM app_private.ie_visible_cashbook_ids_v1() s WHERE s.cashbook_id = ANY (v_scope));
 
   SELECT jsonb_agg(
     jsonb_build_object(
@@ -704,7 +696,7 @@ DECLARE
   r record;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public.phieu_noi_bo(public.income_expenses)', true), ('public.ngay_tien(public.income_expenses)', true),
+    ('public.ngay_tien(public.income_expenses)', true), ('public.cashbook_settlement_report_v2(uuid,date,date)', true),
     ('public.phieu_chuyen_so_v1()', true), ('app_private.loai_so_doi_soat_v1(uuid)', false),
     ('app_private.toa_thay_phieu_chua_chi_v1()', true)
   ) AS t(ham, cho_goi) LOOP
@@ -712,10 +704,6 @@ BEGIN
       RAISE EXCEPTION 'Quyền gọi % không đúng', r.ham USING ERRCODE = '55000';
     END IF;
   END LOOP;
-  -- Phiếu Chưa chi (sổ trống) không bao giờ là phiếu nội bộ.
-  IF EXISTS (SELECT 1 FROM public.income_expenses ie WHERE ie.account_id IS NULL AND public.phieu_noi_bo(ie)) THEN
-    RAISE EXCEPTION 'Phiếu chưa có sổ bị coi là nội bộ' USING ERRCODE = '55000';
-  END IF;
 END
 $tu_kiem$;
 

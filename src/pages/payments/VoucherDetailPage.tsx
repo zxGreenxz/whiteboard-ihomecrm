@@ -19,6 +19,7 @@ import { kqkdStatusLabel } from '@/lib/kqkd';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { IncomeExpenseWithRelations, IncomeExpenseBatchSummary } from '@/hooks/useIncomeExpenses';
 import { suyTrangThai } from '@/lib/thuChi/hopDong';
+import { dongNgayTien } from '@/lib/thuChi/ngayPhieu';
 import { nguoiNhanPhieu, nguoiTaoPhieu } from '@/lib/thuChi/tenNguoi';
 import { VoucherStatusBadge } from '@/components/income-expenses/VoucherStatusBadge';
 import {
@@ -98,6 +99,7 @@ function VoucherCard({
   onOpenLightbox: (urls: string[], idx: number) => void;
 }) {
   const isExpense = v.type === 'EXPENSE';
+  const ngayTien = dongNgayTien(v.type, v);
   const attachments = getVoucherDisplayAttachments(v);
   const needsSettlement = !!v.system_source?.startsWith('reservation.') || (v.type === 'INCOME' && !v.contract_id && v.items.some((item) => item.is_deposit));
   const settlement = useReservationSettlementForVoucher(v.id, needsSettlement);
@@ -149,6 +151,7 @@ function VoucherCard({
           label="Thời gian"
           value={v.voucher_date ? format(new Date(v.voucher_date), 'dd-MM-yyyy') : '—'}
         />
+        {ngayTien && <Row {...ngayTien} />}
         <Row
           label="Ngày tạo"
           value={v.created_at ? format(new Date(v.created_at), 'dd-MM-yyyy HH:mm') : '—'}
@@ -216,6 +219,7 @@ function BatchCard({
   onOpenLightbox: (urls: string[], idx: number) => void;
 }) {
   const isExpense = batch.type === 'EXPENSE';
+  const ngayTien = dongNgayTien(batch.type, ...batch.vouchers);
   return (
     <div className="rounded-lg border bg-card p-4">
       <h2 className="text-primary uppercase tracking-wide font-semibold border-b pb-3 flex items-center gap-2">
@@ -239,6 +243,7 @@ function BatchCard({
           label="Ngày"
           value={batch.voucher_date ? format(new Date(batch.voucher_date), 'dd-MM-yyyy') : '—'}
         />
+        {ngayTien && <Row {...ngayTien} />}
         <Row
           label="Ngày tạo"
           value={batch.created_at ? format(new Date(batch.created_at), 'dd-MM-yyyy HH:mm') : '—'}

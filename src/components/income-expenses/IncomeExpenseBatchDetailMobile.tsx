@@ -15,6 +15,7 @@ import type { VoucherActions } from "@/hooks/income-expenses/useVoucherActions";
 import { useThuChiNut } from "@/hooks/thu-chi/useThuChiNut";
 import { trangThaiPhieuTong } from "@/lib/thuChi/boLoc";
 import { trangThaiPhieu } from "@/lib/thuChi/hopDong";
+import { dongNgayTien } from "@/lib/thuChi/ngayPhieu";
 import { VoucherBatchPayButton } from "./VoucherMoneyButtons";
 import { VoucherStatusTag } from "./VoucherStatusBadge";
 import { VoucherWarningMark } from "./VoucherWarnings";
@@ -84,6 +85,7 @@ function IncomeExpenseBatchDetailContent({
   const [pendingAccountId, setPendingAccountId] = useState<string | null>(null);
 
   const isExpense = batch.type === "EXPENSE";
+  const ngayTien = dongNgayTien(batch.type, ...batch.vouchers);
   const accent = isExpense ? "#d6453f" : "#1f9d57";
 
   const allSameAccount =
@@ -199,6 +201,7 @@ function IncomeExpenseBatchDetailContent({
             label="Ngày"
             value={batch.voucher_date ? format(new Date(batch.voucher_date), "dd-MM-yyyy") : "—"}
           />
+          {ngayTien && <Row {...ngayTien} />}
           <Row
             label="Ngày tạo"
             value={batch.created_at ? format(new Date(batch.created_at), "dd-MM-yyyy HH:mm") : "—"}
