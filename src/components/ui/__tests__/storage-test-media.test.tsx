@@ -16,12 +16,12 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.unstubAllEnvs(); });
 
-it('thử ký lại chứng từ riêng tư, không dùng URL public hỏng làm ảnh', async () => {
+it.each(['income-expense-attachments', 'payment-receipts'])('thử ký lại %s, không dùng URL public hỏng làm ảnh', async bucket => {
   vi.stubEnv('VITE_APP_ENV', 'production');
   const { StorageImage } = await import('../storage-image');
   const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
   io.sign.mockResolvedValueOnce(null).mockResolvedValueOnce('https://kho.test/signed/proof.png');
-  render(<QueryClientProvider client={client}><StorageImage value={oldImage} alt="Biên nhận" /></QueryClientProvider>);
+  render(<QueryClientProvider client={client}><StorageImage value={oldImage.replace('income-expense-attachments', bucket)} alt="Biên nhận" /></QueryClientProvider>);
   const img = await screen.findByRole('img', { name: 'Biên nhận' });
   expect(img.getAttribute('src')).toBe('https://kho.test/signed/proof.png');
   expect(io.sign).toHaveBeenCalledTimes(2);

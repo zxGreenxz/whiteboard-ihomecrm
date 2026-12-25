@@ -16,6 +16,7 @@ import { canCompressPhoto } from './imageCompress';
 import { getSessionUser } from '@/lib/authSession';
 import { withAuthBootstrapTimeout } from '@/lib/authBootstrap';
 import { uploadFile } from '@/lib/storage';
+import type { UploadProgress } from './storage/resilientUpload';
 
 /** Trả message lỗi nếu file không hợp lệ, null nếu OK. */
 export const validateReceiptFile = (file: File): string | null => {
@@ -36,7 +37,9 @@ export function restoredReceipt(url: string, item: SavedPhoto) {
 }
 
 /** Upload lên Storage, trả public URL. Throw lỗi thật của bucket nếu fail. */
-export const uploadReceiptToStorage = async (file: File, invoiceId?: string): Promise<string> => {
+export const uploadReceiptToStorage = async (
+  file: File, invoiceId?: string, onProgress?: (progress: UploadProgress) => void,
+): Promise<string> => {
   const invalid = validateReceiptFile(file);
   if (invalid) throw new Error(invalid);
   const user = await withAuthBootstrapTimeout(getSessionUser());
@@ -54,6 +57,6 @@ export const uploadReceiptToStorage = async (file: File, invoiceId?: string): Pr
   const fileName = `${user.id}/${crypto.randomUUID()}_receipt.${ext}`;
   return uploadFile('payment-receipts', fileName, file, {
     ...(field && { field }), imagePolicy: 'evidence',
-    resilient: {}, maxBytes: MAX_ATTACHMENT_BYTES,
+    resilient: { onProgress }, maxBytes: MAX_ATTACHMENT_BYTES,
   });
 };

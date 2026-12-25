@@ -31,11 +31,12 @@ import { useThuChiNut } from '@/hooks/thu-chi/useThuChiNut';
 import { nhacChuaChi } from '@/lib/periodFeeSlots';
 import { MoPhieu } from '@/components/thu-chi/MoPhieu';
 import { useHopPhieu } from '@/components/thu-chi/useHopPhieu';
-import { uploadReceiptToStorage, validateReceiptFile } from '@/lib/receiptUpload';
+import { useBatchReceipts } from '@/hooks/useBatchReceipts';
 import { FEE_CATEGORIES, FEE_GROUPS, feeCategoryOf, normalizeFeeCategoryKey, gridKeysFor, type FeeCategory, LEDGER_FAMILIES } from '@/lib/feeCategories';
 import { FeeIcon } from './feeIcons';
 import { UtilityBookMenu } from './UtilityBookMenu';
 import { NutPhieuPhi } from './NutPhieuPhi';
+import { ReceiptUploadStatus } from './ReceiptUploadStatus';
 import { UtilityReceiptThumb } from './UtilityReceiptThumb';
 import { PeriodFeeSharedModals } from './PeriodFeeSharedModals';
 import { DepositLedgerSection } from './SettlementPanels';
@@ -171,9 +172,7 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
   const [payer, setPayer] = useState('');
   const [batchBook, setBatchBook] = useState<string | null>(null);
   const [batchDate, setBatchDate] = useState(() => todayISO());
-  const [batchAtts, setBatchAtts] = useState<string[]>([]);
-  const [batchUploading, setBatchUploading] = useState(false);
-  const batchFileRef = useRef<HTMLInputElement>(null);
+  const { batchAtts, setBatchAtts, batchFileRef, batchProgress, pickBatchFile, onBatchFile } = useBatchReceipts();
   const batchRoot=useRef<HTMLDivElement>(null);
   const [batchErrors,setBatchErrors]=useState<Record<string,string>>({});
   const [batchError,setBatchError]=useState<string|null>(null);
@@ -185,19 +184,9 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
   const setLine = (i: number, patch: Partial<MaintenanceBatchLine>) => setBatchLines((l) => l.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const rmLine = (i: number) => setBatchLines((l) => l.filter((_, j) => j !== i));
   const batchTotal = batchLines.reduce((s, l) => s + (l.amount || 0), 0);
-  const onBatchFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]; e.target.value = '';
-    if (!file) return;
-    const err = validateReceiptFile(file);
-    if (err) { toast.error(err); return; }
-    setBatchUploading(true);
-    try { const url = await uploadReceiptToStorage(file); setBatchAtts((a) => [...a, url]); toast.success('Đã thêm ảnh phiếu tổng'); }
-    catch { toast.error(`Chưa tải được ảnh ${file.name}. Giữ ảnh để tải lại; chưa thêm ảnh này vào phiếu tổng.`); }
-    finally { setBatchUploading(false); }
-  };
   const saveBatch = async () => {
     const book = batchBook ?? S.defaultBookId;
-    if (batchLocked) return;
+    if (batchLocked || batchProgress) return;
     const errors:Record<string,string>={};
     if (!batchDate) errors.batchDate='Chọn ngày phiếu';
     if (!batchLines.length) errors.batchLines='Thêm ít nhất một dòng bảo trì';
@@ -226,8 +215,9 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
     const k = row.key; const paid = EN.paidThisKy(row.accountId); const amount = EN.amountOf(k); const paying = EN.payingKey === k;
     const chuaChi = EN.pendingThisKy(row.accountId);
     const pending = paid ? undefined : chuaChi;
-    const uploading = EN.uploading(k);
-    const nhac = uploading ? 'Đang tải ảnh…' : amount > 0 ? nhacChuaChi(!!EN.attach[k], !!(EN.bookSel[k] ?? EN.defaultBookId)) : null;
+    const progress = EN.progressOf(k);
+    const uploading = !!progress;
+    const nhac = amount > 0 ? nhacChuaChi(!!EN.attach[k], !!(EN.bookSel[k] ?? EN.defaultBookId)) : null;
     const justPaid = paid || pending ? undefined : EN.justPaidThisKy(row.accountId);
     const locked = !!paid || !!pending || justPaid != null;
     const Icon = row.type === 'electric' ? Zap : Droplet;
@@ -275,7 +265,7 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
             <UtilityBookMenu accounts={EN.myBooks} valueId={EN.bookSel[k] ?? null} defaultId={EN.defaultBookId} onPick={(id) => EN.setBook(k, id)} compact disabled={!canRecordPayment} />
             <button type="button" className={'ub-attach' + (EN.attach[k] ? ' has' : '')} disabled={!canRecordPayment || uploading || paying} onClick={() => EN.onAttachClick(k)}>{uploading ? <span className="ub-spin dark" /> : <Camera />}</button>
             <button type="button" className="ub-paybtn" disabled={!canRecordPayment || paying || uploading} onClick={(e) => EN.submitPay(row, row.buildingName,e.currentTarget.closest('tr')??e.currentTarget.parentElement)}>{paying ? <span className="ub-spin" /> : <Check />}</button>
-            {nhac && <span className="ptt-nhac">{nhac}</span>}
+            {progress ? <ReceiptUploadStatus progress={progress} /> : nhac && <span className="ptt-nhac">{nhac}</span>}
           </div>
         )}
       </div>
@@ -305,7 +295,8 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
     // Ô có đúng một phiếu thì bấm ngay trên thẻ; nhiều phiếu thì mở danh sách phiếu.
     const duyNhat = vouchers.length === 1 ? vouchers[0] : null;
     const paidVoucher = vouchers.find((v) => v.trangThai !== 'CHUA_CHI');
-    const n = S.nOf(b.id); const amount = S.amountOf(b.id); const paying = S.payingKey === b.id; const def = S.defaultAmountOf(b.id);
+    const n = S.nOf(b.id); const amount = S.amountOf(b.id); const progress = S.progressOf(b.id);
+    const paying = S.payingKey === b.id; const def = S.defaultAmountOf(b.id);
     const isEditingExp = expectedEdit?.bId === b.id;
     const nhac = amount > 0 ? nhacChuaChi(!!S.attach[b.id], !!(S.bookSel[b.id] ?? S.defaultBookFor(b.id))) : null;
     // Rê chuột vào thẻ + Ctrl+V = đính ảnh (đã chi thì thêm thẳng vào phiếu).
@@ -341,9 +332,10 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
             </span>
             {paidVoucher?.isAuto && <span className="ptt-auto">TỰ ĐỘNG</span>}
             <span className="ptt-m-cardacts">
-              <button type="button" className="ptt-quickcam" title="Đính nhanh ảnh" disabled={!canRecordPayment || !paidVoucher || S.uploadingKey === `__quick__${b.id}`} onClick={() => paidVoucher && S.onQuickAttachClick(b.id, paidVoucher.id)}>{S.uploadingKey === `__quick__${b.id}` ? <span className="ub-spin dark" /> : <Camera />}</button>
+              <button type="button" className="ptt-quickcam" title="Đính nhanh ảnh" disabled={!canRecordPayment || !paidVoucher || !!progress} onClick={() => paidVoucher && S.onQuickAttachClick(b.id, paidVoucher.id)}>{progress ? <span className="ub-spin dark" /> : <Camera />}</button>
               {renderVoucherActs(b.id, duyNhat)}
             </span>
+            {progress && <ReceiptUploadStatus progress={progress} />}
           </div>
         ) : hasDraft ? (
           <div className="ubc-paid">
@@ -371,11 +363,11 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
               <><input name={`fee_amount_${b.id}`} aria-invalid={!!S.amountErrors?.[b.id]} aria-describedby={S.amountErrors?.[b.id]?`${`fee_amount_${b.id}`}-error`:undefined} style={{borderColor:S.amountErrors?.[b.id]?"hsl(var(--destructive))":undefined}} className="ub-amt" type="text" inputMode="numeric" placeholder={def ? formatVN(def * (cat!.multiPeriod ? n : 1)) : 'Số tiền'} value={formatVN(amount)} onChange={(e) => S.setAmount(b.id, parseVN(e.target.value))} /><span id={`${`fee_amount_${b.id}`}-error`} role={S.amountErrors?.[b.id]?"alert":undefined} className="text-xs text-destructive">{S.amountErrors?.[b.id]}</span></>
               <button type="button" className="ptt-exppencil" title="Số tiền dự kiến" onClick={() => setExpectedEdit({ bId: b.id, value: def ?? 0 })}><Pencil /></button>
               <UtilityBookMenu accounts={S.myBooks} valueId={S.bookSel[b.id] ?? null} defaultId={S.defaultBookFor(b.id)} onPick={(id) => S.setBook(b.id, id)} compact disabled={!canRecordPayment} />
-              <button type="button" className={'ub-attach' + (S.attach[b.id] ? ' has' : '')} disabled={!canRecordPayment || S.uploadingKey === b.id} onClick={() => S.onAttachClick(b.id)}>{S.uploadingKey === b.id ? <span className="ub-spin dark" /> : <Camera />}</button>
-              <button type="button" className="ub-paybtn" disabled={!canRecordPayment || paying} onClick={(e) => S.submitPay(b.id,e.currentTarget.closest('tr')??e.currentTarget.parentElement)}>{paying ? <span className="ub-spin" /> : <Check />}</button>
+              <button type="button" className={'ub-attach' + (S.attach[b.id] ? ' has' : '')} disabled={!canRecordPayment || !!progress || paying} onClick={() => S.onAttachClick(b.id)}>{progress ? <span className="ub-spin dark" /> : <Camera />}</button>
+              <button type="button" className="ub-paybtn" disabled={!canRecordPayment || paying || !!progress} onClick={(e) => S.submitPay(b.id,e.currentTarget.closest('tr')??e.currentTarget.parentElement)}>{paying ? <span className="ub-spin" /> : <Check />}</button>
             </div>
             {cat!.multiPeriod && n > 1 && amount > 0 && <div className="ptt-total">≈ <b>{fmtFull(Math.round(amount / n))}</b>/kỳ × {n} kỳ</div>}
-            {nhac && <span className="ptt-nhac">{nhac}</span>}
+            {progress ? <ReceiptUploadStatus progress={progress} /> : nhac && <span className="ptt-nhac">{nhac}</span>}
           </>
         )}
       </div>
@@ -582,17 +574,17 @@ export function PeriodFeeSheet({ show, onClose, billingMonth, onBillingMonthChan
                   </div>
                   <div className="ptt-batch-attrow">
                     <UtilityReceiptThumb attachments={batchAtts} onView={onView} size="md" />
-                    <button type="button" className="ptt-edit-addimg" disabled={batchUploading} onClick={() => batchFileRef.current?.click()}>
-                      {batchUploading ? <span className="ub-spin dark" /> : <Camera />}
-                      {batchAtts.length > 0 ? `${batchAtts.length} ảnh` : 'Ảnh phiếu tổng'}
+                    <button type="button" className="ptt-edit-addimg" disabled={!!batchProgress || createBatch.isPending} onClick={pickBatchFile}>
+                      {batchProgress ? <span className="ub-spin dark" /> : <Camera />}
+                      {batchProgress ? <ReceiptUploadStatus progress={batchProgress} /> : batchAtts.length > 0 ? `${batchAtts.length} ảnh` : 'Ảnh phiếu tổng'}
                     </button>
-                    {nhacChuaChi(batchAtts.length > 0, !!(batchBook ?? S.defaultBookId)) && <span className="ptt-nhac">{nhacChuaChi(batchAtts.length > 0, !!(batchBook ?? S.defaultBookId))}</span>}
+                    {!batchProgress && nhacChuaChi(batchAtts.length > 0, !!(batchBook ?? S.defaultBookId)) && <span className="ptt-nhac">{nhacChuaChi(batchAtts.length > 0, !!(batchBook ?? S.defaultBookId))}</span>}
                   </div>
                   <div className="ptt-batch-foot">
                     <span className="ptt-batch-totallbl">Tổng</span>
                     <span className="ptt-batch-total">{fmtFull(batchTotal)}</span>
                     <button type="button" className="ptt-btn ghost sm" onClick={() => setCreateOpen(false)}>Hủy</button>
-                    <button type="button" className="ptt-btn go sm" disabled={createBatch.isPending || batchLocked} onClick={saveBatch}>{createBatch.isPending ? <span className="ub-spin" /> : <Check />}Lưu</button>
+                    <button type="button" className="ptt-btn go sm" disabled={createBatch.isPending || batchLocked || !!batchProgress} onClick={saveBatch}>{createBatch.isPending ? <span className="ub-spin" /> : <Check />}Lưu</button>
                   </div>
                 </div>
               )}

@@ -43,7 +43,8 @@ export function PeriodFeeSharedModals({
         saving={S.saving}
         error={S.editError}
         blocked={S.editBlocked}
-        uploading={S.uploadingKey === '__edit__'}
+        uploading={!!S.editUpload}
+        progress={S.editUpload}
         onAttach={S.onEditAttachClick}
         onView={onView}
         onClose={S.closeEdit}

@@ -5,6 +5,7 @@ import { toast } from 'sonner';
 import { useUtilityPayState, type MeterRow } from '../useUtilityPayState';
 
 const io = vi.hoisted(() => ({ upload: vi.fn(), pay: vi.fn() }));
+vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
 vi.mock('sonner', () => ({ toast: { info: vi.fn(), error: vi.fn(), success: vi.fn() } }));
 vi.mock('@/lib/receiptUpload', () => ({ uploadReceiptToStorage: io.upload, validateReceiptFile: () => null }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'org' }) }));
@@ -52,7 +53,16 @@ it('chặn bấm đóng tiền khi ảnh đang tải ở cả hai bề mặt, g�
   expect(result.current.mobile.uploading(row.key)).toBe(true);
   expect(result.current.desktop.uploading(row.key)).toBe(true);
   expect(result.current.desktop.uploading('another')).toBe(false);
+  const progress = result.current.mobile.progressOf(row.key);
+  expect(progress).toBe(result.current.desktop.progressOf(row.key));
+  expect(progress?.read()).toContain('0%');
+  io.upload.mock.calls[0][2]({ phase: 'sending', loaded: 123, total: 300, attempt: 1 });
+  expect(progress?.read()).toContain('41%');
+  io.upload.mock.calls[0][2]({ phase: 'waiting', loaded: 300, total: 300, attempt: 1 });
+  expect(progress?.read()).toContain('99%');
   await act(async () => { finish(url); await pending; });
+  expect(progress?.read()).toContain('100%');
+  expect(result.current.mobile.progressOf(row.key)).toBeUndefined();
   expect(result.current.mobile.attach[row.key]).toBe(url);
   expect(result.current.desktop.attach[row.key]).toBeUndefined();
   await act(async () => { await result.current.mobile.submitPay(row, 'Toà thử'); });

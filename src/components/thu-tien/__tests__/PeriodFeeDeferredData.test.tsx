@@ -18,10 +18,12 @@ import { toast } from 'sonner';
 const H = vi.hoisted(() => ({
   reads: [] as string[],
   readRpc: vi.fn(),
+  upload: vi.fn(),
   chi: vi.fn(), hoanTac: vi.fn(), huy: vi.fn(), lapBaoTri: vi.fn(),
   pending: new Map<string, Promise<{ data: unknown; error: { message: string } | null }>>(),
   buildings: [{ id: 'building', name: 'A', is_virtual: false, has_elevator: true }],
 }));
+vi.mock('@/lib/receiptUpload', () => ({ uploadReceiptToStorage: H.upload, validateReceiptFile: () => null }));
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: {
     from: (table: string) => {
@@ -73,6 +75,34 @@ beforeEach(() => {
   sessionStorage.setItem('flt:thu-tien:fee-cat', JSON.stringify('hop_dong'));
 });
 afterEach(() => { cleanup(); sessionStorage.clear(); });
+
+it.each(['panel', 'sheet'] as const)('%s hiện tiến độ đúng dòng và khoá đóng phí tới khi kho xác nhận', async (surface) => {
+  let finish!: (url: string) => void;
+  const pending = new Promise<string>(resolve => { finish = resolve; });
+  H.upload.mockReturnValueOnce(pending);
+  const view = render(surface === 'panel' ? <PeriodFeePanel {...props} /> : <PeriodFeeSheet {...props} show />, { wrapper: wrapper() });
+  fireEvent.click(view.container.querySelector(surface === 'panel' ? '.ptt-trigger' : '.ptt-m-trigger')!);
+  fireEvent.click(screen.getByRole('button', { name: /^Internet/ }));
+  await waitFor(() => expect(view.container.querySelector('input[name="fee_amount_building"]')).toBeTruthy());
+  const attach = view.container.querySelector(surface === 'panel' ? '.ud-attach' : '.ub-attach')!;
+  const pay = view.container.querySelector<HTMLButtonElement>(surface === 'panel' ? '.ud-pay' : '.ub-paybtn')!;
+  fireEvent.click(attach);
+  fireEvent.change(view.container.querySelector('input[type=file]')!, { target: { files: [new File(['test'], 'bill.jpg', { type: 'image/jpeg' })] } });
+  expect(pay.disabled).toBe(true);
+  const progress = H.upload.mock.calls.at(-1)![2];
+  act(() => progress({ phase: 'sending', loaded: 2, total: 5, attempt: 1 }));
+  expect(screen.getByText(/40%/)).toBeTruthy();
+  act(() => progress({ phase: 'offline', loaded: 0, total: 5, attempt: 1 }));
+  expect(screen.getByText(/chờ kết nối mạng/)).toBeTruthy();
+  act(() => progress({ phase: 'retrying', loaded: 0, total: 5, attempt: 2 }));
+  expect(screen.getByText(/tải lại lần 2/)).toBeTruthy();
+  act(() => progress({ phase: 'waiting', loaded: 5, total: 5, attempt: 2 }));
+  expect(screen.getByText(/99%.*chờ xác nhận/i)).toBeTruthy();
+  expect(pay.disabled).toBe(true);
+  await act(async () => { finish('https://proof.test/bill.jpg'); await pending; });
+  expect(pay.disabled).toBe(false);
+  expect(attach.classList.contains('has')).toBe(true);
+});
 
 describe('Phí kỳ — hoãn dữ liệu ngoài Hợp đồng & quyết toán', () => {
   it.each([
@@ -200,6 +230,25 @@ describe('Phí kỳ: phiếu trong ô mở đúng hộp chung và mở được 
 // Lưu phiếu tổng bảo trì: một câu theo kết quả thật (mấy phiếu đã chi, thiếu gì), không phải câu chung chung.
 describe('Phí kỳ — lập phiếu tổng bảo trì', () => {
   afterEach(() => { vi.restoreAllMocks(); });
+  it.each(['panel', 'sheet'] as const)('%s khoá lưu phiếu tổng khi tải, mở lại nếu ảnh lỗi', async surface => {
+    let fail!: (error: Error) => void;
+    const pending = new Promise<string>((_, reject) => { fail = reject; });
+    H.upload.mockReturnValueOnce(pending);
+    const view = render(surface === 'panel' ? <PeriodFeePanel {...props} /> : <PeriodFeeSheet {...props} show />, { wrapper: wrapper() });
+    fireEvent.click(view.container.querySelector(surface === 'panel' ? '.ptt-trigger' : '.ptt-m-trigger')!);
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${FEE_CATEGORIES.find(c => c.family === 'MAINTENANCE_BATCH')!.label}`) }));
+    fireEvent.click(await screen.findByRole('button', { name: /Tạo phiếu tổng/ }));
+    const save = screen.getByRole('button', { name: /^Lưu/ }) as HTMLButtonElement;
+    fireEvent.change(Array.from(view.container.querySelectorAll('input[type=file]')).at(-1)!, {
+      target: { files: [new File(['test'], 'bill.jpg', { type: 'image/jpeg' })] },
+    });
+    act(() => H.upload.mock.calls.at(-1)![2]({ phase: 'sending', loaded: 3, total: 5, attempt: 1 }));
+    expect(screen.getByText(/60%/)).toBeTruthy();
+    expect(save.disabled).toBe(true);
+    await act(async () => { fail(new Error('offline')); await pending.catch(() => {}); });
+    expect(save.disabled).toBe(false);
+    expect(screen.queryByText(/60%/)).toBeNull();
+  });
   it.each(['panel', 'sheet'] as const)('%s: báo đúng câu máy chủ trả sau khi lưu', async (surface) => {
     const cau = 'Đã lưu phiếu tổng: 1 phiếu chưa chi (thiếu ảnh chứng từ).';
     H.lapBaoTri.mockReset().mockResolvedValue({ voucherCount: 1, ketQuaChi: { kind: 'warning', cau, canhBao: [], daChi: 0, chuaChi: 1 } });
