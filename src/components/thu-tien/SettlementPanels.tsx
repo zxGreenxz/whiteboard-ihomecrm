@@ -1,5 +1,6 @@
 import {QueryRegion} from '@/components/errors/QueryRegion';
 import { LoadingState } from '@/components/loading/LoadingState';
+import { MoPhieu } from '@/components/thu-chi/MoPhieu';
 import { PiggyBank } from 'lucide-react';
 import { useDepositLedger, useDepositLedgerSummary } from '@/hooks/useThanhToanLedgers';
 
@@ -8,7 +9,7 @@ import { useDepositLedger, useDepositLedgerSummary } from '@/hooks/useThanhToanL
  *
  * 21/09/2026: hai sổ "chi thanh lý" và "thưởng Sale" đã chuyển sang khu
  * "Hợp đồng & quyết toán" (contract-settlement/), nơi chúng nằm chung với hoa
- * hồng trong một luồng rà soát → duyệt → chi. Chỉ còn cọc đã thu ở đây.
+ * hồng trong một luồng rà soát → chi. Chỉ còn cọc đã thu ở đây.
  */
 
 const fmt = (n: number) => Math.round(n).toLocaleString('vi-VN') + 'đ';
@@ -41,7 +42,7 @@ export function DepositLedgerSection({ period }: { period: string }) {
         <div className="ptt-comm-card"><div className="ptt-ov-lbl">Phiếu cọc kỳ này</div><div className="ptt-comm-num">{sum.total}</div><div className="ptt-ov-sub">theo ngày phiếu</div></div>
         <div className="ptt-comm-card green"><div className="ptt-ov-lbl">Tiền THẬT vào két</div><div className="ptt-comm-num green">{fmt(sum.posted)}</div><div className="ptt-ov-sub">{sum.postedN} phiếu đã vào sổ quỹ</div></div>
         <div className="ptt-comm-card"><div className="ptt-ov-lbl">Ghi nhận sổ ảo</div><div className="ptt-comm-num">{fmt(sum.virtual)}</div><div className="ptt-ov-sub">{sum.virtualN} phiếu — chưa từng vào két</div></div>
-        <div className="ptt-comm-card amber"><div className="ptt-ov-lbl">Chờ duyệt</div><div className="ptt-comm-num amber">{fmt(sum.pending)}</div><div className="ptt-ov-sub">{sum.pendingN} phiếu</div></div>
+        <div className="ptt-comm-card amber"><div className="ptt-ov-lbl">Chờ thu</div><div className="ptt-comm-num amber">{fmt(sum.pending)}</div><div className="ptt-ov-sub">{sum.pendingN} phiếu</div></div>
       </div>
 
       <div className="ud-body">
@@ -56,7 +57,7 @@ export function DepositLedgerSection({ period }: { period: string }) {
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.id}>
-                    <td className="ud-mono2">{r.code ?? '—'}</td>
+                    <td className="ud-mono2"><MoPhieu voucherId={r.id} className="hover:underline">{r.code ?? '—'}</MoPhieu></td>
                     <td>{r.buildingName}{r.roomName ? ` · ${r.roomName}` : ''}</td>
                     <td className="ud-mono2">{r.contractNumber ?? 'cọc giữ chỗ'}</td>
                     <td className="ud-mono2">{fmtDate(r.voucherDate)}</td>
@@ -65,7 +66,7 @@ export function DepositLedgerSection({ period }: { period: string }) {
                     <td className="ctr">
                       {r.postingStatus === 'POSTED' ? <span className="ptt-comm-paid">Đã vào két</span>
                         : r.postingStatus === 'NOT_APPLICABLE' ? <span className="ptt-tier" title="Chỉ ghi nhận trên sổ ảo — tiền chưa từng vào két">sổ ảo</span>
-                        : <span className="ptt-badge-draft">CHỜ DUYỆT</span>}
+                        : <span className="ptt-badge-draft">CHỜ THU</span>}
                     </td>
                   </tr>
                 ))}
