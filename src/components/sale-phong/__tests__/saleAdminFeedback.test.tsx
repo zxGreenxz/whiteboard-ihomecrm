@@ -38,6 +38,16 @@ const settings=(mobile:boolean)=><MemoryRouter>{mobile?<MobileDisplaySettings on
 const openGear=(mobile:boolean)=>{if(mobile)act(()=>gear?.onClick());};
 const saveButton=(mobile:boolean)=>mobile?within(screen.getByRole('dialog')).getByRole('button',{name:'Lưu cài đặt'}):screen.getByRole('button',{name:'Lưu cài đặt'});
 function links(mobile:boolean){let header:{onClick:()=>void}|null=null;const node=mobile?<MobileShareTokens onHeaderAction={value=>{header=value;}}/>:<ShareTokensTab/>;return {node,create:()=>{if(mobile)header?.onClick();else fireEvent.click(screen.getByRole('button',{name:'Tạo link mới'}));}};}
+
+it.each(['Tạo link mới', 'Đổi nhãn'])('hộp thoại %s có mô tả đọc được', async action => {
+  const view = links(false);
+  render(view.node);
+  if (action === 'Tạo link mới') view.create();
+  else fireEvent.click(screen.getByTitle(action));
+  const dialog = await screen.findByRole('dialog');
+  const description = document.getElementById(dialog.getAttribute('aria-describedby') || '');
+  expect(description?.textContent?.trim()).toBeTruthy();
+});
 it.each([false,true])('token read failure is retryable and not empty mobile=%s',async mobile=>{m.tokens=failure(undefined);render(links(mobile).node);expect(screen.getByText('Chưa tải được link chia sẻ.')).toBeTruthy();expect(screen.queryByText(/Chưa có link chia sẻ nào/)).toBeNull();fireEvent.click(screen.getByRole('button',{name:'Tải lại'}));await waitFor(()=>expect(m.retry).toHaveBeenCalledOnce());expect(document.body.textContent).not.toContain('SQL_PRIVATE');});
 // Đợt 8: kết quả chưa rõ không còn khoá màn link — giữ nhãn, giữ hộp, câu báo tại chỗ, bấm lại được (hook tự tìm link vừa tạo).
 it.each([false,true])('unknown create keeps label/dialog and lets the user create again mobile=%s',async mobile=>{const view=links(mobile);render(view.node);act(()=>view.create());const dialog=await screen.findByRole('dialog');const input=within(dialog).getByRole('textbox');fireEvent.change(input,{target:{value:'Draft Sale'}});fireEvent.click(within(dialog).getByRole('button',{name:'Tạo link'}));await waitFor(()=>expect(m.create).toHaveBeenCalledWith('Draft Sale'));expect(input).toHaveProperty('value','Draft Sale');await waitFor(()=>expect(within(dialog).getByRole('alert').textContent).toContain('room-a'));expect(within(dialog).getByRole('button',{name:'Tạo link'})).toHaveProperty('disabled',false);expect(screen.getByRole('dialog')).toBe(dialog);fireEvent.click(within(dialog).getByRole('button',{name:'Tạo link'}));await waitFor(()=>expect(m.create).toHaveBeenCalledTimes(2));});
