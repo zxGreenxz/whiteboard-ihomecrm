@@ -1,10 +1,12 @@
 import type { ContractWithRelations } from '@/types/contract';
 import type { InvoiceWithRelations } from '@/types/invoice';
-import type { ContractTerminationInfo } from '@/hooks/contracts/useContractDetailData';
+import type { ContractTerminationInfo, PhieuHoanChuaChi } from '@/hooks/contracts/useContractDetailData';
 import type { ContractDepositVoucher } from './types';
 import { formatCurrency } from './formatCurrency';
 import { dungBangTaiChinh } from './desktop/contractFinanceRows';
 import { LoadingState } from '@/components/loading/LoadingState';
+import { buttonVariants } from '@/components/ui/button';
+import { MoPhieu } from '@/components/thu-chi/MoPhieu';
 
 export interface ContractMobileSettlementStatusProps {
   contract: ContractWithRelations;
@@ -13,6 +15,7 @@ export interface ContractMobileSettlementStatusProps {
   terminationInfo: ContractTerminationInfo | null | undefined;
   pendingForfeitCount: number;
   pendingRefundCount: number;
+  pendingRefundVouchers: PhieuHoanChuaChi[];
   statusLoading: boolean;
   sideLoadErrors: string[];
 }
@@ -46,7 +49,11 @@ export function ContractMobileSettlementStatus(props: ContractMobileSettlementSt
       {tong.chuaHoanKhach > 0 && <p className="font-medium text-rose-800">Chưa hoàn khách {formatCurrency(tong.chuaHoanKhach)}</p>}
       {settled && <p className="font-medium text-green-700">Không còn khoản nào treo</p>}
     </div>}
-    {props.pendingRefundCount > 0 && <p className="mt-2 text-amber-800">Phiếu hoàn chờ xử lý ({props.pendingRefundCount})</p>}
+    {props.pendingRefundCount > 0 && <div className="mt-2 space-y-2">
+      <p className="text-amber-800">Phiếu trả khách chưa chi ({props.pendingRefundCount})</p>
+      {props.pendingRefundVouchers.map(v => <MoPhieu key={v.id} voucherId={v.id} className={buttonVariants({ variant: 'outline', className: 'min-h-11 w-full' })}>
+        Mở phiếu {v.code ?? 'trả khách'}</MoPhieu>)}
+    </div>}
     {props.pendingForfeitCount > 0 && <p className="mt-2 text-amber-800">Phiếu bỏ cọc chờ xử lý ({props.pendingForfeitCount})</p>}
   </section>;
 }

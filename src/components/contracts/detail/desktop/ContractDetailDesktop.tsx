@@ -22,7 +22,7 @@ import { ContractDetailRegion, type ContractDetailQueries } from '../ContractDet
 import type { ContractWithRelations } from '@/hooks/useContracts';
 import type { ReactNode } from 'react';
 import type { InvoiceWithRelations } from '@/hooks/useInvoices';
-import type { ContractTerminationInfo } from '@/hooks/contracts/useContractDetailData';
+import type { ContractTerminationInfo, PhieuHoanChuaChi } from '@/hooks/contracts/useContractDetailData';
 import type {
   ContractServiceItem,
   ContractHistoryItem,
@@ -69,6 +69,7 @@ export interface ContractDetailDesktopProps {
   terminationInfo: ContractTerminationInfo | null | undefined;
   pendingForfeitCount: number;
   pendingRefundCount: number;
+  pendingRefundVouchers: PhieuHoanChuaChi[];
   onBack: () => void;
   onEdit: () => void;
   onPrint: () => void;
@@ -153,6 +154,7 @@ export function ContractDetailDesktop(props: ContractDetailDesktopProps) {
           sideLoadErrors={sideLoadErrors}
           pendingForfeitCount={pendingForfeitCount}
           pendingRefundCount={pendingRefundCount}
+          pendingRefundVouchers={props.pendingRefundVouchers}
           today={noticeSnapshot.data?.today}
           onManageNotice={canUse(perms, 'contracts', 'terminate') ? props.onMoveOut : undefined}
         />

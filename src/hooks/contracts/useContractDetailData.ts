@@ -84,6 +84,19 @@ export interface PendingTerminationVoucher {
   active_posting_id_v2?: string | null;
 }
 
+const laPhieuHoanThanhLy = (v: PendingTerminationVoucher) =>
+  v.system_source === TERMINATION_REFUND_SOURCE || (v.notes ?? "").startsWith("[HOÀN KHÁCH THANH LÝ]");
+
+/** Hoàn là TIỀN THẬT: chưa duyệt, hoặc đã duyệt mà chưa có bút toán sống ⇒ đều còn dang dở. */
+const chuaRaTien = (v: PendingTerminationVoucher) =>
+  !(v.approval_status === "APPROVED" && v.posting_status === "POSTED" && v.active_posting_id_v2 != null);
+
+/** Phiếu trả khách thanh lý chưa chi, đủ để mở thẳng đúng phiếu. */
+export interface PhieuHoanChuaChi {
+  id: string;
+  code: string | null;
+}
+
 /**
  * Phân loại phiếu thanh lý CHỜ XỬ LÝ theo `system_source` (marker do writer đặt),
  * và VẪN nhận tiền tố `notes` cũ để không mất phiếu legacy.
@@ -110,14 +123,8 @@ export function classifyPendingTerminationVouchers(
     const src = v.system_source ?? "";
     const notes = v.notes ?? "";
     const approval = v.approval_status ?? "UNAPPROVED";
-    const moneyOut =
-      approval === "APPROVED" &&
-      v.posting_status === "POSTED" &&
-      v.active_posting_id_v2 != null;
-    if (src === TERMINATION_REFUND_SOURCE || notes.startsWith("[HOÀN KHÁCH THANH LÝ]")) {
-      // Hoàn là TIỀN THẬT: chưa duyệt, hoặc đã duyệt mà chưa có bút toán sống
-      // ⇒ đều còn dang dở.
-      if (!moneyOut) refund += 1;
+    if (laPhieuHoanThanhLy(v)) {
+      if (chuaRaTien(v)) refund += 1;
     } else if (src === TERMINATION_OFFSET_SOURCE || notes.startsWith("[CẤN CỌC BỎ CỌC")) {
       if (approval === "UNAPPROVED") forfeit += 1;
     }
@@ -126,14 +133,14 @@ export function classifyPendingTerminationVouchers(
 }
 
 // B1 (audit 03/07): phiếu thanh lý đang CHỜ XỬ LÝ của HĐ này:
-//  - forfeit: cặp "cấn cọc bỏ cọc" chờ Duyệt (quên → cọc không vào doanh thu)
-//  - refund: phiếu chi "Trả khách thanh lý" nháp, CHƯA CÓ SỔ QUỸ — phải chọn
-//    sổ (Sửa phiếu) rồi duyệt thì tiền hoàn mới được ghi nhận chi.
+//  - forfeit: cặp "cấn cọc bỏ cọc" chưa ghi nhận (quên → cọc không vào doanh thu)
+//  - refund: phiếu chi "Trả khách thanh lý" Chưa chi — người giữ sổ mở phiếu,
+//    bấm Chi, chọn sổ và thêm ảnh thì tiền hoàn mới được ghi nhận.
 export function useContractPendingTermination(contractId: string) {
   return useQuery({
     queryKey: ["contract-pending-forfeit", contractId],
     enabled: !!contractId,
-    queryFn: async (): Promise<{ forfeit: number; refund: number }> => {
+    queryFn: async (): Promise<{ forfeit: number; refund: number; refundVouchers: PhieuHoanChuaChi[] }> => {
       // Một query lấy tập phiếu CHƯA XONG của HĐ rồi phân loại phía client
       // (một HĐ chỉ có vài phiếu — không cần phân trang). Trước đây là 2 query
       // `head:true count` với 2 pattern LIKE trên `notes`.
@@ -143,12 +150,16 @@ export function useContractPendingTermination(contractId: string) {
       // classifyPendingTerminationVouchers lo phần phân loại theo trạng thái.
       const { data, error } = await supabase
         .from("income_expenses")
-        .select("id, system_source, notes, approval_status, posting_status, active_posting_id_v2")
+        .select("id, code, system_source, notes, approval_status, posting_status, active_posting_id_v2")
         .eq("contract_id", contractId)
         .in("approval_status", ["UNAPPROVED", "APPROVED"])
         .is("deleted_at", null);
       if (error) throw error;
-      return classifyPendingTerminationVouchers(financialReadRows(data) as PendingTerminationVoucher[]);
+      const rows = financialReadRows(data);
+      return {
+        ...classifyPendingTerminationVouchers(rows),
+        refundVouchers: rows.filter((v) => laPhieuHoanThanhLy(v) && chuaRaTien(v)).map(({ id, code }) => ({ id, code })),
+      };
     },
   });
 }

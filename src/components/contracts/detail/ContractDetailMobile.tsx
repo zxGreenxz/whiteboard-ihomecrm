@@ -15,7 +15,7 @@ import { ContractHistoryTab } from './ContractHistoryTab';
 import { ContractMobileSettlementStatus, type ContractMobileSettlementStatusProps } from './ContractMobileSettlementStatus';
 
 interface Props extends Pick<ContractMobileSettlementStatusProps,
-  'terminationInfo' | 'pendingForfeitCount' | 'pendingRefundCount' | 'statusLoading' | 'sideLoadErrors'> {
+  'terminationInfo' | 'pendingForfeitCount' | 'pendingRefundCount' | 'pendingRefundVouchers' | 'statusLoading' | 'sideLoadErrors'> {
   contract: ContractWithRelations;
   /** false khi trang vừa thay khung chờ (ContractDetailLoadingFrame) — khỏi chạy lại hiệu ứng vào trang. */
   animateEntry?: boolean;
@@ -77,7 +77,7 @@ export function ContractDetailMobile(props: Props) {
             {props.exitCasePanel}
             <ContractMobileSettlementStatus contract={contract} invoices={invoices} depositVouchers={depositVouchers}
               terminationInfo={props.terminationInfo} pendingForfeitCount={props.pendingForfeitCount}
-              pendingRefundCount={props.pendingRefundCount} statusLoading={props.statusLoading} sideLoadErrors={props.sideLoadErrors} />
+              pendingRefundCount={props.pendingRefundCount} pendingRefundVouchers={props.pendingRefundVouchers} statusLoading={props.statusLoading} sideLoadErrors={props.sideLoadErrors} />
             <ContractMobileActions
               contract={contract}
               perms={perms}
