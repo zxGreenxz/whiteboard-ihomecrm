@@ -7,7 +7,6 @@ import { notifyActionError } from '@/lib/actionFeedback';
 import { saveCompanyLogo } from '@/lib/companyLogo';
 import { actionErrorMessage } from '@/lib/actionFeedback';
 import { useAuth } from '@/hooks/useAuth';
-import { useIsSuperAdmin } from '@/hooks/useIsAdmin';
 import { focusFirstError } from '@/lib/formErrors';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -480,7 +479,6 @@ function AccountingStandardCard() {
 const SETTINGS_TABS = ['basic', 'contract', 'invoice', 'payment', 'notification'] as const;
 
 const GeneralSettingsPage = () => {
-  const aiAdmin = useIsSuperAdmin();
   const logoInputRef = useRef<HTMLInputElement>(null);
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -567,7 +565,6 @@ const GeneralSettingsPage = () => {
             <p className="text-sm text-muted-foreground">
               Quản lý cấu hình hệ thống cho hợp đồng, hóa đơn, thu chi và thông báo
             </p>
-            {aiAdmin.isSuccess && aiAdmin.data === true && <Link className="text-sm font-medium underline" to="/settings/ai-routing">Nguồn AI</Link>}
           </div>
         </div>
   );
@@ -600,7 +597,7 @@ const GeneralSettingsPage = () => {
 
         {/* 5 Tabs */}
         <Tabs value={activeTab} onValueChange={handleTabChange}>
-          <TabsList className="grid w-full grid-cols-5">
+          <TabsList className="flex h-auto w-full flex-wrap justify-start md:grid md:grid-cols-5">
             <TabsTrigger value="basic">
               <Settings className="h-4 w-4 mr-2" />
               Cài đặt cơ bản

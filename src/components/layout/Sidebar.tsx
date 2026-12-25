@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { cn } from '@/lib/utils';
+import { cn, normalizeVietnamese } from '@/lib/utils';
 import { prefetchOnIntent } from '@/lib/prefetchIntent';
 import { Button } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
@@ -18,6 +18,7 @@ import {
 import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { useIsSuperAdmin } from '@/hooks/useIsAdmin';
 import { useIsCompanyOwner } from '@/hooks/useIsCompanyOwner';
+import { useWorkAISettingsAccess } from './useWorkAISettingsAccess';
 import { canShowSurface } from '@/lib/superAdminSurface';
 import { canUse } from '@/lib/permissionPages';
 import type { ActionKey } from '@/lib/permissions';
@@ -71,6 +72,12 @@ import {
   Share2,
   MessageSquare,
   Bot,
+  BookCheck,
+  BriefcaseBusiness,
+  SlidersHorizontal,
+  Sparkles,
+  Search,
+  X,
   Landmark,
   ShieldCheck,
   PanelLeft,
@@ -88,6 +95,7 @@ import {
 
 interface NavItem {
   title: string;
+  keywords?: string;
   href: string;
   icon: React.ComponentType<{ className?: string }>;
   /**
@@ -100,6 +108,7 @@ interface NavItem {
   /** Action cần — mặc định "view". */
   action?: ActionKey;
   superAdminOnly?: boolean;
+  workAISettingsOnly?: boolean;
   /** Chỉ hiện cho chủ công ty hoặc super admin (cờ hiển thị — RPC của trang mới là hàng rào). */
   requiresCompanyOwnerOrSuperAdmin?: boolean;
   /**
@@ -242,19 +251,42 @@ export const navigationGroups: NavGroup[] = [
     label: 'CÀI ĐẶT HỆ THỐNG',
     items: [
       {
-        id: 'cai-dat-he-thong',
-        title: 'Cài đặt hệ thống',
-        icon: Settings,
+        id: 'cai-dat-van-phong',
+        title: 'Văn phòng',
+        icon: BriefcaseBusiness,
         items: [
-          ...navFieldsFor('settings').map((x) => ({ ...x, icon: Settings }) satisfies NavItem),
+          { title: 'Tổ chức', href: '/settings/organization', icon: Landmark, module: 'users', keywords: 'công ty' },
+          ...navFieldsFor('templates').map((x) => ({ ...x, icon: FileText, keywords: 'chữ ký hợp đồng hóa đơn' }) satisfies NavItem),
+        ],
+      },
+      {
+        id: 'cai-dat-quan-ly',
+        title: 'Quản lý',
+        icon: SlidersHorizontal,
+        items: [
+          ...navFieldsFor('settings').map((x) => ({ ...x, icon: Settings, keywords: 'logo hợp đồng hóa đơn thu chi thông báo' }) satisfies NavItem),
           { title: 'Danh mục khác', href: '/settings/categories', icon: List, module: 'categories' },
-          ...navFieldsFor('templates').map((x) => ({ ...x, icon: FileText }) satisfies NavItem),
-          { title: 'Tổ chức', href: '/settings/organization', icon: Landmark, module: 'users' },
-          { title: 'Thành viên', href: '/settings/members', icon: UserCog, module: 'users' },
-          { title: 'Mẫu vai trò', href: '/settings/roles', icon: ShieldCheck, module: 'users' },
+        ],
+      },
+      {
+        id: 'cai-dat-nguoi-dung',
+        title: 'Người dùng',
+        icon: Users,
+        items: [
+          { title: 'Thành viên', href: '/settings/members', icon: UserCog, module: 'users', keywords: 'nhân viên phân quyền' },
+          { title: 'Mẫu vai trò', href: '/settings/roles', icon: ShieldCheck, module: 'users', keywords: 'phân quyền' },
+        ],
+      },
+      {
+        id: 'cai-dat-ai',
+        title: 'AI',
+        icon: Sparkles,
+        items: [
           // Kết nối cá nhân: route cần đăng nhập, backend kiểm quyền và chủ sở hữu.
-          { title: 'Kết nối Hermes', href: '/settings/hermes', icon: Bot },
-          { title: 'Nguồn AI', href: '/settings/ai-routing', icon: Settings, superAdminOnly: true },
+          { title: 'Kết nối Hermes', href: '/settings/hermes', icon: Bot, keywords: 'trợ lý bot Zalo' },
+          { title: 'Bài học chờ duyệt', href: '/settings/hermes?tab=bai-hoc', icon: BookCheck, module: 'users', action: 'edit', keywords: 'Hermes' },
+          { title: 'AI công việc', href: '/my-day/ai?tab=settings', icon: ClipboardList, workAISettingsOnly: true, keywords: 'gán nick Zalo gợi ý đánh giá lịch trình ảnh' },
+          { title: 'Nguồn AI', href: '/settings/ai-routing', icon: Settings, superAdminOnly: true, keywords: 'model ghi nhanh ví đồng hồ giọng nói' },
         ],
       },
     ],
@@ -279,6 +311,7 @@ export const navigationGroups: NavGroup[] = [
 
 interface SidebarProps {
   className?: string;
+  onNavigate?: () => void;
   /**
    * Thu về RAIL 72px chỉ-icon. Mặc định false = panel 264px đầy đủ (drawer
    * mobile và mọi chỗ render sidebar không có chrome thu gọn).
@@ -307,6 +340,7 @@ interface SidebarProps {
 
 const Sidebar = ({
   className,
+  onNavigate,
   collapsed = false,
   floating = false,
   pinned = false,
@@ -319,7 +353,7 @@ const Sidebar = ({
 }: SidebarProps) => {
   const location = useLocation();
   const queryClient = useQueryClient();
-  const { data: perms, isLoading: permsLoading } = useMyPermissions();
+  const { data: perms, isLoading: permsLoading, isError: permsError } = useMyPermissions();
   const { data: user } = useAuth();
   const { data: profile } = useProfile();
   const logoutMutation = useLogout();
@@ -344,6 +378,7 @@ const Sidebar = ({
 
   const superAdmin = useIsSuperAdmin();
   const companyOwner = useIsCompanyOwner();
+  const workAISettings = useWorkAISettingsAccess(user?.id, companyOwner.isSuccess && companyOwner.data === true);
 
   // Admin Bảng lương = có quyền chốt/quản lý/chi lương (hoặc superadmin). Nhân viên
   // thường (self-view) sẽ mở "Lương của tôi" ở tab mới thay vì vào trang quản lý.
@@ -356,14 +391,21 @@ const Sidebar = ({
   // Mục chỉ hiện khi có quyền XEM tương ứng (đúng quyền route guard kiểm).
   // Mục không khai báo `module` (Bảng chính, trang cá nhân) luôn hiện.
   const canShow = (item: NavItem) => {
+    if (item.workAISettingsOnly) return workAISettings;
+    if (permsError && item.module && item.href.startsWith('/settings/')) return false;
     if (item.requiresCompanyOwnerOrSuperAdmin) {
       return superAdmin.data === true || companyOwner.data === true;
     }
     return canShowSurface(item, perms, !superAdmin.isError && !superAdmin.isLoading && !superAdmin.isPending && superAdmin.data === true);
   };
 
+  const tab = new URLSearchParams(location.search).get('tab');
   const isActive = (href: string) => {
     if (location.pathname === '/') return href === '/bang-chinh';
+    if (location.pathname === '/settings/hermes' && tab === 'bai-hoc' && !permsError && canUse(perms, 'users', 'edit')) {
+      return href === '/settings/hermes?tab=bai-hoc';
+    }
+    if (location.pathname === '/my-day/ai' && tab === 'settings' && workAISettings) return href === '/my-day/ai?tab=settings';
     return location.pathname === href || location.pathname.startsWith(href + '/');
   };
 
@@ -382,6 +424,18 @@ const Sidebar = ({
   // Xếp theo lựa chọn của người dùng rồi lọc theo quyền: ẩn mục thiếu quyền, ẩn luôn
   // section/nhóm rỗng (không còn mục con nào để hiện).
   const visibleGroups = dropEmpty(projectMenu<NavItem, NavSection>(layout, navigationGroups, canShow).groups);
+  const [search, setSearch] = useState<string | null>(null);
+  const words = normalizeVietnamese(search ?? '').trim().split(/\s+/).filter(Boolean);
+  // Chỉ tìm trong các mục sau khi lọc quyền và áp dụng tuỳ chọn ẩn của tài khoản.
+  const matches = words.length && !collapsed ? visibleGroups.find(g => g.id === 'cai-dat-he-thong')?.entries
+    .flatMap(entry => {
+      const pages = entry.kind === 'section' ? entry.pages : [entry.page];
+      const group = entry.kind === 'section' ? entry.title : '';
+      return pages.filter(item => {
+        const text = normalizeVietnamese([group, item.title, item.keywords].join(' '));
+        return words.every(word => word === 'ai' ? text.split(' ').includes(word) : text.includes(word));
+      });
+    }) : null;
 
   const renderNavItem = (item: NavItem) => {
     const active = isActive(item.href);
@@ -417,6 +471,8 @@ const Sidebar = ({
       <Link
         key={item.href}
         to={item.href}
+        aria-current={active ? 'page' : undefined}
+        onClick={() => { setSearch(null); onNavigate?.(); }}
         onPointerEnter={() => prefetchOnIntent(queryClient, item.href)}
         onFocus={() => prefetchOnIntent(queryClient, item.href)}
       >
@@ -569,7 +625,7 @@ const Sidebar = ({
           ) : (
             <nav className="space-y-4">
               {visibleGroups.map((group) => (
-                <div key={group.id}>
+                <div key={group.id} className="relative">
                   <p
                     className={cn(
                       'px-3 mb-1 text-xs font-semibold text-sidebar-foreground/50 uppercase tracking-wider truncate',
@@ -578,8 +634,25 @@ const Sidebar = ({
                   >
                     {group.label}
                   </p>
+                  {group.id === 'cai-dat-he-thong' && !collapsed && <>
+                    <button
+                      type="button"
+                      aria-label={search === null ? 'Tìm cài đặt' : 'Đóng tìm kiếm cài đặt'}
+                      aria-expanded={search !== null}
+                      className="absolute -top-2 right-1 grid size-8 place-items-center rounded-md text-sidebar-foreground/70 hover:bg-sidebar-accent"
+                      onClick={() => setSearch(search === null ? '' : null)}
+                    >
+                      {search === null ? <Search className="size-4" /> : <X className="size-4" />}
+                    </button>
+                    {search !== null && <input type="search" autoFocus aria-label="Tìm cài đặt" placeholder="Tìm cài đặt…"
+                      className="my-2 h-10 w-full rounded-md border bg-background px-3 text-base lg:text-sm"
+                      value={search} onChange={event => setSearch(event.target.value)}
+                      onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setSearch(null); } }} />}
+                  </>}
                   <div className="space-y-1">
-                    {group.entries.map((entry) =>
+                    {group.id === 'cai-dat-he-thong' && matches
+                      ? matches.length ? matches.map(renderNavItem) : <p role="status" className="px-3 py-2 text-sm text-muted-foreground">Không tìm thấy cài đặt</p>
+                      : group.entries.map((entry) =>
                       entry.kind === 'section' ? renderSection(entry) : renderNavItem(entry.page)
                     )}
                   </div>
