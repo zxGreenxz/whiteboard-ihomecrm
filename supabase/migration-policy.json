@@ -319,16 +319,16 @@
       "file": "20261022075102_hermes_expense_edit_cancel_v1.sql",
       "sha256": "e42ed628bb109d71ded4957066c67387a022894a25e0eba1f25b1992c7a46d91",
       "expectedSqlState": "P0001",
-      "expectedMessage": "hermes_expense_edit_cancel_body_drift: app_private.hermes_expense_resolve_core_v1(uuid,uuid[],text,jsonb)",
+      "expectedMessage": "hermes_expense_edit_cancel_body_drift: app_private.hermes_expense_create_run_v1(uuid,jsonb,jsonb,text)",
       "appliedEvidencePath": "docs/generated/schema-change-evidence/20261022075102_hermes_expense_edit_cancel_v1.json",
       "supersededBy": {
-        "file": "20261023013109_hermes_expense_approve_v1.sql",
-        "sha256": "286e212c69439cef05e6faaaa4460f6823c46221465f96caaf13c3b10d06377f",
-        "appliedEvidencePath": "docs/generated/schema-change-evidence/20261023013109_hermes_expense_approve_v1.json"
+        "file": "20261224204939_hermes_theo_mot_duong.sql",
+        "sha256": "7b8bd81de296a589b9f2caef9b3f6e57eeab09278d6f6a3e40909e52962fbc07",
+        "appliedEvidencePath": "docs/generated/schema-change-evidence/20261224204939_hermes_theo_mot_duong.json"
       },
-      "ciEvidence": "https://github.com/zxGreenxz/whiteboard-ihomecrm/pull/298",
+      "ciEvidence": "https://github.com/zxGreenxz/whiteboard-ihomecrm/actions/runs/51739933961/job/159948598443",
       "lop": "phép đo replay đơn lẻ gặp thân hàm đã được migration sau thay (ghim md5 chéo)",
-      "why": "File 075102 (Thu chi Mốc 4, B1) ghim md5 thân resolve_core cũ; 013109 (Mốc 5, B2) thay thân resolve_core. Chạy lại file gốc trên trạng thái production gặp thân/dòng mới nên khối kiểm ném đúng thiết kế (không ghi đè thân mới bằng thân cũ). Đo trên TEST (ROLLBACK, phiên B2) và production 23/10.",
+      "why": "File 075102 (Thu chi Mốc 4, B1) ghim md5 thân resolve_core cũ; 013109 (Mốc 5, B2) thay thân resolve_core. Chạy lại file gốc trên trạng thái production gặp thân/dòng mới nên khối kiểm ném đúng thiết kế (không ghi đè thân mới bằng thân cũ). Đo trên TEST (ROLLBACK, phiên B2) và production 23/10. Cập nhật 25/12: 20261224204939 (bot theo một đường thu chi) thay thân create_run, hàm đứng trước resolve_core trong vòng kiểm ⇒ câu lỗi đổi sang create_run, supersededBy = 20261224204939.",
       "heQua": "Mục này ghim file gốc và migration thay thế đã áp production (biên nhận backup 23/10); lỗi khác, digest khác hoặc evidence khác đều tiếp tục làm gate đỏ.",
       "exitCondition": "Gỡ khi phép đo replay đúng thứ tự trên database dùng một lần; không dùng ngoại lệ để bỏ qua thay đổi hàm ngoài chuỗi đã ghim."
     },
