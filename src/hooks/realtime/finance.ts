@@ -18,6 +18,7 @@ const detailVoucherPrefixes = [
   "contract-termination-info", // thẻ Quyết toán thanh lý (đọc cả phiếu hoàn)
   "invoice-vouchers", // InvoiceDetailView — phiếu của hoá đơn
   "cashbook-closing-blockers",
+  "cashbook-closing-sheet", // bảng chốt sổ cuối năm: số trên máy
   "thu-chi-nut", // useThuChiNut — trạng thái, nút và cảnh báo của phiếu
 ] as const;
 
@@ -222,6 +223,7 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "accounts-with-balance",
       "cashbook-closings",
       "cashbook-closing-blockers",
+      "cashbook-closing-sheet",
       "cashbook-balance-as-of",
       "thu-chi-nut", // đổi người giữ sổ, chốt sổ: ai chi được đổi theo
     ]),

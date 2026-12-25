@@ -12,6 +12,7 @@ import CloseCashbookDialog from "@/components/cashbooks/CloseCashbookDialog";
 import ReopenCashbookDialog from "@/components/cashbooks/ReopenCashbookDialog";
 import CashbookReopenAction from "@/components/cashbooks/CashbookReopenAction";
 import CashbookClosingInbox, { closureRecordPath } from "@/components/cashbooks/CashbookClosingInbox";
+import CashbookYearEndClosing from "@/components/cashbooks/CashbookYearEndClosing";
 import ReceivingCashbookSettings from "@/components/cashbooks/ReceivingCashbookSettings";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import {
@@ -155,6 +156,7 @@ export default function CashbooksMobilePage() {
 
           <div className="mbody">
             {/* Đợt 6 — hộp thư chờ ký + đường ra biên bản. Tự ẩn khi rỗng. */}
+            <CashbookYearEndClosing className="mb-3.5 w-full" />
             <CashbookClosingInbox variant="mobile" autoOpenRequestId={confirmRequestId} />
 
             {canManageReceiving && (

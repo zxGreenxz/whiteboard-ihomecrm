@@ -34,6 +34,7 @@ import CloseCashbookDialog from "@/components/cashbooks/CloseCashbookDialog";
 import ReopenCashbookDialog from "@/components/cashbooks/ReopenCashbookDialog";
 import ConfirmCashbookClosingDialog from "@/components/cashbooks/ConfirmCashbookClosingDialog";
 import CashbookClosingInbox from "@/components/cashbooks/CashbookClosingInbox";
+import CashbookYearEndClosing from "@/components/cashbooks/CashbookYearEndClosing";
 import {
   useCashbookCloseConfirmers,
   useCashbookClosingDeepLink,
@@ -147,6 +148,7 @@ const CashbooksDesktop = () => {
           <Plus className="h-4 w-4 mr-2" />
           Thêm sổ quỹ
         </Button>
+        <CashbookYearEndClosing />
 
         <form
           onSubmit={handleSearchSubmit}
@@ -203,7 +205,8 @@ const CashbooksDesktop = () => {
             </div>
           </form>
 
-          <div className="px-3 pt-3">
+          <div className="px-3 pt-3 space-y-3">
+            <CashbookYearEndClosing className="w-full" />
             <CashbookClosingInbox autoOpenRequestId={confirmRequestId} />
           </div>
 

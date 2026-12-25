@@ -58,10 +58,9 @@ export const VOUCHER_SOURCES: Record<string, VoucherSourceMeta> = {
 
   "adjustment.opening_balance": { label: "Điều chỉnh số dư đầu kỳ", group: "Điều chỉnh", internal: true },
   "adjustment.close_coc": { label: "Khoá sổ CỌC ảo (bút toán)", group: "Điều chỉnh", internal: true },
-  // Đợt 6: confirm_cashbook_closing_v1 lập phiếu này khi số đếm lệch số sổ.
-  // KHÔNG internal — tiền mặt thật thừa/thiếu trong két, chỉ là để ngoài KQKD
-  // để không đụng vào số đã chia cho cổ đông.
-  "cashbook.closing.diff": { label: "Chênh lệch kiểm quỹ khi chốt sổ", group: "Điều chỉnh" },
+  // confirm_cashbook_closing_v1 lập phiếu này khi số đếm lệch số sổ. internal từ 25/12/2026: chỉ kéo số dư về số thật chứ
+  // không phải khoản thu hay chi, nên ngoài tổng Thu, tổng Chi và lợi nhuận; vẫn hiện trong lịch sử sổ.
+  "cashbook.closing.diff": { label: "Chênh lệch kiểm quỹ khi chốt sổ", group: "Điều chỉnh", internal: true },
 };
 
 /** Nhãn nguồn phiếu; null/không rõ → "Nhập tay". */
@@ -90,5 +89,9 @@ export const VOUCHER_GROUPS: string[] = [
 export const isInternalSource = (src?: string | null): boolean =>
   !!(src && VOUCHER_SOURCES[src]?.internal);
 
-/** Phiếu không có tiền ra vào: hiện màu trung tính, không dấu cộng trừ, không nằm trong tổng Thu, Chi. */
-export const laPhieuNoiBo = (v: DongPhieu): boolean => suyTrangThai(v) === "GHI_NHAN" || v.account_is_virtual === true;
+/** Phiếu kéo số dư sổ về số đếm thật khi chốt sổ: nằm trên sổ thật, hiện trong danh sách, nhưng ngoài mọi tổng thu chi. */
+export const NGUON_CHENH_LECH_CHOT_SO = "cashbook.closing.diff";
+
+/** Phiếu không nằm trong tổng Thu, Chi: hiện màu trung tính, không dấu cộng trừ. */
+export const laPhieuNoiBo = (v: DongPhieu & { system_source?: string | null }): boolean =>
+  suyTrangThai(v) === "GHI_NHAN" || v.account_is_virtual === true || v.system_source === NGUON_CHENH_LECH_CHOT_SO;
