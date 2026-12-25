@@ -43,8 +43,8 @@ export interface PeriodFeeVoucher {
   amount: number;
   /**
    * TỔNG CẢ PHIẾU (`ie.total_amount`). Dùng cho mọi chỗ nói "số tiền phiếu" và
-   * ô sửa số tiền. Ca thật trên prod: PC2606019 tổng 6.384.000 = 5.758.000 (điện)
-   * + 626.000 (nước); chi là chi CẢ phiếu nên phải nói rõ con số này.
+   * ô sửa số tiền. Một phiếu có thể gồm cả điện và nước:
+   * chi là chi CẢ phiếu nên phải nói rõ con số này.
    */
   voucherTotal: number;
   status: 'APPROVED' | 'UNAPPROVED';

@@ -40,7 +40,7 @@ import { useVoucherActions, type VoucherActions } from '@/hooks/income-expenses/
 import { FinancialAlreadyRecordedError } from '@/lib/financialWorkflow';
 
 const phieu = (p: Partial<IncomeExpenseWithRelations> = {}) => ({
-  id: 'v-1', code: 'PC-9', name: 'Lương Trần Văn Mẫu', type: 'EXPENSE', total_amount: 300, account_name: 'Tiền mặt Hiệp',
+  id: 'v-1', code: 'PC-9', name: 'Lương Trần Văn Mẫu', type: 'EXPENSE', total_amount: 300, account_name: 'Tiền mặt Mẫu',
   organization_id: 'org-1', approval_version: 3, posting_version: 1, system_source: null, ...p,
 }) as unknown as IncomeExpenseWithRelations;
 
@@ -75,10 +75,10 @@ afterEach(cleanup);
 
 describe('Huỷ phiếu', () => {
   it('kể nguyên văn những gì đổi theo và phiếu huỷ theo, đòi lý do từ 8 ký tự, rồi gửi kèm hai phiên bản', async () => {
-    H.nut = nut({ cancel: { effects: ['Trả 300 đ về sổ Tiền mặt Hiệp.', 'Huỷ theo phiếu thu PT-7 tiền phòng.', 'Gỡ lần trả lương tháng 11.'] } });
+    H.nut = nut({ cancel: { effects: ['Trả 300 đ về sổ Tiền mặt Mẫu.', 'Huỷ theo phiếu thu PT-7 tiền phòng.', 'Gỡ lần trả lương tháng 11.'] } });
     moHop(a => a.cancel(phieu()));
     expect(screen.getByRole('heading', { name: 'Huỷ phiếu' })).toBeTruthy();
-    expect(screen.getAllByRole('listitem').map(li => li.textContent)).toEqual(['Trả 300 đ về sổ Tiền mặt Hiệp.', 'Huỷ theo phiếu thu PT-7 tiền phòng.', 'Gỡ lần trả lương tháng 11.']);
+    expect(screen.getAllByRole('listitem').map(li => li.textContent)).toEqual(['Trả 300 đ về sổ Tiền mặt Mẫu.', 'Huỷ theo phiếu thu PT-7 tiền phòng.', 'Gỡ lần trả lương tháng 11.']);
 
     ghiLyDo('nhầm');
     fireEvent.click(nutBam('Huỷ phiếu'));
@@ -147,7 +147,7 @@ describe('Hoàn tác', () => {
   it('nói rõ tiền về sổ nào và phiếu về Chưa chi, gửi kèm công ty của phiếu', async () => {
     moHop(a => a.undo(phieu()));
     expect(screen.getByRole('heading', { name: 'Hoàn tác lần chi' })).toBeTruthy();
-    expect(screen.getByText('Tiền trả lại sổ «Tiền mặt Hiệp», phiếu về Chưa chi.')).toBeTruthy();
+    expect(screen.getByText('Tiền trả lại sổ «Tiền mặt Mẫu», phiếu về Chưa chi.')).toBeTruthy();
     ghiLyDo('Chọn nhầm sổ quỹ');
     fireEvent.click(nutBam('Hoàn tác'));
     await daDong();

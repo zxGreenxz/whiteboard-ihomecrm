@@ -239,8 +239,9 @@ const NHAN_NHOM_HOI_THOAI: Record<string, string> = {
  */
 const TEN_TOOL_HOP_CHO = 'hop_cho_duyet';
 
-const CAU_HOP_CHO_RONG = 'Bạn không có phiếu nào đang chờ chi hoặc chờ thu.';
-const TIEU_DE_HOP_CHO = 'phiếu đang chờ bạn chi hoặc thu';
+// Hộp này chỉ có phiếu đã gửi yêu cầu tới đúng người hỏi. Phiếu chi «Chưa chi» không gửi cho riêng ai, nên câu trống phải chỉ sang chỗ xem.
+const CAU_HOP_CHO_RONG = 'Không có phiếu nào gửi riêng cho bạn xử lý. Phiếu chi chưa chi thì xem ở trang Thu chi, thẻ «Chưa chi».';
+const TIEU_DE_HOP_CHO = 'phiếu đang chờ bạn xử lý';
 
 // ── Lấp đầy ─────────────────────────────────────────────────────────────────
 
@@ -796,7 +797,7 @@ export const timPhieuThuChi = dt({
   description:
     'Tìm phiếu thu / phiếu chi theo khoảng ngày, loại, trạng thái hoặc từ khoá (mã phiếu, tên phiếu, người nộp). ' +
     'Trả mã phiếu, số tiền, hạng mục, sổ quỹ, trạng thái (chưa chi, đã chi, đã huỷ), người tạo. ' +
-    'Dùng khi hỏi "chi cái gì tháng này", "phiếu nào chưa chi", "tìm phiếu ...".',
+    'Dùng khi hỏi "chi cái gì tháng này", "phiếu nào chưa chi", "phiếu nào chờ tôi chi", "tìm phiếu ...".',
   inputSchema: z.object({
     tu_khoa: z.string().optional().describe('Mã phiếu, tên phiếu hoặc tên người nộp/nhận'),
     tu_ngay: z.string().regex(NGAY_RE).optional().describe('Từ ngày YYYY-MM-DD'),
@@ -858,9 +859,10 @@ export const timPhieuThuChi = dt({
 export const hopChoDuyet = dt({
   name: 'hop_cho_duyet',
   description:
-    'Các phiếu thu chi đang chờ CHÍNH bạn chi hoặc thu, kèm mã phiếu, số tiền, người lập, thời điểm gửi. ' +
-    'Chỉ ĐỌC — Copilot không chi, không ghi sổ; việc đó làm bằng tay ở trang Thu chi (/income-expense), thẻ «Chưa chi». ' +
-    'Dùng khi hỏi "phiếu nào chờ tôi chi", "có gì chờ tôi duyệt không", "hộp thư duyệt của tôi".',
+    'Các phiếu thu chi đã gửi yêu cầu tới CHÍNH bạn xử lý, kèm mã phiếu, số tiền, người lập, thời điểm gửi. ' +
+    'KHÔNG gồm mọi phiếu chi chưa chi: hỏi "phiếu nào chưa chi", "phiếu nào chờ tôi chi" thì dùng tim_phieu_thu_chi với loai = chi, trang_thai = cho_xet. ' +
+    'Chỉ ĐỌC — Copilot không chi, không ghi sổ; việc đó làm bằng tay ở trang Thu chi (/income-expense). ' +
+    'Dùng khi hỏi "có gì chờ tôi duyệt không", "hộp thư duyệt của tôi".',
   inputSchema: z.object({
     so_luong: z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)'),
   }),

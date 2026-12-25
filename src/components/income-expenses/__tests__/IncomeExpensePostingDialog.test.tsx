@@ -133,7 +133,7 @@ beforeEach(() => {
   H.lanSua = [];
   H.nut = { [PHIEU]: nut(PHIEU) };
   H.hoiHong = false;
-  H.so = [{ id: SO, name: 'Tiền mặt Hiệp' }];
+  H.so = [{ id: SO, name: 'Tiền mặt Mẫu' }];
   H.soHong = false;
   Object.assign(H.hoaHong, { staff: null, cashbookBlocked: null, blockReason: null, failed: false });
   H.tenNhanVien = new Map();

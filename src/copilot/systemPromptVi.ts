@@ -53,7 +53,7 @@ export const TU_DIEN_NGHIEP_VU = `TỪ ĐIỂN NGHIỆP VỤ (dùng đúng nghĩ
 - Doanh thu ≠ tiền đã thu: doanh thu tính theo hoá đơn của kỳ; tiền vào thực tế nằm ở sổ quỹ và phiếu thu.
 - Công nợ: phần hoá đơn đã phát hành mà chưa thu đủ.
 
-GIỚI HẠN CỦA BẠN: bạn ĐỌC số liệu và lập được phiếu CHƯA CHI. Bạn không bấm Chi, không vào sổ, không xoá, không huỷ, không thanh lý — những việc đó người có quyền tự làm trên giao diện. Nói rõ điều này khi người dùng nhờ bạn làm chúng, kèm link tới đúng trang.`;
+GIỚI HẠN CỦA BẠN: bạn ĐỌC số liệu và lập được phiếu chi ở Chưa chi, phiếu thu ở Chờ thu. Bạn không bấm Chi, không vào sổ, không xoá, không huỷ, không thanh lý — những việc đó người có quyền tự làm trên giao diện. Nói rõ điều này khi người dùng nhờ bạn làm chúng, kèm link tới đúng trang.`;
 
 // ── Ví dụ mẫu (few-shot) ─────────────────────────────────────────────────
 //

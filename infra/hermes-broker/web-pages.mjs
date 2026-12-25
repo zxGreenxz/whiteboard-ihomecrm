@@ -130,7 +130,7 @@ export const WEB_PAGES = [
     ["income_expenses.create","Tạo phiếu thu chi"],
     ["income_expenses.edit","Sửa phiếu thu chi"],
     ["income_expenses.delete","Xoá phiếu thu chi"],
-    ["income_expenses.edit_draft","Sửa phiếu nháp chưa duyệt, chưa ghi sổ"],
+    ["income_expenses.edit_draft","Sửa phiếu chưa chi, chờ thu"],
     ["income_expenses.approve","Duyệt phiếu thu chi"],
     ["income_expenses.cancel","Huỷ phiếu thu chi"],
     ["income_expenses.print","In phiếu thu chi"],

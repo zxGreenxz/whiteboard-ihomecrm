@@ -33,6 +33,10 @@
       ],
       "paths": [
         "src/hooks/income-expenses/**",
+        "src/hooks/thu-chi/**",
+        "src/lib/thuChi/**",
+        "src/components/thu-chi/**",
+        "src/hooks/useSalaryPayment.ts",
         "src/hooks/useInvoices.ts",
         "src/hooks/useCashBook*.ts",
         "src/hooks/useCashbookClosing.ts",
