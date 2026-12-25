@@ -15,6 +15,7 @@ const fx = vi.hoisted(() => ({
   held: [] as unknown[],
   refunds: [] as unknown[],
   reservations: [] as unknown[],
+  laChu: false,
 }));
 
 // useReservationSettlement gọi `supabase.rpc.bind(supabase)` ngay lúc nạp module.
@@ -43,6 +44,8 @@ vi.mock("@/hooks/usePersistedState", () => ({
           : initial,
     ),
 }));
+vi.mock("@/hooks/useCanManageReceivingCashbooks", () => ({ useCanManageReceivingCashbooks: () => ({ allowed: fx.laChu }) }));
+vi.mock("@/components/deposits/DepositDebtPanel", () => ({ DepositDebtPanel: () => <div data-testid="no-tam" /> }));
 vi.mock("@/hooks/useMyPermissions", () => ({ useMyPermissions: () => ({ data: {} }) }));
 vi.mock("@/lib/permissionPages", () => ({ canUse: () => true }));
 vi.mock("@/components/thu-chi/useHopPhieu", () => ({ useHopPhieu: () => ({ chi: vi.fn(), hop: null }) }));
@@ -134,6 +137,7 @@ function giuCho(i: number): ReservationDepositRow {
 
 giaLapKichThuocKhungCuon();
 beforeEach(() => {
+  fx.laChu = false;
   fx.held = [];
   fx.refunds = [];
   fx.reservations = [];
@@ -188,6 +192,18 @@ describe("DepositsPage · sổ cọc đầy đủ với danh sách dài", () => 
     // PT0490..PT0499 → 10 phiếu, dưới ngưỡng ảo hoá → render đủ 10 dòng.
     expect(demDongTrongBang(container)).toBe(10);
     expect(screen.getAllByText(/^PT049\d$/)).toHaveLength(10);
+  });
+
+  it("tab Nợ Tâm chỉ mở cho chủ công ty; người khác còn lưu tab này thì về Tổng quan", async () => {
+    fx.persisted["flt:deposits:tab"] = "debt";
+    render(<DepositsPage />);
+    expect(screen.queryByRole("tab", { name: "Nợ Tâm" })).toBeNull();
+    expect(screen.getByRole("tab", { name: "Tổng quan" }).getAttribute("aria-selected")).toBe("true");
+    cleanup();
+    fx.laChu = true;
+    render(<DepositsPage />);
+    expect(screen.getByRole("tab", { name: "Nợ Tâm" }).getAttribute("aria-selected")).toBe("true");
+    expect(await screen.findByTestId("no-tam")).toBeTruthy();
   });
 
   it("tab Phiếu giữ chỗ: nút Xử lý bỏ cọc mở dialog đúng phiếu", () => {

@@ -13,6 +13,8 @@ export const CHON_TRANG_THAI = [
   { value: 'DA_HUY', label: chuTrangThai('DA_HUY') },
   // Bút toán không có tiền ra vào (cấn cọc, hoa hồng trả qua lương…): đứng riêng, không lẫn vào Tất cả.
   { value: 'NOI_BO', label: 'Nội bộ' },
+  // Phiếu đã chi mà máy chủ có ghi cảnh báo (vượt mức, hoa hồng do người khác chi…). Xem theo tháng thì chọn thêm khoảng ngày.
+  { value: 'CANH_BAO', label: 'Có cảnh báo' },
 ] as const;
 export type ChonTrangThai = (typeof CHON_TRANG_THAI)[number]['value'];
 
@@ -31,7 +33,7 @@ export const trangThaiDangLoc = ({ approval_status: status, layer }: LocTrangTha
 };
 
 /** Lựa chọn chỉ có phiếu một chiều. */
-const CHI_MOT_CHIEU: Partial<Record<ChonTrangThai, 'INCOME' | 'EXPENSE'>> = { CHUA_CHI: 'EXPENSE', DA_CHI: 'EXPENSE', DA_THU: 'INCOME' };
+const CHI_MOT_CHIEU: Partial<Record<ChonTrangThai, 'INCOME' | 'EXPENSE'>> = { CHUA_CHI: 'EXPENSE', DA_CHI: 'EXPENSE', DA_THU: 'INCOME', CANH_BAO: 'EXPENSE' };
 
 /**
  * Ghi một thay đổi của bộ lọc và gỡ phần ngược nhau: «Chưa chi» đi với «Phiếu thu», hay với một sổ quỹ (phiếu chưa chi chưa
@@ -74,7 +76,7 @@ export function chuKhongKhop(filters: IncomeExpenseFilters, tim: string): ChuTro
   if (!tim.trim() && !dangLoc) return null;
   return {
     tieuDe: 'Không thấy phiếu khớp',
-    moTa: trangThai === 'DA_HUY' || trangThai === 'NOI_BO'
+    moTa: trangThai === 'DA_HUY' || trangThai === 'NOI_BO' || trangThai === 'CANH_BAO'
       ? 'Thử đổi chữ tìm hoặc bỏ bớt bộ lọc.'
       : 'Phiếu đã huỷ và phiếu nội bộ nằm ở tab riêng: Đã huỷ, Nội bộ.',
   };
@@ -86,9 +88,13 @@ export function trangThaiPhieuTong(con: readonly (DongPhieu & { id?: string })[]
   return (['CHUA_CHI', 'CHO_THU', 'DA_CHI', 'DA_THU', 'GHI_NHAN'] as const).find(state => co.has(state)) ?? 'DA_HUY';
 }
 
-/** Phiếu tổng có mặt ở lựa chọn đang lọc: có phiếu con ở đúng trạng thái đó; Đã huỷ là mọi phiếu con đã huỷ. */
-export function phieuTongKhop(con: readonly DongPhieu[], filters: LocTrangThai): boolean {
+/**
+ * Phiếu tổng có mặt ở lựa chọn đang lọc: có phiếu con ở đúng trạng thái đó; Đã huỷ là mọi phiếu con đã huỷ. `co_canh_bao` chỉ
+ * được đọc về khi đang lọc Có cảnh báo.
+ */
+export function phieuTongKhop(con: readonly (DongPhieu & { co_canh_bao?: boolean })[], filters: LocTrangThai): boolean {
   const chon = trangThaiDangLoc(filters);
+  if (chon === 'CANH_BAO') return con.some(row => row.co_canh_bao);
   const state = trangThaiPhieuTong(con);
   if (chon === 'DA_HUY') return state === 'DA_HUY';
   if (chon === 'TAT_CA') return filters.approval_status == null || state !== 'DA_HUY';
