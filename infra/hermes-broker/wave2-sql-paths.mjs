@@ -96,6 +96,11 @@ const REVIEWED_SUCCESSORS = new Map([
     sha256: 'e8935aa2bbab7c9a0cfdb5ad35566edc503370b85a99d9c986274fb26963751b',
     functions: ['public.real_estate_renewals_transfers_v1'],
   }],
+  // Tỷ lệ chi phí lấy từ máy tính lợi nhuận; web đổi sang gọi cùng hàm (web-parity w2d-re-expense-ratio). Cột trả về giữ nguyên.
+  ['20261225070946_thu_chi_bao_cao_theo_tien_that.sql', {
+    sha256: 'ef727bcd912e399f61e4a0588b45395a8ede9dd336e8d3597dc8e29f842a6a73',
+    functions: ['public.real_estate_expense_ratio_v1'],
+  }],
 ]);
 
 /** Hàng rào gói (P2-4, review PR #195; mở rộng sau review cổng INVOKER). files: [{name, sql}] mọi migration theo

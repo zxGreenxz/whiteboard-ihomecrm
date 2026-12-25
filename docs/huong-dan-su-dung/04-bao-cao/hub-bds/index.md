@@ -65,7 +65,7 @@ Quyền **Xuất báo cáo BĐS** (`reports_real_estate.export`) có trong màn 
 - Bức tranh năm nhóm phòng, xu hướng 12 tháng và doanh thu bỏ lỡ: **Tỉ lệ lấp đầy**.
 - Khách vào/ra trong kỳ: đối chiếu **Báo cáo cho thuê** với **Báo cáo bỏ trả**.
 - Ưu đãi đã lưu trên hợp đồng: **Báo cáo khuyến mại**.
-- Chi phí so với thu theo tháng (chưa gồm phiếu **Chờ thu** và **Chưa chi**): **Tỉ lệ chi phí / Doanh thu**.
+- Chi phí so với doanh thu theo tháng, cùng số với Báo cáo Lợi Nhuận: **Tỉ lệ chi phí / Doanh thu**.
 
 ## Tình huống & lỗi thường gặp
 

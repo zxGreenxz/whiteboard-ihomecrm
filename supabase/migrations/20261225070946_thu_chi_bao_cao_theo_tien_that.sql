@@ -227,7 +227,7 @@ CREATE OR REPLACE FUNCTION public.cashbook_settlement_report(p_from date, p_to d
  LANGUAGE plpgsql
  SECURITY DEFINER
  SET search_path TO 'public'
-AS $function$
+AS $fn$
 DECLARE
   v_accounts jsonb;
   v_sessions jsonb;
@@ -319,7 +319,7 @@ BEGIN
     'sessions', COALESCE(v_sessions, '[]'::jsonb),
     'reconciliations', COALESCE(v_recons, '[]'::jsonb));
 END;
-$function$;
+$fn$;
 
 -- 3b. Báo cáo Bàn giao của trợ lý AI, hai bản, cùng cách tính với web.
 CREATE OR REPLACE FUNCTION public.copilot_cashbook_settlement_v2(p_organization_id uuid, p_from date, p_to date)
@@ -327,7 +327,7 @@ CREATE OR REPLACE FUNCTION public.copilot_cashbook_settlement_v2(p_organization_
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
  SET search_path TO 'pg_catalog', 'public', 'app_private'
-AS $function$
+AS $fn$
 DECLARE
   v_scope uuid[];
   v_accounts jsonb;
@@ -484,14 +484,14 @@ BEGIN
     'reconciliations', v_recons
   );
 END
-$function$;
+$fn$;
 
 CREATE OR REPLACE FUNCTION public.copilot_report_handover_v1(p_organization_id uuid, p_tu date DEFAULT NULL::date, p_den date DEFAULT NULL::date, p_limit integer DEFAULT 20)
  RETURNS jsonb
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
  SET search_path TO 'pg_catalog', 'public', 'app_private'
-AS $function$
+AS $fn$
 DECLARE
   v_cashbooks uuid[];
   v_report_cashbooks uuid[];
@@ -556,7 +556,7 @@ BEGIN
       FROM recons r),'[]'::jsonb)) INTO v_result FROM accounts;
   RETURN v_result;
 END
-$function$;
+$fn$;
 
 -- 3c. Tỷ lệ chi phí trên doanh thu (web và Hermes): cùng nguồn với báo cáo Lợi nhuận, tính theo tháng phát sinh. Tiền cọc, chuyển
 --     sổ, chia lợi nhuận không phải doanh thu hay chi phí. Hạng mục hạn chế chỉ hiện với người có quyền xem.
@@ -565,7 +565,7 @@ CREATE OR REPLACE FUNCTION public.real_estate_expense_ratio_v1(p_organization_id
  LANGUAGE plpgsql
  STABLE
  SET search_path TO ''
-AS $function$
+AS $fn$
 #variable_conflict use_column
 DECLARE v_to date; v_from date; v_han_che boolean;
 BEGIN
@@ -591,7 +591,7 @@ BEGIN
     WHERE e.side='EXPENSE' AND (p_category IS NULL OR e.category=p_category) GROUP BY e.building_id,e.month,e.category,e.type_name) y
   WHERE y.amount<>0
   ORDER BY y.row_kind DESC,y.building_id,y.month,y.category,y.type_name;
-END $function$;
+END $fn$;
 
 -- 3d. Tỷ lệ chi phí của trợ lý AI: cùng nguồn, tròn tháng.
 CREATE OR REPLACE FUNCTION public.copilot_report_expense_ratio_v1(p_organization_id uuid, p_tu date DEFAULT NULL::date, p_den date DEFAULT NULL::date, p_building_id uuid DEFAULT NULL::uuid, p_limit integer DEFAULT 20)
@@ -599,7 +599,7 @@ CREATE OR REPLACE FUNCTION public.copilot_report_expense_ratio_v1(p_organization
  LANGUAGE plpgsql
  STABLE SECURITY DEFINER
  SET search_path TO 'pg_catalog', 'public', 'app_private'
-AS $function$
+AS $fn$
 DECLARE
   v_actor uuid := auth.uid();
   v_buildings uuid[];
@@ -694,7 +694,7 @@ BEGIN
     'hang_muc', v_rows
   );
 END
-$function$;
+$fn$;
 
 -- ---------------------------------------------------------------------------
 -- 4. TỰ KIỂM
