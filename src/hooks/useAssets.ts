@@ -442,7 +442,8 @@ export const useCreateAssetHandover = () => {
 
   return useMutation({
     meta:{handlesFeedback:true},
-    mutationFn: async (data: Omit<AssetHandoverInsert, "organization_id">): Promise<CreatedAssetRecord<AssetHandover>> => {
+    // asset_handover_fill_v1 lấy phòng theo hợp đồng và tòa theo phòng khi tạo biên bản.
+    mutationFn: async (data: Omit<AssetHandoverInsert, "organization_id" | "room_id" | "building_id">): Promise<CreatedAssetRecord<AssetHandover>> => {
       const user = await getSessionUser();
       if (!user) throw new Error('Not authenticated');
 
