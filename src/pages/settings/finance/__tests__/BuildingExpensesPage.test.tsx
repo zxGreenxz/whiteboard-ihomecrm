@@ -75,6 +75,6 @@ it('chủ công ty vẫn mở được luật và lịch sử khi chưa có tòa
   expect(screen.getByText('Chưa có tòa nào trong phạm vi của bạn.')).toBeTruthy();
   fireEvent.mouseDown(screen.getByRole('tab', {name:'Luật hạng mục'}), {button:0,ctrlKey:false});
   expect(screen.getByText('Luật của công ty')).toBeTruthy();
-  fireEvent.mouseDown(screen.getByRole('tab', {name:'Lịch sử duyệt'}), {button:0,ctrlKey:false});
-  expect(screen.getByRole('tab', {name:'Tự duyệt'})).toBeTruthy();
+  fireEvent.mouseDown(screen.getByRole('tab', {name:'Phiếu cần xem lại'}), {button:0,ctrlKey:false});
+  expect(screen.getByRole('tab', {name:'Tự duyệt (cũ)'})).toBeTruthy();
 });

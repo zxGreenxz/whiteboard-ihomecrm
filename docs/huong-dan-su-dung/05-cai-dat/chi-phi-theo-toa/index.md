@@ -38,4 +38,4 @@ Có ảnh, chọn sổ bạn đang giữ và ngày đã tới thì phiếu đón
 
 ## Tra lý do một phiếu bị nhắc
 
-Mở phiếu ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/) để đọc câu nhắc. Muốn xem máy đã so với mức nào thì chủ công ty mở **Lịch sử duyệt → Máy chấm thử**, tìm mã phiếu rồi xem **Cửa**, **Máy quyết** và nhãn **Đã áp**. Thẻ **Tự duyệt** giúp tra các phiếu cũ mà người lập đã tự duyệt trước ngày 25/12/2026.
+Mở phiếu ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/) để đọc câu nhắc. Muốn xem máy đã so với mức nào thì chủ công ty mở **Phiếu cần xem lại → Phiếu đã chấm**, tìm mã phiếu rồi xem **Cửa** và **Máy chấm**. Bỏ tích **Chỉ phiếu cần xem lại** để thấy cả phiếu trong mức. Thẻ **Tự duyệt (cũ)** giúp tra các phiếu cũ mà người lập đã tự duyệt trước ngày 25/12/2026.

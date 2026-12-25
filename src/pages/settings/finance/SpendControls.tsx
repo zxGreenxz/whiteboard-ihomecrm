@@ -18,7 +18,7 @@ import {
 import {
   Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle,
 } from '@/components/ui/dialog';
-import { Plus, Trash2, CheckCircle2, XCircle } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useExpenseBuildings, useOrgExpenseRules } from '@/hooks/useBuildingExpenseDirectory';
 import {
@@ -288,16 +288,15 @@ export function SwitchesTab({ orgId, route, cell }: { orgId: string; route?: str
   );
 }
 
-// ─────────────────────────────── Máy chấm thử ───────────────────────────────
+// ─────────────────────────────── Phiếu đã chấm ───────────────────────────────
 export function ShadowTab({ orgId }: { orgId: string }) {
   const [from, setFrom] = useState(daysAgo(30));
   const [to, setTo] = useState(isoDay(new Date()));
-  const [chiLech, setChiLech] = useState(false);
+  const [chiXemLai, setChiXemLai] = useState(true);
   const q = useSpendShadowReport(orgId, from, to);
-  const rows = useMemo(() => (q.data ?? []).filter((r) => !chiLech || !r.match || r.cashbook_ok === false), [q.data, chiLech]);
+  const rows = useMemo(() => (q.data ?? []).filter((r) => !chiXemLai || r.engine_status === 'UNAPPROVED'), [q.data, chiXemLai]);
   const tong = q.data?.length ?? 0;
-  const lech = (q.data ?? []).filter((r) => !r.match).length;
-  const canhBaoSo = (q.data ?? []).filter((r) => r.cashbook_ok === false).length;
+  const xemLai = (q.data ?? []).filter((r) => r.engine_status === 'UNAPPROVED').length;
 
   return (
     <div className="space-y-3">
@@ -309,13 +308,13 @@ export function ShadowTab({ orgId }: { orgId: string }) {
       <div className="flex flex-wrap items-end gap-3">
         <div className="space-y-1"><Label htmlFor="sh-tu">Từ ngày</Label><Input id="sh-tu" type="date" value={from} onChange={(e) => e.target.value && setFrom(e.target.value)} className="w-40" /></div>
         <div className="space-y-1"><Label htmlFor="sh-toi">Tới ngày</Label><Input id="sh-toi" type="date" value={to} onChange={(e) => e.target.value && setTo(e.target.value)} className="w-40" /></div>
-        <label className="flex items-center gap-2 text-sm pb-2"><Checkbox checked={chiLech} onCheckedChange={(v) => setChiLech(v === true)} />Chỉ phiếu lệch / cảnh báo sổ</label>
+        <label className="flex items-center gap-2 text-sm pb-2"><Checkbox checked={chiXemLai} onCheckedChange={(v) => setChiXemLai(v === true)} />Chỉ phiếu cần xem lại</label>
         {q.data !== undefined ? (
-          <div className="text-sm pb-2 text-muted-foreground">{tong} phiếu · <span className={lech ? 'text-amber-600 font-medium' : ''}>{lech} lệch</span> · {canhBaoSo} cảnh báo sổ</div>
+          <div className="text-sm pb-2 text-muted-foreground">{tong} phiếu · <span className={xemLai ? 'text-amber-600 font-medium' : ''}>{xemLai} cần xem lại</span></div>
         ) : q.isLoading ? <div className="pb-2"><SkeletonBar className="inline-block h-3.5 align-middle" style={{ width: '12rem' }} /></div> : null}
       </div>
       {/* Mô tả + bộ lọc ngày hiện ngay; chỉ bảng phiếu chờ dữ liệu (chủ chốt 02/10/2026). */}
-      <QueryRegion label="kết quả đối chiếu duyệt chi" queries={[q]} skeleton="table" rows={6}>
+      <QueryRegion label="phiếu đã chấm" queries={[q]} skeleton="table" rows={6}>
       {q.isLoading ? <Skeleton className="h-48 w-full" /> : (
         <div className="overflow-x-auto rounded-md border">
           <Table phoneCards>
@@ -323,12 +322,12 @@ export function ShadowTab({ orgId }: { orgId: string }) {
               <TableRow>
                 <TableHead>Ngày</TableHead><TableHead>Mã</TableHead><TableHead>Toà</TableHead><TableHead>Cửa</TableHead>
                 <TableHead>Hạng mục</TableHead><TableHead className="text-right">Số tiền</TableHead>
-                <TableHead>Lúc lập</TableHead><TableHead>Máy chấm</TableHead><TableHead>Khớp</TableHead>
+                <TableHead>Lúc lập</TableHead><TableHead>Máy chấm</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {rows.length === 0 && (
-                <TableRow><TableCell colSpan={9} className="text-center text-muted-foreground">Chưa có phiếu nào trong khoảng này.</TableCell></TableRow>
+                <TableRow><TableCell colSpan={8} className="text-center text-muted-foreground">{tong > 0 ? 'Không có phiếu nào cần xem lại trong khoảng này.' : 'Chưa có phiếu nào trong khoảng này.'}</TableCell></TableRow>
               )}
               {rows.map((r) => (
                 <TableRow key={r.voucher_id}>
@@ -345,7 +344,6 @@ export function ShadowTab({ orgId }: { orgId: string }) {
                     {r.cashbook_ok === false && <Badge variant="outline" className="mt-1 text-amber-700 border-amber-400">Không giữ sổ</Badge>}
                     {r.enforced && <Badge className="mt-1 ml-1">Đã áp</Badge>}
                   </TableCell>
-                  <TableCell>{r.match ? <CheckCircle2 className="h-4 w-4 text-emerald-600" aria-label="Khớp" /> : <XCircle className="h-4 w-4 text-amber-600" aria-label="Lệch" />}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -366,8 +364,7 @@ export function SelfApprovedTab({ orgId }: { orgId: string }) {
   return (
     <div className="space-y-3">
       <p className="text-sm text-muted-foreground max-w-3xl">
-        Phiếu mà <strong>người lập có quyền duyệt</strong> nên được duyệt luôn (giữ nguyên, không thêm thao tác) — ở đây chỉ
-        để bạn lọc và đếm được: tự duyệt lúc lập, hoặc người lập tự bấm duyệt phiếu của mình.
+        Phiếu cũ mà <strong>người lập tự duyệt</strong>, lúc lập hoặc bấm duyệt sau. Từ 25/12/2026 phiếu chi không còn bước duyệt.
       </p>
       <div className="flex flex-wrap items-end gap-3">
         <div className="space-y-1"><Label htmlFor="td-tu">Từ ngày</Label><Input id="td-tu" type="date" value={from} onChange={(e) => e.target.value && setFrom(e.target.value)} className="w-40" /></div>
@@ -416,7 +413,7 @@ export function SpendStatus({ orgId }: { orgId: string }) {
           <div className="flex flex-wrap items-center gap-x-6 gap-y-2 rounded-md border p-3 text-sm">
             <div className="flex items-center gap-2">Bộ máy: {r ? <Badge variant={r.tone}>{r.text}</Badge> : 'Chưa xác định trạng thái'}</div>
             <div>Chạy thử từ: <strong>{status.data.shadow_since ? status.data.shadow_since.slice(0, 10) : 'chưa có phiếu'}</strong></div>
-            <div>30 ngày: <strong>{status.data.decisions_30d}</strong> phiếu chấm, <strong className={status.data.mismatches_30d ? 'text-amber-600' : ''}>{status.data.mismatches_30d}</strong> lệch, {status.data.enforced_30d} đã áp</div>
+            <div>30 ngày: <strong>{status.data.decisions_30d}</strong> phiếu chấm, {status.data.enforced_30d} đã áp</div>
             <div>Cảnh báo sổ: <strong>{status.data.cashbook_warn_30d}</strong></div>
             <div>Công tắc bật: <strong>{status.data.switches_on}</strong></div>
             {status.data.errors_7d > 0 && <div className="text-destructive">Lỗi máy 7 ngày: {status.data.errors_7d}</div>}

@@ -168,7 +168,7 @@ function CompanyExpenses({ orgId }: { orgId: string }) {
       <TabsTrigger value="costs">Chi phí theo tòa</TabsTrigger>
       <TabsTrigger value="rules">Luật hạng mục</TabsTrigger>
       <TabsTrigger value="switches">Phạm vi áp dụng</TabsTrigger>
-      <TabsTrigger value="audit">Lịch sử duyệt</TabsTrigger>
+      <TabsTrigger value="audit">Phiếu cần xem lại</TabsTrigger>
     </TabsList>}
     <TabsContent value="costs" forceMount className="data-[state=inactive]:hidden">
       <ExpenseDirectory orgId={orgId} access={access}/>
@@ -179,7 +179,7 @@ function CompanyExpenses({ orgId }: { orgId: string }) {
       <TabsContent value="audit" className="space-y-4">
         <SpendStatus orgId={orgId}/>
         <Tabs defaultValue="decisions"><TabsList>
-          <TabsTrigger value="decisions">Máy chấm thử</TabsTrigger><TabsTrigger value="self">Tự duyệt</TabsTrigger>
+          <TabsTrigger value="decisions">Phiếu đã chấm</TabsTrigger><TabsTrigger value="self">Tự duyệt (cũ)</TabsTrigger>
         </TabsList>
           <TabsContent value="decisions"><ShadowTab orgId={orgId}/></TabsContent>
           <TabsContent value="self"><SelfApprovedTab orgId={orgId}/></TabsContent>
