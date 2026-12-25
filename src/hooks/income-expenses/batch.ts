@@ -7,7 +7,7 @@ import {formatPendingTime,priorAttemptSettled,type FinancialPendingRecord,type P
 import {GUI_LAI} from '@/hooks/thu-chi/doiChieu';
 import {lamMoiThuChi} from '@/hooks/thu-chi/lamMoi';
 import {readCreatedVoucherReceipts} from '@/lib/createdVoucherReceipt';
-import {goiHuy} from '@/lib/thuChi/cuaMayChu';
+import {goiHuy,goiSua} from '@/lib/thuChi/cuaMayChu';
 import {gopCau} from '@/lib/thuChi/hopDong';
 import {cauLapPhieuTong} from '@/lib/thuChi/lapPhieu';
 import {loiLapPhieu} from '@/lib/thuChi/loiLapPhieu';
@@ -22,7 +22,7 @@ import { loadIncomeExpenseAccountingClassResolver } from "./accountingClass";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import { withOrg, withOrgAll } from "@/lib/orgPayload";
 import { baoLapPhieu } from "./baoPhieuVuaLap";
-import { reviseIncomeExpense, VOUCHER_QUERY_KEYS } from "./revisions";
+import { VOUCHER_QUERY_KEYS } from "./revisions";
 import { revisionErrorMessage } from "@/lib/incomeExpenseRevision";
 
 // Compat gateway V2 (Stage-7b drain): RPC chưa có trong generated types cho tới
@@ -783,16 +783,14 @@ export const useUpdateBatchAccount = () => {
       for (const r of live) {
         if (r.account_id === accountId) continue;
         try {
-          const result = await reviseIncomeExpense({
+          // Mã gồm cả sổ đích: phiếu chưa vào sổ thì máy chủ trả lại kết quả cũ theo mã mà KHÔNG so nội dung, nên lần chạy
+          // lại sang sổ khác phải là mã khác (không thì nhận "đã đổi" của lần trước trong khi phiếu vẫn ở sổ cũ).
+          const result = await goiSua({
             voucherId: r.id,
             expectedApprovalVersion: Number(r.approval_version),
             patch: { account_id: accountId },
             reason,
-            // Mã gồm cả sổ đích: revise_pending_income_expense_v1 trả lại kết quả cũ theo mã mà KHÔNG so nội dung, nên lần
-            // chạy lại sang sổ khác phải là mã khác (không thì nhận "đã đổi" của lần trước trong khi phiếu vẫn ở sổ cũ).
-            idempotencyKey:`${progress.requestKey}:${r.id}:${accountId}`,
-          });
-          if(result.id!==r.id)throw new TypeError('Chưa xác nhận được đúng phiếu vừa đổi sổ.');
+          }, `${progress.requestKey}:${r.id}:${accountId}`);
           if (result.changed) { count++; completedIds.push(r.id); progress.completed.push({id:r.id,label:`Đã đổi sổ phiếu ${r.code??r.id}`}); }
         } catch (error) {
           if(!completedIds.length && isConfirmedFinancialRejection(error))throw error;
@@ -801,7 +799,7 @@ export const useUpdateBatchAccount = () => {
       }
 
       return { count };
-      // Cách A (đợt 6): chạy lại ngay. revise_pending_income_expense_v1 (production 25/11/2026) khoá công ty rồi khoá phiếu
+      // Cách A (đợt 6): chạy lại ngay. Phiếu chưa vào sổ đi tới revise_pending_income_expense_v1, hàm này khoá công ty rồi khoá phiếu
       // FOR UPDATE trước khi tra mã và so phiên bản; vòng trên đọc lại phiếu và bỏ qua phiếu đã ở đúng sổ, nên lần chạy lại
       // chỉ đổi phần còn thiếu, không đổi một phiếu hai lần.
       },async()=>({outcome:'not-written',serverDedupesRequestKey:true}),selectedOrganizationId??undefined);

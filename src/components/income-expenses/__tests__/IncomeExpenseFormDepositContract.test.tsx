@@ -27,7 +27,8 @@ vi.mock('@/hooks/income-expenses/formCreatePending', () => ({
 }));
 const hold = vi.hoisted(() => ({ occupancy: null as import('@/lib/depositPassNotice').DepositOccupancy | null, refetch: vi.fn() }));
 vi.mock('@/hooks/useDepositIncomeHold', () => ({ useDepositIncomeHold: () => ({ ...hold, data: null, isLoading: false, isError: false }) }));
-vi.mock('@/hooks/income-expenses/revisions', () => ({ useReviseIncomeExpense: () => ({ mutateAsync: vi.fn(), isPending: false }) }));
+vi.mock('@/hooks/thu-chi/useThuChiSua', () => ({ useThuChiSua: () => ({ mutateAsync: vi.fn(), isPending: false }) }));
+vi.mock('@/hooks/thu-chi/useThuChiNut', () => ({ useThuChiNut: () => ({ data: {}, isFetching: false, refetch: vi.fn() }) }));
 vi.mock('@/hooks/income-expenses/forfeitKqkd', () => ({ useSetForfeitVoucherKqkd: () => ({ mutateAsync: vi.fn(), isPending: false }) }));
 vi.mock('@/hooks/income-expenses/financeV2Mutations', () => ({ useMyCashbookAccessV2: () => ({ data: undefined }) }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ data: { id: 'u1' } }) }));

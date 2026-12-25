@@ -41,6 +41,8 @@ interface AttachmentUploadProps {
    * không bao giờ xoá file.
    */
   deleteOnRemove?: boolean;
+  /** Ảnh chỉ xem, không có nút X: chứng từ của phiếu đã vào sổ quỹ. */
+  keep?: readonly string[];
 }
 
 /**
@@ -82,6 +84,7 @@ export default function AttachmentUpload({
   onFailuresChange,
   renderPicker,
   deleteOnRemove = true,
+  keep,
 }: AttachmentUploadProps) {
   const [isUploading, setIsUploading] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
@@ -413,7 +416,7 @@ export default function AttachmentUpload({
                   className="w-full h-full object-cover"
                 />
               )}
-              {!disabled && (
+              {!disabled && !keep?.includes(url) && (
                 <button
                   type="button"
                   onClick={() => handleRemove(url)}

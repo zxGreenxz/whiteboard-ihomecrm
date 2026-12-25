@@ -21,6 +21,7 @@ const phieu = (id: string, p: Record<string, unknown> = {}) => ({
   id, code: `PC-${id}`, name: `Phiếu ${id}`, type: 'EXPENSE', total_amount: 100, approval_status: 'UNAPPROVED', posting_status: 'UNPOSTED',
   posting_mode: 'CASHBOOK', system_source: null, voucher_date: '2026-12-01', items: [], attachments: [], repeat_cycle: 'NONE', ...p,
 }) as unknown as IncomeExpenseWithRelations;
+const sua = (reason: string | null = null): ThuChiNut['edit'] => ({ allowed: !reason, reason, locked: {}, needReason: false, postedOn: '2026-12-01', cashbookId: 'a1' });
 const nut = (id: string, state: ThuChiNut['state'], pay: Partial<ThuChiNut['pay']> = {}, canhBao?: string): ThuChiNut => ({
   voucherId: id, state, pay: { allowed: true, reason: null, lockedCashbookId: null, hasImage: false, ...pay },
   undo: { allowed: true, reason: null }, cancel: { allowed: true, reason: null, mode: 'THUONG', effects: [] },
@@ -37,8 +38,8 @@ const cacNut = {
   a: nut('a', 'CHUA_CHI'), b: nut('b', 'CHUA_CHI'), c: nut('c', 'CHUA_CHI', { allowed: false, reason: 'Bạn không giữ sổ quỹ nào.' }),
   d: nut('d', 'DA_CHI', {}, 'Vượt mức 1.000.000 đ.'),
 };
-const ve = (chon: IncomeExpenseWithRelations[] = [], vouchers = cac, them: Partial<ComponentProps<typeof IncomeExpenseList>> = {}) => {
-  const actions = { nut: cacNut, pay: vi.fn(), undo: vi.fn(), cancel: vi.fn(), history: vi.fn(), verify: vi.fn() };
+const ve = (chon: IncomeExpenseWithRelations[] = [], vouchers = cac, them: Partial<ComponentProps<typeof IncomeExpenseList>> = {}, lenh: { nut?: Record<string, ThuChiNut> } = {}) => {
+  const actions = { nut: cacNut as Record<string, ThuChiNut>, pay: vi.fn(), undo: vi.fn(), cancel: vi.fn(), history: vi.fn(), verify: vi.fn(), edit: vi.fn(), ...lenh };
   const selection = { selected: chon, toggle: vi.fn(), clear: vi.fn() };
   render(
     <IncomeExpenseList vouchers={vouchers} isLoading={false} onView={vi.fn()} actions={actions as unknown as VoucherActions} selection={selection}
@@ -60,6 +61,15 @@ it('mỗi dòng có nút theo câu trả lời của máy chủ, phiếu lương
   expect(actions.undo).toHaveBeenCalledExactlyOnceWith(cac[3]);
   expect((dong('c').getByRole('button', { name: 'Chi: Bạn không giữ sổ quỹ nào.' }) as HTMLButtonElement).disabled).toBe(true);
   expect(screen.queryByRole('button', { name: /^(Duyệt|Huỷ duyệt|Mở lại)/ })).toBeNull();
+});
+
+it('phiếu Đã chi có nút Sửa theo câu trả lời của máy chủ: sáng thì mở biểu mẫu, bị chặn thì mờ kèm lý do', () => {
+  const daChi = [phieu('d', { approval_status: 'APPROVED', posting_status: 'POSTED' }), phieu('e', { approval_status: 'APPROVED', posting_status: 'POSTED' })];
+  const { actions } = ve([], daChi, {}, { nut: { d: { ...nut('d', 'DA_CHI'), edit: sua() }, e: { ...nut('e', 'DA_CHI'), edit: sua('Sổ quỹ đã chốt tới 30/11.') } } });
+  fireEvent.click(dong('d').getByRole('button', { name: 'Sửa phiếu' }));
+  expect(actions.edit).toHaveBeenCalledExactlyOnceWith(daChi[0]);
+  expect((dong('e').getByRole('button', { name: 'Sửa: Sổ quỹ đã chốt tới 30/11.' }) as HTMLButtonElement).disabled).toBe(true);
+  expect(dong('e').getByTitle('Sửa: Sổ quỹ đã chốt tới 30/11.')).toBeTruthy();
 });
 
 it('nhãn trạng thái là Chưa chi, Đã chi; phiếu vượt mức có dấu cảnh báo', () => {

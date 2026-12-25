@@ -290,7 +290,7 @@ export const usePayPeriodFee = () => {
   });
 };
 
-// ── Sửa phiếu Chưa chi. Thêm ảnh, ghi chú vào phiếu đã chi: useAnnotateIncomeExpense ──
+// ── Sửa phiếu Chưa chi. Thêm ảnh, ghi chú vào phiếu đã chi: useThuChiSua ──
 export const useUpdatePeriodFee = () => {
   const qc = useQueryClient();
   return useMutation({

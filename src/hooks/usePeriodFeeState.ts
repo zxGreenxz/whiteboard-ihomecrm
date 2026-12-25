@@ -58,7 +58,7 @@ import { soChonSan } from '@/lib/quickEntry/cashbook';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useSoMinhGiu } from '@/hooks/thu-chi/useSoMinhGiu';
 import { useThuChiNut } from '@/hooks/thu-chi/useThuChiNut';
-import { useAnnotateIncomeExpense } from '@/hooks/income-expenses/annotateMutations';
+import { useThuChiSua } from '@/hooks/thu-chi/useThuChiSua';
 import { useUiPreferences, useSetUiPreference } from '@/hooks/useUiPreferences';
 import { useReceiptPasteTarget } from '@/hooks/useReceiptPasteTarget';
 import {
@@ -117,6 +117,8 @@ export interface FeeEditTarget {
    * vì nuốt im lặng sổ/ảnh của bản lưu trước.
    */
   updatedAt: string | null;
+  /** Phiên bản phiếu lúc mở hộp, gửi kèm khi sửa ghi chú của phiếu đã chi. */
+  phienBan: { expectedApprovalVersion?: number | null; expectedPostingVersion?: number | null };
 }
 
 /** Xác nhận đóng trùng (RPC trả warning). */
@@ -167,7 +169,7 @@ export function usePeriodFeeState(
   const setPref = useSetUiPreference();
   const payMut = usePayPeriodFee();
   const updateMut = useUpdatePeriodFee();
-  const annotateMut = useAnnotateIncomeExpense();
+  const suaMut = useThuChiSua();
   const upsertCfg = useUpsertFeeAccount();
 
   const key = category.serverKey;
@@ -306,8 +308,8 @@ export function usePeriodFeeState(
       } else if (mode.startsWith('quick:')) {
         // Cùng cửa thêm ảnh với trang Thu chi: máy chủ nối thêm nên không đè ảnh người khác vừa đính,
         // phiếu đã chi vẫn thêm được. Cửa đó tự báo kết quả.
-        try { await annotateMut.mutateAsync({ voucherId: mode.slice('quick:'.length), addAttachments: [url] }); }
-        catch { /* useAnnotateIncomeExpense đã báo lỗi, không báo hai lần */ }
+        try { await suaMut.mutateAsync({ voucherId: mode.slice('quick:'.length), attachmentUrls: [url] }); }
+        catch { /* useThuChiSua đã báo lỗi, không báo hai lần */ }
       } else {
         patch((s) => ({ attach: { ...s.attach, [bId!]: url } }));
         toast.success('Đã đính kèm ảnh phiếu');
@@ -479,6 +481,7 @@ export function usePeriodFeeState(
       notesOriginal: v.notes ?? '',
       isAuto: v.isAuto,
       updatedAt: v.updatedAt ?? null,
+      phienBan: { expectedApprovalVersion: nut.data?.[v.id]?.approvalVersion, expectedPostingVersion: nut.data?.[v.id]?.postingVersion },
     });
   };
   const submitEdit = async (args: {
@@ -506,16 +509,20 @@ export function usePeriodFeeState(
           expectedUpdatedAt: t.updatedAt,
         });
         toast.success('Đã lưu thay đổi phiếu');
-      } else {
-        // Phiếu khoá số tiền (hoặc người chỉ được thêm ảnh): cùng cửa thêm ảnh, ghi chú với trang Thu chi. Cửa đó tự báo kết quả.
-        await annotateMut.mutateAsync({ voucherId: t.voucherId, addAttachments: t.newAttachments, notes });
+      } else if (t.newAttachments.length || notes !== null) {
+        // Phiếu khoá số tiền (hoặc người chỉ được thêm ảnh): cùng cửa Sửa với trang Thu chi. Cửa đó tự báo kết quả.
+        await suaMut.mutateAsync({
+          voucherId: t.voucherId,
+          attachmentUrls: t.newAttachments,
+          ...(notes === null ? {} : { patch: { notes }, ...t.phienBan }),
+        });
       }
       setEditTarget(null);
     } catch (ex) {
       const message = suaPhieu ? feeFailureMessage(ex, "sửa phiếu phí") : voucherFailureMessage(ex, "lưu chứng từ và ghi chú");
       setEditError(message);
       if (suaPhieu) toast.error(message);
-      if (voucherOutcomeUnknown(ex)) setBlockedEdits(ids => new Set([...ids, t.voucherId]));
+      if (suaPhieu && voucherOutcomeUnknown(ex)) setBlockedEdits(ids => new Set([...ids, t.voucherId]));
     }
   };
 
@@ -533,6 +540,6 @@ export function usePeriodFeeState(
     submitPay,
     dupConfirm, confirmPayDup, closeDupConfirm: () => setDupConfirm(null),
     editTarget, openEdit, submitEdit, closeEdit: () => setEditTarget(null),
-    saving: updateMut.isPending || annotateMut.isPending,
+    saving: updateMut.isPending || suaMut.isPending,
   };
 }

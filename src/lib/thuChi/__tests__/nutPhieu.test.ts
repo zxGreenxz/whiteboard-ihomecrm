@@ -42,6 +42,12 @@ it('câu dưới hàng nút: gộp các việc cùng một lý do, phiếu thu n
   expect(cauChuaBamDuoc(cacNutTien(nut('CHUA_CHI')), false)).toEqual([]);
 });
 
+it('câu dưới hàng nút có cả Sửa: cùng lý do với Hoàn tác, chỉ khác động từ, thì nói một lần', () => {
+  const daChi = (undo: string | null) => cacNutTien(nut('DA_CHI', { undo: { allowed: !undo, reason: undo } }));
+  expect(cauChuaBamDuoc(daChi('Chỉ người giữ sổ mới hoàn tác được.'), false, 'Chỉ người giữ sổ mới sửa được.')).toEqual(['Chưa hoàn tác, sửa được: Chỉ người giữ sổ mới hoàn tác được.']);
+  expect(cauChuaBamDuoc(daChi(null), false, 'Sổ quỹ đã chốt tới 30/11.')).toEqual(['Chưa sửa được: Sổ quỹ đã chốt tới 30/11.']);
+});
+
 it('chỉ phiếu Chưa chi mà máy chủ cho Chi mới tick chọn được', () => {
   expect(chonChiDuoc(nut('CHUA_CHI'))).toBe(true);
   expect(chonChiDuoc(nut('CHO_THU'))).toBe(false);

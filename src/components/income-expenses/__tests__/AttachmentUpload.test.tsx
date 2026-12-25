@@ -157,6 +157,12 @@ describe('AttachmentUpload — X chỉ xoá file tải lên trong lần mở nà
     expect(H.xoaFile).not.toHaveBeenCalled();
   });
 
+  it('keep: ảnh của phiếu đã vào sổ không có nút X, ảnh khác vẫn gỡ được', () => {
+    render(<AttachmentUpload attachments={[ANH_CU, `${KHO}moi.jpg`]} onChange={vi.fn()} userId="u1" keep={[ANH_CU]} />);
+    expect(document.querySelectorAll('img')).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: /[Xx]o[áa]|[Gg]ỡ/ })).toHaveLength(1);
+  });
+
   it('X trên ảnh vừa tải trong lần mở này xoá đúng file đó khỏi kho, ảnh cũ còn nguyên', async () => {
     render(<Khung dau={[ANH_CU]} />);
     const { url, path } = await taiAnhMoi();
