@@ -356,6 +356,39 @@ describe('phiếu chưa vào sổ', () => {
   });
 });
 
+describe('chi nhiều phiếu khi có phiếu vừa bị sửa', () => {
+  const dangThay = async (ds) => Promise.all(ds.map(async (ie) => { const p = await n.phieu(ie); return { voucherId: ie, expectedApprovalVersion: p.bacDuyet, expectedPostingVersion: p.bacSo }; }));
+  const chuaChi = async (ds) => { for (const ie of ds) expect([await n.phieu(ie), await n.butToan(ie)]).toMatchObject([{ duyet: 'UNAPPROVED', so: 'UNPOSTED' }, []]); };
+
+  it('hai phiếu bị sửa bù nhau nên tổng không đổi: từ chối, nêu đúng phiếu, không phiếu nào được chi; tải lại thì chi được', async () => {
+    const [a, b, c] = [await lapXong(), await lapXong(), await lapXong()], ds = [a, b, c], doi = await moc(), { code } = await n.mot('SELECT code FROM public.income_expenses WHERE id=$1', [b]);
+    const lucMo = await dangThay(ds), cau = (them) => n.bam(GIU_AB, lenh.chiNhieu(ds, SO_A, { expectedTotal: TIEN * 3, ...them }));
+    xong(await sua(LAP, b, { items: hang(TIEN + 50_000), reason: LY_DO }));
+    expect(await cau({ expectedVersions: lucMo })).toMatchObject({ ma: 'PT409', loi: expect.stringContaining(code) });
+    xong(await sua(LAP, c, { items: hang(TIEN - 50_000), reason: LY_DO }));
+    expect(await cau({ expectedVersions: lucMo })).toMatchObject({ ma: 'PT409' });
+    await chuaChi(ds);
+    expect(await doi()).toEqual([0, 0]);
+    // Người bấm tải lại, thấy số mới rồi bấm lại.
+    expect(xong(await cau({ expectedVersions: await dangThay(ds) }))).toMatchObject({ count: 3, total: TIEN * 3 });
+    expect(await doi()).toEqual([-TIEN * 3, 0]);
+  });
+
+  it('một phiếu được chi rồi hoàn tác trong lúc hộp đang mở: phiên bản sổ đổi nên cũng từ chối', async () => {
+    const ds = [await lapXong(), await lapXong()], lucMo = await dangThay(ds);
+    xong(await n.bam(GIU_AB, lenh.chi(ds[1], SO_A))); xong(await n.bam(GIU_AB, lenh.hoanTac(ds[1])));
+    expect(await n.bam(GIU_AB, lenh.chiNhieu(ds, SO_A, { expectedVersions: [lucMo[0], { ...lucMo[1], expectedApprovalVersion: null }] }))).toMatchObject({ ma: 'PT409' });
+    await chuaChi(ds.slice(0, 1));
+  });
+
+  it('gửi lại đúng lần bấm đó thì nhận kết quả cũ, dù phiên bản nay đã tăng; web bản cũ không gửi phiên bản vẫn chi được', async () => {
+    const ds = [await lapXong(), await lapXong()], cau = lenh.chiNhieu(ds, SO_A, { expectedVersions: await dangThay(ds) }), dau = xong(await n.bam(GIU_AB, cau)), doi = await moc();
+    expect(xong(await n.bam(GIU_AB, cau))).toEqual(dau);
+    expect(await doi()).toEqual([0, 0]);
+    expect(xong(await n.bam(GIU_AB, lenh.chiNhieu([await lapXong(), await lapXong()], SO_A)))).toMatchObject({ count: 2 });
+  });
+});
+
 describe('ô nào sáng trong thu_chi_thao_tac_v1 thì lưu được ô đó', () => {
   const TRANG_THAI = {
     'chưa chi': () => lapXong(),

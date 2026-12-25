@@ -90,8 +90,16 @@ export interface ThuChiChiInput extends LanChi {
   expectedApprovalVersion?: number | null;
   expectedPostingVersion?: number | null;
 }
+/** Hai phiên bản của một phiếu mà người bấm đang nhìn thấy. */
+export interface PhienBanPhieu {
+  voucherId: string;
+  expectedApprovalVersion?: number | null;
+  expectedPostingVersion?: number | null;
+}
 export interface ThuChiChiNhieuInput extends LanChi {
   voucherIds: readonly string[];
+  /** Phiên bản từng phiếu. Phiếu nào vừa có người đổi thì máy chủ nêu tên phiếu đó và không chi phiếu nào. */
+  expectedVersions?: readonly PhienBanPhieu[];
   /** Tổng tiền người bấm nhìn thấy. Máy chủ thấy khác (có phiếu vừa bị sửa) thì không chi phiếu nào. */
   expectedTotal?: number;
 }
