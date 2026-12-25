@@ -17,6 +17,7 @@ import { format } from "date-fns";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { formatVND } from "@/lib/utils";
 import { InlineSkeleton } from "@/components/loading/LoadingState";
+import CashbookStopAction from "@/components/cashbooks/CashbookStopAction";
 
 interface Props {
   open: boolean;
@@ -182,6 +183,9 @@ export function CashbookDetailDialog({
                 value={format(new Date(account.lock_date), "dd-MM-yyyy")}
               />
             )}
+            {account.stopped_at && (
+              <Row label="Ngưng dùng từ:" value={format(new Date(account.stopped_at), "dd-MM-yyyy")} />
+            )}
             {account.description && (
               <Row label="Mô tả:" value={account.description} />
             )}
@@ -190,6 +194,7 @@ export function CashbookDetailDialog({
           <Button variant="outline" className="mt-4 w-full" onClick={() => { onOpenChange(false); onReopenHistory(account); }}>
             <History className="mr-2 h-4 w-4" />Lịch sử mở khóa
           </Button>
+          <CashbookStopAction book={account} onDone={() => onOpenChange(false)} />
 
           {/* CTA: Xem thu chi */}
           <button
@@ -203,7 +208,7 @@ export function CashbookDetailDialog({
         </div>
 
         {/* Footer actions */}
-        <footer className="border-t border-zinc-200 px-4 py-3 bg-white flex items-center justify-end gap-6">
+        {!account.stopped_at && <footer className="border-t border-zinc-200 px-4 py-3 bg-white flex items-center justify-end gap-6">
           <button
             type="button"
             onClick={() => {
@@ -230,7 +235,7 @@ export function CashbookDetailDialog({
             </span>
             <span className="text-xs">Xoá</span>
           </button>
-        </footer>
+        </footer>}
 
         {/* Đệm safe-area cho iPhone notch */}
         {isMobile && (

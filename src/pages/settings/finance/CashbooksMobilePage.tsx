@@ -11,6 +11,7 @@ import CashbookForm from "@/components/cashbooks/CashbookForm";
 import CloseCashbookDialog from "@/components/cashbooks/CloseCashbookDialog";
 import ReopenCashbookDialog from "@/components/cashbooks/ReopenCashbookDialog";
 import CashbookReopenAction from "@/components/cashbooks/CashbookReopenAction";
+import CashbookStopAction from "@/components/cashbooks/CashbookStopAction";
 import CashbookClosingInbox, { closureRecordPath } from "@/components/cashbooks/CashbookClosingInbox";
 import ReceivingCashbookSettings from "@/components/cashbooks/ReceivingCashbookSettings";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -122,7 +123,7 @@ export default function CashbooksMobilePage() {
     [closingData, detail],
   );
 
-  const detailCanManage = !accountsQuery.isError && funds.find((f) => f.id === detail?.id)?.can_manage === true;
+  const detailCanManage = !detail?.stopped_at && !accountsQuery.isError && funds.find((f) => f.id === detail?.id)?.can_manage === true;
   const detailCanClose = !!detail && detailCanManage && !detail.lock_date;
 
   return (
@@ -218,6 +219,7 @@ export default function CashbooksMobilePage() {
                           <div style={{ minWidth: 0 }}>
                             <div className="fund-nm">
                               <b>{f.name}</b>
+                              {f.stopped_at && <span className="fund-lock">Đã ngưng</span>}
                               {locked && (
                                 <span className="fund-lock"><Lock />Khoá</span>
                               )}
@@ -302,6 +304,7 @@ export default function CashbooksMobilePage() {
                   <div className="cdh-body">
                     <div className="cdh-name">{detail.name}</div>
                     <div className="cdh-sub">
+                      {detail.stopped_at && <span className="fund-lock">Đã ngưng</span>}
                       {detail.lock_date && <span className="fund-lock"><Lock />Đang khoá</span>}
                       <span className="cdh-phone">Phụ trách: {detail.owner_name || "—"}</span>
                     </div>
@@ -348,17 +351,19 @@ export default function CashbooksMobilePage() {
                     <ReceiptText />
                     Xem thu chi
                   </button>
-                  <button
-                    className="primary"
-                    onClick={() => {
-                      setEditing(detail);
-                      setDetail(null);
-                      setFormOpen(true);
-                    }}
-                  >
-                    <Pencil />
-                    Sửa sổ
-                  </button>
+                  {!detail.stopped_at && (
+                    <button
+                      className="primary"
+                      onClick={() => {
+                        setEditing(detail);
+                        setDetail(null);
+                        setFormOpen(true);
+                      }}
+                    >
+                      <Pencil />
+                      Sửa sổ
+                    </button>
+                  )}
                 </div>
 
                 <div className="sheet-acts" style={{ marginTop: 8 }}>
@@ -366,8 +371,9 @@ export default function CashbooksMobilePage() {
                     <History />Lịch sử mở khóa
                   </button>
                 </div>
-                <CashbookReopenAction cashbookId={detail.id} locked={!!detail.lock_date}
+                <CashbookReopenAction cashbookId={detail.id} locked={!!detail.lock_date && !detail.stopped_at}
                   onClick={() => { setReopenTarget(detail); setDetail(null); }} />
+                <CashbookStopAction book={detail} onDone={() => setDetail(null)} />
 
                 {/* Chốt sổ đứng riêng một hàng, dưới các thao tác thường ngày. */}
                 {detailCanClose && (
@@ -387,7 +393,7 @@ export default function CashbooksMobilePage() {
                     </button>
                   </div>
                 )}
-                {!!detail.lock_date && (
+                {!!detail.lock_date && !detail.stopped_at && (
                   <p style={{ margin: "10px 2px 0", fontSize: 12, color: "#8d8678", display: "flex", gap: 6 }}>
                     <FileText size={14} />
                     Sổ đã chốt tới {detail.lock_date}. Chỉ chủ tổ chức được mở khóa và phải ghi lý do.

@@ -25,7 +25,7 @@ export function IncomeExpenseFilterChips({
   onChange,
 }: Props) {
   const { data: buildings } = useBuildings({ includeVirtual: true });
-  const { data: accounts } = useAccounts();
+  const { data: accounts } = useAccounts({ history: true });
   const { data: incomeTypes } = useIncomeExpenseTypes("income");
   const { data: expenseTypes } = useIncomeExpenseTypes("expense");
   const { data: staffUsers } = useStaffUsers();

@@ -100,7 +100,7 @@ function IncomeExpenseBatchDetailContent({
   const { data: nut } = useThuChiNut(useMemo(() => (batch?.vouchers ?? []).map((v) => v.id), [batch]));
   const isMobile = useIsMobile();
   const { data: isAdmin = false } = useIsAdmin();
-  const accountsQuery=useAccounts();
+  const accountsQuery=useAccounts({ keep: batch?.vouchers[0]?.account_id });
   const {data:accounts=[]}=accountsQuery;
   const updateBatchAccount = useUpdateBatchAccount();
   const [changeError,setChangeError]=useState<unknown>(null);

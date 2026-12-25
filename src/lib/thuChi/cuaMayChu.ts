@@ -19,7 +19,7 @@ import {
   type ThuChiTraLuongResult,
 } from './hopDong';
 
-interface LoiRpc { code?: string; message?: string }
+export interface LoiRpc { code?: string; message?: string }
 /** Hợp đồng gửi khai bằng kiểu của ./hopDong; types.ts chỉ biết đó là một khối JSON. */
 const khoi = (input: object, idempotencyKey: string): Json => ({ ...input, idempotencyKey }) as Json;
 
@@ -39,7 +39,7 @@ function cauChoNguoiBam(error: LoiRpc, op: ProfitLedgerOperation): string | null
   const raw = error.message ?? '';
   return periodBlockMessage(raw) ?? readableServerText(raw, 600);
 }
-function nemLoi(error: LoiRpc, op: ProfitLedgerOperation): never {
+export function nemLoi(error: LoiRpc, op: ProfitLedgerOperation): never {
   const cau = cauChoNguoiBam(error, op);
   throw cau ? new FinancialWorkflowError(cau, 'failure', [], error) : error;
 }
