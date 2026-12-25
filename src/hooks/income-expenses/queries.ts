@@ -4,7 +4,7 @@ import { useQuery, keepPreviousData } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { readsBetweenBatches } from "@/lib/moneyBatch";
 import { NGUON_CHENH_LECH_CHOT_SO, VOUCHER_SOURCES } from "@/lib/voucherSources";
-import { phieuTongKhop } from "@/lib/thuChi/boLoc";
+import { phieuTongKhop, trangThaiDangLoc } from "@/lib/thuChi/boLoc";
 import { batBuoc } from "@/lib/queryGuard";
 import { monthToStartDate, monthToEndDate } from "@/lib/monthPeriod";
 import { getAllIeTypesCached, type IeTypeLite } from "@/lib/ieTypesCache";
