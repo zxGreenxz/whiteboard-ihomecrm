@@ -29,7 +29,7 @@ Màn **Lương của tôi** là nơi nhân viên vận hành tự xem tiền lư
 ![Bước 1 - Màn Lương của tôi trên điện thoại của demo.quanly: tổng thu nhập tích luỹ 8.000.000đ, chip Lương cứng +8tr, Còn nhận 8.000.000 và chặng nhiệm vụ tháng](./images/buoc-01-mobile.webp)
 
 - **Tổng thu nhập** = lương cứng + thưởng việc + đầu tư + hoa hồng (trước khi trừ).
-- **Còn nhận** = thực nhận (đã trừ ứng lương và tiền phòng) − phần đã trả. Góc phải hiện **Đã trả …** khi đã có phiếu lương được duyệt, nếu chưa thì hiện **Chuỗi** ngày liên tục.
+- **Còn nhận** = thực nhận (đã trừ ứng lương và tiền phòng) − phần đã trả. Góc phải hiện **Đã trả …** khi công ty đã chi lương cho bạn, nếu chưa thì hiện **Chuỗi** ngày liên tục.
 - Bấm một chip để mở bảng chi tiết của khoản đó (ví dụ từng dòng thưởng, từng phiếu hoa hồng, khoản ứng, khấu trừ tiền phòng).
 
 **Bước 2**: Kéo xuống để xem **Chặng nhiệm vụ tháng** (các mốc **Khởi động**, **Bứt phá**, **Lương cứng**, **Vô địch** theo mục tiêu thu nhập), bốn ô **Thợ sửa chữa**, **Cú đêm** (HĐ ngoài giờ / CN / lễ), **Chuỗi lửa**, **Chuyên cần** (số ngày công), danh sách **Nhiệm vụ đã hoàn thành** (**Tất cả ›**) và **Hành trình 6 tháng** để so sánh các tháng.
@@ -47,11 +47,11 @@ Màn **Lương của tôi** là nơi nhân viên vận hành tự xem tiền lư
 **Bước 4**: Đổi tháng bằng **‹ ›** ở đầu màn. Bạn lùi được về các tháng cũ, nhưng không xem vượt mốc tháng được phép. Mặc định bạn thấy **tháng trước** cho tới khi tháng trước được quản trị **chốt**, sau đó mới thấy tháng hiện tại; quản trị có thể bật/tắt riêng từng tháng ở **Tháng hiển thị cho nhân viên**.
 
 ::: warning Số của tháng chưa chốt là tạm tính
-Với tháng chưa chốt, số có thể đổi khi bạn làm thêm việc, ký thêm hợp đồng, khi phiếu hoa hồng được duyệt hoặc khi quản trị loại một việc khỏi thưởng. Chỉ khi quản trị **chốt kỳ**, số mới đóng băng.
+Với tháng chưa chốt, số có thể đổi khi bạn làm thêm việc, ký thêm hợp đồng, khi có thêm phiếu hoa hồng hoặc khi quản trị loại một việc khỏi thưởng. Chỉ khi quản trị **chốt kỳ**, số mới đóng băng.
 :::
 
 ::: warning "Còn nhận" không phải trạng thái đã nhận tiền
-Thực nhận và phần **Đầu tư** cho biết số được tính cho bạn. Phiếu chi lương do quản trị lập phải được **duyệt**, và tiền chỉ thật sự ra khỏi sổ quỹ khi phiếu ở trạng thái **Đã Chi** (`posting_status = POSTED`).
+Thực nhận và phần **Đầu tư** cho biết số được tính cho bạn. Tiền chỉ thật sự được trả khi phiếu lương là **Đã chi**; lúc đó góc phải mới hiện **Đã trả …**.
 :::
 
 ::: tip Thưởng ngay khi hoàn thành việc

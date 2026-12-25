@@ -45,11 +45,11 @@ Trang chi tiết gom trạng thái, ba ô tiền (tổng – đã thu – còn p
 ## Thu, hoàn tác và hoàn tiền
 
 - Nút **Ghi nhận thanh toán** mở luồng [Thu tiền tại hoá đơn](/03-quan-ly-van-hanh/thu-tien-hoa-don/). Nút ẩn khi hoá đơn đã thu đủ hoặc bạn không có quyền.
-- Khi một lần thu bị sai, mở **Các lần thanh toán** (nút **(Xem)** ở cột **Đã thanh toán** của danh sách) để **Hoàn tác** (bắt buộc ghi lý do) hoặc **Đổi hình thức thu**. Hệ thống giữ dấu vết kiểm toán; không xoá phiếu thu.
+- Khi một lần thu bị sai, mở **Các lần thanh toán** (nút **(Xem)** ở cột **Đã thanh toán** của danh sách) để **Huỷ lần thu** (bắt buộc ghi lý do) hoặc **Đổi hình thức thu**. Hệ thống giữ dấu vết kiểm toán; không xoá phiếu thu.
 - Nút bút chì mở **Chỉnh sửa** (hoá đơn nháp) hoặc **Điều chỉnh hóa đơn** (hoá đơn đã phát hành/đã thu). Nút **Hủy hóa đơn** chỉ hiện khi hoá đơn chưa thu tiền; hoá đơn đã huỷ có nút **Phục hồi hoá đơn**.
 
 ::: danger Hoàn tiền chưa phải chi tiền ngay
-Với hoá đơn âm hoặc khách đã trả dư, nút chính đổi thành **Hoàn trả khách**. Hộp này có ô **Ngày hoàn trả** và **Sổ quỹ chi**, nhưng luồng ghi hiện hành chưa dùng hai giá trị đó: bấm **Lập phiếu chi** chỉ tạo **phiếu chi hoàn trả ở trạng thái Chờ duyệt** gắn với hoá đơn, chưa có tiền ra khỏi quỹ. Sau đó phải duyệt ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/) (tab **Chờ xử lý**); tiền chỉ thực sự ra khi phiếu chi ở trạng thái **Đã Chi**.
+Với hoá đơn âm hoặc khách đã trả dư, nút chính đổi thành **Hoàn trả khách**. Nhập số tiền rồi bấm **Lập phiếu chi**. Phiếu lập xong là **Chưa chi**, tiền chưa ra khỏi quỹ. Hộp **Đã lập phiếu hoàn trả** có nút **Chi**: bạn đang giữ sổ và đã trả khách thì bấm ngay, chọn sổ, thêm ảnh. Chưa trả thì bấm **Để sau**, người giữ sổ chi sau ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/) (thẻ **Chưa chi**).
 :::
 
 ## Khi số liệu chưa khớp

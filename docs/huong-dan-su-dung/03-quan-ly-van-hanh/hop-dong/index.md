@@ -64,7 +64,7 @@ Trên mỗi dòng: badge trạng thái (**Còn hạn** / **Sắp hết hạn** /
 - **Xác nhận ký** — tạo hợp đồng chính thức khi đã kiểm tra và thống nhất với khách. Sau khi ký, hộp tạo phiếu hoa hồng môi giới có thể mở tiếp (bước riêng).
 
 ::: danger Ký hợp đồng là thao tác ghi tiền vào sổ
-**Xác nhận ký** tạo hợp đồng, gắn khách, ghi phiếu cọc của các lần cọc đã nhập (vào đúng sổ quỹ bạn chọn), gắn phiếu cọc giữ chỗ của phòng và lập hoá đơn tháng đầu. Kiểm tra lại phòng, khách, giá thuê và cọc trước khi xác nhận. Sau khi lưu, mở hợp đồng để xác nhận phiếu cọc, hoá đơn đầu và trạng thái duyệt/ghi sổ; phiếu **chờ duyệt** chưa phải tiền đã vào quỹ (chỉ **POSTED** mới là tiền thật). Không tạo bù ngay nếu một phần chưa xuất hiện.
+**Xác nhận ký** tạo hợp đồng, gắn khách, ghi phiếu cọc của các lần cọc đã nhập (vào đúng sổ quỹ bạn chọn), gắn phiếu cọc giữ chỗ của phòng và lập hoá đơn tháng đầu. Kiểm tra lại phòng, khách, giá thuê và cọc trước khi xác nhận. Sau khi lưu, mở hợp đồng để xác nhận phiếu cọc, hoá đơn đầu và nhãn của từng phiếu; phiếu còn **Chờ thu** chưa phải tiền đã vào quỹ (chỉ **Đã thu** mới là tiền thật). Không tạo bù ngay nếu một phần chưa xuất hiện.
 :::
 
 **Bước 7**: Làm việc với hợp đồng nháp — mở tab **Hợp đồng nháp**. Khối **Hợp đồng nháp** ("Soạn sẵn, tải gửi khách xem trước") có nút **Soạn nháp** và danh sách bản nháp (khách đại diện, phiên bản, phòng, ngày bắt đầu, thời điểm cập nhật). Mỗi bản nháp có **Sửa nháp**, **In** (chọn mẫu và tải tài liệu của đúng phiên bản), **Xác nhận đã ký** và **Xóa nháp** (chỉ bản chưa ký). Số trên tab là số bản chưa ký; bản đã ký vẫn được giữ để tra cứu.
@@ -121,7 +121,7 @@ Luồng **Nhập** ghi dữ liệu trực tiếp và bỏ qua một số kiểm 
 | Ký từ nháp báo "Nội dung đã đổi hoặc chưa có tài liệu. Cần lưu và in bản nháp trước khi ký." | Nháp đã sửa sau lần in. Lưu nháp, **In** lại đúng phiên bản rồi mới **Xác nhận đã ký**. |
 | Nút **Xác nhận đã ký và nhận phòng** mờ | Chưa tích đủ hai xác nhận, chưa nhập/xác minh chỉ số bàn giao, ngày nhận phòng không khớp tài liệu, hoặc nguồn giữ chỗ đã chọn đã đổi — tải lại và chọn lại. |
 | Hộp ký báo "Lần ký đã gửi cần được đối chiếu…" | Mạng chập chờn sau khi gửi. Bấm **Đối chiếu lần ký đã gửi**; không bấm ký lại từ đầu. |
-| Hợp đồng hiện **Thiếu cọc** dù khách nói đã đóng đủ | Số "đã thu cọc" tính từ **phiếu cọc** đã duyệt gắn hợp đồng. Kiểm tra mục **Tài chính** ở [chi tiết hợp đồng](/03-quan-ly-van-hanh/hop-dong-chi-tiet/) và màn [Đặt cọc](/03-quan-ly-van-hanh/dat-coc/). |
+| Hợp đồng hiện **Thiếu cọc** dù khách nói đã đóng đủ | Số "đã thu cọc" tính từ **phiếu cọc** Đã thu gắn hợp đồng. Kiểm tra mục **Tài chính** ở [chi tiết hợp đồng](/03-quan-ly-van-hanh/hop-dong-chi-tiet/) và màn [Đặt cọc](/03-quan-ly-van-hanh/dat-coc/). |
 | Hợp đồng **đã gia hạn** nhưng trạng thái vẫn **Còn hạn** | Đúng thiết kế: gia hạn giữ hợp đồng đang hiệu lực, chỉ dời ngày kết thúc; lần gia hạn ghi ở **Lịch sử hợp đồng** của trang chi tiết. |
 | Tải danh sách báo lỗi | Ấn **Thử lại** trên khung lỗi; nếu vẫn lỗi, kiểm tra kết nối mạng rồi thử lại sau. |
 

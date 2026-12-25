@@ -60,8 +60,8 @@ Phần % chưa gán cổ đông là phần của chính công ty. Thông thườ
 **Bước 6**: Chọn nhà rồi chốt. Mỗi dòng có ô tick; mặc định hệ thống tick sẵn mọi nhà chưa chốt (ô đầu bảng ghi số đã chọn, ví dụ `4/4`). Bỏ tick nhà chưa muốn chốt, bấm **Chốt N nhà đã chọn**, đọc hộp **Chốt N nhà của MM/YYYY?** rồi xác nhận **Chốt N nhà**.
 
 - Server tính lại trên **toàn tháng** nhưng chỉ ghi những nhà đang chọn; nhà khác giữ nguyên và phiếu của chúng vẫn sửa được.
-- Sau khi chốt, **mọi phiếu có ngày trong tháng** của các nhà đó bị khoá với mọi người, kể cả chủ công ty — gồm cả phiếu thu tiền của hoá đơn tháng đó dù phiếu mang ngày tháng sau.
-- Nhà còn phiếu **Chờ duyệt** trong tháng thì server không cho chốt; lỗi nêu rõ mã phiếu cần duyệt hoặc huỷ trước.
+- Sau khi chốt, **mọi phiếu có ngày trong tháng** của các nhà đó bị khoá với mọi người, kể cả chủ công ty — gồm cả phiếu thu tiền của hoá đơn tháng đó dù phiếu mang ngày tháng sau. Riêng phiếu **Chưa chi** từ tháng 12/2026 vẫn **Chi**, **Hoàn tác** và thêm ảnh được, vì khoản đó đã tính vào lợi nhuận của tháng; chỉ không sửa số tiền, toà, hạng mục và không huỷ được.
+- Phiếu **Chưa chi** không cản chốt từ tháng 12/2026: máy đã trừ khoản đó vào lợi nhuận tháng phát sinh. Chỉ còn hai loại cản: phiếu thu còn **Chờ thu** và phiếu chi máy ghi **cần rà** (nghi trùng). Lỗi nêu rõ mã phiếu cần xử lý.
 - Nếu source hash đổi giữa lúc xem và lúc ghi, server từ chối để bạn tải preview mới.
 
 ::: warning Nhà dùng chung một quy tắc lương điều hành phải chốt cùng lúc
@@ -79,12 +79,12 @@ Quy tắc lương kiểu `TOTAL_GROUP` chia một khoản cho cả nhóm nhà th
 Mở khoá không chỉ "cho sửa phiếu": nó xoá phân bổ cổ đông và lương điều hành của các nhà đó. Đặt lại vẫn giữ lịch sử revision để kiểm toán, nhưng server kiểm trạng thái **toàn tháng** trước khi ghi — nếu ai đó vừa chốt hoặc mở khoá nhà khác, thao tác bị từ chối để bạn tải lại.
 :::
 
-**Bước 9**: Chi lợi nhuận cho cổ đông. Mở tab **Tổng quan**: dải KPI hiện **Tổng LN đã chốt (luỹ kế)**, **Tổng được chia cổ đông**, **Đã ứng / đã chia**, **Còn phải trả**; bên dưới là biểu đồ theo tháng, theo nhà và bảng **Theo cổ đông (luỹ kế)** (Được chia / Đã ứng / Còn lại). Bấm **+ Chi lợi nhuận** (hoặc nút **Chi** trên dòng cổ đông), điền cổ đông, số tiền, sổ quỹ, ngày, ghi chú rồi **Ghi phiếu chi**. Nút **+ Chi lương điều hành** ở thẻ **Lương điều hành (luỹ kế)** dùng hộp tương tự và cần quyền `pay_manager`.
+**Bước 9**: Chi lợi nhuận cho cổ đông. Mở tab **Tổng quan**: dải KPI hiện **Tổng LN đã chốt (luỹ kế)**, **Tổng được chia cổ đông**, **Đã ứng / đã chia**, **Còn phải trả**; bên dưới là biểu đồ theo tháng, theo nhà và bảng **Theo cổ đông (luỹ kế)** (Được chia / Đã ứng / Còn lại). Bấm **+ Chi lợi nhuận** (hoặc nút **Chi** trên dòng cổ đông), điền cổ đông, số tiền, sổ quỹ, ngày, ghi chú. Bạn đang giữ sổ đó và đủ quyền thì thêm ảnh chứng từ rồi bấm **Chi**: máy lập phiếu và chi luôn. Không giữ sổ thì bấm **Lập phiếu**, phiếu nằm ở **Chưa chi** chờ chủ công ty bấm **Chi**. Nút **+ Chi lương điều hành** ở thẻ **Lương điều hành (luỹ kế)** dùng hộp tương tự và cần quyền `pay_manager`.
 
 ![Bước 9 - Tab Tổng quan với các KPI luỹ kế, biểu đồ theo tháng và nút Chi lợi nhuận; DEMO chưa có cổ đông nên số đều 0](./images/buoc-04-tong-quan.webp)
 
-::: danger Đã chốt, đã duyệt chưa phải là đã chi tiền
-Chốt/phân bổ chỉ xác định phần **được chia**. **Ghi phiếu chi** tạo một phiếu chi lợi nhuận; thông báo sau khi ghi cho biết phiếu đang chờ duyệt hay đã duyệt. Cột **Đã ứng / đã chia** cộng các phiếu đã **duyệt**. Tiền chỉ thật sự ra khỏi sổ quỹ khi phiếu ở trạng thái **Đã Chi** (`posting_status = POSTED`) — kiểm tra ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/) hoặc [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/). Phiếu chi lợi nhuận nằm trên toà ảo **Chung** và không tính lại vào KQKD, tránh trừ lợi nhuận hai lần.
+::: danger Đã chốt chưa phải là đã chi tiền
+Chốt/phân bổ chỉ xác định phần **được chia**. Tiền chỉ ra khỏi sổ quỹ khi phiếu chi lợi nhuận là **Đã chi**. Phiếu **chi lợi nhuận cổ đông**, **tạm ứng lợi nhuận** và **lương điều hành** phải do **chủ công ty** bấm **Chi**, từ đúng sổ đã chọn lúc lập; xem phiếu ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/). Chi hỏng giữa chừng thì hộp hiện nút **Chi phiếu này**: bấm nút đó, đừng lập phiếu mới. Phiếu chi lợi nhuận nằm trên toà ảo **Chung** và không tính lại vào KQKD, tránh trừ lợi nhuận hai lần.
 :::
 
 ## Các tính năng khác trên màn hình
@@ -109,12 +109,13 @@ Chốt/phân bổ chỉ xác định phần **được chia**. **Ghi phiếu chi
 | Không thấy mục Báo cáo Lợi Nhuận ở menu | Thiếu `reports_finance.profit_distribution`; vẫn có thể mở trực tiếp route nếu có quyền `shareholder_profit` |
 | Báo **Chọn tổ chức cần thao tác** | Tài khoản có quyền ở nhiều tổ chức; chọn đúng tổ chức ở ô đầu thanh công cụ |
 | Nút xác nhận chốt bị khoá, báo **Chưa có cách xử lý phần lợi nhuận còn dư** | Chọn Giữ lại lợi nhuận/Chuyển kỳ sau và nhập lý do 8–500 ký tự cho từng nhà còn dư, hoặc bỏ tick các nhà đó |
-| Báo **Còn N phiếu chờ duyệt trong tháng … của toà …** | Duyệt hoặc huỷ các phiếu được liệt kê ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/) (tab **Chờ xử lý**) rồi chốt lại |
+| Báo **Còn N phiếu chờ duyệt trong tháng … của toà …** | Câu này liệt kê các phiếu cản chốt. Mở từng phiếu ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/): phiếu thu thì bấm **Thu** hoặc **Huỷ**, phiếu chi đang cần rà thì **Chi** hoặc **Huỷ**, rồi chốt lại |
 | Nút Chốt báo vùng chọn đang lẫn | Đang tick cả nhà đã chốt lẫn chưa chốt; tách thành hai lượt |
 | Sau khi chốt không sửa được phiếu của tháng | Đúng thiết kế; dùng **Mở khoá N nhà đã chọn** (mất phần đã phân bổ, phải chốt lại) |
 | Báo **Tháng còn snapshot của toà đã xoá hoặc toà ảo** | Bấm **Đặt lại cả tháng (gồm dòng legacy)** rồi chốt lại |
 | Điều chỉnh bị từ chối | Số khác 0 phải có lý do |
-| Bấm Chi nhưng sổ quỹ chưa giảm | Phiếu còn chờ duyệt hoặc chưa **Đã Chi**; theo dõi và duyệt ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/) (tab **Chờ xử lý**) |
+| Đã lập phiếu nhưng sổ quỹ chưa giảm | Phiếu còn **Chưa chi**. Chủ công ty mở phiếu ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/) và bấm **Chi** |
+| Nút **Chi** mờ, báo tiền chia lợi nhuận phải do chủ công ty bấm Chi | Đúng luật. Nhờ chủ công ty bấm **Chi** phiếu đó |
 | **Còn phải trả** âm | Đã chi cho cổ đông nhiều hơn phần được chia luỹ kế; rà phiếu chi ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/) |
 
 ## Thử trực tiếp trên sandbox
@@ -139,6 +140,6 @@ Chốt/phân bổ chỉ xác định phần **được chia**. **Ghi phiếu chi
 
 - [Quy trình chốt tháng](/01-bat-dau/quy-trinh-chot-thang/) — rà số vận hành trước khi chốt lợi nhuận.
 - [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/) — chốt sổ từng tháng trước khi chốt lợi nhuận.
-- [Thu chi](/03-quan-ly-van-hanh/thu-chi/) — duyệt phiếu chờ trong tháng, phiếu chi lợi nhuận và lương điều hành; xem phiếu đã **Đã Chi**.
+- [Thu chi](/03-quan-ly-van-hanh/thu-chi/) — chi phiếu lợi nhuận và lương điều hành, xử lý phiếu cản chốt tháng.
 - [Bảng lương](/03-quan-ly-van-hanh/bang-luong/) — cột **Thu nhập đồng hành** lấy phần lợi nhuận đã chốt.
 - [Ví cá nhân](/03-quan-ly-van-hanh/vi-ca-nhan/) — sổ cá nhân, tách khỏi lợi nhuận doanh nghiệp.

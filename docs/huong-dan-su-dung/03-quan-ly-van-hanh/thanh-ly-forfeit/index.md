@@ -47,11 +47,11 @@ Nếu hộp báo "Không tải được công nợ và số dư khách hàng", �
 
 **Bước 5**: Ấn **Lập hoá đơn & thanh lý**. Hộp **Xác nhận thanh lý — khách bỏ cọc** tóm tắt **Cọc chuyển thành doanh thu (tự duyệt)**, **Hoá đơn còn nợ sẽ bị huỷ** (số hoá đơn và tổng), **Thu thêm (hoá đơn công nợ riêng)** nếu có. Ấn **Xem lại** để quay lại, hoặc **Xác nhận thanh lý** để chốt.
 
-::: danger Bỏ cọc là bút toán không tiền mặt, tự duyệt, không hoàn tác
-Khi xác nhận, hệ thống huỷ phần nợ cũ, tạo **hoá đơn thanh lý** bằng phần cọc đã thực đóng, và tạo phiếu **"Doanh thu bỏ cọc"** rút từ sổ **CỌC** — **tự duyệt ngay**, không đụng sổ quỹ tiền thật, không cần bấm **Duyệt**. Cọc vào doanh thu (KQKD) và hoá đơn thanh lý tất toán ngay; hợp đồng chuyển **Đã thanh lý**, phòng được giải phóng. Đây không phải tiền mới vào hay ra sổ quỹ thật.
+::: danger Bỏ cọc là bút toán không tiền mặt, máy làm xong ngay, không Hoàn tác được
+Khi xác nhận, hệ thống huỷ phần nợ cũ, tạo **hoá đơn thanh lý** bằng phần cọc đã thực đóng, và tạo phiếu **"Doanh thu bỏ cọc"** rút từ sổ **CỌC** — **máy làm xong ngay**, không đụng sổ quỹ tiền thật, bạn không phải bấm thêm bước nào. Cọc vào doanh thu (KQKD) và hoá đơn thanh lý tất toán ngay; hợp đồng chuyển **Đã thanh lý**, phòng được giải phóng. Đây không phải tiền mới vào hay ra sổ quỹ thật.
 :::
 
-**Bước 6 — Checklist sau bỏ cọc**: hợp đồng **Đã thanh lý** đúng ngày, khối **Hồ sơ trả phòng** ghi **Đã chốt quyết toán**; phòng trống; hoá đơn cũ đã huỷ phần nợ; hoá đơn thanh lý đã tất toán; phiếu **Doanh thu bỏ cọc** tồn tại đúng một lần, đã duyệt; hoá đơn **Thu thêm** (nếu có) đang chờ thu ở [Thu tiền hoá đơn](/03-quan-ly-van-hanh/thu-tien-hoa-don/). Nếu thiếu bất kỳ phần nào, dừng thao tác và báo kế toán + quản trị kỹ thuật — không thanh lý lại, không tạo phiếu bù.
+**Bước 6 — Checklist sau bỏ cọc**: hợp đồng **Đã thanh lý** đúng ngày, khối **Hồ sơ trả phòng** ghi **Đã chốt quyết toán**; phòng trống; hoá đơn cũ đã huỷ phần nợ; hoá đơn thanh lý đã tất toán; phiếu **Doanh thu bỏ cọc** tồn tại đúng một lần, nhãn **Ghi nhận nội bộ**; hoá đơn **Thu thêm** (nếu có) đang chờ thu ở [Thu tiền hoá đơn](/03-quan-ly-van-hanh/thu-tien-hoa-don/). Nếu thiếu bất kỳ phần nào, dừng thao tác và báo kế toán + quản trị kỹ thuật — không thanh lý lại, không tạo phiếu bù.
 
 ## Các tính năng khác trên màn hình
 
@@ -72,7 +72,7 @@ Khi xác nhận, hệ thống huỷ phần nợ cũ, tạo **hoá đơn thanh l�
 | Bấm xác nhận báo **từ chối quyền** | Thao tác chỉ chạy khi bạn có quyền **Thanh lý** trên toà của hợp đồng. Nhờ người quản lý toà đó thực hiện, hoặc kiểm tra phân quyền. |
 | **Cọc thành doanh thu ít hơn** tổng cọc trên hợp đồng | Đúng thiết kế: chỉ giữ phần cọc khách đã thực đóng. |
 | Nợ **lớn hơn** cọc, muốn thu phần vượt | Bỏ cọc huỷ nợ cũ và giữ cọc làm doanh thu; phần vượt **không** tự đòi. Dùng khu **Thu thêm** để tạo hoá đơn riêng rồi thu ở [Thu tiền hoá đơn](/03-quan-ly-van-hanh/thu-tien-hoa-don/). |
-| Trang chi tiết nhắc **Phiếu thanh lý chờ xử lý** với phiếu "Doanh thu bỏ cọc" | Hồ sơ cũ (trước khi tự duyệt) có thể còn phiếu chờ: mở phiếu ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/) và **Duyệt** để cọc vào doanh thu và hoá đơn thanh lý tất toán. Không tạo phiếu mới. |
+| Trang chi tiết nhắc **Phiếu thanh lý chờ xử lý** với phiếu "Doanh thu bỏ cọc" | Hồ sơ cũ, lập trước khi máy tự làm bước này. Báo chủ công ty hoặc [Hỗ trợ](/07-thong-tin-khac/kenh-ho-tro/) xử lý phiếu đó. Không tạo phiếu mới để thay. |
 | Chọn nhầm **Bỏ cọc** | Trước khi xác nhận: bấm **Quay lại** và đổi loại. Với hồ sơ chờ quyết toán, đổi loại phải ghi **Lý do đổi loại thanh lý**. |
 | Hợp đồng đã đóng nhưng thiếu dòng **THANH LÝ** ở Lịch sử hợp đồng | Đối chiếu hợp đồng, phòng, hoá đơn và phiếu; báo quản trị phục hồi lịch sử, không thực hiện lại giao dịch. |
 
@@ -87,7 +87,7 @@ Tìm hiểu dòng tiền bỏ cọc — **không hoàn tất**:
 3. Đọc bảng **Hoá đơn sẽ bị huỷ** (500.000 đ) và dòng **Tiền cọc chuyển thành doanh thu = 0 đ** vì cọc chưa thu.
 4. Xem khu **Thu thêm** rồi ấn **Hủy** — không bấm **Lập hoá đơn & thanh lý**.
 
-Kết quả mong đợi: bạn hiểu bỏ cọc giữ phần cọc thực đóng làm doanh thu bằng bút toán tự duyệt không tiền mặt, huỷ nợ cũ, và phần vượt cọc phải đòi bằng hoá đơn Thu thêm.
+Kết quả mong đợi: bạn hiểu bỏ cọc giữ phần cọc thực đóng làm doanh thu bằng bút toán nội bộ không tiền mặt, huỷ nợ cũ, và phần vượt cọc phải đòi bằng hoá đơn Thu thêm.
 
 </SandboxTry>
 

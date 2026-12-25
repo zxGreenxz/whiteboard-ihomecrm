@@ -14,7 +14,7 @@ status: published
 
 # Báo cáo: Dòng tiền
 
-Báo cáo **Dòng tiền** cộng các bút toán đã ghi sổ vào/ra sổ quỹ theo từng tháng và quý của một năm, rồi hiện **Thu vào**, **Chi ra** và **Chênh lệch**. Chỉ phiếu ở trạng thái **Đã Thu/Đã Chi** mới được tính; phiếu mới được duyệt nhưng chưa ghi sổ không làm thay đổi số.
+Báo cáo **Dòng tiền** cộng các bút toán đã ghi sổ vào/ra sổ quỹ theo từng tháng và quý của một năm, rồi hiện **Thu vào**, **Chi ra** và **Chênh lệch**. Chỉ phiếu **Đã thu/Đã chi** mới được tính; phiếu còn **Chờ thu** hoặc **Chưa chi** không làm thay đổi số.
 
 ::: info Điều kiện tiên quyết
 - Tài khoản có quyền **Báo cáo Dòng tiền** (`reports_finance.cash_flow`).
@@ -43,7 +43,7 @@ Bảng dùng tiêu đề **Doanh thu / Chi phí / Lợi nhuận**, nhưng số t
 
 - Cộng các bút toán ghi sổ và bút toán đảo chiều theo dấu tiền: dấu tăng vào **Thu vào**, dấu giảm vào **Chi ra**.
 - Xếp vào tháng theo **ngày ghi sổ**, không theo kỳ áp dụng của hoá đơn.
-- Không coi một phiếu chỉ mới **đã duyệt** là tiền đã di chuyển.
+- Không coi một phiếu **Chưa chi** là tiền đã di chuyển.
 
 ## Cách đọc đúng
 
@@ -58,13 +58,14 @@ Báo cáo cộng mọi sổ quỹ được phép xem; không có ô chọn sổ.
 
 ## So với Báo cáo Lợi Nhuận
 
-[Báo cáo Lợi Nhuận](/03-quan-ly-van-hanh/chia-loi-nhuan/) đo lãi/lỗ theo phiếu đã duyệt, mặc định dồn tích và loại cọc. Báo cáo Dòng tiền trả lời **tiền đã thật sự vào/ra sổ khi nào**; Báo cáo Lợi Nhuận trả lời **doanh thu, chi phí thuộc kỳ nào**. Hai con số không bắt buộc bằng nhau.
+[Báo cáo Lợi Nhuận](/03-quan-ly-van-hanh/chia-loi-nhuan/) đo lãi/lỗ theo tháng phát sinh và loại cọc; từ tháng 12/2026 tính cả phiếu **Chưa chi**. Báo cáo Dòng tiền trả lời **tiền đã thật sự vào/ra sổ khi nào**; Báo cáo Lợi Nhuận trả lời **doanh thu, chi phí thuộc kỳ nào**. Hai con số không bắt buộc bằng nhau.
 
 ## Tình huống & lỗi thường gặp
 
 | Tình huống | Nguyên nhân & cách xử lý |
 |---|---|
-| Phiếu đã duyệt nhưng tháng vẫn 0 ₫ | Phiếu chưa ghi sổ (chưa **Đã Thu/Đã Chi**). Kiểm tra ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/). |
+| Đã lập phiếu nhưng tháng vẫn 0 ₫ | Phiếu còn **Chờ thu** hoặc **Chưa chi**, tiền chưa qua sổ quỹ. Người giữ sổ bấm **Thu** hoặc **Chi** ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/). |
+| Lợi nhuận tháng đã trừ mà Dòng tiền chưa trừ | Đúng luật: phiếu **Chưa chi** trừ vào lợi nhuận tháng phát sinh, còn Dòng tiền tính theo ngày bấm **Chi**. |
 | Tổng thu cao hơn doanh thu ở Báo cáo Lợi Nhuận | Dòng tiền gồm cả cọc và chuyển nội bộ; Báo cáo Lợi Nhuận loại cọc. |
 | Chọn một toà thì số giảm mạnh | Lọc toà dựa trên toà ghi trên phiếu; bút toán không gắn phiếu có toà sẽ không vào khi lọc theo toà. |
 

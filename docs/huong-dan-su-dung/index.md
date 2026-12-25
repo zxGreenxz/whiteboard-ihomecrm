@@ -48,12 +48,12 @@ features:
 
 1. Nếu mới dùng ptcrm, bắt đầu tại [Giới thiệu hệ thống](/01-bat-dau/gioi-thieu/) rồi làm phần **Khởi tạo dữ liệu** theo đúng thứ tự phụ thuộc.
 2. Nếu đang xử lý một ca thực tế, mở đúng trang trong nhóm **Quản lý & vận hành** và đọc cả phần **Điều kiện trước khi làm**, **Kết quả sau khi lưu** và **Quyền cần có**.
-3. Nếu số tiền chưa khớp, phân biệt rõ **đã duyệt** với **đã ghi sổ**. Chỉ posting còn hiệu lực (`POSTED`) mới là tiền thực đi vào hoặc đi ra sổ quỹ.
+3. Nếu số tiền chưa khớp, nhìn nhãn của phiếu. Chỉ phiếu **Đã thu / Đã chi** mới là tiền thực đi vào hoặc đi ra sổ quỹ; phiếu **Chờ thu / Chưa chi** thì chưa.
 4. Nếu không thấy trang hoặc nút, tra [Bảng quyền nhanh](/07-thong-tin-khac/tra-quyen-nhanh/) rồi kiểm tra lần lượt membership, vai trò, phạm vi và ngoại lệ `DENY`.
 5. Nếu giao diện khác tài liệu, đối chiếu [Ghi chú phiên bản](/07-thong-tin-khac/ghi-chu-phien-ban/) và gửi báo lỗi theo mẫu ở [Kênh hỗ trợ](/07-thong-tin-khac/kenh-ho-tro/).
 
-::: warning Hai khái niệm tài chính không được dùng thay nhau
-**Đã duyệt** là quyết định workflow; **Đã Thu / Đã Chi** là tiền đã được ghi vào sổ. Một phiếu có thể đã duyệt nhưng vẫn **chưa Thu / chưa Chi**, hoặc là bút toán **không qua sổ**. Khi đối soát tiền, luôn kiểm tra trạng thái ghi sổ và sổ quỹ liên quan.
+::: warning Lập phiếu và trả tiền là hai việc khác nhau
+**Chưa chi** nghĩa là phiếu đã lập, tiền còn trong sổ quỹ. **Đã chi** nghĩa là tiền đã ra khỏi sổ. Từ tháng 12/2026, phiếu Chưa chi đã trừ vào lợi nhuận của tháng nhưng chưa trừ vào sổ quỹ. Khi đối soát tiền, luôn nhìn nhãn phiếu và sổ quỹ liên quan. Xem [Thu chi](/03-quan-ly-van-hanh/thu-chi/).
 :::
 
 ## Nguồn được ưu tiên khi có khác biệt

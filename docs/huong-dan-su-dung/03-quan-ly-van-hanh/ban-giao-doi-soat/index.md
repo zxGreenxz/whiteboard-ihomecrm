@@ -47,7 +47,7 @@ Màn **Bàn giao tiền & Đối soát sổ** giúp chủ theo dõi tiền đang
 
 ## Cách đọc số trên trang
 
-- **Đã thu (kỳ)** / **Đã chi (kỳ)** cộng các phiếu thu/chi **đã duyệt** có ngày phiếu trong kỳ, bỏ qua phiếu chuyển tiền của phiên bàn giao. Đây là số theo trạng thái duyệt, chưa phải phép đo tiền đã ghi sổ: chỉ phiếu **Đã Thu/Đã Chi** (`posting_status = POSTED`) mới là tiền thật vào/ra sổ.
+- **Đã thu (kỳ)** / **Đã chi (kỳ)** cộng các phiếu thu/chi có ngày phiếu trong kỳ, bỏ qua phiếu **Chờ thu**, **Chưa chi** và phiếu chuyển tiền của phiên bàn giao. Khi cần chắc số tiền thật vào/ra sổ, đối chiếu với các phiếu **Đã thu/Đã chi** ở [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/).
 - **Đã bàn giao** cộng các phiên bàn giao đã xác nhận trong kỳ, tính theo ngày xác nhận.
 - **Còn phải nộp** là số dư hiện tại của sổ, không phụ thuộc kỳ đang chọn.
 

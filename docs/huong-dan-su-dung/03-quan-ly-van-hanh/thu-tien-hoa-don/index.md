@@ -44,8 +44,8 @@ Khách trả bằng nhiều hình thức thì bấm **+** để thêm dòng than
 Mọi dòng `TM/TK/TT` của **một hoá đơn** được ghi trong cùng một giao dịch: hoặc tất cả cùng lưu, hoặc không dòng nào được lưu. Mỗi dòng tạo một phiếu thu "Thu tiền theo HĐ …" gắn với hoá đơn. Nếu mạng chập chờn lúc gửi, dữ liệu đã nhập được giữ lại; bấm ghi lại là an toàn vì lệnh dùng cùng khoá chống trùng. Nếu hệ thống báo "Lần thu trước có thể đã được ghi", đóng hộp, tải lại hoá đơn rồi thu theo số còn lại mới.
 :::
 
-::: danger Đã duyệt chưa chắc là tiền đã vào sổ
-Phiếu thu tạo ra từ lần thu đã ở trạng thái duyệt, nhưng tiền chỉ coi là vào sổ quỹ khi phiếu ở trạng thái **Đã Thu** (đã ghi sổ — `POSTED`). Đối chiếu ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/) / [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/) trước khi bàn giao hoặc chốt quỹ.
+::: danger Kiểm nhãn phiếu trước khi bàn giao
+Tiền chỉ coi là vào sổ quỹ khi phiếu thu của lần thu là **Đã thu**. Đối chiếu ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/) / [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/) trước khi bàn giao hoặc chốt quỹ.
 :::
 
 ::: tip Khoản thiếu lẻ dưới 10.000đ
@@ -57,7 +57,7 @@ Khi khách đóng thiếu dưới 10.000đ, hệ thống tự làm tròn, ghi kh
 **Bước 6**: Ở cột **Đã thanh toán** của danh sách, bấm **(Xem)** để mở hộp **Các lần thanh toán**. Mỗi lần thu có mã phiếu (bấm để mở phiếu trong sổ Thu/Chi), ảnh chứng từ và các nút thao tác.
 
 - **Đổi hình thức thu**: chuyển một dòng thu sang hình thức/sổ nhận khác (ví dụ TM ↔ TK, hoặc đổi sổ trong cùng hình thức) — **không đổi số tiền và không đổi nợ hoá đơn**. Chỉ người đã thu, chủ công ty hoặc quản trị hệ thống đổi được; phải ghi **Lý do đổi** (tối thiểu 8 ký tự) và lần đổi được lưu vào lịch sử phiếu. Dòng có tiền thối hoặc làm tròn không đổi được.
-- **Hoàn tác**: huỷ toàn bộ một lần thu (mọi dòng TM/TK/TT của lần đó), bắt buộc nhập **Lý do hoàn tác**. Tuỳ chế độ kế toán, hệ thống tạo **phiếu chi đối ứng** (giữ nguyên lịch sử gốc) hoặc chuyển phiếu thu sang **Đã huỷ**; cả hai cách đều tính lại số đã thu của hoá đơn.
+- **Huỷ lần thu**: huỷ toàn bộ một lần thu (mọi dòng TM/TK/TT của lần đó), bằng đúng hộp **Huỷ** của màn Thu chi; bắt buộc nhập **Lý do**. Tuỳ chế độ kế toán, hệ thống tạo **phiếu chi đối ứng** (giữ nguyên lịch sử gốc) hoặc chuyển phiếu thu sang **Đã huỷ**; cả hai cách đều tính lại số đã thu của hoá đơn.
 
 Không xoá phiếu thu hoặc chỉnh tay số dư để sửa một lần thu.
 
@@ -71,8 +71,8 @@ Mỗi hoá đơn là một giao dịch riêng. Một số hoá đơn có thể �
 
 ## Hoàn tiền cho khách
 
-::: danger Luồng hiện tại chỉ tạo phiếu chi chờ duyệt
-Với hoá đơn âm hoặc khách đã trả dư, nút thu đổi thành **Hoàn trả khách**. Hộp này có **Ngày hoàn trả** và **Sổ quỹ chi**, nhưng luồng ghi hiện hành chưa dùng hai giá trị đó; bấm **Lập phiếu chi** chỉ tạo phiếu chi hoàn trả ở trạng thái **Chờ duyệt**, chưa có tiền ra. Sau đó duyệt ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/) (tab **Chờ xử lý**) và đối chiếu số tiền trước khi duyệt; tiền chỉ ra khi phiếu ở trạng thái **Đã Chi**.
+::: danger Lập phiếu hoàn xong, tiền vẫn còn trong quỹ
+Với hoá đơn âm hoặc khách đã trả dư, nút thu đổi thành **Hoàn trả khách**. Nhập số tiền rồi bấm **Lập phiếu chi**. Phiếu lập xong là **Chưa chi**. Đã trả khách và bạn đang giữ sổ thì bấm **Chi** ngay trong hộp vừa hiện, chọn sổ, thêm ảnh. Chưa trả thì bấm **Để sau**; người giữ sổ chi sau ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/) (thẻ **Chưa chi**).
 :::
 
 ## Tình huống & lỗi thường gặp
