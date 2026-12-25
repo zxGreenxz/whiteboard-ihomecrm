@@ -155,8 +155,8 @@ const SENTENCES: Record<TileId, Sentence> = {
   'chua-thu': (diff, model) => {
     const { finished, gone, down, up } = split(diff, model);
     return list(
-      finished.length > 0 && `${names(finished, 'phòng')} đã thu đủ`,
-      down.length > 0 && `${names(down, 'phòng')} thu thêm ${shortMoney(total(down))}`,
+      finished.length > 0 && `${names(finished, 'phòng')} hết dư nợ`,
+      down.length > 0 && `${names(down, 'phòng')} giảm dư nợ ${shortMoney(total(down))}`,
       diff.added.length > 0 && `${names(diff.added, 'phòng')} có tiền cần thu`,
       up.length > 0 && `${names(up, 'phòng')} phải thu thêm ${shortMoney(total(up))}`,
       gone.length > 0 && `${names(gone, 'phòng')} không còn hoá đơn chờ thu`,
@@ -297,6 +297,19 @@ function diffRows(previous: TileMark, model: TileModel): Diff {
   return { added, removed, moved, gap };
 }
 
+/** Biến động theo phòng chỉ xác định được người thao tác khi đối chiếu được đúng một hoá đơn. */
+function unpaidRefs(touched: NamedRow[], previous: TileMark, model: TileModel): RowRef[] {
+  const row = touched[0];
+  const ref = row?.refs?.[0];
+  if (touched.length !== 1 || !row || row.refs?.length !== 1 || ref?.kind !== 'invoice') return [];
+  const before = previous.rows[row.id];
+  if (before && (before.refs?.length !== 1 || before.refs[0]?.id !== ref.id)) return [];
+  const done = model.done?.[row.id];
+  if (before && !model.rows.some((now) => now.id === row.id)
+    && !done?.some((item) => item.kind === 'invoice' && item.id === ref.id)) return [];
+  return [ref];
+}
+
 export function diffTile(tileId: TileId, previous: TileMark, model: TileModel, at: number): TileChange | null {
   const diff = diffRows(previous, model);
   if (diff.gap === 0 && !diff.added.length && !diff.removed.length && !diff.moved.length) return null;
@@ -308,12 +321,14 @@ export function diffTile(tileId: TileId, previous: TileMark, model: TileModel, a
     : `${diff.gap > 0 ? 'Tăng lên' : 'Còn'} ${formatValue(model.kind, model.value, model.unit)}`;
   const touched = [...diff.added, ...diff.removed, ...diff.moved];
   // Khoản vừa trả xong: lần đọc trước chưa có phiếu, mã phiếu chỉ có ở lần đọc này.
-  const refs = touched.flatMap((row) => [...(row.refs ?? []), ...(model.done?.[row.id] ?? [])]);
+  const refs = tileId === 'chua-thu' ? unpaidRefs(touched, previous, model)
+    : touched.flatMap((row) => [...(row.refs ?? []), ...(model.done?.[row.id] ?? [])]);
   return {
     key: `${tileId}:${at}`, tileId, at, since: previous.at, kind: model.kind, unit: model.unit,
     from: previous.value, to: model.value, text,
     refs: [...new Map(refs.map((ref) => [`${ref.kind}:${ref.id}`, ref])).values()].slice(0, 40),
-    ...(touched.length === 1 && touched[0]?.path ? { path: touched[0].path } : {}),
+    ...(touched.length === 1 && touched[0]?.path && tileId !== 'chua-thu'
+      ? { path: touched[0].path } : {}),
     seen: false,
   };
 }

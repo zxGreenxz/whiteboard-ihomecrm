@@ -2,9 +2,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, CircleAlert, ExternalLink, Search, X } from 'lucide-react';
 import { SkeletonBar, SlowNotice, useSlowFlag } from '@/components/loading/LoadingState';
 import { useMarkAsRead } from '@/hooks/useNotifications';
-import type { PermsLike } from '@/lib/permissionCheck';
+import { canUse, type PermsLike } from '@/lib/permissionCheck';
 import type { TileChange } from './changeTracker';
-import { formatCount, formatValue, moneyParts } from './format';
+import { formatCount, formatValue, fullMoney, moneyParts, monthTitle } from './format';
 import { openablePath } from './framePlan';
 import { QuickFigure } from './QuickFigure';
 import { Moment, QuickJournal } from './QuickJournal';
@@ -55,8 +55,14 @@ function Figures({ tileId, model, todayPending, onToday }: { tileId: TileId; mod
   return (
     <div className="bc-q-figures">
       <div>
-        <p className="bc-q-big"><strong>{text}</strong><span>{[unit, TILE_CATALOG[tileId].now].filter(Boolean).join(' ')}</span></p>
-        <p className="bc-q-note">{model.note}</p>
+        {model.unpaid ? <>
+          <p className="bc-q-note">{monthTitle(model.unpaid.month)} · {text} phòng · {formatCount(model.unpaid.invoices.length)} hoá đơn</p>
+          <p className="bc-debt-total">{fullMoney(model.side?.value ?? 0)} <span>còn nợ</span></p>
+          <p className="bc-q-note">{TILE_CATALOG[tileId].meaning}</p>
+        </> : <>
+          <p className="bc-q-big"><strong>{text}</strong><span>{[unit, TILE_CATALOG[tileId].now].filter(Boolean).join(' ')}</span></p>
+          <p className="bc-q-note">{model.note}</p>
+        </>}
       </div>
       {/* Có gì trong ngày thì bấm vào xem được là những dòng nào. */}
       {told ? today.rows.length > 0
@@ -145,14 +151,14 @@ export function TileDetailPanel({
     read(fresh.flatMap((entry) => entry.noticeId ?? []));
   };
   const openRow = (row: TileRow) => {
-    const path = openablePath(row.path, perms);
+    const path = model?.unpaid && !canUse(perms, 'invoices', 'view', row.buildingId) ? null : openablePath(row.path, perms);
     onOpen(path ? { path } : undefined);
   };
 
-  const rowCount = model ? model.rowsTotal ?? model.rows.length : 0;
-  const listed = model ? model.rows.length + (model.soon?.length ?? 0) : 0;
+  const rowCount = model ? model.unpaid?.invoices.length ?? model.rowsTotal ?? model.rows.length : 0;
+  const listed = model ? model.unpaid?.invoices.length ?? model.rows.length + (model.soon?.length ?? 0) : 0;
   const parts: { id: Part; label: string; count?: number }[] = [
-    { id: 'danh-sach', label: 'Danh sách', count: rowCount },
+    { id: 'danh-sach', label: model?.unpaid ? 'Hoá đơn' : 'Danh sách', count: rowCount },
     ...(tileId === 'phong-trong' && model?.map?.length ? [{ id: 'so-do' as const, label: 'Sơ đồ' }] : []),
     { id: 'nhat-ky', label: 'Nhật ký', count: entries.length + (model?.today?.rows.length ?? 0) },
     { id: 'so-lieu', label: 'Số liệu' },

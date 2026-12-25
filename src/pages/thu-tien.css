@@ -95,7 +95,7 @@
 .tt-page .cs.clickable:active { background: var(--surface-2); transform: scale(.992); }
 .tt-page .cs-report { margin-left: -4px; color: var(--ink-faint); display: flex; flex-shrink: 0; }
 .tt-page .cs-report svg { width: 17px; height: 17px; }
-.tt-page .cs-item { display: flex; align-items: baseline; gap: 7px; flex: 1; min-width: 0; }
+.tt-page .cs-item { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 6px; flex: 1; min-width: 0; }
 .tt-page .cs-dot { width: 8px; height: 8px; border-radius: 50%; align-self: center; flex-shrink: 0; }
 .tt-page .cs-k { font-size: 12.5px; font-weight: 700; color: var(--ink-3); white-space: nowrap; }
 .tt-page .cs-v { font-family: var(--mono); font-weight: 700; font-size: 18px; letter-spacing: -.5px; white-space: nowrap; }

@@ -1,12 +1,46 @@
 /** Hai truy vấn nhẹ chỉ Bảng chính cần. Các số khác dùng lại hook sẵn có của từng trang. */
 import { useQuery } from '@tanstack/react-query';
+import { useOrganization } from '@/contexts/OrganizationContext';
+import { readContractExitCases } from '@/hooks/useContractExitCases';
+import { canUse, type PermsLike } from '@/lib/permissionCheck';
 import { supabase } from '@/integrations/supabase/client';
 import { fetchAllRows } from '@/lib/supabaseFetchAll';
 import { isEffectiveTermination } from '@/lib/contractLifecycle';
 import { useDepositRefundsForfeits } from '@/hooks/useDepositDashboard';
 import { monthRange, shiftMonth } from './format';
 import type { ForfeitFact } from './metrics';
-import type { BoardScope } from './types';
+import type { BoardScope, InvoiceFact } from './types';
+import { needsExit, type ExitEvidence } from './unpaidGroups';
+
+/** Chỉ khi mở chi tiết. Tra đúng hợp đồng còn dư, không tải lịch sử trả phòng cả công ty. */
+export function useUnpaidExits(invoices: readonly InvoiceFact[], perms: PermsLike) {
+  const { selectedOrganizationId: org } = useOrganization();
+  const targets = [...new Map(invoices.filter((i) => needsExit(i, perms)).map((i) => [i.contractId, {
+    contractId: i.contractId, buildingId: i.buildingId, edit: canUse(perms, 'contracts', 'edit', i.buildingId),
+  }])).values()].sort((a, b) => a.contractId.localeCompare(b.contractId));
+  const query = useQuery({
+    queryKey: ['contract-exit-cases', org, 'unpaid', targets],
+    enabled: !!org && targets.length > 0,
+    retry: false,
+    meta: { errorDisplay: 'inline', label: 'hồ sơ trả phòng' },
+    queryFn: async ({ signal }) => {
+      if (!org) throw new Error('Chưa xác nhận công ty.');
+      const exits: ExitEvidence[] = [];
+      // RPC chỉ nhận một contract_id. Giới hạn số lượt đọc đồng thời.
+      for (let start = 0; start < targets.length; start += 4) {
+        signal.throwIfAborted();
+        const pages = await Promise.all(targets.slice(start, start + 4).map(({ contractId, buildingId }) =>
+          readContractExitCases({ contractId, buildingIds: [buildingId], limit: 1 }, org)));
+        for (const page of pages) {
+          const exit = page.items[0];
+          if (page.total === 1 && exit) exits.push(exit);
+        }
+      }
+      return exits;
+    },
+  });
+  return { org: org ?? '', query };
+}
 
 /** Số phòng có hợp đồng ký mới của năm tháng TRƯỚC tháng đang xem. */
 export function useRentedRoomsTrend(scope: BoardScope, enabled = true) {

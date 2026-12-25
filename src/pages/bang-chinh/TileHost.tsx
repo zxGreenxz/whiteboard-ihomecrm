@@ -1,6 +1,7 @@
 import { memo, useEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { PermsLike } from '@/lib/permissionCheck';
+import { CollectionBuildingScope } from '@/hooks/useThuTienBuildings';
 import { BoardTile } from './BoardTile';
 import { FloatingFrame } from './FloatingFrame';
 import { formatValue } from './format';
@@ -54,10 +55,12 @@ function TileFrame({ plan, main, request, scope, model, behind, closeLabel, onCl
   });
   return (
     <>
-      <FloatingFrame
-        plan={plan} figure={model ? formatValue(model.kind, model.value, model.unit) : null} behind={behind}
-        closeLabel={closeLabel} onClose={onClose}
-      />
+      <CollectionBuildingScope.Provider value={main && plan.tileId === 'chua-thu' ? scope.scopeIds : null}>
+        <FloatingFrame
+          plan={plan} figure={model ? formatValue(model.kind, model.value, model.unit) : null} behind={behind}
+          closeLabel={closeLabel} onClose={onClose}
+        />
+      </CollectionBuildingScope.Provider>
       {restore && <PutFiltersBack restore={restore} />}
     </>
   );

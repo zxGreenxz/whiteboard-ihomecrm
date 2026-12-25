@@ -140,7 +140,27 @@ export interface TileToday {
   rows: TileRow[];
 }
 
+export interface InvoiceFact {
+  id: string;
+  roomId: string | null;
+  roomName: string | null;
+  buildingId: string;
+  buildingName: string;
+  customer: string;
+  contractId: string;
+  contractNumber: string | null;
+  contractStatus?: string;
+  invoiceNumber: string | null;
+  invoiceKind: 'MONTHLY' | 'SETTLEMENT';
+  remaining: number;
+  paid: number;
+  status: 'paid' | 'partial' | 'unpaid';
+  payments: readonly { date: string; amount: number; method: import('@/types/invoice').PaymentMethod }[];
+}
+
 export interface TileModel {
+  /** Danh sách theo chứng từ cho bảng chi tiết. Hàng trên ô vẫn đếm phòng. */
+  unpaid?: { month: string; invoices: readonly InvoiceFact[] };
   kind: ValueKind;
   value: number;
   /** Đơn vị đi kèm số đếm («phòng», «phiếu»…). Số tiền tự có đơn vị triệu / tỷ. */

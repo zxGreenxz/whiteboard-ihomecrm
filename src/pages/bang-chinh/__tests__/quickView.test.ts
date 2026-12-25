@@ -169,6 +169,11 @@ it('nhật ký gộp thay đổi với thông báo, mới nhất trước, tin �
     ['c1', true, undefined], ['n1', true, 'n1'], ['c2', false, undefined], ['n2', false, 'n2'],
   ]);
   expect(entries[0]?.note).toBe('18 phòng → 17 phòng');
+  const old = { ...change('c3', '2026-12-25T03:00:00Z', false), path: `/invoices/${ID}`, actor: 'Người thu cũ' };
+  const limited = { invoices: { view: { org_wide: false, building_ids: ['b2'] } } };
+  const [entry] = journalOf([old], { list: [], unread: 0 }, limited);
+  expect(entry?.path).toBeNull();
+  expect(entry?.who).toBeUndefined();
 });
 
 it('giờ ghi theo Việt Nam: qua nửa đêm ở Hà Nội là ngày mới', () => {
