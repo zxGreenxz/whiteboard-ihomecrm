@@ -1,3 +1,4 @@
+import type { Ref } from 'react';
 import { Input } from '@/components/ui/input';
 import { SearchableSelect } from '@/components/ui/searchable-select';
 import BuildingFilterSelect from '@/components/buildings/BuildingFilterSelect';
@@ -18,6 +19,7 @@ interface Area {
 }
 
 interface RoomListFiltersProps {
+  searchRef: Ref<HTMLInputElement>;
   searchTerm: string;
   onSearchChange: (value: string) => void;
   /** Danh sách building_id đang lọc. [] = tất cả toà nhà. */
@@ -39,6 +41,7 @@ interface RoomListFiltersProps {
 }
 
 export default function RoomListFilters({
+  searchRef,
   searchTerm,
   onSearchChange,
   buildingIds,
@@ -60,6 +63,8 @@ export default function RoomListFilters({
       <div className="relative flex-1">
         <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
         <Input
+          ref={searchRef}
+          aria-label="Tìm kiếm theo tên phòng, mã"
           data-ai-safe="rooms.list.room.search"
           placeholder="Tìm kiếm theo tên phòng, mã..."
           value={searchTerm}

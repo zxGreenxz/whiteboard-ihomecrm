@@ -1797,6 +1797,7 @@
     "src/pages/rooms/RoomDetailPage.tsx",
     "src/pages/rooms/roomMobileStatus.ts",
     "src/pages/rooms/RoomsMobilePage.tsx",
+    "src/pages/rooms/RoomsPage.test.tsx",
     "src/pages/rooms/RoomsPage.tsx",
     "src/pages/sale-phong/SalePhongMobilePage.tsx",
     "src/pages/sale-phong/SalePhongPage.tsx",
