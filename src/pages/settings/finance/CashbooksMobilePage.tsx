@@ -1,3 +1,4 @@
+import { compactAmount as compact } from "@/lib/amountDisplay";
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import { LoadingState } from '@/components/loading/LoadingState';
 import { useCallback, useMemo, useState } from "react";
@@ -27,13 +28,6 @@ import { formatDate } from "@/lib/formatDate";
 
 const ChuyenTienDialog = deferDialog(() => import("@/components/cashbooks/ChuyenTienDialog"));
 
-const compact = (n: number) => {
-  const a = Math.abs(n);
-  if (a >= 1e9) return (n / 1e9).toFixed(1).replace(/\.0$/, "") + "tỷ";
-  if (a >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, "") + "tr";
-  if (a >= 1e3) return (n / 1e3).toFixed(0) + "k";
-  return n.toLocaleString("vi-VN");
-};
 const fmtVnd = (n: number | null | undefined) => (n == null ? "—" : n.toLocaleString("vi-VN") + " đ");
 
 /**

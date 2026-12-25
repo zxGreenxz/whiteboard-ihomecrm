@@ -1,7 +1,4 @@
-function feedbackRecordName(value:unknown,fallback?:string):string {
- const row=value&&typeof value==='object'?value as {name?:unknown;id?:unknown}:null;
- return typeof row?.name==='string'&&row.name.trim()?row.name: fallback?.trim()||(typeof row?.id==='string'?row.id:'bản ghi');
-}
+import { feedbackRecordName } from '@/lib/feedbackRecordName';
 import {useOrganization} from '@/contexts/OrganizationContext';
 import {withOrg} from '@/lib/orgPayload';
 import { FinancialWorkflowError } from '@/lib/financialWorkflow';
