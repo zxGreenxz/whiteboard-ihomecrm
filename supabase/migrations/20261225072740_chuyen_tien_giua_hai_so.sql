@@ -223,6 +223,13 @@ $v0b$   WHERE f.revenue_voucher_id = p_voucher OR f.offset_voucher_id = p_vouche
   ELSIF FOUND THEN
 $v0b$]
     ]),
+    -- Sửa, Hoàn tác một phiếu của lần chuyển khoá công ty trước phiếu, cùng thứ tự với Huỷ. Phiếu chi khác giữ thứ tự cũ.
+    ('app_private.thu_chi_khoa_phieu_v1(uuid)', 'db8cc795606a1f6443ba67cf198ba2c5', '4b5c37e1217059af8594e080881a264e', ARRAY[
+ARRAY[$v0a$  IF v_ie.type = 'INCOME' THEN PERFORM$v0a$,
+$v0b$  IF v_ie.type = 'INCOME' OR v_ie.system_source = 'cashbook.transfer' THEN PERFORM$v0b$],
+ARRAY[$v1a$  IF v_ie.type <> 'INCOME' THEN PERFORM$v1a$,
+$v1b$  IF v_ie.type <> 'INCOME' AND v_ie.system_source IS DISTINCT FROM 'cashbook.transfer' THEN PERFORM$v1b$]
+    ]),
     -- Tiền chuyển giữa hai sổ không hoàn tác từng phiếu: huỷ cả lần chuyển.
     ('app_private.thu_chi_xet_hoan_tac_v1(income_expenses,jsonb)', '71aa2b6dd9b263f7110ffd392e1ddddc', '1c500bdd29d8d9aeba85eee0614cd6fb', ARRAY[
 ARRAY[$v0a$  ELSIF v_flow = 'INVOICE_REFUND' THEN

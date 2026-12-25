@@ -220,7 +220,7 @@ async function chayHet(pool, lenh) {
 
 /** Chạy phần còn lại của chính tệp migration A, B, C lên nền: bảng, trigger, chính sách, quyền, công tắc. Hàm thì nền đã dựng theo thân đang sống nên bỏ,
  *  cùng với khối vá và khối tự kiểm; quyền của hàm không dựng (lương, cọc, Hermes…) cũng bỏ. Tệp C chỉ có ALTER TABLE, docLenhBang đã đọc. */
-async function apMigration(phien, sql, boThem) {
+export async function apMigration(phien, sql, boThem) {
   for (const lenh of splitSqlStatements(sql)) {
     const c = lenh.replace(/^(?:\s|--[^\n]*\n|\/\*[\s\S]*?\*\/)*/, '');
     if (/^(?:BEGIN|COMMIT|SET\s+LOCAL|DO|CREATE\s+OR\s+REPLACE\s+FUNCTION)\b/i.test(c) || boThem?.test(c)) continue;

@@ -8,7 +8,7 @@ const TIEN = 250_000;
 
 let n;
 beforeAll(async () => {
-  n = await moNen({ goc: ['public.thu_chi_chuyen_so_v1'], trigger: ['cashbook_transfer_pair', 'guard_stopped_book'] });
+  n = await moNen({ goc: ['public.thu_chi_chuyen_so_v1', 'public.thu_chi_sua_v1'], trigger: ['cashbook_transfer_pair', 'guard_stopped_book'] });
   await n.batMotDuong(true);
   // Phiếu chuyển tiền đứng ở toà chung của công ty.
   await n.pool.query("INSERT INTO public.buildings(organization_id,user_id,name,province,district,ward,is_virtual) VALUES($1,$2,'Toà chung thử','-','-','-',true)", [CTY, CHU]);
@@ -99,6 +99,18 @@ describe('huỷ', () => {
     const ra = await n.cungLuc(['SELECT 1 FROM public.income_expenses WHERE id=ANY($1::uuid[]) FOR UPDATE', [[kq.fromVoucherId, kq.toVoucherId]]],
       [[GIU_AB, lenh.huy(kq.fromVoucherId)], [CHU, lenh.huy(kq.toVoucherId)]]);
     expect(ra.map((r) => xong(r).changed).sort()).toEqual([false, true]);
+    expect(await haiSo()).toEqual(truoc);
+  });
+
+  // Huỷ đứng trước trong hàng chờ khoá công ty. Sửa, Hoàn tác mà đã cầm phiếu chi lúc chờ khoá đó thì hai bên chờ nhau (40P01).
+  it.each(['hoanTac', 'sua'])('%s phiếu chi đúng lúc có người huỷ lần chuyển: không khoá chết, lần chuyển huỷ trọn', async (viec) => {
+    const truoc = await haiSo(), kq = xong(await n.bam(GIU_AB, chuyen())), { bacDuyet, bacSo } = await n.phieu(kq.fromVoucherId);
+    const them = viec === 'sua' ? { patch: { notes: 'ghi lại' }, reason: 'ghi nhầm', expectedApprovalVersion: bacDuyet, expectedPostingVersion: bacSo } : {};
+    const [huy, kia] = await n.cungLuc(['SELECT 1 FROM public.organizations WHERE id=$1 FOR NO KEY UPDATE', [CTY]],
+      [[CHU, lenh.huy(kq.toVoucherId)], [GIU_AB, lenh[viec](kq.fromVoucherId, them)]]);
+    expect(xong(huy)).toMatchObject({ mode: 'CHUYEN_SO', changed: true });
+    expect(kia.ma).toBeDefined();
+    expect(kia.ma).not.toBe('40P01');
     expect(await haiSo()).toEqual(truoc);
   });
 

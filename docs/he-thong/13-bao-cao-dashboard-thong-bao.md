@@ -421,13 +421,8 @@ quá hạn riêng, tránh nhắc 2 lần cùng 1 khoản. Điều kiện `.or('d
   dưới RLS người gọi; phân bổ và kết luận vẫn tính ở web. Khối kiểm chứng, phí cố
   định và hoa hồng chờ số chính về rồi mới hỏi.
 - **Tỉ lệ chi phí/doanh thu** ([useReports.ts](src/hooks/useReports.ts) `useExpenseRatioReport`):
-  tử số = `Σ income_expense_items.amount` của phiếu `EXPENSE` `APPROVED` theo
-  nhóm `income_expense_types.category`; mẫu số = `Σ income_expenses.total_amount`
-  của phiếu `INCOME` `APPROVED` theo tháng `voucher_date` (doanh thu thực thu,
-  **không** lấy `invoices.total_amount` để khỏi tính HĐ chưa thu). Lưu ý UI:
-  card "Tổng doanh thu" trên trang ([ExpenseRatioReport.tsx](src/pages/reports/real-estate/ExpenseRatioReport.tsx)
-  dòng 101–106) ghi mô tả "Doanh thu ghi nhận trên invoice đã duyệt" — mô tả
-  **sai** so với nguồn thật (phiếu thu đã duyệt), số liệu vẫn đúng nguồn IE.
+  web và Hermes cùng gọi `real_estate_expense_ratio_v1` (25/12/2026); doanh thu và chi phí lấy từ máy tính lợi nhuận
+  (`fa_type_breakdown_accrual`), theo tháng phát sinh, nên khớp Báo cáo Lợi Nhuận: tiền cọc không phải doanh thu.
 - **Tỉ lệ bỏ trả** (`useTerminationsReport`): mẫu số = số HĐ chưa xoá, `status ≠ DRAFT`;
   ngày hiệu lực lấy `actual_end_date ?? end_date` (lọc client-side để fallback).
 
@@ -728,7 +723,7 @@ thẻ điều hướng (tĩnh, không gọi data). Các báo cáo con:
 | Khuyến mại | `/reports/real-estate/promotions` | `usePromotionsReport` | `contracts` có `discounts` (lọc tòa client-side) |
 | Cho thuê mới | `/reports/real-estate/new-leases` | `useNewLeasesReport` | `contracts` theo `signed_date` (lọc tòa client-side) |
 | Bỏ trả / thanh lý | `/reports/real-estate/terminations` | `useTerminationsReport` | `contracts` TERMINATED/EXPIRED + `contract_terminations` (lý do) |
-| Tỉ lệ chi phí/DT | `/reports/real-estate/expense-ratio` | `useExpenseRatioReport` | `income_expenses` (+items, +types); lọc tòa **server-side** `.eq('building_id')`; dropdown tòa gồm cả tòa ảo (`useBuildings({includeVirtual:true})`) |
+| Tỉ lệ chi phí/DT | `/reports/real-estate/expense-ratio` | `useExpenseRatioReport` | RPC `real_estate_expense_ratio_v1` (máy tính lợi nhuận); dropdown tòa gồm cả tòa ảo (`useBuildings({includeVirtual:true})`) |
 
 Mẫu thao tác chung: chọn bộ lọc (tòa/tầng/khoảng ngày) → hook re-query → bảng +
 biểu đồ + nút xuất (ExportButtons). Mọi báo cáo có `is(deleted_at, null)`.
@@ -861,7 +856,8 @@ Chi tiết nghiệp vụ sổ quỹ/bàn giao: [doc 08](docs/he-thong/08-thu-chi
 
 - Hook [useSettlementReport](src/hooks/useSettlementReport.ts) → RPC
   **`cashbook_settlement_report(p_from, p_to)`** ([20260701130000_cashbook_reconciliation_report.sql](supabase/migrations/20260701130000_cashbook_reconciliation_report.sql)):
-  báo cáo theo **TỪNG SỔ** — thu/chi thực trong kỳ (loại phiếu chuyển nội bộ)
+  báo cáo theo **TỪNG SỔ** — thu/chi thực trong kỳ theo ngày tiền vào sổ (loại phiếu chuyển nội bộ; sổ chọn theo loại sổ
+  và cài đặt sổ nhận tiền, không theo tên — 25/12/2026)
   · đã bàn giao cho chủ · **số dư hiện tại = CÒN PHẢI NỘP** + danh sách phiên
   bàn giao CONFIRMED + lần chốt gần nhất. `system_balance` tính theo NGÀY
   `as_of`.

@@ -43,6 +43,7 @@ describe('nguồn phiếu sổ tổng lợi nhuận', () => {
     ['termination.rent_refund_revenue', 'Doanh thu thanh lý (khoản hoàn cấn nợ)', 'Thanh lý'],
     ['profit.house_pool_return', 'Hoàn quỹ chung cho người góp', 'Chia lợi nhuận'],
     ['fixed_fee', 'Đóng phí theo kỳ', 'Vận hành'],
+    ['cashbook.transfer', 'Chuyển tiền giữa hai sổ', 'Bàn giao'],
   ])('%s do máy lập nên không gọi là Nhập tay: %s', (source, label, group) => {
     expect([voucherSourceLabel(source), voucherSourceGroup(source)]).toEqual([label, group]);
   });

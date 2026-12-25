@@ -14,6 +14,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mauVaCua } from '../../../scripts/lib/than-ham-song.mjs';
 
 const PATCH = 'supabase/migrations/20261021114556_contract_termination_second_refund_guard_v1.sql';
 // Câu 26 (22/10/2026) thay định nghĩa sống của approve: thân P0a + một dòng kiểm contracts.terminate.
@@ -431,6 +432,18 @@ describe('migration — ghim bản đang chạy và tự kiểm catalog', () => 
       "SELECT pg_get_functiondef('public.approve_contract_termination_v1(uuid,text)'::regprocedure) AS def")).rows[0].def;
     expect(def).toContain('[TERMINATION_CONTRACT_CLOSED]');
     expect(def).toContain("'contracts.terminate');");
+  });
+
+  // Hàm trả phòng ở nền là hàm giả. Nó chỉ thay được hàm thật chừng nào mẩu vá về sau không đụng chỗ chặn hợp đồng đã thanh lý,
+  // chỗ đóng hợp đồng và nguồn của phiếu hoàn; mẩu vá đụng tới thì bài này đỏ để người sửa cập nhật hàm giả.
+  it('mẩu vá mới của hàm trả phòng thật không đổi phần mà hàm giả đang đứng thay', () => {
+    const va = readdirSync('supabase/migrations').filter((f) => f.endsWith('.sql')).sort()
+      .flatMap((f) => mauVaCua(readFileSync(join('supabase/migrations', f), 'utf8').replaceAll('\r', '')))
+      .filter((v) => v.ten === 'public.terminate_contract_move_out_impl');
+    expect(va.length).toBeGreaterThan(0);
+    for (const [cu, moi] of va.flatMap((v) => v.cap)) {
+      for (const doan of [cu, moi]) expect(doan).not.toMatch(/TERMINATED|EXPIRED|system_source|termination\.refund|contract_terminations/);
+    }
   });
 
   it('trigger a01 chỉ chạy trên đường REST và hàm trigger không ai gọi trực tiếp được', async () => {

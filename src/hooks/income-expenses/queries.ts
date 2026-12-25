@@ -673,11 +673,10 @@ export const incomeExpenseStatsQuery = (
           p_source_manual: filters.source_group === 'Nhập tay',
           // Trang Thu chi phân nội bộ theo SỔ ẢO (máy chủ tự xét); đoán theo nguồn phiếu từng giấu cả tiền thật trên sổ thật.
           // Riêng phiếu chênh lệch chốt sổ: vẫn hiện trong danh sách nhưng luôn ngoài tổng, kể cả khi lọc một sổ.
-          // Tiền chuyển giữa hai sổ: ngoài tổng khi gộp mọi sổ, là tiền ra vào khi xem riêng một sổ.
-          p_internal_sources: [
-            ...(filters.layer ? [NGUON_CHENH_LECH_CHOT_SO] : INTERNAL_SOURCES),
-            ...(filters.account_id ? [] : [NGUON_CHUYEN_SO]),
-          ],
+          // Tiền chuyển giữa hai sổ: trang Thu chi để máy chủ xét; nơi khác thì ngoài tổng, trừ khi xem riêng một sổ.
+          p_internal_sources: filters.layer
+            ? [NGUON_CHENH_LECH_CHOT_SO]
+            : [...INTERNAL_SOURCES, ...(filters.account_id ? [] : [NGUON_CHUYEN_SO])],
           p_kqkd_only: businessResultOnly,
         }
       );
