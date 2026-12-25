@@ -118,10 +118,11 @@ export async function moHoSo() {
       const lap = async () => (await goi(CHU, 'SELECT public.create_termination_refund_voucher_v1($1) r', [obligationId])).voucherId;
       return { ie: await lap(), tien: 1_500_000, lapLai: lap, hoSo: () => cocDaThu(h) };
     },
-    /** Hoàn tiền theo hoá đơn đã thu đủ 900.000: giữ chỗ 300.000. */
+    /** Hoá đơn 900.000 thu đủ rồi giảm còn 600.000: hoàn đúng 300.000 khách nộp dư. */
     async hoanHoaDon() {
       const hoa = await hoaDon(900_000);
       await thuHoaDon(hoa, 900_000, SO_B);
+      await n.pool.query('UPDATE public.invoices SET total_amount=600000 WHERE id=$1', [hoa]);
       const lap = async () => (await goi(CHU, "SELECT public.create_invoice_refund_obligation_v2($1,300000,'khách trả phòng sớm','REFUND_CONTRA_REVENUE',$2) r", [hoa, maBam()])).refundVoucherId;
       const ie = await lap();
       return { ie, tien: 300_000, lapLai: lap, hoSo: async () => (await chay('SELECT reservation_state s FROM app_private.invoice_refund_reservations WHERE refund_voucher_id=$1', [ie])).s };
