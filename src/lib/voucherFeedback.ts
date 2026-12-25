@@ -64,8 +64,7 @@ export function voucherFailureMessage(error: unknown, action: string): string {
   if (voucherOutcomeUnknown(error)) return `Chưa xác nhận được kết quả ${action}. Hãy tải lại danh sách và kiểm tra trạng thái phiếu trước khi thực hiện tiếp.`;
   const raw = String(record(error).message ?? '');
   if (record(error).code === 'PT409' && (action === 'tạo phiếu' || action === 'lập phiếu')) return 'Dữ liệu đã thay đổi. Kiểm tra lại thông tin trước khi tạo phiếu.';
-  if (record(error).code === 'PT409' || /approval_version mismatch/i.test(raw)) return action === 'duyệt phiếu' ? 'Phiếu vừa được sửa — tải lại để xem thay đổi trước khi duyệt.' : 'Phiếu vừa được người khác thay đổi — hãy tải lại phiếu để kiểm tra.';
-  if (/frozen/i.test(raw) && action === 'bỏ duyệt phiếu') return 'Phiếu này không hỗ trợ bỏ duyệt. Hãy kiểm tra phiếu trước khi chọn Huỷ phiếu hoặc Tạo bản sao.';
+  if (record(error).code === 'PT409' || /approval_version mismatch/i.test(raw)) return 'Phiếu vừa được người khác thay đổi — hãy tải lại phiếu để kiểm tra.';
   if (/frozen/i.test(raw) && action === 'khôi phục phiếu') return 'Phiếu đã huỷ không hỗ trợ khôi phục. Có thể dùng Tạo bản sao để lập phiếu mới sau khi kiểm tra.';
   const blocked = periodBlockMessage(raw);
   if (blocked) return blocked;
@@ -95,25 +94,4 @@ export function createdVoucherFeedback(value: unknown, chon?: DaChonKhiLap): Vou
   if (row.approval_status === 'UNAPPROVED' || (row.approval_status === 'APPROVED' && (row.posting_status === 'UNPOSTED' || row.postingStatus === 'UNPOSTED')))
     return {kind:'success',message:`Đã tạo ${name}. ${row.type === 'INCOME' ? 'Phiếu đang Chờ thu, tiền chưa vào sổ quỹ.' : 'Phiếu chưa ghi nhận thu/chi vào sổ quỹ.'}`};
   return {kind:'warning',message:row.id ? `Đã tạo ${name}. Hãy tải lại danh sách để kiểm tra trạng thái phiếu.` : 'Chưa xác nhận được kết quả tạo phiếu. Hãy tải lại danh sách và kiểm tra trước khi tạo thêm.'};
-}
-
-export function approvalDecisionFeedback(value: unknown, decision: 'APPROVE' | 'REJECT' | 'WITHDRAW'): VoucherFeedback {
-  const state = record(value).state;
-  if (decision === 'APPROVE') {
-    if (state === 'PENDING_APPROVAL') return {kind:'info',message:'Đã ghi nhận bước duyệt của bạn. Yêu cầu vẫn đang chờ các bước duyệt còn lại.'};
-    if (state === 'POSTED') return {kind:'success',message:'Đã duyệt yêu cầu và ghi nhận thu/chi vào sổ quỹ.'};
-    if (state === 'APPROVED') return {kind:'success',message:'Đã duyệt yêu cầu. Chưa xác nhận thu/chi vào sổ quỹ.'};
-  }
-  if (decision === 'REJECT' && state === 'REJECTED') return {kind:'success',message:'Đã từ chối yêu cầu.'};
-  if (decision === 'WITHDRAW' && ['CANCELLED','WITHDRAWN'].includes(String(state))) return {kind:'success',message:'Đã thu hồi yêu cầu duyệt. Hãy xem trạng thái hiện tại của phiếu trong danh sách thu chi.'};
-  return {kind:'warning',message:'Chưa xác nhận được trạng thái cuối của yêu cầu. Hãy tải lại danh sách trước khi thao tác tiếp.'};
-}
-
-/** Câu báo sau khi duyệt một phiếu. Chi, hoàn tác và huỷ báo ở hook của từng cửa (src/hooks/thu-chi). */
-export function voucherLifecycleFeedback(value: unknown): VoucherFeedback {
-  const data = record(value);
-  if ((data.approvalStatus ?? data.approval_status) === 'APPROVED' || data.approved === true) return data.already === true
-    ? {kind:'info',message:'Phiếu đã được duyệt trước đó. Không tạo thêm lần duyệt.'}
-    : {kind:'success',message:'Đã duyệt phiếu. Chưa ghi nhận thu/chi vào sổ quỹ.'};
-  return {kind:'warning',message:'Chưa xác nhận được trạng thái cuối của phiếu. Hãy tải lại danh sách trước khi thao tác tiếp.'};
 }

@@ -56,8 +56,8 @@ export function CashbookListMobile({
         const isLocked = !!acc.lock_date;
         const balanceNeg = Number(acc.current_amount) < 0;
         const balanceMasked = !acc.balance_visible;
-        const canManage = acc.can_manage === true;
-        const canDelete = acc.can_delete === true;
+        const canManage = acc.can_manage === true && !acc.stopped_at;
+        const canDelete = acc.can_delete === true && !acc.stopped_at;
 
         return (
           <li key={acc.id}>
@@ -82,6 +82,11 @@ export function CashbookListMobile({
                       <span className="font-medium text-sm text-zinc-900 truncate">
                         {acc.name}
                       </span>
+                      {acc.stopped_at && (
+                        <span className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-zinc-200 text-zinc-700">
+                          Đã ngưng
+                        </span>
+                      )}
                       {isLocked && (
                         <span className="px-1.5 py-0.5 text-[10px] font-medium rounded bg-orange-100 text-orange-700">
                           Khoá sổ
@@ -121,7 +126,7 @@ export function CashbookListMobile({
                   </span>
                 </span>
                 <div className="flex items-center gap-0.5">
-                  <CashbookReopenAction cashbookId={acc.id} locked={isLocked} onClick={() => onReopen(acc)} compact />
+                  <CashbookReopenAction cashbookId={acc.id} locked={isLocked && !acc.stopped_at} onClick={() => onReopen(acc)} compact />
                   {canManage && !isLocked && (
                     <Button
                       variant="ghost"

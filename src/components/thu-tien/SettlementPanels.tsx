@@ -61,11 +61,11 @@ export function DepositLedgerSection({ period }: { period: string }) {
                     <td>{r.buildingName}{r.roomName ? ` · ${r.roomName}` : ''}</td>
                     <td className="ud-mono2">{r.contractNumber ?? 'cọc giữ chỗ'}</td>
                     <td className="ud-mono2">{fmtDate(r.voucherDate)}</td>
-                    <td className="num"><span className={'ud-mono' + (r.postingStatus === 'POSTED' ? ' paid' : '')}>{fmt(r.amount)}</span></td>
+                    <td className="num"><span className={'ud-mono' + (r.trangThai === 'DA_THU' ? ' paid' : '')}>{fmt(r.amount)}</span></td>
                     <td>{r.accountName ?? '—'}</td>
                     <td className="ctr">
-                      {r.postingStatus === 'POSTED' ? <span className="ptt-comm-paid">Đã vào két</span>
-                        : r.postingStatus === 'NOT_APPLICABLE' ? <span className="ptt-tier" title="Chỉ ghi nhận trên sổ ảo — tiền chưa từng vào két">sổ ảo</span>
+                      {r.trangThai === 'DA_THU' ? <span className="ptt-comm-paid">Đã vào két</span>
+                        : r.trangThai === 'GHI_NHAN' ? <span className="ptt-tier" title="Chỉ ghi nhận trên sổ ảo — tiền chưa từng vào két">sổ ảo</span>
                         : <span className="ptt-badge-draft">CHỜ THU</span>}
                     </td>
                   </tr>

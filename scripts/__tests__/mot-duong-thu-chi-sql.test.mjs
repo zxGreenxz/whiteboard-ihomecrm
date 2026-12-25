@@ -3,7 +3,8 @@
 // ghi-so-khoa-cong-ty-truoc-sql.test.mjs.
 //
 // Test bám hợp đồng: mã lỗi, trạng thái phiếu, bút toán, số dư. Không ghim câu chữ báo lỗi.
-// Lương: chỉ phủ chỗ chặn trả hai lần. Chưa phủ: phần còn lại của lương, hoa hồng, chia lợi nhuận, hoàn khách, bỏ cọc, bàn giao tiền, phiếu THU, chốt lợi nhuận tháng.
+// Phiếu ở đây là phiếu lập tay. Phiếu của nguồn khác có test riêng: lương (mot-duong-thu-chi-luong-sql), hoa hồng, hoàn khách, điện nước, chia lợi nhuận
+// (mot-duong-thu-chi-nguon-chi-sql), phiếu THU, bỏ cọc, bàn giao (mot-duong-thu-chi-thu-ban-giao-sql).
 import { readFileSync, readdirSync } from 'node:fs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CHU, CTY, GIU_A, GIU_AB, LAP, NGOAI, NGUONG, SO_A, SO_B, SO_KHAC, SO_KHOA, SO_SAP_CHOT, TOA, homNay, lenh, maBam, moNen } from './mot-duong-thu-chi-nen.mjs';

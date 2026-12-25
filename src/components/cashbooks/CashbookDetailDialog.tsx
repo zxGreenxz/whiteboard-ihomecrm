@@ -2,6 +2,7 @@ import { useNavigate } from "react-router-dom";
 import {
   Dialog,
   DialogContent,
+  DialogTitle,
 } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
 import { History, X, Pencil, Trash2, Wallet } from "lucide-react";
@@ -17,6 +18,7 @@ import { format } from "date-fns";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { formatVND } from "@/lib/utils";
 import { InlineSkeleton } from "@/components/loading/LoadingState";
+import CashbookStopAction from "@/components/cashbooks/CashbookStopAction";
 
 interface Props {
   open: boolean;
@@ -76,6 +78,10 @@ export function CashbookDetailDialog({
 
   if (!account) return null;
 
+  // Không đọc được số dư thì hiện «—» như ở danh sách; ép về số là thành «0 đ».
+  const balanceText = (amount: number | null | undefined) =>
+    account.balance_visible ? formatVND(Number(amount)) : "—";
+
   const showV2Access = v2AccessMode && !!access;
   const memberNames = (list: CashbookAccessMemberV2[]) =>
     list
@@ -115,9 +121,9 @@ export function CashbookDetailDialog({
           >
             <X className="h-6 w-6" />
           </button>
-          <h2 className="flex-1 text-center text-base font-bold uppercase tracking-wide">
+          <DialogTitle className="flex-1 text-center text-base font-bold uppercase tracking-wide">
             Thông tin sổ quỹ
-          </h2>
+          </DialogTitle>
         </header>
 
         {/* Body */}
@@ -160,19 +166,21 @@ export function CashbookDetailDialog({
             />
             <Row
               label="Số dư đầu kỳ:"
-              value={formatVND(Number(account.initial_amount))}
+              value={balanceText(account.initial_amount)}
             />
             <Row
               label="Số dư hiện tại:"
               value={
                 <span
                   className={
-                    Number(account.current_amount) < 0
-                      ? "text-red-600"
-                      : "text-emerald-600"
+                    !account.balance_visible
+                      ? "text-muted-foreground"
+                      : Number(account.current_amount) < 0
+                        ? "text-red-600"
+                        : "text-emerald-600"
                   }
                 >
-                  {formatVND(Number(account.current_amount))}
+                  {balanceText(account.current_amount)}
                 </span>
               }
             />
@@ -182,6 +190,9 @@ export function CashbookDetailDialog({
                 value={format(new Date(account.lock_date), "dd-MM-yyyy")}
               />
             )}
+            {account.stopped_at && (
+              <Row label="Ngưng dùng từ:" value={format(new Date(account.stopped_at), "dd-MM-yyyy")} />
+            )}
             {account.description && (
               <Row label="Mô tả:" value={account.description} />
             )}
@@ -190,6 +201,7 @@ export function CashbookDetailDialog({
           <Button variant="outline" className="mt-4 w-full" onClick={() => { onOpenChange(false); onReopenHistory(account); }}>
             <History className="mr-2 h-4 w-4" />Lịch sử mở khóa
           </Button>
+          <CashbookStopAction book={account} onDone={() => onOpenChange(false)} />
 
           {/* CTA: Xem thu chi */}
           <button
@@ -203,7 +215,7 @@ export function CashbookDetailDialog({
         </div>
 
         {/* Footer actions */}
-        <footer className="border-t border-zinc-200 px-4 py-3 bg-white flex items-center justify-end gap-6">
+        {!account.stopped_at && <footer className="border-t border-zinc-200 px-4 py-3 bg-white flex items-center justify-end gap-6">
           <button
             type="button"
             onClick={() => {
@@ -230,7 +242,7 @@ export function CashbookDetailDialog({
             </span>
             <span className="text-xs">Xoá</span>
           </button>
-        </footer>
+        </footer>}
 
         {/* Đệm safe-area cho iPhone notch */}
         {isMobile && (

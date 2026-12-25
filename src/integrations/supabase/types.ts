@@ -193,6 +193,7 @@ export type Database = {
           name: string
           organization_id: string
           quick_default_building_id: string | null
+          stopped_at: string | null
           updated_at: string
           user_id: string
         }
@@ -215,6 +216,7 @@ export type Database = {
           name: string
           organization_id: string
           quick_default_building_id?: string | null
+          stopped_at?: string | null
           updated_at?: string
           user_id: string
         }
@@ -236,6 +238,7 @@ export type Database = {
           name?: string
           organization_id?: string
           quick_default_building_id?: string | null
+          stopped_at?: string | null
           updated_at?: string
           user_id?: string
         }
@@ -2829,6 +2832,13 @@ export type Database = {
             referencedRelation: "legacy_payment_receipt_semantics"
             referencedColumns: ["voucher_id"]
           },
+          {
+            foreignKeyName: "cash_handover_items_voucher_id_fkey"
+            columns: ["voucher_id"]
+            isOneToOne: false
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
+          },
         ]
       }
       cash_handovers: {
@@ -2999,6 +3009,13 @@ export type Database = {
             referencedColumns: ["voucher_id"]
           },
           {
+            foreignKeyName: "cash_handovers_transfer_expense_id_fkey"
+            columns: ["transfer_expense_id"]
+            isOneToOne: false
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "cash_handovers_transfer_income_batch_id_fkey"
             columns: ["transfer_income_batch_id"]
             isOneToOne: false
@@ -3025,6 +3042,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "legacy_payment_receipt_semantics"
             referencedColumns: ["voucher_id"]
+          },
+          {
+            foreignKeyName: "cash_handovers_transfer_income_id_fkey"
+            columns: ["transfer_income_id"]
+            isOneToOne: false
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -3383,6 +3407,13 @@ export type Database = {
             referencedRelation: "legacy_payment_receipt_semantics"
             referencedColumns: ["voucher_id"]
           },
+          {
+            foreignKeyName: "company_wallet_voucher_origins_voucher_id_fkey"
+            columns: ["voucher_id"]
+            isOneToOne: true
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
+          },
         ]
       }
       company_wallets: {
@@ -3700,6 +3731,13 @@ export type Database = {
             isOneToOne: true
             referencedRelation: "legacy_payment_receipt_semantics"
             referencedColumns: ["voucher_id"]
+          },
+          {
+            foreignKeyName: "contract_deposit_links_income_expense_id_fkey"
+            columns: ["income_expense_id"]
+            isOneToOne: true
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
           },
           {
             foreignKeyName: "contract_deposit_links_organization_id_fkey"
@@ -4357,6 +4395,13 @@ export type Database = {
             referencedColumns: ["voucher_id"]
           },
           {
+            foreignKeyName: "contract_exit_early_terms_commission_voucher_id_fkey"
+            columns: ["commission_voucher_id"]
+            isOneToOne: true
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "contract_exit_early_terms_exit_case_id_fkey"
             columns: ["exit_case_id"]
             isOneToOne: true
@@ -4413,6 +4458,13 @@ export type Database = {
             referencedColumns: ["voucher_id"]
           },
           {
+            foreignKeyName: "contract_exit_early_terms_support_in_voucher_id_fkey"
+            columns: ["support_in_voucher_id"]
+            isOneToOne: false
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "contract_exit_early_terms_support_out_voucher_id_fkey"
             columns: ["support_out_voucher_id"]
             isOneToOne: false
@@ -4432,6 +4484,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "legacy_payment_receipt_semantics"
             referencedColumns: ["voucher_id"]
+          },
+          {
+            foreignKeyName: "contract_exit_early_terms_support_out_voucher_id_fkey"
+            columns: ["support_out_voucher_id"]
+            isOneToOne: false
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -5285,6 +5344,13 @@ export type Database = {
             isOneToOne: true
             referencedRelation: "legacy_payment_receipt_semantics"
             referencedColumns: ["voucher_id"]
+          },
+          {
+            foreignKeyName: "contract_transfer_links_commission_voucher_id_fkey"
+            columns: ["commission_voucher_id"]
+            isOneToOne: true
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
           },
           {
             foreignKeyName: "contract_transfer_links_new_contract_id_fkey"
@@ -6511,6 +6577,13 @@ export type Database = {
             isOneToOne: true
             referencedRelation: "legacy_payment_receipt_semantics"
             referencedColumns: ["voucher_id"]
+          },
+          {
+            foreignKeyName: "deposit_management_exclusions_voucher_id_fkey"
+            columns: ["voucher_id"]
+            isOneToOne: true
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -7827,6 +7900,13 @@ export type Database = {
             referencedColumns: ["voucher_id"]
           },
           {
+            foreignKeyName: "income_expense_batch_items_income_expense_id_fkey"
+            columns: ["income_expense_id"]
+            isOneToOne: false
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "income_expense_batch_items_organization_id_fkey"
             columns: ["organization_id"]
             isOneToOne: false
@@ -7954,6 +8034,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "legacy_payment_receipt_semantics"
             referencedColumns: ["voucher_id"]
+          },
+          {
+            foreignKeyName: "income_expense_items_income_expense_id_fkey"
+            columns: ["income_expense_id"]
+            isOneToOne: false
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
           },
           {
             foreignKeyName: "income_expense_items_income_expense_type_id_fkey"
@@ -8249,6 +8336,13 @@ export type Database = {
             referencedRelation: "legacy_payment_receipt_semantics"
             referencedColumns: ["voucher_id"]
           },
+          {
+            foreignKeyName: "fk_ie_postings_voucher"
+            columns: ["voucher_id"]
+            isOneToOne: false
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
+          },
         ]
       }
       income_expense_recognition_adjustments: {
@@ -8329,6 +8423,13 @@ export type Database = {
             referencedRelation: "invoice_pnl_cash_entries"
             referencedColumns: ["id", "organization_id"]
           },
+          {
+            foreignKeyName: "income_expense_recognition_adjustments_voucher_fkey"
+            columns: ["voucher_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id", "organization_id"]
+          },
         ]
       }
       income_expense_revisions: {
@@ -8401,6 +8502,13 @@ export type Database = {
             referencedColumns: ["voucher_id"]
           },
           {
+            foreignKeyName: "income_expense_revisions_income_expense_id_fkey"
+            columns: ["income_expense_id"]
+            isOneToOne: false
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "income_expense_revisions_organization_id_fkey"
             columns: ["organization_id"]
             isOneToOne: false
@@ -8462,6 +8570,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "legacy_payment_receipt_semantics"
             referencedColumns: ["voucher_id"]
+          },
+          {
+            foreignKeyName: "income_expense_supplements_income_expense_id_fkey"
+            columns: ["income_expense_id"]
+            isOneToOne: false
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
           },
           {
             foreignKeyName: "income_expense_supplements_organization_id_fkey"
@@ -8824,8 +8939,10 @@ export type Database = {
           verified_by_name: string | null
           verified_note: string | null
           voucher_date: string
+          ngay_tien: string | null
+          thu_chi_co_canh_bao_v1: boolean | null
         }
-        ComputedFields: never
+        ComputedFields: "ngay_tien" | "thu_chi_co_canh_bao_v1"
         Insert: {
           account_id?: string | null
           active_posting_id_v2?: string | null
@@ -9160,6 +9277,13 @@ export type Database = {
             referencedColumns: ["voucher_id"]
           },
           {
+            foreignKeyName: "income_expenses_repeat_parent_id_fkey"
+            columns: ["repeat_parent_id"]
+            isOneToOne: false
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "income_expenses_reversal_of_income_expense_id_fkey"
             columns: ["reversal_of_income_expense_id", "organization_id"]
             isOneToOne: false
@@ -9171,6 +9295,13 @@ export type Database = {
             columns: ["reversal_of_income_expense_id", "organization_id"]
             isOneToOne: false
             referencedRelation: "invoice_pnl_cash_entries"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "income_expenses_reversal_of_income_expense_id_fkey"
+            columns: ["reversal_of_income_expense_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "phieu_thu_chi_v1"
             referencedColumns: ["id", "organization_id"]
           },
           {
@@ -9438,6 +9569,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "legacy_payment_receipt_semantics"
             referencedColumns: ["voucher_id"]
+          },
+          {
+            foreignKeyName: "inspection_sessions_paired_income_expense_id_fkey"
+            columns: ["paired_income_expense_id"]
+            isOneToOne: false
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
           },
           {
             foreignKeyName: "inspection_sessions_spawned_job_id_fkey"
@@ -9794,6 +9932,13 @@ export type Database = {
             referencedRelation: "legacy_payment_receipt_semantics"
             referencedColumns: ["voucher_id"]
           },
+          {
+            foreignKeyName: "invoice_payment_allocations_voucher_id_fkey"
+            columns: ["voucher_id"]
+            isOneToOne: false
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
+          },
         ]
       }
       invoice_payment_collections: {
@@ -10091,6 +10236,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "legacy_payment_receipt_semantics"
             referencedColumns: ["voucher_id"]
+          },
+          {
+            foreignKeyName: "invoice_payment_tenders_voucher_id_fkey"
+            columns: ["voucher_id"]
+            isOneToOne: false
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -16801,6 +16953,13 @@ export type Database = {
             referencedColumns: ["voucher_id"]
           },
           {
+            foreignKeyName: "profit_payout_exceptions_payout_voucher_id_fkey"
+            columns: ["payout_voucher_id"]
+            isOneToOne: false
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "profit_payout_exceptions_shareholder_id_fkey"
             columns: ["shareholder_id"]
             isOneToOne: false
@@ -16923,6 +17082,13 @@ export type Database = {
             columns: ["payout_voucher_id", "organization_id"]
             isOneToOne: false
             referencedRelation: "invoice_pnl_cash_entries"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "profit_payout_reservations_voucher_org_fk"
+            columns: ["payout_voucher_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "phieu_thu_chi_v1"
             referencedColumns: ["id", "organization_id"]
           },
         ]
@@ -17321,6 +17487,13 @@ export type Database = {
             referencedColumns: ["voucher_id"]
           },
           {
+            foreignKeyName: "reservation_deposit_settlements_offset_voucher_id_fkey"
+            columns: ["offset_voucher_id"]
+            isOneToOne: false
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "reservation_deposit_settlements_organization_id_fkey"
             columns: ["organization_id"]
             isOneToOne: false
@@ -17347,6 +17520,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "legacy_payment_receipt_semantics"
             referencedColumns: ["voucher_id"]
+          },
+          {
+            foreignKeyName: "reservation_deposit_settlements_refund_voucher_id_fkey"
+            columns: ["refund_voucher_id"]
+            isOneToOne: false
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
           },
           {
             foreignKeyName: "reservation_deposit_settlements_reservation_hold_id_fkey"
@@ -17377,6 +17557,13 @@ export type Database = {
             referencedColumns: ["voucher_id"]
           },
           {
+            foreignKeyName: "reservation_deposit_settlements_revenue_voucher_id_fkey"
+            columns: ["revenue_voucher_id"]
+            isOneToOne: false
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "reservation_deposit_settlements_room_id_fkey"
             columns: ["room_id"]
             isOneToOne: false
@@ -17403,6 +17590,13 @@ export type Database = {
             isOneToOne: true
             referencedRelation: "legacy_payment_receipt_semantics"
             referencedColumns: ["voucher_id"]
+          },
+          {
+            foreignKeyName: "reservation_deposit_settlements_source_voucher_id_fkey"
+            columns: ["source_voucher_id"]
+            isOneToOne: true
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -17459,6 +17653,13 @@ export type Database = {
             isOneToOne: true
             referencedRelation: "legacy_payment_receipt_semantics"
             referencedColumns: ["voucher_id"]
+          },
+          {
+            foreignKeyName: "reservation_hold_deadlines_income_expense_id_fkey"
+            columns: ["income_expense_id"]
+            isOneToOne: true
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
           },
           {
             foreignKeyName: "reservation_hold_deadlines_organization_id_fkey"
@@ -17551,6 +17752,13 @@ export type Database = {
             referencedRelation: "legacy_payment_receipt_semantics"
             referencedColumns: ["voucher_id"]
           },
+          {
+            foreignKeyName: "reservation_receipts_source_voucher_id_fkey"
+            columns: ["source_voucher_id"]
+            isOneToOne: false
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
+          },
         ]
       }
       reservation_settlement_vouchers: {
@@ -17611,6 +17819,13 @@ export type Database = {
             isOneToOne: true
             referencedRelation: "legacy_payment_receipt_semantics"
             referencedColumns: ["voucher_id"]
+          },
+          {
+            foreignKeyName: "reservation_settlement_vouchers_voucher_id_fkey"
+            columns: ["voucher_id"]
+            isOneToOne: true
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -18799,6 +19014,13 @@ export type Database = {
             referencedColumns: ["voucher_id"]
           },
           {
+            foreignKeyName: "salary_adjustments_income_expense_id_fkey"
+            columns: ["income_expense_id"]
+            isOneToOne: false
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "salary_adjustments_organization_id_fkey"
             columns: ["organization_id"]
             isOneToOne: false
@@ -19166,6 +19388,13 @@ export type Database = {
             referencedRelation: "legacy_payment_receipt_semantics"
             referencedColumns: ["voucher_id"]
           },
+          {
+            foreignKeyName: "salary_monthly_payout_voucher_id_fkey"
+            columns: ["payout_voucher_id"]
+            isOneToOne: false
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
+          },
         ]
       }
       salary_settlement_bundles: {
@@ -19239,6 +19468,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "legacy_payment_receipt_semantics"
             referencedColumns: ["voucher_id"]
+          },
+          {
+            foreignKeyName: "salary_settlement_bundles_parent_voucher_fk"
+            columns: ["parent_voucher_id"]
+            isOneToOne: false
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -19991,6 +20227,13 @@ export type Database = {
             referencedRelation: "legacy_payment_receipt_semantics"
             referencedColumns: ["voucher_id"]
           },
+          {
+            foreignKeyName: "special_fee_claims_voucher_id_fkey"
+            columns: ["voucher_id"]
+            isOneToOne: false
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
+          },
         ]
       }
       staff_activity_events: {
@@ -20650,6 +20893,13 @@ export type Database = {
             referencedColumns: ["voucher_id"]
           },
           {
+            foreignKeyName: "termination_move_out_authorizations_offset_voucher_fk"
+            columns: ["offset_voucher_id"]
+            isOneToOne: false
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "termination_move_out_authorizations_revenue_voucher_fk"
             columns: ["revenue_voucher_id"]
             isOneToOne: false
@@ -20669,6 +20919,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "legacy_payment_receipt_semantics"
             referencedColumns: ["voucher_id"]
+          },
+          {
+            foreignKeyName: "termination_move_out_authorizations_revenue_voucher_fk"
+            columns: ["revenue_voucher_id"]
+            isOneToOne: false
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -20822,6 +21079,13 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "legacy_payment_receipt_semantics"
             referencedColumns: ["voucher_id"]
+          },
+          {
+            foreignKeyName: "termination_refund_obligations_voucher_id_fkey"
+            columns: ["voucher_id"]
+            isOneToOne: false
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
           },
         ]
       }
@@ -21830,6 +22094,7 @@ export type Database = {
           is_virtual: boolean | null
           lock_date: string | null
           name: string | null
+          stopped_at: string | null
           updated_at: string | null
           user_id: string | null
         }
@@ -21851,6 +22116,7 @@ export type Database = {
           is_virtual?: boolean | null
           lock_date?: string | null
           name?: string | null
+          stopped_at?: string | null
           updated_at?: string | null
           user_id?: string | null
         }
@@ -21871,6 +22137,7 @@ export type Database = {
           is_virtual?: boolean | null
           lock_date?: string | null
           name?: string | null
+          stopped_at?: string | null
           updated_at?: string | null
           user_id?: string | null
         }
@@ -22381,6 +22648,338 @@ export type Database = {
         }
         ComputedFields: never
         Relationships: []
+      }
+      phieu_thu_chi_v1: {
+        Row: {
+          account: Json | null
+          account_id: string | null
+          active_posting_id_v2: string | null
+          approval_request_id: string | null
+          approval_status: string | null
+          approval_version: number | null
+          approved_at: string | null
+          approved_by: string | null
+          attachments: Json | null
+          birth_operation_id: string | null
+          birth_txid: unknown
+          building: Json | null
+          building_id: string | null
+          business_result_accounting: boolean | null
+          cancellation_kind: string | null
+          change_account_id: string | null
+          change_amount: number | null
+          change_field_mask: Json | null
+          code: string | null
+          collect_distance_m: number | null
+          collect_geofence_status: string | null
+          collect_lat: number | null
+          collect_lng: number | null
+          commission_kind: string | null
+          commission_legacy_dup: boolean | null
+          contract_id: string | null
+          correlation_id: string | null
+          counts_in_business_result: boolean | null
+          created_at: string | null
+          creator_name: string | null
+          deleted_at: string | null
+          handover_id: string | null
+          handover_transfer_id: string | null
+          has_restricted_item: boolean | null
+          id: string | null
+          idempotency_key: string | null
+          invoice_id: string | null
+          kqkd_amount: number | null
+          maker_membership_id: string | null
+          maker_user_id: string | null
+          name: string | null
+          ngay_tien: string | null
+          notes: string | null
+          organization_id: string | null
+          payer_name: string | null
+          payment_collection_id: string | null
+          payment_id: string | null
+          phieu_noi_bo: boolean | null
+          posted_at_v2: string | null
+          posting_id: string | null
+          posting_mode: string | null
+          posting_status: string | null
+          posting_version: number | null
+          profit_manager_id: string | null
+          receive_bank_account: string | null
+          receive_bank_name: string | null
+          recognition_date: string | null
+          recognition_source_mode: string | null
+          repeat_auto_approve: boolean | null
+          repeat_count: number | null
+          repeat_cycle: string | null
+          repeat_infinity: boolean | null
+          repeat_next_date: string | null
+          repeat_parent_id: string | null
+          repeat_remaining: number | null
+          reversal_of_income_expense_id: string | null
+          reversed_by_posting_id: string | null
+          review_deadline: string | null
+          review_owner_membership_id: string | null
+          review_reason: string | null
+          review_state: string | null
+          review_version: number | null
+          room: Json | null
+          room_id: string | null
+          rounding_account_id: string | null
+          rounding_amount: number | null
+          salary_role: string | null
+          salary_staff_id: string | null
+          shareholder_id: string | null
+          source_payload_hash: string | null
+          system_source: string | null
+          tenant: Json | null
+          tenant_id: string | null
+          thu_chi_co_canh_bao_v1: boolean | null
+          total_amount: number | null
+          type: string | null
+          updated_at: string | null
+          user_id: string | null
+          utility_account_id: string | null
+          verified_at: string | null
+          verified_by: string | null
+          verified_by_name: string | null
+          verified_note: string | null
+          voucher_date: string | null
+        }
+        ComputedFields: never
+        Relationships: [
+          {
+            foreignKeyName: "income_expenses_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "income_expenses_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts_with_balance"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "income_expenses_account_id_fkey"
+            columns: ["account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts_with_balance_v2"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "income_expenses_active_posting_id_v2_fkey"
+            columns: ["active_posting_id_v2"]
+            isOneToOne: false
+            referencedRelation: "income_expense_postings"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "income_expenses_building_id_fkey"
+            columns: ["building_id"]
+            isOneToOne: false
+            referencedRelation: "building_coverage"
+            referencedColumns: ["building_id"]
+          },
+          {
+            foreignKeyName: "income_expenses_building_id_fkey"
+            columns: ["building_id"]
+            isOneToOne: false
+            referencedRelation: "buildings"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "income_expenses_change_account_id_fkey"
+            columns: ["change_account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "income_expenses_change_account_id_fkey"
+            columns: ["change_account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts_with_balance"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "income_expenses_change_account_id_fkey"
+            columns: ["change_account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts_with_balance_v2"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "income_expenses_contract_id_fkey"
+            columns: ["contract_id"]
+            isOneToOne: false
+            referencedRelation: "contracts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "income_expenses_handover_id_fkey"
+            columns: ["handover_id"]
+            isOneToOne: false
+            referencedRelation: "cash_handovers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "income_expenses_handover_transfer_id_fkey"
+            columns: ["handover_transfer_id"]
+            isOneToOne: false
+            referencedRelation: "cash_handovers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "income_expenses_invoice_id_fkey"
+            columns: ["invoice_id"]
+            isOneToOne: false
+            referencedRelation: "invoices"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "income_expenses_organization_id_fkey"
+            columns: ["organization_id"]
+            isOneToOne: false
+            referencedRelation: "organizations"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "income_expenses_payment_collection_id_fkey"
+            columns: ["payment_collection_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "invoice_payment_collections"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "income_expenses_payment_id_fkey"
+            columns: ["payment_id"]
+            isOneToOne: false
+            referencedRelation: "active_payments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "income_expenses_payment_id_fkey"
+            columns: ["payment_id"]
+            isOneToOne: false
+            referencedRelation: "legacy_payment_receipt_semantics"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "income_expenses_payment_id_fkey"
+            columns: ["payment_id"]
+            isOneToOne: false
+            referencedRelation: "payments"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "income_expenses_profit_manager_id_fkey"
+            columns: ["profit_manager_id"]
+            isOneToOne: false
+            referencedRelation: "profit_managers"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "income_expenses_repeat_parent_id_fkey"
+            columns: ["repeat_parent_id"]
+            isOneToOne: false
+            referencedRelation: "income_expenses"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "income_expenses_repeat_parent_id_fkey"
+            columns: ["repeat_parent_id"]
+            isOneToOne: false
+            referencedRelation: "invoice_pnl_cash_entries"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "income_expenses_repeat_parent_id_fkey"
+            columns: ["repeat_parent_id"]
+            isOneToOne: false
+            referencedRelation: "legacy_payment_receipt_semantics"
+            referencedColumns: ["voucher_id"]
+          },
+          {
+            foreignKeyName: "income_expenses_repeat_parent_id_fkey"
+            columns: ["repeat_parent_id"]
+            isOneToOne: false
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "income_expenses_reversal_of_income_expense_id_fkey"
+            columns: ["reversal_of_income_expense_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "income_expenses"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "income_expenses_reversal_of_income_expense_id_fkey"
+            columns: ["reversal_of_income_expense_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "invoice_pnl_cash_entries"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "income_expenses_reversal_of_income_expense_id_fkey"
+            columns: ["reversal_of_income_expense_id", "organization_id"]
+            isOneToOne: false
+            referencedRelation: "phieu_thu_chi_v1"
+            referencedColumns: ["id", "organization_id"]
+          },
+          {
+            foreignKeyName: "income_expenses_room_id_fkey"
+            columns: ["room_id"]
+            isOneToOne: false
+            referencedRelation: "rooms"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "income_expenses_rounding_account_id_fkey"
+            columns: ["rounding_account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "income_expenses_rounding_account_id_fkey"
+            columns: ["rounding_account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts_with_balance"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "income_expenses_rounding_account_id_fkey"
+            columns: ["rounding_account_id"]
+            isOneToOne: false
+            referencedRelation: "accounts_with_balance_v2"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "income_expenses_shareholder_id_fkey"
+            columns: ["shareholder_id"]
+            isOneToOne: false
+            referencedRelation: "shareholders"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "income_expenses_tenant_id_fkey"
+            columns: ["tenant_id"]
+            isOneToOne: false
+            referencedRelation: "tenants"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "income_expenses_utility_account_id_fkey"
+            columns: ["utility_account_id"]
+            isOneToOne: false
+            referencedRelation: "building_utility_accounts"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       v_termination_calculation: {
         Row: {
@@ -23678,7 +24277,7 @@ export type Database = {
         }[]
       }
       cashbook_closing_blockers_v1: {
-        Args: { p_cashbook: string }
+        Args: { p_cashbook: string; p_closed_through?: string }
         Returns: {
           blocking: boolean
           code: string
@@ -23704,6 +24303,33 @@ export type Database = {
           is_bank: boolean
           needs_closing: boolean
         }[]
+      }
+      cashbook_closing_sheet_v1: {
+        Args: { p_closed_through: string; p_organization_id: string }
+        Returns: {
+          bank_name: string
+          can_close: boolean
+          can_enter: boolean
+          cashbook_id: string
+          cashbook_name: string
+          closed_through: string
+          closure_id: number
+          counted_balance: number
+          holder_name: string
+          request_id: string
+          stale: boolean
+          state: string
+          system_balance: number
+        }[]
+      }
+      cashbook_closing_submit_v1: {
+        Args: {
+          p_cashbook: string
+          p_closed_through: string
+          p_counted_balance: number
+          p_system_balance: number
+        }
+        Returns: Json
       }
       cashbook_closings_v1: {
         Args: {
@@ -23806,6 +24432,10 @@ export type Database = {
       }
       cashbook_settlement_report: {
         Args: { p_from: string; p_to: string }
+        Returns: Json
+      }
+      cashbook_settlement_report_v2: {
+        Args: { p_from: string; p_organization_id: string; p_to: string }
         Returns: Json
       }
       cashflow_by_day: {
@@ -27992,6 +28622,16 @@ export type Database = {
           payment_method: string
         }[]
       }
+      invoice_refundable_v1: {
+        Args: { p_invoice_ids: string[] }
+        Returns: {
+          credited: number
+          invoice_id: string
+          pending: number
+          refundable: number
+          refunded: number
+        }[]
+      }
       invoice_room_invoices_v1: {
         Args: {
           p_as_of?: string
@@ -29170,6 +29810,22 @@ export type Database = {
           status: string
         }[]
       }
+      moc_coc_bang_v1: { Args: { p_organization_id: string }; Returns: Json }
+      moc_coc_chi_tiet_v1: {
+        Args: { p_building_id: string; p_organization_id: string }
+        Returns: Json
+      }
+      moc_coc_dat_v1: {
+        Args: {
+          p_amount?: number
+          p_as_of?: string
+          p_building_id: string
+          p_note?: string
+          p_organization_id: string
+          p_tracked: boolean
+        }
+        Returns: Json
+      }
       monthly_building_profit: {
         Args: { p_building_id?: string; p_end: string; p_start: string }
         Returns: {
@@ -29616,6 +30272,15 @@ export type Database = {
         Args: { p_credential_digest: string; p_payload: Json }
         Returns: Json
       }
+      ngay_tien: {
+        Args: {
+          p_phieu: Omit<
+            Database["public"]["Tables"]["income_expenses"]["Row"],
+            Database["public"]["Tables"]["income_expenses"]["ComputedFields"]
+          >
+        }
+        Returns: string
+      }
       normalize_income_expense_type_name: {
         Args: { p_name: string }
         Returns: string
@@ -29864,6 +30529,10 @@ export type Database = {
       personal_finance_snapshot: {
         Args: Record<PropertyKey, never>
         Returns: Json
+      }
+      phieu_chuyen_so_v1: {
+        Args: Record<PropertyKey, never>
+        Returns: string[]
       }
       phone_digits: { Args: { p: string }; Returns: string }
       post_approved_income_expense_v2: { Args: { input: Json }; Returns: Json }
@@ -30286,6 +30955,7 @@ export type Database = {
       propose_cashbook_closing_v1: {
         Args: {
           p_cashbook: string
+          p_closed_through?: string
           p_confirmer: string
           p_counted_balance: number
           p_note?: string
@@ -31616,6 +32286,14 @@ export type Database = {
         }
         Returns: Json
       }
+      set_cashbook_stopped_v1: {
+        Args: {
+          p_cashbook_id: string
+          p_check_only?: boolean
+          p_stopped: boolean
+        }
+        Returns: Json
+      }
       set_commission_tier_v1: {
         Args: {
           p_building_id?: string
@@ -32333,10 +33011,32 @@ export type Database = {
         }
         Returns: Json
       }
+      thu_chi_canh_bao_cai_dat_v1: {
+        Args: { p_organization_id: string }
+        Returns: Json
+      }
+      thu_chi_canh_bao_dat_v1: {
+        Args: {
+          p_commission: boolean
+          p_extra: string[]
+          p_muted: string[]
+          p_organization_id: string
+          p_over_limit: boolean
+        }
+        Returns: Json
+      }
       thu_chi_chi_nhieu_v1: { Args: { input: Json }; Returns: Json }
       thu_chi_chi_v1: { Args: { input: Json }; Returns: Json }
+      thu_chi_chuyen_so_v1: { Args: { input: Json }; Returns: Json }
+      thu_chi_co_canh_bao_v1: {
+        Args: { "": Database["public"]["Tables"]["income_expenses"]["Row"] }
+        Returns: {
+          error: true
+        } & "the function public.thu_chi_co_canh_bao_v1 with parameter or with a single unnamed json/jsonb parameter, but no matches were found in the schema cache"
+      }
       thu_chi_hoan_tac_v1: { Args: { input: Json }; Returns: Json }
       thu_chi_huy_v1: { Args: { input: Json }; Returns: Json }
+      thu_chi_sua_v1: { Args: { input: Json }; Returns: Json }
       thu_chi_thao_tac_v1: { Args: { p_ids: string[] }; Returns: Json }
       thu_chi_tra_luong_v1: { Args: { input: Json }; Returns: Json }
       thu_tien_collection_v1: {

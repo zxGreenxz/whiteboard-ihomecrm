@@ -736,18 +736,30 @@
     },
     {
       "id": "w2d-re-expense-ratio",
-      "kind": "mirrored",
-      "description": "Báo cáo BĐS tỷ lệ chi phí/doanh thu (useExpenseRatioReport): doanh thu phiếu INCOME đã duyệt, chi theo nhóm/loại hạng mục expense, theo tháng (Hermes re_expense_ratio).",
+      "kind": "rpc",
+      "description": "Báo cáo BĐS tỷ lệ chi phí/doanh thu: web và Hermes re_expense_ratio cùng gọi một hàm, doanh thu và chi phí lấy từ máy tính lợi nhuận (fa_type_breakdown_accrual), theo tháng phát sinh.",
+      "rpc": [
+        "real_estate_expense_ratio_v1"
+      ],
       "web": [
         {
           "path": "src/hooks/reports/realEstateReports.ts",
           "region": "w2d-re-expense-ratio",
-          "sha256": "d8ee755a37ef8c2f66433cc3498ca54130991011b529549d4a3340f732ff32d3"
+          "sha256": "24e1731ee77f8e5855bebe4f344de0286a1b7b8698c7b1615e320d0639efdc78"
+        }
+      ],
+      "webCalls": [
+        {
+          "path": "src/hooks/reports/realEstateReports.ts",
+          "rpc": "real_estate_expense_ratio_v1"
         }
       ],
       "hermes": [
         {
-          "sql": "public.real_estate_expense_ratio_v1",
+          "sql": "app_private.hermes_w2d_read_v1",
+          "calls": [
+            "public.real_estate_expense_ratio_v1"
+          ],
           "note": "re_expense_ratio"
         },
         {
@@ -755,7 +767,7 @@
           "contains": "crm.real_estate_expense_ratio_v1"
         }
       ],
-      "notes": "Web gộp mọi toà ngay trong hook; Hermes lấy hàng thô theo toà rồi tự gộp summary/byMonth. Phiếu có hạng mục hạn chế do RLS của người hỏi quyết như web."
+      "notes": "Web và Hermes nhận cùng các hàng theo toà rồi tự gộp summary/byMonth. Hạng mục hạn chế (lương, chia lợi nhuận) chỉ trả cho người có quyền xem, hàm tự xét."
     },
     {
       "id": "w2d-assets",
@@ -1579,12 +1591,12 @@
     {
       "id": "cashbook-list",
       "kind": "mirrored",
-      "description": "Danh sách /finance/cashbooks (crm_read_report report=cashbooks): web đọc view accounts_with_balance (bỏ mã DEMO ngoài phiên demo, tìm tên/mã), gắn tên người phụ trách từ profiles và chỉ hiện số dư đầu kỳ/tồn quỹ của sổ mà list_cashbook_visibility_v2 cho phép (còn lại null); Hermes cashbook_list_v1 chép đúng các bước đó, không trả số tài khoản/ngân hàng.",
+      "description": "Danh sách /finance/cashbooks (crm_read_report report=cashbooks): web đọc view accounts_with_balance (bỏ sổ ảo, bỏ mã DEMO ngoài phiên demo, tìm tên/mã), gắn tên người phụ trách từ profiles và chỉ hiện số dư đầu kỳ/tồn quỹ của sổ mà list_cashbook_visibility_v2 cho phép (còn lại null); Hermes cashbook_list_v1 chép đúng các bước đó, không trả số tài khoản/ngân hàng.",
       "web": [
         {
           "path": "src/hooks/useAccounts.ts",
           "region": "cashbook-list",
-          "sha256": "57f6bc96106d39c3562165a7307f358fc9b48f417e893790f7db83b4a792f050"
+          "sha256": "13fab09428ecea8c2acf4be5bd3755570b9d730b47b111db0e22bc7501320023"
         }
       ],
       "webCalls": [

@@ -35,6 +35,14 @@
     {
       "function": "public.cancel_unposted_income_expense_v2",
       "reason": "Vỏ của cửa Huỷ chung. Câu lệnh đầu tiên gọi app_private.thu_chi_phai_thay_v1: phiếu phải thuộc công ty của người gọi (my_org_ids) và người gọi phải xem được phiếu (ie_supplement_can_read_v1), không thì báo như phiếu không có. Việc huỷ nằm trọn trong app_private.thu_chi_huy_loi_v1, nơi khoá công ty rồi kiểm người lập, người giữ sổ, quyền income_expenses.cancel hoặc chủ công ty. scripts/__tests__/mot-duong-thu-chi-sql.test.mjs kiểm người công ty khác không thấy phiếu và không bấm được gì."
+    },
+    {
+      "function": "app_private.toa_thay_phieu_chua_chi_v1",
+      "reason": "Vế phụ của luật RLS đọc phiếu Chưa chi (migration 20261225070946). Không nhận tham số nên người gọi không chọn được phạm vi: hàm chỉ trả toà của chính người gọi, là giao của app_private.my_custodian_cashbook_ids_v1() (sổ người gọi đang giữ, theo auth.uid()) với app_private.buildings_for_v3('income_expenses.view') (toà người gọi có quyền xem Thu chi). Trả về mã toà, không trả tiền hay thông tin người. Bộ kiểm chỉ đọc thân hàm này nên không thấy hai hàm phụ đó."
+    },
+    {
+      "function": "public.moc_coc_chi_tiet_v1",
+      "reason": "Chi tiết cọc đang giữ của một toà (migration 20261225064138). Câu lệnh đầu tiên là app_private.moc_coc_nguoi_dung_v1(p_organization_id): auth.uid() khác NULL và là chủ công ty hoặc quản trị của đúng công ty, không qua thì RAISE 42501. Mọi truy vấn sau đó lọc theo p_organization_id và p_building_id. Bài kiểm scripts/__tests__/moc-coc-va-canh-bao-sql.test.mjs có ca nhân viên và công ty khác bị từ chối."
     }
   ],
   "chuaVa": [

@@ -120,12 +120,15 @@ describe("policy accounts_select_company_owner", () => {
     expect(sau).toEqual([]);
   });
 
-  it("chỉ ĐỌC: không policy ghi nào dựa vào helper", () => {
+  // Một ngoại lệ có chủ ý (migration 20261225071345): chủ công ty mở được dòng lương NHÁP toàn số 0 để ghi Thưởng/Trừ khi tháng đó
+  // chưa ai mở bảng lương. Luật tự chặn mọi số tiền khác 0, nên thêm ngoại lệ thứ hai phải xét lại từ đầu.
+  it("chỉ ĐỌC: không policy ghi nào dựa vào helper, trừ dòng lương nháp số 0", () => {
     const ghi = corpus().flatMap((m) =>
       [...m.sql.matchAll(/CREATE\s+POLICY[^;]*?FOR\s+(INSERT|UPDATE|DELETE|ALL)[^;]*;/gi)]
         .map((x) => x[0])
         .filter((p) => p.includes(HELPER)),
     );
-    expect(ghi).toEqual([]);
+    expect(ghi.map((p) => /CREATE\s+POLICY\s+(\S+)/i.exec(p)?.[1])).toEqual(["salary_monthly_company_owner_insert_draft"]);
+    expect(ghi[0]).toMatch(/status = 'DRAFT' AND gross_total = 0 AND take_home = 0 AND paid = 0 AND payout_voucher_id IS NULL/);
   });
 });

@@ -157,6 +157,12 @@ describe('AttachmentUpload — X chỉ xoá file tải lên trong lần mở nà
     expect(H.xoaFile).not.toHaveBeenCalled();
   });
 
+  it('keep: ảnh của phiếu đã vào sổ không có nút X, ảnh khác vẫn gỡ được', () => {
+    render(<AttachmentUpload attachments={[ANH_CU, `${KHO}moi.jpg`]} onChange={vi.fn()} userId="u1" keep={[ANH_CU]} />);
+    expect(document.querySelectorAll('img')).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: /[Xx]o[áa]|[Gg]ỡ/ })).toHaveLength(1);
+  });
+
   it('X trên ảnh vừa tải trong lần mở này xoá đúng file đó khỏi kho, ảnh cũ còn nguyên', async () => {
     render(<Khung dau={[ANH_CU]} />);
     const { url, path } = await taiAnhMoi();
@@ -267,6 +273,20 @@ describe('AttachmentUpload — tải nhanh, chịu mạng chập chờn', () => 
     // Tên tệp có đuôi ngẫu nhiên: tải song song cùng mili-giây không trùng khoá.
     const khoa = H.taiLen.mock.calls.map((c) => c[1] as string);
     expect(new Set(khoa).size).toBe(4);
+  });
+
+  it('phiếu nạp xong ảnh cũ trong lúc ảnh mới còn đang tải: giữ cả hai', async () => {
+    let xong = () => {};
+    H.taiLen.mockImplementationOnce((_b: string, path: string) => new Promise<string>((r) => { xong = () => r(`${KHO}${path}`); }));
+    const nhan = vi.fn();
+    const ve = (ds: string[]) => <AttachmentUpload attachments={ds} onChange={nhan} userId={USER} />;
+    const { rerender } = render(ve([]));
+    chon([anh('moi.png')]);
+    await waitFor(() => expect(H.taiLen).toHaveBeenCalledTimes(1));
+    rerender(ve([ANH_CU]));
+    act(() => xong());
+    await waitFor(() => expect(nhan).toHaveBeenCalledTimes(1));
+    expect(nhan.mock.calls[0]![0]).toEqual([ANH_CU, expect.stringContaining('moi.png')]);
   });
 
   it('đóng form khi đang tải: huỷ THẬT lệnh tải, không thêm ảnh mồ côi', async () => {

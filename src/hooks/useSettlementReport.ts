@@ -1,6 +1,6 @@
 // =============================================
 // useSettlementReport — báo cáo bàn giao tiền & đối soát sổ (theo kỳ).
-// Gọi RPC cashbook_settlement_report(from, to) — SECURITY DEFINER, trả JSON:
+// Gọi RPC cashbook_settlement_report_v2(công ty đang chọn, from, to) — SECURITY DEFINER, tự xét quyền reports_finance.handover_report, trả JSON:
 //   accounts[]        — theo TỪNG sổ: thu/chi thực kỳ · đã bàn giao · số dư (=còn phải nộp)
 //   sessions[]        — phiên bàn giao CONFIRMED trong kỳ
 //   reconciliations[] — lần chốt/đối soát trong kỳ
@@ -8,6 +8,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
+import { useOrganization } from '@/contexts/OrganizationContext';
 
 export interface SettlementAccount {
   account_id: string;
@@ -62,13 +63,15 @@ export interface SettlementReport {
 }
 
 /** Báo cáo bàn giao theo kỳ [from, to] (ISO yyyy-mm-dd). */
-export const useSettlementReport = (from: string, to: string) =>
-  useQuery({
+export const useSettlementReport = (from: string, to: string) => {
+  const { selectedOrganizationId } = useOrganization();
+  return useQuery({
     meta:{feedback:"inline"},
-    queryKey: ['settlement-report', from, to],
-    enabled: !!from && !!to,
+    queryKey: ['settlement-report', selectedOrganizationId, from, to],
+    enabled: !!selectedOrganizationId && !!from && !!to,
     queryFn: async (): Promise<SettlementReport> => {
-      const { data, error } = await supabase.rpc('cashbook_settlement_report', {
+      const { data, error } = await supabase.rpc('cashbook_settlement_report_v2', {
+        p_organization_id: selectedOrganizationId!,
         p_from: from,
         p_to: to,
       });
@@ -78,3 +81,4 @@ export const useSettlementReport = (from: string, to: string) =>
       return value as SettlementReport;
     },
   });
+};

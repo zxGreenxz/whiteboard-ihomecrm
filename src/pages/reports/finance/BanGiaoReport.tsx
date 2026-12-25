@@ -9,7 +9,7 @@ import { QueryRegion } from "@/components/errors/QueryRegion";
 //  - Theo TỪNG sổ: đã thu / đã chi (kỳ) · đã bàn giao cho chủ · CÒN PHẢI NỘP
 //    (= số dư hiện tại). Sổ chuyển khoản (tkHiep) có nút "Chốt số" (đối soát).
 //  - Danh sách phiên bàn giao trong kỳ (thu − chi = thực nộp).
-// Dữ liệu: RPC cashbook_settlement_report (useSettlementReport).
+// Dữ liệu: RPC cashbook_settlement_report_v2 (useSettlementReport), theo công ty đang chọn.
 // =============================================
 
 import { useMemo, useRef, useState } from 'react';

@@ -34,6 +34,7 @@ import { useReservationSettlementForVoucher } from "@/hooks/useReservationSettle
 import { canUse } from "@/lib/permissionPages";
 import { AUDIT_TONE_CLASSES, auditActionLabel } from "@/lib/incomeExpenseRevision";
 import { trangThaiPhieu } from "@/lib/thuChi/hopDong";
+import { dongNgayTien } from "@/lib/thuChi/ngayPhieu";
 import { nguoiNhanPhieu, nguoiTaoPhieu } from "@/lib/thuChi/tenNguoi";
 import { voucherActionAvailability } from "@/lib/voucherActionRules";
 import { VoucherMoneyButtons, VoucherMoneyNotes } from "@/components/income-expenses/VoucherMoneyButtons";
@@ -168,10 +169,11 @@ function IncomeExpenseDetailMobileContent({
 
   const isCancelled = v.approval_status === "CANCELLED";
   const isExpense = v.type === "EXPENSE";
+  const ngayTien = dongNgayTien(v.type, v);
   const accent = v.type === "INCOME" ? "#1f9d57" : "#d6453f";
   // Chi, Hoàn tác, Huỷ: máy chủ trả lời từng phiếu. Các nút còn lại: src/lib/voucherActionRules.ts.
   const nut = hoiNut.data?.[v.id] ?? actions?.nut?.[v.id];
-  const can = voucherActionAvailability(v, viewer);
+  const can = voucherActionAvailability(v, viewer, nut);
   /** Mở một hộp thao tác rồi đóng tấm chi tiết. */
   const mo = (open: () => void) => () => { open(); onClose(); };
   const isVerified = !!v.verified_at;
@@ -228,8 +230,8 @@ function IncomeExpenseDetailMobileContent({
           <div className="vd-acts">
             {actions && (
               <>
-                {can.edit.show && chuaXuLyCoc && (
-                  <button className="vd-act" style={{ background: "#f59e0b" }} aria-label={can.edit.title} title={can.edit.title} onClick={mo(() => actions.edit(v))}>
+                {can.edit.show && (chuaXuLyCoc || v.posting_status === 'POSTED') && (
+                  <button className="vd-act" style={{ background: "#f59e0b" }} disabled={can.edit.disabled} aria-label={can.edit.title} title={can.edit.title} onClick={mo(() => actions.edit(v))}>
                     <Pencil size={15} />
                   </button>
                 )}
@@ -366,6 +368,7 @@ function IncomeExpenseDetailMobileContent({
             }
             mono
           />
+          {ngayTien && <Row {...ngayTien} mono />}
           <Row
             label="Ngày tạo"
             value={

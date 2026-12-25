@@ -6,7 +6,7 @@ import {
   requireProfitVerificationRpcData,
   type ProfitVerificationVoucherType,
 } from "@/lib/profitVerification";
-import { VOUCHER_SOURCES } from "@/lib/voucherSources";
+import { NGUON_NGOAI_TONG } from "@/lib/voucherSources";
 
 /**
  * B5 (thống nhất tài chính 04/07): dữ liệu cho thanh KIỂM CHỨNG trang
@@ -22,10 +22,6 @@ import { VOUCHER_SOURCES } from "@/lib/voucherSources";
  * Tiền ĐÃ THU của hoá đơn kỳ (get_invoice_statistics_v2) là thông tin chỉ hiện khi
  * mở chi tiết nên nằm ở useProfitInvoicePaid, không tải lúc mở báo cáo.
  */
-
-const INTERNAL_SOURCES = Object.entries(VOUCHER_SOURCES)
-  .filter(([, m]) => m.internal)
-  .map(([k]) => k);
 
 export interface ProfitVerificationData {
   /** Phần không-KQKD theo chiều thu/chi (0 khi tắt pnlOnly). */
@@ -74,7 +70,7 @@ export function useProfitVerification(opts: {
         "số đối chiếu",
         await supabase.rpc("profit_report_verification_v1", {
           p_month: ym,
-          p_internal_sources: INTERNAL_SOURCES,
+          p_internal_sources: NGUON_NGOAI_TONG,
           p_building_ids: bIds,
           // F48: chỉ lấy chiều đang xem; 'all' = bỏ khoá.
           p_type: voucherType === "all" ? undefined : voucherType,

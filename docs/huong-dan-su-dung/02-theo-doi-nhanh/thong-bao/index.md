@@ -28,7 +28,7 @@ Màn **Thông báo** gom mọi thông báo trong app gửi cho **chính bạn**:
 
 ![Màn Thông báo của demo.chunha ngày 07/10/2026: 102 thông báo chưa đọc, chip Tất cả, Chờ tôi xử lý, Kết quả duyệt, Nhắc thanh toán, Thiếu cọc và danh sách Nhắc nhở thanh toán](./images/buoc-01-danh-sach.webp)
 
-**Bước 2**: Chọn tab **Tất cả** hoặc **Chưa đọc**, rồi chọn một chip loại. Chỉ chip của loại **đang có dữ liệu** mới hiện; khi loại đó phát sinh thông báo, chip tự hiện lại. Các chip hiện có: **Chờ tôi xử lý**, **Kết quả duyệt**, **Nhắc thanh toán**, **Quá hạn**, **HĐ hết hạn**, **Thiếu cọc**, **Thưởng/Lương**, **Hóa đơn mới**, **Công việc**, **Thông báo chung**, **Thông báo**.
+**Bước 2**: Chọn tab **Tất cả** hoặc **Chưa đọc**, rồi chọn một chip loại. Chỉ chip của loại **đang có dữ liệu** mới hiện; khi loại đó phát sinh thông báo, chip tự hiện lại. Các chip hiện có: **Chờ tôi xử lý**, **Kết quả xử lý** (trong ảnh chụp cũ là Kết quả duyệt), **Nhắc thanh toán**, **Quá hạn**, **HĐ hết hạn**, **Thiếu cọc**, **Thưởng/Lương**, **Hóa đơn mới**, **Công việc**, **Thông báo chung**, **Thông báo**.
 
 **Bước 3**: Ấn một thông báo để đánh dấu đã đọc và mở màn liên quan. Đường dẫn trong thông báo được kiểm tra trước: nếu bạn không có quyền xem màn đích, hệ thống đưa bạn tới `/my-day` thay vì một trang bị chặn. Thông báo không có đường dẫn hợp lệ sẽ mở hoá đơn hoặc hợp đồng gắn kèm nếu có; không có gì để mở thì chỉ đánh dấu đã đọc.
 

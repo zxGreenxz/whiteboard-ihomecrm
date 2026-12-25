@@ -44,9 +44,9 @@ import { friendlyError } from "@/lib/friendlyError";
 type NotifMeta = { label: string; Icon: typeof Bell; c: string; bg: string; line: string };
 
 const NT_META: Record<string, NotifMeta> = {
-  // Amber = "còn việc phải làm" (khớp badge Chờ duyệt của phiếu thu chi).
+  // Amber = "còn việc phải làm" (khớp badge Chưa chi của phiếu thu chi).
   ACTION_REQUIRED: { label: "Chờ tôi xử lý", Icon: ClipboardCheck, c: "#d97706", bg: "#fdf0d9", line: "#f2d9a4" },
-  APPROVAL_RESULT: { label: "Kết quả duyệt", Icon: CheckCircle2, c: "#059669", bg: "#e3f6ee", line: "#b9e7d6" },
+  APPROVAL_RESULT: { label: "Kết quả xử lý", Icon: CheckCircle2, c: "#059669", bg: "#e3f6ee", line: "#b9e7d6" },
   NEW_INVOICE: { label: "Hóa đơn mới", Icon: Receipt, c: "#2563eb", bg: "#e7eefc", line: "#c9dafa" },
   PAYMENT_REMINDER: { label: "Nhắc thanh toán", Icon: Clock, c: "#ea580c", bg: "#fdecdc", line: "#f8d4b0" },
   OVERDUE_INVOICE: { label: "Quá hạn", Icon: AlertTriangle, c: "#dc2626", bg: "#fde8e6", line: "#f5c4bf" },
@@ -68,7 +68,7 @@ const metaOfRow = (n: Notification): NotifMeta => {
 const TYPE_CHIPS: { v: NotificationType | "all"; label: string }[] = [
   { v: "all", label: "Tất cả" },
   { v: "ACTION_REQUIRED", label: "Chờ tôi xử lý" },
-  { v: "APPROVAL_RESULT", label: "Kết quả duyệt" },
+  { v: "APPROVAL_RESULT", label: "Kết quả xử lý" },
   { v: "PAYMENT_REMINDER", label: "Nhắc thanh toán" },
   { v: "OVERDUE_INVOICE", label: "Quá hạn" },
   { v: "CONTRACT_EXPIRING", label: "HĐ hết hạn" },

@@ -16,6 +16,7 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import {
+  ArrowDownCircle,
   Pencil,
   DollarSign,
   History,
@@ -25,6 +26,7 @@ import {
 } from 'lucide-react';
 import type { InvoiceWithRelations, InvoiceItem } from '@/types/invoice';
 import { canEditInvoice, canCancelInvoice, canOpenInvoiceEditor, getInvoiceTitle } from '@/lib/invoiceUtils';
+import { daThuVuot } from '@/lib/invoiceRefundable';
 import type { InvoiceColumnVisibility } from './invoiceListColumns';
 
 interface InvoiceListTableProps {
@@ -49,6 +51,8 @@ interface InvoiceListTableProps {
   canEdit?: boolean;
   canCancel?: boolean;
   canRecordPayment?: boolean;
+  /** Id các hoá đơn máy chủ nói còn tiền dư để hoàn: chỉ những dòng này có nút «Hoàn trả khách». */
+  refundableIds?: ReadonlySet<string>;
   /** Super admin → mở rộng nút Huỷ cho mọi HĐ (gọi onForceCancel). */
   isSuper?: boolean;
 }
@@ -131,6 +135,7 @@ const InvoiceListTable = ({
   canEdit = true,
   canCancel = true,
   canRecordPayment = true,
+  refundableIds,
   isSuper = false,
 }: InvoiceListTableProps) => {
   // Double-click header "Đã thanh toán" → đưa các HĐ tô vàng (TK kèm TM/TT)
@@ -302,7 +307,7 @@ const InvoiceListTable = ({
                       )}
 
                       {/* Thu tiền — ẩn khi đã thu đủ hoặc không có quyền */}
-                      {canRecordPayment && !isFullyPaid && (
+                      {canRecordPayment && !isFullyPaid && !daThuVuot(invoice) && (
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <Button
@@ -315,6 +320,24 @@ const InvoiceListTable = ({
                             </Button>
                           </TooltipTrigger>
                           <TooltipContent>Thu tiền</TooltipContent>
+                        </Tooltip>
+                      )}
+
+                      {/* Hoàn trả khách — chỉ khi hoá đơn thật sự còn dư */}
+                      {canRecordPayment && refundableIds?.has(invoice.id) && (
+                        <Tooltip>
+                          <TooltipTrigger asChild>
+                            <Button
+                              variant="ghost"
+                              size="icon"
+                              className="h-7 w-7 rounded-full bg-orange-100 text-orange-600 hover:bg-orange-200"
+                              aria-label={`Hoàn trả khách, hoá đơn ${invoice.invoice_number}`}
+                              onClick={() => onRecordPayment(invoice)}
+                            >
+                              <ArrowDownCircle className="h-3.5 w-3.5" />
+                            </Button>
+                          </TooltipTrigger>
+                          <TooltipContent>Hoàn trả khách</TooltipContent>
                         </Tooltip>
                       )}
 

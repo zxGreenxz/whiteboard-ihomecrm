@@ -56,6 +56,8 @@ const PAGES = {
   invoices: [
     'get_invoice_statistics_v2', 'invoice_active_payment_methods', 'invoice_payment_method_drilldown',
     'get_customer_credit_balance_v1',
+    // Số còn hoàn được của hoá đơn thu vượt: src/lib/invoiceRefundable.ts.
+    'invoice_refundable_v1',
   ],
   /** /income-expense và form phiếu thu/chi. */
   incomeExpense: [

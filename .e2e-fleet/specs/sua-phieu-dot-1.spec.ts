@@ -93,7 +93,7 @@ test('sửa phiếu chưa chi có vết, người chi thấy đã sửa gì, ch�
   // Tên mới có đuôi ngẫu nhiên, bỏ đuôi của lượt chạy trước (tên không dài mãi).
   const tenMoi = `${ten.replace(/ \(đã sửa tên[^)]*\)/g, '')} (đã sửa tên ${rnd()})`;
   await oTen.fill(tenMoi);
-  const lan1 = page.waitForResponse((r) => /rpc\/revise_pending_income_expense_v1/.test(r.url()), { timeout: 60_000 });
+  const lan1 = page.waitForResponse((r) => /rpc\/thu_chi_sua_v1/.test(r.url()), { timeout: 60_000 });
   await page.getByTestId('ie-form-save').click();
   expect((await lan1).status()).toBe(200);
   await expect(page.getByText(`Đã lưu thay đổi phiếu (lần sửa ${daSuaTruoc + 1}).`)).toBeVisible();
@@ -112,7 +112,7 @@ test('sửa phiếu chưa chi có vết, người chi thấy đã sửa gì, ch�
   await expect(lyDo).toBeVisible();
   let soLanGui = 0;
   page.on('request', req => {
-    if (req.method() === 'POST' && new URL(req.url()).pathname === '/rest/v1/rpc/revise_pending_income_expense_v1') soLanGui++;
+    if (req.method() === 'POST' && new URL(req.url()).pathname === '/rest/v1/rpc/thu_chi_sua_v1') soLanGui++;
   });
   await nutLuu.click();
   await expect(lyDo).toBeFocused();
@@ -120,7 +120,7 @@ test('sửa phiếu chưa chi có vết, người chi thấy đã sửa gì, ch�
   await expect(page.getByRole('alert').filter({hasText: 'Nhập lý do có ít nhất 8 ký tự.'})).toBeVisible();
   expect(soLanGui).toBe(0);
   await lyDo.fill('Thợ báo giá lại (E2E)');
-  const lan2 = page.waitForResponse((r) => /rpc\/revise_pending_income_expense_v1/.test(r.url()), { timeout: 60_000 });
+  const lan2 = page.waitForResponse((r) => /rpc\/thu_chi_sua_v1/.test(r.url()), { timeout: 60_000 });
   await nutLuu.click();
   expect((await lan2).status()).toBe(200);
   expect(soLanGui).toBe(1);

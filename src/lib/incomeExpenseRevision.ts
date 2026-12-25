@@ -1,7 +1,8 @@
+import { FinancialWorkflowError } from "./financialWorkflowError";
 import { voucherFailureMessage } from "./voucherFeedback";
-// Sửa phiếu thu chi Chờ duyệt có lưu vết (đợt 1, 25/09/2026).
+// Sửa phiếu thu chi có lưu vết (phiếu chưa vào sổ từ 25/09/2026, phiếu đã chi và đã thu từ 25/12/2026).
 //
-// Máy chủ là nơi quyết định (public.revise_pending_income_expense_v1): quyền, loại
+// Máy chủ là nơi quyết định (public.thu_chi_sua_v1): quyền, loại
 // phiếu, lý do, phiên bản. File này chỉ lo phần NGƯỜI ĐỌC:
 //   - so hai ảnh chụp phiếu (before/after_snapshot) thành các dòng "trước → sau"
 //     bằng tiếng Việt cho hộp Duyệt và lịch sử phiếu;
@@ -35,6 +36,8 @@ export const voucherSnapshotSchema = z
     type: z.enum(["INCOME", "EXPENSE"]).optional(),
     name: z.string().optional(),
     voucher_date: z.string().nullable().optional(),
+    // Ngày tiền ra vào sổ quỹ; chỉ ảnh chụp của lần sửa phiếu đã vào sổ mới có.
+    posted_on: z.string().nullable().optional(),
     building: refSchema,
     room: refSchema,
     tenant: refSchema,
@@ -69,7 +72,7 @@ export const incomeExpenseRevisionSchema = z.object({
   id: z.string(),
   income_expense_id: z.string(),
   revision_no: z.number(),
-  kind: z.enum(["EDIT_PENDING", "COLLECTION_METHOD"]),
+  kind: z.enum(["EDIT_PENDING", "COLLECTION_METHOD", "EDIT_POSTED"]),
   actor_id: z.string(),
   actor_name: z.string(),
   reason: z.string().nullable(),
@@ -80,15 +83,8 @@ export const incomeExpenseRevisionSchema = z.object({
 });
 export type IncomeExpenseRevision = z.infer<typeof incomeExpenseRevisionSchema>;
 
-export const reviseResultSchema = z.object({
-  id: z.string(),
-  changed: z.boolean(),
-  replayed: z.boolean().optional(),
-  revision_no: z.number().nullable().optional(),
-  approval_version: z.number(),
-  changed_fields: z.array(z.string()),
-});
-export type ReviseResult = z.infer<typeof reviseResultSchema>;
+/** Dòng lịch sử là một lần sửa nội dung phiếu (trước hoặc sau khi vào sổ), không phải đổi hình thức thu. */
+export const isVoucherEditRevision = (r: { kind: string }): boolean => r.kind === "EDIT_PENDING" || r.kind === "EDIT_POSTED";
 
 // ── Nhãn tiếng Việt ─────────────────────────────────────────────────────────
 
@@ -97,6 +93,7 @@ export const REVISION_FIELD_LABELS: Record<string, string> = {
   type: "Loại phiếu",
   name: "Tên phiếu",
   voucher_date: "Ngày phiếu",
+  posted_on: "Ngày chi/thu",
   building_id: "Toà nhà",
   room_id: "Phòng",
   tenant_id: "Khách thuê",
@@ -178,6 +175,7 @@ const EDIT_FIELDS: Field[] = [
   { key: "code", read: (s) => [s.code === undefined ? "" : chu(s.code)] },
   { key: "name", read: (s) => [chu(s.name)] },
   { key: "voucher_date", read: (s) => [ngay(s.voucher_date)] },
+  { key: "posted_on", read: (s) => [ngay(s.posted_on)] },
   { key: "building_id", read: (s) => [chu(s.building?.name)] },
   { key: "room_id", read: (s) => [chu(s.room?.name)] },
   { key: "tenant_id", read: (s) => [chu(s.tenant?.name)] },
@@ -216,6 +214,8 @@ export function diffRevisionSnapshots(
   const fields = kind === "COLLECTION_METHOD" ? METHOD_FIELDS : EDIT_FIELDS;
   const rows: RevisionDiffRow[] = [];
   for (const f of fields) {
+    // Lần sửa trước khi vào sổ không chụp ngày chi, nên chưa có gì để so.
+    if (f.key === "posted_on" && (before.posted_on === undefined || after.posted_on === undefined)) continue;
     const b = f.read(before);
     const a = f.read(after);
     const khac =
@@ -229,14 +229,14 @@ export function diffRevisionSnapshots(
 
 /**
  * "Trước khi sửa → hiện tại": ảnh TRƯỚC của lần sửa đầu so với ảnh SAU của lần
- * sửa cuối (chỉ tính các lần sửa phiếu chờ duyệt). null khi chưa sửa lần nào.
+ * sửa cuối (chỉ tính các lần sửa nội dung phiếu). null khi chưa sửa lần nào.
  */
-export function summarizePendingRevisions(revisions: IncomeExpenseRevision[]): {
+export function summarizeVoucherEdits(revisions: IncomeExpenseRevision[]): {
   count: number;
   diff: RevisionDiffRow[];
 } | null {
   const edits = revisions
-    .filter((r) => r.kind === "EDIT_PENDING")
+    .filter(isVoucherEditRevision)
     .sort((x, y) => x.revision_no - y.revision_no);
   const dau = edits[0];
   const cuoi = edits[edits.length - 1];
@@ -247,7 +247,7 @@ export function summarizePendingRevisions(revisions: IncomeExpenseRevision[]): {
   };
 }
 
-// ── Luật lý do (mirror revise_pending_income_expense_v1) ─────────────────────
+// ── Luật lý do của phiếu CHƯA vào sổ (mirror revise_pending_income_expense_v1) ──
 
 export interface RevisableItem {
   income_expense_type_id: string;
@@ -357,7 +357,7 @@ function lapLai(v: RevisionFormValues): [string, number, boolean, boolean] {
   ];
 }
 
-/** Patch cho revise_pending_income_expense_v1: chỉ các khoá có giá trị khác lúc mở form. */
+/** Patch cho cửa Sửa: chỉ các khoá có giá trị khác lúc mở form. */
 export function buildRevisionPatch(
   initial: RevisionFormValues,
   next: RevisionFormValues,
@@ -458,12 +458,11 @@ export function isSystemRevisableVoucher(v: { system_source?: string | null }): 
 const FORFEIT_REVENUE_SOURCE = "termination.forfeit_revenue";
 
 /**
- * Cây bút trên các mặt Thu chi (bảng, danh sách mobile, hộp chi tiết, trang chi tiết).
+ * Cây bút của phiếu CHƯA vào sổ trên các mặt Thu chi. Phiếu đã vào sổ: src/lib/thuChi/suaPhieu.ts (máy chủ trả lời).
  * - Phiếu sửa được (canReviseVoucher) ⇒ "Sửa phiếu".
  * - Phiếu doanh thu bỏ cọc chưa huỷ + super admin / chủ công ty ⇒ chế độ đổi cờ KQKD
  *   (giữ nguyên cửa riêng set_forfeit_voucher_kqkd_v1).
- * - Còn lại ẩn — kể cả "Sửa phiếu (Super Admin)" cho phiếu đã duyệt/đã huỷ trước đây
- *   (bấm vào cũng không lưu được; sửa phiếu đã duyệt để đợt 2).
+ * - Còn lại ẩn.
  */
 export function voucherEditAction(
   v: RevisableVoucherLike,
@@ -485,8 +484,8 @@ export function voucherEditAction(
 const AUDIT_ACTIONS: Record<string, { label: string; tone: "red" | "green" | "amber" | "blue" | "violet" | "zinc" }> = {
   CANCELLED: { label: "Huỷ phiếu", tone: "red" },
   RESTORED: { label: "Khôi phục", tone: "green" },
-  APPROVED: { label: "Duyệt", tone: "green" },
-  UNAPPROVED: { label: "Huỷ duyệt", tone: "amber" },
+  APPROVED: { label: "Ghi nhận", tone: "green" },
+  UNAPPROVED: { label: "Hoàn tác", tone: "amber" },
   REVISED: { label: "Sửa phiếu", tone: "amber" },
   COLLECTION_METHOD_CHANGED: { label: "Đổi hình thức thu", tone: "violet" },
   CASHBOOK_MOVED: { label: "Đổi sổ quỹ", tone: "blue" },
@@ -514,8 +513,9 @@ export const AUDIT_TONE_CLASSES: Record<ReturnType<typeof auditActionLabel>["ton
 
 const errorShape = z.object({ code: z.string().optional(), message: z.string().optional() });
 
-/** Sửa phiếu vừa bị người khác sửa / duyệt với phiên bản cũ ⇒ phải tải lại. */
+/** Sửa phiếu vừa bị người khác sửa / duyệt với phiên bản cũ ⇒ phải tải lại. Cửa thu_chi_* bọc lỗi gốc trong `cause`. */
 export function isStaleVersionError(error: unknown): boolean {
+  if (error instanceof FinancialWorkflowError && error.cause) return isStaleVersionError(error.cause);
   const e = errorShape.safeParse(error);
   if (!e.success) return false;
   // PT409 (HTTP 409) là mã cửa sửa/duyệt đợt 1 trả khi phiên bản lệch. Không dùng
@@ -532,11 +532,6 @@ export function isStaleVersionError(error: unknown): boolean {
 export function revisionErrorMessage(error: unknown): string {
   if (isStaleVersionError(error)) return "Phiếu vừa được người khác sửa — tải lại để xem thay đổi.";
   return voucherFailureMessage(error, "lưu thay đổi phiếu");
-}
-
-export function approvalErrorMessage(error: unknown): string {
-  if (isStaleVersionError(error)) return "Phiếu vừa được sửa — tải lại để xem thay đổi trước khi duyệt.";
-  return voucherFailureMessage(error, "duyệt phiếu");
 }
 
 /** Khoá gọi lại an toàn cho một lần bấm Lưu (8–200 ký tự ASCII). */

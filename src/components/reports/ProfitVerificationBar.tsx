@@ -308,13 +308,13 @@ export function ProfitVerificationBar(props: ProfitVerificationBarProps) {
       )}
 
       {/* Hàng 2b: đã loại gì khỏi P&L (luôn hiện khi có). F34: nêu rõ cơ sở — theo
-          ngày phiếu, chỉ phiếu đã duyệt; ở dồn tích thì KHÁC cơ sở của tổng nên chỉ
+          ngày phiếu, chỉ phiếu đã ghi nhận; ở dồn tích thì KHÁC cơ sở của tổng nên chỉ
           để tham khảo (ẩn dòng sẽ giấu mất khoản cọc/ngoài-KQKD lớn). */}
       {anyExcluded && (
         <div className="px-3 pb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-muted-foreground">
           <span className="font-medium text-slate-600">Không nằm trong tổng:</span>
           <span title="Item tiền cọc, phiếu đánh dấu không hạch toán, bút toán nội bộ (cấn cọc…)">
-            ngoài-KQKD (theo ngày phiếu, đã duyệt):{" "}
+            ngoài-KQKD (theo ngày phiếu, đã ghi nhận):{" "}
             {[
               sides.income ? `thu ${fmt(v!.nonKqkdIncome)}` : null,
               sides.expense ? `chi ${fmt(v!.nonKqkdExpense)}` : null,
@@ -353,7 +353,7 @@ export function ProfitVerificationBar(props: ProfitVerificationBarProps) {
         <div className="px-3 pb-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-amber-700">
           <span className="font-medium">Cần xử lý:</span>
           <span>
-            <b className="tabular-nums">{v!.noBookCount}</b> phiếu đã duyệt chưa chọn sổ
+            <b className="tabular-nums">{v!.noBookCount}</b> phiếu chưa chọn sổ
             {" "}(thu {fmt(v!.noBookIncome)} · chi {fmt(v!.noBookExpense)}) — vẫn đã nằm trong tổng báo cáo
           </span>
         </div>

@@ -60,6 +60,7 @@ const LABELS: Record<string, string> = {
   "invoice-exists": "hóa đơn đã có trong kỳ",
   "invoice-history": "lịch sử hóa đơn",
   "invoice-payments-summary": "các khoản thanh toán của hóa đơn",
+  "invoice-refundable": "số tiền còn hoàn được của hóa đơn",
   "invoice-rounding-report": "báo cáo tiền làm tròn hóa đơn",
   "invoice-totals-by-ids": "số tiền của các hóa đơn",
   "invoice-vouchers": "phiếu thu chi của hóa đơn",

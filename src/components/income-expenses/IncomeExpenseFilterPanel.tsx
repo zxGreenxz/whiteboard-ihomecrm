@@ -74,7 +74,7 @@ export function IncomeExpenseFilterPanel({
 
   // Ô phòng bị khoá tới khi chọn đúng 1 toà ⇒ chưa mở hoặc chưa chọn toà thì không tải phòng nào.
   const { data: rooms } = useRooms(draftSingleBuildingId, { enabled: open && !!draftSingleBuildingId });
-  const { data: accounts } = useAccounts();
+  const { data: accounts } = useAccounts({ history: true });
   const { data: incomeTypes } = useIncomeExpenseTypes("income");
   const { data: expenseTypes } = useIncomeExpenseTypes("expense");
   const { data: typeCategories } = useIncomeExpenseTypeCategories();
@@ -282,7 +282,7 @@ export function IncomeExpenseFilterPanel({
               placeholder="Chọn sổ quỹ"
               options={[
                 { value: "ALL", label: "Tất cả sổ quỹ" },
-                ...(accounts || []).map((acc) => ({ value: acc.id, label: acc.name })),
+                ...(accounts || []).filter((acc) => !acc.is_virtual).map((acc) => ({ value: acc.id, label: acc.name })),
               ]}
             />
           </div>

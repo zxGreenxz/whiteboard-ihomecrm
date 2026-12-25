@@ -1,7 +1,7 @@
 import {readInvoiceRelatedVouchers} from '@/lib/invoiceRelatedRead';
 import {QueryRegion} from '@/components/errors/QueryRegion';
 import { LoadingState } from '@/components/loading/LoadingState';
-import { useState, Suspense, type ReactNode } from 'react';
+import { useMemo, useState, Suspense, type ReactNode } from 'react';
 import { Button } from '@/components/ui/button';
 import {
   Table,
@@ -40,6 +40,8 @@ import { StorageImage } from '@/components/ui/storage-image';
 import { AttachmentLightbox } from '@/components/ui/attachment-lightbox';
 import RecordPaymentDialog from '@/components/invoices/RecordPaymentDialog';
 import RecordRefundDialog from '@/components/invoices/RecordRefundDialog';
+import { useInvoiceRefundable } from '@/hooks/useInvoiceRefundable';
+import { cauThuVuot, coTheConHoan, daThuVuot, thuVuotConViec } from '@/lib/invoiceRefundable';
 import PrintInvoiceDialog from '@/components/invoices/PrintInvoiceDialog';
 import EditInvoiceDialog from '@/components/invoices/EditInvoiceDialog';
 import InvoiceAdjustmentHistory from './InvoiceAdjustmentHistory';
@@ -158,6 +160,8 @@ interface InvoiceDetailViewProps {
 const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailViewProps) => {
   const isPhone = usePhoneViewport();
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
+  // Loại hộp chốt lúc bấm nút: lập xong phiếu hoàn thì số còn hoàn về 0, hộp đang mở không được đổi sang thu tiền.
+  const [hopHoan, setHopHoan] = useState(false);
   const [printDialogOpen, setPrintDialogOpen] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [qrDialogOpen, setQrDialogOpen] = useState(false);
@@ -176,6 +180,11 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
   // giai đoạn chuyển tiếp để role cũ không mất nút.
   const canCancelPerm =
     !!invoice?.building_id && (canUse(perms, 'invoices', 'cancel', invoice.building_id) || canUse(perms, 'invoices', 'delete', invoice.building_id));
+  const hoiHoan = canRecordPaymentPerm && !!invoice && coTheConHoan(invoice);
+  const phanHoan = useInvoiceRefundable(useMemo(() => (hoiHoan ? [id] : []), [hoiHoan, id])).data?.[id];
+  const canHoan = (phanHoan?.refundable ?? 0) > 0;
+  // Chuyển sang phòng rẻ hơn: hoá đơn thu đủ, không vượt tổng, vẫn còn tiền phải hoàn khách.
+  const thuVuot = !!invoice && (daThuVuot(invoice) || canHoan || (phanHoan?.pending ?? 0) > 0);
 
   // Lấy danh sách phiếu thu/chi APPROVED gắn với hoá đơn (declared trước early
   // returns để giữ thứ tự hooks ổn định giữa các render). payment_id là mối nối
@@ -310,12 +319,16 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
     .join(' - ');
 
   // Điều kiện hiển thị nút thao tác (dùng chung desktop + mobile).
-  const payIsRefund = total < 0 || paid > total;
+  const payIsRefund = total < 0 || paid > total || canHoan;
+  const moHopTien = () => { setHopHoan(payIsRefund); setPaymentDialogOpen(true); };
+  // Thu vượt thì hoá đơn đã sang PAID: hiện nút theo số máy chủ nói còn hoàn được, không theo trạng thái.
   const showPay =
     canRecordPaymentPerm &&
-    (invoice.status === 'APPROVED' ||
-      invoice.status === 'PARTIAL_PAID' ||
-      invoice.status === 'OVERDUE');
+    (canHoan ||
+      (!daThuVuot(invoice) &&
+        (invoice.status === 'APPROVED' ||
+          invoice.status === 'PARTIAL_PAID' ||
+          invoice.status === 'OVERDUE')));
   // HĐ chưa thu tiền dùng sửa thường; HĐ đã thu tiền dùng luồng điều chỉnh
   // bất biến. Cả hai đều cần quyền invoices.edit và không áp dụng cho HĐ huỷ.
   const showEditBtn =
@@ -331,7 +344,7 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
   // Dialog thanh toán / in / sửa / QR — dùng chung cả 2 layout.
   const dialogs = (
     <>
-      {payIsRefund ? (
+      {(paymentDialogOpen ? hopHoan : payIsRefund) ? (
         <RecordRefundDialog
           open={paymentDialogOpen}
           onOpenChange={setPaymentDialogOpen}
@@ -379,7 +392,8 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
           onBack={onBack}
           showPay={showPay}
           payIsRefund={payIsRefund}
-          onRecordPayment={() => setPaymentDialogOpen(true)}
+          thuVuot={thuVuot && invoice.status !== 'CANCELLED' ? { cau: cauThuVuot(-outstandingAmount, phanHoan, formatCurrency), conViec: thuVuotConViec(phanHoan) } : null}
+          onRecordPayment={moHopTien}
           showEdit={showEditBtn}
           onEdit={() => setEditDialogOpen(true)}
           showCancel={showCancelBtn}
@@ -486,11 +500,11 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
               Icon: AlertCircle,
             }
           : { text: 'Đã trả khách đủ', cls: 'text-[hsl(152_60%_24%)]', Icon: CheckCircle }
-        : outstandingAmount < 0
+        : thuVuot
           ? {
-              text: `Đã thu vượt ${formatCurrency(-outstandingAmount)}, cần hoàn trả khách`,
-              cls: 'text-[#c2410c]',
-              Icon: AlertCircle,
+              text: cauThuVuot(-outstandingAmount, phanHoan, formatCurrency),
+              cls: thuVuotConViec(phanHoan) ? 'text-[#c2410c]' : 'text-[hsl(152_60%_24%)]',
+              Icon: thuVuotConViec(phanHoan) ? AlertCircle : CheckCircle,
             }
         : invoice.status === 'PAID'
           ? {
@@ -598,7 +612,7 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
                   className={`h-10 rounded-lg px-4 text-[14px] font-bold ${
                     payIsRefund ? 'bg-orange-600 hover:bg-orange-700' : ''
                   }`}
-                  onClick={() => setPaymentDialogOpen(true)}
+                  onClick={moHopTien}
                 >
                   <DollarSign className="mr-2 h-4 w-4" />
                   {payIsRefund ? (paid > 0 ? 'Hoàn trả khách' : 'Đối chiếu khoản hoàn') : 'Ghi nhận thanh toán'}
@@ -682,7 +696,7 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
             </div>
             <div className="bg-[#f6f9f7] px-5 py-4">
               <div className={STAT_LABEL}>
-                {outstandingAmount < 0 ? 'Phải hoàn khách' : 'Còn phải thu'}
+                {outstandingAmount >= 0 ? 'Còn phải thu' : total < 0 ? 'Phải hoàn khách' : 'Thu vượt'}
               </div>
               <div
                 className={`mt-[6px] font-numeric text-[34px] font-bold leading-[1.05] tracking-[-0.04em] tabular-nums ${outstandingCls}`}
@@ -941,7 +955,7 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
               <b className="font-numeric text-[15.5px] tabular-nums">{formatCurrency(paid)}</b>
             </span>
             <span className="inline-flex items-baseline gap-2 text-[14.5px] font-bold">
-              {outstandingAmount < 0 ? 'Phải hoàn khách' : 'Còn lại'}
+              {outstandingAmount >= 0 ? 'Còn lại' : total < 0 ? 'Phải hoàn khách' : 'Thu vượt'}
               <b
                 className={`font-numeric text-[20px] tracking-[-0.02em] tabular-nums ${outstandingCls}`}
               >

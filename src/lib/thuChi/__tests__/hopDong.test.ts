@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  chuTrangThai, docDanhSachNut, docKetQuaChi, docKetQuaChiNhieu, docKetQuaHoanTac, docKetQuaHuy, docKetQuaTraLuong,
+  chuTrangThai, docDanhSachNut, docKetQuaChi, docKetQuaChiNhieu, docKetQuaHoanTac, docKetQuaHuy, docKetQuaSua, docKetQuaTraLuong,
   duLyDo, gopCau, nhanTrangThai, phienBanGuiKem, suyTrangThai, trangThaiPhieu, TRANG_THAI_PHIEU, type DongPhieu, type TrangThaiPhieu,
 } from '../hopDong';
 
@@ -101,6 +101,12 @@ describe('phép đọc kết quả: đúng phiếu, đúng trạng thái mới l
     expect(docKetQuaHuy({ voucherId: 'v1', changed: true, mode: 'LOAI_MOI' }, 'v1').mode).toBeNull();
     for (const value of [null, {}, { voucherId: 'v1' }, { voucherId: 'v2', changed: true }]) expect(() => docKetQuaHuy(value, 'v1')).toThrow(TypeError);
   });
+  it('sửa: đúng phiếu và có `changed` mới là xong; có bút toán ngược là sổ quỹ vừa đổi', () => {
+    expect(docKetQuaSua({ voucherId: 'v1', changed: true, revisionNo: '2', postingId: 'p2', reversalPostingId: 'r1', approvalVersion: 4, postingVersion: 5, changedFields: ['items'] }, 'v1'))
+      .toEqual({ voucherId: 'v1', changed: true, revisionNo: 2, postingId: 'p2', reversalPostingId: 'r1', approvalVersion: 4, postingVersion: 5, warnings: [] });
+    expect(docKetQuaSua({ voucherId: 'v1', changed: false }, 'v1')).toMatchObject({ changed: false, revisionNo: null, postingId: null, reversalPostingId: null });
+    for (const value of [null, {}, { voucherId: 'v1' }, { voucherId: 'v2', changed: true }]) expect(() => docKetQuaSua(value, 'v1')).toThrow(TypeError);
+  });
   it('trả lương: có mã phiếu lương mới là xong', () => {
     expect(docKetQuaTraLuong({ voucherId: 'v1', postingId: 'p1', rentOffset: 0 })).toEqual({ voucherId: 'v1', postingId: 'p1', rentOffset: 0 });
     for (const value of [null, {}, { voucherId: '' }]) expect(() => docKetQuaTraLuong(value)).toThrow(TypeError);
@@ -146,6 +152,13 @@ describe('docDanhSachNut', () => {
     const doc = (effects: unknown) => docDanhSachNut([{ ...nut, undo: { allowed: true, effects } }]).v1?.undo.effects;
     expect(doc('x')).toEqual([]);
     expect(doc(['Câu một.', '', null, 3, 'Câu hai.'])).toEqual(['Câu một.', 'Câu hai.']);
+  });
+  it('nút Sửa: nhóm ô khoá kèm lý do; câu khoá trống vẫn là khoá, nhóm lạ thì bỏ; máy chủ chưa có cửa Sửa thì không có nút', () => {
+    const doc = (edit: unknown) => docDanhSachNut([{ ...nut, edit }]).v1?.edit;
+    expect(doc({ allowed: true, reason: null, locked: { amount: 'Số tiền theo bảng lương.', date: null, la: 'x' }, needReason: true, postedOn: '2026-12-20', cashbookId: 'a1' }))
+      .toEqual({ allowed: true, reason: null, locked: { amount: 'Số tiền theo bảng lương.', date: 'Không sửa được ở đây.' }, needReason: true, postedOn: '2026-12-20', cashbookId: 'a1' });
+    expect(doc({ allowed: false, reason: 'Sổ quỹ đã chốt.' })).toEqual({ allowed: false, reason: 'Sổ quỹ đã chốt.', locked: {}, needReason: false, postedOn: null, cashbookId: null });
+    for (const edit of [undefined, null, {}, 'x']) expect(doc(edit)).toBeUndefined();
   });
   it.each([null, {}, [{}], [{ ...nut, state: 'KHAC' }], [{ ...nut, pay: {} }], [{ ...nut, voucherId: null }]])('%j là kết quả hỏng, không đoán nút', value => {
     expect(() => docDanhSachNut(value)).toThrow(TypeError);

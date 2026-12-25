@@ -34,6 +34,8 @@ export interface Account {
   /** Sổ ảo/kỹ thuật (CỌC giữ hộ, Cấn trừ nội bộ, Làm tròn, Thối...) — chỉ chứa
    *  bút toán, không có két tiền thật. Thống kê TIỀN THẬT phải lọc false. */
   is_virtual?: boolean;
+  /** Có giá trị = đã ngưng dùng: chỉ còn để xem, máy chủ không cho ghi tiền vào nữa. */
+  stopped_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -76,7 +78,9 @@ const isDemoSession = async (): Promise<boolean> => {
   return !!u?.email?.startsWith("demo.");
 };
 
-export const useAccounts = (opts?: { enabled?: boolean }) => {
+// Sổ đã ngưng dùng không nằm trong danh sách chọn. `history`: lấy cả sổ đã ngưng, cho ô lọc và chỗ tra tên sổ cũ.
+// `keep`: phiếu đang sửa còn ghi sổ đã ngưng thì giữ đúng sổ đó để ô chọn không trống.
+export const useAccounts = (opts?: { enabled?: boolean; history?: boolean; keep?: string | null }) => {
   return useQuery({
     queryKey: ["accounts"],
     enabled: (opts?.enabled ?? true) && readsBetweenBatches,
@@ -98,6 +102,7 @@ export const useAccounts = (opts?: { enabled?: boolean }) => {
       if (!Array.isArray(data)) throw new Error('Chưa xác nhận được danh sách sổ quỹ. Tải lại trước khi ghi nhận khoản cọc.');
       return data as Account[];
     },
+    select: (books) => (opts?.history ? books : books.filter((b) => !b.stopped_at || b.id === opts?.keep)),
   });
 };
 
@@ -153,7 +158,8 @@ export const useAccountsWithBalance = (params?: {
       // hermes-parity:begin cashbook-list
       let query = supabase
         .from("accounts_with_balance" as any)
-        .select("*", { count: "exact" });
+        .select("*", { count: "exact" })
+        .eq("is_virtual", false); // sổ ảo chỉ chứa bút toán, không có két tiền
       if (!(await isDemoSession())) {
         query = (query as any).not("code", "ilike", "DEMO%");
       }

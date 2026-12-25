@@ -18,7 +18,9 @@ const detailVoucherPrefixes = [
   "contract-termination-info", // thẻ Quyết toán thanh lý (đọc cả phiếu hoàn)
   "invoice-vouchers", // InvoiceDetailView — phiếu của hoá đơn
   "cashbook-closing-blockers",
+  "cashbook-closing-sheet", // bảng chốt sổ cuối năm: số trên máy
   "thu-chi-nut", // useThuChiNut — trạng thái, nút và cảnh báo của phiếu
+  "invoice-refundable", // useInvoiceRefundable — phiếu hoàn lập, chi, huỷ thì số còn hoàn đổi
 ] as const;
 
 /**
@@ -60,6 +62,7 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "room-latest-invoice",
       "ie-related-invoice", // RT-HUB-5: chi tiết phiếu hiện hoá đơn liên quan
       "thu-chi-nut", // huỷ phiếu thu tuỳ hoá đơn của nó
+      "invoice-refundable", // tổng hoặc số đã thu đổi thì phần thu vượt đổi
       "revenue-chart", // RT-HUB-11: biểu đồ Dashboard
       "debt-chart",
       "reports", // báo cáo lịch thu, thừa tiền… — ["reports",…]
@@ -222,6 +225,7 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "accounts-with-balance",
       "cashbook-closings",
       "cashbook-closing-blockers",
+      "cashbook-closing-sheet",
       "cashbook-balance-as-of",
       "thu-chi-nut", // đổi người giữ sổ, chốt sổ: ai chi được đổi theo
     ]),

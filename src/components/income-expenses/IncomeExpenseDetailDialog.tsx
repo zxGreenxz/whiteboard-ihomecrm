@@ -42,6 +42,7 @@ import { useReservationSettlementForVoucher } from "@/hooks/useReservationSettle
 import { canUse } from "@/lib/permissionPages";
 import { AUDIT_TONE_CLASSES, auditActionLabel } from "@/lib/incomeExpenseRevision";
 import { trangThaiPhieu } from "@/lib/thuChi/hopDong";
+import { dongNgayTien } from "@/lib/thuChi/ngayPhieu";
 import { nguoiNhanPhieu, nguoiTaoPhieu } from "@/lib/thuChi/tenNguoi";
 import { voucherActionAvailability } from "@/lib/voucherActionRules";
 import { VoucherMoneyButtons, VoucherMoneyNotes } from "@/components/income-expenses/VoucherMoneyButtons";
@@ -192,9 +193,10 @@ function IncomeExpenseDetailDialogContent({
 
   const isCancelled = voucher.approval_status === "CANCELLED";
   const isExpense = voucher.type === "EXPENSE";
+  const ngayTien = dongNgayTien(voucher.type, voucher);
   // Chi, Hoàn tác, Huỷ: máy chủ trả lời từng phiếu. Các nút còn lại: src/lib/voucherActionRules.ts.
   const nut = hoiNut.data?.[voucher.id] ?? actions?.nut?.[voucher.id];
-  const can = voucherActionAvailability(voucher, viewer);
+  const can = voucherActionAvailability(voucher, viewer, nut);
   /** Mở một hộp thao tác rồi đóng hộp chi tiết. */
   const mo = (open: () => void) => () => { open(); onOpenChange(false); };
   const isVerified = !!voucher.verified_at;
@@ -251,10 +253,12 @@ function IncomeExpenseDetailDialogContent({
               {actions && (
                 <>
                   <VoucherMoneyButtons look="dialog" voucher={voucher} nut={nut} actions={actions} onPressed={() => onOpenChange(false)} />
-                  {can.edit.show && chuaXuLyCoc && (
-                    <Button size="icon" className="h-8 w-8 bg-amber-500 hover:bg-amber-600" title={can.edit.title} onClick={mo(() => actions.edit(voucher))}>
-                      <Pencil className="h-4 w-4 text-white" />
-                    </Button>
+                  {can.edit.show && (chuaXuLyCoc || voucher.posting_status === 'POSTED') && (
+                    <span title={can.edit.title} className="inline-flex shrink-0">
+                      <Button size="icon" className="h-8 w-8 bg-amber-500 hover:bg-amber-600" disabled={can.edit.disabled} aria-label={can.edit.title} onClick={mo(() => actions.edit(voucher))}>
+                        <Pencil className="h-4 w-4 text-white" />
+                      </Button>
+                    </span>
                   )}
                   {can.annotate && (
                     <Button
@@ -408,6 +412,7 @@ function IncomeExpenseDetailDialogContent({
                   : "—"
               }
             />
+            {ngayTien && <Row {...ngayTien} />}
             <Row
               label="Ngày tạo"
               value={

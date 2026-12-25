@@ -12,6 +12,7 @@ import {
   Wallet,
   Coins,
   FileText,
+  ArrowLeftRight,
   Layers,
   Zap,
   Share2,
@@ -45,6 +46,7 @@ import { laPhieuNoiBo } from "@/lib/voucherSources";
 import { clearHint, pendingHint, statCardsForFilters, type StatCardValue } from "@/lib/incomeExpenseStatCards";
 import { CHON_TRANG_THAI, chuKhongKhop, locTheoTrangThai, suaBoLoc, trangThaiDangLoc } from "@/lib/thuChi/boLoc";
 import { trangThaiPhieu } from "@/lib/thuChi/hopDong";
+import { ngayMotDong } from "@/lib/thuChi/ngayPhieu";
 import { nguoiNhanPhieu } from "@/lib/thuChi/tenNguoi";
 import { VoucherStatusTag } from "@/components/income-expenses/VoucherStatusBadge";
 import { VoucherWarningMark } from "@/components/income-expenses/VoucherWarnings";
@@ -63,6 +65,7 @@ import VoucherActionDialogs from "@/components/income-expenses/VoucherActionDial
 // Ba hộp lập phiếu chỉ gắn từ lần mở đầu, như trang máy tính: lúc đóng chúng từng kéo hai danh sách phòng của mọi toà.
 const IncomeExpenseForm = deferDialog(() => import("@/components/income-expenses/IncomeExpenseForm"));
 const IncomeExpenseQuickCreateDialog = deferDialog(() => import("@/components/income-expenses/IncomeExpenseQuickCreateDialog"));
+const ChuyenTienDialog = deferDialog(() => import("@/components/cashbooks/ChuyenTienDialog"));
 const IncomeExpenseBatchForm = deferDialog(() => import("@/components/income-expenses/IncomeExpenseBatchForm"));
 /** Mở bảng chọn loại phiếu là sắp cần một trong ba hộp: tải mã luôn lúc người dùng còn đang chọn. Đợi cả ba xong mới hết lượt
  * nền (allSettled): dừng ở mảnh hỏng đầu tiên thì mảnh hỏng thứ hai bị coi là hỏng thật và kéo cả trang tải lại. */
@@ -80,13 +83,6 @@ const compact = (n: number) => {
   if (a >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, "") + "tr";
   if (a >= 1e3) return (n / 1e3).toFixed(0) + "k";
   return n.toLocaleString("vi-VN");
-};
-
-const fmtDate = (s: string | null) => {
-  if (!s) return "—";
-  const d = new Date(s);
-  if (Number.isNaN(d.getTime())) return "—";
-  return `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}`;
 };
 
 function countActiveFilters(f: IncomeExpenseFilters): number {
@@ -146,6 +142,7 @@ export default function IncomeExpenseMobilePage() {
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [isQuickOpen, setIsQuickOpen] = useState(false);
   const [isBatchFormOpen, setIsBatchFormOpen] = useState(false);
+  const [isTransferOpen, setIsTransferOpen] = useState(false);
   const [formType, setFormType] = useState<"INCOME" | "EXPENSE">("INCOME");
   const [detailBatchId, setDetailBatchId] = useState<string | null>(null);
 
@@ -431,14 +428,6 @@ export default function IncomeExpenseMobilePage() {
                             </span>
                             <VoucherStatusTag state={state} phieu={v} />
                             <VoucherWarningMark canhBao={nut?.warnings} />
-                            {internal && state !== "GHI_NHAN" && (
-                              <span
-                                className="vch-tag"
-                                style={{ color: "#475569", background: "#e2e8f0" }}
-                              >
-                                Nội bộ
-                              </span>
-                            )}
                             {!cancelled && v.verified_at && (
                               <span
                                 className="vch-tag"
@@ -479,7 +468,7 @@ export default function IncomeExpenseMobilePage() {
                         </div>
                         <div className="vch-l3">
                           <div className="vch-meta">
-                            {fmtDate(v.voucher_date)}
+                            {ngayMotDong(v)}
                             {v.account_name ? ` · ${v.account_name}` : ""}
                             {v.building_name ? ` · ${v.building_name}` : ""}
                             {v.room_name ? ` - ${v.room_name}` : ""}
@@ -669,6 +658,24 @@ export default function IncomeExpenseMobilePage() {
                       <span className="cmenu-s">Gom nhiều phiếu thành một đợt</span>
                     </span>
                   </button>
+                  <button
+                    className="cmenu-opt"
+                    onClick={() => {
+                      setCreateOpen(false);
+                      setIsTransferOpen(true);
+                    }}
+                  >
+                    <span
+                      className="cmenu-ic"
+                      style={{ background: "#e7eefc", color: "#2563eb" }}
+                    >
+                      <ArrowLeftRight size={19} />
+                    </span>
+                    <span className="cmenu-tx">
+                      <span className="cmenu-t">Chuyển tiền</span>
+                      <span className="cmenu-s">Từ sổ này sang sổ khác</span>
+                    </span>
+                  </button>
                 </div>
               </div>
             </div>
@@ -698,6 +705,7 @@ export default function IncomeExpenseMobilePage() {
         voucher={null}
         defaultType={formType}
       />
+      <ChuyenTienDialog open={isTransferOpen} onOpenChange={setIsTransferOpen} />
       <IncomeExpenseBatchForm
         open={isBatchFormOpen}
         onOpenChange={setIsBatchFormOpen}

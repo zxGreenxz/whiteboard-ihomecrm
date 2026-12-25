@@ -6,7 +6,7 @@ import { lazyPhonePage } from "@/lib/lazyWithRetry";
 import MainLayout from "@/components/layout/MainLayout";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Plus, Upload, Search, Receipt, ListFilter, RefreshCcw, ChevronDown, Layers, FileText } from "lucide-react";
+import { Plus, Upload, Search, Receipt, ListFilter, RefreshCcw, ChevronDown, Layers, FileText, ArrowLeftRight } from "lucide-react";
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   DropdownMenu,
@@ -21,6 +21,7 @@ import IncomeExpenseList from "@/components/income-expenses/IncomeExpenseList";
 import { VoucherPayBar } from "@/components/income-expenses/VoucherPayBar";
 import { deferDialog } from "@/lib/deferDialog";
 const IncomeExpenseForm = deferDialog(() => import("@/components/income-expenses/IncomeExpenseForm"));
+const ChuyenTienDialog = deferDialog(() => import("@/components/cashbooks/ChuyenTienDialog"));
 const IncomeExpenseDetailDialog = deferDialog(() => import("@/components/income-expenses/IncomeExpenseDetailDialog"));
 const IncomeExpenseImportDialog = deferDialog(() => import("@/components/income-expenses/IncomeExpenseImportDialog"));
 const IncomeExpenseBatchForm = deferDialog(() => import("@/components/income-expenses/IncomeExpenseBatchForm"));
@@ -71,6 +72,7 @@ const IncomeExpenseDesktopPage = () => {
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [isBatchFormOpen, setIsBatchFormOpen] = useState(false);
   const [isImportOpen, setIsImportOpen] = useState(false);
+  const [isTransferOpen, setIsTransferOpen] = useState(false);
   const [isFilterPanelOpen, setIsFilterPanelOpen] = useState(false);
   const [detailVoucherId, setDetailVoucherId] = useState<string | null>(null);
   // Dòng danh sách vừa bấm: hiện NGAY làm bản xem trước (nút khoá tới khi bản đọc
@@ -252,6 +254,10 @@ const IncomeExpenseDesktopPage = () => {
                   Gom nhiều tòa
                 </span>
               </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => setIsTransferOpen(true)}>
+                <ArrowLeftRight className="h-4 w-4 mr-2" />
+                Chuyển tiền
+              </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
           <Button variant="outline" onClick={() => setIsImportOpen(true)}>
@@ -398,6 +404,7 @@ const IncomeExpenseDesktopPage = () => {
         batch={detailBatch}
         actions={actions}
       />
+      <ChuyenTienDialog open={isTransferOpen} onOpenChange={setIsTransferOpen} />
       <IncomeExpenseImportDialog
         open={isImportOpen}
         onOpenChange={setIsImportOpen}

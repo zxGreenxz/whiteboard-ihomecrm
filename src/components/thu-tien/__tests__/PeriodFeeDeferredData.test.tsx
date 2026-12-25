@@ -6,7 +6,7 @@ import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PeriodFeePanel } from '../PeriodFeePanel';
 import { PeriodFeeSheet } from '../PeriodFeeSheet';
-import { useFeeAccounts } from '@/hooks/usePeriodFees';
+import { useFeeAccounts, type PeriodFeeVoucher } from '@/hooks/usePeriodFees';
 import { usePeriodFeeState } from '@/hooks/usePeriodFeeState';
 import { useUtilityPayState } from '@/hooks/useUtilityPayState';
 import { FEE_CATEGORIES } from '@/lib/feeCategories';
@@ -194,6 +194,45 @@ describe('Phí kỳ: phiếu trong ô mở đúng hộp chung và mở được 
   it.each(['panel', 'sheet'] as const)('%s: phiếu cũ đã duyệt mà tiền chưa ra sổ vẫn là Chưa chi', async (surface) => {
     await moInternet(surface, phieu({ status: 'APPROVED' }), nutMayChu('CHUA_CHI'));
     expect(await screen.findByRole('button', { name: 'Chi' })).toBeTruthy();
+  });
+});
+
+describe('Phí kỳ: phiếu đã chi sửa ghi chú, thêm ảnh qua cửa Sửa chung', () => {
+  const daChi = {
+    id: 'pc1', amount: 500_000, voucherTotal: 500_000, start: '2026-09-01', end: '2026-09-30', khoaTien: true, trangThai: 'DA_CHI', accountName: 'Sổ A',
+    itemCount: 1, attachments: ['https://kho.test/cu.jpg'], notes: 'Kỳ 09', isAuto: false, updatedAt: '2026-09-03T00:00:00Z',
+  } as unknown as PeriodFeeVoucher;
+  const cat = FEE_CATEGORIES.find((c) => c.family === 'GRID')!;
+  const mo = async () => {
+    localStorage.setItem('ihomecrm.selectedOrganizationId', 'org1');
+    const hook = renderHook(() => usePeriodFeeState('2026-09', cat, H.buildings, () => undefined, () => undefined, { enabled: false }), { wrapper: wrapper() });
+    act(() => { hook.result.current.openEdit('building', daChi); });
+    return hook;
+  };
+  const guiSua = () => H.readRpc.mock.calls.filter(([ten]) => ten === 'thu_chi_sua_v1').map(([, args]) => (args as { input: Record<string, unknown> }).input);
+  afterEach(() => { localStorage.clear(); });
+
+  it('đổi ghi chú: gửi một lần qua thu_chi_sua_v1, không đụng cửa sửa phí; xong thì đóng hộp', async () => {
+    H.readRpc.mockResolvedValue({ data: { voucherId: 'pc1', changed: true, postingId: 'p1' }, error: null });
+    const hook = await mo();
+    await act(async () => { await hook.result.current.submitEdit({ isAdmin: true, amount: 900_000, notes: 'Kỳ 09. Đã đối chiếu.' }); });
+    expect(guiSua()).toEqual([expect.objectContaining({ voucherId: 'pc1', attachmentUrls: [], patch: { notes: 'Kỳ 09. Đã đối chiếu.' } })]);
+    expect(H.readRpc.mock.calls.map(([ten]) => ten)).toEqual(['thu_chi_sua_v1']);
+    expect(hook.result.current.editTarget).toBeNull();
+  });
+  it('không đổi gì: đóng hộp, không gọi máy chủ', async () => {
+    const hook = await mo();
+    await act(async () => { await hook.result.current.submitEdit({ isAdmin: true, notes: 'Kỳ 09' }); });
+    expect(H.readRpc).not.toHaveBeenCalled();
+    expect(hook.result.current.editTarget).toBeNull();
+  });
+  it('máy chủ từ chối: hộp còn mở, nói nguyên lý do, bấm lại được', async () => {
+    H.readRpc.mockResolvedValue({ data: null, error: { code: '55000', message: 'Tháng 09 đã chốt lợi nhuận.' } });
+    const hook = await mo();
+    await act(async () => { await hook.result.current.submitEdit({ isAdmin: true, notes: 'Kỳ 09. Bổ sung.' }); });
+    expect(hook.result.current.editError).toBe('Tháng 09 đã chốt lợi nhuận.');
+    expect(hook.result.current.editTarget).not.toBeNull();
+    expect(hook.result.current.editBlocked).toBe(false);
   });
 });
 

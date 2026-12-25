@@ -15,6 +15,7 @@ import type { VoucherActions } from "@/hooks/income-expenses/useVoucherActions";
 import { useThuChiNut } from "@/hooks/thu-chi/useThuChiNut";
 import { trangThaiPhieuTong } from "@/lib/thuChi/boLoc";
 import { trangThaiPhieu } from "@/lib/thuChi/hopDong";
+import { dongNgayTien } from "@/lib/thuChi/ngayPhieu";
 import { VoucherBatchPayButton } from "./VoucherMoneyButtons";
 import { VoucherStatusTag } from "./VoucherStatusBadge";
 import { VoucherWarningMark } from "./VoucherWarnings";
@@ -74,7 +75,7 @@ function IncomeExpenseBatchDetailContent({
   // Xem ảnh đính kèm dùng chung ngay trên trang (overlay), KHÔNG mở tab mới.
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const { data: isAdmin = false } = useIsAdmin();
-  const accountsQuery=useAccounts();
+  const accountsQuery=useAccounts({ keep: batch.vouchers[0]?.account_id });
   const {data:accounts=[]}=accountsQuery;
   const updateBatchAccount = useUpdateBatchAccount();
   const [changeError,setChangeError]=useState<unknown>(null);
@@ -84,6 +85,7 @@ function IncomeExpenseBatchDetailContent({
   const [pendingAccountId, setPendingAccountId] = useState<string | null>(null);
 
   const isExpense = batch.type === "EXPENSE";
+  const ngayTien = dongNgayTien(batch.type, ...batch.vouchers);
   const accent = isExpense ? "#d6453f" : "#1f9d57";
 
   const allSameAccount =
@@ -182,7 +184,7 @@ function IncomeExpenseBatchDetailContent({
                     color: "var(--ink)",
                   }}
                 >
-                  {accounts.map((a) => (
+                  {accounts.filter((a) => !a.is_virtual || a.id === batch.vouchers[0]?.account_id).map((a) => (
                     <option key={a.id} value={a.id}>
                       {a.name}
                       {a.bank_name ? ` (${a.bank_name})` : ""}
@@ -199,6 +201,7 @@ function IncomeExpenseBatchDetailContent({
             label="Ngày"
             value={batch.voucher_date ? format(new Date(batch.voucher_date), "dd-MM-yyyy") : "—"}
           />
+          {ngayTien && <Row {...ngayTien} />}
           <Row
             label="Ngày tạo"
             value={batch.created_at ? format(new Date(batch.created_at), "dd-MM-yyyy HH:mm") : "—"}

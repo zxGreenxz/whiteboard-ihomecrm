@@ -26,10 +26,11 @@ function docKho() {
 
 /** Các mẩu vá của một migration: [{ ten, md5Cu, md5Moi, cap: [[cũ, mới], …] }]. */
 export function mauVaCua(sql) {
+  // Một migration có thể có nhiều khối vá.
+  return [...sql.matchAll(/^DO \$va_than_ham\$[\s\S]*?\n\$va_than_ham\$;/gm)].flatMap((k) => mauVaCuaKhoi(k[0]));
+}
+function mauVaCuaKhoi(khoi) {
   const ra = [];
-  const dau = sql.indexOf('DO $va_than_ham$');
-  if (dau < 0) return ra;
-  const khoi = sql.slice(dau, sql.indexOf('\n$va_than_ham$;', dau));
   const dongHam = /^ {4}\('([a-z_]+\.[a-z0-9_]+)\([^']*\)', '([0-9a-f]{32})', '([0-9a-f]{32})', ARRAY\[\n/gm;
   for (const m of khoi.matchAll(dongHam)) {
     const cap = [];
@@ -58,7 +59,7 @@ export function mauVaCua(sql) {
 export function thanHamSong(ten, { truoc } = {}) {
   const [ham, thamSo = ''] = ten.split('(');
   const mau = new RegExp(`^CREATE\\s+(?:OR\\s+REPLACE\\s+)?FUNCTION\\s+${ham.replace('.', '\\.')}\\s*\\(\\s*${thamSo}`, 'gim');
-  let song = null;
+  let song = null, loi = null;
   for (const { tep, sql } of docKho()) {
     if (truoc && tep >= truoc) break;
     if (!sql.includes(ham)) continue;
@@ -69,12 +70,14 @@ export function thanHamSong(ten, { truoc } = {}) {
       if (!nhan) throw new Error(`${ham}: định nghĩa trong ${tep || 'baseline'} không bọc thân bằng dấu đô la`);
       const a = nhan.index + nhan[0].length, b = con.indexOf(nhan[1], a);
       song = { tep: tep || 'baseline', dau: con.slice(0, a), than: con.slice(a, b), cuoi: `${nhan[1]};`, va: [] };
+      loi = null; // chép lại trọn thân thì mẩu vá không khớp ở trước đó hết ý nghĩa
     }
     for (const v of mauVaCua(sql).filter((x) => x.ten === ham)) {
       const dang = song && md5(song.than);
       if (dang === v.md5Moi) continue;
       if (dang !== v.md5Cu) {
-        throw new Error(`${ham}: ${tep} vá thân ${v.md5Cu} nhưng repo đang dựng ra ${dang ?? 'trống'} (production từng đổi hàm này theo cách khác). Lấy thân production làm bản mẫu cho test.`);
+        loi = new Error(`${ham}: ${tep} vá thân ${v.md5Cu} nhưng repo đang dựng ra ${dang ?? 'trống'} (production từng đổi hàm này theo cách khác). Lấy thân production làm bản mẫu cho test.`);
+        continue;
       }
       let than = song.than;
       for (const [cu, moi] of v.cap) {
@@ -85,6 +88,7 @@ export function thanHamSong(ten, { truoc } = {}) {
       song = { ...song, than, va: [...song.va, tep] };
     }
   }
+  if (loi) throw loi;
   if (!song) throw new Error(`Không thấy định nghĩa ${ham}`);
   return { ten: ham, tep: song.tep, va: song.va, than: song.than, sql: `${song.dau}${song.than}${song.cuoi}` };
 }

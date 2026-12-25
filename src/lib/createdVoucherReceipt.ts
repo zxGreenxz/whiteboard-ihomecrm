@@ -1,6 +1,6 @@
 import {supabase} from '@/integrations/supabase/client';
 import {goiThaoTac} from '@/lib/thuChi/cuaMayChu';
-import type {ThuChiNut} from '@/lib/thuChi/hopDong';
+import {suyTrangThai,type ThuChiNut} from '@/lib/thuChi/hopDong';
 import type {PhieuVuaLap} from '@/lib/thuChi/lapPhieu';
 
 export interface CreatedVoucherReceipt extends PhieuVuaLap {
@@ -18,7 +18,7 @@ type DongPhieuDoc = NonNullable<Awaited<ReturnType<typeof docPhieu>>['data']>[nu
 
 /** Cảnh báo của lần chi vừa xong (vượt mức…). Hỏi không được thì thôi: tiền đã vào sổ, không báo hỏng vì thiếu lời nhắc. */
 async function hoiCanhBao(rows: readonly DongPhieuDoc[]): Promise<Record<string,ThuChiNut>> {
-  const daChi = rows.filter(row => row.type==='EXPENSE' && row.posting_status==='POSTED').map(row => row.id);
+  const daChi = rows.filter(row => suyTrangThai(row)==='DA_CHI').map(row => row.id);
   let nut: Record<string,ThuChiNut> = {};
   try {
     if (daChi.length) nut = await goiThaoTac(daChi);

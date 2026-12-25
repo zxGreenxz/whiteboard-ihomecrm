@@ -19,7 +19,8 @@ describe("laPhieuNoiBo — phiếu không có tiền ra vào", () => {
     ["phiếu chi chưa vào sổ vẫn là tiền thật", { ...phieuChi, posting_status: "UNPOSTED", system_source: "contract.commission" }, false],
     ["phiếu chi nằm sổ ảo", { ...phieuChi, account_is_virtual: true }, true],
     ["bút toán không qua sổ", { ...phieuChi, posting_mode: "NON_CASH", posting_status: "NOT_APPLICABLE" }, true],
-    ["nguồn nội bộ còn nằm trên sổ thật", { ...phieuChi, system_source: "termination.offset" }, true],
+    ["nguồn nội bộ nhưng đã vào sổ thật: tiền thật, số dư sổ có tính", { ...phieuChi, system_source: "termination.offset" }, false],
+    ["phiếu thu nằm sổ ảo", { ...phieuChi, type: "INCOME", account_is_virtual: true }, true],
   ] as const)("%s ⇒ %s", (_ten, phieu, mongDoi) => {
     expect(laPhieuNoiBo(phieu)).toBe(mongDoi);
   });

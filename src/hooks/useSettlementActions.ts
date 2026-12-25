@@ -2,11 +2,12 @@
 //
 // Chi, Hoàn tác, Huỷ KHÔNG nằm ở đây: hồ sơ phiếu mở đúng các hộp của trang Thu chi (useHopPhieu).
 
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useMemo } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { useAppendIncomeExpenseSupplement } from '@/hooks/income-expenses/supplements';
-import { reviseIncomeExpense, VOUCHER_QUERY_KEYS } from '@/hooks/income-expenses/revisions';
+import { VOUCHER_QUERY_KEYS } from '@/hooks/income-expenses/revisions';
+import { useThuChiSua } from '@/hooks/thu-chi/useThuChiSua';
 import { isStaleVersionError, revisionErrorMessage } from '@/lib/incomeExpenseRevision';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { canUse } from '@/lib/permissionPages';
@@ -32,7 +33,7 @@ export function useSettlementActions(rows: SettlementRow[]) {
   const qc = useQueryClient();
   const { data: perms } = useMyPermissions();
   const supplement = useAppendIncomeExpenseSupplement();
-  const [dangSua, setDangSua] = useState(false);
+  const { mutateAsync: suaPhieu, isPending: dangSua } = useThuChiSua({ deferFeedback: true });
 
   const canEdit = canUse(perms, 'income_expenses', 'edit');
   const canEditDraft = canEdit || canUse(perms, 'income_expenses', 'edit_draft');
@@ -57,7 +58,7 @@ export function useSettlementActions(rows: SettlementRow[]) {
   /**
    * Sửa tên / ngân hàng / số tài khoản người nhận.
    *
-   * Đi cửa sửa phiếu có lưu vết (revise_pending_income_expense_v1, 25/09/2026).
+   * Đi cửa Sửa chung của phiếu thu chi, có lưu vết.
    * Patch THƯA: chỉ gửi khoá đã đổi, KHÔNG gửi hạng mục để máy chủ giữ nguyên các
    * dòng. Kèm phiên bản phiếu đang xem: người khác vừa sửa hay chi thì máy chủ trả
    * PT409 thay vì ghi đè im lặng.
@@ -78,9 +79,8 @@ export function useSettlementActions(rows: SettlementRow[]) {
     const row = rows.find((r) => r.voucherId === a.voucherId);
     if (!row) throw new Error('Không tìm thấy phiếu. Hãy tải lại dữ liệu đối chiếu.');
 
-    setDangSua(true);
     try {
-      await reviseIncomeExpense({
+      await suaPhieu({
         voucherId: a.voucherId,
         expectedApprovalVersion: row.approvalVersion,
         patch,
@@ -89,21 +89,14 @@ export function useSettlementActions(rows: SettlementRow[]) {
       toast.success('Đã cập nhật thông tin người nhận');
       await lamMoi();
     } catch (error) {
-      const code = (error as { code?: string } | null)?.code;
-      toast.error(
-        code === '42501'
-          ? 'Bạn không có quyền sửa thông tin người nhận của phiếu này.'
-          : revisionErrorMessage(error),
-      );
+      toast.error(revisionErrorMessage(error));
       if (isStaleVersionError(error)) {
         await Promise.all(VOUCHER_QUERY_KEYS.map((key) => qc.invalidateQueries({ queryKey: [...key] })));
         await lamMoi();
       }
       throw error;
-    } finally {
-      setDangSua(false);
     }
-  }, [rows, lamMoi, qc]);
+  }, [rows, lamMoi, qc, suaPhieu]);
 
   /**
    * Ghi chú bổ sung: phiếu có yêu cầu chưa xong thì nằm ở "Cần rà soát".
