@@ -591,11 +591,11 @@ describe("useRealtimeDataSync report invalidation", () => {
 
   it.each([
     ["income_expenses", ["contract-pending-forfeit", "contract-termination-info", "invoice-vouchers",
-      "cashbook-closing-blockers", "thu-chi-nut", "revenue-chart"]],
+      "cashbook-closing-blockers", "thu-chi-nut", "invoice-refundable", "revenue-chart"]],
     ["income_expense_items", ["contract-pending-forfeit", "contract-termination-info", "invoice-vouchers",
-      "cashbook-closing-blockers", "thu-chi-nut"]],
+      "cashbook-closing-blockers", "thu-chi-nut", "invoice-refundable"]],
     ["invoices", ["room-detail-invoices", "building-detail-invoices", "room-latest-invoice",
-      "ie-related-invoice", "thu-chi-nut", "revenue-chart", "debt-chart", "reports"]],
+      "ie-related-invoice", "thu-chi-nut", "invoice-refundable", "revenue-chart", "debt-chart", "reports"]],
     ["payments", ["payments-summary"]],
     ["meter_readings", ["meter-readings", "meter-reading-stats", "unrecorded-meters",
       "meters-with-latest-reading", "contract-meter-followups"]],

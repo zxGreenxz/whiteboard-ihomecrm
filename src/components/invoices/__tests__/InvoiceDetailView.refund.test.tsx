@@ -1,0 +1,60 @@
+// @vitest-environment jsdom
+// Nút «Hoàn trả khách» và câu trạng thái của hoá đơn thu vượt, cả bản máy tính lẫn điện thoại.
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+const h = vi.hoisted(() => ({ dienThoai: false, quyen: true, hoaDon: {} as Record<string, unknown>, tra: [] as unknown[], loi: null as unknown, hoi: vi.fn() }));
+vi.mock('@/integrations/supabase/client', () => {
+  const doc = { select: () => doc, eq: () => doc, is: () => doc, order: () => Promise.resolve({ data: [], error: null }) };
+  return { supabase: { from: () => doc, rpc: (ten: string, args: unknown) => { h.hoi(ten, args); return Promise.resolve({ data: h.loi ? null : h.tra, error: h.loi }); } } };
+});
+vi.mock('@/hooks/useInvoices', () => ({
+  useInvoice: () => ({ data: h.hoaDon, isLoading: false, isError: false, status: 'success', fetchStatus: 'idle', error: null, refetch: vi.fn() }),
+  useCancelInvoice: () => ({ mutate: vi.fn() }), useRestoreInvoice: () => ({ mutate: vi.fn() }), useReviewInvoiceAdjustment: () => ({ mutateAsync: vi.fn() }),
+}));
+vi.mock('@/hooks/use-mobile', () => ({ usePhoneViewport: () => h.dienThoai }));
+vi.mock('@/hooks/useMyContext', () => ({ useMyContext: () => ({ data: { isSuper: false } }) }));
+vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: {} }) }));
+vi.mock('@/lib/permissionPages', () => ({ canUse: (_: unknown, trang: string, viec: string) => h.quyen && trang === 'invoices' && viec === 'record_payment' }));
+vi.mock('../RecordRefundDialog', () => ({ default: () => null }));
+vi.mock('../RecordPaymentDialog', () => ({ default: () => null }));
+vi.mock('../PrintInvoiceDialog', () => ({ default: () => null }));
+vi.mock('../EditInvoiceDialog', () => ({ default: () => null }));
+vi.mock('../InvoiceAdjustmentHistory', () => ({ default: () => null }));
+vi.mock('../InvoiceMeterEvidence', () => ({ InvoiceMeterEvidence: () => null }));
+vi.mock('@/components/contracts/ContractQRDialog', () => ({ default: () => null }));
+vi.mock('@/components/ui/storage-image', () => ({ StorageImage: () => null }));
+vi.mock('@/components/ui/attachment-lightbox', () => ({ AttachmentLightbox: () => null }));
+
+import InvoiceDetailView from '../InvoiceDetailView';
+
+const phan = (o: object) => [{ invoice_id: 'hd', refundable: 0, pending: 0, refunded: 0, credited: 0, ...o }];
+const hoaDon = (o: object = {}) => ({ id: 'hd', invoice_number: 'HD-1', building_id: 'toa', status: 'PAID', total_amount: 700, paid_amount: 1000, invoice_items: [], payments: [], ...o });
+const ve = () => render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><InvoiceDetailView id="hd" onBack={vi.fn()} /></QueryClientProvider>);
+const nutHoan = () => screen.queryByRole('button', { name: 'Hoàn trả khách' });
+beforeEach(() => { Object.assign(h, { dienThoai: false, quyen: true, hoaDon: hoaDon(), tra: [], loi: null }); h.hoi.mockClear(); });
+afterEach(cleanup);
+
+it.each([['máy tính', false], ['điện thoại', true]])('%s: hoá đơn Đã thanh toán còn dư thì có nút Hoàn trả khách', async (_, dienThoai) => {
+  h.dienThoai = dienThoai; h.tra = phan({ refundable: 300 }); ve();
+  await waitFor(() => expect(nutHoan()).toBeTruthy());
+  expect(screen.getByText(/Thu vượt, cần hoàn trả khách 300/)).toBeTruthy();
+  expect(h.hoi).toHaveBeenCalledWith('invoice_refundable_v1', { p_invoice_ids: ['hd'] });
+});
+it.each([
+  ['đã giữ làm tiền thừa', { credited: 300 }, /đã tính vào tiền thừa/], ['phiếu hoàn chưa chi', { pending: 300 }, /Đã lập phiếu hoàn 300/], ['đã hoàn', { refunded: 300 }, /Đã hoàn khách 300/],
+])('%s: nói đúng việc, không mời hoàn lần nữa', async (_, o, cau) => {
+  h.tra = phan(o); ve();
+  expect(await screen.findByText(cau)).toBeTruthy(); expect(nutHoan()).toBeNull();
+});
+it('chưa hỏi được máy chủ: chỉ nói thu vượt, không có nút', async () => {
+  h.loi = { code: 'PGRST202', message: 'x' }; ve();
+  expect(await screen.findByText(/Đã thu vượt 300/)).toBeTruthy();
+  await waitFor(() => expect(h.hoi).toHaveBeenCalled()); expect(nutHoan()).toBeNull();
+});
+it('thu đủ, hoặc không có quyền ghi nhận thanh toán: không hỏi máy chủ, không có nút', async () => {
+  h.hoaDon = hoaDon({ paid_amount: 700 }); ve(); expect(await screen.findByText('Đã thu đủ')).toBeTruthy(); cleanup();
+  h.quyen = false; h.hoaDon = hoaDon(); ve(); expect(await screen.findByText(/Đã thu vượt 300/)).toBeTruthy();
+  expect(nutHoan()).toBeNull(); expect(h.hoi).not.toHaveBeenCalled();
+});

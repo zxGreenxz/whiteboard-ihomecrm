@@ -72,7 +72,7 @@ Mỗi hoá đơn là một giao dịch riêng. Một số hoá đơn có thể �
 ## Hoàn tiền cho khách
 
 ::: danger Lập phiếu hoàn xong, tiền vẫn còn trong quỹ
-Với hoá đơn âm hoặc khách đã trả dư, nút thu đổi thành **Hoàn trả khách**. Nhập số tiền rồi bấm **Lập phiếu chi**. Phiếu lập xong là **Chưa chi**. Đã trả khách và bạn đang giữ sổ thì bấm **Chi** ngay trong hộp vừa hiện, chọn sổ, thêm ảnh. Chưa trả thì bấm **Để sau**; người giữ sổ chi sau ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/) (thẻ **Chưa chi**).
+Hoá đơn thu vượt và còn tiền dư thì có nút **Hoàn trả khách** ở danh sách và trang chi tiết. Số tiền điền sẵn là phần còn hoàn được, không nhập quá được. Sửa số tiền nếu cần rồi bấm **Lập phiếu chi**. Phiếu lập xong là **Chưa chi**. Đã trả khách và bạn đang giữ sổ thì bấm **Chi** ngay trong hộp vừa hiện, chọn sổ, thêm ảnh. Chưa trả thì bấm **Để sau**; người giữ sổ chi sau ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/) (thẻ **Chưa chi**).
 :::
 
 ## Tình huống & lỗi thường gặp
