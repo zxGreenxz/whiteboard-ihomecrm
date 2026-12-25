@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { test, expect, type Page, type Response } from '@playwright/test';
 import { login, trackConsoleErrors, type UserKey } from './auth';
 import {
@@ -5,6 +6,7 @@ import {
   cleanupDemoSalaryFixture,
   demoSalaryMonthlyIds,
   ensureDemoSalaryConfig,
+  setDemoSalaryFixtureAlias,
 } from './accounting-admin';
 
 // Màn quản trị "Lương & thu nhập" trên DESKTOP (bản Claude Design 26/09/2026):
@@ -18,6 +20,10 @@ test.describe.configure({ mode: 'serial' });
 
 const PREFIX = 'E2E fleet salary ';
 const LABEL = `${PREFIX}${Date.now()}`;
+// Chức danh riêng của lượt chạy: DEMO còn cấu hình lương mẫu của lượt cũ mang cùng chức danh «(fixture E2E)», mở nhầm
+// người đó thì màn báo không đủ quyền lưu khoản thưởng.
+const ALIAS = 'quantri-' + randomUUID();
+const ROLE_TITLE = 'Quản lý kiểm thử ' + ALIAS;
 let fixtureState: 'existing' | 'created' | null = null;
 let keepMonthly: string[] = [];
 
@@ -25,6 +31,9 @@ test.beforeAll(async () => {
   keepMonthly = await demoSalaryMonthlyIds();
   fixtureState = await ensureDemoSalaryConfig();
   console.log('[salary-admin-desktop] cấu hình lương DEMO:', fixtureState);
+  if (fixtureState !== 'created' || (await setDemoSalaryFixtureAlias(ALIAS, ROLE_TITLE)) !== 'da-dat') {
+    throw new Error('Chưa xác minh cấu hình lương mới của quản lý kiểm thử.');
+  }
 });
 
 test.afterAll(async () => {
@@ -82,9 +91,10 @@ test('chủ công ty: tổng quan kỳ, nguồn lương, thêm/xoá thưởng �
   // Thu nhập & thanh toán: chọn đúng người fixture.
   await tabIncome.click();
   await expect(page.getByText(/^Người nhận · /)).toBeVisible();
-  // Dòng cấu hình fixture mang chức danh "(fixture E2E)" — chọn đúng người đó, không
-  // phụ thuộc cách app rút gọn tên hiển thị ("DEMO Quản Lý" hiện thành "Quản lý").
-  await page.getByRole('button').filter({ hasText: '(fixture E2E)' }).first().click();
+  // Chọn theo chức danh riêng của lượt chạy, không phụ thuộc cách app rút gọn tên hiển thị.
+  const manager = page.getByRole('button').filter({ has: page.getByText(ROLE_TITLE, { exact: true }) });
+  await expect(manager).toHaveCount(1);
+  await manager.click();
   const cashEl = page.getByText('Còn phải trả', { exact: true }).locator('xpath=following-sibling::span[1]');
   await expect(cashEl).toBeVisible();
   const cashBefore = money(await cashEl.innerText());

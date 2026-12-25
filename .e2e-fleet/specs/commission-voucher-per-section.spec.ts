@@ -4,12 +4,12 @@ import { test, expect, Page } from '@playwright/test';
 import { login, trackConsoleErrors } from './auth';
 
 /**
- * Phiếu chi hoa hồng sau tạo HĐ — sổ quỹ RIÊNG cho thưởng nóng Sale + ảnh
+ * Phiếu chi hoa hồng sau tạo HĐ — phiếu sinh ra để trống sổ quỹ + ảnh
  * chứng từ RIÊNG cho từng phiếu (broker/sale).
  *
  * Feature 06/08/2026: modal "Tạo phiếu chi hoa hồng" thêm
  *   - ô upload ảnh riêng mục 2 (Hoa hồng MG) và mục 3 (Thưởng nóng Sale)
- *   - dòng chọn sổ quỹ riêng cho thưởng nóng Sale (trước đây dùng chung mục 1)
+ * Từ «một đường thu chi» hộp này không hỏi sổ quỹ: phiếu nằm ở Chưa chi, người chi chọn sổ khi bấm Chi.
  * RPC create_commission_voucher nhận thêm p_attachments (migration
  * 20260806090000, thân hàm chép từ bản prod ĐANG CHẠY — có organization_id,
  * SALE_BONUS_SEES_DEPOSIT_CLAIM, COMMISSION_AUTOPAY_V1).
@@ -17,11 +17,11 @@ import { login, trackConsoleErrors } from './auth';
  * Bài này chứng minh qua HTTP thật (PostgREST + JWT user DEMO — đúng đường
  * hook useCreateCommissionVoucher gọi):
  *   1. Tạo HĐ DEMO qua create_contract_v2 (phòng trống, không cọc).
- *   2. Gọi create_commission_voucher kind=broker: sổ quỹ A + 2 ảnh.
+ *   2. Gọi create_commission_voucher kind=broker: gửi kèm sổ A (web cũ còn gửi) + 2 ảnh.
  *      (amount cố ý KHÔNG khớp bậc hoa hồng → autopay verdict != VALID →
  *       phiếu ở UNAPPROVED, không ghi sổ — fixture dọn gọn.)
- *   3. Gọi kind=sale: sổ quỹ B KHÁC A + 1 ảnh khác.
- *   4. Assert từng phiếu mang đúng account_id + attachments của riêng nó.
+ *   3. Gọi kind=sale: gửi kèm sổ B + 1 ảnh khác.
+ *   4. Assert từng phiếu để trống sổ (người chi chọn khi bấm Chi) và giữ đúng attachments của riêng nó.
  *   5. Edge: p_attachments không phải mảng → lỗi 23514, không tạo phiếu.
  *   6. Edge: gọi lại broker → P0001 "đã có phiếu" (chống chi trùng còn nguyên).
  *
@@ -118,7 +118,7 @@ const addDays = (base: string, days: number) => {
   return iso(d);
 };
 
-test('commission-voucher-per-section: sổ quỹ riêng cho Sale + attachments riêng từng phiếu', async ({
+test('commission-voucher-per-section: phiếu để trống sổ + ảnh riêng từng phiếu', async ({
   browser,
 }) => {
   test.setTimeout(180_000);
@@ -254,7 +254,7 @@ test('commission-voucher-per-section: sổ quỹ riêng cho Sale + attachments r
     saleVoucherId = sale.json?.id as string;
     expect(saleVoucherId).toBeTruthy();
 
-    // ── 5. Bất biến: mỗi phiếu mang đúng sổ quỹ + ảnh CỦA RIÊNG NÓ ─────────
+    // ── 5. Bất biến: mỗi phiếu để trống sổ và mang ảnh CỦA RIÊNG NÓ ────────
     const vouchers = (await sbGet(
       auth,
       `income_expenses?select=id,commission_kind,account_id,attachments,approval_status,total_amount` +
@@ -274,10 +274,9 @@ test('commission-voucher-per-section: sổ quỹ riêng cho Sale + attachments r
     expect(vBroker, 'phải có phiếu broker').toBeTruthy();
     expect(vSale, 'phải có phiếu sale').toBeTruthy();
 
-    expect(vBroker.account_id, 'broker phải mang sổ quỹ A').toBe(brokerAccount.id);
-    expect(vSale.account_id, 'sale phải mang sổ quỹ B riêng — không dính sổ quỹ chung').toBe(
-      saleAccount.id,
-    );
+    // Phiếu máy lập nằm ở Chưa chi và để trống sổ, dù người gọi còn gửi sổ kèm theo: người chi chọn sổ lúc bấm Chi.
+    expect(vBroker.account_id, 'phiếu môi giới phải để trống sổ').toBeNull();
+    expect(vSale.account_id, 'phiếu thưởng Sale phải để trống sổ').toBeNull();
     expect(vBroker.attachments, 'ảnh của broker phải đúng bộ 2 ảnh riêng').toEqual(brokerImgs);
     expect(vSale.attachments, 'ảnh của sale phải đúng 1 ảnh riêng — không lẫn ảnh broker').toEqual(
       saleImgs,
