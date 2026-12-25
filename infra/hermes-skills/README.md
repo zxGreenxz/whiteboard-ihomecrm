@@ -26,7 +26,7 @@ Trong cùng đoạn lập phiếu của từng hồ sơ, thêm quy tắc cho tin
 
 Sau khi nâng schema, worker, adapter và connector cùng phiên bản, quản trị viên bật quyền lập phiếu từ bảng kê trong chính sách công ty. Kiểm từng kết nối dùng Zalo riêng có cả ba quyền lập phiếu, gắn ảnh và lập phiếu từ bảng kê. Chọn hạng mục cho dịch vụ điện máy tại phần **Bảng kê phiếu chi**. Với iHome, chọn **Điện lạnh**. Khi cấp thêm hồ sơ, kiểm lại quyền thực tế của tài khoản và hướng dẫn đang nạp.
 
-Trên TEST, gửi một album có bảng trên năm khoản và ảnh chuyển tiền kèm lời nhắn “Tạo phiếu chi”. Đối chiếu đủ mã phiếu, tổng tiền, trạng thái duyệt và hai tệp riêng trên từng phiếu. Gửi lại cùng cặp ảnh để kiểm số phiếu giữ nguyên. Kiểm cả phiên cũ với chỉ dẫn do kênh cấp và phiên mới với SOUL đã cập nhật.
+Trên TEST, gửi một album có bảng trên năm khoản và ảnh chuyển tiền kèm lời nhắn “Tạo phiếu chi”. Đối chiếu đủ mã phiếu, tổng tiền, trạng thái Đã chi / Chưa chi và hai tệp riêng trên từng phiếu. Gửi lại cùng cặp ảnh để kiểm số phiếu giữ nguyên. Kiểm cả phiên cũ với chỉ dẫn do kênh cấp và phiên mới với SOUL đã cập nhật.
 
 ## Mô hình 3 lớp
 

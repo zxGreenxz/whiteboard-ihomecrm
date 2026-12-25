@@ -21,6 +21,8 @@ import { ACTION_PAGE_CATALOGS, PRODUCTION_ACTIONS } from './action-page-catalogs
 import { webRequirements } from './web-access.mjs';
 import { WEB_ACTION_PAGES } from './web-action-spec.mjs';
 import { W2 } from './wave2-registry.mjs';
+import { DOMAIN_TOOLS } from './domain-contract.mjs';
+import { EXPENSE_APPROVE } from './expense-actions-contract.mjs';
 
 const SKILLS_DIR = fileURLToPath(new URL('../hermes-skills/', import.meta.url));
 // Luật Hermes (đọc 31/10 trong container hermes-owner): tools/skill_manager_tool.py _validate_frontmatter (name + description,
@@ -200,6 +202,27 @@ test('skill Thu chi giải riêng tòa và phòng, gợi ý hạng mục cho nh�
   assert.match(expenses, /Ngày lập phiếu mặc định là HÔM NAY \(giờ Việt Nam\)[^\n]*không gửi ngày hay kỳ trên từng dòng[^\n]*chỉ ghi vào `content`[^\n]*chính tin lệnh[^\n]*`voucherDate` \/ `period` ở cấp bảng/);
   assert.match(expenses, /Bị từ chối vì kỳ đã chốt ⇒ đọc nguyên văn `detail`[^\n]*gửi lại lệnh kèm đúng các ảnh/);
   assert.match(expenses, /ngày in trên hoá đơn, ảnh chứng từ là ngày làm việc/);
+});
+
+// Một đường thu chi (25/12/2026): bot nói Chưa chi / Đã chi; «duyệt phiếu» trong lời người dùng = chi (expense.approve). Công ty còn bước duyệt vẫn đúng
+// vì bot đọc chữ CRM trả.
+test('skill Thu chi: chi phiếu qua expense.approve với sổ và ảnh; hai trạng thái Chưa chi / Đã chi; công cụ đọc chỉ đúng phiếu chưa chi', () => {
+  const expenses = skillText(PAGE_SKILLS.expense);
+  assert.match(expenses, /^description: "Thu chi CRM: [^"]*chi \(duyệt\)/m);
+  assert.match(expenses, /Phiếu chi là \*\*Chưa chi\*\* hoặc \*\*Đã chi\*\*/);
+  assert.match(expenses, /Công ty còn bước duyệt thì CRM\s+trả thêm "chờ duyệt" \/ "đã duyệt": đọc đúng chữ CRM trả/);
+  const pay = expenses.match(/- `expense\.approve` = CHI phiếu[\s\S]*?(?=\n## )/)?.[0] ?? '';
+  assert.match(pay, /"chi", "duyệt" hay "duyệt và chi" phiếu đều là thao tác này/);
+  assert.match(pay, /chỉ gửi `cashbook` khi người dùng nêu[\s\S]*hỏi MỘT câu chi từ sổ nào rồi gọi lại với `cashbook`/);
+  assert.match(pay, /`plan` ghi sổ khác sổ người dùng nêu ⇒ nói rõ/, 'công tắc TẮT: sổ người dùng nêu bị bỏ qua');
+  assert.match(pay, /gửi `photos` trong cùng lần gọi\. Ảnh gắn vào MỌI phiếu của lần gọi/);
+  assert.match(pay, /đã chi chỉ khi `outcome` là `paid`\s+hoặc `approved_posted`/, 'kết cục của cả hai chế độ công tắc');
+  assert.match(pay, /`post` = false \(chỉ duyệt, chưa chi\) chỉ khi người dùng nói rõ/);
+  for (const name of Object.keys(EXPENSE_APPROVE.params)) assert.ok(pay.includes(`\`${name}\``), `skill thiếu tham số ${name}`);
+  assert.doesNotMatch(expenses, /Giữ quy trình duyệt của CRM|bút toán\s+đảo/);
+  const reads = Object.fromEntries(DOMAIN_TOOLS.map(tool => [tool.name, tool.description]));
+  assert.match(reads.crm_read_income_expenses, /chưa chi \(chờ duyệt\) quá N ngày: crm_read_report report=expense_vouchers days=N/);
+  assert.match(W2.reports.expense_vouchers.title, /UNAPPROVED = chưa chi \/ chờ duyệt/);
 });
 
 test('đưa phòng sắp trống lên Sale dẫn tới báo trả hợp đồng, hỏi ngày rồi kiểm từng căn', () => {
