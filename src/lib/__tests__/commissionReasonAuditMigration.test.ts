@@ -148,13 +148,13 @@ beforeAll(async()=>{
  // Chi, hoàn tác và huỷ chạy THẬT: lõi, luật của nút, người giữ sổ, gom ảnh, bút toán và chống bấm lặp lấy từ thân đang sống.
  // Chỉ giả phần không liên quan tới lý do hoa hồng: công tắc, quyền, khoá tháng lợi nhuận, kho tệp, tin cảnh báo, ruột ghi dấu huỷ.
  await db.exec(`
- ALTER TABLE income_expenses ADD COLUMN name text,ADD COLUMN invoice_id uuid,ADD COLUMN type text DEFAULT 'EXPENSE',ADD COLUMN posting_mode text DEFAULT 'CASHBOOK',
+ ALTER TABLE income_expenses ADD COLUMN name text,ADD COLUMN invoice_id uuid,ADD COLUMN payment_collection_id uuid,ADD COLUMN type text DEFAULT 'EXPENSE',ADD COLUMN posting_mode text DEFAULT 'CASHBOOK',
  ADD COLUMN review_state text DEFAULT 'PENDING',ADD COLUMN review_version bigint DEFAULT 1,ADD COLUMN posting_version bigint DEFAULT 1,
  ADD COLUMN birth_operation_id uuid,ADD COLUMN approved_by uuid,ADD COLUMN approved_at timestamptz,ADD COLUMN updated_at timestamptz,
  ADD COLUMN active_posting_id_v2 uuid,ADD COLUMN posting_id uuid,ADD COLUMN posted_at_v2 timestamptz,ADD COLUMN reversed_by_posting_id uuid,
  ADD COLUMN salary_staff_id uuid,ADD COLUMN shareholder_id uuid,ADD COLUMN handover_id uuid,ADD COLUMN handover_transfer_id uuid,ADD COLUMN reversal_of_income_expense_id uuid,
  ADD COLUMN voucher_date date,ADD COLUMN repeat_parent_id uuid,ADD COLUMN repeat_cycle text,ADD COLUMN has_restricted_item boolean;
- ALTER TABLE accounts ADD COLUMN organization_id uuid,ADD COLUMN deleted_at timestamptz,ADD COLUMN is_virtual boolean NOT NULL DEFAULT false,ADD COLUMN lock_date date;
+ ALTER TABLE accounts ADD COLUMN organization_id uuid,ADD COLUMN deleted_at timestamptz,ADD COLUMN is_virtual boolean NOT NULL DEFAULT false,ADD COLUMN lock_date date,ADD COLUMN stopped_at timestamptz;
  INSERT INTO accounts(id,name,organization_id) VALUES('${book}','Sổ dự kiến','${org}'),('${otherBook}','Sổ thanh toán','${org}');
  CREATE TABLE organization_memberships(id uuid PRIMARY KEY,user_id uuid,organization_id uuid,status text,valid_from timestamptz,valid_to timestamptz);
  INSERT INTO organization_memberships VALUES('${member}','${actor}','${org}','ACTIVE',NULL,NULL);
@@ -211,7 +211,9 @@ beforeAll(async()=>{
   'app_private.thu_chi_co_anh_v1','app_private.thu_chi_gom_anh_v1','app_private.thu_chi_ma_lan_bam_v1','app_private.thu_chi_ly_do_v1','app_private.thu_chi_mo_lan_bam_v1','app_private.thu_chi_khoa_phieu_v1',
   'app_private.thu_chi_khoa_de_huy_v1','app_private.thu_chi_ky_luong_v1','app_private.thu_chi_phieu_tru_phong_v1','app_private.thu_chi_luong_cua_phieu_tru_phong_v1','app_private.thu_chi_doi_so_hop_le_v1','app_private.thu_chi_ho_so_nguoi_v1',
   'app_private.thu_chi_co_quyen_v1','app_private.thu_chi_trang_thai_v1','app_private.thu_chi_khoa_ky_v1','app_private.thu_chi_thang_da_chot_v1','app_private.thu_chi_la_can_cu_dau_ky_v1','app_private.thu_chi_phien_ban_giao_v1',
+  'app_private.thu_chi_so_ngung_v1','app_private.thu_chi_phieu_so_ngung_v1',
   'app_private.thu_chi_xet_chi_v1','app_private.thu_chi_xet_hoan_tac_v1','app_private.thu_chi_xet_huy_v1','app_private.thu_chi_so_bat_buoc_v1','app_private.thu_chi_dinh_anh_v1','app_private.thu_chi_ngay_vao_so_v1',
+  'app_private.thu_chi_ghi_dao_v1','app_private.thu_chi_kiem_so_v1',
   'app_private.thu_chi_hoan_tac_loi_v1','app_private.thu_chi_huy_luong_v1','app_private.thu_chi_huy_loi_v1','app_private.thu_chi_ly_do_huy_v1','app_private.thu_chi_phai_thay_v1',
  ])await db.exec(thanHamSong(name).sql);
  // Hàm cấp token còn một bản vá cũ (cấp lại cho phiếu từng có token) mà thanHamSong không theo dõi: chạy đúng khối vá đó.

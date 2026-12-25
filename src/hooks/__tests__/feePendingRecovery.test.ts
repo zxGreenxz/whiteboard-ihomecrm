@@ -72,7 +72,7 @@ beforeEach(()=>{
         const slot=`${args.p_building_id}:${args.p_category_key}:${args.p_period_start}`;
         const existing=vouchers().filter(v=>v.slot===slot&&!v.deleted_at);
         if(existing.length&&!args.p_force)return {warning:'duplicate',existing_count:existing.length,existing_amount:1,can_force:true};
-        const id=newId('pf');vouchers().push({id,slot,code:'PC-'+id,approval_status:'APPROVED',posting_status:'POSTED',deleted_at:null});
+        const id=newId('pf');vouchers().push({id,slot,type:'EXPENSE',code:'PC-'+id,approval_status:'APPROVED',posting_status:'POSTED',deleted_at:null});
         return {voucher_id:id,code:'PC-'+id,status_note:'Đã chi và vào sổ quỹ.'};
       });
       // pay_utility_bill: khoá theo công tơ × tháng; đã có phiếu ⇒ 55000 [UTILITY_BILL_DUPLICATE].
@@ -107,6 +107,8 @@ beforeEach(()=>{
         if(key)claims.push({key,hash,id});
         return {id,status:'CONFIRMED',system_balance:0,diff:0};
       });
+      // Phiếu chi ngay thì web hỏi thêm cảnh báo của lần chi: chỉ đọc, không tính vào số lần đóng phí.
+      case 'thu_chi_thao_tac_v1':return {data:[],error:null};
       default:throw new Error('rpc lạ '+name);
     }
   });
@@ -120,7 +122,7 @@ describe('đóng phí kỳ (cách A: chạy lại không ép)',()=>{
     next='drop';await expect(call(usePayPeriodFee,feeArgs)).rejects.toThrow();
     expect(financialPending.read(feeScope)).not.toBeNull();
     await expect(call(usePayPeriodFee,feeArgs)).resolves.toMatchObject({id:'pf-1',status_note:'Đã chi và vào sổ quỹ.'});
-    expect(vouchers()).toHaveLength(1);expect(io.rpc).toHaveBeenCalledTimes(2);
+    expect(vouchers()).toHaveLength(1);expect(io.rpc.mock.calls.filter(([name])=>name==='pay_period_fee')).toHaveLength(2);
     expect(io.rpc.mock.calls[1][1]).toMatchObject({p_force:false});
     expect(financialPending.read(feeScope)).toBeNull();
   });

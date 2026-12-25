@@ -60,7 +60,7 @@ export const IE_APPROVAL_STATUS_PARAM_VALUES: ReadonlySet<string> = new Set([
   "REVERSED",
 ]);
 
-/** Giá trị `?layer=` của thông báo cũ (PENDING = Chưa chi) và của `IncomeExpenseFilters.layer`. */
+/** Giá trị `?layer=` của thông báo cũ: PENDING mở Chưa chi, hai giá trị còn lại mở Tất cả. */
 export const IE_LAYER_PARAM_VALUES: ReadonlySet<string> = new Set([
   "CASH",
   "INTERNAL",

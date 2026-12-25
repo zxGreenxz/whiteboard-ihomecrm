@@ -62,8 +62,7 @@ import {
   HoverCardContent,
   HoverCardTrigger,
 } from '@/components/ui/hover-card';
-import { format } from 'date-fns';
-import { vi } from 'date-fns/locale';
+import { NgayPhieuCell } from './NgayPhieuCell';
 
 interface IncomeExpenseListProps {
   vouchers: IncomeExpenseWithRelations[];
@@ -276,7 +275,7 @@ const IncomeExpenseList = ({
             const isCancelled = voucher.approval_status === 'CANCELLED';
             const isVerified = !!voucher.verified_at;
             const nut = actions.nut?.[voucher.id];
-            const can = voucherActionAvailability(voucher, viewer);
+            const can = voucherActionAvailability(voucher, viewer, nut);
             const state = trangThaiPhieu(voucher, nut);
             const isInternal = laPhieuNoiBo(voucher);
 
@@ -340,17 +339,20 @@ const IncomeExpenseList = ({
                       </Button>
                     )}
 
-                    {/* Sửa phiếu chưa chi (có lưu vết) / đổi cờ KQKD phiếu bỏ cọc */}
+                    {/* Sửa phiếu (có lưu vết) / đổi cờ KQKD phiếu bỏ cọc. Nút mờ không nhận chuột nên câu giải thích ở khung ngoài. */}
                     {can.edit.show && (
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-8 w-8 text-amber-600 hover:text-amber-700 hover:bg-amber-50"
-                        onClick={() => actions.edit(voucher)}
-                        title={can.edit.title}
-                      >
-                        <Pencil className="h-4 w-4" />
-                      </Button>
+                      <span title={can.edit.title} className="inline-flex shrink-0">
+                        <Button
+                          variant="ghost"
+                          size="icon"
+                          className="h-8 w-8 text-amber-600 hover:text-amber-700 hover:bg-amber-50"
+                          disabled={can.edit.disabled}
+                          onClick={() => actions.edit(voucher)}
+                          aria-label={can.edit.title}
+                        >
+                          <Pencil className="h-4 w-4" />
+                        </Button>
+                      </span>
                     )}
 
                     {/* Bổ sung độc lập với quyền/trạng thái sửa phiếu. */}
@@ -583,9 +585,7 @@ const IncomeExpenseList = ({
 
                 {/* Ngày thu/chi */}
                 <TableCell>
-                  {voucher.voucher_date
-                    ? format(new Date(voucher.voucher_date), 'dd/MM/yyyy', { locale: vi })
-                    : '—'}
+                  <NgayPhieuCell phieu={voucher} />
                 </TableCell>
 
                 {/* Người nhận/trả */}

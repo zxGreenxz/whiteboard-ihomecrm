@@ -3,7 +3,6 @@ import { rpcNullable } from "@/lib/rpcNullable";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import type { Database } from "@/integrations/supabase/types";
 import { supabase } from "@/integrations/supabase/client";
-import { getSessionUser } from "@/lib/authSession";
 import { demTrangDau, fetchAllRows } from "@/lib/supabaseFetchAll";
 import {
   buildVacantRoomNotes,
@@ -339,10 +338,8 @@ export function useRenewalsTransfersReport(startDate?: string, endDate?: string,
 //  xem src/hooks/reports/useOccupancyDashboard.ts, Phase 8)
 
 /**
- * Expense ratio over revenue report — grouped by income_expense_types.category, by month.
- * Numerator: SUM(income_expense_items.amount) WHERE expense voucher APPROVED + (optional) category.
- * Denominator: SUM(income_expenses.total_amount) WHERE type='INCOME' APPROVED by voucher_date month.
- * (Doanh thu = thu thực tế đã ghi nhận, KHÔNG lấy từ invoices.total_amount để tránh tính HĐ chưa thu.)
+ * Tỉ lệ chi phí trên doanh thu theo tháng. Doanh thu và chi phí lấy từ máy tính lợi nhuận (theo tháng phát sinh, chỉ khoản tính
+ * vào lợi nhuận), cùng hàm với Hermes, nên khớp Báo cáo lợi nhuận: tiền cọc không phải doanh thu.
  */
 export function useExpenseRatioReport(
   startDate?: Date,
@@ -350,18 +347,22 @@ export function useExpenseRatioReport(
   category?: string,
   buildingId?: string
 ) {
+  const { selectedOrganizationId } = useOrganization();
   return useQuery({
+    enabled: !!selectedOrganizationId,
     meta: { errorDisplay: "inline", label: "báo cáo tỷ lệ chi phí và doanh thu" },
     queryKey: [
       "reports",
       "expense-ratio",
+      selectedOrganizationId,
       startDate?.toISOString(),
       endDate?.toISOString(),
       category ?? null,
       buildingId ?? null,
     ],
     queryFn: async () => {
-      // hermes-parity:begin w2d-re-expense-ratio — Hermes chép vùng này, xem infra/hermes-broker/web-parity.json
+      // hermes-parity:begin w2d-re-expense-ratio
+      if (!selectedOrganizationId) throw new Error("Chưa chọn công ty để xem báo cáo");
       const rangeEnd = endDate ? endOfMonth(endDate) : endOfMonth(new Date());
       const rangeStart = startDate
         ? startOfMonth(startDate)
@@ -371,111 +372,39 @@ export function useExpenseRatioReport(
         (d) => format(d, "yyyy-MM")
       );
 
+      type Row = Database["public"]["Functions"]["real_estate_expense_ratio_v1"]["Returns"][number];
+      const rows = await fetchAllRows<Row>((from, to) =>
+        supabase.rpc("real_estate_expense_ratio_v1", {
+          p_organization_id: selectedOrganizationId,
+          p_building_ids: rpcNullable(buildingId ? [buildingId] : null),
+          p_from: format(rangeStart, "yyyy-MM-dd"),
+          p_to: format(rangeEnd, "yyyy-MM-dd"),
+          p_category: category,
+        }).order("row_kind").order("building_id").order("month").order("category").order("type_name").range(from, to),
+        { label: "tỷ lệ chi phí" },
+      );
+      if (rows === null) throw new Error("Chưa tải được báo cáo tỷ lệ chi phí");
+
       const revenueByMonth: Record<string, number> = {};
-      for (const m of months) revenueByMonth[m] = 0;
-
-      // --- Auth + date range cho cả revenue (INCOME) và expense (EXPENSE)
-      const user = await getSessionUser();
-      if (!user) throw new Error("Not authenticated");
-
-      const startDateStr = format(rangeStart, "yyyy-MM-dd");
-      const endDateStr = format(rangeEnd, "yyyy-MM-dd");
-
-      // --- Revenue = SUM(income_expenses.total_amount) WHERE type='INCOME' approved by voucher_date month
-      // PAGED: cộng tiền qua nhiều tháng/nhiều toà — phải phân trang kẻo cap 1000 làm hụt tổng.
-      const incomeVouchers = await fetchAllRows<any>(
-        (from, to) => {
-          let q = supabase
-            .from("income_expenses" as any)
-            .select("id, voucher_date, building_id, total_amount")
-            .eq("type", "INCOME")
-            .eq("approval_status", "APPROVED")
-            .is("deleted_at", null)
-            .gte("voucher_date", startDateStr)
-            .lte("voucher_date", endDateStr);
-          if (buildingId) q = q.eq("building_id", buildingId);
-          return q.order("voucher_date", { ascending: false }).order("id", { ascending: true }).range(from, to);
-        },
-        { label: "expenseRatio.income" },
-      );
-      if (incomeVouchers === null) throw new Error("Lỗi tải doanh thu (income_expenses)");
-
-      for (const v of (incomeVouchers ?? []) as any[]) {
-        const m = (v.voucher_date as string | null)?.slice(0, 7);
-        if (!m || revenueByMonth[m] === undefined) continue;
-        revenueByMonth[m] += Number(v.total_amount ?? 0);
-      }
-
-      // PAGED: cộng chi theo hạng mục qua nhiều tháng/toà — phân trang kẻo cap 1000.
-      // Chỉ lấy MÃ loại chi rồi ghép với bảng loại đọc riêng bên dưới: nhúng
-      // `income_expense_type:income_expense_type_id(...)` cho từng dòng chi bắt RLS của
-      // income_expense_types chạy lại trên mỗi dòng — 6 tháng trên prod vượt statement
-      // timeout (57014, đo 01/10/2026: >8s; bỏ nhúng còn ~2s).
-      const vouchers = await fetchAllRows<any>(
-        (from, to) => {
-          let q = supabase
-            .from("income_expenses" as any)
-            .select(
-              `id, voucher_date, building_id, type, approval_status,
-               income_expense_items ( amount, income_expense_type_id )`
-            )
-            .eq("type", "EXPENSE")
-            .eq("approval_status", "APPROVED")
-            .is("deleted_at", null)
-            .gte("voucher_date", startDateStr)
-            .lte("voucher_date", endDateStr);
-          if (buildingId) q = q.eq("building_id", buildingId);
-          return q.order("voucher_date", { ascending: false }).order("id", { ascending: true }).range(from, to);
-        },
-        { label: "expenseRatio.expense" },
-      );
-      if (vouchers === null) throw new Error("Lỗi tải chi phí (income_expenses)");
-
-      // Bảng loại thu chi nhỏ (vài trăm dòng): đọc một lượt, có phân trang cho chắc.
-      // Loại mà RLS không trả về thì vắng trong map ⇒ bị bỏ qua, đúng như khi nhúng trả null.
-      type ExpenseTypeRow = { id: string; name: string | null; category: string | null; type: string | null };
-      const typeRows = await fetchAllRows<ExpenseTypeRow>(
-        (from, to) => supabase
-          .from("income_expense_types")
-          .select("id, name, category, type")
-          .order("id", { ascending: true })
-          .range(from, to),
-        { label: "expenseRatio.types" },
-      );
-      if (typeRows === null) throw new Error("Lỗi tải loại thu chi (income_expense_types)");
-      const typeById = new Map<string, ExpenseTypeRow>(typeRows.map((t) => [t.id, t]));
-
-      const UNCATEGORIZED = "(Chưa phân nhóm)";
       const expensesByMonthCategory: Record<string, Record<string, number>> = {};
       const byTypeNameMap: Record<string, { category: string; typeName: string; total: number }> = {};
       const categoriesSet = new Set<string>();
-
-      for (const m of months) expensesByMonthCategory[m] = {};
-
-      for (const voucher of (vouchers ?? []) as any[]) {
-        const month = (voucher.voucher_date as string | null)?.slice(0, 7);
-        if (!month || expensesByMonthCategory[month] === undefined) continue;
-        const items = (voucher.income_expense_items ?? []) as Array<{
-          amount: number | null;
-          income_expense_type_id: string | null;
-        }>;
-        for (const item of items) {
-          const typeRow = item.income_expense_type_id ? typeById.get(item.income_expense_type_id) : undefined;
-          if (!typeRow || typeRow.type !== "expense") continue;
-          const cat = (typeRow.category ?? "").trim() || UNCATEGORIZED;
-          if (category !== undefined && cat !== category) continue;
-          const amt = Number(item.amount ?? 0);
-          if (!amt) continue;
-          expensesByMonthCategory[month][cat] = (expensesByMonthCategory[month][cat] ?? 0) + amt;
-          categoriesSet.add(cat);
-
-          const tName = (typeRow.name ?? "").trim() || "(Không tên)";
-          const tKey = `${cat}|${tName}`;
-          if (!byTypeNameMap[tKey]) {
-            byTypeNameMap[tKey] = { category: cat, typeName: tName, total: 0 };
-          }
-          byTypeNameMap[tKey].total += amt;
+      for (const m of months) {
+        revenueByMonth[m] = 0;
+        expensesByMonthCategory[m] = {};
+      }
+      for (const row of rows) {
+        const amount = Number(row.amount);
+        const byCategory = expensesByMonthCategory[row.month];
+        if (!byCategory) continue;
+        if (row.row_kind === "revenue") {
+          revenueByMonth[row.month] = (revenueByMonth[row.month] ?? 0) + amount;
+          continue;
         }
+        byCategory[row.category] = (byCategory[row.category] ?? 0) + amount;
+        categoriesSet.add(row.category);
+        const loai = (byTypeNameMap[`${row.category}|${row.type_name}`] ??= { category: row.category, typeName: row.type_name, total: 0 });
+        loai.total += amount;
       }
 
       const byMonth = months.map((m) => {

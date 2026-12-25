@@ -5,7 +5,7 @@
 // Hiển thị, in và bổ sung mô tả; sửa/huỷ làm ở trang /income-expense.
 // =============================================
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { ArrowLeft, Printer, FileText, FilePlus2, Layers } from 'lucide-react';
 import { format } from 'date-fns';
@@ -19,8 +19,11 @@ import { kqkdStatusLabel } from '@/lib/kqkd';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { IncomeExpenseWithRelations, IncomeExpenseBatchSummary } from '@/hooks/useIncomeExpenses';
 import { suyTrangThai } from '@/lib/thuChi/hopDong';
+import { dongNgayTien } from '@/lib/thuChi/ngayPhieu';
 import { nguoiNhanPhieu, nguoiTaoPhieu } from '@/lib/thuChi/tenNguoi';
 import { VoucherStatusBadge } from '@/components/income-expenses/VoucherStatusBadge';
+import { VoucherWarnings } from '@/components/income-expenses/VoucherWarnings';
+import { useThuChiNut } from '@/hooks/thu-chi/useThuChiNut';
 import {
   VoucherNote,
   coGhiChuHeThong,
@@ -98,6 +101,7 @@ function VoucherCard({
   onOpenLightbox: (urls: string[], idx: number) => void;
 }) {
   const isExpense = v.type === 'EXPENSE';
+  const ngayTien = dongNgayTien(v.type, v);
   const attachments = getVoucherDisplayAttachments(v);
   const needsSettlement = !!v.system_source?.startsWith('reservation.') || (v.type === 'INCOME' && !v.contract_id && v.items.some((item) => item.is_deposit));
   const settlement = useReservationSettlementForVoucher(v.id, needsSettlement);
@@ -149,6 +153,7 @@ function VoucherCard({
           label="Thời gian"
           value={v.voucher_date ? format(new Date(v.voucher_date), 'dd-MM-yyyy') : '—'}
         />
+        {ngayTien && <Row {...ngayTien} />}
         <Row
           label="Ngày tạo"
           value={v.created_at ? format(new Date(v.created_at), 'dd-MM-yyyy HH:mm') : '—'}
@@ -216,6 +221,7 @@ function BatchCard({
   onOpenLightbox: (urls: string[], idx: number) => void;
 }) {
   const isExpense = batch.type === 'EXPENSE';
+  const ngayTien = dongNgayTien(batch.type, ...batch.vouchers);
   return (
     <div className="rounded-lg border bg-card p-4">
       <h2 className="text-primary uppercase tracking-wide font-semibold border-b pb-3 flex items-center gap-2">
@@ -239,6 +245,7 @@ function BatchCard({
           label="Ngày"
           value={batch.voucher_date ? format(new Date(batch.voucher_date), 'dd-MM-yyyy') : '—'}
         />
+        {ngayTien && <Row {...ngayTien} />}
         <Row
           label="Ngày tạo"
           value={batch.created_at ? format(new Date(batch.created_at), 'dd-MM-yyyy HH:mm') : '—'}
@@ -316,6 +323,7 @@ function BatchCard({
 
 export default function VoucherDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const nut = useThuChiNut(useMemo(() => (id ? [id] : []), [id]));
   const navigate = useNavigate();
   const { data, isLoading, isFetching, isError, isFetchedAfterMount, refetch } = useVoucherWithBatch(id);
   const voucher = !isError && !isFetching && isFetchedAfterMount ? data?.voucher ?? null : null;
@@ -397,7 +405,10 @@ export default function VoucherDetailPage() {
                 : 'max-w-2xl mx-auto'
             }
           >
-            <VoucherCard v={voucher} onOpenLightbox={openLightbox} />
+            <div>
+              <VoucherWarnings canhBao={nut.data?.[voucher.id]?.warnings} className="mb-3" />
+              <VoucherCard v={voucher} onOpenLightbox={openLightbox} />
+            </div>
             {batch && (
               <BatchCard
                 batch={batch}

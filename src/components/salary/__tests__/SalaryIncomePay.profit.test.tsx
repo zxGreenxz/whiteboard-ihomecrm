@@ -263,7 +263,7 @@ describe("trả làm nhiều đợt", () => {
 });
 
 describe("phiếu lương chưa chi", () => {
-  const unspent: PendingPayout = { staffId: "s1", voucherId: "v1", organizationId: "org-1", amount: 2_000_000, voucherDate: "2026-11-05", inPaid: false };
+  const unspent: PendingPayout = { staffId: "s1", voucherId: "v1", organizationId: "org-1", amount: 2_000_000, voucherDate: "2026-11-05" };
   const nut = (over: object) => ({ v1: { voucherId: "v1", state: "CHUA_CHI", pay: { allowed: true, reason: null, lockedCashbookId: null, hasImage: false }, undo: { allowed: false, reason: null }, cancel: { allowed: true, reason: null, mode: "THUONG", effects: [] }, warnings: [], ...over } });
 
   it("Chi và Huỷ mở đúng hộp chung của phiếu; chưa xử lý xong thì không trả tiếp", () => {
@@ -285,10 +285,9 @@ describe("phiếu lương chưa chi", () => {
     expect(document.body.textContent).toContain("Bạn không giữ sổ quỹ nào.");
   });
 
-  it("phiếu cũ đã nằm trong cột đã trả: không trừ thêm lần nữa vào số còn phải trả", () => {
+  it("còn phải trả = thực nhận trừ đã trả trừ phiếu chưa chi", () => {
     h.nut = nut({});
-    const m = manager(null, { investment: 0, investmentBy: [], paid: 2_000_000 });
-    view(m, false, [{ ...unspent, inPaid: true }]);
-    expect(document.body.textContent).toContain("2.500.000₫còn phải trả");
+    view(manager(null, { investment: 0, investmentBy: [], paid: 1_000_000 }), false, [unspent]);
+    expect(document.body.textContent).toContain("1.500.000₫còn phải trả");
   });
 });

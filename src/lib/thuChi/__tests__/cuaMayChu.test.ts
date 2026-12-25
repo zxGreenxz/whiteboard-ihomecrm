@@ -14,7 +14,7 @@ vi.mock('@/integrations/supabase/client', () => {
   return { supabase };
 });
 
-import { goiChi, goiChiNhieu, goiHoanTac, goiHuy, goiThaoTac, goiTraLuong, laTrungMaKhacNoiDung } from '../cuaMayChu';
+import { goiChi, goiChiNhieu, goiHoanTac, goiHuy, goiSua, goiThaoTac, goiTraLuong, laTrungMaKhacNoiDung } from '../cuaMayChu';
 
 const chi = { voucherId: 'v1', cashbookId: 'a1', postedOn: '2026-12-25', evidenceIds: ['e1'], expectedApprovalVersion: 1, expectedPostingVersion: 1 };
 const loi = (error: unknown) => { io.reply = { data: null, error }; };
@@ -28,6 +28,8 @@ describe('mỗi thao tác đúng một hàm máy chủ, đầu vào nằm trọn
       { input: { voucherIds: ['v1', 'v2'], cashbookId: 'a1', postedOn: '2026-12-25', evidenceIds: [], idempotencyKey: 'k1' } }, { count: 2, total: 2, results: [{ voucherId: 'v1' }, { voucherId: 'v2' }] }],
     ['hoàn tác', 'thu_chi_hoan_tac_v1', () => goiHoanTac({ voucherId: 'v1', reason: 'Chi nhầm sổ quỹ' }, 'k1'), { input: { voucherId: 'v1', reason: 'Chi nhầm sổ quỹ', idempotencyKey: 'k1' } }, { voucherId: 'v1', postingStatus: 'UNPOSTED' }],
     ['huỷ', 'thu_chi_huy_v1', () => goiHuy({ voucherId: 'v1', reason: 'Lập trùng phiếu' }, 'k1'), { input: { voucherId: 'v1', reason: 'Lập trùng phiếu', idempotencyKey: 'k1' } }, { voucherId: 'v1', changed: true }],
+    ['sửa', 'thu_chi_sua_v1', () => goiSua({ voucherId: 'v1', patch: { account_id: 'a2' }, reason: 'Chi nhầm sổ quỹ', expectedApprovalVersion: 2, expectedPostingVersion: 3 }, 'k1'),
+      { input: { voucherId: 'v1', patch: { account_id: 'a2' }, reason: 'Chi nhầm sổ quỹ', expectedApprovalVersion: 2, expectedPostingVersion: 3, idempotencyKey: 'k1' } }, { voucherId: 'v1', changed: true }],
     ['trả lương', 'thu_chi_tra_luong_v1', () => goiTraLuong({ staffId: 's1', periodMonth: '2026-12-01', takeHome: 1_000_000, cashbookId: 'a1', paidOn: '2026-12-25', evidenceIds: ['e1'] }, 'k1'),
       { input: { staffId: 's1', periodMonth: '2026-12-01', takeHome: 1_000_000, cashbookId: 'a1', paidOn: '2026-12-25', evidenceIds: ['e1'], idempotencyKey: 'k1' } }, { voucherId: 'v9' }],
     ['hỏi nút', 'thu_chi_thao_tac_v1', () => goiThaoTac(['v1', 'v2']), { p_ids: ['v1', 'v2'] }, []],
@@ -81,6 +83,7 @@ it('laTrungMaKhacNoiDung chỉ nhận đúng ca trùng mã yêu cầu, không nh
     { code: '23505', message: 'idempotency key x reused with a different payload' },
     { code: '23505', message: 'Lần bấm này đã gửi với nội dung khác. Tải lại trang rồi bấm lại.' },
     { code: '23505', message: 'Lần bấm này đã dùng để chi phiếu khác. Tải lại trang rồi bấm lại.' },
+    { code: '23505', message: 'Lần bấm này đã dùng cho việc khác. Tải lại trang rồi bấm lại.' },
     { code: '23505', message: 'Mã yêu cầu đã dùng với nội dung khác' },
     { code: 'PT409', message: 'SALARY_REQUEST_CHANGED' },
   ].every(laTrungMaKhacNoiDung)).toBe(true);

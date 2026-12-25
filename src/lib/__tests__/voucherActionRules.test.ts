@@ -8,6 +8,7 @@ import {
   type VoucherActionViewer,
 } from "@/lib/voucherActionRules";
 import type { PermsLike } from "@/lib/permissionCheck";
+import { docDanhSachNut } from "@/lib/thuChi/hopDong";
 
 // Quyền theo phạm vi (get_my_permissions_v2): chỉ có ở toà b1.
 const scoped = (...actions: string[]) => ({
@@ -89,6 +90,20 @@ describe("phiếu do luồng khác lập", () => {
 
   it("nguồn chia lợi nhuận cũ (profit.distribution) vẫn tạo bản sao được như phiếu thường", () => {
     expect(voucherActionAvailability(phieu({ system_source: "profit.distribution", ...daHuy }), quanTri).copy).toBe(true);
+  });
+});
+
+describe("Sửa phiếu đã vào sổ: theo câu trả lời của máy chủ, không theo quyền trên web", () => {
+  const daChi = phieu({ approval_status: "APPROVED", posting_status: "POSTED" });
+  const nut = (edit: unknown) => docDanhSachNut([{ voucherId: "v1", state: "DA_CHI", pay: { allowed: false }, undo: { allowed: true }, cancel: { allowed: true }, edit }]).v1;
+  const sua = (edit: unknown, xem = viewer()) => voucherActionAvailability(daChi, xem, nut(edit)).edit;
+  it("được sửa thì nút sáng dù người xem không có quyền sửa nháp; bị chặn thì nút mờ kèm nguyên câu của máy chủ", () => {
+    expect(sua({ allowed: true })).toEqual({ show: true, title: "Sửa phiếu" });
+    expect(sua({ allowed: false, reason: "Sổ quỹ đã chốt tới 30/11." }, quanTri)).toEqual({ show: true, title: "Sửa: Sổ quỹ đã chốt tới 30/11.", disabled: true });
+  });
+  it("máy chủ chưa trả lời, hoặc bản cũ chưa có cửa Sửa: không bày nút, kể cả với quản trị", () => {
+    expect(voucherActionAvailability(daChi, quanTri).edit.show).toBe(false);
+    expect(sua(undefined, quanTri).show).toBe(false);
   });
 });
 

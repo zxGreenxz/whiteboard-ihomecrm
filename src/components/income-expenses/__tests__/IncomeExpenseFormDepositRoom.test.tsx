@@ -20,9 +20,8 @@ vi.mock('@/integrations/supabase/client', () => ({
 vi.mock('@/hooks/useIncomeExpenses', () => ({
   useCreateIncomeExpense: () => ({ mutateAsync: h.create, isPending: false }),
 }));
-vi.mock('@/hooks/income-expenses/revisions', () => ({
-  useReviseIncomeExpense: () => ({ mutateAsync: vi.fn(), isPending: false }),
-}));
+vi.mock('@/hooks/thu-chi/useThuChiSua', () => ({ useThuChiSua: () => ({ mutateAsync: vi.fn(), isPending: false }) }));
+vi.mock('@/hooks/thu-chi/useThuChiNut', () => ({ useThuChiNut: () => ({ data: {}, isFetching: false, refetch: vi.fn() }) }));
 vi.mock('@/hooks/income-expenses/forfeitKqkd', () => ({
   useSetForfeitVoucherKqkd: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));

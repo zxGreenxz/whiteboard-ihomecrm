@@ -42,13 +42,13 @@ const TYPE_META: Record<NotificationType, { icon: string; label: string; chip: s
     icon: '🛎️',
     label: 'Chờ tôi xử lý',
     chip: 'Chờ tôi xử lý',
-    // Khớp badge "Chờ duyệt" của phiếu thu chi (VoucherDetailPage: bg-amber-100 text-amber-700).
+    // Khớp badge "Chưa chi" của phiếu thu chi (VoucherDetailPage: bg-amber-100 text-amber-700).
     color: 'bg-amber-100 text-amber-700 border-amber-200',
   },
   APPROVAL_RESULT: {
     icon: '✅',
-    label: 'Kết quả duyệt',
-    chip: 'Kết quả duyệt',
+    label: 'Kết quả xử lý',
+    chip: 'Kết quả xử lý',
     color: 'bg-emerald-100 text-emerald-700 border-emerald-200',
   },
   PAYMENT_REMINDER: {

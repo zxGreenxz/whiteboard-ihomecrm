@@ -34,6 +34,11 @@ vi.mock("@/hooks/useMyPermissions", () => ({
   useMyPermissions: () => ({ data: {} }),
 }));
 
+const chu = vi.hoisted(() => ({ laChu: false }));
+vi.mock("@/hooks/useCanManageReceivingCashbooks", () => ({
+  useCanManageReceivingCashbooks: () => ({ allowed: chu.laChu }),
+}));
+
 vi.mock("@/lib/permissionPages", () => ({
   canUse: () => true,
 }));
@@ -129,5 +134,12 @@ describe("DepositsMobilePage · khung app", () => {
     const probe = host.querySelector('[data-probe="contract-refunds"]');
     expect(probe).toBeTruthy();
     expect(probe?.closest(".mbody")).toBeTruthy();
+  });
+
+  it('nút «Nợ Tâm» chỉ hiện cho chủ công ty', () => {
+    const nut = () => Array.from(dungKhung().host.querySelectorAll("button")).filter((b) => b.textContent === "Nợ Tâm");
+    expect(nut()).toHaveLength(0);
+    chu.laChu = true;
+    try { expect(nut()).toHaveLength(1); } finally { chu.laChu = false; }
   });
 });

@@ -32,4 +32,22 @@ describe('nguồn phiếu sổ tổng lợi nhuận', () => {
       expect(voucherSourceLabel(source)).not.toBe('Nhập tay');
     }
   });
+  it.each([
+    ['invoice.collection.v5', 'Thu tiền hoá đơn', 'Hoá đơn'],
+    ['invoice.collection.reverse.v5', 'Hoàn tác thu tiền hoá đơn', 'Hoá đơn'],
+    ['invoice.refund', 'Hoàn tiền hoá đơn', 'Hoá đơn'],
+    ['contract.create.v2', 'Thu cọc hợp đồng', 'Cọc'],
+    ['exit.support_out', 'Chuyển cọc đi', 'Cọc'],
+    ['exit.support_in', 'Nhận chuyển cọc', 'Cọc'],
+    ['termination.rent_refund_offset', 'Hoàn tiền phòng cấn công nợ (nội bộ)', 'Thanh lý'],
+    ['termination.rent_refund_revenue', 'Doanh thu thanh lý (khoản hoàn cấn nợ)', 'Thanh lý'],
+    ['profit.house_pool_return', 'Hoàn quỹ chung cho người góp', 'Chia lợi nhuận'],
+    ['fixed_fee', 'Đóng phí theo kỳ', 'Vận hành'],
+    ['cashbook.transfer', 'Chuyển tiền giữa hai sổ', 'Bàn giao'],
+  ])('%s do máy lập nên không gọi là Nhập tay: %s', (source, label, group) => {
+    expect([voucherSourceLabel(source), voucherSourceGroup(source)]).toEqual([label, group]);
+  });
+  it('phiếu chênh lệch chốt sổ nằm trên sổ thật nhưng ngoài tổng Thu, Chi', () => {
+    expect(laPhieuNoiBo({ type: 'INCOME', approval_status: 'APPROVED', posting_status: 'POSTED', system_source: 'cashbook.closing.diff', account_is_virtual: false })).toBe(true);
+  });
 });

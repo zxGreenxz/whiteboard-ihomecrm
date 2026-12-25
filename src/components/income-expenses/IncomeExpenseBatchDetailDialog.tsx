@@ -29,6 +29,7 @@ import type { VoucherActions } from '@/hooks/income-expenses/useVoucherActions';
 import { useThuChiNut } from '@/hooks/thu-chi/useThuChiNut';
 import { trangThaiPhieuTong } from '@/lib/thuChi/boLoc';
 import { trangThaiPhieu } from '@/lib/thuChi/hopDong';
+import { dongNgayTien } from '@/lib/thuChi/ngayPhieu';
 import { VoucherBatchPayButton } from './VoucherMoneyButtons';
 import { VoucherStatusBadge } from './VoucherStatusBadge';
 import { VoucherWarningMark } from './VoucherWarnings';
@@ -100,7 +101,7 @@ function IncomeExpenseBatchDetailContent({
   const { data: nut } = useThuChiNut(useMemo(() => (batch?.vouchers ?? []).map((v) => v.id), [batch]));
   const isMobile = useIsMobile();
   const { data: isAdmin = false } = useIsAdmin();
-  const accountsQuery=useAccounts();
+  const accountsQuery=useAccounts({ keep: batch?.vouchers[0]?.account_id });
   const {data:accounts=[]}=accountsQuery;
   const updateBatchAccount = useUpdateBatchAccount();
   const [changeError,setChangeError]=useState<unknown>(null);
@@ -132,6 +133,7 @@ function IncomeExpenseBatchDetailContent({
   if (!batch) return null;
 
   const isExpense = batch.type === 'EXPENSE';
+  const ngayTien = dongNgayTien(batch.type, ...batch.vouchers);
 
   return (
     <>
@@ -232,7 +234,7 @@ function IncomeExpenseBatchDetailContent({
                       <SelectValue />
                     </SelectTrigger>
                     <SelectContent>
-                      {accounts.map((a) => (
+                      {accounts.filter((a) => !a.is_virtual || a.id === batch.vouchers[0]?.account_id).map((a) => (
                         <SelectItem key={a.id} value={a.id}>
                           {a.name}
                           {a.bank_name ? ` (${a.bank_name})` : ''}
@@ -257,6 +259,7 @@ function IncomeExpenseBatchDetailContent({
                   : '—'
               }
             />
+            {ngayTien && <Row {...ngayTien} />}
             <Row
               label="Ngày tạo"
               value={

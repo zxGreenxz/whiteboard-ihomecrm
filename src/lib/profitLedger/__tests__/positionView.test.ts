@@ -78,6 +78,7 @@ describe('positionView — lần chốt', () => {
     expect(settlementCashLabel(withCash('UNAPPROVED', 'UNPOSTED'))).toBe('Chưa chi');
     expect(settlementCashLabel(withCash('APPROVED', 'UNPOSTED'))).toBe('Chưa chi');
     expect(settlementCashLabel(withCash('APPROVED', 'POSTED'))).toBe('Đã chi');
+    expect(settlementCashLabel(withCash('CANCELLED', 'REVERSED'))).toBe('Đã huỷ');
   });
   it('chỉ lần chốt KHÔNG có phiếu tiền mới "Huỷ chốt"; có phiếu thì huỷ ngay trên phiếu', () => {
     expect(settlementVoidable(noCash)).toBe(true);

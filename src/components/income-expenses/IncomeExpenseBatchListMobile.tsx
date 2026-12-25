@@ -1,8 +1,8 @@
 import { Building2, Layers } from "lucide-react";
-import { format } from "date-fns";
 import type { IncomeExpenseBatchSummary } from "@/hooks/useIncomeExpenses";
 import type { VoucherActions } from "@/hooks/income-expenses/useVoucherActions";
 import { trangThaiPhieuTong, type ChuTrong } from "@/lib/thuChi/boLoc";
+import { ngayMotDong } from "@/lib/thuChi/ngayPhieu";
 import { LoadingState } from "@/components/loading/LoadingState";
 import { VoucherBatchPayButton } from "./VoucherMoneyButtons";
 import { VoucherStatusTag } from "./VoucherStatusBadge";
@@ -24,13 +24,6 @@ const compact = (n: number) => {
   if (a >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, "") + "tr";
   if (a >= 1e3) return (n / 1e3).toFixed(0) + "k";
   return n.toLocaleString("vi-VN");
-};
-
-const fmtDate = (s: string | null) => {
-  if (!s) return "—";
-  const d = new Date(s);
-  if (Number.isNaN(d.getTime())) return "—";
-  return format(d, "dd/MM/yyyy");
 };
 
 /**
@@ -93,7 +86,7 @@ export function IncomeExpenseBatchListMobile({
             </div>
             <div className="bvch-name">{b.name}</div>
             <div className="bvch-meta">
-              {fmtDate(b.voucher_date)}
+              {ngayMotDong(b)}
               {b.account_name ? ` · ${b.account_name}` : ""}
               {b.payer_name ? ` · ${b.payer_name}` : ""}
             </div>

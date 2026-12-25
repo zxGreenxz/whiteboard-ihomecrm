@@ -144,6 +144,7 @@
 /* Nội dung phiếu hiện ngay nhưng khoá nút tới khi bản đọc mới về (chủ chốt 30/09/2026):
    fieldset chỉ để khoá, không mang kiểu mặc định (viền, lề, min-width gây tràn ngang). */
 .cm-app .vd-lock { border: 0; margin: 0; padding: 0; min-width: 0; }
+.cm-app .vd-act:disabled,
 .cm-app .vd-lock:disabled .vd-act,
 .cm-app .vd-lock:disabled .vd-pay,
 .cm-app .vd-lock:disabled .vd-link { opacity: .45; cursor: default; }

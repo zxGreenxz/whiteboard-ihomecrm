@@ -1,20 +1,24 @@
 // @vitest-environment jsdom
 import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-const mocks = vi.hoisted(() => ({ results: [] as unknown[], query: vi.fn(), user: vi.fn(), rpc: vi.fn(), organization: "org-A" }));
+const mocks = vi.hoisted(() => ({ results: [] as unknown[], query: vi.fn(), rpc: vi.fn(), organization: "org-A" }));
 vi.mock('@tanstack/react-query', () => ({ useQuery: (options: unknown) => options }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: mocks.organization }) }));
-vi.mock('@/lib/authSession', () => ({ getSessionUser: mocks.user }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { rpc: mocks.rpc, from: (...args: unknown[]) => mocks.query(...args) } }));
 import { useVacantRoomsReport, useTerminationsReport, useExpenseRatioReport, useRenewalsTransfersReport } from '../realEstateReports';
 beforeEach(() => {
-  mocks.results = []; mocks.organization = "org-A"; mocks.rpc.mockReset(); mocks.user.mockResolvedValue({ id: 'user' });
+  mocks.results = []; mocks.organization = "org-A"; mocks.rpc.mockReset();
   mocks.query.mockImplementation(() => {
     const result = mocks.results.shift();
     const chain = new Proxy({}, { get: (_, name) => name === 'then' ? Promise.resolve(result).then.bind(Promise.resolve(result)) : () => chain });
     return chain;
   });
 });
+function rpcPages(rows: unknown[], error: unknown = null) {
+  const pages = [rows, []];
+  const builder = { order: () => builder, range: async () => ({ data: error ? null : pages.shift(), error }) };
+  mocks.rpc.mockReturnValue(builder);
+}
 const run = (query: unknown) => (query as { queryFn: () => Promise<unknown> }).queryFn();
 describe('required estate report sources', () => {
   it('loads all pages of signed and legacy events with a stable order and organization-scoped cache', async () => {
@@ -55,24 +59,31 @@ describe('required estate report sources', () => {
     mocks.results = [{ data: [{ id: 'c', status: 'TERMINATED' }] }, { data: null, error }];
     await expect(run(useTerminationsReport())).rejects.toBe(error);
   });
-  it('groups expenses by type read separately instead of a per-row type embed (prod timeout 57014)', async () => {
-    mocks.results = [
-      { data: [{ id: 'i1', voucher_date: '2026-09-05', building_id: 'b', total_amount: 1000000 }] }, { data: [] },
-      { data: [{ id: 'e1', voucher_date: '2026-09-06', building_id: 'b', type: 'EXPENSE', approval_status: 'APPROVED',
-        income_expense_items: [{ amount: 200000, income_expense_type_id: 't1' }, { amount: 50000, income_expense_type_id: 'hidden' }, { amount: 70000, income_expense_type_id: 't2' }] }] }, { data: [] },
-      { data: [{ id: 't1', name: 'Điện', category: 'Vận hành', type: 'expense' }, { id: 't2', name: 'Thu khác', category: 'Thu', type: 'income' }] }, { data: [] },
-    ];
-    const report = await run(useExpenseRatioReport(new Date(2026, 8, 1), new Date(2026, 8, 30))) as { byMonth: { month: string; totalExpense: number; revenue: number }[]; byTypeName: { typeName: string; total: number }[] };
-    expect(mocks.query.mock.calls.map(call => call[0]).slice(-6)).toEqual(['income_expenses', 'income_expenses', 'income_expenses', 'income_expenses', 'income_expense_types', 'income_expense_types']);
-    expect(report.byMonth).toEqual([expect.objectContaining({ month: '2026-09', revenue: 1000000, totalExpense: 200000 })]);
-    expect(report.byTypeName).toEqual([{ category: 'Vận hành', typeName: 'Điện', total: 200000 }]);
+  // Doanh thu và chi phí đến từ máy tính lợi nhuận qua một hàm máy chủ; web chỉ gộp các hàng theo toà.
+  it('expense ratio sums the profit-engine rows across buildings, months without rows stay at zero', async () => {
+    const row = (row_kind: string, building_id: string, month: string, amount: number, category: string | null = null, type_name: string | null = null) =>
+      ({ row_kind, building_id, month, amount, category, type_name, organization_id: 'org-A' });
+    rpcPages([
+      row('revenue', 'a', '2026-09', 600000), row('revenue', 'b', '2026-09', 400000),
+      row('expense', 'a', '2026-09', 150000, 'Vận hành', 'Điện'), row('expense', 'b', '2026-09', 50000, 'Vận hành', 'Điện'),
+      row('expense', 'b', '2026-09', 100000, 'Nhà', 'Tiền nhà'),
+    ]);
+    const report = await run(useExpenseRatioReport(new Date(2026, 7, 10), new Date(2026, 8, 30)));
+    expect(mocks.rpc).toHaveBeenCalledWith('real_estate_expense_ratio_v1', {
+      p_organization_id: 'org-A', p_building_ids: null, p_from: '2026-08-01', p_to: '2026-09-30', p_category: undefined,
+    });
+    expect(report).toMatchObject({
+      summary: { totalRevenue: 1000000, totalExpense: 300000, avgRatio: 30, peakMonth: '2026-09' },
+      byMonth: [
+        { month: '2026-08', revenue: 0, totalExpense: 0, ratio: null },
+        { month: '2026-09', revenue: 1000000, totalExpense: 300000, expensesByCategory: { 'Vận hành': 200000, 'Nhà': 100000 } },
+      ],
+      byTypeName: [{ typeName: 'Điện', total: 200000 }, { typeName: 'Tiền nhà', total: 100000 }],
+    });
   });
-  it('rejects an unreadable type table instead of dropping every expense', async () => {
-    mocks.results = [{ data: [] }, { data: [] }, { data: null, error: { code: '42501' } }];
+  it('expense ratio stops on a server error instead of showing zero totals', async () => {
+    const error = { code: '42501' };
+    rpcPages([], error);
     await expect(run(useExpenseRatioReport(new Date(2026, 8, 1), new Date(2026, 8, 30)))).rejects.toBeTruthy();
-  });
-  it('does not convert an expired login to zero expense totals', async () => {
-    mocks.user.mockResolvedValue(null);
-    await expect(run(useExpenseRatioReport())).rejects.toMatchObject({ message: expect.stringMatching(/authenticated/) });
   });
 });

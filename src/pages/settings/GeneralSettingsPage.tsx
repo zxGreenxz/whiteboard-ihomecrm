@@ -15,6 +15,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import MainLayout from "@/components/layout/MainLayout";
 import { supabase } from '@/integrations/supabase/client';
 import { useIeAutoApproveThreshold, useSetIeAutoApproveThreshold } from '@/hooks/useIeAutoApproveThreshold';
+import { VoucherWarningSettingsCard } from './VoucherWarningSettingsCard';
 import { CurrencyInput } from '@/components/ui/currency-input';
 import { Settings, FileText, DollarSign, Bell, Upload, Info, Receipt, MapPin } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -362,8 +363,8 @@ export function IeAutoApproveThresholdCard() {
       <CardContent>
         <QueryRegion label="mức cảnh báo khoản chi" queries={[thresholdQuery]}>
         {failure&&<p role="alert" className="mb-3 text-sm text-destructive">{failure}</p>}
-        <div className="flex items-center gap-3" ref={inputRoot}>
-          <CurrencyInput aria-label="Mức cảnh báo khoản chi" value={value} onChange={(v: number) => {edited.current=true;setValue(v);}} />
+        <div className="flex flex-wrap items-center gap-3" ref={inputRoot}>
+          <div className="min-w-40 flex-1"><CurrencyInput aria-label="Mức cảnh báo khoản chi" value={value} onChange={(v: number) => {edited.current=true;setValue(v);}} /></div>
           <span className="text-sm text-muted-foreground">đ</span>
           <Button
             size="sm"
@@ -745,6 +746,7 @@ const GeneralSettingsPage = () => {
             <div className="space-y-4">
               <AccountingStandardCard />
               <IeAutoApproveThresholdCard />
+              <VoucherWarningSettingsCard />
             </div>
           </TabsContent>
 

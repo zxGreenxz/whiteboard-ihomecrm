@@ -30,7 +30,7 @@ Trang chi tiết gom trạng thái, ba ô tiền (tổng – đã thu – còn p
 
 **Bước 2**: Đối chiếu theo thứ tự:
 
-1. **Tổng hoá đơn**, **Đã thu**, **Còn phải thu** (hoặc **Phải hoàn khách** khi khách trả dư/hoá đơn âm).
+1. **Tổng hoá đơn**, **Đã thu**, **Còn phải thu** (hoặc **Thu vượt** khi khách trả dư, **Phải hoàn khách** với hoá đơn âm).
 2. **Khách hàng**, **Căn hộ**, **Kỳ thanh toán**, **Ngày phát hành**, **Hạn thanh toán**.
 3. Thẻ **Chi tiết các khoản thu**: từng dòng **Mô tả – SL – Đơn giá – Thành tiền**, dòng **Giảm trừ**, **Nợ cũ kỳ trước** và **Tổng cộng**.
 4. Thẻ **Thanh toán & phiếu thu**: mỗi lần ghi nhận có ngày, hình thức (Tiền mặt / Chuyển khoản / Thanh toán / Cấn trừ), **Sổ quỹ**, **Người thu**, mã phiếu (bấm để mở phiếu trong sổ Thu/Chi) và ảnh chứng từ (bấm để xem lớn). Cuối thẻ là **Tổng thu (+)**, **Tổng thối (−)**, **Đã thanh toán net** và **Còn lại**.
@@ -49,7 +49,7 @@ Trang chi tiết gom trạng thái, ba ô tiền (tổng – đã thu – còn p
 - Nút bút chì mở **Chỉnh sửa** (hoá đơn nháp) hoặc **Điều chỉnh hóa đơn** (hoá đơn đã phát hành/đã thu). Nút **Hủy hóa đơn** chỉ hiện khi hoá đơn chưa thu tiền; hoá đơn đã huỷ có nút **Phục hồi hoá đơn**.
 
 ::: danger Hoàn tiền chưa phải chi tiền ngay
-Với hoá đơn âm hoặc khách đã trả dư, nút chính đổi thành **Hoàn trả khách**. Nhập số tiền rồi bấm **Lập phiếu chi**. Phiếu lập xong là **Chưa chi**, tiền chưa ra khỏi quỹ. Hộp **Đã lập phiếu hoàn trả** có nút **Chi**: bạn đang giữ sổ và đã trả khách thì bấm ngay, chọn sổ, thêm ảnh. Chưa trả thì bấm **Để sau**, người giữ sổ chi sau ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/) (thẻ **Chưa chi**).
+Hoá đơn thu vượt và còn tiền dư thì có nút **Hoàn trả khách**. Số tiền điền sẵn là phần còn hoàn được, không nhập quá được. Phần dư đã giữ làm tiền thừa của khách hoặc đã có phiếu hoàn thì không có nút; dòng trạng thái ghi rõ là trường hợp nào. Sửa số tiền nếu cần rồi bấm **Lập phiếu chi**. Phiếu lập xong là **Chưa chi**, tiền chưa ra khỏi quỹ. Hộp **Đã lập phiếu hoàn trả** có nút **Chi**: bạn đang giữ sổ và đã trả khách thì bấm ngay, chọn sổ, thêm ảnh. Chưa trả thì bấm **Để sau**, người giữ sổ chi sau ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/) (thẻ **Chưa chi**).
 :::
 
 ## Khi số liệu chưa khớp

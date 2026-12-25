@@ -7,6 +7,7 @@ import type { IncomeExpenseBatchSummary, IncomeExpenseWithRelations } from '@/ho
 import type { VoucherActions } from '@/hooks/income-expenses/useVoucherActions';
 import { CHI_NHIEU_TOI_DA, trangThaiPhieu, type ThuChiNut } from '@/lib/thuChi/hopDong';
 import { cacNutTien, cauChuaBamDuoc } from '@/lib/thuChi/nutPhieu';
+import { lyDoChuaSua } from '@/lib/thuChi/suaPhieu';
 import { cn } from '@/lib/utils';
 
 const VIEC = [
@@ -110,7 +111,7 @@ export function VoucherMoneyNotes({ voucher, nut, coNut, docHong, onRetry }: {
   docHong: boolean;
   onRetry: () => void;
 }) {
-  const cacCau = coNut ? cauChuaBamDuoc(cacNutTien(nut), voucher.type === 'INCOME') : [];
+  const cacCau = coNut ? cauChuaBamDuoc(cacNutTien(nut), voucher.type === 'INCOME', lyDoChuaSua(nut)) : [];
   const hong = coNut && docHong && !nut;
   if (!nut?.warnings.length && !cacCau.length && !hong) return null;
   return (
@@ -119,7 +120,7 @@ export function VoucherMoneyNotes({ voucher, nut, coNut, docHong, onRetry }: {
       {cacCau.map(cau => <p key={cau} className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{cau}</p>)}
       {hong && (
         <p role="alert" className="text-sm text-destructive">
-          Chưa kiểm được phiếu này chi, huỷ được không.{' '}
+          Chưa kiểm được phiếu này chi, sửa, huỷ được không.{' '}
           <button type="button" className="min-h-8 underline" onClick={onRetry}>Thử lại</button>
         </p>
       )}

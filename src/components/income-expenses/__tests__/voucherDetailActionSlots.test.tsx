@@ -59,11 +59,12 @@ const phieu = (p: Record<string, unknown> = {}) => ({
 function wrap(node: ReactNode) {
   return <QueryClientProvider client={new QueryClient()}><MemoryRouter>{node}</MemoryRouter></QueryClientProvider>;
 }
-const nut = (state: ThuChiNut["state"], p: { pay?: Partial<ThuChiNut["pay"]>; undo?: Partial<ThuChiNut["undo"]>; cancel?: Partial<ThuChiNut["cancel"]>; warnings?: ThuChiNut["warnings"] } = {}): ThuChiNut => ({
+const nut = (state: ThuChiNut["state"], p: { pay?: Partial<ThuChiNut["pay"]>; undo?: Partial<ThuChiNut["undo"]>; cancel?: Partial<ThuChiNut["cancel"]>; edit?: Partial<ThuChiNut["edit"]>; warnings?: ThuChiNut["warnings"] } = {}): ThuChiNut => ({
   voucherId: "v", state,
   pay: { allowed: true, reason: null, lockedCashbookId: null, hasImage: false, ...p.pay },
   undo: { allowed: true, reason: null, ...p.undo },
   cancel: { allowed: true, reason: null, mode: "THUONG", effects: [], ...p.cancel },
+  ...(p.edit && { edit: { allowed: true, reason: null, locked: {}, needReason: false, postedOn: "2026-12-01", cashbookId: "a1", ...p.edit } }),
   warnings: p.warnings ?? [],
 });
 const LENH = ["pay", "undo", "cancel", "edit", "quickEdit", "restore", "copy", "verify", "history", "stopRecurring"] as const;
@@ -121,6 +122,25 @@ describe.each(KHO)("hộp chi tiết trên %s", (_kho, ve) => {
     expect(nutTheo(/^Hoàn tác$/)?.disabled).toBe(true);
     expect(nutTheo(/^Huỷ$/)?.disabled).toBe(true);
     expect(screen.getByText("Chưa hoàn tác, huỷ được: Sổ quỹ đã chốt tới 30/11.")).toBeTruthy();
+  });
+
+  it("Đã chi mà máy chủ cho sửa: nút Sửa mở biểu mẫu với đúng phiếu, dù người xem không có quyền sửa nháp", () => {
+    detail.data = phieu({ approval_status: "APPROVED", posting_status: "POSTED" });
+    env.nut = nut("DA_CHI", { edit: {} });
+    const a = boLenh();
+    const dong = vi.fn();
+    render(ve(a, dong));
+    bam(/^Sửa phiếu$/);
+    expect(a.edit).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: "v" }));
+    expect(dong).toHaveBeenCalled();
+  });
+
+  it("Đã chi mà máy chủ không cho sửa: nút Sửa mờ, lý do in dưới hàng nút, trùng lý do với Hoàn tác thì nói một lần", () => {
+    detail.data = phieu({ approval_status: "APPROVED", posting_status: "POSTED" });
+    env.nut = nut("DA_CHI", { undo: { allowed: false, reason: "Chỉ người giữ sổ mới hoàn tác được." }, edit: { allowed: false, reason: "Chỉ người giữ sổ mới sửa được." } });
+    render(ve(boLenh()));
+    expect(nutTheo(/^Sửa: Chỉ người giữ sổ mới sửa được\.$/)?.disabled).toBe(true);
+    expect(screen.getByText("Chưa hoàn tác, sửa được: Chỉ người giữ sổ mới hoàn tác được.")).toBeTruthy();
   });
 
   it("cảnh báo vượt mức hiện trên phiếu", () => {

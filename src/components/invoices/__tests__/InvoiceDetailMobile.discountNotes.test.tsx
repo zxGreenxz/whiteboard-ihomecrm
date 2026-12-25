@@ -34,7 +34,7 @@ const savedInvoice: InvoiceWithRelations = {
 const noop = () => {};
 function renderInvoice(invoice = savedInvoice) {
   return render(<InvoiceDetailMobile invoice={invoice} relatedVouchers={[]} onBack={noop}
-    showPay={false} payIsRefund={false} onRecordPayment={noop} showEdit={false} onEdit={noop}
+    showPay={false} payIsRefund={false} thuVuot={null} onRecordPayment={noop} showEdit={false} onEdit={noop}
     showCancel={false} onCancel={noop} showRestore={false} onRestore={noop} showQR={false} onShowQR={noop} />);
 }
 afterEach(cleanup);

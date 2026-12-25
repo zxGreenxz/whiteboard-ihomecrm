@@ -20,6 +20,7 @@ vi.mock('react-router-dom', () => ({
 }));
 vi.mock('@tanstack/react-query', () => ({ useQueryClient: () => ({ invalidateQueries: vi.fn() }) }));
 vi.mock('@/hooks/usePersistedState', () => ({ usePersistedState: <T,>(_key: string, initial: T) => useState(initial) }));
+vi.mock('@/hooks/useCanManageReceivingCashbooks', () => ({ useCanManageReceivingCashbooks: () => ({ allowed: false }) }));
 vi.mock('@/hooks/useMyPermissions', () => ({
   useMyPermissions: () => ({ data: { deposits: { edit: { org_wide: false, building_ids: state.editBuildings }, convert: true } } }),
 }));

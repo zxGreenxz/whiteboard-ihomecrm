@@ -69,7 +69,7 @@ export default function SalaryFundOverview({ periods, managers: mgrs, feeBuildin
   // Cổ đông: "ứng" đã gồm phần trừ tạm ứng lợi nhuận và phần đầu tư đã trả theo mốc — ghi tách.
   const profitAdv = mgrs.reduce((s, m) => { const d = profitDeductionsOf(m); return s + d.offset + d.marker; }, 0);
   const pendingBy = new Map<string, number>();
-  for (const p of pending) if (!p.inPaid) pendingBy.set(p.staffId, (pendingBy.get(p.staffId) || 0) + p.amount);
+  for (const p of pending) pendingBy.set(p.staffId, (pendingBy.get(p.staffId) || 0) + p.amount);
   const pendingSum = pending.reduce((s, p) => s + p.amount, 0);
   const remain = mgrs.reduce((s, m) => {
     const left = Math.max(0, salaryRemainOf(m));

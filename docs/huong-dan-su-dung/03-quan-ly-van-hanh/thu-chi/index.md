@@ -34,7 +34,7 @@ Phiếu chi chỉ còn hai trạng thái: **Chưa chi** và **Đã chi**. Không
 - **Hàng bộ lọc**: từ ngày – đến ngày, toà, phòng, sổ quỹ, hạng mục thu, hạng mục chi, nhóm (loại), loại phiếu, người tạo…
 - **Ba thẻ Thu / Chi / Thu - chi**: số lớn chỉ tính tiền **đã vào sổ quỹ**. Số trong ngoặc là số sẽ thành nếu chi hết các phiếu chưa chi. Dấu ✓ nghĩa là chi hết các phiếu chưa chi cũng không đổi số này.
 - **Hai kiểu xem**: **Phiếu lẻ** và **Phiếu tổng (gom nhóm)**.
-- **Hàng thẻ trạng thái**: **Tất cả**, **Chưa chi** (kèm số phiếu), **Đã chi**, **Đã thu**, **Đã huỷ**, **Nội bộ**. Bấm **Chưa chi** để thấy các khoản còn phải trả.
+- **Hàng thẻ trạng thái**: **Tất cả**, **Chưa chi** (kèm số phiếu), **Đã chi**, **Đã thu**, **Đã huỷ**. Bấm **Chưa chi** để thấy các khoản còn phải trả.
 - **Ô tìm kiếm** nhận mã phòng, tên hoặc mã phiếu, hoặc số tiền (lệch ±5.000đ vẫn ra).
 
 Mỗi phiếu có một nhãn:
@@ -45,8 +45,8 @@ Mỗi phiếu có một nhãn:
 | **Đã chi** | Tiền đã ra khỏi sổ quỹ. |
 | **Chờ thu** | Phiếu thu đã lập, tiền chưa vào sổ. |
 | **Đã thu** | Tiền đã vào sổ quỹ. |
-| **Ghi nhận nội bộ** | Bút toán không có tiền ra vào, ví dụ cấn trừ cọc. Xem ở thẻ **Nội bộ**. |
-| **Trả qua lương** | Hoa hồng trả chung với lương, không chi riêng từ sổ. Xem ở thẻ **Nội bộ**. |
+| **Ghi nhận nội bộ** | Bút toán không có tiền ra vào, ví dụ cấn trừ cọc. Không nằm trong trang này, xem ở hồ sơ hợp đồng hoặc thanh lý. |
+| **Trả qua lương** | Hoa hồng trả chung với lương, không chi riêng từ sổ. Xem ở thẻ **Tất cả**. |
 | **Đã huỷ** | Phiếu đã huỷ, giữ lại để tra cứu. |
 
 Dấu tam giác vàng cạnh nhãn là lời nhắc, ví dụ khoản chi vượt mức. Mở phiếu để đọc đủ câu.
@@ -216,7 +216,7 @@ Màn Thu chi trên điện thoại có nút **+ Phiếu** (Phiếu thu, Phiếu 
 
 **Bài tập chỉ xem**
 
-1. Bấm lần lượt các thẻ **Tất cả / Chưa chi / Đã chi / Đã thu / Đã huỷ / Nội bộ** và đọc nhãn từng phiếu.
+1. Bấm lần lượt các thẻ **Tất cả / Chưa chi / Đã chi / Đã thu / Đã huỷ** và đọc nhãn từng phiếu.
 2. Mở **Xem chi tiết** một phiếu, rồi mở **Thêm phiếu → Thêm phiếu lẻ** để xem các ô; đóng mà không lưu.
 3. Ở thẻ Chưa chi, bấm **Chi** chỉ để đọc hộp rồi bấm **Đóng**.
 

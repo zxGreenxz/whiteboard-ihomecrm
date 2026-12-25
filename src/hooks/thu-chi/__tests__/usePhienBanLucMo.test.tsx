@@ -38,7 +38,14 @@ describe('usePhienBanLucMo', () => {
     expect(result.current.phienBan).toEqual(gui(4, 3));
   });
 
+  it('câu trả lời lúc mở đứng yên: ô nào khoá trong biểu mẫu Sửa không đổi giữa chừng', () => {
+    const lucMo = traLoi(2, 1);
+    const { result, rerender } = mo(lucMo);
+    rerender({ data: traLoi(4, 3), isFetching: false });
+    expect(result.current.nutLucMo).toBe(lucMo.v1);
+  });
+
   it('không có phiếu đơn (chi nhiều phiếu): không gửi phiên bản', () => {
-    expect(renderHook(() => usePhienBanLucMo(null, { data: traLoi(3, 2) })).result.current.phienBan).toEqual({});
+    expect(renderHook(() => usePhienBanLucMo(null, { data: traLoi(3, 2) })).result.current).toMatchObject({ phienBan: {}, nutLucMo: null });
   });
 });

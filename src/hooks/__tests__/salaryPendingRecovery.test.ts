@@ -91,7 +91,7 @@ describe('trả lương từ màn Lương (thu_chi_tra_luong_v1, cách B)', () =
   it('một lần bấm là một lệnh, mang đủ sổ, ngày, ảnh; màn Lương không ghi thẳng bảng nào', async () => {
     await expect(traMotNguoi()).resolves.toMatchObject({ voucherId: 'v-1', postingId: 'p-1' });
     expect(io.server.rpcCalls.map(call => call.name)).toEqual(['thu_chi_tra_luong_v1']);
-    expect(lanTra()[0]).toMatchObject({ staffId: STAFF, periodMonth: PERIOD, takeHome: 4_000_000, cashbookId: 'so-a', paidOn: '2026-11-05', attachmentUrls: ['kho/anh-1.jpg'], note: null });
+    expect(lanTra()[0]).toMatchObject({ staffId: STAFF, periodMonth: PERIOD, takeHome: 4_000_000, expectedPaid: 0, cashbookId: 'so-a', paidOn: '2026-11-05', attachmentUrls: ['kho/anh-1.jpg'], note: null });
     expect(io.server.inserts).toEqual([]);
     expect(pendingKeys()).toEqual([]);
   });

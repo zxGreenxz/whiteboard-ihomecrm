@@ -29,13 +29,12 @@ import type { VoucherActions } from '@/hooks/income-expenses/useVoucherActions';
 import { trangThaiPhieuTong, type ChuTrong } from '@/lib/thuChi/boLoc';
 import { VoucherBatchPayButton } from './VoucherMoneyButtons';
 import { VoucherStatusBadge } from './VoucherStatusBadge';
+import { NgayPhieuCell } from './NgayPhieuCell';
 import {
   BATCH_COLUMNS,
   useBatchColumnVisibility,
 } from './batchListColumns';
 import { Eye, Ban, Layers, Pencil, LayoutGrid } from 'lucide-react';
-import { format } from 'date-fns';
-import { vi } from 'date-fns/locale';
 
 interface IncomeExpenseBatchListProps {
   batches: IncomeExpenseBatchSummary[];
@@ -304,11 +303,7 @@ const IncomeExpenseBatchList = ({
 
                 {cols.date && (
                   <TableCell>
-                    {batch.voucher_date
-                      ? format(new Date(batch.voucher_date), 'dd/MM/yyyy', {
-                          locale: vi,
-                        })
-                      : '—'}
+                    <NgayPhieuCell phieu={batch} />
                   </TableCell>
                 )}
 

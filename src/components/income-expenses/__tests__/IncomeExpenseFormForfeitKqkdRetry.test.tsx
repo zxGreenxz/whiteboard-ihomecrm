@@ -13,7 +13,8 @@ const h = vi.hoisted(() => ({ kqkd: vi.fn(), revise: vi.fn(), detail: null as un
 vi.mock('@/hooks/income-expenses/detailRead', () => ({ useIncomeExpenseDetail: () => ({ data: h.detail, isFetching: false, isError: false, isSuccess: true, isFetchedAfterMount: true, refetch: vi.fn() }) }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { from: vi.fn(), rpc: vi.fn(), auth: { getUser: vi.fn() } } }));
 vi.mock('@/hooks/useIncomeExpenses', () => ({ useCreateIncomeExpense: () => ({ mutateAsync: vi.fn(), isPending: false }) }));
-vi.mock('@/hooks/income-expenses/revisions', () => ({ useReviseIncomeExpense: () => ({ mutateAsync: h.revise, isPending: false }) }));
+vi.mock('@/hooks/thu-chi/useThuChiSua', () => ({ useThuChiSua: () => ({ mutateAsync: h.revise, isPending: false }) }));
+vi.mock('@/hooks/thu-chi/useThuChiNut', () => ({ useThuChiNut: () => ({ data: {}, isFetching: false, refetch: vi.fn() }) }));
 vi.mock('@/hooks/income-expenses/forfeitKqkd', async original => ({ ...await original<typeof import('@/hooks/income-expenses/forfeitKqkd')>(), useSetForfeitVoucherKqkd: () => ({ mutateAsync: h.kqkd, isPending: false }) }));
 vi.mock('@/hooks/income-expenses/financeV2Mutations', () => ({ useMyCashbookAccessV2: () => ({ data: undefined }) }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ data: { id: 'u1' } }) }));

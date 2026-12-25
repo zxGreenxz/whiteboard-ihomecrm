@@ -253,7 +253,6 @@
     "src/hooks/contracts/useContractDetailData.ts",
     "src/hooks/income-expenses/accountingClass.test.ts",
     "src/hooks/income-expenses/accountingClass.ts",
-    "src/hooks/income-expenses/annotateMutations.ts",
     "src/hooks/income-expenses/flexMutations.ts",
     "src/hooks/income-expenses/recurring.ts",
     "src/hooks/income-expenses/specialized.ts",

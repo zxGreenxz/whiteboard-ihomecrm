@@ -9,7 +9,7 @@ vi.mock('@/hooks/income-expenses/supplements', () => ({
   useAppendIncomeExpenseSupplement: () => ({ mutateAsync: state.save, isPending: state.pending }),
   useIncomeExpenseSupplements: () => ({ data: [], isLoading: false, isError: false }),
 }));
-vi.mock('@/hooks/income-expenses/annotateMutations', () => ({ useAnnotateIncomeExpense: () => ({ mutateAsync: state.legacy }) }));
+vi.mock('@/hooks/thu-chi/useThuChiSua', () => ({ useThuChiSua: () => ({ mutateAsync: state.legacy }) }));
 vi.mock('@/hooks/useAccounts', () => ({ useAccounts: () => ({ data: [] }) }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ data: { id: '00000000-0000-4000-8000-000000000002' } }) }));
 vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }));

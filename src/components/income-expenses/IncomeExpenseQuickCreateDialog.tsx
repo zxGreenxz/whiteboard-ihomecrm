@@ -115,7 +115,7 @@ const IncomeExpenseQuickCreateDialog = ({
   const { data: accounts = [] } = useAccounts();
   const { data: myAccess } = useMyCashbookAccessV2({ enabled: open });
   const laPhieuChi = mode === "EXPENSE";
-  const soChonDuoc = useMemo(() => (laPhieuChi ? soDeChi(accounts, myAccess) : accounts), [laPhieuChi, accounts, myAccess]);
+  const soChonDuoc = useMemo(() => (laPhieuChi ? soDeChi(accounts, myAccess) : accounts.filter((a) => !a.is_virtual)), [laPhieuChi, accounts, myAccess]);
   const modeLower = mode === "INCOME" ? "income" : "expense";
   const { data: typeRows = [] } = useIncomeExpenseTypes(modeLower);
   const {selectedOrganizationId}=useOrganization();

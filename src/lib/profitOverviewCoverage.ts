@@ -327,7 +327,7 @@ export const splitOpenNetByMonthEnd = (
 // ───────────────────────────── chữ hiển thị (desktop + mobile) ─────────────────────────────
 
 export const COVERAGE_BASIS_NOTE =
-  'Cơ sở: dồn tích theo kỳ phân bổ · phiếu đã duyệt, từ 12/2026 gồm cả phiếu chưa chi · chỉ KQKD · trước lương điều hành và trước chia · bỏ toà ảo · công ty đang chọn. Cùng nguồn với màn Chốt LN.';
+  'Cơ sở: dồn tích theo kỳ phân bổ · phiếu đã chi, đã thu; từ 12/2026 gồm cả phiếu chưa chi · chỉ KQKD · trước lương điều hành và trước chia · bỏ toà ảo · công ty đang chọn. Cùng nguồn với màn Chốt LN.';
 
 export const COVERAGE_OPEN_NOTE =
   'Ước tính trước chia: chưa trừ lương điều hành, chưa trừ phần chủ nhà của toà vận hành, chưa gồm phiếu chờ thu, chưa dò thiếu chi cố định.';

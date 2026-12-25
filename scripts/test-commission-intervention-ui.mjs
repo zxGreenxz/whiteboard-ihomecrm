@@ -36,7 +36,7 @@ const requestIds = new WeakMap(), responseInspections = new Set(), completedRequ
 const fallbackCandidates = [], consoleMessages = [], matchedConsoleRequests = new Set(), cancelReceipts = [];
 let requestSequence=0, consoleCursor=0, cancellationTarget;
 const writeNames = new Set(['prepare_commission_requests_v1','execute_commission_request_v1',
-  'revise_pending_income_expense_v1','intervene_commission_v1','cancel_income_expense_v1',
+  'thu_chi_sua_v1','intervene_commission_v1','cancel_income_expense_v1',
   'cancel_income_expense_flex_v1','cancel_unposted_income_expense_v2','ie_compat_cancel_v2',
   'set_termination_forfeit_status_v1','log_income_expense_action']);
 // These are the three explicit routing signals in useCancelIncomeExpense, not

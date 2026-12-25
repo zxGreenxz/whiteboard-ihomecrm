@@ -173,7 +173,7 @@ describe('statCardsForFilters — ngoặc chỉ hiện khi bộ lọc có thể 
 
   it.each([
     { approval_status: 'DA_CHI' }, { approval_status: 'DA_THU' }, { approval_status: 'DA_HUY' },
-    { approval_status: 'ALL_ACTIVE', layer: 'INTERNAL' }, { approval_status: 'ALL_ACTIVE', layer: 'CASH', account_id: 'so-1' },
+    { approval_status: 'ALL_ACTIVE', layer: 'CASH', account_id: 'so-1' },
   ] as const)('không hiện ngoặc khi đang xem %o', (filters) => {
     expect(the(filters)).toBeNull();
   });

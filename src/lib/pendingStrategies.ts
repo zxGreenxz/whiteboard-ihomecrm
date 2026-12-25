@@ -189,13 +189,15 @@ export const PENDING_STRATEGIES: Readonly<Record<string, PendingStrategy>> = {
   'shared-fund': tien('B', 'ghi quỹ chung'), // quỹ chung: shared_fund_record_source_v1 / _distribute_v1 → shared_fund_write_v1 ead505a2, opening_advance 4df84bf1 (đối chiếu shared_fund_state_v1 theo người + mã); quỹ góp theo nhà: house_pool_activate_v1 966004d1 / _return_v1 4b1b8a74 (đợt 11: chưa thấy biên nhận ⇒ gửi lại ngay cùng mã)
 
   // Một đường thu chi (25/12/2026): mỗi thao tác tiền trên phiếu một cửa máy chủ, mọi màn dùng chung hook ở src/hooks/thu-chi.
-  // Cả năm cửa khoá phiếu (trả lương: khoá công ty) TRƯỚC rồi mới tra mã yêu cầu, nên gửi lại cùng mã ngay cũng không ghi hai
+  // Các cửa khoá phiếu (trả lương: khoá công ty) TRƯỚC rồi mới tra mã yêu cầu, nên gửi lại cùng mã ngay cũng không ghi hai
   // lần; nội dung đổi ⇒ đọc trạng thái phiếu.
   'thu-chi-chi': tien('B', 'chi phiếu'),
   'thu-chi-chi-nhieu': tien('B', 'chi nhiều phiếu'), // khoá nghiệp vụ = tập mã phiếu; cùng thành hoặc cùng không
   'thu-chi-hoan-tac': tien('B', 'hoàn tác phiếu'),
   'thu-chi-huy': tien('B', 'huỷ phiếu'), // đã huỷ ⇒ coi là xong, không gửi
+  'thu-chi-sua': tien('B', 'sửa phiếu'), // so phiên bản phiếu dưới khoá; mã gửi đi gồm cả dấu nội dung ⇒ luôn gửi lại được ngay
   'thu-chi-tra-luong': tien('B', 'trả lương'), // máy chủ không chặn phiếu lương thứ hai trong kỳ ⇒ luôn gửi lại cùng mã, không cho đổi nội dung
+  'thu-chi-chuyen-so': tien('B', 'chuyển tiền'), // khoá nghiệp vụ = sổ đi; máy chủ khoá công ty rồi tra mã, gửi lại cùng mã
   // Dấu của các nút đã gỡ cùng ngày: không nơi nào ghi mới, không chặn nút mới. Quét nền đọc trạng thái phiếu rồi gỡ
   // (`VOUCHER_PENDING_SWEEP`); xoá được khi không còn máy nào mang dấu bản trước.
   'voucher-approve': tien('C', 'duyệt phiếu'),

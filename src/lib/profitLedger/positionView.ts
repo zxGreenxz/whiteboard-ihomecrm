@@ -8,6 +8,7 @@
 //   Tạm ứng chưa chi    chưa tính vào "đang có", chưa được khấu trừ khi chốt.
 
 import type { AdvanceBlockedReason, AdvanceOptions, ProfitSettlementRow, ShareholderPosition } from './positionReaders';
+import { voucherStateLabel } from './ownerLedgerView';
 import { sameMoney } from './readPrimitives';
 import { formatVND } from '@/lib/utils';
 
@@ -110,7 +111,7 @@ export function settleMonthLabel(value: string): string {
 /** Trạng thái phần tiền của một lần chốt, nói cho người dùng (không lộ mã trạng thái kỹ thuật). */
 export function settlementCashLabel(row: Pick<ProfitSettlementRow, 'cash_voucher_id' | 'cash_voucher_status' | 'cash_voucher_posting_status'>): string {
   if (!row.cash_voucher_id) return 'Không ra tiền';
-  return row.cash_voucher_posting_status === 'POSTED' ? 'Đã chi' : 'Chưa chi';
+  return voucherStateLabel(row.cash_voucher_status, row.cash_voucher_posting_status);
 }
 
 /** Lần chốt KHÔNG có phiếu tiền mới huỷ được bằng "Huỷ chốt"; có phiếu thì huỷ phiếu chi đó. */

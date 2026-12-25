@@ -2,17 +2,21 @@
 vi.mock('@/hooks/useDepositIncomeHold',()=>({useDepositIncomeHold:()=>({data:null,isError:false,isLoading:false,refetch:vi.fn()})}));
 vi.mock('@/contexts/OrganizationContext',()=>({useOrganization:()=>({selectedOrganizationId:'o1'})}));
 //
-// Form SỬA phiếu Chưa chi (đợt 1 sửa phiếu, 25/09/2026): lưu đi qua
-// revise_pending_income_expense_v1. Chốt bốn điều người dùng thấy được:
+// Form SỬA phiếu (chưa vào sổ từ 25/09/2026, đã chi và đã thu từ 25/12/2026): mọi lần lưu đi một cửa,
+// useThuChiSua. Phiếu chưa vào sổ, chốt bốn điều người dùng thấy được:
 //   1. chỉ gửi ô đã đổi (mở form rồi Lưu không sinh "lần sửa" ma);
 //   2. hạng mục chưa ghi kỳ giữ kỳ trống, không bị gán tháng hiện tại;
 //   3. đổi số tiền ⇒ phải ghi lý do ≥ 8 ký tự mới bấm Lưu được;
 //   4. phiếu hệ thống (hoa hồng) khoá khung, lệch phiên bản ⇒ khoá Lưu + báo.
+// Phiếu đã vào sổ: ô nào khoá là câu trả lời của máy chủ, xem khối «Form sửa phiếu đã chi».
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { IncomeExpenseWithRelations } from '@/hooks/useIncomeExpenses';
+import { FinancialWorkflowError } from '@/lib/financialWorkflowError';
+import { docDanhSachNut, type ThuChiNut } from '@/lib/thuChi/hopDong';
 
-const h = vi.hoisted(() => ({ revise: vi.fn(), create: vi.fn(), detail: null as unknown, fetching: false, error: false,contractError:false, slots:{} as Record<string,unknown>, retrySlots:vi.fn(), postLock:{ data: undefined } as { data: unknown }, postLockArgs:null as unknown }));
+const h = vi.hoisted(() => ({ revise: vi.fn(), create: vi.fn(), detail: null as unknown, fetching: false, error: false,contractError:false, slots:{} as Record<string,unknown>, retrySlots:vi.fn(), postLock:{ data: undefined } as { data: unknown }, postLockArgs:null as unknown,
+  nut: { data: undefined, isFetching: false, refetch: vi.fn() } as { data?: Record<string, ThuChiNut>; isFetching: boolean; refetch: ReturnType<typeof vi.fn> }, anh: [] as Record<string, unknown>[] }));
 
 vi.mock("@/hooks/income-expenses/detailRead", () => ({ useIncomeExpenseDetail: () => ({data:h.detail,isFetching:h.fetching,isError:h.error,isSuccess:!h.error,isFetchedAfterMount:true,refetch:vi.fn()}) }));
 vi.mock('@/integrations/supabase/client', () => ({
@@ -21,9 +25,8 @@ vi.mock('@/integrations/supabase/client', () => ({
 vi.mock('@/hooks/useIncomeExpenses', () => ({
   useCreateIncomeExpense: () => ({ mutateAsync: h.create, isPending: false }),
 }));
-vi.mock('@/hooks/income-expenses/revisions', () => ({
-  useReviseIncomeExpense: () => ({ mutateAsync: h.revise, isPending: false }),
-}));
+vi.mock('@/hooks/thu-chi/useThuChiSua', () => ({ useThuChiSua: () => ({ mutateAsync: h.revise, isPending: false }) }));
+vi.mock('@/hooks/thu-chi/useThuChiNut', () => ({ useThuChiNut: () => h.nut }));
 vi.mock('@/hooks/income-expenses/forfeitKqkd', () => ({
   useSetForfeitVoucherKqkd: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
@@ -39,7 +42,7 @@ vi.mock('@/hooks/useIncomeExpenseFormScope', () => ({
   useIncomeExpenseFormRooms: () => ({ data: [] }),
 }));
 vi.mock('@/hooks/useAccounts', () => ({
-  useAccounts: () => ({ data: [{ id: 'a1', name: 'Sổ Hiệp', bank_name: null, is_virtual: false }] }),
+  useAccounts: () => ({ data: [{ id: 'a1', name: 'Sổ Hiệp', bank_name: null, is_virtual: false }, { id: 'a2', name: 'Sổ hai', bank_name: null, is_virtual: false }] }),
 }));
 vi.mock('@/hooks/useContracts', () => ({ useContractsLegacy: () => ({ data: h.contractError?undefined:[],isError:h.contractError,refetch:vi.fn() }) }));
 vi.mock('@/hooks/useIncomeExpenseTypes', () => ({ useIncomeExpenseTypes: () => ({ data: [] }) }));
@@ -49,7 +52,7 @@ vi.mock('@/hooks/useProfitPostLock', () => ({ useProfitLockedMonthsForForm: (o: 
 // Ghi lại prop form truyền cho ô chọn hạng mục (để kiểm mục "Tạm Ứng" chỉ được mở ở chế độ TẠO MỚI).
 const selector = vi.hoisted(() => ({ props: [] as Record<string, unknown>[] }));
 vi.mock('../IncomeExpenseItemSelector', () => ({ default: (props: Record<string, unknown>) => { selector.props.push(props); return null; } }));
-vi.mock('../AttachmentUpload', () => ({ default: () => null }));
+vi.mock('../AttachmentUpload', () => ({ default: (props: Record<string, unknown>) => { h.anh.push(props); return null; } }));
 
 import IncomeExpenseForm from '../IncomeExpenseForm';
 
@@ -88,7 +91,8 @@ const nutLuu = () => screen.getByTestId('ie-form-save') as HTMLButtonElement;
 beforeEach(() => {
   h.retrySlots.mockReset();h.slots={data:[],status:'success',fetchStatus:'idle',isLoading:false,isError:false,error:null,refetch:h.retrySlots};
   h.fetching=false; h.error=false;h.contractError=false; h.create.mockReset(); h.postLock={ data: undefined }; h.postLockArgs=null;
-  h.revise.mockReset().mockResolvedValue({ id: 'v1', changed: true, approval_version: 6, changed_fields: [] });
+  h.revise.mockReset().mockResolvedValue({ voucherId: 'v1', changed: true });
+  h.nut = { data: undefined, isFetching: false, refetch: vi.fn().mockResolvedValue(undefined) }; h.anh = [];
 });
 afterEach(cleanup);
 
@@ -176,11 +180,145 @@ describe('Form sửa phiếu Chưa chi', () => {
     expect(screen.getByRole('dialog').textContent).not.toMatch(/duyệt/i);
   });
 
-  it('phiếu đã chi ⇒ chỉ xem, không có nút Lưu, chỉ sang nút Hoàn tác', () => {
-    moForm(phieu({ approval_status: 'APPROVED', posting_status: 'POSTED' }));
+});
+
+describe('Form sửa phiếu đã chi', () => {
+  // Phiếu ghi ngày 20/09, sổ a1; tiền ra ngày 22/09. Máy chủ trả ngày và sổ đang nằm trong sổ quỹ.
+  const daChi = (over: Partial<IncomeExpenseWithRelations> = {}) => phieu({ approval_status: 'APPROVED', posting_status: 'POSTED', posting_version: 2, attachments: ['https://kho.test/anh-cu.jpg'], ...over });
+  const traLoi = (edit: object = {}, phienBan: object = {}) => {
+    h.nut.data = docDanhSachNut([{
+      voucherId: 'v1', state: 'DA_CHI', approvalVersion: 5, postingVersion: 2, amount: 500000, ...phienBan,
+      pay: { allowed: false }, undo: { allowed: true }, cancel: { allowed: true },
+      edit: { allowed: true, reason: null, locked: {}, needReason: false, postedOn: '2026-09-22', cashbookId: 'a1', ...edit },
+    }]);
+  };
+  const doiTien = (so: string) => { const o = screen.getByPlaceholderText('Số tiền'); fireEvent.focus(o); fireEvent.change(o, { target: { value: so } }); };
+  /** Ô ngày gồm ba phần; phần đầu là ngày trong tháng. */
+  const oNgay = () => document.querySelector<HTMLInputElement>('input[name="voucher_date"]')!;
+  const ten = () => screen.getByDisplayValue('Chi sửa ống nước') as HTMLInputElement;
+
+  it('mở cùng biểu mẫu, ô ngày và sổ theo sổ quỹ; mở rồi Lưu không đổi gì thì không gọi máy chủ', async () => {
+    traLoi();
+    moForm(daChi());
+    expect(screen.getByText('SỬA PHIẾU ĐÃ CHI')).toBeTruthy();
+    expect(screen.getByTestId('ie-form-da-vao-so').textContent).toMatch(/sổ quỹ đổi theo ngay khi Lưu/);
+    expect(oNgay().value).toBe('22');
+    expect(screen.queryByTestId('revision-reason')).toBeNull();
+    fireEvent.click(nutLuu());
+    await new Promise((r) => setTimeout(r, 0));
+    expect(h.revise).not.toHaveBeenCalled();
+  });
+
+  it('đổi số tiền: hiện ô lý do, thiếu thì chưa gửi; gửi một lần kèm hai phiên bản lúc mở', async () => {
+    traLoi();
+    moForm(daChi());
+    doiTien('650000');
+    const lyDo = screen.getByTestId('revision-reason');
+    fireEvent.click(nutLuu());
+    await waitFor(() => expect(lyDo.getAttribute('aria-invalid')).toBe('true'));
+    expect(h.revise).not.toHaveBeenCalled();
+    fireEvent.change(lyDo, { target: { value: 'Ghi nhầm số tiền' } });
+    fireEvent.click(nutLuu());
+    await waitFor(() => expect(h.revise).toHaveBeenCalledOnce());
+    expect(h.revise).toHaveBeenCalledWith({
+      voucherId: 'v1', expectedApprovalVersion: 5, expectedPostingVersion: 2, patch: {}, reason: 'Ghi nhầm số tiền',
+      items: [{ income_expense_type_id: 't1', description: null, quantity: 1, unit_price: 650000, start_date: null, end_date: null }],
+    });
+  });
+
+  it('đổi ngày chi là đổi sổ quỹ nên cũng cần lý do; trả ngày về như cũ thì thôi hỏi', async () => {
+    traLoi();
+    moForm(daChi());
+    fireEvent.change(oNgay(), { target: { value: '23' } });
+    fireEvent.change(await screen.findByTestId('revision-reason'), { target: { value: 'Tiền ra ngày 23' } });
+    fireEvent.change(oNgay(), { target: { value: '22' } });
+    await waitFor(() => expect(screen.queryByTestId('revision-reason')).toBeNull());
+    fireEvent.change(oNgay(), { target: { value: '23' } });
+    await screen.findByTestId('revision-reason');
+    fireEvent.click(nutLuu());
+    await waitFor(() => expect(h.revise).toHaveBeenCalledOnce());
+    expect(h.revise.mock.calls[0][0]).toMatchObject({ patch: { voucher_date: '2026-09-23' }, items: null, reason: 'Tiền ra ngày 23' });
+  });
+
+  it('chỉ đổi tên: không hỏi lý do, chỉ gửi ô tên', async () => {
+    traLoi();
+    moForm(daChi());
+    fireEvent.change(ten(), { target: { value: 'Chi thay vòi nước' } });
+    expect(screen.queryByTestId('revision-reason')).toBeNull();
+    fireEvent.click(nutLuu());
+    await waitFor(() => expect(h.revise).toHaveBeenCalledOnce());
+    expect(h.revise.mock.calls[0][0]).toMatchObject({ patch: { name: 'Chi thay vòi nước' }, items: null, reason: null });
+  });
+
+  it('ô bị khoá thì mờ kèm lý do ngắn; lỗi cũ ở ô khoá không chặn sửa phần đang mở', async () => {
+    traLoi({ locked: { amount: 'Số tiền theo hồ sơ hoa hồng.', items: 'Số tiền theo hồ sơ hoa hồng.', place: 'Tháng 09 đã chốt lợi nhuận.' }, needReason: true });
+    moForm(daChi({ system_source: 'contract.commission', building_id: null as unknown as string }));
+    expect(screen.getByText('Khoá số tiền, hạng mục: Số tiền theo hồ sơ hoa hồng.')).toBeTruthy();
+    expect(screen.getByText('Khoá toà, phòng: Tháng 09 đã chốt lợi nhuận.')).toBeTruthy();
+    expect((screen.getByPlaceholderText('Số tiền') as HTMLInputElement).disabled).toBe(true);
+    expect(screen.queryByRole('button', { name: /Thêm hạng mục/ })).toBeNull();
+    expect(ten().disabled).toBe(false); expect(oNgay().disabled).toBe(false);
+    fireEvent.change(ten(), { target: { value: 'Hoa hồng P101' } });
+    fireEvent.change(screen.getByTestId('revision-reason'), { target: { value: 'Ghi rõ phòng hưởng' } });
+    fireEvent.click(nutLuu());
+    await waitFor(() => expect(h.revise).toHaveBeenCalledOnce());
+    expect(h.revise.mock.calls[0][0]).toMatchObject({ patch: { name: 'Hoa hồng P101' }, items: null });
+  });
+
+  it('ảnh đang có giữ nguyên, chỉ thêm được', () => {
+    traLoi();
+    moForm(daChi());
+    expect(h.anh.at(-1)).toMatchObject({ disabled: false, keep: ['https://kho.test/anh-cu.jpg'] });
+  });
+
+  it('chưa rõ kết quả: giữ nội dung, nút Lưu không khoá, bấm lại gửi đúng nội dung cũ', async () => {
+    traLoi();
+    h.revise.mockRejectedValueOnce(new FinancialWorkflowError('Chưa xác nhận được kết quả sửa phiếu.', 'unknown', []));
+    moForm(daChi());
+    doiTien('650000');
+    fireEvent.change(screen.getByTestId('revision-reason'), { target: { value: 'Ghi nhầm số tiền' } });
+    fireEvent.click(nutLuu());
+    await waitFor(() => expect(screen.getAllByRole('alert').map((a) => a.textContent).join(' ')).toContain('không ghi hai lần'));
+    expect(nutLuu().disabled).toBe(false);
+    fireEvent.click(nutLuu());
+    await waitFor(() => expect(h.revise).toHaveBeenCalledTimes(2));
+    expect(h.revise.mock.calls[1]).toEqual(h.revise.mock.calls[0]);
+  });
+
+  it('người khác vừa sửa trong lúc biểu mẫu mở: vẫn gửi phiên bản lúc mở; máy chủ từ chối thì khoá Lưu', async () => {
+    traLoi();
+    h.revise.mockRejectedValueOnce(new FinancialWorkflowError('Phiếu vừa có người đổi.', 'failure', [], { code: 'PT409', message: 'Phiếu vừa có người đổi.' }));
+    const v = daChi();
+    const view = moForm(v);
+    fireEvent.change(ten(), { target: { value: 'Chi thay vòi nước' } });
+    traLoi({ postedOn: '2026-09-25', cashbookId: 'a2' }, { postingVersion: 4 });
+    view.rerender(<IncomeExpenseForm open onOpenChange={() => {}} voucher={v} />);
+    expect(oNgay().value).toBe('22');
+    fireEvent.click(nutLuu());
+    await waitFor(() => expect(h.revise).toHaveBeenCalledOnce());
+    expect(h.revise.mock.calls[0][0]).toMatchObject({ expectedApprovalVersion: 5, expectedPostingVersion: 2 });
+    await waitFor(() => expect(nutLuu().disabled).toBe(true));
+  });
+
+  it('câu trả lời cũ còn trong bộ nhớ, khác phiên bản phiếu: hỏi lại một lần, có câu mới mới cho sửa', async () => {
+    traLoi({ postedOn: '2026-09-19' }, { postingVersion: 0 });
+    h.nut.refetch = vi.fn(async () => { traLoi(); });
+    moForm(daChi());
+    expect(nutLuu().disabled).toBe(true);
+    await waitFor(() => expect(oNgay().value).toBe('22'));
+    expect(h.nut.refetch).toHaveBeenCalledOnce();
+    expect(nutLuu().disabled).toBe(false);
+  });
+
+  it.each([
+    ['máy chủ không cho sửa: chỉ xem, nói nguyên lý do', { allowed: false, reason: 'Sổ quỹ đã chốt tới 30/09.' }, /Sổ quỹ đã chốt tới 30\/09\./],
+    ['máy chủ chưa có cửa Sửa: chỉ xem, chỉ sang nút Hoàn tác', null, /bấm Hoàn tác trên dòng phiếu để đưa về Chưa chi/],
+  ] as const)('%s', (_ten, edit, cau) => {
+    traLoi(edit ?? { allowed: 'chưa có' });
+    moForm(daChi());
     expect(screen.getByText('CHI TIẾT PHIẾU')).toBeTruthy();
     expect(screen.queryByTestId('ie-form-save')).toBeNull();
-    expect(screen.getByRole('dialog').textContent).toMatch(/bấm Hoàn tác trên dòng phiếu để đưa về Chưa chi/);
+    expect(screen.getByRole('dialog').textContent).toMatch(cau);
   });
 });
 
