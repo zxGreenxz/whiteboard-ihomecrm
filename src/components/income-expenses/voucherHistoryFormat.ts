@@ -337,6 +337,8 @@ export const humanizeChangeEntry = (
 };
 
 type LogRow = Record<string, unknown>;
+/** Các dòng nhật ký của một lần lưu, ít nhất một dòng. */
+type SaveGroup = [VoucherChangeLogEntry, ...VoucherChangeLogEntry[]];
 
 /** Các cột người dùng nhập trên một dòng hạng mục, theo thứ tự hiện. */
 const ITEM_COLUMNS = ["income_expense_type_id", "description", "quantity", "unit_price", "amount", "start_date", "end_date"];
@@ -353,9 +355,10 @@ const itemChanges = (removed: LogRow[], added: LogRow[], names?: LogNames): Fiel
   const cu = [...removed], moi = [...added], cap: [LogRow, LogRow][] = [];
   const ghep = (hop: (a: LogRow, b: LogRow) => boolean) => {
     for (const a of [...cu]) {
-      const i = moi.findIndex((b) => hop(a, b));
-      if (i < 0) continue;
-      cap.push([a, moi.splice(i, 1)[0]]);
+      const b = moi.find((x) => hop(a, x));
+      if (!b) continue;
+      cap.push([a, b]);
+      moi.splice(moi.indexOf(b), 1);
       cu.splice(cu.indexOf(a), 1);
     }
   };
@@ -381,7 +384,7 @@ const itemChanges = (removed: LogRow[], added: LogRow[], names?: LogNames): Fiel
  * Các dòng nhật ký của MỘT lần lưu có đụng hạng mục. Máy chủ thêm dòng mới trước rồi mới bỏ dòng cũ nên tổng tiền đi qua
  * những số chưa từng có ngoài lần lưu đó; ở đây chỉ còn trước → sau của cả lần.
  */
-const humanizeOneSave = (group: VoucherChangeLogEntry[], names?: LogNames): HumanChangeEntry[] => {
+const humanizeOneSave = (group: SaveGroup, names?: LogNames): HumanChangeEntry[] => {
   const cuToiMoi = [...group].reverse();
   const dongPhieu = cuToiMoi.filter((e) => e.scope === "VOUCHER" && e.op === "UPDATE");
   const dongHang = cuToiMoi.filter((e) => e.scope === "ITEM" && (e.op === "INSERT" || e.op === "DELETE"));
@@ -415,7 +418,7 @@ export const humanizeChangeLog = (
   entries: VoucherChangeLogEntry[] | null | undefined,
   names?: LogNames,
 ): HumanChangeEntry[] => {
-  const groups: VoucherChangeLogEntry[][] = [];
+  const groups: SaveGroup[] = [];
   for (const entry of entries ?? []) {
     const cuoi = groups[groups.length - 1];
     if (cuoi && cuoi[0].at === entry.at && cuoi[0].actor_id === entry.actor_id) cuoi.push(entry);
