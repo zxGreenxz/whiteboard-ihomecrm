@@ -1,7 +1,7 @@
 import { useCallback, useState, type ReactNode } from 'react';
 import { messages } from '@/lib/bank-reconcile/messages';
 
-import { BulkReport } from '@/lib/bank-reconcile/context';
+import { BulkReport } from '@/lib/bank-reconcile/transfer';
 
 export function BulkStatus({ compact, children }: { compact: boolean; children: ReactNode }) {
   const [rows, setRows] = useState<Record<string, string>>({});

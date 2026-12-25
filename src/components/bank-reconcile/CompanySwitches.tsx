@@ -3,8 +3,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
 import { bank, type SettingChange } from '@/lib/bank-reconcile/service';
-import type { Scope } from '@/lib/bank-reconcile/queries';
-import { flagKey, ledgerRoot } from '@/lib/bank-reconcile/context';
+import { ledgerRoot, type Scope } from '@/lib/bank-reconcile/queries';
+import { flagKey } from '@/lib/bank-reconcile/context';
 import { errorMessage } from '@/lib/bank-reconcile/messages';
 
 export function CompanySwitches({ scope }: { scope: Scope }) {

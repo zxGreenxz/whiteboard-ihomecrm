@@ -4,6 +4,7 @@ import { bank, BankError } from './service';
 import { flagKey, flagLifetime } from './context';
 
 export type Scope = { org: string; actor: string; permissions: number };
+export const ledgerRoot = ({ org, actor }: Pick<Scope, 'org' | 'actor'>) => ['bank-reconcile-ledger', org, actor] as const;
 
 // Mỗi query giữ lỗi riêng theo công ty, người và quyền. Không kéo dài tuổi cache.
 const failedPage = new WeakMap<object, string>();

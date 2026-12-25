@@ -1,7 +1,8 @@
 import { ReconcileBoundary } from './ReconcileBoundary';
 import { lazy, Suspense, useContext, useEffect, useState } from 'react';
 import { AlertCircle, CheckCircle2, Clock3, Loader2 } from 'lucide-react';
-import { BulkReport, useReconcile } from '@/lib/bank-reconcile/context';
+import { useReconcile } from '@/lib/bank-reconcile/context';
+import { BulkReport } from '@/lib/bank-reconcile/transfer';
 import { bank, type Match, type Preview } from '@/lib/bank-reconcile/service';
 import { methodText, errorMessage, matchText, messages } from '@/lib/bank-reconcile/messages';
 import { limited, useDenied, useBankEnabled, type Scope } from '@/lib/bank-reconcile/queries';

@@ -1,16 +1,20 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ledgerRoot } from '@/lib/bank-reconcile/context';
+import { ReconcileBoundary } from './ReconcileBoundary';
 import { Button } from '@/components/ui/button';
 import { bank, BankError, type DetailLine } from '@/lib/bank-reconcile/service';
 import { errorMessage, matchText, messages, paymentText } from '@/lib/bank-reconcile/messages';
-import { limited, useDenied, useBankEnabled, type Scope } from '@/lib/bank-reconcile/queries';
+import { ledgerRoot, limited, useDenied, useBankEnabled, type Scope } from '@/lib/bank-reconcile/queries';
 import type { SavedCollection } from '@/lib/bank-reconcile/collection';
 
 type Props = { scope: Scope; rows: SavedCollection[]; close: () => void };
 type Result = { lines: DetailLine[]; error?: string };
 
-export default function Receipt({ scope, rows, close }: Props) {
+export default function Receipt(props: Props): ReactElement | null {
+  return <ReconcileBoundary><SavedReceipt {...props} /></ReconcileBoundary>;
+}
+
+function SavedReceipt({ scope, rows, close }: Props) {
   const denied = useDenied(scope);
   const flag = useBankEnabled(scope);
   const client = useQueryClient();

@@ -12,7 +12,8 @@ import { BulkStatus } from '../BulkStatus';
 
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'o' }) }));
-vi.mock('../Receipt', () => { throw new Error('missing chunk'); });
+const receipt = vi.hoisted(() => vi.fn());
+vi.mock('../Receipt', () => { receipt(); throw new Error('missing chunk'); });
 const input = { org: 'o', invoiceId: 'i', paid: 0, lineKey: 'TK', method: 'TK',
   accountId: 'a', amount: 25, day: '2026-12-25' };
 function Draft({ count }: { count: number }) {
@@ -44,7 +45,8 @@ it.each(['chunk', 'render'])('giữ dữ liệu đang gõ khi lỗi %s', async k
     candidates: [{ amount: 'lỗi', at: 'invalid' }] } as Match });
   const { field } = mount(kind === 'chunk' ? 0 : 1);
   if (kind === 'chunk') fireEvent.click(screen.getByText('Lưu'));
-  await waitFor(() => expect(error).toHaveBeenCalled());
+  await waitFor(() => expect(kind === 'chunk' ? receipt : error).toHaveBeenCalled());
+  await act(() => vi.dynamicImportSettled());
   expect(screen.getByLabelText('Phòng')).toBe(field);
   expect(field.value).toBe('Phòng tiếp');
   expect(document.activeElement).toBe(field);

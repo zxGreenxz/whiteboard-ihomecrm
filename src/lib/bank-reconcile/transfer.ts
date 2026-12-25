@@ -1,3 +1,4 @@
+import { createContext } from 'react';
 import type { RoomHint } from './ledger';
 import type { Scope } from './queries';
 
@@ -8,6 +9,8 @@ export type TransferDraft = {
   method: 'TK' | 'TT'; amount: number; accountId: string; day: string;
   invoiceId: string; org: string; actor: string; paid: number;
 };
+// Mỗi dòng chuyển khoản báo trạng thái lên phần tóm tắt của hộp thu nhiều hoá đơn.
+export const BulkReport = createContext<((key: string, state?: string) => void) | null>(null);
 let pending: Target | undefined;
 
 export function prepareCollection(scope: Scope, accountId: string, txId: string, day: string, hint: RoomHint) {
