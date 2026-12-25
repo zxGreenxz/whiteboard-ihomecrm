@@ -50,6 +50,33 @@ it('gỡ mọi bộ lọc còn sót của trang hợp đồng, cả bản điệ
   expect(sessionStorage.getItem('flt:contracts-mb:stat')).toBe('"EXPIRING"');
 });
 
+it('ô tìm và toà mà một dòng đặt sẵn không còn sót khi mở lại cả trang', () => {
+  const scope: BoardScope = { organizationId: 'o', month: '2026-12', buildings: [], selectedIds: [], scopeIds: ['b1'], today: '2026-12-23' };
+  const kept = (tileId: 'phieu-duyet' | 'phong-trong' | 'chi-phi', key: string) => {
+    sessionStorage.setItem(key, '"cũ"');
+    primeFilters(filtersFor(tileId, scope, null));
+    return sessionStorage.getItem(key);
+  };
+  expect([
+    kept('phieu-duyet', 'flt:income-expense:search'), kept('phieu-duyet', 'flt:income-expense-mb:search'),
+    kept('phong-trong', 'flt:sale-phong:search'), kept('chi-phi', 'flt:thu-tien:fee-bld'),
+  ]).toEqual([null, null, null, null]);
+});
+
+it('ô phiếu chưa chi mở đúng phiếu chưa chi của toà đang xem, không dính bộ lọc dở dang của trang Thu chi', () => {
+  const scope: BoardScope = { organizationId: 'o', month: '2026-12', buildings: [], selectedIds: ['b1'], scopeIds: ['b1'], today: '2026-12-23' };
+  for (const page of ['flt:income-expense', 'flt:income-expense-mb']) {
+    const old = JSON.stringify({ building_ids: ['b9'], start_date: '2026-01-01' });
+    sessionStorage.setItem(`${page}:filters`, old);
+    sessionStorage.setItem(`${page}:viewMode`, '"batch"');
+    const restore = primeFilters(filtersFor('phieu-duyet', scope, null));
+    expect(JSON.parse(sessionStorage.getItem(`${page}:filters`) ?? '{}')).toMatchObject({ approval_status: 'CHUA_CHI', building_ids: ['b1'], start_date: null });
+    expect(sessionStorage.getItem(`${page}:viewMode`)).toBeNull();
+    restore();
+    expect([sessionStorage.getItem(`${page}:filters`), sessionStorage.getItem(`${page}:viewMode`)]).toEqual([old, '"batch"']);
+  }
+});
+
 it('ô nợ cũ mở trang Thu tiền ở tháng cũ gần nhất còn nợ; ô lương mở kỳ lương liền trước', () => {
   const scope: BoardScope = { organizationId: 'o', month: '2026-12', buildings: [], selectedIds: [], scopeIds: ['b1'], today: '2026-12-23' };
   const point = (month: string, value: number) => ({ month, label: month, value });

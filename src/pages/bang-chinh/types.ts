@@ -74,8 +74,14 @@ export interface TileRow {
   late?: boolean;
   buildingId?: string;
   buildingName?: string;
+  /** Tháng phải xem để thấy dòng này, khi khác tháng của ô: món nợ cũ gần nhất của khách. */
+  month?: string;
   /** Trang xử lý riêng của dòng này. */
   path?: string;
+  /** Nhóm của dòng, cho nút lọc nhanh trong ngăn xem nhanh. */
+  group?: string;
+  /** Mã để tìm đúng dòng này trên trang chính, khi tên dòng không đủ phân biệt. */
+  code?: string;
   refs?: RowRef[];
 }
 
@@ -144,6 +150,8 @@ export interface TileModel {
   rows: TileRow[];
   /** Tổng số dòng thật khi `rows` chỉ là phần đầu danh sách. */
   rowsTotal?: number;
+  /** Phòng sắp trống: ngăn xem nhanh cho xem thêm, không tính vào con số của ô nên không nằm trong `rows`. */
+  soon?: TileRow[];
   /** Dòng đã xong trong kỳ (đã thu, đã chi), để phân biệt «xong» với «không còn», kèm bản ghi để tra ai vừa làm. */
   done?: Readonly<Record<string, readonly RowRef[]>>;
   groups?: TileGroup[];
@@ -172,6 +180,7 @@ export interface TileModel {
   idle?: string;
   /** Bỏ trống khi không tính được: thiếu quyền, hoặc đang xem tháng khác với ô đếm sự kiện của tháng. */
   today?: TileToday;
+  /** Chỉ những số chưa có ở con số lớn, câu phụ hay nút lọc của ngăn xem nhanh. */
   facts: TileFact[];
 }
 

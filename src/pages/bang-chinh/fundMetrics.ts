@@ -156,7 +156,7 @@ export interface SalaryFact {
 
 export function salaryModel(people: readonly SalaryFact[], month: string): TileModel {
   const rows = people.filter((person) => person.remaining > 0).map((person): TileRow => ({
-    id: `salary:${person.id}`, label: person.name, amount: person.remaining,
+    id: `salary:${person.id}`, label: person.name, amount: person.remaining, group: person.locked ? 'da-chot' : 'chua-chot',
     detail: !person.locked ? 'Chưa chốt, số tạm tính' : person.paid > 0 ? 'Đã trả một phần' : 'Chưa trả',
   })).sort(byAmount);
   const settled = (person: SalaryFact) => person.locked && person.remaining <= 0;
@@ -260,6 +260,7 @@ function debtColumns(byMonth: ReadonlyMap<string, number>, thisMonth: string): N
 
 export function oldDebtModel(debts: readonly DebtFact[], paid: readonly DebtPaymentFact[], today: string): TileModel {
   const thisMonth = today.slice(0, 7);
+  const lastTwo = shiftMonth(thisMonth, -2);
   const byRoom = new Map<string, DebtFact[]>();
   const byMonth = new Map<string, number>();
   for (const debt of debts) {
@@ -277,13 +278,13 @@ export function oldDebtModel(debts: readonly DebtFact[], paid: readonly DebtPaym
       detail: [first?.customer, `nợ tháng ${months.map(monthWord).join(', ')}`].filter(Boolean).join(', '),
       amount: list.reduce((all, debt) => all + debt.owed, 0),
       buildingId: first?.buildingId ?? undefined, buildingName: first?.buildingName,
+      month: months.at(-1), group: (months[0] ?? thisMonth) < lastTwo ? 'lau' : 'gan',
       ...(list.length === 1 && first ? { path: `/invoices/${first.id}` } : {}),
       refs: list.map((debt) => ({ kind: 'invoice' as const, id: debt.id })),
     };
   }).sort((a, b) => (b.amount ?? 0) - (a.amount ?? 0) || byPlace(a, b));
   const value = sum(rows);
   const months = [...byMonth.keys()].sort();
-  const lastTwo = shiftMonth(thisMonth, -2);
   const recentDebt = [...byMonth].filter(([month]) => month >= lastTwo).reduce((all, [, amount]) => all + amount, 0);
   const collected = new Map<string, TileRow>();
   for (const item of paid) {
