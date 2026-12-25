@@ -77,6 +77,17 @@ describe('useCreateContract — lượt invalidate thứ nhất', () => {
     client.clear();
   });
 
+  it.each([true, false])('chỉ làm mới tài sản khi hợp đồng gửi kèm tài sản (%s)', async (withAssets) => {
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity }, mutations: { retry: false } } });
+    const keys = ['asset-handovers', 'assets', 'room-detail-assets'];
+    for (const key of keys) client.setQueryData([key, 'ngu-canh'], { cu: true });
+    const { result, unmount } = renderHook(useCreateContract, { wrapper: wrapperFor(client) });
+    await act(() => result.current.mutateAsync({payload:{contract:{room_id:'room-1',rent_price:200,total_deposit:0},...(withAssets?{assets:[{name:'Tủ lạnh'}]}:{})},idempotencyKey:'fixture-key'} as unknown as ContractCreateRequest));
+    for (const key of keys) expect(client.getQueryState([key, 'ngu-canh'])?.isInvalidated, key).toBe(withAssets);
+    unmount();
+    client.clear();
+  });
+
   it('đánh dấu đủ 5 bảng realtime mà RPC thật sự ghi', async () => {
     const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
     const { result, unmount } = renderHook(useCreateContract, {

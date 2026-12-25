@@ -18,13 +18,13 @@ function reportAssetFailure(error: unknown, title: string, operation: string) {
   toast.error(feedback.title, { description: feedback.description });
 }
 
-// Đợt 9 (plan sửa khoá vĩnh viễn sau rớt mạng, luật 5): TẠO tài sản / biên bản bàn giao / di chuyển / bảo trì không giữ
+// Đợt 9 (plan sửa khoá vĩnh viễn sau rớt mạng, luật 5): TẠO tài sản / di chuyển / bảo trì không giữ
 // dấu «chờ đối chiếu» nữa (trước đây mỗi loại một khoá chung `create`: một lần rớt mạng chặn mọi lần tạo sau). Production
-// 26/11/2026: bốn bảng có `id uuid default gen_random_uuid()`, trigger BEFORE INSERT (`set_user_id_from_auth`,
+// 26/11/2026: ba bảng có `id uuid default gen_random_uuid()`, trigger BEFORE INSERT (`set_user_id_from_auth`,
 // `autofill_org_strict`) không đụng `new.id`, chỉ mục duy nhất duy nhất là khoá chính; `asset_movements` không có trigger
 // AFTER nào (di chuyển không đổi phòng của tài sản, hộp cũng không đổi). Nên mã do trình duyệt sinh (`createRecordOnce`):
 // lần bấm lại gửi ĐÚNG mã cũ, khoá chính chặn bản thứ hai, đọc đúng mã cho biết lần trước đã ghi chưa.
-type AssetCreateTable = 'assets' | 'asset_handovers' | 'asset_movements' | 'asset_maintenance';
+type AssetCreateTable = 'assets' | 'asset_movements' | 'asset_maintenance';
 export type CreatedAssetRecord<T> = T & { /** Lần bấm trước đã ghi đúng bản ghi này; lần này không ghi thêm. */ replayed: boolean };
 
 /** Trường người dùng nhập có giống nhau không giữa dòng đọc lại của lần gửi trước và dòng đang tạo (rỗng / null như nhau). */
@@ -58,15 +58,12 @@ async function createAssetRecordOnce<T extends { id: string }>(input: {
   });
 }
 const ASSET_FIELDS = ['name', 'code', 'category_id', 'supplier_id', 'quantity', 'condition', 'purchase_date', 'purchase_price', 'building_id', 'room_id', 'description'] as const;
-const HANDOVER_FIELDS = ['contract_id', 'type', 'handover_date', 'items'] as const;
 const MOVEMENT_FIELDS = ['asset_id', 'from_room_id', 'to_room_id', 'quantity', 'movement_date', 'from_location', 'to_location', 'reason'] as const;
 const MAINTENANCE_FIELDS = ['asset_id', 'issue_description', 'maintenance_date', 'status', 'cost', 'assigned_to', 'notes'] as const;
 
 type Asset = Database["public"]["Tables"]["assets"]["Row"];
 type AssetInsert = Database["public"]["Tables"]["assets"]["Insert"];
 type AssetUpdate = Database["public"]["Tables"]["assets"]["Update"];
-type AssetHandover = Database["public"]["Tables"]["asset_handovers"]["Row"];
-type AssetHandoverInsert = Database["public"]["Tables"]["asset_handovers"]["Insert"];
 type AssetMovement = Database["public"]["Tables"]["asset_movements"]["Row"];
 type AssetMovementInsert = Database["public"]["Tables"]["asset_movements"]["Insert"];
 type AssetMaintenance = Database["public"]["Tables"]["asset_maintenance"]["Row"];
@@ -89,17 +86,6 @@ export interface AssetWithRelations extends Asset {
   room?: {
     id: string;
     name: string;
-  };
-}
-
-export interface AssetHandoverWithRelations extends AssetHandover {
-  contract?: {
-    id: string;
-    contract_number: string | null;
-    tenant?: {
-      id: string;
-      full_name: string;
-    };
   };
 }
 
@@ -393,77 +379,6 @@ export const useDeleteAsset = () => {
     },
     onError: (error: unknown) => {
       reportAssetFailure(error, "Chưa xóa được tài sản", "xóa tài sản");
-    },
-  });
-};
-
-// Fetch asset handovers
-export const useAssetHandovers = (contract_id?: string) => {
-  return useQuery({
-    queryKey: ["asset-handovers", contract_id],
-    queryFn: async (): Promise<AssetHandoverWithRelations[]> => {
-      const user = await getSessionUser();
-      if (!user) throw new Error('Not authenticated');
-
-      let query = supabase
-        .from("asset_handovers")
-        .select(`
-          *,
-          contract:contracts!asset_handovers_contract_id_fkey (
-            id, contract_number,
-            tenant:tenants!contracts_tenant_id_fkey (
-              id, full_name
-            )
-          )
-        `)
-        .order("handover_date", { ascending: false });
-
-      if (contract_id) {
-        query = query.eq("contract_id", contract_id);
-      }
-
-      const { data, error } = await query;
-
-      if (error) {
-        toast.error("Không thể tải danh sách biên bản");
-        throw error;
-      }
-
-      if (!Array.isArray(data)) throw new Error('Chưa xác nhận được danh sách bàn giao tài sản. Tải lại để kiểm tra.');
-      return data as AssetHandoverWithRelations[];
-    },
-  });
-};
-
-// Create asset handover
-export const useCreateAssetHandover = () => {
-  const queryClient = useQueryClient();
-  const {selectedOrganizationId}=useOrganization();
-
-  return useMutation({
-    meta:{handlesFeedback:true},
-    // asset_handover_fill_v1 lấy phòng theo hợp đồng và tòa theo phòng khi tạo biên bản.
-    mutationFn: async (data: Omit<AssetHandoverInsert, "organization_id" | "room_id" | "building_id">): Promise<CreatedAssetRecord<AssetHandover>> => {
-      const user = await getSessionUser();
-      if (!user) throw new Error('Not authenticated');
-
-      const payload = withOrg({ ...data, user_id: user.id }, selectedOrganizationId);
-      const handover = await createAssetRecordOnce<AssetHandover>({
-        table: 'asset_handovers', userId: user.id, organizationId: selectedOrganizationId, operation: 'tạo biên bản bàn giao', payload, fields: HANDOVER_FIELDS,
-        matchKey: () => `h:${data.contract_id}|${data.type}`,
-        describe: row => `Biên bản ${row.type === 'CHECK_OUT' ? 'trả' : 'nhận'} căn hộ`,
-      });
-      try { const { forgetLegacyPending } = await import('@/lib/legacyPendingExit'); await forgetLegacyPending({ namespace: 'asset-handover-create', businessKey: 'create' }); }
-      catch { /* Dấu bản trước không còn chặn gì; gỡ hỏng thì lần tạo sau gỡ lại. */ }
-      return handover;
-    },
-    onSuccess: (handover) => {
-      queryClient.invalidateQueries({ queryKey: ["asset-handovers"] });
-      toast.success(handover.replayed ? `Biên bản bàn giao đã được tạo ở lần bấm trước (mã ${handover.id}); không tạo thêm.` : "Biên bản bàn giao đã được tạo thành công");
-    },
-    onError: (error: unknown) => {
-      queryClient.invalidateQueries({ queryKey: ["asset-handovers"] });
-      reportAssetFailure(error, "Chưa tạo được biên bản bàn giao", "tạo biên bản bàn giao");
     },
   });
 };

@@ -7,8 +7,8 @@
 Module Assets là **sổ kho tài sản cố định / nội thất** của chủ nhà. Mục tiêu nghiệp vụ:
 
 - **Khai báo & định giá tài sản**: mỗi món (giường, tủ lạnh, máy lạnh…) là 1 dòng trong `assets`, có mã, loại (`asset_categories`), nhà cung cấp, giá mua, số lượng, tình trạng (`asset_condition`), và vị trí (toà nhà + căn hộ).
-- **Theo dõi vòng đời tài sản**: tình trạng (Mới → Tốt → Khá → Kém → Hỏng) cập nhật thủ công; lịch sử **di chuyển** (`asset_movements`) và lịch sử **bảo trì** (`asset_maintenance`) là 2 sổ phụ ghi lại biến động.
-- **Bàn giao theo hợp đồng**: `asset_handovers` là biên bản check-in/check-out gắn `contract_id` — đây là điểm **giao thoa với domain Hợp đồng**: khi khách nhận/trả căn hộ, hệ thống ghi nhận danh sách tài sản kèm tình trạng và chữ ký 2 bên.
+- **Theo dõi vòng đời tài sản**: tình trạng (Mới → Tốt → Khá → Kém → Hỏng) cập nhật thủ công hoặc theo biên bản nhận phòng (mục 2.6); lịch sử **di chuyển** (`asset_movements`) và lịch sử **bảo trì** (`asset_maintenance`) là 2 sổ phụ ghi lại biến động.
+- **Bàn giao theo hợp đồng**: `asset_handovers` giữ biên bản tài sản của từng hợp đồng: danh sách theo hợp đồng, nhận phòng, trả phòng. Biên bản sinh ngay trong lúc tạo hợp đồng, chuyển phòng và thanh lý (từ 25/12/2026, mục 2.6).
 - **Kho tài sản** (`asset_warehouses`): danh mục địa điểm lưu kho (có thể gắn toà nhà), dùng làm điểm xuất phát/đích khi tài sản chưa ở căn hộ nào.
 
 Vị trí trong vòng đời tổng (lead → cọc → HĐ → chỉ số → hoá đơn → thu chi → báo cáo → lợi nhuận): Assets là **tài nguyên hỗ trợ vận hành**, không nằm trên trục dòng tiền chính. Nó nối vào vòng đời ở 2 điểm: (1) **HĐ** qua biên bản bàn giao tài sản, và (2) **chi phí** — giá mua tài sản và chi phí bảo trì là dữ liệu đầu vào cho phân tích chi phí vận hành (tuy hiện tại chưa tự sinh phiếu thu/chi từ các bảng này).
@@ -23,7 +23,7 @@ Bảng trung tâm của domain. Mỗi dòng là 1 món tài sản (hoặc 1 nhó
 
 - **`name`** (NOT NULL) — tên tài sản; **`code`** — mã tài sản **tự đặt/gõ tay** (không unique ở DB, hiển thị `font-mono` trong bảng).
   > Ghi chú hạ tầng bỏ không: DB đã seed `code_sequences` với `object_type = 'ASSET'` (prefix `TS`) và `'HANDOVER'` (prefix `BG`) kèm RPC `generate_next_code` ([`029_missing_features.sql`](supabase/migrations/029_missing_features.sql)) — nhưng FE **không gọi** (RPC chỉ xuất hiện trong [`types.ts`](src/integrations/supabase/types.ts), không caller nào trong `src/`). CreateAssetDialog vẫn để user gõ `code` tay.
-- **`category_id`** → `asset_categories.id` — loại tài sản (bắt buộc ở form qua zod, nullable ở DB).
+- **`category_id`** → `asset_categories.id` — loại tài sản (tuỳ chọn ở form, nullable ở DB).
 - **`supplier_id`** → `suppliers.id` — nhà cung cấp (domain Danh mục/Suppliers).
 - **`purchase_date`** (date), **`purchase_price`** (numeric) — ngày mua & đơn giá. Giá trị tổng hiển thị = `purchase_price * quantity`.
 - **`condition`** (`asset_condition`, default `GOOD`) — tình trạng vật lý. Enum: NEW/GOOD/FAIR/POOR/BROKEN.
@@ -75,18 +75,31 @@ Danh mục địa điểm lưu kho. Cột: **`name`** (NOT NULL, CHECK độ dà
 >
 > Lưu ý 2: form Kho tài sản ([`WarehousesPage.tsx`](src/pages/settings/categories/WarehousesPage.tsx)) chỉ có 2 field `name` + `location` — **không có field gắn toà nhà**, nên `building_id` không thể set từ UI và mọi kho thực tế đều là org-level. Hook [`useAssetWarehouses.ts`](src/hooks/useAssetWarehouses.ts) có hỗ trợ tham số `buildingId` để filter nhưng caller duy nhất (WarehousesPage) không truyền. Hệ quả RLS xem mục 4.4.
 
-### 2.6 `asset_handovers` — Biên bản bàn giao theo hợp đồng
+### 2.6 `asset_handovers` — Biên bản tài sản theo hợp đồng
 
-Biên bản giao/nhận tài sản gắn với 1 HĐ — điểm giao thoa với domain Hợp đồng.
+Mỗi dòng là một **bản chụp**: đồ trong phòng đổi về sau thì biên bản cũ không đổi. Luật từ 25/12/2026, migration [`20261225082405`](../../supabase/migrations/20261225082405_tai_san_theo_hop_dong.sql).
 
-- **`contract_id`** (NOT NULL) → `contracts.id`.
-- **`type`** (text, NOT NULL, CHECK in `CHECK_IN`/`CHECK_OUT`) — nhận căn hộ (vào) / trả căn hộ (ra).
-- **`handover_date`** (NOT NULL).
-- **`items`** (jsonb, NOT NULL) — danh sách tài sản bàn giao; cấu trúc dự kiến `[{ asset_id, quantity, condition, notes }, ...]` (theo comment migration [`006_asset_issue_tables.sql`](supabase/migrations/006_asset_issue_tables.sql)). Form hiện nhập **chuỗi JSON thô** qua 1 ô Input — chuỗi này được gửi nguyên dạng (`items: data.items as any`) nên PostgREST serialize thành **jsonb string scalar** (vd `"{\"items\":[]}"`), KHÔNG phải mảng/object jsonb. Cấu trúc mảng theo comment migration **không bao giờ được tạo ra từ UI** — consumer tương lai parse `items` dạng mảng sẽ vỡ với dữ liệu cũ.
-- **`landlord_signature`** / **`tenant_signature`** (text) — URL ảnh chữ ký (chưa có UI ký trong dialog hiện tại).
-- **`notes`**.
+- **`type`**: `AGREED` (danh sách ghi theo hợp đồng, khách chưa tới ngày nhận phòng), `CHECK_IN` (nhận phòng), `CHECK_OUT` (trả phòng).
+- **`items`** (jsonb): `{"version":1,"items":[{asset_id,name,quantity,unit,condition,note,result?,affected_quantity?}]}`. `result` (`OK`/`DAMAGED`/`MISSING`) chỉ có ở `CHECK_OUT`. Dòng do trợ lý Hermes ghi là **chuỗi JSON** `{"items":["1 bàn"]}`; nơi đọc dùng `parseAssetLines` ([`assetHandover.ts`](../../src/lib/assetHandover.ts)) để chịu được cả hai.
+- **Chụp kèm**: `room_id`, `building_id`, tên phòng, tên toà, tên khách, người lập, `photos` (mảng URL ở bucket `income-expense-attachments`). Trigger tự điền khi nơi ghi không gửi.
+- **Nối**: `transfer_id` (lần chuyển phòng), `exit_case_id` (hồ sơ trả phòng). Hai cột này **không có khoá ngoại**, vì huỷ thanh lý nhầm xoá cứng hồ sơ trả phòng còn biên bản phải ở lại.
+- **`request_id`**: bấm lại cùng mã, cùng nội dung thì nhận lại đúng biên bản cũ.
+- **`voided_at` / `voided_by` / `void_reason`**: biên bản đã huỷ. Biên bản không sửa, không xoá được từ web.
+- **`landlord_signature`** / **`tenant_signature`**: chưa màn nào dùng.
 
-FK đi ra: `contracts`. Không có FK đi vào.
+Nơi ghi:
+
+| Lúc nào | Ai ghi | Loại |
+|---|---|---|
+| Tạo hợp đồng, ký từ nháp | `create_contract_v2` đọc khoá `assets`, cùng giao dịch với hợp đồng | `CHECK_IN` khi ngày bắt đầu đã tới, `AGREED` khi còn ở tương lai |
+| Chuyển phòng | web gọi `record_asset_handover_v1` sau khi chuyển xong | `CHECK_OUT` phòng cũ, `CHECK_IN` phòng mới |
+| Thanh lý | web gọi `record_asset_handover_v1` sau khi xác nhận trả phòng | `CHECK_OUT` |
+| Khai bù, xác nhận nhận phòng, lập lại | chi tiết hợp đồng | cả ba loại |
+
+- Biên bản `CHECK_IN` cập nhật kho của phòng: món gõ tay được thêm vào `assets` (cần `assets.create`), món có sẵn đổi số lượng và tình trạng (cần `assets.edit`). Thiếu quyền tài sản thì biên bản vẫn lưu, kho giữ nguyên. `AGREED` và `CHECK_OUT` không đụng kho.
+- Món hư, mất lúc trả phòng chỉ thành **dòng đề xuất 0 đồng** ở phần khoản trừ của quyết toán. Hệ thống không tự trừ cọc.
+- Danh sách trống không sinh biên bản và không chặn tạo hợp đồng, chuyển phòng hay thanh lý.
+- Huỷ thanh lý nhầm: biên bản trả phòng của hồ sơ đó tự thành «đã huỷ».
 
 ### 2.7 Index DB của domain
 
@@ -187,10 +200,9 @@ Bộ policy gốc ("Users can manage own…", chỉ `auth.uid() = user_id`) đã
   - **INSERT/UPDATE/DELETE**: thân policy chỉ liệt kê `is_super_admin()` (không có `is_admin()` ở đầu), hoặc (có `building_id` và `can_do_on_building('assets', <action>, building_id)`), hoặc (`building_id IS NULL` và `can_access_org_entity('assets', <action>)`). **Nhưng về hiệu lực thì admin thường VẪN full-write**: bản hiện hành của cả `can_do_on_building()` lẫn `can_access_org_entity()` ([`20260529000001_per_staff_permissions.sql`](supabase/migrations/20260529000001_per_staff_permissions.sql)) đều có nhánh `OR public.is_admin()` ngay trong thân hàm → admin pass mọi nhánh write mà policy không cần gọi `is_admin()` trực tiếp. Kết luận: **super-admin VÀ admin đều ghi được đầy đủ** trên `assets`.
 - **`asset_categories` / `asset_maintenance` / `asset_movements`** — thuần **org-level**: `can_access_org_entity('assets', <action>)` (dùng chung "entity" `assets`, KHÔNG scope theo toà).
 - **`asset_warehouses`** — lai building + org nhưng dùng entity `'warehouses'` (`can_access_building` / `can_access_org_entity('warehouses', …)`). Vì UI không cho set `building_id` (mục 2.5), nhánh building của policy là **dead path** — thực tế mọi kho đều chạy nhánh org-level.
-- **`asset_handovers`** — phân quyền theo toà của HĐ, nhưng SELECT và write **khác nhau**:
-  - **SELECT**: `can_access_building(building_of_contract(contract_id))` — chỉ cần quyền **truy cập toà** (kể cả cổ đông của toà đó), KHÔNG kiểm entity `assets` hay action `view`.
-  - **INSERT/UPDATE/DELETE**: `can_do_on_building('assets', <action>, building_of_contract(contract_id))`.
-  - `building_of_contract()` suy `building_id` qua chain contract → room → building ([`20260527000053_rbac_helpers.sql`](supabase/migrations/20260527000053_rbac_helpers.sql)).
+- **`asset_handovers`** — đọc theo toà ghi trên biên bản: `can_access_building(building_id)` (kể cả cổ đông của toà). Web **không ghi thẳng** được; ghi qua hai RPC:
+  - `record_asset_handover_v1`: một trong `contracts.handover`, `contracts.create`, `contracts.transfer` (biên bản trả phòng: `contracts.handover`, `contracts.terminate`, `contracts.transfer`) ở đúng toà.
+  - `void_asset_handover_v1`: `contracts.handover`, bắt buộc lý do.
 
 > Hệ quả: nhân viên được giao 1 toà nhà có thể thấy/sửa tài sản gắn toà đó; tài sản `building_id = NULL` thì phải có quyền org-level `assets`. Loại tài sản, di chuyển, bảo trì đều ở mức org (toàn tổ chức).
 >
@@ -202,9 +214,9 @@ Bộ policy gốc ("Users can manage own…", chỉ `auth.uid() = user_id`) đã
 - `get_my_permissions()` cấp cho cổ đông bộ quyền read-only cố định, trong đó có `assets: {view}`.
 - → Cổ đông **SELECT được `assets`** của các toà có cổ phần (qua nhánh `can_access_building` của policy SELECT), và cả **`asset_handovers`** của HĐ thuộc toà đó (vì SELECT handover chỉ cần `can_access_building`). KHÔNG xem được `asset_movements`/`asset_maintenance`/`asset_categories` (org-entity check fail vì cổ đông không có `staff_assignments`).
 
-**Ma trận quyền FE (từ 2026-06-11, f528cd8)**: trang phân quyền đã thiết kế lại theo TRANG — catalog [`permissionPages.ts`](src/lib/permissionPages.ts) (render bởi [`PermissionPicker`](src/components/authorization/PermissionPicker.tsx); PermissionMatrix cũ đã xoá) có nhóm **"Tài sản & Kho"** gồm các trang `assets` (CRUD + 2 quyền chi tiết `move` "Di chuyển tài sản" và `maintain` "Tạo phiếu bảo trì/sửa chữa", cả hai fallback về quyền `edit`), `materials`, `asset_types`, `warehouses`, `suppliers`. Riêng nút "Biên bản bàn giao" trên `/assets` gate bằng quyền **`contracts.handover`** (khai báo ở trang contracts của catalog) — không phải quyền assets.
+**Ma trận quyền FE (từ 2026-06-11, f528cd8)**: trang phân quyền đã thiết kế lại theo TRANG — catalog [`permissionPages.ts`](src/lib/permissionPages.ts) (render bởi [`PermissionPicker`](src/components/authorization/PermissionPicker.tsx); PermissionMatrix cũ đã xoá) có nhóm **"Tài sản & Kho"** gồm các trang `assets` (CRUD + 2 quyền chi tiết `move` "Di chuyển tài sản" và `maintain` "Tạo phiếu bảo trì/sửa chữa", cả hai fallback về quyền `edit`), `materials`, `asset_types`, `warehouses`, `suppliers`. Quyền lập và huỷ biên bản tài sản thuộc nhóm contracts (**`contracts.handover`**…), không phải quyền assets; `record_asset_handover_v1` và `void_asset_handover_v1` kiểm ở máy chủ.
 
-**Module quyền FE `asset_types` — vẫn mồ côi so với RLS**: mapping cũ `asset_categories → 'asset_types'` ([`20260510000056_staff_write_rls.sql`](supabase/migrations/20260510000056_staff_write_rls.sql)) đã bị drop policy ở batch F ([`20260528000003`](supabase/migrations/20260528000003_rbac_batch_f_drop_legacy.sql)); policy hiện hành của `asset_categories` (phase 5) dùng entity `'assets'`. → **Tick/untick "Loại tài sản" trong trang phân quyền KHÔNG có hiệu lực gì** với quyền DB trên `asset_categories` (trang `/settings/categories/asset-types` cũng vẫn là placeholder — mục 5.4).
+**Module quyền FE `asset_types` — vẫn mồ côi so với RLS**: mapping cũ `asset_categories → 'asset_types'` ([`20260510000056_staff_write_rls.sql`](supabase/migrations/20260510000056_staff_write_rls.sql)) đã bị drop policy ở batch F ([`20260528000003`](supabase/migrations/20260528000003_rbac_batch_f_drop_legacy.sql)); policy hiện hành của `asset_categories` (phase 5) dùng entity `'assets'`. → **Tick/untick "Loại tài sản" trong trang phân quyền KHÔNG có hiệu lực gì** với quyền DB trên `asset_categories`; ở giao diện thì ô này có ẩn hiện màn Loại tài sản và nút thêm, sửa (mục 5.4).
 
 **Template role hệ thống** ([`20260529000002_seed_system_role_templates.sql`](supabase/migrations/20260529000002_seed_system_role_templates.sql)): "Quản Lý Tòa" được seed full CRUD cho `assets`/`asset_types`/`warehouses`/`suppliers`; "Viewer" chỉ `assets: view`; "Partner" không có quyền assets nào.
 
@@ -216,8 +228,7 @@ Xoá tài sản là soft-delete: `useDeleteAsset` chỉ `UPDATE assets SET delet
 
 - **Toggle `contract_asset_inspection`** ("Kiểm kê tài sản khi ký/thanh lý") ở [`GeneralSettingsPage.tsx`](src/pages/settings/GeneralSettingsPage.tsx) — default `false` (seed từ [`20250101000012_add_settings_keys.sql`](supabase/migrations/20250101000012_add_settings_keys.sql), default FE ở [`useSettings.ts`](src/hooks/useSettings.ts)). **KHÔNG có flow nào đọc giá trị này** — bật/tắt không thay đổi hành vi gì khi ký/thanh lý HĐ.
 - **Sinh mã tự động**: `code_sequences` đã seed `ASSET`/`TS` và `HANDOVER`/`BG` + RPC `generate_next_code` ([`029_missing_features.sql`](supabase/migrations/029_missing_features.sql)) nhưng FE không gọi (xem mục 2.1).
-- **Hook chết trong [`useAssets.ts`](src/hooks/useAssets.ts)**: `useAsset` (fetch 1 tài sản), `useAssetHandovers` (list biên bản bàn giao), `useUpdateAssetMaintenance` (update phiếu bảo trì) — cả 3 được export nhưng **không page/component nào dùng**. Hệ quả nghiệp vụ:
-  - **KHÔNG có UI nào liệt kê/xem lại biên bản bàn giao** đã tạo (chỉ có nút tạo ở /assets) — dữ liệu handover gần như write-only.
+- **Hook chết trong [`useAssets.ts`](src/hooks/useAssets.ts)**: `useAsset` (fetch 1 tài sản), `useUpdateAssetMaintenance` (update phiếu bảo trì) — cả 2 được export nhưng **không page/component nào dùng**. Hệ quả nghiệp vụ:
   - **KHÔNG có UI đổi trạng thái phiếu bảo trì** sau khi tạo — phiếu `PENDING` không bao giờ chuyển `IN_PROGRESS`/`COMPLETED` được từ UI.
 
 ## 5. Quy trình theo từng trang (page)
@@ -226,7 +237,7 @@ Xoá tài sản là soft-delete: `useDeleteAsset` chỉ `UPDATE assets SET delet
 
 File: [`AssetsPage.tsx`](src/pages/assets/AssetsPage.tsx). Đây là page chính, gom toàn bộ thao tác của domain qua các dialog.
 
-**Điều hướng & gate quyền**: entry sidebar "Tài sản" nằm trong nhóm **"Danh mục dữ liệu"** ([`Sidebar.tsx`](src/components/layout/Sidebar.tsx)), ngay cạnh "Kho vật tư" `/materials` (domain 09 — hoàn toàn tách biệt, đừng nhầm với `asset_warehouses`). Từ 2026-06-11 (f528cd8): route `/assets` trong [`App.tsx`](src/App.tsx) bọc `ProtectedRoute` + **`RequirePermission module="assets"`** (thiếu quyền → redirect `/`), Sidebar khai báo `module: 'assets'` nên ẩn mục với user thiếu quyền, và 4 nút hành động đầu trang gate bằng `canUse` ([`permissionPages.ts`](src/lib/permissionPages.ts)): "Di chuyển" = `assets.move`, "Bảo trì" = `assets.maintain`, "Tạo tài sản" = `assets.create`, "Biên bản bàn giao" = **`contracts.handover`**. Nút "Sửa" từng dòng **không** gate FE — chặn write còn lại dồn về RLS.
+**Điều hướng & gate quyền**: entry sidebar "Tài sản" nằm trong nhóm **"Danh mục dữ liệu"** ([`Sidebar.tsx`](src/components/layout/Sidebar.tsx)), ngay cạnh "Kho vật tư" `/materials` (domain 09 — hoàn toàn tách biệt, đừng nhầm với `asset_warehouses`). Từ 2026-06-11 (f528cd8): route `/assets` trong [`App.tsx`](src/App.tsx) bọc `ProtectedRoute` + **`RequirePermission module="assets"`** (thiếu quyền → redirect `/`), Sidebar khai báo `module: 'assets'` nên ẩn mục với user thiếu quyền, và 3 nút hành động đầu trang gate bằng `canUse` ([`permissionPages.ts`](src/lib/permissionPages.ts)): "Di chuyển" = `assets.move`, "Bảo trì" = `assets.maintain`, "Tạo tài sản" = `assets.create`. Nút "Sửa" từng dòng **không** gate FE — chặn write còn lại dồn về RLS.
 
 **Dữ liệu hiển thị**:
 - `useAssets({category_id, building_id, condition})` — danh sách tài sản (join category/supplier/building/room), lọc server-side theo loại/toà/tình trạng; lọc theo **căn hộ** và **từ khoá** là client-side ở `filteredAssets`. Cả 5 ô lọc/tìm kiếm **giữ qua F5** bằng `usePersistedState` (sessionStorage key `flt:assets:*` — đợt 7fd2d3f).
@@ -239,7 +250,7 @@ File: [`AssetsPage.tsx`](src/pages/assets/AssetsPage.tsx). Đây là page chính
 **Thao tác chính (theo từng bước)**:
 
 1. **Tạo tài sản** (nút "Tạo tài sản" → [`CreateAssetDialog`](src/components/assets/CreateAssetDialog.tsx)):
-   - Validate zod: `name` bắt buộc, `category_id` bắt buộc, `quantity >= 1`, `condition` ∈ enum, `purchase_price >= 0`. `code/supplier_id/building_id/room_id/purchase_date/description` optional.
+   - Validate zod: `name` bắt buộc, `quantity >= 1`, `condition` ∈ enum, `purchase_price >= 0`. `code/category_id/supplier_id/building_id/room_id/purchase_date/description` optional.
    - Submit → `useCreateAsset` → `INSERT assets` kèm `user_id`. Các trường rỗng được map `|| null`.
    - onSuccess: invalidate `["assets"]`, toast, đóng dialog.
    - **Edge case**: building/room độc lập (form không lọc room theo building đã chọn — danh sách room đầy đủ); chọn room không khớp building sẽ tạo dữ liệu vị trí mâu thuẫn (không có guard).
@@ -261,11 +272,7 @@ File: [`AssetsPage.tsx`](src/pages/assets/AssetsPage.tsx). Đây là page chính
    - Submit → `useCreateAssetMaintenance` → `INSERT asset_maintenance`.
    - **Phiếu bảo trì KHÔNG có vòng đời sau khi tạo**: tab "Lịch sử sửa chữa" chỉ render bảng đọc, không có nút đổi `status`; hook `useUpdateAssetMaintenance` có sẵn nhưng không nơi nào gọi (mục 4.6) → phiếu `PENDING` đóng băng vĩnh viễn từ UI.
 
-5. **Biên bản bàn giao** (nút "Biên bản bàn giao" → [`AssetHandoverDialog`](src/components/assets/AssetHandoverDialog.tsx)):
-   - Validate: `contract_id` bắt buộc (dropdown từ `useContracts`), `handover_type` ∈ CHECK_IN/CHECK_OUT, `handover_date` bắt buộc, `items` là chuỗi non-empty.
-   - Dropdown HĐ liệt kê **mọi HĐ chưa xoá, mọi status** (kể cả đã thanh lý — [`useContracts.ts`](src/hooks/useContracts.ts) không filter status), label chỉ là `contract_number` (null → item trống), không hiện khách/phòng → dễ chọn nhầm HĐ.
-   - Submit → `useCreateAssetHandover` → `INSERT asset_handovers` (map `handover_type` → cột `type`). **`items` được lưu nguyên dạng chuỗi nhập tay** (`items as any`) — chưa parse/validate JSON nên giá trị vào DB là **jsonb string scalar** chứ không phải mảng (mục 2.6); chưa có picker chọn tài sản; chữ ký landlord/tenant chưa có UI.
-   - **Không có UI xem lại** biên bản đã tạo — `useAssetHandovers` không ai gọi (mục 4.6), trang /assets không có tab handover.
+5. **Lịch sử bàn giao** (tab ở /assets): biên bản mới nhất theo bộ lọc toà, và lịch sử riêng của từng món. Lập biên bản đi từ hợp đồng (mục 2.6), trang này chỉ xem.
 
 ```mermaid
 flowchart TD
@@ -279,12 +286,12 @@ flowchart TD
     Act -->|Sửa| E["EditAssetDialog -> UPDATE/soft-delete"]
     Act -->|Di chuyển| MV["AssetMovementDialog -> INSERT asset_movements"]
     Act -->|Bảo trì| MT["AssetMaintenanceDialog -> INSERT asset_maintenance"]
-    Act -->|Bàn giao| HO["AssetHandoverDialog -> INSERT asset_handovers (contract_id)"]
+    T -->|Lịch sử bàn giao| HO["useRecentAssetHandovers"]
 ```
 
 **Ghi chú hiệu năng đã biết của /assets** (mô tả hiện trạng, chưa phải lỗi chặn nghiệp vụ):
 
-- 4 dialog (Create/Handover/Movement/Maintenance) được **mount vô điều kiện** ở cuối page (`open=false` vẫn mount) → mọi query bên trong bắn ngay khi vào `/assets`. Nặng nhất là `useContracts()` trong AssetHandoverDialog: kéo `CONTRACT_SELECT` khổng lồ (room/toà nhà + `contract_customers` full hồ sơ khách + `contract_services`…) cho **toàn bộ HĐ**, chỉ để đổ dropdown số HĐ.
+- 3 dialog (Create/Movement/Maintenance) được **mount vô điều kiện** ở cuối page (`open=false` vẫn mount).
 - Bảng `assets` bị fetch **trùng 2 lần** do queryKey khác nhau: page dùng `["assets", {filters}]`, còn Movement/MaintenanceDialog gọi `useAssets()` không tham số → `["assets", undefined]`.
 - Không phân trang/limit: `useAssets`/`useAssetMovements`/`useAssetMaintenance` kéo toàn bộ bảng về client; movements/maintenance fetch eager ngay cả khi đang ở tab Danh sách.
 - Tìm kiếm tên/mã/loại và lọc căn hộ chạy **client-side**, bỏ phí GIN index `idx_assets_search` và `idx_assets_room_id` (mục 2.7).
@@ -304,22 +311,19 @@ File: [`RoomDetailPage.tsx`](src/pages/rooms/RoomDetailPage.tsx) (route `/apartm
 
 - **Fetch**: query thẳng bảng `assets` bằng `useEffect + useState` thuần (KHÔNG qua `useAssets`, không cache react-query) — `select('id, name, code, condition, quantity, purchase_price, category_id')` theo `room_id = :id`, lọc `deleted_at IS NULL`, order theo `name`.
 - **Render**: bảng 5 cột (Mã tài sản, Tên, Số lượng, Tình trạng, Giá trị). Cột "Giá trị" hiển thị `purchase_price` đơn lẻ (KHÔNG nhân `quantity` như card "Giá trị tổng" ở `/assets`).
-- **Bug mapping enum tình trạng**: badge so sánh `condition === 'DAMAGED'` — giá trị **không tồn tại** trong enum `asset_condition` (NEW/GOOD/FAIR/POOR/BROKEN) nên nhánh "Hỏng"/destructive không bao giờ chạy; `FAIR` bị label "Bình thường" (lệch với "Khá" ở `/assets`); `NEW`/`POOR`/`BROKEN` rơi xuống hiển thị **mã enum thô**. Cùng 1 dữ liệu nhưng 2 trang hiển thị 2 kiểu — `CONDITION_CONFIG` chuẩn chỉ nằm cục bộ trong [`AssetsPage.tsx`](src/pages/assets/AssetsPage.tsx), chưa được tách ra module dùng chung.
+- **Tình trạng** dùng chung nhãn với `/assets` qua `assetConditionLabel`. Dưới bảng là **Lịch sử bàn giao** của phòng (biên bản nhận, trả của mọi khách từng ở).
 
-### 5.4 Trang Settings còn lại — Placeholder (chưa triển khai)
+### 5.4 Trang Settings còn lại
 
-- [`AssetTypesPage.tsx`](src/pages/settings/categories/AssetTypesPage.tsx) (`/settings/categories/asset-types`) — chỉ render `PlaceholderPage`. **Loại tài sản (`asset_categories`) hiện CHƯA có UI CRUD riêng** — chỉ được đọc để đổ dropdown trong CreateAssetDialog/filter. Muốn thêm loại phải insert trực tiếp DB.
-- [`AssetMovementsPage.tsx`](src/pages/settings/categories/AssetMovementsPage.tsx) (`/settings/categories/asset-movements`) — placeholder; lịch sử di chuyển thực tế xem ở tab trong `/assets`.
-- [`AssetMaintenancePage.tsx`](src/pages/settings/categories/AssetMaintenancePage.tsx) (`/settings/categories/asset-maintenance`) — placeholder; lịch sử bảo trì xem ở tab trong `/assets`.
-
-> Đây là chi tiết dễ gây hiểu nhầm: 3 route Settings trên tồn tại trong [`App.tsx`](src/App.tsx) nhưng chỉ là khung rỗng. Toàn bộ nghiệp vụ thực sự nằm ở `/assets`.
+- [`AssetTypesPage.tsx`](src/pages/settings/categories/AssetTypesPage.tsx) (`/settings/categories/asset-types`) — dựng [`AssetCatalogPage`](src/pages/settings/categories/AssetCatalogPage.tsx) với `asset_categories`: tìm, thêm, sửa loại. Không có nút xoá. Nút thêm và sửa hiện khi có quyền tương ứng của cả `asset_types` và `assets`.
+- [`AssetMovementsPage.tsx`](src/pages/settings/categories/AssetMovementsPage.tsx) và [`AssetMaintenancePage.tsx`](src/pages/settings/categories/AssetMaintenancePage.tsx) — đường dẫn cũ, tự chuyển sang `/assets?tab=movements` và `/assets?tab=maintenance`.
 
 ## 6. Liên kết sang domain khác (vào/ra)
 
-- **→ Hợp đồng (Contracts)**: `asset_handovers.contract_id` → `contracts.id`. AssetHandoverDialog load HĐ qua `useContracts`; RLS handover phân quyền theo `building_of_contract(contract_id)` (SELECT chỉ cần `can_access_building`, write mới cần `can_do_on_building('assets', …)` — mục 4.4). Trigger `update_asset_status_on_contract_change` bám trên `contracts` nhưng đã no-op (không còn ảnh hưởng). Domain này **không đọc `contracts.status`** nên không bị ảnh hưởng bởi thay đổi mô hình EXTENDED-bỏ/ACTIVE-only (2026-06-06).
-  - **Cầu nối "ngầm" 1 — mã loop `{#ASSETS_TABLE}` trong biểu mẫu HĐ, hiện luôn rỗng**: [`contractTemplateCodes.ts`](src/lib/contractTemplateCodes.ts) liệt kê mã `{#ASSETS_TABLE}…{/ASSETS_TABLE}` ("Bảng tài sản") cho người soạn template; [`contractTemplateEngine.ts`](src/lib/contractTemplateEngine.ts) (`buildContractTemplateData`) nhận tham số `assets` (default `[]`) và build `ASSETS_TABLE`. Nhưng [`PrintContractDialog.tsx`](src/components/contracts/PrintContractDialog.tsx) gọi `buildContractTemplateData({ contract, vehicles })` — **KHÔNG fetch/truyền assets của phòng** → bảng tài sản trong bản in HĐ **luôn rỗng**.
-  - **Cầu nối "ngầm" 2 — toggle `contract_asset_inspection`** trong Settings: dead setting, chưa flow nào tiêu thụ (mục 4.6).
-- **→ Toà nhà / Căn hộ (Buildings/Rooms)**: `assets.building_id`/`room_id`, `asset_movements.from_room_id`/`to_room_id`, `asset_warehouses.building_id` đều trỏ sang domain bất động sản. Vị trí tài sản = nguồn dữ liệu cho biết món đồ nằm ở căn nào — nhưng **không có đồng bộ ngược**: di chuyển không update `assets.room_id` (mục 2.3). Trang chi tiết căn hộ `/apartments/:id` tự query `assets` theo `room_id` để render tab "Tài sản trong căn hộ" (mục 5.3, có bug mapping enum).
+- **→ Hợp đồng (Contracts)**: `asset_handovers.contract_id` → `contracts.id`; nơi ghi và quyền ở mục 2.6 và 4.4. Trigger `update_asset_status_on_contract_change` bám trên `contracts` nhưng là hàm rỗng.
+  - **Bản in hợp đồng**: bản nháp lấy danh sách từ khoá `assets` của nháp, hộp In hợp đồng lấy biên bản đang hiệu lực của phòng. Mẫu có `{#ASSETS_TABLE}…{/ASSETS_TABLE}` thì điền vào bảng của mẫu; mẫu không có thì tự thêm phụ lục «Danh mục tài sản bàn giao» ở cuối.
+  - **Cài đặt chưa dùng — toggle `contract_asset_inspection`** trong Settings: dead setting, chưa flow nào tiêu thụ (mục 4.6).
+- **→ Toà nhà / Căn hộ (Buildings/Rooms)**: `assets.building_id`/`room_id`, `asset_movements.from_room_id`/`to_room_id`, `asset_warehouses.building_id` đều trỏ sang domain bất động sản. Vị trí tài sản = nguồn dữ liệu cho biết món đồ nằm ở căn nào — nhưng **không có đồng bộ ngược**: di chuyển không update `assets.room_id` (mục 2.3). Trang chi tiết căn hộ `/apartments/:id` tự query `assets` theo `room_id` để render tab "Tài sản trong căn hộ" (mục 5.3).
 - **→ Nhà cung cấp (Suppliers/Danh mục)**: `assets.supplier_id` → `suppliers.id` — phục vụ truy nguồn mua sắm. `suppliers` nằm chung migration 006 và có module quyền `suppliers` riêng trong nhóm assets của [`permissions.ts`](src/lib/permissions.ts).
 - **→ Nhân sự (Profiles/RBAC)**: `asset_maintenance.assigned_to` → `profiles.id` — người xử lý bảo trì (UI hiện chỉ tự gán mình — mục 5.1 bước 4). Toàn bộ quyền truy cập domain dựa trên hệ RBAC (`can_do_on_building`/`can_access_org_entity`/`is_admin`).
 - **→ Cổ đông (Shareholders)**: từ 2026-06-03, cổ đông có quyền read-only `assets: view` và SELECT được `assets` + `asset_handovers` của đúng các toà mình có cổ phần (nhánh `building_shareholders` trong `can_access_building` — mục 4.4).

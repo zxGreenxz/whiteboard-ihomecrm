@@ -45,6 +45,7 @@ vi.mock('../CommissionVoucherModal',()=>({CommissionVoucherModal:()=>null}));
 vi.mock('../contract-form/GeneralSection', () => ({ GeneralSection: () => null }));
 vi.mock('../contract-form/CustomersSection', () => ({ CustomersSection: () => null }));
 vi.mock('../contract-form/ServicesSection', () => ({ ServicesSection: () => null }));
+vi.mock('../contract-form/AssetsSection', () => ({ AssetsSection: () => null }));
 vi.mock('../CustomerSelectionDialog', () => ({ CustomerSelectionDialog: () => null }));
 vi.mock('../ServiceSelectionDialog', () => ({ ServiceSelectionDialog: () => null }));
 vi.mock('@/components/ui/scroll-area', () => ({ ScrollArea: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));

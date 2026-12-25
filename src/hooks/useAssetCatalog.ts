@@ -39,7 +39,7 @@ export function assetChoiceError(
   options: { categories: Choice[]; suppliers: (Choice & { name: string })[]; buildings: Choice[]; rooms: (Choice & { building_id: string | null })[] },
   originalSupplier?: string | null,
 ) {
-  if (!options.categories.some(c => c.id === data.category_id)) return "Hãy chọn lại loại tài sản trong công ty.";
+  if (data.category_id && !options.categories.some(c => c.id === data.category_id)) return "Hãy chọn lại loại tài sản trong công ty.";
   if (supplierUnavailable(options.suppliers, data.supplier_id, originalSupplier)) {
     return "Nhà cung cấp không còn trong danh sách. Hãy chọn lại.";
   }

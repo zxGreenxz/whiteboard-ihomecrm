@@ -150,7 +150,7 @@ export const CONTRACT_TEMPLATE_CODE_SECTIONS: TemplateCodeSection[] = [
     title: "Bảng dữ liệu",
     codes: [
       { code: "{#TENANTS_TABLE}...{/TENANTS_TABLE}", label: "Bảng người thuê" },
-      { code: "{#ASSETS_TABLE}...{/ASSETS_TABLE}", label: "Bảng tài sản" },
+      { code: "{#ASSETS_TABLE}...{/ASSETS_TABLE}", label: "Bảng tài sản: {index} {name} {quantity} {unit} {condition}" },
       { code: "{#FEES_TABLE}...{/FEES_TABLE}", label: "Bảng phí DV" },
       { code: "{#VEHICLES_TABLE}...{/VEHICLES_TABLE}", label: "Bảng phương tiện" },
       { code: "{#fees}...{/fees}", label: "Danh sách phí" },

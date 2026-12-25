@@ -30,6 +30,7 @@ import type { ContractWithRelations } from "@/types/contract";
 import { useRenewContract } from "@/hooks/useContractOperations";
 import { isCommissionReasonValid, COMMISSION_REASON_MESSAGE, COMMISSION_REASON_MAX } from '@/lib/commissionAudit';
 import { fetchRenewalEndDate, RENEWAL_QUICK_MONTHS } from '@/lib/contractRenewalEndDate';
+import { MissingAssetsNote } from './assets/MissingAssetsNote';
 
 interface RenewDialogProps {
   lockPrice?: boolean;
@@ -217,6 +218,8 @@ export function RenewDialog({ open, onOpenChange, contract, lockPrice = false }:
                 </FormItem>
               )}
             />
+
+            <MissingAssetsNote contract={contract} />
 
             <DialogFooter>
               <Button

@@ -30,6 +30,8 @@ vi.mock('@/hooks/useContractExitSettlementDrafts', () => ({
   useSaveContractExitSettlementDraft: () => ({ mutateAsync: spies.save, isPending: false }),
   useDiscardContractExitSettlementDraft: () => ({ mutateAsync: spies.discard, isPending: false }),
 }));
+vi.mock('@/hooks/useAssetHandovers', async () => (await import('./assetHandoversFixture')).assetHandoverHooks);
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ data: null }) }));
 vi.mock('@/hooks/useContracts', () => ({ useUnpaidInvoices: () => ({ data: [], isError: false, isPending: false }) }));
 vi.mock('@/hooks/useInvoices', () => ({ useExcessAmount: () => ({ data: 0, isError: false, isPending: false }) }));
 const accounts = vi.hoisted(() => ({ data: [] as { id: string; name: string; is_virtual: boolean }[], isSuccess: false }));

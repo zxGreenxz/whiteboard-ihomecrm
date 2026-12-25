@@ -1,5 +1,5 @@
 import { memo, useCallback, useMemo, useState } from "react";
-import { Plus, Search, FileText, ArrowRightLeft, Wrench, Package } from "lucide-react";
+import { Plus, Search, ArrowRightLeft, Wrench, Package } from "lucide-react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import { useAssetCatalog } from "@/hooks/useAssetCatalog";
@@ -22,7 +22,7 @@ import { useBuildings } from "@/hooks/useBuildings";
 import { useRooms } from "@/hooks/useRooms";
 import { CreateAssetDialog } from "@/components/assets/CreateAssetDialog";
 import { EditAssetDialog } from "@/components/assets/EditAssetDialog";
-import { AssetHandoverDialog } from "@/components/assets/AssetHandoverDialog";
+import { AssetHandoverHistoryDialog, RecentAssetHandovers } from "@/components/assets/AssetHandoverHistory";
 import { AssetMovementDialog } from "@/components/assets/AssetMovementDialog";
 import { AssetMaintenanceDialog } from "@/components/assets/AssetMaintenanceDialog";
 import { formatCurrency } from "@/lib/utils";
@@ -45,13 +45,14 @@ interface AssetRowProps {
   index: number;
   measureRef: MeasureRef | undefined;
   onEdit?: (asset: AssetWithRelations) => void;
+  onHistory: (asset: AssetWithRelations) => void;
 }
 
 /**
  * Một dòng tài sản — memo: gõ tìm kiếm chỉ dựng lại dòng vào/ra cửa sổ ảo
  * hoá, dòng còn nguyên (cùng object, cùng callback) bỏ qua.
  */
-const AssetRow = memo(function AssetRow({ asset, index, measureRef, onEdit }: AssetRowProps) {
+const AssetRow = memo(function AssetRow({ asset, index, measureRef, onEdit, onHistory }: AssetRowProps) {
   const condition = CONDITION_CONFIG[asset.condition as keyof typeof CONDITION_CONFIG];
   return (
     <TableRow ref={measureRef} data-index={index}>
@@ -72,9 +73,14 @@ const AssetRow = memo(function AssetRow({ asset, index, measureRef, onEdit }: As
       <TableCell>{asset.supplier?.name || "-"}</TableCell>
       <TableCell>{asset.purchase_date || "-"}</TableCell>
       <TableCell>
-        {onEdit && <Button size="sm" variant="outline" onClick={() => onEdit(asset)}>
-          Sửa
-        </Button>}
+        <div className="flex gap-2">
+          {onEdit && <Button size="sm" variant="outline" onClick={() => onEdit(asset)}>
+            Sửa
+          </Button>}
+          <Button size="sm" variant="outline" aria-label={`Lịch sử bàn giao của ${asset.name}`} onClick={() => onHistory(asset)}>
+            Lịch sử
+          </Button>
+        </div>
       </TableCell>
     </TableRow>
   );
@@ -84,6 +90,7 @@ const tabs = [
   ["list", "Danh sách tài sản", "Tài sản"],
   ["movements", "Lịch sử di chuyển", "Di chuyển"],
   ["maintenance", "Lịch sử sửa chữa", "Sửa chữa"],
+  ["handovers", "Lịch sử bàn giao", "Bàn giao"],
 ] as const;
 
 const AssetsPage = () => {
@@ -94,17 +101,17 @@ const AssetsPage = () => {
   const { data: perms } = useMyPermissions();
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [editDialogOpen, setEditDialogOpen] = useState(false);
-  const [handoverDialogOpen, setHandoverDialogOpen] = useState(false);
   const [movementDialogOpen, setMovementDialogOpen] = useState(false);
   const [maintenanceDialogOpen, setMaintenanceDialogOpen] = useState(false);
   const [selectedAsset, setSelectedAsset] = useState<AssetWithRelations | null>(null);
+  const [historyAsset, setHistoryAsset] = useState<AssetWithRelations | null>(null);
   const [categoryFilter, setCategoryFilter] = usePersistedState<string>("flt:assets:" + org + ":category", "ALL");
   const [conditionFilter, setConditionFilter] = usePersistedState<string>("flt:assets:" + org + ":condition", "ALL");
   const [buildingFilter, setBuildingFilter] = usePersistedState<string>("flt:assets:" + org + ":building", "ALL");
   const [roomFilter, setRoomFilter] = usePersistedState<string>("flt:assets:" + org + ":room", "ALL");
   const [searchQuery, setSearchQuery] = usePersistedState("flt:assets:" + org + ":search", "");
 
-  const buildingsQuery = useBuildings({ enabled: list });
+  const buildingsQuery = useBuildings({ enabled: list || tab === "handovers" });
   const roomsQuery = useRooms(buildingFilter !== "ALL" ? buildingFilter : undefined, { enabled: list });
   const buildings = (buildingsQuery.data ?? []).filter(b => !!org && b.organization_id === org);
   const rooms = (roomsQuery.data ?? []).filter(r => !!org && "organization_id" in r && r.organization_id === org);
@@ -148,6 +155,19 @@ const AssetsPage = () => {
   const buildingsLoading = buildingsQuery.data === undefined && !buildingsQuery.isError;
   const roomsLoading = roomsQuery.data === undefined && !roomsQuery.isError;
   const categoriesLoading = categoriesQuery.data === undefined && !categoriesQuery.isError;
+  const buildingSelect = (
+    <SearchableSelect
+      value={buildingFilter}
+      onValueChange={(val) => { setBuildingFilter(val); setRoomFilter("ALL"); }}
+      className="w-full md:w-[180px]"
+      disabled={buildingsLoading}
+      placeholder={buildingsLoading ? <InlineSkeleton label="danh sách toà nhà" width="6rem" /> : "Toà nhà"}
+      options={[
+        { value: 'ALL', label: 'Tất cả toà nhà' },
+        ...buildings.map((b) => ({ value: b.id, label: b.name })),
+      ]}
+    />
+  );
 
   return (
     <MainLayout
@@ -167,12 +187,6 @@ const AssetsPage = () => {
           <Button variant="outline" className="h-11" onClick={() => setMaintenanceDialogOpen(true)}>
             <Wrench className="w-4 h-4 mr-2" />
             {list ? "Bảo trì" : "Tạo phiếu sửa chữa"}
-          </Button>
-        )}
-        {list && canUse(perms, "contracts", "handover") && (
-          <Button variant="outline" className="h-auto min-h-11 whitespace-normal" onClick={() => setHandoverDialogOpen(true)}>
-            <FileText className="w-4 h-4 mr-2" />
-            Biên bản bàn giao
           </Button>
         )}
         {list && canUse(perms, "assets", "create") && (
@@ -195,7 +209,7 @@ const AssetsPage = () => {
         />
       </QueryRegion>}
 
-      <nav aria-label="Các mục tài sản" className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1 md:flex">
+      <nav aria-label="Các mục tài sản" className="grid grid-cols-4 gap-1 rounded-xl bg-muted p-1 md:flex">
         {tabs.map(([key, name, short]) => {
           const next = new URLSearchParams(params);
           if (key === "list") next.delete("tab");
@@ -220,17 +234,7 @@ const AssetsPage = () => {
                 className="pl-9"
               />
             </div>
-            <SearchableSelect
-              value={buildingFilter}
-              onValueChange={(val) => { setBuildingFilter(val); setRoomFilter("ALL"); }}
-              className="w-full md:w-[180px]"
-              disabled={buildingsLoading}
-              placeholder={buildingsLoading ? <InlineSkeleton label="danh sách toà nhà" width="6rem" /> : "Toà nhà"}
-              options={[
-                { value: 'ALL', label: 'Tất cả toà nhà' },
-                ...buildings.map((b) => ({ value: b.id, label: b.name })),
-              ]}
-            />
+            {buildingSelect}
             <SearchableSelect
               value={roomFilter}
               onValueChange={setRoomFilter}
@@ -295,11 +299,15 @@ const AssetsPage = () => {
                 </TableRow>
               }
               renderRow={(asset, index, measureRef) => (
-                <AssetRow key={asset.id} asset={asset} index={index} measureRef={measureRef} onEdit={canUse(perms, "assets", "edit", asset.building_id) ? handleEdit : undefined} />
+                <AssetRow key={asset.id} asset={asset} index={index} measureRef={measureRef} onEdit={canUse(perms, "assets", "edit", asset.building_id) ? handleEdit : undefined} onHistory={setHistoryAsset} />
               )}
             />
           </Card>
           </QueryRegion>
+      </div> : tab === "handovers" ? <div className="space-y-4">
+          {buildingSelect}
+          <QueryRegion label="danh sách toà nhà" queries={[buildingsQuery]} skeleton="none"><></></QueryRegion>
+          <RecentAssetHandovers buildingId={buildingFilter !== "ALL" ? buildingFilter : null} />
       </div> : <AssetHistory key={tab} maintenance={tab === "maintenance"} />}
 
       {/* Dialogs */}
@@ -307,7 +315,7 @@ const AssetsPage = () => {
       {selectedAsset && (
         <EditAssetDialog open={editDialogOpen} onOpenChange={setEditDialogOpen} asset={selectedAsset} allowDelete={canUse(perms, "assets", "delete", selectedAsset.building_id)} />
       )}
-      <AssetHandoverDialog open={handoverDialogOpen} onOpenChange={setHandoverDialogOpen} />
+      {historyAsset && <AssetHandoverHistoryDialog asset={historyAsset} onClose={() => setHistoryAsset(null)} />}
       <AssetMovementDialog open={movementDialogOpen} onOpenChange={setMovementDialogOpen} />
       <AssetMaintenanceDialog open={maintenanceDialogOpen} onOpenChange={setMaintenanceDialogOpen} />
     </MainLayout>

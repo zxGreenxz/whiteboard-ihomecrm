@@ -36,10 +36,11 @@ vi.mock('@/hooks/contracts/useContractDetailData', () => ({
 }));
 vi.mock('../ContractMobileActions', () => ({ ContractMobileActions: () => <div data-testid="contract-actions" /> }));
 vi.mock('../ContractInfoTab', () => ({ ContractInfoTab: () => null }));
+vi.mock('../ContractAssetsCard', () => ({ ContractAssetsCard: ({ contract, mobile }: { contract: { id: string }; mobile?: boolean }) => <div data-testid="contract-assets">{contract.id} {mobile ? 'điện thoại' : 'máy tính'}</div> }));
 vi.mock('../ContractInvoicesTab', () => ({ ContractInvoicesTab: () => null }));
 vi.mock('../ContractPaymentsTab', () => ({ ContractPaymentsTab: () => null }));
 vi.mock('../ContractHistoryTab', () => ({ ContractHistoryTab: () => null }));
-vi.mock('../desktop/ContractDetailDesktop', () => ({ ContractDetailDesktop: ({ commissionFollowup }: { commissionFollowup: ReactNode }) => <main>{commissionFollowup}</main> }));
+vi.mock('../desktop/ContractDetailDesktop', () => ({ ContractDetailDesktop: ({ commissionFollowup, assetsCard }: { commissionFollowup: ReactNode; assetsCard: ReactNode }) => <main>{commissionFollowup}{assetsCard}</main> }));
 vi.mock('@/components/contracts/RenewDialog', () => ({ RenewDialog: () => null }));
 vi.mock('@/components/contracts/TransferRoomDialog', () => ({ TransferRoomDialog: () => null }));
 vi.mock('@/components/contracts/TerminateDialog', () => ({ TerminateDialog: () => null }));
@@ -98,6 +99,14 @@ it.each([true, false])('giữ cả hai panel không trùng React key khi mobile=
   } finally {
     errors.mockRestore();
   }
+});
+it.each([[true, 'điện thoại'], [false, 'máy tính']])('có thẻ tài sản bàn giao khi mobile=%s', (mobile, frame) => {
+  viewport.mobile = mobile;
+  render(<MemoryRouter><ContractDetailView id="contract" onBack={() => {}} /></MemoryRouter>);
+  expect(screen.getByTestId('contract-assets').textContent).toBe(`contract ${frame}`);
+  if (!mobile) return;
+  fireEvent.click(screen.getByRole('button', { name: 'Hoá đơn' }));
+  expect(screen.queryByTestId('contract-assets')).toBeNull();
 });
 it('đặt nội dung thanh lý bên trong vùng cuộn mobile để không bị màn fullscreen che', () => {
   show();

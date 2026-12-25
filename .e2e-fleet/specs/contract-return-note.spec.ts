@@ -17,6 +17,10 @@ const BUILDING_ID = 'e2e00000-0000-4000-8000-000000000003';
 const CASE_ID = 'e2e00000-0000-4000-8000-000000000004';
 const UPDATED_AT = '2026-09-29T03:00:00.000Z';
 const STAFF_ID = 'e2e00000-0000-4000-8000-000000000005';
+const STOCK = [
+  { id: 'e2e00000-0000-4000-8000-000000000006', name: 'Tủ lạnh', quantity: 1, condition: 'GOOD', updated_at: UPDATED_AT },
+  { id: 'e2e00000-0000-4000-8000-000000000007', name: 'Ghế gỗ', quantity: 4, condition: 'GOOD', updated_at: UPDATED_AT },
+];
 const KINDS = [
   { value: 'NATURAL_EXPIRY', label: 'Hết hạn hợp đồng', sample: 'Khách trả phòng do hết hạn hợp đồng.' },
   { value: 'EARLY_RETURN', label: 'Trả phòng trước hạn', sample: 'Khách trả phòng trước thời hạn hợp đồng.' },
@@ -123,12 +127,16 @@ interface Audit {
   blocked: string[];
   writes: Record<string, unknown>[];
   drafts: Record<string, unknown>[];
+  handovers: Record<string, unknown>[];
+  order: string[];
+  /** Đồ trong kho của phòng; mặc định phòng chưa khai tài sản. */
+  stock: typeof STOCK;
   reads: number;
 }
 const audits = new Map<Page, Audit>();
 
 test.beforeEach(async ({ page }) => {
-  const audit: Audit = { errors: [], blocked: [], writes: [], drafts: [], reads: 0 };
+  const audit: Audit = { errors: [], blocked: [], writes: [], drafts: [], handovers: [], order: [], stock: [], reads: 0 };
   audits.set(page, audit);
   let saved: Record<string, unknown> | null = null;
   // Nháp bước quyết toán (20261030104546): lưu/đọc/bỏ trên bộ nhớ của route, version tăng như sequence máy chủ.
@@ -145,6 +153,7 @@ test.beforeEach(async ({ page }) => {
       if (rpc === 'confirm_contract_return_v2') {
         if (body.p_initial_kind === 'EARLY_RETURN') expect(body.p_early_terms).toEqual({ early_reason: 'LANDLORD_AGREEMENT' });
         audit.writes.push(body);
+        audit.order.push(rpc);
         saved = {
           id: CASE_ID, organization_id: ORG_ID, building_id: BUILDING_ID,
           contract_id: CONTRACT_ID, room_at_handover_id: ROOM_ID,
@@ -175,6 +184,14 @@ test.beforeEach(async ({ page }) => {
           actual_move_out_on: saved.actual_move_out_on, exit_state: saved.state, exit_version: 1, current_kind: saved.current_kind,
           old_contract_deposit_paid: 4000000, pending_link: false, hold_open: false, history: [] }] });
       }
+      if (rpc === 'record_asset_handover_v1') {
+        audit.handovers.push(body);
+        audit.order.push(rpc);
+        return route.fulfill({ json: { id: 'e2e00000-0000-4000-8000-000000000008', contract_id: CONTRACT_ID, room_id: ROOM_ID,
+          type: body.p_type, handover_date: body.p_handover_date, created_at: UPDATED_AT, room_name: 'Phòng thử UI', building_name: 'Tòa thử UI',
+          customer_name: null, actor_name: 'Nhân viên thử UI', notes: null, items: { version: 1, items: body.p_items }, photos: [],
+          voided_at: null, void_reason: null, exit_case_id: CASE_ID } });
+      }
       if (rpc === 'read_contract_transfer_links_v1') return route.fulfill({ json: [] });
       if (rpc === 'list_contract_exit_settlement_drafts_v1') {
         expect(body.p_case_ids).toEqual([CASE_ID]);
@@ -203,6 +220,8 @@ test.beforeEach(async ({ page }) => {
     if (url.origin === base && url.pathname === '/rest/v1/meters' && request.method() === 'GET') {
       return route.fulfill({ json: [] });
     }
+    if (url.origin === base && url.pathname === '/rest/v1/assets' && request.method() === 'GET') return route.fulfill({ json: audit.stock });
+    if (url.origin === base && url.pathname === '/rest/v1/asset_handovers' && request.method() === 'GET') return route.fulfill({ json: [] });
     if (url.origin === base && !url.pathname.startsWith('/rest/') && ['GET', 'HEAD'].includes(request.method())) {
       return route.continue();
     }
@@ -360,6 +379,27 @@ test('lưu nháp ở bước quyết toán: hồ sơ vẫn chờ, "Mở bản nh
   expect(audit.drafts[1]).toMatchObject({ p_expected_version: 41, p_payload: { refund: savedRefund } });
   expect(audit.writes).toHaveLength(1);
   await page.screenshot({ path: test.info().outputPath('return-note-draft.png'), animations: 'disabled' });
+});
+
+test('kiểm đồ khách trả: món mất thành dòng gợi ý chưa tính tiền, thanh lý xong mới ghi biên bản', async ({ page }) => {
+  audits.get(page)!.stock = STOCK;
+  const dialog = await openReturn(page);
+  await dialog.getByRole('radio', { name: 'Hết hạn hợp đồng', exact: true }).check();
+  await dialog.getByRole('textbox', { name: /Nội dung thanh lý/ }).fill('Khách trả phòng, thiếu một ghế.');
+  await dialog.getByRole('radiogroup', { name: /Ghế gỗ/ }).getByRole('radio', { name: 'Mất', exact: true }).click();
+  await dialog.getByLabel('SL mất', { exact: true }).fill('1');
+  await dialog.getByRole('button', { name: 'Tiếp tục quyết toán ngay', exact: true }).click();
+  const settlement = page.getByRole('dialog', { name: /Quyết toán — Khách/ });
+  await expect(settlement.locator('input[value="Đền mất: Ghế gỗ (1 cái)"]')).toBeVisible();
+  await settlement.getByRole('button', { name: /Lập hoá đơn & [Tt]hanh lý/ }).click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Xác nhận thanh lý', exact: true }).click();
+  await expect(settlement).not.toBeVisible();
+  const audit = audits.get(page)!;
+  // Trả phòng xong hộp đổi tiêu đề sang bước lưu biên bản rồi mới gửi lệnh lưu, nên phải chờ lệnh đó.
+  await expect.poll(() => audit.order).toEqual(['confirm_contract_return_v2', 'record_asset_handover_v1']);
+  expect(JSON.stringify(audit.writes[0].p_settlement)).not.toContain('Ghế gỗ');
+  expect(audit.handovers[0]).toMatchObject({ p_contract_id: CONTRACT_ID, p_room_id: ROOM_ID, p_type: 'CHECK_OUT', p_items: [
+    { name: 'Tủ lạnh', quantity: 1, result: 'OK' }, { name: 'Ghế gỗ', quantity: 4, result: 'MISSING', affected_quantity: 1 }] });
 });
 
 for (const kind of KINDS) {

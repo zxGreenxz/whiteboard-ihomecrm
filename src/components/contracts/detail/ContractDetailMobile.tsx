@@ -27,6 +27,7 @@ interface Props extends Pick<ContractMobileSettlementStatusProps,
   perms: Parameters<typeof canUse>[0];
   customers: NonNullable<ContractWithRelations['contract_customers']>;
   commissionFollowup?: ReactNode;
+  assetsCard?: ReactNode;
   exitCasePanel?: ReactNode;
   onBack: () => void;
   onEdit: () => void;
@@ -111,6 +112,7 @@ export function ContractDetailMobile(props: Props) {
                 onOpenCustomer={(id) => navigate(`/customers/${id}`)}
               />
             )}
+            {tab === 'info' && props.assetsCard}
             {tab === 'invoices' && <ContractDetailRegion label="hóa đơn của hợp đồng" queries={[props.queryStates?.invoices]} skeleton="list" rows={4}><ContractInvoicesTab invoices={invoices} /></ContractDetailRegion>}
             {tab === 'payments' && <ContractDetailRegion label="thanh toán của hợp đồng" queries={[props.queryStates?.invoices]} skeleton="list" rows={4}><ContractPaymentsTab invoices={invoices} /></ContractDetailRegion>}
             {tab === 'history' && <ContractDetailRegion label="lịch sử hợp đồng" queries={[props.queryStates?.history]} skeleton="lines" rows={5}><ContractHistoryTab history={history} /></ContractDetailRegion>}

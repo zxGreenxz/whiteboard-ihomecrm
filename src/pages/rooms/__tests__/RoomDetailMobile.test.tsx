@@ -6,7 +6,7 @@ import RoomDetailPage from "../RoomDetailPage";
 import RoomsMobilePage from "../RoomsMobilePage";
 import { formatCurrency } from "@/lib/utils";
 
-const h = vi.hoisted(() => ({ denied: false, contractsFailed: false }));
+const h = vi.hoisted(() => ({ denied: false, contractsFailed: false, assetsFailed: false }));
 const room = {
   id: "r1", name: "101", building_id: "b", building: { id: "b", name: "Toà A" },
   floor: 1, status: "AVAILABLE", rent_price: 3000000, max_occupants: 3, deposit_amount: 1200000,
@@ -31,12 +31,21 @@ vi.mock("@/hooks/useRoomsWithContracts", () => ({
 vi.mock("@/hooks/usePropertyDetailQueries", () => ({
   useRoomDetailContracts: () => query([contract], h.contractsFailed),
   useRoomDetailTenants: () => query([tenant]),
-  useRoomDetailAssets: () => query([{ id: "a1", name: "Bàn", quantity: 1, value: 0 }]),
+  useRoomDetailAssets: () => query([{ id: "a1", name: "Bàn", quantity: 1, value: 0, condition: "FAIR" }], h.assetsFailed),
   useRoomDetailInvoices: () => query([{
     id: "i1", invoice_number: "INV01", due_date: "2026-03-10", total_amount: 90000,
     status: "PARTIAL_PAID", contract: { id: "c1", tenant: { full_name: "Tên cũ" } },
   }]),
 }));
+vi.mock("@/hooks/useAssetHandovers", () => ({
+  HANDOVER_HISTORY_LIMIT: 100,
+  useRoomAssetHandovers: () => query([{
+    id: "bb1", contract_id: "c1", room_id: "r1", type: "CHECK_IN", handover_date: "2026-01-02", created_at: "2026-01-02T03:00:00Z",
+    customer_name: "Khách A", actor_name: null, notes: null, lines: [], photos: [], voided_at: null, void_reason: null, exit_case_id: null,
+  }]),
+  useVoidAssetHandover: () => ({ mutate: vi.fn(), isPending: false }),
+}));
+vi.mock("@/components/ui/attachment-lightbox", () => ({ AttachmentLightbox: () => null }));
 vi.mock("@/components/layout/MainLayout", () => ({ default: () => null }));
 vi.mock("@/components/rooms/EditRoomDialog", () => ({ EditRoomDialog: () => null }));
 vi.mock("@/components/rooms/RoomTurnoverPanel", () => ({ RoomTurnoverPanel: () => <input aria-label="Dọn sửa" /> }));
@@ -49,6 +58,7 @@ afterEach(() => {
   sessionStorage.clear();
   h.denied = false;
   h.contractsFailed = false;
+  h.assetsFailed = false;
 });
 
 function open(origin?: "search" | "list") {
@@ -93,7 +103,8 @@ it("shows linked cards, retains an unfinished form and returns to search", async
   select("Hợp đồng");
   expect(screen.getByRole("link", { name: /^HD01/ }).getAttribute("href")).toBe("/contracts/c1");
   select("Tài sản");
-  expect(screen.getByText("Bàn")).toBeTruthy();
+  expect(screen.getByText("Bàn").closest(".cd-citem")!.textContent).toContain("Khá");
+  expect(screen.getByText("Nhận phòng").closest("summary")!.textContent).toContain("Khách A");
   select("Hoá đơn");
   const invoice = screen.getByRole("link", { name: /INV01/ });
   expect(invoice.getAttribute("href")).toBe("/invoices/i1");
@@ -113,6 +124,16 @@ it("redacts a cached room after access is lost and opens the list for a direct l
   expect(document.body.textContent).not.toMatch(/101|Toà A|Ghi chú riêng|Khách A/);
   fireEvent.click(screen.getByRole("button", { name: "Quay lại" }));
   expect(screen.getByPlaceholderText("Tìm phòng, mã căn hộ…")).toBeTruthy();
+});
+
+it("still shows the handover history when the room asset list fails", async () => {
+  h.assetsFailed = true;
+  open("search");
+  await screen.findByLabelText("Dọn sửa");
+  select("Tài sản");
+  expect(screen.getByText("Chưa tải được tài sản.")).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Lịch sử bàn giao" })).toBeTruthy();
+  expect(screen.getByText("Nhận phòng")).toBeTruthy();
 });
 
 it("keeps basic details but hides contract, tenant and status if contract access fails", async () => {

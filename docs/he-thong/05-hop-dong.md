@@ -125,13 +125,9 @@ Mục đích: lưu tính toán tài chính khi thanh lý.
 
 > Nhiều cột tài chính được **trigger `auto_calculate_termination_financials` tự tính (BEFORE INSERT/UPDATE) và ĐÈ LÊN giá trị truyền vào** (xem mục 4.2) — frontend không cần tính tay, nhưng cũng nghĩa là số RPC truyền vào audit bị đè: RPC move-out đánh PAID mọi hoá đơn **trước** khi insert audit, nên trigger tính lại `outstanding_debt ≈ 0` (mất số nợ thật đã quyết toán); `prorated_*` cũng bị tính lại theo công thức cũ dù RPC không dùng prorate.
 
-### 2.8. `asset_handovers` — biên bản bàn giao tài sản (10 cột)
+### 2.8. `asset_handovers` — biên bản tài sản theo hợp đồng
 
-Mục đích: biên bản nhận/trả phòng kèm danh mục tài sản.
-
-- `type` (text, CHECK `CHECK_IN`/`CHECK_OUT`), `handover_date`, `items` (jsonb NOT NULL — `[{asset_id, quantity, condition, notes}]`).
-- `landlord_signature`, `tenant_signature` (URL ảnh ký).
-- Liên kết domain **Tài sản**: được dùng qua `useAssets` ([src/hooks/useAssets.ts](../../src/hooks/useAssets.ts)), không có UI riêng trong trang Hợp đồng.
+Danh sách đồ lúc nhận phòng, lúc trả phòng và danh sách ghi theo hợp đồng khi khách chưa tới ngày nhận. `create_contract_v2` nhận khoá tuỳ chọn `assets` và ghi trong cùng giao dịch; bản nháp giữ danh sách ở khoá `assets` của payload. Cột, luật ghi và quyền: [10-tai-san.md mục 2.6](10-tai-san.md).
 
 ### Enum liên quan
 

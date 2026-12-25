@@ -25,7 +25,7 @@ import {recordWriteBlocked,recordWriteMessage} from "@/lib/recordWriteOutcome";
 const assetSchema = z.object({
   code: z.string().optional(),
   name: z.string().min(1, "Tên tài sản là bắt buộc"),
-  category_id: z.string().min(1, "Phải chọn loại tài sản"),
+  category_id: z.string(),
   supplier_id: z.string().optional(),
   quantity: z.number().min(1, "Số lượng phải >= 1"),
   condition: z.enum(["NEW", "GOOD", "FAIR", "POOR", "BROKEN"]),
@@ -103,6 +103,7 @@ export function EditAssetDialog({ open, onOpenChange, asset, allowDelete = false
   const onSubmit = async (data: AssetFormValues) => {
     if (blocked || sourceBlocked) return;
     form.clearErrors("root.server");
+    // Bỏ trống loại là hợp lệ.
     const message = assetChoiceError(data, { categories, suppliers, buildings, rooms }, asset.supplier_id);
     if (message) {
       form.setError("root.server", { type: "validate", message });
@@ -113,7 +114,7 @@ export function EditAssetDialog({ open, onOpenChange, asset, allowDelete = false
         id: asset.id,
         code: data.code || null,
         name: data.name,
-        category_id: data.category_id,
+        category_id: data.category_id || null,
         supplier_id: data.supplier_id || null,
         quantity: data.quantity,
         condition: data.condition,
@@ -178,10 +179,11 @@ export function EditAssetDialog({ open, onOpenChange, asset, allowDelete = false
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   <FormField control={form.control} name="category_id" render={({ field }) => (
                     <FormItem>
-                      <FormLabel>Loại tài sản *</FormLabel>
-                      <Select onValueChange={field.onChange} value={field.value}>
+                      <FormLabel>Loại tài sản</FormLabel>
+                      <Select onValueChange={value => field.onChange(value === '__none__' ? '' : value)} value={field.value || '__none__'}>
                         <FormControl><SelectTrigger><SelectValue placeholder="Chọn loại" /></SelectTrigger></FormControl>
                         <SelectContent>
+                          <SelectItem value="__none__">Không chọn</SelectItem>
                           {categories.map((cat) => (
                             <SelectItem key={cat.id} value={cat.id}>{cat.name}</SelectItem>
                           ))}

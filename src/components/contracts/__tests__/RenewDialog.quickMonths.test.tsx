@@ -5,6 +5,8 @@ import type { ContractWithRelations } from '@/types/contract';
 import { RenewDialog } from '../RenewDialog';
 // Nút "+6 / +12 tháng": ngày mới do hàm SQL dùng chung tính (service mock), điền vào ô ngày; lỗi thì báo và để người dùng chọn tay.
 const actions=vi.hoisted(()=>({renew:vi.fn(),fetch:vi.fn()}));
+vi.mock('@/hooks/useAssetHandovers', async () => (await import('./assetHandoversFixture')).assetHandoverHooks);
+vi.mock('@/hooks/useMyPermissions',()=>({useMyPermissions:()=>({data:{}})}));
 vi.mock('@/hooks/useContractOperations',()=>({useRenewContract:()=>({mutate:actions.renew,isPending:false})}));
 vi.mock('@/lib/contractRenewalEndDate',()=>({RENEWAL_QUICK_MONTHS:[6,12],fetchRenewalEndDate:actions.fetch}));
 vi.mock('@/components/ui/date-input',()=>({DateInput:({onChange,...props}:{onChange?:(value:string)=>void;id?:string;name?:string;value?:string})=><input {...props} onChange={event=>onChange?.(event.target.value)}/>}));
