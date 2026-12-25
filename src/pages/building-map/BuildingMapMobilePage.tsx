@@ -268,9 +268,9 @@ export default function BuildingMapMobilePage() {
                     {rooms.map((r) => {
                       const st = ST[r.displayStatus];
                       return (
-                        <button key={r.id} className={`bm-room ${st.cls}`} onClick={() => setDetail(r)}>
+                        <button key={r.id} className={`bm-room min-w-0 ${st.cls}`} onClick={() => setDetail(r)}>
                           <div className="bm-room-h">
-                            <span className="rno">{r.name}</span>
+                            <span className="rno [overflow-wrap:anywhere]">{r.name}</span>
                             <span className="rdot" />
                           </div>
                           <div className="rprice">
@@ -293,7 +293,7 @@ export default function BuildingMapMobilePage() {
 
           {detail && (
             <div className="sheet-ov" onClick={() => setDetail(null)}>
-              <div className="sheet" onClick={(e) => e.stopPropagation()}>
+              <div className="sheet [overflow-wrap:anywhere]" onClick={(e) => e.stopPropagation()}>
                 <div className="sheet-grab" />
                 <div className="vd-hd">
                   <div className="vd-hd-t">CĂN HỘ {detail.name}</div>

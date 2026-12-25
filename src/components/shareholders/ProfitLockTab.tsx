@@ -1,3 +1,4 @@
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { QueryRegion, type RegionQuery } from "@/components/errors/QueryRegion";
 import { LoadingState, RefreshBar } from "@/components/loading/LoadingState";
 import { focusFirstError } from "@/lib/formErrors";
@@ -116,15 +117,6 @@ interface FormState {
   scopeKey: string;
   drafts: ProfitCloseDraftMap;
   dirty: Record<string, true>;
-}
-
-function useDebouncedValue<T>(value: T, delayMs: number): T {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), delayMs);
-    return () => clearTimeout(timer);
-  }, [value, delayMs]);
-  return debounced;
 }
 
 function SignedAdjustmentInput({

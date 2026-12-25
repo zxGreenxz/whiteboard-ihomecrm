@@ -1,3 +1,4 @@
+import { customerDisplayDate as formatDate } from '@/lib/customerDisplayDate';
 import { useState, Suspense } from 'react';
 import { lazyPhonePage } from '@/lib/lazyWithRetry';
 import { useNavigate, useParams } from 'react-router-dom';
@@ -52,15 +53,6 @@ const VEHICLE_TYPE_LABELS: Record<string, string> = {
   ELECTRIC_BIKE: 'Xe điện',
   OTHER: 'Khác',
 };
-
-function formatDate(dateStr: string | null | undefined): string {
-  if (!dateStr) return '—';
-  try {
-    return new Date(dateStr).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
-  } catch {
-    return '—';
-  }
-}
 
 function formatCurrency(amount: number | null | undefined): string {
   if (amount == null) return '—';

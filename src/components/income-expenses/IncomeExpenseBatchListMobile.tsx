@@ -1,3 +1,4 @@
+import { compactAmount as compact } from "@/lib/amountDisplay";
 import { Building2, Layers } from "lucide-react";
 import type { IncomeExpenseBatchSummary } from "@/hooks/useIncomeExpenses";
 import type { VoucherActions } from "@/hooks/income-expenses/useVoucherActions";
@@ -17,14 +18,6 @@ interface Props {
   /** Đang tìm hoặc đang lọc: danh sách trống thì nói câu này thay cho «chưa có phiếu». */
   khongKhop?: ChuTrong | null;
 }
-
-const compact = (n: number) => {
-  const a = Math.abs(n);
-  if (a >= 1e9) return (n / 1e9).toFixed(1).replace(/\.0$/, "") + "tỷ";
-  if (a >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, "") + "tr";
-  if (a >= 1e3) return (n / 1e3).toFixed(0) + "k";
-  return n.toLocaleString("vi-VN");
-};
 
 /**
  * Phiếu tổng (batch) — danh sách thẻ warm-neutral cho mobile. Mỗi thẻ = 1 đợt:

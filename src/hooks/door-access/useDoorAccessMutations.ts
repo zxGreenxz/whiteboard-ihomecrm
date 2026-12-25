@@ -53,16 +53,23 @@ export function useRemoteUnlockPending(caller: DoorAccessCaller | null, deviceId
   );
 }
 
+function refreshDeviceHistory(
+  client: ReturnType<typeof useQueryClient>,
+  caller: DoorAccessCaller | null,
+  deviceId: string,
+  list: "tempPasswords" | "links",
+) {
+  void client.invalidateQueries({ queryKey: doorKeys[list](caller, deviceId) });
+  void client.invalidateQueries({ queryKey: doorKeys.logs(caller, deviceId) });
+}
+
 export function useCreateTempPassword(caller: DoorAccessCaller | null) {
   const client = useQueryClient();
   return useMutation({
     ...feedback,
     gcTime: 0,
     mutationFn: (input: CreateTempPasswordInput) => doorAccessEdge(need(caller)).createTempPassword(input),
-    onSettled: (_data, _error, input) => {
-      void client.invalidateQueries({ queryKey: doorKeys.tempPasswords(caller, input.deviceId) });
-      void client.invalidateQueries({ queryKey: doorKeys.logs(caller, input.deviceId) });
-    },
+    onSettled: (_data, _error, input) => refreshDeviceHistory(client, caller, input.deviceId, "tempPasswords"),
   });
 }
 
@@ -72,10 +79,7 @@ export function useDeleteTempPassword(caller: DoorAccessCaller | null) {
     ...feedback,
     mutationFn: (input: { deviceId: string; passwordId: number }) =>
       doorAccessEdge(need(caller)).deleteTempPassword(input.deviceId, input.passwordId),
-    onSettled: (_data, _error, input) => {
-      void client.invalidateQueries({ queryKey: doorKeys.tempPasswords(caller, input.deviceId) });
-      void client.invalidateQueries({ queryKey: doorKeys.logs(caller, input.deviceId) });
-    },
+    onSettled: (_data, _error, input) => refreshDeviceHistory(client, caller, input.deviceId, "tempPasswords"),
   });
 }
 
@@ -97,10 +101,7 @@ export function useLinkKey(caller: DoorAccessCaller | null) {
   return useMutation({
     ...feedback,
     mutationFn: (input: LinkKeyInput) => doorAccessRepository.linkKey(need(caller).organizationId, input),
-    onSettled: (_data, _error, input) => {
-      void client.invalidateQueries({ queryKey: doorKeys.links(caller, input.deviceId) });
-      void client.invalidateQueries({ queryKey: doorKeys.logs(caller, input.deviceId) });
-    },
+    onSettled: (_data, _error, input) => refreshDeviceHistory(client, caller, input.deviceId, "links"),
   });
 }
 
@@ -110,10 +111,7 @@ export function useUnlinkKey(caller: DoorAccessCaller | null) {
     ...feedback,
     mutationFn: (input: { deviceId: string; linkId: string }) =>
       doorAccessRepository.unlinkKey(need(caller).organizationId, input.linkId),
-    onSettled: (_data, _error, input) => {
-      void client.invalidateQueries({ queryKey: doorKeys.links(caller, input.deviceId) });
-      void client.invalidateQueries({ queryKey: doorKeys.logs(caller, input.deviceId) });
-    },
+    onSettled: (_data, _error, input) => refreshDeviceHistory(client, caller, input.deviceId, "links"),
   });
 }
 

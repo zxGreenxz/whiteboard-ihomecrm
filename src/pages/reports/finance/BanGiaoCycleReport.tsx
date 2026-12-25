@@ -1,3 +1,5 @@
+import { formatHandoverAmount as fmt } from '@/lib/amountDisplay';
+import { HandoverStat } from './HandoverStat';
 import { QueryRegion } from "@/components/errors/QueryRegion";
 // =============================================
 // Báo cáo "Chu kỳ Thu → Bàn giao" theo tòa quản lý.
@@ -27,8 +29,6 @@ import { usePersistedState, usePersistedDateRange } from '@/hooks/usePersistedSt
 import { useStaffUsers } from '@/hooks/useStaffUsers';
 import { useAuth } from '@/hooks/useAuth';
 
-const fmt = (n: number | null | undefined) =>
-  new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(n || 0);
 const toDate = (d: Date) => format(d, 'yyyy-MM-dd');
 const fmtDT = (d?: string | null) => {
   if (!d) return '';
@@ -67,15 +67,6 @@ export default function BanGiaoCycleReport() {
   const s = data?.summary;
   const buildings = data?.buildings ?? [];
   const timeline = data?.timeline ?? [];
-
-  const stat = (label: string, value: number | undefined, tone?: string) => (
-    <Card>
-      <CardContent className="pt-5">
-        <div className="text-xs font-medium text-muted-foreground">{label}</div>
-        <div className={`mt-1 text-xl font-bold tabular-nums ${tone ?? ''}`}>{fmt(value)}</div>
-      </CardContent>
-    </Card>
-  );
 
   return (
     <MainLayout>
@@ -116,10 +107,10 @@ export default function BanGiaoCycleReport() {
 
         <QueryRegion label="chu kỳ thu và bàn giao" queries={[collectionCycleReportQuery, staffUsersQuery]} skeleton="cards" rows={4}>
         <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-4">
-          {stat('Đã thu (kỳ)', s?.collected_period, 'text-emerald-700')}
-          {stat('Đã bàn giao (kỳ)', s?.handed_over_period, 'text-blue-700')}
-          {stat('Chưa thu (hiện tại)', s?.outstanding_current, 'text-red-700')}
-          {stat('Tổng đã lên HĐ', s?.total_billed_current)}
+          <HandoverStat label="Đã thu (kỳ)" value={s?.collected_period} tone="text-emerald-700" />
+          <HandoverStat label="Đã bàn giao (kỳ)" value={s?.handed_over_period} tone="text-blue-700" />
+          <HandoverStat label="Chưa thu (hiện tại)" value={s?.outstanding_current} tone="text-red-700" />
+          <HandoverStat label="Tổng đã lên HĐ" value={s?.total_billed_current} />
         </div>
 
         {/* Timeline theo mốc bàn giao */}
