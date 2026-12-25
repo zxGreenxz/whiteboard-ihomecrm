@@ -7,7 +7,8 @@
 --   2. Thu tiền và huỷ lần thu lấy dòng công ty FOR SHARE rồi mới xin khoá độc quyền. Hai người bấm cùng lúc thì chờ chéo nhau
 --      (40P01). 20261222073146 đã nêu đúng ba hàm này ở mục «chưa sửa».
 --   3. Hoàn tiền hoá đơn lấy trần là SỐ ĐÃ THU, không trừ số khách phải trả và phần dư đã giữ làm tiền thừa: hoá đơn thu đủ vẫn
---      lập được phiếu hoàn trọn số tiền, và cùng một khoản dư trả được hai lần.
+--      lập được phiếu hoàn trọn số tiền, và cùng một khoản dư trả được hai lần. Trần đó cũng chỉ xét lúc LẬP: huỷ lần thu xong vẫn
+--      chi được phiếu hoàn đã lập.
 --
 -- LÀM GÌ
 --   1. thu_chi_la_nguoi_thu_v1: «người đang bấm là người thu của lần thu này và còn quyền thu tiền ở toà đó». Cả hàm nói nút
@@ -16,13 +17,18 @@
 --      thu, tiền phòng đã trừ lương: giữ nguyên.
 --   2. Thứ tự khoá của đường thu tiền hoá đơn: CÔNG TY → đợt thu → hoá đơn → phiếu → sổ. Lấy khoá công ty ở câu đầu bằng
 --      lock_org_for_decision_v1, bỏ FOR SHARE trên organizations. Đổi thu_chi_khoa_de_huy_v1, change_collection_tender_method_v1 và
---      undo_invoice_payment_compat_v1 theo cùng thứ tự: để chúng khoá hoá đơn trước công ty thì sinh cặp chờ chéo mới.
+--      undo_invoice_payment_compat_v1 theo cùng thứ tự: để chúng khoá hoá đơn trước công ty thì sinh cặp chờ chéo mới. Thanh lý và bỏ
+--      cọc sửa hoá đơn rồi mới xin khoá công ty, nên bốn cửa của chúng cũng khoá công ty trước: CÔNG TY → hợp đồng → hoá đơn.
 --   3. invoice_refund_parts_v1: một công thức duy nhất cho số còn hoàn được
 --        = đã thu − phần không phải tiền còn giữ của khách − đang giữ hoặc đã hoàn − còn phải thu của hoá đơn, không âm.
---      Hàm lập phiếu hoàn và cửa đọc mới public.invoice_refundable_v1 (cho nút trên web) cùng dùng nó.
+--      Hàm lập phiếu hoàn và cửa đọc mới public.invoice_refundable_v1 (cho nút trên web) cùng dùng nó. Khách chuyển sang phòng rẻ hơn thì
+--      tổng hoá đơn giữ nguyên, phần giảm nằm ở lần chuyển phòng: phiếu hoàn của nó huỷ rồi vẫn lập lại được đúng số đó.
+--   4. Phiếu hoàn còn sống không bao giờ vượt phần dư: bấm Chi thì xét lại, và lần thu làm phần dư thiếu đi thì không huỷ được trước khi
+--      huỷ phiếu hoàn. Nút và hàm ghi cùng hỏi invoice_refund_pay_block_v1 và invoice_refund_conflict_v1.
+--   5. Câu báo khi huỷ phiếu lương chưa chi hoặc vừa hoàn tác: không nói «phần đã trả giảm» vì số đó không đổi.
 --
 -- KHÔNG ĐỔI
---   Phiếu hoàn khi chuyển phòng: tổng hoá đơn được giữ nguyên, phần giảm nằm ở chính phiếu hoàn, nên giữ trần cũ (không quá số đã thu).
+--   Trần của phiếu hoàn do chính lần chuyển phòng lập: không quá số đã thu trừ các phiếu hoàn còn sống.
 --   record_invoice_payment_v4 còn kiểu khoá cũ nhưng web và Hermes không gọi.
 --
 -- GIÁ PHẢI TRẢ: các lần thu, huỷ thu trong CÙNG công ty xếp hàng từ đầu hàm thay vì từ giữa hàm. Khác công ty không ảnh hưởng nhau.
@@ -61,33 +67,95 @@ REVOKE ALL ON FUNCTION app_private.thu_chi_la_nguoi_thu_v1(uuid) FROM PUBLIC, an
 --     tiền khách đưa vào payments.amount, phần dư chép sang tiền thừa để trừ kỳ sau; cấn trừ khi thanh lý (CT) thì không có tiền vào sổ.
 --     Thu kiểu mới chỉ ghi phần áp vào hoá đơn nên ra 0.
 --   pending, refunded: phiếu hoàn Chưa chi, phiếu hoàn Đã chi. Huỷ phiếu hoàn thì khoản đó tự rời khỏi hai số này.
---   Chuyển phòng giữ nguyên tổng hoá đơn, phần giảm nằm ở phiếu hoàn ⇒ số phải thu bớt đúng phần đó.
-CREATE OR REPLACE FUNCTION app_private.invoice_refund_parts_v1(p_invoice_ids uuid[])
- RETURNS TABLE(invoice_id uuid, refundable numeric, pending numeric, refunded numeric, credited numeric)
+--   surplus: phần dư chưa trừ phiếu hoàn. refundable = surplus − pending − refunded, không âm.
+-- Chuyển phòng (giam): tổng hoá đơn giữ nguyên, phần giảm nằm ở lần chuyển SAU CÙNG của hoá đơn = các khoản hoàn còn sống lúc đó + khoản
+--   hoàn của lần đó. Tính theo lần chuyển chứ không theo phiếu hoàn, nên huỷ phiếu vẫn lập lại được. Ai đã hạ tổng hoá đơn sau đó thì bớt
+--   đúng phần đã hạ, để không giảm hai lần.
+--   Phiếu hoàn của chuyển phòng làm tròn số đã thu lên nghìn (room_transfer_invoice_balance_v1), nên ở đây làm tròn y như vậy.
+-- p_bo_thanh_toan: tính như thể các thanh toán này đã huỷ.
+CREATE OR REPLACE FUNCTION app_private.invoice_refund_parts_v1(p_invoice_ids uuid[], p_bo_thanh_toan uuid[] DEFAULT NULL)
+ RETURNS TABLE(invoice_id uuid, refundable numeric, pending numeric, refunded numeric, credited numeric, surplus numeric)
  LANGUAGE sql
  STABLE SECURITY DEFINER
  SET search_path TO 'pg_catalog', 'public', 'app_private'
 AS $function$
-  SELECT i.id,
-         CASE WHEN i.deleted_at IS NOT NULL OR i.status = 'CANCELLED'::public.invoice_status THEN 0::numeric
-              ELSE GREATEST(COALESCE(i.paid_amount, 0) - tra.credited - hoan.pending - hoan.refunded
-                            - GREATEST(GREATEST(COALESCE(i.total_amount, 0), 0) - hoan.chuyen_phong, 0), 0) END,
-         hoan.pending, hoan.refunded, tra.credited
+  SELECT i.id, GREATEST(du.du - hoan.pending - hoan.refunded, 0), hoan.pending, hoan.refunded, tra.credited, du.du
     FROM public.invoices i
     CROSS JOIN LATERAL (
-      SELECT COALESCE(sum(GREATEST(p.amount - (COALESCE(p.received_amount, p.amount) - COALESCE(p.credit_amount, 0)), 0)), 0) AS credited
+      SELECT COALESCE(sum(GREATEST(p.amount - (COALESCE(p.received_amount, p.amount) - COALESCE(p.credit_amount, 0)), 0))
+                      FILTER (WHERE NOT COALESCE(p.id = ANY (p_bo_thanh_toan), false)), 0) AS credited,
+             COALESCE(sum(p.amount) FILTER (WHERE p.id = ANY (p_bo_thanh_toan)), 0) AS bo
         FROM public.payments p WHERE p.invoice_id = i.id AND p.reversed_at IS NULL) tra
     CROSS JOIN LATERAL (
       SELECT COALESCE(sum(r.amount) FILTER (WHERE r.reservation_state = 'HELD'), 0) AS pending,
-             COALESCE(sum(r.amount) FILTER (WHERE r.reservation_state = 'CONSUMED'), 0) AS refunded,
-             COALESCE(sum(r.amount) FILTER (WHERE EXISTS (
-               SELECT 1 FROM app_private.room_transfer_rent_events e WHERE e.refund_reservation_id = r.id)), 0) AS chuyen_phong
+             COALESCE(sum(r.amount) FILTER (WHERE r.reservation_state = 'CONSUMED'), 0) AS refunded
         FROM app_private.invoice_refund_reservations r
        WHERE r.invoice_id = i.id AND r.organization_id = i.organization_id
          AND r.reservation_state IN ('HELD', 'CONSUMED')) hoan
+    CROSS JOIN LATERAL (
+      SELECT COALESCE(GREATEST(max(c.giam) - GREATEST(COALESCE((
+               SELECT -sum(a.delta) FROM public.invoice_adjustments a
+                WHERE a.invoice_id = i.id AND a.adjusted_at > max(c.luc) AND a.idempotency_key NOT LIKE 'room-transfer:%'), 0), 0), 0), 0) AS giam
+        FROM (SELECT first_value(COALESCE(e.prior_refunds, 0) + COALESCE(r.amount, 0)) OVER (ORDER BY e.move_date DESC) AS giam,
+                     -- Phiếu hoàn huỷ rồi lập lại đúng số cũ: mốc là phiếu đầu tiên, không thì tổng hoá đơn hạ ở giữa bị quên.
+                     (SELECT min(r0.created_at) FROM app_private.invoice_refund_reservations r0 WHERE r0.invoice_id = r.invoice_id AND r0.amount = r.amount) AS luc
+                FROM app_private.room_transfer_rent_events e
+                LEFT JOIN app_private.invoice_refund_reservations r ON r.id = e.refund_reservation_id
+               WHERE e.organization_id = i.organization_id AND e.contract_id = i.contract_id
+                 AND (e.invoiced_id = i.id OR r.invoice_id = i.id)) c) cp
+    CROSS JOIN LATERAL (SELECT GREATEST(COALESCE(i.paid_amount, 0) - tra.bo, 0) AS thu, GREATEST(COALESCE(i.total_amount, 0), 0) AS tong) d
+    CROSS JOIN LATERAL (
+      SELECT CASE WHEN i.deleted_at IS NOT NULL OR i.status = 'CANCELLED'::public.invoice_status THEN 0::numeric
+                  ELSE GREATEST(CASE WHEN cp.giam > 0 THEN GREATEST(d.thu, LEAST(ceil(d.thu / 1000) * 1000, d.tong)) ELSE d.thu END
+                                - tra.credited - GREATEST(d.tong - cp.giam, 0), 0) END AS du) du
    WHERE i.id = ANY (p_invoice_ids);
 $function$;
-REVOKE ALL ON FUNCTION app_private.invoice_refund_parts_v1(uuid[]) FROM PUBLIC, anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION app_private.invoice_refund_parts_v1(uuid[], uuid[]) FROM PUBLIC, anon, authenticated, service_role;
+
+-- Bấm Chi phiếu hoàn: câu từ chối khi các phiếu hoàn còn sống của hoá đơn vượt phần dư; được chi thì NULL.
+CREATE OR REPLACE FUNCTION app_private.invoice_refund_pay_block_v1(p_voucher uuid)
+ RETURNS text
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public', 'app_private'
+AS $function$
+  SELECT CASE WHEN x.pending + x.refunded <= x.surplus THEN NULL
+              WHEN x.surplus <= 0 THEN 'Hoá đơn này không còn tiền dư để hoàn: lần thu đã huỷ hoặc số phải thu đã tăng. Thu đủ hoá đơn trước, hoặc huỷ phiếu hoàn này.'
+              ELSE format('Hoá đơn này chỉ dư %s mà các phiếu hoàn đã lập cộng lại %s. Thu đủ hoá đơn trước, hoặc huỷ phiếu hoàn này rồi lập lại đúng số dư.',
+                          app_private.thu_chi_tien_v1(x.surplus), app_private.thu_chi_tien_v1(x.pending + x.refunded)) END
+    FROM app_private.invoice_refund_reservations r
+    CROSS JOIN LATERAL app_private.invoice_refund_parts_v1(ARRAY[r.invoice_id]) x
+   WHERE r.refund_voucher_id = p_voucher AND r.reservation_state = 'HELD';
+$function$;
+REVOKE ALL ON FUNCTION app_private.invoice_refund_pay_block_v1(uuid) FROM PUBLIC, anon, authenticated, service_role;
+
+-- Huỷ các thanh toán này (cùng một hoá đơn) thì phải huỷ phiếu hoàn nào trước: mã phiếu, mới nhất trước; không vướng thì NULL.
+CREATE OR REPLACE FUNCTION app_private.invoice_refund_conflict_v1(p_thanh_toan uuid[])
+ RETURNS text
+ LANGUAGE plpgsql
+ STABLE SECURITY DEFINER
+ SET search_path TO 'pg_catalog', 'public', 'app_private'
+AS $function$
+DECLARE
+  v_hd uuid;
+  v_ma text;
+BEGIN
+  SELECT p.invoice_id INTO v_hd FROM public.payments p
+   WHERE p.id = ANY (p_thanh_toan) AND p.reversed_at IS NULL
+     AND EXISTS (SELECT 1 FROM app_private.invoice_refund_reservations r
+                  WHERE r.organization_id = p.organization_id AND r.invoice_id = p.invoice_id AND r.reservation_state IN ('HELD', 'CONSUMED'))
+   LIMIT 1;
+  IF v_hd IS NULL THEN RETURN NULL; END IF;
+  SELECT string_agg(COALESCE(e.code, e.name), ', ' ORDER BY s.truoc) INTO v_ma
+    FROM app_private.invoice_refund_parts_v1(ARRAY[v_hd], p_thanh_toan) x
+    JOIN (SELECT r.refund_voucher_id, COALESCE(sum(r.amount) OVER (ORDER BY r.created_at DESC, r.id ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING), 0) AS truoc
+            FROM app_private.invoice_refund_reservations r
+           WHERE r.invoice_id = v_hd AND r.reservation_state IN ('HELD', 'CONSUMED')) s ON x.pending + x.refunded - s.truoc > x.surplus
+    JOIN public.income_expenses e ON e.id = s.refund_voucher_id;
+  RETURN v_ma;
+END
+$function$;
+REVOKE ALL ON FUNCTION app_private.invoice_refund_conflict_v1(uuid[]) FROM PUBLIC, anon, authenticated, service_role;
 
 -- Cửa đọc cho web: nút Hoàn trả khách hiện khi refundable > 0. Hoá đơn ở toà người bấm không có quyền ghi nhận thanh toán thì bỏ qua,
 -- đúng quyền mà create_invoice_refund_obligation_v2 đòi.
@@ -126,25 +194,75 @@ DO $va_than_ham$
 DECLARE
   -- Thân do migration sau trong cùng đợt để lại: chạy lại tệp này thì giữ nguyên, không đè.
   c_ban_sau CONSTANT text[] := ARRAY[
-    'a25aa0a0fb056eda87653e4f4d18bf37', 'dc912a86c31148fe00de4e9f4a5fa91f', 'f0b670ca8790049992bc99bae2452a1d'];
+    '65be7087b5ecbc3440a122260e645eaa', 'c8d5767713d4c6d69474101e167e9397', 'd4a111837cdb3f8c995b8451ca4165a1',
+    'f0b670ca8790049992bc99bae2452a1d'];
   r record; v_oid oid; v_md5 text; v_def text; i int;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    -- Nút Huỷ phiếu thu: thêm người thu thật.
-    ('public.can_cancel_income_voucher_v1(uuid[])', 'fe1644323bd1f6cfbfa65154b91a739f', 'e7cb2bfc5597572af3e469835023872e', ARRAY[
+    -- Nút Huỷ phiếu thu: thêm người thu thật; còn phiếu hoàn dựa vào khoản thu này thì chưa huỷ được.
+    ('public.can_cancel_income_voucher_v1(uuid[])', 'fe1644323bd1f6cfbfa65154b91a739f', 'c8c3e8d98ac19b877442726aa79ea83b', ARRAY[
 ARRAY[$v0a$          AND v.user_id IS DISTINCT FROM v_actor THEN
       reason_code := 'NOT_OWNER';$v0a$,
 $v0b$          AND v.user_id IS DISTINCT FROM v_actor
           AND NOT app_private.thu_chi_la_nguoi_thu_v1(v.payment_collection_id) THEN
-      reason_code := 'NOT_OWNER';$v0b$]
+      reason_code := 'NOT_OWNER';$v0b$],
+ARRAY[$v1a$                reason_code := 'CREDIT_SPENT';
+              ELSE
+                eligible := true;
+              END IF;$v1a$,
+$v1b$                reason_code := 'CREDIT_SPENT';
+              ELSE
+                -- Khách đã được hoàn phần dư của hoá đơn này: huỷ phiếu hoàn trước.
+                blocking_voucher_code := app_private.invoice_refund_conflict_v1(ARRAY(SELECT p.id FROM public.payments p WHERE p.collection_id = v_coll.id));
+                IF blocking_voucher_code IS NOT NULL THEN reason_code := 'REFUND_ALIVE'; ELSE eligible := true; END IF;
+              END IF;$v1b$],
+ARRAY[$v2a$          reason_code := 'INVOICE_NO_PAYMENT';
+        ELSE
+          v_mode := 'MANUAL';
+          eligible := true;
+        END IF;$v2a$,
+$v2b$          reason_code := 'INVOICE_NO_PAYMENT';
+        ELSE
+          v_mode := 'MANUAL';
+          blocking_voucher_code := app_private.invoice_refund_conflict_v1(ARRAY[v.payment_id]);
+          IF blocking_voucher_code IS NOT NULL THEN reason_code := 'REFUND_ALIVE'; ELSE eligible := true; END IF;
+        END IF;$v2b$]
     ]),
-    -- Cửa Huỷ chung hỏi can_cancel_income_voucher_v1 nên tự theo luật mới; chỉ câu từ chối phải nói đúng người.
-    ('app_private.thu_chi_xet_huy_v1(public.income_expenses,jsonb)', '6a758c20fbd49ddf7ea50195f1cb0c4f', '51d90fd8a27c7e0f7f623ee4bbb1bd78', ARRAY[
+    -- Cửa Huỷ chung hỏi can_cancel_income_voucher_v1 nên tự theo luật mới; ở đây là câu từ chối, câu báo của phiếu lương, và tiền phòng
+    -- trừ vào lương (huỷ lương là huỷ luôn lần thu đó).
+    ('app_private.thu_chi_xet_huy_v1(public.income_expenses,jsonb)', '6a758c20fbd49ddf7ea50195f1cb0c4f', 'c2cf5bfcad8ca1495b4af937cb8f0870', ARRAY[
 ARRAY[$v0a$'Chỉ người đứng tên phiếu thu này hoặc chủ công ty huỷ được.'$v0a$,
-$v0b$'Chỉ người đã thu khoản này hoặc chủ công ty huỷ được.'$v0b$]
+$v0b$'Chỉ người đã thu khoản này hoặc chủ công ty huỷ được.'$v0b$],
+ARRAY[$v1a$        WHEN 'CREDIT_SPENT' THEN 'Tiền thừa của lần thu này đã cấn vào hoá đơn khác. Gỡ khoản cấn đó trước.'
+$v1a$,
+$v1b$        WHEN 'CREDIT_SPENT' THEN 'Tiền thừa của lần thu này đã cấn vào hoá đơn khác. Gỡ khoản cấn đó trước.'
+        WHEN 'REFUND_ALIVE' THEN format('Hoá đơn này còn phiếu hoàn khách %s. Huỷ phiếu đó trước rồi mới huỷ lần thu.', r.blocking_voucher_code)
+$v1b$],
+ARRAY[$v2a$      v_ef := v_ef || format('Bảng lương tháng %s của %s: phần đã trả giảm %s.',$v2a$,
+$v2b$      v_ef := v_ef || format(CASE WHEN v_tt = 'DA_CHI' THEN 'Bảng lương tháng %s của %s: phần đã trả giảm %s.'
+                                     ELSE 'Bảng lương tháng %s của %s: phần đã trả không đổi vì phiếu này chưa chi.' END,$v2b$],
+ARRAY[$v3a$          v_ly_do := app_private.thu_chi_khoa_ky_v1((SELECT e FROM public.income_expenses e WHERE e.id = r.id), 'huỷ');
+        END IF;$v3a$,
+$v3b$          v_ly_do := app_private.thu_chi_khoa_ky_v1((SELECT e FROM public.income_expenses e WHERE e.id = r.id), 'huỷ');
+          v_ma_sau := app_private.invoice_refund_conflict_v1(ARRAY[r.payment_id]);
+          IF v_ly_do IS NULL AND v_ma_sau IS NOT NULL THEN
+            v_ly_do := format('Hoá đơn tiền phòng trừ vào lương này còn phiếu hoàn khách %s. Huỷ phiếu đó trước.', v_ma_sau);
+          END IF;
+        END IF;$v3b$]
+    ]),
+    -- Chi phiếu hoàn hoá đơn: xét lại phần dư lúc chi, không chỉ lúc lập.
+    ('app_private.thu_chi_xet_chi_v1(public.income_expenses,jsonb)', '10bcbb8d3a9965036cd902a703609663', '7518214dddaeff72351fdb6ccd277a29', ARRAY[
+ARRAY[$v0a$      v_ly_do := 'Phiếu do luồng thu tiền hoá đơn giữ, không ghi sổ ở đây.';
+      v_ma := '42501';
+    END IF;$v0a$,
+$v0b$      v_ly_do := 'Phiếu do luồng thu tiền hoá đơn giữ, không ghi sổ ở đây.';
+      v_ma := '42501';
+    ELSIF v_flow = 'INVOICE_REFUND' THEN
+      v_ly_do := app_private.invoice_refund_pay_block_v1(p_ie.id);
+    END IF;$v0b$]
     ]),
     -- Huỷ lần thu: khoá công ty ngay câu đầu; thêm người thu thật.
-    ('public.reverse_invoice_collection_v5(uuid,date,text,text)', 'a0d7076b9317ca2bbb7eb680660ac5ee', '4cb13cdda68e34c4ab7ad7caa7efaa5a', ARRAY[
+    ('public.reverse_invoice_collection_v5(uuid,date,text,text)', 'a0d7076b9317ca2bbb7eb680660ac5ee', 'c4b61598ffa67bf2a09bd8cdad1e2d52', ARRAY[
 ARRAY[$v0a$  SELECT * INTO v_collection
   FROM public.invoice_payment_collections
   WHERE id = p_collection_id
@@ -167,10 +285,21 @@ ARRAY[$v3a$       AND NOT EXISTS (SELECT 1 FROM public.income_expenses src
                         WHERE src.id = v_tender.voucher_id AND src.user_id = v_actor) THEN$v3a$,
 $v3b$       AND NOT app_private.thu_chi_la_nguoi_thu_v1(p_collection_id)
        AND NOT EXISTS (SELECT 1 FROM public.income_expenses src
-                        WHERE src.id = v_tender.voucher_id AND src.user_id = v_actor) THEN$v3b$]
+                        WHERE src.id = v_tender.voucher_id AND src.user_id = v_actor) THEN$v3b$],
+ARRAY[$v4a$    RAISE EXCEPTION 'Credit của collection đã được sử dụng; phải unwind trước khi hoàn tác'
+      USING ERRCODE = '55000';
+  END IF;$v4a$,
+$v4b$    RAISE EXCEPTION 'Credit của collection đã được sử dụng; phải unwind trước khi hoàn tác'
+      USING ERRCODE = '55000';
+  END IF;
+  -- Khách đã được hoàn phần dư của hoá đơn này: huỷ phiếu hoàn trước, không thì tiền hoàn không còn căn cứ.
+  v_block := app_private.invoice_refund_conflict_v1(ARRAY(SELECT p.id FROM public.payments p WHERE p.collection_id = p_collection_id));
+  IF v_block IS NOT NULL THEN
+    RAISE EXCEPTION 'Hoá đơn này còn phiếu hoàn khách %. Huỷ phiếu đó trước rồi mới huỷ lần thu.', v_block USING ERRCODE = '55000';
+  END IF;$v4b$]
     ]),
     -- Hoàn tác một thanh toán: khoá công ty ngay câu đầu.
-    ('public.reverse_invoice_payment_v3(uuid,text,text)', 'eb7d4674808305377c83a3f5622409f6', '3dda6158941558824501be21c5b4e9db', ARRAY[
+    ('public.reverse_invoice_payment_v3(uuid,text,text)', 'eb7d4674808305377c83a3f5622409f6', '92018445c3feed83ad51bf80f99c0a77', ARRAY[
 ARRAY[$v0a$BEGIN
   SELECT payment.collection_id, building_row.organization_id,$v0a$,
 $v0b$BEGIN
@@ -188,7 +317,17 @@ ARRAY[$v2a$  IF v_collection_id IS NULL THEN
     PERFORM app_private.lock_org_for_decision_v1(v_org);
 $v2a$,
 $v2b$  IF v_collection_id IS NULL THEN
-$v2b$]
+$v2b$],
+ARRAY[$v3a$      RAISE EXCEPTION 'Đây là bút toán cấn trừ thanh lý, không phải khoản thu tiền để hoàn tác riêng'
+        USING ERRCODE = '55000';
+    END IF;$v3a$,
+$v3b$      RAISE EXCEPTION 'Đây là bút toán cấn trừ thanh lý, không phải khoản thu tiền để hoàn tác riêng'
+        USING ERRCODE = '55000';
+    END IF;
+    IF app_private.invoice_refund_conflict_v1(ARRAY[p_payment_id]) IS NOT NULL THEN
+      RAISE EXCEPTION 'Hoá đơn này còn phiếu hoàn khách %. Huỷ phiếu đó trước rồi mới huỷ lần thu.',
+        app_private.invoice_refund_conflict_v1(ARRAY[p_payment_id]) USING ERRCODE = '55000';
+    END IF;$v3b$]
     ]),
     -- Thu tiền hoá đơn: khoá công ty trước hoá đơn.
     ('public.record_invoice_collection_v5(uuid,date,jsonb,text,boolean,text,text,numeric,text)', '769d02736c40d9e722f48a48e1f5bebb', '20b10d2000f059fdb64f0da8f11b24dd', ARRAY[
@@ -264,7 +403,7 @@ $v1b$  SELECT c.organization_id INTO v_org FROM public.invoice_payment_collectio
 $v1b$]
     ]),
     -- Hoàn tác thanh toán từ web: khoá công ty trước thanh toán và hoá đơn.
-    ('public.undo_invoice_payment_compat_v1(uuid,text,text)', '810828247388c177f43673475b4306fa', '9238e2b7529484ae20f1846c6979e3d8', ARRAY[
+    ('public.undo_invoice_payment_compat_v1(uuid,text,text)', '810828247388c177f43673475b4306fa', 'b61e4c4155f17d9c8284d1e8bf46f9f2', ARRAY[
 ARRAY[$v0a$  SELECT payment_row.organization_id, invoice_row.building_id, invoice_row.id,$v0a$,
 $v0b$  -- Thứ tự khoá: công ty → thanh toán → hoá đơn → phiếu.
   SELECT p.organization_id INTO v_org FROM public.payments p WHERE p.id = p_payment_id;
@@ -273,10 +412,18 @@ $v0b$  -- Thứ tự khoá: công ty → thanh toán → hoá đơn → phiếu.
   SELECT payment_row.organization_id, invoice_row.building_id, invoice_row.id,$v0b$],
 ARRAY[$v1a$  PERFORM app_private.lock_org_for_decision_v1(v_org);
   SELECT allowed INTO v_authz$v1a$,
-$v1b$  SELECT allowed INTO v_authz$v1b$]
+$v1b$  SELECT allowed INTO v_authz$v1b$],
+ARRAY[$v2a$  PERFORM app_private.begin_accounting_chain_write_v1();
+$v2a$,
+$v2b$  IF app_private.invoice_refund_conflict_v1(ARRAY[p_payment_id]) IS NOT NULL THEN
+    RAISE EXCEPTION 'Hoá đơn này còn phiếu hoàn khách %. Huỷ phiếu đó trước rồi mới huỷ lần thu.',
+      app_private.invoice_refund_conflict_v1(ARRAY[p_payment_id]) USING ERRCODE = '55000';
+  END IF;
+  PERFORM app_private.begin_accounting_chain_write_v1();
+$v2b$]
     ]),
     -- Lập phiếu hoàn: trần là số còn hoàn được, không phải số đã thu.
-    ('app_private.reserve_invoice_refund_with_reason_v2(uuid,uuid,uuid,numeric,text,text,uuid,uuid,text,text)', 'e6ccb3c5ba1fe4522459acbbd331d0d1', 'dc7113f979b993d18f22a9e58dcde674', ARRAY[
+    ('app_private.reserve_invoice_refund_with_reason_v2(uuid,uuid,uuid,numeric,text,text,uuid,uuid,text,text)', 'e6ccb3c5ba1fe4522459acbbd331d0d1', 'fa04feb3749d22ebec6257d585a05199', ARRAY[
 ARRAY[$v0a$  v_live numeric(18,2);
 $v0a$,
 $v0b$  v_nguon text := COALESCE(p_system_source, 'invoice.refund');
@@ -324,7 +471,24 @@ $v2b$],
 ARRAY[$v3a$    'UNAPPROVED', p_org, NULL, COALESCE(p_system_source, 'invoice.refund'),$v3a$,
 $v3b$    'UNAPPROVED', p_org, NULL, v_nguon,$v3b$],
 ARRAY[$v4a$CASE WHEN COALESCE(p_system_source,'invoice.refund') = 'termination.refund'$v4a$,
-$v4b$CASE WHEN v_nguon = 'termination.refund'$v4b$]
+$v4b$CASE WHEN v_nguon = 'termination.refund'$v4b$],
+ARRAY[$v5a$  RETURNING id INTO v_existing.id;
+$v5a$,
+$v5b$  RETURNING id INTO v_existing.id;
+
+  -- Lập lại đúng khoản hoàn của một lần chuyển phòng mà phiếu cũ đã huỷ: lần chuyển đó trỏ sang phiếu mới, để lần chuyển sau trong cùng
+  -- kỳ còn thấy khoản đã hoàn.
+  IF p_system_source IS DISTINCT FROM 'room_transfer.refund' THEN
+    UPDATE app_private.room_transfer_rent_events e SET refund_reservation_id = v_existing.id
+     WHERE e.organization_id = p_org AND e.contract_id = v_inv.contract_id
+       AND e.move_date = (SELECT e2.move_date
+                            FROM app_private.room_transfer_rent_events e2
+                            JOIN app_private.invoice_refund_reservations r ON r.id = e2.refund_reservation_id
+                           WHERE e2.organization_id = p_org AND e2.contract_id = v_inv.contract_id AND r.invoice_id = p_invoice_id
+                             AND r.reservation_state IN ('RELEASED', 'REVERSED') AND r.amount = p_amount
+                           ORDER BY e2.move_date DESC LIMIT 1);
+  END IF;
+$v5b$]
     ]),
     -- Chuyển phòng gọi thẳng hàm lập phiếu hoàn bằng nguồn riêng; quyền và người lập kiểm như cửa công khai.
     ('app_private.settle_room_transfer_invoice_v1(jsonb,uuid,date)', 'd6cfc45b0ff7b45aca20b41de72a5cae', '35a2c7ed0f67d003fc1065658034b0b0', ARRAY[
@@ -341,6 +505,49 @@ $v1b$    SELECT * INTO nguoi FROM app_private.ie_compat_actor_v2(inv.organizatio
     reservation:=app_private.reserve_invoice_refund_with_reason_v2(inv.organization_id,inv.id,inv.building_id,reduction_refund,
       'REFUND_CONTRA_REVENUE','room_transfer.refund',nguoi.user_id,nguoi.membership_id,'room-transfer:'||gen_random_uuid()::text,reason);
 $v1b$]
+    ]),
+    -- Bỏ cọc và thanh lý sửa hoá đơn của hợp đồng rồi mới xin khoá công ty: khoá công ty trước, không thì chờ chéo với người đang thu tiền.
+    ('public.terminate_contract_forfeit(uuid,date,jsonb)', '90d7a59aabd9c393254b97b80ab6e480', 'f0843de19f20ea1a2864f006ae11926b', ARRAY[
+ARRAY[$v0a$  SELECT contract_row.room_id, contract_row.organization_id
+    INTO v_room, v_org$v0a$,
+$v0b$  -- Thứ tự khoá: công ty → hợp đồng → hoá đơn → phiếu, như đường thu tiền.
+  SELECT c.organization_id INTO v_org FROM public.contracts c WHERE c.id = p_contract_id AND c.deleted_at IS NULL;
+  PERFORM app_private.lock_org_for_decision_v1(v_org);
+
+  SELECT contract_row.room_id, contract_row.organization_id
+    INTO v_room, v_org$v0b$]
+    ]),
+    ('public.terminate_contract_forfeit_with_credit_v1(uuid,date,jsonb,text)', '69428aa18faa916f997c796a24419d1e', '94268cc7758e2b4cb3df0995a2865357', ARRAY[
+ARRAY[$v0a$  SELECT contract_row.organization_id INTO v_org
+  FROM public.contracts contract_row$v0a$,
+$v0b$  -- Thứ tự khoá: công ty → hợp đồng → hoá đơn → phiếu, như đường thu tiền.
+  SELECT c.organization_id INTO v_org FROM public.contracts c WHERE c.id = p_contract_id AND c.deleted_at IS NULL;
+  PERFORM app_private.lock_org_for_decision_v1(v_org);
+
+  SELECT contract_row.organization_id INTO v_org
+  FROM public.contracts contract_row$v0b$]
+    ]),
+    ('public.terminate_contract_move_out(uuid,date,numeric,numeric,numeric,numeric,text,jsonb,text,uuid,jsonb)', 'cd28634a91538a43936653ac34e1138d', '0420bf7649e1306b1ed1308bddaed9c9', ARRAY[
+ARRAY[$v0a$  SELECT
+    contract_row.room_id,
+    contract_row.organization_id,$v0a$,
+$v0b$  -- Thứ tự khoá: công ty → hợp đồng → hoá đơn → phiếu, như đường thu tiền.
+  SELECT c.organization_id INTO v_org FROM public.contracts c WHERE c.id = p_contract_id AND c.deleted_at IS NULL;
+  PERFORM app_private.lock_org_for_decision_v1(v_org);
+
+  SELECT
+    contract_row.room_id,
+    contract_row.organization_id,$v0b$]
+    ]),
+    ('public.terminate_contract_move_out_with_credit_v1(uuid,date,numeric,numeric,numeric,numeric,text,jsonb,text,uuid,text,jsonb)', 'dfffdc97765e2ce18223f90c81a79ffa', '8ad10e3dfd01e64666cefb74ca173bbc', ARRAY[
+ARRAY[$v0a$  SELECT contract_row.organization_id INTO v_org
+  FROM public.contracts contract_row$v0a$,
+$v0b$  -- Thứ tự khoá: công ty → hợp đồng → hoá đơn → phiếu, như đường thu tiền.
+  SELECT c.organization_id INTO v_org FROM public.contracts c WHERE c.id = p_contract_id AND c.deleted_at IS NULL;
+  PERFORM app_private.lock_org_for_decision_v1(v_org);
+
+  SELECT contract_row.organization_id INTO v_org
+  FROM public.contracts contract_row$v0b$]
     ])
   ) AS t(ham, md5_cu, md5_moi, cap) LOOP
     v_oid := pg_catalog.to_regprocedure(r.ham);
@@ -376,8 +583,8 @@ DECLARE
   r record; v_md5 text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public.cancel_income_voucher_v1(uuid,text)', 'dcd0e6f3e1140a271d6e605944b9ef37', '81d658b963f6bf91e2cea5f2b8739634'),
-    ('public.can_reverse_collection_v1(uuid[])', 'a5a7ba81231b967210bb6f069dc4b15e', '58744f7ac7810de2a5b25e845d688c0e'),
+    ('public.cancel_income_voucher_v1(uuid,text)', 'dcd0e6f3e1140a271d6e605944b9ef37', '4309ddee332f3d51c9fbafa36445d075'),
+    ('public.can_reverse_collection_v1(uuid[])', 'a5a7ba81231b967210bb6f069dc4b15e', 'cae9ed7f3533b576dff53d79a5ede9ff'),
     ('public.create_invoice_refund_obligation_v2(uuid,numeric,text,text,text)', 'b830487c198cfc50633eaadef2b9d829', '96b3d1062218d4dc03a71cbf68c83d12')
   ) AS t(ham, md5_cu, md5_moi) LOOP
     SELECT md5(replace(p.prosrc, chr(13), '')) INTO v_md5 FROM pg_catalog.pg_proc p WHERE p.oid = pg_catalog.to_regprocedure(r.ham);
@@ -580,6 +787,12 @@ BEGIN
       USING ERRCODE = 'P0001';
   END IF;
 
+  -- Khách đã được hoàn phần dư của hoá đơn này: huỷ phiếu hoàn trước.
+  v_counter_code := app_private.invoice_refund_conflict_v1(ARRAY[v.payment_id]);
+  IF v_counter_code IS NOT NULL THEN
+    RAISE EXCEPTION 'Hoá đơn này còn phiếu hoàn khách %. Huỷ phiếu đó trước rồi mới huỷ lần thu.', v_counter_code USING ERRCODE = '55000';
+  END IF;
+
   -- begin/end_accounting_chain_write_v1: guard_payment_canonical_link chỉ cho
   -- core-writer đổi payments.reversed_at.
   PERFORM app_private.begin_accounting_chain_write_v1();
@@ -688,6 +901,12 @@ BEGIN
       RETURN NEXT; CONTINUE;
     END IF;
 
+    -- Còn phiếu hoàn khách dựa vào khoản thu này: huỷ phiếu hoàn trước.
+    IF app_private.invoice_refund_conflict_v1(ARRAY(SELECT p.id FROM public.payments p WHERE p.collection_id = v_id)) IS NOT NULL THEN
+      collection_id := v_id; mode := 'BLOCKED'; reason_code := 'REFUND_ALIVE';
+      RETURN NEXT; CONTINUE;
+    END IF;
+
     -- KHOÁ KỲ: áp dụng cho CẢ HAI chế độ (xem mục 1).
     v_worst := NULL;
     FOR v_block IN
@@ -760,6 +979,10 @@ BEGIN
                    'public.change_collection_tender_method_v1(uuid,text,uuid,text,text)'::regprocedure,
                    'public.undo_invoice_payment_compat_v1(uuid,text,text)'::regprocedure,
                    'app_private.thu_chi_khoa_de_huy_v1(uuid)'::regprocedure,
+                   'public.terminate_contract_forfeit(uuid,date,jsonb)'::regprocedure,
+                   'public.terminate_contract_forfeit_with_credit_v1(uuid,date,jsonb,text)'::regprocedure,
+                   'public.terminate_contract_move_out(uuid,date,numeric,numeric,numeric,numeric,text,jsonb,text,uuid,jsonb)'::regprocedure,
+                   'public.terminate_contract_move_out_with_credit_v1(uuid,date,numeric,numeric,numeric,numeric,text,jsonb,text,uuid,text,jsonb)'::regprocedure,
                    'app_private.reserve_invoice_refund_with_reason_v2(uuid,uuid,uuid,numeric,text,text,uuid,uuid,text,text)'::regprocedure)
      AND (p.prosrc ~* 'for share of [^;]*org' OR position('PERFORM app_private.lock_org_for_decision_v1(' IN p.prosrc) = 0);
   IF v_ham IS NOT NULL THEN
@@ -768,7 +991,9 @@ BEGIN
 
   IF has_function_privilege('anon', 'public.invoice_refundable_v1(uuid[])', 'EXECUTE')
      OR NOT has_function_privilege('authenticated', 'public.invoice_refundable_v1(uuid[])', 'EXECUTE')
-     OR has_function_privilege('authenticated', 'app_private.invoice_refund_parts_v1(uuid[])', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'app_private.invoice_refund_parts_v1(uuid[],uuid[])', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'app_private.invoice_refund_pay_block_v1(uuid)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'app_private.invoice_refund_conflict_v1(uuid[])', 'EXECUTE')
      OR has_function_privilege('authenticated', 'app_private.thu_chi_la_nguoi_thu_v1(uuid)', 'EXECUTE') THEN
     RAISE EXCEPTION 'Quyền EXECUTE của hàm mới không đúng' USING ERRCODE = '55000';
   END IF;

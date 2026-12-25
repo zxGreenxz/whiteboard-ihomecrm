@@ -270,9 +270,9 @@ describe('useThuChiTraLuong', () => {
     });
   });
   it('nhân viên thường: một lệnh, đúng đầu vào của hợp đồng, không gửi tên nhân viên', async () => {
-    await expect(tra()({ ...vars, rentInvoiceId: 'hd-1', rentAmount: 500_000 })).resolves.toEqual({ voucherId: 'luong-1', postingId: 'p1', rentOffset: 500_000 });
+    await expect(tra()({ ...vars, expectedPaid: 0, rentInvoiceId: 'hd-1', rentAmount: 500_000 })).resolves.toEqual({ voucherId: 'luong-1', postingId: 'p1', rentOffset: 500_000 });
     expect(io.server.rpcCalls).toEqual([{ name: 'thu_chi_tra_luong_v1', args: { input: {
-      staffId: NV, periodMonth: '2026-11-01', takeHome: 4_000_000, cashbookId: 'a1', paidOn: '2026-12-05', note: null, evidenceIds: ['e1'], rentInvoiceId: 'hd-1', rentAmount: 500_000, idempotencyKey: expect.any(String),
+      staffId: NV, periodMonth: '2026-11-01', takeHome: 4_000_000, expectedPaid: 0, cashbookId: 'a1', paidOn: '2026-12-05', note: null, evidenceIds: ['e1'], rentInvoiceId: 'hd-1', rentAmount: 500_000, idempotencyKey: expect.any(String),
     } } }]);
     expect(io.toast.success).toHaveBeenCalledExactlyOnceWith('Đã trả lương cho Nhân viên mẫu.', { description: expect.stringMatching(/^Đã trừ 500\.000.*tiền phòng vào lương\.$/) });
     expect(pendingKeys()).toEqual([]);
@@ -297,6 +297,20 @@ describe('useThuChiTraLuong', () => {
     await expect(tra()({ ...ky, evidenceIds: ['e2'] })).resolves.toMatchObject({ voucherId: 'luong-2' });
     const lanGui = gui('thu_chi_tra_luong_v1').filter(input => input.periodMonth === '2026-12-01');
     expect(lanGui[1].idempotencyKey).toBe(lanGui[0].idempotencyKey);
+  });
+  it.each(['55000', 'PT409'])('máy chủ từ chối vì người khác vừa trả (%s): nói đúng câu của máy chủ, không để lại dấu treo', async code => {
+    cua('thu_chi_tra_luong_v1', () => ({ data: null, error: { code, message: 'Lương tháng 11/2026 của người này đã trả đủ.' } }));
+    await expect(tra()({ ...vars, expectedPaid: 0 })).rejects.toMatchObject({ outcome: 'failure' });
+    expect(io.toast.error).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('đã trả đủ'));
+    expect(pendingKeys()).toEqual([]);
+  });
+  it('lần trước trả xong mà rớt mạng, bảng lương tải lại đã cộng số đó: bấm lại vẫn gửi đúng mã cũ, không trả lần hai', async () => {
+    io.server.failNext('thu_chi_tra_luong_v1', 'rpc', 'drop-after');
+    await expect(tra()({ ...vars, expectedPaid: 0 })).rejects.toBeTruthy();
+    await tra()({ ...vars, expectedPaid: 4_000_000 }).catch(() => undefined);
+    const [dau, sau] = gui('thu_chi_tra_luong_v1');
+    expect(sau.idempotencyKey).toBe(dau.idempotencyKey);
+    expect(phieuLuong).toHaveLength(1); expect(pendingKeys()).toEqual([]);
   });
   it.each([['số tiền', { takeHome: 3_000_000 }], ['sổ quỹ', { cashbookId: 'a2' }], ['ngày chi', { paidOn: '2026-12-06' }], ['ghi chú', { note: 'Trả nốt' }]])('lần trước chưa rõ mà đổi %s: không đoán hộ, không gửi, giữ dấu và nói cách gỡ', async (_ten, doi) => {
     io.server.failNext('thu_chi_tra_luong_v1', 'rpc', 'drop-after');

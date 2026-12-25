@@ -41,7 +41,7 @@ import { AttachmentLightbox } from '@/components/ui/attachment-lightbox';
 import RecordPaymentDialog from '@/components/invoices/RecordPaymentDialog';
 import RecordRefundDialog from '@/components/invoices/RecordRefundDialog';
 import { useInvoiceRefundable } from '@/hooks/useInvoiceRefundable';
-import { cauThuVuot, daThuVuot, thuVuotConViec } from '@/lib/invoiceRefundable';
+import { cauThuVuot, coTheConHoan, daThuVuot, thuVuotConViec } from '@/lib/invoiceRefundable';
 import PrintInvoiceDialog from '@/components/invoices/PrintInvoiceDialog';
 import EditInvoiceDialog from '@/components/invoices/EditInvoiceDialog';
 import InvoiceAdjustmentHistory from './InvoiceAdjustmentHistory';
@@ -178,9 +178,11 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
   // giai đoạn chuyển tiếp để role cũ không mất nút.
   const canCancelPerm =
     !!invoice?.building_id && (canUse(perms, 'invoices', 'cancel', invoice.building_id) || canUse(perms, 'invoices', 'delete', invoice.building_id));
-  const thuVuot = !!invoice && daThuVuot(invoice);
-  const hoiHoan = canRecordPaymentPerm && thuVuot;
+  const hoiHoan = canRecordPaymentPerm && !!invoice && coTheConHoan(invoice);
   const phanHoan = useInvoiceRefundable(useMemo(() => (hoiHoan ? [id] : []), [hoiHoan, id])).data?.[id];
+  const canHoan = (phanHoan?.refundable ?? 0) > 0;
+  // Chuyển sang phòng rẻ hơn: hoá đơn thu đủ, không vượt tổng, vẫn còn tiền phải hoàn khách.
+  const thuVuot = !!invoice && (daThuVuot(invoice) || canHoan || (phanHoan?.pending ?? 0) > 0);
 
   // Lấy danh sách phiếu thu/chi APPROVED gắn với hoá đơn (declared trước early
   // returns để giữ thứ tự hooks ổn định giữa các render). payment_id là mối nối
@@ -315,15 +317,15 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
     .join(' - ');
 
   // Điều kiện hiển thị nút thao tác (dùng chung desktop + mobile).
-  const payIsRefund = total < 0 || paid > total;
+  const payIsRefund = total < 0 || paid > total || canHoan;
   // Thu vượt thì hoá đơn đã sang PAID: hiện nút theo số máy chủ nói còn hoàn được, không theo trạng thái.
   const showPay =
     canRecordPaymentPerm &&
-    (thuVuot
-      ? (phanHoan?.refundable ?? 0) > 0
-      : invoice.status === 'APPROVED' ||
-        invoice.status === 'PARTIAL_PAID' ||
-        invoice.status === 'OVERDUE');
+    (canHoan ||
+      (!daThuVuot(invoice) &&
+        (invoice.status === 'APPROVED' ||
+          invoice.status === 'PARTIAL_PAID' ||
+          invoice.status === 'OVERDUE')));
   // HĐ chưa thu tiền dùng sửa thường; HĐ đã thu tiền dùng luồng điều chỉnh
   // bất biến. Cả hai đều cần quyền invoices.edit và không áp dụng cho HĐ huỷ.
   const showEditBtn =
@@ -495,7 +497,7 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
               Icon: AlertCircle,
             }
           : { text: 'Đã trả khách đủ', cls: 'text-[hsl(152_60%_24%)]', Icon: CheckCircle }
-        : outstandingAmount < 0
+        : thuVuot
           ? {
               text: cauThuVuot(-outstandingAmount, phanHoan, formatCurrency),
               cls: thuVuotConViec(phanHoan) ? 'text-[#c2410c]' : 'text-[hsl(152_60%_24%)]',

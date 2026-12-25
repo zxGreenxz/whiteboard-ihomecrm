@@ -36,7 +36,7 @@ export function useSalaryPayment({ periodMonth, managers }: { periodMonth: strin
     if (!m) throw new FinancialWorkflowError('Không thấy dòng lương của người nhận. Tải lại bảng lương rồi trả lại.', 'failure', []);
     const rent = m.roomRentInvoice;
     return mutateAsync({
-      staffId: row.staffId, staffName: row.staffName, periodMonth, takeHome: row.amount,
+      staffId: row.staffId, staffName: row.staffName, periodMonth, takeHome: row.amount, expectedPaid: m.paid,
       cashbookId: place.cashbookId, paidOn: place.paidOn, note: place.note.trim() || null, evidenceIds: [], attachmentUrls: place.attachmentUrls,
       rentInvoiceId: rent?.invoiceId ?? null, rentAmount: rent?.amount ?? null, rentRemaining: rent?.remaining ?? null,
       profitQuote: salaryProfitQuoteFor(m, choice),

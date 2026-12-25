@@ -53,10 +53,11 @@ export function useThuChiTraLuong(options: Pick<TuyChonThuChi, 'deferFeedback'> 
   const workflow = useRef(persistentFinancialWorkflow('thu-chi-tra-luong', { scope: 'actor', legacy: 'salary-payout' }));
   return useMutation({
     mutationFn: async (vars: ThuChiTraLuongVars): Promise<ThuChiTraLuongResult> => {
-      const { staffId, periodMonth, takeHome, cashbookId, paidOn, note, evidenceIds, attachmentUrls, rentInvoiceId, rentAmount, staffName } = vars;
-      const noiDung: ThuChiTraLuongInput = { staffId, periodMonth, takeHome, cashbookId, paidOn, note, evidenceIds, attachmentUrls, rentInvoiceId, rentAmount };
+      const { staffId, periodMonth, takeHome, expectedPaid, cashbookId, paidOn, note, evidenceIds, attachmentUrls, rentInvoiceId, rentAmount, staffName } = vars;
+      const noiDung: ThuChiTraLuongInput = { staffId, periodMonth, takeHome, expectedPaid, cashbookId, paidOn, note, evidenceIds, attachmentUrls, rentInvoiceId, rentAmount };
       // Không tính ảnh chứng từ: bấm lại sau khi mất mạng thường phải tải ảnh lên lần nữa nên mã ảnh đổi, việc trả vẫn là một.
-      const payload = payloadFingerprint({ ...noiDung, evidenceIds: undefined, attachmentUrls: undefined });
+      // «Đã trả» cũng không: lần trước trả xong mà rớt mạng thì bảng lương tải lại đã cộng số đó.
+      const payload = payloadFingerprint({ ...noiDung, evidenceIds: undefined, attachmentUrls: undefined, expectedPaid: undefined });
       let guiLai = false;
       return workflow.current.run(`${staffId}-${periodMonth}`, VIEC, async progress => {
         if (vars.profitQuote) {

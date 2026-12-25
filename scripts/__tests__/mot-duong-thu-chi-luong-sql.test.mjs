@@ -157,6 +157,59 @@ describe('trả lương nhiều đợt', () => {
   });
 });
 
+describe('không trả quá số còn phải trả', () => {
+  const giuDong = (luong) => ['SELECT 1 FROM public.salary_monthly WHERE staff_id=$1 FOR UPDATE', [luong.nv]];
+  const ma = (kq) => kq.map((r) => r.ma ?? 'ok');
+  /** Kỳ chưa chốt: máy chủ không có số thực nhận, màn Lương tự tính. */
+  const boChot = (luong) => n.pool.query("UPDATE public.salary_monthly SET status='DRAFT',take_home=0 WHERE staff_id=$1", [luong.nv]);
+
+  it('kỳ đã chốt: tổng các đợt dừng đúng ở thực nhận, tiền phòng trừ vào lương không ăn vào số đó', async () => {
+    const luong = await n.bangLuong(5_000_000), truoc = await n.cacSo(), hoa = await n.hoaDon(900_000), mot = await traDot(luong, 3_000_000);
+    await n.tuChoi('55000', CHU, await luong.tra(CHU, 2_000_001, SO_B), mot);
+    const hai = await traDot(luong, 2_000_000, SO_B, { rentInvoiceId: hoa, rentAmount: 400_000 });
+    expect(await luong.hoSo()).toEqual({ daTra: 5_000_000, phieu: hai.ie });
+    await n.tuChoi('55000', CHU, await luong.tra(CHU, 1, SO_B), hai);
+    expect(await n.doiSo(truoc)).toEqual({ 'Sổ B': -5_000_000 });
+  });
+
+  it('đã trả đủ rồi mà gửi lại đúng lần bấm đó: nhận kết quả cũ, không bị báo trả vượt', async () => {
+    const luong = await n.bangLuong(5_000_000), cau = await luong.tra(CHU, 5_000_000, SO_B, { expectedPaid: 0 }), dau = xong(await n.bam(CHU, cau));
+    expect(xong(await n.bam(CHU, cau))).toEqual(dau);
+    // Bảng lương tải lại đã cộng số vừa trả: cùng một lần bấm nên vẫn nhận kết quả cũ.
+    expect(xong(await n.bam(CHU, [cau[0], [JSON.stringify({ ...JSON.parse(cau[1][0]), expectedPaid: 5_000_000 })]]))).toEqual(dau);
+    expect((await luong.hoSo()).daTra).toBe(5_000_000);
+  });
+
+  it.each([['trả hết', 5_000_000], ['mỗi người trả hơn nửa', 3_000_000]])('hai người trả cùng lúc, %s: chỉ một lần tiền ra', async (_, tien) => {
+    const luong = await n.bangLuong(5_000_000), truoc = await n.cacSo();
+    expect(ma(await n.cungLuc(giuDong(luong), [[CHU, await luong.tra(CHU, tien, SO_B)], [GIU_AB, await luong.tra(GIU_AB, tien, SO_B)]]))).toEqual(['ok', '55000']);
+    expect([(await luong.hoSo()).daTra, await n.doiSo(truoc)]).toEqual([tien, { 'Sổ B': -tien }]);
+  });
+
+  it('kỳ chưa chốt: hai người trả cùng lúc từ cùng một bảng lương thì người sau bị từ chối; tải lại rồi trả tiếp được', async () => {
+    const luong = await n.bangLuong(); await boChot(luong);
+    const tra = (nguoi, tien, expectedPaid) => luong.tra(nguoi, tien, SO_B, { expectedPaid });
+    expect(ma(await n.cungLuc(giuDong(luong), [[CHU, await tra(CHU, 1_000_000, 0)], [GIU_AB, await tra(GIU_AB, 1_000_000, 0)]]))).toEqual(['ok', 'PT409']);
+    const x = { ie: (await luong.hoSo()).phieu, hoSo: luong.hoSo };
+    // Web bản cũ không gửi số đang thấy: coi như thấy 0, nên trả thêm phải tải lại web.
+    await n.tuChoi('PT409', CHU, await luong.tra(CHU, 500_000, SO_B), x);
+    xong(await n.bam(CHU, await tra(CHU, 500_000, 1_000_000)));
+    expect((await luong.hoSo()).daTra).toBe(1_500_000);
+  });
+
+  it('kỳ đã chốt mà bảng lương đang hiện số cũ: từ chối dù số tiền còn trong hạn', async () => {
+    const luong = await n.bangLuong(5_000_000), mot = await traDot(luong, 1_000_000);
+    await n.tuChoi('PT409', CHU, await luong.tra(CHU, 1_000_000, SO_B, { expectedPaid: 0 }), mot);
+    await traDot(luong, 1_000_000, SO_B, { expectedPaid: 1_000_000 });
+  });
+
+  it('huỷ phiếu đang Đã chi thì nói phần đã trả giảm; huỷ phiếu đã hoàn tác thì không', async () => {
+    const cau = async (hoanTac) => { const x = await traDot(await n.bangLuong(), 1_500_000); if (hoanTac) xong(await n.bam(CHU, lenh.hoanTac(x.ie))); return xong(await n.bam(CHU, lenh.huy(x.ie))).effects.join(' '); };
+    expect(await cau(false)).toMatch(/giảm/);
+    expect(await cau(true)).not.toMatch(/giảm/);
+  });
+});
+
 describe('công tắc tắt: lương', () => {
   it('trả, hoàn tác, chi lại, huỷ vẫn khớp sổ; hoàn tác giữ dấu duyệt như trước', () => luocTat(async () => {
     const x = await traTruPhong();

@@ -26,6 +26,7 @@ const BASELINE = 'supabase/baseline/schema.sql';
 
 // Năm writer và cửa «không còn bước Duyệt» chúng hỏi, xếp theo thứ tự gọi.
 const HAM_SONG = [
+  'app_private.is_income_expense_flow_owned',
   'app_private.thu_chi_mot_duong_v1', 'app_private.thu_chi_ten_phieu_v1', 'app_private.thu_chi_chan_duyet_v1',
   'public.approve_voucher', 'public.approve_income_expense_v1', 'public.approve_pending_income_expense_checked_v1',
   'public.pay_draft_fee_voucher', 'public.lock_salary_month_v1',
@@ -148,7 +149,8 @@ async function build(db: PGlite, { patch }: { patch: boolean }) {
     CREATE FUNCTION public.can_access_building(uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT true $$;
     CREATE FUNCTION public.ie_all_buildings_scope(uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
     CREATE FUNCTION app_private.assert_no_engine_request_v1(uuid) RETURNS void LANGUAGE sql STABLE AS $$ SELECT $$;
-    CREATE FUNCTION app_private.is_income_expense_flow_owned(uuid) RETURNS boolean LANGUAGE sql STABLE
+    CREATE TABLE app_private.ie_flex_writer_xids(income_expense_id uuid, scope text, transaction_id xid8, backend_pid integer);
+    CREATE FUNCTION app_private.is_income_expense_flow_owned(p_id uuid) RETURNS boolean LANGUAGE sql STABLE
       AS $$ SELECT EXISTS (SELECT 1 FROM app_private.income_expense_flow_ownership WHERE income_expense_id = $1) $$;
     CREATE FUNCTION app_private.ie_actor_display_name_v1(uuid) RETURNS text LANGUAGE sql STABLE AS $$ SELECT 'Người thử' $$;
     CREATE FUNCTION app_private.append_income_expense_event_v1(uuid, uuid, text, uuid, text, text, text, text)

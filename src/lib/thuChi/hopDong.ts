@@ -134,6 +134,8 @@ export interface ThuChiTraLuongInput {
   periodMonth: string;
   /** Tiền thực nhận, KHÔNG gồm tiền phòng trừ vào lương. */
   takeHome: number;
+  /** «Đã trả» của kỳ mà người bấm đang thấy. Máy chủ từ chối khi số đó đã đổi, để hai người cùng trả không thành trả hai lần. */
+  expectedPaid?: number | null;
   cashbookId: string;
   /** Ngày chi, 'YYYY-MM-DD'. */
   paidOn: string;

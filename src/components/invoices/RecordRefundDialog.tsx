@@ -21,7 +21,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import { useInvoiceRefundable } from '@/hooks/useInvoiceRefundable';
 import { useRecordRefundRPC } from '@/hooks/useInvoicePayments';
-import { daThuVuot } from '@/lib/invoiceRefundable';
+import { coTheConHoan } from '@/lib/invoiceRefundable';
 import { useThuChiNut } from '@/hooks/thu-chi/useThuChiNut';
 import { MoPhieu } from '@/components/thu-chi/MoPhieu';
 import { NutPhieu } from '@/components/thu-chi/NutPhieu';
@@ -57,8 +57,8 @@ const RecordRefundDialog = ({ open, onOpenChange, invoice }: RecordRefundDialogP
   useEffect(()=>{setSubmitError(null);setReconcileRequired(false);setReceipts([]);setVuaLap(null);},[invoice?.id]);
   // Trần là số máy chủ trả, đã trừ phiếu hoàn còn sống và phần giữ làm tiền thừa. Hai người cùng lập thì máy chủ xét lại lúc ghi.
   const paid = Number(invoice?.paid_amount ?? 0);
-  const coThuVuot = !!invoice && daThuVuot(invoice);
-  const conHoan = useInvoiceRefundable(useMemo(() => (open && coThuVuot && invoice ? [invoice.id] : []), [open, coThuVuot, invoice]));
+  const hoiHoan = !!invoice && coTheConHoan(invoice);
+  const conHoan = useInvoiceRefundable(useMemo(() => (open && hoiHoan && invoice ? [invoice.id] : []), [open, hoiHoan, invoice]));
   const phan = invoice ? conHoan.data?.[invoice.id] : undefined;
   const limit = phan?.refundable ?? 0;
 
@@ -147,7 +147,7 @@ const RecordRefundDialog = ({ open, onOpenChange, invoice }: RecordRefundDialogP
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <ArrowDownCircle className="h-5 w-5 text-orange-600" />
-            {coThuVuot ? 'Hoàn trả khách' : 'Đối chiếu khoản hoàn'}
+            {hoiHoan ? 'Hoàn trả khách' : 'Đối chiếu khoản hoàn'}
           </DialogTitle>
           <DialogDescription>Hoá đơn: {invoice.invoice_number}</DialogDescription>
         </DialogHeader>
@@ -186,11 +186,11 @@ const RecordRefundDialog = ({ open, onOpenChange, invoice }: RecordRefundDialogP
             )}
           </div>
 
-          {coThuVuot && !conHoan.data ? (
+          {hoiHoan && !conHoan.data ? (
             <QueryRegion label="số tiền còn hoàn được của hoá đơn" queries={[conHoan]} skeleton="detail" rows={2}><></></QueryRegion>
           ) : !(limit > 0) && !submitError ? (
             <>
-              <p role="status">{coThuVuot
+              <p role="status">{hoiHoan
                 ? 'Hoá đơn này không còn tiền dư để hoàn.'
                 : 'Không có tiền đã thu để lập phiếu hoàn. Hãy đối chiếu khoản âm với kế toán và kiểm tra phiếu chi liên quan trước khi xử lý.'}</p>
               <DialogFooter><Button type="button" variant="outline" onClick={handleClose}>Đóng</Button></DialogFooter>

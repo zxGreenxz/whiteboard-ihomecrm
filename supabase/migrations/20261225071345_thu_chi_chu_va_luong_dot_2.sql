@@ -9,6 +9,7 @@
 --      của công ty tự ghi khoản thưởng cho mình qua API.
 --   3. salary_monthly.paid cộng trừ theo dấu duyệt, không xem tiền đã ra sổ hay chưa: phiếu ứng, phiếu đã hoàn tác
 --      hoặc đã xoá vẫn có thể được tính; chốt lương thì chép đè số trình duyệt gửi lên.
+--   4. Trả lương không so với số còn phải trả: hai người bấm trả cùng lúc là trả hai lần.
 --
 -- LÀM GÌ
 --   1. Đổi chữ ở 8 hàm và nhãn 6 thao tác của trợ lý. Không đổi luật nào.
@@ -17,6 +18,8 @@
 --      quyền lương của công ty đó.
 --   3. «Đã trả» = tổng phiếu lương ĐÃ CHI (đã duyệt và đã vào sổ, chưa xoá, không phải phiếu ứng) của đúng nhân viên
 --      và kỳ: cộng khi phiếu vào «đã chi», trừ khi phiếu rời «đã chi». Chốt lương không đụng số này.
+--   4. Trả lương, sau khi khoá bảng lương: kỳ đã chốt thì không quá thực nhận − đã trả, đúng số màn Lương đang hiện; màn Lương gửi kèm
+--      «đã trả» nó đang thấy, số đó đổi rồi thì từ chối.
 --
 -- AN TOÀN CHẠY LẠI: vá có ghim md5 trước và sau, thân lạ thì dừng; ALTER POLICY và CREATE OR REPLACE.
 -- KHÔNG sửa dòng dữ liệu tiền nào.
@@ -214,6 +217,33 @@ $v0b$],
 ARRAY[$v1a$      paid              = excluded.paid,   -- TODO-REVIEW R7
 $v1a$,
 $v1b$$v1b$]
+    ]),
+    -- Trả lương không vượt số còn phải trả.
+    ('public.thu_chi_tra_luong_v1(jsonb)', 'ff0ad5a06236fd7a47bac3f7782e3354', '43eaa0adecf15f48d54aa02921920b42', ARRAY[
+ARRAY[$v0a$  v_treo  text;
+$v0a$,
+$v0b$  v_treo  text;
+  v_thay  numeric := NULLIF(input->>'expectedPaid', '')::numeric;  -- «đã trả» của kỳ mà người bấm đang thấy
+  v_bang  public.salary_monthly;
+$v0b$],
+ARRAY[$v1a$  v_chi := app_private.thu_chi_chi_loi_v1(jsonb_build_object($v1a$,
+$v1b$  -- salary_payout_v1 đã khoá công ty và dòng lương, nên hai người trả cùng lúc thì người sau đọc được số người trước vừa trả. Phiếu đã chi
+  -- là gửi lại một lần trả đã xong: không xét. Cùng công thức với màn Lương: còn phải trả = thực nhận đã chốt − đã trả; thực nhận đã trừ
+  -- tiền ứng và tiền phòng. Kỳ chưa chốt thì số thực nhận do màn Lương tính, máy chủ không có, nên chỉ đòi «đã trả» chưa đổi.
+  IF EXISTS (SELECT 1 FROM public.income_expenses e WHERE e.id = v_phieu AND app_private.thu_chi_trang_thai_v1(e) = 'CHUA_CHI') THEN
+    SELECT * INTO v_bang FROM public.salary_monthly sm WHERE sm.staff_id = v_nv AND sm.period_month = date_trunc('month', v_ky)::date;
+    IF COALESCE(v_bang.paid, 0) <> COALESCE(v_thay, CASE WHEN v_bang.status = 'LOCKED' THEN v_bang.paid END, 0) THEN
+      RAISE EXCEPTION 'Lương tháng % của người này vừa đổi: đã trả %. Tải lại bảng lương rồi trả phần còn lại.',
+        to_char(v_ky, 'MM/YYYY'), app_private.thu_chi_tien_v1(COALESCE(v_bang.paid, 0)) USING ERRCODE = 'PT409';
+    END IF;
+    IF v_bang.status = 'LOCKED' AND v_tien > round(COALESCE(v_bang.take_home, 0) - COALESCE(v_bang.paid, 0)) THEN
+      RAISE EXCEPTION '%', CASE WHEN round(COALESCE(v_bang.take_home, 0) - COALESCE(v_bang.paid, 0)) > 0
+        THEN format('Lương tháng %s của người này chỉ còn phải trả %s.', to_char(v_ky, 'MM/YYYY'),
+                    app_private.thu_chi_tien_v1(round(v_bang.take_home - COALESCE(v_bang.paid, 0))))
+        ELSE format('Lương tháng %s của người này đã trả đủ.', to_char(v_ky, 'MM/YYYY')) END USING ERRCODE = '55000';
+    END IF;
+  END IF;
+  v_chi := app_private.thu_chi_chi_loi_v1(jsonb_build_object($v1b$]
     ])
   ) AS t(ham, md5_cu, md5_moi, cap) LOOP
     v_oid := pg_catalog.to_regprocedure(r.ham);

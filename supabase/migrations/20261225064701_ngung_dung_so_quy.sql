@@ -11,10 +11,11 @@
 --      hay cấu hình sổ nhận tiền; số dư đầu, ngày khoá, lưu trữ cũng không đổi được. Xem và tra cứu vẫn như cũ.
 --   3. Hoàn tác, Huỷ một phiếu cũ đã vào sổ đó: nút mờ, nói rõ «mở lại sổ rồi làm». Phiếu Chưa chi còn ghi tên sổ cũ thì
 --      vẫn chi được từ sổ khác, vẫn huỷ được.
---   4. Danh sách chọn sổ khi thu, chi, cài sổ nhận tiền không còn sổ đã ngưng.
+--   4. Danh sách chọn sổ khi thu, chi, cài sổ nhận tiền không còn sổ đã ngưng. Hàm tự chọn sổ khi người bấm không chọn cũng bỏ qua nó.
 --
 -- NGƯNG ĐƯỢC KHI: đã chốt sổ tới khoản cuối; không còn là sổ nhận tiền của toà nào, cũng không phải sổ tiền mặt của ai.
---   Còn số dư, còn phiếu chưa vào sổ, còn phiên bàn giao chờ thì chỉ báo cho người bấm, không chặn.
+--   Còn số dư, còn phiếu chưa vào sổ, còn phiên bàn giao chờ, còn là sổ mặc định của ô phí cố định thì chỉ báo, không chặn (web chưa có
+--   chỗ đổi sổ mặc định của ô phí, chặn là chủ không ngưng được).
 --
 -- THỨ TỰ: sau 20261225063443 (thu, hoàn hoá đơn): md5 của thu_chi_xet_huy_v1 ghim theo thân của migration đó.
 -- AN TOÀN CHẠY LẠI: cột IF NOT EXISTS, hàm OR REPLACE, trigger gỡ rồi tạo lại, hàm cũ vá có ghim md5 trước và sau, thân lạ thì dừng.
@@ -150,7 +151,7 @@ DO $va_than_ham$
 DECLARE
   -- Thân do migration sau trong cùng đợt để lại: chạy lại tệp này thì giữ nguyên, không đè.
   c_ban_sau CONSTANT text[] := ARRAY[
-    '1c500bdd29d8d9aeba85eee0614cd6fb', 'a25aa0a0fb056eda87653e4f4d18bf37'];
+    '1c500bdd29d8d9aeba85eee0614cd6fb', 'd4a111837cdb3f8c995b8451ca4165a1'];
   r record; v_oid oid; v_md5 text; v_def text; i int;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
@@ -188,7 +189,7 @@ $v0b$      WHERE a.user_id = p_user_id
 $v0b$]
     ]),
     -- Phiếu lương, chia lợi nhuận phải chi từ một sổ đã định: sổ đó ngưng thì nút Chi mờ kèm lý do.
-    ('app_private.thu_chi_xet_chi_v1(income_expenses,jsonb)', '10bcbb8d3a9965036cd902a703609663', 'c4b4b84a8729f2b353ae169912f84813', ARRAY[
+    ('app_private.thu_chi_xet_chi_v1(income_expenses,jsonb)', '7518214dddaeff72351fdb6ccd277a29', '65be7087b5ecbc3440a122260e645eaa', ARRAY[
 ARRAY[$v0a$    v_so := app_private.thu_chi_so_bat_buoc_v1(p_ie.id);
 $v0a$,
 $v0b$    v_so := app_private.thu_chi_so_bat_buoc_v1(p_ie.id);
@@ -205,7 +206,7 @@ $v0b$  ELSIF app_private.thu_chi_phieu_so_ngung_v1(ARRAY[p_ie.id]) IS NOT NULL T
 $v0b$]
     ]),
     -- Huỷ đảo tiền ở sổ đã ngưng (phiếu này, phiếu đi kèm, hay phiên bàn giao): chặn, nói rõ phải mở lại sổ.
-    ('app_private.thu_chi_xet_huy_v1(income_expenses,jsonb)', '51d90fd8a27c7e0f7f623ee4bbb1bd78', 'dc912a86c31148fe00de4e9f4a5fa91f', ARRAY[
+    ('app_private.thu_chi_xet_huy_v1(income_expenses,jsonb)', 'c2cf5bfcad8ca1495b4af937cb8f0870', 'c8d5767713d4c6d69474101e167e9397', ARRAY[
 ARRAY[$v0a$    ELSIF v_phien.cancel_requested_by IS NOT NULL THEN
 $v0a$,
 $v0b$    ELSIF app_private.thu_chi_so_ngung_v1(ARRAY[v_phien.from_account_id, v_phien.to_account_id]) IS NOT NULL THEN
@@ -224,6 +225,44 @@ $v1b$    v_ly_do := app_private.thu_chi_khoa_ky_v1(p_ie, 'huỷ');
     v_ma := '55000';
   END IF;
   RETURN$v1b$]
+    ]),
+    -- Từ đây xuống: hàm tự chọn sổ khi người bấm không chọn thì bỏ qua sổ đã ngưng. Riêng create_contract_v2 để nguyên: web luôn gửi sổ, lấy
+    -- từ danh sách đã bỏ sổ ngưng; còn lọt thì guard_stopped_book báo rõ tên sổ. Thân production của nó khác thân dựng từ repo, vá ở đây là
+    -- dựng lại từ repo sẽ dừng.
+    -- Đóng phí cố định: sổ mặc định của ô phí đã ngưng thì phiếu nằm ở Chưa chi như ô chưa có sổ mặc định; lần sau người bấm chọn sổ khác thì
+    -- ô phí nhớ sổ mới.
+    ('public.pay_period_fee(uuid,text,numeric,text,text,date,text,text,uuid,jsonb,boolean)', '3d27098dee143c5b33a2785bf4265910', 'b3441ecda8131cfd91baa76e78c3fd08', ARRAY[
+ARRAY[$v0a$(SELECT fa.default_account_id FROM building_fee_accounts fa
+                   WHERE fa$v0a$,
+$v0b$(SELECT fa.default_account_id FROM building_fee_accounts fa
+                   JOIN accounts a ON a.id = fa.default_account_id AND a.stopped_at IS NULL
+                   WHERE fa$v0b$],
+ARRAY[$v1a$ON a.id = fa.default_account_id AND a.deleted_at IS NULL
+$v1a$,
+$v1b$ON a.id = fa.default_account_id AND a.deleted_at IS NULL AND a.stopped_at IS NULL
+$v1b$],
+ARRAY[$v2a$AND deleted_at IS NULL AND btrim(name) LIKE '%Thu'$v2a$,
+$v2b$AND deleted_at IS NULL AND stopped_at IS NULL AND btrim(name) LIKE '%Thu'$v2b$],
+ARRAY[$v3a$COALESCE(building_fee_accounts.default_account_id, EXCLUDED.default_account_id)$v3a$,
+$v3b$COALESCE((SELECT a.id FROM accounts a WHERE a.id = building_fee_accounts.default_account_id AND a.stopped_at IS NULL),
+                                  EXCLUDED.default_account_id, building_fee_accounts.default_account_id)$v3b$]
+    ]),
+    -- Đóng điện nước lúc công tắc tắt.
+    ('public.pay_utility_bill(uuid,text,numeric,text,date,text,text,uuid,jsonb,uuid)', '808d8e1bdb5656049f4bd7feaf0a462a', '31ca5334e7c0195168e85269296f8387', ARRAY[
+ARRAY[$v0a$AND deleted_at IS NULL AND btrim(name) LIKE '%Thu'$v0a$,
+$v0b$AND deleted_at IS NULL AND stopped_at IS NULL AND btrim(name) LIKE '%Thu'$v0b$]
+    ]),
+    -- Xác nhận nhận bàn giao.
+    ('public.confirm_cash_handover(uuid,uuid)', '83c51cc70e4bee298b805a5c1b232c64', '27f25d5b3c6ca5227d9a8f4acb4cb1ef', ARRAY[
+ARRAY[$v0a$AND deleted_at IS NULL AND btrim(name) LIKE '%Thu'$v0a$,
+$v0b$AND deleted_at IS NULL AND stopped_at IS NULL AND btrim(name) LIKE '%Thu'$v0b$]
+    ]),
+    -- Trả phòng: sổ «…Thu» của người bấm.
+    ('public._collector_thu_account(uuid)', '3a8e55994c744dd935bf6efb2f272343', 'f5358a596a59479a9b6b129c792453f5', ARRAY[
+ARRAY[$v0a$AND a.deleted_at IS NULL
+$v0a$,
+$v0b$AND a.deleted_at IS NULL AND a.stopped_at IS NULL
+$v0b$]
     ])
   ) AS t(ham, md5_cu, md5_moi, cap) LOOP
     v_oid := pg_catalog.to_regprocedure(r.ham);
@@ -312,6 +351,10 @@ BEGIN
     SELECT string_agg(h.code, ', ' ORDER BY h.code) INTO v_ten FROM public.cash_handovers h
      WHERE h.status = 'PENDING' AND v_so.id IN (h.from_account_id, h.to_account_id);
     IF v_ten IS NOT NULL THEN v_bao := v_bao || format('Còn phiên bàn giao %s chờ xác nhận, ngưng rồi thì không xác nhận được.', v_ten); END IF;
+    SELECT string_agg(DISTINCT b.name, ', ' ORDER BY b.name) INTO v_ten
+      FROM public.building_fee_accounts f JOIN public.buildings b ON b.id = f.building_id AND b.deleted_at IS NULL
+     WHERE f.default_account_id = v_so.id AND f.deleted_at IS NULL;
+    IF v_ten IS NOT NULL THEN v_bao := v_bao || format('Đang là sổ mặc định để đóng phí cố định của toà %s. Ngưng rồi thì lúc đóng phải chọn sổ khác.', v_ten); END IF;
   END IF;
 
   IF COALESCE(p_check_only, false) OR p_stopped = (v_so.stopped_at IS NOT NULL) THEN
