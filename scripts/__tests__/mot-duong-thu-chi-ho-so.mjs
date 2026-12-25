@@ -4,7 +4,7 @@
 // Phiếu của từng nguồn lập bằng chính RPC mà màn hình gọi, nên hồ sơ gốc có đúng hình như thật. Chỉ dữ liệu đứng trước các RPC đó (phòng, khách,
 // hợp đồng, hoá đơn, bảng lương) là chèn thẳng. Mọi tên, mã, số tiền đều là GIẢ.
 import assert from 'node:assert/strict';
-import { CHU, CTY, GIU_AB, GIU_A, LAP, SO_A, SO_B, TOA, homNay, id, maBam, moNen } from './mot-duong-thu-chi-nen.mjs';
+import { CHU, CTY, GIU_AB, GIU_A, LAP, SO_A, SO_B, TOA, homNay, id, lenh, maBam, moNen } from './mot-duong-thu-chi-nen.mjs';
 
 const BANG_TIEN = ['income_expenses', 'income_expense_items', 'income_expense_postings', 'income_expense_posting_lines', 'payments', 'invoices', 'invoice_payment_collections',
   'invoice_payment_tenders', 'salary_monthly', 'cash_handovers', 'special_fee_claims', 'contracts', 'contract_terminations', 'termination_refund_obligations',
@@ -16,14 +16,15 @@ const GOC_NGUON = ['public.thu_chi_tra_luong_v1', 'public.create_commission_vouc
   'public.confirm_cancel_handover', 'public.reject_cancel_handover', 'public.shareholder_profit_ledger_payout_v1', 'public.create_invoice_refund_obligation_v2',
   'public.preview_reservation_settlement_v1', 'public.settle_reservation_deposit_v1', 'public.pay_reservation_refund_v1'];
 
-export const [TOA_CHUNG, SO_GIAO, SO_NHAN, SO_AO, LOAI_THU, LOAI_COC] = [111, 131, 132, 133, 144, 146].map(id);
+export const [SO_GIAO, SO_NHAN] = [131, 132].map(id);
+const [TOA_CHUNG, SO_AO, LOAI_THU, LOAI_COC] = [111, 133, 144, 146].map(id);
 /** Kỳ của hoá đơn và của bảng lương trong test: tháng này theo giờ Việt Nam. */
-export const KY = `${homNay().slice(0, 7)}-01`;
+const KY = `${homNay().slice(0, 7)}-01`;
 
 const HOA_HONG = 750_000; // 50% của tiền phòng 1.500.000
 
 const QUYEN_THEM = [['salary.distribute', 'ORGANIZATION'], ['shareholder_profit.distribute', 'ORGANIZATION'], ['shareholder_profit.view', 'ORGANIZATION'],
-  ['thu_tien.collect', 'ORGANIZATION,AREA,BUILDING,CASHBOOK'], ['invoices.record_payment', 'ORGANIZATION,AREA,BUILDING,CASHBOOK'], 
+  ['thu_tien.collect', 'ORGANIZATION,AREA,BUILDING,CASHBOOK'], ['invoices.record_payment', 'ORGANIZATION,AREA,BUILDING,CASHBOOK'],
   ['deposits.refund', 'ORGANIZATION,AREA,BUILDING'], ...['view', 'create', 'edit', 'terminate'].map((k) => [`contracts.${k}`, 'ORGANIZATION,AREA,BUILDING'])];
 const CONG_TAC = ['salary.payout.v1', 'invoice.collection.v5', 'invoice.collection.reverse.v5', 'invoice.record_payment.v1', 'shareholder_profit.ledger_payout.v1'];
 
@@ -175,14 +176,22 @@ export async function moHoSo() {
   const doiSo = async (truoc) => Object.fromEntries(Object.entries(await cacSo()).map(([ten, t]) => [ten, t - truoc[ten]]).filter(([, t]) => t));
   /** Mọi thứ một lần bấm có thể đổi: phiếu, bút toán, số dư mọi sổ, hồ sơ gốc, và số phiếu của công ty. */
   const chup = async (x) => ({ phieu: await n.phieu(x.ie), butToan: await n.butToan(x.ie), so: await cacSo(), hoSo: await x.hoSo?.(), soPhieu: (await chay('SELECT count(*)::int c FROM public.income_expenses WHERE organization_id=$1', [CTY])).c });
-  /** Bấm bị từ chối bằng đúng mã đó và không để lại dấu vết nào. */
+  /** Nút Hoàn tác hoặc Huỷ của người đó, trên phiếu trong câu bấm, có sáng không. undefined: câu bấm không phải hai nút này, hoặc người đó không thấy phiếu. */
+  async function nutSang(nguoi, [sql, [dau]]) {
+    const nut = sql.includes('thu_chi_huy_v1') ? 'cancel' : sql.includes('thu_chi_hoan_tac_v1') ? 'undo' : null;
+    return nut ? (await n.bam(nguoi, lenh.thaoTac(JSON.parse(dau).voucherId))).ok?.[0]?.[nut].allowed : undefined;
+  }
+  /** Bấm bị từ chối bằng đúng mã đó, nút tương ứng cũng tắt, và không để lại dấu vết nào. */
   async function tuChoi(ma, nguoi, cau, x) {
-    const truoc = await chup(x), r = await n.bam(nguoi, cau);
+    const truoc = await chup(x);
+    assert.notEqual(await nutSang(nguoi, cau), true, 'hàm ghi phải từ chối mà nút lại sáng');
+    const r = await n.bam(nguoi, cau);
     assert.equal(r.ma, ma, `phải bị từ chối bằng ${ma}, nhận ${JSON.stringify(r)}`);
     assert.deepEqual(await chup(x), truoc);
   }
-  /** Bấm được. Gửi lại y nguyên câu đó thì nhận đúng câu trả lời cũ và không đổi gì thêm. */
+  /** Bấm được và nút tương ứng đang sáng (phiếu đã huỷ thì nút tắt, bấm lại vẫn êm). Gửi lại y nguyên câu đó thì nhận đúng câu trả lời cũ và không đổi gì thêm. */
   async function bamDuoc(nguoi, cau, x) {
+    if ((await n.phieu(x.ie)).duyet !== 'CANCELLED') assert.notEqual(await nutSang(nguoi, cau), false, 'hàm ghi cho bấm mà nút lại tắt');
     const r = await n.bam(nguoi, cau);
     assert.equal(r.loi, undefined, r.loi);
     const sau = await chup(x);
