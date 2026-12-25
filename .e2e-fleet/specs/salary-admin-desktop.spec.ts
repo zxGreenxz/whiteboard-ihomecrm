@@ -61,7 +61,7 @@ test('chủ công ty: tổng quan kỳ, nguồn lương, thêm/xoá thưởng �
 
   // Tổng quan kỳ: 5 ô số + báo cáo cơ cấu.
   await page.getByRole('button', { name: /Tổng quan kỳ/ }).click();
-  for (const label of ['Nguồn lương tháng', 'Tổng lương vận hành', 'Đã trả', 'Đang chờ chi', 'Còn phải trả']) {
+  for (const label of ['Nguồn lương tháng', 'Tổng lương vận hành', 'Đã trả', 'Phiếu chưa chi', 'Còn phải trả']) {
     await expect(page.getByRole('button', { name: new RegExp('^' + label) })).toBeVisible();
   }
   await expect(page.getByText('Tiền lương được chia thế nào?')).toBeVisible();
@@ -85,11 +85,11 @@ test('chủ công ty: tổng quan kỳ, nguồn lương, thêm/xoá thưởng �
   // Dòng cấu hình fixture mang chức danh "(fixture E2E)" — chọn đúng người đó, không
   // phụ thuộc cách app rút gọn tên hiển thị ("DEMO Quản Lý" hiện thành "Quản lý").
   await page.getByRole('button').filter({ hasText: '(fixture E2E)' }).first().click();
-  const cashEl = page.getByText('Tiền thực chuyển', { exact: true }).locator('xpath=following-sibling::span[1]');
+  const cashEl = page.getByText('Còn phải trả', { exact: true }).locator('xpath=following-sibling::span[1]');
   await expect(cashEl).toBeVisible();
   const cashBefore = money(await cashEl.innerText());
 
-  // Thêm một khoản thưởng fixture → khoản hiện ra và tiền thực chuyển tăng đúng.
+  // Thêm một khoản thưởng fixture → khoản hiện ra và số còn phải trả tăng đúng.
   await page.getByRole('button', { name: '+ Thưởng / trừ' }).click();
   await page.getByPlaceholder('VD: Bonus QL, fighting, hỗ trợ xăng…').fill(LABEL);
   await page.getByPlaceholder('0', { exact: true }).fill('123000');
@@ -117,8 +117,8 @@ test('kế toán: màn lương hiện đúng theo quyền, không lỗi console'
     const tabIncome = page.getByRole('button', { name: /Thu nhập & thanh toán/ });
     await expect(tabIncome).toBeVisible({ timeout: 45_000 });
     await tabIncome.click();
-    await expect(page.getByText('Tiền thực chuyển', { exact: true })).toBeVisible();
-    const payBtn = page.getByRole('button', { name: /Lập yêu cầu thanh toán|Không có quyền trả lương|Không còn tiền phải chuyển|Đang có phiếu chờ duyệt/ });
+    await expect(page.getByText('Còn phải trả', { exact: true })).toBeVisible();
+    const payBtn = page.getByRole('button', { name: /^(Chi|Không có quyền trả lương|Không còn tiền phải trả|Còn phiếu chưa chi|Chưa trả được — cần chốt lại)$/ });
     await expect(payBtn).toBeVisible();
     if (!canPay) await expect(payBtn).toHaveText('Không có quyền trả lương');
   } else {

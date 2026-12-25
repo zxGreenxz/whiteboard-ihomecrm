@@ -285,7 +285,7 @@ test('commission-voucher-per-section: sổ quỹ riêng cho Sale + attachments r
     expect(Number(vBroker.total_amount)).toBe(BROKER_AMOUNT);
     expect(Number(vSale.total_amount)).toBe(SALE_AMOUNT);
     // Amount lệch bậc ⇒ autopay không tự duyệt (fixture phải còn UNAPPROVED để dọn sạch)
-    expect(vBroker.approval_status, 'broker lệch bậc phải còn chờ duyệt').toBe('UNAPPROVED');
+    expect(vBroker.approval_status, 'broker lệch bậc phải còn ở Chưa chi').toBe('UNAPPROVED');
     expect(vSale.approval_status).toBe('UNAPPROVED');
 
     // ── 6. Edge: p_attachments không phải mảng → 23514, không sinh phiếu ────

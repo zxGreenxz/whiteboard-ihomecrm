@@ -19,10 +19,10 @@ import {
 // đó màn lương báo "Máy chủ chưa có chức năng hoa hồng quản lý" và spec ĐỎ — cố ý.
 //
 // Đường thật của người dùng:
-//   1. Phiếu Thưởng nóng Sale (chờ duyệt) ở SỔ THẬT, người nhận = tên quản lý fixture
+//   1. Phiếu Thưởng nóng Sale (chưa chi) ở SỔ THẬT, người nhận = tên quản lý fixture
 //      ⇒ màn lương hiện "Chưa chi": có trong thu nhập, KHÔNG có trong tiền chuyển.
 //   2. Bấm khoản → "Chuyển sang trả qua lương" ⇒ chip "Trả qua lương", tiền chuyển
-//      tăng ĐÚNG số phiếu; phiếu nằm ở sổ ảo, NON_CASH / NOT_APPLICABLE, vẫn chờ duyệt.
+//      tăng ĐÚNG số phiếu; phiếu nằm ở sổ ảo, NON_CASH / NOT_APPLICABLE, vẫn UNAPPROVED.
 //   3. Hộp Chi hỏi trả qua lương hay chi từ sổ quỹ. Chưa chọn thì báo tại chỗ, phiếu vẫn Chưa chi. Chọn trả qua
 //      lương: một lần bấm là phiếu sang sổ ảo, không có bước duyệt (25/12/2026).
 //
@@ -101,7 +101,7 @@ const addDays = (base: string, days: number) => {
 };
 const money = (s: string) => Number(s.replace(/[^\d-]/g, '')) || 0;
 const cashOf = async (page: Page) =>
-  money(await page.getByText('Tiền thực chuyển', { exact: true }).locator('xpath=following-sibling::span[1]').innerText());
+  money(await page.getByText('Còn phải trả', { exact: true }).locator('xpath=following-sibling::span[1]').innerText());
 
 async function openIncome(page: Page) {
   await page.goto('/finance/salary');
@@ -111,10 +111,10 @@ async function openIncome(page: Page) {
   const manager = page.getByRole('button').filter({ has: page.getByText(roleTitle, { exact: true }) });
   await expect(manager).toHaveCount(1);
   await manager.click();
-  await expect(page.getByText('Tiền thực chuyển', { exact: true })).toBeVisible();
+  await expect(page.getByText('Còn phải trả', { exact: true })).toBeVisible();
 }
 
-/** Phòng + hợp đồng + phiếu Thưởng nóng Sale chờ duyệt ở sổ thật, người nhận = biệt danh quản lý fixture. */
+/** Phòng + hợp đồng + phiếu Thưởng nóng Sale chưa chi ở sổ thật, người nhận = biệt danh quản lý fixture. */
 async function salePending(page: Page, onFixture: (ids: SalaryCommissionFixtureIds) => void) {
   const [auth] = await Promise.all([captureSupabaseAuth(page), page.goto('/income-expense')]);
   const fixture: SalaryCommissionFixtureIds = { actorId: auth.actorId, roomId: randomUUID(), customerId: randomUUID() };
@@ -226,7 +226,7 @@ test('chủ công ty: phiếu HH của quản lý ở sổ thật → chuyển s
     await expect(page.getByTestId('salary-unpaid-commission')).toHaveCount(0);
     await expect.poll(() => cashOf(page), { timeout: 30_000 }).toBe(cash0 + AMOUNT);
 
-    // ── 3. Phía máy chủ: phiếu ở sổ ảo, không ghi sổ tiền, vẫn chờ duyệt ────
+    // ── 3. Phía máy chủ: phiếu ở sổ ảo, không ghi sổ tiền, vẫn UNAPPROVED ────
     const v1 = await readVoucher(auth, voucherId);
     expect(v1).toMatchObject({ posting_mode: 'NON_CASH', posting_status: 'NOT_APPLICABLE', approval_status: 'UNAPPROVED' });
     const [book] = await sbGet<{ name: string; is_virtual: boolean }[]>(auth, `accounts?select=name,is_virtual&id=eq.${v1.account_id}`);

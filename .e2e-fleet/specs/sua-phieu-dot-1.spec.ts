@@ -5,8 +5,8 @@ import { laWebTest, login, trackConsoleErrors } from './auth';
 /**
  * ĐỢT 1 SỬA PHIẾU THU CHI (25/09/2026) — chạy trên WEB TEST (bản sao production).
  *
- *   1. Phiếu chi Chờ duyệt: sửa tên (không cần lý do) rồi sửa số tiền (bắt lý do)
- *      trên form — mỗi lần là một dòng lịch sử, phiếu vẫn Chờ duyệt.
+ *   1. Phiếu Chưa chi: sửa tên (không cần lý do) rồi sửa số tiền (bắt lý do)
+ *      trên form — mỗi lần là một dòng lịch sử, phiếu vẫn Chưa chi.
  *   2. Danh sách hiện "Đã sửa 2 lần"; hộp chi tiết có lịch sử hai lần sửa kèm lý do.
  *   3. Sửa chồng bằng phiên bản cũ ⇒ PT409 (HTTP 409) ngay, không ghi, không treo.
  *   4. Đổi Chi → Thu ⇒ cấp mã mới tiền tố PT (sự cố PC2609124).
@@ -46,7 +46,7 @@ async function sbRpc(a: SbAuth, name: string, body: unknown) {
 const rnd = () => Math.random().toString(36).slice(2, 8);
 const homNay = () => new Date(Date.now() + 7 * 3600 * 1000).toISOString().slice(0, 10);
 
-test('sửa phiếu chờ duyệt có vết, duyệt thấy đã sửa gì, chặn sửa chồng, đổi loại cấp mã mới', async ({ page }) => {
+test('sửa phiếu chưa chi có vết, người chi thấy đã sửa gì, chặn sửa chồng, đổi loại cấp mã mới', async ({ page }) => {
   test.setTimeout(240_000);
   const fixtureId = ciFixtureId('FLEET_CI_VOUCHER_ID');
   const roomId = ciFixtureId('FLEET_CI_ROOM_ID');
