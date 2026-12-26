@@ -4,6 +4,8 @@
 //
 //   npm run test-env:edge                      # mọi function trong DANH_SACH
 //   npm run test-env:edge -- llm-proxy         # một function
+//   npm run test-env:edge -- bank-event-admin         # chỉ khi chỉ định
+//   npm run test-env:edge -- cleaning-portal-upload   # chỉ khi chỉ định
 //
 // Function sống NGOÀI database nên lượt đồng bộ không xoá chúng — chỉ cần chạy lại khi
 // mã function đổi. Cần PAT của project TEST (TEST_SUPABASE_PAT) ⇒ chạy tại máy có vault.
@@ -29,12 +31,18 @@ import { fileURLToPath } from "node:url";
 
 import ts from "typescript";
 
-import { PROD_REF, credential, docVault, ghiLog, mgmt, repoRoot } from "./lib.mjs";
+import { PROD_REF, TEST_PROJECT_NAME, credential, docVault, ghiLog, mgmt, repoRoot } from "./lib.mjs";
 
 // lifecycle-reminders: chỉ deploy MÃ. Secret LIFECYCLE_REMINDERS_SERVICE_JWT (khớp token trong Vault TEST) và
 // cron 15' do scripts/test-env/bootstrap-lifecycle-reminders.mjs --apply cài; chưa bootstrap thì hàm trả 401 cho
 // mọi lời gọi (đóng an toàn), deploy lại mã không đụng secret đã đặt.
 const BANK_MACHINE_ENDPOINTS = ['bank-event-ingest','bank-reconcile-worker'];
+// Chỉ chạy khi chỉ đích danh. Quản trị nguồn cần JWT người dùng. Đội vệ sinh
+// xác nhận liên kết và công việc trong hàm trước khi cho phép tải tệp.
+const EXPLICIT_JWT = new Map([
+  ['bank-event-admin', true],
+  ['cleaning-portal-upload', false],
+]);
 export const DANH_SACH = [
   "admin-create-user", "admin-reset-user-password", "llm-proxy", "salary-v5-jobs", "demo-reset", "send-push",
   "quick-entry", "ai-routing", "door-access", "meter-capture-worker", "gps-checkin-ingest", "lifecycle-reminders",
@@ -151,7 +159,14 @@ export async function main(argv, phuThuoc = {}) {
   if (!/^[a-z0-9]{20}$/.test(cred.testRef ?? '') || cred.testRef === PROD_REF) throw new Error('Đích Edge phải là project TEST riêng; từ chối production.');
   const chon = argv.slice(2).filter((a) => !a.startsWith("--"));
   const slugs = chon.length ? chon : DANH_SACH;
-  for (const s of slugs) if (!DANH_SACH.includes(s)) throw new Error(`"${s}" không nằm trong danh sách được deploy lên TEST.`);
+  for (const s of slugs) if (!DANH_SACH.includes(s) && !EXPLICIT_JWT.has(s)) throw new Error(`"${s}" không nằm trong danh sách được deploy lên TEST.`);
+  const explicit = slugs.filter(slug => EXPLICIT_JWT.has(slug));
+  if (explicit.length) {
+    const project = await goiMgmt(cred.testPat, "GET", `/v1/projects/${cred.testRef}`);
+    if (project?.name !== TEST_PROJECT_NAME || (project.ref ?? project.id) !== cred.testRef) {
+      throw new Error(`Đích Edge không khớp ${TEST_PROJECT_NAME}.`);
+    }
+  }
   const tenSecret = async () => (await goiMgmt(cred.testPat, "GET", `/v1/projects/${cred.testRef}/secrets`)).map((x) => x.name);
 
   // Kiểm TRƯỚC mọi lần deploy: project TEST đang cầm khoá thật thì không đưa mã nào lên.
@@ -159,6 +174,14 @@ export async function main(argv, phuThuoc = {}) {
 
   const prodFns = await goiMgmt(cred.testPat, "GET", `/v1/projects/${PROD_REF}/functions`);
   const cauHinhProd = new Map(prodFns.map((f) => [f.slug, f]));
+  // Kiểm các hàm chỉ định trước lần ghi đầu tiên, không suy đoán cờ khi thiếu ở production.
+  for (const slug of explicit) {
+    const prod = cauHinhProd.get(slug);
+    if (!prod) throw new Error(`Production không có function ${slug}.`);
+    if (prod.verify_jwt !== EXPLICIT_JWT.get(slug)) {
+      throw new Error(`${slug} phải verify_jwt=${EXPLICIT_JWT.get(slug)}.`);
+    }
+  }
 
   for (const slug of slugs) {
     const prod = cauHinhProd.get(slug) ?? CHUA_CO_O_PRODUCTION[slug];
@@ -183,7 +206,8 @@ export async function main(argv, phuThuoc = {}) {
   // Secret: chỉ nạp cái chưa có (giữ nguyên giá trị đã đặt ở lần trước).
   const coSan = new Set(await tenSecret());
   const moi = [];
-  if (slugs.some(slug => slug !== 'meter-capture-worker' && slug !== 'bank-reconcile-preview' && !BANK_MACHINE_ENDPOINTS.includes(slug))) {
+  if (slugs.some(slug => !EXPLICIT_JWT.has(slug) && slug !== 'meter-capture-worker'
+    && slug !== 'bank-reconcile-preview' && !BANK_MACHINE_ENDPOINTS.includes(slug))) {
     const openrouter = docKhoa().match(/sk-or-v1-[a-f0-9]{64}/)?.[0] ?? process.env.OPENROUTER_API_KEY ?? null;
     if (!coSan.has("OPENROUTER_API_KEY") && openrouter) moi.push({ name: "OPENROUTER_API_KEY", value: openrouter });
     if (!coSan.has("CRON_SECRET")) moi.push({ name: "CRON_SECRET", value: randomBytes(32).toString("base64url") });
