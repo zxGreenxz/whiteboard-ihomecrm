@@ -1,6 +1,6 @@
 vi.mock('@/contexts/OrganizationContext',()=>({useOrganization:()=>({selectedOrganizationId:'org1'})}));
 // @vitest-environment jsdom
-import { createElement, type ReactNode } from 'react';
+import { createElement, useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -75,6 +75,111 @@ beforeEach(() => {
   sessionStorage.setItem('flt:thu-tien:fee-cat', JSON.stringify('hop_dong'));
 });
 afterEach(() => { cleanup(); sessionStorage.clear(); H.buildings.splice(1); });
+
+async function pasteReceipt() {
+  const event = new Event('paste', { bubbles: true, cancelable: true });
+  Object.defineProperty(event, 'clipboardData', { value: { files: [new File(['example'], 'receipt.png', { type: 'image/png' })] } });
+  await act(async () => { document.dispatchEvent(event); });
+}
+
+it.each(['panel', 'sheet'] as const)('%s không dán ảnh vào công tơ đã rời khi chuyển tab hoặc mục', async surface => {
+  sessionStorage.setItem('flt:thu-tien:fee-cat', JSON.stringify('dien_nuoc'));
+  H.pending.set('building_utility_accounts', Promise.resolve({ data: [
+    { id: 'meter-paste', building_id: 'building', utility_type: 'ELECTRIC', provider_code: 'M1', account_holder: '' },
+  ], error: null }));
+  H.upload.mockReset().mockResolvedValue('https://example.test/receipt.jpg');
+  const view = render(surface === 'panel' ? <PeriodFeePanel {...props} /> : <PeriodFeeSheet {...props} show />, { wrapper: wrapper() });
+  const amount = await waitFor(() => {
+    const input = view.container.querySelector<HTMLInputElement>(surface === 'panel' ? '.ud-amt' : '.ub-amt');
+    expect(input).toBeTruthy();
+    return input!;
+  });
+  act(() => amount.focus());
+  await pasteReceipt();
+  expect(H.upload).toHaveBeenCalledTimes(1);
+  if (surface === 'panel') {
+    fireEvent.click(screen.getByRole('button', { name: /^Báo cáo/ }));
+  } else {
+    fireEvent.click(view.container.querySelector('.ptt-m-trigger')!);
+    fireEvent.click(screen.getByRole('button', { name: /^Internet/ }));
+  }
+  expect(amount.isConnected).toBe(false);
+  await pasteReceipt();
+  expect(H.upload).toHaveBeenCalledTimes(1);
+});
+
+it('bảng con tự lọc dòng thì không còn nhận ảnh dù trang cha không vẽ lại', async () => {
+  function Table({ meter }: { meter: ReturnType<typeof useUtilityPayState> }) {
+    const [shown, setShown] = useState(true);
+    return <>
+      <button onClick={() => setShown(false)}>Ẩn dòng</button>
+      {shown && <div {...meter.pasteProps('a')}><input aria-label="Tiền nước" onFocus={() => meter.setActiveKey('a')} /></div>}
+    </>;
+  }
+  function Parent() {
+    const meter = useUtilityPayState('2031-09', H.buildings);
+    return <Table meter={meter} />;
+  }
+  H.upload.mockReset().mockResolvedValue('https://example.test/receipt.png');
+  render(<Parent />, { wrapper: wrapper() });
+  fireEvent.focus(screen.getByLabelText('Tiền nước'));
+  fireEvent.click(screen.getByText('Ẩn dòng'));
+  expect(screen.queryByLabelText('Tiền nước')).toBeNull();
+  await pasteReceipt();
+  expect(H.upload).not.toHaveBeenCalled();
+});
+
+it('không tải ảnh vào bảng desktop bị CSS ẩn khi thu hẹp cửa sổ', async () => {
+  function Area() {
+    const meter = useUtilityPayState('2031-09', H.buildings);
+    return <section data-testid="desktop">
+      <div {...meter.pasteProps('a')}><input aria-label="Tiền điện" onFocus={() => meter.setActiveKey('a')} /></div>
+    </section>;
+  }
+  H.upload.mockReset().mockResolvedValue('https://example.test/receipt.png');
+  render(<Area />, { wrapper: wrapper() });
+  fireEvent.focus(screen.getByLabelText('Tiền điện'));
+  screen.getByTestId('desktop').style.display = 'none';
+  await pasteReceipt();
+  expect(H.upload).not.toHaveBeenCalled();
+});
+
+it.each(['pay', 'quick'] as const)('bỏ hover %s khi dòng bị khoá, mất khỏi bảng hoặc đổi kỳ', async mode => {
+  const categories = FEE_CATEGORIES.filter(c => c.family === 'GRID');
+  const Area = ({ state, period = '2031-09', cat = 0 }: { state: 'open' | 'locked' | 'gone'; period?: string; cat?: number }) => {
+    const fee = usePeriodFeeState(period, categories[cat], H.buildings, () => undefined, () => undefined);
+    const meter = useUtilityPayState(period, H.buildings);
+    return <>
+      <div {...meter.pasteProps('meter')}><input aria-label="Số tiền điện" onFocus={() => meter.setActiveKey('meter')} /></div>
+      {state !== 'gone' && <div data-testid="fee" {...(state === 'open' ? fee.rowPasteProps('building', mode === 'quick' ? 'pc1' : null) : {})} />}
+      <span>{meter.attach.meter}</span>
+    </>;
+  };
+  const url = 'https://example.test/meter.jpg';
+  H.upload.mockReset().mockResolvedValue(url);
+  const view = render(<Area state="open" />, { wrapper: wrapper() });
+  fireEvent.focus(screen.getByLabelText('Số tiền điện'));
+  fireEvent.mouseEnter(screen.getByTestId('fee'));
+  await pasteReceipt();
+  expect(H.upload).toHaveBeenCalledTimes(1);
+  expect(screen.queryByText(url)).toBeNull();
+  view.rerender(<Area state="locked" />);
+  await pasteReceipt();
+  expect(screen.getByText(url)).toBeTruthy();
+  view.rerender(<Area state="open" />);
+  fireEvent.mouseEnter(screen.getByTestId('fee'));
+  view.rerender(<Area state="open" period="2031-10" />);
+  await pasteReceipt();
+  expect(H.upload).toHaveBeenCalledTimes(2);
+  fireEvent.mouseEnter(screen.getByTestId('fee'));
+  view.rerender(<Area state="open" period="2031-10" cat={1} />);
+  await pasteReceipt();
+  expect(H.upload).toHaveBeenCalledTimes(2);
+  fireEvent.mouseEnter(screen.getByTestId('fee'));
+  view.rerender(<Area state="gone" period="2031-10" cat={1} />);
+  await pasteReceipt();
+  expect(H.upload).toHaveBeenCalledTimes(2);
+});
 
 it.each(['panel', 'sheet'] as const)('%s hiện tiến độ đúng dòng và khoá đóng phí tới khi kho xác nhận', async (surface) => {
   let finish!: (url: string) => void;
