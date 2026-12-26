@@ -82,11 +82,22 @@ function livePolicy(policy: string, table: string): { file: string; sql: string 
 }
 
 describe("I3.1 — không đường ghi nào đoán organization_id ra tổ chức THẬT", () => {
+  // Tên trigger độc lập với hàm được gọi. Chỉ dò đúng định danh của hàm cũ.
+  const nhacHamCu = (sql: string) => /\b_autofill_org\b/i.test(sql);
+
+  it("phân biệt tên trigger với hàm tự điền tổ chức, kể cả khi dùng tên có dấu nháy", () => {
+    const trigger = "CREATE TRIGGER trg_autofill_org BEFORE INSERT ON t FOR EACH ROW EXECUTE FUNCTION ";
+    expect(nhacHamCu(trigger + "app_private.autofill_org_strict()")).toBe(false);
+    expect(nhacHamCu(trigger + "public._autofill_org()")).toBe(true);
+    expect(nhacHamCu(trigger + '"public"."_autofill_org"()')).toBe(true);
+    expect(nhacHamCu(trigger + "_AUTOFILL_ORG()")).toBe(true);
+  });
+
   // public._autofill_org kết thúc bằng hằng số org thật khi không suy được.
   // Nó chỉ nguy hiểm khi CÒN trigger trỏ vào; file cuối cùng nhắc tới nó phải
   // là file gỡ nó ra, không phải file gắn thêm.
   it("migration cuối cùng động tới _autofill_org là migration GỠ trigger", () => {
-    const nhac = migrationCorpus().filter((m) => /_autofill_org\b(?!_)/.test(m.sql));
+    const nhac = migrationCorpus().filter((m) => nhacHamCu(m.sql));
     expect(nhac.length).toBeGreaterThan(0);
     const cuoi = nhac[nhac.length - 1];
     expect(
