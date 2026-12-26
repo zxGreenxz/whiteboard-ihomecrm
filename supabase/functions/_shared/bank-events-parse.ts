@@ -92,7 +92,13 @@ const AMOUNT_LABEL = rx(`${LB}(?:so tien(?:\\s+(?:gd|giao dich|thay doi|ghi co|g
 const ACCOUNT_AT = rx(`${LB}(?<!(?:den|toi|sang|cho) )(?:so tk|stk|tk|so tai khoan|tai khoan|account|acct)(?![a-z])(?!\\s+(?:nhan|thu huong|doi ung|ben nhan)(?![a-z]))`, 'g');
 const ACCOUNT_TOKEN = /^[\s:.#]*(?:[a-z]{2,6}\s*:?\s*)?([0-9x*•][0-9x*•.]*[0-9x*•])(?![a-z0-9])/;
 const MASKED_ACCOUNT = /(?<![a-z0-9])\d{0,12}[x*•]{2,}\d{4,}(?![a-z0-9])/g;
-const COUNTERPARTY_BEFORE = /(?:nhan|thu huong|doi ung|den|toi|sang|cho)(?: (?:so tk|stk|tk|tai khoan))?\s*:?\s*$/;
+// Xác định tài khoản hiển thị riêng với nhận diện số tiền và đối soát.
+const ACCOUNT_TAG = /\b(?:so )?(?:tk|stk|tai khoan|account|acct)$/;
+const OTHER_BEFORE = /\b(?:doi ung|doi tac|ben kia|counterparty)$/;
+const SENDER_BEFORE = /\b(?:tu|nguon|(?:(?:nguoi|ben) )?(?:gui|chuyen)(?: tien| khoan| di)?|from|sender)$/;
+const PAYEE_BEFORE = /\b(?:den|toi|sang|cho|vao|(?<!giao )dich|(?:(?:nguoi|ben) )?(?:nhan(?: tien)?|thu huong|huong)|to|beneficiary)$/;
+// Có thể có tên ngân hàng giữa vai trò và số, như "TK nguồn: ACB - xxx1234", "từ VCB TK".
+const BANK_SUFFIX = rx(`(?:\\btai )?(?:\\b(?:ngan hang|nh) )?(?:${ALIASES.map(({ re }) => re.source).join('|')})(?= (?:so )?(?:tk|stk|tai khoan|account|acct)$|$)`);
 
 // --- Nội dung ---
 const DESC_LABEL = /(?<![a-z0-9])(noi dung(?: (?:giao dich|chuyen tien|chuyen khoan|ck))?|nd(?: (?:gd|ck|chuyen tien|chuyen khoan))?|dien giai|mo ta|description|remark|gd|ref)(?![a-z0-9])[ \t]*(:)?/g;
@@ -114,6 +120,12 @@ const STRONG_OUT = rx(`${LB}(?:ghi no|bao no|tien ra|so du giam|giam so du|da tr
 const STRONG_TX = rx(`${LB}(?:bien dong so du|ghi co|ghi no|bao co|bao no|so du (?:tk|tai khoan)|thay doi so du|so du thay doi|tien vao|tien ra)(?![a-z])`);
 // "pin" chỉ tính khi có mã số theo sau, để "MUA PIN DIEN THOAI" không bị coi là OTP.
 const OTP_WORDS = 'otp|ma xac (?:thuc|nhan)|ma bao mat|mat khau|passcode|pin(?=[^\\d\\n]{0,10}\\d{4,8}(?!\\d))';
+// Mã có thể đứng sau nhãn hoặc trước cụm "đây là mã OTP". Ưu tiên mã ngay sau nhãn.
+const AUTH_OWNER = '(?: cua (?:ban|quy khach|qk))?(?: la)?[ :=-]*';
+const AUTH_VALUE = rx(`${LB}(?:${OTP_WORDS}|verification code)${AUTH_OWNER}(\\d{4,8})(?![a-z0-9]|[.,]\\d| (?:vnd|dong)\\b)` +
+  `|${LB}(\\d{4,8})(?=[ .;,:-]+(?:(?:day )?la )?(?:ma )?(?:otp|xac thuc|xac nhan|bao mat|passcode)\\b(?!${AUTH_OWNER}\\d{4,8}\\b))`, 'g');
+const PENDING_AUTH = /\b(?:cho (?:xac nhan|xac thuc|duyet)|hieu luc trong|chua (?:hoan tat|chuyen tien|xac nhan)|nhap (?:ma )?otp|de (?:xac (?:nhan|thuc)|nhan|chuyen|thanh toan)|(?<!ma )xac nhan (?:chuyen|thanh toan|ghi (?:no|co))|(?:vui long|yeu cau|hay) xac (?:nhan|thuc))\b/;
+const AUTH_NOTICE = /\b(?:thanh cong|da hoan tat|khong (?:can|yeu cau|bao gio) (?:nhap|cung cap|dung))\b/;
 const OTP_RE = rx(`${LB}(?:${OTP_WORDS}|ma kich hoat|verification code|one[- ]time)(?![a-z])`);
 const OTP_CODE = rx(`${LB}(?:${OTP_WORDS})[^\\d\\n]{0,30}(\\d{4,8})(?!\\d)|(?<!\\d)(\\d{4,8})\\s+(?:la\\s+)?(?:ma\\s+)?(?:otp|xac thuc|bao mat|passcode)`, 'g');
 const PROMO_RE = rx(`${LB}(?:khuyen mai|uu dai|giam gia|qua tang|voucher|mien phi|dang ky ngay|quang cao|cashback|hoan tien|tri an|chuong trinh)(?![a-z])`);
@@ -282,20 +294,58 @@ function pickAmount(money: readonly Money[], regions: readonly Region[], context
   return best;
 }
 
-function findAccount(f: string): string | null {
+// Có dấu hiệu tài khoản vẫn có thể nhận diện được giao dịch dù chưa xác định chủ tài khoản.
+// Giữ nguyên điều kiện nhận diện số tiền và tin quảng cáo khi đổi cách hiển thị bốn số cuối.
+function hasAccountSignal(f: string): boolean {
   for (const m of f.matchAll(ACCOUNT_AT)) {
-    const from = (m.index ?? 0) + m[0].length;
+    const from = m.index + m[0].length;
     const token = ACCOUNT_TOKEN.exec(f.slice(from, from + 40))?.[1];
-    if (!token) continue;
-    // Nhãn đầu tiên có chuỗi số là tài khoản của chủ tin; thiếu 4 số cuối thì thôi, không đoán sang TK khác.
-    const tail = /(\d{4,})$/.exec(token)?.[1];
-    return tail ? `••${tail.slice(-4)}` : null;
+    if (token) return /\d{4,}$/.test(token);
   }
   for (const m of f.matchAll(MASKED_ACCOUNT)) {
-    const at = m.index ?? 0;
-    if (!COUNTERPARTY_BEFORE.test(f.slice(Math.max(0, at - 30), at))) return `••${m[0].slice(-4)}`;
+    const before = f.slice(Math.max(0, m.index - 30), m.index);
+    if (!/(?:nhan|thu huong|doi ung|den|toi|sang|cho)(?: (?:so tk|stk|tk|tai khoan))?\s*:?\s*$/.test(before)) return true;
   }
-  return null;
+  return false;
+}
+
+function findAccount(f: string, flow: BankDirection | null, codes: ReadonlySet<string>, money: readonly Money[]): string | null {
+  const labelled = new Set<string>(), masked = new Set<string>();
+  // Chỉ xét phần ngoài nội dung chuyển khoản. Cùng một bộ lọc cho số có nhãn và số đã che.
+  for (const m of f.matchAll(/[0-9x*•][0-9x*•.]*/g)) {
+    const token = m[0].replace(/\.+$/, '');
+    if (token.length < 4 || !/\d/.test(token) || /[a-z]/.test(f[m.index + token.length] ?? '')) continue;
+    const context = f.slice(Math.max(0, m.index - 80), m.index);
+    if (REF_LABEL.test(context) || /\b(?:ma bao mat|mat khau|passcode|pin)\s*:?\s*$/.test(context)) continue;
+    const before = context.replace(/[\s:.#=()–—-]+/g, ' ').trimEnd()
+      .replace(/ (?:so|vnd)$/, '').replace(BANK_SUFFIX, '').trimEnd().replace(/ (?:so|vnd)$/, '');
+    const role = before.replace(ACCOUNT_TAG, '').trimEnd();
+    const sender = SENDER_BEFORE.test(role), payee = PAYEE_BEFORE.test(role);
+    if (OTHER_BEFORE.test(role) || (sender && flow !== 'out') || (payee && flow !== 'in')) continue;
+    const label = role.replace(SENDER_BEFORE, '').replace(PAYEE_BEFORE, '').trimEnd();
+    const explicit = ACCOUNT_TAG.test(before) || ACCOUNT_TAG.test(label);
+    if (!explicit && (/[a-z0-9]/.test(f[m.index - 1] ?? '') || !/^\d{0,12}[x*•]{2,}\d{4,}$/.test(token))) continue;
+    if (codes.has(token.replaceAll('.', '')) || money.some(c => m.index >= c.start && m.index < c.end)) continue;
+    if (!/\d{4,}$/.test(token)) return null;
+    (explicit ? labelled : masked).add(token.slice(-4));
+  }
+  const candidates = labelled.size ? labelled : masked;
+  return candidates.size === 1 ? '••' + [...candidates][0] : null;
+}
+
+function confirmationCodes(text: string): { values: Set<string>; pending: boolean } {
+  const line = text.replace(/\s+/g, ' ');
+  const values = new Set<string>();
+  let pending = false;
+  for (const match of line.matchAll(AUTH_VALUE)) {
+    // "TK 12345678. Mã OTP" không biến số tài khoản thành mã xác thực.
+    const left = line.slice(Math.max(0, match.index - 90), match.index);
+    if (match[2] && (ACCOUNT_LABEL.test(left) || REF_LABEL.test(left))) continue;
+    values.add(match[1] ?? match[2]);
+    const context = left + line.slice(match.index, match.index + match[0].length + 90);
+    if (PENDING_AUTH.test(context) && !AUTH_NOTICE.test(context)) pending = true;
+  }
+  return { values, pending };
 }
 
 function otpCodes(f: string): Set<string> {
@@ -328,7 +378,7 @@ function fieldEnd(f: string, from: number): number {
   return stop ? from + stop.index : end;
 }
 
-function labelledDescription(t: string, f: string, codes: ReadonlySet<string>, regions: Region[]): string | null {
+function labelledDescription(t: string, f: string, codes: ReadonlySet<string>, regions: Region[], hiddenDetails?: Region[]): string | null {
   let best: { rank: number; value: string } | null = null, seen = 0;
   for (const m of f.matchAll(DESC_LABEL)) {
     if (++seen > MAX_LABELS) break; // chặn chi phí bậc hai khi tin lặp nhãn hàng nghìn lần
@@ -349,7 +399,7 @@ function labelledDescription(t: string, f: string, codes: ReadonlySet<string>, r
     // "GD: +1,000,000VND" (MB) là số tiền; "GD: NGUYEN VAN A…" (ACB) là nội dung.
     if (label === 'gd' && /^\s*(?:[+-]|\d[\d.,]*\s*(?:vnd|dong|d)?(?:[\s|;]|$))/.test(f.slice(from, end))) continue;
     const value = tidy(t.slice(from, end), codes);
-    if (!value) continue;
+    if (!value) { hiddenDetails?.push([from, end]); continue; }
     regions.push([from, end]);
     const rank = label === 'ref' ? 2 : label === 'gd' ? 1 : 0;
     if (!best || rank < best.rank) best = { rank, value };
@@ -463,25 +513,32 @@ function summarize(payload: Record<string, unknown>): BankSummary | null {
 
   const t = clip(parts.filter((p) => p.trim() !== '').join('\n').normalize('NFC'));
   const f = fold(t);
-  const codes = otpCodes(f);
-  const regions: Region[] = [];
-  const labelled = labelledDescription(t, f, codes, regions);
-  const plain = regions.reduce((s, [a, b]) => s.slice(0, a) + ' '.repeat(b - a) + s.slice(b), f);
+  const allCodes = confirmationCodes(f);
+  const codes = new Set([...otpCodes(f), ...allCodes.values]);
+  const regions: Region[] = [], hiddenDetails: Region[] = [];
+  const labelled = labelledDescription(t, f, codes, regions, hiddenDetails);
+  const hide = (s: string, [a, b]: Region) => s.slice(0, a) + ' '.repeat(b - a) + s.slice(b);
+  const plain = regions.reduce(hide, f);
+  // Nội dung có OTP có thể bị bỏ hẳn khi rút gọn. Vẫn phải che nó khi chọn đuôi TK.
+  const outsideDetails = hiddenDetails.reduce(hide, plain);
+  const auth = hiddenDetails.length || regions.length ? confirmationCodes(outsideDetails) : allCodes;
+  if (auth.pending) return null;
 
-  const account = findAccount(f);
   const money = scanMoney(f);
   const balance = money.find((c) => c.balance);
   const strongTx = STRONG_TX.test(plain);
-  const amount = pickAmount(money, regions, account !== null || balance !== undefined || strongTx);
+  const context = balance !== undefined || strongTx || hasAccountSignal(f);
+  const amount = pickAmount(money, regions, context);
   if (!amount) return null;
   if (OTP_RE.test(f) && !amount.sign && !balance && !strongTx) return null;
-  if (PROMO_RE.test(plain) && account === null && !balance && !strongTx) return null;
+  if (PROMO_RE.test(plain) && !context) return null;
 
+  const flow = direction(plain, amount);
   return {
-    direction: direction(plain, amount),
+    direction: flow,
     amount: amount.value,
     balance: balance ? (balance.sign === '-' ? -balance.value : balance.value) : null,
-    account,
+    account: findAccount(outsideDetails, flow, allCodes.values, money),
     description: labelled ?? fallbackDescription(t, f, amount, balance, codes),
     bank: findBank(),
     transactedAt: timestamp(f),

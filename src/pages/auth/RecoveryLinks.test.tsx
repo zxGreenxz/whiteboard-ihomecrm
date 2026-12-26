@@ -44,7 +44,7 @@ async function follow(name: string, href: string) {
 describe('Điều hướng khôi phục mật khẩu', () => {
   it('trở về đăng nhập mà không gửi biểu mẫu', async () => {
     mount('/forgot-password');
-    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'qa@example.invalid' } });
+    fireEvent.change(screen.getByLabelText('Email đăng nhập'), { target: { value: 'qa@example.invalid' } });
     await follow('Quay lại đăng nhập', '/login');
     expect(screen.getByRole('heading', { name: 'Đăng nhập' })).toBeTruthy();
     expect(forgot).not.toHaveBeenCalled();
@@ -53,10 +53,62 @@ describe('Điều hướng khôi phục mật khẩu', () => {
   it('quay lại sau khi đã yêu cầu email, không gửi thêm', async () => {
     forgot.mockImplementationOnce((_, options) => options.onSuccess());
     mount('/forgot-password');
-    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'qa@example.invalid' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Gửi link đặt lại' }));
-    expect(screen.getByRole('button', { name: 'Gửi lại email' })).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Email đăng nhập'), { target: { value: 'qa@example.invalid' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu qua email' }));
+    expect(screen.getByRole('button', { name: 'Sửa địa chỉ email' })).toBeTruthy();
     await follow('Quay lại đăng nhập', '/login');
+    expect(forgot).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['nhanvien', '0900000000', 'nv@username.ihomecrm.local', '0900000000@PHONE.IHOMECRM.LOCAL'])(
+    'hướng dẫn nhờ người có quyền đặt lại cho %s, không gửi email',
+    (value) => {
+      mount('/forgot-password');
+      const field = screen.getByLabelText('Email đăng nhập');
+      expect(screen.getByText(/chủ công ty hoặc quản trị hệ thống/)).toBeTruthy();
+      fireEvent.change(field, { target: { value } });
+      fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu qua email' }));
+      expect(screen.getByRole('alert').textContent).toContain('số điện thoại');
+      expect(field.getAttribute('aria-invalid')).toBe('true');
+      expect(field.getAttribute('aria-describedby')).toContain('email-error');
+      expect(forgot).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['', 'qa@example', 'qa@example..invalid'])('không gửi yêu cầu khi email thiếu hoặc sai định dạng (%s)', (value) => {
+    mount('/forgot-password');
+    const field = screen.getByLabelText('Email đăng nhập');
+    fireEvent.change(field, { target: { value } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu qua email' }));
+    expect(screen.getByRole('alert')).toBeTruthy();
+    expect(forgot).not.toHaveBeenCalled();
+  });
+
+  it('xử lý lỗi tại chỗ, không tiết lộ phản hồi về tài khoản và cho sửa địa chỉ', () => {
+    forgot.mockImplementationOnce((_, options) => options.onError(new Error('User not found')));
+    mount('/forgot-password');
+    const field = screen.getByLabelText('Email đăng nhập');
+    fireEvent.change(field, { target: { value: 'qa@example.invalid' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu qua email' }));
+    expect(screen.getByRole('alert').textContent).toContain('chủ công ty hoặc quản trị hệ thống');
+    expect(screen.getByRole('alert').textContent).toContain('Nếu bạn là chủ công ty, hãy liên hệ quản trị hệ thống.');
+    expect(screen.queryByText(/User not found/)).toBeNull();
+    fireEvent.change(field, { target: { value: 'qa2@example.invalid' } });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(forgot).toHaveBeenCalledTimes(1);
+  });
+
+  it('xác nhận đã yêu cầu, chỉ kiểm tra thư và không tự gửi lại khi sửa email', () => {
+    forgot.mockImplementationOnce((_, options) => options.onSuccess());
+    mount('/forgot-password');
+    fireEvent.change(screen.getByLabelText('Email đăng nhập'), { target: { value: ' qa@example.invalid ' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Gửi yêu cầu qua email' }));
+    expect(forgot).toHaveBeenCalledWith({ email: 'qa@example.invalid' }, expect.anything());
+    expect(screen.getByRole('status').textContent).toContain('thư rác');
+    expect(screen.getByText(/chủ công ty hoặc quản trị hệ thống/)).toBeTruthy();
+    expect(screen.queryByText(/bạn sẽ nhận được/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Sửa địa chỉ email' }));
+    expect(screen.getByLabelText('Email đăng nhập')).toBeTruthy();
     expect(forgot).toHaveBeenCalledTimes(1);
   });
 
@@ -64,7 +116,7 @@ describe('Điều hướng khôi phục mật khẩu', () => {
     auth.getSession.mockResolvedValueOnce({ data: { session: null } });
     mount('/reset-password');
     await follow('Yêu cầu link mới', '/forgot-password');
-    expect(screen.getByLabelText('Email')).toBeTruthy();
+    expect(screen.getByLabelText('Email đăng nhập')).toBeTruthy();
     expect(forgot).not.toHaveBeenCalled();
   });
 

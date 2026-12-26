@@ -20,7 +20,7 @@ export const vnDay = (iso: string) => dayFormat.format(new Date(iso));
 export const vnClock = (iso: string) => clockFormat.format(new Date(iso));
 /** 08:14:33 19/10/26 — dạng gọn cho đồng hồ máy chủ và mốc liên lạc. */
 export const vnStamp = (iso: string | null | undefined) => {
-  if (!iso) return 'Chưa ghi nhận';
+  if (!iso || !Number.isFinite(Date.parse(iso))) return 'Chưa ghi nhận';
   const [y, m, d] = vnDay(iso).split('-');
   return `${vnClock(iso)} ${d}/${m}/${y.slice(2)}`;
 };
@@ -79,11 +79,22 @@ export const emptySummaryText = (event: BankEvent) => event.summaryStatus === 'u
   : event.eventType === 'gateway.test' ? 'Tin thử từ nguồn'
   : event.summaryStatus === 'unparsed' ? 'Không phải tin biến động số dư' : 'Chưa có tóm tắt';
 
+/** So sánh hai mốc thời gian, không suy ra thời gian xử lý của ứng dụng hay giờ giao dịch. */
+export function eventTimeNotice(event: Pick<BankEvent, 'occurredAt' | 'receivedAt'>): string | null {
+  const delta = Date.parse(event.receivedAt) - Date.parse(event.occurredAt);
+  if (!Number.isFinite(delta) || Math.abs(delta) <= 5 * 60_000) return null;
+  const minutes = Math.round(Math.abs(delta) / 60_000);
+  const duration = minutes === 5 ? 'hơn 5 phút' : minutes < 60 ? `${minutes} phút`
+    : `${Math.floor(minutes / 60)} giờ${minutes % 60 ? ` ${minutes % 60} phút` : ''}`;
+  return delta > 0 ? `Nhận sau nguồn ${duration}` : `Giờ nguồn đi trước ${duration}`;
+}
+
 /** Những gì danh sách và chi tiết hiển thị từ tóm tắt đã tách; thiếu thì ghi rõ lý do thay vì để trống. */
 export function eventFacts(event: BankEvent) {
   const summary = event.summary ?? null, flow = flowOf(event);
   const amount = summary?.amount ?? null, bank = summary?.bank ?? null;
   return {
+    timeNotice: eventTimeNotice(event),
     flow, bank, code: bank ? bankCode(bank) : null,
     account: summary?.account ? maskAccount(summary.account) : null,
     description: summary?.description || (amount !== null ? 'Không có nội dung chuyển khoản' : emptySummaryText(event)),

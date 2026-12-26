@@ -84,9 +84,9 @@ const board = (owner: boolean) => ({
   ],
   stats: [],
 });
-function open(owner: boolean, tab = "zalo") {
+function open(owner: boolean, tab = "zalo", data: unknown = board(owner)) {
   api.rpc.mockImplementation(async (fn) => ({
-    data: fn === "work_ai_board_v1" ? board(owner) : { ok: true, revision: 5, job: "j" },
+    data: fn === "work_ai_board_v1" ? data : { ok: true, revision: 5, job: "j" },
     error: null,
   }));
   const client = new QueryClient({
@@ -323,6 +323,39 @@ describe("Gợi ý và đánh giá", () => {
     });
     fireEvent.click(button);
     await waitFor(() => expect(called("ignored")[0]?.[1].p_options.reason).toBe("Trùng việc"));
+  });
+  it("đếm đủ ảnh, lọc cả ảnh ngoài nhóm đang hiện và giữ lựa chọn phản hồi", async () => {
+    const data = board(true);
+    const reviews = Array.from({length: 29}, (_, i) => ({
+      ...data.reviews[0], id: "photo-" + i, feedback: i === 28 ? "wrong" : null,
+      answer: {verdict: i < 27 ? "pass" : "redo", note: "Minh chứng " + i},
+    }));
+    open(true, "photo", { ...data, reviews });
+    expect(await screen.findByText("Đang hiện 24/29 ảnh")).toBeTruthy();
+    expect(screen.getByText(/Chủ đã phản hồi 1\/29/)).toBeTruthy();
+    expect(screen.getAllByRole("article")).toHaveLength(24);
+    expect(screen.queryByText("Minh chứng 28")).toBeNull();
+    fireEvent.click(screen.getByRole("button", {name:"Xem thêm 5 ảnh"}));
+    expect(screen.getAllByRole("article")).toHaveLength(29);
+    const status = screen.getByLabelText("Lọc theo kết quả AI");
+    const feedback = screen.getByLabelText("Lọc theo phản hồi");
+    fireEvent.change(status, {target: {value: "redo"}});
+    expect(screen.getAllByRole("article")).toHaveLength(2);
+    fireEvent.change(feedback, {target: {value: "none"}});
+    expect(screen.getByText("Minh chứng 27")).toBeTruthy();
+    expect(screen.queryByText("Minh chứng 28")).toBeNull();
+    fireEvent.change(feedback, {target: {value: "wrong"}});
+    expect(screen.getByText("Minh chứng 28")).toBeTruthy();
+    expect(screen.queryByText("Tạo việc làm lại")).toBeNull();
+    fireEvent.change(status, {target: {value: "pass"}});
+    expect(screen.getByText("Không có ảnh khớp bộ lọc.")).toBeTruthy();
+    expect(called("redo")).toHaveLength(0);
+  });
+  it("nhân viên xem kết quả, không có nút đánh giá thay chủ", async () => {
+    open(false, "photo");
+    expect(await screen.findByText("Có thùng chắn lối.")).toBeTruthy();
+    expect(screen.queryByLabelText("Lọc theo phản hồi")).toBeNull();
+    expect(screen.queryByText("AI sai")).toBeNull();
   });
   it("chủ phản hồi ảnh sai không tự tạo việc làm lại", async () => {
     open(true, "photo");

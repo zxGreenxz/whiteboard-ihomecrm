@@ -271,7 +271,7 @@ export const useForgotPassword = () => {
     onSuccess: () => {
       toast({
         title: 'Đã tiếp nhận yêu cầu đặt lại mật khẩu',
-        description: 'Nếu email hợp lệ, bạn sẽ nhận được hướng dẫn đặt lại mật khẩu.',
+        description: 'Hãy kiểm tra hộp thư và thư rác. Nếu không thấy thư, hãy nhờ chủ công ty hoặc quản trị hệ thống hỗ trợ.',
       });
     },
     onError: (error: Error) => {

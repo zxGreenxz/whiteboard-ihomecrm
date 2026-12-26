@@ -198,7 +198,7 @@ function Settings({ data, act }: { data: Board; act: Act }) {
           Khi bật, CRM gửi dữ liệu cần thiết đến nguồn AI của công ty. Khoảng 15 phút một lần, CRM kiểm tra
           tin nhắn riêng, ảnh, tin thoại và video của khách khớp thẻ tòa và phòng đang thuê. Lần đầu kiểm tra
           tối đa 7 ngày, từ lúc gán nick. Lịch trình được xem từ 1 giờ sáng. Ảnh FULL ở khu vực chung được xếp
-          mỗi 15 phút. Tránh chụp người và giấy tờ.
+          mỗi 3 phút sau khi phiên đạt, có lượt quét bù mỗi 15 phút. Tránh chụp người và giấy tờ.
         </p>
         {(["timeline", "photos", "zalo"] as const).map((k) => (
           <label
@@ -354,6 +354,12 @@ function Outcome({ x, owner, act }: { x: Review; owner: boolean; act: Act }) {
   );
 }
 
+const pageSize = 24;
+const photoFilters = [
+  ["redo", "Cần làm lại"], ["unclear", "Chưa nhìn rõ"], ["pass", "Đạt"],
+  ["pending", "Đang chờ"], ["failed", "Chưa đánh giá được"],
+] as const;
+
 function Report({
   tab,
   data,
@@ -370,11 +376,22 @@ function Report({
   const [person, setPerson] = useState(""),
     [area, setArea] = useState(""),
     [building, setBuilding] = useState("");
+  const [outcome, setOutcome] = useState("");
+  const [feedback, setFeedback] = useState("");
+  const [limit, setLimit] = useState(pageSize);
   const reviews = data.reviews.filter((x) => x.kind === tab);
   const selected = reviews.filter(
     (x) =>
       (!person || x.actor === person) && (!area || x.area === area) && (!building || x.building === building),
   );
+  // Đếm trên cả khoảng xem đã lọc theo người và điểm kiểm tra, kể cả ảnh chưa mở.
+  const filtered = tab === "photo" ? selected.filter((x) => {
+    const status = x.state === "done" ? x.answer?.verdict : x.state === "running" ? "pending" : x.state;
+    if (outcome && status !== outcome) return false;
+    if (!data.owner || !feedback) return true;
+    return x.state === "done" && (feedback === "none" ? !x.feedback : x.feedback === feedback);
+  }) : selected;
+  const visible = tab === "photo" ? filtered.slice(0, limit) : filtered;
   const enabled = data.settings[tab === "day" ? "timeline" : tab === "photo" ? "photos" : "zalo"];
   const ownAccount = data.accounts.some((a) => a.mine);
   const drafts = data.suggestions.filter((s) => s.state === "new");
@@ -488,7 +505,7 @@ function Report({
         </>
       ) : (
         <>
-          <div className="flex flex-wrap gap-2">
+          <div className="flex flex-wrap gap-2" onChange={() => setLimit(pageSize)}>
             {data.owner && (
               <select
                 className={select}
@@ -536,25 +553,60 @@ function Report({
               {days} ngày · {assessed.length} {tab === "photo" ? "ảnh" : "lượt"} đã đánh giá
             </strong>
             {tab === "photo" ? (
-              <p>
-                Cần làm lại {assessed.filter((x) => x.answer?.verdict === "redo").length} · Chưa rõ{" "}
-                {assessed.filter((x) => x.answer?.verdict === "unclear").length} · Chủ đồng ý {agreed}/
-                {agreed + wrong} ảnh đã xem
-              </p>
+              <>
+                <p>
+                  Đạt {assessed.filter((x) => x.answer?.verdict === "pass").length} · Cần làm lại{" "}
+                  {assessed.filter((x) => x.answer?.verdict === "redo").length} · Chưa rõ{" "}
+                  {assessed.filter((x) => x.answer?.verdict === "unclear").length}
+                </p>
+                <p>
+                  Chủ đã phản hồi {agreed + wrong}/{assessed.length} ảnh
+                  {agreed + wrong > 0 && <> · Đồng ý {agreed} · Báo sai {wrong}</>}
+                </p>
+              </>
             ) : (
               <p>
                 Đã xong {assessed.reduce((sum, x) => sum + (x.metrics?.done ?? 0), 0)}/
                 {assessed.reduce((sum, x) => sum + (x.metrics?.due ?? 0), 0)} việc đến hạn ·{" "}
-                {assessed.filter((x) => x.answer?.verdict === "attention").length} lượt cần xem lại
+                {assessed.filter((x) => x.answer?.verdict === "attention").length} lượt cần xem lại ·{" "}
+                {assessed.filter((x) => x.answer?.verdict === "insufficient").length} lượt thiếu dữ liệu
               </p>
             )}
           </div>
-          {!selected.length && (
-            <p className="py-3 text-sm text-slate-600">Chưa có kết quả trong khoảng này.</p>
+          {tab === "photo" && (
+            <div className="flex flex-wrap items-center gap-2">
+              <select aria-label="Lọc theo kết quả AI" className={select} value={outcome}
+                onChange={(e) => { setOutcome(e.target.value); setLimit(pageSize); }}>
+                <option value="">Mọi kết quả</option>
+                {photoFilters.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+              {data.owner && (
+                <select aria-label="Lọc theo phản hồi" className={select} value={feedback}
+                  onChange={(e) => { setFeedback(e.target.value); setLimit(pageSize); }}>
+                  <option value="">Mọi phản hồi</option>
+                  <option value="none">Chưa phản hồi</option>
+                  <option value="agree">Đã đồng ý</option>
+                  <option value="wrong">Đã báo sai</option>
+                </select>
+              )}
+              <span role="status" className="text-sm text-slate-600">
+                Đang hiện {visible.length}/{filtered.length} ảnh
+              </span>
+            </div>
           )}
-          {selected.map((x) => (
+          {!filtered.length && (
+            <p className="py-3 text-sm text-slate-600">
+              {selected.length ? "Không có ảnh khớp bộ lọc." : "Chưa có kết quả trong khoảng này."}
+            </p>
+          )}
+          {visible.map((x) => (
             <Outcome key={x.id} x={x} owner={data.owner} act={act} />
           ))}
+          {visible.length < filtered.length && (
+            <button type="button" className={btn + " w-full"} onClick={() => setLimit(limit + pageSize)}>
+              Xem thêm {Math.min(pageSize, filtered.length - visible.length)} ảnh
+            </button>
+          )}
         </>
       )}
     </div>
@@ -579,7 +631,9 @@ function Workspace({ org, actor }: { org: string; actor: string }) {
     refetchInterval: (q) =>
       q.state.data?.reviews.some((r) => r.state === "pending" || r.state === "running")
         ? 20000
-        : !active || active === "zalo"
+        : active === "photo" && day === todayVN() && q.state.data?.settings.photos
+          ? 180000
+          : !active || active === "zalo"
           ? 300000
           : false,
   });
@@ -666,7 +720,7 @@ function Workspace({ org, actor }: { org: string; actor: string }) {
               {tab === "settings" ? (
                 <Settings data={data} act={mutation.mutate} />
               ) : (
-                <Report key={tab} tab={tab} data={data} act={mutation.mutate} day={day} days={days} />
+                <Report key={tab + day + days} tab={tab} data={data} act={mutation.mutate} day={day} days={days} />
               )}
             </fieldset>
           </>
