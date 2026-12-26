@@ -5,6 +5,25 @@ import {invoiceFailureMessage} from '../invoiceFeedback';
 import {voucherFailureMessage} from '../voucherFeedback';
 import {friendlyError,INVOICE_COMPONENT_MISMATCH_MESSAGE} from '../friendlyError';
 
+describe('thu tiền vào kỳ đã chốt', () => {
+  const error = { code: 'P0001', message: '[CASHBOOK_CLOSED] Sổ quỹ "Sổ A" đã chốt tới hết ngày 31/12/2026. Chọn ngày sau ngày chốt, hoặc nhờ chủ công ty mở khoá sổ.' };
+  it.each([error, { error }, { cause: error }])('ngăn thu và hộp thu đều hướng dẫn giữ đúng ngày thanh toán %j', failure => {
+    for (const message of [collectionFailureMessage(failure), quickCollectFailureMessage(failure)]) {
+      expect(message).toBe('Sổ «Sổ A» đã chốt tới hết 31/12/2026 nên khoản thu chưa được ghi. Kiểm lại ngày thanh toán. Đúng là tiền ngày đó thì nhờ chủ công ty mở sổ, đừng đổi sang ngày khác.');
+      expect(message).not.toMatch(/CASHBOOK_CLOSED|Chọn ngày sau|Chưa xác định/);
+    }
+    expect(invoiceFailureMessage(failure, 'lập hoá đơn')).toBe(error.message.slice('[CASHBOOK_CLOSED] '.length));
+  });
+  it('giữ nguyên câu đã bỏ mã khi định dạng máy chủ khác', () => {
+    expect(collectionFailureMessage({ code: 'P0001', message: '[CASHBOOK_CLOSED] Đã chốt kỳ này.' })).toBe('Đã chốt kỳ này.');
+    expect(collectionFailureMessage({ code: 'P0001', message: '[PROFIT_LOCKED] Đã chốt lợi nhuận tháng này.' })).toBe('Đã chốt lợi nhuận tháng này.');
+  });
+  it('vẫn đối chiếu khi mất mạng và ẩn lỗi P0001 không rõ nguồn', () => {
+    expect(collectionFailureMessage(new TypeError('Failed to fetch'))).toContain('Chưa xác nhận được kết quả thu tiền');
+    expect(collectionFailureMessage({ code: 'P0001', message: 'private_table' })).toContain('Chưa xác định được nguyên nhân');
+  });
+});
+
 // Trigger app_private.pin_invoice_collection_manifest_v2 (migration 20261112120719) — nguyên văn máy chủ.
 const mismatch={code:'55000',message:'Phân bổ kế toán chưa khớp hóa đơn; cần đối soát bằng điều chỉnh hóa đơn trước khi thu tiền',hint:'INVOICE_COMPONENT_MISMATCH',details:null};
 describe('thu tiền bị chặn vì cơ cấu hoá đơn không khớp (55000 INVOICE_COMPONENT_MISMATCH)',()=>{

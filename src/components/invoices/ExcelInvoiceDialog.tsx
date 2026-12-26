@@ -15,6 +15,7 @@ import {
   computeExcelRowTotal,
   excelExtraAmount,
   excelExtraChargeError,
+  moveOutInPeriod,
   reresolveRowPricing,
   requoteExcelRowSupport,
   resolveBuildingDefaults,
@@ -56,6 +57,7 @@ import { useBuildingServices } from '@/hooks/useBuildingServices';
 import { useExcelInvoiceSupportQuotes } from '@/hooks/invoices/useExcelInvoiceSupportQuotes';
 import { useRoomTransferInvoiceRents } from '@/hooks/invoices/useRoomTransferInvoiceRents';
 import { transferRentMismatch, transferRentPeriodNote } from '@/lib/roomTransferInvoiceRent';
+import { formatISODayMonth, vnTodayISO } from '@/lib/vnDate';
 
 interface Props {
   open: boolean;
@@ -65,6 +67,7 @@ interface Props {
 interface RowData extends ExcelRowData {
   contractRent: number;
   manualRent?: { month: string; amount: number };
+  selectedTouched?: boolean;
 }
 
 const fmt = (n: number) =>
@@ -98,7 +101,7 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
   // Phòng đã khoá ở kỳ `month` không tự chọn lại và mang theo lỗi của lần tạo trước.
   const lockRows = (list: RowData[], month: string) => list.map(row => {
     const key = `${month}:${row.contract_id}`;
-    return lockedContractsRef.current.has(key) ? { ...row, selected: false, submit_error: lockedContractsRef.current.get(key) } : row;
+    return lockedContractsRef.current.has(key) ? { ...row, selected: false, selectedTouched: false, submit_error: lockedContractsRef.current.get(key) } : row;
   });
   const isLocked = (row: RowData) => lockedContractsRef.current.has(`${billingMonth}:${row.contract_id}`);
 
@@ -225,11 +228,12 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [rows]);
 
-  // Phòng đã khoá không chọn được nên "chọn tất cả" chỉ xét các phòng còn mở.
-  const selectableRows = rows.filter((r) => !isLocked(r));
+  const canSelectInBulk = (row: RowData) => !isLocked(row) && !moveOutInPeriod(row, submitContext?.billingMonth);
+  const selectableRows = rows.filter(canSelectInBulk);
   const allSelected = selectableRows.length > 0 && selectableRows.every((r) => r.selected);
   const toggleAll = () =>
-    setRows((prev) => prev.map((r) => ({ ...r, selected: !isLocked(r) && !allSelected })));
+    setRows((prev) => prev.map((r) => canSelectInBulk(r) ? { ...r, selected: !allSelected } : r));
+  const today = vnTodayISO();
 
   const handleClose = () => {
     invalidateRows();
@@ -329,7 +333,12 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
                 // manual discounts and the existing recovery flow for an unknown write.
                 // Lỗi lần tạo của kỳ cũ bỏ đi; dòng khoá ở kỳ mới nhận lại lý do của kỳ đó.
                 if (rows.some(row => row.meter_id || row.meter_billing?.length)) invalidateRows();
-                else if (loaded && BILLING_MONTH_PATTERN.test(month)) setRows(previous => lockRows(previous.map(row => ({ ...row, ...requoteExcelRowSupport(row, month), submit_error: undefined })), month));
+                else if (loaded && BILLING_MONTH_PATTERN.test(month)) setRows(previous => lockRows(previous.map(row => ({
+                  ...row,
+                  ...requoteExcelRowSupport(row, month),
+                  selected: row.selectedTouched || isLocked(row) ? row.selected : !moveOutInPeriod(row, month),
+                  submit_error: undefined,
+                })), month));
               }}
             />
             {!submitContext && <p role="alert" className="text-xs text-red-700">Kỳ thanh toán không hợp lệ. Vui lòng chọn tháng.</p>}
@@ -374,7 +383,7 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
             <thead className="bg-slate-100 sticky top-0 z-10">
               <tr className="text-xs uppercase">
                 <th className="p-2 border w-8">
-                  <Checkbox checked={allSelected} onCheckedChange={toggleAll} />
+                  <Checkbox aria-label="Chọn tất cả phòng có thể tích chung" checked={allSelected} onCheckedChange={toggleAll} />
                 </th>
                 <th className="p-2 border text-left">Phòng</th>
                 <th className="p-2 border text-right">Giá Phòng</th>
@@ -404,16 +413,29 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
                 const total = computeRowTotal(r);
                 const rowDays = calcProratedDays(r.period_start_date, r.period_end_date);
                 const extraError = excelExtraChargeError(r);
+                const moveOut = moveOutInPeriod(r, submitContext?.billingMonth);
+                const moveOutLabel = formatISODayMonth(moveOut);
+                const overdueMoveOut = moveOut && moveOut < today;
+                const partialPeriod = moveOut && submitContext && moveOut.startsWith(billingMonth) && moveOut > submitContext.fromDate;
                 return (
-                  <tr key={r.contract_id} className={r.selected ? '' : 'opacity-50'}>
+                  <tr key={r.contract_id} className={!r.selected && !moveOut ? 'opacity-50' : ''}>
                     <td className="p-1 border text-center">
                       <Checkbox
+                        aria-label={`Chọn phòng ${r.room_name}`}
                         checked={r.selected}
                         disabled={isLocked(r)}
-                        onCheckedChange={(v) => updateRow(i, { selected: !!v })}
+                        onCheckedChange={(v) => updateRow(i, { selected: !!v, selectedTouched: true })}
                       />
                     </td>
-                    <td className="p-1 border font-medium">{r.room_name}{r.meter_billing_error && <p role="alert" className="text-xs text-destructive">{r.meter_billing_error}</p>}{isLocked(r) && !r.submit_error && <p className="whitespace-nowrap text-xs font-normal text-muted-foreground">Đã tạo hoá đơn</p>}</td>
+                    <td className="p-1 border font-medium">
+                      {r.room_name}
+                      {moveOut && <div className="w-36 space-y-0.5 text-xs">
+                        <p className={overdueMoveOut ? 'text-destructive' : 'text-amber-800'}>{overdueMoveOut ? `Đã quá ngày báo trả ${moveOutLabel}, kiểm lại hợp đồng` : `Sắp trả ${moveOutLabel}`}</p>
+                        {partialPeriod && <p className="font-normal text-muted-foreground">Muốn thu tới ngày này: tích phòng, bấm bút chì ở cột Tổng, nhập {formatISODayMonth(submitContext.fromDate)} tới {moveOutLabel}.</p>}
+                      </div>}
+                      {r.meter_billing_error && <p role="alert" className="text-xs text-destructive">{r.meter_billing_error}</p>}
+                      {isLocked(r) && !r.submit_error && <p className="whitespace-nowrap text-xs font-normal text-muted-foreground">Đã tạo hoá đơn</p>}
+                    </td>
                     <td className="p-1 border">
                       <CurrencyInput
                         className="h-7 text-right"

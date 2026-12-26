@@ -219,9 +219,10 @@ describe("buildExcelRows — ghép contract-room-meter + promo/credit/nợ", () 
     contract_customers: [{ id: "cc1" }, { id: "cc2" }],
     contract_services: [],
   };
-  const build = (used: number, credit = 0) =>
+  const build = (used: number, credit = 0, billingMonth?: string, expectedMoveOutDate?: string | null) =>
     buildExcelRows({
-      contracts: [contract],
+      contracts: [{ ...contract, expected_move_out_date: expectedMoveOutDate }],
+      billingMonth,
       meterByRoom: new Map([["r1", "m1"]]),
       lastReading: new Map([["m1", 500]]),
       creditByContract: new Map(credit ? [["c1", credit]] : []),
@@ -252,6 +253,21 @@ describe("buildExcelRows — ghép contract-room-meter + promo/credit/nợ", () 
     const rNeg = build(2, -50000);
     expect(rNeg.discount).toBe(0);
     expect(rNeg.applied_credit).toBe(0);
+  });
+
+  it.each([
+    [null, '2027-01', true],
+    ['2026-10-31', '2027-01', false],
+    ['2026-12-31', '2027-01', false],
+    ['2027-01-01', '2027-01', false],
+    ['2027-01-15', '2027-01', false],
+    ['2027-01-31', '2027-01', true],
+    ['2027-08-30', '2027-01', true],
+    ['2027-01-01', '2026-12', true],
+    ['2028-02-28', '2028-02', false],
+    ['2028-02-29', '2028-02', true],
+  ])('ngày báo trả %s khi lập kỳ %s có chọn sẵn = %s', (date, month, selected) => {
+    expect(build(2, 0, month, date)).toMatchObject({ expected_move_out_date: date, selected, rent_price: contract.rent_price });
   });
 });
 

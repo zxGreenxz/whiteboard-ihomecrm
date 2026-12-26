@@ -1,5 +1,6 @@
 import {FinancialWorkflowError,workflowFeedbackDescription} from './financialWorkflowError';
 import { hasUnconfirmedResponse } from './operationOutcome';
+import { periodBlockMessage } from './cashbookClosing';
 /** User feedback retains technical cause for logs; UI only uses title/description. */
 export type FeedbackOutcome = 'failure' | 'unknown' | 'partial' | 'success' | 'no-op' | 'pending';
 export type FeedbackRecovery = 'correct-fields' | 'reload' | 'reconcile' | 'sign-in' | 'contact-admin' | 'retry';
@@ -121,6 +122,9 @@ export function friendlyError(error: unknown, fallbackTitle = 'Chưa thực hi�
   if(error instanceof FinancialWorkflowError)return result({description:workflowFeedbackDescription(error),outcome:error.outcome,recovery:error.outcome==='failure'?'reload':'reconcile'});
   if (code === '55000' && raw.includes('RENT_SUPPORT_WRITERS_DISABLED')) return result({ description: 'Chức năng lưu lịch hỗ trợ tiền thuê chưa được bật. Nội dung đang nhập vẫn được giữ; chưa ghi nhận thay đổi.' });
   if (isInvoiceComponentMismatch(error)) return result({ description: INVOICE_COMPONENT_MISMATCH_MESSAGE, recovery: 'correct-fields' });
+  // Chỉ chuyển tiếp câu do trigger viết cho người dùng khi mã khoá đứng đầu.
+  const period = /^\[(CASHBOOK_CLOSED|HANDOVER_LOCKED|PROFIT_LOCKED)\]/.test(raw) ? periodBlockMessage(raw) : null;
+  if (period) return result({ description: period, recovery: 'correct-fields' });
   if (status === 401 || ['PGRST301','PGRST302','JWT_EXPIRED'].includes(code) || /jwt.*expired|not authenticated|unauthorized|refresh token.*(invalid|not found)/i.test(raw)) {
     return result({ title: 'Phiên đăng nhập đã hết hạn', description: 'Đăng nhập lại để tiếp tục.', recovery: 'sign-in' });
   }

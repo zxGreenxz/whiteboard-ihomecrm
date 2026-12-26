@@ -24,7 +24,7 @@ const source = (room: string, contract: string, debt?: Debt) => ({
 });
 const oldInvoice = (amount: number) => ({ type: 'invoice', id: 'old-1', amount, label: 'Hoá đơn kỳ trước' });
 
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); });
 beforeEach(() => {
   api.load.mockReset(); api.debt.mockReset(); api.create.mockReset().mockResolvedValue({ id: 'created' }); api.toast.mockClear();
   vi.stubGlobal('PointerEvent', MouseEvent); HTMLElement.prototype.scrollIntoView = vi.fn(); HTMLElement.prototype.hasPointerCapture = vi.fn(() => false); HTMLElement.prototype.releasePointerCapture = vi.fn();
@@ -52,6 +52,52 @@ it('đặt cột Thu thêm sau Phí Dịch Vụ, trước Giảm trừ', async (
   const headers = Array.from(document.querySelectorAll('thead th')).map(th => th.textContent);
   expect(headers.slice(headers.indexOf('Phí Dịch Vụ'), headers.indexOf('Phí Dịch Vụ') + 4)).toEqual(['Phí Dịch Vụ', 'Thu thêm', 'Giảm trừ', 'Nợ cũ']);
   expect(rowOf('P101').children).toHaveLength(headers.length);
+});
+
+it('bỏ tích phòng sắp trả, tính lại khi đổi kỳ và giữ phòng đã tích tay ngoài thao tác tích chung', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-11-01T00:00:00Z'));
+  const data = source('P201', 'c1');
+  api.load.mockResolvedValue({ ...data, contracts: [
+    data.contracts[0],
+    { ...source('P202', 'c2').contracts[0], expected_move_out_date: '2026-11-15' },
+    { ...source('P203', 'c3').contracts[0], expected_move_out_date: '2026-10-15' },
+    { ...source('P204', 'c4').contracts[0], expected_move_out_date: '2026-11-30' },
+    { ...source('P205', 'c5').contracts[0], expected_move_out_date: '2026-12-15' },
+  ] });
+  open(); await load('Toà A', 'P201');
+
+  const selected = (room: string) => screen.getByRole('checkbox', { name: `Chọn phòng ${room}` });
+  const bulk = screen.getByRole('checkbox', { name: 'Chọn tất cả phòng có thể tích chung' });
+  expect(selected('P202').getAttribute('aria-checked')).toBe('false');
+  expect(selected('P203').getAttribute('aria-checked')).toBe('false');
+  expect(selected('P204').getAttribute('aria-checked')).toBe('true');
+  expect(screen.getByText('Sắp trả 15/11')).toBeTruthy();
+  expect(screen.getByText(/nhập 01\/11 tới 15\/11/)).toBeTruthy();
+  expect(screen.getByText('Đã quá ngày báo trả 15/10, kiểm lại hợp đồng')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Tạo 3 hoá đơn' })).toBeTruthy();
+
+  fireEvent.click(bulk);
+  expect(screen.getByRole('button', { name: 'Tạo 0 hoá đơn' })).toBeTruthy();
+  fireEvent.click(bulk);
+  expect(screen.getByRole('button', { name: 'Tạo 3 hoá đơn' })).toBeTruthy();
+  expect(selected('P202').getAttribute('aria-checked')).toBe('false');
+  fireEvent.click(selected('P202'));
+  fireEvent.click(selected('P201'));
+  expect(screen.getByText('Sắp trả 15/11')).toBeTruthy();
+
+  fireEvent.change(document.querySelector('input[type="month"]')!, { target: { value: '2026-12' } });
+  expect(screen.getByText('Sắp trả 15/12')).toBeTruthy();
+  expect(screen.getByText(/nhập 01\/12 tới 15\/12/)).toBeTruthy();
+  expect(selected('P201').getAttribute('aria-checked')).toBe('false');
+  expect(selected('P202').getAttribute('aria-checked')).toBe('true');
+  expect(selected('P204').getAttribute('aria-checked')).toBe('false');
+  expect(selected('P205').getAttribute('aria-checked')).toBe('false');
+  fireEvent.click(bulk);
+  expect(selected('P201').getAttribute('aria-checked')).toBe('true');
+  expect(selected('P202').getAttribute('aria-checked')).toBe('true');
+  expect(selected('P205').getAttribute('aria-checked')).toBe('false');
+  expect(api.load).toHaveBeenCalledTimes(1);
 });
 
 it('thu thêm cộng vào tổng, thiếu nội dung thì báo tại dòng và không tạo; đủ thì thành một dòng Khoản thu thêm', async () => {
