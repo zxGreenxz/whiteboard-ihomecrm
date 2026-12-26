@@ -25,6 +25,7 @@ import { canUse } from '@/lib/permissionPages';
 import { canTransferRoom } from '@/lib/contract-lifecycle/canTransferRoom';
 import { formatAmount } from '@/components/contracts/detail/formatCurrency';
 import { chipTrangThai, nhanThoiHan, tienDoHopDong } from './contractHeaderStats';
+import { returnSummary } from '../returnSummary';
 import { SkeletonBar } from '@/components/loading/LoadingState';
 
 /**
@@ -143,6 +144,7 @@ export function ContractTopBar({
   onDelete,
 }: Props) {
   const chip = chipTrangThai(contract.status);
+  const returned = returnSummary(contract);
   const tienDo = tienDoHopDong(totalDays, daysElapsed);
   const thoiHan = nhanThoiHan(daysRemaining);
 
@@ -294,6 +296,16 @@ export function ContractTopBar({
           </div>
         </OChiSo>
 
+        {returned ? (
+          <div className="min-w-0 flex-[1_1_320px] py-3 pl-5">
+            <div className="text-[10.5px] font-semibold uppercase tracking-[.07em] text-white/60">Trả phòng thực tế</div>
+            <div className="mt-1 flex flex-wrap items-baseline gap-x-3.5 tabular-nums">
+              <span className="text-[17px] font-semibold text-white">{returned.date}</span>
+              <span className="text-sm text-emerald-200">{returned.timing}</span>
+            </div>
+            {returned.duration && <div className="mt-1 text-[13.5px] text-white/70">{returned.duration}</div>}
+          </div>
+        ) : (
         <div className="min-w-0 flex-[1_1_320px] py-3 pl-5">
           <div className="flex items-baseline justify-between gap-3">
             <span className="text-[10.5px] font-semibold uppercase tracking-[.07em] text-white/45">
@@ -319,6 +331,7 @@ export function ContractTopBar({
             />
           </div>
         </div>
+        )}
         </div>
       </div>
     </div>

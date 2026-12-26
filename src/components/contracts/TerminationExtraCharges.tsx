@@ -126,11 +126,11 @@ export function TerminationExtraCharges({
         return meter ? [{ ...meter, meterType: 'ELECTRICITY', serviceId: null, decimalPlaces: 2, registerCode: '', start: null, end: null, issues: ['MISSING_START', 'MISSING_END'] }] : [];
       })
       .then(async sources => {
-        // Đồng hồ ghi tay: số đầu như trước 23/10 — chỉ số đã duyệt mới nhất, chưa có thì số đầu theo
+        // Đồng hồ ghi tay: số đầu như trước 23/10 — chỉ số đã duyệt đến ngày trả, chưa có thì số đầu theo
         // hợp đồng — và sửa được. Không biết số đầu thì để trống cho nhập, không tính từ 0.
         const only = sources.length === 1 ? sources[0] : undefined;
         const manual = only && !isCaptureBackedSource(only) ? only : null;
-        const latest = manual ? await readLatestApprovedReading(manual.meterId) : null;
+        const latest = manual ? await readLatestApprovedReading(manual.meterId, chargeDate, contract.id) : null;
         const fromLatest = latest && latest.value > 0 ? latest : null;
         const start = fromLatest ? fromLatest.value : initialReading != null ? Number(initialReading) : null;
         if (cancelled) return;
