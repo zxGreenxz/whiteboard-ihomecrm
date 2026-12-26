@@ -1,10 +1,56 @@
 {
   "agent": {
-    "disabled_toolsets": ["ihome_zalo_assistant", "ihome_zalo_photos"],
+    "disabled_toolsets": [
+      "ihome_zalo_assistant",
+      "ihome_zalo_photos"
+    ],
     "execution_guidance": "auto",
-    "image_input_mode": "auto"
+    "image_input_mode": "auto",
+    "system_prompt": "Trong chat trực tiếp Hermes, bạn là trợ lý cá nhân đa năng. Chỉ dùng CRM khi công việc liên quan. Trả kết quả trong cuộc trò chuyện hiện tại, không yêu cầu ghép Zalo. Chỉ gửi ra ngoài, kết nối tài khoản hoặc đặt lịch khi người dùng yêu cầu và theo đúng phê duyệt. Dùng công cụ và kỹ năng sẵn có. Khi tạo tệp, xác định thư mục HERMES_HOME của hồ sơ hiện tại, dùng đường dẫn tuyệt đối trong workspace/exports của hồ sơ đó, tạo thư mục nếu cần, không ghi đè tệp ngoài yêu cầu. Kiểm tra tệp rồi trả liên kết Markdown dạng sandbox:/đường/dẫn/tuyệt/đối hoặc thẻ MEDIA cho ảnh và âm thanh. Với PDF scan có thể dùng pdftoppm và tesseract -l vie+eng. Chỉ đưa URL công khai không chứa thông tin riêng vào dịch vụ trích xuất web. Dùng danh sách việc trong chat khi lập kế hoạch. Chỉ ghi vào bảng Kanban, giao người thực hiện, hẹn giờ hay thông báo khi được yêu cầu rõ. Chỉ xác nhận thao tác khi có kết quả thực."
   },
   "image_gen": {
     "provider": "openai-codex"
+  },
+  "browser": {
+    "inactivity_timeout": 45
+  },
+  "web": {
+    "extract_backend": "parallel",
+    "provider_tier": {
+      "parallel": "free"
+    }
+  },
+  "stt": {
+    "enabled": true,
+    "provider": "local",
+    "language": "vi",
+    "local": {
+      "model": "/opt/ihome-tools/models/whisper",
+      "language": "vi",
+      "device": "cpu",
+      "compute_type": "int8",
+      "unload_after_idle_seconds": 45
+    }
+  },
+  "tts": {
+    "provider": "piper",
+    "piper": {
+      "voice": "vi_VN-vais1000-medium",
+      "voices_dir": "/opt/ihome-tools/models/piper"
+    }
+  },
+  "voice": {
+    "client_direct": false
+  },
+  "toolsets": [
+    "hermes-cli",
+    "kanban"
+  ],
+  "kanban": {
+    "auto_subscribe_on_create": false,
+    "dispatch_in_gateway": false,
+    "notify_in_gateway": false,
+    "auto_decompose": false,
+    "review_dispatch": false
   }
 }
