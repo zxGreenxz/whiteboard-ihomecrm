@@ -48,9 +48,8 @@ vi.mock("react", async (importOriginal) => {
   };
 });
 
-vi.mock("@tanstack/react-query", () => ({
-  useQueryClient: () => ({ invalidateQueries: vi.fn(async () => undefined) }),
-  useQuery: (options: { enabled?: boolean }): QueryStub => ({
+function queryStub(options: { enabled?: boolean }): QueryStub {
+  return {
     data: undefined,
     error: null,
     isError: false,
@@ -58,7 +57,16 @@ vi.mock("@tanstack/react-query", () => ({
     isSuccess: false,
     refetch: vi.fn(async () => undefined),
     ...options,
-  }),
+  };
+}
+
+vi.mock("@tanstack/react-query", () => ({
+  useQueries: ({ queries, combine }: {
+    queries: { enabled?: boolean }[];
+    combine?: (rows: never[]) => unknown;
+  }) => combine ? combine([]) : queries.map(queryStub),
+  useQueryClient: () => ({ invalidateQueries: vi.fn(async () => undefined) }),
+  useQuery: queryStub,
   useInfiniteQuery: (options: {
     enabled?: boolean;
     queryKey?: readonly unknown[];

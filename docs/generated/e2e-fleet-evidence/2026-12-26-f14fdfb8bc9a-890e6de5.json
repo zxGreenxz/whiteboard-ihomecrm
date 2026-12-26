@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "e2e-fleet",
+  "jwtCases": 0,
+  "status": "passed",
+  "commit": "f14fdfb8bc9aa12a38b38eeb9e11c72158e9bd73",
+  "fleetTree": "09abc4b0aee01b638a6a687291fafd766d8c8e49",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "f14fdfb8bc9aa12a38b38eeb9e11c72158e9bd73",
+  "actor": {
+    "gitUser": "zxGreenxz",
+    "agent": "codex"
+  },
+  "reportSha256": "ba2d0133cc6600dac6b46729a5e811911df1e2382da977d0bc4d85a293a144a6",
+  "runner": {
+    "node": "v22.20.0",
+    "playwright": "1.61.1"
+  },
+  "runId": "890e6de5-9657-42eb-89a2-9292f4373421",
+  "startedAt": "2026-12-26T09:30:36.397Z",
+  "completedAt": "2026-12-26T09:36:09.213Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/network-center.spec.ts",
+      "tests": 21,
+      "passed": 21,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}

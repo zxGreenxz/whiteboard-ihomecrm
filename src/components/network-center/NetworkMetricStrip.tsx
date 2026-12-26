@@ -1,4 +1,5 @@
 import { AlertTriangle, CheckCircle2, CircleX, DatabaseBackup, ListFilter, Siren, Wrench, X } from "lucide-react";
+import { memo } from "react";
 
 import type { FleetFilters, FleetSummary } from "@/lib/network-center/contracts";
 
@@ -26,7 +27,7 @@ const cleared = (patch: FilterPatch): FilterPatch =>
   Object.fromEntries(Object.keys(patch).map((key) => [key, "all"]));
 
 /** Sáu số đếm, mỗi số là một nút lọc: bấm để chỉ xem các toà đó, bấm lại để bỏ. */
-export function NetworkMetricStrip({ summary, filters, onChange }: {
+export const NetworkMetricStrip = memo(function NetworkMetricStrip({ summary, filters, onChange }: {
   summary: FleetSummary;
   filters: FleetFilters;
   onChange: (filters: FleetFilters) => void;
@@ -56,4 +57,5 @@ export function NetworkMetricStrip({ summary, filters, onChange }: {
       })}
     </section>
   );
-}
+}, (before, after) => before.filters === after.filters && before.onChange === after.onChange
+  && metrics.every(({ key }) => before.summary[key] === after.summary[key]));

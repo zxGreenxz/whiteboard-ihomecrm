@@ -188,16 +188,57 @@ CREATE FUNCTION pg_temp.sent(p_kind text DEFAULT NULL) RETURNS text LANGUAGE sql
    WHERE channel = 'ZALO' AND status = 'QUEUED' AND (p_kind IS NULL OR kind = p_kind)
 $fn$;
 
+-- Chỉ thay đổi trạng thái của mẫu mới được lưu trong camera_events. Các phép
+-- thử vẫn ghi riêng mẫu mới nhất như đường nhập thật của đầu ghi.
+CREATE FUNCTION pg_temp.edge(p_n integer, p_at timestamptz, p_kind text, p_from text, p_to text, p_i integer DEFAULT NULL)
+RETURNS void LANGUAGE sql AS $fn$
+  INSERT INTO public.camera_events
+    (recorder_id, organization_id, building_id, event_key, kind, channel, slot, previous_state, state, observed_at, received_at)
+  SELECT r.id, r.organization_id, r.building_id,
+         'snapshot:' || p_at::text || ':' || lower(p_kind) || coalesce(':' || p_i::text, ''), p_kind,
+         CASE WHEN p_kind = 'CHANNEL' THEN p_i END, CASE WHEN p_kind = 'STORAGE' THEN p_i END, p_from, p_to, p_at, p_at
+    FROM public.camera_recorders r WHERE r.id = pg_temp.rec(p_n)
+$fn$;
+
+-- Xác nhận mặc định với đầu ghi vừa đăng ký. Dựng lại một máy theo
+-- mặc định cũ và một máy có cấu hình riêng trước khi chạy nâng cấp lần nữa.
+SELECT pg_temp.expect((SELECT count(*) = 4 FROM public.camera_recorders r
+  JOIN app_private.camera_recorder_connections c ON c.recorder_id = r.id
+  WHERE c.poll_interval_seconds = 1800 AND r.stale_after_seconds = 3600
+    AND r.id IN (pg_temp.rec(1), pg_temp.rec(2), pg_temp.rec(3), 'aaaa8000-0000-4000-8000-0000000000a9'::uuid)),
+  'mặc định mới phải là 30 phút và hai chu kỳ');
+UPDATE app_private.camera_recorder_connections SET poll_interval_seconds = 60 WHERE recorder_id = pg_temp.rec(1);
+UPDATE public.camera_recorders SET stale_after_seconds = 180 WHERE id = pg_temp.rec(1);
+UPDATE app_private.camera_recorder_connections SET poll_interval_seconds = 900 WHERE recorder_id = pg_temp.rec(2);
+UPDATE public.camera_recorders SET stale_after_seconds = 2100 WHERE id = pg_temp.rec(2);
+UPDATE app_private.camera_recorder_connections SET poll_interval_seconds = 60
+ WHERE recorder_id = 'aaaa8000-0000-4000-8000-0000000000a9';
+
+-- Các ca cũ kiểm ngưỡng mất mẫu 10 phút với thiết bị đo mỗi phút.
+CREATE FUNCTION pg_temp.minute_devices() RETURNS void LANGUAGE sql AS $fn$
+  UPDATE app_private.camera_recorder_connections SET poll_interval_seconds = 60
+    WHERE recorder_id IN (pg_temp.rec(1), pg_temp.rec(2), pg_temp.rec(3));
+  UPDATE public.camera_recorders SET stale_after_seconds = 180 WHERE id IN (pg_temp.rec(1), pg_temp.rec(2), pg_temp.rec(3));
+$fn$;
+
 -- @@case cron
--- Lịch pg_cron: đúng một job */2 (migration đã chạy hai lượt), lệnh có trần thời
+-- Lịch pg_cron: đúng một job */30 (migration đã chạy hai lượt), lệnh có trần thời
 -- gian; chạy lệnh khi không org nào bật thì không làm gì.
 BEGIN;
 DO $cron$
 DECLARE v_command text; v_before bigint;
 BEGIN
-  SELECT command INTO v_command FROM cron.job WHERE jobname = 'camera-alert-evaluate' AND schedule = '*/2 * * * *' AND active;
-  PERFORM pg_temp.expect((SELECT count(*) FROM cron.job) = 1 AND v_command IS NOT NULL, 'phải có đúng một job */2 camera-alert-evaluate');
-  PERFORM pg_temp.expect(v_command = 'SET statement_timeout = ''10s''; SELECT app_private.camera_alert_evaluate_v1();', 'lệnh của job phải tự mang statement_timeout');
+  PERFORM pg_temp.expect((SELECT c.poll_interval_seconds = 1800 AND r.stale_after_seconds = 3600
+    FROM public.camera_recorders r JOIN app_private.camera_recorder_connections c ON c.recorder_id = r.id
+    WHERE r.id = pg_temp.rec(1)), 'đầu ghi hiện có phải được đổi cả nhịp lẫn hạn');
+  PERFORM pg_temp.expect((SELECT c.poll_interval_seconds = 900 AND r.stale_after_seconds = 2100
+    FROM public.camera_recorders r JOIN app_private.camera_recorder_connections c ON c.recorder_id = r.id
+    WHERE r.id = pg_temp.rec(2)), 'không ghi đè thiết lập riêng');
+  PERFORM pg_temp.expect((SELECT poll_interval_seconds = 60 FROM app_private.camera_recorder_connections
+    WHERE recorder_id = 'aaaa8000-0000-4000-8000-0000000000a9'), 'máy có hạn riêng 3600 giây phải giữ cả nhịp cũ');
+  SELECT command INTO v_command FROM cron.job WHERE jobname = 'camera-alert-evaluate' AND schedule = '*/30 * * * *' AND active;
+  PERFORM pg_temp.expect((SELECT count(*) FROM cron.job) = 1 AND v_command IS NOT NULL, 'phải có đúng một job */30 camera-alert-evaluate');
+  PERFORM pg_temp.expect(v_command LIKE 'SET statement_timeout = ''10s''; SELECT app_private.camera_alert_evaluate_v1(%);', 'lệnh của job phải tự mang statement_timeout');
   PERFORM pg_temp.snap(3, clock_timestamp() - interval '30 seconds', 'ONLINE', '{}', 'ERROR');
   SELECT count(*) INTO v_before FROM app_private.camera_alert_conditions;
   EXECUTE v_command;
@@ -205,6 +246,314 @@ BEGIN
   PERFORM pg_temp.expect((SELECT count(*) FROM app_private.camera_alert_conditions) = v_before AND pg_temp.n_inc() = 0
     AND pg_temp.n_bell() = 0 AND pg_temp.n_jobs() = 0, 'không org nào bật thì lệnh lịch không được làm gì');
 END $cron$;
+ROLLBACK;
+
+-- Chạy đúng câu lệnh đã đăng ký. Chỉ thay đồng hồ để mô phỏng cron có độ trễ
+-- khác nhau ở từng lượt, kể cả trường hợp một mốc giờ bị gọi hai lần.
+BEGIN;
+DO $halves$
+DECLARE
+  t timestamptz := pg_temp.at(1, '10:00');
+  command_text text;
+  instant timestamptz;
+BEGIN
+  SELECT command INTO STRICT command_text FROM cron.job WHERE jobname = 'camera-alert-evaluate';
+  PERFORM pg_temp.only(ARRAY[3]);
+  PERFORM pg_temp.live();
+  PERFORM pg_temp.snap(3, t - interval '20 seconds', 'ONLINE', ARRAY[2,3]);
+  EXECUTE replace(command_text, 'statement_timestamp()', quote_literal(t + interval '1 second') || '::timestamptz');
+  PERFORM pg_temp.expect(pg_temp.n_jobs() = 0 AND pg_temp.n_bell() = 0, 'chưa đủ ngưỡng không báo');
+  PERFORM pg_temp.snap(3, t + interval '29 minutes 40 seconds', 'ONLINE', ARRAY[2,3]);
+  FOREACH instant IN ARRAY ARRAY[t + interval '30 minutes 4 seconds', t + interval '30 minutes 8 seconds'] LOOP
+    EXECUTE replace(command_text, 'statement_timestamp()', quote_literal(instant) || '::timestamptz');
+  END LOOP;
+  PERFORM pg_temp.expect((SELECT last_evaluated_at FROM app_private.camera_alert_settings
+    WHERE organization_id = 'dddd0000-0000-4000-8000-000000000001') = t + interval '30 minutes', 'lệch mốc 30 phút');
+  PERFORM pg_temp.expect(pg_temp.n_inc('CAMERA_CHANNEL_LOST', 'OPEN') = 2
+    AND pg_temp.n_jobs() = 1 AND pg_temp.n_bell() = 2, 'gom đúng hai kênh vào một tin và một chuông mỗi người');
+  PERFORM pg_temp.snap(3, t + interval '59 minutes 40 seconds', 'ONLINE', ARRAY[2,3]);
+  EXECUTE replace(command_text, 'statement_timestamp()', quote_literal(t + interval '60 minutes 2 seconds') || '::timestamptz');
+  PERFORM pg_temp.expect(pg_temp.n_jobs() = 1 AND pg_temp.n_bell() = 2, 'không nhắc lại sự cố không đổi');
+  RESET statement_timeout;
+END $halves$;
+ROLLBACK;
+
+-- @@case changes
+-- Hai lần rớt ngắn ở hai bên mốc, có kết nối tốt ở giữa. Không được cộng
+-- dồn thành mất hình liên tục. Chỉ tính thời gian của đợt mất hình mới.
+BEGIN;
+DO $changes$
+DECLARE t timestamptz := pg_temp.at(1, '10:00');
+BEGIN
+  PERFORM pg_temp.only(ARRAY[3]); PERFORM pg_temp.live();
+  PERFORM pg_temp.snap(3, t - interval '20 seconds', 'ONLINE', ARRAY[2]);
+  PERFORM pg_temp.tick(t);
+  PERFORM pg_temp.edge(3, t + interval '1 minute', 'CHANNEL', 'DISCONNECTED', 'CONNECTED', 2);
+  PERFORM pg_temp.edge(3, t + interval '29 minutes', 'CHANNEL', 'CONNECTED', 'DISCONNECTED', 2);
+  PERFORM pg_temp.snap(3, t + interval '29 minutes 40 seconds', 'ONLINE', ARRAY[2]);
+  PERFORM pg_temp.tick(t + interval '30 minutes');
+  PERFORM pg_temp.expect(pg_temp.n_inc() = 0 AND pg_temp.n_jobs() = 0 AND pg_temp.n_bell() = 0,
+    'hai lần rớt ngắn không phải một lần mất 15 phút');
+  PERFORM pg_temp.expect((SELECT first_seen_at FROM app_private.camera_alert_conditions
+    WHERE recorder_id = pg_temp.rec(3) AND subject = 'channel:2') = t + interval '29 minutes', 'phải bắt đầu đếm lại từ lần mất hình sau');
+  PERFORM pg_temp.snap(3, t + interval '59 minutes 40 seconds', 'ONLINE', ARRAY[2]);
+  PERFORM pg_temp.tick(t + interval '60 minutes');
+  PERFORM pg_temp.expect(pg_temp.n_inc('CAMERA_CHANNEL_LOST', 'OPEN') = 1 AND pg_temp.n_jobs() = 1
+    AND pg_temp.sent() LIKE '%10:29%', 'đủ ngưỡng mới báo, đúng giờ mất hình');
+END $changes$;
+ROLLBACK;
+
+-- @@case recovered
+-- Kênh mất 17 phút, đã có hình lại trước lần xét kế. Không để sót việc đã
+-- vượt ngưỡng, không mở sự cố giả đang mất, không phát lại sự kiện cũ.
+BEGIN;
+DO $recovered$
+DECLARE t timestamptz := pg_temp.at(1, '10:00');
+BEGIN
+  PERFORM pg_temp.only(ARRAY[3]); PERFORM pg_temp.live();
+  PERFORM pg_temp.snap(3, t - interval '20 seconds', 'ONLINE');
+  PERFORM pg_temp.tick(t);
+  PERFORM pg_temp.edge(3, t + interval '16 minutes', 'CHANNEL', 'CONNECTED', 'DISCONNECTED', 2);
+  PERFORM pg_temp.snap(3, t + interval '29 minutes 40 seconds', 'ONLINE', ARRAY[2]);
+  PERFORM pg_temp.tick(t + interval '30 minutes');
+  PERFORM pg_temp.expect(pg_temp.n_jobs() = 0 AND pg_temp.n_bell() = 0, '14 phút chưa đủ ngưỡng');
+  PERFORM pg_temp.edge(3, t + interval '33 minutes', 'CHANNEL', 'DISCONNECTED', 'CONNECTED', 2);
+  PERFORM pg_temp.snap(3, t + interval '59 minutes 40 seconds', 'ONLINE');
+  PERFORM pg_temp.tick(t + interval '60 minutes');
+  PERFORM pg_temp.expect(pg_temp.n_jobs() = 1 AND pg_temp.n_bell() = 2 AND pg_temp.n_inc() = 0
+    AND pg_temp.sent() LIKE '%có hình lại lúc 10:33%17 phút%', 'mất 17 phút đã khôi phục phải vào một bản tin: ' || pg_temp.sent());
+  PERFORM pg_temp.tick(t + interval '60 minutes');
+  PERFORM pg_temp.snap(3, t + interval '89 minutes 40 seconds', 'ONLINE');
+  PERFORM pg_temp.tick(t + interval '90 minutes');
+  PERFORM pg_temp.expect(pg_temp.n_jobs() = 1 AND pg_temp.n_bell() = 2, 'không báo lặp đợt đã khôi phục');
+END $recovered$;
+ROLLBACK;
+
+-- @@case midnight
+-- Giờ tự chọn 23:58 của ngày trước chỉ đến lượt xét lúc 00:00 ngày sau.
+BEGIN;
+DO $midnight$
+DECLARE t timestamptz := pg_temp.at(2, '00:00');
+BEGIN
+  PERFORM pg_temp.only(ARRAY[3]); PERFORM pg_temp.live();
+  UPDATE app_private.camera_alert_settings SET night_end = '23:58', digest_at = '23:59';
+  PERFORM pg_temp.snap(3, t - interval '20 seconds', 'ONLINE');
+  PERFORM pg_temp.tick(t);
+  PERFORM pg_temp.expect((SELECT last_night_digest_on = (t AT TIME ZONE 'Asia/Ho_Chi_Minh')::date - 1
+    AND last_digest_on = last_night_digest_on FROM app_private.camera_alert_settings
+    WHERE organization_id = 'dddd0000-0000-4000-8000-000000000001'), 'không bỏ lịch ngay trước nửa đêm');
+  PERFORM pg_temp.expect(pg_temp.n_jobs() = 0 AND pg_temp.n_bell() = 0, 'không gửi báo cáo trống');
+END $midnight$;
+ROLLBACK;
+
+BEGIN;
+DO $day$
+DECLARE t timestamptz := pg_temp.at(2, '00:00');
+BEGIN
+  PERFORM pg_temp.only(ARRAY[3]); PERFORM pg_temp.live('LIVE',
+    '{"CAMERA_STORAGE_ERROR":{"delivery":"DIGEST"}}'::jsonb);
+  UPDATE app_private.camera_alert_settings SET digest_at = '23:59';
+  PERFORM pg_temp.snap(3, t - interval '20 seconds', 'ONLINE', '{}', 'ERROR');
+  PERFORM pg_temp.tick(t);
+  PERFORM pg_temp.expect(pg_temp.n_jobs() = 1, 'bản tin chưa đọc của hôm trước đã được gửi');
+  UPDATE app_private.camera_alert_settings SET digest_at = '00:30';
+  PERFORM pg_temp.snapx(3, t + interval '29 minutes 40 seconds', 'ONLINE', '{}', pg_temp.disks(2, ARRAY[1, 2]));
+  PERFORM pg_temp.tick(t + interval '30 minutes');
+  PERFORM pg_temp.expect(pg_temp.n_jobs() = 1 AND EXISTS (
+    SELECT 1 FROM app_private.camera_alert_events WHERE subject = 'storage:2' AND digest_state = 'PENDING'),
+    'đổi giờ cùng ngày không dùng lại tin cũ để đánh dấu đã gửi');
+END $day$;
+ROLLBACK;
+
+-- @@case samples
+-- Cùng một mẫu trong hai lần đọc không được mở hoặc đóng sự cố.
+BEGIN;
+DO $samples$
+DECLARE t timestamptz := pg_temp.at(1, '10:00');
+BEGIN
+  PERFORM pg_temp.only(ARRAY[3]); PERFORM pg_temp.live();
+  PERFORM pg_temp.snap(3, t - interval '20 seconds', 'ONLINE', ARRAY[2]);
+  PERFORM pg_temp.tick(t);
+  PERFORM pg_temp.tick(t + interval '30 minutes');
+  PERFORM pg_temp.expect(pg_temp.n_inc() = 0 AND pg_temp.n_jobs() = 0, 'mẫu xấu cũ không phải lần xác nhận thứ hai');
+  PERFORM pg_temp.sim(t + interval '60 minutes', t + interval '60 minutes', interval '30 minutes', ARRAY[3], 'ONLINE', ARRAY[2]);
+  PERFORM pg_temp.expect(pg_temp.n_inc() = 0, 'bỏ một lần lấy mẫu phải đếm lại');
+  PERFORM pg_temp.sim(t + interval '90 minutes', t + interval '90 minutes', interval '30 minutes', ARRAY[3], 'ONLINE', ARRAY[2]);
+  PERFORM pg_temp.expect(pg_temp.n_inc('CAMERA_CHANNEL_LOST', 'OPEN') = 1, 'hai mẫu cách 30 phút phải mở');
+  PERFORM pg_temp.snap(3, t + interval '119 minutes 40 seconds', 'ONLINE');
+  PERFORM pg_temp.tick(t + interval '120 minutes');
+  PERFORM pg_temp.tick(t + interval '150 minutes');
+  PERFORM pg_temp.expect(pg_temp.n_inc('CAMERA_CHANNEL_LOST', 'RECOVERING') = 1, 'không đóng bằng một mẫu tốt đọc hai lần');
+  PERFORM pg_temp.sim(t + interval '180 minutes', t + interval '180 minutes', interval '30 minutes', ARRAY[3]);
+  PERFORM pg_temp.sim(t + interval '240 minutes', t + interval '240 minutes', interval '30 minutes', ARRAY[3]);
+  PERFORM pg_temp.expect(pg_temp.n_inc('CAMERA_CHANNEL_LOST', 'RECOVERING') = 1, 'bỏ một lượt xét không được đóng nhầm');
+  PERFORM pg_temp.sim(t + interval '270 minutes', t + interval '270 minutes', interval '30 minutes', ARRAY[3]);
+  PERFORM pg_temp.expect(pg_temp.n_inc('CAMERA_CHANNEL_LOST', 'RESOLVED') = 1, 'hai mẫu tốt liên tiếp mới đóng');
+END $samples$;
+ROLLBACK;
+
+BEGIN;
+DO $lost$
+DECLARE t timestamptz := pg_temp.at(1, '10:00');
+BEGIN
+  PERFORM pg_temp.only(ARRAY[3]); PERFORM pg_temp.live();
+  PERFORM pg_temp.snap(3, t - interval '20 seconds', 'ONLINE');
+  PERFORM pg_temp.tick(t);
+  PERFORM pg_temp.tick(t + interval '30 minutes');
+  PERFORM pg_temp.tick(t + interval '60 minutes');
+  PERFORM pg_temp.expect(pg_temp.n_inc() = 0, 'không báo mất dữ liệu khi vừa quá hạn');
+  PERFORM pg_temp.tick(t + interval '90 minutes');
+  PERFORM pg_temp.expect(pg_temp.n_inc('CAMERA_MONITOR_STALE', 'OPEN') = 1 AND pg_temp.n_jobs() = 1,
+    'không có mẫu mới vẫn phải báo mất giám sát');
+  PERFORM pg_temp.sim(t + interval '120 minutes', t + interval '150 minutes', interval '30 minutes', ARRAY[3]);
+  PERFORM pg_temp.expect(pg_temp.sent('RESOLVED') LIKE '%mất 2 giờ%', 'giữ giờ mẫu cuối trước khi mất giám sát');
+END $lost$;
+ROLLBACK;
+
+-- Một mẫu đến sớm, thu vừa lúc khởi động hoặc không có mẫu ở cuối
+-- chu kỳ, không chứng minh tình trạng đó kéo dài đến lúc xét.
+BEGIN;
+DO $single$
+DECLARE t timestamptz := pg_temp.at(1, '10:00');
+BEGIN
+  PERFORM pg_temp.only(ARRAY[3]); PERFORM pg_temp.live();
+  PERFORM pg_temp.snap(3, t - interval '20 seconds', 'ONLINE');
+  PERFORM pg_temp.tick(t);
+  PERFORM pg_temp.edge(3, t + interval '1 minute', 'RECORDER', 'ONLINE', 'OFFLINE');
+  PERFORM pg_temp.snap(3, t + interval '1 minute', 'OFFLINE');
+  PERFORM pg_temp.tick(t + interval '30 minutes');
+  PERFORM pg_temp.expect(pg_temp.n_jobs() = 0 AND pg_temp.n_inc() = 0, 'không suy ra mất liên tục từ một mẫu lẻ');
+  PERFORM pg_temp.snap(3, t + interval '59 minutes 40 seconds', 'OFFLINE');
+  PERFORM pg_temp.tick(t + interval '60 minutes');
+  PERFORM pg_temp.expect(pg_temp.n_inc('CAMERA_RECORDER_OFFLINE', 'OPEN') = 1, 'hai mẫu xấu vẫn phải báo mất đầu ghi');
+END $single$;
+ROLLBACK;
+
+BEGIN;
+DO $interrupted$
+DECLARE t timestamptz := pg_temp.at(1, '10:00');
+BEGIN
+  PERFORM pg_temp.only(ARRAY[3]); PERFORM pg_temp.live();
+  PERFORM pg_temp.sim(t, t + interval '30 minutes', interval '30 minutes', ARRAY[3], 'ONLINE', ARRAY[2]);
+  PERFORM pg_temp.sim(t + interval '60 minutes', t + interval '60 minutes', interval '30 minutes', ARRAY[3]);
+  PERFORM pg_temp.edge(3, t + interval '65 minutes', 'CHANNEL', 'CONNECTED', 'DISCONNECTED', 2);
+  PERFORM pg_temp.edge(3, t + interval '78 minutes', 'CHANNEL', 'DISCONNECTED', 'CONNECTED', 2);
+  PERFORM pg_temp.sim(t + interval '90 minutes', t + interval '90 minutes', interval '30 minutes', ARRAY[3]);
+  PERFORM pg_temp.expect(pg_temp.n_inc('CAMERA_CHANNEL_LOST', 'RECOVERING') = 1, 'mất giữa hai lúc tốt phải đếm lại');
+  PERFORM pg_temp.sim(t + interval '120 minutes', t + interval '120 minutes', interval '30 minutes', ARRAY[3]);
+  PERFORM pg_temp.expect(pg_temp.n_inc('CAMERA_CHANNEL_LOST', 'RESOLVED') = 1, 'hai lượt sau khôi phục liên tục');
+END $interrupted$;
+ROLLBACK;
+
+BEGIN;
+DO $silenced$
+DECLARE t timestamptz := pg_temp.at(1, '10:00');
+BEGIN
+  PERFORM pg_temp.only(ARRAY[3]); PERFORM pg_temp.live();
+  PERFORM pg_temp.snap(3, t - interval '20 seconds', 'ONLINE');
+  PERFORM pg_temp.tick(t);
+  INSERT INTO app_private.camera_alert_audit(organization_id, action, target, created_at)
+    SELECT organization_id, 'CHANNEL_MUTE_CLEARED', jsonb_build_object('recorderId', id, 'channel', 2), t + interval '20 minutes'
+    FROM public.camera_recorders WHERE id = pg_temp.rec(3);
+  PERFORM pg_temp.edge(3, t + interval '1 minute', 'CHANNEL', 'CONNECTED', 'DISCONNECTED', 2);
+  PERFORM pg_temp.edge(3, t + interval '18 minutes', 'CHANNEL', 'DISCONNECTED', 'CONNECTED', 2);
+  PERFORM pg_temp.snap(3, t + interval '29 minutes 40 seconds', 'ONLINE');
+  PERFORM pg_temp.tick(t + interval '30 minutes');
+  PERFORM pg_temp.expect(pg_temp.n_jobs() = 0 AND pg_temp.n_bell() = 0, 'không báo bù khi bỏ ẩn thủ công');
+  INSERT INTO public.network_maintenance_windows(organization_id, building_id, status, starts_at, ends_at,
+    cancelled_at, cancelled_by, reason, created_by, request_hash, idempotency_key)
+    SELECT organization_id, building_id, 'CANCELLED', t + interval '30 minutes', t + interval '1 hour',
+      t + interval '50 minutes', 'de6f33f3-349f-4bec-bd3d-106192f6715e', 'bảo trì đầu ghi',
+      'de6f33f3-349f-4bec-bd3d-106192f6715e', repeat('a', 64), 'test-guard-camera'
+    FROM public.camera_recorders WHERE id = pg_temp.rec(3);
+  PERFORM pg_temp.edge(3, t + interval '31 minutes', 'RECORDER', 'ONLINE', 'OFFLINE');
+  PERFORM pg_temp.edge(3, t + interval '48 minutes', 'RECORDER', 'OFFLINE', 'ONLINE');
+  PERFORM pg_temp.snap(3, t + interval '59 minutes 40 seconds', 'ONLINE');
+  PERFORM pg_temp.tick(t + interval '60 minutes');
+  PERFORM pg_temp.expect(pg_temp.n_jobs() = 0 AND pg_temp.n_bell() = 0, 'không báo bù khi hủy bảo trì sau khi hết lỗi');
+END $silenced$;
+ROLLBACK;
+
+BEGIN;
+DO $baseline_sample$
+DECLARE t timestamptz := pg_temp.at(1, '10:00');
+BEGIN
+  PERFORM pg_temp.only(ARRAY[3]); PERFORM pg_temp.live();
+  PERFORM pg_temp.snap(3, t - interval '20 seconds', 'ONLINE', '{}', 'ERROR');
+  PERFORM pg_temp.tick(t);
+  PERFORM pg_temp.snap(3, t + interval '29 minutes 40 seconds', 'ONLINE');
+  PERFORM pg_temp.tick(t + interval '30 minutes');
+  UPDATE app_private.camera_alert_settings SET baseline_pending = true;
+  PERFORM pg_temp.tick(t + interval '60 minutes');
+  PERFORM pg_temp.expect(pg_temp.n_inc('CAMERA_STORAGE_ERROR', 'RECOVERING') = 1,
+    'bật lại vẫn cần hai mẫu tốt khác nhau');
+END $baseline_sample$;
+ROLLBACK;
+
+BEGIN;
+DO $late$
+DECLARE t timestamptz := pg_temp.at(1, '10:00');
+BEGIN
+  PERFORM pg_temp.only(ARRAY[3]); PERFORM pg_temp.live();
+  PERFORM pg_temp.snap(3, t - interval '30 minutes 20 seconds', 'ONLINE');
+  PERFORM pg_temp.tick(t);
+  PERFORM pg_temp.edge(3, t - interval '1 second', 'RECORDER', 'ONLINE', 'OFFLINE');
+  UPDATE public.camera_events SET received_at = t + interval '2 seconds'
+   WHERE recorder_id = pg_temp.rec(3) AND observed_at = t - interval '1 second';
+  PERFORM pg_temp.edge(3, t + interval '12 minutes', 'RECORDER', 'OFFLINE', 'ONLINE');
+  PERFORM pg_temp.snap(3, t + interval '29 minutes 40 seconds', 'ONLINE');
+  PERFORM pg_temp.tick(t + interval '30 minutes');
+  PERFORM pg_temp.expect(pg_temp.n_jobs() = 1 AND pg_temp.sent() LIKE '%có kết nối lại lúc 10:12%',
+    'đợt lỗi nhận trễ sát mốc vẫn được ghi nhận');
+END $late$;
+ROLLBACK;
+
+-- @@case guard
+-- Một đầu ghi mất rồi khôi phục ngay trong chu kỳ, một ổ lỗi. Hai tình
+-- trạng khác nhau vẫn chỉ báo một bản tin, không nhắc lại khi tái diễn.
+BEGIN;
+DO $guard$
+DECLARE t timestamptz := pg_temp.at(1, '10:00');
+BEGIN
+  PERFORM pg_temp.only(ARRAY[3]); PERFORM pg_temp.live();
+  PERFORM pg_temp.snap(3, t - interval '20 seconds', 'ONLINE');
+  PERFORM pg_temp.tick(t);
+  PERFORM pg_temp.edge(3, t + interval '1 minute', 'RECORDER', 'ONLINE', 'OFFLINE');
+  PERFORM pg_temp.edge(3, t + interval '12 minutes', 'RECORDER', 'OFFLINE', 'ONLINE');
+  PERFORM pg_temp.edge(3, t + interval '15 minutes', 'STORAGE', 'NORMAL', 'ERROR', 1);
+  PERFORM pg_temp.edge(3, t + interval '18 minutes', 'STORAGE', 'ERROR', 'NORMAL', 1);
+  PERFORM pg_temp.snap(3, t + interval '29 minutes 40 seconds', 'ONLINE');
+  PERFORM pg_temp.tick(t + interval '30 minutes');
+  PERFORM pg_temp.expect(pg_temp.n_jobs() = 1 AND pg_temp.n_bell() = 2 AND pg_temp.n_inc() = 0
+    AND pg_temp.sent() LIKE '%có kết nối lại lúc 10:12%11 phút%' AND pg_temp.sent() LIKE '%hết báo lỗi lúc 10:18%',
+    'gom cả hai sự cố đã khôi phục: ' || pg_temp.sent());
+  PERFORM pg_temp.edge(3, t + interval '31 minutes', 'RECORDER', 'ONLINE', 'OFFLINE');
+  PERFORM pg_temp.edge(3, t + interval '45 minutes', 'RECORDER', 'OFFLINE', 'ONLINE');
+  PERFORM pg_temp.snap(3, t + interval '59 minutes 40 seconds', 'ONLINE');
+  PERFORM pg_temp.tick(t + interval '60 minutes');
+  PERFORM pg_temp.expect(pg_temp.n_jobs() = 1 AND pg_temp.n_bell() = 2, 'không nhắc lại trong 24 giờ');
+END $guard$;
+ROLLBACK;
+
+BEGIN;
+DO $quiet$
+DECLARE t timestamptz := pg_temp.at(1, '10:00');
+BEGIN
+  PERFORM pg_temp.only(ARRAY[3]); PERFORM pg_temp.live();
+  PERFORM pg_temp.snap(3, t - interval '20 seconds', 'ONLINE');
+  PERFORM pg_temp.tick(t);
+  INSERT INTO app_private.camera_alert_channel_mutes (recorder_id, channel, organization_id, building_id, kind, until_at, set_by)
+    SELECT id, 2, organization_id, building_id, 'SNOOZE', t + interval '25 minutes', 'de6f33f3-349f-4bec-bd3d-106192f6715e'
+    FROM public.camera_recorders WHERE id = pg_temp.rec(3);
+  PERFORM pg_temp.edge(3, t + interval '1 minute', 'CHANNEL', 'CONNECTED', 'DISCONNECTED', 2);
+  PERFORM pg_temp.edge(3, t + interval '18 minutes', 'CHANNEL', 'DISCONNECTED', 'CONNECTED', 2);
+  PERFORM pg_temp.edge(3, t + interval '1 minute', 'CHANNEL', 'CONNECTED', 'DISCONNECTED', 3);
+  PERFORM pg_temp.edge(3, t + interval '18 minutes', 'CHANNEL', 'DISCONNECTED', 'UNKNOWN', 3);
+  PERFORM pg_temp.edge(3, t + interval '19 minutes', 'CHANNEL', 'UNKNOWN', 'CONNECTED', 3);
+  PERFORM pg_temp.snap(3, t + interval '29 minutes 40 seconds', 'ONLINE');
+  PERFORM pg_temp.tick(t + interval '30 minutes');
+  PERFORM pg_temp.expect(pg_temp.n_jobs() = 0 AND pg_temp.n_bell() = 0, 'không báo bù lúc tạm ẩn hoặc chưa rõ trạng thái');
+END $quiet$;
 ROLLBACK;
 
 -- @@case c01
@@ -288,6 +637,7 @@ BEGIN;
 DO $c01e$
 DECLARE t timestamptz := pg_temp.at(1, '10:00'); i integer;
 BEGIN
+  PERFORM pg_temp.minute_devices();
   PERFORM pg_temp.only(ARRAY[3]); PERFORM pg_temp.live();
   PERFORM pg_temp.snap(3, t - interval '30 seconds', 'ONLINE');
   FOR i IN 0..4 LOOP PERFORM pg_temp.tick(t + i * interval '2 minutes'); END LOOP;
@@ -405,6 +755,14 @@ BEGIN
   PERFORM pg_temp.sim(t, t + interval '16 minutes', interval '2 minutes', ARRAY[3], 'ONLINE', ARRAY[4]);
   PERFORM pg_temp.expect(pg_temp.n_inc('CAMERA_CHANNEL_LOST', 'OPEN') = 1, 'kênh đã biết hỏng vẫn mở và giữ sự cố');
   PERFORM pg_temp.expect(pg_temp.n_jobs() = 0 AND pg_temp.n_bell() = 0, 'kênh đã biết hỏng không gửi tin mở riêng');
+  PERFORM pg_temp.sim(t + interval '18 minutes', t + interval '18 minutes', interval '2 minutes', ARRAY[3], 'ONLINE', ARRAY[4]);
+  PERFORM pg_temp.expect(EXISTS (SELECT 1 FROM app_private.camera_alert_conditions
+    WHERE recorder_id = pg_temp.rec(3) AND subject = 'channel:4' AND last_seen_at = t + interval '16 minutes'),
+    'đã biết hỏng, chưa đổi trạng thái thì không ghi lại sổ trước nửa giờ');
+  PERFORM pg_temp.sim(t + interval '46 minutes', t + interval '46 minutes', interval '2 minutes', ARRAY[3], 'ONLINE', ARRAY[4]);
+  PERFORM pg_temp.expect(EXISTS (SELECT 1 FROM app_private.camera_alert_conditions
+    WHERE recorder_id = pg_temp.rec(3) AND subject = 'channel:4' AND last_seen_at = t + interval '46 minutes'),
+    'sau đúng nửa giờ vẫn phải ghi nhận mẫu mới cho kênh đã biết hỏng');
   FOR d IN 1..7 LOOP
     PERFORM pg_temp.sim(pg_temp.at(d, '08:05'), pg_temp.at(d, '08:05'), interval '2 minutes', ARRAY[3], 'ONLINE', ARRAY[4]);
   END LOOP;
@@ -574,6 +932,7 @@ BEGIN;
 DO $c06a$
 DECLARE t timestamptz := pg_temp.at(1, '10:00'); i integer;
 BEGIN
+  PERFORM pg_temp.minute_devices();
   PERFORM pg_temp.only(ARRAY[1, 2, 3]); PERFORM pg_temp.live();
   PERFORM pg_temp.snap(1, t - interval '30 seconds', 'ONLINE');
   PERFORM pg_temp.snap(3, t - interval '30 seconds', 'ONLINE');
@@ -590,6 +949,7 @@ BEGIN;
 DO $c06b$
 DECLARE t timestamptz := pg_temp.at(1, '10:00'); i integer;
 BEGIN
+  PERFORM pg_temp.minute_devices();
   PERFORM pg_temp.only(ARRAY[1, 2, 3]); PERFORM pg_temp.live();
   PERFORM pg_temp.snap(3, t - interval '30 seconds', 'ONLINE');
   FOR i IN 0..5 LOOP
