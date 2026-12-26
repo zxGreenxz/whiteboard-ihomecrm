@@ -12,7 +12,8 @@ interface RoomListTableProps {
   rooms: RoomWithRelations[];
   onEdit: (room: RoomWithRelations) => void;
   onDelete: (room: RoomWithRelations) => void;
-  onToggleStatus: (id: string, isActive: boolean) => void;
+  activity: (room: RoomWithRelations) => string | null;
+  onToggleStatus: (room: RoomWithRelations, isActive: boolean) => void;
 }
 
 const formatCurrency = (amount: number) => {
@@ -28,7 +29,8 @@ interface RoomRowProps {
   measureRef: MeasureRef | undefined;
   onEdit: (room: RoomWithRelations) => void;
   onDelete: (room: RoomWithRelations) => void;
-  onToggleStatus: (id: string, isActive: boolean) => void;
+  activityLabel: string | null;
+  onToggleStatus: RoomListTableProps['onToggleStatus'];
 }
 
 /**
@@ -42,6 +44,7 @@ const RoomRow = memo(function RoomRow({
   onEdit,
   onDelete,
   onToggleStatus,
+  activityLabel,
 }: RoomRowProps) {
   return (
     <TableRow ref={measureRef} data-index={index}>
@@ -72,12 +75,13 @@ const RoomRow = memo(function RoomRow({
         {room.max_occupants ?? '-'}
       </TableCell>
       <TableCell className="text-center">
-        <Switch
-          checked={room.status === 'AVAILABLE'}
-          onCheckedChange={(checked) =>
-            onToggleStatus(room.id, checked)
-          }
-        />
+        {activityLabel ? <span className="whitespace-nowrap text-xs font-medium">{activityLabel}</span> : (
+          <Switch
+            aria-label={`Hoạt động phòng ${room.name}`}
+            checked={room.status === 'AVAILABLE'}
+            onCheckedChange={(checked) => onToggleStatus(room, checked)}
+          />
+        )}
       </TableCell>
       <TableCell>
         <div className="flex items-center gap-1">
@@ -110,6 +114,7 @@ function RoomListTable({
   onEdit,
   onDelete,
   onToggleStatus,
+  activity,
 }: RoomListTableProps) {
   return (
     <div className="rounded-md border">
@@ -136,6 +141,7 @@ function RoomListTable({
             measureRef={measureRef}
             onEdit={onEdit}
             onDelete={onDelete}
+            activityLabel={activity(room)}
             onToggleStatus={onToggleStatus}
           />
         )}
