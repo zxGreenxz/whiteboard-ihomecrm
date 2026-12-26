@@ -22,6 +22,7 @@ import {
 import MeterReadingList from "@/components/meter-readings/MeterReadingList";
 import MeterReadingActions from "@/components/meter-readings/MeterReadingActions";
 import MeterReadingForm from "@/components/meter-readings/MeterReadingForm";
+import { useMeterReadingDialog } from "@/components/meter-readings/useMeterReadingDialog";
 import MeterReadingImportDialog from "@/components/meter-readings/MeterReadingImportDialog";
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import {
@@ -49,7 +50,7 @@ const MeterReadingsDesktop = () => {
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
   // --- Dialogs ---
-  const [isFormOpen, setIsFormOpen] = useState(false);
+  const { start, isFormOpen, setIsFormOpen } = useMeterReadingDialog(filters);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isCaptureOpen, setIsCaptureOpen] = useState(false);
   const [hasCaptureOpened, setHasCaptureOpened] = useState(false);
@@ -92,12 +93,12 @@ const MeterReadingsDesktop = () => {
   const handleEdit = useCallback((reading: MeterReadingDetailed) => {
     setEditingReading(reading);
     setIsFormOpen(true);
-  }, []);
+  }, [setIsFormOpen]);
 
   const handleFormClose = useCallback((open: boolean) => {
     setIsFormOpen(open);
     if (!open) setEditingReading(null);
-  }, []);
+  }, [setIsFormOpen]);
 
   const handleDelete = useCallback((id: string) => {
     setDeleteTarget(id);
@@ -174,6 +175,7 @@ const MeterReadingsDesktop = () => {
         open={isFormOpen}
         onOpenChange={handleFormClose}
         reading={editingReading}
+        start={start}
       />
 
       {/* Import Dialog */}

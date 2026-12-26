@@ -14,6 +14,7 @@ vi.mock('@/components/ui/select',()=>({Select:(p:{children:React.ReactNode;value
 import MeterReadingForm from '../MeterReadingForm';
 import {FinancialWorkflowError,RepeatableWriteUnknownError} from '@/lib/financialWorkflow';
 import {MeterReadingsRejectedError} from '@/lib/meterReadingRpc';
+import {formatISODateVN,vnTodayISO} from '@/lib/vnDate';
 vi.stubGlobal('ResizeObserver',class {observe(){}unobserve(){}disconnect(){}});
 afterEach(()=>{cleanup();vi.resetAllMocks();io.sourceError=false;});
 const reading={id:'r1',meter_id:'m1',building_id:'b1',room_id:'r1',meter_type:'ELECTRICITY',current_reading:10,previous_reading:5,reading_date:'2026-09-30',settlement_month:'2026-09'} as never;
@@ -62,4 +63,23 @@ it('chờ ảnh công tơ trước khi lưu, đóng form thì huỷ lần tải 
   rerender(<MeterReadingForm {...props} open={false} />);
   await waitFor(() => expect(signal?.aborted).toBe(true));
   expect(io.save).not.toHaveBeenCalled();
+});
+
+it('mở từ Bảng chính: chọn sẵn toà, tháng, loại công tơ và ngày chốt; đổi tháng thì ngày chốt theo tháng đó', async () => {
+  render(<MeterReadingForm open onOpenChange={vi.fn()} reading={null} start={{ buildingId: 'b1', month: '2026-11', day: '2026-11-30', type: 'WATER' }} />);
+  expect(screen.getAllByRole('combobox').map((box) => (box as HTMLSelectElement).value)).toEqual(expect.arrayContaining(['b1', 'WATER']));
+  const month = screen.getByLabelText('Tháng chốt *') as HTMLInputElement, day = screen.getByLabelText('Ngày chốt *') as HTMLInputElement;
+  expect([month.value, day.value]).toEqual(['2026-11', '30/11/2026']);
+  fireEvent.change(month, { target: { value: '2027-01' } });
+  await waitFor(() => expect(day.value).toBe('31/01/2027'));
+});
+
+it('đổi tháng chốt rồi đổi về tháng này: ngày chốt lại là hôm nay, không phải cuối tháng', async () => {
+  const today = vnTodayISO();
+  render(<MeterReadingForm open onOpenChange={vi.fn()} reading={null} />);
+  const month = screen.getByLabelText('Tháng chốt *'), day = screen.getByLabelText('Ngày chốt *') as HTMLInputElement;
+  fireEvent.change(month, { target: { value: '2026-02' } });
+  await waitFor(() => expect(day.value).toBe('28/02/2026'));
+  fireEvent.change(month, { target: { value: today.slice(0, 7) } });
+  await waitFor(() => expect(day.value).toBe(formatISODateVN(today)));
 });

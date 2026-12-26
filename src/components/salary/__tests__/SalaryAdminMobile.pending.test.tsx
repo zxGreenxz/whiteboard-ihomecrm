@@ -45,11 +45,11 @@ function manager(id: string, short: string): SalManager {
 const an = manager("s1", "An"), binh = manager("s2", "Bình");
 const unspentOf = (staffId: string): PendingPayout => ({ staffId, voucherId: `v-${staffId}`, organizationId: "org-1", amount: 5_000_000, voucherDate: "2026-12-05" });
 
-function view(pending: PendingPayout[]) {
+function view(pending: PendingPayout[], person?: string) {
   const onPay = vi.fn(async (_payment: object) => undefined), onPayMany = vi.fn(async (_payment: object) => undefined);
   const screenOf = (unspent: PendingPayout[], people = [an, binh], refreshing = false) => (
     <MemoryRouter>
-      <SalaryAdminMobile managers={people} refreshing={refreshing} period={{ label: "Tháng 11", year: 2026 }} loading={false} locked={false}
+      <SalaryAdminMobile person={person} managers={people} refreshing={refreshing} period={{ label: "Tháng 11", year: 2026 }} loading={false} locked={false}
         accounts={[{ id: "acc", name: "Sổ A" }]} pending={unspent} canLock canPay canManageSalary={false}
         onSaveAdjustment={() => {}} onRemoveAdjustment={() => {}} onPay={onPay} onPayMany={onPayMany}
         onLock={() => {}} onUnlock={() => {}} onPrevMonth={() => {}} onNextMonth={() => {}} onRecompute={() => {}} />
@@ -179,4 +179,14 @@ it("trả hàng loạt: bảng lương đang tải lại thì nút khoá, tải 
   expect(spend().hasAttribute("disabled")).toBe(true);
   change([], [an, binh]);
   expect(spend().hasAttribute("disabled")).toBe(false);
+});
+
+it("mở từ một người trên Bảng chính: hiện luôn bảng lương người đó, đóng rồi thì tải lại không bật lên nữa", () => {
+  const { change } = view([], "s2");
+  const slip = screen.getByText("Lương tháng").closest(".inset-0")!;
+  expect([slip.textContent?.includes("Bình"), slip.textContent?.includes("An ·")]).toEqual([true, false]);
+  fireEvent.click(slip);
+  expect(payOne()).toBeNull();
+  change([], [an, binh]);
+  expect(payOne()).toBeNull();
 });

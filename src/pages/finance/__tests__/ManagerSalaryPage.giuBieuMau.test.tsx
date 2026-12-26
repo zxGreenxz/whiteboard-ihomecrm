@@ -36,7 +36,11 @@ const BieuMau = ({ refreshing, notice }: { refreshing?: boolean; notice?: React.
   return <><input aria-label="Chi từ sổ" value={so} onChange={(event) => setSo(event.target.value)} /><button disabled={refreshing}>Chi</button>{notice}</>;
 };
 vi.mock("@/components/salary/SalaryIncomePay", () => ({ default: (props: { refreshing?: boolean }) => <BieuMau {...props} /> }));
-vi.mock("@/components/salary/SalaryAdminMobile", () => ({ default: (props: { refreshing?: boolean; notice?: React.ReactNode }) => <BieuMau {...props} /> }));
+vi.mock("@/components/salary/SalaryAdminMobile", () => ({
+  default: ({ person, onPersonSeen, ...props }: { refreshing?: boolean; notice?: React.ReactNode; person?: string | null; onPersonSeen?: () => void }) => (
+    <><BieuMau {...props} />{person && <button onClick={onPersonSeen}>Đóng tấm của {person}</button>}</>
+  ),
+}));
 vi.mock("@/components/salary/SalaryFundOverview", () => ({ default: () => null }));
 vi.mock("@/components/salary/SalaryLedger", () => ({ default: () => null }));
 vi.mock("@/components/salary/SalaryConfig", () => ({ default: () => null }));
@@ -71,6 +75,27 @@ it.each([
   rerender(trang());
   expect(oSo().value).toBe("Sổ A");
   expect(nutChi().disabled).toBe(false);
+});
+
+it("điện thoại: tấm của người mở từ Bảng chính đã đóng thì đổi tháng, hay sang trang khác rồi quay lại, không bật lên nữa", () => {
+  h.phone = true;
+  sessionStorage.setItem("flt:salary-manager:person", '"nv"');
+  const { rerender, unmount } = render(trang());
+  const doiThang = () => {
+    h.salary = { ...h.ok(undefined), status: "pending", isLoading: true, isPending: true, isSuccess: false, fetchStatus: "fetching" };
+    rerender(trang());
+    expect(screen.queryByLabelText("Chi từ sổ")).toBeNull();
+    h.salary = h.ok(bangLuong);
+    rerender(trang());
+  };
+  doiThang();
+  fireEvent.click(screen.getByRole("button", { name: "Đóng tấm của nv" }));
+  doiThang();
+  expect(oSo()).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /Đóng tấm/ })).toBeNull();
+  unmount();
+  render(trang());
+  expect(screen.queryByRole("button", { name: /Đóng tấm/ })).toBeNull();
 });
 
 it("chưa có số nào hoặc vừa mất quyền thì vẫn chặn cả trang", () => {

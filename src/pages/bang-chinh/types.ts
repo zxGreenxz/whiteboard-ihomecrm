@@ -74,7 +74,7 @@ export interface TileRow {
   late?: boolean;
   buildingId?: string;
   buildingName?: string;
-  /** Tháng phải xem để thấy dòng này, khi khác tháng của ô: món nợ cũ gần nhất của khách. */
+  /** Tháng phải mở để làm dòng này: tháng gần nhất khách còn nợ, tháng chưa lập hoá đơn. */
   month?: string;
   /** Trang xử lý riêng của dòng này. */
   path?: string;

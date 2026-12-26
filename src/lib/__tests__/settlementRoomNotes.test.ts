@@ -2,7 +2,8 @@
 // 24/10/2026). Dữ liệu giả, mã tạm như server trả.
 import { describe, expect, it } from 'vitest';
 import { settlementRoomDataSchema, settlementVoucherSchema, type SettlementVoucher } from '@/lib/landlordSettlement';
-import { compareRoomOrNone, monthEndOf, settlementRoomNoteRows } from '@/lib/settlementRoomNotes';
+import { compareRoomOrNone, settlementRoomNoteRows } from '@/lib/settlementRoomNotes';
+import { monthEndOf } from '@/lib/vnDate';
 
 type Obj = Record<string, unknown>;
 const hd = (id: string, room: string, p: Obj = {}): Obj => ({

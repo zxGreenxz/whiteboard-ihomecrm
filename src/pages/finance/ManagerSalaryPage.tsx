@@ -39,7 +39,7 @@ import SalaryAdminMobile from "@/components/salary/SalaryAdminMobile";
 import { usePhoneViewport } from "@/hooks/use-mobile";
 import { usePersistedState } from "@/hooks/usePersistedState";
 import "@/components/salary/salary.css";
-import { openedWith } from "@/lib/openedWith";
+import { useOpenedOnce } from "@/lib/openedWith";
 import { currentPeriodMonth, shiftPeriodMonth as shiftMonth } from "@/lib/salaryPeriod";
 import { resolveSalaryEngine, isUnqualifiedContractRow } from "@/lib/managerSalary";
 
@@ -115,7 +115,10 @@ export default function ManagerSalaryPage() {
   const [rawTab, setTab] = usePersistedState<"overview" | "people" | "ledger" | "leave" | "config" | "sheet">("flt:salary-manager:tab", "overview");
   // "sheet" = tab Bảng lương tháng cũ, nay là Tổng quan kỳ.
   const tab = rawTab === "sheet" ? "overview" : rawTab;
-  const [person, setPerson] = useState<string | null>(() => openedWith("flt:salary-manager:person"));
+  // Bảng chính mở trang này từ một người. Máy tính: người đang chọn ở thẻ Thu nhập. Điện thoại: tấm bật sẵn, đóng là quên.
+  const opened = useOpenedOnce("flt:salary-manager:person");
+  const [person, setPerson] = useState(opened);
+  const [slipOf, setSlipOf] = useState(opened);
   const [fundModal, setFundModal] = useState<"funding" | "rules" | null>(null);
   const [adjDialog, setAdjDialog] = useState<{ m: SalManager; edit?: SalAdjustment | null } | null>(null);
   const [amountEdit, setAmountEdit] = useState<{ m: SalManager; line: EditableLine } | null>(null);
@@ -251,7 +254,7 @@ export default function ManagerSalaryPage() {
       const mobilePeriod = { label: `Tháng ${pmNum}`, year: pyNum };
       return (
         <SalaryAdminMobile
-          managers={managers} period={mobilePeriod} loading={isLoading} locked={monthLocked} accounts={accounts} pending={pendingPayouts} refreshing={chuaChacSo} notice={baoSoCu}
+          person={slipOf} onPersonSeen={() => setSlipOf(null)} managers={managers} period={mobilePeriod} loading={isLoading} locked={monthLocked} accounts={accounts} pending={pendingPayouts} refreshing={chuaChacSo} notice={baoSoCu}
           canLock={canLock} canPay={canPay} canManageSalary={canManageSalary}
           onSaveAdjustment={onSaveAdjustment} onRemoveAdjustment={onRemoveAdjustment}
           onPay={payOne} onPayMany={payMany}

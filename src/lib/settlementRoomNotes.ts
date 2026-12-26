@@ -13,6 +13,7 @@ import type { SettlementRoomData, SettlementVoucher } from '@/lib/landlordSettle
 import { compareRoomNames } from '@/lib/roomSort';
 import { vacancyNoteText } from '@/lib/vacancyReason';
 import { buildVacantRoomNotes } from '@/lib/vacantRoomNotes';
+import { monthEndOf } from '@/lib/vnDate';
 
 export type SettlementRoomNoteTone = 'unpaid' | 'vacant' | 'ended';
 
@@ -24,14 +25,6 @@ export interface SettlementRoomNoteRow {
   label: string;
   /** Chữ chi tiết như Báo cáo LN. */
   text: string;
-}
-
-/** Ngày cuối tháng 'YYYY-MM-DD' của kỳ (nhận 'YYYY-MM-DD' bất kỳ trong tháng). */
-export function monthEndOf(periodMonth: string): string {
-  const ym = periodMonth.slice(0, 7);
-  const [y, m] = ym.split('-').map(Number);
-  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
-  return `${ym}-${String(last).padStart(2, '0')}`;
 }
 
 /**

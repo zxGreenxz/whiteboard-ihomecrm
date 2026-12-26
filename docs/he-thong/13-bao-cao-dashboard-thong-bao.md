@@ -686,6 +686,14 @@ một nguồn. Phần chưa trang nào đọc thì nằm ở [useBangChinhFund.t
   quyền của người xem ở đúng toà đó, thiếu quyền thì chỉ ghi «Xem…». Yêu cầu mở (`OpenRequest`) thu trang về toà của dòng rồi
   đặt thêm bộ lọc riêng, đi trong `location.state` nên F5 vẫn còn; trang đích đọc bộ lọc chỉ nhận lúc mở bằng
   [openedWith.ts](src/lib/openedWith.ts). Đóng khung là về đúng danh sách để làm dòng kế.
+- **Trang đích vào đúng dòng ở cả máy tính lẫn điện thoại.** Cọc chỉ hiện phòng đó, kèm thanh «Đang chỉ xem… / Xem tất cả»
+  ([useOnlyRoom.tsx](src/components/deposits/useOnlyRoom.tsx)); trên điện thoại Sổ quỹ mở chi tiết sổ, Bảng lương mở bảng của
+  người đó; Đối soát chờ số dư mới về rồi mở hộp Chốt số, không có quyền thì kéo tới và tô dòng; nợ cũ mở hoá đơn của tháng gần nhất còn nợ. Ghi số và
+  Lập hoá đơn mở sẵn hộp nhập đúng toà, phòng, tháng, chỉ khi người xem được nhập. Chưa có gì được lưu cho tới khi người dùng bấm lưu.
+  Hộp và ngăn tự bật chỉ bật một lần (`useOpenedOnce`): đóng rồi đổi tháng, hoặc sang trang khác rồi quay lại thì không bật nữa.
+- **Ngày chốt chỉ số theo kỳ.** Máy chủ xếp chỉ số vào tháng của ngày chốt, nên hộp Ghi số và hộp Tạo hoá đơn lẻ đều dùng
+  `closingDayIn` ([vnDate.ts](src/lib/vnDate.ts)): ngày nằm ngoài kỳ thì lấy ngày cuối kỳ, như lập hoá đơn bằng Excel. Hộp hoá đơn
+  mở từ Bảng chính không tự chọn hợp đồng bắt đầu tính tiền sau tháng đang thiếu, để không lập nhầm cho khách mới.
 - **Tin mới** tính là đã xem khi bấm «Đã xem», đóng ngăn, sang ô khác hoặc mở trang của ô; mở ngăn thôi thì chưa. Thông báo
   chỉ thành đã đọc khi bấm «Đã xem», dấu tích ở Nhật ký, hoặc mở chính thông báo đó.
 - **Khung nổi** ([FloatingFrame.tsx](src/pages/bang-chinh/FloatingFrame.tsx)) dựng nguyên trang thật trong bộ định tuyến

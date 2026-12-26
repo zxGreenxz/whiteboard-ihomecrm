@@ -112,7 +112,7 @@ const CONTRACT_SELECT = `
 // Select rút gọn cho GenerateInvoiceDialog: đúng cột hộp đọc, bỏ full-PII khách (CMND/STK/
 // địa chỉ…) của CONTRACT_SELECT. Cần thêm cột → dùng useContract(id) (select đủ).
 const CONTRACT_DIALOG_SELECT = `
-  id, status, room_id, rent_price, contract_number, discounts,
+  id, status, room_id, rent_price, contract_number, discounts, start_date, start_billing_date,
   room:rooms!contracts_room_id_fkey ( id, name, building_id ),
   contract_customers!contract_customers_contract_id_fkey (
     id, is_representative,

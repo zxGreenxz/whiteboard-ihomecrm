@@ -290,6 +290,11 @@ export function buildDepositWorkQueue(input: BuildWorkQueueInput): DepositTaskGr
   })).filter((g) => g.tasks.length > 0);
 }
 
+/** Chỉ các việc của một phòng, bỏ nhóm rỗng. */
+export function tasksOfRoom(groups: DepositTaskGroup[], roomId: string): DepositTaskGroup[] {
+  return groups.map((g) => ({ ...g, tasks: g.tasks.filter((t) => t.roomId === roomId) })).filter((g) => g.tasks.length > 0);
+}
+
 /** Tổng số việc trong hàng đợi. */
 export function countTasks(groups: DepositTaskGroup[]): number {
   return groups.reduce((s, g) => s + g.tasks.length, 0);
