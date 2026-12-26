@@ -1,4 +1,4 @@
-import { resolveBuildingDefaults } from "@/lib/buildingPriceDefaults";
+import { useTerminationPricing } from "./TerminationPricing";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Trash2, Building2, Zap, Sparkles } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -11,8 +11,6 @@ import { classifyDbError } from '@/lib/contracts/errors';
 import { readActiveElectricMeter, readLatestApprovedReading, resolveMeterBilling } from '@/lib/meter-capture/service';
 import { isCaptureBackedSource, meterSourceReference, type MeterBillingSource } from '@/lib/meter-capture/types';
 import { MeterEvidenceThumb } from '@/components/meter-readings/MeterEvidenceThumb';
-import { useBuildingServices } from "@/hooks/useBuildingServices";
-import { resolveInvoicePricing } from "@/lib/contractServicePricing";
 import { prorateAmount, calcProratedDays } from "@/lib/prorateCalculation";
 import type { ExtraChargeItem } from "@/lib/contractValidation";
 import type { ExtraChargesDraft } from "@/lib/contractExitSettlementDrafts";
@@ -74,17 +72,7 @@ export function TerminationExtraCharges({
   initialDraft,
   onDraftChange,
 }: TerminationExtraChargesProps) {
-  const buildingId = contract.room?.building_id || "";
-  const { data: bldSvc } = useBuildingServices(buildingId);
-
-  // Đơn giá toà (giống GenerateInvoiceDialog) → resolveInvoicePricing theo HĐ.
-  const defaults = useMemo(() => resolveBuildingDefaults(bldSvc), [bldSvc]);
-
-  const pricing = useMemo(
-    () => resolveInvoicePricing(contract.contract_services, defaults),
-    [contract.contract_services, defaults],
-  );
-
+  const { pricing, blocked, feedback } = useTerminationPricing(contract);
   const occupants = contract.contract_customers?.length || 1;
   const rent = Number(contract.rent_price) || 0;
   // Cơ sở prorate tháng: tiền phòng + nước (×số người nếu HĐ áp) + PDV (nếu áp).
@@ -190,7 +178,8 @@ export function TerminationExtraCharges({
   const electricValid = meterOptional
     ? meterLookup !== 'loading' && !manualInvalid && !replacedReading
     : meterLookup === 'ready' && !unresolvedSources && !manualInvalid;
-  useEffect(() => { onValidityChange?.(electricValid); }, [electricValid, onValidityChange]);
+  const valid = electricValid && !blocked && (proratedTouched || proratedAmount === autoProrated);
+  useEffect(() => { onValidityChange?.(valid); }, [valid, onValidityChange]);
   const electricItems = useMemo<ExtraChargeItem[]>(() => {
     if (meterLookup !== 'ready' || !chargeDate) return [];
     return meterSources.flatMap(source => {
@@ -305,6 +294,7 @@ export function TerminationExtraCharges({
         </span>
       </div>
 
+      {feedback}
       <div className="rounded-xl border bg-card divide-y divide-border/70 overflow-hidden">
         {/* Dòng 1: Tiền phòng + Nước + PDV (theo khoảng ngày ở thêm) */}
         <div className="px-3.5 py-3 space-y-2">

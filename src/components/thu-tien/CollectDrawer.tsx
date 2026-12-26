@@ -30,6 +30,8 @@ import { useReconcile } from '@/lib/bank-reconcile/context';
 import { canUse } from '@/lib/permissionPages';
 import { getInvoiceEditMode } from '@/lib/invoiceUtils';
 import { duplicateCollectionQuestion, findRecentDuplicateCollection } from '@/lib/duplicateCollection';
+import { customerTenderLabel, largeOverpayQuestion } from '@/lib/collectPlan';
+import { useCollectionQuestion } from '@/hooks/useCollectionQuestion';
 import { REVISION_REASON_MAX, REVISION_REASON_MIN } from '@/lib/incomeExpenseRevision';
 import EditInvoiceDialog from '@/components/invoices/EditInvoiceDialog';
 import { Button } from '@/components/ui/button';
@@ -97,7 +99,8 @@ export function CollectDrawer({
   const [undoReasonError, setUndoReasonError] = useState('');
   const undoReasonRef = useRef<HTMLTextAreaElement>(null);
   // Thu trùng: hỏi lại khi hoá đơn vừa có khoản thu CÙNG số tiền trong 30 phút.
-  const [dupAsk, setDupAsk] = useState<{ question: string; run: () => Promise<void> } | null>(null);
+  const [dupAsk, setDupAsk, asking] = useCollectionQuestion<{ question: string; tender?: string; run: () => Promise<void> }>();
+  const amountAckRef = useRef<string | null>(null);
   const [checkingDup, setCheckingDup] = useState(false);
   const updateNote = useUpdateInvoiceNote();
   const { data: permissions } = useMyPermissions();
@@ -129,6 +132,12 @@ export function CollectDrawer({
   const checkingRef = useRef(false);
   const writingRef = useRef(false);
   const [writing, setWriting] = useState(false);
+  const remaining = invoice ? remainingOf(invoice) : 0;
+
+  useEffect(() => {
+    amountAckRef.current = null;
+    setDupAsk(null);
+  }, [show, invoice?.id, mode, remaining, entered, keepAsCredit, payState?.total, payState?.keepAsCredit, setDupAsk]);
 
   useEffect(() => {
     setEntered(null);
@@ -140,7 +149,6 @@ export function CollectDrawer({
     setUndoOpen(false);
     setUndoReason('');
     setUndoReasonError('');
-    setDupAsk(null);
     setFailure(blockedInvoices.current.get(invoice?.id ?? '') ?? '');
     setReceiptError('');
   }, [invoice?.id, mode]);
@@ -157,7 +165,6 @@ export function CollectDrawer({
 
   // Tên sổ thối org-scoped theo HĐ đang mở (invoice đã chắc chắn non-null tại đây).
   const changeAccountName = changeAccountNameFor(invoice);
-  const remaining = remainingOf(invoice);
   const allowRounding = !loadingItems && !itemsError
     && deriveInvoiceDepositDue({ ...invoice, invoice_items: lazyItems }) === 0;
   const st = collectStatus(invoice);
@@ -178,7 +185,7 @@ export function CollectDrawer({
     ? Math.max(0, Math.round(remaining))
     : (parseInt(entered, 10) || 0) * 1000;
   const blocked = blockedInvoices.current.has(invoice.id);
-  const busy = writing || checkingDup || isCollecting || uploading || deletePayment.isPending || !!dupAsk;
+  const busy = writing || checkingDup || isCollecting || uploading || deletePayment.isPending || asking;
   const closeWhenIdle = () => { if (!busy && !writingRef.current && !checkingRef.current) onClose(); };
   const reportFailure = (error:unknown) => {
     const message = quickCollectFailureMessage(error);
@@ -252,6 +259,20 @@ export function CollectDrawer({
       reportFailure(e);
     } finally {writingRef.current=false;setWriting(false);}
   };
+  const guardAmount = async (gross: number, credit: boolean, run: Parameters<typeof guardDuplicate>[1]) => {
+    if (busy || checkingRef.current || writingRef.current || blocked) return;
+    const question = largeOverpayQuestion(gross, remaining, credit);
+    const fingerprint = JSON.stringify([invoice.id, gross, remaining, credit]);
+    if (question && amountAckRef.current !== fingerprint) {
+      setDupAsk({ question, tender: customerTenderLabel(gross), run: () => {
+        amountAckRef.current = fingerprint;
+        return guardDuplicate(gross, run);
+      } });
+      return;
+    }
+    await guardDuplicate(gross, run);
+  };
+
   const submitKeypad = async () => {
     if (enteredVal <= 0) return;
     // Bàn phím là tiền mặt: thiếu sổ tiền mặt riêng thì chặn trước khi hỏi gì thêm.
@@ -260,7 +281,7 @@ export function CollectDrawer({
       toast.error(blocked);
       return;
     }
-    await guardDuplicate(enteredVal, collectKeypad);
+    await guardAmount(enteredVal, keepAsCredit && !!invoice.contract_id, collectKeypad);
   };
 
   const saveNote = () => {
@@ -322,7 +343,7 @@ export function CollectDrawer({
   // Chứng từ đã chọn phải tải thành công trước khi ghi nhận khoản thu.
   const submitPayForm = (payload: PayFormSubmit) => {
     const gross = payload.lines.reduce((s, l) => s + (Number(l.amount) || 0), 0);
-    return guardDuplicate(gross, timing => runPayForm(payload, timing));
+    return guardAmount(gross, !!payload.keepAsCredit, timing => runPayForm(payload, timing));
   };
 
   const runPayForm = async ({ lines, keepAsCredit, changeAmount, paymentDate, receiptFile }: PayFormSubmit, timing: ReturnType<typeof startCollectionTiming>) => {
@@ -402,22 +423,23 @@ export function CollectDrawer({
   );
 
   const dupDialog = (
-    <AlertDialog open={!!dupAsk} onOpenChange={(v) => { if (!v) setDupAsk(null); }}>
+    <AlertDialog open={asking} onOpenChange={(v) => { if (!v) setDupAsk(null); }}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>Có thể đang thu trùng</AlertDialogTitle>
+          <AlertDialogTitle>{dupAsk?.tender ? 'Kiểm tra số tiền khách đưa' : 'Có thể đang thu trùng'}</AlertDialogTitle>
           <AlertDialogDescription>{dupAsk?.question}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Không thu</AlertDialogCancel>
+          <AlertDialogCancel>{dupAsk?.tender ? 'Sửa lại' : 'Không thu'}</AlertDialogCancel>
           <AlertDialogAction
             onClick={() => {
+              if (!asking) return;
               const run = dupAsk?.run;
               setDupAsk(null);
               if (run) void run();
             }}
           >
-            Vẫn thu tiếp
+            {dupAsk?.tender ? `Đúng, khách đưa ${dupAsk.tender}` : 'Vẫn thu tiếp'}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

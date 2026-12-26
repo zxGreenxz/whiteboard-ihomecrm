@@ -1,12 +1,10 @@
-import { resolveBuildingDefaults } from "@/lib/buildingPriceDefaults";
+import { useTerminationPricing } from "./TerminationPricing";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Trash2, CalendarMinus2, Undo2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { CurrencyInput } from "@/components/ui/currency-input";
 import { DateInput } from "@/components/ui/date-input";
 import { Button } from "@/components/ui/button";
-import { useBuildingServices } from "@/hooks/useBuildingServices";
-import { resolveInvoicePricing } from "@/lib/contractServicePricing";
 import { prorateAmount, calcProratedDays } from "@/lib/prorateCalculation";
 import type { RefundItem } from "@/lib/contractValidation";
 import type { RefundItemsDraft } from "@/lib/contractExitSettlementDrafts";
@@ -18,6 +16,7 @@ interface TerminationRefundItemsProps {
   moveOutDate?: string;
   /** Emit mảng khoản hoàn đã chuẩn hoá mỗi khi có thay đổi. */
   onChange: (items: RefundItem[]) => void;
+  onValidityChange?: (valid: boolean) => void;
   /** Nháp đã lưu: điền lại các ô người dùng tự nhập lúc mở. */
   initialDraft?: RefundItemsDraft | null;
   /** Emit trạng thái các ô tự nhập (để lưu nháp) mỗi khi có thay đổi. */
@@ -73,22 +72,11 @@ export function TerminationRefundItems({
   moveOutDate,
   defaultFromDate,
   onChange,
+  onValidityChange,
   initialDraft,
   onDraftChange,
 }: TerminationRefundItemsProps) {
-  const buildingId = contract.room?.building_id || "";
-  const { data: bldSvc } = useBuildingServices(buildingId);
-
-  // Cùng cơ sở đơn giá với "Thu thêm" để hai mục soi gương nhau: cùng một ngày
-  // mà bên thu và bên hoàn ra hai đơn giá khác nhau là dấu hiệu sai, không phải
-  // tính năng.
-  const defaults = useMemo(() => resolveBuildingDefaults(bldSvc), [bldSvc]);
-
-  const pricing = useMemo(
-    () => resolveInvoicePricing(contract.contract_services, defaults),
-    [contract.contract_services, defaults],
-  );
-
+  const { pricing, blocked, feedback } = useTerminationPricing(contract);
   const occupants = contract.contract_customers?.length || 1;
   const rent = Number(contract.rent_price) || 0;
   const proratedBase = useMemo(
@@ -129,6 +117,8 @@ export function TerminationRefundItems({
   useEffect(() => {
     if (!proratedTouched) setProratedAmount(autoProrated);
   }, [autoProrated, proratedTouched]);
+  const valid = !blocked && (proratedTouched || proratedAmount === autoProrated);
+  useEffect(() => { onValidityChange?.(valid); }, [valid, onValidityChange]);
 
   // ── Emit ────────────────────────────────────────────────────────────────
   useEffect(() => {
@@ -193,6 +183,7 @@ export function TerminationRefundItems({
         </span>
       </div>
 
+      {feedback}
       <div className="rounded-xl border bg-card divide-y divide-border/70 overflow-hidden">
         {/* Dòng 1: tiền phòng những ngày khách KHÔNG ở */}
         <div className="px-3.5 py-3 space-y-2">

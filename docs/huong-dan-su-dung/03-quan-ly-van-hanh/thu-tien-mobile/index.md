@@ -38,7 +38,7 @@ Nếu kỳ/toà đang chọn không có hoá đơn, màn hiện **Không có ho�
 
 **Bước 3**: Ở phần thu cuối trang, chọn hình thức (`TM` / `TK` / `TT`), nhập số tiền; TM luôn vào **Sổ tiền mặt riêng của người thu**, TK/TT chọn **Sổ nhận tiền**. Có thể thêm dòng để chia nhiều hình thức. Nhập **Tiền thối** hoặc tích **Nợ khách (trừ kỳ sau)** nếu khách đưa dư, chọn **Ngày thanh toán** và đính **Ảnh chứng từ** (bấm chọn, kéo thả hoặc Ctrl+V).
 
-**Bước 4**: Bấm nút xanh **Thu …** ở cuối màn. Nếu hoá đơn vừa có khoản thu **cùng số tiền trong 30 phút**, hệ thống hỏi **Có thể đang thu trùng** — chọn **Không thu** hoặc thu tiếp. Thu xong, ô phòng chuyển sang **Đủ** (hoặc giảm số còn lại khi thu một phần).
+**Bước 4**: Bấm nút xanh **Thu …** ở cuối màn. Nếu khách đưa dư từ 1.000.000 đ, hãy đối chiếu số tiền trong hộp **Kiểm tra số tiền khách đưa** rồi chọn **Sửa lại** nếu nhập nhầm hoặc xác nhận nếu đúng. Nếu hoá đơn vừa có khoản thu **cùng số tiền trong 30 phút**, hệ thống hỏi **Có thể đang thu trùng** — chọn **Không thu** hoặc thu tiếp. Thu xong, ô phòng chuyển sang **Đủ** (hoặc giảm số còn lại khi thu một phần).
 
 ::: tip Thu nhanh bằng nút THU trên ô
 Bấm **THU** ngay trên ô phòng mở bàn phím gọn: **Khách trả** điền sẵn đúng số còn phải thu (nút **Thu đủ …**), có phím tắt **500k / 1tr / 2tr / Xóa**. Gõ số nhỏ hơn để thu một phần; gõ số lớn hơn thì chọn thối lại hoặc **Nợ khách (trừ kỳ sau) thay vì thối lại**. Bàn phím nhanh ghi bằng tiền mặt.

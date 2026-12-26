@@ -58,7 +58,8 @@ export type ContractCustomer = Pick<Tables<'contract_customers'>,
 export type ContractServiceWithDetails = Pick<Tables<'contract_services'>,
   'id' | 'contract_id' | 'service_id' | 'unit_price' | 'initial_reading' | 'created_at' | 'updated_at'
 > & {
-  service?: Pick<Tables<'services'>, 'id' | 'name' | 'unit' | 'type' | 'pricing_type'> | null;
+  service?: (Pick<Tables<'services'>, 'id' | 'name' | 'unit' | 'type' | 'pricing_type'>
+    & Partial<Pick<Tables<'services'>, 'fee_type'>>) | null;
 };
 
 // Preserve the database JSON on the row. Only interpret numeric fields at display boundaries.

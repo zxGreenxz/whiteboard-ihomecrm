@@ -38,7 +38,7 @@ Khách trả bằng nhiều hình thức thì bấm **+** để thêm dòng than
 
 **Bước 4**: Kiểm tra **Ngày thanh toán** (không được ở tương lai), đính **Ảnh chứng từ thanh toán** nếu có (bấm chọn, kéo thả hoặc Ctrl+V; JPG/PNG/GIF tối đa 5MB) và **Ghi chú**. Khung **Sau khi thanh toán** cho biết đã thanh toán, còn lại, tiền thối/giữ nợ và **Trạng thái mới** (**Đã thanh toán** hoặc **Trả 1 phần**).
 
-**Bước 5**: Bấm **Ghi nhận thanh toán**. Nếu hoá đơn vừa có một khoản thu **cùng số tiền trong 30 phút**, hệ thống hỏi **Có thể đang thu trùng** — chọn **Không thu** nếu đúng là trùng, hoặc **Vẫn thu tiếp**.
+**Bước 5**: Bấm **Ghi nhận thanh toán**. Nếu khách đưa dư từ 1.000.000 đ, hãy đối chiếu số tiền trong hộp **Kiểm tra số tiền khách đưa** rồi chọn **Sửa lại** nếu nhập nhầm hoặc xác nhận nếu đúng. Nếu hoá đơn vừa có một khoản thu **cùng số tiền trong 30 phút**, hệ thống hỏi **Có thể đang thu trùng** — chọn **Không thu** nếu đúng là trùng, hoặc **Vẫn thu tiếp**.
 
 ::: info Một lần thu là một giao dịch nguyên tử
 Mọi dòng `TM/TK/TT` của **một hoá đơn** được ghi trong cùng một giao dịch: hoặc tất cả cùng lưu, hoặc không dòng nào được lưu. Mỗi dòng tạo một phiếu thu "Thu tiền theo HĐ …" gắn với hoá đơn. Nếu mạng chập chờn lúc gửi, dữ liệu đã nhập được giữ lại; bấm ghi lại là an toàn vì lệnh dùng cùng khoá chống trùng. Nếu hệ thống báo "Lần thu trước có thể đã được ghi", đóng hộp, tải lại hoá đơn rồi thu theo số còn lại mới.

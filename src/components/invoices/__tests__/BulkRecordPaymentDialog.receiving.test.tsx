@@ -7,6 +7,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import BulkRecordPaymentDialog from '../BulkRecordPaymentDialog';
 
 const mocks = vi.hoisted(() => ({
+  rowCount: 1,
   ghi: vi.fn(),
   toast: vi.fn(),
   recent: vi.fn(),
@@ -34,7 +35,11 @@ vi.mock('../EditInvoiceDialog', () => ({ default: () => null }));
 vi.mock('../PaymentsSummaryDialog', () => ({ default: () => null }));
 vi.mock('@/lib/authSession', () => ({ getSessionUser: vi.fn() }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { from: () => {
-  const rows = [{ id: 'invoice', invoice_number: 'DEMO-001', room_id: 'room', room: { name: 'P101' }, status: 'APPROVED', total_amount: 1000000, paid_amount: 0, remaining_amount: 1000000 }];
+  const rows = Array.from({ length: mocks.rowCount }, (_, index) => ({
+    id: index ? 'invoice' + index : 'invoice', invoice_number: 'DEMO-00' + (index+1), room_id: 'room' + index,
+    room: { name: 'P' + (101 + index) }, status: 'APPROVED', contract: { id: 'ct' + index },
+    total_amount: 1000000, paid_amount: 0, remaining_amount: 1000000,
+  }));
   const builder = { select: () => builder, eq: () => builder, in: () => builder, gt: () => builder, is: async () => ({ data: rows, error: null }) };
   return builder;
 } } }));
@@ -46,6 +51,7 @@ vi.mock('@/components/ui/select', async importOriginal => {
 afterEach(cleanup);
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.rowCount = 1;
   mocks.soNhan.personalCashBook = { id: 'hiep-thu', name: 'Hiệp Thu' };
   mocks.soNhan.TK = [];
   mocks.soNhan.TT = [];
@@ -79,6 +85,35 @@ it('tiền mặt vào sổ tiền mặt riêng của người thu (bảng sổ t
     account_id: 'hiep-thu',
     accounts: { TM: 'hiep-thu' },
   });
+});
+
+it('gom dư lớn vào một câu, sửa chưa ghi cả năm phòng, gửi lại đúng dòng lỗi không hỏi lần nữa', async () => {
+  mocks.rowCount = 5;
+  mocks.soNhan.TK = [{ id: 'bank', name: 'Ngân hàng', isDefault: true }];
+  mocks.ghi.mockResolvedValueOnce({ ok: ['invoice1','invoice2','invoice3','invoice4'],
+    failures: [{ invoice_id: 'invoice', room_name: 'P101', message: 'Sổ đã khoá' }] });
+  await nhapTien('TK', '2.000.000.000');
+  for (const number of [102, 103, 104, 105]) {
+    const row = screen.getByText('P' + number).closest('tr')!;
+    fireEvent.change(within(row).getAllByRole('textbox')[0], { target: { value: '1.000.000' } });
+  }
+  const send = screen.getByRole('button', { name: /Ghi nhận 5 thanh toán/ });
+  fireEvent.click(send);
+  const dialog = await screen.findByRole('alertdialog');
+  expect(dialog.textContent).toContain('P101 — Khách đưa 2 tỷ?');
+  expect(dialog.textContent).toContain('giữ lại 1.999.000.000 đ');
+  expect(dialog.textContent).not.toContain('P102');
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Sửa lại' }));
+  expect(mocks.ghi).not.toHaveBeenCalled();
+  expect(mocks.recent).not.toHaveBeenCalled();
+  fireEvent.click(send);
+  fireEvent.click(await screen.findByRole('button', { name: 'Đúng, tiếp tục thu' }));
+  await waitFor(() => expect(mocks.ghi).toHaveBeenCalledOnce());
+  expect(mocks.ghi.mock.calls[0][0].items).toHaveLength(5);
+  fireEvent.click(await screen.findByRole('button', { name: /Ghi nhận 1 thanh toán/ }));
+  await waitFor(() => expect(mocks.ghi).toHaveBeenCalledTimes(2));
+  expect(mocks.ghi.mock.calls[1][0].items).toEqual([mocks.ghi.mock.calls[0][0].items[0]]);
+  expect(mocks.recent).toHaveBeenCalledOnce();
 });
 
 it('chuyển khoản ở toà chưa cài sổ: chặn, báo câu hướng dẫn, không ghi', async () => {
