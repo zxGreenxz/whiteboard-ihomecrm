@@ -78,6 +78,28 @@ it('bỏ chọn tất cả rồi chọn lại một phòng và đổi tháng ch�
   expect(api.create.mock.calls[0][0].billing_month).toBe('2026-12');
 });
 
+it('chọn riêng một phòng rồi đổi kỳ đi và về không gửi thêm phòng đổi tình trạng sắp trả', async () => {
+  const data = source('P201', 'c1');
+  api.load.mockResolvedValue({ ...data, contracts: [
+    data.contracts[0],
+    { ...source('P202', 'c2').contracts[0], expected_move_out_date: '2026-12-15' },
+  ] });
+  open(); await load('Toà A', 'P201');
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Chọn tất cả phòng có thể tích chung' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Chọn phòng P201' }));
+  const month = document.querySelector('input[type="month"]')!;
+  for (const value of ['2026-12', '2026-11']) {
+    fireEvent.change(month, { target: { value } });
+    expect(screen.getByRole('checkbox', { name: 'Chọn phòng P202' }).getAttribute('aria-checked')).toBe('false');
+  }
+  const submit = screen.getByRole('button', { name: 'Tạo 1 hoá đơn' });
+  await waitFor(() => expect((submit as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(submit);
+  await waitFor(() => expect(api.toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Đã tạo hoá đơn' })));
+  expect(api.create.mock.calls.map(([payload]) => payload.contract_id)).toEqual(['c1']);
+  expect(api.create.mock.calls[0][0].billing_month).toBe('2026-11');
+});
+
 it('lùi kỳ sau khi bỏ chọn tất cả không tự thêm cả phòng trước đó bị loại do sắp trả', async () => {
   const data = source('P101', 'c1');
   api.load.mockResolvedValue({ ...data, contracts: [

@@ -210,8 +210,11 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
 
   const updateRow = (idx: number, patch: Partial<RowData>) => {
     setRows((prev) => {
-      const next = [...prev];
-      const row = { ...rows[idx], ...patch };
+      // Tích tay từ một bảng đang bỏ chọn hết là chọn lô riêng. Đổi kỳ
+      // không được tự thêm lại phòng khác khi trạng thái sắp trả đổi.
+      const startsManualBatch = patch.selected === true && patch.selectedTouched && !prev.some(r => r.selected);
+      const next = startsManualBatch ? prev.map(r => ({ ...r, selectedTouched: true })) : [...prev];
+      const row = { ...prev[idx], ...patch };
       if (patch.rent_price !== undefined) row.manualRent = { month: billingMonth, amount: patch.rent_price };
       // Auto-recompute electric_amount unless user manually overrode it.
       if (
