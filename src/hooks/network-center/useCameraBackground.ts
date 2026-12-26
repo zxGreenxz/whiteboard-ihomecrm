@@ -26,45 +26,60 @@ export function useCameraInView(observe: ReturnType<typeof createCameraViewport>
   useEffect(() => {
     const element = video.current;
     if (!element || typeof IntersectionObserver !== "function") return;
-    let visible = false;
     let warm = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const update = () => {
+    const unsubscribe = observe(element, (visible) => {
       clearTimeout(timer);
-      if (visible || document.pictureInPictureElement === element) {
+      if (visible) {
         warm = true;
         setNeeded(true);
       } else if (warm) {
         timer = setTimeout(() => { warm = false; setNeeded(false); }, CAMERA_IDLE_GRACE_MS);
       }
-    };
-    const unsubscribe = observe(element, (shown) => { visible = shown; update(); });
-    element.addEventListener("enterpictureinpicture", update);
-    element.addEventListener("leavepictureinpicture", update);
+    });
     return () => {
       clearTimeout(timer);
       unsubscribe();
-      element.removeEventListener("enterpictureinpicture", update);
-      element.removeEventListener("leavepictureinpicture", update);
     };
   }, [observe, video]);
   return needed;
 }
 
-/** Picture-in-picture is still visible when the browser tab is hidden. */
+/** Theo dõi một lần cho cả lưới. Cửa sổ nổi vẫn hiển thị khi phóng to ô khác. */
 export function useCameraBackground(active: boolean, player: RefObject<HTMLElement>, playbackGeneration?: number) {
-  const [background, setBackground] = useState<{ picture: Element | null; offscreen: boolean }>();
+  const [idle, setIdle] = useState<"offscreen" | "background">();
+  const [picture, setPicture] = useState<Element | null>(null);
+  const [blocked, setBlocked] = useState<HTMLVideoElement | null>(null);
   useEffect(() => {
-    if (!active) { setBackground(undefined); return; }
+    if (!blocked) return;
+    const dismiss = () => setBlocked(null);
+    if (picture !== blocked || !blocked.paused) { dismiss(); return; }
+    blocked.addEventListener("playing", dismiss, { once: true });
+    return () => blocked.removeEventListener("playing", dismiss);
+  }, [blocked, picture]);
+  useEffect(() => {
+    if (!active) { setIdle(undefined); setPicture(null); return; }
     let offscreen = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const update = () => {
+    const update = (event?: Event) => {
       clearTimeout(timer);
-      if (!document.hidden && !offscreen) { setBackground(undefined); return; }
+      const floating = document.pictureInPictureElement;
+      const pinned = floating && player.current?.contains(floating) ? floating : null;
+      setPicture(pinned);
+      // Chromium tự dừng video autoplay bị ẩn ngay cả khi đang xem nổi.
+      // Chuyển sang phát chủ động đúng lúc mở PiP, không bật lại video người dùng đã dừng.
+      if (event?.type === "enterpictureinpicture" && pinned instanceof HTMLVideoElement && !pinned.paused) {
+        void pinned.play().catch(() => {
+          // Đổi kênh hoặc đóng cửa sổ cũng có thể ngắt play() đang chờ.
+          if (pinned.paused && player.current?.contains(pinned) && document.pictureInPictureElement === pinned) {
+            setBlocked(pinned);
+          }
+        });
+      }
+      if (!document.hidden && !offscreen) { setIdle(undefined); return; }
       timer = setTimeout(() => {
         if (!document.hidden && !offscreen) return;
-        const picture = document.pictureInPictureElement;
-        setBackground({ picture: picture && player.current?.contains(picture) ? picture : null, offscreen: !document.hidden && offscreen });
+        setIdle(document.hidden ? "background" : "offscreen");
       }, CAMERA_IDLE_GRACE_MS);
     };
     // A new seek can replace the playback element. Live tiles share their own observer.
@@ -90,5 +105,6 @@ export function useCameraBackground(active: boolean, player: RefObject<HTMLEleme
       document.removeEventListener("leavepictureinpicture", update, true);
     };
   }, [active, player, playbackGeneration]);
-  return background;
+  const pictureHint = blocked && blocked === picture ? "Bấm Phát trong cửa sổ nổi để tiếp tục xem." : "";
+  return { idle, picture, pictureHint };
 }

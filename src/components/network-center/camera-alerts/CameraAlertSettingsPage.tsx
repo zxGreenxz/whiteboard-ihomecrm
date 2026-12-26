@@ -1,9 +1,9 @@
 import { AlertTriangle, ArrowLeft, ShieldAlert } from "lucide-react";
-import { memo, useCallback, useMemo, useState } from "react";
+import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { LoadingState } from "@/components/loading/LoadingState";
 import { Button } from "@/components/ui/button";
-import { useCameraAlertSettings, type CameraAlertScope } from "@/hooks/network-center/useCameraAlerts";
+import { isTemporaryAlertReadError, useCameraAlertSettings, type CameraAlertScope } from "@/hooks/network-center/useCameraAlerts";
 import type { NetworkCenterController } from "@/hooks/network-center/useNetworkCenter";
 import { cameraAlertFailure, formatVnDateTime } from "@/lib/network-center/cameraAlertForm";
 import type { CameraAlertRepository, CameraAlertSettingsPatch, CameraAlertSettingsView } from "@/lib/network-center/cameraContracts";
@@ -39,17 +39,27 @@ function ScopedSettings({ controller, organizationId, organizationName, reposito
   const scope = useMemo<CameraAlertScope>(() => ({
     actorId: controller.actor.id, organizationId: organizationId ?? "", mode: controller.mode, canView: controller.canView,
   }), [controller.actor.id, organizationId, controller.mode, controller.canView]);
-  const { settingsQuery, saveMutation, testMutation } = useCameraAlertSettings(scope, repository);
+  const { settingsQuery, saveMutation, testMutation, testBlocked } = useCameraAlertSettings(scope, repository);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const buildingNames = useMemo(
     () => new Map(controller.physicalBuildings.map((building) => [building.id, building.name])),
     [controller.physicalBuildings],
   );
-  const latest = settingsQuery.data;
   // Bản mà form đang sửa. Form sạch thì luôn theo bản mới nhất của máy chủ; form
   // đang có thay đổi chưa lưu thì GIỮ bản cũ và báo "có bản mới" thay vì dựng lại
   // form dưới tay người dùng (lần nạp nền do "Làm mới", realtime, tin thử…).
   const [pinned, setPinned] = useState<CameraAlertSettingsView | null>(null);
+  const readFailure = cameraAlertFailure(settingsQuery.error, "tải cài đặt cảnh báo camera", NO_VIEW_PERMISSION);
+  // Chỉ bản đang sửa được giữ qua lỗi mạng. Khi quyền/phiên bị từ chối, bỏ cả
+  // bản ghim để lỗi mạng tiếp theo không thể làm hiện lại dữ liệu bị chặn.
+  const keepDraft = pinned && settingsQuery.isError && isTemporaryAlertReadError(settingsQuery.error);
+  const latest = settingsQuery.isSuccess || keepDraft ? settingsQuery.data : undefined;
+  useEffect(() => {
+    if (!latest?.canEdit) {
+      setPinned(null);
+      setSavedAt(null);
+    }
+  }, [latest?.canEdit]);
   const trackDraft = useCallback((dirty: boolean) => {
     setPinned(current => dirty && latest?.canEdit ? current ?? latest : null);
   }, [latest]);
@@ -57,19 +67,26 @@ function ScopedSettings({ controller, organizationId, organizationName, reposito
   const pinnedValid = pinned && latest && pinned.organizationId === latest.organizationId ? pinned : null;
   // Chỉ giữ nội dung đang sửa. Quyền thao tác luôn lấy từ phản hồi mới nhất.
   const base = latest?.canEdit && pinnedValid ? pinnedValid : latest;
-  const newerOnServer = Boolean(base && latest && latest.settings.version !== base.settings.version);
+  const newerOnServer = Boolean(base && latest && (
+    latest.settings.version !== base.settings.version
+    || latest.settings.zaloConversationId !== base.settings.zaloConversationId
+    || latest.settings.zaloAccountId !== base.settings.zaloAccountId
+    || (saveMutation.variables?.expectedVersion === base.settings.version
+      && cameraAlertFailure(saveMutation.error, "").kind === "conflict")
+  ));
   const view = useMemo(() => {
     if (!latest || !base || base === latest) return latest;
     return { ...base, canEdit: latest.canEdit, today: latest.today, zalo: newerOnServer ? base.zalo : latest.zalo };
   }, [base, latest, newerOnServer]);
   const { refetch } = settingsQuery;
   const { mutateAsync: saveSettings } = saveMutation;
-  const reload = useCallback(() => {
+  const reload = async () => {
+    const result = await refetch({ cancelRefetch: false });
+    if (!result.isSuccess) return;
     setSavedAt(null);
     setPinned(null);
     setGeneration((value) => value + 1);
-    void refetch();
-  }, [refetch]);
+  };
   const save = useCallback(async (expectedVersion: number, patch: CameraAlertSettingsPatch) => {
     const next = await saveSettings({ expectedVersion, patch });
     setPinned(null);
@@ -77,7 +94,6 @@ function ScopedSettings({ controller, organizationId, organizationName, reposito
     return next;
   }, [saveSettings]);
 
-  const readFailure = cameraAlertFailure(settingsQuery.error, "tải cài đặt cảnh báo camera", NO_VIEW_PERMISSION);
   let body;
   if (!controller.canView) {
     body = <StateNote icon="denied" text="Bạn không có quyền xem Trung tâm mạng." />;
@@ -85,36 +101,38 @@ function ScopedSettings({ controller, organizationId, organizationName, reposito
     body = <StateNote icon="warn" text="Chưa xác định được công ty. Chọn công ty ở góc trên của iHomeCRM rồi mở lại trang này." />;
   } else if (settingsQuery.isPending) {
     body = <LoadingState label="cài đặt cảnh báo camera" variant="cards" rows={4} />;
-  } else if (!view || (settingsQuery.isError && ["permission", "session"].includes(readFailure.kind))) {
+  } else if (!view) {
     // Chưa có dữ liệu, hoặc máy chủ vừa từ chối quyền / phiên hết hạn: không để form cũ mở để sửa.
-    body = readFailure.kind === "permission"
-      ? <StateNote icon="denied" text={NO_VIEW_PERMISSION} />
-      : <StateNote icon="warn" text={readFailure.text} retry={() => void settingsQuery.refetch()} />;
+    body = <StateNote icon={readFailure.kind === "permission" ? "denied" : "warn"} text={readFailure.text}
+      retry={() => void refetch({ cancelRefetch: false })} />;
   } else {
     body = (
       <>
         {settingsQuery.isError ? (
           <StateNote icon="warn" text={`Chưa tải lại được cài đặt mới nhất — đang giữ bản trên màn hình. ${readFailure.text}`}
-            retry={() => void settingsQuery.refetch()} />
+            retry={() => void refetch({ cancelRefetch: false })} />
         ) : null}
         {newerOnServer ? (
           <div className="nc-locked-note nc-display-note" role="alert">
             <AlertTriangle aria-hidden="true" />
             <p className="flex-1">Có người vừa sửa cài đặt này. Bấm “Tải lại” để xem bản mới nhất — thay đổi chưa lưu trên màn hình sẽ bỏ.</p>
-            <Button type="button" variant="outline" onClick={reload}>Tải lại</Button>
+            <Button type="button" variant="outline" disabled={settingsQuery.isFetching} onClick={() => void reload()}>Tải lại</Button>
           </div>
+        ) : null}
+        {testBlocked && !newerOnServer && settingsQuery.isSuccess ? (
+          <p className="nc-inline-feedback nc-tone-warn" role="alert">Chưa gửi tin thử. Kiểm tra lại tài khoản và nhóm Zalo đang nhận cảnh báo.</p>
         ) : null}
         {savedAt ? <p className="nc-inline-feedback nc-tone-good" role="status">Đã lưu cài đặt lúc {formatVnDateTime(savedAt)}.</p> : null}
         <SettingsForm
           // Dựng lại form khi bản gốc đổi (lưu xong, Tải lại, hoặc form sạch nhận bản mới).
-          key={`${view.organizationId}:${view.settings.version}:${view.canEdit}:${generation}`}
+          key={`${view.organizationId}:${view.settings.version}:${view.settings.zaloAccountId}:${view.settings.zaloConversationId}:${view.canEdit}:${generation}`}
           view={view}
           scope={scope}
           repository={repository}
           isDemo={controller.isDemo}
-          reloading={settingsQuery.isFetching}
+          conflict={newerOnServer}
+          settingsConfirmed={settingsQuery.isSuccess && settingsQuery.fetchStatus === "idle"}
           onDirtyChange={trackDraft}
-          onReload={reload}
           onSave={save}
           onTest={testMutation.mutateAsync}
         />

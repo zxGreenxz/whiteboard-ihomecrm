@@ -270,8 +270,8 @@ export interface NetworkBuilding {
   health: NetworkHealth;
   backupStatus: BackupStatus;
   backupAgeHours: number;
-  uptimePercent: number;
-  mttrMinutes: number;
+  uptimePercent: number | null;
+  mttrMinutes: number | null;
   activeClients: number;
   router: RouterSummary;
   interfaces: InterfaceRecord[];

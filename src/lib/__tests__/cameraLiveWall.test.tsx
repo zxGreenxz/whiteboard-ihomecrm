@@ -213,6 +213,55 @@ describe("live camera wall", () => {
     expect(mocks.start).toHaveBeenCalledTimes(7);
     expect(screen.getAllByRole("article")[1]).toBe(selected);
   });
+  it("keeps the floating video alive when another camera is focused and releases it on PiP exit", async () => {
+    const view = render(<CameraLiveWall recorder={recorder} />);
+    fireEvent.click(screen.getByRole("button", { name: "Xem trực tiếp" }));
+    await waitFor(() => expect(mocks.start).toHaveBeenCalledTimes(4));
+    vi.useFakeTimers();
+    const [picture, selected] = view.container.querySelectorAll("video");
+    const play = vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue(undefined);
+    vi.spyOn(picture!, "paused", "get").mockReturnValue(false);
+    Object.defineProperty(document, "pictureInPictureElement", { configurable: true, value: picture });
+    try {
+      fireEvent(picture!, new Event("enterpictureinpicture"));
+      expect(play).toHaveBeenCalledTimes(1);
+      expect(play.mock.instances[0]).toBe(picture);
+      fireEvent.doubleClick(selected!);
+      await act(async () => vi.advanceTimersByTimeAsync(10_000));
+      expect(mocks.stop).toHaveBeenCalledTimes(2);
+      expect(Array.from(view.container.querySelectorAll("video"))).toEqual([picture, selected]);
+      expect(mocks.start).toHaveBeenCalledTimes(4);
+    } finally { Reflect.deleteProperty(document, "pictureInPictureElement"); }
+    fireEvent(picture!, new Event("leavepictureinpicture"));
+    await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    expect(mocks.stop).toHaveBeenCalledTimes(3);
+    expect(view.container.querySelector("video")).toBe(selected);
+    expect(mocks.start).toHaveBeenCalledTimes(4);
+    expect(play).toHaveBeenCalledTimes(1);
+  });
+  it("reports a blocked PiP handoff once and lets the viewer resume without a reconnect", async () => {
+    const view = render(<CameraLiveWall recorder={recorder} />);
+    fireEvent.click(screen.getByRole("button", { name: "Xem trực tiếp" }));
+    await waitFor(() => expect(mocks.start).toHaveBeenCalledTimes(4));
+    const video = view.container.querySelector("video")!;
+    let paused = false;
+    vi.spyOn(video, "paused", "get").mockImplementation(() => paused);
+    const play = vi.spyOn(video, "play").mockImplementation(async () => {
+      paused = true;
+      throw new DOMException("Blocked", "NotAllowedError");
+    });
+    Object.defineProperty(document, "pictureInPictureElement", { configurable: true, value: video });
+    try {
+      fireEvent(video, new Event("enterpictureinpicture"));
+      expect(await screen.findByText(/Bấm Phát trong cửa sổ nổi/)).toBeTruthy();
+      paused = false;
+      fireEvent.playing(video);
+      expect(screen.queryByText(/Bấm Phát trong cửa sổ nổi/)).toBeNull();
+      expect(play).toHaveBeenCalledTimes(1);
+      expect(mocks.stop).not.toHaveBeenCalled();
+      expect(mocks.start).toHaveBeenCalledTimes(4);
+    } finally { Reflect.deleteProperty(document, "pictureInPictureElement"); }
+  });
   it("does not reconnect on a quick app switch and releases silent video on a long switch", async () => {
     const view = render(<CameraLiveWall recorder={recorder} />);
     fireEvent.click(screen.getByRole("button", { name: "Xem trực tiếp" }));

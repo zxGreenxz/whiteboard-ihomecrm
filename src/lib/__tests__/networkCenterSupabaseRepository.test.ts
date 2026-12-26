@@ -394,6 +394,20 @@ function createRpcHarness(options?: {
 }
 
 describe("Network Center Supabase repository boundary", () => {
+  it.each([
+    { uptimePercent: null, mttrSeconds: null, mttrMinutes: null },
+    { uptimePercent: 0, mttrSeconds: 0, mttrMinutes: 0 },
+    { uptimePercent: 99.8, mttrSeconds: 121, mttrMinutes: 2 },
+  ])("giữ SLA không có dữ liệu khác số đo 0 ở danh sách và chi tiết ($uptimePercent, $mttrSeconds)",
+    async ({ uptimePercent, mttrSeconds, mttrMinutes }) => {
+      const harness = createRpcHarness({ fleet: fleetResponse({ uptimePercent, mttrSeconds }) });
+      const repository = new SupabaseNetworkCenterRepository(harness.rpc);
+      const [summary] = await repository.listFleetSummary();
+      expect(summary).toMatchObject({ uptimePercent, mttrMinutes });
+      expect(await repository.getBuilding(BUILDING_ID, summary)).toMatchObject({ uptimePercent, mttrMinutes });
+    },
+  );
+
   it("provides focused DTO, query-key, and repository modules", () => {
     for (const relativePath of [
       "../network-center/dto.ts",

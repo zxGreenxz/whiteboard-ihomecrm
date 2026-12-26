@@ -82,6 +82,30 @@ function normalizeId(value: string | undefined): string {
   return value?.trim().toLowerCase() ?? "";
 }
 
+// TanStack giữ trang trước khi tải tiếp hoặc làm mới thất bại. Chỉ giữ
+// trong trường hợp lỗi tạm thời. Mất quyền thì bỏ cả dữ liệu lẫn con trỏ
+// trước khi báo lỗi, để lượt thử lại không khôi phục trang đã bị thu hồi.
+async function readScopedList<T>(
+  { client, queryKey, signal }: Pick<QueryFunctionContext, "client" | "queryKey" | "signal">,
+  request: Promise<T>,
+  otherAuditKey?: readonly unknown[],
+) {
+  try {
+    return await request;
+  } catch (error) {
+    if (!signal.aborted && error instanceof NetworkCenterRepositoryError
+      && (error.code === "42501" || error.code === "PGRST301" || error.code === "PGRST302")) {
+      const query = client.getQueryCache().find({ queryKey, exact: true });
+      if (query?.state.data !== undefined) {
+        query.setState({ data: undefined, dataUpdatedAt: 0, fetchMeta: null });
+      }
+      // Tổng quan và Nhật ký cùng đọc một RPC với hai giới hạn khác nhau.
+      if (otherAuditKey) client.removeQueries({ queryKey: otherAuditKey, exact: true, type: "inactive" });
+    }
+    throw error;
+  }
+}
+
 function mergeDetail(summary: NetworkBuilding, detail: NetworkCenterBuildingDto) {
   const building = mergeNetworkCenterBuilding(summary, detail, [], [], [], []);
   // Hai RPC có thể kết thúc theo thứ tự bất kỳ. Chi tiết cũ không được mở
@@ -94,8 +118,34 @@ function mergeDetail(summary: NetworkBuilding, detail: NetworkCenterBuildingDto)
   return building;
 }
 
-function fleetDetailOutdated(row: NetworkFleetRow, detail: NetworkCenterBuildingDto) {
-  return row.router.id !== (detail.router?.id ?? null)
+// Dấu thời gian nằm cùng dòng trong cache để còn hiệu lực khi xem tòa khác
+// hoặc cuộn ra ngoài màn hình. Chỉ so các trường bị chi tiết ghi đè.
+type FleetSummary = NetworkFleetRow & { detailChangedAt?: number };
+
+function markFleetChanges(rows: FleetSummary[], previous: FleetSummary[] | undefined, startedAt: number) {
+  if (!previous?.length) return rows;
+  const byId = new Map(previous.map(row => [row.buildingId, row]));
+  for (const row of rows) {
+    const before = byId.get(row.buildingId);
+    if (!before) continue;
+    // So hai lần đọc cùng nguồn. RPC chi tiết ưu tiên identity_name, còn
+    // danh sách dùng display_name và có thể dùng nhãn thay cho firmware null.
+    if (row.health !== before.health || row.router.lifecycleStatus !== before.router.lifecycleStatus
+      || row.buildingName !== before.buildingName || row.roomsCount !== before.roomsCount
+      || row.router.identity !== before.router.identity || row.router.model !== before.router.model
+      || row.router.firmware !== before.router.firmware || row.router.targetFirmware !== before.router.targetFirmware
+      || row.router.cpuPercent !== before.router.cpuPercent || row.router.memoryPercent !== before.router.memoryPercent) {
+      // Dùng lúc bắt đầu đọc để không yêu cầu lại chi tiết đã tải xong
+      // trong cùng lượt Làm mới song song nhưng về trước danh sách.
+      row.detailChangedAt = startedAt;
+    } else if (before.detailChangedAt !== undefined) row.detailChangedAt = before.detailChangedAt;
+  }
+  return rows;
+}
+
+function fleetDetailOutdated(row: FleetSummary, detail: NetworkCenterBuildingDto, detailUpdatedAt: number) {
+  return (row.detailChangedAt ?? 0) > detailUpdatedAt
+    || row.router.id !== (detail.router?.id ?? null)
     || row.rolloutState !== detail.rolloutState
     || row.openIncidents !== detail.incidents.filter((item) => item.status.toUpperCase() !== "RESOLVED").length
     || row.maintenanceActive !== isMaintenanceActive(detail.maintenance)
@@ -108,7 +158,7 @@ function fleetDetailOutdated(row: NetworkFleetRow, detail: NetworkCenterBuilding
 // các tòa khác khi người dùng đi vào một tòa hay mở cài đặt camera.
 function useFleetDetails(
   enabled: boolean,
-  rows: NetworkFleetRow[],
+  rows: FleetSummary[],
   actorId: string,
   buildings: Map<string, PhysicalBuildingRecord>,
   summaryUpdatedAt: number,
@@ -123,7 +173,7 @@ function useFleetDetails(
     const keyFor = (row: NetworkFleetRow) => networkCenterQueryKeys.building(
       actorId, buildings.get(normalizeId(row.buildingId))?.organizationId ?? "unscoped", row.buildingId,
     );
-    const requested: NetworkFleetRow[] = [];
+    const requested: FleetSummary[] = [];
     if (enqueue) {
       for (const row of rows) {
         if (!row.detailNeeded) continue;
@@ -132,7 +182,7 @@ function useFleetDetails(
           // để một dòng vừa bị lọc ra không lập tức nhảy trở lại với số liệu cũ.
           const state = queryClient.getQueryState<NetworkCenterBuildingDto>(keyFor(row));
           if (state?.status === "success" && !state.isInvalidated && state.data
-            && (state.dataUpdatedAt >= summaryUpdatedAt || !fleetDetailOutdated(row, state.data))) {
+            && (state.dataUpdatedAt >= summaryUpdatedAt || !fleetDetailOutdated(row, state.data, state.dataUpdatedAt))) {
             const site = mergeDetail(row, state.data);
             cached[row.buildingId] = site;
             if (site.rolloutState !== row.rolloutState) cachedRestrictions[row.buildingId] = site.rolloutState;
@@ -175,7 +225,11 @@ function useFleetDetails(
       if (result.isError) {
         byId[row.buildingId] = { ...row, detailError: result.error.message };
       } else if (result.data) {
-        byId[row.buildingId] = result.data;
+        // Chờ chi tiết mới vẫn giữ cổng và sự cố, nhưng không để mẫu cũ
+        // hiển thị trực tuyến sau khi danh sách vừa báo mất kết nối.
+        byId[row.buildingId] = (row.detailChangedAt ?? 0) > result.dataUpdatedAt
+          ? { ...result.data, health: row.health, router: { ...result.data.router, lifecycleStatus: row.router.lifecycleStatus } }
+          : result.data;
         if (row.rolloutState !== result.data.rolloutState) restricted[row.buildingId] = result.data.rolloutState;
       } else {
         loadingIds.push(row.buildingId);
@@ -194,7 +248,7 @@ function useFleetDetails(
       if (state?.status !== "success" || state.fetchStatus !== "idle" || !state.data) continue;
       // Khi cuộn, không lấy số tổng cũ để bắt nạp lại chi tiết vừa về sau nó.
       if (state.dataUpdatedAt >= summaryUpdatedAt) continue;
-      if (fleetDetailOutdated(row, state.data)) outdated.add(hashKey(queryKey));
+      if (fleetDetailOutdated(row, state.data, state.dataUpdatedAt)) outdated.add(hashKey(queryKey));
     }
     if (outdated.size > 0) {
       void queryClient.invalidateQueries({
@@ -312,8 +366,12 @@ export function useNetworkCenter(
     && !authQuery.isError && !buildingsQuery.isError && !permissionsQuery.isError;
   const fleetQuery = useQuery({
     queryKey: fleetKey,
-    queryFn: async ({ signal }): Promise<NetworkFleetRow[]> => {
-      if (mode === "production") return supabaseNetworkCenterRepository.listFleetSummary(signal);
+    queryFn: async ({ signal }): Promise<FleetSummary[]> => {
+      if (mode === "production") {
+        const startedAt = Date.now();
+        const rows = await supabaseNetworkCenterRepository.listFleetSummary(signal);
+        return markFleetChanges(rows, queryClient.getQueryData<FleetSummary[]>(fleetKey), startedAt);
+      }
       const demo = await requireRepository().listFleet();
       return demo.map((site) => ({
         ...site,
@@ -410,9 +468,12 @@ export function useNetworkCenter(
   const [tabQuery] = useQueries({
     queries: [{
       queryKey: [...buildingKey, "tab", listTab ?? "none"],
-      queryFn: ({ signal }) => {
+      queryFn: (context) => {
         if (!selectedSummary || !listTab || mode !== "production") return null;
-        return supabaseNetworkCenterRepository.listTab(selectedSummary, listTab, signal);
+        const otherAuditKey = listTab === "overview" || listTab === "audit"
+          ? [...buildingKey, "tab", listTab === "overview" ? "audit" : "overview"] : undefined;
+        return readScopedList(context,
+          supabaseNetworkCenterRepository.listTab(selectedSummary, listTab, context.signal), otherAuditKey);
       },
       enabled: mode === "production" && Boolean(selectedSummary && listTab),
       meta: { errorDisplay: "inline" },
@@ -498,12 +559,12 @@ export function useNetworkCenter(
   const arubaQuery = useInfiniteQuery({
     queryKey: arubaKey,
     initialPageParam: null as ArubaPageCursor | null,
-    queryFn: ({ pageParam, signal }) => requireRepository().listArubaPage(
+    queryFn: (context) => readScopedList(context, requireRepository().listArubaPage(
       normalizedSelectedBuildingId,
-      pageParam,
+      context.pageParam,
       undefined,
-      signal,
-    ),
+      context.signal,
+    )),
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     maxPages: 1,
     enabled: devicesVisible && Boolean(selectedSummary && selectedSummary.arubaTotal !== 0),
@@ -516,12 +577,12 @@ export function useNetworkCenter(
   const h196aQuery = useInfiniteQuery({
     queryKey: h196aKey,
     initialPageParam: null as H196aPageCursor | null,
-    queryFn: ({ pageParam, signal }) => requireRepository().listH196aPage(
+    queryFn: (context) => readScopedList(context, requireRepository().listH196aPage(
       normalizedSelectedBuildingId,
-      pageParam,
+      context.pageParam,
       undefined,
-      signal,
-    ),
+      context.signal,
+    )),
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     maxPages: 1,
     enabled: devicesVisible && Boolean(selectedSummary),
@@ -552,7 +613,7 @@ export function useNetworkCenter(
       && !arubaQuery.hasNextPage
       && arubaNodes.length >= arubaTotal;
     const h196aPage = h196aQuery.data?.pages.at(-1);
-    const h196aTotal = Math.max(h196aPage?.total ?? 0, h196aNodes.length);
+    const h196aTotal = h196aPage ? Math.max(h196aPage.total ?? 0, h196aNodes.length) : undefined;
     return {
       ...building,
       ...tabQuery.data,
@@ -564,7 +625,7 @@ export function useNetworkCenter(
       h196aNodes,
       h196aTotal,
       // Giữ một trang duy nhất. Trang cuối không đồng nghĩa đủ mọi thiết bị.
-      h196aOnline: h196aPage && isFirstPageH196a && !h196aQuery.hasNextPage && h196aNodes.length >= h196aTotal
+      h196aOnline: h196aTotal !== undefined && isFirstPageH196a && !h196aQuery.hasNextPage && h196aNodes.length >= h196aTotal
         ? h196aNodes.filter((node) => node.status === "online").length
         : null,
       jobs,

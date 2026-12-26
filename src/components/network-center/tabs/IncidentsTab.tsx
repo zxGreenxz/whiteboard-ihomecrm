@@ -32,8 +32,16 @@ export function IncidentsTab({ site, controller }: { site: NetworkBuilding; cont
   return (
     <div className="nc-tab-stack">
       <section className="nc-kpis nc-sla-kpis">
-        <article className="nc-kpi nc-tone-good"><span className="nc-kpi-label">SLA 30 ngày</span><strong>{site.uptimePercent}%</strong><small>{controller.isDemo ? "Mức sẵn sàng mô phỏng" : "Mức sẵn sàng đo được"}</small></article>
-        <article className="nc-kpi nc-tone-info"><span className="nc-kpi-label">MTTR</span><strong>{site.mttrMinutes}m</strong><small>Thời gian phục hồi</small></article>
+        <article className={`nc-kpi nc-tone-${site.uptimePercent === null ? "quiet" : "info"}`}>
+          <span className="nc-kpi-label">{controller.isDemo ? "SLA mô phỏng" : "SLA ngày gần nhất"}</span>
+          <strong>{site.uptimePercent === null ? "—" : `${site.uptimePercent}%`}</strong>
+          <small>{site.uptimePercent === null ? "Chưa có số liệu" : controller.isDemo ? "Mức sẵn sàng mô phỏng" : "Mức sẵn sàng đo được"}</small>
+        </article>
+        <article className={`nc-kpi nc-tone-${site.mttrMinutes === null ? "quiet" : "info"}`}>
+          <span className="nc-kpi-label">{controller.isDemo ? "MTTR mô phỏng" : "MTTR ngày gần nhất"}</span>
+          <strong>{site.mttrMinutes === null ? "—" : `${site.mttrMinutes} phút`}</strong>
+          <small>{site.mttrMinutes === null ? "Chưa có số liệu" : "Thời gian phục hồi trung bình"}</small>
+        </article>
         <article className={`nc-kpi nc-tone-${maintenance ? "warn" : "quiet"}`}><span className="nc-kpi-label">Bảo trì</span><strong>{maintenance?.active ? "BẬT" : maintenance ? "SẮP TỚI" : "TẮT"}</strong><small>{maintenance?.reason ?? "Không có cửa sổ"}</small></article>
       </section>
       <section className="nc-panel">

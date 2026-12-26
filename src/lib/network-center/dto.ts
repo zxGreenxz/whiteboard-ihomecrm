@@ -431,7 +431,9 @@ function normalizeLifecycle(value: string | null | undefined): NetworkBuilding["
 }
 
 function mapHealth(reachable: boolean, status: string, lifecycle: string | null | undefined): NetworkHealth {
-  if (normalizeLifecycle(lifecycle) === "UNPROVISIONED" || !reachable) return "offline";
+  // Khi ngừng nhận mẫu, tác vụ đối soát chỉ hạ lifecycle về OFFLINE.
+  // reachable và healthStatus của mẫu cũ không thể xác nhận thiết bị còn hoạt động.
+  if (normalizeLifecycle(lifecycle) !== "ONLINE" || !reachable) return "offline";
   const normalized = status.toUpperCase();
   if (normalized === "HEALTHY" || normalized === "ONLINE") return "online";
   return "degraded";
@@ -542,8 +544,8 @@ function baseFleetBuilding(item: NetworkCenterFleetItemDto, now: number): Networ
     health: mapHealth(item.reachable, item.healthStatus, item.lifecycleStatus),
     backupStatus: backupAgeHours >= 0 && backupAgeHours <= 30 ? "fresh" : "stale",
     backupAgeHours,
-    uptimePercent: item.uptimePercent ?? 0,
-    mttrMinutes: item.mttrSeconds === null ? 0 : Math.round(item.mttrSeconds / 60),
+    uptimePercent: item.uptimePercent,
+    mttrMinutes: item.mttrSeconds === null ? null : Math.round(item.mttrSeconds / 60),
     activeClients: item.activeClients,
     router: {
       id: item.routerId,

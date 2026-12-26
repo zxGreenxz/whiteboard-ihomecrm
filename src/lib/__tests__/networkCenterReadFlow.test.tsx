@@ -80,10 +80,12 @@ function detail(site: NetworkCenterFleetItemDto): NetworkCenterBuildingDto {
   return {
     buildingId: site.buildingId, buildingName: site.buildingName, roomsCount: site.roomsCount,
     rolloutState: site.rolloutState, router: site.routerId ? {
-      id: site.routerId, identity: "MT", model: "MikroTik", externalKey: "primary",
-      firmware: "7.1", targetFirmware: "7.2", lifecycleStatus: "ONLINE",
-      reachable: true, healthStatus: "HEALTHY", lastSeenAt: site.lastSeenAt, cpuPercent: 2,
-      memoryUsedBytes: null, memoryTotalBytes: null, diskUsedBytes: null, diskTotalBytes: null,
+      id: site.routerId, identity: site.routerIdentity, model: site.routerModel, externalKey: "primary",
+      firmware: site.routerosVersion, targetFirmware: site.targetFirmware ?? "7.2",
+      lifecycleStatus: site.lifecycleStatus ?? "UNPROVISIONED",
+      reachable: site.reachable, healthStatus: site.healthStatus, lastSeenAt: site.lastSeenAt,
+      cpuPercent: site.cpuPercent, memoryUsedBytes: site.memoryUsedBytes, memoryTotalBytes: site.memoryTotalBytes,
+      diskUsedBytes: null, diskTotalBytes: null,
       temperatureC: null, voltageV: null, pppoeState: null, connectionCount: 3,
     } : null,
     interfaces: [], incidents: [], maintenance: null, revisions: [],
@@ -369,6 +371,123 @@ describe("Trung tâm mạng với QueryClient thật", () => {
     expect(calls(BUILDING).at(-1)?.[1].p_building_id).toBe(id(4));
   });
 
+  it("chỉ nạp lại tòa mất kết nối rồi phục hồi dù mẫu gần nhất vẫn báo khỏe", async () => {
+    rows[3].lastSeenAt = "2026-09-18T00:01:00Z";
+    const { result } = mount({});
+    await waitFor(() => expect(result.current.fleet[11]?.router.firmwareComparable).toBe(true));
+    expect(result.current.fleet[3].health).toBe("online");
+    for (const lifecycleStatus of ["OFFLINE", "ONLINE"]) {
+      rows[3] = { ...rows[3], lifecycleStatus };
+      await act(async () => client.invalidateQueries({ queryKey: fleetKey }));
+      const health = lifecycleStatus === "OFFLINE" ? "offline" : "online";
+      await waitFor(() => expect(result.current.fleetQuery.data?.[3].health).toBe(health));
+      await waitFor(() => expect(result.current.fleet[3]).toMatchObject({
+        health, router: { lifecycleStatus, firmwareComparable: true },
+      }));
+      await waitFor(() => expect(result.current.isRefreshing).toBe(false));
+      expect(calls(BUILDING).slice(12).map(([, args]) => args.p_building_id))
+        .toEqual(lifecycleStatus === "OFFLINE" ? [id(4)] : [id(4), id(4)]);
+    }
+  });
+
+  it("hiện mất kết nối ngay khi danh sách về trước chi tiết", async () => {
+    const { result } = mount({ visible: new Set([id(1)]) });
+    await waitFor(() => expect(result.current.fleet[0]?.router.firmwareComparable).toBe(true));
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    fixture.handleRequest.mockImplementation(async (name, args) => {
+      if (name === BUILDING) await gate;
+      return read(name, args);
+    });
+    rows[0] = { ...rows[0], lifecycleStatus: "OFFLINE" };
+    await act(async () => client.invalidateQueries({ queryKey: fleetKey }));
+    await waitFor(() => expect(calls(BUILDING)).toHaveLength(2));
+    const pending = result.current.fleet[0];
+    release();
+    expect(pending).toMatchObject({ health: "offline", router: { lifecycleStatus: "OFFLINE" } });
+    await waitFor(() => expect(result.current.isRefreshing).toBe(false));
+    expect(calls(BUILDING)).toHaveLength(2);
+  });
+
+  it("làm mới song song không đọc lặp chi tiết đã về trước danh sách", async () => {
+    const { result } = mount({ visible: new Set([id(1)]) });
+    await waitFor(() => expect(result.current.fleet[0]?.router.firmwareComparable).toBe(true));
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    fixture.handleRequest.mockImplementation(async (name, args) => {
+      if (name === FLEET) await gate;
+      return read(name, args);
+    });
+    rows[0] = { ...rows[0], lifecycleStatus: "OFFLINE" };
+    let refreshed!: Promise<void>;
+    act(() => { refreshed = result.current.refreshAll(); });
+    await waitFor(() => expect(result.current.fleet[0].health).toBe("offline"));
+    release();
+    await act(async () => { await refreshed; });
+    await waitFor(() => expect(result.current.fleetQuery.data?.[0].health).toBe("offline"));
+    expect(calls(BUILDING)).toHaveLength(2);
+  });
+
+  it("chỉ nạp lại các dòng đổi tình trạng, tên hoặc firmware và bỏ qua khác biệt giữa hai nguồn", async () => {
+    // Chi tiết ưu tiên identity_name của thiết bị, danh sách dùng display_name.
+    rows[0] = { ...rows[0], routerIdentity: "Tên khai báo", routerModel: null, routerosVersion: null };
+    fixture.handleRequest.mockImplementation(async (name, args) => {
+      if (name !== BUILDING || args.p_building_id !== id(1)) return read(name, args);
+      const site = detail(rows[0]);
+      site.router!.identity = "Tên từ thiết bị";
+      return reply(site);
+    });
+    const { result } = mount({});
+    await waitFor(() => expect(result.current.fleet[11]?.router.firmwareComparable).toBe(true));
+    rows[1] = { ...rows[1], healthStatus: "WARNING" };
+    rows[2] = { ...rows[2], buildingName: "Tên tòa mới" };
+    rows[3] = { ...rows[3], routerIdentity: "Router mới" };
+    rows[4] = { ...rows[4], routerosVersion: "7.3" };
+    rows[5] = { ...rows[5], targetFirmware: "7.4" };
+    rows[6] = { ...rows[6], routerModel: "RB5009" };
+    rows[7] = { ...rows[7], reachable: false };
+    await act(async () => client.invalidateQueries({ queryKey: fleetKey }));
+    await waitFor(() => expect(result.current.fleet[7].health).toBe("offline"));
+    await waitFor(() => expect(result.current.fleet[6].router.model).toBe("RB5009"));
+    expect(result.current.fleet[0].router.identity).toBe("Tên từ thiết bị");
+    expect(result.current.fleet[1].health).toBe("degraded");
+    expect(result.current.fleet[2].buildingName).toBe("Tên tòa mới");
+    expect(result.current.fleet[3].router.identity).toBe("Router mới");
+    expect(result.current.fleet[4].router.firmware).toBe("7.3");
+    expect(result.current.fleet[5].router.targetFirmware).toBe("7.4");
+    rows[8] = { ...rows[8], activeClients: 15 };
+    await act(async () => client.invalidateQueries({ queryKey: fleetKey }));
+    await waitFor(() => expect(result.current.fleet[8].activeClients).toBe(15));
+    expect(calls(BUILDING).slice(12).map(([, args]) => args.p_building_id)).toEqual([2, 3, 4, 5, 6, 7, 8].map(id));
+  });
+
+  it("đánh dấu dòng đã đổi ngoài màn hình khi mở tòa khác, chỉ đọc lại lúc cuộn vào", async () => {
+    const { result, rerender } = mount({ visible: new Set([id(1), id(2), id(3)]) });
+    await waitFor(() => expect(result.current.fleet[2]?.router.firmwareComparable).toBe(true));
+    rerender({ building: id(2), tab: "settings" });
+    rows[0] = { ...rows[0], routerIdentity: "Tên mới", routerosVersion: "7.3" };
+    await act(async () => client.invalidateQueries({ queryKey: fleetKey }));
+    await waitFor(() => expect(result.current.fleetQuery.data?.[0].router.identity).toBe("Tên mới"));
+    rerender({ visible: new Set([id(2)]) });
+    expect(result.current.fleet[0].router.identity).toBe("Tên mới");
+    expect(result.current.deferredFleetDetailIds.has(id(1))).toBe(true);
+    expect(result.current.deferredFleetDetailIds.has(id(3))).toBe(false);
+    expect(calls(BUILDING)).toHaveLength(3);
+    rerender({ visible: new Set([id(1), id(2)]) });
+    await waitFor(() => expect(result.current.fleet[0].router.firmwareComparable).toBe(true));
+    expect(result.current.fleet[0].router.firmware).toBe("7.3");
+    expect(calls(BUILDING).map(([, args]) => args.p_building_id)).toEqual([1, 2, 3, 1].map(id));
+  });
+
+  it("không tính router đã vô hiệu hóa hoặc đang thiết lập là trực tuyến", async () => {
+    rows[0].lifecycleStatus = "DISABLED";
+    rows[1].lifecycleStatus = "PROVISIONING";
+    const { result } = mount({ visible: new Set([id(1), id(2)]) });
+    await waitFor(() => expect(result.current.fleet[1]?.router.firmwareComparable).toBe(true));
+    expect(result.current.fleetQuery.data?.slice(0, 2).map(site => site.health)).toEqual(["offline", "offline"]);
+    expect(result.current.fleet.slice(0, 2).map(site => site.health)).toEqual(["offline", "offline"]);
+  });
+
   it("không tải tòa ngoài danh sách và bỏ ngay dữ liệu cũ khi mất phạm vi", async () => {
     const { result, rerender } = mount({ building: id(333), tab: "overview" });
     await waitFor(() => expect(result.current.fleetQuery.isSuccess).toBe(true));
@@ -449,6 +568,91 @@ describe("Trung tâm mạng với QueryClient thật", () => {
     await waitFor(() => expect(result.current.tabQuery.isSuccess).toBe(true));
     expect(calls(CLIENTS)).toHaveLength(2);
     expect(calls(BUILDING)).toHaveLength(1);
+  });
+
+  it("xóa trang thiết bị khi tải tiếp bị từ chối, giữ ẩn đến khi đọc lại trang đầu thành công", async () => {
+    const { result } = mount({ building: id(1), tab: "topology" });
+    await waitFor(() => expect(result.current.selectedBuilding?.h196aNodes).toHaveLength(2));
+    expect(result.current.arubaNodes).toHaveLength(2);
+    fixture.handleRequest.mockImplementation(async (name, args) =>
+      name === ARUBA || name === H196A ? denied() : read(name, args));
+    await act(async () => {
+      await Promise.all([result.current.loadMoreAruba(), result.current.loadMoreH196a()]);
+    });
+    await waitFor(() => expect(result.current.h196aPageError).toBeTruthy());
+    expect(result.current.arubaPageError).toBeTruthy();
+    expect(result.current.arubaNodes).toEqual([]);
+    expect(result.current.selectedBuilding).toMatchObject({
+      arubaNodes: [], arubaOnline: null, h196aNodes: [], h196aOnline: null,
+    });
+    expect(result.current.selectedBuilding?.h196aTotal).toBeUndefined();
+    expect(result.current.hasNextArubaPage).toBe(false);
+    expect(result.current.hasNextH196aPage).toBe(false);
+    expect(client.getQueryData(networkCenterQueryKeys.aruba("actor-a", "org-a", id(1)))).toBeUndefined();
+    expect(client.getQueryData(networkCenterQueryKeys.h196a("actor-a", "org-a", id(1)))).toBeUndefined();
+    fixture.handleRequest.mockImplementation(async () => { throw new Error("offline"); });
+    await act(async () => { await Promise.all([result.current.retryAruba(), result.current.retryH196a()]); });
+    await waitFor(() => expect(result.current.h196aPageError).toBeTruthy());
+    expect(result.current.arubaNodes).toEqual([]);
+    expect(result.current.selectedBuilding?.h196aNodes).toEqual([]);
+    fixture.handleRequest.mockImplementation(read);
+    await act(async () => { await Promise.all([result.current.retryAruba(), result.current.retryH196a()]); });
+    await waitFor(() => expect(result.current.selectedBuilding?.h196aNodes).toHaveLength(2));
+    expect(result.current.arubaNodes).toHaveLength(2);
+    for (const name of [ARUBA, H196A]) {
+      expect(calls(name).map(([, args]) => args.p_after_id)).toEqual([null, id(202), null, null]);
+    }
+  });
+
+  it("giữ nguyên trang thiết bị và con trỏ khi tải tiếp chỉ lỗi mạng", async () => {
+    const { result } = mount({ building: id(1), tab: "topology" });
+    await waitFor(() => expect(result.current.selectedBuilding?.h196aNodes).toHaveLength(2));
+    fixture.handleRequest.mockImplementation(async () => { throw new Error("offline"); });
+    await act(async () => {
+      await Promise.all([result.current.loadMoreAruba(), result.current.loadMoreH196a()]);
+    });
+    await waitFor(() => expect(result.current.h196aPageError).toBeTruthy());
+    expect(result.current.arubaNodes).toHaveLength(2);
+    expect(result.current.selectedBuilding?.h196aNodes).toHaveLength(2);
+    fixture.handleRequest.mockImplementation(read);
+    await act(async () => { await Promise.all([result.current.retryAruba(), result.current.retryH196a()]); });
+    await waitFor(() => expect(result.current.selectedBuilding?.h196aNodes).toHaveLength(1));
+    expect(result.current.arubaNodes).toHaveLength(1);
+    for (const name of [ARUBA, H196A]) {
+      expect(calls(name).map(([, args]) => args.p_after_id)).toEqual([null, id(202), id(202)]);
+    }
+  });
+
+  it("giữ hoạt động gần đây khi lỗi mạng, xóa cả hai bản nhật ký khi mất quyền", async () => {
+    const auditResponse = (reason: string) => reply({ items: [{
+      id: id(300), at: "2026-09-18T00:01:00Z", actorType: "USER", actorId: id(17), workerId: null,
+      action: "HEALTH_CHECK", targetType: "BUILDING", targetId: id(1), target: {}, reason,
+      validation: {}, result: {}, outcome: "SUCCEEDED", commandId: null,
+    }], nextCursor: null });
+    fixture.handleRequest.mockImplementation(async (name, args) =>
+      name === AUDIT ? auditResponse("Bản trước") : read(name, args));
+    const { result, rerender } = mount({ building: id(1), tab: "audit" });
+    await waitFor(() => expect(result.current.selectedBuilding?.audit[0]?.detail).toBe("Bản trước"));
+    rerender({ building: id(1), tab: "overview" });
+    await waitFor(() => expect(result.current.selectedBuilding?.audit[0]?.detail).toBe("Bản trước"));
+    fixture.handleRequest.mockImplementation(async () => { throw new Error("offline"); });
+    await act(async () => { await result.current.tabQuery.refetch(); });
+    await waitFor(() => expect(result.current.tabQuery.isError).toBe(true));
+    expect(result.current.selectedBuilding?.audit[0]?.detail).toBe("Bản trước");
+    fixture.handleRequest.mockImplementation(async () => denied());
+    await act(async () => { await result.current.tabQuery.refetch(); });
+    await waitFor(() => expect(result.current.tabQuery.error).toMatchObject({ code: "42501" }));
+    expect(result.current.selectedBuilding?.audit).toEqual([]);
+    for (const tab of ["audit", "overview"]) {
+      expect(client.getQueryData([...networkCenterQueryKeys.building("actor-a", "org-a", id(1)), "tab", tab]))
+        .toBeUndefined();
+    }
+    fixture.handleRequest.mockImplementation(async () => { throw new Error("offline"); });
+    await act(async () => { await result.current.tabQuery.refetch(); });
+    expect(result.current.selectedBuilding?.audit).toEqual([]);
+    fixture.handleRequest.mockImplementation(async () => auditResponse("Đã cấp lại quyền"));
+    await act(async () => { await result.current.tabQuery.refetch(); });
+    await waitFor(() => expect(result.current.selectedBuilding?.audit[0]?.detail).toBe("Đã cấp lại quyền"));
   });
 
   it("lỗi danh sách không làm sập tòa, chuyển mục hủy yêu cầu cũ và không lộ tab khác", async () => {

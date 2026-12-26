@@ -38,7 +38,7 @@ export default function CameraPlaybackPanel({ recorder, channels, available, spe
   const lastFrameAt = useRef(0);
   const [state, setState] = useState<CameraLiveState>("stopped"); const [message, setMessage] = useState("");
   const watching = Boolean(selection);
-  const background = useCameraBackground(watching && state !== "error" && !(audible && hasAudio && speed === 1), video, selection?.generation);
+  const { idle, picture, pictureHint } = useCameraBackground(watching && state !== "error" && !(audible && hasAudio && speed === 1), video, selection?.generation);
   useEffect(() => {
     // Trên điện thoại nút mở có thể ở sát chân màn hình. Chromium tạm dừng hình
     // ngoài màn hình dù đầu ghi đã bắt đầu gửi dữ liệu.
@@ -50,15 +50,15 @@ export default function CameraPlaybackPanel({ recorder, channels, available, spe
     }
   }, [window, watching]);
   useEffect(() => {
-    if (!background || background.picture || !selection || state === "error") return;
+    if (!idle || picture || !selection || state === "error") return;
     const image = cameraFrame(video.current);
     if (image) setPoster(image);
     dragging.current = false;
     setSelection(undefined); setState("stopped");
-    setMessage(background.offscreen
+    setMessage(idle === "offscreen"
       ? "Đã tạm dừng khi cuộn qua video. Bấm Tiếp tục xem để mở lại tại mốc này."
       : "Đã tạm dừng khi chuyển sang trang khác. Bấm Tiếp tục xem để mở lại tại mốc này.");
-  }, [background, selection, state]);
+  }, [idle, picture, selection, state]);
   useEffect(() => {
     if (!selection) return;
     let active = true; const element = video.current; setHasAudio(false);
@@ -176,6 +176,7 @@ export default function CameraPlaybackPanel({ recorder, channels, available, spe
       {qualities.length > 0 && <label className="block max-w-sm space-y-1 text-sm"><span>Chất lượng xem lại</span><select className={cameraFieldClass} value={supportedQuality} onChange={(event) => { const next = event.target.value as CameraPlaybackQuality; if (qualities.includes(next)) { setQuality(next); if (selection) seek(cursor, window, speed, next); } }}>{qualities.map((value) => <option key={value} value={value}>{{ sd: "SD 480p", hd: "HD 720p", fullhd: "Full HD 1080p", original: "Gốc · Ưu tiên tua nhanh" }[value]}</option>)}</select></label>}
       {qualities.includes("original") && <p className="text-xs text-muted-foreground">Chọn Gốc để ưu tiên tua nhanh, giữ nguyên hình từ đầu ghi. SD/HD cần xử lý thêm trên máy chủ; dùng khi mạng yếu hoặc trình duyệt không phát được bản gốc.</p>}
       {message && <p role={state === "error" ? "alert" : "status"} className="text-sm">{message}</p>}
+      {pictureHint && <p role="status" className="text-sm">{pictureHint}</p>}
       {qualityNotice && <p role="status" className="text-sm">{qualityNotice}</p>}
       {window && <div className="space-y-3">
         <div className="relative bg-black">

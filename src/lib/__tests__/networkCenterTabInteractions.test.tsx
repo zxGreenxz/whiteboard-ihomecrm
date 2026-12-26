@@ -11,6 +11,7 @@ import { IncidentsTab } from "@/components/network-center/tabs/IncidentsTab";
 import { OverviewTab } from "@/components/network-center/tabs/OverviewTab";
 import { SettingsTab } from "@/components/network-center/tabs/SettingsTab";
 import { TopologyTab } from "@/components/network-center/tabs/TopologyTab";
+import { TooltipProvider } from "@/components/ui/tooltip";
 import type { NetworkCenterController } from "@/hooks/network-center/useNetworkCenter";
 import type { ConfigDiff, NetworkBuilding, NetworkJob } from "@/lib/network-center/contracts";
 import { DemoNetworkCenterRepository } from "@/lib/network-center/demoRepository";
@@ -209,6 +210,90 @@ describe("Trung tâm mạng · thay đổi trong khi đang thao tác", () => {
     fireEvent.change(screen.getByLabelText("Lý do thao tác"), { target: { value: "Lý do tiếp theo" } });
     rerender(draw({ ...job }, null));
     expect(screen.getByLabelText<HTMLTextAreaElement>("Lý do thao tác").value).toBe("Lý do tiếp theo");
+  });
+
+  it.each(["success", "failed", "rolled_back"] as const)(
+    "không dùng xác nhận cũ để gửi lệnh MikroTik mới khi lệnh trước đã %s",
+    (status) => {
+      const execute = vi.fn(async () => job);
+      const waiting: NetworkJob = { ...job, action: "reboot_router", status: "queued", isStableIntent: true };
+      const intent: NetworkActionIntent = {
+        id: "intent", commandId: waiting.id, semanticKey: "intent", status: "QUEUED", updatedAt: waiting.createdAt,
+        target: { buildingId: "a", actorId: "tester", organizationId: "demo", deviceId: site.router.id!,
+          actionType: waiting.action, parameters: {}, reason: waiting.reason, confirmation: site.router.identity },
+      };
+      const draw = (current: NetworkActionIntent | null, command: NetworkJob) => (
+        <NetworkActionDialog site={{ ...site, jobs: [command] }} canExecute disabledReason=""
+          persistedIntent={current} onExecute={execute} />
+      );
+      const { rerender } = render(draw(intent, waiting));
+      const following = status !== "success";
+      if (following) {
+        fireEvent.click(button("Thao tác MikroTik"));
+        expect(button("Đang theo dõi yêu cầu hiện tại").disabled).toBe(true);
+      }
+      rerender(draw(null, { ...waiting, status, result: "Đã đối chiếu xong" }));
+      if (!following) fireEvent.click(button("Thao tác MikroTik"));
+      fireEvent.click(button("Kiểm tra và thực thi"));
+      expect(execute).not.toHaveBeenCalled();
+      expect(screen.getByLabelText<HTMLTextAreaElement>("Lý do thao tác").value).toBe("");
+      if (following) {
+        expect(screen.getByText("Đã đối chiếu xong")).toBeTruthy();
+        expect(screen.getByLabelText<HTMLInputElement>(/Gõ chính xác/).value).toBe("");
+        fireEvent.change(screen.getByLabelText("Lý do thao tác"), { target: { value: "Lý do hoàn toàn mới" } });
+        fireEvent.click(button("Kiểm tra và thực thi"));
+        expect(execute).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it("đóng hộp thao tác và bỏ nội dung chưa gửi khi quyền bị thu hồi rồi cấp lại", () => {
+    const draw = (canExecute: boolean) => <TooltipProvider>
+      <NetworkActionDialog site={site} canExecute={canExecute} disabledReason="Chỉ đọc" onExecute={vi.fn()} />
+    </TooltipProvider>;
+    const { rerender } = render(draw(true));
+    fireEvent.click(button("Thao tác MikroTik"));
+    fireEvent.change(screen.getByLabelText("Lý do thao tác"), { target: { value: "Bản nháp trước khi chuyển quyền" } });
+    rerender(draw(false));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    rerender(draw(true));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(button("Thao tác MikroTik"));
+    expect(screen.getByLabelText<HTMLTextAreaElement>("Lý do thao tác").value).toBe("");
+  });
+
+  it("chỉ dùng lại xác nhận cho chính lệnh chưa rõ kết quả, bỏ sau khi có mã kể cả khi chưa đọc được lịch sử", async () => {
+    const execute = vi.fn(async () => { throw new Error("Mất kết nối"); });
+    const unknown: NetworkActionIntent = {
+      id: "intent", commandId: null, semanticKey: "intent", status: "SUBMISSION_UNKNOWN", updatedAt: job.createdAt,
+      target: { buildingId: "a", actorId: "tester", organizationId: "demo", deviceId: site.router.id!,
+        actionType: "reboot_router", parameters: {}, reason: job.reason, confirmation: site.router.identity },
+    };
+    const draw = (intent: NetworkActionIntent | null) => <NetworkActionDialog site={{ ...site, jobs: [] }}
+      canExecute disabledReason="" persistedIntent={intent} onExecute={execute} />;
+    const { rerender } = render(draw(unknown));
+    fireEvent.click(button("Thao tác MikroTik"));
+    await act(async () => { fireEvent.click(button("Thử gửi lại an toàn")); });
+    expect(execute).toHaveBeenCalledWith({ type: "reboot_router", fields: {}, reason: job.reason, confirmation: site.router.identity });
+    rerender(draw({ ...unknown, status: "QUEUED", commandId: job.id }));
+    expect(button("Đang theo dõi yêu cầu hiện tại").disabled).toBe(true);
+    rerender(draw(null));
+    fireEvent.click(button("Kiểm tra và thực thi"));
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText<HTMLTextAreaElement>("Lý do thao tác").value).toBe("");
+  });
+
+  it("phân biệt ngày gần nhất chưa đo được SLA với số 0 thật", () => {
+    const draw = (value: number | null) => <IncidentsTab controller={controller()}
+      site={{ ...site, uptimePercent: value, mttrMinutes: value }} />;
+    const { rerender } = render(draw(null));
+    const uptime = screen.getByText("SLA ngày gần nhất").closest("article")!;
+    const recovery = screen.getByText("MTTR ngày gần nhất").closest("article")!;
+    expect(uptime.querySelector("strong")?.textContent).toBe("—");
+    expect(recovery.querySelector("strong")?.textContent).toBe("—");
+    rerender(draw(0));
+    expect(uptime.querySelector("strong")?.textContent).toBe("0%");
+    expect(recovery.querySelector("strong")?.textContent).toBe("0 phút");
   });
 
   it("không lẫn lịch sắp tới hoặc đã hết hạn với cửa sổ bảo trì đang hoạt động", () => {

@@ -8,17 +8,17 @@ import type { CameraRecorder } from "@/lib/network-center/cameraContracts";
 import { toggleCameraFullscreen } from "../networkViewport";
 import CameraAudioButton from "./CameraAudioButton";
 
-function LiveTile({ recorderId, channel, name, quality, hidden, audible, pendingStops, viewId, refreshKey, observe, onFocus, onAudio }: {
+function LiveTile({ recorderId, channel, name, quality, hidden, audible, floating, pendingStops, viewId, refreshKey, observe, onFocus, onAudio }: {
   recorderId: string; channel: number; name: string; quality: CameraLiveQuality; hidden: boolean; audible: boolean;
   pendingStops: MutableRefObject<Promise<void>>; viewId: string; refreshKey: number;
-  observe: ReturnType<typeof createCameraViewport>; onFocus(): void; onAudio(): void;
+  floating: boolean; observe: ReturnType<typeof createCameraViewport>; onFocus(): void; onAudio(): void;
 }) {
   const video = useRef<HTMLVideoElement>(null);
   const [state, setState] = useState<CameraLiveState>("connecting");
   const [message, setMessage] = useState("");
   const [attempt, setAttempt] = useState(0);
   const [hasAudio, setHasAudio] = useState(false);
-  const receive = useCameraInView(observe, video) || audible;
+  const receive = useCameraInView(observe, video) || audible || floating;
   useEffect(() => {
     if (!receive) { setHasAudio(false); return; }
     let active = true;
@@ -69,7 +69,7 @@ export default function CameraLiveWall({ recorder, refreshKey = 0 }: { recorder:
   const [quality, setQuality, qualityNotice] = useCameraQuality("live"); const [qualities, setQualities] = useState<CameraLiveQuality[]>(["sd"]);
   const [focused, setFocused] = useState<number>(); const [audible, setAudible] = useState<number>();
   const [warmGrid, setWarmGrid] = useState<{ quality: CameraLiveQuality; refreshKey: number }>();
-  const background = useCameraBackground(running, container);
+  const { idle, picture, pictureHint } = useCameraBackground(running, container);
   const channelNames = useMemo(() => new Map(recorder.snapshot?.channels.map((row) => [row.channel, row.name])), [recorder.snapshot?.channels]);
   const [page, setPage] = useState(0);
   const abortRef = useRef<AbortController>();
@@ -103,9 +103,9 @@ export default function CameraLiveWall({ recorder, refreshKey = 0 }: { recorder:
   // Keep the selected video mounted. Return the other leases when focus lasts, and never
   // reconnect invisible profiles just to refresh or change quality. Keep explicit audio playing.
   const retainGrid = warmGrid?.quality === quality && warmGrid.refreshKey === refreshKey;
-  const pictureChannel = Number(background?.picture?.getAttribute("data-channel"));
+  const pictureChannel = Number(picture?.getAttribute("data-channel"));
   const displayed = channels.slice(page * count, (page + 1) * count)
-    .filter((channel) => channel === pictureChannel || ((!background || channel === audible) && (focused === undefined || channel === focused || retainGrid)));
+    .filter((channel) => channel === pictureChannel || ((!idle || channel === audible) && (focused === undefined || channel === focused || retainGrid)));
   const visibleCount = focused === undefined ? count : 1;
   const qualityTileLimit = quality === "fullhd" || quality === "hd" ? 1 : 16;
   const qualityLimited = visibleCount > qualityTileLimit;
@@ -128,6 +128,7 @@ export default function CameraLiveWall({ recorder, refreshKey = 0 }: { recorder:
       </div>
     </div>
     {error && <p role="alert" className="nc-form-error">{error}</p>}
+    {pictureHint && <p role="status" className="px-5 py-2 text-sm">{pictureHint}</p>}
     {qualityNotice && <p role="status" className="px-5 py-2 text-sm">{qualityNotice}</p>}
     {running && !qualityLimited && (quality === "hd" || quality === "fullhd") && <p className="px-5 py-2 text-sm text-muted-foreground">{quality === "hd" ? "HD: 15" : "Full HD: 10"} hình/giây. Chọn độ phân giải gốc để giữ nguyên tốc độ khung hình của camera.</p>}
     {running && qualityLimited && <p role="status" className="px-5 py-2 text-sm">Đang dùng SD cho lưới nhiều camera. Bấm đôi một ô hoặc chọn tối đa {qualityTileLimit} ô để xem {quality === "hd" ? "HD" : "Full HD"}.</p>}
@@ -135,7 +136,7 @@ export default function CameraLiveWall({ recorder, refreshKey = 0 }: { recorder:
       <div data-dense={visibleCount >= 9 || undefined} className={`nc-live-grid grid gap-2 bg-neutral-900 p-2 group-[:fullscreen]/live-wall:min-h-0 group-[:fullscreen]/live-wall:flex-1 ${visibleCount === 1 ? "grid-cols-1 group-[:fullscreen]/live-wall:grid-rows-1" : visibleCount === 4 ? "grid-cols-1 sm:grid-cols-2 group-[:fullscreen]/live-wall:grid-cols-2 group-[:fullscreen]/live-wall:grid-rows-2" : visibleCount === 9 ? "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 group-[:fullscreen]/live-wall:grid-cols-3 group-[:fullscreen]/live-wall:grid-rows-3" : "grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 group-[:fullscreen]/live-wall:grid-cols-4 group-[:fullscreen]/live-wall:grid-rows-4"}`}>
         {displayed.map((channel) => <LiveTile key={channel} observe={observe} recorderId={recorder.id} channel={channel} viewId={viewId} refreshKey={refreshKey}
           quality={!qualityLimited && !(count > qualityTileLimit && focused !== channel) && qualities.includes(quality) ? quality : "sd"}
-          hidden={focused !== undefined && focused !== channel} audible={audible === channel} pendingStops={pendingStops}
+          hidden={focused !== undefined && focused !== channel} audible={audible === channel} floating={pictureChannel === channel} pendingStops={pendingStops}
           onFocus={() => {
             if (focused !== undefined) return;
             setWarmGrid({ quality, refreshKey }); setFocused(channel);

@@ -63,13 +63,18 @@ export function canRetryActionIntent(status?: NetworkIntentStatus | null): boole
 }
 
 export function NetworkActionDialog(props: NetworkActionDialogProps) {
+  if (!allowsNetworkExecution(props.canExecute, props.site.rolloutState)) {
+    return (
+      <ExecuteButton canExecute={props.canExecute} rolloutState={props.site.rolloutState} disabledReason={props.disabledReason}>
+        <Play data-icon="inline-start" aria-hidden="true" /> Thao tác MikroTik
+      </ExecuteButton>
+    );
+  }
   return <ActionEditor key={`${props.site.buildingId}:${props.site.router.id}`} {...props} />;
 }
 
 function ActionEditor({
   site,
-  canExecute,
-  disabledReason,
   isDemo = false,
   persistedIntent = null,
   onExecute,
@@ -102,7 +107,6 @@ function ActionEditor({
     persistedStatus: intent?.status ?? null,
   });
   const canRetryUnknown = canRetryActionIntent(intent?.status);
-  const executionAllowed = allowsNetworkExecution(canExecute, site.rolloutState);
   const unavailable = intent && intent.target.deviceId !== site.router.id
     ? "Router của yêu cầu trước đã thay đổi. Kiểm tra lại ở mục Thay đổi."
     : !site.router.id || !["ONLINE", "OFFLINE"].includes(site.router.lifecycleStatus)
@@ -156,6 +160,20 @@ function ActionEditor({
     }
   }, [authoritative, intent]);
 
+  // Một lệnh đã nhận mã có thể kết thúc trước khi lần đọc đầu tiên trả về.
+  // Chỉ giữ xác nhận cho chính lần gửi chưa rõ kết quả, không chuyển sang lệnh mới.
+  const previousCommandId = useRef<string | null>(null);
+  const finishedId = !draftLocked ? result?.id : undefined;
+  useEffect(() => {
+    const trackingEnded = previousCommandId.current !== null && !intent;
+    previousCommandId.current = intent?.commandId ?? null;
+    if (isDemo || (!trackingEnded && !finishedId)) return;
+    setReason("");
+    setConfirmation("");
+    setFields(initialFieldsFor(type));
+    setFieldErrors({});
+  }, [finishedId, intent, isDemo, type]);
+
   const chooseType = (nextType: NetworkActionType) => {
     if (draftLocked) return;
     setType(nextType);
@@ -168,7 +186,7 @@ function ActionEditor({
 
   const changeOpen = (nextOpen: boolean) => {
     setOpen(nextOpen);
-    if (!nextOpen && !draftLocked) resetDraft();
+    if (!draftLocked && (!nextOpen || result)) resetDraft();
   };
 
   const editField = (key: string, value: string | number) => {
@@ -178,7 +196,7 @@ function ActionEditor({
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (!executionAllowed || unavailable || pending.current || sending || (draftLocked && !canRetryUnknown)) return;
+    if (unavailable || pending.current || sending || (draftLocked && !canRetryUnknown)) return;
     const errors = actionFieldErrors(site, { type, reason, fields, confirmation });
     setFieldErrors(errors);
     if (Object.keys(errors).length) {
@@ -198,18 +216,6 @@ function ActionEditor({
       setSubmitting(false);
     }
   };
-
-  if (!executionAllowed) {
-    return (
-      <ExecuteButton
-        canExecute={canExecute}
-        rolloutState={site.rolloutState}
-        disabledReason={disabledReason}
-      >
-        <Play data-icon="inline-start" aria-hidden="true" /> Thao tác MikroTik
-      </ExecuteButton>
-    );
-  }
 
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
@@ -333,7 +339,7 @@ function ActionEditor({
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => changeOpen(false)}>Đóng</Button>
-            <Button type="submit" disabled={!executionAllowed || Boolean(unavailable) || sending || (draftLocked && !canRetryUnknown)}>
+            <Button type="submit" disabled={Boolean(unavailable) || sending || (draftLocked && !canRetryUnknown)}>
               {sending
                 ? "Đang gửi…"
                 : canRetryUnknown

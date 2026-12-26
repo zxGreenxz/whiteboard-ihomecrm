@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { useCameraAlertDeliveries, type CameraAlertScope } from "@/hooks/network-center/useCameraAlerts";
+import { isTemporaryAlertReadError, useCameraAlertDeliveries, type CameraAlertScope } from "@/hooks/network-center/useCameraAlerts";
 import {
   CAMERA_ALERT_CHANNEL_LABELS, CAMERA_ALERT_KIND_LABELS, CAMERA_ALERT_STATUS_FILTERS, cameraAlertFailure, deliveryStatusView,
   formatVnDateTime,
@@ -31,7 +31,9 @@ export function CameraAlertDeliveryLog({ scope, repository, buildingNames }: {
   const [openId, setOpenId] = useState<string | null>(null);
   const query = useCameraAlertDeliveries(scope, status, repository);
   const failure = query.isError ? cameraAlertFailure(query.error, "tải nhật ký gửi", NO_LOG_PERMISSION) : null;
-  const blocked = failure?.kind === "permission" || failure?.kind === "session";
+  // Refetch lỗi vẫn để lại các trang cũ trong bộ nhớ. Chỉ giữ chúng nếu chính
+  // lần tải THÊM bị lỗi tạm thời, không giữ khi lần đọc lại chưa thành công.
+  const blocked = !query.isSuccess && !(query.isFetchNextPageError && isTemporaryAlertReadError(query.error));
   const rows = useMemo(() => {
     const byId = new Map<string, CameraAlertDelivery>();
     if (!blocked) {

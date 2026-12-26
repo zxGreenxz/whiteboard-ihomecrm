@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CameraAlertSettingsPage, type CameraAlertPageController } from "@/components/network-center/camera-alerts/CameraAlertSettingsPage";
+import { cameraAlertQueryKey } from "@/hooks/network-center/useCameraAlerts";
 import type {
   CameraAlertDelivery, CameraAlertRepository, CameraAlertSettingsView,
 } from "@/lib/network-center/cameraContracts";
@@ -97,6 +98,17 @@ function renderPage(repository: Mocked | undefined, overrides: Partial<CameraAle
 const typeRow = (label: string) => screen.getByRole("group", { name: label });
 const openSelect = (combobox: HTMLElement) => fireEvent.keyDown(combobox, { key: "ArrowDown" });
 const pickOption = (name: string) => fireEvent.keyDown(screen.getByRole("option", { name }), { key: "Enter" });
+const retryButton = () => screen.getByRole<HTMLButtonElement>("button", { name: "Thử lại" });
+const testButton = () => screen.getByRole<HTMLButtonElement>("button", { name: "Gửi tin thử" });
+const transientError = () => new NetworkCenterRepositoryError("x", { code: "57014" });
+const denied = () => new NetworkCenterRepositoryError("x", { code: "42501" });
+const settingsKey = [...cameraAlertQueryKey({ actorId: controller.actor.id, organizationId: org, mode: controller.mode }), "settings"];
+function changedDestination(): CameraAlertSettingsView {
+  return settingsView({ zalo: {
+    ...settingsView().zalo,
+    conversation: { id: newGroup, name: "Web nội bộ", threadType: "group", accountId: account },
+  } }, { version: 4, zaloConversationId: newGroup });
+}
 
 beforeEach(() => {
   client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 60_000 } } });
@@ -140,15 +152,24 @@ describe("Cài đặt cảnh báo camera — quyền", () => {
 
   it("nhật ký bị thu quyền khi đang xem nguyên văn thì bỏ ngay dữ liệu đã lưu", async () => {
     const repository = repositoryMock();
+    repository.listDeliveries.mockResolvedValueOnce({ items: [delivery()], hasMore: true });
     renderPage(repository);
     fireEvent.click(await screen.findByRole("button", { name: /Xem nguyên văn/ }));
     await screen.findByRole("dialog");
-    repository.listDeliveries.mockRejectedValue(new NetworkCenterRepositoryError("x", { code: "42501" }));
+    repository.listDeliveries.mockRejectedValueOnce(denied()).mockRejectedValueOnce(transientError());
     await client.invalidateQueries({ queryKey: ["network-center"] });
     await screen.findByText(/Bạn không có quyền xem nhật ký gửi/);
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.body.textContent).not.toContain("Hầm 2");
     expect(document.querySelector(".nc-delivery-list")).toBeNull();
+    fireEvent.click(retryButton());
+    await screen.findByText(/Chưa tải .*nhật ký.* được/);
+    expect(document.body.textContent).not.toContain("Hầm 2");
+    expect(screen.queryByRole("button", { name: "Xem tin cũ hơn" })).toBeNull();
+    expect(screen.getByRole("combobox", { name: "Lọc nhật ký theo trạng thái" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(retryButton());
+    await screen.findByRole("button", { name: /Xem nguyên văn/ });
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   it("danh sách nhóm bị từ chối thì không thể dùng nhóm từ bộ nhớ đệm", async () => {
@@ -157,12 +178,38 @@ describe("Cài đặt cảnh báo camera — quyền", () => {
     fireEvent.click(await screen.findByRole("button", { name: /Đổi nhóm/ }));
     const picker = await screen.findByRole("dialog");
     await within(picker).findByRole("radio", { name: /Nhóm kỹ thuật/ });
-    repository.listZaloGroups.mockRejectedValue(new NetworkCenterRepositoryError("x", { code: "42501" }));
+    repository.listZaloGroups.mockRejectedValueOnce(denied()).mockRejectedValueOnce(transientError());
     await client.invalidateQueries({ queryKey: ["network-center"] });
     await within(picker).findByRole("alert");
     expect(picker.textContent).not.toContain("Nhóm kỹ thuật");
     expect(within(picker).getByRole("button", { name: "Dùng nhóm này" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(retryButton());
+    await within(picker).findByText(/Chưa tải danh sách nhóm Zalo được/);
+    expect(picker.textContent).not.toContain("Nhóm kỹ thuật");
+    expect(within(picker).getByRole("button", { name: "Dùng nhóm này" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(retryButton());
+    await within(picker).findByRole("radio", { name: /Nhóm kỹ thuật/ });
+    expect(within(picker).getByRole("button", { name: "Dùng nhóm này" }).hasAttribute("disabled")).toBe(false);
     expect(repository.saveSettings).not.toHaveBeenCalled();
+  });
+
+  it("thu quyền khi tìm nhóm rồi mở lại hộp chọn không hiện nhóm từ lần đọc trước", async () => {
+    const repository = repositoryMock();
+    renderPage(repository);
+    fireEvent.click(await screen.findByRole("button", { name: /Đổi nhóm/ }));
+    const picker = await screen.findByRole("dialog");
+    await within(picker).findByRole("radio", { name: /Nhóm kỹ thuật/ });
+    repository.listZaloGroups.mockRejectedValueOnce(denied()).mockRejectedValueOnce(transientError());
+    fireEvent.change(within(picker).getByLabelText("Tìm nhóm theo tên"), { target: { value: "web" } });
+    await within(picker).findByRole("alert");
+    fireEvent.click(within(picker).getByRole("button", { name: "Huỷ" }));
+    fireEvent.click(screen.getByRole("button", { name: /Đổi nhóm/ }));
+    const reopened = await screen.findByRole("dialog");
+    expect(reopened.textContent).not.toContain("Nhóm kỹ thuật");
+    await within(reopened).findByText(/Chưa tải danh sách nhóm Zalo được/);
+    expect(within(reopened).getByRole("button", { name: "Dùng nhóm này" }).hasAttribute("disabled")).toBe(true);
+    fireEvent.click(retryButton());
+    await within(reopened).findByRole("radio", { name: /Nhóm kỹ thuật/ });
   });
 
   it("người chỉ xem thấy cài đặt nhưng mọi ô bị khoá, không có nút lưu và không đọc danh sách nhóm Zalo", async () => {
@@ -253,10 +300,14 @@ describe("Cài đặt cảnh báo camera — lưu", () => {
     fireEvent.click(screen.getByRole("button", { name: /Lưu cài đặt/ }));
     expect(await screen.findByText(/Có người vừa sửa cài đặt này/)).toBeTruthy();
     expect(document.body.textContent).not.toContain("PT409");
+    expect(testButton().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Bỏ thay đổi" }));
+    expect(testButton().disabled).toBe(true);
     repository.getSettings.mockResolvedValue(settingsView({}, { version: 4, dailyZaloCap: 9 }));
     fireEvent.click(screen.getByRole("button", { name: "Tải lại" }));
     await waitFor(() => expect((screen.getByLabelText("Tối đa tin Zalo mỗi ngày") as HTMLInputElement).value).toBe("9"));
     expect(screen.queryByText(/Có người vừa sửa cài đặt này/)).toBeNull();
+    expect(testButton().disabled).toBe(false);
   });
 
   it("lần nạp lại chạy nền lỗi thì GIỮ form và phần đang sửa, báo tại chỗ", async () => {
@@ -268,17 +319,46 @@ describe("Cài đặt cảnh báo camera — lưu", () => {
     expect(await screen.findByText(/Chưa tải lại được cài đặt mới nhất/)).toBeTruthy();
     expect((screen.getByLabelText("Tối đa tin Zalo mỗi ngày") as HTMLInputElement).value).toBe("5");
     expect(screen.getByRole("form", { name: "Cài đặt cảnh báo camera" })).toBeTruthy();
+    expect(testButton().disabled).toBe(true);
   });
 
   it("lần nạp nền bị từ chối quyền ⇒ bỏ form cũ, nói đúng là không có quyền xem", async () => {
     const repository = repositoryMock();
     renderPage(repository);
     fireEvent.change(await screen.findByLabelText("Tối đa tin Zalo mỗi ngày"), { target: { value: "5" } });
-    repository.getSettings.mockRejectedValue(new NetworkCenterRepositoryError("x", { code: "42501" }));
+    repository.getSettings.mockRejectedValueOnce(denied()).mockRejectedValueOnce(transientError());
     await client.invalidateQueries({ queryKey: ["network-center"] });
     expect(await screen.findByText(/Bạn chưa có quyền xem cài đặt cảnh báo camera/)).toBeTruthy();
     expect(screen.queryByRole("form", { name: "Cài đặt cảnh báo camera" })).toBeNull();
     expect(screen.queryByText("Chỉ chủ công ty hoặc superadmin sửa được.")).toBeNull();
+    fireEvent.click(retryButton());
+    await screen.findByText(/Chưa tải cài đặt cảnh báo camera được/);
+    expect(screen.queryByRole("form")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Gửi tin thử" })).toBeNull();
+    expect(document.body.textContent).not.toContain("Nhóm kỹ thuật");
+    repository.getSettings.mockResolvedValue(changedDestination());
+    fireEvent.click(retryButton());
+    await screen.findByText("Web nội bộ");
+    expect(screen.queryByText(/Có người vừa sửa cài đặt này/)).toBeNull();
+    expect(screen.getByLabelText<HTMLInputElement>("Tối đa tin Zalo mỗi ngày").value).toBe("6");
+  });
+
+  it("phản hồi lưu đến sau khi mất quyền không mở lại cài đặt", async () => {
+    const repository = repositoryMock();
+    let finishSave!: (view: CameraAlertSettingsView) => void;
+    repository.saveSettings.mockImplementationOnce(() => new Promise(resolve => { finishSave = resolve; }));
+    renderPage(repository);
+    fireEvent.change(await screen.findByLabelText("Tối đa tin Zalo mỗi ngày"), { target: { value: "5" } });
+    fireEvent.click(screen.getByRole("button", { name: "Lưu cài đặt" }));
+    await waitFor(() => expect(repository.saveSettings).toHaveBeenCalledOnce());
+    repository.getSettings.mockRejectedValue(denied());
+    await client.invalidateQueries({ queryKey: settingsKey });
+    await screen.findByText(/Bạn chưa có quyền xem cài đặt cảnh báo camera/);
+    await act(async () => finishSave(settingsView({}, { version: 4, dailyZaloCap: 5 })));
+    await waitFor(() => expect(client.isMutating()).toBe(0));
+    expect(client.getQueryState(settingsKey)?.status).toBe("error");
+    expect(screen.queryByRole("form")).toBeNull();
+    expect(repository.getSettings).toHaveBeenCalledTimes(2);
   });
 
   it("có bản mới trên máy chủ khi đang sửa ⇒ giữ phần đang sửa và mời Tải lại; form sạch thì tự nhận bản mới", async () => {
@@ -353,6 +433,83 @@ describe("Cài đặt cảnh báo camera — lưu", () => {
 });
 
 describe("Cài đặt cảnh báo camera — nơi nhận Zalo", () => {
+  it("kiểm tra nơi nhận ngay trước khi gửi thử kể cả khi trang chưa nhận sự kiện đổi nhóm", async () => {
+    const repository = repositoryMock();
+    renderPage(repository);
+    await screen.findByText("Nhóm kỹ thuật");
+    repository.getSettings.mockResolvedValue(changedDestination());
+    fireEvent.click(testButton());
+    await screen.findByText("Web nội bộ");
+    expect(repository.sendTest).not.toHaveBeenCalled();
+    expect(await screen.findByText(/Chưa gửi tin thử/)).toBeTruthy();
+    expect(repository.getSettings).toHaveBeenCalledTimes(2);
+    fireEvent.click(testButton());
+    await waitFor(() => expect(repository.sendTest).toHaveBeenCalledExactlyOnceWith(org));
+  });
+
+  it("không dùng đích cũ khi máy chủ không xác nhận được quyền ngay trước khi gửi thử", async () => {
+    const repository = repositoryMock();
+    renderPage(repository);
+    await screen.findByText("Nhóm kỹ thuật");
+    repository.getSettings.mockRejectedValue(denied());
+    fireEvent.click(testButton());
+    await screen.findByText(/Bạn chưa có quyền xem cài đặt cảnh báo/);
+    expect(repository.sendTest).not.toHaveBeenCalled();
+    expect(repository.getSettings).toHaveBeenCalledTimes(2);
+  });
+
+  it("đang sửa ngưỡng thì máy chủ đổi nhóm ⇒ không gửi thử cho tới khi tải đúng nhóm", async () => {
+    const repository = repositoryMock();
+    renderPage(repository);
+    const threshold = await screen.findByLabelText<HTMLInputElement>("Ngưỡng (phút): Kênh camera mất hình");
+    fireEvent.change(threshold, { target: { value: "19" } });
+    expect(testButton().disabled).toBe(false);
+    repository.getSettings.mockResolvedValue(changedDestination());
+    await client.invalidateQueries({ queryKey: ["network-center"] });
+    await screen.findByText(/Có người vừa sửa cài đặt này/);
+    expect(threshold.value).toBe("19");
+    expect(screen.getByText("Nhóm kỹ thuật")).toBeTruthy();
+    expect(testButton().disabled).toBe(true);
+    fireEvent.click(testButton());
+    expect(repository.sendTest).not.toHaveBeenCalled();
+    repository.getSettings.mockRejectedValueOnce(transientError());
+    fireEvent.click(screen.getByRole("button", { name: "Tải lại" }));
+    await screen.findByText(/Chưa tải lại được cài đặt mới nhất/);
+    expect(threshold.value).toBe("19");
+    expect(testButton().disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Tải lại" }));
+    await screen.findByText("Web nội bộ");
+    await waitFor(() => expect(testButton().disabled).toBe(false));
+    fireEvent.click(testButton());
+    await waitFor(() => expect(repository.sendTest).toHaveBeenCalledExactlyOnceWith(org));
+  });
+
+  it("đích vừa đổi trong bộ nhớ truy vấn trước khi vẽ lại nút ⇒ handler cũng chặn tin thử", async () => {
+    const repository = repositoryMock();
+    renderPage(repository);
+    fireEvent.change(await screen.findByLabelText("Tối đa tin Zalo mỗi ngày"), { target: { value: "8" } });
+    const button = testButton();
+    await act(async () => {
+      client.setQueryData(settingsKey, changedDestination());
+      fireEvent.click(button);
+    });
+    expect(repository.sendTest).not.toHaveBeenCalled();
+    await screen.findByText(/Có người vừa sửa cài đặt này/);
+    await screen.findByText(/Chưa xác minh được nhóm Zalo nhận tin thử/);
+    expect(testButton().disabled).toBe(true);
+  });
+
+  it("không gửi thử nếu nhóm trả về không thuộc nick đã lưu dù chưa có cảnh báo", async () => {
+    const view = settingsView();
+    view.zalo.conversation!.accountId = otherAccount;
+    const repository = repositoryMock(view);
+    renderPage(repository);
+    await screen.findByText("Nhóm kỹ thuật");
+    expect(testButton().disabled).toBe(true);
+    fireEvent.click(testButton());
+    expect(repository.sendTest).not.toHaveBeenCalled();
+  });
+
   it("chọn nick rồi chọn nhóm theo tên; tin thử khoá tới khi lưu", async () => {
     const repository = repositoryMock();
     renderPage(repository);
@@ -395,6 +552,7 @@ describe("Cài đặt cảnh báo camera — nơi nhận Zalo", () => {
   ] as const)("cảnh báo nơi nhận %s", async (warning, text) => {
     renderPage(repositoryMock(settingsView({ zalo: { ...settingsView().zalo, warning } })));
     expect(await screen.findByText(text)).toBeTruthy();
+    expect(testButton().disabled).toBe(true);
   });
 
   it("gửi tin thử và báo kết quả bằng lời; bấm lại trong 1 phút thì nói không gửi thêm", async () => {
@@ -420,6 +578,23 @@ describe("Cài đặt cảnh báo camera — nơi nhận Zalo", () => {
 });
 
 describe("Cài đặt cảnh báo camera — nhật ký gửi", () => {
+  it("lỗi mạng khi tải thêm giữ trang đã đọc, thu quyền ở lần tải thêm kế tiếp thì không", async () => {
+    const repository = repositoryMock();
+    repository.listDeliveries.mockResolvedValueOnce({ items: [delivery()], hasMore: true })
+      .mockRejectedValueOnce(transientError()).mockRejectedValueOnce(denied()).mockRejectedValueOnce(transientError());
+    renderPage(repository);
+    fireEvent.click(await screen.findByRole("button", { name: "Xem tin cũ hơn" }));
+    await screen.findByText(/Chưa tải thêm nhật ký được/);
+    expect(document.body.textContent).toContain("Hầm 2");
+    fireEvent.click(screen.getByRole("button", { name: "Xem tin cũ hơn" }));
+    await screen.findByText(/Bạn không có quyền xem nhật ký gửi/);
+    expect(document.body.textContent).not.toContain("Hầm 2");
+    fireEvent.click(retryButton());
+    await screen.findByText(/Chưa tải nhật ký gửi được/);
+    expect(document.body.textContent).not.toContain("Hầm 2");
+    expect(repository.listDeliveries).toHaveBeenLastCalledWith(org, expect.objectContaining({ before: undefined }), expect.any(AbortSignal));
+  });
+
   it("nhãn tiếng Việt cho trạng thái, xem nguyên văn, lọc và trang cũ hơn theo con trỏ", async () => {
     const repository = repositoryMock();
     repository.listDeliveries.mockImplementation(async (_org, query = {}) => {
