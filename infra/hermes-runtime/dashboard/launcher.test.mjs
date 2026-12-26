@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { execFileSync } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -42,18 +43,21 @@ test('dashboard joins verified owner namespaces with private bind and bounded re
 test('only the Dashboard gets the read-only ChatGPT image and native tool settings', async () => {
   const args = createArgs(validate(fixture()), plan);
   const file = fileURLToPath(new URL('./app-config.json', import.meta.url));
+  const init = fileURLToPath(new URL('./terminal-tools.sh', import.meta.url));
   const mounts = args.flatMap((arg, i) => arg === '--mount' ? [args[i + 1]] : []);
   assert.deepEqual(mounts, [
     `type=bind,src=${PROFILE},dst=/home/hermes`,
     `type=bind,src=${file},dst=/etc/hermes/config.yaml,readonly`,
+    `type=bind,src=${init},dst=/etc/hermes/terminal-tools.sh,readonly`,
     `type=bind,src=${plan.directory},dst=/opt/ihome-tools,readonly`,
     `type=bind,src=${plan.directory}/ihome-tools.pth,dst=/opt/hermes/.venv/lib/python3.14/site-packages/ihome-tools.pth,readonly`,
     ...plan.skills.map(s => `type=bind,src=${plan.directory}/skills/${s},dst=/home/hermes/.hermes/profiles/owner/skills/${s},readonly`),
   ]);
   // Keep all other settings (especially CRM, auth, approvals and chat model) inherited.
-  const { agent: { system_prompt, ...agent }, browser, web, stt, tts, voice, toolsets, kanban, ...rest } = JSON.parse(await readFile(file, 'utf8'));
+  const { agent: { system_prompt, ...agent }, terminal, browser, web, stt, tts, voice, toolsets, kanban, ...rest } = JSON.parse(await readFile(file, 'utf8'));
   assert.match(system_prompt, /HERMES_HOME/);
   assert.match(system_prompt, /workspace\/exports/);
+  assert.deepEqual(terminal, { shell_init_files: ['/etc/hermes/terminal-tools.sh'] });
   assert.deepEqual(toolsets, ['hermes-cli', 'kanban']);
   assert.deepEqual(kanban, { auto_subscribe_on_create: false, dispatch_in_gateway: false,
     notify_in_gateway: false, auto_decompose: false, review_dispatch: false });
@@ -72,6 +76,20 @@ test('only the Dashboard gets the read-only ChatGPT image and native tool settin
     image_gen: { provider: 'openai-codex' },
   });
   assert.ok(!args.some(arg => /HERMES_(?:TUI_TOOLSETS|IGNORE_RULES|YOLO|MANAGED_DIR)=/.test(arg)));
+});
+test('Dashboard login shells use the pinned Python and OCR tools without dropping the existing PATH', async () => {
+  const shell = (await readAsset('terminal-tools.sh')).toString('utf8');
+  const commands = shell.split('\n').filter(line => line && !line.startsWith('#'));
+  assert.deepEqual(commands, ['export PATH="/opt/ihome-tools/bin:/opt/hermes/.venv/bin${PATH:+:$PATH}"']);
+  if (process.platform !== 'win32') {
+    const path = execFileSync('/bin/sh', ['-c', shell + '\nprintf "%s" "$PATH"'], {
+      encoding: 'utf8', env: { PATH: '/usr/local/bin:/usr/bin:/bin' },
+    });
+    assert.equal(path, '/opt/ihome-tools/bin:/opt/hermes/.venv/bin:/usr/local/bin:/usr/bin:/bin');
+  }
+  const { agent } = JSON.parse(await readAsset('app-config.json'));
+  assert.match(agent.system_prompt, /DejaVuSans\.ttf/);
+  assert.match(agent.system_prompt, /pdftotext/);
 });
 test('toolpacks are bound to the release inputs and pinned image and are immutable', () => {
   assert.notEqual(planTools(lock, Buffer.concat([installer, Buffer.from(' ')])).key, plan.key);
