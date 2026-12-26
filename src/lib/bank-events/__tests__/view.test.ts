@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { BankEvent, BankSummary } from '../service';
-import { arrivals, bankCode, dayLabel, eventFacts, flowCounts, flowOf, flowTotals, groupByDay, intakeState, isSilentGmail, maskAccount, relativeTime, sourceState, vnDay, vnStamp } from '../view';
+import { arrivals, bankCode, dayLabel, eventFacts, eventTimeNotice, flowCounts, flowOf, flowTotals, groupByDay, intakeState, isSilentGmail, maskAccount, relativeTime, sourceState, vnDay, vnStamp } from '../view';
 import { fixtureEvent, fixtureSource, fixtureStatus } from './fixtures';
 
 const summary = (patch: Partial<BankSummary>): BankSummary => ({ direction: null, amount: null, balance: null, account: null, description: null, bank: null, transactedAt: null, ...patch });
@@ -36,6 +36,29 @@ describe('ngày theo giờ Việt Nam', () => {
     expect(dayLabel('2026-10-17', '2026-10-19')).toBe('Thứ Bảy');
     expect(vnDay('2026-10-18T17:00:00Z')).toBe('2026-10-19');
     expect(vnStamp('2026-10-19T10:48:20Z')).toBe('17:48:20 19/10/26');
+  });
+});
+
+describe('chênh giờ giữa nguồn và máy chủ nhận', () => {
+  const receivedAt = '2026-10-19T00:04:00+07:00';
+  it('giữ ngày nhận và số tiền khi tin đến sau nửa đêm', () => {
+    const item = { ...incoming('late', receivedAt, 320_000), occurredAt: '2026-10-18T16:52:00Z' };
+    expect(eventFacts(item).timeNotice).toBe('Nhận sau nguồn 12 phút');
+    expect(groupByDay([item])).toMatchObject([{ day: '2026-10-19', totals: { inCount: 1, inSum: 320_000 } }]);
+  });
+  it('chỉ cảnh báo nếu chênh quá 5 phút theo cả hai chiều', () => {
+    const notice = (occurredAt: string) => eventTimeNotice({ occurredAt, receivedAt });
+    expect(notice('2026-10-18T16:59:00Z')).toBeNull();
+    expect(notice('2026-10-18T17:04:01Z')).toBeNull();
+    expect(notice('2026-10-18T17:09:00Z')).toBeNull();
+    expect(notice('2026-10-18T16:58:59Z')).toBe('Nhận sau nguồn hơn 5 phút');
+    expect(notice('2026-10-18T17:09:01Z')).toBe('Giờ nguồn đi trước hơn 5 phút');
+    expect(notice('2026-10-18T18:05:00Z')).toBe('Giờ nguồn đi trước 1 giờ 1 phút');
+  });
+  it('không suy đoán khi một trong hai mốc giờ không hợp lệ', () => {
+    expect(eventTimeNotice({ occurredAt: '', receivedAt })).toBeNull();
+    expect(eventTimeNotice({ occurredAt: receivedAt, receivedAt: 'invalid' })).toBeNull();
+    expect(vnStamp('invalid')).toBe('Chưa ghi nhận');
   });
 });
 

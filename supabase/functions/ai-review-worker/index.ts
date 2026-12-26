@@ -30,10 +30,30 @@ export function criteria(area: string) {
     return "Lối đi hành lang thông thoáng, sạch, không để đồ chắn cửa hoặc lối thoát.";
   if (/nha_xe/.test(area)) return "Xe gọn, còn lối đi, không rác, nước đọng hay vật cản ở lối ra.";
   if (/san_thuong/.test(area)) return "Sàn và lối thoát nước sạch, không vật cản hay đồ bỏ bừa bãi.";
-  if (/dien|cb/.test(area))
+  if (area === "dong_ho_dien")
+    return "Đồng hồ điện từng phòng thấy rõ mặt và vỏ. Không chấm theo tiêu chí tủ điện, không đọc chỉ số hay suy ra an toàn điện.";
+  if (area === "nuoc" || area.endsWith("may_bom"))
+    return "Bơm, bồn hoặc đồng hồ nước tổng. Chỉ nêu rò rỉ, nứt vỡ hay nước đọng nhìn rõ, không đoán áp lực nước.";
+  if (area === "thoat_nuoc")
+    return "Miệng thoát hoặc máng xối không bị rác che kín. Không kết luận tắc chỉ vì bề mặt ướt.";
+  if (area === "phong_trong")
+    return "Phòng trống sạch, lối vào thông thoáng. Nội thất có sẵn không phải rác. Không suy ra tình trạng cho thuê.";
+  if (area === "camera_wifi")
+    return "Camera hoặc thiết bị wifi lắp gọn, không dây rơi hay vỡ rõ ràng. Không đoán khả năng kết nối.";
+  if (area === "cua_ra_vao")
+    return "Cửa ra vào hoặc khóa cổng nhìn rõ, không hỏng hay bị chắn. Không suy đoán cửa đã khóa.";
+  if (area === "cau_thang")
+    return "Bậc và chiếu nghỉ không có rác, vật chắn hay chỗ vỡ nhìn thấy rõ.";
+  if (area === "den_chung")
+    return "Đèn chung và phần gắn đèn không vỡ hoặc bung. Đèn tắt chưa chứng minh đèn hỏng.";
+  if (area === "khu_phoi")
+    return "Khu phơi sạch, đồ phơi đúng chỗ và không chắn lối đi. Không yêu cầu dọn chỉ vì có đồ đang phơi.";
+  if (area === "bang_thong_bao")
+    return "Bảng thông báo hoặc nội quy nhìn rõ, gắn chắc, không rách hỏng. Không chép nội dung trên bảng.";
+  if (/tu_dien|cb/.test(area))
     return "Tủ điện gọn, nắp đóng, không có hư hỏng nhìn thấy. Không kết luận an toàn điện từ ảnh.";
   if (/pccc|binh_chua|thoat_hiem/.test(area))
-    return "Thiết bị nhìn rõ và tiếp cận được, không đồ chắn. Không kết luận đủ tiêu chuẩn từ ảnh.";
+    return "Quan sát bình chữa cháy, tem, kim chỉ thị và lối thoát trong phần nhìn thấy. Thiếu góc nhìn thì ghi chưa rõ, không suy ra thiếu thiết bị hay kết luận đạt chuẩn.";
   if (/rac|ve_sinh/.test(area)) return "Không rác tràn, sàn sạch khô và khu vực ngăn nắp.";
   return "Khu vực đúng mục, sạch và gọn, không vật cản, không có dấu hư hỏng nhìn thấy.";
 }
@@ -52,7 +72,7 @@ export function prompt(kind: Kind, input: Obj) {
       area +
       ". " +
       criteria(area) +
-      ' Nếu ảnh tối, không đúng vùng, che khuất hoặc lộ người/giấy tờ thì unclear. Chỉ redo khi nhìn thấy vấn đề cụ thể. {"verdict":"pass|redo|unclear","note":"một câu bằng chứng","action":"việc nên làm nếu cần"}'
+      ' Nếu ảnh tối, không đúng vùng, che khuất hoặc lộ người/giấy tờ cá nhân thì unclear. Thiếu góc nhìn không phải lỗi. Chỉ redo khi thấy vấn đề cụ thể đúng tiêu chí, ghi rõ vật gì và vị trí. Không yêu cầu dọn đồ dùng bình thường nếu không gây trở ngại. {"verdict":"pass|redo|unclear","note":"một câu bằng chứng","action":"việc nên làm nếu cần"}'
     );
   }
   if (kind === "day")
@@ -245,6 +265,11 @@ function drainFollowUp(messages: Obj[], existing: unknown[], unreadable: unknown
   }
 }
 
+function insufficientDay(input: Obj) {
+  return !input.working || input.leave || !Array.isArray(input.events) || !input.events.length;
+}
+const missingDay = () => ({ verdict: "insufficient", note: "Chưa đủ bằng chứng trong ngày làm việc.", action: "" });
+
 export function validate(kind: Kind, v: unknown, input: Obj): Obj {
   if (!isObject(v)) throw Error("invalid_result");
   if (kind === "zalo") {
@@ -283,12 +308,7 @@ export function validate(kind: Kind, v: unknown, input: Obj): Obj {
     note = clean(string(v.note)).trim();
   const allowed = kind === "reason" ? ["hop_ly", "can_xem", "khong_hop_ly"] : kind === "day" ? ["on_track", "attention", "insufficient"] : ["pass", "redo", "unclear"];
   if (!allowed.includes(verdict) || note.length < 3 || note.length > 900) throw Error("bad_review");
-  if (
-    kind === "day" &&
-    (!input.working || input.leave || !Array.isArray(input.events) || !input.events.length)
-  ) {
-    return { verdict: "insufficient", note: "Chưa đủ bằng chứng trong ngày làm việc.", action: "" };
-  }
+  if (kind === "day" && insufficientDay(input)) return missingDay();
   return { verdict, note, action: clean(string(v.action)).slice(0, 240) };
 }
 
@@ -341,6 +361,10 @@ export async function processReview(
   send: typeof fetch,
   config: typeof env,
 ) {
+  // Cùng kết luận bắt buộc với validate, không gửi mốc cá nhân đi chỉ để bỏ câu trả lời.
+  if (kind === "day" && insufficientDay(input)) {
+    return { provider: "local", model: "work-day-rules-v1", result: missingDay() };
+  }
   const routes: Route[] = await applicationRoutes("quick_read", config, send);
   // Dùng tuyến đọc chữ và ảnh đã thử ở Báo chi nhanh, không dùng hồ sơ Hermes cá nhân.
   if (!routes.length)
@@ -387,20 +411,29 @@ export async function processReview(
         redirect: "error",
         signal: AbortSignal.timeout(Math.floor((end - Date.now()) / (sources.length - i))),
       });
-      if (!res.ok) continue;
+      if (!res.ok) {
+        last.failure = "http_" + res.status;
+        await res.body?.cancel();
+        continue;
+      }
+      last.failure = "invalid_result";
       const data = await res.json();
-      const result = validate(kind, JSON.parse(data.choices[0].message.content), input);
+      const choice = data?.choices?.[0];
+      if (data?.choices?.length !== 1 || (choice.finish_reason && choice.finish_reason !== "stop") ||
+        choice.message?.tool_calls || choice.message?.function_call) continue;
+      const result = validate(kind, JSON.parse(choice.message.content), input);
       return {
-        ...last,
+        ...route,
         result,
         prompt: int(data.usage?.prompt_tokens),
         completion: int(data.usage?.completion_tokens),
       };
-    } catch {
-      /* Chuyển nguồn khi lỗi, tuyệt đối không ghi nội dung tin hay ảnh vào log. */
+    } catch (err) {
+      if (err instanceof Error && ["TimeoutError", "AbortError"].includes(err.name)) last.failure = "timeout";
+      else last.failure ??= "network";
     }
   }
-  return last;
+  return sources.length ? last : { failure: "no_source" };
 }
 
 export async function handle(request: Request, send: typeof fetch = fetch, config: typeof env = env) {
@@ -431,7 +464,7 @@ export async function handle(request: Request, send: typeof fetch = fetch, confi
       try {
         reply = await processReview(job.kind, job.input, base, headers, send, config);
       } catch {
-        /* Lỗi tải ảnh hoặc thiếu nguồn. */
+        reply = { failure: "input_unavailable" };
       }
       const ms = Date.now() - start;
       const done = await rpc("work_ai_finish_v1", {
@@ -440,7 +473,11 @@ export async function handle(request: Request, send: typeof fetch = fetch, confi
         p_reply: { ...reply, ms },
       }).catch(() => false);
       // Chạy nền thì nhật ký Edge chỉ còn mã 202, dòng này thay cho mã 503 của lượt không có kết quả.
-      if (done !== true) console.error(JSON.stringify({ evt: "work_ai_no_result", id: job.id, kind: job.kind, ms }));
+      if (done !== true) {
+        console.error(JSON.stringify({
+          evt: "work_ai_no_result", id: job.id, kind: job.kind, ms, failure: reply.failure ?? "not_saved",
+        }));
+      }
       return done === true;
     };
     // pg_net chờ cả lô lệnh xong mới gửi lô kế, nên trả lời ngay để một lượt AI chậm không giữ chân

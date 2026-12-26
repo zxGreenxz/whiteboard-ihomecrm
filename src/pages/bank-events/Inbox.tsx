@@ -33,22 +33,27 @@ export function TodaySummary({ phone, day, today, health, totalEvents }: { phone
     {totals.inShare !== null && <><div className="rounded-full bg-emerald-500 transition-[width] duration-500" style={{ width: `${share}%` }} /><div className="flex-1 rounded-full bg-red-400" /></>}
   </div>;
   const net = `${totals.net < 0 ? '−' : '+'}${money(totals.net)}`;
+  const hint = <span className="inline-flex items-start gap-1.5 text-xs leading-4 text-muted-foreground">
+    <Info aria-hidden className="mt-0.5 h-3 w-3 shrink-0" />
+    Tổng tin báo theo giờ máy chủ nhận (giờ Việt Nam). Các kênh có thể báo trùng. Chưa đối soát hay xác nhận thu.
+  </span>;
   const partial = today.partial && <p className="border-t px-5 py-2 text-xs text-amber-700 dark:text-amber-300">Hôm nay nhiều hơn 100 tin: tổng tiền chỉ tính trên 100 tin mới nhất.</p>;
 
   if (phone) return <section aria-label="Tổng quan hôm nay" className="rounded-2xl border bg-card shadow-sm">
     <div className="px-4 pb-3 pt-3.5">
-      <div className="flex items-center justify-between gap-2"><span className="text-[12.5px] font-semibold">Hôm nay · {dayText(day).slice(0, 5)}</span><span className="inline-flex items-center gap-1 text-[11.5px] text-muted-foreground"><Info className="h-3 w-3" />Tham khảo, không phải sổ sách</span></div>
+      <div className="text-[12.5px] font-semibold">Hôm nay · {dayText(day).slice(0, 5)}</div>
       <div className="mt-3 grid grid-cols-2 gap-3">
         {(['in', 'out'] as const).map(flow => <div key={flow} className={flow === 'out' ? 'border-l pl-3' : undefined}>
           <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><FlowIcon flow={flow} className="h-5 w-5" />{flow === 'in' ? 'Tiền vào' : 'Tiền ra'}</div>
           <Figure loading={today.loading} error={today.error}>
             <p className={cn(mono, 'mt-1.5 whitespace-nowrap text-[17px] font-bold tracking-tight', flowTone[flow])}>{flow === 'in' ? '+' : '−'}{money(flow === 'in' ? totals.inSum : totals.outSum)}</p>
-            <p className="text-[11.5px] text-muted-foreground">{flow === 'in' ? totals.inCount : totals.outCount} giao dịch</p>
+            <p className="text-[11.5px] text-muted-foreground">{flow === 'in' ? totals.inCount : totals.outCount} tin báo</p>
           </Figure>
         </div>)}
       </div>
       <div className="mt-3">{bar}</div>
       <div className="mt-2.5 flex items-center justify-between border-t pt-2.5"><span className="text-[12.5px] text-muted-foreground">Chênh lệch vào − ra</span><span className={cn(mono, 'text-sm font-bold')}>{today.loading || today.error ? '—' : `${net} ₫`}</span></div>
+      <div className="mt-2">{hint}</div>
     </div>
     {partial}
   </section>;
@@ -58,14 +63,14 @@ export function TodaySummary({ phone, day, today, health, totalEvents }: { phone
   return <section aria-label="Tổng quan hôm nay" className="rounded-xl border bg-card shadow-sm">
     <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3">
       <span className="text-[13px] font-semibold">Hôm nay · {weekday(day)}, {dayText(day)}</span>
-      <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><Info className="h-[13px] w-[13px]" />Tham khảo · tách tự động từ tin ngân hàng, không phải số liệu sổ sách</span>
+      {hint}
     </div>
     <div className="grid md:grid-cols-3 xl:grid-cols-[1.15fr_1.15fr_1.3fr_1fr_1fr]">
       {(['in', 'out'] as const).map(flow => <div key={flow} className={cell}>
         <div className={caption}><FlowIcon flow={flow} className="h-[22px] w-[22px]" />{flow === 'in' ? 'Tiền vào' : 'Tiền ra'}</div>
         <Figure loading={today.loading} error={today.error}>
           <p className={cn(mono, 'mt-2.5 text-[22px] font-bold leading-7 tracking-tight', flowTone[flow])}>{flow === 'in' ? '+' : '−'}{money(flow === 'in' ? totals.inSum : totals.outSum)}<span className="ml-1 text-sm">₫</span></p>
-          <p className="mt-1 text-xs text-muted-foreground">{flow === 'in' ? totals.inCount : totals.outCount} giao dịch</p>
+          <p className="mt-1 text-xs text-muted-foreground">{flow === 'in' ? totals.inCount : totals.outCount} tin báo</p>
         </Figure>
       </div>)}
       <div className={cell}>
@@ -206,7 +211,8 @@ export function MobileFilterSheet({ f, rowCount, onDone }: { f: FilterControls; 
 }
 
 export interface RowMarks { fresh: ReadonlySet<string>; flash: ReadonlySet<string>; selectedId: string | null }
-const rowAria = (event: BankEvent) => `Xem tin ${event.sourceName} ${shortId(event.externalId)}`;
+const rowAria = (event: BankEvent, notice: string | null) =>
+  [`Xem tin ${event.sourceName} ${shortId(event.externalId)}`, notice].filter(Boolean).join(', ');
 
 /** Bảng desktop dày đặc, nhóm theo ngày máy chủ nhận. */
 export function EventTable({ groups, today, marks, onOpen }: { groups: DayGroup[]; today: string; marks: RowMarks; onOpen: (event: BankEvent) => void }) {
@@ -218,11 +224,11 @@ export function EventTable({ groups, today, marks, onOpen }: { groups: DayGroup[
     {groups.map(group => <div key={group.day}>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/50 px-4 py-[7px]">
         <span className="text-xs font-semibold">{dayLabel(group.day, today)}<span className="ml-1.5 font-medium text-muted-foreground">{weekday(group.day)}, {dayText(group.day)}</span></span>
-        <span className={cn(mono, 'flex gap-3.5 text-[11.5px]')}><span className={flowTone.in}>Vào +{money(group.totals.inSum)}</span><span className={flowTone.out}>Ra −{money(group.totals.outSum)}</span><span className="font-sans text-muted-foreground">{group.events.length} tin</span></span>
+        <span className={cn(mono, 'flex gap-3.5 text-[11.5px]')}><span className={flowTone.in}>Vào +{money(group.totals.inSum)}</span><span className={flowTone.out}>Ra −{money(group.totals.outSum)}</span><span className="font-sans text-muted-foreground">{group.events.length} tin báo trên trang</span></span>
       </div>
       {group.events.map(event => {
         const facts = eventFacts(event), TypeIcon = eventIcons[event.eventType];
-        return <button key={event.id} type="button" onClick={() => onOpen(event)} aria-label={rowAria(event)} aria-current={marks.selectedId === event.id || undefined}
+        return <button key={event.id} type="button" onClick={() => onOpen(event)} aria-label={rowAria(event, facts.timeNotice)} aria-current={marks.selectedId === event.id || undefined}
           className={cn(cols, 'w-full items-center border-b px-4 py-2.5 text-left transition-colors duration-1000 hover:bg-emerald-50/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring dark:hover:bg-emerald-950/20',
             marks.selectedId === event.id ? 'bg-emerald-50 dark:bg-emerald-950/30' : marks.flash.has(event.id) ? 'bg-emerald-100 dark:bg-emerald-900/40' : 'bg-card')}>
           <div>
@@ -240,6 +246,7 @@ export function EventTable({ groups, today, marks, onOpen }: { groups: DayGroup[
           <div className="min-w-0">
             <div className={cn('truncate text-[13px]', !facts.hasDescription && 'text-muted-foreground')}>{facts.description}</div>
             <div className={cn(mono, 'truncate text-[11px] text-muted-foreground/80')}><span className="font-sans xl:hidden">{event.sourceName} · {eventLabels[event.eventType]} · </span>{shortId(event.externalId)}</div>
+            {facts.timeNotice && <div className="mt-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">{facts.timeNotice}</div>}
           </div>
           <div className="hidden min-w-0 xl:block">
             <div className="truncate text-[13px]">{event.sourceName}</div>
@@ -260,15 +267,15 @@ export function EventTable({ groups, today, marks, onOpen }: { groups: DayGroup[
 /** Danh sách thẻ trên điện thoại. */
 export function EventCards({ groups, today, marks, onOpen }: { groups: DayGroup[]; today: string; marks: RowMarks; onOpen: (event: BankEvent) => void }) {
   return <>{groups.map(group => <div key={group.day} className="flex flex-col gap-1.5">
-    <div className="flex items-baseline justify-between px-1 pt-1">
+    <div className="flex flex-wrap items-baseline justify-between gap-x-2 px-1 pt-1">
       <span className="text-[11.5px] font-bold uppercase tracking-wider text-muted-foreground">{dayLabel(group.day, today)} · {dayText(group.day).slice(0, 5)}</span>
-      <span className={cn(mono, 'flex gap-2 text-[11px]')}><span className={flowTone.in}>+{money(group.totals.inSum)}</span><span className={flowTone.out}>−{money(group.totals.outSum)}</span></span>
+      <span className={cn(mono, 'flex gap-2 text-[11px]')}><span className="font-sans text-muted-foreground">Trên trang</span><span className={flowTone.in}>+{money(group.totals.inSum)}</span><span className={flowTone.out}>−{money(group.totals.outSum)}</span></span>
     </div>
     <div className="overflow-hidden rounded-[14px] border bg-card">
       {group.events.map(event => {
         const facts = eventFacts(event);
         const meta = facts.code ? `${facts.code}${facts.account ? ` ${facts.account}` : ''} · ${eventLabels[event.eventType]}` : `${event.sourceName} · ${eventLabels[event.eventType]}`;
-        return <button key={event.id} type="button" onClick={() => onOpen(event)} aria-label={rowAria(event)}
+        return <button key={event.id} type="button" onClick={() => onOpen(event)} aria-label={rowAria(event, facts.timeNotice)}
           className={cn('flex w-full items-center gap-3 border-t px-3.5 py-3 text-left transition-colors duration-1000 first:border-t-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
             marks.flash.has(event.id) ? 'bg-emerald-100 dark:bg-emerald-900/40' : 'bg-card')}>
           <span aria-hidden className={cn('grid h-10 w-10 shrink-0 place-items-center rounded-[11px] bg-muted text-[10px] font-bold tracking-wide', facts.code ? 'text-foreground' : 'text-muted-foreground/60')}>{facts.code ?? '—'}</span>
@@ -278,6 +285,7 @@ export function EventCards({ groups, today, marks, onOpen }: { groups: DayGroup[
               {marks.fresh.has(event.id) && <span className="h-[7px] w-[7px] shrink-0 rounded-full bg-emerald-500"><span className="sr-only">Tin mới</span></span>}
               <span className="truncate">{meta}</span>
             </div>
+            {facts.timeNotice && <div className="mt-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">{facts.timeNotice}</div>}
           </div>
           <div className="shrink-0 text-right">
             <div className={cn(mono, 'whitespace-nowrap text-sm font-bold', facts.amountText ? flowTone[facts.flow] : flowTone.other)}>{facts.amountText ?? '—'}</div>
