@@ -261,10 +261,14 @@ export default function IncomeExpenseMobilePage() {
             </button>
             <div className="mtitle">
               <h1>Thu chi</h1>
-              <p>Tài chính → Thu chi</p>
+              <p className={canCreate ? "max-[419px]:hidden" : undefined}>Tài chính → Thu chi</p>
             </div>
             {canCreate && (
               <div className="mtop-act">
+                <button type="button" className="mtop-btn ghost" aria-label="Chuyển tiền nội bộ" onClick={() => setIsTransferOpen(true)}>
+                  <ArrowLeftRight className="max-[369px]:hidden" />
+                  <span>Chuyển<span className="max-[359px]:hidden"> tiền</span></span>
+                </button>
                 <button className="mtop-btn" onClick={() => { preloadCreateDialogs(); setCreateOpen(true); }}>
                   <Plus />
                   Phiếu

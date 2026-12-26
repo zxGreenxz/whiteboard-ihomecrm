@@ -9,7 +9,8 @@ import { LoadingState, SkeletonBar } from '@/components/loading/LoadingState';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { ArrowLeft, HandCoins, History, Plug, Repeat } from 'lucide-react';
+import { ArrowLeft, ArrowLeftRight, HandCoins, History, Plug, Repeat } from 'lucide-react';
+import { deferDialog } from '@/lib/deferDialog';
 import './thu-tien.css';
 import { useThuTienBuildings } from '@/hooks/useThuTienBuildings';
 import { useThuTienInvoices } from '@/hooks/useCollectionReport';
@@ -51,6 +52,7 @@ import InvoiceRoundingReportButton from '@/components/invoices/InvoiceRoundingRe
 const currentMonth = currentMonthVN;
 
 const IncomingDraft = lazy(() => importInBackground(() => import('@/components/bank-reconcile/IncomingDraft')));
+const ChuyenTienDialog = deferDialog(() => import('@/components/cashbooks/ChuyenTienDialog'));
 
 const ThuTien = () => {
   const scope = useReconcile();
@@ -64,6 +66,7 @@ const ThuTien = () => {
   const { data: perms } = useMyPermissions();
   // Quyền chi tiết trang Thu tiền (fallback legacy: invoices.record_payment)
   const canRecordPayment = canUse(perms, 'thu_tien', 'collect');
+  const canTransfer = canUse(perms, 'income_expenses', 'view') && canUse(perms, 'income_expenses', 'create');
   const canViewReport = canUse(perms, 'thu_tien', 'report');
   // Báo cáo Chu kỳ Thu → Bàn giao (self-view; quản lý xem của mình).
   const canCycleReport = canUse(perms, 'reports_finance', 'collection_cycle');
@@ -84,6 +87,7 @@ const ThuTien = () => {
     { id: openedId, mode: 'view', show: openedId !== null });
   const [report, setReport] = useState<{ mounted: boolean; show: boolean }>({ mounted: false, show: false });
   const [handover, setHandover] = useState<{ mounted: boolean; show: boolean }>({ mounted: false, show: false });
+  const [transferOpen, setTransferOpen] = useState(false);
   // Chu trình phòng (Plan 2 Task 7 Step 4) — panel đọc-only, không vào registry.
   const [lifecycle, setLifecycle] = useState<{ mounted: boolean; show: boolean }>({ mounted: false, show: false });
   const { actionCount: handoverActionCount } = useCashHandoverList();
@@ -424,7 +428,7 @@ const ThuTien = () => {
       <div className="tt-phone-col">
         <div className="tt-page">
         <div className="hdr">
-          <div className="hdr-bar">
+          <div className="hdr-bar flex-wrap justify-between">
             <button type="button" className="tt-back" title="Quay lại" onClick={() => navigate(-1)}>
               <ArrowLeft />
             </button>
@@ -432,6 +436,11 @@ const ThuTien = () => {
               <button type="button" className="tt-handover" title="Bàn giao tiền mặt" onClick={openHandover}>
                 <HandCoins />
                 {handoverActionCount > 0 && <span className="ho-badge">{handoverActionCount}</span>}
+              </button>
+            )}
+            {canTransfer && (
+              <button type="button" className="tt-utility" title="Chuyển tiền nội bộ" aria-label="Chuyển tiền nội bộ" onClick={() => setTransferOpen(true)}>
+                <ArrowLeftRight />
               </button>
             )}
             {canRecordPayment && (
@@ -551,6 +560,7 @@ const ThuTien = () => {
         )}
 
         {handover.mounted && <HandoverSheet show={handover.show} onClose={closeHandover} />}
+        <ChuyenTienDialog open={transferOpen} onOpenChange={setTransferOpen} />
 
         {lifecycle.mounted && (
           <RoomLifecycleSheet

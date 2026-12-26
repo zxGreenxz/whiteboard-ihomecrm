@@ -147,20 +147,20 @@ const CashbooksDesktop = () => {
 
   const danhSachSoQuy = (
     <div className="space-y-4">
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         <Button onClick={handleAdd}>
           <Plus className="h-4 w-4 mr-2" />
           Thêm sổ quỹ
         </Button>
         <Button variant="outline" onClick={() => setTransferOpen(true)}>
           <ArrowLeftRight className="h-4 w-4 mr-2" />
-          Chuyển tiền
+          Chuyển tiền nội bộ
         </Button>
         <CashbookYearEndClosing />
 
         <form
           onSubmit={handleSearchSubmit}
-          className="relative flex-1 max-w-sm ml-auto"
+          className="relative min-w-48 flex-1 max-w-sm ml-auto"
         >
           <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
           <Input
