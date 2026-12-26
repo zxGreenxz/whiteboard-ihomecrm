@@ -46,6 +46,7 @@ import {
 } from "@/hooks/useDepositDashboard";
 import { BuildingFilterSelect } from "@/components/buildings/BuildingFilterSelect";
 import { CreateDepositDialog } from "@/components/deposits/CreateDepositDialog";
+import { useOnlyRoom } from "@/components/deposits/useOnlyRoom";
 import {
   HoldDeadlineDialog,
   type HoldDeadlineTarget,
@@ -64,7 +65,7 @@ import { useHopPhieu } from "@/components/thu-chi/useHopPhieu";
 import { vnTodayISO } from "@/lib/vnDate";
 import {
   buildDepositWorkQueue,
-  countTasks, summarizeOpenHolds,
+  countTasks, summarizeOpenHolds, tasksOfRoom,
   type DepositTask,
 } from "@/lib/depositWorkQueue";
 import { DepositWorkQueuePanel } from "./DepositWorkQueuePanel";
@@ -368,6 +369,7 @@ const DepositsDesktop = () => {
   const [statusFilter, setStatusFilter] = usePersistedState<string>("flt:deposits:status", "ALL");
   const [searchQuery, setSearchQuery] = usePersistedState("flt:deposits:search", "");
   const [onlyShort, setOnlyShort] = usePersistedState("flt:deposits:onlyShort", false);
+  const onlyRoom = useOnlyRoom();
 
   const heldDepositsQuery = useHeldDeposits();
   const { data: held = [], isLoading: heldLoading } = heldDepositsQuery;
@@ -547,6 +549,7 @@ const DepositsDesktop = () => {
       }),
     [heldFiltered, reservations, holdTerms],
   );
+  const shownQueue = onlyRoom.id ? tasksOfRoom(workQueue, onlyRoom.id) : workQueue;
   const todoCount = useMemo(() => countTasks(workQueue)+openHolds.count, [workQueue,openHolds.count]);
   const ledgerCount = heldFiltered.length + reservations.length;
 
@@ -612,6 +615,7 @@ const DepositsDesktop = () => {
         {/* Màn tiền: dải KPI cộng từ nhiều nguồn nên vẫn chờ đủ tám nguồn (thiếu một nguồn
             không được thành số 0); lúc chờ là khối xám dạng thẻ số (chủ chốt 02/10/2026). */}
         <QueryRegion label="cọc và kỳ hạn xử lý" queries={[heldDepositsQuery, depositRefundsForfeitsQuery, reservationDepositsQuery, heldDepositSummaryQuery, reservationHoldDeadlinesQuery, reservationDepositSummaryQuery, refundForfeitSummaryQuery, reservationDepositSettlementSummaryQuery]} skeleton="cards" rows={4}>
+        {onlyRoom.bar ?? (<>
         {/* ===== DẢI KPI — luôn hiện, không nằm trong tab nào ===== */}
         <Card className="flex flex-wrap items-center gap-y-4 px-5 py-4">
           <KpiCell
@@ -689,24 +693,25 @@ const DepositsDesktop = () => {
             Sổ cọc đầy đủ · {ledgerCount}
           </button>
         </div>
+        </>)}
 
         <Suspense fallback={null}>
-          <RoomSaleLocksPanel />
+          <RoomSaleLocksPanel roomId={onlyRoom.id ?? undefined} />
         </Suspense>
 
         <Suspense fallback={<LoadingState label="hồ sơ giữ chỗ" rows={2} />}>
-          <RoomReservationPanel buildingIds={buildingIds} rows={reservations} balances={held} onContract={canConvertDeposit?(buildingId,roomId)=>{setResvPrefill({buildingId,roomId});setResvContractOpen(true);}:undefined} onReceive={canReceiveDeposit?v=>moHopThu({id:v.id}):undefined}/>
+          <RoomReservationPanel roomId={onlyRoom.id ?? undefined} buildingIds={buildingIds} rows={reservations} balances={held} onContract={canConvertDeposit?(buildingId,roomId)=>{setResvPrefill({buildingId,roomId});setResvContractOpen(true);}:undefined} onReceive={canReceiveDeposit?v=>moHopThu({id:v.id}):undefined}/>
         </Suspense>
 
         {/* ===== BÀN XỬ LÝ ===== */}
-        {view === "work" && (
+        {view === "work" && (!onlyRoom.id || shownQueue.length > 0) && (
           <div className="flex flex-col items-start gap-4 xl:flex-row">
             <div className="min-w-0 flex-[1.9]">
               <DepositWorkQueuePanel
-                groups={workQueue}
+                groups={shownQueue}
                 isLoading={heldLoading || resvLoading}
                 ledgerCount={ledgerCount}
-                onOpenLedger={() => setView("ledger")}
+                onOpenLedger={() => { onlyRoom.clear(); setView("ledger"); }}
                 actions={{
                   onCreateContract: handleCreateContractFromTask,
                   onReceive: handleReceiveTask,
@@ -717,7 +722,7 @@ const DepositsDesktop = () => {
                 }}
               />
             </div>
-            <div className="flex w-full flex-col gap-4 xl:w-auto xl:flex-1">
+            {!onlyRoom.id && <div className="flex w-full flex-col gap-4 xl:w-auto xl:flex-1">
               <ReservationBreakdownCard
                 reservations={reservations}
                 onOpenHolds={() => {
@@ -727,7 +732,7 @@ const DepositsDesktop = () => {
               />
               <BuildingCoverageCard rows={byBuilding} />
               <RefundReconcileCard summary={rfSummary} reconciles={rfReconciles} />
-            </div>
+            </div>}
           </div>
         )}
 

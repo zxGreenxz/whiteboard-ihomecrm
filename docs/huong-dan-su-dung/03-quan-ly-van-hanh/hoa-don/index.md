@@ -45,7 +45,7 @@ Dòng tô xanh nhạt là hoá đơn đã thu đủ; dòng tô đỏ nhạt là 
 
 **Bước 4**: Bấm **Xem chi tiết** (biểu tượng con mắt) để mở chi tiết ngay trên trang, không mất bộ lọc đang dò. Xem [Chi tiết, in hoá đơn & QR tra cứu](/03-quan-ly-van-hanh/hoa-don-chi-tiet/).
 
-**Bước 5**: Khi cần tạo một hoá đơn riêng, bấm nút tròn xanh **Thêm**. Hộp **Tạo hoá đơn lẻ** mở ra: chọn **Toà nhà**, **Phòng**, rồi **Hợp đồng** (bắt buộc). Khi chọn hợp đồng, form tự nạp giá phòng, chỉ số điện và đơn giá dịch vụ; bạn kiểm tra **Kỳ thanh toán**, **Ngày phát hành**, **Hạn thanh toán**, các dòng tiền, nợ cũ và ghi chú rồi bấm **Tạo hoá đơn**.
+**Bước 5**: Khi cần tạo một hoá đơn riêng, bấm nút tròn xanh **Thêm**. Hộp **Tạo hoá đơn lẻ** mở ra: chọn **Toà nhà**, **Phòng**, rồi **Hợp đồng** (bắt buộc). Khi chọn hợp đồng, form tự nạp giá phòng, chỉ số điện và đơn giá dịch vụ; bạn kiểm tra **Kỳ thanh toán**, **Ngày phát hành**, **Hạn thanh toán**, các dòng tiền, nợ cũ và ghi chú rồi bấm **Tạo hoá đơn**. Chỉ số điện nhập ở đây được ghi vào đúng **Kỳ thanh toán**: ngày phát hành nằm ngoài kỳ thì lấy ngày cuối kỳ làm ngày chốt.
 
 ![Hộp Tạo hoá đơn lẻ: chọn toà, phòng, hợp đồng; kỳ thanh toán, ngày phát hành, hạn thanh toán và nút Tạo hoá đơn](./images/buoc-02-tao-hoa-don-le.webp)
 

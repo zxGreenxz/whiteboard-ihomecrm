@@ -52,3 +52,9 @@ describe('RoomSaleLocksPanel',()=>{
   expect(screen.queryByText('P301')).toBeNull();expect(screen.getByText(`Form tạo cọc ${lock.room_id}`)).not.toBeNull();
  });
 });
+it('chỉ hiện khoá của phòng được chọn',()=>{
+ const other={...lock,id:'33333333-3333-4333-8333-333333333333',room_id:'44444444-4444-4444-8444-444444444444',room_name:'P302'};
+ m.query.data={server_now:'2026-10-10T00:00:00Z',locks:[lock,other]};
+ render(<RoomSaleLocksPanel roomId={other.room_id}/>);
+ expect(screen.getByText('P302')).not.toBeNull();expect(screen.queryByText('P301')).toBeNull();
+});

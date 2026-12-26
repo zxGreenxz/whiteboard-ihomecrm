@@ -21,6 +21,7 @@ import { useReservationHoldDeadlines } from "@/hooks/useReservationHoldDeadlines
 import { CreateDepositDialog } from "@/components/deposits/CreateDepositDialog";
 import { RoomReservationPanel } from "@/components/deposits/RoomReservationPanel";
 import { RoomSaleLocksPanel } from "@/components/deposits/RoomSaleLocksPanel";
+import { useOnlyRoom } from "@/components/deposits/useOnlyRoom";
 import {
   HoldDeadlineDialog,
   type HoldDeadlineTarget,
@@ -33,7 +34,7 @@ import { formatCurrency } from "@/lib/utils";
 import { formatISODateVN, formatISODayMonth, vnTodayISO } from "@/lib/vnDate";
 import {
   buildDepositWorkQueue,
-  countTasks, summarizeOpenHolds,
+  countTasks, summarizeOpenHolds, tasksOfRoom,
   formatMoneyShort,
   type DepositTask,
   type DepositTaskTone,
@@ -138,6 +139,7 @@ export default function DepositsMobilePage() {
     "flt:deposits:mfilter",
     "ALL",
   );
+  const onlyRoom = useOnlyRoom();
   const [openTaskKey, setOpenTaskKey] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [contractOpen, setContractOpen] = useState(false);
@@ -180,6 +182,7 @@ export default function DepositsMobilePage() {
     [held, reservations, holdTerms],
   );
   const todoCount = countTasks(groups)+openHolds.count;
+  const shownGroups = onlyRoom.id ? tasksOfRoom(groups, onlyRoom.id) : groups;
 
   const openTask = useMemo(() => {
     if (!openTaskKey) return null;
@@ -282,14 +285,15 @@ export default function DepositsMobilePage() {
           </div>
 
           <div className="mbody dp-body" style={{ display: "flex", flexDirection: "column", gap: 11 }}>
-            <DepositRefundMobilePanel />
-            <RoomSaleLocksPanel enabled={view === 'work'} />
-            <RoomReservationPanel enabled={view === 'work'} rows={reservations} balances={held}
+            {onlyRoom.bar ?? <DepositRefundMobilePanel />}
+            <RoomSaleLocksPanel enabled={view === 'work'} roomId={onlyRoom.id ?? undefined} />
+            <RoomReservationPanel roomId={onlyRoom.id ?? undefined} enabled={view === 'work'} rows={reservations} balances={held}
               onContract={canConvert?(buildingId,roomId)=>{setPrefill({buildingId,roomId});setContractOpen(true);}:undefined}
               onReceive={canReceive?v=>moHopThu({id:v.id}):undefined}/>
             {/* Màn tiền: dải KPI cộng từ nhiều nguồn nên vẫn chờ đủ nguồn (thiếu một nguồn
                 không được thành số 0); lúc chờ là khối xám dạng thẻ (chủ chốt 02/10/2026). */}
             <QueryRegion label="cọc và kỳ hạn xử lý" queries={[heldDepositsQuery, reservationDepositsQuery, heldDepositSummaryQuery, refundForfeitSummaryQuery, reservationDepositSettlementSummaryQuery, reservationHoldDeadlinesQuery]} skeleton="list" rows={5}>
+            {!onlyRoom.id && <>
             {/* Dải KPI — số viết tắt để lọt một dòng trên máy hẹp; số chính xác
                 nằm ở bảng thao tác và ở desktop. */}
             <div className="dp-kpi">
@@ -363,6 +367,7 @@ export default function DepositsMobilePage() {
                 </button>
               )}
             </div>
+            </>}
 
             {view === "debt" && (
               <Suspense fallback={<LoadingState label="nợ Tâm theo toà" variant="table" rows={6} />}><DepositDebtPanel /></Suspense>
@@ -371,13 +376,13 @@ export default function DepositsMobilePage() {
             {view === "work" && (
               <>
                 {loading && <LoadingState label="hàng đợi" variant="list" rows={4} />}
-                {!loading && groups.length === 0 && (
+                {!loading && !onlyRoom.id && groups.length === 0 && (
                   <div className="dp-clear">
                     <b>Hết việc cần xử lý hôm nay</b>
                     <span>Mở sổ cọc để xem toàn bộ bản ghi</span>
                   </div>
                 )}
-                {groups.map((g) => (
+                {shownGroups.map((g) => (
                   <div key={g.kind} style={{ display: "contents" }}>
                     <div className={`dp-sec ${TONE_CLASS[g.tone]}`}>
                       <span>
@@ -498,7 +503,7 @@ export default function DepositsMobilePage() {
                 cột của layout hai cột — khung bị bóp còn ~200px, tiêu đề bị cắt,
                 dải KPI ba ô dính vào nhau. Đã đo trên ptcrm.vercel.app/deposits. */}
             </QueryRegion>
-            <ReservationPendingRefundList />
+            {!onlyRoom.id && <ReservationPendingRefundList />}
           </div>
 
           {/* Bảng thao tác — chạm thẻ để mở */}

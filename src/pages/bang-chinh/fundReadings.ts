@@ -179,7 +179,7 @@ const useUninvoiced = (scope: BoardScope): TileReading => {
     .filter((note) => note.kind === 'active').map((note) => ({
       roomId: note.roomId, roomName: note.roomName, buildingId: note.buildingId, buildingName: note.buildingName,
       made: note.invoiceState !== 'none',
-    })), made.data ?? 0));
+    })), made.data ?? 0, scope.month));
 };
 
 const OPEN_JOBS = { ...defaultTaskFilters, status: 'IN_PROGRESS' as const };

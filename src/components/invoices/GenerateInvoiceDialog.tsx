@@ -33,11 +33,13 @@ import { transferRentMismatch } from '@/lib/roomTransferInvoiceRent';
 import { format, addMonths } from 'date-fns';
 import { resolveInvoicePricing } from '@/lib/contractServicePricing';
 import { todayISO } from '@/lib/collect';
+import { closingDayIn, monthEndOf } from '@/lib/vnDate';
 import {
   buildInvoiceItems,
   firstEntryError,
   invoiceEntrySchema,
   makeEntryValues,
+  monthLabel,
   resolveBuildingDefaults,
   type BuildingServiceRow,
   type InvoiceEntryValues,
@@ -51,6 +53,8 @@ import { withOrg } from '@/lib/orgPayload';
 interface GenerateInvoiceDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Chọn sẵn `<toà>:<phòng>:<tháng>` cho lần mở đầu tiên; đóng hộp là quên. */
+  start?: string | null;
 }
 
 const createInvoiceSchema = invoiceEntrySchema.extend({
@@ -62,13 +66,13 @@ type CreateInvoiceValues = InvoiceEntryValues & { contract_id: string };
 interface NamedRow { id: string; name: string }
 interface VehicleRow { parking_fee?: number | string | null; license_plate?: string | null; vehicle_type?: string | null }
 
-const initialValues = (): CreateInvoiceValues => ({
+const initialValues = (month = format(new Date(), 'yyyy-MM')): CreateInvoiceValues => ({
   ...makeEntryValues({
     issue_date: todayISO(),
     // format() của date-fns đọc theo giờ LOCAL; toISOString() thì đổi sang UTC
     // rồi cắt, nên trước 7h sáng giờ VN sẽ ra ngày hôm trước.
     due_date: format(addMonths(new Date(), 1), 'yyyy-MM-dd'),
-    billing_month: format(new Date(), 'yyyy-MM'),
+    billing_month: month,
   }),
   contract_id: '',
 });
@@ -83,11 +87,14 @@ const SELECT_TRIGGER: Record<InvoiceEntryVariant, string> = {
  * Giá trị nạp từ hợp đồng/đơn giá toà là "giá trị gốc" để đánh dấu ô đã đổi và
  * để nút "Về giá trị gốc" quay lại.
  */
-const GenerateInvoiceDialog = ({ open, onOpenChange }: GenerateInvoiceDialogProps) => {
-  const [filterBuildingId, setFilterBuildingId] = useState<string>('');
-  const [filterRoomId, setFilterRoomId] = useState<string>('');
+const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDialogProps) => {
+  const [startBuilding = '', startRoom = '', startMonth] = start?.split(':') ?? [];
+  const [filterBuildingId, setFilterBuildingId] = useState<string>(startBuilding);
+  const [filterRoomId, setFilterRoomId] = useState<string>(startRoom);
+  // Phòng được mở sẵn, người dùng chưa đổi. Tháng thiếu hoá đơn có thể là của khách cũ: khách mới vào sau thì không tự chọn.
+  const [roomGiven, setRoomGiven] = useState(!!startRoom);
   const [meterId, setMeterId] = useState<string | null>(null);
-  const [baseline, setBaseline] = useState<InvoiceEntryValues>(() => initialValues());
+  const [baseline, setBaseline] = useState<InvoiceEntryValues>(() => initialValues(startMonth));
   const [debtSources, setDebtSources] = useState<PreviousDebtSource[]>([]);
 
   const createMutation = useCreateInvoice({silent:true});
@@ -119,7 +126,7 @@ const GenerateInvoiceDialog = ({ open, onOpenChange }: GenerateInvoiceDialogProp
   const {data:rooms=[]}=roomsQuery;
   const form = useForm<CreateInvoiceValues>({
     resolver: zodResolver(createInvoiceSchema) as Resolver<CreateInvoiceValues>,
-    defaultValues: initialValues(),
+    defaultValues: initialValues(startMonth),
   });
   const {
     handleSubmit,
@@ -292,11 +299,13 @@ const GenerateInvoiceDialog = ({ open, onOpenChange }: GenerateInvoiceDialogProp
   const matchingContracts = useMemo(() => {
     if (!filterBuildingId || !filterRoomId) return [];
     return allActiveContracts.filter(
-      (c) => c.room?.building_id === filterBuildingId && c.room_id === filterRoomId,
+      (c) => c.room?.building_id === filterBuildingId && c.room_id === filterRoomId
+        && (!roomGiven || (c.start_billing_date || c.start_date) <= monthEndOf(watchedBillingMonth)),
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filterBuildingId, filterRoomId, allActiveContracts.length]);
+  }, [filterBuildingId, filterRoomId, roomGiven, watchedBillingMonth, allActiveContracts.length]);
   const multipleContractsWarning = matchingContracts.length > 1;
+  const noContractThen = roomGiven && !!contractsData && matchingContracts.length === 0 && !watchedContractId;
 
   useEffect(() => {
     if (!filterBuildingId || !filterRoomId) return;
@@ -308,6 +317,9 @@ const GenerateInvoiceDialog = ({ open, onOpenChange }: GenerateInvoiceDialogProp
       if (!matchingContracts.some((c) => c.id === watchedContractId)) {
         setValue('contract_id', '', { shouldValidate: false });
       }
+    } else if (roomGiven && watchedContractId) {
+      // Đổi về tháng khách này chưa vào thì bỏ chọn, kẻo hoá đơn tháng cũ rơi vào khách mới.
+      setValue('contract_id', '');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [filterBuildingId, filterRoomId, matchingContracts.length]);
@@ -416,6 +428,7 @@ const GenerateInvoiceDialog = ({ open, onOpenChange }: GenerateInvoiceDialogProp
     setDebtSources([]);
     setFilterBuildingId('');
     setFilterRoomId('');
+    setRoomGiven(false);
     setMeterId(null);
     if(!reconcileRequired) {setSubmitError(null);setCompletedInvoiceId(null);}
     onOpenChange(false);
@@ -494,7 +507,7 @@ const GenerateInvoiceDialog = ({ open, onOpenChange }: GenerateInvoiceDialogProp
             .insert(withOrg({
               user_id: user.id,
               meter_id: meterId,
-              reading_date: data.issue_date,
+              reading_date: closingDayIn(data.billing_month, data.issue_date),
               settlement_month: data.billing_month,
               previous_reading: data.prev_reading,
               current_reading: Number(data.current_reading),
@@ -547,6 +560,7 @@ const GenerateInvoiceDialog = ({ open, onOpenChange }: GenerateInvoiceDialogProp
             const next = value === '__all__' ? '' : value;
             setFilterBuildingId(next);
             setFilterRoomId('');
+            setRoomGiven(false);
             setValue('contract_id', '');
           }}
         >
@@ -567,6 +581,7 @@ const GenerateInvoiceDialog = ({ open, onOpenChange }: GenerateInvoiceDialogProp
           onValueChange={(value) => {
             const next = value === '__all__' ? '' : value;
             setFilterRoomId(next);
+            setRoomGiven(false);
             setValue('contract_id', '');
           }}
           disabled={!filterBuildingId}
@@ -638,7 +653,9 @@ const GenerateInvoiceDialog = ({ open, onOpenChange }: GenerateInvoiceDialogProp
         errors.contract_id?.message ||
         (multipleContractsWarning
           ? `Phòng này đang có ${matchingContracts.length} hợp đồng còn hiệu lực — vui lòng tự chọn đúng hợp đồng cần lập hoá đơn.`
-          : null)
+          : noContractThen
+            ? `Phòng này không có hợp đồng còn hiệu lực nào tính tiền trong tháng ${monthLabel(watchedBillingMonth)}. Khách của tháng đó đã trả phòng thì đừng lập cho khách mới.`
+            : null)
       }
       duplicate={
         existingInvoice

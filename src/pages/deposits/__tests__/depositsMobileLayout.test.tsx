@@ -142,4 +142,16 @@ describe("DepositsMobilePage · khung app", () => {
     chu.laChu = true;
     try { expect(nut()).toHaveLength(1); } finally { chu.laChu = false; }
   });
+
+  it('mở từ một phòng trên Bảng chính: nói rõ đang xem phòng nào, không trộn số tổng và khoản hoàn của phòng khác', () => {
+    sessionStorage.setItem("flt:deposits:room", '"r1"');
+    sessionStorage.setItem("flt:deposits:room-name", '"Toà A 101"');
+    try {
+      const { host } = dungKhung();
+      expect(host.querySelector('.mbody [role="status"]')?.textContent).toContain("Toà A 101");
+      expect(host.querySelector(".dp-kpi")).toBeNull();
+      expect(host.querySelector('[data-probe="pending-refund"], [data-probe="contract-refunds"]')).toBeNull();
+      expect(host.querySelector('[data-probe="room-reservations"]')).toBeTruthy();
+    } finally { sessionStorage.clear(); }
+  });
 });

@@ -25,6 +25,7 @@ import {
 import { useCanManageReceivingCashbooks } from "@/hooks/useCanManageReceivingCashbooks";
 import { deferDialog } from "@/lib/deferDialog";
 import { formatDate } from "@/lib/formatDate";
+import { useOpenedOnce } from "@/lib/openedWith";
 
 const ChuyenTienDialog = deferDialog(() => import("@/components/cashbooks/ChuyenTienDialog"));
 
@@ -54,7 +55,10 @@ export default function CashbooksMobilePage() {
   const {data,isLoading} = accountsQuery;
   const funds = (data?.data ?? []) as AccountWithBalance[];
 
-  const [detail, setDetail] = useState<AccountWithBalance | null>(null);
+  // Bảng chính mở trang này từ một sổ thì hiện luôn chi tiết sổ đó, tới khi người dùng đóng hoặc chọn sổ khác.
+  const openedId = useOpenedOnce("flt:cashbooks:book");
+  const [picked, setDetail] = useState<AccountWithBalance | null>();
+  const detail = picked === undefined ? funds.find((f) => f.id === openedId) ?? null : picked;
 
   const [fabOpen, setFabOpen] = useState(false);
   const [formOpen, setFormOpen] = useState(false);

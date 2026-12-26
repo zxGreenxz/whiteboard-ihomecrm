@@ -9,6 +9,7 @@ import {
   previousReadingWhenEditing,
   meterNameWhenEditing,
   type UnrecordedMeter,
+  type MeterReadingStart,
 } from './meterReadingFormUtils';
 import { useForm, useFieldArray } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -68,6 +69,7 @@ import { toast } from 'sonner';
 import { ImagePlus, Loader2 } from 'lucide-react';
 import { LoadingState } from '@/components/loading/LoadingState';
 import { todayISO } from '@/lib/collect';
+import { closingDayIn, vnTodayISO } from '@/lib/vnDate';
 import { focusFirstError } from '@/lib/formErrors';
 import {recordWriteMessage} from '@/lib/recordWriteOutcome';
 import { MeterReadingsRejectedError, meterRejectedRowText } from '@/lib/meterReadingRpc';
@@ -81,6 +83,8 @@ interface MeterReadingFormProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   reading: MeterReadingDetailed | null; // null = thêm mới, non-null = sửa
+  /** Chọn sẵn khi thêm mới. */
+  start?: MeterReadingStart;
 }
 
 // ============================================================================
@@ -100,7 +104,7 @@ const STORAGE_BUCKET = 'meter-images';
 // Component
 // ============================================================================
 
-const MeterReadingForm = ({ open, onOpenChange, reading }: MeterReadingFormProps) => {
+const MeterReadingForm = ({ open, onOpenChange, reading, start }: MeterReadingFormProps) => {
   const formRef = useRef<HTMLFormElement>(null);
   const busy=useRef(false);
   const draftKey=useRef<string|null>(null);
@@ -190,20 +194,21 @@ const MeterReadingForm = ({ open, onOpenChange, reading }: MeterReadingFormProps
       });
       setShowMetersTable(true);
     } else if (!reading && open) {
+      const month = start?.month ?? currentMonth;
       form.reset({
-        building_id: '',
+        building_id: start?.buildingId ?? '',
         room_id: '',
-        meter_type: DEFAULT_METER_TYPE,
-        settlement_month: currentMonth,
-        reading_date: todayISO(),
+        meter_type: start?.type ?? DEFAULT_METER_TYPE,
+        settlement_month: month,
+        reading_date: start?.day ?? todayISO(),
         readings: [],
       });
-      setSelectedBuildingId('');
+      setSelectedBuildingId(start?.buildingId ?? '');
       setShowMetersTable(false);
       setShowUnrecordedOnly(true);
       setValidationErrors({});
     }
-  }, [reading, open, form, currentMonth]);
+  }, [reading, open, form, currentMonth, start]);
 
   // Cast unrecorded meters to typed array
   const metersList: UnrecordedMeter[] = Array.isArray(unrecordedMeters)
@@ -524,6 +529,9 @@ const MeterReadingForm = ({ open, onOpenChange, reading }: MeterReadingFormProps
                           {...field}
                           onChange={(e) => {
                             field.onChange(e.target.value);
+                            if (!form.getValues('reading_date').startsWith(e.target.value)) {
+                              form.setValue('reading_date', closingDayIn(e.target.value, vnTodayISO()));
+                            }
                             setShowMetersTable(false);
                           }}
                           disabled={isEditing}

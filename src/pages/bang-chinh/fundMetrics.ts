@@ -271,7 +271,8 @@ export function oldDebtModel(debts: readonly DebtFact[], paid: readonly DebtPaym
   }
   const monthWord = (month: string) => `${monthNumber(month)}${month.slice(0, 4) === thisMonth.slice(0, 4) ? '' : `/${month.slice(0, 4)}`}`;
   const rows = [...byRoom].map(([key, list]): TileRow => {
-    const months = [...new Set(list.map((debt) => debt.month))].sort();
+    list.sort((a, b) => a.month.localeCompare(b.month));
+    const months = [...new Set(list.map((debt) => debt.month))];
     const [first] = list;
     return {
       id: `debt:${key}`, label: roomLabel(first?.buildingName ?? '', first?.roomName) || 'Chưa rõ phòng',
@@ -369,6 +370,7 @@ export function meterModel(
     return {
       id: `meters:${id}`, label: entry.name, buildingId: id, buildingName: entry.name, hint: `${formatCount(entry.open.length)} công tơ`,
       detail: entry.open.length === entry.all ? 'Chưa ghi công tơ nào' : rooms ? `ở ${formatCount(rooms)} phòng` : undefined,
+      group: entry.open.some((meter) => meter.type === 'ELECTRICITY') ? 'dien' : 'nuoc',
     };
   }).sort((a, b) => (byBuilding.get(b.buildingId ?? '')?.open.length ?? 0) - (byBuilding.get(a.buildingId ?? '')?.open.length ?? 0) || byPlace(a, b));
   const value = open.reduce((all, [, entry]) => all + entry.open.length, 0);
@@ -403,9 +405,10 @@ export interface InvoiceNoteFact {
   made: boolean;
 }
 
-export function uninvoicedModel(rooms: readonly InvoiceNoteFact[], madeToday: number): TileModel {
+export function uninvoicedModel(rooms: readonly InvoiceNoteFact[], madeToday: number, month: string): TileModel {
   const rows = rooms.filter((room) => !room.made).map((room): TileRow => ({
     id: `room:${room.roomId}`, label: roomLabel(room.buildingName, room.roomName), buildingId: room.buildingId, buildingName: room.buildingName,
+    month,
   })).sort(byPlace);
   const done = rooms.length - rows.length;
   return {

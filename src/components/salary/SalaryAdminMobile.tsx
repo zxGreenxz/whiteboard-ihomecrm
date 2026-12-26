@@ -38,6 +38,10 @@ const parseNum = (s: string) => parseInt((s || "").replace(/\D/g, ""), 10) || 0;
 
 interface AdminMobileProps {
   managers: SalManager[];
+  /** Người cần xem ngay khi mở trang. */
+  person?: string | null;
+  /** Người dùng đã đóng tấm của người đó, hoặc mở tấm khác. */
+  onPersonSeen?: () => void;
   period: { label: string; year: number };
   loading: boolean;
   locked: boolean;
@@ -838,7 +842,12 @@ export default function SalaryAdminMobile(props: AdminMobileProps) {
     onPrevMonth, onNextMonth, onRecompute } = props;
   const navigate = useNavigate();
   const [tab, setTab] = useState<Tab>("home");
-  const [sheet, setSheet] = useState<SheetState>(null);
+  // Mở từ một người trên Bảng chính thì hiện luôn bảng lương của người đó, tới khi người dùng đóng hoặc mở hộp khác. Phải báo
+  // cho trang nữa: đổi tháng thì trang dựng lại cả màn này.
+  const [picked, setPicked] = useState<SheetState>();
+  const setSheet = (next: SheetState) => { setPicked(next); props.onPersonSeen?.(); };
+  const first = managers.find((m) => m.id === props.person);
+  const sheet = picked === undefined && first && !loading ? { kind: "breakdown" as const, m: first } : picked;
   const [selfMember, setSelfMember] = useState<SalManager | null>(null);
   const [recomputing, setRecomputing] = useState(false);
   const recomputeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);

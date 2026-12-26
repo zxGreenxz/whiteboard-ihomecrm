@@ -86,12 +86,15 @@ it('công tơ: chỉ đếm công tơ chưa ghi; chỉ số của công tơ đã
   const model = meterModel([meter('1'), meter('2'), meter('3', 'b2')], [{ meterId: '1', day: TODAY }, { meterId: '3', day: '2026-12-22' }, { meterId: 'bo', day: TODAY }], TODAY);
   expect([model.value, model.progress?.done, model.today?.value, model.today?.yesterday]).toEqual([1, 2, 1, 1]);
   expect(Object.keys(model.done ?? {})).toEqual(['meters:b2']);
+  // Toà chỉ còn thiếu nước thì hộp ghi số mở ra ở mục nước.
+  const kinds = meterModel([meter('1'), { ...meter('2'), type: 'WATER' }, { ...meter('3', 'b2'), type: 'WATER' }], [], TODAY);
+  expect(kinds.rows.map((item) => [item.buildingId, item.group])).toEqual([['b1', 'dien'], ['b2', 'nuoc']]);
 });
 
 it('lập xong hoá đơn của một phòng là tin «đã lập», không phải «không còn phải lập»', () => {
   const room = (roomId: string, made: boolean) => ({ roomId, roomName: roomId, buildingId: 'b', buildingName: 'A', made });
-  const before = uninvoicedModel([room('1', false), room('2', false)], 0);
-  const after = uninvoicedModel([room('1', true), room('2', false)], 1);
+  const before = uninvoicedModel([room('1', false), room('2', false)], 0, '2026-12');
+  const after = uninvoicedModel([room('1', true), room('2', false)], 1, '2026-12');
   expect(diffTile('chua-lap-hd', markOf(before, 1), after, 2)?.text).toBe('Đã lập hoá đơn A 1');
 });
 

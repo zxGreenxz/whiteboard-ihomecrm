@@ -55,12 +55,18 @@ function filtersOf(tileId: TileId, row: TileRow): Record<string, unknown> | unde
       return { 'flt:thu-tien:fee-cat': tileId === 'chu-nha' ? 'tien_nha' : feePageOf(feeOf(row)), 'flt:thu-tien:fee-bld': row.buildingId };
     case 'tien-quy': {
       const name = searchableName(row.label);
-      return { 'flt:cashbooks:searchQuery': name, 'flt:cashbooks:search': name };
+      return { 'flt:cashbooks:searchQuery': name, 'flt:cashbooks:search': name, 'flt:cashbooks:book': idOf(row) };
     }
+    case 'cho-coc':
+    case 'cho-ky':
+      return { 'flt:deposits:room': idOf(row), 'flt:deposits:room-name': row.label };
+    case 'dang-cam':
+      return { 'flt:rpt-ban-giao:account': idOf(row) };
     case 'luong':
       return { 'flt:salary-manager:tab': 'people', 'flt:salary-manager:person': idOf(row) };
     case 'no-cu':
-      return row.month ? { 'flt:thu-tien:month': row.month } : undefined;
+      // Hoá đơn xếp theo tháng, nên tờ cuối là của tháng gần nhất.
+      return row.month ? { 'flt:thu-tien:month': row.month, 'flt:thu-tien:invoice': row.refs?.at(-1)?.id } : undefined;
     case 'vat-tu':
       return { 'flt:materials:search': row.label };
     default:
@@ -99,6 +105,9 @@ export function rowAction(tileId: TileId, row: TileRow, perms: PermsLike, page: 
   const record = recordOf(tileId, row, perms);
   const see = (what: string): RowAction => ({ label: `Xem ${what}`, open: record ? { path: record } : onPage });
   const work = (label: string, allowed: boolean, what: string): RowAction => (allowed ? { label, open: onPage } : see(what));
+  /** Trang mở ra kèm sẵn hộp nhập, chỉ khi người xem được nhập. */
+  const enter = (label: string, allowed: boolean, what: string, form: Record<string, string>): RowAction =>
+    (allowed ? { label, open: { ...onPage, filters: form } } : { label: `Xem ${what}`, open: onPage });
   switch (tileId) {
     case 'phong-trong':
       return work('Giữ chỗ', page === SALE_PAGE && row.group !== 'sap-trong'
@@ -141,15 +150,15 @@ export function rowAction(tileId: TileId, row: TileRow, perms: PermsLike, page: 
     case 'loi-nhuan':
       return { label: 'Báo cáo', open: onPage };
     case 'chua-ghi-so':
-      return { label: can('meter_readings', 'create') ? 'Ghi số' : 'Xem chỉ số', open: onPage };
+      return enter('Ghi số', can('meter_readings', 'create'), 'chỉ số', { 'flt:meter-readings:new': row.group === 'nuoc' ? 'WATER' : 'ELECTRICITY' });
     case 'chua-lap-hd':
-      return { label: can('invoices', 'create') ? 'Lập hoá đơn' : 'Xem hoá đơn', open: onPage };
+      return enter('Lập hoá đơn', can('invoices', 'create'), 'hoá đơn', { 'flt:invoices:new': [row.buildingId, idOf(row), row.month].join(':') });
     case 'qua-han':
       return see('việc');
     case 'mat-mang':
       return see('mạng');
     case 'diem-danh':
-      return { label: 'Xem ngày công', open: onPage };
+      return { label: 'Xem ngày công', open: { path: `/my-day/nguoi/${idOf(row)}` } };
     case 'vat-tu':
       return { label: 'Xem kho', open: onPage };
   }
