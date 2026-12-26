@@ -30,7 +30,6 @@ import { Card } from "@/components/ui/card";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   useReservationDeposits,
-  useReservationDepositSummary,
   type ReservationDepositRow,
 } from "@/hooks/useDeposits";
 import {
@@ -389,8 +388,6 @@ const DepositsDesktop = () => {
   // một nhóm trong nửa giây còn hơn tô đỏ nhầm.
   const reservationHoldDeadlinesQuery = useReservationHoldDeadlines();
   const { data: holdTerms = {} } = reservationHoldDeadlinesQuery;
-  const reservationDepositSummaryQuery = useReservationDepositSummary(buildingIds);
-  const { data: resvSummary } = reservationDepositSummaryQuery;
   // KPI "Đã hoàn cọc" = TIỀN THẬT ĐÃ RA KHỎI KÉT (quyết định của chủ 30/07,
   // §1ter.1) ⇒ phải lấy từ server, xem khối chú thích ở `refundKpi` bên dưới.
   const refundForfeitSummaryQuery = useRefundForfeitSummary(buildingIds);
@@ -487,7 +484,7 @@ const DepositsDesktop = () => {
     };
   }, [heldAgg, refundKpi, rfSummary, rfReconciles, reservationSettlementSummary]);
 
-  // Giữ chỗ đang giữ (phiếu thu cọc mồ côi đã duyệt) — RPC aggregate.
+  // Dùng số thực nhận đã xác minh trên danh sách giữ chỗ, không tải thêm tổng theo mệnh giá.
   const openHolds=useMemo(()=>summarizeOpenHolds(reservations),[reservations]);
   const holdingAmount=openHolds.paid;
 
@@ -614,7 +611,7 @@ const DepositsDesktop = () => {
 
         {/* Màn tiền: dải KPI cộng từ nhiều nguồn nên vẫn chờ đủ tám nguồn (thiếu một nguồn
             không được thành số 0); lúc chờ là khối xám dạng thẻ số (chủ chốt 02/10/2026). */}
-        <QueryRegion label="cọc và kỳ hạn xử lý" queries={[heldDepositsQuery, depositRefundsForfeitsQuery, reservationDepositsQuery, heldDepositSummaryQuery, reservationHoldDeadlinesQuery, reservationDepositSummaryQuery, refundForfeitSummaryQuery, reservationDepositSettlementSummaryQuery]} skeleton="cards" rows={4}>
+        <QueryRegion label="cọc và kỳ hạn xử lý" queries={[heldDepositsQuery, depositRefundsForfeitsQuery, reservationDepositsQuery, heldDepositSummaryQuery, reservationHoldDeadlinesQuery, refundForfeitSummaryQuery, reservationDepositSettlementSummaryQuery]} skeleton="cards" rows={4}>
         {onlyRoom.bar ?? (<>
         {/* ===== DẢI KPI — luôn hiện, không nằm trong tab nào ===== */}
         <Card className="flex flex-wrap items-center gap-y-4 px-5 py-4">

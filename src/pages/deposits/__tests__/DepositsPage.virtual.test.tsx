@@ -15,6 +15,7 @@ const fx = vi.hoisted(() => ({
   held: [] as unknown[],
   refunds: [] as unknown[],
   reservations: [] as unknown[],
+  unusedSummary: vi.fn(() => ({ data: undefined })),
   laChu: false,
 }));
 
@@ -59,7 +60,7 @@ vi.mock("@/hooks/useDepositDashboard", async (importOriginal) => ({
 }));
 vi.mock("@/hooks/useDeposits", () => ({
   useReservationDeposits: () => ({ data: fx.reservations, isLoading: false }),
-  useReservationDepositSummary: () => ({ data: {holdingCount:0,holdingAmount:0,pendingCount:0,pendingAmount:0} }),
+  useReservationDepositSummary: fx.unusedSummary,
 }));
 vi.mock("@/hooks/useReservationHoldDeadlines", () => ({ useReservationHoldDeadlines: () => ({ data: {} }) }));
 vi.mock("@/components/buildings/BuildingFilterSelect", () => ({ BuildingFilterSelect: () => null }));
@@ -177,6 +178,17 @@ describe("DepositsPage · sổ cọc đầy đủ với danh sách dài", () => 
     console.log(`[đo DOM] DepositsPage tab refunds 500 hồ sơ → ${soDong} <tr> trong tbody`);
     expect(soDong, `tbody đang chứa ${soDong} dòng`).toBeLessThan(50);
     expect(soDong).toBeGreaterThan(0);
+  });
+
+  it("chỉ tính số đã nhận từ danh sách giữ chỗ, không tải thêm bảng tổng cũ", () => {
+    fx.unusedSummary.mockClear();
+    fx.reservations = [
+      { ...giuCho(1), received_fact_status: "VERIFIED", received_amount: 321_000 },
+      { ...giuCho(2), received_fact_status: "UNKNOWN" },
+    ];
+    render(<DepositsPage />);
+    expect(screen.getAllByText(/321\.000/).length).toBeGreaterThan(0);
+    expect(fx.unusedSummary).not.toHaveBeenCalled();
   });
 
   it("tab Phiếu giữ chỗ: 500 phiếu → cửa sổ dòng nhỏ; thẻ đếm và tìm kiếm chạy trên cả 500", () => {
