@@ -166,9 +166,11 @@ describe("live camera browser lifecycle", () => {
         return new Map([["video", { type: "inbound-rtp", kind: "video", framesDecoded: 25 }]]);
       });
     }
+    // Lượt khách ở giây 24 còn chờ khi vượt ngưỡng mất hình 30 giây.
+    await vi.advanceTimersByTimeAsync(20_000);
     let finish!: (response: Response) => void;
-    request.mockImplementationOnce(() => new Promise<Response>((resolve) => { finish = resolve; }));
-    await vi.advanceTimersByTimeAsync(25_000);
+    request.mockClear().mockImplementationOnce(() => new Promise<Response>((resolve) => { finish = resolve; }));
+    await vi.advanceTimersByTimeAsync(4_000);
     peer.connectionState = "failed";
     peer.onconnectionstatechange!();
     peer.getStats.mockClear();
@@ -180,6 +182,8 @@ describe("live camera browser lifecycle", () => {
     expect(callbacks.onState).toHaveBeenCalledWith("stalled", "Đang kiểm tra kết nối video…");
     expect(callbacks.onState).not.toHaveBeenCalledWith("playing");
     expect(callbacks.onState).toHaveBeenLastCalledWith("error", "Lượt chia sẻ đã hết hạn hoặc đã bị thu hồi.");
+    expect(request.mock.calls.map(([url, init]) => [init?.method, String(url).split("/sessions/")[1]]))
+      .toEqual([["POST", sessionId + "/renew"]]);
     expect(peer.getStats).not.toHaveBeenCalled();
     expect(peer.close).toHaveBeenCalledOnce();
   });

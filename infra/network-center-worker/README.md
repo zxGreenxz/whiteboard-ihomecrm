@@ -81,8 +81,12 @@ chỉ có `Replay_NN` vẫn tải được bản ghi kênh khác qua `loadfile.c
 `cs_…`; trình duyệt gửi chuỗi đó làm Bearer tới gateway thay cho JWT.
 
 Gateway hỏi RPC `camera_share_authorize_v1` bằng publishable key ở mỗi lần phát, tua
-và gia hạn (25 giây một lần), nên hết hạn hoặc thu hồi cắt hình trong tối đa một kỳ
-lease (75 giây). Chuỗi phiên chỉ dùng được cho `GET /recorders/:id`, `/playback` và
+và gia hạn. Chỉ khi có phiên phát qua liên kết, trình duyệt mới gia hạn mỗi 4 giây
+để kịp ngắt trong khoảng 5 giây khi mạng ổn định. Tạm dừng hoặc thoát thì dừng gia
+hạn. Nhân viên trong CRM vẫn gia hạn mỗi 25 giây. Nếu mất kết nối hoặc trình duyệt
+hoãn bộ đếm khi chạy nền, thời hạn dự phòng tại cổng vẫn là 75 giây. Khi xác nhận chính chuỗi đã mở luồng không còn hiệu lực lúc gia hạn,
+tua hoặc dừng, cổng đóng ngay luồng đó. Lỗi kết nối khi kiểm quyền và chuỗi bị từ chối
+của thiết bị khác không kích hoạt việc đóng sớm. Chuỗi phiên chỉ dùng được cho `GET /recorders/:id`, `/playback` và
 `/sessions/:id[/renew|/playback]`; live, live-view, archive và ảnh thu nhỏ `/preview`
 trả 403 `SHARE_SCOPE_DENIED` (ảnh thu nhỏ dùng chung hai chỗ toàn gateway với nhân viên).
 Khung giờ của lượt chia sẻ luôn nằm trong quá khứ lúc tạo, nên khách không theo dõi
@@ -708,7 +712,10 @@ MediaMTX cho encoder đọc/publish qua RTSP TCP chỉ tại `127.0.0.1:18895`; 
 publish chỉ nhận tên `playback-<uuid>`. FFmpeg chỉ nhận URL loopback không chứa
 credential, một thread giải mã/mã hóa và không tự khởi động lại. RTCP của đầu ghi
 khi tăng tốc có thể làm timestamp FFmpeg nhảy ngược; luồng chuyển mã dùng đồng hồ
-thực để phát ổn định, UI nhân theo tốc độ để ước tính vị trí. Dấu giờ trên hình
+thực để phát ổn định. Với luồng xem lại có chuyển mã, `force-cfr=0` để x264 dùng thời
+gian nhận thực tế. Nếu ép nhịp cố định, một số bản FFmpeg có thể làm cạn bộ đệm và
+chỉ còn hình xám dù vẫn có khung mới. Khi kiểm, phát mẫu màu chuyển động trên 15 giây,
+đối chiếu điểm ảnh sau tua và đổi tốc độ. UI nhân theo tốc độ để ước tính vị trí. Dấu giờ trên hình
 vẫn là giờ đầu ghi. Luồng client cũ không chuyển mã dùng RTP gốc. Media chờ reader
 PLAY trước khi yêu cầu bản ghi, tránh mất keyframe đầu. Lệnh tua được xác nhận
 sau PLAY thành công, timeout 3 giây; về 1× bỏ hẳn Scale vì firmware đầu ghi trả

@@ -237,7 +237,9 @@ export class CameraLiveConnection {
       if (this.stopped) { void this.releaseSession(); return; }
       await peer.setRemoteDescription({ type: "answer", sdp: session.answer });
       if (this.stopped || this.transportLost) return;
-      this.renewTimer = setInterval(() => { void this.renew(); }, 25_000);
+      // Allow about a second for the guest's revocation check to reach the gateway and return.
+      const renewEveryMs = this.options.accessToken === undefined ? 25_000 : 4_000;
+      this.renewTimer = setInterval(() => { void this.renew(); }, renewEveryMs);
       let frames = 0; let changedAt = Date.now(); let stalled = false;
       this.statsTimer = setInterval(() => {
         if (this.checking || this.stopped || this.transportLost) return;
@@ -261,11 +263,25 @@ export class CameraLiveConnection {
       if (!this.stopped) this.fail(error instanceof CameraLiveError ? error.message : "Không thể phát video trên trình duyệt này.", error instanceof CameraLiveError ? error.code : undefined);
     }
   }
+  private async updateSession(id: string, seek?: { time: string; speed: number }) {
+    const action = seek ? "playback" : "renew";
+    try {
+      return await liveRequest(`/sessions/${id}/${action}`, "POST", seek && JSON.stringify(seek), this.abort.signal, "application/json", undefined, this.options.accessToken);
+    } catch (error) {
+      // The gateway has already closed this guest stream. Still release normally on a
+      // network or authorization service failure, when the encoder might still be held.
+      if (this.sessionId === id && this.options.accessToken !== undefined && error instanceof CameraLiveError
+        && (error.code === "SHARE_ENDED" || error.code === "SESSION_NOT_FOUND")) {
+        this.sessionId = undefined;
+      }
+      throw error;
+    }
+  }
   async seek(time: number, speed: number) {
     await this.starting;
     if (this.stopped || !this.sessionId) throw new CameraLiveError("SESSION_EXPIRED");
     const iso = new Date(time).toISOString();
-    const result = z.object({ time: z.literal(iso), speed: z.literal(speed), expiresAt: z.number() }).parse(await liveRequest(`/sessions/${this.sessionId}/playback`, "POST", JSON.stringify({ time: iso, speed }), this.abort.signal, "application/json", undefined, this.options.accessToken));
+    const result = z.object({ time: z.literal(iso), speed: z.literal(speed), expiresAt: z.number() }).parse(await this.updateSession(this.sessionId, { time: iso, speed }));
     if (this.stopped) throw new CameraLiveError("SESSION_EXPIRED");
     return result;
   }
@@ -278,7 +294,7 @@ export class CameraLiveConnection {
     if (this.renewing || this.stopped) return;
     this.renewing = true;
     try {
-      if (this.sessionId) await liveRequest(`/sessions/${this.sessionId}/renew`, "POST", undefined, this.abort.signal, undefined, undefined, this.options.accessToken);
+      if (this.sessionId) await this.updateSession(this.sessionId);
     } catch (error) {
       if (this.stopped) return;
       if (!this.transportLost || (error instanceof CameraLiveError && SESSION_ENDED.includes(error.code))) {
