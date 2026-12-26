@@ -9,6 +9,7 @@ import { ledger, type Cursor, type Incoming, type VoucherFilter } from '@/lib/ba
 import { BankError, type Match } from '@/lib/bank-reconcile/service';
 import { methodText, dateText, errorMessage, messages, moneyText, vnDay, vnTime } from '@/lib/bank-reconcile/messages';
 import { ledgerKey, ledgerOptions, type LedgerAccess } from '@/lib/bank-reconcile/useLedger';
+import { useLedgerRoute } from '@/lib/bank-reconcile/useLedgerRoute';
 import { useDenied } from '@/lib/bank-reconcile/queries';
 import { prepareCollection } from '@/lib/bank-reconcile/transfer';
 import { BankBadge } from './LedgerSlot';
@@ -34,13 +35,17 @@ function defaultFilters() {
 
 type Props = { access: LedgerAccess; open: (id: string) => void };
 export default function Reconciliation({ access, open }: Props) {
-  const [incoming, setIncoming] = useState(false);
+  const { section, setSection } = useLedgerRoute();
+  const incoming = section === 'tien-vao';
   const [settings, setSettings] = useState(false);
   const [editing, setEditing] = useState(false);
   const [selected, setSelected] = useState(0);
   const [draft, setDraft] = useState(defaultFilters);
   const [filters, setFilters] = useState(defaultFilters);
-  const [pages, setPages] = useState<(Cursor | null)[]>([null]);
+  // Khi một liên kết đổi nhánh ngay trên trang này, không gửi con trỏ của danh sách cũ.
+  const [paging, setPaging] = useState<{ incoming: boolean; pages: (Cursor | null)[] }>({ incoming, pages: [null] });
+  const pages = paging.incoming === incoming ? paging.pages : [null];
+  const setPages = (pages: (Cursor | null)[]) => setPaging({ incoming, pages });
   const accounts = useAccounts({ history: true });
   const buildings = useBuildings({ includeVirtual: true });
   const books = (accounts.data ?? []).filter(b => b.organization_id === access.org && !b.is_virtual);
@@ -87,16 +92,24 @@ export default function Reconciliation({ access, open }: Props) {
       </div>
     </div>
     {access.owner && settings && <div className="space-y-2 rounded-lg bg-muted p-3">
-      <p>Chủ công ty và người được cấp quyền “Xác nhận đối soát chuyển khoản” có thể xác nhận ghép khi công tắc này bật.</p>
       <CompanySwitches scope={access} />
     </div>}
     <div className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
       {['Phiếu thu chuyển khoản', 'Tiền vào chưa có phiếu'].map((title, i) => <button key={title}
         className="min-h-11 rounded-md px-2 py-1 font-medium aria-pressed:bg-background aria-pressed:shadow-sm"
         aria-pressed={incoming === !!i} onClick={() => {
-          setIncoming(!!i); setPages([null]); setDraft(filters);
+          setSection(i ? 'tien-vao' : 'phieu-thu'); setPages([null]); setDraft(filters);
         }}>{title}</button>)}
     </div>
+    <p className="text-sm leading-5 text-muted-foreground">
+      {incoming ? <>
+        <strong className="text-foreground">Mở Thu tiền chỉ điền trước thông tin.</strong>{' '}
+        Kiểm tra người chuyển, phòng và kỳ hóa đơn trước khi thu. Nếu đã có phiếu, hãy chuyển sang Phiếu thu chuyển khoản để ghép, đừng thu lại.
+      </> : <>
+        <strong className="text-foreground">Mở phiếu để so với tiền vào.</strong>{' '}
+        Kiểm tra sổ nhận, số tiền và ngày chuyển trước khi ghép. Ghép hoặc gỡ ghép không thay đổi khoản đã thu và công nợ.
+      </>}
+    </p>
     <form className={(editing || needBook ? 'grid' : 'hidden') + ' grid-cols-2 items-end gap-3 text-xs font-medium md:grid md:grid-cols-4 xl:grid-cols-7'}
       onSubmit={event => { event.preventDefault(); if (valid) { setFilters(draft); setEditing(false); setPages([null]); } }}>
       <label className="min-w-0">Từ ngày<input className={field} type="date" required {...select('from')} /></label>
@@ -169,11 +182,14 @@ function Credit({ item, access, accountId, book, home }: {
     </div>
     <p>{item.payerName || messages['bank:payer']}</p>
     {!item.roomHints.length && <p>{messages.room_unknown} {item.match.reasons.map(code => messages[code]).join(' ')}</p>}
+    {item.roomHints.length > 1 && <p className="rounded-md bg-amber-50 px-3 py-2 font-medium text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+      Có nhiều gợi ý cho cùng một khoản tiền. Xác minh đúng phòng và kỳ hóa đơn trước khi chọn.
+    </p>}
     {item.roomHints.map((hint, i) => <div key={i} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted p-3">
       <div className="min-w-0 flex-auto break-words">
         <strong>{home(hint.buildingId)} · Phòng {hint.roomName}{hint.customerName && ' · Khách ' + hint.customerName}</strong>
         {hint.billingMonth && <p>Kỳ {hint.billingMonth.slice(0, 7).split('-').reverse().join('/')}</p>}
-        <p className="mt-1 text-xs leading-5">{hint.reason === 'crm:confirmed_payer'
+        <p className={hint.reason === 'crm:due_only' ? 'mt-1 font-medium text-amber-900 dark:text-amber-100' : 'mt-1 text-xs leading-5'}>{hint.reason === 'crm:confirmed_payer'
           ? (item.payerName || 'Người này') + ' đã chuyển cho phòng này ' + hint.count + ' lần trước.'
           : messages[hint.reason]}</p>
       </div>

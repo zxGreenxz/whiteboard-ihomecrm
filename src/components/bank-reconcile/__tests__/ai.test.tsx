@@ -4,15 +4,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ai, type AIResult as Result, canRank } from '@/lib/bank-reconcile/ai';
 import { bank, type Match, type Preview } from '@/lib/bank-reconcile/service';
-import { cleanJpeg, moveBox } from '@/lib/bank-reconcile/crop';
+import { cleanJpeg, prepareBillImage } from '@/lib/bank-reconcile/crop';
 import { ReconcileContext } from '@/lib/bank-reconcile/context';
 import AIResult from '../AIResult';
-import BillCrop from '../BillCrop';
 import { TransferStatus } from '../TransferStatus';
 import { CompanySwitches } from '../CompanySwitches';
 
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
-vi.mock('@/lib/storage', () => ({ parseStorageRef: () => null }));
+const { parseRef, sign } = vi.hoisted(() => ({ parseRef: vi.fn(), sign: vi.fn() }));
+vi.mock('@/lib/storage', () => ({ parseStorageRef: parseRef, createSignedUrlFromStored: sign }));
 const scope = { org: 'o', actor: 'a', permissions: 1, afterSave: vi.fn() };
 const target: Preview = {
   invoiceId: 'i',
@@ -36,9 +36,23 @@ const match: Match = {
 const props = { scope, target, match, day: target.day, amount: target.amount, image: 'blob:one' };
 const raw = '\xff\xd8\xff\xe2\0\x05ICC\xff\xda\0\x03x\xff\xd9';
 const jpeg = (value: string) => 'data:image/jpeg;base64,' + btoa(value);
-const masked = jpeg(raw.replace('\xff\xe2\0\x05ICC', ''));
-const fillRect = vi.fn();
+const cleaned = jpeg(raw.replace('\xff\xe2\0\x05ICC', ''));
+const fillRect = vi.fn(), drawImage = vi.fn(), decode = vi.fn();
+let dimensions: { width: number; height: number };
 beforeEach(() => {
+  parseRef.mockReset();
+  sign.mockReset();
+  decode.mockReset().mockResolvedValue(undefined);
+  dimensions = { width: 3000, height: 1700 };
+  vi.stubGlobal('Image', class {
+    constructor() {
+      const img = document.createElement('img');
+      Object.defineProperties(img, {
+        naturalWidth: { value: dimensions.width }, naturalHeight: { value: dimensions.height }, decode: { value: decode },
+      });
+      return img;
+    }
+  });
   vi.stubGlobal(
     'fetch',
     vi.fn().mockResolvedValue({ ok: true, blob: async () => new Blob(['image'], { type: 'image/jpeg' }) }),
@@ -48,7 +62,7 @@ beforeEach(() => {
     Object.assign(class extends URL {}, { createObjectURL: () => 'blob:local', revokeObjectURL: vi.fn() }),
   );
   vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
-    { drawImage: vi.fn(), fillRect } as unknown as CanvasRenderingContext2D,
+    { drawImage, fillRect } as unknown as CanvasRenderingContext2D,
   );
   vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(jpeg(raw));
 });
@@ -58,32 +72,128 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();
 });
-async function preview() {
-  const img = await screen.findByAltText('Ảnh gốc trên máy');
-  Object.defineProperties(img, { naturalWidth: { value: 3000 }, naturalHeight: { value: 1700 } });
-  fireEvent.load(img);
-  fireEvent.click(screen.getByText('+ Thêm ô che'));
-  const box = screen.getAllByRole('button', { name: 'Ô che 1' })[0];
-  fireEvent.keyDown(box, { key: 'ArrowRight', shiftKey: true });
-  expect(box.style.width).toBe('61%');
-  fireEvent.click(screen.getByText('Xem trước bản gửi'));
-  expect(screen.getByAltText('Bản đã cắt và che sẽ gửi').getAttribute('src')).toBe(masked);
-  const send = screen.getByText('Gửi cho AI đọc') as HTMLButtonElement;
-  expect(send.disabled).toBe(true);
-  fireEvent.click(screen.getByRole('checkbox'));
-  fireEvent.click(send);
-}
-it('cắt, che, bỏ metadata, cần duyệt trước khi gửi đúng bản xem trước', async () => {
-  const send = vi.fn();
-  render(<BillCrop source='blob:one' stored={false} send={send} close={vi.fn()} />);
-  await preview();
-  expect(fillRect).toHaveBeenCalledTimes(2);
-  expect(fillRect.mock.calls[0][2]).toBe(1600);
-  expect(send).toHaveBeenCalledExactlyOnceWith(masked);
-  expect(cleanJpeg(jpeg(raw))).toBe(masked);
-  expect(moveBox({ x: 0, y: 0, w: 60, h: 60 }, 127, -5, false)).toEqual({ x: 40, y: 0, w: 60, h: 60 });
+const action = 'Gửi cả ảnh bill cho AI';
+const button = () => screen.getByRole('button', { name: action });
+
+it('thông báo 9router trước một lần bấm, gửi trọn ảnh thu nhỏ đã bỏ metadata và không gửi lặp', async () => {
+  const send = vi.spyOn(ai, 'send').mockResolvedValue({ state: 'done', facts: { status: 'success', payer: 'MẪU' } });
+  render(<AIResult {...props} />);
+  const submit = button();
+  expect(document.getElementById(submit.getAttribute('aria-describedby')!)?.textContent)
+    .toContain('9router sẽ nhận toàn bộ ảnh bill');
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.click(submit);
+  expect(submit.hasAttribute('disabled')).toBe(true);
+  fireEvent.click(submit);
+  await screen.findByText(/MẪU/);
+  expect(fetch).toHaveBeenCalledExactlyOnceWith('blob:one', {
+    signal: expect.any(AbortSignal), credentials: 'omit', redirect: 'error',
+  });
+  expect(fillRect).toHaveBeenCalledExactlyOnceWith(0, 0, 1600, 907);
+  expect(drawImage).toHaveBeenCalledExactlyOnceWith(expect.any(HTMLImageElement), 0, 0, 1600, 907);
+  expect(send).toHaveBeenCalledExactlyOnceWith(scope, target, match, expect.any(AbortSignal), cleaned, undefined);
+  expect(cleanJpeg(jpeg(raw))).toBe(cleaned);
+  expect(URL.revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:local');
 });
-it('không gửi ảnh gốc, đổi ảnh bỏ phản hồi cũ kể cả khi máy chủ không hủy', async () => {
+
+it.each([[888, 3200, 444, 1600], [360, 700, 360, 700]])(
+  'giữ đủ khung ảnh %i × %i, không phóng ảnh nhỏ', async (width, height, w, h) => {
+    dimensions = { width, height };
+    await expect(prepareBillImage('blob:one', false, new AbortController().signal)).resolves.toBe(cleaned);
+    expect(drawImage).toHaveBeenCalledExactlyOnceWith(expect.any(HTMLImageElement), 0, 0, w, h);
+  },
+);
+
+it('ảnh đã lưu chỉ ký sau khi bấm, dùng đúng số ảnh và mã chứng từ đã được cấp', async () => {
+  const proofId = 'a'.repeat(64);
+  const saved = { voucherId: 'v' };
+  vi.spyOn(ai, 'proofs').mockResolvedValue([{ url: 'stored', number: 2, proofId, reused: false }]);
+  const send = vi.spyOn(ai, 'send').mockResolvedValue({ state: 'quota' });
+  parseRef.mockReturnValue({ bucket: 'payment-receipts', path: 'bill.jpg' });
+  sign.mockResolvedValue('https://storage.invalid/image');
+  render(<AIResult {...props} image={null} target={saved} attachments={['unavailable', 'stored']} />);
+  const sendSecond = await screen.findByRole('button', { name: 'Gửi cả ảnh bill 2 cho AI' });
+  expect(sign).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+  fireEvent.click(sendSecond);
+  await screen.findByText(/Đã hết lượt AI/);
+  expect(sign).toHaveBeenCalledExactlyOnceWith('stored');
+  expect(send).toHaveBeenCalledExactlyOnceWith(scope, saved, match, expect.any(AbortSignal), cleaned, proofId);
+});
+
+it('không tải ảnh khi đổi quyền trong lúc chờ ký', async () => {
+  let finish!: (url: string) => void;
+  vi.spyOn(ai, 'proofs').mockResolvedValue([{ url: 'stored', number: 1, proofId: 'a'.repeat(64), reused: false }]);
+  const send = vi.spyOn(ai, 'send');
+  parseRef.mockReturnValue({ bucket: 'income-expense-attachments', path: 'receipt.webp' });
+  sign.mockReturnValue(new Promise<string>(resolve => { finish = resolve; }));
+  const data = { ...props, image: null, target: { voucherId: 'v' }, attachments: ['stored'] };
+  const page = render(<AIResult {...data} />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Gửi cả ảnh bill 1 cho AI' }));
+  await waitFor(() => expect(sign).toHaveBeenCalledOnce());
+  page.rerender(<AIResult {...data} scope={{ ...scope, permissions: 2 }} />);
+  await act(async () => { finish('https://storage.invalid/image'); });
+  expect(fetch).not.toHaveBeenCalled();
+  expect(send).not.toHaveBeenCalled();
+});
+
+it.each([
+  ['https://outside.invalid/bill.jpg', false, 'payment-receipts'],
+  ['bill.pdf', true, 'payment-receipts'],
+  ['folder/xac-nhan-noi-bo-a.jpg', true, 'income-expense-attachments'],
+  ['bill.jpg', true, 'unknown'],
+] as const)('từ chối nguồn không hợp lệ %s', async (url, stored, bucket) => {
+  parseRef.mockReturnValue({ bucket, path: url });
+  await expect(prepareBillImage(url, stored, new AbortController().signal)).rejects.toThrow();
+  expect(sign).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('đổi ảnh trong khi giải mã thu hồi URL ngay và không gửi ảnh cũ khi giải mã xong', async () => {
+  let finish!: () => void;
+  decode.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve; }));
+  const send = vi.spyOn(ai, 'send');
+  const page = render(<AIResult {...props} />);
+  fireEvent.click(button());
+  await waitFor(() => expect(decode).toHaveBeenCalledOnce());
+  page.rerender(<AIResult {...props} image='blob:two' />);
+  expect(URL.revokeObjectURL).toHaveBeenCalledExactlyOnceWith('blob:local');
+  await act(async () => { finish(); });
+  expect(URL.revokeObjectURL).toHaveBeenCalledOnce();
+  expect(send).not.toHaveBeenCalled();
+  expect(button().hasAttribute('disabled')).toBe(false);
+});
+
+it('ảnh lỗi chỉ thử lại sau khi bấm, lần sau thành công và không rò URL', async () => {
+  const send = vi.spyOn(ai, 'send').mockResolvedValue({ state: 'unknown' });
+  decode.mockRejectedValueOnce(new Error('decode failed'));
+  render(<AIResult {...props} />);
+  fireEvent.click(button());
+  await screen.findByText(/Chưa gửi ảnh/);
+  expect(send).not.toHaveBeenCalled();
+  expect(URL.revokeObjectURL).toHaveBeenCalledOnce();
+  fireEvent.click(button());
+  await screen.findByText(/không tự gửi lại/);
+  expect(send).toHaveBeenCalledOnce();
+  expect(URL.revokeObjectURL).toHaveBeenCalledTimes(2);
+});
+
+it('không gửi khi JPEG vẫn quá 2 MiB sau các mức nén', async () => {
+  const send = vi.spyOn(ai, 'send');
+  const oversize = raw.slice(0, -2) + 'x'.repeat(2 * 1024 * 1024) + raw.slice(-2);
+  vi.stubGlobal('atob', () => oversize);
+  render(<AIResult {...props} />);
+  fireEvent.click(button());
+  await screen.findByText(/2 MiB/);
+  expect(HTMLCanvasElement.prototype.toDataURL).toHaveBeenCalledTimes(4);
+  expect(URL.revokeObjectURL).toHaveBeenCalledOnce();
+  expect(send).not.toHaveBeenCalled();
+});
+
+it('đổi ảnh hủy lần gửi và bỏ phản hồi cũ kể cả khi máy chủ không hủy', async () => {
   let done!: (result: Result) => void;
   const send = vi.spyOn(ai, 'send').mockImplementation(() =>
     new Promise((resolve) => {
@@ -91,11 +201,9 @@ it('không gửi ảnh gốc, đổi ảnh bỏ phản hồi cũ kể cả khi m
     })
   );
   const app = render(<AIResult {...props} />);
-  expect(send).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText('Cắt và che ảnh bill'));
-  await preview();
-  expect(send).toHaveBeenCalledOnce();
-  expect(send.mock.calls[0][4]).toBe(masked);
+  fireEvent.click(button());
+  await waitFor(() => expect(send).toHaveBeenCalledOnce());
+  expect(send.mock.calls[0][4]).toBe(cleaned);
   app.rerender(<AIResult {...props} image='blob:two' />);
   expect(send.mock.calls[0][3].aborted).toBe(true);
   await act(async () => done({ state: 'done', facts: { status: 'failed', payer: 'TÊN CŨ' } }));
@@ -166,8 +274,7 @@ it('khi AI tạm nghỉ thì vẫn có thể nhập và thấy kết quả SQL',
       </ReconcileContext.Provider>
     </QueryClientProvider>,
   );
-  fireEvent.click(await screen.findByText('Cắt và che ảnh bill'));
-  await preview();
+  fireEvent.click(await screen.findByRole('button', { name: action }));
   expect(await screen.findByText(/AI đang tạm nghỉ/)).toBeTruthy();
   expect(screen.getByText(/Đã thấy tiền vào/)).toBeTruthy();
 });

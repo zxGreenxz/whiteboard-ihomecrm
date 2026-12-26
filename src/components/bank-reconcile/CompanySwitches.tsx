@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Switch } from '@/components/ui/switch';
 import { Button } from '@/components/ui/button';
@@ -7,7 +7,26 @@ import { ledgerRoot, type Scope } from '@/lib/bank-reconcile/queries';
 import { flagKey } from '@/lib/bank-reconcile/context';
 import { errorMessage } from '@/lib/bank-reconcile/messages';
 
-export function CompanySwitches({ scope }: { scope: Scope }) {
+type OptionProps = { label: string; active: boolean; locked: boolean; toggle: (on: boolean) => void; children: ReactNode };
+
+function Option({ label, active, locked, toggle, children }: OptionProps) {
+  const hint = useId();
+  return <div className="min-w-0 rounded-lg border bg-card px-3 pb-3">
+    <label className="flex min-h-11 items-center justify-between gap-3 font-semibold">
+      {label}
+      <Switch aria-label={label} aria-describedby={hint} checked={active} disabled={locked} onCheckedChange={toggle} />
+    </label>
+    <p id={hint} className="text-[13px] leading-5 text-muted-foreground">{children}</p>
+  </div>;
+}
+
+type Props = {
+  scope: Scope;
+  wrap?: (controls: ReactNode, enabled: boolean) => ReactNode;
+  nextStep?: (enabled: boolean, confirm: boolean) => ReactNode;
+};
+
+export function CompanySwitches({ scope, wrap, nextStep }: Props) {
   const client = useQueryClient();
   const queryKey = ['bank-reconcile-settings', scope.org, scope.actor, scope.permissions];
   const query = useQuery({
@@ -20,9 +39,12 @@ export function CompanySwitches({ scope }: { scope: Scope }) {
     const { enabled, aiEnabled, canManage } = query.data;
     client.setQueryData(flagKey({ org, actor, permissions }), { enabled, aiEnabled, canManage });
   }, [client, org, actor, permissions, query.data, query.isError]);
+  const writing = useRef(false);
   const [saving, setSaving] = useState(false);
   const [issue, setIssue] = useState('');
   async function change(x: SettingChange) {
+    if (writing.current || query.isFetching) return;
+    writing.current = true;
     setSaving(true);
     setIssue('');
     try {
@@ -33,7 +55,7 @@ export function CompanySwitches({ scope }: { scope: Scope }) {
     } catch (error) {
       setIssue(errorMessage(error));
       void query.refetch();
-    } finally { setSaving(false); }
+    } finally { writing.current = false; setSaving(false); }
   }
   const options = query.data;
   if (query.isError) return <div role="alert" className="text-sm">Chưa đọc được cài đặt. {errorMessage(query.error)}
@@ -41,21 +63,31 @@ export function CompanySwitches({ scope }: { scope: Scope }) {
   if (!options) return <p role="status">Đang đọc cài đặt…</p>;
   const { enabled, rev, confirmEnabled, canManage } = options;
   const busy = saving || query.isFetching;
-  return <fieldset className="border-t pt-2 text-sm">
-    <legend className="sr-only">Cài đặt đối soát của công ty</legend>
-    <div className="grid gap-x-6 md:grid-cols-3">
-      <label className="flex min-h-11 items-center justify-between gap-2 font-medium">Dò tiền vào
-        <Switch aria-label="Dò tiền vào" checked={enabled} disabled={busy || (!enabled && !canManage)}
-          onCheckedChange={value => void change({ rev, enabled: value })} /></label>
-      <label className="flex min-h-11 items-center justify-between gap-2 font-medium">Cho xác nhận ghép
-        <Switch aria-label="Cho xác nhận ghép" checked={confirmEnabled} disabled={busy || !canManage || !enabled}
-          onCheckedChange={value => void change({ rev, confirmEnabled: value })} /></label>
-      <label className="flex min-h-11 items-center justify-between gap-2 font-medium">AI đối soát
-        <Switch aria-label="AI đối soát" checked={options.aiEnabled} disabled={busy || !canManage || !enabled}
-          onCheckedChange={value => void change({ rev, aiEnabled: value })} /></label>
-    </div>
-    <p className="text-xs text-muted-foreground">Khi bật AI, ảnh đã cắt và tên người chuyển sẽ được gửi tới 9router để đọc và so với tên khách liên quan.</p>
-    {!canManage && <p>Chỉ chủ công ty có thể bật dò tiền và cho xác nhận ghép.</p>}
-    {issue && <p role="alert" className="text-destructive">{issue}</p>}
-  </fieldset>;
+  const controls = (
+    <fieldset className="min-w-0 space-y-2 text-sm">
+      <legend className="sr-only">Cài đặt đối soát của công ty</legend>
+      <div className="grid gap-2 lg:grid-cols-3">
+        <Option label="Dò tiền vào" active={enabled} locked={busy || (!enabled && !canManage)}
+          toggle={value => void change({ rev, enabled: value })}>
+          Tìm tiền vào trên các sổ đã gắn để so với phiếu thu. {enabled
+            ? 'Tắt mục này cũng tắt xác nhận ghép và AI.' : 'Bật trước để mở hai lựa chọn còn lại.'}
+        </Option>
+        <Option label="Cho xác nhận ghép" active={confirmEnabled} locked={busy || !canManage || !enabled}
+          toggle={value => void change({ rev, confirmEnabled: value })}>
+          Cho chủ công ty và người có quyền ghép một khoản tiền vào với phiếu đã lưu. Ghép không thu tiền lần nữa.
+        </Option>
+        <Option label="AI đối soát" active={options.aiEnabled} locked={busy || !canManage || !enabled}
+          toggle={value => void change({ rev, aiEnabled: value })}>
+          Tùy chọn. 9router có thể so tên người chuyển với tên khách. Chỉ khi bạn bấm gửi, 9router mới nhận toàn bộ ảnh bill.
+        </Option>
+      </div>
+      {!canManage && <p className="text-muted-foreground">Chỉ chủ công ty có thể bật dò tiền, cho xác nhận ghép hoặc bật AI.</p>}
+      {saving && <p role="status">Đang lưu cài đặt…</p>}
+      {issue && <p role="alert" className="text-destructive">{issue}</p>}
+    </fieldset>
+  );
+  return <>
+    {wrap ? wrap(controls, enabled) : controls}
+    {nextStep?.(enabled, confirmEnabled)}
+  </>;
 }

@@ -82,8 +82,8 @@ const UNIT_BEFORE = /(?<![a-z])vnd\)?\s?:?\s?$/;
 const FOREIGN_AFTER = rx(`^\\s?(?:${FOREIGN})(?![a-z])`);
 const FOREIGN_BEFORE = rx(`(?:${LB}(?:${FOREIGN})|[$€£¥])\\s?$`);
 const REF_LABEL = rx(`${LB}(?:so gd|ma gd|so giao dich|ma giao dich|so ct|so chung tu|(?:so|ma) tham chieu|so but toan|so lenh|ref|trace|ma kh|ma khach hang|hotline|sdt|(?:so )?dien thoai|tel|fax|otp|ma otp|ma xac (?:thuc|nhan))\\s*[:.#]?\\s*$`);
-// "Biến động số dư\n+500.000đ": tiêu đề kết thúc bằng "số dư" không phải nhãn số dư.
-const BALANCE_LABEL = rx(`${LB}(?<!(?:bien dong|thong bao|bao) )(?:sdc|sdkd|sd|so du)(?:\\s+(?:cuoi(?: ky)?|hien tai|kha dung|moi|sau (?:gd|giao dich)))?${TAIL}|${LB}(?:available\\s+)?balance${TAIL}`);
+// “Biến động số dư” và “Thay đổi số dư” là tiêu đề. Số có dấu ở dòng sau là biến động.
+const BALANCE_LABEL = rx(`${LB}(?<!(?:bien dong|thay doi|thong bao|bao) )(?:sdc|sdkd|sd|so du)(?:\\s+(?:cuoi(?: ky)?|hien tai|kha dung|moi|sau (?:gd|giao dich)))?${TAIL}|${LB}(?:available\\s+)?balance${TAIL}`);
 const ACCOUNT_LABEL = rx(`${LB}(?:so tk|stk|tk|so tai khoan|tai khoan|account)\\s*[:.]?\\s*$`);
 const AMOUNT_LABEL = rx(`${LB}(?:so tien(?:\\s+(?:gd|giao dich|thay doi|ghi co|ghi no|thanh toan|chuyen|nhan))?|ps|phat sinh|gd|giao dich|ghi co|ghi no|bao co|bao no|bien dong|amount|credit|debit|tien vao|tien ra)${TAIL}`);
 
@@ -103,7 +103,7 @@ const BANK_SUFFIX = rx(`(?:\\btai )?(?:\\b(?:ngan hang|nh) )?(?:${ALIASES.map(({
 // --- Nội dung ---
 const DESC_LABEL = /(?<![a-z0-9])(noi dung(?: (?:giao dich|chuyen tien|chuyen khoan|ck))?|nd(?: (?:gd|ck|chuyen tien|chuyen khoan))?|dien giai|mo ta|description|remark|gd|ref)(?![a-z0-9])[ \t]*(:)?/g;
 const NEED_COLON = new Set(['noi dung', 'nd', 'nd gd', 'nd ck', 'dien giai', 'mo ta', 'description', 'remark', 'gd']);
-const DESC_STOP = /[\s.,;]\s{0,3}(?:sdc?|so du(?: (?:cuoi|hien tai|kha dung))?|balance)\s*[:.]?\s*[+-]?\s?\d|[\s.,;]\s{0,3}(?:vao )?luc\s*:?\s*\d|[\s.,;]\s{0,3}(?:thoi gian|ngay gd|ngay giao dich|ma gd|so gd|ma giao dich|so tham chieu|so but toan)\s*:|\s\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}[\s,;]+\d{1,2}[:h]\d{2}/;
+const DESC_STOP = /[\s.,;]\s{0,3}(?:so du|sd)[ \t]+(?:tai khoan|tk)(?=\s*[:=]|\s+[0-9x*•])|[\s.,;]\s{0,3}(?:sdc?|so du(?: (?:cuoi|hien tai|kha dung))?|balance)\s*[:.]?\s*[+-]?\s?\d|[\s.,;]\s{0,3}(?:vao )?luc\s*:?\s*\d|[\s.,;]\s{0,3}(?:thoi gian|ngay gd|ngay giao dich|ma gd|so gd|ma giao dich|so tham chieu|so but toan)\s*:|\s\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}[\s,;]+\d{1,2}[:h]\d{2}/;
 const FIELD_START = /^(?:sdc?|so du|so tk|stk|tk|tai khoan|so tien|thoi gian|ngay|loai|ma|so gd|phi|vao luc|luc|time|date|balance|amount|ref|nd|noi dung|cam on|xin cam on|tran trong|kinh gui|quy khach|hotline|vui long|luu y|chi tiet|lien he|day la)(?![a-z])|^\d{1,2}[/.:h-]\d{1,2}|^[^:\n]{1,25}:\s/;
 
 // --- Chiều, loại tin ---
@@ -130,7 +130,19 @@ const PENDING_AUTH = /\b(?:cho (?:xac nhan|xac thuc|duyet)|hieu luc trong|chua (
 const AUTH_NOTICE = /\b(?:thanh cong|da hoan tat|khong (?:can|yeu cau|bao gio) (?:nhap|cung cap|dung))\b/;
 const OTP_RE = rx(`${LB}(?:${OTP_WORDS}|ma kich hoat|verification code|one[- ]time)(?![a-z])`);
 const OTP_CODE = rx(`${LB}(?:${OTP_WORDS})[^\\d\\n]{0,30}(\\d{4,8})(?!\\d)|(?<!\\d)(\\d{4,8})\\s+(?:la\\s+)?(?:ma\\s+)?(?:otp|xac thuc|bao mat|passcode)`, 'g');
+const OFFER_RE = /\b(?:khuyen mai|uu dai|giam gia|qua tang|voucher|dang ky ngay|quang cao|tri an|chuong trinh)\b/;
 const PROMO_RE = rx(`${LB}(?:khuyen mai|uu dai|giam gia|qua tang|voucher|mien phi|dang ky ngay|quang cao|cashback|hoan tien|tri an|chuong trinh)(?![a-z])`);
+
+// Chỉ xét trạng thái bên ngoài nội dung chuyển khoản, cùng các dấu hiệu loại trừ của worker.
+const UNPOSTED = /\b(?:that bai|khong thanh cong|dang (?:xu ly|cho)|cho (?:duyet|xu ly|xac nhan)|da huy|pending|failed|rejected|reversed|cancelled)\b/;
+// “Từ chối” chỉ là kết quả khi đi với nhãn trạng thái hoặc giao dịch.
+const DECLINED = /\b(?:(?:trang thai|tinh trang)(?: (?:giao dich|gd))?|giao dich|gd)\b(?:\s*[:=-])?\s*(?:da )?(?:(?:bi )?tu choi|bi huy|chua thanh cong|khong duoc (?:chap nhan|phe duyet))\b/;
+const AIRTIME_BALANCE = /\bso du (?:tai khoan )?thue bao\b/;
+const AIRTIME_CREDIT = /\b(?:duoc|da|vua) cong(?:\s*[:=])?(?:\s*\+)?\s*\d[\d.,]*\s*(?:vnd|dong|d|₫)\s+vao (?:tai khoan|tk) (?:di dong|dien thoai|thue bao)\b/;
+
+function excludedTransfer(plain: string): boolean {
+  return UNPOSTED.test(plain) || DECLINED.test(plain) || AIRTIME_BALANCE.test(plain) || AIRTIME_CREDIT.test(plain);
+}
 
 // --- Thời gian ---
 const DATE_TIME = /(?<![\d.,/])(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})(?!\d)[\s,;]+(?:(?:vao )?luc\s+)?(\d{1,2})[:h](\d{2})(?::(\d{2}))?(?!\d)/;
@@ -191,6 +203,44 @@ export function bankSender(channel: string, sender: string): string | null {
   return null;
 }
 
+// “Số dư TK: 880.000 VND” chỉ có số dư. “Số dư TK 12345: 880.000 VND” có cả số TK.
+// Đơn vị tiền phân biệt giá trị số dư với số TK, kể cả khi ngắt dòng hoặc không có dấu hai chấm.
+// Chỉ giữ số TK xen giữa nhãn và giá trị khi có dấu phân cách sau số TK.
+const ACCOUNT_BALANCE = /(?<![a-z0-9])(?<!(?:bien dong|thay doi|thong bao|bao) )(so du|sd)[ \t]+(?:tai khoan|tk)(?:[ \t]+([0-9x*•][0-9x*•.]{1,30}\d)(?=[ \t]*[:=]))?(?=(?:[ \t]*[:=])?\s*([+-]?)\s?\d[\d.,]{0,25}[ \t]?(?:vnd|dong|d|₫)(?![a-z0-9]))/g;
+function balanceText(f: string, target: 'money' | 'account'): string {
+  let lastBalance: number | undefined;
+  return f.replace(ACCOUNT_BALANCE, (whole: string, label: string, account: string | undefined, sign: string, at: number) => {
+    if (account && target === 'account') return whole;
+    // “Số dư TK 12345: +120.000 VND. SD: 880.000 VND” có biến động và số dư riêng.
+    // Bỏ nhãn cùng số TK khi đọc tiền, giữ nguyên vị trí để đối chiếu với chuỗi gốc.
+    if (account && sign) {
+      if (lastBalance === undefined) {
+        const balances = f.replace(ACCOUNT_BALANCE, (s, name, token, marker) =>
+          token && marker ? s : name.padStart(s.length));
+        lastBalance = scanMoney(balances).filter(m => m.balance).at(-1)?.start ?? -1;
+      }
+      if (lastBalance > at) return ' '.repeat(whole.length);
+    }
+    return label.padStart(whole.length);
+  });
+}
+
+// Sau khi bỏ các nhãn số dư rõ ràng, dãy số trần cuối trường có thể là số TK hoặc tiền.
+// Giữ TK đứng trước biến động, ví dụ “SD TK 1234567890 +120.000 VND”.
+// Không chọn đuôi, tạo dấu vết tài khoản hay ghi nhận tiền vào khi chưa phân biệt được.
+function accountText(f: string): string | null {
+  const text = balanceText(f, 'account');
+  const unclear = /\b(?:so du|sd)[ \t]+(?:tai khoan|tk)(?:\s*[:=]\s*(?:vnd[ \t]*)?\d[\d.,]*(?![\d.,x*•])|\s+\d[\d.,]*(?=[ \t]*(?:$|[;|]|\n(?!\s*[+-]\s*\d))))/;
+  if (!unclear.test(text)) return text;
+  // “Biến động số dư TK 1234567890” là tiêu đề khi ngay dòng sau có giao dịch riêng.
+  // Chỉ miễn đúng số liền mạch này, vẫn loại dãy tiền có phân cách hoặc nhãn mơ hồ khác.
+  const withoutHeader = text.replace(
+    /\b(?:bien dong|thay doi) (?:so du|sd)(?=[ \t]+(?:tai khoan|tk)[ \t]+\d{6,32}[ \t]*\r?\n[ \t]*(?:gd|giao dich|ghi co|ghi no|bao co|bao no)\b[ \t]*[:=]?[ \t]*[+-]?[ \t]*\d)/g,
+    ' ',
+  );
+  return unclear.test(withoutHeader) ? null : text;
+}
+
 // Chỉ dùng trong bộ chuẩn hóa phía máy chủ, không đưa vào BankSummary.
 export function reconciliationFields(text: string) {
   const t = clip(text.normalize('NFC'));
@@ -199,7 +249,9 @@ export function reconciliationFields(text: string) {
   labelledDescription(t, f, otpCodes(f), regions);
   const plain = regions.reduce((s,[a,b]) => s.slice(0,a) + ' '.repeat(b-a) + s.slice(b), f);
   let senderAccount = false;
-  const accounts = [...plain.matchAll(ACCOUNT_AT)].flatMap(m => {
+  const accountSource = accountText(plain);
+  const excluded = excludedTransfer(plain);
+  const accounts = [...(accountSource ?? '').matchAll(ACCOUNT_AT)].flatMap(m => {
     const start = m.index + m[0].length;
     if (/\b(?:tu|gui tu|nguoi gui|nguoi chuyen|from)\s*:?\s*$/.test(plain.slice(0,m.index))
       || /^\s+(?:gui|chuyen|nguon|doi ung)\b/.test(plain.slice(start))) {
@@ -209,11 +261,12 @@ export function reconciliationFields(text: string) {
     const token = ACCOUNT_TOKEN.exec(plain.slice(start, start + 40))?.[1];
     return token ? [token.replaceAll('.', '')] : [];
   });
-  const amounts = scanMoney(plain);
+  const moneyText = balanceText(plain, 'money');
+  const amounts = scanMoney(moneyText);
   const transfers = amounts.filter(m => !m.balance);
   // Nhãn rõ sau giao dịch có ưu tiên. Tin có cả SD và SD khả dụng dùng SD nếu duy nhất.
   const balances = amounts.filter(m => m.balance).map(m => {
-    const label = BALANCE_LABEL.exec(plain.slice(Math.max(0, m.start - 50), m.start))?.[0]
+    const label = BALANCE_LABEL.exec(moneyText.slice(Math.max(0, m.start - 50), m.start))?.[0]
       .replace(/\s*(?:\(vnd\))?\s*[:=]?\s*$/, '').replace(/\s+/g, '_');
     return { ...m, label: label && /_sau_(gd|giao_dich)$/.test(label) ? 'after' : label };
   });
@@ -232,9 +285,9 @@ export function reconciliationFields(text: string) {
   }
   return {
     plain, accounts, bankAt, seconds: time && /[:h]\d\d:\d\d/.test(time[0]),
-    credit: transfers.length === 1 && direction(plain, transfers[0]) === 'in' && !STRONG_OUT.test(plain)
+    credit: !excluded && accountSource !== null && transfers.length === 1 && direction(plain, transfers[0]) === 'in' && !STRONG_OUT.test(plain)
       && !senderAccount && (!time || !!bankAt) ? transfers[0].value : null,
-    blocked: OTP_RE.test(f) || PROMO_RE.test(plain),
+    blocked: excluded || OTP_RE.test(f) || PROMO_RE.test(plain),
     multipleTransfers: transfers.length > 1,
     hasMoney: amounts.length > 0 || /(?:\d\s*(?:vnd|dong|d)\b|\b(?:vnd|so tien|bao co|ghi co|credit)\s*[:=]?\s*[+-]?\s*\d|[+-]\s*\d{4,}|\b\d{1,3}(?:[.,]\d{3})+\b)/.test(f),
     balanceLabel,
@@ -397,13 +450,19 @@ function labelledDescription(t: string, f: string, codes: ReadonlySet<string>, r
       if (lineEnd >= f.length) continue;
       from = lineEnd + 1;
     }
+    const rank = label === 'ref' ? 2 : label === 'gd' ? 1 : 0;
+    // Nhãn lặp trong cùng trường đã được che. Chỉ đọc tiếp nếu nhãn mới có ưu tiên cao hơn.
+    const last = regions.at(-1);
+    if (last && last[0] <= from && from < last[1] && best && best.rank <= rank) continue;
     const end = fieldEnd(f, from);
     // "GD: +1,000,000VND" (MB) là số tiền; "GD: NGUYEN VAN A…" (ACB) là nội dung.
     if (label === 'gd' && /^\s*(?:[+-]|\d[\d.,]*\s*(?:vnd|dong|d)?(?:[\s|;]|$))/.test(f.slice(from, end))) continue;
+    // “GD: thất bại” là trạng thái của giao dịch, không phải lời nhắn đã chuyển.
+    if (label === 'gd' && (UNPOSTED.exec(f.slice(from, end).trimStart())?.index === 0
+      || DECLINED.exec(f.slice(at, end))?.index === 0)) continue;
     const value = tidy(t.slice(from, end), codes);
     if (!value) { hiddenDetails?.push([from, end]); continue; }
     regions.push([from, end]);
-    const rank = label === 'ref' ? 2 : label === 'gd' ? 1 : 0;
     if (!best || rank < best.rank) best = { rank, value };
   }
   return best?.value ?? null;
@@ -435,7 +494,7 @@ function fallbackDescription(t: string, f: string, amount: Money, balance: Money
     nl = f.indexOf('\n', from);
     if (f.slice(from, nl < 0 ? f.length : nl).trim() === '') break;
     const end = fieldEnd(f, from), line = f.slice(from, end).trim();
-    if (!line || FIELD_START.test(line)) continue;
+    if (!line || FIELD_START.test(line) || (balance && balance.start >= from && balance.start < end)) continue;
     const v = tidy(t.slice(from, end), codes);
     if (v) return v;
     break;
@@ -535,23 +594,27 @@ function summarize(payload: Record<string, unknown>): BankSummary | null {
   // Nội dung có OTP có thể bị bỏ hẳn khi rút gọn. Vẫn phải che nó khi chọn đuôi TK.
   const outsideDetails = hiddenDetails.reduce(hide, plain);
   const auth = hiddenDetails.length || regions.length ? confirmationCodes(outsideDetails) : allCodes;
-  if (auth.pending) return null;
+  if (auth.pending || excludedTransfer(outsideDetails)) return null;
 
-  const money = scanMoney(f);
+  const money = scanMoney(balanceText(f, 'money'));
   const balance = money.find((c) => c.balance);
   const strongTx = STRONG_TX.test(plain);
-  const context = balance !== undefined || strongTx || hasAccountSignal(f);
+  const context = balance !== undefined || strongTx || hasAccountSignal(accountText(f) ?? '');
   const amount = pickAmount(money, regions, context);
   if (!amount) return null;
   if (OTP_RE.test(f) && !amount.sign && !balance && !strongTx) return null;
   if (PROMO_RE.test(plain) && !context) return null;
 
+  const accountSource = accountText(outsideDetails);
+  // Tiêu đề chung "Biến động số dư" có thể đi cùng quảng cáo. Chỉ xét dấu hiệu ngoài lời nhắn.
+  if (OFFER_RE.test(outsideDetails) && !balance && !hasAccountSignal(accountSource ?? '') &&
+    !STRONG_IN.test(outsideDetails) && !STRONG_OUT.test(outsideDetails)) return null;
   const flow = direction(plain, amount);
   return {
     direction: flow,
     amount: amount.value,
     balance: balance ? (balance.sign === '-' ? -balance.value : balance.value) : null,
-    account: findAccount(outsideDetails, flow, allCodes.values, money),
+    account: accountSource === null ? null : findAccount(accountSource, flow, allCodes.values, money),
     description: OTP_RE.test(f) || PIN_VALUE.test(f)
       ? safeDescription(labelled, allCodes.values)
       : labelled ?? fallbackDescription(t, f, amount, balance, codes),

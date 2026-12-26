@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   ai,
   type AIResult,
@@ -12,10 +12,9 @@ import { importInBackground } from '@/lib/chunkReload';
 import { dateText, moneyText, vnDay, vnTime } from '@/lib/bank-reconcile/messages';
 import type { Match } from '@/lib/bank-reconcile/service';
 import { limitedRank, type Scope } from '@/lib/bank-reconcile/queries';
-import { Button } from '@/components/ui/button';
+import { type BillStep, SendBillButton } from './BillCrop';
 import { ReconcileBoundary } from './ReconcileBoundary';
 
-const BillCrop = lazy(() => importInBackground(() => import('./BillCrop')));
 type Props = {
   scope: Scope;
   target: Target;
@@ -79,50 +78,45 @@ function EvidenceLine({ item, match, day, amount }: { item: Evidence } & Pick<Pr
 }
 
 function Reader({ props, source, proof }: { props: Props; source: string; proof?: Proof }) {
-  const [editing, setEditing] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [step, setStep] = useState<BillStep>('idle');
   const [message, setMessage] = useState('');
   const [evidence, setEvidence] = useState<Evidence | undefined>(proof);
   const pending = useRef<AbortController | null>(null);
-  useEffect(() => () => pending.current?.abort(), []);
-  async function submit(image: string) {
+  useLayoutEffect(() => () => pending.current?.abort(), []);
+
+  async function submit() {
     if (pending.current) return;
     const controller = new AbortController();
+    const { signal } = controller;
     pending.current = controller;
-    setEditing(false);
-    setBusy(true);
+    setStep('preparing');
     setMessage('');
+    let sent = false;
     try {
-      const data = await ai.send(props.scope, props.target, props.match, controller.signal, image, proof?.proofId);
-      if (controller.signal.aborted) return;
+      const { prepareBillImage } = await importInBackground(() => import('@/lib/bank-reconcile/crop'));
+      const image = await prepareBillImage(source, !!proof, signal);
+      signal.throwIfAborted();
+      setStep('reading');
+      sent = true;
+      const data = await ai.send(props.scope, props.target, props.match, signal, image, proof?.proofId);
+      if (signal.aborted) return;
       if (data.state === 'done' && data.facts) setEvidence({ facts: data.facts, refMatch: data.refMatch, reused: !!data.reused });
       else setMessage(notices[data.state] ?? unavailable);
-    } catch {
-      if (!controller.signal.aborted) setMessage(unavailable);
+    } catch (error) {
+      if (signal.aborted) return;
+      setMessage(sent ? unavailable : error instanceof RangeError
+        ? 'Chưa gửi ảnh. Hãy chọn ảnh có thể nén xuống 2 MiB.'
+        : 'Chưa gửi ảnh. Kiểm tra quyền xem hoặc chọn lại ảnh JPEG, PNG hay WebP.');
     } finally {
       pending.current = null;
-      if (!controller.signal.aborted) setBusy(false);
+      if (!signal.aborted) setStep('idle');
     }
   }
   return (
-    <div className='space-y-1'>
+    <div className='min-w-0 space-y-2'>
       {evidence && <EvidenceLine item={evidence} {...props} />}
-      {busy ? <p role='status' className='p-2'>AI đang đọc ảnh. Bạn có thể tiếp tục.</p> : (
-        <Button
-          type='button'
-          variant='outline'
-          className='h-auto min-h-11 max-w-full whitespace-normal'
-          onClick={() => setEditing(true)}
-        >
-          Cắt và che ảnh bill{proof ? ' ' + proof.number : ''}
-        </Button>
-      )}
-      {message && <p role='status'>{message}</p>}
-      {editing && (
-        <Suspense fallback={<p>Đang mở khung cắt…</p>}>
-          <BillCrop source={source} stored={!!proof} send={submit} close={() => setEditing(false)} />
-        </Suspense>
-      )}
+      <SendBillButton number={proof?.number} step={step} onSend={() => void submit()} />
+      {message && <p role='status' className='whitespace-normal'>{message}</p>}
     </div>
   );
 }

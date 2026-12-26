@@ -3,7 +3,7 @@ import { createHandler } from './index.ts';
 import { names } from '../../../scripts/__tests__/bank-reconcile-names.ts';
 import { normalize, payer, roomCode } from './normalize.ts';
 import { encryptPayload, JsonObject, object, sha256, validateEvent } from '../_shared/bank-events.ts';
-import { summarizeBankPayload } from '../_shared/bank-events-parse.ts';
+import { reconciliationFields, summarizeBankPayload } from '../_shared/bank-events-parse.ts';
 
 const ticket = crypto.randomUUID(), id = crypto.randomUUID(), lease = crypto.randomUUID();
 const env = (k: string) =>
@@ -240,4 +240,138 @@ Deno.test('N8. Mã phòng độc nhất, không lấy mã ngân hàng, tiền, n
       ['180.000 VND', null],
     ]
   ) assert.equal(roomCode(input), expected, input ?? '');
+});
+
+Deno.test('MB app. Số dư tài khoản không sinh đuôi hay dấu vết tài khoản thứ hai', async () => {
+  const app = (body: string) => ({
+    event: 'notification.received', packageName: 'com.mbmobile', title: 'Thông báo biến động số dư', body,
+  });
+  for (const label of ['Số dư tài khoản', 'Số dư TK', 'SD TK']) {
+    for (const value of ['880,000VND', '880.000 VND', '880000 đồng', '880000 đ', '880000 ₫']) {
+      const balance = label + ': ' + value;
+      assert('reason' in await normalize(app(balance)));
+      for (const account of ['', 'TK 0xxx5847|', 'TK 001122334455|']) {
+        const body = account + 'GD: +120,000VND 09/10/26 12:30|' + balance + '|ND: PHONG 101';
+        const result = await normalize(app(body));
+        assert('observation' in result, body);
+        assert.equal(result.observation.amount, '120000', body);
+        assert.equal(result.observation.tail4, !account ? null : account.includes('xxx') ? '5847' : '4455', body);
+        assert.equal(result.observation.accountTag, account.includes('0011') ? await sha256('MB:001122334455') : null, body);
+        assert.equal(result.balance, 880000, body);
+        assert.equal(result.observation.balanceLabel, label.startsWith('SD') ? 'sd' : 'so_du', body);
+      }
+    }
+  }
+});
+
+Deno.test('Giữ số TK thật, không bỏ rào nhiều tài khoản, bên chuyển hoặc nhiều giao dịch', async () => {
+  for (const token of ['12345', '001122334455', '0xxx5847']) {
+    const balance = 'Số dư TK ' + token + ': 880,000 VND';
+    assert('reason' in await normalize(sms(balance)));
+    const result = await normalize(sms('GD: +120,000VND | ' + balance));
+    assert('observation' in result);
+    assert.equal(result.observation.tail4, token.slice(-4));
+    assert.equal(result.observation.accountTag, token.length === 12 ? await sha256('Vietcombank:' + token) : null);
+    assert.equal(result.balance, 880000);
+  }
+  for (const label of ['Số dư TK: 12345678', 'Số dư tài khoản: 12.345.678', 'SD TK: VND 12345678']) {
+    const result = await normalize(sms('GD: +120,000VND | ' + label));
+    assert.deepEqual(result, { reason: 'ambiguous', senderRule: 'vcb' }, label);
+  }
+  for (const other of [
+    'TK 998877667788', 'Từ TK 998877667788', 'Số dư TK 998877667788: 123.456 VND', 'GD: +120,000VND',
+  ]) {
+    const body = 'TK 0xxx5847|GD: +120,000VND|' + other + '|Số dư tài khoản: 880,000VND';
+    assert.deepEqual(await normalize(sms(body)), { reason: 'ambiguous', senderRule: 'vcb' }, body);
+  }
+});
+
+Deno.test('Không lấy số dư thiếu dấu hoặc xuống dòng làm tài khoản. Giữ tài khoản sau ND', async () => {
+  for (const [label, account] of [
+    ['Số dư tài khoản 12.345.678 VND', null],
+    ['SD TK:\n12.345.678 VND', null],
+    ['ND: PHONG 101. Số dư tài khoản 0011223344: 12.345.678 VND', '0011223344'],
+  ] as const) {
+    const body = 'GD: +120.000 VND|' + label;
+    const fields = reconciliationFields(body);
+    assert.deepEqual(fields.accounts, account ? [account] : [], body);
+    assert.equal(fields.credit, 120000, body);
+    const result = await normalize(sms(body));
+    assert('observation' in result, body);
+    assert.equal(result.observation.tail4, account?.slice(-4) ?? null, body);
+    assert.equal(result.observation.accountTag, account ? await sha256('Vietcombank:' + account) : null, body);
+    assert.equal(result.observation.roomCode, account ? '101' : null, body);
+    assert.equal(result.balance, 12345678, body);
+  }
+});
+
+Deno.test('Tách tiền vào, ra khỏi số dư sau giao dịch. Giữ rào nhiều tài khoản, tin thất bại và nội dung', async () => {
+  const body = 'Số dư TK 0xxx5847: +120.000 VND SD: 880.000 VND';
+  const result = await normalize(sms(body + '. ND: Giao dịch thất bại đang xử lý'));
+  assert('observation' in result);
+  assert.equal(result.observation.tail4, '5847');
+  assert.equal(result.observation.amount, '120000');
+  assert.equal(result.balance, 880000);
+  assert.deepEqual(await normalize(sms('Số dư TK 0011223344: -120.000 VND. Số dư sau GD: 880.000 VND')), { reason: 'out' });
+  assert.deepEqual(await normalize(sms(body + '|TK 0011223344')), { reason: 'ambiguous', senderRule: 'vcb' });
+  assert.deepEqual(await normalize(sms('Giao dịch thất bại. ' + body)), { reason: 'excluded' });
+  assert('reason' in await normalize(sms('Nạp tiền +50.000đ. Số dư thuê bao 100.000đ')));
+});
+
+Deno.test('Số dư trần không sinh dấu vết TK hoặc tiền vào chắc chắn', async () => {
+  for (const label of ['Số dư TK 12.345.678', 'SD TK 12345678', 'Số dư tài khoản 12,345,678 | ND: PHONG 101']) {
+    const body = 'GD +500.000 VND | ' + label;
+    const fields = reconciliationFields(body);
+    assert.deepEqual(fields.accounts, [], body);
+    assert.equal(fields.credit, null, body);
+    assert.deepEqual(await normalize(sms(body)), { reason: 'ambiguous', senderRule: 'vcb' }, body);
+  }
+  for (const separator of [' ', '\n']) {
+    const result = await normalize(sms('SD TK 1234567890' + separator + '+120.000 VND. SD: 880.000 VND'));
+    assert('observation' in result);
+    assert.equal(result.observation.tail4, '7890');
+    assert.equal(result.observation.accountTag, await sha256('Vietcombank:1234567890'));
+    assert.equal(result.observation.amount, '120000');
+    assert.equal(result.balance, 880000);
+  }
+});
+
+Deno.test('Loại giao dịch từ chối và tiền cộng di động, giữ ghi có có nội dung trùng từ khóa', async () => {
+  for (const body of [
+    'GD: +500.000 VND. Trạng thái: từ chối',
+    'GD: +500.000 VND. Tình trạng: bị từ chối',
+    'GD: +500.000 VND. GD: từ chối',
+    'GD: +500.000 VND. Giao dịch chưa thành công',
+    'Quý khách được cộng +50000đ vào tài khoản di động',
+  ]) {
+    const fields = reconciliationFields(body);
+    assert.equal(fields.credit, null, body);
+    assert.equal(fields.blocked, true, body);
+    assert.deepEqual(await normalize(sms(body)), { reason: 'excluded' }, body);
+  }
+  for (const note of ['Trạng thái: từ chối', 'Giao dịch bị từ chối', 'Quý khách được cộng +50000đ vào tài khoản di động']) {
+    const posted = await normalize(sms('TK 0xxx5847 +500.000 VND | ND: Hoàn tiền. ' + note));
+    assert('observation' in posted, note);
+    assert.equal(posted.observation.amount, '500000', note);
+    assert.equal(posted.observation.tail4, '5847', note);
+  }
+});
+
+Deno.test('tiêu đề báo biến động trên tài khoản và dòng giao dịch riêng giữ đúng tài khoản', async () => {
+  for (const title of ['Biến động số dư TK 1234567890', 'Thay đổi số dư tài khoản 1234567890']) {
+    for (const line of ['GD: +500.000 VND. SD: 880.000 VND', 'Ghi có +500.000 VND. SD: 880.000 VND']) {
+      const body = title + '\n' + line;
+      const fields = reconciliationFields(body);
+      assert.deepEqual(fields.accounts, ['1234567890'], body);
+      assert.equal(fields.credit, 500000, body);
+      const observation = await normalize(sms(body));
+      assert('observation' in observation, body);
+      assert.equal(observation.observation.tail4, '7890');
+    }
+  }
+  for (const title of ['Số dư TK 12.345.678', 'Số dư TK 12345678', 'Biến động số dư TK 12.345.678']) {
+    const body = title + '\nGD: +500.000 VND. SD: 880.000 VND';
+    assert.deepEqual(reconciliationFields(body).accounts, [], body);
+    assert.equal(reconciliationFields(body).credit, null, body);
+  }
 });
