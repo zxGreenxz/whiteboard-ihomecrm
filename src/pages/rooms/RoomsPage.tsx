@@ -13,6 +13,9 @@ import { RoomTurnoverQueue } from '@/components/rooms/RoomTurnoverQueue';
 import { DeleteRoomDialog } from '@/components/rooms/DeleteRoomDialog';
 import RoomFormDialog from '@/components/rooms/RoomFormDialog';
 
+import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { canUse } from '@/lib/permissionCheck';
+import { activityLabel } from '@/lib/roomActivity';
 import { useRooms, useUpdateRoomStatus } from '@/hooks/useRooms';
 import { useBuildings } from '@/hooks/useBuildings';
 import { useAreas } from '@/hooks/useAreas';
@@ -101,6 +104,12 @@ function RoomsDesktop() {
   }, [roomsWithContracts]);
 
   const updateStatus = useUpdateRoomStatus();
+  const permissions = useMyPermissions();
+  const activity = useCallback((room: RoomWithRelations) => activityLabel(
+    room.status, endDateByRoomId.has(room.id),
+    contractsQuery.isSuccess && !permissions.isError && canUse(permissions.data, 'rooms', 'edit', room.building_id)
+      && !updateStatus.isPending,
+  ), [contractsQuery.isSuccess, endDateByRoomId, permissions.data, permissions.isError, updateStatus.isPending]);
 
   // Client-side filtering + sắp xếp: gom theo toà nhà rồi theo tên phòng
   // (MB* → G* → L* → 1,2,3,4...)
@@ -121,12 +130,12 @@ function RoomsDesktop() {
       const matchesFloor =
         floorFilter === 'all' || room.floor === parseInt(floorFilter);
 
-      // Status filter (ACTIVE = AVAILABLE, INACTIVE = UNAVAILABLE, RESERVED = cọc giữ chỗ)
+      // Phòng đang thuê vẫn hoạt động, chỉ hợp đồng mới được kết thúc lượt ở.
       let matchesStatus = true;
       if (statusFilter === 'ACTIVE') {
-        matchesStatus = room.status === 'AVAILABLE';
+        matchesStatus = room.status === 'AVAILABLE' || room.status === 'OCCUPIED' || endDateByRoomId.has(room.id);
       } else if (statusFilter === 'INACTIVE') {
-        matchesStatus = room.status === 'UNAVAILABLE';
+        matchesStatus = room.status === 'UNAVAILABLE' && !endDateByRoomId.has(room.id);
       } else if (statusFilter === 'RESERVED') {
         matchesStatus = room.status === 'RESERVED';
       }
@@ -142,7 +151,7 @@ function RoomsDesktop() {
         b.name ?? '',
       ),
     );
-  }, [rooms, searchTerm, buildingIds, floorFilter, statusFilter]);
+  }, [rooms, searchTerm, buildingIds, floorFilter, statusFilter, endDateByRoomId]);
 
   // Thống kê theo danh sách đang hiển thị: tổng phòng, phòng trống, sắp hết hạn
   const roomStats = useMemo(() => {
@@ -151,7 +160,7 @@ function RoomsDesktop() {
     let reserved = 0;
     for (const room of filteredRooms) {
       const status = getRoomDisplayStatus(room.status, endDateByRoomId.get(room.id));
-      if (status === 'AVAILABLE') available += 1;
+      if (status === 'AVAILABLE' && room.status === 'AVAILABLE') available += 1;
       else if (status === 'EXPIRING_SOON') expiring += 1;
       else if (status === 'RESERVED') reserved += 1;
     }
@@ -172,13 +181,14 @@ function RoomsDesktop() {
 
   const { mutate: mutateRoomStatus } = updateStatus;
   const handleToggleStatus = useCallback(
-    (id: string, isActive: boolean) => {
+    (room: RoomWithRelations, isActive: boolean) => {
+      if (activity(room)) return;
       mutateRoomStatus({
-        id,
+        expected: room,
         status: isActive ? 'AVAILABLE' : 'UNAVAILABLE',
       });
     },
-    [mutateRoomStatus],
+    [activity, mutateRoomStatus],
   );
 
   const handleRefresh = () => {
@@ -299,6 +309,7 @@ function RoomsDesktop() {
               rooms={filteredRooms}
               onEdit={handleEdit}
               onDelete={handleDelete}
+              activity={activity}
               onToggleStatus={handleToggleStatus}
             />
           )}
@@ -316,6 +327,7 @@ function RoomsDesktop() {
           <>
             <RoomFormDialog
               open={editDialogOpen}
+              activityLabel={activity(selectedRoom)}
               onOpenChange={setEditDialogOpen}
               room={selectedRoom}
             />

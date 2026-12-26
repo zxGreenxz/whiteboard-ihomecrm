@@ -28,6 +28,8 @@ import {
   Users,
   Package,
 } from 'lucide-react';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { canUse } from '@/lib/permissionCheck';
 import { useRoom } from '@/hooks/useRooms';
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import { LoadingState } from '@/components/loading/LoadingState';
@@ -47,6 +49,7 @@ const RoomDetailPage = () => {
   const navigate = useNavigate();
   const { state } = useLocation();
   const isPhone = usePhoneViewport();
+  const permissions = useMyPermissions();
   const goBack = () => {
     if (state?.roomOrigin === 'list' || state?.roomOrigin === 'search') navigate(-1);
     else navigate('/apartments', { replace: true });
@@ -204,7 +207,7 @@ const RoomDetailPage = () => {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Trạng thái:</span>
-                  {getStatusBadge(room.status)}
+                  {getStatusBadge(activeContract ? 'OCCUPIED' : room.status)}
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Tầng:</span>
@@ -568,6 +571,8 @@ const RoomDetailPage = () => {
 
       {/* Edit Dialog */}
       <EditRoomDialog
+        allowStatusChange={contractsQuery.isSuccess && !activeContract && !permissions.isError
+          && canUse(permissions.data, 'rooms', 'edit', room.building_id)}
         open={editDialogOpen}
         onOpenChange={setEditDialogOpen}
         room={room as any}

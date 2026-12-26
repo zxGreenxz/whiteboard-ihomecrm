@@ -8,6 +8,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { demDongTrongBang, giaLapKichThuocKhungCuon } from "@/components/ui/__tests__/giaLapKichThuoc";
 import type { RoomWithRelations } from "@/types/room";
 
+import { activityLabel } from '@/lib/roomActivity';
+const activity = (room: RoomWithRelations) => activityLabel(room.status, false, true);
 const { default: RoomListTable } = await import("../RoomListTable");
 
 function phong(i: number): RoomWithRelations {
@@ -41,7 +43,7 @@ describe("RoomListTable · danh sách dài", () => {
   it("500 phòng → DOM chỉ chứa một cửa sổ nhỏ dòng", () => {
     const rooms = Array.from({ length: 500 }, (_, i) => phong(i));
     const { container } = render(
-      <MemoryRouter><RoomListTable rooms={rooms} onEdit={vi.fn()} onDelete={vi.fn()} onToggleStatus={vi.fn()} /></MemoryRouter>,
+      <MemoryRouter><RoomListTable activity={activity} rooms={rooms} onEdit={vi.fn()} onDelete={vi.fn()} onToggleStatus={vi.fn()} /></MemoryRouter>,
     );
     const soDong = demDongTrongBang(container);
     // eslint-disable-next-line no-console
@@ -53,7 +55,7 @@ describe("RoomListTable · danh sách dài", () => {
   it("dưới ngưỡng (20 phòng) → render đủ 20 dòng", () => {
     const rooms = Array.from({ length: 20 }, (_, i) => phong(i));
     const { container } = render(
-      <MemoryRouter><RoomListTable rooms={rooms} onEdit={vi.fn()} onDelete={vi.fn()} onToggleStatus={vi.fn()} /></MemoryRouter>,
+      <MemoryRouter><RoomListTable activity={activity} rooms={rooms} onEdit={vi.fn()} onDelete={vi.fn()} onToggleStatus={vi.fn()} /></MemoryRouter>,
     );
     expect(demDongTrongBang(container)).toBe(20);
     expect(screen.getByRole("link", { name: "P.0" }).getAttribute("href")).toBe("/apartments/p-0");
@@ -64,7 +66,7 @@ describe("RoomListTable · danh sách dài", () => {
     const onEdit = vi.fn();
     const onDelete = vi.fn();
     const onToggleStatus = vi.fn();
-    render(<MemoryRouter><RoomListTable rooms={rooms} onEdit={onEdit} onDelete={onDelete} onToggleStatus={onToggleStatus} /></MemoryRouter>);
+    render(<MemoryRouter><RoomListTable activity={activity} rooms={rooms} onEdit={onEdit} onDelete={onDelete} onToggleStatus={onToggleStatus} /></MemoryRouter>);
 
     fireEvent.click(screen.getAllByTitle("Sửa")[0]!);
     expect(onEdit).toHaveBeenCalledWith(rooms[0]);
@@ -74,6 +76,8 @@ describe("RoomListTable · danh sách dài", () => {
 
     // P.0 đang AVAILABLE (checked) → bấm là tắt.
     fireEvent.click(screen.getAllByRole("switch")[0]!);
-    expect(onToggleStatus).toHaveBeenCalledWith("p-0", false);
+    expect(onToggleStatus).toHaveBeenCalledWith(rooms[0], false);
+    expect(screen.getAllByText('Đang thuê').length).toBeGreaterThan(0);
+    expect(screen.queryByRole('switch', {name:'Hoạt động phòng P.1'})).toBeNull();
   });
 });
