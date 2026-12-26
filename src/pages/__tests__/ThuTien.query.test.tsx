@@ -8,7 +8,8 @@ vi.mock('@/hooks/useThuTienBuildings',()=>({useThuTienBuildings:()=>h.buildings}
 vi.mock('@/hooks/useCollectionReport',()=>({useInvoiceItemsLite:()=>({data:[]}),useThuTienInvoices:()=>h.invoices}));
 vi.mock('@/hooks/useInvoiceCollectors',()=>({useInvoiceCollectors:()=>h.collectors}));
 vi.mock('@/hooks/useMyPermissions',()=>({useMyPermissions:()=>({data:{}})}));
-vi.mock('@/lib/permissionPages',()=>({canUse:()=>true}));
+const quyen = vi.hoisted(() => vi.fn((_module: string, _action: string) => true));
+vi.mock('@/lib/permissionPages',()=>({canUse:(_perms:unknown, module:string, action:string)=>quyen(module,action)}));
 vi.mock('@/hooks/useCashHandovers',()=>({useCashHandoverList:()=>({actionCount:0})}));
 vi.mock('@/hooks/usePersistedState',async()=>{const {useState}=await import('react');return {usePersistedState:(_key:string,value:unknown)=>useState(value)};});
 vi.mock('@/components/thu-tien/BuildingPills',()=>({BuildingPills:({onChange}:{onChange:(id:string)=>void})=><button onClick={()=>onChange('second')}>Nhà khác</button>}));
@@ -56,13 +57,31 @@ vi.mock('@/components/thu-tien/CollectPayForm',async()=>{
 import {clearCollection,prepareCollection} from '@/lib/bank-reconcile/transfer';
 vi.mock('@/components/thu-tien/CollectionReport',()=>({CollectionReport:()=>null}));
 vi.mock('@/components/thu-tien/HandoverSheet',()=>({HandoverSheet:()=>null}));
+vi.mock('@/components/cashbooks/ChuyenTienDialog',()=>({
+  default:({open,onOpenChange}:{open:boolean;onOpenChange:(value:boolean)=>void})=>open
+    ? <button onClick={()=>onOpenChange(false)}>Đóng hộp chuyển nội bộ</button> : null,
+}));
 vi.mock('@/components/thu-tien/ManagePanel',()=>({ManagePanel:()=>null}));
 vi.mock('@/components/thu-tien/room-lifecycle/RoomLifecycleSheet',()=>({RoomLifecycleSheet:()=>null}));
 vi.mock('@/components/invoices/InvoiceRoundingReportButton',()=>({default:()=>null}));
 import ThuTien from '../ThuTien';
 const ready=(data:unknown)=>({data,isError:false,isLoading:false,status:'success',fetchStatus:'idle',error:null,refetch:vi.fn()});
 beforeEach(()=>{vi.clearAllMocks();h.transfer="";h.invoices=ready([]);h.buildings=ready([]);h.collectors=ready({});});
-afterEach(cleanup);
+afterEach(()=>{ cleanup(); quyen.mockReturnValue(true); });
+it('chuyển nội bộ mở và đóng riêng, cạnh nút bàn giao tiền mặt', async () => {
+  render(<ThuTien/>);
+  expect(screen.getByTitle('Bàn giao tiền mặt')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Chuyển tiền nội bộ'}));
+  fireEvent.click(await screen.findByText('Đóng hộp chuyển nội bộ'));
+  expect(screen.queryByText('Đóng hộp chuyển nội bộ')).toBeNull();
+  expect(h.collect).not.toHaveBeenCalled();
+});
+it.each(['view','create'])('quyền thu tiền không thay quyền %s của Thu chi để mở chuyển nội bộ', (thieu) => {
+  quyen.mockImplementation((module,action)=>module!=='income_expenses'||action!==thieu);
+  render(<ThuTien/>);
+  expect(screen.getByTitle('Bàn giao tiền mặt')).toBeTruthy();
+  expect(screen.queryByRole('button',{name:'Chuyển tiền nội bộ'})).toBeNull();
+});
 it.each(['invoices','buildings','collectors'] as const)('blocks incomplete totals when %s cannot load',async key=>{
  h.invoices=ready([{id:'invoice',building_id:'b',status:'APPROVED',payments:[],total_amount:100,paid_amount:0,remaining_amount:100}]);
  h[key]={...ready(undefined),isError:true,status:'error',error:new Error('Failed to fetch')};

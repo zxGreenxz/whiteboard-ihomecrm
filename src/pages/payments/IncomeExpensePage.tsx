@@ -246,7 +246,7 @@ const IncomeExpenseDesktopPage = () => {
     <MainLayout title="Thu chi" subtitle="Tài chính → Thu chi" icon={Receipt}>
       <div className="space-y-4">
         {!inLedger && <>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
               <Button>
@@ -273,6 +273,10 @@ const IncomeExpenseDesktopPage = () => {
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
+          <Button variant="outline" onClick={() => setIsTransferOpen(true)}>
+            <ArrowLeftRight className="h-4 w-4 mr-2" />
+            Chuyển tiền nội bộ
+          </Button>
           <Button variant="outline" onClick={() => setIsImportOpen(true)}>
             <Upload className="h-4 w-4 mr-2" />
             Import

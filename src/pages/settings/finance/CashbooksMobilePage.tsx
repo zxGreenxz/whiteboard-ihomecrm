@@ -156,6 +156,12 @@ export default function CashbooksMobilePage() {
                 {!closingsQuery.isError && pendingForMe > 0 ? ` · ${pendingForMe} chờ bạn ký` : ""}
               </p>
             </div>
+            <div className="mtop-act">
+              <button type="button" className="mtop-btn ghost" aria-label="Chuyển tiền nội bộ" onClick={() => setTransferOpen(true)}>
+                <ArrowLeftRight />
+                Chuyển tiền
+              </button>
+            </div>
           </div>
 
           <div className="mbody">

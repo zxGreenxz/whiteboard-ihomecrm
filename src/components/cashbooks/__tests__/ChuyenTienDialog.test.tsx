@@ -38,6 +38,34 @@ describe('hộp Chuyển tiền', () => {
     hien();
     expect(o('Từ sổ').value).toBe('a');
     expect([...o('Tới sổ').options].map((x) => x.text).filter(Boolean)).toEqual(['Sổ B']);
+    nhap();
+    expect(screen.queryByRole('button', { name: 'Đổi chiều' })).toBeNull();
+  });
+
+  it('đổi chiều khi giữ cả hai sổ chỉ đảo sổ đi và sổ nhận, đến khi bấm Chuyển mới ghi', async () => {
+    h.giu = [{ id: 'a', name: 'Sổ A' }, { id: 'b', name: 'Sổ B' }];
+    hien();
+    expect(screen.getByRole('dialog', { name: 'Chuyển tiền nội bộ' })).toBeTruthy();
+    go('Từ sổ', 'a'); nhap(); go('Ghi chú', 'Nộp tiền');
+    go('Ngày', '01');
+    fireEvent.click(screen.getByRole('button', { name: 'Đổi chiều' }));
+    expect(o('Từ sổ').value).toBe('b');
+    expect(o('Tới sổ').value).toBe('a');
+    expect(h.goi).toEqual([]);
+    bam();
+    await waitFor(() => expect(dong).toHaveBeenCalledWith(false));
+    expect(daGui()).toEqual([expect.objectContaining({
+      fromCashbookId: 'b', toCashbookId: 'a', amount: 250000, movedOn: todayISO().slice(0, 8) + '01', note: 'Nộp tiền',
+    })]);
+  });
+
+  it('chưa giữ sổ thì giải thích ngay và chặn chuyển', () => {
+    h.giu = [];
+    hien();
+    expect(screen.getByRole('status').textContent).toContain('Chỉ người giữ sổ');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Chuyển' }).disabled).toBe(true);
+    nhap(); bam();
+    expect(h.goi).toEqual([]);
   });
 
   it('thiếu ô thì báo tại ô, không gửi', async () => {
