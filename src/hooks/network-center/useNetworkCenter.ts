@@ -23,7 +23,7 @@ import type {
 } from "@/lib/network-center/contracts";
 import { resolveNetworkActor } from "@/lib/network-center/actorIdentity";
 import { DemoNetworkCenterRepository } from "@/lib/network-center/demoRepository";
-import { mergeNetworkCenterBuilding, type NetworkCenterBuildingDto } from "@/lib/network-center/dto";
+import { mergeNetworkCenterBuilding, networkRouterStatusMatches, type NetworkCenterBuildingDto } from "@/lib/network-center/dto";
 import { createIntentRegistry } from "@/lib/network-center/intentRegistry";
 import { isMaintenanceActive, type NetworkCenterTab } from "@/lib/network-center/model";
 import { networkCenterQueryKeys } from "@/lib/network-center/queryKeys";
@@ -145,7 +145,7 @@ function markFleetChanges(rows: FleetSummary[], previous: FleetSummary[] | undef
 
 function fleetDetailOutdated(row: FleetSummary, detail: NetworkCenterBuildingDto, detailUpdatedAt: number) {
   return (row.detailChangedAt ?? 0) > detailUpdatedAt
-    || row.router.id !== (detail.router?.id ?? null)
+    || !networkRouterStatusMatches(row, detail.router)
     || row.rolloutState !== detail.rolloutState
     || row.openIncidents !== detail.incidents.filter((item) => item.status.toUpperCase() !== "RESOLVED").length
     || row.maintenanceActive !== isMaintenanceActive(detail.maintenance)
@@ -936,7 +936,7 @@ export function useNetworkCenter(
       const interfaceId = typeof request.fields.interfaceId === "string"
         ? request.fields.interfaceId
         : null;
-      const intent = intentRegistry.begin({
+      const target = {
         actorId: actor.id,
         organizationId,
         buildingId: normalizedBuildingId,
@@ -946,7 +946,21 @@ export function useNetworkCenter(
         parameters: request.fields,
         reason: request.reason,
         confirmation: request.confirmation ?? null,
-      });
+      };
+      // Một tab khác có thể đã nhận kết quả trước khi giao diện này cập nhật.
+      // Thử lại chỉ tra đúng yêu cầu còn chờ, tuyệt đối không cấp mã mới.
+      const intent = activeIntent ? intentRegistry.lookup(target) : intentRegistry.begin(target);
+      const allowed = activeIntent
+        ? activeIntent.status === "SUBMISSION_UNKNOWN" && intent?.id === activeIntent.id
+          && intent.status === "SUBMISSION_UNKNOWN" && !intent.commandId
+        : intent?.status === "PENDING";
+      if (!intent || !allowed) {
+        setIntentRevision((revision) => revision + 1);
+        throw new NetworkCenterRepositoryError(
+          "Chưa thực hiện được thao tác vì yêu cầu trước đã thay đổi. Kiểm tra lại mục Thay đổi.",
+          { code: "INTENT_CHANGED" },
+        );
+      }
       const frozenRequest: NetworkActionRequest = {
         type: intent.target.actionType,
         reason: intent.target.reason,

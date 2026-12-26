@@ -160,13 +160,13 @@ function ActionEditor({
     }
   }, [authoritative, intent]);
 
-  // Một lệnh đã nhận mã có thể kết thúc trước khi lần đọc đầu tiên trả về.
-  // Chỉ giữ xác nhận cho chính lần gửi chưa rõ kết quả, không chuyển sang lệnh mới.
-  const previousCommandId = useRef<string | null>(null);
+  // Đối chiếu theo mã yêu cầu có thể trả ngay kết quả cuối, không qua bước
+  // nhận mã lệnh. Chỉ giữ xác nhận khi vẫn đang theo dõi chính yêu cầu đó.
+  const wasTracking = useRef(false);
   const finishedId = !draftLocked ? result?.id : undefined;
   useEffect(() => {
-    const trackingEnded = previousCommandId.current !== null && !intent;
-    previousCommandId.current = intent?.commandId ?? null;
+    const trackingEnded = wasTracking.current && !intent;
+    wasTracking.current = Boolean(intent);
     if (isDemo || (!trackingEnded && !finishedId)) return;
     setReason("");
     setConfirmation("");

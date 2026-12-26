@@ -283,6 +283,29 @@ describe("Trung tâm mạng · thay đổi trong khi đang thao tác", () => {
     expect(screen.getByLabelText<HTMLTextAreaElement>("Lý do thao tác").value).toBe("");
   });
 
+  it.each(["SUBMISSION_UNKNOWN", "SUBMITTING"] as const)(
+    "xóa xác nhận khi đối chiếu theo mã yêu cầu %s trả về ngay kết quả cuối",
+    (status) => {
+      const execute = vi.fn(async () => job);
+      const waiting: NetworkActionIntent = {
+        id: "pending", commandId: null, semanticKey: "intent", status, updatedAt: job.createdAt,
+        target: { buildingId: "a", actorId: "tester", organizationId: "demo", deviceId: site.router.id!,
+          actionType: "reboot_router", parameters: {}, reason: job.reason, confirmation: site.router.identity },
+      };
+      const done: NetworkJob = { ...job, action: "reboot_router", isStableIntent: true, status: "success" };
+      const draw = (current: NetworkActionIntent | null) => <NetworkActionDialog site={{ ...site, jobs: current ? [] : [done] }}
+        canExecute disabledReason="" persistedIntent={current} onExecute={execute} />;
+      const { rerender } = render(draw(waiting));
+      fireEvent.click(button("Thao tác MikroTik"));
+      expect(screen.getByLabelText<HTMLInputElement>(/Gõ chính xác/).disabled).toBe(true);
+      rerender(draw(null));
+      fireEvent.click(button("Kiểm tra và thực thi"));
+      expect(execute).not.toHaveBeenCalled();
+      expect(screen.getByLabelText<HTMLInputElement>(/Gõ chính xác/).value).toBe("");
+      expect(screen.getByLabelText<HTMLTextAreaElement>("Lý do thao tác").value).toBe("");
+    },
+  );
+
   it("phân biệt ngày gần nhất chưa đo được SLA với số 0 thật", () => {
     const draw = (value: number | null) => <IncidentsTab controller={controller()}
       site={{ ...site, uptimePercent: value, mttrMinutes: value }} />;

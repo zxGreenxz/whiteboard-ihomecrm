@@ -439,6 +439,16 @@ function mapHealth(reachable: boolean, status: string, lifecycle: string | null 
   return "degraded";
 }
 
+/** Hai RPC cùng đọc trạng thái thiết bị và mẫu sức khỏe, nhưng có thể khác thời điểm. */
+export function networkRouterStatusMatches(
+  row: Pick<NetworkBuilding, "router" | "health">, router: NetworkCenterBuildingDto["router"],
+) {
+  if (!router) return row.router.id === null;
+  return row.router.id === router.id
+    && row.router.lifecycleStatus === normalizeLifecycle(router.lifecycleStatus)
+    && row.health === mapHealth(router.reachable, router.healthStatus, router.lifecycleStatus);
+}
+
 function percentage(used: number | null, total: number | null): number | null {
   if (used === null || total === null || total <= 0) return null;
   return Math.max(0, Math.min(100, Math.round((used / total) * 100)));

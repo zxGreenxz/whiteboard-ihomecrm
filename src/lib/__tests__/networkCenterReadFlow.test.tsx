@@ -428,6 +428,28 @@ describe("Trung tâm mạng với QueryClient thật", () => {
     expect(calls(BUILDING)).toHaveLength(2);
   });
 
+  it.each([
+    ["lifecycle", { lifecycleStatus: "OFFLINE" }, "offline"],
+    ["reachable", { reachable: false }, "offline"],
+    ["health", { healthStatus: "WARNING" }, "degraded"],
+  ] as const)("tự đồng bộ khi chi tiết song song trả mẫu cũ có %s khác danh sách", async (_name, change, expected) => {
+    const { result } = mount({ visible: new Set([id(1)]) });
+    await waitFor(() => expect(result.current.fleet[0]?.router.firmwareComparable).toBe(true));
+    const old = detail(rows[0]);
+    rows[0] = { ...rows[0], ...change };
+    fixture.handleRequest.mockImplementation(async (name, args) => {
+      if (name === BUILDING && calls(BUILDING).length === 2) return reply(old);
+      return read(name, args);
+    });
+    await act(async () => { await result.current.refreshAll(); });
+    await waitFor(() => expect(result.current.fleetQuery.data?.[0].health).toBe(expected));
+    await act(async () => client.invalidateQueries({ queryKey: fleetKey }));
+    await waitFor(() => expect(result.current.fleet[0].health).toBe(expected));
+    await waitFor(() => expect(result.current.isRefreshing).toBe(false));
+    await act(async () => client.invalidateQueries({ queryKey: fleetKey }));
+    expect(calls(BUILDING).map(([, args]) => args.p_building_id)).toEqual([id(1), id(1), id(1)]);
+  });
+
   it("chỉ nạp lại các dòng đổi tình trạng, tên hoặc firmware và bỏ qua khác biệt giữa hai nguồn", async () => {
     // Chi tiết ưu tiên identity_name của thiết bị, danh sách dùng display_name.
     rows[0] = { ...rows[0], routerIdentity: "Tên khai báo", routerModel: null, routerosVersion: null };
@@ -856,6 +878,64 @@ describe("Trung tâm mạng với QueryClient thật", () => {
     expect(result.current.activeActionIntent).toMatchObject({ id: id(301), status: "SUBMISSION_UNKNOWN" });
     expect(calls(EXECUTE)).toHaveLength(0);
   });
+
+  it("lần thử lại hợp lệ giữ nguyên mã yêu cầu và không gửi hai lần khi bấm liên tiếp", async () => {
+    const registry = createIntentRegistry(() => id(301));
+    const request = { type: "flush_dns_cache", reason: "Kiểm tra DNS", fields: {} } as const;
+    const intent = registry.begin({
+      actorId: "actor-a", organizationId: "org-a", buildingId: id(1), deviceId: id(101),
+      actionType: request.type, reason: request.reason, parameters: request.fields,
+    });
+    registry.observe(intent.id, "SUBMISSION_UNKNOWN");
+    fixture.handleRequest.mockImplementation(async (name, args) => {
+      if (name === COMMAND) return args.p_command_id ? reply(commandDto("QUEUED")) : { data: null, error: { code: "P0002" } };
+      if (name === EXECUTE) return reply({
+        commandId: id(302), status: "QUEUED", actionType: "FLUSH_DNS_CACHE", reason: request.reason,
+        parameters: {}, target: { buildingId: id(1) },
+      });
+      return read(name, args);
+    });
+    const { result } = mount({ building: id(1), tab: "configuration" });
+    await waitFor(() => expect(result.current.activeActionIntent?.status).toBe("SUBMISSION_UNKNOWN"));
+    await waitFor(() => expect(result.current.selectedBuilding?.router.id).toBe(id(101)));
+    const submit = result.current.executeAction;
+    await act(async () => {
+      const accepted = submit(id(1), request);
+      await expect(submit(id(1), request)).rejects.toMatchObject({ code: "INTENT_CHANGED" });
+      await expect(accepted).resolves.toMatchObject({ id: id(302), status: "queued" });
+    });
+    expect(calls(EXECUTE).map(([, args]) => args.p_request_id)).toEqual([intent.id]);
+    expect(registry.list()).toMatchObject([{ id: intent.id, commandId: id(302), status: "QUEUED" }]);
+  });
+
+  it.each(["resolved", "accepted", "different"] as const)(
+    "không tạo mã mới nếu lần thử lại không còn đúng yêu cầu đang chờ (%s)", async (scenario) => {
+      const registry = createIntentRegistry(() => id(301));
+      const intent = registry.begin({
+        actorId: "actor-a", organizationId: "org-a", buildingId: id(1), deviceId: id(101),
+        actionType: "flush_dns_cache", reason: "Kiểm tra DNS", parameters: {},
+      });
+      registry.observe(intent.id, "SUBMISSION_UNKNOWN");
+      fixture.handleRequest.mockImplementation(async (name, args) => {
+        if (name === COMMAND) return { data: null, error: { code: "P0002" } };
+        if (name === EXECUTE) return denied();
+        return read(name, args);
+      });
+      const { result } = mount({ building: id(1), tab: "configuration" });
+      await waitFor(() => expect(result.current.activeActionIntent?.status).toBe("SUBMISSION_UNKNOWN"));
+      await waitFor(() => expect(result.current.selectedBuilding?.router.id).toBe(id(101)));
+      // Mô phỏng tab khác cập nhật bộ nhớ trước khi sự kiện storage được xử lý.
+      if (scenario === "resolved") registry.observe(intent.id, "SUCCEEDED");
+      if (scenario === "accepted") registry.attachCommand(intent.id, id(302), "QUEUED");
+      await act(async () => {
+        await expect(result.current.executeAction(id(1), {
+          type: "flush_dns_cache", reason: scenario === "different" ? "Lý do mới" : "Kiểm tra DNS", fields: {},
+        })).rejects.toMatchObject({ code: "INTENT_CHANGED" });
+      });
+      expect(calls(EXECUTE)).toHaveLength(0);
+      expect(registry.list().map(item => item.id)).toEqual(scenario === "resolved" ? [] : [intent.id]);
+    },
+  );
 
   it("theo dõi đúng lệnh đang chạy, dừng hỏi khi xong và giữ kết quả cho hộp thao tác", async () => {
     vi.useFakeTimers();
