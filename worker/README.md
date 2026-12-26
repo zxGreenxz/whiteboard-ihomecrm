@@ -110,14 +110,14 @@ git archive <sha> worker | ssh ihome-vps "mkdir -p /opt/ihome-zalo-worker/source
 # 3. Lần đầu: /opt/ihome-zalo-worker/worker.env (chmod 600, root) gồm SUPABASE_URL,
 #    SUPABASE_SERVICE_ROLE_KEY, ZALO_SESSION_KEY (`openssl rand -hex 32`), WORKER_ORG_IDS (tuỳ chọn)
 
-# 4. Chạy bản thường. Nếu worker hiện tại mount native-config/native-state, thêm --native.
-/opt/ihome-zalo-worker/source/<sha12>/worker/deploy/zalo-worker.sh run ihome-zalo-worker:<sha12>
+# 4. VPS có Hermes dùng --native. Chỉ bỏ cờ này trên máy không có kênh native và fleet.
+/opt/ihome-zalo-worker/source/<sha12>/worker/deploy/zalo-worker.sh run ihome-zalo-worker:<sha12> --native
 docker logs -f ihome-zalo-worker
 ```
 
 Container chạy user 10002, hệ file chỉ đọc, giới hạn 384 MB RAM và 0,5 CPU, tự khởi động lại
 khi lỗi. Mặc định chỉ thư mục `/opt/ihome-zalo-worker/sessions` và tmpfs `/tmp` ghi được;
-sessions giữ phiên Zalo đã mã hoá. Lùi bản: `zalo-worker.sh run ihome-zalo-worker:<sha12 cũ>`.
+sessions giữ phiên Zalo đã mã hoá. Lùi bản trên VPS Hermes bằng launcher mới và image cũ với `run ihome-zalo-worker:<sha12 cũ> --native`.
 
 Kênh Hermes cá nhân bật riêng bằng `run <image> --native`. Để chép tin nhắn thoại riêng của chủ, triển khai Edge Function
 `zalo-owner-voice` theo `supabase/config.toml`. Đặt cùng một token riêng `HERMES_OWNER_VOICE_TOKEN`
@@ -139,7 +139,9 @@ Hermes upstream chạy sidecar `--network container:<ID worker>` để tới bri
 restart worker rồi tạo lại sidecar và inspect nằm trong
 [runbook native](../infra/hermes-zalo-native/README.md#triển-khai-docker-opt-in).
 
-Khi thay container trên VPS production, ghi lại các sidecar đang bám ID worker cũ. Chờ worker mới giữ lease và cập nhật `heartbeat_at`, rồi dùng [`fleet.mjs tao-lai-sidecar`](../infra/hermes-fleet/README.md) với `--chi` cho từng sidecar đó. Xem kế hoạch, chạy lại cùng tham số với `--apply --expect <expectedRevision>` và kiểm `HostConfig.NetworkMode` trỏ đến ID worker mới. Nếu `hermes-dashboard.service` trước đó đang chạy cùng namespace của `hermes-owner`, restart service và đối chiếu namespace dashboard với ID owner mới.
+Trên VPS có `/etc/ihome-hermes-fleet/fleet.json`, cài [bộ canh Hermes](../infra/hermes-fleet/README.md) trước. Launcher từ chối dừng worker nếu thiếu `--native`, timer không chạy hoặc service chưa nạp bước tự nối lại. Ghi lại các sidecar đang chạy trước khi thay. Launcher chờ service nối chúng vào worker mới, trừ lúc chính fleet giữ khóa và tự điều phối. Mã 4 nghĩa là worker đã được thay nhưng chưa xác nhận được Hermes. Kiểm `journalctl -u ihome-hermes-fleet-netwatch.service` thay vì chạy lại cả lượt deploy.
+
+Chờ worker mới giữ lease và cập nhật `heartbeat_at`, kiểm `liet-ke`, đối chiếu số trợ lý, mạng, gateway và Zalo. Nếu còn sót, dùng `fleet.mjs tao-lai-sidecar` với `--chi` cho từng sidecar đó. Xem kế hoạch, chạy lại cùng tham số với `--apply --expect <expectedRevision>` và kiểm `HostConfig.NetworkMode` trỏ đến ID worker mới. Nếu `hermes-dashboard.service` trước đó chạy cùng namespace của `hermes-owner`, đối chiếu namespace với owner mới và chỉ restart dashboard nếu lệch.
 
 `run` và `stop` dùng `docker stop --time -1`; container mới cũng có stop-timeout `-1`.
 Lệnh có thể chờ vô hạn khi provider chưa kết thúc, để worker tiếp tục heartbeat trong

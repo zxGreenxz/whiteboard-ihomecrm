@@ -5,5 +5,7 @@ After=docker.service
 
 [Service]
 Type=oneshot
+ExecStartPre=/opt/ihome-hermes/node/bin/node /usr/local/libexec/ihome-hermes/reconnect.mjs
 ExecStart=/usr/bin/bash /usr/local/libexec/ihome-hermes/fleet-netwatch.sh
-TimeoutStartSec=3min
+# Fleet đợi từng trợ lý rảnh trước khi thay. Không cắt giữa bước đổi tên và dựng lại.
+TimeoutStartSec=infinity

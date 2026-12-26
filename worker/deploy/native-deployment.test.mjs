@@ -31,13 +31,20 @@ function fixture(t) {
   // Docker transport executes the real preflight, without a daemon or network.
   assert.equal(launcher.split('ROOT=/opt/ihome-zalo-worker').length, 2);
   const script = path.join(root, 'zalo-worker.sh');
-  fs.writeFileSync(script, launcher.replace('ROOT=/opt/ihome-zalo-worker', `ROOT='${shellPath(root)}'`).replaceAll('\r\n', '\n'));
+  fs.writeFileSync(script, launcher.replace('ROOT=/opt/ihome-zalo-worker', `ROOT='${shellPath(root)}'`)
+    .replace('FLEET_CONFIG=/etc/ihome-hermes-fleet/fleet.json', 'FLEET_CONFIG="$ROOT/fleet.json"')
+    .replace('RECONNECT=/usr/local/libexec/ihome-hermes/reconnect.mjs', 'RECONNECT="$ROOT/reconnect.mjs"')
+    .replace('FLEET_LOCK=/run/ihome-hermes-fleet.lock', 'FLEET_LOCK="$ROOT/fleet.lock"').replaceAll('\r\n', '\n'));
   const dockerStub = path.join(root, 'docker.mjs');
   fs.writeFileSync(dockerStub, `
 import fs from 'node:fs';
 const args = process.argv.slice(2);
 fs.appendFileSync(process.env.NATIVE_TEST_LOG, JSON.stringify(args) + '\\n');
 if (args[0] === 'image') { if (process.env.NATIVE_TEST_IMAGE_MISSING) process.exit(1); console.log(${JSON.stringify(image)}); }
+else if (args[0] === 'systemctl') {
+  if (args[1] === 'show') console.log(process.env.NATIVE_TEST_OLD_UNIT ? '' : ${JSON.stringify(shellPath(root) + '/reconnect.mjs')});
+  process.exit(Number((args[1] === 'start' ? process.env.NATIVE_TEST_WATCH_FAIL : process.env.NATIVE_TEST_TIMER_FAIL) || 0));
+}
 else if (args[0] === 'container') { process.exit(0); }
 else if (args[0] === 'stop') { process.exit(Number(process.env.NATIVE_TEST_STOP_FAILURE || 0)); }
 else if (args[0] === 'run' && args.includes('--rm')) {
@@ -59,6 +66,7 @@ else if (args[0] !== 'rm') { process.exit(9); }
   // unprivileged fixture. The real native validator uses this process principal.
   // Bash reads functions from BASH_ENV, so /tmp can remain mounted noexec.
   fs.writeFileSync(shellEnv, 'docker() { "$NATIVE_TEST_NODE" -- "$NATIVE_TEST_DOCKER" "$@"; }\ninstall() { mkdir -p "${@: -1}"; }\n');
+  fs.appendFileSync(shellEnv, 'systemctl() { docker systemctl "$@"; }\n');
   const run = (args = ['run', 'fixture:selected', '--native'], extraEnv = {}) => {
     fs.writeFileSync(log, '');
     const result = spawnSync(bash, [shellPath(script), ...args], { encoding: 'utf8', env: {
@@ -104,6 +112,35 @@ test('opt-in validates the selected immutable image before replacing the one exi
   assert.deepEqual(fs.readdirSync(f.stateRoot), before);
   assert.equal(fs.readFileSync(path.join(f.root, 'sessions', 'existing-session.json'), 'utf8'), 'synthetic-existing-session');
   assert.equal(inspectNativeDelivery({ configFile: f.configFile }).runtimeStatus, 'unverified');
+});
+
+test('Hermes fleet requires native, the timer and the loaded reconnect step before stopping Zalo', t => {
+  const f = fixture(t);
+  fs.writeFileSync(path.join(f.root, 'fleet.json'), '{}');
+  failedBeforeStop(f.run(['run', 'fixture:selected']));
+  failedBeforeStop(f.run());
+  fs.writeFileSync(path.join(f.root, 'reconnect.mjs'), '');
+  failedBeforeStop(f.run(undefined, { NATIVE_TEST_TIMER_FAIL: '1' }));
+  failedBeforeStop(f.run(undefined, { NATIVE_TEST_OLD_UNIT: '1' }));
+});
+
+test('Zalo replacement waits for Hermes verification and reports partial failure without repeating the launch', t => {
+  const f = fixture(t);
+  for (const name of ['fleet.json', 'reconnect.mjs']) fs.writeFileSync(path.join(f.root, name), '');
+  const starts = result => result.calls.filter(([cmd, action]) => cmd === 'systemctl' && action === 'start');
+  const ok = f.run();
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.deepEqual(starts(ok), [['systemctl', 'start', 'ihome-hermes-fleet-netwatch.service']]);
+  assert.ok(ok.calls.indexOf(runtimeCall(ok)) < ok.calls.indexOf(starts(ok)[0]));
+  const failed = f.run(undefined, { NATIVE_TEST_WATCH_FAIL: '1' });
+  assert.equal(failed.status, 4);
+  assert.match(failed.stderr, /worker_started_hermes_unverified/);
+  assert.equal(failed.calls.filter(call => call.includes('-d')).length, 1);
+  assert.deepEqual(starts(f.run(undefined, { NATIVE_TEST_STOP_FAILURE: '1' })), []);
+  fs.mkdirSync(path.join(f.root, 'fleet.lock'));
+  const held = f.run();
+  assert.equal(held.status, 0, held.stderr);
+  assert.deepEqual(starts(held), []);
 });
 
 test('disabled mode overrides worker.env and cannot silently enable native transport', t => {
