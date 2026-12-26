@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 // cũ, rồi áp migration mới hai lần: lần đầu đổ lại, lần sau không đổi gì.
 const BASE = ['supabase/migrations/20260928023413_contract_meter_boundaries.sql', 'supabase/migrations/20260928035400_contract_meter_followups.sql'];
 const SYNC = 'supabase/migrations/20261008025958_contract_meter_boundary_final_reading_sync.sql';
+const LATE = 'supabase/migrations/20261226023642_doi_soat_dien_quyet_toan_muon.sql';
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, '0')}`;
 const org = id(1), actor = id(2), settler = id(3), building = id(4), otherBuilding = id(5);
 // Mỗi tình huống một phòng + một đồng hồ + một hợp đồng đã trả phòng.
@@ -59,11 +60,14 @@ beforeAll(async () => {
     CREATE TABLE rooms(id uuid PRIMARY KEY,organization_id uuid,building_id uuid,status text,name text,deleted_at timestamptz);
     CREATE TABLE contracts(id uuid PRIMARY KEY,organization_id uuid,room_id uuid,status text,deleted_at timestamptz,start_date date,actual_end_date date,
       created_at timestamptz DEFAULT now(),contract_number text);
-    CREATE TABLE meters(id uuid PRIMARY KEY,organization_id uuid,room_id uuid,building_id uuid,status text,deleted_at timestamptz,code text,meter_type text);
+    CREATE TABLE meters(id uuid PRIMARY KEY,organization_id uuid,room_id uuid,building_id uuid,status text,deleted_at timestamptz,code text,meter_type text,name text);
     CREATE TABLE meter_readings(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),meter_id uuid,contract_id uuid,organization_id uuid,room_id uuid,building_id uuid,
       reading_code text,reading_date date,current_reading numeric(10,2),status text,deleted_at timestamptz,created_at timestamptz DEFAULT now());
-    CREATE TABLE invoices(id uuid PRIMARY KEY,organization_id uuid,contract_id uuid,billing_month text,status text,approved_at timestamptz,deleted_at timestamptz);
-    CREATE TABLE contract_exit_cases(id uuid PRIMARY KEY,organization_id uuid,contract_id uuid UNIQUE,state text,current_kind text,settlement_actor uuid);
+    CREATE TABLE invoices(id uuid PRIMARY KEY,organization_id uuid,contract_id uuid,billing_month text,status text,approved_at timestamptz,deleted_at timestamptz,
+      room_id uuid,building_id uuid,kind text,invoice_number text);
+    CREATE TABLE invoice_items(invoice_id uuid,organization_id uuid,type text,description text,previous_reading numeric,
+      current_reading numeric,created_at timestamptz DEFAULT now());
+    CREATE TABLE contract_exit_cases(id uuid PRIMARY KEY,organization_id uuid,contract_id uuid UNIQUE,state text,current_kind text,settlement_actor uuid,actual_move_out_on date,settlement_result jsonb);
     CREATE FUNCTION public.my_org_ids() RETURNS uuid[] LANGUAGE sql AS $$ SELECT ARRAY['${org}'::uuid] $$;
     CREATE FUNCTION public.can_access_building(uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT $1='${building}'::uuid $$;
     CREATE FUNCTION public.can_do_on_building(text,text,uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT can_access_building($3) $$;
@@ -91,6 +95,8 @@ beforeAll(async () => {
   await asActor(null);
   await db.exec(readFileSync(SYNC, 'utf8'));
   await db.exec(readFileSync(SYNC, 'utf8'));
+  await db.exec(readFileSync(LATE, 'utf8'));
+  await db.exec(readFileSync(LATE, 'utf8'));
   await asActor(actor);
 }, 30_000);
 afterAll(() => db.close());
@@ -247,6 +253,78 @@ describe('sửa mốc trả phòng: REVIEW khi chưa khớp số đã tính ti�
   }));
 });
 
+describe('quyết toán muộn sau khi đã ghi số điện kỳ sau', () => {
+  const s = scene(60), bill = id(560);
+  async function prepare() {
+    await seedScene(s, '2026-10-01');
+    await exitCase(s, 'PENDING');
+    const missing = await record(s, '2026-10-01');
+    await reading(s, '2026-11-30', 1560, { contract: id(999), code: 'CSS-11' });
+    await db.exec(`INSERT INTO invoices VALUES('${bill}','${org}','${s.contract}','2026-10','PAID',NULL,NULL,'${s.room}','${building}','SETTLEMENT','INV-DEMO');
+      INSERT INTO invoice_items VALUES('${bill}','${org}','SERVICE','Tiền điện E260 (1.200 → 1.450)',1200,1450,now());
+      UPDATE contract_exit_cases SET actual_move_out_on='2026-10-01',
+        settlement_result='{"termination":{"settlement_invoice_id":"${bill}"}}' WHERE id='${s.exit}'`);
+    return missing;
+  }
+  const finalize = () => db.query("UPDATE contract_exit_cases SET state='FINALIZED' WHERE id=$1", [s.exit]);
+
+  it('tự chốt đúng số cuối từ hoá đơn, giữ nguyên sổ kỳ sau và thời điểm bàn giao', () => tx(async () => {
+    await prepare();
+    await finalize();
+    const result = await read(s);
+    expect(result).toMatchObject({ state: 'VERIFIED', revision: 2,
+      readings: [{ reading: 1450, evidence: 'Chỉ số chốt khi quyết toán hoá đơn INV-DEMO' }] });
+    expect(new Date(String((result.readings as Row[])[0].measured_at)).toISOString()).toBe('2026-10-01T16:59:59.000Z');
+    expect((await db.query('SELECT reading_code FROM meter_readings WHERE meter_id=$1', [s.meter])).rows).toEqual([{reading_code:'CSS-11'}]);
+  }));
+  it('mốc cũ nhập lượng tiêu thụ vẫn cần đối soát, sửa đúng chỉ số thì hết cảnh báo', () => tx(async () => {
+    const missing = await prepare();
+    const wrong = await revise(missing, 'usage-not-reading', 250, s.meter);
+    await finalize();
+    expect(await read(s)).toMatchObject({ state: 'REVIEW', revision: 2, readings: [{ reading: 250, settlement_reading: 1450 }] });
+    const right = await revise(wrong, 'restore-final-reading', 1450, s.meter);
+    expect(right).toMatchObject({ state: 'VERIFIED', revision: 3, affected_invoice_ids: [] });
+    expect(await revise(wrong, 'restore-final-reading', 1450, s.meter)).toEqual(right);
+    await denied(() => revise(wrong, 'stale-submission', 1550, s.meter), 'PT409');
+  }));
+  it('bỏ cọc có thu điện đối chiếu hoá đơn thu thêm, số lệch không được tự duyệt', () => tx(async () => {
+    await prepare();
+    await db.query(`UPDATE contract_exit_cases SET current_kind='FORFEIT',
+      settlement_result=jsonb_build_object('termination', jsonb_build_object('extra_invoice_id',$2::uuid,
+        'settlement_invoice_id',gen_random_uuid())) WHERE id=$1`, [s.exit, bill]);
+    await finalize();
+    const result = await read(s);
+    expect(result).toMatchObject({ state:'VERIFIED', readings: [{ reading:1450 }] });
+    expect(await revise(result,'forfeit-usage-250',250,s.meter)).toMatchObject({state:'REVIEW'});
+  }));
+  it('ưu tiên bản chốt TLY đã duyệt khi có cả hai nguồn', () => tx(async () => {
+    await prepare();
+    await reading(s, '2026-10-01', 1430);
+    await finalize();
+    expect(await read(s)).toMatchObject({ state: 'VERIFIED', readings: [{ reading: 1430 }] });
+  }));
+  it.each([
+    "UPDATE invoices SET kind='MONTHLY'",
+    "UPDATE invoices SET status='CANCELLED'",
+    "UPDATE invoices SET deleted_at=now()",
+    "UPDATE invoices SET organization_id=gen_random_uuid()",
+    "UPDATE invoices SET contract_id=gen_random_uuid()",
+    "UPDATE invoices SET building_id=gen_random_uuid()",
+    "UPDATE invoice_items SET organization_id=gen_random_uuid()",
+    "UPDATE invoice_items SET description='Tiền điện E2600 (1.200 → 1.450)'",
+    "UPDATE invoice_items SET current_reading=50",
+    "INSERT INTO invoice_items SELECT * FROM invoice_items",
+    "UPDATE contract_exit_cases SET settlement_result='{}'",
+    "UPDATE contract_exit_cases SET actual_move_out_on='2026-10-02'",
+    `INSERT INTO meters VALUES(gen_random_uuid(),'${org}','${s.room}','${building}','ACTIVE',NULL,'E999','ELECTRICITY')`,
+  ])('không tự chốt khi sai nguồn hoặc mơ hồ (%s)', change => tx(async () => {
+    await prepare();
+    await db.exec(change);
+    await finalize();
+    expect(await read(s)).toMatchObject({ state: 'MISSING', readings: [{ settlement_reading: null }] });
+  }));
+});
+
 describe('khung chờ và quyền trên định nghĩa mới', () => {
   it('ẩn toà ngoài phạm vi; từ chối org khác và phân trang sai', () => tx(async () => {
     const outside = scene(30);
@@ -260,6 +338,7 @@ describe('khung chờ và quyền trên định nghĩa mới', () => {
   }));
   it('hàm đồng bộ là nội bộ; anon không gọi được khung chờ hay sửa mốc', async () => {
     const privilege = async (role: string, fn: string) => (await db.query<{ ok: boolean }>('SELECT has_function_privilege($1,$2,$3) ok', [role, fn, 'EXECUTE'])).rows[0].ok;
+    expect(await privilege('authenticated', 'app_private.move_out_billed_readings_v1(uuid)')).toBe(false);
     expect(await privilege('authenticated', 'app_private.sync_move_out_boundary_from_final_reading_v1(uuid,text)')).toBe(false);
     expect(await privilege('authenticated', 'app_private.sync_move_out_boundary_on_exit_finalized_v1()')).toBe(false);
     expect(await privilege('authenticated', 'app_private.record_contract_meter_boundary_set_v1(uuid,uuid,uuid,text,date,jsonb,text)')).toBe(false);

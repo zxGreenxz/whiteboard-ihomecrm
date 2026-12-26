@@ -60,6 +60,16 @@ describe('chỉ số lúc trả phòng trong hồ sơ', () => {
     expect(screen.getByText(/chưa khớp số đã tính tiền khi quyết toán/)).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Đã đối soát, giữ số này' })).toBeTruthy();
   });
+  it('phân biệt số đã nhập và số chốt, không tự sửa số cũ', () => {
+    state.set = set({ state: 'REVIEW', readings: [{ id: 'r1', meter_id: meter, meter_code: 'E1', meter_type: 'ELECTRICITY',
+      reading: 250, settlement_reading: 1450, measured_at: '2026-10-01T03:00:00+00:00', evidence: null }] });
+    show({ state: 'FINALIZED', current_kind: 'NATURAL_EXPIRY' });
+    expect(screen.getByText('250')).toBeTruthy();
+    expect(screen.getByText('Số chốt khi quyết toán ngày 28/09/2026 · 1.450')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Đã đối soát, giữ số này' }));
+    expect(screen.getByRole('alert').textContent).toContain('khác số chốt');
+    expect(state.mutateAsync).not.toHaveBeenCalled();
+  });
   it('REVIEW: "Đã đối soát" gửi lại đúng số đang ghi kèm lý do', async () => {
     state.set = set({ state: 'REVIEW', readings: [{ id: 'r1', meter_id: meter, meter_code: 'E1', meter_type: 'ELECTRICITY',
       reading: 1890, measured_at: '2026-09-28T16:59:59+00:00', evidence: 'Chỉ số chốt khi quyết toán TLY-1' }] });

@@ -40,6 +40,9 @@ export function ContractMeterBoundaryPanel({ contractId, roomId, canEdit, exit }
   const value = query.data;
   if (!value) return null;
   const forfeitWithoutReading = value.state === 'MISSING' && exit?.current_kind === 'FORFEIT';
+  const matches = value.readings.length > 0 && value.readings.every(row =>
+    row.settlement_reading != null && row.settlement_reading === row.reading);
+  const differs = value.readings.some(row => row.settlement_reading != null && row.settlement_reading !== row.reading);
   const payload = mode === 'reconcile' ? currentReadings(value) : boundary;
   const open = (next: 'edit' | 'reconcile') => { setBoundary(null); setReason(''); request.current = null; setMode(next); };
   const save = async () => {
@@ -56,19 +59,27 @@ export function ContractMeterBoundaryPanel({ contractId, roomId, canEdit, exit }
       <h3 className="font-medium">Chỉ số lúc trả phòng · {value.state === 'VERIFIED' ? 'Đã kiểm tra' : forfeitWithoutReading ? 'Không cần số chốt' : value.state === 'MISSING' ? 'Chờ bổ sung' : 'Cần đối soát'}</h3>
       {/* Còn chờ quyết toán: số cuối nhập một lần ở bước quyết toán, mốc tự lấy số đó. */}
       {canEdit && mode === 'idle' && exit?.state !== 'PENDING' && <div className="flex flex-wrap gap-2">
-        {value.state === 'REVIEW' && !!currentReadings(value) && <Button size="sm" onClick={() => open('reconcile')}>Đã đối soát, giữ số này</Button>}
-        <Button size="sm" variant="outline" onClick={() => open('edit')}>Bổ sung / sửa chỉ số</Button>
+        {value.state === 'REVIEW' && !!currentReadings(value) && <Button size="sm" variant={differs ? 'outline' : 'default'} onClick={() => open('reconcile')}>Đã đối soát, giữ số này</Button>}
+        <Button size="sm" variant={differs ? 'default' : 'outline'} onClick={() => open('edit')}>Bổ sung / sửa chỉ số</Button>
       </div>}
     </div>
     {value.state === 'MISSING' && <p className="text-muted-foreground">{missingNote(exit)}</p>}
-    {value.state === 'REVIEW' && <p className="text-amber-700">Số bổ sung chưa khớp số đã tính tiền khi quyết toán (khác số chốt, hoặc phần cuối chưa tính). Kiểm tra lại hoá đơn quyết toán; xong thì bấm “Đã đối soát”, hoặc sửa về đúng số đã tính tiền.</p>}
+    {value.state === 'REVIEW' && <p className="text-amber-700">{matches
+      ? 'Số đã nhập khớp số chốt khi quyết toán. Kiểm tra lại trước khi xác nhận giữ số này.'
+      : 'Số bổ sung chưa khớp số đã tính tiền khi quyết toán. Hãy kiểm tra hoá đơn và nhập số cuối trên công tơ. Lượng điện tiêu thụ là hiệu giữa số cuối và số đầu.'}</p>}
     <ul className="space-y-1">{value.readings.map(row => <li key={row.id}>
       {row.meter_type === 'ELECTRICITY' ? 'Điện' : row.meter_type === 'WATER' ? 'Nước' : 'Đồng hồ'} · {row.meter_code || row.meter_id.slice(0, 8)}:
       {' '}<strong>{row.reading === null ? 'Chưa có số' : row.reading.toLocaleString('vi-VN')}</strong>
       {row.measured_at && <span className="text-muted-foreground"> · {row.evidence?.startsWith(SETTLEMENT_EVIDENCE)
         ? `chốt khi quyết toán, ngày ${dayOf(value.effective_on)}`
         : `đo ${new Date(row.measured_at).toLocaleString('vi-VN')}`}</span>}
+      {row.settlement_reading != null && <span className="block font-medium">
+        Số chốt khi quyết toán ngày {dayOf(value.effective_on)} · {row.settlement_reading.toLocaleString('vi-VN')}
+      </span>}
     </li>)}</ul>
+    {mode === 'reconcile' && differs && <p role="alert" className="text-amber-700">
+      Bạn đang giữ số đã nhập khác số chốt. Thao tác này không sửa hoá đơn.
+    </p>}
     {mode !== 'idle' && <div className="space-y-3">
       {mode === 'edit' && <ContractMeterBoundaryFields roomId={roomId} disabled={revise.isPending} onChange={setBoundary} />}
       <div className="space-y-1"><Label htmlFor={`meter-reason-${contractId}`}>{mode === 'reconcile' ? 'Đã đối soát thế nào' : 'Lý do bổ sung / sửa'}</Label>
