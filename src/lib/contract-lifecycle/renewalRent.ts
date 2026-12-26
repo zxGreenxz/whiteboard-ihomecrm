@@ -40,7 +40,9 @@ function orderedPrices(contract: RentalContract, field: 'rent_effective_from' | 
       || a.old_end_date.localeCompare(b.old_end_date) || a.id.localeCompare(b.id));
   // Dòng ghi sau thay lịch còn chờ từ mốc mới. Chỉ sửa bản sao do Zod trả về.
   for (let i = prices.length - 2; i >= 0; i--) {
-    if (prices[i][field] > prices[i + 1][field]) prices[i][field] = prices[i + 1][field];
+    const current = prices[i];
+    const next = prices[i + 1];
+    if (current && next && current[field] > next[field]) current[field] = next[field];
   }
   return prices;
 }

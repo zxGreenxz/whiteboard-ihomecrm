@@ -1,12 +1,15 @@
 import { PGlite } from '@electric-sql/pglite';
 import { readFileSync } from 'node:fs';
-import { afterAll, beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 
 const db = new PGlite();
 const sql = () => readFileSync('supabase/migrations/20261226033021_hoa_don_qua_han_theo_gio_cong_ty.sql', 'utf8');
 const tick = 'select app_private.invoice_overdue_tick_v1() as n';
 const run = async () => (await db.query<{n:number}>(tick)).rows[0].n;
 beforeAll(async () => {
+  // Ghim giờ UTC để chênh lệch với giờ công ty luôn dưới 24 giờ. AT TIME ZONE từ chối interval có phần ngày.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-26T00:00:00Z'));
   await db.exec(`
     create role anon;
     create role authenticated;
@@ -33,7 +36,10 @@ beforeAll(async () => {
   await db.exec(sql());
   await db.exec(sql());
 }, 30000);
-afterAll(() => db.close());
+afterAll(() => {
+  vi.useRealTimers();
+  return db.close();
+});
 it('đăng ký một lịch chạy bù và từ chối thực thi từ các vai trò ứng dụng',async()=>{
   expect((await db.query('select schedule,command from cron.job')).rows).toEqual([
     {schedule:'5,20,35,50 * * * *',command:'SELECT app_private.invoice_overdue_tick_v1();'},
