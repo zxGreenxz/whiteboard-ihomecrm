@@ -8,7 +8,7 @@ import { isUnavailableTestMedia, TEST_MEDIA_MESSAGE, testMediaSource } from '@/l
 import { saleLockRemaining } from "@/lib/roomSaleLockRpc";
 import { EXIT_HOLD_STATUS_LABEL, exitHoldLines, isExitHeld } from "./exitHold";
 import { buildShareText } from "./shareText";
-import { FileCheck2 } from "lucide-react";
+import { FileText } from "lucide-react";
 
 import { isRoomVideo, roomAlbum } from '@/lib/roomMedia';
 
@@ -332,7 +332,7 @@ export function DetailSheet({
             )}
 
             {onSendProof && <button type="button" className="qd-trigger" onClick={() => onSendProof(r)}>
-              <FileCheck2 size={17} />Gửi giấy cọc phòng này
+              <FileText size={17} />Gửi giấy cọc phòng này
             </button>}
             {/* Phòng đang giữ cho khách sang nhượng: người khác vẫn cọc được (máy chủ quyết định). */}
             {onQuickDeposit && (r.status !== "rented" || hasPrecontractDeposit(r) || isExitHeld(r)) && (

@@ -1,7 +1,7 @@
 import { hasPrecontractDeposit } from './depositHold';
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
-import { FileCheck2 } from "lucide-react";
+import { FileText } from "lucide-react";
 import { Icon } from "./icons";
 import { FilterBar, FloorPlan, ListView, OverviewView, PRICE_BANDS } from "./PhongTrongParts";
 import { DetailSheet, Toast } from "./PhongTrongSheet";
@@ -345,7 +345,7 @@ export default function PhongTrongPage(props: PhongTrongPageProps = {}) {
     );
   }
   const requestButton = allowRequest && <button type="button" className="pt-commission" onClick={() => toggleRequest(true)}>
-    <FileCheck2 aria-hidden="true" />Giấy cọc
+    <FileText aria-hidden="true" />Giấy cọc
   </button>;
   if (buildings.length === 0) {
     return (

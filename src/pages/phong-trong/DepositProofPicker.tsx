@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Camera, FileText, ImagePlus, LoaderCircle, X } from 'lucide-react';
 import { canCompressPhoto, compressImage } from '@/lib/imageCompress';
+import { holdUploadScreen } from '@/lib/storage/uploadScreen';
 
 type Props = {
   kind?: 'deposit' | 'transfer';
@@ -55,6 +56,8 @@ export default function DepositProofPicker({ kind = 'deposit', files, onChange, 
   const helpId = useId();
   const locked = disabled || busy;
   useEffect(() => () => pending.current?.abort(), []);
+  // Giữ màn hình sáng khi đang xử lý nhiều ảnh chụp trên điện thoại.
+  useEffect(() => busy ? holdUploadScreen() : undefined, [busy]);
 
   async function add(selection: File[]) {
     if (!selection.length || locked || pending.current) return;

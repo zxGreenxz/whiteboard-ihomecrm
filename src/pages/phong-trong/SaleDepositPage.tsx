@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, ChevronDown, Landmark, UserRound } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronDown, UserRound, Wallet } from 'lucide-react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Button } from '@/components/ui/button';
@@ -186,7 +186,7 @@ export default function SaleDepositPage({ buildings, initialBuildingId, initialR
             <p className="sd-hint">Biên nhận chỉ cần khi chuyển khoản.<br />Ảnh hoặc PDF · 4 tệp mỗi ô · 10 MB/tệp · Tổng 20 MB</p>
           </section>
           <section className="sd-card sd-sale">
-            <h2><Landmark />Sale nhận hoa hồng</h2>
+            <h2><Wallet />Sale nhận hoa hồng</h2>
             <div className="sd-fields">
               {field('bank', 'Ngân hàng', <Input {...attrs('bank')} {...register('bank')} maxLength={100} placeholder="Tên ngân hàng" />)}
               {field('account', 'Số tài khoản nhận tiền', <Input {...attrs('account')} {...register('account')} inputMode="numeric" maxLength={40} placeholder="Số tài khoản" />)}
