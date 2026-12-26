@@ -5,11 +5,14 @@ import CameraArchivePanel from "@/components/network-center/tabs/CameraArchivePa
 import { createDemoCameraRecorder } from "@/lib/network-center/cameraDemo";
 import { CameraLiveError, type CameraLiveOptions } from "@/lib/network-center/cameraLive";
 vi.mock("@/hooks/network-center/useCameraQuality", async () => { const { useState } = await import("react"); return { useCameraQuality: (kind: string) => [...useState(kind === "export" ? "480p" : "sd"), ""] }; });
-const mocks = vi.hoisted(() => ({ capabilities: vi.fn(), prepare: vi.fn(), find: vi.fn(), cancel: vi.fn(), start: vi.fn(), stop: vi.fn(), seek: vi.fn(), frame: vi.fn(), connections: [] as CameraLiveOptions[] }));
+const mocks = vi.hoisted(() => ({ capabilities: vi.fn(), prepare: vi.fn(), find: vi.fn(), cancel: vi.fn(), resume: vi.fn(), download: vi.fn(), start: vi.fn(), stop: vi.fn(), seek: vi.fn(), frame: vi.fn(), connections: [] as CameraLiveOptions[] }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ data: { id: "40000000-0000-4000-8000-000000000001" } }) }));
 vi.mock("@/lib/network-center/cameraPlayback", async (original) => ({ ...await original<typeof import("../network-center/cameraPlayback")>(), cameraFrame: mocks.frame }));
 vi.mock("@/lib/network-center/cameraLive", async (original) => ({ ...await original<typeof import("../network-center/cameraLive")>(), cameraLiveCapabilities: mocks.capabilities, CameraLiveConnection: class { constructor(options: CameraLiveOptions) { mocks.connections.push(options); } start = mocks.start; stop = mocks.stop; seek = mocks.seek; } }));
-vi.mock("@/lib/network-center/cameraArchive", async (original) => ({ ...await original<typeof import("../network-center/cameraArchive")>(), prepareCameraArchive: mocks.prepare, findCameraArchive: mocks.find, cancelCameraArchive: mocks.cancel }));
+vi.mock("@/lib/network-center/cameraArchive", async (original) => ({
+  ...await original<typeof import("../network-center/cameraArchive")>(), prepareCameraArchive: mocks.prepare,
+  findCameraArchive: mocks.find, cancelCameraArchive: mocks.cancel, resumeCameraArchive: mocks.resume, downloadCameraArchive: mocks.download,
+}));
 const recorder = createDemoCameraRecorder({ organizationId: "a0000000-0000-4000-8000-000000000001", buildingId: "b0000000-0000-4000-8000-000000000001" });
 function setWindow() {
   fireEvent.change(screen.getByLabelText("Từ ngày giờ"), { target: { value: "2026-10-20T08:00:00" } });
@@ -27,9 +30,89 @@ beforeEach(() => {
   vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:fixture"); vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
   mocks.prepare.mockImplementation(async (input) => ({ blob: new Blob(["fixture"]), job: { ...input, id: "job", state: "ready", bytes: 7, durationSeconds: (Date.parse(input.end) - Date.parse(input.start)) / 1000, sha256: "a".repeat(64), filename: "camera-fixture.mp4" } }));
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
 describe("separate playback and export", () => {
+  it("recovers after a capability check failure without reloading the whole building", async () => {
+    mocks.capabilities.mockRejectedValueOnce(new Error("Lỗi tạm thời"));
+    render(<CameraArchivePanel recorder={recorder} buildingName="Tòa mẫu" />);
+    expect((await screen.findByRole("alert")).textContent).toContain("Lỗi tạm thời");
+    fireEvent.click(screen.getByRole("button", { name: "Thử lại dịch vụ xem lại" }));
+    await screen.findByLabelText("Từ ngày giờ");
+    expect(mocks.capabilities).toHaveBeenCalledTimes(2);
+    expect(mocks.start).not.toHaveBeenCalled();
+  });
+  it("brings the new recording into view and pauses only after scrolling away for eight seconds", async () => {
+    const scroll = vi.fn(), disconnect = vi.fn();
+    let show: (visible: boolean) => void;
+    vi.stubGlobal("IntersectionObserver", class {
+      constructor(notify: (entries: Pick<IntersectionObserverEntry, "target" | "isIntersecting">[]) => void) {
+        show = visible => notify([{ target: screen.getByLabelText(/^Video xem lại/), isIntersecting: visible }]);
+      }
+      observe = vi.fn();
+      disconnect = disconnect;
+    });
+    vi.spyOn(HTMLVideoElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 1200, 320, 180));
+    const previous = Object.getOwnPropertyDescriptor(HTMLVideoElement.prototype, "scrollIntoView");
+    Object.defineProperty(HTMLVideoElement.prototype, "scrollIntoView", { configurable: true, value: scroll });
+    try {
+      render(<CameraArchivePanel recorder={recorder} buildingName="Tòa mẫu" />); await ready(); setWindow();
+      fireEvent.click(screen.getByRole("button", { name: "Xem khoảng thời gian" }));
+      await waitFor(() => expect(mocks.start).toHaveBeenCalledOnce());
+      expect(scroll).toHaveBeenCalledOnce();
+      const video = screen.getByLabelText(/^Video xem lại/);
+      Object.defineProperties(video, { currentTime: { value: 21 }, readyState: { value: 4 } });
+      fireEvent.playing(video); fireEvent.timeUpdate(video);
+      vi.useFakeTimers();
+      act(() => show(false));
+      await act(async () => { await vi.advanceTimersByTimeAsync(7900); });
+      act(() => show(true));
+      await act(async () => { await vi.advanceTimersByTimeAsync(8000); });
+      expect(mocks.stop).not.toHaveBeenCalled();
+      act(() => show(false));
+      await act(async () => { await vi.advanceTimersByTimeAsync(8100); });
+      expect(mocks.stop).toHaveBeenCalledOnce();
+      expect(disconnect).toHaveBeenCalledOnce();
+      expect(screen.getByText(/Đã tạm dừng khi cuộn/)).toBeTruthy();
+      await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Tiếp tục xem" })); });
+      expect(mocks.connections.at(-1)?.playback?.start).toBe("2026-10-20T01:00:21.000Z");
+      expect(scroll).toHaveBeenCalledTimes(2);
+    } finally {
+      if (previous) Object.defineProperty(HTMLVideoElement.prototype, "scrollIntoView", previous);
+      else Reflect.deleteProperty(HTMLVideoElement.prototype, "scrollIntoView");
+    }
+  });
+  it("keeps playback working when fullscreen is denied", async () => {
+    render(<CameraArchivePanel recorder={recorder} buildingName="Tòa mẫu" />); await ready(); setWindow();
+    fireEvent.click(screen.getByRole("button", { name: "Xem khoảng thời gian" }));
+    await waitFor(() => expect(mocks.start).toHaveBeenCalledOnce());
+    const video = screen.getByLabelText(/^Video xem lại/);
+    const request = vi.fn(() => { throw new Error("denied"); });
+    Object.defineProperty(video, "requestFullscreen", { configurable: true, value: request });
+    fireEvent.click(screen.getByRole("button", { name: "Toàn màn hình" }));
+    expect(await screen.findByText("Trình duyệt chưa cho phép toàn màn hình.")).toBeTruthy();
+    expect(request).toHaveBeenCalledOnce();
+    expect(mocks.stop).not.toHaveBeenCalled();
+  });
+
+  it("pauses a silent background recording and lets the user resume at the held time", async () => {
+    render(<CameraArchivePanel recorder={recorder} buildingName="Tòa mẫu" />); await ready(); setWindow();
+    fireEvent.click(screen.getByRole("button", { name: "Xem khoảng thời gian" }));
+    await waitFor(() => expect(mocks.start).toHaveBeenCalledOnce());
+    const video = screen.getByLabelText(/^Video xem lại/);
+    Object.defineProperties(video, { currentTime: { value: 16 }, readyState: { value: 4 } });
+    fireEvent.playing(video); fireEvent.timeUpdate(video);
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await act(async () => vi.advanceTimersByTimeAsync(10_000));
+    expect(mocks.stop).toHaveBeenCalledOnce();
+    expect(screen.getByText(/Đã tạm dừng khi chuyển/)).toBeTruthy();
+    hidden.mockReturnValue(false); document.dispatchEvent(new Event("visibilitychange"));
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Tiếp tục xem" })); });
+    expect(mocks.connections.at(-1)?.playback?.start).toBe("2026-10-20T01:00:16.000Z");
+    expect(mocks.prepare).not.toHaveBeenCalled();
+  });
   it("waits for the original cleanup when quality changes twice before a pending connection can start", async () => {
     let released!: () => void;
     mocks.stop.mockImplementationOnce(() => new Promise<void>((resolve) => { released = resolve; }));
@@ -226,6 +309,33 @@ describe("separate playback and export", () => {
     fireEvent.click(screen.getByRole("button", { name: "Tiếp tục xem" })); expect(mocks.connections).toHaveLength(3);
     fireEvent.change(screen.getByLabelText("Camera cần tìm"), { target: { value: "2" } });
     expect(screen.queryByLabelText(/^Video xem lại/)).toBeNull(); expect(mocks.stop).toHaveBeenCalledTimes(3);
+  });
+  it("shows a restored export without downloading it until the user clicks and keeps a local link afterwards", async () => {
+    const job = {
+      id: "10000000-0000-4000-8000-000000000001", recorderId: recorder.id, state: "ready", purpose: "export",
+      start: "2026-10-20T01:12:00.000Z", end: "2026-10-20T01:14:30.000Z", channel: 2, resolution: "480p",
+      progress: 100, bytes: 7, filename: "camera-fixture.mp4", sha256: "a".repeat(64), expiresAt: Date.now() + 900000,
+    };
+    mocks.find.mockResolvedValueOnce(job);
+    mocks.resume.mockResolvedValueOnce(job);
+    mocks.download.mockResolvedValueOnce(new Blob(["fixture"]));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    render(<CameraArchivePanel recorder={recorder} buildingName="Tòa mẫu" />);
+    const button = await screen.findByRole("button", { name: "Tải video MP4" });
+    expect(mocks.prepare).not.toHaveBeenCalled();
+    expect(mocks.download).not.toHaveBeenCalled();
+    expect(click).not.toHaveBeenCalled();
+    expect(screen.getByLabelText<HTMLSelectElement>("Camera trích xuất").value).toBe("2");
+    fireEvent.click(button);
+    const link = await screen.findByRole("link", { name: "Tải video MP4" });
+    expect(mocks.download).toHaveBeenCalledOnce();
+    expect(mocks.prepare).not.toHaveBeenCalled();
+    expect(click).toHaveBeenCalledOnce();
+    expect(link.getAttribute("href")).toBe("blob:fixture");
+    expect(link.getAttribute("download")).toBe(job.filename);
+    fireEvent.change(screen.getByLabelText("Camera trích xuất"), { target: { value: "1" } });
+    expect(screen.queryByRole("link", { name: "Tải video MP4" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Tải video MP4" })).toBeNull();
   });
   it("exports without opening playback, defaults to SD and retains independent channel controls", async () => {
     render(<CameraArchivePanel recorder={recorder} buildingName="Tòa mẫu" />); await ready(); setClip();

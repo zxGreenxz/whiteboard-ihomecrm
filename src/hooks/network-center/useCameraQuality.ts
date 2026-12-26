@@ -10,6 +10,32 @@ type Kind = keyof typeof cameraQualityChoices;
 type Quality<K extends Kind> = typeof cameraQualityChoices[K][number];
 const writes = new Map<string, Promise<void>>();
 const changes = new Map<string, { value: string }>();
+// Live, playback and export can mount at different times for every recorder. One account read
+// covers all of them. Drop it on edits, failure, and when the last panel leaves the page.
+async function readQualities(owner: string) {
+  const token = await companySessionToken(owner);
+  const { data, error } = await supabase.from("profiles").select("ui_preferences").eq("id", owner).single().setHeader("Authorization", `Bearer ${token}`);
+  if (error) throw error;
+  const preferences = data?.ui_preferences;
+  if (!preferences || typeof preferences !== "object" || Array.isArray(preferences)) return;
+  return { live: preferences.camera_live_quality, playback: preferences.camera_playback_quality, export: preferences.camera_export_quality };
+}
+const reads = new Map<string, { request: ReturnType<typeof readQualities>; readers: number }>();
+function shareRead(owner: string) {
+  let entry = reads.get(owner);
+  if (!entry) {
+    const request = readQualities(owner);
+    entry = { request, readers: 0 };
+    reads.set(owner, entry);
+    void request.catch(() => { if (reads.get(owner)?.request === request) reads.delete(owner); });
+  }
+  const current = entry;
+  current.readers++;
+  return {
+    request: current.request,
+    release() { if (--current.readers === 0 && reads.get(owner) === current) reads.delete(owner); },
+  };
+}
 const storageKey = (owner: string, kind: Kind) => `ihomecrm.camera-quality:${owner}:${kind}`;
 function local(owner: string, kind: Kind) {
   try {
@@ -28,6 +54,7 @@ export function useCameraQuality<K extends Kind>(kind: K): readonly [Quality<K>,
   const [state, setState] = useState<{ owner: string | null; value: Quality<K>; notice: string }>({ owner, value: fallback, notice: "" });
   const save = (user: string, value: Quality<K>, version: number) => {
     const key = `camera_${kind}_quality`; const serialKey = storageKey(user, kind);
+    reads.delete(user);
     changes.set(serialKey, { value }); // Identity survives remounts and invalidates reads started before this choice.
     const task = (writes.get(serialKey) ?? Promise.resolve()).catch(() => { /* The previous selection reports its own failure; the newer choice must still save. */ }).then(async () => {
       const token = await companySessionToken(user);
@@ -36,7 +63,7 @@ export function useCameraQuality<K extends Kind>(kind: K): readonly [Quality<K>,
     });
     writes.set(serialKey, task);
     void task.then(() => {
-      if (writes.get(serialKey) === task) { writes.delete(serialKey); remember(user, kind, value, false); }
+      if (writes.get(serialKey) === task) { writes.delete(serialKey); reads.delete(user); remember(user, kind, value, false); }
       if (currentOwner.current === user && revision.current === version) setState({ owner: user, value, notice: "" });
     }, () => {
       if (writes.get(serialKey) === task) writes.delete(serialKey);
@@ -47,13 +74,12 @@ export function useCameraQuality<K extends Kind>(kind: K): readonly [Quality<K>,
     const version = ++revision.current; let active = true;
     if (!owner) { setState({ owner, value: fallback, notice: "" }); return; }
     const cached = local(owner, kind);
+    const shared = shareRead(owner);
     const serialKey = storageKey(owner, kind); const changeAtLoad = changes.get(serialKey); const pendingAtLoad = writes.get(serialKey);
     setState({ owner, value: (cached?.value as Quality<K> | undefined) ?? fallback, notice: "" });
     void (async () => {
       try {
-        const token = await companySessionToken(owner);
-        const { data, error } = await supabase.from("profiles").select("ui_preferences").eq("id", owner).single().setHeader("Authorization", `Bearer ${token}`);
-        if (error) throw error;
+        const preferences = await shared.request;
         if (!active || revision.current !== version || currentOwner.current !== owner) return;
         const latest = local(owner, kind);
         if (latest?.pending) { setState({ owner, value: latest.value as Quality<K>, notice: "" }); if (!writes.has(storageKey(owner, kind))) save(owner, latest.value as Quality<K>, version); return; }
@@ -62,14 +88,13 @@ export function useCameraQuality<K extends Kind>(kind: K): readonly [Quality<K>,
           if (recent) setState({ owner, value: recent as Quality<K>, notice: "" });
           return;
         }
-        const preferences = data?.ui_preferences;
-        const value = preferences && typeof preferences === "object" && !Array.isArray(preferences) ? preferences[`camera_${kind}_quality`] : undefined;
+        const value = preferences?.[kind];
         if (typeof value === "string" && (cameraQualityChoices[kind] as readonly string[]).includes(value)) {
           remember(owner, kind, value, false); setState({ owner, value: value as Quality<K>, notice: "" });
         }
       } catch { /* Keep the account's cached choice; a later explicit selection retries saving. */ }
     })();
-    return () => { active = false; ++revision.current; };
+    return () => { active = false; ++revision.current; shared.release(); };
     // save is bound to this preference kind; explicit selection revisions protect against stale reads.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [owner, kind, fallback]);

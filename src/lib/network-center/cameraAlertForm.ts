@@ -22,7 +22,7 @@ export const STORAGE_CODE = "CAMERA_STORAGE_ERROR" satisfies CameraAlertTypeCode
 export const CAMERA_ALERT_TYPE_INFO: Record<CameraAlertTypeCode, { label: string; hint: string; severity: CameraAlertSeverity }> = {
   CAMERA_STORAGE_ERROR: {
     label: "Ổ cứng đầu ghi báo lỗi",
-    hint: "Đầu ghi có thể không lưu được video. Ngưỡng 0 phút là báo ngay.",
+    hint: "Đầu ghi có thể không lưu được video. Ngưỡng 0 phút là báo ở lượt đầu phát hiện lỗi.",
     severity: "CRITICAL",
   },
   CAMERA_RECORDER_OFFLINE: {
@@ -47,7 +47,7 @@ export const CAMERA_ALERT_TYPE_INFO: Record<CameraAlertTypeCode, { label: string
   },
   CAMERA_CHANNEL_FLAPPING: {
     label: "Kênh chập chờn",
-    hint: "Đếm số lần kênh rớt trong 24 giờ. Chỉ đưa vào bản tin sáng.",
+    hint: "Chỉ đếm những lần rớt ghi nhận được trong 24 giờ. Kênh có thể mất rồi có hình lại giữa hai mẫu. Chỉ đưa vào bản tin sáng.",
     severity: "INFO",
   },
   CAMERA_RECORDER_UNKNOWN: {
@@ -118,7 +118,7 @@ export const cameraAlertFormSchema = z.object({
       || (code === STORAGE_CODE && row.threshold > 0 && row.threshold < 1)) {
       ctx.addIssue({
         code: "custom", path,
-        message: code === STORAGE_CODE ? "0 (báo ngay) hoặc từ 1 đến 1440 phút." : "Từ 1 đến 1440 phút (24 giờ).",
+        message: code === STORAGE_CODE ? "0 (báo ở lượt đầu) hoặc từ 1 đến 1440 phút." : "Từ 1 đến 1440 phút (24 giờ).",
       });
     } else if (Math.abs(row.threshold * 60 - Math.round(row.threshold * 60)) > 1e-6) {
       ctx.addIssue({ code: "custom", path, message: "Ngưỡng phải tròn tới giây (ví dụ 1,5 phút)." });

@@ -56,13 +56,13 @@ RouterOS tại từng toà  ◄── WireGuard wg0 (một file cấu hình dùn
   ID lẫn thế hệ secret.
 - **Realtime** chỉ 4 bảng: `network_device_current`, `network_interface_current`, `network_incidents`,
   `network_command_events` — kênh `network-center-<actorId>`, mở qua `subscribeResilient`
-  ([realtimeSync.ts](../../src/lib/network-center/realtimeSync.ts)): gom 5 s (trần 15 s), tab ẩn chỉ giữ
-  cờ, nối lại thì làm tươi mọi query NC đang hiện. Từ 21/10/2026 client thôi nghe
+  ([realtimeSync.ts](../../src/lib/network-center/realtimeSync.ts)). Trình duyệt ghi nhận tòa và nhóm
+  dữ liệu thay đổi, đọc lại vào phút 00 và 30. Tab ẩn giữ một lượt bù. Từ 21/10/2026 client thôi nghe
   `network_worker_building_status` (nhịp tim ~30 s ghi ~6.300 lần/ngày mà không màn/RPC nào đọc), nhưng
   bảng VẪN trong publication tới khi client mới được promote và tab NC cũ tải lại — client cũ còn nghe nó
   trong cùng kênh, DROP sớm là cả kênh mất realtime. Gỡ khỏi publication là migration riêng sau promote
-  (known-gap `realtime-nhip-tim-nc-con-trong-publication`). Fleet/building tự tải lại 60 s khi tab hiện
-  để nhãn độ tươi không đứng yên. Xem [realtime-sync.md](realtime-sync.md).
+  (known-gap `realtime-nhip-tim-nc-con-trong-publication`). Nhãn tuổi mẫu dùng đồng hồ trên máy.
+  Xem [realtime-sync.md](realtime-sync.md).
 
 ## 3. Luồng dữ liệu
 
@@ -72,6 +72,20 @@ Worker SSH đọc RouterOS → gọi Edge `ingest`/`inventory` → RPC `network_
 1. **Hiện tại** (ghi đè): `network_device_current`, `network_interface_current`, `network_client_current`
 2. **Thô** (append-only, partition theo ngày): `network_device_samples`, `network_interface_samples`
 3. **Tổng hợp**: `network_metric_hourly`, `network_sla_daily`; lịch sử phiên: `network_client_sessions`
+
+### Nhịp theo dõi 30 phút
+
+- Đầu ghi dùng cấu hình mặc định lấy mẫu mỗi 1.800 giây, trước mốc nửa giờ khoảng
+  20 giây. Mất hai kỳ lấy mẫu thì dữ liệu được đánh dấu cũ. Luồng sự kiện của thiết bị
+  vẫn ghi nhận thay đổi giữa hai mẫu nếu thiết bị hỗ trợ.
+- Mỗi giờ vào phút 00 và 30, bộ xét cảnh báo camera xử lý dữ liệu đã ghi nhận. Chuông và Zalo
+  vẫn tuân theo lựa chọn bật, tắt, mức cảnh báo, lịch bảo trì và hạn mức của từng công ty.
+  Ngưỡng 10 hoặc 15 phút có thể cần hai mẫu xấu liên tiếp, nên phải chờ khoảng 30–60 phút
+  sau khi mất tín hiệu. Sự cố hoàn toàn giữa hai mẫu có thể bị bỏ qua nếu không có sự kiện.
+- Trang đang mở đọc sau mốc từ 12 đến dưới 30 giây để tránh dồn tải. Bảng ưu tiên tòa
+  có sự cố, bảo trì và tòa trong tầm nhìn. Mỗi lượt đọc gọn tối đa 24 tòa. Cấu hình và lịch sử
+  sao lưu được đọc khi mở tòa. Làm mới bằng tay, xem trực tiếp, kiểm tra quyền và theo dõi
+  lệnh đang chạy hoạt động ngay.
 
 ### Partition và retention
 
@@ -119,7 +133,9 @@ Khi `off`, route `/network-center/*` **không được đăng ký** trong `App.t
 không tồn tại đường vào.
 
 Quyền: module `network_center` với hai action — `view` (xem) và `execute` (thực thi, mức `elevated`).
-Tài khoản chỉ có `view` sẽ thấy đầy đủ số liệu nhưng mọi thao tác bị chặn.
+Danh sách, chi tiết và lượt đọc gộp cùng kiểm tra quyền xem tòa và `network_center.view`
+theo từng tòa. Tài khoản chỉ có quyền xem sẽ thấy số liệu trong phạm vi được cấp, mọi
+thao tác ghi bị chặn.
 
 ## 5. Vận hành
 

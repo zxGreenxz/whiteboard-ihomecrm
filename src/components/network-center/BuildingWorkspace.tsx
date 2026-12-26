@@ -3,10 +3,23 @@ import { Link } from "react-router-dom";
 
 import type { NetworkCenterController } from "@/hooks/network-center/useNetworkCenter";
 import type { NetworkBuilding } from "@/lib/network-center/contracts";
-import { backupAgeText } from "@/lib/network-center/model";
+import { backupAgeText, isMaintenanceActive } from "@/lib/network-center/model";
 import { BuildingTabs } from "./BuildingTabs";
+import { NetworkCenterError, NetworkCenterLoading, NetworkCenterNotFound, NetworkCenterSectionLoading } from "./NetworkCenterStates";
 import { NetworkStatus } from "./NetworkStatus";
 import { RouterFaceplate } from "./RouterFaceplate";
+
+export default function BuildingRoute({ controller }: { controller: NetworkCenterController }) {
+  if (controller.fleetQuery.isLoading) return <NetworkCenterLoading />;
+  if (controller.buildingQuery.isLoading) return <NetworkCenterSectionLoading />;
+  if (controller.buildingQuery.isError) {
+    return <NetworkCenterError retry={() => void controller.buildingQuery.refetch()} />;
+  }
+  const site = controller.selectedBuilding;
+  if (!site) return <NetworkCenterNotFound building />;
+  // Không mang bản nháp, kết quả lệnh hoặc phiên camera sang thiết bị khác khi đã có cache.
+  return <BuildingWorkspace key={`${controller.actor.id}:${site.buildingId}:${site.router.id}`} site={site} controller={controller} />;
+}
 
 export function BuildingWorkspace({ site, controller }: { site: NetworkBuilding; controller: NetworkCenterController }) {
   return (
@@ -23,9 +36,9 @@ export function BuildingWorkspace({ site, controller }: { site: NetworkBuilding;
         <div className="nc-building-statuses">
           <NetworkStatus kind={site.health} />
           <NetworkStatus kind={site.backupStatus} label={site.backupAgeHours < 0 ? "Backup chưa có" : `Backup ${backupAgeText(site.backupAgeHours)}`} />
-          {site.maintenance ? <NetworkStatus kind="maintenance" /> : null}
+          {isMaintenanceActive(site.maintenance) ? <NetworkStatus kind="maintenance" /> : null}
           <NetworkStatus
-            kind={site.rolloutState === "EXECUTE" ? "execute" : "view-only"}
+            kind={controller.canExecute && site.rolloutState === "EXECUTE" ? "execute" : "view-only"}
             label={site.rolloutState === "READ_ONLY"
               ? "Chỉ đọc"
               : site.rolloutState === "OFF"

@@ -1,16 +1,13 @@
 import type { ZodType } from "zod";
-import { supabase } from "@/integrations/supabase/client";
 import {
+  CAMERA_EVENT_MAX_PAGE_SIZE, CAMERA_EVENT_PAGE_SIZE,
   cameraAlertDeliveriesSchema, cameraAlertSettingsViewSchema, cameraAlertTestResultSchema, cameraAlertZaloGroupsSchema,
   cameraBuildingMutesSchema, cameraBuildingSchema, cameraChannelMuteClearSchema, cameraChannelMuteSchema, cameraEventsSchema,
   cameraIncidentAcknowledgementSchema, cameraIncidentsSchema,
   type CameraAlertDeliveryQuery, type CameraAlertRepository, type CameraAlertSettingsPatch, type CameraChannelMuteInput,
   type CameraEventCursor, type CameraRecorder, type CameraRepository, type CameraScope,
 } from "./cameraContracts";
-import { NetworkCenterRepositoryError, type NetworkCenterRpcCall } from "./supabaseRepository";
-
-const rpc: NetworkCenterRpcCall = (name, args) =>
-  (supabase.rpc as unknown as NetworkCenterRpcCall)(name, args);
+import { defaultNetworkCenterRpc, NetworkCenterRepositoryError, type NetworkCenterRpcCall } from "./supabaseRepository";
 
 function checkScope(scope: CameraScope, rows: Array<Pick<CameraRecorder, "organization_id" | "building_id">>) {
   if (rows.some((row) => row.organization_id !== scope.organizationId || row.building_id !== scope.buildingId)) {
@@ -19,10 +16,10 @@ function checkScope(scope: CameraScope, rows: Array<Pick<CameraRecorder, "organi
 }
 
 export class SupabaseCameraRepository implements CameraRepository {
-  constructor(private readonly call: NetworkCenterRpcCall = rpc) {}
+  constructor(private readonly call: NetworkCenterRpcCall = defaultNetworkCenterRpc) {}
 
-  private async read(name: string, args: Record<string, unknown>) {
-    const { data, error } = await this.call(name, args);
+  private async read(name: string, args: Record<string, unknown>, signal?: AbortSignal) {
+    const { data, error } = await (signal ? this.call(name, args, signal) : this.call(name, args));
     if (error) {
       const message = error.code === "42501" ? "Bạn không có quyền xem camera của tòa nhà này."
         : error.code === "PGRST301" || error.code === "PGRST302" ? "Phiên đăng nhập đã hết hạn. Đăng nhập lại để xem camera."
@@ -33,8 +30,8 @@ export class SupabaseCameraRepository implements CameraRepository {
     return data;
   }
 
-  async getBuilding(scope: CameraScope) {
-    const parsed = cameraBuildingSchema.safeParse(await this.read("camera_building_snapshot_v1", { p_building_id: scope.buildingId }));
+  async getBuilding(scope: CameraScope, signal?: AbortSignal) {
+    const parsed = cameraBuildingSchema.safeParse(await this.read("camera_building_snapshot_v1", { p_building_id: scope.buildingId }, signal));
     if (!parsed.success) throw new NetworkCenterRepositoryError("Dữ liệu trạng thái camera chưa hợp lệ.", { code: "CAMERA_INVALID_DATA" });
     checkScope(scope, parsed.data.recorders);
     for (const recorder of parsed.data.recorders) {
@@ -48,11 +45,14 @@ export class SupabaseCameraRepository implements CameraRepository {
     return parsed.data;
   }
 
-  async listEvents(scope: CameraScope, cursor?: CameraEventCursor) {
+  async listEvents(scope: CameraScope, cursor?: CameraEventCursor, signal?: AbortSignal, limit = CAMERA_EVENT_PAGE_SIZE) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > CAMERA_EVENT_MAX_PAGE_SIZE) {
+      throw new NetworkCenterRepositoryError("Số sự kiện camera cần tải không hợp lệ.", { code: "22023" });
+    }
     const parsed = cameraEventsSchema.safeParse(await this.read("camera_building_events_v1", {
-      p_building_id: scope.buildingId, p_limit: 50,
+      p_building_id: scope.buildingId, p_limit: limit,
       p_before_observed_at: cursor?.observedAt ?? null, p_before_id: cursor?.id ?? null,
-    }));
+    }, signal));
     if (!parsed.success || (parsed.data.hasMore && parsed.data.items.length === 0)) {
       throw new NetworkCenterRepositoryError("Dữ liệu lịch sử camera chưa hợp lệ.", { code: "CAMERA_INVALID_DATA" });
     }
@@ -93,10 +93,10 @@ function checkAlertScope(scope: CameraScope, rows: Array<{ organization_id?: str
 }
 
 export class SupabaseCameraAlertRepository implements CameraAlertRepository {
-  constructor(private readonly call: NetworkCenterRpcCall = rpc) {}
+  constructor(private readonly call: NetworkCenterRpcCall = defaultNetworkCenterRpc) {}
 
-  private async run<T>(name: string, args: Record<string, unknown>, schema: ZodType<T>): Promise<T> {
-    const { data, error } = await this.call(name, args);
+  private async run<T>(name: string, args: Record<string, unknown>, schema: ZodType<T>, signal?: AbortSignal): Promise<T> {
+    const { data, error } = await (signal ? this.call(name, args, signal) : this.call(name, args));
     if (error) {
       throw new NetworkCenterRepositoryError(alertErrorMessage(error.code, error.message), { code: error.code, rpcName: name });
     }
@@ -114,9 +114,9 @@ export class SupabaseCameraAlertRepository implements CameraAlertRepository {
     return view;
   }
 
-  async getSettings(organizationId: string) {
+  async getSettings(organizationId: string, signal?: AbortSignal) {
     return this.ownView(organizationId, await this.run("camera_alert_get_settings_v1",
-      { p_organization_id: organizationId }, cameraAlertSettingsViewSchema));
+      { p_organization_id: organizationId }, cameraAlertSettingsViewSchema, signal));
   }
 
   async saveSettings(organizationId: string, expectedVersion: number, patch: CameraAlertSettingsPatch) {
@@ -124,9 +124,9 @@ export class SupabaseCameraAlertRepository implements CameraAlertRepository {
       { p_organization_id: organizationId, p_expected_version: expectedVersion, p_patch: patch }, cameraAlertSettingsViewSchema));
   }
 
-  listZaloGroups(organizationId: string, search?: string, limit = 50) {
+  listZaloGroups(organizationId: string, search?: string, limit = 50, signal?: AbortSignal) {
     return this.run("camera_alert_list_zalo_groups_v1",
-      { p_organization_id: organizationId, p_search: search?.trim() || null, p_limit: limit }, cameraAlertZaloGroupsSchema);
+      { p_organization_id: organizationId, p_search: search?.trim() || null, p_limit: limit }, cameraAlertZaloGroupsSchema, signal);
   }
 
   setChannelMute(input: CameraChannelMuteInput) {
@@ -140,17 +140,17 @@ export class SupabaseCameraAlertRepository implements CameraAlertRepository {
     return this.run("camera_alert_clear_channel_mute_v1", { p_recorder_id: recorderId, p_channel: channel }, cameraChannelMuteClearSchema);
   }
 
-  async listBuildingMutes(scope: CameraScope) {
-    const data = await this.run("camera_building_channel_mutes_v1", { p_building_id: scope.buildingId }, cameraBuildingMutesSchema);
+  async listBuildingMutes(scope: CameraScope, signal?: AbortSignal) {
+    const data = await this.run("camera_building_channel_mutes_v1", { p_building_id: scope.buildingId }, cameraBuildingMutesSchema, signal);
     checkAlertScope(scope, data.items);
     return data;
   }
 
-  async listDeliveries(organizationId: string, query: CameraAlertDeliveryQuery = {}) {
+  async listDeliveries(organizationId: string, query: CameraAlertDeliveryQuery = {}, signal?: AbortSignal) {
     const data = await this.run("camera_alert_list_deliveries_v1", {
       p_organization_id: organizationId, p_status: query.status ?? null, p_limit: query.limit ?? 100,
       p_before: query.before?.createdAt ?? null, p_before_id: query.before?.id ?? null,
-    }, cameraAlertDeliveriesSchema);
+    }, cameraAlertDeliveriesSchema, signal);
     if (data.hasMore && data.items.length === 0) {
       throw new NetworkCenterRepositoryError("Dữ liệu cảnh báo camera chưa hợp lệ.", { code: "CAMERA_ALERT_INVALID_DATA" });
     }
@@ -161,8 +161,8 @@ export class SupabaseCameraAlertRepository implements CameraAlertRepository {
     return this.run("camera_alert_send_test_v1", { p_organization_id: organizationId }, cameraAlertTestResultSchema);
   }
 
-  async listIncidents(scope: CameraScope) {
-    const data = await this.run("camera_building_incidents_v1", { p_building_id: scope.buildingId }, cameraIncidentsSchema);
+  async listIncidents(scope: CameraScope, signal?: AbortSignal) {
+    const data = await this.run("camera_building_incidents_v1", { p_building_id: scope.buildingId }, cameraIncidentsSchema, signal);
     checkAlertScope(scope, data.items);
     return data;
   }

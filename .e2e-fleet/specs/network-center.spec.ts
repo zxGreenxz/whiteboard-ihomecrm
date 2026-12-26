@@ -360,6 +360,7 @@ type RpcHandler = (route: Route, body: Json, context: FixtureContext) => Promise
 interface NetworkCenterFixtureOptions {
   /** Fully synthetic browser smoke; bypasses the existing live building read. */
   localBuilding?: { id: string; name: string };
+  localPeers?: { id: string; name: string }[];
   /** Ghi đè `get_my_permissions` để dựng đúng ô ma trận quyền cần kiểm thử. */
   permissions?: Json;
   rolloutState?: 'OFF' | 'READ_ONLY' | 'EXECUTE';
@@ -698,7 +699,9 @@ async function installNetworkCenterFixture(
   // buildings đã resolve) luôn thấy id sẵn sàng.
   await page.route('**/rest/v1/buildings*', async (route) => {
     if (options.localBuilding) {
-      await fulfillJson(route, [{ ...options.localBuilding, organization_id: DEMO_ORGANIZATION_ID, is_virtual: false, rooms: [{ count: 10 }], area_links: [] }]);
+      await fulfillJson(route, [options.localBuilding, ...(options.localPeers ?? [])].map(site => ({
+        ...site, organization_id: DEMO_ORGANIZATION_ID, is_virtual: false, rooms: [{ count: 10 }], area_links: [],
+      })));
       return;
     }
     const response = await route.fetch();
@@ -1276,6 +1279,56 @@ test.describe('Network Center production hardening', () => {
     }
   });
 
+  test('bảng nhiều tòa chỉ tải một lô, ghép đúng thứ tự và chỉ mở chi tiết tòa được chọn', async ({ page }) => {
+    const errors = trackConsoleErrors(page);
+    const failures = trackNetworkFailures(page);
+    const sites = [1, 2, 3].map(n => ({ id: `dddd2222-0000-4000-8000-00000000091${n}`, name: `Tòa DEMO lô ${n}` }));
+    const contexts = sites.map(site => ({ buildingId: site.id, buildingName: site.name }));
+    const fixture = await installNetworkCenterFixture(page, {
+      permissions: PERMISSIONS_VIEW_ONLY, rolloutState: 'READ_ONLY',
+      localBuilding: sites[0], localPeers: sites.slice(1),
+      handlers: {
+        network_center_list_fleet_v1: async route => {
+          await fulfillJson(route, { items: contexts.map(context => fleetItemDto(context, 'READ_ONLY', 12)) });
+        },
+        network_center_fleet_details_v1: async route => {
+          const items = contexts.map((context, i) => {
+            const { router, interfaces, incidents } = buildingDto(context, 'READ_ONLY', 7);
+            return {
+              ...context, rolloutState: 'READ_ONLY', roomsCount: 24, maintenance: null, interfaces,
+              router: { ...(router as Json), identity: `Bộ định tuyến ${i + 1}` },
+              incidents: [{ ...(incidents as Json[])[0], id: `dddd2222-0000-4000-8000-00000000041${i}` }],
+            };
+          });
+          await fulfillJson(route, { items: items.reverse() });
+        },
+        network_center_get_building_v1: async (route, body) => {
+          const context = contexts.find(site => site.buildingId === body.p_building_id)!;
+          await fulfillJson(route, buildingDto(context, 'READ_ONLY', 7));
+        },
+      },
+    });
+    try {
+      await login(page, 'chunha');
+      await openFleet(page);
+      const rows = page.locator('.nc-desktop-table tbody tr');
+      for (const [index, site] of sites.entries()) {
+        await expect(rows.filter({ hasText: site.name })).toContainText(`Bộ định tuyến ${index + 1}`);
+      }
+      const batches = fixture.callsOf('network_center_fleet_details_v1');
+      expect(batches).toHaveLength(1);
+      expect([...(batches[0].p_building_ids as string[])].sort()).toEqual(sites.map(site => site.id));
+      expect(fixture.callsOf('network_center_get_building_v1')).toHaveLength(0);
+      await rows.filter({ hasText: sites[1].name }).locator('.nc-building-link').click();
+      await expect(page.getByRole('tablist', { name: 'Khu chức năng toà nhà' })).toBeVisible();
+      await expect(page.locator('.nc-building-kpis')).toContainText('SHA-256 1a2b3c4d');
+      expect(fixture.callsOf('network_center_get_building_v1')).toEqual([{ p_building_id: sites[1].id }]);
+      expect(fixture.callsOf('network_center_fleet_details_v1')).toHaveLength(1);
+      expect(errors).toEqual([]);
+      expect(failures).toEqual([]);
+    } finally { await fixture.dispose(); }
+  });
+
   test('telemetry trực tiếp render đúng router, WAN, backup và tổng Aruba', async ({ page }) => {
     const consoleErrors = trackConsoleErrors(page);
     const failures = trackNetworkFailures(page);
@@ -1612,7 +1665,7 @@ test.describe('Network Center production hardening', () => {
     }
   });
 
-  test('Realtime postgres_changes làm mới dữ liệu toà nhà đang mở', async ({ page }) => {
+  test('Realtime postgres_changes gom thay đổi của toà nhà đang mở đến mốc 30 phút', async ({ page }) => {
     const consoleErrors = trackConsoleErrors(page);
     const failures = trackNetworkFailures(page);
     const realtime = await installRealtimeInjector(page);
@@ -1622,6 +1675,11 @@ test.describe('Network Center production hardening', () => {
     });
     try {
       await login(page, 'chunha');
+      // Giữ socket và xác nhận đăng ký thật của TEST. Chỉ tua đồng hồ
+      // trang qua mốc 15 phút cũ rồi qua cả khoảng rải lượt đọc ở phút 30.
+      const slot = 30 * 60_000;
+      const start = Math.floor(Date.now() / slot) * slot;
+      await page.clock.install({ time: new Date(start + 60_000) });
       const buildingId = await openBuildingTab(page, fixture, 'overview');
       await expect(
         page.locator('.nc-building-kpis .nc-kpi').filter({ hasText: 'CPU / RAM' }).locator('strong'),
@@ -1632,13 +1690,28 @@ test.describe('Network Center production hardening', () => {
         'network_command_events', 'network_device_current', 'network_incidents', 'network_interface_current',
       ]);
 
-      const before = fixture.callsOf('network_center_get_building_v1').length;
-      expect(before).toBeGreaterThan(0);
+      const reads = () => [
+        fixture.callsOf('network_center_list_fleet_v1').length,
+        fixture.callsOf('network_center_get_building_v1').length,
+      ];
+      const before = reads();
+      expect(before[0]).toBeGreaterThan(0);
+      expect(before[1]).toBeGreaterThan(0);
       await realtime.emitPostgresChange({ building_id: buildingId });
+      await realtime.emitPostgresChange({ building_id: buildingId }, 'network_interface_current');
 
-      await expect
-        .poll(() => fixture.callsOf('network_center_get_building_v1').length, { timeout: 30_000 })
-        .toBeGreaterThan(before);
+      const advanceTo = async (elapsed: number) => {
+        const now = await page.evaluate(() => Date.now());
+        await page.clock.fastForward(start + elapsed - now);
+      };
+      await advanceTo(15 * 60_000 + 45_000);
+      expect(reads()).toEqual(before);
+      await advanceTo(slot - 10_000);
+      expect(reads()).toEqual(before);
+      await advanceTo(slot + 45_000);
+      await expect.poll(reads, { timeout: 30_000 }).toEqual(before.map(count => count + 1));
+      await advanceTo(slot + 65_000);
+      expect(reads()).toEqual(before.map(count => count + 1));
       await expect(page.getByText('Dữ liệu mô phỏng', { exact: true })).toHaveCount(0);
 
       expect(consoleErrors, `console errors: ${consoleErrors.join(' | ')}`).toEqual([]);
