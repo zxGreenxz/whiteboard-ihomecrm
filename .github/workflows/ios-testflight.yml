@@ -35,6 +35,10 @@ jobs:
       - name: Build TEST assets and copy into Xcode project
         env:
           TEST_SUPABASE_PUBLISHABLE_KEY: ${{ vars.TEST_SUPABASE_PUBLISHABLE_KEY }}
+          GREENX_TEST_SUPABASE_REF: ${{ vars.GREENX_TEST_SUPABASE_REF }}
+          GREENX_TEST_PUBLISHABLE_KEY: ${{ vars.GREENX_TEST_PUBLISHABLE_KEY }}
+          GREENX_TEST_WEB_ORIGIN: ${{ vars.GREENX_TEST_WEB_ORIGIN }}
+          IOS_REQUIRE_GREENX: ${{ github.event_name == 'workflow_dispatch' && inputs.upload }}
         run: |
           node mobile/build-web.mjs
           (cd mobile && npx --no-install cap sync ios)
@@ -44,7 +48,7 @@ jobs:
         if: always()
         with:
           name: iphone-login-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/ios-login.png
+          path: ${{ runner.temp }}/ios-login-*.png
           if-no-files-found: warn
           retention-days: 7
       - name: Keep tested web assets for the signed archive
@@ -52,7 +56,7 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ios-web-${{ github.run_id }}
-          path: dist/
+          path: mobile/web-assets/
           overwrite: true
           if-no-files-found: error
           retention-days: 1
@@ -83,7 +87,7 @@ jobs:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: ios-web-${{ github.run_id }}
-          path: dist
+          path: mobile/web-assets
       - run: |
           cd mobile
           npm ci

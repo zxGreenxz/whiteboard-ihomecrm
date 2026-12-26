@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>PreferenceSpecifiers</key>
+    <array>
+        <dict>
+            <key>Type</key><string>PSGroupSpecifier</string>
+            <key>Title</key><string>iHome CRM</string>
+            <key>FooterText</key><string>Đóng hẳn iHome CRM rồi mở lại để áp dụng. Mỗi môi trường lưu dữ liệu và phiên đăng nhập riêng.</string>
+        </dict>
+        <dict>
+            <key>Type</key><string>PSMultiValueSpecifier</string>
+            <key>Title</key><string>Môi trường thử nghiệm</string>
+            <key>Key</key><string>CrmTestProject</string>
+            <key>DefaultValue</key><string>greenx</string>
+            <key>Titles</key><array><string>Greenx Pro</string><string>iHome CRM Free</string></array>
+            <key>Values</key><array><string>greenx</string><string>free</string></array>
+        </dict>
+    </array>
+</dict>
+</plist>
