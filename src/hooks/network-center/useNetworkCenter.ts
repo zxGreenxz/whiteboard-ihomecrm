@@ -208,12 +208,15 @@ function useFleetDetails(
     queryFn: ({ signal }: QueryFunctionContext) => enqueue!(
       () => supabaseNetworkCenterRepository.fetchBuildingDto(row.buildingId, signal),
       signal,
+      // Chỉ gom lần đọc đầu. Thay đổi quyền, lỗi và các lần cập nhật
+      // số liệu đã có phải phản ánh ngay cả khi đang tải tòa khác.
+      detail => detail.rolloutState === row.rolloutState && !queryClient.getQueryData(queryKey),
     ),
     select: (detail: NetworkCenterBuildingDto) => mergeDetail(row, detail),
     notifyOnChangeProps: ["data", "isError", "error", "isFetching"] satisfies (keyof UseQueryResult)[],
     meta: { errorDisplay: "inline" },
     ...READ_POLICY,
-  })), [enqueue, targets]);
+  })), [enqueue, queryClient, targets]);
   const combine = useCallback((results: UseQueryResult<NetworkBuilding>[]) => {
     const byId = { ...cached };
     const restricted = { ...cachedRestrictions };
@@ -273,7 +276,7 @@ function isTerminalCommand(job: NetworkJob) {
 
 export function useNetworkCenter(
   selectedBuildingId?: string,
-  tab: NetworkCenterTab | "camera-alerts" = "overview",
+  tab: NetworkCenterTab | "camera-alerts" | "not-found" = "overview",
   visibleFleetIds?: ReadonlySet<string>,
 ) {
   const queryClient = useQueryClient();
@@ -453,7 +456,8 @@ export function useNetworkCenter(
   // Đăng ký tòa đang mở trước khi rút các dòng của bảng chung. Nếu chính tòa
   // này đang tải, React Query vẫn còn người đọc và giữ nguyên yêu cầu đó.
   const { fleet, loadingFleetDetailIds, deferredFleetDetailIds, restricted, isFetching: refreshingDetails } = useFleetDetails(
-    ready && mode === "production" && !normalizedSelectedBuildingId && tab !== "camera-alerts",
+    // Mã tòa chỉ có khoảng trắng vẫn là đường dẫn tòa sai, không phải bảng chung.
+    ready && mode === "production" && selectedBuildingId === undefined && tab !== "camera-alerts" && tab !== "not-found",
     summaries,
     actor.id,
     physicalBuildingById,

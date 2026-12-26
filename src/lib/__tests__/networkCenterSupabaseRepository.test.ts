@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type {
   NetworkActionRequest,
@@ -18,6 +18,7 @@ import type {
 } from "@/lib/network-center/dto";
 import { networkCenterQueryKeys } from "@/lib/network-center/queryKeys";
 import {
+  createFleetDetailQueue,
   NetworkCenterRepositoryError,
   SupabaseNetworkCenterRepository,
 } from "@/lib/network-center/supabaseRepository";
@@ -392,6 +393,59 @@ function createRpcHarness(options?: {
   };
   return { calls, rpc };
 }
+
+describe("Hàng đợi chi tiết Trung tâm mạng", () => {
+  it("gom dữ liệu về gần nhau nhưng nhường chỗ cho tòa tiếp theo ngay khi đọc xong", async () => {
+    vi.useFakeTimers();
+    try {
+      const read = createFleetDetailQueue();
+      const finish: Array<() => void> = [];
+      const published: number[] = [];
+      const reads = Array.from({ length: 5 }, (_, index) =>
+        read(() => new Promise<number>(resolve => finish.push(() => resolve(index))), undefined, () => true)
+          .then(value => published.push(value)));
+      expect(finish).toHaveLength(4);
+      finish[0]();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(finish).toHaveLength(5);
+      expect(published).toEqual([]);
+      finish.slice(1, 4).forEach(done => done());
+      await vi.advanceTimersByTimeAsync(0);
+      expect(published.slice().sort()).toEqual([0, 1, 2, 3]);
+      finish[4]();
+      await Promise.all(reads);
+      expect(published.at(-1)).toBe(4);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("không chờ tòa chậm, trả lỗi và thay đổi quyền ngay, hủy được kết quả đang gom", async () => {
+    vi.useFakeTimers();
+    try {
+      const read = createFleetDetailQueue();
+      let finish!: () => void;
+      const slow = read(() => new Promise<void>(resolve => { finish = resolve; }));
+      const received: string[] = [];
+      const control = new AbortController();
+      const normal = read(async () => "số liệu", undefined, () => true).then(value => received.push(value));
+      const restricted = read(async () => "chỉ xem", undefined, () => false).then(value => received.push(value));
+      const failed = expect(read(async () => { throw new Error("mất quyền"); }, undefined, () => true))
+        .rejects.toThrow("mất quyền");
+      await vi.advanceTimersByTimeAsync(0);
+      await Promise.all([restricted, failed]);
+      expect(received).toEqual(["chỉ xem"]);
+      await vi.advanceTimersByTimeAsync(32);
+      expect(received).toEqual(["chỉ xem", "số liệu"]);
+      const cancelled = read(async () => "tòa cũ", control.signal, () => true);
+      await vi.advanceTimersByTimeAsync(0);
+      control.abort();
+      await expect(cancelled).rejects.toMatchObject({ name: "AbortError" });
+      expect(vi.getTimerCount()).toBe(0);
+      finish();
+      await Promise.all([slow, normal]);
+    } finally { vi.useRealTimers(); }
+  });
+});
 
 describe("Network Center Supabase repository boundary", () => {
   it.each([

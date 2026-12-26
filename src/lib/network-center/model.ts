@@ -171,9 +171,11 @@ const compareIncidentPriority = (left: NetworkIncident, right: NetworkIncident) 
   INCIDENT_SEVERITY_PRIORITY[left.severity] - INCIDENT_SEVERITY_PRIORITY[right.severity]
   || right.openedAt.localeCompare(left.openedAt);
 
+export const INCIDENT_RAIL_CAPACITY = 8;
+
 export function selectPriorityIncidents(
   incidents: NetworkIncident[],
-  capacity = 8,
+  capacity = INCIDENT_RAIL_CAPACITY,
 ): NetworkIncident[] {
   // Tất cả mức nghiêm trọng luôn đứng đầu, ngay cả khi số lượng vượt sức chứa.
   const ordered = [...incidents].sort(compareIncidentPriority);

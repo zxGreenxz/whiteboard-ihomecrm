@@ -26,8 +26,9 @@ export default function NetworkCenterApp() {
   const buildingMatch = useMatch("/network-center/buildings/:buildingId");
   const alertsMatch = useMatch("/network-center/camera-alerts");
   const [params] = useSearchParams();
-  const tab = buildingMatch ? resolveNetworkCenterTab(params.get("tab")) : alertsMatch ? "camera-alerts" : undefined;
   const fleetRoute = Boolean(useMatch("/network-center"));
+  const tab = buildingMatch ? resolveNetworkCenterTab(params.get("tab"))
+    : alertsMatch ? "camera-alerts" : fleetRoute ? undefined : "not-found";
   const [nearby, setNearby] = useState(NO_ROWS);
   const showRows = useCallback((ids: string[]) => {
     setNearby(current => current.size === ids.length && ids.every(id => current.has(id)) ? current : new Set(ids));
@@ -73,12 +74,15 @@ export default function NetworkCenterApp() {
       onRefresh={controller.refreshAll}
       isRefreshing={controller.isRefreshing}
     >
-      <Routes>
-        <Route index element={<FleetOverview key={controller.actor.id} controller={controller} showRows={showRows} />} />
-        <Route path="buildings/:buildingId" element={<Suspense fallback={<NetworkCenterSectionLoading />}><BuildingRoute controller={controller} /></Suspense>} />
-        <Route path="camera-alerts" element={<Suspense fallback={<NetworkCenterSectionLoading />}><CameraAlertSettingsRoute controller={controller} /></Suspense>} />
-        <Route path="*" element={<NetworkCenterNotFound />} />
-      </Routes>
+      {/* Đã xác định trang danh sách ở trên. Giữ ngữ cảnh định tuyến ổn định
+          để cập nhật một tòa không dựng lại liên kết của mọi tòa khác. */}
+      {fleetRoute ? <FleetOverview key={controller.actor.id} controller={controller} showRows={showRows} /> : (
+        <Routes>
+          <Route path="buildings/:buildingId" element={<Suspense fallback={<NetworkCenterSectionLoading />}><BuildingRoute controller={controller} /></Suspense>} />
+          <Route path="camera-alerts" element={<Suspense fallback={<NetworkCenterSectionLoading />}><CameraAlertSettingsRoute controller={controller} /></Suspense>} />
+          <Route path="*" element={<NetworkCenterNotFound />} />
+        </Routes>
+      )}
     </NetworkCenterShell>
   );
 }

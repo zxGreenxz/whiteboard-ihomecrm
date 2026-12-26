@@ -1,5 +1,5 @@
 import { AlertTriangle, Bell } from "lucide-react";
-import { useDeferredValue, useMemo, useState } from "react";
+import { useCallback, useDeferredValue, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 
 import type { NetworkCenterController } from "@/hooks/network-center/useNetworkCenter";
@@ -43,6 +43,7 @@ function fleetHeadline(fleet: NetworkCenterController["fleet"], state: FleetDeta
 
 export function FleetOverview({ controller, showRows }: { controller: NetworkCenterController } & Pick<FleetViewport, "showRows">) {
   const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS);
+  const resetFilters = useCallback(() => setFilters(EMPTY_FILTERS), []);
   const { fleet, fleetCountsById, loadingFleetDetailIds, isLoadingFleetDetails } = controller;
   const headline = useMemo(() => fleetHeadline(fleet, { fleetCountsById, loadingFleetDetailIds }),
     [fleet, fleetCountsById, loadingFleetDetailIds]);
@@ -51,6 +52,14 @@ export function FleetOverview({ controller, showRows }: { controller: NetworkCen
     () => deriveFleetView(fleet, applied, Date.now(), { fleetCountsById, loadingFleetDetailIds }),
     [fleet, applied, fleetCountsById, loadingFleetDetailIds],
   );
+  // Không chờ thông tin cổng của tòa đã biết không có sự cố.
+  const loadingIncidents = useMemo(() => {
+    if (!isLoadingFleetDetails) return false;
+    for (const id of loadingFleetDetailIds) {
+      if (fleetCountsById.get(id)?.openIncidents !== 0) return true;
+    }
+    return false;
+  }, [fleetCountsById, isLoadingFleetDetails, loadingFleetDetailIds]);
   // Toà nào có RPC chi tiết hỏng thật thì phải nói ra: hàng vẫn là số liệu thật
   // của RPC hạm đội, nhưng sự cố/cổng giao tiếp của toà đó đang thiếu.
   const detailFailures = useMemo(
@@ -99,14 +108,14 @@ export function FleetOverview({ controller, showRows }: { controller: NetworkCen
         resultCount={view.fleet.length}
         totalCount={controller.fleet.length}
         onChange={setFilters}
-        onReset={() => setFilters(EMPTY_FILTERS)}
+        onReset={resetFilters}
       />
 
       <div className="nc-fleet-layout" aria-busy={filters !== applied || isLoadingFleetDetails}>
         <IncidentRail
           incidents={view.incidents}
           totalCount={view.openIncidentCount}
-          loading={isLoadingFleetDetails}
+          loading={loadingIncidents}
           partial={detailFailures.length > 0}
           buildingNames={buildingNames}
           rolloutStates={rolloutStates}

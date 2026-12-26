@@ -6,6 +6,7 @@ import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CameraAlertSettingsPage, type CameraAlertPageController } from "@/components/network-center/camera-alerts/CameraAlertSettingsPage";
 import { cameraAlertQueryKey } from "@/hooks/network-center/useCameraAlerts";
+import * as alertForm from "@/lib/network-center/cameraAlertForm";
 import type {
   CameraAlertDelivery, CameraAlertRepository, CameraAlertSettingsView,
 } from "@/lib/network-center/cameraContracts";
@@ -255,6 +256,31 @@ describe("Cài đặt cảnh báo camera — quyền", () => {
 });
 
 describe("Cài đặt cảnh báo camera — lưu", () => {
+  it("đổi trần tin không dựng lại các menu cách báo, bật tắt từng loại vẫn cập nhật ngay", async () => {
+    const options = vi.spyOn(alertForm, "deliveryOptionsFor");
+    try {
+      renderPage(repositoryMock());
+      const cap = await screen.findByLabelText("Tối đa tin Zalo mỗi ngày");
+      const row = within(typeRow("Kênh camera mất hình"));
+      const menu = row.getByRole("combobox");
+      const toggle = row.getByRole("switch");
+      expect(options).toHaveBeenCalledWith("CAMERA_CHANNEL_LOST");
+      expect(menu.hasAttribute("disabled")).toBe(false);
+      options.mockClear();
+      fireEvent.change(cap, { target: { value: "9" } });
+      expect(screen.getByText("Có thay đổi chưa lưu.")).toBeTruthy();
+      expect(options).not.toHaveBeenCalled();
+      fireEvent.click(toggle);
+      expect(menu.hasAttribute("disabled")).toBe(true);
+      expect(new Set(options.mock.calls.map(([code]) => code))).toEqual(new Set(["CAMERA_CHANNEL_LOST"]));
+      fireEvent.click(screen.getByRole("button", { name: "Bỏ thay đổi" }));
+      expect(menu.hasAttribute("disabled")).toBe(false);
+      expect((cap as HTMLInputElement).value).toBe("6");
+    } finally {
+      options.mockRestore();
+    }
+  });
+
   it("đổi ngưỡng theo phút và trần tin ⇒ gửi đúng khoá đổi, ngưỡng đổi sang giây", async () => {
     const repository = repositoryMock();
     renderPage(repository);

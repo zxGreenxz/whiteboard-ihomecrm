@@ -166,8 +166,17 @@ export type NetworkListTab = "clients" | "changes" | "audit" | "overview";
 export const FLEET_DETAIL_CONCURRENCY = 4;
 export function createFleetDetailQueue() {
   const waiting = new Set<() => void>();
+  const completed = new Set<() => void>();
+  let timer: ReturnType<typeof setTimeout> | undefined;
   let running = 0;
-  return async function read<T>(load: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  function publish() {
+    for (const done of completed) done();
+  }
+  return async function read<T>(
+    load: () => Promise<T>,
+    signal?: AbortSignal,
+    canGroup?: (value: T) => boolean,
+  ): Promise<T> {
     checkAbort(signal);
     if (running < FLEET_DETAIL_CONCURRENCY) {
       running++;
@@ -187,13 +196,37 @@ export function createFleetDetailQueue() {
         signal?.addEventListener("abort", abort, { once: true });
       });
     }
+    let value: T;
     try {
       checkAbort(signal);
-      return await load();
+      value = await load();
     } finally {
       running--;
       waiting.values().next().value?.();
+      if (!running) publish();
     }
+    checkAbort(signal);
+    if (!running || !canGroup?.(value)) return value;
+
+    // Đã nhường kết nối cho lượt kế tiếp. Các kết quả đầu về sát nhau
+    // được chuyển cho React Query cùng lúc, không đợi quá 28 ms vì tòa chậm.
+    await new Promise<void>(resolve => {
+      const done = () => {
+        completed.delete(done);
+        signal?.removeEventListener("abort", done);
+        if (!completed.size) {
+          clearTimeout(timer);
+          timer = undefined;
+        }
+        resolve();
+      };
+      completed.add(done);
+      signal?.addEventListener("abort", done, { once: true });
+      if (completed.size >= FLEET_DETAIL_CONCURRENCY) publish();
+      else timer ??= setTimeout(publish, 28);
+    });
+    checkAbort(signal);
+    return value;
   };
 }
 

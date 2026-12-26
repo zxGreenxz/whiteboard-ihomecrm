@@ -239,6 +239,22 @@ describe("Trung tâm mạng với QueryClient thật", () => {
     expect(calls(BUILDING)).toHaveLength(11);
   });
 
+  it("đường dẫn sai chỉ lấy danh sách gọn cho nút chuyển tòa, không đọc chi tiết sự cố", async () => {
+    rows[0] = { ...row(1), openIncidents: 2 };
+    const { result, rerender } = mount({ tab: "not-found" });
+    await waitFor(() => expect(result.current.availableBuildings).toHaveLength(12));
+    expect(calls(FLEET)).toHaveLength(1);
+    expect(calls(BUILDING)).toHaveLength(0);
+    expect(result.current.isLoadingFleetDetails).toBe(false);
+    rerender({ building: "   ", tab: "overview", visible: new Set() });
+    expect(result.current.selectedBuilding).toBeFalsy();
+    expect(result.current.isLoadingFleetDetails).toBe(false);
+    expect(calls(BUILDING)).toHaveLength(0);
+    rerender({ visible: new Set([id(2)]) });
+    await waitFor(() => expect(calls(BUILDING)).toHaveLength(2));
+    expect(calls(FLEET)).toHaveLength(1);
+  });
+
   it("hủy cả lượt đang chạy và hàng đợi khi rời bảng để mở cài đặt camera", async () => {
     fixture.handleRequest.mockImplementation(async (name, args, signal) => {
       if (name !== BUILDING) return read(name, args);

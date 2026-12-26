@@ -1,7 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { AlertTriangle, Lock, MessageCircle, MoonStar, Save, Send } from "lucide-react";
 import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useForm, useWatch, type Control } from "react-hook-form";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
@@ -17,7 +17,7 @@ import { focusFirstError } from "@/lib/formErrors";
 import {
   buildCameraAlertPatch, CAMERA_ALERT_DELIVERY_LABELS, CAMERA_ALERT_SEVERITY_LABELS, CAMERA_ALERT_TYPE_INFO, cameraAlertFailure,
   cameraAlertFormSchema, cameraAlertFormValues, deliveryOptionsFor, FLAPPING_CODE, startsLiveSending, testResultText,
-  type CameraAlertFailureKind, type CameraAlertFormValues, type CameraAlertTone,
+  type CameraAlertDeliveryMode, type CameraAlertFailureKind, type CameraAlertFormValues, type CameraAlertTone,
 } from "@/lib/network-center/cameraAlertForm";
 import {
   CAMERA_ALERT_TYPE_CODES,
@@ -310,6 +310,24 @@ function ClockField({ control, name, label, disabled }: {
   );
 }
 
+// Radix vẫn dựng các lựa chọn khi đóng để hỗ trợ gõ tìm. Chỉ truyền giá trị
+// và hàm đổi ổn định để sửa trần tin hoặc bật hộp thoại không dựng lại 7 menu.
+const DeliverySelect = memo(function DeliverySelect({ code, value, onValueChange, disabled }: {
+  code: CameraAlertTypeCode;
+  value: CameraAlertDeliveryMode;
+  onValueChange: (value: string) => void;
+  disabled: boolean;
+}) {
+  return (
+    <Select value={value} onValueChange={onValueChange} disabled={disabled}>
+      <FormControl><SelectTrigger aria-label={`Cách báo: ${CAMERA_ALERT_TYPE_INFO[code].label}`}><SelectValue /></SelectTrigger></FormControl>
+      <SelectContent className="network-center nc-select-content">
+        {deliveryOptionsFor(code).map((option) => <SelectItem key={option} value={option}>{CAMERA_ALERT_DELIVERY_LABELS[option]}</SelectItem>)}
+      </SelectContent>
+    </Select>
+  );
+});
+
 function AlertTypeRow({ code, control, disabled }: { code: CameraAlertTypeCode; control: Control<CameraAlertFormValues>; disabled: boolean }) {
   const info = CAMERA_ALERT_TYPE_INFO[code];
   const rowEnabled = useWatch({ control, name: `types.${code}.enabled` });
@@ -331,12 +349,7 @@ function AlertTypeRow({ code, control, disabled }: { code: CameraAlertTypeCode; 
       <FormField control={control} name={`types.${code}.delivery`} render={({ field }) => (
         <FormItem className="nc-field nc-alert-type-delivery">
           <FormLabel>Cách báo</FormLabel>
-          <Select value={field.value} onValueChange={field.onChange} disabled={disabled || !rowEnabled}>
-            <FormControl><SelectTrigger aria-label={`Cách báo: ${info.label}`}><SelectValue /></SelectTrigger></FormControl>
-            <SelectContent className="network-center nc-select-content">
-              {deliveryOptionsFor(code).map((option) => <SelectItem key={option} value={option}>{CAMERA_ALERT_DELIVERY_LABELS[option]}</SelectItem>)}
-            </SelectContent>
-          </Select>
+          <DeliverySelect code={code} value={field.value} onValueChange={field.onChange} disabled={disabled || !rowEnabled} />
           <FormMessage />
         </FormItem>
       )} />

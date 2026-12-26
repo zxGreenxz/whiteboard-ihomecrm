@@ -381,7 +381,9 @@
 .nc-desktop-table tbody :is(th, td) { vertical-align: middle; }
 /* Bình thường thì im: chỉ trạng thái cần để ý mới có nền màu. */
 .nc-desktop-table .nc-status-good { background: transparent; padding-inline: 0; font-weight: 500; }
-.nc-building-link { display: flex; min-height: 36px; flex-direction: column; justify-content: center; }
+/* Dành sẵn chiều cao cho dải cổng và dòng WAN trước khi dữ liệu về. */
+.nc-building-link { display: flex; min-height: 2.75rem; flex-direction: column; justify-content: center; }
+.nc-desktop-table .nc-wan { min-width: 6.25rem; }
 .nc-building-link strong { font-size: .9375rem; }
 .nc-building-link span { color: var(--nc-muted); font-size: var(--nc-small); }
 .nc-desktop-table tr:hover .nc-building-link strong { color: var(--nc-accent); text-decoration: underline; text-underline-offset: 3px; }
@@ -404,7 +406,7 @@
 /* ───────────── Cần xử lý ───────────── */
 
 .nc-incident-rail { position: sticky; top: 76px; display: flex; max-height: calc(100dvh - 92px); grid-area: incidents; flex-direction: column; }
-.nc-incident-list { min-height: 0; overflow-y: auto; }
+.nc-incident-list { min-height: 0; overflow-y: auto; overflow-anchor: none; }
 .nc-incident-card { border-bottom: 1px solid var(--nc-line); padding: 14px var(--nc-pad); }
 .nc-incident-card:last-child { border-bottom: 0; }
 .nc-incident-card h3 { margin-top: 8px; font-size: .9375rem; }
@@ -722,7 +724,13 @@
 @media (max-width: 1360px) {
   .nc-fleet-layout { grid-template-areas: "incidents" "fleet"; grid-template-columns: minmax(0, 1fr); }
   .nc-incident-rail { position: static; max-height: none; }
+  /* Khi thanh sự cố nằm trên danh sách, giữ chỗ cho một hàng thẻ ngay
+     từ lúc biết số lượng để không đẩy tòa đang xem xuống dưới. */
+  .nc-incident-rail[data-has-incidents] { min-height: 12rem; }
   .nc-incident-list { display: flex; gap: 10px; overflow: auto hidden; padding: 14px var(--nc-pad); scroll-snap-type: x proximity; scrollbar-width: thin; }
+  /* Khi thứ tự còn thay đổi, bám theo thẻ cũ sẽ đẩy các sự cố mới
+     ra ngoài tầm nhìn. Vẫn cho phép vuốt tay trong lúc tải. */
+  .nc-fleet-layout[aria-busy="true"] .nc-incident-list { scroll-snap-type: none; }
   .nc-incident-card { display: flex; flex: 0 0 min(300px, 84%); flex-direction: column; border: 1px solid var(--nc-line); border-radius: 10px; padding: 12px 14px; scroll-snap-align: start; scroll-margin-left: var(--nc-pad); }
   .nc-incident-card:last-child { border-bottom: 1px solid var(--nc-line); }
   .nc-incident-actions { margin-top: auto; padding-top: 8px; }
@@ -792,6 +800,8 @@
   .nc-desktop-table { display: none; }
   .nc-mobile-cards { display: grid; overflow: hidden; border-radius: 0 0 11px 11px; background: var(--nc-line); grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; }
   .nc-mobile-site { position: relative; background: var(--nc-surface); padding: 8px var(--nc-pad) 16px; }
+  .nc-mobile-site[data-router] { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(18px, max-content) auto; align-content: start; }
+  .nc-mobile-site[data-router] .nc-mobile-site-grid { grid-row: 3; }
   .nc-mobile-site:last-child:nth-child(odd) { grid-column: 1 / -1; }
   .nc-mobile-site-heading { display: grid; align-items: center; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; margin-bottom: 8px; }
   .nc-mobile-site-heading p { grid-column: 1 / -1; color: var(--nc-muted); font-size: var(--nc-small); overflow-wrap: anywhere; }
@@ -802,7 +812,14 @@
   .nc-mobile-site:active { background: var(--nc-sunken); }
   .nc-mobile-site-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; margin: 12px 0 0; }
   .nc-mobile-site-grid dt { color: var(--nc-muted); font-size: var(--nc-small); line-height: 1.35; }
-  .nc-mobile-site-grid dd { margin: 0; font-size: 1rem; font-weight: 500; line-height: 1.35; }
+  .nc-mobile-site-grid dd { min-height: 1.35em; margin: 0; font-size: 1rem; font-weight: 500; line-height: 1.35; }
+}
+
+@media (max-width: 820px) {
+  .nc-incident-rail[data-has-incidents] { min-height: 17rem; }
+}
+@media (max-width: 359px) {
+  .nc-incident-rail[data-has-incidents] { min-height: 22rem; }
 }
 
 /* Bảng thành thẻ (phone-cards.css): tên ở trên, số liệu hai cột, để một cổng hay một máy

@@ -171,7 +171,7 @@ const FleetRow = memo(function FleetRow({ site, cards, loading, deferred, incide
   );
 
   return (
-    <article className="nc-mobile-site" data-building-id={site.buildingId}>
+    <article className="nc-mobile-site" data-building-id={site.buildingId} data-router={Boolean(site.router.id) || undefined}>
       <div className="nc-mobile-site-heading">
         <h3>
           <Link className="nc-card-link" to={buildingHref(site)} aria-label={`Mở ${site.buildingName}`}>
