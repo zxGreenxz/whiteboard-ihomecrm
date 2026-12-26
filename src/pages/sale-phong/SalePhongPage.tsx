@@ -10,12 +10,14 @@ import PassListingsTab from "@/components/sale-phong/PassListingsTab";
 import FloorPlanEditorTab from "@/components/sale-phong/floor-editor/FloorPlanEditorTab";
 import { lazyPhonePage, lazyWithRetry } from "@/lib/lazyWithRetry";
 const AnalyticsTab = lazyWithRetry(() => import("@/components/sale-phong/AnalyticsTab"));
+const SaleDepositInbox = lazyWithRetry(() => import("@/components/sale-phong/SaleDepositInbox"));
 import SaleRoomWorkspace from "@/components/sale-phong/SaleRoomWorkspace";
 import { useMyPermissions } from "@/hooks/useMyPermissions";
+import { useIsCompanyOwner } from "@/hooks/useIsCompanyOwner";
 import { usePhongTrongStyles } from "@/pages/phong-trong/usePhongTrongStyles";
 import { canUse } from "@/lib/permissionPages";
 
-type TabKey = "rooms" | "tokens" | "settings" | "images" | "pass" | "floorplan" | "analytics";
+type TabKey = "rooms" | "deposits" | "tokens" | "settings" | "images" | "pass" | "floorplan" | "analytics";
 
 const SalePhongMobilePage = lazyPhonePage(() => import("./SalePhongMobilePage"));
 
@@ -44,11 +46,14 @@ export default function SalePhongPage() {
  */
 function SalePhongDesktopPage() {
   const { data: perms } = useMyPermissions();
+  const owner = useIsCompanyOwner();
+  const showInbox = owner.data === true && !owner.isError;
 
   const tabs = useMemo(
     () =>
       [
         { key: "rooms" as TabKey, allowed: true },
+        { key: "deposits" as TabKey, allowed: showInbox },
         { key: "tokens" as TabKey, allowed: canUse(perms, "sale_phong", "manage_tokens") },
         { key: "settings" as TabKey, allowed: canUse(perms, "sale_phong", "manage_settings") },
         { key: "images" as TabKey, allowed: canUse(perms, "sale_phong", "manage_images") },
@@ -56,7 +61,7 @@ function SalePhongDesktopPage() {
         { key: "floorplan" as TabKey, allowed: canUse(perms, "sale_phong", "edit_floor_plan") },
         { key: "analytics" as TabKey, allowed: canUse(perms, "sale_phong", "view_analytics") },
       ].filter((t) => t.allowed),
-    [perms],
+    [perms, showInbox],
   );
 
   const [tab, setTab] = useState<TabKey>("rooms");
@@ -81,10 +86,14 @@ function SalePhongDesktopPage() {
           </p>
         </div>
 
+        {owner.isError && <p role="alert" className="text-sm">Chưa xác nhận được quyền chủ công ty.{' '}
+          <button type="button" className="underline" onClick={() => void owner.refetch()}>Thử lại</button>
+        </p>}
         {/* Tab "Cập nhật phòng" luôn có (quyền từng phòng do máy chủ trả) nên danh sách tab không bao giờ rỗng. */}
         <Tabs value={activeTab} onValueChange={changeTab}>
           <TabsList className="flex-wrap h-auto">
             <TabsTrigger disabled={tabBusy} value="rooms" className="gap-1.5"><ClipboardList className="h-4 w-4" />Cập nhật phòng</TabsTrigger>
+            {showInbox && <TabsTrigger disabled={tabBusy} value="deposits">Giấy cọc</TabsTrigger>}
             {tabs.some((t) => t.key === "tokens") && (
               <TabsTrigger disabled={tabBusy} value="tokens" className="gap-1.5">
                 <Share2 className="h-4 w-4" />Link chia sẻ
@@ -118,6 +127,9 @@ function SalePhongDesktopPage() {
           </TabsList>
 
           <TabsContent value="rooms" className="mt-4"><SaleRoomWorkspace onBusyChange={setTabBusy} /></TabsContent>
+          {showInbox && <TabsContent value="deposits" className="mt-4">
+            <Suspense fallback={<span role="status">Đang tải giấy cọc…</span>}><SaleDepositInbox /></Suspense>
+          </TabsContent>}
           <TabsContent value="tokens" className="mt-4"><ShareTokensTab /></TabsContent>
           <TabsContent value="settings" className="mt-4"><DisplaySettingsTab onBusyChange={setTabBusy} /></TabsContent>
           <TabsContent value="images" className="mt-4"><SaleImagesTab onBusyChange={setTabBusy} onDirtyChange={setTabDirty} /></TabsContent>

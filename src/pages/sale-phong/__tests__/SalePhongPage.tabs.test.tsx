@@ -5,6 +5,9 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 vi.mock('@/components/layout/MainLayout', () => ({ default: ({ children }: { children: ReactNode }) => <main>{children}</main> }));
 vi.mock('@/hooks/use-mobile', () => ({ usePhoneViewport: () => false }));
+const owner = vi.hoisted(() => ({ data: false, isError: false, refetch: vi.fn() }));
+vi.mock('@/hooks/useIsCompanyOwner', () => ({ useIsCompanyOwner: () => owner }));
+vi.mock('@/components/sale-phong/SaleDepositInbox', () => ({ default: () => <p>Hộp thư giấy cọc</p> }));
 vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: {} }) }));
 vi.mock('@/lib/permissionPages', () => ({ canUse: () => true }));
 vi.mock('@/components/sale-phong/ShareTokensTab', () => ({ default: () => <p>Nội dung link</p> }));
@@ -29,7 +32,7 @@ import SalePhongPage from '../SalePhongPage';
 
 const openTab = (name: string) => fireEvent.mouseDown(screen.getByRole('tab', { name }), { button: 0, ctrlKey: false });
 
-beforeEach(() => { vi.spyOn(window, 'confirm').mockReturnValue(false); });
+beforeEach(() => { owner.data = false; owner.isError = false; vi.spyOn(window, 'confirm').mockReturnValue(false); });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 it('gắn kiểu dáng Phòng trống trong lúc mở, rời trang thì gỡ để màn khác không đổi phông', () => {
@@ -39,13 +42,26 @@ it('gắn kiểu dáng Phòng trống trong lúc mở, rời trang thì gỡ đ�
   expect(document.head.querySelectorAll('style')).toHaveLength(0);
 });
 
-it('đủ 7 tab, tab Cập nhật phòng luôn có và không còn dòng "chỉ có quyền xem" chết', () => {
+it('không phải chủ thì chỉ thấy 7 tab, có Cập nhật phòng dù không có tab Giấy cọc', () => {
   render(<SalePhongPage />);
   expect(screen.getAllByRole('tab').map(tab => tab.textContent)).toEqual([
     'Cập nhật phòng', 'Link chia sẻ', 'Cài đặt hiển thị', 'Thông tin sale', 'Khách nhờ sale', 'Sơ đồ tòa nhà', 'Thống kê',
   ]);
   expect(screen.getByText('Nội dung cập nhật phòng')).toBeTruthy();
   expect(screen.queryByText(/Bạn chỉ có quyền xem trang này/)).toBeNull();
+});
+
+it('chỉ chủ công ty mở được tab giấy cọc, mất quyền thì gỡ ngay dữ liệu đang đọc', async () => {
+  owner.data = true;
+  const mounted = render(<SalePhongPage />);
+  expect(screen.queryByText('Hộp thư giấy cọc')).toBeNull();
+  openTab('Giấy cọc');
+  await screen.findByText('Hộp thư giấy cọc');
+  owner.data = false;
+  mounted.rerender(<SalePhongPage />);
+  expect(screen.queryByText('Hộp thư giấy cọc')).toBeNull();
+  expect(screen.queryByRole('tab', { name: 'Giấy cọc' })).toBeNull();
+  expect(screen.getByText('Nội dung cập nhật phòng')).toBeTruthy();
 });
 
 it.each([

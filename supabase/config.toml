@@ -54,3 +54,7 @@ verify_jwt = false
 [functions.cleaning-portal-upload]
 # Link được xác minh ở máy chủ với mã việc, bên được giao và thời hạn.
 verify_jwt = false
+
+[functions.sale-deposit-inbox]
+# JWT anon cho danh sách và nộp hồ sơ, JWT chủ đúng công ty cho lượt đọc.
+verify_jwt = true

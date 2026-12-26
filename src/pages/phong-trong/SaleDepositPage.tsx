@@ -1,74 +1,86 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, ArrowRight, ChevronDown, UserRound, Wallet } from 'lucide-react';
+import { ArrowLeft, UserRound, Wallet } from 'lucide-react';
 import { useForm } from 'react-hook-form';
+import { useQuery } from '@tanstack/react-query';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import type { Building } from './sampleData';
-import { buildRequest, commissionNote, MANUAL, requestSchema, type SaleDeposit, type CommissionSummary } from './saleDepositRequest';
-import { commissionSummaryImage } from './commissionSummaryImage';
+import { DepositApiError, roomsForDeposit, submitSaleDeposit } from '@/lib/saleDepositApi';
+import { commissionNote, requestSchema, type SaleDeposit } from './saleDepositRequest';
 import DepositProofPicker from './DepositProofPicker';
-import SaleDepositReview from './SaleDepositReview';
+import DepositRoomPicker from './DepositRoomPicker';
+import SaleBankQR from './SaleBankQR';
 import './saleDeposit.css';
 
 interface Props {
-  buildings: Building[];
-  initialBuildingId: string;
+  token: string;
   onClose: () => void;
   initialRoomId?: string;
   backRequested?: boolean;
   onKeep?: () => void;
-  refreshFailed?: boolean;
-}
-
-function namedProofs(prefix: string, files: File[]) {
-  return files.map((file, index) => new File([file],
-    prefix + '-' + (index + 1) + (file.type === 'application/pdf' ? '.pdf' : '.jpg'), { type: file.type }));
 }
 
 const confirmDiscard = () => window.confirm('Rời trang sẽ xóa thông tin và giấy cọc đang nhập. Bạn muốn rời trang?');
 
-export default function SaleDepositPage({ buildings, initialBuildingId, initialRoomId, onClose, backRequested, onKeep, refreshFailed }: Props) {
+function feedback(error: unknown) {
+  const status = error instanceof DepositApiError ? error.status : 0;
+  if (status === 403) return 'Link sale không còn hiệu lực. Hãy liên hệ quản lý.';
+  if (status === 409) return 'Phòng không còn trong danh sách sale. Hãy kiểm tra lại.';
+  if (status === 413) return 'Tổng tệp vượt giới hạn. Hãy chọn ảnh nhỏ hơn.';
+  if (status === 429) return 'Phòng này vừa nhận nhiều hồ sơ. Hãy liên hệ quản lý.';
+  if (status === 400) return 'Hãy kiểm tra lại thông tin và các tệp đính kèm.';
+  return 'Chưa xác nhận được CRM đã nhận hồ sơ. Hãy thử gửi lại.';
+}
+
+export default function SaleDepositPage({ token, initialRoomId, onClose, backRequested, onKeep }: Props) {
   const top = useRef<HTMLDivElement>(null);
   const form = useRef<HTMLFormElement>(null);
   const [readingProof, setReadingProof] = useState(false);
   const [readingTransfer, setReadingTransfer] = useState(false);
-  const busy = readingProof || readingTransfer;
-  const [review, setReview] = useState<{ values: SaleDeposit; summary: CommissionSummary; files: File[] }>();
-  const initial = buildings.find(item => item.id === initialBuildingId) ?? (buildings.length === 1 ? buildings[0] : undefined);
-  const initialRoom = initial?.rooms.find(item => item.id === initialRoomId);
-  const {
-    register, watch, setValue, setError, clearErrors, handleSubmit, formState: { errors, isSubmitting, isDirty },
-  } = useForm<SaleDeposit>({
+  const [readingQR, setReadingQR] = useState(false);
+  const busy = readingProof || readingTransfer || readingQR;
+  const [sent, setSent] = useState('');
+  const requestId = useRef('');
+  const [pendingLabel, setPendingLabel] = useState('');
+  const sending = useRef(false);
+  const { register, watch, setValue, setError, clearErrors, handleSubmit, reset,
+    formState: { errors, isSubmitting, isDirty } } = useForm<SaleDeposit>({
     resolver: zodResolver(requestSchema),
     shouldFocusError: false,
     defaultValues: {
-      buildingId: initial?.id ?? (buildings.length ? '' : MANUAL), roomId: initialRoom?.id ?? (buildings.length ? '' : MANUAL),
-      otherBuilding: '', otherRoom: '', customer: '', customerPhone: '', identity: '', topup: '', moveIn: '',
+      roomId: initialRoomId ?? '', customer: '', customerPhone: '', identity: '', amount: '', topup: '', moveIn: '',
       holder: '', bank: '', account: '', note: '', files: [], transfers: [],
     },
   });
-  const [buildingId, roomId, files, transfers] = watch(['buildingId', 'roomId', 'files', 'transfers']);
-  const building = buildings.find(item => item.id === buildingId);
-  const rooms = building?.rooms ?? [];
-  const room = rooms.find(item => item.id === roomId);
-  const notes = refreshFailed ? [] : commissionNote(building);
-  const missing = (buildingId && buildingId !== MANUAL && !building) || (roomId && roomId !== MANUAL && !room);
-  // Polling có thể thay đổi phòng sau khi đã tạo ảnh gửi đi.
-  const live = review && buildRequest(review.values, buildings);
-  const outdated = !!review && (!live ||
-    live.building !== review.summary.building || live.room !== review.summary.room);
+  const amount = register('amount');
+  const query = useQuery({
+    queryKey: ['sale-deposit-offers', token],
+    queryFn: () => roomsForDeposit(token),
+    enabled: !!token && !sent,
+    retry: false, refetchOnWindowFocus: 'always', refetchInterval: 60000, gcTime: 0,
+  });
+  const buildings = query.isError ? [] : query.data ?? [];
+  const [roomId, files, transfers, qr] = watch(['roomId', 'files', 'transfers', 'qr']);
+  const building = buildings.find(b => b.rooms.some(r => r.id === roomId));
+  const room = building?.rooms.find(r => r.id === roomId);
+  const notes = commissionNote(building);
+  const dirty = !sent && (isDirty || busy || isSubmitting);
   useEffect(() => {
-    if (!outdated) return;
-    setReview(undefined);
-    setError('root', { message: 'Thông tin phòng đã thay đổi. Vui lòng xem lại hồ sơ.' });
-  }, [outdated, setError]);
+    // Nếu mạng mất sau khi gửi, chỉ tạo mã yêu cầu mới khi sửa nội dung.
+    const listener = watch(() => {
+      if (!sending.current) {
+        requestId.current = '';
+        setPendingLabel('');
+      }
+    });
+    return () => listener.unsubscribe();
+  }, [watch]);
+
   useEffect(() => {
     top.current?.scrollTo?.(0, 0);
     top.current?.querySelector('h1')?.focus({ preventScroll: true });
-  }, [review]);
+  }, [sent]);
 
-  const dirty = isDirty || busy || isSubmitting;
   useEffect(() => {
     if (!dirty) return;
     const warn = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = true; };
@@ -78,33 +90,37 @@ export default function SaleDepositPage({ buildings, initialBuildingId, initialR
 
   const handledBack = useRef(false);
   useEffect(() => {
-    // Router có thể hoàn tất chuyển trang sau lần render lại của bước sửa.
     if (!backRequested) { handledBack.current = false; return; }
     if (handledBack.current) return;
     handledBack.current = true;
-    if (review || isSubmitting || (dirty && !confirmDiscard())) {
-      setReview(undefined);
+    if (isSubmitting || (dirty && !confirmDiscard())) {
       onKeep?.();
     } else onClose();
-  }, [backRequested, review, isSubmitting, dirty, onKeep, onClose]);
+  }, [backRequested, isSubmitting, dirty, onKeep, onClose]);
+
 
   const leave = () => {
-    if (review) { setReview(undefined); return; }
     if (!dirty || confirmDiscard()) onClose();
   };
-
-  const prepare = handleSubmit(async values => {
-    if (busy) return;
-    const summary = buildRequest(values, buildings);
-    if (!summary) return;
+  const submit = handleSubmit(async values => {
+    if (busy || sending.current || sent) return;
+    // Nếu lần gửi trước chưa rõ kết quả, vẫn có thể đối chiếu đúng mã cũ sau khi phòng ngừng sale.
+    const label = room && building && room.id === values.roomId
+      ? 'Phòng ' + room.code + ' · ' + building.name
+      : requestId.current && pendingLabel;
+    if (!label) return;
+    sending.current = true;
     try {
-      const image = await commissionSummaryImage(summary);
-      setReview({ values, summary, files: [
-        image, ...namedProofs('Giay-coc', values.files), ...namedProofs('Bien-nhan', values.transfers),
-      ] });
-    } catch {
-      setError('root', { message: 'Chưa tạo được ảnh tóm tắt. Vui lòng thử lại.' });
-    }
+      requestId.current ||= crypto.randomUUID();
+      await submitSaleDeposit(token, requestId.current, values);
+      setSent(label);
+      reset();
+    } catch (error) {
+      const rejected = error instanceof DepositApiError && error.status >= 400 && error.status < 500;
+      setPendingLabel(rejected ? '' : label);
+      setError('root', { message: feedback(error) });
+      if (error instanceof DepositApiError && [409, 403].includes(error.status)) void query.refetch();
+    } finally { sending.current = false; }
   }, () => {
     requestAnimationFrame(() => {
       const invalid = form.current?.querySelector<HTMLElement>('[aria-invalid="true"], [data-proof-error="true"] button');
@@ -128,41 +144,29 @@ export default function SaleDepositPage({ buildings, initialBuildingId, initialR
     <div className="sd-shell">
       <header className="sd-header">
         <button type="button" onClick={leave} className="sd-back" disabled={isSubmitting}
-          aria-label={review ? 'Chỉnh sửa' : 'Phòng trống'}><ArrowLeft size={19} /></button>
-        <h1 tabIndex={-1}>{review ? 'Kiểm tra hồ sơ' : 'Gửi giấy cọc'}</h1>
+          aria-label="Phòng trống"><ArrowLeft size={19} /></button>
+        <h1 tabIndex={-1}>{sent ? 'Đã gửi giấy cọc' : 'Gửi giấy cọc'}</h1>
       </header>
-      {review && !outdated ? <SaleDepositReview summary={review.summary} files={review.files}
-        proofCount={review.values.files.length} onEdit={() => setReview(undefined)} /> :
-      <form ref={form} onSubmit={prepare} autoComplete="off" noValidate>
+      {sent ? <section className="sd-card sd-received" role="status">
+        <h2>{sent}</h2>
+        <p>CRM đã nhận hồ sơ để quản lý kiểm tra hoa hồng.</p>
+        <Button type="button" className="sd-submit" onClick={onClose}>Về Phòng trống</Button>
+      </section> : <form ref={form} onSubmit={submit} autoComplete="off" noValidate>
         <fieldset className="sd-grid" disabled={isSubmitting}>
+
           <section className="sd-card sd-room">
-            <div className="sd-fields">
-              {field('buildingId', 'Tòa nhà', <div className="sd-select">
-                <select {...attrs('buildingId')} {...register('buildingId', { onChange: e => {
-                  setValue('roomId', e.target.value === MANUAL ? MANUAL : '');
-                  setValue('otherRoom', '');
-                  clearErrors(['roomId', 'otherRoom']);
-                } })}>
-                  <option value="">Chọn tòa nhà</option>
-                  {buildings.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
-                  <option value={MANUAL}>Nhập tòa khác</option>
-                </select><ChevronDown />
-              </div>)}
-              {field('roomId', 'Phòng', <div className="sd-select">
-                <select {...attrs('roomId')} {...register('roomId')} disabled={!buildingId || buildingId === MANUAL}>
-                  <option value="">Chọn phòng</option>
-                  {rooms.map(item => <option key={item.id} value={item.id}>{item.code || item.no}</option>)}
-                  <option value={MANUAL}>Nhập phòng khác</option>
-                </select><ChevronDown />
-              </div>)}
-              {buildingId === MANUAL && field('otherBuilding', 'Tên tòa nhà', <Input {...attrs('otherBuilding')} {...register('otherBuilding')} maxLength={100} placeholder="Như trên giấy cọc" />)}
-              {roomId === MANUAL && field('otherRoom', 'Số phòng', <Input {...attrs('otherRoom')} {...register('otherRoom')} maxLength={50} placeholder="Ví dụ 301" />)}
-              {missing && <p role="alert" className="sd-full sd-error">Danh sách đã thay đổi. Chọn lại tòa, phòng hoặc nhập tay theo giấy cọc.</p>}
-            </div>
-            {buildingId && <div className="sd-rates" role="note" aria-label="Hoa hồng tham khảo">
+            {query.isLoading ? <p role="status">Đang tải phòng đang sale…</p> :
+              query.isError ? <div role="alert">Chưa tải được phòng đang sale.
+                <button type="button" className="sd-link" onClick={() => void query.refetch()}>Thử lại</button></div> :
+              <DepositRoomPicker buildings={buildings} roomId={roomId} onSelect={next => {
+                clearErrors('roomId');
+                clearErrors('root');
+                setValue('roomId', next.id, { shouldDirty: true });
+              }} error={roomId && !room ? 'Phòng đã ngừng sale. Hãy chọn lại phòng.' : errors.roomId?.message} disabled={isSubmitting} />}
+            {room && <div className="sd-rates" role="note" aria-label="Hoa hồng tham khảo">
               <b>Hoa hồng</b>
               {notes.length ? notes.map((text, index) => <span key={index}>{text}</span>) :
-                <span>{refreshFailed ? 'Chưa tải được tỷ lệ' : 'Hỏi quản lý'}</span>}
+                <span>Hỏi quản lý</span>}
             </div>}
           </section>
           <section className="sd-card sd-customer">
@@ -170,7 +174,29 @@ export default function SaleDepositPage({ buildings, initialBuildingId, initialR
             <div className="sd-fields">
               {field('customer', 'Họ tên khách', <Input {...attrs('customer')} {...register('customer')} maxLength={100} placeholder="Họ và tên" />)}
               {field('customerPhone', 'Điện thoại khách', <Input {...attrs('customerPhone')} {...register('customerPhone')} type="tel" placeholder="Số điện thoại" />)}
-              {field('identity', 'CCCD khách', <Input {...attrs('identity')} {...register('identity')} inputMode="numeric" maxLength={20} placeholder="12 chữ số" />, true)}
+              {field('identity', 'CCCD khách', <Input {...attrs('identity')} {...register('identity')} inputMode="numeric" maxLength={20} placeholder="12 chữ số" />)}
+              {field('amount', 'Số tiền khách đã cọc', <div className="relative">
+                <Input {...attrs('amount')} {...amount} inputMode="numeric" className="pr-7 tabular-nums" placeholder="0"
+                  onPaste={event => {
+                    const text = event.clipboardData.getData('text');
+                    if (/^(?:\d{1,15}|[1-9]\d{0,2}(?:\.\d{3}){1,4})$/.test(text)) return;
+                    event.preventDefault();
+                    setValue('amount', '', { shouldDirty: true });
+                    setError('amount', { message: 'Dán số tiền nguyên, ví dụ 1.500.000.' });
+                  }}
+                  onChange={event => {
+                    const input = event.currentTarget;
+                    const digits = input.value.replace(/\./g, '').replace(/^0+(?=\d)/, '');
+                    if (/^\d{0,15}$/.test(digits)) {
+                      const trailing = input.value.slice(input.selectionStart ?? input.value.length).replace(/\./g, '').length;
+                      input.value = digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+                      const position = Math.max(0, input.value.length - trailing - Math.floor(trailing / 3));
+                      input.setSelectionRange(position, position);
+                    }
+                    void amount.onChange(event);
+                  }} />
+                <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-sm text-stone-500">đ</span>
+              </div>)}
               {field('topup', 'Ngày bổ sung cọc', <Input {...attrs('topup')} {...register('topup')} type="date" />)}
               {field('moveIn', 'Ngày vào ở', <Input {...attrs('moveIn')} {...register('moveIn')} type="date" />)}
             </div>
@@ -187,10 +213,19 @@ export default function SaleDepositPage({ buildings, initialBuildingId, initialR
           </section>
           <section className="sd-card sd-sale">
             <h2><Wallet />Sale nhận hoa hồng</h2>
+            <SaleBankQR file={qr} disabled={isSubmitting} onBusy={setReadingQR} onChange={(file, data) => {
+              setValue('qr', file, { shouldDirty: true });
+              if (!file) return;
+              if (!data?.account && !qr) return;
+              for (const key of ['bank', 'account', 'holder'] as const) {
+                setValue(key, data?.[key] ?? '', { shouldDirty: true });
+                clearErrors(key);
+              }
+            }} />
             <div className="sd-fields">
-              {field('bank', 'Ngân hàng', <Input {...attrs('bank')} {...register('bank')} maxLength={100} placeholder="Tên ngân hàng" />)}
-              {field('account', 'Số tài khoản nhận tiền', <Input {...attrs('account')} {...register('account')} inputMode="numeric" maxLength={40} placeholder="Số tài khoản" />)}
-              {field('holder', 'Tên chủ tài khoản', <Input {...attrs('holder')} {...register('holder')} maxLength={100} placeholder="Tên đăng ký tại ngân hàng" />, true)}
+              {field('bank', 'Ngân hàng', <Input readOnly={readingQR} {...attrs('bank')} {...register('bank')} maxLength={100} placeholder="Tên ngân hàng" />)}
+              {field('account', 'Số tài khoản nhận tiền', <Input readOnly={readingQR} {...attrs('account')} {...register('account')} inputMode="numeric" maxLength={40} placeholder="Số tài khoản" />)}
+              {field('holder', 'Tên chủ tài khoản', <Input readOnly={readingQR} {...attrs('holder')} {...register('holder')} maxLength={100} placeholder="Tên đăng ký tại ngân hàng" />, true)}
               <label className="sd-full">
                 <span className="sr-only">Ghi chú</span>
                 <Input {...attrs('note')} {...register('note')} maxLength={500} placeholder="Ghi chú nếu có" />
@@ -198,9 +233,11 @@ export default function SaleDepositPage({ buildings, initialBuildingId, initialR
             </div>
           </section>
           <div className="sd-actions">
+            <p className="sd-hint">Kiểm tra tài khoản trước khi gửi cho quản lý.</p>
             {errors.root && <p className="sd-error" role="alert">{errors.root.message}</p>}
-            <Button type="submit" disabled={busy || !!missing || isSubmitting} className="sd-submit">
-              {busy ? 'Đang xử lý tệp…' : isSubmitting ? 'Đang tạo hồ sơ…' : 'Xem lại hồ sơ'} <ArrowRight size={17} />
+            <Button type="submit" disabled={busy || (!room && !pendingLabel) || isSubmitting} className="sd-submit">
+              {busy ? 'Đang xử lý tệp…' : isSubmitting ? 'Đang gửi…'
+                : !room && pendingLabel ? 'Kiểm tra lần gửi trước' : 'Gửi giấy cọc'}
             </Button>
           </div>
         </fieldset>
