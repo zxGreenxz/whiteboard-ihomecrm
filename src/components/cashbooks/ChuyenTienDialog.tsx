@@ -1,4 +1,5 @@
 import { useRef, useState, type ReactNode } from 'react';
+import { ArrowUpDown } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { CurrencyInput } from '@/components/ui/currency-input';
 import { DateSegmentInput } from '@/components/ui/date-segment-input';
@@ -18,10 +19,13 @@ import { cn } from '@/lib/utils';
 
 type Loi = Partial<Record<'fromCashbookId' | 'toCashbookId' | 'amount' | 'movedOn', string>>;
 
-function ONhap({ nhan, batBuoc = true, loi, children }: { nhan: string; batBuoc?: boolean; loi?: string; children: ReactNode }) {
+function ONhap({ nhan, batBuoc = true, loi, action, children }: { nhan: string; batBuoc?: boolean; loi?: string; action?: ReactNode; children: ReactNode }) {
   return (
     <div className="space-y-1.5">
-      <p className="text-sm font-medium">{nhan} {batBuoc && <span className="text-destructive">*</span>}</p>
+      <div className="flex items-center justify-between">
+        <p className="text-sm font-medium">{nhan} {batBuoc && <span className="text-destructive">*</span>}</p>
+        {action}
+      </div>
       {children}
       {loi && <p role="alert" className="text-sm text-destructive">{loi}</p>}
     </div>
@@ -50,9 +54,23 @@ function HopChuyen({ onClose }: { onClose: () => void }) {
   const soHong = truyVan.filter(item => item.isError);
   const fromName = soGiu.find(so => so.id === fromCashbookId)?.name;
   const toName = soNhan.find(so => so.id === toCashbookId)?.name;
+  const coTheDoiChieu = fromName && toName && soGiu.some(so => so.id === toCashbookId);
+  const thieuSo = !selectedOrganizationId ? 'Chọn công ty trước khi chuyển tiền.'
+    : !soGiu.length ? 'Bạn chưa giữ sổ quỹ nào đang hoạt động. Chỉ người giữ sổ mới chuyển tiền ra được.'
+    : !soNhan.length ? 'Không có sổ quỹ khác để nhận tiền trong công ty này.'
+    : null;
+  const khoaChuyen = chuyen.isPending || dangTai || soHong.length > 0 || !!thieuSo;
+
+  const doiChieu = () => {
+    if (!coTheDoiChieu || khoaChuyen) return;
+    setSoDi(toCashbookId);
+    setSoDen(fromCashbookId);
+    setLoiGui(null);
+    setLoi(cu => ({ ...cu, fromCashbookId: undefined, toCashbookId: undefined }));
+  };
 
   const bam = async () => {
-    if (chuyen.isPending) return;
+    if (khoaChuyen) return;
     const moi: Loi = {};
     if (!fromName) moi.fromCashbookId = 'Chọn sổ chuyển đi.';
     if (!toName) moi.toCashbookId = 'Chọn sổ nhận tiền.';
@@ -78,8 +96,8 @@ function HopChuyen({ onClose }: { onClose: () => void }) {
     <Dialog open onOpenChange={next => { if (!next && !chuyen.isPending) onClose(); }}>
       <DialogContent className={cn('grid-cols-1 sm:max-w-[440px]', DIALOG_SCROLL_BODY)}>
         <DialogHeader className="pr-8 text-left">
-          <DialogTitle>Chuyển tiền</DialogTitle>
-          <DialogDescription>Từ sổ quỹ này sang sổ quỹ khác. Không tính vào thu, chi.</DialogDescription>
+          <DialogTitle>Chuyển tiền nội bộ</DialogTitle>
+          <DialogDescription>Ghi ngay một phiếu chi ở sổ đi và một phiếu thu ở sổ nhận. Khoản này không làm thay đổi lợi nhuận.</DialogDescription>
         </DialogHeader>
         <form ref={formRef} className="space-y-4" onSubmit={event => { event.preventDefault(); void bam(); }}>
           <ONhap nhan="Từ sổ" loi={loi.fromCashbookId}>
@@ -103,8 +121,13 @@ function HopChuyen({ onClose }: { onClose: () => void }) {
                 <Button type="button" variant="outline" size="sm" className="text-foreground" onClick={() => { for (const item of soHong) void item.refetch(); }}>Tải lại</Button>
               </div>
             )}
+            {!dangTai && !soHong.length && thieuSo && <p role="status" className="text-sm text-muted-foreground">{thieuSo}</p>}
           </ONhap>
-          <ONhap nhan="Tới sổ" loi={loi.toCashbookId}>
+          <ONhap nhan="Tới sổ" loi={loi.toCashbookId} action={coTheDoiChieu && (
+            <Button type="button" variant="link" className="-my-1.5 h-8 gap-1 px-1" disabled={khoaChuyen} onClick={doiChieu}>
+              <ArrowUpDown className="h-4 w-4" /> Đổi chiều
+            </Button>
+          )}>
             <SearchableSelect
               modal
               name="toCashbookId"
@@ -147,7 +170,7 @@ function HopChuyen({ onClose }: { onClose: () => void }) {
           {loiGui && <p role="alert" className="text-sm text-destructive">{loiGui}</p>}
           <DialogFooter className={DIALOG_STICKY_FOOTER}>
             <Button type="button" variant="outline" className="min-h-11 flex-1 sm:min-h-10 sm:flex-none" disabled={chuyen.isPending} onClick={onClose}>Đóng</Button>
-            <Button type="submit" className="min-h-11 flex-1 sm:min-h-10 sm:flex-none" disabled={chuyen.isPending}>{chuyen.isPending ? 'Đang ghi…' : 'Chuyển'}</Button>
+            <Button type="submit" className="min-h-11 flex-1 sm:min-h-10 sm:flex-none" disabled={khoaChuyen}>{chuyen.isPending ? 'Đang ghi…' : 'Chuyển'}</Button>
           </DialogFooter>
         </form>
       </DialogContent>
