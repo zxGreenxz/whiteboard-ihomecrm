@@ -278,28 +278,72 @@ it('hạn mức cuối ngày chỉ cho một trong hai lần gửi đồng thờ
   await settings({dailyLimit:30});
 });
 
+// Edge thật nối PostgreSQL thật, chỉ 9router là giả. after chạy ngay sau mỗi hàm máy chủ.
+function edge(actor,{fetcher,after=async()=>{}}) {
+  const names={
+    bank_rec_draft_v1:['preview_id','actor_id','content_hash','version'],
+    bank_rec_prepare_v1:['id','lease','version','actor_id','purpose'],
+    bank_rec_finish_v1:['id','lease','version','actor_id','x'],
+  };
+  return createHandler({
+    env:k=>({NINEROUTER_BASE_URL:'https://mock.invalid/v1',NINEROUTER_API_KEY:'fixture'})[k],
+    rpc:async(name,args,auth)=>{
+      if(auth){
+        expect(auth).toBe('Bearer fixture');
+        expect(name).toBe('bank_rec_ai_v1');
+        const r=await raw(args.x,actor,args.o);
+        return r.ma?{data:null,error:{code:r.ma}}:{data:r.ok,error:null};
+      }
+      expect(Object.keys(args).sort()).toEqual([...names[name]].sort());
+      const data=await server(name.slice(9,-3),names[name].map(k=>args[k]));
+      await after(name);
+      return {data,error:null};
+    },
+    fetcher,
+  });
+}
+const send=(handler,x,job)=>handler(new Request('https://edge.invalid',{method:'POST',headers:{
+  Authorization:'Bearer fixture','Content-Type':'application/json'},
+  body:JSON.stringify({o:CTY,x,jobId:job.jobId,version:job.version})}));
+it('nhân viên bị gỡ khỏi nhà giữa lượt: trước khi gửi thì không gửi, đang gửi thì không nhận kết quả',async()=>{
+  const leave=()=>n.grant(GIU_AB,'buildings.view','DENY'),back=()=>n.grant(GIU_AB,'buildings.view');
+  await n.grant(GIU_AB,'bank_reconcile.view');
+  try {
+    for(const [i,when] of ['không gỡ','trước khi gửi','đang gửi'].entries()){
+      const x={kind:'rank',target:{voucherId:await n.voucher(11030+i)}};
+      await n.tx(11030+i,{payer:'NGUYEN A'});await n.tx(11030+i);
+      const job=await ai(x,GIU_AB);
+      let sent=0;
+      const handler=edge(GIU_AB,{
+        after:async name=>{ if(when==='trước khi gửi' && name==='bank_rec_draft_v1') await leave(); },
+        fetcher:async()=>{
+          sent++;
+          if(when==='đang gửi') await leave();
+          return Response.json({choices:[{message:{content:JSON.stringify({candidate:null,
+            reason:'INSUFFICIENT',matches:[],conflicts:[],missing:[]})}}]});
+        },
+      });
+      const response=await send(handler,x,job),body=await response.json();
+      const saved=await n.mot('SELECT state,result FROM app_private.bank_ai_jobs WHERE id=$1',[job.jobId]);
+      if(when==='không gỡ'){
+        expect([response.status,sent,saved.state],JSON.stringify(body)).toEqual([200,1,'done']);
+        continue;
+      }
+      expect([when,response.status,sent]).toEqual([when,403,when==='đang gửi'?1:0]);
+      expect(JSON.stringify(body)).not.toMatch(/rank|INSUFFICIENT/);
+      expect(saved).toEqual({state:when==='đang gửi'?'obsolete':'running',result:null});
+      await back();
+    }
+  } finally { await back(); await n.grant(GIU_AB,'bank_reconcile.view','DENY'); }
+});
+
 it('web → Edge → PostgreSQL → 9router giả, chỉ thêm lý do cho tập đúng phiên bản',async()=>{
   const voucherId=await n.voucher(11207,await n.hopDong({name:'NGUYEN VAN A',roommate:'TRAN VAN B'}));
   await n.tx(11207,{payer:'NGUYEN A'});
   await n.tx(11207,{payer:'TRAN VAN C'});
   const before=await n.detail(voucherId);
   const sent=[];
-  const handler=createHandler({
-    env:k=>({NINEROUTER_BASE_URL:'https://mock.invalid/v1',NINEROUTER_API_KEY:'fixture'})[k],
-    rpc:async(name,args,auth)=>{
-      if(auth){
-        expect(auth).toBe('Bearer fixture');
-        expect(name).toBe('bank_rec_ai_v1');
-        return {data:(await raw(args.x,CHU,args.o)).ok,error:null};
-      }
-      const names={
-        bank_rec_draft_v1:['preview_id','actor_id','content_hash','version'],
-        bank_rec_prepare_v1:['id','lease','version','actor_id','purpose'],
-        bank_rec_finish_v1:['id','lease','version','actor_id','x'],
-      };
-      expect(Object.keys(args).sort()).toEqual([...names[name]].sort());
-      return {data:await server(name.slice(9,-3),names[name].map(k=>args[k])),error:null};
-    },
+  const handler=edge(CHU,{
     fetcher:async(_url,init)=>{
       const body=JSON.parse(init.body);
       const list=JSON.parse(body.messages[1].content);

@@ -453,14 +453,14 @@ test('Đối soát chuyển khoản từ tin giả đến V5, gỡ ghép, K1 và
           ...(x.kind === 'rank' ? {} : { image, maskRev: 'user-1' }) }, signedIn);
       const denied = { status: 403, body: { code: '42501' } };
       const noKey = { status: 503, body: { error: 'service_unavailable' } };
-      // Lấy vé như Edge rồi trả lại nguyên trạng. Làm mới phiên bản quyền và giờ kiểm trước khi gọi, để null chỉ
-      // có thể do lớp kiểm lại quyền của người làm.
-      async function ticket(x: { kind: string }, job: Job) {
+      // Lấy vé như Edge rồi trả lại nguyên trạng. Mọi thay đổi quyền làm đổi phiên bản quyền nên vé cũ tự vô hiệu;
+      // mặc định làm mới phiên bản đó trước khi gọi, để null chỉ có thể do lớp kiểm lại quyền của người làm.
+      async function ticket(x: { kind: string }, job: Job, renew = true) {
         if (!/^[0-9a-f]{64}$/.test(job.version)) throw Error('Thiếu phiên bản của việc AI');
         const id = uuid(job.jobId), content = x.kind === 'rank' ? 'NULL' : `'${hash('ảnh thử')}'`;
         const [row] = await sql<{ r: { state: string } | null }>(`BEGIN;
-          UPDATE app_private.bank_ai_jobs SET checked_at=clock_timestamp(),
-            auth_rev=(SELECT authorization_version FROM public.organizations WHERE id='${org}') WHERE id='${id}';
+          UPDATE app_private.bank_ai_jobs SET checked_at=clock_timestamp()${renew
+            ? `,auth_rev=(SELECT authorization_version FROM public.organizations WHERE id='${org}')` : ''} WHERE id='${id}';
           SELECT public.bank_rec_draft_v1('${id}','${uuid(job.actorId)}',${content},'${job.version}') AS r;
           ROLLBACK;`);
         return row.r?.state ?? null;
@@ -577,11 +577,14 @@ test('Đối soát chuyển khoản từ tin giả đến V5, gỡ ghép, K1 và
         expect(await ticket(ranked, theirs.body.data), 'máy chủ: thu hồi quyền xem').toBeNull();
         expect(await edge(guest, ranked, theirs.body.data), 'thu hồi quyền xem giữa chừng').toMatchObject({ status: 403 });
         await grant('bank_reconcile.view');
-        expect(await ticket(ranked, theirs.body.data)).toBe('claimed');
+        const again = await ask(guest, ranked);
+        expect(await ticket(ranked, again.body.data, false)).toBe('claimed');
         await sql(`BEGIN; ${moveMaker(house, other)} COMMIT;`);
         await expectRights(guest, 'Người xem đối soát của nhà khác', {});
-        expect(await ticket(ranked, theirs.body.data), 'máy chủ: người xem chuyển nhà').toBeNull();
-        expect(await edge(guest, ranked, theirs.body.data), 'chuyển nhà giữa chừng').toMatchObject({ status: 403 });
+        // Quyền xem cấp cho cả công ty nên lớp kiểm lại không biết nhà: chặn nhờ phiên bản quyền đã đổi và nhờ JWT.
+        // Chuyển nhà ngay giữa lượt gửi thử ở bank-reconcile-ai.test.mjs.
+        expect(await ticket(ranked, again.body.data, false), 'máy chủ: vé trước khi chuyển nhà').toBeNull();
+        expect(await edge(guest, ranked, again.body.data), 'chuyển nhà giữa chừng').toMatchObject({ status: 403 });
         await revoke('bank_reconcile.view');
 
         // AI không chạy được thì phiếu vẫn mở, vẫn ghép tay được.
