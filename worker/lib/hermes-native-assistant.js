@@ -1,11 +1,12 @@
 import { fork } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { needsPhotoSource } from './hermes-native-photo-command.js';
 import { allowedMediaUrl, downloadForwardUrl, imageDetails, stripImageMetadata } from './hermes-native-media.js';
 
 const formats = ['txt', 'csv', 'docx', 'xlsx', 'pdf'];
 const limit = 8 * 1024 ** 2, lifetime = 15 * 60 * 1000;
+const pdfDigest = data => createHash('sha256').update(data).digest('hex');
 const refPattern = /^zdoc_[a-f0-9]{32}$/;
 const titleOk = s => typeof s === 'string' && s.trim().length && s.length <= 120 && !/[\x00-\x1f]/.test(s);
 const fields = (v, names) => Object.keys(v).every(k => names.includes(k));
@@ -21,7 +22,7 @@ export function validOperation(v) {
   return v.action === 'create' && fields(v,['action','format','title','text','rows']) &&
     (typeof v.text === 'string' || Array.isArray(v.rows));
 }
-export function officeJob(operation, input) {
+export function officeJob(operation, input, pdf) {
   return new Promise(resolve => {
     const root = fileURLToPath(new URL('../', import.meta.url));
     const child = fork(fileURLToPath(new URL('hermes-native-office-job.js', import.meta.url)), [], {
@@ -30,10 +31,22 @@ export function officeJob(operation, input) {
     });
     let result;
     const timer = setTimeout(() => child.kill('SIGKILL'), 18000);
-    const finish = () => { clearTimeout(timer); resolve(result ?? { status: 'processing_failed' }); };
+    const finish = code => {
+      clearTimeout(timer);
+      if (input?.format === 'pdf' && code !== 0) return resolve({ status: 'processing_failed' });
+      if (result?.status === 'scan_pages') {
+        // The proof travels only over IPC. The bridge receives the original public shape.
+        if (pdf && result.verifiedBare === true) pdf.verifiedBare = true;
+        const { status, batch, nextPage, pageCount } = result;
+        return resolve({ status, batch, nextPage, pageCount });
+      }
+      resolve(result ?? { status: 'processing_failed' });
+    };
     child.once('message', data => { result = data; });
     child.once('error', finish).once('exit', finish);
-    child.send({ operation, input }, err => { if (err) child.kill(); });
+    const request = { operation, input };
+    if (pdf?.knownBarePageCount !== undefined) request.knownBarePageCount = pdf.knownBarePageCount;
+    child.send(request, err => { if (err) child.kill(); });
   });
 }
 export async function generateImage(prompt, { request = fetch, key = process.env.HERMES_IMAGE_API_KEY,
@@ -117,7 +130,51 @@ export function createAssistant({ now = Date.now, fetchMedia, convert = officeJo
     setTimeout(() => cache.delete(ref), lifetime).unref();
     return { ref, format };
   }
-  async function run(entry, source, operation, current) {
+  function clearPdfHints(entry, source) {
+    for (const file of files.get(entry)?.values() ?? []) {
+      if (source && file.source !== source) continue;
+      delete file.barePageCount;
+      delete file.pdfRead;
+    }
+  }
+  async function processPdf(file, operation, input, digest, current, stageRead) {
+    const prior = file.barePageCount;
+    delete file.barePageCount;
+    const ticket = Symbol();
+    file.pdfRead = ticket;
+    const pdf = operation.action === 'read' && !operation.offset ? {} : undefined;
+    if (pdf && operation.page > 1 && prior) pdf.knownBarePageCount = prior;
+
+    const result = await convert(operation, input, pdf);
+    if (file.pdfRead !== ticket) return { status: 'file_expired' };
+    if (!current()) {
+      delete file.pdfRead;
+      return { status: 'file_expired' };
+    }
+    const { pageCount, nextPage } = result;
+    let proof;
+    if (result.status === 'scan_pages' && Number.isInteger(pageCount) && pageCount > 3 && pageCount <= 150) {
+      if (pdf?.knownBarePageCount === pageCount) proof = prior;
+      else if ((operation.page ?? 1) === 1 && pdf?.verifiedBare === true && Number.isInteger(nextPage) &&
+        nextPage > 1 && nextPage <= pageCount) proof = pageCount;
+    }
+    // The bridge checks the managed binding again after the child exits. Never
+    // publish a proof from a superseded read or retain any document bytes.
+    const commit = (authorized = true) => {
+      if (file.pdfRead !== ticket) return false;
+      delete file.pdfRead;
+      if (!authorized || !current()) return false;
+      // A successful read pins this reference, even when a text layer rules
+      // out the scan shortcut. Losing a hint must never unpin the document.
+      if (['scan_pages', 'read', 'ready'].includes(result.status)) file.pdfDigest = digest;
+      if (proof) file.barePageCount = proof;
+      return true;
+    };
+    if (stageRead) stageRead(commit);
+    else if (!commit()) return { status: 'file_expired' };
+    return result;
+  }
+  async function run(entry, source, operation, current, stageRead) {
     if (!validOperation(operation)) return { status: 'invalid_request' };
     if (busy) return { status: 'busy' };
     busy = true;
@@ -130,16 +187,32 @@ export function createAssistant({ now = Date.now, fetchMedia, convert = officeJo
       }
       let input;
       if (operation.ref) {
-        const file = files.get(entry)?.get(operation.ref);
+        const cache = files.get(entry);
+        const file = cache?.get(operation.ref);
         if (!file || file.source !== source || now() >= file.expires) return { status: 'file_expired' };
         const { data } = await downloadForwardUrl(file.url, { fetchImpl: fetchMedia, maxBytes: limit, timeoutMs: 15000 });
-        if (now() >= file.expires || !current()) return { status: 'file_expired' };
+        const live = () => now() < file.expires && current() && cache.get(operation.ref) === file;
+        if (!live()) return { status: 'file_expired' };
         input = { format: file.format, data };
+        if (file.format === 'pdf') {
+          const digest = pdfDigest(data);
+          if (file.pdfDigest && file.pdfDigest !== digest) {
+            // The URL now points at a different file. Require a new attachment
+            // so a retry cannot silently combine pages of two documents.
+            cache.delete(operation.ref);
+            return {
+              status: 'file_expired',
+              note: 'Tệp đã thay đổi. Bỏ phần đọc dở, yêu cầu gửi lại tệp rồi đọc từ đầu. Không tạo tài liệu từ các trang cũ.',
+            };
+          }
+          // A conversion of a scanned PDF can also return a paginated batch.
+          return await processPdf(file, operation, input, digest, live, stageRead);
+        }
       }
       return await convert(operation, input);
     } catch (e) {
       return { status: e?.code === 'too_large' ? 'file_too_large' : 'processing_failed' };
     } finally { busy = false; }
   }
-  return { remember, run };
+  return { remember, run, clearPdfHints };
 }

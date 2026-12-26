@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { CalendarCheck2, Loader2 } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -8,13 +8,15 @@ import { QueryRegion } from '@/components/errors/QueryRegion';
 import ReopenCashbookDialog from '@/components/cashbooks/ReopenCashbookDialog';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { useClosingSheet, useSubmitClosings } from '@/hooks/useCashbookYearEndClosing';
-import { amountToSend, yearEndClosingDate, type ClosingSheetRow } from '@/lib/cashbookYearEnd';
+import { useCashbookClosings } from '@/hooks/useCashbookClosing';
+import { amountToSend, yearEndClosingDate, type ClosingItem, type ClosingSheetRow } from '@/lib/cashbookYearEnd';
 import { formatMoney } from '@/lib/moneyInput';
 import { vnTodayISO } from '@/lib/vnDate';
 import { cn } from '@/lib/utils';
 
 /** Số thật đang gõ, kèm số trên máy lúc gõ. */
 type Typed = { amount: number | null; seen?: number };
+type Ready = ClosingItem & { row: ClosingSheetRow; entered: boolean; off: boolean };
 
 const ngay = (iso: string) => iso.split('-').reverse().join('/');
 
@@ -41,6 +43,9 @@ function ClosingSheetDialog({ date, started, onClose }: { date: string; started:
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [running, setRunning] = useState<string | null>(null);
   const [reopening, setReopening] = useState<ClosingSheetRow | null>(null);
+  const [review, setReview] = useState<Ready[] | null>(null);
+  const [checking, setChecking] = useState(false);
+  const sending = useRef(false);
   const submit = useSubmitClosings(date, setRunning);
 
   const rows = sheet.data ?? [];
@@ -49,23 +54,60 @@ function ClosingSheetDialog({ date, started, onClose }: { date: string; started:
     ? rows.flatMap((row) => {
       const now = typed[row.cashbook_id];
       const amount = amountToSend(row, now?.amount);
-      return amount === null ? [] : [{ cashbookId: row.cashbook_id, amount, seenBalance: now?.seen ?? row.system_balance, off: amount !== row.system_balance }];
+      return amount === null ? [] : [{
+        row, entered: row.can_enter && now !== undefined, cashbookId: row.cashbook_id,
+        amount, seenBalance: now?.seen ?? row.system_balance, off: amount !== row.system_balance,
+      }];
     })
     : [];
   const off = ready.filter((item) => item.off).length;
   const closed = rows.filter((row) => row.state === 'CLOSED').length;
 
-  const send = async () => {
-    setErrors({});
-    const result = await submit.mutateAsync(ready);
-    setRunning(null);
-    setErrors(result.failed);
-    // Sổ hỏng giữ lại số đã gõ; lần bấm sau so với số trên máy vừa tải lại, vì người bấm đã được báo xem lại.
-    setTyped((now) => Object.fromEntries(Object.entries(now).filter(([id]) => !result.done.includes(id)).map(([id, { amount }]) => [id, { amount }])));
-    const failed = Object.keys(result.failed).length;
-    if (failed) toast.error(`${failed} sổ chưa ${owner ? 'chốt' : 'gửi'} được, xem lý do ở từng dòng.`);
-    if (result.done.length) toast.success(owner ? `Đã chốt ${result.done.length} sổ tới hết ${ngay(date)}.` : `Đã gửi số của ${result.done.length} sổ cho chủ công ty.`);
+  const send = async (selected: Ready[], closing: boolean) => {
+    if (sending.current || !selected.length) return;
+    sending.current = true;
+    setChecking(true);
+    try {
+      const changed: Record<string, string> = {};
+      let items = selected;
+      if (closing) {
+        // Không chờ lượt tải tự động 30 giây. So cả đề nghị đang chờ, kể cả khi chủ gõ đè số.
+        const latest = await sheet.refetch();
+        if (latest.isError || !latest.data) {
+          toast.error('Chưa kiểm tra được số mới nhất. Chưa chốt sổ nào, hãy thử lại.');
+          return;
+        }
+        const byId = new Map(latest.data.map(row => [row.cashbook_id, row]));
+        items = selected.filter(({ row, cashbookId, seenBalance, entered, amount }) => {
+          const current = byId.get(cashbookId);
+          if (current?.can_close && current.system_balance === row.system_balance && current.system_balance === seenBalance
+            && current.request_id === row.request_id && current.counted_balance === row.counted_balance
+            && current.state === row.state && current.stale === row.stale && (!entered || current.can_enter)
+            && amountToSend(current, entered ? amount : undefined) === amount) return true;
+          changed[cashbookId] = `Số của sổ ${row.cashbook_name} vừa đổi, xem lại`;
+          return false;
+        });
+      }
+      const result = items.length ? await submit.mutateAsync(items) : { done: [] as string[], failed: {} };
+      const failed = { ...changed, ...result.failed };
+      setErrors(failed);
+      // Giữ số đã gõ và mốc ban đầu cho sổ bỏ tích. Sổ lỗi đã báo xem lại dùng mốc mới ở lần xác nhận sau.
+      setTyped(now => Object.fromEntries(Object.entries(now)
+        .filter(([id]) => !result.done.includes(id))
+        .map(([id, value]) => [id, failed[id] ? { amount: value.amount } : value])));
+      setReview(null);
+      const n = Object.keys(failed).length;
+      if (n) toast.error(`${n} sổ chưa ${closing ? 'chốt' : 'gửi'} được, xem lý do ở từng dòng.`);
+      if (result.done.length) toast.success(closing ? `Đã chốt ${result.done.length} sổ tới hết ${ngay(date)}.` : `Đã gửi số của ${result.done.length} sổ cho chủ công ty.`);
+    } finally {
+      sending.current = false;
+      setRunning(null);
+      setChecking(false);
+    }
   };
+
+  if (review) return <ClosingReview items={review} date={date} busy={checking}
+    onBack={() => setReview(null)} onConfirm={selected => void send(selected, true)} />;
 
   return (
     <Dialog open onOpenChange={(next) => { if (!next && !submit.isPending) onClose(); }}>
@@ -113,7 +155,8 @@ function ClosingSheetDialog({ date, started, onClose }: { date: string; started:
             {rows.length > 0 && `Đã chốt ${closed}/${rows.length} sổ.`}
             {ready.length > 0 && off > 0 && ` ${off} sổ lệch, ${owner ? 'máy lập phiếu chênh lệch' : 'khi chốt máy lập phiếu chênh lệch'} không tính vào thu chi.`}
           </p>
-          <Button disabled={ready.length === 0 || submit.isPending} onClick={() => void send()}>
+          <Button disabled={ready.length === 0 || checking}
+            onClick={() => owner ? setReview(ready) : void send(ready, false)}>
             {submit.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
             {owner ? 'Chốt tất cả' : 'Gửi số'}{ready.length > 0 && ` (${ready.length} sổ)`}
           </Button>
@@ -121,6 +164,70 @@ function ClosingSheetDialog({ date, started, onClose }: { date: string; started:
 
         <ReopenCashbookDialog open={!!reopening} onOpenChange={(next) => { if (!next) setReopening(null); }}
           cashbookId={reopening?.cashbook_id ?? null} cashbookName={reopening?.cashbook_name} />
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ClosingReview({ items, date, busy, onBack, onConfirm }: {
+  items: Ready[]; date: string; busy: boolean; onBack: () => void; onConfirm: (items: Ready[]) => void;
+}) {
+  const closings = useCashbookClosings();
+  const [skipped, setSkipped] = useState<string[]>([]);
+  const selected = items.filter(item => !skipped.includes(item.cashbookId));
+  const priority = (item: Ready) => (item.entered ? 0 : 2) + Number(item.off);
+  return (
+    <Dialog open onOpenChange={open => { if (!open && !busy) onBack(); }}>
+      <DialogContent className="flex max-h-[88dvh] max-w-5xl flex-col gap-3 p-4 sm:p-6">
+        <DialogHeader className="shrink-0 pr-8 text-left">
+          <DialogTitle>Xác nhận chốt sổ cuối năm</DialogTitle>
+          <DialogDescription>
+            Ký {selected.length} sổ, lập {selected.filter(item => item.off).length} phiếu bù
+          </DialogDescription>
+        </DialogHeader>
+        <div className="min-h-0 overflow-y-auto">
+          <table className="block w-full text-left text-sm md:table">
+            <thead className="hidden md:table-header-group">
+              <tr>{['Sổ', 'Số trên máy', 'Số sẽ ký', 'Ai gửi số', 'Phiếu máy sẽ lập'].map(label =>
+                <th scope="col" key={label} className="p-2 font-medium">{label}</th>)}</tr>
+            </thead>
+            <tbody className="block md:table-row-group">
+              {[...items].sort((a, b) => priority(b) - priority(a)).map(item => {
+                const { cashbookId: id, row, amount, entered } = item;
+                const proposal = closings.data?.pending.find(p => p.cashbook_id === id && p.closed_through === date
+                  && (!row.request_id || p.request_id === row.request_id));
+                const name = entered ? 'Bạn vừa nhập' : (!closings.isError && proposal?.proposed_by_name?.trim())
+                  || 'Người giữ sổ gửi, chưa tải được tên';
+                const diff = Math.round(amount * 100) - Math.round(row.system_balance * 100);
+                const voucher = diff === 0 ? 'Không lập phiếu'
+                  : `Phiếu ${diff > 0 ? 'thu thừa' : 'chi thiếu'} quỹ ${(Math.abs(diff) / 100).toLocaleString('vi-VN')} đ, ngày ${ngay(date)}`;
+                return (
+                  <tr key={id} className={cn('block border-b py-2 md:table-row', priority(item) > 0 && 'bg-amber-50 dark:bg-amber-950/40')}>
+                    <th scope="row" className="block px-2 py-1 md:table-cell md:p-2">
+                      <label className="flex cursor-pointer items-center gap-2 break-words">
+                        <input type="checkbox" className="h-5 w-5 shrink-0 accent-primary" checked={!skipped.includes(id)} disabled={busy}
+                          onChange={e => setSkipped(e.target.checked ? skipped.filter(x => x !== id) : [...skipped, id])} />
+                        {row.cashbook_name}
+                      </label>
+                    </th>
+                    {[['Số trên máy', formatMoney(row.system_balance)], ['Số sẽ ký', formatMoney(amount)], ['Ai gửi số', name]].map(([label, value]) =>
+                      <td key={label} className="flex justify-between gap-2 px-2 py-1 text-right tabular-nums md:table-cell md:p-2 md:text-left">
+                        <span className="shrink-0 text-muted-foreground md:hidden">{label}</span>{value}
+                      </td>)}
+                    <td className={cn('block px-2 py-1 md:table-cell md:p-2', diff !== 0 && 'font-medium')}>{voucher}</td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        <DialogFooter className="shrink-0 flex-row flex-wrap gap-2">
+          <Button variant="outline" onClick={onBack} disabled={busy}>Xem lại</Button>
+          <Button disabled={busy || !selected.length} onClick={() => onConfirm(selected)}>
+            {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+            Đồng ý, chốt {selected.length} sổ
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

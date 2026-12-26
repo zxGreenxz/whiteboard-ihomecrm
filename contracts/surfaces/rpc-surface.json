@@ -9,13 +9,13 @@
     ]
   },
   "counts": {
-    "calledRpcs": 454,
+    "calledRpcs": 453,
     "byRisk": {
       "normal": 359,
-      "financial": 94,
+      "financial": 93,
       "infrastructure": 1
     },
-    "securityDefiner": 418
+    "securityDefiner": 417
   },
   "missingOnServer": [],
   "rpcs": {
@@ -7976,26 +7976,6 @@
         "src/hooks/usePassListings.ts"
       ],
       "risk": "normal"
-    },
-    "v5_apply_lock_adjustments": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_month date",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/salary-v5/useSalaryV5Admin.ts"
-      ],
-      "risk": "financial"
     },
     "v5_cron_finish": {
       "definitions": [
