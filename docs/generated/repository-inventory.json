@@ -1,17 +1,17 @@
 {
   "$comment": "Sinh bởi scripts/generate-repository-inventory.mjs. Con số khongPhanLoaiDuoc là MỘT PHẦN CỦA KẾT QUẢ: quét không dùng AST nên có phần không giải được biến, và làm tròn nó xuống sẽ biến \"chưa đo\" thành \"không có\".",
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
-  "tongSoFileTest": 2313,
-  "soFileDocBangFs": 576,
-  "tongLoiGoi": 1538,
-  "khongPhanLoaiDuoc": 688,
+  "tongSoFileTest": 2314,
+  "soFileDocBangFs": 577,
+  "tongLoiGoi": 1540,
+  "khongPhanLoaiDuoc": 689,
   "theoLoai": {
     "ma-nguon": {
       "soFile": 61,
       "moTa": "Đọc mã nguồn rồi khẳng định trên văn bản — thứ cần chuyển sang data-driven."
     },
     "manifest": {
-      "soFile": 82,
+      "soFile": 83,
       "moTa": "Đọc manifest/cấu hình. Hợp lệ: đây đúng là dữ liệu, và lệch manifest là thứ cần canh."
     },
     "tai-lieu": {
@@ -1645,6 +1645,14 @@
     },
     {
       "file": "infra/hermes-fleet/fleet-host.test.mjs",
+      "soGoi": 2,
+      "loai": {
+        "manifest": 1
+      },
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "infra/hermes-runtime/dashboard/launcher.test.mjs",
       "soGoi": 2,
       "loai": {
         "manifest": 1

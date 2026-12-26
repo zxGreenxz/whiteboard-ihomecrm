@@ -1,0 +1,10 @@
+{
+  "agent": {
+    "disabled_toolsets": ["ihome_zalo_assistant", "ihome_zalo_photos"],
+    "execution_guidance": "auto",
+    "image_input_mode": "auto"
+  },
+  "image_gen": {
+    "provider": "openai-codex"
+  }
+}
