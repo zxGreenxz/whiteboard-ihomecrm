@@ -52,7 +52,7 @@ export async function saveIncompleteBrowserFixture(record, directory) {
     if (!clean.vehicleCustomers.every(id=>clean.customerIds.includes(id))) throw new Error('Unjournaled vehicle customer');
   }
   if (record.kind==='voucher-read') {
-    for (const [key,length] of Object.entries({voucherIds:10,accountIds:2,feeBuildingIds:2,feeOverrideIds:2})) {
+    for (const [key,length] of Object.entries({voucherIds:11,accountIds:2,feeBuildingIds:2,feeOverrideIds:2})) {
       const ids=record[key];
       if (!Array.isArray(ids) || ids.length!==length || new Set(ids).size!==length) throw new Error('Invalid TEST fixture ID list');
       clean[key]=ids.map(requireUuid);
