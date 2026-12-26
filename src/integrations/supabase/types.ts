@@ -28607,6 +28607,22 @@ export type Database = {
         }
         Returns: Json
       }
+      invoice_loss_action_v1: {
+        Args: {
+          p_action: string
+          p_amount: number
+          p_evidence: string
+          p_invoice_id: string
+          p_organization_id: string
+          p_reason: string
+          p_request_id: string
+        }
+        Returns: Json
+      }
+      invoice_loss_report_v1: {
+        Args: { p_organization_id: string }
+        Returns: Json
+      }
       invoice_missing_v1: {
         Args: {
           p_billing_month: string
