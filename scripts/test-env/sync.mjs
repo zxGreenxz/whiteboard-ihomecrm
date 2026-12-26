@@ -25,7 +25,7 @@ import { capNhatThongKe, choApiSanSang, dungCronTest, datMatKhauTest, ghiLichSu,
 import { chuanBi, dungCron, khoiPhucApp, taiLapNenTang, xoaSach, xoaVaNapAuth } from "./khoi-phuc.mjs";
 import { PROD_REF, credential, ghiLog, ketNoi, khiThoat, kiemCongCu, psqlJson } from "./lib.mjs";
 import { dungBucket, guongDongObject } from "./tep.mjs";
-import { soBam, soVanTay, sqlBamLo, sqlDanhSachBang, sqlVanTay } from "./van-tay.mjs";
+import { soBam, soVanTay, sqlBamLo, sqlDanhSachBang, sqlVanTay, vanTayGoc } from "./van-tay.mjs";
 import { xuatProduction } from "./xuat.mjs";
 
 export async function syncTest({ argv = [], context, lease } = {}) {
@@ -85,7 +85,7 @@ export async function syncTest({ argv = [], context, lease } = {}) {
 
     // KIỂM — trước mọi bước hậu kỳ, để so tuyệt đối với snapshot production.
     const kiem = await buoc("kiem", () => {
-      const vtTest = psqlJson(test, sqlVanTay());
+      const vtTest = psqlJson(test, sqlVanTay({ doiChieuKhoiPhuc: true }));
       // Khác biệt ĐÃ BIẾT: khoá ngoại dựng NOT VALID vì prod có dòng mồ côi (xem khoi-phuc.mjs).
       const daBiet = new Set(kp.fkNotValid.map((f) => `con:${f.bang}.${f.ten}`));
       const tatCa = soVanTay(x.vanTay, vtTest);
@@ -104,7 +104,7 @@ export async function syncTest({ argv = [], context, lease } = {}) {
     ghiLog("kiem", `vân tay: ${kiem.soObject} object, lệch ${kiem.lechVt.length} · dữ liệu: ${kiem.soBang} bảng, lệch ${kiem.lechBam.length} · pg_restore ${kp.loi.length} lỗi`);
     for (const l of kiem.lechVt.slice(0, 25)) ghiLog("kiem", `  ✗ ${l.loai}: ${l.k}`);
     for (const l of kiem.lechBam.slice(0, 25)) ghiLog("kiem", `  ✗ dữ liệu ${l.k}: prod ${l.prod} · test ${l.test}`);
-    if (kiem.tuongDuong.length) ghiLog("kiem", `  ~ ${kiem.tuongDuong.length} ràng buộc CHECK tương đương (chỉ khác ngoặc do pg_dump làm phẳng AND)`);
+    if (kiem.tuongDuong.length) ghiLog("kiem", `  ~ ${kiem.tuongDuong.length} CHECK hoặc trigger WHEN tương đương sau khôi phục`);
     for (const f of kp.fkNotValid) ghiLog("kiem", `  ~ đã biết: ${f.bang}.${f.ten} NOT VALID — ${f.chiTiet.slice(0, 140)}`);
     const dat = kiem.lechVt.length === 0 && kiem.lechBam.length === 0 && kp.loi.length === 0;
 
@@ -122,7 +122,7 @@ export async function syncTest({ argv = [], context, lease } = {}) {
     kiemOwnersSnapshot(x.meta.owners, owners);
     const ownersDigest = digestOwners(owners);
     writeFileSync(join(thuMuc, "snapshot.json"), JSON.stringify({ snapshotLuc,
-      sourceCatalogDigest: catalogDigest(x.vanTay), sourceOwnersDigest: digestOwners(x.meta.owners),
+      sourceCatalogDigest: catalogDigest(vanTayGoc(x.vanTay)), sourceOwnersDigest: digestOwners(x.meta.owners),
       schemaDigest, ownersDigest, tableHashes: x.bam, stages: moc }, null, 2));
 
     const ketQua = dat ? "DAT" : "LECH";

@@ -27,10 +27,18 @@ const acl = (cot, loai, owner) =>
  * Câu SELECT trả các dòng {k, v}. `thay` = [tuChuoi, thanhChuoi] để chuẩn hoá ref
  * project trong thân hàm (TEST sau hậu kỳ mang ref TEST thay cho ref production).
  */
-export function sqlVanTay({ thay } = {}) {
+export function sqlVanTay({ thay, doiChieuKhoiPhuc = false } = {}) {
+  // pg_dump có thể làm phẳng chuỗi OR trong WHEN. Chỉ lúc so hai máy mới
+  // thêm bản in do PostgreSQL phân tích cả biểu thức, giữ nguyên nhánh AND/OR
+  // và trạng thái bật. Biên nhận và kiểm drift luôn dùng nguyên văn.
+  const triggerKhoiPhuc = doiChieuKhoiPhuc
+    ? " || case when t.tgqual is not null then ':' || md5(pg_get_triggerdef(t.oid, true) || '|' || t.tgenabled::text) else '' end"
+    : "";
   const chuan = (expr) => (thay ? `replace(${expr}, ${lit(thay[0])}, ${lit(thay[1])})` : expr);
   return `
-with ext as (select objid from pg_depend where deptype = 'e'),
+-- OID chỉ duy nhất trong một catalog. Thiếu classid có thể bỏ nhầm
+-- bảng của ứng dụng khi OID trùng với một hàm thuộc extension.
+with ext as (select classid, objid from pg_depend where deptype = 'e'),
 ns as (select oid, nspname from pg_namespace where nspname in (${S}))
 select 'nsp:' || n.nspname as k, md5(${acl("n.nspacl", "'n'", "n.nspowner")}) as v
   from pg_namespace n where n.nspname in (${S})
@@ -39,7 +47,7 @@ select 'fn:' || ns.nspname || '.' || p.proname || '(' || pg_get_function_identit
        md5(case when p.prokind in ('f','p') then ${chuan("pg_get_functiondef(p.oid)")} else p.prokind::text end
            || '|' || ${acl("p.proacl", "'f'", "p.proowner")} || '|' || p.proowner::regrole::text)
   from pg_proc p join ns on ns.oid = p.pronamespace
- where p.oid not in (select objid from ext)
+ where p.oid not in (select objid from ext where classid = 'pg_proc'::regclass)
 union all
 select 'rel:' || ns.nspname || '.' || c.relname,
        md5(c.relkind::text || '|' || c.relrowsecurity || '|' || c.relforcerowsecurity || '|' || c.relpersistence::text
@@ -55,11 +63,11 @@ select 'rel:' || ns.nspname || '.' || c.relname,
            || '|' || case when c.relkind in ('v','m') then md5(pg_get_viewdef(c.oid)) else '' end
            || '|' || coalesce(pg_get_partkeydef(c.oid), '') || '|' || coalesce(pg_get_expr(c.relpartbound, c.oid), ''))
   from pg_class c join ns on ns.oid = c.relnamespace
- where c.relkind in ('r','p','v','m','S','f','c') and c.oid not in (select objid from ext)
+ where c.relkind in ('r','p','v','m','S','f','c') and c.oid not in (select objid from ext where classid = 'pg_class'::regclass)
 union all
 select 'idx:' || ns.nspname || '.' || c.relname, md5(pg_get_indexdef(i.indexrelid))
   from pg_index i join pg_class c on c.oid = i.indexrelid join ns on ns.oid = c.relnamespace
- where c.oid not in (select objid from ext)
+ where c.oid not in (select objid from ext where classid = 'pg_class'::regclass)
 union all
 select 'con:' || ns.nspname || '.' || coalesce(tc.relname, tt.typname) || '.' || co.conname,
        -- CHECK có thêm mã thứ hai: bản BỎ NGOẶC/KHOẢNG TRẮNG. pg_dump in lại CHECK dạng
@@ -73,7 +81,7 @@ select 'con:' || ns.nspname || '.' || coalesce(tc.relname, tt.typname) || '.' ||
   from pg_constraint co join ns on ns.oid = co.connamespace
   left join pg_class tc on tc.oid = co.conrelid left join pg_type tt on tt.oid = co.contypid
 union all
-select 'trg:' || n.nspname || '.' || c.relname || '.' || t.tgname, md5(pg_get_triggerdef(t.oid) || '|' || t.tgenabled::text)
+select 'trg:' || n.nspname || '.' || c.relname || '.' || t.tgname, md5(pg_get_triggerdef(t.oid) || '|' || t.tgenabled::text)${triggerKhoiPhuc}
   from pg_trigger t join pg_class c on c.oid = t.tgrelid join pg_namespace n on n.oid = c.relnamespace
   join pg_proc p on p.oid = t.tgfoid join pg_namespace pn on pn.oid = p.pronamespace
  where not t.tgisinternal
@@ -90,7 +98,7 @@ select 'type:' || ns.nspname || '.' || t.typname,
        md5(t.typtype::text || '|' || coalesce((select string_agg(e.enumlabel, ',' order by e.enumsortorder) from pg_enum e where e.enumtypid = t.oid), '')
            || '|' || coalesce(format_type(t.typbasetype, t.typtypmod), '') || '|' || ${acl("t.typacl", "'T'", "t.typowner")})
   from pg_type t join ns on ns.oid = t.typnamespace
- where t.typtype in ('e','d','c','r','m') and t.oid not in (select objid from ext)
+ where t.typtype in ('e','d','c','r','m') and t.oid not in (select objid from ext where classid = 'pg_type'::regclass)
    and not exists (select 1 from pg_class c where c.reltype = t.oid and c.relkind <> 'c')
 union all
 select 'dacl:' || coalesce(n.nspname, '*') || ':' || d.defaclobjtype::text,
@@ -134,7 +142,7 @@ export function sqlDanhSachBang() {
 select n.nspname as sch, c.relname as bang
   from pg_class c join pg_namespace n on n.oid = c.relnamespace
  where c.relkind = 'r' and (n.nspname in (${S}) or (n.nspname, c.relname) in (('auth','users'),('auth','identities')))
-   and c.oid not in (select objid from pg_depend where deptype = 'e')
+   and c.oid not in (select objid from pg_depend where classid = 'pg_class'::regclass and deptype = 'e')
  order by 1, 2`;
 }
 
@@ -151,6 +159,11 @@ export function sqlBamLo(bangs) {
     return `${lit(`${s}.${t}`)}, (select md5(coalesce(string_agg(h, '' order by h), '')) || ':' || count(*) from (select md5(${dong}) h from ${ident(s)}.${ident(t)} x) q)`;
   });
   return `select json_build_object(${cot.join(",\n")}) as j`;
+}
+
+/** Giữ biên nhận nguồn đúng dạng sqlVanTay() mặc định, kể cả mã phụ của CHECK. */
+export function vanTayGoc(rows) {
+  return rows.map((r) => r.k.startsWith("trg:") ? { ...r, v: r.v.split(":")[0] } : r);
 }
 
 /** So hai tập vân tay. Trả danh sách khác biệt (rỗng = khớp). */
