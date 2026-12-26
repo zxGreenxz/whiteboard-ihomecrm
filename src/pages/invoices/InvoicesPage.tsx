@@ -4,6 +4,7 @@ import MainLayout from '@/components/layout/MainLayout';
 import { LoadingState } from '@/components/loading/LoadingState';
 import { usePagination, calculatePaginationInfo } from '@/hooks/usePagination';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { useOpenedOnce } from '@/lib/openedWith';
 import { DataTablePagination } from '@/components/ui/data-table-pagination';
 import { Receipt, AlertTriangle } from 'lucide-react';
 import EmptyState from '@/components/ui/EmptyState';
@@ -106,7 +107,9 @@ const InvoicesDesktopPage = () => {
     useInvoiceColumnVisibility();
 
   // Dialog states
-  const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  // Bảng chính mở trang này từ một phòng chưa có hoá đơn thì mở luôn hộp lập, chọn sẵn phòng và tháng.
+  const start = useOpenedOnce('flt:invoices:new');
+  const [createDialogOpen, setCreateDialogOpen] = useState(start !== null);
   const [excelModeDialogOpen, setExcelModeDialogOpen] = useState(false);
   const [bulkPayDialogOpen, setBulkPayDialogOpen] = useState(false);
   const [paymentDialogOpen, setPaymentDialogOpen] = useState(false);
@@ -433,7 +436,8 @@ const InvoicesDesktopPage = () => {
 
       {/* Dialogs */}
       <GenerateInvoiceDialog
-        open={createDialogOpen}
+        start={start}
+        open={createDialogOpen && canCreate}
         onOpenChange={setCreateDialogOpen}
       />
 

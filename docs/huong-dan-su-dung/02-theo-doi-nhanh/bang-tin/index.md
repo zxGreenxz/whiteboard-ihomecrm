@@ -43,6 +43,8 @@ Mỗi người có cách xếp riêng, mỗi mặt cũng nhớ riêng.
 1. Bấm nửa trên của ô. Ngăn xem nhanh mở bên cạnh bảng, trên điện thoại thì phủ kín màn.
 2. Dùng các nút lọc phía trên danh sách để chỉ xem một nhóm, ví dụ **Đóng thiếu** hay **Quá hạn**. Danh sách dài có thêm nút **Tìm**.
 3. Bấm tên để mở hồ sơ, hoặc bấm nút bên phải để làm việc ngay, ví dụ **Thu tiền**, **Gia hạn**. Nút hiện theo quyền của bạn.
+   Trang mở ra đúng phòng, sổ hoặc người vừa bấm. **Ghi số** và **Lập hoá đơn** mở sẵn khung nhập; bạn kiểm lại rồi mới lưu.
+   Ở trang Cọc, chọn **Xem tất cả** nếu muốn thấy lại các phòng khác.
 4. Làm xong, chọn **Đóng trang này** để về đúng danh sách và làm dòng tiếp theo.
 
 Hai nút mũi tên ở đầu ngăn chuyển sang ô trước, ô sau trong cùng mặt bảng. Đổi mặt bảng thì ngăn tự đóng. Bấm nửa dưới của ô thì mở thẳng trang liên quan.

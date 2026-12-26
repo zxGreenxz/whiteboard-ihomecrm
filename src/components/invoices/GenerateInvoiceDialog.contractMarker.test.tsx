@@ -7,7 +7,7 @@ import type { InvoiceEntryShell } from './invoice-entry/InvoiceEntryShell';
 import GenerateInvoiceDialog from './GenerateInvoiceDialog';
 
 const api = vi.hoisted(() => ({ create: vi.fn(), plan: vi.fn(), quote: vi.fn(), read: vi.fn(),
-  discounts: { version: 2 } as { version: number } | null, urls: [] as URL[] }));
+  discounts: { version: 2 } as { version: number } | null, roomId: null as string | null, billedFrom: null as string | null, urls: [] as URL[] }));
 vi.mock('@/lib/authSession', () => ({ getSessionUser: async () => ({ id: 'actor' }) }));
 vi.mock('@/hooks/useInvoices', () => ({ useCreateInvoice: () => ({ mutateAsync: api.create, isPending: false }), useExcessAmount: () => ({ data: 0 }) }));
 vi.mock('@/lib/invoiceRentSupport', async original => ({ ...await original<typeof import('@/lib/invoiceRentSupport')>(), readInvoiceRentSupportPlan: api.plan, quoteInvoiceRentSupport: api.quote, readSavedInvoiceSupportRequest: api.read }));
@@ -23,8 +23,8 @@ vi.mock('@/components/ui/select', async original => {
   const actual = await original<typeof import('@/components/ui/select')>();
   return { ...actual, SelectContent: (props: ComponentProps<typeof actual.SelectContent>) => <actual.SelectContent {...props} position="item-aligned" /> };
 });
-vi.mock('./invoice-entry/InvoiceEntryShell', () => ({ InvoiceEntryShell: ({ ctl, onSubmit, submit, validationError, selectors }: ComponentProps<typeof InvoiceEntryShell>) =>
-  <form onSubmit={onSubmit}>{selectors?.('desktop').contract}
+vi.mock('./invoice-entry/InvoiceEntryShell', () => ({ InvoiceEntryShell: ({ ctl, onSubmit, submit, validationError, selectors, selectorsNotice }: ComponentProps<typeof InvoiceEntryShell>) =>
+  <form onSubmit={onSubmit}>{selectors?.('desktop').contract}<p>{selectorsNotice}</p>
     <input aria-label="Tháng" value={ctl.v.billing_month} onChange={event => ctl.set.billingMonth(event.target.value)} />
     <output data-testid="discount">{ctl.v.discount_amount}</output><div>{validationError}</div>
     <button type="submit" disabled={submit.disabled}>Tạo</button>
@@ -54,8 +54,8 @@ vi.mock('@/integrations/supabase/client', async () => {
       expect(init?.method ?? 'GET').toBe('GET');
       if (url.pathname === '/rest/v1/contracts') {
         api.urls.push(url);
-        const row: Record<string, unknown> = { id: 'c1', status: 'ACTIVE', room_id: null, rent_price: 1000000,
-          contract_number: 'C1', discounts: api.discounts,
+        const row: Record<string, unknown> = { id: 'c1', status: 'ACTIVE', room_id: api.roomId, rent_price: 1000000,
+          contract_number: 'C1', discounts: api.discounts, start_date: '2026-09-15', start_billing_date: api.billedFrom,
           room: { id: 'r1', name: 'Room', building_id: 'b1' }, contract_customers: [], contract_services: [] };
         const selected = columns(url.searchParams.get('select') ?? '');
         const projected = Object.fromEntries(selected.filter(key => key in row).map(key => [key, row[key]]));
@@ -71,7 +71,7 @@ afterEach(() => { cleanup(); clients.splice(0).forEach(client => client.clear())
 beforeEach(() => {
   vi.stubGlobal('PointerEvent', MouseEvent);
   HTMLElement.prototype.scrollIntoView = vi.fn(); HTMLElement.prototype.hasPointerCapture = vi.fn(() => false); HTMLElement.prototype.releasePointerCapture = vi.fn();
-  api.discounts = { version: 2 }; api.urls = [];
+  api.discounts = { version: 2 }; api.roomId = null; api.billedFrom = null; api.urls = [];
   api.create.mockReset().mockResolvedValue({ id: 'new-invoice', invoice_number: 'INV-1', billing_month: '2026-11' });
   api.read.mockReset().mockResolvedValue(null);
   api.plan.mockReset().mockResolvedValue({ revision: 1, schedule: { version: 2, start_billing_month: '2026-09', segments: [{ month_count: 3, monthly_amount: '300000' }, { month_count: 9, monthly_amount: '100000' }] } });
@@ -97,6 +97,27 @@ it('uses the projected v2 contract marker to quote support and send canonical in
   expect(api.create.mock.calls[0][0]).toMatchObject({ discount_amount: 300000, rent_support_context: { version: 1, expected_plan_revision: 1, manual_discount_amount: '0' } });
   expect(api.urls[0].searchParams.get('status')).toBe('in.(ACTIVE)');
   expect(api.urls[0].searchParams.get('select')).not.toMatch(/\*|id_number|bank_account|sale_party|deduction_policy|rent_support_plans/);
+});
+it('mở từ một phòng trên Bảng chính: chọn sẵn hợp đồng của phòng và đúng tháng chưa lập', async () => {
+  api.discounts = null; api.roomId = 'r1';
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } }); clients.push(client);
+  render(<QueryClientProvider client={client}><GenerateInvoiceDialog open start="b1:r1:2026-10" onOpenChange={() => {}} /></QueryClientProvider>);
+  expect((screen.getByLabelText('Tháng') as HTMLInputElement).value).toBe('2026-10');
+  await waitFor(() => expect(screen.getByRole('combobox').textContent).toContain('C1 - Room'));
+});
+it('mở từ một phòng mà hợp đồng hiện tại là của khách vào sau: không tự chọn, báo rõ; đổi tháng thì chọn hoặc bỏ theo tháng đó', async () => {
+  api.discounts = null; api.roomId = 'r1'; api.billedFrom = '2026-11-01';
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } }); clients.push(client);
+  render(<QueryClientProvider client={client}><GenerateInvoiceDialog open start="b1:r1:2026-10" onOpenChange={() => {}} /></QueryClientProvider>);
+  await screen.findByText(/không có hợp đồng còn hiệu lực nào tính tiền trong tháng 10\/2026/);
+  expect(screen.getByRole('combobox').textContent).not.toContain('C1');
+  fireEvent.change(screen.getByLabelText('Tháng'), { target: { value: '2026-11' } });
+  await waitFor(() => expect(screen.getByRole('combobox').textContent).toContain('C1 - Room'));
+  expect(screen.queryByText(/không có hợp đồng còn hiệu lực/)).toBeNull();
+  fireEvent.change(screen.getByLabelText('Tháng'), { target: { value: '2026-10' } });
+  await screen.findByText(/không có hợp đồng còn hiệu lực/);
+  expect(screen.getByRole('combobox').textContent).not.toContain('C1');
+  expect((screen.getByRole('button', { name: 'Tạo' }) as HTMLButtonElement).disabled).toBe(true);
 });
 it('keeps an actual projected legacy contract on its existing path without support reads', async () => {
   api.discounts = null;

@@ -136,7 +136,7 @@
     },
     {
       "path": "src/pages/invoices/InvoicesMobilePage.tsx",
-      "sha256": "b019c39ec8eabbc86188cfa18f23ccf8a93d76a04d773bc8da5de3f07bc69126"
+      "sha256": "1081e1abe242008d35d194c707c09224676c1bd504dd55653b4ac453f097bd34"
     },
     {
       "path": "src/pages/rooms/RoomsMobilePage.tsx",
@@ -19438,7 +19438,7 @@
             "id": "invoices.list.invoice.search",
             "source": {
               "path": "src/pages/invoices/InvoicesMobilePage.tsx",
-              "line": 239
+              "line": 242
             },
             "element": "input"
           }

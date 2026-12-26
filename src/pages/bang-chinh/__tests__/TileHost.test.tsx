@@ -43,3 +43,14 @@ it.each([
   view.rerender(<TileHost {...props(path)} plan={null} />);
   expect(sessionStorage.getItem('flt:income-expense:filters')).toBe(MINE);
 });
+
+it('rời trang khi khung còn mở rồi bấm lùi về: khung vẫn lọc đúng, đóng khung thì bộ lọc cũ trở lại', () => {
+  const view = render(<TileHost {...props('/income-expense')} />);
+  const opened = sessionStorage.getItem('flt:income-expense:filters');
+  window.dispatchEvent(new PageTransitionEvent('pagehide', { persisted: true }));
+  expect(sessionStorage.getItem('flt:income-expense:filters')).toBe(MINE);
+  window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+  expect(sessionStorage.getItem('flt:income-expense:filters')).toBe(opened);
+  view.rerender(<TileHost {...props('/income-expense')} plan={null} />);
+  expect(sessionStorage.getItem('flt:income-expense:filters')).toBe(MINE);
+});

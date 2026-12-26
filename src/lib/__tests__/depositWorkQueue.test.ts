@@ -4,6 +4,7 @@ import {
   buildDepositWorkQueue,
   countTasks,
   formatMoneyShort,
+  tasksOfRoom,
   type DepositTaskKind,
 } from "../depositWorkQueue";
 import type { HeldDepositRow } from "@/hooks/useDepositDashboard";
@@ -446,4 +447,16 @@ describe("formatMoneyShort", () => {
     expect(formatMoneyShort(null)).toBe("0");
     expect(formatMoneyShort(Number.NaN)).toBe("0");
   });
+});
+
+it("tasksOfRoom giữ đúng việc của một phòng, bỏ nhóm rỗng", () => {
+  const groups = buildDepositWorkQueue({
+    today: TODAY,
+    held: [heldRow()],
+    reservations: [resvRow(), resvRow({ id: "v2", reservation_id: "reservation-2", room_id: "r2", room_name: "310" })],
+  });
+  const only = tasksOfRoom(groups, "r2");
+  expect(only.flatMap((g) => g.tasks.map((t) => t.roomName))).toEqual(["310"]);
+  expect(only).toHaveLength(1);
+  expect(tasksOfRoom(groups, "r9")).toEqual([]);
 });

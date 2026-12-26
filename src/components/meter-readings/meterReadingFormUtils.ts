@@ -7,6 +7,8 @@
  * - meter_type_value (enum), last_reading (DECIMAL), last_reading_date (DATE)
  */
 
+import { closingDayIn, vnTodayISO } from '@/lib/vnDate';
+
 /** Type for RPC response from get_meters_without_readings */
 export interface UnrecordedMeter {
   meter_id: string;
@@ -158,4 +160,20 @@ export function meterNameWhenEditing(
   reading: { meter_code: string | null } | null | undefined,
 ): string {
   return formatSimpleMeterName(reading?.meter_code);
+}
+
+/** Hộp «Thêm chỉ số» mở ra đã chọn sẵn gì. */
+export interface MeterReadingStart {
+  buildingId: string;
+  month: string;
+  /** Ngày chốt. */
+  day: string;
+  type: 'ELECTRICITY' | 'WATER';
+}
+
+/** Chọn sẵn toà và tháng trang đang lọc; `type` lạ hoặc chưa rõ toà thì không chọn gì. */
+export function meterReadingStart(type: string | null, filters: { building_id: string | null; month: string }): MeterReadingStart | undefined {
+  if (!filters.building_id || (type !== 'ELECTRICITY' && type !== 'WATER')) return undefined;
+  const { building_id: buildingId, month } = filters;
+  return { buildingId, month, day: closingDayIn(month, vnTodayISO()), type };
 }

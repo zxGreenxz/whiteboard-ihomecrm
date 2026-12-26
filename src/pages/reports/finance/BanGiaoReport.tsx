@@ -14,7 +14,7 @@ import { QueryRegion } from "@/components/errors/QueryRegion";
 // Dữ liệu: RPC cashbook_settlement_report_v2 (useSettlementReport), theo công ty đang chọn.
 // =============================================
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChevronRight, HandCoins, CheckCircle2 } from 'lucide-react';
 import { toast } from 'sonner';
@@ -38,6 +38,7 @@ import { useSettlementReport, type SettlementAccount } from '@/hooks/useSettleme
 import { usePersistedDateRange } from '@/hooks/usePersistedState';
 import { useProposeReconciliation } from '@/hooks/useReconciliations';
 import { fmtDateTime } from '@/lib/handover';
+import { useOpenedOnce } from '@/lib/openedWith';
 import { useStaffUsers } from '@/hooks/useStaffUsers';
 import { useAuth } from '@/hooks/useAuth';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
@@ -74,7 +75,20 @@ export default function BanGiaoReport() {
     );
   }, [accounts]);
 
+  // Bảng chính mở trang này từ một sổ: có quyền thì mở luôn hộp Chốt số, không thì kéo tới đúng dòng.
+  const openedId = useOpenedOnce('flt:rpt-ban-giao:account');
   const [reconFor, setReconFor] = useState<SettlementAccount | null>(null);
+  const opened = accounts.find((a) => a.account_id === openedId);
+  const openedRow = useRef<HTMLTableRowElement>(null);
+  const shown = useRef(false);
+  // Hộp Chốt số điền sẵn số đếm theo số dư, nên phải chờ số mới về chứ không lấy số còn nhớ từ lần trước.
+  const ready = !!perms && !settlementReportQuery.isFetching;
+  useEffect(() => {
+    if (!opened || !ready || shown.current) return;
+    shown.current = true;
+    openedRow.current?.scrollIntoView?.({ block: 'center' });
+    if (canReconcile) setReconFor(opened);
+  }, [opened, ready, canReconcile]);
 
   return (
     <MainLayout>
@@ -134,7 +148,8 @@ export default function BanGiaoReport() {
                 </TableRow>
               ) : (
                 accounts.map((a, idx) => (
-                  <TableRow key={a.account_id} className={idx % 2 === 1 ? 'bg-muted/20' : ''}>
+                  <TableRow key={a.account_id} ref={a === opened ? openedRow : undefined}
+                    className={a === opened ? 'bg-primary/10' : idx % 2 === 1 ? 'bg-muted/20' : ''}>
                     <TableCell className="border-r font-medium">
                       {a.name}
                       {a.is_bank && <Badge variant="outline" className="ml-2 text-[10px]">Chuyển khoản</Badge>}

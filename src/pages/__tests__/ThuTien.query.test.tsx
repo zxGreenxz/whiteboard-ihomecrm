@@ -39,7 +39,7 @@ vi.mock('@/hooks/useUpdateInvoiceNote',()=>({useUpdateInvoiceNote:()=>({})}));
 vi.mock('@/hooks/useInvoices',()=>({useInvoice:()=>({})}));
 vi.mock('@/lib/receiptUpload',()=>({}));
 vi.mock('@/lib/paymentRecordRpc',()=>({deriveInvoiceDepositDue:()=>0}));
-vi.mock('@/components/thu-tien/InvoiceDetailCard',()=>({InvoiceDetailCard:()=>null}));
+vi.mock('@/components/thu-tien/InvoiceDetailCard',()=>({InvoiceDetailCard:({invoice}:{invoice:{id:string}})=><div>Hoá đơn {invoice.id}</div>}));
 vi.mock('@/components/thu-tien/CollectKeypad',()=>({CollectKeypad:()=>null}));
 vi.mock('@/components/thu-tien/CollectPayForm',async()=>{
   const {useEffect}=await import('react');
@@ -149,4 +149,15 @@ it.each(['phòng','kỳ','nhà'])('bỏ bàn giao khi tự đổi %s trong lúc 
   expect(screen.queryByText('Có điền sẵn')).toBeNull();
   expect(h.error).not.toHaveBeenCalled();
   if(action==='phòng') expect(screen.getByText('Chưa điền')).toBeTruthy();
+});
+
+it('mở từ một món nợ trên Bảng chính thì hiện luôn hoá đơn đó; sang trang khác rồi quay lại thì không', () => {
+  sessionStorage.setItem('flt:thu-tien:invoice', '"i"');
+  h.buildings = ready([{id:'b',name:'Tòa mẫu'}]);
+  h.invoices = ready([{ ...current, id: 'j' }, current]);
+  const first = render(<ThuTien/>);
+  expect(screen.getByText('Hoá đơn i')).toBeTruthy();
+  first.unmount();
+  render(<ThuTien/>);
+  expect(screen.queryByText(/^Hoá đơn /)).toBeNull();
 });

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Notification } from '@/hooks/useNotifications';
 import type { PermissionScope, PermsLike } from '@/lib/permissionCheck';
 import type { TileChange } from '../changeTracker';
-import { exitModel, oldDebtModel, salaryModel } from '../fundMetrics';
+import { exitModel, oldDebtModel, salaryModel, uninvoicedModel } from '../fundMetrics';
 import { feeOf, journalOf, momentOf, rowAction, rowOpen, rowText, searchRows, usableFilters } from '../quickView';
 import type { TileId, TileModel, TileRow } from '../types';
 
@@ -87,7 +87,7 @@ describe('nút của dòng mở đúng việc', () => {
 describe('trang mở ra lọc sẵn đúng dòng', () => {
   const filters = (tileId: TileId, item: TileRow) => act(tileId, item).open.filters;
   it('theo toà, loại phí, mã phiếu', () => {
-    for (const tileId of ['chua-thu', 'cho-ky', 'loi-nhuan', 'chua-ghi-so', 'chua-lap-hd'] as const) expect(act(tileId, row('x:1')).open).toEqual({ building: 'b1' });
+    for (const tileId of ['chua-thu', 'loi-nhuan'] as const) expect(act(tileId, row('x:1')).open).toEqual({ building: 'b1' });
     expect(filters('phieu-duyet', row('voucher:1', { code: 'PC1' }))).toEqual({ 'flt:income-expense:search': 'PC1', 'flt:income-expense-mb:search': 'PC1' });
     expect(filters('chi-phi', row('fee:b1:rac'))).toEqual({ 'flt:thu-tien:fee-cat': 'rac', 'flt:thu-tien:fee-bld': 'b1' });
     expect(filters('chu-nha', row('rent:b1'))).toEqual({ 'flt:thu-tien:fee-cat': 'tien_nha', 'flt:thu-tien:fee-bld': 'b1' });
@@ -99,10 +99,24 @@ describe('trang mở ra lọc sẵn đúng dòng', () => {
   it('món nợ cũ mở tháng gần nhất còn nợ, lương mở đúng người, sổ quỹ tìm đúng tên', () => {
     const debt = (id: string, month: string) => ({ id, month, owed: 5, roomId: 'r', roomName: '101', buildingId: 'b1', buildingName: 'Toà A', customer: 'Khách' });
     const [owing] = oldDebtModel([debt('i1', '2026-08'), debt('i2', '2026-11')], [], TODAY).rows;
-    expect(owing && act('no-cu', owing).open).toEqual({ building: 'b1', filters: { 'flt:thu-tien:month': '2026-11' } });
+    expect(owing && act('no-cu', owing).open).toEqual({ building: 'b1', filters: { 'flt:thu-tien:month': '2026-11', 'flt:thu-tien:invoice': 'i2' } });
     const [person] = salaryModel([{ id: ID, name: 'Lan', locked: true, takehome: 9, paid: 0, remaining: 9 }], '2026-11').rows;
     expect(person && filters('luong', person)).toEqual({ 'flt:salary-manager:tab': 'people', 'flt:salary-manager:person': ID });
-    expect(filters('tien-quy', row('book:1', { label: 'Sổ TK (An, Bình)' }))?.['flt:cashbooks:search']).toBe('Sổ TK');
+    expect(filters('tien-quy', row('book:1', { label: 'Sổ TK (An, Bình)' }))).toMatchObject({ 'flt:cashbooks:search': 'Sổ TK', 'flt:cashbooks:book': '1' });
+  });
+  it('cọc mở đúng phòng, sổ đang cầm mở đúng sổ, điểm danh mở đúng người', () => {
+    const room = { 'flt:deposits:room': ID, 'flt:deposits:room-name': 'Toà A 101' };
+    expect(filters('cho-coc', row(`hold:${ID}`, { group: 'giu-cho' }))).toEqual(room);
+    expect(filters('cho-ky', row(`sign:${ID}`))).toEqual(room);
+    expect(filters('dang-cam', row(`holder:${ID}`))).toEqual({ 'flt:rpt-ban-giao:account': ID });
+    expect(act('diem-danh', row(`staff:${ID}`)).open).toEqual({ path: `/my-day/nguoi/${ID}` });
+  });
+  it('ghi số và lập hoá đơn mở sẵn hộp nhập; chỉ được xem thì không', () => {
+    expect(act('chua-ghi-so', row('meters:b1', { group: 'dien' })).open).toEqual({ building: 'b1', filters: { 'flt:meter-readings:new': 'ELECTRICITY' } });
+    expect(filters('chua-ghi-so', row('meters:b1', { group: 'nuoc' }))).toEqual({ 'flt:meter-readings:new': 'WATER' });
+    const [unmade] = uninvoicedModel([{ roomId: 'r1', roomName: '101', buildingId: 'b1', buildingName: 'Toà A', made: false }], 0, '2026-11').rows;
+    expect(unmade && filters('chua-lap-hd', unmade)).toEqual({ 'flt:invoices:new': 'b1:r1:2026-11' });
+    for (const tileId of ['chua-ghi-so', 'chua-lap-hd'] as const) expect(act(tileId, row('x:1'), READER).open).toEqual({ building: 'b1' });
   });
   it('khách chờ quyết toán mở hợp đồng, việc quá hạn mở đúng việc, toà mất mạng mở đúng toà', () => {
     const [left] = exitModel([{ id: 'e1', contractId: ID, roomName: '101', buildingId: 'b1', buildingName: 'Toà A', customer: 'Khách', leftOn: TODAY }], 1, TODAY).rows;

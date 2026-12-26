@@ -25,13 +25,24 @@ function fingerprint({ model, updatedAt, refreshing, stale }: TileReading): stri
 
 const pageOf = (path: string): string => path.split('?', 1)[0] ?? path;
 
+const prime = (filters: Record<string, unknown>) => ({ filters, restore: primeFilters(filters) });
+
 /** Trả lại bộ lọc cũ khi khung đóng. Phải đứng SAU khung: trang trong khung cũng có phần dọn riêng ghi vào bộ lọc của nó. */
-function PutFiltersBack({ restore }: { restore: () => void }) {
+function PutFiltersBack({ filters, restore }: ReturnType<typeof prime>) {
   useEffect(() => {
+    let putBack = restore;
     // Gõ địa chỉ khác khi khung còn mở thì trang bị gỡ mà không chạy phần dọn: trả bộ lọc ngay lúc rời. F5 thì khung tự đặt lại.
-    window.addEventListener('pagehide', restore);
-    return () => { window.removeEventListener('pagehide', restore); restore(); };
-  }, [restore]);
+    const leave = () => putBack();
+    // Bấm lùi về đây thì trình duyệt có thể đưa lại nguyên trang với khung còn mở: đặt lại bộ lọc để lúc đóng còn trả được.
+    const comeBack = (event: PageTransitionEvent) => { if (event.persisted) putBack = primeFilters(filters); };
+    window.addEventListener('pagehide', leave);
+    window.addEventListener('pageshow', comeBack);
+    return () => {
+      window.removeEventListener('pagehide', leave);
+      window.removeEventListener('pageshow', comeBack);
+      leave();
+    };
+  }, [filters, restore]);
   return null;
 }
 
@@ -48,10 +59,10 @@ function TileFrame({ plan, main, request, scope, model, behind, closeLabel, onCl
   onClose: () => void;
 }) {
   // Trang đọc bộ lọc ngay lượt vẽ đầu, nên phải đặt trước khi trang dựng; đóng khung thì trả lại như cũ.
-  const [restore] = useState(() => {
+  const [primed] = useState(() => {
     if (!main && !request?.filters) return null;
     const near = request?.building ? { ...scope, selectedIds: [request.building], scopeIds: [request.building] } : scope;
-    return primeFilters({ ...(main ? filtersFor(plan.tileId, near, model) : {}), ...request?.filters });
+    return prime({ ...(main ? filtersFor(plan.tileId, near, model) : {}), ...request?.filters });
   });
   return (
     <>
@@ -61,7 +72,7 @@ function TileFrame({ plan, main, request, scope, model, behind, closeLabel, onCl
           closeLabel={closeLabel} onClose={onClose}
         />
       </CollectionBuildingScope.Provider>
-      {restore && <PutFiltersBack restore={restore} />}
+      {primed && <PutFiltersBack {...primed} />}
     </>
   );
 }

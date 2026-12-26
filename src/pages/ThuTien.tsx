@@ -43,6 +43,7 @@ import { RoomLifecycleSheet } from '@/components/thu-tien/room-lifecycle/RoomLif
 import { useCashHandoverList } from '@/hooks/useCashHandovers';
 import { useInvoiceCollectors } from '@/hooks/useInvoiceCollectors';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { useOpenedOnce } from '@/lib/openedWith';
 import InvoiceRoundingReportButton from '@/components/invoices/InvoiceRoundingReportButton';
 
 // Kỳ mặc định GHIM giờ Việt Nam (audit 31/08 P2-04) — cùng key kỳ với
@@ -77,11 +78,10 @@ const ThuTien = () => {
   const [statusFilter, setStatusFilter] = usePersistedState<StatusFilterValue>('flt:thu-tien:status', 'all');
 
   // Sheet/dialog/report: giữ DOM + toggle .show để chạy animation translateY.
-  const [drawer, setDrawer] = useState<{ id: string | null; mode: 'view' | 'keypad'; show: boolean; initial?: TransferDraft }>({
-    id: null,
-    mode: 'view',
-    show: false,
-  });
+  // Bảng chính mở trang này từ một món nợ thì hiện luôn hoá đơn đó.
+  const openedId = useOpenedOnce('flt:thu-tien:invoice');
+  const [drawer, setDrawer] = useState<{ id: string | null; mode: 'view' | 'keypad'; show: boolean; initial?: TransferDraft }>(
+    { id: openedId, mode: 'view', show: openedId !== null });
   const [report, setReport] = useState<{ mounted: boolean; show: boolean }>({ mounted: false, show: false });
   const [handover, setHandover] = useState<{ mounted: boolean; show: boolean }>({ mounted: false, show: false });
   // Chu trình phòng (Plan 2 Task 7 Step 4) — panel đọc-only, không vào registry.

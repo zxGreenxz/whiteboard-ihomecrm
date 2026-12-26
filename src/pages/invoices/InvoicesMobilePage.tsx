@@ -15,6 +15,7 @@ import { useMyPermissions } from "@/hooks/useMyPermissions";
 import { canUse } from "@/lib/permissionPages";
 import { usePagination } from "@/hooks/usePagination";
 import { usePersistedState } from "@/hooks/usePersistedState";
+import { useOpenedOnce } from "@/lib/openedWith";
 import { MOBILE_FIRST_PAGE_SIZE } from "@/lib/listPageSizes";
 import { uniqueRoomNames } from "@/lib/roomSort";
 import type {
@@ -75,7 +76,9 @@ export default function InvoicesMobilePage() {
   // Trang đầu 15 (khớp MOBILE_FIRST_PAGE_SIZE prefetch từ màn chính — lệch là
   // trật cache key); "Tải thêm" vẫn nới +30.
   const [pageSize, setPageSize] = useState(MOBILE_FIRST_PAGE_SIZE);
-  const [createOpen, setCreateOpen] = useState(false);
+  // Bảng chính mở trang này từ một phòng chưa có hoá đơn thì mở luôn hộp lập, chọn sẵn phòng và tháng.
+  const start = useOpenedOnce("flt:invoices:new");
+  const [createOpen, setCreateOpen] = useState(start !== null);
   const [reportOpen, setReportOpen] = useState(false);
   const [methodFilter, setMethodFilter] = usePersistedState<StatMethodKey | null>("flt:invoices-mb:method", null);
   const [changeOpen, setChangeOpen] = useState(false);
@@ -351,7 +354,7 @@ export default function InvoicesMobilePage() {
         </div>
       </div>
 
-      <GenerateInvoiceDialog open={createOpen} onOpenChange={setCreateOpen} />
+      <GenerateInvoiceDialog start={start} open={createOpen && canCreate} onOpenChange={setCreateOpen} />
       <ChangeBreakdownDialog open={changeOpen} onOpenChange={setChangeOpen} filters={statsFilters} />
       <DepositBreakdownDialog open={depositOpen} onOpenChange={setDepositOpen} filters={statsFilters} />
     </div>

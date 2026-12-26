@@ -79,3 +79,18 @@ export function formatISODayMonth(iso: string | null | undefined): string {
   const m = ISO_DATE.exec(iso);
   return m ? `${m[3]}/${m[2]}` : iso;
 }
+
+/** Ngày cuối tháng "YYYY-MM-DD" của kỳ (nhận "YYYY-MM" hoặc ngày bất kỳ trong tháng). */
+export function monthEndOf(period: string): string {
+  const ym = period.slice(0, 7);
+  const last = new Date(Date.UTC(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)), 0)).getUTCDate();
+  return `${ym}-${String(last).padStart(2, "0")}`;
+}
+
+/**
+ * Ngày chốt chỉ số điện nước cho kỳ `month`. Máy chủ xếp chỉ số vào tháng của ngày chốt, nên `day` nằm ngoài kỳ thì lấy
+ * ngày cuối kỳ, giống lập hoá đơn bằng Excel.
+ */
+export function closingDayIn(month: string, day: string): string {
+  return !/^\d{4}-\d{2}$/.test(month) || day.startsWith(month) ? day : monthEndOf(month);
+}

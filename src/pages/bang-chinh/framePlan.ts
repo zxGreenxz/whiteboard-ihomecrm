@@ -158,7 +158,7 @@ function putBack(): void {
 
 /**
  * Đặt bộ lọc trước khi trang dựng, trả về hàm trả lại đúng bộ lọc cũ khi đóng khung: xem nhanh từ
- * bảng không được làm mất bộ lọc người dùng đang để ở trang thật.
+ * bảng không được làm mất bộ lọc người dùng đang để ở trang thật. Gọi lại nhiều lần vẫn nhớ đúng bản gốc.
  */
 export function primeFilters(filters: Record<string, unknown>): () => void {
   let kept = '';
