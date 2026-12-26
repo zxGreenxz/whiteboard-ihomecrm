@@ -609,8 +609,7 @@ const DepositsDesktop = () => {
           </div>
         </div>
 
-        {/* Màn tiền: dải KPI cộng từ nhiều nguồn nên vẫn chờ đủ tám nguồn (thiếu một nguồn
-            không được thành số 0); lúc chờ là khối xám dạng thẻ số (chủ chốt 02/10/2026). */}
+        {/* Chờ đủ các nguồn dùng để tính số tiền. Thiếu dữ liệu thì hiện thẻ chờ, không hiển thị số 0. */}
         <QueryRegion label="cọc và kỳ hạn xử lý" queries={[heldDepositsQuery, depositRefundsForfeitsQuery, reservationDepositsQuery, heldDepositSummaryQuery, reservationHoldDeadlinesQuery, refundForfeitSummaryQuery, reservationDepositSettlementSummaryQuery]} skeleton="cards" rows={4}>
         {onlyRoom.bar ?? (<>
         {/* ===== DẢI KPI — luôn hiện, không nằm trong tab nào ===== */}
