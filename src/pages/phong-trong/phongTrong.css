@@ -220,6 +220,8 @@ body {
   transition: .15s;
 }
 .seg button.on { background: var(--surface); color: var(--ink); box-shadow: var(--sh-1); }
+.seg button.pt-commission { color: var(--brand-600); background: var(--brand-50); font-weight: 700; }
+.seg button.pt-commission:hover { background: var(--brand-100); }
 .seg svg { width: 15px; height: 15px; }
 
 /* ===== Filter bar ===== */

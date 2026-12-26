@@ -8,6 +8,7 @@ import { isUnavailableTestMedia, TEST_MEDIA_MESSAGE, testMediaSource } from '@/l
 import { saleLockRemaining } from "@/lib/roomSaleLockRpc";
 import { EXIT_HOLD_STATUS_LABEL, exitHoldLines, isExitHeld } from "./exitHold";
 import { buildShareText } from "./shareText";
+import { FileText } from "lucide-react";
 
 import { isRoomVideo, roomAlbum } from '@/lib/roomMedia';
 
@@ -114,7 +115,7 @@ async function fetchImageFiles(r: Room): Promise<File[]> {
 type FilesCacheEntry = { key: string; promise: Promise<File[]>; done: boolean };
 
 export function DetailSheet({
-  room, show, onClose, onToast, saved, toggleSave, onGo, buildings, onQuickDeposit, onLock, onReleaseLock, canReleaseLock,
+  room, show, onClose, onToast, saved, toggleSave, onGo, buildings, onQuickDeposit, onSendProof, onLock, onReleaseLock, canReleaseLock,
   onReopenHold, onExtendHold,
 }: {
   room: Room | null;
@@ -127,6 +128,7 @@ export function DetailSheet({
   buildings: Building[];
   /** Có quyền tạo cọc nhanh → hiện nút "Tạo cọc giữ phòng" (phòng chưa thuê). */
   onQuickDeposit?: (r: Room) => void;
+  onSendProof?: (r: Room) => void;
   /** Có quyền lock tạm → nút "Lock tạm" cho phòng đang bán (trống/sắp trống). */
   onLock?: (r: Room) => void;
   /** Gỡ lock: hiện khi phòng đang chốt tạm và canReleaseLock(r) đúng (người lock hoặc người tạo cọc). */
@@ -329,6 +331,9 @@ export function DetailSheet({
               </div>
             )}
 
+            {onSendProof && <button type="button" className="qd-trigger" onClick={() => onSendProof(r)}>
+              <FileText size={17} />Gửi giấy cọc phòng này
+            </button>}
             {/* Phòng đang giữ cho khách sang nhượng: người khác vẫn cọc được (máy chủ quyết định). */}
             {onQuickDeposit && (r.status !== "rented" || hasPrecontractDeposit(r) || isExitHeld(r)) && (
               <button className="qd-trigger" onClick={() => onQuickDeposit(r)}>
