@@ -56,6 +56,7 @@ const jpeg = new File([Uint8Array.of(255, 216, 255, 10, 0, 255, 217)], 'anh-rien
 const pdf = new File(['%PDF-1.4\nexample'], 'tep-rieng.pdf', { type: 'application/pdf' });
 const fields = {
   customer: 'Khách mẫu', customerPhone: '+84 90 000 0000', identity: '000000000001',
+  amount: '1500000',
   moveIn: '2028-02-29', bank: 'Ngân hàng mẫu', account: '00001234', holder: 'CHU TAI KHOAN MAU',
 };
 
@@ -75,6 +76,7 @@ describe('Kiểm tra thông tin hồ sơ và tệp đính kèm', () => {
 
   it.each([
     ['customer', '  '], ['customerPhone', '0900000'], ['identity', '00000000001'],
+    ['amount', ''], ['amount', '0'], ['amount', '-10000'], ['amount', '10.25'], ['amount', '1234567890123456'],
     ['identity', '0000000000012'], ['identity', 'A00000000001'], ['account', '12 34'],
     ['account', '123'], ['account', '0'.repeat(31)], ['holder', 'Ai\u202ethế'],
     ['moveIn', '2027-02-29'], ['topup', '2028-02-30'], ['topup', '2028-2-29'], ['topup', '2028-13-01'],
@@ -148,6 +150,7 @@ describe('Tên đối tượng và dữ liệu riêng của hồ sơ', () => {
     const restored = details(await unpack(encrypted, path, secret));
     for (const [name, value] of Object.entries(fields)) expect(restored.get(name)).toBe(value);
     expect(restored.get('topup')).toBe('2028-02-28');
+    expect(restored.get('amount')).toBe('1500000');
     expect(restored.get('note')).toBe('Chờ duyệt');
     expect(restored.has('status')).toBe(false);
     for (const name of ['proofs', 'transfers', 'qr']) {

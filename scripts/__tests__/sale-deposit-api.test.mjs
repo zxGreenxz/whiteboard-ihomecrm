@@ -50,7 +50,7 @@ function fixture() {
   function form() {
     const input = new FormData();
     const fields = {token:'test', action:'submit', roomId:id(2), requestId:id(101), orgId:id(99),
-      customer:'Khách mẫu', customerPhone:'0900000000', identity:'000000000001', moveIn:'2027-03-20',
+      amount:'1500000', customer:'Khách mẫu', customerPhone:'0900000000', identity:'000000000001', moveIn:'2027-03-20',
       account:'00001234', holder:'NGUYEN VAN MAU', bank:'Ngân hàng mẫu'};
     for(const [k,v] of Object.entries(fields)) input.set(k,v);
     input.set('proofs', new Blob(['%PDF-example'],{type:'application/pdf'}),'secret.pdf');
@@ -92,6 +92,7 @@ it('mã hóa hồ sơ đúng công ty theo link, không ghi đè khi gửi lại
   expect(items).toHaveLength(1);
   expect(items[0]).toMatchObject({building:'Tòa kiểm thử',room:'101'});
   expect(items[0]).not.toHaveProperty('identity');
+  expect(items[0]).not.toHaveProperty('amount');
   const read = {action:'read',orgId:org,id:items[0].id};
   for(const req of [list,read]){
     for(const user of ['anon','staff'])expect((await call(req,user)).status).toBe(403);
@@ -100,6 +101,7 @@ it('mã hóa hồ sơ đúng công ty theo link, không ghi đè khi gửi lại
   expect((await call({...read,id:'../other/private'},'owner')).status).toBe(400);
   const detail = await (await call(read,'owner')).formData();
   expect(detail.get('identity')).toBe('000000000001');
+  expect(detail.get('amount')).toBe('1500000');
   expect(detail.get('account')).toBe('00001234');
   expect(await detail.get('proofs').text()).toBe('%PDF-example');
 });

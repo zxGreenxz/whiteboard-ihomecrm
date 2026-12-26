@@ -48,6 +48,7 @@ export function field(form: FormData, name: string, limit = 100, optional = fals
 type Part = { kind: "proofs" | "transfers" | "qr"; type: string; size: number };
 export async function validate(form: FormData) {
   const fields = {
+    amount: field(form, "amount", 15),
     customer: field(form, "customer"), customerPhone: field(form, "customerPhone", 30),
     identity: field(form, "identity", 12), topup: field(form, "topup", 10, true),
     moveIn: field(form, "moveIn", 10), bank: field(form, "bank"), account: field(form, "account", 30),
@@ -55,6 +56,7 @@ export async function validate(form: FormData) {
   };
   check(/^\+?\d{8,15}$/.test(fields.customerPhone.replace(/[ ().-]/g, "")) &&
     /^\d{12}$/.test(fields.identity) && /^\d{4,30}$/.test(fields.account));
+  check(/^[1-9]\d{0,14}$/.test(fields.amount));
   check(date(fields.moveIn) && (!fields.topup || date(fields.topup)));
   const parts: Part[] = [];
   const files: Blob[] = [];
