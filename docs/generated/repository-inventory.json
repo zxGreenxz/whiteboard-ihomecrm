@@ -2,8 +2,8 @@
   "$comment": "Sinh bởi scripts/generate-repository-inventory.mjs. Con số khongPhanLoaiDuoc là MỘT PHẦN CỦA KẾT QUẢ: quét không dùng AST nên có phần không giải được biến, và làm tròn nó xuống sẽ biến \"chưa đo\" thành \"không có\".",
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
   "tongSoFileTest": 2308,
-  "soFileDocBangFs": 572,
-  "tongLoiGoi": 1532,
+  "soFileDocBangFs": 573,
+  "tongLoiGoi": 1531,
   "khongPhanLoaiDuoc": 686,
   "theoLoai": {
     "ma-nguon": {
@@ -19,7 +19,7 @@
       "moTa": "Đọc tài liệu/asset."
     },
     "sql": {
-      "soFile": 249,
+      "soFile": 250,
       "moTa": "Đọc migration/SQL. Thường hợp lệ: SQL không import được, và nội dung CHÍNH LÀ hợp đồng."
     },
     "powershell": {
@@ -652,14 +652,6 @@
       "khongPhanLoaiDuoc": 2
     },
     {
-      "file": "src/lib/__tests__/contractMeterBoundaryFinalReadingSync.test.ts",
-      "soGoi": 5,
-      "loai": {
-        "sql": 4
-      },
-      "khongPhanLoaiDuoc": 1
-    },
-    {
       "file": "src/lib/__tests__/customerListMigration.test.ts",
       "soGoi": 5,
       "loai": {
@@ -1284,6 +1276,14 @@
     },
     {
       "file": "src/lib/__tests__/contractExitSettlementDraftMigration.test.ts",
+      "soGoi": 3,
+      "loai": {
+        "sql": 2
+      },
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "src/lib/__tests__/contractMeterBoundaryFinalReadingSync.test.ts",
       "soGoi": 3,
       "loai": {
         "sql": 2
@@ -3938,6 +3938,14 @@
     },
     {
       "file": "src/lib/__tests__/luongDaTraThuongTruMigration.test.ts",
+      "soGoi": 1,
+      "loai": {
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
+      "file": "src/lib/__tests__/manualRoomStatusMigration.test.ts",
       "soGoi": 1,
       "loai": {
         "sql": 1
