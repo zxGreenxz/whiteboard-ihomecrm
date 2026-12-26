@@ -417,7 +417,8 @@ test('Đối soát chuyển khoản từ tin giả đến V5, gỡ ghép, K1 và
       await expect(page.getByRole('button', { name: 'Phiếu thu chuyển khoản' })).toBeVisible();
     });
     await test.step('Chủ bật AI: từng nhóm nhân viên chỉ gọi được AI trong phần việc của mình', async () => {
-      // TEST cố ý không có khoá 9router: người đủ quyền đi hết các cửa quyền rồi dừng ở 503, không gì được gửi ra ngoài.
+      // TEST cố ý không có khoá 9router: người đủ quyền qua cửa JWT của Edge rồi dừng ở 503, không gì được gửi ra ngoài.
+      // Edge dừng trước lớp kiểm lại phía máy chủ, nên lớp đó gọi thẳng bằng ticket().
       const waiting = await send(rows[0].amount, 'MAU NHU LAM', 987654);
       await waitForEvent(waiting, 'done');
       const day0 = now();
@@ -451,6 +452,19 @@ test('Đối soát chuyển khoản từ tin giả đến V5, gỡ ghép, K1 và
         post(browser, '/functions/v1/bank-reconcile-preview', { o: org, x, jobId: job.jobId, version: job.version,
           ...(x.kind === 'rank' ? {} : { image, maskRev: 'user-1' }) }, signedIn);
       const denied = { status: 403, body: { code: '42501' } };
+      const noKey = { status: 503, body: { error: 'service_unavailable' } };
+      // Lấy vé như Edge rồi trả lại nguyên trạng. Làm mới phiên bản quyền và giờ kiểm trước khi gọi, để null chỉ
+      // có thể do lớp kiểm lại quyền của người làm.
+      async function ticket(x: { kind: string }, job: Job) {
+        if (!/^[0-9a-f]{64}$/.test(job.version)) throw Error('Thiếu phiên bản của việc AI');
+        const id = uuid(job.jobId), content = x.kind === 'rank' ? 'NULL' : `'${hash('ảnh thử')}'`;
+        const [row] = await sql<{ r: { state: string } | null }>(`BEGIN;
+          UPDATE app_private.bank_ai_jobs SET checked_at=clock_timestamp(),
+            auth_rev=(SELECT authorization_version FROM public.organizations WHERE id='${org}') WHERE id='${id}';
+          SELECT public.bank_rec_draft_v1('${id}','${uuid(job.actorId)}',${content},'${job.version}') AS r;
+          ROLLBACK;`);
+        return row.r?.state ?? null;
+      }
       async function expectRights(browser: Page, who: string, can: Partial<Record<keyof typeof asked, boolean>>) {
         for (const kind of Object.keys(asked) as (keyof typeof asked)[]) {
           const answer = await ask(browser, asked[kind]());
@@ -502,8 +516,8 @@ test('Đối soát chuyển khoản từ tin giả đến V5, gỡ ghép, K1 và
       expect(ownerRank).toMatchObject({ status: 200, body: { data: { state: 'queued', actorId: actor } } });
       // Ảnh không thuộc phiếu thì chính chủ cũng không gửi được.
       expect(await ask(page, asked.receipt())).toMatchObject(denied);
-      expect((await edge(page, ownerDraft, owned.body.data)).status).toBe(503);
-      expect((await edge(page, ranked, ownerRank.body.data)).status).toBe(503);
+      expect(await edge(page, ownerDraft, owned.body.data)).toMatchObject(noKey);
+      expect(await edge(page, ranked, ownerRank.body.data)).toMatchObject(noKey);
 
       await sql(`BEGIN; ${moveMaker(other, house)} COMMIT;`);
       const guest = await page.context().browser()!.newPage({ baseURL: env.FLEET_BASE_URL });
@@ -535,9 +549,22 @@ test('Đối soát chuyển khoản từ tin giả đến V5, gỡ ghép, K1 và
         const mine = draft();
         const job = await ask(guest, mine);
         expect(job.body.data).toMatchObject({ state: 'queued', actorId: maker });
-        expect((await edge(guest, mine, job.body.data)).status).toBe(503);
+        expect(await ticket(mine, job.body.data)).toBe('claimed');
+        expect(await edge(guest, mine, job.body.data)).toMatchObject(noKey);
+        await sql(`BEGIN; ${moveMaker(house, other)} COMMIT;`);
+        const [there] = await sql<{ allowed: boolean }>(`SELECT allowed FROM app_private.authorize_tenant_action_v3(
+          '${maker}','${org}','thu_tien.collect','${other}','${book}')`, true);
+        expect(there.allowed, 'vẫn thu được ở nhà kia').toBe(true);
+        await expectRights(guest, 'Người thu tiền của nhà khác', {});
+        expect(await ticket(mine, job.body.data), 'người thu tiền chuyển nhà giữa chừng').toBeNull();
+        expect(await edge(guest, mine, job.body.data)).toMatchObject({ status: 403 });
+        await sql(`BEGIN; ${moveMaker(other, house)} COMMIT;`);
+        const back = await ask(guest, mine);
+        expect(back).toMatchObject({ status: 200, body: { data: { state: 'queued' } } });
+        expect(await ticket(mine, back.body.data)).toBe('claimed');
         await revoke('thu_tien.collect');
-        expect(await edge(guest, mine, job.body.data), 'thu hồi quyền giữa chừng').toMatchObject({ status: 403 });
+        expect(await ticket(mine, back.body.data), 'máy chủ: thu hồi quyền thu').toBeNull();
+        expect(await edge(guest, mine, back.body.data), 'thu hồi quyền giữa chừng').toMatchObject({ status: 403 });
 
         await grant('bank_reconcile.view');
         await expectRights(guest, 'Người xem đối soát', { read: true, rank: true });
@@ -545,8 +572,15 @@ test('Đối soát chuyển khoản từ tin giả đến V5, gỡ ghép, K1 và
         expect(theirs.body.data).toMatchObject({ state: 'queued', actorId: maker });
         expect(theirs.body.data.jobId).not.toBe(ownerRank.body.data.jobId);
         expect(await edge(guest, ranked, ownerRank.body.data), 'dùng mã việc của chủ').toMatchObject({ status: 403 });
+        expect(await ticket(ranked, theirs.body.data)).toBe('claimed');
+        await revoke('bank_reconcile.view');
+        expect(await ticket(ranked, theirs.body.data), 'máy chủ: thu hồi quyền xem').toBeNull();
+        expect(await edge(guest, ranked, theirs.body.data), 'thu hồi quyền xem giữa chừng').toMatchObject({ status: 403 });
+        await grant('bank_reconcile.view');
+        expect(await ticket(ranked, theirs.body.data)).toBe('claimed');
         await sql(`BEGIN; ${moveMaker(house, other)} COMMIT;`);
         await expectRights(guest, 'Người xem đối soát của nhà khác', {});
+        expect(await ticket(ranked, theirs.body.data), 'máy chủ: người xem chuyển nhà').toBeNull();
         expect(await edge(guest, ranked, theirs.body.data), 'chuyển nhà giữa chừng').toMatchObject({ status: 403 });
         await revoke('bank_reconcile.view');
 

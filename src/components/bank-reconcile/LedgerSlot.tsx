@@ -2,16 +2,15 @@ import { lazy, Suspense, useState } from 'react';
 import type { IncomeExpenseWithRelations } from '@/hooks/income-expenses/types';
 import { Button } from '@/components/ui/button';
 import { importInBackground, isChunkLoadError, reloadBustingChunkCache } from '@/lib/chunkReload';
-import { lazyWithRetry } from '@/lib/lazyWithRetry';
 import { useReconcile } from '@/lib/bank-reconcile/context';
 import { stateLabel } from '@/lib/bank-reconcile/messages';
 import { eligible, useLedgerAccess, type LedgerAccess } from '@/lib/bank-reconcile/useLedger';
 import type { Match } from '@/lib/bank-reconcile/service';
 import { ReconcileBoundary } from './ReconcileBoundary';
 
-// Mất mạng đúng lúc mở tab: thử lại tại chỗ, vẫn hỏng thì TabFailed báo. Trang không tự tải lại, vì đang mất
-// mạng mà tải lại thì mất luôn cả trang.
-const Reconciliation = lazyWithRetry(() => importInBackground(() => import('./Reconciliation')));
+// Mất mạng đúng lúc mở tab thì TabFailed báo. Trang không tự tải lại, vì đang mất mạng mà tải lại thì mất
+// luôn cả trang.
+const Reconciliation = lazy(() => importInBackground(() => import('./Reconciliation')));
 const Comparison = lazy(() => importInBackground(() => import('./Comparison')));
 
 export function BankBadge({ state }: { state?: Match['state'] }) {

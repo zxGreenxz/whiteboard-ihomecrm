@@ -134,8 +134,18 @@ it('phải có chứng từ của chính phiếu',async()=>{
   expect(await ai({kind:'read',target:{voucherId}})).toMatchObject({proofs:[]});
 });
 
-it('chứng từ bổ sung qua đúng đối tượng, dùng chung chỉ đọc một lần, ngoài quyền thì ẩn', async()=>{
+async function attach(voucherId) {
   const project=readFileSync('supabase/config.toml','utf8').match(/project_id = "([^"]+)"/)[1];
+  const path=CHU+'/'+randomUUID()+'.jpg';
+  await n.sql("INSERT INTO storage.objects(bucket_id,name,owner,metadata) VALUES('income-expense-attachments',$1,$2,$3)",
+    [path,CHU,{size:1000,mimetype:'image/jpeg'}]);
+  const url='https://'+project+'.supabase.co/storage/v1/object/public/income-expense-attachments/'+path;
+  const r=await n.bam(CHU, ['SELECT public.append_income_expense_supplement_v1($1,NULL,$2,$3) r',
+    [voucherId,JSON.stringify([url]),randomUUID()]]);
+  expect(r.ma,r.loi).toBeUndefined();
+  return url;
+}
+it('chứng từ bổ sung qua đúng đối tượng, dùng chung chỉ đọc một lần, ngoài quyền thì ẩn', async()=>{
   const x={kind:'receipt',requestId:randomUUID()};
   const targets=[];
   const ref='FT01234567890123';
@@ -144,14 +154,8 @@ it('chứng từ bổ sung qua đúng đối tượng, dùng chung chỉ đọc 
   let last;
   for (let i=0;i<2;i++) {
     const voucherId=await n.voucher(11010+i);
-    const path=CHU+'/'+randomUUID()+'.jpg';
-    await n.sql("INSERT INTO storage.objects(bucket_id,name,owner,metadata) VALUES('income-expense-attachments',$1,$2,$3)",
-      [path,CHU,{size:1000,mimetype:'image/jpeg'}]);
-    const url='https://'+project+'.supabase.co/storage/v1/object/public/income-expense-attachments/'+path;
+    const url=await attach(voucherId);
     if(!i)x.proofId=hash(url);
-    const r=await n.bam(CHU, ['SELECT public.append_income_expense_supplement_v1($1,NULL,$2,$3) r',
-      [voucherId,JSON.stringify([url]),randomUUID()]]);
-    expect(r.ma,r.loi).toBeUndefined();
     const target={voucherId};
     targets.push(target);
     last={...x,target,proofId:hash(url)};
@@ -176,6 +180,47 @@ it('chứng từ bổ sung qua đúng đối tượng, dùng chung chỉ đọc 
   expect((await ai({kind:'read',target:targets[1]})).proofs[0].reused).toBe(false);
 });
 
+it('nhân viên có quyền xem đối soát gửi được ảnh của phiếu; thiếu quyền đó hoặc ngoài quyền kho ảnh thì không',async()=>{
+  const voucherId=await n.voucher(11020),url=await attach(voucherId),read={kind:'read',target:{voucherId}};
+  const receipt={kind:'receipt',requestId:randomUUID(),target:{voucherId},proofId:hash(url)};
+  const both=async who=>[(await raw(receipt,who)).ma,(await raw(read,who)).ma];
+  expect(await both(GIU_AB)).toEqual(['42501','42501']);
+  await n.grant(GIU_AB,'bank_reconcile.view');
+  try {
+    const job=await ai(receipt,GIU_AB);
+    expect(job).toMatchObject({state:'queued',actorId:GIU_AB});
+    expect(await ai(read,GIU_AB)).toMatchObject({state:'done'});
+    // Ảnh của phiếu khác thì người đủ quyền cũng không gửi kèm phiếu này được.
+    const elsewhere=hash(await attach(await n.voucher(11021)));
+    expect(await raw({...receipt,requestId:randomUUID(),proofId:elsewhere},GIU_AB)).toMatchObject({ma:'42501'});
+    // Kho ảnh cho đọc theo công ty của ảnh: ảnh thuộc công ty khác thì phiếu vẫn mở mà ảnh không gửi được.
+    const move=org=>n.sql("UPDATE app_private.storage_object_links SET organization_id=$1 WHERE object_name=$2",
+      [org,url.split('/income-expense-attachments/')[1]]);
+    await move(CTY_KHAC);
+    try { expect(await both(GIU_AB)).toEqual(['42501',undefined]); } finally { await move(CTY); }
+    const {lease}=await claim(await ai(receipt,GIU_AB),hash('staff'));
+    await n.grant(GIU_AB,'bank_reconcile.view','DENY');
+    expect(await prepare(job,lease)).toBeNull();
+    expect(await both(GIU_AB)).toEqual(['42501','42501']);
+  } finally { await n.grant(GIU_AB,'bank_reconcile.view','DENY'); }
+});
+it('mất quyền xem đối soát sau khi nhờ AI chọn ứng viên thì không lấy vé, không gửi được',async()=>{
+  const voucherId=await n.voucher(11022);
+  await n.tx(11022);await n.tx(11022);
+  await n.grant(GIU_AB,'bank_reconcile.view');
+  try {
+    const job=await ai({kind:'rank',target:{voucherId}},GIU_AB);
+    await n.grant(GIU_AB,'bank_reconcile.view','DENY');
+    expect(await claim(job)).toBeNull();
+    await n.grant(GIU_AB,'bank_reconcile.view');
+    const {state,lease}=await claim(job);
+    expect(state).toBe('claimed');
+    await n.grant(GIU_AB,'bank_reconcile.view','DENY');
+    expect(await prepare(job,lease)).toBeNull();
+    await n.grant(GIU_AB,'bank_reconcile.view');
+    expect((await prepare(job,lease)).state).toBe('send');
+  } finally { await n.grant(GIU_AB,'bank_reconcile.view','DENY'); }
+});
 it('mất quyền sau khi đã cấp vé, không giữ suất và không đọc lại được',async()=>{
   const x=await draft(11201), job=await ai(x,GIU_AB);
   const {lease}=await claim(job,hash('lost_rights'));
