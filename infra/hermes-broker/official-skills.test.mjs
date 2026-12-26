@@ -61,6 +61,16 @@ function frontmatterProblems(text, dir) {
 const skillDirs = () => readdirSync(SKILLS_DIR).filter(name => statSync(join(SKILLS_DIR, name)).isDirectory()).sort();
 const skillText = name => readFileSync(join(SKILLS_DIR, name, 'SKILL.md'), 'utf8');
 
+test('Zalo riêng phân biệt phòng trống thực tế với trang Sale và dùng nợ gộp đúng phòng', () => {
+  const guide = skillText('ihome-crm-zalo');
+  assert.match(guide, /crm_read_report_list[^\n]*danh_muc[^\n]*thu_tien/);
+  assert.doesNotMatch(skillText('ihome-crm-ghi-chung'), /thêm tiền tố .mcp__/);
+  const vacancy = guide.split('\n').find(line => line.includes('report=re_vacant_rooms'));
+  assert.ok(vacancy?.includes('crm_read_report') && vacancy.includes('AVAILABLE') && !vacancy.includes('crm_available_rooms'));
+  assert.match(guide, /crm_available_rooms[^\n]*Sale công khai/);
+  assert.match(guide, /crm_read_report[^\n]*report=invoice_room_debts[^\n]*debtTotal/);
+});
+
 test('danh mục tên rút từ module thật: khớp tools/list của kết nối đủ quyền, tên nghỉ hưu bị ẩn và bị từ chối', async t => {
   const tools = catalogToolNames(), actions = catalogActionIds(), retired = retiredToolNames();
   assert.ok(Object.isFrozen(tools) && Object.isFrozen(actions) && Object.isFrozen(retired));

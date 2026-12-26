@@ -104,6 +104,18 @@ Công cụ kiểm lại file riêng tư, mã băm, danh tính người gửi và
 
 ## Cài plugin vào profile
 
+### Trợ lý cá nhân và CRM theo nhu cầu
+
+Lời nhắc mặc định chỉ hướng dẫn cách chọn mục tiêu. Khi cần dữ liệu thực, mở `ihome-crm-zalo` rồi chọn hướng dẫn đúng việc. Không dùng từ khóa để bật một chế độ cho cả phiên. Với Trả lời, worker đối chiếu mã, người gửi và nội dung với biên nhận của đúng kênh. Nội dung chỉ ở bộ nhớ của hàng chờ, không thêm bản sao vào sổ worker. Không xác minh được thì hỏi lại nếu cần tin gốc. Không dùng trích dẫn cho quyền điều khiển, xác nhận hay lệnh tài chính.
+
+Triển khai theo thứ tự sau.
+
+1. Lưu bản hiện tại của plugin, liên kết skill và SOUL trong vùng quản trị riêng. Đối chiếu phiên bản, quyền tệp, tài khoản ghép và tình trạng cả nhóm. Không in nội dung hồ sơ. Khi nâng cấp hồ sơ đã rà soát, dùng `split_profile` trong `../hermes-skills/personal-profile.py` ngay tại máy chủ. Chỉ nhận đúng phiên bản đã biết. Từ chối ghi đè khi có thay đổi mới hoặc trùng tên skill. Các mục tra cứu cũ ở trong hồ sơ, không chia sẻ qua bộ skill chung. Giữ cách xưng hô, quy tắc học, bộ nhớ, cấu hình và quyền hiện hành.
+2. Cài skill chuẩn theo `../hermes-skills/deploy.sh` và đủ bộ plugin bên dưới. Nếu thay worker, dùng launcher với `--native` theo worker/README.md, chờ drain, kiểm worker giữ lease rồi xem kế hoạch và nối lại đúng các sidecar đang chạy bằng fleet. Không cần thêm một lần restart riêng.
+3. Kiểm mã băm, quyền tệp, cùng namespace, kết nối Zalo, đăng ký CRM, dashboard và tình trạng hàng chờ. Lùi bằng cách trỏ lại skill cũ và khôi phục đúng SOUL, plugin đã lưu. Nếu cần lùi worker, dùng image cũ với cùng cấu hình native và quy trình nối lại. Không đụng kho phiên, sổ chống trùng hay dữ liệu học được.
+
+### Tệp cần cài
+
 Tạo hoặc dùng profile Hermes hiện có. Chép `plugin.yaml`, `__init__.py`, `adapter.py`, `voucher_photo.py` và `zalo_text.py` (bộ lọc markdown, Đợt 5) vào thư mục `plugins/ihome-zalo-native/` của **đúng profile**. Nâng bản: chép ĐỦ 5 tệp (`zalo_text.py` trước), so `sha256sum` cả 5 tệp với bản phát hành, rồi mới khởi động lại container; log lúc khởi động có dòng `không nạp được zalo_text.py` nghĩa là thiếu / hỏng tệp: kênh vẫn chạy nhưng gửi chữ chưa lọc. Giữ nguyên cấu hình model/tools/skills/memory. Trong secret scope `.env` của profile đặt:
 
 ```dotenv
