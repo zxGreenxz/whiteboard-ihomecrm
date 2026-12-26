@@ -1,14 +1,16 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import type { IncomeExpenseWithRelations } from '@/hooks/income-expenses/types';
-import { importInBackground } from '@/lib/chunkReload';
+import { Button } from '@/components/ui/button';
+import { importInBackground, isChunkLoadError, reloadBustingChunkCache } from '@/lib/chunkReload';
 import { useReconcile } from '@/lib/bank-reconcile/context';
 import { stateLabel } from '@/lib/bank-reconcile/messages';
 import { eligible, useLedgerAccess, type LedgerAccess } from '@/lib/bank-reconcile/useLedger';
 import type { Match } from '@/lib/bank-reconcile/service';
 import { ReconcileBoundary } from './ReconcileBoundary';
 
-// Tab do người dùng tự mở và không có gì đang nhập: thiếu chunk thì để trang tự tải lại như các màn khác.
-const Reconciliation = lazy(() => import('./Reconciliation'));
+// Mất mạng đúng lúc mở tab thì TabFailed báo. Trang không tự tải lại, vì đang mất mạng mà tải lại thì mất
+// luôn cả trang.
+const Reconciliation = lazy(() => importInBackground(() => import('./Reconciliation')));
 const Comparison = lazy(() => importInBackground(() => import('./Comparison')));
 
 export function BankBadge({ state }: { state?: Match['state'] }) {
@@ -19,10 +21,24 @@ export function BankBadge({ state }: { state?: Match['state'] }) {
   return <span className={'inline-flex rounded-full px-2 py-1 text-xs font-medium ' + tone}>{stateLabel(state)}</span>;
 }
 
+// React.lazy và trình duyệt đều nhớ lần tải hỏng, nên lối ra duy nhất là tải lại cả trang.
+function TabFailed({ cause }: { cause: unknown }) {
+  const [reloading, setReloading] = useState(false);
+  if (reloading) return <p role="status" className="py-5 text-center text-sm">Đang tải lại…</p>;
+  return <div role="alert" className="space-y-3 rounded-xl border bg-background p-5 text-center text-sm text-foreground">
+    <p>Chưa mở được phần đối soát. {isChunkLoadError(cause) ? 'Kiểm tra mạng rồi tải lại trang.' : 'Hãy tải lại trang.'}</p>
+    <Button variant="outline" className="min-h-11" onClick={() => {
+      setReloading(true);
+      reloadBustingChunkCache(cause);
+    }}>Tải lại</Button>
+  </div>;
+}
+
 export function LedgerTab({ access, open }: { access: LedgerAccess; open: (id: string) => void }) {
-  return <ReconcileBoundary>
+  const scope = [access.org, access.actor, access.permissions].join('/');
+  return <ReconcileBoundary key={scope} fallback={cause => <TabFailed cause={cause} />}>
     <Suspense fallback={<p role="status">Đang mở đối soát…</p>}>
-      <Reconciliation key={[access.org, access.actor, access.permissions].join('/')} access={access} open={open} />
+      <Reconciliation access={access} open={open} />
     </Suspense>
   </ReconcileBoundary>;
 }
