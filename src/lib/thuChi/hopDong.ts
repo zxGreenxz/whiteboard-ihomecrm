@@ -228,6 +228,8 @@ export interface ThuChiNutSua {
   locked: Partial<Record<NhomSua, string>>;
   /** Sửa gì cũng phải ghi lý do (hoa hồng). */
   needReason: boolean;
+  /** Riêng kỳ và cờ KQKD của hoa hồng môi giới. Không mở quyền thay dòng hạng mục. */
+  brokerAccounting?: boolean;
   /** Ngày và sổ đang nằm trong sổ quỹ. Phiếu chưa vào sổ thì trống. */
   postedOn: string | null;
   cashbookId: string | null;
@@ -345,6 +347,7 @@ function docNutSua(value: unknown): Pick<ThuChiNut, 'edit'> {
       reason: chu(row.reason),
       locked: Object.fromEntries(NHOM_SUA.filter(nhom => nhom in locked).map(nhom => [nhom, chu(locked[nhom]) ?? 'Không sửa được ở đây.'])),
       needReason: row.needReason === true,
+        ...(row.brokerAccounting === true ? { brokerAccounting: true } : {}),
       postedOn: chu(row.postedOn),
       cashbookId: chu(row.cashbookId),
     },

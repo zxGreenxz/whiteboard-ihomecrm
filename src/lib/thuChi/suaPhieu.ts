@@ -9,7 +9,8 @@ const TEN_NHOM: Readonly<Record<NhomSua, string>> = {
 };
 
 const suaDaVaoSo = (nut: ThuChiNut | undefined): ThuChiNutSua | undefined =>
-  (nut?.state === 'DA_CHI' || nut?.state === 'DA_THU' ? nut.edit : undefined);
+  (nut?.state === 'DA_CHI' || nut?.state === 'DA_THU' ||
+    (nut?.state === 'CHUA_CHI' && nut.edit?.brokerAccounting) ? nut.edit : undefined);
 
 /** Vì sao chưa sửa được một phiếu đã vào sổ. Sửa được, hoặc phiếu chưa vào sổ, thì null. */
 export function lyDoChuaSua(nut: ThuChiNut | undefined): string | null {
