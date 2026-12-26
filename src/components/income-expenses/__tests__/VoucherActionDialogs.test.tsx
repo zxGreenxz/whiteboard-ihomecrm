@@ -11,6 +11,7 @@ import type { ThuChiNut } from '@/lib/thuChi/hopDong';
 const H = vi.hoisted(() => ({
   nut: undefined as Record<string, unknown> | undefined,
   hoiHong: false,
+  dangHoi: false,
   hoiLai: vi.fn(),
   huy: vi.fn(),
   hoanTac: vi.fn(),
@@ -19,7 +20,7 @@ const H = vi.hoisted(() => ({
   dangGui: false,
 }));
 vi.mock('@/hooks/thu-chi/useThuChiNut', () => ({
-  useThuChiNut: () => ({ data: H.nut, isPending: !H.nut && !H.hoiHong, isError: H.hoiHong, refetch: H.hoiLai }),
+  useThuChiNut: () => ({ data: H.nut, isPending: !H.nut && !H.hoiHong, isFetching: H.dangHoi, isError: H.hoiHong, refetch: H.hoiLai }),
 }));
 vi.mock('@/hooks/thu-chi/useThuChiHuy', () => ({ useThuChiHuy: () => ({ mutateAsync: H.huy, isPending: H.dangGui }) }));
 vi.mock('@/hooks/thu-chi/useThuChiHoanTac', () => ({ useThuChiHoanTac: () => ({ mutateAsync: H.hoanTac, isPending: false }) }));
@@ -69,6 +70,7 @@ beforeEach(() => {
   doi.mockReset();
   H.nut = nut();
   H.hoiHong = false;
+  H.dangHoi = false;
   H.dangGui = false;
 });
 afterEach(cleanup);
@@ -159,6 +161,30 @@ describe('Hoàn tác', () => {
 
 describe('bấm ngay sau khi vừa chi, dòng danh sách chưa tải lại', () => {
   beforeEach(() => { H.nut = { 'v-1': { ...nut()['v-1'], approvalVersion: 4, postingVersion: 2, amount: 300 } as ThuChiNut }; });
+  it('không cho hoàn tác bằng phiên bản cũ trong lúc tải lại, giữ lý do và chờ bản mới', async () => {
+    H.dangHoi = true;
+    const mo = (a: VoucherActions) => a.undo(phieu());
+    const view = render(<Khung mo={mo} />);
+    fireEvent.click(screen.getByText('Mở'));
+    ghiLyDo('Chọn nhầm sổ quỹ');
+    expect(nutBam('Hoàn tác').disabled).toBe(true);
+    fireEvent.click(nutBam('Hoàn tác'));
+    expect(H.hoanTac).not.toHaveBeenCalled();
+    H.dangHoi = false;
+    H.hoiHong = true;
+    view.rerender(<Khung mo={mo} />);
+    expect(nutBam('Hoàn tác').disabled).toBe(true);
+    fireEvent.click(nutBam('Thử lại'));
+    expect(H.hoiLai).toHaveBeenCalledOnce();
+    H.hoiHong = false;
+    H.nut = { 'v-1': { ...nut()['v-1'], approvalVersion: 4, postingVersion: 3, amount: 300 } };
+    view.rerender(<Khung mo={mo} />);
+    fireEvent.click(nutBam('Hoàn tác'));
+    await daDong();
+    expect(H.hoanTac).toHaveBeenCalledExactlyOnceWith({
+      voucherId: 'v-1', reason: 'Chọn nhầm sổ quỹ', expectedPostingVersion: 3, organizationId: 'org-1',
+    });
+  });
   it('Hoàn tác gửi phiên bản máy chủ vừa trả, không nêu tên sổ của lần trước', async () => {
     moHop(a => a.undo(phieu({ account_name: 'Sổ lần trước' })));
     expect(screen.getByText('Tiền trả lại sổ quỹ cũ, phiếu về Chưa chi.')).toBeTruthy();

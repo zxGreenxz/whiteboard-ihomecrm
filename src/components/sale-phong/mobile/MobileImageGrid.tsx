@@ -37,8 +37,8 @@ export default function MobileImageGrid({
       {imgs.length > 0 && (
         <div className="sp-imggrid" style={{ marginBottom: 10 }}>
           {imgs.map((url, i) => (
-            <div key={url + i} className="sp-imgcell">
-              {isRoomVideo(url) ? <video src={testMediaSource(url)} controls playsInline preload="metadata" className="w-full h-28 object-contain" aria-label={`Video phòng ${i + 1}`} /> : <StorageImage value={url} alt={`Ảnh ${i + 1}`} />}
+            <div key={url + i} className="sp-imgcell" style={isRoomVideo(url) ? { gridColumn: "1 / -1", aspectRatio: "16 / 9" } : undefined}>
+              {isRoomVideo(url) ? <video src={testMediaSource(url)} controls playsInline preload="metadata" className="w-full h-full bg-black object-contain" aria-label={`Video phòng ${i + 1}`} /> : <StorageImage value={url} alt={`Ảnh ${i + 1}`} />}
               {i === coverIndex ? (
                 <span className="cover">Ảnh bìa</span>
               ) : !isRoomVideo(url) && (
@@ -46,7 +46,7 @@ export default function MobileImageGrid({
                   <Star size={12} />
                 </button>
               )}
-              <button type="button" disabled={disabled} className="rm" title="Xoá ảnh" onClick={() => removeAt(i)}><X size={12} /></button>
+              <button type="button" disabled={disabled} className="rm" title={isRoomVideo(url) ? "Xoá video" : "Xoá ảnh"} onClick={() => removeAt(i)}><X size={12} /></button>
             </div>
           ))}
         </div>

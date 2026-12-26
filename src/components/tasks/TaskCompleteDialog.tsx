@@ -1,4 +1,5 @@
 import { JobMaterials } from "./JobMaterials";
+import { JobAttachmentLink } from "./JobAttachmentLink";
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -198,14 +199,14 @@ export default function TaskCompleteDialog({
 
       {existingAttachments.length > 0 && (
         <div className="space-y-1.5">
-          <label className="text-[13px] font-medium block">Ảnh đã có</label>
+          <p className="text-[13px] font-medium">Tệp đã có</p>
           <div className="grid grid-cols-3 gap-2">
             {existingAttachments.map((url) => (
               <div
                 key={`old-${url}`}
-                className="relative aspect-square rounded-lg overflow-hidden border bg-muted"
+                className="grid aspect-square rounded-lg overflow-hidden border bg-muted"
               >
-                <StorageImage value={url} className="w-full h-full object-cover" />
+                <JobAttachmentLink jobId={job.id} url={url} className="w-full h-full object-cover" alt="Ảnh công việc" />
               </div>
             ))}
           </div>
@@ -282,7 +283,7 @@ export default function TaskCompleteDialog({
           className={
             isMobile
               ? "max-w-full w-full h-[100dvh] !top-auto !bottom-0 !left-0 !translate-x-0 !translate-y-0 rounded-t-2xl rounded-b-none flex flex-col p-0 gap-0 data-[state=open]:!slide-in-from-bottom data-[state=closed]:!slide-out-to-bottom"
-              : "sm:max-w-[520px]"
+              : "sm:max-w-[520px] max-h-[90dvh] flex flex-col"
           }
         >
           {isMobile ? (
@@ -318,7 +319,7 @@ export default function TaskCompleteDialog({
                   Hoàn thành công việc
                 </DialogTitle>
               </DialogHeader>
-              <div className="space-y-4">{serverBody ?? formBody}</div>
+              <div className="min-h-0 space-y-4 overflow-y-auto">{serverBody ?? formBody}</div>
               {!serverBody && <DialogFooter>
                 <Button
                   type="button"

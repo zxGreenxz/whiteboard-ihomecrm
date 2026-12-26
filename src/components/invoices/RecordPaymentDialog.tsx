@@ -116,6 +116,10 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
   const [receiptImage, setReceiptImage] = useState<File | null>(null);
   const [receiptPreview, setReceiptPreview] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const isProcessing = recordMutation.isPending || isUploading;
+  useEffect(() => () => {
+    if (receiptPreview) URL.revokeObjectURL?.(receiptPreview);
+  }, [receiptPreview]);
   const [changeUserEdited, setChangeUserEdited] = useState(false);
   const [creditUserEdited, setCreditUserEdited] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -399,29 +403,23 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
       return;
     }
     setReceiptImage(file);
-    if (receiptPreview) URL.revokeObjectURL(receiptPreview);
     setReceiptPreview(URL.createObjectURL(file));
   };
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) acceptReceiptFile(file);
+    e.currentTarget.value = '';
+    if (file && !isProcessing) acceptReceiptFile(file);
   };
 
   const receiptPasteHandlers = useClipboardImagePaste({
     onFiles: (files) => acceptReceiptFile(files[0]),
-    enabled: !receiptPreview,
+    enabled: !receiptPreview && !isProcessing,
   });
 
   const handleRemoveImage = () => {
     setReceiptImage(null);
-    if (receiptPreview) {
-      URL.revokeObjectURL(receiptPreview);
-      setReceiptPreview(null);
-    }
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
-    }
+    setReceiptPreview(null);
   };
 
   const rejectField=(name:`payment_lines.${number}.account_id`|'change_account_id',message:string)=>{
@@ -680,8 +678,6 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
   const willBePaid = !previewError && (newOutstanding <= 0 || willRound);
   const willBePartialPaid = newPaidAmount > 0 && newOutstanding > 0 && !willRound;
 
-  const isProcessing = recordMutation.isPending || isUploading;
-
   // Câu chặn theo hình thức: không đọc được danh sách sổ, hoặc hình thức chưa có
   // sổ nhận nào (toà chưa cài / người thu chưa có sổ tiền mặt riêng).
   const lineBookBlock = (method: PaymentMethod): string | null => {
@@ -786,7 +782,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
   };
 
   return (
-    <Dialog open={open} onOpenChange={handleClose}>
+    <Dialog open={open} onOpenChange={next => { if (!next && !isProcessing) handleClose(); }}>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -1194,32 +1190,42 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
 
             {!receiptPreview && !isProcessing && <RecoveredPicker onBusyChange={setIsUploading} bucket="payment-receipts" field={'invoice:' + invoice.id} policy="evidence"
               onUse={(url, item) => acceptReceiptFile(restoredReceipt(url, item))} />}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              disabled={isProcessing}
+              onChange={handleFileSelect}
+            />
             {!receiptPreview ? (
-              <div
-                className="border-2 border-dashed border-gray-300 rounded-lg p-6 text-center cursor-pointer hover:border-primary hover:bg-gray-50 transition-colors"
+              <button
+                type="button"
+                aria-label="Chọn ảnh chứng từ thanh toán"
+                disabled={isProcessing}
+                className="w-full border-2 border-dashed border-gray-300 rounded-lg p-6 text-center cursor-pointer hover:border-primary hover:bg-gray-50 transition-colors disabled:opacity-60"
                 onClick={() => fileInputRef.current?.click()}
+                onDragOver={event => event.preventDefault()}
+                onDrop={event => {
+                  event.preventDefault();
+                  const file = event.dataTransfer.files[0];
+                  if (file && !isProcessing) acceptReceiptFile(file);
+                }}
                 {...receiptPasteHandlers}
               >
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={handleFileSelect}
-                />
                 <Upload className="h-8 w-8 mx-auto text-gray-400 mb-2" />
-                <p className="text-sm text-gray-600">
+                <span className="block text-sm text-gray-600">
                   Click để chọn ảnh, kéo thả hoặc Ctrl+V để dán
-                </p>
-                <p className="text-xs text-gray-400 mt-1">
+                </span>
+                <span className="block text-xs text-gray-400 mt-1">
                   Ảnh tối đa 5MB sau khi nén
-                </p>
-              </div>
+                </span>
+              </button>
             ) : (
               <div className="relative border rounded-lg overflow-hidden">
                 <img
                   src={receiptPreview}
-                  alt="Receipt preview"
+                  alt="Ảnh chứng từ thanh toán"
                   className="w-full max-h-48 object-contain bg-gray-100"
                 />
                 <div className="absolute top-2 right-2 flex gap-2">
@@ -1228,6 +1234,8 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
                     size="sm"
                     variant="secondary"
                     className="h-8 w-8 p-0"
+                    aria-label="Đổi ảnh chứng từ"
+                    disabled={isProcessing}
                     onClick={() => fileInputRef.current?.click()}
                   >
                     <Image className="h-4 w-4" />
@@ -1237,18 +1245,13 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
                     size="sm"
                     variant="destructive"
                     className="h-8 w-8 p-0"
+                    aria-label="Gỡ ảnh chứng từ"
+                    disabled={isProcessing}
                     onClick={handleRemoveImage}
                   >
                     <X className="h-4 w-4" />
                   </Button>
                 </div>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={handleFileSelect}
-                />
                 <div className="p-2 bg-gray-50 border-t">
                   <p className="text-xs text-gray-600 truncate">
                     {receiptImage?.name}

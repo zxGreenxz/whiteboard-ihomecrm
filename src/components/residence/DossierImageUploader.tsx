@@ -26,6 +26,8 @@ export interface DossierImageUploaderProps {
 
 // Cổng DVC chỉ nhận pdf/jpg/jpeg/tiff/png, nên không mở cửa cho WebP ngay từ ô chọn tệp.
 const PICK_ACCEPT = 'image/png,image/jpeg,image/jpg';
+// Ảnh hồ sơ khách được chuyển HEIC sang JPG. Ảnh chủ quyền phải giữ nguyên bản.
+const CUSTOMER_ACCEPT = PICK_ACCEPT + ',image/heic,image/heif';
 
 /** Mọi ảnh trong clipboard: Windows đặt ảnh chụp màn hình vào `files`, trình duyệt khác vào `items`. */
 export function clipboardImages(event: ClipboardEvent): File[] {
@@ -69,7 +71,7 @@ export default function DossierImageUploader({ kind, files, canEdit, contractId,
 
   const handleFiles = async (picked: File[], input?: HTMLInputElement | null) => {
     if (input) input.value = '';
-    if (picked.length === 0 || busy.current) return;
+    if (!canEdit || picked.length === 0 || busy.current) return;
     busy.current = true;
     const startedFor = contractId;
     setLastRun(null);
@@ -177,7 +179,7 @@ export default function DossierImageUploader({ kind, files, canEdit, contractId,
           {hint}{hint ? ' ' : ''}{canEdit && 'Hoặc đưa chuột vào đây rồi bấm Ctrl+V để dán ảnh.'}
         </p>
       )}
-      {failure && <p role="alert" className="text-xs text-destructive">{failure}</p>}
+      {failure && <p role="alert" className="text-xs text-destructive [overflow-wrap:anywhere]">{failure}</p>}
       {canEdit && unsaved.length > 0 && pending === 0 && (
         <Button type="button" size="sm" variant="outline" onClick={() => void handleFiles(unsaved)}>
           <RotateCw className="h-4 w-4" /> {unsaved.length > 1 ? `Thử lại ${unsaved.length} ảnh chưa tải` : 'Thử lại ảnh chưa tải'}
@@ -186,7 +188,7 @@ export default function DossierImageUploader({ kind, files, canEdit, contractId,
       {files.length > 0 ? (
         <ul className="flex flex-wrap gap-2" aria-label={`Ảnh ${label}`}>
           {files.map((file) => (
-            <li key={file.id} className="relative group h-24 w-24 overflow-hidden rounded-md border">
+            <li key={file.id} className="relative h-24 w-24 overflow-hidden rounded-md border">
               <StorageImage value={dossierStorageValue(file)} alt={file.file_name || label} className="h-full w-full object-cover" />
               {canEdit && (
                 <button type="button" aria-label="Xoá ảnh" disabled={removing !== null || deleteFailures[file.id]?.blocked}
@@ -196,7 +198,7 @@ export default function DossierImageUploader({ kind, files, canEdit, contractId,
                       setDeleteFailures(previous=>({...previous,[file.id]:{message:errorMessage(error,'xoá ảnh hồ sơ'),blocked:recordWriteBlocked(error)}}));
                     }).finally(() => setRemoving(null));
                   }}
-                  className="absolute right-1 top-1 rounded-full bg-red-600 p-1 text-white opacity-0 transition-opacity group-hover:opacity-100 focus:opacity-100 disabled:opacity-50">
+                  className="absolute right-1 top-1 rounded-full bg-red-600 p-2 text-white disabled:opacity-50">
                   <Trash2 className="h-3 w-3" />
                 </button>
               )}
@@ -208,10 +210,12 @@ export default function DossierImageUploader({ kind, files, canEdit, contractId,
       )}
       {Object.entries(deleteFailures).map(([id,error])=><p key={id} role="alert" className="text-xs text-destructive">{error.message}</p>)}
       {children}
-      <input ref={captureRef} type="file" accept="image/*" capture="environment" className="hidden"
-        aria-label={`Chụp ảnh ${label}`} onChange={(e) => void handleFiles(Array.from(e.target.files ?? []), e.target)} />
-      <input ref={pickRef} type="file" accept={PICK_ACCEPT} multiple className="hidden"
-        aria-label={`Chọn tệp ${label}`} onChange={(e) => void handleFiles(Array.from(e.target.files ?? []), e.target)} />
+      {canEdit && <>
+        <input ref={captureRef} type="file" accept="image/*" capture="environment" className="hidden"
+          aria-label={`Chụp ảnh ${label}`} onChange={(e) => void handleFiles(Array.from(e.target.files ?? []), e.target)} />
+        <input ref={pickRef} type="file" accept={kind === 'OWNERSHIP' ? PICK_ACCEPT : CUSTOMER_ACCEPT} multiple className="hidden"
+          aria-label={`Chọn tệp ${label}`} onChange={(e) => void handleFiles(Array.from(e.target.files ?? []), e.target)} />
+      </>}
     </div>
   );
 }

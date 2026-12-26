@@ -11,8 +11,12 @@ vi.mock('@/integrations/supabase/client',()=>({supabase:{from:()=>{
  then:(resolve:(value:unknown)=>unknown,reject:(error:unknown)=>unknown)=>Promise.resolve(invoke()).then(resolve,reject)};
  return q;
 }}}));
-vi.mock('@/hooks/useBuildings',()=>({useBuildings:()=>({data:io.buildings}),useUpdateBuilding:()=>({mutate:vi.fn(),isPending:false})}));
-vi.mock('@/hooks/useRooms',()=>({useRoomsWithImages:()=>({data:io.rooms})}));
+const read = vi.hoisted(() => ({ failure: '', retry: vi.fn() }));
+const result = (key: string, data: unknown[]) => read.failure === key
+  ? { isError: true, error: new Error('network'), refetch: read.retry }
+  : { data };
+vi.mock('@/hooks/useBuildings',()=>({useBuildings:()=>result('building', io.buildings),useUpdateBuilding:()=>({mutate:vi.fn(),isPending:false})}));
+vi.mock('@/hooks/useRooms',()=>({useRoomsWithImages:()=>result('room', io.rooms)}));
 vi.mock('@/components/ui/searchable-select',()=>({SearchableSelect:({value,onValueChange,options,placeholder,disabled}:{value:string;onValueChange:(value:string)=>void;options:Array<{value:string;label:string}>;placeholder:string;disabled?:boolean})=><select aria-label={placeholder} value={value} onChange={event=>onValueChange(event.target.value)} disabled={disabled}><option value="">{placeholder}</option>{options.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}</select>}));
 const imageEditor=({value,onChange,onUploadingChange}:{value:string[];onChange:(value:string[])=>void;onUploadingChange?:(busy:boolean)=>void})=><div><input aria-label="Ảnh test" value={value.join(',')} onChange={event=>onChange(event.target.value?[event.target.value]:[])}/><button type="button" onClick={()=>onUploadingChange?.(true)}>Bắt đầu upload test</button><button type="button" onClick={()=>onUploadingChange?.(false)}>Xong upload test</button></div>;
 vi.mock('../SaleImageManager',()=>({default:(props:Parameters<typeof imageEditor>[0])=>imageEditor(props)}));
@@ -21,7 +25,29 @@ vi.mock('sonner',()=>({toast:{success:io.success,error:io.error}}));
 import SaleImagesTab from '../SaleImagesTab';
 import MobileSaleInfo from '../mobile/MobileSaleInfo';
 beforeEach(()=>{vi.clearAllMocks();io.rooms=[{id:'room-a',name:'Phòng A',code:'A',floor:1,images:[],amenities:['Giường']},{id:'room-b',name:'Phòng B',code:'B',floor:1,images:[],amenities:[]}];io.reply.mockImplementation(({patch,ids}:{patch:Record<string,unknown>;ids:string[]})=>Promise.resolve({data:ids.map(id=>({id,...patch})),error:null}));});
-afterEach(()=>{cleanup();vi.restoreAllMocks();});
+afterEach(()=>{read.failure='';cleanup();vi.restoreAllMocks();});
+
+it.each([false, true])('báo riêng lỗi tải toà và lỗi tải phòng, có nút tải lại, mobile=%s', async mobile => {
+  const client = new QueryClient();
+  const page = () => <QueryClientProvider client={client}>{mobile ? <MobileSaleInfo /> : <SaleImagesTab />}</QueryClientProvider>;
+  read.failure = 'building';
+  const view = render(page());
+  expect(screen.getByText('Chưa tải được danh sách toà nhà.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Tải lại' }));
+  await waitFor(() => expect(read.retry).toHaveBeenCalledTimes(1));
+  read.failure = 'room';
+  view.rerender(page());
+  if (mobile) {
+    fireEvent.click(screen.getByRole('button', { name: /Toà nhà Chọn toà nhà/ }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /Toà A/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Thông tin phòng' }));
+  } else {
+    fireEvent.change(screen.getByLabelText('Chọn toà nhà'), { target: { value: 'building-a' } });
+  }
+  expect(screen.getByText('Chưa tải được danh sách phòng.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Tải lại' }));
+  await waitFor(() => expect(read.retry).toHaveBeenCalledTimes(2));
+});
 async function setup(mobile:boolean,similar=true){
  const client=new QueryClient();const node=<QueryClientProvider client={client}>{mobile?<MobileSaleInfo/>:<SaleImagesTab/>}</QueryClientProvider>;
  const view=render(node);
@@ -112,6 +138,41 @@ it.each([false,true])('W4 — Quản lý: không chấp nhận bỏ nháp thì c
  expect(state.image).toHaveProperty('value','new.jpg');
  if(!mobile)expect(screen.getByLabelText('Chọn phòng')).toHaveProperty('value','room-a');
  expect(io.reply).not.toHaveBeenCalled();
+});
+
+it.each([false, true])('tạo ô tải mới khi đổi phòng để không thử lại tệp của phòng trước, mobile=%s', async mobile => {
+  const { image } = await setup(mobile, false);
+  vi.spyOn(window, 'confirm').mockReturnValue(true);
+  if (mobile) {
+    fireEvent.click(screen.getByRole('button', { name: /Phòng Phòng A/ }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: /Phòng B/ }));
+  } else {
+    fireEvent.change(screen.getByLabelText('Chọn phòng'), { target: { value: 'room-b' } });
+  }
+  expect(image.isConnected).toBe(false);
+  expect(screen.getAllByLabelText('Ảnh test').at(-1)).toHaveProperty('value', '');
+});
+
+it.each([false, true])('không giữ tệp chờ thử lại khi chuyển toà, mobile=%s', async mobile => {
+  io.buildings.push({ id: 'building-b', name: 'Toà B', images: [] });
+  try {
+    render(<QueryClientProvider client={new QueryClient()}>{mobile ? <MobileSaleInfo /> : <SaleImagesTab />}</QueryClientProvider>);
+    const select = async (name: 'a' | 'b') => {
+      if (mobile) {
+        fireEvent.click(screen.getByRole('button', { name: /Toà nhà/ }));
+        fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: new RegExp('Toà ' + name.toUpperCase()) }));
+      } else {
+        fireEvent.change(screen.getByLabelText('Chọn toà nhà'), { target: { value: 'building-' + name } });
+      }
+    };
+    await select('a');
+    const first = screen.getByLabelText('Ảnh test');
+    await select('b');
+    expect(first.isConnected).toBe(false);
+    expect(screen.getByLabelText('Ảnh test')).toHaveProperty('value', '');
+  } finally {
+    io.buildings.pop();
+  }
 });
 
 it.each([false,true])('W4 — Sale Admin: upload đang chạy phải khóa lưu, đổi phòng/toà và báo busy cho trang cha, mobile=%s',async mobile=>{

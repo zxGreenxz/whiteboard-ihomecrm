@@ -57,7 +57,7 @@ it('trình duyệt không hỗ trợ theo dõi vùng nhìn vẫn xem được �
   client.clear();
 });
 
-it.each(['income-expense-attachments', 'payment-receipts'])('thử ký lại %s, không dùng URL public hỏng làm ảnh', async bucket => {
+it.each(['income-expense-attachments', 'payment-receipts', 'job-attachments', 'customer-images', 'customer-id-cards', 'meter-images', 'residence-docs', 'document-templates', 'ui-references'])('thử ký lại %s, không dùng URL public hỏng làm ảnh', async bucket => {
   vi.stubEnv('VITE_APP_ENV', 'production');
   const { StorageImage } = await import('../storage-image');
   const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
@@ -67,6 +67,59 @@ it.each(['income-expense-attachments', 'payment-receipts'])('thử ký lại %s,
   expect(img.getAttribute('src')).toBe('https://kho.test/signed/proof.png');
   expect(io.sign).toHaveBeenCalledTimes(2);
   client.clear();
+});
+
+it('ảnh lỗi sau khi ký được cấp lại URL một lần, báo lỗi khi vẫn hỏng và đổi được ảnh', async () => {
+  vi.stubEnv('VITE_APP_ENV', 'production');
+  const { StorageImage } = await import('../storage-image');
+  const client = new QueryClient();
+  const onError = vi.fn();
+  const photo = (value: string) => <QueryClientProvider client={client}>
+    <StorageImage value={value} onError={onError} alt="Ảnh công việc" />
+  </QueryClientProvider>;
+  io.sign.mockResolvedValueOnce('https://kho.test/expired').mockResolvedValueOnce('https://kho.test/new');
+  const view = render(photo(oldImage));
+  fireEvent.error(await screen.findByAltText('Ảnh công việc'));
+  await vi.waitFor(() => expect(screen.getByAltText('Ảnh công việc').getAttribute('src')).toBe('https://kho.test/new'));
+  fireEvent.error(screen.getByAltText('Ảnh công việc'));
+  expect(await screen.findByRole('img', { name: /Không tải được ảnh/ })).toBeTruthy();
+  expect(onError).toHaveBeenCalledTimes(2);
+  expect(io.sign).toHaveBeenCalledTimes(2);
+  view.rerender(photo('blob:other'));
+  expect(screen.getByAltText('Ảnh công việc').getAttribute('src')).toBe('blob:other');
+  client.clear();
+});
+
+it('PDF viết hoa kèm tham số bị từ chối ký có thông báo và nút thử lại', async () => {
+  vi.stubEnv('VITE_APP_ENV', 'production');
+  const { AttachmentLightbox } = await import('../attachment-lightbox');
+  const client = new QueryClient({ defaultOptions: { queries: { retryDelay: 0 } } });
+  io.sign.mockResolvedValue(null);
+  render(<QueryClientProvider client={client}><AttachmentLightbox attachments={[oldImage.replace('.png', '.PDF?v=2')]} index={0} onIndexChange={vi.fn()} /></QueryClientProvider>);
+  const retry = await screen.findByRole('button', { name: /Thử lại/ });
+  expect(document.querySelector('iframe')).toBeNull();
+  io.sign.mockResolvedValue('https://kho.test/ok.pdf');
+  fireEvent.click(retry);
+  expect((await screen.findByTitle('Tệp PDF đính kèm')).getAttribute('src')).toBe('https://kho.test/ok.pdf');
+  client.clear();
+});
+
+it('mở tệp riêng trong tab không có opener và đóng tab trắng nếu ký thất bại', async () => {
+  vi.stubEnv('VITE_APP_ENV', 'production');
+  const { openStoredFile } = await import('@/lib/storage');
+  const tab = { opener: window, document: document.implementation.createHTMLDocument(), location: { replace: vi.fn() }, close: vi.fn() };
+  const open = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window);
+  try {
+    io.sign.mockResolvedValueOnce('https://kho.test/ok.pdf').mockResolvedValueOnce(null);
+    await openStoredFile(oldImage);
+    expect(open).toHaveBeenCalledWith('', '_blank');
+    expect(tab.opener).toBeNull();
+    expect(tab.document.querySelector('meta[name=referrer]')?.getAttribute('content')).toBe('no-referrer');
+    expect(tab.location.replace).toHaveBeenCalledWith('https://kho.test/ok.pdf');
+    await openStoredFile(oldImage);
+    expect(tab.close).toHaveBeenCalledOnce();
+    expect(tab.location.replace).toHaveBeenCalledOnce();
+  } finally { open.mockRestore(); }
 });
 
 it('ký bị từ chối thì báo không xem được, không gửi ảnh tới đường dẫn công khai', async () => {

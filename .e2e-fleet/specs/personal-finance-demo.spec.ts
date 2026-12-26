@@ -325,11 +325,18 @@ test('mobile and desktop fit the viewport; flow report and screenshots',async({p
   await monthPicker.getByRole('button',{name:'Tháng trước',exact:true}).click();
   await expect(monthPicker).toContainText('9.2026');
   await expect(page.getByTestId('month-expense')).toContainText('13.800.000');
-  const monthBox=await monthPicker.boundingBox(),eyeBox=await page.getByRole('button',{name:'Ẩn số dư',exact:true}).boundingBox();
+  // Đổi tháng chạy lại hiệu ứng trượt của cả thẻ. Đo cùng khung hình để không so sánh hai thời điểm.
+  const [monthBox,eyeBox,cardBox]=await page.evaluate(elements=>elements.map(element=>{
+   const {x,y,width}=element.getBoundingClientRect();
+   return {x,y,width};
+  }),[
+   await monthPicker.elementHandle(),
+   await page.getByRole('button',{name:'Ẩn số dư',exact:true}).elementHandle(),
+   await page.locator('.balance-card').elementHandle(),
+  ]);
   expect(monthBox!.x+monthBox!.width).toBeLessThanOrEqual(eyeBox!.x);
   expect(Math.abs(monthBox!.y-eyeBox!.y)).toBeLessThan(1);
   // The decorative circle intentionally extends beyond the card and is clipped.
-  const cardBox=await page.locator('.balance-card').boundingBox();
   expect(monthBox!.x).toBeGreaterThanOrEqual(cardBox!.x);
   expect(eyeBox!.x+eyeBox!.width).toBeLessThanOrEqual(cardBox!.x+cardBox!.width);
   await monthPicker.getByRole('button',{name:'Tháng sau',exact:true}).click();

@@ -154,6 +154,23 @@ describe("TaskDetailDialog", () => {
     },
   );
 
+  it("điều khiển xem ảnh vẫn nằm trên lớp phóng to và chuyển được qua PDF", async () => {
+    open({ ...manual, attachments: ["https://example.test/a.png", "https://example.test/b.PDF?key=1"] }, false);
+    fireEvent.click(screen.getByAltText("Đính kèm"));
+    const photo = screen.getByAltText("Đính kèm phóng lớn");
+    fireEvent.doubleClick(photo.parentElement!);
+    expect(photo.parentElement?.style.transform).toContain("scale(2.5)");
+    for (const title of ["Đóng (Esc)", "Ảnh trước (←)", "Ảnh sau (→)"]) {
+      expect(screen.getByTitle(title).classList.contains("z-10")).toBe(true);
+    }
+    fireEvent.click(screen.getByTitle("Ảnh sau (→)"));
+    expect(screen.getByTitle("PDF đính kèm công việc").getAttribute("src")).toContain("b.PDF");
+    fireEvent.click(screen.getByTitle("Ảnh trước (←)"));
+    expect(screen.getByAltText("Đính kèm phóng lớn").parentElement?.style.transform).toContain("scale(1)");
+    fireEvent.click(screen.getByTitle("Đóng (Esc)"));
+    expect(screen.queryByAltText("Đính kèm phóng lớn")).toBeNull();
+  });
+
   it("việc tay ở trang việc, và nơi không bật chặn (Hôm nay của chủ): giữ nút Hoàn thành", () => {
     const onComplete = open(manual, true);
     fireEvent.click(screen.getByRole("button", { name: "Hoàn thành" }));

@@ -1,35 +1,12 @@
 import { useState } from "react";
 import AttachmentUpload from "@/components/income-expenses/AttachmentUpload";
-import { useSignedUrl } from "@/hooks/useSignedUrl";
+import { JobAttachmentLink } from "@/components/tasks/JobAttachmentLink";
 import { getPublicUrl, parseStorageRef } from "@/lib/storage";
 import { type WorkRow, type WorkEvent, states } from "@/lib/dayWork";
 import { shortDate, vnDateOf, vnTime } from "@/lib/staffDay";
 import { primary, outline, input } from "./WorkForm";
 
 const bucket = "job-attachments";
-function Evidence({ url }: { url: string }) {
-  const src = useSignedUrl(url);
-  if (!src)
-    return <span className="text-xs text-slate-500">Đang tải tệp…</span>;
-  return (
-    <a
-      href={src}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="inline-flex items-center rounded-lg text-xs font-medium text-blue-700"
-    >
-      {/\.pdf($|\?)/i.test(url) ? (
-        "Mở PDF"
-      ) : (
-        <img
-          className="h-16 w-20 rounded-lg object-cover"
-          src={src}
-          alt="Ảnh kết quả"
-        />
-      )}
-    </a>
-  );
-}
 
 const labels = {
   ...states,
@@ -42,10 +19,12 @@ function Entry({
   event,
   me,
   original,
+  jobId,
 }: {
   event: WorkEvent;
   me: string;
   original?: string[];
+  jobId?: string;
 }) {
   const files =
     original ?? event.files.map((path) => getPublicUrl(bucket, path));
@@ -74,7 +53,7 @@ function Entry({
       {!!files.length && (
         <div className="flex flex-wrap gap-2">
           {files.map((url, i) => (
-            <Evidence key={i} url={url} />
+            <JobAttachmentLink key={url + i} jobId={jobId} url={url} className="h-16 w-20 rounded-lg object-cover" alt="Ảnh kết quả" />
           ))}
         </div>
       )}
@@ -96,6 +75,7 @@ export function DayHistory({ row, me }: { row: WorkRow; me: string }) {
           happened: ticket.completion_time,
           files: [],
         }}
+        jobId={ticket.id}
         original={ticket.attachments ?? []}
       />
     ) : null;
