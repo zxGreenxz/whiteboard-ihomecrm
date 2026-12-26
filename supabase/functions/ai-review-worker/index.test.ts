@@ -856,3 +856,41 @@ Deno.test("Cùng sự cố thoát nước chỉ trùng khi cùng tòa và phòng
   check(!drainList(batch, ["Thông cống phòng G03 - 321QA"]).length);
   check(drainList(batch, ["[321QA · G04] Sửa thoát nước giống G03"]).length === 1);
 });
+
+Deno.test("Chỉ dùng quy tắc tại chỗ khi không thể đánh giá ngày", async () => {
+  let calls = 0;
+  const send = async () => {
+    calls++;
+    return Response.json({ choices: [{ message: { content: '{"verdict":"on_track","note":"Đủ mốc"}' } }] });
+  };
+  for (const data of [
+    { working: false, events: [["10:00", "visit"]] },
+    { working: true, leave: true, events: [["10:00", "visit"]] },
+    { working: true, events: [] },
+  ]) {
+    const reply = await processReview("day", data, base, {}, send, env);
+    check("result" in reply && reply.provider === "local" && (reply.result as {verdict: string}).verdict === "insufficient");
+  }
+  check(Number(calls) === 0);
+  const ok = await processReview("day", { working: true, events: [["09:15", "visit"]] }, base, {}, send, env);
+  check(calls === 1 && "result" in ok && ok.provider === "9router");
+});
+
+Deno.test("Phân biệt các hạng mục FULL, không coi đồng hồ là tủ điện", () => {
+  const areas = ["tu_dien", "dong_ho_dien", "pccc", "nuoc", "thoat_nuoc", "nha_xe", "san_thuong",
+    "hanh_lang_t2", "khu_rac", "camera_wifi", "cua_ra_vao", "cau_thang", "den_chung", "khu_phoi", "phong_trong", "bang_thong_bao"];
+  const rules = new Set(areas.map(criteria));
+  check(rules.size === areas.length && !rules.has(criteria("muc_la")));
+  check(criteria("dong_ho_dien").includes("Đồng hồ điện"));
+  check(criteria("pccc").includes("kim chỉ thị"));
+});
+
+Deno.test("Loại kết quả bị cắt, gọi công cụ hoặc có nhiều phương án kể cả khi JSON hợp lệ", async () => {
+  const message = { content: '{"verdict":"hop_ly","note":"đã có hẹn"}' };
+  for (const choices of [[{ message, finish_reason: "length" }], [{ message: { ...message, tool_calls: [{}] } }], [{ message }, { message }]]) {
+    const reply = await processReview("reason", {}, base, {}, async () => Response.json({ choices }), env);
+    check(!("result" in reply) && "failure" in reply && reply.failure === "invalid_result");
+  }
+  const reply = await processReview("reason", {}, base, {}, async () => new Response("private", {status:429}), env);
+  check("failure" in reply && reply.failure === "http_429" && !JSON.stringify(reply).includes("private"));
+});

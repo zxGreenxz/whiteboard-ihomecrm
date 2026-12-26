@@ -10,6 +10,12 @@ import { eventLabels, flowLabel, flowTone } from './labels';
 import { FlowIcon } from './parts';
 
 const mono = 'font-numeric tabular-nums';
+const sourceTimeLabels: Record<BankEvent['eventType'], string> = {
+  'sms.received': 'Giờ trung tâm SMS',
+  'notification.received': 'Giờ đăng thông báo',
+  'email.received': 'Giờ trên thư',
+  'gateway.test': 'Giờ nguồn',
+};
 export interface RawState { loading: boolean; error: string | null; payload: Record<string, unknown> | null }
 
 function RawPayload({ raw, compact }: { raw: RawState; compact: boolean }) {
@@ -30,6 +36,9 @@ function Headline({ event, large }: { event: BankEvent; large: boolean }) {
     </div>
     <p className={cn(mono, 'font-bold tracking-tight', large ? 'mt-3 text-[32px] leading-[38px]' : 'mt-2.5 text-[30px] leading-9', facts.amountText ? flowTone[facts.flow] : flowTone.other)}>{facts.amountText ? `${facts.amountText} ₫` : '—'}</p>
     <p className={cn('mt-2 text-sm leading-[21px]', !facts.hasDescription && 'text-muted-foreground')}>{facts.description}</p>
+    {facts.timeNotice && <p className="mt-2 text-xs font-medium text-amber-700 dark:text-amber-300">
+      {facts.timeNotice}. Tin được tính theo ngày máy chủ nhận.
+    </p>}
   </>;
 }
 
@@ -51,7 +60,7 @@ export function DesktopEventDrawer({ event, raw, onClose, onNewer, onOlder }: {
         <dl className="mt-5 grid grid-cols-2 gap-x-5 gap-y-4 border-t pt-[18px] text-[13px]">
           <div><dt className="text-xs text-muted-foreground">Nguồn</dt><dd className="mt-[3px] font-medium">{event.sourceName}</dd></div>
           <div><dt className="text-xs text-muted-foreground">Loại</dt><dd className="mt-[3px]">{eventLabels[event.eventType]}</dd></div>
-          <div><dt className="text-xs text-muted-foreground">Thời điểm trên điện thoại</dt><dd className={cn(mono, 'mt-[3px] text-[12.5px]')}>{vnStamp(event.occurredAt)}</dd></div>
+          <div><dt className="text-xs text-muted-foreground">{sourceTimeLabels[event.eventType]}</dt><dd className={cn(mono, 'mt-[3px] text-[12.5px]')}>{vnStamp(event.occurredAt)}</dd></div>
           <div><dt className="text-xs text-muted-foreground">Máy chủ nhận</dt><dd className={cn(mono, 'mt-[3px] text-[12.5px]')}>{vnStamp(event.receivedAt)}</dd></div>
           <div><dt className="text-xs text-muted-foreground">Gửi lặp</dt><dd className="mt-[3px]">{event.duplicateCount > 0 ? `${event.duplicateCount} lần gửi lặp` : 'Nhận lần đầu'}</dd></div>
           <div><dt className="text-xs text-muted-foreground">Tài khoản</dt><dd className={cn(mono, 'mt-[3px] text-[12.5px]')}>{facts.account ?? '—'}</dd></div>
@@ -85,7 +94,7 @@ export function MobileEventSheet({ event, raw, onClose, onShowRaw }: { event: Ba
     ...(facts.balanceText ? [['Số dư sau', `${facts.balanceText} ₫`, true] as [string, string, boolean]] : []),
     ...(facts.bank ? [['Tài khoản', `${facts.bank}${facts.account ? ` ${facts.account}` : ''}`, false] as [string, string, boolean]] : []),
     ['Nguồn', event.sourceName, false], ['Loại tin', eventLabels[event.eventType], false],
-    ['Trên điện thoại', vnStamp(event.occurredAt), true], ['Máy chủ nhận', vnStamp(event.receivedAt), true],
+    [sourceTimeLabels[event.eventType], vnStamp(event.occurredAt), true], ['Máy chủ nhận', vnStamp(event.receivedAt), true],
     ['Gửi lặp', event.duplicateCount > 0 ? `${event.duplicateCount} lần gửi lặp` : 'Nhận lần đầu', false], ['Mã sự kiện', event.externalId, true],
   ] : [];
   const rawOpen = raw.loading || !!raw.payload || !!raw.error;

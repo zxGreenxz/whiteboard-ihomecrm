@@ -8,20 +8,29 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { Building2, Mail } from 'lucide-react';
 import { BackToLoginLink } from './BackToLoginLink';
 
+const askForHelp = 'Hãy nhờ chủ công ty hoặc quản trị hệ thống đặt lại mật khẩu. Nếu bạn là chủ công ty, hãy liên hệ quản trị hệ thống.';
+
 const ForgotPassword = () => {
   const [email, setEmail] = useState('');
   const [error, setError] = useState('');
-  const [submitted, setSubmitted] = useState(false);
+  const [submittedEmail, setSubmittedEmail] = useState('');
+  const [requestFailed, setRequestFailed] = useState(false);
 
   const forgotPasswordMutation = useForgotPassword();
 
-  const validateEmail = () => {
-    if (!email.trim()) {
+  const validateEmail = (address: string, validFormat: boolean) => {
+    if (!address) {
       setError('Nhập email nhận hướng dẫn.');
       void focusFirstError({ email: 'required' });
       return false;
     }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    // useAuth tạo địa chỉ nội bộ cho tên đăng nhập và số điện thoại. Đó không phải hộp thư.
+    if (!address.includes('@') || /@(?:phone|username)\.ihomecrm\.local$/i.test(address)) {
+      setError('Tên đăng nhập và số điện thoại không nhận được thư đặt lại mật khẩu.');
+      void focusFirstError({ email: 'invalid' });
+      return false;
+    }
+    if (!validFormat || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) {
       setError('Nhập email đúng định dạng, ví dụ ten@congty.vn.');
       void focusFirstError({ email: 'invalid' });
       return false;
@@ -29,17 +38,18 @@ const ForgotPassword = () => {
     return true;
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
 
-    if (!validateEmail()) return;
+    const address = email.trim();
+    if (forgotPasswordMutation.isPending || !validateEmail(address, e.currentTarget.checkValidity())) return;
 
+    setRequestFailed(false);
     forgotPasswordMutation.mutate(
-      { email },
+      { email: address },
       {
-        onSuccess: () => {
-          setSubmitted(true);
-        },
+        onSuccess: () => setSubmittedEmail(address),
+        onError: () => setRequestFailed(true),
       }
     );
   };
@@ -47,9 +57,10 @@ const ForgotPassword = () => {
   const handleChange = (value: string) => {
     setEmail(value);
     if (error) setError('');
+    if (requestFailed) setRequestFailed(false);
   };
 
-  if (submitted) {
+  if (submittedEmail) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-blue-50 to-indigo-100 p-4">
         <Card className="w-full max-w-md">
@@ -60,29 +71,25 @@ const ForgotPassword = () => {
               </div>
             </div>
             <CardTitle className="text-2xl font-bold text-center">
-              Kiểm tra email của bạn
+              Kiểm tra email
             </CardTitle>
-            <CardDescription className="text-center">
-              Nếu email này hợp lệ, bạn sẽ nhận được link đặt lại mật khẩu đến email <strong>{email}</strong>
+            <CardDescription className="text-center" role="status">
+              Mở hộp thư của <strong className="break-all">{submittedEmail}</strong> và xem cả thư rác.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="bg-blue-50 border border-blue-200 rounded-lg p-4 text-sm text-blue-800">
-              <p className="font-medium mb-1">Lưu ý:</p>
-              <ul className="list-disc list-inside space-y-1">
-                <li>Kiểm tra cả thư mục spam/junk nếu không thấy email</li>
-                <li>Link đặt lại mật khẩu có hiệu lực trong 1 giờ</li>
-                <li>Nếu không nhận được email, vui lòng thử lại</li>
-              </ul>
+              <p>Nếu nhận được thư, hãy mở liên kết đặt lại mật khẩu trong vòng 1 giờ.</p>
+              <p className="mt-2"><strong>Chưa thấy thư?</strong> {askForHelp}</p>
             </div>
           </CardContent>
           <CardFooter className="flex flex-col space-y-2">
             <Button
               variant="outline"
               className="w-full"
-              onClick={() => setSubmitted(false)}
+              onClick={() => setSubmittedEmail('')}
             >
-              Gửi lại email
+              Sửa địa chỉ email
             </Button>
             <BackToLoginLink />
           </CardFooter>
@@ -103,16 +110,27 @@ const ForgotPassword = () => {
           <CardTitle className="text-2xl font-bold text-center">
             Quên mật khẩu?
           </CardTitle>
-          <CardDescription className="text-center">
-            Nhập email của bạn để nhận link đặt lại mật khẩu
-          </CardDescription>
         </CardHeader>
-        <form onSubmit={handleSubmit}>
+        <form onSubmit={handleSubmit} noValidate>
           <CardContent className="space-y-4">
+            <div
+              id="account-help"
+              role={requestFailed ? 'alert' : undefined}
+              className={`rounded-lg border p-3 text-sm ${requestFailed
+                ? 'border-red-200 bg-red-50 text-red-900'
+                : 'border-blue-200 bg-blue-50 text-blue-900'}`}
+            >
+              <p className="mb-1 font-semibold">
+                {requestFailed ? 'Chưa gửi được yêu cầu qua email.' : 'Đăng nhập bằng tên hoặc số điện thoại?'}
+              </p>
+              <p>{askForHelp}</p>
+            </div>
             <div className="space-y-2">
-              <Label htmlFor="email">Email</Label>
+              <Label htmlFor="email">Email đăng nhập</Label>
               <Input
-                id="email" name="email" aria-invalid={!!error} aria-describedby={error ? "email-error" : undefined}
+                id="email" name="email" aria-invalid={!!error}
+                aria-describedby={error ? 'email-error account-help' : 'account-help'}
+                disabled={forgotPasswordMutation.isPending}
                 type="email"
                 placeholder="email@example.com"
                 value={email}
@@ -121,14 +139,7 @@ const ForgotPassword = () => {
                 autoComplete="email"
                 autoFocus
               />
-              {error && <p id="email-error" role="alert" className="text-sm text-red-500">{error}</p>}
-            </div>
-
-            <div className="bg-gray-50 border border-gray-200 rounded-lg p-3 text-sm text-gray-600">
-              <p>
-                Chúng tôi sẽ gửi link đặt lại mật khẩu đến email này. Vui lòng kiểm tra
-                hộp thư và làm theo hướng dẫn.
-              </p>
+              {error && <p id="email-error" role="alert" className="text-sm text-red-700">{error}</p>}
             </div>
           </CardContent>
 
@@ -138,7 +149,7 @@ const ForgotPassword = () => {
               className="w-full"
               disabled={forgotPasswordMutation.isPending}
             >
-              {forgotPasswordMutation.isPending ? 'Đang gửi...' : 'Gửi link đặt lại'}
+              {forgotPasswordMutation.isPending ? 'Đang gửi...' : 'Gửi yêu cầu qua email'}
             </Button>
 
             <BackToLoginLink />
