@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { IMAGE, IMAGE_CONFIG, PROFILE, ENV_FILE, createArgs, validateTarget, validateOwned, validateAuthFile, validatePrivateFile, proxyArgs, proxyStdio } from './launcher.mjs';
+import { fileURLToPath } from 'node:url';
+import { IMAGE, IMAGE_CONFIG, PROFILE, ENV_FILE, createArgs, validateTarget, validateOwned, validateAuthFile, validatePrivateFile, validateAppConfigFile, proxyArgs, proxyStdio } from './launcher.mjs';
 
 const ownerId = 'a'.repeat(64), workerId = 'b'.repeat(64), containerId = 'c'.repeat(64);
 function fixture() {
@@ -34,6 +35,34 @@ test('dashboard joins verified owner namespaces with private bind and bounded re
   assert.ok(args.includes(IMAGE));
   assert.deepEqual(args.slice(-10), ['--profile', 'owner', 'dashboard', '--isolated', '--no-open', '--skip-build', '--host', '127.0.0.1', '--port', '9119']);
   assert.ok(!args.some(arg => /0\.0\.0\.0|docker\.sock|--privileged|--publish|PASSWORD_HASH=|AUTH_SECRET=/.test(arg)));
+});
+test('only the Dashboard gets the read-only ChatGPT image and native tool settings', async () => {
+  const args = createArgs(validate(fixture()));
+  const file = fileURLToPath(new URL('./app-config.json', import.meta.url));
+  const mounts = args.flatMap((arg, i) => arg === '--mount' ? [args[i + 1]] : []);
+  assert.deepEqual(mounts, [
+    `type=bind,src=${PROFILE},dst=/home/hermes`,
+    `type=bind,src=${file},dst=/etc/hermes/config.yaml,readonly`,
+  ]);
+  // Keep all other settings (especially CRM, auth, approvals and chat model) inherited.
+  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), {
+    agent: {
+      disabled_toolsets: ['ihome_zalo_assistant', 'ihome_zalo_photos'],
+      execution_guidance: 'auto',
+      image_input_mode: 'auto',
+    },
+    image_gen: { provider: 'openai-codex' },
+  });
+  assert.ok(!args.some(arg => /HERMES_(?:TUI_TOOLSETS|IGNORE_RULES|YOLO|MANAGED_DIR)=/.test(arg)));
+});
+test('app settings must be a root-owned regular file readable by the unprivileged Dashboard', () => {
+  const info = { isFile: () => true, isSymbolicLink: () => false, uid: 0, nlink: 1, mode: 0o100644 };
+  validateAppConfigFile(info);
+  validateAppConfigFile({ ...info, mode: 0o100444 });
+  for (const change of [{ uid: 10003 }, { nlink: 2 }, { mode: 0o100600 }, { mode: 0o100664 },
+    { isFile: () => false }, { isSymbolicLink: () => true }]) {
+    assert.throws(() => validateAppConfigFile({ ...info, ...change }), /app_config_permissions/);
+  }
 });
 test('target mutations reject wrong profile, image, user, namespace and absent prerequisites', () => {
   const mutations = [f => { f.owner.Config.Image = 'nousresearch/hermes-agent:latest'; },

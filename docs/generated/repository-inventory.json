@@ -3,7 +3,7 @@
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
   "tongSoFileTest": 1489,
   "soFileDocBangFs": 365,
-  "tongLoiGoi": 836,
+  "tongLoiGoi": 837,
   "khongPhanLoaiDuoc": 382,
   "theoLoai": {
     "ma-nguon": {
@@ -11,7 +11,7 @@
       "moTa": "Đọc mã nguồn rồi khẳng định trên văn bản — thứ cần chuyển sang data-driven."
     },
     "manifest": {
-      "soFile": 48,
+      "soFile": 49,
       "moTa": "Đọc manifest/cấu hình. Hợp lệ: đây đúng là dữ liệu, và lệch manifest là thứ cần canh."
     },
     "tai-lieu": {
@@ -891,6 +891,14 @@
       "khongPhanLoaiDuoc": 1
     },
     {
+      "file": "infra/hermes-runtime/dashboard/launcher.test.mjs",
+      "soGoi": 2,
+      "loai": {
+        "manifest": 1
+      },
+      "khongPhanLoaiDuoc": 1
+    },
+    {
       "file": "infra/hermes-zalo-router/privacy-schema.test.mjs",
       "soGoi": 2,
       "loai": {
@@ -1549,12 +1557,6 @@
         "sql": 1
       },
       "khongPhanLoaiDuoc": 0
-    },
-    {
-      "file": "infra/hermes-runtime/dashboard/launcher.test.mjs",
-      "soGoi": 1,
-      "loai": {},
-      "khongPhanLoaiDuoc": 1
     },
     {
       "file": "infra/hermes-runtime/fixture-server.test.mjs",

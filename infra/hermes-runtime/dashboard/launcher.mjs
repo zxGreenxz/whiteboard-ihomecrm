@@ -13,6 +13,9 @@ export const WORKER = 'ihome-zalo-worker';
 export const PROFILE = '/var/lib/ihome-hermes-profiles/owner';
 export const ENV_FILE = '/etc/ihome-hermes/dashboard.env';
 export const STATE_FILE = '/var/lib/ihome-hermes-dashboard/container.json';
+// Hermes v0.22.2 reads the managed layer after the shared profile. Keep it in this
+// immutable release, outside the writable home also used by the Zalo gateway.
+const APP_CONFIG = fileURLToPath(new URL('./app-config.json', import.meta.url));
 const LABEL = 'io.ihome.hermes.dashboard';
 const OWNER_LABEL = 'io.ihome.hermes.owner-id';
 const ID = /^[a-f0-9]{64}$/;
@@ -49,6 +52,7 @@ export function createArgs(target) {
     '--tmpfs', '/opt/data:rw,nosuid,nodev,size=16m,uid=10003,gid=10003,mode=0700',
     '--network', `container:${target.ownerId}`, '--pid', `container:${target.ownerId}`,
     '--mount', `type=bind,src=${PROFILE},dst=/home/hermes`,
+    '--mount', `type=bind,src=${APP_CONFIG},dst=/etc/hermes/config.yaml,readonly`,
     '--env-file', ENV_FILE, '--env', 'PYTHONDONTWRITEBYTECODE=1',
     '--env', 'HOME=/home/hermes', '--env', 'HERMES_HOME=/home/hermes/.hermes',
     '--env', 'HERMES_WRITE_SAFE_ROOT=/home/hermes/.hermes',
@@ -84,6 +88,11 @@ export const proxyStdio = () => ['ignore', 'inherit', 'inherit', 3];
 export function validatePrivateFile(info) {
   requireThat(info.isFile() && !info.isSymbolicLink() && info.uid === 0 && info.nlink === 1 && (info.mode & 0o777) === 0o600,
     'private_file_permissions');
+}
+
+export function validateAppConfigFile(info) {
+  requireThat(info.isFile() && !info.isSymbolicLink() && info.uid === 0 && info.nlink === 1 &&
+    [0o444, 0o644].includes(info.mode & 0o777), 'app_config_permissions');
 }
 
 export function validateAuthFile(text) {
@@ -174,6 +183,7 @@ async function start() {
   };
   process.on('SIGTERM', onSignal); process.on('SIGINT', onSignal);
   try {
+    validateAppConfigFile(await fs.lstat(APP_CONFIG).catch(() => { throw new Refusal('app_config_missing'); }));
     // Reconcile only the exact previously recorded, label-verified container.
     // An unrecorded name collision is deliberately never adopted or removed.
     await stopOwned();
