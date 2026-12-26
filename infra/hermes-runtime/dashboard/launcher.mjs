@@ -16,6 +16,7 @@ export const ENV_FILE = '/etc/ihome-hermes/dashboard.env';
 export const STATE_FILE = '/var/lib/ihome-hermes-dashboard/container.json';
 // Hermes v0.22.2 reads the managed layer after the shared profile. Keep it in this
 // immutable release, outside the writable home also used by the Zalo gateway.
+const TERMINAL_INIT = fileURLToPath(new URL('./terminal-tools.sh', import.meta.url));
 const APP_CONFIG = fileURLToPath(new URL('./app-config.json', import.meta.url));
 const LABEL = 'io.ihome.hermes.dashboard';
 const OWNER_LABEL = 'io.ihome.hermes.owner-id';
@@ -118,6 +119,7 @@ export function createArgs(target, plan) {
     '--network', `container:${target.ownerId}`, '--pid', `container:${target.ownerId}`,
     '--mount', `type=bind,src=${PROFILE},dst=/home/hermes`,
     '--mount', `type=bind,src=${APP_CONFIG},dst=/etc/hermes/config.yaml,readonly`,
+    '--mount', `type=bind,src=${TERMINAL_INIT},dst=/etc/hermes/terminal-tools.sh,readonly`,
     '--mount', `type=bind,src=${plan.directory},dst=/opt/ihome-tools,readonly`,
     '--mount', `type=bind,src=${plan.directory}/ihome-tools.pth,dst=${PYTHON_SITE}/ihome-tools.pth,readonly`,
     ...plan.skills.flatMap(s => ['--mount', `type=bind,src=${plan.directory}/skills/${s},dst=${SKILLS}/${s},readonly`]),
@@ -252,7 +254,9 @@ async function start() {
   };
   process.on('SIGTERM', onSignal); process.on('SIGINT', onSignal);
   try {
-    validateAppConfigFile(await fs.lstat(APP_CONFIG).catch(() => { throw new Refusal('app_config_missing'); }));
+    for (const file of [APP_CONFIG, TERMINAL_INIT]) {
+      validateAppConfigFile(await fs.lstat(file).catch(() => { throw new Refusal('app_config_missing'); }));
+    }
     const plan = await readTools();
     // Reconcile only the exact previously recorded, label-verified container.
     // An unrecorded name collision is deliberately never adopted or removed.
