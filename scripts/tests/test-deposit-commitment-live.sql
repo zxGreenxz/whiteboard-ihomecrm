@@ -9,13 +9,19 @@ DECLARE
 BEGIN
   IF to_regclass('test_env.danh_dau') IS NULL OR NOT EXISTS(SELECT FROM public.organizations WHERE id=org AND is_demo)
     THEN RAISE EXCEPTION 'Chỉ chạy trên TEST DEMO'; END IF;
-  SELECT m.user_id INTO STRICT actor FROM public.organization_memberships m
+  SELECT m.user_id INTO STRICT actor FROM public.organization_memberships m JOIN auth.users u ON u.id=m.user_id
     WHERE m.organization_id=org AND m.status='ACTIVE' AND m.member_type='OWNER'
-      AND app_private.ie_actor_is_company_owner_v1(org,m.user_id) ORDER BY m.user_id LIMIT 1;
+      AND u.email='demo.chunha@username.ihomecrm.local' AND app_private.ie_actor_is_company_owner_v1(org,m.user_id);
   PERFORM set_config('request.jwt.claim.sub',actor::text,true);
   PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',actor,'role','authenticated')::text,true);
-  SELECT id INTO STRICT building FROM public.buildings WHERE organization_id=org AND user_id=actor
+  SELECT id INTO building FROM public.buildings WHERE organization_id=org AND user_id=actor
     AND deleted_at IS NULL AND NOT coalesce(is_virtual,false) AND NOT app_private.building_excluded_v1(id) ORDER BY id LIMIT 1;
+  IF building IS NULL THEN
+    INSERT INTO public.buildings(organization_id,user_id,name,province,district,ward,is_virtual)
+      VALUES(org,actor,'QA cọc '||gen_random_uuid(),'QA','QA','QA',false) RETURNING id INTO building;
+  END IF;
+  SELECT id INTO STRICT building FROM public.buildings b WHERE b.id=building AND b.organization_id=org AND b.user_id=actor
+    AND b.deleted_at IS NULL AND NOT coalesce(b.is_virtual,false) AND NOT app_private.building_excluded_v1(b.id);
   SELECT id INTO STRICT book FROM public.accounts WHERE organization_id=org AND user_id=actor
     AND deleted_at IS NULL AND stopped_at IS NULL AND NOT is_virtual ORDER BY is_default DESC NULLS LAST,id LIMIT 1;
   IF NOT app_private.org_work_flag_v1(org,'turnover') THEN
