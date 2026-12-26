@@ -330,13 +330,17 @@ test('TEST owner: single invoice and Excel change11→12, preserve manual20k and
   const createdResponse = await singlePromise; expect(createdResponse.status()).toBe(200);
   const created = await createdResponse.json() as { invoice_id: string };
   await expect(single).toHaveCount(0);
-  const saved = await audit.get<{ id: string; invoice_number: string; contract_id: string; billing_month: string; invoice_support_amount: number; manual_discount_amount: number; credit_discount_amount: number }[]>(
-    `invoices?select=id,invoice_number,contract_id,billing_month,invoice_support_amount,manual_discount_amount,credit_discount_amount&id=eq.${created.invoice_id}&organization_id=eq.${f.organization_id}&deleted_at=is.null`);
+  // No service fee is configured for this building. Only rent and water are billable.
+  const saved = await audit.get<{ id: string; invoice_number: string; contract_id: string; billing_month: string; invoice_support_amount: number; manual_discount_amount: number; credit_discount_amount: number; total_amount: number }[]>(
+    `invoices?select=id,invoice_number,contract_id,billing_month,invoice_support_amount,manual_discount_amount,credit_discount_amount,total_amount&id=eq.${created.invoice_id}&organization_id=eq.${f.organization_id}&deleted_at=is.null`);
   expect(saved).toEqual([expect.objectContaining({ id: created.invoice_id, contract_id: f.subjects.invoice.contract_id, billing_month: '2026-12',
-    invoice_support_amount: 100000, manual_discount_amount: 20000, credit_discount_amount: 0 })]);
+    invoice_support_amount: 100000, manual_discount_amount: 20000, credit_discount_amount: 0,
+    total_amount: 5_000_000 + 100_000 - 100_000 - 20_000 })]);
   await verifyInvoiceDetails(saved[0], async detail => {
+    await expect(detail.getByRole('row', { name: /Tiền thuê.*5\.000\.000/ })).toBeVisible();
+    await expect(detail.getByRole('row', { name: /Tiền nước.*100\.000/ })).toBeVisible();
     await expect(detail.getByRole('row', { name: /Giảm trừ.*120\.000/ })).toBeVisible();
-    await expect(detail.getByRole('row', { name: /Tổng cộng.*5\.130\.000/ })).toBeVisible();
+    await expect(detail.getByRole('row', { name: /Tổng cộng.*4\.980\.000/ })).toBeVisible();
   });
   }
   const existingExcel = await audit.get<{ id: string; invoice_number: string }[]>(`invoices?select=id,invoice_number&organization_id=eq.${f.organization_id}&contract_id=eq.${f.subjects.excel.contract_id}&billing_month=eq.2026-12&deleted_at=is.null`);
