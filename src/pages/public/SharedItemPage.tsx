@@ -4,7 +4,7 @@
 // =============================================================================
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useParams } from "react-router-dom";
-import { FolderLock } from "lucide-react";
+import { Eye, EyeOff, FolderLock } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -24,6 +24,7 @@ export default function SharedItemPage() {
 function SharedItemView({ urlCode }: { urlCode: string }) {
   const [code, setCode] = useState(urlCode);
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [opened, setOpened] = useState<SharedItem | null>(null);
   const { data: user, isPending: authPending } = useAuth();
@@ -50,6 +51,7 @@ function SharedItemView({ urlCode }: { urlCode: string }) {
       const result = await open({ code, password });
       if (result.status === "OK") { setOpened(result); return; }
       setPassword("");
+      setShowPassword(false);
       if (result.status === "INVALID") setError("ID hoặc mật khẩu không đúng, hoặc lượt chia sẻ đã hết hạn.");
       else setError(result.wait === "DAY" ? "Nhập sai quá nhiều lần. Thử lại sau 24 giờ hoặc xin người gửi mã mới." : "Nhập sai nhiều lần. Thử lại sau 15 phút.");
     } catch (cause) {
@@ -76,14 +78,24 @@ function SharedItemView({ urlCode }: { urlCode: string }) {
           <h1 className="text-lg font-bold">Mở file được chia sẻ</h1>
           <p className="mt-1 text-sm text-muted-foreground">Nhập ID và mật khẩu người gửi đưa cho bạn.</p>
         </div>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="grid gap-3 min-[360px]:grid-cols-2">
           <div className="space-y-1.5">
             <Label htmlFor="shared-code">ID</Label>
             <Input id="shared-code" value={code} autoComplete="off" autoCapitalize="characters" spellCheck={false} autoFocus={!urlCode} className={FIELD} onChange={(event) => setCode(normalizeCode(event.target.value))} />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="shared-password">Mật khẩu</Label>
-            <Input id="shared-password" value={password} autoComplete="off" autoCapitalize="characters" spellCheck={false} autoFocus={Boolean(urlCode)} className={FIELD} onChange={(event) => setPassword(normalizeCode(event.target.value))} />
+            <div className="relative">
+              <Input id="shared-password" type={showPassword ? "text" : "password"} value={password}
+                autoComplete="off" autoCapitalize="characters" spellCheck={false} autoFocus={Boolean(urlCode)}
+                className="h-14 pl-2 pr-11 text-center font-mono text-2xl uppercase tracking-[0.2em]"
+                onChange={(event) => setPassword(normalizeCode(event.target.value))} />
+              <button type="button" aria-controls="shared-password" aria-label={showPassword ? "Ẩn mật khẩu" : "Hiện mật khẩu"}
+                className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-md text-muted-foreground hover:text-foreground"
+                onClick={() => setShowPassword(visible => !visible)}>
+                {showPassword ? <EyeOff className="h-5 w-5" aria-hidden="true" /> : <Eye className="h-5 w-5" aria-hidden="true" />}
+              </button>
+            </div>
           </div>
         </div>
         {error && <p role="alert" className="rounded-md border border-destructive/40 p-2 text-sm text-destructive">{error}</p>}

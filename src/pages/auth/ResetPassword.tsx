@@ -246,16 +246,18 @@ const ResetPassword = () => {
                   placeholder="Nhập mật khẩu mới"
                   value={formData.password}
                   onChange={(e) => handleChange('password', e.target.value)}
-                  className={errors.password ? 'border-red-500' : ''}
+                  className={errors.password ? 'pr-11 border-red-500' : 'pr-11'}
                   autoComplete="new-password"
                   autoFocus
                 />
                 <button
                   type="button"
+                  aria-label={showPassword ? 'Ẩn mật khẩu mới' : 'Hiện mật khẩu mới'}
+                  aria-controls="password"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-700"
+                  className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-md text-muted-foreground hover:text-foreground"
                 >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  {showPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
                 </button>
               </div>
 
@@ -295,15 +297,17 @@ const ResetPassword = () => {
                   placeholder="Nhập lại mật khẩu mới"
                   value={formData.confirmPassword}
                   onChange={(e) => handleChange('confirmPassword', e.target.value)}
-                  className={errors.confirmPassword ? 'border-red-500' : ''}
+                  className={errors.confirmPassword ? 'pr-11 border-red-500' : 'pr-11'}
                   autoComplete="new-password"
                 />
                 <button
                   type="button"
+                  aria-label={showConfirmPassword ? 'Ẩn mật khẩu xác nhận' : 'Hiện mật khẩu xác nhận'}
+                  aria-controls="confirmPassword"
                   onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-700"
+                  className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-md text-muted-foreground hover:text-foreground"
                 >
-                  {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  {showConfirmPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
                 </button>
               </div>
 

@@ -68,6 +68,32 @@ describe('Điều hướng khôi phục mật khẩu', () => {
     expect(forgot).not.toHaveBeenCalled();
   });
 
+  it('đọc đúng tên và điều khiển riêng từng ô mật khẩu mà không gửi biểu mẫu', async () => {
+    auth.getSession.mockResolvedValueOnce({ data: { session: {} } });
+    mount('/reset-password');
+    const password = await screen.findByLabelText<HTMLInputElement>('Mật khẩu mới');
+    const confirm = screen.getByLabelText<HTMLInputElement>('Xác nhận mật khẩu');
+    for (const field of [password, confirm]) fireEvent.change(field, { target: { value: 'DemoOnly123' } });
+    for (const [name, field, other] of [
+      ['mật khẩu mới', password, confirm],
+      ['mật khẩu xác nhận', confirm, password],
+    ] as const) {
+      const button = screen.getByRole('button', { name: 'Hiện ' + name });
+      expect(button.getAttribute('aria-controls')).toBe(field.id);
+      expect(field.type).toBe('password');
+      fireEvent.click(button);
+      expect(field.type).toBe('text');
+      expect(other.type).toBe('password');
+      fireEvent.click(screen.getByRole('button', { name: 'Ẩn ' + name }));
+      expect(field.type).toBe('password');
+      expect(field.value).toBe('DemoOnly123');
+    }
+    expect(reset).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Đặt mật khẩu mới' }));
+    expect(reset).toHaveBeenCalledTimes(1);
+    expect(reset.mock.calls[0][0]).toEqual({ password: 'DemoOnly123' });
+  });
+
   it.each([false, true])('về đăng nhập, không đổi mật khẩu khi có phiên = %s', async (valid) => {
     auth.getSession.mockResolvedValueOnce({ data: { session: valid ? {} : null } });
     mount('/reset-password');
