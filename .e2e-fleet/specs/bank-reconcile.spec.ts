@@ -441,12 +441,12 @@ test('Đối soát chuyển khoản từ tin giả đến V5, gỡ ghép, K1 và
           return { status: response.status, body: await response.json().catch(() => null) };
         }, { api, path, body, signedIn });
       const ask = (browser: Page, x: unknown, signedIn = true) => post(browser, '/rest/v1/rpc/bank_rec_ai_v1', { o: org, x }, signedIn);
-      // Ảnh trắng do trình duyệt tự vẽ, không có chữ hay dữ liệu.
-      const image = await page.evaluate(() => {
-        const canvas = document.createElement('canvas');
-        canvas.width = canvas.height = 16;
-        return canvas.toDataURL('image/jpeg');
-      });
+      // Ảnh trắng 16×16 lấy từ Canvas của Chromium rồi qua cleanJpeg như màn cắt ảnh. Không có chữ hay dữ liệu.
+      const image = 'data:image/jpeg;base64,' +
+        '/9j/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkF' +
+        'BQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCAAQABADASIAAhEBAxEB/8QAFQABAQAA' +
+        'AAAAAAAAAAAAAAAAAAn/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAM' +
+        'AwEAAhEDEQA/AKpgA//Z';
       const edge = (browser: Page, x: { kind: string }, job: Job, signedIn = true) =>
         post(browser, '/functions/v1/bank-reconcile-preview', { o: org, x, jobId: job.jobId, version: job.version,
           ...(x.kind === 'rank' ? {} : { image, maskRev: 'user-1' }) }, signedIn);
