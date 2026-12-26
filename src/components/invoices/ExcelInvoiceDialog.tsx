@@ -214,7 +214,8 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
       // không được tự thêm lại phòng khác khi trạng thái sắp trả đổi.
       const startsManualBatch = patch.selected === true && patch.selectedTouched && !prev.some(r => r.selected);
       const next = startsManualBatch ? prev.map(r => ({ ...r, selectedTouched: true })) : [...prev];
-      const row = { ...prev[idx], ...patch };
+      // Giá và hỗ trợ hiển thị đã được tính lại theo kỳ, bản nháp có thể còn giá kỳ cũ.
+      const row = { ...rows[idx], ...patch };
       if (patch.rent_price !== undefined) row.manualRent = { month: billingMonth, amount: patch.rent_price };
       // Auto-recompute electric_amount unless user manually overrode it.
       if (

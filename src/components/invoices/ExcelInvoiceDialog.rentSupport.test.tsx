@@ -43,6 +43,30 @@ async function loadNovember(onOpenChange = vi.fn()) {
   await screen.findByText('Room');
   await waitFor(() => expect((screen.getByRole('button', { name: /Tạo \d+ hoá đơn/ }) as HTMLButtonElement).disabled).toBe(false));
 }
+it('sửa giảm trừ theo giá và hỗ trợ đang hiển thị sau khi đổi kỳ có giá nhập tay', async () => {
+  const source = await api.load();
+  const contract = source.contracts[0];
+  api.load.mockResolvedValue({ ...source, creditByContract: new Map(), contracts: [{
+    ...contract, rent_support: { ...contract.rent_support, schedule: {
+      ...contract.rent_support.schedule, start_billing_month: '2026-12',
+    } },
+  }] });
+  await loadNovember();
+  fireEvent.change(document.querySelector('input[value="1.000.000"]')!, { target: { value: '100000' } });
+  fireEvent.change(document.querySelector('input[type="month"]')!, { target: { value: '2026-12' } });
+  await waitFor(() => expect(document.querySelector('input[value="1.000.000"]')).toBeTruthy());
+  const discount = document.querySelector<HTMLInputElement>('input[value="300.000"]')!;
+  expect(discount).toBeTruthy();
+  fireEvent.change(discount, { target: { value: '400000' } });
+  expect(discount.value).toBe('400.000');
+  const submit = screen.getByRole('button', { name: 'Tạo 1 hoá đơn' }) as HTMLButtonElement;
+  await waitFor(() => expect(submit.disabled).toBe(false));
+  fireEvent.click(submit);
+  await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
+  expect(api.create.mock.calls[0][0]).toMatchObject({
+    billing_month: '2026-12', discount_amount: 400000, rent_support_context: { manual_discount_amount: '100000' },
+  });
+});
 it('reads one building/month rent map for multiple rooms and writes the combined RENT item', async () => {
   const source = await api.load();
   api.load.mockResolvedValue({ ...source, contracts: [...source.contracts, { id: 'c2', room_id: 'r2', organization_id: 'org1', room: { name: 'Room 2' }, rent_price: 600000 }] });
