@@ -1,12 +1,12 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-26T03:36:37.763Z",
+  "generatedAt": "2026-12-26T03:57:49.219Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1127,
+    "ledger-applied": 1129,
     "unknown": 91,
     "catalog-proven": 210,
     "superseded": 15
@@ -16408,6 +16408,17 @@
       ]
     },
     {
+      "path": "supabase/migrations/20261226022932_cong_no_khong_thu_hoi.sql",
+      "version": "20261226022932",
+      "name": "cong_no_khong_thu_hoi",
+      "scheme": "timestamp14",
+      "sha256": "1db5964af7833684eec8d4a4eff8102f7275543092da8ea8b888c6e6e5e2f9ac",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-26T03:01:48.417Z|bien-nhan-backup"
+      ]
+    },
+    {
       "path": "supabase/migrations/20261226023642_doi_soat_dien_quyet_toan_muon.sql",
       "version": "20261226023642",
       "name": "doi_soat_dien_quyet_toan_muon",
@@ -16427,6 +16438,17 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-26T02:55:21.221Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226034912_giu_doi_soat_dien_khi_dong_no.sql",
+      "version": "20261226034912",
+      "name": "giu_doi_soat_dien_khi_dong_no",
+      "scheme": "timestamp14",
+      "sha256": "07149641f52f4d74d6f38d9553dc3bcc69abf0de645a4daf8c013d6d8e750712",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-26T03:57:27.369Z|bien-nhan-backup"
       ]
     },
     {
