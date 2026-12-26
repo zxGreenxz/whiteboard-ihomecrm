@@ -14,13 +14,20 @@ export const ledgerOptions = {
   meta: { silent: true }, networkMode: 'always' as const,
 };
 
-export function useLedgerAccess(building?: string | null) {
+export function useLedgerControls(building?: string | null) {
   const scope = useReconcile();
   const view = !!scope && canUse(scope.rights, 'bank_reconcile', 'view', building);
   const flag = useBankFlags(scope ?? none, view);
-  if (!scope || !view || !flag.data?.enabled || flag.isError) return null;
-  return { ...scope, aiEnabled: flag.data.aiEnabled === true, owner: flag.data.canManage === true,
-    confirm: canUse(scope.rights, 'bank_reconcile', 'confirm', building) };
+  if (!scope || !view || !flag.data || flag.isError || flag.isPlaceholderData) return { access: null, ownerScope: null };
+  // Chỉ mở cài đặt lần đầu khi máy chủ xác nhận quyền chủ công ty. Không cấp quyền đọc phiếu khi tắt.
+  const ownerScope = flag.data.canManage === true ? scope : null;
+  const access = flag.data.enabled ? { ...scope, aiEnabled: flag.data.aiEnabled === true, owner: !!ownerScope,
+    confirm: canUse(scope.rights, 'bank_reconcile', 'confirm', building) } : null;
+  return { access, ownerScope };
+}
+
+export function useLedgerAccess(building?: string | null) {
+  return useLedgerControls(building).access;
 }
 export type LedgerAccess = NonNullable<ReturnType<typeof useLedgerAccess>>;
 export function eligible(v: IncomeExpenseWithRelations, org: string) {

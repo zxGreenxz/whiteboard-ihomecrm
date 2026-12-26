@@ -1,16 +1,7 @@
 import { createSignedUrlFromStored, parseStorageRef } from '@/lib/storage';
 
-export type Box = { x: number; y: number; w: number; h: number };
-export const initialCrop: Box = { x: 4, y: 6, w: 92, h: 88 };
-const limit = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-
-export function moveBox(box: Box, dx: number, dy: number, resize: boolean): Box {
-  return resize
-    ? { ...box, w: limit(box.w + dx, 2, 100 - box.x), h: limit(box.h + dy, 2, 100 - box.y) }
-    : { ...box, x: limit(box.x + dx, 0, 100 - box.w), y: limit(box.y + dy, 0, 100 - box.h) };
-}
-
-export async function imageSource(value: string, stored: boolean, signal: AbortSignal) {
+async function readBill(value: string, stored: boolean, signal: AbortSignal) {
+  signal.throwIfAborted();
   let url = value;
   if (stored) {
     const ref = parseStorageRef(value);
@@ -19,6 +10,7 @@ export async function imageSource(value: string, stored: boolean, signal: AbortS
       /(?:^|[/-])xac-nhan-noi-bo-|\.pdf(?:$|\?)/i.test(value)
     ) throw new Error();
     url = await createSignedUrlFromStored(value);
+    signal.throwIfAborted();
     if (url === value || new URL(url).protocol !== 'https:') throw new Error();
   } else if (!value.startsWith('blob:')) throw new Error();
   const response = await fetch(url, { signal, credentials: 'omit', redirect: 'error' });
@@ -26,13 +18,14 @@ export async function imageSource(value: string, stored: boolean, signal: AbortS
   const blob = await response.blob();
   if (!/^image\/(jpeg|png|webp)$/i.test(blob.type)) throw new Error();
   signal.throwIfAborted();
-  return URL.createObjectURL(blob);
+  return blob;
 }
 
-// Chrome có thể gắn ICC vào JPEG của Canvas. Bỏ các đoạn APP và COM trước khi xem.
+// Chrome có thể gắn ICC vào JPEG của Canvas. Bỏ các đoạn APP và COM trước khi gửi.
 export function cleanJpeg(url: string) {
   if (!url.startsWith('data:image/jpeg;base64,')) throw new Error();
   const raw = atob(url.slice(23)), byte = (i: number) => raw.charCodeAt(i);
+  if (!raw.startsWith('\xff\xd8') || !raw.endsWith('\xff\xd9')) throw new Error();
   let clean = raw.slice(0, 2);
   for (let i = 2; i < raw.length - 3;) {
     if (byte(i) !== 255) throw new Error();
@@ -50,32 +43,43 @@ export function cleanJpeg(url: string) {
   throw new Error();
 }
 
-export function renderCrop(img: HTMLImageElement, boxes: Box[]) {
-  const [keep, ...masks] = boxes;
-  const sx = img.naturalWidth / 100, sy = img.naturalHeight / 100;
-  const scale = Math.min(1, 1600 / Math.max(keep.w * sx, keep.h * sy));
+function fullFrame(img: HTMLImageElement) {
+  const { naturalWidth: width, naturalHeight: height } = img;
+  if (!width || !height) throw new Error();
+  const scale = Math.min(1, 1600 / Math.max(width, height));
   const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.floor(keep.w * sx * scale));
-  canvas.height = Math.max(1, Math.floor(keep.h * sy * scale));
+  canvas.width = Math.max(1, Math.round(width * scale));
+  canvas.height = Math.max(1, Math.round(height * scale));
   const ctx = canvas.getContext('2d');
-  if (!ctx || !sx || !sy) throw new Error();
+  if (!ctx) throw new Error();
   ctx.fillStyle = '#fff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(img, keep.x * sx, keep.y * sy, keep.w * sx, keep.h * sy, 0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = '#000';
-  for (const box of masks) {
-    const x = canvas.width / keep.w, y = canvas.height / keep.h;
-    // Che lấn hai điểm ảnh để phủ cả viền khử răng cưa.
-    ctx.fillRect(
-      Math.floor((box.x - keep.x) * x) - 2,
-      Math.floor((box.y - keep.y) * y) - 2,
-      Math.ceil(box.w * x) + 5,
-      Math.ceil(box.h * y) + 5,
-    );
-  }
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
   for (const q of [0.92, 0.82, 0.7, 0.55]) {
     const clean = cleanJpeg(canvas.toDataURL('image/jpeg', q));
     if (clean) return clean;
   }
-  throw new Error();
+  throw new RangeError('JPEG exceeds 2 MiB');
+}
+
+export async function prepareBillImage(value: string, stored: boolean, signal: AbortSignal) {
+  const blob = await readBill(value, stored, signal);
+  signal.throwIfAborted();
+  const img = new Image();
+  const local = URL.createObjectURL(blob);
+  // Chỉ thu hồi URL tạm của bản đọc. URL ảnh trong phiếu vẫn do màn hình nhập quản lý.
+  const release = () => {
+    img.removeAttribute('src');
+    URL.revokeObjectURL(local);
+  };
+  signal.addEventListener('abort', release, { once: true });
+  try {
+    img.src = local;
+    await img.decode();
+    signal.throwIfAborted();
+    return fullFrame(img);
+  } finally {
+    signal.removeEventListener('abort', release);
+    if (!signal.aborted) release();
+  }
 }
