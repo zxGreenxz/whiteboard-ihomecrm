@@ -166,6 +166,7 @@ export class CameraLiveConnection {
   private statsTimer: ReturnType<typeof setInterval> | undefined;
   private stopped = false;
   private renewing = false;
+  private transportLost = false;
   private checking = false;
   private starting: Promise<void> | undefined;
   private releasing: Promise<void> | undefined;
@@ -193,7 +194,12 @@ export class CameraLiveConnection {
         audioState();
       };
       peer.onconnectionstatechange = () => {
-        if (peer.connectionState === "failed" && !this.stopped) void this.transportFailed();
+        if (peer.connectionState !== "failed" || this.stopped || this.transportLost) return;
+        this.transportLost = true;
+        clearInterval(this.renewTimer);
+        clearInterval(this.statsTimer);
+        this.options.onState("stalled", "Đang kiểm tra kết nối video…");
+        void this.renew();
       };
       const localOffer = await peer.createOffer();
       if (this.stopped) return;
@@ -230,14 +236,15 @@ export class CameraLiveConnection {
       this.sessionId = session.id;
       if (this.stopped) { void this.releaseSession(); return; }
       await peer.setRemoteDescription({ type: "answer", sdp: session.answer });
-      if (this.stopped) return;
+      if (this.stopped || this.transportLost) return;
       this.renewTimer = setInterval(() => { void this.renew(); }, 25_000);
       let frames = 0; let changedAt = Date.now(); let stalled = false;
       this.statsTimer = setInterval(() => {
-        if (this.checking || this.stopped) return;
+        if (this.checking || this.stopped || this.transportLost) return;
         this.checking = true;
         void peer.getStats().then((report) => {
-          if (this.stopped) return;
+          // Kết quả đo cũ không được bật lại hình hoặc che mất lý do cổng từ chối phiên.
+          if (this.stopped || this.transportLost) return;
           let decoded = 0;
           report.forEach((row) => { if (row.type === "inbound-rtp" && row.kind === "video" && typeof row.framesDecoded === "number") decoded += row.framesDecoded; });
           if (decoded > frames) {
@@ -248,7 +255,7 @@ export class CameraLiveConnection {
             this.options.onState("stalled", frames ? "Đang mất hình ảnh mới." : "Chưa nhận được hình ảnh. Kiểm tra hỗ trợ H.265 của trình duyệt hoặc thử mạng khác.");
           }
           if (Date.now() - changedAt > 30_000) this.fail("Không nhận được hình ảnh mới. Bấm xem lại để kết nối.");
-        }).catch(() => { if (!this.stopped) this.fail("Không đọc được trạng thái video."); }).finally(() => { this.checking = false; });
+        }).catch(() => { if (!this.stopped && !this.transportLost) this.fail("Không đọc được trạng thái video."); }).finally(() => { this.checking = false; });
       }, 2000);
     } catch (error) {
       if (!this.stopped) this.fail(error instanceof CameraLiveError ? error.message : "Không thể phát video trên trình duyệt này.", error instanceof CameraLiveError ? error.code : undefined);
@@ -262,28 +269,24 @@ export class CameraLiveConnection {
     if (this.stopped) throw new CameraLiveError("SESSION_EXPIRED");
     return result;
   }
-  private async renew() {
-    if (this.renewing || !this.sessionId || this.stopped) return;
-    this.renewing = true;
-    try { await liveRequest(`/sessions/${this.sessionId}/renew`, "POST", undefined, this.abort.signal, undefined, undefined, this.options.accessToken); }
-    catch (error) { if (!this.stopped) this.fail(error instanceof CameraLiveError ? error.message : "Phiên xem bị ngắt.", error instanceof CameraLiveError ? error.code : undefined); }
-    finally { this.renewing = false; }
-  }
   /**
-   * Cổng đóng luồng (máy khác thay chỗ, hết lease) thì phía trình duyệt cũng kết thúc bằng "failed", khoảng 16 giây sau
-   * và thường trước kỳ gia hạn kế tiếp. Hỏi cổng trước khi đổ cho mạng của người xem: chỉ khi cổng nói rõ phiên đã
-   * kết thúc mới báo theo mã đó; cổng bận, chưa xác minh được hay không gọi được thì vẫn là lỗi đường truyền.
+   * WebRTC cũng báo "failed" khi cổng đóng phiên. Nếu đang gia hạn, dùng luôn kết quả
+   * đó để phân biệt mất quyền với lỗi đường truyền. Mỗi phiên chỉ hỏi cổng một lần
+   * trong lúc chờ, kể cả khi trình duyệt báo lỗi nhiều lần.
    */
-  private async transportFailed() {
-    const id = this.sessionId;
-    if (id) {
-      try { await liveRequest(`/sessions/${id}/renew`, "POST", undefined, this.abort.signal, undefined, undefined, this.options.accessToken); }
-      catch (error) {
-        if (this.stopped) return;
-        if (error instanceof CameraLiveError && SESSION_ENDED.includes(error.code)) { this.fail(error.message, error.code); return; }
+  private async renew() {
+    if (this.renewing || this.stopped) return;
+    this.renewing = true;
+    try {
+      if (this.sessionId) await liveRequest(`/sessions/${this.sessionId}/renew`, "POST", undefined, this.abort.signal, undefined, undefined, this.options.accessToken);
+    } catch (error) {
+      if (this.stopped) return;
+      if (!this.transportLost || (error instanceof CameraLiveError && SESSION_ENDED.includes(error.code))) {
+        this.fail(error instanceof CameraLiveError ? error.message : "Phiên xem bị ngắt.", error instanceof CameraLiveError ? error.code : undefined);
+        return;
       }
-    }
-    if (!this.stopped) this.fail("Không thiết lập được đường truyền video. Hãy thử lại hoặc đổi mạng.");
+    } finally { this.renewing = false; }
+    if (this.transportLost && !this.stopped) this.fail("Không thiết lập được đường truyền video. Hãy thử lại hoặc đổi mạng.");
   }
   private fail(message: string, code?: string) { this.stop(); if (code) this.options.onErrorCode?.(code); this.options.onState("error", message); }
   private releaseSession(): Promise<void> {

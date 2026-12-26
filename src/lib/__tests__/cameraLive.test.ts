@@ -117,6 +117,72 @@ describe("live camera browser lifecycle", () => {
       expect(network.onState).toHaveBeenLastCalledWith("error", "Không thiết lập được đường truyền video. Hãy thử lại hoặc đổi mạng.");
     }
   });
+  it.each([
+    { first: "gia hạn", result: "hết quyền" },
+    { first: "mất kết nối", result: "còn phiên" },
+    { first: "gia hạn", result: "cổng bận" },
+    { first: "mất kết nối", result: "đã dừng" },
+  ])("gộp kiểm tra phiên đang chờ khi $first xảy ra trước, kết quả $result", async ({ first, result }) => {
+    const callbacks = { ...options(), onErrorCode: vi.fn() };
+    const connection = new CameraLiveConnection(callbacks);
+    await connection.start();
+    const peer = Peer.instances[0]!;
+    let finish!: (response: Response) => void;
+    const pending = new Promise<Response>((resolve) => { finish = resolve; });
+    request.mockClear().mockImplementation(async (url) => String(url).endsWith("/renew") ? pending : Response.json({ stopped: true }));
+    await vi.advanceTimersByTimeAsync(first === "gia hạn" ? 25_000 : 24_900);
+    peer.connectionState = "failed";
+    peer.onconnectionstatechange!();
+    peer.onconnectionstatechange!();
+    await vi.advanceTimersByTimeAsync(150);
+    if (result === "đã dừng") await connection.stop();
+    finish(result === "còn phiên" ? Response.json({ expiresAt: Date.now() + 75_000 })
+      : result === "cổng bận" ? Response.json({ code: "CAMERA_BUSY" }, { status: 429 })
+        : Response.json({ code: "CAMERA_ACCESS_DENIED" }, { status: 403 }));
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(request.mock.calls.map(([url, init]) => [init?.method, String(url).split("/sessions/")[1]])).toEqual([
+      ["POST", sessionId + "/renew"], ["DELETE", sessionId],
+    ]);
+    expect(peer.close).toHaveBeenCalledOnce();
+    expect(callbacks.onState.mock.calls.filter(([state]) => state === "error")).toHaveLength(result === "đã dừng" ? 0 : 1);
+    if (result === "hết quyền") {
+      expect(callbacks.onErrorCode).toHaveBeenCalledWith("CAMERA_ACCESS_DENIED");
+      expect(callbacks.onState).toHaveBeenLastCalledWith("error", "Bạn không còn quyền xem camera này.");
+    } else {
+      expect(callbacks.onErrorCode).not.toHaveBeenCalled();
+      if (result !== "đã dừng") expect(callbacks.onState).toHaveBeenLastCalledWith("error", "Không thiết lập được đường truyền video. Hãy thử lại hoặc đổi mạng.");
+    }
+  });
+  it.each(["không có hình", "khung hình cũ", "lỗi đọc"])("không để thống kê video lấn át kết quả kiểm tra quyền đang chờ khi %s", async (scenario) => {
+    const callbacks = { ...options(), onErrorCode: vi.fn(), accessToken: "cs_test" };
+    const connection = new CameraLiveConnection(callbacks);
+    await connection.start();
+    const peer = Peer.instances[0]!;
+    let resumeStats: (() => void) | undefined;
+    if (scenario !== "không có hình") {
+      peer.getStats.mockImplementationOnce(async () => {
+        await new Promise<void>((resolve) => { resumeStats = resolve; });
+        if (scenario === "lỗi đọc") throw new Error("peer lost");
+        return new Map([["video", { type: "inbound-rtp", kind: "video", framesDecoded: 25 }]]);
+      });
+    }
+    let finish!: (response: Response) => void;
+    request.mockImplementationOnce(() => new Promise<Response>((resolve) => { finish = resolve; }));
+    await vi.advanceTimersByTimeAsync(25_000);
+    peer.connectionState = "failed";
+    peer.onconnectionstatechange!();
+    peer.getStats.mockClear();
+    resumeStats?.();
+    await vi.advanceTimersByTimeAsync(8_000);
+    finish(Response.json({ code: "SHARE_ENDED" }, { status: 403 }));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(callbacks.onErrorCode).toHaveBeenCalledWith("SHARE_ENDED");
+    expect(callbacks.onState).toHaveBeenCalledWith("stalled", "Đang kiểm tra kết nối video…");
+    expect(callbacks.onState).not.toHaveBeenCalledWith("playing");
+    expect(callbacks.onState).toHaveBeenLastCalledWith("error", "Lượt chia sẻ đã hết hạn hoặc đã bị thu hồi.");
+    expect(peer.getStats).not.toHaveBeenCalled();
+    expect(peer.close).toHaveBeenCalledOnce();
+  });
   it("bounds retries, cancels retry on stop, and never retries permission or uncertain network failures", async () => {
     const playback = { start: "2026-10-20T01:00:00Z", end: "2026-10-20T02:00:00Z", speed: 8 };
     request.mockImplementation(async () => Response.json({ code: "CAMERA_UNAVAILABLE" }, { status: 502 }));
