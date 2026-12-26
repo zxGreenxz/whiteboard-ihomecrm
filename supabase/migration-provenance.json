@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-26T02:22:40.234Z",
+  "generatedAt": "2026-12-26T02:48:27.953Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1124,
-    "unknown": 92,
+    "ledger-applied": 1125,
+    "unknown": 91,
     "catalog-proven": 210,
     "superseded": 15
   },
@@ -16402,11 +16402,9 @@
       "name": "admin_ky_kqkd_hoa_hong_moi_gioi",
       "scheme": "timestamp14",
       "sha256": "92bd45daac5d6593c2d8687efe33d21e50db1c9b810c96e62790fcbcd2bb76f6",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:app_private.thu_chi_hach_toan_moi_gioi_v1",
-        "function:app_private.thu_chi_kiem_ky_moi_gioi_v1"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-26T02:43:37.286Z|bien-nhan-backup"
       ]
     },
     {
