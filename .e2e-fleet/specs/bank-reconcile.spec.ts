@@ -435,7 +435,8 @@ test('Đối soát chuyển khoản từ tin giả đến V5, gỡ ghép, K1 và
           const token = signedIn ? JSON.parse(localStorage.getItem(key) || '{}').access_token : api.key;
           if (!token) throw Error('Thiếu JWT của phiên thử');
           const response = await fetch(api.url + path, { method: 'POST', redirect: 'error', body: JSON.stringify(body),
-            headers: { apikey: api.key, 'content-type': 'application/json', 'content-profile': 'public',
+            headers: { apikey: api.key, 'content-type': 'application/json',
+              ...(path.startsWith('/rest') ? { 'content-profile': 'public' } : {}),
               ...(signedIn || path.startsWith('/functions') ? { authorization: 'Bearer ' + token } : {}) } });
           return { status: response.status, body: await response.json().catch(() => null) };
         }, { api, path, body, signedIn });
