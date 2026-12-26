@@ -121,10 +121,12 @@ const STRONG_TX = rx(`${LB}(?:bien dong so du|ghi co|ghi no|bao co|bao no|so du 
 // "pin" chỉ tính khi có mã số theo sau, để "MUA PIN DIEN THOAI" không bị coi là OTP.
 const OTP_WORDS = 'otp|ma xac (?:thuc|nhan)|ma bao mat|mat khau|passcode|pin(?=[^\\d\\n]{0,10}\\d{4,8}(?!\\d))';
 // Mã có thể đứng sau nhãn hoặc trước cụm "đây là mã OTP". Ưu tiên mã ngay sau nhãn.
-const AUTH_OWNER = '(?: cua (?:ban|quy khach|qk))?(?: la)?[ :=-]*';
+// "Mua pin điện thoại" không phải nhãn mã PIN.
+const PIN_VALUE = /(?:\bpin[\s.:=-]+\d(?:[ -]?\d){3,7}\b|\b\d(?:[ -]?\d){3,7}[\s.:=-]+pin\b)/;
+const AUTH_OWNER = '(?: giao dich)?(?: cua (?:ban|quy khach|qk))?(?: la)?[ :=-]*';
 const AUTH_VALUE = rx(`${LB}(?:${OTP_WORDS}|verification code)${AUTH_OWNER}(\\d{4,8})(?![a-z0-9]|[.,]\\d| (?:vnd|dong)\\b)` +
   `|${LB}(\\d{4,8})(?=[ .;,:-]+(?:(?:day )?la )?(?:ma )?(?:otp|xac thuc|xac nhan|bao mat|passcode)\\b(?!${AUTH_OWNER}\\d{4,8}\\b))`, 'g');
-const PENDING_AUTH = /\b(?:cho (?:xac nhan|xac thuc|duyet)|hieu luc trong|chua (?:hoan tat|chuyen tien|xac nhan)|nhap (?:ma )?otp|de (?:xac (?:nhan|thuc)|nhan|chuyen|thanh toan)|(?<!ma )xac nhan (?:chuyen|thanh toan|ghi (?:no|co))|(?:vui long|yeu cau|hay) xac (?:nhan|thuc))\b/;
+const PENDING_AUTH = /\b(?:cho (?:xac nhan|xac thuc|duyet)|hieu luc trong|chua (?:hoan tat|chuyen tien|xac nhan)|nhap (?:ma )?otp|de (?:xac (?:nhan|thuc) (?:giao dich|gd|ck|chuyen|thanh toan|ghi|lenh)|nhan|chuyen|thanh toan)|(?<!ma )xac nhan (?:chuyen|thanh toan|ghi (?:no|co))|(?:vui long|yeu cau|hay) xac (?:nhan|thuc))\b/;
 const AUTH_NOTICE = /\b(?:thanh cong|da hoan tat|khong (?:can|yeu cau|bao gio) (?:nhap|cung cap|dung))\b/;
 const OTP_RE = rx(`${LB}(?:${OTP_WORDS}|ma kich hoat|verification code|one[- ]time)(?![a-z])`);
 const OTP_CODE = rx(`${LB}(?:${OTP_WORDS})[^\\d\\n]{0,30}(\\d{4,8})(?!\\d)|(?<!\\d)(\\d{4,8})\\s+(?:la\\s+)?(?:ma\\s+)?(?:otp|xac thuc|bao mat|passcode)`, 'g');
@@ -407,6 +409,17 @@ function labelledDescription(t: string, f: string, codes: ReadonlySet<string>, r
   return best?.value ?? null;
 }
 
+// Tin chứa mã xác thực không được lấy mô tả từ các dòng không có nhãn.
+// Giữ tên đơn hàng có số nếu nhận diện được mã khác ở ngoài phần mô tả.
+function safeDescription(value: string | null, verified: ReadonlySet<string>): string | null {
+  if (!value || !/\p{L}/u.test(value) || PIN_VALUE.test(fold(value))) return null;
+  for (const hit of value.matchAll(/\d(?:[ .-]?\d){3,}/g)) {
+    const digits = hit[0].replace(/\D/g, '');
+    if (!verified.size || verified.has(digits)) return null;
+  }
+  return value;
+}
+
 function fallbackDescription(t: string, f: string, amount: Money, balance: Money | undefined, codes: ReadonlySet<string>): string | null {
   // Nội dung trong ngoặc ngay sau số tiền (kiểu Agribank).
   const paren = /^\s*\(([^()\n]{2,})\)/.exec(f.slice(amount.end));
@@ -539,7 +552,9 @@ function summarize(payload: Record<string, unknown>): BankSummary | null {
     amount: amount.value,
     balance: balance ? (balance.sign === '-' ? -balance.value : balance.value) : null,
     account: findAccount(outsideDetails, flow, allCodes.values, money),
-    description: labelled ?? fallbackDescription(t, f, amount, balance, codes),
+    description: OTP_RE.test(f) || PIN_VALUE.test(f)
+      ? safeDescription(labelled, allCodes.values)
+      : labelled ?? fallbackDescription(t, f, amount, balance, codes),
     bank: findBank(),
     transactedAt: timestamp(f),
   };

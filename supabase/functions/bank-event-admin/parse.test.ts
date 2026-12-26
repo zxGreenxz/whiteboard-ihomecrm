@@ -349,6 +349,8 @@ Deno.test('Nội dung rỗng sau khi bỏ OTP vẫn không cung cấp số tài 
 
 Deno.test('Yêu cầu OTP còn chờ xác thực không phải thông báo tiền vào, tiền ra', () => {
  for (const body of [
+  'OTP 674283 để xác nhận GD -250000 VND.',
+  'OTP 674283 để xác thực CK +250000 VND.',
   'OTP 674283 cho giao dịch chuyển tiền -250000 VND. Hiệu lực trong 2 phút.',
   'Mã OTP: 674283. Giao dịch -250000 VND đang chờ duyệt.',
   'Vui lòng xác nhận giao dịch -250000 VND bằng OTP 674283',
@@ -364,6 +366,7 @@ Deno.test('Yêu cầu OTP còn chờ xác thực không phải thông báo tiề
 
 Deno.test('Giữ tin đã hoàn tất hoặc kèm cảnh báo, bỏ mã ở dòng sau và trước nhãn', () => {
  for (const body of [
+  'TK 0000xxxx5678 +250000 VND. Mã xác nhận giao dịch 123456. Liên hệ ngân hàng để xác nhận thông tin.',
   'Không cần nhập OTP để nhận tiền. TK 12345678 +250000 VND. Số dư 2000000 VND.',
   'TK 0000xxxx5678 +250000 VND. ND: Mua hàng. | Không chia sẻ OTP để nhận tiền. SD: 12345678',
   'TK 0000xxxx5678 ghi nợ -250000 VND thành công. Số dư 2000000 VND. Xác nhận chuyển tiền thành công bằng OTP 674283.',
@@ -376,5 +379,19 @@ Deno.test('Giữ tin đã hoàn tất hoặc kèm cảnh báo, bỏ mã ở dòn
   assert.equal(summary?.amount,250000,body);
   assert.equal(summary?.account,'••5678',body);
   assert.ok(!summary?.description?.includes('674283'),body);
+ }
+});
+
+Deno.test('Tin có mã xác thực không lấy mã xuống dòng hay tách cụm làm mô tả', () => {
+ for (const label of ['Mã OTP giao dịch của bạn là', 'Mã xác thực', 'Mã bảo mật', 'Mã kích hoạt', 'Verification code', 'One-time code', 'PIN']) {
+  for (const digits of ['674283', '674 283', '674-283']) {
+   for (const detail of [label + '\n' + digits, 'ND: ' + digits + '. ' + label, 'ND: ' + digits + '\n' + label]) {
+    const body = 'TK 0000xxxx5678 -250000 VND. ' + detail;
+    const summary = summarizeBankPayload(sms('ACB',body));
+    assert.equal(summary?.amount,250000,body);
+    assert.equal(summary?.account,'••5678',body);
+    assert.equal(summary?.description,null,body);
+   }
+  }
  }
 });
