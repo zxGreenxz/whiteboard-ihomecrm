@@ -122,6 +122,10 @@ it('keeps batch receipts with their rows and explains locked rooms across batche
   expect(boxes()).toEqual(['false', 'false', 'true', 'false']);
   expect(row('P101').textContent).not.toContain('Đã tạo hoá đơn');
   expect(row('P102').textContent).not.toContain('Chưa rõ kết quả P102');
+  // Qua thêm một kỳ cũng không được tự đưa ba dòng từng khoá vào lô của P103.
+  fireEvent.change(month(), { target: { value: '2027-01' } });
+  expect(boxes()).toEqual(['false', 'false', 'true', 'false']);
+  expect(create(1)).toBeTruthy();
   const all = document.querySelector('thead button[role="checkbox"]') as HTMLButtonElement;
   fireEvent.click(all); expect(boxes()).toEqual(['true', 'true', 'true', 'true']);
   fireEvent.change(month(), { target: { value: '2026-11' } });

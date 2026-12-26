@@ -101,7 +101,7 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
   // Phòng đã khoá ở kỳ `month` không tự chọn lại và mang theo lỗi của lần tạo trước.
   const lockRows = (list: RowData[], month: string) => list.map(row => {
     const key = `${month}:${row.contract_id}`;
-    return lockedContractsRef.current.has(key) ? { ...row, selected: false, selectedTouched: false, submit_error: lockedContractsRef.current.get(key) } : row;
+    return lockedContractsRef.current.has(key) ? { ...row, selected: false, selectedTouched: true, submit_error: lockedContractsRef.current.get(key) } : row;
   });
   const isLocked = (row: RowData) => lockedContractsRef.current.has(`${billingMonth}:${row.contract_id}`);
 
@@ -232,7 +232,15 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
   const selectableRows = rows.filter(canSelectInBulk);
   const allSelected = selectableRows.length > 0 && selectableRows.every((r) => r.selected);
   const toggleAll = () =>
-    setRows((prev) => prev.map((r) => canSelectInBulk(r) ? { ...r, selected: !allSelected } : r));
+    setRows((prev) => prev.map((row) => {
+      if (isLocked(row)) return row;
+      // Bỏ chọn cả bảng rồi đổi kỳ không được tự thêm phòng vào lô.
+      // Giữ riêng các phòng sắp trả đã được tích tay.
+      if (allSelected && !row.selected) return { ...row, selectedTouched: true };
+      if (!canSelectInBulk(row)) return row;
+      // Khi chọn lại cả bảng, vẫn loại phòng sắp trả ở kỳ mới.
+      return { ...row, selected: !allSelected, selectedTouched: allSelected };
+    }));
   const today = vnTodayISO();
 
   const handleClose = () => {
@@ -336,7 +344,7 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
                 else if (loaded && BILLING_MONTH_PATTERN.test(month)) setRows(previous => lockRows(previous.map(row => ({
                   ...row,
                   ...requoteExcelRowSupport(row, month),
-                  selected: row.selectedTouched || isLocked(row) ? row.selected : !moveOutInPeriod(row, month),
+                  selected: row.selectedTouched ? row.selected : !moveOutInPeriod(row, month),
                   submit_error: undefined,
                 })), month));
               }}

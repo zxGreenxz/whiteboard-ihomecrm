@@ -347,9 +347,13 @@ test('TEST owner: single invoice and Excel change11→12, preserve manual20k and
   await expect(row.getByText(/Hỗ trợ 100.000đ · Giảm khác 20.000đ · Credit 0đ/)).toBeVisible();
   await expect.poll(async () => numeric(await discount.inputValue())).toBe('120000');
   if (!existingExcel.length) {
-  const excelPromise = rpcResponse(page, 'create_invoice_v1');
-  await excel.getByRole('button', { name: /Tạo.*hoá đơn/ }).click(); expect((await excelPromise).status()).toBe(200);
-  await expect(excel).toHaveCount(0);
+    await expect(row.getByRole('checkbox')).toBeChecked();
+    const create = excel.getByRole('button', { name: 'Tạo 1 hoá đơn', exact: true });
+    await expect(create).toBeEnabled();
+    const excelPromise = rpcResponse(page, 'create_invoice_v1');
+    await create.click();
+    expect((await excelPromise).status()).toBe(200);
+    await expect(excel).toHaveCount(0);
   } else {
     // Attempt14 already committed this exact Excel invoice. Exercise the real
     // period/manual-discount UI again, then leave without another create call.
