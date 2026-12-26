@@ -20,7 +20,6 @@ const BuildingRoute = lazy(() => import("@/components/network-center/BuildingWor
 // Cài đặt cảnh báo camera cấp công ty: chunk riêng, chỉ tải khi mở trang.
 const CameraAlertSettingsRoute = lazy(() => import("@/components/network-center/camera-alerts/CameraAlertSettingsRoute"));
 
-const NO_ROWS: ReadonlySet<string> = new Set();
 
 export default function NetworkCenterApp() {
   const buildingMatch = useMatch("/network-center/buildings/:buildingId");
@@ -29,11 +28,11 @@ export default function NetworkCenterApp() {
   const fleetRoute = Boolean(useMatch("/network-center"));
   const tab = buildingMatch ? resolveNetworkCenterTab(params.get("tab"))
     : alertsMatch ? "camera-alerts" : fleetRoute ? undefined : "not-found";
-  const [nearby, setNearby] = useState(NO_ROWS);
+  const [nearby, setNearby] = useState<ReadonlySet<string> | null>(null);
   const showRows = useCallback((ids: string[]) => {
-    setNearby(current => current.size === ids.length && ids.every(id => current.has(id)) ? current : new Set(ids));
+    setNearby(current => current?.size === ids.length && ids.every(id => current.has(id)) ? current : new Set(ids));
   }, []);
-  useEffect(() => { if (!fleetRoute) setNearby(NO_ROWS); }, [fleetRoute]);
+  useEffect(() => { if (!fleetRoute) setNearby(null); }, [fleetRoute]);
   const visible = typeof IntersectionObserver === "function" ? nearby : undefined;
   const controller = useNetworkCenter(buildingMatch?.params.buildingId, tab, visible);
   // React.lazy nạp mã trong lúc chờ dữ liệu và chuyển lỗi tải sang biên lỗi của trang.

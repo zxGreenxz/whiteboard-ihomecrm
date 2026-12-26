@@ -128,7 +128,7 @@ export function FleetOverview({ controller, showRows }: { controller: NetworkCen
             <h2 id="fleet-title">Danh sách toà nhà</h2>
           </div>
           <FleetTable fleet={view.fleet} fleetCountsById={fleetCountsById} loadingFleetDetailIds={loadingFleetDetailIds}
-            deferred={controller.deferredFleetDetailIds} showRows={controller.mode === "production" ? showRows : undefined} />
+            deferred={controller.deferredFleetDetailIds} showRows={controller.needsFleetViewport ? showRows : undefined} />
         </section>
       </div>
     </div>

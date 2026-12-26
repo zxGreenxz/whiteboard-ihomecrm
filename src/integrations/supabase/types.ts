@@ -30085,6 +30085,10 @@ export type Database = {
         }
         Returns: Json
       }
+      network_center_fleet_details_v1: {
+        Args: { p_building_ids: string[] }
+        Returns: Json
+      }
       network_center_get_building_v1: {
         Args: { p_building_id: string }
         Returns: Json

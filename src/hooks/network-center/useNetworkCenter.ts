@@ -24,6 +24,7 @@ import type {
 import { resolveNetworkActor } from "@/lib/network-center/actorIdentity";
 import { DemoNetworkCenterRepository } from "@/lib/network-center/demoRepository";
 import {
+  NETWORK_CENTER_FLEET_BATCH_SIZE,
   fleetDetailFromBuilding, mergeNetworkCenterBuilding, networkRouterStatusMatches, refreshNetworkBuildingAge,
   type NetworkCenterBuildingDto, type NetworkFleetDetailDto,
 } from "@/lib/network-center/dto";
@@ -210,7 +211,7 @@ function useFleetDetails(
   buildings: Map<string, PhysicalBuildingRecord>,
   fleetKey: readonly unknown[],
   summaryUpdatedAt: number,
-  visibleIds?: ReadonlySet<string>,
+  visibleIds?: ReadonlySet<string> | null,
 ) {
   const queryClient = useQueryClient();
   const queue = useMemo(() => {
@@ -220,7 +221,7 @@ function useFleetDetails(
       enqueue(() => supabaseNetworkCenterRepository.fetchFleetDetails(ids, signal), signal));
     return { enqueue, batch };
   }, [enabled, actorId]);
-  const { targets, deferredFleetDetailIds, cached, cachedRestrictions } = useMemo(() => {
+  const { targets, deferredFleetDetailIds, cached, cachedRestrictions, needsFleetViewport, waitingForRows } = useMemo(() => {
     const deferred = new Set<string>();
     const cached: Record<string, NetworkBuilding> = {};
     const cachedRestrictions: Record<string, NetworkBuilding["rolloutState"]> = {};
@@ -230,14 +231,19 @@ function useFleetDetails(
       );
       const compact = [...full, "fleet-detail"] as const;
       if (queryClient.getQueryState(compact)) return compact;
-      if (!group || queryClient.getQueryState(full)?.status === "error") return full;
-      return compact;
+      if (!group) return full;
+      // Khi cuộn thêm hàng, giữ yêu cầu đang chạy của tòa vẫn trong tầm nhìn.
+      const state = queryClient.getQueryState(full);
+      return state && (state.status === "error" || state.fetchStatus !== "idle") ? full : compact;
     };
     const requested: FleetSummary[] = [];
+    let needsFleetViewport = false;
     if (queue) {
       for (const row of rows) {
         if (!row.detailNeeded) continue;
-        if (visibleIds && !row.openIncidents && !row.maintenanceActive && !visibleIds.has(row.buildingId)) {
+        const canDefer = visibleIds !== undefined && !row.openIncidents && !row.maintenanceActive;
+        needsFleetViewport ||= canDefer;
+        if (canDefer && !visibleIds?.has(row.buildingId)) {
           // Bỏ theo dõi để hủy cả tác vụ đang xếp hàng. Dùng lại chi tiết còn khớp
           // để một dòng vừa bị lọc ra không lập tức nhảy trở lại với số liệu cũ.
           const state = queryClient.getQueryState<NetworkFleetDetailDto>(keyFor(row));
@@ -259,8 +265,12 @@ function useFleetDetails(
     requested.sort((a, b) => b.openIncidents - a.openIncidents
       || Number(b.maintenanceActive) - Number(a.maintenanceActive)
       || (priority.get(a.buildingId) ?? 0) - (priority.get(b.buildingId) ?? 0));
+    // null là lúc trình duyệt chưa báo các dòng đầu tiên. Ghép vào lô ưu tiên
+    // còn chỗ, tránh gửi riêng rồi hủy và đọc lại ngay ở khung hình kế tiếp.
+    const waitingForRows = visibleIds === null && needsFleetViewport && requested.length < NETWORK_CENTER_FLEET_BATCH_SIZE;
     return {
-      targets: requested.map((row) => ({ row, queryKey: keyFor(row, requested.length > 1) })),
+      needsFleetViewport, waitingForRows,
+      targets: requested.map((row) => ({ row, queryKey: keyFor(row, waitingForRows || requested.length > 1) })),
       deferredFleetDetailIds: deferred as ReadonlySet<string>,
       cached, cachedRestrictions,
     };
@@ -268,12 +278,16 @@ function useFleetDetails(
   const queries = useMemo(() => targets.map(({ row, queryKey }) => {
     const full = queryKey.length > 5 ? queryKey.slice(0, 5) : undefined;
     // Mượn dữ liệu đã mở nhưng không đăng ký N lượt đọc đầy đủ khi làm mới bảng.
-    const seed = full && !queryClient.getQueryState(queryKey)
+    const state = full || waitingForRows ? queryClient.getQueryState(queryKey) : undefined;
+    const seed = full && !state
       ? queryClient.getQueryState<NetworkCenterBuildingDto>(full) : undefined;
     const reuse = seed?.status === "success" && !seed.isInvalidated && seed.data
       && (seed.dataUpdatedAt >= summaryUpdatedAt || !fleetDetailOutdated(row, seed.data, seed.dataUpdatedAt));
     return {
       queryKey,
+      // Bật lại một observer đã tắt sẽ tự gọi lại cả lỗi từ chối quyền,
+      // dù có retryOnMount: false. Giữ nguyên observer lỗi đến lúc thử lại.
+      enabled: !waitingForRows || state?.status === "error",
       ...(reuse && seed.data ? {
         initialData: fleetDetailFromBuilding(seed.data),
         initialDataUpdatedAt: seed.dataUpdatedAt,
@@ -311,7 +325,7 @@ function useFleetDetails(
       meta: { errorDisplay: "inline" },
       ...READ_POLICY,
     };
-  }), [queue, queryClient, targets, fleetKey, summaryUpdatedAt]);
+  }), [queue, queryClient, targets, fleetKey, summaryUpdatedAt, waitingForRows]);
   const combine = useCallback((results: UseQueryResult<NetworkBuilding>[]) => {
     const byId = { ...cached };
     const restricted = { ...cachedRestrictions };
@@ -362,7 +376,7 @@ function useFleetDetails(
   const fleet = useMemo(() => enabled
     ? rows.map((row) => result.byId[row.buildingId] ?? row)
     : rows, [enabled, result.byId, rows]);
-  return { fleet, loadingFleetDetailIds, deferredFleetDetailIds, restricted: result.restricted, isFetching: result.isFetching };
+  return { fleet, loadingFleetDetailIds, deferredFleetDetailIds, needsFleetViewport, restricted: result.restricted, isFetching: result.isFetching };
 }
 
 function isTerminalCommand(job: NetworkJob) {
@@ -372,7 +386,7 @@ function isTerminalCommand(job: NetworkJob) {
 export function useNetworkCenter(
   selectedBuildingId?: string,
   tab: NetworkCenterTab | "camera-alerts" | "not-found" = "overview",
-  visibleFleetIds?: ReadonlySet<string>,
+  visibleFleetIds?: ReadonlySet<string> | null,
 ) {
   const queryClient = useQueryClient();
   const buildingsQuery = useBuildings();
@@ -565,7 +579,7 @@ export function useNetworkCenter(
   // Mã tòa chỉ có khoảng trắng vẫn là đường dẫn tòa sai, không phải bảng chung.
   const showFleet = ready && mode === "production" && selectedBuildingId === undefined
     && tab !== "camera-alerts" && tab !== "not-found";
-  const { fleet: rawFleet, loadingFleetDetailIds, deferredFleetDetailIds, restricted, isFetching: refreshingDetails } = useFleetDetails(
+  const { fleet: rawFleet, loadingFleetDetailIds, deferredFleetDetailIds, needsFleetViewport, restricted, isFetching: refreshingDetails } = useFleetDetails(
     showFleet,
     summaries,
     actor.id,
@@ -944,6 +958,7 @@ export function useNetworkCenter(
     fleetCountsById,
     loadingFleetDetailIds,
     deferredFleetDetailIds,
+    needsFleetViewport,
     isLoadingFleetDetails: loadingFleetDetailIds.size > 0,
     selectedBuilding,
     activeActionIntent: activeIntent,

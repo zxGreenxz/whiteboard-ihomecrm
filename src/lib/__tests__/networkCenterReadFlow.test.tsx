@@ -136,7 +136,7 @@ async function read(name: string, args: Record<string, unknown>): Promise<Networ
   throw new Error("Unexpected RPC");
 }
 
-type Route = { building?: string; tab?: Parameters<typeof useNetworkCenter>[1]; visible?: ReadonlySet<string> };
+type Route = { building?: string; tab?: Parameters<typeof useNetworkCenter>[1]; visible?: ReadonlySet<string> | null };
 function mount(route: Route) {
   return renderHook(({ building, tab, visible }: Route) => useNetworkCenter(building, tab, visible), {
     initialProps: route,
@@ -609,6 +609,99 @@ describe("Trung tâm mạng với QueryClient thật", () => {
     expect(building.interfaces[0]).toMatchObject({
       status: "unknown", rxMbps: 0, txMbps: null, utilizationPercent: null, errors: null, discards: 0,
     });
+  });
+
+  it("quay về bảng không tự đọc lại tòa bị từ chối khi nhận vùng nhìn đầu tiên", async () => {
+    rows[8].openIncidents = 1;
+    fixture.handleRequest.mockImplementation(async (name, args) => name === BATCH
+      ? read(name, { p_building_ids: (args.p_building_ids as string[]).filter(site => site !== id(9)) })
+      : read(name, args));
+    const { result, rerender } = mount({ visible: null });
+    await waitFor(() => expect(result.current.fleet).toHaveLength(12));
+    rerender({ visible: new Set([id(1)]) });
+    await waitFor(() => expect(result.current.fleet[8]?.detailError).toContain("không có quyền"));
+    rerender({ building: id(1), tab: "settings" });
+    await waitFor(() => expect(result.current.selectedBuilding?.settings).toBeTruthy());
+    rerender({ visible: null });
+    expect(result.current.fleet[8]?.detailError).toContain("không có quyền");
+    rerender({ visible: new Set([id(1)]) });
+    await waitFor(() => expect(result.current.isRefreshing).toBe(false));
+    expect(batchIds()).toEqual([[id(9), id(1)]]);
+    expect(result.current.fleet[8]?.detailError).toContain("không có quyền");
+
+    fixture.handleRequest.mockImplementation(read);
+    await act(async () => { await result.current.refreshAll(); });
+    await waitFor(() => expect(result.current.fleet[8]?.router.firmwareComparable).toBe(true));
+    expect(result.current.fleet[8]?.detailError).toBeFalsy();
+    expect(batchIds().flat().filter(key => key === id(9))).toHaveLength(2);
+  });
+
+  it("không lặp yêu cầu đầy đủ bị từ chối của tòa ưu tiên khi bảng bắt đầu hiện", async () => {
+    rows[8].maintenanceActive = true;
+    fixture.handleRequest.mockImplementation(async (name, args) => name === BUILDING ? denied() : read(name, args));
+    const { result, rerender } = mount({ building: id(9), tab: "settings" });
+    await waitFor(() => expect(result.current.buildingQuery.isError).toBe(true));
+    rerender({ visible: null });
+    await waitFor(() => expect(result.current.fleet[8]?.detailError).toContain("không có quyền"));
+    rerender({ visible: new Set([id(1)]) });
+    await waitFor(() => expect(result.current.fleet[0]?.router.firmwareComparable).toBe(true));
+    expect(result.current.fleet[8]?.detailError).toContain("không có quyền");
+    expect(calls(BUILDING)).toHaveLength(1);
+    expect(batchIds()).toEqual([[id(1)]]);
+  });
+
+  it("giữ lượt đọc đang chạy khi cuộn thêm tòa khác vào tầm nhìn", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    fixture.handleRequest.mockImplementation(async (name, args) => {
+      if (name === BUILDING) await gate;
+      return read(name, args);
+    });
+    const { result, rerender } = mount({ visible: new Set([id(1)]) });
+    await waitFor(() => expect(calls(BUILDING)).toHaveLength(1));
+    const first = calls(BUILDING)[0][2];
+    rerender({ visible: new Set([id(1), id(2), id(3)]) });
+    try {
+      await waitFor(() => expect(result.current.fleet[2]?.router.firmwareComparable).toBe(true));
+      expect(first.aborted).toBe(false);
+      expect(batchIds()).toEqual([[id(2), id(3)]]);
+    } finally {
+      release();
+    }
+    await waitFor(() => expect(result.current.fleet[0]?.router.firmwareComparable).toBe(true));
+    expect(calls(BUILDING)).toHaveLength(1);
+    expect(calls(BATCH)).toHaveLength(1);
+  });
+
+  it("mở bảng gom tòa đang mất cùng hàng đầu tiên vào một lượt", async () => {
+    rows[8] = { ...rows[8], openIncidents: 1 };
+    const { result, rerender } = mount({ visible: null });
+    await waitFor(() => expect(result.current.fleet).toHaveLength(12));
+    expect(result.current.loadingFleetDetailIds.has(id(9))).toBe(true);
+    expect(calls(BUILDING)).toHaveLength(0);
+    expect(calls(BATCH)).toHaveLength(0);
+    rerender({ visible: new Set([id(2), id(4)]) });
+    await waitFor(() => expect(result.current.fleet[8].router.firmwareComparable).toBe(true));
+    expect(calls(BUILDING)).toHaveLength(0);
+    expect(batchIds()).toEqual([[id(9), id(2), id(4)]]);
+  });
+
+  it("khi danh sách ở dưới màn hình vẫn đọc sự cố, không tải các tòa khác", async () => {
+    rows[8] = { ...rows[8], openIncidents: 1 };
+    const { result, rerender } = mount({ visible: null });
+    await waitFor(() => expect(result.current.fleet).toHaveLength(12));
+    rerender({ visible: new Set() });
+    await waitFor(() => expect(result.current.fleet[8].router.firmwareComparable).toBe(true));
+    expect(batchIds()).toEqual([[id(9)]]);
+    expect(calls(BUILDING)).toHaveLength(0);
+  });
+
+  it("khi mọi tòa cùng mất vẫn đọc ngay, bỏ theo dõi vùng cuộn", async () => {
+    rows = rows.map(site => ({ ...site, openIncidents: 1 }));
+    const { result } = mount({ visible: null });
+    await waitFor(() => expect(result.current.fleet[11]?.router.firmwareComparable).toBe(true));
+    initialBatch();
+    expect(result.current.needsFleetViewport).toBe(false);
   });
 
   it("chỉ đọc hàng trong tầm nhìn, vẫn luôn đọc tòa có sự cố và đang bảo trì", async () => {
