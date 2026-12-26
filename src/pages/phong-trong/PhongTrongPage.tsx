@@ -1,6 +1,7 @@
 import { hasPrecontractDeposit } from './depositHold';
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
+import { FileCheck2 } from "lucide-react";
 import { Icon } from "./icons";
 import { FilterBar, FloorPlan, ListView, OverviewView, PRICE_BANDS } from "./PhongTrongParts";
 import { DetailSheet, Toast } from "./PhongTrongSheet";
@@ -23,6 +24,7 @@ import type { ExitHoldAction } from "@/components/sale-phong/ExitHoldDialog";
 const OVERVIEW = "__overview__";
 // Chỉ nhân viên trong app mở hộp thoại này; link công khai không tải mã hộp thoại và hook ghi.
 const ExitHoldDialog = lazy(() => import("@/components/sale-phong/ExitHoldDialog"));
+const SaleDepositPage = lazy(() => import("./SaleDepositPage"));
 /** Nhân viên vẫn thấy phòng đang giữ cho khách sang nhượng (máy chủ che "rented" như Lock). */
 const shownInList = (r: Room) => r.status !== "rented" || !!hasPrecontractDeposit(r) || isExitHeld(r);
 
@@ -48,12 +50,30 @@ export default function PhongTrongPage(props: PhongTrongPageProps = {}) {
   usePhongTrongStyles();
   const { token: tokenParam } = useParams<{ token: string }>();
   const token = props.token ?? tokenParam;
+  const [params, setParams] = useSearchParams();
+  const requestInUrl = params.get("giay-coc") === "1";
+  // Giữ biểu mẫu khi bấm Back để nó có thể về bước sửa hoặc hỏi trước khi bỏ.
+  const [keepRequest, setKeepRequest] = useState(false);
+  const [requestRoom, setRequestRoom] = useState<Pick<Room, 'id' | 'buildingId'> | null>(null);
+  const allowRequest = !!token && !props.embedded && props.buildings === undefined;
+  const showRequest = allowRequest && (requestInUrl || keepRequest);
+  useEffect(() => { if (requestInUrl) setKeepRequest(true); }, [requestInUrl]);
+  const toggleRequest = (open: boolean) => {
+    setKeepRequest(open);
+    if (!open) setRequestRoom(null);
+    if (open === requestInUrl) return;
+    const next = new URLSearchParams(params);
+    if (open) next.set("giay-coc", "1");
+    else next.delete("giay-coc");
+    setParams(next, { replace: !open });
+  };
   const isEmbedded = !!props.embedded;
   // In-app: chỉ gọi RPC token khi KHÔNG được truyền sẵn buildings.
   const { data, isLoading, isError, error, refetch, readFresh } = usePhongTrong(props.buildings ? undefined : token);
   // Dữ liệu truyền vào, kể cả [], là kết quả có chủ đích của màn hình in-app.
   const sourced = props.buildings ?? data;
   const buildings = sourced ?? [];
+  const hasBuildings = buildings.length > 0;
 
   const [propId, setPropId] = usePersistedState<string>("flt:phong-trong:propId", OVERVIEW);
   const [view, setView] = usePersistedState<"map" | "list">("flt:phong-trong:view", "list");
@@ -134,7 +154,7 @@ export default function PhongTrongPage(props: PhongTrongPageProps = {}) {
       };
     });
     return () => cleanups.forEach((c) => c());
-  }, []);
+  }, [showRequest, hasBuildings]);
 
   const districts = useMemo(
     () => ["all", ...Array.from(new Set(buildings.map((p) => p.district)))],
@@ -306,6 +326,16 @@ export default function PhongTrongPage(props: PhongTrongPageProps = {}) {
       </div></div></div>
     );
   }
+  if (showRequest && sourced) {
+    return (
+      <Suspense fallback={<LoadingState label="biểu mẫu giấy cọc" variant="list" rows={3} />}>
+        <SaleDepositPage key={token} buildings={buildings} initialBuildingId={requestRoom?.buildingId ?? propId}
+          initialRoomId={requestRoom?.id} refreshFailed={isError}
+          backRequested={!requestInUrl} onKeep={() => toggleRequest(true)}
+          onClose={() => toggleRequest(false)} />
+      </Suspense>
+    );
+  }
   if (token && isError) {
     return (
       <div id="stage"><div className="app"><div className="empty" style={{ marginTop: 80 }}>
@@ -314,10 +344,14 @@ export default function PhongTrongPage(props: PhongTrongPageProps = {}) {
       </div></div></div>
     );
   }
+  const requestButton = allowRequest && <button type="button" className="pt-commission" onClick={() => toggleRequest(true)}>
+    <FileCheck2 aria-hidden="true" />Giấy cọc
+  </button>;
   if (buildings.length === 0) {
     return (
       <div id="stage" className={isEmbedded ? "embed" : undefined}><div className="app"><div className="empty" style={{ marginTop: 40 }}>
         <div className="e-ic">🏠</div><p>Hiện chưa có phòng trống.</p>
+        {allowRequest && <div className="seg">{requestButton}</div>}
       </div></div></div>
     );
   }
@@ -354,6 +388,7 @@ export default function PhongTrongPage(props: PhongTrongPageProps = {}) {
             <button className={view === "map" ? "on" : ""} onClick={() => changeView("map")}>
               <Icon.Grid />Sơ đồ
             </button>
+            {requestButton}
           </div>
 
           <div className="sel-lbl">Quận</div>
@@ -402,6 +437,7 @@ export default function PhongTrongPage(props: PhongTrongPageProps = {}) {
         </div>
 
         <DetailSheet room={currentRoom} show={sheetShow} onClose={closeSheet} onToast={showToast} saved={saved} toggleSave={toggleSave} onGo={openRoom} buildings={buildings} onQuickDeposit={currentRoom && canQuickDeposit(currentRoom) ? (r) => { closeSheet(); openDeposit(r); } : undefined}
+          onSendProof={allowRequest ? r => { closeSheet(); setRequestRoom({ id: r.id, buildingId: r.buildingId }); toggleRequest(true); } : undefined}
           onLock={currentRoom && canLock(currentRoom) ? (r) => { if (canLock(r)) { closeSheet(); setLockAction({ room: r, mode: "lock" }); } } : undefined}
           onReleaseLock={currentRoom && canReleaseLock(currentRoom) ? (r) => { if (canReleaseLock(r)) { closeSheet(); setLockAction({ room: r, mode: "release" }); } } : undefined}
           canReleaseLock={canReleaseLock}
