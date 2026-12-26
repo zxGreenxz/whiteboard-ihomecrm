@@ -112,7 +112,8 @@ const RecorderCard = memo(function RecorderCard({ recorder, status, incidents, c
   const historical = status !== "ONLINE";
   const channels = new Map(snapshot?.channels.map((channel) => [channel.channel, channel]));
   // B1: ổ lỗi thì đầu ghi VẪN ONLINE — một badge nhỏ trong danh sách ổ là quá dễ bỏ sót.
-  const failedDisks = status === "ONLINE" ? (snapshot?.storage ?? []).filter((disk) => disk.state === "ERROR") : [];
+  const failedDisks = (status === "ONLINE" || status === "STALE") && snapshot?.status === "ONLINE" ? snapshot.storage.filter((disk) => disk.state === "ERROR") : [];
+  const failedSlots = failedDisks.map((disk) => disk.slot).join(", ");
   return (
     <section className="nc-panel" aria-label={recorder.display_name}>
       <div className="nc-panel-heading">
@@ -123,7 +124,11 @@ const RecorderCard = memo(function RecorderCard({ recorder, status, incidents, c
         {failedDisks.length > 0 && (
           <div role="alert" className="nc-form-error flex items-start gap-2">
             <HardDrive className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-            <p>Ổ cứng {failedDisks.map((disk) => disk.slot).join(", ")} báo lỗi — đầu ghi có thể không lưu được video. Cần kiểm tra hoặc thay ổ.</p>
+            {historical ? (
+              <p>Lần ghi nhận gần nhất, ổ cứng {failedSlots} báo lỗi. Bấm “Làm mới camera” để xem dữ liệu mới nhất.</p>
+            ) : (
+              <p>Ổ cứng {failedSlots} báo lỗi — đầu ghi có thể không lưu được video. Cần kiểm tra hoặc thay ổ.</p>
+            )}
           </div>
         )}
         <CameraIncidentList incidents={incidents} label="Sự cố đang mở" controls={controls} />
@@ -251,7 +256,7 @@ export function CamerasTab({ site, controller }: {
     <div className="nc-tab-stack">
       {keepSnapshot && <div className="space-y-2"><CameraError error={snapshotQuery.error} retry={() => void snapshotQuery.refetch()} /><p className="text-sm">Đang giữ trạng thái ghi nhận trước đó. Đoạn đang xem và video đã cắt vẫn được giữ trong trang này.</p></div>}
       <div className="nc-panel-heading">
-        <div><h3>Camera · {site.buildingName}</h3><p className="nc-eyebrow">{controller.isDemo ? "Dữ liệu DEMO · mô phỏng" : "Theo dõi camera theo tòa nhà"}</p></div>
+        <div><h3>Camera · {site.buildingName}</h3><p className="nc-eyebrow">{controller.isDemo ? "Dữ liệu DEMO · mô phỏng" : "Lấy mẫu mỗi 30 phút. Bấm Làm mới camera để đọc mẫu mới nhất đã nhận."}</p></div>
         <div className="nc-heading-actions">
           <Button asChild variant="outline"><Link to="/network-center/camera-alerts" className="nc-link-button"><Bell className="mr-2 h-4 w-4" aria-hidden="true" />Cài đặt cảnh báo</Link></Button>
           <Button variant="outline" disabled={snapshotQuery.isFetching || eventsQuery.isFetching} onClick={() => { setRefreshKey((value) => value + 1); refetchAll(); }}><RefreshCw className="mr-2 h-4 w-4" aria-hidden="true" />Làm mới camera</Button>

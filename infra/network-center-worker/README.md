@@ -580,14 +580,17 @@ kênh analog", các từ trạng thái ổ cứng ngoài `ok`, và thân phản 
 Vendor đi từ database (`camera_recorders.vendor`, ra khoá `vendor` của
 `camera-connections`), không khai trong file credential. `KBVISION`, `DAHUA` hoặc
 thiếu khoá dùng client Dahua; `HIKVISION` dùng client ISAPI; giá trị khác thì bỏ
-qua đầu ghi đó, ghi log và không mở kết nối nào. Sau AUTH_DENIED bộ thu thập chờ
-300 s với Dahua và 1800 s với Hikvision, vì đầu ghi Hikvision khoá tài khoản và
-IP nguồn sau vài lần đăng nhập sai. Bị từ chối (401) là chung cuộc, không gửi
-lại. Ngoại lệ duy nhất: socket tái dùng bị đầu ghi đóng trước khi trả lời thì
-yêu cầu đó được gửi lại đúng một lần trên kết nối mới, và từ đó client thôi tái
-dùng socket với đầu ghi này.
-Thời gian chờ Hikvision được giữ khi collector dựng lại trong cùng tiến trình,
-còn restart service là một lần thử mới: sửa mật khẩu trong file rồi mới restart.
+qua đầu ghi đó, ghi log và không mở kết nối nào.
+Khi đầu ghi từ chối đăng nhập (`AUTH_DENIED`) ở lần lấy mẫu hoặc mở luồng sự kiện,
+bộ thu chờ ít nhất một chu kỳ lấy mẫu trước khi thử tiếp. Thời gian chờ tối thiểu
+là 300 giây cho Dahua/KBVISION và 1800 giây cho Hikvision. Với chu kỳ 30 phút,
+cả hai đều chờ ít nhất 30 phút. Cùng tiến trình, đầu ghi, địa chỉ và mã tham chiếu
+credential thì việc dựng lại bộ thu vẫn giữ thời gian chờ tính từ lần bị từ chối.
+Tăng chu kỳ có thể kéo dài thời gian chờ này. Hãy sửa mật khẩu trong file trước khi
+khởi động lại dịch vụ vì tiến trình mới sẽ thử đăng nhập ngay.
+Client không lặp lại yêu cầu đã bị từ chối (401). Nếu đầu ghi đóng socket tái dùng
+trước khi trả lời, client gửi lại yêu cầu đúng một lần trên kết nối mới rồi thôi
+tái dùng socket với đầu ghi này.
 
 Tab Camera chỉ đọc qua hai RPC có kiểm quyền theo tòa, phân trang lịch sử theo
 thời gian và ID. Dữ liệu quá hạn được hiển thị chưa xác minh, không suy tất cả
@@ -646,12 +649,22 @@ Mỗi batch ghi atomic+fsync; chỉ xóa sau receipt ingest. Giới hạn64MiB/r
 nguyên eventKey để chống trùng; ingest nhận dữ liệu chậm tối đa30ngày. Theo dõi
 log delivery/capacity và UI freshness, không coi process đang chạy là bằng chứng
 đã thu thập thành công.
-Một vòng giao chung (`src/cameraDelivery.ts`) xem mọi hàng đợi mỗi 2 giây và gửi
-tối đa một request, nhiều đầu ghi một lần. Có tin mới (sự kiện thiết bị, đổi trạng
-thái đầu ghi/kênh/ổ cứng, snapshot đầu tiên sau khi khởi động) thì gửi ngay lượt
-đó và mang theo phần đang chờ. Snapshot không đổi thì chờ nhau rồi đi chung, khoảng
-một request mỗi phút; các đầu ghi poll cùng mốc đồng hồ (giây :40) để về gần nhau
-và kịp lượt chấm cảnh báo chạy đầu phút. Cả request hỏng thì lần sau gửi ít hơn (50,
+
+Worker lấy mẫu theo `pollIntervalSeconds` của từng đầu ghi. Với 1800 giây, sau
+lần đầu lúc khởi động, các đầu ghi cùng lấy mẫu lúc hh:29:40 và hh:59:40 để
+dành 20 giây cho việc thu và gửi số liệu trước mốc hh:30 và hh:00. Đầu ghi chậm,
+lỗi mạng hoặc đăng nhập bị từ chối có thể làm mẫu đến muộn. Luồng sự kiện và
+heartbeat của Dahua vẫn chạy độc lập. Sự kiện giữ nguyên thời điểm của mẫu gần nhất.
+
+Một vòng giao chung (`src/cameraDelivery.ts`) chạy cách nhau 2 giây, mỗi lượt gửi
+tối đa một request cho nhiều đầu ghi. Khi hàng đợi trống, worker đọc lại thư mục
+sau một phút để phát hiện file khôi phục. File mới do bộ thu ghi sẽ được kiểm tra
+ngay lượt kế tiếp. Khi khởi động hoặc dựng lại bộ thu, worker đọc cả dữ liệu cũ.
+Sự kiện thiết bị, đổi trạng thái đầu ghi/kênh/ổ cứng hoặc mẫu đầu tiên được gửi
+ngay cùng phần đang chờ. Mẫu định kỳ không đổi được gom tối đa 10 giây từ lúc
+phát hiện mẫu đầu tiên, gửi sớm khi đã đủ các đầu ghi. Vừa gửi một sự kiện cũng
+không làm lùi lịch gửi mẫu. Các giới hạn thử lại sau lỗi vẫn áp dụng.
+Cả request hỏng thì lần sau gửi ít hơn (50,
 10, 2, 1), gửi được thì tăng dần trở lại. Database
 xử lý từng phần tử qua `network_center_worker_camera_ingest_v1`: phần tử lỗi chỉ
 giữ lại đầu ghi của nó, đúng thứ tự, thử lại giãn dần tới 60 giây. Danh sách đầu

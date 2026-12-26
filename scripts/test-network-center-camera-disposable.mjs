@@ -12,6 +12,7 @@ const vendorMigrationPath = 'supabase/migrations/20261110160847_network_center_c
 const batchMigrationPath = 'supabase/migrations/20261222171500_camera_gui_theo_lo_network.sql';
 // Cảnh báo camera v2 (spec docs/superpowers/plans/2026-11-24-canh-bao-camera-v2.md).
 export const CAMERA_ALERTS_MIGRATION_PATH = 'supabase/migrations/20261124171943_network_center_camera_alerts_v2.sql';
+const cadenceMigrationPath = 'supabase/migrations/20261226110543_dong_bo_lay_mau_va_canh_bao_camera_30_phut.sql';
 
 export async function runCameraProof({ repoRoot = root, environment = process.env, mutation, vendorMutation, batchMutation } = {}) {
   const source = await readFile(resolve(repoRoot, migrationPath), 'utf8');
@@ -88,15 +89,19 @@ const sharePath = 'supabase/migrations/20261110070438_network_center_camera_shar
  * production order, the alert migration ONCE on that bare surface (no cron, no
  * Zalo/notification tables: the DDL must not depend on them), then the
  * platform surface (Zalo / notification / cron stand-ins), the real helpers,
- * the alert migration twice more (its cron block now runs), then each case in
+ * the alert migration twice more (its cron block now runs), test the new
+ * defaults and the upgrade of enrolled recorders, then run each case in
  * its own rolled-back transaction. `cases` narrows the run for mutation
  * proofs; omitted means all.
  */
-export async function runCameraAlertsProof({ repoRoot = root, environment = process.env, mutation, cases } = {}) {
+export async function runCameraAlertsProof({ repoRoot = root, environment = process.env, mutation, cadenceMutation, cases } = {}) {
   const camera = await readFile(resolve(repoRoot, migrationPath), 'utf8');
   const share = await readFile(resolve(repoRoot, sharePath), 'utf8');
   const vendor = await readFile(resolve(repoRoot, vendorMigrationPath), 'utf8');
   const source = await readFile(resolve(repoRoot, CAMERA_ALERTS_MIGRATION_PATH), 'utf8');
+  const schedule = await readFile(resolve(repoRoot, cadenceMigrationPath), 'utf8');
+  const cadence = cadenceMutation ? cadenceMutation(schedule) : mutation ? mutation(schedule) : schedule;
+  if (cadenceMutation && schedule === cadence) throw new Error('Camera cadence mutation did not change its input');
   const alerts = mutation ? mutation(source) : source;
   if (mutation && source === alerts) throw new Error('Camera alert proof mutation did not change its input');
   const platform = await readFile(new URL('./__tests__/network-center-camera-alerts-platform.sql', import.meta.url), 'utf8');
@@ -112,11 +117,15 @@ ${camera}
 ${share}
 ${vendor}
 ${alerts}
+${cadence}
 ${platform}
 ${helpers}
 ${alerts}
 ${alerts}
+${cadence}
 ${split.fixture}
+${cadence}
+${cadence}
 ${selected.map((item) => item.sql).join('\n')}
 SELECT 'CAMERA_ALERTS_PROOF_OK' AS verdict, ${selected.length} AS cases;`,
     parseVerdict: (output) => {

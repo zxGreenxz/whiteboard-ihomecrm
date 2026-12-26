@@ -22,6 +22,7 @@ export interface RouterSummary {
   firmwareComparable?: boolean;
   lifecycleStatus: "UNPROVISIONED" | "PROVISIONING" | "ONLINE" | "OFFLINE" | "DISABLED";
   wanStatus: InterfaceRecord["status"];
+  lastSeenAt?: string | null;
   lastSeenLabel: string;
   cpuPercent: number | null;
   memoryPercent: number | null;
@@ -268,6 +269,7 @@ export interface NetworkBuilding {
   rolloutState: NetworkRolloutState;
   roomsCount: number;
   health: NetworkHealth;
+  lastBackupAt?: string | null;
   backupStatus: BackupStatus;
   backupAgeHours: number;
   uptimePercent: number | null;

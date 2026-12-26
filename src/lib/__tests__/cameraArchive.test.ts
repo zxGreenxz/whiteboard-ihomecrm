@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { webcrypto } from "node:crypto";
-import { cancelCameraArchive, findCameraArchive, prepareCameraArchive } from "../network-center/cameraArchive";
+import { cancelCameraArchive, downloadCameraArchive, findCameraArchive, prepareCameraArchive, resumeCameraArchive } from "../network-center/cameraArchive";
 const auth = vi.hoisted(() => ({ getSession: vi.fn() }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { auth } }));
 const request = vi.fn<typeof fetch>();
@@ -11,8 +11,101 @@ const processing = { id, ...input, resolution: "480p", state: "processing", prog
 const bytes = new Uint8Array([1, 2, 3, 4]);
 const ready = { ...processing, state: "ready", progress: 100, bytes: bytes.length, durationSeconds: 60, sha256: "9f64a747e1b97f131fabb6b447296c9b6f0201e79fb3c5356e6c77e89b6a806a", filename: "camera-fixture.mp4" };
 beforeEach(() => { vi.clearAllMocks(); request.mockReset(); vi.stubGlobal("fetch", request); vi.stubGlobal("crypto", webcrypto); auth.getSession.mockResolvedValue({ data: { session: { access_token: "fixture-token" } }, error: null }); });
-afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); });
+afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals(); vi.restoreAllMocks(); });
 describe("archive browser export and download", () => {
+  it("restores a ready job with one metadata GET and rechecks access to the file only on demand", async () => {
+    request.mockResolvedValueOnce(Response.json(ready))
+      .mockResolvedValueOnce(Response.json({ code: "CAMERA_ACCESS_DENIED" }, { status: 403 }));
+    const signal = new AbortController().signal;
+    const job = await resumeCameraArchive(input, signal, vi.fn(), id);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(String(request.mock.calls[0]![0])).toMatch(new RegExp(`/archive/${id}$`));
+    expect(request.mock.calls[0]![1]?.method).toBe("GET");
+    await expect(downloadCameraArchive(job, signal)).rejects.toMatchObject({ code: "CAMERA_ACCESS_DENIED" });
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(String(request.mock.calls[1]![0])).toContain(`/archive/${id}/file`);
+    expect(auth.getSession).toHaveBeenCalledTimes(2);
+  });
+
+  it("reuses a successful recorder lookup, rejecting a mismatched id or camera before any download", async () => {
+    request.mockResolvedValueOnce(Response.json({ job: ready }));
+    const signal = new AbortController().signal;
+    const job = await findCameraArchive(input.recorderId, signal);
+    expect(job).toBeTruthy();
+    await expect(resumeCameraArchive(input, signal, vi.fn(), id, job!)).resolves.toMatchObject({ state: "ready" });
+    await expect(resumeCameraArchive(input, signal, vi.fn(), input.recorderId, job!)).rejects.toMatchObject({ code: "ARCHIVE_DOWNLOAD_INVALID" });
+    await expect(resumeCameraArchive({ ...input, channel: 2 }, signal, vi.fn(), id, job!)).rejects.toMatchObject({ code: "ARCHIVE_DOWNLOAD_INVALID" });
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it("pauses status polls while hidden, then resumes exactly once without downloading a restored file", async () => {
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    request.mockResolvedValueOnce(Response.json(processing)).mockResolvedValueOnce(Response.json(ready));
+    const progress = vi.fn();
+    const pending = resumeCameraArchive(input, new AbortController().signal, progress, id);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(request).toHaveBeenCalledTimes(1);
+    hidden.mockReturnValue(true);
+    document.dispatchEvent(new Event("visibilitychange"));
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(auth.getSession).toHaveBeenCalledTimes(1);
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event("visibilitychange"));
+    document.dispatchEvent(new Event("visibilitychange"));
+    await expect(pending).resolves.toMatchObject({ id, state: "ready" });
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(request.mock.calls.every(([url, options]) => options?.method === "GET" && !String(url).endsWith("/file"))).toBe(true);
+  });
+
+  it("does not subscribe or issue a request for recovery that was already aborted while hidden", async () => {
+    vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    const listen = vi.spyOn(document, "addEventListener");
+    const controller = new AbortController();
+    controller.abort();
+    await expect(findCameraArchive(input.recorderId, controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+    expect(listen.mock.calls.some(([name]) => name === "visibilitychange")).toBe(false);
+    expect(request).not.toHaveBeenCalled();
+    expect(auth.getSession).not.toHaveBeenCalled();
+  });
+
+  it("aborts hidden recovery without waking after a tab or account change", async () => {
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(true);
+    const listen = vi.spyOn(document, "addEventListener");
+    const remove = vi.spyOn(document, "removeEventListener");
+    const controller = new AbortController();
+    const pending = findCameraArchive(input.recorderId, controller.signal);
+    const listener = listen.mock.calls.find(([name]) => name === "visibilitychange")?.[1];
+    expect(listener).toBeTypeOf("function");
+    const rejected = expect(pending).rejects.toMatchObject({ name: "AbortError" });
+    controller.abort();
+    await rejected;
+    expect(remove).toHaveBeenCalledWith("visibilitychange", listener);
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect(request).not.toHaveBeenCalled();
+    expect(auth.getSession).not.toHaveBeenCalled();
+  });
+
+  it("still downloads a user-initiated export once its status becomes ready after a hidden interval", async () => {
+    vi.useFakeTimers();
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    request.mockResolvedValueOnce(Response.json(processing))
+      .mockResolvedValueOnce(Response.json(ready))
+      .mockResolvedValueOnce(new Response(bytes, { headers: { "Content-Type": "video/mp4" } }));
+    const pending = prepareCameraArchive(input, new AbortController().signal, vi.fn());
+    await vi.advanceTimersByTimeAsync(1);
+    hidden.mockReturnValue(true);
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(request).toHaveBeenCalledTimes(1);
+    hidden.mockReturnValue(false);
+    document.dispatchEvent(new Event("visibilitychange"));
+    expect((await pending).blob.size).toBe(4);
+    expect(request.mock.calls.map(([, options]) => options?.method)).toEqual(["POST", "GET", "GET"]);
+    expect(String(request.mock.calls[2]![0])).toContain(`/archive/${id}/file`);
+  });
+
   it("only downloads a verified complete file and retains the server copy for reload recovery", async () => {
     // Node's Blob provides arrayBuffer in jsdom just like a browser.
     const { Blob } = await import("node:buffer"); vi.stubGlobal("Blob", Blob);

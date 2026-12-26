@@ -14,11 +14,12 @@ import type {
 import { createDemoCameraRecorder, demoCameraRepository } from "@/lib/network-center/cameraDemo";
 import { DemoNetworkCenterRepository } from "@/lib/network-center/demoRepository";
 import { NetworkCenterRepositoryError } from "@/lib/network-center/supabaseRepository";
+import { NETWORK_CENTER_REFRESH_MS, networkCenterRefreshDelay } from "@/lib/network-center/refreshPolicy";
 
 const mocks = vi.hoisted(() => ({
   liveStart: vi.fn(async () => {}), liveStop: vi.fn(async () => {}),
   getBuilding: vi.fn<(scope: CameraScope, signal?: AbortSignal) => Promise<{ recorders: CameraRecorder[] }>>(),
-  listEvents: vi.fn<(scope: CameraScope, cursor?: { observedAt: string; id: string }, signal?: AbortSignal) => Promise<CameraEventPage>>(),
+  listEvents: vi.fn<(scope: CameraScope, cursor?: { observedAt: string; id: string }, signal?: AbortSignal, limit?: number) => Promise<CameraEventPage>>(),
 }));
 const alertMocks = vi.hoisted(() => ({
   listIncidents: vi.fn<(scope: CameraScope, signal?: AbortSignal) => Promise<CameraIncidentList>>(),
@@ -313,15 +314,17 @@ describe("camera tab — cảnh báo v2", () => {
     expect(screen.getByText("Có lỗi").className).toContain("nc-status-bad");
   });
 
-  it("does not claim a disk failure from a stale snapshot or a healthy disk", async () => {
+  it("labels a stale disk error as historical and clears the warning for a healthy disk", async () => {
     mocks.getBuilding.mockResolvedValue({ recorders: [withDisk("ERROR", Date.now() - 300_000)] });
     const view = render(<CamerasTab site={site} controller={controller} />, { wrapper: Wrapper });
     await screen.findByText("Dữ liệu đã cũ");
+    expect(screen.getByText(/Lần ghi nhận gần nhất, ổ cứng 1 báo lỗi/).closest('[role="alert"]')).toBeTruthy();
     expect(screen.queryByText(/đầu ghi có thể không lưu được video/)).toBeNull();
     view.unmount(); client.clear();
     mocks.getBuilding.mockResolvedValue({ recorders: [withDisk("NORMAL")] });
     render(<CamerasTab site={site} controller={controller} />, { wrapper: Wrapper });
     await screen.findByText("Đầu ghi kết nối");
+    expect(screen.queryByText(/Lần ghi nhận gần nhất, ổ cứng/)).toBeNull();
     expect(screen.queryByText(/đầu ghi có thể không lưu được video/)).toBeNull();
   });
 
@@ -599,6 +602,65 @@ describe("camera query isolation", () => {
     await waitFor(() => expect(view.result.current.blockingError).toBeUndefined());
   });
 
+  it.each([2, 5])("đọc nền gộp %i trang sự kiện một lần, vẫn tải tiếp được và không tự mở khóa khi mất quyền", async (pages) => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-22T03:01:00Z"));
+    const advance = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    const first = await demoCameraRepository.listEvents(scope);
+    const items = Array.from({ length: 300 }, (_, i) => ({ ...first.items[0], id: String(i) }));
+    let historyDenied = false;
+    const denial = new NetworkCenterRepositoryError("Không còn quyền xem lịch sử", { code: "42501" });
+    mocks.listEvents.mockImplementation(async (_scope, cursor, _signal, limit = 50) => {
+      if (historyDenied && cursor) throw denial;
+      const start = cursor ? Number(cursor.id) + 1 : 0;
+      return { items: items.slice(start, start + limit), hasMore: start + limit < items.length };
+    });
+    const view = renderHook(() => useBuildingCameras(scope), { wrapper: Wrapper });
+    await advance(20);
+    await advance(20);
+    const more = () => act(async () => {
+      await view.result.current.eventsQuery.fetchNextPage();
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    for (let i = 1; i < pages; i++) await more();
+    expect(view.result.current.events).toHaveLength(50 * pages);
+    await advance(networkCenterRefreshDelay() + 50);
+    const limit = Math.min(200, pages * 50);
+    expect(mocks.listEvents).toHaveBeenCalledTimes(pages + 1);
+    expect(mocks.listEvents).toHaveBeenLastCalledWith(scope, undefined, expect.any(AbortSignal), limit);
+    expect(view.result.current.events).toHaveLength(limit);
+    expect(view.result.current.eventsQuery.hasNextPage).toBe(true);
+    await more();
+    expect(view.result.current.events).toHaveLength(limit + 50);
+    expect(mocks.listEvents.mock.calls.at(-1)?.[1]).toEqual({
+      id: String(limit - 1), observedAt: items[limit - 1].observed_at,
+    });
+    historyDenied = true;
+    await act(async () => { await view.result.current.refreshEvents(); await vi.advanceTimersByTimeAsync(20); });
+    expect(view.result.current.blockingError).toBe(denial);
+    const count = mocks.listEvents.mock.calls.length;
+    client.getQueryCache().onOnline();
+    await advance(NETWORK_CENTER_REFRESH_MS);
+    expect(mocks.listEvents).toHaveBeenCalledTimes(count);
+    expect(view.result.current.blockingError).toBe(denial);
+    historyDenied = false;
+    await act(async () => { await view.result.current.refreshEvents(); await vi.advanceTimersByTimeAsync(20); });
+    expect(view.result.current.blockingError).toBeUndefined();
+    expect(view.result.current.events).toHaveLength(limit + 50);
+  });
+
+  it("nối lại mạng chỉ khôi phục truy vấn camera vừa lỗi kết nối", async () => {
+    alertMocks.listIncidents.mockRejectedValueOnce(new NetworkCenterRepositoryError("Tạm mất mạng", { code: "57014" }));
+    const view = renderHook(() => useBuildingCameras(scope), { wrapper: Wrapper });
+    await waitFor(() => expect(view.result.current.incidentsQuery.isError).toBe(true));
+    act(() => client.getQueryCache().onOnline());
+    await waitFor(() => expect(view.result.current.incidentsQuery.isSuccess).toBe(true));
+    expect(alertMocks.listIncidents).toHaveBeenCalledTimes(2);
+    for (const read of [mocks.getBuilding, mocks.listEvents, alertMocks.listBuildingMutes]) {
+      expect(read).toHaveBeenCalledTimes(1);
+    }
+  });
+
   it("updates recorder freshness at expiry without waiting for a network refresh", async () => {
     vi.useFakeTimers();
     const start = Date.now();
@@ -631,16 +693,60 @@ describe("camera query isolation", () => {
     expect(mocks.getBuilding).toHaveBeenCalledTimes(4);
   });
 
-  it("refreshes mounted monitoring queries after thirty seconds", async () => {
-    renderHook(() => useBuildingCameras(scope), { wrapper: Wrapper });
-    await waitFor(() => expect(mocks.listEvents).toHaveBeenCalledTimes(1));
-    // The existing mounted timers are real; switch to fake timers, then remount
-    // to observe the actual polling callback without a thirty-second test delay.
-    cleanup(); client.clear(); vi.clearAllMocks(); vi.useFakeTimers();
-    renderHook(() => useBuildingCameras(scope), { wrapper: Wrapper });
-    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
-    const initial = mocks.getBuilding.mock.calls.length;
-    await act(async () => { await vi.advanceTimersByTimeAsync(30_000); });
-    expect(mocks.getBuilding.mock.calls.length).toBeGreaterThan(initial);
+  it("gom các lần đọc camera mỗi 30 phút, không phát bù hàng loạt sau khi tab ẩn", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-22T03:01:00Z"));
+    expect(NETWORK_CENTER_REFRESH_MS).toBe(30 * 60_000);
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    const show = (next: DocumentVisibilityState) => {
+      visibility.mockReturnValue(next);
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+    const advance = async (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+    const reads = () => [mocks.getBuilding, mocks.listEvents, alertMocks.listIncidents, alertMocks.listBuildingMutes]
+      .map(fn => fn.mock.calls.length);
+    try {
+      const view = renderHook(() => useBuildingCameras(scope), { wrapper: Wrapper });
+      await advance(10);
+      expect(reads()).toEqual([1, 1, 1, 1]);
+      await advance(networkCenterRefreshDelay() - 1);
+      expect(reads()).toEqual([1, 1, 1, 1]);
+      await advance(20);
+      expect(reads()).toEqual([2, 2, 2, 2]);
+      show("hidden");
+      await advance(3 * NETWORK_CENTER_REFRESH_MS);
+      expect(reads()).toEqual([2, 2, 2, 2]);
+      await act(async () => { show("visible"); await vi.advanceTimersByTimeAsync(20); });
+      expect(reads()).toEqual([3, 3, 3, 3]);
+      await advance(NETWORK_CENTER_REFRESH_MS);
+      expect(reads()).toEqual([4, 4, 4, 4]);
+      view.unmount();
+      await advance(NETWORK_CENTER_REFRESH_MS);
+      expect(reads()).toEqual([4, 4, 4, 4]);
+    } finally {
+      visibility.mockRestore();
+    }
+  });
+
+  it("không đọc ngầm cả tòa sau khi máy chủ từ chối quyền xem sự cố", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-12-22T03:01:00Z"));
+    alertMocks.listIncidents.mockRejectedValueOnce(new NetworkCenterRepositoryError("Không còn quyền", { code: "42501" }));
+    alertMocks.listBuildingMutes.mockRejectedValueOnce(new NetworkCenterRepositoryError("Mất mạng", { code: "57014" }));
+    const view = renderHook(() => useBuildingCameras(scope), { wrapper: Wrapper });
+    // Đọc đầu ghi xong mới gắn truy vấn sự cố và nhận phản hồi từ chối.
+    await act(async () => { await vi.advanceTimersByTimeAsync(20); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(20); });
+    expect(view.result.current.blockingError?.message).toBe("Không còn quyền");
+    act(() => client.getQueryCache().onOnline());
+    await act(async () => { await vi.advanceTimersByTimeAsync(2 * NETWORK_CENTER_REFRESH_MS); });
+    for (const read of [mocks.getBuilding, mocks.listEvents, alertMocks.listIncidents, alertMocks.listBuildingMutes]) {
+      expect(read).toHaveBeenCalledTimes(1);
+    }
+    await act(async () => { await view.result.current.incidentsQuery.refetch(); await vi.advanceTimersByTimeAsync(10); });
+    expect(view.result.current.blockingError).toBeUndefined();
+    await act(async () => { await vi.advanceTimersByTimeAsync(NETWORK_CENTER_REFRESH_MS); });
+    expect(mocks.getBuilding).toHaveBeenCalledTimes(2);
+    expect(alertMocks.listIncidents).toHaveBeenCalledTimes(3);
   });
 });

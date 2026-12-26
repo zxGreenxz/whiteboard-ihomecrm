@@ -63,9 +63,11 @@ export type CameraEvent = z.infer<typeof cameraEventSchema>;
 export type CameraEventPage = z.infer<typeof cameraEventsSchema>;
 export interface CameraScope { organizationId: string; buildingId: string }
 export interface CameraEventCursor { observedAt: string; id: string }
+export const CAMERA_EVENT_PAGE_SIZE = 50;
+export const CAMERA_EVENT_MAX_PAGE_SIZE = 200;
 export interface CameraRepository {
   getBuilding(scope: CameraScope, signal?: AbortSignal): Promise<CameraBuilding>;
-  listEvents(scope: CameraScope, cursor?: CameraEventCursor, signal?: AbortSignal): Promise<CameraEventPage>;
+  listEvents(scope: CameraScope, cursor?: CameraEventCursor, signal?: AbortSignal, limit?: number): Promise<CameraEventPage>;
 }
 
 // ---------------------------------------------------------------------------

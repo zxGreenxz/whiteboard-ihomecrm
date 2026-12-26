@@ -23,10 +23,14 @@ import type {
 } from "@/lib/network-center/contracts";
 import { resolveNetworkActor } from "@/lib/network-center/actorIdentity";
 import { DemoNetworkCenterRepository } from "@/lib/network-center/demoRepository";
-import { mergeNetworkCenterBuilding, networkRouterStatusMatches, type NetworkCenterBuildingDto } from "@/lib/network-center/dto";
+import {
+  mergeNetworkCenterBuilding, networkRouterStatusMatches, refreshNetworkBuildingAge,
+  type NetworkCenterBuildingDto,
+} from "@/lib/network-center/dto";
 import { createIntentRegistry } from "@/lib/network-center/intentRegistry";
 import { isMaintenanceActive, type NetworkCenterTab } from "@/lib/network-center/model";
 import { networkCenterQueryKeys } from "@/lib/network-center/queryKeys";
+import { NETWORK_CENTER_REFRESH_MS } from "@/lib/network-center/refreshPolicy";
 import { shouldRetryNetworkCenterQuery } from "@/lib/network-center/retryPolicy";
 import {
   createAsyncDemoNetworkCenterRepository,
@@ -51,32 +55,61 @@ import {
 
 const EXECUTE_DISABLED_MESSAGE =
   "Tài khoản chỉ có quyền xem. Cần network_center.execute để thực thi thao tác.";
-// Nhịp gom realtime (5 s, trần 15 s) và lý do đo được nay nằm cạnh kênh ở
-// src/lib/network-center/realtimeSync.ts.
 
-/**
- * Làm tươi hạm đội + toà đang chọn 60 s/lần, CHỈ khi tab hiện (RT-CLIENT-6,
- * 22/10/2026). Nhãn độ tươi ("x giây trước", tuổi backup) được tính lúc map
- * trong queryFn (dto.ts). Trước 21/10 nhịp tim worker (~30 s, kể cả tab ẩn) làm
- * hai query này refetch nên nhãn luôn đúng tuổi; bỏ nghe nhịp tim thì chỉ còn
- * event của 4 bảng current-state (worker poll ~30 phút) ⇒ nhãn đứng yên, router
- * chết giữa hai vòng poll vẫn hiện "giây trước". Không nghe lại nhịp tim: 60 s
- * khi tab hiện rẻ hơn mà nhãn sai tối đa một phút. (Tính nhãn lúc render bằng
- * đồng hồ tick phải đổi contracts + mọi component NC — để dành nếu cần chính
- * xác tới giây.)
- */
-export const NHIP_LAM_TUOI_DO_TUOI_MS = 60_000;
-const NHIP_LAM_TUOI_NHAN_DO_TUOI = {
-  refetchInterval: NHIP_LAM_TUOI_DO_TUOI_MS,
-  refetchIntervalInBackground: false,
-} as const;
-
+// Kênh mạng đã có một lịch chung và một lượt bù khi nối lại.
 const READ_POLICY = {
-  staleTime: NHIP_LAM_TUOI_DO_TUOI_MS,
-  gcTime: 5 * NHIP_LAM_TUOI_DO_TUOI_MS,
+  staleTime: NETWORK_CENTER_REFRESH_MS,
+  gcTime: NETWORK_CENTER_REFRESH_MS,
+  refetchOnWindowFocus: false,
+  refetchOnReconnect: false,
   retry: shouldRetryNetworkCenterQuery,
   retryOnMount: false,
 } as const;
+
+// Chỉ đặt một hẹn giờ cho nhãn kế tiếp. Trang chi tiết có tuổi mẫu theo
+// phút, còn danh sách chỉ đổi ở mốc sao lưu hoặc bảo trì. Gộp các mốc
+// gần nhau để hàng trăm tòa không gây hàng trăm lần dựng lại giao diện.
+function useNetworkClock(fleet: NetworkBuilding[] | undefined, building: NetworkBuilding | null | undefined) {
+  const [clock, setClock] = useState(Date.now);
+  useEffect(() => {
+    if (typeof document === "undefined" || (!fleet?.length && !building)) return;
+    const now = Date.now();
+    let next = building?.router.lastSeenAt ? now + 60_000 : Infinity;
+    const watch = (site: NetworkBuilding) => {
+      if (site.lastBackupAt) {
+        const base = Date.parse(site.lastBackupAt);
+        const hours = Math.max(0, Math.floor((now - base) / 3_600_000));
+        if (Number.isFinite(base)) next = Math.min(next, base + (hours + 1) * 3_600_000);
+      }
+      if (site.maintenance) {
+        const start = Date.parse(site.maintenance.startsAt);
+        const end = Date.parse(site.maintenance.endsAt) + 1;
+        if (start > now) next = Math.min(next, start);
+        if (end > now) next = Math.min(next, end);
+      }
+    };
+    fleet?.forEach(watch);
+    if (building) watch(building);
+    if (!Number.isFinite(next)) return;
+    const at = Math.max(now + 60_000, next);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const update = () => setClock(Date.now());
+    const onVisibility = () => {
+      clearTimeout(timer);
+      if (document.visibilityState === "hidden") return;
+      const remaining = at - Date.now();
+      if (remaining <= 0) update();
+      else timer = setTimeout(update, Math.min(remaining, 2_147_483_647));
+    };
+    onVisibility();
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [fleet, building, clock]);
+  return clock;
+}
 
 function normalizeId(value: string | undefined): string {
   return value?.trim().toLowerCase() ?? "";
@@ -242,7 +275,7 @@ function useFleetDetails(
   }, [cached, cachedRestrictions, targets]);
   const result = useQueries({ queries, combine });
 
-  // Nhịp 60 giây chỉ đọc danh sách gọn. Nếu lỡ sự kiện từ máy chủ,
+  // Nếu lỡ sự kiện từ máy chủ, mỗi khi danh sách gọn được làm mới,
   // đối chiếu dữ liệu mới và chỉ nạp chi tiết các tòa đã thay đổi.
   useEffect(() => {
     const outdated = new Set<string>();
@@ -386,7 +419,6 @@ export function useNetworkCenter(
     },
     enabled: ready,
     ...READ_POLICY,
-    ...NHIP_LAM_TUOI_NHAN_DO_TUOI,
   });
   // Quyền có thể thu hẹp khi danh sách cũ của cùng tài khoản vẫn còn trong cache.
   const summaries = useMemo(() => ready && fleetQuery.isSuccess
@@ -451,19 +483,31 @@ export function useNetworkCenter(
     }, [selectedSummary]),
     enabled: canStartDetail || Boolean(selectedSummary),
     ...READ_POLICY,
-    ...NHIP_LAM_TUOI_NHAN_DO_TUOI,
   });
   // Đăng ký tòa đang mở trước khi rút các dòng của bảng chung. Nếu chính tòa
   // này đang tải, React Query vẫn còn người đọc và giữ nguyên yêu cầu đó.
-  const { fleet, loadingFleetDetailIds, deferredFleetDetailIds, restricted, isFetching: refreshingDetails } = useFleetDetails(
-    // Mã tòa chỉ có khoảng trắng vẫn là đường dẫn tòa sai, không phải bảng chung.
-    ready && mode === "production" && selectedBuildingId === undefined && tab !== "camera-alerts" && tab !== "not-found",
+  // Mã tòa chỉ có khoảng trắng vẫn là đường dẫn tòa sai, không phải bảng chung.
+  const showFleet = ready && mode === "production" && selectedBuildingId === undefined
+    && tab !== "camera-alerts" && tab !== "not-found";
+  const { fleet: rawFleet, loadingFleetDetailIds, deferredFleetDetailIds, restricted, isFetching: refreshingDetails } = useFleetDetails(
+    showFleet,
     summaries,
     actor.id,
     physicalBuildingById,
     fleetQuery.dataUpdatedAt,
     visibleFleetIds,
   );
+  const showFleetAge = useMemo(() => showFleet && rawFleet.some(site => site.lastBackupAt || site.maintenance),
+    [showFleet, rawFleet]);
+  const clock = useNetworkClock(
+    showFleetAge ? rawFleet : undefined,
+    mode === "production" && normalizedSelectedBuildingId ? buildingQuery.data : undefined,
+  );
+  const fleet = useMemo(() => {
+    if (!showFleetAge) return rawFleet;
+    const now = Math.max(clock, Date.now());
+    return rawFleet.map(site => refreshNetworkBuildingAge(site, now, false));
+  }, [clock, rawFleet, showFleetAge]);
   const listTab: NetworkListTab | null = tab === "clients" || tab === "changes"
     || tab === "audit" || tab === "overview" ? tab : null;
   // Mỗi mục có observer riêng, chỉ giữ mục đang mở. Dùng chung một observer
@@ -482,7 +526,6 @@ export function useNetworkCenter(
       enabled: mode === "production" && Boolean(selectedSummary && listTab),
       meta: { errorDisplay: "inline" },
       ...READ_POLICY,
-      ...NHIP_LAM_TUOI_NHAN_DO_TUOI,
     }],
   });
   const activeIntent = useMemo(
@@ -609,8 +652,8 @@ export function useNetworkCenter(
     return [{ ...command, isStableIntent: true }, ...list.filter((item) => item.id !== command.id)];
   }, [activeCommandQuery.data, activeIntent, buildingQuery.data?.jobs, recentJob, tabQuery.data?.jobs]);
   const selectedBuilding = useMemo(() => {
-    const building = buildingQuery.data;
-    if (!building || !selectedSummary) return null;
+    if (!buildingQuery.data || !selectedSummary) return null;
+    const building = refreshNetworkBuildingAge(buildingQuery.data, Math.max(clock, Date.now()), true);
     const hasLoadedAruba = Boolean(arubaQuery.data?.pages.length);
     const arubaTotal = Math.max(building.arubaTotal ?? 0, arubaNodes.length);
     const loadedEveryArubaPage = hasLoadedAruba && isFirstPageAruba
@@ -647,6 +690,7 @@ export function useNetworkCenter(
     arubaQuery.data,
     arubaQuery.hasNextPage,
     buildingQuery.data,
+    clock,
   ]);
 
   const selectedRolloutState = selectedBuilding?.rolloutState;

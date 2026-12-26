@@ -9,6 +9,10 @@ import type { NetworkCenterBuildingDto, NetworkCenterFleetItemDto } from "@/lib/
 import { createIntentRegistry } from "@/lib/network-center/intentRegistry";
 import { networkCenterQueryKeys } from "@/lib/network-center/queryKeys";
 import {
+  NETWORK_CENTER_REFRESH_MS as INTERVAL,
+  NETWORK_CENTER_REFRESH_OFFSET_MS as OFFSET,
+} from "@/lib/network-center/refreshPolicy";
+import {
   FLEET_DETAIL_CONCURRENCY,
   type NetworkCenterRpcResult,
 } from "@/lib/network-center/supabaseRepository";
@@ -30,7 +34,7 @@ vi.mock("@/lib/network-center/runtime", async (original) => ({
   NETWORK_CENTER_RUNTIME_MODE: "production",
   NETWORK_CENTER_RUNTIME_ENABLED: true,
 }));
-vi.mock("@/lib/network-center/realtimeSync", () => ({ subscribeNetworkCenterRealtime: () => () => undefined }));
+vi.mock("@/lib/realtime/subscribeResilient", () => ({ subscribeResilient: () => () => undefined }));
 vi.mock("@/integrations/supabase/client", () => ({
   supabase: {
     rpc: (name: string, args = {}) => ({
@@ -55,6 +59,13 @@ const reply = (data: unknown): NetworkCenterRpcResult => ({ data, error: null })
 const denied = () => ({ data: null, error: { code: "42501", message: "private detail" } });
 const calls = (name: string) => fixture.handleRequest.mock.calls.filter(([rpc]) => rpc === name);
 const fleetKey = networkCenterQueryKeys.fleet("actor-a", ["org-a"]);
+const startClock = () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(Date.parse("2026-10-21T08:00:00Z") + OFFSET);
+};
+const advance = (milliseconds: number) => act(async () => {
+  await vi.advanceTimersByTimeAsync(milliseconds);
+});
 
 function commandDto(status: string) {
   return {
@@ -141,6 +152,59 @@ afterEach(() => {
 });
 
 describe("Trung tâm mạng với QueryClient thật", () => {
+  it("tuổi mẫu và sao lưu tăng cục bộ, đúng mốc 30 phút mới đọc lại mỗi nguồn đang xem một lần", async () => {
+    startClock();
+    rows[0].lastSeenAt = new Date(Date.now() - 5_000).toISOString();
+    rows[0].lastBackupAt = new Date(Date.now() - 31 * 3_600_000 + 30_000).toISOString();
+    const { result } = mount({ building: id(1), tab: "overview" });
+    await advance(50);
+    await advance(50);
+    expect(result.current.selectedBuilding).toMatchObject({
+      router: { lastSeenLabel: "5 giây trước" }, backupAgeHours: 30, backupStatus: "fresh",
+    });
+    const sources = [FLEET, BUILDING, ARUBA, H196A, AUDIT];
+    await advance(65_000);
+    expect(result.current.selectedBuilding).toMatchObject({
+      router: { lastSeenLabel: "1 phút trước" }, backupAgeHours: 31, backupStatus: "stale",
+    });
+    await advance(INTERVAL - 65_101);
+    for (const name of sources) expect(calls(name), name).toHaveLength(1);
+    await advance(50);
+    for (const name of sources) expect(calls(name), name).toHaveLength(2);
+    expect(fixture.handleRequest).toHaveBeenCalledTimes(10);
+  });
+
+  it("danh sách đứng yên tới lúc đổi tuổi sao lưu, không dựng lại mỗi phút hoặc đọc thêm RPC", async () => {
+    startClock();
+    rows[0].lastBackupAt = new Date(Date.now() - 31 * 3_600_000 + 10 * 60_000).toISOString();
+    const { result } = mount({});
+    await advance(50);
+    await advance(500);
+    const initial = result.current.fleet;
+    expect(initial[0]).toMatchObject({ backupAgeHours: 30, backupStatus: "fresh" });
+    await advance(9 * 60_000);
+    expect(result.current.fleet).toBe(initial);
+    await advance(60_000);
+    expect(result.current.fleet[0]).toMatchObject({ backupAgeHours: 31, backupStatus: "stale" });
+    expect(calls(FLEET)).toHaveLength(1);
+    expect(calls(BUILDING)).toHaveLength(12);
+  });
+
+  it("12 tòa giữ nguyên chỉ cần thêm một lượt danh sách mỗi 30 phút", async () => {
+    startClock();
+    const { result } = mount({});
+    await advance(50);
+    await advance(500);
+    expect(result.current.fleet[11]?.router.firmwareComparable).toBe(true);
+    expect(calls(BUILDING)).toHaveLength(12);
+    await advance(INTERVAL);
+    expect(calls(FLEET)).toHaveLength(2);
+    expect(calls(BUILDING)).toHaveLength(12);
+    await advance(INTERVAL);
+    expect(calls(FLEET)).toHaveLength(3);
+    expect(calls(BUILDING)).toHaveLength(12);
+  });
+
   it("vào thẳng một tòa chỉ đọc danh sách gọn và chi tiết đúng tòa, mỗi mục tự tải dữ liệu cần", async () => {
     const { result, rerender } = mount({ building: id(1), tab: "cameras" });
     await waitFor(() => expect(result.current.selectedBuilding?.buildingId).toBe(id(1)));
@@ -715,7 +779,7 @@ describe("Trung tâm mạng với QueryClient thật", () => {
   it.each(["new", "duplicate", "fallback", "timeout"] as const)(
     "chỉ tái dùng lần đọc xác nhận lệnh mới, giữ đối chiếu ngay khi có ngoại lệ (%s)",
     async (scenario) => {
-      vi.useFakeTimers();
+      startClock();
       fixture.handleRequest.mockImplementation(async (name, args) => {
         if (name === EXECUTE) {
           if (scenario === "timeout") throw new Error("timeout");
@@ -954,7 +1018,7 @@ describe("Trung tâm mạng với QueryClient thật", () => {
   );
 
   it("theo dõi đúng lệnh đang chạy, dừng hỏi khi xong và giữ kết quả cho hộp thao tác", async () => {
-    vi.useFakeTimers();
+    startClock();
     const registry = createIntentRegistry(() => id(301));
     const intent = registry.begin({
       actorId: "actor-a", organizationId: "org-a", buildingId: id(1), deviceId: id(101),

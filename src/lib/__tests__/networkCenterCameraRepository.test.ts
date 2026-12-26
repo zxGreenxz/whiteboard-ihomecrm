@@ -26,6 +26,18 @@ describe("camera repository and freshness", () => {
       p_building_id: scope.buildingId, p_limit: 50, p_before_observed_at: null, p_before_id: null,
     }, signal);
   });
+  it("giới hạn lượt đọc gộp sự kiện ở 200 và giữ tín hiệu hủy", async () => {
+    const call = vi.fn<NetworkCenterRpcCall>().mockResolvedValue({ data: { items: [], hasMore: false }, error: null });
+    const repository = new SupabaseCameraRepository(call);
+    const { signal } = new AbortController();
+    await repository.listEvents(scope, undefined, signal, 200);
+    expect(call).toHaveBeenCalledWith("camera_building_events_v1", {
+      p_building_id: scope.buildingId, p_limit: 200, p_before_observed_at: null, p_before_id: null,
+    }, signal);
+    await expect(repository.listEvents(scope, undefined, signal, 201)).rejects.toMatchObject({ code: "22023" });
+    expect(call).toHaveBeenCalledTimes(1);
+  });
+
   it("distinguishes unmeasured, offline, denied, stale and paused recorders", () => {
     const recorder = createDemoCameraRecorder(scope, now);
     expect(cameraRecorderStatus(recorder, now)).toBe("ONLINE");

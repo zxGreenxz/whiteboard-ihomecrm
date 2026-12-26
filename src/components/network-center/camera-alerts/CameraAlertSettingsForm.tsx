@@ -144,6 +144,7 @@ export function CameraAlertSettingsForm({ view, scope, repository, isDemo, onSav
             <div><h3 id="camera-alert-power-title">Bật cảnh báo</h3><p className="nc-eyebrow">Trạng thái hiện tại · <span className={`nc-status nc-status-${status.tone}`}>{status.label}</span></p></div>
           </div>
           <div className="nc-alert-section">
+            <p className="nc-log-intro">Cứ 30 phút, hệ thống lấy mẫu và gom sự cố đủ ngưỡng để báo qua chuông và Zalo theo cách đã chọn. Cần hai lượt kiểm tra tốt liên tiếp để xác nhận khôi phục.</p>
             <FormField control={form.control} name="enabled" render={({ field }) => (
               <FormItem className="nc-setting-switch">
                 <div>
@@ -218,7 +219,7 @@ export function CameraAlertSettingsForm({ view, scope, repository, isDemo, onSav
           <div className="nc-panel-heading">
             <h3 id="camera-alert-time-title"><MoonStar className="mr-2 inline h-5 w-5" aria-hidden="true" />Giờ đêm, bản tin, trần tin</h3>
           </div>
-          <p className="nc-log-intro">Ban đêm chỉ sự cố nghiêm trọng gửi ngay; kênh mất phát sinh ban đêm dồn vào tin lúc hết giờ đêm.</p>
+          <p className="nc-log-intro">Ban đêm chỉ gửi Zalo cho sự cố nghiêm trọng trong mỗi lượt. Các kênh mất hình còn lại được gom vào tin sau giờ đêm.</p>
           <div className="nc-settings-grid">
             <ClockField control={form.control} name="nightStart" label="Giờ đêm bắt đầu" disabled={disabled} />
             <ClockField control={form.control} name="nightEnd" label="Giờ đêm kết thúc (gửi tin dồn)" disabled={disabled} />
@@ -272,7 +273,7 @@ export function CameraAlertSettingsForm({ view, scope, repository, isDemo, onSav
             <AlertDialogHeader>
               <AlertDialogTitle>Bật gửi thật?</AlertDialogTitle>
               <AlertDialogDescription>
-                Trong vài phút sau khi lưu, hệ thống gửi MỘT tin “Hiện trạng camera lúc bật cảnh báo” vào
+                Ở lượt kiểm tra 30 phút tiếp theo, hệ thống gửi MỘT tin “Hiện trạng camera lúc bật cảnh báo” vào
                 {groupName ? <> nhóm Zalo “{groupName}”</> : " nhóm Zalo đã chọn"}, liệt kê mọi sự cố camera đang có. Từ đó cảnh báo thật được gửi vào nhóm này theo các loại đã bật, tối đa {form.getValues("dailyZaloCap")} tin mỗi ngày.
               </AlertDialogDescription>
             </AlertDialogHeader>

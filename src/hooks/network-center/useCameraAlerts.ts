@@ -1,6 +1,9 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
+import {
+  useInfiniteQuery, useMutation, useQuery, useQueryClient,
+  type InfiniteData, type QueryClient, type QueryKey,
+} from "@tanstack/react-query";
 import type {
-  CameraAlertDeliveryStatus, CameraAlertRepository, CameraAlertSettingsPatch, CameraAlertSettingsView,
+  CameraAlertDeliveryPage, CameraAlertDeliveryStatus, CameraAlertRepository, CameraAlertSettingsPatch, CameraAlertSettingsView,
   CameraChannelMuteInput,
 } from "@/lib/network-center/cameraContracts";
 import { createDemoCameraAlertRepository } from "@/lib/network-center/cameraDemo";
@@ -34,6 +37,14 @@ export const cameraAlertQueryKey = (scope: Pick<CameraAlertScope, "actorId" | "o
 ] as const;
 
 const DELIVERY_PAGE_SIZE = 50;
+const DELIVERY_REFRESH_LIMIT = 200; // Giới hạn của camera_alert_list_deliveries_v1.
+// Kênh Trung tâm mạng đã phụ trách lịch định kỳ và lượt bù khi nối lại.
+const ALERT_READ_POLICY = {
+  retry: shouldRetryNetworkCenterQuery,
+  retryOnMount: false,
+  refetchOnWindowFocus: false,
+  refetchOnReconnect: false,
+} as const;
 
 export function isTemporaryAlertReadError(error: unknown) {
   if (error instanceof NetworkCenterRepositoryError) {
@@ -86,9 +97,7 @@ export function useCameraAlertSettings(scope: CameraAlertScope, repository?: Cam
     queryKey: settingsKey,
     queryFn: ({ queryKey, signal }) => readAlertData(queryClient, queryKey, signal, () => service.getSettings(scope.organizationId, signal)),
     enabled,
-    retry: shouldRetryNetworkCenterQuery,
-    // Đang sửa form thì không để lần nạp nền đổi dữ liệu dưới tay; CAS bắt lệch lúc lưu.
-    refetchOnWindowFocus: false,
+    ...ALERT_READ_POLICY,
   });
 
   const saveMutation = useMutation({
@@ -153,19 +162,28 @@ export function useCameraAlertDeliveries(scope: CameraAlertScope, status: Camera
   const client = useQueryClient();
   const service = repository ?? cameraAlertRepositoryFor(scope.mode);
   const enabled = scope.canView && Boolean(scope.actorId && scope.organizationId) && scope.mode !== "off";
+  const key = [...cameraAlertQueryKey(scope), "deliveries", status ?? "ALL"] as const;
   return useInfiniteQuery({
-    queryKey: [...cameraAlertQueryKey(scope), "deliveries", status ?? "ALL"],
+    queryKey: key,
     initialPageParam: undefined as { createdAt: string; id: string } | undefined,
-    queryFn: ({ queryKey, pageParam, signal }) => readAlertData(client, queryKey, signal, () => service.listDeliveries(scope.organizationId, {
-      status: status ?? undefined, limit: DELIVERY_PAGE_SIZE, before: pageParam,
-    }, signal)),
-    getNextPageParam: (lastPage) => {
+    queryFn: ({ queryKey, pageParam, signal }) => readAlertData(client, queryKey, signal, () => {
+      // Mỗi tin có thể thuộc nhiều tòa, phải kiểm tra lại quyền với máy chủ.
+      // Làm mới một lần đủ số tin đang xem, không giữ tin ngoài kết quả mới.
+      const pages = pageParam ? undefined : client.getQueryData<InfiniteData<CameraAlertDeliveryPage>>(queryKey)?.pages;
+      const count = pages?.reduce((sum, page) => sum + page.items.length, 0) ?? 0;
+      const limit = Math.min(DELIVERY_REFRESH_LIMIT, Math.max(DELIVERY_PAGE_SIZE, count));
+      return service.listDeliveries(scope.organizationId, { status: status ?? undefined, limit, before: pageParam }, signal);
+    }),
+    getNextPageParam: (lastPage, pages) => {
+      // TanStack tự lần theo các con trỏ cũ khi refetch. Dừng ở trang vừa
+      // gộp, vẫn cho phép bấm Xem tin cũ hơn bằng con trỏ mới.
+      const state = client.getQueryState<InfiniteData<CameraAlertDeliveryPage>>(key);
+      if (state?.fetchStatus === "fetching" && !state.fetchMeta?.fetchMore && pages !== state.data?.pages) return undefined;
       const last = lastPage.items[lastPage.items.length - 1];
       return lastPage.hasMore && last ? { createdAt: last.createdAt, id: last.id } : undefined;
     },
     enabled,
-    retry: shouldRetryNetworkCenterQuery,
-    refetchOnWindowFocus: false,
+    ...ALERT_READ_POLICY,
   });
 }
 
@@ -178,7 +196,7 @@ export function useCameraAlertZaloGroups(scope: CameraAlertScope, search: string
     queryKey: [...cameraAlertQueryKey(scope), "zalo-groups", term],
     queryFn: ({ queryKey, signal }) => readAlertData(client, queryKey, signal, () => service.listZaloGroups(scope.organizationId, term || undefined, 200, signal)),
     enabled: open && scope.canView && Boolean(scope.actorId && scope.organizationId) && scope.mode !== "off",
-    retry: shouldRetryNetworkCenterQuery,
+    ...ALERT_READ_POLICY,
     staleTime: 30_000,
   });
 }

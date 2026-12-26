@@ -1,7 +1,11 @@
 import { useInfiniteQuery, useQuery, useQueryClient, type InfiniteData, type QueryClient, type QueryKey } from "@tanstack/react-query";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo } from "react";
+import { CAMERA_EVENT_MAX_PAGE_SIZE, CAMERA_EVENT_PAGE_SIZE } from "@/lib/network-center/cameraContracts";
 import type { CameraAlertRepository, CameraEvent, CameraEventCursor, CameraEventPage, CameraRepository, CameraScope } from "@/lib/network-center/cameraContracts";
 import { cameraAlertRepositoryFor } from "./useCameraAlerts";
+import { useCameraExpiry } from "./useCameraExpiry";
+import { scheduleNetworkCenterRefresh } from "@/lib/network-center/refreshPolicy";
+import { shouldRetryCameraShare } from "@/lib/network-center/cameraShare";
 import { demoCameraRepository } from "@/lib/network-center/cameraDemo";
 import { supabaseCameraRepository } from "@/lib/network-center/cameraRepository";
 import { shouldRetryNetworkCenterQuery } from "@/lib/network-center/retryPolicy";
@@ -51,7 +55,15 @@ export const cameraQueryKey = (scope: BuildingCameraScope) => [
 ] as const;
 
 type EventPageParam = { index: number; cursor: CameraEventCursor } | undefined;
-type EventPage = CameraEventPage & { readAt?: number };
+type EventPage = CameraEventPage & { readAt?: number; combined?: boolean };
+// Chỉ gộp khi lịch của tòa yêu cầu. Không đổi cách đọc từng trang của
+// nút Làm mới và Thử lại, nhất là sau lỗi quyền ở trang lịch sử.
+const scheduledEventReads = new WeakSet<object>();
+
+function blockedCameraRead(client: QueryClient, key: QueryKey) {
+  return cameraQueryBlock(client, [...key, "snapshot"]) ?? cameraQueryBlock(client, [...key, "events"])
+    ?? cameraQueryBlock(client, [...key, "incidents"]);
+}
 // The newest page is always read from the server, including the access check. Reuse an older
 // page only while both cursor fields still match. A short expiry catches late recorder events.
 function recentHistoryPage(client: QueryClient, key: QueryKey, param: NonNullable<EventPageParam>) {
@@ -70,44 +82,63 @@ export function useBuildingCameras(scope: BuildingCameraScope, repository?: Came
   const alerts = alertRepository ?? cameraAlertRepositoryFor(scope.mode);
   const enabled = scope.canView && Boolean(scope.actorId && scope.organizationId && scope.buildingId) && scope.mode !== "off";
   const key = cameraQueryKey(scope);
+  const eventKey = [...key, "events"];
+  const readPolicy = {
+    retry: shouldRetryNetworkCenterQuery,
+    retryOnMount: false,
+    refetchOnWindowFocus: false,
+    // Khi có mạng lại chỉ thử phần vừa lỗi kết nối, nếu cả tab còn quyền.
+    refetchOnReconnect: ({ state }: { state: { error: unknown } }) =>
+      isTemporaryCameraError(state.error) && !blockedCameraRead(queryClient, key),
+  };
   const snapshotQuery = useQuery({
     queryKey: [...key, "snapshot"],
     queryFn: ({ queryKey, signal }) => readCameraQuery(queryClient, queryKey, signal, () => service.getBuilding(scope, signal), (error) => !isTemporaryCameraError(error)),
-    enabled, refetchInterval: 30_000, retry: shouldRetryNetworkCenterQuery, retryOnMount: false,
+    enabled, ...readPolicy,
     notifyOnChangeProps: "all",
   });
   // Age the status even offline, but only schedule work when a currently fresh recorder expires.
-  const [, setExpiredAt] = useState(0);
   const now = Date.now();
   const nextExpiry = snapshotQuery.data?.recorders.reduce((next, recorder) => {
     if (!recorder.enabled || !recorder.snapshot) return next;
     const expiry = Date.parse(recorder.snapshot.checked_at) + recorder.stale_after_seconds * 1000 + 1;
     return expiry > now ? Math.min(next, expiry) : next;
   }, Infinity) ?? Infinity;
-  useEffect(() => {
-    if (!enabled || !Number.isFinite(nextExpiry)) return;
-    const timer = setTimeout(() => setExpiredAt(nextExpiry), Math.min(nextExpiry - Date.now(), 2_147_483_647));
-    return () => clearTimeout(timer);
-  }, [enabled, nextExpiry]);
+  useCameraExpiry(enabled ? nextExpiry : Infinity);
   const eventsQuery = useInfiniteQuery({
-    queryKey: [...key, "events"],
+    queryKey: eventKey,
     initialPageParam: undefined as EventPageParam,
     queryFn: async ({ pageParam, queryKey, signal }): Promise<EventPage> => {
       const cached = pageParam && recentHistoryPage(queryClient, queryKey, pageParam);
       if (cached) return cached;
+      const query = pageParam ? undefined : cameraQuery(queryClient, queryKey);
+      const pages = pageParam ? undefined : queryClient.getQueryData<InfiniteData<EventPage>>(queryKey)?.pages;
+      const combined = Boolean(query && scheduledEventReads.delete(query) && !query.state.isInvalidated
+        && !blockedCameraQueries.has(query) && pages && pages.length > 1);
+      // Giữ độ dài trang đầu đã gộp khi người dùng tải lại thủ công.
+      const count = pages && (combined
+        ? pages.reduce((sum, item) => sum + item.items.length, 0)
+        : pages[0]?.items.length);
+      const limit = Math.min(CAMERA_EVENT_MAX_PAGE_SIZE, Math.max(CAMERA_EVENT_PAGE_SIZE, count ?? 0));
       const page = await readCameraQuery(queryClient, queryKey, signal,
-        () => service.listEvents(scope, pageParam?.cursor, signal),
+        () => limit > CAMERA_EVENT_PAGE_SIZE
+          ? service.listEvents(scope, undefined, signal, limit)
+          : service.listEvents(scope, pageParam?.cursor, signal),
         (error) => error instanceof NetworkCenterRepositoryError && cameraAccessErrors.has(error.code ?? ""),
         // A successful first page cannot clear a denial while an older page is still pending.
         (result) => !result.hasMore || (pageParam?.index ?? 0) + 1 >= (queryClient.getQueryData<InfiniteData<EventPage>>(queryKey)?.pages.length ?? 1));
+      if (combined) return { ...page, combined: true };
       return pageParam ? { ...page, readAt: Date.now() } : page;
     },
     getNextPageParam: (lastPage, pages) => {
+      // Dừng lượt refetch ở kết quả vừa gộp. Khi kết quả này đã nằm trong
+      // cache, Xem sự kiện cũ hơn vẫn tiếp tục từ đúng con trỏ mới.
+      if (lastPage.combined && pages !== queryClient.getQueryData<InfiniteData<EventPage>>(eventKey)?.pages) return undefined;
       const last = lastPage.items[lastPage.items.length - 1];
       return lastPage.hasMore && last ? { index: pages.length, cursor: { observedAt: last.observed_at, id: last.id } } : undefined;
     },
     enabled: enabled && snapshotQuery.isSuccess,
-    refetchInterval: 30_000, retry: shouldRetryNetworkCenterQuery, retryOnMount: false,
+    ...readPolicy,
     // The permission barrier also changes when a successful response is equal
     // to cached data; status changes must still update a currently locked view.
     notifyOnChangeProps: "all",
@@ -119,7 +150,7 @@ export function useBuildingCameras(scope: BuildingCameraScope, repository?: Came
     queryKey: [...key, "incidents"],
     queryFn: ({ queryKey, signal }) => readCameraQuery(queryClient, queryKey, signal, () => alerts.listIncidents(scope, signal), (error) => error instanceof NetworkCenterRepositoryError && cameraAccessErrors.has(error.code ?? "")),
     enabled: enabled && snapshotQuery.isSuccess,
-    refetchInterval: 30_000, retry: shouldRetryNetworkCenterQuery, retryOnMount: false,
+    ...readPolicy,
     notifyOnChangeProps: "all",
   });
   // Trạng thái tắt báo theo kênh + quyền sửa (chủ công ty/superadmin). Lỗi chỉ
@@ -128,8 +159,28 @@ export function useBuildingCameras(scope: BuildingCameraScope, repository?: Came
     queryKey: [...key, "mutes"],
     queryFn: ({ signal }) => alerts.listBuildingMutes(scope, signal),
     enabled: enabled && snapshotQuery.isSuccess,
-    refetchInterval: 60_000, retry: shouldRetryNetworkCenterQuery, retryOnMount: false,
+    ...readPolicy,
   });
+  const blockingError = blockedCameraRead(queryClient, key);
+  const { actorId, organizationId, buildingId, mode } = scope;
+  useEffect(() => {
+    if (!enabled || blockingError || mode !== "production") return;
+    // Một lịch cho cả tòa, kể cả khi nhiều đầu ghi cùng hiển thị danh sách chia sẻ.
+    // Không chạm vào phiên xem, video xuất, hay những trang không còn mở.
+    return scheduleNetworkCenterRefresh(() => {
+      void queryClient.refetchQueries({
+        queryKey: ["network-center", actorId, organizationId, "building", buildingId],
+        type: "active",
+        predicate: (query) => {
+          const { queryKey, state } = query;
+          if (queryKey[5] === "camera-shares") return !state.error || shouldRetryCameraShare(0, state.error);
+          if (queryKey[5] !== "camera" || queryKey[6] !== mode || (state.error && !isTemporaryCameraError(state.error))) return false;
+          if (queryKey[7] === "events" && state.fetchStatus === "idle") scheduledEventReads.add(query);
+          return true;
+        },
+      }, { cancelRefetch: false });
+    });
+  }, [enabled, blockingError, actorId, organizationId, buildingId, mode, queryClient]);
   const events = useMemo(() => {
     const rows = new Map<string, CameraEvent>();
     for (const page of eventsQuery.data?.pages ?? []) for (const event of page.items) rows.set(event.id, event);
@@ -138,8 +189,7 @@ export function useBuildingCameras(scope: BuildingCameraScope, repository?: Came
   return {
     now, enabled, key, snapshotQuery, eventsQuery, incidentsQuery, mutesQuery,
     refreshEvents: () => queryClient.invalidateQueries({ queryKey: [...key, "events"], exact: true }),
-    blockingError: cameraQueryBlock(queryClient, [...key, "snapshot"]) ?? cameraQueryBlock(queryClient, [...key, "events"])
-      ?? cameraQueryBlock(queryClient, [...key, "incidents"]),
+    blockingError,
     recorders: snapshotQuery.data?.recorders ?? [],
     incidents: incidentsQuery.data?.items ?? [],
     mutes: mutesQuery.data?.items ?? [],

@@ -1,5 +1,6 @@
 import type { ZodType } from "zod";
 import {
+  CAMERA_EVENT_MAX_PAGE_SIZE, CAMERA_EVENT_PAGE_SIZE,
   cameraAlertDeliveriesSchema, cameraAlertSettingsViewSchema, cameraAlertTestResultSchema, cameraAlertZaloGroupsSchema,
   cameraBuildingMutesSchema, cameraBuildingSchema, cameraChannelMuteClearSchema, cameraChannelMuteSchema, cameraEventsSchema,
   cameraIncidentAcknowledgementSchema, cameraIncidentsSchema,
@@ -44,9 +45,12 @@ export class SupabaseCameraRepository implements CameraRepository {
     return parsed.data;
   }
 
-  async listEvents(scope: CameraScope, cursor?: CameraEventCursor, signal?: AbortSignal) {
+  async listEvents(scope: CameraScope, cursor?: CameraEventCursor, signal?: AbortSignal, limit = CAMERA_EVENT_PAGE_SIZE) {
+    if (!Number.isInteger(limit) || limit < 1 || limit > CAMERA_EVENT_MAX_PAGE_SIZE) {
+      throw new NetworkCenterRepositoryError("Số sự kiện camera cần tải không hợp lệ.", { code: "22023" });
+    }
     const parsed = cameraEventsSchema.safeParse(await this.read("camera_building_events_v1", {
-      p_building_id: scope.buildingId, p_limit: 50,
+      p_building_id: scope.buildingId, p_limit: limit,
       p_before_observed_at: cursor?.observedAt ?? null, p_before_id: cursor?.id ?? null,
     }, signal));
     if (!parsed.success || (parsed.data.hasMore && parsed.data.items.length === 0)) {

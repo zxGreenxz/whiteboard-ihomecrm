@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-26T08:56:21.173Z",
+  "generatedAt": "2026-12-26T12:01:29.736Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
     "ledger-applied": 1131,
-    "unknown": 91,
+    "unknown": 92,
     "catalog-proven": 210,
     "superseded": 15
   },
@@ -16471,6 +16471,18 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-26T08:56:01.183Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226110543_dong_bo_lay_mau_va_canh_bao_camera_30_phut.sql",
+      "version": "20261226110543",
+      "name": "dong_bo_lay_mau_va_canh_bao_camera_30_phut",
+      "scheme": "timestamp14",
+      "sha256": "134e84fc4a8970a38d7a13c56a4004e5fc17e340292ce89cf0c2263f7e3ff338",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "index:app_private.camera_alert_events_observed_window_idx"
       ]
     },
     {

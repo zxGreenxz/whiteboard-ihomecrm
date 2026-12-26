@@ -542,9 +542,28 @@ function settingsFromDto(item: z.infer<typeof settingsSchema>): NetworkSettings 
   };
 }
 
+function backupAge(timestamp: string | null, now: number): Pick<NetworkBuilding, "backupAgeHours" | "backupStatus"> {
+  const backupAgeHours = ageHours(timestamp, now);
+  return { backupAgeHours, backupStatus: backupAgeHours >= 0 && backupAgeHours <= 30 ? "fresh" : "stale" };
+}
+
+/** Cập nhật nhãn hiển thị cục bộ mà không đổi mẫu trong cache. */
+export function refreshNetworkBuildingAge(site: NetworkBuilding, now: number, showRouterAge: boolean): NetworkBuilding {
+  const backup = site.lastBackupAt ? backupAge(site.lastBackupAt, now) : site;
+  const { router } = site;
+  const label = showRouterAge && router.lastSeenAt
+    ? lastSeenLabel(router.lastSeenAt, router.lifecycleStatus, now) : router.lastSeenLabel;
+  if (backup.backupAgeHours === site.backupAgeHours && label === router.lastSeenLabel) return site;
+  return {
+    ...site,
+    backupAgeHours: backup.backupAgeHours,
+    backupStatus: backup.backupStatus,
+    router: label === router.lastSeenLabel ? router : { ...router, lastSeenLabel: label },
+  };
+}
+
 function baseFleetBuilding(item: NetworkCenterFleetItemDto, now: number): NetworkBuilding {
   const lifecycle = normalizeLifecycle(item.lifecycleStatus);
-  const backupAgeHours = ageHours(item.lastBackupAt, now);
   const identity = item.routerIdentity?.trim() || "MikroTik chưa kết nối";
   return {
     buildingId: item.buildingId,
@@ -552,8 +571,8 @@ function baseFleetBuilding(item: NetworkCenterFleetItemDto, now: number): Networ
     rolloutState: item.rolloutState as NetworkRolloutState,
     roomsCount: item.roomsCount,
     health: mapHealth(item.reachable, item.healthStatus, item.lifecycleStatus),
-    backupStatus: backupAgeHours >= 0 && backupAgeHours <= 30 ? "fresh" : "stale",
-    backupAgeHours,
+    lastBackupAt: item.lastBackupAt,
+    ...backupAge(item.lastBackupAt, now),
     uptimePercent: item.uptimePercent,
     mttrMinutes: item.mttrSeconds === null ? null : Math.round(item.mttrSeconds / 60),
     activeClients: item.activeClients,
@@ -566,6 +585,7 @@ function baseFleetBuilding(item: NetworkCenterFleetItemDto, now: number): Networ
       firmwareComparable: Boolean(item.routerosVersion?.trim() && item.targetFirmware?.trim()),
       lifecycleStatus: lifecycle,
       wanStatus: "unknown",
+      lastSeenAt: item.lastSeenAt,
       lastSeenLabel: lastSeenLabel(item.lastSeenAt, item.lifecycleStatus, now),
       cpuPercent: item.cpuPercent,
       memoryPercent: percentage(item.memoryUsedBytes, item.memoryTotalBytes),
@@ -899,6 +919,7 @@ export function mergeNetworkCenterBuilding(
       firmwareComparable: Boolean(router?.firmware?.trim() && router?.targetFirmware?.trim()),
       lifecycleStatus: lifecycle,
       wanStatus: wan?.status ?? "unknown",
+      lastSeenAt: router?.lastSeenAt ?? null,
       lastSeenLabel: lastSeenLabel(router?.lastSeenAt ?? null, router?.lifecycleStatus, now),
       cpuPercent: router?.cpuPercent ?? null,
       memoryPercent: percentage(router?.memoryUsedBytes ?? null, router?.memoryTotalBytes ?? null),

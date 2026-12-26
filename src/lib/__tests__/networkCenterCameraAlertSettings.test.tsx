@@ -1,19 +1,23 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CameraAlertSettingsPage, type CameraAlertPageController } from "@/components/network-center/camera-alerts/CameraAlertSettingsPage";
-import { cameraAlertQueryKey } from "@/hooks/network-center/useCameraAlerts";
+import { cameraAlertQueryKey, useCameraAlertDeliveries } from "@/hooks/network-center/useCameraAlerts";
 import * as alertForm from "@/lib/network-center/cameraAlertForm";
 import type {
   CameraAlertDelivery, CameraAlertRepository, CameraAlertSettingsView,
 } from "@/lib/network-center/cameraContracts";
 import { DEMO_CAMERA_ALERT_TYPES } from "@/lib/network-center/cameraDemo";
+import { networkCenterQueryKeys } from "@/lib/network-center/queryKeys";
+import { subscribeNetworkCenterRealtime } from "@/lib/network-center/realtimeSync";
+import { NETWORK_CENTER_REFRESH_MS, NETWORK_CENTER_REFRESH_OFFSET_MS } from "@/lib/network-center/refreshPolicy";
 import { NetworkCenterRepositoryError } from "@/lib/network-center/supabaseRepository";
 
 // Không bao giờ gọi Supabase thật (worktree có .env trỏ production).
+vi.mock("@/lib/realtime/subscribeResilient", () => ({ subscribeResilient: () => () => undefined }));
 vi.mock("@/integrations/supabase/client", () => ({ supabase: { rpc: vi.fn(async () => ({ data: null, error: { code: "TEST", message: "blocked" } })) } }));
 
 const org = "a0000000-0000-4000-8000-000000000001";
@@ -119,7 +123,139 @@ beforeEach(() => {
   HTMLElement.prototype.hasPointerCapture = vi.fn(() => false);
   HTMLElement.prototype.releasePointerCapture = vi.fn();
 });
-afterEach(() => { cleanup(); client.clear(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); client.clear(); vi.unstubAllGlobals(); vi.useRealTimers(); });
+
+function startRefresh(actorId = controller.actor.id) {
+  vi.useFakeTimers();
+  vi.setSystemTime(Date.parse("2026-11-25T02:00:00Z") + NETWORK_CENTER_REFRESH_OFFSET_MS);
+  return subscribeNetworkCenterRealtime({
+    actorId,
+    queryClient: client,
+    getContext: () => ({
+      selectedBuildingId: "",
+      fleetKey: networkCenterQueryKeys.fleet(actorId, [org]),
+      organizationIdOf: () => org,
+    }),
+  });
+}
+const advance = (ms: number) => act(async () => {
+  await vi.advanceTimersByTimeAsync(ms);
+});
+
+describe("Cảnh báo camera theo lịch của Trung tâm mạng", () => {
+  it("mỗi 30 phút cập nhật lượt gửi và nhật ký một lần, giữ bản nháp khi nhóm nhận đã đổi", async () => {
+    const repository = repositoryMock();
+    renderPage(repository);
+    const input = await screen.findByLabelText<HTMLInputElement>("Ngưỡng (phút): Kênh camera mất hình");
+    await screen.findByText("Chạy thử");
+    fireEvent.change(input, { target: { value: "19" } });
+    const stop = startRefresh();
+    const next = changedDestination();
+    next.today.zaloSent = 4;
+    repository.getSettings.mockResolvedValue(next);
+    repository.listDeliveries.mockResolvedValue({ items: [delivery({ body: "Tin mới ở mốc kế tiếp" })], hasMore: false });
+    await advance(NETWORK_CENTER_REFRESH_MS - 1);
+    expect(repository.getSettings).toHaveBeenCalledTimes(1);
+    expect(repository.listDeliveries).toHaveBeenCalledTimes(1);
+    await advance(50);
+    expect(repository.getSettings).toHaveBeenCalledTimes(2);
+    expect(repository.listDeliveries).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(/Hôm nay đã gửi/).textContent).toContain("4/6");
+    expect(screen.getByText("Tin mới ở mốc kế tiếp")).toBeTruthy();
+    expect(screen.getByText(/Có người vừa sửa cài đặt này/)).toBeTruthy();
+    expect(screen.getByText("Nhóm kỹ thuật")).toBeTruthy();
+    expect(screen.getByLabelText("Ngưỡng (phút): Kênh camera mất hình")).toBe(input);
+    expect(input.value).toBe("19");
+    expect(testButton().disabled).toBe(true);
+    expect(repository.listZaloGroups).not.toHaveBeenCalled();
+    expect(repository.sendTest).not.toHaveBeenCalled();
+    stop();
+  });
+
+  it("nhật ký đã mở nhiều trang chỉ đọc lại một lần và bỏ các tin đã mất quyền", async () => {
+    const repository = repositoryMock();
+    const first = Array.from({ length: 50 }, (_, i) => delivery({ id: String(i), body: `Tin ${i}` }));
+    repository.listDeliveries.mockResolvedValueOnce({ items: first, hasMore: true })
+      .mockResolvedValueOnce({ items: [delivery({ body: "Tin cũ của tòa trước" })], hasMore: false });
+    renderPage(repository);
+    fireEvent.click(await screen.findByRole("button", { name: "Xem tin cũ hơn" }));
+    await screen.findByText("Tin cũ của tòa trước");
+    const stop = startRefresh();
+    repository.listDeliveries.mockResolvedValue({
+      items: [...first, delivery({ body: "Tin mới được phép xem" })], hasMore: true,
+    });
+    await advance(NETWORK_CENTER_REFRESH_MS + 50);
+    expect(repository.listDeliveries).toHaveBeenCalledTimes(3);
+    expect(repository.listDeliveries).toHaveBeenLastCalledWith(org,
+      { status: undefined, limit: 51, before: undefined }, expect.any(AbortSignal));
+    expect(screen.queryByText("Tin cũ của tòa trước")).toBeNull();
+    expect(screen.getByText("Tin mới được phép xem")).toBeTruthy();
+    repository.listDeliveries.mockResolvedValueOnce({ items: [delivery({ id: "older", body: "Tin kế" })], hasMore: false });
+    fireEvent.click(screen.getByRole("button", { name: "Xem tin cũ hơn" }));
+    await advance(50);
+    expect(screen.getByText("Tin kế")).toBeTruthy();
+    expect(repository.listDeliveries).toHaveBeenCalledTimes(4);
+    stop();
+  });
+
+  it("nhật ký dài vẫn chỉ làm mới tối đa 200 tin trong một yêu cầu", async () => {
+    const repository = repositoryMock();
+    const scope = { actorId: controller.actor.id, organizationId: org, mode: controller.mode, canView: true };
+    const { result } = renderHook(() => {
+      const { data, hasNextPage } = useCameraAlertDeliveries(scope, null, repository);
+      return { data, hasNextPage };
+    }, { wrapper: Wrapper });
+    await waitFor(() => expect(result.current.data?.pages[0].items).toHaveLength(1));
+    const stop = startRefresh();
+    const key = [...cameraAlertQueryKey(scope), "deliveries", "ALL"];
+    const pages = Array.from({ length: 5 }, (_, index) => ({
+      items: Array.from({ length: 50 }, (_, i) => delivery({ id: `tin-${index}-${i}` })), hasMore: true,
+    }));
+    client.setQueryData(key, {
+      pages,
+      pageParams: pages.map((_, i) => i ? { createdAt: pages[i - 1].items[49].createdAt, id: pages[i - 1].items[49].id } : undefined),
+    });
+    await advance(50);
+    expect(result.current.data?.pages).toHaveLength(5);
+    repository.listDeliveries.mockResolvedValue({ items: pages.slice(0, 4).flatMap(page => page.items), hasMore: true });
+    await advance(NETWORK_CENTER_REFRESH_MS + 50);
+    expect(repository.listDeliveries).toHaveBeenCalledTimes(2);
+    expect(repository.listDeliveries).toHaveBeenLastCalledWith(org,
+      { status: undefined, limit: 200, before: undefined }, expect.any(AbortSignal));
+    expect(result.current.data?.pages).toHaveLength(1);
+    expect(result.current.data?.pages[0].items).toHaveLength(200);
+    expect(result.current.hasNextPage).toBe(true);
+    stop();
+  });
+
+  it("đổi tài khoản bỏ quyền sửa và dữ liệu cũ, lịch của tài khoản trước không đọc hộ", async () => {
+    const repository = repositoryMock();
+    const view = renderPage(repository);
+    await screen.findByText("Chạy thử");
+    const stop = startRefresh();
+    const other = { ...controller, actor: { ...controller.actor, id: "user-b" } };
+    repository.getSettings.mockResolvedValue(settingsView({ canEdit: false }));
+    repository.listDeliveries.mockRejectedValue(denied());
+    view.rerender(<CameraAlertSettingsPage controller={other} organizationId={org} repository={repository} />);
+    await advance(50);
+    await advance(50);
+    expect(document.body.textContent).not.toContain("Hầm 2");
+    expect(screen.getByLabelText<HTMLInputElement>("Tối đa tin Zalo mỗi ngày").disabled).toBe(true);
+    await advance(NETWORK_CENTER_REFRESH_MS);
+    expect(repository.getSettings).toHaveBeenCalledTimes(2);
+    stop();
+    const stopOther = startRefresh(other.actor.id);
+    await advance(NETWORK_CENTER_REFRESH_MS + 50);
+    expect(repository.getSettings).toHaveBeenCalledTimes(3);
+    expect(repository.listDeliveries).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(/Bạn không có quyền xem nhật ký gửi/)).toBeTruthy();
+    repository.listDeliveries.mockResolvedValueOnce({ items: [delivery({ body: "Tin của tài khoản mới" })], hasMore: false });
+    fireEvent.click(retryButton());
+    await advance(50);
+    expect(screen.getByText("Tin của tài khoản mới")).toBeTruthy();
+    stopOther();
+  });
+});
 
 describe("Cài đặt cảnh báo camera — quyền", () => {
   it("đổi tài khoản cùng công ty không mang theo bản nháp hay quyền sửa", async () => {

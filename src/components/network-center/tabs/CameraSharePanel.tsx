@@ -7,6 +7,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useCameraShares, useRevokeCameraShare, type CameraShareScope } from "@/hooks/network-center/useCameraShares";
+import { useCameraExpiry } from "@/hooks/network-center/useCameraExpiry";
 import { cameraTimeLabel } from "@/lib/network-center/cameraArchive";
 import type { CameraRecorder } from "@/lib/network-center/cameraContracts";
 import {
@@ -60,8 +61,18 @@ export default function CameraSharePanel({ recorder, buildingName, scope }: { re
   const [notice, setNotice] = useState("");
   const listError = sharesQuery.error;
   const denied = listError instanceof CameraShareError && (listError.kind === "permission" || listError.kind === "session");
-  const shares = useMemo(() => sharesQuery.isSuccess ? sharesQuery.data.filter((share) => share.recorder_id === recorder.id) : [],
+  const recorded = useMemo(() => sharesQuery.isSuccess ? sharesQuery.data.filter((share) => share.recorder_id === recorder.id) : [],
     [sharesQuery.data, sharesQuery.isSuccess, recorder.id]);
+  const now = Date.now();
+  let nextExpiry = Infinity;
+  const shares = recorded.map(share => {
+    if (share.status !== "ACTIVE") return share;
+    const expires = Date.parse(share.expires_at);
+    if (expires <= now) return { ...share, status: "EXPIRED" as const };
+    if (expires < nextExpiry) nextExpiry = expires;
+    return share;
+  });
+  useCameraExpiry(nextExpiry);
   useEffect(() => {
     if (denied) { setCreating(false); setCreated(null); setRevoking(null); setNotice(""); }
   }, [denied]);

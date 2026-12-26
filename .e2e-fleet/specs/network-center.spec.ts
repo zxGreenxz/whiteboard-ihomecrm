@@ -1612,7 +1612,7 @@ test.describe('Network Center production hardening', () => {
     }
   });
 
-  test('Realtime postgres_changes làm mới dữ liệu toà nhà đang mở', async ({ page }) => {
+  test('Realtime postgres_changes gom thay đổi của toà nhà đang mở đến mốc 30 phút', async ({ page }) => {
     const consoleErrors = trackConsoleErrors(page);
     const failures = trackNetworkFailures(page);
     const realtime = await installRealtimeInjector(page);
@@ -1622,6 +1622,11 @@ test.describe('Network Center production hardening', () => {
     });
     try {
       await login(page, 'chunha');
+      // Giữ socket và xác nhận đăng ký thật của TEST. Chỉ tua đồng hồ
+      // trang qua mốc 15 phút cũ rồi qua cả khoảng rải lượt đọc ở phút 30.
+      const slot = 30 * 60_000;
+      const start = Math.floor(Date.now() / slot) * slot;
+      await page.clock.install({ time: new Date(start + 60_000) });
       const buildingId = await openBuildingTab(page, fixture, 'overview');
       await expect(
         page.locator('.nc-building-kpis .nc-kpi').filter({ hasText: 'CPU / RAM' }).locator('strong'),
@@ -1632,13 +1637,28 @@ test.describe('Network Center production hardening', () => {
         'network_command_events', 'network_device_current', 'network_incidents', 'network_interface_current',
       ]);
 
-      const before = fixture.callsOf('network_center_get_building_v1').length;
-      expect(before).toBeGreaterThan(0);
+      const reads = () => [
+        fixture.callsOf('network_center_list_fleet_v1').length,
+        fixture.callsOf('network_center_get_building_v1').length,
+      ];
+      const before = reads();
+      expect(before[0]).toBeGreaterThan(0);
+      expect(before[1]).toBeGreaterThan(0);
       await realtime.emitPostgresChange({ building_id: buildingId });
+      await realtime.emitPostgresChange({ building_id: buildingId }, 'network_interface_current');
 
-      await expect
-        .poll(() => fixture.callsOf('network_center_get_building_v1').length, { timeout: 30_000 })
-        .toBeGreaterThan(before);
+      const advanceTo = async (elapsed: number) => {
+        const now = await page.evaluate(() => Date.now());
+        await page.clock.fastForward(start + elapsed - now);
+      };
+      await advanceTo(15 * 60_000 + 45_000);
+      expect(reads()).toEqual(before);
+      await advanceTo(slot - 10_000);
+      expect(reads()).toEqual(before);
+      await advanceTo(slot + 45_000);
+      await expect.poll(reads, { timeout: 30_000 }).toEqual(before.map(count => count + 1));
+      await advanceTo(slot + 65_000);
+      expect(reads()).toEqual(before.map(count => count + 1));
       await expect(page.getByText('Dữ liệu mô phỏng', { exact: true })).toHaveCount(0);
 
       expect(consoleErrors, `console errors: ${consoleErrors.join(' | ')}`).toEqual([]);

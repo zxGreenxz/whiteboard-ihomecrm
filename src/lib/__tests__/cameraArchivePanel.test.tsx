@@ -5,11 +5,14 @@ import CameraArchivePanel from "@/components/network-center/tabs/CameraArchivePa
 import { createDemoCameraRecorder } from "@/lib/network-center/cameraDemo";
 import { CameraLiveError, type CameraLiveOptions } from "@/lib/network-center/cameraLive";
 vi.mock("@/hooks/network-center/useCameraQuality", async () => { const { useState } = await import("react"); return { useCameraQuality: (kind: string) => [...useState(kind === "export" ? "480p" : "sd"), ""] }; });
-const mocks = vi.hoisted(() => ({ capabilities: vi.fn(), prepare: vi.fn(), find: vi.fn(), cancel: vi.fn(), start: vi.fn(), stop: vi.fn(), seek: vi.fn(), frame: vi.fn(), connections: [] as CameraLiveOptions[] }));
+const mocks = vi.hoisted(() => ({ capabilities: vi.fn(), prepare: vi.fn(), find: vi.fn(), cancel: vi.fn(), resume: vi.fn(), download: vi.fn(), start: vi.fn(), stop: vi.fn(), seek: vi.fn(), frame: vi.fn(), connections: [] as CameraLiveOptions[] }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ data: { id: "40000000-0000-4000-8000-000000000001" } }) }));
 vi.mock("@/lib/network-center/cameraPlayback", async (original) => ({ ...await original<typeof import("../network-center/cameraPlayback")>(), cameraFrame: mocks.frame }));
 vi.mock("@/lib/network-center/cameraLive", async (original) => ({ ...await original<typeof import("../network-center/cameraLive")>(), cameraLiveCapabilities: mocks.capabilities, CameraLiveConnection: class { constructor(options: CameraLiveOptions) { mocks.connections.push(options); } start = mocks.start; stop = mocks.stop; seek = mocks.seek; } }));
-vi.mock("@/lib/network-center/cameraArchive", async (original) => ({ ...await original<typeof import("../network-center/cameraArchive")>(), prepareCameraArchive: mocks.prepare, findCameraArchive: mocks.find, cancelCameraArchive: mocks.cancel }));
+vi.mock("@/lib/network-center/cameraArchive", async (original) => ({
+  ...await original<typeof import("../network-center/cameraArchive")>(), prepareCameraArchive: mocks.prepare,
+  findCameraArchive: mocks.find, cancelCameraArchive: mocks.cancel, resumeCameraArchive: mocks.resume, downloadCameraArchive: mocks.download,
+}));
 const recorder = createDemoCameraRecorder({ organizationId: "a0000000-0000-4000-8000-000000000001", buildingId: "b0000000-0000-4000-8000-000000000001" });
 function setWindow() {
   fireEvent.change(screen.getByLabelText("Từ ngày giờ"), { target: { value: "2026-10-20T08:00:00" } });
@@ -306,6 +309,33 @@ describe("separate playback and export", () => {
     fireEvent.click(screen.getByRole("button", { name: "Tiếp tục xem" })); expect(mocks.connections).toHaveLength(3);
     fireEvent.change(screen.getByLabelText("Camera cần tìm"), { target: { value: "2" } });
     expect(screen.queryByLabelText(/^Video xem lại/)).toBeNull(); expect(mocks.stop).toHaveBeenCalledTimes(3);
+  });
+  it("shows a restored export without downloading it until the user clicks and keeps a local link afterwards", async () => {
+    const job = {
+      id: "10000000-0000-4000-8000-000000000001", recorderId: recorder.id, state: "ready", purpose: "export",
+      start: "2026-10-20T01:12:00.000Z", end: "2026-10-20T01:14:30.000Z", channel: 2, resolution: "480p",
+      progress: 100, bytes: 7, filename: "camera-fixture.mp4", sha256: "a".repeat(64), expiresAt: Date.now() + 900000,
+    };
+    mocks.find.mockResolvedValueOnce(job);
+    mocks.resume.mockResolvedValueOnce(job);
+    mocks.download.mockResolvedValueOnce(new Blob(["fixture"]));
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    render(<CameraArchivePanel recorder={recorder} buildingName="Tòa mẫu" />);
+    const button = await screen.findByRole("button", { name: "Tải video MP4" });
+    expect(mocks.prepare).not.toHaveBeenCalled();
+    expect(mocks.download).not.toHaveBeenCalled();
+    expect(click).not.toHaveBeenCalled();
+    expect(screen.getByLabelText<HTMLSelectElement>("Camera trích xuất").value).toBe("2");
+    fireEvent.click(button);
+    const link = await screen.findByRole("link", { name: "Tải video MP4" });
+    expect(mocks.download).toHaveBeenCalledOnce();
+    expect(mocks.prepare).not.toHaveBeenCalled();
+    expect(click).toHaveBeenCalledOnce();
+    expect(link.getAttribute("href")).toBe("blob:fixture");
+    expect(link.getAttribute("download")).toBe(job.filename);
+    fireEvent.change(screen.getByLabelText("Camera trích xuất"), { target: { value: "1" } });
+    expect(screen.queryByRole("link", { name: "Tải video MP4" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Tải video MP4" })).toBeNull();
   });
   it("exports without opening playback, defaults to SD and retains independent channel controls", async () => {
     render(<CameraArchivePanel recorder={recorder} buildingName="Tòa mẫu" />); await ready(); setClip();
