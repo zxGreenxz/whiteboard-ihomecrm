@@ -300,23 +300,6 @@ export function useV5Verdict() {
   });
 }
 
-export function useV5ApplyLock(month: string) {
-  const qc=useQueryClient();
-  return useMutation({
-    mutationFn: async () => {
-      const { data, error } = await supabase.rpc("v5_apply_lock_adjustments", { p_month: month });
-      if (error) throw error;
-      if(!data||typeof data!=='object'||!('staff_applied' in data)||!Number.isInteger(data.staff_applied)||Number(data.staff_applied)<0||!('month' in data)||data.month!==month)throw new TypeError('Unconfirmed salary application result');
-      return {staff_applied:Number(data.staff_applied)};
-    },
-    onSuccess: (d) => {
-      qc.invalidateQueries({queryKey:['manager-salary']});qc.invalidateQueries({queryKey:['v5-lock-assert']});
-      toast[d.staff_applied ? 'success' : 'info'](d.staff_applied ? `Đã cập nhật tiền chuyên cần và chuỗi vào bảng lương của ${d.staff_applied} nhân viên tháng ${month.slice(5,7)}/${month.slice(0,4)}.` : 'Không có nhân viên cần ghi tiền vào bảng lương trong tháng này.');
-    },
-    onError: (error) => toast.error(salarySettingsErrorMessage(error,"ghi tiền chuyên cần và chuỗi vào bảng lương")),
-  });
-}
-
 export function useV5RunJob() {
   const qc = useQueryClient();
   return useMutation({

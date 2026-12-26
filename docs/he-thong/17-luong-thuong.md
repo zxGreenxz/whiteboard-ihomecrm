@@ -12,7 +12,7 @@ Trong domain tồn tại **3 lớp chạy song song** trên production:
 |---|---|---|---|
 | Trả lời | Lương THÁNG của quản lý = bao nhiêu | Vừa hoàn thành việc → được thưởng gì NGAY | Hôm nay có NGÀY-CÔNG chưa? Chuỗi mấy ngày? Toà nào bị bỏ rơi? |
 | Nguồn sự thật | RPC `salary_work_ledger` (SECURITY DEFINER) + tổng hợp ở TS | RPC `award_job_bonus` (mirror đúng quy tắc ledger) | Bảng `salary_attendance_day` (SAD) + `salary_streak_state` (SSS), ghi **chỉ qua RPC SECDEF** |
-| Tiền vào lương | Chốt tháng (LOCK) → `salary_monthly` + snapshot | Không tự cộng tiền — chỉ **thông báo** (tiền đã nằm trong ledger) | Chốt qua `v5_apply_lock_adjustments` → 2 dòng `salary_adjustments` (`ATTEND_V5`/`STREAK_V5`) — **chỉ khi kill-switch `v5_money` BẬT** |
+| Tiền vào lương | Chốt tháng (LOCK) → `salary_monthly` + snapshot | Thông báo tiền đã nằm trong ledger | Bảng lương ở chế độ v5 tự cộng chuyên cần và thưởng chuỗi khi tháng chưa chốt |
 | UI chính | `/finance/salary` (admin) + `/finance/my-salary` (self) | Popup [BonusToast](src/components/tasks/BonusToast.tsx) + Web Push | `/my-day` (nhân viên) + `/reports/coverage` (chủ) |
 
 > **Trạng thái vận hành:** schema + RPC + cron + UI V5 đã deploy. Không suy trạng thái live từ seed cũ `stage='off'`/flags OFF trong implementation log; phải đọc `system_v5.stage`, `feature_flags` và `effective_from` tại thời điểm xử lý. V5 chỉ thay công thức tháng từ mốc `effective_from`, các tháng trước đó tiếp tục dùng cơ chế legacy tương ứng.
@@ -58,7 +58,7 @@ Trong domain tồn tại **3 lớp chạy song song** trên production:
 - `status` `DRAFT`/`LOCKED`; các cột đóng băng khi chốt: `base_salary`, `work_bonus` (việc + CN/Lễ), `contract_bonus` (ký HĐ ngoài giờ), `commission_total` (HH Sale), `investment_profit` (LN đầu tư của quản lý-là-cổ-đông), `adjustments_total` (thưởng/trừ tay, có dấu), `advances_total` (ứng), `room_rent`, `gross_total`, `take_home`, `paid`, `payout_voucher_id`, `locked_at/by`.
 
 #### `salary_adjustments` — dòng thưởng/trừ gắn `salary_monthly_id`
-`kind` `BONUS`/`DEDUCTION`, `amount ≥ 0`, `source` ∈ {`MANUAL`,`ADVANCE_IE`,`ROOM_RENT`,`KPI`,`ATTEND_V5`,`STREAK_V5`} (2 giá trị cuối thêm ở V5 — là **cửa DUY NHẤT tiền v5 đi vào lương**).
+`kind` `BONUS`/`DEDUCTION`, `amount ≥ 0`, `source` ∈ {`MANUAL`,`ADVANCE_IE`,`ROOM_RENT`,`KPI`,`ATTEND_V5`,`STREAK_V5`}. Hai giá trị cuối là nguồn dành cho lệnh ghi tay cũ.
 
 #### `salary_work_ledger_snapshot` — đóng băng bảng kê khi chốt
 Copy nguyên các dòng RPC `salary_work_ledger` tại thời điểm LOCK (bất biến lịch sử — đổi quy tắc/loại việc sau này không làm lệch tháng cũ). Có thêm cột `is_contract` ([20260630000002](supabase/migrations/20260630000002_ledger_drop_contract_branch.sql)).
@@ -268,7 +268,7 @@ Khoản trả cho người quản lý điều hành được trừ khỏi LN t�
 
 - **`v5_month_money(user, month)`** (đọc-only): `attend = round(budget/N_chuẩn) × min(ticked, N_chuẩn)`, áp **sàn mềm** (≥13 ngày → tối thiểu 3tr, config) và **trần budget 6tr**; `streak = Σ delta các mốc banked`, trần 3tr. `get_salary_progress_v5` = money + lưới ngày cho self-view.
 - **3 ASSERT trước chốt — `v5_lock_assert(month)`** (bảng đối soát cho chủ): (1) không vượt trần 2 quỹ; (2) **không còn nghi án mở**; (3) 100% tick nguồn PAYMENT join ngược được phiếu thu thật có GPS ok (kể cả qua phiên check-nhanh paired).
-- **`v5_apply_lock_adjustments(month)`** — cửa tiền DUY NHẤT: chặn nếu `feature_flags.v5_money` OFF (shadow **cấm ghi tiền**); chặn nếu bất kỳ ai rớt ASSERT; idempotent (xoá dòng `ATTEND_V5`/`STREAK_V5` cũ của kỳ rồi ghi lại) → 2 dòng BONUS vào `salary_adjustments` của `salary_monthly` (tự tạo DRAFT nếu chưa có) → từ đó chảy vào công thức lương v3 như một adjustment bình thường.
+- **Bảng lương v5** lấy chuyên cần và thưởng chuỗi từ kết quả tính tháng cho người chưa chốt. Lệnh ghi tay cũ `v5_apply_lock_adjustments(month)` tạo thêm dòng `ATTEND_V5`/`STREAK_V5` nên đã gỡ khỏi tab Đối soát tháng.
 - **Kỷ luật có due-process (C2)**: chủ `v5_flag_day` (chỉ chủ; nhân viên nhận thông báo + 48h phản hồi) → nhân viên `v5_appeal` → chủ `v5_verdict`: xác nhận gian lận = `voided` + **tước toàn bộ mốc banked tháng** (ngoại lệ duy nhất của banked) + `reset_from_date = ngày kế` (chuỗi tính lại, các ngày làm thật khác giữ nguyên); minh oan = trả `ticked`.
 - **`v5_shadow_report(month)`** — bảng "nếu áp v5 thì ra bao nhiêu" để chủ so trước khi bật tiền.
 
@@ -293,7 +293,7 @@ flowchart LR
 - `get_salary_v5_config()` — 1 nguồn đọc config hiệu-lực (merge 4 block + áp pending 💰 nếu tới tháng hiệu lực).
 - `set_salary_v5_config(p_patch)` — **chỉ chủ**; block `attendance_v5`/`streak_v5` là **key 💰: gói vào `pending_money_patch`, hiệu lực ĐẦU THÁNG KẾ** (không đổi luật giữa tháng); `coverage_v5`/`system_v5` áp NGAY (kill-switch phải tức thời); validate bất biến (Σ deltas = streak budget, phép 0–4); audit tối đa 50 entry + `config_version` tăng.
 - `system_v5.effective_from` — mốc tháng đầu tiên được dùng công thức V5. Đây là guard chống áp ngược V5 cho kỳ cũ không có dữ liệu dấu chân.
-- **Kill-switch** nằm ở tab "Cài đặt v5" của [OwnerDashboardV5](src/pages/reports/OwnerDashboardV5.tsx) (`/reports/coverage`): switch `v5_money` (TẮT = lương giữ nguyên cơ chế cũ — đây là kill-switch tiền), `v5_coverage`, và nút chọn `stage` ∈ off → grace → shadow_coverage → shadow_money → live. Nút chốt tiền ở tab Đối soát bị disable khi `v5_money` OFF hoặc còn ai rớt ASSERT.
+- Tab **Cài đặt v5** của [OwnerDashboardV5](src/pages/reports/OwnerDashboardV5.tsx) (`/reports/coverage`) có công tắc `v5_money` cho lệnh ghi tay cũ, `v5_coverage` và nút chọn `stage` ∈ off → grace → shadow_coverage → shadow_money → live. Cấu hình `salary_engine` quyết định cách tính bảng lương chưa chốt.
 
 ### 4.12. RLS & phân quyền
 
@@ -343,7 +343,7 @@ Chủ công ty và super admin còn thấy bộ chọn người ở đầu màn 
 
 ### 5.4. `/reports/coverage` — dashboard chủ V5 ([OwnerDashboardV5](src/pages/reports/OwnerDashboardV5.tsx), S4+S5, AdminOnly)
 
-5 tab: **Coverage** (grid toà tô màu theo D chạm/FULL, phòng trống, việc 30d — từ VIEW `building_coverage`); **Nghi án** (SAD `flagged` + evidence/audit, 2 nút kết án — `v5_verdict`); **Đối soát tháng** (bảng `v5_lock_assert` 3 ASSERT + nút **"Ghi tiền v5 vào bảng lương"** = `v5_apply_lock_adjustments`, disable khi shadow); **Shadow/Gates** (`v5_shadow_report` — "nếu áp v5"); **Cài đặt v5** (kill-switch `v5_money`/`v5_coverage`, chọn stage, nút chạy lại job thủ công + nhật ký `cron_runs`).
+Trang có 5 tab. **Coverage** hiển thị toà theo ngày chạm/FULL, phòng trống và việc 30 ngày từ VIEW `building_coverage`. **Nghi án** hiển thị các ngày bị gắn cờ và cho kết luận qua `v5_verdict`. **Đối soát tháng** hiển thị ba phép kiểm từ `v5_lock_assert`. **Shadow/Gates** hiển thị kết quả tính thử từ `v5_shadow_report`. **Cài đặt v5** có chế độ lương, các công tắc, nút chọn stage, nút chạy lại tác vụ và nhật ký `cron_runs`.
 
 ### 5.5. Điểm chạm rải ở trang khác
 

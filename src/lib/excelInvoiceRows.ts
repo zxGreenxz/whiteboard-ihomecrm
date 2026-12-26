@@ -19,6 +19,7 @@ import { previewInvoiceRentSupport, invoiceRentSupportContextSchema } from './in
 import type { SupportCustomerSchedule } from './rentSupport';
 import { isCaptureBackedSource, meterSourceReference, type MeterBillingSource } from './meter-capture/types';
 import { FinancialWorkflowError } from './financialWorkflowError';
+import { monthEndOf } from './vnDate';
 
 // ── Kiểu dữ liệu ─────────────────────────────────────────────────────────────
 export interface ExcelRowData {
@@ -71,6 +72,7 @@ export interface ExcelRowData {
   extra_note: string;
   period_start_date: string | null;
   period_end_date: string | null;
+  expected_move_out_date?: string | null;
   selected: boolean;
 }
 
@@ -85,6 +87,7 @@ export interface RawContract {
   status?: string;
   discounts?: { months?: number; amount_per_month?: number; version?: number } | null;
   start_date?: string | null;
+  expected_move_out_date?: string | null;
   created_at?: string | null;
   room?: { id: string; name: string; building_id: string } | null;
   contract_customers?: Array<{ id: string }> | null;
@@ -236,6 +239,11 @@ export function buildInvoiceCountByContract(
 }
 
 // ── 7. Ghép contract → RowData (kèm khuyến mãi slot, credit, nợ cũ, pricing) ─
+export function moveOutInPeriod(row: Pick<ExcelRowData, 'expected_move_out_date'>, billingMonth?: string): string | null {
+  const date = row.expected_move_out_date;
+  return date && billingMonth && date < monthEndOf(billingMonth) ? date : null;
+}
+
 export function buildExcelRows(args: {
   billingSourcesByContract?: Map<string, MeterBillingSource[]>;
   billingMonth?: string;
@@ -334,7 +342,8 @@ export function buildExcelRows(args: {
         extra_note: "",
         period_start_date: null,
         period_end_date: null,
-        selected: true,
+        expected_move_out_date: c.expected_move_out_date ?? null,
+        selected: !moveOutInPeriod(c, args.billingMonth),
       };
     })
     .sort((a, b) => a.room_name.localeCompare(b.room_name, "vi", { numeric: true }));

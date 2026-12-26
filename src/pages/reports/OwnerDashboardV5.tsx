@@ -4,7 +4,7 @@ import { InlineSkeleton, SkeletonBar } from "@/components/loading/LoadingState";
 import { salarySettingsErrorMessage, SALARY_JOB_LABELS } from "@/lib/salarySettingsFeedback";
 import { voucherOutcomeUnknown } from "@/lib/voucherFeedback";
 // OwnerDashboardV5 (/reports/coverage) — TRUNG TÂM v5 của CHỦ, 5 tab:
-// Coverage map · Nghi án · Đối soát tháng (3 ASSERT + nút chốt tiền) · Shadow/Gates · Cài đặt v5.
+// Coverage map · Nghi án · Đối soát tháng (3 kiểm tra) · Shadow/Gates · Cài đặt v5.
 // LƯU Ý VỊ TRÍ (lệch nhỏ so US-5.1, ghi log): settings v5 đặt TẠI ĐÂY thay vì GeneralSettingsPage
 // để chủ có đúng 1 nơi vận hành v5; chức năng đầy đủ theo catalog.
 import { useMemo, useState } from "react";
@@ -17,7 +17,7 @@ import { useSignedUrlQuery } from "@/hooks/useSignedUrl";
 import {
   useV5Coverage, useV5Flagged, useV5InspectionLog, useV5SessionPhotos,
   useV5LockAssert, useV5ShadowReport, useV5AdminConfig, useV5CronRuns,
-  useV5SetConfig, useV5Verdict, useV5ApplyLock, useV5RunJob,
+  useV5SetConfig, useV5Verdict, useV5RunJob,
   type InspectionSessionRow, type InspectionPhotoRow,
 } from "@/hooks/salary-v5/useSalaryV5Admin";
 import { fullOverrides, fullOverrideText, fullTierSummary, type FullOverride } from "@/lib/inspectionStart";
@@ -227,7 +227,6 @@ export default function OwnerDashboardV5() {
 
   const setCfg = useV5SetConfig();
   const verdict = useV5Verdict();
-  const applyLock = useV5ApplyLock(month);
   const runJob = useV5RunJob();
 
   const flags = cfgQ.data?.system_v5?.feature_flags ?? {};
@@ -408,9 +407,10 @@ export default function OwnerDashboardV5() {
         </QueryRegion>
         </TabsContent>
 
-        {/* TAB 3 — Đối soát tháng: 3 ASSERT + nút chốt tiền v5 */}
+        {/* TAB 3 — Đối soát tháng */}
         <TabsContent value="recon">
-          <QueryRegion label="đối soát lương tháng" queries={[assertQ,cfgQ]} skeleton="table" rows={6}>
+          <p className="mb-2 text-sm text-muted-foreground">Bảng lương tự cộng chuyên cần và thưởng chuỗi. Trang này chỉ để so số.</p>
+          <QueryRegion label="đối soát lương tháng" queries={[assertQ]} skeleton="table" rows={6}>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead><tr className="border-b text-left text-xs text-muted-foreground">
@@ -429,20 +429,6 @@ export default function OwnerDashboardV5() {
                 ))}
               </tbody>
             </table>
-          </div>
-          {applyLock.isError && <p role="alert" className="text-sm text-destructive">{salarySettingsErrorMessage(applyLock.error,'ghi tiền chuyên cần và chuỗi vào bảng lương')}</p>}
-          <div className="mt-3 flex items-center gap-3">
-            <Button
-              disabled={applyLock.isPending || assertQ.isError || cfgQ.isError || !assertQ.data?.length || voucherOutcomeUnknown(applyLock.error) || (assertQ.data ?? []).some((r) => !r.all_ok) || !flags.v5_money}
-              onClick={() => applyLock.mutate()}
-            >
-              Ghi tiền v5 vào bảng lương tháng này
-            </Button>
-            {!flags.v5_money && (
-              <span className="text-xs text-muted-foreground">
-                Đang SHADOW (v5_money tắt) — số chỉ hiển thị, chưa ghi vào lương.
-              </span>
-            )}
           </div>
         </QueryRegion>
         </TabsContent>
@@ -503,14 +489,14 @@ export default function OwnerDashboardV5() {
                 })}
               </div>
               <p className="mt-2 text-[11px] text-muted-foreground">
-                Đổi tức thì. Lương v5 hiện <b>TẠM TÍNH</b>; ghi vào lương thật vẫn qua tab Đối soát (cần bật <code>v5_money</code>).
+                Đổi xong, bảng lương tháng chưa chốt tự tính theo số mới.
               </p>
             </div>
 
             <div className="rounded-xl border p-4">
               <div className="mb-2 text-sm font-semibold">Feature flags (kill-switch)</div>
               <div className="flex items-center justify-between py-1.5">
-                <span className="text-sm">Tiền v5 (<code>v5_money</code>) — TẮT = lương giữ nguyên cơ chế cũ</span>
+                <span className="text-sm">Tiền v5 (<code>v5_money</code>) chỉ gác lệnh ghi tay cũ, không ảnh hưởng bảng lương.</span>
                 <Switch disabled={setCfg.isPending || cfgQ.isError || voucherOutcomeUnknown(setCfg.error)} checked={!!flags.v5_money}
                   onCheckedChange={(v) => setCfg.mutate({ system_v5: { feature_flags: { ...flags, v5_money: v } } })} />
               </div>

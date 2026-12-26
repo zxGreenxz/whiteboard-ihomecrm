@@ -21,6 +21,10 @@ export function collectionFailureMessage(error:unknown):string {
   if(error instanceof PendingCollectionError||error instanceof CollectionStorageError||error instanceof PriorCollectionSettledError)return error.message;
   if(voucherOutcomeUnknown(error)) return 'Chưa xác nhận được kết quả thu tiền. Hãy tải lại hoá đơn và đối chiếu các khoản thu trước khi thực hiện tiếp.';
   const feedback=friendlyError(error,'Không thể ghi nhận thu tiền',{operation:'ghi nhận thu tiền',financial:true,rules});
+  const closed = /^Sổ quỹ "(.+)" đã chốt tới hết ngày (\d{2}\/\d{2}\/\d{4})\./.exec(feedback.description);
+  if (closed) {
+    return `Sổ «${closed[1]}» đã chốt tới hết ${closed[2]} nên khoản thu chưa được ghi. Kiểm lại ngày thanh toán. Đúng là tiền ngày đó thì nhờ chủ công ty mở sổ, đừng đổi sang ngày khác.`;
+  }
   return feedback.description;
 }
 

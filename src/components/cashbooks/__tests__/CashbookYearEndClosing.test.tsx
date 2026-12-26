@@ -24,12 +24,19 @@ const mo = async () => {
 };
 const nhap = (id: string, value: string) => fireEvent.change(screen.getByLabelText(`Số thật của sổ Sổ ${id}`), { target: { value } });
 const dong = (id: string) => within(screen.getByTestId(`closing-row-${id}`));
+const chot = (n: number) => fireEvent.click(screen.getByRole('button', { name: `Chốt tất cả (${n} sổ)` }));
+const dongY = (n: number) => fireEvent.click(screen.getByRole('button', { name: `Đồng ý, chốt ${n} sổ` }));
+const guiTen = () => ({ data: { pending: [
+  { cashbook_id: 'b', closed_through: '2025-12-31', proposed_by_name: 'Người gửi năm trước' },
+  { cashbook_id: 'b', closed_through: '2026-12-31', proposed_by_name: 'Người gửi năm nay' },
+], closures: [] }, error: null });
 
 beforeEach(() => {
   vi.clearAllMocks();
   m.today = '2026-12-31';
   m.rpc.mockImplementation(async (ten: string, args: Record<string, unknown>) => {
     if (ten === 'cashbook_closing_sheet_v1') return { data: m.rows, error: null };
+    if (ten === 'list_cashbook_closings_v1') return guiTen();
     return { data: { cashbook_id: args.p_cashbook, status: 'CONFIRMED', lap: false }, error: null };
   });
 });
@@ -69,6 +76,8 @@ describe('CashbookYearEndClosing', () => {
     expect(dong('c').getByText('-100.000đ')).toBeTruthy();
     expect(screen.getByText(/Đã chốt 1\/6 sổ\. 3 sổ lệch/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Chốt tất cả (3 sổ)' }));
+    expect(guiDi()).toHaveLength(0);
+    dongY(3);
     await waitFor(() => expect(m.toastError).toHaveBeenCalledWith('1 sổ chưa chốt được, xem lý do ở từng dòng.'));
     expect(m.toastSuccess).toHaveBeenCalledWith('Đã chốt 2 sổ tới hết 31/12/2026.');
     expect(guiDi()).toEqual([
@@ -83,7 +92,7 @@ describe('CashbookYearEndClosing', () => {
     expect(dong('f').getByText('Số trên máy đã đổi, chờ người giữ nhập lại')).toBeTruthy();
   });
 
-  it('sổ có thu chi mới sau khi gõ số: gửi số trên máy lúc gõ để máy chủ từ chối, bấm lại thì theo số mới', async () => {
+  it('có thu chi mới sau khi gõ số thì không gửi, xem lại rồi bấm lại theo số mới', async () => {
     m.rows = [so('a', {})];
     m.rpc.mockImplementation(async (ten: string, args: Record<string, unknown>) => {
       if (ten === 'cashbook_closing_sheet_v1') return { data: m.rows, error: null };
@@ -95,11 +104,72 @@ describe('CashbookYearEndClosing', () => {
     nhap('a', '1000000');
     m.rows = [so('a', { system_balance: 1_300_000 })];
     fireEvent.click(screen.getByRole('button', { name: 'Chốt tất cả (1 sổ)' }));
-    await waitFor(() => expect(dong('a').getByRole('alert').textContent).toMatch(/^Số trên máy vừa đổi/));
+    dongY(1);
+    await waitFor(() => expect(dong('a').getByRole('alert').textContent).toMatch(/vừa đổi, xem lại/));
+    expect(guiDi()).toHaveLength(0);
     expect(await dong('a').findByText('1.300.000đ')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Chốt tất cả (1 sổ)' }));
+    dongY(1);
     await waitFor(() => expect(m.toastSuccess).toHaveBeenCalled());
-    expect(guiDi().map((x) => x.p_system_balance)).toEqual([1_000_000, 1_300_000]);
+    expect(guiDi().map((x) => x.p_system_balance)).toEqual([1_300_000]);
+  });
+
+  it('nêu người gửi và phiếu bù, xem lại không mất số, bỏ tích hết thì khoá và chỉ gửi dòng đã chọn', async () => {
+    m.rows = [
+      so('c', { system_balance: -50_000_000 }), so('a', { system_balance: 1_800_000_000 }),
+      so('b', { can_enter: false, state: 'PENDING', counted_balance: 0, system_balance: -50_000_000 }),
+      so('d', { state: 'CLOSED', counted_balance: 1 }), so('e', {}),
+    ];
+    await mo();
+    nhap('a', '100000000'); nhap('c', '-50000000');
+    chot(3);
+    expect(await screen.findByText('Người gửi năm nay')).toBeTruthy();
+    expect(screen.queryByText('Người gửi năm trước')).toBeNull();
+    expect(screen.getAllByText('Bạn vừa nhập')).toHaveLength(2);
+    expect(screen.getByText('Ký 3 sổ, lập 2 phiếu bù')).toBeTruthy();
+    expect(screen.getByText('Phiếu chi thiếu quỹ 1.700.000.000 đ, ngày 31/12/2026')).toBeTruthy();
+    expect(screen.getByText('Phiếu thu thừa quỹ 50.000.000 đ, ngày 31/12/2026')).toBeTruthy();
+    expect(screen.getByText('Không lập phiếu')).toBeTruthy();
+    expect(screen.getAllByRole('checkbox')).toHaveLength(3);
+    expect(screen.getAllByRole('checkbox')[0]).toBe(screen.getByLabelText('Sổ b'));
+    fireEvent.click(screen.getByText('Xem lại'));
+    expect(guiDi()).toHaveLength(0);
+    expect((screen.getByLabelText('Số thật của sổ Sổ a') as HTMLInputElement).value).toBe('100.000.000');
+    chot(3);
+    for (const box of screen.getAllByRole('checkbox')) fireEvent.click(box);
+    expect((screen.getByText('Đồng ý, chốt 0 sổ') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(screen.getByLabelText('Sổ a'));
+    fireEvent.click(screen.getByLabelText('Sổ c'));
+    expect(screen.getByText('Ký 2 sổ, lập 1 phiếu bù')).toBeTruthy();
+    dongY(2);
+    await waitFor(() => expect(m.toastSuccess).toHaveBeenCalled());
+    expect(guiDi().map(x => x.p_cashbook)).toEqual(['c', 'a']);
+    expect(dong('b').getByText('Đã nhập, chờ chốt')).toBeTruthy();
+  });
+
+  it('tải lại không thêm sổ mới, bỏ sổ đổi đề nghị và đổi số máy, vẫn chốt sổ không đổi', async () => {
+    m.rows = [so('a', {}), so('b', { state: 'PENDING', counted_balance: 0 }), so('c', {})];
+    await mo();
+    nhap('a', '10000'); nhap('c', '20000');
+    chot(3);
+    m.rows = [so('a', { system_balance: 123 }), so('b', { state: 'PENDING', counted_balance: 10 }),
+      so('c', {}), so('d', { state: 'PENDING', counted_balance: 300 })];
+    dongY(3);
+    await waitFor(() => expect(m.toastSuccess).toHaveBeenCalled());
+    expect(guiDi().map(x => x.p_cashbook)).toEqual(['c']);
+    expect(dong('a').getByRole('alert').textContent).toContain('vừa đổi, xem lại');
+    expect(dong('b').getByRole('alert').textContent).toContain('vừa đổi, xem lại');
+  });
+
+  it('lỗi đọc tên vẫn có nhãn, lỗi đọc lại số thì chưa ký bất kỳ sổ nào', async () => {
+    m.rows = [so('b', { state: 'PENDING', counted_balance: 0 })];
+    m.rpc.mockResolvedValueOnce({ data: m.rows, error: null }).mockResolvedValue({ data: null, error: { code: '503' } });
+    await mo();
+    chot(1);
+    expect(await screen.findByText('Người giữ sổ gửi, chưa tải được tên')).toBeTruthy();
+    dongY(1);
+    await waitFor(() => expect(m.toastError).toHaveBeenCalledWith(expect.stringContaining('Chưa chốt sổ nào')));
+    expect(guiDi()).toHaveLength(0);
   });
 
   it('người giữ sổ chỉ gửi số; số đã gửi rồi thì không gửi lại, mất mạng thì báo bấm lại', async () => {
@@ -112,6 +182,7 @@ describe('CashbookYearEndClosing', () => {
     expect(screen.queryByLabelText('Số thật của sổ Sổ c')).toBeNull();
     nhap('a', '1000000'); nhap('b', '5');
     fireEvent.click(screen.getByRole('button', { name: 'Gửi số (1 sổ)' }));
+    expect(screen.queryByText('Xác nhận chốt sổ cuối năm')).toBeNull();
     await waitFor(() => expect(dong('a').getByRole('alert').textContent).toMatch(/^Chưa rõ kết quả\. Bấm lại lần nữa/));
     expect(guiDi()).toHaveLength(1);
   });

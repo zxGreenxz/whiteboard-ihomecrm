@@ -16,10 +16,10 @@ còn Edge Function (Deno), `services/` và `infra/` nằm ngoài hoàn toàn.
 
 | Chỉ số | Giá trị |
 |---|---|
-| RPC được gọi từ mã nguồn | 454 |
-| Hàm trong catalog (public + api) | 1825 |
+| RPC được gọi từ mã nguồn | 453 |
+| Hàm trong catalog (public + api) | 1826 |
 | File mã nguồn đã quét | 3763 |
-| SECURITY DEFINER | 418 |
+| SECURITY DEFINER | 417 |
 | **Gọi mà server KHÔNG CÓ** | **0** |
 
 ## Theo mức rủi ro
@@ -27,10 +27,10 @@ còn Edge Function (Deno), `services/` và `infra/` nằm ngoài hoàn toàn.
 | Mức | Số RPC | Nghĩa là |
 |---|---|---|
 | thường | 359 | còn lại |
-| tiền | 94 | có nơi gọi nằm trong màn tiền — sai là sai sổ sách |
+| tiền | 93 | có nơi gọi nằm trong màn tiền — sai là sai sổ sách |
 | hạ tầng | 1 | nơi gọi thuộc Network Center |
 
-## 94 RPC chạm TIỀN
+## 93 RPC chạm TIỀN
 
 Đây là danh sách đáng đọc nhất trong trang này: mỗi dòng là một đường ghi hoặc
 đọc có thể làm lệch số trên sổ.
@@ -121,7 +121,6 @@ còn Edge Function (Deno), `services/` và `infra/` nằm ngoài hoàn toàn.
 | `thu_chi_canh_bao_dat_v1` | ✔ | hooks/useVoucherWarningSettings.ts |
 | `unlock_salary_month_v2` | ✔ | hooks/useManagerSalary.ts |
 | `update_invoice_v1` | ✔ | hooks/useInvoices.ts |
-| `v5_apply_lock_adjustments` | ✔ | hooks/salary-v5/useSalaryV5Admin.ts |
 | `v5_cron_finish` | ✔ | supabase/functions/salary-v5-jobs/index.ts |
 | `v5_cron_start` | ✔ | supabase/functions/salary-v5-jobs/index.ts |
 | `v5_lock_assert` | ✔ | hooks/salary-v5/useSalaryV5Admin.ts |
