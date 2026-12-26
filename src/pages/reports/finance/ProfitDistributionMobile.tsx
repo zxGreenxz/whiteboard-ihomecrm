@@ -95,6 +95,7 @@ const fmtDayShort = (iso?: string | null): string => {
 interface MRow {
   key: string;
   desc: string;
+  debtInvoiceMonth?: number;
   building: string;
   room: string | null;
   roomId?: string | null;
@@ -260,6 +261,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
       for (const r of (accrual?.rows ?? []) as any[]) {
         const base = {
           desc: r.voucherName ?? "",
+          debtInvoiceMonth: r.debtInvoiceMonth,
           building: r.buildingName || "—",
           room: r.roomName ?? null,
           roomId: r.roomId ?? null,
@@ -387,7 +389,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
     const anyIncomeRooms = new Set<string>();
     const invoicedIncomeRooms = new Set<string>();
     for (const r of inc) {
-      if (!r.roomId) continue;
+      if (!r.roomId || r.debtInvoiceMonth) continue;
       anyIncomeRooms.add(r.roomId);
       if (r.invoiceId) invoicedIncomeRooms.add(r.roomId);
     }
@@ -656,7 +658,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
   // Luật ở src/lib/voucherDisplayName.ts (dùng chung với desktop, Thu chi, Quyết toán vận hành).
   const displayDescription = (r: MRow): string =>
     profitReportRowDescription(
-      { isNote: !!r.isNote, side, typeName: r.type, description: r.desc },
+      { isNote: !!r.isNote, side, typeName: r.type, description: r.desc, debtInvoiceMonth: r.debtInvoiceMonth },
       { invoice: r.invoiceId ? invoiceTotals?.get(r.invoiceId)?.titleParts : null, month: ym.m },
     );
 
@@ -767,9 +769,8 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
       if (r.notKqkd) parts.push("không KQKD");
       noteText = parts.join(" · ");
     }
-    // dòng đã tách: bỏ mô tả "TIỀN PHÒNG - 10/2026" + "Thu tiền hoá đơn · toà · kỳ", chỉ giữ ở hoá đơn tháng đầu
-    // (chủ nhắn 26/10/2026); giảm trừ / nợ cũ ngay dưới tổng tiền, chỉ số gọn
-    const showDesc = !split || !!fd;
+    // Khi đã tách cột, vẫn cần phân biệt thu nợ cũ và hoá đơn tháng đầu.
+    const showDesc = !split || !!fd || !!r.debtInvoiceMonth;
     const adjust = split ? invoiceAdjustmentsText(split) : "";
 
     // khoản thu có phòng: xem nhiều toà thì tên toà nằm ở ô phòng, lọc một toà thì đã biết toà ⇒ dòng phụ không
@@ -810,7 +811,7 @@ export default function ProfitDistributionMobile({ onBack }: { onBack?: () => vo
             </span>
           )}
           {showDesc ? (
-            <span className="flex-1 min-w-0 text-[12.5px] font-bold truncate leading-6" style={{ color: descColor }}>
+            <span className={`flex-1 min-w-0 text-[12.5px] font-bold leading-6 ${r.debtInvoiceMonth || r.isMissingInvoice || r.isVacantNote ? "break-words" : "truncate"}`} style={{ color: descColor }}>
               {displayDescription(r)}
               {r.isMissingExpense && <span className="ml-1 text-[11px]">(chưa có phiếu)</span>}
             </span>

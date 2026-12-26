@@ -55,7 +55,9 @@ describe("Sổ ngày", () => {
   });
   it("không nhận dữ liệu thiếu quyền, không tự bật nguồn", () => {
     expect(workBook.safeParse({ owner: true }).success).toBe(false);
-    expect(Object.keys(flagLabels)).toHaveLength(21);
+    expect(Object.keys(flagLabels)).toHaveLength(23);
+    expect(flagLabels.morning_merge).toContain("một tin sáng");
+    expect(flagLabels.morning_merge_push).toContain("điện thoại");
     expect(rpc).not.toHaveBeenCalled();
   });
   it("không coi xung đột phiên bản là thành công", async () => {

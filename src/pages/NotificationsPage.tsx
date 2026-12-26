@@ -369,7 +369,7 @@ const NotificationsDesktopPage = () => {
                   )}
 
                   {/* Content */}
-                  <p className="text-sm text-gray-700 leading-relaxed">
+                  <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap break-words">
                     {notification.content}
                   </p>
                 </div>

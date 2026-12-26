@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { workTimelineLabels } from "@/lib/workEvidenceLabels";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowLeft, RefreshCw, Sparkles } from "lucide-react";
@@ -123,16 +124,6 @@ function largestGap(events: NonNullable<Review["metrics"]>["events"]) {
         ". Có thể gồm giờ nghỉ hoặc việc ngoài CRM."
     : "";
 }
-const events: Record<string, string> = {
-  session_open: "Bắt đầu kiểm tra",
-  session_done: "Xong lượt",
-  session_photos: "Ảnh kiểm tra",
-  job_done: "Xong việc",
-  payment: "Phiếu thu",
-  crm_contracts: "Hợp đồng",
-  crm_rooms: "Phòng",
-  crm_customers: "Khách hàng",
-};
 const tabs = {
   zalo: "Việc từ Zalo",
   day: "Lịch trình",
@@ -307,7 +298,7 @@ function Outcome({ x, owner, act }: { x: Review; owner: boolean; act: Act }) {
           {metrics.events.map(([t, k], i) => (
             <div className="flex gap-4 border-b py-2" key={i}>
               <span className="tabular-nums text-slate-500">{t}</span>
-              <span>{events[k] ?? "Thao tác CRM"}</span>
+              <span>{workTimelineLabels[k] ?? "Thao tác CRM"}</span>
             </div>
           ))}
           {!metrics.events.length && <p className="py-2">Chưa có mốc hoạt động.</p>}

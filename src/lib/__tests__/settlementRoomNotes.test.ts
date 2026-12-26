@@ -66,6 +66,19 @@ describe('settlementRoomNoteRows', () => {
     expect(nhan(settlementRoomNoteRows(duLieu(), '2025-03-01', [phieuThu('202', false)], '2026-10-24'))).toEqual({ 201: 'Chưa đóng' });
   });
 
+  it('thu nợ kỳ cũ vẫn báo phòng chưa có hoá đơn tháng này và số ngày trống', () => {
+    const data = duLieu({
+      contracts: [hd('h1', 'p1'), hd('h2', 'p2', { status: 'EXPIRED', end_date: '2025-02-20' })],
+    });
+    const receipts = ['201', '202'].map(room => {
+      const voucher = phieuThu(room, true);
+      return { ...voucher, invoice: { ...voucher.invoice!, billing_month: '2024-11' } };
+    });
+    const rows = settlementRoomNoteRows(data, '2025-03-01', receipts, '2025-03-10');
+    expect(rows.find(row => row.roomName === '201')?.text).toBe('Chưa có hoá đơn tháng này');
+    expect(rows.find(row => row.roomName === '202')?.text).toBe('Trống 18 ngày từ 20/02 — Hết hạn HĐ');
+  });
+
   it('HĐ kết thúc giữa tháng chưa thanh lý ⇒ "Chưa thanh lý" (link chủ nhà không có số HĐ)', () => {
     const d = duLieu({
       contracts: [hd('h1', 'p1'), hd('h2', 'p2', { status: 'TERMINATED', start_date: '2024-01-01', actual_end_date: '2025-03-10' })],

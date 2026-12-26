@@ -4,6 +4,25 @@
   "deferredModules": "tooling/deferred-modules.json",
   "sourceSelectionRules": [
     {
+      "id": "contract-renewal-price",
+      "sourcePaths": [
+        "supabase/migrations/*_gia_moi_tu_ky_gia_han.sql",
+        "scripts/tests/test-renewal-rent-live.sql",
+        "scripts/__tests__/renewal-rent-sql.test.mjs",
+        "src/lib/contract-lifecycle/renewalRent.ts",
+        "src/hooks/invoices/useContractInvoiceRents.ts"
+      ],
+      "suiteId": "app-unit",
+      "testPatterns": [
+        "scripts/__tests__/renewal-rent-sql.test.mjs",
+        "src/lib/__tests__/renewalRentMigration.test.ts",
+        "src/lib/contract-lifecycle/__tests__/renewalRent.test.ts",
+        "src/components/contracts/__tests__/RenewDialog.notice.test.tsx",
+        "src/components/invoices/ExcelInvoiceDialog.rentSupport.test.tsx",
+        "src/components/invoices/GenerateInvoiceDialog.rentSupport.test.tsx"
+      ]
+    },
+    {
       "id": "contract-exit-transfer-candidate",
       "sourcePaths": [
         "supabase/migrations/*_khoa_ho_so_chuyen_coc_khi_ky.sql",
@@ -14,6 +33,18 @@
       "testPatterns": [
         "src/lib/__tests__/contractExitSupportMigration.test.ts",
         "src/lib/__tests__/contractExitEarlyTermsMigration.test.ts"
+      ]
+    },
+    {
+      "id": "contract-exit-forfeit-snapshots",
+      "sourcePaths": [
+        "supabase/migrations/*_chup_truoc_khi_bo_coc.sql",
+        "scripts/__tests__/forfeit-test-fixture.mjs",
+        "scripts/__tests__/forfeit-snapshot-sql.test.mjs"
+      ],
+      "suiteId": "app-unit",
+      "testPatterns": [
+        "scripts/__tests__/forfeit-snapshot-sql.test.mjs"
       ]
     },
     {
@@ -130,6 +161,22 @@
       "testPatterns": [
         "src/lib/__tests__/contractExitSupportMigration.test.ts",
         "src/lib/__tests__/contractExitEarlyTermsMigration.test.ts"
+      ]
+    },
+    {
+      "id": "contract-exit-deposit-commitment",
+      "sourcePaths": [
+        "supabase/migrations/*_sua_muc_coc_khi_tra_phong.sql",
+        "scripts/tests/test-deposit-commitment-live.sql",
+        "scripts/__tests__/deposit-commitment-sql.test.mjs",
+        "src/components/contracts/DepositComparison.tsx",
+        "src/hooks/useDepositCommitment.ts"
+      ],
+      "suiteId": "app-unit",
+      "testPatterns": [
+        "scripts/__tests__/deposit-commitment-sql.test.mjs",
+        "src/components/contracts/__tests__/TerminateDialog.workflow.test.tsx",
+        "src/components/contracts/__tests__/ContractExitCasePanel.returnNote.test.tsx"
       ]
     },
     {

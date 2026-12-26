@@ -6,9 +6,9 @@ import { colorAt } from "./shareholderUtils";
 import { useMyShareholder, useShareholders } from "@/hooks/useShareholders";
 import { useBuildings } from "@/hooks/useBuildings";
 import { useProfitOverviewCoverage } from "@/hooks/useProfitOverviewCoverage";
+import { useLockedProfitSplit } from "@/hooks/useLockedProfitSplit";
 import {
   retainedKpiSub,
-  splitLockedProfit,
 } from "@/lib/profitOverviewCoverage";
 import { ProfitCoverageMobile } from "./ProfitCoverageCard";
 import {
@@ -201,7 +201,7 @@ export default function ProfitOverviewMobile({
   );
 
   // Rà 21/10 (F21): LN đã chốt đi về đâu — CHỈ HIỆN (đồng bộ desktop).
-  const lockedSplit = useMemo(() => splitLockedProfit(profitMonthly), [profitMonthly]);
+  const { lockedSplit, splitMessage } = useLockedProfitSplit(profitMonthly);
   // Rà 21/10 (F18/F20): phủ chốt theo tháng + LN chưa chốt (ước tính) + đối chiếu.
   const coverageData = useProfitOverviewCoverage(year, month === ALL ? null : Number(month), profitMonthly);
 
@@ -362,8 +362,8 @@ export default function ProfitOverviewMobile({
         {/* Sổ tổng chạy: sáu ô xếp đủ ba hàng đôi; các chế độ khác còn năm ô nên ô cuối trải hai cột. */}
         <div className={`${CARD} px-3 py-2.5 ${kpiMode === "LEDGER" ? "" : "col-span-2"}`}>
           <div className={kpiLabel}>Giữ lại công ty (luỹ kế)</div>
-          <div className={`${kpiVal} text-[#1b1813]`}>{fmtShort(lockedSplit.retained + lockedSplit.legacyRetained)}</div>
-          <div className={kpiSub}>{retainedKpiSub(lockedSplit, fmtShort)}</div>
+          <div className={`${kpiVal} text-[#1b1813]`}>{splitMessage ? '—' : fmtShort(lockedSplit.retained + lockedSplit.legacyRetained)}</div>
+          <div className={kpiSub}>{splitMessage ?? retainedKpiSub(lockedSplit, fmtShort)}</div>
         </div>
       </div>
       <ProfitLedgerRouteBanner route={ledger?.route} className="-mt-1 text-[11px]" />

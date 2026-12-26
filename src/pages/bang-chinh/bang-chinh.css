@@ -139,6 +139,9 @@
    Cỡ của phần hình do ô quyết định, không do nội dung, nên đo được chỗ rồi mới chọn số dòng (useFit). */
 .bc-form { display: flex; flex-direction: column; justify-content: center; min-width: 0; min-height: 0; container: hinh / inline-size; }
 .bc-form > * { flex: none; }
+.bc-landlord { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; margin: 0 0 6px; color: var(--bc-ink-2); font-size: 13px; }
+.bc-landlord b { font-variant-numeric: tabular-nums; }
+.bc-q-rows > .bc-cash-group { padding: 8px 0 4px; font-weight: 600; }
 .bc-now[data-beside] { justify-content: space-between; }
 .bc-now[data-beside] > .bc-main { flex: 1 1 48%; max-width: 250px; }
 .bc-now[data-beside] > .bc-form { flex: 1 1 52%; align-self: stretch; max-width: 470px; }

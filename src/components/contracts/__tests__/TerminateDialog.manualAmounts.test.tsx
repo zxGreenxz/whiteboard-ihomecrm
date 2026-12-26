@@ -2,12 +2,13 @@
 // Lỗi dựng lại trên TEST 23/11/2026: ở bước quyết toán, số gõ tay ở "Tiền phòng ngày không ở" bị thay bằng số tự tính khi
 // con trỏ rời ô ngày, nên hộp xác nhận và phiếu chi dùng số tự tính. Test này chạy hai mục tiền THẬT bên trong hộp Thanh lý
 // và dựng tham số RPC bằng đúng hàm của luồng thật, để số gõ tay phải đi nguyên vẹn tới hộp xác nhận và payload.
+vi.mock('@/hooks/contracts/useContractRenewalPrices', () => ({ useContractRenewalPrices: () => ({ data: spies.history }) }));
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContractWithRelations } from '@/types/contract';
 import { buildFinalizeContractExitCaseArgs, type ContractExitCase, type FinalizeContractExitCaseInput } from '@/lib/contractExitCases';
 
-const spies = vi.hoisted(() => ({ finalize: vi.fn(), confirm: vi.fn(), resolve: vi.fn(), rates: vi.fn(), retry: vi.fn() }));
+const spies = vi.hoisted(() => ({ finalize: vi.fn(), confirm: vi.fn(), resolve: vi.fn(), rates: vi.fn(), retry: vi.fn(), history: [] as unknown[] }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 // Hồ sơ trả phòng trước hạn trong các bài này: chủ nhà hỗ trợ (không giữ phòng, không phí môi giới).
 vi.mock('@/hooks/contracts/useContractExitEarlyTerms', async () => {
@@ -63,8 +64,31 @@ const openSettlement = async (kind: 'EARLY_RETURN' | 'FORFEIT') => {
   await waitFor(() => expect(screen.getByRole('button', { name: /Lập hoá đơn & thanh lý/i }).hasAttribute('disabled')).toBe(false));
 };
 
-beforeEach(() => { vi.clearAllMocks(); spies.rates.mockReturnValue({ data: [] }); spies.resolve.mockResolvedValue([]); spies.finalize.mockResolvedValue({ state: 'FINALIZED' }); });
+beforeEach(() => { spies.history = []; vi.clearAllMocks(); spies.rates.mockReturnValue({ data: [] }); spies.resolve.mockResolvedValue([]); spies.finalize.mockResolvedValue({ state: 'FINALIZED' }); });
 afterEach(cleanup);
+
+it.each(['EARLY_RETURN', 'FORFEIT'] as const)('%s ngày 20/02 trước khi giá mới có hiệu lực 01/03, chia tiền theo giá cũ', async kind => {
+  spies.history = [{
+    id: 'renewal', status: 'COMPLETED', created_at: '2027-02-05T12:00:00Z', old_end_date: '2027-02-28',
+    old_rent_price: 4_500_000, rent_effective_from: '2027-03-01', rent_effective_month: '2027-03',
+  }];
+  // Chỉ đăng ký điện để số chia theo ngày không gồm tiền nước hoặc phí dịch vụ.
+  const renewed = { ...contract, end_date: '2028-02-28', rent_price: 4_700_000, contract_services: [{
+    id: 'cs', contract_id: contract.id, service_id: 'electric', unit_price: 3500, initial_reading: 0,
+    created_at: '2027-02-05T12:00:00Z', updated_at: '2027-02-05T12:00:00Z',
+  }] };
+  render(<TerminateDialog open onOpenChange={vi.fn()} contract={renewed}
+    exitCase={{ ...exitCase(kind), actual_move_out_on: '2027-02-20' }} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục quyết toán' }));
+  await waitFor(() => expect(datesOf('Ở từ')[1].value).toBe('20/02/2027'));
+  fireEvent.change(datesOf('Ở từ')[0], { target: { value: '01/02/2027' } });
+  passThrough(datesOf('Ở từ'));
+  await waitFor(() => expect(amountOf('Tiền phòng + Nước + PDV').value).toBe('3.000.000'));
+  if (kind === 'EARLY_RETURN') {
+    expect(datesOf('Không ở từ').map(input => input.value)).toEqual(['21/02/2027', '28/02/2027']);
+    expect(amountOf('Tiền phòng ngày không ở').value).toBe('1.200.000');
+  }
+});
 
 describe('hộp Thanh lý: số gõ tay đi nguyên vẹn tới hộp xác nhận và payload', () => {
   it('rời phòng: gõ số hoàn và số thu, đi qua các ô ngày, hộp xác nhận và refund_items / extra_charges mang đúng số gõ', async () => {

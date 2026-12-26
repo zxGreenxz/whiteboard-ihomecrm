@@ -206,9 +206,13 @@ Nguồn: [rentSupportFunding.ts](../../src/lib/rentSupportFunding.ts), [rentSupp
 
 ### 4.3. Chốt tháng (LOCK) & mở khoá — [useLockSalaryMonth / useUnlockSalaryMonth](src/hooks/useManagerSalary.ts)
 
+**Chốt kỳ** chỉ chốt những người còn ở trạng thái nháp. **Mở khoá người này** chỉ mở dòng lương đã chọn, giữ nguyên các khoản đã chi và trạng thái của người khác. Với cổ đông ngoài mốc đã trả đủ, phải chốt lợi nhuận tháng trước khi chốt lương.
+
 Chốt (quyền `salary.lock`): (1) duyệt các phiếu HH Sale **đã chuyển sang trả qua lương** đang tính vào lương (phiếu ở sổ ảo, không ra tiền; phiếu hoa hồng chưa chọn cách trả thì chặn chốt, xem §4.2); (2) upsert `salary_monthly` `LOCKED` với đầy đủ số đóng băng (tách `work_bonus` vs `contract_bonus` theo icon nhóm thưởng); (3) xoá + ghi lại `salary_work_ledger_snapshot` từ ledger hiện hành. Mở khoá (quyền `salary.unlock`): xoá snapshot + trả `DRAFT`. **Invariant:** tháng LOCKED không bao giờ đọc RPC live. Máy chủ kiểm quyền, khoá, hoa hồng và lợi nhuận, nhưng **không tính lại** thưởng việc, chuyên cần, ứng lương, tiền phòng: các số này nhận từ màn hình (`p_managers`).
 
 ### 4.4. Trả lương + tự gạch nợ tiền phòng (cấn trừ vào lương — commit `9a06751`)
+
+Ở kỳ đã qua, người có quyền chốt và trả dùng **Trả và chốt** cho từng dòng nháp. Màn hình chốt riêng người nhận, đọc lại số còn phải trả rồi mới chi. Khi bị từ chối vì hoa hồng hoặc lợi nhuận, người quản lý có thể chọn **Trả, chưa chốt**. Mất mạng thì kiểm tra trạng thái và thử lại.
 
 RPC `thu_chi_tra_luong_v1` (quyền `salary.distribute`, 25/12/2026) lập **phiếu CHI "Lương quản lý"** (toà ảo Chung, `business_result_accounting=false`, gắn `salary_staff_id`) rồi **chi luôn trong cùng giao dịch** từ sổ người bấm đang giữ, kèm ảnh. Huỷ phiếu lương (ở Thu chi hay ở Bảng lương) thì phần đã trả trên bảng lương giảm lại và phiếu thu tiền phòng huỷ theo. Nếu quản lý có `roomRentInvoice` (hoá đơn phòng ở của tháng được trừ, còn nợ):
 1. Phiếu chi **tách 2 dòng**: "Tiền thực nhận" + "Tiền phòng (khấu trừ)" → tổng phiếu chi = gross phần trả.

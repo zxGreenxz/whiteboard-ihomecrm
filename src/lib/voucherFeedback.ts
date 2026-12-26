@@ -15,6 +15,7 @@ export function voucherOutcomeUnknown(error: unknown): boolean {
 }
 
 const depositMessages=new Set([
+  'Sổ này là sổ nội bộ, không nhận tiền cọc. Chọn sổ có tiền thật.',
   'Tin pass, hợp đồng hoặc lượt giữ chỗ đã thay đổi. Tải lại phòng để xác nhận.',
   'Bạn không có quyền xác nhận chuyển đi tại tòa này.',
   'Kiểm tra xác nhận chuyển đi và ngày vào của khách mới.',

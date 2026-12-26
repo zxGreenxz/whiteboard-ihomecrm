@@ -167,6 +167,8 @@ export interface TileModel {
   unit: string;
   /** Một câu ngắn dưới con số. */
   note: string;
+  /** Số chính thuộc công ty, phần chủ nhà tách riêng khỏi biểu đồ. */
+  landlord?: { value: number; label: string; companyLabel: string };
   rows: TileRow[];
   /** Tổng số dòng thật khi `rows` chỉ là phần đầu danh sách. */
   rowsTotal?: number;

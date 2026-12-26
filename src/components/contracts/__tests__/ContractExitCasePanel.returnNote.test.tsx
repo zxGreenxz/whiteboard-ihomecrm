@@ -17,6 +17,10 @@ vi.mock('@/hooks/useContractExitCases', () => ({ useContractExitCases: () => ({
 }) }));
 vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: {} }) }));
 vi.mock('../ContractReturnStep', () => ({ EXIT_KIND_LABELS: { EARLY_RETURN: 'Trả sớm' } }));
+vi.mock('@/hooks/useIsCompanyOwner', () => ({ useIsCompanyOwner: () => ({ data: state.owner }) }));
+vi.mock('@/hooks/useContractLifecycle', () => ({ useContractLifecycle: () => ({ isLoading: true }) }));
+vi.mock('@/hooks/useAccounts', () => ({ useAccounts: () => ({ data: [] }) }));
+vi.mock('@/hooks/useDepositCommitment', () => ({ useDepositCommitment: () => ({}) }));
 vi.mock('../TerminateDialog', () => ({ TerminateDialog: () => null }));
 vi.mock('@/hooks/useContractExitSettlementDrafts', () => ({ useContractExitSettlementDrafts: () => ({ data: [] }) }));
 const early = vi.hoisted(() => ({ data: [] as unknown[] }));
@@ -101,4 +105,29 @@ it('nhân viên chỉ thấy hướng dẫn', () => {
   show();
   expect(screen.getByText(/liên hệ chủ công ty/)).toBeTruthy();
   expect(screen.queryByRole('link', { name: 'Kiểm tra thanh lý nhầm' })).toBeNull();
+});
+
+it('đã cấn vừa đủ thì giải thích phần chênh, lệch thêm vẫn cho chủ kiểm tra mức cọc', () => {
+  state.owner = true;
+  early.data = [linkedExitTermsRow({ support_amount: 500_000 })];
+  const view = (paid: number) => <MemoryRouter><ContractExitCasePanel
+    contract={{ id:contractId, total_deposit:4_000_000, deposit_paid:paid } as ContractWithRelations} /></MemoryRouter>;
+  const panel = render(view(3_500_000));
+  expect(screen.getByText('Đã cấn 500.000đ sang hợp đồng mới')).toBeTruthy();
+  expect(screen.queryByText(/Mới thu/)).toBeNull();
+  expect(screen.queryByText('Sửa tiền cọc trên hợp đồng')).toBeNull();
+  panel.rerender(view(3_400_000));
+  expect(screen.getByText(/Mới thu 3.400.000đ/)).toBeTruthy();
+  expect(screen.getByText('Sửa tiền cọc trên hợp đồng')).toBeTruthy();
+});
+
+it('hồ sơ chờ chỉ chủ sửa mức cọc, cảnh báo mất đường huỷ khi huỷ phiếu', () => {
+  const view=()=> <MemoryRouter><ContractExitCasePanel contract={{id:contractId, total_deposit:0, deposit_paid:1000000} as ContractWithRelations} /></MemoryRouter>;
+  const panel = render(view());
+  expect(screen.getByText(/Huỷ phiếu xong thì không lùi được/)).toBeTruthy();
+  expect(screen.queryByText('Sửa tiền cọc trên hợp đồng')).toBeNull();
+  state.owner=true;panel.rerender(view());
+  expect(screen.getByText('Sửa tiền cọc trên hợp đồng')).toBeTruthy();
+  state.status='FINALIZED';panel.rerender(view());
+  expect(screen.queryByLabelText('So tiền cọc')).toBeNull();
 });

@@ -19,7 +19,7 @@ import { parseAccrualMonthVouchers, type AccrualVoucher, type AccrualVoucherItem
  * tổng total_amount của voucher (vì Σ item.amount == voucher.total_amount).
  *
  * Phiếu KHÔNG có item: total_amount vẫn được ghi nhận (hạng mục NULL "Không có
- * hạng mục") — vào billing_month nếu gắn HĐ, ngược lại vào tháng voucher_date.
+ * hạng mục") — theo kỳ đã ghi khi thu nợ, sau đó đến tháng hoá đơn hoặc tháng ngày phiếu.
  * KHỚP fa_accrual_allocations (a_noitem/b_noitem) để Phân bổ lợi nhuận == Phân
  * tích tài chính (Dồn tích); nếu bỏ qua sẽ thất thoát doanh thu phiếu trống item.
  */
@@ -28,6 +28,7 @@ export interface AccrualReportRow {
   itemId: string;
   voucherId: string;
   voucherName: string;
+  debtInvoiceMonth?: number;
   /** Mã phiếu (PC…/PT…) — ô tìm của Báo cáo LN tìm theo mã; null khi phiếu chưa có mã. */
   voucherCode?: string | null;
   /** building_id của phiếu — gộp/đối chiếu theo toà bằng id (tên toà có thể trùng). */
@@ -185,6 +186,10 @@ export const useAccrualMonthReport = (
           itemId: it.id,
           voucherId: voucher.id,
           voucherName: voucher.name,
+          debtInvoiceMonth: voucher.profit_recognition_month && voucher.invoice_month
+            && voucher.invoice_month !== voucher.profit_recognition_month && /^\d{4}-(0[1-9]|1[0-2])$/.test(voucher.invoice_month)
+            ? Number(voucher.invoice_month.slice(5))
+            : undefined,
           voucherCode: voucher.code || null,
           buildingId: voucher.building_id,
           buildingName: voucher.building_name || null,
@@ -237,14 +242,13 @@ export const useAccrualMonthReport = (
         }
       }
 
-      // (2) Phiếu GẮN hoá đơn: doanh thu nhận TRỌN vào tháng kỳ hoá đơn
-      // (billing_month đã lọc = month), bất kể ngày thu. Kỳ hiển thị = tháng HĐ.
+      // (2) RPC đã chọn tháng ghi nhận khi thu nợ kỳ đã chốt, còn lại là tháng hoá đơn.
       for (const voucher of inv) {
         for (const it of voucher.items) {
           if (skipDepositItem(voucher, it) || it.amount === 0) continue;
           pushRow(voucher, it, it.amount, firstOfMonth, lastOfMonth);
         }
-        // Phiếu HĐ trống item → total_amount trọn vào billing_month (a_noitem).
+        // Phiếu không có hạng mục tính trọn vào kỳ đã chọn.
         if (voucher.items.length === 0 && voucher.total_amount) {
           pushRow(voucher, noItemRow(voucher.id), voucher.total_amount, firstOfMonth, lastOfMonth);
         }

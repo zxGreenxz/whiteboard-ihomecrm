@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import * as customerCreditRpcModule from "../customerCreditRpc";
+import { removeRefundedCredit } from "../customerCreditRefund";
 
 import {
   buildCreditInvoiceCreateRpcArgs,
@@ -15,6 +16,27 @@ import {
 const KEY = "invoice-credit-request-00000001";
 
 describe("customer credit RPC request preparation", () => {
+  it("trả đúng số tiền vừa xem, nhận lại đúng phiếu và giữ nguyên mã lệnh", () => {
+    const request = prepareCustomerCreditRequest("customer-refund", KEY);
+    const { buildCustomerCreditRefundArgs, readCustomerCreditRefund } = customerCreditRpcModule;
+    const args = buildCustomerCreditRefundArgs("hd-a", 184000, request);
+    expect(args).toEqual({ p_contract_id: "hd-a", p_expected_amount: 184000, p_idempotency_key: KEY });
+    expect(() => buildCustomerCreditRefundArgs("hd-a", 0, request)).toThrow();
+    const voucher_id = "00000000-0000-4000-8000-000000000004";
+    expect(readCustomerCreditRefund({ voucher_id, code: "PC04", amount: 184000 }, 184000))
+      .toEqual({ voucherId: voucher_id, code: "PC04" });
+    expect(() => readCustomerCreditRefund({ voucher_id, code: "PC04", amount: 2000 }, 184000)).toThrow();
+    expect(() => readCustomerCreditRefund(null, 184000)).toThrow();
+  });
+  it("bỏ phần tiền dư đã trả ở hoá đơn nháp, không xoá khuyến mãi", () => {
+    expect(removeRefundedCredit(200000, "Giảm giá — Nợ 184.000 Tiền Thối", 184000))
+      .toEqual({ discount_amount: 16000, discount_notes: "Giảm giá", applied_credit: 0 });
+    expect(removeRefundedCredit(1000, undefined, 2000).discount_amount).toBe(0);
+  });
+  it.each([null, undefined])("gỡ tiền dư khi chưa có ghi chú (%s), giữ phần giảm khác", notes => {
+    expect(removeRefundedCredit(200000, notes, 184000))
+      .toEqual({ discount_amount: 16000, discount_notes: "", applied_credit: 0 });
+  });
   it("keeps one idempotency key stable for every build of a prepared request", () => {
     const request = prepareCustomerCreditRequest("invoice-create", `  ${KEY}  `);
 

@@ -23,11 +23,12 @@ it("lương lấy tên nhân viên, hoàn khách lấy tên khách; cả trang m
     phieu({ salary_staff_id: "nv-1" }),
     phieu({ system_source: "termination.refund", contract_id: "hd-1" }),
     phieu({ system_source: "invoice.refund", invoice_id: "hoa-don-1" }),
+    phieu({ system_source: "customer_credit.refund", contract_id: "hd-1" }),
     phieu({ system_source: "termination.refund", contract_id: "hd-2" }),
     phieu({ system_source: "termination.refund", contract_id: "hd-1", tenant_name: "Khách Trên Phiếu" }),
   ]);
   expect(named.map((v) => v.payee_name)).toEqual([
-    "Nhân Viên Mẫu", "Nhân Viên Mẫu", "Khách Thanh Lý", "Khách Hoá Đơn", undefined, "Khách Trên Phiếu",
+    "Nhân Viên Mẫu", "Nhân Viên Mẫu", "Khách Thanh Lý", "Khách Hoá Đơn", "Khách Thanh Lý", undefined, "Khách Trên Phiếu",
   ]);
   expect(query.mock.calls).toEqual([["profiles", ["nv-1"]], ["contracts", ["hd-1", "hd-2"]], ["invoices", ["hoa-don-1"]]]);
 });

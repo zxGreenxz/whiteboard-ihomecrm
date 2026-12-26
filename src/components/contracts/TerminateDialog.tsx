@@ -1,3 +1,4 @@
+import { useContractRenewalPrices } from '@/hooks/contracts/useContractRenewalPrices';
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -56,6 +57,7 @@ import type {
 import type { ContractWithRelations } from "@/types/contract";
 import { useConfirmContractReturn, useFinalizeContractExitCase, useUpdateContractExitKind } from '@/hooks/useContractExitCases';
 import type { ContractExitCase, ExitKind, ExitSettlementInput } from '@/lib/contractExitCases';
+import { DepositComparison, excessDeposit, useComparedContract } from './DepositComparison';
 import { ContractReturnStep } from './ContractReturnStep';
 import type { MeterBoundaryInput } from '@/lib/contractMeterBoundaries';
 import { useUnpaidInvoices, type ContractDebtRow } from "@/hooks/useContracts";
@@ -121,10 +123,12 @@ function formatVND(value: number): string {
 export function TerminateDialog({
   open,
   onOpenChange,
-  contract,
+  contract: original,
   exitCase,
   resumeDraft = false,
 }: TerminateDialogProps) {
+  const comparison = useComparedContract(original);
+  const { contract } = comparison;
   // Bước 4: đã trả phòng, chỉ còn biên bản tài sản chưa lưu.
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [kind, setKind] = useState<ExitKind | null>(null);
@@ -175,7 +179,10 @@ export function TerminateDialog({
   const creditQuery = useExcessAmount(
     step === 2 ? contract.id : undefined
   );
+  const prices = useContractRenewalPrices(open && step === 2 ? contract.id : undefined);
+  const pricedContract = useMemo(() => ({ ...contract, contract_extensions: prices.data }), [contract, prices.data]);
   const financeUnavailable = step === 2 && (
+    prices.isPending || prices.isError || prices.data === undefined ||
     invoiceQuery.isPending || invoiceQuery.isError || creditQuery.isPending || creditQuery.isError ||
     invoiceQuery.data === undefined || creditQuery.data === undefined
   );
@@ -278,7 +285,7 @@ export function TerminateDialog({
   };
 
   const draftBusy = saveDraft.isPending || discardDraft.isPending;
-  const isPending = confirmReturn.isPending || finalizeExit.isPending || draftBusy || handover.phase === 'saving';
+  const isPending = comparison.saving || confirmReturn.isPending || finalizeExit.isPending || draftBusy || handover.phase === 'saving';
   const waitingDraft = !!exitCase && open && resumeDraft && !hydrated;
   const draftVersionUnknown = !!exitCase && (baseVersion === undefined || draftQuery.isError);
   const saveDraftNow = async (overwrite?: { version: number | null }) => {
@@ -460,9 +467,15 @@ export function TerminateDialog({
         {earlyUnavailable && (earlyQuery.isError
           ? <p role="alert" className="text-sm text-destructive">Không tải được trường hợp trả phòng trước hạn. Đóng và mở lại hồ sơ để thử lại.</p>
           : <LoadingState label="trường hợp trả phòng" variant="inline" />)}
-        {financeUnavailable && (invoiceQuery.isError || creditQuery.isError
+        {financeUnavailable && prices.isError && <p role="alert" className="text-sm text-destructive">
+          Chưa đọc được giá gia hạn để tính tiền ngày ở. <button type="button" className="underline" onClick={() => void prices.refetch()}>Tải lại</button>
+        </p>}
+        {financeUnavailable && !prices.isError && (invoiceQuery.isError || creditQuery.isError
           ? <p role="alert" className="text-sm text-destructive">Không tải được công nợ và số dư khách hàng. Vui lòng tải lại trước khi quyết toán.</p>
           : <LoadingState label="công nợ và số dư khách hàng" rows={5} />)}
+
+        {open && (step === 1 || step === 2) && !waitingDraft && !earlyUnavailable &&
+          <DepositComparison {...comparison} returned={!!exitCase} disabled={isPending} supportAmount={earlyTerms?.support_amount} />}
 
         {step === 1 && !waitingDraft && (
           <ContractReturnStep actualDate={actualDate} onDateChange={setActualDate}
@@ -491,7 +504,7 @@ export function TerminateDialog({
 
         {step === 2 && !waitingDraft && !financeUnavailable && kind === "FORFEIT" && (
           <StepForfeit
-            contract={contract}
+            contract={pricedContract}
             creditBalance={creditBalance!}
             unpaidInvoices={unpaidInvoices!}
             onBack={handleBack}
@@ -511,7 +524,7 @@ export function TerminateDialog({
         {step === 2 && !waitingDraft && !financeUnavailable && kind && kind !== "FORFEIT" && (
           <StepMoveOut
             key={earlyTerms?.exit_case_id ?? 'ordinary'}
-            contract={contract}
+            contract={pricedContract}
             customerName={customerName}
             locationDisplay={locationDisplay}
             unpaidInvoices={unpaidInvoices!}
@@ -634,6 +647,7 @@ function StepForfeit({
     Number(contract.total_deposit || 0),
     Number(contract.deposit_paid ?? contract.total_deposit ?? 0)
   );
+  const depositExcess = excessDeposit(contract);
   const depositShort =
     Number(contract.deposit_paid ?? contract.total_deposit ?? 0) <
     Number(contract.total_deposit || 0);
@@ -644,13 +658,13 @@ function StepForfeit({
     useState<TerminateForfeitFormData | null>(null);
 
   const onSubmit = (data: TerminateForfeitFormData) => {
-    if (!chargesValid) return;
+    if (!chargesValid || depositExcess || isPending) return;
     setPendingData(data);
     setConfirmOpen(true);
   };
 
   const doTerminate = async () => {
-    if (!pendingData || !chargesValid) return;
+    if (!pendingData || !chargesValid || depositExcess || isPending) return;
     setConfirmOpen(false);
     try {
       await onSettle({ extraCharges });
@@ -769,6 +783,7 @@ function StepForfeit({
             {formatVND(forfeitAmount)} đ
           </strong>
         </div>
+        {depositExcess && <p role="alert" className="text-sm text-destructive">Cọc thu dôi. Huỷ phiếu trùng hoặc sửa mức cọc trước khi xác nhận bỏ cọc.</p>}
         {depositShort && (
           <p className="text-xs text-amber-700 -mt-2">
             Cọc theo HĐ {formatVND(Number(contract.total_deposit || 0))}đ nhưng
@@ -823,7 +838,7 @@ function StepForfeit({
           <Button
             type="submit"
             variant="destructive"
-            disabled={isPending || !chargesValid}
+            disabled={isPending || !chargesValid || depositExcess}
           >
             {isPending && !draftSaving && (
               <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -865,7 +880,7 @@ function StepForfeit({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Xem lại</AlertDialogCancel>
-            <AlertDialogAction onClick={doTerminate} disabled={isPending || !chargesValid}>
+            <AlertDialogAction onClick={doTerminate} disabled={isPending || !chargesValid || depositExcess}>
               Xác nhận thanh lý
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -925,24 +940,37 @@ function StepMoveOut({
   const supportAmount = earlyTerms?.support_amount ?? 0;
   const supportNote = earlyTerms ? exitSupportSettlementNote(earlyTerms) : null;
 
+  const suggestedRefund = transferCase ? depositPaid : depositFloor(depositPaid, totalDeposit);
+  const savedRefund = initialDraft.moveOut;
+  // undefined chỉ dành cho nháp cũ có số khác gợi ý. Không suy đoán đây là số nhập tay.
+  const [refundTouched, setRefundTouched] = useState<boolean | undefined>(() => {
+    if (transferCase || !savedRefund) return false;
+    if (savedRefund.depositRefundTouched !== undefined) return savedRefund.depositRefundTouched;
+    return savedRefund.depositRefund === suggestedRefund ? false : undefined;
+  });
+  const reviewRefund = !transferCase && refundTouched === undefined;
   const form = useForm<TerminateMoveOutFormData>({
     resolver: zodResolver(terminateMoveOutFormSchema),
     defaultValues: {
       move_out_date: actualDate,
-      deposit_refund: transferCase ? depositPaid : initialDraft.moveOut?.depositRefund ?? depositFloor(depositPaid, totalDeposit),
+      deposit_refund: refundTouched === false ? suggestedRefund : savedRefund?.depositRefund ?? suggestedRefund,
       excess_rent: initialDraft.moveOut?.excessRent ?? 0,
       notes: initialDraft.moveOut?.notes ?? "",
     },
   });
 
-  // Đợt 4 (cọc giữ lại theo thoả thuận): số ở ô "Tiền cọc hoàn trả" là số hoàn theo thoả thuận. Thấp hơn sàn
-  // min(cọc đã thu, cọc theo HĐ) thì cọc đem ra = sàn và phần chênh thành dòng khoá "Cọc giữ lại theo thoả thuận"
-  // (doanh thu) — áp cả cho số lấy từ bản nháp cũ. Từ sàn trở lên (sổ cọc ghi dôi) gửi đúng số nhập, không thêm dòng.
-  const depositRefund = form.watch("deposit_refund") || 0;
+  useEffect(() => {
+    if (transferCase || refundTouched === false) form.setValue('deposit_refund', suggestedRefund);
+  }, [suggestedRefund, transferCase, refundTouched, form]);
+
+  // Chỉ số hoàn được nhập hoặc xác nhận rõ mới sinh dòng giữ lại.
+  const depositRefund = form.watch("deposit_refund");
+  const refundReady = !reviewRefund && Number.isFinite(depositRefund) &&
+    (!transferCase && refundTouched === true || depositRefund === suggestedRefund);
   const retentionFor = useCallback((requested: number) => transferCase
     ? { floor: depositPaid, depositSent: Number(requested) || 0, retained: 0 }
     : resolveDepositRetention({ depositPaid, totalDeposit, requested: Number(requested) || 0 }), [transferCase, depositPaid, totalDeposit]);
-  const retention = useMemo(() => retentionFor(depositRefund), [retentionFor, depositRefund]);
+  const retention = retentionFor(refundReady ? depositRefund : suggestedRefund);
 
   const [editableCharges, setExtraCharges] = useState<ExtraChargeItem[]>([]);
   const [chargesValid, setChargesValid] = useState(false);
@@ -1000,10 +1028,15 @@ function StepMoveOut({
   // Watch values for real-time settlement calculation
   const excessRent = form.watch("excess_rent") || 0;
   const notesValue = form.watch("notes") || "";
+  // Khi số hoàn lỗi, nháp dùng mức trước lần sửa ô này. Không lấy chữ số đầu của “1,5tr”.
+  const lastValidRefund = useRef({ depositRefund, depositRefundTouched: refundTouched });
   useEffect(() => {
-    onDraftChange({ moveOut: { depositRefund: Number(depositRefund) || 0, excessRent: Number(excessRent) || 0,
+    const refund = Number.isFinite(depositRefund)
+      ? { depositRefund, depositRefundTouched: refundTouched }
+      : lastValidRefund.current;
+    onDraftChange({ moveOut: { ...refund, excessRent: Number(excessRent) || 0,
       notes: notesValue, shortfallMode, receiptAccountId } });
-  }, [onDraftChange, depositRefund, excessRent, notesValue, shortfallMode, receiptAccountId]);
+  }, [onDraftChange, depositRefund, refundTouched, excessRent, notesValue, shortfallMode, receiptAccountId]);
 
   // Calculate outstanding debt from unpaid invoices
   const outstandingDebt = useMemo(() => {
@@ -1031,13 +1064,13 @@ function StepMoveOut({
   const settlementAmount = settlement.net;
 
   const onSubmit = (data: TerminateMoveOutFormData) => {
-    if (!settlementValid) return;
+    if (!settlementValid || !refundReady || data.deposit_refund !== depositRefund) return;
     setPendingData(data);
     setConfirmOpen(true);
   };
 
   const doTerminate = async () => {
-    if (!pendingData || !settlementValid) return;
+    if (!pendingData || !settlementValid || !refundReady || pendingData.deposit_refund !== depositRefund) return;
     setConfirmOpen(false);
     const sent = retentionFor(pendingData.deposit_refund);
     try {
@@ -1218,7 +1251,15 @@ function StepMoveOut({
                       disabled={transferCase}
                       className="h-9 text-sm text-right"
                       value={field.value}
-                      onChange={field.onChange}
+                      onFocus={() => {
+                        if (Number.isFinite(depositRefund)) {
+                          lastValidRefund.current = { depositRefund, depositRefundTouched: refundTouched };
+                        }
+                      }}
+                      onChange={value => {
+                        if (Number.isFinite(value)) setRefundTouched(true);
+                        field.onChange(value);
+                      }}
                       onBlur={field.onBlur}
                       name={field.name}
                     />
@@ -1227,6 +1268,14 @@ function StepMoveOut({
                     Cọc theo HĐ: {formatVND(totalDeposit)}đ · Đã thu:{" "}
                     {formatVND(depositPaid)}đ
                   </p>
+                  {reviewRefund && <div role="alert" className="space-y-2 rounded border border-amber-400 p-2 text-xs text-amber-900">
+                    <p>Nháp cũ ghi hoàn {formatVND(depositRefund)}đ. Mức gợi ý hiện tại là {formatVND(suggestedRefund)}đ.
+                      Xác nhận lại số hoàn, vì phần cọc giữ lại sẽ tính vào doanh thu.</p>
+                    <Button type="button" size="sm" variant="outline" className="h-auto whitespace-normal"
+                      onClick={() => setRefundTouched(false)}>Dùng mức gợi ý</Button>
+                    <Button type="button" size="sm" variant="outline" className="h-auto whitespace-normal"
+                      onClick={() => setRefundTouched(true)}>Giữ số của nháp</Button>
+                  </div>}
                   {supportAmount > 0 && earlyTerms && <p className="text-[11px] text-sky-800 dark:text-sky-200" data-testid="exit-support-line">
                     Đã cấn sang {contractNumberLabel(earlyTerms.new_contract_number)}: {formatVND(supportAmount)}đ (khách cũ hỗ trợ khách nhận
                     phòng{earlyTerms.support_out_code ? `, phiếu ${earlyTerms.support_out_code}` : ''}). Cọc đã thu ở trên là phần còn lại sau khi cấn.
@@ -1308,7 +1357,7 @@ function StepMoveOut({
             </div>
             <p className="text-xs text-muted-foreground">{earlyTerms.broker_fee > 0
               ? 'Dòng thu thêm tự có và khoá, cấn từ cọc như các khoản thu khác. Phiếu hoa hồng cho sale lập ngay sau khi quyết toán.'
-              : 'Phí môi giới đã sửa về 0 đồng: không có dòng phí, không phát sinh phiếu hoa hồng môi giới.'}</p>
+              : 'Phí môi giới đang là 0 đồng: không có dòng phí, không phát sinh phiếu hoa hồng môi giới.'}</p>
             {feeEditing && <BrokerFeeEditDialog terms={earlyTerms} open={feeEditing} onOpenChange={setFeeEditing} />}
           </div>}
           <TerminationExtraCharges
@@ -1563,7 +1612,7 @@ function StepMoveOut({
           <Button
             type="submit"
             variant="destructive"
-            disabled={isPending || !settlementValid}
+            disabled={isPending || !settlementValid || !refundReady}
           >
             {isPending && !draftSaving && (
               <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -1672,7 +1721,7 @@ function StepMoveOut({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Xem lại</AlertDialogCancel>
-            <AlertDialogAction onClick={doTerminate} disabled={isPending || !settlementValid}>
+            <AlertDialogAction onClick={doTerminate} disabled={isPending || !settlementValid || !refundReady}>
               Xác nhận thanh lý
             </AlertDialogAction>
           </AlertDialogFooter>

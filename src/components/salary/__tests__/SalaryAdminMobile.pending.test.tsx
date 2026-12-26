@@ -45,12 +45,13 @@ function manager(id: string, short: string): SalManager {
 const an = manager("s1", "An"), binh = manager("s2", "Bình");
 const unspentOf = (staffId: string): PendingPayout => ({ staffId, voucherId: `v-${staffId}`, organizationId: "org-1", amount: 5_000_000, voucherDate: "2026-12-05" });
 
-function view(pending: PendingPayout[], person?: string) {
+function view(pending: PendingPayout[], person?: string, options?: { canLockOnPay?: boolean; onUnlockStaff?: (m: SalManager) => void }) {
   const onPay = vi.fn(async (_payment: object) => undefined), onPayMany = vi.fn(async (_payment: object) => undefined);
   const screenOf = (unspent: PendingPayout[], people = [an, binh], refreshing = false) => (
     <MemoryRouter>
       <SalaryAdminMobile person={person} managers={people} refreshing={refreshing} period={{ label: "Tháng 11", year: 2026 }} loading={false} locked={false}
         accounts={[{ id: "acc", name: "Sổ A" }]} pending={unspent} canLock canPay canManageSalary={false}
+        {...options}
         onSaveAdjustment={() => {}} onRemoveAdjustment={() => {}} onPay={onPay} onPayMany={onPayMany}
         onLock={() => {}} onUnlock={() => {}} onPrevMonth={() => {}} onNextMonth={() => {}} onRecompute={() => {}} />
     </MemoryRouter>
@@ -64,6 +65,29 @@ const paid = (m: SalManager, amount = 5_000_000): SalManager => { const next = {
 const spend = () => screen.getAllByRole("button", { name: "Chi" }).at(-1)!;
 const payOne = () => screen.queryByRole("button", { name: "Trả lương" });
 const openBatch = () => fireEvent.click(screen.getByRole("button", { name: "Trả lương hàng loạt" }));
+
+it("kỳ đã qua có Trả và chốt ở cả hai hộp chi, người đã chốt chỉ còn Chi", () => {
+  const { change } = view([], undefined, { canLockOnPay: true });
+  openBatch();
+  expect(screen.getByRole("button", { name: "Trả và chốt" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Đóng" }));
+  openPerson("An");
+  fireEvent.click(payOne()!);
+  expect(screen.getByRole("button", { name: "Trả và chốt" })).toBeTruthy();
+  change([], [{ ...an, status: "LOCKED" }, binh]);
+  expect(screen.queryByRole("button", { name: "Trả và chốt" })).toBeNull();
+  expect(spend()).toBeTruthy();
+});
+
+it("màn người đã chốt không mở thưởng trừ dù kỳ còn người nháp, chỉ mở khoá người đang xem", () => {
+  const onUnlockStaff = vi.fn();
+  const { change } = view([], "s1", { onUnlockStaff });
+  change([], [{ ...an, status: "LOCKED", paid: 2_000_000 }, binh]);
+  expect(screen.getByText("Đã chốt")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Thưởng / trừ" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Mở khoá người này" }));
+  expect(onUnlockStaff).toHaveBeenCalledWith(expect.objectContaining({ id: "s1", paid: 2_000_000 }));
+});
 
 it("trả hàng loạt: chi một lần cho mọi người, bỏ qua người đang có phiếu chưa chi và nói rõ đã bỏ qua", async () => {
   const { onPayMany } = view([unspentOf("s1")]);

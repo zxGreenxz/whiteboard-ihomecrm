@@ -8,7 +8,8 @@
 // Chưa phủ: hoa hồng chuyển sang trả qua lương (scripts/tests/test-commission-to-salary-live.sql), quyết toán chủ nhà, lương, chia
 // tiền cho cổ đông, gửi lại lần chốt bằng cùng mã.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { thanHamSong } from '../lib/than-ham-song.mjs';
+import { readFileSync, readdirSync } from 'node:fs';
+import { mauVaCua, thanHamSong } from '../lib/than-ham-song.mjs';
 import { CHU, CTY, GIU_AB, LOAI_CHI, SO_A, SO_B, homNay, id, lenh, maBam, moNen } from './mot-duong-thu-chi-nen.mjs';
 
 vi.setConfig({ testTimeout: 30_000 });
@@ -18,10 +19,14 @@ const TIEN = 300_000, KHOA_CHEO = '40P01', LOAI_THU = id(44), LOAI_CHI_2 = id(45
 const CHUA_CHI = { duyet: 'UNAPPROVED', so: 'UNPOSTED', soQuy: null }, DA_CHI = { duyet: 'APPROVED', so: 'POSTED' };
 
 let n;
+const stampFile = readdirSync('supabase/migrations').find(f => f.endsWith('_invoice_collection_profit_month.sql'));
+const stamp = readFileSync('supabase/migrations/' + stampFile, 'utf8').replaceAll('\r', '');
+const patches = mauVaCua(stamp);
 beforeAll(async () => {
   n = await moNen({
     goc: ['public.fa_accrual_allocations', 'public.fa_monthly_pnl_accrual', 'public.profit_report_month_rows_v1', 'public.profit_post_lock_vouchers_v1', 'public.finance_v2_pending_kqkd_blockers',
-      'public.profit_close_preview_v2', 'public.profit_close_v2', 'public.profit_unlock_v2', 'app_private.profit_monthly_source_is_current_v1', 'public.annotate_income_expense_v1'],
+      'public.profit_close_preview_v2', 'public.profit_close_v2', 'public.profit_unlock_v2', 'app_private.profit_monthly_source_is_current_v1', 'public.annotate_income_expense_v1',
+      'app_private.stamp_invoice_month_v1', ...patches.map(p => p.ten)],
     trigger: ['a02_ie_items_profit_lock', 'a02_ie_items_profit_period_lock', 'a10_profit_month_lock_requires_no_pending', 'profit_close_revisions_append_only_v2', 'profit_close_runs_append_only_v2', 'house_pool_capture_revision'],
   });
   await n.pool.query(`
@@ -31,6 +36,22 @@ beforeAll(async () => {
       SELECT organization_id,id,'shareholder_profit.'||k,'ALLOW' FROM public.organization_roles, unnest(ARRAY['view','lock','unlock']) k WHERE organization_id='${CTY}' AND system_key='TENANT_OWNER';
     INSERT INTO public.income_expense_types(id,organization_id,user_id,name,type) VALUES('${LOAI_THU}','${CTY}','${CHU}','Thu thử','income'),('${LOAI_CHI_2}','${CTY}','${CHU}','Chi thử hai','expense')`);
   await n.batMotDuong(true);
+  // Các hàm truy vấn đang sống đã được dựng từ bản vá. Nạp lại thân cũ để thử lần áp đầu.
+  for (const { ten } of patches) {
+    const truoc = ten === 'app_private.effective_profit_contributions_v2' ? '2026' : stampFile;
+    await n.pool.query(thanHamSong(ten, { truoc }).sql.replace(/^CREATE FUNCTION/i, 'CREATE OR REPLACE FUNCTION'));
+  }
+  const parity = readFileSync('supabase/baseline/schema.sql','utf8')
+    .match(/^CREATE VIEW app_private\.finance_v2_pnl_parity_v1\b[^;]*;/m)[0];
+  await n.pool.query(parity.replace('CREATE VIEW', 'CREATE OR REPLACE VIEW'));
+  const toaCu = await toaMoi();
+  await lapChi(toaCu);
+  xong(await chot(toaCu));
+  const cu = await dauThang(toaCu);
+  expect(cu).toMatchObject({ v1: expect.any(String), v2: expect.any(String) });
+  await n.pool.query(stamp);
+  await n.pool.query(stamp);
+  expect(await dauThang(toaCu)).toEqual(cu);
 }, 90_000);
 afterAll(async () => { await n?.dong(); }, 60_000);
 
@@ -98,6 +119,103 @@ async function cauChot(toa, thang = T12) {
 const chot = async (toa, thang = T12) => n.bam(CHU, await cauChot(toa, thang));
 const banChot = (toa, thang = T12) => n.mot('SELECT source_expense::int chi, computed_profit::int "loiNhuan", app_private.profit_monthly_source_is_current_v1(id) khop FROM public.profit_monthly WHERE building_id=$1 AND period_month=$2 AND locked_at IS NOT NULL', [toa, thang]);
 const chanChot = async (thang = T12) => xong(await n.bam(CHU, ['SELECT to_jsonb(public.finance_v2_pending_kqkd_blockers($1,$2)) r', [CTY, thang]]));
+
+const dauThang = (toa) => n.mot(`SELECT app_private.current_profit_building_source_hash_v1(id) v1,
+  app_private.current_profit_building_source_hash_v2(id) v2, computed_profit FROM public.profit_monthly
+  WHERE building_id=$1 AND period_month=$2 AND locked_at IS NOT NULL`, [toa,T12]);
+const T1 = '2027-01-01';
+const ghiThu = async (toa, hd, ngay = '2027-01-09', nguon = 'invoice.collection.v5') => {
+  const ie = id(++soToa + 90_000);
+  // Mô phỏng đúng đầu phiếu thu đã duyệt. Giá trị kỳ từ người gửi luôn phải bị bỏ.
+  await n.pool.query(`INSERT INTO public.income_expenses
+    (id,user_id,organization_id,building_id,type,name,voucher_date,total_amount,approval_status,approved_at,
+     approved_by,invoice_id,system_source,profit_recognition_month)
+    VALUES($1,$2,$3,$4,'INCOME','Thu thử',$5,$6,'APPROVED',now(),$2,$7,$8,'2024-02-01')`,
+  [ie,CHU,CTY,toa,ngay,TIEN,hd,nguon]);
+  return ie;
+};
+const kyThu = async ie => (await n.mot("SELECT to_char(profit_recognition_month,'YYYY-MM') ky FROM public.income_expenses WHERE id=$1", [ie])).ky;
+const thuThang = async (toa, thang) => xong(await n.bam(CHU, [`SELECT jsonb_build_object(
+  'thu',coalesce((SELECT sum(revenue) FROM public.fa_monthly_pnl_accrual($2,$3,ARRAY[$1::uuid])),0),
+  'xemTruoc',(b->>'source_revenue')::numeric,
+  'phieu',public.profit_report_month_rows_v1(to_char($2::date,'YYYY-MM'),ARRAY[$1::uuid],NULL,'INCOME','ALL_ACTIVE',true)->'rows') r
+  FROM jsonb_array_elements(public.profit_close_preview_v2($4,$2,ARRAY[$1::uuid])->'buildings') b`,
+  [toa,thang,ngayCuoi(thang),CTY]]));
+
+describe('ghi lợi nhuận thu nợ theo tháng đang mở của từng toà', () => {
+  it('giữ security_invoker và dừng khi bảng đối chiếu đã bị sửa', async () => {
+    const v = await n.mot(`SELECT pg_get_viewdef(oid,false) AS body, reloptions FROM pg_class
+      WHERE oid='app_private.finance_v2_pnl_parity_v1'::regclass`);
+    expect(v.reloptions).toContain('security_invoker=true');
+    expect(v.body).toContain('ie.profit_recognition_month');
+    await giaoDich(async c => {
+      await c.query(`CREATE OR REPLACE VIEW app_private.finance_v2_pnl_parity_v1 WITH (security_invoker=true) AS
+        ${v.body.replace('ie.profit_recognition_month IS NOT NULL','ie.profit_recognition_month IS NULL')}`);
+      await expect(c.query(stamp)).rejects.toThrow(/Định nghĩa .*finance_v2_pnl_parity_v1 không khớp/);
+    },'ROLLBACK');
+  });
+  it('quyết toán chủ nhà cả hai phiên bản và bảng đối chiếu ghi đúng tháng nhận', async () => {
+    const toa = await toaMoi(), hd = await hoaDon(toa);
+    await lapChi(toa);
+    xong(await chot(toa));
+    const doiChieu = async () => (await n.pool.query(`
+      SELECT coalesce(sum(legacy_pnl_accrual) FILTER (WHERE period=$2),0)::int cu,
+             coalesce(sum(legacy_pnl_accrual) FILTER (WHERE period=$3),0)::int moi,
+             coalesce(sum(v2_pnl_approved_basis) FILTER (WHERE period=$2),0)::int cu_v2,
+             coalesce(sum(v2_pnl_approved_basis) FILTER (WHERE period=$3),0)::int moi_v2
+      FROM app_private.finance_v2_pnl_parity_v1 WHERE organization_id=$1`, [CTY,T12,T1])).rows[0];
+    const truoc = await doiChieu();
+    const ie = await ghiThu(toa, hd);
+    await n.pool.query(`INSERT INTO public.income_expense_items
+      (organization_id,income_expense_id,income_expense_type_id,description,quantity,unit_price,amount,accounting_class)
+      VALUES ($1,$2,$3,'Tiền phòng',1,$4,$4,'PNL')`, [CTY,ie,LOAI_THU,TIEN]);
+    for (const phien of ['v1','v2']) {
+      const thu = async thang => (await n.pool.query(`
+        SELECT voucher_id, amount::int FROM app_private.landlord_kqkd_lines_${phien}($1,$2,$3)
+        WHERE side='INCOME'`, [toa,thang,ngayCuoi(thang)])).rows;
+      expect(await thu(T12),phien).toEqual([]);
+      expect(await thu(T1),phien).toEqual([{voucher_id:ie,amount:TIEN}]);
+    }
+    expect(await doiChieu()).toEqual({ ...truoc, moi:truoc.moi+TIEN, moi_v2:truoc.moi_v2+TIEN });
+  });
+  it('thu sau chốt chỉ tăng tháng nhận tiền, không đổi bản chốt hay báo phát sinh lại', async () => {
+    const toa = await toaMoi(), hd = await hoaDon(toa);
+    await lapChi(toa);
+    xong(await chot(toa));
+    const cu = await dauThang(toa), ie = await ghiThu(toa, hd);
+    expect(await kyThu(ie)).toBe('2027-01');
+    expect(await thuThang(toa,T12)).toMatchObject({ thu: 0, xemTruoc: 0, phieu: [] });
+    expect(await thuThang(toa,T1)).toMatchObject({ thu: TIEN, xemTruoc: TIEN, phieu: [
+      { id: ie, invoice_month:'2026-12', profit_recognition_month:'2027-01' },
+    ] });
+    expect(await dauThang(toa)).toEqual(cu);
+    expect(xong(await n.bam(CHU, ["SELECT public.profit_post_lock_vouchers_v1($1,$1,ARRAY[$2::uuid])->'after_lock' r", [T12,toa]]))).toEqual([]);
+    await n.pool.query("SELECT app_private.assert_period_open_for_edit_v1($1,'sửa')", [ie]);
+    await expect(sua(ie, 'profit_recognition_month=NULL')).rejects.toMatchObject({ code:'PT409' });
+    await expect(sua(ie, "voucher_date='2027-02-01'")).rejects.toMatchObject({ code:'PT409' });
+    xong(await n.bam(CHU, ["SELECT public.profit_unlock_v2($1,$2,'Thử mở lại',$3,ARRAY[$4::uuid]) r", [CTY,T12,maBam(),toa]]));
+    expect(await kyThu(ie)).toBe('2027-01');
+    const moi = await ghiThu(toa, hd);
+    expect(await kyThu(moi)).toBeNull();
+    expect(await thuThang(toa,T12)).toMatchObject({ thu:TIEN, xemTruoc:TIEN });
+    xong(await chot(toa));
+    expect(await kyThu(ie)).toBe('2027-01');
+    expect(await thuThang(toa,T1)).toMatchObject({ thu:TIEN, xemTruoc:TIEN });
+  });
+  it('hoá đơn còn mở tính vào tháng hoá đơn dù thu sau, bỏ kỳ do người gọi gửi', async () => {
+    const toa = await toaMoi(), hd = await hoaDon(toa);
+    expect(await kyThu(await ghiThu(toa,hd))).toBeNull();
+    expect(await thuThang(toa,T12)).toMatchObject({ thu: TIEN, xemTruoc: TIEN });
+    expect(await thuThang(toa,T1)).toMatchObject({ thu: 0, xemTruoc: 0 });
+  });
+  it('ngày thu bị khoá thì từ chối và phiếu thanh lý không đổi kỳ', async () => {
+    const toa = await toaMoi(), hd = await hoaDon(toa);
+    await lapChi(toa);
+    xong(await chot(toa));
+    await expect(ghiThu(toa,hd,'2026-12-21')).rejects.toThrow('[PROFIT_LOCKED]');
+    expect(await kyThu(await ghiThu(toa,hd,'2027-01-09','termination.revenue'))).toBeNull();
+  });
+});
 
 describe('phiếu CHI được tính vào tháng phát sinh', () => {
   it('kỳ 12: tính ngay khi còn Chưa chi; Chi, Hoàn tác, chi lại từ sổ khác không đổi lợi nhuận và dấu nguồn', async () => {

@@ -104,6 +104,7 @@ interface DisplayRow {
   key: string;
   monthLabel: string;
   description: string;
+  debtInvoiceMonth?: number;
   buildingName: string;
   roomName: string | null;
   // room_id của phiếu — khớp phòng trống chính xác (tránh trùng tên giữa các toà).
@@ -433,6 +434,7 @@ function ProfitDistributionDesktop() {
       for (const r of (accrual?.rows ?? []) as any[]) {
         const base = {
           description: r.voucherName ?? "",
+          debtInvoiceMonth: r.debtInvoiceMonth,
           buildingName: r.buildingName ?? "",
           roomName: r.roomName ?? null,
           roomId: r.roomId ?? null,
@@ -583,7 +585,7 @@ function ProfitDistributionDesktop() {
     // phòng có khoản thu GẮN HOÁ ĐƠN trong tháng — đã có hoá đơn (có thể của HĐ khác khi đổi phòng)
     const invoicedIncomeRooms = new Set<string>();
     for (const r of inc) {
-      if (!r.roomId) continue;
+      if (!r.roomId || r.debtInvoiceMonth) continue;
       anyIncomeRooms.add(r.roomId);
       if (r.invoiceId) invoicedIncomeRooms.add(r.roomId);
     }
@@ -937,7 +939,7 @@ function ProfitDistributionDesktop() {
   //  phiếu chi (vd chi hoàn cọc khi thanh lý) giữ đúng tên của nó.
   const displayDescription = (r: DisplayRow, side: "income" | "expense"): string =>
     profitReportRowDescription(
-      { isNote: !!r.isNote, side, typeName: r.typeName, description: r.description },
+      { isNote: !!r.isNote, side, typeName: r.typeName, description: r.description, debtInvoiceMonth: r.debtInvoiceMonth },
       { invoice: r.invoiceId ? invoiceTotals?.get(r.invoiceId)?.titleParts : null, month: mm || 1 },
     );
 
@@ -1226,9 +1228,8 @@ function ProfitDistributionDesktop() {
               const detailBlock = fd || (!fd && rp);
               const sub = subParts(r, side, hasTag);
               const parts = table ? incomeParts?.get(r.key) : undefined;
-              // dòng đã tách: bỏ dòng mô tả "TIỀN PHÒNG - 10/2026 · … · Thu tiền hoá đơn", chỉ giữ ở hoá đơn tháng
-              // đầu (chủ nhắn 26/10/2026) — mô tả vẫn có khi rê chuột
-              const showMain = !parts || !!fd;
+              // Khi đã tách cột, vẫn cần phân biệt thu nợ cũ và hoá đơn tháng đầu.
+              const showMain = !parts || !!fd || !!r.debtInvoiceMonth;
               // giảm trừ / nợ cũ: ngay dưới tổng tiền, chỉ số gọn (chủ nhắn 26/10/2026)
               const adjust = parts ? invoiceAdjustmentsText(parts) : "";
               const invTitle = displayDescription(r, side) + (r.roomName ? ` — ${r.roomName}` : "");
@@ -1296,7 +1297,7 @@ function ProfitDistributionDesktop() {
                     ))}
 
                   {parts && <IncomePartCells parts={parts} />}
-                  {/* có phần tách: chỉ HĐ tháng đầu còn mô tả + chi tiết, xuống dòng dưới các cột */}
+                  {/* Đặt mô tả dưới các cột đã tách. */}
                   {showMain && <div className={`ph-row__main${parts ? " ph-row__main--below" : ""}`}
                     style={parts ? { ...spanBelow, gridRow: 2 } : table ? spanCells : undefined}>
                     <div className="ph-row__desc">

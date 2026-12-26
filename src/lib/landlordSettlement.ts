@@ -475,6 +475,7 @@ export const landlordOperationsListSchema = z.object({
     manager_fixed_amount: money.optional().default(0),
     effective_from: isoDate,
     is_active: z.boolean(),
+    landlord_account_ids: z.array(z.string().guid()).default([]),
   })),
   candidate_buildings: z.array(z.object({
     building_id: z.string().guid(),
@@ -484,6 +485,34 @@ export const landlordOperationsListSchema = z.object({
   })),
 });
 export type LandlordOperationsList = z.infer<typeof landlordOperationsListSchema>;
+
+/** Một sổ có thể xuất hiện ở nhiều mốc hoặc nhiều toà, số dư vẫn chỉ tính một lần. */
+export function landlordBookNames(list?: LandlordOperationsList): Map<string, string> {
+  const names = new Map<string, Set<string>>();
+  if (list?.can_manage) for (const building of list.operations) {
+    for (const id of building.landlord_account_ids ?? []) {
+      const labels = names.get(id) ?? new Set<string>();
+      labels.add(building.building_name);
+      names.set(id, labels);
+    }
+  }
+  return new Map([...names].map(([id, labels]) => [id, [...labels].join(', ')]));
+}
+
+export function splitCashBalances<T extends { balance: number; landlordBuilding?: string }>(books: readonly T[]) {
+  const company: T[] = [], held: T[] = [];
+  let companyTotal = 0, heldTotal = 0;
+  for (const book of books) {
+    if (book.landlordBuilding !== undefined) {
+      held.push(book);
+      heldTotal += book.balance;
+    } else {
+      company.push(book);
+      companyTotal += book.balance;
+    }
+  }
+  return { company, held, companyTotal, heldTotal, total: companyTotal + heldTotal };
+}
 export type LandlordOperation = LandlordOperationsList['operations'][number];
 
 export const landlordOperationOptionsSchema = z.object({
@@ -782,6 +811,21 @@ export const landlordIhomeProfitSchema = z.array(z.object({
   landlord_share: money,
 }));
 export type LandlordIhomeProfitRow = z.infer<typeof landlordIhomeProfitSchema>[number];
+
+/** RPC chỉ trả 24 tháng cuối. Chia đoạn liền nhau để không mất hoặc đếm trùng kỳ cũ. */
+export function landlordProfitRanges(from: string, to: string) {
+  const numberOf = (date: string) => {
+    const [year, month] = monthKey(date).split('-').map(Number);
+    return year * 12 + month - 1;
+  };
+  const dateOf = (n: number) => `${Math.floor(n / 12)}-${String(n % 12 + 1).padStart(2, '0')}-01`;
+  const ranges: { p_from: string; p_to: string }[] = [];
+  const last = numberOf(to);
+  for (let i = numberOf(from); i <= last; i += 24) {
+    ranges.push({ p_from: dateOf(i), p_to: dateOf(Math.min(i + 23, last)) });
+  }
+  return ranges;
+}
 
 /**
  * Lợi nhuận của iHome = tổng lợi nhuận đang xem − phần chủ nhà của các toà vận hành có trong phạm vi

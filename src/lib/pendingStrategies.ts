@@ -145,7 +145,7 @@ export const PENDING_STRATEGIES: Readonly<Record<string, PendingStrategy>> = {
   'income-expense-template-delete': khac('A', 'xoá mẫu in thu chi'), // xoá mềm mẫu còn sống; khớp 0 dòng ⇒ đọc lại
   'income-expense-template-default': khac('C', 'đặt mẫu in thu chi mặc định'), // mỗi lần đọc nhóm mẫu, chỉ làm phần còn thiếu; không ghi dấu
   'voucher-recurring-stop': khac('A', 'ngừng lặp phiếu'), // ie_stop_recurring_v1 khoá phiếu FOR UPDATE, đã dừng ⇒ changed:false; không ghi dấu
-  'voucher-recurring-generate': tien('A', 'sinh phiếu định kỳ'), // generate_recurring_vouchers chỉ sinh kỳ chưa có phiếu con (uniq_ie_repeat_child_date); giữ dấu, gửi lại ngay
+  'voucher-recurring-generate': tien('A', 'sinh phiếu định kỳ'), // Khoá phiếu gốc và giữ chỗ theo kỳ trong recurring_voucher_periods, gửi lại ngay.
   'voucher-kqkd': tien('A', 'đổi cờ KQKD của phiếu bỏ cọc'), // set_forfeit_voucher_kqkd_v1 khoá phiếu rồi so cờ, đã đúng ⇒ changed:false; giữ dấu, gửi lại ngay
   'auto-approve-threshold': khac('A', 'lưu ngưỡng tự duyệt phiếu'), // set_ie_auto_approve_threshold_v1 upsert tuyệt đối theo công ty; không ghi dấu
   'receiving-personal': khac('A', 'lưu sổ tiền mặt riêng'), // set_personal_cash_book_v1 khoá công ty + dòng hiệu lực, chỉ đổi khi khác; không ghi dấu

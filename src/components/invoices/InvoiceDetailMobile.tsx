@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { CustomerCreditRefund } from "./CustomerCreditRefund";
 import {
   ArrowLeft,
   DollarSign,
@@ -216,6 +217,7 @@ export function InvoiceDetailMobile({
             </div>
 
             {lossControl}
+            <CustomerCreditRefund contractId={invoice.contract_id} buildingId={invoice.building_id} />
             {/* Thông tin hoá đơn */}
             <div className="cd-card">
               <div className="cd-card-h">

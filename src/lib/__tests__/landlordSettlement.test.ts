@@ -6,6 +6,10 @@ import {
   depositAdjustmentLine,
   initialsOf,
   landlordOperationOptionsSchema,
+  landlordOperationsListSchema,
+  landlordProfitRanges,
+  landlordBookNames,
+  splitCashBalances,
   monthConfirmState,
   noteUpdateReceiptSchema,
   settlementOverviewSchema,
@@ -443,5 +447,37 @@ describe('dòng "Cách tính"', () => {
       managerCollected: null, depositHolder: null, depositAdjustment: null, extraCash: null,
     }, vnd);
     expect(l).toEqual([{ key: 'share', label: 'Phần quản lý', sub: '5.000.000 đ/tháng + 30% lợi nhuận', amount: 3_000_000, muted: false }]);
+  });
+});
+
+describe('Tách sổ chủ nhà và kỳ lợi nhuận', () => {
+  const id = (n: number) => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
+  const base = { building_id: id(1), organization_id: id(2), building_name: 'A', landlord_name: 'Chủ nhà',
+    manager_percent: 15, effective_from: '2026-01-01', is_active: false };
+  it('tương thích máy chủ cũ và không cung cấp tên cho người không có quyền', () => {
+    const old = landlordOperationsListSchema.parse({ can_manage: true, operations: [base], candidate_buildings: [] });
+    expect(old.operations[0].landlord_account_ids).toEqual([]);
+    expect(landlordBookNames(old).size).toBe(0);
+    expect(landlordBookNames({ ...old, can_manage: false, operations: [{ ...old.operations[0],
+      landlord_account_ids: [id(8)] }] }).size).toBe(0);
+  });
+  it('sổ khai chung chỉ cộng một lần kể cả khi ngừng, thêm sổ không đổi tổng', () => {
+    const balances = (second: string[]) => {
+      const names = landlordBookNames(landlordOperationsListSchema.parse({ can_manage: true, candidate_buildings: [],
+        operations: [{ ...base, landlord_account_ids: [id(8)] },
+          { ...base, building_id: id(3), building_name: 'B', landlord_account_ids: second }] }));
+      return splitCashBalances([{ balance: 100, landlordBuilding: names.get(id(8)) },
+        { balance: 142, landlordBuilding: names.get(id(9)) }, { balance: 300 }]);
+    };
+    const one = balances([id(8)]);
+    expect(one.held[0].landlordBuilding).toBe('A, B');
+    expect(one).toMatchObject({ companyTotal: 442, heldTotal: 100, total: 542 });
+    expect(balances([id(8), id(9)])).toMatchObject({ companyTotal: 300, heldTotal: 242, total: 542 });
+  });
+  it('chia dài hơn 24 tháng, không bỏ hoặc trùng hai đầu', () => {
+    expect(landlordProfitRanges('2022-11-01', '2026-11-01')).toEqual([
+      { p_from: '2022-11-01', p_to: '2024-10-01' }, { p_from: '2024-11-01', p_to: '2026-10-01' },
+      { p_from: '2026-11-01', p_to: '2026-11-01' },
+    ]);
   });
 });

@@ -8,7 +8,7 @@ import { LoadingState } from "@/components/loading/LoadingState";
 import { hasUnconfirmedResponse } from "@/lib/operationOutcome";
 import { inAppOnly, matchNotification, notificationGroups } from "@/lib/notifications/groups";
 import {
-  NotificationSettingsReceiptError, NOTIFICATION_EVENT_KEYS, NOTIFICATION_EVENT_LABELS,
+  NotificationSettingsReceiptError, NOTIFICATION_EVENT_KEYS, NOTIFICATION_EVENT_LABELS, MORNING_MERGE_KEYS,
   PUSH_FOLLOWS_IN_APP_KEYS, useMyNotificationPreferences, useSetMyNotificationPreference,
   type NotificationEventKey, type NotificationPreferenceChange,
   type NotificationPreferencePatch, type MyNotificationPreferences,
@@ -64,7 +64,8 @@ export function PreferenceEditor({ data, save, refetch, name, readOnly }: Editor
     const all = group.keys.filter(k => NOTIFICATION_EVENT_KEYS.includes(k)
       && (data.prefs[k] || ["BILLING", "DEPOSIT", "CONTRACT_EXPIRY"].includes(k)));
     const keys = all.filter(k => matchNotification(
-      [group.title, NOTIFICATION_EVENT_LABELS[k].title, NOTIFICATION_EVENT_LABELS[k].desc].join(" "), search));
+      [group.title, NOTIFICATION_EVENT_LABELS[k].title, NOTIFICATION_EVENT_LABELS[k].desc,
+        MORNING_MERGE_KEYS.has(k) ? "tin sáng" : ""].join(" "), search));
     return { ...group, keys, partial: keys.length !== all.length };
   }).filter(group => group.keys.length > 0);
 
@@ -163,6 +164,9 @@ export function PreferenceEditor({ data, save, refetch, name, readOnly }: Editor
                       aria-describedby={hint ? "push-locked-" + k : undefined} />}
                 </>}
                 <p className="col-span-3 text-xs leading-relaxed text-muted-foreground sm:pr-36">{label.desc}</p>
+                {row && MORNING_MERGE_KEYS.has(k) && <p className="col-span-3 text-xs leading-relaxed text-muted-foreground sm:pr-36">
+                  Khi công ty bật gộp, chọn “Trong app” để đưa phần này vào tin sáng.
+                </p>}
                 {hint && <p id={"push-locked-" + k} className="col-span-3 text-xs font-medium text-muted-foreground">{hint}</p>}
               </div>;
             })}

@@ -1,4 +1,4 @@
-import { useEffect,useRef,useState } from "react";
+import { useEffect,useId,useRef,useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import {
@@ -19,6 +19,7 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { CurrencyInput } from "@/components/ui/currency-input";
+import { MonthInput } from "@/components/ui/month-input";
 import { DateInput } from "@/components/ui/date-input";
 import { Textarea } from "@/components/ui/textarea";
 import { Button } from "@/components/ui/button";
@@ -30,6 +31,7 @@ import type { ContractWithRelations } from "@/types/contract";
 import { useRenewContract } from "@/hooks/useContractOperations";
 import { isCommissionReasonValid, COMMISSION_REASON_MESSAGE, COMMISSION_REASON_MAX } from '@/lib/commissionAudit';
 import { fetchRenewalEndDate, RENEWAL_QUICK_MONTHS } from '@/lib/contractRenewalEndDate';
+import { defaultRentDate, firstRentMonth, displayRentMonth, previousRentMonth } from '@/lib/contract-lifecycle/renewalRent';
 import { MissingAssetsNote } from './assets/MissingAssetsNote';
 
 interface RenewDialogProps {
@@ -57,11 +59,20 @@ export function RenewDialog({ open, onOpenChange, contract, lockPrice = false }:
     },
   });
 
+  const rentField = useId();
+  const [rentFrom, setRentFrom] = useState('');
+  const [rentMonth, setRentMonth] = useState('');
+  const newRent = form.watch('new_rent_price');
+  const changesPrice = !lockPrice && newRent !== undefined && newRent !== contract.rent_price;
+
   // Reset form when dialog opens or contract changes
   useEffect(() => {
     if (open) {
       setNoticeChoice(contract.expected_move_out_date?'':'KEEP');
       noticeRequest.current=null;
+      const day = defaultRentDate(contract.end_date);
+      setRentFrom(day);
+      setRentMonth(firstRentMonth(day));
       form.reset({
         new_end_date: "",
         new_rent_price: contract.rent_price,
@@ -76,6 +87,7 @@ export function RenewDialog({ open, onOpenChange, contract, lockPrice = false }:
     if(!isCommissionReasonValid(data.notes)){form.setError('notes',{type:'validation',message:COMMISSION_REASON_MESSAGE});form.setFocus('notes');return;}
     const params={contractId:contract.id,expectedUpdatedAt:contract.updated_at,newEndDate:data.new_end_date,
       newRentPrice:lockPrice?contract.rent_price:data.new_rent_price,newDeposit:lockPrice?contract.total_deposit:data.new_deposit,notes:data.notes,noticeChoice,
+      ...(changesPrice ? { rentEffectiveFrom: rentFrom, rentEffectiveMonth: rentMonth } : {}),
       noticeReason:data.notes!.trim()};
     const intent=JSON.stringify(params);if(noticeRequest.current?.intent!==intent)noticeRequest.current={intent,id:crypto.randomUUID()};
     renewContract.mutate(
@@ -103,7 +115,7 @@ export function RenewDialog({ open, onOpenChange, contract, lockPrice = false }:
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-md">
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Gia hạn hợp đồng</DialogTitle>
           <DialogDescription>Kiểm tra hạn hợp đồng và báo dọn trước khi gia hạn.</DialogDescription>
@@ -176,6 +188,25 @@ export function RenewDialog({ open, onOpenChange, contract, lockPrice = false }:
               )}
             />
 
+            {changesPrice && (
+              <fieldset className="space-y-3 rounded-md border p-3" disabled={renewContract.isPending}>
+                <div className="space-y-1 text-sm font-medium">
+                  <label htmlFor={rentField + '-date'}>Giá mới tính từ ngày nào</label>
+                  <DateInput id={rentField + '-date'} required value={rentFrom} onChange={day => {
+                    setRentFrom(day);
+                    setRentMonth(firstRentMonth(day));
+                  }} />
+                </div>
+                <div className="space-y-1 text-sm font-medium">
+                  <label htmlFor={rentField + '-month'}>Hoá đơn đầu tiên tính giá mới</label>
+                  <MonthInput id={rentField + '-month'} required value={rentMonth} onChange={setRentMonth} />
+                </div>
+                {rentMonth && <p className="text-sm text-muted-foreground" aria-live="polite">
+                  Hoá đơn tháng {displayRentMonth(rentMonth)} tính giá mới. Hoá đơn tháng {displayRentMonth(previousRentMonth(rentMonth))} vẫn {contract.rent_price.toLocaleString('vi-VN')}đ.
+                </p>}
+              </fieldset>
+            )}
+
             {/* New deposit */}
             <FormField
               control={form.control}
@@ -229,7 +260,7 @@ export function RenewDialog({ open, onOpenChange, contract, lockPrice = false }:
               >
                 Hủy
               </Button>
-              <Button type="submit" disabled={renewContract.isPending||!noticeChoice}>
+              <Button type="submit" disabled={renewContract.isPending||!noticeChoice||(changesPrice && (!rentFrom || !rentMonth))}>
                 {renewContract.isPending && (
                   <Loader2 className="h-4 w-4 mr-2 animate-spin" />
                 )}

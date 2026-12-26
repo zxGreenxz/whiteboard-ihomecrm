@@ -71,6 +71,10 @@ export type LegacyNotificationEventKey = (typeof LEGACY_NOTIFICATION_EVENT_KEYS)
 export type ServerReminderEventKey = (typeof SERVER_REMINDER_EVENT_KEYS)[number];
 export type NotificationEventKey = (typeof NOTIFICATION_EVENT_KEYS)[number];
 
+/** Bảy họ nhắc dùng chung bốn công tắc, riêng phần việc trong ngày theo E4. */
+export const MORNING_MERGE_KEYS: ReadonlySet<NotificationEventKey> =
+  new Set<NotificationEventKey>(["E4", "LIFECYCLE", "BILLING", "CONTRACT_EXPIRY", "DEPOSIT"]);
+
 /**
  * Họ mà producer CHỈ ghi dòng chuông khi `in_app` bật và push đi KÈM dòng đó (E1–E6 và nhắc
  * việc Hermes dùng cổng E4 — NOTIF-SETTINGS-6). Với các họ này "Trong app tắt + Đẩy bật" không

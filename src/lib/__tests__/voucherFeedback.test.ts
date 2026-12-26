@@ -57,3 +57,8 @@ it.each(['partial','unknown'] as const)('keeps completed voucher IDs in %s feedb
  expect(voucherFailureMessage(error,'lập phiếu')).toContain('voucher-1');
  expect(voucherFailureMessage(error,'lập phiếu')).toContain('bước còn thiếu');
 });
+
+it('tạo bản sao phiếu cọc báo rõ lỗi sổ nội bộ', () => {
+  const message = 'Sổ này là sổ nội bộ, không nhận tiền cọc. Chọn sổ có tiền thật.';
+  expect(voucherFailureMessage({ code: '22023', message }, 'tạo phiếu')).toBe(message);
+});

@@ -11,6 +11,15 @@ const model = (value: number, rows: TileRow[], over: Partial<TileModel> = {}): T
 const row = (id: string, amount?: number): TileRow => ({ id, label: id, ...(amount === undefined ? {} : { amount }) });
 
 describe('so hai lần đọc', () => {
+  it.each(['tien-quy', 'loi-nhuan'] as const)('%s chỉ so cùng cách tách tiền chủ nhà', id => {
+    const landlord = { label: 'Chủ nhà', companyLabel: 'Công ty', value: 85 };
+    const old = markOf(model(100, []), 1);
+    delete old.landlordSeparated;
+    const split = model(15, [], { kind: 'money', landlord });
+    expect(diffTile(id, old, split, 2)).toBeNull();
+    expect(diffTile(id, markOf(split, 2), model(100, []), 3)).toBeNull();
+    expect(diffTile(id, markOf(split, 2), { ...split, value: 16.5 }, 3)).toMatchObject({ from: 15, to: 16.5 });
+  });
   it('không đổi gì thì không có tin', () => {
     expect(diffTile('phong-trong', markOf(model(1, [row('A')]), 1), model(1, [row('A')]), 2)).toBeNull();
   });

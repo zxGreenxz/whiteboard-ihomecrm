@@ -103,6 +103,37 @@ BEGIN
  a:=public.work_record_v1(org,'rules',jsonb_build_object('day','2027-01-25','rev',0,'choice','trial','people',jsonb_build_array(u),'threshold',60));
  IF (SELECT count(*) FROM app_private.work_blocks_v1(org,u,t,(t+1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh') WHERE kind='break' AND span=90)<>1
   THEN RAISE EXCEPTION 'Sai giờ nghỉ'; END IF;
+ IF has_function_privilege('authenticated','public.v5_apply_lock_adjustments(date)','EXECUTE')
+    OR has_function_privilege('anon','public.v5_apply_lock_adjustments(date)','EXECUTE') THEN
+   RAISE EXCEPTION 'Tab cũ còn gọi được điều chỉnh lương';
+ END IF;
+ -- Chỉ dựng dấu giả trong khối con. Không lưu toạ độ, không chạm dữ liệu ngoài DEMO.
+ BEGIN
+   SET LOCAL session_replication_role=replica;
+   INSERT INTO public.invoices(organization_id,user_id,contract_id,building_id,room_id,billing_month,due_date,created_at,deleted_at)
+     SELECT c.organization_id,u,gen_random_uuid(),h,rid,to_char(t,'YYYY-MM'),t,
+       (t+time '10:00'+(i%15)*interval '1 minute') AT TIME ZONE 'Asia/Ho_Chi_Minh',
+       (t+time '15:00') AT TIME ZONE 'Asia/Ho_Chi_Minh' FROM generate_series(0,39) i;
+   SET LOCAL session_replication_role=origin;
+   IF (SELECT sum(span) FROM app_private.work_blocks_v1(org,u,t,(t+1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
+         WHERE 'crm_invoices'=ANY(proof)) IS DISTINCT FROM 15 THEN RAISE EXCEPTION 'Tính theo số tờ thay vì ô'; END IF;
+   RAISE SQLSTATE 'ZX801';
+ EXCEPTION WHEN SQLSTATE 'ZX801' THEN NULL;
+ END;
+ BEGIN
+   SET LOCAL session_replication_role=replica;
+   INSERT INTO app_private.gps_checkin_pings(organization_id,user_id,device_ref,external_id,payload_hash,slot_at,recorded_at,
+     fix_status,nearest_building_id,nearest_distance_m,accuracy_m,coords_purged_at)
+     SELECT c.organization_id,u,rid,repeat(md5(rid::text||i),2),repeat('a',64),ts,ts,'fresh',rid,30,15,now()
+     FROM generate_series(0,11) i
+     CROSS JOIN LATERAL (SELECT (t+time '09:00'+i*interval '15 minutes') AT TIME ZONE 'Asia/Ho_Chi_Minh' ts) stamp;
+   SET LOCAL session_replication_role=origin;
+   IF (SELECT sum(span) FROM app_private.work_blocks_v1(org,u,t,(t+1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh')
+          WHERE 'gps'=ANY(proof)) IS DISTINCT FROM 180 THEN RAISE EXCEPTION 'Thiếu ô có vị trí'; END IF;
+   RAISE SQLSTATE 'ZX802';
+ EXCEPTION WHEN SQLSTATE 'ZX802' THEN NULL;
+ END;
+ RAISE NOTICE 'Đạt 40 tờ một ô, ba giờ có mặt và đóng lệnh V5 cũ';
  INSERT INTO app_private.work_evening(org,person,day,buildings) VALUES(org,u,t,ARRAY[h]);
  IF (SELECT sum(span) FROM app_private.work_blocks_v1(org,u,t,(t+1)::timestamp AT TIME ZONE 'Asia/Ho_Chi_Minh'))<>360 THEN RAISE EXCEPTION 'Tối đi thu'; END IF;
  PERFORM app_private.work_gaps_v1(org,u,t,(t+time '16:00') AT TIME ZONE 'Asia/Ho_Chi_Minh');
@@ -171,3 +202,101 @@ BEGIN
  IF (z->>'attend_amount')::numeric IS DISTINCT FROM (a->>'amount')::numeric THEN RAISE EXCEPTION 'Lệch tổng ngày'; END IF;
  RAISE NOTICE 'Đạt 5/6, đứt chuỗi, không cho bật thiếu xác nhận, khớp tổng V5, có cấu hình %',z->'configured';
 END $qa$;
+
+-- Kiểm tra việc giữ chỗ riêng sau khi xong các phép tính lương phía trên.
+DO $giu$
+DECLARE
+  org constant uuid := 'dddd0000-0000-4000-8000-000000000001';
+  boss uuid := app_private.job_system_actor_v1(org);
+  toa uuid;
+  phong uuid;
+  giu uuid;
+  viec uuid;
+  viec_moi uuid;
+  hd uuid;
+  han date := (now() AT TIME ZONE 'Asia/Ho_Chi_Minh')::date;
+  hom_nay date;
+  qua_han date := app_private.org_next_workday_v1(org, han + 1);
+  thu_bay date;
+BEGIN
+  SELECT max(han-i) INTO hom_nay FROM generate_series(1,366) i WHERE app_private.org_is_workday_v1(org,han-i);
+  SELECT b.id INTO STRICT toa FROM public.buildings b WHERE b.organization_id=org AND b.deleted_at IS NULL
+   AND NOT coalesce(b.is_virtual,false) AND NOT app_private.building_excluded_v1(b.id) ORDER BY b.id LIMIT 1;
+  SELECT c.id INTO STRICT hd FROM public.contracts c WHERE c.organization_id=org AND c.deleted_at IS NULL LIMIT 1;
+  INSERT INTO public.rooms(building_id,name,rent_price,deposit_amount,organization_id,status)
+    VALUES(toa,'QA-'||left(gen_random_uuid()::text,7),1000,1000,org,'AVAILABLE') RETURNING id INTO phong;
+  INSERT INTO public.room_reservations(organization_id,building_id,room_id,customer_hint,created_by,idempotency_key,payload_hash)
+    VALUES(org,toa,phong,'Khách thử',boss,'qa-hold-'||phong,md5(phong::text)) RETURNING id INTO giu;
+  PERFORM app_private.work_other_v1(org,hom_nay);
+  IF EXISTS(SELECT 1 FROM public.job_sources WHERE source_ref_id=giu) THEN RAISE EXCEPTION 'Không được nhắc khi chưa có hạn'; END IF;
+
+  -- Trước lúc vá đã có việc mang mã không ngày, máy phải tiếp tục theo dõi đúng việc ấy qua cả ngày hết hạn.
+  UPDATE public.room_reservations SET hold_until=han WHERE id=giu;
+  viec := app_private.work_spawn_v1(org,'RESERVATION','hold:'||giu,giu,toa,phong,'giu_cho','Nhắc giữ chỗ',hom_nay,0);
+  PERFORM app_private.work_other_v1(org,hom_nay);
+  PERFORM app_private.work_other_v1(org,han);
+  PERFORM app_private.work_other_v1(org,han);
+  PERFORM app_private.work_other_v1(org,qua_han);
+  IF (SELECT count(*) FROM public.job_sources WHERE source_ref_id=giu)<>1
+     OR NOT EXISTS(SELECT 1 FROM public.jobs WHERE id=viec AND status='IN_PROGRESS') THEN
+    RAISE EXCEPTION 'Đóng sớm hoặc sinh lại việc giữ chỗ đang mở';
+  END IF;
+
+  -- Dùng giờ máy chủ do trigger đóng dấu, kể cả lúc chạy kiểm trước 7 giờ Việt Nam.
+  UPDATE public.jobs SET status='COMPLETED' WHERE id=viec;
+  UPDATE public.job_sources SET state='DONE' WHERE job_id=viec;
+  PERFORM app_private.work_other_v1(org,han);
+  IF (SELECT count(*) FROM public.job_sources WHERE source_ref_id=giu)<>1 THEN RAISE EXCEPTION 'Xong rồi lại nhắc trong ngày'; END IF;
+  UPDATE public.jobs SET status='IN_PROGRESS' WHERE id=viec;
+  PERFORM app_private.work_other_v1(org,han);
+  IF NOT EXISTS(SELECT 1 FROM public.job_sources WHERE job_id=viec AND state='OPEN')
+     OR (SELECT count(*) FROM public.job_sources WHERE source_ref_id=giu)<>1 THEN RAISE EXCEPTION 'Không dùng lại việc vừa mở'; END IF;
+  UPDATE public.jobs SET status='COMPLETED' WHERE id=viec;
+  UPDATE public.job_sources SET state='DONE' WHERE job_id=viec;
+  PERFORM app_private.work_other_v1(org,qua_han);
+  SELECT s.job_id INTO STRICT viec_moi FROM public.job_sources s JOIN public.jobs a ON a.id=s.job_id
+   WHERE s.source_ref_id=giu AND s.state='OPEN' AND s.source_key='hold:'||giu||':'||qua_han
+     AND a.title LIKE 'Giữ chỗ đã quá hạn%';
+
+  UPDATE public.room_reservations SET status='CONVERTED',converted_contract_id=hd WHERE id=giu;
+  PERFORM app_private.work_other_v1(org,qua_han);
+  IF EXISTS(SELECT 1 FROM public.job_sources WHERE source_ref_id=giu AND state='OPEN') THEN RAISE EXCEPTION 'Ký rồi vẫn nhắc'; END IF;
+
+  IF app_private.org_is_workday_v1(org, han) THEN
+    -- Trigger đóng dấu thời gian thật. Chạy trong ngày hiện tại để phân biệt máy đóng với chủ bấm đóng.
+    INSERT INTO public.room_reservations(organization_id,building_id,room_id,customer_hint,created_by,idempotency_key,payload_hash,hold_until)
+      VALUES(org,toa,phong,'Khách thử',boss,'qa-extend-'||phong,md5(phong::text),han-1) RETURNING id INTO giu;
+    PERFORM app_private.work_other_v1(org,han);
+    SELECT job_id INTO STRICT viec_moi FROM public.job_sources WHERE source_ref_id=giu AND state='OPEN';
+    UPDATE public.room_reservations SET hold_until=qua_han+20 WHERE id=giu;
+    PERFORM app_private.work_other_v1(org,han);
+    IF NOT EXISTS(SELECT 1 FROM public.jobs WHERE id=viec_moi AND status='COMPLETED' AND system_close_reason='SOURCE_GONE'
+      AND (completion_time AT TIME ZONE 'Asia/Ho_Chi_Minh')::date=han) THEN RAISE EXCEPTION 'Gia hạn nhưng việc chưa đóng hôm nay'; END IF;
+    UPDATE public.room_reservations SET hold_until=han-1 WHERE id=giu;
+    PERFORM app_private.work_other_v1(org,han);
+    PERFORM app_private.work_other_v1(org,han);
+    IF (SELECT count(*) FROM public.job_sources WHERE source_ref_id=giu AND state='OPEN' AND job_id<>viec_moi)<>1
+       OR (SELECT count(*) FROM public.job_sources WHERE source_ref_id=giu)<>2
+      THEN RAISE EXCEPTION 'Rút lại gia hạn thiếu việc hoặc có hai việc'; END IF;
+    UPDATE public.room_reservations SET status='CANCELLED' WHERE id=giu;
+    PERFORM app_private.work_other_v1(org,han);
+  ELSE
+    RAISE NOTICE 'Hôm nay công ty nghỉ, bỏ qua ca gia hạn rồi rút hạn';
+  END IF;
+
+  SELECT x::date INTO STRICT thu_bay FROM generate_series(date '2027-03-01',date '2027-05-31',interval '1 day') x
+   WHERE extract(dow FROM x)=6 AND app_private.org_is_workday_v1(org,x::date)
+     AND app_private.org_next_workday_v1(org,x::date+1)=x::date+2 LIMIT 1;
+  INSERT INTO public.room_reservations(organization_id,building_id,room_id,customer_hint,created_by,idempotency_key,payload_hash,hold_until)
+    VALUES(org,toa,phong,'Khách thử',boss,'qa-mon-'||phong,md5(phong::text),thu_bay+2) RETURNING id INTO giu;
+  PERFORM app_private.work_other_v1(org,thu_bay);
+  IF (SELECT count(*) FROM public.job_sources WHERE source_ref_id=giu AND state='OPEN')<>1
+    THEN RAISE EXCEPTION 'Thứ Bảy cần nhắc giữ chỗ đến hạn thứ Hai'; END IF;
+  PERFORM app_private.work_other_v1(org,thu_bay+1);
+  SELECT s.job_id INTO STRICT viec FROM public.job_sources s JOIN public.jobs a ON a.id=s.job_id
+   WHERE s.source_ref_id=giu AND s.state='OPEN' AND a.title LIKE 'Kiểm tra giữ chỗ sắp hết%';
+  UPDATE public.room_reservations SET status='CANCELLED' WHERE id=giu;
+  PERFORM app_private.work_other_v1(org,thu_bay+1);
+  IF NOT EXISTS(SELECT 1 FROM public.jobs WHERE id=viec AND system_close_reason='SOURCE_GONE') THEN RAISE EXCEPTION 'Nhả rồi vẫn nhắc'; END IF;
+  RAISE NOTICE 'Đạt giữ chỗ tới khi ký hoặc nhả, quá hạn, ngày nghỉ, Xong và mở lại, gia hạn rồi rút hạn';
+END $giu$;

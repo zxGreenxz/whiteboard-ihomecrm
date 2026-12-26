@@ -37,6 +37,7 @@ import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { canUse } from '@/lib/permissionPages';
 import type { TransferSupportSource } from '@/lib/contractCreateRpc';
 import { exitHoldLinksStart, exitSupportCaps, exitSupportError, pendingExitHold } from '@/lib/contractExitSupport';
+import { selectDepositAccounts } from "@/lib/depositAccounts";
 import { useAccounts, type Account } from "@/hooks/useAccounts";
 import { useAuth } from "@/hooks/useAuth";
 import { todayISO } from '@/lib/collect';
@@ -58,18 +59,7 @@ interface UseContractFormStateParams {
   draft?: ContractDraft;
 }
 
-/** Sổ quỹ được phép nhận tiền cọc: CHỈ sổ THẬT, không bao giờ là sổ ảo.
- *
- * `create_contract_v2` chặn sổ ảo bằng `NOT accounts.is_virtual` rồi ném 42501
- * "Sổ quỹ cọc không thuộc tổ chức" — và 42501 lại hiện thành toast "Không đủ
- * quyền", nên user tưởng mình bị khoá quyền chứ không phải chọn nhầm sổ.
- *
- * ÁN LỆ 27/07/2026 (tk joey, phòng 503 158PVC): sổ đứng đầu danh sách của joey
- * là "Cấn trừ thanh lý (nội bộ)" — sổ ảo — nên form tự chọn nó, mọi lần lưu HĐ
- * đều đỏ. Chủ nhà không dính vì sổ đầu danh sách của họ là sổ thật.
- */
-export const selectDepositAccounts = (accounts: Account[]): Account[] =>
-  accounts.filter((a) => !a.is_virtual);
+export { selectDepositAccounts } from "@/lib/depositAccounts";
 
 /** Sổ quỹ mặc định cho dòng cọc mới: ƯU TIÊN sổ của CHÍNH user hiện tại (staff
  *  route cọc vào sổ mình, không vào sổ owner). Fallback sổ bất kỳ nếu user chưa

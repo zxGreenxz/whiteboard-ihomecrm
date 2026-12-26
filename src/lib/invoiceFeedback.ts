@@ -3,6 +3,8 @@ import {voucherOutcomeUnknown} from './voucherFeedback';
 
 export function invoiceFailureMessage(error:unknown,operation:string):string {
   if(error instanceof InvoicePartialError) return error.message;
+  if(error && typeof error === 'object' && 'code' in error && error.code === '55000'
+    && 'message' in error && typeof error.message === 'string' && error.message.startsWith('Tiền dư đã')) return error.message;
   if(voucherOutcomeUnknown(error)) return `Chưa xác nhận được kết quả ${operation}. Tải lại hoá đơn và kiểm tra trạng thái, các khoản thu trước khi thực hiện tiếp.`;
   return friendlyError(error,`Không thể ${operation}`,{operation,financial:true,rules:[
     {code:'23505',message:/idx_invoices_unique_contract_billing/,description:'Hợp đồng đã có hoá đơn cho kỳ đã chọn. Mở hoá đơn đang có hoặc chọn kỳ khác.'},

@@ -179,6 +179,8 @@ export const flagLabels: Record<string, string> = {
   autogen: "Tự sinh việc",
   inspection_jobs: "Kiểm tra nhà",
   morning_digest: "Báo việc đầu ngày",
+  morning_merge: "Gộp việc và nhắc hạn vào một tin sáng",
+  morning_merge_push: "Đẩy tin sáng đã gộp về điện thoại",
   leave_auto_return: "Trả việc sau nghỉ phép",
   postpone: "Dời việc có lý do",
   renewal_ask: "Nhắc khách gia hạn",

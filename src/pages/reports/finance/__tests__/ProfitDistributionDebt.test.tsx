@@ -1,0 +1,82 @@
+// @vitest-environment jsdom
+import { cleanup, render, screen, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { MemoryRouter } from 'react-router-dom';
+import { afterEach, expect, it, vi } from 'vitest';
+import ProfitDistributionReport from '../ProfitDistributionReport';
+
+const data = vi.hoisted(() => {
+  const rooms = ['201', '202'];
+  const rows = rooms.map(room => ({
+    roomId: room, roomName: room, buildingName: 'Mẫu', itemId: 'item' + room, invoiceId: 'invoice' + room,
+    voucherId: 'pt' + room, voucherName: 'Thu tiền hoá đơn', typeName: 'Tiền phòng', income: 320000, debtInvoiceMonth: 11,
+  }));
+  const parts = new Map(rows.map(r => [r.itemId, {
+    rent: 300000, electric: 15000, water: 5000, service: 0, other: 0, discount: 0, debt: 0, rounding: 0,
+    invoice_amount: r.income, partial: false,
+  }]));
+  const notes = new Map([
+    ['201', { roomId: '201', roomName: '201', buildingName: 'Mẫu', kind: 'active', invoiceState: 'none' }],
+    ['202', { roomId: '202', roomName: '202', buildingName: 'Mẫu', kind: 'vacant', reason: 'Hết hạn HĐ', vacantSince: '2025-01-01' }],
+  ]);
+  return { phone: false, parts, notes, rows, empty: [], buildings: [{ id: 'b', organization_id: 'o', name: 'Mẫu' }] };
+});
+vi.mock('@/hooks/use-mobile', () => ({ usePhoneViewport: () => data.phone }));
+vi.mock('@/hooks/usePersistedState', () => ({
+  usePersistedState: (key: string, fallback: unknown) =>
+    [key.endsWith(':ym') ? { m: 1, y: 2025 } : key.endsWith(':month') ? '01-2025' : fallback, vi.fn()],
+}));
+vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'o' }) }));
+vi.mock('@/hooks/useBuildings', () => ({ useBuildings: () => ({ isSuccess: true, data: data.buildings }) }));
+vi.mock('@/hooks/useAccrualReport', () => ({ useAccrualMonthReport: () => ({
+  data: { rows: data.rows, totalIncome: 640000, totalExpense: 0 },
+}) }));
+vi.mock('@/hooks/useProfitPostLock', () => ({
+  useProfitPostLockReport: ({ accrual }: { accrual: unknown }) => ({ accrual, entries: [], warnings: [], count: 0 }),
+}));
+vi.mock('@/hooks/useReports', () => ({ useVacantRoomNotes: () => ({ data: data.notes }) }));
+vi.mock('@/hooks/useInvoiceAmountParts', () => ({ useInvoiceAmountParts: () => ({ data: data.parts }) }));
+vi.mock('@/hooks/useProfitReportInvoices', () => ({ useProfitReportInvoices: () => ({}) }));
+vi.mock('@/hooks/useInvoices', () => ({ useInvoice: () => ({}) }));
+vi.mock('@/hooks/useFeeConfigMatrix', () => ({ useFeeConfigMatrix: () => ({}) }));
+vi.mock('@/hooks/useProfitCashReport', () => ({ useProfitCashReport: () => ({ stats: {} }) }));
+vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({}) }));
+vi.mock('@/hooks/useFinancialAnalysis', () => ({ useFaMonthlyPnl: () => ({ data: data.empty }) }));
+vi.mock('@/hooks/useLandlordSettlement', () => ({ useLandlordIhomeProfit: () => ({ data: data.empty }) }));
+vi.mock('@/hooks/useUiPreferences', () => ({
+  useUiPrefBool: (_: string, def: boolean) => def, useSetUiPreference: () => ({}),
+}));
+vi.mock('@/hooks/useIncomeExpenseTypes', () => ({
+  useHiddenInReportTypes: () => ({ data: data.empty }), useIncomeExpenseTypes: () => ({ data: data.empty }),
+}));
+vi.mock('@/hooks/useIhomeProfitLine', () => ({
+  useIhomeProfitLine: () => ({ kind: 'none' }), ihomeLineTitle: () => '', pendingBuildingIdsOf: () => [],
+}));
+vi.mock('@/pages/reports/finance/ProfitHubShell', () => ({ ProfitHubSlot: ({ children }: { children: ReactNode }) => children }));
+vi.mock('@/components/shareholders/profitCharts', () => ({ toMillions: (n: number) => n / 1000000 }));
+vi.mock('@/components/shareholders/profitMobileShared', () => ({
+  MobileHeader: () => null, fmtShort: (n: number) => n.toLocaleString('vi-VN'),
+}));
+vi.mock('@/components/buildings/BuildingFilterSelect', () => ({ BuildingFilterSelect: () => null }));
+vi.mock('@/components/invoices/PaymentsSummaryDialog', () => ({ default: () => null }));
+vi.mock('@/components/invoices/InvoiceDetailModal', () => ({ default: () => null }));
+vi.mock('@/components/income-expenses/IncomeExpenseForm', () => ({ default: () => null }));
+vi.mock('@/components/reports/MissingExpenseSettingsDialog', () => ({ default: () => null }));
+vi.mock('@/components/reports/ProfitVerificationBar', () => ({ default: () => null }));
+vi.mock('@/components/reports/ProfitReportChecks', () => ({ default: () => null }));
+vi.mock('@/components/reports/ProfitCommissionChecks', () => ({ default: () => null }));
+vi.mock('@/components/reports/ProfitPostLockNotice', () => ({ default: () => null }));
+vi.mock('@/components/reports/ProfitAlertsMobile', () => ({ default: () => null }));
+vi.mock('@/components/reports/ProfitRowFilters', () => ({ ProfitFilterBar: () => null, ProfitRowSearchInput: () => null }));
+
+afterEach(cleanup);
+it.each([true, false])('đã tách cột vẫn hiện tháng nợ, phòng chưa có hoá đơn và ngày trống (điện thoại %s)', phone => {
+  data.phone = phone;
+  render(<MemoryRouter><ProfitDistributionReport /></MemoryRouter>);
+  const rows = screen.getAllByTestId(phone ? 'profit-mobile-row-income' : 'profit-income-row');
+  const receipts = rows.filter(row => within(row).queryAllByTestId('income-part-cell').length === 4);
+  expect(receipts).toHaveLength(2);
+  for (const row of receipts) expect(within(row).getByText('Thu nợ tháng 11')).toBeTruthy();
+  expect(screen.getByText(/Chưa có hoá đơn tháng này/)).toBeTruthy();
+  expect(screen.getByText('Trống 30 ngày từ 01/01 — Hết hạn HĐ')).toBeTruthy();
+});

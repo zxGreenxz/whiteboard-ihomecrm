@@ -44,6 +44,21 @@ describe('một lệnh đọc cả tháng', () => {
 });
 
 describe('báo cáo dùng chi tiết phiếu đầy đủ', () => {
+  it('ghi rõ thu nợ của tháng cũ và chỉ cộng một lần ở kỳ đã ghi', async () => {
+    tra([phieu(1, { branch: 'INVOICE', type: 'INCOME', invoice_id: HD, name: 'Thu tiền phòng',
+      invoice_month: '2026-08', profit_recognition_month: '2026-09' })]);
+    const result = await run();
+    expect(result.totalIncome).toBe(900);
+    expect(result.rows).toHaveLength(1);
+    expect(result.rows[0]).toMatchObject({ voucherName: 'Thu tiền phòng', debtInvoiceMonth: 8, income: 900 });
+  });
+
+  it('nếu máy trả nhầm phiếu đã ghi sang tháng khác thì không cộng nhầm', async () => {
+    tra([phieu(1, { branch: 'INVOICE', type: 'INCOME', invoice_id: HD,
+      invoice_month: '2026-09', profit_recognition_month: '2026-10' })]);
+    await expect(run()).rejects.toThrow('Kỳ ghi nhận của phiếu khác tháng báo cáo');
+  });
+
   it('hiển thị đúng hạng mục và tên tòa', async () => {
     tra([phieu(1)]);
     const result = await run();

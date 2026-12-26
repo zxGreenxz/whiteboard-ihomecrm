@@ -24,6 +24,7 @@ import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { canUse } from '@/lib/permissionPages';
 import { useRoomIdsByCode } from '@/hooks/useRoomIdsByCode';
 import { isRoomCodeQuery, resolveSearch } from '@/lib/roomCodeSearch';
+import { invoiceStatisticsScope } from '@/lib/invoiceReadArgs';
 import { getInvoiceTitle } from '@/lib/invoiceUtils';
 import { coTheConHoan } from '@/lib/invoiceRefundable';
 import { useInvoiceRefundable } from '@/hooks/useInvoiceRefundable';
@@ -137,8 +138,8 @@ const InvoicesDesktopPage = () => {
     : filters.building_id
       ? [filters.building_id]
       : undefined;
-  const { data: roomLookup } = useRoomIdsByCode(roomCode, lookupBuildingIds);
-  const resolvedSearch = resolveSearch(debouncedSearch, roomLookup);
+  const roomLookup = useRoomIdsByCode(roomCode, lookupBuildingIds);
+  const resolvedSearch = resolveSearch(debouncedSearch, roomLookup.data);
 
   // Merge search into filters
   const effectiveFilters: InvoiceFilters = {
@@ -179,34 +180,7 @@ const InvoicesDesktopPage = () => {
     [page, pageSize, totalCount],
   );
 
-  // Statistics filters (derived from invoice filters) — phải truyền đủ
-  // để stats cập nhật cùng với bảng khi user đổi bộ lọc.
-  const statsFilters = useMemo(
-    () => ({
-      building_id: filters.building_id,
-      building_ids: filters.building_ids,
-      room_id:
-        filters.room_ids?.length === 1
-          ? filters.room_ids[0]
-          : filters.room_ids?.length
-            ? undefined
-            : filters.room_id,
-      // [A1] invoice_statistics_v3 (như v2) loại hoá đơn CANCELLED khỏi mọi tổng,
-      // TRỪ khi được hỏi đích danh. Bảng dưới lọc theo view_status, nên phải
-      // dịch view "Đã huỷ" thành p_status=CANCELLED — nếu không, chọn tab đó
-      // sẽ ra bảng đầy hoá đơn nhưng thẻ thống kê toàn số 0.
-      status:
-        filters.status ??
-        (filters.view_status === 'cancelled'
-          ? ('CANCELLED' as InvoiceWithRelations['status'])
-          : undefined),
-      start_date: filters.date_range?.start,
-      end_date: filters.date_range?.end,
-      billing_month: filters.billing_month,
-      payment_status: filters.payment_status,
-    }),
-    [filters],
-  );
+  const { statsFilters, searchExcluded, reviewExcluded } = invoiceStatisticsScope(effectiveFilters);
 
   // Handlers
   const handleFiltersChange = useCallback(
@@ -335,7 +309,10 @@ const InvoicesDesktopPage = () => {
       <>
           {/* Statistics — bấm thẻ phương thức để lọc bảng theo TM/TK/TT/Cấn trừ */}
           <InvoiceStatsSummary
+            roomLookup={roomCode ? roomLookup : undefined}
             filters={statsFilters}
+            searchExcluded={searchExcluded}
+            reviewExcluded={reviewExcluded}
             activeMethod={filters.payment_method ?? null}
             onMethodClick={handleMethodCardClick}
             onShowChange={() => setChangeModalOpen(true)}

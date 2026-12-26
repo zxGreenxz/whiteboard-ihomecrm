@@ -43,6 +43,7 @@ beforeAll(async()=>{
  CREATE TABLE buildings(id uuid PRIMARY KEY,organization_id uuid,commission_tiers jsonb,deleted_at timestamptz);
  INSERT INTO buildings VALUES('${building}','${org}','[{"min_months":5,"max_months":6,"rate_percent":50},{"min_months":10,"max_months":12,"rate_percent":60}]',NULL);
  CREATE TABLE rooms(id uuid PRIMARY KEY,organization_id uuid,building_id uuid);INSERT INTO rooms VALUES('${room}','${org}','${building}');
+ CREATE TABLE contract_extensions(organization_id uuid,contract_id uuid,status text,old_rent_price numeric,rent_effective_from date,rent_effective_month text);
  CREATE TABLE contracts(id uuid PRIMARY KEY,organization_id uuid,room_id uuid,start_date date,end_date date,rent_price numeric,deleted_at timestamptz);
  INSERT INTO contracts VALUES('${contract}','${org}','${room}','2026-01-01','2026-11-30',2000000,NULL);
  ALTER TABLE buildings ADD COLUMN name text DEFAULT 'Tòa nhà kiểm tra';ALTER TABLE rooms ADD COLUMN name text DEFAULT 'Phòng kiểm tra';

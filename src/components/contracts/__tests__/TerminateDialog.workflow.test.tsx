@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
+vi.mock('@/hooks/contracts/useContractRenewalPrices', () => { const data: never[] = []; return { useContractRenewalPrices: () => ({ data }) }; });
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContractWithRelations } from '@/types/contract';
+import { exitSettlementDraftPayloadSchema, type ExitSettlementDraft } from '@/lib/contractExitSettlementDrafts';
+const savedDraft = vi.hoisted(() => ({ data: null as ExitSettlementDraft | null, save: vi.fn(), excluded: false, combined: false, hidden: false, internal: false }));
 
 const spies = vi.hoisted(() => ({ confirm: vi.fn(), finalize: vi.fn(), invoices: vi.fn(), credit: vi.fn(), updateKind: vi.fn() }));
 const finance = vi.hoisted(() => ({ invoiceError: false, creditError: false }));
@@ -21,8 +24,8 @@ vi.mock('@/hooks/useAssetHandovers', async () => (await import('./assetHandovers
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ data: null }) }));
 vi.mock('@/hooks/useMeters', () => ({ useMeters: () => meters }));
 vi.mock('@/hooks/useContractExitSettlementDrafts', () => ({
-  useContractExitSettlementDraft: () => ({ data: null, isPending: false, isError: false, isSuccess: true, isFetching: false, isFetchedAfterMount: true, refetch: vi.fn() }),
-  useSaveContractExitSettlementDraft: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useContractExitSettlementDraft: () => ({ data: savedDraft.data, isPending: false, isError: false, isSuccess: true, isFetching: false, isFetchedAfterMount: true, refetch: vi.fn() }),
+  useSaveContractExitSettlementDraft: () => ({ mutateAsync: savedDraft.save, isPending: false }),
   useDiscardContractExitSettlementDraft: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }));
 vi.mock('@/hooks/useContractExitCases', () => ({
@@ -32,7 +35,7 @@ vi.mock('@/hooks/useContractExitCases', () => ({
 }));
 vi.mock('@/hooks/useContracts', () => ({ useUnpaidInvoices: (id?: string) => { spies.invoices(id); return { data: finance.invoiceError ? undefined : [], isError: finance.invoiceError }; } }));
 vi.mock('@/hooks/useInvoices', () => ({ useExcessAmount: (id?: string) => { spies.credit(id); return { data: finance.creditError ? undefined : 0, isError: finance.creditError }; } }));
-vi.mock('@/hooks/useAccounts', () => ({ useAccounts: () => ({ data: [] }) }));
+vi.mock('@/hooks/useAccounts', () => ({ useAccounts: () => ({ data: [{id:'book',name:'Sổ thử'}] }) }));
 vi.mock('../TerminationExtraCharges', async () => {
   const React = await import('react');
   return { TerminationExtraCharges: ({ onValidityChange }: { onValidityChange?: (valid: boolean) => void }) => {
@@ -40,6 +43,28 @@ vi.mock('../TerminationExtraCharges', async () => {
   } };
 });
 vi.mock('../TerminationRefundItems', () => ({ TerminationRefundItems: () => null }));
+vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'org' }) }));
+vi.mock('@/hooks/useIsCompanyOwner', () => ({ useIsCompanyOwner: () => ({ data: true }) }));
+vi.mock('@/hooks/useContractLifecycle', () => ({ useContractLifecycle: () => ({ data: {
+  status: { deposit: savedDraft.combined
+    ? { kind: 'insufficient', reason: '1 hợp đồng cam kết cọc nhưng không tìm thấy phiếu thu cọc nào' }
+    : { kind: 'sufficient' } }, target: { deposit: { hasUnreadLinkedVouchers: savedDraft.hidden, excluded: savedDraft.excluded ? [
+    { bucket: 'EXCLUDED', voucherId: 'rev', code: 'PT-REV', voucherDate:'2026-01-02', amount: 3000000, direction:'IN', accountId:'book', excludeReason:'đã đảo bút toán' },
+    { bucket: 'EXCLUDED', voucherId: 'unposted', code: 'PT-NEW', voucherDate:'2026-01-03', amount: 1000000, direction:'IN', accountId:'book', excludeReason:'chưa ghi sổ' },
+  ] : [], evidence: savedDraft.excluded ? [] : savedDraft.internal ? [
+    { voucherId: 'internal', code: 'PT-NB', amount: 4_000_000, direction: 'IN', bucket: 'RECOGNIZED_HISTORICAL' },
+  ] : savedDraft.combined ? [
+    { voucherId: 'ordinary', code: 'PT-DON', amount: 3_000_000, voucherTotal: 3_000_000, direction: 'IN' },
+    { voucherId: 'combined', code: 'PT-GOP', amount: 1_500_000, voucherTotal: 4_350_000, direction: 'IN' },
+  ] : [
+    { voucherId: 'test', code: 'PT-TEST', date: '2026-01-02', amount: 4000000, direction:'IN', accountId:'book' },
+  ] } },
+} }) }));
+vi.mock('@/hooks/useDepositCommitment', () => ({
+  useDepositCommitment: (c: ContractWithRelations, refresh: (row: ContractWithRelations) => void) => ({
+    save: async (total: number) => { refresh({ ...c, total_deposit: total, updated_at:'2026-10-01T00:00:00Z' }); return true; },
+  }),
+}));
 import { TerminateDialog } from '../TerminateDialog';
 import { exitTermsRow, linkedExitTermsRow, EXIT_FIXTURE_IDS } from './exitEarlyTermsFixture';
 const landlordRow = () => exitTermsRow({ early_reason: 'LANDLORD_AGREEMENT', sale_name: null, broker_fee: 0, hold_until: null, pending_link: false, hold_open: false });
@@ -49,7 +74,7 @@ const contract = { id: 'a1111111-1111-4111-8111-111111111111', updated_at: '2026
   status: 'ACTIVE', start_date: '2026-01-01', end_date: '2026-12-31', expected_move_out_date: null,
   contract_customers: [], total_deposit: 4_000_000, deposit_paid: 4_000_000,
 } as ContractWithRelations;
-beforeEach(() => { vi.clearAllMocks(); meterValidity.valid=true; early.data=[]; early.isPending=false; early.isError=false; finance.invoiceError=false; finance.creditError=false; spies.confirm.mockResolvedValue({ state: 'PENDING' }); });
+beforeEach(() => { vi.clearAllMocks(); savedDraft.excluded=false; savedDraft.combined=false; savedDraft.hidden=false; savedDraft.internal=false; savedDraft.data=null; meterValidity.valid=true; early.data=[]; early.isPending=false; early.isError=false; finance.invoiceError=false; finance.creditError=false; spies.confirm.mockResolvedValue({ state: 'PENDING' }); });
 afterEach(cleanup);
 
 describe('thanh lý tách bước trả phòng', () => {
@@ -181,6 +206,14 @@ describe('thanh lý tách bước trả phòng', () => {
     expect(early.createCommission.mock.calls[0][0]).toMatchObject({ caseId: EXIT_FIXTURE_IDS.exitCase, expectedVersion: 1, requestId: expect.any(String) });
     await waitFor(() => expect(close).toHaveBeenCalledWith(false));
   });
+  it('nhờ sale phí 0 không khẳng định ai đã sửa', () => {
+    early.data = [linkedExitTermsRow({ deposit_base: 0, broker_fee: 0 })];
+    render(<TerminateDialog open onOpenChange={vi.fn()} contract={contract} exitCase={{id:EXIT_FIXTURE_IDS.exitCase,
+      current_kind:'EARLY_RETURN',initial_kind:'EARLY_RETURN',actual_move_out_on:'2026-12-01',version:1,
+      state:'PENDING',kind_history:[]} as import('@/lib/contractExitCases').ContractExitCase} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục quyết toán' }));
+    expect(screen.getByTestId('broker-fee-line').textContent).toContain('Phí môi giới đang là 0 đồng');
+  });
   it('tự tìm đã có hợp đồng mới: không có dòng phí môi giới, quyết toán xong đóng hộp', async () => {
     early.data = [linkedExitTermsRow({ early_reason: 'SELF_FOUND', sale_name: null, broker_fee: 0 })];
     spies.finalize.mockResolvedValue({ state: 'FINALIZED' });
@@ -199,6 +232,9 @@ describe('thanh lý tách bước trả phòng', () => {
       support_out_code: 'PC2611012', support_in_code: 'PT2611003', old_contract_deposit_paid: 2_800_000 })];
     spies.finalize.mockResolvedValue({ state: 'FINALIZED' });
     render(<TerminateDialog open onOpenChange={vi.fn()} contract={{ ...contract, deposit_paid: 2_800_000 }} exitCase={{id:EXIT_FIXTURE_IDS.exitCase,current_kind:'EARLY_RETURN',initial_kind:'EARLY_RETURN',actual_move_out_on:'2026-12-01',version:1,state:'PENDING',kind_history:[]} as import('@/lib/contractExitCases').ContractExitCase} />);
+    expect(screen.getByText('Đã cấn 1.200.000đ sang hợp đồng mới')).toBeTruthy();
+    expect(screen.queryByText(/Mới thu/)).toBeNull();
+    expect(screen.queryByText('Sửa tiền cọc trên hợp đồng')).toBeNull();
     expect(screen.getByTestId('exit-support-summary').textContent).toContain('1.200.000 đ');
     expect(screen.getByRole('button', { name: 'Đổi trường hợp' }).hasAttribute('disabled')).toBe(true);
     expect(screen.getByRole('button', { name: 'Đảo số hỗ trợ' })).toBeTruthy();
@@ -312,4 +348,134 @@ it('chặn cả hai nhánh quyết toán khi nguồn chỉ số chưa hợp lệ
   expect(submit.hasAttribute('disabled')).toBe(true);
   fireEvent.submit(submit.closest('form')!);
   expect(spies.finalize).not.toHaveBeenCalled();
+});
+
+it('mở Thu chi để huỷ, tách cọc trong phiếu gộp và không báo thiếu phiếu của hợp đồng khác', () => {
+  savedDraft.combined = true;
+  render(<TerminateDialog open onOpenChange={vi.fn()} contract={{ ...contract, total_deposit: 3_000_000, deposit_paid: 4_500_000 }} />);
+  fireEvent.click(screen.getByLabelText('Bỏ cọc'));
+  const list = screen.getByRole('link', { name: 'Vào Thu chi' });
+  expect(list.parentElement?.textContent).toBe('Phiếu cọc ghi trùng? Vào Thu chi, tìm mã phiếu bên dưới rồi bấm Huỷ.');
+  expect(list.getAttribute('href')).toBe('/income-expense');
+  expect(list.getAttribute('target')).toBe('_blank');
+  const combined = screen.getByRole('link', { name: /Xem phiếu.*PT-GOP/ });
+  expect(combined.getAttribute('href')).toBe('/income-expense/voucher/combined');
+  expect(combined.textContent).toContain('cọc 1.500.000đ trong phiếu thu 4.350.000đ');
+  expect(screen.getByText('Huỷ phiếu này là huỷ cả các khoản khác trong phiếu.').parentElement).toBe(combined.parentElement);
+  expect(screen.queryByText(/hợp đồng cam kết cọc nhưng không tìm thấy/)).toBeNull();
+});
+
+it('thu dôi cho trả sau và chỉ chặn chốt bỏ cọc, không nâng cọc tự động', async () => {
+  render(<TerminateDialog open onOpenChange={vi.fn()} contract={{ ...contract, total_deposit: 0 }} />);
+  fireEvent.click(screen.getByLabelText('Bỏ cọc'));
+  fireEvent.change(screen.getByLabelText(/Nội dung thanh lý/), { target: { value: 'Đã trả chìa khoá' } });
+  expect(screen.getByRole('button', {name:'Trả phòng, quyết toán sau'})).toHaveProperty('disabled', false);
+  expect(screen.getByRole('link',{name:/PT-TEST.*02\/01\/2026.*Sổ thử/}).getAttribute('href')).toBe('/income-expense/voucher/test');
+  fireEvent.click(screen.getByRole('button', {name:'Tiếp tục quyết toán ngay'}));
+  const confirm = await screen.findByRole('button', {name:'Lập hoá đơn & thanh lý'});
+  expect(confirm).toHaveProperty('disabled', true);
+  fireEvent.click(screen.getByRole('button',{name:'Sửa tiền cọc trên hợp đồng'}));
+  const amount=screen.getByLabelText('Mức cọc mới (đ)');
+  expect(amount).toHaveProperty('value','');
+  fireEvent.change(amount,{target:{value:'4000000'}});
+  const save=screen.getByRole('button',{name:'Lưu mức cọc'});
+  expect(save).toHaveProperty('disabled',true);
+  fireEvent.change(screen.getByLabelText(/Lý do điều chỉnh/),{target:{value:'Đã đối chiếu phiếu'}});
+  fireEvent.click(save);
+  await waitFor(()=>expect(confirm).toHaveProperty('disabled',false));
+  expect(screen.queryByLabelText('So tiền cọc')).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:'Quay lại'}));
+  expect(screen.getByLabelText(/Nội dung thanh lý/)).toHaveProperty('value','Đã trả chìa khoá');
+  fireEvent.click(screen.getByRole('button',{name:'Trả phòng, quyết toán sau'}));
+  await waitFor(()=>expect(spies.confirm).toHaveBeenCalledOnce());
+  expect(spies.confirm.mock.calls[0][0]).toMatchObject({expectedContractUpdatedAt:'2026-10-01T00:00:00Z'});
+});
+
+it('thu thiếu chỉ nhắc, không cho nâng mức cọc và không chặn bỏ cọc',async()=>{
+  render(<TerminateDialog open onOpenChange={vi.fn()} contract={{ ...contract, deposit_paid: 1500000 }} />);
+  expect(screen.getByText(/Mới thu 1.500.000đ/)).toBeTruthy();
+  expect(screen.queryByText('Sửa tiền cọc trên hợp đồng')).toBeNull();
+  fireEvent.click(screen.getByLabelText('Bỏ cọc'));
+  fireEvent.click(screen.getByRole('button',{name:'Dùng nội dung mẫu'}));
+  fireEvent.click(screen.getByRole('button',{name:'Tiếp tục quyết toán ngay'}));
+  await waitFor(()=>expect(screen.getByRole('button',{name:'Lập hoá đơn & thanh lý'})).toHaveProperty('disabled',false));
+});
+
+const returnedCase = { id: EXIT_FIXTURE_IDS.exitCase, current_kind: 'EARLY_RETURN', initial_kind: 'EARLY_RETURN',
+  actual_move_out_on: '2026-12-01', version: 1, state: 'PENDING', kind_history: [] } as import('@/lib/contractExitCases').ContractExitCase;
+const editCommitment = async (amount: string) => {
+  fireEvent.click(screen.getByRole('button', { name: 'Sửa tiền cọc trên hợp đồng' }));
+  fireEvent.change(screen.getByLabelText('Mức cọc mới (đ)'), { target: { value: amount } });
+  fireEvent.change(screen.getByLabelText(/Lý do điều chỉnh/), { target: { value: 'Theo hợp đồng đã ký' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu mức cọc' }));
+  await waitFor(() => expect(screen.queryByLabelText('Mức cọc mới (đ)')).toBeNull());
+};
+
+it('hồ sơ chờ vẫn cho chủ sửa khi gõ nhầm 40 triệu, thấy cả phiếu đã đảo và chưa ghi sổ', async () => {
+  early.data = [landlordRow()];
+  savedDraft.excluded = true;
+  render(<TerminateDialog open onOpenChange={vi.fn()} contract={{ ...contract, total_deposit: 0 }} exitCase={returnedCase} />);
+  expect(screen.queryByText('Chưa thấy phiếu cọc để đối chiếu.')).toBeNull();
+  expect(screen.getByRole('link', { name: /PT-REV.*02\/01\/2026.*Sổ thử/ }).getAttribute('href')).toBe('/income-expense/voucher/rev');
+  expect(screen.getByRole('link', { name: /PT-NEW.*chưa vào sổ/ }).getAttribute('href')).toBe('/income-expense/voucher/unposted');
+  expect(screen.queryByText(/Không tính vào cọc.*đã đảo bút toán/)).toBeNull();
+  expect(screen.getByText('Đang cộng trong Cọc đã thu, nhưng phiếu đã bị đảo trong sổ. Kiểm tra trước khi sửa mức cọc.')).toBeTruthy();
+  await editCommitment('40000000');
+  expect(screen.getByText('40.000.000đ')).toBeTruthy();
+  await editCommitment('4000000');
+  expect(screen.queryByLabelText('So tiền cọc')).toBeNull();
+});
+
+it.each(['nháp', 'quay lại', 'gõ tay', 'bước 2'] as const)('%s sau khi sửa mức cọc, chỉ giữ số người dùng đã gõ', async mode => {
+  early.data = [landlordRow()];
+  spies.finalize.mockResolvedValue({ state: 'FINALIZED' });
+  savedDraft.save.mockImplementation(async input => {
+    savedDraft.data = { caseId: returnedCase.id, version: 1, updatedByName: null, updatedAt: '2026-12-01T00:00:00Z',
+      payload: exitSettlementDraftPayloadSchema.parse(input.payload) };
+    return savedDraft.data;
+  });
+  const start = render(<TerminateDialog open onOpenChange={vi.fn()} contract={{ ...contract, total_deposit: 0 }} exitCase={returnedCase} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục quyết toán' }));
+  const field = () => screen.getByLabelText('Tiền cọc hoàn trả') as HTMLInputElement;
+  const touched = mode === 'gõ tay';
+  if (touched) fireEvent.change(field(), { target: { value: '1500000' } });
+  if (mode === 'bước 2') {
+    expect(field().value).toBe('');
+    await editCommitment('4000000');
+  } else if (mode === 'quay lại') {
+    fireEvent.click(screen.getByRole('button', { name: 'Quay lại' }));
+    await editCommitment('4000000');
+    fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục quyết toán' }));
+  } else {
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+    await waitFor(() => expect(savedDraft.data?.payload?.moveOut?.depositRefundTouched).toBe(touched));
+    start.unmount();
+    render(<TerminateDialog open onOpenChange={vi.fn()} contract={contract} exitCase={returnedCase} resumeDraft />);
+  }
+  await waitFor(() => expect(field().value).toBe(touched ? '1.500.000' : '4.000.000'));
+  if (touched) expect(screen.getByTestId('deposit-retained-line').textContent).toContain('2.500.000đ');
+  else expect(screen.queryByTestId('deposit-retained-line')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: /Lập hoá đơn & thanh lý/i }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Xác nhận thanh lý' }));
+  await waitFor(() => expect(spies.finalize).toHaveBeenCalledOnce());
+  expect(spies.finalize.mock.calls[0][0].settlement).toMatchObject({
+    depositRefund: 4_000_000, extraCharges: touched ? [expect.objectContaining({ kind: 'DEPOSIT_RETAINED', amount: 2_500_000 })] : [],
+  });
+});
+
+it('hiện cảnh báo khi thiếu phiếu của chính hợp đồng đang xem', () => {
+  savedDraft.hidden = true;
+  render(<TerminateDialog open onOpenChange={vi.fn()} contract={{ ...contract, total_deposit: 0 }} />);
+  fireEvent.click(screen.getByLabelText('Bỏ cọc'));
+  expect(screen.queryByText(/Chưa đọc được hết phiếu cọc liên kết của hợp đồng này/)).toBeTruthy();
+});
+
+it('chỉ có phiếu nội bộ thì chỉ đường xem phiếu, không hướng dẫn tìm ở Thu chi', () => {
+  savedDraft.internal = true;
+  render(<TerminateDialog open onOpenChange={vi.fn()} contract={{ ...contract, total_deposit: 0 }} />);
+  fireEvent.click(screen.getByLabelText('Bỏ cọc'));
+  expect(screen.queryByRole('link', { name: 'Vào Thu chi' })).toBeNull();
+  const link = screen.getByRole('link', { name: /Xem phiếu.*PT-NB/ });
+  expect(link.getAttribute('href')).toBe('/income-expense/voucher/internal');
+  expect(link.parentElement?.textContent).toContain('Phiếu nội bộ, trang Thu chi không hiện. Bấm Xem phiếu.');
 });

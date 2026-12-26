@@ -45,6 +45,8 @@ const accrualVoucherRaw = z.object({
   room_id: id.nullable(),
   room_name: text,
   invoice_id: id.nullable(),
+  invoice_month: text.optional(),
+  profit_recognition_month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/).nullish(),
   total_amount: money,
   expected_item_count: z.number().int().nonnegative(),
   items_complete: z.boolean(),
@@ -73,6 +75,9 @@ export function parseAccrualMonthVouchers(data: unknown, month: string): Accrual
     throw new Error('Không tải đủ phiếu cho báo cáo. Vui lòng thử lại.');
   }
   for (const v of rows) {
+    if (v.profit_recognition_month && (v.branch !== 'INVOICE' || v.profit_recognition_month !== month)) {
+      throw new Error('Kỳ ghi nhận của phiếu khác tháng báo cáo. Vui lòng tải lại.');
+    }
     if (!v.items_complete || v.issues.length > 0 || v.items.length !== v.expected_item_count
       || new Set(v.items.map((i) => i.id)).size !== v.items.length
       || (v.building_id !== null && !v.building_name)

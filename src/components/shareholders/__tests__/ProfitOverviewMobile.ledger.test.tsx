@@ -6,6 +6,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
+  split: 'none' as 'none' | 'ok' | 'failed' | 'stale',
   route: 'LEGACY' as string,
   /** Vị thế (R1): 'ok' | 'pending' | lỗi đọc. */
   positions: 'ok' as 'ok' | 'pending' | { code: string; message: string },
@@ -31,7 +32,9 @@ vi.mock('@/hooks/useBuildings', () => ({ useBuildings: () => ok([{ id: 'b1', nam
 vi.mock('@/hooks/useProfitOverviewCoverage', () => ({ useProfitOverviewCoverage: () => ({ coverage: null, today: '2026-11-15' }) }));
 vi.mock('../ProfitCoverageCard', () => ({ ProfitCoverageMobile: () => null }));
 vi.mock('@/hooks/useShareholderProfit', () => ({
-  useProfitMonthly: () => ok([]),
+  useProfitMonthly: () => ok(m.split === 'none' ? [] : [{ building_id: 'b1', period_month: '2026-09-01',
+    adjusted_profit: 64_000_000, management_salary: 0, unallocated_profit: 64_000_000,
+    unallocated_disposition: 'RETAINED_EARNINGS', status: 'LOCKED' }]),
   useProfitAllocations: () => ok([{ shareholder_id: 's1', building_id: 'b1', period_month: '2026-09-01', amount: 7_000, percent: 50 }]),
   useShareholderDistributions: () => ok([{ shareholder_id: 's1', total_amount: 3_000 }]),
 }));
@@ -94,7 +97,32 @@ const cardOf = (id: string) => screen.getByTestId(`ledger-card-${id}`);
 const chiOf = (id: string) => within(cardOf(id)).queryByRole('button', { name: 'Chi' }) as HTMLButtonElement | null;
 const renderMobile = () => render(<ProfitOverviewMobile year={2026} onYearChange={vi.fn()} />);
 
+vi.mock('@/hooks/useLandlordSettlement', () => ({
+  useLandlordIhomeProfit: (from: string | null, to: string | null) => ({
+    isError: m.split === 'failed' || m.split === 'stale',
+    data: m.split === 'failed' ? undefined : from === '2026-09-01' && to === from ? [{ building_id: 'b1', period_month: from, status: 'CLOSED',
+      profit: 64_000_000, manager_share: 9_600_000, landlord_share: 54_400_000 }] : [],
+  }),
+}));
+
+it.each(['ok', 'stale'] as const)('tách phần công ty và giữ hộ chủ nhà theo tháng đã khoá khi có dữ liệu %s', state => {
+  m.split = state;
+  renderMobile();
+  const kpi = screen.getByText('Giữ lại công ty (luỹ kế)').parentElement!;
+  expect(kpi.textContent).toContain('Giữ hộ chủ nhà');
+  expect(kpi.textContent).toMatch(/9[.,]6/);
+  expect(kpi.textContent).toMatch(/54[.,]4/);
+  expect(screen.queryByText('Chưa tách được tiền chủ nhà')).toBeNull();
+});
+
+it('lỗi tải không coi cả số giữ lại là tiền công ty', () => {
+  m.split = 'failed';
+  renderMobile();
+  expect(screen.getByText('Chưa tách được tiền chủ nhà')).toBeTruthy();
+});
+
 beforeEach(() => {
+  m.split = 'none';
   m.memberType = 'OWNER';
   m.route = 'LEGACY';
   m.positions = 'ok';

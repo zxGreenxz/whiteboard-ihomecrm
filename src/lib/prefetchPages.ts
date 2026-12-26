@@ -20,6 +20,7 @@ import { allowBackgroundPrefetch } from "@/lib/backgroundPrefetch";
 import type { QueryClient } from "@tanstack/react-query";
 import { loadInBackground } from "@/lib/chunkReload";
 import { canUse } from "@/lib/permissionPages";
+import { invoiceStatisticsScope } from "@/lib/invoiceReadArgs";
 import { resolveSearch } from "@/lib/roomCodeSearch";
 import { chuanHoaBoLoc } from "@/lib/thuChi/boLoc";
 import {
@@ -113,23 +114,7 @@ function prefetchInvoices(qc: QueryClient) {
   qc.prefetchQuery(
     invoicesListQuery(effective, { page: 1, pageSize: DESKTOP_PAGE_SIZE }),
   );
-  qc.prefetchQuery(
-    invoiceStatisticsQuery({
-      building_id: filters.building_id,
-      building_ids: filters.building_ids,
-      room_id:
-        filters.room_ids?.length === 1
-          ? filters.room_ids[0]
-          : filters.room_ids?.length
-            ? undefined
-            : filters.room_id,
-      status: filters.status,
-      start_date: filters.date_range?.start,
-      end_date: filters.date_range?.end,
-      billing_month: filters.billing_month,
-      payment_status: filters.payment_status,
-    }),
-  );
+  qc.prefetchQuery(invoiceStatisticsQuery(invoiceStatisticsScope(effective).statsFilters));
 }
 
 // --- Thu chi -------------------------------------------------

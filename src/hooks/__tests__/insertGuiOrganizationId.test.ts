@@ -290,9 +290,27 @@ describe("hook tạo một dòng", () => {
       p_rows: [{ meterId: m1, value: 120 }, { meterId: m2, value: 80 }], p_replace: false }));
   });
 
-  it("useCreatePayment (không hoá đơn — không có cha để suy) → payments", async () => {
-    await run(useCreatePayment, { amount: 500000, payment_date: "2026-09-01", payment_method: "CASH" });
-    expectOrg("payments");
+  it.each([undefined, null, "", "  "])("useCreatePayment thiếu hoá đơn (%s) thì không ghi", async invoice_id => {
+    await expect(run(useCreatePayment, { invoice_id, amount: 500000, payment_date: "2026-09-01", payment_method: "TM" }))
+      .rejects.toThrow("Hãy chọn hoá đơn rồi bấm Thu tiền");
+    expect(io.goiBang).not.toHaveBeenCalled();
+    expect(io.goiRpc).not.toHaveBeenCalled();
+    expect(io.inserts).toEqual([]);
+  });
+
+  it("useCreatePayment có hoá đơn chỉ gọi hàm thu một lần, kể cả khi bị từ chối", async () => {
+    const error = { code: "42501", message: "Không thể thu" };
+    io.goiRpc.mockResolvedValueOnce({ data: null, error });
+    await expect(run(useCreatePayment, {
+      invoice_id: "hd1", amount: 500000, payment_date: "2026-09-01", payment_method: "TM",
+      account_id: "so1", account_is_virtual: false, invoice_total_amount: 500000,
+      expected_paid_amount: 0, deposit_due: 0, has_contract: true, idempotency_key: "thu-hoa-don-01",
+    })).rejects.toBe(error);
+    expect(io.goiRpc).toHaveBeenCalledTimes(1);
+    expect(io.goiRpc).toHaveBeenCalledWith("record_invoice_collection_v5", expect.objectContaining({
+      p_invoice_id: "hd1", p_idempotency_key: "thu-hoa-don-01",
+    }));
+    expect(io.inserts).toEqual([]);
   });
 
   it("useCreateRoom → rooms", async () => {

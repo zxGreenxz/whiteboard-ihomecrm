@@ -59,6 +59,7 @@ const INVALIDATE_KEYS = [
   ["profit-verification"],
   // Lợi nhuận đem chia đổi theo — đây là hệ quả nặng nhất của việc gạt cờ.
   ["monthly-building-profit"],
+  ["landlord-settlement", "ihome"],
   ["profit-close-preview"],
   ["profit-close-state"],
   // Dashboard: KPI "Doanh thu tháng này" + biểu đồ 12 tháng.

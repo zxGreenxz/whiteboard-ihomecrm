@@ -249,6 +249,8 @@ export function moveOutInPeriod(row: Pick<ExcelRowData, 'expected_move_out_date'
 }
 
 export function buildExcelRows(args: {
+  transferRents?: Readonly<Record<string, number>>;
+  monthRents?: Readonly<Record<string, number>>;
   billingSourcesByContract?: Map<string, MeterBillingSource[]>;
   billingMonth?: string;
   contracts: RawContract[];
@@ -285,7 +287,9 @@ export function buildExcelRows(args: {
       const previousDebtSources = debtEntry?.sources ?? [];
       const servicesRaw = (c.contract_services ?? []) as ContractServiceInput[];
       const pricing = resolveInvoicePricing(servicesRaw, defaults);
-      const previewRevenue = Number(c.rent_price) + (pricing.waterApplicable ? occupants * pricing.water : 0) + (pricing.pdvApplicable ? pricing.pdv : 0);
+      const transferPeriodRent = args.transferRents?.[c.id];
+      const rent = transferPeriodRent ?? args.monthRents?.[c.id] ?? (Number(c.rent_price) || 0);
+      const previewRevenue = rent + (pricing.waterApplicable ? occupants * pricing.water : 0) + (pricing.pdvApplicable ? pricing.pdv : 0);
 
       // Khuyến mãi HĐ (tháng X/Y): slot = số HĐ đã có + 1.
       const promoMonths = Number(c.discounts?.months) || 0;
@@ -313,7 +317,8 @@ export function buildExcelRows(args: {
         contract_id: c.id,
         room_id: c.room_id,
         room_name: c.room?.name ?? "?",
-        rent_price: Number(c.rent_price) || 0,
+        rent_price: rent,
+        ...(transferPeriodRent !== undefined ? { transferPeriodRent } : {}),
         occupants,
         meter_id: firstSource?.meterId ?? meterId,
         ...(sources ? { meter_billing: sources, meter_billing_error: sourceError } : {}),

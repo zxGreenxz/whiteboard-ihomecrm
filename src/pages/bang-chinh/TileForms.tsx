@@ -180,7 +180,7 @@ function RowFigure({ row }: { row: TileRow }) {
 
 function RowList({ model, size }: FormProps) {
   const total = model.rowsTotal ?? model.rows.length;
-  const { ref, count } = useFit<HTMLDivElement>(total, { nho: 3, rong: 6, cao: 6, lon: 12 }[size]);
+  const { ref, count } = useFit<HTMLDivElement>(total, { nho: 3, rong: 6, cao: 6, lon: 12 }[size], false, !!model.landlord);
   const shown = model.rows.slice(0, count);
   if (!shown.length) return null;
   return (
@@ -306,10 +306,17 @@ function DayAxis({ model }: FormProps) {
 /** Đủ chỗ cho chừng này người giữ tiền, còn lại gộp vào một dòng. */
 const HOLDERS_SHOWN = 4;
 
+function LandlordFigure({ model }: Pick<FormProps, 'model'>) {
+  return model.landlord && (
+    <p className="bc-landlord">{model.landlord.label} <b>{shortMoney(model.landlord.value)}</b></p>
+  );
+}
+
 /** Ai đang giữ bao nhiêu, và trả hết khoản của tháng này thì quỹ còn lại gì. */
 function FundPicture({ model }: FormProps) {
   const groups = model.groups ?? [];
-  const shown = groups.length <= HOLDERS_SHOWN + 1 ? groups : groups.slice(0, HOLDERS_SHOWN);
+  const limit = model.landlord ? HOLDERS_SHOWN - 1 : HOLDERS_SHOWN;
+  const shown = groups.length <= limit + 1 ? groups : groups.slice(0, limit);
   const hidden = groups.slice(shown.length);
   const most = Math.max(1, ...groups.map((group) => group.value));
   const { owed } = model;
@@ -322,6 +329,7 @@ function FundPicture({ model }: FormProps) {
   return (
     <>
       <div className="bc-fund">
+        <LandlordFigure model={model} />
         {shown.map((group) => (
           <div className="bc-fund-row" key={group.id}>
             <span title={group.label}>{group.label}</span>
@@ -362,6 +370,8 @@ function PairBars({ model }: FormProps) {
   const pair = model.pair ?? [];
   const most = Math.max(1, ...pair.map((item) => item.value));
   return (
+    <>
+    <LandlordFigure model={model} />
     <div className="bc-pair">
       {pair.map((item) => (
         <div key={item.id} data-part={item.id}>
@@ -371,6 +381,7 @@ function PairBars({ model }: FormProps) {
         </div>
       ))}
     </div>
+    </>
   );
 }
 
@@ -427,6 +438,9 @@ export function TileFormView(props: { id: TileId; form: TileForm; model: TileMod
   // Không có dòng nào để vẽ thì nhường chỗ cho con số phụ, vd «41 hợp đồng thiếu cọc» khi chưa phòng nào chờ cọc.
   const listed = props.form === 'the-phong' || props.form === 'danh-sach' || props.form === 'thanh-toa';
   const form = listed && props.model.rows.length === 0 ? 'con-so' : props.form;
-  if (form === 'con-so' && !props.model.side) return null;
-  return <div className="bc-form">{drawing({ ...props, form })}</div>;
+  if (form === 'con-so' && !props.model.side && !props.model.landlord) return null;
+  return <div className="bc-form">
+    {form !== 'so-quy' && form !== 'thu-chi' && <LandlordFigure model={props.model} />}
+    {drawing({ ...props, form })}
+  </div>;
 }

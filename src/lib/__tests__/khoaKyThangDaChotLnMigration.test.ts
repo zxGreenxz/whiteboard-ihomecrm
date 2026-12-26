@@ -178,6 +178,7 @@ beforeAll(async () => {
     CREATE TABLE public.income_expense_types(id uuid PRIMARY KEY, name text, category text, is_deposit boolean DEFAULT false,
       fee_category text);
     CREATE TABLE public.income_expenses(
+      profit_recognition_month date,
       id uuid PRIMARY KEY DEFAULT gen_random_uuid(), organization_id uuid, building_id uuid, code text, name text,
       type text, voucher_date date, approval_status text DEFAULT 'APPROVED', business_result_accounting boolean,
       counts_in_business_result boolean DEFAULT true, total_amount numeric DEFAULT 0, deleted_at timestamptz,
@@ -342,7 +343,12 @@ beforeAll(async () => {
   await chay(readFileSync(CHI_QUA_KHOA, 'utf8'));
   await chay(readFileSync(CHI_QUA_KHOA, 'utf8'));
   // Từ đây mọi ca hành vi đo thân ĐANG SỐNG.
-  for (const ham of HAM_SONG) await chay(`${thanHamSong(ham).sql};`);
+  const periodFile = '20261226132615_recurring_voucher_periods.sql';
+  for (const ham of HAM_SONG) {
+    const before = ham === 'public.generate_recurring_vouchers' ? { truoc: periodFile } : {};
+    await chay(`${thanHamSong(ham, before).sql};`);
+  }
+  await chay(readFileSync(`supabase/migrations/${periodFile}`, 'utf8'));
 }, 120_000);
 afterAll(() => db.close());
 

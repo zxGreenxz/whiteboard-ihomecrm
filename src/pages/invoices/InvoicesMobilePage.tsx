@@ -11,6 +11,7 @@ import { useBuildings } from "@/hooks/useBuildings";
 import { useRooms } from "@/hooks/useRooms";
 import { useRoomIdsByCode } from "@/hooks/useRoomIdsByCode";
 import { isRoomCodeQuery, resolveSearch } from "@/lib/roomCodeSearch";
+import { invoiceStatisticsScope } from "@/lib/invoiceReadArgs";
 import { useMyPermissions } from "@/hooks/useMyPermissions";
 import { canUse } from "@/lib/permissionPages";
 import { usePagination } from "@/hooks/usePagination";
@@ -120,11 +121,11 @@ export default function InvoicesMobilePage() {
   // Tìm kiếm: ưu tiên MÃ PHÒNG → nếu không có phòng nào mới tìm theo số tiền /
   // số HĐ / tên khách. (debounced đã .trim() ở effect trên.)
   const roomCode = isRoomCodeQuery(debounced) ? debounced : null;
-  const { data: roomLookup } = useRoomIdsByCode(
+  const roomLookup = useRoomIdsByCode(
     roomCode,
     buildingId ? [buildingId] : undefined,
   );
-  const resolvedSearch = resolveSearch(debounced, roomLookup);
+  const resolvedSearch = resolveSearch(debounced, roomLookup.data);
   const effectiveRoomIds = resolvedSearch.roomIds ?? roomIds;
 
   const filters: InvoiceFilters = {
@@ -137,11 +138,7 @@ export default function InvoicesMobilePage() {
     search: resolvedSearch.text,
   };
 
-  const statsFilters = {
-    building_id: buildingId || undefined,
-    room_id: roomIds && roomIds.length === 1 ? roomIds[0] : undefined,
-    status: stat === "all" ? undefined : (stat as InvoiceStatus),
-  };
+  const { statsFilters, searchExcluded } = invoiceStatisticsScope(filters);
 
   const invoicesQuery = useInvoices(filters, {
     page: 1,
@@ -340,7 +337,9 @@ export default function InvoicesMobilePage() {
                 </div>
                 <div style={{ margin: "0 -18px" }}>
                   <InvoiceStatsSummary
+                    roomLookup={roomCode ? roomLookup : undefined}
                     filters={statsFilters}
+                    searchExcluded={searchExcluded}
                     activeMethod={methodFilter}
                     onMethodClick={(m) => {
                       setMethodFilter((prev) => (prev === m ? null : m));

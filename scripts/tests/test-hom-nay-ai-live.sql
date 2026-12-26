@@ -30,6 +30,18 @@ BEGIN
  IF has_function_privilege('authenticated','public.work_ai_claim_v1(uuid)','EXECUTE') OR has_function_privilege('anon','public.work_ai_board_v1(uuid,date,integer)','EXECUTE')
     OR has_table_privilege('authenticated','app_private.work_ai_suggestions','SELECT') THEN RAISE EXCEPTION 'Quyền'; END IF;
  IF app_private.work_ai_day_v1(org_id,m,d)->'events' IS NULL THEN RAISE EXCEPTION 'Thiếu dòng thời gian'; END IF;
+ BEGIN
+   SET LOCAL session_replication_role=replica;
+   INSERT INTO public.meter_readings(organization_id,user_id,recorded_by,meter_type,reading_date,current_reading,created_at)
+     VALUES (org_id,owner_id,m,'ELECTRICITY',d,21,(d+time '14:05') AT TIME ZONE 'Asia/Ho_Chi_Minh'),
+            (org_id,m,NULL,'WATER',d,11,(d+time '14:20') AT TIME ZONE 'Asia/Ho_Chi_Minh');
+   SET LOCAL session_replication_role=origin;
+   IF NOT (app_private.work_ai_day_v1(org_id,m,d)->'events' @>
+       '[["14:05","crm_meter_readings"],["14:20","crm_meter_readings"]]'::jsonb)
+     THEN RAISE EXCEPTION 'Sai người ghi hoặc giờ ghi chỉ số'; END IF;
+   RAISE SQLSTATE 'ZX803';
+ EXCEPTION WHEN SQLSTATE 'ZX803' THEN NULL;
+ END;
  RAISE NOTICE 'Đạt bảng tổng hợp, cờ, kiểm phiên bản và lịch trình';
  IF has_function_privilege('authenticated','public.work_ai_zalo_contacts_v1(uuid,uuid,text,uuid,jsonb)','EXECUTE')
     OR has_function_privilege('anon','public.work_ai_zalo_contacts_v1(uuid,uuid,text,uuid,jsonb)','EXECUTE')

@@ -39,3 +39,8 @@ describe('tên khách gợi nhớ (20261010114500)',()=>{
   const {customer_hint:_omitted,...older}=row;expect(roomReservationSchema.parse({...older,customer_id:customer,customer_phone:'0900'}).customer_hint).toBeNull();
  });
 });
+
+it('giữ chỗ báo đúng lý do khi chọn sổ nội bộ để nhận cọc', () => {
+  const message = 'Sổ này là sổ nội bộ, không nhận tiền cọc. Chọn sổ có tiền thật.';
+  expect(reservationErrorMessage({ code: '22023', message })).toBe(message);
+});

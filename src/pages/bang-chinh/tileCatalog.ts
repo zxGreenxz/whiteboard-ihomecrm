@@ -38,6 +38,7 @@ export interface TileSpec {
   marker?: RoomState;
   /** Giải thích một câu trong ngăn xem nhanh: con số này đếm cái gì. */
   meaning: string;
+  meaningWhenSeparated?: string;
   tone: TileTone;
   /** Dạng đầu tiên là dạng mặc định. */
   forms: readonly TileForm[];
@@ -162,6 +163,7 @@ export const TILE_CATALOG: Record<TileId, TileSpec> = {
     id: 'tien-quy', face: 'quy', title: 'Tiền trong quỹ',
     brief: 'Số dư các sổ và khoản sắp phải trả', now: 'đang có', tone: 'toi', monthly: false,
     meaning: 'Số dư hiện tại của các sổ quỹ bạn được xem: tài khoản, tiền mặt và sổ của từng quản lý. Số này không chia theo toà.',
+    meaningWhenSeparated: 'Số lớn là tiền công ty trong các sổ bạn được xem. Tiền giữ hộ chủ nhà được tách riêng. Số này không chia theo toà.',
     forms: ['so-quy', 'danh-sach', 'con-so'],
     reads: [{ module: 'cashbooks', action: 'view' }],
     targets: [{ path: '/finance/cashbooks', title: 'Sổ quỹ', module: 'cashbooks', action: 'view' }],
@@ -202,6 +204,7 @@ export const TILE_CATALOG: Record<TileId, TileSpec> = {
     id: 'loi-nhuan', face: 'quy', title: 'Lợi nhuận trong tháng',
     brief: 'Doanh thu trừ chi phí, tạm tính', now: 'tạm tính', tone: 'nhat', monthly: true,
     meaning: 'Doanh thu trừ chi phí của từng toà trong tháng đang xem. Chưa gồm chi phí chung của công ty, lương quản lý và phiếu chưa duyệt, nên có thể lệch trang Báo cáo lợi nhuận.',
+    meaningWhenSeparated: 'Số lớn là doanh thu trừ chi phí các toà và phần chủ nhà trong tháng. Chưa gồm chi phí chung của công ty, lương quản lý và phiếu chưa duyệt, nên có thể lệch trang Báo cáo lợi nhuận.',
     forms: ['thu-chi', 'danh-sach', 'con-so'], readsAll: true,
     reads: [
       { module: 'reports_finance', action: 'profit_distribution' },

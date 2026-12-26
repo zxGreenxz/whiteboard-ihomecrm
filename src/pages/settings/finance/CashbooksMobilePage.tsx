@@ -8,6 +8,8 @@ import "@/styles/mobileApp.css";
 import "@/styles/financeMobile.css";
 import "@/styles/estateMobile.css";
 import { useAccountsWithBalance, type AccountWithBalance } from "@/hooks/useAccounts";
+import { useLandlordOperations } from "@/hooks/useLandlordSettlement";
+import { landlordBookNames, splitCashBalances } from "@/lib/landlordSettlement";
 import CashbookForm from "@/components/cashbooks/CashbookForm";
 import CloseCashbookDialog from "@/components/cashbooks/CloseCashbookDialog";
 import ReopenCashbookDialog from "@/components/cashbooks/ReopenCashbookDialog";
@@ -52,6 +54,7 @@ const fmtVnd = (n: number | null | undefined) => (n == null ? "—" : n.toLocale
 export default function CashbooksMobilePage() {
   const navigate = useNavigate();
   const accountsQuery = useAccountsWithBalance({ page: 1, pageSize: 100 });
+  const operations = useLandlordOperations();
   const {data,isLoading} = accountsQuery;
   const funds = (data?.data ?? []) as AccountWithBalance[];
 
@@ -105,9 +108,11 @@ export default function CashbooksMobilePage() {
   const stats = useMemo(() => {
     const count = funds.length;
     const locked = funds.filter((f) => !!f.lock_date).length;
-    const total = funds.reduce((s, f) => s + (f.current_amount || 0), 0);
-    return { count, locked, total, complete:funds.every(f => f.balance_visible && f.current_amount != null) };
-  }, [funds]);
+    const names = landlordBookNames(operations.data);
+    const split = splitCashBalances(funds.map(f => ({ balance: f.current_amount ?? 0, landlordBuilding: names.get(f.id) })));
+    const complete = funds.every(f => f.balance_visible && f.current_amount != null) && count >= (data?.totalCount ?? count);
+    return { count, locked, complete, ...split, showSplit: complete && split.held.length > 0 };
+  }, [funds, operations.data, data?.totalCount]);
 
   const openCreate = () => {
     setEditing(null);
@@ -151,8 +156,10 @@ export default function CashbooksMobilePage() {
             </button>
             <div className="mtitle">
               <h1>Sổ quỹ</h1>
-              <p>
-                {accountsQuery.isError || accountsQuery.isLoading ? "Chưa xác nhận được số dư" : `${stats.count} sổ · ${stats.complete ? "tồn " + compact(stats.total) : "chưa đủ quyền xem tổng tồn"}`}
+              <p style={stats.showSplit ? { whiteSpace: 'normal' } : undefined}>
+                {accountsQuery.isError || accountsQuery.isLoading ? "Chưa xác nhận được số dư" : stats.showSplit
+                  ? `Công ty ${compact(stats.companyTotal)} · Giữ hộ ${compact(stats.heldTotal)}`
+                  : `${stats.count} sổ · ${stats.complete ? "tồn " + compact(stats.total) : "chưa đủ quyền xem tổng tồn"}`}
                 {!closingsQuery.isError && pendingForMe > 0 ? ` · ${pendingForMe} chờ bạn ký` : ""}
               </p>
             </div>
@@ -194,8 +201,19 @@ export default function CashbooksMobilePage() {
                 <span className="iestat-l"><Lock />ĐANG KHOÁ</span>
                 <span className="iestat-v">{stats.locked}</span>
               </div>
+              {operations.isError && !operations.data && <p className="col-span-full" role="alert">Chưa tách được tiền chủ nhà</p>}
+              {stats.showSplit && <>
+                <div className="iediff pos">
+                  <span className="iediff-l">Tiền công ty</span>
+                  <span className="iediff-v">{compact(stats.companyTotal)}<small>₫</small></span>
+                </div>
+                <div className="iediff pos">
+                  <span className="iediff-l">Giữ hộ chủ nhà</span>
+                  <span className="iediff-v">{compact(stats.heldTotal)}<small>₫</small></span>
+                </div>
+              </>}
               <div className="iediff pos">
-                <span className="iediff-l">TỔNG TỒN QUỸ</span>
+                <span className="iediff-l">{stats.showSplit ? 'Tổng mọi sổ' : 'TỔNG TỒN QUỸ'}</span>
                 <span className="iediff-v" style={{ color: stats.total >= 0 ? "#10b981" : "#ef4444" }}>
                   {stats.complete ? compact(stats.total) : "—"}
                   <small>{stats.complete ? "₫" : "Chưa đủ dữ liệu để tính tổng"}</small>

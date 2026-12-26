@@ -16,6 +16,8 @@ interface RowMark {
 export interface TileMark {
   at: number;
   value: number;
+  /** Mốc cũ trước khi tách tiền chủ nhà là tổng mọi sổ hoặc toàn bộ lợi nhuận. */
+  landlordSeparated?: boolean;
   /** Danh sách chỉ là phần đầu: dòng vào ra ở mép danh sách không phải thay đổi thật. */
   partial: boolean;
   rows: Record<string, RowMark>;
@@ -50,7 +52,7 @@ export function markOf(model: TileModel, at: number): TileMark {
       ...(row.path ? { path: row.path } : {}),
     };
   }
-  return { at, value: model.value, partial: (model.rowsTotal ?? model.rows.length) > model.rows.length, rows };
+  return { at, value: model.value, landlordSeparated: !!model.landlord, partial: (model.rowsTotal ?? model.rows.length) > model.rows.length, rows };
 }
 
 interface NamedRow extends RowMark {
@@ -311,6 +313,7 @@ function unpaidRefs(touched: NamedRow[], previous: TileMark, model: TileModel): 
 }
 
 export function diffTile(tileId: TileId, previous: TileMark, model: TileModel, at: number): TileChange | null {
+  if (!!previous.landlordSeparated !== !!model.landlord) return null;
   const diff = diffRows(previous, model);
   if (diff.gap === 0 && !diff.added.length && !diff.removed.length && !diff.moved.length) return null;
   const said = SENTENCES[tileId](diff, model);

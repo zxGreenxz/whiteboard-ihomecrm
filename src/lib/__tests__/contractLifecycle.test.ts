@@ -206,7 +206,7 @@ describe('buildDepositSources — phản chiếu contract_deposit_sources_v1', (
     const t = goiCoc({
       ...CA_THAT_TRUOC_HOAN,
       reaches: [{ contractId: HD, voucherId: PT_THU, via: 'direct' }],
-      vouchers: [phieu({ id: PT_THU, code: 'PT-HON-HOP' })],
+      vouchers: [phieu({ id: PT_THU, code: 'PT-HON-HOP', total_amount: 9_300_000 })],
       items: [
         item({ id: 'i1', income_expense_id: PT_THU, amount: 4_500_000 }),
         item({ id: 'i2', income_expense_id: PT_THU, accounting_class: 'RENT', amount: 4_500_000 }),
@@ -214,6 +214,7 @@ describe('buildDepositSources — phản chiếu contract_deposit_sources_v1', (
       ],
     });
     expect(t.grossCollected).toBe(4_500_000);
+    expect(t.evidence[0]).toMatchObject({ amount: 4_500_000, voucherTotal: 9_300_000 });
   });
 
   it('linked receipt (qua contract_deposit_links) được tính', () => {

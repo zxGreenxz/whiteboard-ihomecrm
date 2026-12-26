@@ -47,7 +47,7 @@ vi.mock('@/integrations/supabase/client', async () => {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: { fetch: async (input, init) => {
       const url = new URL(input instanceof Request ? input.url : String(input));
-      if (url.pathname === '/rest/v1/rpc/room_transfer_invoice_rents_v1') {
+      if (['/rest/v1/rpc/room_transfer_invoice_rents_v1','/rest/v1/rpc/contract_rents_for_month_v1'].includes(url.pathname)) {
         expect(init?.method).toBe('POST');
         return new Response('{}', { status: 200 });
       }

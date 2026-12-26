@@ -67,7 +67,15 @@ test.beforeAll(async () => {
     `,
     '@/contexts/OrganizationContext': `export const useOrganization=()=>({selectedOrganizationId:'${ORG_ID}'});`,
     '@/hooks/useMyPermissions': 'export const useMyPermissions=()=>({data:{contracts:{view:true,terminate:true,edit:false}}});',
-    '@/hooks/useContracts': 'const data=[]; export const useUnpaidInvoices=()=>({data});',
+    '@/hooks/useContracts': `
+      const data=[];
+      export const useUnpaidInvoices=()=>({data});
+      const contract=${JSON.stringify(contract)};
+      export const useContract=(id)=>{
+        if (id !== contract.id) throw new Error('Unexpected contract in return-note fixture');
+        return {data:contract,refetch:async()=>({data:contract,isError:false})};
+      };
+    `,
     '@/hooks/useInvoices': 'export const useExcessAmount=()=>({data:0});',
     '@/hooks/useAccounts': 'const data=[]; export const useAccounts=()=>({data});',
     '@/hooks/useMeters': 'const data=[]; export const useMeters=()=>({data,isPending:false,isError:false});',
@@ -216,6 +224,12 @@ test.beforeEach(async ({ page }) => {
       expect(request.postDataJSON()).toMatchObject({ action: 'rpc', organizationId: ORG_ID, rpcAction: 'resolveBilling',
         payload: { contractId: CONTRACT_ID, purpose: 'MOVE_OUT' } });
       return route.fulfill({ json: { meters: [] } });
+    }
+    // Hợp đồng thử chưa từng gia hạn. Bước quyết toán đọc giá qua hook thật.
+    if (url.origin === base && url.pathname === '/rest/v1/contract_extensions' && request.method() === 'GET') {
+      expect(url.searchParams.getAll('contract_id')).toEqual([`eq.${CONTRACT_ID}`]);
+      expect(url.searchParams.getAll('status')).toEqual(['eq.COMPLETED']);
+      return route.fulfill({ json: [] });
     }
     if (url.origin === base && url.pathname === '/rest/v1/meters' && request.method() === 'GET') {
       return route.fulfill({ json: [] });

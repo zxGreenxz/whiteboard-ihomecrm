@@ -66,7 +66,8 @@ export function settlementRoomNoteRows(
   const anyIncomeRooms = new Set<string>();
   const invoicedIncomeRooms = new Set<string>();
   for (const v of incomeVouchers) {
-    if (!v.room_name) continue;
+    // Thu nợ kỳ khác không chứng minh tháng quyết toán đã lập hoá đơn hay phòng đang có khách.
+    if (!v.room_name || (v.invoice?.billing_month && v.invoice.billing_month.slice(0, 7) !== periodMonth.slice(0, 7))) continue;
     anyIncomeRooms.add(v.room_name);
     if (v.invoice) invoicedIncomeRooms.add(v.room_name);
   }

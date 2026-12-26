@@ -6,7 +6,7 @@
 //   3. Tổng các phiếu hoàn của một hoá đơn không bao giờ vượt phần khách nộp thừa: xét lúc lập, lúc Chi và lúc huỷ lần thu.
 // Test bám mã lỗi, trạng thái và số tiền, không ghim câu chữ.
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { readdirSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { thanHamSong } from '../lib/than-ham-song.mjs';
 import { CHU, CTY, GIU_A, GIU_AB, LAP, NGOAI, SO_A, SO_B, TOA, homNay, id, lenh, maBam, moNen } from './mot-duong-thu-chi-nen.mjs';
 
@@ -22,7 +22,9 @@ const PHONG = id(62);
 
 let n;
 beforeAll(async () => {
-  n = await moNen({ goc: RPC, trigger: ['trg_payments_recompute_invoice'] });
+  n = await moNen({ goc: RPC, trigger: ['trg_payments_recompute_invoice', 'a01_stamp_invoice_month', 'a02_ie_items_profit_period_lock'] });
+  const guard = readdirSync('supabase/migrations').find(f => f.endsWith('_guard_direct_invoice_collection.sql'));
+  await n.pool.query(readFileSync(`supabase/migrations/${guard}`, 'utf8'));
   await n.batMotDuong(true);
   await gieo(`
     INSERT INTO public.permission_definitions(key,resource,action,sensitivity,permission_domain,is_active,scope_kinds,required_dimensions)
@@ -74,7 +76,57 @@ async function hoiHuy(nguoi, { ie, dot }) {
   return { thuChi: nut.find((x) => x.voucherId === ie).cancel.allowed, lichSu: lichSu.mode === 'IN_PLACE_CANCEL' };
 }
 
+it('thu nợ qua V5 sau chốt và huỷ theo đúng tháng nhận tiền', async () => {
+  const hd = await hoaDon(), cu = '2024-01-01', nay = homNay().slice(0, 7) + '-01';
+  await gieo("UPDATE public.invoices SET billing_month='2024-01' WHERE id=$1", [hd]);
+  const khoa = thang => gieo(`INSERT INTO public.profit_monthly
+    (organization_id,user_id,building_id,period_month,status,locked_at,locked_by,source_hash,source_captured_at)
+    VALUES ($1,$2,$3,$4,'LOCKED',now(),$2,md5('mau'),now())`, [CTY,CHU,TOA,thang]);
+  const truoc = await n.soDu(SO_A);
+  try {
+    await khoa(cu);
+    const { ie, dot } = await thu(hd);
+    expect(await n.mot("SELECT profit_recognition_month::text ky FROM public.income_expenses WHERE id=$1", [ie])).toEqual({ ky: nay });
+    expect([await daThu(hd), await n.soDu(SO_A) - truoc]).toEqual([TIEN, TIEN]);
+    xong(await n.bam(GIU_A, cauDao(dot)));
+    expect([await daThu(hd), await n.soDu(SO_A) - truoc]).toEqual([0, 0]);
+    const lai = await thu(hd);
+    await khoa(nay);
+    expect((await n.bam(GIU_A, cauDao(lai.dot))).loi).toBeDefined();
+    expect([await daThu(hd), await n.soDu(SO_A) - truoc]).toEqual([TIEN, TIEN]);
+  } finally {
+    await gieo('DELETE FROM public.profit_monthly WHERE building_id=$1 AND period_month IN ($2,$3)', [TOA,cu,nay]);
+  }
+});
+
 describe('huỷ lần thu', () => {
+  it('gắn ảnh lần thu cũ bằng vai authenticated vẫn chạy hết chuỗi tính lại hoá đơn', async () => {
+    const hd = await hoaDon();
+    // Dòng cũ chưa có collection_id. Để hoá đơn chưa cập nhật nhằm kiểm được cả trigger AFTER.
+    await gieo('INSERT INTO public.payments(invoice_id, organization_id, user_id, amount) VALUES ($1,$2,$3,$4)',
+      [hd, CTY, GIU_A, TIEN]);
+    await n.pool.query('GRANT SELECT, UPDATE ON public.payments TO authenticated');
+    expect(await daThu(hd)).toBe(0);
+    const anh = await n.anh(GIU_A);
+    const sua = (set, values) => n.bam(GIU_A, [`UPDATE public.payments SET ${set} WHERE invoice_id=$1 RETURNING receipt_image_url r`, [hd, ...values]]);
+    expect(await sua('amount=$2', [1])).toMatchObject({ ma: '42501' });
+    expect(xong(await sua('receipt_image_url=$2', [anh]))).toBe(anh);
+    expect(await daThu(hd)).toBe(TIEN);
+    expect((await n.mot('SELECT status FROM public.invoices WHERE id=$1', [hd])).status).toBe('PAID');
+  });
+
+  it('qua nút Thu vẫn thu được từng phần, thu đủ và huỷ lần cuối', async () => {
+    const hd = await hoaDon(), truoc = await n.soDu(SO_A);
+    const state = async () => [await daThu(hd), await n.soDu(SO_A) - truoc,
+      (await n.mot('SELECT status FROM public.invoices WHERE id=$1', [hd])).status];
+    await thu(hd, { tien: 600_000 });
+    expect(await state()).toEqual([600_000, 600_000, 'PARTIAL_PAID']);
+    const t = await thu(hd, { tien: 400_000 });
+    expect(await state()).toEqual([TIEN, TIEN, 'PAID']);
+    xong(await n.bam(GIU_A, cauDao(t.dot)));
+    expect(await state()).toEqual([600_000, 600_000, 'PARTIAL_PAID']);
+  });
+
   it('người thu huỷ được dù hoá đơn và phiếu đứng tên người khác; hoá đơn nợ lại, tiền rời sổ', async () => {
     const hd = await hoaDon(), truoc = await n.soDu(SO_A), t = await thu(hd);
     expect(await n.mot('SELECT e.user_id nguoi_dung_ten, c.actor_id nguoi_thu FROM public.income_expenses e JOIN public.invoice_payment_collections c ON c.id=e.payment_collection_id WHERE e.id=$1', [t.ie]))

@@ -17,10 +17,10 @@ import { currentYear } from "./shareholderUtils";
 import { useMyShareholder, useShareholders } from "@/hooks/useShareholders";
 import { useBuildings } from "@/hooks/useBuildings";
 import { useProfitOverviewCoverage } from "@/hooks/useProfitOverviewCoverage";
+import { useLockedProfitSplit } from "@/hooks/useLockedProfitSplit";
 import {
   lockedSplitTitle,
   retainedKpiSub,
-  splitLockedProfit,
   splitOpenNetByMonthEnd,
 } from "@/lib/profitOverviewCoverage";
 import { ProfitCoverageCard } from "./ProfitCoverageCard";
@@ -225,7 +225,7 @@ export default function ProfitOverviewTab() {
 
   // ---- Rà 21/10 (F21): LN đã chốt đi về đâu — CHỈ HIỆN ----
   // Cơ sở: snapshot profit_monthly LOCKED, luỹ kế, cùng phạm vi với "Tổng LN đã chốt".
-  const lockedSplit = useMemo(() => splitLockedProfit(profitMonthly), [profitMonthly]);
+  const { lockedSplit, splitMessage } = useLockedProfitSplit(profitMonthly);
 
   // ---- Rà 21/10 (F18/F20): phủ chốt Tháng × Toà + LN chưa chốt + đối chiếu LN chốt ↔ hiện tại ----
   const coverageData = useProfitOverviewCoverage(year, month === ALL ? null : Number(month), profitMonthly);
@@ -275,7 +275,7 @@ export default function ProfitOverviewTab() {
         {/* Lưới đều (U3, 18/11): 6 cột khi khung đủ rộng, 3 × 2 khi không; nhãn mọi ô thẳng hàng. Vạch ngăn do CSS vẽ. */}
         <div className="ph-kpi-grid" data-testid="owner-kpi-grid">
         <div className="ph-kpi-grid__in">
-        <div className="ph-kpi ph-kpi--flex" title={lockedSplitTitle(lockedSplit, formatCurrency)}>
+        <div className="ph-kpi ph-kpi--flex" title={splitMessage ?? lockedSplitTitle(lockedSplit, formatCurrency)}>
           <div className="ph-kpi__label">Tổng LN đã chốt (luỹ kế)</div>
           <div className="ph-kpi__value">{formatCurrency(totals.lockedProfit)}</div>
           <div className="ph-kpi__sub">trước chia cổ đông · chỉ tháng-toà đã chốt</div>
@@ -398,12 +398,12 @@ export default function ProfitOverviewTab() {
             </div>
           </>
         )}
-        <div className="ph-kpi ph-kpi--flex" title={lockedSplitTitle(lockedSplit, formatCurrency)}>
+        <div className="ph-kpi ph-kpi--flex" title={splitMessage ?? lockedSplitTitle(lockedSplit, formatCurrency)}>
           <div className="ph-kpi__label">Giữ lại công ty (luỹ kế)</div>
           <div className="ph-kpi__value">
-            {formatCurrency(lockedSplit.retained + lockedSplit.legacyRetained)}
+            {splitMessage ? '—' : formatCurrency(lockedSplit.retained + lockedSplit.legacyRetained)}
           </div>
-          <div className="ph-kpi__sub">{retainedKpiSub(lockedSplit, formatCurrency)}</div>
+          <div className="ph-kpi__sub">{splitMessage ?? retainedKpiSub(lockedSplit, formatCurrency)}</div>
         </div>
         </div>
         </div>

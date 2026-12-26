@@ -16,6 +16,8 @@ import {
   closeReceiptSchema,
   confirmReceiptSchema,
   landlordIhomeProfitSchema,
+  landlordProfitRanges,
+  type LandlordIhomeProfitRow,
   landlordOperationOptionsSchema,
   landlordOperationsListSchema,
   linkCreateReceiptSchema,
@@ -61,7 +63,6 @@ export const landlordSettlementKeys = {
   month: (buildingId: string, month: string) => [KEY, 'month', buildingId, month] as const,
   overview: (buildingId: string) => [KEY, 'overview', buildingId] as const,
   links: (buildingId: string) => [KEY, 'links', buildingId] as const,
-  ihome: (from: string, to: string) => [KEY, 'ihome', from, to] as const,
   public: (token: string, month: string | null) => [`${KEY}-public`, token, month ?? 'latest'] as const,
   /** Mọi tháng của một link chủ nhà (tiền tố của `public`). */
   publicAll: (token: string) => [`${KEY}-public`, token] as const,
@@ -141,12 +142,17 @@ export const useLandlordShareLinks = (buildingId: string | null, enabled = true)
 export const useLandlordIhomeProfit = (from: string | null, to: string | null) =>
   useQuery({
     meta: { label: 'lợi nhuận của iHome', errorDisplay: 'inline' },
-    queryKey: landlordSettlementKeys.ihome(from ?? '', to ?? ''),
+    queryKey: ['landlord-settlement', 'ihome', from ?? '', to ?? ''],
     enabled: !!from && !!to,
     queryFn: async () => {
-      const { data, error } = await goiRpcQuyetToan('landlord_ihome_profit_v1', { p_from: from, p_to: to });
-      if (error) throw error;
-      return landlordIhomeProfitSchema.parse(data);
+      const rows: LandlordIhomeProfitRow[] = [];
+      if (!from || !to) return rows;
+      for (const range of landlordProfitRanges(from, to)) {
+        const { data, error } = await goiRpcQuyetToan('landlord_ihome_profit_v1', range);
+        if (error) throw error;
+        rows.push(...landlordIhomeProfitSchema.parse(data));
+      }
+      return rows;
     },
     staleTime: 30_000,
   });

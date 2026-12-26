@@ -174,7 +174,7 @@ export interface ShareholderDistribution {
 // Phân bổ lợi nhuận (tab BC) thì cộng cả toà ảo và phiếu chờ duyệt ⇒ không trùng số.
 // Trước đây dùng RPC monthly_building_profit (cash-basis theo voucher_date + chỉ
 // phiếu owner) nên lệch số. Nay gọi fa_monthly_pnl_accrual: doanh thu HĐ theo
-// billing_month, item có kỳ chia đều ra từng tháng, gồm cả phiếu nhân viên.
+// tháng đã ghi khi thu nợ kỳ chốt hoặc tháng hoá đơn. Hạng mục có kỳ chia đều theo tháng.
 // Pad đủ MỌI toà thật (toà không phát sinh = 0đ) để giữ nguyên danh sách như cũ.
 export const useMonthlyBuildingProfit = (
   start?: string,

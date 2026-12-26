@@ -8,7 +8,7 @@ type PayeeVoucher = Pick<
 
 /** Tiền trả lại khách: phiếu thanh lý mang mã hợp đồng, phiếu hoàn hoá đơn mang mã hoá đơn. */
 const isCustomerRefund = (v: PayeeVoucher) =>
-  v.type === "EXPENSE" && /^(termination|invoice)\.refund/.test(v.system_source ?? "");
+  v.type === "EXPENSE" && /^(termination|invoice|customer_credit)\.refund/.test(v.system_source ?? "");
 
 async function namesById(ids: Set<string>, read: (chunk: string[]) => PromiseLike<{ data: { id: string; name: string | null }[]; error: unknown }>) {
   const names = new Map<string, string>();

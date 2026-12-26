@@ -3,6 +3,7 @@
  * thiếu dữ liệu thì nơi gọi báo đang tải hoặc báo lỗi chứ không đưa vào đây thành 0.
  */
 import { compareBuildingNames } from '@/lib/roomSort';
+import { ihomeProfitOf, splitCashBalances, type LandlordIhomeProfitRow } from '@/lib/landlordSettlement';
 import { diffDaysISO, formatISODayMonth } from '@/lib/vnDate';
 import { formatCount, fullMoney, shiftMonth, shortMoney } from './format';
 import { byPlace, groupBy, roomLabel, sum, todayOf, yesterdayOf } from './metrics';
@@ -18,6 +19,7 @@ export interface CashbookFact {
   id: string;
   name: string;
   holder: string;
+  landlordBuilding?: string;
   /** null là không được xem số dư: khác hẳn sổ có 0 đồng. */
   balance: number | null;
 }
@@ -45,12 +47,15 @@ const withoutAmount = (count: number): string => (count ? `, chưa kể ${format
 export function cashModel(books: readonly CashbookFact[], whole: WholeFund | null): TileModel {
   const seen = books.filter((book): book is CashbookFact & { balance: number } => book.balance !== null);
   const hidden = books.length - seen.length;
-  const rows = seen.map((book): TileRow => ({
-    id: `book:${book.id}`, label: book.name, detail: book.holder ? `${book.holder} giữ` : undefined, amount: book.balance,
-  })).sort(byAmount);
-  const value = sum(rows);
+  const { company, held, companyTotal: value, heldTotal, total } = splitCashBalances(seen);
+  const toRow = (book: typeof seen[number]): TileRow => ({
+    id: `book:${book.id}`, label: book.name, amount: book.balance,
+    detail: [book.landlordBuilding, book.holder && `${book.holder} giữ`].filter(Boolean).join(' · ') || undefined,
+    group: book.landlordBuilding === undefined ? 'company' : 'landlord',
+  });
+  const rows = [...company.map(toRow).sort(byAmount), ...held.map(toRow).sort(byAmount)];
   const holders = new Map<string, TileGroup>();
-  for (const book of seen) {
+  for (const book of company) {
     const label = book.holder || 'Chưa rõ người giữ';
     const group = holders.get(label) ?? { id: label, label, value: 0 };
     group.value += book.balance;
@@ -60,7 +65,8 @@ export function cashModel(books: readonly CashbookFact[], whole: WholeFund | nul
   const left = owed ? value - owed.rent - owed.fees : 0;
   return {
     kind: 'money', value, unit: '',
-    note: `trong ${formatCount(seen.length)} sổ${whole ? '' : ' bạn xem được'}${hidden ? `, thiếu ${formatCount(hidden)} sổ không được xem số dư` : ''}`,
+    ...(held.length ? { landlord: { label: 'Giữ hộ chủ nhà', value: heldTotal, companyLabel: 'Tiền công ty' } } : {}),
+    note: `trong ${formatCount(company.length)} sổ${whole ? '' : ' bạn xem được'}${hidden ? `, thiếu ${formatCount(hidden)} sổ không được xem số dư` : ''}`,
     rows, groups: [...holders.values()].sort((a, b) => b.value - a.value), groupsKind: 'money', groupsBy: 'Người giữ sổ',
     ...(owed ? {
       owed,
@@ -73,6 +79,11 @@ export function cashModel(books: readonly CashbookFact[], whole: WholeFund | nul
       },
     } : whole ? {} : { idle: 'Chỉ cộng các sổ bạn được xem số dư' }),
     facts: [
+      ...(held.length ? [
+        { label: 'Tiền công ty', value: fullMoney(value) },
+        { label: 'Giữ hộ chủ nhà', value: fullMoney(heldTotal) },
+        { label: hidden ? 'Tổng các sổ xem được' : 'Tổng mọi sổ', value: fullMoney(total) },
+      ] : []),
       ...(now ? [{ label: 'Thu hôm nay', value: fullMoney(now.into) }, { label: 'Chi hôm nay', value: fullMoney(now.out) }] : []),
       ...(before ? [{ label: 'Thu hôm qua', value: fullMoney(before.into) }, { label: 'Chi hôm qua', value: fullMoney(before.out) }] : []),
       ...(owed ? [
@@ -319,17 +330,25 @@ export interface ProfitFact {
   expense: number;
 }
 
-export function profitModel(buildings: readonly ProfitFact[], month: string, today: string): TileModel {
+export function profitModel(buildings: readonly ProfitFact[], month: string, today: string, shares: readonly LandlordIhomeProfitRow[] = []): TileModel {
   const income = buildings.reduce((all, row) => all + row.income, 0);
   const expense = buildings.reduce((all, row) => all + row.expense, 0);
-  const active = buildings.filter((row) => row.income !== 0 || row.expense !== 0);
+  const split = ihomeProfitOf(income - expense, shares, { months: [month], buildingIds: buildings.map(row => row.buildingId) });
+  const perBuilding = new Map(shares.filter(row => row.period_month.slice(0, 7) === month).map(row => [row.building_id, row]));
+  const active = buildings.filter((row) => row.income !== 0 || row.expense !== 0 || perBuilding.has(row.buildingId));
   const rows = active.map((row): TileRow => ({
     id: `profit:${row.buildingId}`, label: row.buildingName, amount: row.income - row.expense, late: row.income < row.expense,
-    detail: `Thu ${shortMoney(row.income)}, chi ${shortMoney(row.expense)}`, buildingId: row.buildingId, buildingName: row.buildingName,
+    detail: (perBuilding.has(row.buildingId)
+      ? `Công ty được ${shortMoney(row.income - row.expense - perBuilding.get(row.buildingId)!.landlord_share)} · ` : '')
+      + `Thu ${shortMoney(row.income)}, chi ${shortMoney(row.expense)}`,
+    buildingId: row.buildingId, buildingName: row.buildingName,
   })).sort((a, b) => (a.amount ?? 0) - (b.amount ?? 0) || byPlace(a, b));
   const losing = rows.filter((row) => row.late).length;
   return {
-    kind: 'money', value: income - expense, unit: '',
+    kind: 'money', value: split.profit, unit: '',
+    ...(split.operatedCount ? { landlord: {
+      label: 'Phần chủ nhà', value: split.landlordShare, companyLabel: split.provisional ? 'Công ty tạm tính' : 'Phần công ty',
+    } } : {}),
     note: active.length ? 'chưa trừ chi phí chung và lương quản lý' : `Tháng ${monthNumber(month)} chưa có thu chi`,
     rows, pair: [{ id: 'thu', label: 'Doanh thu', value: income }, { id: 'chi', label: 'Chi phí', value: expense }],
     idle: month >= today.slice(0, 7) ? 'Tháng chưa hết, số còn đổi theo phiếu thu chi' : 'Số theo phiếu thu chi tới lúc này',
@@ -337,6 +356,10 @@ export function profitModel(buildings: readonly ProfitFact[], month: string, tod
       { label: 'Doanh thu', value: fullMoney(income) },
       { label: 'Chi phí', value: fullMoney(expense) },
       { label: 'Doanh thu trừ chi phí', value: fullMoney(income - expense) },
+      ...(split.operatedCount ? [
+        { label: 'Phần chủ nhà', value: fullMoney(split.landlordShare) },
+        { label: split.provisional ? 'Công ty tạm tính' : 'Phần công ty', value: fullMoney(split.profit) },
+      ] : []),
       { label: 'Toà đang lỗ', value: `${formatCount(losing)} trên ${formatCount(active.length)}` },
     ],
   };

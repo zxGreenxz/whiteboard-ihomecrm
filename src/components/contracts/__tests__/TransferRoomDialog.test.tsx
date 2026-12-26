@@ -6,8 +6,9 @@ import { TransferRoomDialog } from '../TransferRoomDialog';
 import { assetLine, handoverRecord, handoverState, resetHandoverState } from './assetHandoversFixture';
 
 const h = vi.hoisted(() => ({
-  rooms: vi.fn(), quote: vi.fn(), mutate: vi.fn(), refetch: vi.fn(), close: vi.fn(), pending: false,
+  history: vi.fn(), rooms: vi.fn(), quote: vi.fn(), mutate: vi.fn(), refetch: vi.fn(), close: vi.fn(), pending: false,
 }));
+vi.mock('@/hooks/contracts/useContractDetailData', () => ({ useContractHistory: h.history }));
 vi.mock('@/hooks/useContractOperations', () => ({
   useTransferRoom: () => ({ mutate: h.mutate, isPending: h.pending }),
 }));
@@ -40,10 +41,20 @@ const quote = { period_start: '2026-10-01', period_end: '2026-10-31', old_days: 
   required_deposit: 130, held_deposit: 90, deposit_shortfall: 40, deposit_surplus: 0,
   period_rent: 230, billed_rent: 250, rent_delta: -20, invoice_id: id(25), invoice_status: 'APPROVED', quote_key: 'cccccccccccccccccccccccccccccccc' };
 beforeEach(() => {
-  vi.clearAllMocks(); h.pending = false; loadRooms(); resetHandoverState();
+  vi.clearAllMocks(); h.history.mockReturnValue({ data: [] }); h.pending = false; loadRooms(); resetHandoverState();
   h.quote.mockImplementation(input => ({ data: input ? quote : undefined, isError: false, refetch: h.refetch }));
 });
 afterEach(cleanup);
+
+it('nêu đúng giá đang tính và kỳ bắt đầu giá gia hạn dù hợp đồng từ danh sách chỉ có giá mới', () => {
+  h.history.mockReturnValue({ data: [{ type: 'extension', details: {
+    id: id(23), status: 'COMPLETED', created_at: '2026-12-05', old_end_date: '2099-02-28',
+    old_rent_price: 4500000, rent_effective_from: '2099-03-01', rent_effective_month: '2099-03',
+  } }] });
+  render(dialog({ ...contract, rent_price: 4700000 }));
+  expect(screen.getByText('Giá 4.700.000đ tính từ hoá đơn tháng 3/2099. Trước đó 4.500.000đ.')).toBeTruthy();
+  expect(screen.queryByText('Giá thuê hiện tại:')).toBeNull();
+});
 
 it('chỉ đọc khi mở, chỉ cho chọn phòng trống khác trong tòa của hợp đồng', () => {
   const ui = render(dialog(contract, false));

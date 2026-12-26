@@ -1,5 +1,10 @@
 /** Các hook đọc ô của mặt «Quỹ và vận hành». Quy tắc tính nằm ở fundMetrics.ts. */
+import { useLayoutEffect, useMemo } from 'react';
+import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAccountsWithBalance } from '@/hooks/useAccounts';
+import { useAuth } from '@/hooks/useAuth';
+import { useLandlordIhomeProfit, useLandlordOperations } from '@/hooks/useLandlordSettlement';
+import { landlordBookNames } from '@/lib/landlordSettlement';
 import {
   useInvoicesMadeOn, useJobsDueOn, useMonthMeters, useNetworkFleet, useOldDebtPayments, useOldDebts, useOwnerCashbooks,
 } from '@/hooks/useBangChinhFund';
@@ -66,6 +71,7 @@ function useCashOn(day: string, enabled: boolean) {
 
 const useCash = (scope: BoardScope): TileReading => {
   const books = useAccountsWithBalance(EVERY_BOOK);
+  const operations = useLandlordOperations();
   // Sổ đã ngưng dùng mà hết tiền thì chỉ còn để tra cứu.
   const open = (books.data?.data ?? []).filter((book) => !(book.stopped_at && book.current_amount === 0));
   // Người chỉ đọc được vài sổ thì số dư không phải tiền của cả công ty: không đem trừ khoản phải trả của mọi toà.
@@ -73,9 +79,11 @@ const useCash = (scope: BoardScope): TileReading => {
   const { owed, failed } = useOwedThisMonth(scope, whole);
   const today = useCashOn(scope.today, whole);
   const before = useCashOn(yesterday(scope.today), whole);
-  const reading = read([books], () => {
+  const reading = read([books, operations], () => {
+    const held = landlordBookNames(operations.data);
     const model = cashModel(open.map((book) => ({
       id: book.id, name: book.name, holder: book.owner_name ?? '', balance: book.current_amount,
+      landlordBuilding: held.get(book.id),
     })), whole ? {
       owed,
       today: today.data ? { into: today.data.totalIncome, out: today.data.totalExpense } : null,
@@ -88,6 +96,7 @@ const useCash = (scope: BoardScope): TileReading => {
       ...(today.error && !today.data ? { idle: 'Chưa tải được thu chi hôm nay' } : {}),
     });
   });
+  if (operations.error && operations.data === undefined) return { ...reading, model: null, error: 'Chưa tách được tiền chủ nhà' };
   if ((books.data?.totalCount ?? 0) > EVERY_BOOK.pageSize) {
     return { ...reading, model: null, error: 'Có nhiều sổ quỹ hơn mức đọc được một lần' };
   }
@@ -158,9 +167,30 @@ const useOldDebt = (scope: BoardScope): TileReading => {
 const useProfit = (scope: BoardScope): TileReading => {
   const [from, until] = monthRange(scope.month);
   const profit = useMonthlyBuildingProfit(from, yesterday(until));
-  return read([profit], () => profitModel((profit.data ?? []).filter((row) => inScope(scope, row.building_id)).map((row) => ({
+  const shares = useLandlordIhomeProfit(from, from);
+  const { data: user } = useAuth();
+  const client = useQueryClient();
+  // Giữ trọn lần đọc đã đủ cả hai nguồn, kể cả khi mở lại trang giữa lúc mất mạng.
+  const key = useMemo(() => ['bang-chinh-profit-snapshot', user?.id, scope.organizationId, scope.month, [...scope.scopeIds].sort()],
+    [user?.id, scope.organizationId, scope.month, scope.scopeIds]);
+  const last = useQuery<{ model: TileModel; updatedAt: number }>({
+    queryKey: key, queryFn: skipToken, gcTime: 60 * 60 * 1000,
+  });
+  const reading = read([profit, shares], () => profitModel((profit.data ?? []).filter((row) => inScope(scope, row.building_id)).map((row) => ({
     buildingId: row.building_id, buildingName: row.building_name, income: row.total_income, expense: row.total_expense,
-  })), scope.month, scope.today));
+  })), scope.month, scope.today, shares.data));
+  const failed = !!(profit.error || shares.error || profit.isPaused || shares.isPaused);
+  useLayoutEffect(() => {
+    if (user?.id && !failed && !reading.refreshing && reading.model && last.data?.updatedAt !== reading.updatedAt) {
+      client.setQueryData(key, { model: reading.model, updatedAt: reading.updatedAt });
+    }
+  }, [client, key, user?.id, failed, reading.refreshing, reading.model, reading.updatedAt, last.data?.updatedAt]);
+  if (!failed && !reading.refreshing) return reading;
+  if (last.data) {
+    return { ...reading, ...last.data, stale: failed, error: null };
+  }
+  const error = shares.error || shares.isPaused ? 'Chưa tách được tiền chủ nhà' : failed ? reading.error ?? 'Chưa tải được lợi nhuận' : null;
+  return { ...reading, model: null, stale: false, error };
 };
 
 const useUnreadMeters = (scope: BoardScope): TileReading => {

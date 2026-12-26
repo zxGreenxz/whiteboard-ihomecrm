@@ -544,3 +544,15 @@ describe('v2 Excel support uses the requested month', () => {
     expect(form.rent_support_context).toMatchObject({ version: 1, expected_plan_revision: 2, manual_discount_amount: '0' });
   });
 });
+
+it('ưu tiên tiền chuyển phòng, sau đó giá đang chờ rồi mới đến giá hiện hành', () => {
+  const args = {
+    contracts: [{id:'c1',room_id:'r1',rent_price:4700000,room:{name:'P101'}}] as RawContract[],
+    meterByRoom:new Map(),lastReading:new Map(),creditByContract:new Map(),invoiceCountByContract:new Map(),
+    previousDebtByContract:new Map(),defaults:DEFAULTS,
+  };
+  expect(buildExcelRows(args)[0].rent_price).toBe(4700000);
+  const before = {...args,monthRents:{c1:4500000}};
+  expect(buildExcelRows(before)[0].rent_price).toBe(4500000);
+  expect(buildExcelRows({...before,transferRents:{c1:4850000}})[0]).toMatchObject({rent_price:4850000,transferPeriodRent:4850000});
+});

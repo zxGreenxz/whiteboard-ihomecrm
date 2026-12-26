@@ -49,7 +49,8 @@ import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { AlertTriangle } from "lucide-react";
 import AttachmentUpload from "@/components/income-expenses/AttachmentUpload";
-import { getSessionUser } from "@/lib/authSession";
+import { useAuth } from "@/hooks/useAuth";
+import { NO_DEPOSIT_ACCOUNT, selectDepositAccounts } from "@/lib/depositAccounts";
 import { useCreateRoomReservation } from "@/hooks/useRoomReservations";
 import { ExitHoldRoomBanner } from "@/components/contracts/ExitHoldRoomBanner";
 import { useContractExitEarlyTerms } from "@/hooks/contracts/useContractExitEarlyTerms";
@@ -150,7 +151,7 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId }: Creat
   const [completed, setCompleted] = useState<{reservationId:string|null;voucherIds:string[]}|null>(null);
   const { attachmentsBlocked, trackAttachment } = useAttachmentGuard();
   const [submitting, setSubmitting] = useState(false);
-  const [myUserId, setMyUserId] = useState<string | null>(null);
+  const myUserId = useAuth().data?.id;
   // Ảnh chứng từ giữ ngoài react-hook-form: AttachmentUpload đã tự quản lý
   // upload/xoá trên storage và chỉ trả về mảng URL — cùng khuôn CommissionVoucherModal.
   const [depositAttachments, setDepositAttachments] = useState<string[]>([]);
@@ -161,25 +162,9 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId }: Creat
   const roomsQuery=useRooms(undefined, { enabled: open });
   const {data:rooms=[]}=roomsQuery;
   const accountsQuery=useAccounts({ enabled: open });
-  const {data:accounts=[]}=accountsQuery;
-
-  useEffect(() => {
-    let active = true;
-    getSessionUser().then((u) => {
-      if (active) setMyUserId(u?.id ?? null);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  // Sổ quỹ xếp sổ của chính mình lên trước — người thu cọc hầu như luôn ghi vào
-  // sổ mình giữ, nhưng vẫn thấy đủ sổ khác (kể cả sổ CỌC ảo) để chọn tay.
-  const sortedAccounts = useMemo(() => {
-    const mine = accounts.filter((a) => a.user_id === myUserId);
-    const others = accounts.filter((a) => a.user_id !== myUserId);
-    return [...mine, ...others];
-  }, [accounts, myUserId]);
+  // Chỉ sổ thật đang dùng, xếp sổ của người nhận lên trước.
+  const sortedAccounts = useMemo(() => selectDepositAccounts(accountsQuery.data ?? [], myUserId),
+    [accountsQuery.data, myUserId]);
 
   const form = useForm<DepositFormValues>({
     shouldFocusError: false,
@@ -210,6 +195,14 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId }: Creat
   }, [open, initialRoomId, form]);
 
   // ── Giá phòng: mặc định hệ thống, sửa tay thì đánh dấu ────────────────────
+  const accountOwner = useRef(myUserId);
+  useEffect(() => {
+    const current = form.getValues("account_id");
+    if (current && (accountOwner.current !== myUserId || !sortedAccounts.some(a => a.id === current))) {
+      form.setValue("account_id", "");
+    }
+    accountOwner.current = myUserId;
+  }, [form, myUserId, sortedAccounts]);
   const selectedRoomId = form.watch("room_id");
   const holdQuery=useDepositIncomeHold(selectedRoomId,open);
   const pass=useDepositPassNotice(holdQuery.occupancy,form.watch('intended_move_in_on') || '');
@@ -300,7 +293,7 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId }: Creat
       // Sổ quỹ do người tạo CHỌN (quyết định chủ 20/08/2026) — không còn đường
       // tự lấy sổ mặc định / sổ CỌC ảo ngầm.
       const accId: string = data.account_id;
-      if (!accId) {
+      if (!sortedAccounts.some(a => a.id === accId)) {
         throw new Error("Chưa chọn sổ quỹ ghi cọc.");
       }
 
@@ -706,6 +699,9 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId }: Creat
                         ))}
                       </SelectContent>
                     </Select>
+                    {accountsQuery.data && !accountsQuery.isError && !sortedAccounts.length && (
+                      <p className="text-sm text-muted-foreground">{NO_DEPOSIT_ACCOUNT}</p>
+                    )}
                     <FormMessage />
                   </FormItem>
                 )}

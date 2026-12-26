@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import { Search } from 'lucide-react';
 import type { PermsLike } from '@/lib/permissionCheck';
 import { formatCount, fullMoney, shortMoney } from './format';
@@ -11,6 +11,11 @@ import { TILE_CATALOG } from './tileCatalog';
 import type { TileId, TileModel, TileRow } from './types';
 
 const ROWS_FIRST = 10;
+
+function meaningOf(tileId: TileId, model: TileModel) {
+  const spec = TILE_CATALOG[tileId];
+  return model.landlord && spec.meaningWhenSeparated ? spec.meaningWhenSeparated : spec.meaning;
+}
 
 interface QuickRowProps {
   tileId: TileId;
@@ -117,10 +122,13 @@ export function QuickList({ tileId, model, today, perms, page, pageTitle, fee, s
         )}
         {!model.unpaid && shown.length > 0 && (
           <ul className="bc-q-rows" aria-label={TILE_CATALOG[tileId].title}>
-            {shown.map((row) => (
-              <QuickRow
-                key={row.id} tileId={tileId} row={row} model={model} today={today} perms={perms} page={page} most={most} onOpen={onOpen}
-              />
+            {shown.map((row, index) => (
+              <Fragment key={row.id}>
+                {tileId === 'tien-quy' && model.landlord && shown[index - 1]?.group !== row.group && (
+                  <li className="bc-cash-group">{row.group === 'landlord' ? 'Giữ hộ chủ nhà' : 'Tiền công ty'}</li>
+                )}
+                <QuickRow tileId={tileId} row={row} model={model} today={today} perms={perms} page={page} most={most} onOpen={onOpen} />
+              </Fragment>
             ))}
           </ul>
         )}
@@ -136,7 +144,7 @@ export function QuickList({ tileId, model, today, perms, page, pageTitle, fee, s
         {everything.length === 0 && (
           <div className="bc-q-nothing">
             <b>{NOTHING[tileId]}</b>
-            <p>{TILE_CATALOG[tileId].meaning}</p>
+            <p>{meaningOf(tileId, model)}</p>
           </div>
         )}
         {short && (
@@ -177,7 +185,7 @@ export function QuickNumbers({ tileId, model }: { tileId: TileId; model: TileMod
           ))}
         </section>
       )}
-      <p className="bc-q-meaning">{TILE_CATALOG[tileId].meaning}</p>
+      <p className="bc-q-meaning">{meaningOf(tileId, model)}</p>
     </div>
   );
 }

@@ -11,6 +11,10 @@ import NotificationPreferencesCard from './NotificationPreferencesCard';
 beforeEach(()=>{vi.clearAllMocks();
  m.prefs={E1:{event_key:'E1',...row(false,true)},E2:{event_key:'E2',...row(true,true)},E3:{event_key:'E3',...row(true,true)},E4:{event_key:'E4',...row(true,true)},E5:{event_key:'E5',...row(true,true)},E6:{event_key:'E6',...row(true,true)},LIFECYCLE:{event_key:'LIFECYCLE',...row(false,true)},CONTRACT_EXPIRY:{event_key:'CONTRACT_EXPIRY',...row(true,false)}};});
 afterEach(cleanup);
+it('chỉ giải thích cách đưa việc và các họ nhắc có công tắc vào tin sáng',()=>{
+ render(<NotificationPreferencesCard organizationId="org-a"/>);
+ expect(screen.getAllByText(/đưa phần này vào tin sáng/)).toHaveLength(3); // E4, LIFECYCLE, CONTRACT_EXPIRY
+});
 const sw=(name:string)=>screen.getByRole('switch',{name}) as HTMLButtonElement;
 
 it('gạt một công tắc chỉ gửi đúng khoá × trường đó',()=>{
