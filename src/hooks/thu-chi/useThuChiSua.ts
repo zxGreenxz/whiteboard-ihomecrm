@@ -58,7 +58,7 @@ export function useThuChiSua(options: TuyChonThuChi = {}) {
     onSuccess: (ketQua, vars) => {
       if (options.deferFeedback) return;
       // Phiếu chưa vào sổ thì sổ quỹ không đổi: chỉ làm mới các màn đọc phiếu, không kéo lại những câu nặng.
-      if (ketQua.postingId || vars.attachmentUrls?.length) lamMoi();
+      if (ketQua.postingId || vars.attachmentUrls?.length || vars.items || 'business_result_accounting' in (vars.patch ?? {})) lamMoi();
       else for (const queryKey of VOUCHER_QUERY_KEYS) void client.invalidateQueries({ queryKey });
       baoDaSua(ketQua);
     },

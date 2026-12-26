@@ -72,6 +72,16 @@ export function thanHamSong(ten, { truoc } = {}) {
       song = { tep: tep || 'baseline', dau: con.slice(0, a), than: con.slice(a, b), cuoi: `${nhan[1]};`, va: [] };
       loi = null; // chép lại trọn thân thì mẩu vá không khớp ở trước đó hết ý nghĩa
     }
+    // Bản tháng 11 đã thêm chốt giữ chỗ bằng DO $revision$, trước khi có mẫu $va_than_ham$.
+    // Đọc nguyên đoạn từ migration để các lần vá sau kiểm đúng thân đang chạy.
+    if (ham === 'app_private.commission_reason_revise_before_v1' && tep === '20261125133852_unified_deposit_voucher_workflow.sql') {
+      const guard = sql.split('guard text:=$guard$')[1]?.split('$guard$')[0];
+      const anchor = "PERFORM app_private.begin_ie_flex_write_v1(p_voucher, 'REVISE');";
+      if (!song || !guard || song.than.split(anchor).length !== 2) throw new Error(`${ham}: thiếu chốt giữ chỗ`);
+      const than = song.than.replace(anchor, () => guard + anchor);
+      if (md5(than) !== '2579cf30c46826a4b96286164e786634') throw new Error(`${ham}: lệch thân sau chốt giữ chỗ`);
+      song = { ...song, than, va: [...song.va, tep] };
+    }
     for (const v of mauVaCua(sql).filter((x) => x.ten === ham)) {
       const dang = song && md5(song.than);
       if (dang === v.md5Moi) continue;

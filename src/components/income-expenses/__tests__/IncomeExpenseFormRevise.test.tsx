@@ -34,7 +34,8 @@ vi.mock('@/hooks/income-expenses/financeV2Mutations', () => ({
   useMyCashbookAccessV2: () => ({ data: undefined }),
 }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ data: { id: 'u1' } }) }));
-vi.mock('@/hooks/useIsAdmin', () => ({ useIsAdmin: () => ({ data: false }) }));
+const role = vi.hoisted(() => ({ admin: false }));
+vi.mock('@/hooks/useIsAdmin', () => ({ useIsAdmin: () => ({ data: role.admin }) }));
 vi.mock('@/hooks/useIsCompanyOwner', () => ({ useIsCompanyOwner: () => ({ data: false }) }));
 vi.mock('@/hooks/use-mobile', () => ({ useIsMobile: () => false }));
 vi.mock('@/hooks/useIncomeExpenseFormScope', () => ({
@@ -89,6 +90,7 @@ const moForm = (v: IncomeExpenseWithRelations) =>
 const nutLuu = () => screen.getByTestId('ie-form-save') as HTMLButtonElement;
 
 beforeEach(() => {
+  role.admin = false;
   h.retrySlots.mockReset();h.slots={data:[],status:'success',fetchStatus:'idle',isLoading:false,isError:false,error:null,refetch:h.retrySlots};
   h.fetching=false; h.error=false;h.contractError=false; h.create.mockReset(); h.postLock={ data: undefined }; h.postLockArgs=null;
   h.revise.mockReset().mockResolvedValue({ voucherId: 'v1', changed: true });
@@ -196,6 +198,56 @@ describe('Form sửa phiếu đã chi', () => {
   /** Ô ngày gồm ba phần; phần đầu là ngày trong tháng. */
   const oNgay = () => document.querySelector<HTMLInputElement>('input[name="voucher_date"]')!;
   const ten = () => screen.getByDisplayValue('Chi sửa ống nước') as HTMLInputElement;
+
+  const hoaHong = (over: Partial<IncomeExpenseWithRelations> = {}) => phieu({
+    system_source: 'contract.commission', commission_kind: 'broker', contract_id: 'hd1', posting_mode: 'CASHBOOK',
+    items: [{ ...phieu().items[0], start_date: '2026-09-20', end_date: '2026-09-20' }], ...over,
+  });
+  const ky = () => Array.from(document.querySelectorAll<HTMLInputElement>('input[type="month"]'));
+  const quyenKy = { locked: { items: 'Theo hợp đồng.', amount: 'Theo hợp đồng.', place: 'Theo hợp đồng.' }, needReason: true, brokerAccounting: true };
+
+  it.each([false, true])('admin sửa kỳ và KQKD hoa hồng, giữ nguyên hợp đồng và loại, đã chi = %s', async (paid) => {
+    role.admin = true;
+    if (paid) traLoi(quyenKy);
+    moForm(hoaHong(paid ? { approval_status: 'APPROVED', posting_status: 'POSTED', posting_version: 2 } : { account_id: null }));
+    expect(ky().map(o => o.disabled)).toEqual([false, false]);
+    expect(screen.queryByRole('button', { name: /Thêm hạng mục/ })).toBeNull();
+    expect((screen.getByPlaceholderText('Số tiền') as HTMLInputElement).disabled).toBe(paid);
+    fireEvent.change(ky()[0], { target: { value: '2026-10' } });
+    fireEvent.change(ky()[1], { target: { value: '2026-10' } });
+    fireEvent.click(screen.getByTestId('kqkd-switch'));
+    const reason = screen.getByTestId('revision-reason');
+    fireEvent.change(reason, { target: { value: '1234567' } });
+    fireEvent.click(nutLuu());
+    await waitFor(() => expect(reason.getAttribute('aria-invalid')).toBe('true'));
+    expect(h.revise).not.toHaveBeenCalled();
+    fireEvent.change(reason, { target: { value: 'Đổi tháng ghi nhận' } });
+    fireEvent.click(nutLuu());
+    await waitFor(() => expect(h.revise).toHaveBeenCalledOnce());
+    expect(h.revise.mock.calls[0][0]).toEqual({
+      voucherId: 'v1', patch: { business_result_accounting: false }, expectedApprovalVersion: 5,
+      ...(paid ? { expectedPostingVersion: 2 } : {}), reason: 'Đổi tháng ghi nhận',
+      items: [{ income_expense_type_id: 't1', description: null, quantity: 1, unit_price: 500000, start_date: '2026-10-01', end_date: '2026-10-31' }],
+    });
+  });
+
+  it.each([[false, 'broker'], [true, 'sale']] as const)('không mở kỳ hoa hồng sai quyền hoặc sai loại, admin=%s, loại=%s', (admin, kind) => {
+    role.admin = admin;
+    moForm(hoaHong({ commission_kind: kind }));
+    expect(ky().map(o => o.disabled)).toEqual([true, true]);
+    expect(screen.getByTestId('kqkd-switch').hasAttribute('disabled')).toBe(true);
+  });
+
+  it('phiếu hoa hồng đã chi vẫn kiểm cả kỳ gốc và kỳ mới dù tắt KQKD', () => {
+    role.admin = true; traLoi(quyenKy);
+    h.postLock = { data: { locked: [{ building_id: 'b1', building_name: 'Toà A', month: '2026-08-01', locked_at: '2026-09-03T03:00:00+00:00' }] } };
+    moForm(hoaHong({ approval_status: 'APPROVED', posting_status: 'POSTED', posting_version: 2 }));
+    fireEvent.click(screen.getByTestId('kqkd-switch'));
+    fireEvent.change(ky()[0], { target: { value: '2026-08' } });
+    expect(h.postLockArgs).toMatchObject({ enabled: true, months: ['2026-08-01', '2026-09-01'] });
+    expect(nutLuu().disabled).toBe(true);
+    expect(screen.getByTestId('ie-form-profit-locked').textContent).toContain('08/2026');
+  });
 
   it('mở cùng biểu mẫu, ô ngày và sổ theo sổ quỹ; mở rồi Lưu không đổi gì thì không gọi máy chủ', async () => {
     traLoi();

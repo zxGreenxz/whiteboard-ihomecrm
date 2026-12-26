@@ -4,6 +4,7 @@
 // Test bám hợp đồng: mã lỗi, trạng thái phiếu, bút toán, số dư từng sổ, lịch sử. Không ghim câu chữ báo lỗi.
 // Nguồn của phiếu hệ thống ở đây chỉ là nhãn gắn vào phiếu tay: chưa phủ hồ sơ lương, hoa hồng, trả phòng, chia lợi nhuận thật.
 import { readFileSync, readdirSync } from 'node:fs';
+import { thanHamSong } from '../lib/than-ham-song.mjs';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { CHU, CTY, GIU_A, GIU_AB, LAP, LOAI_CHI, NGOAI, NGUONG, SO_A, SO_B, SO_KHAC, SO_KHOA, SO_SAP_CHOT, TOA, homNay, id, lenh, maBam, moNen } from './mot-duong-thu-chi-nen.mjs';
 
@@ -461,6 +462,9 @@ describe('migration', () => {
     const c = await n.pool.connect();
     try {
       await c.query('BEGIN');
+      // Chỉ trong giao dịch này, kiểm lần chạy lại ở đúng phiên bản trước bản vá kỳ hoa hồng.
+      const truoc = readdirSync('supabase/migrations').find(f => f.endsWith('_admin_ky_kqkd_hoa_hong_moi_gioi.sql'));
+      await c.query(thanHamSong('app_private.ie_revise_scope_delta_guard', { truoc }).sql);
       await c.query(khoi('va_than_ham'));
       const { rows: [{ dn }] } = await c.query("SELECT pg_get_functiondef('public.thu_chi_thao_tac_v1(uuid[])'::regprocedure) dn");
       await c.query(dn.replace('\nBEGIN\n', '\nBEGIN\n  -- bản sửa nóng\n'));
