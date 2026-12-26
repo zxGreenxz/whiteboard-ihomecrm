@@ -41,6 +41,7 @@ export default function SaleDepositPage({ token, initialRoomId, onClose, backReq
   const busy = readingProof || readingTransfer || readingQR;
   const [sent, setSent] = useState('');
   const requestId = useRef('');
+  const [pendingLabel, setPendingLabel] = useState('');
   const sending = useRef(false);
   const { register, watch, setValue, setError, clearErrors, handleSubmit, reset,
     formState: { errors, isSubmitting, isDirty } } = useForm<SaleDeposit>({
@@ -66,7 +67,12 @@ export default function SaleDepositPage({ token, initialRoomId, onClose, backReq
   const dirty = !sent && (isDirty || busy || isSubmitting);
   useEffect(() => {
     // Nếu mạng mất sau khi gửi, chỉ tạo mã yêu cầu mới khi sửa nội dung.
-    const listener = watch(() => { if (!sending.current) requestId.current = ''; });
+    const listener = watch(() => {
+      if (!sending.current) {
+        requestId.current = '';
+        setPendingLabel('');
+      }
+    });
     return () => listener.unsubscribe();
   }, [watch]);
 
@@ -97,14 +103,21 @@ export default function SaleDepositPage({ token, initialRoomId, onClose, backReq
     if (!dirty || confirmDiscard()) onClose();
   };
   const submit = handleSubmit(async values => {
-    if (busy || sending.current || sent || !room || room.id !== values.roomId || !building) return;
+    if (busy || sending.current || sent) return;
+    // Nếu lần gửi trước chưa rõ kết quả, vẫn có thể đối chiếu đúng mã cũ sau khi phòng ngừng sale.
+    const label = room && building && room.id === values.roomId
+      ? 'Phòng ' + room.code + ' · ' + building.name
+      : requestId.current && pendingLabel;
+    if (!label) return;
     sending.current = true;
     try {
       requestId.current ||= crypto.randomUUID();
       await submitSaleDeposit(token, requestId.current, values);
-      setSent('Phòng ' + room.code + ' · ' + building.name);
+      setSent(label);
       reset();
     } catch (error) {
+      const rejected = error instanceof DepositApiError && error.status >= 400 && error.status < 500;
+      setPendingLabel(rejected ? '' : label);
       setError('root', { message: feedback(error) });
       if (error instanceof DepositApiError && [409, 403].includes(error.status)) void query.refetch();
     } finally { sending.current = false; }
@@ -164,10 +177,17 @@ export default function SaleDepositPage({ token, initialRoomId, onClose, backReq
               {field('identity', 'CCCD khách', <Input {...attrs('identity')} {...register('identity')} inputMode="numeric" maxLength={20} placeholder="12 chữ số" />)}
               {field('amount', 'Số tiền khách đã cọc', <div className="relative">
                 <Input {...attrs('amount')} {...amount} inputMode="numeric" className="pr-7 tabular-nums" placeholder="0"
+                  onPaste={event => {
+                    const text = event.clipboardData.getData('text');
+                    if (/^(?:\d{1,15}|[1-9]\d{0,2}(?:\.\d{3}){1,4})$/.test(text)) return;
+                    event.preventDefault();
+                    setValue('amount', '', { shouldDirty: true });
+                    setError('amount', { message: 'Dán số tiền nguyên, ví dụ 1.500.000.' });
+                  }}
                   onChange={event => {
                     const input = event.currentTarget;
                     const digits = input.value.replace(/\./g, '').replace(/^0+(?=\d)/, '');
-                    if (/^\d*$/.test(digits)) {
+                    if (/^\d{0,15}$/.test(digits)) {
                       const trailing = input.value.slice(input.selectionStart ?? input.value.length).replace(/\./g, '').length;
                       input.value = digits.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
                       const position = Math.max(0, input.value.length - trailing - Math.floor(trailing / 3));
@@ -215,8 +235,9 @@ export default function SaleDepositPage({ token, initialRoomId, onClose, backReq
           <div className="sd-actions">
             <p className="sd-hint">Kiểm tra tài khoản trước khi gửi cho quản lý.</p>
             {errors.root && <p className="sd-error" role="alert">{errors.root.message}</p>}
-            <Button type="submit" disabled={busy || !room || isSubmitting} className="sd-submit">
-              {busy ? 'Đang xử lý tệp…' : isSubmitting ? 'Đang gửi…' : 'Gửi giấy cọc'}
+            <Button type="submit" disabled={busy || (!room && !pendingLabel) || isSubmitting} className="sd-submit">
+              {busy ? 'Đang xử lý tệp…' : isSubmitting ? 'Đang gửi…'
+                : !room && pendingLabel ? 'Kiểm tra lần gửi trước' : 'Gửi giấy cọc'}
             </Button>
           </div>
         </fieldset>

@@ -232,6 +232,23 @@ describe('Sale gửi giấy cọc cho quản lý', () => {
     expect(formAt(2).get('note')).toBe('Đổi nội dung');
   });
 
+  it('đối chiếu cùng mã nếu mất phản hồi rồi phòng ngừng sale, không hiện lại phòng ẩn', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    render(<QueryClientProvider client={client}><SaleDepositPage token="test" onClose={vi.fn()} initialRoomId={roomB} /></QueryClientProvider>);
+    await fill();
+    submit.mockRejectedValueOnce(new TypeError('offline'));
+    click(send);
+    await screen.findByText(/Chưa xác nhận được/);
+    readRooms.mockResolvedValueOnce(ok([offers[0]]));
+    await client.invalidateQueries({ queryKey: ['sale-deposit-offers', 'test'] });
+    const checkPrevious = await screen.findByRole('button', { name: 'Kiểm tra lần gửi trước' });
+    expect(within(screen.getByRole('group', { name: 'Phòng có thể chọn' })).getAllByRole('button')).toHaveLength(1);
+    fireEvent.click(checkPrevious);
+    await screen.findByText('Đã gửi giấy cọc');
+    expect(formAt(1).get('requestId')).toBe(formAt(0).get('requestId'));
+    expect(formAt(1).get('roomId')).toBe(roomB);
+  });
+
   it('phòng ngừng sale sau khi mở, tải lại và giữ thông tin để chọn lại đúng phòng', async () => {
     mount();
     await fill();
@@ -250,6 +267,17 @@ describe('Sale gửi giấy cọc cho quản lý', () => {
     expect(formAt(0).get('roomId')).toBe(roomB);
     expect(formAt(1).get('roomId')).toBe(roomA);
     expect(formAt(1).get('requestId')).not.toBe(formAt(0).get('requestId'));
+  });
+
+  it('không tự đổi tiền dán sai nhóm hàng nghìn thành một số tiền khác', async () => {
+    mount();
+    await fill();
+    expect(fireEvent.paste(field(amountLabel), { clipboardData: { getData: () => '10.25' } })).toBe(false);
+    expect(field(amountLabel).value).toBe('');
+    expect(screen.getByText(/Dán số tiền nguyên/)).toBeTruthy();
+    click(send);
+    await screen.findByText('Nhập số tiền cọc lớn hơn 0.');
+    expect(submit).not.toHaveBeenCalled();
   });
 
   it.each(['', '0'])('không gửi khi số tiền khách đã cọc là "%s" dù đã đủ các mục khác', async invalid => {
