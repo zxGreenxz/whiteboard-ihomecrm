@@ -1,6 +1,6 @@
 import { networkFeedback } from "@/lib/network-center/feedback";
 import { Camera, CheckCircle2 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { Table, TableBody, TableCaption, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import type { NetworkCenterController } from "@/hooks/network-center/useNetworkCenter";
@@ -9,6 +9,8 @@ import { backupAgeText } from "@/lib/network-center/model";
 import { ConfigDiffDialog } from "../ConfigDiffDialog";
 import { ExecuteButton } from "../ExecuteGuard";
 import { NetworkStatus } from "../NetworkStatus";
+import { networkDateTime } from "./networkDisplay";
+import { NetworkPage } from "./NetworkPage";
 
 const revisionSourceLabel = {
   scheduled: "Lịch tự động",
@@ -17,12 +19,14 @@ const revisionSourceLabel = {
 } as const;
 
 export function BackupsTab({ site, controller }: { site: NetworkBuilding; controller: NetworkCenterController }) {
+  const pending = useRef(false);
   const [capturing, setCapturing] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState("");
   const [uncertain, setUncertain] = useState(false);
   const capture = async () => {
-    if (capturing || uncertain) return;
+    if (pending.current || uncertain) return;
+    pending.current = true;
     setCapturing(true);
     setError("");
     setResult("");
@@ -34,6 +38,7 @@ export function BackupsTab({ site, controller }: { site: NetworkBuilding; contro
       setError(feedback.description);
       setUncertain(feedback.outcome === "unknown");
     } finally {
+      pending.current = false;
       setCapturing(false);
     }
   };
@@ -54,13 +59,18 @@ export function BackupsTab({ site, controller }: { site: NetworkBuilding; contro
       {error ? <p className="nc-form-error" role="alert">{error}</p> : null}
       {result ? <p role="status">{result}</p> : null}
       <div className="nc-backup-summary"><NetworkStatus kind={site.backupStatus} label={site.backupAgeHours < 0 ? "Chưa có bản sao lưu" : `Bản mới nhất ${backupAgeText(site.backupAgeHours)}`} /><span><CheckCircle2 /> Mã băm và nội dung so sánh chỉ dùng dữ liệu đã làm sạch.</span></div>
-      <Table phoneCards>
-        <TableCaption className="sr-only">Các bản cấu hình đã làm sạch</TableCaption>
-        <TableHeader><TableRow><TableHead scope="col">Bản cấu hình</TableHead><TableHead scope="col">Thời điểm</TableHead><TableHead scope="col">Nguồn</TableHead><TableHead scope="col">SHA-256</TableHead><TableHead scope="col">Thay đổi</TableHead></TableRow></TableHeader>
-        <TableBody>{site.revisions.map((revision) => (
-          <TableRow key={revision.id}><TableHead scope="row"><strong>{revision.label}</strong></TableHead><TableCell>{new Date(revision.capturedAt).toLocaleString("vi-VN")}</TableCell><TableCell>{revisionSourceLabel[revision.source]}</TableCell><TableCell><code>{revision.hash}</code></TableCell><TableCell>{revision.changeCount}</TableCell></TableRow>
-        ))}</TableBody>
-      </Table>
+      {site.revisions.length < 2 ? <p className="nc-footnote">Cần ít nhất hai bản sao lưu để so sánh.</p> : null}
+      {site.revisions.length > 0 ? (
+        <NetworkPage items={site.revisions}>{(rows) => (
+          <Table phoneCards>
+            <TableCaption className="sr-only">Các bản cấu hình đã làm sạch</TableCaption>
+            <TableHeader><TableRow><TableHead scope="col">Bản cấu hình</TableHead><TableHead scope="col">Thời điểm</TableHead><TableHead scope="col">Nguồn</TableHead><TableHead scope="col">SHA-256</TableHead>{controller.isDemo && <TableHead scope="col">Thay đổi</TableHead>}</TableRow></TableHeader>
+            <TableBody>{rows.map((revision) => (
+              <TableRow key={revision.id}><TableHead scope="row"><strong>{revision.label}</strong></TableHead><TableCell>{networkDateTime(revision.capturedAt)}</TableCell><TableCell>{revisionSourceLabel[revision.source]}</TableCell><TableCell><code>{revision.hash}</code></TableCell>{controller.isDemo && <TableCell>{revision.changeCount}</TableCell>}</TableRow>
+            ))}</TableBody>
+          </Table>
+        )}</NetworkPage>
+      ) : null}
     </section>
   );
 }

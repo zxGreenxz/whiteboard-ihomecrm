@@ -20,11 +20,13 @@ import {
   NETWORK_CENTER_H196A_MAX_PAGE_SIZE,
   NETWORK_CENTER_H196A_PAGE_SIZE,
   NETWORK_CENTER_PAGE_SIZE,
+  mapInterface,
   mapNetworkCenterArubaPage,
   mapNetworkCenterCommand,
   mapNetworkCenterH196aPage,
   mapNetworkCenterExecuteResult,
   mapNetworkCenterFleetItem,
+  mapNetworkCenterLists,
   mergeNetworkCenterBuilding,
   parseNetworkCenterAcknowledgementResult,
   parseNetworkCenterArubaPage,
@@ -43,6 +45,7 @@ import {
   parseNetworkCenterSnapshotRequestResult,
   type NetworkCenterBuildingDto,
 } from "./dto";
+import { isAccessPort } from "./model";
 
 export type NetworkCenterRpcResult = {
   data: unknown;
@@ -52,7 +55,16 @@ export type NetworkCenterRpcResult = {
 export type NetworkCenterRpcCall = (
   name: string,
   args?: Record<string, unknown>,
+  signal?: AbortSignal,
 ) => Promise<NetworkCenterRpcResult>;
+
+type RpcRequest = PromiseLike<NetworkCenterRpcResult> & {
+  abortSignal(signal: AbortSignal): PromiseLike<NetworkCenterRpcResult>;
+};
+
+function checkAbort(signal?: AbortSignal) {
+  if (signal?.aborted) throw signal.reason ?? new DOMException("Aborted", "AbortError");
+}
 
 /**
  * Gọi qua một hàm bọc thay vì `supabase.rpc.bind(supabase)`.
@@ -62,11 +74,14 @@ export type NetworkCenterRpcCall = (
  * `TS2589: Type instantiation is excessively deep`. Bọc bằng arrow thì phép ép
  * kiểu xảy ra MỘT lần trên `supabase.rpc`, không đi qua `bind`.
  */
-const boundSupabaseRpc: NetworkCenterRpcCall = (name, args) =>
-  (supabase.rpc as unknown as NetworkCenterRpcCall)(name, args);
-
-const defaultRpc: NetworkCenterRpcCall = async (name, args) => {
-  const result = await boundSupabaseRpc(name, args);
+export const defaultNetworkCenterRpc: NetworkCenterRpcCall = async (name, args, signal) => {
+  checkAbort(signal);
+  const request = (supabase.rpc as unknown as (
+    name: string,
+    args?: Record<string, unknown>,
+  ) => RpcRequest)(name, args);
+  const result = await (signal ? request.abortSignal(signal) : request);
+  checkAbort(signal);
   return {
     data: result.data,
     error: result.error ? {
@@ -137,6 +152,51 @@ function fleetItemNeedsDetail(item: {
     || Boolean(item.maintenanceActive);
 }
 
+export interface NetworkFleetRow extends NetworkBuilding {
+  openIncidents: number;
+  maintenanceActive: boolean;
+  detailNeeded: boolean;
+  lastSeenAt: string | null;
+}
+
+export type NetworkListTab = "clients" | "changes" | "audit" | "overview";
+
+// Không chiếm hết kết nối khi người dùng mở một tòa trước lúc danh sách tải xong.
+// Mỗi màn có hàng đợi riêng. Hủy tác vụ chưa chạy ngay khi rời màn.
+export const FLEET_DETAIL_CONCURRENCY = 4;
+export function createFleetDetailQueue() {
+  const waiting = new Set<() => void>();
+  let running = 0;
+  return async function read<T>(load: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    checkAbort(signal);
+    if (running < FLEET_DETAIL_CONCURRENCY) {
+      running++;
+    } else {
+      await new Promise<void>((resolve, reject) => {
+        const abort = () => {
+          waiting.delete(start);
+          reject(signal?.reason ?? new DOMException("Aborted", "AbortError"));
+        };
+        const start = () => {
+          waiting.delete(start);
+          signal?.removeEventListener("abort", abort);
+          running++;
+          resolve();
+        };
+        waiting.add(start);
+        signal?.addEventListener("abort", abort, { once: true });
+      });
+    }
+    try {
+      checkAbort(signal);
+      return await load();
+    } finally {
+      running--;
+      waiting.values().next().value?.();
+    }
+  };
+}
+
 function actionName(type: NetworkActionRequest["type"]): string {
   return type.toUpperCase();
 }
@@ -187,43 +247,45 @@ function denialMessage(
 }
 
 export class SupabaseNetworkCenterRepository implements NetworkCenterRepository {
-  constructor(private readonly rpc: NetworkCenterRpcCall = defaultRpc) {}
+  constructor(private readonly rpc: NetworkCenterRpcCall = defaultNetworkCenterRpc) {}
 
-  async listFleet(): Promise<NetworkBuilding[]> {
+  async listFleetSummary(signal?: AbortSignal): Promise<NetworkFleetRow[]> {
     // hermes-parity:begin w2c-network-center — Hermes gọi thẳng RPC này (hermes_w2c_read_v1: network_fleet)
     const fleet = await this.call(
       "network_center_list_fleet_v1",
       undefined,
       parseNetworkCenterFleet,
+      signal,
     );
     // hermes-parity:end w2c-network-center
-    type FleetDetailSlot = {
-      detail: NetworkCenterBuildingDto | undefined;
-      error: string | undefined;
-    };
-    const details = await Promise.all(fleet.items.map(async (item): Promise<FleetDetailSlot> => {
-      // Chính RPC hạm đội đã nói toà này không có router, không sự cố mở và
-      // không bảo trì → RPC chi tiết không thêm được gì cho hàng hạm đội. Bỏ
-      // một lượt gọi thay vì fan-out N+1 cho toàn bộ danh sách.
-      if (!fleetItemNeedsDetail(item)) return { detail: undefined, error: undefined };
+    const now = Date.now();
+    return fleet.items.map((item) => ({
+      ...mapNetworkCenterFleetItem(item, undefined, now),
+      openIncidents: item.openIncidents,
+      maintenanceActive: item.maintenanceActive,
+      lastSeenAt: item.lastSeenAt,
+      detailNeeded: fleetItemNeedsDetail(item),
+    }));
+  }
+
+  async listFleet(): Promise<NetworkBuilding[]> {
+    const fleet = await this.listFleetSummary();
+    const enqueue = createFleetDetailQueue();
+    return Promise.all(fleet.map(async (item): Promise<NetworkBuilding> => {
+      if (!item.detailNeeded) return item;
       try {
-        return { detail: await this.fetchBuildingDto(item.buildingId), error: undefined };
+        const detail = await enqueue(() => this.fetchBuildingDto(item.buildingId));
+        return { ...mergeNetworkCenterBuilding(item, detail, [], [], [], []), arubaOnline: null };
       } catch (error) {
-        // Lỗi chi tiết của MỘT toà không được đánh sập cả hạm đội; hàng đó giữ
-        // nguyên số liệu thật của RPC hạm đội và mang cờ báo lỗi cho UI.
+        // Lỗi chi tiết một tòa vẫn giữ được số liệu của danh sách chung.
         return {
-          detail: undefined,
-          error: error instanceof Error
+          ...item,
+          detailError: error instanceof Error
             ? error.message
             : "Không tải được chi tiết toà nhà",
         };
       }
     }));
-    return fleet.items.map((item, index) => {
-      const building = mapNetworkCenterFleetItem(item, details[index].detail);
-      if (details[index].error) building.detailError = details[index].error;
-      return building;
-    });
   }
 
   async getBuilding(
@@ -233,15 +295,34 @@ export class SupabaseNetworkCenterRepository implements NetworkCenterRepository 
     const normalizedBuildingId = buildingId.trim().toLowerCase();
     let base = fallback;
     if (!base) {
-      const fleet = await this.listFleet();
+      const fleet = await this.listFleetSummary();
       base = fleet.find((item) => item.buildingId === normalizedBuildingId);
     }
     if (!base) return null;
 
-    const detail = await this.fetchBuildingDto(normalizedBuildingId);
-    const [clients, commands, audit] = await Promise.all([
+    const [detail, clients, commands, audit] = await Promise.all([
+      this.fetchBuildingDto(normalizedBuildingId),
+      this.listTab(base, "clients"),
+      this.listTab(base, "changes"),
+      this.listTab(base, "audit"),
+    ]);
+    return {
+      ...mergeNetworkCenterBuilding(base, detail, [], [], [], []),
+      clients: clients.clients,
+      jobs: commands.jobs,
+      audit: audit.audit,
+    };
+  }
+
+  async listTab(
+    building: NetworkBuilding,
+    tab: NetworkListTab,
+    signal?: AbortSignal,
+  ): Promise<Pick<NetworkBuilding, "clients" | "jobs" | "audit">> {
+    const normalizedBuildingId = building.buildingId.trim().toLowerCase();
+    if (tab === "clients") {
       // hermes-parity:begin w2c-network-center — Hermes gọi thẳng RPC này (hermes_w2c_read_v1: network_clients)
-      this.call(
+      const clients = await this.call(
         "network_center_list_clients_v1",
         {
           p_building_id: normalizedBuildingId,
@@ -250,10 +331,14 @@ export class SupabaseNetworkCenterRepository implements NetworkCenterRepository 
           p_limit: NETWORK_CENTER_PAGE_SIZE,
         },
         parseNetworkCenterClientPage,
-      ),
+        signal,
+      );
       // hermes-parity:end w2c-network-center
+      return mapNetworkCenterLists(building, clients.items, [], []);
+    }
+    if (tab === "changes") {
       // hermes-parity:begin w2c-network-center — Hermes gọi thẳng RPC này (hermes_w2c_read_v1: network_commands)
-      this.call(
+      const commands = await this.call(
         "network_center_list_commands_v1",
         {
           p_building_id: normalizedBuildingId,
@@ -262,36 +347,32 @@ export class SupabaseNetworkCenterRepository implements NetworkCenterRepository 
           p_limit: NETWORK_CENTER_PAGE_SIZE,
         },
         parseNetworkCenterCommandPage,
-      ),
+        signal,
+      );
       // hermes-parity:end w2c-network-center
-      // hermes-parity:begin w2c-network-center — Hermes gọi thẳng RPC này (hermes_w2c_read_v1: network_audit)
-      this.call(
-        "network_center_list_audit_v1",
-        {
-          p_building_id: normalizedBuildingId,
-          p_before_occurred_at: null,
-          p_before_id: null,
-          p_limit: NETWORK_CENTER_PAGE_SIZE,
-        },
-        parseNetworkCenterAuditPage,
-      ),
-      // hermes-parity:end w2c-network-center
-    ]);
-    const building = mergeNetworkCenterBuilding(
-      base,
-      detail,
-      [],
-      clients.items,
-      commands.items,
-      audit.items,
+      return mapNetworkCenterLists(building, [], commands.items, []);
+    }
+    // hermes-parity:begin w2c-network-center — Hermes gọi thẳng RPC này (hermes_w2c_read_v1: network_audit)
+    const audit = await this.call(
+      "network_center_list_audit_v1",
+      {
+        p_building_id: normalizedBuildingId,
+        p_before_occurred_at: null,
+        p_before_id: null,
+        p_limit: tab === "overview" ? 5 : NETWORK_CENTER_PAGE_SIZE,
+      },
+      parseNetworkCenterAuditPage,
+      signal,
     );
-    return building;
+    // hermes-parity:end w2c-network-center
+    return mapNetworkCenterLists(building, [], [], audit.items);
   }
 
   async listH196aPage(
     buildingId: string,
     cursor: H196aPageCursor | null = null,
     limit = NETWORK_CENTER_H196A_PAGE_SIZE,
+    signal?: AbortSignal,
   ): Promise<H196aPage> {
     if (!Number.isInteger(limit) || limit < 1 || limit > NETWORK_CENTER_H196A_MAX_PAGE_SIZE) {
       throw new NetworkCenterRepositoryError(
@@ -309,6 +390,7 @@ export class SupabaseNetworkCenterRepository implements NetworkCenterRepository 
         p_limit: limit,
       },
       parseNetworkCenterH196aPage,
+      signal,
     );
     // hermes-parity:end w2c-network-center
     return mapNetworkCenterH196aPage(page);
@@ -318,6 +400,7 @@ export class SupabaseNetworkCenterRepository implements NetworkCenterRepository 
     buildingId: string,
     cursor: ArubaPageCursor | null = null,
     limit = NETWORK_CENTER_ARUBA_PAGE_SIZE,
+    signal?: AbortSignal,
   ): Promise<ArubaPage> {
     if (!Number.isInteger(limit) || limit < 1 || limit > NETWORK_CENTER_ARUBA_MAX_PAGE_SIZE) {
       throw new NetworkCenterRepositoryError(
@@ -335,6 +418,7 @@ export class SupabaseNetworkCenterRepository implements NetworkCenterRepository 
         p_limit: limit,
       },
       parseNetworkCenterArubaPage,
+      signal,
     );
     // hermes-parity:end w2c-network-center
     return mapNetworkCenterArubaPage(page);
@@ -403,13 +487,13 @@ export class SupabaseNetworkCenterRepository implements NetworkCenterRepository 
     label: string,
     _actor: NetworkActor,
     idempotencyKey?: string,
+    expectedRouterId?: string,
   ): Promise<void> {
-    const building = await this.requireBuilding(buildingId);
-    const routerId = this.requireWritableRouter(building);
+    const { router } = await this.requireWritableRouter(buildingId, expectedRouterId);
     await this.call(
       "network_center_request_snapshot_v1",
       {
-        p_device_id: routerId,
+        p_device_id: router.id,
         p_label: label,
         p_request_id: requestId(idempotencyKey),
       },
@@ -440,12 +524,22 @@ export class SupabaseNetworkCenterRepository implements NetworkCenterRepository 
     request: NetworkActionRequest,
     actor: NetworkActor,
     idempotencyKey?: string,
+    expectedRouterId?: string,
   ): Promise<NetworkJob> {
-    const building = await this.requireBuilding(buildingId);
-    const routerId = this.requireWritableRouter(building);
+    const { building, router } = await this.requireWritableRouter(buildingId, expectedRouterId);
+    if (building.settings?.changesPaused) {
+      throw new NetworkCenterRepositoryError("Tòa nhà đang tạm dừng thay đổi.", { code: "CHANGES_PAUSED" });
+    }
+    if (request.type === "cycle_access_port") {
+      const raw = building.interfaces.find(item => item.id === request.fields.interfaceId);
+      const port = raw && mapInterface(raw);
+      if (!port || !isAccessPort(port) || port.status !== "up") {
+        throw new NetworkCenterRepositoryError("Cổng không còn sẵn sàng để tắt/bật. Tải lại trạng thái trước khi tiếp tục.", { code: "PORT_CHANGED" });
+      }
+    }
     const rpcName = "network_center_execute_action_v1";
     const args = {
-        p_device_id: routerId,
+        p_device_id: router.id,
         p_action_type: actionName(request.type),
         p_reason: request.reason,
         p_parameters: request.fields,
@@ -463,7 +557,7 @@ export class SupabaseNetworkCenterRepository implements NetworkCenterRepository 
     if (response.error) {
       const duplicate = duplicateDetails(response.error);
       if (duplicate) {
-        return this.getCommand(buildingId, { commandId: duplicate.commandId });
+        return this.readSubmittedCommand(buildingId, duplicate.commandId);
       }
       throw new NetworkCenterRepositoryError(denialMessage(rpcName, response.error), {
         rpcName,
@@ -473,24 +567,50 @@ export class SupabaseNetworkCenterRepository implements NetworkCenterRepository 
     let result;
     try {
       result = parseNetworkCenterExecuteResult(response.data);
+      const target = result.target.buildingId;
+      if (typeof target !== "string" || target.toLowerCase() !== buildingId.trim().toLowerCase()) {
+        throw new Error("Command target mismatch");
+      }
     } catch {
       throw new NetworkCenterRepositoryError(invalidResultMessage(rpcName), {
         rpcName,
       });
     }
     try {
-      return await this.getCommand(buildingId, { commandId: result.commandId });
+      const job = await this.readSubmittedCommand(buildingId, result.commandId);
+      // Chỉ dùng lại một lần đọc đã xác minh. Lệnh trùng, mất phản hồi hay
+      // P0002 vẫn phải đối chiếu ngay khi hộp thao tác chuyển sang theo dõi.
+      return { ...job, commandReadAt: Date.now() };
     } catch (error) {
       if (error instanceof NetworkCenterRepositoryError && error.code === "P0002") {
-        return mapNetworkCenterExecuteResult(building, result, actor);
+        return mapNetworkCenterExecuteResult({
+          buildingId: building.buildingId,
+          buildingName: building.buildingName,
+          router: { identity: router.identity?.trim() || "MikroTik" },
+        }, result, actor);
       }
       throw error;
+    }
+  }
+
+  private async readSubmittedCommand(buildingId: string, commandId: string) {
+    try {
+      return await this.getCommand(buildingId, { commandId });
+    } catch (error) {
+      // Đã có mã lệnh kể cả khi không đọc được trạng thái. Không để lỗi đọc
+      // xóa khóa chống gửi trùng của thao tác trước đó.
+      throw new NetworkCenterRepositoryError("Đã có mã lệnh nhưng chưa đọc được trạng thái. Bấm Làm mới để kiểm tra lại.", {
+        rpcName: "network_center_get_command_v1",
+        code: error instanceof NetworkCenterRepositoryError ? error.code : undefined,
+        commandId,
+      });
     }
   }
 
   async getCommand(
     buildingId: string,
     lookup: { commandId?: string | null; requestId?: string | null },
+    signal?: AbortSignal,
   ): Promise<NetworkJob> {
     const normalizedBuildingId = buildingId.trim().toLowerCase();
     const commandId = lookup.commandId?.trim().toLowerCase() || null;
@@ -509,7 +629,16 @@ export class SupabaseNetworkCenterRepository implements NetworkCenterRepository 
         p_request_id: exactRequestId,
       },
       parseNetworkCenterCommand,
+      signal,
     );
+    const target = command.target.buildingId;
+    if (typeof target !== "string" || target.toLowerCase() !== normalizedBuildingId
+      || (commandId && command.id.toLowerCase() !== commandId)
+      || (exactRequestId && command.requestId != null && command.requestId.toLowerCase() !== exactRequestId)) {
+      throw new NetworkCenterRepositoryError(invalidResultMessage("network_center_get_command_v1"), {
+        rpcName: "network_center_get_command_v1", code: "COMMAND_MISMATCH",
+      });
+    }
     return mapNetworkCenterCommand(command);
   }
 
@@ -535,51 +664,60 @@ export class SupabaseNetworkCenterRepository implements NetworkCenterRepository 
     );
   }
 
-  private async fetchBuildingDto(buildingId: string): Promise<NetworkCenterBuildingDto> {
+  async fetchBuildingDto(buildingId: string, signal?: AbortSignal): Promise<NetworkCenterBuildingDto> {
     const normalizedBuildingId = buildingId.trim().toLowerCase();
     // hermes-parity:begin w2c-network-center — Hermes gọi thẳng RPC này (hermes_w2c_read_v1: network_building/ports/backups)
-    return this.call(
+    const detail = await this.call(
       "network_center_get_building_v1",
       { p_building_id: normalizedBuildingId },
       parseNetworkCenterBuilding,
+      signal,
     );
     // hermes-parity:end w2c-network-center
+    if (detail.buildingId.toLowerCase() !== normalizedBuildingId) {
+      throw new NetworkCenterRepositoryError("Dữ liệu mạng không khớp tòa nhà đang chọn.");
+    }
+    return detail;
   }
 
-  private async requireBuilding(buildingId: string): Promise<NetworkBuilding> {
-    const normalizedBuildingId = buildingId.trim().toLowerCase();
-    const fleet = await this.call(
-      "network_center_list_fleet_v1",
-      undefined,
-      parseNetworkCenterFleet,
-    );
-    const fleetItem = fleet.items.find((item) => item.buildingId === normalizedBuildingId);
-    if (!fleetItem) {
-      throw new NetworkCenterRepositoryError("Tòa nhà không thuộc phạm vi Network Center");
+  private async requireWritableRouter(buildingId: string, expectedRouterId?: string) {
+    // get_building kiểm tra quyền theo tòa. Luôn đọc mới trước khi ghi, rồi
+    // đối chiếu thiết bị đang hiển thị mà không phải đọc lại toàn bộ danh sách.
+    let building: NetworkCenterBuildingDto;
+    try {
+      building = await this.fetchBuildingDto(buildingId);
+    } catch (error) {
+      if (error instanceof NetworkCenterRepositoryError && error.code) throw error;
+      throw new NetworkCenterRepositoryError("Chưa kiểm tra được thiết bị nên chưa gửi yêu cầu. Hãy tải lại và thử lại.", {
+        rpcName: "network_center_get_building_v1", code: "PREFLIGHT_UNAVAILABLE",
+      });
     }
-    const detail = await this.fetchBuildingDto(normalizedBuildingId);
-    return mapNetworkCenterFleetItem(fleetItem, detail);
-  }
-
-  private requireWritableRouter(building: NetworkBuilding): string {
-    if (
-      !building.router.id ||
-      !["ONLINE", "OFFLINE"].includes(building.router.lifecycleStatus)
-    ) {
-      throw new NetworkCenterRepositoryError("MikroTik chưa được kết nối để thực thi thao tác");
+    const router = building.router;
+    if (building.rolloutState !== "EXECUTE") {
+      throw new NetworkCenterRepositoryError("Tòa nhà chưa cho phép thực thi thay đổi.", { code: "42501" });
     }
-    return building.router.id;
+    if (!router?.id || !["ONLINE", "OFFLINE"].includes(router.lifecycleStatus)) {
+      throw new NetworkCenterRepositoryError("MikroTik chưa được kết nối để thực thi thao tác", { code: "ROUTER_UNAVAILABLE" });
+    }
+    if (expectedRouterId && router.id.toLowerCase() !== expectedRouterId.toLowerCase()) {
+      throw new NetworkCenterRepositoryError("Router đã thay đổi. Tải lại và kiểm tra thiết bị trước khi tiếp tục.", { code: "ROUTER_CHANGED" });
+    }
+    return { building, router };
   }
 
   private async call<T>(
     rpcName: string,
     args: Record<string, unknown> | undefined,
     parse: (value: unknown) => T,
+    signal?: AbortSignal,
   ): Promise<T> {
     let response: NetworkCenterRpcResult;
     try {
-      response = await this.rpc(rpcName, args);
+      checkAbort(signal);
+      response = await this.rpc(rpcName, args, signal);
+      checkAbort(signal);
     } catch {
+      checkAbort(signal);
       throw new NetworkCenterRepositoryError(unknownResultMessage(rpcName), {
         rpcName,
       });

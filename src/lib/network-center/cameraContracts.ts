@@ -64,8 +64,8 @@ export type CameraEventPage = z.infer<typeof cameraEventsSchema>;
 export interface CameraScope { organizationId: string; buildingId: string }
 export interface CameraEventCursor { observedAt: string; id: string }
 export interface CameraRepository {
-  getBuilding(scope: CameraScope): Promise<CameraBuilding>;
-  listEvents(scope: CameraScope, cursor?: CameraEventCursor): Promise<CameraEventPage>;
+  getBuilding(scope: CameraScope, signal?: AbortSignal): Promise<CameraBuilding>;
+  listEvents(scope: CameraScope, cursor?: CameraEventCursor, signal?: AbortSignal): Promise<CameraEventPage>;
 }
 
 // ---------------------------------------------------------------------------
@@ -276,16 +276,16 @@ export interface CameraAlertDeliveryQuery {
   before?: { createdAt: string; id: string };
 }
 export interface CameraAlertRepository {
-  getSettings(organizationId: string): Promise<CameraAlertSettingsView>;
+  getSettings(organizationId: string, signal?: AbortSignal): Promise<CameraAlertSettingsView>;
   /** PT409 khi expectedVersion đã cũ (người khác vừa lưu). */
   saveSettings(organizationId: string, expectedVersion: number, patch: CameraAlertSettingsPatch): Promise<CameraAlertSettingsView>;
-  listZaloGroups(organizationId: string, search?: string, limit?: number): Promise<CameraAlertZaloGroups>;
+  listZaloGroups(organizationId: string, search?: string, limit?: number, signal?: AbortSignal): Promise<CameraAlertZaloGroups>;
   setChannelMute(input: CameraChannelMuteInput): Promise<CameraChannelMute>;
   clearChannelMute(recorderId: string, channel: number): Promise<z.infer<typeof cameraChannelMuteClearSchema>>;
-  listBuildingMutes(scope: CameraScope): Promise<CameraBuildingMutes>;
-  listDeliveries(organizationId: string, query?: CameraAlertDeliveryQuery): Promise<CameraAlertDeliveryPage>;
+  listBuildingMutes(scope: CameraScope, signal?: AbortSignal): Promise<CameraBuildingMutes>;
+  listDeliveries(organizationId: string, query?: CameraAlertDeliveryQuery, signal?: AbortSignal): Promise<CameraAlertDeliveryPage>;
   sendTest(organizationId: string): Promise<CameraAlertTestResult>;
-  listIncidents(scope: CameraScope): Promise<CameraIncidentList>;
+  listIncidents(scope: CameraScope, signal?: AbortSignal): Promise<CameraIncidentList>;
   acknowledgeIncident(incidentId: string): Promise<CameraIncidentAcknowledgement>;
 }
 

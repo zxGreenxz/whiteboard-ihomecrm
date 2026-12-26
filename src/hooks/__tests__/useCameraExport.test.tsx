@@ -78,8 +78,11 @@ describe("export reload recovery", () => {
   });
   it("keeps source/encoding progress and download progress distinct", async () => {
     const view = mount(); await waitFor(() => expect(view.result.current.busy).toBe(false)); act(() => { void view.result.current.prepare(input); });
+    const persist = vi.spyOn(Storage.prototype, "setItem");
     act(() => mocks.prepare.mock.calls[0]![2]({ ...job, phase: "source", sourceBytes: 1024 })); expect(view.result.current.job?.phase).toBe("source");
     act(() => mocks.prepare.mock.calls[0]![2]({ ...job, phase: "encoding" })); expect(view.result.current.job?.progress).toBe(32);
+    expect(persist).toHaveBeenCalledOnce();
+    expect(JSON.parse(localStorage.getItem(key())!).jobId).toBe(id);
     act(() => mocks.prepare.mock.calls[0]![3].onDownloadProgress(256, 1024)); expect(view.result.current.downloaded).toBe(25);
   });
 });

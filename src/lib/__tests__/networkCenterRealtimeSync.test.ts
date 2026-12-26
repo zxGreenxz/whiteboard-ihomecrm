@@ -136,13 +136,14 @@ describe("subscribeNetworkCenterRealtime", () => {
       FLEET,
       networkCenterQueryKeys.building("actor-a", "org-a", "building-b"),
       networkCenterQueryKeys.aruba("actor-a", "org-a", "building-b"),
+      networkCenterQueryKeys.h196a("actor-a", "org-a", "building-b"),
     ]);
     expect(invalidateQueries).toHaveBeenCalledTimes(1);
     expect(invalidateQueries.mock.calls[0][0].queryKey).toEqual(networkCenterQueryKeys.user("actor-a"));
     stop();
   });
 
-  it("40 event của 20 toà chỉ duyệt một lần, vẫn đủ 41 khoá chính xác", () => {
+  it("40 event của 20 toà chỉ duyệt một lần, gồm cả Aruba và H196A", () => {
     const stop = open();
     const ids = Array.from({ length: 20 }, (_, i) => "building-" + i);
     for (const building_id of ids) {
@@ -155,8 +156,33 @@ describe("subscribeNetworkCenterRealtime", () => {
     expect(filter.predicate({ queryKey: FLEET })).toBe(true);
     for (const id of ids) {
       for (const key of ["building", "aruba", "h196a"] as const) {
-        expect(filter.predicate({ queryKey: networkCenterQueryKeys[key]("actor-a", "org-a", id) })).toBe(key !== "h196a");
+        expect(filter.predicate({ queryKey: networkCenterQueryKeys[key]("actor-a", "org-a", id) })).toBe(true);
       }
+    }
+    stop();
+  });
+
+  it.each([
+    ["network_command_events", ["intent", "changes", "overview", "audit"]],
+    ["network_incidents", ["overview", "audit"]],
+    ["network_device_current", ["aruba", "h196a", "clients"]],
+    ["network_interface_current", []],
+  ] as const)("chỉ nạp lại nguồn liên quan đến %s", (table, included) => {
+    const stop = open();
+    fire(table, { new: { building_id: "building-a" } });
+    vi.advanceTimersByTime(NETWORK_CENTER_REALTIME_DEBOUNCE_MS);
+    const filter = invalidateQueries.mock.calls[0][0];
+    const key = networkCenterQueryKeys.building("actor-a", "org-a", "building-a");
+    const candidates = [
+      ["intent", "cmd"], ["aruba"], ["h196a"], ["camera", "production", "snapshot"],
+      ["tab", "changes"], ["tab", "overview"], ["tab", "audit"], ["tab", "clients"],
+    ];
+    expect(filter.predicate({ queryKey: key })).toBe(true);
+    for (const tail of candidates) {
+      const name = tail[0] === "tab" ? tail[1] : tail[0];
+      expect(filter.predicate({ queryKey: [...key, ...tail] }), name)
+        .toBe(included.some((item) => item === name));
+      expect(filter.predicate({ queryKey: [...networkCenterQueryKeys.building("actor-b", "org-a", "building-a"), ...tail] })).toBe(false);
     }
     stop();
   });

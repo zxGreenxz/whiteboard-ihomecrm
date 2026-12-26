@@ -109,6 +109,62 @@ beforeEach(() => {
 afterEach(() => { cleanup(); client.clear(); vi.unstubAllGlobals(); });
 
 describe("Cài đặt cảnh báo camera — quyền", () => {
+  it("đổi tài khoản cùng công ty không mang theo bản nháp hay quyền sửa", async () => {
+    const repository = repositoryMock();
+    const view = renderPage(repository);
+    fireEvent.change(await screen.findByLabelText("Tối đa tin Zalo mỗi ngày"), { target: { value: "5" } });
+    repository.getSettings.mockResolvedValue(settingsView({ canEdit: false }, { dailyZaloCap: 12 }));
+    view.rerender(<CameraAlertSettingsPage controller={{
+      ...controller, actor: { ...controller.actor, id: "user-b" },
+    }} organizationId={org} repository={repository} />);
+    const input = await screen.findByLabelText<HTMLInputElement>("Tối đa tin Zalo mỗi ngày");
+    expect(input.value).toBe("12");
+    expect(input.disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: "Lưu cài đặt" })).toBeNull();
+    expect(repository.saveSettings).not.toHaveBeenCalled();
+  });
+
+  it("thu quyền sửa khi hộp xác nhận đang mở thì đóng hộp và khóa ngay", async () => {
+    const repository = repositoryMock();
+    renderPage(repository);
+    fireEvent.click(await screen.findByRole("radio", { name: /Gửi thật/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Lưu cài đặt/ }));
+    await screen.findByRole("alertdialog");
+    repository.getSettings.mockResolvedValue(settingsView({ canEdit: false }));
+    await client.invalidateQueries({ queryKey: ["network-center"] });
+    await waitFor(() => expect(document.querySelector('[role="alertdialog"]')).toBeNull());
+    expect(screen.getByLabelText<HTMLInputElement>("Tối đa tin Zalo mỗi ngày").disabled).toBe(true);
+    expect(screen.queryByRole("button", { name: /Lưu cài đặt/ })).toBeNull();
+    expect(repository.saveSettings).not.toHaveBeenCalled();
+  });
+
+  it("nhật ký bị thu quyền khi đang xem nguyên văn thì bỏ ngay dữ liệu đã lưu", async () => {
+    const repository = repositoryMock();
+    renderPage(repository);
+    fireEvent.click(await screen.findByRole("button", { name: /Xem nguyên văn/ }));
+    await screen.findByRole("dialog");
+    repository.listDeliveries.mockRejectedValue(new NetworkCenterRepositoryError("x", { code: "42501" }));
+    await client.invalidateQueries({ queryKey: ["network-center"] });
+    await screen.findByText(/Bạn không có quyền xem nhật ký gửi/);
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.body.textContent).not.toContain("Hầm 2");
+    expect(document.querySelector(".nc-delivery-list")).toBeNull();
+  });
+
+  it("danh sách nhóm bị từ chối thì không thể dùng nhóm từ bộ nhớ đệm", async () => {
+    const repository = repositoryMock();
+    renderPage(repository);
+    fireEvent.click(await screen.findByRole("button", { name: /Đổi nhóm/ }));
+    const picker = await screen.findByRole("dialog");
+    await within(picker).findByRole("radio", { name: /Nhóm kỹ thuật/ });
+    repository.listZaloGroups.mockRejectedValue(new NetworkCenterRepositoryError("x", { code: "42501" }));
+    await client.invalidateQueries({ queryKey: ["network-center"] });
+    await within(picker).findByRole("alert");
+    expect(picker.textContent).not.toContain("Nhóm kỹ thuật");
+    expect(within(picker).getByRole("button", { name: "Dùng nhóm này" }).hasAttribute("disabled")).toBe(true);
+    expect(repository.saveSettings).not.toHaveBeenCalled();
+  });
+
   it("người chỉ xem thấy cài đặt nhưng mọi ô bị khoá, không có nút lưu và không đọc danh sách nhóm Zalo", async () => {
     const repository = repositoryMock(settingsView({ canEdit: false }));
     renderPage(repository);
@@ -306,7 +362,7 @@ describe("Cài đặt cảnh báo camera — nơi nhận Zalo", () => {
     // Chỉ nhóm của nick đang chọn.
     expect(within(dialog).queryByRole("radio", { name: /Nhóm khác nick/ })).toBeNull();
     fireEvent.change(within(dialog).getByLabelText("Tìm nhóm theo tên"), { target: { value: "web" } });
-    await waitFor(() => expect(repository.listZaloGroups).toHaveBeenCalledWith(org, "web", 200));
+    await waitFor(() => expect(repository.listZaloGroups).toHaveBeenCalledWith(org, "web", 200, expect.any(AbortSignal)));
     await waitFor(() => expect(within(dialog).queryByRole("radio", { name: /Nhóm kỹ thuật/ })).toBeNull());
     fireEvent.click(within(dialog).getByRole("radio", { name: /Web nội bộ/ }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Dùng nhóm này" }));
@@ -392,7 +448,7 @@ describe("Cài đặt cảnh báo camera — nhật ký gửi", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Xem tin cũ hơn" }));
     await waitFor(() => expect(within(log).getAllByRole("listitem")).toHaveLength(4));
-    expect(repository.listDeliveries).toHaveBeenLastCalledWith(org, { status: undefined, limit: 50, before: { createdAt: "2026-11-25T01:00:00Z", id: "d1000000-0000-4000-8000-000000000003" } });
+    expect(repository.listDeliveries).toHaveBeenLastCalledWith(org, { status: undefined, limit: 50, before: { createdAt: "2026-11-25T01:00:00Z", id: "d1000000-0000-4000-8000-000000000003" } }, expect.any(AbortSignal));
     expect(log.textContent).toContain("Dồn bản tin");
 
     fireEvent.click(within(log).getAllByRole("button", { name: /Xem nguyên văn/ })[0]!);
@@ -404,7 +460,7 @@ describe("Cài đặt cảnh báo camera — nhật ký gửi", () => {
 
     openSelect(screen.getByRole("combobox", { name: "Lọc nhật ký theo trạng thái" }));
     pickOption("Lỗi gửi");
-    await waitFor(() => expect(repository.listDeliveries).toHaveBeenLastCalledWith(org, { status: "FAILED", limit: 50, before: undefined }));
+    await waitFor(() => expect(repository.listDeliveries).toHaveBeenLastCalledWith(org, { status: "FAILED", limit: 50, before: undefined }, expect.any(AbortSignal)));
     const failed = await within(await screen.findByRole("list", { name: "Các tin đã ghi sổ" })).findByText("Lỗi gửi");
     expect(failed.className).toContain("nc-status-bad");
     expect(screen.getByText("Máy gửi Zalo báo lỗi.")).toBeTruthy();

@@ -1,7 +1,6 @@
-import { lazy, Suspense } from "react";
-import { Route, Routes, useMatch } from "react-router-dom";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { Route, Routes, useMatch, useSearchParams } from "react-router-dom";
 
-import { BuildingWorkspace } from "@/components/network-center/BuildingWorkspace";
 import { FleetOverview } from "@/components/network-center/FleetOverview";
 import { NetworkCenterShell } from "@/components/network-center/NetworkCenterShell";
 import {
@@ -11,15 +10,35 @@ import {
   NetworkCenterNotFound,
   NetworkCenterSectionLoading,
 } from "@/components/network-center/NetworkCenterStates";
-import { useNetworkCenter, type NetworkCenterController } from "@/hooks/network-center/useNetworkCenter";
+import { useNetworkCenter } from "@/hooks/network-center/useNetworkCenter";
+import { resolveNetworkCenterTab } from "@/lib/network-center/model";
 import "./networkCenter.css";
+
+// Mã của màn toà nhà được tải song song với dữ liệu chi tiết.
+const BuildingRoute = lazy(() => import("@/components/network-center/BuildingWorkspace"));
 
 // Cài đặt cảnh báo camera cấp công ty: chunk riêng, chỉ tải khi mở trang.
 const CameraAlertSettingsRoute = lazy(() => import("@/components/network-center/camera-alerts/CameraAlertSettingsRoute"));
 
+const NO_ROWS: ReadonlySet<string> = new Set();
+
 export default function NetworkCenterApp() {
   const buildingMatch = useMatch("/network-center/buildings/:buildingId");
-  const controller = useNetworkCenter(buildingMatch?.params.buildingId);
+  const alertsMatch = useMatch("/network-center/camera-alerts");
+  const [params] = useSearchParams();
+  const tab = buildingMatch ? resolveNetworkCenterTab(params.get("tab")) : alertsMatch ? "camera-alerts" : undefined;
+  const fleetRoute = Boolean(useMatch("/network-center"));
+  const [nearby, setNearby] = useState(NO_ROWS);
+  const showRows = useCallback((ids: string[]) => {
+    setNearby(current => current.size === ids.length && ids.every(id => current.has(id)) ? current : new Set(ids));
+  }, []);
+  useEffect(() => { if (!fleetRoute) setNearby(NO_ROWS); }, [fleetRoute]);
+  const visible = typeof IntersectionObserver === "function" ? nearby : undefined;
+  const controller = useNetworkCenter(buildingMatch?.params.buildingId, tab, visible);
+  // React.lazy nạp mã trong lúc chờ dữ liệu và chuyển lỗi tải sang biên lỗi của trang.
+  if (buildingMatch && controller.fleetQuery.isLoading && controller.buildingQuery.isLoading) {
+    return <Suspense fallback={<NetworkCenterLoading />}><BuildingRoute controller={controller} /></Suspense>;
+  }
 
   if (
     controller.authQuery.isLoading
@@ -36,10 +55,10 @@ export default function NetworkCenterApp() {
     || controller.fleetQuery.isError
   ) {
     return <NetworkCenterError retry={() => {
-      void controller.authQuery.refetch();
-      void controller.buildingsQuery.refetch();
-      void controller.permissionsQuery.refetch();
-      void controller.fleetQuery.refetch();
+      if (controller.authQuery.isError) void controller.authQuery.refetch();
+      if (controller.buildingsQuery.isError) void controller.buildingsQuery.refetch();
+      if (controller.permissionsQuery.isError) void controller.permissionsQuery.refetch();
+      if (controller.fleetQuery.isError && controller.canView) void controller.fleetQuery.refetch();
     }} />;
   }
   if (!controller.availableBuildings.length) return <NetworkCenterEmpty />;
@@ -49,27 +68,17 @@ export default function NetworkCenterApp() {
       buildings={controller.availableBuildings}
       selectedBuildingId={buildingMatch?.params.buildingId}
       canExecute={controller.canExecute}
+      canExecuteBuilding={controller.canExecuteBuilding}
       mode={controller.mode}
       onRefresh={controller.refreshAll}
       isRefreshing={controller.isRefreshing}
     >
       <Routes>
-        <Route index element={<FleetOverview controller={controller} />} />
-        <Route path="buildings/:buildingId" element={<BuildingRoute controller={controller} />} />
+        <Route index element={<FleetOverview key={controller.actor.id} controller={controller} showRows={showRows} />} />
+        <Route path="buildings/:buildingId" element={<Suspense fallback={<NetworkCenterSectionLoading />}><BuildingRoute controller={controller} /></Suspense>} />
         <Route path="camera-alerts" element={<Suspense fallback={<NetworkCenterSectionLoading />}><CameraAlertSettingsRoute controller={controller} /></Suspense>} />
         <Route path="*" element={<NetworkCenterNotFound />} />
       </Routes>
     </NetworkCenterShell>
   );
-}
-
-function BuildingRoute({ controller }: { controller: NetworkCenterController }) {
-  // Đã nằm trong NetworkCenterShell (đầu trang đã hiện) ⇒ chỉ khối xám ở vùng nội dung.
-  if (controller.buildingQuery.isLoading) return <NetworkCenterSectionLoading />;
-  if (controller.buildingQuery.isError) {
-    return <NetworkCenterError retry={() => void controller.buildingQuery.refetch()} />;
-  }
-  return controller.selectedBuilding
-    ? <BuildingWorkspace site={controller.selectedBuilding} controller={controller} />
-    : <NetworkCenterNotFound building />;
 }

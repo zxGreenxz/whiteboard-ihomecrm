@@ -36,7 +36,8 @@ export function CameraAlertZaloPicker({ open, onOpenChange, scope, repository, c
   const term = useDebounced(search, 300);
   // Danh sách không lọc cho ô chọn nick; danh sách theo từ khoá cho ô chọn nhóm.
   const allGroups = useCameraAlertZaloGroups(scope, "", open, repository);
-  const matches = useCameraAlertZaloGroups(scope, term, open, repository);
+  const filtered = useCameraAlertZaloGroups(scope, term, open && Boolean(term), repository);
+  const matches = term ? filtered : allGroups;
   const accounts = useMemo(() => {
     const seen = new Map<string, string>();
     for (const group of allGroups.data?.items ?? []) if (!seen.has(group.accountId)) seen.set(group.accountId, group.accountName);
@@ -61,6 +62,7 @@ export function CameraAlertZaloPicker({ open, onOpenChange, scope, repository, c
   const failure = allGroups.isError ? cameraAlertFailure(allGroups.error, "tải danh sách nhóm Zalo")
     : matches.isError ? cameraAlertFailure(matches.error, "tìm nhóm Zalo") : null;
 
+  const blocked = failure?.kind === "permission" || failure?.kind === "session";
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="network-center network-center-dialog nc-dialog nc-dialog-wide nc-dialog-fit">
@@ -72,13 +74,16 @@ export function CameraAlertZaloPicker({ open, onOpenChange, scope, repository, c
         {failure ? (
           <div className="nc-form-error" role="alert">
             <p>{failure.text}</p>
-            <Button type="button" variant="outline" className="mt-2" onClick={() => { void allGroups.refetch(); void matches.refetch(); }}>Thử lại</Button>
+            <Button type="button" variant="outline" className="mt-2" disabled={allGroups.isFetching || matches.isFetching} onClick={() => {
+              if (allGroups.isError) void allGroups.refetch({ cancelRefetch: false });
+              if (term && filtered.isError) void filtered.refetch({ cancelRefetch: false });
+            }}>Thử lại</Button>
           </div>
         ) : null}
         {allGroups.isSuccess && accounts.length === 0 ? (
           <p className="nc-empty-copy">Chưa có nick Zalo cá nhân nào đang kết nối. Vào Chat Zalo để kết nối nick trước, rồi quay lại đây.</p>
         ) : null}
-        {accounts.length > 0 ? (
+        {!blocked && accounts.length > 0 ? (
           <div className="nc-form">
             <div className="nc-field">
               <Label htmlFor="camera-alert-zalo-account">Nick Zalo gửi tin</Label>
@@ -114,7 +119,7 @@ export function CameraAlertZaloPicker({ open, onOpenChange, scope, repository, c
         ) : null}
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Huỷ</Button>
-          <Button type="button" disabled={!pickedGroup} onClick={() => { if (pickedGroup) { onPick(pickedGroup); onOpenChange(false); } }}>Dùng nhóm này</Button>
+          <Button type="button" disabled={blocked || !pickedGroup} onClick={() => { if (!blocked && pickedGroup) { onPick(pickedGroup); onOpenChange(false); } }}>Dùng nhóm này</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

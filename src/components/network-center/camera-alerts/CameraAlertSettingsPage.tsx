@@ -1,16 +1,19 @@
 import { AlertTriangle, ArrowLeft, ShieldAlert } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { memo, useCallback, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { LoadingState } from "@/components/loading/LoadingState";
 import { Button } from "@/components/ui/button";
 import { useCameraAlertSettings, type CameraAlertScope } from "@/hooks/network-center/useCameraAlerts";
 import type { NetworkCenterController } from "@/hooks/network-center/useNetworkCenter";
 import { cameraAlertFailure, formatVnDateTime } from "@/lib/network-center/cameraAlertForm";
-import type { CameraAlertRepository, CameraAlertSettingsView } from "@/lib/network-center/cameraContracts";
+import type { CameraAlertRepository, CameraAlertSettingsPatch, CameraAlertSettingsView } from "@/lib/network-center/cameraContracts";
 import { CameraAlertDeliveryLog } from "./CameraAlertDeliveryLog";
 import { CameraAlertSettingsForm } from "./CameraAlertSettingsForm";
 
 const NO_VIEW_PERMISSION = "Bạn chưa có quyền xem cài đặt cảnh báo camera của công ty này (cần quyền xem Trung tâm mạng ở ít nhất một toà).";
+
+const SettingsForm = memo(CameraAlertSettingsForm);
+const DeliveryLog = memo(CameraAlertDeliveryLog);
 
 export type CameraAlertPageController = Pick<NetworkCenterController, "actor" | "canView" | "mode" | "isDemo" | "physicalBuildings">;
 
@@ -19,15 +22,23 @@ export type CameraAlertPageController = Pick<NetworkCenterController, "actor" | 
  * /network-center/camera-alerts chứ không ở tab "Cài đặt" của toà: tab đó là
  * chính sách router của MỘT toà, còn cài đặt này áp cho mọi toà của công ty.
  */
-export function CameraAlertSettingsPage({ controller, organizationId, organizationName, repository }: {
+type SettingsPageProps = {
   controller: CameraAlertPageController;
   organizationId: string | null;
   organizationName?: string | null;
   repository?: CameraAlertRepository;
-}) {
-  const scope: CameraAlertScope = {
+};
+
+export function CameraAlertSettingsPage(props: SettingsPageProps) {
+  const { controller, organizationId } = props;
+  const key = [controller.actor.id, organizationId, controller.mode, controller.canView].join(":");
+  return <ScopedSettings key={key} {...props} />;
+}
+
+function ScopedSettings({ controller, organizationId, organizationName, repository }: SettingsPageProps) {
+  const scope = useMemo<CameraAlertScope>(() => ({
     actorId: controller.actor.id, organizationId: organizationId ?? "", mode: controller.mode, canView: controller.canView,
-  };
+  }), [controller.actor.id, organizationId, controller.mode, controller.canView]);
   const { settingsQuery, saveMutation, testMutation } = useCameraAlertSettings(scope, repository);
   const [savedAt, setSavedAt] = useState<number | null>(null);
   const buildingNames = useMemo(
@@ -39,18 +50,32 @@ export function CameraAlertSettingsPage({ controller, organizationId, organizati
   // đang có thay đổi chưa lưu thì GIỮ bản cũ và báo "có bản mới" thay vì dựng lại
   // form dưới tay người dùng (lần nạp nền do "Làm mới", realtime, tin thử…).
   const [pinned, setPinned] = useState<CameraAlertSettingsView | null>(null);
-  const [dirty, setDirty] = useState(false);
+  const trackDraft = useCallback((dirty: boolean) => {
+    setPinned(current => dirty && latest?.canEdit ? current ?? latest : null);
+  }, [latest]);
   const [generation, setGeneration] = useState(0);
-  useEffect(() => { if (latest && !dirty) setPinned(latest); }, [latest, dirty]);
   const pinnedValid = pinned && latest && pinned.organizationId === latest.organizationId ? pinned : null;
-  const base = dirty && pinnedValid ? pinnedValid : latest;
+  // Chỉ giữ nội dung đang sửa. Quyền thao tác luôn lấy từ phản hồi mới nhất.
+  const base = latest?.canEdit && pinnedValid ? pinnedValid : latest;
   const newerOnServer = Boolean(base && latest && latest.settings.version !== base.settings.version);
-  const reload = () => {
+  const view = useMemo(() => {
+    if (!latest || !base || base === latest) return latest;
+    return { ...base, canEdit: latest.canEdit, today: latest.today, zalo: newerOnServer ? base.zalo : latest.zalo };
+  }, [base, latest, newerOnServer]);
+  const { refetch } = settingsQuery;
+  const { mutateAsync: saveSettings } = saveMutation;
+  const reload = useCallback(() => {
     setSavedAt(null);
-    setDirty(false);
+    setPinned(null);
     setGeneration((value) => value + 1);
-    void settingsQuery.refetch();
-  };
+    void refetch();
+  }, [refetch]);
+  const save = useCallback(async (expectedVersion: number, patch: CameraAlertSettingsPatch) => {
+    const next = await saveSettings({ expectedVersion, patch });
+    setPinned(null);
+    setSavedAt(Date.now());
+    return next;
+  }, [saveSettings]);
 
   const readFailure = cameraAlertFailure(settingsQuery.error, "tải cài đặt cảnh báo camera", NO_VIEW_PERMISSION);
   let body;
@@ -60,7 +85,7 @@ export function CameraAlertSettingsPage({ controller, organizationId, organizati
     body = <StateNote icon="warn" text="Chưa xác định được công ty. Chọn công ty ở góc trên của iHomeCRM rồi mở lại trang này." />;
   } else if (settingsQuery.isPending) {
     body = <LoadingState label="cài đặt cảnh báo camera" variant="cards" rows={4} />;
-  } else if (!base || !latest || (settingsQuery.isError && ["permission", "session"].includes(readFailure.kind))) {
+  } else if (!view || (settingsQuery.isError && ["permission", "session"].includes(readFailure.kind))) {
     // Chưa có dữ liệu, hoặc máy chủ vừa từ chối quyền / phiên hết hạn: không để form cũ mở để sửa.
     body = readFailure.kind === "permission"
       ? <StateNote icon="denied" text={NO_VIEW_PERMISSION} />
@@ -80,26 +105,20 @@ export function CameraAlertSettingsPage({ controller, organizationId, organizati
           </div>
         ) : null}
         {savedAt ? <p className="nc-inline-feedback nc-tone-good" role="status">Đã lưu cài đặt lúc {formatVnDateTime(savedAt)}.</p> : null}
-        <CameraAlertSettingsForm
+        <SettingsForm
           // Dựng lại form khi bản gốc đổi (lưu xong, Tải lại, hoặc form sạch nhận bản mới).
-          key={`${base.organizationId}:${base.settings.version}:${generation}`}
-          view={{ ...base, today: latest.today }}
+          key={`${view.organizationId}:${view.settings.version}:${view.canEdit}:${generation}`}
+          view={view}
           scope={scope}
           repository={repository}
           isDemo={controller.isDemo}
           reloading={settingsQuery.isFetching}
-          onDirtyChange={setDirty}
+          onDirtyChange={trackDraft}
           onReload={reload}
-          onSave={async (expectedVersion, patch) => {
-            const next = await saveMutation.mutateAsync({ expectedVersion, patch });
-            setPinned(next);
-            setDirty(false);
-            setSavedAt(Date.now());
-            return next;
-          }}
-          onTest={() => testMutation.mutateAsync()}
+          onSave={save}
+          onTest={testMutation.mutateAsync}
         />
-        <CameraAlertDeliveryLog scope={scope} repository={repository} buildingNames={buildingNames} />
+        <DeliveryLog scope={scope} repository={repository} buildingNames={buildingNames} />
       </>
     );
   }

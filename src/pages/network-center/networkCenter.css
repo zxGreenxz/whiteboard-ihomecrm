@@ -662,6 +662,42 @@
 .nc-group-option { display: flex; width: 100%; min-height: 44px; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 10px 14px; }
 .nc-group-option small { color: var(--nc-muted); }
 
+/* Trên điện thoại, lưới 4 × 4 cần chừa chỗ cho hình cả khi xoay ngang.
+   Các nút vẫn giữ vùng bấm và tên đầy đủ cho trình đọc màn hình. */
+.nc-live-caption strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 980px), (max-height: 640px) {
+  .nc-live-wall:fullscreen > .nc-panel-heading { min-height: 0; padding: 4px; }
+  .nc-live-wall:fullscreen .nc-live-title,
+  .nc-live-wall:fullscreen .nc-live-label { display: none; }
+  .nc-live-wall:fullscreen .nc-live-controls { width: 100%; justify-content: center; gap: 4px 6px; }
+  .nc-live-wall:fullscreen .nc-live-controls :is(select, button) { margin: 0; padding-inline: 8px; }
+  .nc-live-wall:fullscreen .nc-live-controls label { display: flex; gap: 4px; align-items: center; }
+  .nc-live-wall:fullscreen .nc-live-controls .nc-live-quality { max-width: 9.5rem; }
+  .nc-live-wall:fullscreen > .nc-live-pages { padding: 4px; }
+  .nc-live-wall:fullscreen > .nc-live-grid { gap: 4px; padding: 4px; }
+  .nc-live-wall:fullscreen > p { font-size: .8125rem; padding: 2px 8px; line-height: 1.25; }
+  .nc-live-wall:fullscreen .nc-live-caption {
+    flex: none;
+    gap: 3px;
+    padding: 1px 4px;
+    font-size: .75rem;
+    line-height: 1.25;
+    white-space: nowrap;
+  }
+  .nc-live-wall:fullscreen .nc-live-caption [aria-live] { flex: none; }
+  .nc-live-wall:fullscreen .nc-live-message { padding: 0; gap: 0; overflow: auto; font-size: .75rem; }
+  .nc-live-wall:fullscreen .nc-live-message button { padding-inline: 4px; font-size: .75rem; }
+  .nc-live-wall:fullscreen .nc-live-grid[data-dense] .nc-live-caption [data-playing]::after { content: "●"; }
+  .nc-live-wall:fullscreen .nc-live-grid[data-dense] .nc-live-caption [aria-live] span,
+  .nc-live-wall:fullscreen .nc-live-grid[data-dense] .nc-live-message:has(button) p {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+
 /* ───────────── Thẻ kênh camera ───────────── */
 
 .nc-camera-channel { display: flex; min-width: 0; flex-direction: column; gap: 10px; border: 1px solid var(--nc-line); border-radius: 10px; padding: 14px; font-size: .875rem; }

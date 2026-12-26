@@ -58,31 +58,41 @@ vi.mock("react", async (importOriginal) => {
   };
 });
 
+type QueryOptions = (typeof runtimeSpies.queryOptions)[number];
+
+function recordQuery(options: QueryOptions): QueryStub {
+  runtimeSpies.queryOptions.push(options);
+  if (options.enabled) {
+    try {
+      void options.queryFn?.();
+    } catch (error) {
+      runtimeSpies.queryErrors.push(error);
+    }
+  }
+  return {
+    data: undefined,
+    error: null,
+    isError: false,
+    isLoading: false,
+    isSuccess: false,
+    refetch: vi.fn(async () => undefined),
+  };
+}
+
 vi.mock("@tanstack/react-query", () => ({
+  useQueries: ({ queries, combine }: { queries: QueryOptions[]; combine?: (rows: never[]) => unknown }) => {
+    if (!combine) {
+      expect(queries).toHaveLength(1);
+      expect(queries[0]?.queryKey?.at(-2)).toBe("tab");
+      return queries.map(recordQuery);
+    }
+    expect(queries).toEqual([]);
+    return combine([]);
+  },
   useQueryClient: () => ({
     invalidateQueries: runtimeSpies.invalidateQueries,
   }),
-  useQuery: (options: {
-    enabled?: boolean;
-    queryFn?: () => unknown;
-  }): QueryStub => {
-    runtimeSpies.queryOptions.push(options);
-    if (options.enabled) {
-      try {
-        void options.queryFn?.();
-      } catch (error) {
-        runtimeSpies.queryErrors.push(error);
-      }
-    }
-    return {
-      data: undefined,
-      error: null,
-      isError: false,
-      isLoading: false,
-      isSuccess: false,
-      refetch: vi.fn(async () => undefined),
-    };
-  },
+  useQuery: recordQuery,
   useMutation: () => ({
     isPending: false,
     mutateAsync: vi.fn(),
@@ -207,11 +217,9 @@ describe("Network Center React Query runtime", () => {
     expect(controller.mode).toBe("off");
     expect(controller.canView).toBe(false);
     expect(controller.canExecute).toBe(false);
-    // 5 chứ không phải 4 từ 28/08/2026: thêm truy vấn phân trang H196A cho các
-    // toà chạy MikroTik + router downstream không nói LLDP (950NK). Con số này
-    // ghim có chủ ý — nó là ngân sách request của trang, và mỗi lần nó tăng thì
-    // phải có người nhìn thấy.
-    expect(runtimeSpies.queryOptions).toHaveLength(5);
+    // 6 observer gồm danh sách, chi tiết, một mục đang mở, lệnh, Aruba và H196A.
+    // Chỉ mục đang mở được đọc và danh sách chi tiết từng tòa phải trống khi tắt.
+    expect(runtimeSpies.queryOptions).toHaveLength(6);
     expect(runtimeSpies.queryOptions.every((options) => options.enabled === false)).toBe(true);
     expect(runtimeSpies.queryErrors).toEqual([]);
     expect(runtimeSpies.listFleet).not.toHaveBeenCalled();

@@ -31,6 +31,38 @@ describe("archive browser export and download", () => {
     request.mockResolvedValueOnce(Response.json(ready)).mockResolvedValueOnce(new Response(new Uint8Array(8), { headers: { "Content-Type": "video/mp4" } }));
     await expect(prepareCameraArchive(input, new AbortController().signal, vi.fn())).rejects.toMatchObject({ code: "ARCHIVE_DOWNLOAD_INVALID" });
   });
+  it("assembles a single verified file from small chunks, reporting at most one update per percent", async () => {
+    const { Blob } = await import("node:buffer"); vi.stubGlobal("Blob", Blob);
+    const data = new Uint8Array(1024).map((_, index) => index % 256);
+    const hash = await webcrypto.subtle.digest("SHA-256", data);
+    const sha256 = Array.from(new Uint8Array(hash), (value) => value.toString(16).padStart(2, "0")).join("");
+    const body = new ReadableStream({ start(controller) {
+      for (const byte of data) controller.enqueue(Uint8Array.of(byte));
+      controller.close();
+    } });
+    request.mockResolvedValueOnce(Response.json({ ...ready, bytes: data.length, sha256 }))
+      .mockResolvedValueOnce(new Response(body, { headers: { "Content-Type": "video/mp4" } }));
+    const progress = vi.fn();
+    const result = await prepareCameraArchive(input, new AbortController().signal, vi.fn(), { onDownloadProgress: progress });
+    expect(new Uint8Array(await result.blob.arrayBuffer())).toEqual(data);
+    expect(progress).toHaveBeenCalledTimes(101);
+    expect(progress).toHaveBeenLastCalledWith(data.length, data.length);
+  });
+  it.each([Uint8Array.of(1, 2), Uint8Array.of(1, 2, 3, 5)])("rejects truncated bytes or a digest mismatch before allocating the downloadable Blob", async (data) => {
+    request.mockResolvedValueOnce(Response.json(ready)).mockResolvedValueOnce(new Response(data, { headers: { "Content-Type": "video/mp4" } }));
+    const createBlob = vi.fn(); vi.stubGlobal("Blob", createBlob);
+    await expect(prepareCameraArchive(input, new AbortController().signal, vi.fn())).rejects.toMatchObject({ code: "ARCHIVE_DOWNLOAD_INVALID" });
+    expect(createBlob).not.toHaveBeenCalled();
+  });
+  it("does not verify or expose an abandoned download", async () => {
+    request.mockResolvedValueOnce(Response.json(ready)).mockResolvedValueOnce(new Response(bytes, { headers: { "Content-Type": "video/mp4" } }));
+    const abort = new AbortController();
+    const digest = vi.fn(); vi.stubGlobal("crypto", { subtle: { digest } });
+    await expect(prepareCameraArchive(input, abort.signal, vi.fn(), {
+      onDownloadProgress: (size, total) => { if (size === total) abort.abort(); },
+    })).rejects.toMatchObject({ name: "AbortError" });
+    expect(digest).not.toHaveBeenCalled();
+  });
   it("sends the selected export resolution and rejects a substituted quality", async () => {
     request.mockResolvedValueOnce(Response.json(ready));
     await expect(prepareCameraArchive({ ...input, resolution: "1080p" }, new AbortController().signal, vi.fn())).rejects.toMatchObject({ code: "ARCHIVE_DOWNLOAD_INVALID" });

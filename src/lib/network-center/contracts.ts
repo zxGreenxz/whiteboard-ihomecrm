@@ -18,13 +18,15 @@ export interface RouterSummary {
   model: string;
   firmware: string;
   targetFirmware: string;
+  /** Chỉ so sánh nếu thiết bị và chuẩn đều có phiên bản thật. */
+  firmwareComparable?: boolean;
   lifecycleStatus: "UNPROVISIONED" | "PROVISIONING" | "ONLINE" | "OFFLINE" | "DISABLED";
-  wanStatus: "up" | "down";
+  wanStatus: InterfaceRecord["status"];
   lastSeenLabel: string;
-  cpuPercent: number;
-  memoryPercent: number;
-  downloadMbps: number;
-  uploadMbps: number;
+  cpuPercent: number | null;
+  memoryPercent: number | null;
+  downloadMbps: number | null;
+  uploadMbps: number | null;
 }
 
 export interface InterfaceRecord {
@@ -33,14 +35,14 @@ export interface InterfaceRecord {
   name: string;
   /** Tên gốc của cổng (RouterOS `default-name`), không đổi khi cổng được đặt tên lại. */
   key?: string;
-  role: "wan" | "lan" | "uplink";
-  status: "up" | "down";
+  role: "wan" | "lan" | "uplink" | "access" | "management" | "unknown";
+  status: "up" | "down" | "unknown";
   protected: boolean;
-  rxMbps: number;
-  txMbps: number;
-  utilizationPercent: number;
-  errors: number;
-  discards: number;
+  rxMbps: number | null;
+  txMbps: number | null;
+  utilizationPercent: number | null;
+  errors: number | null;
+  discards: number | null;
 }
 
 export interface ClientRecord {
@@ -50,8 +52,8 @@ export interface ClientRecord {
   macAddress: string;
   connection: "dhcp" | "hotspot" | "static";
   roomHint: string;
-  rxMbps: number;
-  txMbps: number;
+  rxMbps: number | null;
+  txMbps: number | null;
   randomizedMac: boolean;
   userIdentity: string;
   sessionIdentity: string;
@@ -108,6 +110,7 @@ export interface H196aPageCursor {
 export interface H196aPage {
   items: H196aNode[];
   nextCursor: H196aPageCursor | null;
+  total?: number;
 }
 
 export interface NetworkIncident {
@@ -200,6 +203,8 @@ export type NetworkJobStatus =
 export interface NetworkJob {
   id: string;
   isStableIntent?: boolean;
+  /** Thời điểm vừa đọc được lệnh mới theo đúng ID sau khi gửi thành công. */
+  commandReadAt?: number;
   buildingId: string;
   action: NetworkActionType;
   actionLabel: string;
@@ -326,12 +331,14 @@ export interface NetworkCenterRepository {
     buildingId: string,
     cursor?: H196aPageCursor | null,
     limit?: number,
+    signal?: AbortSignal,
   ): Promise<H196aPage>;
 
   listArubaPage(
     buildingId: string,
     cursor?: ArubaPageCursor | null,
     limit?: number,
+    signal?: AbortSignal,
   ): Promise<ArubaPage>;
   acknowledgeIncident(
     buildingId: string,
@@ -356,6 +363,7 @@ export interface NetworkCenterRepository {
     label: string,
     actor: NetworkActor,
     requestId?: string,
+    expectedRouterId?: string,
   ): Promise<void>;
   compareRevisions(
     buildingId: string,
@@ -367,10 +375,12 @@ export interface NetworkCenterRepository {
     request: NetworkActionRequest,
     actor: NetworkActor,
     requestId?: string,
+    expectedRouterId?: string,
   ): Promise<NetworkJob>;
   getCommand?(
     buildingId: string,
     lookup: { commandId?: string | null; requestId?: string | null },
+    signal?: AbortSignal,
   ): Promise<NetworkJob>;
   updateSettings(
     buildingId: string,

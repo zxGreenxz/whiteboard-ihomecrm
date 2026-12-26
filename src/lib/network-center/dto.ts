@@ -244,6 +244,7 @@ const clientPageSchema = z.object({
 
 const commandItemSchema = z.object({
   id: uuidSchema,
+  requestId: z.string().nullable().optional(),
   actionType: z.string(),
   reason: z.string(),
   parameters: jsonObjectSchema,
@@ -436,13 +437,13 @@ function mapHealth(reachable: boolean, status: string, lifecycle: string | null 
   return "degraded";
 }
 
-function percentage(used: number | null, total: number | null): number {
-  if (!used || !total || total <= 0) return 0;
+function percentage(used: number | null, total: number | null): number | null {
+  if (used === null || total === null || total <= 0) return null;
   return Math.max(0, Math.min(100, Math.round((used / total) * 100)));
 }
 
-function mbps(value: number | null): number {
-  return value ? Math.round((value / 1_000_000) * 100) / 100 : 0;
+function mbps(value: number | null): number | null {
+  return value === null ? null : Math.round((value / 1_000_000) * 100) / 100;
 }
 
 function ageHours(timestamp: string | null, now: number): number {
@@ -475,20 +476,23 @@ function mapIncident(buildingId: string, item: z.infer<typeof incidentSchema>): 
   };
 }
 
-function mapInterface(item: z.infer<typeof interfaceSchema>): InterfaceRecord {
-  const role = item.role.toUpperCase();
+export function mapInterface(item: z.infer<typeof interfaceSchema>): InterfaceRecord {
+  const role = item.role.toLowerCase();
+  const link = item.linkState?.toUpperCase();
   return {
     id: item.id,
     name: item.name,
     key: item.key,
-    role: role === "WAN" ? "wan" : role === "UPLINK" ? "uplink" : "lan",
-    status: item.enabled && item.linkState?.toUpperCase() === "UP" ? "up" : "down",
+    // Worker chỉ nhận chu kỳ tắt/bật cho ACCESS. Không suy ra từ tên cổng hay LAN.
+    role: role === "access" || role === "lan" || role === "wan" || role === "uplink" || role === "management"
+      ? role : "unknown",
+    status: !item.enabled || link === "DOWN" ? "down" : link === "UP" ? "up" : "unknown",
     protected: item.protected,
     rxMbps: mbps(item.rxBps),
     txMbps: mbps(item.txBps),
-    utilizationPercent: item.utilizationPercent ?? 0,
-    errors: item.errors ?? 0,
-    discards: item.discards ?? 0,
+    utilizationPercent: item.utilizationPercent,
+    errors: item.errors,
+    discards: item.discards,
   };
 }
 
@@ -547,13 +551,14 @@ function baseFleetBuilding(item: NetworkCenterFleetItemDto, now: number): Networ
       model: item.routerModel?.trim() || "Chưa xác định",
       firmware: item.routerosVersion?.trim() || (lifecycle === "UNPROVISIONED" ? "Chưa kết nối" : "Chưa có dữ liệu"),
       targetFirmware: item.targetFirmware?.trim() || "Chưa cấu hình",
+      firmwareComparable: Boolean(item.routerosVersion?.trim() && item.targetFirmware?.trim()),
       lifecycleStatus: lifecycle,
-      wanStatus: item.reachable ? "up" : "down",
+      wanStatus: "unknown",
       lastSeenLabel: lastSeenLabel(item.lastSeenAt, item.lifecycleStatus, now),
-      cpuPercent: item.cpuPercent ?? 0,
+      cpuPercent: item.cpuPercent,
       memoryPercent: percentage(item.memoryUsedBytes, item.memoryTotalBytes),
-      downloadMbps: 0,
-      uploadMbps: 0,
+      downloadMbps: null,
+      uploadMbps: null,
     },
     interfaces: [],
     clients: [],
@@ -648,6 +653,7 @@ export function mapNetworkCenterH196aPage(
 ): H196aPage {
   return {
     items: page.items.map((item) => mapH196a(item, now)),
+    total: page.total,
     nextCursor: page.nextCursor
       ? { sortOrder: page.nextCursor.sortOrder!, id: page.nextCursor.id! }
       : null,
@@ -699,8 +705,12 @@ function stringField(value: Record<string, unknown>, key: string, fallback: stri
   return typeof value[key] === "string" && value[key] ? value[key] : fallback;
 }
 
+type CommandBuilding = Pick<NetworkBuilding, "buildingId" | "buildingName"> & {
+  router: Pick<NetworkBuilding["router"], "identity">;
+};
+
 function mapTarget(
-  building: Pick<NetworkBuilding, "buildingId" | "buildingName" | "router">,
+  building: CommandBuilding,
   value: Record<string, unknown>,
 ): NetworkMutationTarget {
   return {
@@ -713,7 +723,7 @@ function mapTarget(
 }
 
 function mapJob(
-  building: Pick<NetworkBuilding, "buildingId" | "buildingName" | "router">,
+  building: CommandBuilding,
   item: z.infer<typeof commandItemSchema>,
 ): NetworkJob | null {
   const action = item.actionType.toLowerCase() as NetworkActionType;
@@ -787,7 +797,7 @@ export function mapNetworkCenterCommand(item: NetworkCenterCommandDto): NetworkJ
   const job = mapJob({
     buildingId,
     buildingName,
-    router: { identity: routerIdentity } as NetworkBuilding["router"],
+    router: { identity: routerIdentity },
   }, item);
   if (!job) throw new Error("Unsupported Network Center command response");
   return job;
@@ -828,6 +838,20 @@ function mapAudit(
   };
 }
 
+/** Các danh sách độc lập với chi tiết router, nạp khi mở đúng mục. */
+export function mapNetworkCenterLists(
+  building: NetworkBuilding,
+  clients: NetworkCenterClientPageDto["items"],
+  commands: NetworkCenterCommandPageDto["items"],
+  audit: NetworkCenterAuditPageDto["items"],
+): Pick<NetworkBuilding, "clients" | "jobs" | "audit"> {
+  return {
+    clients: clients.map(mapClient),
+    jobs: commands.map((item) => mapJob(building, item)).filter((item): item is NetworkJob => item !== null),
+    audit: audit.map((item) => mapAudit(building, item)),
+  };
+}
+
 export function mergeNetworkCenterBuilding(
   fallback: NetworkBuilding,
   detail: NetworkCenterBuildingDto,
@@ -860,13 +884,14 @@ export function mergeNetworkCenterBuilding(
       model: router?.model?.trim() || "Chưa xác định",
       firmware: router?.firmware?.trim() || (lifecycle === "UNPROVISIONED" ? "Chưa kết nối" : "Chưa có dữ liệu"),
       targetFirmware: router?.targetFirmware?.trim() || "Chưa cấu hình",
+      firmwareComparable: Boolean(router?.firmware?.trim() && router?.targetFirmware?.trim()),
       lifecycleStatus: lifecycle,
-      wanStatus: wan?.status ?? (router?.reachable ? "up" : "down"),
+      wanStatus: wan?.status ?? "unknown",
       lastSeenLabel: lastSeenLabel(router?.lastSeenAt ?? null, router?.lifecycleStatus, now),
-      cpuPercent: router?.cpuPercent ?? 0,
+      cpuPercent: router?.cpuPercent ?? null,
       memoryPercent: percentage(router?.memoryUsedBytes ?? null, router?.memoryTotalBytes ?? null),
-      downloadMbps: wan?.rxMbps ?? 0,
-      uploadMbps: wan?.txMbps ?? 0,
+      downloadMbps: wan?.rxMbps ?? null,
+      uploadMbps: wan?.txMbps ?? null,
     },
     interfaces,
     incidents: detail.incidents.map((item) => mapIncident(detail.buildingId, item)),
@@ -882,17 +907,12 @@ export function mergeNetworkCenterBuilding(
     h196aNodes: fallback.h196aNodes,
     h196aTotal: fallback.h196aTotal,
     h196aOnline: fallback.h196aOnline ?? null,
-    clients: clientItems.map(mapClient),
-    jobs: [],
-    audit: [],
   };
-  merged.jobs = commandItems.map((item) => mapJob(merged, item)).filter((item): item is NetworkJob => item !== null);
-  merged.audit = auditItems.map((item) => mapAudit(merged, item));
-  return merged;
+  return { ...merged, ...mapNetworkCenterLists(merged, clientItems, commandItems, auditItems) };
 }
 
 export function mapNetworkCenterExecuteResult(
-  building: NetworkBuilding,
+  building: CommandBuilding,
   result: NetworkCenterExecuteResultDto,
   actor: { id: string; label: string },
   now = new Date().toISOString(),

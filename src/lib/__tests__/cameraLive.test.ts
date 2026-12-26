@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CameraLiveConnection } from "@/lib/network-center/cameraLive";
+import { boundedSignal, CameraLiveConnection } from "@/lib/network-center/cameraLive";
 
 const sessionId = "10000000-0000-4000-8000-000000000001";
 const auth = vi.hoisted(() => ({ getSession: vi.fn() }));
@@ -36,6 +36,34 @@ afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 const options = () => ({ recorderId: "20000000-0000-4000-8000-000000000001", channel: 1, onStream: vi.fn(), onState: vi.fn() });
 
 describe("live camera browser lifecycle", () => {
+  it("removes fallback timeout listeners from long-running parent signals", async () => {
+    const any = AbortSignal.any;
+    try {
+      Object.defineProperty(AbortSignal, "any", { configurable: true, writable: true, value: undefined });
+      const controller = new AbortController();
+      const remove = vi.spyOn(controller.signal, "removeEventListener");
+      const signal = boundedSignal(1_000, controller.signal);
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(signal.aborted).toBe(true);
+      expect(remove).toHaveBeenCalledWith("abort", expect.any(Function));
+      expect(controller.signal.aborted).toBe(false);
+    } finally { AbortSignal.any = any; }
+  });
+  it("does not wait for ICE after a stop during local description setup", async () => {
+    const connection = new CameraLiveConnection(options());
+    const starting = connection.start();
+    const peer = Peer.instances[0]!;
+    peer.iceGatheringState = "gathering";
+    let finish!: () => void;
+    peer.setLocalDescription.mockImplementationOnce(() => new Promise<void>((resolve) => { finish = resolve; }));
+    await vi.advanceTimersByTimeAsync(1);
+    const stopped = connection.stop();
+    finish();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(vi.getTimerCount()).toBe(0);
+    await Promise.all([starting, stopped]);
+    expect(request).not.toHaveBeenCalled();
+  });
   it.each(["video", "audio"])("attaches one stable stream when %s arrives first, without microphone access", async (first) => {
     const callbacks = { ...options(), onAudio: vi.fn() }; const connection = new CameraLiveConnection(callbacks); await connection.start();
     const peer = Peer.instances[0]!;
@@ -126,8 +154,12 @@ describe("live camera browser lifecycle", () => {
     expect(callbacks.onState).not.toHaveBeenCalledWith("playing");
     Peer.instances[0]!.frames = 25; await vi.advanceTimersByTimeAsync(2000);
     expect(callbacks.onState).toHaveBeenLastCalledWith("playing");
+    Peer.instances[0]!.frames = 50; await vi.advanceTimersByTimeAsync(2000);
+    expect(callbacks.onState.mock.calls.filter(([value]) => value === "playing")).toHaveLength(1);
     await vi.advanceTimersByTimeAsync(12000);
     expect(callbacks.onState).toHaveBeenLastCalledWith("stalled", "Đang mất hình ảnh mới.");
+    Peer.instances[0]!.frames = 75; await vi.advanceTimersByTimeAsync(2000);
+    expect(callbacks.onState).toHaveBeenLastCalledWith("playing");
     connection.stop();
   });
   it("closes the peer and lease on unmount/stop and does not renew afterwards", async () => {

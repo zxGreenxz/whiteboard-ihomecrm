@@ -3,6 +3,7 @@ import { hashKey, type QueryClient } from "@tanstack/react-query";
 import { networkCenterQueryKeys } from "@/lib/network-center/queryKeys";
 import {
   NETWORK_CENTER_REALTIME_TABLES,
+  type NetworkCenterRealtimeTable,
   resolveNetworkCenterRealtimeTarget,
 } from "@/lib/network-center/runtime";
 import { createBurstScheduler } from "@/lib/realtime/burstScheduler";
@@ -55,25 +56,40 @@ export interface NetworkCenterRealtimeOptions {
 export function subscribeNetworkCenterRealtime(options: NetworkCenterRealtimeOptions): () => void {
   const { actorId, queryClient, getContext } = options;
   let invalidateFleet = false;
-  const pendingBuildingIds = new Set<string>();
+  const pending = new Map<string, Set<NetworkCenterRealtimeTable>>();
 
   const flush = () => {
     const context = getContext();
     // Một lượt lọc cho cả cụm thay vì quét cache riêng cho từng toà.
-    // So đúng khoá đầy đủ, tránh làm tươi cả các khoá con (ví dụ h196a).
-    const targets = new Set<string>();
-    if (invalidateFleet) targets.add(hashKey(context.fleetKey));
-    for (const buildingId of pendingBuildingIds) {
+    // Cùng khóa tòa nhưng khác nguồn. Không tải lại camera hoặc thiết bị
+    // khi chỉ có sự cố mới, không bỏ sót tab lịch sử khi có sự kiện lệnh.
+    const fleetHash = invalidateFleet ? hashKey(context.fleetKey) : null;
+    const targets = new Map<string, Set<NetworkCenterRealtimeTable>>();
+    for (const [buildingId, tables] of pending) {
       const organizationId = context.organizationIdOf(buildingId);
-      targets.add(hashKey(networkCenterQueryKeys.building(actorId, organizationId, buildingId)));
-      targets.add(hashKey(networkCenterQueryKeys.aruba(actorId, organizationId, buildingId)));
+      targets.set(hashKey(networkCenterQueryKeys.building(actorId, organizationId, buildingId)), tables);
     }
     invalidateFleet = false;
-    pendingBuildingIds.clear();
-    if (targets.size === 0) return;
+    pending.clear();
+    if (!fleetHash && targets.size === 0) return;
     void queryClient.invalidateQueries({
       queryKey: networkCenterQueryKeys.user(actorId),
-      predicate: query => targets.has(hashKey(query.queryKey)),
+      predicate: ({ queryKey }) => {
+        if (queryKey[2] === "fleet") return hashKey(queryKey) === fleetHash;
+        if (queryKey[3] !== "building") return false;
+        const tables = targets.get(hashKey(queryKey.slice(0, 5)));
+        if (!tables) return false;
+        if (queryKey.length === 5) return true;
+        const devices = tables.has("network_device_current");
+        const commands = tables.has("network_command_events");
+        if (queryKey[5] === "intent") return commands;
+        if (queryKey[5] === "aruba" || queryKey[5] === "h196a") return devices;
+        if (queryKey[5] !== "tab") return false;
+        if (queryKey[6] === "clients") return devices;
+        if (queryKey[6] === "changes") return commands;
+        return (queryKey[6] === "overview" || queryKey[6] === "audit")
+          && (commands || tables.has("network_incidents"));
+      },
     }).catch(() => { /* lỗi refetch nằm ở state từng query */ });
   };
 
@@ -100,7 +116,11 @@ export function subscribeNetworkCenterRealtime(options: NetworkCenterRealtimeOpt
               getContext().selectedBuildingId || undefined,
             );
             invalidateFleet ||= target.invalidateFleet;
-            target.buildingIds.forEach((buildingId) => pendingBuildingIds.add(buildingId));
+            for (const buildingId of target.buildingIds) {
+              const tables = pending.get(buildingId) ?? new Set<NetworkCenterRealtimeTable>();
+              tables.add(table);
+              pending.set(buildingId, tables);
+            }
             scheduler.poke();
           },
         );
@@ -111,7 +131,7 @@ export function subscribeNetworkCenterRealtime(options: NetworkCenterRealtimeOpt
       // Lượt này phủ mọi thứ việc chờ định làm — bỏ việc chờ để khỏi refetch đôi.
       scheduler.cancel();
       invalidateFleet = false;
-      pendingBuildingIds.clear();
+      pending.clear();
       void Promise.resolve(queryClient.invalidateQueries({
         queryKey: networkCenterQueryKeys.user(actorId),
         refetchType: "active",

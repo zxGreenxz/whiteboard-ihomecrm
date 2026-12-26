@@ -23,7 +23,38 @@ it("defaults to SD then restores independent account preferences on another page
   const { result } = renderHook(() => [useCameraQuality("live"), useCameraQuality("playback"), useCameraQuality("export")] as const);
   expect(result.current.map(([value]) => value)).toEqual(["sd", "sd", "480p"]);
   await waitFor(() => expect(result.current.map(([value]) => value)).toEqual(["hd", "fullhd", "720p"]));
+  expect(mocks.read).toHaveBeenCalledOnce();
+  expect(mocks.token).toHaveBeenCalledOnce();
   expect(mocks.write).not.toHaveBeenCalled();
+});
+
+it("shares the read with later recorder panels only while mounted, and invalidates it after a save", async () => {
+  mocks.read.mockResolvedValue({ data: { ui_preferences: { camera_playback_quality: "fullhd", camera_live_quality: "hd" } }, error: null });
+  const live = renderHook(() => useCameraQuality("live"));
+  await waitFor(() => expect(live.result.current[0]).toBe("hd"));
+  const playback = renderHook(() => useCameraQuality("playback"));
+  await waitFor(() => expect(playback.result.current[0]).toBe("fullhd"));
+  expect(mocks.read).toHaveBeenCalledOnce();
+  act(() => live.result.current[1]("original"));
+  await waitFor(() => expect(mocks.write).toHaveBeenCalledOnce());
+  mocks.read.mockResolvedValue({ data: { ui_preferences: { camera_live_quality: "original" } }, error: null });
+  const next = renderHook(() => useCameraQuality("live"));
+  await waitFor(() => expect(mocks.read).toHaveBeenCalledTimes(2));
+  expect(next.result.current[0]).toBe("original");
+  live.unmount(); playback.unmount(); next.unmount();
+  renderHook(() => useCameraQuality("live"));
+  await waitFor(() => expect(mocks.read).toHaveBeenCalledTimes(3));
+});
+
+it("does not retain a failed read for panels opened later", async () => {
+  mocks.read.mockResolvedValueOnce({ data: null, error: new Error("offline") });
+  const live = renderHook(() => useCameraQuality("live"));
+  await waitFor(() => expect(mocks.read).toHaveBeenCalledOnce());
+  expect(live.result.current[0]).toBe("sd");
+  mocks.read.mockResolvedValue({ data: { ui_preferences: { camera_export_quality: "1080p" } }, error: null });
+  const later = renderHook(() => useCameraQuality("export"));
+  await waitFor(() => expect(later.result.current[0]).toBe("1080p"));
+  expect(mocks.read).toHaveBeenCalledTimes(2);
 });
 
 it("persists a selection atomically and restores it after remount", async () => {

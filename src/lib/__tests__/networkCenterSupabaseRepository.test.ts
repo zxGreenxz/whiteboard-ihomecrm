@@ -209,6 +209,7 @@ function createRpcHarness(options?: {
             ? options.fleet
             : fleetResponse(connected
               ? {
+                rolloutState: "EXECUTE",
                 lifecycleStatus: "ONLINE",
                 reachable: true,
                 healthStatus: "HEALTHY",
@@ -223,6 +224,7 @@ function createRpcHarness(options?: {
         return {
           data: buildingResponse(connected
             ? {
+              rolloutState: "EXECUTE",
               router: {
                 ...buildingResponse().router,
                 model: "RB5009",
@@ -724,6 +726,18 @@ describe("Network Center Supabase repository boundary", () => {
         p_request_id: REQUEST_ID,
       },
     });
+  });
+
+  it("rejects an unrelated command when the server includes a different request id", async () => {
+    const harness = createRpcHarness({ connected: true });
+    const rpc: RpcCall = async (name, args) => {
+      const response = await harness.rpc(name, args);
+      if (name !== "network_center_get_command_v1") return response;
+      return { data: { ...response.data as Record<string, unknown>, requestId: COMMAND_ID }, error: null };
+    };
+    const repository = new RepositoryConstructor(rpc);
+    await expect(repository.getCommand(BUILDING_ID, { requestId: REQUEST_ID }))
+      .rejects.toMatchObject({ code: "COMMAND_MISMATCH" });
   });
 
   it("keeps UNCERTAIN as a first-class exact command status", async () => {

@@ -1,35 +1,42 @@
 import { networkFeedback } from "@/lib/network-center/feedback";
 import { Check, CheckCircle2 } from "lucide-react";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Link } from "react-router-dom";
 
 import type { NetworkIncident, NetworkRolloutState } from "@/lib/network-center/contracts";
 import { ExecuteButton } from "./ExecuteGuard";
 import { NetworkStatus } from "./NetworkStatus";
+import { LoadingState } from "@/components/loading/LoadingState";
 
 interface IncidentRailProps {
   incidents: NetworkIncident[];
   /** Tổng sự cố đang mở; danh sách chỉ giữ các sự cố ưu tiên nhất. */
   totalCount: number;
+  loading?: boolean;
+  partial?: boolean;
   buildingNames: Map<string, string>;
   rolloutStates: Map<string, NetworkRolloutState>;
-  canExecute: boolean;
+  canExecuteBuilding: (buildingId: string) => boolean;
   disabledReason: string;
   onAcknowledge: (buildingId: string, incidentId: string) => Promise<void>;
 }
 
-export function IncidentRail({ incidents, totalCount, buildingNames, rolloutStates, canExecute, disabledReason, onAcknowledge }: IncidentRailProps) {
-  const [pendingIncidentId, setPendingIncidentId] = useState<string | null>(null);
+export function IncidentRail({ incidents, totalCount, loading, partial, buildingNames, rolloutStates, canExecuteBuilding, disabledReason, onAcknowledge }: IncidentRailProps) {
+  const inFlight = useRef(new Set<string>());
+  const [pending, setPending] = useState<ReadonlySet<string>>(() => new Set());
   const [error, setError] = useState("");
   const acknowledge = async (buildingId: string, incidentId: string) => {
-    setPendingIncidentId(incidentId);
+    if (inFlight.current.has(incidentId)) return;
+    inFlight.current.add(incidentId);
+    setPending(new Set(inFlight.current));
     setError("");
     try {
       await onAcknowledge(buildingId, incidentId);
     } catch (caught) {
       setError(networkFeedback(caught, `xác nhận sự cố ${incidents.find(item => item.id === incidentId)?.title ?? "đã chọn"} tại ${buildingNames.get(buildingId) ?? "tòa nhà"}`).description);
     } finally {
-      setPendingIncidentId(null);
+      inFlight.current.delete(incidentId);
+      setPending(new Set(inFlight.current));
     }
   };
   return (
@@ -55,22 +62,24 @@ export function IncidentRail({ incidents, totalCount, buildingNames, rolloutStat
                 <Link to={`/network-center/buildings/${incident.buildingId}?tab=incidents`}>Xem sự cố</Link>
                 {incident.status === "open" ? (
                   <ExecuteButton
-                    canExecute={canExecute}
+                    canExecute={canExecuteBuilding(incident.buildingId)}
                     rolloutState={rolloutStates.get(incident.buildingId) ?? "OFF"}
                     disabledReason={disabledReason}
                     variant="outline"
                     size="sm"
-                    disabled={pendingIncidentId === incident.id}
+                    disabled={pending.has(incident.id)}
                     onClick={() => void acknowledge(incident.buildingId, incident.id)}
                   >
-                    <Check data-icon="inline-start" aria-hidden="true" /> {pendingIncidentId === incident.id ? "Đang xác nhận…" : "Xác nhận"}
+                    <Check data-icon="inline-start" aria-hidden="true" /> {pending.has(incident.id) ? "Đang xác nhận…" : "Xác nhận"}
                   </ExecuteButton>
                 ) : <NetworkStatus kind={incident.status} />}
               </div>
             </article>
           ))}
         </div>
-      ) : <p className="nc-empty-copy"><CheckCircle2 aria-hidden="true" /><span>Không có sự cố đang mở.</span></p>}
+      ) : loading ? <LoadingState label="Chi tiết sự cố" variant="detail" rows={2} />
+        : partial ? <p className="nc-empty-copy">Chưa có đủ chi tiết sự cố cho tất cả các toà.</p>
+        : <p className="nc-empty-copy"><CheckCircle2 aria-hidden="true" /><span>Không có sự cố đang mở.</span></p>}
     </aside>
   );
 }

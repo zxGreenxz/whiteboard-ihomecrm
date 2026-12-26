@@ -1,4 +1,7 @@
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  hashKey, useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient,
+  type QueryFunctionContext, type UseQueryResult,
+} from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useAuth } from "@/hooks/useAuth";
@@ -13,12 +16,16 @@ import type {
   H196aPageCursor,
   MaintenanceInput,
   NetworkActionRequest,
+  NetworkBuilding,
+  NetworkJob,
   NetworkSettings,
   PhysicalBuildingRecord,
 } from "@/lib/network-center/contracts";
 import { resolveNetworkActor } from "@/lib/network-center/actorIdentity";
 import { DemoNetworkCenterRepository } from "@/lib/network-center/demoRepository";
+import { mergeNetworkCenterBuilding, type NetworkCenterBuildingDto } from "@/lib/network-center/dto";
 import { createIntentRegistry } from "@/lib/network-center/intentRegistry";
+import { isMaintenanceActive, type NetworkCenterTab } from "@/lib/network-center/model";
 import { networkCenterQueryKeys } from "@/lib/network-center/queryKeys";
 import { shouldRetryNetworkCenterQuery } from "@/lib/network-center/retryPolicy";
 import {
@@ -35,8 +42,11 @@ import {
   selectNetworkCenterRepository,
 } from "@/lib/network-center/runtime";
 import {
+  createFleetDetailQueue,
   NetworkCenterRepositoryError,
   supabaseNetworkCenterRepository,
+  type NetworkFleetRow,
+  type NetworkListTab,
 } from "@/lib/network-center/supabaseRepository";
 
 const EXECUTE_DISABLED_MESSAGE =
@@ -61,11 +71,157 @@ const NHIP_LAM_TUOI_NHAN_DO_TUOI = {
   refetchIntervalInBackground: false,
 } as const;
 
+const READ_POLICY = {
+  staleTime: NHIP_LAM_TUOI_DO_TUOI_MS,
+  gcTime: 5 * NHIP_LAM_TUOI_DO_TUOI_MS,
+  retry: shouldRetryNetworkCenterQuery,
+  retryOnMount: false,
+} as const;
+
 function normalizeId(value: string | undefined): string {
   return value?.trim().toLowerCase() ?? "";
 }
 
-export function useNetworkCenter(selectedBuildingId?: string) {
+function mergeDetail(summary: NetworkBuilding, detail: NetworkCenterBuildingDto) {
+  const building = mergeNetworkCenterBuilding(summary, detail, [], [], [], []);
+  // Hai RPC có thể kết thúc theo thứ tự bất kỳ. Chi tiết cũ không được mở
+  // nút thực thi khi danh sách vừa chuyển tòa sang chỉ đọc hoặc tắt (và ngược lại).
+  if (summary.rolloutState !== detail.rolloutState) {
+    building.rolloutState = summary.rolloutState === "OFF" || detail.rolloutState === "OFF"
+      ? "OFF"
+      : "READ_ONLY";
+  }
+  return building;
+}
+
+function fleetDetailOutdated(row: NetworkFleetRow, detail: NetworkCenterBuildingDto) {
+  return row.router.id !== (detail.router?.id ?? null)
+    || row.rolloutState !== detail.rolloutState
+    || row.openIncidents !== detail.incidents.filter((item) => item.status.toUpperCase() !== "RESOLVED").length
+    || row.maintenanceActive !== isMaintenanceActive(detail.maintenance)
+    || Boolean(row.lastSeenAt && (!detail.router?.lastSeenAt
+      || Date.parse(row.lastSeenAt) > Date.parse(detail.router.lastSeenAt)));
+}
+
+// Bảng danh sách xem cùng một bản chi tiết với trang tòa. Chỉ các tòa có
+// router, sự cố hoặc lịch bảo trì mới đặt yêu cầu. Không giữ observer của
+// các tòa khác khi người dùng đi vào một tòa hay mở cài đặt camera.
+function useFleetDetails(
+  enabled: boolean,
+  rows: NetworkFleetRow[],
+  actorId: string,
+  buildings: Map<string, PhysicalBuildingRecord>,
+  summaryUpdatedAt: number,
+  visibleIds?: ReadonlySet<string>,
+) {
+  const queryClient = useQueryClient();
+  const enqueue = useMemo(() => enabled ? createFleetDetailQueue() : null, [enabled]);
+  const { targets, deferredFleetDetailIds, cached, cachedRestrictions } = useMemo(() => {
+    const deferred = new Set<string>();
+    const cached: Record<string, NetworkBuilding> = {};
+    const cachedRestrictions: Record<string, NetworkBuilding["rolloutState"]> = {};
+    const keyFor = (row: NetworkFleetRow) => networkCenterQueryKeys.building(
+      actorId, buildings.get(normalizeId(row.buildingId))?.organizationId ?? "unscoped", row.buildingId,
+    );
+    const requested: NetworkFleetRow[] = [];
+    if (enqueue) {
+      for (const row of rows) {
+        if (!row.detailNeeded) continue;
+        if (visibleIds && !row.openIncidents && !row.maintenanceActive && !visibleIds.has(row.buildingId)) {
+          // Bỏ theo dõi để hủy cả tác vụ đang xếp hàng. Dùng lại chi tiết còn khớp
+          // để một dòng vừa bị lọc ra không lập tức nhảy trở lại với số liệu cũ.
+          const state = queryClient.getQueryState<NetworkCenterBuildingDto>(keyFor(row));
+          if (state?.status === "success" && !state.isInvalidated && state.data
+            && (state.dataUpdatedAt >= summaryUpdatedAt || !fleetDetailOutdated(row, state.data))) {
+            const site = mergeDetail(row, state.data);
+            cached[row.buildingId] = site;
+            if (site.rolloutState !== row.rolloutState) cachedRestrictions[row.buildingId] = site.rolloutState;
+          } else deferred.add(row.buildingId);
+        } else {
+          requested.push(row);
+        }
+      }
+    }
+    // Sự cố và bảo trì trên thanh bên cần đọc trước cả các cổng trong tầm nhìn.
+    const priority = new Map(Array.from(visibleIds ?? [], (id, index) => [id, index] as const));
+    requested.sort((a, b) => b.openIncidents - a.openIncidents
+      || Number(b.maintenanceActive) - Number(a.maintenanceActive)
+      || (priority.get(a.buildingId) ?? 0) - (priority.get(b.buildingId) ?? 0));
+    return {
+      targets: requested.map((row) => ({ row, queryKey: keyFor(row) })),
+      deferredFleetDetailIds: deferred as ReadonlySet<string>,
+      cached, cachedRestrictions,
+    };
+  }, [actorId, buildings, enqueue, queryClient, rows, summaryUpdatedAt, visibleIds]);
+  const queries = useMemo(() => targets.map(({ row, queryKey }) => ({
+    queryKey,
+    queryFn: ({ signal }: QueryFunctionContext) => enqueue!(
+      () => supabaseNetworkCenterRepository.fetchBuildingDto(row.buildingId, signal),
+      signal,
+    ),
+    select: (detail: NetworkCenterBuildingDto) => mergeDetail(row, detail),
+    notifyOnChangeProps: ["data", "isError", "error", "isFetching"] satisfies (keyof UseQueryResult)[],
+    meta: { errorDisplay: "inline" },
+    ...READ_POLICY,
+  })), [enqueue, targets]);
+  const combine = useCallback((results: UseQueryResult<NetworkBuilding>[]) => {
+    const byId = { ...cached };
+    const restricted = { ...cachedRestrictions };
+    const loadingIds: string[] = [];
+    let isFetching = false;
+    results.forEach((result, index) => {
+      const { row } = targets[index];
+      isFetching ||= result.isFetching;
+      if (result.isError) {
+        byId[row.buildingId] = { ...row, detailError: result.error.message };
+      } else if (result.data) {
+        byId[row.buildingId] = result.data;
+        if (row.rolloutState !== result.data.rolloutState) restricted[row.buildingId] = result.data.rolloutState;
+      } else {
+        loadingIds.push(row.buildingId);
+      }
+    });
+    return { byId, restricted, loadingIds, isFetching };
+  }, [cached, cachedRestrictions, targets]);
+  const result = useQueries({ queries, combine });
+
+  // Nhịp 60 giây chỉ đọc danh sách gọn. Nếu lỡ sự kiện từ máy chủ,
+  // đối chiếu dữ liệu mới và chỉ nạp chi tiết các tòa đã thay đổi.
+  useEffect(() => {
+    const outdated = new Set<string>();
+    for (const { row, queryKey } of targets) {
+      const state = queryClient.getQueryState<NetworkCenterBuildingDto>(queryKey);
+      if (state?.status !== "success" || state.fetchStatus !== "idle" || !state.data) continue;
+      // Khi cuộn, không lấy số tổng cũ để bắt nạp lại chi tiết vừa về sau nó.
+      if (state.dataUpdatedAt >= summaryUpdatedAt) continue;
+      if (fleetDetailOutdated(row, state.data)) outdated.add(hashKey(queryKey));
+    }
+    if (outdated.size > 0) {
+      void queryClient.invalidateQueries({
+        queryKey: networkCenterQueryKeys.user(actorId),
+        predicate: (query) => outdated.has(query.queryHash),
+      }, { cancelRefetch: false });
+    }
+  }, [actorId, queryClient, summaryUpdatedAt, targets]);
+  const loadingFleetDetailIds = useMemo<ReadonlySet<string>>(
+    () => new Set(result.loadingIds),
+    [result.loadingIds],
+  );
+  const fleet = useMemo(() => enabled
+    ? rows.map((row) => result.byId[row.buildingId] ?? row)
+    : rows, [enabled, result.byId, rows]);
+  return { fleet, loadingFleetDetailIds, deferredFleetDetailIds, restricted: result.restricted, isFetching: result.isFetching };
+}
+
+function isTerminalCommand(job: NetworkJob) {
+  return job.status === "success" || job.status === "failed" || job.status === "rolled_back";
+}
+
+export function useNetworkCenter(
+  selectedBuildingId?: string,
+  tab: NetworkCenterTab | "camera-alerts" = "overview",
+  visibleFleetIds?: ReadonlySet<string>,
+) {
   const queryClient = useQueryClient();
   const buildingsQuery = useBuildings();
   const permissionsQuery = useMyPermissions();
@@ -76,6 +232,7 @@ export function useNetworkCenter(selectedBuildingId?: string) {
   if (!intentRegistryRef.current) intentRegistryRef.current = createIntentRegistry();
   const intentRegistry = intentRegistryRef.current;
   const [intentRevision, setIntentRevision] = useState(0);
+  const [submittingIntentId, setSubmittingIntentId] = useState<string | null>(null);
   useEffect(
     () => intentRegistry.subscribe(() => setIntentRevision((current) => current + 1)),
     [intentRegistry],
@@ -97,11 +254,9 @@ export function useNetworkCenter(selectedBuildingId?: string) {
     [buildingsQuery.data],
   );
 
-  const buildingSignature = physicalBuildings
-    .map((building) => (
-      `${building.id}:${building.name}:${building.roomsCount ?? 0}:${building.organizationId ?? ""}`
-    ))
-    .join("|");
+  const buildingSignature = useMemo(() => mode === "demo"
+    ? JSON.stringify(physicalBuildings)
+    : "", [mode, physicalBuildings]);
   const demoServiceRef = useRef<DemoNetworkCenterRepository | null>(null);
   if (!demoServiceRef.current) {
     demoServiceRef.current = new DemoNetworkCenterRepository([]);
@@ -125,19 +280,24 @@ export function useNetworkCenter(selectedBuildingId?: string) {
     return repository;
   }, [repository]);
 
-  const actor = resolveNetworkActor(authQuery.data, profileQuery.data);
+  const actor = useMemo(() => resolveNetworkActor(authQuery.data, profileQuery.data),
+    [authQuery.data, profileQuery.data]);
+  const normalizedSelectedBuildingId = normalizeId(selectedBuildingId);
   const canView = NETWORK_CENTER_RUNTIME_ENABLED
     && Boolean(actor.id)
     && canUse(permissionsQuery.data, "network_center", "view");
-  const canExecute = NETWORK_CENTER_RUNTIME_ENABLED && Boolean(actor.id) && canUse(
-    permissionsQuery.data,
-    "network_center",
-    "execute",
-  );
+  const canExecuteBuilding = useCallback((buildingId: string) => {
+    const id = normalizeId(buildingId);
+    return canView && Boolean(id) && canUse(permissionsQuery.data, "network_center", "view", id)
+      && canUse(permissionsQuery.data, "network_center", "execute", id);
+  }, [canView, permissionsQuery.data]);
+  const canExecute = normalizedSelectedBuildingId
+    ? canExecuteBuilding(normalizedSelectedBuildingId)
+    : canView && canUse(permissionsQuery.data, "network_center", "execute");
   const organizationIds = useMemo(
-    () => physicalBuildings
+    () => [...new Set(physicalBuildings
       .map((building) => building.organizationId)
-      .filter((value): value is string => Boolean(value)),
+      .filter((value): value is string => Boolean(value)))],
     [physicalBuildings],
   );
   useEffect(() => {
@@ -148,21 +308,40 @@ export function useNetworkCenter(selectedBuildingId?: string) {
     () => networkCenterQueryKeys.fleet(actor.id || "anonymous", organizationIds),
     [actor.id, organizationIds],
   );
+  const ready = canView && !buildingsQuery.isLoading && !permissionsQuery.isLoading
+    && !authQuery.isError && !buildingsQuery.isError && !permissionsQuery.isError;
   const fleetQuery = useQuery({
     queryKey: fleetKey,
-    queryFn: () => requireRepository().listFleet(),
-    enabled: canView && !buildingsQuery.isLoading && !permissionsQuery.isLoading,
-    retry: shouldRetryNetworkCenterQuery,
-    retryOnMount: false,
+    queryFn: async ({ signal }): Promise<NetworkFleetRow[]> => {
+      if (mode === "production") return supabaseNetworkCenterRepository.listFleetSummary(signal);
+      const demo = await requireRepository().listFleet();
+      return demo.map((site) => ({
+        ...site,
+        openIncidents: site.incidents.filter((incident) => incident.status !== "resolved").length,
+        maintenanceActive: isMaintenanceActive(site.maintenance),
+        detailNeeded: false,
+        lastSeenAt: null,
+      }));
+    },
+    enabled: ready,
+    ...READ_POLICY,
     ...NHIP_LAM_TUOI_NHAN_DO_TUOI,
   });
-  const fleet = useMemo(() => fleetQuery.data ?? [], [fleetQuery.data]);
+  // Quyền có thể thu hẹp khi danh sách cũ của cùng tài khoản vẫn còn trong cache.
+  const summaries = useMemo(() => ready && fleetQuery.isSuccess
+    ? fleetQuery.data.filter(row => canUse(permissionsQuery.data, "network_center", "view", row.buildingId))
+    : [], [ready, fleetQuery.isSuccess, fleetQuery.data, permissionsQuery.data]);
+  const fleetCountsById = useMemo(() => new Map(summaries.map((row) => [
+    row.buildingId, { openIncidents: row.openIncidents, maintenanceActive: row.maintenanceActive },
+  ])), [summaries]);
 
   const physicalBuildingById = useMemo(
     () => new Map(physicalBuildings.map((building) => [normalizeId(building.id), building])),
     [physicalBuildings],
   );
-  const normalizedSelectedBuildingId = normalizeId(selectedBuildingId);
+  const selectedSummary = useMemo(() => normalizedSelectedBuildingId
+    ? summaries.find((row) => normalizeId(row.buildingId) === normalizedSelectedBuildingId)
+    : undefined, [normalizedSelectedBuildingId, summaries]);
   const selectedOrganizationId = physicalBuildingById.get(normalizedSelectedBuildingId)
     ?.organizationId ?? "unscoped";
   const buildingKey = useMemo(
@@ -173,140 +352,229 @@ export function useNetworkCenter(selectedBuildingId?: string) {
     ),
     [actor.id, normalizedSelectedBuildingId, selectedOrganizationId],
   );
+  const devicesVisible = tab === "overview" || tab === "topology";
+  const deviceBuildingId = devicesVisible ? normalizedSelectedBuildingId : "";
   const h196aKey = useMemo(
     () => networkCenterQueryKeys.h196a(
       actor.id || "anonymous",
       selectedOrganizationId,
-      normalizedSelectedBuildingId || "none",
+      deviceBuildingId || "none",
     ),
-    [actor.id, normalizedSelectedBuildingId, selectedOrganizationId],
+    [actor.id, deviceBuildingId, selectedOrganizationId],
   );
   const arubaKey = useMemo(
     () => networkCenterQueryKeys.aruba(
       actor.id || "anonymous",
       selectedOrganizationId,
-      normalizedSelectedBuildingId || "none",
+      deviceBuildingId || "none",
     ),
-    [actor.id, normalizedSelectedBuildingId, selectedOrganizationId],
+    [actor.id, deviceBuildingId, selectedOrganizationId],
   );
+  // Mở liên kết thẳng tới tòa có quyền xem: đọc song song với danh sách.
+  // select vẫn chờ danh sách xác nhận tòa trước khi hiển thị hoặc mở chức năng.
+  const canStartDetail = ready && mode === "production" && fleetQuery.isPending
+    && physicalBuildingById.has(normalizedSelectedBuildingId)
+    && canUse(permissionsQuery.data, "network_center", "view", normalizedSelectedBuildingId);
   const buildingQuery = useQuery({
     queryKey: buildingKey,
-    queryFn: async () => {
-      const fallback = fleet.find(
-        (building) => normalizeId(building.buildingId) === normalizedSelectedBuildingId,
-      );
-      if (!fallback) return null;
-      return requireRepository().getBuilding(normalizedSelectedBuildingId, fallback);
+    queryFn: async ({ signal }) => {
+      if (mode === "production") {
+        return supabaseNetworkCenterRepository.fetchBuildingDto(normalizedSelectedBuildingId, signal);
+      }
+      if (!selectedSummary) return null;
+      return requireRepository().getBuilding(normalizedSelectedBuildingId, selectedSummary);
     },
-    enabled: canView && Boolean(normalizedSelectedBuildingId) && fleetQuery.isSuccess,
-    retry: shouldRetryNetworkCenterQuery,
-    retryOnMount: false,
+    select: useCallback((data: NetworkBuilding | NetworkCenterBuildingDto | null) => {
+      if (!selectedSummary || !data) return null;
+      return "health" in data ? data : mergeDetail(selectedSummary, data);
+    }, [selectedSummary]),
+    enabled: canStartDetail || Boolean(selectedSummary),
+    ...READ_POLICY,
     ...NHIP_LAM_TUOI_NHAN_DO_TUOI,
   });
+  // Đăng ký tòa đang mở trước khi rút các dòng của bảng chung. Nếu chính tòa
+  // này đang tải, React Query vẫn còn người đọc và giữ nguyên yêu cầu đó.
+  const { fleet, loadingFleetDetailIds, deferredFleetDetailIds, restricted, isFetching: refreshingDetails } = useFleetDetails(
+    ready && mode === "production" && !normalizedSelectedBuildingId && tab !== "camera-alerts",
+    summaries,
+    actor.id,
+    physicalBuildingById,
+    fleetQuery.dataUpdatedAt,
+    visibleFleetIds,
+  );
+  const listTab: NetworkListTab | null = tab === "clients" || tab === "changes"
+    || tab === "audit" || tab === "overview" ? tab : null;
+  // Mỗi mục có observer riêng, chỉ giữ mục đang mở. Dùng chung một observer
+  // rồi đổi queryKey khiến React Query tự thử lại cả lỗi từ chối, bất kể
+  // retryOnMount. Người dùng vẫn có thể bấm Thử lại hoặc Làm mới.
+  const [tabQuery] = useQueries({
+    queries: [{
+      queryKey: [...buildingKey, "tab", listTab ?? "none"],
+      queryFn: ({ signal }) => {
+        if (!selectedSummary || !listTab || mode !== "production") return null;
+        return supabaseNetworkCenterRepository.listTab(selectedSummary, listTab, signal);
+      },
+      enabled: mode === "production" && Boolean(selectedSummary && listTab),
+      meta: { errorDisplay: "inline" },
+      ...READ_POLICY,
+      ...NHIP_LAM_TUOI_NHAN_DO_TUOI,
+    }],
+  });
   const activeIntent = useMemo(
-    () => intentRegistry.list({
+    () => selectedSummary ? intentRegistry.list({
       actorId: actor.id,
       organizationId: selectedOrganizationId,
       buildingId: normalizedSelectedBuildingId,
-    })[0] ?? null,
+    })[0] ?? null : null,
     [
       actor.id,
       intentRegistry,
       intentRevision,
       normalizedSelectedBuildingId,
       selectedOrganizationId,
+      selectedSummary,
     ],
   );
+  const [recentCommand, setRecentCommand] = useState<{
+    actorId: string; organizationId: string; buildingId: string; job: NetworkJob;
+  } | null>(null);
+  const recentJob = recentCommand?.actorId === actor.id
+    && recentCommand.organizationId === selectedOrganizationId
+    && recentCommand.buildingId === normalizedSelectedBuildingId
+    ? recentCommand.job : null;
+  const verifiedJob = recentJob?.commandReadAt && recentJob.id === activeIntent?.commandId
+    ? recentJob : undefined;
   const activeCommandQuery = useQuery({
     queryKey: [
       ...buildingKey,
       "intent",
       activeIntent?.commandId ?? activeIntent?.id ?? "none",
     ],
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const currentRepository = requireRepository();
       if (!currentRepository.getCommand || !activeIntent) return null;
       return currentRepository.getCommand(normalizedSelectedBuildingId, {
         commandId: activeIntent.commandId,
         requestId: activeIntent.commandId ? null : activeIntent.id,
-      });
+      }, signal);
     },
-    enabled: canView && Boolean(activeIntent && repository?.getCommand),
-    retry: activeIntent?.status === "SUBMISSION_UNKNOWN" ? 6 : 2,
-    retryDelay: 2_000,
-    refetchInterval: activeIntent?.status === "SUBMISSION_UNKNOWN" ? 5_000 : false,
+    enabled: Boolean(activeIntent && activeIntent.id !== submittingIntentId && repository?.getCommand),
+    ...READ_POLICY,
+    // executeAction đã đọc đúng lệnh vừa tạo. Tái dùng tới lượt kiểm tra sau
+    // 5 giây, không dùng biên nhận gửi hoặc dữ liệu của tài khoản khác.
+    initialData: verifiedJob,
+    initialDataUpdatedAt: verifiedJob?.commandReadAt,
+    staleTime: 5_000,
+    refetchIntervalInBackground: false,
+    refetchInterval: (query) => {
+      if (!activeIntent || (query.state.data && isTerminalCommand(query.state.data))) return false;
+      const error = query.state.error;
+      if (error instanceof NetworkCenterRepositoryError && error.code && error.code !== "P0002") return false;
+      // Giãn nhịp nếu worker chưa thể kết luận. Không gửi lại lệnh ghi.
+      return activeIntent.status === "UNCERTAIN" || query.state.errorUpdateCount >= 3 ? 30_000 : 5_000;
+    },
   });
   useEffect(() => {
     const command = activeCommandQuery.data;
-    if (!activeIntent || !command) return;
+    if (!activeIntent || activeIntent.id === submittingIntentId) return;
+    if (!command) {
+      // Người dùng có thể đã đóng trang lúc gửi. Chỉ cho thử lại cùng mã sau
+      // khi máy chủ xác nhận chưa tìm thấy lệnh của yêu cầu đó.
+      if (!activeIntent.commandId && activeIntent.status === "SUBMITTING"
+        && activeCommandQuery.error instanceof NetworkCenterRepositoryError && activeCommandQuery.error.code === "P0002") {
+        intentRegistry.observe(activeIntent.id, "SUBMISSION_UNKNOWN");
+      }
+      return;
+    }
+    if (isTerminalCommand(command)) {
+      setRecentCommand({
+        actorId: actor.id, organizationId: selectedOrganizationId,
+        buildingId: normalizedSelectedBuildingId, job: command,
+      });
+    }
     intentRegistry.attachCommand(activeIntent.id, command.id, command.status);
-    intentRegistry.observeCommand(command.id, command.status);
-  }, [activeCommandQuery.data, activeIntent, intentRegistry]);
+  }, [activeCommandQuery.data, activeCommandQuery.error, activeIntent, actor.id, intentRegistry,
+    normalizedSelectedBuildingId, selectedOrganizationId, submittingIntentId]);
   const arubaQuery = useInfiniteQuery({
     queryKey: arubaKey,
     initialPageParam: null as ArubaPageCursor | null,
-    queryFn: ({ pageParam }) => requireRepository().listArubaPage(
+    queryFn: ({ pageParam, signal }) => requireRepository().listArubaPage(
       normalizedSelectedBuildingId,
       pageParam,
+      undefined,
+      signal,
     ),
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     maxPages: 1,
-    enabled: canView && Boolean(normalizedSelectedBuildingId) && fleetQuery.isSuccess,
-    retry: shouldRetryNetworkCenterQuery,
-    retryOnMount: false,
+    enabled: devicesVisible && Boolean(selectedSummary && selectedSummary.arubaTotal !== 0),
+    ...READ_POLICY,
   });
   const arubaNodes = useMemo<ArubaNode[]>(
-    () => arubaQuery.data?.pages.at(-1)?.items ?? [],
-    [arubaQuery.data],
+    () => selectedSummary?.arubaTotal === 0 ? [] : arubaQuery.data?.pages.at(-1)?.items ?? [],
+    [arubaQuery.data, selectedSummary?.arubaTotal],
   );
   const h196aQuery = useInfiniteQuery({
     queryKey: h196aKey,
     initialPageParam: null as H196aPageCursor | null,
-    queryFn: ({ pageParam }) => requireRepository().listH196aPage(
+    queryFn: ({ pageParam, signal }) => requireRepository().listH196aPage(
       normalizedSelectedBuildingId,
       pageParam,
+      undefined,
+      signal,
     ),
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     maxPages: 1,
-    enabled: canView && Boolean(normalizedSelectedBuildingId) && fleetQuery.isSuccess,
-    retry: shouldRetryNetworkCenterQuery,
-    retryOnMount: false,
+    enabled: devicesVisible && Boolean(selectedSummary),
+    ...READ_POLICY,
   });
   const h196aNodes = useMemo<H196aNode[]>(
     () => h196aQuery.data?.pages.at(-1)?.items ?? [],
     [h196aQuery.data],
   );
+  const isFirstPageAruba = arubaQuery.data?.pageParams[0] == null;
+  const isFirstPageH196a = h196aQuery.data?.pageParams[0] == null;
+  const jobs = useMemo(() => {
+    const list = tabQuery.data?.jobs ?? buildingQuery.data?.jobs ?? [];
+    const command = activeIntent ? activeCommandQuery.data
+      : recentJob && isTerminalCommand(recentJob) ? recentJob : null;
+    if (!command) return list;
+    // Một phản hồi trễ không được đè trạng thái kết thúc đã thấy trong lịch sử.
+    const current = list.find((item) => item.id === command.id);
+    if (current && isTerminalCommand(current)) return list;
+    return [{ ...command, isStableIntent: true }, ...list.filter((item) => item.id !== command.id)];
+  }, [activeCommandQuery.data, activeIntent, buildingQuery.data?.jobs, recentJob, tabQuery.data?.jobs]);
   const selectedBuilding = useMemo(() => {
     const building = buildingQuery.data;
-    if (!building) return null;
+    if (!building || !selectedSummary) return null;
     const hasLoadedAruba = Boolean(arubaQuery.data?.pages.length);
     const arubaTotal = Math.max(building.arubaTotal ?? 0, arubaNodes.length);
-    const loadedEveryArubaPage = hasLoadedAruba
+    const loadedEveryArubaPage = hasLoadedAruba && isFirstPageAruba
       && !arubaQuery.hasNextPage
       && arubaNodes.length >= arubaTotal;
+    const h196aPage = h196aQuery.data?.pages.at(-1);
+    const h196aTotal = Math.max(h196aPage?.total ?? 0, h196aNodes.length);
     return {
       ...building,
+      ...tabQuery.data,
       arubaNodes,
       arubaTotal,
-      arubaOnline: loadedEveryArubaPage
+      arubaOnline: arubaTotal === 0 ? 0 : loadedEveryArubaPage
         ? arubaNodes.filter((node) => node.status === "online").length
         : null,
       h196aNodes,
-      h196aTotal: h196aNodes.length,
-      // Chỉ đếm khi đã nạp HẾT. Đếm nửa chừng là một con số trông như sự thật
-      // nhưng đang thiếu, và người đọc không có cách nào biết.
-      h196aOnline: h196aQuery.data?.pages.length && !h196aQuery.hasNextPage
+      h196aTotal,
+      // Giữ một trang duy nhất. Trang cuối không đồng nghĩa đủ mọi thiết bị.
+      h196aOnline: h196aPage && isFirstPageH196a && !h196aQuery.hasNextPage && h196aNodes.length >= h196aTotal
         ? h196aNodes.filter((node) => node.status === "online").length
         : null,
-      jobs: activeCommandQuery.data
-        ? [
-          { ...activeCommandQuery.data, isStableIntent: true },
-          ...building.jobs.filter((job) => job.id !== activeCommandQuery.data?.id),
-        ]
-        : building.jobs,
+      jobs,
     };
   }, [
-    activeCommandQuery.data,
+    jobs,
+    selectedSummary,
+    tabQuery.data,
+    isFirstPageAruba,
+    isFirstPageH196a,
     arubaNodes,
     h196aNodes,
     h196aQuery.data,
@@ -316,18 +584,21 @@ export function useNetworkCenter(selectedBuildingId?: string) {
     buildingQuery.data,
   ]);
 
+  const selectedRolloutState = selectedBuilding?.rolloutState;
   const availableBuildings = useMemo<PhysicalBuildingRecord[]>(
-    () => fleet.map((building) => ({
+    () => summaries.map((building) => ({
       id: building.buildingId,
       name: building.buildingName,
       roomsCount: building.roomsCount,
       organizationId: physicalBuildingById.get(normalizeId(building.buildingId))?.organizationId,
-      rolloutState: building.rolloutState,
+      rolloutState: normalizeId(building.buildingId) === normalizedSelectedBuildingId
+        ? selectedRolloutState ?? building.rolloutState
+        : restricted[building.buildingId] ?? building.rolloutState,
     })),
-    [fleet, physicalBuildingById],
+    [summaries, normalizedSelectedBuildingId, physicalBuildingById, restricted, selectedRolloutState],
   );
 
-  const invalidateBuilding = useCallback(async (buildingId: string) => {
+  const invalidateBuilding = useCallback(async (buildingId: string, refreshDevices = false) => {
     const normalizedBuildingId = normalizeId(buildingId);
     const organizationId = physicalBuildingById.get(normalizedBuildingId)?.organizationId
       ?? "unscoped";
@@ -339,15 +610,8 @@ export function useNetworkCenter(selectedBuildingId?: string) {
           organizationId,
           normalizedBuildingId,
         ),
-        exact: true,
-      }),
-      queryClient.invalidateQueries({
-        queryKey: networkCenterQueryKeys.aruba(
-          actor.id || "anonymous",
-          organizationId,
-          normalizedBuildingId,
-        ),
-        exact: true,
+        predicate: ({ queryKey }) => queryKey.length === 5 || queryKey[5] === "tab"
+          || (refreshDevices && (queryKey[5] === "aruba" || queryKey[5] === "h196a")),
       }),
     ]);
   }, [actor.id, fleetKey, physicalBuildingById, queryClient]);
@@ -393,12 +657,13 @@ export function useNetworkCenter(selectedBuildingId?: string) {
   });
   const captureConfigurationMutation = useMutation({
     meta: { handlesFeedback: true },
-    mutationFn: (variables: { buildingId: string; label: string; requestId: string }) =>
+    mutationFn: (variables: { buildingId: string; label: string; requestId: string; routerId: string }) =>
       requireRepository().captureConfiguration(
         variables.buildingId,
         variables.label,
         actor,
         variables.requestId,
+        variables.routerId,
       ),
     onSuccess: (_, variables) => invalidateBuilding(variables.buildingId),
   });
@@ -408,13 +673,15 @@ export function useNetworkCenter(selectedBuildingId?: string) {
       buildingId: string;
       request: NetworkActionRequest;
       requestId: string;
+      routerId: string;
     }) => requireRepository().executeAction(
       variables.buildingId,
       variables.request,
       actor,
       variables.requestId,
+      variables.routerId,
     ),
-    onSuccess: (_, variables) => invalidateBuilding(variables.buildingId),
+    onSuccess: (_, variables) => invalidateBuilding(variables.buildingId, true),
   });
   const updateSettingsMutation = useMutation({
     meta: { handlesFeedback: true },
@@ -459,15 +726,21 @@ export function useNetworkCenter(selectedBuildingId?: string) {
     });
   }, [actor.id, canView, mode, queryClient]);
 
-  const requireExecute = () => {
-    if (!canExecute) throw new Error(EXECUTE_DISABLED_MESSAGE);
+  const requireExecute = (buildingId: string) => {
+    const id = normalizeId(buildingId);
+    const building = selectedBuilding && normalizeId(selectedBuilding.buildingId) === id
+      ? selectedBuilding : fleet.find((row) => normalizeId(row.buildingId) === id);
+    if (!canExecuteBuilding(id) || !building || building.rolloutState !== "EXECUTE" || building.detailError) {
+      throw new NetworkCenterRepositoryError(EXECUTE_DISABLED_MESSAGE, { code: "42501" });
+    }
+    return building;
   };
 
   useEffect(() => {
-    for (const job of selectedBuilding?.jobs ?? []) {
-      intentRegistry.observeCommand(job.id, job.status);
-    }
-  }, [intentRegistry, selectedBuilding?.jobs]);
+    if (!activeIntent?.commandId) return;
+    const job = selectedBuilding?.jobs.find((item) => item.id === activeIntent.commandId);
+    if (job && isTerminalCommand(job)) intentRegistry.observeCommand(job.id, job.status);
+  }, [activeIntent?.commandId, intentRegistry, selectedBuilding?.jobs]);
 
   return {
     mode,
@@ -478,50 +751,77 @@ export function useNetworkCenter(selectedBuildingId?: string) {
     profileQuery,
     fleetQuery,
     buildingQuery,
+    tabQuery,
     physicalBuildings,
     availableBuildings,
     fleet,
+    fleetCountsById,
+    loadingFleetDetailIds,
+    deferredFleetDetailIds,
+    isLoadingFleetDetails: loadingFleetDetailIds.size > 0,
     selectedBuilding,
     activeActionIntent: activeIntent,
     arubaNodes,
-    hasNextArubaPage: Boolean(arubaQuery.hasNextPage),
+    hasNextArubaPage: Boolean(selectedSummary?.arubaTotal && arubaQuery.hasNextPage),
+    isFirstPageAruba,
     isLoadingAruba: arubaQuery.isLoading,
     isLoadingMoreAruba: arubaQuery.isFetchingNextPage,
     arubaPageError: arubaQuery.isError
       ? "Không thể tải danh sách Aruba. Vui lòng thử lại."
       : "",
     isLoadingH196a: h196aQuery.isLoading,
+    isLoadingMoreH196a: h196aQuery.isFetchingNextPage,
+    hasNextH196aPage: Boolean(h196aQuery.hasNextPage),
+    isFirstPageH196a,
     h196aPageError: h196aQuery.isError
       ? "Không thể tải danh sách H196A. Bấm “Làm mới” để thử lại."
       : "",
     actor,
     canView,
     canExecute,
+    canExecuteBuilding,
     executeDisabledMessage: EXECUTE_DISABLED_MESSAGE,
     /**
-     * Đường tắt thủ công cho người dùng: nạp lại MỌI truy vấn Network Center
-     * của tài khoản này (fleet, chi tiết toà, danh sách Aruba, lệnh đang chạy).
+     * Nạp lại phần đang xem. Đánh dấu cả những tòa khác là cũ ở đây sẽ
+     * buộc trang danh sách tải lại mọi tòa ngay khi người dùng quay ra.
      *
      * Có mặt vì hai lớp làm tươi tự động đều cố ý chậm: server poll router 30
      * phút một lần, và sự kiện realtime còn bị gom 5 giây. Ai muốn biết ngay
      * thì bấm, thay vì ngồi đợi hoặc F5 cả trang.
      */
-    isRefreshing: fleetQuery.isFetching || buildingQuery.isFetching || arubaQuery.isFetching,
+    isRefreshing: fleetQuery.isFetching || refreshingDetails || buildingQuery.isFetching
+      || tabQuery.isFetching || arubaQuery.isFetching || h196aQuery.isFetching || activeCommandQuery.isFetching,
     async refreshAll() {
-      if (!actor?.id) return;
+      if (!ready) return;
       await queryClient.invalidateQueries({
         queryKey: networkCenterQueryKeys.user(actor.id),
-      });
+        type: "active",
+      }, { cancelRefetch: false });
     },
     async loadMoreAruba() {
-      if (!arubaQuery.hasNextPage || arubaQuery.isFetchingNextPage) return;
-      await arubaQuery.fetchNextPage();
+      if (!arubaQuery.hasNextPage || arubaQuery.isFetching) return;
+      await arubaQuery.fetchNextPage({ cancelRefetch: false });
+    },
+    async firstPageAruba() {
+      await queryClient.resetQueries({ queryKey: arubaKey, exact: true });
     },
     async retryAruba() {
-      await arubaQuery.refetch();
+      if (arubaQuery.isFetchNextPageError) await arubaQuery.fetchNextPage({ cancelRefetch: false });
+      else await arubaQuery.refetch({ cancelRefetch: false });
+    },
+    async loadMoreH196a() {
+      if (!h196aQuery.hasNextPage || h196aQuery.isFetching) return;
+      await h196aQuery.fetchNextPage({ cancelRefetch: false });
+    },
+    async firstPageH196a() {
+      await queryClient.resetQueries({ queryKey: h196aKey, exact: true });
+    },
+    async retryH196a() {
+      if (h196aQuery.isFetchNextPageError) await h196aQuery.fetchNextPage({ cancelRefetch: false });
+      else await h196aQuery.refetch({ cancelRefetch: false });
     },
     async acknowledgeIncident(buildingId: string, incidentId: string) {
-      requireExecute();
+      requireExecute(buildingId);
       return acknowledgeMutation.mutateAsync({
         buildingId,
         incidentId,
@@ -529,7 +829,7 @@ export function useNetworkCenter(selectedBuildingId?: string) {
       });
     },
     async createMaintenance(buildingId: string, input: MaintenanceInput) {
-      requireExecute();
+      requireExecute(buildingId);
       return createMaintenanceMutation.mutateAsync({
         buildingId,
         input,
@@ -537,7 +837,7 @@ export function useNetworkCenter(selectedBuildingId?: string) {
       });
     },
     async cancelMaintenance(buildingId: string, maintenanceId: string) {
-      requireExecute();
+      requireExecute(buildingId);
       return cancelMaintenanceMutation.mutateAsync({
         buildingId,
         maintenanceId,
@@ -545,10 +845,12 @@ export function useNetworkCenter(selectedBuildingId?: string) {
       });
     },
     async captureConfiguration(buildingId: string, label: string) {
-      requireExecute();
+      const routerId = requireExecute(buildingId).router.id;
+      if (!routerId) throw new Error("Tòa nhà chưa kết nối MikroTik để sao lưu.");
       return captureConfigurationMutation.mutateAsync({
         buildingId,
         label,
+        routerId,
         requestId: crypto.randomUUID(),
       });
     },
@@ -564,11 +866,8 @@ export function useNetworkCenter(selectedBuildingId?: string) {
       );
     },
     async executeAction(buildingId: string, request: NetworkActionRequest) {
-      requireExecute();
+      const building = requireExecute(buildingId);
       const normalizedBuildingId = normalizeId(buildingId);
-      const building = selectedBuilding?.buildingId === normalizedBuildingId
-        ? selectedBuilding
-        : fleet.find((item) => normalizeId(item.buildingId) === normalizedBuildingId);
       const organizationId = physicalBuildingById.get(normalizedBuildingId)?.organizationId;
       if (!actor.id || !organizationId || !building?.router.id) {
         throw new Error("Không thể xác định phạm vi intent Network Center.");
@@ -595,24 +894,33 @@ export function useNetworkCenter(selectedBuildingId?: string) {
           ? { confirmation: intent.target.confirmation }
           : {}),
       };
+      setSubmittingIntentId(intent.id);
+      setRecentCommand(null);
       intentRegistry.observe(intent.id, "SUBMITTING");
       try {
         const job = await executeActionMutation.mutateAsync({
           buildingId: intent.target.buildingId,
           request: frozenRequest,
           requestId: intent.id,
+          routerId: intent.target.deviceId,
         });
         intentRegistry.attachCommand(intent.id, job.id, job.status);
-        intentRegistry.observeCommand(job.id, job.status);
+        if (job.commandReadAt || isTerminalCommand(job)) {
+          setRecentCommand({ actorId: actor.id, organizationId, buildingId: normalizedBuildingId, job });
+        }
         return job;
       } catch (error) {
-        const authoritativeRejection = error instanceof NetworkCenterRepositoryError
-          && Boolean(error.code);
-        intentRegistry.observe(
-          intent.id,
-          authoritativeRejection ? "FAILED" : "SUBMISSION_UNKNOWN",
-        );
+        if (error instanceof NetworkCenterRepositoryError && error.commandId) {
+          intentRegistry.attachCommand(intent.id, error.commandId, "PENDING");
+        } else {
+          // Kiểm tra thất bại trước lần thử lại không kết luận được lần gửi trước.
+          const rejected = error instanceof NetworkCenterRepositoryError && error.code
+            && intent.status !== "SUBMISSION_UNKNOWN";
+          intentRegistry.observe(intent.id, rejected ? "FAILED" : "SUBMISSION_UNKNOWN");
+        }
         throw error;
+      } finally {
+        setSubmittingIntentId(null);
       }
     },
     async updateSettings(
@@ -620,7 +928,7 @@ export function useNetworkCenter(selectedBuildingId?: string) {
       settings: Partial<NetworkSettings>,
       expectedVersion: number,
     ) {
-      requireExecute();
+      requireExecute(buildingId);
       return updateSettingsMutation.mutateAsync({
         buildingId,
         settings,

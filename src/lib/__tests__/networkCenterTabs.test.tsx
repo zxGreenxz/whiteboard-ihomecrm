@@ -25,7 +25,7 @@ function createSiteWithStructuredAction() {
   ]);
   const site = repository.getBuilding("building-a")!;
   const accessPort = site.interfaces.find(
-    (networkInterface) => networkInterface.role === "lan" && networkInterface.status === "up",
+    (networkInterface) => networkInterface.role === "access" && networkInterface.status === "up",
   )!;
 
   repository.executeAction("building-a", {
@@ -134,6 +134,16 @@ describe("network center audit and change details", () => {
       arubaPageError: "",
       loadMoreAruba: async () => undefined,
       retryAruba: async () => undefined,
+      isFirstPageAruba: true,
+      firstPageAruba: async () => undefined,
+      isLoadingH196a: false,
+      isLoadingMoreH196a: false,
+      h196aPageError: "",
+      hasNextH196aPage: false,
+      isFirstPageH196a: true,
+      firstPageH196a: async () => undefined,
+      loadMoreH196a: async () => undefined,
+      retryH196a: async () => undefined,
     };
 
     const html = renderToStaticMarkup(<TopologyTab site={site} controller={controller} />);
@@ -150,6 +160,7 @@ describe("network center audit and change details", () => {
     const controller = {
       fleet,
       canExecute: true,
+      canExecuteBuilding: () => true,
       executeDisabledMessage: "",
       acknowledgeIncident: (): void => undefined,
     } as unknown as NetworkCenterController;

@@ -42,7 +42,7 @@ export function useCameraAlertSettings(scope: CameraAlertScope, repository?: Cam
 
   const settingsQuery = useQuery({
     queryKey: [...key, "settings"],
-    queryFn: () => service.getSettings(scope.organizationId),
+    queryFn: ({ signal }) => service.getSettings(scope.organizationId, signal),
     enabled,
     retry: shouldRetryNetworkCenterQuery,
     // Đang sửa form thì không để lần nạp nền đổi dữ liệu dưới tay; CAS bắt lệch lúc lưu.
@@ -77,9 +77,9 @@ export function useCameraAlertDeliveries(scope: CameraAlertScope, status: Camera
   return useInfiniteQuery({
     queryKey: [...cameraAlertQueryKey(scope), "deliveries", status ?? "ALL"],
     initialPageParam: undefined as { createdAt: string; id: string } | undefined,
-    queryFn: ({ pageParam }) => service.listDeliveries(scope.organizationId, {
+    queryFn: ({ pageParam, signal }) => service.listDeliveries(scope.organizationId, {
       status: status ?? undefined, limit: DELIVERY_PAGE_SIZE, before: pageParam,
-    }),
+    }, signal),
     getNextPageParam: (lastPage) => {
       const last = lastPage.items[lastPage.items.length - 1];
       return lastPage.hasMore && last ? { createdAt: last.createdAt, id: last.id } : undefined;
@@ -96,7 +96,7 @@ export function useCameraAlertZaloGroups(scope: CameraAlertScope, search: string
   const term = search.trim();
   return useQuery({
     queryKey: [...cameraAlertQueryKey(scope), "zalo-groups", term],
-    queryFn: () => service.listZaloGroups(scope.organizationId, term || undefined, 200),
+    queryFn: ({ signal }) => service.listZaloGroups(scope.organizationId, term || undefined, 200, signal),
     enabled: open && scope.canView && Boolean(scope.actorId && scope.organizationId) && scope.mode !== "off",
     retry: shouldRetryNetworkCenterQuery,
     staleTime: 30_000,
@@ -125,7 +125,8 @@ export function useCameraChannelAlertActions(
   });
   const acknowledge = useMutation({
     mutationFn: (incidentId: string) => service.acknowledgeIncident(incidentId),
-    onSettled: refresh,
+    // Success only changes incidents. A denial may mean the editor's permissions also changed.
+    onSettled: (_result, error) => error ? refresh() : queryClient.invalidateQueries({ queryKey: [...invalidateKey, "incidents"] }),
   });
   return { setMute, clearMute, acknowledge };
 }

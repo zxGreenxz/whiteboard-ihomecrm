@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Loader2, Share2, ShieldAlert, UserRoundCheck } from "lucide-react";
 import { LoadingState } from "@/components/loading/LoadingState";
 import {
@@ -58,9 +58,13 @@ export default function CameraSharePanel({ recorder, buildingName, scope }: { re
   const [revoking, setRevoking] = useState<CameraShareRow | null>(null);
   const [revokeError, setRevokeError] = useState("");
   const [notice, setNotice] = useState("");
-  const shares = (sharesQuery.data ?? []).filter((share) => share.recorder_id === recorder.id);
   const listError = sharesQuery.error;
-  const denied = listError instanceof CameraShareError && listError.kind === "permission";
+  const denied = listError instanceof CameraShareError && (listError.kind === "permission" || listError.kind === "session");
+  const shares = useMemo(() => sharesQuery.isSuccess ? sharesQuery.data.filter((share) => share.recorder_id === recorder.id) : [],
+    [sharesQuery.data, sharesQuery.isSuccess, recorder.id]);
+  useEffect(() => {
+    if (denied) { setCreating(false); setCreated(null); setRevoking(null); setNotice(""); }
+  }, [denied]);
 
   const confirmRevoke = async () => {
     if (!revoking) return;
@@ -99,9 +103,9 @@ export default function CameraSharePanel({ recorder, buildingName, scope }: { re
           {shares.map((share) => <ShareItem key={share.id} share={share} recorder={recorder} onRevoke={() => { setRevokeError(""); setRevoking(share); }} />)}
         </ul>}
       </div>
-      <CreateCameraShareDialog open={creating} onOpenChange={setCreating} recorder={recorder} scope={scope} onCreated={setCreated} />
-      <CameraShareResultDialog result={created} recorder={recorder} buildingName={buildingName} onClose={() => setCreated(null)} />
-      <AlertDialog open={revoking !== null} onOpenChange={(open) => { if (!open && !revoke.isPending) setRevoking(null); }}>
+      {creating && !denied && recorder.enabled && <CreateCameraShareDialog open onOpenChange={setCreating} recorder={recorder} scope={scope} onCreated={setCreated} />}
+      {created && !denied && <CameraShareResultDialog result={created} recorder={recorder} buildingName={buildingName} onClose={() => setCreated(null)} />}
+      <AlertDialog open={revoking !== null && !denied} onOpenChange={(open) => { if (!open && !revoke.isPending) setRevoking(null); }}>
         <AlertDialogContent className="max-w-[calc(100vw-1.5rem)] sm:max-w-md">
           <AlertDialogHeader>
             <AlertDialogTitle>Thu hồi lượt chia sẻ?</AlertDialogTitle>

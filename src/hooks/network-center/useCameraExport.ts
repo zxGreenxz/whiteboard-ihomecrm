@@ -34,10 +34,12 @@ export function useCameraExport(recorderId: string, available: boolean) {
     try {
       const result = await prepareCameraArchive(saved.input, abort.signal, (job) => {
         if (!active()) return;
-        remember({ ...saved, jobId: job.id }); setState((old) => ({ ...old, job }));
-      }, { resumeId: saved.jobId, onDownloadProgress: (bytes, total) => { if (active()) setState((old) => ({ ...old, downloaded: Math.round(bytes / total * 100) })); } });
+        // Only the job id is needed for recovery. Phase/progress polls do not change it.
+        if (pending.current?.jobId !== job.id) remember({ ...saved, jobId: job.id });
+        setState((old) => ({ ...old, job }));
+      }, { resumeId: saved.jobId, onDownloadProgress: (bytes, total) => { if (active()) setState((old) => ({ ...old, downloaded: Math.floor(bytes / total * 100) })); } });
       if (!active()) return;
-      remember({ ...saved, jobId: result.job.id });
+      if (pending.current?.jobId !== result.job.id) remember({ ...saved, jobId: result.job.id });
       const url = URL.createObjectURL(result.blob); revoke(); objectUrl.current = url;
       setState((old) => ({ ...old, result: { job: result.job, url }, job: result.job }));
     } catch (cause) {

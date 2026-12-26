@@ -27,13 +27,22 @@ export function validateCameraWindow(start: string, end: string, maxMinutes: num
   if (to - from > maxMinutes * 60_000) throw new Error(`Chọn khoảng tối đa ${maxMinutes >= 60 ? `${maxMinutes / 60} giờ` : `${maxMinutes} phút`}.`);
   return { from, to };
 }
+// Used on each update of the playback clock and for every row of the share list.
+const timeFormatter = new Intl.DateTimeFormat("vi-VN", {
+  timeZone: "Asia/Ho_Chi_Minh", hour12: false, year: "numeric", month: "numeric", day: "numeric",
+  hour: "numeric", minute: "numeric", second: "numeric",
+});
 export function cameraTimeLabel(value: string | number) {
-  return new Date(value).toLocaleString("vi-VN", { timeZone: "Asia/Ho_Chi_Minh", hour12: false });
+  const date = new Date(value);
+  return Number.isFinite(date.getTime()) ? timeFormatter.format(date) : "Chưa xác định";
+}
+function checkAbort(signal: AbortSignal) {
+  if (signal.aborted) throw signal.reason ?? new DOMException("Aborted", "AbortError");
 }
 async function request(path: string, method: string, signal: AbortSignal, body?: unknown) {
   const { data, error } = await supabase.auth.getSession();
   if (error || !data.session) throw new CameraLiveError("LOGIN_REQUIRED");
-  signal.throwIfAborted();
+  checkAbort(signal);
   const response = await fetch(cameraVideoEndpoint + path, {
     method, headers: { Authorization: `Bearer ${data.session.access_token}`, ...(body ? { "Content-Type": "application/json" } : {}) },
     ...(body ? { body: JSON.stringify(body) } : {}), signal: boundedSignal(path.endsWith("/file") ? 120_000 : 25_000, signal),
@@ -55,22 +64,31 @@ async function pause(signal: AbortSignal) {
 async function download(job: CameraArchiveReady, signal: AbortSignal, onBytes?: (bytes: number, total: number) => void) {
   const response = await request(`/archive/${job.id}/file`, "GET", signal);
   if (!response.headers.get("content-type")?.startsWith("video/mp4") || !response.body) { await response.body?.cancel(); throw new CameraLiveError("ARCHIVE_DOWNLOAD_INVALID"); }
-  const chunks: Uint8Array<ArrayBuffer>[] = []; const reader = response.body.getReader(); let bytes = 0;
+  // The validated manifest limits this buffer to 256 MiB. Verify it directly, before allocating
+  // a Blob, instead of retaining copies of every network chunk and then rereading the entire Blob.
+  checkAbort(signal);
+  const file = new Uint8Array(job.bytes);
+  const reader = response.body.getReader();
+  let bytes = 0;
+  let percent = 0;
   onBytes?.(0, job.bytes);
   try {
     for (;;) {
       const part = await reader.read(); if (part.done) break;
+      checkAbort(signal);
+      if (bytes + part.value.byteLength > job.bytes) throw new CameraLiveError("ARCHIVE_DOWNLOAD_INVALID");
+      file.set(part.value, bytes);
       bytes += part.value.byteLength;
-      if (bytes > job.bytes) throw new CameraLiveError("ARCHIVE_DOWNLOAD_INVALID");
-      chunks.push(new Uint8Array(part.value));
-      onBytes?.(bytes, job.bytes);
+      const progress = Math.floor(bytes / job.bytes * 100);
+      if (progress !== percent) { percent = progress; onBytes?.(bytes, job.bytes); }
     }
   } finally { await reader.cancel(); }
-  const blob = new Blob(chunks, { type: "video/mp4" });
+  checkAbort(signal);
   if (bytes !== job.bytes) throw new CameraLiveError("ARCHIVE_DOWNLOAD_INVALID");
-  const digest = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
+  const digest = await crypto.subtle.digest("SHA-256", file);
+  checkAbort(signal);
   if ([...new Uint8Array(digest)].map((value) => value.toString(16).padStart(2, "0")).join("") !== job.sha256) throw new CameraLiveError("ARCHIVE_DOWNLOAD_INVALID");
-  return blob;
+  return new Blob([file], { type: "video/mp4" });
 }
 export async function findCameraArchive(recorderId: string, signal: AbortSignal, requestId?: string) {
   z.string().guid().parse(recorderId);
@@ -91,7 +109,7 @@ export async function prepareCameraArchive(input: CameraArchiveRequest, signal: 
   const resumeId = options.resumeId && z.string().guid().parse(options.resumeId);
   let job = jobSchema.parse(await (await (resumeId ? request(`/archive/${resumeId}`, "GET", signal) : request(`/recorders/${input.recorderId}/channels/${input.channel}/archive`, "POST", signal, { start: input.start, end: input.end, purpose: input.purpose, resolution, ...(input.requestId ? { requestId: input.requestId } : {}) }))).json());
     for (;;) {
-      signal.throwIfAborted();
+      checkAbort(signal);
       if (job.recorderId !== input.recorderId || job.channel !== input.channel || Date.parse(job.start) !== Date.parse(input.start) || Date.parse(job.end) !== Date.parse(input.end) || job.purpose !== input.purpose || job.resolution !== resolution) throw new CameraLiveError("ARCHIVE_DOWNLOAD_INVALID");
       onProgress(job);
       if (job.state === "failed") throw new CameraLiveError(job.code);

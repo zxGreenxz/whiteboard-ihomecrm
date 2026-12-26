@@ -49,12 +49,14 @@ const messages: Record<string, string> = {
  * điện thoại cũ của khách thuê không có, gọi thẳng sẽ ném TypeError và mọi lệnh tới cổng video báo lỗi mạng giả.
  */
 export function boundedSignal(ms: number, signal?: AbortSignal): AbortSignal {
-  const timeout = typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(ms) : undefined;
-  if (timeout && !signal) return timeout;
-  if (timeout && signal && typeof AbortSignal.any === "function") return AbortSignal.any([signal, timeout]);
+  if (typeof AbortSignal.timeout === "function") {
+    if (!signal) return AbortSignal.timeout(ms);
+    if (typeof AbortSignal.any === "function") return AbortSignal.any([signal, AbortSignal.timeout(ms)]);
+  }
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), ms);
-  const stop = () => { clearTimeout(timer); controller.abort(); };
+  const timer = setTimeout(stop, ms);
+  // A single parent signal lives for many lease renewals or export polls on older phones.
+  function stop() { clearTimeout(timer); signal?.removeEventListener("abort", stop); controller.abort(); }
   if (signal?.aborted) stop(); else signal?.addEventListener("abort", stop, { once: true });
   return controller.signal;
 }
@@ -193,7 +195,12 @@ export class CameraLiveConnection {
       peer.onconnectionstatechange = () => {
         if (peer.connectionState === "failed" && !this.stopped) void this.transportFailed();
       };
-      await peer.setLocalDescription(await peer.createOffer());
+      const localOffer = await peer.createOffer();
+      if (this.stopped) return;
+      await peer.setLocalDescription(localOffer);
+      // Stop may have fired before the ICE abort listener exists. Do not hold the next page
+      // or quality behind a six-second timeout for a peer that is already closed.
+      if (this.stopped) return;
       await new Promise<void>((resolve) => {
         const done = () => { clearTimeout(timer); peer.removeEventListener("icegatheringstatechange", changed); this.abort.signal.removeEventListener("abort", done); resolve(); };
         const changed = () => { if (peer.iceGatheringState === "complete") done(); };
@@ -225,7 +232,7 @@ export class CameraLiveConnection {
       await peer.setRemoteDescription({ type: "answer", sdp: session.answer });
       if (this.stopped) return;
       this.renewTimer = setInterval(() => { void this.renew(); }, 25_000);
-      let frames = 0; let changedAt = Date.now();
+      let frames = 0; let changedAt = Date.now(); let stalled = false;
       this.statsTimer = setInterval(() => {
         if (this.checking || this.stopped) return;
         this.checking = true;
@@ -233,8 +240,13 @@ export class CameraLiveConnection {
           if (this.stopped) return;
           let decoded = 0;
           report.forEach((row) => { if (row.type === "inbound-rtp" && row.kind === "video" && typeof row.framesDecoded === "number") decoded += row.framesDecoded; });
-          if (decoded > frames) { frames = decoded; changedAt = Date.now(); this.options.onState("playing"); }
-          else if (Date.now() - changedAt > 10_000) this.options.onState("stalled", frames ? "Đang mất hình ảnh mới." : "Chưa nhận được hình ảnh. Kiểm tra hỗ trợ H.265 của trình duyệt hoặc thử mạng khác.");
+          if (decoded > frames) {
+            if (!frames || stalled) this.options.onState("playing");
+            frames = decoded; changedAt = Date.now(); stalled = false;
+          } else if (!stalled && Date.now() - changedAt > 10_000) {
+            stalled = true;
+            this.options.onState("stalled", frames ? "Đang mất hình ảnh mới." : "Chưa nhận được hình ảnh. Kiểm tra hỗ trợ H.265 của trình duyệt hoặc thử mạng khác.");
+          }
           if (Date.now() - changedAt > 30_000) this.fail("Không nhận được hình ảnh mới. Bấm xem lại để kết nối.");
         }).catch(() => { if (!this.stopped) this.fail("Không đọc được trạng thái video."); }).finally(() => { this.checking = false; });
       }, 2000);

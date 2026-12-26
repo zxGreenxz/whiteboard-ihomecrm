@@ -28,7 +28,7 @@ export function ConfigurationTab({ site, controller }: { site: NetworkBuilding; 
       <section className="nc-action-catalog" aria-label="Danh mục thao tác được phép">
         {NETWORK_ACTION_DEFINITIONS.map((action) => (
           <article key={action.type}>
-            <span><ShieldCheck /> Được phép · {action.risk}</span>
+            <span><ShieldCheck /> Rủi ro · {action.risk}</span>
             <h4>{action.label}</h4><p>{action.description}</p>
             <dl><div><dt>Xem trước</dt><dd>{action.preview}</dd></div><div><dt>Kiểm tra sau</dt><dd>{action.postCheck}</dd></div></dl>
           </article>
