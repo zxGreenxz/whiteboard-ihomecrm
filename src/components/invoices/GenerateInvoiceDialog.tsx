@@ -34,6 +34,10 @@ import { format, addMonths } from 'date-fns';
 import { resolveInvoicePricing } from '@/lib/contractServicePricing';
 import { todayISO } from '@/lib/collect';
 import { closingDayIn, monthEndOf } from '@/lib/vnDate';
+import { pickLatestReading } from '@/lib/latestMeterReading';
+import { invoiceReloadingMessage, zeroElectricReason } from '@/lib/zeroElectricReason';
+import { ZeroElectricConfirmation } from './ZeroElectricConfirmation';
+import { buildingServiceFeeNotice } from '@/lib/buildingPriceDefaults';
 import {
   buildInvoiceItems,
   firstEntryError,
@@ -103,6 +107,11 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
   const [reconcileRequired,setReconcileRequired]=useState(false);
   const [meterError,setMeterError]=useState<string|null>(null);
   const [meterLoading,setMeterLoading]=useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const submitInFlight = useRef(false);
+  const [electricPrompt, setElectricPrompt] = useState<{
+    warning: { id: string; roomName: string; message: string };
+  } | null>(null);
   const { toast } = useToast();
   const { selectedOrganizationId } = useOrganization();
   // Chỉ kéo HĐ ACTIVE server-side — dialog lập hoá đơn không cần HĐ đã thanh
@@ -187,6 +196,7 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
     () => resolveBuildingDefaults(bldSvc as BuildingServiceRow[] | undefined),
     [bldSvc],
   );
+  const feeNotice = selectedContract && bldSvc ? buildingServiceFeeNotice(defaults) : null;
 
   // Đơn giá hiệu lực = ưu tiên dịch vụ HĐ đã đăng ký, fallback đơn giá toà.
   // HĐ có cấu hình dịch vụ riêng → nước/PDV CHỈ áp khi HĐ liệt kê (không thì
@@ -197,9 +207,11 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
     [selectedContract, defaults],
   );
 
-  // Khi chọn HĐ, nạp số người, chỉ số điện và dịch vụ.
+  const editedServiceFee = useRef(false);
+  // Chỉ thay hợp đồng mới khởi tạo lại các ô nhập và đọc công tơ.
   useEffect(() => {
     if (!selectedContract) return;
+    editedServiceFee.current = false;
     const occ = selectedContract.contract_customers?.length || 1;
     seed({
       occupants: occ,
@@ -207,9 +219,9 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
       prev_reading_overridden: false,
       electric_amount: 0,
       electric_overridden: false,
-      water_amount: pricing.waterApplicable ? occ * pricing.water : 0,
+      water_amount: 0,
       water_overridden: false,
-      pdv_amount: pricing.pdvApplicable ? pricing.pdv : 0,
+      pdv_amount: 0,
     });
 
     // Load meter điện cho phòng + chỉ số đầu (latest APPROVED).
@@ -233,15 +245,17 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
         if (mid) {
           const { data: readings, error:readingsError } = await supabase
             .from('meter_readings')
-            .select('current_reading, reading_date')
+            .select('id, current_reading, reading_date, created_at')
             .eq('meter_id', mid)
             .eq('status', 'APPROVED')
             .is('deleted_at', null)
             .order('reading_date', { ascending: false })
-            .limit(1);
+            .order('created_at', { ascending: false })
+            .order('id', { ascending: false })
+            .limit(50);
           if(readingsError) throw readingsError;
           if(!active) return;
-          seed({ prev_reading: Number((readings as Array<{ current_reading: number | string | null }> | null)?.[0]?.current_reading) || 0 });
+          seed({ prev_reading: Number(pickLatestReading(readings ?? [])?.current_reading) || 0 });
         } else {
           seed({ prev_reading: 0 });
         }
@@ -254,13 +268,21 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
       seed({ prev_reading: 0 });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    selectedContract?.id,
-    pricing.water,
-    pricing.pdv,
-    pricing.waterApplicable,
-    pricing.pdvApplicable,
-  ]);
+  }, [selectedContract?.id, seed]);
+
+  // useInvoiceEntry tự tính nước theo số người hiện tại và giữ ô đã sửa tay.
+  // Khi bảng giá đến muộn chỉ đổi phí tự điền, kể cả khi người dùng vừa gõ 0.
+  const waterRate = pricing.waterApplicable ? pricing.water : 0;
+  useEffect(() => {
+    setBaseline(previous => ({ ...previous, water_amount: previous.occupants * waterRate }));
+  }, [waterRate, selectedContract?.id]);
+  const serviceFee = pricing.pdvApplicable ? pricing.pdv : 0;
+  const selectedId = selectedContract?.id;
+  useEffect(() => {
+    if (!selectedId) return;
+    if (editedServiceFee.current) setBaseline(previous => ({ ...previous, pdv_amount: serviceFee }));
+    else seed({ pdv_amount: serviceFee });
+  }, [selectedId, serviceFee, seed]);
 
   // Auto-fill vehicle parking fees vào custom_items khi đổi HĐ. Máy có thể đang giữ danh sách xe cũ: số xe giữ nguyên mà phí
   // đã đổi thì vẫn phải điền lại, kẻo hoá đơn mang phí cũ. Cùng một HĐ thì chỉ thay dòng gửi xe, giữ khoản người dùng tự thêm.
@@ -410,7 +432,10 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
   }, [watchedContractId, watchedBillingMonth, creditBalance, discountSlot?.applicable, discountSlot?.amountPerMonth, discountSlot?.supportRevision, contractDiscountFields(selectedContract?.discounts).version]);
 
   const entry = useInvoiceEntry(form, { baseline, pricing, active: !!selectedContract, transferPeriodRent: transferPrice });
-  const ctl = { ...entry, set: { ...entry.set, rent: (amount: number) => {
+  const ctl = { ...entry, set: { ...entry.set, pdv: (amount: number) => {
+    editedServiceFee.current = true;
+    entry.set.pdv(amount);
+  }, rent: (amount: number) => {
     editedRent.current = true;
     entry.set.rent(amount);
   } } };
@@ -430,13 +455,21 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
     setFilterRoomId('');
     setRoomGiven(false);
     setMeterId(null);
+    setElectricPrompt(null);
     if(!reconcileRequired) {setSubmitError(null);setCompletedInvoiceId(null);}
     onOpenChange(false);
   };
+  const requestClose = () => { if (!submitInFlight.current) handleClose(); };
 
-  const onSubmit = async (data: CreateInvoiceValues) => {
-    if (!selectedContract || ((reconcileRequired || sourcesUnavailable) && !support.hasPending)) return;
-    setSubmitError(null);
+  const onSubmit = async (data: CreateInvoiceValues, confirmedZeroElectric = false) => {
+    if (submitInFlight.current || (reconcileRequired && !support.hasPending)) return;
+    if (sourcesUnavailable && !support.hasPending) {
+      if (confirmedZeroElectric && !sources.some(query => query.isError) && !rentError && !meterError) {
+        toast({ title: invoiceReloadingMessage });
+      }
+      return;
+    }
+    if (selectedContract?.id !== data.contract_id) return;
     let readingSaved=false;
     try {
     const roomData = selectedContract.room;
@@ -449,6 +482,24 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
       toast({ variant: 'destructive', title: 'Chưa tải được lịch hỗ trợ', description: 'Đợi lịch hỗ trợ của tháng đã chọn trước khi tạo hóa đơn.' });
       return;
     }
+    if (!confirmedZeroElectric && !reconcileRequired && !sourcesUnavailable && !support.hasPending) {
+      const reason = zeroElectricReason({
+        hasMeter: !!meterId,
+        form: 'single',
+        previous: data.prev_reading,
+        current: data.current_reading,
+        amount: data.electric_amount,
+        rate: pricing.elec,
+        overridden: data.electric_overridden,
+      });
+      if (reason && reason.kind !== 'no-meter') {
+        setElectricPrompt({ warning: { id: data.contract_id, roomName: roomData?.name || 'Phòng đã chọn', message: reason.message } });
+        return;
+      }
+    }
+    submitInFlight.current = true;
+    setSubmitting(true);
+    setSubmitError(null);
     const discountAmount = data.discount_amount || 0;
     const appliedCredit = Math.min(Math.max(0, data.applied_credit || 0), Math.max(0, discountAmount));
     const items = buildInvoiceItems(data, { transferPeriodRent: transferPrice, elecServiceId: pricing.elecServiceId, waterServiceId: pricing.waterServiceId,
@@ -547,6 +598,9 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
       if(error instanceof InvoicePartialError) setCompletedInvoiceId(error.invoiceId);
       setSubmitError(`${readingSaved?'Đã ghi chỉ số điện. ':''}${invoiceFailureMessage(error,'tạo hoá đơn')}`);
       if(readingSaved||error instanceof InvoicePartialError||voucherOutcomeUnknown(error)) setReconcileRequired(true);
+    } finally {
+      submitInFlight.current = false;
+      setSubmitting(false);
     }
   };
 
@@ -633,11 +687,12 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
     (buildings as NamedRow[]).find((b) => b.id === selectedRoom?.building_id)?.name ||
     '';
 
-  return (
+  return <>
     <InvoiceEntryShell
       open={open}
-      onOpenChange={handleClose}
-      onSubmit={handleSubmit(onSubmit)}
+      confirmationOpen={!!electricPrompt}
+      onOpenChange={requestClose}
+      onSubmit={handleSubmit(data => onSubmit(data))}
       mode="create"
       ctl={ctl}
       header={{
@@ -677,18 +732,34 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
       defaultDepositAmount={0}
       ready={!!selectedContract}
       validationError={rentError || (support.checking ? null : support.error) || firstEntryError(errors)}
-      notice={<><QueryRegion label="dữ liệu lập hoá đơn" queries={sources} skeleton="none">{null}</QueryRegion>{rentError && transferPrice !== undefined && <button type="button" className="text-sm underline" onClick={() => { editedRent.current = false; seed({ rent_price: transferPrice }); }}>Dùng mức thuê đã tính</button>}{support.checking&&<InlineSkeleton label="hỗ trợ của tháng và các khoản thu" width="14rem" />}{meterError&&<p role="alert" className="text-destructive">{meterError}</p>}{submitError&&<p role="alert" className="text-destructive">{submitError}</p>}{completedInvoiceId&&<a className="underline" href={`/invoices/${completedInvoiceId}`}>Mở hoá đơn đã lưu</a>}</>}
-      onResetAll={() => { editedRent.current = false; support.resetParts(); reset({ ...baseline, contract_id: watchedContractId }); }}
-      onCancel={handleClose}
+      notice={<>
+        <QueryRegion label="dữ liệu lập hoá đơn" queries={sources} skeleton="none">{null}</QueryRegion>
+        {rentError && transferPrice !== undefined && <button type="button" className="text-sm underline" onClick={() => { editedRent.current = false; seed({ rent_price: transferPrice }); }}>Dùng mức thuê đã tính</button>}
+        {feeNotice && <p className="text-sm text-amber-800">{feeNotice}</p>}
+        {support.checking && <InlineSkeleton label="hỗ trợ của tháng và các khoản thu" width="14rem" />}
+        {meterError && <p role="alert" className="text-destructive">{meterError}</p>}
+        {submitError && <p role="alert" className="text-destructive">{submitError}</p>}
+        {completedInvoiceId && <a className="underline" href={`/invoices/${completedInvoiceId}`}>Mở hoá đơn đã lưu</a>}
+      </>}
+      onResetAll={() => { editedRent.current = false; editedServiceFee.current = false; support.resetParts(); reset({ ...baseline, contract_id: watchedContractId }); }}
+      onCancel={requestClose}
       footNote={isSupportSummary(contractDiscountFields(selectedContract?.discounts).version === 2, support)}
       submit={{
         label: 'Tạo hoá đơn',
         pendingLabel: 'Đang tạo...',
-        pending: createMutation.isPending || form.formState.isSubmitting,
-        disabled: !selectedContract || ((sourcesUnavailable || reconcileRequired) && !support.hasPending) || (!!existingInvoice && !support.hasPending) || (!support.ready && !support.hasPending),
+        pending: submitting || createMutation.isPending || form.formState.isSubmitting,
+        disabled: submitting || !selectedContract || ((sourcesUnavailable || reconcileRequired) && !support.hasPending) || (!!existingInvoice && !support.hasPending) || (!support.ready && !support.hasPending),
       }}
     />
-  );
+    <ZeroElectricConfirmation
+      warnings={open && electricPrompt ? [electricPrompt.warning] : []}
+      onCancel={() => setElectricPrompt(null)}
+      onConfirm={() => {
+        setElectricPrompt(null);
+        if (electricPrompt) void handleSubmit(d => onSubmit(d, true))();
+      }}
+    />
+  </>;
 };
 
 export default GenerateInvoiceDialog;

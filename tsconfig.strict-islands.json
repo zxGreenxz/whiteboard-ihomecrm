@@ -2305,6 +2305,11 @@
     "src/components/contracts/detail/ContractAssetsCard.tsx",
     "src/hooks/useAssetHandovers.ts",
     "src/lib/assetHandover.ts",
+    "src/components/contracts/TerminationPricing.tsx",
+    "src/components/invoices/ZeroElectricConfirmation.tsx",
+    "src/hooks/useCollectionQuestion.ts",
+    "src/lib/latestMeterReading.ts",
+    "src/lib/zeroElectricReason.ts",
     "src/components/tasks/JobAttachmentLink.tsx",
     "src/pages/settings/SignatureEditor.tsx"
   ],

@@ -5,6 +5,8 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { Button } from '@/components/ui/button';
 import { useAdjustInvoice, useInvoice, useInvoiceAdjustmentBuild } from '@/hooks/useInvoices';
+import { useBuildingServices } from '@/hooks/useBuildingServices';
+import { resolveBuildingDefaults } from '@/lib/buildingPriceDefaults';
 import {
   buildAdjustmentRequest,
   createAdjustmentRetryKey,
@@ -18,6 +20,7 @@ import {
   decomposeInvoice,
   findDepositIndex,
   firstEntryError,
+  formatVnd,
   invoiceEntrySchema,
   type InvoiceEntryValues,
 } from '@/lib/invoiceEntry';
@@ -68,7 +71,14 @@ export default function IssuedInvoiceEditor({ invoice, onOpenChange }: Props) {
     defaultValues: { ...entry.values, reason: '' },
   });
   const { handleSubmit, reset, watch, setValue, formState: { errors } } = form;
-  const pricing = useMemo(() => pricingFromInvoice(entry), [entry]);
+  const { data: buildingServices } = useBuildingServices(opened.invoice.building_id);
+  const pricing = useMemo(() => {
+    const defaults = resolveBuildingDefaults(buildingServices);
+    return {
+      ...pricingFromInvoice(entry),
+      serviceFeePriceLabel: defaults.pdvServiceId ? `PDV theo toà: ${formatVnd(defaults.pdv)}đ/phòng` : null,
+    };
+  }, [entry, buildingServices]);
   const ctl = useInvoiceEntry(form, { baseline: entry.values, baselineAmounts: entry.baseline, pricing });
   const reasonValue = watch('reason') ?? '';
 

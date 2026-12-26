@@ -20,7 +20,7 @@ export type ServiceKind = 'electric' | 'water' | 'pdv' | 'other';
 export interface ContractServiceInput {
   service_id: string;
   unit_price: number | string | null;
-  service?: { name?: string | null; pricing_type?: string | null } | null;
+  service?: { name?: string | null; pricing_type?: string | null; fee_type?: string | null } | null;
 }
 
 export interface BuildingDefaults {
@@ -43,13 +43,13 @@ export interface EffectiveInvoicePricing {
   waterApplicable: boolean;
   /** HĐ có áp Phí dịch vụ không (quyết định có prefill PDV). */
   pdvApplicable: boolean;
+  pdvFromContract: boolean;
   /** HĐ có cấu hình ≥1 dòng dịch vụ riêng hay không (legacy = false). */
   hasContractServices: boolean;
 }
 
 /**
- * Phân loại 1 dịch vụ theo tên + pricing_type. Ưu tiên tên (vì người dùng đặt
- * tên rõ "Điện…", "Nước"), bổ sung pricing_type cho dịch vụ thiếu tên chuẩn.
+ * Ưu tiên loại phí đã khai. Dịch vụ cũ thiếu loại phí vẫn xét tên và cách tính.
  *  - DON_GIA_CO_DINH_DONG_HO → điện (theo đồng hồ)
  *  - DON_GIA_THEO_NGUOI      → nước (theo người)
  *  - DON_GIA_THEO_PHONG      → PDV (theo phòng)
@@ -57,7 +57,16 @@ export interface EffectiveInvoicePricing {
 export function classifyService(
   name?: string | null,
   pricingType?: string | null,
+  feeType?: string | null,
 ): ServiceKind {
+  if (feeType) {
+    switch (feeType) {
+      case 'TIEN_DIEN': return 'electric';
+      case 'TIEN_NUOC': return 'water';
+      case 'TIEN_PHI_DICH_VU': return 'pdv';
+      default: return 'other';
+    }
+  }
   const n = (name ?? '').trim().toLowerCase();
   const pt = pricingType ?? '';
   if (n.includes('điện') || pt === 'DON_GIA_CO_DINH_DONG_HO') return 'electric';
@@ -89,7 +98,7 @@ export function resolveInvoicePricing(
   let pdv: { id: string; price: number } | null = null;
 
   for (const cs of list) {
-    const kind = classifyService(cs.service?.name, cs.service?.pricing_type);
+    const kind = classifyService(cs.service?.name, cs.service?.pricing_type, cs.service?.fee_type);
     const price = Number(cs.unit_price) || 0;
     const entry = { id: cs.service_id, price };
     // Lấy dòng đầu tiên match mỗi loại (một HĐ thường chỉ có 1 điện/nước/PDV).
@@ -111,6 +120,7 @@ export function resolveInvoicePricing(
     pdv: pdv?.price ?? buildingDefaults.pdv,
     pdvServiceId: pdv?.id ?? buildingDefaults.pdvServiceId,
     pdvApplicable: hasContractServices ? !!pdv : true,
+    pdvFromContract: !!pdv,
     hasContractServices,
   };
 }

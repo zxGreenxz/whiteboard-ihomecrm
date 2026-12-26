@@ -19,7 +19,6 @@ import {
 
 const DEFAULT_ELEC = 3500;
 const DEFAULT_WATER = 100000;
-const DEFAULT_PDV = 150000;
 
 export interface AdjustmentPricing {
   elec: number;
@@ -44,11 +43,10 @@ export function pricingFromInvoice(d: DecomposedInvoice): AdjustmentPricing {
     : elecFromLine > 0 ? elecFromLine : DEFAULT_ELEC;
   const occ = v.occupants || 1;
   const water = b.water_amount > 0 ? Math.round(b.water_amount / occ) : DEFAULT_WATER;
-  const pdv = b.pdv_amount > 0 ? b.pdv_amount : DEFAULT_PDV;
   return {
     elec,
     water,
-    pdv,
+    pdv: b.pdv_amount,
     waterApplicable: true,
     pdvApplicable: true,
     hasContractServices: false,

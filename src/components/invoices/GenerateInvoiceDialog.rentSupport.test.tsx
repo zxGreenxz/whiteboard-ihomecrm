@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import GenerateInvoiceDialog from './GenerateInvoiceDialog';
@@ -8,25 +8,52 @@ vi.mock('@/components/ui/select', async original => {
   return { ...actual, SelectContent: (props: React.ComponentProps<typeof actual.SelectContent>) => <actual.SelectContent {...props} position="item-aligned" /> };
 });
 
-const api = vi.hoisted(() => ({ create: vi.fn(), plan: vi.fn(), quote: vi.fn(), read: vi.fn(), rents: vi.fn(), sourceBlocked: false, vehiclesFetching: false, vehicles: [] as { license_plate: string; vehicle_type: string; parking_fee: number }[] }));
+const api = vi.hoisted(() => ({ create: vi.fn(), toast: vi.fn(), debt: vi.fn(), plan: vi.fn(), quote: vi.fn(), read: vi.fn(), rents: vi.fn(), withMeter: false, services: vi.fn(), sourceBlocked: false, vehiclesFetching: false, vehicles: [] as { license_plate: string; vehicle_type: string; parking_fee: number }[] }));
 vi.mock('@/hooks/useInvoices', () => ({ useCreateInvoice: () => ({ mutate: api.create, mutateAsync: api.create, isPending: false }), useExcessAmount: () => ({ data: 50000 }) }));
 vi.mock('@/lib/invoiceRentSupport', async original => ({ ...await original<typeof import('@/lib/invoiceRentSupport')>(), readInvoiceRentSupportPlan: api.plan, quoteInvoiceRentSupport: api.quote, readSavedInvoiceSupportRequest: api.read }));
-vi.mock('@/hooks/useContracts', () => ({ useContracts: () => ({ data: [{ id: 'c1', status: 'ACTIVE', discounts: { version: 2 }, rent_price: 1000000, room: { id: 'r1', name: 'Room', building_id: 'b1' } }] }) }));
+vi.mock('@/hooks/useContracts', () => ({ useContracts: () => ({ data: [{ id: 'c1', status: 'ACTIVE', discounts: { version: 2 }, rent_price: 1000000, room_id: api.withMeter ? 'r1' : undefined, room: { id: 'r1', name: 'Room', building_id: 'b1' } }] }) }));
 vi.mock('@/hooks/useBuildings', () => ({ useBuildings: () => ({ data: [], isError: api.sourceBlocked }) }));
 vi.mock('@/hooks/useRooms', () => ({ useRooms: () => ({ data: [] }) }));
 vi.mock('@/hooks/useVehicles', () => ({ useVehicles: () => ({ data: { data: api.vehicles }, isFetching: api.vehiclesFetching }) }));
-vi.mock('@/hooks/useBuildingServices', () => ({ useBuildingServices: () => ({ data: [] }) }));
-vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
+vi.mock('@/hooks/useBuildingServices', () => ({ useBuildingServices: api.services }));
+vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: api.toast }) }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'org1' }) }));
-vi.mock('@/lib/invoiceHelpers', () => ({ computePreviousDebt: async () => ({ total: 0, sources: [] }), getContractDiscountSlot: async (_: string, { billingMonth }: { billingMonth: string }) => ({ supportRevision: 2, billingMonth, amountPerMonth: billingMonth === '2026-12' ? 100000 : 300000, applicable: true, label: 'Hỗ trợ' }) }));
-vi.mock('@/integrations/supabase/client', () => ({ supabase: { rpc: api.rents, from: () => ({ select: () => ({ eq: () => ({ eq: () => ({ is: () => ({ neq: () => ({ eq: () => ({ limit: () => ({ maybeSingle: async () => ({ data: null }) }) }) }) }) }) }) }) }) } }));
-vi.mock('./invoice-entry/InvoiceEntryShell', () => ({ InvoiceEntryShell: ({ ctl, onSubmit, submit, validationError, selectors, notice }: React.ComponentProps<typeof import('./invoice-entry/InvoiceEntryShell').InvoiceEntryShell>) => <form onSubmit={onSubmit}>{selectors('desktop').contract}<input aria-label="Tháng" value={ctl.v.billing_month} onChange={e => ctl.set.billingMonth(e.target.value)} /><input aria-label="Giảm trừ" value={ctl.v.discount_amount} onChange={e => ctl.set.discount(Number(e.target.value))} /><input aria-label="Giá thuê" value={ctl.v.rent_price} onChange={e => ctl.set.rent(Number(e.target.value))} /><input aria-label="Ngày thuê từ" value={ctl.v.period_start_date ?? ''} onChange={e => ctl.set.periodStart(e.target.value)} /><button type="button" onClick={ctl.set.addExtra}>Thêm khoản</button><button type="button" onClick={() => ctl.set.extraDescription(0, 'Xe của anh A')}>Đổi tên dòng đầu</button><button type="button" onClick={() => ctl.set.extraPrice(0, 90000)}>Sửa giá dòng đầu</button><button type="button" onClick={() => ctl.set.removeExtra(0)}>Xoá dòng đầu</button><output aria-label="Khoản thêm">{(ctl.v.custom_items ?? []).map(item => `${item.description || 'tự thêm'}=${item.unit_price}`).join(' | ')}</output><div>{validationError}</div>{notice}<button type="submit" disabled={submit.disabled}>Tạo</button></form> }));
+vi.mock('@/lib/invoiceHelpers', () => ({ computePreviousDebt: api.debt, getContractDiscountSlot: async (_: string, { billingMonth }: { billingMonth: string }) => ({ supportRevision: 2, billingMonth, amountPerMonth: billingMonth === '2026-12' ? 100000 : 300000, applicable: true, label: 'Hỗ trợ' }) }));
+vi.mock('@/integrations/supabase/client', () => ({ supabase: {
+  rpc: api.rents,
+  from: (table: string) => {
+    const query = {
+      select: () => query, eq: () => query, is: () => query, neq: () => query, order: () => query,
+      limit: () => query,
+      maybeSingle: async () => ({ data: null }),
+      then: (resolve: (response: { data: unknown[] }) => void) => resolve({
+        data: table === 'meters'
+          ? [{ id: 'm1' }]
+          : [
+              { id: 'read-1', reading_date: '2026-11-30', created_at: '2026-10-31T02:00:00Z', current_reading: 1000 },
+              { id: 'read-2', reading_date: '2026-11-25', created_at: '2026-11-25T02:00:00Z', current_reading: 1200 },
+            ],
+      }),
+    };
+    return query;
+  },
+} }));
+vi.mock('./invoice-entry/InvoiceEntryShell', () => ({ InvoiceEntryShell: ({ ctl, onSubmit, submit, validationError, selectors, notice }: React.ComponentProps<typeof import('./invoice-entry/InvoiceEntryShell').InvoiceEntryShell>) => <form onSubmit={onSubmit}>{selectors('desktop').contract}<input aria-label="Tháng" value={ctl.v.billing_month} onChange={e => ctl.set.billingMonth(e.target.value)} />
+  <input aria-label="Số người" value={ctl.v.occupants} onChange={e => ctl.set.occupants(Number(e.target.value))} />
+  <input aria-label="Số cuối" value={ctl.v.current_reading ?? ''} onChange={e => ctl.set.curr(Number(e.target.value))} />
+  <input aria-label="Tiền điện" value={ctl.v.electric_amount} onChange={e => ctl.set.electric(Number(e.target.value))} />
+  <input aria-label="Tiền nước" value={ctl.v.water_amount} onChange={e => ctl.set.water(Number(e.target.value))} />
+  <input aria-label="PDV" value={ctl.v.pdv_amount} onChange={e => ctl.set.pdv(Number(e.target.value))} />
+  <input aria-label="Chỉ số đầu" value={ctl.v.prev_reading ?? ''} readOnly /><input aria-label="Giảm trừ" value={ctl.v.discount_amount} onChange={e => ctl.set.discount(Number(e.target.value))} /><input aria-label="Giá thuê" value={ctl.v.rent_price} onChange={e => ctl.set.rent(Number(e.target.value))} /><input aria-label="Ngày thuê từ" value={ctl.v.period_start_date ?? ''} onChange={e => ctl.set.periodStart(e.target.value)} /><button type="button" onClick={ctl.set.addExtra}>Thêm khoản</button><button type="button" onClick={() => ctl.set.extraDescription(0, 'Xe của anh A')}>Đổi tên dòng đầu</button><button type="button" onClick={() => ctl.set.extraPrice(0, 90000)}>Sửa giá dòng đầu</button><button type="button" onClick={() => ctl.set.removeExtra(0)}>Xoá dòng đầu</button><output aria-label="Nợ cũ">{ctl.v.previous_debt}</output><output aria-label="Khoản thêm">{(ctl.v.custom_items ?? []).map(item => `${item.description || 'tự thêm'}=${item.unit_price}`).join(' | ')}</output><div>{validationError}</div>{notice}<button type="submit" disabled={submit.disabled}>Tạo</button></form> }));
 afterEach(cleanup);
 beforeEach(() => {
+  api.toast.mockClear();
+  api.debt.mockReset().mockResolvedValue({ total: 0, sources: [] });
+  api.services.mockReturnValue({ data: [] });
   api.rents.mockReset().mockResolvedValue({ data: {}, error: null });
   vi.stubGlobal('PointerEvent', MouseEvent);
   HTMLElement.prototype.scrollIntoView = vi.fn(); HTMLElement.prototype.hasPointerCapture = vi.fn(() => false); HTMLElement.prototype.releasePointerCapture = vi.fn();
-  api.sourceBlocked = false; api.vehiclesFetching = false; api.vehicles = [];
+  api.withMeter = false; api.sourceBlocked = false; api.vehiclesFetching = false; api.vehicles = [];
   api.create.mockReset().mockResolvedValue({ id: 'created1', invoice_number: 'INV-CREATED', billing_month: '2026-09' }); api.read.mockReset().mockResolvedValue(null);
   api.plan.mockResolvedValue({ revision: 2, schedule: { version: 2, start_billing_month: '2026-09', segments: [{ month_count: 3, monthly_amount: '300000' }, { month_count: 9, monthly_amount: '100000' }] } });
   api.quote.mockImplementation(async (_org, _contract, month) => ({ state: 'READY', plan_revision: 2, billing_month: month, invoice_support: month === '2026-12' ? '100000' : '300000', quote_hash: 'quote' }));
@@ -39,6 +66,61 @@ function open() {
   fireEvent.keyDown(screen.getByRole('option', { name: 'c1 - Room' }), { key: 'Enter' });
   return query;
 }
+it('chọn số đầu theo ngày ghi thực tế khi dòng kỳ cuối tháng được ghi từ tháng trước', async () => {
+  api.withMeter = true;
+  open();
+  const previous = screen.getByLabelText('Chỉ số đầu') as HTMLInputElement;
+  await waitFor(() => expect(previous.value).toBe('1200'));
+});
+
+it('hỏi điện 0đ ở form lẻ trước khi chuẩn bị lịch hỗ trợ hoặc tạo hoá đơn', async () => {
+  api.withMeter = true;
+  open();
+  const create = screen.getByRole('button', { name: 'Tạo' }) as HTMLButtonElement;
+  await waitFor(() => expect(create.disabled).toBe(false));
+  fireEvent.click(create);
+  expect((await screen.findByRole('alertdialog')).textContent).toContain('Chưa nhập số cuối');
+  expect(api.create).not.toHaveBeenCalled();
+  expect(api.read).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Quay lại sửa' }));
+  expect(api.create).not.toHaveBeenCalled();
+  fireEvent.click(create);
+  await screen.findByRole('alertdialog');
+  const confirm = screen.getByRole('button', { name: 'Đúng, vẫn lập điện 0đ' });
+  let finish!: (value: { id: string }) => void;
+  api.create.mockImplementation(() => new Promise(resolve => { finish = resolve; }));
+  act(() => { confirm.click(); confirm.click(); });
+  await act(async () => {});
+  expect(api.create).toHaveBeenCalledTimes(1);
+  expect(api.read).not.toHaveBeenCalled();
+  await act(async () => finish({ id: 'created1' }));
+  expect(api.create.mock.calls[0][0].items.some((item: { description: string }) => /tiền điện/i.test(item.description))).toBe(false);
+});
+it('form lẻ chỉ cách sửa số đầu và báo chờ nếu xác nhận điện 0đ khi đang tải lại', async () => {
+  api.withMeter = true;
+  const client = open();
+  const create = screen.getByRole('button', { name: 'Tạo' }) as HTMLButtonElement;
+  await waitFor(() => expect(create.disabled).toBe(false));
+  fireEvent.change(screen.getByLabelText('Số cuối'), { target: { value: '1200' } });
+  fireEvent.click(create);
+  const dialog = await screen.findByRole('alertdialog');
+  expect(dialog.textContent).toContain('Số cuối bằng số đầu.');
+  expect(dialog.textContent).toContain('Hãy sửa ô Chỉ số đầu.');
+  expect(dialog.textContent).not.toContain('bút chì');
+  let finish!: () => void;
+  api.rents.mockImplementationOnce(() => new Promise(resolve => { finish = () => resolve({ data: {}, error: null }); }));
+  void client.invalidateQueries({ queryKey: ['room-transfer-invoice-rents', 'b1', '2026-11'] });
+  await waitFor(() => expect(create.disabled).toBe(true));
+  fireEvent.click(screen.getByRole('button', { name: 'Đúng, vẫn lập điện 0đ' }));
+  await waitFor(() => expect(api.toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Chưa tạo hoá đơn. Máy đang tải lại số liệu, đợi vài giây rồi bấm Tạo lại' })));
+  await act(async () => finish());
+  await waitFor(() => expect(create.disabled).toBe(false));
+  expect(api.create).not.toHaveBeenCalled();
+  fireEvent.click(create);
+  await screen.findByRole('alertdialog');
+  expect(api.create).not.toHaveBeenCalled();
+});
+
 it('loads the combined rent for the selected month and keeps a manual edit on refetch', async () => {
   api.rents.mockImplementation(async (_name, args) => ({ data: args.p_billing_month === '2026-11' ? { c1: 1700000 } : {}, error: null }));
   const client = open();
@@ -204,4 +286,64 @@ it.each([
   api.vehicles = [xe('A', 120000), xe('B', 50000)];
   fireEvent.change(screen.getByLabelText('Ngày thuê từ'), { target: { value: '2026-11-01' } });
   await waitFor(() => expect(lines()).toBe(expected));
+});
+
+it('xác nhận điện 0đ lấy lại cả số nợ và nguồn sau khi khách trả hết nợ lúc hộp còn mở', async () => {
+  api.withMeter = true;
+  api.debt.mockResolvedValue({ total: 500000, sources: [{ type: 'invoice', id: 'old', amount: 500000, label: 'Kỳ trước' }] });
+  const client = open();
+  const create = screen.getByRole('button', { name: 'Tạo' }) as HTMLButtonElement;
+  await waitFor(() => expect(screen.getByLabelText('Nợ cũ').textContent).toBe('500000'));
+  await waitFor(() => expect(create.disabled).toBe(false));
+  fireEvent.click(create);
+  const confirm = await screen.findByRole('button', { name: 'Đúng, vẫn lập điện 0đ' });
+  api.debt.mockResolvedValue({ total: 0, sources: [] });
+  await act(async () => { await client.invalidateQueries({ queryKey: ['compute-previous-debt', 'c1'] }); });
+  await waitFor(() => expect(screen.getByLabelText('Nợ cũ').textContent).toBe('0'));
+  fireEvent.click(confirm);
+  await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
+  expect(api.create.mock.calls[0][0]).toMatchObject({ previous_debt: 0, previous_debt_sources: [] });
+});
+
+it('đối chiếu lượt tạo điện 0đ bị mất mạng thì đọc lại một lần, không hỏi và không ghi thêm', async () => {
+  api.withMeter = true;
+  api.create.mockRejectedValue(new TypeError('Failed to fetch'));
+  open();
+  const create = screen.getByRole('button', { name: 'Tạo' }) as HTMLButtonElement;
+  await waitFor(() => expect(create.disabled).toBe(false));
+  fireEvent.click(create);
+  fireEvent.click(await screen.findByRole('button', { name: 'Đúng, vẫn lập điện 0đ' }));
+  await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(create.disabled).toBe(false));
+  fireEvent.click(create);
+  await waitFor(() => expect(api.read).toHaveBeenCalledTimes(1));
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  expect(api.create).toHaveBeenCalledTimes(1);
+});
+
+it('giá về sau khi đã nhập số người, số cuối và tiền tay không đặt lại form', async () => {
+  api.withMeter = true;
+  const services = (pdv: number, water: number) => [
+    { is_active: true, service_id: 'p', service: { fee_type: 'TIEN_PHI_DICH_VU', unit_price: pdv } },
+    { is_active: true, service_id: 'w', service: { fee_type: 'TIEN_NUOC', unit_price: water } },
+    { is_active: true, service_id: 'e', service: { fee_type: 'TIEN_DIEN', unit_price: 3_800 } },
+  ];
+  api.services.mockReturnValue({ data: undefined, isLoading: true });
+  open();
+  const input = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
+  const enter = (label: string, value: string) => fireEvent.change(input(label), { target: { value } });
+  const amounts = () => ['Số người','Số cuối','Tiền điện','Tiền nước','PDV'].map(label => input(label).value);
+  await waitFor(() => expect(input('Chỉ số đầu').value).toBe('1200'));
+  enter('Số người', '3');
+  enter('Số cuối', '1250');
+  expect(amounts()).toEqual(['3','1250','175000','300000','0']);
+  api.services.mockReturnValue({ data: services(200_000, 100_000) });
+  enter('Giá thuê', '900000');
+  await waitFor(() => expect(amounts()).toEqual(['3','1250','190000','300000','200000']));
+  enter('PDV', '0');
+  enter('Tiền nước', '50000');
+  enter('Tiền điện', '100000');
+  api.services.mockReturnValue({ data: services(180_000, 80_000) });
+  enter('Giá thuê', '910000');
+  expect(amounts()).toEqual(['3','1250','100000','50000','0']);
 });

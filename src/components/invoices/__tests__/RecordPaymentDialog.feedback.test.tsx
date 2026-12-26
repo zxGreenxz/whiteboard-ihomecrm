@@ -5,7 +5,7 @@ const receiptUpload = vi.hoisted(() => vi.fn());
 vi.mock('@/lib/receiptUpload', async importOriginal => ({
   ...await importOriginal<typeof import('@/lib/receiptUpload')>(), uploadReceiptToStorage: receiptUpload,
 }));
-const h=vi.hoisted(()=>({record:vi.fn(),recent:vi.fn(),close:vi.fn(),accounts:[{id:'book',name:'Sổ thu',is_virtual:false,organization_id:'org'}],books:{collectorUserId:'u1',personalCashBook:{id:'book',name:'Sổ thu'},TK:[],TT:[]}}));
+const h=vi.hoisted(()=>({record:vi.fn(),recent:vi.fn(),close:vi.fn(),accounts:[{id:'book',name:'Sổ thu',is_virtual:false,organization_id:'org'},{id:'change',name:'Sổ Thối',is_virtual:true,organization_id:'org'}],books:{collectorUserId:'u1',personalCashBook:{id:'book',name:'Sổ thu'},TK:[],TT:[]}}));
 vi.mock('@/hooks/useInvoicePayments',()=>({useRecordPaymentRPC:()=>({mutateAsync:h.record,isPending:false})}));
 vi.mock('@/hooks/useAccounts',()=>({useAccounts:()=>({data:h.accounts})}));
 vi.mock('@/hooks/useAuth',()=>({useAuth:()=>({data:{id:'u1'}})}));
@@ -30,6 +30,29 @@ it('kéo ảnh vào ô chứng từ rồi gỡ ảnh không gửi lệnh thanh t
   fireEvent.click(screen.getByRole('button', { name: 'Gỡ ảnh chứng từ' }));
   expect(screen.queryByText(file.name)).toBeNull();
   expect(h.record).not.toHaveBeenCalled();
+});
+it('dư lớn có thể sửa, đổi số phải hỏi lại, gửi lại đúng lần lỗi không hỏi hay đổi khoá', async () => {
+  h.record.mockRejectedValueOnce({ code: 'P0001', message: 'Từ chối thu' });
+  h.recent.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  show();
+  const amount = screen.getByLabelText('Tiền khách đưa *');
+  const submit = screen.getByRole('button', { name: 'Ghi nhận thanh toán' });
+  fireEvent.change(amount, { target: { value: '2000000000' } });
+  fireEvent.click(submit);
+  fireEvent.click(await screen.findByRole('button', { name: 'Sửa lại' }));
+  expect(h.recent).not.toHaveBeenCalled();
+  expect(h.record).not.toHaveBeenCalled();
+  fireEvent.click(submit);
+  fireEvent.click(await screen.findByRole('button', { name: 'Đúng, khách đưa 2 tỷ' }));
+  expect(await screen.findByText(/Chưa kiểm tra được các khoản thu gần đây/)).toBeTruthy();
+  fireEvent.change(amount, { target: { value: '5000000' } });
+  fireEvent.click(submit);
+  fireEvent.click(await screen.findByRole('button', { name: 'Đúng, khách đưa 5 triệu' }));
+  await waitFor(() => expect(h.record).toHaveBeenCalledOnce());
+  fireEvent.click(submit);
+  await waitFor(() => expect(h.record).toHaveBeenCalledTimes(2));
+  expect(h.record.mock.calls[1][0]).toEqual(h.record.mock.calls[0][0]);
+  expect(h.recent).toHaveBeenCalledTimes(2);
 });
 it('giữ ảnh khi tải lỗi, chỉ ghi tiền một lần sau khi tải lại thành công', async () => {
   URL.createObjectURL = vi.fn(() => 'blob:receipt');

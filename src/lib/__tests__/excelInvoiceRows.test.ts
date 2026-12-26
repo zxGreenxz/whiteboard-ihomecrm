@@ -77,13 +77,33 @@ describe("resolveBuildingDefaults", () => {
       elec: 3800, elecServiceId: "e1",
       water: 120000, waterServiceId: "w1",
       pdv: 180000, pdvServiceId: "p1",
+      multipleServiceFees: false,
     });
   });
-  it("không có dịch vụ nào → fallback hardcode 3500/100000/150000, serviceId null", () => {
+  it("không có dịch vụ nào → điện và nước giữ mặc định, phí dịch vụ là 0", () => {
     expect(resolveBuildingDefaults([])).toEqual({
-      elec: 3500, water: 100000, pdv: 150000,
+      elec: 3500, water: 100000, pdv: 0,
       elecServiceId: null, waterServiceId: null, pdvServiceId: null,
+      multipleServiceFees: false,
     });
+  });
+  it('lấy giá PDV đang bật, tôn trọng giá riêng 0 và bỏ qua phí gửi xe', () => {
+    const pdv = { is_active: true, service_id: 'pdv', service: { name: 'PDV', fee_type: 'TIEN_PHI_DICH_VU', unit_price: 200_000 } };
+    const parking = { is_active: true, service_id: 'parking', service: { name: 'Phí gửi xe', fee_type: 'TIEN_PHI_KHAC', unit_price: 100_000 } };
+    const electric = { is_active: true, service_id: 'electric', service: { name: 'Điện 3k9', unit_price: 3900 } };
+    expect(resolveBuildingDefaults([pdv, parking, electric])).toMatchObject({ pdv: 200_000, pdvServiceId: 'pdv', elec: 3900, multipleServiceFees: false });
+    expect(resolveBuildingDefaults([{ ...pdv, unit_price_override: 180_000 }]).pdv).toBe(180_000);
+    expect(resolveBuildingDefaults([{ ...pdv, unit_price_override: 0 }])).toMatchObject({ pdv: 0, pdvServiceId: 'pdv' });
+    expect(resolveBuildingDefaults([{ ...pdv, is_active: false }, parking])).toMatchObject({ pdv: 0, pdvServiceId: null });
+  });
+  it('khi có nhiều phí dịch vụ, chọn theo tên rồi theo id và giữ cờ cảnh báo', () => {
+    const fee = (id: string, name: string, price: number) => ({
+      id, service_id: id, is_active: true,
+      service: { name, fee_type: 'TIEN_PHI_DICH_VU', unit_price: price },
+    });
+    const rows = [fee('z', 'PDV Z', 210_000), fee('b', 'PDV A', 220_000), fee('a', 'PDV A', 230_000)];
+    expect(resolveBuildingDefaults(rows)).toMatchObject({ pdv: 230_000, pdvServiceId: 'a', multipleServiceFees: true });
+    expect(resolveBuildingDefaults([...rows].reverse())).toEqual(resolveBuildingDefaults(rows));
   });
 });
 
@@ -110,15 +130,16 @@ describe("dedupeContractsByRoom — phòng 2 HĐ ACTIVE giữ HĐ mới nhất",
   });
 });
 
-describe("buildLastReadingByMeter — nhiều reading lấy dòng ĐẦU (đã sort desc)", () => {
-  it("giữ reading đầu tiên gặp cho mỗi meter", () => {
+describe("buildLastReadingByMeter — lấy số mới nhất theo ngày ghi thật", () => {
+  it("chốt trả phòng mới hơn số lập trước kỳ, giữ đồng hồ tách biệt", () => {
     const m = buildLastReadingByMeter([
-      { meter_id: "m1", current_reading: 500 }, // mới nhất (sort desc từ query)
-      { meter_id: "m1", current_reading: 450 },
-      { meter_id: "m2", current_reading: null }, // null → 0
+      { id: 'a', meter_id: "m1", current_reading: 500, reading_date: '2026-11-30', created_at: '2026-11-01T02:00:00Z' },
+      { id: 'b', meter_id: "m1", current_reading: 580, reading_date: '2026-11-25', created_at: '2026-11-25T02:00:00Z' },
+      { id: 'c', meter_id: "m2", current_reading: null, reading_date: '2026-11-25', created_at: '2026-11-25T02:00:00Z' },
     ]);
-    expect(m.get("m1")).toBe(500);
+    expect(m.get("m1")).toBe(580);
     expect(m.get("m2")).toBe(0);
+    expect(m.has('m3')).toBe(false);
   });
 });
 
@@ -272,6 +293,16 @@ describe("buildExcelRows — ghép contract-room-meter + promo/credit/nợ", () 
 });
 
 describe("reresolveRowPricing — tôn trọng override tay", () => {
+  it('giữ đơn giá PDV riêng và chia phí theo số ngày khi lập kỳ lẻ', () => {
+    const row = baseRow({
+      services_raw: [{ service_id: 'private-pdv', unit_price: 150_000, service: { name: 'PDV', fee_type: 'TIEN_PHI_DICH_VU' } }],
+      period_start_date: '2026-07-01',
+      period_end_date: '2026-07-15',
+    });
+    const repriced = reresolveRowPricing(row, { ...DEFAULTS, pdv: 200_000 });
+    expect(repriced).toMatchObject({ pdv_from_contract: true, pdv_amount: 150_000, pdv_service_id: 'private-pdv' });
+    expect(buildInvoiceItems(repriced, CTX)).toContainEqual(expect.objectContaining({ unit_price: 75_000, service_id: 'private-pdv' }));
+  });
   it("user đã override nước → giữ nguyên; chưa override → tính lại theo giá mới", () => {
     const row = baseRow({ water_overridden: true, water_amount: 123456 });
     const out = reresolveRowPricing(row, { ...DEFAULTS, water: 130000 });

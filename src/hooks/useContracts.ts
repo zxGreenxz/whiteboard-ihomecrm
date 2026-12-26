@@ -94,7 +94,7 @@ const CONTRACT_SELECT = `
   contract_services (
     id, contract_id, service_id, unit_price, initial_reading, created_at, updated_at,
     service:services (
-      id, name, unit, type, pricing_type
+      id, name, unit, type, pricing_type, fee_type
     )
   )
 `;
@@ -120,7 +120,7 @@ const CONTRACT_DIALOG_SELECT = `
   ),
   contract_services (
     id, service_id, unit_price,
-    service:services ( id, name, pricing_type )
+    service:services ( id, name, pricing_type, fee_type )
   )
 `;
 

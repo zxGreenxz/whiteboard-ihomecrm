@@ -118,6 +118,15 @@ describe('nguồn điện thanh lý đúng hợp đồng, ngày chốt và từn
     expect(electric()[0].meter_source).toBeUndefined();
     expect(valid).toHaveBeenLastCalledWith(true);
   });
+  it('khách mới trả ngay dùng số chốt đã duyệt của khách trước khi số đầu hợp đồng còn cũ', async () => {
+    api.resolve.mockResolvedValue([manualMeter()]);
+    api.latest.mockResolvedValue({ value: 1225, readingDate: '2026-10-03' });
+    show({ ...contract, initial_electricity_reading: 1200 });
+
+    await waitFor(() => expect((screen.getByTitle('Số điện đầu Đồng hồ 4') as HTMLInputElement).value).toBe('1225'));
+    fireEvent.change(screen.getByTitle('Số điện cuối Đồng hồ 4'), { target: { value: '1235' } });
+    await waitFor(() => expect(electric()[0]).toMatchObject({ previous_reading: 1225, current_reading: 1235, amount: 35_000 }));
+  });
   it('số đầu của đồng hồ ghi tay sửa được như trước 23/10', async () => {
     api.resolve.mockResolvedValue([manualMeter()]); api.latest.mockResolvedValue({ value: 3931, readingDate: '2026-09-30' }); show();
     await waitFor(() => expect((screen.getByTitle('Số điện đầu Đồng hồ 4') as HTMLInputElement).value).toBe('3931'));

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { addDaysISO } from '@/lib/vnDate';
+import { pickLatestReading } from '@/lib/latestMeterReading';
 import { supabase } from '@/integrations/supabase/client';
 import { uploadFileDetailed } from '@/lib/storage';
 import { confirmedInvoiceReceipt } from '@/lib/invoiceFeedback';
@@ -116,12 +117,13 @@ export async function readLatestApprovedReading(meterId: string, throughDate: st
   // Hoá đơn Excel có ngày chỉ số cuối tháng dù đã chốt đầu tháng. Giữ lần chốt đó
   // nếu đã ghi vào ngày trả hoặc sớm hơn, không lấy lần ghi muộn của khách kế tiếp.
   const alreadyRecorded = `and(created_at.lt.${next}T00:00:00+07:00,or(contract_id.is.null,contract_id.eq.${uuid.parse(contractId)}))`;
-  const { data, error } = await supabase.from('meter_readings').select('current_reading, reading_date')
+  const { data, error } = await supabase.from('meter_readings').select('id, current_reading, reading_date, created_at')
     .eq('meter_id', uuid.parse(meterId)).eq('status', 'APPROVED').is('deleted_at', null)
     .or(`reading_date.lte.${day},${alreadyRecorded}`)
-    .order('reading_date', { ascending: false }).order('created_at', { ascending: false }).limit(1);
+    .order('reading_date', { ascending: false }).order('created_at', { ascending: false })
+    .order('id', { ascending: false }).limit(50);
   if (error) throw error;
-  const row = data?.[0];
+  const row = pickLatestReading(data ?? []);
   const value = Number(row?.current_reading);
   return row && Number.isFinite(value) ? { value, readingDate: String(row.reading_date) } : null;
 }

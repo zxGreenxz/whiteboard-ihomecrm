@@ -624,7 +624,7 @@ function StepForfeit({
   });
 
   const [extraCharges, setExtraCharges] = useState<ExtraChargeItem[]>([]);
-  const [meterValid, setMeterValid] = useState(false);
+  const [chargesValid, setChargesValid] = useState(false);
   const extraTotal = extraCharges.reduce((s, it) => s + (it.amount || 0), 0);
   const onExtraDraft = useCallback((extra: ExtraChargesDraft) => onDraftChange({ extra }), [onDraftChange]);
 
@@ -644,13 +644,13 @@ function StepForfeit({
     useState<TerminateForfeitFormData | null>(null);
 
   const onSubmit = (data: TerminateForfeitFormData) => {
-    if (!meterValid) return;
+    if (!chargesValid) return;
     setPendingData(data);
     setConfirmOpen(true);
   };
 
   const doTerminate = async () => {
-    if (!pendingData || !meterValid) return;
+    if (!pendingData || !chargesValid) return;
     setConfirmOpen(false);
     try {
       await onSettle({ extraCharges });
@@ -793,7 +793,7 @@ function StepForfeit({
             contract={contract}
             chargeDate={form.watch("forfeit_date")}
             onChange={setExtraCharges}
-            onValidityChange={setMeterValid}
+            onValidityChange={setChargesValid}
             meterOptional
             suggestedRows={suggestedRows}
             initialDraft={initialDraft.extra}
@@ -823,7 +823,7 @@ function StepForfeit({
           <Button
             type="submit"
             variant="destructive"
-            disabled={isPending || !meterValid}
+            disabled={isPending || !chargesValid}
           >
             {isPending && !draftSaving && (
               <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -865,7 +865,7 @@ function StepForfeit({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Xem lại</AlertDialogCancel>
-            <AlertDialogAction onClick={doTerminate} disabled={isPending || !meterValid}>
+            <AlertDialogAction onClick={doTerminate} disabled={isPending || !chargesValid}>
               Xác nhận thanh lý
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -945,7 +945,9 @@ function StepMoveOut({
   const retention = useMemo(() => retentionFor(depositRefund), [retentionFor, depositRefund]);
 
   const [editableCharges, setExtraCharges] = useState<ExtraChargeItem[]>([]);
-  const [meterValid, setMeterValid] = useState(false);
+  const [chargesValid, setChargesValid] = useState(false);
+  const [refundValid, setRefundValid] = useState(true);
+  const settlementValid = chargesValid && refundValid;
   const chargesFor = useCallback((retained: number) => withBrokerFeeLine(withDepositRetainedLine(editableCharges, retained), brokerFee),
     [editableCharges, brokerFee]);
   const extraCharges = useMemo(() => chargesFor(retention.retained), [chargesFor, retention.retained]);
@@ -1029,13 +1031,13 @@ function StepMoveOut({
   const settlementAmount = settlement.net;
 
   const onSubmit = (data: TerminateMoveOutFormData) => {
-    if (!meterValid) return;
+    if (!settlementValid) return;
     setPendingData(data);
     setConfirmOpen(true);
   };
 
   const doTerminate = async () => {
-    if (!pendingData || !meterValid) return;
+    if (!pendingData || !settlementValid) return;
     setConfirmOpen(false);
     const sent = retentionFor(pendingData.deposit_refund);
     try {
@@ -1313,7 +1315,7 @@ function StepMoveOut({
             contract={contract}
             chargeDate={form.watch("move_out_date")}
             onChange={setExtraCharges}
-            onValidityChange={setMeterValid}
+            onValidityChange={setChargesValid}
             suggestedRows={suggestedRows}
             initialDraft={initialDraft.extra}
             onDraftChange={onExtraDraft}
@@ -1339,6 +1341,7 @@ function StepMoveOut({
             moveOutDate={form.watch("move_out_date")}
             defaultFromDate={refundFromHandoverDate(earlyTerms) ? earlyTerms?.actual_move_out_on : undefined}
             onChange={setRefundItems}
+            onValidityChange={setRefundValid}
             initialDraft={initialDraft.refund}
             onDraftChange={onRefundDraft}
           />
@@ -1560,7 +1563,7 @@ function StepMoveOut({
           <Button
             type="submit"
             variant="destructive"
-            disabled={isPending || !meterValid}
+            disabled={isPending || !settlementValid}
           >
             {isPending && !draftSaving && (
               <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -1669,7 +1672,7 @@ function StepMoveOut({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Xem lại</AlertDialogCancel>
-            <AlertDialogAction onClick={doTerminate} disabled={isPending || !meterValid}>
+            <AlertDialogAction onClick={doTerminate} disabled={isPending || !settlementValid}>
               Xác nhận thanh lý
             </AlertDialogAction>
           </AlertDialogFooter>

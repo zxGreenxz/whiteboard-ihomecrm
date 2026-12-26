@@ -20,6 +20,7 @@ const serverBuild = (inv: InvoiceWithRelations, extra: Record<string, unknown> =
 afterEach(cleanup);
 beforeEach(() => {
   vi.clearAllMocks(); mocks.save.mockResolvedValue({});
+  mocks.defaults.mockReturnValue({ data: [] });
   mocks.build.mockReturnValue({ data: serverBuild(invoice), error: null });
   vi.stubGlobal('PointerEvent', MouseEvent);
   HTMLElement.prototype.scrollIntoView = vi.fn();
@@ -27,13 +28,33 @@ beforeEach(() => {
   HTMLElement.prototype.releasePointerCapture = vi.fn();
 });
 function fillReason() { fireEvent.change(screen.getByLabelText('Lý do điều chỉnh'), { target: { value: 'Bổ sung ghi chú' } }); }
-it('submits current items and saved fields, never loading building defaults', async () => {
+it('submits current items and saved fields while building defaults are unavailable', async () => {
   render(<IssuedInvoiceEditor invoice={invoice} onOpenChange={() => {}} />);
   fireEvent.change(screen.getByLabelText('Ghi chú'), { target: { value: 'Mới' } }); fillReason();
   fireEvent.click(screen.getByRole('button', { name: 'Lưu điều chỉnh' }));
   await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce());
   expect(mocks.save.mock.calls[0]?.[0]).toMatchObject({ notes: 'Mới', expectedRevision: 2, expectedPaidAmount: 0, afterItems: [{ id: invoice.invoice_items![0]!.id, quantity: 2, coefficient: 0.5, previous_reading: 0, accounting_class: 'DEPOSIT' }] });
-  expect(mocks.defaults).not.toHaveBeenCalled();
+  expect(screen.queryByText(/PDV theo toà/)).toBeNull();
+});
+it('hiện giá phí toà để tham khảo và giữ nguyên dòng phí trên hoá đơn đã phát hành', async () => {
+  const buildingId = 'dddd0000-0000-4000-8000-000000000102';
+  const historicalFee = {
+    ...invoice.invoice_items![0], id: 'dddd0000-0000-4000-8000-000000000112',
+    type: 'SERVICE' as const, accounting_class: 'REVENUE' as const, description: 'Phí dịch vụ',
+    unit_price: 145_000, quantity: 1, coefficient: 1, amount: 145_000,
+  };
+  const issued = { ...invoice, building_id: buildingId, invoice_items: [historicalFee] };
+  mocks.defaults.mockReturnValue({ data: [{ is_active: true, service_id: 'pdv', service: { name: 'PDV', fee_type: 'TIEN_PHI_DICH_VU', unit_price: 200_000 } }] });
+  mocks.build.mockReturnValue({ data: serverBuild(issued), error: null });
+
+  render(<IssuedInvoiceEditor invoice={issued} onOpenChange={() => {}} />);
+  expect(mocks.defaults).toHaveBeenCalledWith(buildingId);
+  expect(screen.getByText(/PDV theo toà: 200\.000đ\/phòng/)).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Ghi chú'), { target: { value: 'Mới' } });
+  fillReason();
+  fireEvent.click(screen.getByRole('button', { name: 'Lưu điều chỉnh' }));
+  await waitFor(() => expect(mocks.save).toHaveBeenCalledOnce());
+  expect(mocks.save.mock.calls[0][0].afterItems).toEqual([expect.objectContaining({ id: historicalFee.id, unit_price: 145_000 })]);
 });
 it('requires separate reason and prevents duplicate requests while pending', async () => {
   mocks.save.mockReturnValue(new Promise(() => {}));
