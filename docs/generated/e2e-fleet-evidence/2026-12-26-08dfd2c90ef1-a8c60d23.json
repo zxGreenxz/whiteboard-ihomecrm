@@ -4,27 +4,27 @@
   "suiteId": "e2e-fleet",
   "jwtCases": 0,
   "status": "passed",
-  "commit": "0e98892925f1fd7e169732b1597882a1f97b129e",
-  "fleetTree": "382691e0d8305a39addf67293d4e67aa5ce9cb68",
+  "commit": "08dfd2c90ef1b745490dc1ec874179162ade2af0",
+  "fleetTree": "09abc4b0aee01b638a6a687291fafd766d8c8e49",
   "environment": "TEST",
   "target": {
     "kind": "loopback",
     "origin": "http://127.0.0.1:5197"
   },
   "targetSupabaseRef": "hzulujxgonszuleqticb",
-  "targetBuildSha": "0e98892925f1fd7e169732b1597882a1f97b129e",
+  "targetBuildSha": "08dfd2c90ef1b745490dc1ec874179162ade2af0",
   "actor": {
     "gitUser": "zxGreenxz",
     "agent": "claude"
   },
-  "reportSha256": "576d392bbe76d9f94d8e2c675546a5a4e9773e8aad7089d260b9780886c9e3b9",
+  "reportSha256": "0b2b1019a7eb6f8c4aa74d9ccc167a5f5e8fd4875fc5c78676c818665c857a0e",
   "runner": {
     "node": "v22.20.0",
     "playwright": "1.61.1"
   },
-  "runId": "c205b728-ec71-43e9-ae5d-a6830ada0efc",
-  "startedAt": "2026-12-26T01:58:55.666Z",
-  "completedAt": "2026-12-26T02:01:23.518Z",
+  "runId": "a8c60d23-3f8d-49af-9cfa-ecd7c803b96b",
+  "startedAt": "2026-12-26T02:08:11.946Z",
+  "completedAt": "2026-12-26T02:10:53.195Z",
   "specs": [
     {
       "file": ".e2e-fleet/specs/bank-reconcile.spec.ts",
