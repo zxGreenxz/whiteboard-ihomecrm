@@ -1,7 +1,7 @@
 import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiClientError, NetworkCenterApiClient } from "../src/apiClient.js";
 import type { CameraConnection, CameraDeviceEvent, CameraIngest, CameraIngestResult } from "../src/cameraApiTypes.js";
 import { CameraDelivery, DELIVERY_TICK_MS } from "../src/cameraDelivery.js";
@@ -26,7 +26,7 @@ describe("camera delivery", { timeout: 60_000 }, () => {
   const folders: string[] = [];
   afterEach(async () => { for (const folder of folders.splice(0)) await rm(folder, { recursive: true, force: true }); });
 
-  async function setup(count: number, answer: (items: CameraIngest[]) => CameraIngestResult[] | Error = (items) => items.map(() => ({ accepted: true }))) {
+  async function setup(count: number, answer: (items: CameraIngest[]) => CameraIngestResult[] | Error = (items) => items.map(() => ({ accepted: true })), pollIntervalSeconds = 60) {
     const root = await mkdtemp(join(tmpdir(), "camera-delivery-test-"));
     folders.push(root);
     const clock = { now: START };
@@ -47,7 +47,7 @@ describe("camera delivery", { timeout: 60_000 }, () => {
     });
     const queues = Array.from({ length: count }, (_, index) => new CameraOutbox(join(root, id(index))));
     const add = (index: number) => delivery.add({
-      connection: connection(index), queue: queues[index]!, quarantineReason: () => null, quarantined: () => undefined,
+      connection: { ...connection(index), pollIntervalSeconds }, queue: queues[index]!, quarantineReason: () => null, quarantined: () => undefined,
       failed: (code) => { failed.push(`${index}:${code}`); },
     });
     const removals = queues.map((_, index) => add(index));
@@ -113,21 +113,83 @@ describe("camera delivery", { timeout: 60_000 }, () => {
     await run.settle();
     await run.advance(10_000);
     await run.queues[0]!.enqueue(payload(0, START + 10_000, { storage: [{ slot: 1, state: "NORMAL", totalBytes: 1000, usedBytes: 999 }], events: [event("COVERAGE_GAP", START)] }));
-    await run.advance(20_000);
+    await run.advance(10_000);
     expect(run.sent).toEqual([]);
-    await run.advance(MINUTE);
+    await run.advance(DELIVERY_TICK_MS);
     expect(run.labels()).toEqual([["0@10"]]);
   });
 
-  it("does not let a silent recorder hold the others back", async () => {
-    const run = await setup(3);
+  it("waits at most ten seconds for a missing peer after noticing a half-hour sample", async () => {
+    const run = await setup(3, undefined, 1800);
     await run.settle();
-    await run.advance(MINUTE);
-    await run.queues[0]!.enqueue(payload(0, START + MINUTE));
-    await run.queues[1]!.enqueue(payload(1, START + MINUTE));
-    await run.advance(20_000);
-    expect(run.labels()).toEqual([["0@60", "1@60"]]);
-    expect(run.sent[0]!.at).toBeLessThanOrEqual(START + MINUTE + 15_000 + 2 * DELIVERY_TICK_MS);
+    run.clock.now = START + 30 * MINUTE;
+    await run.queues[0]!.enqueue(payload(0, run.clock.now));
+    await run.queues[1]!.enqueue(payload(1, run.clock.now));
+    await run.advance(10_000);
+    expect(run.sent).toEqual([]);
+    await run.advance(DELIVERY_TICK_MS);
+    expect(run.labels()).toEqual([["0@1800", "1@1800"]]);
+  });
+
+  it("delivers regular snapshots together even when an event just left", async () => {
+    const run = await setup(2, undefined, 1800);
+    await run.settle();
+    const due = START + 30 * MINUTE;
+    run.clock.now = due - DELIVERY_TICK_MS;
+    await run.queues[0]!.enqueue(payload(0, START, { events: [event("VideoLoss", run.clock.now)] }));
+    await run.delivery.tick();
+    for (const [index, queue] of run.queues.entries()) await queue.enqueue(payload(index, due));
+    await run.advance(DELIVERY_TICK_MS);
+    expect(run.labels()).toEqual([["0@0"], ["0@1800", "1@1800"]]);
+  });
+
+  it("scans an idle recorder once a minute but picks up a new write on the next tick", async () => {
+    const run = await setup(1, undefined, 1800);
+    const queue = run.queues[0]!;
+    const scans = vi.spyOn(queue, "pending");
+    await run.advance(30 * MINUTE - DELIVERY_TICK_MS);
+    expect(scans).toHaveBeenCalledTimes(30);
+    expect(run.sent).toEqual([]);
+    await queue.enqueue(payload(0, run.clock.now));
+    await run.advance(DELIVERY_TICK_MS);
+    expect(run.labels()).toEqual([["0@1798"]]);
+  });
+
+  it("rechecks disk after a minute even if the running outbox saw no local write", async () => {
+    const run = await setup(1);
+    await run.delivery.tick();
+    await new CameraOutbox(run.directory(0)).enqueue(payload(0, START));
+    await run.advance(MINUTE - DELIVERY_TICK_MS);
+    expect(run.sent).toEqual([]);
+    await run.advance(DELIVERY_TICK_MS);
+    expect(run.labels()).toEqual([["0@0"]]);
+  });
+
+  it("does not forget a write committed while an empty scan was in flight", async () => {
+    const run = await setup(1);
+    const queue = run.queues[0]!;
+    const scan = queue.pending.bind(queue);
+    vi.spyOn(queue, "pending").mockImplementationOnce(async (...args) => {
+      const empty = await scan(...args);
+      await queue.enqueue(payload(0, START));
+      return empty;
+    });
+    await run.delivery.tick();
+    await run.advance(DELIVERY_TICK_MS);
+    expect(run.labels()).toEqual([["0@0"]]);
+  });
+
+  it("keeps looking past a page of quarantined items on the next tick", async () => {
+    const run = await setup(1);
+    const queue = run.queues[0]!;
+    await queue.enqueue(payload(0, START));
+    vi.spyOn(queue, "pending").mockImplementationOnce(async (_maximum, quarantine) => {
+      quarantine.recorded("EXPIRED");
+      return [];
+    });
+    await run.delivery.tick();
+    await run.advance(DELIVERY_TICK_MS);
+    expect(run.labels()).toEqual([["0@0"]]);
   });
 
   it("keeps one refused recorder waiting in order while the others are stored", async () => {

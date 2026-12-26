@@ -2,8 +2,10 @@ import { ApiClientError } from "./apiClient.js";
 import type { CameraConnection, CameraIngest, CameraIngestResult, CameraWorkerApi } from "./cameraApiTypes.js";
 import type { CameraOutbox, PendingCameraBatch, QuarantineReason } from "./cameraOutbox.js";
 
-/** Also the wait between two looks at the outboxes, so urgent evidence leaves within this time of being saved. */
+/** New local writes are eligible at the next tick. */
 export const DELIVERY_TICK_MS = 2000;
+const IDLE_RECHECK_MS = 60_000;
+const COALESCE_MS = 10_000;
 /** The Edge accepts 50 items and 600,000 bytes per request; the database refuses a single item above 300,000. */
 const MAX_ITEMS = 50;
 const MAX_BYTES = 500_000;
@@ -14,7 +16,7 @@ const MAX_REQUEST_BACKOFF_MS = 15_000;
 
 export interface CameraDeliverySource {
   connection: CameraConnection;
-  queue: Pick<CameraOutbox, "pending" | "acknowledge">;
+  queue: Pick<CameraOutbox, "pending" | "acknowledge" | "enqueueVersion">;
   quarantineReason(payload: CameraIngest): QuarantineReason | null;
   /** Evidence set aside on this host instead of delivered. */
   quarantined(reason: QuarantineReason): void;
@@ -28,6 +30,7 @@ interface SourceState {
   delivered: string | null;
   failures: number;
   retryAt: number;
+  empty: { version: number; recheckAt: number } | null;
 }
 
 interface Entry extends PendingCameraBatch { evidence: string }
@@ -52,7 +55,6 @@ function evidence(payload: CameraIngest): string {
  */
 export class CameraDelivery {
   private readonly sources = new Map<string, SourceState>();
-  private sentAt: number | null = null;
   private waitingSince: number | null = null;
   private more = false;
   /** Shrinks while requests fail as a whole, so a database that is too slow for a full batch still gets a small one. */
@@ -73,7 +75,7 @@ export class CameraDelivery {
   /** Returns the removal. A delivery already in flight still finishes and is acknowledged on disk. */
   add(source: CameraDeliverySource): () => void {
     const id = source.connection.recorderId;
-    const state: SourceState = { source, delivered: null, failures: 0, retryAt: 0 };
+    const state: SourceState = { source, delivered: null, failures: 0, retryAt: 0, empty: null };
     this.sources.set(id, state);
     return () => { if (this.sources.get(id) === state) this.sources.delete(id); };
   }
@@ -86,11 +88,18 @@ export class CameraDelivery {
     if (code === "42501" && state.failures === 1) this.options.assignmentRefused();
   }
 
-  private async read(state: SourceState): Promise<Entry[]> {
+  private async read(state: SourceState, now: number): Promise<Entry[]> {
+    state.empty = null;
     try {
+      // Capture before the scan so a concurrent rename cannot be mistaken for an empty queue.
+      const version = state.source.queue.enqueueVersion;
+      let quarantined = false;
       const pending = await state.source.queue.pending(PER_RECORDER, {
-        reason: (payload) => state.source.quarantineReason(payload), recorded: (reason) => state.source.quarantined(reason),
+        reason: (payload) => state.source.quarantineReason(payload),
+        recorded: (reason) => { quarantined = true; state.source.quarantined(reason); },
       });
+      // A page of quarantined items may have valid entries behind it.
+      if (!pending.length && !quarantined) state.empty = { version, recheckAt: now + IDLE_RECHECK_MS };
       const entries: Entry[] = [];
       for (const batch of pending) {
         let problem = batch.bytes > MAX_ITEM_BYTES ? "CAMERA_BATCH_TOO_LARGE" : null;
@@ -137,20 +146,20 @@ export class CameraDelivery {
     return selected;
   }
 
-  /** One look at every outbox and at most one request. */
+  /** Watch local writes, periodically check idle directories for restored files, and send at most one request. */
   async tick(): Promise<void> {
     const now = this.options.now();
     if (now < this.requestRetryAt) return;
     const active = [...this.sources.values()].filter((state) => now >= state.retryAt);
-    const queues = (await Promise.all(active.map(async (state) => ({ state, pending: await this.read(state) }))))
+    const toRead = active.filter(({ source, empty }) => !empty || source.queue.enqueueVersion !== empty.version || now >= empty.recheckAt);
+    if (!toRead.length) { this.waitingSince = null; this.more = false; return; }
+    const queues = (await Promise.all(toRead.map(async (state) => ({ state, pending: await this.read(state, now) }))))
       .filter(({ pending }) => pending.length > 0);
     if (queues.length === 0) { this.waitingSince = null; this.more = false; return; }
     this.waitingSince ??= now;
-    if (!this.more && !queues.some(({ state, pending }) => this.urgent(state, pending))) {
-      const interval = Math.min(...active.map((state) => state.source.connection.pollIntervalSeconds * 1000));
-      const together = queues.length === active.length || now - this.waitingSince >= interval / 4;
-      if (!together || (this.sentAt !== null && now - this.sentAt < interval * 3 / 4)) return;
-    }
+    // Even an event sent just before the poll must not delay the next snapshot.
+    if (!this.more && queues.length < active.length && now - this.waitingSince < COALESCE_MS
+      && !queues.some(({ state, pending }) => this.urgent(state, pending))) return;
     const selected = this.select(queues);
     let results: CameraIngestResult[];
     try { results = await this.options.api.ingestCameraBatch(selected.map(({ batch }) => batch.payload)); }
@@ -163,7 +172,6 @@ export class CameraDelivery {
     }
     this.requestFailures = 0;
     this.maxItems = Math.min(MAX_ITEMS, this.maxItems * 2);
-    this.sentAt = now;
     this.waitingSince = null;
     this.more = queues.some(({ pending }) => pending.length >= PER_RECORDER) || selected.length < queues.reduce((sum, { pending }) => sum + pending.length, 0);
     const blocked = new Set<SourceState>();

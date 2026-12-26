@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import childProcess from 'node:child_process';
+import { EventEmitter } from 'node:events';
+import { syncBuiltinESMExports } from 'node:module';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -195,7 +198,7 @@ test('photo loader maps failures to closed codes and never contacts a non-CDN ho
 const channel = { accountId: '11111111-1111-4111-8111-111111111111', ownUid: '100', pairedUid: '200', mainUid: '200',
   profile: 'personal-fixture', generation: '22222222-2222-4222-8222-222222222222', token: 'hzn_' + 'a'.repeat(64) };
 const ACCEPT = ['photo', 'notice'];
-async function fixture(t, { config: supplied, media: limits, serve, profile = channel.profile, transcribeOwnerVoice, registerStatementOrder,
+async function fixture(t, { config: supplied, media: limits, serve, profile = channel.profile, authorizeBinding, transcribeOwnerVoice, registerStatementOrder,
   registerStatementDraft, recordStatementPreview, confirmStatement, sendIds = [], brighten, sendMessage } = {}) {
   const root = supplied?.stateRoot || fs.mkdtempSync(path.join(os.tmpdir(), 'hermes-native-media-'));
   const config = supplied || { stateRoot: root, channels: [{ ...channel, profile }] };
@@ -206,7 +209,7 @@ async function fixture(t, { config: supplied, media: limits, serve, profile = ch
     const respond = serve?.(url);
     return respond ? respond() : new Response(jpeg(), { headers: { 'content-type': 'image/jpeg' } });
   };
-  const bridge = createNativeBridge({ config, now: () => clock.at, fetchMedia, media: limits, transcribeOwnerVoice, brighten, onFault: code => faults.push(code) });
+  const bridge = createNativeBridge({ config, authorizeBinding, now: () => clock.at, fetchMedia, media: limits, transcribeOwnerVoice, brighten, onFault: code => faults.push(code) });
   const hooks = { registerStatementOrder, registerStatementDraft, recordStatementPreview, confirmStatement };
   // sendIds: id tin lần lượt nhà cung cấp trả cho từng lần gửi (hết thì 987654).
   const api = { sendMessage: sendMessage ?? (async () => ({ message: { msgId: sendIds.length ? sendIds.shift() : 987654 }, attachment: [] })) };
@@ -2742,6 +2745,141 @@ test('Codex image ticket binds only a direct inbound prompt and delivers once to
   assert.equal(sent.length,1);
   assert.equal(sent[0].uid,channel.pairedUid);
   assert.deepEqual(sent[0].body.attachments[0].data,stripImageMetadata(png()));
+});
+
+test('assistant rejects private PDF fields and drops a read if the active session changes during download', async t => {
+  const f = await fixture(t, {
+    serve: () => () => {
+      f.reattach();
+      return new Response('scan');
+    },
+  });
+  await f.receive();
+  await f.session.capture(file(f, 'scan1'));
+  const { event } = (await f.receive()).data;
+  await f.ack(event.id);
+  const operation = { action: 'read', ref: event.documents[0].ref, page: 4 };
+  const tool = fields => f.request('/v1/assistant', { accountId: channel.accountId, generation: channel.generation,
+    messageId: event.messageId, operation, ...fields });
+  for (const field of [{ knownBarePageCount: 9 }, { verifiedBare: true }]) {
+    assert.equal((await tool(field)).status, 400);
+    assert.equal((await tool({ operation: { ...operation, ...field } })).status, 400);
+  }
+  assert.equal(f.calls.length, 0);
+  assert.deepEqual((await tool()).data, { status: 'unavailable' });
+  assert.deepEqual((await tool()).data, { status: 'unavailable' });
+  assert.deepEqual(f.calls, ['https://f.zdn.vn/x']);
+});
+
+test('a stale turn cannot cancel an active PDF read or its continuation on the same session', async t => {
+  const f = await fixture(t, { serve: () => () => new Response('scan') });
+  const open = async id => {
+    await f.session.capture(file(f, id));
+    const { event } = (await f.receive()).data;
+    await f.ack(event.id);
+    return page => f.request('/v1/assistant', { accountId: channel.accountId, generation: channel.generation,
+      messageId: event.messageId, operation: { action: 'read', ref: event.documents[0].ref, page } });
+  };
+  await f.receive();
+  const expired = await open('older');
+  f.advance(1000);
+  const current = await open('newer');
+  f.advance(899000);
+
+  // Keep the first batch in flight while the adapter retries an expired message.
+  const hints = [], started = Promise.withResolvers();
+  const fork = t.mock.method(childProcess, 'fork', () => {
+    const child = new EventEmitter();
+    child.send = ({ operation: { page }, knownBarePageCount }) => {
+      hints.push(knownBarePageCount);
+      const finish = () => {
+        child.emit('message', { status: 'scan_pages', pageCount: 6, nextPage: page === 1 ? 4 : null,
+          batch: [{ page, layer: '\n', scan: true, jpeg: '/9j/2Q==' }], verifiedBare: page === 1 });
+        child.emit('exit', 0);
+      };
+      if (page === 1) started.resolve(finish);
+      else finish();
+    };
+    return child;
+  });
+  syncBuiltinESMExports();
+  try {
+    const first = current(1);
+    const finish = await Promise.race([started.promise, first]);
+    assert.equal(typeof finish, 'function');
+    try { assert.deepEqual((await expired(4)).data, { status: 'unavailable' }); }
+    finally { finish(); }
+    const { data } = await first;
+    assert.equal(data.status, 'scan_pages');
+    assert.doesNotMatch(JSON.stringify(data), /verifiedBare|knownBarePageCount|sha256|zdn|private-name/);
+    assert.deepEqual((await expired(4)).data, { status: 'unavailable' });
+    assert.equal((await current(4)).data.nextPage, null);
+    assert.deepEqual(hints, [undefined, 6]);
+    assert.equal(f.calls.length, 2);
+  } finally {
+    fork.mock.restore();
+    syncBuiltinESMExports();
+  }
+});
+
+test('a PDF conversion must still own its live file at the last managed check before sending Word', async t => {
+  let gate = null;
+  const sent = [];
+  const f = await fixture(t, {
+    profile: 'nv-test',
+    serve: () => () => new Response('pdf'),
+    authorizeBinding: async () => {
+      if (gate && ++gate.calls === 3) {
+        const { entered, release } = gate;
+        entered.resolve('pre-send');
+        return release.promise;
+      }
+      return true;
+    },
+    sendMessage: async body => {
+      sent.push(body.attachments[0].filename);
+      return { message: null, attachment: [{ msgId: 54321 }] };
+    },
+  });
+  await f.receive();
+  const open = async id => {
+    await f.session.capture(file(f, id));
+    const { event } = (await f.receive()).data;
+    await f.ack(event.id);
+    return event;
+  };
+  const earlier = await open('file1');
+  f.advance(10000);
+  const fresh = await open('file2');
+  const convert = doc => f.request('/v1/assistant', { accountId: channel.accountId, generation: channel.generation,
+    messageId: fresh.messageId, operation: { action: 'convert', ref: doc.documents[0].ref, format: 'docx', title: 'Word' } });
+  const fork = t.mock.method(childProcess, 'fork', () => {
+    const child = new EventEmitter();
+    child.send = () => {
+      child.emit('message', { status: 'ready', data: Buffer.from('word') });
+      child.emit('exit', 0);
+    };
+    return child;
+  });
+  syncBuiltinESMExports();
+  try {
+    f.advance(889000);
+    gate = { calls: 0, entered: Promise.withResolvers(), release: Promise.withResolvers() };
+    const pending = convert(earlier);
+    try {
+      assert.equal(await Promise.race([gate.entered.promise, pending]), 'pre-send');
+      f.advance(1000); // The attachment expires. The later message authorizing the request does not.
+    } finally { gate.release.resolve(true); }
+    assert.deepEqual((await pending).data, { status: 'file_expired' });
+    assert.deepEqual(sent, []);
+    assert.equal(createNativeJournal(f.config.stateRoot, f.config.channels[0]).values('outbound').length, 0);
+    assert.equal((await convert(fresh)).data.status, 'sent');
+    assert.equal((await convert(fresh)).data.status, 'sent');
+    assert.deepEqual(sent, ['Word.docx']);
+  } finally {
+    fork.mock.restore();
+    syncBuiltinESMExports();
+  }
 });
 
 test('documents use local opaque references and a single paired attachment receipt per request', async t => {

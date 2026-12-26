@@ -1,7 +1,7 @@
 // One process per conversion. Only binary and typed fields arrive over IPC.
 
 
-process.once('message', async ({ input, operation }) => {
+process.once('message', async ({ input, operation, knownBarePageCount }) => {
   try {
     if (operation.action === 'card') {
       const { renderCard } = await import('./hermes-native-card.js');
@@ -15,10 +15,12 @@ process.once('message', async ({ input, operation }) => {
       source = { text };
     } else if (input) {
       const { extract } = await import('./hermes-native-office-reader.js');
-      source = await extract(input.format, input.data, operation.page);
+      const pdf = input.format === 'pdf' && operation.action === 'read' && !operation.offset
+        ? { knownBarePageCount } : undefined;
+      source = await extract(input.format, input.data, operation.page, pdf);
       if (source.batch) {
         if (operation.offset) throw new Error();
-        process.send({ status:'scan_pages', ...source });
+        process.send({ status:'scan_pages', ...source, ...(pdf?.verifiedBare ? { verifiedBare:true } : {}) });
         return;
       }
     }

@@ -960,9 +960,16 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     // Đợt 3: phiên mới không thấy được tin chính tài khoản gửi lúc mất kết nối ⇒ bỏ mọi tin xem trước đã ghi nhận (an toàn).
     // Đợt 2 (B1): người gửi có thể đã nhắn trong lúc mất kết nối mà worker không thấy ⇒ chừa một số thứ tự, nên tin nhận trước và sau
     // lần gắn lại không bao giờ «liền nhau» (kể cả chữ có ý đang được giữ chờ ảnh).
-    for (const entry of candidates) { resetRoom(entry); entry.previews.clear(); entry.seq++; }
+    for (const entry of candidates) {
+      assistant.clearPdfHints(entry);
+      resetRoom(entry); entry.previews.clear(); entry.seq++;
+    }
     return {
-      close() { if (attached.get(accountId) === source) { attached.delete(accountId); candidates.forEach(resetRoom); } },
+      close() {
+        if (attached.get(accountId) !== source) return;
+        attached.delete(accountId);
+        for (const entry of candidates) { assistant.clearPdfHints(entry, source); resetRoom(entry); }
+      },
       async capture(event) {
         try {
           if (own(event, 'type') !== 0) return false;
@@ -1133,8 +1140,19 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     const turn = entry.assistantTurns.get(messageId);
     const isImage = body.operation?.action === 'image' || Object.hasOwn(body,'ticket');
     const current = () => !closing && !!turn && turn.source && turn.source === activeSource(channel) &&
+      (!body.operation?.ref || entry.assistantTurns.get(messageId) === turn) &&
       now() - turn.at < 900000 && ['dispatch_unknown', 'accepted'].includes(journal.get('inbound', turn.id)?.status);
-    const authorized = async () => current() && (!managedChannel(channel) || await authorizeBinding(channel)) && current();
+    const authorized = async () => {
+      // An obsolete message must not invalidate a newer read on the same session.
+      if (!current()) return false;
+      if (managedChannel(channel)) {
+        let bound = false;
+        try { bound = await authorizeBinding(channel); }
+        finally { if (!bound) assistant.clearPdfHints(entry, turn.source); }
+        if (!bound) return false;
+      }
+      return current();
+    };
     if (!(await authorized())) return { status: 'unavailable' };
     // A turn may deliver several distinct formats, never a second copy on a retry.
     if (isImage && !turn.prompt) return { status:'direct_image_request_required' };
@@ -1142,7 +1160,7 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     const requestId = 'doc_' + nativeDigest([channel.generation, messageId, operation]);
     const prior = journal.get('outbound', requestId);
     if (prior) return { status: prior.status };
-    let result;
+    let result, commitRead;
     if (Object.hasOwn(body,'ticket')) {
       if (!turn.ticket || body.ticket !== turn.ticket) return {status:'unavailable'};
       delete turn.ticket;
@@ -1150,21 +1168,27 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     } else {
       if (isImage && turn.requested) return {status:'already_requested'};
       if (isImage) turn.requested = true;
-      result = await assistant.run(entry, turn.source, operation, current);
+      result = await assistant.run(entry, turn.source, operation, current, commit => { commitRead = commit; });
       if (isImage && result.status === 'busy') turn.requested = false;
       if (isImage && result.status === 'image_not_configured' && await authorized()) {
         turn.ticket = randomBytes(24).toString('hex');
         return {status:'codex_image',ticket:turn.ticket,prompt:turn.prompt};
       }
     }
-    if (!(await authorized())) return { status: 'unavailable' };
-    if (result.status !== 'ready') return result;
+    if (!(await authorized())) {
+      commitRead?.(false);
+      return { status: 'unavailable' };
+    }
+    if (result.status !== 'ready') {
+      if (commitRead && !commitRead()) return { status: 'file_expired' };
+      return result;
+    }
     const data = result.data;
     const filename = operation.action === 'image' ? 'minh-hoa.png' : operation.action === 'card' ? 'bao-cao.png' :
       (operation.title.normalize('NFD').replace(/[Đđ]/g,'d').replace(/[\u0300-\u036f]/g,'')
         .replace(/[^a-zA-Z0-9]+/g,'-').slice(0,60).replace(/^-|-$/g,'') || 'tai-lieu') + '.' + operation.format;
     const metadata = { totalSize: data.length, ...(result.width ? { width: result.width, height: result.height } : {}) };
-    const receipt = await sendNative(entry, { text: '', requestId }, { current, attachments: [{ data, filename, metadata }] });
+    const receipt = await sendNative(entry, { text: '', requestId }, { current, commitRead, attachments: [{ data, filename, metadata }] });
     return { status: receipt.status, ...(receipt.status === 'sent' ? { filename } : {}) };
   }
   async function dispatch(entry, route, body, editing) {
@@ -1323,8 +1347,14 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
   // Local renderers or a validated single-use image ticket. No paths or recipient supplied by the model.
   async function sendNative(entry, body, room = null) {
       const { channel, journal, pending } = entry;
-      if (managedChannel(channel) && !(await authorizeBinding(channel))) return { status: 'unavailable' };
-      if (room && !room.current()) return { status: 'unavailable' };
+      const allowed = !managedChannel(channel) || await authorizeBinding(channel);
+      if (!allowed || (room && !room.current())) {
+        room?.commitRead?.(false);
+        return { status: 'unavailable' };
+      }
+      // The PDF can expire or be replaced during the last binding check.
+      // Reject it before recording any possible delivery in the journal.
+      if (room?.commitRead && !room.commitRead()) return { status: 'file_expired' };
       const digest = room?.attachments ? nativeDigest(['room', body.requestId, room.attachments.map(a => a.filename)]) : nativeDigest(body.text);
       const prior = journal.get('outbound', body.requestId);
       if (prior) {
@@ -1438,6 +1468,7 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
         attached.clear();
         clearInterval(sweeper);
         for (const entry of channels) {
+          assistant.clearPdfHints(entry);
           resetRoom(entry);
           entry.items.forEach(release); entry.items = [];
           for (const { item } of entry.delivered.values()) release(item);
