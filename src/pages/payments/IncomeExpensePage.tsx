@@ -1,5 +1,6 @@
-import { BankBadge, LedgerTab } from "@/components/bank-reconcile/LedgerSlot";
-import { useLedgerAccess, useVoucherLabels } from "@/lib/bank-reconcile/useLedger";
+import { BankBadge, LedgerSetup, LedgerTab } from "@/components/bank-reconcile/LedgerSlot";
+import { useLedgerControls, useVoucherLabels } from "@/lib/bank-reconcile/useLedger";
+import { useLedgerRoute } from "@/lib/bank-reconcile/useLedgerRoute";
 import { QueryRegion } from "@/components/errors/QueryRegion";
 import { LoadingState } from "@/components/loading/LoadingState";
 import { useIncomeExpenseDetail } from "@/hooks/income-expenses/detailRead";
@@ -70,9 +71,9 @@ const IncomeExpenseDesktopPage = () => {
   // thị searchQuery nên gõ phản hồi tức thì. Khởi tạo từ giá trị khôi phục để
   // F5 không fetch 2 lần.
   const [debouncedSearch, setDebouncedSearch] = useState(() => searchQuery);
-  const access = useLedgerAccess();
-  const [showLedger, setShowLedger] = useState(false);
-  const inLedger = showLedger && !!access;
+  const { access, ownerScope } = useLedgerControls();
+  const { section, setSection } = useLedgerRoute();
+  const inLedger = section !== null && !!access;
   const [viewMode, setViewMode] = usePersistedState<"individual" | "batch">("flt:income-expense:viewMode", "individual");
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [isBatchFormOpen, setIsBatchFormOpen] = useState(false);
@@ -232,13 +233,13 @@ const IncomeExpenseDesktopPage = () => {
 
   const handleViewModeChange = useCallback(
     (v: string) => {
-      setShowLedger(v === "ledger");
+      setSection(v === "ledger" ? "phieu-thu" : null);
       if (v === "ledger") return;
       setViewMode(v as "individual" | "batch");
       setDebouncedSearch(searchQuery);
       setPage(1);
     },
-    [searchQuery, setPage, setViewMode]
+    [searchQuery, setPage, setViewMode, setSection]
   );
 
   // ============== DESKTOP LAYOUT ==============
@@ -330,6 +331,7 @@ const IncomeExpenseDesktopPage = () => {
               {access && <TabsTrigger value="ledger">Đối soát</TabsTrigger>}
             </TabsList>
           </Tabs>
+          <LedgerSetup owner={ownerScope} enabled={!!access} />
           {!inLedger && <>
           <Tabs value={trangThai} onValueChange={(v) => setFilters(suaBoLoc(filters, locTheoTrangThai(v as ChonTrangThai)))}>
             <TabsList>

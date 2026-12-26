@@ -1,6 +1,8 @@
 import { lazy, Suspense, useState } from 'react';
 import type { IncomeExpenseWithRelations } from '@/hooks/income-expenses/types';
 import { Button } from '@/components/ui/button';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import type { Scope } from '@/lib/bank-reconcile/queries';
 import { importInBackground, isChunkLoadError, reloadBustingChunkCache } from '@/lib/chunkReload';
 import { useReconcile } from '@/lib/bank-reconcile/context';
 import { stateLabel } from '@/lib/bank-reconcile/messages';
@@ -32,6 +34,37 @@ function TabFailed({ cause }: { cause: unknown }) {
       reloadBustingChunkCache(cause);
     }}>Tải lại</Button>
   </div>;
+}
+
+const Setup = lazy(async () => ({
+  default: (await importInBackground(() => import('./CompanySwitches'))).CompanySwitches,
+}));
+
+// Khi dò đang tắt, không tải danh sách. Chủ công ty có thể bật lại mà không cần vào trang của super admin.
+export function LedgerSetup({ owner, enabled }: { owner: Scope | null; enabled: boolean }) {
+  return owner && <SetupDialog key={[owner.org, owner.actor, owner.permissions].join('/')} scope={owner} enabled={enabled} />;
+}
+
+function SetupDialog({ scope, enabled }: { scope: Scope; enabled: boolean }) {
+  const [open, setOpen] = useState(false);
+  if (enabled && !open) return null;
+  return <Dialog open={open} onOpenChange={setOpen}>
+    <DialogTrigger asChild>
+      <Button variant="outline" type="button" className="min-h-11 text-sm">Cài đặt đối soát</Button>
+    </DialogTrigger>
+    <DialogContent className="max-h-[90dvh] max-w-[calc(100vw-2rem)] overflow-y-auto sm:max-w-3xl">
+      <DialogHeader>
+        <DialogTitle>Cài đặt đối soát</DialogTitle>
+        <DialogDescription>Bật Dò tiền vào để hiện mục Đối soát trong Thu chi. Cần gắn tài khoản với sổ quỹ để tìm được tiền vào.</DialogDescription>
+      </DialogHeader>
+      {open && <ReconcileBoundary fallback={cause => <TabFailed cause={cause} />}>
+        <Suspense fallback={<p role="status">Đang mở cài đặt…</p>}>
+          <Setup scope={scope} />
+        </Suspense>
+      </ReconcileBoundary>}
+      <DialogFooter><DialogClose asChild><Button type="button" className="min-h-11">Đóng</Button></DialogClose></DialogFooter>
+    </DialogContent>
+  </Dialog>;
 }
 
 export function LedgerTab({ access, open }: { access: LedgerAccess; open: (id: string) => void }) {

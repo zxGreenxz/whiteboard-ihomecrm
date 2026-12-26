@@ -47,12 +47,19 @@ const parsedEvents = [
 ];
 const arrival = { ...fixtureEvent, id: '55555555-5555-4555-8555-555555555553', externalId: 'fixture-event-000000004', receivedAt: '2026-10-09T02:00:30Z', summaryStatus: 'parsed', summary: { ...summary, direction: 'in', amount: 3_000_000, bank: 'Vietcombank', description: 'TIN MOI THU NGHIEM' } };
 
-async function setup(page: Page) {
+const older = { ...parsedEvents[0], id: '55555555-5555-4555-8555-555555555554', externalId: 'fixture-event-000000000', receivedAt: '2026-10-08T01:59:30Z', summary: { ...parsedEvents[0].summary, description: 'TIN CU THU NGHIEM' } };
+const gatewayTest = { ...fixtureEvent, id: '55555555-5555-4555-8555-555555555555', externalId: 'fixture-event-000000005', receivedAt: '2026-10-09T02:01:30Z', eventType: 'gateway.test' };
+const junk = (batch: number, length = 25) => Array.from({ length }, (_, i) => ({
+  ...fixtureEvent, id: '66666666-6666-4666-8666-' + String(batch * 100 + i).padStart(12, '0'), externalId: 'junk-event-' + batch + '-' + i,
+  receivedAt: '2026-10-09T02:00:00Z', summaryStatus: 'unparsed',
+}));
+
+async function setup(page: Page, emptySources = false) {
   const calls: Record<string, unknown>[] = [], errors: string[] = [];
   page.on('pageerror', error => errors.push(error.message));
   page.on('console', message => { if (message.type() === 'error') errors.push(message.text()); });
-  let sources = [{ ...fixtureSource }];
-  const feed = { arrived: false };
+  let sources = emptySources ? [] : [{ ...fixtureSource }];
+  const feed = { arrived: false, testArrived: false, hiddenOnlyPages: 0, partialToday: false };
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.hostname === 'fonts.googleapis.com' || url.hostname === 'fonts.gstatic.com') return route.fulfill({ status: 200, contentType: 'text/css', body: '' });
@@ -64,9 +71,16 @@ async function setup(page: Page) {
       case 'status': data = fixtureStatus; break;
       case 'list_sources': data = { sources }; break;
       case 'list_events': {
-        const list = [...(feed.arrived ? [arrival] : []), ...parsedEvents, fixtureEvent];
-        data = body.from && body.limit === 100 ? { events: list, nextCursor: null }
-          : { events: body.query === 'khong-co' ? [] : body.cursor ? [fixtureEvent] : list, nextCursor: body.cursor || body.query === 'khong-co' ? null : 'fixture-next-page' };
+        const list = [...(feed.testArrived ? [gatewayTest] : []), ...(feed.arrived ? [arrival] : []), ...parsedEvents, fixtureEvent];
+        const batch = body.cursor ? Number(String(body.cursor).replace('skip-', '')) : 0;
+        if (body.from && body.limit === 100) data = feed.partialToday
+          ? { events: [...junk(0, 98), ...parsedEvents], nextCursor: 'more-today' }
+          : { events: list, nextCursor: null };
+        else if (body.query === 'khong-co') data = { events: [], nextCursor: null };
+        else if (body.eventType === 'gateway.test') data = { events: [gatewayTest], nextCursor: null };
+        else if (body.cursor === 'fixture-next-page') data = { events: [older], nextCursor: null };
+        else if (batch < feed.hiddenOnlyPages) data = { events: junk(batch), nextCursor: 'skip-' + (batch + 1) };
+        else data = { events: list, nextCursor: 'fixture-next-page' };
         break;
       }
       case 'get_event': data = { event: fixtureEvent, payload: { event: 'sms.received', sender: 'BANK-FIXTURE', body: 'NOI_DUNG_THU_NGHIEM_KHONG_PHAI_TIN_THAT' } }; break;
@@ -88,7 +102,7 @@ for (const viewport of viewports) test(`inbox, raw detail and filters at ${viewp
   const today = page.getByRole('region', { name: 'Tổng quan hôm nay' });
   await expect(today).toContainText('+5.500.000'); await expect(today).toContainText('−1.250.000');
   await expect(page.getByText('KHACH THU NGHIEM CK TIEN PHONG')).toBeVisible();
-  await expect(page.getByText('Không phải tin biến động số dư').or(page.getByText('Chưa có tóm tắt')).first()).toBeVisible();
+  await expect(page.getByText('Không phải tin biến động số dư').or(page.getByText('Chưa có tóm tắt'))).toHaveCount(0);
   await page.screenshot({ path: info.outputPath(`bank-events-inbox-${viewport.width}.png`), fullPage: true });
   expect(evidence.calls.some(call => call.action === 'get_event')).toBe(false);
   await page.getByRole('button', { name: 'Xem tin Điện thoại thử nghiệm fixture-e…000003' }).click();
@@ -104,8 +118,13 @@ for (const viewport of viewports) test(`inbox, raw detail and filters at ${viewp
   await detail.getByRole('button', { name: 'Close', exact: true }).click(); await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.getByRole('button', { name: 'Tiền ra', exact: false }).first().click();
   await expect(page.getByText('THANH TOAN THU NGHIEM')).toBeVisible(); await expect(page.getByText('KHACH THU NGHIEM CK TIEN PHONG')).toHaveCount(0);
-  await page.getByRole('button', { name: /^Tất cả/ }).first().click();
-  await page.getByRole('button', { name: phone ? 'Trang sau' : 'Sau', exact: true }).click(); await expect(page.getByText('Trang 2 · tối đa 25 tin')).toBeVisible();
+  await page.getByRole('button', { name: 'Tin đã ẩn', exact: true }).click();
+  await expect(page.getByText('Chưa có tóm tắt')).toBeVisible();
+  await expect(page.getByText('THANH TOAN THU NGHIEM')).toHaveCount(0);
+  await page.getByRole('button', { name: /^Giao dịch/ }).click();
+  await expect(page.getByText('KHACH THU NGHIEM CK TIEN PHONG')).toBeVisible();
+  await page.getByRole('button', { name: phone ? 'Trang sau' : 'Sau', exact: true }).click();
+  await expect(page.getByText('TIN CU THU NGHIEM')).toBeVisible();
   if (phone) await page.getByRole('button', { name: /^Bộ lọc/ }).click();
   await page.getByLabel('Tìm theo thông tin nguồn').fill('khong-co'); await page.getByLabel('Tìm theo thông tin nguồn').press('Enter');
   await expect(page.getByText('Chưa có dữ liệu phù hợp')).toBeVisible();
@@ -114,10 +133,76 @@ for (const viewport of viewports) test(`inbox, raw detail and filters at ${viewp
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(evidence.errors).toEqual([]);
 });
+for (const viewport of viewports) test(`skip 25 hidden notices and restart filters at ${viewport.width}px`, async ({ page }) => {
+  const phone = viewport.width < 768;
+  await page.setViewportSize(viewport);
+  const evidence = await setup(page);
+  evidence.feed.hiddenOnlyPages = 1;
+  evidence.feed.partialToday = true;
+  await page.goto(base + '/__bank.html', { waitUntil: 'domcontentloaded' });
+  const payment = page.getByText('KHACH THU NGHIEM CK TIEN PHONG');
+  await expect(payment).toBeVisible();
+  expect(evidence.calls.some(call => call.cursor === 'skip-1')).toBe(true);
+  await expect(page.getByRole('status').filter({ hasText: '100 tin mới nhất' })).toBeVisible();
+  const today = page.getByRole('region', { name: 'Tổng quan hôm nay' });
+  await expect(today).toContainText('+5.500.000');
+  await expect(today).toContainText('−1.250.000');
+  await expect(page.getByText('Không phải tin biến động số dư')).toHaveCount(0);
+  await page.getByRole('button', { name: phone ? 'Trang sau' : 'Sau', exact: true }).click();
+  await expect(page.getByText('TIN CU THU NGHIEM')).toBeVisible();
+  const hidden = page.getByRole('button', { name: 'Tin đã ẩn', exact: true });
+  await hidden.click();
+  await expect(page.getByText('Không phải tin biến động số dư')).toHaveCount(25);
+  await expect(page.getByText('Trang 1 · tối đa 25 tin')).toBeVisible();
+  await expect(payment).toHaveCount(0);
+  if (phone) {
+    await page.getByRole('button', { name: /^Bộ lọc/ }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', { name: 'Tin thử', exact: true }).click();
+    await dialog.getByRole('button', { name: /^Xem 1 tin$/ }).click();
+    await expect(dialog).toHaveCount(0);
+  } else await page.getByLabel('Loại tin').selectOption('gateway.test');
+  await expect(page.getByText('Tin thử từ nguồn')).toBeVisible();
+  await expect(hidden).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: /^Giao dịch/ }).click();
+  await expect(payment).toBeVisible();
+  await expect(page.getByText('Tin thử từ nguồn')).toHaveCount(0);
+  await page.getByRole('button', { name: /^Tiền ra/ }).click();
+  await expect(page.getByText('THANH TOAN THU NGHIEM')).toBeVisible();
+  await expect(payment).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  expect(evidence.calls.some(call => call.action === 'get_event' || call.cursor === 'more-today')).toBe(false);
+  expect(evidence.errors).toEqual([]);
+});
+test('four hidden batches offer a continuation at the exact next cursor', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const evidence = await setup(page);
+  evidence.feed.hiddenOnlyPages = 4;
+  await page.goto(base + '/__bank.html', { waitUntil: 'domcontentloaded' });
+  const limited = page.getByRole('status').filter({ hasText: '100 tin vừa kiểm tra' });
+  await expect(limited).toBeVisible();
+  expect(evidence.calls.some(call => call.cursor === 'skip-4')).toBe(false);
+  await page.getByRole('button', { name: 'Sau', exact: true }).click();
+  await expect(page.getByText('KHACH THU NGHIEM CK TIEN PHONG')).toBeVisible();
+  expect(evidence.calls.some(call => call.cursor === 'skip-4')).toBe(true);
+  await page.getByRole('button', { name: 'Trước', exact: true }).click();
+  await expect(limited).toBeVisible();
+  expect(evidence.errors).toEqual([]);
+});
 test('a newly received event is marked and announced without opening its raw content', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1000 }); const evidence = await setup(page); await page.goto(base + '/__bank.html', { waitUntil: 'domcontentloaded' });
   await expect(page.getByText('KHACH THU NGHIEM CK TIEN PHONG')).toBeVisible();
-  evidence.feed.arrived = true; await page.getByRole('button', { name: 'Làm mới' }).click();
+  const refresh = page.getByRole('button', { name: 'Làm mới' });
+  const listCalls = () => evidence.calls.filter(call => call.action === 'list_events' && call.limit !== 100).length;
+  const before = listCalls();
+  evidence.feed.testArrived = true;
+  await refresh.click();
+  await expect.poll(listCalls).toBeGreaterThan(before);
+  await expect(refresh).toBeEnabled();
+  await expect(page.getByRole('status').filter({ hasText: 'Tin mới ·' })).toHaveCount(0);
+  await expect(page.getByText('MỚI', { exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /fixture-e…000005/ })).toHaveCount(0);
+  evidence.feed.arrived = true; await refresh.click();
   await expect(page.getByRole('status').filter({ hasText: 'Tin mới · Vietcombank' })).toContainText('+3.000.000');
   await expect(page.getByRole('button', { name: /fixture-e…000004/ })).toContainText('MỚI');
   await expect(page.getByRole('button', { name: /fixture-e…000003/ })).not.toContainText('MỚI');
@@ -129,18 +214,34 @@ for (const viewport of viewports) test(`source lifecycle shows credentials once 
   await page.getByLabel('Tên nguồn').fill('Nguồn mới giả lập'); await page.getByRole('button', { name: 'Tạo nguồn và cấp khóa' }).click();
   await expect(page.getByLabel('Khóa xác thực')).toHaveValue('fixture-token-' + 'x'.repeat(40));
   await page.getByRole('button', { name: 'Tôi đã lưu khóa · Đóng' }).click(); await expect(page.getByLabel('Khóa xác thực')).toHaveCount(0);
+  await expect(page.getByText(/1 chưa kết nối/)).toBeVisible();
+  await expect(page.getByText('Các nguồn đang bật đều ổn định')).toHaveCount(0);
+  await expect(page.getByRole('tab', { name: /Vận hành/ })).toContainText('!');
   const card = page.locator('article').filter({ hasText: 'Nguồn mới giả lập' });
   await card.getByRole('button', { name: 'Tạm dừng', exact: true }).click(); await expect(card.getByRole('button', { name: 'Bật lại' })).toBeVisible();
+  await expect(page.getByText(/1 chưa kết nối/)).toHaveCount(0);
   await card.getByRole('button', { name: 'Thu hồi', exact: true }).click(); await page.getByRole('dialog').getByRole('button', { name: 'Thu hồi nguồn', exact: true }).click(); await expect(card.getByText('Đã thu hồi', { exact: true })).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath(`bank-events-sources-${viewport.width}.png`), fullPage: true, animations: 'disabled' });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.getByRole('tab', { name: 'Vận hành' }).click();
-  await expect(page.getByText('https://fixture.example.test/webhooks/sms')).toBeVisible(); await expect(page.getByText('Đang tiếp nhận')).toBeVisible();
+  await expect(page.getByText('https://fixture.example.test/webhooks/sms')).toBeVisible(); await expect(page.getByText('Đã cấu hình tiếp nhận')).toBeVisible();
   await page.screenshot({ path: info.outputPath(`bank-events-operations-${viewport.width}.png`), fullPage: true, animations: 'disabled' });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   expect(evidence.calls.filter(call => call.action === 'create_source')).toHaveLength(1); expect(evidence.errors).toEqual([]);
 });
+for (const viewport of viewports) test(`can connect the first source at ${viewport.width}px`, async ({ page }) => {
+  await page.setViewportSize(viewport);
+  const evidence = await setup(page, true);
+  await page.goto(base + '/__bank.html', { waitUntil: 'domcontentloaded' });
+  await page.getByRole('tab', { name: viewport.width < 768 ? 'Nguồn' : 'Nguồn kết nối' }).click();
+  await expect(page.getByRole('heading', { name: 'Kết nối nguồn tin đầu tiên' })).toBeVisible();
+  await page.getByRole('button', { name: 'Thêm nguồn' }).click();
+  await expect(page.getByLabel('Tên nguồn')).toBeVisible();
+  expect(evidence.calls.some(call => call.action === 'create_source')).toBe(false);
+  expect(evidence.errors).toEqual([]);
+});
+
 test('non-superadmin never mounts the inbox or calls the admin API', async ({ page }) => {
   const evidence = await setup(page); await page.goto(base + '/__bank.html?denied=owner-admin-sentinel', { waitUntil: 'domcontentloaded' }); await expect(page.getByText('Không có quyền truy cập trang tổng')).toBeVisible();
   expect(evidence.calls).toEqual([]); expect(evidence.errors).toEqual([]);

@@ -1,5 +1,6 @@
-import { BankBadge, LedgerTab } from "@/components/bank-reconcile/LedgerSlot";
-import { useLedgerAccess, useVoucherLabels } from "@/lib/bank-reconcile/useLedger";
+import { BankBadge, LedgerSetup, LedgerTab } from "@/components/bank-reconcile/LedgerSlot";
+import { useLedgerControls, useVoucherLabels } from "@/lib/bank-reconcile/useLedger";
+import { useLedgerRoute } from "@/lib/bank-reconcile/useLedgerRoute";
 import { compactAmount as compact } from "@/lib/amountDisplay";
 import { QueryRegion } from "@/components/errors/QueryRegion";
 import { LoadingState } from "@/components/loading/LoadingState";
@@ -116,9 +117,9 @@ export default function IncomeExpenseMobilePage() {
   const pagination = usePagination(MOBILE_FIRST_PAGE_SIZE);
   // Giữ qua F5; đường dẫn mở sẵn bộ lọc (Sổ quỹ, thông báo) vẫn thắng. Cùng một hook với trang máy tính.
   const [filters, setFilters] = useVoucherFilters("flt:income-expense-mb:filters", pagination.setPage);
-  const access = useLedgerAccess();
-  const [showLedger, setShowLedger] = useState(false);
-  const inLedger = showLedger && !!access;
+  const { access, ownerScope } = useLedgerControls();
+  const { section, setSection } = useLedgerRoute();
+  const inLedger = section !== null && !!access;
   const [viewMode, setViewMode] = usePersistedState<"individual" | "batch">("flt:income-expense-mb:viewMode", "individual");
   const [filterOpen, setFilterOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -367,7 +368,7 @@ export default function IncomeExpenseMobilePage() {
               <button
                 className={"ieseg-b" + (!inLedger && viewMode === "individual" ? " on" : "")}
                 onClick={() => {
-                  setShowLedger(false);
+                  setSection(null);
                   setViewMode("individual");
                   setDebounced(search);
                   pagination.setPage(1);
@@ -378,7 +379,7 @@ export default function IncomeExpenseMobilePage() {
               <button
                 className={"ieseg-b" + (!inLedger && viewMode === "batch" ? " on" : "")}
                 onClick={() => {
-                  setShowLedger(false);
+                  setSection(null);
                   setViewMode("batch");
                   setDebounced(search);
                   pagination.setPage(1);
@@ -387,9 +388,10 @@ export default function IncomeExpenseMobilePage() {
                 Phiếu tổng
               </button>
               {access && <button type="button" className={'ieseg-b' + (inLedger ? ' on' : '')}
-                aria-pressed={inLedger} onClick={() => setShowLedger(true)}>Đối soát</button>}
+                aria-pressed={inLedger} onClick={() => setSection(section ?? "phieu-thu")}>Đối soát</button>}
             </div>
 
+            <LedgerSetup owner={ownerScope} enabled={!!access} />
             {inLedger ? <LedgerTab access={access} open={openBankVoucher} /> :
             <QueryRegion label="danh sách phiếu thu chi" queries={[activeListQuery]} skeleton="list">
         {waitingForList ? (

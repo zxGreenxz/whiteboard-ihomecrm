@@ -10,7 +10,7 @@ import { usePhoneViewport } from '@/hooks/use-mobile';
 import { useBankEvents } from '@/hooks/bank-events/useBankEvents';
 import MainLayout from '@/components/layout/MainLayout';
 import { bankEventService, eventType, type BankEvent, type BankSource, type BankSourceKind, type EventFilters } from '@/lib/bank-events/service';
-import { arrivals, bankCode, eventFacts, flowCounts, flowOf, flowTotals, groupByDay, isSilentGmail, silentMinutes, vnClock, type FlowFilter } from '@/lib/bank-events/view';
+import { arrivals, bankCode, eventFacts, flowCounts, flowOf, flowTotals, groupByDay, matchesInbox, silentMinutes, sourceHealth, vnClock, type FlowFilter } from '@/lib/bank-events/view';
 import { cn } from '@/lib/utils';
 import { GmailSetup } from './GmailSetup';
 import { DesktopEventDrawer, MobileEventSheet, type RawState } from './EventDetail';
@@ -46,10 +46,9 @@ function buildFilters({ query, sourceId, kind, from, to }: FilterForm): EventFil
   return next;
 }
 
-function StateBlock({ loading, error, empty, retry, children }: { loading: boolean; error: boolean; empty: boolean; retry: () => void; children: React.ReactNode }) {
+function StateBlock({ loading, error, retry, children }: { loading: boolean; error: boolean; retry: () => void; children: React.ReactNode }) {
   if (error) return <div role="alert" className="rounded-xl border border-destructive/25 bg-destructive/5 p-6"><p className="font-medium">Chưa tải được dữ liệu</p><p className="mt-1 text-sm text-muted-foreground">Kiểm tra quyền truy cập và kết nối rồi thử lại.</p><Button variant="outline" size="sm" onClick={retry} className="mt-3">Thử lại</Button></div>;
   if (loading) return <div aria-label="Đang tải dữ liệu" className="space-y-3"><Skeleton className="h-24" /><Skeleton className="h-24" /></div>;
-  if (empty) return <div className="rounded-xl border border-dashed bg-muted/20 px-6 py-14 text-center"><Inbox className="mx-auto mb-3 h-9 w-9 text-muted-foreground/60" /><p className="font-medium">Chưa có dữ liệu phù hợp</p><p className="mt-1 text-sm text-muted-foreground">Kết nối nguồn hoặc điều chỉnh bộ lọc để xem tin nhận được.</p></div>;
   return <>{children}</>;
 }
 
@@ -70,15 +69,17 @@ export default function BankEventsPage() {
   const [form, setForm] = useState<FilterForm>(emptyForm);
   const [appliedQuery, setAppliedQuery] = useState('');
   const [base, setBase] = useState<EventFilters>({ limit: PAGE_SIZE });
-  const baseKey = JSON.stringify(base);
+  const [chosenFlow, setChosenFlow] = useState<FlowFilter>('all');
+  const [bank, setBank] = useState('');
+  const flow = base.eventType === 'gateway.test' ? 'other' : chosenFlow;
+  const selection = useMemo(() => ({ flow, bank }), [flow, bank]);
+  const baseKey = JSON.stringify([base, selection]);
   const [paging, setPaging] = useState<{ key: string; history: (string | undefined)[]; cursor?: string }>({ key: baseKey, history: [] });
   const page = paging.key === baseKey ? paging : { key: baseKey, history: [] as (string | undefined)[], cursor: undefined };
   const filters = useMemo<EventFilters>(() => page.cursor ? { ...base, cursor: page.cursor } : base, [base, page.cursor]);
-  const data = useBankEvents(filters);
+  const data = useBankEvents(filters, selection);
   const { actorId, allowed, day, events, sources, status, today } = data;
   const [tab, setTab] = useState<Tab>('events');
-  const [flow, setFlow] = useState<FlowFilter>('all');
-  const [bank, setBank] = useState('');
   const [filterSheet, setFilterSheet] = useState(false);
   const [alertOff, setAlertOff] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
@@ -102,6 +103,7 @@ export default function BankEventsPage() {
   const timers = useRef<number[]>([]);
   const tabRef = useRef<Tab>(tab);
   useEffect(() => { tabRef.current = tab; }, [tab]);
+  useEffect(() => { setPaging({ key: baseKey, history: [] }); }, [baseKey, actorId]);
 
   useEffect(() => { detailRequest.current++; setRawLoading(false); setSecret(null); setSelected(null); setRaw(null); setConfirm(null); setCreateOpen(false); setError(null); }, [actorId, allowed]);
   useEffect(() => () => { timers.current.forEach(window.clearTimeout); }, []);
@@ -116,14 +118,20 @@ export default function BankEventsPage() {
   }, [appliedQuery, sourceId, kind, from, to]);
 
   // Tin mới: so với lần tải trước của cùng bộ lọc và cùng trang; đổi bộ lọc hay trang thì lấy mốc mới, không báo oan.
-  const scope = `${actorId}|${JSON.stringify(filters)}`;
+  const scope = JSON.stringify([actorId, allowed, baseKey, page.cursor]);
   const loaded = events.data?.events;
   useEffect(() => {
-    if (!loaded) return;
+    baseline.current = null;
+    setToast(null); setUnseen(0); setFresh(new Set()); setFlash(new Set());
+    timers.current.forEach(window.clearTimeout);
+    timers.current = [];
+  }, [scope]);
+  useEffect(() => {
+    if (!loaded || page.cursor || flow === 'other' || !allowed) return;
     const previous = baseline.current;
     baseline.current = { scope, events: loaded };
     if (!previous || previous.scope !== scope) return;
-    const arrived = arrivals(previous.events, loaded);
+    const arrived = arrivals(previous.events, loaded).filter(event => matchesInbox(event, selection));
     if (!arrived.length) return;
     const ids = arrived.map(event => event.id);
     setFresh(current => new Set([...current, ...ids]));
@@ -134,35 +142,44 @@ export default function BankEventsPage() {
       window.setTimeout(() => setFlash(current => new Set([...current].filter(id => !ids.includes(id)))), 5000),
       window.setTimeout(() => setToast(current => current?.id === arrived[0].id ? null : current), 4500),
     );
-  }, [loaded, scope]);
+  }, [loaded, scope, allowed, flow, selection, page.cursor]);
 
   const reload = () => { void data.refresh(); };
   const sourceList = sources.isError ? [] : sources.data?.sources ?? [];
   const summary = status.isError ? undefined : status.data;
   const serverTime = summary?.serverTime;
-  const silentSources = sourceList.filter(source => isSilentGmail(source, serverTime));
+  const health = sourceHealth(sources.data?.sources, sources.isError, serverTime);
+  const operationWarning = health.warning || status.isError || (!!summary && !summary.ingestUrl);
   const pageEvents = useMemo(() => events.isError ? [] : events.data?.events ?? [], [events.isError, events.data]);
   const banks = useMemo(() => {
     const tally = new Map<string, number>();
-    for (const event of pageEvents) if (event.summary?.bank) tally.set(event.summary.bank, (tally.get(event.summary.bank) ?? 0) + 1);
+    for (const event of pageEvents) if (event.summary?.bank && (flow === 'other') === (flowOf(event) === 'other')) tally.set(event.summary.bank, (tally.get(event.summary.bank) ?? 0) + 1);
     if (bank && !tally.has(bank)) tally.set(bank, 0);
     return [...tally].sort((a, b) => b[1] - a[1]).map(([bankName]) => ({ name: bankName, code: bankCode(bankName) }));
-  }, [pageEvents, bank]);
+  }, [pageEvents, bank, flow]);
   const bankRows = bank ? pageEvents.filter(event => event.summary?.bank === bank) : pageEvents;
   const counts = flowCounts(bankRows);
-  const rows = flow === 'all' ? bankRows : bankRows.filter(event => flowOf(event) === flow);
+  const rows = bankRows.filter(event => matchesInbox(event, selection));
   const groups = groupByDay(rows);
   const todayEvents = today.isError ? [] : today.data?.events ?? [];
+  const todayTotals = flowTotals(todayEvents);
   const serverFilterCount = [form.sourceId, form.kind, form.query.trim(), form.from || form.to].filter(Boolean).length;
   const quickActive = flow !== 'all' || !!bank;
   const pageNumber = page.history.length + 1;
 
-  const clearFilters = () => { setForm(emptyForm); setAppliedQuery(''); setFlow('all'); setBank(''); };
+  const clearFilters = () => { setForm(emptyForm); setAppliedQuery(''); setChosenFlow('all'); setBank(''); };
   const controls: FilterControls = {
-    flow, setFlow, counts, bank, setBank, banks,
+    flow, setFlow: next => {
+      if ((flow === 'other') !== (next === 'other')) setBank('');
+      if (form.kind === 'gateway.test' && next !== 'other') setForm(current => ({ ...current, kind: '' }));
+      setChosenFlow(next);
+    }, counts, bank, setBank, banks,
     query: form.query, setQuery: query => setForm(current => ({ ...current, query })), submitQuery: () => setAppliedQuery(form.query),
     sourceId: form.sourceId, setSourceId: id => setForm(current => ({ ...current, sourceId: id })), sources: sourceList.map(source => ({ id: source.id, name: source.name })),
-    kind: form.kind, setKind: value => setForm(current => ({ ...current, kind: value })),
+    kind: form.kind, setKind: value => {
+      if (value === 'gateway.test' || form.kind === 'gateway.test') { setBank(''); setChosenFlow('all'); }
+      setForm(current => ({ ...current, kind: value }));
+    },
     from: form.from, setFrom: value => setForm(current => ({ ...current, from: value })), to: form.to, setTo: value => setForm(current => ({ ...current, to: value })),
     serverFilterCount, active: serverFilterCount > 0 || quickActive, clear: clearFilters, problem: filterProblem(form),
   };
@@ -198,27 +215,36 @@ export default function BankEventsPage() {
   const onOlder = selectedIndex >= 0 && selectedIndex < rows.length - 1 ? () => openEvent(rows[selectedIndex + 1]) : null;
   if (!allowed) return null;
 
-  const firstSilent = silentSources[0];
+  const { firstSilent } = health;
   const silentMin = firstSilent && serverTime ? silentMinutes(firstSilent, serverTime) : null;
   const alertTitle = firstSilent ? `${firstSilent.name} ${silentMin === null ? 'chưa báo liên lạc' : `im lặng ${silentMin} phút`}` : '';
   const live = !page.cursor && !events.isError;
   const liveText = events.isError ? 'Chưa tải được tin' : live ? 'Trực tiếp · cập nhật 15 giây/lần' : `Đang xem trang ${pageNumber} · tạm dừng tự cập nhật`;
   const marks = { fresh, flash, selectedId: activeEvent?.id ?? null };
-  const resultText = `${rows.length} tin · trang ${pageNumber}${quickActive ? ' · lọc trên trang này' : ''}`;
+  const resultText = events.isPending ? 'Đang tìm tin…' : events.isError ? '' : `${rows.length} ${flow === 'other' ? 'tin ẩn' : 'tin báo'} · trang ${pageNumber}`;
   const pager = <Pager phone={phone} page={pageNumber} canBack={!!page.history.length && !events.isFetching} canNext={!!events.data?.nextCursor && !events.isError && !events.isFetching}
     onBack={() => setPaging({ key: baseKey, history: page.history.slice(0, -1), cursor: page.history.at(-1) })}
     onNext={() => { if (events.data?.nextCursor) setPaging({ key: baseKey, history: [...page.history, page.cursor], cursor: events.data.nextCursor }); }} />;
   const list = events.isError
     ? <div role="alert" className={cn('p-6', phone && 'rounded-xl border border-destructive/25 bg-destructive/5')}><p className="font-medium">Chưa tải được tin nhận được</p><p className="mt-1 text-sm text-muted-foreground">Kiểm tra quyền truy cập và kết nối rồi thử lại.</p><Button variant="outline" size="sm" onClick={reload} className="mt-3">Thử lại</Button></div>
     : events.isPending ? <div aria-label="Đang tải dữ liệu" className={cn('space-y-2', !phone && 'p-4')}>{[0, 1, 2, 3].map(index => <Skeleton key={index} className={phone ? 'h-16 rounded-[14px]' : 'h-12'} />)}</div>
+    : events.data?.limited ? <p role="status" className="rounded-lg bg-amber-50 p-4 text-sm text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
+        Chưa có tin phù hợp trong {events.data.scanned} tin vừa kiểm tra. Chọn “{phone ? 'Trang sau' : 'Sau'}” để tìm tiếp trong các tin cũ hơn.
+      </p>
     : !rows.length ? <EmptyInbox phone={phone} onClear={clearFilters} canClear={controls.active} />
     : phone ? <EventCards groups={groups} today={day} marks={marks} onOpen={openEvent} /> : <EventTable groups={groups} today={day} marks={marks} onOpen={openEvent} />;
-  const todaySummary = <TodaySummary phone={phone} day={day} totalEvents={summary?.totalEvents}
-    today={{ totals: flowTotals(todayEvents), count: todayEvents.length, partial: !!today.data?.nextCursor, loading: today.isPending, error: today.isError }}
-    health={{ enabled: sourceList.filter(source => source.enabled && !source.revokedAt).length, total: sourceList.length, silent: silentSources.length, loading: sources.isPending }} />;
-  const footnote = 'Số tiền và nội dung được tách tự động từ tin ngân hàng để tiện theo dõi; chưa dùng để tự xác nhận thanh toán hoặc ghi sổ.';
-  const sourcesBlock = <StateBlock loading={sources.isPending} error={sources.isError} empty={!sourceList.length} retry={reload}>
-    {actorId && <Suspense fallback={<Skeleton className="mb-4 h-32 rounded-xl" />}>
+  const todaySummary = <TodaySummary phone={phone} day={day}
+    today={{ totals: todayTotals, count: todayTotals.inCount + todayTotals.outCount, partial: !today.isError && !!today.data?.nextCursor, loading: today.isPending, error: today.isError }}
+    health={health} />;
+  const footnote = flow === 'other'
+    ? 'Tin thử và tin chưa xác định được số tiền hoặc chiều giao dịch vẫn được lưu. Các tin này không tính vào tổng và không báo tin mới.'
+    : 'Chỉ hiện tin có số tiền và chiều vào hoặc ra. Mở “Tin đã ẩn” để xem tin thử và các tin chưa nhận diện được.';
+  const sourcesBlock = <StateBlock loading={sources.isPending} error={sources.isError} retry={reload}>
+    {sourceList.length === 0 && <div className="mb-4 rounded-xl border border-dashed bg-card p-5 text-sm">
+      <h2 className="text-base font-semibold">Kết nối nguồn tin đầu tiên</h2>
+      <p className="mt-1 text-muted-foreground">Bấm {phone ? 'dấu + ở đầu trang' : 'Thêm nguồn'} để kết nối Android hoặc Gmail. Có tin tiền vào rồi, bạn mới tìm được tài khoản để gắn sổ.</p>
+    </div>}
+    {sourceList.length > 0 && actorId && <Suspense fallback={<Skeleton className="mb-4 h-32 rounded-xl" />}>
       <ReceivingAccounts actorId={actorId} today={day} sources={sourceList} />
     </Suspense>}
     <SourcesPanel phone={phone} sources={sourceList} serverTime={serverTime} onAdd={() => { setError(null); setName(''); setNewKind('android'); setCreateOpen(true); }}
@@ -280,11 +306,11 @@ export default function BankEventsPage() {
 
   if (phone) {
     const head = tab === 'sources'
-      ? { eyebrow: 'Biến động số dư', Icon: Landmark, title: 'Nguồn kết nối', sub: `${sourceList.filter(source => source.enabled && !source.revokedAt).length}/${sourceList.length} đang bật${silentSources.length ? ` · ${silentSources.length} cần kiểm tra` : ''}`, warn: silentSources.length > 0 }
+      ? { eyebrow: 'Biến động số dư', Icon: Landmark, title: 'Nguồn kết nối', sub: health.caption, warn: health.warning }
       : tab === 'operations' ? { eyebrow: 'Biến động số dư', Icon: Landmark, title: 'Vận hành', sub: 'Toàn hệ thống · Chỉ super admin', warn: false }
       : { eyebrow: 'Trung tâm tiếp nhận', Icon: Activity, title: 'Biến động số dư', sub: null, warn: false };
     const navItems: [Tab, string, typeof Inbox, number | '!' | null, string][] = [
-      ['events', 'Tin nhận', Inbox, unseen || null, 'bg-red-500'], ['sources', 'Nguồn', Smartphone, silentSources.length ? '!' : null, 'bg-amber-500'], ['operations', 'Vận hành', Activity, null, ''],
+      ['events', 'Tin nhận', Inbox, unseen || null, 'bg-red-500'], ['sources', 'Nguồn', Smartphone, health.warning ? '!' : null, 'bg-amber-500'], ['operations', 'Vận hành', Activity, operationWarning ? '!' : null, 'bg-amber-500'],
     ];
     return <MainLayout><Tabs value={tab} onValueChange={pickTab} className="mx-auto w-full max-w-xl pb-28">
       <header className="flex items-end justify-between gap-3 pb-3">
@@ -301,7 +327,7 @@ export default function BankEventsPage() {
       <TabsContent value="events" className="mt-0 flex flex-col gap-3">
         <div className="flex items-center justify-between px-0.5">
           <span className={cn('inline-flex items-center gap-2 text-xs font-semibold', live ? 'text-emerald-700 dark:text-emerald-400' : 'text-muted-foreground')}><LiveDot paused={!live} />{live ? 'Trực tiếp · 15 giây/lần' : liveText}</span>
-          {summary?.lastReceivedAt && <span className="text-[11.5px] text-muted-foreground">Gần nhất <span className="font-numeric text-foreground">{vnClock(summary.lastReceivedAt)}</span></span>}
+          {rows[0] && <span className="text-[11.5px] text-muted-foreground">Mới nhất trang <span className="font-numeric text-foreground">{vnClock(rows[0].receivedAt)}</span></span>}
         </div>
         {todaySummary}
         {firstSilent && <button type="button" onClick={() => pickTab('sources')} className="flex w-full items-center gap-3 rounded-[14px] border border-amber-200 bg-amber-50 p-3 text-left text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
@@ -315,7 +341,7 @@ export default function BankEventsPage() {
         <p className="px-2 text-center text-[11.5px] leading-[17px] text-muted-foreground/80">{footnote}</p>
       </TabsContent>
       <TabsContent value="sources" className="mt-0">{sourcesBlock}</TabsContent>
-      <TabsContent value="operations" className="mt-0"><OperationsPanel phone status={summary} failed={status.isError} /></TabsContent>
+      <TabsContent value="operations" className="mt-0"><OperationsPanel phone status={summary} failed={status.isError} health={health} /></TabsContent>
       <TabsList className="fixed inset-x-0 bottom-0 z-30 flex h-auto items-stretch justify-around rounded-none border-t bg-background/95 px-0 pb-[calc(env(safe-area-inset-bottom)+10px)] pt-2 backdrop-blur">
         {navItems.map(([value, label, Icon, badge, badgeTone]) => <TabsTrigger key={value} value={value} className="group flex flex-1 flex-col items-center gap-[3px] rounded-none bg-transparent p-0 text-muted-foreground shadow-none data-[state=active]:bg-transparent data-[state=active]:text-primary data-[state=active]:shadow-none dark:data-[state=active]:text-emerald-400">
           <span className="relative grid h-[30px] w-[52px] place-items-center rounded-full group-data-[state=active]:bg-primary/10"><Icon className="h-[21px] w-[21px]" />
@@ -329,7 +355,7 @@ export default function BankEventsPage() {
   }
 
   const tabDefs: [Tab, string, string][] = [
-    ['events', 'Tin nhận được', summary ? summary.totalEvents.toLocaleString('vi-VN') : '—'], ['sources', 'Nguồn kết nối', String(sourceList.length)], ['operations', 'Vận hành', silentSources.length ? '!' : 'OK'],
+    ['events', 'Tin nhận được', events.isPending || events.isError ? '—' : `${rows.length} trên trang`], ['sources', 'Nguồn kết nối', health.loading || health.error ? '—' : String(health.total)], ['operations', 'Vận hành', operationWarning ? '!' : ''],
   ];
   const tabNote = tab === 'events' ? 'Lọc theo thời điểm máy chủ nhận · giờ Việt Nam' : tab === 'sources' ? 'Khóa chỉ hiện một lần sau khi tạo hoặc cấp lại' : serverTime ? `Đồng hồ máy chủ ${vnClock(serverTime)}` : '';
   return <MainLayout><main className="mx-auto w-full max-w-7xl space-y-5 pb-12 lg:px-4 lg:pt-1">
@@ -359,9 +385,9 @@ export default function BankEventsPage() {
       <div className="flex flex-wrap items-end justify-between gap-x-4 border-b">
         <TabsList className="h-auto gap-7 rounded-none bg-transparent p-0">
           {tabDefs.map(([value, label, count]) => {
-            const warn = value === 'operations' && silentSources.length > 0;
+            const warn = value === 'operations' && operationWarning;
             return <TabsTrigger key={value} value={value} className="group relative gap-2 rounded-none px-0 pb-3 pt-2.5 text-sm font-medium text-muted-foreground shadow-none after:absolute after:inset-x-0 after:-bottom-px after:h-0.5 after:rounded-full data-[state=active]:bg-transparent data-[state=active]:font-semibold data-[state=active]:text-foreground data-[state=active]:shadow-none data-[state=active]:after:bg-primary dark:data-[state=active]:after:bg-emerald-500">
-              {label}<span className={cn('inline-grid h-5 min-w-[22px] place-items-center rounded-full px-[7px] text-[11.5px] font-semibold', warn ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/60 dark:text-amber-300' : 'bg-muted text-muted-foreground group-data-[state=active]:bg-primary/10 group-data-[state=active]:text-primary dark:group-data-[state=active]:text-emerald-300')}>{count}</span>
+              {label}{count && <span className={cn('inline-grid h-5 min-w-[22px] place-items-center rounded-full px-[7px] text-[11.5px] font-semibold', warn ? 'bg-amber-100 text-amber-700 dark:bg-amber-900/60 dark:text-amber-300' : 'bg-muted text-muted-foreground group-data-[state=active]:bg-primary/10 group-data-[state=active]:text-primary dark:group-data-[state=active]:text-emerald-300')}>{count}</span>}
             </TabsTrigger>;
           })}
         </TabsList>
@@ -376,7 +402,7 @@ export default function BankEventsPage() {
         <p className="flex items-center gap-1.5 text-xs text-muted-foreground"><Info aria-hidden className="h-[13px] w-[13px] shrink-0" />{footnote}</p>
       </TabsContent>
       <TabsContent value="sources" className="mt-0">{sourcesBlock}</TabsContent>
-      <TabsContent value="operations" className="mt-0"><OperationsPanel phone={false} status={summary} failed={status.isError} /></TabsContent>
+      <TabsContent value="operations" className="mt-0"><OperationsPanel phone={false} status={summary} failed={status.isError} health={health} /></TabsContent>
     </Tabs>
     {dialogs}
   </main></MainLayout>;

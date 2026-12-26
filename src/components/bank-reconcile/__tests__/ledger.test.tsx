@@ -3,14 +3,15 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ReactElement } from 'react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import type { IncomeExpenseWithRelations } from '@/hooks/income-expenses/types';
 import { ReconcileContext } from '@/lib/bank-reconcile/context';
 import { bank, BankError, type DetailLine, type Match } from '@/lib/bank-reconcile/service';
 import { ledger, type VoucherRow } from '@/lib/bank-reconcile/ledger';
 import { messages } from '@/lib/bank-reconcile/messages';
-import { useLedgerAccess, useVoucherLabels } from '@/lib/bank-reconcile/useLedger';
-import { BankBadge, LedgerDetail } from '../LedgerSlot';
+import { useLedgerAccess, useLedgerControls, useVoucherLabels } from '@/lib/bank-reconcile/useLedger';
+import { useLedgerRoute } from '@/lib/bank-reconcile/useLedgerRoute';
+import { BankBadge, LedgerDetail, LedgerSetup } from '../LedgerSlot';
 import Reconciliation from '../Reconciliation';
 import Comparison from '../Comparison';
 
@@ -31,11 +32,11 @@ function detail(state: Match['state'] = 'suggested', extra: Partial<DetailLine> 
     coverage: null, link: null };
   return { lines: [{ voucherId: 'v', canConfirm: true, canForget: false, canUnlink: false, proofIds: [], match, ...extra }] };
 }
-function mount(node: ReactElement, confirm = true, view = true) {
+function mount(node: ReactElement, confirm = true, view = true, url = '/income-expense') {
   const client = new QueryClient();
   const value = { ...scope, rights: { bank_reconcile: { view, confirm } } };
   const tree = (child: ReactElement) => <QueryClientProvider client={client}>
-    <MemoryRouter><ReconcileContext.Provider value={value}>{child}</ReconcileContext.Provider></MemoryRouter>
+    <MemoryRouter initialEntries={[url]}><ReconcileContext.Provider value={value}>{child}</ReconcileContext.Provider></MemoryRouter>
   </QueryClientProvider>;
   const app = render(tree(node));
   return (child: ReactElement) => app.rerender(tree(child));
@@ -61,6 +62,48 @@ it.each([false, true])('thiếu V hoặc tắt thì không đọc danh sách và
   expect(ledger.vouchers).not.toHaveBeenCalled();
   expect(bank.detail).not.toHaveBeenCalled();
 });
+function LedgerPage() {
+  const { access, ownerScope } = useLedgerControls();
+  useVoucherLabels(access, [v]);
+  return <>
+    <LedgerSetup owner={ownerScope} enabled={!!access} />
+    {access && <div role="tab">Đối soát</div>}
+  </>;
+}
+
+it('chủ có thể bật lại từ Thu chi, khi tắt không đọc phiếu và chỉ đọc cờ một lần', async () => {
+  const off = { canManage: true, enabled: false, aiEnabled: false, confirmEnabled: false, rev: 1 };
+  vi.mocked(bank.flags).mockResolvedValue(off);
+  vi.spyOn(bank, 'settings').mockResolvedValueOnce(off).mockResolvedValue({ ...off, enabled: true, rev: 2 });
+  mount(<LedgerPage />);
+  const setup = await screen.findByRole('button', { name: 'Cài đặt đối soát' });
+  expect(bank.flags).toHaveBeenCalledOnce();
+  expect(screen.queryByRole('tab')).toBeNull();
+  expect(bank.settings).not.toHaveBeenCalled();
+  expect(ledger.vouchers).not.toHaveBeenCalled();
+  fireEvent.click(setup);
+  const toggle = await screen.findByRole('switch', { name: 'Dò tiền vào' });
+  expect(ledger.vouchers).not.toHaveBeenCalled();
+  fireEvent.click(toggle);
+  await waitFor(() => expect(toggle.getAttribute('aria-checked')).toBe('true'));
+  expect(bank.settings).toHaveBeenLastCalledWith(scope.org, expect.any(String), { rev: 1, enabled: true });
+  expect(screen.getByRole('switch', { name: 'Cho xác nhận ghép' }).hasAttribute('disabled')).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Đóng' }));
+  await screen.findByRole('tab', { name: 'Đối soát' });
+  expect(screen.queryByText('Cài đặt đối soát')).toBeNull();
+});
+
+it.each([false, true])('không mở cài đặt nếu chưa được máy chủ xác nhận quyền chủ (quyền xem %s)', async view => {
+  vi.mocked(bank.flags).mockResolvedValue({ enabled: false, canManage: !view });
+  vi.spyOn(bank, 'settings');
+  mount(<LedgerPage />, true, view);
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+  expect(bank.flags).toHaveBeenCalledTimes(view ? 1 : 0);
+  expect(screen.queryByRole('button', { name: 'Cài đặt đối soát' })).toBeNull();
+  expect(bank.settings).not.toHaveBeenCalled();
+  expect(ledger.vouchers).not.toHaveBeenCalled();
+});
+
 it('lỗi nhãn vẫn đọc được phiếu', async () => {
   vi.mocked(ledger.vouchers).mockRejectedValue(new Error());
   mount(<List />);
@@ -134,6 +177,59 @@ it('phiếu hủy khi đang mở đóng hộp ghép', async () => {
   expect(screen.queryByRole('dialog')).toBeNull();
   expect(bank.confirm).not.toHaveBeenCalled();
 });
+function RouteProbe() {
+  const { section, setSection } = useLedgerRoute();
+  const { search, hash } = useLocation();
+  return <>
+    <span data-testid="url">{search}{hash}</span>
+    <button onClick={() => setSection(section ? null : 'phieu-thu')}>{section ? 'Phiếu lẻ' : 'Đối soát'}</button>
+  </>;
+}
+
+it('mở thẳng tiền vào, không dò phiếu trước khi chọn sổ và không ghi dữ liệu giao dịch lên URL', async () => {
+  const hint = { buildingId: 'b', contractId: 'c', canOpen: true, count: 0, customerName: null, reason: 'crm:due_only' };
+  const incoming = vi.spyOn(ledger, 'incoming').mockResolvedValue({ ...page, rows: [{
+    txId: 'tin-mau', amount: '100', at: candidate.at, payerName: 'Người chuyển mẫu',
+    match: detail('no_voucher').lines[0].match,
+    roomHints: ['501', '502'].map(id => ({ ...hint, invoiceId: id, roomId: id, roomName: id })),
+  }] });
+  mount(<><RouteProbe /><Reconciliation access={scope} open={props.open} /></>, true, true,
+    '/income-expense?doi-soat=tien-vao');
+  expect(screen.getByRole('button', { name: 'Tiền vào chưa có phiếu', pressed: true })).toBeTruthy();
+  expect(screen.getByText(/đừng thu lại/)).toBeTruthy();
+  expect(ledger.vouchers).not.toHaveBeenCalled();
+  expect(incoming).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText('Sổ nhận'), { target: { value: 'a' } });
+  fireEvent.click(screen.getByText('Áp dụng'));
+  await screen.findByText(/Có nhiều gợi ý cho cùng một khoản tiền/);
+  expect(screen.getAllByText(messages['crm:due_only'])).toHaveLength(2);
+  expect(screen.getByTestId('url').textContent).toBe('?doi-soat=tien-vao');
+  expect(ledger.vouchers).not.toHaveBeenCalled();
+  expect(bank.confirm).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Phiếu thu chuyển khoản' }));
+  await screen.findByText(/PT-MAU/);
+  expect(screen.getByTestId('url').textContent).toBe('?doi-soat=phieu-thu');
+  expect(vi.mocked(ledger.vouchers).mock.calls[0][1]).toMatchObject({ accountId: 'a' });
+});
+
+it('mở phiếu thu, đổi nhánh rồi rời đối soát, chỉ thay tham số doi-soat', async () => {
+  const filters = '?approval_status=UNAPPROVED&layer=PENDING';
+  mount(<><RouteProbe /><Reconciliation access={scope} open={props.open} /></>, true, true,
+    '/income-expense' + filters + '&doi-soat=phieu-thu#phieu');
+  await screen.findByText(/PT-MAU/);
+  expect(screen.getByRole('button', { name: 'Phiếu thu chuyển khoản', pressed: true })).toBeTruthy();
+  fireEvent.click(screen.getByText('Tiền vào chưa có phiếu'));
+  expect(screen.getByTestId('url').textContent).toBe(filters + '&doi-soat=tien-vao#phieu');
+  fireEvent.click(screen.getByText('Phiếu lẻ'));
+  expect(screen.getByTestId('url').textContent).toBe(filters + '#phieu');
+});
+
+it('không nhận tên nhánh lạ, mở tab mặc định vào phiếu thu', () => {
+  mount(<RouteProbe />, true, true, '/income-expense?doi-soat=khac');
+  fireEvent.click(screen.getByText('Đối soát'));
+  expect(screen.getByTestId('url').textContent).toBe('?doi-soat=phieu-thu');
+});
+
 it('phân trang đúng con trỏ, giữ bộ lọc, thiếu quyền cả sổ không hiện các khoản vào', async () => {
   const cursor = { id: 'row', token: 'page', at: '2026-12-24T00:00:00Z' };
   vi.mocked(ledger.vouchers).mockResolvedValueOnce({ ...page, next: cursor });

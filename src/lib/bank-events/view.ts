@@ -1,6 +1,6 @@
-import type { BankEvent, BankSource, BankStatus } from '@/lib/bank-events/service';
+import type { BankEvent, BankSource, BankStatus, EventFilters, bankEventService } from '@/lib/bank-events/service';
 
-/** Chiều tiền của một tin: chỉ tin tách được số tiền và chiều mới là vào/ra, còn lại là "Khác". */
+/** Chỉ tin có số tiền dương và xác định được chiều mới được xếp vào nhóm giao dịch. */
 export type Flow = 'in' | 'out' | 'other';
 export type FlowFilter = Flow | 'all';
 
@@ -12,8 +12,39 @@ const WEEKDAYS = ['Chủ Nhật', 'Thứ Hai', 'Thứ Ba', 'Thứ Tư', 'Thứ N
 
 export const flowOf = (event: BankEvent): Flow => {
   const summary = event.summary;
-  return summary && summary.amount !== null && (summary.direction === 'in' || summary.direction === 'out') ? summary.direction : 'other';
+  if (event.eventType === 'gateway.test' || event.summaryStatus === 'unavailable' || event.summaryStatus === 'unparsed') return 'other';
+  return summary && summary.amount !== null && Number.isFinite(summary.amount) && summary.amount > 0
+    && (summary.direction === 'in' || summary.direction === 'out') ? summary.direction : 'other';
 };
+
+export interface InboxSelection { flow: FlowFilter; bank: string }
+export function matchesInbox(event: BankEvent, { flow, bank }: InboxSelection) {
+  if (bank && event.summary?.bank !== bank) return false;
+  const direction = flowOf(event);
+  return flow === 'all' ? direction !== 'other' : direction === flow;
+}
+
+type EventReader = ReturnType<typeof bankEventService>['events'];
+/** Chỉ bỏ qua lô không có kết quả. Giữ nguyên con trỏ cuối lô để không bỏ sót tin ở ranh giới trang. */
+export async function readInboxPage(
+  read: EventReader, filters: EventFilters, selection: InboxSelection, signal: AbortSignal,
+) {
+  const cursors = new Set<string>();
+  let request = filters;
+  let scanned = 0;
+  for (let batch = 1; ; batch++) {
+    signal.throwIfAborted();
+    if (request.cursor) cursors.add(request.cursor);
+    const page = await read(request);
+    signal.throwIfAborted();
+    scanned += page.events.length;
+    const { nextCursor } = page;
+    if (nextCursor && cursors.has(nextCursor)) throw new Error('Máy chủ trả lại trang đã xem.');
+    if (!nextCursor || page.events.some(event => matchesInbox(event, selection))) return { ...page, scanned, limited: false };
+    if (batch >= 4) return { ...page, scanned, limited: true };
+    request = { ...filters, cursor: nextCursor };
+  }
+}
 
 /** Ngày theo giờ Việt Nam dạng YYYY-MM-DD. */
 export const vnDay = (iso: string) => dayFormat.format(new Date(iso));
@@ -59,8 +90,9 @@ export function groupByDay(events: readonly BankEvent[]): DayGroup[] {
 }
 
 export const flowCounts = (events: readonly BankEvent[]) => {
-  const counts: Record<FlowFilter, number> = { all: events.length, in: 0, out: 0, other: 0 };
+  const counts: Record<FlowFilter, number> = { all: 0, in: 0, out: 0, other: 0 };
   for (const event of events) counts[flowOf(event)]++;
+  counts.all = counts.in + counts.out;
   return counts;
 };
 
@@ -119,17 +151,40 @@ export const isSilentGmail = (source: BankSource, serverTime: string | undefined
   && source.enabled && !source.revokedAt && !!serverTime
   && (!source.lastSeenAt || Date.parse(serverTime) - Date.parse(source.lastSeenAt) > 30 * 60_000);
 
+/** Có mã thiết bị chỉ xác nhận đã liên kết nguồn, không đảm bảo thiết bị đang gửi tin. */
+export function sourceHealth(sources: readonly BankSource[] | undefined, failed: boolean, serverTime: string | undefined) {
+  const list = failed ? [] : sources ?? [];
+  const active = list.filter(source => source.enabled && !source.revokedAt);
+  const unlinked = active.filter(source => !source.deviceId).length;
+  const silent = active.filter(source => isSilentGmail(source, serverTime));
+  const loading = !failed && !sources;
+  const issues = [
+    unlinked && `${unlinked} chưa kết nối`,
+    silent.length && `${silent.length} Gmail im lặng`,
+  ].filter(Boolean).join(' · ');
+  const description = failed ? 'Chưa tải được danh sách nguồn' : loading ? 'Đang tải nguồn…'
+    : issues || (active.length ? `${active.length} nguồn đã liên kết` : 'Chưa có nguồn nào đang bật');
+  const caption = failed || loading ? description : `${active.length}/${list.length} đang bật${issues ? ' · ' + issues : ''}`;
+  return {
+    enabled: active.length, total: list.length, unlinked, silent: silent.length, firstSilent: silent[0],
+    loading, error: failed, warning: failed || !!issues, description, caption,
+  };
+}
+export type SourceHealth = ReturnType<typeof sourceHealth>;
+
 export type SourceState = 'revoked' | 'silent' | 'enabled' | 'paused';
 export const sourceState = (source: BankSource, serverTime: string | undefined): SourceState =>
   source.revokedAt ? 'revoked' : isSilentGmail(source, serverTime) ? 'silent' : source.enabled ? 'enabled' : 'paused';
 
-/** Trạng thái tiếp nhận nói đúng điều đã biết: thiếu địa chỉ nhận hoặc không có nguồn bật thì không ghi "đang tiếp nhận". */
-export function intakeState(status: BankStatus | undefined, failed: boolean): { live: boolean; label: string } {
-  if (failed) return { live: false, label: 'Chưa tải được trạng thái' };
-  if (!status) return { live: false, label: 'Đang kiểm tra' };
-  if (!status.ingestUrl) return { live: false, label: 'Chưa cấu hình địa chỉ nhận' };
-  if (!status.enabledSources) return { live: false, label: 'Chưa có nguồn đang bật' };
-  return { live: true, label: 'Đang tiếp nhận' };
+/** Danh sách thiết bị và địa chỉ nhận chỉ cho biết cấu hình, không chứng minh luồng tin còn chạy. */
+export function intakeState(status: BankStatus | undefined, failed: boolean, health: SourceHealth): string {
+  if (failed || health.error) return 'Chưa tải được trạng thái';
+  if (!status || health.loading) return 'Đang kiểm tra';
+  if (!status.ingestUrl) return 'Chưa cấu hình địa chỉ nhận';
+  if (!status.enabledSources || !health.enabled) return 'Chưa có nguồn đang bật';
+  if (health.unlinked === health.enabled) return 'Chưa kết nối nguồn';
+  if (health.warning) return 'Cần kiểm tra nguồn';
+  return 'Đã cấu hình tiếp nhận';
 }
 
 export const silentMinutes =(source: BankSource, serverTime: string) => source.lastSeenAt ? Math.round((Date.parse(serverTime) - Date.parse(source.lastSeenAt)) / 60_000) : null;
@@ -137,6 +192,6 @@ export const silentMinutes =(source: BankSource, serverTime: string) => source.l
 /** Tin mới xuất hiện so với lần tải trước của cùng bộ lọc: chưa từng thấy và nhận không sớm hơn tin mới nhất đã thấy. */
 export function arrivals(previous: readonly BankEvent[], next: readonly BankEvent[]): BankEvent[] {
   const seen = new Set(previous.map(event => event.id));
-  const newest = previous.reduce((max, event) => Math.max(max, Date.parse(event.receivedAt)), -Infinity);
-  return next.filter(event => !seen.has(event.id) && Date.parse(event.receivedAt) >= newest);
+  const newest = previous.reduce((max, event) => flowOf(event) === 'other' ? max : Math.max(max, Date.parse(event.receivedAt)), -Infinity);
+  return next.filter(event => flowOf(event) !== 'other' && !seen.has(event.id) && Date.parse(event.receivedAt) >= newest);
 }

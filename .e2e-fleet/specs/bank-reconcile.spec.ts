@@ -39,7 +39,7 @@ async function off(page: Page, invoice: string, amount: number, room: string, bu
     expect(calls.splice(0)).toEqual(['/rest/v1/rpc/bank_rec_settings_v1']);
     await expect(tab(page)).toHaveCount(0);
     await expect(page.locator('[data-bank-status]')).toHaveCount(0);
-    await expect(page.getByText(/Đang dò|Đã thấy tiền vào|Chưa thấy tiền vào|Đối soát chuyển khoản|Đọc ảnh bill/)).toHaveCount(0);
+    await expect(page.getByText(/Đang dò|Đã thấy tiền vào|Chưa thấy tiền vào|Đối soát chuyển khoản|Gửi cả ảnh bill/)).toHaveCount(0);
   }
   await single(page, invoice, amount);
   await quiet();
@@ -184,12 +184,21 @@ test('Đối soát chuyển khoản từ tin giả đến V5, gỡ ghép, K1 và
       await map('inspect', sample);
       await waitForEvent(sample, 'unmapped');
       await map('bind', sample);
-      const [setting] = await sql<{ ok: boolean }>(`BEGIN;
-        ${claims(actor)} SET LOCAL ROLE authenticated;
-        SELECT (public.bank_rec_settings_v1('${org}',gen_random_uuid(),
-          '{"rev":0,"enabled":true,"confirmEnabled":true,"aiEnabled":false}')->'data'->>'enabled')::boolean ok;
-        COMMIT;`);
-      expect(setting?.ok).toBe(true);
+      // Trang Thu chi đang mở, cờ tắt. Chủ không cần quyền xem nguồn toàn hệ thống.
+      await page.getByRole('button', { name: 'Cài đặt đối soát', exact: true }).click();
+      const setup = page.getByRole('dialog', { name: 'Cài đặt đối soát' });
+      const detect = setup.getByRole('switch', { name: 'Dò tiền vào' });
+      const confirm = setup.getByRole('switch', { name: 'Cho xác nhận ghép' });
+      await expect(detect).not.toBeChecked();
+      await expect(confirm).toBeDisabled();
+      await detect.click();
+      await expect(detect).toBeChecked();
+      await expect(confirm).toBeEnabled();
+      await confirm.click();
+      await expect(confirm).toBeChecked();
+      await expect(setup.getByRole('switch', { name: 'AI đối soát' })).not.toBeChecked();
+      await setup.getByRole('button', { name: 'Đóng', exact: true }).click();
+      await expect(tab(page)).toBeVisible();
       await waitForEvent(sample, 'done');
       for (const r of rows) await waitForEvent(await send(r.amount, r.name), 'done');
       expect(await receipts()).toHaveLength(0);
@@ -443,7 +452,7 @@ test('Đối soát chuyển khoản từ tin giả đến V5, gỡ ghép, K1 và
           return { status: response.status, body: await response.json().catch(() => null) };
         }, { api, path, body, signedIn });
       const ask = (browser: Page, x: unknown, signedIn = true) => post(browser, '/rest/v1/rpc/bank_rec_ai_v1', { o: org, x }, signedIn);
-      // Ảnh trắng 16×16 lấy từ Canvas của Chromium rồi qua cleanJpeg như màn cắt ảnh. Không có chữ hay dữ liệu.
+      // Ảnh trắng 16×16 lấy từ Canvas của Chromium rồi qua cleanJpeg như màn gửi ảnh. Không có chữ hay dữ liệu.
       const image = 'data:image/jpeg;base64,' +
         '/9j/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkF' +
         'BQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCAAQABADASIAAhEBAxEB/8QAFQABAQAA' +
