@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import PizZip from 'pizzip';
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { browserAudits, browserAuditPending, draftRow, fixtures, navigateTest, openPayout, openTest, rpcResponse, selectRadix, TEST_ORIGIN, type BrowserFixture, type Subject } from './rent-support-browser';
+import { browserAudits, browserAuditPending, draftRow, fixtures, navigateTest, openPayout, openTest, rpcResponse, selectRadix, TEST_ORIGIN, waitForPayoutPanel, type BrowserFixture, type Subject } from './rent-support-browser';
 
 // Actual TEST fixtures are provisioned/cleaned by the existing integration flow.
 // This spec has no seed, financial response stub, feature toggle or skip branch.
@@ -171,7 +171,9 @@ test('TEST owner: commission-only gross3m/withheld1.8m/net1.2m and lost response
     expect(previous.exact_receipt.sources).toMatchObject([{ gross: '3000000', withheld: '1800000', net: '1200000' }]);
     await openPayout(page, subject); await expect(page.getByText(/Đã có phiếu/).first()).toBeVisible();
     await receiptTruth(audit, f, subject, previous.exact_receipt);
-    await audit.reload(); await expect(page.getByText(/Đã có phiếu/).first()).toBeVisible();
+    await audit.reload();
+    await waitForPayoutPanel(page, subject);
+    await expect(page.getByText(/Đã có phiếu/).first()).toBeVisible();
     await receiptTruth(audit, f, subject, previous.exact_receipt); expect(audit.writes).toEqual([]);
     await audit.verify(info, { exact_receipt: previous.exact_receipt, prior_lost_response_source_sha: previous.source_sha, current_readback_only: true }); return;
   }
@@ -188,7 +190,9 @@ test('TEST owner: commission-only gross3m/withheld1.8m/net1.2m and lost response
   await expect(dialog.getByRole('status').filter({ hasText: 'Theo thỏa thuận: 3.000.000' })).toContainText('thực nhận: 1.200.000');
   await receiptTruth(audit, f, subject, committed!);
   expect(audit.writes.filter(name => name === 'prepare_contract_payouts_with_support_v1')).toHaveLength(1);
-  await audit.reload(); await expect(page.getByText(/Đã có phiếu/).first()).toBeVisible();
+  await audit.reload();
+  await waitForPayoutPanel(page, subject);
+  await expect(page.getByText(/Đã có phiếu/).first()).toBeVisible();
   await receiptTruth(audit, f, subject, committed!);
   await audit.verify(info, { exact_receipt: committed, response_lost_after_commit: true });
   if (process.env.RENT_SUPPORT_CURRENT_COMMISSION_PROOF) {
@@ -208,6 +212,7 @@ test('TEST owner: bonus-first policy and net0 persist SETTLED_BY_SUPPORT with no
     for (const [index, key] of ['bonus_first', 'net_zero'].entries()) {
       const subject = f.subjects[key as 'bonus_first' | 'net_zero'];
       await navigateTest(page, `/contracts/${subject.contract_id}`);
+      await waitForPayoutPanel(page, subject);
       if (key === 'net_zero') {
         await page.setViewportSize({ width: 390, height: 844 });
         await expect(page.getByText('Hoa hồng môi giới: Đã xử lý bằng hỗ trợ tiền thuê.', { exact: true })).toBeVisible();
