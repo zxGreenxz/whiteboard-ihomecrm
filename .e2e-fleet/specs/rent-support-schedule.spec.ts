@@ -118,7 +118,13 @@ test('TEST owner: preview3+9 → real saved draft → DOCX bytes → reopen → 
   expect(savedResponse.request().postDataJSON().p_payload.rent_support).toMatchObject({payer:'SALE',sale_party_id:null,deduction_policy:'COMMISSION_ONLY'});
   const saved = await savedResponse.json() as { id: string; revision: number };
   expect(saved.id).toBe(f.draft.id);
-  await editor.getByRole('button', { name: 'Hủy', exact: true }).click();
+  // The editor stays locked while the successful save refreshes the draft list.
+  // Check the version the user can print, not just the response from the write.
+  const closeEditor = editor.getByRole('button', { name: 'Hủy', exact: true });
+  await expect(closeEditor).toBeEnabled({ timeout: 45_000 });
+  await closeEditor.click();
+  await expect(row).toContainText(`Phiên bản ${saved.revision} ·`);
+  expect(audit.writes.filter(name => name === 'save_contract_draft')).toHaveLength(1);
   await row.getByRole('button', { name: 'In', exact: true }).click();
   const print = page.getByRole('dialog', { name: 'In hợp đồng', exact: true });
   await print.getByText(f.draft.template_name, { exact: true }).click();
