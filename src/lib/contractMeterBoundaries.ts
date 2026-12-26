@@ -15,7 +15,7 @@ export function buildMeterBoundaryPayload(input:MeterBoundaryInput):Json {
     {state:value.state,reason:null,readings:value.readings.map(r=>({meter_id:r.meterId,reading:r.reading,measured_at:r.measuredAt,evidence:r.evidence??null}))};
 }
 const stateSchema=z.enum(['VERIFIED','MISSING','REVIEW']);
-const readingSchema=z.object({id:uuid,meter_id:uuid,meter_code:z.string().nullable().optional(),meter_type:z.string().nullable().optional(),reading:z.number().finite().nonnegative().nullable(),measured_at:z.string().nullable(),evidence:z.string().nullable(),state:stateSchema,recorded_by:uuid,recorded_at:z.string()});
+const readingSchema=z.object({id:uuid,meter_id:uuid,meter_code:z.string().nullable().optional(),meter_type:z.string().nullable().optional(),reading:z.number().finite().nonnegative().nullable(),settlement_reading:z.number().finite().nonnegative().nullish(),measured_at:z.string().nullable(),evidence:z.string().nullable(),state:stateSchema,recorded_by:uuid,recorded_at:z.string()});
 const setSchema=z.object({id:uuid,organization_id:uuid,building_id:uuid,room_id:uuid,contract_id:uuid,kind:z.enum(['MOVE_IN','MOVE_OUT']),effective_on:z.string(),state:stateSchema,revision:z.number().int().positive(),reason:z.string().nullable(),recorded_by:uuid,created_at:z.string(),updated_at:z.string(),readings:z.array(readingSchema),affected_invoice_ids:z.array(uuid),history:z.array(z.object({revision:z.number().int().positive(),reason:z.string(),changed_by:uuid,changed_at:z.string()})).default([])});
 export type ContractMeterBoundarySet=z.infer<typeof setSchema>;
 export interface ReviseMeterBoundaryInput {setId:string;expectedRevision:number;idempotencyKey:string;reason:string;boundary:MeterBoundaryInput}

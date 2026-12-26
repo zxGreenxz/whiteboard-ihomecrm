@@ -513,6 +513,7 @@
     "src/components/contracts/detail/desktop/ContractTopBar.tsx",
     "src/components/contracts/detail/desktop/contractFinanceRows.ts",
     "src/components/contracts/detail/desktop/contractHeaderStats.ts",
+    "src/components/contracts/detail/returnSummary.ts",
     "src/components/contracts/detail/desktop/contractHistoryLines.ts",
     "src/components/contracts/detail/desktop/effectiveServices.ts",
     "src/components/contracts/detail/desktop/idCardInfo.ts",
