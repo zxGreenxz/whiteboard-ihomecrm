@@ -16,13 +16,10 @@ import {
   useInvoices,
   useCancelInvoice,
   useBulkCancelInvoices,
-  useCheckOverdueInvoices,
   useRestoreInvoice,
   useForceCancelInvoice,
 } from '@/hooks/useInvoices';
 import { useMyContext } from '@/hooks/useMyContext';
-import { useAuth } from '@/hooks/useAuth';
-import { useOrganization } from '@/contexts/OrganizationContext';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { canUse } from '@/lib/permissionPages';
 import { useRoomIdsByCode } from '@/hooks/useRoomIdsByCode';
@@ -175,17 +172,6 @@ const InvoicesDesktopPage = () => {
   const bulkCancelMutation = useBulkCancelInvoices();
   const restoreMutation = useRestoreInvoice();
   const forceCancelMutation = useForceCancelInvoice();
-
-  // Không chặn danh sách khi kiểm tra nền. Đổi công ty vẫn kiểm đúng phạm vi
-  // nếu trang giữ nguyên sau khi đổi.
-  const { data: actor } = useAuth();
-  const { selectedOrganizationId } = useOrganization();
-  const { mutate: checkOverdue } = useCheckOverdueInvoices();
-  useEffect(() => {
-    if (actor?.id && selectedOrganizationId) {
-      checkOverdue({ actorId: actor.id, organizationId: selectedOrganizationId });
-    }
-  }, [actor?.id, selectedOrganizationId, checkOverdue]);
 
   // Pagination info
   const paginationInfo = useMemo(

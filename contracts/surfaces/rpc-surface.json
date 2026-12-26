@@ -1,7 +1,7 @@
 {
   "$comment": "BỀ MẶT RPC — hợp đồng ở biên TypeScript ↔ PostgreSQL, nơi mà không có nó thì hợp đồng chỉ là một chuỗi ký tự. Sinh từ HAI nguồn (call site trong mã nguồn + catalog live đã normalize) theo plan §P1.7; KHÔNG sinh từ văn bản migration vì 628 file không khớp ledger chính xác. Chỉ ghi RPC ĐANG ĐƯỢC GỌI: ghi cả 1040 hàm sẽ tạo file đổi theo mọi migration nội bộ và người ta sẽ ngừng đọc diff của nó. Sinh bởi scripts/generate-rpc-surface.mjs; kiểm bởi scripts/check-rpc-surface.mjs.",
   "generatedFrom": {
-    "sourceCallSites": 3744,
+    "sourceCallSites": 3745,
     "catalogFunctions": 1825,
     "schemas": [
       "public",
@@ -9,13 +9,13 @@
     ]
   },
   "counts": {
-    "calledRpcs": 455,
+    "calledRpcs": 454,
     "byRisk": {
       "normal": 359,
-      "financial": 95,
+      "financial": 94,
       "infrastructure": 1
     },
-    "securityDefiner": 419
+    "securityDefiner": 418
   },
   "missingOnServer": [],
   "rpcs": {
@@ -4182,26 +4182,6 @@
       ],
       "callers": [
         "src/hooks/income-expenses/specialized.ts"
-      ],
-      "risk": "financial"
-    },
-    "mark_overdue_invoices_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "",
-          "returns": "integer",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public, app_private",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/useInvoices.ts"
       ],
       "risk": "financial"
     },
