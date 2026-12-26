@@ -427,6 +427,7 @@ test('Đối soát chuyển khoản từ tin giả đến V5, gỡ ghép, K1 và
       const asked = {
         draft, read: () => ({ kind: 'read', target: { voucherId: target } }),
         rank: () => ({ kind: 'rank', target: { voucherId: target } }),
+        // Ảnh ngoài phiếu nên ai cũng phải bị từ chối. Ảnh thật của phiếu thử ở bank-reconcile-ai.test.mjs.
         receipt: () => ({ kind: 'receipt', requestId: randomUUID(), target: { voucherId: target }, proofId: hash('ngoài phiếu') }),
       };
       type Job = { jobId: string; version: string; state: string; actorId: string };
@@ -453,7 +454,7 @@ test('Đối soát chuyển khoản từ tin giả đến V5, gỡ ghép, K1 và
           ...(x.kind === 'rank' ? {} : { image, maskRev: 'user-1' }) }, signedIn);
       const denied = { status: 403, body: { code: '42501' } };
       const noKey = { status: 503, body: { error: 'service_unavailable' } };
-      // Lấy vé như Edge rồi trả lại nguyên trạng. Mọi thay đổi quyền làm đổi phiên bản quyền nên vé cũ tự vô hiệu;
+      // Lấy vé như Edge rồi trả lại nguyên trạng. Sửa quyền hay phạm vi quyền làm đổi phiên bản quyền nên vé cũ vô hiệu;
       // mặc định làm mới phiên bản đó trước khi gọi, để null chỉ có thể do lớp kiểm lại quyền của người làm.
       async function ticket(x: { kind: string }, job: Job, renew = true) {
         if (!/^[0-9a-f]{64}$/.test(job.version)) throw Error('Thiếu phiên bản của việc AI');
@@ -581,8 +582,9 @@ test('Đối soát chuyển khoản từ tin giả đến V5, gỡ ghép, K1 và
         expect(await ticket(ranked, again.body.data, false)).toBe('claimed');
         await sql(`BEGIN; ${moveMaker(house, other)} COMMIT;`);
         await expectRights(guest, 'Người xem đối soát của nhà khác', {});
-        // Quyền xem cấp cho cả công ty nên lớp kiểm lại không biết nhà: chặn nhờ phiên bản quyền đã đổi và nhờ JWT.
-        // Chuyển nhà ngay giữa lượt gửi thử ở bank-reconcile-ai.test.mjs.
+        // Quyền xem cấp cho cả công ty nên lớp kiểm lại không biết nhà. Ở đây vé cũ vô hiệu vì phạm vi quyền đổi, còn gỡ
+        // nhà khỏi khu vực thì phiên bản quyền giữ nguyên: khi đó JWT trong Edge là lớp chặn duy nhất, không được bỏ.
+        // Mất nhà ngay giữa lượt gửi thử ở bank-reconcile-ai.test.mjs.
         expect(await ticket(ranked, again.body.data, false), 'máy chủ: vé trước khi chuyển nhà').toBeNull();
         expect(await edge(guest, ranked, again.body.data), 'chuyển nhà giữa chừng').toMatchObject({ status: 403 });
         await revoke('bank_reconcile.view');

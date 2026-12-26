@@ -180,7 +180,7 @@ it('chứng từ bổ sung qua đúng đối tượng, dùng chung chỉ đọc 
   expect((await ai({kind:'read',target:targets[1]})).proofs[0].reused).toBe(false);
 });
 
-it('nhân viên có quyền xem đối soát gửi được ảnh của phiếu; thiếu quyền đó hoặc ngoài quyền kho ảnh thì không',async()=>{
+it('nhân viên có quyền xem đối soát gửi được ảnh của phiếu; thiếu quyền đó hoặc ảnh thuộc công ty khác thì không',async()=>{
   const voucherId=await n.voucher(11020),url=await attach(voucherId),read={kind:'read',target:{voucherId}};
   const receipt={kind:'receipt',requestId:randomUUID(),target:{voucherId},proofId:hash(url)};
   const both=async who=>[(await raw(receipt,who)).ma,(await raw(read,who)).ma];
@@ -193,7 +193,7 @@ it('nhân viên có quyền xem đối soát gửi được ảnh của phiếu;
     // Ảnh của phiếu khác thì người đủ quyền cũng không gửi kèm phiếu này được.
     const elsewhere=hash(await attach(await n.voucher(11021)));
     expect(await raw({...receipt,requestId:randomUUID(),proofId:elsewhere},GIU_AB)).toMatchObject({ma:'42501'});
-    // Kho ảnh cho đọc theo công ty của ảnh: ảnh thuộc công ty khác thì phiếu vẫn mở mà ảnh không gửi được.
+    // Ảnh thuộc công ty khác thì phiếu vẫn mở mà ảnh không gửi được.
     const move=org=>n.sql("UPDATE app_private.storage_object_links SET organization_id=$1 WHERE object_name=$2",
       [org,url.split('/income-expense-attachments/')[1]]);
     await move(CTY_KHAC);
