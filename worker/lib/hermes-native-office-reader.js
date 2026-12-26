@@ -81,7 +81,7 @@ function readExcel(parts) {
   }
   return { rows, text: rows.map(r => r.join('\t')).join('\n'), note: 'Giá trị lưu trong ô, chưa tính lại công thức. Ngày tháng có thể là số Excel.' };
 }
-async function readPdf(bytes, startPage) {
+async function readPdf(bytes, startPage, pdfState) {
   assert(Buffer.from(bytes.subarray(0,5)).toString() === '%PDF-');
   const { getDocument, OPS } = await import('pdfjs-dist/legacy/build/pdf.mjs');
   const job = getDocument({ data: new Uint8Array(bytes), isEvalSupported: false, useSystemFonts: false, disableFontFace: true,
@@ -89,9 +89,16 @@ async function readPdf(bytes, startPage) {
   try {
     const pdf = await job.promise;
     assert(pdf.numPages <= 150 && startPage >= 1 && startPage <= pdf.numPages);
+    // Only the parent can attest to identical bytes. Keep the same pagination,
+    // rendering limits and empty-layer fallback as on the first full scan.
+    const resume = startPage > 1 && pdfState?.knownBarePageCount === pdf.numPages;
     const pages = [];
     let text = '';
     for (let i = 1; i <= pdf.numPages; i++) {
+      if (resume) {
+        pages.push({ page:i, layer:'\n', scan:true });
+        continue;
+      }
       const page = await pdf.getPage(i);
       const content = await page.getTextContent();
       const layer = content.items.map(v => (v.str ?? '') + (v.hasEOL ? '\n' : '')).join('') + '\n';
@@ -135,6 +142,9 @@ async function readPdf(bytes, startPage) {
       }
       batch.push(item);
     }
+    // A scanned page can still have short text or whitespace needed if OCR fails.
+    if (pdfState && startPage === 1 && nextPage !== null)
+      pdfState.verifiedBare = pages.every(item => item.layer === '\n');
     return { batch, nextPage, pageCount:pdf.numPages };
   } finally { await job.destroy(); }
 }
@@ -156,9 +166,9 @@ function csv(text) {
   assert(!quoted);
   return rows;
 }
-export async function extract(format, bytes, page = 1) {
+export async function extract(format, bytes, page = 1, pdfState) {
   let result;
-  if (format === 'pdf') result = await readPdf(bytes, page);
+  if (format === 'pdf') result = await readPdf(bytes, page, pdfState);
   else if (format === 'txt' || format === 'csv') {
     const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
     result = { text, ...(format === 'csv' ? { rows: csv(text) } : {}) };

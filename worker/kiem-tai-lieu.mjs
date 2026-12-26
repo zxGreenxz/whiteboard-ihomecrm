@@ -38,6 +38,59 @@ test('mixed PDF preserves its native text, renders scan pages in bounded batches
   assert.deepEqual(last.batch.map(x=>x.page),[5]);
 });
 
+async function scannedDocument(footer = '') {
+  const doc = new PDFDocument({ autoFirstPage: false, size: [160, 130], margin: 0 });
+  const chunks = [];
+  const bytes = new Promise((resolve, reject) => doc.on('data', c => chunks.push(c))
+    .once('end', () => resolve(Buffer.concat(chunks))).once('error', reject));
+  const scan = createCanvas(60, 42);
+  const ctx = scan.getContext('2d');
+  for (let page = 1; page <= 7; page++) {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, 60, 42);
+    ctx.fillStyle = '#164331';
+    ctx.fillRect(4, 6, page * 6, 15);
+    doc.addPage().image(scan.toBuffer('image/png'), 8, 5, { width: 120 });
+  }
+  if (footer) doc.fontSize(10).text(footer, 8, 105);
+  doc.end();
+  return { format: 'pdf', data: await bytes };
+}
+
+test('scan-only continuation keeps identical page data and confines the marker to the parent process', async () => {
+  const input = await scannedDocument();
+  const proof = {};
+  const first = await officeJob({ action: 'read' }, input, proof);
+  assert.equal(first.status, 'scan_pages');
+  assert.equal(first.pageCount, 7);
+  assert.equal(first.nextPage, 4);
+  assert.equal(proof.verifiedBare, true);
+  assert.deepEqual(Object.keys(first).sort(), ['batch', 'nextPage', 'pageCount', 'status']);
+  const hint = { knownBarePageCount: first.pageCount };
+  const page = { action: 'read', page: first.nextPage };
+  const complete = await officeJob(page, input);
+  const next = await officeJob(page, input, hint);
+  assert.deepEqual(next, complete);
+  assert.deepEqual(next.batch.map(p => p.page), [4, 5, 6]);
+  assert.ok(next.batch.every(p => p.layer === '\n' && p.jpeg.startsWith('/9j/')));
+  const last = await officeJob({ action: 'read', page: next.nextPage }, input, hint);
+  assert.equal(last.nextPage, null);
+  assert.deepEqual(last.batch.map(p => p.page), [7]);
+  assert.equal((await officeJob({ action: 'read', page: 8 }, input, hint)).status, 'unsupported_document');
+});
+
+test('short text on a later scanned page prevents the scan-only shortcut for the whole PDF', async () => {
+  const input = await scannedDocument('ID 00120');
+  const proof = {};
+  const first = await officeJob({ action: 'read' }, input, proof);
+  assert.equal(first.nextPage, 4);
+  assert.notEqual(proof.verifiedBare, true);
+  const last = await officeJob({ action: 'read', page: 7 }, input, { knownBarePageCount: 6 });
+  assert.equal(last.status, 'scan_pages');
+  assert.match(last.batch[0].layer, /ID 00120/);
+  assert.ok(last.batch[0].jpeg.startsWith('/9j/'));
+});
+
 const rows = [['Tên','Liên hệ','Nội dung'],['Nguyễn Trường','00123','=2+2']];
 for (const format of ['xlsx','docx','pdf','csv','txt']) test('round trip ' + format + ' in isolated conversion process', async () => {
   const output = await officeJob({ action: 'create', title: 'Công việc', rows, format });

@@ -13,6 +13,7 @@ const rowSchema = z.object({
   state: z.enum(['OPEN', 'PENDING', 'CLOSED']),
   system_balance: z.number(),
   counted_balance: z.number().nullable(),
+  request_id: z.string().nullish(),
   /** Có thu chi mới sau khi người giữ gửi số nên số đó không còn dùng được. */
   stale: z.boolean(),
   can_enter: z.boolean(),

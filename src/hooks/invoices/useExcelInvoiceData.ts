@@ -51,7 +51,7 @@ export async function fetchExcelInvoiceSource(buildingId: string, period?: { mon
   const { data: contracts, error: e1 } = await supabase
     .from("contracts")
     .select(
-      `id, organization_id, rent_price, room_id, status, total_deposit, deposit_paid, deposit_remaining, discounts, start_date, created_at,
+      `id, organization_id, rent_price, room_id, status, total_deposit, deposit_paid, deposit_remaining, discounts, start_date, expected_move_out_date, created_at,
        room:rooms!contracts_room_id_fkey (id, name, building_id),
        contract_customers!contract_customers_contract_id_fkey (id),
        contract_services (
