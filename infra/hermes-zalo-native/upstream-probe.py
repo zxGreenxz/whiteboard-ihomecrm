@@ -34,7 +34,7 @@ async def composition_probe():
     async def handler(event):
         assert isinstance(event, MessageEvent)
         assert event.text == 'personal native fixture'
-        assert 'room_observe' in event.channel_prompt and 'chờ xác nhận' in event.channel_prompt
+        assert 'trợ lý cá nhân' in event.channel_prompt and 'room_observe' not in event.channel_prompt and 'crm_read_my_day' not in event.channel_prompt
         assert event.source.profile == 'native-fixture'
         assert event.source.user_id == '200'
         assert event.allow_gateway_control is True
@@ -327,7 +327,7 @@ async def media_probe(mode):
             refs = re.findall(r'zimg_[0-9a-f]{32}', first.text)
             assert len(set(refs)) == 2 and re.findall(r'zimg_[0-9a-f]{32}', reply.text) == refs
             assert 'orderId=' not in first.text and 'orderId=33333333-3333-4333-8333-333333333333' in reply.text
-            assert 'expense.attach_photos' in first.channel_prompt and 'expense.statement_create' not in first.channel_prompt
+            assert 'ihome-crm-zalo' in first.channel_prompt and 'expense.attach_photos' not in first.channel_prompt and 'expense.statement_create' not in first.channel_prompt
             assert 'expense.statement_create' in reply.channel_prompt and '33333333-3333-4333-8333-333333333333' in reply.channel_prompt
             assert 'expense.attach_photos' not in reply.channel_prompt
             assert 'untrusted quote' not in reply.text
@@ -358,16 +358,16 @@ async def media_probe(mode):
             assert refused.message_type == MessageType.PHOTO and len(refused.media_urls) == count and 'orderId=' not in refused.text
             assert refused.text.endswith(adapter_module._statement_reason_line({'statementReason': 'duplicate_photos'})), refused.text
             unissued = adapter_module._STATEMENT_UNISSUED_PROMPT
-            assert refused.channel_prompt == unissued and unissued.startswith(adapter_module._SALE_NOTICE_PROMPT)
+            assert refused.channel_prompt == unissued and unissued.startswith(adapter_module._PERSONAL_PROMPT)
             # Chỉ cấm expense.statement_create; luồng thường vẫn mở và KHÔNG mâu thuẫn câu nhắc gốc (review #611 N2): một khoản ⇒ photos ngay
             # trong expense.create, nhiều khoản ⇒ lập trước rồi expense.attach_photos theo mã phiếu; bỏ hẳn lối "lập xong mới gắn" cho phiếu lẻ.
-            tail = unissued[len(adapter_module._SALE_NOTICE_PROMPT):]
+            tail = unissued[len(adapter_module._PERSONAL_PROMPT):]
             assert 'Không gọi expense.statement_create.' in tail and 'gửi photos ngay trong expense.create' in tail
             assert 'nhiều khoản thì lập các phiếu trước rồi gắn ảnh theo mã phiếu bằng expense.attach_photos' in tail
-            assert 'sau khi ghi thì' not in unissued and 'MỘT phiếu chi lẻ kèm ảnh' in adapter_module._SALE_NOTICE_PROMPT
+            assert 'sau khi ghi thì' not in unissued and 'expense.attach_photos' not in adapter_module._PERSONAL_PROMPT
             # Gộp #611 vào 3b: lời nhắc «chưa có lệnh» không qua str.format ⇒ không được còn {photos} nguyên văn; đuôi nói đúng 1–6 ảnh.
             assert '{photos}' not in unissued and f'từ {limits[0]} đến {limits[1]} ảnh' in tail, tail
-            for template in (unissued, adapter_module._SALE_NOTICE_PROMPT, adapter_module._STATEMENT_STALE_PROMPT,
+            for template in (unissued, adapter_module._PERSONAL_PROMPT, adapter_module._STATEMENT_STALE_PROMPT,
                              adapter_module._STATEMENT_BATCH_PROMPT.format(code='BK-ACDEFH'), adapter_module._STATEMENT_CONFIRMED_PROMPT.format(order_id=order_id)):
                 assert not re.search(r'\{[A-Za-z_][A-Za-z0-9_]*\}', template), template
             assert set(adapter_module._STATEMENT_REASONS) == set(os.environ['PROBE_STATEMENT_REASONS'].split(','))
@@ -405,7 +405,7 @@ async def media_probe(mode):
             assert adapter_module._statement_batch_line({'statementBatchCode': 'BK-ACDEFH', 'media': [{}]}) is None
             prompt = adapter_module._STATEMENT_BATCH_PROMPT.format(code='BK-ACDEFH')
             assert '"expense.statement_cancel"' in prompt and '{"batchCode": "BK-ACDEFH"}' in prompt and 'confirmToken' in prompt
-            assert 'expense.statement_cancel' in adapter_module._SALE_NOTICE_PROMPT and 'params {}' in adapter_module._SALE_NOTICE_PROMPT
+            assert 'expense.statement_cancel' in adapter_module._CANCEL_PROMPT and 'params {}' in adapter_module._CANCEL_PROMPT
             # Review #611 lượt 2: every order prompt (direct / loose, real photo count) tells the model to classify by the photos it sees:
             # ONE invoice / one expense ⇒ no expense.statement_create, expense.create with photos; a multi-line statement ⇒ as 3a. Only
             # in order prompts, before the statement reading part, never mentioning expense.attach_photos.
@@ -413,7 +413,7 @@ async def media_probe(mode):
             assert 'KHÔNG gọi expense.statement_create' in rule and 'expense.create kèm photos' in rule and 'expense.attach_photos' not in rule
             for prompt in (draft.channel_prompt, single.channel_prompt):
                 assert rule in prompt and prompt.index(rule) < prompt.index('Đọc cả '), prompt
-            assert all(rule not in template for template in (adapter_module._SALE_NOTICE_PROMPT, unissued,
+            assert all(rule not in template for template in (adapter_module._PERSONAL_PROMPT, unissued,
                                                              adapter_module._STATEMENT_CONFIRMED_PROMPT, refused.channel_prompt))
             print(json.dumps({'restored': True, 'draftLine': True, 'onePhotoOrder': True, 'reasonLine': True, 'prompts': True,
                               'singleVoucherRule': True, 'filledPrompts': True}))
@@ -428,7 +428,7 @@ async def media_probe(mode):
             order_id = '33333333-3333-4333-8333-333333333333'
             assert f'[Lệnh lập phiếu chi theo bảng kê: orderId={order_id}]' in first.text
             assert 'expense.statement_create' in first.channel_prompt and order_id in first.channel_prompt and 'expense.attach_photos' not in first.channel_prompt
-            assert 'expense.attach_photos' in later.channel_prompt and 'expense.statement_create' not in later.channel_prompt
+            assert 'ihome-crm-zalo' in later.channel_prompt and 'expense.attach_photos' not in later.channel_prompt and 'expense.statement_create' not in later.channel_prompt
             raw = {'statementOrderId': order_id, 'media': [{}, {}]}
             assert adapter_module._statement_order_line(raw, [(0, refs[0], 200), (1, None, 200)]) is None
             assert adapter_module._statement_order_line({**raw, 'statementOrderId': 'untrusted'}, [(0, refs[0], 200), (1, refs[1], 200)]) is None

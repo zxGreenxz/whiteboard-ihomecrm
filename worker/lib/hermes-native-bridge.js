@@ -175,7 +175,8 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     return { channel, assistantTurns: new Map(), pending: new Set(), voices: new Set(), journal, lastStamp, lastAlbumSweep: 0, albumReplies: new Map(),
       confirmations: new Map(), lastIntent: null, lastPhotos: null, replyMisses: new Map(), accept: { photo: 0, notice: 0 }, items: [],
       delivered: new Map(), room: null, roomJob: null, previews: new Map(), recordings: new Set(), echoes: [], lastInboundAt: 0, consentPending: new Set(),
-      seq: 0, quietSeqs: new Set(), arrivals: new Map(), lastPhotoSeen: null, lastAlbum: null, batchReplies: new Map(), staleReplies: new Set() };
+      seq: 0, quietSeqs: new Set(), arrivals: new Map(), lastPhotoSeen: null, lastAlbum: null, batchReplies: new Map(), staleReplies: new Set(),
+      textReplies: new Map() };
   });
   const stamp = entry => (entry.lastStamp = Math.max(now(), entry.lastStamp + 1));
   // Đợt 2 (B1): "không có tin nào chen giữa" xét theo thứ tự worker NHẬN tin, không theo thứ tự giao: một tin bị nuốt (nhãn dán) hay bị
@@ -482,6 +483,18 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
 
   // Plain text of the user (not forwarded / quoted note, voice transcript or gateway command) with statement intent.
   const plainText = piece => !command(piece) && !voiceText(piece) && !piece.text.startsWith('[Nội dung Zalo chuyển tiếp');
+  // Only a contiguous prefix belongs to this album. Do not pull a later correction
+  // across a voice note or an explicit reply. Keep multi-part orders together so
+  // the existing checks see *all* instructions, including "đừng ghi" and corrections.
+  function photoTexts(entry, following) {
+    const end = following.findIndex(r => voiceText(r) || entry.textReplies.has(r.id));
+    const prefix = end < 0 ? following : following.slice(0, end);
+    if (prefix.length < 2 || prefix.some(r => isExpenseStatementIntent(r.text) ||
+        roomPhotoCommand(r.text) || !plainText(r))) return prefix;
+    // One caption, then independent messages unless the sender amends that caption.
+    const next = prefix.findIndex((r, i) => i > 0 && !/^(?:đính chính|sửa lại|ý (?:anh|em|mình|tôi)|à |nhầm|không[, ]|khoan|đừng|thôi|bổ sung|chưa |thay vì)/iu.test(r.text.trim()));
+    return next < 0 ? prefix : prefix.slice(0, next);
+  }
   const intentText = (entry, record) => plainText(record) && !entry.albumReplies.has(record.id) && !entry.confirmations.has(record.id) &&
     isExpenseStatementIntent(record.text);
   // An intent text that went alone applies to the photo group the worker received RIGHT AFTER it (no other message of the person in
@@ -734,6 +747,12 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     // Claim-before-delivery: a lost response/crash is ambiguous and is never replayed.
     const claimed = { ...next, status: 'dispatch_unknown', dispatchedAt: stamp(entry) };
     const event = { id: next.id, messageId: next.messageId, text: next.text, sentAt: next.sentAt, senderUid: next.senderUid };
+    // The durable record retains only the new message. Losing the in-memory pointer must never select the last draft.
+    const textReply = entry.textReplies.get(next.id);
+    if (textReply) {
+      entry.textReplies.delete(next.id);
+      if (textReply.source === activeSource(channel)) event.replyTo = textReply.context;
+    }
     // Đợt 3b: Trả lời vào tin kết quả của một đợt bảng kê ⇒ sự kiện mang mã đợt (chỉ là gợi ý cho mô hình; không lệnh, không SQL).
     const batchCode = entry.batchReplies.get(next.id);
     entry.batchReplies.delete(next.id);
@@ -856,6 +875,28 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     const id = own(quote, 'globalMsgId');
     const messageId = typeof id === 'string' && /^[1-9][0-9]{0,31}$/.test(id) ? id : Number.isSafeInteger(id) && id > 0 ? String(id) : null;
     return messageId && own(quote, 'ownerId') === entry.channel.ownUid ? messageId : null;
+  }
+
+  // The provider quote alone proves neither authorship nor text. Match an exact receipt in
+  // this account + generation + paired DM before passing context, never as a new command.
+  function quotedContext(entry, quote) {
+    const body = own(quote, 'msg');
+    if (typeof body !== 'string' || !body.trim() || Buffer.byteLength(body) > 32768) return null;
+    const botId = quotedBotMessageId(entry, quote);
+    if (botId) {
+      const digest = nativeDigest(body);
+      const sent = entry.journal.values('outbound').some(row =>
+        row.status === 'sent' && row.messageId === botId && row.digest === digest);
+      return sent ? { messageId: botId, text: messageBody(body), author: 'assistant' } : null;
+    }
+    const target = replyTarget(entry, quote);
+    if (!target) return null;
+    const { channel, journal } = entry;
+    const { messageId, sentAt } = target;
+    const original = journal.get('inbound', nativeDigest([channel.accountId, channel.generation, channel.pairedUid, messageId]));
+    if (!original || original.status !== 'accepted' || original.sentAt !== sentAt || original.senderUid !== channel.pairedUid ||
+        original.digest !== nativeDigest([messageId, sentAt, body])) return null;
+    return { messageId, text: messageBody(body), author: 'user' };
   }
   // The most recent bot message to this person: the latest /v1/send record by start time (an unfinished
   // or unknown send counts and blocks), unless this account sent anything else into the DM since then
@@ -1013,7 +1054,11 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
             const batchCode = botQuoted ? statementBatchFor(entry, botQuoted, observedAt) : null;
             // Review #612 N3: Trả lời một tin của bot mà không còn mã đợt (tin kết quả quá hạn giữ mã, tin xem trước, tin khác của bot), trừ câu
             // xác nhận thuần («ok» — đường xác nhận bản xem trước) ⇒ cờ statementBatchStale trên sự kiện.
-            const batchStale = botQuoted !== null && !batchCode && !isStatementConfirmation(content);
+            const cancelText = content.normalize('NFD').replace(/\p{M}/gu, '').replace(/[đĐ]/g, 'd');
+            const batchStale = botQuoted !== null && !batchCode && !isStatementConfirmation(content) &&
+              /(?:\b(?:huy|xoa|bo|hoan tac)\b|\bBK-[A-Z0-9]{6}\b)/i.test(cancelText);
+            const context = quoted && !forwarded && !target && !batchCode && !consentCandidate &&
+              !isStatementConfirmation(content) ? quotedContext(entry, own(data, 'quote')) : null;
             const text = referenced && !album && !cached && !batchCode ? forwardedNote(content, sourceRef) : clipBody(messageBody(content), 8192);
             // Only a fresh, plain DM from this peer can approve a pending deposit. The model never attests consent.
             const confirmation = text.trim().normalize('NFC');
@@ -1042,6 +1087,10 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
             }
             if (admitted === 'queued' && batchCode) { entry.batchReplies.set(id, batchCode); bounded(entry.batchReplies, 64); }
             if (admitted === 'queued' && batchStale) { entry.staleReplies.add(id); bounded(entry.staleReplies, 64); }
+            if (admitted === 'queued' && quoted && !forwarded && !target && !batchCode && !consentCandidate && !isStatementConfirmation(content)) {
+              entry.textReplies.set(id, { context: context || { unavailable: true }, source });
+              bounded(entry.textReplies, 64);
+            }
             if (admitted === 'queued' && consentCandidate) await confirmPreview(entry, source, { id, messageId, sentAt, content, observedAt }, consentCandidate);
           } else if (msgType === 'chat.voice' && channel.profile === 'owner' && transcribeOwnerVoice && !forwarded && !quoted) {
             await captureVoice(entry, { id, messageId, sentAt }, own(own(data, 'content'), 'href'), source, seq);
@@ -1206,7 +1255,7 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
           const following = queued.filter(record => record.sentAt >= item.startedAt && !(record.sentAt >= after?.startedAt));
           // The typed command already came first: the group only needs to settle, not the 30-second command wait.
           if (!ripe(item, true)) return { status: 'empty' };
-          return deliver(entry, item, following.filter(record => !voiceText(record)), before);
+          return deliver(entry, item, photoTexts(entry, following), before);
         }
       }
       if (item && !(next?.sentAt < item.startedAt)) {
@@ -1216,7 +1265,7 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
           // the journal while the group settles. A typed command that already went alone (intent remembered)
           // means the group only needs to settle, not the 30-second command wait.
           const following = queued.filter(record => record.sentAt >= item.startedAt && !(record.sentAt >= after?.startedAt));
-          const texts = item.notice ? [] : following.filter(record => !voiceText(record));
+          const texts = item.notice ? [] : photoTexts(entry, following);
           return ripe(item, following.length > 0 || !!after || !!awaitedBy(entry, item)) ? deliver(entry, item, texts) : { status: 'empty' };
         }
       }

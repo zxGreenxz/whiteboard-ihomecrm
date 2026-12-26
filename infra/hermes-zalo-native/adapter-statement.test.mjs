@@ -115,10 +115,20 @@ def run(raw):
     raw = {"id": "a" * 64, "messageId": "m1", "sentAt": 1765000000000, "senderUid": "200", **raw}
     asyncio.run(native._accept({"status": "message", **CHANNEL, "event": raw}))
     event = native.events[0]
+    if raw.get("replyTo") is not None:
+        return {"id": getattr(event, "reply_to_message_id", None), "quote": getattr(event, "reply_to_text", None),
+                "own": getattr(event, "reply_to_is_own_message", False), "text": event.text, "control": event.allow_gateway_control,
+                "prompt": event.channel_prompt}
     return {"text": event.text, "prompt": event.channel_prompt, "photos": len(event.media_urls), "ack": native.acks[-1]}
 
 result = {"orderLine": {str(n): line for n, line in order_line.items()}, "mismatched": mismatched,
-          "constants": {"sale": adapter._SALE_NOTICE_PROMPT, "unissued": adapter._STATEMENT_UNISSUED_PROMPT,
+          "replies": [run({"text": "Viết ngắn lại giúp anh", "replyTo": v, "statementBatchStale": True})
+                      for v in ({"messageId":"123", "text":"Bản A", "author":"assistant"},
+                                {"messageId":"456", "text":"Bản B", "author":"user"},
+                                {"unavailable":True}, {"messageId":"123","text":"Bản C","author":"third"})],
+          "personal": [run({"text":q}) for q in ("Hôm nay ăn gì?", "Soạn giúp anh tin nhắc tiền phòng",
+                        "Dịch câu hủy đợt này", "Tòa Vườn Lài còn phòng nào trống?", "Giá bao nhiêu?")],
+          "constants": {"sale": adapter._PERSONAL_PROMPT, "cancel": adapter._CANCEL_PROMPT, "media": adapter._MEDIA_PROMPT, "unissued": adapter._STATEMENT_UNISSUED_PROMPT,
                         "order": adapter._STATEMENT_ORDER_PROMPT, "draft": adapter._STATEMENT_DRAFT_PROMPT,
                         "confirmed": adapter._STATEMENT_CONFIRMED_PROMPT, "body": adapter._STATEMENT_BODY,
                         "single": adapter._STATEMENT_SINGLE_RULE},
@@ -234,9 +244,9 @@ test('Đợt 3b adapter: 1..6 photos per statement order, photo_limit, batch-cod
       prompt: constants.sale + ' ' + result.batchPrompt, photos: 0, ack: events['batch reply'].ack });
     assert.equal(events['batch reply'].ack.status, 'accepted');
     for (const name of ['batch code malformed', 'plain']) {
-      assert.equal(events[name].text, 'huỷ đợt', name); assert.equal(events[name].prompt, constants.sale, name);
+      assert.equal(events[name].text, 'huỷ đợt', name); assert.equal(events[name].prompt, constants.sale + ' ' + constants.cancel, name);
     }
-    assert.ok(constants.sale.includes('"expense.statement_cancel" với params {}') && constants.sale.includes('{"batchCode": mã đã chọn}'));
+    assert.ok(constants.cancel.includes('"expense.statement_cancel" với params {}') && constants.cancel.includes('{"batchCode": mã đã chọn}'));
     // Review #612 N3: Trả lời một tin bot không còn mã đợt ⇒ dòng + lời nhắc staleReply (không {} / không đoán mã); cờ chỉ nhận đúng true,
     // chỉ tin chữ thuần; có mã đợt thì dòng mã đợt thắng.
     const staleLine = '[Người gửi trả lời một tin của bot không còn mã đợt bảng kê]';
@@ -256,9 +266,22 @@ test('Đợt 3b adapter: 1..6 photos per statement order, photo_limit, batch-cod
       ['BK-34679Y\n' + staleLine, constants.sale + ' ' + result.stalePrompt]);
     // Việc chuyển từ review #611: ảnh kèm chữ không có ý bảng kê (worker không cấp lệnh, không lý do) ⇒ không dòng / lời nhắc bảng kê nào,
     // chỉ lời nhắc chung (luồng phiếu chi thường); không nhắc expense.statement_create.
+    for (const event of result.personal) {
+      assert.match(event.prompt, /trợ lý cá nhân/);
+      assert.doesNotMatch(event.prompt, /crm_read_my_day|room_observe|statement_cancel|expense\.create/);
+      assert.match(event.prompt, /câu hỏi nối tiếp/);
+    }
+    assert.deepEqual(result.replies.map(e => [e.id, e.quote, e.own, e.control]), [
+      ['123', 'Bản A', true, false], ['456', 'Bản B', false, false], [null, null, false, false], [null, null, false, false],
+    ]);
+    for (const e of result.replies) {
+      assert.equal(e.text, 'Viết ngắn lại giúp anh');
+      assert.doesNotMatch(e.prompt, /staleReply|hủy đợt|bảng kê/);
+      if (!e.id) assert.match(e.prompt, /Không xác minh được/);
+    }
     const loose = events['photos without statement intent'];
     assert.equal(loose.photos, 2);
-    assert.equal(loose.prompt, constants.sale);
+    assert.equal(loose.prompt, constants.sale + constants.media);
     assert.doesNotMatch(loose.text + loose.prompt, /chưa có lệnh bảng kê|statement_create|mã đợt/);
 
     // Review #612 lượt 2 (gộp #611): không lời nhắc nào gửi cho mô hình còn chỗ trống chưa điền kiểu {photos} / {order_id} / {code}

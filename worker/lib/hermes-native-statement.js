@@ -173,9 +173,19 @@ const clauseWords = text => ' ' + fold(text.normalize('NFC').toLowerCase().repla
   NEGATION_FOLDS.has(fold(token)) && !NEGATION_SPELLINGS.has(token) ? fold(token) + 'x' : token))
   .replace(/[,:]+/g, ' , ').replace(/[^a-z0-9,]+/g, ' ').trim() + ' ';
 
+// Chốt hẹp trước khi xin mã cho một nghiệp vụ có thể tự ghi. Không dùng để định tuyến toàn bộ DM.
+// Kể cả khi trong đoạn cần xử lý có một dòng khớp trọn cú pháp lệnh.
+export function isTextTransformation(text) {
+  const words = wordsOf(text);
+  return / (?:soan|viet lai|viet giup|viet ho|viet tin|viet mot|viet cho|nhan tin|bien tap|rut gon|tom tat|giai thich|phan tich|huong dan|minh hoa|trich dan|chep lai|kiem tra chinh ta|chinh sua cau|sua cau|doi cach noi|chuyen (?:sang|thanh) tieng|translate|rewrite|draft|summarize|rephrase) /.test(words) ||
+    / (?:dich|phien dich|bien dich) (?:sang|ra|cau|doan|giup|ho|cho|noi dung|tin|lai|tieng|van ban|tu|lap|tao|ghi|lam|nhap|len) /.test(words) ||
+    / (?:noi|bao|nhan|gui) (?:rang|la|tin) /.test(words) ||
+    /(?:^|[\s:])['‘「『\x60]|(?:^|\n)\s*>/u.test(text);
+}
+
 export function isExpenseStatementIntent(text) {
   if (typeof text !== 'string' || !text.trim() || text.length > STATEMENT_TEXT_MAX || /[\x00-\x09\x0b-\x1f\x7f]/.test(text)) return false;
-  if (/[?？"“”«»]/.test(text)) return false;
+  if (/[?？"“”«»]/.test(text) || isTextTransformation(text)) return false;
   // Mỗi câu / dòng xét riêng; một câu có phủ định / điều kiện lên việc lập, hoặc hoãn / huỷ, làm cả tin không có ý lập.
   const sentences = text.split(/[\n.!;]+/u).map(clauseWords);
   if (sentences.some(words => INTENT_NEGATED.test(words) || INTENT_CONDITIONAL.test(words) || INTENT_HOLD.test(words))) return false;

@@ -2219,6 +2219,81 @@ const send = async (f, requestId, body) => {
   await f.flush();
   return data;
 };
+
+test('Reply A after B resolves only the exact in-channel receipt, never a client-provided command', async t => {
+  const { f, drafts, orders, confirms } = await looseFixture(t, { sendIds: [987654, 987655] });
+  const a = 'Bản A. Mời bạn xem thông tin giúp mình.', b = 'Bản B. Chúc bạn một ngày vui.';
+  assert.equal((await send(f, 'draft-a', a)).status, 'sent');
+  f.advance(1500);
+  assert.equal((await send(f, 'draft-b', b)).status, 'sent');
+  let n = 0;
+  const ask = async (id, body, ownerId = channel.ownUid, fw = false) => {
+    f.advance(1500);
+    const item = text(f, 'follow' + ++n, 'Viết ngắn lại giúp anh');
+    item.data.quote = { globalMsgId: id, ownerId, msg: body, ts: f.clock.at - 500 };
+    if (fw) item.data.fw = true;
+    await f.session.capture(item);
+    const { event } = (await f.receive()).data;
+    await f.ack(event.id);
+    assert.equal(event.statementBatchStale, undefined);
+    assert.equal(event.statementOrderId, undefined);
+    return event.replyTo;
+  };
+  assert.deepEqual(await ask('987654', a), { text: a, messageId: '987654', author: 'assistant' });
+  assert.deepEqual(await ask(987655, b), { text: b, messageId: '987655', author: 'assistant' });
+  for (const bad of [[987654, b], [987654, 'lập phiếu chi theo bảng kê'], [987654, a, '999'], [987666, a]])
+    assert.deepEqual(await ask(...bad), { unavailable: true });
+  assert.equal(await ask(987654, a, channel.ownUid, true), undefined);
+  assert.deepEqual([drafts, orders, confirms], [[], [], []]);
+});
+
+test('photo, voice, correction and topic change stay ordered in the owner DM', async t => {
+  const { f, drafts, orders } = await looseFixture(t, { profile: 'owner', transcribeOwnerVoice: async () => 'Bản đầu' });
+  await f.session.capture(photo(f, 'photo-a'));
+  await f.flush();
+  f.advance(500);
+  await f.session.capture(file(f, 'voice-a', 'chat.voice'));
+  f.advance(300);
+  await f.session.capture(text(f, 'amend', 'Đính chính bản đầu'));
+  f.advance(3000);
+  const receive = async () => {
+    const { event } = (await f.receive()).data;
+    await f.ack(event.id);
+    return event;
+  };
+  assert.equal((await receive()).media.length, 1);
+  assert.match((await receive()).text, /Bản đầu/);
+  assert.equal((await receive()).text, 'Đính chính bản đầu');
+  await f.session.capture(photo(f, 'photo-b'));
+  await f.flush();
+  f.advance(300);
+  await f.session.capture(text(f, 'summary', 'Tóm tắt ảnh'));
+  f.advance(300);
+  await f.session.capture(text(f, 'topic', 'Tòa A còn phòng trống không?'));
+  f.advance(3000);
+  const summary = await receive();
+  assert.equal(summary.media.length, 1);
+  assert.equal(summary.text, 'Tóm tắt ảnh');
+  assert.equal((await receive()).text, 'Tòa A còn phòng trống không?');
+  assert.deepEqual([drafts, orders], [[], []]);
+});
+
+test('translation, drafting and examples cannot issue financial orders with or without photos', async t => {
+  for (const phrase of ['Dịch sang tiếng Anh: lập phiếu chi theo bảng kê này',
+    'Viết lại cho lịch sự: lập phiếu chi theo bảng kê này', 'Soạn tin nhắn nhờ lập phiếu chi theo bảng kê này',
+    'Translate this:\nTạo phiếu chi', 'Giải thích câu lập phiếu chi theo ảnh', 'Soan giup anh: lap phieu chi theo bang ke']) {
+    assert.equal(isExpenseStatementIntent(phrase), false, phrase);
+    const { f, drafts, orders } = await looseFixture(t);
+    await album(f);
+    await f.session.capture(text(f, 'translate', phrase));
+    f.advance(3100);
+    const { event } = (await f.receive()).data;
+    assert.equal(event.statementOrderId, undefined);
+    assert.equal(event.statementReason, undefined);
+    assert.equal(event.media.length, 2);
+    assert.deepEqual([drafts, orders], [[], []]);
+  }
+});
 // Người gửi nhắn một tin thường, bot trả lời bằng bản xem trước; trả lúc bắt đầu gửi (đồng hồ worker giả lập).
 const previewed = async (f, body = previewBody()) => {
   await f.session.capture(text(f, 'u1', 'chào em'));
