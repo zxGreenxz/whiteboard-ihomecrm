@@ -17,6 +17,7 @@ import type {
 import {
   NETWORK_CENTER_ARUBA_MAX_PAGE_SIZE,
   NETWORK_CENTER_ARUBA_PAGE_SIZE,
+  NETWORK_CENTER_FLEET_BATCH_SIZE,
   NETWORK_CENTER_H196A_MAX_PAGE_SIZE,
   NETWORK_CENTER_H196A_PAGE_SIZE,
   NETWORK_CENTER_PAGE_SIZE,
@@ -40,6 +41,7 @@ import {
   parseNetworkCenterDiff,
   parseNetworkCenterExecuteResult,
   parseNetworkCenterFleet,
+  parseNetworkFleetDetails,
   parseNetworkCenterMaintenanceResult,
   parseNetworkCenterSettingsResult,
   parseNetworkCenterSnapshotRequestResult,
@@ -237,6 +239,7 @@ function actionName(type: NetworkActionRequest["type"]): string {
 const operationNames: Record<string, string> = {
   network_center_list_fleet_v1: "tải danh sách thiết bị",
   network_center_get_building_v1: "tải trạng thái mạng của tòa nhà",
+  network_center_fleet_details_v1: "xem chi tiết trạng thái mạng của các tòa nhà",
   network_center_list_clients_v1: "tải thiết bị đang kết nối",
   network_center_list_commands_v1: "tải lịch sử thao tác",
   network_center_get_command_v1: "kiểm tra trạng thái yêu cầu",
@@ -275,7 +278,9 @@ function denialMessage(
     return "Cài đặt đã thay đổi; vui lòng tải lại trước khi lưu";
   }
   if (error.code === "42501") return `Bạn không có quyền ${operationName(rpcName)}.`;
-  if (error.code === "PGRST301" || error.code === "PGRST302") return "Phiên đăng nhập đã hết hạn. Đăng nhập lại để tiếp tục.";
+  if (error.code === "PGRST301" || error.code === "PGRST302" || error.code === "PGRST303") {
+    return "Phiên đăng nhập đã hết hạn. Đăng nhập lại để tiếp tục.";
+  }
   return `Chưa thực hiện được ${operationName(rpcName)}. Kiểm tra trạng thái hiện tại trước khi thử lại.`;
 }
 
@@ -695,6 +700,15 @@ export class SupabaseNetworkCenterRepository implements NetworkCenterRepository 
       },
       parseNetworkCenterSettingsResult,
     );
+  }
+
+  async fetchFleetDetails(buildingIds: string[], signal: AbortSignal) {
+    const ids = buildingIds.map(id => id.trim().toLowerCase());
+    if (!ids.length || ids.length > NETWORK_CENTER_FLEET_BATCH_SIZE || new Set(ids).size !== ids.length) {
+      throw new NetworkCenterRepositoryError("Danh sách tòa nhà không hợp lệ.");
+    }
+    return this.call("network_center_fleet_details_v1", { p_building_ids: ids },
+      value => parseNetworkFleetDetails(value, ids), signal);
   }
 
   async fetchBuildingDto(buildingId: string, signal?: AbortSignal): Promise<NetworkCenterBuildingDto> {

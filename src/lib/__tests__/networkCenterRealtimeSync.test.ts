@@ -189,6 +189,7 @@ describe("subscribeNetworkCenterRealtime", () => {
       expect(filter.predicate(query([...key, section], true))).toBe(false);
     }
     expect(filter.predicate(query(other, true))).toBe(false);
+    expect(filter.predicate(query([...other, "fleet-detail"], true))).toBe(false);
     expect(filter.predicate(query(other, true, new Error("offline")))).toBe(true);
     const networkError = Object.assign(new Error(), { name: "NetworkCenterRepositoryError", code: "" });
     expect(filter.predicate(query(other, true, networkError))).toBe(true);
@@ -281,6 +282,9 @@ describe("subscribeNetworkCenterRealtime", () => {
       ["tab", "changes"], ["tab", "overview"], ["tab", "audit"], ["tab", "clients"],
     ];
     expect(filter.predicate(query(key))).toBe(true);
+    expect(filter.predicate(query([...key, "fleet-detail"]))).toBe(true);
+    expect(filter.predicate(query([...networkCenterQueryKeys.building("actor-a", "org-b", "building-a"), "fleet-detail"]))).toBe(false);
+    expect(filter.predicate(query([...networkCenterQueryKeys.building("actor-b", "org-a", "building-a"), "fleet-detail"]))).toBe(false);
     for (const tail of candidates) {
       const name = tail[0] === "tab" ? tail[1] : tail[0];
       expect(filter.predicate(query([...key, ...tail])), name)

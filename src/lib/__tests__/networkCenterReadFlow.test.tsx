@@ -13,7 +13,6 @@ import {
   NETWORK_CENTER_REFRESH_OFFSET_MS as OFFSET,
 } from "@/lib/network-center/refreshPolicy";
 import {
-  FLEET_DETAIL_CONCURRENCY,
   type NetworkCenterRpcResult,
 } from "@/lib/network-center/supabaseRepository";
 
@@ -47,6 +46,7 @@ vi.mock("@/integrations/supabase/client", () => ({
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const FLEET = "network_center_list_fleet_v1";
+const BATCH = "network_center_fleet_details_v1";
 const BUILDING = "network_center_get_building_v1";
 const ARUBA = "network_center_list_aruba_v1";
 const H196A = "network_center_list_h196a_v1";
@@ -58,6 +58,11 @@ const EXECUTE = "network_center_execute_action_v1";
 const reply = (data: unknown): NetworkCenterRpcResult => ({ data, error: null });
 const denied = () => ({ data: null, error: { code: "42501", message: "private detail" } });
 const calls = (name: string) => fixture.handleRequest.mock.calls.filter(([rpc]) => rpc === name);
+const batchIds = () => calls(BATCH).map(([, args]) => args.p_building_ids as string[]);
+const initialBatch = () => {
+  expect(batchIds()).toEqual([rows.map(site => site.buildingId)]);
+  expect(calls(BUILDING)).toHaveLength(0);
+};
 const fleetKey = networkCenterQueryKeys.fleet("actor-a", ["org-a"]);
 const startClock = () => {
   vi.useFakeTimers();
@@ -121,6 +126,10 @@ let rows: NetworkCenterFleetItemDto[];
 let client: QueryClient;
 async function read(name: string, args: Record<string, unknown>): Promise<NetworkCenterRpcResult> {
   if (name === FLEET) return reply({ items: rows });
+  if (name === BATCH) return reply({ items: (args.p_building_ids as string[]).map(id => {
+    const { revisions: _, settings: __, ...item } = detail(rows.find(site => site.buildingId === id)!);
+    return item;
+  }).reverse() });
   if (name === BUILDING) return reply(detail(rows.find((item) => item.buildingId === args.p_building_id)!));
   if (name === ARUBA || name === H196A) return devicePage(Boolean(args.p_after_id), name === H196A);
   if ([CLIENTS, COMMANDS, AUDIT].includes(name)) return reply({ items: [], nextCursor: null });
@@ -152,6 +161,246 @@ afterEach(() => {
 });
 
 describe("Trung tâm mạng với QueryClient thật", () => {
+  it("24 tòa chỉ gọi danh sách và một lô chi tiết, không dùng bản gọn thay cấu hình khi vào tòa", async () => {
+    rows = Array.from({ length: 24 }, (_, i) => row(i + 1));
+    fixture.buildings = rows.map(site => ({ id: site.buildingId, name: site.buildingName, organization_id: "org-a" }));
+    const { result, rerender } = mount({});
+    await waitFor(() => expect(result.current.fleet[23]?.router.firmwareComparable).toBe(true));
+    expect(fixture.handleRequest.mock.calls.map(([name]) => name)).toEqual([FLEET, BATCH]);
+    expect(calls(BATCH)[0][1].p_building_ids).toEqual(rows.map(site => site.buildingId));
+    expect(result.current.fleet[5].router.id).toBe(id(106));
+    expect(result.current.fleet[5].settings).toBeNull();
+    rerender({ building: id(6), tab: "settings" });
+    await waitFor(() => expect(result.current.selectedBuilding?.settings).toBeTruthy());
+    expect(calls(BUILDING).map(([, args]) => args.p_building_id)).toEqual([id(6)]);
+    rerender({});
+    await waitFor(() => expect(result.current.fleet[5].router.firmwareComparable).toBe(true));
+    expect(calls(BATCH)).toHaveLength(1);
+  });
+
+  it("mở nhiều tòa rồi làm mới bảng vẫn chỉ dùng một lô, bản gọn mới không hồi sinh quyền cũ", async () => {
+    const { result, rerender } = mount({});
+    await waitFor(() => expect(result.current.fleet[11]?.router.firmwareComparable).toBe(true));
+    for (const n of [1, 3, 6]) {
+      rerender({ building: id(n), tab: "settings" });
+      await waitFor(() => expect(result.current.selectedBuilding?.settings).toBeTruthy());
+      rerender({});
+      await waitFor(() => expect(result.current.fleet[11].router.firmwareComparable).toBe(true));
+    }
+    expect(calls(BATCH)).toHaveLength(1);
+    const count = fixture.handleRequest.mock.calls.length;
+    fixture.handleRequest.mockImplementation(async (name, args) => {
+      const response = await read(name, args);
+      if (name === BATCH) {
+        const items = (response.data as { items: NetworkCenterBuildingDto[] }).items;
+        items.find(site => site.buildingId === id(1))!.rolloutState = "OFF";
+      }
+      if (name === BUILDING) return reply({ ...detail(rows[0]), rolloutState: "OFF" });
+      return response;
+    });
+    await act(async () => { await result.current.refreshAll(); });
+    await waitFor(() => expect(result.current.availableBuildings[0].rolloutState).toBe("OFF"));
+    expect(fixture.handleRequest.mock.calls.slice(count).map(([name]) => name).sort()).toEqual([BATCH, FLEET].sort());
+    rerender({ building: id(1), tab: "settings" });
+    expect(result.current.selectedBuilding?.rolloutState).not.toBe("EXECUTE");
+    await waitFor(() => expect(result.current.selectedBuilding?.rolloutState).toBe("OFF"));
+    expect(calls(BUILDING)).toHaveLength(4);
+  });
+
+  it("lô cũ về sau khi mất kết nối chỉ lấy lại đúng dòng thay đổi, không lật về trực tuyến", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const seen: string[] = [];
+    fixture.handleRequest.mockImplementation(async (name, args) => {
+      const response = await read(name, args);
+      if (name === BATCH && calls(BATCH).length === 1) await gate;
+      return response;
+    });
+    const { result } = mount({});
+    await waitFor(() => expect(calls(BATCH)).toHaveLength(1));
+    rows[2] = { ...rows[2], lifecycleStatus: "OFFLINE" };
+    rows[6] = { ...rows[6], activeClients: 144 };
+    await act(async () => client.invalidateQueries({ queryKey: fleetKey }));
+    await waitFor(() => expect(result.current.fleet[2]?.health).toBe("offline"));
+    release();
+    await waitFor(() => {
+      seen.push(result.current.fleet[2].health);
+      expect(result.current.isRefreshing).toBe(false);
+    });
+    expect(seen).not.toContain("online");
+    expect(result.current.fleet[2].health).toBe("offline");
+    expect(batchIds().slice(1)).toEqual([[id(3)]]);
+    expect(calls(BUILDING)).toHaveLength(0);
+  });
+
+  it("làm mới khi mọi tòa đổi CPU cùng lúc chỉ đọc một lô nếu kết quả đã khớp", async () => {
+    rows = Array.from({ length: 24 }, (_, i) => row(i + 1));
+    fixture.buildings = rows.map(site => ({ id: site.buildingId, name: site.buildingName, organization_id: "org-a" }));
+    const { result } = mount({});
+    await waitFor(() => expect(result.current.fleet[23]?.router.firmwareComparable).toBe(true));
+    initialBatch();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    fixture.handleRequest.mockImplementation(async (name, args) => {
+      const response = await read(name, args);
+      if (name === BATCH) await gate;
+      return response;
+    });
+    rows = rows.map(site => ({ ...site, cpuPercent: 51, routerosVersion: "7.4" }));
+    let refreshed!: Promise<void>;
+    act(() => { refreshed = result.current.refreshAll(); });
+    await waitFor(() => expect(result.current.fleetQuery.data?.[23].router.cpuPercent).toBe(51));
+    release();
+    await act(async () => { await refreshed; });
+    await waitFor(() => expect(result.current.fleet[23].router.firmware).toBe("7.4"));
+    expect(calls(BATCH)).toHaveLength(2);
+    expect(calls(BUILDING)).toHaveLength(0);
+  });
+
+  it("lô cũ không được ghi đè phiên bản mới dù tòa vẫn trực tuyến", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    fixture.handleRequest.mockImplementation(async (name, args) => {
+      const response = await read(name, args);
+      if (name === BATCH && calls(BATCH).length === 1) await gate;
+      return response;
+    });
+    const { result } = mount({});
+    await waitFor(() => expect(calls(BATCH)).toHaveLength(1));
+    rows[2] = { ...rows[2], routerosVersion: "7.3" };
+    rows[6] = { ...rows[6], activeClients: 144 };
+    await act(async () => client.invalidateQueries({ queryKey: fleetKey }));
+    await waitFor(() => expect(result.current.fleet[2]?.router.firmware).toBe("7.3"));
+    release();
+    await waitFor(() => expect(result.current.isRefreshing).toBe(false));
+    expect(result.current.fleet[2].router.firmware).toBe("7.3");
+    expect(batchIds().slice(1)).toEqual([[id(3)]]);
+  });
+
+  it.each(["overflow", "PGRST303"])("không dùng lại chi tiết cũ khi lô mới trả %s", async kind => {
+    const { result, rerender } = mount({ building: id(1), tab: "settings" });
+    await waitFor(() => expect(result.current.selectedBuilding?.settings).toBeTruthy());
+    rerender({});
+    await waitFor(() => expect(result.current.fleet[11]?.router.firmwareComparable).toBe(true));
+    fixture.handleRequest.mockImplementation(async (name, args) => {
+      if (name === BUILDING) return reply({ ...detail(rows[0]), rolloutState: "READ_ONLY" });
+      if (name !== BATCH) return read(name, args);
+      if (kind === "PGRST303") return { data: null, error: { code: kind, message: "no access" } };
+      return reply({ items: rows.map(site => site.buildingId === id(1)
+        ? { ...detail(site), overflow: { interfaces: true, incidents: false } } : detail(site)) });
+    });
+    await act(async () => { await result.current.refreshAll(); });
+    await waitFor(() => expect(result.current.fleet[0]?.detailError).toBeTruthy());
+    rerender({ building: id(1), tab: "settings" });
+    expect(result.current.selectedBuilding?.rolloutState).not.toBe("EXECUTE");
+    await waitFor(() => expect(result.current.selectedBuilding?.rolloutState).toBe("READ_ONLY"));
+    expect(calls(BUILDING)).toHaveLength(2);
+  });
+
+  it("hết lỗi quyền trên bảng sau khi mở đầy đủ thành công", async () => {
+    fixture.handleRequest.mockImplementation(async (name, args) => name === BATCH
+      ? read(name, { p_building_ids: (args.p_building_ids as string[]).filter(site => site !== id(1)) })
+      : read(name, args));
+    const { result, rerender } = mount({});
+    await waitFor(() => expect(result.current.fleet[0]?.detailError).toContain("không có quyền"));
+    rerender({ building: id(1), tab: "settings" });
+    await waitFor(() => expect(result.current.selectedBuilding?.settings).toBeTruthy());
+    rerender({});
+    await waitFor(() => expect(result.current.fleet[0]?.router.firmwareComparable).toBe(true));
+    expect(result.current.fleet[0].detailError).toBeFalsy();
+    expect(calls(BATCH)).toHaveLength(1);
+    expect(calls(BUILDING)).toHaveLength(1);
+  });
+
+  it("không dùng quyền từ bảng khi chi tiết đang mở đã bị từ chối", async () => {
+    fixture.handleRequest.mockImplementation(async (name, args) => name === BUILDING ? denied() : read(name, args));
+    const { result } = mount({ building: id(1), tab: "settings" });
+    await waitFor(() => expect(result.current.buildingQuery.isError).toBe(true));
+    await expect(result.current.acknowledgeIncident(id(1), id(57))).rejects.toMatchObject({ code: "42501" });
+    expect(calls("network_center_ack_incident_v1")).toHaveLength(0);
+  });
+
+  it("dòng thiếu quyền vẫn khóa ghi sau khi cuộn đi", async () => {
+    fixture.handleRequest.mockImplementation(async (name, args) => name === BATCH
+      ? read(name, { p_building_ids: (args.p_building_ids as string[]).filter(site => site !== id(1)) })
+      : read(name, args));
+    const { result, rerender } = mount({});
+    await waitFor(() => expect(result.current.fleet[0]?.detailError).toContain("không có quyền"));
+    rerender({ visible: new Set([id(2), id(3)]) });
+    await expect(result.current.acknowledgeIncident(id(1), id(57))).rejects.toMatchObject({ code: "42501" });
+    expect(result.current.fleet[0]?.detailError).toContain("không có quyền");
+    expect(calls("network_center_ack_incident_v1")).toHaveLength(0);
+  });
+
+  it("50 tòa chia theo thứ tự ưu tiên, mỗi lần tối đa 24 tòa", async () => {
+    rows = Array.from({ length: 50 }, (_, i) => row(i + 1));
+    fixture.buildings = rows.map(site => ({ id: site.buildingId, name: site.buildingName, organization_id: "org-a" }));
+    rows[49].openIncidents = 2;
+    rows[48].maintenanceActive = true;
+    const { result } = mount({});
+    await waitFor(() => expect(result.current.fleet[47]?.router.firmwareComparable).toBe(true));
+    expect(batchIds().map(group => group.length)).toEqual([24, 24, 2]);
+    expect(batchIds().flat()).toEqual([id(50), id(49), ...rows.slice(0, 48).map(site => site.buildingId)]);
+    expect(calls(BUILDING)).toHaveLength(0);
+  });
+
+  it("cách ly dòng tràn giới hạn, không mở quyền từ dòng tốt trong cùng lô", async () => {
+    fixture.handleRequest.mockImplementation(async (name, args) => name !== BATCH ? read(name, args)
+      : reply({ items: [
+          { ...detail(rows[0]), overflow: { interfaces: false, incidents: true } },
+          { ...detail(rows[1]), rolloutState: "OFF" },
+          detail(rows[2]),
+        ] }));
+    const { result } = mount({ visible: new Set([id(1), id(2), id(3)]) });
+    await waitFor(() => expect(result.current.fleet[2]?.router.firmwareComparable).toBe(true));
+    expect(result.current.fleet[0].detailError).toContain("Không thể đọc đủ");
+    expect(result.current.fleet[1].rolloutState).toBe("OFF");
+    expect(result.current.availableBuildings[1].rolloutState).toBe("OFF");
+    expect(calls(BUILDING)).toHaveLength(0);
+    expect(calls(BATCH)).toHaveLength(1);
+  });
+
+  it.each([1, 99])("không ghép phản hồi lẫn tòa sai hoặc lặp mã %s", async wrong => {
+    fixture.handleRequest.mockImplementation(async (name, args) => name !== BATCH ? read(name, args)
+      : reply({ items: [detail(row(1)), detail(row(wrong))] }));
+    const { result } = mount({ visible: new Set([id(1), id(2)]) });
+    await waitFor(() => expect(result.current.fleet[0]?.detailError).toBeTruthy());
+    expect(result.current.fleet[1].detailError).toBeTruthy();
+    expect(result.current.fleet[0].router.firmwareComparable).toBe(false);
+    expect(calls(BUILDING)).toHaveLength(0);
+    expect(calls(BATCH)).toHaveLength(1);
+  });
+
+  it("không chia lô bị từ chối thành nhiều yêu cầu, không gọi lại tòa đã mất quyền", async () => {
+    fixture.handleRequest.mockImplementation(async (name, args) => name === BATCH ? denied() : read(name, args));
+    const { result, rerender } = mount({});
+    await waitFor(() => expect(result.current.fleet[1]?.detailError).toContain("không có quyền"));
+    rerender({ visible: new Set([id(2)]) });
+    expect(result.current.fleet[1]?.detailError).toContain("không có quyền");
+    expect(calls(BATCH)).toHaveLength(1);
+    expect(calls(BUILDING)).toHaveLength(0);
+    expect(result.current.fleet[1].router.firmwareComparable).toBe(false);
+  });
+
+  it("bỏ dòng đã cuộn đi mà không hủy cả lô, hủy ngay khi không còn ai xem", async () => {
+    rows = Array.from({ length: 50 }, (_, i) => row(i + 1));
+    fixture.buildings = rows.map(site => ({ id: site.buildingId, name: site.buildingName, organization_id: "org-a" }));
+    fixture.handleRequest.mockImplementation(async (name, args, signal) => {
+      if (name !== BATCH) return read(name, args);
+      return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+    });
+    const { rerender } = mount({});
+    await waitFor(() => expect(calls(BATCH)).toHaveLength(1));
+    expect(calls(BATCH)[0][1].p_building_ids).toHaveLength(24);
+    const shared = calls(BATCH)[0][2];
+    rerender({ visible: new Set([id(2)]) });
+    expect(shared.aborted).toBe(false);
+    rerender({ tab: "camera-alerts" });
+    await waitFor(() => expect(shared.aborted).toBe(true));
+    expect(calls(BATCH)).toHaveLength(1);
+    expect(calls(BUILDING)).toHaveLength(0);
+  });
+
   it("tuổi mẫu và sao lưu tăng cục bộ, đúng mốc 30 phút mới đọc lại mỗi nguồn đang xem một lần", async () => {
     startClock();
     rows[0].lastSeenAt = new Date(Date.now() - 5_000).toISOString();
@@ -187,7 +436,7 @@ describe("Trung tâm mạng với QueryClient thật", () => {
     await advance(60_000);
     expect(result.current.fleet[0]).toMatchObject({ backupAgeHours: 31, backupStatus: "stale" });
     expect(calls(FLEET)).toHaveLength(1);
-    expect(calls(BUILDING)).toHaveLength(12);
+    initialBatch();
   });
 
   it("12 tòa giữ nguyên chỉ cần thêm một lượt danh sách mỗi 30 phút", async () => {
@@ -196,13 +445,13 @@ describe("Trung tâm mạng với QueryClient thật", () => {
     await advance(50);
     await advance(500);
     expect(result.current.fleet[11]?.router.firmwareComparable).toBe(true);
-    expect(calls(BUILDING)).toHaveLength(12);
+    initialBatch();
     await advance(INTERVAL);
     expect(calls(FLEET)).toHaveLength(2);
-    expect(calls(BUILDING)).toHaveLength(12);
+    initialBatch();
     await advance(INTERVAL);
     expect(calls(FLEET)).toHaveLength(3);
-    expect(calls(BUILDING)).toHaveLength(12);
+    initialBatch();
   });
 
   it("vào thẳng một tòa chỉ đọc danh sách gọn và chi tiết đúng tòa, mỗi mục tự tải dữ liệu cần", async () => {
@@ -272,20 +521,21 @@ describe("Trung tâm mạng với QueryClient thật", () => {
     expect(calls(BUILDING)).toHaveLength(1);
   });
 
-  it("hiện số tổng trước, giới hạn đọc đồng thời, bỏ tòa rỗng và dùng lại chi tiết khi mở tòa", async () => {
+  it("hiện số tổng trước, bỏ tòa rỗng và chỉ báo lỗi dòng bị từ chối trong lô", async () => {
     rows[0] = { ...row(1), routerId: null, arubaCount: 0 };
     rows[1] = { ...row(2), openIncidents: 2 };
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
     fixture.handleRequest.mockImplementation(async (name, args) => {
-      if (name === BUILDING) {
+      if (name === BATCH) {
         await gate;
-        if (args.p_building_id === id(2)) return denied();
+        const ids = (args.p_building_ids as string[]).filter(key => key !== id(2));
+        return read(name, { p_building_ids: ids });
       }
       return read(name, args);
     });
     const { result, rerender } = mount({});
-    await waitFor(() => expect(calls(BUILDING)).toHaveLength(FLEET_DETAIL_CONCURRENCY));
+    await waitFor(() => expect(calls(BATCH)).toHaveLength(1));
     expect(result.current.fleet).toHaveLength(12);
     expect(result.current.fleetCountsById.get(id(2))?.openIncidents).toBe(2);
     expect(result.current.loadingFleetDetailIds.size).toBe(11);
@@ -297,10 +547,12 @@ describe("Trung tâm mạng với QueryClient thật", () => {
     expect(result.current.fleet[1].detailError).toContain("không có quyền");
     expect(result.current.fleet[1].detailError).not.toContain("private detail");
     expect(result.current.fleet[2].router.firmwareComparable).toBe(true);
-    expect(calls(BUILDING)).toHaveLength(11);
+    expect(batchIds()).toEqual([rows.slice(1).map(item => item.buildingId)]);
+    expect(calls(BUILDING)).toHaveLength(0);
     rerender({ building: id(3), tab: "interfaces" });
-    expect(result.current.selectedBuilding?.buildingId).toBe(id(3));
-    expect(calls(BUILDING)).toHaveLength(11);
+    await waitFor(() => expect(result.current.selectedBuilding?.buildingId).toBe(id(3)));
+    expect(calls(BUILDING)).toHaveLength(1);
+    expect(calls(BUILDING)[0][1].p_building_id).toBe(id(3));
   });
 
   it("đường dẫn sai chỉ lấy danh sách gọn cho nút chuyển tòa, không đọc chi tiết sự cố", async () => {
@@ -315,20 +567,24 @@ describe("Trung tâm mạng với QueryClient thật", () => {
     expect(result.current.isLoadingFleetDetails).toBe(false);
     expect(calls(BUILDING)).toHaveLength(0);
     rerender({ visible: new Set([id(2)]) });
-    await waitFor(() => expect(calls(BUILDING)).toHaveLength(2));
+    expect(calls(BATCH)).toHaveLength(0);
+    await waitFor(() => expect(batchIds()).toEqual([[id(1), id(2)]]));
     expect(calls(FLEET)).toHaveLength(1);
   });
 
   it("hủy cả lượt đang chạy và hàng đợi khi rời bảng để mở cài đặt camera", async () => {
+    rows = Array.from({ length: 50 }, (_, i) => row(i + 1));
+    fixture.buildings = rows.map(site => ({ id: site.buildingId, name: site.buildingName, organization_id: "org-a" }));
     fixture.handleRequest.mockImplementation(async (name, args, signal) => {
-      if (name !== BUILDING) return read(name, args);
+      if (name !== BATCH) return read(name, args);
       return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
     });
     const { rerender } = mount({});
-    await waitFor(() => expect(calls(BUILDING)).toHaveLength(FLEET_DETAIL_CONCURRENCY));
+    await waitFor(() => expect(calls(BATCH)).toHaveLength(1));
     rerender({ tab: "camera-alerts" });
-    await waitFor(() => expect(calls(BUILDING).every(([, , signal]) => signal.aborted)).toBe(true));
-    expect(calls(BUILDING)).toHaveLength(FLEET_DETAIL_CONCURRENCY);
+    await waitFor(() => expect(calls(BATCH)[0][2].aborted).toBe(true));
+    expect(calls(BATCH)).toHaveLength(1);
+    expect(calls(BUILDING)).toHaveLength(0);
     expect(calls(FLEET)).toHaveLength(1);
   });
 
@@ -362,7 +618,7 @@ describe("Trung tâm mạng với QueryClient thật", () => {
     const { result, rerender } = mount({ visible: new Set([id(1), id(2)]) });
     await waitFor(() => expect(result.current.fleet[4]?.router.firmwareComparable).toBe(true));
     expect(result.current.fleet).toHaveLength(12);
-    expect(calls(BUILDING).map(([, args]) => args.p_building_id)).toEqual([id(4), id(5), id(2)]);
+    expect(batchIds()).toEqual([[id(4), id(5), id(2)]]);
     expect(result.current.isLoadingFleetDetails).toBe(false);
     expect(result.current.loadingFleetDetailIds.size).toBe(0);
     expect(result.current.deferredFleetDetailIds.size).toBe(8);
@@ -371,7 +627,7 @@ describe("Trung tâm mạng với QueryClient thật", () => {
     rerender({ visible: new Set([id(1), id(2), id(3)]) });
     await waitFor(() => expect(result.current.fleet[2].router.firmwareComparable).toBe(true));
     expect(result.current.deferredFleetDetailIds.has(id(3))).toBe(false);
-    expect(calls(BUILDING).map(([, args]) => args.p_building_id)).toEqual([id(4), id(5), id(2), id(3)]);
+    expect(batchIds()).toEqual([[id(4), id(5), id(2)], [id(3)]]);
   });
 
   it("sau sự cố và bảo trì, đọc dòng người dùng đang xem trước các hàng đệm", async () => {
@@ -379,7 +635,7 @@ describe("Trung tâm mạng với QueryClient thật", () => {
     rows[2] = { ...row(3), maintenanceActive: true };
     const { result } = mount({ visible: new Set([id(6), id(5), id(7), id(4), id(8)]) });
     await waitFor(() => expect(result.current.fleet[7]?.router.firmwareComparable).toBe(true));
-    expect(calls(BUILDING).map(([, args]) => args.p_building_id)).toEqual([2, 3, 6, 5, 7, 4, 8].map(id));
+    expect(batchIds()).toEqual([[2, 3, 6, 5, 7, 4, 8].map(id)]);
   });
 
   it("ngừng tải các hàng đã lướt qua, vẫn giữ dữ liệu mới để bộ lọc không nhảy", async () => {
@@ -387,24 +643,25 @@ describe("Trung tâm mạng với QueryClient thật", () => {
     await waitFor(() => expect(result.current.fleet[0]?.router.firmwareComparable).toBe(true));
     const waiting: AbortSignal[] = [];
     fixture.handleRequest.mockImplementation(async (name, args, signal) => {
-      if (name === BUILDING && args.p_building_id !== id(12)) {
+      if (name === BATCH) {
         waiting.push(signal);
         await new Promise<void>(resolve => signal.addEventListener("abort", () => resolve(), { once: true }));
       }
       return read(name, args);
     });
     rerender({ visible: new Set(rows.slice(1, 11).map(item => item.buildingId)) });
-    await waitFor(() => expect(waiting).toHaveLength(FLEET_DETAIL_CONCURRENCY));
+    await waitFor(() => expect(waiting).toHaveLength(1));
     rerender({ visible: new Set([id(12)]) });
     await waitFor(() => expect(result.current.fleet[11]?.router.firmwareComparable).toBe(true));
     expect(waiting.every(signal => signal.aborted)).toBe(true);
-    expect(calls(BUILDING)).toHaveLength(2 + FLEET_DETAIL_CONCURRENCY);
+    expect(calls(BUILDING)).toHaveLength(2);
+    expect(batchIds()).toEqual([rows.slice(1, 11).map(item => item.buildingId)]);
     expect(result.current.fleet[0]?.router.firmwareComparable).toBe(true);
     await act(async () => { await result.current.refreshAll(); });
-    expect(calls(BUILDING).slice(2 + FLEET_DETAIL_CONCURRENCY).map(([, args]) => args.p_building_id)).toEqual([id(12)]);
+    expect(calls(BUILDING).slice(2).map(([, args]) => args.p_building_id)).toEqual([id(12)]);
     rerender({ visible: new Set([id(1)]) });
     expect(result.current.fleet[0]?.router.firmwareComparable).toBe(true);
-    expect(calls(BUILDING)).toHaveLength(3 + FLEET_DETAIL_CONCURRENCY);
+    expect(calls(BUILDING)).toHaveLength(3);
   });
 
   it("mở tòa trong lúc đang tải chi tiết sẽ giữ đúng yêu cầu của tòa đó", async () => {
@@ -414,41 +671,44 @@ describe("Trung tâm mạng với QueryClient thật", () => {
       if (name === BUILDING) await gate;
       return read(name, args);
     });
-    const { result, rerender } = mount({});
-    await waitFor(() => expect(calls(BUILDING)).toHaveLength(FLEET_DETAIL_CONCURRENCY));
+    const { result, rerender } = mount({ visible: new Set([id(1)]) });
+    await waitFor(() => expect(calls(BUILDING)).toHaveLength(1));
     rerender({ building: id(1), tab: "settings" });
     release();
     await waitFor(() => expect(result.current.selectedBuilding?.buildingId).toBe(id(1)));
     expect(calls(BUILDING).filter(([, args]) => args.p_building_id === id(1))).toHaveLength(1);
-    expect(calls(BUILDING)).toHaveLength(FLEET_DETAIL_CONCURRENCY);
+    expect(calls(BUILDING)).toHaveLength(1);
   });
 
   it("làm mới khi ở Cài đặt không đánh dấu cũ các tòa khác khi quay ra", async () => {
     const { result, rerender } = mount({});
     await waitFor(() => expect(result.current.fleet[11]?.router.firmwareComparable).toBe(true));
     rerender({ building: id(2), tab: "settings" });
-    expect(result.current.selectedBuilding?.buildingId).toBe(id(2));
+    await waitFor(() => expect(result.current.selectedBuilding?.buildingId).toBe(id(2)));
     await act(async () => { await result.current.refreshAll(); });
-    expect(calls(BUILDING)).toHaveLength(13);
+    expect(calls(BATCH)).toHaveLength(1);
+    expect(calls(BUILDING)).toHaveLength(2);
     expect(calls(BUILDING).at(-1)?.[1].p_building_id).toBe(id(2));
     rerender({});
     await waitFor(() => expect(result.current.isRefreshing).toBe(false));
-    expect(calls(BUILDING)).toHaveLength(13);
+    expect(calls(BUILDING)).toHaveLength(2);
+    expect(calls(BATCH)).toHaveLength(1);
     expect(calls(FLEET)).toHaveLength(2);
   });
 
   it("nhịp làm tươi chỉ đọc chi tiết tòa vừa có dữ liệu mới, không quét lại toàn bảng", async () => {
     const { result } = mount({});
     await waitFor(() => expect(result.current.fleet[0]?.router.firmwareComparable).toBe(true));
-    expect(calls(BUILDING)).toHaveLength(12);
+    initialBatch();
     rows[3] = { ...row(4), activeClients: 31 };
     await act(async () => client.invalidateQueries({ queryKey: fleetKey }));
     await waitFor(() => expect(result.current.fleet[3].activeClients).toBe(31));
-    expect(calls(BUILDING)).toHaveLength(12);
+    initialBatch();
     rows[3] = { ...row(4), lastSeenAt: "2026-09-18T00:01:00Z" };
     await act(async () => client.invalidateQueries({ queryKey: fleetKey }));
-    await waitFor(() => expect(calls(BUILDING)).toHaveLength(13));
-    expect(calls(BUILDING).at(-1)?.[1].p_building_id).toBe(id(4));
+    await waitFor(() => expect(calls(BATCH)).toHaveLength(2));
+    expect(batchIds()[1]).toEqual([id(4)]);
+    expect(calls(BUILDING)).toHaveLength(0);
   });
 
   it("chỉ nạp lại tòa mất kết nối rồi phục hồi dù mẫu gần nhất vẫn báo khỏe", async () => {
@@ -465,7 +725,7 @@ describe("Trung tâm mạng với QueryClient thật", () => {
         health, router: { lifecycleStatus, firmwareComparable: true },
       }));
       await waitFor(() => expect(result.current.isRefreshing).toBe(false));
-      expect(calls(BUILDING).slice(12).map(([, args]) => args.p_building_id))
+      expect(batchIds().slice(1).flat())
         .toEqual(lifecycleStatus === "OFFLINE" ? [id(4)] : [id(4), id(4)]);
     }
   });
@@ -487,6 +747,44 @@ describe("Trung tâm mạng với QueryClient thật", () => {
     expect(pending).toMatchObject({ health: "offline", router: { lifecycleStatus: "OFFLINE" } });
     await waitFor(() => expect(result.current.isRefreshing).toBe(false));
     expect(calls(BUILDING)).toHaveLength(2);
+  });
+
+  it("mất riêng quyền xem tòa cùng công ty thì ẩn ngay cả bản gọn và chặn thao tác", async () => {
+    const { result, rerender } = mount({});
+    await waitFor(() => expect(result.current.fleet[0]?.router.firmwareComparable).toBe(true));
+    initialBatch();
+    expect(result.current.canExecuteBuilding(id(1))).toBe(true);
+    fixture.buildings = fixture.buildings.filter(site => site.id !== id(1));
+    rerender({});
+    expect(result.current.fleet.some(site => site.buildingId === id(1))).toBe(false);
+    expect(result.current.availableBuildings.some(site => site.id === id(1))).toBe(false);
+    expect(result.current.canExecuteBuilding(id(1))).toBe(false);
+    await expect(result.current.acknowledgeIncident(id(1), id(57))).rejects.toMatchObject({ code: "42501" });
+    rerender({ building: id(1), tab: "settings" });
+    expect(result.current.selectedBuilding).toBeNull();
+    expect(calls(BUILDING)).toHaveLength(0);
+    expect(calls(BATCH)).toHaveLength(1);
+  });
+
+  it("danh sách về sau lô chỉ đồng bộ lại tòa còn lệch phiên bản đích", async () => {
+    const { result } = mount({});
+    await waitFor(() => expect(result.current.fleet[2]?.router.firmwareComparable).toBe(true));
+    initialBatch();
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    fixture.handleRequest.mockImplementation(async (name, args) => {
+      if (name === FLEET) await gate;
+      return read(name, args);
+    });
+    rows[1] = { ...rows[1], cpuPercent: 51 };
+    let refreshed!: Promise<void>;
+    act(() => { refreshed = result.current.refreshAll(); });
+    await waitFor(() => expect(result.current.fleet[1].router.cpuPercent).toBe(51));
+    rows[2] = { ...rows[2], targetFirmware: "7.4" };
+    release();
+    await act(async () => { await refreshed; });
+    await waitFor(() => expect(result.current.fleet[2].router.targetFirmware).toBe("7.4"));
+    expect(batchIds().slice(2)).toEqual([[id(3)]]);
   });
 
   it("làm mới song song không đọc lặp chi tiết đã về trước danh sách", async () => {
@@ -534,10 +832,12 @@ describe("Trung tâm mạng với QueryClient thật", () => {
     // Chi tiết ưu tiên identity_name của thiết bị, danh sách dùng display_name.
     rows[0] = { ...rows[0], routerIdentity: "Tên khai báo", routerModel: null, routerosVersion: null };
     fixture.handleRequest.mockImplementation(async (name, args) => {
-      if (name !== BUILDING || args.p_building_id !== id(1)) return read(name, args);
-      const site = detail(rows[0]);
-      site.router!.identity = "Tên từ thiết bị";
-      return reply(site);
+      const response = await read(name, args);
+      if (name === BATCH) {
+        const site = (response.data as { items: NetworkCenterBuildingDto[] }).items.find(item => item.buildingId === id(1));
+        if (site?.router) site.router.identity = "Tên từ thiết bị";
+      }
+      return response;
     });
     const { result } = mount({});
     await waitFor(() => expect(result.current.fleet[11]?.router.firmwareComparable).toBe(true));
@@ -560,7 +860,7 @@ describe("Trung tâm mạng với QueryClient thật", () => {
     rows[8] = { ...rows[8], activeClients: 15 };
     await act(async () => client.invalidateQueries({ queryKey: fleetKey }));
     await waitFor(() => expect(result.current.fleet[8].activeClients).toBe(15));
-    expect(calls(BUILDING).slice(12).map(([, args]) => args.p_building_id)).toEqual([2, 3, 4, 5, 6, 7, 8].map(id));
+    expect(batchIds().slice(1)).toEqual([[2, 3, 4, 5, 6, 7, 8].map(id)]);
   });
 
   it("đánh dấu dòng đã đổi ngoài màn hình khi mở tòa khác, chỉ đọc lại lúc cuộn vào", async () => {
@@ -574,11 +874,13 @@ describe("Trung tâm mạng với QueryClient thật", () => {
     expect(result.current.fleet[0].router.identity).toBe("Tên mới");
     expect(result.current.deferredFleetDetailIds.has(id(1))).toBe(true);
     expect(result.current.deferredFleetDetailIds.has(id(3))).toBe(false);
-    expect(calls(BUILDING)).toHaveLength(3);
+    expect(calls(BUILDING)).toHaveLength(1);
+    expect(batchIds()).toEqual([[1, 2, 3].map(id)]);
     rerender({ visible: new Set([id(1), id(2)]) });
     await waitFor(() => expect(result.current.fleet[0].router.firmwareComparable).toBe(true));
     expect(result.current.fleet[0].router.firmware).toBe("7.3");
-    expect(calls(BUILDING).map(([, args]) => args.p_building_id)).toEqual([1, 2, 3, 1].map(id));
+    expect(calls(BUILDING)).toHaveLength(1);
+    expect(batchIds()).toEqual([[1, 2, 3].map(id), [id(1)]]);
   });
 
   it("không tính router đã vô hiệu hóa hoặc đang thiết lập là trực tuyến", async () => {

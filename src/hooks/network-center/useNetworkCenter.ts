@@ -24,9 +24,10 @@ import type {
 import { resolveNetworkActor } from "@/lib/network-center/actorIdentity";
 import { DemoNetworkCenterRepository } from "@/lib/network-center/demoRepository";
 import {
-  mergeNetworkCenterBuilding, networkRouterStatusMatches, refreshNetworkBuildingAge,
-  type NetworkCenterBuildingDto,
+  fleetDetailFromBuilding, mergeNetworkCenterBuilding, networkRouterStatusMatches, refreshNetworkBuildingAge,
+  type NetworkCenterBuildingDto, type NetworkFleetDetailDto,
 } from "@/lib/network-center/dto";
+import { createFleetDetailBatch } from "@/lib/network-center/fleetDetailBatch";
 import { createIntentRegistry } from "@/lib/network-center/intentRegistry";
 import { isMaintenanceActive, type NetworkCenterTab } from "@/lib/network-center/model";
 import { networkCenterQueryKeys } from "@/lib/network-center/queryKeys";
@@ -121,25 +122,25 @@ function normalizeId(value: string | undefined): string {
 async function readScopedList<T>(
   { client, queryKey, signal }: Pick<QueryFunctionContext, "client" | "queryKey" | "signal">,
   request: Promise<T>,
-  otherAuditKey?: readonly unknown[],
+  relatedKey?: readonly unknown[],
 ) {
   try {
     return await request;
   } catch (error) {
     if (!signal.aborted && error instanceof NetworkCenterRepositoryError
-      && (error.code === "42501" || error.code === "PGRST301" || error.code === "PGRST302")) {
+      && (error.code === "42501" || error.code === "PGRST301" || error.code === "PGRST302" || error.code === "PGRST303")) {
       const query = client.getQueryCache().find({ queryKey, exact: true });
       if (query?.state.data !== undefined) {
         query.setState({ data: undefined, dataUpdatedAt: 0, fetchMeta: null });
       }
-      // Tổng quan và Nhật ký cùng đọc một RPC với hai giới hạn khác nhau.
-      if (otherAuditKey) client.removeQueries({ queryKey: otherAuditKey, exact: true, type: "inactive" });
+      // Các bản đọc khác kích thước của cùng một dữ liệu đều phải bị thu hồi.
+      if (relatedKey) client.removeQueries({ queryKey: relatedKey, exact: true, type: "inactive" });
     }
     throw error;
   }
 }
 
-function mergeDetail(summary: NetworkBuilding, detail: NetworkCenterBuildingDto) {
+function mergeDetail(summary: NetworkBuilding, detail: NetworkCenterBuildingDto | NetworkFleetDetailDto) {
   const building = mergeNetworkCenterBuilding(summary, detail, [], [], [], []);
   // Hai RPC có thể kết thúc theo thứ tự bất kỳ. Chi tiết cũ không được mở
   // nút thực thi khi danh sách vừa chuyển tòa sang chỉ đọc hoặc tắt (và ngược lại).
@@ -155,38 +156,51 @@ function mergeDetail(summary: NetworkBuilding, detail: NetworkCenterBuildingDto)
 // hoặc cuộn ra ngoài màn hình. Chỉ so các trường bị chi tiết ghi đè.
 type FleetSummary = NetworkFleetRow & { detailChangedAt?: number };
 
-function markFleetChanges(rows: FleetSummary[], previous: FleetSummary[] | undefined, startedAt: number) {
+const BUILDING_FIELDS = ["health", "buildingName", "roomsCount"] as const;
+const ROUTER_FIELDS = ["lifecycleStatus", "identity", "model", "firmware", "targetFirmware", "cpuPercent", "memoryPercent"] as const;
+
+function summaryChanged(row: FleetSummary, previous: FleetSummary, incoming?: NetworkBuilding) {
+  // Chỉ đối chiếu các trường đổi giữa hai lượt đọc danh sách. Hai nguồn
+  // có thể dùng tên hiển thị khác nhau cho cùng một router.
+  return BUILDING_FIELDS.some(key => row[key] !== previous[key] && (!incoming || row[key] !== incoming[key]))
+    || ROUTER_FIELDS.some(key => row.router[key] !== previous.router[key]
+      && (!incoming || row.router[key] !== incoming.router[key]));
+}
+
+function markFleetChanges(
+  rows: FleetSummary[],
+  previous: FleetSummary[] | undefined,
+  startedAt: number,
+  cachedDetail: (id: string) => { data?: NetworkFleetDetailDto; dataUpdatedAt: number } | undefined,
+) {
   if (!previous?.length) return rows;
   const byId = new Map(previous.map(row => [row.buildingId, row]));
   for (const row of rows) {
     const before = byId.get(row.buildingId);
     if (!before) continue;
-    // So hai lần đọc cùng nguồn. RPC chi tiết ưu tiên identity_name, còn
-    // danh sách dùng display_name và có thể dùng nhãn thay cho firmware null.
-    if (row.health !== before.health || row.router.lifecycleStatus !== before.router.lifecycleStatus
-      || row.buildingName !== before.buildingName || row.roomsCount !== before.roomsCount
-      || row.router.identity !== before.router.identity || row.router.model !== before.router.model
-      || row.router.firmware !== before.router.firmware || row.router.targetFirmware !== before.router.targetFirmware
-      || row.router.cpuPercent !== before.router.cpuPercent || row.router.memoryPercent !== before.router.memoryPercent) {
-      // Dùng lúc bắt đầu đọc để không yêu cầu lại chi tiết đã tải xong
-      // trong cùng lượt Làm mới song song nhưng về trước danh sách.
-      row.detailChangedAt = startedAt;
+    if (summaryChanged(row, before)) {
+      // Chi tiết có thể về trước danh sách trong cùng một lượt làm mới.
+      // Chỉ đánh dấu cũ nếu trường vừa thay đổi vẫn chưa khớp.
+      const state = cachedDetail(row.buildingId);
+      row.detailChangedAt = state?.data && state.dataUpdatedAt >= startedAt
+        && summaryChanged(row, before, mergeDetail(row, state.data)) ? Date.now() : startedAt;
     } else if (before.detailChangedAt !== undefined) row.detailChangedAt = before.detailChangedAt;
   }
   return rows;
 }
 
-function fleetDetailOutdated(row: FleetSummary, detail: NetworkCenterBuildingDto, detailUpdatedAt: number) {
-  return (row.detailChangedAt ?? 0) > detailUpdatedAt
-    || !networkRouterStatusMatches(row, detail.router)
+function fleetDetailOutdated(row: FleetSummary, detail: NetworkFleetDetailDto, detailUpdatedAt: number, previous?: FleetSummary) {
+  return !networkRouterStatusMatches(row, detail.router)
     || row.rolloutState !== detail.rolloutState
     || row.openIncidents !== detail.incidents.filter((item) => item.status.toUpperCase() !== "RESOLVED").length
     || row.maintenanceActive !== isMaintenanceActive(detail.maintenance)
     || Boolean(row.lastSeenAt && (!detail.router?.lastSeenAt
-      || Date.parse(row.lastSeenAt) > Date.parse(detail.router.lastSeenAt)));
+      || Date.parse(row.lastSeenAt) > Date.parse(detail.router.lastSeenAt)))
+    || ((row.detailChangedAt ?? 0) > detailUpdatedAt
+      && (!previous || summaryChanged(row, previous, mergeDetail(row, detail))));
 }
 
-// Bảng danh sách xem cùng một bản chi tiết với trang tòa. Chỉ các tòa có
+// Bảng dùng lại bản đầy đủ đã mở, nhưng không làm ngược lại. Chỉ các tòa có
 // router, sự cố hoặc lịch bảo trì mới đặt yêu cầu. Không giữ observer của
 // các tòa khác khi người dùng đi vào một tòa hay mở cài đặt camera.
 function useFleetDetails(
@@ -194,27 +208,42 @@ function useFleetDetails(
   rows: FleetSummary[],
   actorId: string,
   buildings: Map<string, PhysicalBuildingRecord>,
+  fleetKey: readonly unknown[],
   summaryUpdatedAt: number,
   visibleIds?: ReadonlySet<string>,
 ) {
   const queryClient = useQueryClient();
-  const enqueue = useMemo(() => enabled ? createFleetDetailQueue() : null, [enabled]);
+  const queue = useMemo(() => {
+    if (!enabled || !actorId) return null;
+    const enqueue = createFleetDetailQueue();
+    const batch = createFleetDetailBatch((ids, signal) =>
+      enqueue(() => supabaseNetworkCenterRepository.fetchFleetDetails(ids, signal), signal));
+    return { enqueue, batch };
+  }, [enabled, actorId]);
   const { targets, deferredFleetDetailIds, cached, cachedRestrictions } = useMemo(() => {
     const deferred = new Set<string>();
     const cached: Record<string, NetworkBuilding> = {};
     const cachedRestrictions: Record<string, NetworkBuilding["rolloutState"]> = {};
-    const keyFor = (row: NetworkFleetRow) => networkCenterQueryKeys.building(
-      actorId, buildings.get(normalizeId(row.buildingId))?.organizationId ?? "unscoped", row.buildingId,
-    );
+    const keyFor = (row: NetworkFleetRow, group = false) => {
+      const full = networkCenterQueryKeys.building(
+        actorId, buildings.get(normalizeId(row.buildingId))?.organizationId ?? "unscoped", row.buildingId,
+      );
+      const compact = [...full, "fleet-detail"] as const;
+      if (queryClient.getQueryState(compact)) return compact;
+      if (!group || queryClient.getQueryState(full)?.status === "error") return full;
+      return compact;
+    };
     const requested: FleetSummary[] = [];
-    if (enqueue) {
+    if (queue) {
       for (const row of rows) {
         if (!row.detailNeeded) continue;
         if (visibleIds && !row.openIncidents && !row.maintenanceActive && !visibleIds.has(row.buildingId)) {
           // Bỏ theo dõi để hủy cả tác vụ đang xếp hàng. Dùng lại chi tiết còn khớp
           // để một dòng vừa bị lọc ra không lập tức nhảy trở lại với số liệu cũ.
-          const state = queryClient.getQueryState<NetworkCenterBuildingDto>(keyFor(row));
-          if (state?.status === "success" && !state.isInvalidated && state.data
+          const state = queryClient.getQueryState<NetworkFleetDetailDto>(keyFor(row));
+          if (state?.status === "error") {
+            cached[row.buildingId] = { ...row, detailError: state.error?.message || "Không thể đọc chi tiết tòa nhà." };
+          } else if (state?.status === "success" && !state.isInvalidated && state.data
             && (state.dataUpdatedAt >= summaryUpdatedAt || !fleetDetailOutdated(row, state.data, state.dataUpdatedAt))) {
             const site = mergeDetail(row, state.data);
             cached[row.buildingId] = site;
@@ -231,25 +260,58 @@ function useFleetDetails(
       || Number(b.maintenanceActive) - Number(a.maintenanceActive)
       || (priority.get(a.buildingId) ?? 0) - (priority.get(b.buildingId) ?? 0));
     return {
-      targets: requested.map((row) => ({ row, queryKey: keyFor(row) })),
+      targets: requested.map((row) => ({ row, queryKey: keyFor(row, requested.length > 1) })),
       deferredFleetDetailIds: deferred as ReadonlySet<string>,
       cached, cachedRestrictions,
     };
-  }, [actorId, buildings, enqueue, queryClient, rows, summaryUpdatedAt, visibleIds]);
-  const queries = useMemo(() => targets.map(({ row, queryKey }) => ({
-    queryKey,
-    queryFn: ({ signal }: QueryFunctionContext) => enqueue!(
-      () => supabaseNetworkCenterRepository.fetchBuildingDto(row.buildingId, signal),
-      signal,
-      // Chỉ gom lần đọc đầu. Thay đổi quyền, lỗi và các lần cập nhật
-      // số liệu đã có phải phản ánh ngay cả khi đang tải tòa khác.
-      detail => detail.rolloutState === row.rolloutState && !queryClient.getQueryData(queryKey),
-    ),
-    select: (detail: NetworkCenterBuildingDto) => mergeDetail(row, detail),
-    notifyOnChangeProps: ["data", "isError", "error", "isFetching"] satisfies (keyof UseQueryResult)[],
-    meta: { errorDisplay: "inline" },
-    ...READ_POLICY,
-  })), [enqueue, queryClient, targets]);
+  }, [actorId, buildings, queue, queryClient, rows, summaryUpdatedAt, visibleIds]);
+  const queries = useMemo(() => targets.map(({ row, queryKey }) => {
+    const full = queryKey.length > 5 ? queryKey.slice(0, 5) : undefined;
+    // Mượn dữ liệu đã mở nhưng không đăng ký N lượt đọc đầy đủ khi làm mới bảng.
+    const seed = full && !queryClient.getQueryState(queryKey)
+      ? queryClient.getQueryState<NetworkCenterBuildingDto>(full) : undefined;
+    const reuse = seed?.status === "success" && !seed.isInvalidated && seed.data
+      && (seed.dataUpdatedAt >= summaryUpdatedAt || !fleetDetailOutdated(row, seed.data, seed.dataUpdatedAt));
+    return {
+      queryKey,
+      ...(reuse && seed.data ? {
+        initialData: fleetDetailFromBuilding(seed.data),
+        initialDataUpdatedAt: seed.dataUpdatedAt,
+      } : {}),
+      queryFn: async (context: QueryFunctionContext) => {
+        const { signal } = context;
+        const load = (): Promise<NetworkFleetDetailDto> => full ? queue!.batch(row.buildingId, signal) : queue!.enqueue(
+          () => supabaseNetworkCenterRepository.fetchBuildingDto(row.buildingId, signal), signal,
+          detail => detail.rolloutState === row.rolloutState && !queryClient.getQueryData(queryKey),
+        );
+        const before = queryClient.getQueryData(fleetKey);
+        try {
+          const detail = await readScopedList(context, load());
+          // Danh sách có thể đổi trong lúc chờ lô. Chỉ đọc lại các tòa
+          // bị lệch, tối đa một lần và vẫn dùng chung hàng đợi.
+          const after = queryClient.getQueryData<FleetSummary[]>(fleetKey);
+          if (!signal.aborted && before !== after) {
+            const latest = after?.find(site => site.buildingId === row.buildingId);
+            if (latest && fleetDetailOutdated(latest, detail, row.detailChangedAt ?? 0, row)) {
+              return await readScopedList(context, load());
+            }
+          }
+          return detail;
+        } finally {
+          // Mở lại tòa phải lấy cấu hình và quyền mới, kể cả khi phản hồi
+          // gọn thiếu dữ liệu. Một lần cuộn bị hủy không làm mất bản đã mở.
+          if (full && !signal.aborted) {
+            const prior = queryClient.getQueryCache().find({ queryKey: full, exact: true });
+            if (prior && !prior.isActive()) queryClient.getQueryCache().remove(prior);
+          }
+        }
+      },
+      select: (detail: NetworkFleetDetailDto) => mergeDetail(row, detail),
+      notifyOnChangeProps: ["data", "isError", "error", "isFetching"] satisfies (keyof UseQueryResult)[],
+      meta: { errorDisplay: "inline" },
+      ...READ_POLICY,
+    };
+  }), [queue, queryClient, targets, fleetKey, summaryUpdatedAt]);
   const combine = useCallback((results: UseQueryResult<NetworkBuilding>[]) => {
     const byId = { ...cached };
     const restricted = { ...cachedRestrictions };
@@ -280,7 +342,7 @@ function useFleetDetails(
   useEffect(() => {
     const outdated = new Set<string>();
     for (const { row, queryKey } of targets) {
-      const state = queryClient.getQueryState<NetworkCenterBuildingDto>(queryKey);
+      const state = queryClient.getQueryState<NetworkFleetDetailDto>(queryKey);
       if (state?.status !== "success" || state.fetchStatus !== "idle" || !state.data) continue;
       // Khi cuộn, không lấy số tổng cũ để bắt nạp lại chi tiết vừa về sau nó.
       if (state.dataUpdatedAt >= summaryUpdatedAt) continue;
@@ -373,14 +435,19 @@ export function useNetworkCenter(
   const actor = useMemo(() => resolveNetworkActor(authQuery.data, profileQuery.data),
     [authQuery.data, profileQuery.data]);
   const normalizedSelectedBuildingId = normalizeId(selectedBuildingId);
+  const physicalBuildingById = useMemo(
+    () => new Map(physicalBuildings.map((building) => [normalizeId(building.id), building])),
+    [physicalBuildings],
+  );
   const canView = NETWORK_CENTER_RUNTIME_ENABLED
     && Boolean(actor.id)
     && canUse(permissionsQuery.data, "network_center", "view");
   const canExecuteBuilding = useCallback((buildingId: string) => {
     const id = normalizeId(buildingId);
-    return canView && Boolean(id) && canUse(permissionsQuery.data, "network_center", "view", id)
+    return canView && Boolean(id) && (mode !== "production" || physicalBuildingById.has(id))
+      && canUse(permissionsQuery.data, "network_center", "view", id)
       && canUse(permissionsQuery.data, "network_center", "execute", id);
-  }, [canView, permissionsQuery.data]);
+  }, [canView, mode, permissionsQuery.data, physicalBuildingById]);
   const canExecute = normalizedSelectedBuildingId
     ? canExecuteBuilding(normalizedSelectedBuildingId)
     : canView && canUse(permissionsQuery.data, "network_center", "execute");
@@ -406,7 +473,12 @@ export function useNetworkCenter(
       if (mode === "production") {
         const startedAt = Date.now();
         const rows = await supabaseNetworkCenterRepository.listFleetSummary(signal);
-        return markFleetChanges(rows, queryClient.getQueryData<FleetSummary[]>(fleetKey), startedAt);
+        return markFleetChanges(rows, queryClient.getQueryData<FleetSummary[]>(fleetKey), startedAt, (id) => {
+          const org = physicalBuildingById.get(normalizeId(id))?.organizationId ?? "unscoped";
+          const key = networkCenterQueryKeys.building(actor.id, org, id);
+          return queryClient.getQueryState<NetworkFleetDetailDto>([...key, "fleet-detail"])
+            ?? queryClient.getQueryState<NetworkCenterBuildingDto>(key);
+        });
       }
       const demo = await requireRepository().listFleet();
       return demo.map((site) => ({
@@ -422,16 +494,13 @@ export function useNetworkCenter(
   });
   // Quyền có thể thu hẹp khi danh sách cũ của cùng tài khoản vẫn còn trong cache.
   const summaries = useMemo(() => ready && fleetQuery.isSuccess
-    ? fleetQuery.data.filter(row => canUse(permissionsQuery.data, "network_center", "view", row.buildingId))
-    : [], [ready, fleetQuery.isSuccess, fleetQuery.data, permissionsQuery.data]);
+    ? fleetQuery.data.filter(row => (mode !== "production" || physicalBuildingById.has(normalizeId(row.buildingId)))
+      && canUse(permissionsQuery.data, "network_center", "view", row.buildingId))
+    : [], [ready, mode, fleetQuery.isSuccess, fleetQuery.data, permissionsQuery.data, physicalBuildingById]);
   const fleetCountsById = useMemo(() => new Map(summaries.map((row) => [
     row.buildingId, { openIncidents: row.openIncidents, maintenanceActive: row.maintenanceActive },
   ])), [summaries]);
 
-  const physicalBuildingById = useMemo(
-    () => new Map(physicalBuildings.map((building) => [normalizeId(building.id), building])),
-    [physicalBuildings],
-  );
   const selectedSummary = useMemo(() => normalizedSelectedBuildingId
     ? summaries.find((row) => normalizeId(row.buildingId) === normalizedSelectedBuildingId)
     : undefined, [normalizedSelectedBuildingId, summaries]);
@@ -470,9 +539,16 @@ export function useNetworkCenter(
     && canUse(permissionsQuery.data, "network_center", "view", normalizedSelectedBuildingId);
   const buildingQuery = useQuery({
     queryKey: buildingKey,
-    queryFn: async ({ signal }) => {
+    queryFn: async (context) => {
       if (mode === "production") {
-        return supabaseNetworkCenterRepository.fetchBuildingDto(normalizedSelectedBuildingId, signal);
+        const compact = [...buildingKey, "fleet-detail"];
+        const data = await readScopedList(context,
+          supabaseNetworkCenterRepository.fetchBuildingDto(normalizedSelectedBuildingId, context.signal), compact);
+        if (!context.signal.aborted) {
+          const prior = queryClient.getQueryCache().find({ queryKey: compact, exact: true });
+          if (prior && !prior.isActive()) queryClient.getQueryCache().remove(prior);
+        }
+        return data;
       }
       if (!selectedSummary) return null;
       return requireRepository().getBuilding(normalizedSelectedBuildingId, selectedSummary);
@@ -494,6 +570,7 @@ export function useNetworkCenter(
     summaries,
     actor.id,
     physicalBuildingById,
+    fleetKey,
     fleetQuery.dataUpdatedAt,
     visibleFleetIds,
   );
@@ -719,7 +796,7 @@ export function useNetworkCenter(
           organizationId,
           normalizedBuildingId,
         ),
-        predicate: ({ queryKey }) => queryKey.length === 5 || queryKey[5] === "tab"
+        predicate: ({ queryKey }) => queryKey.length === 5 || queryKey[5] === "fleet-detail" || queryKey[5] === "tab"
           || (refreshDevices && (queryKey[5] === "aruba" || queryKey[5] === "h196a")),
       }),
     ]);
@@ -837,7 +914,7 @@ export function useNetworkCenter(
 
   const requireExecute = (buildingId: string) => {
     const id = normalizeId(buildingId);
-    const building = selectedBuilding && normalizeId(selectedBuilding.buildingId) === id
+    const building = normalizedSelectedBuildingId === id
       ? selectedBuilding : fleet.find((row) => normalizeId(row.buildingId) === id);
     if (!canExecuteBuilding(id) || !building || building.rolloutState !== "EXECUTE" || building.detailError) {
       throw new NetworkCenterRepositoryError(EXECUTE_DISABLED_MESSAGE, { code: "42501" });

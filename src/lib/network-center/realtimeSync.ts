@@ -78,7 +78,7 @@ export function subscribeNetworkCenterRealtime(options: NetworkCenterRealtimeOpt
         }
         const tables = targets.get(key);
         if (!tables) return false;
-        if (queryKey.length === 5) return true;
+        if (queryKey.length === 5 || queryKey[5] === "fleet-detail") return true;
         const devices = tables.has("network_device_current");
         const commands = tables.has("network_command_events");
         if (queryKey[5] === "intent") return commands;

@@ -28,6 +28,7 @@ export const NETWORK_CENTER_H196A_PAGE_SIZE = 100;
 export const NETWORK_CENTER_H196A_MAX_PAGE_SIZE = 250;
 export const NETWORK_CENTER_ARUBA_MAX_PAGE_SIZE = 250;
 export const NETWORK_CENTER_MAX_FLEET_SIZE = 500;
+export const NETWORK_CENTER_FLEET_BATCH_SIZE = 24;
 
 const uuidSchema = z.string().guid();
 const timestampSchema = z.string().datetime({ offset: true });
@@ -170,6 +171,37 @@ const buildingSchema = z.object({
   revisions: z.array(revisionSchema).max(50),
   settings: settingsOrAbsentSchema,
 });
+
+// Chỉ lấy trạng thái phục vụ danh sách. Cấu hình và lịch sử sao lưu luôn
+// đến từ bản chi tiết của tòa, không đưa bản gọn vào bộ nhớ đệm của nó.
+const fleetDetailSchema = buildingSchema.omit({ revisions: true, settings: true }).extend({
+  router: routerSchema.pick({
+    id: true, identity: true, model: true, firmware: true, targetFirmware: true, lifecycleStatus: true,
+    reachable: true, healthStatus: true, lastSeenAt: true, cpuPercent: true, memoryUsedBytes: true, memoryTotalBytes: true,
+  }).nullable(),
+  overflow: z.never().optional(),
+});
+const fleetDetailId = z.object({ buildingId: uuidSchema });
+const fleetDetailPage = z.object({ items: z.array(z.unknown()).max(NETWORK_CENTER_FLEET_BATCH_SIZE) });
+export type NetworkFleetDetailDto = z.infer<typeof fleetDetailSchema>;
+
+export function fleetDetailFromBuilding(building: NetworkCenterBuildingDto): NetworkFleetDetailDto {
+  return fleetDetailSchema.parse(building);
+}
+
+export function parseNetworkFleetDetails(value: unknown, ids: readonly string[]) {
+  const allowed = new Set(ids);
+  const result = new Map<string, NetworkFleetDetailDto | null>();
+  for (const raw of fleetDetailPage.parse(value).items) {
+    const id = fleetDetailId.parse(raw).buildingId.toLowerCase();
+    if (!allowed.delete(id)) throw new Error("Trùng hoặc sai phạm vi tòa nhà.");
+    // Tòa bị ẩn không có hàng. Tòa có quá nhiều cổng/sự cố hay hàng sai
+    // định dạng phải báo thiếu chi tiết, không biến thành một tòa khỏe.
+    const parsed = fleetDetailSchema.safeParse(raw);
+    result.set(id, parsed.success ? parsed.data : null);
+  }
+  return result;
+}
 
 const arubaItemSchema = z.object({
   id: uuidSchema,
@@ -441,7 +473,7 @@ function mapHealth(reachable: boolean, status: string, lifecycle: string | null 
 
 /** Hai RPC cùng đọc trạng thái thiết bị và mẫu sức khỏe, nhưng có thể khác thời điểm. */
 export function networkRouterStatusMatches(
-  row: Pick<NetworkBuilding, "router" | "health">, router: NetworkCenterBuildingDto["router"],
+  row: Pick<NetworkBuilding, "router" | "health">, router: NetworkFleetDetailDto["router"],
 ) {
   if (!router) return row.router.id === null;
   return row.router.id === router.id
@@ -886,7 +918,7 @@ export function mapNetworkCenterLists(
 
 export function mergeNetworkCenterBuilding(
   fallback: NetworkBuilding,
-  detail: NetworkCenterBuildingDto,
+  detail: NetworkCenterBuildingDto | NetworkFleetDetailDto,
   arubaItems: NetworkCenterArubaPageDto["items"],
   clientItems: NetworkCenterClientPageDto["items"],
   commandItems: NetworkCenterCommandPageDto["items"],
@@ -929,9 +961,9 @@ export function mergeNetworkCenterBuilding(
     interfaces,
     incidents: detail.incidents.map((item) => mapIncident(detail.buildingId, item)),
     maintenance: mapMaintenance(detail.maintenance),
-    revisions: detail.revisions.map(mapRevision),
-    settings: detail.settings ? settingsFromDto(detail.settings) : null,
-    settingsVersion: detail.settings?.version ?? null,
+    revisions: "revisions" in detail ? detail.revisions.map(mapRevision) : [],
+    settings: "settings" in detail && detail.settings ? settingsFromDto(detail.settings) : null,
+    settingsVersion: "settings" in detail ? detail.settings?.version ?? null : null,
     arubaNodes,
     arubaTotal,
     arubaOnline: loadedAllAruba

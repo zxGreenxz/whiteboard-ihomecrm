@@ -1571,6 +1571,7 @@
     "src/lib/network-center/contracts.ts",
     "src/lib/network-center/demoRepository.ts",
     "src/lib/network-center/dto.ts",
+    "src/lib/network-center/fleetDetailBatch.ts",
     "src/lib/network-center/feedback.ts",
     "src/lib/network-center/intentRegistry.ts",
     "src/lib/network-center/model.ts",
