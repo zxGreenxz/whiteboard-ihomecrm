@@ -552,8 +552,8 @@ test('Đối soát chuyển khoản từ tin giả đến V5, gỡ ghép, K1 và
         expect(await ticket(mine, job.body.data)).toBe('claimed');
         expect(await edge(guest, mine, job.body.data)).toMatchObject(noKey);
         await sql(`BEGIN; ${moveMaker(house, other)} COMMIT;`);
-        const [there] = await sql<{ allowed: boolean }>(`SELECT allowed FROM app_private.authorize_tenant_action_v3(
-          '${maker}','${org}','thu_tien.collect','${other}','${book}')`, true);
+        const [there] = await sql<{ allowed: boolean }>(`BEGIN; SELECT allowed FROM app_private.authorize_tenant_action_v3(
+          '${maker}','${org}','thu_tien.collect','${other}','${book}'); ROLLBACK;`);
         expect(there.allowed, 'vẫn thu được ở nhà kia').toBe(true);
         await expectRights(guest, 'Người thu tiền của nhà khác', {});
         expect(await ticket(mine, job.body.data), 'người thu tiền chuyển nhà giữa chừng').toBeNull();
