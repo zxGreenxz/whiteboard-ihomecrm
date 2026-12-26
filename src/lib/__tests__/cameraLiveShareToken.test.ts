@@ -80,9 +80,23 @@ describe("camera gateway with a share session", () => {
     request.mockImplementation(async (url) => String(url).endsWith("/renew") ? Response.json({ code: "SHARE_ENDED" }, { status: 401 }) : Response.json({ stopped: true }));
     await vi.advanceTimersByTimeAsync(4_000);
     expect(onErrorCode).toHaveBeenCalledWith("SHARE_ENDED");
+    expect(request.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
     expect(onState).toHaveBeenLastCalledWith("error", "Lượt chia sẻ đã hết hạn hoặc đã bị thu hồi.");
     expect(Peer.instances[0]!.close).toHaveBeenCalledOnce();
     expect(new CameraLiveError("SHARE_SCOPE_DENIED").message).toBe("Lượt chia sẻ không cho phép thao tác này.");
+  });
+
+  it.each([
+    { code: "SHARE_ENDED", status: 401, expectedDeletes: 0 },
+    { code: "AUTH_UNAVAILABLE", status: 503, expectedDeletes: 1 },
+  ])("seeking with $code only releases a session the gateway may still hold", async ({ code, status, expectedDeletes }) => {
+    const connection = new CameraLiveConnection({ recorderId, channel: 3, accessToken: shareToken, playback, onStream: vi.fn(), onState: vi.fn() });
+    await connection.start();
+    request.mockResolvedValueOnce(Response.json({ code }, { status }));
+    await expect(connection.seek(Date.parse("2026-11-10T01:10:00Z"), 2)).rejects.toMatchObject({ code });
+    await connection.stop();
+    expect(request.mock.calls.filter(([, init]) => init?.method === "DELETE")).toHaveLength(expectedDeletes);
+    expect(Peer.instances[0]!.close).toHaveBeenCalledOnce();
   });
 
   it("only checks the share while a viewer is playing and never starts overlapping renewals", async () => {
