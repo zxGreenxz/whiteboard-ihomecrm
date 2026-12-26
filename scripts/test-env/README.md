@@ -90,6 +90,15 @@ môi trường riêng của nhánh này (URL/key TEST + `VITE_APP_ENV=test` ⇒ 
 sinh riêng cho TEST; KHÔNG có VAPID nên không đẩy được thông báo tới thiết bị thật. Function sống
 ngoài database: đồng bộ không xoá, chỉ chạy lại khi mã function đổi.
 
+Hai dịch vụ sau chỉ chạy khi gọi đích danh, không nằm trong lượt mặc định.
+
+- `npm run test-env:edge -- bank-event-admin` yêu cầu JWT của người quản trị.
+- `npm run test-env:edge -- cleaning-portal-upload` kiểm liên kết và công việc trong hàm.
+
+Trước khi ghi, công cụ đối chiếu tên và mã dự án TEST cùng cờ xác thực của từng dịch vụ
+trên production. Gọi riêng hai dịch vụ này không nạp thêm khóa. Kiểm SHA và gói triển khai
+theo [quy trình phát hành](../../docs/engineering/MIGRATION_STRATEGY.md).
+
 **Thử migration trước production**: `npm run test-env:thu-sql -- supabase/migrations/<file>.sql`
 (mặc định ROLLBACK; `--ghi` để COMMIT vào TEST). Đổi schema production vẫn chỉ đi
 `npm run migrate:forward` (Contract §4). Lần đồng bộ sau ghi đè mọi thay đổi chưa lên production.

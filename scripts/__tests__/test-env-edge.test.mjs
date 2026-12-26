@@ -8,13 +8,15 @@ import { CHUA_CO_O_PRODUCTION, chanSecretCam, DANH_SACH, main, tepFunction } fro
 const REF = 'abcdefghijklmnopqrst';
 const SECRETS_SACH = ['OPENROUTER_API_KEY', 'CRON_SECRET', 'DEMO_RESET_SECRET', 'SUPABASE_URL'];
 
-function gia({ truoc = SECRETS_SACH, sau = truoc, functions = [], responseVerifyJwt } = {}) {
+function gia({ truoc = SECRETS_SACH, sau = truoc, functions = [], responseVerifyJwt,
+  project = { id: REF, name: 'ihomecrm-test' } } = {}) {
   const thuTu = [];
   const deploy = [];
   let lanDocSecret = 0;
   const goiMgmt = async (pat, method, path) => {
     expect(pat).toBe('fake-test-pat');
     thuTu.push(`${method} ${path}`);
+    if (method === 'GET' && path === `/v1/projects/${REF}`) return project;
     if (method === 'GET' && path === `/v1/projects/${REF}/secrets`) {
       return (lanDocSecret++ === 0 ? truoc : sau).map((name) => ({ name }));
     }
@@ -88,6 +90,65 @@ describe('test-env edge: secret cấm trên TEST', () => {
     const drift=gia({functions:[{slug,verify_jwt:false}]});
     await expect(main(argv(slug),drift.phuThuoc)).rejects.toThrow(/verify_jwt=true/);
     expect(drift.deploy).toHaveLength(0);
+  });
+
+  it.each([
+    ['bank-event-admin', true],
+    ['cleaning-portal-upload', false],
+  ])('%s chỉ triển khai đích danh, đúng cơ chế xác thực và không nạp thêm khóa', async (slug, verify_jwt) => {
+    expect(DANH_SACH).not.toContain(slug);
+    const functions = [{ slug, verify_jwt }];
+    const { phuThuoc, deploy, thuTu } = gia({ truoc: ['SUPABASE_URL'], functions });
+    phuThuoc.docKhoa = () => { throw new Error('Không cần khóa nhà cung cấp'); };
+    await expect(main(argv(slug), phuThuoc)).resolves.toBe(0);
+    expect(deploy).toHaveLength(1);
+    const [{ url, init }] = deploy;
+    expect(url).toBe(`https://api.supabase.com/v1/projects/${REF}/functions/deploy?slug=${slug}`);
+    expect(JSON.parse(init.body.get('metadata'))).toMatchObject({
+      name: slug, verify_jwt, entrypoint_path: `supabase/functions/${slug}/index.ts`,
+    });
+    const files = init.body.getAll('file').map(file => file.name);
+    expect(files).toContain(`supabase/functions/${slug}/index.ts`);
+    if (slug === 'bank-event-admin') expect(files).toEqual(expect.arrayContaining([
+      'supabase/functions/bank-event-admin/deno.json',
+      'supabase/functions/_shared/bank-events.ts',
+      'supabase/functions/_shared/bank-events-parse.ts',
+    ]));
+    expect(files.some(file => file.includes('.test.'))).toBe(false);
+    expect(thuTu).not.toContain(`POST /v1/projects/${REF}/secrets`);
+
+    const forbidden = gia({ functions, truoc: ['VAPID_PRIVATE_KEY'] });
+    await expect(main(argv(slug), forbidden.phuThuoc)).rejects.toThrow(/trước khi deploy/);
+    expect(forbidden.deploy).toHaveLength(0);
+
+    const missing = gia();
+    await expect(main(argv(slug), missing.phuThuoc)).rejects.toThrow(/Production không có/);
+    expect(missing.deploy).toHaveLength(0);
+    const drift = gia({ functions: [{ slug, verify_jwt: !verify_jwt }] });
+    await expect(main(argv(slug), drift.phuThuoc)).rejects.toThrow(`verify_jwt=${verify_jwt}`);
+    expect(drift.deploy).toHaveLength(0);
+    const mismatch = gia({ functions, responseVerifyJwt: !verify_jwt });
+    await expect(main(argv(slug), mismatch.phuThuoc)).rejects.toThrow(/verify_jwt TEST/);
+  });
+
+  it.each([
+    { id: REF, name: 'moi-truong-khac' },
+    { id: 'zyxwvutsrqponmlkjihg', name: 'ihomecrm-test' },
+  ])('dừng trước khi triển khai dịch vụ chỉ định nếu sai đích $name / $id', async project => {
+    const { phuThuoc, thuTu, deploy } = gia({ project });
+    await expect(main(argv('bank-event-admin'), phuThuoc)).rejects.toThrow(/Đích Edge không khớp/);
+    expect(thuTu).toEqual([`GET /v1/projects/${REF}`]);
+    expect(deploy).toHaveLength(0);
+  });
+
+  it('chặn trước cả đợt nếu chỉ dịch vụ thứ hai lệch cơ chế xác thực', async () => {
+    const { phuThuoc, deploy } = gia({ functions: [
+      { slug: 'bank-event-admin', verify_jwt: true },
+      { slug: 'cleaning-portal-upload', verify_jwt: true },
+    ] });
+    await expect(main(argv('bank-event-admin', 'cleaning-portal-upload'), phuThuoc))
+      .rejects.toThrow(/cleaning-portal-upload phải verify_jwt=false/);
+    expect(deploy).toHaveLength(0);
   });
 
   it('Gói nhận tin kiểm vé trong hàm, không nạp khóa khác, chặn lệch JWT', async () => {
