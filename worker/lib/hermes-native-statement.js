@@ -178,7 +178,9 @@ const clauseWords = text => ' ' + fold(text.normalize('NFC').toLowerCase().repla
 export function isTextTransformation(text) {
   const words = wordsOf(text);
   return / (?:soan|viet lai|viet giup|viet ho|viet tin|viet mot|viet cho|nhan tin|bien tap|rut gon|tom tat|giai thich|phan tich|huong dan|minh hoa|trich dan|chep lai|kiem tra chinh ta|chinh sua cau|sua cau|doi cach noi|chuyen (?:sang|thanh) tieng|translate|rewrite|draft|summarize|rephrase) /.test(words) ||
-    / (?:dich|phien dich|bien dich) (?:sang|ra|cau|doan|giup|ho|cho|noi dung|tin|lai|tieng|van ban|tu|lap|tao|ghi|lam|nhap|len) /.test(words) ||
+    // Quét toàn văn, kể cả đề bài và lệnh mẫu ở hai dòng khác nhau.
+    /(?<!giao) dich (?!vu )| viet (?:cau|doan|thanh|ngan|gon|l[ao]i|bai|noi dung|email|thu|theo|bang|nhu|lich su) /.test(words) ||
+    /^(?:(?:em|bot|nho|hay|giup|anh|chi|minh|ban|vui long) )*viet /.test(words.trimStart()) ||
     / (?:noi|bao|nhan|gui) (?:rang|la|tin) /.test(words) ||
     /(?:^|[\s:])['‘「『\x60]|(?:^|\n)\s*>/u.test(text);
 }

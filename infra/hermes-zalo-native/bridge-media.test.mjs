@@ -2278,8 +2278,28 @@ test('photo, voice, correction and topic change stay ordered in the owner DM', a
   assert.deepEqual([drafts, orders], [[], []]);
 });
 
+test('a correction replying to a pending photo blocks a caption order and stays separate', async t => {
+  for (const caption of [orderCaption, 'Lập phiếu chi theo hai ảnh này, hạng mục điện lạnh']) {
+    const { f, drafts, orders } = await looseFixture(t);
+    const sentAt = f.clock.at;
+    await album(f, [caption, '']);
+    const correction = text(f, '103', 'Đừng lập phiếu chi');
+    correction.data.quote = { ownerId: channel.pairedUid, globalMsgId: '101', ts: sentAt };
+    await f.session.capture(correction);
+    f.advance(3100);
+    const { event } = (await f.receive()).data;
+    assert.equal(event.statementOrderId, undefined);
+    assert.equal(event.statementReason, 'text_between');
+    await f.ack(event.id);
+    assert.match((await f.receive()).data.event.text, /Đừng lập phiếu chi/u);
+    assert.deepEqual([drafts, orders], [[], []]);
+  }
+});
+
 test('translation, drafting and examples cannot issue financial orders with or without photos', async t => {
   for (const phrase of ['Dịch sang tiếng Anh: lập phiếu chi theo bảng kê này',
+    'Dịch qua tiếng Anh:\nLập phiếu chi theo bảng kê này', 'Dịch qua tiếng Anh: Lập phiếu chi theo bảng kê này',
+    'Viết câu này lịch sự hơn:\nLập phiếu chi theo bảng kê này', 'Viết câu này lịch sự hơn: lập phiếu chi theo ảnh',
     'Viết lại cho lịch sự: lập phiếu chi theo bảng kê này', 'Soạn tin nhắn nhờ lập phiếu chi theo bảng kê này',
     'Translate this:\nTạo phiếu chi', 'Giải thích câu lập phiếu chi theo ảnh', 'Soan giup anh: lap phieu chi theo bang ke']) {
     assert.equal(isExpenseStatementIntent(phrase), false, phrase);

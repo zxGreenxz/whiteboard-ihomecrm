@@ -630,7 +630,7 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
       record.sentAt - Math.max(...item.photos.map(p => p.sentAt)) <= roomTTL && item.photos.every(p => p.session === source);
   };
 
-  async function deliver(entry, item, texts, leading = []) {
+  async function deliver(entry, item, texts, leading = [], interrupted = false) {
     // Claim first, synchronously, before a privileged or slow call. A racing
     // poll or a listener restart cannot register another order for this claim.
     const { envelope, merged: taken } = claim(entry, item, texts, leading);
@@ -712,7 +712,9 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
     // Nit 5: a text left out by the 8 KB budget is delivered on its own later; it must never also carry or shape an order.
     // B4: độ dài xét trước ngữ pháp (isExpenseStatementIntent từ chối chữ quá STATEMENT_TEXT_MAX, nên không thì luôn ra text_unclear).
     const direct = source?.registerStatementOrder && (directOrder || replyOrder);
-    const reason = taken.length !== leading.length + texts.length ? 'text_too_long' : issue ? issue
+    // Tin tách ra sau ảnh có thể đính chính hoặc hoãn lệnh. Vẫn giao riêng theo thứ tự,
+    // nhưng không cấp quyền từ một phần câu chuyện khi còn lời chưa xét.
+    const reason = interrupted ? 'text_between' : taken.length !== leading.length + texts.length ? 'text_too_long' : issue ? issue
       : direct ? statementPhotoCountIssue(text, photos.length)
         : text.length > STATEMENT_TEXT_MAX ? 'text_too_long'
           : !sameCaption || pieces.some(piece => !plainText(piece)) || !isExpenseStatementIntent(text) ? 'text_unclear'
@@ -1255,7 +1257,8 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
           const following = queued.filter(record => record.sentAt >= item.startedAt && !(record.sentAt >= after?.startedAt));
           // The typed command already came first: the group only needs to settle, not the 30-second command wait.
           if (!ripe(item, true)) return { status: 'empty' };
-          return deliver(entry, item, photoTexts(entry, following), before);
+          const texts = photoTexts(entry, following);
+          return deliver(entry, item, texts, before, texts.length < following.length);
         }
       }
       if (item && !(next?.sentAt < item.startedAt)) {
@@ -1266,7 +1269,8 @@ export function createNativeBridge({ config, reconciliationFile = null, now = Da
           // means the group only needs to settle, not the 30-second command wait.
           const following = queued.filter(record => record.sentAt >= item.startedAt && !(record.sentAt >= after?.startedAt));
           const texts = item.notice ? [] : photoTexts(entry, following);
-          return ripe(item, following.length > 0 || !!after || !!awaitedBy(entry, item)) ? deliver(entry, item, texts) : { status: 'empty' };
+          return ripe(item, following.length > 0 || !!after || !!awaitedBy(entry, item))
+            ? deliver(entry, item, texts, [], texts.length < following.length) : { status: 'empty' };
         }
       }
       if (!next) return { status: 'empty' };

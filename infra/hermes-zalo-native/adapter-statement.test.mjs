@@ -147,6 +147,8 @@ result = {"orderLine": {str(n): line for n, line in order_line.items()}, "mismat
                         "confirmed": adapter._STATEMENT_CONFIRMED_PROMPT.format(order_id=ORDER)},
           "events": {
               "batch reply": run({"text": "huỷ đợt", "statementBatchCode": "BK-ACDEFH"}),
+              "batch short": run({"text": "Hủy giúp anh", "statementBatchCode": "BK-ACDEFH"}),
+              "batch summary": run({"text": "Tóm tắt đợt này", "statementBatchCode": "BK-ACDEFH"}),
               "batch code malformed": run({"text": "huỷ đợt", "statementBatchCode": "BK-ACDEF0"}),
               "plain": run({"text": "huỷ đợt"}),
               "stale reply": run({"text": "huỷ đợt", "statementBatchStale": True}),
@@ -240,6 +242,9 @@ test('Đợt 3b adapter: 1..6 photos per statement order, photo_limit, batch-cod
     assert.equal(result.batchOnPhoto, null);
     assert.ok(result.batchPrompt.includes('"expense.statement_cancel"') && result.batchPrompt.includes('{"batchCode": "BK-ACDEFH"}'));
     assert.ok(result.batchPrompt.includes('KHÔNG tự huỷ') && result.batchPrompt.includes('confirmToken'));
+    assert.equal(events['batch short'].prompt, constants.sale + ' ' + result.batchPrompt);
+    assert.match(events['batch summary'].text, /BK-ACDEFH/);
+    assert.doesNotMatch(events['batch summary'].prompt, /expense\.statement_cancel/);
     assert.deepEqual(events['batch reply'], { text: 'huỷ đợt\n[Người gửi trả lời tin kết quả của đợt bảng kê mã BK-ACDEFH]',
       prompt: constants.sale + ' ' + result.batchPrompt, photos: 0, ack: events['batch reply'].ack });
     assert.equal(events['batch reply'].ack.status, 'accepted');
