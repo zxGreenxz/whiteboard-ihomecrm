@@ -87,7 +87,8 @@ export default function BanGiaoReport() {
     if (!opened || !ready || shown.current) return;
     shown.current = true;
     openedRow.current?.scrollIntoView?.({ block: 'center' });
-    if (canReconcile) setReconFor(opened);
+    // Người dùng đã tự mở hộp của sổ khác trong lúc chờ thì để yên, kẻo số vừa gõ nằm sang sổ này.
+    if (canReconcile) setReconFor((current) => current ?? opened);
   }, [opened, ready, canReconcile]);
 
   return (

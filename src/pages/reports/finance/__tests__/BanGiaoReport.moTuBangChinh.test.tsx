@@ -45,6 +45,15 @@ it('đang tải lại thì chờ: số đếm điền theo số dư mới, khôn
   expect(title()).toContain('khớp');
 });
 
+it('đang chờ mà người dùng tự mở hộp của sổ khác thì tải xong không đổi sang sổ này', () => {
+  h.fetching = true;
+  const { rerender } = render(page());
+  fireEvent.click(screen.getAllByRole('button', { name: 'Chốt số' })[0]!);
+  h.fetching = false;
+  rerender(page());
+  expect(title()).toContain('Sổ An');
+});
+
 it('đóng rồi thì tải lại, hoặc rời trang rồi quay lại, không bật nữa và không cuộn lại', () => {
   const first = render(page());
   fireEvent.click(screen.getByRole('button', { name: 'Đóng' }));
