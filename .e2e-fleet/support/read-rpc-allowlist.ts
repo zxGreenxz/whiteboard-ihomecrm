@@ -15,6 +15,8 @@ import type { Request, Response } from '@playwright/test';
 
 /** Mọi route sau đăng nhập: phiên, quyền, công ty, thông báo, sidebar. */
 const SHELL = [
+  // Quyền hiện mục AI ở thanh bên. Chỉ đọc theo phiên và công ty.
+  'work_ai_board_v1',
   'get_my_context', 'is_admin', 'is_super_admin', 'get_my_permissions', 'get_my_permissions_v2',
   'my_org_ids', 'can_access_building', 'accessible_building_ids', 'list_my_copilot_organizations_v1',
   'is_company_owner_self_v1', 'is_org_owner_self_v1',
@@ -54,6 +56,8 @@ const PAGES = {
   ],
   /** /invoices và /invoices/:id. */
   invoices: [
+    // Báo cáo công nợ không thu hồi trên trang hoá đơn (20261226022932).
+    'invoice_loss_report_v1',
     'get_invoice_statistics_v2', 'invoice_active_payment_methods', 'invoice_payment_method_drilldown',
     'get_customer_credit_balance_v1',
     // Số còn hoàn được của hoá đơn thu vượt: src/lib/invoiceRefundable.ts.

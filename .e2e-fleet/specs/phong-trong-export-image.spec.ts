@@ -59,7 +59,7 @@ for (const token of ['demo', 'dsphongtrong']) {
     expect(buf.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
     const w = buf.readUInt32BE(16);
     const h = buf.readUInt32BE(20);
-    expect(w).toBe(2800);            // 1400px @ DPR 2
+    expect(w).toBe(1534 * 2);        // 7 cột của mẫu phòng trống, xuất ở tỉ lệ 2×
     expect(h).toBeGreaterThan(600);  // tiêu đề + thông tin chung + ít nhất vài hàng
     expect(buf.length).toBeGreaterThan(20_000);
     console.log(`[${token}] ${path.basename(file)} — ${w}×${h}, ${(buf.length / 1024).toFixed(0)} kB`);
