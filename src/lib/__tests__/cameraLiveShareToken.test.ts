@@ -73,21 +73,26 @@ describe("camera gateway with a share session", () => {
     expect(auth.getSession).not.toHaveBeenCalled();
   });
 
-  it("stops and reports SHARE_ENDED when renewal finds the share expired or revoked", async () => {
+  it.each([
+    { code: "SHARE_ENDED", status: 401, message: "Lượt chia sẻ đã hết hạn hoặc đã bị thu hồi." },
+    { code: "SESSION_NOT_FOUND", status: 404, message: "Phiên xem đã đóng. Bấm xem lại để kết nối." },
+  ])("stops and reports $code on renewal without releasing a closed guest session twice", async ({ code, status, message }) => {
     const onState = vi.fn(); const onErrorCode = vi.fn();
     const connection = new CameraLiveConnection({ recorderId, channel: 3, accessToken: shareToken, playback, onStream: vi.fn(), onState, onErrorCode });
     await connection.start();
-    request.mockImplementation(async (url) => String(url).endsWith("/renew") ? Response.json({ code: "SHARE_ENDED" }, { status: 401 }) : Response.json({ stopped: true }));
+    request.mockImplementation(async (url) => String(url).endsWith("/renew") ? Response.json({ code }, { status }) : Response.json({ stopped: true }));
     await vi.advanceTimersByTimeAsync(4_000);
-    expect(onErrorCode).toHaveBeenCalledWith("SHARE_ENDED");
+    expect(onErrorCode).toHaveBeenCalledWith(code);
     expect(request.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
-    expect(onState).toHaveBeenLastCalledWith("error", "Lượt chia sẻ đã hết hạn hoặc đã bị thu hồi.");
+    expect(onState).toHaveBeenLastCalledWith("error", message);
     expect(Peer.instances[0]!.close).toHaveBeenCalledOnce();
     expect(new CameraLiveError("SHARE_SCOPE_DENIED").message).toBe("Lượt chia sẻ không cho phép thao tác này.");
   });
 
   it.each([
     { code: "SHARE_ENDED", status: 401, expectedDeletes: 0 },
+    { code: "SESSION_NOT_FOUND", status: 404, expectedDeletes: 0 },
+    { code: "SESSION_OWNER_MISMATCH", status: 403, expectedDeletes: 1 },
     { code: "AUTH_UNAVAILABLE", status: 503, expectedDeletes: 1 },
   ])("seeking with $code only releases a session the gateway may still hold", async ({ code, status, expectedDeletes }) => {
     const connection = new CameraLiveConnection({ recorderId, channel: 3, accessToken: shareToken, playback, onStream: vi.fn(), onState: vi.fn() });

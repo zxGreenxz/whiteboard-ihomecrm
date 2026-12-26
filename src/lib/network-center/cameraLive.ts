@@ -251,7 +251,8 @@ export class CameraLiveConnection {
     } catch (error) {
       // The gateway has already closed this guest stream. Still release normally on a
       // network or authorization service failure, when the encoder might still be held.
-      if (this.sessionId === id && this.options.accessToken !== undefined && error instanceof CameraLiveError && error.code === "SHARE_ENDED") {
+      if (this.sessionId === id && this.options.accessToken !== undefined && error instanceof CameraLiveError
+        && (error.code === "SHARE_ENDED" || error.code === "SESSION_NOT_FOUND")) {
         this.sessionId = undefined;
       }
       throw error;
