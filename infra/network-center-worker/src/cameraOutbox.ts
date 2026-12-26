@@ -20,7 +20,11 @@ function isPayload(value: unknown): value is CameraIngest {
 export class CameraOutbox {
   private operation: Promise<unknown> = Promise.resolve();
   private sequence = 0;
+  private committed = 0;
   constructor(private readonly directory: string, private readonly maxBytes = 64 * 1024 * 1024) {}
+
+  /** Changes as soon as an entry becomes visible, even if the directory sync later fails. */
+  get enqueueVersion(): number { return this.committed; }
 
   private serial<T>(fn: () => Promise<T>): Promise<T> {
     const next = this.operation.then(fn);
@@ -46,6 +50,7 @@ export class CameraOutbox {
       const file = await open(temporary, "wx", 0o600);
       try { await file.writeFile(body, "utf8"); await file.sync(); } finally { await file.close(); }
       await rename(temporary, join(this.directory, name));
+      this.committed += 1;
       await this.syncDirectory();
     });
   }
