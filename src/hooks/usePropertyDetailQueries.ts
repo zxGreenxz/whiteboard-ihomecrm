@@ -54,13 +54,16 @@ export type BuildingDetailContract = {
 
 export type BuildingDetailInvoice = {
   id: string;
+  building_id: string;
+  room_id: string;
+  room: { name: string; building_id: string } | null;
   invoice_number: string | null;
   due_date: string;
   total_amount: number;
   status: string;
   contract: {
+    room_id: string;
     tenant: { full_name: string } | null;
-    room: { name: string } | null;
   } | null;
 };
 
@@ -130,9 +133,35 @@ export function useBuildingDetailContracts(id:string){return useQuery({
  const {data,error}=await supabase.from('contracts').select('id,contract_number,start_date,end_date,status,rent_price,tenant:tenants(id,full_name,phone),room:rooms!contracts_room_id_fkey(id,name,building_id)').eq('room.building_id',id).is('deleted_at',null).order('created_at',{ascending:false}).limit(50);
  if(error)throw error;return rows<BuildingDetailContract & {room:{building_id?:string}|null}>(data).filter(row=>row.room?.building_id===id);
  }});}
-export function useBuildingDetailInvoices(id:string,roomIds:readonly string[]|undefined){return useQuery({
- queryKey:['building-detail-invoices',id,roomIds],enabled:!!id&&roomIds!==undefined,meta:{feedback:'inline'},queryFn:async()=>{
- if(!roomIds)throw new TypeError('Room source not loaded');if(!roomIds.length)return [] as BuildingDetailInvoice[];
- const {data,error}=await supabase.from('invoices').select('id,invoice_number,due_date,total_amount,status,contract:contracts(tenant:tenants(full_name),room:rooms!contracts_room_id_fkey(name))').in('contract.room_id',[...roomIds]).is('deleted_at',null).order('created_at',{ascending:false}).limit(50);
- if(error)throw error;return rows<BuildingDetailInvoice>(data);
- }});}
+export const BUILDING_PAGE_SIZE = 50;
+
+function confirmedCount(count: number | null) {
+  if (count == null || !Number.isSafeInteger(count) || count < 0) {
+    throw new TypeError('Chưa xác nhận được tổng số dòng.');
+  }
+  return count;
+}
+
+// Tòa ghi trên hóa đơn không đổi khi hợp đồng chuyển phòng. Không lọc theo phòng hiện tại.
+export function useBuildingDetailInvoices(id: string, org: string | undefined, page: number) {
+  return useQuery({
+    queryKey: ['building-detail-invoices', id, org, page],
+    enabled: !!id && !!org,
+    meta: { feedback: 'inline' },
+    queryFn: async () => {
+      if (!org || !id) throw new TypeError('Thiếu phạm vi tòa nhà.');
+      const from = (page - 1) * BUILDING_PAGE_SIZE;
+      const { data, error, count } = await supabase.from('invoices')
+        .select(`id,building_id,room_id,invoice_number,due_date,total_amount,status,
+          room:rooms!invoices_room_id_fkey(name,building_id),
+          contract:contracts!invoices_contract_id_fkey(room_id,tenant:tenants(full_name))`, { count: 'exact' })
+        .eq('organization_id', org).eq('building_id', id).is('deleted_at', null)
+        .order('created_at', { ascending: false }).order('id', { ascending: false })
+        .range(from, from + BUILDING_PAGE_SIZE - 1);
+      if (error) throw error;
+      const items = rows<BuildingDetailInvoice>(data);
+      if (items.some(item => item.building_id !== id)) throw new TypeError('Hóa đơn ngoài tòa nhà.');
+      return { rows: items, total: confirmedCount(count) };
+    },
+  });
+}
