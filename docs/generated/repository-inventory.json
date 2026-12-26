@@ -3,7 +3,7 @@
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
   "tongSoFileTest": 2312,
   "soFileDocBangFs": 574,
-  "tongLoiGoi": 1534,
+  "tongLoiGoi": 1536,
   "khongPhanLoaiDuoc": 687,
   "theoLoai": {
     "ma-nguon": {
@@ -441,6 +441,14 @@
       "khongPhanLoaiDuoc": 1
     },
     {
+      "file": "src/lib/__tests__/contractMeterBoundaryFinalReadingSync.test.ts",
+      "soGoi": 7,
+      "loai": {
+        "sql": 6
+      },
+      "khongPhanLoaiDuoc": 1
+    },
+    {
       "file": "src/lib/__tests__/customerResidenceMigration.test.ts",
       "soGoi": 7,
       "loai": {
@@ -650,14 +658,6 @@
         "sql": 3
       },
       "khongPhanLoaiDuoc": 2
-    },
-    {
-      "file": "src/lib/__tests__/contractMeterBoundaryFinalReadingSync.test.ts",
-      "soGoi": 5,
-      "loai": {
-        "sql": 4
-      },
-      "khongPhanLoaiDuoc": 1
     },
     {
       "file": "src/lib/__tests__/customerListMigration.test.ts",
