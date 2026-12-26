@@ -6,16 +6,38 @@ vi.mock('@/integrations/supabase/client',()=>({supabase:{from:()=>{
  builder.then=(resolve:(result:unknown)=>unknown)=>Promise.resolve(h.result).then(resolve);return builder;
 }}}));
 import {useRoomDetailContracts,useRoomDetailTenants,useRoomDetailInvoices,useRoomDetailAssets,useBuildingDetailContracts,useBuildingDetailInvoices} from '../usePropertyDetailQueries';
-const sources=[()=>useRoomDetailContracts('r'),()=>useRoomDetailTenants('r'),()=>useRoomDetailInvoices('r'),()=>useRoomDetailAssets('r'),()=>useBuildingDetailContracts('b'),()=>useBuildingDetailInvoices('b','org',1)];
+const sources=[()=>useRoomDetailContracts('r'),()=>useRoomDetailTenants('r'),()=>useRoomDetailInvoices('r'),()=>useRoomDetailAssets('r'),()=>useBuildingDetailContracts('b','org',1,true),()=>useBuildingDetailInvoices('b','org',1)];
 beforeEach(()=>{h.calls=[];h.result={data:[],error:null,count:0};h.options=[];});
 it.each(sources.map((source,i)=>[i,source] as const))('retains source error for property tab %s',async(_i,source)=>{
- const denied={code:'42501',message:'denied'};h.result={data:null,error:denied};source();await expect(h.options[0].queryFn()).rejects.toBe(denied);
+ const denied={code:'42501',message:'denied'};h.result={data:null,error:denied,count:null};source();await expect(h.options[0].queryFn()).rejects.toBe(denied);
 });
 it.each(sources.map((source,i)=>[i,source] as const))('does not manufacture an empty property tab %s from missing response',async(_i,source)=>{
  h.result.data=null;source();await expect(h.options[0].queryFn()).rejects.toThrow();
 });
 it.each(sources.map((source,i)=>[i,source] as const))('allows confirmed empty property tab %s',async(_i,source)=>{
- source();await expect(h.options[0].queryFn()).resolves.toEqual(_i===5?{rows:[],total:0}:[]);
+ source();await expect(h.options[0].queryFn()).resolves.toEqual(_i===5?{rows:[],total:0}:_i===4?{rows:[],total:0,active:0}:[]);
+});
+it.each([true,false])('scopes both contract counts and list before paging, active=%s',async activeOnly=>{
+ useBuildingDetailContracts('b','org',2,activeOnly);
+ h.result.count=68;
+ h.result.data=[{id:'c',room:{building_id:'b'},status:'ACTIVE'}];
+ await expect(h.options[0].queryFn()).resolves.toMatchObject({active:68,total:68});
+ expect(h.calls.filter(c=>c[0]==='select')).toEqual([
+  ['select',expect.stringContaining('rooms!contracts_room_id_fkey!inner'),{count:'exact'}],
+  ['select',expect.stringContaining('rooms!contracts_room_id_fkey!inner'),{count:'exact',head:true}]
+ ]);
+ for(const column of ['organization_id','room.building_id']){
+  expect(h.calls.filter(c=>c[1]===column)).toEqual(Array(2).fill(['eq',column,column==='organization_id'?'org':'b']));
+ }
+ expect(h.calls.filter(c=>c[1]==='status')).toEqual([['eq','status','ACTIVE']]);
+ expect(h.calls.findIndex(c=>c[0]==='range')>h.calls.findIndex(c=>c[1]==='status')).toBe(activeOnly);
+ expect(h.calls).toContainEqual(['order','id',{ascending:false}]);
+ expect(h.calls).toContainEqual(['range',50,99]);
+});
+it('rejects out-of-scope contract rows rather than silently miscounting them',async()=>{
+ useBuildingDetailContracts('b','org',1,true);
+ h.result.data=[{room:{building_id:'c'},status:'ACTIVE'}];
+ await expect(h.options[0].queryFn()).rejects.toThrow();
 });
 it('waits for the authorized building organization before loading invoices',()=>{
  useBuildingDetailInvoices('b',undefined,1);

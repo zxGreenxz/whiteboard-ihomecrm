@@ -128,11 +128,40 @@ export function useRoomDetailAssets(id:string){return useQuery({
  const {data,error}=await supabase.from('assets').select('id,name,code,condition,quantity,purchase_price,category_id').eq('room_id',id).is('deleted_at',null).order('name',{ascending:true});
  if(error)throw error;return rows<{id:string;name:string;code:string|null;condition:string|null;quantity:number|null;purchase_price:number|null}>(data).map((a):RoomDetailAsset=>({id:a.id,name:a.name,asset_code:a.code,category:null,quantity:a.quantity??1,condition:a.condition,value:a.purchase_price}));
  }});}
-export function useBuildingDetailContracts(id:string){return useQuery({
- queryKey:['building-detail-contracts',id],enabled:!!id,meta:{feedback:'inline'},queryFn:async()=>{
- const {data,error}=await supabase.from('contracts').select('id,contract_number,start_date,end_date,status,rent_price,tenant:tenants(id,full_name,phone),room:rooms!contracts_room_id_fkey(id,name,building_id)').eq('room.building_id',id).is('deleted_at',null).order('created_at',{ascending:false}).limit(50);
- if(error)throw error;return rows<BuildingDetailContract & {room:{building_id?:string}|null}>(data).filter(row=>row.room?.building_id===id);
- }});}
+// Cùng định nghĩa ACTIVE với bộ đếm tổng quan hợp đồng. Đếm cả lịch sử, chỉ tải một trang.
+export function useBuildingDetailContracts(id: string, org: string | undefined, page: number, activeOnly: boolean) {
+  return useQuery({
+    queryKey: ['building-detail-contracts', id, org, page, activeOnly],
+    enabled: !!id && !!org,
+    meta: { feedback: 'inline' },
+    queryFn: async () => {
+      if (!org || !id) throw new TypeError('Thiếu phạm vi tòa nhà.');
+      const from = (page - 1) * BUILDING_PAGE_SIZE;
+      const list = supabase.from('contracts')
+        .select(`id,contract_number,start_date,end_date,status,rent_price,tenant:tenants(id,full_name,phone),
+          room:rooms!contracts_room_id_fkey!inner(id,name,building_id)`, { count: 'exact' })
+        .eq('organization_id', org).eq('room.building_id', id).is('deleted_at', null);
+      const pageQuery = (activeOnly ? list.eq('status', 'ACTIVE') : list)
+        .order('created_at', { ascending: false }).order('id', { ascending: false })
+        .range(from, from + BUILDING_PAGE_SIZE - 1);
+      const other = supabase.from('contracts')
+        .select('id,room:rooms!contracts_room_id_fkey!inner(building_id)', { count: 'exact', head: true })
+        .eq('organization_id', org).eq('room.building_id', id).is('deleted_at', null);
+      const [result, counts] = await Promise.all([pageQuery, activeOnly ? other : other.eq('status', 'ACTIVE')]);
+      if (result.error) throw result.error;
+      if (counts.error) throw counts.error;
+      const items = rows<BuildingDetailContract & {room:{building_id:string}}>(result.data);
+      if (items.some(item => item.room?.building_id !== id || (activeOnly && item.status !== 'ACTIVE'))) {
+        throw new TypeError('Hợp đồng ngoài phạm vi danh sách.');
+      }
+      const total = confirmedCount(activeOnly ? counts.count : result.count);
+      const active = confirmedCount(activeOnly ? result.count : counts.count);
+      if (active > total) throw new TypeError('Số hợp đồng đã thay đổi. Vui lòng tải lại.');
+      return { rows: items, total, active };
+    },
+  });
+}
+
 export const BUILDING_PAGE_SIZE = 50;
 
 function confirmedCount(count: number | null) {

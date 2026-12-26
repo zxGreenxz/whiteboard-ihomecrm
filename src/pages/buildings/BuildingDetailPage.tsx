@@ -84,8 +84,6 @@ const BuildingDetailPage = () => {
   const {data:building,isLoading:loadingBuilding}=buildingQuery;
   const roomsQuery=useRooms(id);
   const {data:rooms}=roomsQuery;
-  const contractsQuery=useBuildingDetailContracts(id||'');
-  const {data:contracts=[]}=contractsQuery;
   const [params, setParams] = useSearchParams();
   const { state } = useLocation();
   const change = (updates: Record<string, string>) => {
@@ -99,6 +97,12 @@ const BuildingDetailPage = () => {
   const current = params.get('tab');
   const tab = current && ['rooms', 'contracts', 'invoices'].includes(current) ? current : 'general';
   const org = !buildingQuery.isError && building?.id === id ? building?.organization_id : undefined;
+  const activeOnly = params.get('contracts') !== 'all';
+  const contractPage = pageNumber(params.get('contractPage'));
+  const contractsQuery = useBuildingDetailContracts(id || '', org, contractPage, activeOnly);
+  const contracts = contractsQuery.data?.rows ?? [];
+  const contractTotal = contractsQuery.data?.total ?? 0;
+  const activeCount = contractsQuery.data?.active ?? 0;
   const invoicePage = pageNumber(params.get('hdPage'));
   const invoicesQuery = useBuildingDetailInvoices(id || '', org, invoicePage);
   const invoices = invoicesQuery.data?.rows ?? [];
@@ -225,7 +229,7 @@ const BuildingDetailPage = () => {
 
       {/* Tabs */}
       <Tabs value={tab} onValueChange={value => change({ tab: value })} className="space-y-4">
-        <TabsList className="flex h-auto flex-wrap justify-start">
+        <TabsList className="flex h-auto flex-wrap justify-start [&>button]:whitespace-normal">
           <TabsTrigger value="general">
             <Building2 className="h-4 w-4 mr-2" />
             Thông tin chung
@@ -236,7 +240,8 @@ const BuildingDetailPage = () => {
           </TabsTrigger>
           <TabsTrigger value="contracts">
             <FileText className="h-4 w-4 mr-2" />
-            Hợp đồng ({tabCount(contractsQuery, contracts.length, 'số hợp đồng')})
+            Hợp đồng ({tabCount(contractsQuery, activeCount, 'số hợp đồng đang hiệu lực')}
+            {contractsQuery.data && !contractsQuery.isError && <span className="ml-1">đang hiệu lực / {contractTotal} tổng</span>})
           </TabsTrigger>
           <TabsTrigger value="invoices">
             <Receipt className="h-4 w-4 mr-2" />
@@ -390,6 +395,15 @@ const BuildingDetailPage = () => {
           <Card>
             <CardHeader>
               <CardTitle>Hợp đồng trong tòa nhà</CardTitle>
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Lọc hợp đồng">
+                {[true, false].map(active => (
+                  <Button key={String(active)} variant={active === activeOnly ? 'default' : 'outline'}
+                    size="sm" aria-pressed={active === activeOnly}
+                    onClick={() => change({ contracts: active ? '' : 'all', contractPage: '' })}>
+                    {active ? 'Đang hiệu lực' : 'Tất cả hợp đồng'}
+                  </Button>
+                ))}
+              </div>
             </CardHeader>
             <CardContent>
               <QueryRegion label="hợp đồng của tòa nhà" queries={[contractsQuery]} skeleton="table" rows={5}>
@@ -435,10 +449,16 @@ const BuildingDetailPage = () => {
                 </Table>
               ) : (
                 <div className="text-center py-8 text-muted-foreground">
-                  Chưa có hợp đồng nào trong tòa nhà này
+                  {contractPage > 1 ? 'Không còn hợp đồng ở trang này' : activeOnly
+                    ? 'Không có hợp đồng đang hiệu lực' : 'Chưa có hợp đồng nào trong tòa nhà này'}
                 </div>
               )}
+              <DetailPager page={contractPage} total={activeOnly ? activeCount : contractTotal}
+                onChange={n => change({ contractPage: String(n) })} />
               </QueryRegion>
+              {contractPage > 1 && contractsQuery.isError && (
+                <Button variant="outline" onClick={() => change({ contractPage: '' })}>Về trang đầu</Button>
+              )}
             </CardContent>
           </Card>
         </TabsContent>
