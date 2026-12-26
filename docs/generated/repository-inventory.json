@@ -3,8 +3,8 @@
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
   "tongSoFileTest": 2315,
   "soFileDocBangFs": 577,
-  "tongLoiGoi": 1540,
-  "khongPhanLoaiDuoc": 689,
+  "tongLoiGoi": 1541,
+  "khongPhanLoaiDuoc": 690,
   "theoLoai": {
     "ma-nguon": {
       "soFile": 61,
@@ -1089,6 +1089,14 @@
       "khongPhanLoaiDuoc": 0
     },
     {
+      "file": "infra/hermes-runtime/dashboard/launcher.test.mjs",
+      "soGoi": 3,
+      "loai": {
+        "manifest": 1
+      },
+      "khongPhanLoaiDuoc": 2
+    },
+    {
       "file": "infra/hermes-zalo-native/bridge-media.test.mjs",
       "soGoi": 3,
       "loai": {
@@ -1645,14 +1653,6 @@
     },
     {
       "file": "infra/hermes-fleet/fleet-host.test.mjs",
-      "soGoi": 2,
-      "loai": {
-        "manifest": 1
-      },
-      "khongPhanLoaiDuoc": 1
-    },
-    {
-      "file": "infra/hermes-runtime/dashboard/launcher.test.mjs",
       "soGoi": 2,
       "loai": {
         "manifest": 1

@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import fs from 'node:fs/promises';
+import { createHash } from 'node:crypto';
 import { constants } from 'node:fs';
 import { spawn, execFile } from 'node:child_process';
 import { promisify } from 'node:util';
@@ -42,18 +43,86 @@ export function validateTarget(owner, worker, image, namespaces) {
   return { ownerId: owner.Id, ownerPid: owner.State.Pid, networkNamespace: namespaces.owner };
 }
 
-export function createArgs(target) {
+const TOOLS = '/opt/ihome-hermes-dashboard/toolpacks';
+const SKILLS = '/home/hermes/.hermes/profiles/owner/skills';
+const PYTHON_SITE = '/opt/hermes/.venv/lib/python3.14/site-packages';
+const PATH = '/opt/ihome-tools/bin:/opt/hermes/bin:/opt/hermes/.venv/bin:/opt/data/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
+
+export function planTools(lock, installer) {
+  const { schema, image, skills } = JSON.parse(lock);
+  requireThat(schema === 1 && image === IMAGE && Array.isArray(skills) && skills.length > 0 &&
+    skills.every(s => typeof s === 'string' && /^[a-z0-9-]+\/[a-z0-9-]+$/.test(s)) &&
+    new Set(skills).size === skills.length, 'invalid_tools_lock');
+  const key = createHash('sha256').update(lock).update(installer).digest('hex');
+  return { key, directory: `${TOOLS}/${key}`, skills };
+}
+
+export function validatePack(info, marker, plan) {
+  requireThat(info.isDirectory() && !info.isSymbolicLink() && info.uid === 0 &&
+    (info.mode & 0o777) === 0o555 && marker === plan.key + '\n', 'invalid_toolpack');
+}
+
+// Never mask a skill installed or edited in the shared profile. Only missing
+// or empty directories are bind targets, and never follow profile symlinks.
+export async function availableSkills(skills, io = fs) {
+  const available = [];
+  for (const skill of skills) {
+    const host = PROFILE + SKILLS.slice('/home/hermes'.length) + '/' + skill;
+    const category = host.slice(0, host.lastIndexOf('/'));
+    requireThat(await io.realpath(category) === category, 'unsafe_skill_category');
+    const stat = await io.lstat(host).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+      return null;
+    });
+    if (stat) {
+      requireThat(stat.isDirectory() && !stat.isSymbolicLink(), 'unsafe_skill_mount');
+      if ((await io.readdir(host)).length) continue;
+    }
+    available.push(skill);
+  }
+  return available;
+}
+
+async function readTools() {
+  try {
+    const inputs = await Promise.all(['tools.lock.json', 'prepare-tools.py'].map(async name => {
+      const file = fileURLToPath(new URL('./' + name, import.meta.url));
+      validateAppConfigFile(await fs.lstat(file));
+      return fs.readFile(file);
+    }));
+    const plan = planTools(...inputs);
+    const dir = plan.directory;
+    requireThat(await fs.realpath(dir) === dir, 'unsafe_toolpack_path');
+    const marker = dir + '/manifest.sha256';
+    validateAppConfigFile(await fs.lstat(marker));
+    validatePack(await fs.lstat(dir), await fs.readFile(marker, 'ascii'), plan);
+    const pth = dir + '/ihome-tools.pth';
+    validateAppConfigFile(await fs.lstat(pth));
+    requireThat(await fs.readFile(pth, 'utf8') === '/opt/ihome-tools/python\n', 'invalid_python_path');
+    return { ...plan, skills: await availableSkills(plan.skills) };
+  } catch (error) {
+    if (error instanceof Refusal) throw error;
+    throw new Refusal('dashboard_tools_unavailable');
+  }
+}
+
+export function createArgs(target, plan) {
   requireThat(ID.test(target?.ownerId), 'invalid_owner_identity');
+  requireThat(ID.test(plan?.key) && plan.directory === `${TOOLS}/${plan.key}`, 'invalid_toolpack_path');
   return ['create', '--name', NAME,
     '--label', `${LABEL}=owner-v1`, '--label', `${OWNER_LABEL}=${target.ownerId}`,
     '--user', '10003:10003', '--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges:true',
-    '--memory=384m', '--memory-swap=384m', '--pids-limit=128',
-    '--tmpfs', '/tmp:rw,nosuid,nodev,size=64m,mode=1777',
+    '--memory=1280m', '--memory-swap=1280m', '--pids-limit=384', '--cpus=2',
+    '--tmpfs', '/tmp:rw,nosuid,nodev,size=128m,mode=1777',
     '--tmpfs', '/opt/data:rw,nosuid,nodev,size=16m,uid=10003,gid=10003,mode=0700',
     '--network', `container:${target.ownerId}`, '--pid', `container:${target.ownerId}`,
     '--mount', `type=bind,src=${PROFILE},dst=/home/hermes`,
     '--mount', `type=bind,src=${APP_CONFIG},dst=/etc/hermes/config.yaml,readonly`,
+    '--mount', `type=bind,src=${plan.directory},dst=/opt/ihome-tools,readonly`,
+    '--mount', `type=bind,src=${plan.directory}/ihome-tools.pth,dst=${PYTHON_SITE}/ihome-tools.pth,readonly`,
+    ...plan.skills.flatMap(s => ['--mount', `type=bind,src=${plan.directory}/skills/${s},dst=${SKILLS}/${s},readonly`]),
     '--env-file', ENV_FILE, '--env', 'PYTHONDONTWRITEBYTECODE=1',
+    '--env', `PATH=${PATH}`, '--env', 'OMP_NUM_THREADS=2', '--env', 'OPENBLAS_NUM_THREADS=1', '--env', 'MKL_NUM_THREADS=1',
     '--env', 'HOME=/home/hermes', '--env', 'HERMES_HOME=/home/hermes/.hermes',
     '--env', 'HERMES_WRITE_SAFE_ROOT=/home/hermes/.hermes',
     '--entrypoint', '/opt/hermes/.venv/bin/hermes', IMAGE,
@@ -184,6 +253,7 @@ async function start() {
   process.on('SIGTERM', onSignal); process.on('SIGINT', onSignal);
   try {
     validateAppConfigFile(await fs.lstat(APP_CONFIG).catch(() => { throw new Refusal('app_config_missing'); }));
+    const plan = await readTools();
     // Reconcile only the exact previously recorded, label-verified container.
     // An unrecorded name collision is deliberately never adopted or removed.
     await stopOwned();
@@ -191,7 +261,7 @@ async function start() {
     validateAuthFile(await privateRead(ENV_FILE));
     const target = await targetRead();
     if (stopping) return;
-    const cid = await docker(createArgs(target));
+    const cid = await docker(createArgs(target, plan));
     requireThat(ID.test(cid), 'invalid_created_container_identity');
     const record = { version: 1, containerId: cid, ownerId: target.ownerId, image: IMAGE };
     await recordWrite(record);
