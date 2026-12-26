@@ -79,7 +79,7 @@ Sau mỗi lượt, đối chiếu danh sách hợp đồng đang hiệu lực c�
 Thu xong, hoá đơn chuyển **Đã thanh toán** (đủ) hoặc **Trả 1 phần**, và mỗi dòng thu tạo một phiếu thu "Thu tiền theo HĐ …".
 
 ::: danger Thu tiền là thao tác ghi tiền thật
-Trước khi bấm, đối chiếu **số tiền**, **phương thức TM/TK/TT** và **sổ nhận**. Nếu hoá đơn vừa có khoản thu **cùng số tiền trong 30 phút**, hệ thống hỏi **Có thể đang thu trùng** — chọn **Không thu** nếu đúng là trùng. Thu nhầm thì dùng **Hoàn tác** (ghi lý do) hoặc **Đổi hình thức thu** (chỉ đổi hình thức/sổ, không đổi số tiền); không xoá phiếu thu, không chỉnh tay số dư.
+Trước khi bấm, đối chiếu **số tiền**, **phương thức TM/TK/TT** và **sổ nhận**. Nếu khách đưa dư từ 1.000.000 đ, hãy đối chiếu số tiền trong hộp **Kiểm tra số tiền khách đưa** rồi chọn **Sửa lại** nếu nhập nhầm hoặc xác nhận nếu đúng. Nếu hoá đơn vừa có khoản thu **cùng số tiền trong 30 phút**, hệ thống hỏi **Có thể đang thu trùng** — chọn **Không thu** nếu đúng là trùng. Thu nhầm thì dùng **Hoàn tác** (ghi lý do) hoặc **Đổi hình thức thu** (chỉ đổi hình thức/sổ, không đổi số tiền). Không xoá phiếu thu, không chỉnh tay số dư.
 :::
 
 **Bước 5**: **Đối soát sau khi thu.**

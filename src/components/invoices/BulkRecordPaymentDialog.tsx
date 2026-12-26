@@ -1,4 +1,5 @@
 import { RecoveredPicker } from '@/components/PhotoRecovery';
+import { useCollectionQuestion } from '@/hooks/useCollectionQuestion';
 import {invoiceFailureMessage} from '@/lib/invoiceFeedback';
 import { voucherOutcomeUnknown } from "@/lib/voucherFeedback";
 import { collectionFailureMessage } from '@/lib/collectionFeedback';
@@ -77,7 +78,7 @@ import { useInvoice } from '@/hooks/useInvoices';
 import { canOpenInvoiceEditor } from '@/lib/invoiceUtils';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { canUse } from '@/lib/permissionPages';
-import { deriveOverpayPolicy, planCollect } from '@/lib/collectPlan';
+import { deriveOverpayPolicy, largeOverpayQuestion, planCollect } from '@/lib/collectPlan';
 import type { InvoiceStatus } from '@/types/invoice';
 import EditInvoiceDialog from './EditInvoiceDialog';
 import PaymentsSummaryDialog from './PaymentsSummaryDialog';
@@ -174,7 +175,9 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
   const [editInvoiceId, setEditInvoiceId] = useState<string | null>(null);
   const [viewPaymentsInvoiceId, setViewPaymentsInvoiceId] = useState<string | null>(null);
   // Thu trùng (đợt 1 sửa phiếu): các phòng vừa được thu cùng số tiền trong 30 phút.
-  const [bulkDupAsk, setBulkDupAsk] = useState<{ lines: string[]; ackKey: string } | null>(null);
+  const [bulkDupAsk, setBulkDupAsk, asking] = useCollectionQuestion<{ lines: string[]; ackKey: string; overpay?: boolean }>();
+  const bulkAmountAckRef = useRef<string | null>(null);
+  const submittingRef = useRef(false);
   const bulkDupAckRef = useRef<string | null>(null);
 
   const { data: editingInvoice } = useInvoice(editInvoiceId ?? undefined);
@@ -474,6 +477,7 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
     setShowAccountColumns(false);
     setBulkDupAsk(null);
     bulkDupAckRef.current = null;
+    bulkAmountAckRef.current = null;
     submitAttemptsRef.current.clear();
     onOpenChange(false);
   };
@@ -628,7 +632,7 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
   };
 
   const handleSubmit = async () => {
-    if (submitting) return;
+    if (submitting || submittingRef.current) return;
     const timing = startCollectionTiming('bulk');
     if (!validateBeforeSubmit()) return;
     const selected = rows.filter(
@@ -642,12 +646,24 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
       setSubmitError('Có hoá đơn chưa xác nhận được lần thu trước. Tải lại hoá đơn và đối chiếu các khoản thu trước khi gửi tiếp.');
       return;
     }
+    submittingRef.current = true;
     setSubmitting(true);
     setFailures([]);
     setSubmitError(null);
     let moneyRequestStarted=false;
     try {
       const ackKey = JSON.stringify(selected.map(rowFingerprint));
+      if (bulkAmountAckRef.current !== ackKey) {
+        const lines = selected.flatMap((r) => {
+          if (submitAttemptsRef.current.get(r.invoice_id)?.fingerprint === rowFingerprint(r)) return [];
+          const question = largeOverpayQuestion(r.amount_tm + r.amount_tk + r.amount_tt, r.remaining, r.keep_as_credit);
+          return question ? [`${r.room_name} — ${question}`] : [];
+        });
+        if (lines.length) {
+          setBulkDupAsk({ lines, ackKey, overpay: true });
+          return;
+        }
+      }
       if (bulkDupAckRef.current !== ackKey) {
         const dupLines = await findBulkDuplicates(selected);
         if (dupLines === 'unavailable') return;
@@ -755,6 +771,7 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
       if(moneyRequestStarted && voucherOutcomeUnknown(err)){selected.forEach(row=>unknownInvoicesRef.current.add(row.invoice_id));setRows(previous=>previous.map(row=>unknownInvoicesRef.current.has(row.invoice_id)?{...row,selected:false}:row));}
       setSubmitError(moneyRequestStarted ? collectionFailureMessage(err) : "Chưa gửi lệnh thu tiền. Không tải được chứng từ đã chọn; dữ liệu đã nhập vẫn được giữ để kiểm tra.");
     } finally {
+      submittingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -1328,20 +1345,20 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
 
       {/* Thu trùng: phòng vừa được thu cùng số tiền trong 30 phút. */}
       <AlertDialog
-        open={!!bulkDupAsk}
+        open={asking}
         onOpenChange={(v) => {
           if (!v) setBulkDupAsk(null);
         }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Có thể đang thu trùng</AlertDialogTitle>
+            <AlertDialogTitle>{bulkDupAsk?.overpay ? 'Kiểm tra số tiền khách đưa' : 'Có thể đang thu trùng'}</AlertDialogTitle>
             <AlertDialogDescription asChild>
               <div className="space-y-2 text-sm text-muted-foreground">
-                <p>Các phòng sau vừa được thu cùng số tiền trong 30 phút gần đây:</p>
-                <ul className="list-disc space-y-0.5 pl-5">
-                  {(bulkDupAsk?.lines ?? []).map((line) => (
-                    <li key={line}>{line}</li>
+                {!bulkDupAsk?.overpay && <p>Các phòng sau vừa được thu cùng số tiền trong 30 phút gần đây:</p>}
+                <ul className="max-h-[42dvh] list-disc space-y-0.5 overflow-y-auto pl-5">
+                  {(bulkDupAsk?.lines ?? []).map((line, index) => (
+                    <li key={index}>{line}</li>
                   ))}
                 </ul>
                 <p>Vẫn ghi nhận tất cả?</p>
@@ -1349,16 +1366,17 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Không thu</AlertDialogCancel>
+            <AlertDialogCancel>{bulkDupAsk?.overpay ? 'Sửa lại' : 'Không thu'}</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
-                if (!bulkDupAsk) return;
-                bulkDupAckRef.current = bulkDupAsk.ackKey;
+                if (!asking || !bulkDupAsk) return;
+                if (bulkDupAsk.overpay) bulkAmountAckRef.current = bulkDupAsk.ackKey;
+                else bulkDupAckRef.current = bulkDupAsk.ackKey;
                 setBulkDupAsk(null);
                 void handleSubmit();
               }}
             >
-              Vẫn thu tiếp
+              {bulkDupAsk?.overpay ? 'Đúng, tiếp tục thu' : 'Vẫn thu tiếp'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

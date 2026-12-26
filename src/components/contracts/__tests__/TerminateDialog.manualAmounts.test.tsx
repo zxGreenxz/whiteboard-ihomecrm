@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContractWithRelations } from '@/types/contract';
 import { buildFinalizeContractExitCaseArgs, type ContractExitCase, type FinalizeContractExitCaseInput } from '@/lib/contractExitCases';
 
-const spies = vi.hoisted(() => ({ finalize: vi.fn(), confirm: vi.fn(), resolve: vi.fn() }));
+const spies = vi.hoisted(() => ({ finalize: vi.fn(), confirm: vi.fn(), resolve: vi.fn(), rates: vi.fn(), retry: vi.fn() }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 // Hồ sơ trả phòng trước hạn trong các bài này: chủ nhà hỗ trợ (không giữ phòng, không phí môi giới).
 vi.mock('@/hooks/contracts/useContractExitEarlyTerms', async () => {
@@ -35,7 +35,7 @@ vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ data: null }) }));
 vi.mock('@/hooks/useContracts', () => ({ useUnpaidInvoices: () => ({ data: [], isError: false, isPending: false }) }));
 vi.mock('@/hooks/useInvoices', () => ({ useExcessAmount: () => ({ data: 0, isError: false, isPending: false }) }));
 vi.mock('@/hooks/useAccounts', () => ({ useAccounts: () => ({ data: [], isSuccess: true }) }));
-vi.mock('@/hooks/useBuildingServices', () => ({ useBuildingServices: () => ({ data: [] }) }));
+vi.mock('@/hooks/useBuildingServices', () => ({ useBuildingServices: spies.rates }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'e1111111-1111-4111-8111-111111111111' }) }));
 vi.mock('@/lib/meter-capture/service', () => ({ resolveMeterBilling: spies.resolve, readLatestApprovedReading: vi.fn(), readActiveElectricMeter: vi.fn() }));
 vi.mock('@/components/meter-readings/MeterEvidenceThumb', () => ({ MeterEvidenceThumb: () => null }));
@@ -63,7 +63,7 @@ const openSettlement = async (kind: 'EARLY_RETURN' | 'FORFEIT') => {
   await waitFor(() => expect(screen.getByRole('button', { name: /Lập hoá đơn & thanh lý/i }).hasAttribute('disabled')).toBe(false));
 };
 
-beforeEach(() => { vi.clearAllMocks(); spies.resolve.mockResolvedValue([]); spies.finalize.mockResolvedValue({ state: 'FINALIZED' }); });
+beforeEach(() => { vi.clearAllMocks(); spies.rates.mockReturnValue({ data: [] }); spies.resolve.mockResolvedValue([]); spies.finalize.mockResolvedValue({ state: 'FINALIZED' }); });
 afterEach(cleanup);
 
 describe('hộp Thanh lý: số gõ tay đi nguyên vẹn tới hộp xác nhận và payload', () => {
@@ -125,4 +125,38 @@ describe('hộp Thanh lý: số gõ tay đi nguyên vẹn tới hộp xác nhậ
     expect(settlement.extra_charges).toEqual([
       expect.objectContaining({ kind: 'PRORATED', amount: 350_000 }), expect.objectContaining({ kind: 'CLEANING', amount: 200_000 })]);
   });
+});
+
+it.each(['EARLY_RETURN', 'FORFEIT'] as const)('%s khoá cả lần gửi form khi chưa tải được giá, mở sau khi thử lại', async kind => {
+  const data = [{ is_active: true, service_id: 'pdv', service: { fee_type: 'TIEN_PHI_DICH_VU', unit_price: 150_000 } }];
+  spies.rates.mockReturnValue({ data: [], error: new Error('offline'), refetch: spies.retry });
+  spies.retry.mockImplementation(() => spies.rates.mockReturnValue({ data }));
+  const view = () => <TerminateDialog open onOpenChange={vi.fn()} contract={{ ...contract, rent_price: 3_000_000 }} exitCase={{ ...exitCase(kind), actual_move_out_on: '2026-10-10' }} />;
+  const root = render(view());
+  fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục quyết toán' }));
+  const sections = kind === 'FORFEIT' ? 1 : 2;
+  expect(await screen.findAllByText('Chưa tải được giá dịch vụ của toà')).toHaveLength(sections);
+  expect(screen.queryByText('Toà chưa khai phí dịch vụ.')).toBeNull();
+  fireEvent.change(datesOf('Ở từ')[0], { target: { value: '01/10/2026' } });
+  passThrough(datesOf('Ở từ'));
+  const submit = () => screen.getByRole('button', { name: /Lập hoá đơn & thanh lý/i }) as HTMLButtonElement;
+  expect(submit().disabled).toBe(true);
+  fireEvent.submit(submit().form!);
+  const retry = screen.getAllByRole('button', { name: 'Tải lại' });
+  expect(retry).toHaveLength(sections);
+  fireEvent.click(retry[sections - 1]);
+  expect(spies.retry).toHaveBeenCalledOnce();
+  expect(spies.finalize).not.toHaveBeenCalled();
+  expect(screen.queryByRole('alertdialog')).toBeNull();
+  root.rerender(view());
+  await waitFor(() => expect(submit().disabled).toBe(false));
+  expect(amountOf('Tiền phòng + Nước + PDV').value).toBe('1.083.333');
+  if (kind === 'EARLY_RETURN') expect(amountOf('Tiền phòng ngày không ở').value).toBe('2.275.000');
+  fireEvent.click(submit());
+  expect(await screen.findByRole('alertdialog')).toBeTruthy();
+});
+
+it('không có phí được khai sau khi đã tải thành công, cả hai khung đều nhắc', async () => {
+  await openSettlement('EARLY_RETURN');
+  expect(screen.getAllByText('Toà chưa khai phí dịch vụ.')).toHaveLength(2);
 });

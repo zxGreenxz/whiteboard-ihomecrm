@@ -3,6 +3,29 @@ import fc from 'fast-check';
 import * as collectPlanModule from '../collectPlan';
 import { planCollect, planConflictsWithRemaining, type CollectPlanLine } from '../collectPlan';
 
+describe('Hỏi lại khi dư từ một triệu', () => {
+  it.each([
+    [4_173_000_000, '4,173 tỷ'],
+    [3_500_000_000, '3,5 tỷ'],
+    [4_173_500_000, '4,1735 tỷ'],
+    [2_000_000_000, '2 tỷ'],
+    [1_000_000_001, '1,000000001 tỷ'],
+    [999_999_000, '999.999.000 đ'],
+  ] as const)('đọc đúng %i đồng', (money, label) => {
+    expect(collectPlanModule.customerTenderLabel(money)).toBe(label);
+  });
+  it.each([4_000_000, 4_200_000, 4_999_000, 2_000_000])('không hỏi khi đưa %i', total => {
+    expect(collectPlanModule.largeOverpayQuestion(total, 4_000_000, false)).toBeNull();
+  });
+  it('tính ngưỡng theo phần dư, không làm tròn số khách đưa', () => {
+    expect(collectPlanModule.largeOverpayQuestion(5_000_000, 4_000_000, false)).toContain('dư 1.000.000 đ');
+    expect(collectPlanModule.largeOverpayQuestion(5_000_001, 4_000_000, false)).toContain('Khách đưa 5.000.001 đ?');
+    expect(collectPlanModule.largeOverpayQuestion(2_000_000_000, 4_173_000, false))
+      .toBe('Khách đưa 2 tỷ? Còn phải thu 4.173.000 đ, dư 1.995.827.000 đ.');
+    expect(collectPlanModule.largeOverpayQuestion(40_000_000, 4_000_000, true)).toContain('giữ lại 36.000.000 đ');
+  });
+});
+
 /**
  * Viết `r.ok === false` chứ KHÔNG phải `!r.ok`, và đó không phải chuyện văn phong.
  *

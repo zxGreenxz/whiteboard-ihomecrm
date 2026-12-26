@@ -54,6 +54,7 @@ export type CollectPlanResult =
   | { ok: false; error: string };
 
 export const DEFAULT_ROUNDING_THRESHOLD = COLLECTION_ROUNDING_THRESHOLD;
+const LARGE_OVERPAY = 1_000_000;
 
 export interface OverpayPolicyInput {
   total: number;
@@ -79,6 +80,20 @@ export function deriveOverpayPolicy(input: OverpayPolicyInput): OverpayPolicy {
     mustKeepAsCredit: overpay > 0 && !canRefund,
     canKeepAsCredit: overpay > 0 && input.hasContract,
   };
+}
+
+/** Từ một tỷ luôn đọc theo tỷ để tránh nhầm 4.173 triệu với 4.173.000 đ. */
+export function customerTenderLabel(total: number): string {
+  if (total >= 1_000_000_000) return `${(total / 1_000_000_000).toLocaleString('vi-VN', { maximumFractionDigits: 9 })} tỷ`;
+  if (total % 1_000_000 === 0) return `${(total / 1_000_000).toLocaleString('vi-VN')} triệu`;
+  return `${total.toLocaleString('vi-VN')} đ`;
+}
+
+export function largeOverpayQuestion(total: number, remaining: number, keepAsCredit: boolean): string | null {
+  const { overpay } = deriveOverpayPolicy({ total, remaining, amountTm: 0, hasContract: keepAsCredit });
+  if (overpay < LARGE_OVERPAY) return null;
+  const action = keepAsCredit ? 'giữ lại' : 'dư';
+  return `Khách đưa ${customerTenderLabel(total)}? Còn phải thu ${remaining.toLocaleString('vi-VN')} đ, ${action} ${overpay.toLocaleString('vi-VN')} đ.`;
 }
 
 /**

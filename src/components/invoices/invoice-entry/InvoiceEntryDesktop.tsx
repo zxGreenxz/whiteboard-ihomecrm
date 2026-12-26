@@ -359,10 +359,10 @@ export function InvoiceEntryDesktop(props: InvoiceEntryProps) {
                 nước{' '}
                 <b className="text-slate-600">{pricing.waterApplicable ? `${formatVnd(pricing.water)}đ/người` : 'HĐ không đăng ký'}</b>
               </span>
-              <span>
+              {pricing.serviceFeePriceLabel === undefined ? <span>
                 PDV{' '}
                 <b className="text-slate-600">{pricing.pdvApplicable ? `${formatVnd(pricing.pdv)}đ/phòng` : 'HĐ không đăng ký'}</b>
-              </span>
+              </span> : pricing.serviceFeePriceLabel && <span>{pricing.serviceFeePriceLabel}</span>}
               <span className="font-semibold text-primary">
                 Điện: {kwh > 0 ? `${formatVnd(kwh)} kWh × ${formatVnd(pricing.elec)}đ = ${formatVndSuffix(kwh * pricing.elec)}` : 'chưa có chỉ số cuối'}
               </span>

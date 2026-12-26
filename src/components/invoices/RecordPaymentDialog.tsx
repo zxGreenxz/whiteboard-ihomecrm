@@ -1,4 +1,5 @@
 import { RecoveredPicker } from '@/components/PhotoRecovery';
+import { useCollectionQuestion } from '@/hooks/useCollectionQuestion';
 import { focusFirstError } from '@/lib/formErrors';
 import { collectionFailureMessage } from '@/lib/collectionFeedback';
 import { PriorCollectionSettledError } from '@/lib/pendingCollection';
@@ -64,7 +65,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { useClipboardImagePaste } from '@/hooks/useClipboardImagePaste';
 import { toast } from 'sonner';
 import { deriveInvoiceDepositDue } from '@/lib/paymentRecordRpc';
-import { deriveOverpayPolicy, planCollect } from '@/lib/collectPlan';
+import { customerTenderLabel, deriveOverpayPolicy, largeOverpayQuestion, planCollect } from '@/lib/collectPlan';
 import { todayISO } from '@/lib/collect';
 import { InlineSkeleton } from '@/components/loading/LoadingState';
 
@@ -130,7 +131,9 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
   } | null>(null);
   // Thu trùng (đợt 1 sửa phiếu): hoá đơn vừa có khoản thu cùng tổng tiền trong 30
   // phút ⇒ hỏi lại. `duplicateAckRef` = nội dung người dùng đã bấm "Vẫn thu tiếp".
-  const [duplicateAsk, setDuplicateAsk] = useState<{ question: string; fingerprint: string } | null>(null);
+  const [duplicateAsk, setDuplicateAsk, asking] = useCollectionQuestion<{ question: string; fingerprint: string; tender?: string }>();
+  const amountAckRef = useRef<string | null>(null);
+  const submittingRef = useRef(false);
   const duplicateAckRef = useRef<string | null>(null);
 
   const {
@@ -388,6 +391,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
     setUnlockedTkFieldIds(new Set());
     collectionAttemptRef.current = null;
     duplicateAckRef.current = null;
+    amountAckRef.current = null;
     setDuplicateAsk(null);
     onOpenChange(false);
   };
@@ -428,11 +432,12 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
     setError(name,{type:'manual',message});void focusFirstError({[name]:message},{root:formRef.current});
   };
   const onSubmit = async (data: PaymentFormData) => {
-    if (isUploading || recordMutation.isPending) return;
+    if (isUploading || recordMutation.isPending || submittingRef.current) return;
     if (!invoice) return;
     const timing = startCollectionTiming('invoice');
 
     try {
+      submittingRef.current = true;
       setIsUploading(true);
       const totalAcrossLines = data.payment_lines.reduce(
         (s, l) => s + (Number(l.amount) || 0),
@@ -553,6 +558,13 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
       // đã gửi (cùng idempotency key, máy chủ trả kết quả cũ chứ không ghi thêm)
       // hoặc người dùng đã xác nhận "vẫn thu" cho đúng nội dung này.
       const retryingSameAttempt = !!previousAttempt?.started && previousAttempt.fingerprint === fingerprint;
+      if (!retryingSameAttempt && amountAckRef.current !== fingerprint) {
+        const question = largeOverpayQuestion(totalAcrossLines, outstandingAmount, keepAsCredit);
+        if (question) {
+          setDuplicateAsk({ question, fingerprint, tender: customerTenderLabel(totalAcrossLines) });
+          return;
+        }
+      }
       if (!retryingSameAttempt && duplicateAckRef.current !== fingerprint) {
         let question: string | null = null;
         try {
@@ -633,6 +645,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
       // Lần thu trước còn hiệu lực (đối chiếu kết luận đã ghi): khoá hộp như khi chưa rõ kết quả để không thu thêm.
       if (started && (voucherOutcomeUnknown(error) || (error instanceof PriorCollectionSettledError && !error.reversed))) setReconcileRequired(true);
     } finally {
+      submittingRef.current = false;
       setIsUploading(false);
     }
   };
@@ -1364,27 +1377,28 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
 
       {/* Thu trùng: hoá đơn vừa được thu cùng số tiền trong 30 phút. */}
       <AlertDialog
-        open={!!duplicateAsk}
+        open={asking}
         onOpenChange={(v) => {
           if (!v) setDuplicateAsk(null);
         }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Có thể đang thu trùng</AlertDialogTitle>
+            <AlertDialogTitle>{duplicateAsk?.tender ? 'Kiểm tra số tiền khách đưa' : 'Có thể đang thu trùng'}</AlertDialogTitle>
             <AlertDialogDescription>{duplicateAsk?.question}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Không thu</AlertDialogCancel>
+            <AlertDialogCancel>{duplicateAsk?.tender ? 'Sửa lại' : 'Không thu'}</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
-                if (!duplicateAsk) return;
-                duplicateAckRef.current = duplicateAsk.fingerprint;
+                if (!asking || !duplicateAsk) return;
+                if (duplicateAsk.tender) amountAckRef.current = duplicateAsk.fingerprint;
+                else duplicateAckRef.current = duplicateAsk.fingerprint;
                 setDuplicateAsk(null);
                 void handleSubmit(onSubmit, onInvalid)();
               }}
             >
-              Vẫn thu tiếp
+              {duplicateAsk?.tender ? `Đúng, khách đưa ${duplicateAsk.tender}` : 'Vẫn thu tiếp'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

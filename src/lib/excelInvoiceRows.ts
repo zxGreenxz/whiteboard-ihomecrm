@@ -20,6 +20,7 @@ import type { SupportCustomerSchedule } from './rentSupport';
 import { isCaptureBackedSource, meterSourceReference, type MeterBillingSource } from './meter-capture/types';
 import { FinancialWorkflowError } from './financialWorkflowError';
 import { monthEndOf } from './vnDate';
+import { pickLatestReading, type MeterReadingOrder } from './latestMeterReading';
 
 // ── Kiểu dữ liệu ─────────────────────────────────────────────────────────────
 export interface ExcelRowData {
@@ -56,6 +57,7 @@ export interface ExcelRowData {
   pdv_rate: number;
   pdv_service_id: string | null;
   pdv_applicable: boolean;
+  pdv_from_contract?: boolean;
   services_raw: ContractServiceInput[];
   discount: number;
   discount_notes: string;
@@ -146,18 +148,20 @@ export function dedupeContractsByRoom(contracts: RawContract[]): {
   };
 }
 
-// ── 3. Chỉ số điện mới nhất per meter (input ĐÃ sort reading_date desc,
-// created_at desc — lấy dòng đầu gặp cho mỗi meter) ──────────────────────────
+// ── 3. Chỉ số điện mới nhất theo ngày thực ghi, riêng từng đồng hồ ───────────
+type MeterReading = MeterReadingOrder & { meter_id: string | null; current_reading: number | null };
+
 export function buildLastReadingByMeter(
-  readings: Array<{ meter_id: string; current_reading: number | null }>,
+  readings: MeterReading[],
 ): Map<string, number> {
-  const lastReading = new Map<string, number>();
+  const byMeter = new Map<string, MeterReading[]>();
   for (const r of readings) {
-    if (!lastReading.has(r.meter_id)) {
-      lastReading.set(r.meter_id, Number(r.current_reading) || 0);
-    }
+    if (!r.meter_id) continue;
+    const group = byMeter.get(r.meter_id) ?? [];
+    group.push(r);
+    byMeter.set(r.meter_id, group);
   }
-  return lastReading;
+  return new Map(Array.from(byMeter, ([meterId, group]) => [meterId, Number(pickLatestReading(group)?.current_reading) || 0]));
 }
 
 // ── 4. Credit (excess_amounts) per contract — bỏ dòng có source invoice đã xoá
@@ -330,6 +334,7 @@ export function buildExcelRows(args: {
         pdv_rate: pricing.pdv,
         pdv_service_id: pricing.pdvServiceId,
         pdv_applicable: pricing.pdvApplicable,
+        pdv_from_contract: pricing.pdvFromContract,
         services_raw: servicesRaw,
         discount: totalDiscount,
         discount_notes: combinedNotes,
@@ -366,6 +371,7 @@ export function reresolveRowPricing(
     pdv_rate: p.pdv,
     pdv_service_id: p.pdvServiceId,
     pdv_applicable: p.pdvApplicable,
+    pdv_from_contract: p.pdvFromContract,
     water_amount: r.water_overridden
       ? r.water_amount
       : p.waterApplicable

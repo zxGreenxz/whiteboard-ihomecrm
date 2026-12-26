@@ -17,6 +17,13 @@ const row={contract_id:'c1',room_name:'P101',meter_id:'m1',current_reading:120,p
 const ctx={toDate:'2026-09-30',billingMonth:'2026-09'} as SubmitContext;
 beforeEach(()=>{vi.clearAllMocks();io.insert.mockResolvedValue({error:null});io.payload.mockImplementation(()=>({items:[]}));io.recover.mockResolvedValue(null);});
 describe('tạo hoá đơn nhiều bước',()=>{
+ it('hoá đơn vẫn tạo khi số cuối thấp hơn số đầu nhưng không lưu số cuối',async()=>{
+  io.create.mockResolvedValue({id:'invoice-1'});
+  const result=await useSubmitExcelInvoices().submit([{...row,current_reading:75,electric_amount:0}],ctx);
+  expect(result.rows[0]).toMatchObject({invoiceId:'invoice-1',readingSaved:false});
+  expect(result.readingFails).toEqual([]);
+  expect(io.insert).not.toHaveBeenCalled();
+ });
  it('giữ dấu chỉ số đã ghi khi tạo hoá đơn thất bại',async()=>{io.create.mockRejectedValue({code:'23505',message:'idx_invoices_unique_contract_billing'});const result=await useSubmitExcelInvoices().submit([row],ctx);expect(result.rows[0]).toMatchObject({contractId:'c1',readingSaved:true,outcomeUnknown:false});expect(result.rows[0].error).toContain('Đã lưu chỉ số');expect(result.ok).toBe(0);expect(io.options).toHaveBeenCalledWith({silent:true});});
  it('đồng hồ QR/ảnh từ chối chỉ số tay (55000) thì không tạo hoá đơn, tránh tính trùng kỳ sau',async()=>{io.insert.mockResolvedValue({error:{code:'55000',message:'Meter uses QR capture; approve or correct a reading through capture review'}});const result=await useSubmitExcelInvoices().submit([row],ctx);expect(io.create).not.toHaveBeenCalled();expect(result.rows[0]).toMatchObject({readingSaved:false});expect(result.rows[0].error).toContain('QR/ảnh');expect(result.ok).toBe(0);});
  it('giữ mã hoá đơn đã tạo khi chỉ số lỗi',async()=>{io.insert.mockResolvedValue({error:{code:'42501',message:'private table'}});io.create.mockResolvedValue({id:'invoice-1'});const result=await useSubmitExcelInvoices().submit([row],ctx);expect(result.rows[0]).toMatchObject({invoiceId:'invoice-1',readingSaved:false});expect(result.readingFails).toEqual(['P101']);});

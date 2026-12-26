@@ -58,6 +58,9 @@ import { useExcelInvoiceSupportQuotes } from '@/hooks/invoices/useExcelInvoiceSu
 import { useRoomTransferInvoiceRents } from '@/hooks/invoices/useRoomTransferInvoiceRents';
 import { transferRentMismatch, transferRentPeriodNote } from '@/lib/roomTransferInvoiceRent';
 import { formatISODayMonth, vnTodayISO } from '@/lib/vnDate';
+import { invoiceReloadingMessage, lowerElectricReadingMessage, zeroElectricReason } from '@/lib/zeroElectricReason';
+import { ZeroElectricConfirmation } from './ZeroElectricConfirmation';
+import { buildingServiceFeeNotice } from '@/lib/buildingPriceDefaults';
 
 interface Props {
   open: boolean;
@@ -76,6 +79,23 @@ const BILLING_MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
 // Cùng câu với ô «Nợ cũ kỳ trước» của form lẻ, đổi chỗ nhập sang cột của bảng.
 const PREVIOUS_DEBT_HINT = 'Máy tự tính từ hoá đơn cũ chưa tất toán; thiếu tiền kỳ trước thì thêm ở cột Thu thêm.';
 
+function rowZeroElectricReason(row: RowData) {
+  if (row.meter_billing_error) return null;
+  const sources = row.meter_billing;
+  const hasCapturedEnd = sources?.some(source => source.end);
+  return zeroElectricReason({
+    hasMeter: !!row.meter_id || !!sources?.length,
+    previous: row.prev_reading,
+    current: row.current_reading,
+    amount: row.electric_amount,
+    rate: row.elec_rate,
+    overridden: row.electric_overridden,
+    capturedReadingsEqual: hasCapturedEnd ? sources?.every(source =>
+      source.start && source.end && Number(source.start.value) === Number(source.end.value),
+    ) : undefined,
+  });
+}
+
 export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
   const { toast } = useToast();
   const buildingsQuery = useBuildings({ enabled: open });
@@ -89,6 +109,12 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
   const [draftRows, setRows] = useState<RowData[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const submitInFlight = useRef(false);
+  const [showZeroElectric, setShowZeroElectric] = useState(false);
+  const [electricPrompt, setElectricPrompt] = useState<{
+    warnings: Array<{ id: string; roomName: string; message: string }>;
+    withoutMeters: string[];
+  } | null>(null);
   const [submitResult,setSubmitResult]=useState<Awaited<ReturnType<typeof submitExcel.submit>>|null>(null);
   const [submitError,setSubmitError]=useState<string|null>(null);
   // `${kỳ}:${hợp đồng}` → việc còn phải xử lý (lỗi, hoặc chưa lưu được chỉ số); để trống ⇒ hoá đơn đã tạo xong.
@@ -96,8 +122,9 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
   const [recoveryResult, setRecoveryResult] = useState<{ billingMonth: string; rows: SubmitExcelResult['recovered'] } | null>(null);
   const [prorateRowIdx, setProrateRowIdx] = useState<number | null>(null);
   const loadRevision = useRef(0);
+  const rowSelectionMonth = useRef(billingMonth);
   // Biên nhận đi cùng các dòng nó mô tả: đổi toà/kỳ hay đóng dialog (mount sẵn ở trang) đều xoá.
-  const invalidateRows = () => { loadRevision.current++; setRows([]); setLoaded(false); setSubmitResult(null); setSubmitError(null); };
+  const invalidateRows = () => { loadRevision.current++; setRows([]); setLoaded(false); setSubmitResult(null); setSubmitError(null); setShowZeroElectric(false); setElectricPrompt(null); };
   // Phòng đã khoá ở kỳ `month` không tự chọn lại và mang theo lỗi của lần tạo trước.
   const lockRows = (list: RowData[], month: string) => list.map(row => {
     const key = `${month}:${row.contract_id}`;
@@ -113,6 +140,7 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
   // Đơn giá mặc định theo toà — logic trong lib (resolveBuildingDefaults),
   // chỉ xét dịch vụ đang BẬT, fallback hardcode khi toà chưa cấu hình.
   const defaults = useMemo(() => resolveBuildingDefaults(bldSvc), [bldSvc]);
+  const feeNotice = buildingServiceFeeNotice(defaults);
   const periodStart = BILLING_MONTH_PATTERN.test(billingMonth) ? startOfMonth(parse(billingMonth + '-01', 'yyyy-MM-dd', new Date())) : null;
   const submitContext: SubmitContext | null = periodStart && isValid(periodStart) ? { buildingId, billingMonth, issueDate, dueDate, periodStart,
     fromDate: format(periodStart, 'yyyy-MM-dd'), toDate: format(endOfMonth(periodStart), 'yyyy-MM-dd') } : null;
@@ -135,6 +163,13 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
     const revision = ++loadRevision.current;
     setLoaded(false);
     try {
+      // Hộp được giữ khi đóng. Mỗi lần tải phải lấy giá mới, kể cả khi bộ nhớ vẫn có giá cũ.
+      const fresh = await servicesQuery.refetch();
+      if (revision !== loadRevision.current) return;
+      if (fresh.isError || fresh.error || !fresh.data) {
+        toast({ variant: 'destructive', title: 'Chưa tải được giá dịch vụ của toà', description: 'Tải lại trước khi lập hoá đơn.' });
+        return;
+      }
       const src = await fetchExcelInvoiceSource(buildingId, { month: billingMonth, readingDate: submitContext.toDate });
       if (revision !== loadRevision.current) return;
       if (src.dupRoomNames.length > 0) {
@@ -144,9 +179,11 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
           description: `Phòng ${src.dupRoomNames.join(', ')} đang có 2 hợp đồng hiệu lực — đã chọn HĐ mới nhất để lập hoá đơn. Vui lòng thanh lý hợp đồng cũ.`,
         });
       }
-      const rooms = buildExcelRows({ ...src, defaults, billingMonth });
+      const rooms = buildExcelRows({ ...src, defaults: resolveBuildingDefaults(fresh.data), billingMonth });
+      rowSelectionMonth.current = billingMonth;
       setRows(lockRows(rooms.map(row => ({ ...row, contractRent: row.rent_price })), billingMonth));
       setSubmitError(null);
+      setShowZeroElectric(false);
       setLoaded(true);
     } catch (err) {
       if (revision !== loadRevision.current) return;
@@ -169,7 +206,7 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
       return { ...r, ...(submitContext ? requoteExcelRowSupport(repriced, billingMonth) : repriced) };
     }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [defaults.elec, defaults.water, defaults.pdv]);
+  }, [defaults.elec, defaults.water, defaults.pdv, defaults.elecServiceId, defaults.waterServiceId, defaults.pdvServiceId]);
 
   const updateRow = (idx: number, patch: Partial<RowData>) => {
     setRows((prev) => {
@@ -243,8 +280,15 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
   // Đang tạo thì không cho đóng: kết quả về sau khi đóng sẽ hiện lại lúc mở, lô xong trọn còn đóng mất lần mở mới.
   const requestClose = () => { if (!submitting) handleClose(); };
 
-  const handleSubmit = async () => {
-    if (sourcesBlocked || rentUnavailable || invalidSelectedRent || !submitContext || !supportQuotes.ready) return;
+  const handleSubmit = async (confirmedZeroElectric = false) => {
+    if (submitInFlight.current || !submitContext) return;
+    if (sourcesBlocked || rentUnavailable || !supportQuotes.ready) {
+      if (confirmedZeroElectric && !sourceQueries.some(query => query.isError) && !transferRents.isError && !supportQuotes.states.some(state => state.error)) {
+        toast({ title: invoiceReloadingMessage });
+      }
+      return;
+    }
+    if (invalidSelectedRent) return;
     const selected = rows.filter((r) => r.selected);
     if (selected.some(row => row.support_error)) {
       toast({ variant: 'destructive', title: 'Cần kiểm tra hỗ trợ', description: 'Sửa các dòng báo lỗi trước khi tạo hóa đơn.' }); return;
@@ -261,6 +305,22 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
       setSubmitError('Một số phòng đã tạo hoá đơn, đã lưu chỉ số hoặc chưa rõ kết quả ở kỳ này. Bấm "Tải dữ liệu" để tải lại và xem lý do từng phòng trước khi thao tác tiếp.');
       return;
     }
+    if (!confirmedZeroElectric) {
+      const warnings: NonNullable<typeof electricPrompt>['warnings'] = [];
+      const withoutMeters: string[] = [];
+      for (const row of selected) {
+        const reason = rowZeroElectricReason(row);
+        if (!reason) continue;
+        if (reason.kind === 'no-meter') withoutMeters.push(row.room_name);
+        else warnings.push({ id: row.contract_id, roomName: row.room_name, message: reason.message });
+      }
+      if (warnings.length) {
+        setShowZeroElectric(true);
+        setElectricPrompt({ warnings, withoutMeters });
+        return;
+      }
+    }
+    submitInFlight.current = true;
     setSubmitting(true);
     setSubmitError(null);
     // Chốt chỉ số điện + tạo hoá đơn từng phòng — orchestration ở hook, items
@@ -284,7 +344,10 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
       if(result.fail===0 && result.readingFails.length===0 && result.recovered.length===0) handleClose();
     } catch(error) {
       setSubmitError('Chưa hoàn tất tạo hoá đơn. Kiểm tra danh sách hoá đơn và chỉ số điện trước khi thao tác tiếp.');
-    } finally {setSubmitting(false);}
+    } finally {
+      submitInFlight.current = false;
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -333,12 +396,21 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
                 // manual discounts and the existing recovery flow for an unknown write.
                 // Lỗi lần tạo của kỳ cũ bỏ đi; dòng khoá ở kỳ mới nhận lại lý do của kỳ đó.
                 if (rows.some(row => row.meter_id || row.meter_billing?.length)) invalidateRows();
-                else if (loaded && BILLING_MONTH_PATTERN.test(month)) setRows(previous => lockRows(previous.map(row => ({
-                  ...row,
-                  ...requoteExcelRowSupport(row, month),
-                  selected: row.selectedTouched || isLocked(row) ? row.selected : !moveOutInPeriod(row, month),
-                  submit_error: undefined,
-                })), month));
+                else if (loaded && BILLING_MONTH_PATTERN.test(month)) {
+                  const previousMonth = rowSelectionMonth.current;
+                  rowSelectionMonth.current = month;
+                  setRows(previous => lockRows(previous.map(row => {
+                    const wasLocked = lockedContractsRef.current.has(`${previousMonth}:${row.contract_id}`);
+                    const moveOut = !!moveOutInPeriod(row, month);
+                    const changed = moveOut !== !!moveOutInPeriod(row, previousMonth);
+                    return {
+                      ...row,
+                      ...requoteExcelRowSupport(row, month),
+                      selected: changed && !row.selectedTouched && !wasLocked ? !moveOut : row.selected,
+                      submit_error: undefined,
+                    };
+                  }), month));
+                }
               }}
             />
             {!submitContext && <p role="alert" className="text-xs text-red-700">Kỳ thanh toán không hợp lệ. Vui lòng chọn tháng.</p>}
@@ -366,6 +438,7 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
             </span>
           )}
         </div>
+        {loaded && feeNotice && <p className="text-sm text-amber-800">{feeNotice}</p>}
 
         {recoveryResult && <div role="status" className="max-h-32 overflow-y-auto rounded-md border border-amber-300 bg-amber-50 p-3 text-sm">
           <p className="font-medium">Đã xác minh kết quả lần tạo trước</p>
@@ -417,8 +490,13 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
                 const moveOutLabel = formatISODayMonth(moveOut);
                 const overdueMoveOut = moveOut && moveOut < today;
                 const partialPeriod = moveOut && submitContext && moveOut.startsWith(billingMonth) && moveOut > submitContext.fromDate;
+                const lowerReading = r.meter_id && !r.meter_billing?.some(source => source.end) && !r.meter_billing_error
+                  ? lowerElectricReadingMessage(r.prev_reading, r.current_reading)
+                  : null;
+                const electricReason = showZeroElectric && r.selected ? rowZeroElectricReason(r) : null;
+                const electricWarning = lowerReading ?? (electricReason?.kind !== 'no-meter' ? electricReason?.message : undefined);
                 return (
-                  <tr key={r.contract_id} className={!r.selected && !moveOut ? 'opacity-50' : ''}>
+                  <tr key={r.contract_id} className={electricWarning ? 'bg-red-50' : !r.selected && !moveOut ? 'opacity-50' : ''}>
                     <td className="p-1 border text-center">
                       <Checkbox
                         aria-label={`Chọn phòng ${r.room_name}`}
@@ -433,6 +511,7 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
                         <p className={overdueMoveOut ? 'text-destructive' : 'text-amber-800'}>{overdueMoveOut ? `Đã quá ngày báo trả ${moveOutLabel}, kiểm lại hợp đồng` : `Sắp trả ${moveOutLabel}`}</p>
                         {partialPeriod && <p className="font-normal text-muted-foreground">Muốn thu tới ngày này: tích phòng, bấm bút chì ở cột Tổng, nhập {formatISODayMonth(submitContext.fromDate)} tới {moveOutLabel}.</p>}
                       </div>}
+                      {electricWarning && <p role="alert" className="min-w-28 text-xs text-red-800">{electricWarning}</p>}
                       {r.meter_billing_error && <p role="alert" className="text-xs text-destructive">{r.meter_billing_error}</p>}
                       {isLocked(r) && !r.submit_error && <p className="whitespace-nowrap text-xs font-normal text-muted-foreground">Đã tạo hoá đơn</p>}
                     </td>
@@ -494,6 +573,7 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
                         <span className="text-xs">{r.meter_billing!.length > 1 && <span className="block text-muted-foreground">{source.meterName}</span>}{source.end ? Number(source.end.value).toLocaleString('vi-VN') : 'Chưa chốt'}</span>
                         <MeterEvidenceThumb captureId={source.end?.captureId} label={`Số cuối ${source.meterName}`} />
                       </div>)}</div> : <NumberInput
+                        aria-label={`Chỉ số cuối phòng ${r.room_name}`}
                         className="h-7 text-right"
                         disabled={!r.meter_id}
                         allowDecimal
@@ -537,8 +617,11 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
                         className="h-7 text-right"
                         suffix={false}
                         value={r.pdv_amount}
+                        aria-label={`Phí dịch vụ phòng ${r.room_name}`}
                         onChange={(v) => updateRow(i, { pdv_amount: v, pdv_overridden: true })}
                       />
+                      {r.pdv_from_contract && !r.pdv_overridden && r.pdv_rate !== defaults.pdv
+                        && <p className="text-xs text-muted-foreground">Giá riêng của hợp đồng</p>}
                     </td>
                     <td className="p-1 border align-top">
                       <CurrencyInput
@@ -704,7 +787,7 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
             Huỷ
           </Button>
           <Button
-            onClick={handleSubmit}
+            onClick={() => void handleSubmit()}
             disabled={submitting || totals.count === 0 || sourcesBlocked || rentUnavailable || invalidSelectedRent || !supportQuotes.ready}
             className="bg-indigo-600 hover:bg-indigo-700"
           >
@@ -719,6 +802,15 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
           </Button>
         </DialogFooter>
       </DialogContent>
+      <ZeroElectricConfirmation
+        warnings={electricPrompt?.warnings ?? []}
+        withoutMeters={electricPrompt?.withoutMeters}
+        onCancel={() => setElectricPrompt(null)}
+        onConfirm={() => {
+          setElectricPrompt(null);
+          void handleSubmit(true);
+        }}
+      />
       <ProrateRowDialog
         row={prorateRowIdx != null ? rows[prorateRowIdx] : null}
         onClose={() => setProrateRowIdx(null)}

@@ -94,8 +94,8 @@ describe('dòng giữ nguyên lấy từ máy chủ', () => {
 });
 
 describe('pricingFromInvoice', () => {
-  it('derives unit prices from the invoice itself', () => {
+  it('derives unit prices from the invoice without assuming a missing service fee', () => {
     const p = pricingFromInvoice(decomposeInvoice(invoice));
-    expect(p).toMatchObject({ elec: 3500, water: 100_000, pdv: 150_000, sourceLabel: 'Đơn giá theo hoá đơn' });
+    expect(p).toMatchObject({ elec: 3500, water: 100_000, pdv: 0, sourceLabel: 'Đơn giá theo hoá đơn' });
   });
 });
