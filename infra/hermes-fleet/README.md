@@ -97,8 +97,10 @@ Chỉ bật trên cụm hồ sơ do cùng chủ tài khoản sử dụng. Mặc 
 
    ```sh
    install -D -m 0755 infra/hermes-fleet/netwatch/fleet-netwatch.sh /usr/local/libexec/ihome-hermes/fleet-netwatch.sh
+   install -m 0644 infra/hermes-fleet/netwatch/reconnect.mjs /usr/local/libexec/ihome-hermes/reconnect.mjs
    install -m 0644 infra/hermes-fleet/netwatch/ihome-hermes-fleet-netwatch.{service,timer} /etc/systemd/system/
    systemctl daemon-reload && systemctl enable --now ihome-hermes-fleet-netwatch.timer
+   systemctl start ihome-hermes-fleet-netwatch.service
    ```
 
    Bộ canh mới và công cụ chỉ thấy container mang nhãn `com.ihomecrm.component=hermes-sidecar`. Trước khi tắt bộ canh cũ, chạy `liet-ke` và đối chiếu: **mọi** trợ lý đang chạy (kể cả container dựng tay) phải có trong danh sách. Thiếu một container thì nó không được canh và không được tạo lại; `them-nguoi` / `tao-lai-sidecar` dừng với `sidecar_khong_nhan` khi thấy container chung network namespace với worker mà không mang nhãn. Đủ rồi mới chạy:
@@ -107,7 +109,11 @@ Chỉ bật trên cụm hồ sơ do cùng chủ tài khoản sử dụng. Mặc 
    systemctl disable --now hermes-owner-netwatch.timer
    ```
 
-   Bộ canh `docker restart` một sidecar khi host gọi được nhà cung cấp model mà trong container không gọi được ở hai lần đo. Sidecar bám worker đã bị **thay** (ID khác) thì restart không cứu được: bộ canh ghi một dòng mức `err` (`journalctl -p err -t ihome-hermes-fleet-netwatch`) và chờ quản trị chạy `tao-lai-sidecar`.
+   Trước khi nâng cấp, lưu bản cũ của các tệp trên. Kiểm tra Node ở `/opt/ihome-hermes/node/bin/node` và CLI ở `/opt/ihome-hermes/current/infra/hermes-fleet/fleet.mjs`. Khi cần lùi, cài lại bộ canh và unit đã lưu, chạy `systemctl daemon-reload`, xác nhận timer còn hoạt động và kiểm thủ công sau mỗi lần thay worker.
+
+   Launcher gọi bộ canh sau khi thay worker. Timer chạy mỗi 2 phút để xử lý cả lượt cập nhật bằng launcher cũ. Nếu ID worker đổi, bước đầu kiểm worker chạy với hai mount native, rồi dùng CLI `tao-lai-sidecar --chi` để lập và áp dụng đúng kế hoạch theo mã phiên bản. Chỉ nối lại trợ lý đang chạy ở mạng cũ, bỏ qua bản lưu và trợ lý đã dừng. Bộ canh nhường lượt khi fleet giữ khóa. Bước này độc lập với nhà cung cấp model. Sau khi dựng, chờ tối đa 18 lần đo cách nhau 5 giây để xác nhận gateway và Zalo cho kênh thật, cùng lần gọi CRM mới cho hồ sơ có nhãn kết nối. Nếu cùng ID, bộ canh chỉ restart khi host gọi được nhà cung cấp mà trong container không gọi được ở hai lần đo.
+
+   Khi service lỗi, xem `journalctl -u ihome-hermes-fleet-netwatch.service` và chạy `liet-ke`. Nếu còn trợ lý bám mạng cũ, kiểm kế hoạch và xử lý thủ công như bên dưới. Nếu mạng đã đúng nhưng kênh hoặc CRM chưa sẵn sàng, kiểm gateway và connector. Bộ canh không liên tục dựng lại trợ lý chỉ vì CRM chậm.
 4. Job kiểm học tập: cài bản unit mới của [hermes-learning-audit](../hermes-learning-audit/README.md) (đọc `--config-optional /etc/ihome-hermes-fleet/learning-audit.json`).
 
 ## Thêm một quản lý thật

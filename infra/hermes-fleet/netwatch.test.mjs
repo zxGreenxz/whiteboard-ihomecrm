@@ -66,8 +66,9 @@ test('nhà cung cấp hỏng từ phía host, hoặc không thấy worker: khôn
   assert.equal(noWorker.status, 0); assert.deepEqual(noWorker.restarts, []);
 });
 
-test('sidecar bám worker cũ: restart không cứu được ⇒ chỉ ghi một dòng mức err, không khởi động lại', { skip }, t => {
+test('worker đổi sau bước nối lại: báo lỗi cho systemd, không restart nhầm container', { skip }, t => {
   const result = run(t, { FAKE_DOWN: 'hermes-lan', FAKE_STALE: 'hermes-lan' });
+  assert.equal(result.status, 1);
   assert.deepEqual(result.restarts, []);
   assert.equal(result.logged.length, 1); assert.match(result.logged[0], /-p user\.err .*tao-lai-sidecar/);
 });

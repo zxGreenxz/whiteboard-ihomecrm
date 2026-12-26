@@ -11,6 +11,9 @@
 set -euo pipefail
 
 ROOT=/opt/ihome-zalo-worker
+FLEET_CONFIG=/etc/ihome-hermes-fleet/fleet.json
+RECONNECT=/usr/local/libexec/ihome-hermes/reconnect.mjs
+FLEET_LOCK=/run/ihome-hermes-fleet.lock
 NAME=ihome-zalo-worker
 APP_UID=10002
 NATIVE_CONFIG_DIR="$ROOT/native-config"
@@ -40,6 +43,15 @@ case "${1:-}" in
     image="${2:?thiếu image}"
     [[ "$#" -eq 2 || ( "$#" -eq 3 && "$3" == --native ) ]] || { echo "dùng: run <image> [--native]" >&2; exit 2; }
     [ -f "$ROOT/worker.env" ] || { echo "thiếu $ROOT/worker.env" >&2; exit 2; }
+    watch=0
+    if [ -f "$FLEET_CONFIG" ]; then
+      # Tránh thay worker nhưng vô tình tắt kênh đang dùng của cả công ty.
+      [ "${3:-}" = --native ] || { echo "hermes_fleet_requires_native" >&2; exit 2; }
+      [ -f "$RECONNECT" ] && systemctl is-active --quiet ihome-hermes-fleet-netwatch.timer &&
+        [[ "$(systemctl show ihome-hermes-fleet-netwatch.service -p ExecStartPre --value)" == *"$RECONNECT"* ]] ||
+        { echo "hermes_netwatch_not_installed" >&2; exit 2; }
+      watch=1
+    fi
     # Resolve once so a mutable tag cannot select different images between the
     # preflight and worker startup. Missing local images fail before stop.
     image_id="$(docker image inspect --format '{{.Id}}' "$image")"
@@ -81,6 +93,11 @@ case "${1:-}" in
       --log-driver json-file --log-opt max-size=10m --log-opt max-file=3 \
       --label com.ihomecrm.component=zalo-worker \
       "$image_id"
+    # Khi chính fleet thay worker, nó đang giữ khóa và tự nối lại ngay sau khi launcher trả về.
+    if [ "$watch" = 1 ] && [ ! -d "$FLEET_LOCK" ]; then
+      systemctl start ihome-hermes-fleet-netwatch.service ||
+        { echo "worker_started_hermes_unverified" >&2; exit 4; }
+    fi
     ;;
   stop)
     docker stop --time -1 "$NAME"
