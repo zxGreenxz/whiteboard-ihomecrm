@@ -35,6 +35,19 @@ it.each([['room',RoomFormDialog,'Cập nhật'],['edit',EditRoomDialog,'Cập nh
  expect((screen.getByLabelText(/Tên (căn hộ|phòng)/) as HTMLInputElement).value).toBe('P101 sửa dở');
  fireEvent.click(screen.getByRole('button',{name:submit}));expect(io.update).toHaveBeenCalledTimes(1);
 });
+it.each([RoomFormDialog,EditRoomDialog])('chỉ sửa tên không gửi lại trạng thái cũ',async Dialog=>{
+ io.update.mockResolvedValue({});render(<Dialog open onOpenChange={vi.fn()} room={room}/>);
+ fireEvent.change(screen.getByLabelText(/Tên (căn hộ|phòng)/),{target:{value:'P102'}});
+ fireEvent.click(screen.getByRole('button',{name:'Cập nhật'}));
+ await waitFor(()=>expect(io.update).toHaveBeenCalledOnce());
+ expect(io.update.mock.calls[0]?.[0].updates).not.toHaveProperty('status');
+});
+it('công tắc sửa gửi trạng thái mới với phiên bản ban đầu',async ()=>{
+ io.update.mockResolvedValue({});render(<RoomFormDialog open onOpenChange={vi.fn()} room={room} activityLabel={null}/>);
+ fireEvent.click(screen.getByRole('switch',{name:'Hoạt động'}));
+ fireEvent.click(screen.getByRole('button',{name:'Cập nhật'}));
+ await waitFor(()=>expect(io.update).toHaveBeenCalledWith(expect.objectContaining({expected:room,updates:expect.objectContaining({status:'UNAVAILABLE'})})));
+});
 it('room source error blocks saving and offers retry without pretending sources are empty',async()=>{
  io.sourceError=true;render(<RoomFormDialog open onOpenChange={vi.fn()} room={room}/>);
  expect(screen.getByRole('alert').textContent).toMatch(/tải|Tải/);fireEvent.click(screen.getByRole('button',{name:'Cập nhật'}));expect(io.update).not.toHaveBeenCalled();

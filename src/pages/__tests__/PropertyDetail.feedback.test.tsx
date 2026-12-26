@@ -13,6 +13,7 @@ vi.mock('@/hooks/useVehicles',()=>({useVehicles:()=>query(undefined,h.relatedErr
 vi.mock('@/hooks/usePropertyDetailQueries',()=>({useRoomDetailContracts:()=>query(undefined,h.relatedError),useRoomDetailTenants:()=>query(undefined,h.relatedError),useRoomDetailInvoices:()=>query(undefined,h.relatedError),useRoomDetailAssets:()=>query(h.assets,h.relatedError),useBuildingDetailContracts:()=>query(undefined,h.relatedError),useBuildingDetailInvoices:()=>query(undefined,h.relatedError)}));
 vi.mock('@/hooks/useAssetHandovers',()=>({HANDOVER_HISTORY_LIMIT:100,useRoomAssetHandovers:()=>query(undefined,h.relatedError),useVoidAssetHandover:()=>({mutate:vi.fn(),isPending:false})}));
 vi.mock('@/hooks/useCustomerDetailContracts',()=>({useCustomerDetailContracts:()=>query(undefined,h.relatedError)}));
+vi.mock('@/hooks/useMyPermissions',()=>({useMyPermissions:()=>({data:{rooms:{edit:false}}})}));
 vi.mock('@/hooks/use-mobile',()=>({usePhoneViewport:()=>false}));
 vi.mock('@/components/rooms/EditRoomDialog',()=>({EditRoomDialog:()=>null}));
 vi.mock('@/components/buildings/EditBuildingDialog',()=>({EditBuildingDialog:()=>null}));

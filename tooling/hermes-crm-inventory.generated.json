@@ -140,7 +140,7 @@
     },
     {
       "path": "src/pages/rooms/RoomsMobilePage.tsx",
-      "sha256": "f1cceb03339642a602996657c3e110649de4b304453ed695bd756a26d93c717a"
+      "sha256": "db1883ccb44429a55a6da7c751604c38e2fe8962a92db722bb0f789706e36ed7"
     }
   ],
   "summary": {
@@ -19570,7 +19570,7 @@
             "id": "rooms.list.room.search",
             "source": {
               "path": "src/pages/rooms/RoomsMobilePage.tsx",
-              "line": 201
+              "line": 200
             },
             "element": "input"
           }

@@ -18,10 +18,10 @@ import type {
 import { assetConditionLabel } from "@/lib/assetHandover";
 import { canUse } from "@/lib/permissionCheck";
 import { resolveRoomPrice } from "@/lib/roomPrice";
-import { getRoomDisplayStatus } from "@/lib/roomStatus";
+import { activityLabel } from '@/lib/roomActivity';
 import { formatCurrency } from "@/lib/utils";
 import { isContractInEffect } from "@/types/contract";
-import { roomMobileStatus } from "./roomMobileStatus";
+import { mobileRoomState, roomMobileStatus } from "./roomMobileStatus";
 import "@/styles/mobileApp.css";
 import "@/styles/estateMobile.css";
 import "@/styles/roomDetailMobile.css";
@@ -103,7 +103,7 @@ export default function RoomDetailMobilePage({
   const canViewBuilding = !!room && canUse(permissions, "buildings", "view", room.building_id);
   const contracts = contractsQuery.data ?? [];
   const active = contracts.find(c => isContractInEffect(c.status));
-  const status = roomMobileStatus[getRoomDisplayStatus(room?.status, active?.end_date)];
+  const status = roomMobileStatus[mobileRoomState(room?.status, active?.end_date)];
   const price = resolveRoomPrice({ roomRentPrice: room?.rent_price, contractRentPrice: active?.rent_price });
   const amenities = Array.isArray(room?.amenities)
     ? room.amenities.filter((a): a is string => typeof a === "string" && !!a.trim()) : [];
@@ -240,7 +240,8 @@ export default function RoomDetailMobilePage({
               </Details>
             </Tabs>
             {editing && canEdit && <Suspense fallback={<LoadingState label="sửa căn hộ" rows={3} />}>
-              <RoomFormDialog open onOpenChange={setEditing} room={room} />
+              <RoomFormDialog open onOpenChange={setEditing} room={room}
+                activityLabel={activityLabel(room.status, !!active, canEdit && contractsQuery.isSuccess)} />
             </Suspense>}
           </>}
         </QueryRegion>

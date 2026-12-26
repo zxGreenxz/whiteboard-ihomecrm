@@ -8,9 +8,8 @@ import { useRooms } from "@/hooks/useRooms";
 import { RoomTurnoverQueue } from '@/components/rooms/RoomTurnoverQueue';
 import { useBuildings } from "@/hooks/useBuildings";
 import { useRoomsWithActiveContracts } from "@/hooks/useRoomsWithContracts";
-import { getRoomDisplayStatus, type RoomDisplayStatus } from "@/lib/roomStatus";
 import { roomDetailLink } from "@/lib/roomNavigation";
-import { roomMobileStatus } from "./roomMobileStatus";
+import { mobileRoomState, roomMobileStatus } from "./roomMobileStatus";
 import { resolveRoomPrice } from "@/lib/roomPrice";
 import { compareBuildingThenRoom } from "@/lib/roomSort";
 import { usePersistedState } from "@/hooks/usePersistedState";
@@ -101,8 +100,8 @@ export default function RoomsMobilePage() {
       contractRentPrice: contractByRoom.get(r.id)?.rent,
     });
 
-  const displayStatus = (r: RoomWithRelations): RoomDisplayStatus =>
-    getRoomDisplayStatus(r.status, contractByRoom.get(r.id)?.end);
+  const displayStatus = (r: RoomWithRelations) =>
+    mobileRoomState(r.status, contractByRoom.get(r.id)?.end);
 
   const scoped = useMemo(() => {
     let list = rooms;

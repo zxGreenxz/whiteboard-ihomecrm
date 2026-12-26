@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import RoomsPage from './RoomsPage';
 
 const ready = (data: unknown[] = []) => ({ data, status: 'success', fetchStatus: 'idle' });
+vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: { rooms: { edit: true } } }) }));
 vi.mock('@/hooks/use-mobile', () => ({ usePhoneViewport: () => false }));
 vi.mock('@/hooks/useAreas', () => ({ useAreas: () => ready() }));
 vi.mock('@/hooks/useBuildings', () => ({ useBuildings: () => ready() }));
