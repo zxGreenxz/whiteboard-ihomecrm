@@ -1,5 +1,5 @@
 import { ArrowLeft, Building2, RefreshCw } from "lucide-react";
-import type { ReactNode } from "react";
+import { memo, useMemo, type ReactNode } from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 
 import {
@@ -18,6 +18,7 @@ interface NetworkCenterShellProps {
   buildings: PhysicalBuildingRecord[];
   selectedBuildingId?: string;
   canExecute: boolean;
+  canExecuteBuilding: (buildingId: string) => boolean;
   mode: NetworkCenterMode;
   /** Nạp lại mọi truy vấn Network Center — xem `refreshAll` của controller. */
   onRefresh: () => void | Promise<void>;
@@ -30,36 +31,27 @@ export function NetworkCenterShell({
   buildings,
   selectedBuildingId,
   canExecute,
+  canExecuteBuilding,
   mode,
   onRefresh,
   isRefreshing,
   children,
 }: NetworkCenterShellProps) {
-  const navigate = useNavigate();
-  const location = useLocation();
-  const [searchParams] = useSearchParams();
   const selectedBuilding = buildings.find(
     (building) => building.id === selectedBuildingId,
   );
   const rolloutStatus = selectedBuilding?.rolloutState;
-  const fleetFullyExecutable = buildings.every(
-    (building) => building.rolloutState === "EXECUTE",
-  );
+  const fleetFullyExecutable = useMemo(() =>
+    !selectedBuildingId && canExecute && buildings.every(
+      (building) => building.rolloutState === "EXECUTE" && canExecuteBuilding(building.id),
+    ), [buildings, canExecute, canExecuteBuilding, selectedBuildingId]);
   const statusLabel = rolloutStatus === "READ_ONLY"
     ? "Chỉ đọc"
     : rolloutStatus === "OFF"
       ? "Đã tắt"
-      : !selectedBuildingId && !fleetFullyExecutable
+      : !selectedBuildingId && canExecute && !fleetFullyExecutable
         ? "Theo từng toà"
         : undefined;
-
-  const switchBuilding = (buildingId: string) => {
-    const tab = searchParams.get("tab");
-    const suffix = location.pathname.includes("/buildings/") && tab
-      ? `?tab=${encodeURIComponent(tab)}`
-      : "";
-    navigate(`/network-center/buildings/${buildingId}${suffix}`);
-  };
 
   return (
     <div className="network-center nc-app">
@@ -73,21 +65,7 @@ export function NetworkCenterShell({
         </div>
 
         <div className="nc-header-tools">
-          <div className="nc-building-picker">
-            <Select value={selectedBuildingId} onValueChange={switchBuilding}>
-              <SelectTrigger aria-label="Chuyển toà nhà">
-                <Building2 aria-hidden="true" />
-                <SelectValue placeholder="Chọn toà nhà" />
-              </SelectTrigger>
-              <SelectContent className="network-center nc-select-content">
-                <SelectGroup>
-                  {buildings.map((building) => (
-                    <SelectItem key={building.id} value={building.id}>{building.name}</SelectItem>
-                  ))}
-                </SelectGroup>
-              </SelectContent>
-            </Select>
-          </div>
+          <BuildingPicker buildings={buildings} selectedBuildingId={selectedBuildingId} />
           <NetworkStatus
             kind={canExecute && (selectedBuildingId
               ? rolloutStatus === "EXECUTE"
@@ -120,3 +98,34 @@ export function NetworkCenterShell({
     </div>
   );
 }
+
+const BuildingPicker = memo(function BuildingPicker({ buildings, selectedBuildingId }: Pick<NetworkCenterShellProps, "buildings" | "selectedBuildingId">) {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [searchParams] = useSearchParams();
+  const switchBuilding = (buildingId: string) => {
+    const tab = searchParams.get("tab");
+    const suffix = location.pathname.includes("/buildings/") && tab
+      ? `?tab=${encodeURIComponent(tab)}`
+      : "";
+    navigate(`/network-center/buildings/${buildingId}${suffix}`);
+  };
+
+  return (
+    <div className="nc-building-picker">
+      <Select value={selectedBuildingId ?? ""} onValueChange={switchBuilding}>
+        <SelectTrigger aria-label="Chuyển toà nhà">
+          <Building2 aria-hidden="true" />
+          <SelectValue placeholder="Chọn toà nhà" />
+        </SelectTrigger>
+        <SelectContent className="network-center nc-select-content">
+          <SelectGroup>
+            {buildings.map((building) => (
+              <SelectItem key={building.id} value={building.id}>{building.name}</SelectItem>
+            ))}
+          </SelectGroup>
+        </SelectContent>
+      </Select>
+    </div>
+  );
+});

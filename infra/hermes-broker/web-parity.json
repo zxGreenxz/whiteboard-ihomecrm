@@ -1481,7 +1481,7 @@
         {
           "path": "src/lib/network-center/supabaseRepository.ts",
           "region": "w2c-network-center",
-          "sha256": "e59f8a0f92b3faf10b4ae6edefec4db933081de5671cdeb7bd550ee206c0529e"
+          "sha256": "707ddd92f1eeec846f9bd76c7635d0959ac7c2c11a76a37267f89d8b2a326fbd"
         }
       ],
       "successorGuard": [

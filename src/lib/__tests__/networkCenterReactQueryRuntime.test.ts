@@ -11,6 +11,9 @@ const runtimeSpies = vi.hoisted(() => {
       enabled?: boolean;
       queryFn?: () => unknown;
       queryKey?: readonly unknown[];
+      staleTime?: number;
+      refetchOnWindowFocus?: boolean;
+      refetchOnReconnect?: boolean;
       refetchInterval?: unknown;
       refetchIntervalInBackground?: boolean;
     }>,
@@ -58,31 +61,41 @@ vi.mock("react", async (importOriginal) => {
   };
 });
 
+type QueryOptions = (typeof runtimeSpies.queryOptions)[number];
+
+function recordQuery(options: QueryOptions): QueryStub {
+  runtimeSpies.queryOptions.push(options);
+  if (options.enabled) {
+    try {
+      void options.queryFn?.();
+    } catch (error) {
+      runtimeSpies.queryErrors.push(error);
+    }
+  }
+  return {
+    data: undefined,
+    error: null,
+    isError: false,
+    isLoading: false,
+    isSuccess: false,
+    refetch: vi.fn(async () => undefined),
+  };
+}
+
 vi.mock("@tanstack/react-query", () => ({
+  useQueries: ({ queries, combine }: { queries: QueryOptions[]; combine?: (rows: never[]) => unknown }) => {
+    if (!combine) {
+      expect(queries).toHaveLength(1);
+      expect(queries[0]?.queryKey?.at(-2)).toBe("tab");
+      return queries.map(recordQuery);
+    }
+    expect(queries).toEqual([]);
+    return combine([]);
+  },
   useQueryClient: () => ({
     invalidateQueries: runtimeSpies.invalidateQueries,
   }),
-  useQuery: (options: {
-    enabled?: boolean;
-    queryFn?: () => unknown;
-  }): QueryStub => {
-    runtimeSpies.queryOptions.push(options);
-    if (options.enabled) {
-      try {
-        void options.queryFn?.();
-      } catch (error) {
-        runtimeSpies.queryErrors.push(error);
-      }
-    }
-    return {
-      data: undefined,
-      error: null,
-      isError: false,
-      isLoading: false,
-      isSuccess: false,
-      refetch: vi.fn(async () => undefined),
-    };
-  },
+  useQuery: recordQuery,
   useMutation: () => ({
     isPending: false,
     mutateAsync: vi.fn(),
@@ -172,7 +185,8 @@ import {
   resolveNetworkCenterRealtimeTarget,
   selectNetworkCenterRepository,
 } from "@/lib/network-center/runtime";
-import { NHIP_LAM_TUOI_DO_TUOI_MS, useNetworkCenter } from "@/hooks/network-center/useNetworkCenter";
+import { useNetworkCenter } from "@/hooks/network-center/useNetworkCenter";
+import { NETWORK_CENTER_REFRESH_MS } from "@/lib/network-center/refreshPolicy";
 
 describe("Network Center React Query runtime", () => {
   beforeEach(() => {
@@ -207,33 +221,28 @@ describe("Network Center React Query runtime", () => {
     expect(controller.mode).toBe("off");
     expect(controller.canView).toBe(false);
     expect(controller.canExecute).toBe(false);
-    // 5 chứ không phải 4 từ 28/08/2026: thêm truy vấn phân trang H196A cho các
-    // toà chạy MikroTik + router downstream không nói LLDP (950NK). Con số này
-    // ghim có chủ ý — nó là ngân sách request của trang, và mỗi lần nó tăng thì
-    // phải có người nhìn thấy.
-    expect(runtimeSpies.queryOptions).toHaveLength(5);
+    // 6 observer gồm danh sách, chi tiết, một mục đang mở, lệnh, Aruba và H196A.
+    // Chỉ mục đang mở được đọc và danh sách chi tiết từng tòa phải trống khi tắt.
+    expect(runtimeSpies.queryOptions).toHaveLength(6);
     expect(runtimeSpies.queryOptions.every((options) => options.enabled === false)).toBe(true);
     expect(runtimeSpies.queryErrors).toEqual([]);
     expect(runtimeSpies.listFleet).not.toHaveBeenCalled();
   });
 
-  it("làm tươi hạm đội + toà 60 s CHỈ khi tab hiện để nhãn độ tươi không đứng yên (RT-CLIENT-6)", () => {
+  it("dùng lịch gom 30 phút thay vì mỗi query tự gọi khi đến giờ, chuyển tab hoặc nối mạng", () => {
     useNetworkCenter("building-a");
-    const byKey = (match: (key: readonly unknown[]) => boolean) =>
-      runtimeSpies.queryOptions.find((options) => options.queryKey && match(options.queryKey));
-    const fleet = byKey((key) => key[2] === "fleet");
-    const building = byKey((key) => key.length === 5 && key[3] === "building");
-    expect(fleet, "không thấy query hạm đội — phép đo hỏng").toBeDefined();
-    expect(building, "không thấy query toà — phép đo hỏng").toBeDefined();
-    for (const options of [fleet!, building!]) {
-      expect(options.refetchInterval).toBe(NHIP_LAM_TUOI_DO_TUOI_MS);
-      expect(options.refetchIntervalInBackground).toBe(false);
+    expect(NETWORK_CENTER_REFRESH_MS).toBe(1_800_000);
+    const reads = runtimeSpies.queryOptions.filter(({ queryKey }) => queryKey?.[5] !== "intent");
+    expect(reads).toHaveLength(5);
+    for (const options of reads) {
+      expect(options.staleTime).toBe(NETWORK_CENTER_REFRESH_MS);
+      expect(options.refetchOnWindowFocus).toBe(false);
+      expect(options.refetchOnReconnect).toBe(false);
+      expect(options.refetchInterval).toBeUndefined();
     }
-    // Phân trang Aruba/H196A không cần nhịp này (không mang nhãn độ tươi).
-    const phanTrang = runtimeSpies.queryOptions.filter((options) =>
-      options.queryKey && (options.queryKey.at(-1) === "aruba" || options.queryKey.at(-1) === "h196a"));
-    expect(phanTrang).toHaveLength(2);
-    expect(phanTrang.every((options) => options.refetchInterval === undefined)).toBe(true);
+    const command = runtimeSpies.queryOptions.find(({ queryKey }) => queryKey?.[5] === "intent");
+    expect(command?.refetchInterval).toBeTypeOf("function");
+    expect(command?.refetchIntervalInBackground).toBe(false);
   });
 
   it("subscribes only to the four sanitized Realtime projections", () => {

@@ -28,6 +28,7 @@ export const NETWORK_CENTER_H196A_PAGE_SIZE = 100;
 export const NETWORK_CENTER_H196A_MAX_PAGE_SIZE = 250;
 export const NETWORK_CENTER_ARUBA_MAX_PAGE_SIZE = 250;
 export const NETWORK_CENTER_MAX_FLEET_SIZE = 500;
+export const NETWORK_CENTER_FLEET_BATCH_SIZE = 24;
 
 const uuidSchema = z.string().guid();
 const timestampSchema = z.string().datetime({ offset: true });
@@ -171,6 +172,37 @@ const buildingSchema = z.object({
   settings: settingsOrAbsentSchema,
 });
 
+// Chỉ lấy trạng thái phục vụ danh sách. Cấu hình và lịch sử sao lưu luôn
+// đến từ bản chi tiết của tòa, không đưa bản gọn vào bộ nhớ đệm của nó.
+const fleetDetailSchema = buildingSchema.omit({ revisions: true, settings: true }).extend({
+  router: routerSchema.pick({
+    id: true, identity: true, model: true, firmware: true, targetFirmware: true, lifecycleStatus: true,
+    reachable: true, healthStatus: true, lastSeenAt: true, cpuPercent: true, memoryUsedBytes: true, memoryTotalBytes: true,
+  }).nullable(),
+  overflow: z.never().optional(),
+});
+const fleetDetailId = z.object({ buildingId: uuidSchema });
+const fleetDetailPage = z.object({ items: z.array(z.unknown()).max(NETWORK_CENTER_FLEET_BATCH_SIZE) });
+export type NetworkFleetDetailDto = z.infer<typeof fleetDetailSchema>;
+
+export function fleetDetailFromBuilding(building: NetworkCenterBuildingDto): NetworkFleetDetailDto {
+  return fleetDetailSchema.parse(building);
+}
+
+export function parseNetworkFleetDetails(value: unknown, ids: readonly string[]) {
+  const allowed = new Set(ids);
+  const result = new Map<string, NetworkFleetDetailDto | null>();
+  for (const raw of fleetDetailPage.parse(value).items) {
+    const id = fleetDetailId.parse(raw).buildingId.toLowerCase();
+    if (!allowed.delete(id)) throw new Error("Trùng hoặc sai phạm vi tòa nhà.");
+    // Tòa bị ẩn không có hàng. Tòa có quá nhiều cổng/sự cố hay hàng sai
+    // định dạng phải báo thiếu chi tiết, không biến thành một tòa khỏe.
+    const parsed = fleetDetailSchema.safeParse(raw);
+    result.set(id, parsed.success ? parsed.data : null);
+  }
+  return result;
+}
+
 const arubaItemSchema = z.object({
   id: uuidSchema,
   name: z.string(),
@@ -244,6 +276,7 @@ const clientPageSchema = z.object({
 
 const commandItemSchema = z.object({
   id: uuidSchema,
+  requestId: z.string().nullable().optional(),
   actionType: z.string(),
   reason: z.string(),
   parameters: jsonObjectSchema,
@@ -430,19 +463,31 @@ function normalizeLifecycle(value: string | null | undefined): NetworkBuilding["
 }
 
 function mapHealth(reachable: boolean, status: string, lifecycle: string | null | undefined): NetworkHealth {
-  if (normalizeLifecycle(lifecycle) === "UNPROVISIONED" || !reachable) return "offline";
+  // Khi ngừng nhận mẫu, tác vụ đối soát chỉ hạ lifecycle về OFFLINE.
+  // reachable và healthStatus của mẫu cũ không thể xác nhận thiết bị còn hoạt động.
+  if (normalizeLifecycle(lifecycle) !== "ONLINE" || !reachable) return "offline";
   const normalized = status.toUpperCase();
   if (normalized === "HEALTHY" || normalized === "ONLINE") return "online";
   return "degraded";
 }
 
-function percentage(used: number | null, total: number | null): number {
-  if (!used || !total || total <= 0) return 0;
+/** Hai RPC cùng đọc trạng thái thiết bị và mẫu sức khỏe, nhưng có thể khác thời điểm. */
+export function networkRouterStatusMatches(
+  row: Pick<NetworkBuilding, "router" | "health">, router: NetworkFleetDetailDto["router"],
+) {
+  if (!router) return row.router.id === null;
+  return row.router.id === router.id
+    && row.router.lifecycleStatus === normalizeLifecycle(router.lifecycleStatus)
+    && row.health === mapHealth(router.reachable, router.healthStatus, router.lifecycleStatus);
+}
+
+function percentage(used: number | null, total: number | null): number | null {
+  if (used === null || total === null || total <= 0) return null;
   return Math.max(0, Math.min(100, Math.round((used / total) * 100)));
 }
 
-function mbps(value: number | null): number {
-  return value ? Math.round((value / 1_000_000) * 100) / 100 : 0;
+function mbps(value: number | null): number | null {
+  return value === null ? null : Math.round((value / 1_000_000) * 100) / 100;
 }
 
 function ageHours(timestamp: string | null, now: number): number {
@@ -475,20 +520,23 @@ function mapIncident(buildingId: string, item: z.infer<typeof incidentSchema>): 
   };
 }
 
-function mapInterface(item: z.infer<typeof interfaceSchema>): InterfaceRecord {
-  const role = item.role.toUpperCase();
+export function mapInterface(item: z.infer<typeof interfaceSchema>): InterfaceRecord {
+  const role = item.role.toLowerCase();
+  const link = item.linkState?.toUpperCase();
   return {
     id: item.id,
     name: item.name,
     key: item.key,
-    role: role === "WAN" ? "wan" : role === "UPLINK" ? "uplink" : "lan",
-    status: item.enabled && item.linkState?.toUpperCase() === "UP" ? "up" : "down",
+    // Worker chỉ nhận chu kỳ tắt/bật cho ACCESS. Không suy ra từ tên cổng hay LAN.
+    role: role === "access" || role === "lan" || role === "wan" || role === "uplink" || role === "management"
+      ? role : "unknown",
+    status: !item.enabled || link === "DOWN" ? "down" : link === "UP" ? "up" : "unknown",
     protected: item.protected,
     rxMbps: mbps(item.rxBps),
     txMbps: mbps(item.txBps),
-    utilizationPercent: item.utilizationPercent ?? 0,
-    errors: item.errors ?? 0,
-    discards: item.discards ?? 0,
+    utilizationPercent: item.utilizationPercent,
+    errors: item.errors,
+    discards: item.discards,
   };
 }
 
@@ -526,9 +574,28 @@ function settingsFromDto(item: z.infer<typeof settingsSchema>): NetworkSettings 
   };
 }
 
+function backupAge(timestamp: string | null, now: number): Pick<NetworkBuilding, "backupAgeHours" | "backupStatus"> {
+  const backupAgeHours = ageHours(timestamp, now);
+  return { backupAgeHours, backupStatus: backupAgeHours >= 0 && backupAgeHours <= 30 ? "fresh" : "stale" };
+}
+
+/** Cập nhật nhãn hiển thị cục bộ mà không đổi mẫu trong cache. */
+export function refreshNetworkBuildingAge(site: NetworkBuilding, now: number, showRouterAge: boolean): NetworkBuilding {
+  const backup = site.lastBackupAt ? backupAge(site.lastBackupAt, now) : site;
+  const { router } = site;
+  const label = showRouterAge && router.lastSeenAt
+    ? lastSeenLabel(router.lastSeenAt, router.lifecycleStatus, now) : router.lastSeenLabel;
+  if (backup.backupAgeHours === site.backupAgeHours && label === router.lastSeenLabel) return site;
+  return {
+    ...site,
+    backupAgeHours: backup.backupAgeHours,
+    backupStatus: backup.backupStatus,
+    router: label === router.lastSeenLabel ? router : { ...router, lastSeenLabel: label },
+  };
+}
+
 function baseFleetBuilding(item: NetworkCenterFleetItemDto, now: number): NetworkBuilding {
   const lifecycle = normalizeLifecycle(item.lifecycleStatus);
-  const backupAgeHours = ageHours(item.lastBackupAt, now);
   const identity = item.routerIdentity?.trim() || "MikroTik chưa kết nối";
   return {
     buildingId: item.buildingId,
@@ -536,10 +603,10 @@ function baseFleetBuilding(item: NetworkCenterFleetItemDto, now: number): Networ
     rolloutState: item.rolloutState as NetworkRolloutState,
     roomsCount: item.roomsCount,
     health: mapHealth(item.reachable, item.healthStatus, item.lifecycleStatus),
-    backupStatus: backupAgeHours >= 0 && backupAgeHours <= 30 ? "fresh" : "stale",
-    backupAgeHours,
-    uptimePercent: item.uptimePercent ?? 0,
-    mttrMinutes: item.mttrSeconds === null ? 0 : Math.round(item.mttrSeconds / 60),
+    lastBackupAt: item.lastBackupAt,
+    ...backupAge(item.lastBackupAt, now),
+    uptimePercent: item.uptimePercent,
+    mttrMinutes: item.mttrSeconds === null ? null : Math.round(item.mttrSeconds / 60),
     activeClients: item.activeClients,
     router: {
       id: item.routerId,
@@ -547,13 +614,15 @@ function baseFleetBuilding(item: NetworkCenterFleetItemDto, now: number): Networ
       model: item.routerModel?.trim() || "Chưa xác định",
       firmware: item.routerosVersion?.trim() || (lifecycle === "UNPROVISIONED" ? "Chưa kết nối" : "Chưa có dữ liệu"),
       targetFirmware: item.targetFirmware?.trim() || "Chưa cấu hình",
+      firmwareComparable: Boolean(item.routerosVersion?.trim() && item.targetFirmware?.trim()),
       lifecycleStatus: lifecycle,
-      wanStatus: item.reachable ? "up" : "down",
+      wanStatus: "unknown",
+      lastSeenAt: item.lastSeenAt,
       lastSeenLabel: lastSeenLabel(item.lastSeenAt, item.lifecycleStatus, now),
-      cpuPercent: item.cpuPercent ?? 0,
+      cpuPercent: item.cpuPercent,
       memoryPercent: percentage(item.memoryUsedBytes, item.memoryTotalBytes),
-      downloadMbps: 0,
-      uploadMbps: 0,
+      downloadMbps: null,
+      uploadMbps: null,
     },
     interfaces: [],
     clients: [],
@@ -648,6 +717,7 @@ export function mapNetworkCenterH196aPage(
 ): H196aPage {
   return {
     items: page.items.map((item) => mapH196a(item, now)),
+    total: page.total,
     nextCursor: page.nextCursor
       ? { sortOrder: page.nextCursor.sortOrder!, id: page.nextCursor.id! }
       : null,
@@ -699,8 +769,12 @@ function stringField(value: Record<string, unknown>, key: string, fallback: stri
   return typeof value[key] === "string" && value[key] ? value[key] : fallback;
 }
 
+type CommandBuilding = Pick<NetworkBuilding, "buildingId" | "buildingName"> & {
+  router: Pick<NetworkBuilding["router"], "identity">;
+};
+
 function mapTarget(
-  building: Pick<NetworkBuilding, "buildingId" | "buildingName" | "router">,
+  building: CommandBuilding,
   value: Record<string, unknown>,
 ): NetworkMutationTarget {
   return {
@@ -713,7 +787,7 @@ function mapTarget(
 }
 
 function mapJob(
-  building: Pick<NetworkBuilding, "buildingId" | "buildingName" | "router">,
+  building: CommandBuilding,
   item: z.infer<typeof commandItemSchema>,
 ): NetworkJob | null {
   const action = item.actionType.toLowerCase() as NetworkActionType;
@@ -787,7 +861,7 @@ export function mapNetworkCenterCommand(item: NetworkCenterCommandDto): NetworkJ
   const job = mapJob({
     buildingId,
     buildingName,
-    router: { identity: routerIdentity } as NetworkBuilding["router"],
+    router: { identity: routerIdentity },
   }, item);
   if (!job) throw new Error("Unsupported Network Center command response");
   return job;
@@ -828,9 +902,23 @@ function mapAudit(
   };
 }
 
+/** Các danh sách độc lập với chi tiết router, nạp khi mở đúng mục. */
+export function mapNetworkCenterLists(
+  building: NetworkBuilding,
+  clients: NetworkCenterClientPageDto["items"],
+  commands: NetworkCenterCommandPageDto["items"],
+  audit: NetworkCenterAuditPageDto["items"],
+): Pick<NetworkBuilding, "clients" | "jobs" | "audit"> {
+  return {
+    clients: clients.map(mapClient),
+    jobs: commands.map((item) => mapJob(building, item)).filter((item): item is NetworkJob => item !== null),
+    audit: audit.map((item) => mapAudit(building, item)),
+  };
+}
+
 export function mergeNetworkCenterBuilding(
   fallback: NetworkBuilding,
-  detail: NetworkCenterBuildingDto,
+  detail: NetworkCenterBuildingDto | NetworkFleetDetailDto,
   arubaItems: NetworkCenterArubaPageDto["items"],
   clientItems: NetworkCenterClientPageDto["items"],
   commandItems: NetworkCenterCommandPageDto["items"],
@@ -860,20 +948,22 @@ export function mergeNetworkCenterBuilding(
       model: router?.model?.trim() || "Chưa xác định",
       firmware: router?.firmware?.trim() || (lifecycle === "UNPROVISIONED" ? "Chưa kết nối" : "Chưa có dữ liệu"),
       targetFirmware: router?.targetFirmware?.trim() || "Chưa cấu hình",
+      firmwareComparable: Boolean(router?.firmware?.trim() && router?.targetFirmware?.trim()),
       lifecycleStatus: lifecycle,
-      wanStatus: wan?.status ?? (router?.reachable ? "up" : "down"),
+      wanStatus: wan?.status ?? "unknown",
+      lastSeenAt: router?.lastSeenAt ?? null,
       lastSeenLabel: lastSeenLabel(router?.lastSeenAt ?? null, router?.lifecycleStatus, now),
-      cpuPercent: router?.cpuPercent ?? 0,
+      cpuPercent: router?.cpuPercent ?? null,
       memoryPercent: percentage(router?.memoryUsedBytes ?? null, router?.memoryTotalBytes ?? null),
-      downloadMbps: wan?.rxMbps ?? 0,
-      uploadMbps: wan?.txMbps ?? 0,
+      downloadMbps: wan?.rxMbps ?? null,
+      uploadMbps: wan?.txMbps ?? null,
     },
     interfaces,
     incidents: detail.incidents.map((item) => mapIncident(detail.buildingId, item)),
     maintenance: mapMaintenance(detail.maintenance),
-    revisions: detail.revisions.map(mapRevision),
-    settings: detail.settings ? settingsFromDto(detail.settings) : null,
-    settingsVersion: detail.settings?.version ?? null,
+    revisions: "revisions" in detail ? detail.revisions.map(mapRevision) : [],
+    settings: "settings" in detail && detail.settings ? settingsFromDto(detail.settings) : null,
+    settingsVersion: "settings" in detail ? detail.settings?.version ?? null : null,
     arubaNodes,
     arubaTotal,
     arubaOnline: loadedAllAruba
@@ -882,17 +972,12 @@ export function mergeNetworkCenterBuilding(
     h196aNodes: fallback.h196aNodes,
     h196aTotal: fallback.h196aTotal,
     h196aOnline: fallback.h196aOnline ?? null,
-    clients: clientItems.map(mapClient),
-    jobs: [],
-    audit: [],
   };
-  merged.jobs = commandItems.map((item) => mapJob(merged, item)).filter((item): item is NetworkJob => item !== null);
-  merged.audit = auditItems.map((item) => mapAudit(merged, item));
-  return merged;
+  return { ...merged, ...mapNetworkCenterLists(merged, clientItems, commandItems, auditItems) };
 }
 
 export function mapNetworkCenterExecuteResult(
-  building: NetworkBuilding,
+  building: CommandBuilding,
   result: NetworkCenterExecuteResultDto,
   actor: { id: string; label: string },
   now = new Date().toISOString(),
