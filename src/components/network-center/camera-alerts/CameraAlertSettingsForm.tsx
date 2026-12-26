@@ -1,7 +1,7 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { AlertTriangle, Lock, MessageCircle, MoonStar, RotateCcw, Save, Send } from "lucide-react";
+import { AlertTriangle, Lock, MessageCircle, MoonStar, Save, Send } from "lucide-react";
 import * as RadioGroupPrimitive from "@radix-ui/react-radio-group";
-import { useEffect, useState } from "react";
+import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useForm, useWatch, type Control } from "react-hook-form";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
@@ -12,12 +12,12 @@ import { Form, FormControl, FormDescription, FormField, FormItem, FormLabel, For
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
-import type { CameraAlertScope } from "@/hooks/network-center/useCameraAlerts";
+import { cameraAlertTestTarget, type CameraAlertScope, type CameraAlertTestTarget } from "@/hooks/network-center/useCameraAlerts";
 import { focusFirstError } from "@/lib/formErrors";
 import {
   buildCameraAlertPatch, CAMERA_ALERT_DELIVERY_LABELS, CAMERA_ALERT_SEVERITY_LABELS, CAMERA_ALERT_TYPE_INFO, cameraAlertFailure,
   cameraAlertFormSchema, cameraAlertFormValues, deliveryOptionsFor, FLAPPING_CODE, startsLiveSending, testResultText,
-  type CameraAlertFailureKind, type CameraAlertFormValues, type CameraAlertTone,
+  type CameraAlertDeliveryMode, type CameraAlertFailureKind, type CameraAlertFormValues, type CameraAlertTone,
 } from "@/lib/network-center/cameraAlertForm";
 import {
   CAMERA_ALERT_TYPE_CODES,
@@ -33,7 +33,7 @@ const ZALO_WARNINGS: Record<NonNullable<CameraAlertSettingsView["zalo"]["warning
 
 interface Feedback { kind: CameraAlertFailureKind | "info"; text: string; tone?: CameraAlertTone }
 
-export function CameraAlertSettingsForm({ view, scope, repository, isDemo, onSave, onTest, onReload, onDirtyChange, reloading }: {
+export function CameraAlertSettingsForm({ view, scope, repository, isDemo, onSave, onTest, onDirtyChange, conflict, settingsConfirmed }: {
   view: CameraAlertSettingsView;
   /** Báo cho trang biết form đang có thay đổi chưa lưu (để không dựng lại form dưới tay người dùng). */
   onDirtyChange?: (dirty: boolean) => void;
@@ -41,14 +41,17 @@ export function CameraAlertSettingsForm({ view, scope, repository, isDemo, onSav
   repository?: CameraAlertRepository;
   isDemo: boolean;
   onSave: (expectedVersion: number, patch: CameraAlertSettingsPatch) => Promise<CameraAlertSettingsView>;
-  onTest: () => Promise<CameraAlertTestResult>;
-  onReload: () => void;
-  reloading: boolean;
+  onTest: (target: CameraAlertTestTarget) => Promise<CameraAlertTestResult>;
+  conflict: boolean;
+  settingsConfirmed: boolean;
 }) {
   const locked = !view.canEdit;
+  const element = useRef<HTMLFormElement>(null);
+  const pending = useRef(false);
+  const initial = useMemo(() => cameraAlertFormValues(view.settings, view.defaults), [view.settings, view.defaults]);
   const form = useForm<CameraAlertFormValues>({
     resolver: zodResolver(cameraAlertFormSchema),
-    defaultValues: cameraAlertFormValues(view.settings, view.defaults),
+    defaultValues: initial,
   });
   const [feedback, setFeedback] = useState<Feedback | null>(null);
   const [confirmLive, setConfirmLive] = useState<CameraAlertSettingsPatch | null>(null);
@@ -61,6 +64,10 @@ export function CameraAlertSettingsForm({ view, scope, repository, isDemo, onSav
   const disabled = locked || saving;
   const [enabled, mode, conversationId, accountId] = useWatch({ control: form.control, name: ["enabled", "mode", "zaloConversationId", "zaloAccountId"] });
   const zaloDirty = conversationId !== view.settings.zaloConversationId || accountId !== view.settings.zaloAccountId;
+  // RPC gửi thử dùng nhóm đang lưu trên máy chủ, không nhận nhóm trong bản
+  // nháp. Chỉ mở khi nơi nhận trên màn hình khớp với bản đã xác minh.
+  const testTarget = cameraAlertTestTarget(view);
+  const testDisabled = disabled || testing || conflict || !settingsConfirmed || zaloDirty || !testTarget;
   const isDirty = form.formState.isDirty;
   useEffect(() => { onDirtyChange?.(isDirty); }, [isDirty, onDirtyChange]);
   // Nơi nhận đã lưu đang hỏng (nick mất kết nối / nhóm không còn) mà chưa đổi nhóm:
@@ -74,13 +81,17 @@ export function CameraAlertSettingsForm({ view, scope, repository, isDemo, onSav
     : view.zalo.account && view.zalo.account.id === accountId ? view.zalo.account.name : null;
 
   const save = async (patch: CameraAlertSettingsPatch) => {
+    if (locked || conflict || pending.current || !element.current?.isConnected) return;
+    pending.current = true;
     setBusy(true);
     try {
       await onSave(view.settings.version, patch);
       // Thành công: trang dựng lại form theo phiên bản mới (key theo version).
     } catch (caught) {
-      setFeedback(cameraAlertFailure(caught, "lưu cài đặt cảnh báo camera"));
+      const failure = cameraAlertFailure(caught, "lưu cài đặt cảnh báo camera");
+      if (failure.kind !== "conflict") setFeedback(failure); // Trang giữ cảnh báo xung đột đến khi tải đúng bản.
     } finally {
+      pending.current = false;
       setBusy(false);
     }
   };
@@ -100,14 +111,16 @@ export function CameraAlertSettingsForm({ view, scope, repository, isDemo, onSav
   }, (errors) => { void focusFirstError(errors); });
 
   const sendTest = async () => {
-    if (testing) return;
+    if (testDisabled || !testTarget || pending.current || !element.current?.isConnected) return;
+    pending.current = true;
     setTestFeedback(null);
     setTesting(true);
     try {
-      setTestFeedback(testResultText(await onTest()));
+      setTestFeedback(testResultText(await onTest(testTarget)));
     } catch (caught) {
       setTestFeedback({ tone: "bad", text: cameraAlertFailure(caught, "gửi tin thử").text });
     } finally {
+      pending.current = false;
       setTesting(false);
     }
   };
@@ -117,7 +130,10 @@ export function CameraAlertSettingsForm({ view, scope, repository, isDemo, onSav
 
   return (
     <Form {...form}>
-      <form noValidate className="nc-alert-form" onSubmit={(event) => void submit(event)} aria-label="Cài đặt cảnh báo camera">
+      <form ref={element} noValidate className="nc-alert-form" onSubmit={(event) => {
+        if (disabled || conflict || pending.current || confirmLive) { event.preventDefault(); return; }
+        void submit(event);
+      }} aria-label="Cài đặt cảnh báo camera">
         {locked ? (
           <p className="nc-locked-note nc-display-note" role="note"><Lock aria-hidden="true" />Chỉ chủ công ty hoặc superadmin sửa được. Bạn đang xem ở chế độ chỉ đọc.</p>
         ) : null}
@@ -128,6 +144,7 @@ export function CameraAlertSettingsForm({ view, scope, repository, isDemo, onSav
             <div><h3 id="camera-alert-power-title">Bật cảnh báo</h3><p className="nc-eyebrow">Trạng thái hiện tại · <span className={`nc-status nc-status-${status.tone}`}>{status.label}</span></p></div>
           </div>
           <div className="nc-alert-section">
+            <p className="nc-log-intro">Cứ 30 phút, hệ thống lấy mẫu và gom sự cố đủ ngưỡng để báo qua chuông và Zalo theo cách đã chọn. Cần hai lượt kiểm tra tốt liên tiếp để xác nhận khôi phục.</p>
             <FormField control={form.control} name="enabled" render={({ field }) => (
               <FormItem className="nc-setting-switch">
                 <div>
@@ -179,7 +196,7 @@ export function CameraAlertSettingsForm({ view, scope, repository, isDemo, onSav
             <FormField control={form.control} name="zaloConversationId" render={() => <FormItem><FormMessage /></FormItem>} />
             <div className="nc-heading-actions nc-zalo-actions">
               <Button type="button" variant="outline" disabled={disabled} onClick={() => setPickerOpen(true)}><MessageCircle className="mr-2 h-4 w-4" aria-hidden="true" />{conversationId ? "Đổi nhóm…" : "Chọn nhóm…"}</Button>
-              <Button type="button" variant="outline" disabled={disabled || testing || zaloDirty || !view.settings.zaloConversationId} onClick={() => void sendTest()}>
+              <Button type="button" variant="outline" disabled={testDisabled} onClick={() => void sendTest()}>
                 <Send className="mr-2 h-4 w-4" aria-hidden="true" />{testing ? "Đang gửi…" : "Gửi tin thử"}
               </Button>
             </div>
@@ -202,7 +219,7 @@ export function CameraAlertSettingsForm({ view, scope, repository, isDemo, onSav
           <div className="nc-panel-heading">
             <h3 id="camera-alert-time-title"><MoonStar className="mr-2 inline h-5 w-5" aria-hidden="true" />Giờ đêm, bản tin, trần tin</h3>
           </div>
-          <p className="nc-log-intro">Ban đêm chỉ sự cố nghiêm trọng gửi ngay; kênh mất phát sinh ban đêm dồn vào tin lúc hết giờ đêm.</p>
+          <p className="nc-log-intro">Ban đêm chỉ gửi Zalo cho sự cố nghiêm trọng trong mỗi lượt. Các kênh mất hình còn lại được gom vào tin sau giờ đêm.</p>
           <div className="nc-settings-grid">
             <ClockField control={form.control} name="nightStart" label="Giờ đêm bắt đầu" disabled={disabled} />
             <ClockField control={form.control} name="nightEnd" label="Giờ đêm kết thúc (gửi tin dồn)" disabled={disabled} />
@@ -227,21 +244,18 @@ export function CameraAlertSettingsForm({ view, scope, repository, isDemo, onSav
               {feedback ? (
                 <div className={feedback.kind === "info" ? "nc-inline-feedback nc-tone-info" : "nc-form-error"} role={feedback.kind === "info" ? "status" : "alert"}>
                   <p>{feedback.text}</p>
-                  {feedback.kind === "conflict" ? (
-                    <Button type="button" variant="outline" className="mt-2" disabled={reloading} onClick={onReload}><RotateCcw className="mr-2 h-4 w-4" aria-hidden="true" />{reloading ? "Đang tải lại…" : "Tải lại"}</Button>
-                  ) : null}
                 </div>
               ) : <p className="nc-hint">{form.formState.isDirty ? "Có thay đổi chưa lưu." : "Không có thay đổi chưa lưu."}</p>}
             </div>
             <div className="nc-heading-actions">
               <Button type="button" variant="outline" disabled={saving || !form.formState.isDirty} onClick={() => { form.reset(); setPicked(null); setFeedback(null); }}>Bỏ thay đổi</Button>
-              <Button type="submit" disabled={saving}><Save className="mr-2 h-4 w-4" aria-hidden="true" />{saving ? "Đang lưu…" : "Lưu cài đặt"}</Button>
+              <Button type="submit" disabled={conflict || saving || testing}><Save className="mr-2 h-4 w-4" aria-hidden="true" />{saving ? "Đang lưu…" : "Lưu cài đặt"}</Button>
             </div>
           </div>
         ) : null}
 
-        <CameraAlertZaloPicker
-          open={pickerOpen}
+        {pickerOpen && !locked && <CameraAlertZaloPicker
+          open
           onOpenChange={setPickerOpen}
           scope={scope}
           repository={repository}
@@ -252,14 +266,14 @@ export function CameraAlertSettingsForm({ view, scope, repository, isDemo, onSav
             form.setValue("zaloAccountId", group.accountId, { shouldDirty: true });
             form.setValue("zaloConversationId", group.id, { shouldDirty: true, shouldValidate: form.formState.isSubmitted });
           }}
-        />
+        />}
 
-        <AlertDialog open={confirmLive !== null} onOpenChange={(next) => { if (!next) setConfirmLive(null); }}>
+        <AlertDialog open={!locked && !conflict && confirmLive !== null} onOpenChange={(next) => { if (!next) setConfirmLive(null); }}>
           <AlertDialogContent className="network-center network-center-dialog nc-dialog nc-dialog-fit">
             <AlertDialogHeader>
               <AlertDialogTitle>Bật gửi thật?</AlertDialogTitle>
               <AlertDialogDescription>
-                Trong vài phút sau khi lưu, hệ thống gửi MỘT tin “Hiện trạng camera lúc bật cảnh báo” vào
+                Ở lượt kiểm tra 30 phút tiếp theo, hệ thống gửi MỘT tin “Hiện trạng camera lúc bật cảnh báo” vào
                 {groupName ? <> nhóm Zalo “{groupName}”</> : " nhóm Zalo đã chọn"}, liệt kê mọi sự cố camera đang có. Từ đó cảnh báo thật được gửi vào nhóm này theo các loại đã bật, tối đa {form.getValues("dailyZaloCap")} tin mỗi ngày.
               </AlertDialogDescription>
             </AlertDialogHeader>
@@ -267,7 +281,7 @@ export function CameraAlertSettingsForm({ view, scope, repository, isDemo, onSav
             {liveBlockedBy ? <p className="nc-form-error" role="alert">{liveBlockedBy} Tin hiện trạng chỉ gửi một lần nên chưa bật gửi thật được.</p> : null}
             <AlertDialogFooter>
               <AlertDialogCancel>Huỷ</AlertDialogCancel>
-              <AlertDialogAction disabled={liveBlockedBy !== null} onClick={() => {
+              <AlertDialogAction disabled={disabled || testing || liveBlockedBy !== null} onClick={() => {
                 const patch = confirmLive;
                 setConfirmLive(null);
                 if (patch) void save(patch);
@@ -297,6 +311,24 @@ function ClockField({ control, name, label, disabled }: {
   );
 }
 
+// Radix vẫn dựng các lựa chọn khi đóng để hỗ trợ gõ tìm. Chỉ truyền giá trị
+// và hàm đổi ổn định để sửa trần tin hoặc bật hộp thoại không dựng lại 7 menu.
+const DeliverySelect = memo(function DeliverySelect({ code, value, onValueChange, disabled }: {
+  code: CameraAlertTypeCode;
+  value: CameraAlertDeliveryMode;
+  onValueChange: (value: string) => void;
+  disabled: boolean;
+}) {
+  return (
+    <Select value={value} onValueChange={onValueChange} disabled={disabled}>
+      <FormControl><SelectTrigger aria-label={`Cách báo: ${CAMERA_ALERT_TYPE_INFO[code].label}`}><SelectValue /></SelectTrigger></FormControl>
+      <SelectContent className="network-center nc-select-content">
+        {deliveryOptionsFor(code).map((option) => <SelectItem key={option} value={option}>{CAMERA_ALERT_DELIVERY_LABELS[option]}</SelectItem>)}
+      </SelectContent>
+    </Select>
+  );
+});
+
 function AlertTypeRow({ code, control, disabled }: { code: CameraAlertTypeCode; control: Control<CameraAlertFormValues>; disabled: boolean }) {
   const info = CAMERA_ALERT_TYPE_INFO[code];
   const rowEnabled = useWatch({ control, name: `types.${code}.enabled` });
@@ -318,12 +350,7 @@ function AlertTypeRow({ code, control, disabled }: { code: CameraAlertTypeCode; 
       <FormField control={control} name={`types.${code}.delivery`} render={({ field }) => (
         <FormItem className="nc-field nc-alert-type-delivery">
           <FormLabel>Cách báo</FormLabel>
-          <Select value={field.value} onValueChange={field.onChange} disabled={disabled || !rowEnabled}>
-            <FormControl><SelectTrigger aria-label={`Cách báo: ${info.label}`}><SelectValue /></SelectTrigger></FormControl>
-            <SelectContent className="network-center nc-select-content">
-              {deliveryOptionsFor(code).map((option) => <SelectItem key={option} value={option}>{CAMERA_ALERT_DELIVERY_LABELS[option]}</SelectItem>)}
-            </SelectContent>
-          </Select>
+          <DeliverySelect code={code} value={field.value} onValueChange={field.onChange} disabled={disabled || !rowEnabled} />
           <FormMessage />
         </FormItem>
       )} />

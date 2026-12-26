@@ -16,12 +16,20 @@ export const cameraSharesQueryKey = (scope: CameraShareScope) =>
   ["network-center", scope.actorId, scope.organizationId, "building", scope.buildingId, "camera-shares"] as const;
 
 export function useCameraShares(scope: CameraShareScope, enabled = true) {
+  const client = useQueryClient();
+  const key = cameraSharesQueryKey(scope);
   return useQuery({
-    queryKey: cameraSharesQueryKey(scope),
+    queryKey: key,
     queryFn: () => listCameraShares(scope.buildingId),
     enabled: enabled && Boolean(scope.actorId && scope.organizationId && scope.buildingId),
-    // Trạng thái hết hạn và lần khách vào thay đổi theo thời gian.
-    refetchInterval: 60_000,
+    // Cập nhật cùng lịch của tòa. Khi tạo hoặc thu hồi, đọc lại ngay.
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: ({ state }) => Boolean(state.error && shouldRetryCameraShare(0, state.error))
+      && !client.getQueryCache().find({
+        queryKey: [...key.slice(0, 5), "camera", "production"],
+        exact: false,
+        predicate: (query) => query.state.status !== "success",
+      }),
     // Panel tự hiện lỗi tại chỗ (phân biệt lỗi quyền / mạng); không để toast chung báo trùng.
     meta: { errorDisplay: "inline" },
     retry: shouldRetryCameraShare, retryOnMount: false,

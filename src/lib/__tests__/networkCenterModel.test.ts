@@ -6,6 +6,7 @@ import {
   backupAgeText,
   deriveFleetView,
   filterFleet,
+  resolveNetworkCenterTab,
   selectPriorityIncidents,
   summarizeAruba,
   summarizeFleet,
@@ -123,6 +124,65 @@ describe("network center deterministic model", () => {
     fleet[1].router.targetFirmware = `${fleet[1].router.firmware}-target`;
 
     expect(filterFleet(fleet, { firmware: "drift" })).toEqual([fleet[1]]);
+    fleet[1].router.firmwareComparable = false;
+    expect(filterFleet(fleet, { firmware: "drift" })).toEqual([]);
+  });
+
+  it("tìm toà không dấu và giữ đúng tab mặc định cho liên kết thiếu hoặc sai", () => {
+    const fleet = new DemoNetworkCenterRepository(buildings).listFleet();
+    fleet[0].buildingName = "Tòa Đông Bắc";
+    expect(deriveFleetView(fleet, { search: "  TOA DONG  " }).fleet).toEqual([fleet[0]]);
+    for (const { value } of NETWORK_CENTER_TABS) expect(resolveNetworkCenterTab(value)).toBe(value);
+    expect(resolveNetworkCenterTab("sai")).toBe("overview");
+    expect(resolveNetworkCenterTab(null)).toBe("overview");
+  });
+
+  it("dùng số tổng hợp khi thiếu chi tiết, không bịa mức sự cố hay thay số đã tải", () => {
+    const fleet = new DemoNetworkCenterRepository(buildings).listFleet();
+    const [pending, failed, loaded] = fleet;
+    pending.incidents = failed.incidents = [];
+    failed.detailError = "Chưa có chi tiết";
+    loaded.incidents = [{ ...loaded.incidents[0], status: "open", severity: "high" }];
+    for (const site of fleet) site.maintenance = null;
+    const state = {
+      loadingFleetDetailIds: new Set([pending.buildingId]),
+      fleetCountsById: new Map(fleet.map(site => [site.buildingId, { openIncidents: 2, maintenanceActive: true }])),
+    };
+    const all = deriveFleetView(fleet, { focus: "incidents" }, Date.now(), state);
+    expect(all.openIncidentCount).toEqual(5);
+    expect(all.summary).toMatchObject({ openIncidents: 5, activeMaintenance: 2 });
+    expect(all.incidents).toEqual(loaded.incidents);
+    expect(deriveFleetView(fleet, { severity: "high" }, Date.now(), state).fleet).toEqual([loaded]);
+    expect(deriveFleetView(fleet, { focus: "maintenance" }, Date.now(), state).fleet).toEqual([pending, failed]);
+  });
+
+  it("đếm từng ô theo đúng những toà nhận được khi chuyển bộ lọc", () => {
+    const now = Date.now();
+    const fleet = new DemoNetworkCenterRepository(buildings).listFleet();
+    fleet[0].maintenance = {
+      id: "active", startsAt: new Date(now - 1000).toISOString(), endsAt: new Date(now + 1000).toISOString(),
+      durationMinutes: 1, reason: "Kiểm tra",
+    };
+    for (const health of ["all", "offline", "degraded"] as const) {
+      for (const severity of ["all", "critical", "high"] as const) {
+        for (const focus of ["all", "incidents", "maintenance"] as const) {
+          for (const backup of ["all", "fresh", "stale"] as const) {
+            const filters = { health, severity, focus, backup };
+            const count = (change: Parameters<typeof filterFleet>[1]) =>
+              deriveFleetView(fleet, { ...filters, ...change }, now);
+            const view = count({});
+            expect(view.summary).toEqual({
+              online: count({health: "online"}).fleet.length,
+              degraded: count({health: "degraded"}).fleet.length,
+              offline: count({health: "offline"}).fleet.length,
+              staleBackups: count({backup: "stale"}).fleet.length,
+              activeMaintenance: count({focus: "maintenance"}).fleet.length,
+              openIncidents: count({focus: "incidents"}).openIncidentCount,
+            });
+          }
+        }
+      }
+    }
   });
 
   it("keeps only buildings with an unresolved incident or a running maintenance window", () => {
@@ -378,7 +438,7 @@ describe("network center demo mutations", () => {
     const repository = new DemoNetworkCenterRepository(buildings);
     const site = repository.getBuilding(buildings[0].id)!;
     const target = site.interfaces.find((networkInterface) =>
-      networkInterface.role === "lan" && !networkInterface.protected && networkInterface.status === "up"
+      networkInterface.role === "access" && !networkInterface.protected && networkInterface.status === "up"
     )!;
 
     expect(target).toBeDefined();
@@ -391,20 +451,32 @@ describe("network center demo mutations", () => {
 
     const downSite = structuredClone(site);
     const downTarget = downSite.interfaces.find((networkInterface) => networkInterface.id === target.id)!;
-    downTarget.status = "down";
-    expect(() => validateNetworkAction(downSite, {
+    const cycle = () => validateNetworkAction(downSite, {
       type: "cycle_access_port",
       reason: "Kiểm tra lại cổng truy cập tầng hai",
       fields: { interfaceId: target.id, durationSeconds: 10 },
       confirmation: site.router.identity,
-    })).toThrow("đang down");
+    });
+    expect(cycle).not.toThrow();
+    for (const role of ["lan", "wan", "uplink", "management", "unknown"] as const) {
+      downTarget.role = role;
+      expect(cycle).toThrow("LAN được phép");
+    }
+    downTarget.role = "access";
+    downTarget.protected = true;
+    expect(cycle).toThrow("LAN được phép");
+    downTarget.protected = false;
+    downTarget.status = "unknown";
+    expect(cycle).toThrow("Chưa rõ trạng thái");
+    downTarget.status = "down";
+    expect(cycle).toThrow("đang down");
   });
 
   it("retains typed action parameters, target, actor, validation, and reconciliation", () => {
     const repository = new DemoNetworkCenterRepository(buildings);
     const site = repository.getBuilding(buildings[0].id)!;
     const target = site.interfaces.find((networkInterface) =>
-      networkInterface.role === "lan" && !networkInterface.protected && networkInterface.status === "up"
+      networkInterface.role === "access" && !networkInterface.protected && networkInterface.status === "up"
     )!;
 
     const job = repository.executeAction(site.buildingId, {

@@ -104,7 +104,7 @@ function makeInterfaces(seed: number): InterfaceRecord[] {
         id: `ether${port}-lan`,
         name: `ether${port} · LAN ${index + 1}`,
         key: `ether${port}`,
-        role: "lan",
+        role: "access",
         status,
         protected: false,
         rxMbps: status === "down" ? 0 : seeded(seed, 14 + index, 2, 42),

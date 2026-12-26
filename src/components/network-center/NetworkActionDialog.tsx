@@ -1,5 +1,5 @@
 import { Play, ShieldAlert } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import {
@@ -24,11 +24,11 @@ import {
 import { Textarea } from "@/components/ui/textarea";
 import type { NetworkActionRequest, NetworkActionType, NetworkBuilding, NetworkJob, NetworkJobStatus } from "@/lib/network-center/contracts";
 import type { NetworkActionIntent, NetworkIntentStatus } from "@/lib/network-center/intentRegistry";
-import { NETWORK_ACTION_DEFINITIONS } from "@/lib/network-center/model";
-import { allowsNetworkExecution } from "@/lib/network-center/model";
+import { allowsNetworkExecution, isAccessPort, NETWORK_ACTION_DEFINITIONS } from "@/lib/network-center/model";
 import { actionFieldErrors, networkFeedback } from '@/lib/network-center/feedback';
 import { focusFirstError } from '@/lib/formErrors';
 import { ExecuteButton } from "./ExecuteGuard";
+import { stageLabels } from "./tabs/networkDisplay";
 
 interface NetworkActionDialogProps {
   site: NetworkBuilding;
@@ -62,10 +62,19 @@ export function canRetryActionIntent(status?: NetworkIntentStatus | null): boole
   return status === "SUBMISSION_UNKNOWN";
 }
 
-export function NetworkActionDialog({
+export function NetworkActionDialog(props: NetworkActionDialogProps) {
+  if (!allowsNetworkExecution(props.canExecute, props.site.rolloutState)) {
+    return (
+      <ExecuteButton canExecute={props.canExecute} rolloutState={props.site.rolloutState} disabledReason={props.disabledReason}>
+        <Play data-icon="inline-start" aria-hidden="true" /> Thao tác MikroTik
+      </ExecuteButton>
+    );
+  }
+  return <ActionEditor key={`${props.site.buildingId}:${props.site.router.id}`} {...props} />;
+}
+
+function ActionEditor({
   site,
-  canExecute,
-  disabledReason,
   isDemo = false,
   persistedIntent = null,
   onExecute,
@@ -87,18 +96,26 @@ export function NetworkActionDialog({
     () => NETWORK_ACTION_DEFINITIONS.find((candidate) => candidate.type === type)!,
     [type],
   );
-  const lanInterfaces = site.interfaces.filter(
-    (item) => item.role === "lan" && !item.protected && item.status === "up",
-  );
+  const lanInterfaces = useMemo(() => open && type === "cycle_access_port"
+    ? site.interfaces.filter((item) => isAccessPort(item) && item.status === "up")
+    : [], [open, type, site.interfaces]);
+  const intent = persistedIntent?.target.buildingId === site.buildingId ? persistedIntent : null;
+  const sending = submitting || intent?.status === "SUBMITTING";
   const draftLocked = shouldPreserveActionDraft({
-    submitting,
+    submitting: sending,
     status: result?.status ?? null,
-    persistedStatus: persistedIntent?.status ?? null,
+    persistedStatus: intent?.status ?? null,
   });
-  const canRetryUnknown = canRetryActionIntent(persistedIntent?.status);
-  const executionAllowed = allowsNetworkExecution(canExecute, site.rolloutState);
+  const canRetryUnknown = canRetryActionIntent(intent?.status);
+  const unavailable = intent && intent.target.deviceId !== site.router.id
+    ? "Router của yêu cầu trước đã thay đổi. Kiểm tra lại ở mục Thay đổi."
+    : !site.router.id || !["ONLINE", "OFFLINE"].includes(site.router.lifecycleStatus)
+      ? "MikroTik chưa được kết nối để thực thi thao tác."
+      : site.settings?.changesPaused ? "Tòa nhà đang tạm dừng thay đổi."
+        : open && type === "cycle_access_port" && !draftLocked && lanInterfaces.length === 0
+          ? "Chưa có cổng ACCESS đang kết nối và được phép tắt/bật." : "";
 
-  const resetDraft = useCallback(() => {
+  const resetDraft = () => {
     setType("flush_dns_cache");
     setReason("");
     setFields(initialFieldsFor("flush_dns_cache"));
@@ -107,47 +124,55 @@ export function NetworkActionDialog({
     setFieldErrors({});
     setResult(null);
     setSubmitting(false);
-  }, []);
+  };
 
+  // Chỉ đóng một lần khi yêu cầu thật được đưa vào hàng đợi hoặc cần đối chiếu.
+  // Các lượt làm mới danh sách sau đó không được ngắt nhập liệu hay đóng hộp theo dõi.
+  const trackingId = !isDemo && (intent?.commandId || canRetryUnknown) ? intent?.id : null;
   useEffect(() => {
-    setOpen(false);
-    if (!persistedIntent || persistedIntent.target.buildingId !== site.buildingId) {
-      resetDraft();
-      return;
+    if (trackingId) setOpen(false);
+  }, [trackingId]);
+
+  // Khi lệnh đã xong, bản sao của lệnh đó trong lịch sử không được ghi đè lần nhập kế tiếp.
+  const commandId = intent ? intent.commandId : draftLocked ? result?.id : undefined;
+  const authoritative = useMemo(() => {
+    if (commandId) return site.jobs.find((job) => job.id === commandId);
+    if (intent) return undefined;
+    return site.jobs.find((job) => job.isStableIntent
+      && shouldPreserveActionDraft({ submitting: false, status: job.status }));
+  }, [commandId, intent, site.jobs]);
+  useEffect(() => {
+    if (intent) setConfirmation(intent.target.confirmation ?? "");
+    if (authoritative) {
+      setError("");
+      setResult(authoritative);
+      setType(authoritative.action);
+      setReason(authoritative.reason);
+      setFields({
+        ...authoritative.parameters,
+        ...(authoritative.target.interfaceId ? { interfaceId: authoritative.target.interfaceId } : {}),
+      });
+    } else if (intent) {
+      setResult((previous) => previous?.id === intent.commandId ? previous : null);
+      setType(intent.target.actionType);
+      setReason(intent.target.reason);
+      setFields(intent.target.parameters);
     }
-    setType(persistedIntent.target.actionType);
-    setReason(persistedIntent.target.reason);
-    setFields(persistedIntent.target.parameters);
-    setConfirmation(persistedIntent.target.confirmation ?? "");
-    setError("");
-    setResult(
-      persistedIntent.commandId
-        ? site.jobs.find((job) => job.id === persistedIntent.commandId) ?? null
-        : null,
-    );
-    setSubmitting(persistedIntent.status === "SUBMITTING");
-  }, [persistedIntent, resetDraft, site.buildingId, site.jobs]);
+  }, [authoritative, intent]);
 
+  // Đối chiếu theo mã yêu cầu có thể trả ngay kết quả cuối, không qua bước
+  // nhận mã lệnh. Chỉ giữ xác nhận khi vẫn đang theo dõi chính yêu cầu đó.
+  const wasTracking = useRef(false);
+  const finishedId = !draftLocked ? result?.id : undefined;
   useEffect(() => {
-    const authoritative = result
-      ? site.jobs.find((job) => job.id === result.id)
-      : persistedIntent?.commandId
-        ? site.jobs.find((job) => job.id === persistedIntent.commandId)
-      : site.jobs.find((job) => job.isStableIntent && shouldPreserveActionDraft({
-        submitting: false,
-        status: job.status,
-      }));
-    if (!authoritative || authoritative === result) return;
-    setResult(authoritative);
-    setType(authoritative.action);
-    setReason(authoritative.reason);
-    setFields({
-      ...authoritative.parameters,
-      ...(authoritative.target.interfaceId
-        ? { interfaceId: authoritative.target.interfaceId }
-        : {}),
-    });
-  }, [persistedIntent?.commandId, result, site.jobs]);
+    const trackingEnded = wasTracking.current && !intent;
+    wasTracking.current = Boolean(intent);
+    if (isDemo || (!trackingEnded && !finishedId)) return;
+    setReason("");
+    setConfirmation("");
+    setFields(initialFieldsFor(type));
+    setFieldErrors({});
+  }, [finishedId, intent, isDemo, type]);
 
   const chooseType = (nextType: NetworkActionType) => {
     if (draftLocked) return;
@@ -156,16 +181,22 @@ export function NetworkActionDialog({
     setConfirmation("");
     setResult(null);
     setError("");
+    setFieldErrors({});
   };
 
   const changeOpen = (nextOpen: boolean) => {
     setOpen(nextOpen);
-    if (!nextOpen && !draftLocked) resetDraft();
+    if (!draftLocked && (!nextOpen || result)) resetDraft();
+  };
+
+  const editField = (key: string, value: string | number) => {
+    setResult(null);
+    setFields((current) => ({ ...current, [key]: value }));
   };
 
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (pending.current || (draftLocked && !canRetryUnknown)) return;
+    if (unavailable || pending.current || sending || (draftLocked && !canRetryUnknown)) return;
     const errors = actionFieldErrors(site, { type, reason, fields, confirmation });
     setFieldErrors(errors);
     if (Object.keys(errors).length) {
@@ -186,24 +217,18 @@ export function NetworkActionDialog({
     }
   };
 
-  if (!executionAllowed) {
-    return (
-      <ExecuteButton
-        canExecute={canExecute}
-        rolloutState={site.rolloutState}
-        disabledReason={disabledReason}
-      >
-        <Play data-icon="inline-start" aria-hidden="true" /> Thao tác MikroTik
-      </ExecuteButton>
-    );
-  }
-
   return (
     <Dialog open={open} onOpenChange={changeOpen}>
       <DialogTrigger asChild>
         <Button><Play data-icon="inline-start" aria-hidden="true" /> Thao tác MikroTik</Button>
       </DialogTrigger>
-      <DialogContent className="network-center network-center-dialog nc-dialog nc-dialog-wide">
+      <DialogContent
+        className="network-center network-center-dialog nc-dialog nc-dialog-wide"
+        onEscapeKeyDown={(event) => {
+          // Esc chỉ đóng kết quả. Giữ bản nháp và lượt gửi đang chờ phản hồi.
+          if (!result || sending || pending.current) event.preventDefault();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{isDemo ? "Mô phỏng thao tác MikroTik cục bộ" : "Thao tác MikroTik"}</DialogTitle>
           <DialogDescription>
@@ -242,7 +267,7 @@ export function NetworkActionDialog({
               <Select
                 value={String(fields[field.key] ?? "")}
                 disabled={draftLocked}
-                onValueChange={(value) => setFields((current) => ({ ...current, [field.key]: value }))}
+                onValueChange={(value) => editField(field.key, value)}
               >
                 <SelectTrigger {...fieldProps(`fields.${field.key}`)} aria-label={field.label}><SelectValue placeholder="Chọn cổng LAN đang hoạt động" /></SelectTrigger>
                 <SelectContent className="network-center nc-select-content">
@@ -266,7 +291,7 @@ export function NetworkActionDialog({
                 max={field.max}
                 value={String(fields[field.key] ?? field.defaultValue ?? "")}
                 disabled={draftLocked}
-                onChange={(event) => setFields((current) => ({ ...current, [field.key]: Number(event.target.value) }))}
+                onChange={(event) => editField(field.key, Number(event.target.value))}
               />
               {fieldError(`fields.${field.key}`)}
             </div>
@@ -279,7 +304,7 @@ export function NetworkActionDialog({
               {...fieldProps("reason")}
               value={reason}
               disabled={draftLocked}
-              onChange={(event) => setReason(event.target.value)}
+              onChange={(event) => { setResult(null); setReason(event.target.value); }}
               placeholder="Nêu lý do vận hành cụ thể"
             />
             {fieldError("reason")}
@@ -293,26 +318,29 @@ export function NetworkActionDialog({
                 {...fieldProps("confirmation")}
                 value={confirmation}
                 disabled={draftLocked}
-                onChange={(event) => setConfirmation(event.target.value)}
+                onChange={(event) => { setResult(null); setConfirmation(event.target.value); }}
                 autoComplete="off"
               />
               {fieldError("confirmation")}
             </div>
           ) : null}
 
+          {unavailable ? <p className="nc-form-error" role="alert">{unavailable}</p> : null}
           {error ? <p className="nc-form-error" role="alert">{error}</p> : null}
           <div className="nc-job-result" aria-live="polite">
             {result ? (
               <>
                 <strong>{result.result}</strong>
-                <ol>{result.stages.map((stage) => <li key={stage.key}>✓ {stage.label}: {stage.detail}</li>)}</ol>
+                <ol>{result.stages.map((stage) => <li key={stage.key}>{stage.label} · {stageLabels[stage.status]} · {stage.detail}</li>)}</ol>
               </>
-            ) : isDemo ? "Kết quả mô phỏng cục bộ sẽ xuất hiện tại đây." : "Trạng thái hàng đợi sẽ xuất hiện tại đây."}
+            ) : intent?.commandId && !error
+              ? "Đã có mã lệnh. Bấm Làm mới để kiểm tra trạng thái nếu chưa thấy kết quả."
+              : isDemo ? "Kết quả mô phỏng cục bộ sẽ xuất hiện tại đây." : "Trạng thái hàng đợi sẽ xuất hiện tại đây."}
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => changeOpen(false)}>Đóng</Button>
-            <Button type="submit" disabled={!executionAllowed || (draftLocked && !canRetryUnknown)}>
-              {submitting
+            <Button type="submit" disabled={Boolean(unavailable) || sending || (draftLocked && !canRetryUnknown)}>
+              {sending
                 ? "Đang gửi…"
                 : canRetryUnknown
                   ? "Thử gửi lại an toàn"

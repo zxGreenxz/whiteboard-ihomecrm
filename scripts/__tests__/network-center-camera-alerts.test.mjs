@@ -9,9 +9,26 @@ import { runCameraAlertsProof } from '../test-network-center-camera-disposable.m
 test('camera alerts v2: migration runs three times and every §8 case holds on PostgreSQL', async () => {
   const result = await runCameraAlertsProof();
   assert.equal(result.passed, true);
-  assert.deepEqual(result.cases, ['cron', 'c01', 'c02', 'c03', 'c04', 'c05', 'c06', 'c07', 'c08', 'c09',
+  assert.deepEqual(result.cases, ['cron', 'changes', 'recovered', 'midnight', 'samples', 'guard',
+    'c01', 'c02', 'c03', 'c04', 'c05', 'c06', 'c07', 'c08', 'c09',
     'c10', 'c11', 'c12', 'c13', 'c14', 'c15', 'c16', 'c17']);
 });
+
+const cadenceMutations = [
+  ['wrong clock bin', 'cron', "date_bin(interval '30 minutes'", "date_bin(interval '60 minutes'", /lệch mốc 30 phút|gom đúng hai kênh/],
+  ['old recorder interval', 'cron', 'SET poll_interval_seconds = 1800', 'SET poll_interval_seconds = 60', /đầu ghi hiện có/],
+  ['reusing a single sample', 'samples', "AND (cond.observed ->> 'sampledAt')::timestamptz = rec.checked_at", 'AND false', /mẫu xấu cũ/],
+  ['forgetting recovery between measurements', 'changes', 'ELSE greatest(c.first_seen_at, v_since) END', 'ELSE c.first_seen_at END', /hai lần rớt ngắn/],
+  ['dropping resolved outages', 'recovered', 'IF v_until IS NOT NULL AND v_since IS NOT NULL', 'IF false', /mất 17 phút/],
+  ['ignoring yesterday at midnight', 'midnight', 'v_local_time < p_settings.digest_at', 'false', /trước nửa đêm/],
+];
+for (const [name, testCase, from, to, message] of cadenceMutations) {
+  test(`camera alerts: rejects ${name}`, async () => {
+    await assert.rejects(runCameraAlertsProof({
+      cases: [testCase], cadenceMutation: (sql) => sql.replace(from, to),
+    }), message);
+  });
+}
 
 const mutations = [
   // Chống nhiễu / chống spam.

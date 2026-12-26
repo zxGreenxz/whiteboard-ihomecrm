@@ -1,7 +1,7 @@
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import type {
   NetworkActionRequest,
@@ -18,6 +18,7 @@ import type {
 } from "@/lib/network-center/dto";
 import { networkCenterQueryKeys } from "@/lib/network-center/queryKeys";
 import {
+  createFleetDetailQueue,
   NetworkCenterRepositoryError,
   SupabaseNetworkCenterRepository,
 } from "@/lib/network-center/supabaseRepository";
@@ -209,6 +210,7 @@ function createRpcHarness(options?: {
             ? options.fleet
             : fleetResponse(connected
               ? {
+                rolloutState: "EXECUTE",
                 lifecycleStatus: "ONLINE",
                 reachable: true,
                 healthStatus: "HEALTHY",
@@ -223,6 +225,7 @@ function createRpcHarness(options?: {
         return {
           data: buildingResponse(connected
             ? {
+              rolloutState: "EXECUTE",
               router: {
                 ...buildingResponse().router,
                 model: "RB5009",
@@ -391,7 +394,74 @@ function createRpcHarness(options?: {
   return { calls, rpc };
 }
 
+describe("Hàng đợi chi tiết Trung tâm mạng", () => {
+  it("gom dữ liệu về gần nhau nhưng nhường chỗ cho tòa tiếp theo ngay khi đọc xong", async () => {
+    vi.useFakeTimers();
+    try {
+      const read = createFleetDetailQueue();
+      const finish: Array<() => void> = [];
+      const published: number[] = [];
+      const reads = Array.from({ length: 5 }, (_, index) =>
+        read(() => new Promise<number>(resolve => finish.push(() => resolve(index))), undefined, () => true)
+          .then(value => published.push(value)));
+      expect(finish).toHaveLength(4);
+      finish[0]();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(finish).toHaveLength(5);
+      expect(published).toEqual([]);
+      finish.slice(1, 4).forEach(done => done());
+      await vi.advanceTimersByTimeAsync(0);
+      expect(published.slice().sort()).toEqual([0, 1, 2, 3]);
+      finish[4]();
+      await Promise.all(reads);
+      expect(published.at(-1)).toBe(4);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("không chờ tòa chậm, trả lỗi và thay đổi quyền ngay, hủy được kết quả đang gom", async () => {
+    vi.useFakeTimers();
+    try {
+      const read = createFleetDetailQueue();
+      let finish!: () => void;
+      const slow = read(() => new Promise<void>(resolve => { finish = resolve; }));
+      const received: string[] = [];
+      const control = new AbortController();
+      const normal = read(async () => "số liệu", undefined, () => true).then(value => received.push(value));
+      const restricted = read(async () => "chỉ xem", undefined, () => false).then(value => received.push(value));
+      const failed = expect(read(async () => { throw new Error("mất quyền"); }, undefined, () => true))
+        .rejects.toThrow("mất quyền");
+      await vi.advanceTimersByTimeAsync(0);
+      await Promise.all([restricted, failed]);
+      expect(received).toEqual(["chỉ xem"]);
+      await vi.advanceTimersByTimeAsync(32);
+      expect(received).toEqual(["chỉ xem", "số liệu"]);
+      const cancelled = read(async () => "tòa cũ", control.signal, () => true);
+      await vi.advanceTimersByTimeAsync(0);
+      control.abort();
+      await expect(cancelled).rejects.toMatchObject({ name: "AbortError" });
+      expect(vi.getTimerCount()).toBe(0);
+      finish();
+      await Promise.all([slow, normal]);
+    } finally { vi.useRealTimers(); }
+  });
+});
+
 describe("Network Center Supabase repository boundary", () => {
+  it.each([
+    { uptimePercent: null, mttrSeconds: null, mttrMinutes: null },
+    { uptimePercent: 0, mttrSeconds: 0, mttrMinutes: 0 },
+    { uptimePercent: 99.8, mttrSeconds: 121, mttrMinutes: 2 },
+  ])("giữ SLA không có dữ liệu khác số đo 0 ở danh sách và chi tiết ($uptimePercent, $mttrSeconds)",
+    async ({ uptimePercent, mttrSeconds, mttrMinutes }) => {
+      const harness = createRpcHarness({ fleet: fleetResponse({ uptimePercent, mttrSeconds }) });
+      const repository = new SupabaseNetworkCenterRepository(harness.rpc);
+      const [summary] = await repository.listFleetSummary();
+      expect(summary).toMatchObject({ uptimePercent, mttrMinutes });
+      expect(await repository.getBuilding(BUILDING_ID, summary)).toMatchObject({ uptimePercent, mttrMinutes });
+    },
+  );
+
   it("provides focused DTO, query-key, and repository modules", () => {
     for (const relativePath of [
       "../network-center/dto.ts",
@@ -724,6 +794,18 @@ describe("Network Center Supabase repository boundary", () => {
         p_request_id: REQUEST_ID,
       },
     });
+  });
+
+  it("rejects an unrelated command when the server includes a different request id", async () => {
+    const harness = createRpcHarness({ connected: true });
+    const rpc: RpcCall = async (name, args) => {
+      const response = await harness.rpc(name, args);
+      if (name !== "network_center_get_command_v1") return response;
+      return { data: { ...response.data as Record<string, unknown>, requestId: COMMAND_ID }, error: null };
+    };
+    const repository = new RepositoryConstructor(rpc);
+    await expect(repository.getCommand(BUILDING_ID, { requestId: REQUEST_ID }))
+      .rejects.toMatchObject({ code: "COMMAND_MISMATCH" });
   });
 
   it("keeps UNCERTAIN as a first-class exact command status", async () => {

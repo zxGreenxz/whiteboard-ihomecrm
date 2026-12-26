@@ -1,4 +1,5 @@
 import { RotateCcw, Search } from "lucide-react";
+import { memo } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,7 +22,7 @@ interface FleetFiltersProps {
 }
 
 /** Sức khoẻ lọc bằng dải số đếm phía trên (NetworkMetricStrip), không lặp lại ở đây. */
-export function FleetFilters({ filters, resultCount, totalCount, onChange, onReset }: FleetFiltersProps) {
+export const FleetFilters = memo(function FleetFilters({ filters, resultCount, totalCount, onChange, onReset }: FleetFiltersProps) {
   return (
     <section className="nc-filters" aria-label="Bộ lọc toà nhà">
       <label className="nc-search-field">
@@ -68,7 +69,7 @@ export function FleetFilters({ filters, resultCount, totalCount, onChange, onRes
       </Button>
     </section>
   );
-}
+});
 
 function FilterSelect({
   label,
