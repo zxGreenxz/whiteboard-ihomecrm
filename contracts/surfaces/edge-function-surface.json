@@ -1,9 +1,9 @@
 {
   "$comment": "BỀ MẶT EDGE FUNCTION. Thư mục trong repo KHÔNG có nghĩa là hàm đang chạy — deploy là thao tác riêng, không gắn với git push. Sinh từ BA nguồn: thư mục supabase/functions/*, Management API (trạng thái đang chạy), và call site functions.invoke(). Sinh bởi scripts/generate-edge-surface.mjs; kiểm bởi scripts/check-edge-surface.mjs.",
   "counts": {
-    "source": 21,
-    "deployed": 20,
-    "invoked": 6,
+    "source": 22,
+    "deployed": 21,
+    "invoked": 7,
     "publiclyCallable": 10
   },
   "sourceWithoutDeployment": [
@@ -16,7 +16,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 37,
+      "version": 38,
       "verifyJwt": true,
       "callers": []
     },
@@ -24,7 +24,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 6,
+      "version": 7,
       "verifyJwt": true,
       "callers": []
     },
@@ -32,7 +32,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 8,
+      "version": 10,
       "verifyJwt": false,
       "callers": []
     },
@@ -40,7 +40,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 8,
+      "version": 9,
       "verifyJwt": true,
       "callers": [
         "src/hooks/useAiRouting.ts"
@@ -50,7 +50,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 12,
+      "version": 14,
       "verifyJwt": true,
       "callers": [
         "src/lib/bank-events/service.ts"
@@ -60,7 +60,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 14,
+      "version": 15,
       "verifyJwt": false,
       "callers": []
     },
@@ -68,7 +68,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 1,
+      "version": 2,
       "verifyJwt": true,
       "callers": [
         "src/lib/bank-reconcile/ai.ts"
@@ -78,7 +78,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 1,
+      "version": 2,
       "verifyJwt": false,
       "callers": []
     },
@@ -86,7 +86,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 4,
+      "version": 5,
       "verifyJwt": false,
       "callers": [
         "src/pages/my-day/CleaningPage.tsx"
@@ -96,7 +96,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 33,
+      "version": 34,
       "verifyJwt": false,
       "callers": []
     },
@@ -104,7 +104,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 9,
+      "version": 10,
       "verifyJwt": true,
       "callers": []
     },
@@ -112,7 +112,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 8,
+      "version": 9,
       "verifyJwt": false,
       "callers": []
     },
@@ -120,7 +120,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 15,
+      "version": 16,
       "verifyJwt": true,
       "callers": []
     },
@@ -128,7 +128,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 48,
+      "version": 49,
       "verifyJwt": true,
       "callers": []
     },
@@ -136,7 +136,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 7,
+      "version": 8,
       "verifyJwt": false,
       "callers": [
         "src/lib/meter-capture/service.ts"
@@ -146,7 +146,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 25,
+      "version": 26,
       "verifyJwt": false,
       "callers": []
     },
@@ -162,7 +162,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 19,
+      "version": 20,
       "verifyJwt": true,
       "callers": []
     },
@@ -170,15 +170,25 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 38,
+      "version": 39,
       "verifyJwt": false,
       "callers": []
+    },
+    "sale-deposit-inbox": {
+      "hasSource": true,
+      "deployed": true,
+      "status": "ACTIVE",
+      "version": 1,
+      "verifyJwt": true,
+      "callers": [
+        "src/lib/saleDepositApi.ts"
+      ]
     },
     "send-push": {
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 40,
+      "version": 41,
       "verifyJwt": true,
       "callers": [
         "src/lib/push.ts",
@@ -189,7 +199,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 4,
+      "version": 5,
       "verifyJwt": false,
       "callers": []
     }

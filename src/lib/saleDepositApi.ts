@@ -23,8 +23,8 @@ export class DepositApiError extends Error {
   constructor(public status: number) { super('Không thể xử lý giấy cọc.'); }
 }
 
-async function invoke(body: FormData | Record<string, unknown>) {
-  const { data, error } = await supabase.functions.invoke<unknown>('sale-deposit-inbox', { body });
+async function invoke(body: FormData | Record<string, unknown>): Promise<unknown> {
+  const { data, error } = await supabase.functions.invoke('sale-deposit-inbox', { body });
   if (error) throw new DepositApiError(error.context instanceof Response ? error.context.status : 0);
   return data;
 }

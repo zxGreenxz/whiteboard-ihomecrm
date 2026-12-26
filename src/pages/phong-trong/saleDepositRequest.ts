@@ -4,22 +4,22 @@ import type { DepositBuilding } from '@/lib/saleDepositApi';
 
 const required = (message: string) => z.string().trim().min(1, message).max(100, 'Nhập tối đa 100 ký tự.');
 const date = z.string().refine(value => diffDaysISO(value, value) === 0, 'Chọn ngày vào ở.');
-const digits = z.string().trim().transform(value => value.replace(/\s/g, ''));
+const digits = z.string().trim().overwrite(value => value.replace(/\s/g, ''));
 const proofs = z.array(z.instanceof(File)).max(4);
 
 export const requestSchema = z.object({
   amount: z.string().regex(/^[1-9]\d{0,2}(?:\.\d{3}){0,4}$/, 'Nhập số tiền cọc lớn hơn 0.')
-    .transform(value => value.replace(/\./g, '')),
+    .overwrite(value => value.replace(/\./g, '')),
   roomId: required('Chọn phòng.'),
   customer: required('Nhập tên khách.'),
   customerPhone: z.string().trim().refine(
     value => /^\+?\d{8,15}$/.test(value.replace(/[ ().-]/g, '')), 'Kiểm tra lại số điện thoại.'),
-  identity: digits.pipe(z.string().regex(/^\d{12}$/, 'CCCD gồm 12 chữ số.')),
+  identity: digits.regex(/^\d{12}$/, 'CCCD gồm 12 chữ số.'),
   topup: z.string().refine(value => !value || diffDaysISO(value, value) === 0, 'Kiểm tra ngày bổ sung.'),
   moveIn: date,
   holder: required('Nhập tên chủ tài khoản.'),
   bank: required('Nhập tên ngân hàng.'),
-  account: digits.pipe(z.string().regex(/^\d{4,30}$/, 'Kiểm tra lại số tài khoản.')),
+  account: digits.regex(/^\d{4,30}$/, 'Kiểm tra lại số tài khoản.'),
   note: z.string().trim().max(500, 'Ghi chú tối đa 500 ký tự.'),
   files: proofs.min(1, 'Đính kèm giấy cọc để quản lý đối chiếu.'),
   transfers: proofs,

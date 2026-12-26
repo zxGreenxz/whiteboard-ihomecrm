@@ -54,9 +54,17 @@ export default function SaleBankQR({ file, disabled, onChange, onBusy }: Props) 
       if (jpeg.size > MAX_BYTES) return setIssue('Ảnh QR sau xử lý vượt 10 MB.');
       setStage('qr');
       // Giữ ảnh đính kèm cả khi thiết bị không hỗ trợ bộ đọc mã.
-      const data = await scanBankQR(jpeg, controller.signal, () => {
-        if (pending.current === controller) setStage('name');
-      }).catch(() => undefined);
+      let data: BankQRData | undefined;
+      try {
+        data = await scanBankQR(jpeg, controller.signal, () => {
+          if (pending.current === controller) setStage('name');
+        });
+      } catch {
+        if (pending.current !== controller) return;
+        onChange(jpeg);
+        setHint('Đã đính kèm ảnh. Thiết bị chưa đọc được QR, hãy nhập thông tin bên dưới.');
+        return;
+      }
       if (pending.current !== controller) return;
       onChange(jpeg, data);
       setHint(!data ? 'Đã đính kèm ảnh. Chưa đọc được QR, hãy nhập thông tin bên dưới.'
