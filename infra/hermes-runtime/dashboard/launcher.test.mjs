@@ -2,8 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
-import { IMAGE, IMAGE_CONFIG, PROFILE, ENV_FILE, createArgs, validateTarget, validateOwned, validateAuthFile, validatePrivateFile, validateAppConfigFile, proxyArgs, proxyStdio } from './launcher.mjs';
+import { planTools, validatePack, availableSkills, IMAGE, IMAGE_CONFIG, PROFILE, ENV_FILE, createArgs, validateTarget, validateOwned, validateAuthFile, validatePrivateFile, validateAppConfigFile, proxyArgs, proxyStdio } from './launcher.mjs';
 
+const readAsset = name => readFile(new URL('./' + name, import.meta.url));
+const [lock, installer] = await Promise.all([readAsset('tools.lock.json'), readAsset('prepare-tools.py')]);
+const plan = planTools(lock, installer);
 const ownerId = 'a'.repeat(64), workerId = 'b'.repeat(64), containerId = 'c'.repeat(64);
 function fixture() {
   return {
@@ -24,28 +27,43 @@ function ownedFixture() {
   return { record, container };
 }
 test('dashboard joins verified owner namespaces with private bind and bounded resources', () => {
-  const args = createArgs(validate(fixture()));
+  const args = createArgs(validate(fixture()), plan);
   assert.equal(args[args.indexOf('--network') + 1], `container:${ownerId}`);
   assert.equal(args[args.indexOf('--pid') + 1], `container:${ownerId}`);
   assert.equal(args[args.indexOf('--env-file') + 1], ENV_FILE);
   assert.equal(args[args.indexOf('--entrypoint') + 1], '/opt/hermes/.venv/bin/hermes');
   assert.ok(args.includes('HERMES_WRITE_SAFE_ROOT=/home/hermes/.hermes'));
   assert.equal(args[args.indexOf('--mount') + 1], `type=bind,src=${PROFILE},dst=/home/hermes`);
-  for (const value of ['--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges:true', '--memory=384m', '--memory-swap=384m', '--pids-limit=128']) assert.ok(args.includes(value));
+  for (const value of ['--read-only', '--cap-drop=ALL', '--security-opt=no-new-privileges:true', '--memory=1280m', '--memory-swap=1280m', '--pids-limit=384', '--cpus=2', 'OPENBLAS_NUM_THREADS=1', 'OMP_NUM_THREADS=2']) assert.ok(args.includes(value));
   assert.ok(args.includes(IMAGE));
   assert.deepEqual(args.slice(-10), ['--profile', 'owner', 'dashboard', '--isolated', '--no-open', '--skip-build', '--host', '127.0.0.1', '--port', '9119']);
   assert.ok(!args.some(arg => /0\.0\.0\.0|docker\.sock|--privileged|--publish|PASSWORD_HASH=|AUTH_SECRET=/.test(arg)));
 });
 test('only the Dashboard gets the read-only ChatGPT image and native tool settings', async () => {
-  const args = createArgs(validate(fixture()));
+  const args = createArgs(validate(fixture()), plan);
   const file = fileURLToPath(new URL('./app-config.json', import.meta.url));
   const mounts = args.flatMap((arg, i) => arg === '--mount' ? [args[i + 1]] : []);
   assert.deepEqual(mounts, [
     `type=bind,src=${PROFILE},dst=/home/hermes`,
     `type=bind,src=${file},dst=/etc/hermes/config.yaml,readonly`,
+    `type=bind,src=${plan.directory},dst=/opt/ihome-tools,readonly`,
+    `type=bind,src=${plan.directory}/ihome-tools.pth,dst=/opt/hermes/.venv/lib/python3.14/site-packages/ihome-tools.pth,readonly`,
+    ...plan.skills.map(s => `type=bind,src=${plan.directory}/skills/${s},dst=/home/hermes/.hermes/profiles/owner/skills/${s},readonly`),
   ]);
   // Keep all other settings (especially CRM, auth, approvals and chat model) inherited.
-  assert.deepEqual(JSON.parse(await readFile(file, 'utf8')), {
+  const { agent: { system_prompt, ...agent }, browser, web, stt, tts, voice, toolsets, kanban, ...rest } = JSON.parse(await readFile(file, 'utf8'));
+  assert.match(system_prompt, /HERMES_HOME/);
+  assert.match(system_prompt, /workspace\/exports/);
+  assert.deepEqual(toolsets, ['hermes-cli', 'kanban']);
+  assert.deepEqual(kanban, { auto_subscribe_on_create: false, dispatch_in_gateway: false,
+    notify_in_gateway: false, auto_decompose: false, review_dispatch: false });
+  assert.deepEqual(browser, { inactivity_timeout: 45 });
+  assert.deepEqual(web, { extract_backend: 'parallel', provider_tier: { parallel: 'free' } });
+  assert.deepEqual(voice, { client_direct: false });
+  assert.deepEqual(stt, { enabled: true, provider: 'local', language: 'vi',
+    local: { model: '/opt/ihome-tools/models/whisper', language: 'vi', device: 'cpu', compute_type: 'int8', unload_after_idle_seconds: 45 } });
+  assert.deepEqual(tts, { provider: 'piper', piper: { voice: 'vi_VN-vais1000-medium', voices_dir: '/opt/ihome-tools/models/piper' } });
+  assert.deepEqual({ agent, ...rest }, {
     agent: {
       disabled_toolsets: ['ihome_zalo_assistant', 'ihome_zalo_photos'],
       execution_guidance: 'auto',
@@ -54,6 +72,57 @@ test('only the Dashboard gets the read-only ChatGPT image and native tool settin
     image_gen: { provider: 'openai-codex' },
   });
   assert.ok(!args.some(arg => /HERMES_(?:TUI_TOOLSETS|IGNORE_RULES|YOLO|MANAGED_DIR)=/.test(arg)));
+});
+test('toolpacks are bound to the release inputs and pinned image and are immutable', () => {
+  assert.notEqual(planTools(lock, Buffer.concat([installer, Buffer.from(' ')])).key, plan.key);
+  const manifest = JSON.parse(lock);
+  for (const entry of ['productivity/google-workspace', 'productivity/pdf', 'productivity/weekly-review-planning',
+    'productivity/document-to-action-items', 'productivity/xlsx', 'productivity/docx', 'productivity/powerpoint']) {
+    assert.ok(plan.skills.includes(entry));
+  }
+  for (const change of [{ schema: 2 }, { image: 'latest' }, { skills: ['../a'] }, { skills: ['a/b,c'] }, { skills: ['a/b', 'a/b'] }]) {
+    assert.throws(() => planTools(JSON.stringify({ ...manifest, ...change }), installer), /invalid_tools_lock/);
+  }
+  const stat = { isDirectory: () => true, isSymbolicLink: () => false, mode: 0o40555, uid: 0 };
+  validatePack(stat, plan.key + '\n', plan);
+  for (const change of [{ uid: 10003 }, { mode: 0o40755 }, { isDirectory: () => false }, { isSymbolicLink: () => true }]) {
+    assert.throws(() => validatePack({ ...stat, ...change }, plan.key + '\n', plan), /invalid_toolpack/);
+  }
+  assert.throws(() => validatePack(stat, 'wrong\n', plan), /invalid_toolpack/);
+  assert.throws(() => createArgs(validate(fixture()), { ...plan, directory: '/tmp' }), /invalid_toolpack_path/);
+});
+test('each optional artifact has an approved HTTPS origin, exact byte size and SHA-256', () => {
+  const manifest = JSON.parse(lock);
+  for (const [kind, host] of Object.entries({ wheels: 'files.pythonhosted.org', debs: 'deb.debian.org', models: 'huggingface.co' })) {
+    const entries = manifest[kind];
+    assert.ok(entries.length > 0);
+    assert.equal(new Set(entries.map(([name]) => name)).size, entries.length);
+    for (const [name, version, url, hash, size] of entries) {
+      assert.equal(new URL(url).origin, 'https://' + host);
+      assert.match(hash, /^[a-f0-9]{64}$/);
+      assert.ok(Number.isInteger(size) && size > 0 && size <= 256 * 2 ** 20);
+      if (kind === 'models') {
+        assert.ok(url.includes('/resolve/' + version + '/'));
+        assert.match(version, /^[0-9a-f]{40}$/);
+        assert.match(name, /^(piper|whisper)\/[A-Za-z0-9][A-Za-z0-9._-]*$/);
+      }
+    }
+  }
+});
+test('mount only in owner, preserve existing skills, reject symlinks and unverifiable paths', async () => {
+  const io = {
+    realpath: async dir => { assert.equal(dir, PROFILE + '/.hermes/profiles/owner/skills/productivity'); return dir; },
+    lstat: async dir => {
+      if (dir.endsWith('/docx')) throw Object.assign(new Error(), { code: 'ENOENT' });
+      return { isDirectory: () => true, isSymbolicLink: () => dir.endsWith('/link') };
+    },
+    readdir: async dir => dir.endsWith('/xlsx') ? ['SKILL.md'] : [],
+  };
+  const skills = ['productivity/docx', 'productivity/pdf', 'productivity/xlsx'];
+  assert.deepEqual(await availableSkills(skills, io), skills.slice(0, 2));
+  await assert.rejects(availableSkills(['productivity/link'], io), /unsafe_skill_mount/);
+  await assert.rejects(availableSkills(skills, { ...io, realpath: async () => '/tmp' }), /unsafe_skill_category/);
+  await assert.rejects(availableSkills(skills, { ...io, lstat: async () => { throw Error('denied'); } }), /denied/);
 });
 test('app settings must be a root-owned regular file readable by the unprivileged Dashboard', () => {
   const info = { isFile: () => true, isSymbolicLink: () => false, uid: 0, nlink: 1, mode: 0o100644 };
