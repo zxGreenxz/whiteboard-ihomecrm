@@ -224,7 +224,9 @@ export class CameraLiveConnection {
       if (this.stopped) { void this.releaseSession(); return; }
       await peer.setRemoteDescription({ type: "answer", sdp: session.answer });
       if (this.stopped) return;
-      this.renewTimer = setInterval(() => { void this.renew(); }, 25_000);
+      // Allow about a second for the guest's revocation check to reach the gateway and return.
+      const renewEveryMs = this.options.accessToken === undefined ? 25_000 : 4_000;
+      this.renewTimer = setInterval(() => { void this.renew(); }, renewEveryMs);
       let frames = 0; let changedAt = Date.now();
       this.statsTimer = setInterval(() => {
         if (this.checking || this.stopped) return;
@@ -258,8 +260,8 @@ export class CameraLiveConnection {
     finally { this.renewing = false; }
   }
   /**
-   * Cổng đóng luồng (máy khác thay chỗ, hết lease) thì phía trình duyệt cũng kết thúc bằng "failed", khoảng 16 giây sau
-   * và thường trước kỳ gia hạn kế tiếp. Hỏi cổng trước khi đổ cho mạng của người xem: chỉ khi cổng nói rõ phiên đã
+   * Khi cổng đóng luồng, trình duyệt có thể báo "failed" trước kỳ gia hạn tiếp theo của nhân viên.
+   * Khách thường nhận tin phiên kết thúc từ lần gia hạn sớm hơn. Hỏi cổng trước khi đổ cho mạng của người xem: chỉ khi cổng nói rõ phiên đã
    * kết thúc mới báo theo mã đó; cổng bận, chưa xác minh được hay không gọi được thì vẫn là lỗi đường truyền.
    */
   private async transportFailed() {

@@ -404,7 +404,37 @@ describe("camera guest share boundary", () => {
     expect(sessions.size).toBe(1); expect(() => sessions.find(first.id)).toThrow(); expect(sessions.find(second.id)).toBeTruthy();
     await expect(sessions.start(device("a"), archived, 2, offer, range(from, to, "sd"))).resolves.toHaveProperty("id");
   });
-  it("caps concurrent guest streams and cuts a guest off when the share stops authorizing", async () => {
+  it.each(["renew", "control", "stop"] as const)("releases only the guest's own stream on a confirmed SHARE_ENDED during %s", async (operation) => {
+    const { sessions, dependencies } = guestSetup();
+    const request = vi.fn<typeof fetch>(async () => Response.json(payload({
+      window_start: new Date(from).toISOString(), window_end: new Date(to).toISOString(),
+      expires_at: new Date(Math.max(T, Date.now()) + 3600_000).toISOString(),
+    })));
+    const load = createLiveDependencies(config, vi.fn(), request);
+    const owner = await load.authorize(guestToken, archived);
+    const anotherToken = `cs_${"B".repeat(43)}`;
+    const other = await load.authorize(anotherToken, archived);
+    const first = await sessions.start(owner, archived, 2, offer, range(from, to, "sd"));
+    const second = await sessions.start(other, archived, 2, offer, range(from, to, "hd"));
+    const act = (token: string) => operation === "control"
+      ? sessions.control(first.id, token, { time: new Date(from + 30_000).toISOString(), speed: 2 })
+      : sessions[operation](first.id, token);
+
+    vi.mocked(dependencies.authorize).mockRejectedValueOnce(new LiveError(503, "AUTH_UNAVAILABLE"));
+    await expect(act(guestToken)).rejects.toMatchObject({ status: 503 });
+    vi.mocked(dependencies.authorize).mockRejectedValue(new LiveError(401, "SHARE_ENDED"));
+    await expect(act(anotherToken)).rejects.toMatchObject({ code: "SHARE_ENDED" });
+    expect(dependencies.stop).not.toHaveBeenCalled();
+    expect(sessions.size).toBe(2);
+
+    await expect(act(guestToken)).rejects.toMatchObject({ status: 401, code: "SHARE_ENDED" });
+    expect(() => sessions.find(first.id)).toThrow("SESSION_NOT_FOUND");
+    expect(sessions.find(second.id).closed).toBe(false);
+    expect(dependencies.stop).toHaveBeenCalledOnce();
+    expect(dependencies.fatal).not.toHaveBeenCalled();
+    await sessions.closeAll();
+  });
+  it("caps concurrent guest streams and expires the lease when the rejected token is from another viewer", async () => {
     const { sessions, dependencies, advance } = guestSetup();
     const other = (n: number) => ({ ...guest, id: `share:60000000-0000-4000-8000-00000000000${n}` });
     await sessions.start(other(2), archived, 2, offer, range(from, to, "sd"));
@@ -412,7 +442,7 @@ describe("camera guest share boundary", () => {
     await expect(sessions.start(other(4), archived, 2, offer, range(from, to, "sd"))).rejects.toMatchObject({ status: 429, code: "PLAYBACK_BUSY" });
     vi.mocked(dependencies.authorize).mockResolvedValueOnce(other(2));
     await expect(sessions.renew(mine.id, guestToken)).rejects.toMatchObject({ code: "SESSION_OWNER_MISMATCH" });
-    // Revoked or expired: the lease can no longer be renewed, so the stream is cut when the current lease runs out.
+    // An expired token that does not match this viewer cannot close their stream. The lease still expires.
     vi.mocked(dependencies.authorize).mockRejectedValue(new LiveError(401, "SHARE_ENDED"));
     await expect(sessions.renew(mine.id, guestToken)).rejects.toMatchObject({ code: "SHARE_ENDED" });
     expect(sessions.find(mine.id)).toBeTruthy();
