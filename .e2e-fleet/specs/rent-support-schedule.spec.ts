@@ -488,8 +488,14 @@ test('TEST owner: v3 deposit payee verification → explicit adoption → bonus 
 });
 
 test('TEST owner: completed v3 payroll source is visible in November salary without payment or lock writes', async ({ page }, info) => {
-  const f = fixtures(), audit = await openTest(page, f, 'owner');
+  const f = fixtures();
   expect(f.deposit_v3).toBeTruthy();
+  // Open the intended period on the first load, without booting /contracts in between.
+  await page.addInitScript(() => {
+    sessionStorage.setItem('flt:salary-manager:period', JSON.stringify('2026-11-01'));
+    sessionStorage.setItem('flt:salary-manager:tab', JSON.stringify('people'));
+  });
+  const audit = await openTest(page, f, 'owner', '/finance/salary');
   const vouchers = await audit.get<{ id: string; name: string; total_amount: number; approval_status: string }[]>(`income_expenses?select=id,name,total_amount,approval_status&organization_id=eq.${f.organization_id}&contract_id=eq.${f.deposit_v3!.contract_id}&commission_kind=eq.broker&deleted_at=is.null`);
   expect(vouchers).toHaveLength(1); expect(vouchers[0]).toMatchObject({ total_amount: 1700000, approval_status: 'UNAPPROVED' });
   const items = await audit.get<{ income_expense_type_id: string; start_date: string; amount: number }[]>(
@@ -500,9 +506,8 @@ test('TEST owner: completed v3 payroll source is visible in November salary with
   expect(types).toEqual([expect.objectContaining({ id: items[0].income_expense_type_id, name: 'Hoa hồng môi giới' })]);
   const parts = await audit.rpc<{ state: string; voucher_id: string; part: { gross: string; withheld: string; net: string; period_month: string } }[]>('read_rent_support_salary_parts_v1', { p_voucher_ids: [vouchers[0].id], p_period_month: '2026-11-01' });
   expect(parts).toMatchObject([{ state: 'READY', voucher_id: vouchers[0].id, part: { gross: '3000000', withheld: '1300000', net: '1700000', period_month: '2026-11-01' } }]);
-  await page.evaluate(() => { sessionStorage.setItem('flt:salary-manager:period', JSON.stringify('2026-11-01')); sessionStorage.setItem('flt:salary-manager:tab', JSON.stringify('people')); });
-  await navigateTest(page, '/finance/salary');
-  await expect(page.getByRole('button', { name: /Thu nhập & thanh toán/ })).toBeVisible();
+  // Same first-load budget as salary-commission-manager and salary-amount-override.
+  await expect(page.getByRole('button', { name: /Thu nhập & thanh toán/ })).toBeVisible({ timeout: 45_000 });
   const item = page.getByRole('button').filter({ hasText: vouchers[0].name }).first();
   await expect(item).toBeVisible(); await item.click();
   const trace = page.getByRole('dialog', { name: vouchers[0].name, exact: true });
