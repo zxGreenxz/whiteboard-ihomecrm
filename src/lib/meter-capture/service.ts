@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { addDaysISO } from '@/lib/vnDate';
 import { supabase } from '@/integrations/supabase/client';
 import { uploadFileDetailed } from '@/lib/storage';
 import { confirmedInvoiceReceipt } from '@/lib/invoiceFeedback';
@@ -108,10 +109,16 @@ export async function rotateMeterCaptureQr(orgId: string, meterId: string, expec
 export async function resolveMeterBilling(orgId: string, input: { contractId: string; month: string; readingDate: string; purpose: 'MONTHLY' | 'MOVE_OUT' }) {
   return z.object({ meters: z.array(meterBillingSourceSchema) }).parse(await call(orgId, 'resolveBilling', input)).meters;
 }
-/** Số đầu của đồng hồ ghi tay, như trước capture: chỉ số APPROVED mới nhất; null khi chưa có. */
-export async function readLatestApprovedReading(meterId: string) {
+/** Quyết toán muộn không được lấy số của kỳ sau làm số đầu cho khách cũ. */
+export async function readLatestApprovedReading(meterId: string, throughDate: string, contractId: string) {
+  const day = z.iso.date().parse(throughDate);
+  const next = addDaysISO(day, 1);
+  // Hoá đơn Excel có ngày chỉ số cuối tháng dù đã chốt đầu tháng. Giữ lần chốt đó
+  // nếu đã ghi vào ngày trả hoặc sớm hơn, không lấy lần ghi muộn của khách kế tiếp.
+  const alreadyRecorded = `and(created_at.lt.${next}T00:00:00+07:00,or(contract_id.is.null,contract_id.eq.${uuid.parse(contractId)}))`;
   const { data, error } = await supabase.from('meter_readings').select('current_reading, reading_date')
     .eq('meter_id', uuid.parse(meterId)).eq('status', 'APPROVED').is('deleted_at', null)
+    .or(`reading_date.lte.${day},${alreadyRecorded}`)
     .order('reading_date', { ascending: false }).order('created_at', { ascending: false }).limit(1);
   if (error) throw error;
   const row = data?.[0];

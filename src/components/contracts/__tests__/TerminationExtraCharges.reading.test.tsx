@@ -112,7 +112,7 @@ describe('nguồn điện thanh lý đúng hợp đồng, ngày chốt và từn
   it('đồng hồ ghi tay lấy số đầu là chỉ số đã duyệt mới nhất rồi nhập tay số cuối như trước 23/10', async () => {
     api.resolve.mockResolvedValue([manualMeter()]); api.latest.mockResolvedValue({ value: 3931, readingDate: '2026-09-30' }); show();
     await waitFor(() => expect((screen.getByTitle('Số điện đầu Đồng hồ 4') as HTMLInputElement).value).toBe('3931'));
-    expect(api.latest).toHaveBeenCalledWith(id(4)); expect(screen.queryByRole('alert')).toBeNull();
+    expect(api.latest).toHaveBeenCalledWith(id(4), '2026-10-08', contract.id); expect(screen.queryByRole('alert')).toBeNull();
     fireEvent.change(screen.getByTitle('Số điện cuối Đồng hồ 4'), { target: { value: '3950' } });
     await waitFor(() => expect(electric()[0]).toMatchObject({ meter_id: id(4), previous_reading: 3931, current_reading: 3950, amount: 66500 }));
     expect(electric()[0].meter_source).toBeUndefined();

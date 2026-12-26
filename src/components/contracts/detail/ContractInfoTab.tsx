@@ -9,6 +9,7 @@ import {
 } from '@/types/contract';
 import type { ContractServiceItem, ContractDepositVoucher } from './types';
 import { deriveFinanceQueryState } from '@/lib/financeQueryState';
+import { returnSummary } from './returnSummary';
 import { MoPhieu } from '@/components/thu-chi/MoPhieu';
 import { depositVoucherLabel, unpaidDeposit } from './depositVoucherLabel';
 import { ContractDetailRegion, type ContractDetailQueries } from './ContractDetailRegions';
@@ -61,7 +62,8 @@ export function ContractInfoTab({
   const depTotal = contract.total_deposit || 0;
   const depPaid = contract.deposit_paid || 0;
   const depLeft = unpaidDeposit({ ...contract, deposit_remaining: contract.deposit_remaining ?? depTotal - depPaid }, depositVouchers);
-  const terminated = contract.status === 'TERMINATED';
+  const returned = returnSummary(contract);
+  const terminated = returned !== null;
   const canShowRemaining = !terminated || !queryStates || (queryStates.deposits.data !== undefined &&
     deriveFinanceQueryState(queryStates.deposits).canRenderData);
 
@@ -82,10 +84,13 @@ export function ContractInfoTab({
               Thiếu thì hiện '—' như mọi ô rỗng khác trong tab này (xem fmtDate). */}
           <KV label="Chu kỳ thanh toán" value={contract.payment_cycle ? CYCLE[contract.payment_cycle] ?? contract.payment_cycle : '—'} />
         </div>
-        <div className="cd-prog">
+        {returned ? <div className="cd-grid">
+          <KV label="Trả phòng thực tế" value={returned.date} />
+          <KV label={returned.timing} value={returned.duration} />
+        </div> : <div className="cd-prog">
           <div className="cd-prog-h"><span>Tiến độ hợp đồng</span><span className="cd-prog-pct">{progress}%</span></div>
           <div className="cd-prog-track"><div className="cd-prog-fill" style={{ width: progress + '%' }} /></div>
-        </div>
+        </div>}
       </div>
 
       <div className="cd-card">
@@ -185,7 +190,7 @@ export function ContractInfoTab({
         </ContractDetailRegion>
       </div>
 
-      <div className="cd-card" style={{ marginBottom: 4 }}>
+      {!returned && <div className="cd-card" style={{ marginBottom: 4 }}>
         <div className="cd-card-h"><span className="cd-card-t"><Clock size={16} />Thời gian</span></div>
         <div className="cd-time">
           <div className="cd-time-it"><span className="cd-time-n">{total}</span><span className="cd-time-l">Tổng thời hạn</span></div>
@@ -193,7 +198,7 @@ export function ContractInfoTab({
           <div className="cd-time-it"><span className="cd-time-n">{remaining}</span><span className="cd-time-l">Còn lại</span></div>
         </div>
         <div className="cd-time-unit">đơn vị: ngày</div>
-      </div>
+      </div>}
     </>
   );
 }
