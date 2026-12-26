@@ -20,7 +20,7 @@ import { useClipboardImagePaste } from '@/hooks/useClipboardImagePaste';
 
 const DEFAULT_BUCKET = 'income-expense-attachments';
 const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'application/pdf'];
-const ACCEPT_STRING = 'image/jpeg,image/png,application/pdf';
+const ACCEPT_STRING = 'image/jpeg,image/png,image/heic,image/heif,application/pdf';
 
 interface AttachmentUploadProps {
   attachments: string[];
@@ -137,7 +137,11 @@ export default function AttachmentUpload({
 
       const fileArray = Array.from(files);
       if (attachments.length + fileArray.length > maxFiles) {
-        setFailures(fileArray.map(file => ({ file, reason: `Chỉ đính kèm tối đa ${maxFiles} tệp. Gỡ bớt tệp trước khi tải thêm.`, retryable: true })));
+        const reason = `Chỉ đính kèm tối đa ${maxFiles} tệp. Gỡ bớt tệp trước khi tải thêm.`;
+        setFailures(previous => [
+          ...previous.filter(item => !fileArray.includes(item.file)),
+          ...fileArray.map(file => ({ file, reason, retryable: true })),
+        ]);
         return;
       }
       uploadActive.current = true;
@@ -244,7 +248,10 @@ export default function AttachmentUpload({
 
       // Ảnh có sẵn: chỉ gỡ khỏi danh sách của form, file giữ nguyên trong kho.
       if (deleteOnRemove && sessionUploads.current.has(url)) {
-        if(jobPhotos){uploadActive.current=true; setIsUploading(true); onUploadingChange?.(true);}
+        uploadActive.current = true;
+        setPhase('Đang gỡ tệp…');
+        setIsUploading(true);
+        onUploadingChange?.(true);
         try {
           // Extract path from URL: everything after /object/public/{bucket}/
           const marker = `/object/public/${BUCKET}/`;
@@ -259,14 +266,17 @@ export default function AttachmentUpload({
           setRemoveError(`Chưa xóa được tệp ${name}. Tệp vẫn được giữ trong danh sách; kiểm tra lại trước khi gỡ.`);
           return;
         } finally {
-          if(jobPhotos){uploadActive.current=false; setIsUploading(false); onUploadingChange?.(false);}
+          uploadActive.current = false;
+          setIsUploading(false);
+          setPhase('');
+          onUploadingChange?.(false);
         }
         sessionUploads.current.delete(url);
       }
 
-      onChange(attachments.filter((a) => a !== url));
+      onChange(latestAttachments.current.filter((a) => a !== url));
     },
-    [attachments, disabled, onChange, BUCKET, deleteOnRemove, jobPhotos, onUploadingChange]
+    [disabled, onChange, BUCKET, deleteOnRemove, onUploadingChange]
   );
 
   const handleDrop = useCallback(
@@ -318,7 +328,7 @@ export default function AttachmentUpload({
         onClick={() => cameraRef.current?.click()} className="grid size-9 place-items-center rounded-lg bg-slate-100 text-emerald-800 hover:bg-emerald-100">
         <Camera size={17}/>
       </button>
-      <input ref={cameraRef} type="file" aria-label="Camera công việc" accept="image/*" capture="environment" onChange={handleFileChange} className="hidden" />
+      <input ref={cameraRef} type="file" aria-label="Camera công việc" disabled={disabled || isUploading} accept="image/*" capture="environment" onChange={handleFileChange} className="hidden" />
     </div>
   );
   return (
@@ -340,6 +350,7 @@ export default function AttachmentUpload({
       {!jobPhotos && !disabled && (
         <div
           role="button"
+          aria-disabled={isUploading}
           tabIndex={isUploading ? -1 : 0}
           aria-label="Thêm chứng từ"
           aria-invalid={failures.length > 0}
@@ -378,6 +389,7 @@ export default function AttachmentUpload({
       <input
         ref={inputRef}
         type="file"
+        disabled={disabled || isUploading}
         aria-label={jobPhotos ? "Chọn ảnh công việc" : undefined}
         accept={ACCEPT_STRING}
         multiple
@@ -387,7 +399,7 @@ export default function AttachmentUpload({
       {summary && !jobPhotos && <p role="status" className="text-sm">{summary}</p>}
       {removeError && <p role="alert" className="text-sm text-destructive">{removeError}</p>}
       {failures.length > 0 && (
-        <div id={errorId} role="alert" className="space-y-2 rounded-md border border-destructive p-3 text-sm text-destructive">
+        <div id={errorId} role="alert" className="space-y-2 rounded-md border border-destructive p-3 text-sm text-destructive [overflow-wrap:anywhere]">
           {failures.map(({ file, reason, retryable }, index) => (
             <div key={`${file.name}-${index}`}>
               <p>Chưa tải được tệp {file.name}. {reason}</p>
@@ -406,7 +418,7 @@ export default function AttachmentUpload({
           {attachments.map((url) => (
             <div
               key={url}
-              className="relative group w-20 h-20 rounded-lg border overflow-hidden bg-gray-100"
+              className="relative w-20 h-20 rounded-lg border overflow-hidden bg-gray-100"
             >
               {isPdf(url) ? (
                 <div className="flex items-center justify-center w-full h-full">
@@ -423,9 +435,10 @@ export default function AttachmentUpload({
                 <button
                   type="button"
                   onClick={() => handleRemove(url)}
+                  disabled={isUploading}
                   aria-label="Gỡ tệp đính kèm"
                   title={deleteOnRemove && sessionUploads.current.has(url) && url.includes(`/object/public/${BUCKET}/`) ? 'Xóa tệp vừa tải khỏi kho và biểu mẫu' : 'Gỡ khỏi biểu mẫu; tệp đã lưu vẫn được giữ'}
-                  className={cn("absolute top-0.5 right-0.5 bg-red-500 text-white rounded-full",jobPhotos?"p-1.5":"p-0.5 opacity-0 group-hover:opacity-100 transition-opacity")}
+                  className="absolute top-0.5 right-0.5 bg-red-600 text-white rounded-full p-1.5 disabled:opacity-50"
                 >
                   <X className="h-3 w-3" />
                 </button>

@@ -126,6 +126,40 @@ describe('AttachmentUpload — X chỉ xoá file tải lên trong lần mở nà
     expect(save.disabled).toBe(false);
   });
 
+  it('đang gỡ tệp mới thì khóa lưu, chờ xóa xong và giữ các tệp của phiếu vừa nạp', async () => {
+    const pending = vi.fn();
+    const changed = vi.fn();
+    const form = (attachments: string[]) => (
+      <AttachmentUpload attachments={attachments} onChange={changed} userId={USER} onPendingChange={pending} />
+    );
+    const { rerender } = render(form([]));
+    const input = document.querySelector<HTMLInputElement>('input[type=file]')!;
+    fireEvent.change(input, { target: { files: [new File(['x'], 'a.png', { type: 'image/png' })] } });
+    await waitFor(() => expect(changed).toHaveBeenCalledOnce());
+    const [url] = changed.mock.calls[0][0] as string[];
+    rerender(form([url]));
+    let finish!: () => void;
+    H.xoaFile.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+    fireEvent.click(nutGo(url));
+    expect(pending).toHaveBeenLastCalledWith(true);
+    expect(input.disabled).toBe(true);
+    rerender(form([ANH_CU, url]));
+    await act(async () => finish());
+    expect(changed).toHaveBeenLastCalledWith([ANH_CU]);
+    expect(pending).toHaveBeenLastCalledWith(false);
+  });
+
+  it('thử lại khi đã đầy không làm mất các tệp khác đang chờ', async () => {
+    render(<AttachmentUpload attachments={[ANH_CU]} maxFiles={1} userId={USER} onChange={vi.fn()} />);
+    const input = document.querySelector<HTMLInputElement>('input[type=file]')!;
+    expect(input.accept).toContain('image/heic');
+    const files = ['a.png', 'b.png'].map(name => new File(['x'], name, { type: 'image/png' }));
+    fireEvent.change(input, { target: { files } });
+    fireEvent.click(screen.getByRole('button', { name: 'Thử lại a.png' }));
+    expect(screen.getByRole('button', { name: 'Thử lại b.png' })).toBeTruthy();
+    expect(H.taiLen).not.toHaveBeenCalled();
+  });
+
   it('giữ tệp và lỗi có tên khi xóa kho thất bại', async () => {
     render(<Khung dau={[]} />);
     const { url } = await taiAnhMoi();

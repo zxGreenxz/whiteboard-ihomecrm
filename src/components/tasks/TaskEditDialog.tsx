@@ -336,6 +336,7 @@ export default function TaskEditDialog({
       <div className="space-y-2">
         <h3 className="text-[13px] font-medium">Ảnh đính kèm</h3>
         <AttachmentUpload
+          jobPhotos={isMobile}
           onFailuresChange={setFailedUpload}
           key={job.id}
           attachments={attachments}

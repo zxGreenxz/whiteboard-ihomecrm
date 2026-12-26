@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import { isUnavailableTestMedia, TEST_MEDIA_PLACEHOLDER } from '@/lib/storage/testMedia';
 import {
   parseStorageRef,
+  isUnsignedPrivateFile,
   createSignedUrlFromStored,
   SIGNED_URL_TTL,
 } from '@/lib/storage';
@@ -26,8 +27,6 @@ export function useSignedUrlQuery(
   const v = value || '';
   const ref = parseStorageRef(v);
   const isStorage = !!ref;
-  const privateVoucherUrl = (ref?.bucket === 'income-expense-attachments' || ref?.bucket === 'payment-receipts')
-    && v.includes('/object/public/');
   const unavailableInTest = isUnavailableTestMedia(v);
 
   const query = useQuery({
@@ -36,9 +35,7 @@ export function useSignedUrlQuery(
     enabled: !!v && isStorage && !unavailableInTest,
     queryFn: async () => {
       const url = await createSignedUrlFromStored(v, expiresIn);
-      // Kho chứng từ là riêng tư. Khi ký lỗi, URL public cũ không mở được.
-      // Cho Query thử lại thay vì lưu URL hỏng như một lần ký thành công.
-      if (privateVoucherUrl && url === v) throw new Error('Không mở được ảnh chứng từ.');
+      if (url === v && isUnsignedPrivateFile(v)) throw new Error('Không mở được tệp riêng tư.');
       return url;
     },
     staleTime: Math.max(0, (expiresIn - 300) * 1000), // làm mới trước khi hết hạn 5'
@@ -46,7 +43,7 @@ export function useSignedUrlQuery(
     retry: 1,
   });
 
-  return {...query,data:unavailableInTest ? TEST_MEDIA_PLACEHOLDER : !v ? undefined : !isStorage ? v : query.data};
+  return {...query, canRefresh: isStorage && !unavailableInTest, data:unavailableInTest ? TEST_MEDIA_PLACEHOLDER : !v ? undefined : !isStorage ? v : query.data};
 }
 
 /** Compatibility for image-only callers; error-aware views use useSignedUrlQuery. */

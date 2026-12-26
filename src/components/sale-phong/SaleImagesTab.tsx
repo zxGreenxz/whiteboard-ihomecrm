@@ -1,4 +1,5 @@
 import { friendlyError } from "@/lib/friendlyError";
+import { QueryRegion } from "@/components/errors/QueryRegion";
 import { requireAccountWriteReceipt } from "@/lib/accountSettingsWriteReceipt";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -65,7 +66,8 @@ function AmenityEditor({ value, onChange }: { value: string[]; onChange: (next: 
 function RoomInfoSection({ buildingId, onDraftStateChange }: { buildingId: string; onDraftStateChange: (state: SaleInfoDraftState) => void }) {
   const qc = useQueryClient();
   const { data: buildings } = useBuildings();
-  const { data: rooms } = useRoomsWithImages(buildingId || undefined);
+  const roomQuery = useRoomsWithImages(buildingId || undefined, { enabled: !!buildingId });
+  const rooms = roomQuery.data;
   const [roomId, setRoomId] = useState("");
 
   const room = useMemo(() => (rooms ?? []).find((r) => r.id === roomId), [rooms, roomId]);
@@ -193,13 +195,15 @@ function RoomInfoSection({ buildingId, onDraftStateChange }: { buildingId: strin
             Phòng
             {buildingName && <span className="text-xs font-normal text-muted-foreground"> · Toà {buildingName}</span>}
           </Label>
-          <SearchableSelect value={roomId} onValueChange={id => { if (id === roomId || (!saving && !uploading && confirmSaleInfoSwitch(guard.dirty))) setRoomId(id); }} options={roomOpts}
-            placeholder={buildingId ? "Chọn phòng" : "Chọn toà nhà trước"} emptyText="Không có phòng"
-            disabled={!buildingId || saving || uploading} />
+          <QueryRegion label="danh sách phòng" queries={buildingId ? [roomQuery] : []} rows={1}>
+            <SearchableSelect value={roomId} onValueChange={id => { if (id === roomId || (!saving && !uploading && confirmSaleInfoSwitch(guard.dirty))) setRoomId(id); }} options={roomOpts}
+              placeholder={buildingId ? "Chọn phòng" : "Chọn toà nhà trước"} emptyText="Không có phòng"
+              disabled={!buildingId || saving || uploading} />
+          </QueryRegion>
         </div>
 
         {room ? (
-          <fieldset disabled={saving || uploading} className="contents">
+          <fieldset key={room.id} disabled={saving || uploading} className="contents">
             <div className="space-y-2 pt-4 border-t">
               <Label>Nội thất</Label>
               <AmenityEditor value={amenities} onChange={setAmenities} />
@@ -274,7 +278,8 @@ function BuildingInfoSection({ buildingId, onBuildingChange, otherBusy, onDraftS
   buildingId: string; onBuildingChange: (id: string) => void; otherBusy: boolean; onDraftStateChange: (state: SaleInfoDraftState) => void;
 }) {
   const qc = useQueryClient();
-  const { data: buildings } = useBuildings();
+  const buildingQuery = useBuildings();
+  const buildings = buildingQuery.data;
   const updateBuilding = useUpdateBuilding();
 
   const building = useMemo(() => (buildings ?? []).find((b) => b.id === buildingId), [buildings, buildingId]);
@@ -317,12 +322,14 @@ function BuildingInfoSection({ buildingId, onBuildingChange, otherBusy, onDraftS
       <CardContent className="space-y-5">
         <div className="space-y-1.5 sm:max-w-sm">
           <Label>Toà nhà</Label>
-          <SearchableSelect value={buildingId} onValueChange={onBuildingChange} options={buildingOpts}
-            placeholder="Chọn toà nhà" emptyText="Không có toà nhà" disabled={uploading || updateBuilding.isPending || otherBusy} />
+          <QueryRegion label="danh sách toà nhà" queries={[buildingQuery]} rows={1}>
+            <SearchableSelect value={buildingId} onValueChange={onBuildingChange} options={buildingOpts}
+              placeholder="Chọn toà nhà" emptyText="Không có toà nhà" disabled={uploading || updateBuilding.isPending || otherBusy} />
+          </QueryRegion>
         </div>
 
         {building ? (
-          <fieldset disabled={uploading || updateBuilding.isPending} className="contents">
+          <fieldset key={building.id} disabled={uploading || updateBuilding.isPending} className="contents">
             <div className="space-y-3 pt-4 border-t">
               <Label>Liên hệ quản lý toà</Label>
               <div className="grid gap-3 sm:grid-cols-2">

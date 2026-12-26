@@ -1,3 +1,4 @@
+import { JobAttachmentSource } from "./JobAttachmentLink";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { format } from "date-fns";
@@ -13,7 +14,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { useIsMobile } from "@/hooks/use-mobile";
-import { useSignedUrl } from "@/hooks/useSignedUrl";
+import { PdfPreview } from "@/components/ui/attachment-lightbox";
+import { isPdfAttachment as isPdf } from "@/lib/postingEvidenceItems";
 import { isUnavailableTestMedia } from '@/lib/storage/testMedia';
 import { TestMediaPlaceholder } from '@/components/ui/test-media-placeholder';
 import { StorageImage } from "@/components/ui/storage-image";
@@ -43,9 +45,6 @@ type TaskDetailDialogProps = {
   onDelete?: () => void;
 });
 
-const isPdf = (url: string) =>
-  url.toLowerCase().endsWith(".pdf") || url.includes(".pdf");
-
 function formatDateTime(dateStr: string | null): string {
   if (!dateStr) return "—";
   try {
@@ -61,7 +60,7 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
       <div className="px-3 py-2 bg-zinc-50 text-[13px] text-muted-foreground border-r border-zinc-200">
         {label}
       </div>
-      <div className="px-3 py-2 text-[14px]">{value || "—"}</div>
+      <div className="min-w-0 break-words px-3 py-2 text-[14px]">{value || "—"}</div>
     </div>
   );
 }
@@ -81,13 +80,13 @@ export default function TaskDetailDialog({
   const isMobile = useIsMobile();
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
   const backdropRef = useRef<HTMLDivElement | null>(null);
-  const zoomWrapRef = useRef<HTMLDivElement | null>(null);
+  // Khi đối chiếu khoá ảnh, khung phóng có thể xuất hiện sau khi URL đã đổi.
+  const [zoomWrap, setZoomWrap] = useState<HTMLDivElement | null>(null);
 
   const attachments = job?.attachments ?? [];
   const isLightboxOpen = lightboxIdx !== null;
   const lightboxUrl =
     lightboxIdx !== null ? attachments[lightboxIdx] ?? null : null;
-  const lightboxSignedUrl = useSignedUrl(lightboxUrl);
   const hasMultiple = attachments.length > 1;
 
   const closeLightbox = () => setLightboxIdx(null);
@@ -128,7 +127,7 @@ export default function TaskDetailDialog({
   // Pinch/kéo để phóng to ảnh trong lightbox (chỉ ảnh, không áp cho PDF).
   // Dùng listener native passive:false để preventDefault ăn (React gắn passive).
   useEffect(() => {
-    const el = zoomWrapRef.current;
+    const el = zoomWrap;
     if (!el || !lightboxUrl || isPdf(lightboxUrl)) return;
 
     const MAX = 6;
@@ -260,6 +259,8 @@ export default function TaskDetailDialog({
           Math.abs(t.clientX - lastTapX) < 30 &&
           Math.abs(t.clientY - lastTapY) < 30
         ) {
+          // Không để trình duyệt phát thêm dblclick rồi thu nhỏ ngay sau hai lần chạm.
+          if (e.cancelable) e.preventDefault();
           readGeom();
           zoomAround(t.clientX, t.clientY, cur.s > 1 ? 1 : 2.5, true);
           lastTap = 0;
@@ -318,7 +319,7 @@ export default function TaskDetailDialog({
     apply();
     el.addEventListener("touchstart", onTouchStart, { passive: false });
     el.addEventListener("touchmove", onTouchMove, { passive: false });
-    el.addEventListener("touchend", onTouchEnd);
+    el.addEventListener("touchend", onTouchEnd, { passive: false });
     el.addEventListener("wheel", onWheel, { passive: false });
     el.addEventListener("dblclick", onDblClick);
     el.addEventListener("mousedown", onMouseDown);
@@ -330,7 +331,7 @@ export default function TaskDetailDialog({
       el.removeEventListener("dblclick", onDblClick);
       el.removeEventListener("mousedown", onMouseDown);
     };
-  }, [lightboxUrl]);
+  }, [lightboxUrl, zoomWrap]);
 
   if (!job) return null;
 
@@ -412,24 +413,27 @@ export default function TaskDetailDialog({
                     </h3>
                     <div className="flex flex-wrap gap-2">
                       {attachments.map((url, idx) => (
-                        <button
-                          type="button"
-                          key={url}
-                          onClick={() => setLightboxIdx(idx)}
-                          className="group relative w-20 h-20 rounded-md border border-zinc-200 overflow-hidden bg-zinc-50 active:scale-95 transition-transform"
-                        >
-                          {isPdf(url) ? (
-                            <div className="flex items-center justify-center w-full h-full">
-                              <FileText className="h-8 w-8 text-muted-foreground" />
-                            </div>
-                          ) : (
-                            <StorageImage
-                              value={url}
-                              alt="Đính kèm"
-                              className="w-full h-full object-cover"
-                            />
+                        <JobAttachmentSource key={url} url={url} jobId={job.id}>
+                          {source => (
+                            <button
+                              type="button"
+                              onClick={() => setLightboxIdx(idx)}
+                              className="group relative w-20 h-20 rounded-md border border-zinc-200 overflow-hidden bg-zinc-50 active:scale-95 transition-transform"
+                            >
+                              {isPdf(source) ? (
+                                <div className="flex items-center justify-center w-full h-full">
+                                  <FileText className="h-8 w-8 text-muted-foreground" />
+                                </div>
+                              ) : (
+                                <StorageImage
+                                  value={source}
+                                  alt="Đính kèm"
+                                  className="w-full h-full object-cover"
+                                />
+                              )}
+                            </button>
                           )}
-                        </button>
+                        </JobAttachmentSource>
                       ))}
                     </div>
                   </div>
@@ -523,25 +527,28 @@ export default function TaskDetailDialog({
                   <h3 className="text-sm font-semibold mb-2">Ảnh đính kèm</h3>
                   <div className="flex flex-wrap gap-3">
                     {attachments.map((url, idx) => (
-                      <button
-                        type="button"
-                        key={url}
-                        onClick={() => setLightboxIdx(idx)}
-                        className="group relative w-24 h-24 rounded-md border border-zinc-200 overflow-hidden bg-zinc-50 hover:border-primary hover:shadow-md transition-all cursor-zoom-in"
-                        title="Click để xem lớn"
-                      >
-                        {isPdf(url) ? (
-                          <div className="flex items-center justify-center w-full h-full">
-                            <FileText className="h-10 w-10 text-muted-foreground" />
-                          </div>
-                        ) : (
-                          <StorageImage
-                            value={url}
-                            alt="Đính kèm"
-                            className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-110"
-                          />
+                      <JobAttachmentSource key={url} url={url} jobId={job.id}>
+                        {source => (
+                          <button
+                            type="button"
+                            onClick={() => setLightboxIdx(idx)}
+                            className="group relative w-24 h-24 rounded-md border border-zinc-200 overflow-hidden bg-zinc-50 hover:border-primary hover:shadow-md transition-all cursor-zoom-in"
+                            title="Click để xem lớn"
+                          >
+                            {isPdf(source) ? (
+                              <div className="flex items-center justify-center w-full h-full">
+                                <FileText className="h-10 w-10 text-muted-foreground" />
+                              </div>
+                            ) : (
+                              <StorageImage
+                                value={source}
+                                alt="Đính kèm"
+                                className="w-full h-full object-cover transition-transform duration-200 group-hover:scale-110"
+                              />
+                            )}
+                          </button>
                         )}
-                      </button>
+                      </JobAttachmentSource>
                     ))}
                   </div>
                 </div>
@@ -587,7 +594,7 @@ export default function TaskDetailDialog({
           >
           <button
             type="button"
-            className="absolute top-4 right-4 text-white bg-white/10 hover:bg-white/20 rounded-full p-2"
+            className="absolute top-4 right-4 z-10 text-white bg-black/50 hover:bg-black/70 rounded-full p-2"
             onClick={(e) => {
               e.stopPropagation();
               closeLightbox();
@@ -600,7 +607,7 @@ export default function TaskDetailDialog({
             <>
               <button
                 type="button"
-                className="absolute left-4 top-1/2 -translate-y-1/2 text-white bg-white/10 hover:bg-white/20 rounded-full p-2"
+                className="absolute left-4 top-1/2 z-10 -translate-y-1/2 text-white bg-black/50 hover:bg-black/70 rounded-full p-2"
                 onClick={(e) => {
                   e.stopPropagation();
                   goPrev();
@@ -611,7 +618,7 @@ export default function TaskDetailDialog({
               </button>
               <button
                 type="button"
-                className="absolute right-4 top-1/2 -translate-y-1/2 text-white bg-white/10 hover:bg-white/20 rounded-full p-2"
+                className="absolute right-4 top-1/2 z-10 -translate-y-1/2 text-white bg-black/50 hover:bg-black/70 rounded-full p-2"
                 onClick={(e) => {
                   e.stopPropagation();
                   goNext();
@@ -620,36 +627,34 @@ export default function TaskDetailDialog({
               >
                 <ChevronRight className="h-6 w-6" />
               </button>
-              <div className="absolute bottom-4 left-1/2 -translate-x-1/2 text-white/90 text-sm bg-black/40 rounded-full px-3 py-1">
+              <div className="absolute bottom-4 left-1/2 z-10 -translate-x-1/2 text-white/90 text-sm bg-black/50 rounded-full px-3 py-1">
                 {(lightboxIdx ?? 0) + 1} / {attachments.length}
               </div>
             </>
           )}
-          {isUnavailableTestMedia(lightboxUrl) ? <TestMediaPlaceholder className="max-w-sm rounded-md p-6" /> : isPdf(lightboxUrl) ? (
-            <iframe
-              src={lightboxSignedUrl}
-              className="w-full h-full max-w-5xl max-h-[90vh] bg-white rounded-md"
-              onClick={(e) => e.stopPropagation()}
-            />
-          ) : (
-            <div
-              ref={zoomWrapRef}
-              className="inline-flex"
-              style={{
-                transformOrigin: "center center",
-                touchAction: "none",
-                willChange: "transform",
-              }}
-              onClick={(e) => e.stopPropagation()}
-            >
-              <StorageImage
-                value={lightboxUrl}
-                alt="Đính kèm phóng lớn"
-                draggable={false}
-                className="max-w-[95vw] max-h-[90vh] object-contain rounded-md shadow-2xl select-none pointer-events-none"
-              />
-            </div>
-          )}
+          <JobAttachmentSource url={lightboxUrl} jobId={job.id}>
+            {source => isUnavailableTestMedia(source) ? <TestMediaPlaceholder className="max-w-sm rounded-md p-6" /> : isPdf(source) ? (
+              <PdfPreview url={source} title="PDF đính kèm công việc" />
+            ) : (
+              <div
+                ref={setZoomWrap}
+                className="inline-flex"
+                style={{
+                  transformOrigin: "center center",
+                  touchAction: "none",
+                  willChange: "transform",
+                }}
+                onClick={(e) => e.stopPropagation()}
+              >
+                <StorageImage
+                  value={source}
+                  alt="Đính kèm phóng lớn"
+                  draggable={false}
+                  className="max-w-[95vw] max-h-[90vh] object-contain rounded-md shadow-2xl select-none pointer-events-none"
+                />
+              </div>
+            )}
+          </JobAttachmentSource>
           </div>,
           document.body,
         )}

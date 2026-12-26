@@ -30,6 +30,15 @@ function paste(files: File[]) {
 }
 
 describe('DossierImageUploader', () => {
+  it('chỉ đề xuất HEIC cho hồ sơ khách được đổi thành JPG', () => {
+    const props = { files: [], canEdit: true, onUpload: vi.fn(), onRemove: vi.fn() };
+    const view = render(<DossierImageUploader {...props} kind="LEASE" />);
+    const picker = () => view.container.querySelector<HTMLInputElement>('input[multiple]')!;
+    expect(picker().accept).toContain('image/heic');
+    view.rerender(<DossierImageUploader {...props} kind="OWNERSHIP" />);
+    expect(picker().accept).not.toMatch(/heic|heif|webp/);
+  });
+
   it('có nút chụp ảnh (camera) và chọn tệp; tải từng tệp theo thứ tự', async () => {
     const onUpload = vi.fn().mockResolvedValue(undefined);
     render(<DossierImageUploader kind="CT01" files={[]} canEdit contractId="ct1" onUpload={onUpload} onRemove={vi.fn()} />);
@@ -283,6 +292,7 @@ describe('DossierImageUploader', () => {
 
   it('không có quyền thì chỉ xem', () => {
     render(<DossierImageUploader kind="OWNERSHIP" files={[file('f1')]} canEdit={false} onUpload={vi.fn()} onRemove={vi.fn()} />);
+    expect(document.querySelector('input[type=file]')).toBeNull();
     expect(screen.queryByRole('button', { name: /chụp ảnh/i })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Xoá ảnh' })).toBeNull();
     expect(screen.getAllByRole('img')).toHaveLength(1);

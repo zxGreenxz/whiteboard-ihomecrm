@@ -17,6 +17,10 @@ vi.mock('@/hooks/usePublicRoomTokens', () => ({ usePublicRoomTokens: () => token
 vi.mock('@/hooks/usePassListings', () => ({ usePassListings: () => passQuery }));
 vi.mock('@/pages/phong-trong/PhongTrongPage', () => ({ default: () => <div>Danh sách đã cache</div> }));
 vi.mock('@/components/sale-phong/QuickRoomBoard', () => ({ default: () => <div>Bảng cập nhật phòng</div> }));
+vi.mock('@/components/sale-phong/mobile/MobileSaleInfo', () => ({
+  default: ({ onDirtyChange }: { onDirtyChange: (dirty: boolean) => void }) =>
+    <button onClick={() => onDirtyChange(true)}>Thêm ảnh phòng</button>,
+}));
 afterEach(() => { cleanup();Object.assign(query, { data: [{}], isLoading: false, isError: false });query.refetch.mockClear();Object.assign(tokenQuery,{data:[],status:'success',isError:false,error:null});tokenQuery.refetch.mockClear();Object.assign(passQuery,{data:[],status:'success',isError:false,error:null});passQuery.refetch.mockClear(); });
 const open = () => render(<MemoryRouter><SalePhongMobilePage /></MemoryRouter>);
 
@@ -39,6 +43,23 @@ it('chỉ hiện Giấy cọc cho chủ trong Quản lý, gỡ nội dung cũ ng
   } finally {
     owner.data = false;
     owner.isError = false;
+  }
+});
+
+it('Quay lại chỉ bỏ ảnh chưa lưu sau khi người dùng đồng ý', async () => {
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true);
+  try {
+    open();
+    fireEvent.click(screen.getByRole('button', { name: 'Quản lý' }));
+    fireEvent.click(screen.getByRole('button', { name: /Thông tin sale/ }));
+    fireEvent.click(await screen.findByText('Thêm ảnh phòng'));
+    fireEvent.click(screen.getByRole('button', { name: 'Quay lại' }));
+    expect(screen.getByText('Thêm ảnh phòng')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Quay lại' }));
+    expect(screen.queryByText('Thêm ảnh phòng')).toBeNull();
+    expect(confirm).toHaveBeenCalledTimes(2);
+  } finally {
+    confirm.mockRestore();
   }
 });
 

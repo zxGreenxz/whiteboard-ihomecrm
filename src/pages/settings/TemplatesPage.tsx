@@ -1,6 +1,7 @@
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import { LoadingState } from '@/components/loading/LoadingState';
 import { useState, useMemo } from "react";
+import { Link } from "react-router-dom";
 import MainLayout from "@/components/layout/MainLayout";
 import {
   FileText,
@@ -141,7 +142,7 @@ function TemplateList({ templateType, onEdit, onDelete }: TemplateListProps) {
                 <TableHead className="w-[100px]">Thao tác</TableHead>
                 <TableHead>Tên mẫu</TableHead>
                 <TableHead>Loại</TableHead>
-                <TableHead className="w-[120px]">Xem mẫu PDF</TableHead>
+                <TableHead className="w-[120px]">Tệp mẫu</TableHead>
                 <TableHead className="w-[120px] text-center">Mặc định</TableHead>
               </TableRow>
             </TableHeader>
@@ -154,6 +155,8 @@ function TemplateList({ templateType, onEdit, onDelete }: TemplateListProps) {
                       <p className="text-muted-foreground">
                         {searchTerm
                           ? "Không tìm thấy mẫu nào"
+                          : templateType === "signature"
+                          ? "Chưa có mẫu chữ ký. Chọn “Tạo ảnh chữ ký” để tạo và tải ảnh về thiết bị."
                           : `Chưa có ${TEMPLATE_TYPE_LABELS[templateType]} nào. Nhấn 'Thêm mẫu' để tạo mới.`}
                       </p>
                     </div>
@@ -283,7 +286,7 @@ const TemplatesPage = () => {
             </div>
           </div>
 
-          <div className="crm-actions flex items-center gap-2">
+          <div className="crm-actions flex flex-wrap items-center gap-2">
             <Button
               variant="outline"
               onClick={() => setCodesDialogOpen(true)}
@@ -291,13 +294,17 @@ const TemplatesPage = () => {
               <Code2 className="h-4 w-4 mr-2" />
               Xem mã biến
             </Button>
-            <Button
+            {activeTab === "signature" ? (
+              <Button asChild>
+                <Link to="/settings/signatures"><PenTool className="mr-2 h-4 w-4" />Tạo ảnh chữ ký</Link>
+              </Button>
+            ) : <Button
               onClick={() => setCreateDialogOpen(true)}
               className="bg-green-600 hover:bg-green-700"
             >
               <Plus className="h-4 w-4 mr-2" />
               Thêm mẫu
-            </Button>
+            </Button>}
           </div>
         </div>
 

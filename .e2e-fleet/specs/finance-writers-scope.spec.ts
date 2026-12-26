@@ -464,7 +464,7 @@ test('finance-writers-scope: rollback thiếu điều kiện', async ({ browser 
       `non-custodian: phải 42501 sạch, nhận ${denied.status} ${denied.text}`,
     ).toBeTruthy();
 
-    // ── (b) post với expected version SAI (chunha custodian) → 55000 CAS ────
+    // ── (b) post với expected version SAI (chunha custodian) → PT409 CAS ────
     const evReal = await createFinalizedEvidence(authC, refs.orgId);
     const casErr = await sbRpc(
       authC,
@@ -479,10 +479,11 @@ test('finance-writers-scope: rollback thiếu điều kiện', async ({ browser 
       }),
     );
     expect(casErr.ok, 'post version sai phải bị từ chối').toBeFalsy();
-    expect(
-      casErr.json?.code === '55000' && /version mismatch/i.test(casErr.text),
-      `CAS: phải 55000 sạch, nhận ${casErr.status} ${casErr.text}`,
-    ).toBeTruthy();
+    expect(casErr.status).toBe(409);
+    expect(casErr.json).toMatchObject({
+      code: 'PT409',
+      message: expect.stringMatching(/: Phiếu vừa có người đổi\. Tải lại rồi bấm Chi lần nữa\.$/),
+    });
 
     // ── Bất biến: phiếu vẫn APPROVED-UNPOSTED, KHÔNG có posting rác ─────────
     const st1 = await readVoucher(authC, vId);

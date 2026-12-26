@@ -31,13 +31,14 @@ export function ReservationRefundDialog({ settlementId, amount, open, onOpenChan
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [uncertain, setUncertain] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [attachmentsPending, setAttachmentsPending] = useState(false);
   useEffect(() => { setSubmitError(null); setUncertain(false); }, [settlementId]);
   const refundAttachments = form.watch("refundAttachments") ?? [];
   useEffect(() => {
     if (!open) return;
     form.reset({ accountId: "", paidOn: vnTodayISO(), refundAttachments: [] }); setConfirmedPaid(false);
   }, [open, settlementId]);
-  const submit = form.handleSubmit(({ accountId, paidOn, refundAttachments }) => settlementId && !uncertain && !accountsError && !accountsLoading && !uploading && !pay.isPending && pay.mutate({ settlementId, accountId, paidOn, refundAttachments }, {
+  const submit = form.handleSubmit(({ accountId, paidOn, refundAttachments }) => settlementId && !uncertain && !accountsError && !accountsLoading && !uploading && !attachmentsPending && !pay.isPending && pay.mutate({ settlementId, accountId, paidOn, refundAttachments }, {
     onSuccess: (result) => {
       if (result.refundState !== "PAID" || result.refundRemaining !== 0) {
         toast.error("Khoản hoàn vẫn đang chờ. Hãy tải lại và kiểm tra phiếu chi.");
@@ -56,9 +57,9 @@ export function ReservationRefundDialog({ settlementId, amount, open, onOpenChan
       {!accountsError && !accountsLoading && accounts.length === 0 && <p className="text-sm text-amber-700">Bạn cần là Người giữ ít nhất một sổ quỹ để hoàn tiền.</p>}
       <div><Label htmlFor="reservation-refund-paid-on">Ngày chi</Label><Input id="reservation-refund-paid-on" type="date" max={vnTodayISO()} aria-invalid={!!form.formState.errors.paidOn} aria-describedby={form.formState.errors.paidOn ? "paidOn-error" : undefined} {...form.register("paidOn")} />{form.formState.errors.paidOn && <p id="paidOn-error" role="alert" className="text-sm text-destructive">{form.formState.errors.paidOn?.message}</p>}</div>
       <ReservationRefundAttachments attachments={refundAttachments} onChange={(urls) => form.setValue("refundAttachments", urls, { shouldDirty: true, shouldValidate: form.formState.isSubmitted })} disabled={pay.isPending} onUploadingChange={setUploading}
-        error={form.formState.errors.refundAttachments?.message} />
+        onPendingChange={setAttachmentsPending} error={form.formState.errors.refundAttachments?.message} />
       <label className="flex items-center gap-2 text-sm"><Checkbox checked={confirmedPaid} onCheckedChange={(value) => setConfirmedPaid(value === true)} aria-label="Xác nhận đã trả toàn bộ tiền hoàn" />Tôi xác nhận đã trả toàn bộ tiền hoàn cho khách.</label>
-      <Button className="w-full" disabled={uncertain || accountsError || accountsLoading || !confirmedPaid || uploading || pay.isPending} onClick={submit}>Ghi nhận hoàn tiền</Button>
+      <Button className="w-full" disabled={uncertain || accountsError || accountsLoading || !confirmedPaid || uploading || attachmentsPending || pay.isPending} onClick={submit}>Ghi nhận hoàn tiền</Button>
     </fieldset>
   </DialogContent></Dialog>;
 }

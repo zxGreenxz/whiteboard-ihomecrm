@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { login, trackConsoleErrors } from './auth';
+import { login, trackConsoleErrors, USERS } from './auth';
 
 /**
  * Chốt hành vi thêm 27/07/2026 ở hộp thoại Phân quyền thành viên:
@@ -28,9 +28,10 @@ test('them-ngoai-le-reverse-mac-dinh-theo-toa-phu-trach', async ({ page }) => {
 
   // Lọc tới ĐÚNG một người khác mình: hộp thoại chặn tự sửa quyền của chính
   // mình, nên bấm thẻ đầu danh sách (chính chunha) sẽ chỉ ra màn cảnh báo.
-  await page.getByPlaceholder('Tìm theo tên, email hoặc vai trò…').fill('demo.quanly');
-  await expect(page.getByRole('button', { name: 'Phân quyền' })).toHaveCount(1);
-  await page.getByRole('button', { name: 'Phân quyền' }).click();
+  // Dùng đúng email của quản lý hiện tại. Tìm theo tiền tố còn khớp quản lý thứ hai.
+  await page.getByPlaceholder('Tìm theo tên, email hoặc vai trò…').fill(USERS.quanly);
+  await expect(page.getByRole('button', { name: 'Phân quyền', exact: true })).toHaveCount(1);
+  await page.getByRole('button', { name: 'Phân quyền', exact: true }).click();
   const dialog = page.getByRole('dialog').first();
   await expect(dialog.getByRole('tab', { name: /Ngoại lệ/i })).toBeVisible({ timeout: 20_000 });
   await dialog.getByRole('tab', { name: /Ngoại lệ/i }).click();
@@ -55,7 +56,7 @@ test('them-ngoai-le-reverse-mac-dinh-theo-toa-phu-trach', async ({ page }) => {
 
   // Bung ra: hai nút chọn nhanh phải hiện.
   await dialog.getByRole('button', { name: 'Sửa' }).last().click();
-  // Số trong ngoặc phải > 0: demo.quanly có vai trò gắn phạm vi toà, nên mặc
+  // Số trong ngoặc phải > 0: quản lý có vai trò gắn phạm vi toà, nên mặc
   // định KHÔNG được rỗng — đó chính là điểm bài này canh.
   await expect(dialog.getByRole('button', { name: /Toà đang phụ trách \([1-9]\d*\)/ })).toBeVisible();
   await expect(dialog.getByRole('button', { name: /Tất cả toà nhà \([1-9]\d*\)/ })).toBeVisible();

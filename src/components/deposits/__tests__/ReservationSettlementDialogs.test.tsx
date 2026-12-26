@@ -61,7 +61,18 @@ vi.mock("@/hooks/thu-chi/useSoMinhGiu", () => ({
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ data: { id: "00000000-0000-4000-8000-000000000099" } }) }));
 const proof = "https://tryymsxyyckgbrmmvozx.supabase.co/storage/v1/object/public/income-expense-attachments/00000000-0000-4000-8000-000000000099/proof.png";
-vi.mock("@/components/income-expenses/AttachmentUpload", () => ({ default: ({ onChange, onUploadingChange }: { onChange: (urls: string[]) => void; onUploadingChange: (busy: boolean) => void }) => <div><button onClick={() => onChange([proof])}>Thêm ảnh thử</button><button onClick={() => onUploadingChange(true)}>Đang tải ảnh thử</button></div> }));
+vi.mock("@/components/income-expenses/AttachmentUpload", () => ({
+  default: ({ onChange, onUploadingChange, onPendingChange }: {
+    onChange: (urls: string[]) => void;
+    onUploadingChange: (busy: boolean) => void;
+    onPendingChange?: (pending: boolean) => void;
+  }) => <div>
+    <button onClick={() => onChange([proof])}>Thêm ảnh thử</button>
+    <button onClick={() => onUploadingChange(true)}>Đang tải ảnh thử</button>
+    <button onClick={() => onPendingChange?.(true)}>Ảnh thứ hai lỗi</button>
+    <button onClick={() => onPendingChange?.(false)}>Bỏ ảnh lỗi</button>
+  </div>,
+}));
 
 beforeAll(() => {
   Object.defineProperty(window, "matchMedia", { value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
@@ -77,6 +88,27 @@ beforeEach(() => {
   state.settleCalls = []; state.payCalls = []; state.payResult = "PAID"; state.closeCalls = [];
 });
 afterEach(cleanup);
+
+it.each([false, true])("chờ thử lại hoặc bỏ tệp lỗi khi chỉ tải được một phần chứng từ, hoàn sau=%s", async deferred => {
+  const id = "00000000-0000-4000-8000-000000000001";
+  render(deferred
+    ? <ReservationRefundDialog settlementId={id} amount={100} open onOpenChange={() => {}} />
+    : <ReservationSettlementDialog voucherId={id} open onOpenChange={() => {}} />);
+  if (!deferred) fireEvent.change(screen.getByLabelText("Hoàn lại khách"), { target: { value: "1000000" } });
+  fireEvent.change(screen.getByLabelText("Sổ quỹ đã chi"), { target: { value: "00000000-0000-4000-8000-000000000010" } });
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(screen.getByText("Thêm ảnh thử"));
+  fireEvent.click(screen.getByText("Ảnh thứ hai lỗi"));
+  const submit = screen.getByRole("button", { name: deferred ? "Ghi nhận hoàn tiền" : "Xác nhận xử lý" });
+  const calls = deferred ? state.payCalls : state.settleCalls;
+  expect(submit).toHaveProperty("disabled", true);
+  expect(screen.getByText("Bỏ ảnh lỗi").closest("fieldset")).toHaveProperty("disabled", false);
+  fireEvent.click(submit);
+  expect(calls).toHaveLength(0);
+  fireEvent.click(screen.getByText("Bỏ ảnh lỗi"));
+  fireEvent.click(submit);
+  await waitFor(() => expect(calls[0]).toMatchObject({ refundAttachments: [proof] }));
+});
 
 describe("ReservationSettlementDialog (mock RPC transport, real UI)", () => {
   it("includes transfer evidence for NOW, excludes it after switching to LATER", async () => {

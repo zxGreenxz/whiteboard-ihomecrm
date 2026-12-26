@@ -110,6 +110,9 @@ export default function ImageUploadZone({
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
   const original = imagePolicy === 'identity-original' || imagePolicy === 'meter-original';
+  const formats = dinhDangAnhNhan(accept, imagePolicy);
+  const pickerAccept = imagePolicy === 'identity-original' ? formats.join(',')
+    : !original && formats.includes('image/jpeg') ? [accept, 'image/heic', 'image/heif'].join(',') : accept;
   const maxBytes = Math.min(maxSizeMB, imageValidation.maxSizeMB) * 1024 * 1024;
   const [failedFiles,setFailedFiles]=useState<File[]>([]);
 
@@ -135,7 +138,7 @@ export default function ImageUploadZone({
       if(busy.current || disabled)return;
       const picked=multiple?files:files.slice(0,1);if(!picked.length)return;
       const valid:File[]=[];const failed:File[]=[];const messages:string[]=[];
-      for(const file of picked){const problem=validateFile(file);if(problem){failed.push(file);messages.push(`${file.name}: ${problem}`);}else valid.push(file);}
+      for(const file of picked){const problem=validateFile(file);if(problem){messages.push(`${file.name}: ${problem}`);}else valid.push(file);}
       if(!valid.length){setFailedFiles(failed);setError(messages.join(' '));zoneRef.current?.focus();return;}
       busy.current=true;setIsUploading(true);onUploadingChange?.(true);setUploadingCount(valid.length);setError(null);
       const urls:string[]=[];
@@ -268,7 +271,7 @@ export default function ImageUploadZone({
           else onChange(url);
         }} />}
       {value ? (
-        <div className="relative group w-full h-32 rounded-lg border overflow-hidden">
+        <div className="relative w-full h-32 rounded-lg border overflow-hidden">
           <StorageImage
             value={value}
             alt={label}
@@ -276,9 +279,10 @@ export default function ImageUploadZone({
           />
           <button
             type="button"
+            aria-label={`Gỡ ảnh ${label}`}
             disabled={disabled || isUploading}
             onClick={handleRemove}
-            className="absolute top-1 right-1 bg-red-500 text-white rounded-full p-1 opacity-0 group-hover:opacity-100 transition-opacity"
+            className="absolute top-1 right-1 bg-red-600 text-white rounded-full p-2 disabled:opacity-50"
           >
             <X className="h-3 w-3" />
           </button>
@@ -336,12 +340,12 @@ export default function ImageUploadZone({
         type="file"
         aria-label={`Chọn ${label}`}
         disabled={isUploading || disabled}
-        accept={accept}
+        accept={pickerAccept}
         multiple={multiple}
         onChange={handleFileChange}
         className="hidden"
       />
-      {error && <p role="alert" className="text-xs text-red-500">{error}</p>}
+      {error && <p role="alert" className="text-xs text-red-500 [overflow-wrap:anywhere]">{error}</p>}
       {failedFiles.length>0&&<button type="button" disabled={isUploading || disabled} onClick={()=>{void handleUpload(failedFiles);}} className="text-sm underline">Thử lại ảnh chưa tải</button>}
     </div>
   );

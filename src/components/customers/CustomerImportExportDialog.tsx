@@ -73,17 +73,22 @@ export function CustomerImportExportDialog({
 
   // ---- handlers ----
 
-  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    if(importing.current)return;
-    const file = e.target.files?.[0] ?? null;
+  function selectFile(file?: File) {
+    if (!file || importing.current || isParsing) return;
+    if (!/\.xlsx?$/i.test(file.name)) {
+      if (retryPending) {
+        setParseError(`Tệp không hợp lệ, chưa thay thế ${selectedFile?.name ?? 'file đang nhập'}. Bấm «Nhập lại» để tiếp tục các dòng chưa xong của file cũ, hoặc chọn file .xlsx hoặc .xls.`);
+      } else {
+        setSelectedFile(null);
+        setParseResult(null);
+        setParseError('Chọn file Excel có đuôi .xlsx hoặc .xls.');
+      }
+      return;
+    }
     setSelectedFile(file);
     setParseResult(null);
     setParseError(null);
     setRetryPending(false);
-  }
-
-  function handleSelectFile() {
-    fileInputRef.current?.click();
   }
 
   async function handleParse() {
@@ -138,7 +143,7 @@ export function CustomerImportExportDialog({
   }
 
   function handleClose(confirmed=false) {
-    if(!confirmed && (importing.current || isImporting))return;
+    if(!confirmed && (importing.current || isImporting || isParsing))return;
     onOpenChange(false);
     if(!confirmed && (parseError || retryPending))return;
     setRetryPending(false);
@@ -200,31 +205,43 @@ export function CustomerImportExportDialog({
                 type="file"
                 accept=".xlsx,.xls"
                 className="hidden"
-                onChange={handleFileChange}
+                disabled={isImporting || isParsing}
+                onChange={event => {
+                  selectFile(event.currentTarget.files?.[0]);
+                  event.currentTarget.value = '';
+                }}
               />
 
               {/* Upload zone */}
-              <div
-                onClick={handleSelectFile}
-                className="flex flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-muted-foreground/30 p-8 cursor-pointer hover:border-primary/50 hover:bg-muted/30 transition-colors"
+              <button
+                type="button"
+                aria-label="Chọn file Excel"
+                disabled={isImporting || isParsing}
+                onClick={() => fileInputRef.current?.click()}
+                onDragOver={event => event.preventDefault()}
+                onDrop={event => {
+                  event.preventDefault();
+                  selectFile(event.dataTransfer.files[0]);
+                }}
+                className="flex w-full min-w-0 flex-col items-center justify-center gap-2 rounded-lg border-2 border-dashed border-muted-foreground/30 p-8 cursor-pointer hover:border-primary/50 hover:bg-muted/30 transition-colors disabled:opacity-60"
               >
                 <FileSpreadsheet className="h-10 w-10 text-muted-foreground" />
                 {selectedFile ? (
-                  <div className="text-center">
-                    <p className="text-sm font-medium text-foreground">{selectedFile.name}</p>
-                    <p className="text-xs text-muted-foreground">
+                  <span className="max-w-full text-center [overflow-wrap:anywhere]">
+                    <span className="block text-sm font-medium text-foreground">{selectedFile.name}</span>
+                    <span className="block text-xs text-muted-foreground">
                       {(selectedFile.size / 1024).toFixed(1)} KB — Nhấn để đổi file
-                    </p>
-                  </div>
+                    </span>
+                  </span>
                 ) : (
-                  <div className="text-center">
-                    <p className="text-sm text-muted-foreground">
+                  <span className="text-center">
+                    <span className="block text-sm text-muted-foreground">
                       Nhấn để chọn file hoặc kéo thả vào đây
-                    </p>
-                    <p className="text-xs text-muted-foreground">Hỗ trợ .xlsx, .xls</p>
-                  </div>
+                    </span>
+                    <span className="block text-xs text-muted-foreground">Hỗ trợ .xlsx, .xls</span>
+                  </span>
                 )}
-              </div>
+              </button>
             </div>
 
             {/* Parse button */}
@@ -248,7 +265,7 @@ export function CustomerImportExportDialog({
 
             {/* Parse error */}
             {parseError && (
-              <Alert role="alert" variant="destructive">
+              <Alert role="alert" variant="destructive" className="[overflow-wrap:anywhere]">
                 <AlertCircle className="h-4 w-4" />
                 <AlertDescription>{parseError}</AlertDescription>
               </Alert>

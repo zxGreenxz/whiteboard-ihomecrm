@@ -524,9 +524,10 @@ const GeneralSettingsPage = () => {
 
   const handleLogoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.currentTarget.value = '';
     if (!file || logoBusy) return;
     setLogoError('');
-    if (!/^image\/(png|jpeg|webp)$/.test(file.type) || file.size > MAX_IMAGE_SOURCE_BYTES) {
+    if (!file.size || !/^image\/(png|jpeg|webp)$/.test(file.type) || file.size > MAX_IMAGE_SOURCE_BYTES) {
       setLogoError('Chọn ảnh PNG, JPG hoặc WEBP không quá 25 MB.');
       void focusFirstError({ company_logo: 'invalid' });
       return;
@@ -538,10 +539,10 @@ const GeneralSettingsPage = () => {
     setLogoBusy(true);
     try {
       const result = await saveCompanyLogo(file, logoUser.id, (url) => updateCompanyInfo.mutateAsync({ ...companyInfo, company_logo_url: url }));
-      setUploadedLogo(result.url);
       if (result.status === 'uploaded') {
         setLogoError('Ảnh đã tải lên nhưng chưa xác nhận được đã lưu vào cài đặt công ty. Tải lại cài đặt để kiểm tra trước khi chọn lại ảnh.');
       } else {
+        setUploadedLogo(result.url);
         toast.success('Đã cập nhật logo công ty.');
       }
     } catch (error) {
@@ -630,8 +631,8 @@ const GeneralSettingsPage = () => {
               <CardContent className="space-y-6">
                 <div className="space-y-4">
                   <Label>Logo công ty</Label>
-                  <div className="flex items-center gap-4">
-                    <div className="h-24 w-24 rounded-lg border-2 border-dashed border-gray-300 flex items-center justify-center overflow-hidden bg-gray-50">
+                  <div className="flex flex-wrap items-center gap-4">
+                    <div className="h-24 w-24 shrink-0 rounded-lg border-2 border-dashed border-gray-300 flex items-center justify-center overflow-hidden bg-gray-50">
                       {(uploadedLogo || companyInfo?.company_logo_url) ? (
                         <img
                           src={testMediaSource(uploadedLogo ?? companyInfo?.company_logo_url ?? undefined)}
@@ -642,17 +643,18 @@ const GeneralSettingsPage = () => {
                         <Upload className="h-8 w-8 text-gray-400" />
                       )}
                     </div>
-                    <div className="space-y-2">
+                    <div className="min-w-40 flex-1 space-y-2">
                       {logoError && <p id="company-logo-error" role="alert" className="text-sm text-destructive">{logoError}</p>}
                       <Button data-field-name="company_logo" aria-invalid={!!logoError} aria-describedby={logoError ? "company-logo-error" : undefined} disabled={logoBusy} variant="outline" onClick={handleLogoUpload}>
                         <Upload className="h-4 w-4 mr-2" />
-                        Tải lên logo
+                        {logoBusy ? <span role="status">Đang tải logo…</span> : 'Tải lên logo'}
                       </Button>
                       <p className="text-xs text-muted-foreground">
-                        PNG, JPG, WEBP tối đa 2 MB sau nén
+                        PNG, JPG hoặc WEBP tối đa 25 MB, tối đa 2 MB sau nén.
                       </p>
                       <input
                         ref={logoInputRef}
+                        disabled={logoBusy}
                         type="file"
                         accept="image/png,image/jpeg,image/webp"
                         className="hidden"
