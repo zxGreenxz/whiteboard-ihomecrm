@@ -9,6 +9,7 @@ import {
 import type { LucideIcon } from 'lucide-react';
 import '@/styles/mobileApp.css';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { useIsCompanyOwner } from '@/hooks/useIsCompanyOwner';
 import { canUse } from '@/lib/permissionPages';
 import type { ActionKey } from '@/lib/permissions';
 import { useMyAvailableRooms } from '@/hooks/useMyAvailableRooms';
@@ -24,20 +25,20 @@ const MobileSaleInfo = lazy(() => import('@/components/sale-phong/mobile/MobileS
 const MobilePassListings = lazy(() => import('@/components/sale-phong/mobile/MobilePassListings'));
 const MobileAnalytics = lazy(() => import('@/components/sale-phong/mobile/MobileAnalytics'));
 const SaleRoomWorkspace = lazy(() => import('@/components/sale-phong/SaleRoomWorkspace'));
+const SaleDepositInbox = lazy(() => import('@/components/sale-phong/SaleDepositInbox'));
 
-type TabKey = 'tokens' | 'settings' | 'images' | 'pass' | 'floorplan' | 'analytics';
+type TabKey = 'deposits' | 'tokens' | 'settings' | 'images' | 'pass' | 'floorplan' | 'analytics';
 type Mode = 'update' | 'browse' | 'admin';
 
-interface TabDef {
-  key: TabKey;
+type TabDef = {
   label: string;
   desc: string;
   icon: LucideIcon;
   accent: string;
-  action: ActionKey;
-}
+} & ({ key: 'deposits' } | { key: Exclude<TabKey, 'deposits'>; action: ActionKey });
 
 const TAB_DEFS: TabDef[] = [
+  { key: 'deposits', label: 'Giấy cọc', desc: 'Kiểm tra hồ sơ sale gửi', icon: LayoutGrid, accent: 'var(--acc-teal)' },
   { key: 'tokens', label: 'Link chia sẻ', desc: 'Tạo & quản lý link gửi khách', icon: Share2, accent: 'var(--acc-blue)', action: 'manage_tokens' },
   { key: 'settings', label: 'Cài đặt hiển thị', desc: 'Ngày "sắp trống", hotline', icon: SlidersHorizontal, accent: 'var(--acc-cyan)', action: 'manage_settings' },
   { key: 'images', label: 'Thông tin sale', desc: 'Liên hệ toà, nội thất & ảnh phòng', icon: Info, accent: 'var(--acc-violet)', action: 'manage_images' },
@@ -53,12 +54,14 @@ const TAB_DEFS: TabDef[] = [
  *  - Phòng trống: nhúng PhongTrongPage với data in-app (useMyAvailableRooms). Chỉ đọc khi đang
  *    ở chế độ này (đợt 4 «Tải nhẹ»): ở Cập nhật đã có vòng đọc của bảng nội bộ, không chạy thêm
  *    vòng thứ hai chạy ngầm.
- *  - Quản lý: 6 hàng tab quản trị (gate quyền). Chạm 1 hàng → mở màn tab full-screen,
+ *  - Quản lý: danh sách tab theo quyền. Chạm 1 hàng → mở màn tab full-screen,
  *    mỗi tab là component mobile-native riêng (bottom-sheet thay dialog desktop).
  */
 export default function SalePhongMobilePage() {
   const navigate = useNavigate();
   const { data: perms } = useMyPermissions();
+  const owner = useIsCompanyOwner();
+  const showInbox = owner.data === true && !owner.isError;
   const [mode, setMode] = useState<Mode>('update');
   const { data: buildings, isLoading, isError, refetch, readFresh } = useMyAvailableRooms({ enabled: mode === 'browse' });
   // Danh sách link của công ty cần quyền Quản lý link (máy chủ kiểm); không có quyền thì không đọc.
@@ -67,7 +70,8 @@ export default function SalePhongMobilePage() {
   const passQuery = usePassListings();
   const { data: passListings } = passQuery;
 
-  const [openTab, setOpenTab] = useState<TabKey | null>(null);
+  const [requestedTab, setOpenTab] = useState<TabKey | null>(null);
+  const openTab = requestedTab === 'deposits' && !showInbox ? null : requestedTab;
   const [headerAction, setHeaderAction] = useState<HeaderAction | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -75,8 +79,8 @@ export default function SalePhongMobilePage() {
   useEffect(() => { setHeaderAction(null); }, [openTab]);
 
   const adminTabs = useMemo(
-    () => TAB_DEFS.filter((t) => canUse(perms, 'sale_phong', t.action)),
-    [perms],
+    () => TAB_DEFS.filter((t) => t.key === 'deposits' ? showInbox : canUse(perms, 'sale_phong', t.action)),
+    [perms, showInbox],
   );
 
   const activeTabDef = openTab ? TAB_DEFS.find((t) => t.key === openTab) : null;
@@ -144,7 +148,7 @@ export default function SalePhongMobilePage() {
 
           {/* Nội dung */}
           {openTab ? (
-            <div className="mbody" style={{ padding: 0 }}>
+            <div className="mbody" style={openTab === 'deposits' ? undefined : { padding: 0 }}>
               <Suspense fallback={<div style={{ padding: "14px 16px" }}><LoadingState label="mục quản lý" variant="list" rows={4} /></div>}>
                 {renderTab(openTab, setHeaderAction, setBusy)}
               </Suspense>
@@ -174,6 +178,9 @@ export default function SalePhongMobilePage() {
               {/* Chỉ báo lỗi ở đây; lúc chờ thì ô số trên hàng là vạch xám. */}
               <QueryRegion label="số link chia sẻ" queries={[tokenQuery]} skeleton="none">{null}</QueryRegion>
               <QueryRegion label="số phòng khách nhờ sale" queries={[passQuery]} skeleton="none">{null}</QueryRegion>
+              {owner.isError && <p role="alert" className="mb-3 text-sm">Chưa xác nhận được quyền chủ công ty.{' '}
+                <button type="button" className="underline" onClick={() => void owner.refetch()}>Thử lại</button>
+              </p>}
               {adminTabs.length === 0 ? (
                 <div className="stub">
                   <p>
@@ -217,6 +224,8 @@ export default function SalePhongMobilePage() {
 
 function renderTab(key: TabKey, setHeaderAction: (a: HeaderAction | null) => void, setBusy: (busy: boolean) => void) {
   switch (key) {
+    case 'deposits':
+      return <SaleDepositInbox />;
     case 'tokens':
       return <MobileShareTokens onHeaderAction={setHeaderAction} />;
     case 'settings':

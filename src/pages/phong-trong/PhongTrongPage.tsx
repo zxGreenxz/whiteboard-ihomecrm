@@ -69,7 +69,8 @@ export default function PhongTrongPage(props: PhongTrongPageProps = {}) {
   };
   const isEmbedded = !!props.embedded;
   // In-app: chỉ gọi RPC token khi KHÔNG được truyền sẵn buildings.
-  const { data, isLoading, isError, error, refetch, readFresh } = usePhongTrong(props.buildings ? undefined : token);
+  // Mẫu cọc dùng danh sách rút gọn từ máy chủ. Không tải sơ đồ hoặc phòng đã ẩn.
+  const { data, isLoading, isError, error, refetch, readFresh } = usePhongTrong(props.buildings || showRequest ? undefined : token);
   // Dữ liệu truyền vào, kể cả [], là kết quả có chủ đích của màn hình in-app.
   const sourced = props.buildings ?? data;
   const buildings = sourced ?? [];
@@ -326,11 +327,10 @@ export default function PhongTrongPage(props: PhongTrongPageProps = {}) {
       </div></div></div>
     );
   }
-  if (showRequest && sourced) {
+  if (showRequest && token) {
     return (
       <Suspense fallback={<LoadingState label="biểu mẫu giấy cọc" variant="list" rows={3} />}>
-        <SaleDepositPage key={token} buildings={buildings} initialBuildingId={requestRoom?.buildingId ?? propId}
-          initialRoomId={requestRoom?.id} refreshFailed={isError}
+        <SaleDepositPage key={token} token={token} initialRoomId={requestRoom?.id}
           backRequested={!requestInUrl} onKeep={() => toggleRequest(true)}
           onClose={() => toggleRequest(false)} />
       </Suspense>

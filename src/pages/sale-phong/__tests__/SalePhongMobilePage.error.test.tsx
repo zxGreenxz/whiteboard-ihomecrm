@@ -10,12 +10,37 @@ vi.mock('@/lib/permissionPages',()=>({canUse:()=>true}));
 const query = vi.hoisted(() => ({ data: [{}], isLoading: false, isError: false, refetch: vi.fn() }));
 vi.mock('@/hooks/useMyAvailableRooms', () => ({ useMyAvailableRooms: () => query }));
 vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: null }) }));
+const owner = vi.hoisted(() => ({ data: false, isError: false, refetch: vi.fn() }));
+vi.mock('@/hooks/useIsCompanyOwner', () => ({ useIsCompanyOwner: () => owner }));
+vi.mock('@/components/sale-phong/SaleDepositInbox', () => ({ default: () => <p>Hộp thư giấy cọc</p> }));
 vi.mock('@/hooks/usePublicRoomTokens', () => ({ usePublicRoomTokens: () => tokenQuery }));
 vi.mock('@/hooks/usePassListings', () => ({ usePassListings: () => passQuery }));
 vi.mock('@/pages/phong-trong/PhongTrongPage', () => ({ default: () => <div>Danh sách đã cache</div> }));
 vi.mock('@/components/sale-phong/QuickRoomBoard', () => ({ default: () => <div>Bảng cập nhật phòng</div> }));
 afterEach(() => { cleanup();Object.assign(query, { data: [{}], isLoading: false, isError: false });query.refetch.mockClear();Object.assign(tokenQuery,{data:[],status:'success',isError:false,error:null});tokenQuery.refetch.mockClear();Object.assign(passQuery,{data:[],status:'success',isError:false,error:null});passQuery.refetch.mockClear(); });
 const open = () => render(<MemoryRouter><SalePhongMobilePage /></MemoryRouter>);
+
+it('chỉ hiện Giấy cọc cho chủ trong Quản lý, gỡ nội dung cũ ngay khi đọc quyền lỗi', async () => {
+  const mounted = open();
+  const refresh = () => mounted.rerender(<MemoryRouter><SalePhongMobilePage /></MemoryRouter>);
+  fireEvent.click(screen.getByRole('button', { name: 'Quản lý' }));
+  expect(screen.queryByText('Giấy cọc')).toBeNull();
+  try {
+    owner.data = true;
+    refresh();
+    fireEvent.click(screen.getByText('Giấy cọc'));
+    await screen.findByText('Hộp thư giấy cọc');
+    owner.isError = true;
+    refresh();
+    expect(screen.queryByText('Giấy cọc')).toBeNull();
+    expect(screen.queryByText('Hộp thư giấy cọc')).toBeNull();
+    fireEvent.click(screen.getByText('Thử lại'));
+    expect(owner.refetch).toHaveBeenCalledTimes(1);
+  } finally {
+    owner.data = false;
+    owner.isError = false;
+  }
+});
 
 describe('authenticated sale error state', () => {
   it('does not advertise cached rooms after a refresh failure and provides retry', () => {
