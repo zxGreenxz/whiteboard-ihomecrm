@@ -266,8 +266,12 @@ describe('TEST durable run ownership', () => {
     const existingOwner='8bf4a4c3-a4e5-4ea7-bc5f-2d357f93f861', actualActor='dbf59c4d-689c-4798-9e6b-23de148dbefe';
     try {
       const fixture=newVoucherReadFixture(project,org,existingOwner);
-      expect(fixture.fixtureIds).toHaveLength(10);
-      expect(new Set(fixture.fixtureIds).size).toBe(10);
+      expect(fixture.fixtureIds).toHaveLength(11);
+      expect(fixture.fixtures.maker).toBeTruthy();
+      expect(fixture.fixtures.maker).not.toBe(fixture.fixtures.none);
+      expect(new Set(fixture.fixtureIds).size).toBe(11);
+      await expect(saveIncompleteBrowserFixture({...fixture.describe(undefined),
+        voucherIds:fixture.fixtureIds.filter(id=>id!==fixture.fixtures.maker)}, directory)).rejects.toThrow('Invalid TEST fixture ID list');
       expect(fixture.describe(undefined).users).toEqual([[fixture.email,null]]);
       expect(fixture.describe(actualActor).users).toEqual([[fixture.email,actualActor]]);
       await saveIncompleteBrowserFixture({...fixture.describe(undefined),
