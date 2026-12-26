@@ -64,7 +64,7 @@ async function off(page: Page, invoice: string, amount: number, room: string, bu
 
 test.use({ viewport: { width: 1440, height: 1000 }, timezoneId: 'Asia/Ho_Chi_Minh' });
 test('Đối soát chuyển khoản từ tin giả đến V5, gỡ ghép, K1 và phạm vi', async ({ page }) => {
-  test.setTimeout(360_000);
+  test.setTimeout(480_000);
   const env = process.env;
   const api = testPublicApi();
   if (env.FLEET_TARGET_ENV !== 'TEST' || !env.FLEET_ATTESTED_TEST_SHA || !env.FLEET_EMAIL_CHUNHA ||
@@ -118,14 +118,14 @@ test('Đối soát chuyển khoản từ tin giả đến V5, gỡ ghép, K1 và
     INSERT INTO app_private.bank_event_credentials(source_id,digest,fingerprint) VALUES('${source}','${hash(secret)}','fixture');
     ${seed}
     COMMIT;`);
-  async function send(amount: number, name: string) {
+  async function send(amount: number, name: string, balance = amount * 2) {
     const id = hash(randomUUID());
     const response = await fetch(api.url + '/functions/v1/bank-event-ingest', {
       method: 'POST', redirect: 'error', signal: AbortSignal.timeout(25000),
       headers: { authorization: 'Bearer ' + secret, 'content-type': 'application/json', 'x-idempotency-key': id },
       body: JSON.stringify({ id, deviceId, schemaVersion: 1, receivedAt: new Date().toISOString(),
         event: 'sms.received', sender: 'VCB', subscriptionId: null,
-        body: `TK 0000001101 +${amount} VND. SD sau GD: ${amount * 2} VND. ND: ${name} chuyen tien` }),
+        body: `TK 0000001101 +${amount} VND. SD sau GD: ${balance} VND. ND: ${name} chuyen tien` }),
     });
     expect(response.status).toBe(201);
     return uuid((await response.json()).data.eventId);
@@ -245,19 +245,21 @@ test('Đối soát chuyển khoản từ tin giả đến V5, gỡ ghép, K1 và
       await guest.getByRole('button', { name: 'Đăng nhập' }).click();
       await guest.waitForURL(url => !url.pathname.startsWith('/login'));
     }
+    const moveMaker = (from: string, to: string) => `
+      UPDATE public.staff_assignments SET building_id='${to}' WHERE organization_id='${org}'
+        AND staff_id='${maker}' AND building_id='${from}';
+      UPDATE public.member_override_scopes s SET scope_id=b.id FROM public.authorization_scopes a,
+          public.authorization_scopes b, public.member_permission_overrides p, public.organization_memberships m
+        WHERE s.organization_id='${org}' AND s.override_id=p.id AND m.id=p.membership_id AND m.user_id='${maker}'
+          AND a.id=s.scope_id AND a.building_id='${from}' AND b.building_id='${to}' AND b.organization_id='${org}'
+          AND b.scope_type='BUILDING';`;
     for (const wrongHouse of [false, true]) {
       await test.step(wrongHouse ? 'Quản lý được giao nhà khác' : 'Nhân viên thiếu quyền đối soát', async () => {
         if (wrongHouse) {
           await sql(`BEGIN;
             INSERT INTO public.buildings(id,organization_id,user_id,name,code,province,district,ward)
               VALUES('${other}','${org}','${actor}','Nhà phụ','E2E-B','TEST','TEST','TEST');
-            UPDATE public.staff_assignments SET building_id='${other}' WHERE organization_id='${org}'
-              AND staff_id='${maker}' AND building_id='${house}';
-            UPDATE public.member_override_scopes s SET scope_id=b.id FROM public.authorization_scopes a,
-                public.authorization_scopes b, public.member_permission_overrides p, public.organization_memberships m
-              WHERE s.organization_id='${org}' AND s.override_id=p.id AND m.id=p.membership_id AND m.user_id='${maker}'
-                AND a.id=s.scope_id AND a.building_id='${house}' AND b.building_id='${other}' AND b.organization_id='${org}'
-                AND b.scope_type='BUILDING';
+            ${moveMaker(house, other)}
             COMMIT;`);
         }
         const guest = await page.context().browser()!.newPage({ baseURL: env.FLEET_BASE_URL });
@@ -310,11 +312,11 @@ test('Đối soát chuyển khoản từ tin giả đến V5, gỡ ghép, K1 và
         }
       });
     }
+    const witness = { amount: 31700, label: 'P503', name: 'MAU VAN AN',
+      room: randomUUID(), contract: randomUUID(), customer: randomUUID(), invoice: randomUUID() };
     await test.step('JWT có V ở nhà phụ và sổ chung không đọc được dữ liệu hoặc số đếm nhà chính', async () => {
       const grant = randomUUID();
       // Tin khảo sát chưa có phiếu. Tạo hóa đơn cùng tên và tiền để có gợi ý thật làm đối chứng.
-      const witness = { amount: 31700, label: 'P503', name: 'MAU VAN AN',
-        room: randomUUID(), contract: randomUUID(), customer: randomUUID(), invoice: randomUUID() };
       await sql(`BEGIN; ${seedRoom(witness)} COMMIT;`);
       const entries = await receipts();
       expect(entries).toHaveLength(2);
@@ -391,6 +393,216 @@ test('Đối soát chuyển khoản từ tin giả đến V5, gỡ ghép, K1 và
             DELETE FROM public.member_permission_overrides WHERE id='${grant}' AND organization_id='${org}';
             UPDATE public.buildings SET default_account_id_tk=NULL WHERE id='${other}' AND organization_id='${org}';
             COMMIT;`);
+        } finally {
+          await guest.close();
+        }
+      }
+    });
+    await test.step('Mất mạng lúc mở tab Đối soát thì báo, bấm Tải lại thì mở được', async () => {
+      const file = /\/assets\/Reconciliation-[^/]+\.js$/;
+      let loads = 0;
+      const count = () => { loads++; };
+      await page.goto('/income-expense');
+      page.on('load', count);
+      await page.route(file, route => route.abort('internetdisconnected'));
+      await tab(page).click();
+      const notice = page.getByRole('alert').filter({ hasText: 'Chưa mở được phần đối soát. Kiểm tra mạng rồi tải lại trang.' });
+      await expect(notice).toBeVisible();
+      expect(loads, 'trang không tự tải lại lúc mất mạng').toBe(0);
+      await page.unroute(file);
+      await notice.getByRole('button', { name: 'Tải lại' }).click();
+      await expect.poll(() => loads).toBe(1);
+      page.off('load', count);
+      await tab(page).click();
+      await expect(page.getByRole('button', { name: 'Phiếu thu chuyển khoản' })).toBeVisible();
+    });
+    await test.step('Chủ bật AI: từng nhóm nhân viên chỉ gọi được AI trong phần việc của mình', async () => {
+      // TEST cố ý không có khoá 9router: người đủ quyền qua cửa JWT của Edge rồi dừng ở 503, không gì được gửi ra ngoài.
+      // Edge dừng trước lớp kiểm lại phía máy chủ, nên lớp đó gọi thẳng bằng ticket().
+      const waiting = await send(rows[0].amount, 'MAU NHU LAM', 987654);
+      await waitForEvent(waiting, 'done');
+      const day0 = now();
+      const draft = (id = witness.invoice) => ({ kind: 'draft', requestId: randomUUID(), target: { invoiceId: id,
+        accountId: book, method: 'TT', day: day0, amount: String(witness.amount), expectedPaid: '0', lineKey: 'TT' } });
+      const asked = {
+        draft, read: () => ({ kind: 'read', target: { voucherId: target } }),
+        rank: () => ({ kind: 'rank', target: { voucherId: target } }),
+        // Ảnh ngoài phiếu nên ai cũng phải bị từ chối. Ảnh thật của phiếu thử ở bank-reconcile-ai.test.mjs.
+        receipt: () => ({ kind: 'receipt', requestId: randomUUID(), target: { voucherId: target }, proofId: hash('ngoài phiếu') }),
+      };
+      type Job = { jobId: string; version: string; state: string; actorId: string };
+      const post = (browser: Page, path: string, body: unknown, signedIn = true) =>
+        browser.evaluate(async ({ api, path, body, signedIn }) => {
+          const key = 'sb-' + new URL(api.url).hostname.split('.')[0] + '-auth-token';
+          const token = signedIn ? JSON.parse(localStorage.getItem(key) || '{}').access_token : api.key;
+          if (!token) throw Error('Thiếu JWT của phiên thử');
+          const response = await fetch(api.url + path, { method: 'POST', redirect: 'error', body: JSON.stringify(body),
+            headers: { apikey: api.key, 'content-type': 'application/json',
+              ...(path.startsWith('/rest') ? { 'content-profile': 'public' } : {}),
+              ...(signedIn || path.startsWith('/functions') ? { authorization: 'Bearer ' + token } : {}) } });
+          return { status: response.status, body: await response.json().catch(() => null) };
+        }, { api, path, body, signedIn });
+      const ask = (browser: Page, x: unknown, signedIn = true) => post(browser, '/rest/v1/rpc/bank_rec_ai_v1', { o: org, x }, signedIn);
+      // Ảnh trắng 16×16 lấy từ Canvas của Chromium rồi qua cleanJpeg như màn cắt ảnh. Không có chữ hay dữ liệu.
+      const image = 'data:image/jpeg;base64,' +
+        '/9j/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkF' +
+        'BQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCAAQABADASIAAhEBAxEB/8QAFQABAQAA' +
+        'AAAAAAAAAAAAAAAAAAn/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAM' +
+        'AwEAAhEDEQA/AKpgA//Z';
+      const edge = (browser: Page, x: { kind: string }, job: Job, signedIn = true) =>
+        post(browser, '/functions/v1/bank-reconcile-preview', { o: org, x, jobId: job.jobId, version: job.version,
+          ...(x.kind === 'rank' ? {} : { image, maskRev: 'user-1' }) }, signedIn);
+      const denied = { status: 403, body: { code: '42501' } };
+      const noKey = { status: 503, body: { error: 'service_unavailable' } };
+      // Lấy vé như Edge rồi trả lại nguyên trạng. Sửa quyền hay phạm vi quyền làm đổi phiên bản quyền nên vé cũ vô hiệu;
+      // mặc định làm mới phiên bản đó trước khi gọi, để null chỉ có thể do lớp kiểm lại quyền của người làm.
+      async function ticket(x: { kind: string }, job: Job, renew = true) {
+        if (!/^[0-9a-f]{64}$/.test(job.version)) throw Error('Thiếu phiên bản của việc AI');
+        const id = uuid(job.jobId), content = x.kind === 'rank' ? 'NULL' : `'${hash('ảnh thử')}'`;
+        const [row] = await sql<{ r: { state: string } | null }>(`BEGIN;
+          UPDATE app_private.bank_ai_jobs SET checked_at=clock_timestamp()${renew
+            ? `,auth_rev=(SELECT authorization_version FROM public.organizations WHERE id='${org}')` : ''} WHERE id='${id}';
+          SELECT public.bank_rec_draft_v1('${id}','${uuid(job.actorId)}',${content},'${job.version}') AS r;
+          ROLLBACK;`);
+        return row.r?.state ?? null;
+      }
+      async function expectRights(browser: Page, who: string, can: Partial<Record<keyof typeof asked, boolean>>) {
+        for (const kind of Object.keys(asked) as (keyof typeof asked)[]) {
+          const answer = await ask(browser, asked[kind]());
+          if (can[kind]) expect(answer, who + ' được ' + kind).toMatchObject({ status: 200, body: { ok: true } });
+          else expect(answer, who + ' không được ' + kind).toMatchObject(denied);
+        }
+      }
+      const grants = new Map<string, string>();
+      // thu_tien.collect cấp theo nhà và sổ; bank_reconcile.view chỉ nhận phạm vi công ty, nhà do phần được giao quyết định.
+      async function grant(permission: 'thu_tien.collect' | 'bank_reconcile.view') {
+        const id = randomUUID(), wide = permission === 'bank_reconcile.view';
+        await sql(`BEGIN;
+          INSERT INTO public.member_permission_overrides(id,organization_id,membership_id,permission_key,effect,reason,scope_mode)
+            SELECT '${id}',organization_id,id,'${permission}','ALLOW','E2E AI','${wide ? 'ORGANIZATION' : 'SCOPED'}'
+            FROM public.organization_memberships WHERE organization_id='${org}' AND user_id='${maker}';
+          INSERT INTO public.member_override_scopes(organization_id,override_id,scope_id)
+            SELECT '${org}','${id}',id FROM public.authorization_scopes WHERE organization_id='${org}'
+              AND ${wide ? "scope_type='ORGANIZATION'" : `(building_id='${house}' AND scope_type='BUILDING' OR cashbook_id='${book}')`};
+          COMMIT;`);
+        grants.set(permission, id);
+      }
+      async function revoke(permission: string) {
+        await sql(`DELETE FROM public.member_permission_overrides WHERE id='${uuid(grants.get(permission))}' AND organization_id='${org}';`);
+        grants.delete(permission);
+      }
+      const usage = () => sql<{ sent: number; mine: number }>(`SELECT
+        (SELECT count(*)::int FROM public.ai_usage_logs WHERE organization_id='${org}') AS sent,
+        (SELECT count(*)::int FROM app_private.bank_ai_jobs WHERE organization_id='${org}' AND actor_id='${maker}') AS mine`, true);
+      async function switchAI(on: boolean) {
+        await page.goto('/income-expense');
+        await tab(page).click();
+        await page.getByRole('button', { name: 'Cài đặt', exact: true }).click();
+        const toggle = page.getByRole('switch', { name: 'AI đối soát' });
+        await expect(toggle).toBeChecked({ checked: !on });
+        const saved = rpc(page, 'bank_rec_settings_v1');
+        await toggle.click();
+        expect((await saved).ok()).toBe(true);
+        await expect(toggle).toBeChecked({ checked: on });
+      }
+
+      await expectRights(page, 'Chủ lúc AI tắt', {});
+      await switchAI(true);
+      const ownerDraft = draft();
+      const owned = await ask(page, ownerDraft);
+      expect(owned).toMatchObject({ status: 200, body: { data: { state: 'queued', actorId: actor } } });
+      expect(await ask(page, asked.read())).toMatchObject({ status: 200, body: { data: { state: 'done', proofs: [] } } });
+      const ranked = asked.rank();
+      const ownerRank = await ask(page, ranked);
+      expect(ownerRank).toMatchObject({ status: 200, body: { data: { state: 'queued', actorId: actor } } });
+      // Ảnh không thuộc phiếu thì chính chủ cũng không gửi được.
+      expect(await ask(page, asked.receipt())).toMatchObject(denied);
+      expect(await edge(page, ownerDraft, owned.body.data)).toMatchObject(noKey);
+      expect(await edge(page, ranked, ownerRank.body.data)).toMatchObject(noKey);
+
+      await sql(`BEGIN; ${moveMaker(other, house)} COMMIT;`);
+      const guest = await page.context().browser()!.newPage({ baseURL: env.FLEET_BASE_URL });
+      try {
+        await loginMaker(guest);
+        // Chưa đăng nhập: có mã việc của chủ cũng không dùng được.
+        for (const make of Object.values(asked)) expect((await ask(guest, make(), false)).status).toBe(401);
+        expect([401, 403]).toContain((await edge(guest, ownerDraft, owned.body.data, false)).status);
+
+        await expectRights(guest, 'Nhân viên chỉ xem thu chi', {});
+        expect(await edge(guest, ownerDraft, owned.body.data)).toMatchObject({ status: 403 });
+        expect(await edge(guest, ranked, ownerRank.body.data)).toMatchObject({ status: 403 });
+        // Ba cửa trong chỉ dành cho máy chủ, nhân viên gọi thẳng cũng không được.
+        for (const [name, args] of [
+          ['draft', { preview_id: owned.body.data.jobId, actor_id: actor, content_hash: hash('x'), version: owned.body.data.version }],
+          ['prepare', { id: owned.body.data.jobId, lease: randomUUID(), version: owned.body.data.version, actor_id: actor, purpose: 'ai' }],
+          ['finish', { id: owned.body.data.jobId, lease: randomUUID(), version: owned.body.data.version, actor_id: actor, x: {} }],
+        ] as const) expect(await post(guest, '/rest/v1/rpc/bank_rec_' + name + '_v1', args), name).toMatchObject(denied);
+        // Nhân viên chỉ biết công tắc bật hay tắt, không đổi được.
+        const flags = await post(guest, '/rest/v1/rpc/bank_rec_settings_v1', { o: org, q: null, x: null });
+        expect(flags.body.data).toEqual({ enabled: true, aiEnabled: true });
+        expect(await post(guest, '/rest/v1/rpc/bank_rec_settings_v1',
+          { o: org, q: randomUUID(), x: { rev: 1, aiEnabled: false } })).toMatchObject(denied);
+        expect((await usage())[0]).toEqual({ sent: 0, mine: 0 });
+
+        await grant('thu_tien.collect');
+        await expectRights(guest, 'Người thu tiền', { draft: true });
+        expect(await edge(guest, ownerDraft, owned.body.data)).toMatchObject({ status: 403 });
+        const mine = draft();
+        const job = await ask(guest, mine);
+        expect(job.body.data).toMatchObject({ state: 'queued', actorId: maker });
+        expect(await ticket(mine, job.body.data)).toBe('claimed');
+        expect(await edge(guest, mine, job.body.data)).toMatchObject(noKey);
+        await sql(`BEGIN; ${moveMaker(house, other)} COMMIT;`);
+        const [there] = await sql<{ allowed: boolean }>(`BEGIN; SELECT allowed FROM app_private.authorize_tenant_action_v3(
+          '${maker}','${org}','thu_tien.collect','${other}','${book}'); ROLLBACK;`);
+        expect(there.allowed, 'vẫn thu được ở nhà kia').toBe(true);
+        await expectRights(guest, 'Người thu tiền của nhà khác', {});
+        expect(await ticket(mine, job.body.data), 'người thu tiền chuyển nhà giữa chừng').toBeNull();
+        expect(await edge(guest, mine, job.body.data)).toMatchObject({ status: 403 });
+        await sql(`BEGIN; ${moveMaker(other, house)} COMMIT;`);
+        const back = await ask(guest, mine);
+        expect(back).toMatchObject({ status: 200, body: { data: { state: 'queued' } } });
+        expect(await ticket(mine, back.body.data)).toBe('claimed');
+        await revoke('thu_tien.collect');
+        expect(await ticket(mine, back.body.data), 'máy chủ: thu hồi quyền thu').toBeNull();
+        expect(await edge(guest, mine, back.body.data), 'thu hồi quyền giữa chừng').toMatchObject({ status: 403 });
+
+        await grant('bank_reconcile.view');
+        await expectRights(guest, 'Người xem đối soát', { read: true, rank: true });
+        const theirs = await ask(guest, ranked);
+        expect(theirs.body.data).toMatchObject({ state: 'queued', actorId: maker });
+        expect(theirs.body.data.jobId).not.toBe(ownerRank.body.data.jobId);
+        expect(await edge(guest, ranked, ownerRank.body.data), 'dùng mã việc của chủ').toMatchObject({ status: 403 });
+        expect(await ticket(ranked, theirs.body.data)).toBe('claimed');
+        await revoke('bank_reconcile.view');
+        expect(await ticket(ranked, theirs.body.data), 'máy chủ: thu hồi quyền xem').toBeNull();
+        expect(await edge(guest, ranked, theirs.body.data), 'thu hồi quyền xem giữa chừng').toMatchObject({ status: 403 });
+        await grant('bank_reconcile.view');
+        const again = await ask(guest, ranked);
+        expect(await ticket(ranked, again.body.data, false)).toBe('claimed');
+        await sql(`BEGIN; ${moveMaker(house, other)} COMMIT;`);
+        await expectRights(guest, 'Người xem đối soát của nhà khác', {});
+        // Quyền xem cấp cho cả công ty nên lớp kiểm lại không biết nhà. Ở đây vé cũ vô hiệu vì phạm vi quyền đổi, còn gỡ
+        // nhà khỏi khu vực thì phiên bản quyền giữ nguyên: khi đó JWT trong Edge là lớp chặn duy nhất, không được bỏ.
+        // Mất nhà ngay giữa lượt gửi thử ở bank-reconcile-ai.test.mjs.
+        expect(await ticket(ranked, again.body.data, false), 'máy chủ: vé trước khi chuyển nhà').toBeNull();
+        expect(await edge(guest, ranked, again.body.data), 'chuyển nhà giữa chừng').toMatchObject({ status: 403 });
+        await revoke('bank_reconcile.view');
+
+        // AI không chạy được thì phiếu vẫn mở, vẫn ghép tay được.
+        await tab(page).click();
+        await page.getByRole('button', { name: /^Cần kiểm tra/ }).click();
+        await page.getByRole('button').filter({ hasText: (await receipts()).find(r => r.id === target)!.code }).click();
+        await expect(page.getByText('AI chưa đọc được, kết quả dò vẫn dùng được.')).toBeVisible();
+        await expect(page.getByRole('button', { name: /^Ghép/ }).first()).toBeEnabled();
+
+        await switchAI(false);
+        await expectRights(page, 'Chủ sau khi tắt AI', {});
+        expect(await edge(page, ownerDraft, owned.body.data), 'tắt AI giữa chừng').toMatchObject({ status: 403 });
+        expect((await usage())[0].sent, 'không lượt nào gửi sang 9router').toBe(0);
+      } finally {
+        try {
+          for (const permission of [...grants.keys()]) await revoke(permission);
         } finally {
           await guest.close();
         }

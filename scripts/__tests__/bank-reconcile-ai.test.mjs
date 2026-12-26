@@ -134,8 +134,18 @@ it('phải có chứng từ của chính phiếu',async()=>{
   expect(await ai({kind:'read',target:{voucherId}})).toMatchObject({proofs:[]});
 });
 
-it('chứng từ bổ sung qua đúng đối tượng, dùng chung chỉ đọc một lần, ngoài quyền thì ẩn', async()=>{
+async function attach(voucherId) {
   const project=readFileSync('supabase/config.toml','utf8').match(/project_id = "([^"]+)"/)[1];
+  const path=CHU+'/'+randomUUID()+'.jpg';
+  await n.sql("INSERT INTO storage.objects(bucket_id,name,owner,metadata) VALUES('income-expense-attachments',$1,$2,$3)",
+    [path,CHU,{size:1000,mimetype:'image/jpeg'}]);
+  const url='https://'+project+'.supabase.co/storage/v1/object/public/income-expense-attachments/'+path;
+  const r=await n.bam(CHU, ['SELECT public.append_income_expense_supplement_v1($1,NULL,$2,$3) r',
+    [voucherId,JSON.stringify([url]),randomUUID()]]);
+  expect(r.ma,r.loi).toBeUndefined();
+  return url;
+}
+it('chứng từ bổ sung qua đúng đối tượng, dùng chung chỉ đọc một lần, ngoài quyền thì ẩn', async()=>{
   const x={kind:'receipt',requestId:randomUUID()};
   const targets=[];
   const ref='FT01234567890123';
@@ -144,14 +154,8 @@ it('chứng từ bổ sung qua đúng đối tượng, dùng chung chỉ đọc 
   let last;
   for (let i=0;i<2;i++) {
     const voucherId=await n.voucher(11010+i);
-    const path=CHU+'/'+randomUUID()+'.jpg';
-    await n.sql("INSERT INTO storage.objects(bucket_id,name,owner,metadata) VALUES('income-expense-attachments',$1,$2,$3)",
-      [path,CHU,{size:1000,mimetype:'image/jpeg'}]);
-    const url='https://'+project+'.supabase.co/storage/v1/object/public/income-expense-attachments/'+path;
+    const url=await attach(voucherId);
     if(!i)x.proofId=hash(url);
-    const r=await n.bam(CHU, ['SELECT public.append_income_expense_supplement_v1($1,NULL,$2,$3) r',
-      [voucherId,JSON.stringify([url]),randomUUID()]]);
-    expect(r.ma,r.loi).toBeUndefined();
     const target={voucherId};
     targets.push(target);
     last={...x,target,proofId:hash(url)};
@@ -176,6 +180,47 @@ it('chứng từ bổ sung qua đúng đối tượng, dùng chung chỉ đọc 
   expect((await ai({kind:'read',target:targets[1]})).proofs[0].reused).toBe(false);
 });
 
+it('nhân viên có quyền xem đối soát gửi được ảnh của phiếu; thiếu quyền đó hoặc ảnh thuộc công ty khác thì không',async()=>{
+  const voucherId=await n.voucher(11020),url=await attach(voucherId),read={kind:'read',target:{voucherId}};
+  const receipt={kind:'receipt',requestId:randomUUID(),target:{voucherId},proofId:hash(url)};
+  const both=async who=>[(await raw(receipt,who)).ma,(await raw(read,who)).ma];
+  expect(await both(GIU_AB)).toEqual(['42501','42501']);
+  await n.grant(GIU_AB,'bank_reconcile.view');
+  try {
+    const job=await ai(receipt,GIU_AB);
+    expect(job).toMatchObject({state:'queued',actorId:GIU_AB});
+    expect(await ai(read,GIU_AB)).toMatchObject({state:'done'});
+    // Ảnh của phiếu khác thì người đủ quyền cũng không gửi kèm phiếu này được.
+    const elsewhere=hash(await attach(await n.voucher(11021)));
+    expect(await raw({...receipt,requestId:randomUUID(),proofId:elsewhere},GIU_AB)).toMatchObject({ma:'42501'});
+    // Ảnh thuộc công ty khác thì phiếu vẫn mở mà ảnh không gửi được.
+    const move=org=>n.sql("UPDATE app_private.storage_object_links SET organization_id=$1 WHERE object_name=$2",
+      [org,url.split('/income-expense-attachments/')[1]]);
+    await move(CTY_KHAC);
+    try { expect(await both(GIU_AB)).toEqual(['42501',undefined]); } finally { await move(CTY); }
+    const {lease}=await claim(await ai(receipt,GIU_AB),hash('staff'));
+    await n.grant(GIU_AB,'bank_reconcile.view','DENY');
+    expect(await prepare(job,lease)).toBeNull();
+    expect(await both(GIU_AB)).toEqual(['42501','42501']);
+  } finally { await n.grant(GIU_AB,'bank_reconcile.view','DENY'); }
+});
+it('mất quyền xem đối soát sau khi nhờ AI chọn ứng viên thì không lấy vé, không gửi được',async()=>{
+  const voucherId=await n.voucher(11022);
+  await n.tx(11022);await n.tx(11022);
+  await n.grant(GIU_AB,'bank_reconcile.view');
+  try {
+    const job=await ai({kind:'rank',target:{voucherId}},GIU_AB);
+    await n.grant(GIU_AB,'bank_reconcile.view','DENY');
+    expect(await claim(job)).toBeNull();
+    await n.grant(GIU_AB,'bank_reconcile.view');
+    const {state,lease}=await claim(job);
+    expect(state).toBe('claimed');
+    await n.grant(GIU_AB,'bank_reconcile.view','DENY');
+    expect(await prepare(job,lease)).toBeNull();
+    await n.grant(GIU_AB,'bank_reconcile.view');
+    expect((await prepare(job,lease)).state).toBe('send');
+  } finally { await n.grant(GIU_AB,'bank_reconcile.view','DENY'); }
+});
 it('mất quyền sau khi đã cấp vé, không giữ suất và không đọc lại được',async()=>{
   const x=await draft(11201), job=await ai(x,GIU_AB);
   const {lease}=await claim(job,hash('lost_rights'));
@@ -233,28 +278,72 @@ it('hạn mức cuối ngày chỉ cho một trong hai lần gửi đồng thờ
   await settings({dailyLimit:30});
 });
 
+// Edge thật nối PostgreSQL thật, chỉ 9router là giả. after chạy ngay sau mỗi hàm máy chủ.
+function edge(actor,{fetcher,after=async()=>{}}) {
+  const names={
+    bank_rec_draft_v1:['preview_id','actor_id','content_hash','version'],
+    bank_rec_prepare_v1:['id','lease','version','actor_id','purpose'],
+    bank_rec_finish_v1:['id','lease','version','actor_id','x'],
+  };
+  return createHandler({
+    env:k=>({NINEROUTER_BASE_URL:'https://mock.invalid/v1',NINEROUTER_API_KEY:'fixture'})[k],
+    rpc:async(name,args,auth)=>{
+      if(auth){
+        expect(auth).toBe('Bearer fixture');
+        expect(name).toBe('bank_rec_ai_v1');
+        const r=await raw(args.x,actor,args.o);
+        return r.ma?{data:null,error:{code:r.ma}}:{data:r.ok,error:null};
+      }
+      expect(Object.keys(args).sort()).toEqual([...names[name]].sort());
+      const data=await server(name.slice(9,-3),names[name].map(k=>args[k]));
+      await after(name);
+      return {data,error:null};
+    },
+    fetcher,
+  });
+}
+const send=(handler,x,job)=>handler(new Request('https://edge.invalid',{method:'POST',headers:{
+  Authorization:'Bearer fixture','Content-Type':'application/json'},
+  body:JSON.stringify({o:CTY,x,jobId:job.jobId,version:job.version})}));
+it('nhân viên bị gỡ khỏi nhà giữa lượt: trước khi gửi thì không gửi, đang gửi thì không nhận kết quả',async()=>{
+  const leave=()=>n.grant(GIU_AB,'buildings.view','DENY'),back=()=>n.grant(GIU_AB,'buildings.view');
+  await n.grant(GIU_AB,'bank_reconcile.view');
+  try {
+    for(const [i,when] of ['không gỡ','trước khi gửi','đang gửi'].entries()){
+      const x={kind:'rank',target:{voucherId:await n.voucher(11030+i)}};
+      await n.tx(11030+i,{payer:'NGUYEN A'});await n.tx(11030+i);
+      const job=await ai(x,GIU_AB);
+      let sent=0;
+      const handler=edge(GIU_AB,{
+        after:async name=>{ if(when==='trước khi gửi' && name==='bank_rec_draft_v1') await leave(); },
+        fetcher:async()=>{
+          sent++;
+          if(when==='đang gửi') await leave();
+          return Response.json({choices:[{message:{content:JSON.stringify({candidate:null,
+            reason:'INSUFFICIENT',matches:[],conflicts:[],missing:[]})}}]});
+        },
+      });
+      const response=await send(handler,x,job),body=await response.json();
+      const saved=await n.mot('SELECT state,result FROM app_private.bank_ai_jobs WHERE id=$1',[job.jobId]);
+      if(when==='không gỡ'){
+        expect([response.status,sent,saved.state],JSON.stringify(body)).toEqual([200,1,'done']);
+        continue;
+      }
+      expect([when,response.status,sent]).toEqual([when,403,when==='đang gửi'?1:0]);
+      expect(JSON.stringify(body)).not.toMatch(/rank|INSUFFICIENT/);
+      expect(saved).toEqual({state:when==='đang gửi'?'obsolete':'running',result:null});
+      await back();
+    }
+  } finally { await back(); await n.grant(GIU_AB,'bank_reconcile.view','DENY'); }
+});
+
 it('web → Edge → PostgreSQL → 9router giả, chỉ thêm lý do cho tập đúng phiên bản',async()=>{
   const voucherId=await n.voucher(11207,await n.hopDong({name:'NGUYEN VAN A',roommate:'TRAN VAN B'}));
   await n.tx(11207,{payer:'NGUYEN A'});
   await n.tx(11207,{payer:'TRAN VAN C'});
   const before=await n.detail(voucherId);
   const sent=[];
-  const handler=createHandler({
-    env:k=>({NINEROUTER_BASE_URL:'https://mock.invalid/v1',NINEROUTER_API_KEY:'fixture'})[k],
-    rpc:async(name,args,auth)=>{
-      if(auth){
-        expect(auth).toBe('Bearer fixture');
-        expect(name).toBe('bank_rec_ai_v1');
-        return {data:(await raw(args.x,CHU,args.o)).ok,error:null};
-      }
-      const names={
-        bank_rec_draft_v1:['preview_id','actor_id','content_hash','version'],
-        bank_rec_prepare_v1:['id','lease','version','actor_id','purpose'],
-        bank_rec_finish_v1:['id','lease','version','actor_id','x'],
-      };
-      expect(Object.keys(args).sort()).toEqual([...names[name]].sort());
-      return {data:await server(name.slice(9,-3),names[name].map(k=>args[k])),error:null};
-    },
+  const handler=edge(CHU,{
     fetcher:async(_url,init)=>{
       const body=JSON.parse(init.body);
       const list=JSON.parse(body.messages[1].content);
