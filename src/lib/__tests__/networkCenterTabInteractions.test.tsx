@@ -141,6 +141,40 @@ describe("Trung tâm mạng · thay đổi trong khi đang thao tác", () => {
     expect(save.disabled).toBe(false);
   });
 
+  it("Esc đóng kết quả mô phỏng, không làm mất bản nháp hoặc ngắt lượt gửi", async () => {
+    const request = pending<NetworkJob>();
+    const execute = vi.fn(() => request.promise);
+    const escape = () => fireEvent.keyDown(document, { key: "Escape", code: "Escape" });
+    render(<NetworkActionDialog site={site} canExecute isDemo disabledReason="" onExecute={execute} />);
+    fireEvent.click(button("Thao tác MikroTik"));
+    const reason = screen.getByLabelText<HTMLTextAreaElement>("Lý do thao tác");
+    fireEvent.change(reason, { target: { value: job.reason } });
+    escape();
+    expect(screen.getByLabelText("Lý do thao tác")).toBe(reason);
+    expect(reason.value).toBe(job.reason);
+    fireEvent.click(button("Kiểm tra và mô phỏng cục bộ"));
+    escape();
+    expect(button("Đang gửi…").disabled).toBe(true);
+    await act(async () => request.finish(job));
+    expect(screen.getByRole("dialog").textContent).toContain(job.result);
+    escape();
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(execute).toHaveBeenCalledOnce();
+  });
+
+  it("nhập thao tác tiếp theo xóa kết quả cũ và giữ lại nội dung khi nhấn Esc", async () => {
+    render(<NetworkActionDialog site={site} canExecute isDemo disabledReason="" onExecute={async () => job} />);
+    fireEvent.click(button("Thao tác MikroTik"));
+    const reason = screen.getByLabelText<HTMLTextAreaElement>("Lý do thao tác");
+    fireEvent.change(reason, { target: { value: job.reason } });
+    await act(async () => { fireEvent.click(button("Kiểm tra và mô phỏng cục bộ")); });
+    expect(screen.getByRole("dialog").textContent).toContain(job.result);
+    fireEvent.change(reason, { target: { value: "Kiểm tra DNS lần tiếp theo" } });
+    expect(screen.getByRole("dialog").textContent).not.toContain(job.result);
+    fireEvent.keyDown(document, { key: "Escape", code: "Escape" });
+    expect(screen.getByLabelText<HTMLTextAreaElement>("Lý do thao tác").value).toBe("Kiểm tra DNS lần tiếp theo");
+  });
+
   it("làm mới nền không đóng hộp, không thay nội dung MikroTik đang gõ", () => {
     const draw = (jobs: NetworkJob[]) => <NetworkActionDialog site={{ ...site, jobs }} canExecute disabledReason="" onExecute={vi.fn()} />;
     const { rerender } = render(draw([]));

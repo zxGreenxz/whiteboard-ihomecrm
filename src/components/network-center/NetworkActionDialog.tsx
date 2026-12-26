@@ -171,6 +171,11 @@ function ActionEditor({
     if (!nextOpen && !draftLocked) resetDraft();
   };
 
+  const editField = (key: string, value: string | number) => {
+    setResult(null);
+    setFields((current) => ({ ...current, [key]: value }));
+  };
+
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!executionAllowed || unavailable || pending.current || sending || (draftLocked && !canRetryUnknown)) return;
@@ -211,7 +216,13 @@ function ActionEditor({
       <DialogTrigger asChild>
         <Button><Play data-icon="inline-start" aria-hidden="true" /> Thao tác MikroTik</Button>
       </DialogTrigger>
-      <DialogContent className="network-center network-center-dialog nc-dialog nc-dialog-wide">
+      <DialogContent
+        className="network-center network-center-dialog nc-dialog nc-dialog-wide"
+        onEscapeKeyDown={(event) => {
+          // Esc chỉ đóng kết quả. Giữ bản nháp và lượt gửi đang chờ phản hồi.
+          if (!result || sending || pending.current) event.preventDefault();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>{isDemo ? "Mô phỏng thao tác MikroTik cục bộ" : "Thao tác MikroTik"}</DialogTitle>
           <DialogDescription>
@@ -250,7 +261,7 @@ function ActionEditor({
               <Select
                 value={String(fields[field.key] ?? "")}
                 disabled={draftLocked}
-                onValueChange={(value) => setFields((current) => ({ ...current, [field.key]: value }))}
+                onValueChange={(value) => editField(field.key, value)}
               >
                 <SelectTrigger {...fieldProps(`fields.${field.key}`)} aria-label={field.label}><SelectValue placeholder="Chọn cổng LAN đang hoạt động" /></SelectTrigger>
                 <SelectContent className="network-center nc-select-content">
@@ -274,7 +285,7 @@ function ActionEditor({
                 max={field.max}
                 value={String(fields[field.key] ?? field.defaultValue ?? "")}
                 disabled={draftLocked}
-                onChange={(event) => setFields((current) => ({ ...current, [field.key]: Number(event.target.value) }))}
+                onChange={(event) => editField(field.key, Number(event.target.value))}
               />
               {fieldError(`fields.${field.key}`)}
             </div>
@@ -287,7 +298,7 @@ function ActionEditor({
               {...fieldProps("reason")}
               value={reason}
               disabled={draftLocked}
-              onChange={(event) => setReason(event.target.value)}
+              onChange={(event) => { setResult(null); setReason(event.target.value); }}
               placeholder="Nêu lý do vận hành cụ thể"
             />
             {fieldError("reason")}
@@ -301,7 +312,7 @@ function ActionEditor({
                 {...fieldProps("confirmation")}
                 value={confirmation}
                 disabled={draftLocked}
-                onChange={(event) => setConfirmation(event.target.value)}
+                onChange={(event) => { setResult(null); setConfirmation(event.target.value); }}
                 autoComplete="off"
               />
               {fieldError("confirmation")}
