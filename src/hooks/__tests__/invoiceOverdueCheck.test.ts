@@ -1,154 +1,101 @@
 // @vitest-environment jsdom
+import { createElement } from "react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { checkOverdueOnce } from "@/lib/invoiceOverdueCheck";
-import { useCheckOverdueInvoices } from "../useInvoices";
+import InvoicesPage from "@/pages/invoices/InvoicesPage";
 
 const h = vi.hoisted(() => ({
-  zone: vi.fn(async () => "Asia/Ho_Chi_Minh"), rpc: vi.fn(), update: vi.fn(), invalidateQueries: vi.fn(), read: vi.fn(),
+  actor: "actor", org: "org", read: vi.fn(), write: vi.fn(), retry: vi.fn(),
 }));
-vi.mock("@tanstack/react-query", () => ({
-  useMutation: (options: unknown) => options,
-  useQueryClient: () => ({ invalidateQueries: h.invalidateQueries, fetchQuery: h.zone }),
-}));
-vi.mock("@/lib/authSession", () => ({ getSessionUser: async () => ({ id: "actor" }) }));
-vi.mock("@/integrations/supabase/client", () => ({
-  supabase: {
-    rpc: h.rpc,
-    from: (table: string) => {
-      const builder: Record<string, unknown> = {};
-      builder.update = (...args: unknown[]) => { h.update(table, ...args); return builder; };
-      for (const op of ["eq", "is", "lt"]) {
-        builder[op] = (...args: unknown[]) => { h.read(op, ...args); return builder; };
-      }
-      builder.then = (resolve: (result: unknown) => void) =>
-        Promise.resolve({ error: null, count: 3 }).then(resolve);
-      return builder;
-    },
-  },
-}));
-
-const key = "invoices:overdue-checked-at:actor:org";
-const scope = { actorId: "actor", organizationId: "org" };
-function useOverdueFixture() {
-  return useCheckOverdueInvoices() as unknown as {
-    mutationFn: (input: typeof scope) => Promise<number>;
-    onSuccess: (count: number) => void;
+vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ data: { id: h.actor } }) }));
+vi.mock("@/contexts/OrganizationContext", () => ({ useOrganization: () => ({ selectedOrganizationId: h.org }) }));
+vi.mock("@/hooks/useInvoices", () => {
+  const mutation = () => ({ mutate: h.write, mutateAsync: h.write });
+  return {
+    useInvoices: h.read, useCancelInvoice: mutation, useBulkCancelInvoices: mutation,
+    useRestoreInvoice: mutation, useForceCancelInvoice: mutation,
+    // Bắt hồi quy nếu trang đấu nối lại tác vụ cũ khi mount/đổi công ty.
+    useCheckOverdueInvoices: mutation,
   };
-}
+});
+vi.mock("@/hooks/useInvoiceLosses", () => ({ useInvoiceLosses: () => ({ data: { latest: {} }, isSuccess: true }) }));
+vi.mock("@/components/invoices/InvoiceLoss", () => ({ InvoiceLossReportButton: () => null }));
+vi.mock("@/hooks/use-mobile", () => ({ usePhoneViewport: () => false }));
+vi.mock("@/hooks/useMyContext", () => ({ useMyContext: () => ({ data: { isSuper: true } }) }));
+vi.mock("@/hooks/useMyPermissions", () => ({ useMyPermissions: () => ({ data: {} }) }));
+vi.mock("@/lib/permissionPages", () => ({ canUse: () => true }));
+vi.mock("@/hooks/useRoomIdsByCode", () => ({ useRoomIdsByCode: () => ({}) }));
+vi.mock("@/hooks/useInvoiceRefundable", () => ({ useInvoiceRefundable: () => ({}) }));
+vi.mock("@/hooks/usePersistedState", () => ({ usePersistedState: (_: string, value: unknown) => [value, vi.fn()] }));
+vi.mock("@/lib/openedWith", () => ({ useOpenedOnce: () => null }));
+vi.mock("@/lib/deferDialog", () => ({ deferDialog: () => () => null }));
+vi.mock("@/components/layout/MainLayout", () => ({ default: ({ children }: { children: unknown }) => children }));
+vi.mock("@/components/invoices/InvoiceStatsSummary", () => ({ default: () => null }));
+vi.mock("@/components/invoices/InvoiceListFilters", () => ({ default: () => null }));
+vi.mock("@/components/invoices/InvoiceListToolbar", () => ({ default: () => null }));
+vi.mock("@/components/invoices/InvoiceRoundingReportButton", () => ({ default: () => null }));
+vi.mock("@/components/invoices/invoiceListColumns", () => ({ useInvoiceColumnVisibility: () => ({}) }));
+vi.mock("@/components/invoices/InvoiceListTable", () => ({ default: () => "Danh sách TEST" }));
 
 beforeEach(() => {
-  vi.clearAllMocks();
-  sessionStorage.clear();
-  localStorage.clear();
+  h.actor = "actor";
+  h.org = "org";
+  h.read.mockReturnValue({ data: { data: [], count: 0 }, refetch: h.retry });
 });
 afterEach(() => {
-  vi.restoreAllMocks();
-  vi.unstubAllGlobals();
+  cleanup();
+  vi.useRealTimers();
+  vi.clearAllMocks();
 });
 
-describe("Kiểm tra quá hạn khi mở danh sách", () => {
-  it.each(["Asia/Ho_Chi_Minh", "Asia/Tokyo"])("mở 00:02 quét lại sau 23:58 ở %s kể cả khác tab", async (timeZone) => {
-    const offset = timeZone === "Asia/Tokyo" ? "+09:00" : "+07:00";
-    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-31T23:58:00" + offset));
-    const sweep = vi.fn(async (_day: string) => 1);
-    const run = () => checkOverdueOnce("actor", "org", sweep, timeZone);
-    await run();
-    clock.mockReturnValue(Date.parse("2027-01-01T00:02:00" + offset));
-    if (timeZone === "Asia/Tokyo") sessionStorage.clear();
-    await run();
-    await run();
-    expect(sweep.mock.calls).toEqual([["2026-12-31"], ["2027-01-01"]]);
-  });
-
-  it("không ghi mốc lúc đang chạy, khi lỗi mạng hoặc khi phản hồi chưa xác nhận", async () => {
-    const check = useOverdueFixture();
-    h.rpc.mockRejectedValueOnce(new Error("offline"))
-      .mockResolvedValueOnce({ data: null, error: null })
-      .mockResolvedValueOnce({ data: -1, error: null })
-      .mockResolvedValueOnce({ data: 0, error: null });
-    for (let attempt = 0; attempt < 3; attempt++) {
-      await expect(check.mutationFn(scope)).rejects.toThrow();
-      expect(sessionStorage.getItem(key)).toBeNull();
-      expect(localStorage.getItem(key)).toBeNull();
+describe("Mở danh sách chỉ đọc, lịch máy chủ chịu trách nhiệm quá hạn", () => {
+  it.each(["+07:00", "+09:00"])("mở hai tab qua nửa đêm và sau 10 phút ở %s", offset => {
+    vi.useFakeTimers();
+    for (const when of ["2026-12-31T23:58", "2027-01-01T00:02", "2027-01-01T00:14"]) {
+      vi.setSystemTime(new Date(when + offset));
+      render(createElement(InvoicesPage));
     }
-    await expect(check.mutationFn(scope)).resolves.toBe(0);
-    expect(Number(sessionStorage.getItem(key))).toBeGreaterThan(0);
-    expect(h.update).not.toHaveBeenCalled();
-    check.onSuccess(0);
-    expect(h.invalidateQueries).not.toHaveBeenCalled();
+    expect(h.read.mock.calls.length).toBeGreaterThanOrEqual(3);
+    expect(h.write).not.toHaveBeenCalled();
+    expect(sessionStorage.getItem("invoices:overdue-checked-at:actor:org")).toBeNull();
   });
 
-  it("gộp lần mở trùng, kiểm lại đúng 10 phút sau khi hoàn tất", async () => {
-    const clock = vi.spyOn(Date, "now").mockReturnValue(1_900_000_000_000);
-    const sweep = vi.fn(async () => {
-      expect(sessionStorage.getItem(key)).toBeNull();
-      clock.mockReturnValue(1_900_000_002_000);
-      return 2;
-    });
-    const run = () => checkOverdueOnce("actor", "org", sweep);
-    await expect(Promise.all([run(), run()])).resolves.toEqual([2, 0]);
-    expect(sessionStorage.getItem(key)).toBe("1900000002000");
-    clock.mockReturnValue(1_900_000_601_999);
-    await run();
-    expect(sweep).toHaveBeenCalledTimes(1);
-    clock.mockReturnValue(1_900_000_602_000);
-    sweep.mockResolvedValueOnce(0);
-    await run();
-    expect(sweep).toHaveBeenCalledTimes(2);
+  it("đổi tài khoản, công ty và mất phiên không kích hoạt ghi", () => {
+    const page = render(createElement(InvoicesPage));
+    h.org = "org2";
+    page.rerender(createElement(InvoicesPage));
+    h.actor = "other";
+    page.rerender(createElement(InvoicesPage));
+    h.actor = "";
+    page.rerender(createElement(InvoicesPage));
+    expect(h.read.mock.calls.length).toBeGreaterThanOrEqual(4);
+    expect(h.write).not.toHaveBeenCalled();
   });
 
-  it("tab thứ hai đọc mốc dưới khoá, công ty và tài khoản khác có mốc riêng", async () => {
-    const request = vi.fn(async (_name: string, run: () => Promise<number>) => run());
-    vi.stubGlobal("navigator", { locks: { request } });
-    const sweep = vi.fn(async () => 1);
-    await checkOverdueOnce("actor", "org", sweep);
-    sessionStorage.clear();
-    await checkOverdueOnce("actor", "org", sweep);
-    expect(request).toHaveBeenCalledTimes(2);
-    expect(sweep).toHaveBeenCalledTimes(1);
-    await checkOverdueOnce("actor", "org2", sweep);
-    await checkOverdueOnce("actor2", "org", sweep);
-    expect(sweep).toHaveBeenCalledTimes(3);
+  it.each(["42501", "PGRST202", "offline"])("đọc lỗi %s chỉ thử đọc lại, không tự ghi dự phòng", code => {
+    h.read.mockReturnValue({ isError: true, error: { code }, refetch: h.retry });
+    render(createElement(InvoicesPage));
+    fireEvent.click(screen.getByRole("button", { name: "Thử lại" }));
+    expect(h.retry).toHaveBeenCalledOnce();
+    expect(h.write).not.toHaveBeenCalled();
   });
 
-  it("không dùng fallback khi bị chặn quyền hoặc khi đã đổi tài khoản", async () => {
-    const check = useOverdueFixture();
-    const denied = { code: "42501", message: "denied" };
-    h.rpc.mockResolvedValueOnce({ data: null, error: denied });
-    await expect(check.mutationFn(scope)).rejects.toBe(denied);
-    await expect(check.mutationFn({ ...scope, actorId: "other" })).rejects.toThrow("Not authenticated");
-    expect(h.rpc).toHaveBeenCalledExactlyOnceWith("mark_overdue_invoices_v1");
-    expect(h.update).not.toHaveBeenCalled();
-    expect(sessionStorage.getItem(key)).toBeNull();
+  it("có hóa đơn chưa thu và thu một phần đã đến hạn vẫn chỉ hiển thị", () => {
+    const data = ["APPROVED", "PARTIAL_PAID"].map((status, i) => ({
+      id: String(i), status, paid_amount: i * 2000000, total_amount: 5000000, due_date: "2020-01-01",
+    }));
+    h.read.mockReturnValue({ data: { data, count: data.length } });
+    render(createElement(InvoicesPage));
+    expect(screen.getByText("Danh sách TEST")).toBeTruthy();
+    expect(h.write).not.toHaveBeenCalled();
   });
 
-  it("vẫn gọi RPC khi thiếu múi giờ, không ghi mốc hay cập nhật theo ngày đoán", async () => {
-    const check = useOverdueFixture();
-    h.zone.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce("invalid/zone");
-    h.rpc.mockResolvedValueOnce({ data: 2, error: null })
-      .mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
-    await expect(check.mutationFn(scope)).resolves.toBe(2);
-    expect(localStorage.getItem(key)).toBeNull();
-    expect(sessionStorage.getItem(key)).toBeNull();
-    await expect(check.mutationFn(scope)).rejects.toMatchObject({ code: "PGRST202" });
-    expect(h.rpc).toHaveBeenCalledTimes(2);
-    expect(h.update).not.toHaveBeenCalled();
-  });
-
-  it("fallback giữ điều kiện chưa thu và đã duyệt ngay lúc cập nhật trong đúng công ty", async () => {
-    const check = useOverdueFixture();
-    h.rpc.mockResolvedValueOnce({ data: null, error: { code: "PGRST202" } });
-    const count = await check.mutationFn(scope);
-    expect(count).toBe(3);
-    expect(h.update).toHaveBeenCalledExactlyOnceWith("invoices", { status: "OVERDUE" }, { count: "exact" });
-    expect(h.read.mock.calls).toEqual([
-      ["eq", "organization_id", "org"],
-      ["is", "deleted_at", null],
-      ["eq", "status", "APPROVED"],
-      ["eq", "paid_amount", 0],
-      ["lt", "due_date", expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/)],
-    ]);
-    check.onSuccess(count);
-    expect(h.invalidateQueries).toHaveBeenCalledTimes(3);
-  });
+  it.each(["hooks/useInvoices.ts", "pages/invoices/InvoicesPage.tsx", "pages/invoices/InvoicesMobilePage.tsx"])(
+    "%s không còn lệnh quét, RPC hay cập nhật OVERDUE trực tiếp", path => {
+      const source = readFileSync("src/" + path, "utf8");
+      expect(source).not.toMatch(/mark_overdue_invoices_v1|invoice_overdue_tick_v1|checkOverdueOnce|useCheckOverdueInvoices/);
+      expect(source).not.toMatch(/\.update\(\s*\{[^}]*status\s*:\s*["']OVERDUE["']/);
+    },
+  );
 });

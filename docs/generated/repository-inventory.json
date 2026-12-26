@@ -1,10 +1,10 @@
 {
   "$comment": "Sinh bởi scripts/generate-repository-inventory.mjs. Con số khongPhanLoaiDuoc là MỘT PHẦN CỦA KẾT QUẢ: quét không dùng AST nên có phần không giải được biến, và làm tròn nó xuống sẽ biến \"chưa đo\" thành \"không có\".",
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
-  "tongSoFileTest": 2312,
-  "soFileDocBangFs": 574,
-  "tongLoiGoi": 1536,
-  "khongPhanLoaiDuoc": 687,
+  "tongSoFileTest": 2313,
+  "soFileDocBangFs": 576,
+  "tongLoiGoi": 1538,
+  "khongPhanLoaiDuoc": 688,
   "theoLoai": {
     "ma-nguon": {
       "soFile": 61,
@@ -19,7 +19,7 @@
       "moTa": "Đọc tài liệu/asset."
     },
     "sql": {
-      "soFile": 250,
+      "soFile": 251,
       "moTa": "Đọc migration/SQL. Thường hợp lệ: SQL không import được, và nội dung CHÍNH LÀ hợp đồng."
     },
     "powershell": {
@@ -3265,6 +3265,12 @@
       "khongPhanLoaiDuoc": 0
     },
     {
+      "file": "src/hooks/__tests__/invoiceOverdueCheck.test.ts",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
       "file": "src/hooks/__tests__/realtimeOrchestratorThin.test.ts",
       "soGoi": 1,
       "loai": {},
@@ -3933,6 +3939,14 @@
       "soGoi": 1,
       "loai": {},
       "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "src/lib/__tests__/invoiceOverdueClockMigration.test.ts",
+      "soGoi": 1,
+      "loai": {
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 0
     },
     {
       "file": "src/lib/__tests__/luongChonThangTruTienPhongMigration.test.ts",
