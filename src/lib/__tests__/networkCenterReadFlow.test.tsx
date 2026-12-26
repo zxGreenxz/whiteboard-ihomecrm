@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
-import type { ReactNode } from "react";
+import { act, cleanup, render, renderHook, waitFor } from "@testing-library/react";
+import { Suspense, type ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useNetworkCenter } from "@/hooks/network-center/useNetworkCenter";
@@ -1150,6 +1150,88 @@ describe("Trung tâm mạng với QueryClient thật", () => {
     fixture.handleRequest.mockImplementation(async () => auditResponse("Đã cấp lại quyền"));
     await act(async () => { await result.current.tabQuery.refetch(); });
     await waitFor(() => expect(result.current.selectedBuilding?.audit[0]?.detail).toBe("Đã cấp lại quyền"));
+  });
+
+  it("không đọc trước danh sách thiết bị hay chi tiết khi màn hình chưa hiện", async () => {
+    const first = mount({ tab: "not-found" });
+    await waitFor(() => expect(first.result.current.fleet).toHaveLength(12));
+    first.unmount();
+    fixture.handleRequest.mockClear();
+
+    const pending = new Promise<never>(() => {});
+    function Waiting({ route }: { route: Route }): never {
+      useNetworkCenter(route.building, route.tab, route.visible);
+      throw pending;
+    }
+    for (const route of [{ visible: new Set([id(1), id(2)]) }, { building: id(1), tab: "clients" }] as Route[]) {
+      const screen = render(
+        <QueryClientProvider client={client}>
+          <Suspense fallback={<span>Đang chuyển mục</span>}><Waiting route={route} /></Suspense>
+        </QueryClientProvider>,
+      );
+      await act(async () => { await Promise.resolve(); });
+      expect(screen.getByText("Đang chuyển mục")).toBeTruthy();
+      expect(fixture.handleRequest).not.toHaveBeenCalled();
+      screen.unmount();
+    }
+  });
+
+  it("không gửi lại danh sách vừa hủy khi lướt nhanh, vẫn đọc ngay khi mở tòa khác", async () => {
+    fixture.handleRequest.mockImplementation(async (name, args, signal) => {
+      if (name === CLIENTS && calls(CLIENTS).length === 1) {
+        return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+      }
+      return read(name, args);
+    });
+    const { result, rerender } = mount({ building: id(1), tab: "clients" });
+    await waitFor(() => expect(calls(CLIENTS)).toHaveLength(1));
+    rerender({ building: id(1), tab: "interfaces" });
+    await waitFor(() => expect(calls(CLIENTS)[0][2].aborted).toBe(true));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    rerender({ building: id(1), tab: "clients" });
+    await advance(65);
+    rerender({ building: id(1), tab: "interfaces" });
+    await advance(160);
+    expect(calls(CLIENTS)).toHaveLength(1);
+
+    rerender({ building: id(1), tab: "clients" });
+    await advance(200);
+    expect(calls(CLIENTS)).toHaveLength(2);
+    expect(result.current.tabQuery.isSuccess).toBe(true);
+    rerender({ building: id(2), tab: "clients" });
+    await advance(10);
+    expect(calls(CLIENTS).map(([, args]) => args.p_building_id)).toEqual([id(1), id(1), id(2)]);
+    expect(result.current.tabQuery.isSuccess).toBe(true);
+  });
+
+  it.each(["đang gửi", "chờ chọn mục"])("mất quyền xem hủy cả danh sách %s của cùng tòa", async (phase) => {
+    fixture.handleRequest.mockImplementation(async (name, args, signal) => {
+      if (name === CLIENTS) {
+        return new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason), { once: true }));
+      }
+      return read(name, args);
+    });
+    const route = { building: id(1), tab: "clients" } as const;
+    const { result, rerender } = mount(route);
+    await waitFor(() => expect(calls(CLIENTS)).toHaveLength(1));
+    if (phase === "chờ chọn mục") {
+      rerender({ building: id(1), tab: "interfaces" });
+      await waitFor(() => expect(calls(CLIENTS)[0][2].aborted).toBe(true));
+      vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+      rerender(route);
+      await advance(65);
+    }
+    fixture.permissions = { network_center: {
+      view: { org_wide: false, building_ids: [id(2)] },
+      execute: { org_wide: false, building_ids: [] },
+    } };
+    rerender(route);
+    if (phase === "chờ chọn mục") await advance(160);
+    expect(calls(CLIENTS)).toHaveLength(1);
+    expect(calls(CLIENTS)[0][2].aborted).toBe(true);
+    expect(result.current.tabQuery.isFetching).toBe(false);
+    expect(result.current.tabQuery.data).toBeUndefined();
+    expect(result.current.selectedBuilding).toBeNull();
   });
 
   it("lỗi danh sách không làm sập tòa, chuyển mục hủy yêu cầu cũ và không lộ tab khác", async () => {

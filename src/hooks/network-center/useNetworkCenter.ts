@@ -68,6 +68,12 @@ const READ_POLICY = {
   retryOnMount: false,
 } as const;
 
+// Chỉ cho useQueries có danh sách khóa thay đổi. Với Query 5.83, mỗi
+// observer mặc định tạo một Promise lỗi có stack giữ các observer trước.
+// Dùng Promise dữ liệu để giải phóng chúng. useQueries không tải trước khi
+// render, không áp dụng tùy chọn này cho useQuery hay useInfiniteQuery.
+const DYNAMIC_READ_POLICY = { ...READ_POLICY, experimental_prefetchInRender: true } as const;
+
 // Chỉ đặt một hẹn giờ cho nhãn kế tiếp. Trang chi tiết có tuổi mẫu theo
 // phút, còn danh sách chỉ đổi ở mốc sao lưu hoặc bảo trì. Gộp các mốc
 // gần nhau để hàng trăm tòa không gây hàng trăm lần dựng lại giao diện.
@@ -139,6 +145,57 @@ async function readScopedList<T>(
     }
     throw error;
   }
+}
+
+// Chỉ chờ khi chính mục vừa bị bỏ giữa chừng. Mở lần đầu vẫn đọc ngay.
+function waitForTabSelection(signal: AbortSignal) {
+  return new Promise<void>((resolve, reject) => {
+    if (signal.aborted) { reject(signal.reason); return; }
+    const timer = setTimeout(() => {
+      signal.removeEventListener("abort", cancel);
+      resolve();
+    }, 110);
+    function cancel() {
+      clearTimeout(timer);
+      reject(signal.reason);
+    }
+    signal.addEventListener("abort", cancel, { once: true });
+  });
+}
+
+// Tách khỏi useNetworkCenter để queryFn còn trong cache không giữ cả kết quả
+// của các observer cũ qua từng lần chuyển mục. Chỉ giữ mục đang mở.
+function useBuildingTabQuery(
+  buildingKey: readonly unknown[],
+  site: NetworkBuilding | undefined,
+  tab: NetworkListTab | null,
+) {
+  const scope = useMemo(() => ({ buildingKey, cancelled: new Map<NetworkListTab, number>() }), [buildingKey]);
+  // Dùng observer riêng theo mục để retryOnMount chặn đọc lại lỗi từ chối.
+  const [result] = useQueries({
+    queries: [{
+      // Đổi khóa khi mất quyền để tháo observer và hủy cả lần đọc đang chờ.
+      queryKey: [...scope.buildingKey, "tab", site && tab ? tab : "none"],
+      queryFn: async (context) => {
+        if (!site || !tab) return null;
+        const { signal } = context;
+        try {
+          if (Date.now() < (scope.cancelled.get(tab) ?? 0)) await waitForTabSelection(signal);
+          const otherAuditKey = tab === "overview" || tab === "audit"
+            ? [...scope.buildingKey, "tab", tab === "overview" ? "audit" : "overview"] : undefined;
+          return await readScopedList(context,
+            supabaseNetworkCenterRepository.listTab(site, tab, signal), otherAuditKey);
+        } finally {
+          if (signal.aborted) scope.cancelled.set(tab, Date.now() + 2_000);
+          else scope.cancelled.delete(tab);
+        }
+      },
+      enabled: Boolean(site && tab),
+      meta: { errorDisplay: "inline" },
+      ...DYNAMIC_READ_POLICY,
+    }],
+  });
+  return result;
 }
 
 function mergeDetail(summary: NetworkBuilding, detail: NetworkCenterBuildingDto | NetworkFleetDetailDto) {
@@ -323,7 +380,7 @@ function useFleetDetails(
       select: (detail: NetworkFleetDetailDto) => mergeDetail(row, detail),
       notifyOnChangeProps: ["data", "isError", "error", "isFetching"] satisfies (keyof UseQueryResult)[],
       meta: { errorDisplay: "inline" },
-      ...READ_POLICY,
+      ...DYNAMIC_READ_POLICY,
     };
   }), [queue, queryClient, targets, fleetKey, summaryUpdatedAt, waitingForRows]);
   const combine = useCallback((results: UseQueryResult<NetworkBuilding>[]) => {
@@ -601,24 +658,7 @@ export function useNetworkCenter(
   }, [clock, rawFleet, showFleetAge]);
   const listTab: NetworkListTab | null = tab === "clients" || tab === "changes"
     || tab === "audit" || tab === "overview" ? tab : null;
-  // Mỗi mục có observer riêng, chỉ giữ mục đang mở. Dùng chung một observer
-  // rồi đổi queryKey khiến React Query tự thử lại cả lỗi từ chối, bất kể
-  // retryOnMount. Người dùng vẫn có thể bấm Thử lại hoặc Làm mới.
-  const [tabQuery] = useQueries({
-    queries: [{
-      queryKey: [...buildingKey, "tab", listTab ?? "none"],
-      queryFn: (context) => {
-        if (!selectedSummary || !listTab || mode !== "production") return null;
-        const otherAuditKey = listTab === "overview" || listTab === "audit"
-          ? [...buildingKey, "tab", listTab === "overview" ? "audit" : "overview"] : undefined;
-        return readScopedList(context,
-          supabaseNetworkCenterRepository.listTab(selectedSummary, listTab, context.signal), otherAuditKey);
-      },
-      enabled: mode === "production" && Boolean(selectedSummary && listTab),
-      meta: { errorDisplay: "inline" },
-      ...READ_POLICY,
-    }],
-  });
+  const tabQuery = useBuildingTabQuery(buildingKey, mode === "production" ? selectedSummary : undefined, listTab);
   const activeIntent = useMemo(
     () => selectedSummary ? intentRegistry.list({
       actorId: actor.id,
