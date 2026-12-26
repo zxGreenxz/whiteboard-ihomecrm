@@ -37,7 +37,7 @@ beforeEach(() => {
   vi.stubGlobal("MediaStream", Stream);
   vi.stubGlobal("fetch", request);
   auth.getSession.mockResolvedValue({ data: { session: { access_token: "staff-session" } }, error: null });
-  request.mockImplementation(async (url, options) => {
+  request.mockReset().mockImplementation(async (url, options) => {
     if (String(url).endsWith(`/recorders/${recorderId}`)) return Response.json({ channels: [3], maxView: 1, leaseSeconds: 75, archive: false, liveQualities: [], playback: true, playbackControl: true, playbackSpeeds: [1, 2, 4], playbackQualities: ["sd", "hd"] });
     if (String(url).endsWith("/playback") && String(url).includes("/sessions/")) return Response.json({ time: "2026-11-10T01:10:00.000Z", speed: 2, expiresAt: Date.now() + 75000 });
     return options?.method === "POST" && options.body ? Response.json({ id: sessionId, answer: "v=0\r\nanswer", expiresAt: Date.now() + 75000 }) : Response.json({ stopped: true });
@@ -60,7 +60,7 @@ describe("camera gateway with a share session", () => {
     expect(String(request.mock.calls[0]?.[0])).toMatch(/\/channels\/3\/playback$/u);
     expect(JSON.parse(String(request.mock.calls[0]?.[1]?.body))).toMatchObject({ ...playback, offer: Peer.instances[0]!.localDescription.sdp });
     await connection.seek(Date.parse("2026-11-10T01:10:00Z"), 2);
-    await vi.advanceTimersByTimeAsync(25_000);
+    await vi.advanceTimersByTimeAsync(4_000);
     connection.stop(); await vi.advanceTimersByTimeAsync(1);
     const paths = request.mock.calls.map(([url, init]) => `${init?.method} ${String(url).replace(/^.*\/v1/u, "")}`);
     expect(paths).toEqual([
@@ -73,16 +73,70 @@ describe("camera gateway with a share session", () => {
     expect(auth.getSession).not.toHaveBeenCalled();
   });
 
-  it("stops and reports SHARE_ENDED when renewal finds the share expired or revoked", async () => {
+  it.each([
+    { code: "SHARE_ENDED", status: 401, message: "Lượt chia sẻ đã hết hạn hoặc đã bị thu hồi." },
+    { code: "SESSION_NOT_FOUND", status: 404, message: "Phiên xem đã đóng. Bấm xem lại để kết nối." },
+  ])("stops and reports $code on renewal without releasing a closed guest session twice", async ({ code, status, message }) => {
     const onState = vi.fn(); const onErrorCode = vi.fn();
     const connection = new CameraLiveConnection({ recorderId, channel: 3, accessToken: shareToken, playback, onStream: vi.fn(), onState, onErrorCode });
     await connection.start();
-    request.mockImplementation(async (url) => String(url).endsWith("/renew") ? Response.json({ code: "SHARE_ENDED" }, { status: 401 }) : Response.json({ stopped: true }));
-    await vi.advanceTimersByTimeAsync(25_000);
-    expect(onErrorCode).toHaveBeenCalledWith("SHARE_ENDED");
-    expect(onState).toHaveBeenLastCalledWith("error", "Lượt chia sẻ đã hết hạn hoặc đã bị thu hồi.");
+    request.mockImplementation(async (url) => String(url).endsWith("/renew") ? Response.json({ code }, { status }) : Response.json({ stopped: true }));
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(onErrorCode).toHaveBeenCalledWith(code);
+    expect(request.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(false);
+    expect(onState).toHaveBeenLastCalledWith("error", message);
     expect(Peer.instances[0]!.close).toHaveBeenCalledOnce();
     expect(new CameraLiveError("SHARE_SCOPE_DENIED").message).toBe("Lượt chia sẻ không cho phép thao tác này.");
+  });
+
+  it.each([
+    { code: "SHARE_ENDED", status: 401, expectedDeletes: 0 },
+    { code: "SESSION_NOT_FOUND", status: 404, expectedDeletes: 0 },
+    { code: "SESSION_OWNER_MISMATCH", status: 403, expectedDeletes: 1 },
+    { code: "AUTH_UNAVAILABLE", status: 503, expectedDeletes: 1 },
+  ])("seeking with $code only releases a session the gateway may still hold", async ({ code, status, expectedDeletes }) => {
+    const connection = new CameraLiveConnection({ recorderId, channel: 3, accessToken: shareToken, playback, onStream: vi.fn(), onState: vi.fn() });
+    await connection.start();
+    request.mockResolvedValueOnce(Response.json({ code }, { status }));
+    await expect(connection.seek(Date.parse("2026-11-10T01:10:00Z"), 2)).rejects.toMatchObject({ code });
+    await connection.stop();
+    expect(request.mock.calls.filter(([, init]) => init?.method === "DELETE")).toHaveLength(expectedDeletes);
+    expect(Peer.instances[0]!.close).toHaveBeenCalledOnce();
+  });
+
+  it("only checks the share while a viewer is playing and never starts overlapping renewals", async () => {
+    const connection = new CameraLiveConnection({ recorderId, channel: 3, accessToken: shareToken, playback, onStream: vi.fn(), onState: vi.fn() });
+    const renewals = () => request.mock.calls.filter(([url]) => String(url).endsWith("/renew")).length;
+    await cameraLiveCapabilities(recorderId, new AbortController().signal, shareToken);
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(renewals()).toBe(0);
+    await connection.start();
+    let finish!: (response: Response) => void;
+    request.mockImplementationOnce(() => new Promise<Response>((resolve) => { finish = resolve; }));
+    await vi.advanceTimersByTimeAsync(3_999);
+    expect(renewals()).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(renewals()).toBe(1);
+    await vi.advanceTimersByTimeAsync(8_000);
+    expect(renewals()).toBe(1);
+    finish(Response.json({ expiresAt: Date.now() + 75_000 }));
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect(renewals()).toBe(2);
+    await connection.stop();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(renewals()).toBe(2);
+    expect(auth.getSession).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])("keeps the staff renewal interval at 25 seconds (playback %s)", async (recorded) => {
+    const connection = new CameraLiveConnection({ recorderId, channel: 3, ...(recorded ? { playback } : {}), onStream: vi.fn(), onState: vi.fn() });
+    const renewals = () => request.mock.calls.filter(([url]) => String(url).endsWith("/renew")).length;
+    await connection.start();
+    await vi.advanceTimersByTimeAsync(24_999);
+    expect(renewals()).toBe(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(renewals()).toBe(1);
+    await connection.stop();
   });
 
   it("does not retry a scope denial and refuses an empty share token without calling the gateway", async () => {
