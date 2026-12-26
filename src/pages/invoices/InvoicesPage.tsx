@@ -51,8 +51,11 @@ const InvoiceDetailModal = deferDialog(() => import("@/components/invoices/Invoi
 const ChangeBreakdownDialog = deferDialog(() => import("@/components/invoices/ChangeBreakdownDialog"));
 const DepositBreakdownDialog = deferDialog(() => import("@/components/invoices/DepositBreakdownDialog"));
 import InvoiceRoundingReportButton from '@/components/invoices/InvoiceRoundingReportButton';
+import { InvoiceLossReportButton } from '@/components/invoices/InvoiceLoss';
+import { useInvoiceLosses } from '@/hooks/useInvoiceLosses';
 
 const InvoicesDesktopPage = () => {
+  const losses = useInvoiceLosses();
   // Filters — giữ qua F5 trong cùng tab (sessionStorage)
   const [filters, setFilters] = usePersistedState<InvoiceFilters>('flt:invoices:filters', {});
 
@@ -258,7 +261,7 @@ const InvoicesDesktopPage = () => {
 
   const handleToggleSelectAll = useCallback(() => {
     const selectableIds = invoices
-      .filter((inv) => (inv.paid_amount ?? 0) === 0)
+      .filter((inv) => inv.status !== 'CANCELLED' && (inv.paid_amount ?? 0) === 0)
       .map((inv) => inv.id);
     setSelectedIds((prev) => (prev.length === selectableIds.length ? [] : selectableIds));
   }, [invoices]);
@@ -355,7 +358,8 @@ const InvoicesDesktopPage = () => {
 
           {/* Filters */}
           <InvoiceListFilters filters={filters} onFiltersChange={handleFiltersChange} />
-          <div className="mb-3 flex justify-end">
+          <div className="mb-3 flex flex-wrap justify-end gap-2">
+            <InvoiceLossReportButton />
             <InvoiceRoundingReportButton billingMonth={filters.billing_month} buildingId={filters.building_id || (filters.building_ids?.length === 1 ? filters.building_ids[0] : undefined)} />
           </div>
 
@@ -401,6 +405,7 @@ const InvoicesDesktopPage = () => {
             ) : (
               <>
                 <InvoiceListTable
+                  losses={losses.data?.latest}
                   invoices={invoices}
                   selectedIds={selectedIds}
                   onToggleSelect={handleToggleSelect}
@@ -413,7 +418,7 @@ const InvoicesDesktopPage = () => {
                   onViewHistory={handleViewHistory}
                   // Phục hồi mở cho ai có quyền huỷ (RPC chỉ đòi invoices.edit)
                   // — bài học vụ Joey 31/08: tự bấm nhầm phải tự cứu được.
-                  onRestore={ctx?.isSuper || canCancel ? handleRestore : undefined}
+                  onRestore={losses.isSuccess && (ctx?.isSuper || canCancel) ? handleRestore : undefined}
                   onForceCancel={ctx?.isSuper ? handleForceCancel : undefined}
                   isSuper={!!ctx?.isSuper}
                   columnVisibility={columnVisibility}

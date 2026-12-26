@@ -36,6 +36,8 @@ interface RelatedVoucher {
 }
 
 interface Props {
+  lossControl?: React.ReactNode;
+  closedLoss?: boolean;
   invoice: InvoiceWithRelations;
   relatedVouchers: RelatedVoucher[];
   onBack: () => void;
@@ -91,6 +93,8 @@ const voucherAmount = (v: RelatedVoucher): number =>
  * props (dialog/mutation do page giữ). Scope .cm-stage/.cm-app, ngoài MainLayout.
  */
 export function InvoiceDetailMobile({
+  lossControl,
+  closedLoss,
   invoice,
   relatedVouchers,
   onBack,
@@ -127,6 +131,7 @@ export function InvoiceDetailMobile({
   const st = STATUS[invoice.status] ?? STATUS.DRAFT;
   const showStatusBadge = invoice.status !== "APPROVED";
   const isOverdue =
+    !closedLoss && invoice.status !== "CANCELLED" &&
     invoice.status !== "PAID" &&
     !!invoice.due_date &&
     new Date(invoice.due_date) < new Date();
@@ -146,7 +151,7 @@ export function InvoiceDetailMobile({
 
   const total = invoice.total_amount || 0;
   const paid = invoice.paid_amount || 0;
-  const outstanding = total - paid;
+  const outstanding = closedLoss || invoice.status === "CANCELLED" ? 0 : total - paid;
   const totalReceived = relatedVouchers
     .filter((v) => v.type === "INCOME")
     .reduce((s, v) => s + voucherAmount(v), 0);
@@ -210,6 +215,7 @@ export function InvoiceDetailMobile({
               )}
             </div>
 
+            {lossControl}
             {/* Thông tin hoá đơn */}
             <div className="cd-card">
               <div className="cd-card-h">
@@ -223,7 +229,7 @@ export function InvoiceDetailMobile({
                     style={{ color: st.c, background: st.bg, borderColor: st.line }}
                   >
                     <span className="bd" style={{ background: st.c }} />
-                    {st.label}
+                    {closedLoss ? 'Không thu hồi được' : st.label}
                   </span>
                 )}
               </div>

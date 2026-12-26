@@ -16,10 +16,10 @@ còn Edge Function (Deno), `services/` và `infra/` nằm ngoài hoàn toàn.
 
 | Chỉ số | Giá trị |
 |---|---|
-| RPC được gọi từ mã nguồn | 453 |
-| Hàm trong catalog (public + api) | 1823 |
-| File mã nguồn đã quét | 3729 |
-| SECURITY DEFINER | 417 |
+| RPC được gọi từ mã nguồn | 455 |
+| Hàm trong catalog (public + api) | 1825 |
+| File mã nguồn đã quét | 3738 |
+| SECURITY DEFINER | 419 |
 | **Gọi mà server KHÔNG CÓ** | **0** |
 
 ## Theo mức rủi ro
@@ -27,10 +27,10 @@ còn Edge Function (Deno), `services/` và `infra/` nằm ngoài hoàn toàn.
 | Mức | Số RPC | Nghĩa là |
 |---|---|---|
 | thường | 359 | còn lại |
-| tiền | 93 | có nơi gọi nằm trong màn tiền — sai là sai sổ sách |
+| tiền | 95 | có nơi gọi nằm trong màn tiền — sai là sai sổ sách |
 | hạ tầng | 1 | nơi gọi thuộc Network Center |
 
-## 93 RPC chạm TIỀN
+## 95 RPC chạm TIỀN
 
 Đây là danh sách đáng đọc nhất trong trang này: mỗi dòng là một đường ghi hoặc
 đọc có thể làm lệch số trên sổ.
@@ -73,6 +73,8 @@ còn Edge Function (Deno), `services/` và `infra/` nằm ngoài hoàn toàn.
 | `invoice_adjustment_build_v1` |  | hooks/useInvoices.ts |
 | `invoice_amount_parts_v1` |  | hooks/useInvoiceAmountParts.ts |
 | `invoice_list_v1` |  | hooks/useInvoices.ts |
+| `invoice_loss_action_v1` | ✔ | hooks/useInvoiceLosses.ts |
+| `invoice_loss_report_v1` | ✔ | hooks/useInvoiceLosses.ts |
 | `invoice_refundable_v1` | ✔ | lib/invoiceRefundable.ts |
 | `invoice_statistics_v3` |  | hooks/useInvoices.ts |
 | `is_admin` | ✔ | hooks/useIsAdmin.ts, supabase/functions/salary-v5-jobs/index.ts |

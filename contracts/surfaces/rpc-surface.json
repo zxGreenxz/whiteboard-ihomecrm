@@ -1,21 +1,21 @@
 {
   "$comment": "BỀ MẶT RPC — hợp đồng ở biên TypeScript ↔ PostgreSQL, nơi mà không có nó thì hợp đồng chỉ là một chuỗi ký tự. Sinh từ HAI nguồn (call site trong mã nguồn + catalog live đã normalize) theo plan §P1.7; KHÔNG sinh từ văn bản migration vì 628 file không khớp ledger chính xác. Chỉ ghi RPC ĐANG ĐƯỢC GỌI: ghi cả 1040 hàm sẽ tạo file đổi theo mọi migration nội bộ và người ta sẽ ngừng đọc diff của nó. Sinh bởi scripts/generate-rpc-surface.mjs; kiểm bởi scripts/check-rpc-surface.mjs.",
   "generatedFrom": {
-    "sourceCallSites": 3729,
-    "catalogFunctions": 1823,
+    "sourceCallSites": 3738,
+    "catalogFunctions": 1825,
     "schemas": [
       "public",
       "api"
     ]
   },
   "counts": {
-    "calledRpcs": 453,
+    "calledRpcs": 455,
     "byRisk": {
       "normal": 359,
-      "financial": 93,
+      "financial": 95,
       "infrastructure": 1
     },
-    "securityDefiner": 417
+    "securityDefiner": 419
   },
   "missingOnServer": [],
   "rpcs": {
@@ -3398,6 +3398,46 @@
       ],
       "callers": [
         "src/hooks/useInvoices.ts"
+      ],
+      "risk": "financial"
+    },
+    "invoice_loss_action_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_organization_id uuid, p_invoice_id uuid, p_request_id uuid, p_action text, p_amount numeric, p_reason text, p_evidence text",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useInvoiceLosses.ts"
+      ],
+      "risk": "financial"
+    },
+    "invoice_loss_report_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_organization_id uuid",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useInvoiceLosses.ts"
       ],
       "risk": "financial"
     },

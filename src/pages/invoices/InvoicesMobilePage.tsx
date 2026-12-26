@@ -30,6 +30,8 @@ import GenerateInvoiceDialog from "@/components/invoices/GenerateInvoiceDialog";
 import ChangeBreakdownDialog from "@/components/invoices/ChangeBreakdownDialog";
 import DepositBreakdownDialog from "@/components/invoices/DepositBreakdownDialog";
 import InvoiceRoundingReportButton from "@/components/invoices/InvoiceRoundingReportButton";
+import { InvoiceLossReportButton } from "@/components/invoices/InvoiceLoss";
+import { useInvoiceLosses } from "@/hooks/useInvoiceLosses";
 
 const fmtBillingMonth = (m: string | null | undefined) => {
   if (!m) return null;
@@ -151,6 +153,7 @@ export default function InvoicesMobilePage() {
 
   const { data: perms } = useMyPermissions();
   const canCreate = canUse(perms, "invoices", "create");
+  const losses = useInvoiceLosses();
 
   return (
     <div className="cm-stage">
@@ -184,7 +187,10 @@ export default function InvoicesMobilePage() {
           </div>
 
           <div className="mbody">
-            <InvoiceRoundingReportButton buildingId={buildingId} className="mb-3 w-full" />
+            <div className="mb-3 flex flex-wrap gap-2">
+              <InvoiceLossReportButton />
+              <InvoiceRoundingReportButton buildingId={buildingId} />
+            </div>
             <div className="lfilter">
               {STAT_TABS.map((t) => (
                 <button
@@ -258,6 +264,7 @@ export default function InvoicesMobilePage() {
                 {rows.map((inv) => {
                   const s = STATUS[inv.status] ?? STATUS.DRAFT;
                   const cancelled = inv.status === "CANCELLED";
+                  const loss = losses.data?.latest.get(inv.id);
                   const bld = inv.building?.name?.trim();
                   const room = inv.room?.name?.trim();
                   const apt =
@@ -279,11 +286,12 @@ export default function InvoicesMobilePage() {
                               style={{ color: s.c, background: s.bg, borderColor: s.line }}
                             >
                               <span className="bd" style={{ background: s.c }} />
-                              {s.label}
+                              {loss?.status === 'APPROVED' ? 'Không thu hồi được' : s.label}
                             </span>
                           )}
                         </div>
                         <div className="lrow-sub">
+                          {loss?.status === 'PENDING' && 'Nợ chờ chủ duyệt · '}
                           {billing ? `Kỳ ${billing}` : "—"}
                           {inv.invoice_number ? ` · ${inv.invoice_number}` : ""}
                           {` · Đã thu ${compact(inv.paid_amount || 0)}`}

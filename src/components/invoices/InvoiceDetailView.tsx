@@ -27,6 +27,8 @@ import {
   Ban,
 } from 'lucide-react';
 import { useInvoice, useCancelInvoice, useRestoreInvoice } from '@/hooks/useInvoices';
+import { useInvoiceLosses } from '@/hooks/useInvoiceLosses';
+import { InvoiceLossControl } from './InvoiceLoss';
 import { useMyContext } from '@/hooks/useMyContext';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { canUse } from '@/lib/permissionPages';
@@ -169,6 +171,7 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
   const [lightboxIdx, setLightboxIdx] = useState<number | null>(null);
 
   const invoiceQuery = useInvoice(id || '');
+  const losses = useInvoiceLosses();
   const {data:invoice,isLoading}=invoiceQuery;
   const cancelMutation = useCancelInvoice();
   const restoreMutation = useRestoreInvoice();
@@ -253,7 +256,17 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
 
   const total = invoice.total_amount || 0;
   const paid = invoice.paid_amount || 0;
-  const outstandingAmount = total - paid;
+  const loss = losses.data?.latest.get(invoice.id);
+  const closedLoss = loss?.status === 'APPROVED';
+  const closed = closedLoss || invoice.status === 'CANCELLED';
+  const canPrint = !closedLoss && (!closed || (losses.isSuccess && !losses.isFetching));
+  const outstandingAmount = closed ? 0 : total - paid;
+  const lossEligible = ['APPROVED','OVERDUE','PARTIAL_PAID'].includes(invoice.status) && outstandingAmount > 0 && paid >= 0;
+  const lossControl = losses.isError && (lossEligible || invoice.status === 'CANCELLED')
+    ? <Button variant="outline" size="sm" onClick={() => void losses.refetch()}>Tải lại đề nghị công nợ</Button>
+    : losses.data && (loss || lossEligible) ? <InvoiceLossControl
+      target={{row: loss, amount: outstandingAmount, invoiceId: invoice.id, number: invoice.invoice_number || 'Hóa đơn'}}
+      owner={losses.data.owner} canRequest={lossEligible && (canEditPerm || canRecordPaymentPerm)} /> : null;
 
   // hermes-parity:begin invoice-detail
   const voucherAmount = (v: RelatedVoucher): number =>
@@ -280,7 +293,7 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
     .filter((v) => v.type === 'EXPENSE')
     .reduce((s, v) => s + voucherAmount(v), 0);
   // hermes-parity:end invoice-detail
-  const isOverdue = invoice.status !== 'PAID' && invoice.due_date && new Date(invoice.due_date) < new Date();
+  const isOverdue = !closed && invoice.status !== 'PAID' && invoice.due_date && new Date(invoice.due_date) < new Date();
 
   const handleCancel = () => {
     if (confirm('Huỷ hoá đơn này? Hoá đơn sẽ chuyển vào mục "Đã huỷ" và có thể phục hồi khi cần.')) {
@@ -323,7 +336,7 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
   const moHopTien = () => { setHopHoan(payIsRefund); setPaymentDialogOpen(true); };
   // Thu vượt thì hoá đơn đã sang PAID: hiện nút theo số máy chủ nói còn hoàn được, không theo trạng thái.
   const showPay =
-    canRecordPaymentPerm &&
+    !closedLoss && canRecordPaymentPerm &&
     (canHoan ||
       (!daThuVuot(invoice) &&
         (invoice.status === 'APPROVED' ||
@@ -332,13 +345,13 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
   // HĐ chưa thu tiền dùng sửa thường; HĐ đã thu tiền dùng luồng điều chỉnh
   // bất biến. Cả hai đều cần quyền invoices.edit và không áp dụng cho HĐ huỷ.
   const showEditBtn =
-    canEditPerm && canOpenInvoiceEditor(invoice);
+    !closed && canEditPerm && canOpenInvoiceEditor(invoice);
   // canCancelInvoice thêm điều kiện paid_amount=0 — RPC cancel KHÔNG guard ở DB.
-  const showCancelBtn = canCancelPerm && canCancelInvoice(invoice);
+  const showCancelBtn = !closed && canCancelPerm && canCancelInvoice(invoice);
   // Phục hồi mở cho ai có quyền huỷ (RPC restore chỉ đòi invoices.edit) —
   // bài học vụ Joey 31/08: tự bấm nhầm phải tự cứu được.
   const showRestoreBtn =
-    invoice.status === 'CANCELLED' && (!!ctx?.isSuper || canCancelPerm);
+    invoice.status === 'CANCELLED' && losses.isSuccess && !closedLoss && (!!ctx?.isSuper || canCancelPerm);
   const showQR = !!invoice.contract_id && invoice.contract?.status !== 'TERMINATED';
 
   // Dialog thanh toán / in / sửa / QR — dùng chung cả 2 layout.
@@ -357,11 +370,11 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
           invoice={invoice}
         />
       )}
-      <PrintInvoiceDialog
+      {canPrint && <PrintInvoiceDialog
         open={printDialogOpen}
         onOpenChange={setPrintDialogOpen}
         invoice={invoice}
-      />
+      />}
       <EditInvoiceDialog
         open={editDialogOpen}
         onOpenChange={setEditDialogOpen}
@@ -387,6 +400,8 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
     return (
       <Suspense fallback={null}>
         <InvoiceDetailMobile
+          lossControl={lossControl}
+          closedLoss={closedLoss}
           invoice={invoice}
           relatedVouchers={relatedVouchers as never}
           onBack={onBack}
@@ -481,7 +496,7 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
   }
   paymentRows.sort((a, b) => a.sortAt.localeCompare(b.sortAt));
 
-  const statusPill = STATUS_PILL[invoice.status] ?? null;
+  const statusPill = closedLoss ? null : STATUS_PILL[invoice.status] ?? null;
   const dueLabel = fmtItemDay(invoice.due_date) ?? '';
   const paidDayLabel = fmtItemDay(invoice.paid_date) ?? '';
 
@@ -490,8 +505,8 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
   // "cần trả khách"); thu vượt (paid > total) xét TRƯỚC nhánh PAID vì DB vẫn
   // đánh dấu PAID khi khách trả dư — không được nói "đã thu đủ" khi đang nợ khách.
   const note: { text: string; cls: string; Icon: typeof CheckCircle } =
-    invoice.status === 'CANCELLED'
-      ? { text: 'Hoá đơn đã huỷ', cls: 'text-[#b91c1c]', Icon: Ban }
+    closed
+      ? { text: closedLoss ? 'Không thu hồi được' : 'Hoá đơn đã huỷ', cls: 'text-[#b91c1c]', Icon: Ban }
       : total < 0
         ? outstandingAmount < 0
           ? {
@@ -606,6 +621,7 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
             <div className="min-w-[8px] flex-1" />
 
             <div className="flex flex-wrap items-center gap-2">
+              {lossControl}
               {showPay && (
                 <Button
                   variant="default"
@@ -619,14 +635,14 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
                 </Button>
               )}
 
-              <Button
+              {canPrint && <Button
                 variant="outline"
                 className="h-10 rounded-lg px-[14px] text-[14px] font-semibold"
                 onClick={() => setPrintDialogOpen(true)}
               >
                 <Printer className="mr-[7px] h-4 w-4" />
                 In hóa đơn
-              </Button>
+              </Button>}
 
               {showQR && (
                 <Button
