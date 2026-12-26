@@ -16,10 +16,10 @@ còn Edge Function (Deno), `services/` và `infra/` nằm ngoài hoàn toàn.
 
 | Chỉ số | Giá trị |
 |---|---|
-| RPC được gọi từ mã nguồn | 453 |
+| RPC được gọi từ mã nguồn | 452 |
 | Hàm trong catalog (public + api) | 1825 |
-| File mã nguồn đã quét | 3739 |
-| SECURITY DEFINER | 417 |
+| File mã nguồn đã quét | 3740 |
+| SECURITY DEFINER | 416 |
 | **Gọi mà server KHÔNG CÓ** | **0** |
 
 ## Theo mức rủi ro
@@ -27,10 +27,10 @@ còn Edge Function (Deno), `services/` và `infra/` nằm ngoài hoàn toàn.
 | Mức | Số RPC | Nghĩa là |
 |---|---|---|
 | thường | 359 | còn lại |
-| tiền | 93 | có nơi gọi nằm trong màn tiền — sai là sai sổ sách |
+| tiền | 92 | có nơi gọi nằm trong màn tiền — sai là sai sổ sách |
 | hạ tầng | 1 | nơi gọi thuộc Network Center |
 
-## 93 RPC chạm TIỀN
+## 92 RPC chạm TIỀN
 
 Đây là danh sách đáng đọc nhất trong trang này: mỗi dòng là một đường ghi hoặc
 đọc có thể làm lệch số trên sổ.
@@ -81,7 +81,6 @@ còn Edge Function (Deno), `services/` và `infra/` nằm ngoài hoàn toàn.
 | `list_receiving_cashbook_settings_v1` | ✔ | hooks/useReceivingCashbooks.ts |
 | `lock_salary_month_v2` | ✔ | hooks/useManagerSalary.ts |
 | `manager_salary_payout_v1` | ✔ | hooks/income-expenses/specialized.ts |
-| `mark_overdue_invoices_v1` | ✔ | hooks/useInvoices.ts |
 | `personal_finance_bootstrap` | ✔ | hooks/personal-finance/usePersonalFinance.ts |
 | `personal_finance_mutate` | ✔ | hooks/personal-finance/usePersonalFinance.ts |
 | `personal_finance_snapshot` |  | hooks/personal-finance/usePersonalFinance.ts |

@@ -1,3 +1,4 @@
+import type { InvoiceDueFields } from './invoiceOverdueCheck';
 import { diffDaysISO } from './vnDate';
 import { PublicRequestError } from './publicFeedback';
 type Item = {
@@ -14,18 +15,13 @@ type Item = {
   to_date: string | null;
 };
 
-type PublicInvoice = {
+type PublicInvoice = InvoiceDueFields & {
   id: string;
   invoice_number: string | null;
   billing_month: string | null;
   issue_date: string | null;
-  due_date: string | null;
-  business_date?: string | null;
-  status: string;
   subtotal: number | null;
   discount_amount: number | null;
-  total_amount: number | null;
-  paid_amount: number | null;
   remaining_amount: number | null;
   previous_debt: number | null;
   items: Item[];
@@ -77,11 +73,4 @@ export function parsePublicInvoice(value: unknown): PublicPayload | null {
   return value as PublicPayload;
 }
 
-// Ngày của tổ chức đến từ cùng phản hồi với hóa đơn. Bản RPC cũ chỉ có trạng thái.
-export function publicInvoiceOverdue(invoice: Pick<PublicInvoice, 'status' | 'due_date' | 'business_date' | 'total_amount' | 'paid_amount'>): boolean {
-  // Cùng điều kiện với public.is_overdue trên hóa đơn công khai đã phát hành.
-  if (!invoice.due_date || ['PAID', 'CANCELLED'].includes(invoice.status)
-    || (invoice.paid_amount ?? 0) >= (invoice.total_amount ?? 0)) return false;
-  if (!invoice.business_date) return invoice.status === 'OVERDUE';
-  return (diffDaysISO(invoice.business_date, invoice.due_date) ?? 0) > 0;
-}
+export { publicInvoiceOverdue } from './invoiceOverdueCheck';

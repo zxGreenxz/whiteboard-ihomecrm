@@ -131,6 +131,10 @@ Trigger/RPC recompute tổng hợp các payment hợp lệ và điều chỉnh l
 
 Từ 15/09/2026 (migration `hoa_don_guard_huy_no_keo_subtotal_ngay`) thứ tự nhánh là: đủ tiền → `PAID`; còn thiếu nhưng đã thu được đồng nào → `PARTIAL_PAID`; **chưa thu đồng nào** và quá hạn → `OVERDUE`. Trước đó nhánh `OVERDUE` đứng trên nên hoá đơn đã thu một phần mà quá hạn không bao giờ đạt được `PARTIAL_PAID`.
 
+Mở danh sách trên máy tính hoặc điện thoại chỉ đọc. Lịch riêng `invoice-overdue-by-org` bắt đầu lúc 00:05 theo ngày từng công ty đang hoạt động và chạy bù sau mỗi 15 phút. Chỉ hóa đơn `APPROVED` chưa xóa, chưa thu đồng nào và có ngày đến hạn trước hôm nay mới chuyển sang `OVERDUE`. Hóa đơn đang khóa được xét lại ở lượt sau. Việc chuyển trạng thái không lập phiếu, thu tiền, tính phạt hay gửi thông báo.
+
+Theo dõi `cron.job_run_details` và cảnh báo `invoice-overdue` trong nhật ký PostgreSQL. Một công ty lỗi có thể được thử lại trong khi các công ty khác vẫn cập nhật thành công. RPC cũ còn để tương thích với phiên ứng dụng cũ. Nếu cần tạm dừng, tạo migration mới theo quy trình để tắt lịch và đối chiếu theo từng hóa đơn trước khi điều chỉnh.
+
 Hệ quả cho báo cáo: **lọc `status = 'OVERDUE'` không còn đếm đủ hoá đơn quá hạn**. Dùng cột suy `is_overdue` (computed column của PostgREST: `?select=*,is_overdue`), nó đúng cho cả hoá đơn `PARTIAL_PAID` lẫn `APPROVED` và đo "hôm nay" theo múi giờ của tổ chức.
 
 ## 7. Hoàn tác và hoàn trả
