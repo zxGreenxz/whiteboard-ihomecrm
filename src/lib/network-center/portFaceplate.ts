@@ -13,6 +13,8 @@ const SOCKET_PATTERNS = [
   /^(qsfp)(?:28|56(?:-dd)?|plus)?-?(\d+(?:-\d+)*)?$/i,
 ];
 const SOCKET_ORDER = ["ether", "combo", "sfp", "qsfp"];
+// Dùng chung bộ so sánh số cho cả hạm đội, kể cả cổng nhiều làn như 1-2 và 1-10.
+const socketOrder = new Intl.Collator("en", { numeric: true });
 
 export interface FaceplatePort {
   id: string;
@@ -21,7 +23,7 @@ export interface FaceplatePort {
   /** Tên người vận hành đặt, kèm tên gốc khi hai tên khác hẳn nhau. */
   name: string;
   role: InterfaceRecord["role"];
-  isUp: boolean;
+  isUp: boolean | null;
 }
 
 export interface RouterFaceplateView {
@@ -38,35 +40,39 @@ export interface RouterFaceplateView {
  * theo tên, vì không có căn cứ để loại cái nào.
  */
 export function describeFaceplate(interfaces: InterfaceRecord[]): RouterFaceplateView {
-  const sockets = interfaces.flatMap((item) => {
+  const sockets: { item: InterfaceRecord; rank: number; position: string; label: string }[] = [];
+  for (const item of interfaces) {
     const source = (item.key ?? item.name).trim();
-    const match = SOCKET_PATTERNS.map((pattern) => pattern.exec(source)).find(Boolean);
-    if (!match) return [];
-    const kind = (match[1] ?? "").toLowerCase();
-    const number = match[2] ?? "";
-    return [{
-      item,
-      rank: SOCKET_ORDER.indexOf(kind),
-      position: number,
-      label: kind === "ether" ? number : `${kind.toUpperCase()}${number}`,
-    }];
-  });
+    for (const pattern of SOCKET_PATTERNS) {
+      const match = pattern.exec(source);
+      if (!match?.[1]) continue;
+      const kind = match[1].toLowerCase();
+      const number = match[2] ?? "";
+      sockets.push({
+        item,
+        rank: SOCKET_ORDER.indexOf(kind),
+        position: number,
+        label: kind === "ether" ? number : `${kind.toUpperCase()}${number}`,
+      });
+      break;
+    }
+  }
   const toPort = (item: InterfaceRecord, label: string): FaceplatePort => ({
     id: item.id,
     label,
     name: item.key && !item.name.startsWith(item.key) ? `${item.name} (${item.key})` : item.name,
     role: item.role,
-    isUp: item.status === "up",
+    isUp: item.status === "unknown" ? null : item.status === "up",
   });
   const ports = sockets.length > 0
     ? sockets
       .sort((left, right) => left.rank - right.rank
-        || left.position.localeCompare(right.position, "en", { numeric: true }))
+        || socketOrder.compare(left.position, right.position))
       .map(({ item, label }) => toPort(item, label))
     : interfaces.map((item) => toPort(item, item.name));
   return {
     ports,
-    upCount: ports.filter((port) => port.isUp).length,
+    upCount: ports.reduce((count, port) => count + Number(port.isUp), 0),
     virtualCount: interfaces.length - ports.length,
   };
 }

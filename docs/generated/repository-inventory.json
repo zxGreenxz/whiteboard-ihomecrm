@@ -1,9 +1,9 @@
 {
   "$comment": "Sinh bởi scripts/generate-repository-inventory.mjs. Con số khongPhanLoaiDuoc là MỘT PHẦN CỦA KẾT QUẢ: quét không dùng AST nên có phần không giải được biến, và làm tròn nó xuống sẽ biến \"chưa đo\" thành \"không có\".",
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
-  "tongSoFileTest": 2325,
-  "soFileDocBangFs": 579,
-  "tongLoiGoi": 1543,
+  "tongSoFileTest": 2329,
+  "soFileDocBangFs": 580,
+  "tongLoiGoi": 1549,
   "khongPhanLoaiDuoc": 692,
   "theoLoai": {
     "ma-nguon": {
@@ -19,7 +19,7 @@
       "moTa": "Đọc tài liệu/asset."
     },
     "sql": {
-      "soFile": 251,
+      "soFile": 252,
       "moTa": "Đọc migration/SQL. Thường hợp lệ: SQL không import được, và nội dung CHÍNH LÀ hợp đồng."
     },
     "powershell": {
@@ -516,6 +516,14 @@
         "sql": 1
       },
       "khongPhanLoaiDuoc": 4
+    },
+    {
+      "file": "scripts/__tests__/network-center-fleet-details.test.mjs",
+      "soGoi": 6,
+      "loai": {
+        "sql": 6
+      },
+      "khongPhanLoaiDuoc": 0
     },
     {
       "file": "scripts/org-context-repair/sealed-artifact.test.mjs",

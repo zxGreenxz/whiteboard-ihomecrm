@@ -11,17 +11,20 @@ import {
   SlidersHorizontal,
   Users,
 } from "lucide-react";
-import { Fragment, useEffect, useRef, useSyncExternalStore } from "react";
+import { Fragment, lazy, Suspense, useEffect, useRef, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Button } from "@/components/ui/button";
+import { networkFeedback } from "@/lib/network-center/feedback";
 import type { NetworkCenterController } from "@/hooks/network-center/useNetworkCenter";
 import type { NetworkBuilding } from "@/lib/network-center/contracts";
-import { NETWORK_CENTER_TABS, isNetworkCenterTab, type NetworkCenterTab } from "@/lib/network-center/model";
+import { NETWORK_CENTER_TABS, resolveNetworkCenterTab, type NetworkCenterTab } from "@/lib/network-center/model";
+import { NetworkCenterSectionLoading } from "./NetworkCenterStates";
+import { useWideNav } from "./networkViewport";
 import { AuditTab } from "./tabs/AuditTab";
 import { BackupsTab } from "./tabs/BackupsTab";
 import { ChangesTab } from "./tabs/ChangesTab";
-import { CamerasTab } from "./tabs/CamerasTab";
 import { ClientsTab } from "./tabs/ClientsTab";
 import { ConfigurationTab } from "./tabs/ConfigurationTab";
 import { IncidentsTab } from "./tabs/IncidentsTab";
@@ -29,6 +32,8 @@ import { InterfacesTab } from "./tabs/InterfacesTab";
 import { OverviewTab } from "./tabs/OverviewTab";
 import { SettingsTab } from "./tabs/SettingsTab";
 import { TopologyTab } from "./tabs/TopologyTab";
+
+const CamerasTab = lazy(() => import("./tabs/CamerasTab").then(({ CamerasTab }) => ({ default: CamerasTab })));
 
 /** `group` chỉ ghi ở mục đầu nhóm: chia 11 mục thành ba cụm việc cho dễ tìm. */
 const TAB_DISPLAY: Record<NetworkCenterTab, { icon: typeof Network; group?: string }> = {
@@ -45,22 +50,29 @@ const TAB_DISPLAY: Record<NetworkCenterTab, { icon: typeof Network; group?: stri
   settings: { icon: Settings },
 };
 
-/** Khớp mốc 1023px trong networkCenter.css: rộng thì thanh dọc, hẹp thì hàng cuộn ngang. */
-const WIDE_NAV = "(min-width: 1024px)";
-const matchWideNav = () => typeof window.matchMedia === "function" && window.matchMedia(WIDE_NAV).matches;
-const subscribeWideNav = (onChange: () => void) => {
-  if (typeof window.matchMedia !== "function") return () => undefined;
-  const query = window.matchMedia(WIDE_NAV);
-  query.addEventListener("change", onChange);
-  return () => query.removeEventListener("change", onChange);
-};
+function TabData({ query, children }: {
+  query: NetworkCenterController["tabQuery"];
+  children: ReactNode;
+}) {
+  if (query.isLoading) return <NetworkCenterSectionLoading />;
+  if (query.isError) {
+    return (
+      <section className="nc-panel">
+        <div role="alert" className="nc-form-error">
+          {networkFeedback(query.error, "tải được dữ liệu của mục này").description}{" "}
+          <Button variant="outline" disabled={query.isFetching} onClick={() => void query.refetch()}>Thử lại</Button>
+        </div>
+      </section>
+    );
+  }
+  return children;
+}
 
 export function BuildingTabs({ site, controller }: { site: NetworkBuilding; controller: NetworkCenterController }) {
   const [searchParams, setSearchParams] = useSearchParams();
-  const requestedTab = searchParams.get("tab");
-  const activeTab = isNetworkCenterTab(requestedTab) ? requestedTab : "overview";
+  const activeTab = resolveNetworkCenterTab(searchParams.get("tab"));
   // Hướng của thanh quyết định phím mũi tên: dọc dùng ↑ ↓, ngang dùng ← →.
-  const wideNav = useSyncExternalStore(subscribeWideNav, matchWideNav, () => false);
+  const wideNav = useWideNav();
   const rootRef = useRef<HTMLDivElement>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const shownTab = useRef(activeTab);
@@ -118,14 +130,18 @@ export function BuildingTabs({ site, controller }: { site: NetworkBuilding; cont
       </div>
       <TabsContent value="overview"><OverviewTab site={site} controller={controller} /></TabsContent>
       <TabsContent value="interfaces"><InterfacesTab site={site} isDemo={controller.isDemo} /></TabsContent>
-      <TabsContent value="clients"><ClientsTab site={site} isDemo={controller.isDemo} /></TabsContent>
+      <TabsContent value="clients"><TabData query={controller.tabQuery}><ClientsTab site={site} isDemo={controller.isDemo} /></TabData></TabsContent>
       <TabsContent value="topology"><TopologyTab site={site} controller={controller} isDemo={controller.isDemo} /></TabsContent>
-      <TabsContent value="cameras"><CamerasTab key={`${controller.actor.id}:${site.buildingId}`} site={site} controller={controller} /></TabsContent>
+      <TabsContent value="cameras">
+        <Suspense fallback={<NetworkCenterSectionLoading />}>
+          <CamerasTab site={site} controller={controller} />
+        </Suspense>
+      </TabsContent>
       <TabsContent value="incidents"><IncidentsTab site={site} controller={controller} /></TabsContent>
       <TabsContent value="configuration"><ConfigurationTab site={site} controller={controller} /></TabsContent>
       <TabsContent value="backups"><BackupsTab site={site} controller={controller} /></TabsContent>
-      <TabsContent value="changes"><ChangesTab site={site} isDemo={controller.isDemo} /></TabsContent>
-      <TabsContent value="audit"><AuditTab site={site} isDemo={controller.isDemo} /></TabsContent>
+      <TabsContent value="changes"><TabData query={controller.tabQuery}><ChangesTab site={site} isDemo={controller.isDemo} /></TabData></TabsContent>
+      <TabsContent value="audit"><TabData query={controller.tabQuery}><AuditTab site={site} isDemo={controller.isDemo} /></TabData></TabsContent>
       <TabsContent value="settings"><SettingsTab site={site} controller={controller} /></TabsContent>
     </Tabs>
   );
