@@ -49,6 +49,9 @@ describe("direct recording playback", () => {
       expect(output.runOnDemand).toContain({ sd: "min(854,iw)", hd: "min(1280,iw)", fullhd: "min(1920,iw)" }[quality]);
       expect(output.runOnDemand).toContain("'expr:gte(t,n_forced*0.5)'"); expect(output.runOnDemand).toContain("'passthrough'"); expect(output.runOnDemand).toContain("'1:90000'");
       expect(output.runOnDemand).toContain("setpts=(RTCTIME-RTCSTART)/(TB*1000000)");
+      // 90 kHz is the RTP clock, not a frame rate. Keep the arrival clock across speed changes.
+      expect(output.runOnDemand).toContain("'-x264-params' 'force-cfr=0'");
+      expect(output.runOnDemand).not.toMatch(/'-r'|fps=/u);
       expect(output.runOnDemand).not.toContain(recorder.password); expect(output.runOnDemand).not.toContain("10.0.0.1");
       await sources.remove(name);
       expect(request.mock.calls.slice(2).map(([url]) => String(url))).toEqual([`http://127.0.0.1:18897/v3/config/paths/delete/${name}`, `http://127.0.0.1:18897/v3/config/paths/delete/${name.replace("playback-", "playback-source-")}`]);

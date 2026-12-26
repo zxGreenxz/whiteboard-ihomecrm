@@ -93,7 +93,16 @@ export function playbackSources(request: typeof fetch, fatal: () => void, encode
           // The recorder clock burned into each frame stays unchanged.
           // Video only for a vendor whose advertised audio track may never deliver a packet (see transcodedAudio).
           const audio = vendor.capabilities.transcodedAudio ? ["-map", "0:a:0?", "-c:a", "libopus", "-ar", "48000", "-ac", "1", "-b:a", "32k", "-af", "asetpts=(RTCTIME-RTCSTART)/(TB*1000000),aresample=async=1:first_pts=0"] : ["-an"];
-          const command = [encoder, "-hide_banner", "-loglevel", "error", "-nostdin", "-threads", "1", "-filter_threads", "1", "-rtsp_transport", "tcp", "-timeout", "10000000", "-probesize", "32768", "-analyzeduration", "1", "-i", `rtsp://127.0.0.1:${ports.rtsp}/${input}`, "-map", "0:v:0", ...audio, "-c:v", "libx264", "-threads", "1", "-preset", "ultrafast", "-tune", "zerolatency", "-crf", "28", "-maxrate", `${bitrate}k`, "-bufsize", `${bitrate * 2}k`, "-pix_fmt", "yuv420p", "-g", "25", "-force_key_frames", "expr:gte(t,n_forced*0.5)", "-vf", `setpts=(RTCTIME-RTCSTART)/(TB*1000000)${scale}`, "-fps_mode", "passthrough", "-enc_time_base", "1:90000", "-f", "rtsp", "-rtsp_transport", "tcp", "-max_interleave_delta", "100000", "-muxdelay", "0.05", `rtsp://127.0.0.1:${ports.rtsp}/${name}`].map((arg) => `'${arg.replace(/'/gu, `'\\''`)}'`).join(" ");
+          // zerolatency forces a constant frame rate by default. With a 90 kHz time base some
+          // encoders exhaust the bitrate buffer and turn the picture grey. Let x264 use
+          // the actual receive timestamps, including after a change of playback speed.
+          const command = [
+            encoder, "-hide_banner", "-loglevel", "error", "-nostdin", "-threads", "1", "-filter_threads", "1", "-rtsp_transport", "tcp", "-timeout", "10000000", "-probesize", "32768", "-analyzeduration", "1", "-i", `rtsp://127.0.0.1:${ports.rtsp}/${input}`, "-map", "0:v:0", ...audio,
+            "-c:v", "libx264", "-threads", "1", "-preset", "ultrafast", "-tune", "zerolatency", "-x264-params", "force-cfr=0",
+            "-crf", "28", "-maxrate", `${bitrate}k`, "-bufsize", `${bitrate * 2}k`, "-pix_fmt", "yuv420p", "-g", "25", "-force_key_frames", "expr:gte(t,n_forced*0.5)",
+            "-vf", `setpts=(RTCTIME-RTCSTART)/(TB*1000000)${scale}`, "-fps_mode", "passthrough", "-enc_time_base", "1:90000",
+            "-f", "rtsp", "-rtsp_transport", "tcp", "-max_interleave_delta", "100000", "-muxdelay", "0.05", `rtsp://127.0.0.1:${ports.rtsp}/${name}`,
+          ].map((arg) => `'${arg.replace(/'/gu, `'\\''`)}'`).join(" ");
           await addPath(name, { source: "publisher", runOnDemand: command, runOnDemandRestart: false, runOnDemandStartTimeout: "10s", runOnDemandCloseAfter: "1s", record: false, maxReaders: 1 });
         }
         return name;
