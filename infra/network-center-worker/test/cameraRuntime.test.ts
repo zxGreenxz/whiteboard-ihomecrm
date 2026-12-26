@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { NetworkCenterApiClient } from "../src/apiClient.js";
 import { DahuaClient } from "../src/camera/dahuaClient.js";
-import type { CameraClientErrorCode } from "../src/camera/errors.js";
+import { CameraClientError, type CameraClientErrorCode } from "../src/camera/errors.js";
 import { HikvisionClient } from "../src/camera/hikvisionClient.js";
 import type { CameraSnapshot } from "../src/camera/types.js";
 import { CameraOutbox } from "../src/cameraOutbox.js";
@@ -141,15 +141,16 @@ describe("camera vendor selection", () => {
     expect(collector.client).toBeInstanceOf(HikvisionClient);
     expect(collector.openEventStream).toBeUndefined();
     expect(collector.authDeniedDelayMs).toBe(1_800_000);
-    expect(collector.holdAuthDeniedAcrossRebuild).toBe(true);
+    expect(cameraCollector({ ...hikvision, pollIntervalSeconds: 3600 }, hikvisionCredential).authDeniedDelayMs).toBe(3_600_000);
   });
 
   it.each(["KBVISION", "DAHUA", undefined])("keeps the Dahua client, its event stream and its 300 s wait for vendor %s", (vendor) => {
-    const collector = cameraCollector(vendor === undefined ? connection : { ...connection, vendor }, dahuaCredential);
+    const target = vendor === undefined ? connection : { ...connection, vendor };
+    const collector = cameraCollector(target, dahuaCredential);
     expect(collector.client).toBeInstanceOf(DahuaClient);
     expect(collector.openEventStream).toBeTypeOf("function");
     expect(collector.authDeniedDelayMs).toBe(300_000);
-    expect(collector.holdAuthDeniedAcrossRebuild).toBe(false);
+    expect(cameraCollector({ ...target, pollIntervalSeconds: 1800 }, dahuaCredential).authDeniedDelayMs).toBe(1_800_000);
   });
 
   it.each(["UNIVIEW", "hikvision", "HIKVISION ", "Dahua"])("refuses vendor %j instead of guessing a protocol", (vendor) => {
@@ -263,6 +264,7 @@ describe("camera runtime per vendor", { timeout: 30_000 }, () => {
     snapshot?: () => CameraSnapshot;
     lastFailure?: () => CameraClientErrorCode | null;
     productionCollector?: boolean;
+    refuseStream?: boolean;
     answer?: (payload: CameraIngest) => CameraIngestResult;
   }) {
     const clock = manualClock();
@@ -287,6 +289,7 @@ describe("camera runtime per vendor", { timeout: 30_000 }, () => {
         if (!selected.openEventStream) return { ...selected, client, ...lastFailure };
         // A stream that stays silent until shutdown: connected in name, never healthy.
         const openEventStream = async function* (signal: AbortSignal) {
+          if (input.refuseStream) throw new CameraClientError("AUTH_DENIED");
           await new Promise<void>((resolve) => { signal.addEventListener("abort", () => resolve(), { once: true }); });
         };
         return { ...selected, client, openEventStream, ...lastFailure };
@@ -355,9 +358,46 @@ describe("camera runtime per vendor", { timeout: 30_000 }, () => {
     expect(run.clock.requested).not.toContain(1_800_000);
   });
 
-  it("holds the Hikvision wait when the collector is rebuilt after an assignment outage", async () => {
+  it("respects a stream login refusal even when a shared polling time arrives earlier", async () => {
+    const run = await start({ list: async () => [{ ...connection, pollIntervalSeconds: 1800 }], refuseStream: true });
+    await eventually(() => expect(run.clock.requested).toContain(900_000));
+    await run.clock.advance(5000);
+    await eventually(() => expect(run.errors).toContainEqual({
+      message: "Camera event stream interrupted", context: { recorderId: connection.recorderId, code: "AUTH_DENIED" },
+    }));
+    await run.clock.advance(895_000);
+    expect(run.polls).toHaveLength(1);
+    await run.clock.advance(904_999);
+    expect(run.polls).toHaveLength(1);
+    await run.clock.advance(1);
+    await eventually(() => expect(run.polls).toHaveLength(2));
+    await eventually(() => expect(run.clock.requested).toContain(895_000));
+    expect(run.polls).toHaveLength(2);
+  });
+
+  it("extends a login hold from the original refusal if a refreshed assignment slows polling", async () => {
+    let interval = 60;
+    const run = await start({
+      list: async () => [{ ...connection, pollIntervalSeconds: interval }],
+      snapshot: denied, answer: () => ({ accepted: false, code: "42501" }),
+    });
+    await eventually(async () => expect(await run.saved(connection.recorderId)).toHaveLength(1));
+    await run.clock.advance(2000);
+    await eventually(() => expect(run.errors).toContainEqual({
+      message: "Camera telemetry delivery failed; saved batches retained", context: { recorderId: connection.recorderId, code: "42501" },
+    }));
+    interval = 1800;
+    await run.clock.advance(28_000);
+    await eventually(() => expect(run.clock.requested).toContain(1_770_000));
+    await run.clock.advance(270_000);
+    expect(run.polls).toHaveLength(1);
+  });
+
+  it.each([
+    ["Hikvision", hikvision], ["Dahua", { ...connection, vendor: "DAHUA", pollIntervalSeconds: 1800 }],
+  ] as const)("holds the %s wait when the collector is rebuilt after an assignment outage", async (_name, target) => {
     let outage = false;
-    const run = await start({ list: async () => { if (outage) throw new Error("edge unavailable"); return [hikvision]; }, snapshot: denied });
+    const run = await start({ list: async () => { if (outage) throw new Error("edge unavailable"); return [target]; }, snapshot: denied });
     await eventually(() => expect(run.clock.requested).toContain(1_800_000));
     const refreshes = () => run.clock.requested.filter((ms) => ms === 30_000).length;
     await eventually(() => expect(refreshes()).toBe(1));
