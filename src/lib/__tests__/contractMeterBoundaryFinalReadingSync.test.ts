@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 const BASE = ['supabase/migrations/20260928023413_contract_meter_boundaries.sql', 'supabase/migrations/20260928035400_contract_meter_followups.sql'];
 const SYNC = 'supabase/migrations/20261008025958_contract_meter_boundary_final_reading_sync.sql';
 const LATE = 'supabase/migrations/20261226023642_doi_soat_dien_quyet_toan_muon.sql';
+const LOSS = 'supabase/migrations/20261226034912_giu_doi_soat_dien_khi_dong_no.sql';
 const id = (n: number) => `00000000-0000-4000-8000-${n.toString().padStart(12, '0')}`;
 const org = id(1), actor = id(2), settler = id(3), building = id(4), otherBuilding = id(5);
 // Mỗi tình huống một phòng + một đồng hồ + một hợp đồng đã trả phòng.
@@ -97,6 +98,9 @@ beforeAll(async () => {
   await db.exec(readFileSync(SYNC, 'utf8'));
   await db.exec(readFileSync(LATE, 'utf8'));
   await db.exec(readFileSync(LATE, 'utf8'));
+  await db.exec('CREATE TABLE app_private.invoice_loss_requests(invoice_id uuid,organization_id uuid,building_id uuid,room_id uuid,contract_id uuid,status text)');
+  await db.exec(readFileSync(LOSS, 'utf8'));
+  await db.exec(readFileSync(LOSS, 'utf8'));
   await asActor(actor);
 }, 30_000);
 afterAll(() => db.close());
@@ -296,6 +300,30 @@ describe('quyết toán muộn sau khi đã ghi số điện kỳ sau', () => {
     const result = await read(s);
     expect(result).toMatchObject({ state:'VERIFIED', readings: [{ reading:1450 }] });
     expect(await revise(result,'forfeit-usage-250',250,s.meter)).toMatchObject({state:'REVIEW'});
+  }));
+  it('đóng nợ hóa đơn thu thêm sau bỏ cọc vẫn giữ số điện đối chiếu khi sửa mốc', () => tx(async () => {
+    await prepare();
+    await db.query(`UPDATE contract_exit_cases SET current_kind='FORFEIT',
+      settlement_result=jsonb_build_object('termination',jsonb_build_object('extra_invoice_id',$2::uuid))
+      WHERE id=$1`, [s.exit,bill]);
+    await finalize();
+    const prior = await read(s);
+    await db.query("UPDATE invoices SET status='CANCELLED' WHERE id=$1", [bill]);
+    await db.query(`INSERT INTO app_private.invoice_loss_requests
+      SELECT id,organization_id,building_id,room_id,contract_id,'APPROVED' FROM invoices WHERE id=$1`, [bill]);
+    const changed = await revise(prior, 'closed-loss-wrong-reading', 250, s.meter);
+    expect(changed).toMatchObject({ state:'REVIEW', affected_invoice_ids:[bill], readings:[{reading:250, settlement_reading:1450}] });
+    expect(await revise(changed, 'closed-loss-fix-reading', 1450, s.meter)).toMatchObject({state:'VERIFIED'});
+    expect((await db.query('SELECT status FROM invoices WHERE id=$1', [bill])).rows).toEqual([{status:'CANCELLED'}]);
+  }));
+  it.each(['PENDING', 'REJECTED', 'STALE', 'APPROVED'])('không nhận đề nghị sai trạng thái hoặc khác công ty %s', status => tx(async () => {
+    await prepare();
+    await db.query("UPDATE invoices SET status='CANCELLED' WHERE id=$1", [bill]);
+    await db.query(`INSERT INTO app_private.invoice_loss_requests
+      SELECT id,CASE WHEN $2::text='APPROVED' THEN gen_random_uuid() ELSE organization_id END,
+        building_id,room_id,contract_id,$2 FROM invoices WHERE id=$1`, [bill,status]);
+    await finalize();
+    expect(await read(s)).toMatchObject({state:'MISSING'});
   }));
   it('ưu tiên bản chốt TLY đã duyệt khi có cả hai nguồn', () => tx(async () => {
     await prepare();

@@ -1,5 +1,16 @@
 # Hoá đơn và thanh toán
 
+## Công nợ không thu hồi được
+
+1. Quản lý có quyền xem và thu tiền hoặc sửa hóa đơn tại tòa mở chi tiết hóa đơn còn nợ, chọn **Không thu hồi được**, nhập lý do và bằng chứng liên hệ khách. Chỉ gửi phần còn phải thu, kể cả hóa đơn đã thanh toán một phần.
+2. Chủ công ty mở **Hóa đơn → Nợ không thu hồi → Chờ duyệt**. Xem hóa đơn và bằng chứng rồi chọn **Duyệt và đóng nợ** hoặc **Từ chối** kèm lý do. Mỗi người chỉ được duyệt đề nghị của người khác.
+3. Khoản chờ và khoản bị từ chối vẫn còn phải thu. Thay đổi số nợ hoặc điều chỉnh hóa đơn làm đề nghị chờ hết hiệu lực. Quản lý kiểm tra lại rồi gửi đề nghị mới nếu cần.
+4. Báo cáo **Đã duyệt** cộng số nợ được đóng theo tháng duyệt tại Việt Nam. Lọc theo tòa, phòng và quản lý gửi đề nghị. Chủ xem trong phạm vi được cấp, quản lý xem các đề nghị của mình.
+
+Hóa đơn đã đóng có nhãn **Không thu hồi được** trong mục Đã hủy. Hệ thống giữ nguyên tổng gốc, tiền đã thu, cọc và chỉ số công tơ. Khoản đóng không tạo phiếu thu chi và không thể phục hồi bằng nút Phục hồi hóa đơn. Hóa đơn hủy thông thường không được đưa vào báo cáo này.
+
+Đối chiếu riêng các hóa đơn có nợ chuyển kỳ, tiền dư liên kết, hỗ trợ tiền thuê hoặc điều chỉnh chờ kiểm tra trước khi đề nghị. Trạng thái kỹ thuật `CANCELLED` loại hóa đơn khỏi danh sách phải thu. Lịch sử duyệt và số nợ đã đóng nằm trong `app_private.invoice_loss_requests`. Dùng `invoice_loss_report_v1` để xem, `invoice_loss_action_v1` để gửi và xét duyệt.
+
 > **Reviewed:** 2026-09-08
 > Nguồn hiện hành: `src/hooks/useInvoices.ts`, `src/hooks/useInvoicePayments.ts`, `src/hooks/useBulkRecordPayment.ts`, `src/lib/paymentRecordRpc.ts` và writer/RPC mới nhất.
 

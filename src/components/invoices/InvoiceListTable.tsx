@@ -30,6 +30,7 @@ import { daThuVuot } from '@/lib/invoiceRefundable';
 import type { InvoiceColumnVisibility } from './invoiceListColumns';
 
 interface InvoiceListTableProps {
+  losses?: ReadonlyMap<string, import('@/hooks/useInvoiceLosses').InvoiceLoss>;
   invoices: InvoiceWithRelations[];
   selectedIds: string[];
   onToggleSelect: (id: string) => void;
@@ -119,6 +120,7 @@ const splitServiceAmounts = (items: InvoiceItem[] | undefined) => {
 };
 
 const InvoiceListTable = ({
+  losses,
   invoices,
   selectedIds,
   onToggleSelect,
@@ -141,7 +143,7 @@ const InvoiceListTable = ({
   // Double-click header "Đã thanh toán" → đưa các HĐ tô vàng (TK kèm TM/TT)
   // lên đầu danh sách. Double-click lần nữa để tắt.
   const [mixedToTop, setMixedToTop] = useState(false);
-  const selectableInvoices = invoices.filter((inv) => (inv.paid_amount ?? 0) === 0);
+  const selectableInvoices = invoices.filter((inv) => inv.status !== 'CANCELLED' && (inv.paid_amount ?? 0) === 0);
 
   // Set hoá đơn có TK đi kèm TM hoặc TT (cả TM+TK, TT+TK, hoặc TM+TT+TK)
   // → tô vàng nhẹ cell "Đã thanh toán". Mix mà KHÔNG có TK (ví dụ TM+TT)
@@ -233,8 +235,10 @@ const InvoiceListTable = ({
             </TableRow>
           ) : (
             displayInvoices.map((invoice) => {
-              const remaining = (invoice.total_amount || 0) - (invoice.paid_amount || 0);
-              const isSelectable = (invoice.paid_amount ?? 0) === 0;
+              const loss = losses?.get(invoice.id);
+              const closed = loss?.status === 'APPROVED';
+              const remaining = closed || invoice.status === 'CANCELLED' ? 0 : (invoice.total_amount || 0) - (invoice.paid_amount || 0);
+              const isSelectable = invoice.status !== 'CANCELLED' && (invoice.paid_amount ?? 0) === 0;
               const isFullyPaid =
                 (invoice.total_amount || 0) > 0 &&
                 (invoice.paid_amount || 0) >= (invoice.total_amount || 0);
@@ -307,7 +311,7 @@ const InvoiceListTable = ({
                       )}
 
                       {/* Thu tiền — ẩn khi đã thu đủ hoặc không có quyền */}
-                      {canRecordPayment && !isFullyPaid && !daThuVuot(invoice) && !refundableIds?.has(invoice.id) && (
+                      {canRecordPayment && !closed && invoice.status !== 'CANCELLED' && !isFullyPaid && !daThuVuot(invoice) && !refundableIds?.has(invoice.id) && (
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <Button
@@ -387,7 +391,7 @@ const InvoiceListTable = ({
                       )}
 
                       {/* Phục hồi — với HĐ đã huỷ; page gate cho ai có quyền huỷ */}
-                      {onRestore && invoice.status === 'CANCELLED' && (
+                      {onRestore && !closed && invoice.status === 'CANCELLED' && (
                         <Tooltip>
                           <TooltipTrigger asChild>
                             <Button
@@ -411,9 +415,10 @@ const InvoiceListTable = ({
                       <span className={invoice.status === 'CANCELLED' ? 'line-through text-zinc-500' : ''}>
                         {getInvoiceTitle(invoice)}
                       </span>
+                      {loss?.status === 'PENDING' && <span className="text-xs text-amber-800">Nợ chờ chủ duyệt</span>}
                       {invoice.status === 'CANCELLED' && (
                         <span className="inline-flex items-center rounded-full bg-black px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
-                          Đã huỷ
+                          {closed ? 'Không thu hồi được' : 'Đã huỷ'}
                         </span>
                       )}
                     </div>
@@ -555,7 +560,7 @@ const InvoiceListTable = ({
                   {/* Hạn TT + sub-line "Còn N ngày" / "Quá hạn N ngày" */}
                   {v.han_tt && (
                     <TableCell className="text-sm">
-                      <DueCell dueDate={invoice.due_date} status={invoice.status} />
+                      {closed ? 'Đã đóng nợ' : invoice.status === 'CANCELLED' ? '—' : <DueCell dueDate={invoice.due_date} status={invoice.status} />}
                     </TableCell>
                   )}
 

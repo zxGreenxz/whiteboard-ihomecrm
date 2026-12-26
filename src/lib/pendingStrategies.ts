@@ -63,6 +63,7 @@ export const PENDING_STRATEGIES: Readonly<Record<string, PendingStrategy>> = {
   'special-fee-generate': tien('A', 'sinh phí đặc biệt'), // khoá theo kỳ, chỉ sinh ô còn thiếu (không trả kết quả cũ theo khoá)
   'reconciliation-propose': tien('B', 'đề nghị đối soát sổ'), // đợt 10a: propose_reconciliation nhận p_request_key, khoá sổ rồi giữ mã kèm băm nội dung; gửi lại ngay cùng mã; dấu bản trước: tra gần đúng một lần
   'invoice-cancel': tien('C', 'huỷ hoá đơn'), // huỷ hàng loạt (đợt 3) và huỷ lẻ (đợt 5) đọc trạng thái hoá đơn; cancel_invoice_with_credit_v1 khoá rồi trả noop
+  'invoice-loss': tien('D', 'xử lý nợ không thu hồi được'), // tra đúng mã đề nghị và hóa đơn, kiểm tra trạng thái khi xét duyệt
 
   // Đợt 4: tạo khách, bàn giao. Ba dòng `khac` không còn ghi dấu mới (luật 5: không khoá dữ liệu không phải
   // tiền); chỉ còn đọc MỘT LẦN dấu khoá chung bản trước để lại (`settleLegacyPending`), đối chiếu gần đúng rồi gỡ.
