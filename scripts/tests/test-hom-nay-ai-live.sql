@@ -231,6 +231,22 @@ BEGIN
  EXCEPTION WHEN SQLSTATE '22023' THEN NULL; END;
  BEGIN
    PERFORM public.work_ai_action_v1(org_id,'resolved',jsonb_build_object('id',suggestion));
+   RESET ROLE;
+   -- Tin đến có thể chỉ có created_at. Tách hai giờ để bắt lỗi lấy giờ tạo gợi ý.
+   UPDATE public.zalo_messages SET sent_at=NULL,created_at=now()-interval '25 minutes'
+     WHERE id=(SELECT source FROM app_private.work_ai_suggestions WHERE id=suggestion AND org=org_id);
+   SET LOCAL ROLE authenticated;
+   b:=public.work_ai_board_v1(org_id,d,7)#>'{suggestions,0}';
+   IF b->>'state' IS DISTINCT FROM 'resolved'
+      OR (b->>'reported_at')::timestamptz IS DISTINCT FROM now()-interval '25 minutes'
+      OR (b->>'resolved_at')::timestamptz IS DISTINCT FROM now()
+      THEN RAISE EXCEPTION 'Sai giờ khách báo hoặc giờ quản lý giải quyết'; END IF;
+   RESET ROLE;
+   UPDATE public.zalo_messages SET zalo_raw='{"ts":"1797775200000"}'
+     WHERE id=(SELECT source FROM app_private.work_ai_suggestions WHERE id=suggestion AND org=org_id);
+   SET LOCAL ROLE authenticated;
+   IF (public.work_ai_board_v1(org_id,d,7)#>>'{suggestions,0,reported_at}')::timestamptz
+      IS DISTINCT FROM to_timestamp(1797775200) THEN RAISE EXCEPTION 'Không dùng giờ tin gốc của Zalo'; END IF;
    RAISE EXCEPTION 'Quay lại' USING ERRCODE='Z0010';
  EXCEPTION WHEN SQLSTATE 'Z0010' THEN NULL; END;
  BEGIN
@@ -487,7 +503,7 @@ BEGIN
  IF x<>4 THEN RAISE EXCEPTION 'Sai số lượt %',x; END IF;
  RAISE NOTICE 'Đạt nguồn AI lỗi liên tục, bốn lượt trải ra hơn 5 giờ';
  SELECT id INTO STRICT h FROM public.buildings WHERE organization_id=org_id AND deleted_at IS NULL AND public.can_access_building(id)
-    AND NOT app_private.building_excluded_v1(id) LIMIT 1;
+    AND app_private.duty_can_view_v1(m,id) AND NOT app_private.building_excluded_v1(id) LIMIT 1;
  INSERT INTO public.inspection_sessions(organization_id,user_id,building_id,type,session_date,status,checklist)
    VALUES(org_id,owner_id,h,'FULL',d,'passed','[{"key":"nha_xe","done":true}]') RETURNING id INTO sess;
  INSERT INTO public.inspection_photos(organization_id,session_id,slot,storage_path,sha256_hash)
@@ -524,4 +540,78 @@ BEGIN
    NOT EXISTS(SELECT 1 FROM public.jobs WHERE id=(r->>'job')::uuid AND building_id=h AND assignee_id=owner_id) THEN RAISE EXCEPTION 'Việc lại sai toà'; END IF;
  IF (SELECT status FROM public.inspection_sessions WHERE id=sess) IS DISTINCT FROM 'passed' THEN RAISE EXCEPTION 'Mất kết quả FULL'; END IF;
  RAISE NOTICE 'Đạt ảnh FULL, chủ bác, đồng ý, đúng toà, không trùng, không đổi kết quả';
+
+ -- Cùng tòa, khác người kiểm tra. Giữ ảnh của chủ làm đối chứng.
+ DECLARE
+   review_id uuid; other_id uuid:=(f->>'id')::uuid; bad jsonb;
+ BEGIN
+   INSERT INTO public.inspection_sessions(organization_id,user_id,building_id,type,session_date,status,checklist)
+     VALUES(org_id,m,h,'FULL',d,'passed','[{"key":"nha_xe","done":true}]') RETURNING id INTO sess;
+   INSERT INTO public.inspection_photos(organization_id,session_id,slot,storage_path,sha256_hash)
+     VALUES(org_id,sess,'nha_xe','qa-manager',repeat('b',64)) RETURNING id INTO p;
+   PERFORM public.work_ai_action_v1(org_id,'photo',jsonb_build_object('day',d));
+   SELECT id INTO STRICT review_id FROM app_private.work_ai_queue WHERE org=org_id AND actor=m AND ref=p AND state='pending';
+   SET LOCAL ROLE authenticated;
+   BEGIN
+     PERFORM public.work_ai_action_v1(org_id,'photo_feedback',jsonb_build_object('id',other_id,'vote','wrong'));
+     RAISE EXCEPTION 'Chủ dùng vai quản lý trên ảnh của mình';
+   EXCEPTION WHEN SQLSTATE '42501' THEN NULL; END;
+   PERFORM set_config('request.jwt.claim.sub',m::text,true),set_config('request.jwt.claims',jsonb_build_object('sub',m,'role','authenticated')::text,true);
+   BEGIN
+     PERFORM public.work_ai_action_v1(org_id,'photo_feedback',jsonb_build_object('id',other_id,'note','Ảnh khác'));
+     RAISE EXCEPTION 'Quản lý góp ý thay người kiểm tra khác';
+   EXCEPTION WHEN SQLSTATE '42501' THEN NULL; END;
+   BEGIN
+     PERFORM public.work_ai_action_v1(org_id,'photo_feedback',jsonb_build_object('id',review_id,'vote','agree'));
+     RAISE EXCEPTION 'Cho phản hồi khi chưa có kết quả AI';
+   EXCEPTION WHEN SQLSTATE '42501' THEN NULL; END;
+   RESET ROLE;
+   UPDATE app_private.work_ai_queue SET state='done',reviewed_at=now(),result='{"verdict":"redo","note":"Có vật cản"}'
+     WHERE id=review_id;
+   BEGIN
+     UPDATE app_private.work_ai_queue SET building=gen_random_uuid() WHERE id=review_id;
+     SET LOCAL ROLE authenticated;
+     PERFORM public.work_ai_action_v1(org_id,'photo_feedback',jsonb_build_object('id',review_id,'vote','agree'));
+     RAISE EXCEPTION 'Cho phản hồi ngoài tòa được xem';
+   EXCEPTION WHEN SQLSTATE '42501' THEN NULL; END;
+   SET LOCAL ROLE authenticated;
+   BEGIN
+     PERFORM public.work_ai_action_v1(gen_random_uuid(),'photo_feedback',jsonb_build_object('id',review_id,'vote','agree'));
+     RAISE EXCEPTION 'Cho phản hồi qua công ty khác';
+   EXCEPTION WHEN SQLSTATE '42501' THEN NULL; END;
+   FOREACH op IN ARRAY ARRAY['agree','wrong','redo'] LOOP
+     BEGIN
+       PERFORM public.work_ai_action_v1(org_id,op,jsonb_build_object('id',review_id));
+       RAISE EXCEPTION 'Quản lý thực hiện được thao tác của chủ %',op;
+     EXCEPTION WHEN SQLSTATE '42501' THEN NULL; END;
+   END LOOP;
+   FOREACH bad IN ARRAY ARRAY['{"vote":"redo"}'::jsonb,jsonb_build_object('note',repeat('a',501))] LOOP
+     BEGIN
+       PERFORM public.work_ai_action_v1(org_id,'photo_feedback',jsonb_build_object('id',review_id)||bad);
+       RAISE EXCEPTION 'Nhận phản hồi không hợp lệ';
+     EXCEPTION WHEN SQLSTATE '22023' THEN NULL; END;
+   END LOOP;
+   IF public.work_ai_pending_photos_v1(org_id) IS DISTINCT FROM 1 THEN RAISE EXCEPTION 'Thiếu nhắc quản lý'; END IF;
+   PERFORM public.work_ai_action_v1(org_id,'photo_feedback',jsonb_build_object('id',review_id,'vote','agree'));
+   IF public.work_ai_pending_photos_v1(org_id) IS DISTINCT FROM 0 THEN RAISE EXCEPTION 'Vẫn nhắc sau khi phản hồi'; END IF;
+   PERFORM public.work_ai_action_v1(org_id,'photo_feedback',jsonb_build_object('id',review_id,'note','  Lối đi trống  '));
+   SELECT t INTO STRICT b FROM jsonb_array_elements(public.work_ai_board_v1(org_id,d,1)->'reviews') t WHERE t->>'id'=review_id::text;
+   IF b->>'manager_feedback' IS DISTINCT FROM 'agree' OR b->>'manager_note' IS DISTINCT FROM 'Lối đi trống'
+      OR b->>'feedback' IS NOT NULL OR b->>'redo' IS NOT NULL THEN RAISE EXCEPTION 'Sai phản hồi của quản lý'; END IF;
+   PERFORM public.work_ai_action_v1(org_id,'photo_feedback',jsonb_build_object('id',review_id,'vote','wrong'));
+   PERFORM set_config('request.jwt.claim.sub',owner_id::text,true),set_config('request.jwt.claims',jsonb_build_object('sub',owner_id,'role','authenticated')::text,true);
+   PERFORM public.work_ai_action_v1(org_id,'agree',jsonb_build_object('id',review_id));
+   SELECT t INTO STRICT b FROM jsonb_array_elements(public.work_ai_board_v1(org_id,d,1)->'reviews') t WHERE t->>'id'=review_id::text;
+   IF b->>'manager_feedback' IS DISTINCT FROM 'wrong' OR b->>'manager_note' IS DISTINCT FROM 'Lối đi trống'
+      OR b->>'feedback' IS DISTINCT FROM 'agree' OR b->>'redo' IS NOT NULL THEN RAISE EXCEPTION 'Chủ không thấy đủ hai phản hồi'; END IF;
+   PERFORM set_config('request.jwt.claim.sub',m::text,true),set_config('request.jwt.claims',jsonb_build_object('sub',m,'role','authenticated')::text,true);
+   PERFORM public.work_ai_action_v1(org_id,'photo_feedback',jsonb_build_object('id',review_id,'note',''));
+   RESET ROLE;
+   IF NOT EXISTS(SELECT FROM app_private.work_ai_queue WHERE id=review_id AND manager_note IS NULL
+       AND manager_feedback='wrong' AND feedback='agree' AND feedback_by=owner_id AND redo_job IS NULL)
+      OR EXISTS(SELECT FROM public.job_sources WHERE organization_id=org_id AND source_type='AI_REDO' AND source_ref_id=review_id)
+      OR (SELECT status FROM public.inspection_sessions WHERE id=sess) IS DISTINCT FROM 'passed'
+      THEN RAISE EXCEPTION 'Xóa góp ý làm đổi phản hồi, tạo việc hoặc đổi kết quả FULL'; END IF;
+   RAISE NOTICE 'Đạt quản lý phản hồi đúng ảnh, giữ riêng góp ý và quyết định của chủ';
+ END;
 END $test$;

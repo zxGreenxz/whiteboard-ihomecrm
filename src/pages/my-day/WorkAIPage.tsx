@@ -7,8 +7,10 @@ import { z } from "zod";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import { useAuth } from "@/hooks/useAuth";
 import { readWorkAI } from "@/lib/workAI";
+import { vnDateOf, vnTime } from "@/lib/staffDay";
 import { useWorkAIAction, type WorkAIAct as Act } from "@/hooks/useWorkAIAction";
 import { Suggestion, suggestionSchema } from "@/components/my-day/MorningSuggestions";
+import { ManagerPhotoFeedback } from "@/components/my-day/ManagerPhotoFeedback";
 import { createSignedUrlFromStored } from "@/lib/storage";
 
 const text = z.string();
@@ -23,6 +25,8 @@ const reviewSchema = z.object({
   building: text.nullable(),
   area: text.nullable(),
   feedback: text.nullable(),
+  manager_feedback: z.enum(["agree", "wrong"]).nullish(),
+  manager_note: text.nullish(),
   redo: text.nullable(),
   image: text.nullable(),
   answer: z
@@ -102,6 +106,20 @@ const names: Record<string, string> = {
   ignored: "Bỏ qua",
   resolved: "Đã giải quyết",
 };
+function ResolutionTimes({ reported_at, resolved_at }: Board["suggestions"][number]) {
+  const dayOf = (at?: string | null) => at && Number.isFinite(Date.parse(at)) ? vnDateOf(at) : null;
+  const reportedDay = dayOf(reported_at);
+  const resolvedDay = dayOf(resolved_at);
+  const showDay = reportedDay && resolvedDay && reportedDay !== resolvedDay;
+  const label = (at: string | null | undefined, day: string | null) =>
+    at && day ? vnTime(at) + (showDay ? " " + short(day) : "") : "—";
+  return (
+    <span className="text-slate-600 tabular-nums">
+      {" "}<span className="whitespace-nowrap">· Khách báo {label(reported_at, reportedDay)}</span>{" "}
+      <span className="whitespace-nowrap">· QL giải quyết {label(resolved_at, resolvedDay)}</span>
+    </span>
+  );
+}
 function largestGap(events: NonNullable<Review["metrics"]>["events"]) {
   const minutes = events
     .map(([t]) => (t ? Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5)) : NaN))
@@ -314,6 +332,16 @@ function Outcome({ x, owner, act }: { x: Review; owner: boolean; act: Act }) {
           Thử lại
         </button>
       )}
+      {!owner && x.kind === "photo" && x.state === "done" && (
+        <ManagerPhotoFeedback id={x.id} vote={x.manager_feedback} note={x.manager_note} act={act} />
+      )}
+      {owner && (x.manager_feedback || x.manager_note) && x.kind === "photo" && x.state === "done" && (
+        <div className="my-2 rounded-xl bg-slate-50 p-3 text-sm">
+          <strong>Quản lý phản hồi</strong>
+          {x.manager_feedback && (x.manager_feedback === "agree" ? " · Đồng ý" : " · AI sai")}
+          {x.manager_note && <p className="mt-1 whitespace-pre-wrap break-words">{x.manager_note}</p>}
+        </div>
+      )}
       {owner && x.kind === "photo" && x.state === "done" && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           <button
@@ -368,7 +396,8 @@ function Report({
     [area, setArea] = useState(""),
     [building, setBuilding] = useState("");
   const [outcome, setOutcome] = useState("");
-  const [feedback, setFeedback] = useState("");
+  const [params] = useSearchParams();
+  const [feedback, setFeedback] = useState(() => !data.owner && params.get("feedback") === "none" ? "none" : "");
   const [limit, setLimit] = useState(pageSize);
   const reviews = data.reviews.filter((x) => x.kind === tab);
   const selected = reviews.filter(
@@ -379,8 +408,11 @@ function Report({
   const filtered = tab === "photo" ? selected.filter((x) => {
     const status = x.state === "done" ? x.answer?.verdict : x.state === "running" ? "pending" : x.state;
     if (outcome && status !== outcome) return false;
-    if (!data.owner || !feedback) return true;
-    return x.state === "done" && (feedback === "none" ? !x.feedback : x.feedback === feedback);
+    if (!feedback) return true;
+    if (x.state !== "done") return false;
+    if (data.owner && feedback === "manager") return !!(x.manager_feedback || x.manager_note);
+    const vote = data.owner ? x.feedback : x.manager_feedback;
+    return feedback === "none" ? !vote && (data.owner || !x.manager_note) : vote === feedback;
   }) : selected;
   const visible = tab === "photo" ? filtered.slice(0, limit) : filtered;
   const enabled = data.settings[tab === "day" ? "timeline" : tab === "photo" ? "photos" : "zalo"];
@@ -491,6 +523,7 @@ function Report({
             .map((s) => (
               <p key={s.id} className="break-words border-t py-2 text-sm">
                 {names[s.state]} · {s.title}
+                {s.state === "resolved" && <ResolutionTimes {...s} />}
               </p>
             ))}
         </>
@@ -551,8 +584,12 @@ function Report({
                   {assessed.filter((x) => x.answer?.verdict === "unclear").length}
                 </p>
                 <p>
-                  Chủ đã phản hồi {agreed + wrong}/{assessed.length} ảnh
-                  {agreed + wrong > 0 && <> · Đồng ý {agreed} · Báo sai {wrong}</>}
+                  {data.owner ? (
+                    <>Chủ đã phản hồi {agreed + wrong}/{assessed.length} ảnh
+                      {agreed + wrong > 0 && <> · Đồng ý {agreed} · Báo sai {wrong}</>}</>
+                  ) : (
+                    <>Bạn đã phản hồi {assessed.filter((x) => x.manager_feedback || x.manager_note).length}/{assessed.length} ảnh</>
+                  )}
                 </p>
               </>
             ) : (
@@ -571,15 +608,14 @@ function Report({
                 <option value="">Mọi kết quả</option>
                 {photoFilters.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select>
-              {data.owner && (
-                <select aria-label="Lọc theo phản hồi" className={select} value={feedback}
-                  onChange={(e) => { setFeedback(e.target.value); setLimit(pageSize); }}>
-                  <option value="">Mọi phản hồi</option>
-                  <option value="none">Chưa phản hồi</option>
-                  <option value="agree">Đã đồng ý</option>
-                  <option value="wrong">Đã báo sai</option>
-                </select>
-              )}
+              <select aria-label="Lọc theo phản hồi" className={select} value={feedback}
+                onChange={(e) => { setFeedback(e.target.value); setLimit(pageSize); }}>
+                <option value="">Mọi phản hồi</option>
+                <option value="none">Chưa phản hồi</option>
+                <option value="agree">Đã đồng ý</option>
+                <option value="wrong">Đã báo sai</option>
+                {data.owner && <option value="manager">Quản lý đã phản hồi</option>}
+              </select>
               <span role="status" className="text-sm text-slate-600">
                 Đang hiện {visible.length}/{filtered.length} ảnh
               </span>
