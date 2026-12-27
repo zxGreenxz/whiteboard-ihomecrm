@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-27T12:46:08.173Z",
+  "generatedAt": "2026-12-27T13:23:38.328Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1161,
-    "unknown": 95,
+    "ledger-applied": 1165,
+    "unknown": 91,
     "catalog-proven": 210,
     "superseded": 15
   },
@@ -16754,12 +16754,9 @@
       "name": "hermes_thu_theo_hop_dong",
       "scheme": "timestamp14",
       "sha256": "7ee440b92ad6262a6f7247caf1e715f2639c123814b4511b88dc575a2e53f92f",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:app_private.bot_contract_groups_v1",
-        "function:app_private.bot_contract_warnings_v1",
-        "index:public.income_expense_posting_lines_posting_id_idx"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T13:11:33.898Z|bien-nhan-backup"
       ]
     },
     {
@@ -16768,13 +16765,9 @@
       "name": "ghi_nhan_tien_du_vao_doanh_thu",
       "scheme": "timestamp14",
       "sha256": "183c24a44931c3bce2c48afd94dd4ef7683189fc0920f306ed62689e88b0e699",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "table:app_private.customer_credit_recognitions",
-        "function:app_private.guard_customer_credit_recognition_cancel_v1",
-        "function:app_private.recognize_invoice_credit_v1",
-        "trigger:public.income_expenses.guard_customer_credit_recognition_cancel"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T13:15:09.660Z|bien-nhan-backup"
       ]
     },
     {
@@ -16794,10 +16787,9 @@
       "name": "bat_chot_dien_chuyen_phong",
       "scheme": "timestamp14",
       "sha256": "286796117e265bbb20dad5c936d48fc3393e4cded402590d7cbef973c877f333",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "(file không CREATE object nào — chỉ ALTER/DML)"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T13:19:40.321Z|bien-nhan-backup"
       ]
     },
     {
@@ -16806,12 +16798,9 @@
       "name": "restore_debt_to_source_invoice",
       "scheme": "timestamp14",
       "sha256": "455c570d05066aece863c8056d5366a8d99e763260232c11860ceddc4cdf88a7",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "table:app_private.invoice_debt_detach_snapshots",
-        "function:app_private.contract_open_debt_v1",
-        "function:app_private.detach_carried_invoice_debt_v1"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T13:23:21.049Z|bien-nhan-backup"
       ]
     },
     {
