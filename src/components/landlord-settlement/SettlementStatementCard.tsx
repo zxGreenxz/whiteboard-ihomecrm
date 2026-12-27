@@ -47,7 +47,7 @@ function TerminationBlock({ st }: { st: SettlementStatement }) {
       </dl>
       {tl.pending_refund > 0 && (
         <p className="mt-2 text-xs text-amber-700 dark:text-amber-400">
-          Còn {formatVND(tl.pending_refund)} tiền trả thêm cho khách đang chờ duyệt — chưa tính, duyệt xong mới vào quyết toán.
+          Còn {formatVND(tl.pending_refund)} tiền trả thêm cho khách chưa chi — chi xong mới vào quyết toán.
         </p>
       )}
     </div>
@@ -216,12 +216,12 @@ export function SettlementStatementCard({ month, mode, onRequestDepositHolder, h
     <div className="flex flex-col gap-3" data-testid="settlement-statement">
       {st.reversed_voucher_count > 0 && mode === 'admin' && (
         <Alert>
-          {st.reversed_voucher_count} phiếu đã duyệt nhưng bút toán sổ quỹ đã bị đảo — tiền không còn ở sổ nào. Phiếu vẫn được tính như Báo cáo Lợi Nhuận; xử lý phiếu (đăng lại hoặc huỷ) trước khi chốt.
+          {st.reversed_voucher_count} phiếu đã hoàn tác: tiền không còn ở sổ nào. Phiếu vẫn được tính như Báo cáo Lợi Nhuận; chi (thu) lại hoặc huỷ trước khi chốt.
         </Alert>
       )}
       {st.unposted_voucher_count > 0 && mode === 'admin' && (
         <Alert>
-          {st.unposted_voucher_count} phiếu đã duyệt nhưng chưa ghi sổ quỹ — tiền chưa thực vào/ra. Ghi sổ hoặc huỷ trước khi chốt.
+          {st.unposted_voucher_count} phiếu chưa chi hoặc chờ thu: tiền chưa thực vào/ra sổ quỹ. Chi, thu hoặc huỷ trước khi chốt.
         </Alert>
       )}
       {(st.reversed_voucher_count > 0 || st.unposted_voucher_count > 0) && mode === 'public' && (
@@ -234,7 +234,7 @@ export function SettlementStatementCard({ month, mode, onRequestDepositHolder, h
       )}
       {st.pending.voucher_count > 0 && (
         <Alert tone="amber">
-          Còn {st.pending.voucher_count} phiếu chờ duyệt (thu {formatVND(st.pending.income)}, chi {formatVND(st.pending.expense)}
+          Còn {st.pending.voucher_count} phiếu chờ thu / chưa chi (thu {formatVND(st.pending.income)}, chi {formatVND(st.pending.expense)}
           {st.pending.deposit !== 0 && <>, cọc/trả thừa ở {pendingSide} {formatVND(st.pending.deposit)}</>}) — chưa tính vào quyết toán.
         </Alert>
       )}
@@ -278,9 +278,9 @@ export function SettlementStatementCard({ month, mode, onRequestDepositHolder, h
         <button type="button" onClick={onGoHandover} data-testid="settlement-go-handover"
           className="flex items-center gap-2.5 rounded-xl border border-l-4 border-l-primary bg-card px-3.5 py-3 text-left hover:bg-muted/30">
           <span className="min-w-0 flex-1">
-            <span className="block text-[13px] font-bold">Số liệu đã đúng?</span>
+            <span className="block text-[13px] font-bold">{month.is_stale ? 'Bản cũ đang chờ chốt lại' : 'Bạn đã xem số liệu?'}</span>
             <span className="mt-px block text-[11.5px] text-muted-foreground">
-              Sang tab Bàn giao để xác nhận đã xem số liệu {monthLabel(month.period_month).toLowerCase()}.
+              Sang tab Bàn giao để xác nhận đã xem {month.is_stale ? 'bản cũ' : 'số liệu'} {monthLabel(month.period_month).toLowerCase()}.
             </span>
           </span>
           <ArrowRight className="h-[18px] w-[18px] shrink-0 text-primary" aria-hidden />

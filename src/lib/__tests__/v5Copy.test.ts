@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { V5_BANNED_SUBSTRINGS, v5Copy } from "../v5Copy";
+import { V5_BANNED_SUBSTRINGS, attendanceReceiptMessage, v5Copy } from "../v5Copy";
 
 // US-3.6: lint chuỗi cấm — gain-framing tuyệt đối trên MỌI copy v5.
 // Mỗi hàm copy được gọi với tham số mẫu; kết quả không được chứa từ cấm.
@@ -63,4 +63,14 @@ describe("v5Copy — gain-framing lint (cấm −/mất/trừ/phạt/rớt)", ()
     expect(v5Copy.failBanner(2)).toBe("Còn 2 mục nữa là đủ công hôm nay");
     expect(v5Copy.failBannerDwell(4)).toContain("nữa là đủ công");
   });
+});
+
+it("chỉ thông báo số tăng có xác nhận cho ngày công mới", () => {
+  const first = { ticked: true, newly_ticked: true, attend_delta: 50000, day_rate: 100000, streak: { current: 3 } };
+  expect(attendanceReceiptMessage(first)).toContain("+50.000đ TẠM TÍNH");
+  expect(attendanceReceiptMessage({ ...first, ticked: false })).toBeNull();
+  expect(attendanceReceiptMessage({ ...first, newly_ticked: false })).toMatch(/bổ sung minh chứng/);
+  expect(attendanceReceiptMessage({ ...first, newly_ticked: false })).not.toContain("+");
+  expect(attendanceReceiptMessage({ ...first, attend_delta: 0 })).not.toContain("+");
+  expect(attendanceReceiptMessage({ ...first, newly_ticked: undefined })).not.toContain("+");
 });

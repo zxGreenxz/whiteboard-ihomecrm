@@ -76,7 +76,7 @@ Hộp **Xác nhận xóa** ghi *"Bạn có chắc chắn muốn xóa không? Hà
 | Trang công khai hiện **sai số** | Có nhiều hotline nên hệ thống lấy hotline hoạt động đầu tiên. Vào **Sale Phòng** => **Cài đặt hiển thị**, chọn đúng **Hotline hiển thị** rồi **Lưu cài đặt**. |
 | Đã chọn hotline nhưng khách vẫn thấy số khác | Toà đó đã điền **Liên hệ quản lý toà** ở tab **Thông tin sale**, số này được ưu tiên hơn hotline chung. |
 | Hiện *"Chưa tải được quản lý hotline."* | Lỗi mạng hoặc máy chủ khi đọc dữ liệu. Bấm **Tải lại**. |
-| Mở trang bị đưa về **Bảng tin** | Thiếu quyền **Hotline** (xem). Nhờ chủ nhà cấp ở [Phân quyền](/05-cai-dat/phan-quyen/). |
+| Mở trang bị đưa về **trang chủ** | Thiếu quyền **Hotline** (xem). Nhờ chủ nhà cấp ở [Phân quyền](/05-cai-dat/phan-quyen/). |
 
 ## Thử trực tiếp trên sandbox
 

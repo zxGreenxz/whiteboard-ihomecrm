@@ -7,6 +7,7 @@ import { flowTotal, overviewVouchers } from '@/lib/profitLedger/overviewFlows';
 import { HistoricalAdvanceList } from './HistoricalAdvanceList';
 import { postedCash } from '@/lib/profitLedger/periodStatement';
 import { HandCoins } from 'lucide-react';
+import { useHopPhieu } from '@/components/thu-chi/useHopPhieu';
 import { useMyPositionView } from '@/hooks/profit-ledger/useMyPositionView';
 import type { MyProfitLedger } from '@/lib/profitLedger/ledgerReaders';
 import {
@@ -16,9 +17,7 @@ import {
   amountsByBuilding, buildingColumns, buildingMatrix, monthlyAmounts, monthsInScope, newestFirst, payoutStatusLabel,
   periodLabel, periodMonthNumber, periodYear, salaryNet, selfAdvanceBlockedNote,
 } from '@/lib/profitLedger/selfView';
-import { cancelTargetFromMyPayout, type ProfitPayoutCancelTarget } from '@/lib/profitLedger/vouchers';
 import { formatISODateVN } from '@/lib/vnDate';
-import { ProfitPayoutCancelDialog } from './ProfitPayoutCancelDialog';
 import ProfitSelfAdvanceDialog from './ProfitSelfAdvanceDialog';
 import type { ShareholderSelfAccess } from './ShareholderLedgerSelfView';
 import { MyFundBreakdown, MyPositionError, MySettlementsMobile } from './ShareholderSelfPosition';
@@ -41,8 +40,7 @@ export default function ShareholderLedgerSelfMobile({ ledger, access, year, onYe
 }) {
   const [month, setMonth] = useState<string>(ALL); // "all" | "1".."12"
   const [advanceOpen, setAdvanceOpen] = useState(false);
-  const [cancelOpen, setCancelOpen] = useState(false);
-  const [cancelTarget, setCancelTarget] = useState<ProfitPayoutCancelTarget | null>(null);
+  const hop = useHopPhieu();
   const shiftYear = (delta: number) => {
     onYearChange(year + delta);
     setMonth(ALL);
@@ -217,9 +215,7 @@ export default function ShareholderLedgerSelfMobile({ ledger, access, year, onYe
           <span className="ml-auto font-mono text-[12px] font-bold text-[#c97a10]">ứng {fmtShort(voucherTotals.advance)} · chi lợi nhuận {fmtShort(voucherTotals.cash)}</span>
         </div>
         {payouts.length === 0 && !ledger.historical_advances?.length && <p className={EMPTY}>Chưa có phiếu chi lợi nhuận hay tạm ứng nào.</p>}
-        {payouts.map((p) => {
-          const target = cancelTargetFromMyPayout(p, { organizationId: ledger.organization_id, subjectName: ledger.shareholder.name });
-          return (
+        {payouts.map((p) => (
             <div key={p.voucher_id} className={`flex items-center gap-[11px] px-[15px] py-[11px] border-b border-[#f4f1ea] last:border-b-0${p.excluded_by_marker ? ' opacity-60' : ''}`}>
               <span className="w-8 h-8 rounded-[10px] bg-[#fbf1da] text-[#c97a10] grid place-items-center shrink-0">
                 <HandCoins className="h-[15px] w-[15px]" />
@@ -233,19 +229,18 @@ export default function ShareholderLedgerSelfMobile({ ledger, access, year, onYe
               </div>
               <div className="flex flex-col items-end gap-1 shrink-0">
                 <span className="font-mono text-[13px] font-bold text-[#c97a10] whitespace-nowrap">{fmtShort(p.amount)}</span>
-                {target && (
+                {p.is_mine_pending && (
                   <button
                     type="button"
-                    onClick={() => { setCancelTarget(target); setCancelOpen(true); }}
+                    onClick={() => hop.huy({ id: p.voucher_id, organizationId: ledger.organization_id })}
                     className="rounded-lg border border-[#e7e3da] bg-white px-2 py-0.5 text-[11px] font-bold text-[#514c42]"
                   >
-                    Huỷ yêu cầu
+                    Huỷ
                   </button>
                 )}
               </div>
             </div>
-          );
-        })}
+        ))}
         <HistoricalAdvanceList receipts={ledger.historical_advances} />
       </div>
       {ledger.salary.length > 0 && (
@@ -303,7 +298,7 @@ export default function ShareholderLedgerSelfMobile({ ledger, access, year, onYe
           me={{ shareholderId: ledger.shareholder.id, name: ledger.shareholder.name }}
         />
       )}
-      <ProfitPayoutCancelDialog open={cancelOpen} onOpenChange={setCancelOpen} target={cancelTarget} />
+      {hop.hop}
     </div>
   );
 }

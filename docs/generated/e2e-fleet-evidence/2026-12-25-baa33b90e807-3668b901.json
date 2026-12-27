@@ -1,0 +1,62 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "e2e-fleet",
+  "jwtCases": 0,
+  "status": "passed",
+  "commit": "baa33b90e80720af8e7a2c3fb9bbdf56bc917f69",
+  "fleetTree": "2f96dcea084e65211c0ad47e003fca2737171dd7",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "baa33b90e80720af8e7a2c3fb9bbdf56bc917f69",
+  "actor": {
+    "gitUser": "zxGreenxz",
+    "agent": "claude"
+  },
+  "reportSha256": "f6a7c0890439a59f8883b2681f05b0ba5fbb01d0a6e10b1e2fbb3e832927aa29",
+  "runner": {
+    "node": "v22.20.0",
+    "playwright": "1.61.1"
+  },
+  "runId": "3668b901-3bbd-4836-aadf-2586a88328b6",
+  "startedAt": "2026-12-25T13:48:35.638Z",
+  "completedAt": "2026-12-25T13:50:39.436Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/contract-moveout-deferred.spec.ts",
+      "tests": 1,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    {
+      "file": ".e2e-fleet/specs/contract-return-note.spec.ts",
+      "tests": 9,
+      "passed": 9,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    {
+      "file": ".e2e-fleet/specs/my-day-morning-suggestions.spec.ts",
+      "tests": 2,
+      "passed": 2,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    {
+      "file": ".e2e-fleet/specs/my-day-zalo-directory.spec.ts",
+      "tests": 2,
+      "passed": 2,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}

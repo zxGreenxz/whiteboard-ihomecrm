@@ -1,7 +1,10 @@
+import { WEB_ACTIONS_SPEC } from '../../infra/hermes-broker/web-action-spec.mjs';
+
 // Hermes-only keys have no CRM catalog entry and need their own label. CRM keys
 // keep the shared catalog label; a hint states where the Hermes tool is
 // narrower than the CRM page. Display text only: never a grant or a choice.
 const LABELS: Readonly<Record<string, string>> = Object.freeze({
+  'deposits.reschedule': 'Đổi lịch giữ chỗ, có xem trước',
   'assistant.context.read': 'Xem thông tin phiên và quyền của tôi',
   'assistant.memory.read': 'Xem ghi nhớ công việc CRM được phép',
   'assistant.memory.write': 'Lưu, sửa và quên ghi nhớ công việc CRM của tôi',
@@ -12,12 +15,19 @@ const LABELS: Readonly<Record<string, string>> = Object.freeze({
   // Đợt 1 nền chung thao tác ghi: hai khoá riêng Hermes (seed TẮT; chỉ hiện ở màn tạo kết nối khi đã bật).
   'income_expenses.add_photo': 'Gắn ảnh chứng từ từ Zalo vào một hoặc nhiều phiếu thu chi',
   'income_expenses.statement_create': 'Lập phiếu chi từ một tin Zalo riêng kèm bảng kê và ảnh chứng từ',
-  'income_expenses.approve_vouchers': 'Duyệt, hoặc duyệt và chi, phiếu CHI lập tay (Hermes, tối đa 10 phiếu, luôn xem trước)',
+  'income_expenses.approve_vouchers': 'Chi phiếu CHI lập tay từ sổ mình giữ (Hermes, tối đa 10 phiếu, luôn xem trước)',
   'assistant.action_probe': 'Thao tác thử của Hermes (chỉ môi trường TEST, chỉ ghi biên nhận)',
   // Đợt 3 Hoá đơn: khoá riêng Hermes của thu tiền (seed TẮT); quyền CRM giao vào là Thu tiền.
   'thu_tien.collect_transfer': 'Ghi khách đã chuyển khoản / thanh toán POS (Hermes, không tiền mặt, có xem trước)',
   // Khoá riêng Hermes của báo cọc / thu thêm có tiền (seed TẮT). Từ 05/11 (#390) crm_sale_action gỡ hai thao tác đó: không công cụ nào dùng khoá.
   'deposits.zalo_confirmed_receipt': 'Lập phiếu cọc và giữ phòng sau khi người dùng xác nhận trên Zalo riêng',
+  // Trang Khách hẹn đã gỡ khỏi web (22/12/2026) nên catalog CRM không còn nhãn; registry Hermes đã tắt năm khoá này
+  // (20261222225800_hermes_leads_disable_v1). Giữ nhãn vì connector còn khai khoá: bật lại thì màn cấu hình vẫn hiện đúng tên.
+  'leads.view': 'Tra khách hẹn (trang Khách hẹn đã gỡ khỏi web)',
+  'leads.create': 'Tạo khách hẹn (trang Khách hẹn đã gỡ khỏi web, nên bỏ chọn)',
+  'leads.edit': 'Sửa ghi chú khách hẹn (trang Khách hẹn đã gỡ khỏi web, nên bỏ chọn)',
+  'leads.delete': 'Xoá khách hẹn (trang Khách hẹn đã gỡ khỏi web, nên bỏ chọn)',
+  'leads.convert': 'Chuyển đổi khách hẹn (trang Khách hẹn đã gỡ khỏi web, nên bỏ chọn)',
   'deposits.create_receipt': 'Đã gỡ: báo cọc / thu thêm cọc có tiền (Hermes không còn làm, không công cụ nào dùng khoá này); làm trên web, trang Quản lý cọc (/deposits)',
   // Đợt 3 học có kiểm duyệt: khoá riêng Hermes (seed TẮT); quyền CRM giao vào là users.edit, như trang Bài học chờ duyệt.
   'assistant.learning_review': 'Tin tối "Bài học Hermes chờ duyệt" và duyệt / bỏ bài học qua Zalo (Hermes, luôn xem trước)',
@@ -25,13 +35,24 @@ const LABELS: Readonly<Record<string, string>> = Object.freeze({
   'assistant.learning_propose': 'Đề xuất quy tắc chung cho cả công ty qua Zalo (Hermes, luôn xem trước; chỉ áp dụng sau khi quản trị duyệt ở tab Bài học)',
 });
 const HINTS: Readonly<Record<string, string>> = Object.freeze({
+  'users.view': 'Hermes: tra tên và mã thành viên đang hoạt động, tối đa 20 kết quả',
+  'sale_phong.view_analytics': 'Hermes: thống kê tương tác Sale của công ty trong bảy ngày',
+  'dashboard.view': 'Hermes: tóm tắt phòng và hợp đồng theo một tòa được phép xem',
+  'dashboard.view_finance': 'Hermes: các chỉ số hóa đơn của một tòa được phép xem',
+  'thu_tien.report': 'Hermes: báo cáo làm tròn của một tòa trong tháng hiện tại',
+  'auto_debt.view': 'Hermes: xem tình trạng cấu hình công nợ tự động, ẩn số tài khoản',
+  'areas.view': 'Hermes: tìm khu vực theo tên hoặc mã',
+  'templates.view': 'Hermes: tìm mẫu theo tên hoặc mã, không tải nội dung',
+  'settings.view': 'Hermes: xem cài đặt nhắc hợp đồng sắp hết hạn',
+  'sale_phong.view': 'Hermes: số ngày báo trước phòng sắp trống',
+  ...Object.fromEntries(WEB_ACTIONS_SPEC.map(({ key, title }: { key: string; title: string }) => [key, 'Hermes: ' + title + ', có xem trước'])),
   'tasks.edit': 'Hermes: ghi cập nhật tiến độ công việc (theo dõi/nhắc dùng Xem + Tạo công việc)',
   'tasks.delete': 'Hermes: huỷ công việc khi bạn yêu cầu rõ',
   'customers.create': 'Hermes: tạo khách cá nhân chưa gắn tòa; cần phạm vi Toàn tổ chức',
   'leads.create': 'Hermes: tạo khách hẹn mới chưa gắn tòa; cần phạm vi Toàn tổ chức',
-  // Đợt 2 Thu chi: thang duyệt CRM quyết trạng thái như web; phiếu ra đời đã duyệt thì CRM vào sổ quỹ ngay.
-  'income_expenses.create': 'Hermes: lập phiếu CHI lập tay (luôn xem trước, dưới ngưỡng hoặc người lập có quyền duyệt thì vào sổ ngay) và ghi chú phiếu',
-  'income_expenses.approve': 'Hermes: không công cụ nào dùng khoá này; duyệt phiếu qua Hermes dùng khoá riêng "Duyệt, hoặc duyệt và chi, phiếu CHI lập tay"',
+  // Đợt 2 Thu chi: CRM quyết trạng thái phiếu như web (25/12/2026: đủ ảnh và người lập giữ sổ thì Đã chi, thiếu thì Chưa chi).
+  'income_expenses.create': 'Hermes: lập phiếu CHI lập tay (luôn xem trước; đủ ảnh và người lập giữ sổ quỹ thì vào sổ ngay, thiếu thì để Chưa chi) và ghi chú phiếu',
+  'income_expenses.approve': 'Hermes: không công cụ nào dùng khoá này; chi phiếu qua Hermes dùng khoá riêng "Chi phiếu CHI lập tay từ sổ mình giữ"',
   'rooms.edit': 'Hermes: sửa thông tin Sale phòng theo phiên bản hiện tại; chữ công khai cần duyệt trước',
   'sale_phong.edit': 'Hermes: cập nhật thông tin Sale và chương trình có thời hạn trực tiếp; xem trước nội dung công khai',
   'sale_phong.manage_images': 'Hermes: thay danh sách ảnh phòng bằng URL HTTPS đã tải lên',
@@ -77,7 +98,7 @@ const HINTS: Readonly<Record<string, string>> = Object.freeze({
   'reports_real_estate.terminations': 'Hermes: báo cáo thanh lý',
   'reports_real_estate.expense_ratio': 'Hermes: báo cáo tỷ lệ chi phí',
   // Đợt 1 nền chung thao tác ghi (seed TẮT, bật theo từng trang): phần Hermes làm, luôn qua bản xem trước nếu có tiền.
-  'income_expenses.edit': 'Hermes: sửa phiếu chi đang chờ duyệt, có xem trước',
+  'income_expenses.edit': 'Hermes: sửa phiếu Chưa chi, có xem trước',
   'income_expenses.cancel': 'Hermes: huỷ phiếu chi lập tay, bắt lý do, có xem trước',
   'meter_readings.create': 'Hermes: ghi chỉ số điện nước, chống trùng tháng, có xem trước',
   'invoices.edit': 'Hermes: điều chỉnh hoá đơn (dòng không có chỉ số), có xem trước',

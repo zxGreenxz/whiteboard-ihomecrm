@@ -51,12 +51,12 @@ export async function fetchExcelInvoiceSource(buildingId: string, period?: { mon
   const { data: contracts, error: e1 } = await supabase
     .from("contracts")
     .select(
-      `id, organization_id, rent_price, room_id, status, total_deposit, deposit_paid, deposit_remaining, discounts, start_date, created_at,
+      `id, organization_id, rent_price, room_id, status, total_deposit, deposit_paid, deposit_remaining, discounts, start_date, expected_move_out_date, created_at,
        room:rooms!contracts_room_id_fkey (id, name, building_id),
        contract_customers!contract_customers_contract_id_fkey (id),
        contract_services (
          service_id, unit_price,
-         service:services!contract_services_service_id_fkey (name, pricing_type)
+         service:services!contract_services_service_id_fkey (name, pricing_type, fee_type)
        )`,
     )
     .in("status", ["ACTIVE"])
@@ -95,14 +95,14 @@ export async function fetchExcelInvoiceSource(buildingId: string, period?: { mon
   if (meterIds.length > 0) {
     const { data: readings, error: e3 } = await supabase
       .from("meter_readings")
-      .select("meter_id, current_reading, reading_date")
+      .select("id, meter_id, current_reading, reading_date, created_at")
       .in("meter_id", meterIds)
       .eq("status", "APPROVED")
       .is("deleted_at", null)
       .order("reading_date", { ascending: false })
       .order("created_at", { ascending: false });
     if (e3) throw e3;
-    lastReading = buildLastReadingByMeter(financialReadRows(readings) as never);
+    lastReading = buildLastReadingByMeter(financialReadRows(readings));
   }
 
   const contractIds = buildingContracts.map((c) => c.id);

@@ -18,13 +18,20 @@ export const PORTAL_PIN = /^\d{6}$/;
 
 // ─────────────────────────────── gói server ───────────────────────────────
 
+const portalSession = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 export const portalLoginSchema = z.discriminatedUnion('status', [
-  z.object({ status: z.literal('OK'), session: z.string().regex(/^[A-Za-z0-9_-]{43}$/), viewer: z.string(), expires_at: z.string() }),
+  // Đã ghi lượt thử, KHÔNG nói PIN đúng hay sai: PIN đúng thì phiên này mở được trang, sai thì trang trả NULL.
+  // `attempts_left` = số lần thử còn lại nếu PIN vừa nhập là sai.
+  z.object({ status: z.literal('TICKET'), session: portalSession, attempts_left: z.number().int().nonnegative() }),
+  // OK / INVALID: máy chủ bản trước khi có vé.
+  z.object({ status: z.literal('OK'), session: portalSession, viewer: z.string(), expires_at: z.string() }),
   z.object({ status: z.literal('INVALID'), attempts_left: z.number().int().nonnegative() }),
   z.object({ status: z.literal('LOCKED'), retry_after_seconds: z.number().int().positive() }),
   z.object({ status: z.literal('NOT_FOUND') }),
 ]);
-export type PortalLoginResult = z.infer<typeof portalLoginSchema>;
+export type PortalLoginResult =
+  | { status: 'OK'; session: string }
+  | Exclude<z.infer<typeof portalLoginSchema>, { status: 'OK' | 'TICKET' }>;
 
 export const portalPayloadSchema = z.object({
   /** Tên người xem của phiên (PIN). */

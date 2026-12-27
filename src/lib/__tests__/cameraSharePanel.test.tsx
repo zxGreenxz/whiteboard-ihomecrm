@@ -2,7 +2,7 @@
 // Tab Camera → "Chia sẻ cho khách": tạo lượt chia sẻ (ID + mật khẩu hiện ĐÚNG một lần, sao chép tin nhắn), danh sách
 // theo đầu ghi, thu hồi có xác nhận, và phân biệt lỗi quyền / luật nghiệp vụ / mạng. Mã và mật khẩu là chuỗi giả.
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { PropsWithChildren } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import CameraSharePanel from "@/components/network-center/tabs/CameraSharePanel";
@@ -40,6 +40,35 @@ beforeEach(() => {
 afterEach(() => { cleanup(); client.clear(); vi.useRealTimers(); });
 
 describe("chia sẻ camera cho khách", () => {
+  it("tự đổi nhãn khi hết hạn mà không đọc lại danh sách mỗi phút", async () => {
+    vi.useRealTimers();
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-10T05:30:15Z"));
+    shares = [row({ expires_at: "2026-11-10T05:32:15Z" })];
+    show();
+    await act(async () => { await vi.advanceTimersByTimeAsync(20); });
+    const item = screen.getByRole("listitem", { name: "Lượt chia sẻ ABCD2345" });
+    expect(within(item).getByRole("button", { name: /Thu hồi/ })).toBeTruthy();
+    await act(async () => { await vi.advanceTimersByTimeAsync(120_000); });
+    expect(item.textContent).toContain("Đã hết hạn lúc");
+    expect(within(item).queryByRole("button")).toBeNull();
+    expect(calls("camera_shares_v1")).toHaveLength(1);
+  });
+
+  it("hides previously loaded shares and closes the creation dialog when access is withdrawn", async () => {
+    shares = [row()];
+    show();
+    await screen.findByRole("listitem", { name: "Lượt chia sẻ ABCD2345" });
+    fireEvent.click(screen.getByRole("button", { name: "Chia sẻ camera" }));
+    await screen.findByRole("dialog");
+    mocks.rpc.mockResolvedValue({ data: null, error: { code: "42501", message: "permission denied" } });
+    await act(async () => { await client.refetchQueries(); });
+    await screen.findByRole("alert");
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(document.body.textContent).not.toContain("ABCD2345");
+    expect(document.body.textContent).not.toContain("Chị Lan P302");
+    expect(calls("camera_share_create_v1")).toHaveLength(0);
+  });
   it("tạo lượt chia sẻ: gửi đúng khung giờ/kênh/hiệu lực, hiện ID + mật khẩu một lần, sao chép tin nhắn rồi tải lại danh sách", async () => {
     show();
     await screen.findByText("Chưa có lượt chia sẻ nào của đầu ghi này trong 30 ngày qua.");
@@ -149,6 +178,8 @@ describe("chia sẻ camera cho khách", () => {
     mocks.rpc.mockImplementation(async () => ({ data: null, error: { code: "42501", message: "permission denied" } }));
     const view = show();
     expect((await screen.findByRole("alert")).textContent).toContain("Bạn không có quyền chia sẻ camera của tòa nhà này.");
+    await act(async () => { client.getQueryCache().onOnline(); });
+    expect(calls("camera_shares_v1")).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Tải lại danh sách" })).toBeNull();
     expect(screen.getByRole("button", { name: "Chia sẻ camera" }).hasAttribute("disabled")).toBe(true);
     expect(screen.queryByText(/Chưa có lượt chia sẻ/)).toBeNull();
@@ -158,6 +189,13 @@ describe("chia sẻ camera cho khách", () => {
     show();
     // Lỗi mạng được thử lại đúng một lần trước khi báo.
     expect((await screen.findByRole("alert", {}, { timeout: 4000 })).textContent).toContain("Không kết nối được máy chủ");
+    const count = calls("camera_shares_v1").length;
+    const key = ["network-center", scope.actorId, scope.organizationId, "building", scope.buildingId, "camera", "production", "events"];
+    const query = client.getQueryCache().build(client, { queryKey: key });
+    query.setState({ status: "error", error: Object.assign(new Error(), { code: "42501" }) });
+    await act(async () => { client.getQueryCache().onOnline(); });
+    expect(calls("camera_shares_v1")).toHaveLength(count);
+    client.removeQueries({ queryKey: key, exact: true });
     shares = [];
     mocks.rpc.mockImplementation(async () => ({ data: { shares }, error: null }));
     fireEvent.click(screen.getByRole("button", { name: "Tải lại danh sách" }));

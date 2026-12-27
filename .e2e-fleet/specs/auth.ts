@@ -62,7 +62,7 @@ export type UserKey = keyof typeof EMAILS;
 export const USERS = EMAILS;
 
 /** Web Preview của nhánh `test-env` — đích DUY NHẤT nhận tài khoản thật. */
-const WEB_TEST = /^https:\/\/ihomecrm-git-test-env-[a-z0-9-]+\.vercel\.app\/?$/;
+const WEB_TEST = /^https:\/\/test\.chillhome\.io\.vn\/?$/;
 const CHI_TREN_WEB_TEST: ReadonlySet<UserKey> = new Set(['testchu', 'testquanly', 'testhethong']);
 
 /** FLEET_BASE_URL đang trỏ web TEST — spec riêng của môi trường TEST dùng để `test.skip`. */
@@ -79,7 +79,7 @@ export function credentials(who: UserKey): { email: string; pass: string } {
   if (CHI_TREN_WEB_TEST.has(who) && !laWebTest()) {
     throw new Error(
       `Tài khoản ${who} là tài khoản THẬT của công ty — chỉ dùng trên web TEST ` +
-        `(FLEET_BASE_URL=https://ihomecrm-git-test-env-….vercel.app), đang là ` +
+        `(FLEET_BASE_URL=https://test.chillhome.io.vn), đang là ` +
         `"${process.env.FLEET_BASE_URL ?? '(mặc định production)'}".`,
     );
   }
@@ -96,11 +96,13 @@ export function credentials(who: UserKey): { email: string; pass: string } {
 /** Đăng nhập 1 tài khoản demo (mỗi worker 1 context riêng → phiên độc lập). */
 export async function login(page: Page, who: UserKey) {
   const u = credentials(who);
-  await page.goto('/login');
+  // Chờ biểu mẫu đăng nhập sẵn sàng, không phụ thuộc sự kiện load của tài nguyên phụ.
+  const response = await page.goto('/login', { waitUntil: 'domcontentloaded' });
+  if (!response?.ok()) throw new Error(`Trang đăng nhập chưa tải được (HTTP ${response?.status() ?? 'n/a'}).`);
   await page.getByRole('textbox', { name: 'Tài Khoản' }).fill(u.email);
   await page.getByRole('textbox', { name: 'Mật khẩu' }).fill(u.pass);
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
-  await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 45_000 });
+  await page.waitForURL((url) => !url.pathname.startsWith('/login'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
 }
 
 /** Bắt các lỗi console app-level (loại bỏ noise mạng 4xx/5xx là network log). */

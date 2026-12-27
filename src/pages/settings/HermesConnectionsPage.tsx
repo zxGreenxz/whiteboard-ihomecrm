@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { crmWebOrigin, isNativeIos } from '@/lib/mobileRuntime';
+import { useSearchParams } from 'react-router-dom';
 import { Bot, Copy, RefreshCw, ShieldCheck } from 'lucide-react';
 import MainLayout from '@/components/layout/MainLayout';
 import {
@@ -37,10 +38,8 @@ const errorLabels: Record<string, string> = {
 const errorLabel = (code: string) => Object.prototype.hasOwnProperty.call(errorLabels, code) ? errorLabels[code]
   : code.endsWith('_outcome_unknown') ? 'chưa xác định kết quả thao tác' : code;
 const when = (value: number) => new Date(value).toLocaleString('vi-VN');
-// Link trong tin Zalo buổi tối mở thẳng tab duyệt: /settings/hermes?tab=bai-hoc. Chỉ đọc lúc mở trang, không ghi lại URL.
+// Sidebar, tin Zalo và nút Quay lại cùng xác định tab từ URL.
 const LEARNING_TAB = 'bai-hoc', WORKSPACE_TAB = 'ket-noi';
-const initialTab = () => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === LEARNING_TAB
-  ? LEARNING_TAB : WORKSPACE_TAB;
 
 function connectorSummary(status: HermesConnectorStatus | null, failed: boolean) {
   if (status) return `Dịch vụ kết nối CRM phiên bản ${status.connector.version}, chạy từ ${when(status.connector.startedAt)}. Giờ “dùng lần cuối” chỉ tính từ lần chạy này.`;
@@ -155,12 +154,9 @@ function ConnectionRow({ connection, name, status, disabled, onPermissions, onRe
 // Bước 6 chờ bằng chứng trợ lý dùng CRM: trang tự đọc lại số liệu của dịch vụ kết nối, có giới hạn để tab bỏ quên không gọi mãi.
 const ACTIVATION_CHECK_MS = 30_000, ACTIVATION_CHECKS = 20;
 
-function Workspace({ userId, organizationId, email, currentScope }: { userId: string; organizationId: string;
+function Workspace({ userId, organizationId, email, currentScope, admin }: { userId: string; organizationId: string; admin: boolean;
   email: string; currentScope: () => HermesCallerScope }) {
   const model = useHermesConnections(userId, organizationId, currentScope);
-  const permissions = useMyPermissions();
-  // Chỉ quyết định hiện hay ẩn; máy chủ vẫn tự kiểm quyền. Đọc quyền lỗi thì vẫn hiện để không che công cụ quản trị.
-  const admin = permissions.isError || can(permissions.data, 'users', 'edit');
   const [createOpen, setCreateOpen] = useState(false);
   const [limitsOpen, setLimitsOpen] = useState(false);
   useEffect(() => {
@@ -370,14 +366,22 @@ function Workspace({ userId, organizationId, email, currentScope }: { userId: st
 }
 
 export default function HermesConnectionsPage() {
+  const [params, setParams] = useSearchParams();
+  const learning = params.get('tab') === LEARNING_TAB;
   if (isNativeIos()) {
-    const tab = initialTab() === LEARNING_TAB ? '?tab=bai-hoc' : '';
+    const tab = learning ? '?tab=bai-hoc' : '';
     return <MainLayout><Button asChild><a href={crmWebOrigin() + '/settings/hermes' + tab} target="_blank" rel="noreferrer">Mở cài đặt Hermes trên web</a></Button></MainLayout>;
   }
-  return <HermesSettings />;
+  const changeTab = (value: string) => {
+    const next = new URLSearchParams(params);
+    if (value === LEARNING_TAB) next.set('tab', LEARNING_TAB);
+    else next.delete('tab');
+    setParams(next, { replace: true });
+  };
+  return <HermesSettings learning={learning} changeTab={changeTab} />;
 }
 
-function HermesSettings() {
+function HermesSettings({ learning, changeTab }: { learning: boolean; changeTab: (value: string) => void }) {
   const auth = useAuth(), organization = useOrganization();
   const ready = !auth.isLoading && !auth.isError && !organization.isLoading && !organization.isError;
   const userId = ready ? auth.data?.id ?? null : null;
@@ -396,30 +400,28 @@ function HermesSettings() {
   }, []);
   const currentScope = useCallback(() => live.current ? { ...scope.current }
     : { userId: null, organizationId: null, generation: scope.current.generation }, []);
-  // Tab duyệt chỉ dành cho chủ/quản trị (users.edit) — máy chủ vẫn tự kiểm quyền. Đọc quyền lỗi hoặc mở bằng link tin Zalo thì
-  // vẫn hiện tab để không che công cụ quản trị; người không đủ quyền sẽ thấy câu báo thiếu quyền trong tab.
+  // Link trực tiếp không thay cho quyền quản trị ở công ty hiện tại.
   const permissions = useMyPermissions();
-  const [startTab] = useState(initialTab);
-  const [tab, setTab] = useState(startTab);
-  const showLearning = startTab === LEARNING_TAB || permissions.isError || can(permissions.data, 'users', 'edit');
-  // Tab điều khiển được: mất quyền khi đang ở tab duyệt (tab bị gỡ) thì về "Cài đặt & kết nối", không để trang trắng.
-  const activeTab = showLearning && tab === LEARNING_TAB ? LEARNING_TAB : WORKSPACE_TAB;
+  const admin = !permissions.isLoading && !permissions.isError && can(permissions.data, 'users', 'edit');
+  const activeTab = admin && learning ? LEARNING_TAB : WORKSPACE_TAB;
   return <MainLayout title="Trợ lý Hermes" subtitle={`Cài và dùng Hermes${organization.organization?.name ? ` tại ${organization.organization.name}` : ''}`} icon={Bot}>
     {auth.isLoading || organization.isLoading ? <p role="status">Đang kiểm tra tài khoản và công ty…</p>
       : !ready ? <p role="alert">Chưa kiểm tra được tài khoản hoặc công ty. Hãy tải lại trang.</p>
       : !userId ? <p role="alert">Hãy đăng nhập CRM để quản lý kết nối của bạn.</p>
       : !organizationId ? <p role="status">Chọn công ty ở bộ chọn công ty trước khi quản lý Hermes.</p>
-      : <Tabs value={activeTab} onValueChange={setTab} className="max-w-3xl space-y-4">
-        {showLearning && <TabsList className="h-auto flex-wrap justify-start">
+      : <Tabs value={activeTab} onValueChange={changeTab} className="max-w-3xl space-y-4">
+        {permissions.isError ? <p role="alert">Chưa kiểm tra được quyền quản trị Hermes. Hãy tải lại trang.</p>
+          : learning && !permissions.isLoading && !admin && <p role="status">Bạn không có quyền duyệt bài học ở công ty này.</p>}
+        {admin && <TabsList className="h-auto flex-wrap justify-start">
           <TabsTrigger value={WORKSPACE_TAB}>Cài đặt &amp; kết nối</TabsTrigger>
           <TabsTrigger value={LEARNING_TAB}>Bài học chờ duyệt</TabsTrigger>
         </TabsList>}
         {/* Luôn giữ phần kết nối trong cây (chỉ ẩn khi xem tab khác): mã kết nối một lần và thao tác đang chờ không mất khi đổi tab. */}
         <TabsContent value={WORKSPACE_TAB} forceMount className="data-[state=inactive]:hidden">
-          <Workspace key={`${userId}:${organizationId}:${scope.current.generation}`} userId={userId} organizationId={organizationId}
+          <Workspace key={`${userId}:${organizationId}:${scope.current.generation}`} userId={userId} organizationId={organizationId} admin={admin}
             email={auth.data?.email ?? ''} currentScope={currentScope} />
         </TabsContent>
-        {showLearning && <TabsContent value={LEARNING_TAB}>
+        {admin && <TabsContent value={LEARNING_TAB}>
           <HermesLearningReview key={`${userId}:${organizationId}:${scope.current.generation}`} userId={userId} organizationId={organizationId}
             currentScope={currentScope} />
         </TabsContent>}

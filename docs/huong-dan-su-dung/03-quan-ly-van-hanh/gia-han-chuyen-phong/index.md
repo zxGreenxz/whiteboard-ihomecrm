@@ -43,7 +43,7 @@ Khi gia hạn, hợp đồng **giữ nguyên trạng thái đang hiệu lực** 
 
 **Bước 3**: Điền **Ngày kết thúc mới \*** — phải muộn hơn ngày kết thúc hiện tại. Ô **Giá thuê mới** và **Tiền cọc mới** được điền sẵn theo hợp đồng hiện tại; xem và xác nhận chúng thay vì giả định giữ nguyên. Không hạ nghĩa vụ cọc xuống dưới số khách đã thực nộp nếu chưa có quyết định rõ ràng về phần chênh. Thêm **Ghi chú** nếu cần.
 
-**Bước 4**: Nếu khách **đã báo trả phòng** trước đó, hộp thoại hiện thêm dòng "Đã báo dọn ngày …" và ô **Khi gia hạn, bạn muốn giữ hay hủy báo dọn?** — bắt buộc chọn **Giữ ngày báo dọn hiện tại** hoặc **Hủy báo dọn · Khách tiếp tục ở** thì nút **Gia hạn** mới bấm được. Ấn **Gia hạn**.
+**Bước 4**: Nếu khách **đã báo trả phòng** trước đó, hộp thoại hiện thêm dòng "Đã báo dọn ngày …" và ô **Khi gia hạn, bạn muốn giữ hay hủy báo dọn?** — bắt buộc chọn **Giữ ngày báo dọn hiện tại** hoặc **Hủy báo dọn · Khách tiếp tục ở** thì nút **Gia hạn** mới bấm được. Hợp đồng chưa có danh sách tài sản thì hộp có thêm nút **Khai tài sản**; bỏ qua vẫn gia hạn được. Ấn **Gia hạn**.
 
 **Bước 5**: Hệ thống cập nhật ngày kết thúc, giá thuê và nghĩa vụ cọc trên cùng hợp đồng, ghi dòng **GIA HẠN** vào lịch sử. Tải lại trang và đối chiếu giá/cọc/ngày cuối cùng.
 
@@ -58,6 +58,8 @@ Bạn chỉ cần chọn **ngày kết thúc mới**; hệ thống tự suy ra s
 ![Hộp thoại Chuyển phòng: tóm tắt hiện tại, Toà nhà mới, Phòng mới, Giá thuê mới, Ngày chuyển, Ghi chú](./images/buoc-03-chuyen-phong.webp)
 
 **Bước 7**: Chọn **Toà nhà mới \*** rồi **Phòng mới \*** (chỉ liệt kê phòng đang **Trống**; toà không còn phòng trống thì ô ghi "Không có phòng trống"). Nếu giá khác, điền **Giá thuê mới** (để trống thì giữ giá cũ). Chọn **Ngày chuyển \*** (mặc định hôm nay), thêm **Ghi chú** rồi ấn **Chuyển phòng**. Nếu phòng cũ đang có báo trả phòng, hộp thoại báo ngày báo dọn đó sẽ **được hủy** khi chuyển thành công; phòng mới chưa có báo dọn, bạn ghi nhận riêng sau nếu cần.
+
+Khung **Tài sản** trong hộp có hai danh sách: **Đồ trả ở phòng** cũ (mỗi món chọn **Đủ**, **Hư** hoặc **Mất**, mặc định **Đủ**) và **Đồ nhận ở phòng** mới. Chuyển xong, hệ thống lưu hai biên bản trả phòng và nhận phòng. Nếu phòng đã chuyển mà biên bản chưa lưu được, hộp giữ nguyên danh sách và có nút **Lưu lại biên bản**.
 
 **Bước 8**: Hệ thống chuyển hợp đồng sang phòng mới, cập nhật giá (nếu nhập), ghi dòng **CHUYỂN PHÒNG** vào lịch sử. Hợp đồng vẫn đang hiệu lực; **phòng cũ về Trống**, **phòng mới thành Đang thuê**.
 

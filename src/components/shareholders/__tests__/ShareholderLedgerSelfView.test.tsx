@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // Màn cổ đông tự xem theo sổ tổng (máy tính): chỉ tiền của chính mình; tỷ lệ % / số toà chỉ khi có quyền
-// VÀ máy chủ gửi kèm; phiếu tự lập còn chờ thì "Huỷ yêu cầu"; nút "Chi tạm ứng cho tôi" theo quyền + công tắc.
+// VÀ máy chủ gửi kèm; phiếu tự lập chưa chi thì «Huỷ»; nút "Chi tạm ứng cho tôi" theo quyền + công tắc.
 // Chủ yêu cầu 16/11/2026: bỏ thẻ "Doanh thu và lợi nhuận toà đã chốt"; bảng Nhà × Tháng có bộ lọc nhà tự tạo.
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -10,7 +10,7 @@ import type { MyProfitLedger } from '@/lib/profitLedger/ledgerReaders';
 
 const h = vi.hoisted(() => ({
   distribute: vi.fn(),
-  cancel: vi.fn(),
+  huy: vi.fn(),
   /** Vị thế của chính mình (R2): dữ liệu, 'pending', hoặc lỗi đọc. */
   position: 'pending' as unknown,
   positionOrgs: [] as (string | null)[],
@@ -60,12 +60,7 @@ vi.mock('@/components/shareholders/ProfitSelfAdvanceDialog', () => ({
     return props.open ? createElement('div', { 'data-testid': 'advance-dialog' }) : null;
   },
 }));
-vi.mock('@/components/shareholders/ProfitPayoutCancelDialog', () => ({
-  ProfitPayoutCancelDialog: (props: { open: boolean; target: unknown }) => {
-    h.cancel(props);
-    return props.open ? createElement('div', { 'data-testid': 'cancel-dialog' }) : null;
-  },
-}));
+vi.mock('@/components/thu-chi/useHopPhieu', () => ({ useHopPhieu: () => ({ huy: h.huy, hop: null }) }));
 
 import ShareholderLedgerSelfView, { type ShareholderSelfAccess } from '../ShareholderLedgerSelfView';
 
@@ -86,7 +81,7 @@ const ledger = (over: Partial<MyProfitLedger> = {}): MyProfitLedger => ({
   ...over,
 });
 
-/** Vị thế của chính mình (R2): chưa chi 9.000.000, tạm ứng đã duyệt 350.000, một lần chốt còn chờ chi tiền. */
+/** Vị thế của chính mình (R2): chưa chi 9.000.000, tạm ứng đã chi 350.000, một lần chốt chưa chi tiền. */
 const myPosition = (over: Record<string, unknown> = {}) => ({
   organization_id: 'org-a', route: 'CANONICAL', shareholder: { id: 'sh-1', name: 'Cổ đông 1' },
   unpaid_profit: 9_000_000, advance_outstanding: 350_000, advance_pending: 0, settlement_cash_pending: 0, balance: 8_650_000,
@@ -129,7 +124,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('ShareholderLedgerSelfView — tiền của chính mình', () => {
-  it('KPI: được chia, đã nhận + chờ duyệt, qua lương (Y − D), và HAI số của vị thế — không còn "Còn được nhận"', () => {
+  it('KPI: được chia, đã nhận + chưa chi, qua lương (Y − D), và HAI số của vị thế — không còn "Còn được nhận"', () => {
     view(ledger());
     expect(within(kpis()).getByTestId('self-kpi-allocated').textContent).toMatch(/15\.450\.000/);
     expect(within(kpis()).getByTestId('self-kpi-paid').textContent).toMatch(/Đã chi qua phiếu3\.000\.000/);
@@ -155,11 +150,11 @@ describe('ShareholderLedgerSelfView — tiền của chính mình', () => {
     expect(amounts.textContent).toMatch(/Được chia từ quỹ chung100\.000.*cấn tạm ứng40\.000.*khi chia quỹ60\.000.*đầu kỳ đã đối soát50\.000/);
   });
 
-  it('tạm ứng chờ duyệt / tiền chốt chờ chi hiện ở dòng phụ; mốc ⇒ "sau mốc đối chiếu hết MM/YYYY"', () => {
+  it('tạm ứng chưa chi / tiền chốt chưa chi hiện ở dòng phụ; mốc ⇒ "sau mốc đối chiếu hết MM/YYYY"', () => {
     h.position = myPosition({ unpaid_profit: 4_000_000, advance_outstanding: 350_000, advance_pending: 650_000, settlement_cash_pending: 3_000_000, balance: 3_000_000 });
     view(ledger({ marker: { settled_through_month: '2026-08-01' } }));
-    expect(within(kpis()).getByTestId('self-kpi-unpaid').textContent).toMatch(/4\.000\.000.*đang chờ chi 3\.000\.000/);
-    expect(within(kpis()).getByTestId('self-kpi-advance').textContent).toMatch(/350\.000.*chờ duyệt 650\.000/);
+    expect(within(kpis()).getByTestId('self-kpi-unpaid').textContent).toMatch(/4\.000\.000.*phiếu chưa chi 3\.000\.000/);
+    expect(within(kpis()).getByTestId('self-kpi-advance').textContent).toMatch(/350\.000.*chưa chi 650\.000/);
     expect(within(kpis()).getByTestId('self-kpi-allocated').textContent).toContain('sau mốc đối chiếu hết 08/2026');
   });
 
@@ -195,7 +190,7 @@ describe('ShareholderLedgerSelfView — tiền của chính mình', () => {
     ] });
     view(ledger());
     const card = screen.getByTestId('self-settlements-card');
-    expect(within(card).getByTestId('self-settlement-st-1').textContent).toMatch(/10\/2026.*5\.000\.000.*2\.000\.000.*3\.000\.000.*Phiếu chi chờ duyệt · PC-CHOT/);
+    expect(within(card).getByTestId('self-settlement-st-1').textContent).toMatch(/10\/2026.*5\.000\.000.*2\.000\.000.*3\.000\.000.*Chưa chi · PC-CHOT/);
     const noCash = within(card).getByTestId('self-settlement-st-0');
     expect(noCash.textContent).toMatch(/09\/2026.*trước mốc.*Không ra tiền/);
     expect(noCash.getAttribute('style')).toMatch(/opacity/);
@@ -280,7 +275,7 @@ describe('ShareholderLedgerSelfView — bộ lọc nhà của bảng Nhà × Th�
     expect(within(row).getAllByRole('cell').map((c) => c.textContent)).toEqual([expect.stringMatching(/^T8/), expect.stringMatching(/^4\.000\.000/), expect.stringMatching(/^4\.000\.000/)]);
     expect(screen.getByRole('button', { name: 'Chỉ Toà Một' }).getAttribute('aria-pressed')).toBe('true');
     expect(kpis().textContent).toBe(kpiBefore);
-    expect(screen.getAllByRole('button', { name: 'Huỷ yêu cầu' })).toHaveLength(1);
+    expect(screen.getAllByRole('button', { name: 'Huỷ' })).toHaveLength(1);
 
     fireEvent.click(screen.getByRole('button', { name: 'Tất cả' }));
     expect(headers()).toEqual(expect.arrayContaining(['Toà Hai', 'Toà Một', 'Tổng chia']));
@@ -355,16 +350,12 @@ describe('ShareholderLedgerSelfView — phiếu và tạm ứng', () => {
     expect(document.body.textContent).not.toMatch(/2026-(09-01|10-10|10-11)/);
   });
 
-  it('chỉ phiếu TỰ LẬP còn chờ có "Huỷ yêu cầu"; bấm mở hộp huỷ đúng phiếu, đúng công ty', () => {
+  it('chỉ phiếu TỰ LẬP chưa chi có «Huỷ»; bấm mở hộp Huỷ chung cho đúng phiếu, đúng công ty', () => {
     view(ledger());
-    const buttons = screen.getAllByRole('button', { name: 'Huỷ yêu cầu' });
+    const buttons = screen.getAllByRole('button', { name: 'Huỷ' });
     expect(buttons).toHaveLength(1);
     fireEvent.click(buttons[0]!);
-    expect(screen.getByTestId('cancel-dialog')).toBeTruthy();
-    expect(h.cancel).toHaveBeenLastCalledWith(expect.objectContaining({
-      open: true,
-      target: expect.objectContaining({ voucherId: 'v2', organizationId: 'org-a', kind: 'SHAREHOLDER', amount: 3_000_000, approvalStatus: 'UNAPPROVED' }),
-    }));
+    expect(h.huy).toHaveBeenCalledWith({ id: 'v2', organizationId: 'org-a' });
   });
 
   it('không có quyền tạm ứng ⇒ không nút, không hộp', () => {

@@ -2,11 +2,11 @@
 // Theo bản Claude Design "Quản trị lương và thu nhập" (26/09/2026). Chỉ đọc số;
 // không đổi công thức lương. Nguồn lương = phí Quản lý đã công bố giá của các tòa.
 import { useMemo, useState, type CSSProperties } from "react";
-import type { SalManager } from "@/lib/managerSalary";
+import { salaryRemainOf, type SalManager } from "@/lib/managerSalary";
 import { profitDeductionsOf } from "@/lib/salaryProfit";
 import {
   FUND_GROUPS, SUPPLEMENTARY_COLOR, fmtMillion, fundLinesOf, fundPeopleOf, groupTotals, mergeLines, per100,
-  supplementaryTotal, type FundGroupKey, type FundLine,
+  supplementaryTotal, type FundGroupKey, type FundLine, type FundManager,
 } from "@/lib/salaryFundReport";
 import type { PendingPayout } from "@/hooks/useSalaryFund";
 import { salFmt } from "./salaryFormat";
@@ -16,7 +16,7 @@ import { MONO, MUTED, PanelHead, Seg, StChip, Switch, monthShort, type ChipTone 
 export interface FundPeriod {
   periodMonth: string;
   locked: boolean;
-  managers: SalManager[];
+  managers: FundManager[];
   /** Tổng phí Quản lý đã công bố giá cho tháng. */
   fee: number;
   /** Chủ công ty cấp thêm (khoản định kỳ Lương QL bổ sung gắn toà) của kỳ. */
@@ -26,6 +26,8 @@ export interface FundPeriod {
 
 interface Props {
   periods: FundPeriod[]; // cũ → mới; phần tử cuối là kỳ đang xem
+  /** Bảng lương đầy đủ của kỳ đang xem. */
+  managers: SalManager[];
   feeBuildings: number;
   feeUnpublished: number;
   pending: PendingPayout[];
@@ -49,7 +51,7 @@ const mNum = (n: number) => fmtMillion(n).replace("tr", "");
 
 interface Exc { tag: string; tone: ChipTone; title: string; sub: string; cta: string; onClick: () => void; }
 
-export default function SalaryFundOverview({ periods, feeBuildings, feeUnpublished, pending, onOpenFund, onOpenPerson }: Props) {
+export default function SalaryFundOverview({ periods, managers: mgrs, feeBuildings, feeUnpublished, pending, onOpenFund, onOpenPerson }: Props) {
   const [sep, setSep] = useState(false);
   const [cmpIdx, setCmpIdx] = useState(periods.length - 1);
   const [excOpen, setExcOpen] = useState(false);
@@ -60,7 +62,6 @@ export default function SalaryFundOverview({ periods, feeBuildings, feeUnpublish
   const fundOf = (p: FundPeriod) => (sep ? p.fee : p.fee + (p.owner ?? 0));
 
   // ---- 5 ô số (kỳ đang xem) ----
-  const mgrs = cur.managers;
   const people = useMemo(() => fundPeopleOf(mgrs), [mgrs]);
   const opTotal = people.reduce((s, p) => s + p.total, 0);
   const paid = mgrs.reduce((s, m) => s + m.paid, 0);
@@ -71,7 +72,7 @@ export default function SalaryFundOverview({ periods, feeBuildings, feeUnpublish
   for (const p of pending) pendingBy.set(p.staffId, (pendingBy.get(p.staffId) || 0) + p.amount);
   const pendingSum = pending.reduce((s, p) => s + p.amount, 0);
   const remain = mgrs.reduce((s, m) => {
-    const left = Math.max(0, (m.calc?.takehome ?? 0) - m.paid);
+    const left = Math.max(0, salaryRemainOf(m));
     return s + Math.max(0, left - (pendingBy.get(m.id) || 0));
   }, 0);
   const cards = [
@@ -82,11 +83,11 @@ export default function SalaryFundOverview({ periods, feeBuildings, feeUnpublish
       // và bản điện thoại là thực nhận SAU khấu trừ — ghi rõ để hai con số không bị đọc lệch.
       sub: `${mgrs.length} người · trước khấu trừ ứng/tiền phòng · ${cur.locked ? "đã chốt kỳ" : "tạm tính, chưa chốt kỳ"}`, onClick: () => mgrs[0] && onOpenPerson(mgrs[0].id) },
     { label: "Đã trả", val: salFmt(paid + adv), bar: "hsl(var(--status-neutral-strong))", fg: undefined,
-      sub: `Phiếu chi đã duyệt ${salFmt(paid)}${adv - profitAdv ? " · ứng " + salFmt(adv - profitAdv) : ""}${profitAdv ? " · trừ lợi nhuận " + salFmt(profitAdv) : ""}`, onClick: () => mgrs[0] && onOpenPerson(mgrs[0].id) },
-    { label: "Đang chờ chi", val: salFmt(pendingSum), bar: "hsl(var(--status-info))", fg: "hsl(var(--status-info-fg))",
-      sub: `${pending.length} phiếu chi chờ duyệt`, onClick: () => pending[0] && onOpenPerson(pending[0].staffId) },
+      sub: `Lương đã chi ${salFmt(paid)}${adv - profitAdv ? " · ứng " + salFmt(adv - profitAdv) : ""}${profitAdv ? " · trừ lợi nhuận " + salFmt(profitAdv) : ""}`, onClick: () => mgrs[0] && onOpenPerson(mgrs[0].id) },
+    { label: "Phiếu chưa chi", val: salFmt(pendingSum), bar: "hsl(var(--status-info))", fg: "hsl(var(--status-info-fg))",
+      sub: `${pending.length} phiếu lương đã lập, sổ quỹ chưa chi`, onClick: () => pending[0] && onOpenPerson(pending[0].staffId) },
     { label: "Còn phải trả", val: salFmt(remain), bar: "hsl(var(--primary))", fg: "hsl(var(--primary))",
-      sub: "Thực nhận chưa lập phiếu · gồm Sale & đồng hành", onClick: () => mgrs[0] && onOpenPerson(mgrs[0].id) },
+      sub: "Thực nhận chưa trả · gồm Sale & đồng hành", onClick: () => mgrs[0] && onOpenPerson(mgrs[0].id) },
   ];
 
   // ---- Báo cáo cơ cấu ----
@@ -147,16 +148,16 @@ export default function SalaryFundOverview({ periods, feeBuildings, feeUnpublish
   if (feeUnpublished) exc.push({ tag: "Chưa có giá", tone: "warning", title: `${feeUnpublished} tòa chưa công bố giá phí Quản lý`, sub: "Không cộng vào nguồn lương tháng cho tới khi chủ công bố giá", cta: "Nguồn lương", onClick: () => onOpenFund("funding") });
   for (const m of mgrs) {
     if (m.commissionFlagged?.length) exc.push({ tag: "Cần đối chiếu", tone: "danger", title: `${m.name} · ${m.commissionFlagged.length} phiếu HH đã tính vào lương người khác`, sub: "Không cộng lại — nếu sai người thì mở chốt lương người kia kỳ này rồi chốt lại", cta: "Thu nhập", onClick: () => onOpenPerson(m.id) });
-    // Phiếu HH chờ duyệt còn ở sổ thật: duyệt sẽ ra tiền từ sổ đó, lương không trả lại.
-    // Hoa hồng quản lý trả qua lương thì phải gán QL (chuyển sang sổ ảo) trước khi duyệt.
-    const chuaGan = m.status !== "LOCKED" ? m.commissionItems.filter((c) => !c.approved && (c.paidElsewhere || 0) > 0) : [];
-    if (chuaGan.length) exc.push({ tag: "Chưa gán QL", tone: "warning", title: `${m.name} · ${chuaGan.length} phiếu HH chờ duyệt còn ở sổ thật`, sub: "Duyệt sẽ chi từ sổ đó và lương không trả lại — muốn trả qua lương thì bấm khoản đó, chọn \"Chuyển sang trả qua lương\"", cta: "Thu nhập", onClick: () => onOpenPerson(m.id) });
+    // Phiếu hoa hồng chưa chi và chưa chuyển sang trả qua lương: chưa ai trả, và chốt
+    // lương sẽ bị từ chối cho tới khi chuyển sang trả qua lương hoặc Chi từ sổ.
+    const chuaChi = m.status !== "LOCKED" ? m.commissionItems.filter((c) => (c.unpaidFromBook || 0) > 0) : [];
+    if (chuaChi.length) exc.push({ tag: "HH chưa chi", tone: "warning", title: `${m.name} · ${chuaChi.length} phiếu hoa hồng chưa chi (${salFmt(chuaChi.reduce((s, c) => s + (c.unpaidFromBook || 0), 0))})`, sub: "Phải chọn cách trả trước khi chốt lương: bấm khoản đó rồi \"Chuyển sang trả qua lương\", hoặc Chi phiếu từ sổ quỹ", cta: "Thu nhập", onClick: () => onOpenPerson(m.id) });
     if (!m.investmentLocked) exc.push({ tag: "Chưa chốt", tone: "warning", title: `${m.name} · lợi nhuận kỳ chưa chốt`, sub: "Thu nhập đồng hành chưa đủ cơ sở — không phải bằng 0", cta: "Thu nhập", onClick: () => onOpenPerson(m.id) });
     if (m.status !== "LOCKED" && fundLinesOf(m).some((l) => l.supplementary && l.amount > 0)) exc.push({ tag: "Nhập tay", tone: "neutral", title: `${m.name} · lương QL bổ sung đang nhập tay trong Thưởng`, sub: "Khoản cố định hàng tháng — nên quản lý thành khoản định kỳ", cta: "Khoản định kỳ", onClick: () => onOpenFund("rules") });
   }
   for (const p of pending) {
     const m = mgrs.find((x) => x.id === p.staffId);
-    exc.push({ tag: "Đang xử lý", tone: "info", title: `${m?.name ?? "—"} · phiếu chi ${salFmt(p.amount)} chờ duyệt`, sub: "Đã khoá lập phiếu mới cho người này tới khi phiếu được duyệt hoặc huỷ", cta: "Thanh toán", onClick: () => onOpenPerson(p.staffId) });
+    exc.push({ tag: "Chưa chi", tone: "info", title: `${m?.name ?? "—"} · phiếu lương ${salFmt(p.amount)} chưa chi`, sub: "Chi hoặc huỷ phiếu này rồi mới trả tiếp cho người đó", cta: "Thanh toán", onClick: () => onOpenPerson(p.staffId) });
   }
 
   const card: CSSProperties = { background: "hsl(var(--card))", border: "1px solid hsl(var(--border))", borderRadius: 12, boxShadow: "var(--shadow-sm)" };

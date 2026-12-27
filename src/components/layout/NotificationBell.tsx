@@ -1,3 +1,4 @@
+import { PushSetupNotice } from "@/components/notifications/PushSetupNotice";
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import { LoadingState } from '@/components/loading/LoadingState';
 import { useState } from 'react';
@@ -29,8 +30,23 @@ import { cn } from '@/lib/utils';
 import { useNavigate } from 'react-router-dom';
 import { dichThongBao } from '@/lib/notifications/notificationTarget';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { useOrganization } from '@/contexts/OrganizationContext';
 
+/**
+ * Chờ chốt công ty rồi mới hỏi thông báo. Hỏi sớm thì câu trả lời (chưa lọc công ty) bị bỏ ngay khi công ty về và phải
+ * hỏi lại, tức mỗi lần mở app thừa hai lệnh. Trong lúc chờ vẫn hiện đúng nút chuông, chưa có số.
+ */
 const NotificationBell = () => {
+  const { isLoading } = useOrganization();
+  if (!isLoading) return <CompanyNotificationBell />;
+  return (
+    <Button variant="ghost" size="icon" className="relative" aria-label="Thông báo" aria-busy>
+      <Bell className="h-5 w-5" />
+    </Button>
+  );
+};
+
+const CompanyNotificationBell = () => {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   // Allow-list URL cần quyền của người bấm (route bị chặn → hạ về /my-day).
@@ -197,6 +213,7 @@ const NotificationBell = () => {
             )}
           </div>
         </DropdownMenuLabel>
+        <PushSetupNotice menu />
 
         <DropdownMenuSeparator />
 
@@ -248,7 +265,8 @@ const NotificationBell = () => {
                       )}
 
                       {/* Content */}
-                      <p className="text-sm text-gray-700 line-clamp-2">
+                      <p className={cn("text-sm text-gray-700", notification.metadata?.merged === true
+                        ? "whitespace-pre-wrap break-words" : "line-clamp-2")}>
                         {notification.content}
                       </p>
 

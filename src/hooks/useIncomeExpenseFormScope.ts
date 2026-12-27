@@ -67,7 +67,8 @@ export const useIncomeExpenseFormRooms = (
       const { data, error } = await supabase.rpc("ie_form_rooms", {
         // `_building_id uuid DEFAULT NULL` → bỏ hẳn khoá thay vì truyền null.
         _building_id: bid ?? undefined,
-      });
+        // Hàm trả cả dòng rooms kèm ảnh: chỉ lấy đúng năm cột của IeFormRoom.
+      }).select("id, name, code, building_id, floor");
       if (error) throw error;
       const rows = financialReadRows(data) as IeFormRoom[];
       // Cùng kiểu sắp xếp với useRooms (MB* → G* → L* → 1,2,3…). Trong 1 toà tên

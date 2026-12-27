@@ -81,7 +81,7 @@ test('Đợt 3b: huỷ đợt luôn xem trước + confirmToken + câu đồng �
       resolved: RESOLVED, basis: 'c'.repeat(32) });
     assert.equal(applied.huongDan, STATEMENT_CANCEL_GUIDANCE);
     assert.equal(applied.result.tinKetQua, 'Đã huỷ cả đợt bảng kê BK-AC34MN: 2 phiếu chi, tổng 650.000 đ; 1 phiếu thu, tổng 20.000 đ.\n'
-      + 'Phiếu đã huỷ: PC2612001, PC2612002, PT2612001.\n1 phiếu đã vào sổ nên CRM ghi bút toán đảo vào sổ.\nMuốn lập lại thì gửi lại bảng kê (là đợt mới).');
+      + 'Phiếu đã huỷ: PC2612001, PC2612002, PT2612001.\n1 phiếu đã vào sổ: tiền đã hoàn lại đúng sổ quỹ.\nMuốn lập lại thì gửi lại bảng kê (là đợt mới).');
   }
   // Mã đợt sai khuôn ⇒ chặn ở khuôn tham số (không tới SQL).
   const sent = env.requests.length;

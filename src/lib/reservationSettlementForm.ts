@@ -22,7 +22,10 @@ export interface ReservationSettlementFormValues {
   refundAttachments?: string[];
 }
 
-export const reservationRefundAttachmentsSchema = z.array(z.string().url().max(2048)).max(10, "Tối đa 10 tệp chứng từ").default([]);
+/** Chi khoản nào cũng phải có ảnh: hoàn tiền cọc là tiền ra khỏi sổ ngay nên không ngoại lệ. */
+export const THIEU_ANH_HOAN_TIEN = "Thêm ít nhất một ảnh chứng từ.";
+const refundAttachmentList = z.array(z.string().url().max(2048)).max(10, "Tối đa 10 tệp chứng từ");
+export const reservationRefundAttachmentsSchema = refundAttachmentList.default([]);
 
 export const reservationSettlementFormSchema = z.object({
   depositAmount: z.number().int().safe().positive(),
@@ -52,6 +55,9 @@ export const reservationSettlementFormSchema = z.object({
   if (value.refundMode === "NOW" && !value.refundAccountId) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["refundAccountId"], message: "Chọn sổ quỹ đã chi" });
   }
+  if (value.refundMode === "NOW" && value.refundAttachments.length === 0) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["refundAttachments"], message: THIEU_ANH_HOAN_TIEN });
+  }
   if (value.reasonCode === "OTHER" && !value.reasonText.trim()) {
     ctx.addIssue({ code: z.ZodIssueCode.custom, path: ["reasonText"], message: "Nhập lý do" });
   }
@@ -60,6 +66,6 @@ export const reservationSettlementFormSchema = z.object({
 export const reservationRefundPaymentSchema = z.object({
   accountId: z.string().guid("Chọn sổ quỹ đã chi"),
   paidOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Chọn ngày chi"),
-  refundAttachments: reservationRefundAttachmentsSchema,
+  refundAttachments: refundAttachmentList.min(1, THIEU_ANH_HOAN_TIEN),
 });
 export type ReservationRefundPaymentValues = z.infer<typeof reservationRefundPaymentSchema>;

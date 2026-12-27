@@ -21,7 +21,7 @@ function Review({ op, state }: { op: FundWrite; state: SharedFundState }) {
     return (
       <p>
         Mở mốc cho <strong>{names(state, op.shareholderId)}</strong> đến hết kỳ {op.throughMonth.slice(0, 7)}.{' '}
-        Ứng dư chuyển sang {formatVND(op.advance)} theo đối chiếu ngày {date(op.asOfDate)}. Ứng đã duyệt còn
+        Ứng dư chuyển sang {formatVND(op.advance)} theo đối chiếu ngày {date(op.asOfDate)}. Ứng đã chi còn
         dư trước khi mở mốc: {formatVND(op.expectedApproved)}. Lợi nhuận chưa chi hiện tại:{' '}
         {formatVND(op.expectedUnpaid)}.
       </p>

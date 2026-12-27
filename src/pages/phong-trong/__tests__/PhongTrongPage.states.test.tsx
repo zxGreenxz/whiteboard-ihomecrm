@@ -36,6 +36,13 @@ describe('public room data states', () => {
     expect(screen.queryByTitle('Tải ảnh danh sách phòng trống')).toBeNull();
   });
 
+  it('gắn kiểu dáng của trang trong lúc mở, rời trang thì gỡ', () => {
+    const { unmount } = open();
+    expect(document.head.querySelectorAll('style')).toHaveLength(1);
+    unmount();
+    expect(document.head.querySelectorAll('style')).toHaveLength(0);
+  });
+
   it('a missing link never opens the sample listing', () => {
     open({});
     expect(screen.getByText(/Liên kết không hợp lệ/)).toBeTruthy();

@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "e2e-fleet",
+  "jwtCases": 0,
+  "status": "passed",
+  "commit": "672c916cc4b3c916a76b188bce244025a4ebda50",
+  "fleetTree": "f5545ffbb57f2f616608c046dc5065ff00a5be1f",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "672c916cc4b3c916a76b188bce244025a4ebda50",
+  "actor": {
+    "gitUser": "zxGreenxz",
+    "agent": "codex"
+  },
+  "reportSha256": "a81d0a2649f233a28ddc06e47655b0744252d274f0fad4842cd4f3e281e79fa9",
+  "runner": {
+    "node": "v22.20.0",
+    "playwright": "1.61.1"
+  },
+  "runId": "02cca5aa-9aa8-4dde-bfb9-e8084d5c8123",
+  "startedAt": "2026-12-19T03:16:18.101Z",
+  "completedAt": "2026-12-19T03:18:39.119Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/my-day-cleaning.spec.ts",
+      "tests": 1,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}

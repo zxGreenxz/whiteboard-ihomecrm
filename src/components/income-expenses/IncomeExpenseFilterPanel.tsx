@@ -21,28 +21,18 @@ import {
 import { useStaffUsers } from "@/hooks/useStaffUsers";
 import type { IncomeExpenseFilters } from "@/hooks/useIncomeExpenses";
 import { VOUCHER_GROUPS } from "@/lib/voucherSources";
+import { CHON_TRANG_THAI, locTheoTrangThai, suaBoLoc, trangThaiDangLoc } from "@/lib/thuChi/boLoc";
 
 interface IncomeExpenseFilterPanelProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   filters: IncomeExpenseFilters;
   onApply: (next: IncomeExpenseFilters) => void;
-  /** Filters trống — dùng khi Reset (giữ approval_status mặc định "ALL_ACTIVE"). */
+  /** Bộ lọc trống, dùng khi Reset. */
   emptyFilters: IncomeExpenseFilters;
   /** Vị trí drawer: desktop "right", mobile "bottom" */
   side?: "right" | "bottom";
 }
-
-const STATUS_OPTIONS = [
-  { value: "ALL_ACTIVE", label: "Tất cả" },
-  { value: "UNAPPROVED", label: "Chờ duyệt" },
-  // V2 §12.1: trạng thái composite duyệt × tiền.
-  { value: "APPROVED_UNPOSTED", label: "Đã duyệt - Chưa thu/chi" },
-  { value: "POSTED", label: "Đã thu/chi" },
-  { value: "REVERSED", label: "Đã hoàn tác" },
-  { value: "APPROVED", label: "Đã duyệt (tất cả)" },
-  { value: "CANCELLED", label: "Đã huỷ" },
-] as const;
 
 const TYPE_OPTIONS = [
   { value: "ALL", label: "Tất cả" },
@@ -82,15 +72,16 @@ export function IncomeExpenseFilterPanel({
   const draftSingleBuildingId =
     draftBuildingIds.length === 1 ? draftBuildingIds[0] : undefined;
 
-  const { data: rooms } = useRooms(draftSingleBuildingId);
-  const { data: accounts } = useAccounts();
+  // Ô phòng bị khoá tới khi chọn đúng 1 toà ⇒ chưa mở hoặc chưa chọn toà thì không tải phòng nào.
+  const { data: rooms } = useRooms(draftSingleBuildingId, { enabled: open && !!draftSingleBuildingId });
+  const { data: accounts } = useAccounts({ history: true });
   const { data: incomeTypes } = useIncomeExpenseTypes("income");
   const { data: expenseTypes } = useIncomeExpenseTypes("expense");
   const { data: typeCategories } = useIncomeExpenseTypeCategories();
   const { data: staffUsers } = useStaffUsers();
 
   const patch = (p: Partial<IncomeExpenseFilters>) =>
-    setDraft((d) => ({ ...d, ...p }));
+    setDraft((d) => suaBoLoc(d, p));
 
   const handleReset = () => {
     setDraft(emptyFilters);
@@ -154,24 +145,16 @@ export function IncomeExpenseFilterPanel({
           {/* Trạng thái — segmented control */}
           <div className="space-y-2">
             <Label className="text-sm font-medium">Trạng thái</Label>
-            <div className="flex gap-2">
-              {STATUS_OPTIONS.map((opt) => {
-                const active =
-                  (draft.approval_status ?? "ALL_ACTIVE") === opt.value;
+            <div className="grid grid-cols-3 gap-2">
+              {CHON_TRANG_THAI.map((opt) => {
+                const active = trangThaiDangLoc(draft) === opt.value;
                 return (
                   <button
                     key={opt.value}
                     type="button"
-                    className={`${SEG_BUTTON} ${active ? SEG_ACTIVE : SEG_IDLE}`}
-                    onClick={() =>
-                      patch({
-                        approval_status: opt.value as
-                          | "ALL_ACTIVE"
-                          | "APPROVED"
-                          | "UNAPPROVED"
-                          | "CANCELLED",
-                      })
-                    }
+                    aria-pressed={active}
+                    className={`${SEG_BUTTON} max-md:min-h-11 ${active ? SEG_ACTIVE : SEG_IDLE}`}
+                    onClick={() => patch(locTheoTrangThai(opt.value))}
                   >
                     {opt.label}
                   </button>
@@ -261,7 +244,7 @@ export function IncomeExpenseFilterPanel({
             <Label className="text-sm font-medium">Phòng</Label>
             <SearchableSelect
               value={
-                draftSingleBuildingId
+                draftSingleBuildingId && rooms
                   ? (roomNameFromIds(rooms || [], draft.room_ids) ??
                     (draft.room_id
                       ? (rooms || []).find((r) => r.id === draft.room_id)?.name
@@ -277,7 +260,7 @@ export function IncomeExpenseFilterPanel({
                 })
               }
               disabled={!draftSingleBuildingId}
-              placeholder="Chọn đúng 1 tòa để lọc phòng"
+              placeholder={draftSingleBuildingId ? "Đang tải danh sách phòng…" : "Chọn đúng 1 tòa để lọc phòng"}
               options={[
                 { value: "ALL", label: "Tất cả phòng" },
                 ...uniqueRoomNames(rooms || []).map((n) => ({
@@ -299,7 +282,7 @@ export function IncomeExpenseFilterPanel({
               placeholder="Chọn sổ quỹ"
               options={[
                 { value: "ALL", label: "Tất cả sổ quỹ" },
-                ...(accounts || []).map((acc) => ({ value: acc.id, label: acc.name })),
+                ...(accounts || []).filter((acc) => !acc.is_virtual).map((acc) => ({ value: acc.id, label: acc.name })),
               ]}
             />
           </div>

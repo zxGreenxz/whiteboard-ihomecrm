@@ -7,7 +7,7 @@ import {
   Briefcase, Building2, CalendarCheck, ChevronLeft, ChevronRight, CircleMinus, CirclePlus, History,
   House, Info, ListChecks, Percent, Star, Trophy, Wallet, X,
 } from "lucide-react";
-import type { SalManager } from "@/lib/managerSalary";
+import { rentMonthText, type SalManager } from "@/lib/managerSalary";
 import { isProfitDeduction } from "@/lib/salaryProfit";
 import {
   bonusDaysOf, contractRowsOf, earnedJobRowsOf, selfSummaryOf, streakViewOf, type SelfSummary, type StreakView, type V5Plan,
@@ -68,7 +68,7 @@ function Summary({ m, s, phone }: { m: SalManager; s: SelfSummary; phone?: boole
     { w: pos[1] / posSum, c: INCOME_GROUP.sale.color, l: "Hoa hồng & thưởng Sale" },
   ].filter((b) => b.w > 0);
   const roomNote = s.roomRent > 0
-    ? (m.roomRentInvoice ? "Tiền phòng trừ thẳng vào hoá đơn phòng — không chuyển khoản phần này." : "Chưa có hoá đơn phòng tháng kế — tiền phòng trừ theo mức cố định.")
+    ? (m.roomRentInvoice ? "Tiền phòng trừ thẳng vào hoá đơn phòng — không chuyển khoản phần này." : `Chưa có hoá đơn phòng ${rentMonthText(m)} — tiền phòng trừ theo mức cố định.`)
     : null;
   const salaryAdvanceCount = m.advanceItems.filter((a) => !isProfitDeduction(a)).length;
   const op = (c: string) => !phone && <div aria-hidden="true" className="flex items-start pt-7 text-[26px] font-light text-muted-foreground">{c}</div>;
@@ -122,7 +122,7 @@ function Summary({ m, s, phone }: { m: SalManager; s: SelfSummary; phone?: boole
             sub={salaryAdvanceCount ? `${salaryAdvanceCount} lần ứng` : "Không có khoản ứng"} />
           {s.profitOffset !== 0 && <BreakRow t="warning" icon={<Building2 size={18} />} name="Trừ tạm ứng lợi nhuận" value={-s.profitOffset} sub="Trừ trong phần lợi nhuận đầu tư tháng này — phần còn lại chuyển tháng sau" />}
           {s.markerPaid !== 0 && <BreakRow t="neutral" icon={<Building2 size={18} />} name="Lợi nhuận đã trả theo mốc" value={-s.markerPaid} sub={'Đã trả trước mốc "đã trả đủ" — không chuyển lại'} />}
-          {s.paidOut > 0 && <BreakRow t="neutral" icon={<Percent size={18} />} name="Hoa hồng đã chi từ sổ quỹ" value={-s.paidOut} sub="Đã nhận khi duyệt phiếu — không chuyển lại" />}
+          {s.paidOut > 0 && <BreakRow t="neutral" icon={<Percent size={18} />} name="Hoa hồng đã chi từ sổ quỹ" value={-s.paidOut} sub="Sổ quỹ đã ghi chi — không chuyển lại" />}
         </div>
         {roomNote && <p className="m-0 text-[12.5px] leading-snug text-muted-foreground">{roomNote}</p>}
       </div>
@@ -136,6 +136,7 @@ function Summary({ m, s, phone }: { m: SalManager; s: SelfSummary; phone?: boole
         </div>
         <div className="flex justify-between gap-2 text-[13.5px]" style={tone("success")}><span>Đã trả trong kỳ</span><b>{money(s.paid)}</b></div>
         <p className="m-0 text-[12.5px]" style={tone("success")}>{s.paid > 0 ? `Đã trả ${salFmt(s.paid)} trong kỳ.` : "Chưa trả lần nào trong kỳ."}</p>
+        {s.unpaidCommission > 0 && <p className="m-0 text-[12.5px]" style={tone("success")}>{`Gồm ${salFmt(s.unpaidCommission)} hoa hồng chưa chi — công ty sẽ trả qua lương hoặc chi riêng từ sổ quỹ.`}</p>}
       </div>
     </section>
   );

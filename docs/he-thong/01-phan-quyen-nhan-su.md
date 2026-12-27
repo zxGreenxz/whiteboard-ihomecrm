@@ -22,7 +22,8 @@ membership đang hoạt động
 - `role_bindings`, `role_binding_scopes`, `authorization_scopes`.
 - `member_permission_overrides`, `member_override_scopes`.
 - `authorization_audit_events`.
-- `staff_assignments` và `roles` còn phục vụ compatibility/UI trong giai đoạn chuyển đổi; không dùng riêng chúng để kết luận tenant boundary mới.
+- `staff_assignments` và `roles` còn phục vụ các báo cáo cũ. Web chỉ đọc hai bảng. Khi lập phiếu, máy chủ dùng quyền ràng buộc theo toà trên màn Phân quyền, kể cả với phiếu lặp, phiếu tổng, nhập Excel và phí.
+- Khi sửa mẫu vai quản lý, quyền làm hộ toàn công ty phản ánh thay đổi Cho của hai khoá `income_expenses.create` và `income_expenses.all_buildings`. Hộp Phân quyền hiển thị phần làm hộ ở thẻ Quyền hiệu lực. Khi cấm lập phiếu của người đang có quyền làm hộ, mặc định là toàn công ty. Chọn phạm vi hẹp hơn vẫn cho phép người đó lập ở toà khác.
 
 ## Trách nhiệm các lớp
 
@@ -42,7 +43,7 @@ Fallback legacy vẫn tồn tại có chủ đích ở một số màn chưa đ�
 
 ## Approval và possession
 
-- Hạng mục `force_approval` luôn cần duyệt; phiếu chi thường từ ngưỡng owner cấu hình trở lên sinh nháp chờ duyệt.
+- Phiếu chi không còn bước duyệt (25/12/2026, công tắc `thu_chi.mot_duong.v1`): người đang giữ sổ (possession CUSTODIAN) có ảnh là chi được, vượt mức chỉ cảnh báo. `income_expenses.approve` còn dùng cho tiền chia lợi nhuận, phiếu thu đang chờ và huỷ lần bỏ cọc. Xem [20](20-phe-duyet-tai-chinh.md).
 - Maker không tự duyệt request engine. Owner emergency approve cần re-auth, reason đủ dài và audit.
 - Sổ quỹ có possession/binding; quyền `cashbooks.post` có thể yêu cầu CUSTODIAN của đúng sổ, không chỉ permission chung.
 - Off-boarding đóng binding và tăng authorization version để quyền cũ không sống tiếp.

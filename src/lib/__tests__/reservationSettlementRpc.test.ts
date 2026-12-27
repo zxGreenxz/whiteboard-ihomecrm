@@ -48,8 +48,9 @@ describe("reservation settlement RPC DTOs", () => {
       .rejects.toThrow("Chưa xác nhận được kết quả xử lý cọc. Tải lại phiếu và đối chiếu trước khi thực hiện lại.");
   });
   it.each([
-    [{ message: "Không có quyền xử lý phiếu cọc này", code: "42501" }, "Bạn chưa đủ quyền thực hiện thao tác này."],
-    [{ message: "Không có quyền xem chứng từ", code: "42501" }, "Bạn chưa đủ quyền thực hiện thao tác này."],
+    [{ message: "Không có quyền xử lý phiếu cọc này", code: "42501" }, "Không có quyền xử lý phiếu cọc này"],
+    [{ message: "Không có quyền xem chứng từ", code: "42501" }, "Không có quyền xem chứng từ"],
+    [{ message: "assert_cashbook_access_v2: permission denied for table accounts", code: "42501" }, "Bạn chưa đủ quyền thực hiện thao tác này."],
     [{ message: "Đường dẫn ảnh chứng từ không hợp lệ", code: "22023" }, "Chứng từ hoàn tiền chưa hợp lệ. Hãy tải lại tệp bằng tài khoản đang xử lý trong công ty này (tối đa 10 tệp)."],
     [{ message: "Phiếu cọc đã thay đổi; hãy tải lại trước khi xử lý", code: "40001" }, "Phiếu đã thay đổi. Hãy tải lại trước khi xử lý."],
     [{ message: "basis fingerprint mismatch", code: "PT409" }, "Phiếu đã thay đổi. Hãy tải lại trước khi xử lý."],

@@ -13,7 +13,7 @@ import { useCreateCommissionVoucher, useRetryCommissionVoucher, type CreateCommi
 const input: CreateCommissionVoucherInput = {
   contract_id: '11111111-1111-4111-8111-111111111111', contract_number: 'HD-TEST',
   building_id: '22222222-2222-4222-8222-222222222222', room_id: null, tenant_id: null,
-  account_id: null, voucher_date: '2026-09-29', kind: 'broker', amount: 500000,
+  voucher_date: '2026-09-29', kind: 'broker', amount: 500000,
   payer_name: null, recipient_name: 'Môi giới', recipient_bank: null, recipient_account_number: null,
   item_description: 'Hoa hồng',
 };

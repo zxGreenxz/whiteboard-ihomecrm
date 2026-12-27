@@ -2,7 +2,7 @@
 // Promote `main` → `production`, và CHỈ khi mọi gate thật sự xanh.
 //
 // VÌ SAO CẦN
-//   Vercel theo dõi nhánh `production`, nên push vào đó = phát hành thẳng cho
+//   Cloudflare theo dõi nhánh `production`, nên push vào đó = phát hành thẳng cho
 //   người dùng thật. Cửa chặn hiện có (`check-production-promotion.mjs`) chỉ hỏi
 //   "commit này đã có trên main chưa" — nó KHÔNG hỏi "gate của commit đó có xanh
 //   không". Một commit đỏ trên main vẫn promote được mà không gì kêu.
@@ -21,7 +21,7 @@
 //   node scripts/promote-to-production.mjs --apply         # thật sự fast-forward
 //
 // `--sha` được phân giải thành commit đủ 40 ký tự trước mọi truy vấn. Sau `--apply`
-// script chờ (có giới hạn) Vercel phục vụ đúng commit — xem release-verify.mjs.
+// script chờ (có giới hạn) Cloudflare phục vụ đúng commit — xem release-verify.mjs.
 //
 // Thoát 0 đủ điều kiện · 1 có gate đỏ (kể cả bị nuốt) · 3 KHÔNG KIỂM ĐƯỢC.
 // Exit 3 là mặc định khi thiếu GH_TOKEN — "không hỏi được CI" KHÁC "CI xanh".
@@ -32,7 +32,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
-import { inKetQua, resolveCommitSha, verifyVercelRelease } from './release-verify.mjs';
+import { inKetQua, resolveCommitSha, verifyCloudflareRelease } from './release-verify.mjs';
 import { describeLocalEvidence, validLocalEvidenceSummary } from './lib/gate-e2e-local-evidence.mjs';
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -392,9 +392,9 @@ async function main(argv) {
     process.exitCode = 1;
     return;
   }
-  console.log(`✅ Đã push ${sha.slice(0, 12)} lên production. Chờ Vercel dựng và phục vụ đúng commit này…`);
-  // Push xong chưa phải phát hành xong: Vercel có thể lỡ webhook hoặc build đỏ.
-  const phatHanh = await verifyVercelRelease({ sha, token: process.env.VERCEL_TOKEN, waitMs: 900_000 });
+  console.log(`✅ Đã push ${sha.slice(0, 12)} lên production. Chờ Cloudflare dựng và phục vụ đúng commit này…`);
+  // Push xong chưa phải phát hành xong: Cloudflare có thể lỡ webhook hoặc build đỏ.
+  const phatHanh = await verifyCloudflareRelease({ sha, waitMs: 900_000 });
   inKetQua(phatHanh);
   if (phatHanh.code !== 0) console.error(`   Kiểm lại (chỉ đọc): npm run release:verify -- --sha ${sha}`);
   process.exitCode = phatHanh.code;

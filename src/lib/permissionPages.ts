@@ -197,16 +197,6 @@ export const PAGE_GROUPS: PageGroup[] = [
     label: "Khách hàng",
     pages: [
       {
-        key: "leads",
-        label: "Khách hẹn",
-        route: "/leads",
-        features: [
-          ...crud("leads", "khách hẹn"),
-          f("leads", "convert", "Chuyển đổi lead → cọc / khách", "manage"),
-          f("leads", "export", "Xuất danh sách khách hẹn", "manage"),
-        ],
-      },
-      {
         key: "deposits",
         label: "Đặt cọc",
         route: "/deposits",
@@ -269,7 +259,7 @@ export const PAGE_GROUPS: PageGroup[] = [
             desc: "Bàn giao sổ quỹ giữa hai người. Việc bàn giao vẫn cần CẢ HAI bên xác nhận — quyền này chỉ mở được nút khởi tạo.",
           }),
           f("cashbooks", "post", "Ghi sổ (hạch toán vào sổ quỹ)", "elevated", {
-            desc: "Đẩy phiếu đã duyệt vào số dư sổ quỹ. Chỉ người đang GIỮ sổ mới ghi được, kể cả khi có quyền này.",
+            desc: "Bấm Chi, Thu để tiền ra vào số dư sổ quỹ. Chỉ người đang GIỮ sổ mới ghi được, kể cả khi có quyền này.",
           }),
           f("cashbooks", "close", "Đề nghị chốt & bàn giao quỹ", "elevated", {
             desc: "Đếm tiền mặt rồi gửi đề nghị chốt sổ tới người nhận. Chỉ người đang GIỮ sổ mới đề nghị được. Đề nghị chưa khoá gì cả — phải bên kia xác nhận.",
@@ -302,6 +292,7 @@ export const PAGE_GROUPS: PageGroup[] = [
           f("invoices", "record_payment", "Thu tiền (ghi nhận thanh toán)", "manage"),
           f("invoices", "print", "In hoá đơn", "manage"),
           f("invoices", "export", "Xuất danh sách hoá đơn", "manage"),
+          ...crud("excess_amounts", "tiền thừa"),
         ],
       },
       {
@@ -324,7 +315,11 @@ export const PAGE_GROUPS: PageGroup[] = [
         route: "/income-expense",
         features: [
           ...crud("income_expenses", "phiếu thu chi"),
-          f("income_expenses", "edit_draft", "Sửa phiếu nháp chưa duyệt, chưa ghi sổ", "manage"),
+          f("bank_reconcile", "view", "Xem đối soát chuyển khoản và tiền vào", "elevated"),
+          f("bank_reconcile", "confirm", "Xác nhận, gỡ ghép, quên người chuyển và tách trùng", "elevated", {
+            desc: "Cần có quyền xem đối soát và quyền xem phiếu, sổ liên quan.",
+          }),
+          f("income_expenses", "edit_draft", "Sửa phiếu chưa chi, chờ thu", "manage"),
           f("income_expenses", "approve", "Duyệt phiếu thu chi", "elevated"),
           f("income_expenses", "cancel", "Huỷ phiếu thu chi", "manage"),
           f("income_expenses", "print", "In phiếu thu chi", "manage"),
@@ -342,19 +337,12 @@ export const PAGE_GROUPS: PageGroup[] = [
             desc: "Sinh phiếu ngược để huỷ tác động của phiếu đã hạch toán. Không xoá phiếu gốc — dấu vết được giữ nguyên.",
           }),
           f("income_expenses", "self_approve_within_limit", "Tự duyệt phiếu chi dưới ngưỡng", "elevated", {
-            desc: "Người lập được tự duyệt phiếu chi khi số tiền dưới ngưỡng cấu hình. Trên ngưỡng vẫn phải người có quyền Duyệt.",
+            desc: "Không còn tác dụng với phiếu chi: từ 25/12/2026 phiếu chi không có bước duyệt, người giữ sổ bấm Chi.",
           }),
           f("income_expenses", "restricted_view", "Xem & sửa phiếu hạng mục HẠN CHẾ", "elevated", {
             desc: "Thấy & sửa các phiếu thuộc hạng mục 'hạn chế' trong bảng + cộng vào tổng. Người khác bị ẩn hoàn toàn (kể cả truy vấn trực tiếp).",
           }),
         ],
-      },
-      {
-        key: "excess_amounts",
-        label: "Tiền thừa",
-        route: "/reports/finance/overpayment",
-        desc: "Tiền khách nộp thừa / điều chỉnh gạch nợ.",
-        features: crud("excess_amounts", "tiền thừa"),
       },
     ],
   },
@@ -540,8 +528,8 @@ export const PAGE_GROUPS: PageGroup[] = [
           f("reports_finance", "profit_distribution", "Báo cáo Phân bổ lợi nhuận (KQKD)", "view"),
           // debt/customer_debt: 2 BC công nợ đã xoá (Phase 7) — không hiển thị
           // trong UI cấu hình mới; key legacy trong JSON role cũ được bỏ qua.
-          f("reports_finance", "payment_schedule", "Báo cáo Lịch thanh toán", "view"),
-          f("reports_finance", "overpayment", "Báo cáo Tiền thừa", "view"),
+          f("reports_finance", "payment_schedule", "Hermes đọc hạn thanh toán hoá đơn", "view"),
+          f("reports_finance", "overpayment", "Hermes đọc hoá đơn thu thừa", "view"),
           f("reports_finance", "deposits_report", "Báo cáo Danh sách cọc", "view"),
           f("reports_finance", "handover_report", "Báo cáo Bàn giao tiền & Đối soát sổ", "view"),
           f("reports_finance", "reconcile", "Chốt số / đối soát sổ quỹ", "manage"),
@@ -647,6 +635,21 @@ export const VISIBLE_PAGE_GROUPS: PageGroup[] = PAGE_GROUPS.map((g) => ({
   ...g,
   pages: g.pages.filter((p) => !UNSHIPPED_PAGE_KEYS.has(p.key)),
 })).filter((g) => g.pages.length > 0);
+
+// Tiền dư thuộc màn Hoá đơn, nhưng các nút Bật hết / Chỉ xem / Tắt hết của
+// từng nhóm vẫn phải tác động riêng như trước. Nhóm này chỉ dùng để cấp quyền.
+export function permissionPickerPages(page: PermissionPage): Omit<PermissionPage, "route">[] {
+  if (page.key !== "invoices") return [page];
+  return [
+    { ...page, features: page.features.filter(ft => ft.module !== "excess_amounts") },
+    {
+      key: "excess_amounts",
+      label: "Tiền dư trên hoá đơn",
+      desc: "Tiền khách nộp thừa / điều chỉnh gạch nợ.",
+      features: page.features.filter(ft => ft.module === "excess_amounts"),
+    },
+  ];
+}
 
 /** Flat list mọi feature trong catalog. */
 export const ALL_PAGE_FEATURES: PageFeature[] = ALL_PAGES.flatMap((p) => p.features);

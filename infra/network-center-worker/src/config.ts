@@ -257,7 +257,7 @@ export function loadWorkerConfig(input: LoadConfigInput = {}): WorkerConfig {
     connectionRefreshIntervalMs: integerSetting(env, "NETWORK_CENTER_CONNECTION_REFRESH_MS", {
       minimum: 10_000,
       maximum: 3_600_000,
-      fallback: 60_000,
+      fallback: 300_000,
     }),
     requestTimeoutMs: integerSetting(env, "NETWORK_CENTER_REQUEST_TIMEOUT_MS", {
       minimum: 1_000,

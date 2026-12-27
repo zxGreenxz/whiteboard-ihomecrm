@@ -1,3 +1,4 @@
+import { layPat } from '../../scripts/lib/vault.mjs';
 import { queryTestFixture } from '../support/test-project-sql';
 import { readFileSync } from 'node:fs';
 
@@ -109,10 +110,7 @@ function readOptional(url: URL): string | null {
 
 function loadAdminConfig(): AdminConfig {
   if (process.env.TEST_ENV_ONLY === '1') return { pat: '', projectRef: 'hzulujxgonszuleqticb' };
-  const localConfig = readOptional(new URL('../../CLAUDE.local.md', import.meta.url));
-  const pat =
-    process.env.SUPABASE_PAT?.trim() ||
-    localConfig?.match(/\bsbp_[A-Za-z0-9_-]+\b/)?.[0];
+  const pat = layPat({ bien: ['SUPABASE_PAT'] });
   if (!pat) {
     throw new Error(
       'Thiếu Supabase PAT: đặt SUPABASE_PAT hoặc cấu hình CLAUDE.local.md để preflight/cleanup E2E.',
@@ -201,6 +199,20 @@ const FLEET_SALARY_FIXTURE_NOTE = 'FLEET_FIXTURE salary-mobile-period';
  * viên" — cấu hình tạo qua app luôn mang org.
  */
 export async function ensureDemoSalaryConfig(): Promise<'existing' | 'created'> {
+  // Cấu hình mẫu của một lượt chết giữa chừng (lần đồng bộ TEST chép cả từ production sang) thì dọn trước: màn lương lấy
+  // chủ bảng lương ở dòng cấu hình đầu tiên, còn dòng của tài khoản khác là lượt này bị từ chối khi ghi khoản thưởng.
+  if (process.env.TEST_ENV_ONLY === '1') {
+    await runSql(`
+WITH sot AS (
+  DELETE FROM public.manager_salary_config
+  WHERE note = ${sqlLiteral(FLEET_SALARY_FIXTURE_NOTE)}
+    AND organization_id = ${sqlLiteral(DEMO_ORG_ID)}::uuid
+    AND created_at < now() - interval '1 hour'
+  RETURNING id
+)
+SELECT count(*)::int AS deleted FROM sot;
+`);
+  }
   const rows = await runSql<{ existing: number; created: number }>(`
 WITH staff AS (
   SELECT id FROM auth.users WHERE email = ${sqlLiteral(DEMO_STAFF_EMAIL)}
@@ -410,14 +422,14 @@ export async function cleanupDemoCommissionManagerFixture(ids: SalaryCommissionF
       FOR v IN SELECT * FROM public.income_expenses WHERE room_id=r.id OR contract_id=c.id FOR UPDATE LOOP
         IF c.id IS NULL OR v.organization_id IS DISTINCT FROM ${org} OR v.contract_id IS DISTINCT FROM c.id OR v.user_id IS DISTINCT FROM ${actor}
           OR v.type IS DISTINCT FROM 'EXPENSE' OR v.commission_kind IS DISTINCT FROM 'sale' OR v.invoice_id IS NOT NULL
-          OR v.approval_status NOT IN ('UNAPPROVED','CANCELLED')
+          OR v.approval_status NOT IN ('UNAPPROVED','APPROVED','CANCELLED') OR v.posting_status='POSTED'
           OR NOT EXISTS(SELECT FROM public.income_expense_items WHERE income_expense_id=v.id AND organization_id=${org} AND description=${marker})
           OR EXISTS(SELECT FROM public.income_expense_postings WHERE voucher_id=v.id)
           OR EXISTS(SELECT FROM app_private.salary_commission_inclusions WHERE voucher_id=v.id)
           OR EXISTS(SELECT FROM app_private.commission_manager_links WHERE voucher_id=v.id AND
             (organization_id IS DISTINCT FROM ${org} OR manager_id IS DISTINCT FROM ${staff} OR created_by IS DISTINCT FROM ${actor} OR updated_by IS DISTINCT FROM ${actor}))
           THEN RAISE EXCEPTION 'Unrelated salary commission; refusing fixture teardown'; END IF;
-        IF v.approval_status='UNAPPROVED' THEN PERFORM public.ie_compat_cancel_v2(ARRAY[v.id],${marker}); END IF;
+        IF v.approval_status<>'CANCELLED' THEN PERFORM public.ie_compat_cancel_v2(ARRAY[v.id],${marker}); END IF;
       END LOOP;
       IF c.status IN ('ACTIVE','EXTENDED') THEN
         SELECT coalesce(sum(greatest(0,total_amount-coalesce(paid_amount,0))),0) INTO debt FROM public.invoices

@@ -25,7 +25,14 @@ export type CameraIngest = Omit<CameraSnapshot, "eventCoverage"> & {
   eventCoverage: "STATE_POLLING_ONLY" | "EVENT_STREAM";
   events: CameraDeviceEvent[];
 };
+/** One answer per item, in the order sent. `code` is the SQLSTATE, or why the item was not tried. */
+export const cameraIngestResultSchema = z.discriminatedUnion("accepted", [
+  z.object({ accepted: z.literal(true) }),
+  z.object({ accepted: z.literal(false), code: z.string().min(1).max(64) }),
+]);
+export type CameraIngestResult = z.infer<typeof cameraIngestResultSchema>;
 export interface CameraWorkerApi {
   listCameraConnections(): Promise<CameraConnection[]>;
-  ingestCamera(payload: CameraIngest): Promise<unknown>;
+  /** Every item is stored or refused on its own. Rejects only when the request as a whole failed. */
+  ingestCameraBatch(items: CameraIngest[]): Promise<CameraIngestResult[]>;
 }

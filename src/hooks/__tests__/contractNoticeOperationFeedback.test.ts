@@ -1,13 +1,30 @@
 // @vitest-environment jsdom
 import {beforeEach,expect,it,vi} from 'vitest';
 const id=(n:number)=>`00000000-0000-4000-8000-${n.toString().padStart(12,'0')}`;
-const h=vi.hoisted(()=>({rpc:vi.fn(),responses:[] as (()=>{data:unknown;error:unknown})[],org:'00000000-0000-4000-8000-000000000001',toast:{success:vi.fn(),error:vi.fn()},reads:[] as string[]}));
+const h=vi.hoisted(()=>({rpc:vi.fn(),extensions:[] as {created_at:string;rent_effective_from:string;rent_effective_month:string}[],responses:[] as (()=>{data:unknown;error:unknown})[],org:'00000000-0000-4000-8000-000000000001',toast:{success:vi.fn(),error:vi.fn()},reads:[] as string[]}));
 vi.mock('react',async original=>({...await original<typeof import('react')>(),useRef:(current:unknown)=>({current})}));
 vi.mock('@tanstack/react-query',()=>({useMutation:(options:unknown)=>options,useQueryClient:()=>({invalidateQueries:vi.fn()})}));
 vi.mock('@/contexts/OrganizationContext',()=>({useOrganization:()=>({selectedOrganizationId:h.org})}));
 vi.mock('@/lib/authSession',()=>({getSessionUser:async()=>({id:'actor'})}));
 vi.mock('sonner',()=>({toast:h.toast}));
-vi.mock('@/integrations/supabase/client',()=>({supabase:{rpc:h.rpc,from:(table:string)=>{h.reads.push(table);const builder:Record<string,unknown>={};for(const method of ['select','eq','maybeSingle'])builder[method]=()=>builder;builder.then=(resolve:(result:unknown)=>void)=>Promise.resolve(h.responses.shift()?.()??{data:null,error:null}).then(resolve);return builder;}}}));
+vi.mock('@/integrations/supabase/client',()=>({supabase:{rpc:h.rpc,from:(table:string)=>{
+  h.reads.push(table);
+  const builder:Record<string,unknown>={};
+  for(const method of ['select','eq','maybeSingle']) builder[method]=()=>builder;
+  let extensions = [...h.extensions];
+  builder.order = (key:string, options:{ascending:boolean}) => {
+    if (key === 'created_at') extensions.sort((a,b) => (options.ascending ? 1 : -1) * a.created_at.localeCompare(b.created_at));
+    return builder;
+  };
+  builder.limit = (n:number) => { extensions = extensions.slice(0,n); return builder; };
+  builder.then = (resolve:(result:unknown)=>void) => {
+    if (table === 'contract_extensions' && h.extensions.length) {
+      return Promise.resolve(extensions.length === 1 ? {data:extensions[0],error:null} : {data:null,error:{code:'PGRST116'}}).then(resolve);
+    }
+    return Promise.resolve(h.responses.shift()?.()??{data:null,error:null}).then(resolve);
+  };
+  return builder;
+}}}));
 import {useRenewContract,useTransferRoom} from '../useContractOperations';
 import {FinancialWorkflowError} from '@/lib/financialWorkflow';
 import {financialPending} from '@/lib/financialPending';
@@ -17,7 +34,7 @@ const useNoticeOptions=(action:'renew'|'transfer')=>{const renewOptions=useRenew
 const input=(action:'renew'|'transfer')=>action==='renew'?renew:transfer;
 const core=(action:'renew'|'transfer')=>({id:id(2),organization_id:id(1),contract_number:'HĐ26-009',status:'ACTIVE',end_date:'2027-12-31',rent_price:100,total_deposit:200,room_id:id(4),room:{id:id(4),name:'P203'},expected_move_out_date:action==='renew'?'2026-11-01':null});
 const event=(action:'renew'|'transfer')=>({id:id(5),organization_id:id(1),contract_id:id(2),result_contract_id:id(2),request_id:h.rpc.mock.calls[0][1].p_request_id,operation:action==='renew'?'RENEW':'TRANSFER_ROOM',notice_choice:action==='renew'?'KEEP':'CANCEL',previous_notice_date:'2026-11-01',expected_updated_at:'2026-09-28T00:00:00Z'});
-beforeEach(()=>{localStorage.clear();h.org=id(1);h.rpc.mockReset();h.responses=[];h.reads=[];h.toast.success.mockReset();h.toast.error.mockReset();});
+beforeEach(()=>{localStorage.clear();h.org=id(1);h.rpc.mockReset();h.responses=[];h.reads=[];h.extensions=[];h.toast.success.mockReset();h.toast.error.mockReset();});
 it.each(['renew','transfer'] as const)('B16 %s does not succeed from a null RPC receipt',async action=>{h.rpc.mockResolvedValue({data:null,error:null});await expect(useNoticeOptions(action).mutationFn(input(action))).rejects.toBeInstanceOf(FinancialWorkflowError);});
 // Đợt 6: gia hạn tách khỏi dấu chung `contract-notice-transition` (chuyển phòng vẫn ở đó tới đợt 7). Chuyển phòng kẹt vẫn chặn
 // gia hạn đúng hợp đồng đó (qua `legacy`); gia hạn kẹt không còn chặn chuyển phòng (máy chủ còn so `expected_updated_at`).
@@ -95,4 +112,31 @@ it('không báo thành công nếu giá trị cọc thực đọc của hợp đ
   h.rpc.mockResolvedValue({data:id(2),error:null});
   h.responses = [() => ({data:{ ...core('transfer'), total_deposit: 0 },error:null}),() => ({data:event('transfer'),error:null})];
   await expect(hook.mutationFn(transfer)).rejects.toMatchObject({outcome:'partial'});
+});
+
+it('v2 chưa có thì báo rõ, giữ cùng khoá khi thử lại và không gọi v1', async () => {
+  const changed = {...renew, rentEffectiveFrom:'2027-03-06',rentEffectiveMonth:'2027-03'};
+  h.rpc.mockResolvedValueOnce({data:null,error:{code:'PGRST202'}}).mockResolvedValueOnce({data:id(2),error:null});
+  const hook=useNoticeOptions('renew');
+  await expect(hook.mutationFn(changed)).rejects.toThrow('Máy chủ chưa cập nhật phần ngày áp giá mới. Chưa gia hạn, thử lại sau.');
+  h.responses=[()=>({data:core('renew'),error:null}),()=>({data:event('renew'),error:null}),()=>({data:{rent_effective_from:'2027-03-06',rent_effective_month:'2027-03'},error:null})];
+  await expect(hook.mutationFn(changed)).resolves.toMatchObject({contractId:id(2)});
+  expect(h.rpc.mock.calls.map(([name])=>name)).toEqual(['renew_contract_with_notice_v2','renew_contract_with_notice_v2']);
+  expect(h.rpc.mock.calls[0][1]).toMatchObject({p_rent_effective_from:'2027-03-06',p_rent_effective_month:'2027-03',p_request_id:changed.requestId});
+  expect(h.rpc.mock.calls[1][1]).toEqual(h.rpc.mock.calls[0][1]);
+});
+it('hai lần gia hạn trùng ngày kết thúc thì xác minh đúng dòng mới nhất', async () => {
+  h.rpc.mockResolvedValue({data:id(2),error:null});
+  h.responses=[()=>({data:core('renew'),error:null}),()=>({data:event('renew'),error:null})];
+  h.extensions=[
+    {created_at:'2027-02-01T10:00:00Z',rent_effective_from:'2027-04-01',rent_effective_month:'2027-04'},
+    {created_at:'2027-02-02T10:00:00Z',rent_effective_from:'2027-03-06',rent_effective_month:'2027-03'},
+  ];
+  await expect(useNoticeOptions('renew').mutationFn({...renew,rentEffectiveFrom:'2027-03-06',rentEffectiveMonth:'2027-03'})).resolves.toMatchObject({contractId:id(2)});
+});
+
+it('ngày áp giá trên biên nhận khác ngày gửi thì chưa xác nhận thành công', async () => {
+  h.rpc.mockResolvedValue({data:id(2),error:null});
+  h.responses=[()=>({data:core('renew'),error:null}),()=>({data:event('renew'),error:null}),()=>({data:{rent_effective_from:'2027-03-01',rent_effective_month:'2027-03'},error:null})];
+  await expect(useNoticeOptions('renew').mutationFn({...renew,rentEffectiveFrom:'2027-03-06',rentEffectiveMonth:'2027-03'})).rejects.toMatchObject({outcome:'partial'});
 });

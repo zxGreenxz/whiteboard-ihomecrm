@@ -2,7 +2,7 @@
 // Gate: mọi commit trên nhánh `production` PHẢI đã có sẵn trên `main`.
 //
 // VÌ SAO
-//   Từ 06/08/2026 Vercel theo dõi nhánh `production`, nên push vào đó = PHÁT HÀNH
+//   Từ 06/08/2026 Cloudflare theo dõi nhánh `production`, nên push vào đó = PHÁT HÀNH
 //   THẲNG cho người dùng thật. Mô hình đã chốt là promote: commit qua đủ gate
 //   (job tĩnh có thể đã chạy ở lượt PR của đúng SHA — promote-to-production.mjs
 //   đòi bằng chứng đó), rồi production fast-forward tới đúng commit đó.

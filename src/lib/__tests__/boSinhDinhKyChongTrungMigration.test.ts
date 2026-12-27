@@ -1,20 +1,32 @@
 // Bộ sinh phiếu định kỳ chống trùng (22/10/2026 — đợt rà F01/F40/F58).
 //
 // Chạy logic THẬT trên PGlite: thân production của generate_recurring_vouchers (G5,
-// 20260926160000) làm "trước", rồi migration vá áp HAI lượt (lane kiểm idempotency) và định
-// nghĩa SỐNG lấy từ toàn bộ thư mục migration làm "sau". Cổng bộ máy chi là stub ghi lại đối số
+// 20260926160000) làm "trước", rồi migration vá áp HAI lượt (lane kiểm idempotency) và thân ĐANG
+// SỐNG (thanHamSong, gồm mẩu vá của 20261224204938) làm "sau". Cổng bộ máy chi là stub ghi lại đối số
 // (luật thật nằm ở ie_spend_decide_v1 — ngoài phạm vi vá); add_cycle là định nghĩa sống thật.
+// Công tắc thu_chi.mot_duong.v1 mặc định TẮT: mọi ca cũ phải ra y như trước 25/12/2026. Mục cuối bật
+// công tắc: phiếu CHI lặp sinh ra ở Chưa chi, sổ trống, không kéo ảnh kỳ trước.
 // Mọi số tiền/mã phiếu ở đây là giả.
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { thanHamSong } from '../../../scripts/lib/than-ham-song.mjs';
 
 const PATCH = 'supabase/migrations/20261022101837_bo_sinh_dinh_ky_chong_trung.sql';
 const G5_SOURCE = 'supabase/migrations/20260926160000_noi_writer_vao_bo_may_chi.sql';
 const TRUOC_G5_SOURCE = 'supabase/migrations/20260731070000_current_date_to_org_today.sql';
+// Bộ sinh và mọi hàm nó hỏi khi công tắc bật, xếp theo thứ tự gọi.
+const HAM_SONG = [
+  'app_private.thu_chi_mot_duong_v1', 'public.profit_unpaid_expense_since_v1', 'public.profit_unpaid_expense_counted_v1',
+  'app_private.profit_month_locked_v1', 'app_private.profit_line_months_v1', 'app_private.profit_line_locked_month_since_v1',
+  'app_private.ie_invoice_month_v1', 'app_private.ie_invoice_locked_month_v1', 'app_private.ie_profit_period_locked_month_v1',
+  'app_private.ie_touches_old_closed_profit_v1', 'app_private.thu_chi_thang_da_chot_v1', 'public.generate_recurring_vouchers',
+];
 const PROD_MD5 = '821a8518c4692f3fdbce827804234d28';
 const TRUOC_G5_MD5 = 'e8b6f1e9632ed2c6e94666cf09935a88';
+const periodFile = '20261226132615_recurring_voucher_periods.sql';
+const periodsSql = readFileSync(`supabase/migrations/${periodFile}`, 'utf8');
 
 const org = '00000000-0000-4000-8000-000000000001';
 const owner = '00000000-0000-4000-8000-000000000002';
@@ -69,6 +81,7 @@ async function buildBase(db: PGlite) {
       deleted_at timestamptz, organization_id uuid);
     CREATE SEQUENCE ie_code_seq;
     CREATE TABLE income_expenses(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id uuid NOT NULL, code text,
+      profit_recognition_month date,
       type text NOT NULL, name text NOT NULL, building_id uuid NOT NULL, room_id uuid, tenant_id uuid, contract_id uuid,
       account_id uuid, payer_name text, approval_status text NOT NULL DEFAULT 'APPROVED', approved_at timestamptz,
       approved_by uuid, business_result_accounting boolean, counts_in_business_result boolean NOT NULL DEFAULT true,
@@ -110,6 +123,18 @@ async function buildBase(db: PGlite) {
   await db.exec(liveFunctionSql('public', 'add_cycle'));
 }
 
+/** Bảng, cột mà thân đang sống cần thêm; công tắc giả đọc GUC test.mot_duong, bỏ trống là TẮT. */
+const NEN_HAM_SONG = `
+  ALTER TABLE income_expenses ADD COLUMN review_state text;
+  ALTER TABLE income_expense_items ADD COLUMN accounting_class text;
+  CREATE TABLE buildings(id uuid PRIMARY KEY, name text);
+  INSERT INTO buildings VALUES ('${building}', '99XY');
+  CREATE TABLE invoices(id uuid PRIMARY KEY, building_id uuid, billing_month text, deleted_at timestamptz);
+  CREATE TABLE profit_monthly(building_id uuid NOT NULL, period_month date NOT NULL, locked_at timestamptz);
+  CREATE FUNCTION app_private.evaluate_feature_route(p_feature_key text, p_organization_id uuid) RETURNS text
+    LANGUAGE sql STABLE AS $$ SELECT CASE WHEN p_feature_key = 'thu_chi.mot_duong.v1'
+      AND current_setting('test.mot_duong', true) = 'CANONICAL' THEN 'CANONICAL' ELSE 'LEGACY' END $$;`;
+
 async function md5Of(db: PGlite): Promise<string> {
   const { rows } = await db.query<{ m: string }>(
     `SELECT md5(replace(pg_get_functiondef('public.generate_recurring_vouchers(uuid)'::regprocedure), chr(13), '')) AS m`,
@@ -135,11 +160,14 @@ beforeAll(async () => {
   md5TruocVa.before = await md5Of(before);
   md5TruocVa.after = await md5Of(after);
   md5TruocVa.drill = await md5Of(drill);
-  // Lane kiểm idempotency: áp hai lượt. Rồi định nghĩa SỐNG — mọi khẳng định bên dưới chạy trên bản đó.
+  // Lane kiểm idempotency: áp hai lượt. Rồi thân ĐANG SỐNG — mọi khẳng định bên dưới chạy trên bản đó.
   const patch = readFileSync(PATCH, 'utf8');
   await after.exec(patch);
   await after.exec(patch);
-  await after.exec(liveFunctionSql('public', 'generate_recurring_vouchers'));
+  await after.exec(NEN_HAM_SONG);
+  for (const ham of HAM_SONG) await after.exec(`${thanHamSong(ham, { truoc: periodFile }).sql};`);
+  await after.exec(periodsSql);
+  await after.exec(periodsSql);
   await drill.exec(patch);
 }, 60000);
 afterAll(async () => {
@@ -147,6 +175,30 @@ afterAll(async () => {
 });
 
 describe('tiền kiểm + idempotency của migration', () => {
+  it('khoá bảng phiếu ngay từ câu lệnh đầu, không nâng khoá giữa lúc nạp kỳ', () => {
+    expect(periodsSql.replace(/^--.*$/gm, '').trimStart()).toMatch(
+      /^LOCK TABLE public\.income_expenses IN ACCESS EXCLUSIVE MODE;/i,
+    );
+  });
+
+  it('báo 55000 và không ghi đè khi thân bộ sinh kỳ đã thay đổi', async () => {
+    await scenario(after, async () => {
+      const banDau = await md5Of(after);
+      await after.exec(`DO $doi$
+        DECLARE p pg_proc;
+        BEGIN
+          SELECT * INTO STRICT p FROM pg_proc WHERE oid = 'public.generate_recurring_vouchers(uuid)'::regprocedure;
+          EXECUTE replace(pg_get_functiondef(p.oid), p.prosrc, '-- Thân thử đã đổi' || chr(10) || p.prosrc);
+        END $doi$;`);
+      const daDoi = await md5Of(after);
+      expect(daDoi).not.toBe(banDau);
+      await after.exec('SAVEPOINT truoc_khi_ap');
+      await expect(after.exec(periodsSql)).rejects.toMatchObject({ code: '55000' });
+      await after.exec('ROLLBACK TO SAVEPOINT truoc_khi_ap');
+      expect(await md5Of(after)).toBe(daDoi);
+    });
+  });
+
   it('PGlite tái lập đúng md5 thân production (G5) và thân trước G5 mà tiền kiểm ghim', () => {
     expect(md5TruocVa).toEqual({ before: PROD_MD5, after: PROD_MD5, drill: TRUOC_G5_MD5 });
   });
@@ -515,6 +567,236 @@ describe('idempotent', () => {
       const { rows: p } = await after.query<{ d: string }>(
         `SELECT repeat_next_date::text AS d FROM income_expenses WHERE id = $1`, [P1]);
       expect(p[0].d).toBe('2026-12-01');
+    });
+  });
+});
+
+describe('một đường thu chi (25/12/2026) — công tắc bật', () => {
+  const bat = () => after.exec(`SET LOCAL test.mot_duong = 'CANONICAL'`);
+  const thang11 = async () => (await children(after, P1)).find((c) => c.voucher_date === '2026-11-01');
+  async function them(childId: string) {
+    return (await after.query<{ attachments: unknown[]; review_state: string | null; approved_at: string | null; approved_by: string | null }>(
+      'SELECT attachments, review_state, approved_at, approved_by FROM income_expenses WHERE id = $1', [childId])).rows[0];
+  }
+
+  it('phiếu CHI lặp sinh ra ở Chưa chi, sổ trống, không ảnh, kể cả khi phiếu cha cho tự duyệt và cổng trả ĐÃ DUYỆT', async () => {
+    await scenario(after, async () => {
+      await addParent(after, { id: P1 });
+      await after.exec(`UPDATE income_expenses SET attachments = '["https://kho.test/ky-truoc.png"]' WHERE id = '${P1}'`);
+      await bat();
+      await after.exec(`SET LOCAL test.enforce = 'yes'; SET LOCAL test.gate = 'APPROVED'`);
+      await run(after);
+      const nov = (await thang11())!;
+      expect(nov).toMatchObject({ approval_status: 'UNAPPROVED', account_id: null, notes: 'Ghi chú mẫu',
+        start_date: '2026-11-01', end_date: '2026-11-30' });
+      expect(await them(nov.id)).toEqual({ attachments: [], review_state: null, approved_at: null, approved_by: null });
+    });
+  });
+
+  it('phiếu nghi trùng mang trạng thái cần rà, ghi chú nói «trước khi chi»', async () => {
+    await scenario(after, async () => {
+      await parentWithOctoberChild(after, { id: P1 });
+      await addVoucher(after, { code: 'PC-TAY-06', from: '2026-11-01', to: '2026-11-30' });
+      await bat();
+      await run(after);
+      const nov = (await thang11())!;
+      expect(nov).toMatchObject({ approval_status: 'UNAPPROVED', account_id: null });
+      expect(nov.notes).toBe('[Cần rà trước khi chi] Có thể trùng PC-TAY-06 (cùng toà, cùng hạng mục, kỳ 11/2026).'
+        + ' Phiếu chưa vào sổ quỹ.\nGhi chú mẫu');
+      expect((await them(nov.id)).review_state).toBe('CHANGES_REQUESTED');
+    });
+  });
+
+  it('phiếu cha Chưa chi vẫn lặp khi bật; công tắc tắt thì chỉ phiếu cha đã duyệt mới lặp', async () => {
+    for (const [mo, soCon] of [[false, 0], [true, 2]] as const) {
+      await scenario(after, async () => {
+        await addParent(after, { id: P1 });
+        await after.exec(`UPDATE income_expenses SET approval_status = 'UNAPPROVED' WHERE id = '${P1}'`);
+        if (mo) await bat();
+        expect(await run(after)).toHaveLength(soCon);
+      });
+    }
+  });
+
+  it('phiếu THU lặp giữ nguyên: tự duyệt, gắn sổ phiếu cha, mang ảnh', async () => {
+    await scenario(after, async () => {
+      await addParent(after, { id: P1 });
+      await after.exec(`UPDATE income_expenses SET type = 'INCOME', attachments = '["https://kho.test/thu.png"]' WHERE id = '${P1}'`);
+      await bat();
+      await run(after);
+      const nov = (await thang11())!;
+      expect(nov).toMatchObject({ approval_status: 'APPROVED', account_id: account });
+      expect((await them(nov.id)).attachments).toEqual(['https://kho.test/thu.png']);
+    });
+  });
+
+  it('tháng 11 đã chốt lợi nhuận: không sinh phiếu không bao giờ chi được; tháng 10 còn mở vẫn sinh', async () => {
+    for (const [mo, ngay] of [[true, ['2026-10-01']], [false, ['2026-10-01', '2026-11-01']]] as const) {
+      await scenario(after, async () => {
+        await addParent(after, { id: P1 });
+        // Dòng phải thuộc kết quả kinh doanh thì tháng chốt mới giữ phiếu.
+        await after.exec(`UPDATE income_expenses SET business_result_accounting = true WHERE id = '${P1}';
+          INSERT INTO profit_monthly VALUES ('${building}', '2026-11-01', now())`);
+        if (mo) await bat();
+        await run(after);
+        expect((await children(after, P1)).map((c) => c.voucher_date)).toEqual(ngay);
+        if (mo) {
+          const missing = await after.query("SELECT 1 FROM app_private.recurring_voucher_periods WHERE due_date = '2026-11-01'");
+          expect(missing.rows).toHaveLength(0);
+          await after.exec("DELETE FROM profit_monthly");
+          expect(await run(after)).toHaveLength(1);
+        }
+      });
+    }
+  });
+});
+
+describe('Giữ kỳ độc lập với ngày phiếu', () => {
+  const dates = async (today: string) => (await run(after, today)).map(row => row.voucher_date);
+  const periods = async () => (await after.query<{
+    cycle: string; due: string; child: string | null; is_root: boolean;
+  }>(`SELECT cycle, due_date::text AS due, child_voucher_id AS child, is_root
+      FROM app_private.recurring_voucher_periods WHERE parent_voucher_id = $1 ORDER BY due_date`, [P1])).rows;
+  const move = async (id: string, date: string) =>
+    after.query('UPDATE income_expenses SET voucher_date = $2 WHERE id = $1', [id, date]);
+
+  it('khoá chính theo kỳ, chỉ mục theo ngày không duy nhất, web không có quyền đọc bảng', async () => {
+    const meta = await after.query(`
+      SELECT relrowsecurity AS rls,
+        has_table_privilege('authenticated', oid, 'SELECT') AS staff,
+        has_table_privilege('anon', oid, 'INSERT') AS anon,
+        (SELECT indisunique FROM pg_index WHERE indexrelid='uniq_ie_repeat_child_date'::regclass) AS unique_day
+      FROM pg_class WHERE oid='app_private.recurring_voucher_periods'::regclass`);
+    expect(meta.rows[0]).toEqual({ rls: true, staff: false, anon: false, unique_day: false });
+    await scenario(after, async () => {
+      await addParent(after, { id: P1 });
+      await run(after);
+      await expect(after.exec(`INSERT INTO app_private.recurring_voucher_periods
+        SELECT * FROM app_private.recurring_voucher_periods WHERE NOT is_root LIMIT 1`)).rejects.toMatchObject({ code: '23505' });
+    });
+  });
+
+  it.each(['2027-01-03', '2027-02-05', '2027-02-01'])('dời ngày con đến %s, không chiếm kỳ khác', async target => {
+    await scenario(after, async () => {
+      await addParent(after, { id: P1, date: '2026-12-01' });
+      const [first] = await run(after, '2027-01-01');
+      await move(first.child_id, target);
+      expect(await dates('2027-01-04')).toEqual([]);
+      expect(await dates('2027-02-01')).toEqual(['2027-02-01']);
+      expect(await dates('2027-02-01')).toEqual([]);
+      expect((await periods()).map(row => row.due)).toEqual(['2026-12-01', '2027-01-01', '2027-02-01']);
+      expect(await children(after, P1)).toHaveLength(2);
+    });
+  });
+
+  it('dời ngày gốc một ngày, tháng sau nhận ngày mới', async () => {
+    await scenario(after, async () => {
+      await addParent(after, { id: P1, date: '2026-12-02' });
+      expect(await dates('2027-01-02')).toEqual(['2027-01-02']);
+      await move(P1,'2026-12-01');
+      expect(await dates('2027-02-01')).toEqual(['2027-02-01']);
+    });
+  });
+
+  it('dời gốc về tháng trước vẫn đủ ba phiếu con kể cả khi đổi ngày con thứ hai', async () => {
+    await scenario(after, async () => {
+      await addParent(after, { id: P1, date: '2026-12-01' });
+      await after.exec(`UPDATE income_expenses SET repeat_infinity=false, repeat_count=3 WHERE id='${P1}'`);
+      expect(await dates('2026-12-02')).toEqual([]);
+      await move(P1,'2026-11-30');
+      expect(await dates('2026-12-31')).toEqual([]);
+      expect(await dates('2027-01-30')).toEqual(['2027-01-30']);
+      const [second] = await run(after,'2027-02-28');
+      await move(second.child_id,'2027-03-02');
+      expect(await dates('2027-03-03')).toEqual([]);
+      expect((await after.query(`SELECT repeat_remaining,repeat_next_date::text AS next
+        FROM income_expenses WHERE id='${P1}'`)).rows[0]).toEqual({ repeat_remaining: 1, next: '2027-03-30' });
+      expect(await dates('2027-05-31')).toEqual(['2027-03-30']);
+      expect((await periods()).filter(r => !r.is_root)).toHaveLength(3);
+      expect((await after.query(`SELECT repeat_remaining FROM income_expenses WHERE id='${P1}'`)).rows[0]).toMatchObject({ repeat_remaining: 0 });
+    });
+  });
+
+  it.each(['2026-04-05','2026-04-08'])('đổi tháng qua quý với phiếu ngày %s', async changed => {
+    await scenario(after, async () => {
+      await addParent(after, { id: P1, date: '2026-01-05' });
+      const april = (await run(after, '2026-04-06'))[2];
+      await move(april.child_id, changed);
+      await after.exec(`UPDATE income_expenses SET repeat_cycle='QUARTER' WHERE id='${P1}'`);
+      expect(await dates('2026-07-05')).toEqual(['2026-07-05']);
+    });
+  });
+
+  it.each([
+    ['MONTH','2027-01-31','2027-03-31',['2027-02-28','2027-03-31']],
+    ['WEEK','2027-01-01','2027-02-05',['2027-01-08','2027-01-15','2027-01-22','2027-01-29','2027-02-05']],
+    ['QUARTER','2026-01-31','2026-07-31',['2026-04-30','2026-07-31']],
+    ['YEAR','2024-02-29','2026-02-28',['2025-02-28','2026-02-28']],
+  ] as const)('đúng các ngày kỳ %s, không sinh lại khi tắt rồi bật', async (cycle,date,today,expected) => {
+    await scenario(after, async () => {
+      await addParent(after, { id: P1, date, cycle });
+      expect(await dates(today)).toEqual(expected);
+      await after.exec(`UPDATE income_expenses SET repeat_cycle='NONE' WHERE id='${P1}'`);
+      expect(await dates(today)).toEqual([]);
+      await after.query('UPDATE income_expenses SET repeat_cycle=$2 WHERE id=$1',[P1,cycle]);
+      expect(await dates(today)).toEqual([]);
+    });
+  });
+
+  it.each([
+    ['2026-11-28','2026-12-01','2026-12-01'],
+    ['2026-12-01','2026-11-01','2026-12-01'],
+    ['2026-12-08','2026-12-01','2026-12-08'],
+  ])('nạp cũ ngày %s kỳ %s đủ hai lượt, nhận ra tháng 12', async (voucherDate,from,due) => {
+    await scenario(after, async () => {
+      await addParent(after, { id: P1, date: '2026-11-01' });
+      const child = await addVoucher(after,{ code:'CU', from, to:'2026-12-31', parentId:P1, voucherDate });
+      await after.exec(periodsSql);
+      const saved = await periods();
+      expect(saved).toHaveLength(2);
+      expect(saved[1]).toMatchObject({ cycle:'MONTH', due, child, is_root:false });
+      await after.exec(periodsSql);
+      expect(await periods()).toEqual(saved);
+      expect(await dates('2026-12-30')).toEqual([]);
+    });
+  });
+
+  it('nạp ưu tiên con chưa huỷ, huỷ sau khi lập cũng không mở lại kỳ', async () => {
+    await scenario(after, async () => {
+      await addParent(after, {id:P1, date:'2026-11-01'});
+      const old = { from:'2026-12-01',to:'2026-12-31',parentId:P1 };
+      await addVoucher(after,{...old,code:'HUY',status:'CANCELLED'});
+      const child = await addVoucher(after,{...old,code:'CON',voucherDate:'2026-12-03'});
+      await after.exec(periodsSql);
+      expect((await periods())[1].child).toBe(child);
+      await after.query("UPDATE income_expenses SET approval_status='CANCELLED' WHERE id=$1", [child]);
+      expect(await dates('2026-12-31')).toEqual([]);
+      expect((await periods()).filter(p => !p.is_root)).toHaveLength(1);
+    });
+  });
+
+  it('lịch tắt lúc nạp: nhận lại đúng ngày, chuyển NONE sang tháng, không đếm hai lần', async () => {
+    await scenario(after, async () => {
+      await addParent(after, {id:P1,date:'2026-11-01',cycle:'NONE'});
+      const child = await addVoucher(after,{code:'TRUOC',from:'2026-12-01',to:'2026-12-31',parentId:P1});
+      await after.exec(periodsSql);
+      expect((await periods())[1].cycle).toBe('NONE');
+      await after.query("UPDATE income_expenses SET repeat_cycle='MONTH' WHERE id=$1",[P1]);
+      expect(await dates('2026-12-31')).toEqual([]);
+      expect(await periods()).toMatchObject([{is_root:true},{cycle:'MONTH',child}]);
+      await move(child,'2027-01-01');
+      expect(await dates('2027-01-01')).toEqual(['2027-01-01']);
+    });
+  });
+
+  it('hỏng giữa chừng thì không giữ chỗ, hôm sau lập lại được', async () => {
+    await scenario(after, async () => {
+      await addParent(after, {id:P1,date:'2026-11-01'});
+      await after.exec("ALTER TABLE income_expenses ADD CONSTRAINT fail_child CHECK (repeat_parent_id IS NULL)");
+      expect(await dates('2026-12-01')).toEqual([]);
+      expect(await periods()).toMatchObject([{is_root:true}]);
+      await after.exec("ALTER TABLE income_expenses DROP CONSTRAINT fail_child");
+      expect(await dates('2026-12-02')).toEqual(['2026-12-01']);
     });
   });
 });

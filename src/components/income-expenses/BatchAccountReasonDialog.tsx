@@ -56,8 +56,8 @@ export default function BatchAccountReasonDialog({
           <AlertDialogDescription>
             Chuyển {voucherCount} phiếu từ sổ <b>{fromName ?? "—"}</b> sang sổ{" "}
             <b>{toName ?? "—"}</b>. Mỗi phiếu được lưu thành một lần sửa (ai sửa,
-            lúc nào, lý do) để người duyệt xem. Chỉ làm được khi mọi phiếu còn Chờ
-            duyệt.
+            lúc nào, lý do). Chỉ làm được khi mọi phiếu còn Chưa chi (phiếu thu:
+            Chờ thu).
           </AlertDialogDescription>
         </AlertDialogHeader>
         <div className="space-y-2">

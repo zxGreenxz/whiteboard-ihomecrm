@@ -49,10 +49,11 @@ export default function MaterialUsagesContent() {
       <Card>
         <CardContent className="p-0">
           <QueryRegion label="danh sách phiếu xuất vật tư" queries={[usagesQuery]} skeleton="table" rows={6}>
-          <Table>
+          <p className="px-4 py-2 text-sm text-muted-foreground">Tổng cộng {usages.length} phiếu xuất</p>
+          <Table phoneCards>
             <TableHeader>
               <TableRow>
-                <TableHead className="w-8" />
+                <TableHead data-label="Chi tiết" className="w-8" />
                 <TableHead>Mã phiếu</TableHead>
                 <TableHead>Ngày xuất</TableHead>
                 <TableHead>Phiếu công việc</TableHead>
@@ -153,7 +154,7 @@ export default function MaterialUsagesContent() {
                                 Chi tiết phiếu xuất
                               </div>
                               <div className="overflow-x-auto border rounded bg-background">
-                                <Table>
+                                <Table phoneCards>
                                   <TableHeader>
                                     <TableRow>
                                       <TableHead>Vật tư</TableHead>

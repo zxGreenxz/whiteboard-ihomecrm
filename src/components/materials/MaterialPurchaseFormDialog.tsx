@@ -12,8 +12,7 @@ import {
   useUpdateMaterialPurchase,
   type MaterialPurchaseWithItems,
 } from '@/hooks/useMaterialPurchases';
-import { supabase } from '@/integrations/supabase/client';
-import { useQuery } from '@tanstack/react-query';
+import { useSuppliersList, supplierUnavailable, historicalSupplierLabel } from '@/hooks/useSuppliersList';
 import { todayISO } from '@/lib/collect';
 import { validateMaterialUsageRows } from '@/lib/materialUsageValidation';
 import { focusFirstError } from '@/lib/formErrors';
@@ -44,29 +43,11 @@ const newRow = (): ItemRow => ({
 const NONE = '__none__';
 const NEW_DRAFT = '__new__';
 
-function useSuppliersList() {
-  return useQuery({
-    queryKey: ['suppliers', 'simple'],
-    queryFn: async (): Promise<{ id: string; name: string }[]> => {
-      // hermes-parity:begin w2d-suppliers — Hermes chép vùng này, xem infra/hermes-broker/web-parity.json
-      const { data, error } = await supabase
-        .from('suppliers' as any)
-        .select('id,name')
-        .is('deleted_at', null)
-        .order('name');
-      // hermes-parity:end w2d-suppliers
-      if (error) throw error;
-      if (!Array.isArray(data)) throw new Error('Chưa xác nhận được danh sách nhà cung cấp. Tải lại để kiểm tra.');
-      return (data ?? []) as unknown as { id: string; name: string }[];
-    },
-  });
-}
-
 export default function MaterialPurchaseFormDialog({ open, onOpenChange, editing }: Props) {
   const root=useRef<HTMLDivElement|null>(null);
   const createMut = useCreateMaterialPurchase();
   const updateMut = useUpdateMaterialPurchase();
-  const suppliersQuery = useSuppliersList();
+  const suppliersQuery = useSuppliersList(open);
   const suppliers = suppliersQuery.data ?? [];
 
   const [purchaseDate, setPurchaseDate] = useState(() => todayISO());
@@ -139,7 +120,11 @@ export default function MaterialPurchaseFormDialog({ open, onOpenChange, editing
       void focusFirstError(rowErrors, { root: document.querySelector<HTMLElement>('[role="dialog"]'), order: ['purchase_date', 'materials'] });
       return;
     }
-    if (suppliersQuery.isPending || suppliersQuery.isError) { setRootError('Chưa tải được nhà cung cấp. Tải lại trước khi lưu phiếu nhập.'); return; }
+    if (suppliersQuery.isPending || suppliersQuery.isFetching || suppliersQuery.isError) { setRootError('Chưa tải được nhà cung cấp. Tải lại trước khi lưu phiếu nhập.'); return; }
+    if (supplierId !== NONE && supplierUnavailable(suppliers, supplierId, editing?.supplier_id)) {
+      setRootError('Nhà cung cấp không còn trong danh sách. Hãy chọn lại hoặc bỏ chọn.');
+      return;
+    }
     setErrors({}); setRootError(''); setSaving(true);
     const payload = { purchase_date: purchaseDate, supplier_id: supplierId === NONE ? null : supplierId, notes: notes.trim() || null,
       items: items.map(row => ({ material_id: row.material_id!, quantity: Number(row.quantity), unit_price: Number(row.unit_price) })) };
@@ -166,7 +151,7 @@ export default function MaterialPurchaseFormDialog({ open, onOpenChange, editing
           {rootError && <p role="alert" className="rounded-md border border-destructive p-3 text-sm text-destructive">{rootError}</p>}
           {suppliersQuery.isError && <Button type="button" variant="outline" onClick={() => void suppliersQuery.refetch()}>Tải lại nhà cung cấp</Button>}
           <fieldset disabled={isSubmitting} className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div className="space-y-1">
               <Label>Ngày nhập *</Label>
               <Input data-field-name="purchase_date" aria-invalid={!!errors.purchase_date} type="date" value={purchaseDate} onChange={(e) => setPurchaseDate(e.target.value)} />
@@ -175,7 +160,7 @@ export default function MaterialPurchaseFormDialog({ open, onOpenChange, editing
               <Label>Nhà cung cấp</Label>
               <Select value={supplierId} onValueChange={setSupplierId}>
                 <SelectTrigger>
-                  <SelectValue placeholder="Không chọn" />
+                  <SelectValue placeholder="Không chọn">{historicalSupplierLabel(suppliers, supplierId, editing?.supplier_id ?? null, editing?.supplier)}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value={NONE}>— Không chọn —</SelectItem>
@@ -199,7 +184,7 @@ export default function MaterialPurchaseFormDialog({ open, onOpenChange, editing
             </div>
 
             <div className="border rounded-md divide-y">
-              <div className="grid grid-cols-12 gap-2 px-3 py-2 bg-muted/40 text-xs font-medium text-muted-foreground">
+              <div className="hidden md:grid grid-cols-12 gap-2 px-3 py-2 bg-muted/40 text-xs font-medium text-muted-foreground">
                 <div className="col-span-5">Vật tư</div>
                 <div className="col-span-2 text-right">Số lượng</div>
                 <div className="col-span-2 text-right">Đơn giá</div>
@@ -210,7 +195,7 @@ export default function MaterialPurchaseFormDialog({ open, onOpenChange, editing
                 const lineTotal = (Number(r.quantity) || 0) * (Number(r.unit_price) || 0);
                 return (
                   <div key={r.key} className="grid grid-cols-12 gap-2 px-3 py-2 items-center">
-                    <div className="col-span-5" data-field-name={`materials.${index}.material_id`} aria-invalid={!!errors[`materials.${index}.material_id`]}>
+                    <div className="col-span-12 min-w-0 md:col-span-5" data-field-name={`materials.${index}.material_id`} aria-invalid={!!errors[`materials.${index}.material_id`]}>
                       <MaterialPicker
                         value={r.material_id}
                         onChange={(id) => updateItem(r.key, { material_id: id })}
@@ -219,8 +204,10 @@ export default function MaterialPurchaseFormDialog({ open, onOpenChange, editing
                       />
                       {errors[`materials.${index}.material_id`] && <p role="alert" className="text-xs text-destructive">{errors[`materials.${index}.material_id`]}</p>}
                     </div>
-                    <div className="col-span-2">
+                    <div className="col-span-6 min-w-0 md:col-span-2">
+                      <span className="mb-1 block text-xs text-muted-foreground md:hidden">Số lượng</span>
                       <Input
+                        aria-label="Số lượng"
                         type="number"
                         min={0}
                         step="any"
@@ -230,8 +217,10 @@ export default function MaterialPurchaseFormDialog({ open, onOpenChange, editing
                       />
                       {errors[`materials.${index}.quantity`] && <p role="alert" className="text-xs text-destructive">{errors[`materials.${index}.quantity`]}</p>}
                     </div>
-                    <div className="col-span-2">
+                    <div className="col-span-6 min-w-0 md:col-span-2">
+                      <span className="mb-1 block text-xs text-muted-foreground md:hidden">Đơn giá</span>
                       <Input
+                        aria-label="Đơn giá"
                         type="number"
                         min={0}
                         step="any"
@@ -241,16 +230,18 @@ export default function MaterialPurchaseFormDialog({ open, onOpenChange, editing
                       />
                       {errors[`materials.${index}.unit_price`] && <p role="alert" className="text-xs text-destructive">{errors[`materials.${index}.unit_price`]}</p>}
                     </div>
-                    <div className="col-span-2 text-right font-mono text-sm">
+                    <div className="col-span-9 md:col-span-2 text-right font-mono text-sm">
+                      <span className="mr-2 font-sans text-muted-foreground md:hidden">Thành tiền</span>
                       {lineTotal.toLocaleString('vi-VN')}
                     </div>
-                    <div className="col-span-1 flex justify-end">
+                    <div className="col-span-3 md:col-span-1 flex justify-end">
                       <Button
                         type="button"
                         size="icon"
                         variant="ghost"
-                        className="h-7 w-7 text-red-600 hover:text-red-700"
+                        className="h-7 w-7 max-md:h-10 max-md:w-10 text-red-600 hover:text-red-700"
                         disabled={items.length === 1}
+                        aria-label={`Xóa vật tư dòng ${index + 1}`}
                         onClick={() => removeItem(r.key)}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
@@ -282,7 +273,7 @@ export default function MaterialPurchaseFormDialog({ open, onOpenChange, editing
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)} disabled={isSubmitting}>
             Huỷ
           </Button>
-          <Button type="button" onClick={onSubmit} disabled={isSubmitting || suppliersQuery.isPending || suppliersQuery.isError}>
+          <Button type="button" onClick={onSubmit} disabled={isSubmitting || suppliersQuery.isPending || suppliersQuery.isFetching || suppliersQuery.isError}>
             {isSubmitting ? 'Đang lưu…' : isEditing ? 'Cập nhật' : 'Tạo phiếu nhập'}
           </Button>
         </DialogFooter>

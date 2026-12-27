@@ -1,5 +1,6 @@
 import {toast} from 'sonner';
 import {reportBoundaryError} from '@/components/errors/boundaryReporter';
+import {importInBackground} from './chunkReload';
 import type {FeedbackOptions,FriendlyError} from './friendlyError';
 
 let nextFeedbackId=0;
@@ -25,7 +26,7 @@ function reportDeliveryFailure(cause:unknown,actionError:unknown):void {
 async function deliver(error:unknown,fallback:string,options:FeedbackOptions|undefined,id:string):Promise<void> {
  let feedback:VisibleFeedback;
  try {
-  const {friendlyError}=await import('./friendlyError');
+  const {friendlyError}=await importInBackground(()=>import('./friendlyError'));
   feedback=friendlyError(error,fallback,options);
  } catch(cause) {
   reportDeliveryFailure(cause,error);

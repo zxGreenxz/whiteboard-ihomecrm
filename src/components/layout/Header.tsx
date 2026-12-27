@@ -10,20 +10,25 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { Building2, User, Settings, LogOut, Menu } from 'lucide-react';
-import { Link } from 'react-router-dom';
+import { Building2, Home, User, Bell, LogOut, Menu } from 'lucide-react';
+import { Link, useLocation } from 'react-router-dom';
+import { routeLabels } from './routeLabels';
 import NotificationBell from './NotificationBell';
 
 interface HeaderProps {
+  pageTitle?: string;
+  menuOpen?: boolean;
   onMenuClick?: () => void;
   /** false khi bố cục đã dựng chuông ở sidebar (desktop) — mỗi trang chỉ một chuông. */
   showNotifications?: boolean;
 }
 
-const Header = ({ onMenuClick, showNotifications = true }: HeaderProps) => {
+const Header = ({ pageTitle, menuOpen, onMenuClick, showNotifications = true }: HeaderProps) => {
   const { data: user } = useAuth();
   const { data: profile } = useProfile();
   const logoutMutation = useLogout();
+  const { pathname } = useLocation();
+  const title = pageTitle || routeLabels[pathname] || 'iHomeCRM';
 
   const handleLogout = () => {
     logoutMutation.mutate();
@@ -42,13 +47,15 @@ const Header = ({ onMenuClick, showNotifications = true }: HeaderProps) => {
   };
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b bg-white shadow-sm">
-      <div className="flex h-16 items-center px-4 gap-4">
+    <header className="crm-mobile-bar w-full border-b bg-white shadow-sm">
+      <div className="flex h-16 items-center px-2 gap-1 md:px-4 md:gap-4">
         {/* Mobile Menu Button */}
         <Button
           variant="ghost"
           size="icon"
-          className="lg:hidden"
+          className="shrink-0 lg:hidden"
+          aria-label="Mở menu"
+          aria-expanded={menuOpen}
           onClick={onMenuClick}
         >
           <Menu className="h-5 w-5" />
@@ -56,27 +63,29 @@ const Header = ({ onMenuClick, showNotifications = true }: HeaderProps) => {
 
         {/* Logo — bấm để về trang chủ (trên mobile là Home launcher). */}
         <Link to="/" className="flex items-center gap-2 font-semibold" aria-label="Về trang chủ">
-          <div className="h-9 w-9 rounded-lg bg-primary flex items-center justify-center shadow-sm">
+          <Home className="h-10 w-10 p-2.5 text-primary md:hidden" />
+          <div className="h-9 w-9 rounded-lg bg-primary hidden md:flex items-center justify-center shadow-sm">
             <Building2 className="h-5 w-5 text-white" />
           </div>
-          <div className="hidden sm:flex sm:flex-col">
+          <div className="hidden md:flex md:flex-col">
             <span className="text-lg font-bold text-primary">CRM</span>
             <span className="text-[10px] text-muted-foreground -mt-1">Quản lý bất động sản</span>
           </div>
         </Link>
 
-        {/* Spacer */}
-        <div className="flex-1" />
+        <div className="min-w-0 flex-1">
+          <span className="line-clamp-2 text-center text-base font-bold leading-tight md:hidden">{title}</span>
+        </div>
 
         {/* Right Section */}
-        <div className="flex items-center gap-2">
+        <div className="flex items-center md:gap-2">
           {/* Notifications */}
           {showNotifications && <NotificationBell />}
 
           {/* User Menu */}
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
-              <Button variant="ghost" className="relative h-10 gap-2 px-2 hover:bg-accent">
+              <Button variant="ghost" aria-label="Menu tài khoản" className="relative h-10 gap-2 px-1 md:px-2 hover:bg-accent">
                 <Avatar className="h-8 w-8 ring-2 ring-primary/20">
                   <AvatarImage src={profile?.avatar_url || undefined} />
                   <AvatarFallback className="bg-primary text-white text-xs font-semibold">
@@ -105,13 +114,11 @@ const Header = ({ onMenuClick, showNotifications = true }: HeaderProps) => {
                 </div>
               </DropdownMenuLabel>
               <DropdownMenuSeparator />
-              <DropdownMenuItem disabled>
-                <User className="mr-2 h-4 w-4" />
-                <span>Tài khoản</span>
+              <DropdownMenuItem asChild>
+                <Link to="/account/profile" className="min-h-11"><User className="mr-2 h-4 w-4" />Tài khoản</Link>
               </DropdownMenuItem>
-              <DropdownMenuItem disabled>
-                <Settings className="mr-2 h-4 w-4" />
-                <span>Cài đặt</span>
+              <DropdownMenuItem asChild>
+                <Link to="/account/notifications" className="min-h-11"><Bell className="mr-2 h-4 w-4" />Cài đặt thông báo</Link>
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem

@@ -1,6 +1,8 @@
+import { useAttachmentGuard } from '@/hooks/useAttachmentGuard';
 import { ConfirmedDepositIncome } from '@/lib/depositIncomeRpc';
 import {DepositScheduleFields,emptyDepositSchedule} from '@/components/deposits/DepositScheduleFields';
 import {useDepositIncomeHold} from '@/hooks/useDepositIncomeHold';
+import { useDepositPassNotice } from '@/hooks/useDepositPassNotice';
 import {createVoucherFromForm,pendingCreateElsewhere,voucherFormCreateKey} from '@/hooks/income-expenses/formCreatePending';
 import {FinancialPendingError} from '@/lib/financialPending';
 import {useOrganization} from '@/contexts/OrganizationContext';
@@ -50,6 +52,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Button } from '@/components/ui/button';
 import { Plus, Trash2, ArrowUp, ArrowDown, AlertTriangle } from 'lucide-react';
 import { useVoucherSlotWarning } from '@/hooks/useVoucherSlotWarning';
+import { formatDate } from '@/lib/formatDate';
 import {
   depositAmountRequiredMessage,
   depositAmountErrorRows,
@@ -67,7 +70,13 @@ import {
   REVISION_REASON_MIN,
   type RevisableItem,
 } from '@/lib/incomeExpenseRevision';
-import { useReviseIncomeExpense } from '@/hooks/income-expenses/revisions';
+import { FinancialWorkflowError } from '@/lib/financialWorkflowError';
+import { usePhienBanLucMo } from '@/hooks/thu-chi/usePhienBanLucMo';
+import { useThuChiNut } from '@/hooks/thu-chi/useThuChiNut';
+import { useThuChiSua } from '@/hooks/thu-chi/useThuChiSua';
+import { nhanTrangThai, type NhomSua, type PhieuCoPhienBan } from '@/lib/thuChi/hopDong';
+import { boLoiOKhoa, cauKhoaSua, chiOSuaDuoc, doiPhanTien } from '@/lib/thuChi/suaPhieu';
+import { BO_CHON_SO, NHAC_KHONG_GIU_SO, NHAC_SO_KHI_LAP_CHI, soDeChi } from '@/lib/thuChi/lapPhieu';
 import { addCycle, type RepeatCycle } from '@/lib/recurring';
 import {
   dateToMonth,
@@ -114,6 +123,7 @@ import {
   postLockFormBlock,
   postLockFormMonths,
   type PostLockFormInput,
+  savedVoucherPeriodCounts,
 } from '@/lib/profitPostLock';
 
 interface IncomeExpenseFormProps {
@@ -179,6 +189,8 @@ interface FormItemRow {
   keepNullPeriod?: boolean;
 }
 
+const tongHangMuc = (rows: readonly FormItemRow[]): number => rows.reduce((tong, row) => tong + row.quantity * row.unit_price, 0);
+
 /** Hạng mục theo khuôn máy chủ nhận; kỳ trống giữ nguyên là null. */
 const toRevisableItems = (rows: FormItemRow[]): RevisableItem[] =>
   rows.map((r) => ({
@@ -189,6 +201,10 @@ const toRevisableItems = (rows: FormItemRow[]): RevisableItem[] =>
     start_date: r.keepNullPeriod ? null : r.start_date,
     end_date: r.keepNullPeriod ? null : r.end_date,
   }));
+
+// Phiếu thu phải chọn sổ lúc lập; phiếu chi và phiếu có sẵn chưa có sổ thì được để trống.
+const KIEM_CO_SO = zodResolver(incomeExpenseFormSchema) as Resolver<IncomeExpenseFormValues>;
+const KIEM_TRONG_SO = zodResolver(incomeExpenseNoAccountFormSchema) as Resolver<IncomeExpenseFormValues>;
 
 /** Nhãn tiếng Việt cho contracts.status thô (dùng hiển thị trong dropdown HĐ). */
 const CONTRACT_STATUS_VI: Record<string, string> = {
@@ -242,20 +258,18 @@ const IncomeExpenseFormInner = ({
   const populateSource = sourceId ? detail.data : null;
   const initializedSource = useRef<string | null>(null);
   const baselineVersion = useRef<{approval:number;updatedAt:string} | null>(null);
-  const detailBlocked = !!sourceId && (!detail.isSuccess || !detail.isFetchedAfterMount || detail.isFetching || !hasCompleteVoucherDetail(detail.data));
   const detailConflict = !!baselineVersion.current && !!detail.data && (baselineVersion.current.approval !== detail.data.approval_version || baselineVersion.current.updatedAt !== detail.data.updated_at);
 
   const {selectedOrganizationId}=useOrganization();
   const createMutation = useCreateIncomeExpense(selectedOrganizationId);
-  const reviseMutation = useReviseIncomeExpense();
-  // Sửa phiếu Chờ duyệt (đợt 1, 25/09/2026): mọi lần lưu đi qua
-  // revise_pending_income_expense_v1 — có lưu vết, lý do khi đổi trục tiền, và
-  // kiểm phiên bản (approval_version lúc MỞ form) để không đè lên người khác.
+  // Mọi lần lưu một phiếu có sẵn đi một cửa (thu_chi_sua_v1), có lưu vết. Phiếu đã vào sổ mà đổi số tiền, sổ quỹ, ngày thì
+  // sổ quỹ đổi theo trong cùng lần lưu. Kiểm phiên bản lúc MỞ form để không đè lên người khác.
+  const suaMutation = useThuChiSua();
   const [revisionReason, setRevisionReason] = useState('');
+  const { attachmentsBlocked, trackAttachment } = useAttachmentGuard();
   const [reasonError, setReasonError] = useState(false);
   const [staleVersion, setStaleVersion] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
-  const [reconcileRequired, setReconcileRequired] = useState(false);
   // Phạm vi (loại:toà:phòng) của lần lập phiếu gần nhất chưa rõ kết quả trong phiên form này.
   const stuckCreateKey = useRef<string | null>(null);
   const submitInFlight = useRef(false);
@@ -263,17 +277,61 @@ const IncomeExpenseFormInner = ({
   const [editBaseline, setEditBaseline] = useState<{
     values: IncomeExpenseFormValues;
     rows: FormItemRow[];
+    phieu: PhieuCoPhienBan & { id: string };
   } | null>(null);
-  // Phiếu hoa hồng / trả khách thanh lý: khung do hệ thống dựng, chỉ sửa tiền
-  // của hạng mục đang có + sổ, ngày, người nhận, tên, ảnh (máy chủ cũng chặn).
+  // Đã đổ phiếu nguồn (sửa hoặc tạo bản sao) vào form. Trước đó mà thêm ảnh thì lúc đổ sẽ đè mất.
+  const [daDoNguon, setDaDoNguon] = useState(false);
+  // Khung do hệ thống dựng. Riêng kỳ và KQKD của hoa hồng có quyền hạch toán riêng.
   const isSystemVoucher = !!voucher && isSystemRevisableVoucher(voucher);
-  // Phiếu chưa có sổ: giữ được sổ trống, người duyệt chọn lúc duyệt.
+  // Phiếu có sẵn mà chưa có sổ: giữ được sổ trống, sổ chọn lúc bấm Chi (phiếu thu: lúc thu).
   const accountOptional = !!voucher && !voucher.account_id;
   const { data: authUser } = useAuth();
   const { data: isAdmin = false } = useIsAdmin();
   // Chủ công ty KHÁC chủ tổ chức: xem đầu useIsCompanyOwner (vai "Chủ công ty"
   // có system_key NULL nên is_org_owner_self_v1 bỏ sót chính chủ doanh nghiệp).
   const { data: isCompanyOwner = false } = useIsCompanyOwner();
+
+  // ── Cặp bút toán bỏ cọc: một cửa RẤT hẹp ───────────────────────────────
+  // Trigger guard_termination_forfeit_voucher_v1 chặn MỌI ghi lên hai chân của
+  // cặp nếu transaction không giữ năng lực "writer thanh lý" — nó không nhìn
+  // user, nên super admin bấm Lưu ở đường thường cũng nhận đúng câu
+  // "Bút toán bỏ cọc chỉ được tạo hoặc sửa bởi writer thanh lý". Vì thế:
+  //   · KHOÁ hẳn đường sửa thường cho cả hai chân (đỡ mời người dùng làm việc
+  //     chắc chắn hỏng),
+  //   · và mở đúng MỘT ô — cờ KQKD trên chân doanh thu — đi qua RPC riêng
+  //     set_forfeit_voucher_kqkd_v1, chỉ cho chủ công ty / super admin.
+  const { isForfeitLeg, forfeitKqkdMode, canEditNormally } = forfeitKqkdGate(
+    voucher,
+    { isAdmin, isCompanyOwner },
+  );
+
+  // ── Phiếu đã vào sổ (Đã chi, Đã thu) ────────────────────────────────────
+  // Ô nào sửa được, vì sao khoá, ngày và sổ đang nằm trong sổ quỹ đều là câu trả lời của máy chủ, chốt lúc mở. Câu trả lời
+  // phải cùng phiên bản với bản phiếu vừa đọc; lệch (câu cũ còn trong bộ nhớ) thì hỏi lại một lần rồi mới đổ biểu mẫu.
+  const hoaHongMoiGioi = voucher?.type === 'EXPENSE' && voucher.system_source === 'contract.commission' &&
+    voucher.commission_kind === 'broker' && !!voucher.contract_id && voucher.posting_mode === 'CASHBOOK';
+  // Phiếu đã duyệt nhưng chưa chi hoặc vừa hoàn tác cũng phải hỏi máy chủ và gửi cả hai phiên bản.
+  const chiSuaHachToan = isAdmin && hoaHongMoiGioi && voucher.approval_status === 'APPROVED' &&
+    (voucher.posting_status === 'UNPOSTED' || voucher.posting_status === 'REVERSED');
+  const suaPhieuDaDuyet = !!voucher && !isForfeitLeg && voucher.approval_status === 'APPROVED' && (voucher.posting_status === 'POSTED' || chiSuaHachToan);
+  const hoiNut = useThuChiNut(suaPhieuDaDuyet ? [voucher.id] : []);
+  const { nutLucMo, phienBan, chotLai } = usePhienBanLucMo(suaPhieuDaDuyet ? editBaseline?.phieu ?? voucher : null, hoiNut);
+  const quyenSuaDaDuyet = nutLucMo?.edit;
+  const choNut = suaPhieuDaDuyet && !editBaseline && !(nutLucMo && (!quyenSuaDaDuyet
+    || (nutLucMo.approvalVersion === voucher.approval_version && nutLucMo.postingVersion === voucher.posting_version)));
+  const detailLoading = !!sourceId && (!detail.isSuccess || !detail.isFetchedAfterMount || detail.isFetching || !hasCompleteVoucherDetail(detail.data));
+  const detailBlocked = detailLoading || choNut;
+  const hoiLaiNut = () => { void hoiNut.refetch().then(chotLai); };
+  const daHoiLaiNut = useRef(false);
+  const nutLechPhieu = choNut && !detailLoading && !!nutLucMo && !hoiNut.isFetching;
+  useEffect(() => {
+    if (!nutLechPhieu || daHoiLaiNut.current) return;
+    daHoiLaiNut.current = true;
+    hoiLaiNut();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nutLechPhieu]);
+  // Có người lưu phiếu này sau lúc biểu mẫu mở: máy chủ vừa từ chối, bản phiếu vừa tải về đã khác, hoặc đã hỏi lại mà vẫn lệch.
+  const nguoiKhacVuaSua = staleVersion || detailConflict || (nutLechPhieu && daHoiLaiNut.current && !hoiNut.isError);
   const forfeitKqkdMutation = useSetForfeitVoucherKqkd();
   // Lý do sửa — chỉ dùng cho cửa đổi KQKD của phiếu bỏ cọc. Không đưa vào zod
   // schema của phiếu vì nó không phải một trường của phiếu, nó là bằng chứng
@@ -326,7 +384,7 @@ const IncomeExpenseFormInner = ({
   const managedBuildings = buildings.filter((b) => b.managed);
   const otherBuildings = buildings.filter((b) => !b.managed);
   const showBuildingGroups = managedBuildings.length > 0 && otherBuildings.length > 0;
-  const accountsQuery = useAccounts();
+  const accountsQuery = useAccounts({ keep: voucher?.account_id });
   const accounts=accountsQuery.data??[];
   const { data: myAccess, isError: cashbookAccessError, refetch: retryCashbooks } = useMyCashbookAccessV2();
   // Danh sách HĐ trên phòng đã chọn — để link phiếu cọc đúng HĐ.
@@ -371,19 +429,20 @@ const IncomeExpenseFormInner = ({
     (!voucher && defaultPrefill?.period?.end_date) || monthToEndDate(currentMonth());
 
   const formRef = useRef<HTMLFormElement>(null);
+  // Phiếu có hạng mục cọc phải chọn phòng — xem depositRoomRule.ts.
+  const kiemPhieu: Resolver<IncomeExpenseFormValues> = withFieldErrors(
+    withDepositRoomRule(
+      (values, context, options) => (accountOptional || values.type === 'EXPENSE' ? KIEM_TRONG_SO : KIEM_CO_SO)(values, context, options),
+      (values) =>
+        needsDepositRoom(values.items.map((it) => it.income_expense_type_id), values.room_id, depositTypeIds)
+          ? ['room_id']
+          : [],
+    ),
+    (values) => depositAmountErrors(values),
+  );
   const form = useForm<IncomeExpenseFormValues>({
     shouldFocusError: false,
-    // Phiếu có hạng mục cọc phải chọn phòng — xem depositRoomRule.ts.
-    resolver: withFieldErrors(
-      withDepositRoomRule(
-        zodResolver(accountOptional ? incomeExpenseNoAccountFormSchema : incomeExpenseFormSchema) as Resolver<IncomeExpenseFormValues>,
-        (values) =>
-          needsDepositRoom(values.items.map((it) => it.income_expense_type_id), values.room_id, depositTypeIds)
-            ? ['room_id']
-            : [],
-      ),
-      (values) => depositAmountErrors(values),
-    ),
+    resolver: (values, context, options) => (suaPhieuDaDuyet ? boLoiOKhoa(kiemPhieu, (nhom) => nhom === 'items' ? !moKyHangMuc : !moO(nhom)) : kiemPhieu)(values, context, options),
     defaultValues: {
       type: defaultType ?? 'INCOME',
       name: '',
@@ -441,17 +500,30 @@ const IncomeExpenseFormInner = ({
     excludeId: voucher?.id ?? null,
   });
   const slotHits = slotWarning.data ?? [];
-  // §12.6 (V2): chọn sổ theo VAI TRÒ — Phiếu chi: chỉ sổ mình GIỮ (CUSTODIAN);
+  // §12.6 (V2): chọn sổ theo VAI TRÒ — Phiếu chi: chỉ sổ mình GIỮ (soDeChi);
   // Phiếu thu: sổ GIỮ + sổ BIẾT (KNOWER). RPC lỗi → fail-open giữ list cũ;
   // user chưa có binding nào → legacy list (ngoài ma trận, server vẫn chặn §9.2).
+  const laPhieuChi = voucherType === 'EXPENSE';
+  // Sửa phiếu chi chưa có sổ: lưu không chi, sổ để dành chọn ở hộp Chi.
+  const soChonLucChi = laPhieuChi && accountOptional;
+  const soTrenPhieu = voucher?.account_id ?? null;
   const selectableAccounts = useMemo(() => {
-    if (!Array.isArray(myAccess)) return accounts;
-    const wanted = voucherType === 'EXPENSE'
-      ? new Set(myAccess.filter((b) => b.possession_kind === 'CUSTODIAN').map((b) => b.cashbook_id))
-      : new Set(myAccess.filter((b) => b.possession_kind === 'CUSTODIAN' || b.possession_kind === 'KNOWER').map((b) => b.cashbook_id));
-    if (wanted.size === 0) return accounts;
-    return accounts.filter((a) => wanted.has(a.id) || a.is_virtual);
-  }, [accounts, myAccess, voucherType]);
+    if (voucherType === 'EXPENSE') return soDeChi(accounts, myAccess, soTrenPhieu);
+    // Sổ ảo không nhận tiền nên không đưa ra; phiếu cũ đang ghi sổ ảo thì giữ đúng sổ đó.
+    const soThat = accounts.filter((a) => !a.is_virtual || a.id === soTrenPhieu);
+    if (!Array.isArray(myAccess)) return soThat;
+    const wanted = new Set(myAccess.filter((b) => b.possession_kind === 'CUSTODIAN' || b.possession_kind === 'KNOWER').map((b) => b.cashbook_id));
+    if (wanted.size === 0) return soThat;
+    return soThat.filter((a) => wanted.has(a.id) || a.id === soTrenPhieu);
+  }, [accounts, myAccess, voucherType, soTrenPhieu]);
+  // Lập phiếu chi mà sổ đang chọn không nằm trong danh sách (đổi từ Phiếu thu sang, bản sao phiếu của người khác): bỏ
+  // chọn, không gửi ngầm một sổ người lập không thấy trên màn.
+  const soDangChon = form.watch('account_id');
+  const soLa = !voucher && laPhieuChi && !!soDangChon && !!accountsQuery.data && Array.isArray(myAccess)
+    && !selectableAccounts.some((a) => a.id === soDangChon);
+  useEffect(() => {
+    if (soLa) form.setValue('account_id', '');
+  }, [soLa, form]);
 
   // When voucher type changes, reset items (income types differ from expense types)
   useEffect(() => {
@@ -504,8 +576,9 @@ const IncomeExpenseFormInner = ({
             ? RECIPIENT_BANKS.find((b) => b.code === code)!.shortName
             : legacy;
         })(),
-        account_id: src.account_id ?? '',
-        voucher_date: src.voucher_date,
+        account_id: (suaPhieuDaDuyet ? quyenSuaDaDuyet?.cashbookId : null) ?? src.account_id ?? '',
+        // Phiếu đã vào sổ: ô ngày là ngày tiền ra vào sổ, có thể khác ngày ghi trên phiếu.
+        voucher_date: (suaPhieuDaDuyet ? quyenSuaDaDuyet?.postedOn : null) ?? src.voucher_date,
         business_result_accounting: src.business_result_accounting ?? null,
         repeat_cycle: (src.repeat_cycle as any) ?? 'NONE',
         repeat_infinity: src.repeat_infinity ?? false,
@@ -534,7 +607,8 @@ const IncomeExpenseFormInner = ({
         keepNullPeriod: !!voucher && !item.start_date && !item.end_date,
       }));
       setItemRows(rows);
-      setEditBaseline(voucher ? { values: form.getValues(), rows } : null);
+      setEditBaseline(voucher ? { values: form.getValues(), rows, phieu: src } : null);
+      setDaDoNguon(true);
     } else {
       const prefillBuilding = defaultPrefill?.building_id;
       const prefillRoom = defaultPrefill?.room_id ?? null;
@@ -628,6 +702,9 @@ const IncomeExpenseFormInner = ({
   const holdQuery=useDepositIncomeHold(selectedRoomId, open && isDepositIncome && !selectedContractId);
   const [schedule,setSchedule]=useState(emptyDepositSchedule);
   const [depositTargetChoice,setDepositTargetChoice]=useState<string|null>(null);
+  const needsDepositChoice = roomContracts.some(c => c.status === 'ACTIVE' || c.status === 'EXTENDED') && depositTargetChoice !== '__none__';
+  const pass = useDepositPassNotice(needsDepositChoice || selectedContractId ? null : holdQuery.occupancy, schedule.moveIn);
+  const [showPassError, setShowPassError] = useState(false);
   const scheduleSource=useRef<string|null>(null);
   const scheduleRevision=useRef<number|undefined>(undefined);
   useEffect(()=>{
@@ -635,6 +712,7 @@ const IncomeExpenseFormInner = ({
     scheduleRevision.current=undefined;
     setSchedule(emptyDepositSchedule);
     setDepositTargetChoice(null);
+    setShowPassError(false);
   },[selectedRoomId,open,isDepositIncome]);
   useEffect(()=>{
     if(!open||!isDepositIncome||!holdQuery.data||scheduleSource.current===holdQuery.data.id)return;
@@ -686,7 +764,7 @@ const IncomeExpenseFormInner = ({
   const autoBusinessResult = !hasDepositItem && !hasInternalItem;
 
   const handleAccountChange = (accountId: string) => {
-    form.setValue('account_id', accountId);
+    form.setValue('account_id', accountId === BO_CHON_SO.value ? '' : accountId);
   };
 
   // Item selector callback
@@ -779,7 +857,7 @@ const IncomeExpenseFormInner = ({
   };
 
   const onSubmit = async (data: IncomeExpenseFormValues) => {
-    if (submitInFlight.current || detailBlocked || detailConflict || reconcileRequired || cashbookAccessError || sourceUnavailable) return;
+    if (attachmentsBlocked || submitInFlight.current || detailBlocked || detailConflict || cashbookAccessError || sourceUnavailable) return;
     // F06: tháng đã chốt LN (khối lỗi đỏ đã hiện, nút Lưu đã mờ) — chặn cả Enter.
     if (postLockBlock.kind === 'BLOCKED') return;
     setSubmitError(null);
@@ -809,7 +887,11 @@ const IncomeExpenseFormInner = ({
       }
       if (isEditing && voucher) {
         if (!editBaseline) return;
-        const patch = buildRevisionPatch(editBaseline.values, data);
+        const doi = buildRevisionPatch(editBaseline.values, data);
+        const patch = suaPhieuDaDuyet ? chiOSuaDuoc(doi) : doi;
+        if (suaPhieuDaDuyet && suaHachToanHoaHong && 'business_result_accounting' in doi) {
+          patch.business_result_accounting = doi.business_result_accounting;
+        }
         const nextItems = toRevisableItems(itemRows);
         const items = revisionItemsChanged(toRevisableItems(editBaseline.rows), nextItems)
           ? nextItems
@@ -819,12 +901,12 @@ const IncomeExpenseFormInner = ({
           onOpenChange(false);
           return;
         }
-        await reviseMutation.mutateAsync({
+        await suaMutation.mutateAsync({
           voucherId: voucher.id,
-          expectedApprovalVersion: baselineVersion.current!.approval,
           patch,
           items,
           reason: revisionReason.trim() || null,
+          ...(suaPhieuDaDuyet ? phienBan : { expectedApprovalVersion: baselineVersion.current!.approval }),
         });
       } else {
         // Có đối chiếu sau một lần chưa rõ kết quả: gửi lại cùng mã (đường chính) hoặc tra đúng phiếu theo mã do
@@ -832,11 +914,13 @@ const IncomeExpenseFormInner = ({
         if(isDepositIncome){
           if(!data.contract_id){
             if(holdQuery.destinationChanged){setSubmitError('Lượt giữ chỗ đã đổi. Mở lại phiếu để chọn đúng lượt thu.');return;}
-    if(!selectedRoomId || holdQuery.isLoading || holdQuery.isError){setSubmitError('Chưa tải được đợt giữ chỗ của phòng.');return;}
-            if(roomContracts.some(c=>c.status==='ACTIVE'||c.status==='EXTENDED') && depositTargetChoice!=='__none__'){
+            if(!selectedRoomId || holdQuery.isLoading || holdQuery.isError){setSubmitError('Chưa tải được đợt giữ chỗ của phòng.');return;}
+            if(needsDepositChoice){
               setSubmitError('Chọn bổ sung cho hợp đồng đang thuê hoặc giữ chỗ cho lượt thuê kế tiếp.');return;
             }
+            if(pass.error){setShowPassError(true);return;}
             data.deposit_terms={expected_hold:scheduleSource.current,...(scheduleRevision.current?{expected_revision:scheduleRevision.current}:{}),
+              ...(pass.notice ? {pass_notice:pass.notice} : {}),
               hold_until:schedule.holdUntil||null,intended_move_in_on:schedule.moveIn||null,topup_due_on:schedule.topup||null};
           } else data.deposit_terms={};
         }
@@ -863,18 +947,20 @@ const IncomeExpenseFormInner = ({
         return;
       }
       // Lỗi đã được hook báo (toast). Riêng lệch phiên bản: phiếu vừa bị người
-      // khác sửa/duyệt — khoá nút Lưu, bảo người dùng mở lại phiếu.
-      if (isStaleVersionError(error)) setStaleVersion(true);
-      // Tạo mới chưa rõ kết quả (rớt mạng): KHÔNG khoá nút Lưu. Lần bấm sau đi qua đối chiếu của createVoucherFromForm,
-      // gửi lại đúng mã nên máy chủ không lập phiếu thứ hai. Sửa phiếu vẫn khoá như cũ (đợt 5).
-      const retryCreate = !isEditing && voucherOutcomeUnknown(error) && !(error instanceof FinancialPendingError);
-      setSubmitError(retryCreate
+      // khác sửa/chi — khoá nút Lưu, bảo người dùng mở lại phiếu.
+      if (isEditing && isStaleVersionError(error)) setStaleVersion(true);
+      if (isDepositIncome && !data.contract_id && isStaleVersionError(error)) void holdQuery.refetch();
+      // Chưa rõ kết quả (rớt mạng): KHÔNG khoá nút Lưu. Tạo mới đi qua đối chiếu của createVoucherFromForm, sửa phiếu đi qua
+      // useThuChiSua; cả hai gửi lại đúng mã nên máy chủ không ghi hai lần. Cờ KQKD phiếu bỏ cọc gửi lại cũng an toàn (đợt 8).
+      const chuaRo = voucherOutcomeUnknown(error) && !(error instanceof FinancialPendingError);
+      setSubmitError(chuaRo && !isEditing
         ? "Chưa xác nhận được kết quả tạo phiếu. Giữ nguyên loại phiếu, toà và phòng rồi bấm Lưu lại để gửi lại: hệ thống nhận ra lần gửi trước nên không lập phiếu thứ hai."
+        : chuaRo && !forfeitKqkdMode
+        ? "Chưa xác nhận được kết quả lưu. Bấm Lưu lại: hệ thống nhận ra lần gửi trước nên không ghi hai lần."
         : voucherFailureMessage(error, isEditing ? "lưu thay đổi phiếu" : "tạo phiếu"));
-      await applyFeedbackToForm(form,friendlyError(error,"Chưa lưu được phiếu",{operation:"lưu phiếu",financial:true,rules:VOUCHER_ERROR_RULES}),{root:formRef.current});
-      // Cửa đổi KQKD phiếu bỏ cọc không khoá (đợt 8, cách A): máy chủ khoá phiếu rồi so cờ, đã đúng thì trả «không đổi»,
-      // nên lần bấm sau gửi lại đúng cờ đó an toàn.
-      if (isEditing && !forfeitKqkdMode && voucherOutcomeUnknown(error)) setReconcileRequired(true);
+      // Lỗi gốc của máy chủ mới dò ra được ô nào sai.
+      const loiGoc = error instanceof FinancialWorkflowError && error.outcome === 'failure' && error.cause ? error.cause : error;
+      await applyFeedbackToForm(form,friendlyError(loiGoc,"Chưa lưu được phiếu",{operation:"lưu phiếu",financial:true,rules:VOUCHER_ERROR_RULES}),{root:formRef.current});
     } finally {
       submitInFlight.current = false;
     }
@@ -883,27 +969,15 @@ const IncomeExpenseFormInner = ({
   const isPending =
     (!isEditing && form.formState.isSubmitting) ||
     createMutation.isPending ||
-    reviseMutation.isPending ||
+    suaMutation.isPending ||
     forfeitKqkdMutation.isPending;
-  // Tạo mới: sửa được. Phiếu có sẵn: chỉ phiếu Chờ duyệt sửa được (phiếu tay,
-  // hoa hồng, trả khách thanh lý) — xem forfeitKqkdGate/canReviseVoucher. Phiếu
-  // đã duyệt/đã huỷ chỉ xem, kể cả Super Admin (máy chủ không còn cửa ghi).
-
-  // ── Cặp bút toán bỏ cọc: một cửa RẤT hẹp ───────────────────────────────
-  // Trigger guard_termination_forfeit_voucher_v1 chặn MỌI ghi lên hai chân của
-  // cặp nếu transaction không giữ năng lực "writer thanh lý" — nó không nhìn
-  // user, nên super admin bấm Lưu ở đường thường cũng nhận đúng câu
-  // "Bút toán bỏ cọc chỉ được tạo hoặc sửa bởi writer thanh lý". Vì thế:
-  //   · KHOÁ hẳn đường sửa thường cho cả hai chân (đỡ mời người dùng làm việc
-  //     chắc chắn hỏng),
-  //   · và mở đúng MỘT ô — cờ KQKD trên chân doanh thu — đi qua RPC riêng
-  //     set_forfeit_voucher_kqkd_v1, chỉ cho chủ công ty / super admin.
-  const { isForfeitLeg, forfeitKqkdMode, canEditNormally } = forfeitKqkdGate(
-    voucher,
-    { isAdmin, isCompanyOwner },
-  );
-
-  const canEdit = canEditNormally;
+  // Tạo mới: sửa được. Phiếu chưa vào sổ: phiếu tay, hoa hồng, trả khách thanh
+  // lý (forfeitKqkdGate/canReviseVoucher). Phiếu đã vào sổ: máy chủ trả lời.
+  const canEdit = canEditNormally || (suaPhieuDaDuyet && !!quyenSuaDaDuyet?.allowed && (!chiSuaHachToan || !!quyenSuaDaDuyet.brokerAccounting));
+  const suaHachToanHoaHong = canEdit && isAdmin && hoaHongMoiGioi &&
+    (suaPhieuDaDuyet ? !!quyenSuaDaDuyet?.brokerAccounting : voucher.posting_status === 'UNPOSTED');
+  /** Ô thuộc nhóm này có sửa được không; phiếu đã vào sổ thì từng nhóm khoá riêng. */
+  const moO = (nhom: NhomSua): boolean => canEdit && !(suaPhieuDaDuyet && quyenSuaDaDuyet?.locked[nhom]);
   // Sale phòng đợt 3: phiếu THU có hạng mục cọc thì tổng dòng cọc > 0 (câu của hộp Cọc trang Sale), báo ở ô Số tiền CÙNG
   // LƯỢT với lỗi zod, trước bước lưu. Máy chủ chặn bằng trigger a1_ie_item_deposit_amount_positive (và #499).
   const depositAmountErrors = (values: IncomeExpenseFormValues): FieldRuleError[] =>
@@ -911,9 +985,13 @@ const IncomeExpenseFormInner = ({
       .map((index) => ({ path: `items.${index}.unit_price`, type: 'deposit_amount', message: depositAmountRequiredMessage(values.contract_id) }));
   const isViewing = !!voucher && !canEdit && !forfeitKqkdMode;
   const isRevising = !!voucher && canEdit;
-  // Khung phiếu (Thu/Chi, toà, phòng, HĐ, KQKD, lặp, thêm/bớt hạng mục, kỳ):
-  // phiếu hệ thống sửa được thì khung khoá, chỉ mở tiền + sổ/ngày/người nhận/tên/ảnh.
-  const canEditFrame = canEdit && !isSystemVoucher;
+  // Khung phiếu (Thu/Chi, toà, phòng, HĐ, lặp, thêm/bớt hạng mục):
+  // phiếu hệ thống khoá khung. Quyền sửa kỳ không mở quyền thêm hoặc xoá dòng.
+  // Phiếu đã vào sổ: toà, phòng, hạng mục theo từng nhóm ở `moO`; phần khung còn lại khoá hẳn.
+  const canEditFrame = canEdit && !isSystemVoucher && !suaPhieuDaDuyet;
+  const moToaPhong = suaPhieuDaDuyet ? moO('place') : canEditFrame;
+  const moKyHangMuc = suaHachToanHoaHong || (suaPhieuDaDuyet ? moO('items') : canEditFrame);
+  const themBotHangMuc = suaPhieuDaDuyet ? moO('items') && moO('amount') : canEditFrame;
 
   // Giá trị cờ KQKD đang hiển thị vs giá trị gốc của phiếu. `null` nghĩa là
   // "tự động", nên phải so ở mức HIỆU LỰC chứ không so thẳng null với boolean.
@@ -933,14 +1011,22 @@ const IncomeExpenseFormInner = ({
   const watchedBuildingId = form.watch('building_id');
   const watchedAccountId = form.watch('account_id');
   const watchedRevisionValues = form.watch();
-  const commissionRevisionChanged = isCommissionVoucher(voucher) && !!editBaseline && (
+  const totalAmount = tongHangMuc(itemRows);
+  const canLyDoMoiLanSua = suaHachToanHoaHong || (suaPhieuDaDuyet ? !!quyenSuaDaDuyet?.needReason : isCommissionVoucher(voucher));
+  const commissionRevisionChanged = canLyDoMoiLanSua && !!editBaseline && (
     Object.keys(buildRevisionPatch(editBaseline.values, watchedRevisionValues)).length > 0 ||
     revisionItemsChanged(toRevisableItems(editBaseline.rows), toRevisableItems(itemRows))
   );
+  const doiTienDaVaoSo = isRevising && suaPhieuDaDuyet && !!editBaseline && doiPhanTien(
+    { tong: tongHangMuc(editBaseline.rows), so: editBaseline.values.account_id, ngay: editBaseline.values.voucher_date },
+    { tong: totalAmount, so: watchedAccountId, ngay: watchedRevisionValues.voucher_date },
+  );
+  // Đổi phần nằm trong sổ quỹ thì máy chủ đòi ảnh; nói ngay ở ô ảnh, không đợi bấm Lưu.
+  const thieuAnhKhiDoiTien = doiTienDaVaoSo && !nutLucMo?.pay.hasImage && !watchedRevisionValues.attachments?.length;
   const revisionNeedsReason =
     isRevising &&
     !!editBaseline &&
-    (commissionRevisionChanged || requiresRevisionReason(
+    (commissionRevisionChanged || (suaPhieuDaDuyet ? doiTienDaVaoSo : requiresRevisionReason(
       {
         type: editBaseline.values.type,
         building_id: editBaseline.values.building_id,
@@ -955,22 +1041,23 @@ const IncomeExpenseFormInner = ({
         business_result_accounting: forfeitKqkdWatched ?? null,
         items: toRevisableItems(itemRows),
       },
-    ));
+    )));
   const revisionReasonOk = revisionReason.trim().length >= REVISION_REASON_MIN;
-
-  const totalAmount = itemRows.reduce(
-    (sum, item) => sum + item.quantity * item.unit_price,
-    0
-  );
 
   // Rà 21/10 F06 (chủ chốt 22/10/2026): tháng đã chốt LN của toà khoá cả phiếu có KỲ trong tháng
   // đó ⇒ báo đỏ ngay trong form, không cho Lưu. Máy chủ vẫn là hàng rào thật (lỗi máy chủ ra đúng
   // câu này qua periodBlockMessage). Thu tiền hoá đơn tháng đã chốt không bị chặn.
   const watchedVoucherDate = form.watch('voucher_date');
+  // Kỳ cũ và mới đều phải mở, kể cả khi tắt KQKD. Ngày chi của bút toán có thể khác ngày phiếu.
+  const doiHachToanHoaHong = suaHachToanHoaHong && !!editBaseline && (
+    (editBaseline.values.business_result_accounting ?? null) !== (forfeitKqkdWatched ?? null) ||
+    itemRows.some((r, i) => r.start_date !== editBaseline.rows[i]?.start_date || r.end_date !== editBaseline.rows[i]?.end_date ||
+      r.keepNullPeriod !== editBaseline.rows[i]?.keepNullPeriod)
+  );
   const postLockCurrent: PostLockFormInput = {
-    voucherDate: watchedVoucherDate,
+    voucherDate: suaPhieuDaDuyet && doiHachToanHoaHong && voucher ? voucher.voucher_date : watchedVoucherDate,
     hasInvoice: !!voucher?.invoice_id,
-    businessResultAccounting: forfeitKqkdWatched ?? null,
+    businessResultAccounting: doiHachToanHoaHong ? true : forfeitKqkdWatched ?? null,
     items: itemRows.map((r) => ({
       startDate: r.keepNullPeriod ? null : r.start_date,
       endDate: r.keepNullPeriod ? null : r.end_date,
@@ -981,7 +1068,7 @@ const IncomeExpenseFormInner = ({
     ? {
         voucherDate: voucher.voucher_date,
         hasInvoice: !!voucher.invoice_id,
-        businessResultAccounting: voucher.business_result_accounting ?? null,
+        businessResultAccounting: doiHachToanHoaHong ? true : voucher.business_result_accounting ?? null,
         items: (voucher.items ?? []).map((it) => ({
           startDate: it.start_date,
           endDate: it.end_date,
@@ -989,7 +1076,8 @@ const IncomeExpenseFormInner = ({
         })),
       }
     : null;
-  const postLockSaves = canEdit || forfeitKqkdMode;
+  // Phiếu đã vào sổ: máy chủ đã xét tháng chốt khi trả lời ô nào khoá.
+  const postLockSaves = (canEdit && !suaPhieuDaDuyet) || forfeitKqkdMode || doiHachToanHoaHong;
   const postLockQuery = useProfitLockedMonthsForForm({
     buildingIds: [watchedBuildingId, voucher?.building_id],
     months: postLockFormMonths(postLockCurrent, postLockOriginal),
@@ -1009,8 +1097,7 @@ const IncomeExpenseFormInner = ({
               input: postLockOriginal!,
               lockedMonths: lockedMonthsOf(postLockQuery.data, voucher.building_id),
               buildingName: postLockNameOf(voucher.building_id),
-              // Máy chủ chỉ xét kỳ của bản cũ khi phiếu đang tính LN (đã duyệt).
-              periodCounts: voucher.approval_status === 'APPROVED',
+              periodCounts: doiHachToanHoaHong || savedVoucherPeriodCounts(voucher),
             }
           : null,
         isEdit: !!voucher,
@@ -1024,6 +1111,7 @@ const IncomeExpenseFormInner = ({
     <>
       <Dialog open={open} onOpenChange={(next) => { if (!next && advanceActive && advanceSaving) return; onOpenChange(next); }}>
         <DialogContent
+          aria-describedby={undefined}
           className={
             isMobile
               ? "max-w-full w-full h-[100dvh] !top-0 !left-0 !translate-x-0 !translate-y-0 rounded-none p-4 overflow-y-auto"
@@ -1035,7 +1123,7 @@ const IncomeExpenseFormInner = ({
               {forfeitKqkdMode
                 ? 'HẠCH TOÁN KQKD — PHIẾU BỎ CỌC'
                 : isRevising
-                ? 'SỬA PHIẾU CHỜ DUYỆT'
+                ? `SỬA PHIẾU ${nhanTrangThai(voucher ?? {}).toLocaleUpperCase('vi-VN')}`
                 : isViewing
                 ? 'CHI TIẾT PHIẾU'
                 : 'THÊM PHIẾU THU/CHI'}
@@ -1048,7 +1136,7 @@ const IncomeExpenseFormInner = ({
                 Đây là <b>bút toán bỏ cọc</b> — một chân của cặp phiếu do luồng
                 thanh lý sinh ra. Số tiền, sổ quỹ, hạng mục và hợp đồng{' '}
                 <b>không sửa được</b>: sửa lệch một chân là cặp phiếu kẹt vĩnh
-                viễn (không duyệt lại, không huỷ được).
+                viễn, không huỷ được nữa.
               </p>
               <p>
                 Thứ duy nhất đổi được ở đây là <b>hạch toán kết quả kinh doanh</b>.
@@ -1067,22 +1155,36 @@ const IncomeExpenseFormInner = ({
             </p>
           )}
 
-          {isRevising && (
+          {isRevising && suaPhieuDaDuyet && !chiSuaHachToan && (
+            <div className="space-y-1 text-sm text-muted-foreground" data-testid="ie-form-da-vao-so">
+              <p>Đổi số tiền, sổ quỹ hoặc ngày thì sổ quỹ đổi theo ngay khi Lưu. Mỗi lần sửa đều được lưu lại.</p>
+              {cauKhoaSua(quyenSuaDaDuyet?.locked ?? {}).map((cau) => (
+                <p key={cau} className="text-xs text-amber-700 [overflow-wrap:anywhere]">{cau}</p>
+              ))}
+            </div>
+          )}
+          {isRevising && !suaPhieuDaDuyet && (
             <p className="text-sm text-muted-foreground">
-              Phiếu đang <b>Chờ duyệt</b>. Sửa xong ấn <b>Lưu</b> — phiếu vẫn Chờ
-              duyệt, và mỗi lần sửa đều được lưu lại (ai sửa, lúc nào, trước →
-              sau) để người duyệt xem. Đổi số tiền, hạng mục, Thu/Chi, toà, sổ
-              quỹ hoặc KQKD phải ghi lý do.
+              Phiếu đang <b>{nhanTrangThai(voucher ?? {})}</b>. Sửa xong ấn <b>Lưu</b>, phiếu vẫn ở
+              trạng thái đó{voucher?.type === 'EXPENSE' && <>; khi trả tiền thì bấm <b>Chi</b> trên dòng phiếu</>}.
+              Mỗi lần sửa đều được lưu lại (ai sửa, lúc nào, trước → sau). Đổi số tiền, hạng mục,
+              Thu/Chi, toà, sổ quỹ hoặc KQKD phải ghi lý do.
             </p>
           )}
-          {isRevising && isSystemVoucher && (
+          {suaHachToanHoaHong && (
+            <p className="text-sm text-muted-foreground">
+              Bạn có thể đổi kỳ phân bổ và chọn có tính hoa hồng vào lợi nhuận hay không. Cả kỳ cũ và kỳ mới phải còn mở.
+              Mỗi lần sửa cần lý do ít nhất 8 ký tự và được lưu vào lịch sử. Hợp đồng và loại hạng mục giữ nguyên.
+            </p>
+          )}
+          {isRevising && isSystemVoucher && !suaPhieuDaDuyet && !suaHachToanHoaHong && (
             <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded px-3 py-2">
               Phiếu do hệ thống lập (hoa hồng / trả khách thanh lý): chỉ sửa được{' '}
               <b>số tiền của các hạng mục đang có</b>, sổ quỹ, ngày, người nhận,
               tên phiếu và ảnh.
             </p>
           )}
-          {isViewing && !isForfeitLeg && (
+          {isViewing && !isForfeitLeg && !choNut && (
             <p className="text-sm text-muted-foreground">
               {voucher?.approval_status === 'UNAPPROVED' ? (
                 <>
@@ -1091,10 +1193,13 @@ const IncomeExpenseFormInner = ({
                 </>
               ) : voucher?.approval_status === 'CANCELLED' ? (
                 <>Phiếu đã huỷ — chỉ xem.</>
+              ) : quyenSuaDaDuyet?.reason ? (
+                <>{quyenSuaDaDuyet.reason}</>
               ) : (
                 <>
-                  Phiếu đã được ghi nhận. Để bỏ ghi nhận, hãy đóng dialog này và
-                  ấn nút <b>Huỷ phiếu</b> trên dòng phiếu.
+                  Phiếu đã được ghi nhận, chỉ xem. Ghi sai thì đóng hộp này rồi bấm{' '}
+                  <b>{voucher?.type === 'EXPENSE' ? 'Hoàn tác' : 'Huỷ phiếu'}</b> trên dòng phiếu
+                  {voucher?.type === 'EXPENSE' && ' để đưa về Chưa chi và sửa'}.
                 </>
               )}
             </p>
@@ -1106,7 +1211,7 @@ const IncomeExpenseFormInner = ({
               void focusFirstError(errors, { root: formRef.current });
             })} className={advanceActive ? "hidden" : "space-y-4"}>
               <QueryRegion label="danh mục lập phiếu" queries={requiredSources} skeleton="none"><></></QueryRegion>
-              {submitError && !staleVersion && <p role="alert" className="text-sm text-destructive">{submitError}</p>}
+              {submitError && !staleVersion && !isDepositIncome && <p role="alert" className="text-sm text-destructive">{submitError}</p>}
               {postLockBlock.kind === 'BLOCKED' && (
                 <p role="alert" className="text-sm text-destructive" data-testid="ie-form-profit-locked">{postLockBlock.message}</p>
               )}
@@ -1165,7 +1270,7 @@ const IncomeExpenseFormInner = ({
                         <SearchableSelect
                           value={field.value || undefined}
                           onValueChange={handleBuildingChange}
-                          disabled={!canEditFrame}
+                          disabled={!moToaPhong}
                           placeholder="Chọn tòa nhà"
                           searchPlaceholder="Tìm tòa nhà..."
                           options={
@@ -1204,7 +1309,7 @@ const IncomeExpenseFormInner = ({
                         <SearchableSelect
                           value={field.value ?? '__none__'}
                           onValueChange={handleRoomChange}
-                          disabled={!canEditFrame || !selectedBuildingId}
+                          disabled={!moToaPhong || !selectedBuildingId}
                           placeholder="Chọn phòng"
                           searchPlaceholder="Tìm phòng..."
                           options={[
@@ -1227,19 +1332,22 @@ const IncomeExpenseFormInner = ({
                   render={({ field }) => (
                     <FormItem data-field-name={field.name}>
                       <FormLabel>
-                        {accountOptional ? 'Sổ quỹ (chọn lúc duyệt)' : 'Sổ quỹ *'}
+                        {soChonLucChi ? 'Sổ quỹ (chọn lúc bấm Chi)' : laPhieuChi ? 'Sổ quỹ' : accountOptional ? 'Sổ quỹ (chọn lúc thu)' : 'Sổ quỹ *'}
                       </FormLabel>
                       <FormControl>
                         <SearchableSelect
                           value={field.value || undefined}
                           onValueChange={handleAccountChange}
-                          disabled={!canEdit}
-                          placeholder="Chọn sổ quỹ"
+                          disabled={!moO('cashbook') || soChonLucChi}
+                          placeholder={soChonLucChi ? 'Chưa chọn' : 'Chọn sổ quỹ'}
                           searchPlaceholder="Tìm sổ quỹ..."
-                          options={selectableAccounts.map((a) => ({
-                            value: a.id,
-                            label: `${a.name}${a.bank_name ? ` (${a.bank_name})` : ''}`,
-                          }))}
+                          options={[
+                            ...(laPhieuChi && !voucher ? [BO_CHON_SO] : []),
+                            ...selectableAccounts.map((a) => ({
+                              value: a.id,
+                              label: `${a.name}${a.bank_name ? ` (${a.bank_name})` : ''}`,
+                            })),
+                          ]}
                         />
                       </FormControl>
                       <FormMessage />
@@ -1247,6 +1355,11 @@ const IncomeExpenseFormInner = ({
                   )}
                 />
               </div>
+              {laPhieuChi && !voucher && (
+                <p className="text-xs text-muted-foreground" data-testid="ie-form-nhac-so">
+                  {selectableAccounts.length ? NHAC_SO_KHI_LAP_CHI : NHAC_KHONG_GIU_SO}
+                </p>
+              )}
 
               {/* Row 1.5: Hợp đồng — chỉ hiển thị khi có room đã chọn + có HĐ
                   trên phòng đó. Phiếu cọc nên gắn HĐ để hệ thống tự đồng bộ
@@ -1294,6 +1407,7 @@ const IncomeExpenseFormInner = ({
                           // effect auto-link không được phép gỡ nữa.
                           autoLinkedContractIdRef.current = null;
                           setDepositTargetChoice(v);
+                          setShowPassError(false);
                           field.onChange(v === '__none__' ? null : v);
                         }}
                         value={field.value ?? (isDepositIncome && !depositTargetChoice ? '' : '__none__')}
@@ -1336,8 +1450,8 @@ const IncomeExpenseFormInner = ({
               )}
 
               {isDepositIncome && !selectedContractId && selectedRoomId && (
-                <DepositScheduleFields destinationChanged={holdQuery.destinationChanged} targetHold={holdQuery.data} key={holdQuery.data?.id??selectedRoomId} voucherDate={form.watch('voucher_date')}
-                  value={schedule} onChange={setSchedule} disabled={!canEdit || holdQuery.isLoading}/>
+                <DepositScheduleFields pass={pass} destinationChanged={holdQuery.destinationChanged} targetHold={holdQuery.data} key={holdQuery.data?.id??selectedRoomId} voucherDate={form.watch('voucher_date')}
+                  value={schedule} onChange={setSchedule} disabled={!canEdit || holdQuery.isLoading || isPending}/>
               )}
               {/* Row 2: Người gửi (INCOME) / Tên người nhận (EXPENSE) + Ngày — luôn cùng 1 dòng */}
               <div className="grid grid-cols-2 gap-3">
@@ -1360,7 +1474,7 @@ const IncomeExpenseFormInner = ({
                             }
                             {...field}
                             value={field.value ?? ''}
-                            disabled={!canEdit}
+                            disabled={!moO('content')}
                           />
                         </FormControl>
                       <FormMessage />
@@ -1382,7 +1496,7 @@ const IncomeExpenseFormInner = ({
                           onChange={field.onChange}
                           onBlur={field.onBlur}
                           name={field.name}
-                          disabled={!canEdit}
+                          disabled={!moO('date')}
                         />
                       </FormControl>
                       <FormMessage />
@@ -1406,7 +1520,7 @@ const IncomeExpenseFormInner = ({
                             inputMode="numeric"
                             {...field}
                             value={field.value ?? ''}
-                            disabled={!canEdit}
+                            disabled={!moO('content')}
                           />
                         </FormControl>
                         <FormMessage />
@@ -1423,7 +1537,7 @@ const IncomeExpenseFormInner = ({
                           <BankSelect
                             value={field.value}
                             onChange={field.onChange}
-                            disabled={!canEdit}
+                            disabled={!moO('content')}
                           />
                         </FormControl>
                         <FormMessage />
@@ -1451,7 +1565,7 @@ const IncomeExpenseFormInner = ({
                             : 'VD: Thu tiền phòng tháng 7 — ghi chú thêm...'
                         }
                         {...field}
-                        disabled={!canEdit}
+                        disabled={!moO('content')}
                       />
                     </FormControl>
                     <FormMessage />
@@ -1482,15 +1596,15 @@ const IncomeExpenseFormInner = ({
                                   ? 'Tự động: tiền nội bộ → không tính vào lợi nhuận'
                                   : 'Tự động: tính vào lợi nhuận'
                               : effective
-                                ? 'Ép tính vào lợi nhuận (override)'
-                                : 'Ép loại khỏi lợi nhuận (override)'}
+                                ? 'Tính vào lợi nhuận'
+                                : 'Không tính vào lợi nhuận'}
                           </p>
                         </div>
                         <FormControl>
                           <Switch
                             checked={effective}
                             onCheckedChange={(v) => field.onChange(v)}
-                            disabled={!forfeitKqkdMode && !canEditFrame}
+                            disabled={!forfeitKqkdMode && !canEditFrame && !suaHachToanHoaHong}
                             data-testid="kqkd-switch"
                           />
                         </FormControl>
@@ -1556,10 +1670,10 @@ const IncomeExpenseFormInner = ({
                           )}
                           {' · '}{h.typeNames}
                           {' · '}{h.creatorName}
-                          {h.voucherDate ? ` · ${h.voucherDate}` : ''}
+                          {h.voucherDate ? ` · ${formatDate(h.voucherDate)}` : ''}
                           {h.approvalStatus === 'UNAPPROVED' && (
                             <span className="ml-1 text-amber-700 dark:text-amber-400">
-                              (đang chờ duyệt)
+                              ({laPhieuChi ? 'chưa chi' : 'chờ thu'})
                             </span>
                           )}
                         </li>
@@ -1578,7 +1692,7 @@ const IncomeExpenseFormInner = ({
 
                 <div className="flex items-center justify-between">
                   <FormLabel>Hạng mục</FormLabel>
-                  {canEditFrame && (
+                  {themBotHangMuc && (
                     <Button
                       type="button"
                       variant="outline"
@@ -1639,7 +1753,7 @@ const IncomeExpenseFormInner = ({
                           aria-describedby={`ie-item-${index}-unit_price-error`}
                           value={item.unit_price}
                           onChange={(v) => handleItemPriceChange(index, v)}
-                          disabled={!canEdit}
+                          disabled={!moO('amount')}
                           className={form.formState.errors.items?.[index]?.unit_price ? "h-8 border-destructive" : "h-8"}
                           placeholder="Số tiền"
                         />
@@ -1655,7 +1769,7 @@ const IncomeExpenseFormInner = ({
                           onChange={(m) =>
                             handleItemStartDateChange(index, monthToStartDate(m))
                           }
-                          disabled={!canEditFrame}
+                          disabled={!moKyHangMuc}
                           className={form.formState.errors.items?.[index]?.start_date ? "h-8 border-destructive" : "h-8"}
                         />
                           {form.formState.errors.items?.[index]?.start_date && <p id={`ie-item-${index}-start_date-error`} role="alert" className="text-xs text-destructive">{form.formState.errors.items[index]?.start_date?.message}</p>}
@@ -1670,12 +1784,12 @@ const IncomeExpenseFormInner = ({
                           onChange={(m) =>
                             handleItemEndDateChange(index, monthToEndDate(m))
                           }
-                          disabled={!canEditFrame}
+                          disabled={!moKyHangMuc}
                           className={form.formState.errors.items?.[index]?.end_date ? "h-8 border-destructive" : "h-8"}
                         />
                           {form.formState.errors.items?.[index]?.end_date && <p id={`ie-item-${index}-end_date-error`} role="alert" className="text-xs text-destructive">{form.formState.errors.items[index]?.end_date?.message}</p>}
                         </div>
-                        {canEditFrame && (
+                        {themBotHangMuc && (
                           <Button
                             type="button"
                             variant="ghost"
@@ -1808,32 +1922,33 @@ const IncomeExpenseFormInner = ({
                     }}
                   />
                 </div>
-                <FormField
-                  control={form.control}
-                  name="repeat_auto_approve"
-                  render={({ field }) => {
-                    const cycle = form.watch('repeat_cycle');
-                    const disabled = !canEditFrame || cycle === 'NONE';
-                    return (
-                      <FormItem className="flex items-center justify-between rounded-md border p-2">
-                        <div className="pr-3">
-                          <FormLabel className="text-xs">Phiếu sinh ra tự động duyệt</FormLabel>
-                          <p className="text-[11px] text-muted-foreground mt-0.5">
-                            Tắt = phiếu con sinh dạng <b>CHỜ DUYỆT, sổ quỹ trống</b> — thanh toán
-                            (chọn sổ + ảnh CK) và duyệt tại trang Đóng tiền tập trung.
-                          </p>
-                        </div>
-                        <FormControl>
-                          <Switch
-                            checked={field.value !== false}
-                            onCheckedChange={field.onChange}
-                            disabled={disabled}
-                          />
-                        </FormControl>
-                      </FormItem>
-                    );
-                  }}
-                />
+                {!laPhieuChi && (
+                  <FormField
+                    control={form.control}
+                    name="repeat_auto_approve"
+                    render={({ field }) => {
+                      const cycle = form.watch('repeat_cycle');
+                      const disabled = !canEditFrame || cycle === 'NONE';
+                      return (
+                        <FormItem className="flex items-center justify-between rounded-md border p-2">
+                          <div className="pr-3">
+                            <FormLabel className="text-xs">Tới kỳ tự ghi nhận đã thu</FormLabel>
+                            <p className="text-[11px] text-muted-foreground mt-0.5">
+                              Tắt = phiếu máy lập nằm ở <b>Chờ thu, sổ quỹ trống</b>.
+                            </p>
+                          </div>
+                          <FormControl>
+                            <Switch
+                              checked={field.value !== false}
+                              onCheckedChange={field.onChange}
+                              disabled={disabled}
+                            />
+                          </FormControl>
+                        </FormItem>
+                      );
+                    }}
+                  />
+                )}
                 {(() => {
                   const cycle = form.watch('repeat_cycle');
                   const vDate = form.watch('voucher_date');
@@ -1848,10 +1963,11 @@ const IncomeExpenseFormInner = ({
                   return null;
                 })()}
                 <p className="text-xs text-muted-foreground">
-                  Phiếu hiện tại là kỳ đầu. Hệ thống <b>tự động</b> sinh các phiếu
-                  kỳ tiếp theo mỗi ngày lúc 01:00 theo chu kỳ. "Số lần lặp" = số
-                  phiếu sinh thêm ngoài phiếu này. Bấm{' '}
-                  <b>Sinh phiếu lặp lại</b> trên thanh công cụ để chạy ngay.
+                  {laPhieuChi
+                    ? <>Tới kỳ máy lập sẵn phiếu <b>Chưa chi</b>, bấm <b>Chi</b> khi trả.</>
+                    : <>Tới kỳ máy lập sẵn phiếu thu.</>}{' '}
+                  Phiếu này là kỳ đầu; "Số lần lặp" là số phiếu lập thêm. Muốn có ngay thì bấm{' '}
+                  <b>Sinh phiếu lặp lại</b> trên thanh công cụ.
                 </p>
               </div>
 
@@ -1861,15 +1977,23 @@ const IncomeExpenseFormInner = ({
                 name="attachments"
                 render={({ field }) => (
                   <FormItem data-field-name={field.name}>
-                    <FormLabel>Đính kèm</FormLabel>
+                    <FormLabel>{laPhieuChi ? 'Ảnh chứng từ' : 'Đính kèm'}</FormLabel>
                     <FormControl>
                       <AttachmentUpload
+                        onPendingChange={trackAttachment}
                         attachments={field.value ?? []}
                         onChange={field.onChange}
-                        disabled={!canEdit}
+                        // Chưa đổ xong phiếu vào form thì ảnh chọn sớm sẽ bị danh sách ảnh cũ đè mất.
+                        disabled={!moO('images') || (!!sourceId && !daDoNguon)}
+                        keep={suaPhieuDaDuyet ? editBaseline?.values.attachments : undefined}
                         userId={authUser?.id ?? ''}
                       />
                     </FormControl>
+                    {thieuAnhKhiDoiTien && (
+                      <p role="status" data-testid="ie-form-thieu-anh" className="text-sm text-destructive">
+                        Đổi số tiền, sổ quỹ hoặc ngày thì phiếu phải có ảnh. Thêm ít nhất một ảnh rồi lưu.
+                      </p>
+                    )}
                     <FormMessage />
                   </FormItem>
                 )}
@@ -1890,27 +2014,32 @@ const IncomeExpenseFormInner = ({
                     value={revisionReason}
                     onChange={(e) => setRevisionReason(e.target.value)}
                     maxLength={REVISION_REASON_MAX}
-                    placeholder="Vì sao đổi số tiền / hạng mục / sổ quỹ…?"
+                    placeholder={suaPhieuDaDuyet ? 'Vì sao sửa phiếu này?' : 'Vì sao đổi số tiền / hạng mục / sổ quỹ…?'}
                     rows={2}
                   />
                   <p className="text-xs text-muted-foreground">
                     {reasonError && !revisionReasonOk && <span role="alert" className="text-destructive">Nhập lý do có ít nhất 8 ký tự. </span>}
                     {revisionReasonOk
-                      ? 'Lý do được lưu cùng lần sửa — người duyệt sẽ thấy.'
+                      ? 'Lý do được lưu cùng lần sửa.'
+                      : suaPhieuDaDuyet
+                      ? `Ít nhất ${REVISION_REASON_MIN} ký tự.`
                       : `Đổi số tiền, hạng mục, Thu/Chi, toà, sổ quỹ hoặc KQKD cần lý do (ít nhất ${REVISION_REASON_MIN} ký tự).`}
                   </p>
                 </div>
               )}
 
-              {detailBlocked && <div role="alert" className="text-sm text-destructive">Chưa tải đủ chi tiết phiếu. <button type="button" onClick={() => detail.refetch()}>Thử lại</button></div>}
-              {detailConflict && <div role="alert" className="text-sm text-destructive">Phiếu đã thay đổi. Đóng và mở lại để tải bản mới trước khi lưu.</div>}
-              {staleVersion && (
+              {!nguoiKhacVuaSua && detailBlocked && (editBaseline && detail.isFetching
+                ? <p role="status" className="text-sm text-muted-foreground">Đang tải lại phiếu…</p>
+                : <div role="alert" className="text-sm text-destructive">Chưa tải đủ chi tiết phiếu. <button type="button" onClick={() => { void detail.refetch(); if (choNut) hoiLaiNut(); }}>Thử lại</button></div>)}
+              {isDepositIncome && (submitError || (showPassError && pass.error)) && (
+                <p role="alert" className="rounded border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive">{submitError || pass.error}</p>
+              )}
+              {nguoiKhacVuaSua && (
                 <p
                   role="alert"
                   className="text-sm text-destructive bg-destructive/5 border border-destructive/30 rounded px-3 py-2"
                 >
-                  Phiếu vừa được người khác sửa hoặc duyệt. Đóng form rồi mở lại
-                  phiếu để xem bản mới nhất trước khi sửa tiếp.
+                  Phiếu vừa có thay đổi ở nơi khác. Đóng rồi mở lại để xem bản mới trước khi sửa tiếp.
                 </p>
               )}
 
@@ -1942,7 +2071,7 @@ const IncomeExpenseFormInner = ({
                     // rồi thì phải có lý do — cùng ngưỡng với server để người
                     // dùng không bấm rồi mới ăn 22023.
                     disabled={
-                      cashbookAccessError || sourceUnavailable || reconcileRequired || isPending ||
+                      attachmentsBlocked || cashbookAccessError || sourceUnavailable || isPending ||
                       staleVersion || detailBlocked || detailConflict ||
                       postLockBlock.kind === 'BLOCKED' ||
                       (forfeitKqkdMode && !forfeitKqkdChanged)

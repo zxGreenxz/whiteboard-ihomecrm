@@ -36,7 +36,7 @@ const requestIds = new WeakMap(), responseInspections = new Set(), completedRequ
 const fallbackCandidates = [], consoleMessages = [], matchedConsoleRequests = new Set(), cancelReceipts = [];
 let requestSequence=0, consoleCursor=0, cancellationTarget;
 const writeNames = new Set(['prepare_commission_requests_v1','execute_commission_request_v1',
-  'revise_pending_income_expense_v1','intervene_commission_v1','cancel_income_expense_v1',
+  'thu_chi_sua_v1','intervene_commission_v1','cancel_income_expense_v1',
   'cancel_income_expense_flex_v1','cancel_unposted_income_expense_v2','ie_compat_cancel_v2',
   'set_termination_forfeit_status_v1','log_income_expense_action']);
 // These are the three explicit routing signals in useCancelIncomeExpense, not
@@ -229,7 +229,7 @@ try {
       await go('/income-expense?layer=PENDING&approval_status=UNAPPROVED');
       await page.getByPlaceholder('Tìm mã phòng, tên/mã phiếu hoặc số tiền (±5.000đ)...').fill(voucher.code);
       let row=page.getByRole('row').filter({hasText:voucher.name}); await expect(row).toHaveCount(1);
-      await row.getByTitle('Sửa phiếu chờ duyệt').click();
+      await row.getByTitle('Sửa phiếu', { exact: true }).click();
       const form=page.getByRole('dialog').filter({has:page.getByTestId('ie-form-save')});
       await form.getByLabel('Tên phiếu chi *').fill(`${MARKER}-edited`);
       await form.getByTestId('ie-form-save').click();

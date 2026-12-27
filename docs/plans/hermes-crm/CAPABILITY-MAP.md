@@ -30,7 +30,7 @@ Ký hiệu cổng reader Copilot: **H** = `copilot_org_scope_buildings_v1` (mả
 | `bao_cao_phong_trong` | reports_real_estate.vacant_rooms | `copilot_report_vacant_rooms_v1` (H) | `crm_available_rooms`, `crm_read_occupancy`; `crm_read_report` re_vacant_rooms | Chuyển đợt 2 (18/10, chưa áp TEST/prod) |
 | `ty_le_lap_day` | reports_real_estate.occupancy | `occupancy_snapshot_v2` / `_upcoming_vacancy_v2` (H) | `crm_read_occupancy` (họ v3 từ 17/10: cùng snapshot web, không đếm `rooms.status`); `crm_read_occupancy_report` (snapshot/upcoming gọi thẳng hai RPC web) | Đã chuyển (17/10) |
 | `tim_khach_hang` | customers.view | `copilot_customer_search_v1` (H, SĐT đầy đủ) | `crm_read_customers` (SĐT đầy đủ từ 16/10, họ v3) + `crm_read_customer_detail` | Đã chuyển |
-| `tim_khach_hen` | leads.view | `copilot_lead_search_v1` (H+A) | `crm_read_leads` | Đã chuyển |
+| `tim_khach_hen` (trợ lý web gỡ 22/12/2026) | leads.view | `copilot_lead_search_v1` (H+A) | `crm_read_leads` | Đã chuyển |
 | `tim_hop_dong` | contracts.view | `copilot_contract_search_v1` (H) | `crm_read_contracts`; `crm_read_contract_search` (SQL theo danh sách Hợp đồng: số HĐ/phòng/tên-SĐT khách, bộ lọc ACTIVE/TERMINATED/EXPIRING/EXPIRED và nhãn hiển thị web; theo toà đã giao) | Đã chuyển (17/10 bỏ phụ thuộc copilot) |
 | `chi_tiet_hop_dong` | contracts.view | `copilot_contract_detail_v1` (H) | `crm_read_contract_detail` (họ v3: điều khoản, cọc, người ở, dịch vụ) | Đã chuyển (16/10) |
 | `tim_hoa_don` | invoices.view | `copilot_invoice_search_v1` (H) | `crm_read_invoices`; `crm_read_invoice_report` (search theo bộ lọc /invoices: ẩn huỷ, unpaid = chưa thu đồng nào; stats) | Đã chuyển (17/10 bỏ phụ thuộc copilot) |

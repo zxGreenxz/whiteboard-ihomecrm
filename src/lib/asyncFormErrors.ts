@@ -1,5 +1,6 @@
 import type {ErrorFocusOptions} from './formErrors';
 import {reportBoundaryError} from '@/components/errors/boundaryReporter';
+import {importInBackground} from './chunkReload';
 
 function fieldNames(errors:unknown,prefix=''):string[]{
  if(prefix==='root'||prefix.startsWith('root.'))return [];
@@ -17,7 +18,7 @@ function reportFocusFailure(cause:unknown):void{
 export async function focusFirstError(errors:unknown,options:ErrorFocusOptions={}):Promise<boolean>{
  if(typeof document==='undefined')return false;
  const names=fieldNames(errors);if(!names.length)return false;
- try{const helper=await import('./formErrors');return await helper.focusFirstError(errors,options);}catch(cause){reportFocusFailure(cause);}
+ try{const helper=await importInBackground(()=>import('./formErrors'));return await helper.focusFirstError(errors,options);}catch(cause){reportFocusFailure(cause);}
  // Auth errors and controls must commit before the lightweight fallback checks the DOM.
  await new Promise<void>(resolve=>setTimeout(resolve,0));
  try{

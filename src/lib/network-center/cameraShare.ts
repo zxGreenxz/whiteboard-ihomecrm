@@ -69,12 +69,16 @@ export const cameraShareSchema = z.object({
 export type CameraShare = z.infer<typeof cameraShareSchema>;
 
 export const cameraShareLoginSchema = z.discriminatedUnion("status", [
+  // Đã ghi lượt thử, KHÔNG nói đúng hay sai: mật khẩu đúng thì phiên này đổi được lượt chia sẻ, sai thì đổi ra NULL.
+  // `attempts_left` = số lần thử còn lại nếu mật khẩu vừa nhập là sai.
+  z.object({ status: z.literal("TICKET"), session: z.string().regex(CAMERA_SHARE_SESSION), attempts_left: z.number().int().nonnegative() }),
+  // OK: máy chủ bản trước khi có vé.
   z.object({ status: z.literal("OK"), session: z.string().regex(CAMERA_SHARE_SESSION), share: cameraShareSchema }),
   z.object({ status: z.literal("INVALID"), attempts_left: z.number().int().nonnegative() }),
   z.object({ status: z.literal("LOCKED"), retry_after_seconds: z.number().nonnegative() }),
   z.object({ status: z.literal("ENDED") }),
 ]);
-export type CameraShareLoginResult = z.infer<typeof cameraShareLoginSchema>;
+export type CameraShareLoginResult = Exclude<z.infer<typeof cameraShareLoginSchema>, { status: "TICKET" }>;
 export const cameraShareLogoutSchema = z.object({ status: z.literal("OK") });
 
 // ─────────────────────────────── lỗi ───────────────────────────────
@@ -168,8 +172,17 @@ export function revokeCameraShare(shareId: string) {
 
 // ─────────────────────────────── RPC khách (anon) ───────────────────────────────
 
-export function loginCameraShare(code: string, password: string) {
-  return call("camera_share_login_v1", { p_code: normalizeShareCode(code), p_password: normalizeSharePassword(password) }, cameraShareLoginSchema, "tenant");
+/**
+ * Hai bước có chủ đích: bước một chỉ ghi lượt thử và trả phiên, đúng hay sai đọc ở bước hai. Trả đúng/sai ngay ở bước
+ * một thì người dò huỷ được bản ghi lần sai mà vẫn biết kết quả.
+ */
+export async function loginCameraShare(code: string, password: string): Promise<CameraShareLoginResult> {
+  const attempt = await call("camera_share_login_v1", { p_code: normalizeShareCode(code), p_password: normalizeSharePassword(password) }, cameraShareLoginSchema, "tenant");
+  if (attempt.status !== "TICKET") return attempt;
+  // Bước hai không bị đếm: lỗi thoáng qua thì hỏi lại một lần, đừng bắt gõ mật khẩu lại (gõ lại là thêm một lượt thử).
+  const docLuot = () => authorizeCameraShare(attempt.session);
+  const share = await docLuot().catch(docLuot);
+  return share ? { status: "OK", session: attempt.session, share } : { status: "INVALID", attempts_left: attempt.attempts_left };
 }
 /** NULL = phiên hoặc lượt chia sẻ không còn hiệu lực. */
 export function authorizeCameraShare(token: string) {

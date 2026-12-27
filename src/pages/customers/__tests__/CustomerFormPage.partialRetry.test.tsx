@@ -14,11 +14,11 @@ vi.mock('@/components/customers/CustomerForm', () => ({
   ),
 }));
 vi.mock('@/hooks/useCustomers', () => ({
-  useCustomer: () => ({ data: { id: 'c1', full_name: 'An', customer_type: 'INDIVIDUAL', phone: '0900000001', is_foreign: false }, isLoading: false, isError: false }),
+  useCustomer: () => ({ data: { id: 'c1', full_name: 'An', customer_type: 'INDIVIDUAL', phone: '0900000001', is_foreign: false }, isLoading: false, isError: false, fetchStatus: 'idle' }),
   useCreateCustomer: () => ({ mutateAsync: io.create, isPending: false }),
   useUpdateCustomer: () => ({ mutateAsync: io.update, isPending: false }),
 }));
-vi.mock('@/hooks/useVehicles', () => ({ useVehicles: () => ({ data: { data: [] }, isLoading: false, isError: false }) }));
+vi.mock('@/hooks/useVehicles', () => ({ useVehicles: () => ({ data: { data: [] }, isLoading: false, isError: false, fetchStatus: 'idle' }) }));
 import CustomerFormPage from '../CustomerFormPage';
 import { FinancialWorkflowError } from '@/lib/financialWorkflow';
 

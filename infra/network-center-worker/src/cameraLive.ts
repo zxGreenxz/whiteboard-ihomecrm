@@ -62,6 +62,7 @@ const MAX_SHARE_SESSIONS = 2;
 const MAX_SHARE_VIEWERS = 2;
 const BODY_MAX = 65_536;
 const shareToken = /^cs_[A-Za-z0-9_-]{43}$/u;
+const shareViewer = (token: string) => createHash("sha256").update(token).digest("hex").slice(0, 32);
 const shareQualities: PlaybackQuality[] = ["sd", "hd"];
 const shareSchema = z.object({
   share_id: uuid, recorder_id: uuid, organization_id: uuid, building_id: uuid, channel: z.number().int().min(1).max(64),
@@ -172,7 +173,7 @@ export function createLiveDependencies(config: LiveConfig, fatal: () => void, re
         if (share.recorder_id !== recorder.id || share.organization_id !== recorder.organizationId || share.building_id !== recorder.buildingId || !recorder.channels.includes(share.channel)) throw new LiveError(403, "CAMERA_ACCESS_DENIED");
         const expiresAt = Date.parse(share.expires_at); const start = Date.parse(share.window_start); const end = Date.parse(share.window_end);
         if (!(expiresAt > Date.now()) || !(end > start)) throw new LiveError(401, "SHARE_ENDED");
-        return { id: `share:${share.share_id}`, expiresAt, share: { channel: share.channel, start, end, viewer: createHash("sha256").update(token).digest("hex").slice(0, 32) } };
+        return { id: `share:${share.share_id}`, expiresAt, share: { channel: share.channel, start, end, viewer: shareViewer(token) } };
       }
       const headers = { apikey: config.publishableKey, Authorization: `Bearer ${token}`, "Content-Type": "application/json" };
       const user = await request(`${config.supabaseUrl}/auth/v1/user`, { headers, redirect: "error", signal: AbortSignal.timeout(5000) });
@@ -305,13 +306,27 @@ export class LiveSessions {
     await Promise.all(owned.map(async (session) => { await this.close(session); await session.pending; }));
   }
   find(id: string) { const session = this.sessions.get(id); if (!session) throw new LiveError(404, "SESSION_NOT_FOUND"); return session; }
+  private async authorizeSession(session: Session, token: string) {
+    try {
+      const actor = await this.dependencies.authorize(token, session.recorder);
+      if (session.actorId !== actor.id) throw new LiveError(403, "SESSION_OWNER_MISMATCH");
+      return actor;
+    } catch (error) {
+      // SHARE_ENDED can also mean a different login is invalid. Only a definitive
+      // rejection of the opening token can release this viewer's encoder early.
+      if (error instanceof LiveError && error.status === 401 && error.code === "SHARE_ENDED"
+        && session.share && shareToken.test(token) && session.viewer === shareViewer(token)) {
+        await this.close(session);
+      }
+      throw error;
+    }
+  }
   async control(id: string, token: string, value: unknown) {
     const parsed = z.object({ time: z.string().datetime({ offset: true }), speed: playbackSpeedSchema }).strict().safeParse(value);
     if (!parsed.success) throw new LiveError(400, "INVALID_PLAYBACK_RANGE");
     const session = this.find(id);
     if (session.expiresAt <= this.now()) { await this.close(session); throw new LiveError(401, "SESSION_EXPIRED"); }
-    const actor = await this.dependencies.authorize(token, session.recorder);
-    if (session.actorId !== actor.id) throw new LiveError(403, "SESSION_OWNER_MISMATCH");
+    const actor = await this.authorizeSession(session, token);
     if (session.closed || session.expiresAt <= this.now() || actor.expiresAt <= this.now()) throw new LiveError(401, "SESSION_EXPIRED");
     const range = session.playback; const time = Date.parse(parsed.data.time);
     if (!range || !range.quality || !this.dependencies.control || !session.location) throw new LiveError(409, "PLAYBACK_CONTROL_UNAVAILABLE");
@@ -329,16 +344,14 @@ export class LiveSessions {
   async renew(id: string, token: string) {
     const session = this.find(id);
     if (session.expiresAt <= this.now()) { await this.close(session); throw new LiveError(401, "SESSION_EXPIRED"); }
-    const actor = await this.dependencies.authorize(token, session.recorder);
-    if (session.actorId !== actor.id) throw new LiveError(403, "SESSION_OWNER_MISMATCH");
+    const actor = await this.authorizeSession(session, token);
     if (session.closed || session.expiresAt <= this.now() || actor.expiresAt <= this.now()) { await this.close(session); throw new LiveError(401, "SESSION_EXPIRED"); }
     session.expiresAt = Math.min(this.now() + LEASE_MS, actor.expiresAt, session.playbackUntil ?? Infinity);
     return session.expiresAt;
   }
   async stop(id: string, token: string) {
     const session = this.find(id);
-    const actor = await this.dependencies.authorize(token, session.recorder);
-    if (session.actorId !== actor.id) throw new LiveError(403, "SESSION_OWNER_MISMATCH");
+    await this.authorizeSession(session, token);
     await this.close(session);
   }
   async expire() { await Promise.all([...this.sessions.values()].filter((s) => s.expiresAt <= this.now()).map((s) => this.close(s))); }

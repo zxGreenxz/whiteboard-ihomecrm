@@ -320,7 +320,7 @@ test('fixed reads adapter uses exactly three public RPCs, pins bearer/body and a
   assert.deepEqual(Object.keys(adapter), ['listConnections', 'connectionOptions', 'connectionContext']);
   await adapter.listConnections({ accessToken: 'browser.token', organizationId: ids.org }, { signal: controller.signal });
   await adapter.connectionContext({ accessToken: 'browser.token', connectionId: ids.connection }, { signal: controller.signal });
-  assert.deepEqual(calls.map(c => c.url), [origin + '/rest/v1/rpc/hermes_my_connections_v1', origin + '/rest/v1/rpc/hermes_connection_context_v10']);
+  assert.deepEqual(calls.map(c => c.url), [origin + '/rest/v1/rpc/hermes_my_connections_v1', origin + '/rest/v1/rpc/hermes_connection_context_v11']);
   assert.deepEqual(calls.map(c => JSON.parse(c.body)), [{ p_org: ids.org }, { p_connection_id: ids.connection }]);
   for (const call of calls) { assert.equal(call.headers.authorization, 'Bearer browser.token'); assert.equal(call.headers['content-profile'], 'public');
     assert.equal(call.headers['accept-profile'], 'public'); assert.equal(call.redirect, 'error'); assert.equal(call.method, 'POST'); }
@@ -514,7 +514,7 @@ test('fixed options read uses selected organization and never a caller-selected 
  const api=createSupabaseConnectionManagementReads({url:'https://project.example',publishableKey:'sb_publishable_test',fetch:async(url,init)=>{
  calls.push({url,init});return new Response(JSON.stringify(grantOptions()),{headers:{'content-type':'application/json'}});}});
  await api.connectionOptions({accessToken:'browser.jwt.token',organizationId:ids.org},{signal:controller.signal});
- assert.equal(calls[0].url,'https://project.example/rest/v1/rpc/hermes_connection_options_v10');
+ assert.equal(calls[0].url,'https://project.example/rest/v1/rpc/hermes_connection_options_v11');
  assert.deepEqual(JSON.parse(calls[0].init.body),{p_org:ids.org});assert.equal(calls[0].init.headers.authorization,'Bearer browser.jwt.token');
  await assert.rejects(api.connectionOptions({accessToken:'browser.jwt.token',organizationId:ids.org,rpc:'admin_catalog'},{signal:controller.signal}),code('invalid_request'));
  assert.equal(calls.length,1);
@@ -535,7 +535,7 @@ test('the next options request reflects action revocation from canonical SQL',as
  assert.deepEqual((await f.create().options(request('options'),f.options)).options.action,[]);assert.equal(f.writes.length,0);
 });
 
-test('missing v10 statement and v9 sale schemas keep v8 action metadata with the same caller', async () => {
+test('missing v11 statement and v9 sale schemas keep v8 action metadata with the same caller', async () => {
   for (const [operation, input, base] of [
     ['connectionOptions', { accessToken: 'browser.token', organizationId: ids.org }, 'hermes_connection_options'],
     ['connectionContext', { accessToken: 'browser.token', connectionId: ids.connection }, 'hermes_connection_context'],
@@ -549,7 +549,7 @@ test('missing v10 statement and v9 sale schemas keep v8 action metadata with the
       } });
     const result = await adapter[operation](input, { signal: new AbortController().signal });
     assert.deepEqual(result.effective.action, []);
-    assert.deepEqual(calls.map(call => call.url), [10, 9, 8].map(v => `${origin}/rest/v1/rpc/${base}_v${v}`));
+    assert.deepEqual(calls.map(call => call.url), [11, 10, 9, 8].map(v => `${origin}/rest/v1/rpc/${base}_v${v}`));
     for (const { init } of calls.slice(1)) {
       assert.equal(init.body, calls[0].init.body);
       assert.equal(init.headers.authorization, calls[0].init.headers.authorization);
@@ -558,10 +558,10 @@ test('missing v10 statement and v9 sale schemas keep v8 action metadata with the
   }
 });
 
-test('a denied, unknown or malformed v10 or v9 reply cannot negotiate legacy authority', async () => {
+test('a denied, unknown or malformed v11, v10 or v9 reply cannot negotiate legacy authority', async () => {
   for (const [status, body] of [[403, { code: '42501' }], [503, { code: 'PGRST202', message: 'absent', details: null, hint: null }],
     [404, { code: 'PGRST202' }], [404, { code: 'OTHER', message: 'absent', details: null, hint: null }]]) {
-    for (const failureVersion of [10, 9]) {
+    for (const failureVersion of [11, 10, 9]) {
       const calls = [];
       const adapter = createSupabaseConnectionManagementReads({ url: origin, publishableKey: key,
         fetch: async url => {
@@ -571,12 +571,12 @@ test('a denied, unknown or malformed v10 or v9 reply cannot negotiate legacy aut
         } });
       await assert.rejects(adapter.connectionOptions({ accessToken: 'browser.token', organizationId: ids.org },
         { signal: new AbortController().signal }));
-      assert.deepEqual(calls, [10, 9].filter(v => v >= failureVersion).map(v => `${origin}/rest/v1/rpc/hermes_connection_options_v${v}`));
+      assert.deepEqual(calls, [11, 10, 9].filter(v => v >= failureVersion).map(v => `${origin}/rest/v1/rpc/hermes_connection_options_v${v}`));
     }
   }
 });
 
-test('v1 compatibility is retained after exact missing v10 through v2, with no downgrade on malformed v8', async () => {
+test('v1 compatibility is retained after exact missing v11 through v2, with no downgrade on malformed v8', async () => {
   for (const malformed of [false, true]) {
     const calls = [];
     const adapter = createSupabaseConnectionManagementReads({ url: origin, publishableKey: key, fetch: async (url, init) => {
@@ -588,7 +588,7 @@ test('v1 compatibility is retained after exact missing v10 through v2, with no d
     const result = adapter.connectionOptions({ accessToken: 'browser.token', organizationId: ids.org }, { signal: new AbortController().signal });
     if (malformed) await assert.rejects(result);
     else await result;
-    const versions = malformed ? [10, 9, 8] : [10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
+    const versions = malformed ? [11, 10, 9, 8] : [11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1];
     assert.deepEqual(calls.map(call => call.url), versions.map(v => `${origin}/rest/v1/rpc/hermes_connection_options_v${v}`));
     assert.equal(new Set(calls.map(call => call.init.body)).size, 1);
   }

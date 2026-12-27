@@ -118,7 +118,7 @@ export function CreateServiceDialog({ open, onOpenChange }: CreateServiceDialogP
 
   return (
     <Dialog open={open} onOpenChange={value=>{if(!form.formState.isSubmitting)onOpenChange(value);}}>
-      <DialogContent aria-describedby={undefined} className="sm:max-w-[550px] max-h-[90vh]">
+      <DialogContent aria-describedby={undefined} className="sm:max-w-[550px] max-h-[90vh] max-md:max-h-[92dvh] max-md:overflow-y-auto">
         <DialogHeader>
           <DialogTitle>Thêm dịch vụ</DialogTitle>
         </DialogHeader>

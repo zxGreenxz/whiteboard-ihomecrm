@@ -98,7 +98,7 @@ export function filterRoomsByBuildings(
 const uuidArb = fc.uuid();
 
 const buildingTypeArb = fc.constantFrom(
-  'Chung cư mini', 'Nhà trọ', 'Căn hộ dịch vụ', 'Ký túc xá', 'Homestay',
+  'APARTMENT', 'HOUSE', 'OFFICE', 'DORMITORY', 'HOMESTAY', 'SLEEPBOX',
 );
 
 const contractStatusArb: fc.Arbitrary<ContractStatus> = fc.constantFrom(
@@ -226,7 +226,7 @@ function filtersArb(): fc.Arbitrary<{
       { nil: undefined },
     ),
     rentalTypeFilter: fc.option(
-      fc.constantFrom('all', 'Chung cư mini', 'Nhà trọ', 'Ký túc xá'),
+      fc.constantFrom('all', 'APARTMENT', 'HOUSE', 'DORMITORY'),
       { nil: undefined },
     ),
     monthFilter: fc.option(

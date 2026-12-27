@@ -114,15 +114,13 @@ export function createHermesIngress({ source, rpc, isActive, timeoutMs = 8000, m
     });
     const operation = Promise.resolve().then(() => {
       if (controller.signal.aborted || !active()) return { data: null, error: { code: 'inactive' } };
-      return rpc({ functionName: payload.operation === 'acceptPrivateCommand' ? 'hermes_zalo_private_command_v1' : 'hermes_zalo_ingress_v1',
-        args: { p: payload }, signal: controller.signal });
+      return rpc({ functionName: 'hermes_zalo_ingress_v1', args: { p: payload }, signal: controller.signal });
     }).then(result => {
       if (!active() || controller.signal.aborted) return { status: 'outcome_unknown' };
       if (result?.error) {
         if (result.data != null) return { status: 'outcome_unknown' };
         if (result.error.code === '42501' && result.status === 403) return { status: 'denied' };
         if (result.error.code === 'PT409' && result.status === 409) return { status: 'context_changed' };
-        if (payload.operation === 'acceptPrivateCommand' && result.error.code === 'PT429' && result.status === 429) return { status: 'overloaded' };
         return { status: 'outcome_unknown' };
       }
       if (result?.status != null && result.status !== 200) return { status: 'outcome_unknown' };
@@ -134,12 +132,6 @@ export function createHermesIngress({ source, rpc, isActive, timeoutMs = 8000, m
       } else if (payload.operation === 'privacy') {
         const data = readExact(result?.data, ['status','accountId','organizationId']);
         if (data && ['shared','private'].includes(data.status) && data.accountId === pinned.accountId && data.organizationId === pinned.organizationId) return { status: data.status };
-      } else if (payload.operation === 'acceptPrivateCommand') {
-        const data = readExact(result?.data, ['status','commandId','accountId','organizationId','providerMessageId']);
-        if (data && ['queued','duplicate'].includes(data.status) && matches(UUID, data.commandId) &&
-            data.accountId === pinned.accountId && data.organizationId === pinned.organizationId && data.providerMessageId === payload.providerMessageId) {
-          return { status: data.status, commandId: data.commandId };
-        }
       }
       return { status: 'outcome_unknown' };
     }).catch(() => ({ status: 'outcome_unknown' })).finally(() => { clearTimeout(timer); calls.delete(controller); });
@@ -192,17 +184,6 @@ export function createHermesIngress({ source, rpc, isActive, timeoutMs = 8000, m
     privateReplySource() {
       if (state !== 'ready' || !active()) return null;
       return Object.freeze({ ...pinned, generation });
-    },
-    async acceptPrivateCommand(command) {
-      const payload = readExact(command, ['operation','accountId','organizationId','instanceId','generation','senderUid','providerMessageId','sentAt','text']);
-      if (state !== 'ready' || !active() || !payload || payload.operation !== 'acceptPrivateCommand' ||
-          ['accountId','organizationId','instanceId'].some(key => payload[key] !== pinned[key]) || payload.generation !== generation ||
-          !matches(UID, payload.senderUid) || payload.senderUid === pinned.ownUid || !matches(/^[A-Za-z0-9_-]{1,128}$/, payload.providerMessageId) ||
-          !Number.isSafeInteger(payload.sentAt) || payload.sentAt <= 0 || typeof payload.text !== 'string' ||
-          !payload.text.length || payload.text.includes('\0') || Buffer.byteLength(payload.text, 'utf8') > 8192) return { status: 'inactive' };
-      // Never retry a write whose outcome is unknown. A duplicate provider
-      // event is reconciled by the DB's payload-bound durable unique key.
-      return startCall(Object.freeze(payload)).result;
     },
     capture(event) {
       if (state !== 'ready' || !active()) return null;

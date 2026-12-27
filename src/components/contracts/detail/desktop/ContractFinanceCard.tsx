@@ -23,6 +23,7 @@ import {
 } from './contractFinanceRows';
 import { DauThe, NutTron, The } from './ui';
 import { LoadingState } from '@/components/loading/LoadingState';
+import { CustomerCreditRefund } from '@/components/invoices/CustomerCreditRefund';
 
 /** Ô tiền: null thì để trống hẳn, 0 thì in "0" màu nhạt. */
 function OTien({
@@ -58,6 +59,7 @@ function DongChinh({ d, onMo }: { d: DongTien; onMo: (id: string) => void }) {
     <tr className={d.daHuy ? 'text-gray-400' : undefined}>
       <td className="border-b border-[#f2f4f6] px-[var(--px)] py-[var(--rp)] text-[length:var(--fs)] font-medium">
         <span className={d.daHuy ? 'line-through' : undefined}>{d.ten}</span>
+        {d.ghiChu && <span className="ml-2 text-xs text-muted-foreground">{d.ghiChu}</span>}
         {d.daHuy && (
           <span className="ml-2 rounded border border-gray-200 bg-gray-50 px-2 py-0.5 text-[11px] font-bold tracking-[.03em] text-gray-500">
             ĐÃ HUỶ
@@ -109,6 +111,7 @@ interface Props {
   depositVouchers: ContractDepositVoucher[];
   invoices: InvoiceWithRelations[] | undefined;
   invoicesLoading: boolean;
+  pending?: boolean;
   terminationInfo: ContractTerminationInfo | null | undefined;
 }
 
@@ -118,6 +121,7 @@ export function ContractFinanceCard({
   invoices,
   invoicesLoading,
   terminationInfo,
+  pending,
 }: Props) {
   const navigate = useNavigate();
   const dsHoaDon = invoices ?? [];
@@ -157,12 +161,16 @@ export function ContractFinanceCard({
             Chưa hoàn khách {formatAmount(tong.chuaHoanKhach)}
           </span>
         )}
-        {tong.noHoaDon === 0 && tong.thieuCoc === 0 && tong.chuaHoanKhach === 0 && (
+        {contract.status === 'TERMINATED' && !terminationInfo && <span className="text-sm text-amber-800">Chưa chốt quyết toán</span>}
+        {!pending && !invoicesLoading && (contract.status !== 'TERMINATED' || terminationInfo)
+          && !nhom.some(group => group.canhBao) && tong.noHoaDon === 0 && tong.thieuCoc === 0 && tong.chuaHoanKhach === 0 && (
           <span className="rounded-[5px] border border-[#cfe7db] bg-[#eef7f2] px-2.5 py-1 text-[13px] font-semibold text-[#12764a]">
-            Không còn khoản nào treo
+            Đủ cọc, không còn nợ hoá đơn
           </span>
         )}
       </DauThe>
+      <CustomerCreditRefund contractId={contract.id} contractStatus={contract.status}
+        buildingId={contract.room?.building_id ?? contract.room?.building?.id} />
 
       <div className="overflow-x-auto">
         <table className="w-full min-w-[700px] border-collapse">

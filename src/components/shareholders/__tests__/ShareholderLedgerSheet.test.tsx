@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
-// Sổ chi tiết một cổ đông (E2) — D2.4/D2.6: số dư chạy, dòng trước mốc mờ, Huỷ chỉ ở phiếu chi lập
-// theo sổ tổng còn huỷ được, "Xác nhận phần lương" chỉ ở phiếu lương cần xem lại (máy tính). Dữ liệu GIẢ.
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+// Sổ chi tiết một cổ đông (E2) — D2.4/D2.6: số dư chạy, dòng trước mốc mờ, phiếu chi mang nút Chi, Hoàn tác, Huỷ
+// của trang Thu chi theo câu trả lời của máy chủ, "Xác nhận phần lương" chỉ ở phiếu lương cần xem lại (máy tính). Dữ liệu GIẢ.
+import { cleanup, fireEvent, render as rtlRender, screen, within } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-const m = vi.hoisted(() => ({ entriesArgs: [] as unknown[][] }));
+const m = vi.hoisted(() => ({ entriesArgs: [] as unknown[][], nut: {} as Record<string, unknown>, hoi: [] as string[][], chi: vi.fn(), hoanTac: vi.fn(), huy: vi.fn() }));
 vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
 
 const entry = (patch: Record<string, unknown>) => ({
@@ -37,10 +39,10 @@ vi.mock('@/hooks/profit-ledger/useProfitLedgerQueries', () => ({
     return org ? { data: DATA, isError: false, error: null, isLoading: false, refetch: vi.fn() } : { data: undefined, isError: false, error: null, isLoading: false, refetch: vi.fn() };
   },
 }));
-vi.mock('../ProfitPayoutCancelDialog', () => ({
-  ProfitPayoutCancelDialog: (p: { open: boolean; target: { voucherId: string } | null }) =>
-    p.open ? <div data-testid="cancel-dialog">{p.target?.voucherId}</div> : null,
+vi.mock('@/hooks/thu-chi/useThuChiNut', () => ({
+  useThuChiNut: (ids: readonly string[]) => { m.hoi.push([...ids]); return { data: m.nut, isError: false, isFetching: false, refetch: vi.fn() }; },
 }));
+vi.mock('@/components/thu-chi/useHopPhieu', () => ({ useHopPhieu: () => ({ chi: m.chi, hoanTac: m.hoanTac, huy: m.huy, hop: null }) }));
 vi.mock('../SalaryProfitResolveDialog', () => ({
   SalaryProfitResolveDialog: (p: { open: boolean; entry: { line_id: string } | null }) =>
     p.open ? <div data-testid="resolve-dialog">{p.entry?.line_id}</div> : null,
@@ -48,13 +50,22 @@ vi.mock('../SalaryProfitResolveDialog', () => ({
 
 import { ShareholderLedgerSheet } from '../ShareholderLedgerSheet';
 
+/** Câu trả lời của máy chủ cho một phiếu (thu_chi_thao_tac_v1). */
+const nut = (voucherId: string, state: string, bam: Partial<Record<'pay' | 'undo' | 'cancel', boolean>>, reason: string | null = null) => ({
+  voucherId, state, pay: { allowed: !!bam.pay, reason, lockedCashbookId: 'a1', hasImage: false },
+  undo: { allowed: !!bam.undo, reason: null }, cancel: { allowed: !!bam.cancel, reason: null, mode: 'LOI_NHUAN', effects: [] }, warnings: [],
+});
+const render = (ui: ReactElement) => rtlRender(ui, { wrapper: MemoryRouter });
 const props = {
   open: true, onOpenChange: vi.fn(), organizationId: 'org-a', shareholder: { id: 's1', name: 'An' },
   route: 'SHADOW' as const, canDistribute: true,
 };
 const rowOf = (key: string) => screen.getByTestId(`ledger-entry-${key}`);
 
-beforeEach(() => { m.entriesArgs = []; });
+beforeEach(() => {
+  m.entriesArgs = []; m.hoi = [];
+  m.nut = { v1: nut('v1', 'CHUA_CHI', { pay: true, cancel: true }), v0: nut('v0', 'DA_CHI', { undo: true, cancel: true }) };
+});
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 describe('Sổ chi tiết cổ đông', () => {
@@ -70,13 +81,31 @@ describe('Sổ chi tiết cổ đông', () => {
     expect(screen.getByTestId('ledger-totals').textContent).toMatch(/1 phiếu lương cần chủ xem lại/);
   });
 
-  it('Huỷ chỉ ở phiếu chi lập theo sổ tổng; phiếu cũ ghi "huỷ ở Thu chi"', () => {
+  it('phiếu chi: hỏi máy chủ một lượt cho mọi phiếu; Chi, Hoàn tác, Huỷ mở đúng hộp chung, mã phiếu mở thẳng trang Thu chi', () => {
     render(<ShareholderLedgerSheet {...props} />);
-    expect(within(rowOf('PAYOUT:v0')).queryByRole('button', { name: 'Huỷ' })).toBeNull();
-    expect(within(rowOf('PAYOUT:v0')).getByText(/phiếu cũ — huỷ ở Thu chi/)).toBeTruthy();
+    expect(m.hoi.at(-1)).toEqual(['v1', 'v0']);
+    const chua = within(rowOf('PAYOUT:v1'));
+    fireEvent.click(chua.getByRole('button', { name: 'Chi' }));
+    expect(m.chi).toHaveBeenCalledWith({ id: 'v1', organizationId: 'org-a' });
+    fireEvent.click(chua.getByRole('button', { name: 'Huỷ' }));
+    expect(m.huy).toHaveBeenCalledWith({ id: 'v1', organizationId: 'org-a' });
+    expect(chua.getByRole('link', { name: 'PC0001' }).getAttribute('href')).toBe('/income-expense/voucher/v1');
+    // Phiếu lập trước sổ tổng cũng đi đúng các nút đó, không còn câu «huỷ ở Thu chi».
+    const da = within(rowOf('PAYOUT:v0'));
+    expect(da.queryByRole('button', { name: 'Chi' })).toBeNull();
+    fireEvent.click(da.getByRole('button', { name: 'Hoàn tác' }));
+    expect(m.hoanTac).toHaveBeenCalledWith({ id: 'v0', organizationId: 'org-a' });
+    expect(da.queryByText(/phiếu cũ/)).toBeNull();
     expect(within(rowOf('ALLOCATION:a1')).queryByRole('button')).toBeNull();
-    fireEvent.click(within(rowOf('PAYOUT:v1')).getByRole('button', { name: 'Huỷ' }));
-    expect(screen.getByTestId('cancel-dialog').textContent).toBe('v1');
+  });
+
+  it('máy chủ không cho Chi ⇒ nút mờ kèm nguyên câu lý do', () => {
+    m.nut = { v1: nut('v1', 'CHUA_CHI', {}, 'Tiền chia lợi nhuận phải do chủ công ty bấm Chi.') };
+    render(<ShareholderLedgerSheet {...props} />);
+    const chua = within(rowOf('PAYOUT:v1'));
+    expect((chua.getByRole('button', { name: 'Chi' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(chua.getByText('Tiền chia lợi nhuận phải do chủ công ty bấm Chi.')).toBeTruthy();
+    expect(chua.queryByRole('button', { name: 'Huỷ' })).toBeNull();
   });
 
   it('"Xác nhận phần lương" chỉ ở phiếu lương cần xem lại, khi sổ tổng cho xác nhận', () => {
@@ -95,19 +124,16 @@ describe('Sổ chi tiết cổ đông', () => {
   ] as const)('route %s ⇒ nút xác nhận phần lương: %s', (route, shown) => {
     render(<ShareholderLedgerSheet {...props} route={route} />);
     expect(!!screen.queryByRole('button', { name: 'Xác nhận phần lương' })).toBe(shown);
-    // Huỷ chạy ở mọi trạng thái sổ tổng.
-    expect(within(rowOf('PAYOUT:v1')).getByRole('button', { name: 'Huỷ' })).toBeTruthy();
   });
 
-  it('điện thoại (compact): xem + huỷ, không xác nhận phần lương', () => {
+  it('điện thoại (compact): vẫn bấm được phiếu, không xác nhận phần lương', () => {
     render(<ShareholderLedgerSheet {...props} route="CANONICAL" compact />);
     expect(screen.queryByRole('button', { name: 'Xác nhận phần lương' })).toBeNull();
     expect(within(rowOf('PAYOUT:v1')).getByRole('button', { name: 'Huỷ' })).toBeTruthy();
   });
 
-  it('không có quyền chi: chỉ người lập tự huỷ phiếu chờ duyệt của mình', () => {
+  it('không có quyền chi lợi nhuận ⇒ không có «Xác nhận phần lương»', () => {
     render(<ShareholderLedgerSheet {...props} canDistribute={false} />);
-    expect(within(rowOf('PAYOUT:v1')).queryByRole('button', { name: 'Huỷ' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Xác nhận phần lương' })).toBeNull();
   });
 });

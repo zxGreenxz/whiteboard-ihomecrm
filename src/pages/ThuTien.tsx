@@ -1,9 +1,16 @@
+import { clearCollection, collectionTarget, type TransferDraft } from '@/lib/bank-reconcile/transfer';
+import { importInBackground } from '@/lib/chunkReload';
+import { useReconcile } from '@/lib/bank-reconcile/context';
+import { lazy, Suspense } from 'react';
+import { ReconcileBoundary } from '@/components/bank-reconcile/ReconcileBoundary';
+import { useLocation } from 'react-router-dom';
 import { QueryRegion, refetchStartedSources } from '@/components/errors/QueryRegion';
 import { LoadingState, SkeletonBar } from '@/components/loading/LoadingState';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { ArrowLeft, HandCoins, History, Plug, Repeat } from 'lucide-react';
+import { ArrowLeft, ArrowLeftRight, HandCoins, History, Plug, Repeat } from 'lucide-react';
+import { deferDialog } from '@/lib/deferDialog';
 import './thu-tien.css';
 import { useThuTienBuildings } from '@/hooks/useThuTienBuildings';
 import { useThuTienInvoices } from '@/hooks/useCollectionReport';
@@ -11,6 +18,8 @@ import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { canUse } from '@/lib/permissionPages';
 import {
   collectStatus,
+  collectionOffsets,
+  fmtFull,
   currentMonthVN,
   paidAsOf,
   paymentsInRange,
@@ -35,13 +44,21 @@ import { RoomLifecycleSheet } from '@/components/thu-tien/room-lifecycle/RoomLif
 import { useCashHandoverList } from '@/hooks/useCashHandovers';
 import { useInvoiceCollectors } from '@/hooks/useInvoiceCollectors';
 import { usePersistedState } from '@/hooks/usePersistedState';
+import { useOpenedOnce } from '@/lib/openedWith';
 import InvoiceRoundingReportButton from '@/components/invoices/InvoiceRoundingReportButton';
 
 // Kỳ mặc định GHIM giờ Việt Nam (audit 31/08 P2-04) — cùng key kỳ với
 // /thanh-toan nên hai trang phải cùng một cách tính.
 const currentMonth = currentMonthVN;
 
+const IncomingDraft = lazy(() => importInBackground(() => import('@/components/bank-reconcile/IncomingDraft')));
+const ChuyenTienDialog = deferDialog(() => import('@/components/cashbooks/ChuyenTienDialog'));
+
 const ThuTien = () => {
+  const scope = useReconcile();
+  const location = useLocation();
+  const target = collectionTarget(location.state?.transfer, true);
+  const [waiting, setWaiting] = useState<TransferDraft>();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const buildingsQuery = useThuTienBuildings();
@@ -49,6 +66,7 @@ const ThuTien = () => {
   const { data: perms } = useMyPermissions();
   // Quyền chi tiết trang Thu tiền (fallback legacy: invoices.record_payment)
   const canRecordPayment = canUse(perms, 'thu_tien', 'collect');
+  const canTransfer = canUse(perms, 'income_expenses', 'view');
   const canViewReport = canUse(perms, 'thu_tien', 'report');
   // Báo cáo Chu kỳ Thu → Bàn giao (self-view; quản lý xem của mình).
   const canCycleReport = canUse(perms, 'reports_finance', 'collection_cycle');
@@ -63,13 +81,13 @@ const ThuTien = () => {
   const [statusFilter, setStatusFilter] = usePersistedState<StatusFilterValue>('flt:thu-tien:status', 'all');
 
   // Sheet/dialog/report: giữ DOM + toggle .show để chạy animation translateY.
-  const [drawer, setDrawer] = useState<{ id: string | null; mode: 'view' | 'keypad'; show: boolean }>({
-    id: null,
-    mode: 'view',
-    show: false,
-  });
+  // Bảng chính mở trang này từ một món nợ thì hiện luôn hoá đơn đó.
+  const openedId = useOpenedOnce('flt:thu-tien:invoice');
+  const [drawer, setDrawer] = useState<{ id: string | null; mode: 'view' | 'keypad'; show: boolean; initial?: TransferDraft }>(
+    { id: openedId, mode: 'view', show: openedId !== null });
   const [report, setReport] = useState<{ mounted: boolean; show: boolean }>({ mounted: false, show: false });
   const [handover, setHandover] = useState<{ mounted: boolean; show: boolean }>({ mounted: false, show: false });
+  const [transferOpen, setTransferOpen] = useState(false);
   // Chu trình phòng (Plan 2 Task 7 Step 4) — panel đọc-only, không vào registry.
   const [lifecycle, setLifecycle] = useState<{ mounted: boolean; show: boolean }>({ mounted: false, show: false });
   const { actionCount: handoverActionCount } = useCashHandoverList();
@@ -91,16 +109,11 @@ const ThuTien = () => {
   );
 
   // Ai thu bao nhiêu (creator_name phiếu thu theo payment) cho ô phòng + drawer.
-  // Truyền CẢ THÁNG (không lọc toà) — map tra theo id nên thừa entry vô hại,
-  // đổi lại đổi tab toà = 0 refetch (trước đây key theo ids-đã-lọc-toà nên
-  // mỗi lần đổi tab là 1 request mới).
-  const invoiceIds = useMemo(
-    () => (monthInvoices ?? []).map((i) => i.id),
-    [monthInvoices],
-  );
-  const collectorsQuery = useInvoiceCollectors(invoiceIds);
+  // Đọc cả kỳ, song song với hoá đơn (không chờ mã hoá đơn); map tra theo id nên
+  // thừa entry vô hại, đổi tab toà = 0 refetch. Kỳ không có hoá đơn thì không bắt buộc.
+  const collectorsQuery = useInvoiceCollectors(billingMonth);
   const { data: collectorsMap = {} } = collectorsQuery;
-  const requiredQueries = [buildingsQuery, invoicesQuery, ...(invoiceIds.length ? [collectorsQuery] : [])];
+  const requiredQueries = [buildingsQuery, invoicesQuery, ...(monthInvoices?.length ? [collectorsQuery] : [])];
   const sourcesVerified = requiredQueries.every(query => !query.isError && query.data !== undefined);
   const collectorNames = useMemo(() => {
     const out: Record<string, string[]> = {};
@@ -178,6 +191,20 @@ const ThuTien = () => {
   }, [allRooms, timeFilter, lo, hi]);
   // hermes-parity:end thu-tien-collection
 
+  const offsets = useMemo(() => collectionOffsets(allRooms, lo, hi), [allRooms, lo, hi]);
+
+  // Các nhóm theo ngày loại trừ nhau. Hiện riêng phần còn lại của nhóm đã thu
+  // để không gọi "thu xong" khi phòng mới nộp một phần.
+  const partialBalance = useMemo(() => {
+    if (timeFilter === 'all') return 0;
+    return allRooms.reduce((sum, invoice) => {
+      if (!paymentsInRange(invoice, lo, hi).has) return sum;
+      return sum + (timeFilter === 'today'
+        ? (collectStatus(invoice) === 'paid' ? 0 : Math.max(0, remainingOf(invoice)))
+        : remainingAsOf(invoice, hi));
+    }, 0);
+  }, [allRooms, timeFilter, lo, hi]);
+
   const timeCounts = useMemo(() => {
     const today = todayISO();
     return {
@@ -206,7 +233,24 @@ const ThuTien = () => {
     [allRooms, lo, hi],
   );
 
-  const openInvoice = drawer.id ? allRooms.find((i) => i.id === drawer.id) ?? null : null;
+  // Chỉ so nợ khi nhận bàn giao. Sau đó cập nhật hóa đơn như mở từ ô phòng.
+  useEffect(() => {
+    if (!waiting || !monthInvoices || !buildingsQuery.data || invoicesQuery.isFetching ||
+      buildingsQuery.isFetching || invoicesQuery.isError || buildingsQuery.isError) return;
+    setWaiting(undefined);
+    const inv = allRooms.find(i => i.id === waiting.invoiceId && i.organization_id === waiting.org);
+    if (!inv || scope?.org !== waiting.org || scope.actor !== waiting.actor) {
+      toast.error('Không tìm thấy hóa đơn trong nhà và kỳ đã chọn.');
+      return;
+    }
+    const same = remainingOf(inv) === waiting.amount && (inv.paid_amount ?? 0) === waiting.paid;
+    if (!same) toast.info('Số còn nợ vừa thay đổi, chưa điền sẵn. Hãy kiểm tra rồi thu.');
+    setDrawer({ id: inv.id, mode: 'view', show: true, initial: same ? waiting : undefined });
+  }, [waiting, allRooms, scope, monthInvoices, buildingsQuery.data, buildingsQuery.isFetching,
+    buildingsQuery.isError, invoicesQuery.isError, invoicesQuery.isFetching]);
+  const initial = drawer.initial;
+  const openInvoice = drawer.id && (!initial || (scope?.org === initial.org && scope.actor === initial.actor))
+    ? allRooms.find(i => i.id === drawer.id && (!initial || i.organization_id === initial.org)) ?? null : null;
   const idx = drawer.id ? list.findIndex((i) => i.id === drawer.id) : -1;
   const prev = idx > 0 ? list[idx - 1] : null;
   const next = idx >= 0 && idx < list.length - 1 ? list[idx + 1] : null;
@@ -214,10 +258,19 @@ const ThuTien = () => {
   // ── Open/close helpers (mount → rAF set .show; close → bỏ .show rồi unmount) ──
   // Handler ô phòng bọc useCallback: RoomCell đã memo — arrow mới mỗi render sẽ
   // vô hiệu memo, mở/đóng drawer lại re-render cả lưới 50–300 ô.
+  // Lựa chọn trực tiếp có ưu tiên cả khi đang kiểm quyền lẫn khi chờ danh sách.
+  const nonce = target?.nonce;
+  const cancelTransfer = useCallback(() => {
+    if (nonce) clearCollection(nonce);
+    setWaiting(undefined);
+  }, [nonce]);
+  const pickMonth = (month: string) => { cancelTransfer(); setBillingMonth(month); };
+  const pickBuilding = (id: string) => { cancelTransfer(); setBuildingId(id); };
   const openRoom = useCallback((inv: InvoiceWithRelations, mode: 'view' | 'keypad') => {
+    cancelTransfer();
     setDrawer({ id: inv.id, mode, show: false });
     requestAnimationFrame(() => setDrawer((d) => ({ ...d, show: true })));
-  }, []);
+  }, [cancelTransfer]);
   const openCellView = useCallback((inv: InvoiceWithRelations) => openRoom(inv, 'view'), [openRoom]);
   const openCellKeypad = useCallback((inv: InvoiceWithRelations) => openRoom(inv, 'keypad'), [openRoom]);
   const closeDrawer = () => {
@@ -284,7 +337,7 @@ const ThuTien = () => {
     window.setTimeout(() => setLifecycle({ mounted: false, show: false }), 320);
   };
 
-  const emptyIcon = statusFilter === 'paid' || allRooms.length === 0 ? '🔍' : '🎉';
+  const emptyIcon = timeFilter === 'date' || partialBalance > 0 || statusFilter === 'paid' || allRooms.length === 0 ? '🔍' : '🎉';
   const emptyMessage =
     allRooms.length === 0
       ? 'Không có hoá đơn nào trong kỳ này.'
@@ -292,13 +345,15 @@ const ThuTien = () => {
         ? timeFilter === 'today'
           ? 'Chưa thu phòng nào hôm nay.'
           : timeFilter === 'date'
-            ? 'Không có khoản thu nào trong ngày đã chọn.'
+            ? 'Không có phiếu thu còn hiệu lực trong khoảng đã chọn.'
             : 'Chưa thu phòng nào trong kỳ này.'
-        : timeFilter === 'date'
-          ? 'Đến hết ngày này đã thu xong toàn bộ.'
-          : 'Đã thu xong toàn bộ tòa này!';
+        : partialBalance > 0
+          ? 'Còn phòng thu một phần. Chọn Đã thu để xem số còn lại.'
+          : timeFilter === 'date'
+            ? 'Không có hóa đơn khớp bộ lọc trong khoảng đã chọn.'
+            : 'Đã thu xong toàn bộ tòa này!';
 
-  const buildingOpts = buildings.map((b: any) => ({ id: b.id, name: b.name }));
+  const buildingOpts = buildings.map((b) => ({ id: b.id, name: b.name }));
 
   // Lúc chờ dữ liệu (chủ chốt 02/10/2026): khung (dải tổng, bộ lọc, nút) hiện ngay với vạch
   // xám thay số — không in 0 khi chưa đủ nguồn; chỗ ô phòng là thẻ xám. Lỗi vẫn do
@@ -337,6 +392,12 @@ const ThuTien = () => {
 
   return (
     <div className="tt-stage">
+      {target && !waiting && !drawer.id && scope?.org === target.org && scope.actor === target.actor &&
+        <ReconcileBoundary><Suspense fallback={null}><IncomingDraft target={target} open={(month, building, draft) => {
+          setBillingMonth(month);
+          setBuildingId(building);
+          setWaiting(draft);
+        }} /></Suspense></ReconcileBoundary>}
       {/* Desktop ≥1024px: cột trái 75% là panel quản lý/báo cáo; CSS ẩn trên mobile.
           Nút "Điện nước" điều hướng sang page /thanh-toan. Dùng chung billingMonth
           qua sessionStorage nên đi qua lại giữ nguyên kỳ đang xem. */}
@@ -356,9 +417,9 @@ const ThuTien = () => {
       <ManagePanel
         buildings={buildingOpts}
         billingMonth={billingMonth}
-        onBillingMonthChange={setBillingMonth}
+        onBillingMonthChange={pickMonth}
         phoneBuildingId={buildingId}
-        onPickBuilding={setBuildingId}
+        onPickBuilding={pickBuilding}
         onBack={() => navigate(-1)}
         onOpenUtility={openUtility}
         canRecordPayment={canRecordPayment}
@@ -367,7 +428,7 @@ const ThuTien = () => {
       <div className="tt-phone-col">
         <div className="tt-page">
         <div className="hdr">
-          <div className="hdr-bar">
+          <div className="hdr-bar flex-wrap justify-between">
             <button type="button" className="tt-back" title="Quay lại" onClick={() => navigate(-1)}>
               <ArrowLeft />
             </button>
@@ -375,6 +436,11 @@ const ThuTien = () => {
               <button type="button" className="tt-handover" title="Bàn giao tiền mặt" onClick={openHandover}>
                 <HandCoins />
                 {handoverActionCount > 0 && <span className="ho-badge">{handoverActionCount}</span>}
+              </button>
+            )}
+            {canTransfer && (
+              <button type="button" className="tt-utility" title="Chuyển tiền nội bộ" aria-label="Chuyển tiền nội bộ" onClick={() => setTransferOpen(true)}>
+                <ArrowLeftRight />
               </button>
             )}
             {canRecordPayment && (
@@ -405,11 +471,11 @@ const ThuTien = () => {
                 className="ky-input"
                 type="month"
                 value={billingMonth}
-                onChange={(e) => setBillingMonth(e.target.value || currentMonth())}
+                onChange={(e) => pickMonth(e.target.value || currentMonth())}
               />
             </div>
           </div>
-          <QueryRegion label="danh sách tòa nhà" queries={[buildingsQuery]} loading={choToaNha}><BuildingPills buildings={buildingOpts} value={buildingId} onChange={setBuildingId} /></QueryRegion>
+          <QueryRegion label="danh sách tòa nhà" queries={[buildingsQuery]} loading={choToaNha}><BuildingPills buildings={buildingOpts} value={buildingId} onChange={pickBuilding} /></QueryRegion>
         </div>
 
         <div className="scroll">
@@ -420,8 +486,15 @@ const ThuTien = () => {
               paidRooms={summary.paidRooms}
               remainingSum={summary.remainingSum}
               dueRooms={summary.dueRooms}
+              byDate={timeFilter !== 'all'}
               onOpenReport={openReport}
             />
+            {offsets > 0 && <p className="mb-2 text-xs text-muted-foreground">Trong đó cấn trừ {fmtFull(offsets)}.</p>}
+            {partialBalance > 0 && (
+              <p className="mb-2 text-xs text-muted-foreground">
+                Nhóm đã thu một phần còn <b>{fmtShort(partialBalance)}</b> ngoài mục Chưa thu.
+              </p>
+            )}
             <TimeFilter value={timeFilter} counts={timeCounts} onChange={setTimeFilter} />
             <InvoiceRoundingReportButton billingMonth={billingMonth} buildingId={buildingId} className="mb-3 w-full" />
             {timeFilter === 'date' && (
@@ -432,10 +505,16 @@ const ThuTien = () => {
                 onChange={setDateRange}
                 resultText={
                   <>
-                    Thu được <b>{fmtShort(dateRangeSum)}</b> · {timeCounts.date} phòng
+                    Đã ghi nhận <b>{fmtShort(dateRangeSum)}</b> · {timeCounts.date} hoá đơn
                   </>
                 }
               />
+            )}
+            {timeFilter === 'date' && (
+              <p className="mb-2 text-xs text-muted-foreground">
+                Số theo ngày chỉ tính phiếu thu còn hiệu lực. Khi có nợ chuyển kỳ hoặc phiếu đã đảo,
+                hãy đối chiếu các kỳ liên quan trước khi kết luận đã thu đủ.
+              </p>
             )}
             <StatusFilter value={statusFilter} counts={statusCounts} onChange={setStatusFilter} />
 
@@ -458,6 +537,7 @@ const ThuTien = () => {
 
         <CollectDrawer
           invoice={openInvoice}
+          initial={initial}
           show={drawer.show}
           mode={drawer.mode}
           collectors={openInvoice ? collectorsMap[openInvoice.id] ?? [] : []}
@@ -466,7 +546,7 @@ const ThuTien = () => {
           prev={prev}
           next={next}
           onClose={closeDrawer}
-          onNavigate={(inv) => setDrawer((d) => ({ ...d, id: inv.id, mode: 'view' }))}
+          onNavigate={(inv) => setDrawer((d) => ({ ...d, initial: undefined, id: inv.id, mode: 'view' }))}
         />
 
         {report.mounted && (
@@ -480,6 +560,7 @@ const ThuTien = () => {
         )}
 
         {handover.mounted && <HandoverSheet show={handover.show} onClose={closeHandover} />}
+        <ChuyenTienDialog open={transferOpen} onOpenChange={setTransferOpen} />
 
         {lifecycle.mounted && (
           <RoomLifecycleSheet

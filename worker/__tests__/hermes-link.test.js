@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createHermesIngress, HERMES_LINK_REDACTED, isHermesLinkMessage, prepareLiveLinkObservation, redactHermesLinkMessage } from '../lib/hermes-link.js';
-import { prepareLivePrivateCommand } from '../lib/hermes-command.js';
 
 const id = n => `${n.repeat(8)}-${n.repeat(4)}-4${n.repeat(3)}-8${n.repeat(3)}-${n.repeat(12)}`;
 const source = { accountId: id('1'), organizationId: id('2'), instanceId: id('3'), accountOwnerId: id('4'), ownUid: '123', loginRequestedAt: null };
@@ -19,49 +18,20 @@ function fixture(options = {}) {
 }
 afterEach(() => vi.useRealTimers());
 
-describe('private command transport on the pinned ingress', () => {
+describe('sources pinned to the acknowledged ingress', () => {
   it('exposes a frozen reply source only while the acknowledged ingress is ready and active', async () => {
     const f = fixture(); expect(f.ingress.privateReplySource()).toBe(null); await f.ingress.register();
     expect(f.ingress.privateReplySource()).toEqual({ ...source, generation: id('5') });
     expect(Object.isFrozen(f.ingress.privateReplySource())).toBe(true);
     f.expire(); expect(f.ingress.privateReplySource()).toBe(null); f.ingress.close(); expect(f.ingress.privateReplySource()).toBe(null);
   });
-  const command = ingress => {
-    const m=event(); m.data.content='PRIVATE_COMMAND'; m.data.ts=Date.now();
-    return prepareLivePrivateCommand({event:m,source:ingress.privateCommandSource()});
-  };
-  const ack = (p, overrides={}) => ({ data: { status:'queued', commandId:id('6'), accountId:p.accountId,
-    organizationId:p.organizationId, providerMessageId:p.providerMessageId,...overrides }, status:200 });
-  it('uses a fixed private RPC and accepts only scoped queue receipts', async()=>{
-    const f=fixture({rpc:vi.fn(async q=>q.args.p.operation==='register'?registered():ack(q.args.p))});
-    expect(f.ingress.privateCommandSource()).toBe(null); await f.ingress.register();
+  it('pins the source used by sale, deposit and statement intakes, and offers no private command intake', async () => {
+    const f = fixture(); expect(f.ingress.privateCommandSource()).toBe(null); await f.ingress.register();
+    expect(f.ingress.privateCommandSource()).toEqual({ accountId: source.accountId, organizationId: source.organizationId,
+      instanceId: source.instanceId, generation: id('5'), ownUid: source.ownUid, eventKind: 'message' });
     expect(Object.isFrozen(f.ingress.privateCommandSource())).toBe(true);
-    expect(await f.ingress.acceptPrivateCommand(command(f.ingress))).toEqual({status:'queued',commandId:id('6')});
-    expect(f.rpc.mock.calls[1][0].functionName).toBe('hermes_zalo_private_command_v1'); f.ingress.close();
-  });
-  it.each([{accountId:id('9')},{organizationId:id('9')},{providerMessageId:'foreign'},{status:'executed'},{text:'PRIVATE_LEAK'},{commandId:'bad'}])('rejects mismatched/extra ACK %j',async overrides=>{
-    const f=fixture({rpc:async q=>q.args.p.operation==='register'?registered():ack(q.args.p,overrides)});
-    await f.ingress.register(); expect(await f.ingress.acceptPrivateCommand(command(f.ingress))).toEqual({status:'outcome_unknown'}); f.ingress.close();
-  });
-  it('cannot change the pinned source or add caller-selected CRM authority',async()=>{
-    const f=fixture(); await f.ingress.register(); const p=command(f.ingress);
-    for(const change of [{generation:id('9')},{accountId:id('9')},{organizationId:id('9')},{instanceId:id('9')},{userId:id('9')},{senderUid:'123'}]) {
-      expect(await f.ingress.acceptPrivateCommand({...p,...change})).toEqual({status:'inactive'});
-    }
-    expect(f.rpc).toHaveBeenCalledTimes(1); f.ingress.close();
-    expect(f.ingress.privateCommandSource()).toBe(null); expect(await f.ingress.acceptPrivateCommand(p)).toEqual({status:'inactive'});
-  });
-  it('does not retry unknown writes and retains the admission slot until the transport settles',async()=>{
-    vi.useFakeTimers(); let settle;
-    const f=fixture({maxPending:1,timeoutMs:20,rpc:vi.fn(q=>q.args.p.operation==='register'?registered():new Promise(resolve=>{settle=resolve;}))});
-    await f.ingress.register(); const p=command(f.ingress); const pending=f.ingress.acceptPrivateCommand(p);
-    await vi.advanceTimersByTimeAsync(21); expect(await pending).toEqual({status:'outcome_unknown'});
-    expect(await f.ingress.acceptPrivateCommand(p)).toEqual({status:'overloaded'}); expect(f.rpc).toHaveBeenCalledTimes(2);
-    f.ingress.close(); settle(ack(p)); await vi.advanceTimersByTimeAsync(0); expect(f.rpc).toHaveBeenCalledTimes(2);
-  });
-  it('distinguishes a definite full queue from an unknown transport outcome',async()=>{
-    const f=fixture({rpc:async q=>q.args.p.operation==='register'?registered():{error:{code:'PT429'},status:429}});
-    await f.ingress.register(); expect(await f.ingress.acceptPrivateCommand(command(f.ingress))).toEqual({status:'overloaded'}); f.ingress.close();
+    expect(f.ingress.acceptPrivateCommand).toBeUndefined();
+    f.ingress.close(); expect(f.ingress.privateCommandSource()).toBe(null);
   });
 });
 

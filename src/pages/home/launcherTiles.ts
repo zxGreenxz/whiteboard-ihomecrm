@@ -9,23 +9,22 @@
    màu nền ô icon (theo data.js của design).
    ============================================================= */
 import {
-  LayoutDashboard,
+  Grid3x3,
   Sun,
   Map,
   Building2,
   Home,
   DoorOpen,
-  UserPlus,
   User,
   FileText,
   HandCoins,
   Receipt,
-  MessageSquarePlus,
   Gauge,
   CreditCard,
   BarChart3,
   PieChart,
   Settings,
+  Bot,
   UserCircle,
   ClipboardList,
   ListTodo,
@@ -36,6 +35,7 @@ import {
   Banknote,
   DollarSign,
   Fingerprint,
+  FolderLock,
 } from 'lucide-react';
 import type { ActionKey } from '@/lib/permissions';
 import { launcherFieldsFor } from '@/app/capabilities/surfaceAdapters';
@@ -54,6 +54,8 @@ export interface LauncherTile {
   module?: string;
   action?: ActionKey;
   superAdminOnly?: boolean;
+  /** Chỉ hiện cho chủ công ty hoặc super admin (cờ hiển thị — RPC của trang mới là hàng rào). */
+  requiresCompanyOwnerOrSuperAdmin?: boolean;
   /** Ô "nổi bật" (Thu tiền) — nhãn tô màu brand. */
   hot?: boolean;
   /** Nguồn số badge (tuỳ chọn). */
@@ -71,11 +73,10 @@ export const LAUNCHER_SECTIONS: LauncherSection[] = [
     items: [
       { id: 'my-day', title: 'Hôm nay', href: '/my-day', icon: Sun, accent: '#f59e0b', hot: true },
       { id: 'personal-tasks', title: 'Việc của tôi', href: '/viec-cua-toi', icon: ListTodo, accent: '#087bff' },
-      { id: 'dashboard', title: 'Bảng tin', href: '/dashboard', icon: LayoutDashboard, accent: '#1f7a52' },
+      { id: 'bang-chinh', title: 'Bảng chính', href: '/bang-chinh', icon: Grid3x3, accent: '#12382c' },
       ...launcherFieldsFor('map').map((x) => ({ ...x, icon: Map, accent: '#2563eb' }) satisfies LauncherTile),
       ...launcherFieldsFor('buildings').map((x) => ({ ...x, icon: Building2, accent: '#6366f1' }) satisfies LauncherTile),
       ...launcherFieldsFor('rooms').map((x) => ({ ...x, icon: Home, accent: '#0d9488', badge: 'totalRooms' }) satisfies LauncherTile),
-      ...launcherFieldsFor('leads').map((x) => ({ ...x, icon: UserPlus, accent: '#d97706' }) satisfies LauncherTile),
       ...launcherFieldsFor('tasks').map((x) => ({ ...x, icon: ClipboardList, accent: '#0ea5e9' }) satisfies LauncherTile),
       // Sinh từ capability registry (Đợt 4 lát 3) — chỉ `icon`/`accent` là của
       // riêng launcher, phần còn lại registry sở hữu.
@@ -100,10 +101,6 @@ export const LAUNCHER_SECTIONS: LauncherSection[] = [
     label: 'Tài chính',
     items: [
       ...launcherFieldsFor('thu-tien').map((x) => ({ ...x, icon: HandCoins, accent: '#1f9d57', hot: true }) satisfies LauncherTile),
-      // Báo chi nhanh: gõ/nói/chụp bill ⇒ thẻ nháp phiếu chi. Ô gác theo income_expenses.create
-      // (registry); người chỉ có Ví cá nhân vẫn mở được /chi-tieu bằng đường dẫn.
-      // Cùng glyph với tiêu đề trang (QuickEntryPage) — khác hẳn biểu tượng hoá đơn đứng cạnh.
-      ...launcherFieldsFor('chi-tieu').map((x) => ({ ...x, icon: MessageSquarePlus, accent: '#db2777' }) satisfies LauncherTile),
       // Đóng tiền Tập trung theo Kỳ — gate `thu_tien.collect` khớp đúng route
       // guard /thanh-toan (người chỉ có quyền xem không thấy ô này).
       { id: 'thanh-toan', title: 'Thanh toán', href: '/thanh-toan', icon: Banknote, accent: '#ea580c', module: 'thu_tien', action: 'collect' },
@@ -120,6 +117,7 @@ export const LAUNCHER_SECTIONS: LauncherSection[] = [
   {
     label: 'Cá nhân',
     items: [
+      { id: 'personal-box', title: 'Lưu trữ', href: '/luu-tru', icon: FolderLock, accent: '#0369a1', requiresCompanyOwnerOrSuperAdmin: true },
       ...launcherFieldsFor('personal-wallet').map((x) => ({ ...x, icon: Wallet, accent: '#146653' }) satisfies LauncherTile),
     ],
   },
@@ -128,6 +126,7 @@ export const LAUNCHER_SECTIONS: LauncherSection[] = [
     items: [
       ...launcherFieldsFor('bank-events').map((x) => ({ ...x, icon: Banknote, accent: '#0f766e' }) satisfies LauncherTile),
       ...launcherFieldsFor('settings').map((x) => ({ ...x, icon: Settings, accent: '#6b7280' }) satisfies LauncherTile),
+      { id: 'hermes', title: 'Kết nối Hermes', href: '/settings/hermes', icon: Bot, accent: '#0f766e' },
       { id: 'account', title: 'Tài khoản', href: '/account/profile', icon: UserCircle, accent: '#6b7280' },
     ],
   },

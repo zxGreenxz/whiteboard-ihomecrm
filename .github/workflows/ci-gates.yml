@@ -510,6 +510,20 @@ jobs:
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 14
+  # A PR can have the same SHA as main. Even a skipped job can satisfy
+  # a required check, so only a main run may use the protected context.
+  main-release:
+    name: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && 'ihomecrm-main-verified' || 'non-release-run' }}
+    needs: [gate-aggregate]
+    if: always() && github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Require successful aggregation on main
+        env:
+          RESULT: ${{ needs.gate-aggregate.result }}
+        run: test "$RESULT" = success
   production-promotion:
     if: github.ref == 'refs/heads/production'
     runs-on: ubuntu-24.04

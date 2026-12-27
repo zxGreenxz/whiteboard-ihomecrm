@@ -40,8 +40,8 @@ export default function LabelFilter({ labels, selectedLabel, onSelect, modal = f
           <ChevronDown size={13} />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="start" className="w-60 p-2">
-        <div className="wz-scroll" style={{ maxHeight: 320, overflowY: 'auto' }}>
+      <PopoverContent align="start" className="w-[min(18rem,calc(100vw-24px))] p-2">
+        <div className="wz-scroll" style={{ maxHeight: 'min(360px, calc(var(--radix-popover-content-available-height) - 20px))', overflowY: 'auto' }}>
           <button onClick={() => { onSelect(null); setOpen(false); }} className="w-full" style={rowStyle(!selectedLabel)}>
             <span style={{ flex: 1, fontSize: 13, fontWeight: 600 }}>Tất cả</span>
             {!selectedLabel && <Check size={15} color={EMERALD} />}
@@ -56,6 +56,7 @@ export default function LabelFilter({ labels, selectedLabel, onSelect, modal = f
               <button key={key} onClick={() => { onSelect(key); setOpen(false); }} className="w-full" style={rowStyle(sel)}>
                 <span style={{ width: 10, height: 10, borderRadius: 3, background: labelColor(l.color), flex: 'none' }} />
                 <span style={{ flex: 1, fontSize: 13, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{l.emoji ? `${l.emoji} ` : ''}{l.name}<small className="block text-muted-foreground">{l.accountName || l.accountId.slice(0, 8)}</small></span>
+                {l.conversationCount != null && <span className="rounded-md bg-muted px-2 py-0.5 text-xs font-semibold tabular-nums">{l.conversationCount}</span>}
                 {sel && <Check size={15} color={EMERALD} />}
               </button>
             );

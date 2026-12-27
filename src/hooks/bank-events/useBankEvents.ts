@@ -3,12 +3,12 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/hooks/useAuth';
 import { useIsSuperAdmin } from '@/hooks/useIsAdmin';
 import { bankEventService, type EventFilters } from '@/lib/bank-events/service';
-import { dayStartIso, vnDay } from '@/lib/bank-events/view';
+import { dayStartIso, readInboxPage, vnDay, type InboxSelection } from '@/lib/bank-events/view';
 
 /** Edge giới hạn 100 tin/lần: tổng hôm nay tính trên tối đa chừng đó tin mới nhất, nextCursor báo còn thiếu. */
 export const TODAY_LIMIT = 100;
 export const bankEventKey = (actorId: string | null) => ['bank-events', actorId] as const;
-export function useBankEvents(filters: EventFilters) {
+export function useBankEvents(filters: EventFilters, selection: InboxSelection) {
   const auth = useAuth();
   const permission = useIsSuperAdmin();
   const actorId = auth.data?.id ?? null;
@@ -22,7 +22,10 @@ export function useBankEvents(filters: EventFilters) {
   }, [actorId, allowed, client]);
   const key = bankEventKey(actorId);
   const common = { enabled: allowed, retry: false, gcTime: 0, staleTime: 15_000, refetchInterval: 15_000, refetchIntervalInBackground: false, meta: { errorDisplay: 'inline' } } as const;
-  const events = useQuery({ ...common, refetchInterval: filters.cursor ? false : 15_000, queryKey: [...key, 'events', filters], queryFn: () => bankEventService(actorId!).events(filters) });
+  const events = useQuery({
+    ...common, refetchInterval: filters.cursor ? false : 15_000, queryKey: [...key, 'events', filters, selection],
+    queryFn: ({ signal }) => readInboxPage(bankEventService(actorId!).events, filters, selection, signal),
+  });
   const sources = useQuery({ ...common, queryKey: [...key, 'sources'], queryFn: () => bankEventService(actorId!).sources() });
   const status = useQuery({ ...common, queryKey: [...key, 'status'], queryFn: () => bankEventService(actorId!).status() });
   // "Hôm nay" theo đồng hồ máy chủ (giờ Việt Nam): chờ trạng thái về rồi mới tải để không tải hai lần khi ngày máy người xem lệch;

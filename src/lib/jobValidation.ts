@@ -92,8 +92,8 @@ export function paginateJobs(
   };
 }
 
-export function isOverdue(job: { deadline: string | null; status: string }): boolean {
-  if (!job.deadline) return false;
+export function isOverdue(job: { deadline: string | null; status: string; held_reason?: string | null }): boolean {
+  if (job.held_reason || !job.deadline) return false;
   if (job.status === 'COMPLETED') return false;
   return new Date(job.deadline) < new Date();
 }

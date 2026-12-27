@@ -1,10 +1,8 @@
-// Bộ lọc Khu vực / Toà nhà / Khoảng giá (phongTrongFilters.ts): đổi khu không nhảy toà, số trống theo dải giá,
+// Bộ lọc Khu vực / Toà nhà (phongTrongFilters.ts): đổi khu không nhảy toà,
 // scrollLeft đưa chip đang chọn vào giữa thanh cuộn ngang.
 import { describe, expect, it } from 'vitest';
-import type { Room } from '../sampleData';
-import { OVERVIEW, centerScrollLeft, nextPropIdForDistrict, offerableInBand, overviewCounts } from '../phongTrongFilters';
+import { OVERVIEW, centerScrollLeft, nextPropIdForDistrict } from '../phongTrongFilters';
 
-const room = (status: Room['status'], price: number) => ({ status, price }) as Room;
 const towers = [
   { id: '403PVB', district: 'Quận Gò Vấp' },
   { id: '102LVT', district: 'Quận Gò Vấp' },
@@ -25,24 +23,6 @@ describe('đổi Khu vực (pickDistrict)', () => {
   it('đang ở «Tổng hợp» thì giữ «Tổng hợp»; toà đã biến mất → «Tổng hợp»', () => {
     expect(nextPropIdForDistrict('Quận 12', OVERVIEW, towers)).toBe(OVERVIEW);
     expect(nextPropIdForDistrict('all', 'TOA-DA-XOA', towers)).toBe(OVERVIEW);
-  });
-});
-
-describe('số phòng trống theo dải giá đang chọn', () => {
-  const under5 = (p: number) => p < 5_000_000;
-  const all = () => true;
-  const a = { rooms: [room('free', 4_000_000), room('soon', 6_000_000), room('pass', 3_500_000), room('rented', 3_000_000), room('locked', 4_000_000)] };
-  const b = { rooms: [room('free', 7_000_000), room('soon', 8_000_000)] };
-
-  it('chỉ đếm phòng chào được (trống, sắp trống, khách pass) nằm trong dải giá', () => {
-    expect(offerableInBand(a, all)).toBe(3);
-    expect(offerableInBand(a, under5)).toBe(2);
-    expect(offerableInBand(b, under5)).toBe(0);
-  });
-  it('chip «Tổng hợp»: số toà còn phòng hợp dải giá và tổng số phòng hợp dải giá', () => {
-    expect(overviewCounts([a, b], all)).toEqual({ towers: 2, rooms: 5 });
-    expect(overviewCounts([a, b], under5)).toEqual({ towers: 1, rooms: 2 });
-    expect(overviewCounts([], all)).toEqual({ towers: 0, rooms: 0 });
   });
 });
 

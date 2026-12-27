@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "e2e-fleet",
+  "jwtCases": 0,
+  "status": "passed",
+  "commit": "9d1b8f422e8e0926d724fc6a8525fb732ee8c980",
+  "fleetTree": "0bfbd0eeea8ef392ed9053fdaff8fd5c480443a8",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "9d1b8f422e8e0926d724fc6a8525fb732ee8c980",
+  "actor": {
+    "gitUser": "zxGreenxz",
+    "agent": "codex"
+  },
+  "reportSha256": "d18671e4aad7027dfa7cf788f90d34c6b8e84ab9f30cb4504ddee30883721d39",
+  "runner": {
+    "node": "v22.20.0",
+    "playwright": "1.61.1"
+  },
+  "runId": "f947423c-fd4a-4328-ac00-fbee4e2cac8e",
+  "startedAt": "2026-12-25T13:52:54.431Z",
+  "completedAt": "2026-12-25T13:54:19.090Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/my-day-morning-suggestions.spec.ts",
+      "tests": 2,
+      "passed": 2,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    {
+      "file": ".e2e-fleet/specs/my-day-zalo-directory.spec.ts",
+      "tests": 2,
+      "passed": 2,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}

@@ -1,3 +1,4 @@
+import { inventoryHistory } from '@/lib/inventoryHistory';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { toast } from 'sonner';
@@ -18,18 +19,26 @@ export const useMaterialUsages = () => useQuery({
   queryKey: ['material-usages', 'list'],
   queryFn: async (): Promise<MaterialUsageWithJob[]> => {
     // hermes-parity:begin w2c-material-usages — Hermes chép vùng này (public.materials_usages_v1)
-    const { data, error } = await supabase.from('material_usages' as any).select('*, items:material_usage_items(*, material:materials(id,name,unit)), job:jobs(id,code,title)').order('usage_date', { ascending: false }).order('created_at', { ascending: false });
-    if (error) throw error;
-    if (!Array.isArray(data)) throw new Error('Chưa xác nhận được danh sách phiếu xuất. Tải lại để kiểm tra.');
-    const rows = data as unknown as MaterialUsageWithJob[];
-    const userIds = [...new Set(rows.map(row => row.user_id).filter(Boolean))];
-    if (userIds.length) {
-      const { data: profiles, error: profileError } = await supabase.from('profiles' as any).select('id, full_name').in('id', userIds);
-      if (profileError) throw profileError;
-      if (!Array.isArray(profiles)) throw new Error('Chưa xác nhận được người tạo phiếu xuất. Tải lại để kiểm tra.');
-      const nameMap = new Map((profiles as unknown as Array<{ id: string; full_name: string | null }>).map(profile => [profile.id, profile.full_name]));
-      rows.forEach(row => { row.creator = row.user_id ? { full_name: nameMap.get(row.user_id) ?? null } : null; });
+    const rows = await inventoryHistory<MaterialUsageWithJob>('danh sách phiếu xuất', (from, to) => {
+      const q = supabase.from('material_usages')
+        .select('*, items:material_usage_items(*, material:materials(id,name,unit)), job:jobs(id,code,title)')
+        .order('usage_date', { ascending: false })
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: true });
+      return q.range(from, to);
+    });
+    const userIds = [...new Set(rows.map(row => row.user_id).filter((id): id is string => !!id))];
+    const nameMap = new Map<string, string | null>();
+    // Giới hạn số mã mỗi lần để tránh URL quá dài khi tải cả lịch sử.
+    for (let offset = 0; offset < userIds.length; offset += 100) {
+      const profiles = await inventoryHistory<{ id: string; full_name: string | null }>(
+        'người tạo phiếu xuất',
+        (from, to) => supabase.from('profiles').select('id, full_name')
+          .in('id', userIds.slice(offset, offset + 100)).order('id').range(from, to),
+      );
+      for (const profile of profiles) nameMap.set(profile.id, profile.full_name);
     }
+    rows.forEach(row => { row.creator = row.user_id ? { full_name: nameMap.get(row.user_id) ?? null } : null; });
     // hermes-parity:end w2c-material-usages
     return rows;
   },

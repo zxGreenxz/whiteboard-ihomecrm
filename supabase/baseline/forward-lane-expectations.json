@@ -246,6 +246,173 @@
       "tu": "20260813110000_zalo_gui_media_va_idempotency.sql",
       "thongDiep": "Expected the existing zalo-media bucket to support 32 MiB room videos",
       "why": "Restore Drill 44742760619 dừng đúng thông báo này. Giao dịch 20260813110000 tạo bucket rồi cuộn lại ở bước tạo policy vì thiếu helper, nên bản diễn tập rỗng không có dòng zalo-media. Migration dung lượng chỉ cập nhật bucket hiện hữu. Kiểm PostgreSQL riêng trong test-platform-storage-shim phát lại cùng SQL trên bucket private 25 MiB và kiểm giới hạn 32 MiB sau hai lượt."
+    },
+    "20261218163344_hom_nay_ai_va_phan_cong_zalo.sql": {
+      "kyVong": "dung-vi-moi-truong",
+      "thongDiep": "psql:<stdin>:332: ERROR:  schema \"cron\" does not exist",
+      "why": "Restore Drill 50349357270, job 155322253045, 13c70da3b. PostgreSQL 17.6 trần thiếu pg_cron. Đúng dòng 332 kết thúc khối đăng ký work-ai-dispatch thì giao dịch bị cuộn lại, nên bản diễn tập này không có 6 bảng, 10 hàm và 3 chính sách AI. Không giả lập lịch hoặc sửa SQL đã áp. Bản kiểm riêng trên Supabase TEST với dấu TEST chặn đăng ký lịch đã nạp hai lần, thử quyền, phân công lại, tạo việc, lịch trình và ảnh trong ROLLBACK. Production đã có biên nhận cho đúng mã SHA-256, khớp 10/10 hàm, 6 bảng có RLS, 3 chính sách và lịch đã chạy thành công khi cờ tắt. Bài kiểm cố định digest và vị trí khối. Lỗi ở dòng khác hoặc chạy sạch phải kiểm lại sổ."
+    },
+    "20261224204938_mot_duong_thu_chi.sql": {
+      "kyVong": "cascade",
+      "tu": "20260926160000_noi_writer_vao_bo_may_chi.sql",
+      "thongDiep": "Thân public.pay_period_fee(uuid,text,numeric,text,text,date,text,text,uuid,jsonb,boolean) không phải bản đã rà (đang có 16503e8a61e897dc43f21e4fb396140b, chờ 6f04d52d042f929452339f8ec4f55d78)",
+      "why": "File vá 27 hàm đang chạy và ghim md5 prosrc của từng hàm trước khi thay. Restore Drill run 51731143279 (head 81e099639, PR #732) dừng ở đúng ghim của pay_period_fee: thân trên production do 20260926160000 tạo, mà trên bản dựng lại file đó dừng đúng kỳ vọng (chết theo 20260831162000, xem hai entry của chúng), nên hàm còn là bản cũ. Các hàm đứng trước trong cùng vòng vá đều khớp ghim. Không thêm md5 cũ vào danh sách chấp nhận vì bốn trong tám đoạn neo của bản vá không có ở thân cũ. Đọc production 25/12/2026: 67/67 hàm được ghim khớp. File đã chạy hai lượt trên Postgres 17 nạp thân hàm production và trên Supabase TEST. Hệ quả ở bản diễn tập: giao dịch cuộn lại nên không có cờ và sáu cửa thu_chi_*. Dừng ở hàm khác hoặc chạy sạch phải kiểm lại sổ."
+    },
+    "20261224204939_hermes_theo_mot_duong.sql": {
+      "kyVong": "cascade",
+      "tu": "20261224204938_mot_duong_thu_chi.sql",
+      "thongDiep": "Thiếu công tắc, lõi Chi, cửa Huỷ hoặc hàm hỏi nút của migration một đường thu chi: áp migration đó trước.",
+      "why": "Khối kiểm đầu file đòi công tắc và các hàm do 20261224204938 tạo. Trên bản dựng lại file đó dừng đúng kỳ vọng nên file này dừng theo, chưa đổi gì. Đo từ Restore Drill run 51731143279 (head 81e099639, PR #732). Production áp hai file theo đúng thứ tự tên."
+    },
+    "20261225070750_bat_mot_duong_thu_chi.sql": {
+      "kyVong": "cascade",
+      "tu": "20261224204938_mot_duong_thu_chi.sql",
+      "thongDiep": "Chưa áp đủ ba migration nền, thiếu:",
+      "why": "File bật công tắc kiểm trước sáu cửa thu_chi_* và ba hàm nền. Trên bản dựng lại 20261224204938 dừng đúng kỳ vọng (xem entry của nó) nên các hàm đó không có và file này dừng ở câu kiểm đầu tiên, chưa đổi gì. Trên production cả ba migration nền đã áp ngày 25/12/2026."
+    },
+    "20261225063436_thu_chi_sua_phieu_da_chi.sql": {
+      "kyVong": "cascade",
+      "tu": "20261224204938_mot_duong_thu_chi.sql",
+      "thongDiep": "Thiếu hàm app_private.thu_chi_chi_loi_v1(jsonb,text,boolean)",
+      "why": "Khối cuối file vá lõi Chi do 20261224204938 tạo. Trên bản dựng lại, 20261224204938 dừng đúng kỳ vọng (xem entry của nó) nên giao dịch đó cuộn lại và file này dừng theo, chưa đổi gì. Đo từ Restore Drill run 51768793728 (head 4a560514a, PR #736). Production đã áp 20261224204938 ngày 25/12/2026."
+    },
+    "20261225063443_thu_va_hoan_tien_hoa_don.sql": {
+      "kyVong": "cascade",
+      "tu": "20261224204938_mot_duong_thu_chi.sql",
+      "thongDiep": "function app_private.thu_chi_tien_v1(numeric) does not exist",
+      "why": "Hàm chặn chi vượt phần thu dư in số tiền bằng thu_chi_tien_v1, hàm do 20261224204938 tạo. Trên bản dựng lại, 20261224204938 dừng đúng kỳ vọng (xem entry của nó) nên giao dịch đó cuộn lại và file này dừng theo, chưa đổi gì. Đo từ Restore Drill run 51768793728 (head 4a560514a, PR #736). Production đã áp 20261224204938 ngày 25/12/2026."
+    },
+    "20261225064701_ngung_dung_so_quy.sql": {
+      "kyVong": "cascade",
+      "tu": "20261224204938_mot_duong_thu_chi.sql",
+      "thongDiep": "Thiếu hàm app_private.thu_chi_xet_chi_v1(income_expenses,jsonb)",
+      "why": "File thêm bước kiểm sổ đã ngưng vào phép xét Chi do 20261224204938 tạo. Trên bản dựng lại, 20261224204938 dừng đúng kỳ vọng (xem entry của nó) nên giao dịch đó cuộn lại và file này dừng theo, chưa đổi gì. Đo từ Restore Drill run 51768793728 (head 4a560514a, PR #736). Production đã áp 20261224204938 ngày 25/12/2026."
+    },
+    "20261225065658_chot_so_cuoi_nam.sql": {
+      "kyVong": "cascade",
+      "tu": "20261224204938_mot_duong_thu_chi.sql",
+      "thongDiep": "Thân public.income_expenses_check_lock() không phải bản đã rà (đang có 4251fd5b78874cc574b9e2b85912efb2, chờ adaa68fbe4a2dbe995904bd5ea9b9444)",
+      "why": "File ghim md5 trước khi thay: adaa68fb là thân do 20261224204938 đặt, còn 4251fd5b là thân của 20261222054737 ngay trước đó. Trên bản dựng lại, 20261224204938 dừng đúng kỳ vọng (xem entry của nó) nên giao dịch đó cuộn lại và file này dừng theo, chưa đổi gì. Đo từ Restore Drill run 51768793728 (head 4a560514a, PR #736). Production đã áp 20261224204938 ngày 25/12/2026."
+    },
+    "20261225071345_thu_chi_chu_va_luong_dot_2.sql": {
+      "kyVong": "cascade",
+      "tu": "20261224204938_mot_duong_thu_chi.sql",
+      "thongDiep": "Thân app_private.notify_ie_pending_refresh_v1(uuid,uuid) không phải bản đã rà (đang có 1d96f8fdbd23831183175b90983eb308, chờ dfd26750c0a5592b3a022d1feb32db29)",
+      "why": "File ghim md5 trước khi thay: dfd26750 là thân do 20261224204938 đặt, còn 1d96f8fd là thân của 20261021171249 ngay trước đó. Trên bản dựng lại, 20261224204938 dừng đúng kỳ vọng (xem entry của nó) nên giao dịch đó cuộn lại và file này dừng theo, chưa đổi gì. Đo từ Restore Drill run 51768793728 (head 4a560514a, PR #736). Production đã áp 20261224204938 ngày 25/12/2026."
+    },
+    "20261225071527_cai_dat_canh_bao_thu_chi.sql": {
+      "kyVong": "cascade",
+      "tu": "20261224204938_mot_duong_thu_chi.sql",
+      "thongDiep": "function \"app_private.thu_chi_ghi_canh_bao_v1(uuid, uuid, uuid)\" does not exist",
+      "why": "File thay hàm ghi cảnh báo do 20261224204938 tạo. Trên bản dựng lại, 20261224204938 dừng đúng kỳ vọng (xem entry của nó) nên giao dịch đó cuộn lại và file này dừng theo, chưa đổi gì. Đo từ Restore Drill run 51768793728 (head 4a560514a, PR #736). Production đã áp 20261224204938 ngày 25/12/2026."
+    },
+    "20261225072740_chuyen_tien_giua_hai_so.sql": {
+      "kyVong": "cascade",
+      "tu": "20261224204938_mot_duong_thu_chi.sql",
+      "thongDiep": "Thiếu hàm app_private.thu_chi_khoa_de_huy_v1(uuid)",
+      "why": "File vá bước khoá phiếu khi huỷ do 20261224204938 tạo. Trên bản dựng lại, 20261224204938 dừng đúng kỳ vọng (xem entry của nó) nên giao dịch đó cuộn lại và file này dừng theo, chưa đổi gì. Đo từ Restore Drill run 51768793728 (head 4a560514a, PR #736). Production đã áp 20261224204938 ngày 25/12/2026."
+    },
+    "20261225074512_doc_phieu_thu_chi.sql": {
+      "kyVong": "cascade",
+      "tu": "20261225071527_cai_dat_canh_bao_thu_chi.sql",
+      "thongDiep": "function public.thu_chi_co_canh_bao_v1(income_expenses) does not exist",
+      "why": "View phieu_thu_chi_v1 gọi hàm cờ cảnh báo do 20261225071527 tạo; file đó dừng theo 20261224204938. Trên bản dựng lại, 20261224204938 dừng đúng kỳ vọng (xem entry của nó) nên giao dịch đó cuộn lại và file này dừng theo, chưa đổi gì. Đo từ Restore Drill run 51768793728 (head 4a560514a, PR #736). Production đã áp 20261224204938 ngày 25/12/2026."
+    },
+    "20261225114954_cau_huy_tien_thua_va_sua_phieu_thu_so_ngung.sql": {
+      "kyVong": "cascade",
+      "tu": "20261224204938_mot_duong_thu_chi.sql",
+      "thongDiep": "Thiếu hàm app_private.thu_chi_xet_huy_v1(income_expenses,jsonb)",
+      "why": "File vá câu báo trước khi huỷ trong hàm xét Huỷ do 20261224204938 tạo. Trên bản dựng lại, 20261224204938 dừng đúng kỳ vọng (xem entry của nó) nên giao dịch đó cuộn lại và file này dừng theo, chưa đổi gì. Đo từ Restore Drill run 51783695270 (PR #739). Production đã áp 20261224204938 ngày 25/12/2026."
+    },
+    "20261225120516_chan_chi_luong_vuot_va_phien_ban_tung_phieu.sql": {
+      "kyVong": "cascade",
+      "tu": "20261224204938_mot_duong_thu_chi.sql",
+      "thongDiep": "Thiếu hàm app_private.thu_chi_xet_chi_v1(income_expenses,jsonb)",
+      "why": "File thêm trần trả lương vào hàm xét Chi do 20261224204938 tạo. Trên bản dựng lại, 20261224204938 dừng đúng kỳ vọng (xem entry của nó) nên giao dịch đó cuộn lại và file này dừng theo, chưa đổi gì. Đo từ Restore Drill run 51783695270 (PR #739). Production đã áp 20261224204938 ngày 25/12/2026."
+    },
+    "20261226021427_admin_ky_kqkd_hoa_hong_moi_gioi.sql": {
+      "kyVong": "cascade",
+      "tu": "20261225063436_thu_chi_sua_phieu_da_chi.sql",
+      "thongDiep": "Thiếu hàm app_private.thu_chi_xet_sua_v1(public.income_expenses,jsonb,jsonb)",
+      "why": "Bản vá kỳ hoa hồng cần hàm xét quyền sửa do 20261225063436 tạo. Khi dựng lại từ schema rỗng, giao dịch 20261225063436 bị hoàn tác vì thiếu lõi Chi từ 20261224204938 nên hàm xét quyền sửa chưa tồn tại. Restore Drill 51886699664 của PR #759 dừng đúng tại bước tra hàm này và hoàn tác cả giao dịch. Trên Supabase TEST và production đã kiểm hai lượt, production đã áp dụng và đối chiếu thân hàm ngày 26/12/2026."
+    },
+    "20261226132500_doi_soat_chuyen_khoan_bo_do.sql": {
+      "kyVong": "cascade",
+      "tu": "20261225074512_doc_phieu_thu_chi.sql",
+      "thongDiep": "relation \"public.phieu_thu_chi_v1\" does not exist",
+      "why": "Hàm public.bank_rec_vouchers_v1 đọc view phieu_thu_chi_v1 do 20261225074512 tạo; file đó dừng theo 20261224204938 nên bản dựng lại không có view. File chạy trong một giao dịch như forward lane nên cuộn lại, chưa đổi gì. Đo từ Restore Drill run 51844475880 (PR #754) và diễn tập trên PostgreSQL 17 sạch ngày 26/12/2026. Production có view này và đã áp file sạch cùng ngày."
+    },
+    "20261226132501_doi_soat_chuyen_khoan_nhan_tin.sql": {
+      "kyVong": "cascade",
+      "tu": "20261226132500_doi_soat_chuyen_khoan_bo_do.sql",
+      "thongDiep": "relation \"app_private.bank_transaction_events\" does not exist",
+      "why": "File thêm cột vào bảng do 20261226132500 tạo; file đó dừng và cuộn lại trên bản dựng lại (xem entry của nó). Đo bằng diễn tập trên PostgreSQL 17 sạch ngày 26/12/2026 (PR #754). Production đã áp cả ba file đối soát ngày 26/12/2026."
+    },
+    "20261226132502_doi_soat_chuyen_khoan_ai.sql": {
+      "kyVong": "cascade",
+      "tu": "20261226132500_doi_soat_chuyen_khoan_bo_do.sql",
+      "thongDiep": "relation \"app_private.bank_settings\" does not exist",
+      "why": "File thêm cột vào bảng do 20261226132500 tạo; file đó dừng và cuộn lại trên bản dựng lại (xem entry của nó). Đo bằng diễn tập trên PostgreSQL 17 sạch ngày 26/12/2026 (PR #754). Production đã áp cả ba file đối soát ngày 26/12/2026."
+    },
+    "20261226132613_work_evidence_and_salary_owner.sql": {
+      "kyVong": "cascade",
+      "tu": "20260813110000_zalo_gui_media_va_idempotency.sql",
+      "thongDiep": "column z.client_dedup_key does not exist",
+      "why": "Hàm đọc dấu vết làm việc của quản lý lọc zalo_messages theo cột client_dedup_key do 20260813110000 thêm. Trên bản dựng lại file đó dừng đúng kỳ vọng (xem entry của nó) nên chưa có cột; file này chạy trong một giao dịch nên cuộn lại, chưa đổi gì. Đo từ Restore Drill run 52024488008 (head ed4171381, PR #789). Production có cột này."
+    },
+    "20261226132615_recurring_voucher_periods.sql": {
+      "kyVong": "cascade",
+      "tu": "20261224204938_mot_duong_thu_chi.sql",
+      "thongDiep": "Thân hàm generate_recurring_vouchers đã thay đổi",
+      "why": "Khối đầu file ghim md5 thân generate_recurring_vouchers đang chạy trên production (975df630…), bản do 20261224204938 vá từ 51a1859a…. Trên bản dựng lại 20261224204938 dừng đúng kỳ vọng (xem entry của nó) nên hàm còn là bản trước đó và ghim dừng đúng việc của nó, chưa đổi gì. Đo từ Restore Drill run 52024488008 (head ed4171381, PR #789). Không thêm md5 cũ vào danh sách chấp nhận."
+    },
+    "20261226132617_invoice_collection_profit_month.sql": {
+      "kyVong": "cascade",
+      "tu": "20261224204939_hermes_theo_mot_duong.sql",
+      "thongDiep": "Thiếu hàm hoặc thân hàm đã đổi: app_private.hermes_pnl_pending_v1(date,date,uuid[],boolean)",
+      "why": "File vá hermes_pnl_pending_v1 từ bản production f06acb00…, bản do 20261224204939 tạo. Trên bản dựng lại 20261224204939 dừng đúng kỳ vọng (xem entry của nó) nên hàm còn là 5c75e3a0… và ghim dừng, giao dịch cuộn lại. Đo từ Restore Drill run 52024488008 (head ed4171381, PR #789)."
+    },
+    "20261226132618_tra_tien_du_cho_khach.sql": {
+      "kyVong": "cascade",
+      "tu": "20261225063436_thu_chi_sua_phieu_da_chi.sql",
+      "thongDiep": "function \"app_private.thu_chi_goc_phieu_v1(public.income_expenses)\" does not exist",
+      "why": "Đầu file ghim thân thu_chi_goc_phieu_v1, hàm do 20261225063436 tạo. Trên bản dựng lại 20261225063436 dừng đúng kỳ vọng (xem entry của nó) nên chưa có hàm, file dừng trước khi đổi gì. Đo từ Restore Drill run 52024488008 (head ed4171381, PR #789)."
+    },
+    "20261226133610_chup_truoc_khi_bo_coc.sql": {
+      "kyVong": "cascade",
+      "tu": "20261225063443_thu_va_hoan_tien_hoa_don.sql",
+      "thongDiep": "Thân public.terminate_contract_forfeit_with_credit_v1(uuid,date,jsonb,text) không phải bản đã rà",
+      "why": "File vá terminate_contract_forfeit_with_credit_v1 từ bản production 94268cc7…, bản do 20261225063443 tạo. Trên bản dựng lại 20261225063443 dừng đúng kỳ vọng (xem entry của nó) nên hàm còn là 69428aa1… và ghim dừng, giao dịch cuộn lại. Đo từ Restore Drill run 52024488008 (head ed4171381, PR #789)."
+    },
+    "20261226134133_gop_tin_sang.sql": {
+      "kyVong": "cascade",
+      "tu": "20261224204938_mot_duong_thu_chi.sql",
+      "thongDiep": "Thân hàm notify_push_family_v1 đã thay đổi",
+      "why": "Khối đầu file ghim thân notify_push_family_v1 đang chạy trên production (f5ee2359…), bản do 20261224204938 vá từ 0bcdb5f5…. Trên bản dựng lại 20261224204938 dừng đúng kỳ vọng (xem entry của nó) nên hàm còn là bản trước đó và ghim dừng, chưa đổi gì. Đo từ Restore Drill run 52024488008 (head ed4171381, PR #789)."
+    },
+    "20261226134134_chan_huy_rieng_phieu_thu_da_bo_coc.sql": {
+      "kyVong": "cascade",
+      "tu": "20261225063443_thu_va_hoan_tien_hoa_don.sql",
+      "thongDiep": "Thân public.can_cancel_income_voucher_v1(uuid[]) không phải bản đã rà",
+      "why": "Diễn tập PostgreSQL 17 ngày 27/12/2026. Tệp 20261225063443 dừng theo sổ, nên thân can_cancel_income_voucher_v1 chưa có dấu c8c3e8d9… mà bước này yêu cầu. Đối chiếu dòng 203 của tệp cha. Giao dịch của tệp này đã lùi."
+    },
+    "20261227060001_collaboration_cashbook_permissions.sql": {
+      "kyVong": "cascade",
+      "tu": "20261224204938_mot_duong_thu_chi.sql",
+      "thongDiep": "Thiếu hàm hoặc thân hàm đã đổi: app_private.thu_chi_giu_so_v1(uuid,uuid,uuid)",
+      "why": "Diễn tập PostgreSQL 17 ngày 27/12/2026. Tệp 20261224204938 dừng theo sổ, nên thân thu_chi_giu_so_v1 chưa có dấu ef37e7a4… mà bước này yêu cầu. Đối chiếu dòng 146 của tệp cha. Giao dịch của tệp này đã lùi."
+    },
+    "20261227060002_authorize_voucher_creation_by_building.sql": {
+      "kyVong": "cascade",
+      "tu": "20261224204938_mot_duong_thu_chi.sql",
+      "thongDiep": "Thiếu hàm hoặc thân hàm đã đổi: public.ie_compat_insert_v2(jsonb,jsonb)",
+      "why": "Diễn tập PostgreSQL 17 ngày 27/12/2026. Tệp 20261224204938 dừng theo sổ, nên thân ie_compat_insert_v2 chưa có dấu 4ff38778… mà bước này yêu cầu. Đối chiếu dòng 1930 của tệp cha. Giao dịch của tệp này đã lùi."
+    },
+    "20261227060003_authorize_fee_vouchers_by_building.sql": {
+      "kyVong": "cascade",
+      "tu": "20261225064701_ngung_dung_so_quy.sql",
+      "thongDiep": "Thiếu hàm hoặc thân hàm đã đổi: public.pay_period_fee(uuid,text,numeric,text,text,date,text,text,uuid,jsonb,boolean)",
+      "why": "Diễn tập PostgreSQL 17 ngày 27/12/2026. Tệp 20261225064701 dừng theo sổ, nên thân pay_period_fee chưa có dấu b3441ecd… mà bước này yêu cầu. Đối chiếu dòng 234 của tệp cha. Giao dịch của tệp này đã lùi."
     }
   }
 }

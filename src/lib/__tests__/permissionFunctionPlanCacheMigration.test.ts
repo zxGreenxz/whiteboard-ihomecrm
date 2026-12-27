@@ -513,3 +513,73 @@ describe('đột biến migration phải bị bắt', () => {
     expect(diffs.length, 'đột biến sống sót').toBeGreaterThan(0);
   });
 });
+
+// ── all_scoped_keys_v3 (thân của get_my_permissions_v2): nối một lượt thay vì tìm lại cho từng khoá ──
+const QUYEN_CU = '20260915143713_get_my_permissions_v2_org_scoped.sql';
+const QUYEN_MOI = '20261223024736_quyen_cua_toi_noi_mot_luot.sql';
+const thanQuyen = (file: string): string => {
+  const def = splitSql(readFileSync(`supabase/migrations/${file}`, 'utf8')).find(s => /FUNCTION\s+app_private\.all_scoped_keys_v3\s*\(/i.test(s));
+  if (!def) throw new Error(`Không thấy all_scoped_keys_v3 trong ${file}`);
+  return def;
+};
+// Giữ NGUYÊN thứ tự phần tử trong mảng (web băm và so cả gói quyền).
+const GOI_QUYEN = `SELECT coalesce(jsonb_object_agg(k.permission_key || '@' || o, jsonb_build_array(k.org_wide, k.building_ids, k.cashbook_ids)), '{}') AS snap
+  FROM unnest(${ORG_ARGS}) o CROSS JOIN LATERAL app_private.all_scoped_keys_v3(o) k`;
+const TUNG_KHOA = `SELECT jsonb_object_agg(k || '@' || o, jsonb_build_array(s.org_wide, ${sortedArr('s.building_ids')}, ${sortedArr('s.cashbook_ids')})) AS snap
+  FROM unnest(${ORG_ARGS}) o CROSS JOIN unnest(${KEY_ARGS}) k CROSS JOIN LATERAL app_private.authorized_scope_v3(k, o) s`;
+const THOI_GIU_SO = "UPDATE public.cashbook_possession_bindings SET valid_to = now() - interval '1 hour'";
+
+async function hoiAs(uid: string | null, sql: string): Promise<Snapshot> {
+  await db.exec('SET LOCAL ROLE authenticated');
+  await db.query("SELECT set_config('request.jwt.claims', $1, true)", [uid ? JSON.stringify({ sub: uid, role: 'authenticated' }) : '']);
+  const res = await db.query<{ snap: Snapshot }>(sql);
+  await db.exec('RESET ROLE');
+  return res.rows[0].snap;
+}
+
+describe('all_scoped_keys_v3 nối một lượt', () => {
+  it.each([['nguyên trạng', ''], ['đã thôi giữ sổ quỹ', THOI_GIU_SO]])('y hệt bản cũ và khớp authorized_scope_v3 từng khoá, 22 vai × 5 công ty: %s', { timeout: 120_000 }, async (_ten, chuanBi) => {
+    await inTransaction(async () => {
+      if (chuanBi) await db.exec(chuanBi);
+      await db.exec(thanQuyen(QUYEN_CU));
+      const cu = new Map<string, Snapshot>();
+      for (const [role, uid] of ROLES) cu.set(role, await hoiAs(uid, GOI_QUYEN));
+      await db.exec(thanQuyen(QUYEN_MOI));
+      for (const [role, uid] of ROLES) {
+        const moi = await hoiAs(uid, GOI_QUYEN);
+        expect(moi, role).toEqual(cu.get(role));
+        // Khoá vắng mặt trong gói = không có quyền.
+        const chuan = await hoiAs(uid, TUNG_KHOA);
+        for (const [khoa, giaTri] of Object.entries(chuan)) {
+          const [ow, b, c] = (moi[khoa] ?? [false, [], []]) as [boolean, string[], string[]];
+          expect([ow, [...b].sort(), [...c].sort()], `${role} ${khoa}`).toEqual(giaTri);
+        }
+      }
+      // Không xanh rỗng.
+      expect((cu.get('manager')?.[`buildings.view@${ORG_A}`] as unknown[])?.[1]).toEqual([BA1, BA2]);
+      expect((cu.get('cashbookKnower')?.[`cashbooks.post@${ORG_A}`] as unknown[])?.[2]).toEqual(chuanBi ? [] : [ACC_POSSESSED]);
+      expect(cu.get('khong_uid')).toEqual({});
+    });
+  });
+
+  it.each([
+    ['bỏ điều kiện thành viên bị thu hồi', '     and m.revoked_at is null\n', '', ''],
+    ['bỏ cấm khẩn cấp theo khoá', ' and em.permission_key is null as pass', ' as pass', ''],
+    ['bỏ cấm theo toà', 'from unnest(case when r.a_org then r.all_b else r.a_b end) as t(b) where not (t.b = any (r.d_b))', 'from unnest(case when r.a_org then r.all_b else r.a_b end) as t(b)', ''],
+    ['quên sổ phải đang giữ', 'array(select x from unnest(r.a_c) as u(x) where x = any (r.poss))', 'r.a_c', THOI_GIU_SO],
+    ['quên vai đã ngừng', "     and coalesce(r.status, 'ACTIVE') = 'ACTIVE'\n", '', ''],
+  ])('đột biến bị bắt: %s', { timeout: 120_000 }, async (_ten, tim, thay, chuanBi) => {
+    const goc = thanQuyen(QUYEN_MOI);
+    expect(goc.split(tim)).toHaveLength(2);
+    await inTransaction(async () => {
+      if (chuanBi) await db.exec(chuanBi);
+      await db.exec(goc);
+      const dung = new Map<string, string>();
+      for (const [role, uid] of ROLES) dung.set(role, JSON.stringify(await hoiAs(uid, GOI_QUYEN)));
+      await db.exec(goc.replace(tim, thay));
+      const lech: string[] = [];
+      for (const [role, uid] of ROLES) if (JSON.stringify(await hoiAs(uid, GOI_QUYEN)) !== dung.get(role)) lech.push(role);
+      expect(lech.length, 'đột biến sống sót').toBeGreaterThan(0);
+    });
+  });
+});

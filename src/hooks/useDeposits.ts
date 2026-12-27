@@ -7,7 +7,7 @@ import { getSessionUser } from "@/lib/authSession";
 import { useToast } from '@/hooks/use-toast';
 import { useOrganization } from '@/contexts/OrganizationContext';
 import { withOrg } from '@/lib/orgPayload';
-import { fetchAllRows } from '@/lib/supabaseFetchAll';
+import { demTrangDau, fetchAllRows } from '@/lib/supabaseFetchAll';
 import type { Database } from '@/integrations/supabase/types';
 import { invokeReservationSettlementRpc, reservationSettlementListArgs, reservationSettlementListSchema, reservationSettlementSchema, type ReservationSettlementCursor, type ReservationSettlementRpcInvoker } from '@/lib/reservationSettlementRpc';
 
@@ -101,36 +101,52 @@ export const useReservationDeposits = (buildingIds?: string[]) => {
   return useQuery({
     queryKey: ['reservation-deposits', selectedOrganizationId, buildingIds ?? []],
     enabled: !!selectedOrganizationId,
-    queryFn: async (): Promise<ReservationDepositRow[]> => {
+    queryFn: async (context): Promise<ReservationDepositRow[]> => {
       if (!selectedOrganizationId) throw new Error('Chưa chọn tổ chức để đọc cọc giữ chỗ.');
+      const signal = context?.signal;
       // hermes-parity:begin deposit-reservation-vouchers — Hermes chép vùng này (public.deposit_reservation_vouchers_v1)
       // PAGED: phiếu cọc giữ chỗ tích luỹ mãi → phân trang (order voucher_date + id).
       const data = await fetchAllRows<any>(
-        (from, to) => {
-          let query = supabase
-            .from('income_expenses')
-            .select(
-              `id, code, name, payer_name, total_amount, voucher_date,
-               approval_status, approval_version, building_id, room_id,
-               building:buildings!income_expenses_building_id_fkey ( id, name ),
-               room:rooms!income_expenses_room_id_fkey ( id, name ),
-               ${RESERVATION_SETTLED_EMBED},
-               ${RESERVATION_MANAGEMENT_EXCLUSION_EMBED},
-               income_expense_items!inner ( id, amount, income_expense_types!inner ( is_deposit ) )`,
-            )
-            .eq('organization_id', selectedOrganizationId)
-            .is('contract_id', null)
-            .is('deleted_at', null)
-            .is('management_exclusion', null)
-            .eq('type', 'INCOME')
-            .in('approval_status', ['APPROVED', 'UNAPPROVED', 'CANCELLED'])
-            .eq('income_expense_items.income_expense_types.is_deposit', true)
-            .order('voucher_date', { ascending: false })
-            .order('id', { ascending: true });
-          if (buildingIds && buildingIds.length > 0) {
-            query = query.in('building_id', buildingIds);
+        async (from, to) => {
+          const readPage = (withCount: boolean) => {
+            signal?.throwIfAborted();
+            let query = supabase
+              .from('income_expenses')
+              .select(
+                `id, code, name, payer_name, total_amount, voucher_date,
+                 approval_status, approval_version, building_id, room_id,
+                 building:buildings!income_expenses_building_id_fkey ( id, name ),
+                 room:rooms!income_expenses_room_id_fkey ( id, name ),
+                 ${RESERVATION_SETTLED_EMBED},
+                 ${RESERVATION_MANAGEMENT_EXCLUSION_EMBED},
+                 income_expense_items!inner ( id, amount, income_expense_types!inner ( is_deposit ) )`,
+                withCount ? demTrangDau(from) : undefined,
+              )
+              .eq('organization_id', selectedOrganizationId)
+              .is('contract_id', null)
+              .is('deleted_at', null)
+              .is('management_exclusion', null)
+              .eq('type', 'INCOME')
+              .in('approval_status', ['APPROVED', 'UNAPPROVED', 'CANCELLED'])
+              .eq('income_expense_items.income_expense_types.is_deposit', true)
+              .order('voucher_date', { ascending: false })
+              .order('id', { ascending: true });
+            if (buildingIds && buildingIds.length > 0) {
+              query = query.in('building_id', buildingIds);
+            }
+            if (signal) query.abortSignal(signal);
+            return query.range(from, to);
+          };
+          let page = await readPage(true);
+          signal?.throwIfAborted();
+          // Nếu phép đọc kèm tổng quá hạn, chỉ đọc lại trang đầu một lần, cùng bộ lọc.
+          // Không có tổng thì fetchAllRows vẫn đi tới trang rỗng, kể cả sau trang ngắn.
+          if (from === 0 && page.error?.code === '57014' && /statement timeout/i.test(page.error.message)) {
+            console.warn('Đọc phiếu giữ chỗ quá hạn, đang tải từng trang không kèm tổng số dòng.');
+            page = await readPage(false);
+            signal?.throwIfAborted();
           }
-          return query.range(from, to);
+          return page;
         },
         { label: 'deposits.reservation' },
       );
@@ -145,6 +161,7 @@ export const useReservationDeposits = (buildingIds?: string[]) => {
       const settlementBySource = new Map<string, NonNullable<ReservationDepositRow['settlement']>>();
       let settlementCursor: ReservationSettlementCursor | null = null;
       while (neededSettlementSources.size > settlementBySource.size) {
+        signal?.throwIfAborted();
         const result: ReturnType<typeof reservationSettlementListSchema.parse> = await invokeReservationSettlementRpc(settlementRpc, 'get_reservation_settlements_v1',
           { ...reservationSettlementListArgs({ cursor: settlementCursor }), p_building_ids: settlementBuildings }, reservationSettlementListSchema);
         for (const row of result.rows) {
@@ -191,6 +208,7 @@ export const useReservationDeposits = (buildingIds?: string[]) => {
         });
       }
       // hermes-parity:end deposit-reservation-vouchers
+      signal?.throwIfAborted();
       const received = await readReservationReceivedFacts(
         supabase,
         selectedOrganizationId, rows.map(row => row.id),

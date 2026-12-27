@@ -197,7 +197,7 @@ function StatusChips({ month, mode, narrow, isFetching }: {
   } else if (month.status === 'CLOSED' && closed) {
     const by = mode === 'admin' && closed.closed_by_name ? ` bởi ${closed.closed_by_name}` : '';
     if (narrow && month.confirmation) {
-      chips.push(<Chip key="st" tone="green" icon={<Check className="h-3 w-3 shrink-0" />} testId="chip-status">Đã chốt · chủ nhà đã xác nhận</Chip>);
+      chips.push(<Chip key="st" tone="green" icon={<Check className="h-3 w-3 shrink-0" />} testId="chip-status">Đã chốt · đại diện đã xem</Chip>);
     } else {
       chips.push(
         <Chip key="st" tone="green" icon={lockIcon} testId="chip-status" title={`Chốt lúc ${vnDateTime(closed.closed_at)}${by}`}>
@@ -209,14 +209,14 @@ function StatusChips({ month, mode, narrow, isFetching }: {
   if (!narrow && month.status === 'CLOSED' && month.confirmation) {
     chips.push(
       <Chip key="cf" tone="green" icon={<Check className="h-3 w-3 shrink-0" />} testId="chip-confirmed">
-        Chủ nhà đã xác nhận {vnDateTime(month.confirmation.confirmed_at)}
+        {month.is_stale ? 'Đại diện đã xem bản cũ' : 'Đại diện đã xem'} {vnDateTime(month.confirmation.confirmed_at)}
       </Chip>,
     );
   }
   if (st) {
     chips.push(st.pending.voucher_count > 0
-      ? <Chip key="pd" tone="amber" dot testId="chip-pending">{st.pending.voucher_count} phiếu chờ duyệt</Chip>
-      : <Chip key="pd" tone="neutral" testId="chip-pending">Không còn phiếu chờ duyệt</Chip>);
+      ? <Chip key="pd" tone="amber" dot testId="chip-pending">{st.pending.voucher_count} phiếu chờ thu / chưa chi</Chip>
+      : <Chip key="pd" tone="neutral" testId="chip-pending">Không còn phiếu chờ thu / chưa chi</Chip>);
   }
   if (mode === 'admin' && month.kqkd_bridge) {
     const b = month.kqkd_bridge;

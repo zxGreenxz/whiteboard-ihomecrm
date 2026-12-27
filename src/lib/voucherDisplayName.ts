@@ -82,11 +82,12 @@ const withoutContractCode = (name: string): string => name.replace(CONTRACT_CODE
  *  - còn lại: mô tả gốc bỏ đuôi "— HĐ <mã>" (vd "Doanh thu bỏ cọc — HĐ …" ⇒ "Doanh thu bỏ cọc").
  */
 export function profitReportRowDescription(
-  r: { isNote: boolean; side: 'income' | 'expense'; typeName: string | null | undefined; description: string },
+  r: { isNote: boolean; side: 'income' | 'expense'; typeName: string | null | undefined; description: string; debtInvoiceMonth?: number },
   ctx: { invoice?: InvoiceTitleParts | null; month: number | string },
 ): string {
   if (r.isNote) return r.description;
   if (r.side === 'expense') return withoutContractCode(r.description);
+  if (r.debtInvoiceMonth) return `Thu nợ tháng ${r.debtInvoiceMonth}`;
   if (normalizeVi(`${r.typeName ?? ''} ${r.description}`).includes('thanh ly')) return 'HĐ Thanh Lý Hợp Đồng';
   if (ctx.invoice) return invoiceTitleFromParts(ctx.invoice, null);
   if (normalizeVi(r.description).includes('thu tien theo hd tien phong')) return `Hóa Đơn Tiền Phòng T${ctx.month}`;

@@ -9,9 +9,10 @@ vi.mock('sonner',()=>({toast:{error:vi.fn(),success:vi.fn(),info:vi.fn()}}));
 import {useCreateRoom,useUpdateRoom,useDeleteRoom,useUpdateRoomStatus} from '../useRooms';
 import {toast} from 'sonner';
 type Mutation={mutationFn:(input:unknown)=>Promise<unknown>;onSuccess:(data:unknown,input:unknown)=>void;onError:(error:unknown)=>void};
+const expected = { id:'r1', building_id:'b1', status:'UNAVAILABLE', updated_at:'2026-01-01T00:00:00Z' };
 function writer(result:{data:unknown;error:unknown}){
- const chain={insert:vi.fn(),update:vi.fn(),eq:vi.fn(),select:vi.fn(),single:vi.fn().mockResolvedValue(result),then:(resolve:(v:unknown)=>void)=>resolve(result)};
- for(const method of ['insert','update','eq','select'] as const)chain[method].mockReturnValue(chain);
+ const chain={insert:vi.fn(),update:vi.fn(),eq:vi.fn(),is:vi.fn(),select:vi.fn(),single:vi.fn().mockResolvedValue(result),then:(resolve:(v:unknown)=>void)=>resolve(result)};
+ for(const method of ['insert','update','eq','is','select'] as const)chain[method].mockReturnValue(chain);
  io.from.mockReturnValue(chain);return chain;
 }
 beforeEach(()=>{vi.clearAllMocks();localStorage.clear();localStorage.setItem('ihomecrm.selectedOrganizationId','org-a');});
@@ -29,7 +30,7 @@ it('create missing receipt stays unknown, keeps safe feedback and the retry afte
 });
 it.each([
  ['update',useUpdateRoom,{id:'r1',updates:{name:'P101'}}],
- ['status',useUpdateRoomStatus,{id:'r1',status:'AVAILABLE'}],
+ ['status',useUpdateRoomStatus,{expected,status:'AVAILABLE'}],
  ['delete',useDeleteRoom,'r1'],
 ])('%s needs the exact room ID before success',async(_name,hook,input)=>{
  const chain=writer({data:{id:'another',name:'P101',status:'AVAILABLE'},error:null});
@@ -39,9 +40,20 @@ it.each([
 it('delete no-row response is not success',async()=>{
  writer({data:null,error:null});await expect((useDeleteRoom() as unknown as Mutation).mutationFn('r1')).rejects.toMatchObject({outcome:'unknown'});
 });
+it('gắn phiên bản và phạm vi vào UPDATE, không ghi đè khi 0 hàng khớp', async () => {
+ const chain=writer({data:null,error:{code:'PGRST116'}});
+ await expect((useUpdateRoomStatus() as unknown as Mutation).mutationFn({expected,status:'AVAILABLE'})).rejects.toMatchObject({outcome:'failure'});
+ expect(chain.eq.mock.calls).toEqual([['id','r1'],['organization_id','org-a'],['building_id','b1'],['updated_at',expected.updated_at],['status','UNAVAILABLE']]);
+ expect(chain.is).toHaveBeenCalledWith('deleted_at',null);
+});
+it.each(['OCCUPIED','RESERVED','MAINTENANCE'])('không dùng công tắc để bỏ %s', async status=>{
+ const chain=writer({data:null,error:null});
+ await expect((useUpdateRoomStatus() as unknown as Mutation).mutationFn({expected:{...expected,status},status:'AVAILABLE'})).rejects.toMatchObject({outcome:'failure'});
+ expect(chain.update).not.toHaveBeenCalled();
+});
 it('status receipt must show requested status',async()=>{
  writer({data:{id:'r1',name:'P101',status:'UNAVAILABLE'},error:null});
- await expect((useUpdateRoomStatus() as unknown as Mutation).mutationFn({id:'r1',status:'AVAILABLE'})).rejects.toMatchObject({outcome:'unknown'});
+ await expect((useUpdateRoomStatus() as unknown as Mutation).mutationFn({expected,status:'AVAILABLE'})).rejects.toMatchObject({outcome:'unknown'});
 });
 it('success and failure are emitted once by the hook with context and no SQL text',async()=>{
  writer({data:{id:'r1',name:'P101'},error:null});const mutation=useCreateRoom() as unknown as Mutation;

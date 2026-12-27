@@ -1,3 +1,4 @@
+import { contractDiscountFields } from '@/types/contract';
 import type {ContractRelationSnapshot} from '@/lib/contractRelationReconcile';
 import {loadContractEditJob,type ContractEditJob} from '@/lib/contractEditWorkflow';
 import { useEffect, useState, useMemo, useRef } from "react";
@@ -36,11 +37,13 @@ import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { canUse } from '@/lib/permissionPages';
 import type { TransferSupportSource } from '@/lib/contractCreateRpc';
 import { exitHoldLinksStart, exitSupportCaps, exitSupportError, pendingExitHold } from '@/lib/contractExitSupport';
+import { selectDepositAccounts } from "@/lib/depositAccounts";
 import { useAccounts, type Account } from "@/hooks/useAccounts";
 import { useAuth } from "@/hooks/useAuth";
 import { todayISO } from '@/lib/collect';
 import { emptyDraftOwner, type ContractDraft, type DraftOwner } from '@/lib/contractDrafts';
 import { buildContractDraftPayload, restoreContractDraftEditorState } from '@/lib/contractDraftEditor';
+import { useContractAssets } from './useContractAssets';
 import {
   nextDepositUid,
   type ContractPrefill,
@@ -56,18 +59,7 @@ interface UseContractFormStateParams {
   draft?: ContractDraft;
 }
 
-/** Sổ quỹ được phép nhận tiền cọc: CHỈ sổ THẬT, không bao giờ là sổ ảo.
- *
- * `create_contract_v2` chặn sổ ảo bằng `NOT accounts.is_virtual` rồi ném 42501
- * "Sổ quỹ cọc không thuộc tổ chức" — và 42501 lại hiện thành toast "Không đủ
- * quyền", nên user tưởng mình bị khoá quyền chứ không phải chọn nhầm sổ.
- *
- * ÁN LỆ 27/07/2026 (tk joey, phòng 503 158PVC): sổ đứng đầu danh sách của joey
- * là "Cấn trừ thanh lý (nội bộ)" — sổ ảo — nên form tự chọn nó, mọi lần lưu HĐ
- * đều đỏ. Chủ nhà không dính vì sổ đầu danh sách của họ là sổ thật.
- */
-export const selectDepositAccounts = (accounts: Account[]): Account[] =>
-  accounts.filter((a) => !a.is_virtual);
+export { selectDepositAccounts } from "@/lib/depositAccounts";
 
 /** Sổ quỹ mặc định cho dòng cọc mới: ƯU TIÊN sổ của CHÍNH user hiện tại (staff
  *  route cọc vào sổ mình, không vào sổ owner). Fallback sổ bất kỳ nếu user chưa
@@ -108,7 +100,7 @@ export function useContractFormState({
     Array.isArray(contract.contract_customers) &&
     contract.contract_customers.every(member => Object.prototype.hasOwnProperty.call(member, 'notes'))
   );
-  const hasPersistedRentSupport = !!contract && (contract.discounts as unknown as { version?: number })?.version === 2;
+  const hasPersistedRentSupport = !!contract && contractDiscountFields(contract?.discounts).version === 2;
   const [readonlySupportSchedule, setReadonlySupportSchedule] = useState<SupportCustomerSchedule | undefined>();
   const hydratedDraftId = useRef<string | null>(null);
   const hydratedContractId = useRef<string | null>(null);
@@ -200,6 +192,9 @@ export function useContractFormState({
     [buildingActiveServices, selectedCustomers.length],
   );
   const buildingServicesAsSelected = savedDraftDefaultServices ?? liveBuildingServicesAsSelected;
+
+  const assets = useContractAssets({ enabled: open && !isEditMode, roomId: selectedRoomId });
+  const resetAssets = assets.reset;
 
   // Invoice preview (hoá đơn cọc + tháng đầu) — items được tự sinh từ
   // rent/cọc/services, user có thể chỉnh trực tiếp; khi lưu HĐ items này
@@ -425,6 +420,7 @@ export function useContractFormState({
       setInvoiceItems(restored.invoiceItems);
       setRentUnlocked(restored.rentUnlocked);
       setDepositUnlocked(restored.depositUnlocked);
+      resetAssets({ roomId: draft.room_id ?? '', lines: restored.assets });
       form.reset(restored.form);
       return;
     }
@@ -432,6 +428,7 @@ export function useContractFormState({
     draftInvoiceBaseline.current = null;
     setReadonlySupportSchedule(undefined);
     setSavedDraftDefaultServices(null);
+    resetAssets(null);
 
     if (contract) {
       if (!isEditDetailReady || hydratedContractId.current === contract.id) return;
@@ -463,8 +460,8 @@ export function useContractFormState({
         contract_template_id: contract.contract_template_id ?? null,
         invoice_template_id: contract.invoice_template_id ?? null,
         notes: contract.notes ?? "",
-        discount_months: contract.discounts?.months ?? 0,
-        discount_amount_per_month: contract.discounts?.amount_per_month ?? 0,
+        discount_months: contractDiscountFields(contract.discounts).months ?? 0,
+        discount_amount_per_month: contractDiscountFields(contract.discounts).amount_per_month ?? 0,
         deposit_debt_acknowledged:
           (contract as any).deposit_debt_acknowledged ?? false,
         deposit_debt_mode: (contract as any).deposit_debt_mode ?? undefined,
@@ -537,7 +534,7 @@ export function useContractFormState({
         deposit_topup_due_date: "",
       });
     }
-  }, [open, contract, form, prefill, draft, isDraftMode, isEditDetailReady, redactedDraftSupport]);
+  }, [open, contract, form, prefill, draft, isDraftMode, isEditDetailReady, redactedDraftSupport, resetAssets]);
 
   // Hai effect "bám mặc định" phải khai báo SAU effect reset ở trên: React chạy
   // effect theo thứ tự khai báo, nên nếu đặt trước thì trong cùng một commit
@@ -826,6 +823,8 @@ export function useContractFormState({
       if (!rentUnlocked) form.setValue('rent_price', nextRent, { shouldDirty: true });
       if (!depositUnlocked) form.setValue('total_deposit', rentUnlocked ? form.getValues('rent_price') ?? 0 : nextRent, { shouldDirty: true });
     }
+    assets.changeRoom(roomId);
+    form.clearErrors('assets' as never);
     setSelectedRoomId(roomId);
     form.setValue("room_id", roomId);
   };
@@ -995,6 +994,7 @@ export function useContractFormState({
     approvedOrphanTotal,
     typedDepositTotal,
     exitSupport,
+    assets,
     // state
     selectedBuildingId,
     selectedRoomId,
@@ -1058,7 +1058,7 @@ export function useContractFormState({
     handleServiceFieldChange,
     getDraftPayload: (owner: DraftOwner = draft?.payload.owner ?? emptyDraftOwner()) => ({ ...buildContractDraftPayload({
       form: form.getValues(), selectedCustomers, selectedServices, buildingServices: buildingServicesAsSelected,
-      useCustomServices, depositRows, invoiceItems, rentUnlocked, depositUnlocked,
+      useCustomServices, depositRows, invoiceItems, rentUnlocked, depositUnlocked, assets: assets.lines ?? undefined,
     }, owner), ...(readonlySupportSchedule ? { rent_support: readonlySupportSchedule } : {}) }),
     onInvalid,
   };

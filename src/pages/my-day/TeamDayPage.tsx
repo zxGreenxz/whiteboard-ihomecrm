@@ -1,12 +1,20 @@
+import { useQuery } from "@tanstack/react-query";
+import { useOrganization } from "@/contexts/OrganizationContext";
+import { workRPC, workBook, timeLeft, type Book } from "@/lib/workBook";
+import { AssignJobSheet } from "@/components/my-day/AssignJobSheet";
+import { useWorkSwitches } from "@/hooks/staff-day/useJobRules";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import {
   AlertTriangle,
   ArrowLeftRight,
   BarChart3,
+  Building2,
   ChevronDown,
   ChevronRight,
   Clock3,
   ListChecks,
+  PauseCircle,
   PhoneCall,
   Plus,
   Route,
@@ -19,8 +27,10 @@ import {
   StaffHeader,
   StatusPill,
 } from "@/components/staff-day/StaffShell";
-import { PersonPicker } from "@/components/staff-day/PersonPicker";
+import { TeamPersonPicker } from "@/components/staff-day/PersonPicker";
 import { LeaveApprovalCard } from "@/components/staff-day/LeaveApprovalCard";
+import { OwnerReviewCard } from "@/components/staff-day/OwnerReviewCard";
+import { BuildingDutiesPanel } from "@/components/staff-day/BuildingDutiesPanel";
 import { useAuth } from "@/hooks/useAuth";
 import { useStaffViewer } from "@/hooks/staff-day/useStaffViewer";
 import {
@@ -28,11 +38,14 @@ import {
   useStaffDayRoute,
 } from "@/hooks/staff-day/useStaffDay";
 import { useDayWork } from "@/hooks/staff-day/useDayWork";
+import { useOwnerReviewQueue } from "@/hooks/staff-day/useOwnerReviewQueue";
+import { heldPageLink } from "@/lib/heldJobs";
 import {
   clockText,
   isOverdue,
   labels,
-  minuteOf,
+  vnMinuteAt,
+  splitDayResults,
   workRows,
 } from "@/lib/dayWork";
 import {
@@ -62,29 +75,41 @@ function MemberCard({
   me,
   owner,
   overdue,
+  held = 0,
+  quickAssign,
+  workload,
 }: {
   member: StaffTeamMember;
   day: string;
   me: string;
   owner: boolean;
   overdue: StaffTeam["overdue_buildings"];
+  /** Số việc máy đang giữ vì người này nghỉ phép (chỉ chủ đọc được). */
+  held?: number;
+  quickAssign: boolean;
+  workload?: Book["load"];
 }) {
   const { id, name } = member.user;
+  const [assign, setAssign] = useState(false);
   const work = useDayWork(me, id, day, day, !owner);
   const { permissions, view, planner, tickets } = work;
   const route = useStaffDayRoute(id);
   const plan = owner ? planner.data : undefined;
   const date = new Date(day + "T12:00Z");
-  const rows = workRows(
+  const { current: rows } = splitDayResults(workRows(
     plan,
     view ? (tickets.data ?? []) : [],
     id,
     day,
     day,
     false,
-  );
-  const visits = workVisits(route.data?.items ?? [], date.getUTCDay() === 0);
-  const minute = minuteOf(vnTime(new Date().toISOString()));
+  ), day);
+  const visits = workVisits(route.data?.items ?? [], member.rest_day ?? (plan?.workday === false || date.getUTCDay() === 0));
+  const [minute, setMinute] = useState(() => vnMinuteAt(new Date()));
+  useEffect(() => {
+    const timer = setInterval(() => setMinute(vnMinuteAt(new Date())), 30000);
+    return () => clearInterval(timer);
+  }, []);
   const { total, finished, remaining, due } = workProgress(
     rows,
     visits,
@@ -154,10 +179,10 @@ function MemberCard({
         {leaveBadge ? (
           <StatusPill tone={leaveBadge.tone}>{leaveBadge.label}</StatusPill>
         ) : owner && plan ? (
-          <StatusPill tone={plan.confirmed ? "success" : "warning"}>
+          <StatusPill tone={plan.confirmed ? "success" : plan.plan_required === false ? "neutral" : "warning"}>
             {plan.confirmed
               ? "Đã xác nhận · " + vnTime(plan.confirmed)
-              : "Chưa xác nhận"}
+              : plan.plan_required === false ? "Ngày nghỉ" : "Chưa xác nhận kế hoạch"}
           </StatusPill>
         ) : null}
       </div>
@@ -233,6 +258,19 @@ function MemberCard({
               Đang nghỉ phép · Xem việc cần người hỗ trợ
             </p>
           )}
+          {held > 0 && (
+            <Link
+              to={heldPageLink(id)}
+              className="flex min-h-11 items-center gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-amber-900"
+            >
+              <PauseCircle size={18} className="shrink-0" aria-hidden="true" />
+              <span className="min-w-0 flex-1">
+                <b className="block text-[13px]">{held} việc đang hoãn vì nghỉ phép</b>
+                <span className="block text-xs">Chờ bạn xử lý hoặc hoãn lại.</span>
+              </span>
+              <ChevronRight size={16} className="shrink-0" aria-hidden="true" />
+            </Link>
+          )}
           {(due > 0 ||
             blocked.length > 0 ||
             full.length > 0 ||
@@ -282,9 +320,9 @@ function MemberCard({
                       ? "Đang vướng"
                       : row.day < day
                         ? "Quá hạn"
-                        : row.ticket
+                        : row.ticket && !row.ticket.deadline
                           ? labels[row.group]
-                          : clockText(row.time)}
+                          : clockText(Math.floor(row.time))}
                   </span>
                 </Link>
               ))}
@@ -349,6 +387,10 @@ function MemberCard({
           <ChevronRight size={14} />
         </Link>
       )}
+      {workload && <p className="rounded-lg bg-teal-50 p-2 text-sm text-teal-900">
+        {timeLeft(workload.minutes,workload)} · {workload.done} xong · {workload.delayed} dời · {workload.gap} phút trống
+        {workload.previous && <span className="block">Hôm qua bỏ dở {workload.previous.abandoned}/{workload.previous.jobs}</span>}
+      </p>}
       <div className="mt-auto flex gap-1.5">
         <Link
           className={action + " flex-1 bg-primary text-primary-foreground"}
@@ -356,7 +398,12 @@ function MemberCard({
         >
           Xem việc
         </Link>
-        {owner && (
+        {owner && (quickAssign ? <>
+          <button type="button" className={action + " flex-1 border border-emerald-200 bg-emerald-50 text-emerald-800"} onClick={() => setAssign(true)}>
+            <Plus size={15} /> Giao việc
+          </button>
+          {assign && <AssignJobSheet workload={workload} person={id} name={name} day={day} onClose={() => setAssign(false)} />}
+        </> :
           <Link
             className={
               action +
@@ -382,10 +429,29 @@ function MemberCard({
 
 export default function TeamDayPage() {
   const query = useStaffDayTeam();
+  const switches = useWorkSwitches();
   const { data: user } = useAuth();
   const viewer = useStaffViewer();
+  // Cùng khoá truy vấn với khối «Cần bạn xem» ⇒ một lần gọi.
+  const review = useOwnerReviewQueue(viewer.isOwner);
+  const heldBy = new Map<string, number>();
+  for (const job of review.data?.held_jobs ?? []) {
+    if (job.held_reason === "LEAVE" && job.assignee_id)
+      heldBy.set(job.assignee_id, (heldBy.get(job.assignee_id) ?? 0) + 1);
+  }
+  // Bảng người phụ trách chỉ tải khi chủ mở mục.
+  const [dutiesOpen, setDutiesOpen] = useState(false);
   const data = query.data;
   const day = data?.date ?? vnDateOf();
+  const { selectedOrganizationId: org } = useOrganization();
+  const load = useQuery({
+    queryKey: ["work-book", org, user?.id, user?.id, day],
+    enabled: !!org && !!user?.id && viewer.isOwner && day === vnDateOf(),
+    retry: false,
+    staleTime: 60000,
+    refetchInterval: 60000,
+    queryFn: async () => workBook.parse(await workRPC("work_book_v1", {p_org:org,p_day:day,p_user:user?.id})),
+  });
   return (
     <div className="min-h-dvh bg-slate-50">
       <div className="mx-auto max-w-[1080px] space-y-3 px-3 pb-20 pt-3 sm:px-4 sm:pt-5">
@@ -406,7 +472,7 @@ export default function TeamDayPage() {
         />
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="min-w-0">
-            <PersonPicker active="team" />
+            {viewer.canView && <TeamPersonPicker active="team" members={data?.members} />}
           </div>
           {viewer.isOwner && (
             <Link
@@ -419,6 +485,7 @@ export default function TeamDayPage() {
             </Link>
           )}
         </div>
+        <OwnerReviewCard isOwner={viewer.isOwner} />
         <LeaveApprovalCard />
         <QueryRegion
           label="việc của cả đội"
@@ -431,16 +498,20 @@ export default function TeamDayPage() {
               Chưa có quản lý trong danh sách hôm nay.
             </p>
           )}
+          {viewer.isOwner && <Link className="block rounded-xl bg-teal-800 p-3 text-center font-semibold text-white" to="/my-day/so-ngay">Điểm ngày, giải trình và cài đặt việc →</Link>}
           <div className="grid gap-3 md:grid-cols-2">
             {user &&
               data?.members.map((m) => (
                 <MemberCard
                   key={m.user.id}
                   member={m}
+                  workload={load.data?.people.find(x => x.id === m.user.id)?.load}
                   day={day}
                   me={user.id}
                   owner={viewer.isOwner}
+                  quickAssign={switches.postpone && day === vnDateOf()}
                   overdue={data.overdue_buildings}
+                  held={heldBy.get(m.user.id) ?? 0}
                 />
               ))}
           </div>
@@ -474,6 +545,25 @@ export default function TeamDayPage() {
             </div>
           </details>
         </QueryRegion>
+        {viewer.isOwner && (
+          <details
+            className="group rounded-xl border bg-white px-3.5 text-sm"
+            onToggle={(e) => setDutiesOpen(e.currentTarget.open)}
+          >
+            <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 text-[13px] font-medium text-slate-700">
+              <Building2 size={16} /> Người phụ trách và bên vệ sinh theo toà
+              <ChevronDown
+                size={15}
+                className="ml-auto group-open:rotate-180"
+              />
+            </summary>
+            {dutiesOpen && (
+              <div className="pb-3">
+                <BuildingDutiesPanel />
+              </div>
+            )}
+          </details>
+        )}
       </div>
     </div>
   );

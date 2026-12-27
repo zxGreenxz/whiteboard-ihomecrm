@@ -9,7 +9,9 @@ phù hợp fixture nhỏ hoặc kiểm tích hợp được chỉ định rõ.
 
 ## Một lệnh tại máy local
 
-Chạy tại worktree chứa mã nguồn cần kiểm; cần `npm ci`, Chrome và PostgreSQL client 17+.
+Chạy tại worktree chứa mã nguồn cần kiểm với `npm ci`, Chrome và PostgreSQL client 17+.
+Kiểm tra bản vá của `pg_dump` và `pg_restore` trước khi đồng bộ. Dùng bộ 17.12 cho nguồn
+17.12 để tránh lỗi khôi phục metadata cột trên đích 17.6.
 Vault ở checkout chính được tìm qua Git common dir; không sao chép vault.
 
 ```sh
@@ -113,9 +115,12 @@ ngoài database: đồng bộ không xoá, chỉ chạy lại khi mã function �
    publication realtime, `statement_timeout` của anon/authenticated, default privileges.
 6. **Kiểm**: ~8.000 object (thân hàm, ACL bỏ grantor, policy, trigger, index, constraint, cột, kiểu,
    default ACL, event trigger, publication) và mã băm NỘI DUNG của ~490 bảng phải khớp production
-   tuyệt đối. Lệch một chỗ ⇒ exit 1, kết quả ghi `kiem.json` trong thư mục làm việc. Hai loại khác
-   biệt được báo nhưng không tính lệch: CHECK chỉ khác ngoặc (pg_dump in `(a AND b) AND c`, restore làm
-   phẳng) và khoá ngoại dựng `NOT VALID`.
+   tuyệt đối. Khi loại object thuộc extension, đối chiếu cả `classid` và `objid` vì các catalog
+   có thể dùng chung số OID. Lệch một chỗ ⇒ exit 1, kết quả ghi `kiem.json` trong thư mục làm việc.
+   Báo riêng CHECK chỉ khác ngoặc, khoá ngoại dựng `NOT VALID` và trigger có `WHEN` được
+   PostgreSQL in lại giống nhau sau khôi phục (`pg_get_triggerdef(oid, true)` và cùng trạng thái bật).
+   Chỉ dùng bản in phụ cho lần đối chiếu này. Biên nhận nguồn, TEST và phép kiểm schema về sau
+   vẫn dùng định nghĩa trigger nguyên văn.
 7. **Hậu kỳ**: thay ref production trong các thân hàm ghim host (danh sách thực do catalog quyết định),
    xoá `push_subscriptions` (thiết bị thật), dựng lại cron (trừ
    `clone_org_sync_worker` và hai watchdog Network Center — không worker nào báo nhịp về TEST),

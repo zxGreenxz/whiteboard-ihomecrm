@@ -19,7 +19,7 @@ const KEEP_ONLY_RENT = ['dien', 'nuoc', 'internet', 'quan_ly', 've_sinh', 'cong_
 const rentRow = (buildingId: string, voucherId: string, expense: number): ProfitCheckRow => ({
   voucherId, voucherName: `Tiền nhà ${voucherId}`, buildingId, buildingName: null, voucherDate: '2026-10-05',
   typeId: 't-rent', typeName: 'Tiền nhà', category: 'Tiền nhà', income: 0, expense,
-  countsInBusinessResult: true, approvalStatus: 'APPROVED',
+  countsInBusinessResult: true, approvalStatus: 'APPROVED', countedInProfit: true,
 });
 const checks = computeProfitReportChecks({
   rows: [rentRow('B', 'b1', 20_000_000)],

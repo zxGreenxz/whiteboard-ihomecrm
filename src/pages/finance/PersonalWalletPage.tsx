@@ -94,7 +94,7 @@ function walletAppLaunch() {
 /**
  * Dòng "Từ công ty" — CHỈ cho cổ đông có trang Báo cáo Lợi Nhuận (reports_finance.profit_distribution;
  * người chỉ có quyền tạm ứng xem phần lợi nhuận ở trang lương). Đợt 2 đọc sổ tổng (E3):
- *   sổ tổng đã chạy (`ready`) ⇒ số sổ tổng: được chia · đã nhận (+ chờ duyệt) · qua lương · lợi nhuận chưa chi ·
+ *   sổ tổng đã chạy (`ready`) ⇒ số sổ tổng: được chia · đã nhận (+ chưa chi) · qua lương · lợi nhuận chưa chi ·
  *     tạm ứng đang có (hai số sau đọc vị thế R2);
  *   sổ tổng tắt ⇒ một dòng báo tắt, không số nào (dòng cũ đọc bảng phân bổ đã gỡ ở Đợt 3 — D3.14);
  *   máy chủ nói không xem được (42501 ⇒ null) ⇒ ẩn dòng, không báo lỗi trang.
@@ -149,7 +149,7 @@ function ShareholderNotice() {
   return (
     <aside className="pf-card pf-muted" data-testid="shareholder-ledger-notice">
       Từ công ty: Được chia {money(l.allocated)} · Đã nhận {money(l.paid)}
-      {l.paid_pending > 0 ? ` (+ chờ duyệt ${money(l.paid_pending)})` : ""}
+      {l.paid_pending > 0 ? ` (+ chưa chi ${money(l.paid_pending)})` : ""}
       {viaSalary !== null ? ` · Qua lương ${money(viaSalary)}` : ""}
       {p
         ? ` · ${POSITION_LABELS.unpaid} ${money(p.unpaid_profit)} · ${POSITION_LABELS.advance} ${money(p.advance_outstanding)}${pendingAdvance ? ` (${pendingAdvance})` : ""}`

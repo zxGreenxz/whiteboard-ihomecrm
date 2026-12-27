@@ -13,6 +13,7 @@
 //
 // Hai bài đầu khoá đúng hai hệ quả đó ở tầng giao diện.
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { CommissionPrefillData } from "@/hooks/useCommissionVoucher";
 import type { ContractCommissionFollowup } from '@/lib/contractCommissionFollowup';
@@ -26,8 +27,9 @@ const state = vi.hoisted(() => ({
   create: vi.fn(),
   prepare: vi.fn(),
   assign: vi.fn(),
+  staff: [] as { staffId: string; displayName: string; alias: string | null }[] | undefined,
   order: [] as string[],
-  accounts: [] as unknown[],
+  existing: [] as unknown[],
   voucherError: false,
   voucherLoading: false,
   supportKind: 'LEGACY', supportReadEnabled: false,
@@ -56,17 +58,16 @@ vi.mock("@/hooks/useCommissionVoucher", () => ({
   useCreateCommissionVoucher: () => ({ mutateAsync: state.create, isPending: false }),
   useRetryCommissionVoucher: () => ({ mutateAsync: state.create, isPending: false }),
   usePrepareCommissionVouchers: () => ({ mutateAsync: state.prepare, isPending: false }),
-  useExistingCommissionVouchers: () => ({ data: [], isError: state.voucherError, isLoading: state.voucherLoading,
-    refetch: async () => ({ data: [], isError: state.voucherError }) }),
+  useExistingCommissionVouchers: () => ({ data: state.existing, isError: state.voucherError, isLoading: state.voucherLoading,
+    refetch: async () => ({ data: state.existing, isError: state.voucherError }) }),
 }));
 vi.mock('@/hooks/useContractCommissionFollowup', () => ({ useContractCommissionFollowups: () => ({
   data: { rows: state.followups }, isError: false, isLoading: false, refetch: state.refetch,
 }) }));
 vi.mock("@/hooks/useSaleBonus", () => ({ useSaleBonusStatus: () => ({ data: null, refetch: async () => ({ data: null }) }) }));
-vi.mock('@/hooks/useCommissionManager', () => ({ assignCommissionManager: state.assign, invalidateAfterCommissionAssign: vi.fn(), useOptionalQueryClient: () => undefined }));
+vi.mock('@/hooks/useCommissionManager', () => ({ useOrganizationOfBuilding: () => ({ data: 'org1' }), useCommissionManagerOptions: () => ({ data: state.staff }), assignCommissionManager: state.assign, invalidateAfterCommissionAssign: vi.fn(), useOptionalQueryClient: () => undefined }));
 vi.mock('@/components/income-expenses/QlManagerSelect', () => ({ QlManagerSelectForBuilding: ({ id, name, error, onPick }: { id: string; name?:string; error?:string; onPick: (manager: { staffId: string; displayName: string }) => void }) =>
   <div><button id={id} name={name} role="combobox" aria-label="Chọn quản lý nhận hoa hồng" aria-invalid={!!error} onClick={() => onPick({ staffId: id.includes('broker') ? 'manager-broker' : 'manager-sale', displayName: 'Quản lý đã chọn' })}>Chọn quản lý</button>{error&&<p role="alert">{error}</p>}</div> }));
-vi.mock("@/hooks/useAccounts", () => ({ useAccounts: () => ({ data: state.accounts }) }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ data: { id: "u1" } }) }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'org1' }) }));
 vi.mock("@/components/income-expenses/BankSelect", () => ({ default: () => null }));
@@ -162,6 +163,7 @@ it('refuses replacement when another request supersedes the exact old request be
 
 beforeEach(() => {
   state.prefill = prefillMoi();
+  state.staff = [];
   state.isPending = false;
   state.isError = false;
   state.voucherError = false;
@@ -181,7 +183,7 @@ beforeEach(() => {
   state.prepare.mockImplementation(async (inputs: { kind: string; contract_id: string }[]) => {
     state.order.push('prepare'); return inputs.map(input => ({ contract_id: input.contract_id, kind: input.kind, request_id: `request-${input.kind}` }));
   });
-  state.accounts = [{ id: "acc-toa-a", name: "Toà A", is_default: false }, { id: "acc-khac", name: "Sổ khác", is_default: true }];
+  state.existing = [];
 });
 afterEach(cleanup);
 it('routes a v2 support contract to the net payout form instead of legacy prepare', () => {
@@ -293,15 +295,25 @@ it('phản hồi tạo phiếu A không được đánh dấu có phiếu hoặc
   expect(oTenMG()).toBeTruthy();
 });
 
-it("sổ quỹ mặc định lấy từ danh sách sổ quỹ của modal, kể cả khi sổ về sau prefill", () => {
-  state.accounts = [];
-  const { rerender } = render(<CommissionVoucherModal open contractId="c1" onOpenChange={() => {}} />);
+it('không hỏi sổ quỹ lúc lập phiếu: sổ chỉ chọn khi bấm Chi', async () => {
+  state.create.mockResolvedValue({ status: 'COMPLETED', id: 'v', code: 'PC' });
+  render(<CommissionVoucherModal open contractId="c1" onOpenChange={() => {}} />);
+  expect(screen.queryByText(/Sổ quỹ/)).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo phiếu chi' }));
+  await waitFor(() => expect(state.prepare).toHaveBeenCalledOnce());
+  expect(state.prepare.mock.calls[0][0][0]).not.toHaveProperty('account_id');
+});
 
-  // Sổ quỹ về sau prefill — vẫn phải chọn được sổ cùng tên toà.
-  state.accounts = [{ id: "acc-toa-a", name: "toà a", is_default: false }];
-  rerender(<CommissionVoucherModal open contractId="c1" onOpenChange={() => {}} />);
-
-  expect(screen.getByText("Mặc định: sổ quỹ cùng tên với tòa nhà.")).toBeTruthy();
+it.each([
+  ['UNPOSTED', 'Chưa chi'],
+  ['POSTED', 'Đã chi'],
+])('phiếu đã có (%s) nói đúng «%s» và mở thẳng được ở trang Thu chi', (posting_status, chu) => {
+  state.existing = [{ id: 'pc-cu', code: 'PC-CU', commission_kind: 'broker', total_amount: 500_000,
+    approval_status: 'APPROVED', posting_status, posting_mode: 'CASH' }];
+  render(<CommissionVoucherModal open contractId="c1" onOpenChange={() => {}} />, { wrapper: MemoryRouter });
+  const link = screen.getByRole('link', { name: 'PC-CU' });
+  expect(link.getAttribute('href')).toBe('/income-expense/voucher/pc-cu');
+  expect(link.parentElement?.textContent).toContain(chu);
 });
 
 it('saves both selected positive intents before executing either kind', async () => {
@@ -358,7 +370,6 @@ it('broker durable FAILED + sale PENDING shows immutable retry and submits only 
   render(<CommissionVoucherModal open contractId="c1" onOpenChange={()=>{}} />);
   expect(screen.queryByPlaceholderText('Tên công ty / cá nhân môi giới')).toBeNull();
   expect(screen.queryByText('Số tiền hoa hồng *')).toBeNull();
-  expect(screen.queryByText('Sổ quỹ (chi hoa hồng MG)')).toBeNull();
   expect(document.getElementById('hh-broker-ql')).toBeNull();
   expect(screen.getByRole('button',{name:'Tạo lại hoa hồng môi giới'})).toBeTruthy();
   fireEvent.change(screen.getByPlaceholderText('Để trống nếu không có'),{target:{value:'700000'}});
@@ -478,7 +489,6 @@ it('khách nhận ca nhờ sale: khoá hoa hồng môi giới, thưởng sale v�
   render(<CommissionVoucherModal open contractId="c1" onOpenChange={() => {}} />);
   expect(screen.getByText(saleAssistedText)).toBeTruthy();
   expect(screen.queryByPlaceholderText('Tên công ty / cá nhân môi giới')).toBeNull();
-  expect(screen.queryByText('Sổ quỹ (chi hoa hồng MG)')).toBeNull();
   fireEvent.change(screen.getByPlaceholderText('Để trống nếu không có'), { target: { value: '300000' } });
   fireEvent.change(screen.getByLabelText('Lý do điều chỉnh thưởng Sale *'), { target: { value: 'Thưởng sale theo thỏa thuận đã xác nhận' } });
   fireEvent.click(screen.getByRole('button', { name: 'Tạo phiếu chi' }));
@@ -517,4 +527,37 @@ it.each([
   render(<CommissionVoucherModal open contractId="c1" onOpenChange={() => {}} />);
   expect(oTenMG()).toBeTruthy();
   expect(!!screen.queryByText(/Chưa kiểm được hợp đồng có nhận sang phòng/)).toBe(note);
+});
+
+// Chủ chốt 22/12/2026: gõ tên nhân viên hưởng lương mà không tích QL thì phiếu vẫn vào lương người đó (bảng lương khớp
+// theo tên) ⇒ phải chọn rõ trả qua lương hay chi từ sổ quỹ ngay lúc lập.
+it.each([
+  ['Trả qua lương', { manager_id: 'nv-1', recipient_name: 'Trần Văn Mẫu', payer_name: 'nathan' }],
+  ['Chi từ sổ quỹ', { manager_id: null, payer_name: 'nathan' }],
+])('tên đơn vị MG trùng nhân viên hưởng lương ⇒ chưa chọn thì chưa lập; chọn "%s" thì lập đúng cách', async (label, expected) => {
+  state.staff = [{ staffId: 'nv-1', displayName: 'Trần Văn Mẫu', alias: 'Nathan' }];
+  state.prefill = prefillMoi();
+  state.create.mockResolvedValue({ status: 'COMPLETED', id: 'v1', code: 'PC-1' });
+  render(<CommissionVoucherModal open contractId="c1" onlyKind="broker" onOpenChange={() => {}} />);
+  expect(screen.queryByRole('radio')).toBeNull();
+  fireEvent.change(oTenMG(), { target: { value: 'nathan' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo phiếu chi' }));
+  expect(state.prepare).not.toHaveBeenCalled();
+  expect(screen.getByRole('alert').textContent).toContain('Chọn trả qua lương hay chi từ sổ quỹ');
+  fireEvent.click(screen.getByRole('radio', { name: new RegExp(label) }));
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo phiếu chi' }));
+  await waitFor(() => expect(state.prepare).toHaveBeenCalledTimes(1));
+  expect(state.prepare.mock.calls[0][0][0]).toMatchObject(expected);
+});
+
+it('đã chọn chi từ sổ quỹ cho người này, đổi tên sang nhân viên khác ⇒ hỏi lại', () => {
+  state.staff = [{ staffId: 'nv-1', displayName: 'Trần Văn Mẫu', alias: 'Nathan' }, { staffId: 'nv-2', displayName: 'Joey', alias: null }];
+  state.prefill = prefillMoi();
+  render(<CommissionVoucherModal open contractId="c1" onlyKind="broker" onOpenChange={() => {}} />);
+  fireEvent.change(oTenMG(), { target: { value: 'nathan' } });
+  fireEvent.click(screen.getByRole('radio', { name: /Chi từ sổ quỹ/ }));
+  fireEvent.change(oTenMG(), { target: { value: 'joey' } });
+  expect((screen.getAllByRole('radio') as HTMLInputElement[]).some((r) => r.checked)).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo phiếu chi' }));
+  expect(state.prepare).not.toHaveBeenCalled();
 });

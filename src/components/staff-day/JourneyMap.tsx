@@ -9,7 +9,7 @@ import {
 } from "@/lib/staffDay";
 
 /**
- * Nguồn ảnh nền theo thứ tự thử. Đổi ở đây thì sửa cả `img-src` trong vercel.json và scripts/test-env/chrome.mjs.
+ * Nguồn ảnh nền theo thứ tự thử. Đổi ở đây thì sửa cả `img-src` trong web-headers.json và scripts/test-env/chrome.mjs.
  * Có nguồn dự phòng vì đo 09/11/2026: mạng văn phòng không phân giải được tên miền openstreetmap.org
  * (DNS trả NXDOMAIN, đi thẳng IP vẫn HTTP 200). Hai máy chủ cộng đồng OSM Đức/Pháp vẫn tải được.
  * Không dùng CARTO: từ 2026 ảnh không khoá bị đóng dấu «API KEY REQUIRED».

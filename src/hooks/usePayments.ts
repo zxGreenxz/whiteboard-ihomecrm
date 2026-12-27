@@ -10,8 +10,6 @@ import {
 } from "@/lib/paymentRecordRpc";
 import { rpcNullable } from "@/lib/rpcNullable";
 import { fetchAllRows } from "@/lib/supabaseFetchAll";
-import { useOrganization } from "@/contexts/OrganizationContext";
-import { withOrg } from "@/lib/orgPayload";
 
 type Payment = Database["public"]["Tables"]["payments"]["Row"];
 type PaymentInsert = Database["public"]["Tables"]["payments"]["Insert"];
@@ -136,7 +134,6 @@ export const usePayment = (id: string) => {
 // Create payment
 export const useCreatePayment = () => {
   const queryClient = useQueryClient();
-  const { selectedOrganizationId } = useOrganization();
 
   return useMutation({
     mutationFn: async (data: CreatePaymentInput) => {
@@ -144,7 +141,7 @@ export const useCreatePayment = () => {
       if (!user) throw new Error('Not authenticated');
 
       // Invoice-linked writes are V5-only: one atomic collection, one stable key.
-      if (data.invoice_id) {
+      if (data.invoice_id?.trim()) {
         if (!data.account_id) throw new Error("Vui lòng chọn sổ quỹ nhận tiền");
         // `payment_date`/`payment_method` là tuỳ chọn trong `payments.Insert` vì
         // bảng có DEFAULT — nhưng đường V5 KHÔNG dùng default của bảng, nó gửi
@@ -225,25 +222,7 @@ export const useCreatePayment = () => {
         );
       }
 
-      // Không có invoice → payment độc lập, không update invoice ⇒ không có
-      // atomicity issue. Giữ insert trực tiếp.
-      const {
-        account_id: _accountId,
-        account_is_virtual: _accountIsVirtual,
-        invoice_total_amount: _invoiceTotal,
-        expected_paid_amount: _expectedPaid,
-        deposit_due: _depositDue,
-        has_contract: _hasContract,
-        idempotency_key: _idempotencyKey,
-        ...paymentInsert
-      } = data;
-      const { data: payment, error: paymentError } = await supabase
-        .from("payments")
-        .insert(withOrg({ ...paymentInsert, user_id: user.id }, selectedOrganizationId))
-        .select()
-        .single();
-      if (paymentError) throw paymentError;
-      return payment;
+      throw new Error("Hãy chọn hoá đơn rồi bấm Thu tiền để tiền vào sổ quỹ.");
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["payments"] });

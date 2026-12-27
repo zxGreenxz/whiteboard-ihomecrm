@@ -37,6 +37,7 @@ vi.mock('@/components/contracts/contract-form/FirstInvoicePreview',()=>({FirstIn
 vi.mock('@/components/contracts/contract-form/GeneralSection',()=>({GeneralSection:()=>null}));
 vi.mock('@/components/contracts/contract-form/CustomersSection',()=>({CustomersSection:()=>null}));
 vi.mock('@/components/contracts/contract-form/ServicesSection',()=>({ServicesSection:()=>null}));
+vi.mock('@/components/contracts/contract-form/AssetsSection',()=>({AssetsSection:()=>null}));
 vi.mock('@/components/contracts/CustomerSelectionDialog',()=>({CustomerSelectionDialog:()=>null}));
 vi.mock('@/components/contracts/ServiceSelectionDialog',()=>({ServiceSelectionDialog:()=>null}));
 vi.mock('@/components/ui/scroll-area',()=>({ScrollArea:({children}:{children:ReactNode})=><div>{children}</div>}));

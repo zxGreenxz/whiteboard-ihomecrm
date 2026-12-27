@@ -18,7 +18,11 @@ import { SALE_ACTION_TOOLS } from './sale-action-contract.mjs';
 import { SALE_RETIRED_OPERATIONS } from './sale-tool-contract.mjs';
 import { ACTION_REASONS } from './action-reasons.mjs';
 import { ACTION_PAGE_CATALOGS, PRODUCTION_ACTIONS } from './action-page-catalogs.mjs';
+import { webRequirements } from './web-access.mjs';
+import { WEB_ACTION_PAGES } from './web-action-spec.mjs';
 import { W2 } from './wave2-registry.mjs';
+import { DOMAIN_TOOLS } from './domain-contract.mjs';
+import { EXPENSE_APPROVE } from './expense-actions-contract.mjs';
 
 const SKILLS_DIR = fileURLToPath(new URL('../hermes-skills/', import.meta.url));
 // Luật Hermes (đọc 31/10 trong container hermes-owner): tools/skill_manager_tool.py _validate_frontmatter (name + description,
@@ -27,7 +31,7 @@ const SKILLS_DIR = fileURLToPath(new URL('../hermes-skills/', import.meta.url));
 const DESC_LIMIT = 60, BODY_LIMIT = 24_000;
 const SKILL_NAME = /^ihome-crm-[a-z0-9][a-z0-9-]*$/;
 const PAGE_SKILLS = Object.freeze({ task: 'ihome-crm-cong-viec', contract: 'ihome-crm-hop-dong', invoice: 'ihome-crm-hoa-don', expense: 'ihome-crm-thu-chi',
-  learning: 'ihome-crm-bai-hoc' });
+  learning: 'ihome-crm-bai-hoc', ...Object.fromEntries(WEB_ACTION_PAGES.map(page => [page, 'ihome-crm-ghi-chung'])) });
 const CORE_SKILL = 'ihome-crm-ghi-chung';
 const service = { async prepareAction() { return Object.freeze({}); }, async finalizeAction() { return { kind: 'applied', result: {} }; } };
 
@@ -56,6 +60,16 @@ function frontmatterProblems(text, dir) {
 
 const skillDirs = () => readdirSync(SKILLS_DIR).filter(name => statSync(join(SKILLS_DIR, name)).isDirectory()).sort();
 const skillText = name => readFileSync(join(SKILLS_DIR, name, 'SKILL.md'), 'utf8');
+
+test('Zalo riêng phân biệt phòng trống thực tế với trang Sale và dùng nợ gộp đúng phòng', () => {
+  const guide = skillText('ihome-crm-zalo');
+  assert.match(guide, /crm_read_report_list[^\n]*danh_muc[^\n]*thu_tien/);
+  assert.doesNotMatch(skillText('ihome-crm-ghi-chung'), /thêm tiền tố .mcp__/);
+  const vacancy = guide.split('\n').find(line => line.includes('report=re_vacant_rooms'));
+  assert.ok(vacancy?.includes('crm_read_report') && vacancy.includes('AVAILABLE') && !vacancy.includes('crm_available_rooms'));
+  assert.match(guide, /crm_available_rooms[^\n]*Sale công khai/);
+  assert.match(guide, /crm_read_report[^\n]*report=invoice_room_debts[^\n]*debtTotal/);
+});
 
 test('danh mục tên rút từ module thật: khớp tools/list của kết nối đủ quyền, tên nghỉ hưu bị ẩn và bị từ chối', async t => {
   const tools = catalogToolNames(), actions = catalogActionIds(), retired = retiredToolNames();
@@ -116,6 +130,66 @@ test('skill chuẩn: mọi tên tool / mã thao tác / mã báo cáo nhắc tớ
   for (const dir of skillDirs().filter(name => name !== CORE_SKILL)) assert.match(texts[dir], /Hướng dẫn chuẩn, cùng connector; khác skill tự học thì theo đây/, dir);
 });
 
+test('Tra cứu: đủ mã theo đúng nhóm máy chủ, rút quyền nào thì chặn từng báo cáo dùng quyền đó', () => {
+  const sections = skillText(CORE_SKILL).split(/^### /m).slice(1);
+  const indexed = sections.flatMap(section => {
+    const [topic, ...lines] = section.split(/^## /m)[0].trim().split(/\r?\n/);
+    return lines.filter(line => line.startsWith('- ')).flatMap(line => line.split(' — ')[1].split(' ').map(report => [report, topic]));
+  });
+  const expected = Object.entries(W2.reports).map(([id, spec]) => [id, W2.topicOf(spec.package)]);
+  assert.ok(expected.length > 0);
+  assert.deepEqual(indexed.sort(), expected.sort());
+  for (const [report, spec] of Object.entries(W2.reports)) {
+    assert.equal(W2.reads.report.mayUse({ read: [spec.permission] }, { report }), true, report);
+    assert.equal(W2.reads.report.mayUse({ read: W2.permissions.filter(k => k !== spec.permission) }, { report }), false, report);
+  }
+});
+
+test('Mục lục báo cáo: đủ quyền đi tới cổng đọc, rút đúng quyền thì chặn trước cổng với từng mã', async t => {
+  let calls = 0;
+  const samples = { month: '2026-11', fromDate: '2026-11-01', toDate: '2026-11-30' };
+  const id = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+  for (const key of W2.permissions) {
+    const full = fullGrantBroker(t);
+    const denied = fullGrantBroker(t, undefined, { withoutRead: [key] });
+    for (const [report, spec] of Object.entries(W2.reports).filter(([, value]) => value.permission === key)) {
+      const params = Object.fromEntries(spec.required.map(k => [k, samples[k] ?? (k === 'toId' ? id.replace('f', 'e') : id)]));
+      const args = { report, params };
+      const result = await full.broker.callTool(full.token, 'crm_read_report', args);
+      assert.equal(result.isError, false, report);
+      assert.equal(full.seen.at(-1)[1].report, report);
+      await assert.rejects(denied.broker.callTool(denied.token, 'crm_read_report', args), err => err.code === 'forbidden', report);
+    }
+    assert.equal(denied.seen.length, 0, key);
+    calls += full.seen.length;
+  }
+  assert.equal(calls, Object.keys(W2.reports).length);
+});
+
+test('Mục lục thao tác từng trang: rút lần lượt mọi khóa, cả phụ thuộc của lập và hủy bảng kê', async t => {
+  const actions = [...PRODUCTION_ACTIONS, ...Object.values(ACTION_PAGE_CATALOGS).flat()];
+  const catalog = createActionCatalog(actions);
+  const extra = {
+    'expense.statement_create': ['income_expenses.create', 'income_expenses.add_photo'],
+    'expense.statement_cancel': ['income_expenses.create', 'income_expenses.add_photo', 'income_expenses.statement_create'],
+  };
+  const list = async withoutAction => {
+    const { broker, token } = fullGrantBroker(t, undefined, { actions: createActionRuntime({ catalog, service }), withoutAction });
+    const ids = [];
+    for (const page of catalog.pages) {
+      const result = await broker.callTool(token, 'crm_action_list', { page });
+      assert.equal(result.isError, false, page);
+      ids.push(...JSON.parse(result.content[0].text).items.map(item => item.action));
+    }
+    return ids.sort();
+  };
+  assert.deepEqual(await list([]), [...catalog.ids].sort());
+  for (const key of new Set(actions.map(a => a.key))) {
+    const expected = actions.filter(a => a.key !== key && !extra[a.id]?.includes(key) && !webRequirements(a.id)?.action.includes(key));
+    assert.deepEqual(await list([key]), expected.map(a => a.id).sort(), key);
+  }
+});
+
 test('skill Thu chi giải riêng tòa và phòng, gợi ý hạng mục cho nhóm thiết bị theo danh mục CRM', () => {
   const expenses = skillText(PAGE_SKILLS.expense);
   assert.match(expenses, /`103-102lvt`[^\n]*`\{"roomName":"103","buildingName":"102LVT"\}`/i);
@@ -138,6 +212,27 @@ test('skill Thu chi giải riêng tòa và phòng, gợi ý hạng mục cho nh�
   assert.match(expenses, /Ngày lập phiếu mặc định là HÔM NAY \(giờ Việt Nam\)[^\n]*không gửi ngày hay kỳ trên từng dòng[^\n]*chỉ ghi vào `content`[^\n]*chính tin lệnh[^\n]*`voucherDate` \/ `period` ở cấp bảng/);
   assert.match(expenses, /Bị từ chối vì kỳ đã chốt ⇒ đọc nguyên văn `detail`[^\n]*gửi lại lệnh kèm đúng các ảnh/);
   assert.match(expenses, /ngày in trên hoá đơn, ảnh chứng từ là ngày làm việc/);
+});
+
+// Một đường thu chi (25/12/2026): bot nói Chưa chi / Đã chi; «duyệt phiếu» trong lời người dùng = chi (expense.approve). Công ty còn bước duyệt vẫn đúng
+// vì bot đọc chữ CRM trả.
+test('skill Thu chi: chi phiếu qua expense.approve với sổ và ảnh; hai trạng thái Chưa chi / Đã chi; công cụ đọc chỉ đúng phiếu chưa chi', () => {
+  const expenses = skillText(PAGE_SKILLS.expense);
+  assert.match(expenses, /^description: "Thu chi CRM: [^"]*chi \(duyệt\)/m);
+  assert.match(expenses, /Phiếu chi là \*\*Chưa chi\*\* hoặc \*\*Đã chi\*\*/);
+  assert.match(expenses, /Công ty còn bước duyệt thì CRM\s+trả thêm "chờ duyệt" \/ "đã duyệt": đọc đúng chữ CRM trả/);
+  const pay = expenses.match(/- `expense\.approve` = CHI phiếu[\s\S]*?(?=\n## )/)?.[0] ?? '';
+  assert.match(pay, /"chi", "duyệt" hay "duyệt và chi" phiếu đều là thao tác này/);
+  assert.match(pay, /chỉ gửi `cashbook` khi người dùng nêu[\s\S]*hỏi MỘT câu chi từ sổ nào rồi gọi lại với `cashbook`/);
+  assert.match(pay, /`plan` ghi sổ khác sổ người dùng nêu ⇒ nói rõ/, 'công tắc TẮT: sổ người dùng nêu bị bỏ qua');
+  assert.match(pay, /gửi `photos` trong cùng lần gọi\. Ảnh gắn vào MỌI phiếu của lần gọi/);
+  assert.match(pay, /đã chi chỉ khi `outcome` là `paid`\s+hoặc `approved_posted`/, 'kết cục của cả hai chế độ công tắc');
+  assert.match(pay, /`post` = false \(chỉ duyệt, chưa chi\) chỉ khi người dùng nói rõ/);
+  for (const name of Object.keys(EXPENSE_APPROVE.params)) assert.ok(pay.includes(`\`${name}\``), `skill thiếu tham số ${name}`);
+  assert.doesNotMatch(expenses, /Giữ quy trình duyệt của CRM|bút toán\s+đảo/);
+  const reads = Object.fromEntries(DOMAIN_TOOLS.map(tool => [tool.name, tool.description]));
+  assert.match(reads.crm_read_income_expenses, /chưa chi \(chờ duyệt\) quá N ngày: crm_read_report report=expense_vouchers days=N/);
+  assert.match(W2.reports.expense_vouchers.title, /UNAPPROVED = chưa chi \/ chờ duyệt/);
 });
 
 test('đưa phòng sắp trống lên Sale dẫn tới báo trả hợp đồng, hỏi ngày rồi kiểm từng căn', () => {

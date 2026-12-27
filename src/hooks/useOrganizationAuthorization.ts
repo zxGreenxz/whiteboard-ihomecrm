@@ -83,6 +83,8 @@ export interface MemberAuthorization {
   version: number;
   isSelf: boolean;
   roleBindings: MemberRoleBinding[];
+  /** Chỉ đọc. Máy chủ cũ chưa trả phần làm hộ theo vai gốc. */
+  collaborationPermissions?: { sourceRoleId: string; permissionKey: string; scopeIds: string[] }[];
   overrides: MemberOverride[];
   cashbooksHeld: { cashbookId: string; name: string | null; kind: string }[];
   effectiveKeys: string[];
@@ -204,18 +206,17 @@ async function callRpc<T>(
 
 /* ────────────────────────────────  Đọc  ─────────────────────────────────── */
 
+export const fetchOrganizationMembers = () => callRpc<{ organizationId: string; members: OrganizationMember[] }>(
+  () => supabase.rpc('list_organization_members_v1'), readOrganizationMembers,
+);
+
 export const useOrganizationMembers = (enabled = true) =>
   useQuery({
     meta: {label:"thông tin phân quyền tổ chức",errorDisplay:"inline"},
     queryKey: authzKeys.members,
     enabled,
     staleTime: 30_000,
-    queryFn: async () => {
-      const d = await callRpc<{ organizationId: string; members: OrganizationMember[] }>(
-        () => supabase.rpc('list_organization_members_v1'),readOrganizationMembers,
-      );
-      return d;
-    },
+    queryFn: fetchOrganizationMembers,
   });
 
 export const useMemberAuthorization = (membershipId: string | null) =>

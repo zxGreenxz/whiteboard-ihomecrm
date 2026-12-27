@@ -12,13 +12,15 @@ const reservationSettlementPrefixes = [
   "reservation-settlement-by-voucher",
 ] as const;
 const voucherDetailPrefixes = ["income-expense", "voucher-with-batch"] as const;
-/** Màn chi tiết khác (HĐ, hoá đơn, chốt sổ, huỷ phiếu thu) đọc phiếu thu chi. */
+/** Màn chi tiết khác (HĐ, hoá đơn, chốt sổ, nút của phiếu) đọc phiếu thu chi. */
 const detailVoucherPrefixes = [
   "contract-pending-forfeit", // useContractDetailData — phiếu bỏ cọc chờ
   "contract-termination-info", // thẻ Quyết toán thanh lý (đọc cả phiếu hoàn)
   "invoice-vouchers", // InvoiceDetailView — phiếu của hoá đơn
   "cashbook-closing-blockers",
-  "income-cancel-eligibility",
+  "cashbook-closing-sheet", // bảng chốt sổ cuối năm: số trên máy
+  "thu-chi-nut", // useThuChiNut — trạng thái, nút và cảnh báo của phiếu
+  "invoice-refundable", // useInvoiceRefundable — phiếu hoàn lập, chi, huỷ thì số còn hoàn đổi
 ] as const;
 
 /**
@@ -36,7 +38,6 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
     table: 'income_expense_supplements',
     keys: queryPrefixes(['income-expense-supplements', 'income-expenses', 'income-expense-batches',
       'voucher-with-batch', 'income-expense', 'reservation-refund-evidence', 'ie-history', 'voucher-change-log']),
-    domain: 'income-expenses',
   },
   {
     table: "invoices",
@@ -48,28 +49,28 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "invoice-statistics",
       "invoice-totals-by-ids",
       "first-invoice-details",
-      "invoice-rent-periods",
+      "profit-report-invoices", // cột Thu Báo cáo LN: tên, còn thiếu, kỳ tiền phòng
+      "profit-verification", // thanh kiểm chứng: đã thu của hoá đơn kỳ
       "invoice-collectors", // quy công thu (đọc invoices + income_expenses)
       "unpaid-invoices",
       "dashboard-alerts",
       "recent-activities",
       "dashboard-summary",
-      "business-performance",
       // --- 21/10/2026: màn đọc hoá đơn bằng key riêng, trước đây bỏ sót ---
       "room-detail-invoices", // RT-HUB-3: chi tiết phòng/toà, dialog phòng
       "building-detail-invoices",
       "room-latest-invoice",
       "ie-related-invoice", // RT-HUB-5: chi tiết phiếu hiện hoá đơn liên quan
-      "income-cancel-eligibility",
+      "thu-chi-nut", // huỷ phiếu thu tuỳ hoá đơn của nó
+      "invoice-refundable", // tổng hoặc số đã thu đổi thì phần thu vượt đổi
       "revenue-chart", // RT-HUB-11: biểu đồ Dashboard
       "debt-chart",
       "reports", // báo cáo lịch thu, thừa tiền… — ["reports",…]
     ]),
-    domain: "invoices",
   },
   {
     table: "income_expenses",
-    keys: queryPrefixes([
+    keys: [...queryPrefixes([
       "fee-config-matrix",
       "spend-engine",
       "shareholder-forecast",
@@ -83,16 +84,19 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "deposit-dashboard",
       "reservation-deposits",
       ...reservationSettlementPrefixes,
+      // 23/12/2026: phiếu cọc đổi số đã nhận của đợt giữ chỗ (Bảng chính, trang Cọc). Kho phòng không
+      // nằm ở đây: cọc đổi rooms.status qua recompute_room_reservation nên đã có tín hiệu từ bảng rooms.
+      "room-reservations",
       "dashboard-summary",
       // --- màn nghiệp vụ đọc income_expenses bằng key riêng (Nhóm A) ---
       "utility-payments", // "Đóng điện nước" — trạng thái đã đóng
       "utility-accounts",
       "accounts-with-balance", // số dư sổ quỹ
-      "cash-book-summary",
       "cash-flow-by-day",
       "handover-vouchers", // bàn giao tiền
       "invoice-collectors", // quy công thu
       "manager-salary", // bảng lương quản lý
+      "salary-pending-payouts", // phiếu chi lương chờ duyệt: máy khác lập / duyệt / huỷ thì khoá trả lương đổi theo
       ...voucherDetailPrefixes, // chi tiết phiếu
       "orphan-deposit-vouchers",
       "contract-deposit-vouchers",
@@ -105,7 +109,6 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "profit-ledger-entries",
       "shared-fund",
       "house-pool",
-      "profit-ledger-payout",
       "profit-ledger-marker-preview",
       // 18/11/2026 tạm ứng + chốt chi lợi nhuận: hai con số của vị thế và hai bản xem trước cũng đổi khi máy
       // khác lập / duyệt / huỷ phiếu tạm ứng hay phiếu tiền của một lần chốt.
@@ -125,17 +128,17 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       // trong modal vừa mở. Prefill trả object mới ⇒ form reset sạch, và nếu cú
       // refetch đó lỗi thì modal kẹt luôn ở "Đang tải thông tin hợp đồng...".
       // Prefill là ẢNH CHỤP hợp đồng vừa tạo, không phải dữ liệu cần live.
-      "business-performance",
       // --- Đợt 2→6: màn đọc phiếu bằng key riêng, trước đây bỏ sót ---
       "settlement-report",
       "financial-analysis",
       "monthly-building-profit",
+      // 23/12/2026: tổng của Báo cáo LN (income-expenses) làm mới mà hai khoá này giữ số cũ thì thanh kiểm chứng báo lệch oan.
+      "profit-verification",
+      "profit-post-lock",
       "income-expense-batches",
       "voucher-cancellation",
       "voucher-change-log",
       "ie-history",
-      "flex-cancel-eligibility",
-      "can-reverse-collection",
       // --- 28/08 (C-INFRA-7): các khoá của /thanh-toan đọc phiếu theo kỳ.
       // usePeriodFees tự invalidate sau mutation CỦA MÌNH (:167-174), nhưng
       // phiếu do MÁY KHÁC tạo/duyệt thì chỉ đường realtime này gọi tới —
@@ -156,14 +159,7 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       ...detailVoucherPrefixes,
       "revenue-chart", // RT-HUB-11
       "reports",
-      // RT-HUB-4: hộp duyệt. Chỉ phủ lúc NỘP và bước duyệt CUỐI (hai lúc đó mới
-      // ghi income_expenses); từ chối / duyệt bước giữa chỉ ghi
-      // approval_request_steps — bảng đó KHÔNG publish được (không có policy
-      // SELECT nào cho authenticated, xem migration realtime_publication_toi_uu),
-      // nên usePendingApprovals tự poll 60s + làm tươi khi focus.
-      "pending-approvals",
-    ]),
-    domain: "income-expenses",
+    ]), ["landlord-settlement", "ihome"]],
   },
 
   {
@@ -176,13 +172,14 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "reservation-deposits",
       "orphan-deposit-vouchers",
       "deposit-dashboard",
+      "sale-room-inventory",
+      "room-reservations",
       "rooms",
       "phong-trong",
       "contracts",
       "ie-history",
       "voucher-change-log",
     ]),
-    domain: "income-expenses",
   },
 
   // ── Ba bảng TIỀN mà plan (Rủi ro #5) nêu là thiếu hẳn ─────────────
@@ -196,7 +193,6 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "payments",
       "invoice-statistics",
       "invoice-collectors",
-      "can-reverse-collection",
       "settlement-report",
       "payments-summary", // RT-HUB-5: usePayments — tổng thu theo kỳ
     ]),
@@ -212,9 +208,10 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "company-wallets",
       "income-expenses",
       "income-expense-batches",
+      "profit-verification",
+      "profit-post-lock",
       ...voucherDetailPrefixes,
       "accounts-with-balance",
-      "cash-book-summary",
       "financial-analysis",
       ...detailVoucherPrefixes, // RT-HUB-5: sửa hạng mục đổi tổng phiếu
     ]),
@@ -228,8 +225,9 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "accounts-with-balance",
       "cashbook-closings",
       "cashbook-closing-blockers",
+      "cashbook-closing-sheet",
       "cashbook-balance-as-of",
-      "cash-book-summary",
+      "thu-chi-nut", // đổi người giữ sổ, chốt sổ: ai chi được đổi theo
     ]),
   },
   // cash_handovers: phiên bàn giao đổi trạng thái là hai bên phải thấy ngay.
@@ -240,6 +238,7 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       "handover-vouchers",
       "settlement-report",
       "cashbook-closing-blockers",
+      "thu-chi-nut", // phiếu trong phiên bàn giao: huỷ phải chờ bên kia
     ]),
   },
 

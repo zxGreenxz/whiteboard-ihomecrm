@@ -1,7 +1,7 @@
 import { expect, test, type Page, type Route } from '@playwright/test';
-import { credentials, trackConsoleErrors } from './auth';
+import { credentials, login, trackConsoleErrors } from './auth';
 
-const APP_URL = (process.env.FLEET_BASE_URL || 'https://ptcrm.vercel.app').replace(/\/$/, '');
+const APP_URL = (process.env.FLEET_BASE_URL || 'https://chillhome.io.vn').replace(/\/$/, '');
 const RPC = (name: string) => `**/rest/v1/rpc/${name}*`;
 
 test.use({ viewport: { width: 390, height: 844 } });
@@ -96,11 +96,10 @@ async function fulfillJson(route: Route, value: unknown) {
   });
 }
 
-async function loginAt(page: Page) {
-  const user = credentials('quanly');
-  const email = process.env.FLEET_EMAIL_QUANLY || user.email;
+async function loginAt(page: Page, who: 'quanly' | 'chunha' = 'quanly') {
+  const user = credentials(who);
   await page.goto(`${APP_URL}/login`);
-  await page.getByRole('textbox', { name: 'Tài Khoản' }).fill(email);
+  await page.getByRole('textbox', { name: 'Tài Khoản' }).fill(user.email);
   await page.getByRole('textbox', { name: 'Mật khẩu' }).fill(user.pass);
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
   await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 45_000 });
@@ -125,13 +124,20 @@ test('My Day shows every due building and persists a manually reordered route', 
     preferences = { ...preferences, [body.p_key]: body.p_value };
     await fulfillJson(route, preferences);
   });
+  // App đọc trọn dòng hồ sơ (select=*) từ PR #710. Dòng thật vẫn đi qua, chỉ cột
+  // ui_preferences lấy từ bản giả lập của set_my_ui_preference ở trên.
   await page.route('**/rest/v1/profiles?*', async (route) => {
-    const url = new URL(route.request().url());
-    if (url.searchParams.get('select') === 'ui_preferences') {
-      await fulfillJson(route, { ui_preferences: preferences });
+    if (route.request().method() !== 'GET') {
+      await route.continue();
       return;
     }
-    await route.continue();
+    const response = await route.fetch();
+    const profile: unknown = response.ok() ? await response.json() : null;
+    if (!profile || typeof profile !== 'object' || !('ui_preferences' in profile)) {
+      await route.fulfill({ response });
+      return;
+    }
+    await route.fulfill({ response, json: { ...profile, ui_preferences: preferences } });
   });
 
   await context.grantPermissions(['geolocation'], { origin: new URL(APP_URL).origin });
@@ -310,9 +316,162 @@ test('Chủ mở thẳng việc của từng quản lý, qua Hành trình và tr
     await page.setViewportSize({width,height:844});
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   }
-  await cards.nth(1).getByRole('link',{name:'Giao việc',exact:true}).click();
-  await expect(page.getByText('Hẹn giờ và phân công',{exact:true})).toBeVisible();
-  await expect(page.getByLabel('Giao cho',{exact:true})).toHaveValue(b!);
+  const card = cards.nth(1);
+  const quick = card.getByRole('button', {name:'Giao việc', exact:true});
+  if (await quick.count()) {
+    const name = (await staff.nth(1).innerText()).trim().toLowerCase();
+    await quick.click();
+    const form = page.getByRole('dialog');
+    await expect(form.getByRole('heading',{name:/Giao việc cho /})).toBeVisible();
+    expect((await form.getByRole('heading').innerText()).toLowerCase()).toContain(name);
+    const submit = form.getByRole('button', {name:'Giao việc', exact:true});
+    await expect(submit).toBeDisabled();
+    await form.getByRole('textbox').fill('Kiểm tra đúng người nhận TEST');
+    await expect(submit).toBeEnabled();
+  } else {
+    await card.getByRole('link',{name:'Giao việc',exact:true}).click();
+    await expect(page.getByText('Hẹn giờ và phân công',{exact:true})).toBeVisible();
+    await expect(page.getByLabel('Giao cho',{exact:true})).toHaveValue(b!);
+  }
   expect(selfRequests).toEqual([]);
   expect(consoleErrors).toEqual([]);
 });
+
+test('Chủ xem ảnh hoàn thành trong Hành trình, từ ô +2 tới ảnh thứ năm', async ({ page }) => {
+  const errors = trackConsoleErrors(page);
+  await login(page, 'testchu');
+  const id = '10000000-0000-4000-8000-00000000a555';
+  const at = '2026-11-20T10:07:00+07:00';
+  await page.route(RPC('staff_day_journey_v1'), route => fulfillJson(route, {
+    date: '2026-11-20', is_today: false, as_of: at, user: { id, name: 'Quản lý TEST' },
+    day: { status: 'ticked' },
+    events: [{ kind: 'job_done', at, job_id: id, title: 'Trang trí phòng', photo_count: 5,
+      counted: false, geofence_status: 'ok', distance_m: 2 }],
+  }));
+  const labels = ['Toàn phòng', 'Thiết bị', 'Trang trí', 'Bếp', 'Đồ đạc'];
+  await page.route(/\/rest\/v1\/jobs\?/, async route => {
+    const url = new URL(route.request().url());
+    if (url.searchParams.get('id') !== `in.(${id})`) return route.continue();
+    // Kiểm tra cả phép join bằng JWT trên TEST. Chỉ thay dữ liệu trả về cho mã giả.
+    const response = await route.fetch();
+    expect(response.ok()).toBe(true);
+    const paths = labels.map((_, i) => `fixture/jobs/${id}/${i + 1}.jpg`);
+    const files = paths.map(p => `${url.origin}/storage/v1/object/public/job-attachments/${p}`);
+    await fulfillJson(route, [{ id, attachments: files, completion_attachments: files,
+      job_types: { steps: labels.map((label, i) => ({ key: String(i), label })) },
+      job_photos: paths.map((storage_path, i) => ({ storage_path, step_key: String(i), geofence_status: 'ok' })),
+    }]);
+  });
+  await page.route('**/storage/v1/object/sign/job-attachments', route => {
+    const { paths } = route.request().postDataJSON() as { paths: string[] };
+    return fulfillJson(route, paths.map(path => ({ path, signedURL: `/object/sign/job-attachments/${path}?token=fixture` })));
+  });
+  await page.route('**/object/sign/job-attachments/fixture/jobs/**', route => {
+    const n = new URL(route.request().url()).pathname.split('/').pop()?.split('.')[0];
+    return route.fulfill({ contentType: 'image/svg+xml', body: `<svg xmlns="http://www.w3.org/2000/svg" width="120" height="90">
+      <rect width="120" height="90" fill="#dbeafe"/><text x="55" y="40" font-size="22">${n}</text></svg>` });
+  });
+  await page.goto(`${APP_URL}/my-day/nguoi/${id}/hanh-trinh?ngay=2026-11-20`);
+  const group = page.getByRole('group', { name: /Ảnh công việc/ });
+  await expect(group.getByRole('img')).toHaveCount(3);
+  await expect(group.getByRole('img', { name: 'Thiết bị' })).toHaveAttribute('src', /\/2\.jpg\?/);
+  await expect.poll(() => group.locator('img').evaluateAll(images => images.every(img => img.naturalWidth > 0))).toBe(true);
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await test.info().attach('Ảnh hoàn thành ' + width, { body: await group.locator('..').screenshot(), contentType: 'image/png' });
+  }
+  await group.getByText('+2').click();
+  const dialog = page.getByRole('dialog');
+  const enlarged = dialog.getByRole('img', { name: 'Đính kèm phóng lớn' });
+  await expect(enlarged).toHaveAttribute('src', /\/4\.jpg\?/);
+  await expect(enlarged).toHaveJSProperty('complete', true);
+  await dialog.getByRole('button', { name: /Ảnh sau/ }).click();
+  await expect(enlarged).toHaveAttribute('src', /\/5\.jpg\?/);
+  await expect.poll(() => enlarged.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
+  await expect(dialog.getByText('5 / 5')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('Quản lý xác nhận kế hoạch một lần và mở lại vẫn có danh sách', async ({ page }) => {
+  const errors = trackConsoleErrors(page);
+  await loginAt(page);
+  const id = '10000000-0000-4000-8000-000000000001';
+  let count = 0;
+  await page.route(RPC('day_work_v1'), async route => {
+    const { p } = route.request().postDataJSON();
+    if (p.op === 'confirm') {
+      expect(p.note.length).toBeGreaterThan(0);
+      count++;
+      await fulfillJson(route, { saved:true });
+      return;
+    }
+    expect(p.op).toBe('read');
+    await fulfillJson(route, {
+      today:p.date, who:p.who, owner:false, workday:true, plan_required:true,
+      members:[], contacts:[], confirmed:count ? new Date().toISOString() : null,
+      summary:null, followups:[],
+      items:[{ id, day:p.date, state:'open', note:null, seq:null, happened:null }],
+      rules:[{ id, author:p.who, assignee:p.who, title:'Việc rà soát TEST', urgent:false,
+        contact:null, starts:p.date, freq:'once', step:1, slot:1, first_min:0,
+        times:1, gap:10, revision:0, paused_from:null, stopped_from:null }],
+    });
+  });
+  await page.route(RPC('get_my_day_summary'), route => fulfillJson(route,summary));
+  await page.route(RPC('v5_route_candidates_self'), route => fulfillJson(route,[]));
+  await page.route('**/rest/v1/inspection_sessions?*', route => fulfillJson(route,[]));
+  await page.setViewportSize({width:320,height:800});
+  await page.goto(APP_URL+'/my-day');
+  const confirm = page.getByRole('button',{name:'Xác nhận đủ việc'});
+  const row = page.getByText('Việc rà soát TEST',{exact:true});
+  await expect(row.first()).toBeVisible();
+  await expect(confirm).toBeEnabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await confirm.click();
+  await expect(page.getByText(/Đã xác nhận ·/).first()).toBeVisible();
+  await page.setViewportSize({width:1280,height:800});
+  await page.reload();
+  await expect(row.first()).toBeVisible();
+  await expect(page.getByText(/Đã xác nhận ·/).first()).toBeVisible();
+  await expect(confirm).toHaveCount(0);
+  expect(count).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+// Vai lấy từ máy chủ TEST, không giả: chủ công ty có lối vào màn Cả đội, nhân viên thì không.
+for (const width of [390, 1280]) {
+  test('Chủ công ty mở Việc của quản lý từ Cài đặt trong Hôm nay · ' + width, async ({ page }) => {
+    const consoleErrors = trackConsoleErrors(page);
+    await page.setViewportSize({ width, height: 844 });
+    await loginAt(page, 'chunha');
+    if (width >= 1280) {
+      await expect(page.locator('a[href="/my-day"]').first()).toBeVisible();
+      await expect(page.locator('a[href="/my-day/team"]')).toHaveCount(0);
+    }
+    await page.goto(APP_URL + '/my-day');
+    const settings = page.getByRole('button', { name: 'Cài đặt', exact: true });
+    await expect(settings).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('link', { name: 'Công & KPI →' })).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await settings.click();
+    const item = page.getByRole('menuitem', { name: /Việc của quản lý/ });
+    await expect(item).toBeInViewport({ ratio: 1 });
+    expect((await item.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    await test.info().attach('Cài đặt ' + width, { body: await page.screenshot(), contentType: 'image/png' });
+    await item.click();
+    await expect(page).toHaveURL(/\/my-day\/team$/);
+    await expect(page.getByRole('heading', { name: 'Cả đội', exact: true })).toBeVisible({ timeout: 30_000 });
+    await test.info().attach('Cả đội ' + width, { body: await page.screenshot(), contentType: 'image/png' });
+    expect(consoleErrors).toEqual([]);
+  });
+
+  test('Nhân viên không thấy Cài đặt trong Hôm nay · ' + width, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await loginAt(page);
+    await page.goto(APP_URL + '/my-day');
+    await expect(page.getByRole('button', { name: 'Xin phép' })).toBeVisible({ timeout: 30_000 });
+    await expect(page.getByRole('button', { name: 'Cài đặt', exact: true })).toHaveCount(0);
+    await expect(page.locator('a[href="/my-day/team"]')).toHaveCount(0);
+    await test.info().attach('Nhân viên ' + width, { body: await page.screenshot(), contentType: 'image/png' });
+  });
+}

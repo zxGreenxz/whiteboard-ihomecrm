@@ -1,5 +1,5 @@
 // Ô danh mục chi chuẩn (03/10/2026) dùng chung cho form Thêm/Sửa hạng mục: cụm từ hay nói,
-// thứ tự, ẩn khỏi Báo chi nhanh; khi sửa thêm "Lưu trữ / gộp vào". Chỉ superadmin / chủ
+// thứ tự, ẩn khỏi ô ghi nhanh; khi sửa thêm "Lưu trữ / gộp vào". Chỉ superadmin / chủ
 // công ty mở được các form này (cờ useCanManageIeTypes) — máy chủ chặn người khác bằng RLS.
 import type { Control } from 'react-hook-form';
 import { useWatch } from 'react-hook-form';
@@ -60,7 +60,7 @@ const IeTypeCatalogFormFields = ({ control, editing, allTypes = [] }: IeTypeCata
               <Input placeholder="VD: bơm gas, xả giàn, thợ điện lạnh" {...field} value={field.value ?? ''} />
             </FormControl>
             <p className="text-xs text-muted-foreground">
-              Cách nhau bằng dấu phẩy. Ô tìm hạng mục và Báo chi nhanh dùng để nhận ra hạng mục này.
+              Cách nhau bằng dấu phẩy. Ô tìm hạng mục và ô ghi nhanh ở Ví cá nhân dùng để nhận ra hạng mục này.
             </p>
             <FormMessage />
           </FormItem>
@@ -85,7 +85,7 @@ const IeTypeCatalogFormFields = ({ control, editing, allTypes = [] }: IeTypeCata
         render={({ field }) => (
           <FormItem className="flex items-center justify-between gap-3 space-y-0">
             <div className="space-y-0.5 leading-tight">
-              <FormLabel className="cursor-pointer">Ẩn khỏi Báo chi nhanh</FormLabel>
+              <FormLabel className="cursor-pointer">Ẩn khỏi ô ghi nhanh (Ví cá nhân)</FormLabel>
               <p className="text-xs text-muted-foreground">Vẫn chọn được khi lập phiếu ở trang Thu chi.</p>
             </div>
             <FormControl>

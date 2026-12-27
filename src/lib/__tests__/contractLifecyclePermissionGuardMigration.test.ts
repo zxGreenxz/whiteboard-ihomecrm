@@ -4,12 +4,12 @@
 //
 // Chạy logic THẬT trên PGlite: thân production của 8 hàm (= thân trong migration bỏ đúng dòng mang
 // dấu [q26]; md5 phải khớp md5 production ghim trong tiền kiểm), luồng trả phòng/quyết toán
-// (20260928015559 + 20260929123356), adapter gia hạn (20260928035250) và renew_contract
+// (20260928015559 + 20260929123356), adapter gia hạn đang chạy và renew_contract
 // (20261011074456). Quyền giả lập bằng test.perms = danh sách khoá người gọi có ở toà A; đường REST =
 // SET LOCAL ROLE authenticated; writer SECURITY DEFINER chạy dưới chủ hàm như production. Hàm tiền cũ
 // (_impl) là stub ghi một hồ sơ COMPLETED — ranh giới tiền ngoài phạm vi vá.
 import { readFileSync } from 'node:fs';
-import { bangDinhNghiaCuoi } from '../../../scripts/check-migration-test-liveness.mjs';
+import { thanHamSong } from '../../../scripts/lib/than-ham-song.mjs';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 
@@ -45,13 +45,6 @@ function sliceFunction(path: string, header: string, end: string): string {
 }
 
 const patchSql = readFileSync(PATCH, 'utf8');
-const latestFunctionSources = bangDinhNghiaCuoi();
-
-function loadNoticeAdapter(name: string): string {
-  const source = latestFunctionSources.get(name);
-  if (!source) throw new Error(`Không tìm thấy định nghĩa hiện hành của ${name}`);
-  return sliceFunction(`supabase/migrations/${source}`, `CREATE OR REPLACE FUNCTION ${name}(`, 'END $fn$;');
-}
 
 /**
  * Các khối CREATE OR REPLACE chép nguyên từ pg_get_functiondef (dòng 2 là " RETURNS …", thân bọc
@@ -90,6 +83,9 @@ async function build(db: PGlite, { patch }: { patch: boolean }) {
     GRANT SELECT, UPDATE ON contracts TO authenticated, service_role;
     CREATE TABLE customers(id uuid PRIMARY KEY,organization_id uuid,full_name text);
     CREATE TABLE profiles(id uuid PRIMARY KEY,full_name text,email text); INSERT INTO profiles VALUES('${actor}','Actor A',null);
+    CREATE TABLE contract_extensions(id uuid PRIMARY KEY,organization_id uuid,contract_id uuid,created_at timestamptz,
+      status text,rent_price_changed boolean,old_end_date date,new_end_date date,old_rent_price numeric,
+      rent_effective_from date,rent_effective_month text);
     CREATE TABLE contract_customers(contract_id uuid,customer_id uuid,is_representative boolean);
     CREATE TABLE contract_tenants(contract_id uuid,tenant_id uuid);
     CREATE TABLE room_pass_listings(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),room_id uuid,organization_id uuid,user_id uuid,active boolean,updated_at timestamptz);
@@ -138,6 +134,7 @@ async function build(db: PGlite, { patch }: { patch: boolean }) {
     CREATE FUNCTION public.contract_deposit_paid_derived(uuid) RETURNS numeric LANGUAGE sql AS $$ SELECT 5000000::numeric $$;
     CREATE FUNCTION public.recompute_room_reservation(uuid) RETURNS void LANGUAGE sql AS $$ SELECT $$;
     CREATE FUNCTION public.has_contract_termination_write_v1(uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
+    CREATE FUNCTION app_private.assert_notice_before_paid_hold_v1(uuid,uuid,date) RETURNS void LANGUAGE sql AS $$ SELECT $$;
     CREATE FUNCTION app_private.lock_org_for_decision_v1(uuid) RETURNS bigint LANGUAGE plpgsql AS $$ BEGIN PERFORM 1 FROM organizations WHERE id=$1 FOR NO KEY UPDATE; RETURN 1; END $$;
     CREATE FUNCTION app_private.assert_contract_has_no_customer_credit_v1(uuid,uuid) RETURNS void LANGUAGE sql AS $$ SELECT $$;
     CREATE FUNCTION app_private.begin_accounting_chain_write_v1() RETURNS void LANGUAGE sql AS $$
@@ -174,8 +171,8 @@ ${physical('p_move_out_date')}
   await db.exec(readFileSync(EXIT_NOTE_SOURCE, 'utf8'));
   await db.exec(sliceFunction(COMMISSION_REASON_SOURCE, 'CREATE OR REPLACE FUNCTION app_private.begin_commission_reason_v1', 'END $$;'));
   await db.exec(sliceFunction(COMMISSION_REASON_SOURCE, 'CREATE OR REPLACE FUNCTION public.renew_contract(', 'END $$;'));
-  await db.exec(loadNoticeAdapter('app_private.apply_contract_notice_transition_v1'));
-  await db.exec(loadNoticeAdapter('public.renew_contract_with_notice_v1'));
+  await db.exec(thanHamSong('app_private.apply_contract_notice_transition_v1').sql);
+  await db.exec(thanHamSong('public.renew_contract_with_notice_v1').sql);
   // Thân production của 8 hàm sẽ vá (đúng bytes production — xem test md5 bên dưới).
   for (const block of patchedBlocks()) await db.exec(prodBlock(block));
   await db.exec('RESET check_function_bodies');

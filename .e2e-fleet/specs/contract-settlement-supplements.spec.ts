@@ -130,13 +130,12 @@ test('DEMO modal: request → done → request giữ đúng UUID, ba khóa và l
       const input = dialog.getByPlaceholder(done ? 'Đã bổ sung gì…' : 'Cần bổ sung gì…');
       await expect(input).toBeVisible();
       await input.fill(notes[index]);
-      if (done) await dialog.getByRole('checkbox').check();
-      const button = dialog.getByRole('button', { name: done ? 'Xác nhận & Chuyển Chờ Duyệt' : 'Cần bổ sung', exact: true });
+      const button = dialog.getByRole('button', { name: done ? 'Đã bổ sung' : 'Cần bổ sung', exact: true });
       try {
         await expect(button).toBeEnabled();
       } catch (error) {
         await info.attach('blocked-command.json', {
-          body: JSON.stringify({ index, checked: done ? await dialog.getByRole('checkbox').isChecked() : null,
+          body: JSON.stringify({ index,
             modal: await dialog.innerText(), errors, observerErrors }), contentType: 'application/json',
         });
         throw error;

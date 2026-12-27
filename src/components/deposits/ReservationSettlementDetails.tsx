@@ -6,6 +6,7 @@ import { useReservationRefundEvidence } from "@/hooks/useReservationRefundEviden
 import { StorageImage } from "@/components/ui/storage-image";
 import { AttachmentLightbox } from "@/components/ui/attachment-lightbox";
 import { InlineSkeleton } from "@/components/loading/LoadingState";
+import { chuTrangThai, suyTrangThai } from "@/lib/thuChi/hopDong";
 import { formatCurrency } from "@/lib/utils";
 import type { ReservationSettlement } from "@/lib/reservationSettlementRpc";
 
@@ -43,7 +44,7 @@ export function ReservationSettlementDetails({ settlement, onImageOpenChange }: 
     </div>
     {evidence.isLoading ? <p><InlineSkeleton label="chứng từ hoàn tiền" width="12rem" /></p> : evidence.error ? <p role="alert">Không tải được chứng từ hoàn tiền. <button type="button" className="underline" onClick={() => void evidence.refetch()}>Thử lại</button></p> : evidence.data?.map((refund) => <div key={refund.id} className="space-y-2 border-t border-amber-200 pt-2">
       <p><Link className="text-blue-700 underline" to={`/income-expense/voucher/${refund.id}`}>Phiếu hoàn tiền {refund.code || ""}</Link> · {refund.voucher_date.split("-").reverse().join("/")}
-        {(refund.approval_status !== "APPROVED" || refund.posting_status !== "POSTED") && <span className="ml-1 font-medium text-amber-800">(Đã hoàn tác / chưa ghi sổ)</span>}</p>
+        {suyTrangThai({ ...refund, type: "EXPENSE" }) !== "DA_CHI" && <span className="ml-1 font-medium text-amber-800">({chuTrangThai(suyTrangThai({ ...refund, type: "EXPENSE" }))})</span>}</p>
       {!!refund.attachments?.length && <div className="flex flex-wrap gap-2">{refund.attachments.map((url, index) => <button type="button" key={`${index}:${url}`} className="h-20 w-20 overflow-hidden rounded border bg-white" aria-label={`Xem chứng từ hoàn tiền ${index + 1}`}
         onClick={() => { setLightbox({ urls: refund.attachments ?? [], index }); onImageOpenChange?.(true); }}>
         {/\.pdf(?:\?|$)/i.test(url) ? <FileText className="mx-auto h-8 w-8" /> : <StorageImage value={url} alt={`Chứng từ hoàn tiền ${index + 1}`} className="h-full w-full object-cover" />}

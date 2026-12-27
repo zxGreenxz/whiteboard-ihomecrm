@@ -1,6 +1,6 @@
 ---
 title: "Chat Zalo — hội thoại"
-description: "Nhắn tin 2 chiều với khách qua tài khoản Zalo kết nối vào CRM: danh sách hội thoại, gửi tin & reply, nhãn phân loại, gửi hàng loạt và Web Push khi có tin mới."
+description: "Nhắn tin 2 chiều với khách qua tài khoản Zalo kết nối vào CRM: danh sách hội thoại, gửi tin & reply, nhãn phân loại và gửi hàng loạt."
 routes: ["/chat-zalo"]
 permissions: [{module: chat_zalo, action: view}]
 viewport: desktop
@@ -18,7 +18,7 @@ status: published
 Kênh **Chat Zalo** đang **tạm ngưng phát triển** từ 06/10/2026: màn `/chat-zalo` vẫn nằm trong menu **Kênh chat** và vẫn mở được theo quyền, nhưng chưa có tính năng mới hay bản sửa lỗi cho kênh này cho tới khi được mở lại. Việc gửi/nhận tin thật phụ thuộc **tài khoản Zalo đã kết nối** và **tiến trình nền** của công ty bạn — tài liệu này mô tả giao diện, không xác nhận tiến trình nền của từng công ty đang chạy.
 :::
 
-Màn **Chat Zalo** đưa kênh Zalo vào thẳng CRM: bạn nhắn tin 2 chiều với khách trọ, khách tiềm năng (lead) hay môi giới ngay trong web, không phải mở app Zalo riêng. Khi có và chọn một hội thoại, màn hình mở thành **workspace 3 cột** — **danh sách hội thoại** bên trái, **khung chat** ở giữa, **panel thông tin** bên phải — cùng với gửi tin theo **nhãn phân loại** hàng loạt và **thông báo đẩy (Web Push)** mỗi khi có tin mới. Dùng trang này để chăm sóc khách, tư vấn lead và nhắc nhở mà vẫn giữ toàn bộ lịch sử trong hệ thống.
+Màn **Chat Zalo** đưa kênh Zalo vào thẳng CRM: bạn nhắn tin 2 chiều với khách trọ, khách tiềm năng (lead) hay môi giới ngay trong web, không phải mở app Zalo riêng. Khi có và chọn một hội thoại, màn hình mở thành **workspace 3 cột** — **danh sách hội thoại** bên trái, **khung chat** ở giữa, **panel thông tin** bên phải — cùng với gửi tin theo **nhãn phân loại** hàng loạt. Dùng trang này để chăm sóc khách, tư vấn lead và nhắc nhở mà vẫn giữ toàn bộ lịch sử trong hệ thống.
 
 Trang `/chat-zalo` là hệ **Chat Zalo hiện hành** dùng nhóm quyền `chat_zalo.*`. (Hệ OpenClaw Zalo từng chạy song song đã bị xóa toàn bộ 30/08/2026.)
 
@@ -156,7 +156,7 @@ Mục **Nhật ký** ghi mọi lượt máy chạy, **kể cả lượt quyết 
 | **Tự động trả lời** không phản hồi tin của một người | Kiểm ba điều: hội thoại đó đã bật **Sale / Môi giới** chưa; tin có khớp từ khoá nào không; tin có nhắc đến tiền/cọc/hợp đồng không (những tin đó máy cố ý không trả lời). |
 | **Nhóm Zalo vừa lập không thấy trong CRM** | Danh sách nhóm chỉ được quét **một lần lúc kết nối tài khoản Zalo**. Nhóm lập sau đó chỉ xuất hiện khi có **tin nhắn đầu tiên** đi qua — nhắn đại một chữ vào nhóm là nó hiện ra sau vài giây. Cách khác: khởi động lại tiến trình nền, nó quét lại toàn bộ danh sách nhóm. |
 | Không thấy nút **Quản lý mẫu tin** | Tài khoản thiếu quyền `chat_zalo.manage_templates`. Bạn vẫn có thể chèn các mẫu đang hoạt động, nhưng không thêm/sửa/xoá thư viện. |
-| **Không nhận Web Push** khi có tin Zalo mới | Cần **cho phép thông báo** cho trang trên trình duyệt (trên iPhone phải "Thêm vào màn hình chính" trước). Xem thêm ở [Thông báo](/02-theo-doi-nhanh/thong-bao/). |
+| **Không có thông báo** trên điện thoại khi có tin Zalo mới | CRM chưa báo tin Zalo ra điện thoại hay trình duyệt. Mở màn **Chat Zalo** để xem tin mới. |
 | Danh sách có quá nhiều dòng, tìm chậm | Danh sách gộp cả danh bạ và nhóm nên có thể rất dài; hãy **gõ tìm kiếm** theo tên/số điện thoại/mã phòng để lọc nhanh thay vì cuộn. |
 
 ## Thử trực tiếp trên sandbox
@@ -175,7 +175,7 @@ Mục tiêu: làm quen chỗ đứng của từng khu vực trên màn hình đ�
 
 ## Quy trình liên quan
 
-- [Thông báo](/02-theo-doi-nhanh/thong-bao/) — kênh Web Push đẩy tin Zalo mới lên thanh trạng thái điện thoại; bật cho phép thông báo tại đây.
+- [Thông báo](/02-theo-doi-nhanh/thong-bao/) — các việc CRM báo ra điện thoại (chưa gồm tin Zalo mới).
 - [Sale phòng](/03-quan-ly-van-hanh/sale-phong/) — nơi quản lý phòng trống mà công tắc **Gửi ảnh phòng trống** hướng tới khi tính năng tự động hoá được bật.
 - [Nhân viên & đội ngũ](/05-cai-dat/nhan-vien-doi-ngu/) — phân công nhân viên và tổ chức đội ngũ chăm sóc khách.
 - [Phân quyền](/05-cai-dat/phan-quyen/) — cấp các quyền **Chat Zalo** (Xem / Gửi / Quản lý mẫu tin / Quản lý tự động hoá) cho nhân viên.

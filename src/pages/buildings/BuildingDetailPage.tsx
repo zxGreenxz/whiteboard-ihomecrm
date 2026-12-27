@@ -1,6 +1,8 @@
-import {useBuildingDetailContracts,useBuildingDetailInvoices} from '@/hooks/usePropertyDetailQueries';
-import { useParams, useNavigate } from 'react-router-dom';
-import { useState, type ReactNode } from 'react';
+import { calculatePaginationInfo } from '@/hooks/usePagination';
+import { DataTablePagination } from '@/components/ui/data-table-pagination';
+import { BUILDING_PAGE_SIZE, useBuildingDetailContracts, useBuildingDetailInvoices } from '@/hooks/usePropertyDetailQueries';
+import { useParams, useNavigate, useSearchParams, useLocation } from 'react-router-dom';
+import { useState } from 'react';
 import MainLayout from '@/components/layout/MainLayout';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -28,16 +30,9 @@ import { useBuilding } from '@/hooks/useBuildings';
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import { InlineSkeleton, LoadingState } from '@/components/loading/LoadingState';
 import { useRooms } from '@/hooks/useRooms';
-import { format } from 'date-fns';
-import { vi } from 'date-fns/locale';
+import { formatDate } from '@/lib/formatDate';
+import { formatCurrency, getContractStatusBadge, getInvoiceStatusBadge, tabCount } from '@/components/property/detailPresentation';
 import { EditBuildingDialog } from '@/components/buildings/EditBuildingDialog';
-
-/** Số trên tab: đang chờ thì vạch xám nhỏ (không in 0); nguồn hỏng giữ "…", lỗi hiện trong tab. */
-function tabCount(query: { data: unknown; isError: boolean }, count: number, label: string): ReactNode {
-  if (query.isError) return '…';
-  if (query.data === undefined) return <InlineSkeleton label={label} width="1.25rem" />;
-  return count;
-}
 
 type RoomStats = { total: number; available: number; occupied: number; reserved: number; maintenance: number };
 
@@ -66,6 +61,21 @@ function RoomStatsGrid({ stats }: { stats: RoomStats | null }) {
   );
 }
 
+function pageNumber(value: string | null) {
+  const page = Number(value);
+  return Number.isSafeInteger(page) && page > 0 && page <= 1_000_000 ? page : 1;
+}
+
+function DetailPager({ page, total, onChange }: { page: number; total: number; onChange: (n: number) => void }) {
+  if (page > 1 && total <= (page - 1) * BUILDING_PAGE_SIZE) {
+    return <Button variant="outline" onClick={() => onChange(1)}>Về trang đầu</Button>;
+  }
+  if (total <= BUILDING_PAGE_SIZE) return null;
+  return <DataTablePagination className="flex-col gap-2 px-0 lg:flex-row"
+    paginationInfo={calculatePaginationInfo(page, BUILDING_PAGE_SIZE, total)}
+    showPageSizeSelector={false} onPageChange={onChange} />;
+}
+
 const BuildingDetailPage = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
@@ -74,10 +84,29 @@ const BuildingDetailPage = () => {
   const {data:building,isLoading:loadingBuilding}=buildingQuery;
   const roomsQuery=useRooms(id);
   const {data:rooms}=roomsQuery;
-  const contractsQuery=useBuildingDetailContracts(id||'');
-  const {data:contracts=[]}=contractsQuery;
-  const invoicesQuery=useBuildingDetailInvoices(id||'',rooms?.map(room=>room.id));
-  const {data:invoices=[]}=invoicesQuery;
+  const [params, setParams] = useSearchParams();
+  const { state } = useLocation();
+  const change = (updates: Record<string, string>) => {
+    const next = new URLSearchParams(params);
+    for (const [key, value] of Object.entries(updates)) {
+      if (value) next.set(key, value);
+      else next.delete(key);
+    }
+    setParams(next, { replace: true, state, preventScrollReset: true });
+  };
+  const current = params.get('tab');
+  const tab = current && ['rooms', 'contracts', 'invoices'].includes(current) ? current : 'general';
+  const org = !buildingQuery.isError && building?.id === id ? building?.organization_id : undefined;
+  const activeOnly = params.get('contracts') !== 'all';
+  const contractPage = pageNumber(params.get('contractPage'));
+  const contractsQuery = useBuildingDetailContracts(id || '', org, contractPage, activeOnly);
+  const contracts = contractsQuery.data?.rows ?? [];
+  const contractTotal = contractsQuery.data?.total ?? 0;
+  const activeCount = contractsQuery.data?.active ?? 0;
+  const invoicePage = pageNumber(params.get('hdPage'));
+  const invoicesQuery = useBuildingDetailInvoices(id || '', org, invoicePage);
+  const invoices = invoicesQuery.data?.rows ?? [];
+  const invoiceTotal = invoicesQuery.data?.total ?? 0;
 
   if (loadingBuilding) {
     // Khung trang (quay lại + tiêu đề) hiện ngay, chi tiết là khối xám (chủ chốt 02/10/2026).
@@ -168,67 +197,6 @@ const BuildingDetailPage = () => {
     );
   };
 
-  const getContractStatusBadge = (status: string) => {
-    const variants: Record<string, 'default' | 'secondary' | 'destructive' | 'outline'> = {
-      DRAFT: 'outline',
-      ACTIVE: 'default',
-      TRANSFERRED: 'secondary',
-      TERMINATED: 'destructive',
-      EXPIRED: 'destructive',
-    };
-
-    const labels: Record<string, string> = {
-      DRAFT: 'Nháp',
-      ACTIVE: 'Đang hoạt động',
-      TRANSFERRED: 'Đã chuyển nhượng',
-      TERMINATED: 'Đã thanh lý',
-      EXPIRED: 'Hết hạn',
-    };
-
-    return (
-      <Badge variant={variants[status] || 'outline'}>
-        {labels[status] || status}
-      </Badge>
-    );
-  };
-
-  const getInvoiceStatusBadge = (status: string) => {
-    const variants: Record<string, 'default' | 'secondary' | 'destructive' | 'outline'> = {
-      DRAFT: 'outline',
-      SENT: 'secondary',
-      PAID: 'default',
-      PARTIAL: 'secondary',
-      OVERDUE: 'destructive',
-      CANCELLED: 'destructive',
-    };
-
-    const labels: Record<string, string> = {
-      DRAFT: 'Nháp',
-      SENT: 'Đã gửi',
-      PAID: 'Đã thanh toán',
-      PARTIAL: 'Thanh toán một phần',
-      OVERDUE: 'Quá hạn',
-      CANCELLED: 'Đã hủy',
-    };
-
-    return (
-      <Badge variant={variants[status] || 'outline'}>
-        {labels[status] || status}
-      </Badge>
-    );
-  };
-
-  const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat('vi-VN', {
-      style: 'currency',
-      currency: 'VND',
-    }).format(amount);
-  };
-
-  const formatDate = (dateString: string) => {
-    return format(new Date(dateString), 'dd/MM/yyyy', { locale: vi });
-  };
-
   // Calculate room stats
   const roomStats = {
     total: rooms?.length || 0,
@@ -260,8 +228,8 @@ const BuildingDetailPage = () => {
       </div>
 
       {/* Tabs */}
-      <Tabs defaultValue="general" className="space-y-4">
-        <TabsList>
+      <Tabs value={tab} onValueChange={value => change({ tab: value })} className="space-y-4">
+        <TabsList className="flex h-auto flex-wrap justify-start [&>button]:whitespace-normal">
           <TabsTrigger value="general">
             <Building2 className="h-4 w-4 mr-2" />
             Thông tin chung
@@ -272,12 +240,12 @@ const BuildingDetailPage = () => {
           </TabsTrigger>
           <TabsTrigger value="contracts">
             <FileText className="h-4 w-4 mr-2" />
-            Hợp đồng ({tabCount(contractsQuery, contracts.length, 'số hợp đồng')})
+            Hợp đồng ({tabCount(contractsQuery, activeCount, 'số hợp đồng đang hiệu lực')}
+            {contractsQuery.data && !contractsQuery.isError && <span className="ml-1">đang hiệu lực / {contractTotal} tổng</span>})
           </TabsTrigger>
           <TabsTrigger value="invoices">
             <Receipt className="h-4 w-4 mr-2" />
-            {/* Hoá đơn chờ danh sách phòng: phòng hỏng thì hoá đơn không bao giờ chạy ⇒ coi như hỏng. */}
-            Hóa đơn ({tabCount({ data: invoicesQuery.data, isError: invoicesQuery.isError || roomsQuery.isError }, invoices.length, 'số hóa đơn')})
+            Hóa đơn ({tabCount(invoicesQuery, invoiceTotal, 'số hóa đơn')})
           </TabsTrigger>
         </TabsList>
 
@@ -372,14 +340,14 @@ const BuildingDetailPage = () => {
           <Card>
             <CardHeader className="flex flex-row items-center justify-between">
               <CardTitle>Danh sách Căn hộ</CardTitle>
-              <Button onClick={() => navigate('/rooms', { state: { buildingId: id } })}>
+              <Button onClick={() => navigate(`/apartments?building_id=${encodeURIComponent(building.id)}`)}>
                 Quản lý căn hộ
               </Button>
             </CardHeader>
             <CardContent>
               <QueryRegion label="phòng của tòa nhà" queries={[roomsQuery]} skeleton="table" rows={5}>
               {rooms && rooms.length > 0 ? (
-                <Table>
+                <Table phoneCards>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Tên căn hộ</TableHead>
@@ -402,7 +370,8 @@ const BuildingDetailPage = () => {
                           <Button
                             variant="ghost"
                             size="icon"
-                            onClick={() => navigate(`/rooms/${room.id}`)}
+                            aria-label={`Xem căn hộ ${room.name}`}
+                            onClick={() => navigate(`/apartments/${room.id}`)}
                           >
                             <Eye className="h-4 w-4" />
                           </Button>
@@ -426,11 +395,20 @@ const BuildingDetailPage = () => {
           <Card>
             <CardHeader>
               <CardTitle>Hợp đồng trong tòa nhà</CardTitle>
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Lọc hợp đồng">
+                {[true, false].map(active => (
+                  <Button key={String(active)} variant={active === activeOnly ? 'default' : 'outline'}
+                    size="sm" aria-pressed={active === activeOnly}
+                    onClick={() => change({ contracts: active ? '' : 'all', contractPage: '' })}>
+                    {active ? 'Đang hiệu lực' : 'Tất cả hợp đồng'}
+                  </Button>
+                ))}
+              </div>
             </CardHeader>
             <CardContent>
               <QueryRegion label="hợp đồng của tòa nhà" queries={[contractsQuery]} skeleton="table" rows={5}>
               {contracts.length > 0 ? (
-                <Table>
+                <Table phoneCards>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Mã HĐ</TableHead>
@@ -459,6 +437,7 @@ const BuildingDetailPage = () => {
                           <Button
                             variant="ghost"
                             size="icon"
+                            aria-label={`Xem hợp đồng ${contract.contract_number || contract.id.slice(0, 8)}`}
                             onClick={() => navigate(`/contracts/${contract.id}`)}
                           >
                             <Eye className="h-4 w-4" />
@@ -470,10 +449,16 @@ const BuildingDetailPage = () => {
                 </Table>
               ) : (
                 <div className="text-center py-8 text-muted-foreground">
-                  Chưa có hợp đồng nào trong tòa nhà này
+                  {contractPage > 1 ? 'Không còn hợp đồng ở trang này' : activeOnly
+                    ? 'Không có hợp đồng đang hiệu lực' : 'Chưa có hợp đồng nào trong tòa nhà này'}
                 </div>
               )}
+              <DetailPager page={contractPage} total={activeOnly ? activeCount : contractTotal}
+                onChange={n => change({ contractPage: String(n) })} />
               </QueryRegion>
+              {contractPage > 1 && contractsQuery.isError && (
+                <Button variant="outline" onClick={() => change({ contractPage: '' })}>Về trang đầu</Button>
+              )}
             </CardContent>
           </Card>
         </TabsContent>
@@ -485,9 +470,9 @@ const BuildingDetailPage = () => {
               <CardTitle>Hóa đơn trong tòa nhà</CardTitle>
             </CardHeader>
             <CardContent>
-              <QueryRegion label="hóa đơn của tòa nhà" queries={roomsQuery.data?.length===0?[roomsQuery]:[roomsQuery,invoicesQuery]} skeleton="table" rows={5}>
+              <QueryRegion label="hóa đơn của tòa nhà" queries={[invoicesQuery]} skeleton="table" rows={5}>
               {invoices.length > 0 ? (
-                <Table>
+                <Table phoneCards>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Mã hóa đơn</TableHead>
@@ -505,8 +490,10 @@ const BuildingDetailPage = () => {
                         <TableCell className="font-medium">
                           {invoice.invoice_number || invoice.id.slice(0, 8)}
                         </TableCell>
-                        <TableCell>{invoice.contract?.tenant?.full_name || '-'}</TableCell>
-                        <TableCell>{invoice.contract?.room?.name || '-'}</TableCell>
+                        <TableCell>{invoice.contract?.room_id === invoice.room_id && invoice.room?.building_id === id
+                          ? invoice.contract?.tenant?.full_name || 'Cần đối chiếu khách'
+                          : 'Cần đối chiếu hợp đồng'}</TableCell>
+                        <TableCell>{invoice.room?.building_id === id ? invoice.room?.name : 'Cần đối chiếu phòng'}</TableCell>
                         <TableCell>{formatDate(invoice.due_date)}</TableCell>
                         <TableCell>{formatCurrency(invoice.total_amount)}</TableCell>
                         <TableCell>{getInvoiceStatusBadge(invoice.status)}</TableCell>
@@ -514,6 +501,7 @@ const BuildingDetailPage = () => {
                           <Button
                             variant="ghost"
                             size="icon"
+                            aria-label={`Xem hóa đơn ${invoice.invoice_number || invoice.id.slice(0, 8)}`}
                             onClick={() => navigate(`/invoices/${invoice.id}`)}
                           >
                             <Eye className="h-4 w-4" />
@@ -525,10 +513,14 @@ const BuildingDetailPage = () => {
                 </Table>
               ) : (
                 <div className="text-center py-8 text-muted-foreground">
-                  Chưa có hóa đơn nào trong tòa nhà này
+                  {invoicePage > 1 ? 'Không còn hóa đơn ở trang này' : 'Chưa có hóa đơn nào trong tòa nhà này'}
                 </div>
               )}
+              <DetailPager page={invoicePage} total={invoiceTotal} onChange={n => change({ hdPage: String(n) })} />
               </QueryRegion>
+              {invoicePage > 1 && invoicesQuery.isError && (
+                <Button variant="outline" onClick={() => change({ hdPage: '' })}>Về trang đầu</Button>
+              )}
             </CardContent>
           </Card>
         </TabsContent>

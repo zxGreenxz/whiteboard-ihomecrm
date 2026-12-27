@@ -15,6 +15,8 @@ const fx = vi.hoisted(() => ({
   held: [] as unknown[],
   refunds: [] as unknown[],
   reservations: [] as unknown[],
+  unusedSummary: vi.fn(() => ({ data: undefined })),
+  laChu: false,
 }));
 
 // useReservationSettlement gọi `supabase.rpc.bind(supabase)` ngay lúc nạp module.
@@ -43,11 +45,11 @@ vi.mock("@/hooks/usePersistedState", () => ({
           : initial,
     ),
 }));
+vi.mock("@/hooks/useCanManageReceivingCashbooks", () => ({ useCanManageReceivingCashbooks: () => ({ allowed: fx.laChu }) }));
+vi.mock("@/components/deposits/DepositDebtPanel", () => ({ DepositDebtPanel: () => <div data-testid="no-tam" /> }));
 vi.mock("@/hooks/useMyPermissions", () => ({ useMyPermissions: () => ({ data: {} }) }));
 vi.mock("@/lib/permissionPages", () => ({ canUse: () => true }));
-vi.mock("@/hooks/income-expenses/statusMutations", () => ({
-  useApproveVoucher: () => ({ mutate: vi.fn(), isPending: false }),
-}));
+vi.mock("@/components/thu-chi/useHopPhieu", () => ({ useHopPhieu: () => ({ chi: vi.fn(), hop: null }) }));
 vi.mock("@/hooks/useDepositDashboard", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/hooks/useDepositDashboard")>()),
   useHeldDeposits: () => ({ data: fx.held, isLoading: false }),
@@ -58,11 +60,13 @@ vi.mock("@/hooks/useDepositDashboard", async (importOriginal) => ({
 }));
 vi.mock("@/hooks/useDeposits", () => ({
   useReservationDeposits: () => ({ data: fx.reservations, isLoading: false }),
-  useReservationDepositSummary: () => ({ data: {holdingCount:0,holdingAmount:0,pendingCount:0,pendingAmount:0} }),
+  useReservationDepositSummary: fx.unusedSummary,
 }));
 vi.mock("@/hooks/useReservationHoldDeadlines", () => ({ useReservationHoldDeadlines: () => ({ data: {} }) }));
 vi.mock("@/components/buildings/BuildingFilterSelect", () => ({ BuildingFilterSelect: () => null }));
 vi.mock("@/components/ui/searchable-select", () => ({ SearchableSelect: () => null }));
+// Khung khoá phòng nạp chậm; có bài riêng. Không giả nó thì bài này đỏ hay xanh tuỳ lúc nó kịp nạp.
+vi.mock("@/components/deposits/RoomSaleLocksPanel", () => ({ RoomSaleLocksPanel: () => null }));
 vi.mock("@/components/deposits/CreateDepositDialog", () => ({ CreateDepositDialog: () => null }));
 vi.mock("@/components/deposits/HoldDeadlineDialog", () => ({ HoldDeadlineDialog: () => null }));
 vi.mock("@/components/contracts/ContractFormDialog", () => ({ ContractFormDialog: () => null }));
@@ -136,6 +140,7 @@ function giuCho(i: number): ReservationDepositRow {
 
 giaLapKichThuocKhungCuon();
 beforeEach(() => {
+  fx.laChu = false;
   fx.held = [];
   fx.refunds = [];
   fx.reservations = [];
@@ -175,6 +180,17 @@ describe("DepositsPage · sổ cọc đầy đủ với danh sách dài", () => 
     expect(soDong).toBeGreaterThan(0);
   });
 
+  it("chỉ tính số đã nhận từ danh sách giữ chỗ, không tải thêm bảng tổng cũ", () => {
+    fx.unusedSummary.mockClear();
+    fx.reservations = [
+      { ...giuCho(1), received_fact_status: "VERIFIED", received_amount: 321_000 },
+      { ...giuCho(2), received_fact_status: "UNKNOWN" },
+    ];
+    render(<DepositsPage />);
+    expect(screen.getAllByText(/321\.000/).length).toBeGreaterThan(0);
+    expect(fx.unusedSummary).not.toHaveBeenCalled();
+  });
+
   it("tab Phiếu giữ chỗ: 500 phiếu → cửa sổ dòng nhỏ; thẻ đếm và tìm kiếm chạy trên cả 500", () => {
     fx.persisted["flt:deposits:tab"] = "holds";
     fx.reservations = Array.from({ length: 500 }, (_, i) => giuCho(i));
@@ -190,6 +206,18 @@ describe("DepositsPage · sổ cọc đầy đủ với danh sách dài", () => 
     // PT0490..PT0499 → 10 phiếu, dưới ngưỡng ảo hoá → render đủ 10 dòng.
     expect(demDongTrongBang(container)).toBe(10);
     expect(screen.getAllByText(/^PT049\d$/)).toHaveLength(10);
+  });
+
+  it("tab Nợ Tâm chỉ mở cho chủ công ty; người khác còn lưu tab này thì về Tổng quan", async () => {
+    fx.persisted["flt:deposits:tab"] = "debt";
+    render(<DepositsPage />);
+    expect(screen.queryByRole("tab", { name: "Nợ Tâm" })).toBeNull();
+    expect(screen.getByRole("tab", { name: "Tổng quan" }).getAttribute("aria-selected")).toBe("true");
+    cleanup();
+    fx.laChu = true;
+    render(<DepositsPage />);
+    expect(screen.getByRole("tab", { name: "Nợ Tâm" }).getAttribute("aria-selected")).toBe("true");
+    expect(await screen.findByTestId("no-tam")).toBeTruthy();
   });
 
   it("tab Phiếu giữ chỗ: nút Xử lý bỏ cọc mở dialog đúng phiếu", () => {

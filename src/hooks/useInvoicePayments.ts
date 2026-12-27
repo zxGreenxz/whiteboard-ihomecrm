@@ -84,6 +84,7 @@ export const useRecordPaymentRPC = () => {
       queryClient.invalidateQueries({ queryKey: ['income-expenses'] });
       queryClient.invalidateQueries({ queryKey: ['accounts-with-balance'] });
       queryClient.invalidateQueries({ queryKey: ['first-invoice-details'] });
+      queryClient.invalidateQueries({ queryKey: ['profit-report-invoices'] });
       queryClient.invalidateQueries({ queryKey: ['invoice-payments-summary'] });
       queryClient.invalidateQueries({ queryKey: ['contract-deposit-vouchers'] });
       queryClient.invalidateQueries({ queryKey: ['invoice-collectors'] });
@@ -119,8 +120,6 @@ export const useRecordPaymentRPC = () => {
 export interface RecordRefundRPCData {
   invoice_id: string;
   amount: number;
-  payment_date: string;
-  account_id: string;
   notes?: string;
 }
 
@@ -175,10 +174,12 @@ export const useRecordRefundRPC = () => {
       queryClient.invalidateQueries({ queryKey: ['invoice'] });
       queryClient.invalidateQueries({ queryKey: ['invoice-vouchers'] });
       queryClient.invalidateQueries({ queryKey: ['payments'] });
+      queryClient.invalidateQueries({ queryKey: ['invoice-refundable'] });
       queryClient.invalidateQueries({ queryKey: ['invoice-statistics'] });
       queryClient.invalidateQueries({ queryKey: ['income-expenses'] });
       queryClient.invalidateQueries({ queryKey: ['accounts-with-balance'] });
       queryClient.invalidateQueries({ queryKey: ['first-invoice-details'] });
+      queryClient.invalidateQueries({ queryKey: ['profit-report-invoices'] });
       queryClient.invalidateQueries({ queryKey: ['invoice-payments-summary'] });
 
       const feedback=createdVoucherFeedback(receipt);
@@ -187,6 +188,8 @@ export const useRecordRefundRPC = () => {
     onError: (error: Error) => {
       const already = error instanceof FinancialAlreadyRecordedError;
       if (already) for (const queryKey of [['invoices'], ['invoice'], ['invoice-vouchers'], ['income-expenses'], ['invoice-payments-summary']]) queryClient.invalidateQueries({ queryKey });
+      // Máy chủ từ chối vì hết phần dư thì số trong hộp đã cũ: đọc lại dù lỗi gì.
+      queryClient.invalidateQueries({ queryKey: ['invoice-refundable'] });
       toast({
         variant: 'destructive',
         title: already ? 'Phiếu hoàn trả đã được lập trước đó' : 'Có lỗi khi ghi nhận hoàn trả',

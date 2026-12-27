@@ -58,15 +58,6 @@ describe('lời báo bị chặn',()=>{
   expect(pendingBlockMessage(pending,false)).toBe('Yêu cầu lập phiếu thu/chi gửi lúc 09:00 ngày 24/11/2026 đang chờ kết quả nên chưa đối chiếu được. Thử lại sau ít phút.');
   expect(pendingBlockMessage({...pending,namespace:'la'},true)).toContain('Một yêu cầu trước đó gửi lúc 09:00 ngày 24/11/2026 chưa xác nhận xong.');
   expect(pendingBlockMessage(pending,true)).toContain('hộp cảnh báo cho phép làm tiếp');
-  // Trang công khai không có hộp cảnh báo nên câu báo không được nhắc tới nó.
-  const silent=pendingBlockMessage({...pending,namespace:'lucky-public-draw'},true);
-  expect(silent).toBe('Yêu cầu quay số gửi lúc 09:00 ngày 24/11/2026 chưa xác nhận xong. Kiểm tra bản ghi liên quan để đối chiếu trước khi thực hiện tiếp. Tải lại trang không hủy yêu cầu đã gửi.');
- });
- it('namespace khai `silent` (trang công khai) không mở hộp cảnh báo',()=>{
-  const h=harness();const publicScope={namespace:'lucky-public-draw',userId:'public-viewer',organizationId:'public-event',businessKey:'ev1'};
-  h.store.markPending(publicScope,{attemptId:'a1'});h.advance(PENDING_SETTLE_MS);
-  h.valve.report({pending:h.store.read(publicScope)!,blockedOperation:'xác nhận kết quả quay',store:h.store});
-  expect(h.valve.current()).toBeNull();expect(h.valve.waitingCount()).toBe(0);
  });
 });
 
@@ -255,15 +246,12 @@ describe('đẩy nhật ký lên máy chủ (đợt 1b)',()=>{
 });
 
 describe('tín hiệu nạp hộp cảnh báo',()=>{
- it('mỗi lời báo gọi onReport một lần; namespace silent thì không',()=>{
+ it('mỗi lời báo gọi onReport một lần',()=>{
   const map=new Map<string,string>();const storage={getItem:(k:string)=>map.get(k)??null,setItem:(k:string,v:string)=>{map.set(k,v);},removeItem:(k:string)=>{map.delete(k);}};
   const store=createFinancialPendingStore({storage,now:()=>new Date(T0)});const onReport=vi.fn();
   const valve=createPendingValve({storage,now:()=>new Date(T0),onReport});
   store.markPending(scope,{attemptId:'a1'});
   valve.report({pending:store.read(scope)!,store});valve.report({pending:store.read(scope)!,store});
-  expect(onReport).toHaveBeenCalledTimes(2);
-  const publicScope={namespace:'lucky-public-draw',userId:'public-viewer',organizationId:'public-event',businessKey:'ev1'};
-  store.markPending(publicScope,{attemptId:'p1'});valve.report({pending:store.read(publicScope)!,store});
   expect(onReport).toHaveBeenCalledTimes(2);
  });
 });

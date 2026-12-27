@@ -12,6 +12,11 @@ export async function readLockNotice(db, orgId, roomId) {
     .eq('building.organization_id', orgId).eq('building.is_virtual', false).is('building.deleted_at', null)
     .maybeSingle();
   if (error) throw new Error(`Chưa kiểm được phòng để báo Lock: ${error.message}`);
+  return lockNoticeOf(orgId, roomId, data);
+}
+
+/** Tin Lock dựng từ một dòng phòng đã đọc (kèm tòa); null khi phòng hoặc tòa không còn trong phạm vi. */
+export function lockNoticeOf(orgId, roomId, data) {
   const code = data?.code?.trim() || data?.name?.trim();
   const building = data?.building?.name?.trim();
   if (!code || !building) return null;
@@ -26,12 +31,14 @@ export function lockNoticeKey(payload) {
   return match ? { roomId: match[1], since: Number(match[2]), groupId: match[3] } : null;
 }
 
+export const lockGroupKeyPattern = (roomId, since) => `room-lock:${roomId}:${since}:%`;
+
 // Hai tài khoản có thể trỏ tới cùng một nhóm qua hai hội thoại khác nhau.
 // Tra theo thread để nhận ra cả các tin xếp trước khi worker được nâng cấp.
 export function jobsForLockGroup(db, orgId, roomId, since, threadId) {
   return db.from('zalo_send_queue').select('id,conversation_id,status,provider_started_at,conv:zalo_conversations!inner(thread_id)')
     .eq('organization_id', orgId).eq('conv.thread_id', threadId)
-    .eq('payload->>tu_dong', 'true').like('payload->>automation_request_key', `room-lock:${roomId}:${since}:%`);
+    .eq('payload->>tu_dong', 'true').like('payload->>automation_request_key', lockGroupKeyPattern(roomId, since));
 }
 
 async function pendingLockRecipients(db, orgId, entry, groupThreads, online) {

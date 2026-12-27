@@ -11,11 +11,11 @@
 //
 // KHÔNG có trong allow-list (cố ý):
 //   - `/issues/:id`  — route KHÔNG TỒN TẠI, 2 file UI cũ đang trỏ vào (→ NotFound).
-//   - `/approvals`   — màn "Chờ duyệt" đã bỏ 25/11/2026 (duyệt phiếu một đường ở Thu chi); đường dẫn
-//                      chỉ còn chuyển hướng về Thu chi › Chờ xử lý. Thông báo trỏ thẳng E1 bên dưới.
+//   - `/approvals`   — màn "Chờ duyệt" đã bỏ 25/11/2026; đường dẫn chỉ còn chuyển hướng về Thu chi › Chưa chi.
+//                      Thông báo trỏ thẳng E1 bên dưới.
 //
 // Ánh xạ với §B.7 (metadata.event → url):
-//   E1  → /income-expense?approval_status=UNAPPROVED&layer=PENDING
+//   E1  → /income-expense?approval_status=UNAPPROVED&layer=PENDING   (cặp giá trị cũ, trang mở thẻ Chưa chi)
 //   E2* → /income-expense/voucher/{ie_id}
 //   E3  → /income-expense/voucher/{id} hoặc /income-expense
 //   E4  → /tasks?job={job_id}
@@ -42,11 +42,15 @@ const isUuid = (v: string) => UUID_RE.test(v);
 const isPositiveInt = (v: string) => /^[1-9]\d{0,11}$/.test(v);
 
 /**
- * Union `IncomeExpenseFilters.approval_status` (hooks/income-expenses/types.ts).
- * Export để trang Thu chi (desktop + mobile) dùng CHUNG một danh sách hợp lệ —
- * allow-list nhận param mà trang lại không hiểu là deep-link chết câm.
+ * Giá trị `?approval_status=` mà trang Thu chi hiểu: trạng thái đang dùng, và giá trị của bản web cũ còn nằm trong
+ * thông báo đã gửi (chuanHoaTrangThai ở src/lib/thuChi/boLoc.ts đổi sang trạng thái đang dùng). Trang dùng CHUNG danh
+ * sách này — allow-list nhận param mà trang lại không hiểu là deep-link chết câm.
  */
 export const IE_APPROVAL_STATUS_PARAM_VALUES: ReadonlySet<string> = new Set([
+  "CHUA_CHI",
+  "DA_CHI",
+  "DA_THU",
+  "DA_HUY",
   "UNAPPROVED",
   "APPROVED",
   "CANCELLED",
@@ -56,7 +60,7 @@ export const IE_APPROVAL_STATUS_PARAM_VALUES: ReadonlySet<string> = new Set([
   "REVERSED",
 ]);
 
-/** Union `IncomeExpenseFilters.layer`. */
+/** Giá trị `?layer=` của thông báo cũ: PENDING mở Chưa chi, hai giá trị còn lại mở Tất cả. */
 export const IE_LAYER_PARAM_VALUES: ReadonlySet<string> = new Set([
   "CASH",
   "INTERNAL",
@@ -96,6 +100,17 @@ export interface NotificationRoute {
 export const NOTIFICATION_URL_ALLOWLIST: readonly NotificationRoute[] = [
   // Ngày của tôi — App.tsx:380, KHÔNG bọc RequirePermission ⇒ đích dự phòng an toàn.
   { path: "/my-day", module: null },
+  // Máy chủ kiểm quyền theo người xem, nhân viên và công ty.
+  {
+    path: "/my-day/so-ngay",
+    module: null,
+    params: [
+      ["tab", (v) => ["timeline", "scores", "tasks"].includes(v)],
+      ["day", (v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(Date.parse(v)) && new Date(v).toISOString().slice(0, 10) === v],
+      ["person", isUuid],
+      ["org", isUuid],
+    ],
+  },
   // Ba đích dưới chỉ ProtectedRoute. Thêm 21/10/2026 vì bấm push giờ cũng điều hướng
   // SPA qua bảng này (cầu nối service worker): thiếu chúng thì "Gửi thông báo thử"
   // (url '/') và nhắc "Việc của tôi" (url '/viec-cua-toi') bấm vào không đi đâu.
@@ -108,11 +123,7 @@ export const NOTIFICATION_URL_ALLOWLIST: readonly NotificationRoute[] = [
   { path: "/settings/hermes", module: null },
   // App.tsx:316
   { path: "/notifications", module: "notifications" },
-  // App.tsx:367. E1 cần CẢ HAI param: chỉ `approval_status=UNAPPROVED` mà thiếu
-  // `layer=PENDING` thì lớp CASH mặc định ép thêm `.eq(approval_status,APPROVED)`
-  // và postgrest-js dùng append (AND) ⇒ danh sách RA 0 DÒNG. Nếu `layer` bị loại
-  // vì giá trị rác, trang Thu chi tự gỡ lớp về "Tất cả" (xem effect deep-link ở
-  // IncomeExpensePage/IncomeExpenseMobilePage) nên không bao giờ rơi vào bẫy đó.
+  // App.tsx:367. Trang Thu chi đọc hai param trạng thái ở useVoucherFilters.
   {
     path: "/income-expense",
     module: "income_expenses",
@@ -162,6 +173,8 @@ export const NOTIFICATION_URL_ALLOWLIST: readonly NotificationRoute[] = [
     module: "network_center",
     params: [["tab", (v) => v === "cameras"]],
   },
+  // Trang Trung tâm mạng. Đích của tin «Giám sát mạng / camera đã ngừng» (migration 20261223025321).
+  { path: "/network-center", module: "network_center" },
 ];
 
 /** Cắt hash + query, chuẩn hoá `/` thừa ở cuối. Trả null nếu chuỗi đáng ngờ. */
@@ -264,7 +277,14 @@ export function resolveNotificationUrl(
  */
 export function notificationRawUrl(metadata: unknown): unknown {
   if (!metadata || typeof metadata !== "object") return undefined;
-  const meta = metadata as { url?: unknown; v5?: unknown };
+  const meta = metadata as { url?: unknown; v5?: unknown; event?: unknown; work_day?: unknown; topic?: unknown };
+  // Dòng đã xếp hàng trước khi URL thông báo có ngày và người.
+  if (meta.event === "WORK_DAY" && meta.url === "/my-day/so-ngay" && typeof meta.work_day === "string" &&
+      typeof meta.topic === "string" && /^(review:|gap:|evening$)/.test(meta.topic)) {
+    const params = new URLSearchParams({ tab: "timeline", day: meta.work_day });
+    if (meta.topic.startsWith("review:")) params.set("person", meta.topic.slice(7));
+    return meta.url + "?" + params;
+  }
   if (meta.url !== undefined && meta.url !== null && meta.url !== "") return meta.url;
   if (meta.v5 === "leave_request") return "/my-day";
   return meta.url;

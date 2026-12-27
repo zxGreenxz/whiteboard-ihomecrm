@@ -262,6 +262,7 @@ function TaskManagementDesktopPage({ onBack }: { onBack: () => void }) {
           if (!open) setSelectedJob(null);
         }}
         job={selectedJob}
+        gateAutoInspection
         onComplete={() => {
           if (selectedJob) handleRequestComplete(selectedJob);
         }}

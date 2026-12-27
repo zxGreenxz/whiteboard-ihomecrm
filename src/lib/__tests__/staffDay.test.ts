@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   calendarSchema, dayBadge, eventRow, gpsDaySchema, gpsMockText, journeyPath, journeyStops,
-  journeyTotals, outOfRangePoints, pathDistanceMeters, photoCounts, slotStrip,
+  journeyTotals, openJobTag, outOfRangePoints, pathDistanceMeters, photoCounts, slotStrip,
   staffEventSchema, summarySchema, teamSchema, timelineRows,
   type GpsSlot, type SessionPhoto, type StaffEvent,
 } from "@/lib/staffDay";
@@ -130,6 +130,19 @@ describe("điểm dừng và quãng đường", () => {
   it("không lấy toạ độ của mốc mất tín hiệu", () => {
     expect(journeyPath([], [slot("09:00", "missing", { lat: 10.2, lng: 106.2 })])).toEqual([]);
   });
+  it("không lẫn ảnh, thời gian và kết quả khi mở hai tòa cùng lúc", () => {
+    const photos = staffEventSchema.parse({ ...open, kind: "session_photos", building_name: "32PVC", photos: [photo("ok")] });
+    const other = staffEventSchema.parse({ ...done, status: "presence", session_id: "s2", building_name: "158PVC",
+      counted: false, dwell_seconds: 900, location_unverified: true, start_unverified: true });
+    expect(eventRow(photos, "2026-11-07").title).toContain("ảnh theo mục · 32PVC");
+    expect(eventRow(other, "2026-11-07").title).toBe("158PVC · Chưa xác nhận có mặt");
+    expect(journeyTotals([photos, other]).dwellMinutes).toBe(0);
+    const opened = staffEventSchema.parse({ ...open, session_id: "s2", building_name: "158PVC", start_unverified: true });
+    expect(journeyStops([opened, photos, other]).map((s) => s.name)).toEqual(["32PVC"]);
+    expect(eventRow(done, "2026-11-07").title).toContain("Toà A");
+    const quick = staffEventSchema.parse({ ...done, type: "QUICK", status: "quick_done", dwell_seconds: 599 });
+    expect(eventRow(quick, "2026-11-07").title).toContain("Toà A · Kiểm tra nhanh xong · 9 phút");
+  });
   it("điểm ảnh ngoài bán kính chỉ tính ảnh có toạ độ", () => {
     const event: StaffEvent = {
       kind: "session_photos", at: at("08:47"), session_id: "s1", building_id: "b1", building_name: "x", lat: 1, lng: 1,
@@ -217,5 +230,27 @@ describe("biên nhận từ máy chủ", () => {
     expect(() => teamSchema.parse({ date: "2026-11-07", is_today: true, as_of: at("08:00"), organization_id: "o" })).toThrow();
     expect(() => summarySchema.parse({ date: "2026-11-07" })).toThrow();
     expect(() => calendarSchema.parse({ month: "2026-11-01", days: [] })).toThrow();
+  });
+});
+
+describe("nhãn việc đang mở (B1)", () => {
+  const today = "2026-12-18";
+  it("việc giữ vì nghỉ phép không ghi trễ hạn, dù hạn đã qua", () => {
+    expect(openJobTag({ deadline: "2026-12-15T09:00:00+07:00", held_reason: "LEAVE" }, today)).toEqual({
+      tone: "neutral", label: "giữ vì nghỉ phép",
+    });
+    expect(openJobTag({ deadline: "2026-12-15T09:00:00+07:00", held_reason: "UNASSIGNED" }, today)?.label).toBe("chờ chủ xử lý");
+  });
+  it("máy chủ chưa trả held_reason: giữ nhãn cũ", () => {
+    expect(openJobTag({ deadline: "2026-12-17T23:30:00+07:00" }, today)?.label).toBe("trễ hạn");
+    expect(openJobTag({ deadline: "2026-12-18T08:00:00+07:00", held_reason: null }, today)?.label).toBe("hạn hôm nay");
+    expect(openJobTag({ deadline: "2026-12-19T08:00:00+07:00" }, today)).toBeNull();
+    expect(openJobTag({ deadline: null }, today)).toBeNull();
+  });
+  it("schema nhận held_reason ở việc đang mở", () => {
+    const item = { id: "j1", code: "C1", title: "Sửa", building_id: null, building_name: null, deadline: null, priority: "NORMAL" };
+    const shape = summarySchema.shape.open_jobs;
+    expect(shape.parse({ total: 1, items: [{ ...item, held_reason: "LEAVE" }] }).items[0].held_reason).toBe("LEAVE");
+    expect(shape.parse({ total: 1, items: [item] }).items[0].held_reason).toBeUndefined();
   });
 });

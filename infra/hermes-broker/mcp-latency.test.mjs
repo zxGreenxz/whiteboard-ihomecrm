@@ -61,7 +61,9 @@ function connector({ latency = LATENCY, onAudit = () => {}, limits } = {}) {
       if (/pg_catalog\.pg_roles/.test(statement.text)) return { rows: [principal] };
       const operation = /^SELECT app_private\.hermes_store_(\w+)_v1\(\$1::jsonb\) AS result$/.exec(statement.text)?.[1];
       assert.equal(operation, 'read_connection', 'MCP reads only the joined connection');
-      return { rows: [{ result: state.revoked ? { status: 'unavailable' } : structuredClone(joined) }] };
+      // Như production: kho trả số phiên bản quyền sống của công ty, nên đổi quyền thấy được ngay ở lần đọc kho kế tiếp.
+      return { rows: [{ result: state.revoked ? { status: 'unavailable' }
+        : structuredClone({ ...joined, membership: { ...joined.membership, authorizationVersion: state.authorizationVersion } }) }] };
     }, release(destroy) { if (!destroy) idle.push(self); } };
     return self;
   };
@@ -163,11 +165,10 @@ test('one CRM tools/call through the real connector stays within a bounded numbe
   // Room discovery keeps its reviewed order: bound scope map, then the snapshot.
   assert.ok(rooms.stats.sequentialNetwork <= 7 && rooms.stats.elapsedMs < 2500, JSON.stringify(rooms.stats));
   assert.equal(rooms.stats.sqlStatements, 3); assert.equal(rooms.stats.authCalls, 2);
-  // Full admission includes both optional Sale capability RPCs, plus scope map + snapshot. Đợt 2b: task.create dùng CHUNG lời gọi
-  // hermes_action_capabilities_v1 với Thu chi (lời gọi đã thay capability phiếu chi cũ), nên không thêm lời gọi; ở đây capability khung
-  // chung vắng ⇒ task.create chưa sống ⇒ lớp task vẫn đọc capability tạo việc cũ như trước; DB có dòng task.create thì bỏ lời gọi
-  // đó (task-actions.test.mjs đếm).
-  assert.equal(rooms.stats.restCalls, 18);
+  // Quyền CRM đã nhớ từ lượt đầu (22/12/2026): các lượt sau chỉ còn lời gọi nghiệp vụ của chính tool. Phòng trống = scope map + snapshot;
+  // lượt đầu tiên của tiến trình vẫn đọc đủ 16 RPC quyền (bài «direct room reads…» bên dưới đếm 18).
+  assert.equal(rooms.stats.restCalls, 2); assert.equal(warm.stats.restCalls, 1); assert.equal(listed.stats.restCalls, 0);
+  assert.equal(cold.stats.restCalls, 17);
   assert.ok(listed.stats.sequentialNetwork <= 6, JSON.stringify(listed.stats));
   // A warm pool reuses its verified session: no reconnect and no per-call principal query.
   assert.equal(cold.stats.poolConnects, 1); assert.equal(warm.stats.poolConnects, 0); assert.equal(f.opened(), 1);
@@ -179,13 +180,12 @@ test('one CRM tools/call through the real connector stays within a bounded numbe
   // R2c part 2 (c): the display name joins that same wave (three RPCs in parallel): one more call, no extra step.
   // Đợt 5 bot Zalo: companyRules (hermes_company_rules_v1) vào cùng đợt đó (bốn RPC song song): thêm một lời gọi, không thêm bước.
   assert.ok(context.stats.sequentialNetwork <= 8, JSON.stringify(context.stats));
-  // Two optional Sale capability families run in the existing parallel admission waves twice; no added sequential hop.
-  // Đợt 2b (task.create) dùng chung capability khung chung với Thu chi: không thêm lời gọi.
-  assert.equal(context.stats.sequentialHttp, 3); assert.equal(context.stats.restCalls, 36);
+  // Bốn lời gọi còn lại chính là đợt REST vừa nêu; quyền CRM lấy từ bản nhớ.
+  assert.equal(context.stats.sequentialHttp, 3); assert.equal(context.stats.restCalls, 4);
   assert.ok(warm.stats.elapsedMs < 2000, `warm call took ${warm.stats.elapsedMs} ms`);
 });
 
-test('revocation is effective for the very next call; no authority survives between requests', async t => {
+test('revocation is effective for the very next call even though CRM permissions are remembered', async t => {
   const f = await started(t, { latency: FAST });
   assert.equal((await customers(f)).response.status, 200);
   f.state.revoked = true;

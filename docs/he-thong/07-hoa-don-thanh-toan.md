@@ -1,5 +1,16 @@
 # Hoá đơn và thanh toán
 
+## Công nợ không thu hồi được
+
+1. Quản lý có quyền xem và thu tiền hoặc sửa hóa đơn tại tòa mở chi tiết hóa đơn còn nợ, chọn **Không thu hồi được**, nhập lý do và bằng chứng liên hệ khách. Chỉ gửi phần còn phải thu, kể cả hóa đơn đã thanh toán một phần.
+2. Chủ công ty mở **Hóa đơn → Nợ không thu hồi → Chờ duyệt**. Xem hóa đơn và bằng chứng rồi chọn **Duyệt và đóng nợ** hoặc **Từ chối** kèm lý do. Mỗi người chỉ được duyệt đề nghị của người khác.
+3. Khoản chờ và khoản bị từ chối vẫn còn phải thu. Thay đổi số nợ hoặc điều chỉnh hóa đơn làm đề nghị chờ hết hiệu lực. Quản lý kiểm tra lại rồi gửi đề nghị mới nếu cần.
+4. Báo cáo **Đã duyệt** cộng số nợ được đóng theo tháng duyệt tại Việt Nam. Lọc theo tòa, phòng và quản lý gửi đề nghị. Chủ xem trong phạm vi được cấp, quản lý xem các đề nghị của mình.
+
+Hóa đơn đã đóng có nhãn **Không thu hồi được** trong mục Đã hủy. Hệ thống giữ nguyên tổng gốc, tiền đã thu, cọc và chỉ số công tơ. Khoản đóng không tạo phiếu thu chi và không thể phục hồi bằng nút Phục hồi hóa đơn. Hóa đơn hủy thông thường không được đưa vào báo cáo này.
+
+Đối chiếu riêng các hóa đơn có nợ chuyển kỳ, tiền dư liên kết, hỗ trợ tiền thuê hoặc điều chỉnh chờ kiểm tra trước khi đề nghị. Trạng thái kỹ thuật `CANCELLED` loại hóa đơn khỏi danh sách phải thu. Lịch sử duyệt và số nợ đã đóng nằm trong `app_private.invoice_loss_requests`. Dùng `invoice_loss_report_v1` để xem, `invoice_loss_action_v1` để gửi và xét duyệt.
+
 > **Reviewed:** 2026-09-08
 > Nguồn hiện hành: `src/hooks/useInvoices.ts`, `src/hooks/useInvoicePayments.ts`, `src/hooks/useBulkRecordPayment.ts`, `src/lib/paymentRecordRpc.ts` và writer/RPC mới nhất.
 
@@ -131,14 +142,21 @@ Trigger/RPC recompute tổng hợp các payment hợp lệ và điều chỉnh l
 
 Từ 15/09/2026 (migration `hoa_don_guard_huy_no_keo_subtotal_ngay`) thứ tự nhánh là: đủ tiền → `PAID`; còn thiếu nhưng đã thu được đồng nào → `PARTIAL_PAID`; **chưa thu đồng nào** và quá hạn → `OVERDUE`. Trước đó nhánh `OVERDUE` đứng trên nên hoá đơn đã thu một phần mà quá hạn không bao giờ đạt được `PARTIAL_PAID`.
 
+Mở danh sách trên máy tính hoặc điện thoại chỉ đọc. Lịch riêng `invoice-overdue-by-org` bắt đầu lúc 00:05 theo ngày từng công ty đang hoạt động và chạy bù sau mỗi 15 phút. Chỉ hóa đơn `APPROVED` chưa xóa, chưa thu đồng nào và có ngày đến hạn trước hôm nay mới chuyển sang `OVERDUE`. Hóa đơn đang khóa được xét lại ở lượt sau. Việc chuyển trạng thái không lập phiếu, thu tiền, tính phạt hay gửi thông báo.
+
+Theo dõi `cron.job_run_details` và cảnh báo `invoice-overdue` trong nhật ký PostgreSQL. Một công ty lỗi có thể được thử lại trong khi các công ty khác vẫn cập nhật thành công. RPC cũ còn để tương thích với phiên ứng dụng cũ. Nếu cần tạm dừng, tạo migration mới theo quy trình để tắt lịch và đối chiếu theo từng hóa đơn trước khi điều chỉnh.
+
 Hệ quả cho báo cáo: **lọc `status = 'OVERDUE'` không còn đếm đủ hoá đơn quá hạn**. Dùng cột suy `is_overdue` (computed column của PostgREST: `?select=*,is_overdue`), nó đúng cho cả hoá đơn `PARTIAL_PAID` lẫn `APPROVED` và đo "hôm nay" theo múi giờ của tổ chức.
 
 ## 7. Hoàn tác và hoàn trả
 
-- `useDeletePayment` mặc định gọi `reverse_invoice_payment_v3` với idempotency và reason. Writer tạo bút toán đối ứng, recompute hoá đơn và giữ audit.
-- Chỉ các payment legacy/paired đặc biệt mới rơi về đường xoá cũ theo tín hiệu được phân loại.
+- Ai huỷ được lần thu: người đứng tên phiếu, người thu thật (`invoice_payment_collections.actor_id`) khi còn quyền `thu_tien.collect` ở toà, hoặc chủ công ty. Nút và hàm ghi cùng hỏi `app_private.thu_chi_la_nguoi_thu_v1`.
+- Huỷ một lần thu là huỷ phiếu thu của lần đó: danh sách lần thanh toán và ngăn thu tiền mở đúng hộp Huỷ của trang Thu chi (`thu_chi_huy_v1`). Lần thu gồm nhiều phiếu thì huỷ cùng nhau; hoá đơn nợ lại số tiền.
+- `useDeletePayment` chỉ còn cho thanh toán kiểu cũ (trước 28/07/2026, không có lần thu): gọi `undo_invoice_payment_compat_v1` với lý do và mã yêu cầu, dọn luôn cặp phiếu tách cọc đi kèm.
 - Lỗi “đã hoàn tác”, conflict hoặc permission từ canonical phải hiển thị, không fallback sang xoá.
-- Hoàn trả hoá đơn thanh lý âm là flow EXPENSE riêng và thuộc nhóm bắt buộc duyệt; chỉ phiếu đã duyệt mới được recompute tính vào settlement.
+- Số còn hoàn được do `app_private.invoice_refund_parts_v1` tính: đã thu, trừ phần đã thành tiền thừa hoặc cấn trừ, trừ phiếu hoàn còn sống, trừ số phải thu của hoá đơn. Web đọc qua `invoice_refundable_v1` (nút **Hoàn trả khách**, trần của hộp); `reserve_invoice_refund_with_reason_v2` xét lại cùng công thức lúc ghi. Đừng lấy `paid_amount − total_amount`. Phiếu hoàn khi chuyển phòng giữ trần riêng là số đã thu.
+- Đường thu tiền khoá theo thứ tự công ty, đợt thu, hoá đơn, phiếu, sổ. Hàm mới trên đường này gọi `lock_org_for_decision_v1` ở câu khoá đầu tiên.
+- Hoàn trả lập một phiếu chi ở trạng thái Chưa chi; người giữ sổ bấm Chi ngay trong hộp vừa lập hoặc ở trang Thu chi.
 
 ## 8. Phê duyệt và quyền
 

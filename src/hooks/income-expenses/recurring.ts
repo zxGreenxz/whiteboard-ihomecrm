@@ -5,9 +5,6 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { toast } from "sonner";
 
-// (Workflow Duyệt/Bỏ duyệt đã bị loại bỏ — phiếu mặc định APPROVED khi tạo,
-//  Huỷ thì set CANCELLED qua useCancelIncomeExpense.)
-
 // Dừng lặp lại cho 1 phiếu GỐC: giữ nguyên phiếu + các phiếu con đã sinh,
 // chỉ ngừng sinh phiếu con tương lai.
 //
@@ -56,11 +53,9 @@ export type RecurringVoucherRow = { parent_id: string; child_id: string; voucher
 export type GeneratedRecurringVouchers = RecurringVoucherRow[] & { resent?: boolean };
 
 // Sinh các phiếu lặp lại tới hôm nay (RPC). TIỀN: giữ dấu «chờ đối chiếu», cách A.
-//   generate_recurring_vouchers (production 26/11/2026, md5 c63e6e44…) chỉ sinh kỳ (phiếu cha, ngày kỳ) CHƯA có phiếu con
-//   nào, kể cả phiếu con đã xoá mềm; chỉ mục duy nhất uniq_ie_repeat_child_date (repeat_parent_id, voucher_date) WHERE
-//   deleted_at IS NULL chặn phiếu con thứ hai kể cả khi hai lệnh chạy song song (mỗi phiếu con bọc EXCEPTION, trùng thì bỏ
-//   qua). Chạy lại vì thế chỉ sinh phần còn thiếu: dấu của lần gửi trước luôn được gửi lại NGAY, không chờ 2 phút, không
-//   chặn mãi. Dấu vẫn giữ để chặn bấm lần hai khi lần đầu còn chạy trong tab.
+//   generate_recurring_vouchers khoá phiếu gốc và giữ chỗ theo kỳ trong app_private.recurring_voucher_periods.
+//   Dời ngày, huỷ hoặc xoá mềm không mở lại kỳ. Nếu lập hỏng thì giao dịch con trả chỗ để lần sau thử lại.
+//   Có thể gửi lại ngay vì chỉ sinh kỳ còn thiếu. Vẫn giữ dấu chặn bấm đôi khi lần đầu còn chạy trong tab.
 export const useGenerateRecurringVouchers = () => {
   const workflow=persistentFinancialWorkflow("voucher-recurring-generate",{scope:"actor"});
   const queryClient = useQueryClient();

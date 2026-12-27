@@ -43,7 +43,7 @@ vi.mock("@/integrations/supabase/client", () => {
   return { supabase: { from: (t: string) => { db.tables.push(t); return chain(); } } };
 });
 
-import { calcContractMonths, useCommissionPrefill } from "@/hooks/useCommissionVoucher";
+import { calcContractMonths, findMatchingTier, useCommissionPrefill } from "@/hooks/useCommissionVoucher";
 import { FINANCE_SYNC_ENTRIES } from "@/hooks/realtime/finance";
 
 const CONTRACT = {
@@ -126,4 +126,12 @@ it("descriptor income_expenses không còn invalidate ['commission-prefill']", (
   expect(keys).not.toContain("commission-prefill");
   // Sàn chống rỗng: nếu bộ đọc descriptor hỏng thì câu trên đúng mà vô nghĩa.
   expect(keys.length).toBeGreaterThan(50);
+});
+
+it('gợi ý hoa hồng theo cả hai đầu mốc và chỉ kéo dài mốc có tháng kết thúc lớn nhất', () => {
+  const first = { min_months: 6, max_months: 12, rate_percent: 20 };
+  const last = { min_months: 18, max_months: 24, rate_percent: 15 };
+  const months = [5, 6, 12, 13, 15, 18, 25];
+  expect(months.map(n => findMatchingTier(n, [first])?.rate_percent)).toEqual([undefined, 20, 20, 20, 20, 20, 20]);
+  expect(months.map(n => findMatchingTier(n, [last, first])?.rate_percent)).toEqual([undefined, 20, 20, undefined, undefined, 15, 15]);
 });

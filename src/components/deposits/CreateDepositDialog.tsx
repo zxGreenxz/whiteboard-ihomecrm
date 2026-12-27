@@ -1,5 +1,7 @@
+import { useAttachmentGuard } from '@/hooks/useAttachmentGuard';
 import { ConfirmedDepositIncome } from '@/lib/depositIncomeRpc';
 import {useDepositIncomeHold} from '@/hooks/useDepositIncomeHold';
+import { useDepositPassNotice } from '@/hooks/useDepositPassNotice';
 import { DepositScheduleFields } from './DepositScheduleFields';
 import {runFinancialPending} from '@/lib/financialPendingAction';
 import {FinancialPendingError,financialPending} from '@/lib/financialPending';
@@ -47,7 +49,8 @@ import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { AlertTriangle } from "lucide-react";
 import AttachmentUpload from "@/components/income-expenses/AttachmentUpload";
-import { getSessionUser } from "@/lib/authSession";
+import { useAuth } from "@/hooks/useAuth";
+import { NO_DEPOSIT_ACCOUNT, selectDepositAccounts } from "@/lib/depositAccounts";
 import { useCreateRoomReservation } from "@/hooks/useRoomReservations";
 import { ExitHoldRoomBanner } from "@/components/contracts/ExitHoldRoomBanner";
 import { useContractExitEarlyTerms } from "@/hooks/contracts/useContractExitEarlyTerms";
@@ -117,7 +120,6 @@ const depositSchema = z.object({
   // Thưởng nóng Sale — tuỳ chọn, tạo ngay cùng lúc với phiếu cọc.
   sale_bonus_amount: z.coerce.number().min(0).optional(),
   sale_bonus_recipient: z.string().optional(),
-  sale_bonus_account_id: z.string().optional(),
   sale_bonus_account_number: z.string().optional(),
   sale_bonus_bank: z.string().optional(),
   sale_bonus_reason: z.string().max(COMMISSION_REASON_MAX).optional(),
@@ -133,12 +135,9 @@ interface CreateDepositDialogProps {
   onOpenChange: (open: boolean) => void;
   /** Mở sẵn cho một phòng (vd. phòng đang lock tạm chờ tạo phiếu). */
   initialRoomId?: string | null;
-  initialPayer?: string;
-  receiptRequestKey?: string;
-  onReceipt?: (voucherId:string)=>Promise<void>;
 }
 
-export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initialPayer, receiptRequestKey, onReceipt }: CreateDepositDialogProps) {
+export function CreateDepositDialog({ open, onOpenChange, initialRoomId }: CreateDepositDialogProps) {
   const queryClient = useQueryClient();
   const {selectedOrganizationId}=useOrganization();
   const intent = useRef<{fingerprint:string;key:string}|null>(null);
@@ -150,8 +149,9 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
   const stuckInput=useRef<Omit<CreateRoomReservationInput,'idempotencyKey'>|null>(null);
   useEffect(() => { if (!open){stuckRoom.current=null;stuckInput.current=null;} }, [open]);
   const [completed, setCompleted] = useState<{reservationId:string|null;voucherIds:string[]}|null>(null);
+  const { attachmentsBlocked, trackAttachment } = useAttachmentGuard();
   const [submitting, setSubmitting] = useState(false);
-  const [myUserId, setMyUserId] = useState<string | null>(null);
+  const myUserId = useAuth().data?.id;
   // Ảnh chứng từ giữ ngoài react-hook-form: AttachmentUpload đã tự quản lý
   // upload/xoá trên storage và chỉ trả về mảng URL — cùng khuôn CommissionVoucherModal.
   const [depositAttachments, setDepositAttachments] = useState<string[]>([]);
@@ -162,25 +162,9 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
   const roomsQuery=useRooms(undefined, { enabled: open });
   const {data:rooms=[]}=roomsQuery;
   const accountsQuery=useAccounts({ enabled: open });
-  const {data:accounts=[]}=accountsQuery;
-
-  useEffect(() => {
-    let active = true;
-    getSessionUser().then((u) => {
-      if (active) setMyUserId(u?.id ?? null);
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  // Sổ quỹ xếp sổ của chính mình lên trước — người thu cọc hầu như luôn ghi vào
-  // sổ mình giữ, nhưng vẫn thấy đủ sổ khác (kể cả sổ CỌC ảo) để chọn tay.
-  const sortedAccounts = useMemo(() => {
-    const mine = accounts.filter((a) => a.user_id === myUserId);
-    const others = accounts.filter((a) => a.user_id !== myUserId);
-    return [...mine, ...others];
-  }, [accounts, myUserId]);
+  // Chỉ sổ thật đang dùng, xếp sổ của người nhận lên trước.
+  const sortedAccounts = useMemo(() => selectDepositAccounts(accountsQuery.data ?? [], myUserId),
+    [accountsQuery.data, myUserId]);
 
   const form = useForm<DepositFormValues>({
     shouldFocusError: false,
@@ -200,7 +184,6 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
       account_id: "",
       sale_bonus_amount: 0,
       sale_bonus_recipient: "",
-      sale_bonus_account_id: "",
       sale_bonus_account_number: "",
       sale_bonus_bank: "",
       sale_bonus_reason: "",
@@ -212,15 +195,24 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
   }, [open, initialRoomId, form]);
 
   // ── Giá phòng: mặc định hệ thống, sửa tay thì đánh dấu ────────────────────
+  const accountOwner = useRef(myUserId);
+  useEffect(() => {
+    const current = form.getValues("account_id");
+    if (current && (accountOwner.current !== myUserId || !sortedAccounts.some(a => a.id === current))) {
+      form.setValue("account_id", "");
+    }
+    accountOwner.current = myUserId;
+  }, [form, myUserId, sortedAccounts]);
   const selectedRoomId = form.watch("room_id");
   const holdQuery=useDepositIncomeHold(selectedRoomId,open);
+  const pass=useDepositPassNotice(holdQuery.occupancy,form.watch('intended_move_in_on') || '');
   const loadedHold=useRef<string|null>(null);
   const loadedRevision=useRef<number|undefined>(undefined);
   useEffect(()=>{
     loadedHold.current=null;
     loadedRevision.current=undefined;
     if(open){
-      if(!form.getFieldState('customer_hint').isDirty)form.setValue('customer_hint',initialPayer??'');
+      if(!form.getFieldState('customer_hint').isDirty)form.setValue('customer_hint','');
       const previous=stuckRoom.current===selectedRoomId?stuckInput.current:null;
       loadedHold.current=previous?.expectedHoldId??null;
       loadedRevision.current=previous?.expectedRevision;
@@ -228,19 +220,19 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
       form.setValue('intended_move_in_on',previous?.intendedMoveInOn??'');
       form.setValue('topup_due_date',previous?.topupDueOn??'');
     }
-  },[selectedRoomId,open,form,initialPayer]);
+  },[selectedRoomId,open,form]);
   useEffect(()=>{
     if(!open||stuckRoom.current===selectedRoomId)return;
     const hold=holdQuery.data;
     if(!hold || loadedHold.current===hold.id)return;
     loadedHold.current=hold.id;
     loadedRevision.current=hold.revision;
-    if(!initialPayer && !form.getFieldState('customer_hint').isDirty)form.setValue('customer_hint',hold.payer??'');
+    if(!form.getFieldState('customer_hint').isDirty)form.setValue('customer_hint',hold.payer??'');
     form.setValue('hold_until',hold.hold_until??'');
     form.setValue('intended_move_in_on',hold.intended_move_in_on??'');
     form.setValue('topup_due_date',hold.topup_due_on??'');
     if(hold.deposit_target!==null)form.setValue('deposit_target',hold.deposit_target);
-  },[open,holdQuery.data,form,initialPayer]);
+  },[open,holdQuery.data,form]);
   // Phòng đang chờ khách tự tìm sang phòng: khách cọc là khách nhận, không có thưởng sale (máy chủ cũng chặn).
   const exitTermsQuery = useContractExitEarlyTerms(selectedRoomId ? { roomId: selectedRoomId } : null, open && !!selectedRoomId);
   const selfFoundHold = !!exitTermsQuery.data?.some(row => row.pending_link && row.early_reason === 'SELF_FOUND');
@@ -286,9 +278,10 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
     !!topupDue && !!holdUntil && (diffDaysISO(topupDue, holdUntil) ?? 0) > 0;
 
   const onSubmit = async (data: DepositFormValues) => {
-    if (submitting || completed || roomsQuery.isError || roomsQuery.isLoading || accountsQuery.isError || accountsQuery.isLoading) return;
+    if (attachmentsBlocked || submitting || completed || roomsQuery.isError || roomsQuery.isLoading || accountsQuery.isError || accountsQuery.isLoading) return;
     if(holdQuery.destinationChanged){setSubmitError('Lượt giữ chỗ đã đổi. Mở lại phiếu để chọn đúng lượt thu.');return;}
     if(holdQuery.isLoading||holdQuery.isError){setSubmitError('Chưa tải được đợt giữ chỗ của phòng.');return;}
+    if(pass.error){setSubmitError(pass.error);return;}
     setSubmitError(null);
     setSubmitting(true);
     try {
@@ -300,7 +293,7 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
       // Sổ quỹ do người tạo CHỌN (quyết định chủ 20/08/2026) — không còn đường
       // tự lấy sổ mặc định / sổ CỌC ảo ngầm.
       const accId: string = data.account_id;
-      if (!accId) {
+      if (!sortedAccounts.some(a => a.id === accId)) {
         throw new Error("Chưa chọn sổ quỹ ghi cọc.");
       }
 
@@ -325,6 +318,7 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
       const itemDesc = extras.length ? extras.join(" · ") : null;
 
       const input:Omit<CreateRoomReservationInput,'idempotencyKey'>={
+        ...(pass.notice ? {passNotice:pass.notice} : {}),
         roomId:data.room_id,expectedHoldId:loadedHold.current,expectedRevision:loadedRevision.current,customerHint:data.customer_hint,holdUntil:data.hold_until||null,
         intendedMoveInOn:data.intended_move_in_on||null,topupDueOn:data.topup_due_date||null,depositTarget:data.deposit_target??null,notes:data.notes||null,
         receipt:{amount:data.amount,accountId:accId,voucherDate:data.deposit_date,name,description:itemDesc,attachments:depositAttachments},
@@ -345,7 +339,7 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
       let resend=false;
       const {reservation:createdReservation,recoveredVoucherId}=await runFinancialPending({namespace:"deposit-create",userId:myUserId??"",organizationId:selectedOrganizationId??"",businessKey:data.room_id},async progress=>{
         let reservation;
-        try{reservation=await createReservation.mutateAsync({...input,idempotencyKey:receiptRequestKey??progress.requestKey});}
+        try{reservation=await createReservation.mutateAsync({...input,idempotencyKey:progress.requestKey});}
         catch(error){
           if(voucherOutcomeUnknown(error))stuckInput.current=input;
           if(resend&&String((error as {code?:unknown}|null)?.code??'')==='23505')throw new FinancialAlreadyRecordedError('Cọc giữ chỗ của phòng này đã được tạo ở lần gửi trước (nội dung lúc đó khác nội dung đang lưu). Mở Quản lý cọc để kiểm tra trước khi tạo lại.');
@@ -375,10 +369,6 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
       const bonusAmt = selfFoundHold ? 0 : Number(data.sale_bonus_amount) || 0;
       const depositId = recoveredVoucherId ?? (createdReservation && 'writtenVoucherId' in createdReservation ? createdReservation.writtenVoucherId as string : null) ??
         (createdReservation?.receipts.length===1 ? createdReservation.receipts[0].source_voucher_id : null);
-      if(onReceipt && depositId){
-        try{await onReceipt(depositId);}
-        catch{partialMessages.push('Đã lưu phiếu thu. Mở lại khách hẹn để hoàn tất chuyển trạng thái.');}
-      }
 
       // Reservation terms and voucher projections are saved atomically by
       // create_room_reservation_v1; no second writer can overwrite them here.
@@ -391,7 +381,6 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
             recipient: data.sale_bonus_recipient || undefined,
             accountNumber: data.sale_bonus_account_number || undefined,
             bank: data.sale_bonus_bank || undefined,
-            accountId: data.sale_bonus_account_id || null,
             attachments: bonusAttachments,
           });
           if (!r?.voucherId) throw new TypeError("Chưa nhận được mã phiếu thưởng Sale");
@@ -580,7 +569,7 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
                 />
 
               </div>
-              <DepositScheduleFields destinationChanged={holdQuery.destinationChanged} targetHold={selectedRoomId ? holdQuery.data : undefined} key={(selectedRoomId??'') + (holdQuery.data?.id??'')} voucherDate={depositDate}
+              <DepositScheduleFields pass={pass} destinationChanged={holdQuery.destinationChanged} targetHold={selectedRoomId ? holdQuery.data : undefined} key={(selectedRoomId??'') + (holdQuery.data?.id??'')} voucherDate={depositDate}
                 value={{holdUntil:holdUntil || '',moveIn:form.watch('intended_move_in_on') || '',topup:topupDue || ''}}
                 onChange={next=>{
                   form.setValue('hold_until',next.holdUntil,{shouldDirty:true});
@@ -710,6 +699,9 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
                         ))}
                       </SelectContent>
                     </Select>
+                    {accountsQuery.data && !accountsQuery.isError && !sortedAccounts.length && (
+                      <p className="text-sm text-muted-foreground">{NO_DEPOSIT_ACCOUNT}</p>
+                    )}
                     <FormMessage />
                   </FormItem>
                 )}
@@ -752,6 +744,7 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
                   </span>
                 </div>
                 <AttachmentUpload
+                  onPendingChange={trackAttachment}
                   attachments={depositAttachments}
                   onChange={setDepositAttachments}
                   userId={myUserId ?? ""}
@@ -760,7 +753,7 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
               </div>
 
               {/* Thưởng nóng Sale — tạo ngay cùng phiếu cọc.
-                  Để trống thì không tạo gì. Phiếu thưởng ra ở trạng thái CHỜ DUYỆT,
+                  Để trống thì không tạo gì. Phiếu thưởng ra ở trạng thái Chưa chi,
                   và khi hợp đồng của phiếu cọc này được ký thì màn hình ký sẽ tự
                   biết là đã thưởng rồi. */}
               {selfFoundHold && <p className="rounded-md border p-3 text-sm text-muted-foreground" data-testid="deposit-no-sale-bonus">
@@ -853,39 +846,6 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
                   />
                 </div>
 
-                {/* Sổ quỹ chi thưởng — để trống được: chi thưởng có thể ra từ quỹ
-                    khác quỹ nhận cọc, và người duyệt mới là người biết quỹ nào. */}
-                <FormField
-                  control={form.control}
-                  name="sale_bonus_account_id"
-                  render={({ field }) => (
-                    <FormItem>
-                      <FormLabel className="text-xs">
-                        Sổ quỹ chi thưởng{" "}
-                        <span className="font-normal text-muted-foreground">
-                          (tuỳ chọn)
-                        </span>
-                      </FormLabel>
-                      <Select onValueChange={field.onChange} value={field.value ?? ""}>
-                        <FormControl>
-                          <SelectTrigger>
-                            <SelectValue placeholder="Chưa chọn — điền sau khi duyệt" />
-                          </SelectTrigger>
-                        </FormControl>
-                        <SelectContent>
-                          {sortedAccounts.map((acc) => (
-                            <SelectItem key={acc.id} value={acc.id}>
-                              {acc.name}
-                              {acc.code ? ` (${acc.code})` : ""}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-
                 <div className="space-y-2">
                   <div className="text-xs font-medium">
                     Ảnh chứng từ thưởng{" "}
@@ -894,6 +854,7 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
                     </span>
                   </div>
                   <AttachmentUpload
+                    onPendingChange={trackAttachment}
                     attachments={bonusAttachments}
                     onChange={setBonusAttachments}
                     userId={myUserId ?? ""}
@@ -902,7 +863,7 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
                 </div>
 
                 <p className="text-[11px] text-muted-foreground">
-                  Phiếu thưởng tạo ra ở trạng thái <strong>chờ duyệt</strong>. Mỗi phiếu cọc
+                  Phiếu thưởng tạo ra ở trạng thái <strong>Chưa chi</strong>. Mỗi phiếu cọc
                   chỉ thưởng một lần — khi ký hợp đồng, ô thưởng bên đó sẽ tự tô xám.
                 </p>
               </div>
@@ -916,7 +877,7 @@ export function CreateDepositDialog({ open, onOpenChange, initialRoomId, initial
                 >
                   Hủy
                 </Button>
-                <Button type="submit" disabled={submitting || !!completed || roomsQuery.isError || roomsQuery.isLoading || accountsQuery.isError || accountsQuery.isLoading}>
+                <Button type="submit" disabled={attachmentsBlocked || submitting || !!completed || roomsQuery.isError || roomsQuery.isLoading || accountsQuery.isError || accountsQuery.isLoading}>
                   {submitting ? "Đang tạo..." : "Tạo cọc & giữ chỗ"}
                 </Button>
               </div>

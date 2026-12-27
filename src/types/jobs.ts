@@ -51,6 +51,7 @@ export interface Job {
   assignee_id: string | null;
   assignee_name: string | null;
   deadline: string | null;
+  held_reason?: string | null;
   status: JobStatus;
   attachments: string[] | null;
   completion_time: string | null;

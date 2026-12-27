@@ -5,11 +5,11 @@ import {
   deriveInvoiceDepositDue,
   planInvoiceCollection,
   recordInvoiceCollectionV5,
-  reverseInvoicePaymentBySource,
+  undoLegacyInvoicePayment,
   type CollectionRpcInvoker,
   type InvoiceCollectionTenderInput,
   type RecordInvoiceCollectionInput,
-  type ReversePaymentRpcInvoker,
+  type UndoLegacyPaymentRpcInvoker,
 } from "../paymentRecordRpc";
 
 const COLLECTION_INPUT: RecordInvoiceCollectionInput = {
@@ -309,79 +309,30 @@ describe("collection planning", () => {
   });
 });
 
-describe("reverse routing", () => {
-  it("reverses a V5 collection directly", async () => {
-    const rpc = vi.fn().mockResolvedValue({ data: { status: "REVERSED" }, error: null }) as unknown as ReversePaymentRpcInvoker;
-    const outcome = await reverseInvoicePaymentBySource(rpc, {
-      payment_id: "payment-1",
-      collection_id: "collection-1",
-      reversal_date: "2026-07-21",
-      reason: "Hoàn tác từ giao diện",
-      idempotency_key: "reverse-collection-0001",
-    });
-    expect(outcome.source).toBe("COLLECTION");
-    expect(rpc).toHaveBeenCalledWith("reverse_invoice_collection_v5", expect.objectContaining({
-      p_collection_id: "collection-1",
-    }));
+describe("hoàn tác thanh toán kiểu cũ", () => {
+  const goi = { payment_id: "payment-old", reason: "Hoàn tác payment cũ", idempotency_key: "reverse-payment-0001" };
+
+  it("gọi đúng một cửa với đúng nguồn, lý do, mã yêu cầu", async () => {
+    const rpc = vi.fn().mockResolvedValue({ data: { mode: "REVERSED" }, error: null }) as unknown as UndoLegacyPaymentRpcInvoker;
+    await expect(undoLegacyInvoicePayment(rpc, goi)).resolves.toEqual({ mode: "REVERSED" });
     expect(rpc).toHaveBeenCalledTimes(1);
-  });
-
-  it("reverses a pure-credit collection without requiring a payment row", async () => {
-    const rpc = vi.fn().mockResolvedValue({ data: { status: "REVERSED" }, error: null }) as unknown as ReversePaymentRpcInvoker;
-    const outcome = await reverseInvoicePaymentBySource(rpc, {
-      payment_id: null,
-      collection_id: "collection-credit-only",
-      reversal_date: "2026-07-21",
-      reason: "Hoàn tác tender chỉ giữ credit",
-      idempotency_key: "reverse-credit-only-0001",
-    });
-    expect(outcome.source).toBe("COLLECTION");
-    expect(rpc).toHaveBeenCalledWith("reverse_invoice_collection_v5", {
-      p_collection_id: "collection-credit-only",
-      p_reversal_date: "2026-07-21",
-      p_reason: "Hoàn tác tender chỉ giữ credit",
-      p_idempotency_key: "reverse-credit-only-0001",
-    });
-  });
-
-  it("uses the compat undo adapter only for a legacy payment", async () => {
-    const rpc = vi.fn().mockResolvedValue({ data: { reversed: true }, error: null }) as unknown as ReversePaymentRpcInvoker;
-    const outcome = await reverseInvoicePaymentBySource(rpc, {
-      payment_id: "payment-old",
-      collection_id: null,
-      reversal_date: "2026-07-21",
-      reason: "Hoàn tác payment cũ",
-      idempotency_key: "reverse-payment-0001",
-    });
-    expect(outcome.source).toBe("LEGACY_PAYMENT");
-    expect(rpc).toHaveBeenCalledWith("undo_invoice_payment_compat_v1", expect.objectContaining({
+    expect(rpc).toHaveBeenCalledWith("undo_invoice_payment_compat_v1", {
       p_payment_id: "payment-old",
-    }));
-    expect(rpc).toHaveBeenCalledTimes(1);
+      p_reason: "Hoàn tác payment cũ",
+      p_idempotency_key: "reverse-payment-0001",
+    });
   });
 
-  it("propagates permission errors without another route", async () => {
+  it("trả nguyên lỗi quyền, không thử đường khác", async () => {
     const error = { code: "42501", message: "Không có quyền hoàn tác" };
-    const rpc = vi.fn().mockResolvedValue({ data: null, error }) as unknown as ReversePaymentRpcInvoker;
-    await expect(reverseInvoicePaymentBySource(rpc, {
-      payment_id: "payment-1",
-      collection_id: "collection-1",
-      reversal_date: "2026-07-21",
-      reason: "Hoàn tác từ giao diện",
-      idempotency_key: "reverse-collection-0001",
-    })).rejects.toBe(error);
+    const rpc = vi.fn().mockResolvedValue({ data: null, error }) as unknown as UndoLegacyPaymentRpcInvoker;
+    await expect(undoLegacyInvoicePayment(rpc, goi)).rejects.toBe(error);
     expect(rpc).toHaveBeenCalledTimes(1);
   });
 
-  it("rejects a legacy reversal without a payment source", async () => {
-    const rpc = vi.fn() as unknown as ReversePaymentRpcInvoker;
-    await expect(reverseInvoicePaymentBySource(rpc, {
-      payment_id: "   ",
-      collection_id: null,
-      reversal_date: "2026-07-21",
-      reason: "Hoàn tác payment cũ bị thiếu nguồn",
-      idempotency_key: "reverse-missing-source-0001",
-    })).rejects.toThrow(/collection_id hoặc payment_id legacy/);
+  it.each([{ payment_id: "   " }, { reason: "ngắn" }])("thiếu nguồn hoặc lý do thì không gọi máy chủ: %j", async (thieu) => {
+    const rpc = vi.fn() as unknown as UndoLegacyPaymentRpcInvoker;
+    await expect(undoLegacyInvoicePayment(rpc, { ...goi, ...thieu })).rejects.toThrow();
     expect(rpc).not.toHaveBeenCalled();
   });
 });

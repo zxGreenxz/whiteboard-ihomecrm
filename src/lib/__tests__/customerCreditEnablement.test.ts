@@ -5,6 +5,15 @@ import { describe, expect, it } from 'vitest';
 const read = (path: string) => readFileSync(path, 'utf8');
 
 describe('customer credit client enablement', () => {
+  it('dùng cùng một nút trả lại tiền dư ở cả ba màn và hai bố cục', () => {
+    for (const path of [
+      'invoices/InvoiceDetailView.tsx', 'invoices/InvoiceDetailMobile.tsx', 'thu-tien/CollectDrawer.tsx',
+      'contracts/detail/desktop/ContractFinanceCard.tsx', 'contracts/detail/ContractInfoTab.tsx',
+    ]) expect(read('src/components/' + path)).toContain('<CustomerCreditRefund ');
+    for (const form of ['GenerateInvoiceDialog', 'ExcelInvoiceDialog']) {
+      expect(read('src/components/invoices/' + form + '.tsx')).toContain('onCreditRefund(');
+    }
+  });
   it('does not keep temporary client-side credit locks after the canonical route is enabled', () => {
     for (const path of [
       'src/hooks/useInvoicePayments.ts',

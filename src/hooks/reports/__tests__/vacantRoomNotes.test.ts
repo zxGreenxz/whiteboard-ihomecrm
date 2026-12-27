@@ -1,29 +1,57 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-// Giả lập PostgREST theo TÊN BẢNG: lọc eq/neq/in đơn giản + phân trang theo range,
-// ghi lại chuỗi lệnh để kiểm order('id') và range. Số liệu giả, không phải dữ liệu thật.
+// Giả lập PostgREST cho MỘT lệnh `rooms` nhúng quan hệ: hợp đồng theo phòng, thanh lý + hoá đơn theo hợp đồng, chuyển
+// phòng theo phòng cũ. Bộ lọc `bảng.cột` áp cho đúng quan hệ nhúng đó. Số liệu giả, không phải dữ liệu thật.
 const mocks = vi.hoisted(() => {
   type Row = Record<string, unknown>;
   type Op = [string, unknown[]];
   const state = {
     tables: {} as Record<string, Row[]>,
-    errors: {} as Record<string, unknown>,
+    error: null as unknown,
+    /** Trần dòng của server (max-rows). */
+    cap: 1000,
+    /** Quan hệ không đọc được: PostgREST trả thiếu trường. */
+    missing: '',
     calls: [] as { table: string; ops: Op[] }[],
   };
+  const filtered = (rows: Row[], ops: Op[], path: string) => ops.reduce((left, [op, args]) => {
+    const full = String(args[0]);
+    const at = full.lastIndexOf('.');
+    if (full.slice(0, Math.max(at, 0)) !== path) return left;
+    const column = full.slice(at + 1);
+    if (op === 'eq') return left.filter((r) => r[column] === args[1]);
+    if (op === 'neq') return left.filter((r) => r[column] !== args[1]);
+    if (op === 'is') return left.filter((r) => (r[column] ?? null) === args[1]);
+    if (op === 'in') return left.filter((r) => (args[1] as unknown[]).includes(r[column]));
+    return left;
+  }, rows);
   const from = (table: string) => {
     const call = { table, ops: [] as Op[] };
     state.calls.push(call);
     const resolve = () => {
-      if (state.errors[table]) return { data: null, error: state.errors[table] };
-      let rows = state.tables[table] ?? [];
-      let range: [number, number] | null = null;
-      for (const [op, args] of call.ops) {
-        if (op === 'eq') rows = rows.filter((r) => r[args[0] as string] === args[1]);
-        if (op === 'neq') rows = rows.filter((r) => r[args[0] as string] !== args[1]);
-        if (op === 'in') rows = rows.filter((r) => (args[1] as unknown[]).includes(r[args[0] as string]));
-        if (op === 'range') range = [args[0] as number, args[1] as number];
-      }
-      return { data: range ? rows.slice(range[0], range[1] + 1) : rows, error: null };
+      if (state.error) return { data: null, error: state.error, count: null };
+      const { ops } = call;
+      const all = filtered(state.tables[table] ?? [], ops, '').map((r) => {
+        const row: Row = {
+          ...r,
+          contracts: filtered(state.tables.contracts, ops, 'contracts').filter((c) => c.room_id === r.id).map((c) => {
+            const contract: Row = {
+              ...c,
+              contract_terminations: state.tables.contract_terminations.find((t) => t.contract_id === c.id) ?? null,
+              invoices: filtered(state.tables.invoices, ops, 'contracts.invoices').filter((i) => i.contract_id === c.id),
+            };
+            delete contract[state.missing];
+            return contract;
+          }),
+          contract_transfers: filtered(state.tables.contract_transfers, ops, 'contract_transfers')
+            .filter((t) => t.old_room_id === r.id),
+        };
+        delete row[state.missing];
+        return row;
+      });
+      const range = ops.find(([op]) => op === 'range')?.[1] as [number, number];
+      const wantsCount = ops.some(([op, args]) => op === 'select' && (args[1] as { count?: string } | undefined)?.count === 'exact');
+      return { data: all.slice(range[0], Math.min(range[1] + 1, range[0] + state.cap)), error: null, count: wantsCount ? all.length : null };
     };
     const chain: Record<string, unknown> = new Proxy({}, {
       get: (_t, name: string) => {
@@ -63,7 +91,7 @@ const invoice = (id: string, contract_id: string, total: number, paid: number, e
 
 beforeEach(() => {
   mocks.state.calls = [];
-  mocks.state.errors = {};
+  Object.assign(mocks.state, { error: null, cap: 1000, missing: '' });
   mocks.state.tables = {
     rooms: ['r1', 'r2', 'r3', 'r4', 'r5'].map(room),
     contracts: [
@@ -147,9 +175,8 @@ describe('useVacantRoomNotes — HĐ kết thúc giữa tháng chưa thanh lý (
   });
 
   it('không cờ khi đã có thanh lý và có hoá đơn cuối', async () => {
-    mocks.state.tables.contract_terminations.push({
-      contract_id: 'c5', termination_type: 'NORMAL', termination_date: '2026-10-03', actual_move_out_date: null, status: 'DRAFT',
-    });
+    // Một hợp đồng chỉ có một bản ghi thanh lý (idx_terminations_unique_contract).
+    Object.assign(mocks.state.tables.contract_terminations.find((t) => t.contract_id === 'c5')!, { status: 'DRAFT' });
     mocks.state.tables.invoices.push(invoice('i5', 'c5', 600_000, 0));
     const notes = await run({ includeEndedContracts: true });
     expect(notes.has('ended:c5')).toBe(false);
@@ -162,27 +189,38 @@ describe('useVacantRoomNotes — HĐ kết thúc giữa tháng chưa thanh lý (
   });
 });
 
-describe('useVacantRoomNotes — đọc đủ dòng (F57)', () => {
-  it('rooms/contracts/invoices phân trang bằng range + order("id"), không cắt ở 4999', async () => {
-    await run();
-    for (const table of ['rooms', 'contracts', 'invoices']) {
-      const calls = mocks.state.calls.filter((c) => c.table === table);
-      // Trang 1 có dữ liệu ⇒ phải hỏi tiếp trang 2 (rỗng) rồi mới dừng.
-      expect(calls.length).toBeGreaterThanOrEqual(2);
-      for (const c of calls) {
-        expect(c.ops).toContainEqual(['order', ['id', { ascending: true }]]);
-        const range = c.ops.find(([op]) => op === 'range');
-        expect(range?.[1][1] as number - (range?.[1][0] as number)).toBe(999);
-      }
-    }
-    const invoiceCall = mocks.state.calls.find((c) => c.table === 'invoices');
-    expect(invoiceCall?.ops).toContainEqual(['eq', ['billing_month', '2026-10']]);
-    expect(invoiceCall?.ops).toContainEqual(['neq', ['status', 'CANCELLED']]);
+describe('useVacantRoomNotes — một lệnh, đọc đủ dòng (F57)', () => {
+  it('mở báo cáo chỉ tốn MỘT lệnh, lọc hoá đơn đúng kỳ và bỏ hoá đơn huỷ', async () => {
+    await run({ includeEndedContracts: true }, ['b1']);
+    expect(mocks.state.calls.map((c) => c.table)).toEqual(['rooms']);
+    const { ops } = mocks.state.calls[0];
+    expect(ops).toContainEqual(['in', ['building_id', ['b1']]]);
+    expect(ops).toContainEqual(['eq', ['contracts.invoices.billing_month', '2026-10']]);
+    expect(ops).toContainEqual(['neq', ['contracts.invoices.status', 'CANCELLED']]);
+    expect(ops).toContainEqual(['is', ['contracts.deleted_at', null]]);
+    expect(ops).toContainEqual(['is', ['contracts.invoices.deleted_at', null]]);
+    expect(ops).toContainEqual(['in', ['contract_transfers.status', ['APPROVED', 'COMPLETED']]]);
   });
 
-  it('lỗi đọc hoá đơn thì báo lỗi, không coi là "chưa có hoá đơn"', async () => {
+  it('server cắt trang thì đọc tiếp tới đủ tổng số phòng, kết quả không đổi', async () => {
+    const whole = await run({ includeEndedContracts: true });
+    mocks.state.calls = [];
+    mocks.state.cap = 2;
+    expect(await run({ includeEndedContracts: true })).toEqual(whole);
+    // 5 phòng, mỗi trang 2 ⇒ 3 lệnh, không thêm lệnh đọc trang rỗng.
+    expect(mocks.state.calls.map((c) => c.ops.find(([op]) => op === 'range')?.[1])).toEqual([[0, 999], [2, 1001], [4, 1003]]);
+    for (const c of mocks.state.calls) expect(c.ops).toContainEqual(['order', ['id', { ascending: true }]]);
+  });
+
+  it('lỗi đọc thì báo lỗi', async () => {
     const error = { code: '42501', message: 'denied' };
-    mocks.state.errors.invoices = error;
+    mocks.state.error = error;
     await expect(run()).rejects.toBe(error);
   });
+
+  it.each(['contracts', 'invoices', 'contract_transfers'])(
+    'thiếu quan hệ %s thì báo chưa đủ, không coi là "chưa có hoá đơn" hay "phòng trống"', async (relation) => {
+      mocks.state.missing = relation;
+      await expect(run()).rejects.toThrow('Không tải đủ');
+    });
 });

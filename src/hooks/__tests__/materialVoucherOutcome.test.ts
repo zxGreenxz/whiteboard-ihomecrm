@@ -44,8 +44,8 @@ it.each([['phiếu nhập', useCreateMaterialPurchase, 'material_purchases', 'ma
 });
 
 it.each([['phiếu nhập', useMaterialPurchases], ['phiếu kiểm kê', useMaterialAdjustments]])('%s query null không giả danh sách rỗng', async (_label, hook) => {
-  const chain = { select: vi.fn(), order: vi.fn(), then: (resolve: (x: unknown) => void) => resolve({ data: null, error: null }) };
-  chain.select.mockReturnValue(chain); chain.order.mockReturnValue(chain); io.from.mockReturnValue(chain);
+  const chain = { select: vi.fn(), order: vi.fn(), range: vi.fn(), then: (resolve: (x: unknown) => void) => resolve({ data: null, error: null }) };
+  chain.select.mockReturnValue(chain); chain.order.mockReturnValue(chain); chain.range.mockReturnValue(chain); io.from.mockReturnValue(chain);
   await expect((hook() as unknown as { queryFn: () => Promise<unknown> }).queryFn()).rejects.toThrow('Chưa xác nhận');
 });
 

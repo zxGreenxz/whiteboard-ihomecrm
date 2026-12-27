@@ -90,7 +90,7 @@ const IncomeExpenseTypeList = ({
             <div className="mt-1 flex flex-wrap gap-1">
               {type.system_only && <Badge variant="outline" className="text-[11px] font-normal">Hệ thống</Badge>}
               {!type.system_only && type.manual_hidden && <Badge variant="outline" className="text-[11px] font-normal">Ẩn khi lập tay</Badge>}
-              {type.quick_entry_hidden && <Badge variant="outline" className="text-[11px] font-normal">Ẩn Báo chi nhanh</Badge>}
+              {type.quick_entry_hidden && <Badge variant="outline" className="text-[11px] font-normal">Ẩn ghi nhanh</Badge>}
             </div>
           )}
         </TableCell>
@@ -158,7 +158,7 @@ const IncomeExpenseTypeList = ({
   return (
     <div className="space-y-3">
       <div className="bg-white rounded-lg border">
-        <Table>
+        <Table phoneCards>
           {header}
           <TableBody>
             {sections.map((section) => (
@@ -195,7 +195,7 @@ const IncomeExpenseTypeList = ({
               Ẩn khỏi mọi ô chọn; phiếu cũ vẫn giữ hạng mục này. Mục đã gộp được báo cáo cộng vào hạng mục đích.
             </p>
             <div className="mt-2 bg-white rounded-lg border">
-              <Table>
+              <Table phoneCards>
                 {header}
                 <TableBody>{archived.map(renderRow)}</TableBody>
               </Table>

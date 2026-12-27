@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "e2e-fleet",
+  "jwtCases": 0,
+  "status": "passed",
+  "commit": "cdf1f4012116e26b2f6a1c76eaf0681535fb36b3",
+  "fleetTree": "9bff2ef04e30c26741502f06ead04f855e6fc1fb",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "cdf1f4012116e26b2f6a1c76eaf0681535fb36b3",
+  "actor": {
+    "gitUser": "zxGreenxz",
+    "agent": "codex"
+  },
+  "reportSha256": "a1247944d4eed3964fc584b109ac45fe2adfde65991e821b2cf7060be0acb68f",
+  "runner": {
+    "node": "v22.20.0",
+    "playwright": "1.61.1"
+  },
+  "runId": "44a6521c-7aa6-484a-bb2c-bd9dad0e403f",
+  "startedAt": "2026-12-25T18:17:14.574Z",
+  "completedAt": "2026-12-25T18:19:57.546Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/capability-route-smoke.spec.ts",
+      "tests": 24,
+      "passed": 24,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    {
+      "file": ".e2e-fleet/specs/retired-finance-reports.spec.ts",
+      "tests": 3,
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}

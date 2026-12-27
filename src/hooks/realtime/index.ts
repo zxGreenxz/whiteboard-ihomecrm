@@ -1,10 +1,10 @@
 import { REALTIME_SYNC_TABLES, type SyncTable } from "@/lib/realtime/syncTables";
-import type { BusinessPerformanceInvalidationRule, SyncEntry } from "./types";
+import type { SyncEntry } from "./types";
 import { CONTRACT_SYNC_ENTRIES } from "./contracts";
 import { FINANCE_SYNC_ENTRIES } from "./finance";
 import { OPERATIONS_SYNC_ENTRIES } from "./operations";
 
-export type { BusinessPerformanceInvalidationRule, BusinessPerformanceSubtype, SyncEntry } from "./types";
+export type { SyncEntry } from "./types";
 
 /**
  * Gom descriptor của mọi miền.
@@ -20,22 +20,30 @@ export type { BusinessPerformanceInvalidationRule, BusinessPerformanceSubtype, S
  *   đối chiếu với publication thật). Ba nguồn phải khớp: bảng được publish, bảng
  *   hub đăng ký, và bảng có descriptor.
  */
-/** Dependencies of the settlement read models; independent of the fee grids. */
+// Hub được nạp ngay khi mở app. Dùng chung các nhóm khoá theo đúng thứ tự làm mới.
+const voucherChecks = ['vouchers', 'lifecycle', 'profit-commission-checks'] as const;
+const movements = ['vouchers', 'movements', 'lifecycle'] as const;
+const movementsWithCommission = [...movements, 'commission-basis', 'profit-commission-checks'] as const;
+
 export const CONTRACT_SETTLEMENT_INVALIDATION_RULES: Partial<Record<SyncTable, readonly string[]>> = {
-  income_expenses: ['vouchers', 'lifecycle', 'profit-commission-checks'],
-  income_expense_items: ['vouchers', 'lifecycle', 'profit-commission-checks'],
+  income_expenses: voucherChecks,
+  income_expense_items: voucherChecks,
   income_expense_supplements: ['supplements'],
   invoices: ['lifecycle', 'profit-commission-checks'],
   payments: ['lifecycle'],
   accounts: ['vouchers', 'lifecycle'],
-  contracts: ['vouchers', 'movements', 'lifecycle', 'commission-basis', 'profit-commission-checks'],
-  contract_terminations: ['vouchers', 'movements', 'lifecycle'],
-  contract_transfers: ['vouchers', 'movements', 'lifecycle'],
-  reservation_deposit_settlements: ['vouchers', 'movements', 'lifecycle'],
-  rooms: ['vouchers', 'movements', 'lifecycle', 'commission-basis', 'profit-commission-checks'],
-  buildings: ['org-of-buildings', 'vouchers', 'movements', 'lifecycle', 'commission-basis', 'profit-commission-checks'],
-  customers: ['vouchers', 'movements', 'lifecycle'],
+  contracts: movementsWithCommission,
+  contract_terminations: movements,
+  contract_transfers: movements,
+  reservation_deposit_settlements: movements,
+  rooms: movementsWithCommission,
+  buildings: ['org-of-buildings', ...movementsWithCommission],
+  customers: movements,
 };
+
+const refundAndCommission = ['termination-refund-facts', 'commission-voucher-facts'] as const;
+const refundAndCash = ['termination-refund-facts', 'room-cash-lifecycle'] as const;
+const allSettlementFacts = [...refundAndCommission, 'room-cash-lifecycle'] as const;
 
 /**
  * Voucher detail RPCs are also mounted by the settlement modals.
@@ -44,18 +52,18 @@ export const CONTRACT_SETTLEMENT_INVALIDATION_RULES: Partial<Record<SyncTable, r
  * subtype 'contract-settlement' để lane chạy lại không đọc cache cũ.
  */
 export const SETTLEMENT_FACTS_INVALIDATION_RULES: Partial<Record<SyncTable, readonly string[]>> = {
-  income_expenses: ['termination-refund-facts', 'commission-voucher-facts', 'room-cash-lifecycle'],
-  income_expense_items: ['termination-refund-facts', 'commission-voucher-facts', 'room-cash-lifecycle'],
-  contracts: ['termination-refund-facts', 'commission-voucher-facts', 'room-cash-lifecycle'],
-  contract_terminations: ['termination-refund-facts', 'room-cash-lifecycle'],
-  contract_transfers: ['termination-refund-facts', 'room-cash-lifecycle'],
+  income_expenses: allSettlementFacts,
+  income_expense_items: allSettlementFacts,
+  contracts: allSettlementFacts,
+  contract_terminations: refundAndCash,
+  contract_transfers: refundAndCash,
   reservation_deposit_settlements: ['termination-refund-facts'],
-  invoices: ['termination-refund-facts', 'room-cash-lifecycle'],
-  payments: ['termination-refund-facts', 'room-cash-lifecycle'],
-  accounts: ['termination-refund-facts', 'commission-voucher-facts'],
-  rooms: ['termination-refund-facts', 'commission-voucher-facts'],
-  buildings: ['termination-refund-facts', 'commission-voucher-facts'],
-  customers: ['termination-refund-facts', 'commission-voucher-facts'],
+  invoices: refundAndCash,
+  payments: refundAndCash,
+  accounts: refundAndCommission,
+  rooms: refundAndCommission,
+  buildings: refundAndCommission,
+  customers: refundAndCommission,
 };
 
 export const SYNC_ENTRIES: readonly SyncEntry[] = [
@@ -90,49 +98,3 @@ export function duplicatedTables(): string[] {
   for (const e of SYNC_ENTRIES) dem.set(e.table, (dem.get(e.table) ?? 0) + 1);
   return [...dem.entries()].filter(([, n]) => n > 1).map(([t]) => t);
 }
-
-const BUSINESS_PERFORMANCE_OCCUPANCY_RULES = [
-  { subtype: "snapshot" },
-  { subtype: "occupancy-snapshot" },
-  { subtype: "upcoming-vacancy" },
-  { subtype: "occupancy-trend-12m" },
-] as const satisfies readonly BusinessPerformanceInvalidationRule[];
-
-/**
- * Luật invalidate riêng cho nhóm key ["business-performance", …].
- *
- * Giữ Ở ĐÂY chứ không rải theo miền: một thay đổi ở `buildings` phải đánh vào
- * `pnl` lẫn `organizations` lẫn cả bốn luật occupancy, tức luật này vốn CẮT NGANG
- * các miền. Rải nó ra sẽ buộc mỗi miền biết về nhóm key của miền khác.
- */
-export const BUSINESS_PERFORMANCE_INVALIDATION_RULES = {
-  // 21/10/2026 (RT-HUB-11): thêm bốn subtype của useBusinessPerformanceGatedData
-  // — trên cùng một trang, ô pnl/snapshot đã nhảy số còn hoà vốn, nhóm tuổi hoá
-  // đơn, tiền đã thu, cơ cấu chi vẫn giữ số cũ tới hết staleTime.
-  invoices: [
-    { subtype: "pnl", basis: "ACCRUAL" },
-    { subtype: "snapshot" },
-    { subtype: "break-even" },
-    { subtype: "invoice-cohort" },
-    { subtype: "cash-received" },
-  ],
-  income_expenses: [
-    { subtype: "pnl" },
-    { subtype: "break-even" },
-    { subtype: "category-breakdown" },
-  ],
-  // payments.reversed_at đổi tiền đã thu và tuổi nợ, không đổi hoá đơn gốc.
-  payments: [
-    { subtype: "cash-received" },
-    { subtype: "invoice-cohort" },
-  ],
-  contracts: BUSINESS_PERFORMANCE_OCCUPANCY_RULES,
-  rooms: BUSINESS_PERFORMANCE_OCCUPANCY_RULES,
-  buildings: [
-    { subtype: "organizations" },
-    { subtype: "pnl" },
-    ...BUSINESS_PERFORMANCE_OCCUPANCY_RULES,
-  ],
-} as const satisfies Partial<
-  Record<SyncTable, readonly BusinessPerformanceInvalidationRule[]>
->;

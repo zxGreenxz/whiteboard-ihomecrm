@@ -188,7 +188,7 @@ function GroupsTable({
         </div>
       ) : (
         <div className="max-h-[520px] overflow-auto">
-          <Table>
+          <Table phoneCards>
             <TableHeader>
               <TableRow>
                 <TableHead>Thông điệp</TableHead>
@@ -287,7 +287,7 @@ function TimelineTable({
         </div>
       ) : (
         <div className="max-h-[520px] overflow-auto">
-          <Table>
+          <Table phoneCards>
             <TableHeader>
               <TableRow>
                 <TableHead className="w-[110px]">Thời điểm</TableHead>

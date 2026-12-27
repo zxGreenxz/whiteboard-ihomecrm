@@ -82,7 +82,7 @@ export async function runBenchmark(argv, dependencies = {}) {
       await fs.writeFile(path.join(outDir, 'baseline.mjs'), built.outputFiles[0].text);
     }
     stage = 'server';
-    const config = JSON.parse(await fs.readFile(path.join(root, 'vercel.json'), 'utf8'));
+    const config = JSON.parse(await fs.readFile(path.join(root, 'web-headers.json'), 'utf8'));
     const csp = config.headers.flatMap((item) => item.headers).find((item) => item.key === 'Content-Security-Policy').value;
     server = http.createServer(async (req, res) => {
       res.setHeader('Content-Security-Policy', csp);

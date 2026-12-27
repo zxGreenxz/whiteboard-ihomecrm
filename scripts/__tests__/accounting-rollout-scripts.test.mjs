@@ -155,6 +155,18 @@ describe("accounting rollout command safety", () => {
     expect(messages.join("\n")).toContain("No database query was executed");
   });
 
+  it("blocks legacy apply before reading project credentials", async () => {
+    const loadConfig = vi.fn(), fetchImpl = vi.fn();
+    vi.stubEnv("IHOMECRM_PROMOTION_TOKEN", "  ");
+    try {
+      await expect(applyMain([], { loadConfig, fetchImpl, log: vi.fn() })).rejects.toThrow("IHOMECRM_PROMOTION_TOKEN");
+      expect(loadConfig).not.toHaveBeenCalled();
+      expect(fetchImpl).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("supports an apply dry run without loading credentials", async () => {
     expect(parseApplyArgs(["--dry-run"]).dryRun).toBe(true);
     const loadConfig = vi.fn(() => {

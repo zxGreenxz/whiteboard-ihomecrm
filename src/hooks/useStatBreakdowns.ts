@@ -2,6 +2,7 @@ import {financialReadNumber,financialReadRows} from '@/lib/financialReadValidati
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { getSessionUser } from '@/lib/authSession';
+import { invoiceRoomIds } from '@/lib/invoiceReadArgs';
 import type { InvoiceStatisticsFilters } from '@/hooks/useInvoices';
 
 // =============================================
@@ -23,31 +24,80 @@ export interface ChangeBreakdownRow {
   code: string | null;
 }
 
+const ROOM_BATCH = 50; // Tránh URL quá dài với bộ lọc PostgREST .in().
+
+/** RPC tiền thối không trả room_id. Danh sách dài chỉ cần một lượt RPC
+ * theo các toà có phòng được chọn, rồi khớp đúng cặp tên thay vì tích chéo. */
+async function breakdownRoomScope(ids: string[], buildingIds?: string[]) {
+  const buildings = new Set<string>();
+  const pairs = new Set<string>();
+  const names = new Set<string>();
+  for (let i = 0; i < ids.length; i += ROOM_BATCH) {
+    const batch = ids.slice(i, i + ROOM_BATCH);
+    const { data, error } = await supabase.from('rooms')
+      .select('id, name, building_id, building:buildings(name)').in('id', batch);
+    if (error) throw error;
+    const rooms = financialReadRows(data);
+    if (rooms.length !== batch.length) throw new Error('Chưa đọc đủ các phòng đã chọn. Hãy chọn lại phòng.');
+    for (const room of rooms) {
+      if (buildingIds?.length && !buildingIds.includes(room.building_id)) continue;
+      if (!room.building?.name) throw new Error('Chưa đọc được tên toà của phòng đã chọn.');
+      buildings.add(room.building_id);
+      names.add(room.name);
+      pairs.add(JSON.stringify([room.building.name, room.name]));
+    }
+  }
+  return { buildings: [...buildings], names: [...names], pairs };
+}
+
+function breakdownFilters(filters?: InvoiceStatisticsFilters) {
+  const roomIds = [...new Set(invoiceRoomIds(filters))].sort();
+  return {
+    roomIds,
+    key: { ...filters, room_id: undefined, room_ids: roomIds },
+  };
+}
+
 export const useChangeBreakdown = (
   filters?: InvoiceStatisticsFilters,
   enabled = true,
 ) => {
+  const { roomIds, key } = breakdownFilters(filters);
   return useQuery({
     meta:{feedback:"inline"},
-    queryKey: ['change-breakdown', filters],
+    queryKey: ['change-breakdown', key],
     enabled,
     // Mở lại dialog cùng bộ lọc trong 60s → dùng cache, không chạy lại RPC.
     staleTime: 60_000,
     queryFn: async (): Promise<ChangeBreakdownRow[]> => {
       const user = await getSessionUser();
       if (!user) throw new Error('Not authenticated');
-      const { data, error } = await supabase.rpc('get_change_breakdown_v2', {
-        p_building_id: filters?.building_id ?? undefined,
-        p_room_id: filters?.room_id ?? undefined,
-        p_status: filters?.status ?? undefined,
-        p_start_date: filters?.start_date ?? undefined,
-        p_end_date: filters?.end_date ?? undefined,
-        p_billing_month: filters?.billing_month ?? undefined,
-        p_payment_status: filters?.payment_status ?? undefined,
-        p_building_ids: filters?.building_ids?.length ? filters.building_ids : undefined,
-      });
-      if (error) throw error;
-      return (financialReadRows(data as unknown[]) as Array<Record<string, any>>).map((r) => ({
+      // RPC chỉ trả tên, có thể trùng nhau. Lọc theo ID ngay trong RPC, tối đa
+      // ba phòng đồng thời khi mở hộp. Lỗi một phòng thì không hiện tổng thiếu.
+      const scope = roomIds.length > 20 ? await breakdownRoomScope(roomIds, filters?.building_ids) : null;
+      const load = async (roomId?: string) => {
+        const query = supabase.rpc('get_change_breakdown_v2', {
+          p_building_id: filters?.building_id,
+          p_room_id: roomId,
+          p_status: filters?.status,
+          p_start_date: filters?.start_date,
+          p_end_date: filters?.end_date,
+          p_billing_month: filters?.billing_month,
+          p_payment_status: filters?.payment_status,
+          p_building_ids: scope?.buildings ?? (filters?.building_ids?.length ? filters.building_ids : undefined),
+        });
+        const { data, error } = await (scope ? query.in('room_name', scope.names) : query);
+        if (error) throw error;
+        return financialReadRows(data).filter(row =>
+          !scope || scope.pairs.has(JSON.stringify([row.building_name, row.room_name])));
+      };
+      if (scope && !scope.buildings.length) return [];
+      const rows = scope || !roomIds.length ? await load() : [];
+      for (let i = 0; !scope && i < roomIds.length; i += 3) {
+        const batch = await Promise.all(roomIds.slice(i, i + 3).map(load));
+        rows.push(...batch.flat());
+      }
+      return rows.map((r) => ({
         account_id: r.account_id ?? null,
         account_name: r.account_name ?? '(chưa gán sổ thối)',
         billing_month: r.billing_month ?? '',
@@ -89,25 +139,31 @@ export const useDepositBreakdown = (
   filters?: InvoiceStatisticsFilters,
   enabled = true,
 ) => {
+  const { roomIds, key } = breakdownFilters(filters);
   return useQuery({
     meta:{feedback:"inline"},
-    queryKey: ['deposit-breakdown', filters],
+    queryKey: ['deposit-breakdown', key],
     enabled,
     // Mở lại dialog cùng bộ lọc trong 60s → dùng cache, không chạy lại RPC.
     staleTime: 60_000,
     queryFn: async (): Promise<DepositBreakdownRow[]> => {
       const user = await getSessionUser();
       if (!user) throw new Error('Not authenticated');
-      const { data, error } = await supabase.rpc('get_deposit_breakdown_v2', {
-        p_building_id: filters?.building_id ?? undefined,
-        p_room_id: filters?.room_id ?? undefined,
-        p_start_date: filters?.start_date ?? undefined,
-        p_end_date: filters?.end_date ?? undefined,
-        p_billing_month: filters?.billing_month ?? undefined,
-        p_building_ids: filters?.building_ids?.length ? filters.building_ids : undefined,
+      const scope = roomIds.length > ROOM_BATCH ? await breakdownRoomScope(roomIds, filters?.building_ids) : null;
+      if (scope && !scope.buildings.length) return [];
+      const query = supabase.rpc('get_deposit_breakdown_v2', {
+        p_building_id: filters?.building_id,
+        p_room_id: roomIds.length === 1 ? roomIds[0] : undefined,
+        p_start_date: filters?.start_date,
+        p_end_date: filters?.end_date,
+        p_billing_month: filters?.billing_month,
+        p_building_ids: scope?.buildings ?? (filters?.building_ids?.length ? filters.building_ids : undefined),
       });
+      // Lọc trên PostgREST nếu danh sách ngắn. Danh sách dài lọc tại web để URL không vượt giới hạn.
+      const { data, error } = await (!scope && roomIds.length > 1 ? query.in('room_id', roomIds) : query);
       if (error) throw error;
-      return (financialReadRows(data as unknown[]) as Array<Record<string, any>>).map((r) => ({
+      const selected = new Set(roomIds);
+      return financialReadRows(data).filter(r => !scope || selected.has(r.room_id)).map((r) => ({
         building_id: r.building_id ?? null,
         building_name: r.building_name ?? '—',
         room_id: r.room_id ?? null,

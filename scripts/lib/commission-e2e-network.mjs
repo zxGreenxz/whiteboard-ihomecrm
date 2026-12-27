@@ -30,9 +30,8 @@ export function createNavigationReadGuard({ appOrigin, testOrigin }) {
       && ['/src/', '/node_modules/', '/@vite/', '/@id/', '/@react-refresh'].some(path => url.pathname.startsWith(path));
     if (url.origin !== testOrigin) return false;
     if (['GET', 'HEAD'].includes(method)) return url.pathname.startsWith('/rest/v1/') && !url.pathname.includes('/rpc/');
-    // v2 is a STABLE reader; organizations_v1 is the SELECT-only sidebar roster reader.
-    return method === 'POST' && ['/rest/v1/rpc/list_contract_commission_followups_v2',
-      '/rest/v1/rpc/business_performance_organizations_v1'].includes(url.pathname);
+    // v2 is a STABLE reader.
+    return method === 'POST' && url.pathname === '/rest/v1/rpc/list_contract_commission_followups_v2';
   };
   return {
     started: request => pending.add(request),

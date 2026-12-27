@@ -1,13 +1,14 @@
 import { hasPrecontractDeposit } from './depositHold';
 import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from "react";
-import { useParams } from "react-router-dom";
-import "./phongTrong.css";
+import { useParams, useSearchParams } from "react-router-dom";
+import { FileText } from "lucide-react";
 import { Icon } from "./icons";
 import { FloorPlan, ListView, OverviewView, PRICE_BANDS, PriceBandSelect, priceBandLabel } from "./PhongTrongParts";
 import { DetailSheet, Toast } from "./PhongTrongSheet";
 import { type Building, type Room } from "./sampleData";
 import { PublicRoomLinkError } from "./supabaseData";
 import { usePhongTrong } from "./usePhongTrong";
+import { usePhongTrongStyles } from "./usePhongTrongStyles";
 import type { SaleLockAction } from "./LockRoomModal";
 import { useSession } from "@/hooks/useAuth";
 import { useMyPermissions } from "@/hooks/useMyPermissions";
@@ -17,7 +18,7 @@ import { usePersistedState } from "@/hooks/usePersistedState";
 import { LoadingState } from "@/components/loading/LoadingState";
 import { exitHoldActionBlockedReason, isExitHeld } from "./exitHold";
 import type { ExitHoldAction } from "@/components/sale-phong/ExitHoldDialog";
-import { OVERVIEW, nextPropIdForDistrict, offerableInBand, overviewCounts } from "./phongTrongFilters";
+import { OVERVIEW, nextPropIdForDistrict } from "./phongTrongFilters";
 import { useChipRail } from "./useChipRail";
 import { roomLabel } from "./roomLabel";
 import { classifyShareError, copyText, isDesktopEnv, isInAppBrowser, readDeviceEnv, type ShareNavigator } from "./roomImageShare";
@@ -29,6 +30,8 @@ import { useCollapsingHeader } from "./useCollapsingHeader";
 const ExitHoldDialog = lazy(() => import("@/components/sale-phong/ExitHoldDialog"));
 const QuickDepositModal = lazy(() => import("./staffDialogs").then((m) => ({ default: m.QuickDepositModal })));
 const LockRoomModal = lazy(() => import("./staffDialogs").then((m) => ({ default: m.LockRoomModal })));
+// Biểu mẫu Giấy cọc chỉ tải khi Sale bấm nút (hoặc mở link ?giay-coc=1).
+const SaleDepositPage = lazy(() => import("./SaleDepositPage"));
 /** Nhân viên vẫn thấy phòng đang giữ cho khách sang nhượng (máy chủ che "rented" như Lock). */
 const shownInList = (r: Room) => r.status !== "rented" || !!hasPrecontractDeposit(r) || isExitHeld(r);
 
@@ -51,11 +54,30 @@ export interface PhongTrongPageProps {
 }
 
 export default function PhongTrongPage(props: PhongTrongPageProps = {}) {
+  usePhongTrongStyles();
   const { token: tokenParam } = useParams<{ token: string }>();
   const token = props.token ?? tokenParam;
+  const [params, setParams] = useSearchParams();
+  const requestInUrl = params.get("giay-coc") === "1";
+  // Giữ biểu mẫu khi bấm Back để nó có thể về bước sửa hoặc hỏi trước khi bỏ.
+  const [keepRequest, setKeepRequest] = useState(false);
+  const [requestRoom, setRequestRoom] = useState<Pick<Room, 'id' | 'buildingId'> | null>(null);
+  const allowRequest = !!token && !props.embedded && props.buildings === undefined;
+  const showRequest = allowRequest && (requestInUrl || keepRequest);
+  useEffect(() => { if (requestInUrl) setKeepRequest(true); }, [requestInUrl]);
+  const toggleRequest = (open: boolean) => {
+    setKeepRequest(open);
+    if (!open) setRequestRoom(null);
+    if (open === requestInUrl) return;
+    const next = new URLSearchParams(params);
+    if (open) next.set("giay-coc", "1");
+    else next.delete("giay-coc");
+    setParams(next, { replace: !open });
+  };
   const isEmbedded = !!props.embedded;
   // In-app: chỉ gọi RPC token khi KHÔNG được truyền sẵn buildings.
-  const { data, isLoading, isError, error, refetch, readFresh } = usePhongTrong(props.buildings ? undefined : token);
+  // Mẫu cọc dùng danh sách rút gọn từ máy chủ. Không tải sơ đồ hoặc phòng đã ẩn.
+  const { data, isLoading, isError, error, refetch, readFresh } = usePhongTrong(props.buildings || showRequest ? undefined : token);
   // Dữ liệu truyền vào, kể cả [], là kết quả có chủ đích của màn hình in-app.
   const sourced = props.buildings ?? data;
   const buildings = sourced ?? [];
@@ -120,8 +142,11 @@ export default function PhongTrongPage(props: PhongTrongPageProps = {}) {
     () => buildings.filter((p) => district === "all" || p.district === district),
     [buildings, district],
   );
-  // «N tòa · M trống» và «N trống» từng chip theo dải giá đang chọn.
-  const overview = useMemo(() => overviewCounts(visibleBuildings, bandTest), [visibleBuildings, bandTest]);
+  // Chip toà nhà đếm tổng trước khi lọc giá; số theo khoảng giá nằm ở dòng «Theo bộ lọc».
+  const totalFree = useMemo(
+    () => visibleBuildings.reduce((n, p) => n + p.freeCount, 0),
+    [visibleBuildings],
+  );
   const building = buildings.find((p) => p.id === propId) || buildings[0];
 
   // Thanh Khu vực / Toà nhà: kéo chuột, lăn dọc ⇒ ngang, mũi tên cho chuột, tự đưa chip đang chọn vào giữa.
@@ -166,16 +191,34 @@ export default function PhongTrongPage(props: PhongTrongPageProps = {}) {
     }
   };
 
-  // Dòng tóm tắt khi đầu trang thu gọn: «102LVT · Quận Gò Vấp · < 4tr · 3 trống».
-  const shownCount = isOverview ? overview.rooms : building ? offerableInBand(building, bandTest) : 0;
-  const filterSummary = `${isOverview ? "Tổng hợp" : building?.name ?? ""} · ${district === "all" ? "Mọi khu vực" : district} · ${priceBandLabel(band)} · ${shownCount} trống`;
-
   const listRooms = useMemo(() => {
     if (!building) return [] as Room[];
     return building.rooms
       .filter((r) => (showRented || shownInList(r)) && bandTest(r.price))
       .sort((a, b) => b.floor - a.floor || a.no - b.no);
   }, [building, bandTest]);
+
+  const exportCount = buildings.reduce((sum, b) => sum + b.freeCount, 0);
+  const filteredCounts = useMemo(() => {
+    const counts = { ready: 0, soon: 0, pass: 0, preparing: 0, confirm: 0 };
+    const rows = isOverview ? visibleBuildings.flatMap(b => b.rooms) : listRooms;
+    for (const room of rows) {
+      if (!bandTest(room.price)) continue;
+      if (room.status === 'pass') counts.pass++;
+      if (room.status === 'soon') {
+        if (room.saleFact?.kind === 'confirm_notice') counts.confirm++;
+        else counts.soon++;
+      }
+      if (room.status === 'free') {
+        if (room.saleFact?.kind === 'preparing') counts.preparing++;
+        else counts.ready++;
+      }
+    }
+    return counts;
+  }, [isOverview, visibleBuildings, listRooms, bandTest]);
+  const filteredTotal = Object.values(filteredCounts).reduce((a, b) => a + b, 0);
+  // Dòng tóm tắt khi đầu trang thu gọn: «102LVT · Quận Gò Vấp · < 4tr · 3 đang chào» (cùng số với «Theo bộ lọc»).
+  const filterSummary = `${isOverview ? "Tổng hợp" : building?.name ?? ""} · ${district === "all" ? "Mọi khu vực" : district} · ${priceBandLabel(band)} · ${filteredTotal} đang chào`;
 
   // Đo thời gian xem chi tiết mỗi phòng: chốt dwell khi đóng / mở phòng khác / rời trang.
   const roomDwell = useRef<{ id: string; code: string; label: string; bid: string; bname: string; at: number } | null>(null);
@@ -234,7 +277,7 @@ export default function PhongTrongPage(props: PhongTrongPageProps = {}) {
   const openListImage = (file: File, rooms: number, canShare: boolean, note: string | null) =>
     setListImage({ url: URL.createObjectURL(file), file, rooms, canShare, note });
 
-  const deliverListImage = async (file: File, rooms: number) => {
+  const deliverListImage = async (file: File, rooms: number, changed = "") => {
     const env = readDeviceEnv();
     if (isDesktopEnv(env)) {
       const url = URL.createObjectURL(file);
@@ -247,9 +290,10 @@ export default function PhongTrongPage(props: PhongTrongPageProps = {}) {
       // Chờ hết nhịp hiện tại rồi mới thu hồi URL (Safari huỷ tải nếu revoke ngay).
       window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
       trackListImage(rooms, "anchor");
-      showToast(`Đã gửi lệnh tải ảnh ${rooms} phòng trống — kiểm tra thư mục Tải về`);
+      showToast(changed + `Đã gửi lệnh tải ảnh ${rooms} phòng trống, sắp trống và pass — kiểm tra thư mục Tải về`);
       return;
     }
+    if (changed) showToast(changed.trim());
     const nav = navigator as ShareNavigator;
     let canShare = false;
     try { canShare = !!nav.share && !!nav.canShare?.({ files: [file] }); } catch { canShare = false; }
@@ -303,8 +347,10 @@ export default function PhongTrongPage(props: PhongTrongPageProps = {}) {
     } finally {
       setExporting(false);
     }
-    if (!out) { showToast("Hiện chưa có phòng trống để xuất ảnh"); return; }
-    await deliverListImage(out.file, out.rooms);
+    const n = out?.rooms ?? 0;
+    const changed = n !== exportCount ? `Danh sách đã đổi từ ${exportCount} còn ${n} phòng. ` : "";
+    if (!out) { showToast(changed + "Hiện chưa có phòng để xuất ảnh"); return; }
+    await deliverListImage(out.file, out.rooms, changed);
   };
 
   const listImageActions: SaveViewAction[] = [];
@@ -349,6 +395,15 @@ export default function PhongTrongPage(props: PhongTrongPageProps = {}) {
       </div></div></div>
     );
   }
+  if (showRequest && token) {
+    return (
+      <Suspense fallback={<LoadingState label="biểu mẫu giấy cọc" variant="list" rows={3} />}>
+        <SaleDepositPage key={token} token={token} initialRoomId={requestRoom?.id}
+          backRequested={!requestInUrl} onKeep={() => toggleRequest(true)}
+          onClose={() => toggleRequest(false)} />
+      </Suspense>
+    );
+  }
   if (token && isError) {
     return (
       <div id="stage"><div className="app"><div className="empty" style={{ marginTop: 80 }}>
@@ -357,10 +412,14 @@ export default function PhongTrongPage(props: PhongTrongPageProps = {}) {
       </div></div></div>
     );
   }
+  const requestButton = allowRequest && <button type="button" className="pt-commission" onClick={() => toggleRequest(true)}>
+    <FileText aria-hidden="true" />Giấy cọc
+  </button>;
   if (buildings.length === 0) {
     return (
       <div id="stage" className={isEmbedded ? "embed" : undefined}><div className="app"><div className="empty" style={{ marginTop: 40 }}>
         <div className="e-ic">🏠</div><p>Hiện chưa có phòng trống.</p>
+        {allowRequest && <div className="seg">{requestButton}</div>}
       </div></div></div>
     );
   }
@@ -377,13 +436,13 @@ export default function PhongTrongPage(props: PhongTrongPageProps = {}) {
               aria-label={`Bộ lọc: ${filterSummary}. Chạm để mở bộ lọc`}>
               <Icon.Filter />
               <span className="hm-text"><b>{isOverview ? "Tổng hợp" : building?.name}</b> · {district === "all" ? "Mọi khu vực" : district} · {priceBandLabel(band)}</span>
-              <span className="hm-count">{shownCount} trống</span>
+              <span className="hm-count">{filteredTotal} đang chào</span>
               <Icon.Chevron className="hm-chev" />
             </button>
           </div>
 
           <div className="hdr" ref={header.headerRef}>
-            <div className={"hdr-top" + (isEmbedded ? " embed" : "")}>
+            <div className={"hdr-top" + (isEmbedded ? " embed" : "") + (requestButton ? " has-request" : "")}>
               {!isEmbedded && (
                 <>
                   <div className="brand-mark"><span>R</span></div>
@@ -401,18 +460,9 @@ export default function PhongTrongPage(props: PhongTrongPageProps = {}) {
                   <Icon.Grid />Sơ đồ
                 </button>
               </div>
+              {/* Giấy cọc không phải chế độ xem: khung .seg riêng cạnh nút Danh sách/Sơ đồ. */}
+              {requestButton && <div className="seg">{requestButton}</div>}
               {isEmbedded && <PriceBandSelect band={band} setBand={pickBand} />}
-              {!isEmbedded && (
-                <button
-                  type="button"
-                  className="hdr-dl"
-                  onClick={exportImage}
-                  disabled={exporting}
-                  title="Tải ảnh danh sách phòng trống"
-                >
-                  <Icon.Download /><span className="hdr-dl-text">{exporting ? "Đang tạo…" : "Tải ảnh"}</span>
-                </button>
-              )}
             </div>
 
             <div className="hdr-row">
@@ -430,25 +480,46 @@ export default function PhongTrongPage(props: PhongTrongPageProps = {}) {
               {!isEmbedded && <PriceBandSelect band={band} setBand={pickBand} />}
             </div>
 
-            <div className="chip-rail" role="group" aria-label="Tòa nhà">
+            {/* Số trên chip toà là tổng TRƯỚC khi lọc giá; số theo khoảng giá nằm ở dòng «Theo bộ lọc» bên dưới. */}
+            <div className="chip-rail" role="group" aria-label="Tòa nhà · Tổng trước khi lọc giá">
               <div className="props" ref={propRail.ref}>
-                <button type="button" className={"prop-chip" + (isOverview ? " on" : "") + (overview.rooms ? "" : " dim")} aria-pressed={isOverview} data-chip-on={isOverview ? "true" : undefined} onClick={() => selectBuilding(OVERVIEW)}>
+                <button type="button" className={"prop-chip" + (isOverview ? " on" : "")} aria-pressed={isOverview} data-chip-on={isOverview ? "true" : undefined} onClick={() => selectBuilding(OVERVIEW)}>
                   <span className="pc-name">Tổng hợp</span>
-                  <span className="pc-meta">{overview.towers} tòa · {overview.rooms} trống</span>
+                  <span className="pc-meta">{visibleBuildings.length} tòa · {totalFree} đang chào</span>
                 </button>
                 {visibleBuildings.map((p) => {
                   const on = !isOverview && p.id === building?.id;
-                  const n = offerableInBand(p, bandTest);
                   return (
-                    <button key={p.id} type="button" className={"prop-chip" + (on ? " on" : "") + (n ? "" : " dim")} aria-pressed={on} data-chip-on={on ? "true" : undefined} onClick={() => selectBuilding(p.id)}>
+                    <button key={p.id} type="button" className={"prop-chip" + (on ? " on" : "")} aria-pressed={on} data-chip-on={on ? "true" : undefined} onClick={() => selectBuilding(p.id)}>
                       <span className="pc-name">{p.name}</span>
-                      <span className="pc-meta">{p.area} · {n} trống</span>
+                      <span className="pc-meta">{p.area} · {p.freeCount} đang chào</span>
                     </button>
                   );
                 })}
               </div>
               {propRail.showLeft && <button type="button" className="rail-arrow left" aria-label="Cuộn toà nhà sang trái" onClick={() => propRail.scrollByPage(-1)}><Icon.Chevron /></button>}
               {propRail.showRight && <button type="button" className="rail-arrow right" aria-label="Cuộn toà nhà sang phải" onClick={() => propRail.scrollByPage(1)}><Icon.Chevron /></button>}
+            </div>
+
+            {/* Dòng cuối: số theo bộ lọc, cạnh nút ảnh ghi rõ ảnh lấy TẤT CẢ phòng (không theo bộ lọc). */}
+            <div className="hdr-foot">
+              <div className="filtered-summary" aria-live="polite">
+                <strong>Theo bộ lọc · {filteredTotal} đang chào</strong>
+                {' · '}{filteredCounts.ready} trống sẵn · {filteredCounts.soon} sắp trống · {filteredCounts.pass} pass
+                {filteredCounts.preparing > 0 && <> · {filteredCounts.preparing} đang chuẩn bị</>}
+                {filteredCounts.confirm > 0 && <> · {filteredCounts.confirm} cần xác nhận ngày trống</>}
+              </div>
+              {!isEmbedded && (
+                <button
+                  type="button"
+                  className="hdr-dl"
+                  onClick={exportImage}
+                  disabled={exporting}
+                  title="Tải ảnh danh sách phòng trống"
+                >
+                  <Icon.Download /><span>{exporting ? "Đang tạo…" : `Tải ảnh tất cả ${exportCount} phòng`}</span>
+                </button>
+              )}
             </div>
           </div>
 
@@ -464,6 +535,7 @@ export default function PhongTrongPage(props: PhongTrongPageProps = {}) {
         </div>
 
         <DetailSheet room={currentRoom} show={sheetShow} onClose={closeSheet} onToast={showToast} onGo={openRoom} buildings={buildings} onQuickDeposit={currentRoom && canQuickDeposit(currentRoom) ? (r) => { closeSheet(); openDeposit(r); } : undefined}
+          onSendProof={allowRequest ? r => { closeSheet(); setRequestRoom({ id: r.id, buildingId: r.buildingId }); toggleRequest(true); } : undefined}
           onLock={currentRoom && canLock(currentRoom) ? (r) => { if (canLock(r)) { closeSheet(); setLockAction({ room: r, mode: "lock" }); } } : undefined}
           onReleaseLock={currentRoom && canReleaseLock(currentRoom) ? (r) => { if (canReleaseLock(r)) { closeSheet(); setLockAction({ room: r, mode: "release" }); } } : undefined}
           canReleaseLock={canReleaseLock}

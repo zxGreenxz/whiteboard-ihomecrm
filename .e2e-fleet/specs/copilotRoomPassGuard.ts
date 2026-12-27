@@ -4,7 +4,7 @@ type Proposal = { canonical: Record<string, unknown>; nonce: string };
 type RequestShape = Pick<Request, 'url' | 'method' | 'postDataJSON'>;
 const DEMO = 'dddd0000-0000-4000-8000-000000000001';
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
-const identityReads = new Set(['get_my_permissions', 'is_super_admin', 'business_performance_organizations_v1', 'list_my_copilot_organizations_v1', 'is_org_owner_self_v1', 'is_company_owner_self_v1', 'get_copilot_action_policy_v1']);
+const identityReads = new Set(['get_my_permissions', 'is_super_admin', 'list_my_copilot_organizations_v1', 'is_org_owner_self_v1', 'is_company_owner_self_v1', 'get_copilot_action_policy_v1']);
 const scopedReads = new Set(['get_authorization_context_v1', 'get_my_copilot_availability_v1', 'copilot_memory_list_v1']);
 // Login opens the dashboard. These reviewed reporting RPCs use POST for SELECTs;
 // counting them as writes would fail consent proof before Copilot even opens.

@@ -10,6 +10,7 @@ import {
   postLockChipText,
   postLockEntriesFor,
   postLockFormBlock,
+  savedVoucherPeriodCounts,
   postLockFormMonths,
   postLockLockTabLabel,
   postLockQueryRange,
@@ -133,6 +134,20 @@ describe('postLockFormBlock — lỗi đỏ trong form', () => {
     ).toBe('BLOCKED');
   });
 
+  it('sửa phiếu chi Chưa chi: kỳ từ 12/2026 đã chốt ⇒ BLOCKED; kỳ trước mốc và phiếu thu chờ ⇒ NONE', () => {
+    const chot = new Set(['2026-11-01', '2026-12-01']);
+    const current = side({ voucherDate: '2027-01-05', items: [pnl('2027-01-01', '2027-01-31')] }, chot);
+    const goc = (thang: string) => ({ voucherDate: '2027-01-05', items: [pnl(`${thang}-01`, `${thang}-28`)] });
+    const chan = (thang: string, type: string, approval_status: string) => postLockFormBlock({
+      current, original: side(goc(thang), chot, { periodCounts: savedVoucherPeriodCounts({ type, approval_status }) }), isEdit: true,
+    }).kind;
+    expect(chan('2026-12', 'EXPENSE', 'UNAPPROVED')).toBe('BLOCKED');
+    expect(chan('2026-11', 'EXPENSE', 'UNAPPROVED')).toBe('NONE');
+    expect(chan('2026-11', 'EXPENSE', 'APPROVED')).toBe('BLOCKED');
+    expect(chan('2026-12', 'INCOME', 'UNAPPROVED')).toBe('NONE');
+    expect(chan('2026-12', 'EXPENSE', 'CANCELLED')).toBe('NONE');
+  });
+
   it('đổi toà: mỗi bản xét tháng chốt của toà mình, câu nêu đúng toà', () => {
     const r = postLockFormBlock({
       current: side({ items: [pnl('2025-08-01', '2025-08-31')] }, new Set(), { buildingName: 'Toà B' }),
@@ -148,14 +163,14 @@ describe('postLockFormBlock — lỗi đỏ trong form', () => {
 });
 
 describe('Báo cáo LN — tách khoản phát sinh sau chốt', () => {
-  type Row = { voucherId: string; buildingId: string | null; income: number; expense: number; approvalStatus: 'APPROVED' | 'UNAPPROVED'; itemId: string };
+  type Row = { voucherId: string; buildingId: string | null; income: number; expense: number; countedInProfit: boolean; itemId: string };
   const row = (voucherId: string, o: Partial<Row> = {}): Row => ({
-    voucherId, buildingId: A, income: 0, expense: 100, approvalStatus: 'APPROVED', itemId: `${voucherId}:i`, ...o,
+    voucherId, buildingId: A, income: 0, expense: 100, countedInProfit: true, itemId: `${voucherId}:i`, ...o,
   });
   const accrual = (rows: Row[]) => {
     const inc = rows.reduce((s, r) => s + r.income, 0);
     const exp = rows.reduce((s, r) => s + r.expense, 0);
-    const pend = rows.filter((r) => r.approvalStatus === 'UNAPPROVED');
+    const pend = rows.filter((r) => !r.countedInProfit);
     return {
       totalIncome: inc, totalExpense: exp, difference: inc - exp, rows,
       pendingIncome: pend.reduce((s, r) => s + r.income, 0),
@@ -170,7 +185,7 @@ describe('Báo cáo LN — tách khoản phát sinh sau chốt', () => {
       row(V1, { expense: 1_200_000 }),
       row(V1, { expense: 300_000, itemId: 'x2' }),
       row(V2, { income: 5_000, expense: 0 }),
-      row(V3, { expense: 70, approvalStatus: 'UNAPPROVED' }),
+      row(V3, { expense: 70, countedInProfit: false }),
       row(V1, { buildingId: B, expense: 9 }), // cùng phiếu, khác toà ⇒ giữ
     ]);
     const s = splitPostLock(base, [entry({ voucher_id: V1 }), entry({ voucher_id: V3 })]);
@@ -178,12 +193,21 @@ describe('Báo cáo LN — tách khoản phát sinh sau chốt', () => {
     expect(s.accrual.totalExpense).toBe(base.totalExpense - 1_500_000);
     expect(s.accrual.totalIncome).toBe(5_000);
     expect(s.accrual.difference).toBe(s.accrual.totalIncome - s.accrual.totalExpense);
-    // phiếu chờ duyệt không bao giờ bị tách (RPC chỉ trả phiếu đã duyệt)
+    // phần chưa tính lợi nhuận không bao giờ bị tách (RPC chỉ trả phiếu đã tính)
     expect(s.accrual.pendingCount).toBe(1);
     expect(s.accrual.pendingExpense).toBe(70);
     expect(s.accrual.extra).toBe('giữ nguyên');
     expect(s).toMatchObject({ count: 1, income: 0, expense: 1_500_000 });
     expect(s.entries.map((e) => e.voucher_id)).toEqual([V1]);
+  });
+
+  it('T12: phiếu chi Chưa chi lập sau chốt cũng bị tách; phiếu Chưa chi có từ trước chốt thì giữ nguyên', () => {
+    const s = splitPostLock(
+      accrual([row(V1, { expense: 400 }), row(V2, { expense: 70 })]), // cả hai Chưa chi, máy chủ đã tính vào lợi nhuận
+      [entry({ voucher_id: V1, month: '2026-12-01', approved_at: null })],
+    );
+    expect(s.accrual).toMatchObject({ totalExpense: 70, pendingExpense: 0, pendingCount: 0 });
+    expect(s).toMatchObject({ count: 1, expense: 400 });
   });
 
   it('không khoản nào ⇒ trả đúng bản cũ', () => {

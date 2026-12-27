@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+vi.mock('@/hooks/contracts/useContractRenewalPrices', () => { const data: never[] = []; return { useContractRenewalPrices: () => ({ data }) }; });
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContractWithRelations } from '@/types/contract';
@@ -30,6 +31,8 @@ vi.mock('@/hooks/useContractExitSettlementDrafts', () => ({
   useSaveContractExitSettlementDraft: () => ({ mutateAsync: spies.save, isPending: false }),
   useDiscardContractExitSettlementDraft: () => ({ mutateAsync: spies.discard, isPending: false }),
 }));
+vi.mock('@/hooks/useAssetHandovers', async () => (await import('./assetHandoversFixture')).assetHandoverHooks);
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ data: null }) }));
 vi.mock('@/hooks/useContracts', () => ({ useUnpaidInvoices: () => ({ data: [], isError: false, isPending: false }) }));
 vi.mock('@/hooks/useInvoices', () => ({ useExcessAmount: () => ({ data: 0, isError: false, isPending: false }) }));
 const accounts = vi.hoisted(() => ({ data: [] as { id: string; name: string; is_virtual: boolean }[], isSuccess: false }));
@@ -68,6 +71,41 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('lưu nháp ở bước quyết toán', () => {
+  it.each([
+    ['1,5tr', 2_500_000], ['4tr', 2_500_000], ['abc', 2_500_000], ['1500000', 1_500_000],
+  ] as const)('gõ từng phím %s rồi mở nháp và chốt theo số hợp lệ', async (input, expected) => {
+    const view = render(<TerminateDialog open onOpenChange={vi.fn()} contract={contract} exitCase={exitCase} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Tiếp tục quyết toán' }));
+    const amount = screen.getByLabelText('Tiền cọc hoàn trả');
+    fireEvent.focus(amount);
+    fireEvent.change(amount, { target: { value: '2500000' } });
+    fireEvent.blur(amount);
+    fireEvent.focus(amount);
+    for (let n = 1; n <= input.length; n++) fireEvent.change(amount, { target: { value: input.slice(0, n) } });
+    if (input !== '1500000') expect(amount.getAttribute('aria-invalid')).toBe('true');
+    fireEvent.blur(amount);
+    fireEvent.change(screen.getByPlaceholderText('Ghi chú thanh lý...'), { target: { value: 'Kiểm tra lại tiền hoàn' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
+    await waitFor(() => expect(spies.save).toHaveBeenCalledOnce());
+    expect(spies.save.mock.calls[0][0].payload.moveOut).toMatchObject({
+      depositRefund: expected, depositRefundTouched: true, notes: 'Kiểm tra lại tiền hoàn',
+    });
+    expect(spies.finalize).not.toHaveBeenCalled();
+    view.unmount();
+    drafts.data = saved(spies.save.mock.calls[0][0].payload);
+    spies.finalize.mockResolvedValue({ state: 'FINALIZED' });
+    render(<TerminateDialog open onOpenChange={vi.fn()} contract={contract} exitCase={exitCase} resumeDraft />);
+    expect(await screen.findByLabelText('Tiền cọc hoàn trả')).toHaveProperty('value', expected.toLocaleString('vi-VN'));
+    expect(screen.getByTestId('deposit-retained-line').textContent).toContain((4_000_000 - expected).toLocaleString('vi-VN') + 'đ');
+    fireEvent.click(screen.getByRole('button', { name: /Lập hoá đơn & thanh lý/i }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Xác nhận thanh lý' }));
+    await waitFor(() => expect(spies.finalize).toHaveBeenCalledOnce());
+    expect(spies.finalize.mock.calls[0][0].settlement).toMatchObject({
+      depositRefund: 4_000_000,
+      extraCharges: [expect.objectContaining({ kind: 'DEPOSIT_RETAINED', amount: 4_000_000 - expected })],
+    });
+  });
+
   it('lưu đủ loại, cọc hoàn, khoản thu/hoàn và ghi chú; không quyết toán; hồ sơ vẫn chờ', async () => {
     const close = vi.fn();
     render(<TerminateDialog open onOpenChange={close} contract={contract} exitCase={exitCase} />);
@@ -78,7 +116,7 @@ describe('lưu nháp ở bước quyết toán', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Lưu nháp' }));
     await waitFor(() => expect(close).toHaveBeenCalledWith(false));
     expect(spies.save).toHaveBeenCalledWith({ caseId, expectedVersion: null, payload: { schema: 1, kind: 'EARLY_RETURN', changeReason: '', extra, refund,
-      moveOut: { depositRefund: 4_000_000, excessRent: 0, notes: 'Khách hẹn chuyển khoản tối nay', shortfallMode: 'PAID', receiptAccountId: '' } } });
+      moveOut: { depositRefund: 4_000_000, depositRefundTouched: false, excessRent: 0, notes: 'Khách hẹn chuyển khoản tối nay', shortfallMode: 'PAID', receiptAccountId: '' } } });
     expect(spies.finalize).not.toHaveBeenCalled();
   });
 
@@ -101,7 +139,14 @@ describe('lưu nháp ở bước quyết toán', () => {
     await waitFor(() => expect(screen.getByText('Quyết toán — Khách rời phòng')).toBeTruthy());
     expect((screen.getByPlaceholderText('Ghi chú thanh lý...') as HTMLTextAreaElement).value).toBe('Đã trừ tiền vệ sinh');
     expect((screen.getByLabelText('Tiền cọc hoàn trả') as HTMLInputElement).value).toBe('3.000.000');
-    // Nháp cũ có số hoàn thấp hơn cọc đã thu: áp luật mới ngay khi mở (dòng giữ lại hiện trước khi bấm quyết toán).
+    expect(screen.getByText(/Nháp cũ ghi hoàn/)).toBeTruthy();
+    expect(screen.queryByTestId('deposit-retained-line')).toBeNull();
+    const submit = screen.getByRole('button', { name: /Lập hoá đơn & thanh lý/i });
+    expect(submit).toHaveProperty('disabled', true);
+    fireEvent.submit(submit.closest('form')!);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Giữ số của nháp' }));
+    expect(submit).toHaveProperty('disabled', false);
     expect(screen.getByTestId('deposit-retained-line').textContent).toContain('Cọc giữ lại theo thoả thuận: 1.000.000đ');
     expect(lastExtra()).toMatchObject({ initialDraft: extra });
     expect(lastExtra().meterOptional).toBeFalsy();
@@ -291,4 +336,14 @@ describe('lưu nháp ở bước quyết toán', () => {
     expect(screen.getByText('Quyết toán — Khách rời phòng')).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Lưu nháp' })).toBeNull();
   });
+});
+
+it('nháp cũ hoàn 0 cần xác nhận lại, chọn gợi ý không sinh giữ lại', async () => {
+  drafts.data = saved({ schema: 1, kind: 'EARLY_RETURN', changeReason: '', extra: null, refund: null,
+    moveOut: { depositRefund: 0, excessRent: 0, notes: '', shortfallMode: 'PAID', receiptAccountId: '' } });
+  render(<TerminateDialog open onOpenChange={vi.fn()} contract={contract} exitCase={exitCase} resumeDraft />);
+  fireEvent.click(await screen.findByRole('button', { name: 'Dùng mức gợi ý' }));
+  expect(screen.getByLabelText('Tiền cọc hoàn trả')).toHaveProperty('value', '4.000.000');
+  expect(screen.queryByTestId('deposit-retained-line')).toBeNull();
+  expect(screen.queryByText(/Nháp cũ ghi hoàn/)).toBeNull();
 });

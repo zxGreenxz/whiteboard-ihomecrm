@@ -11,6 +11,7 @@ export const CONTRACT_SYNC_ENTRIES: readonly SyncEntry[] = [
       ["customer-residence"],
       ["customers"],
       ["contracts-legacy"],
+      ["contract-invoice-rents"],
       // deposit-dashboard đọc contracts + contract_terminations (KHÔNG phải
       // income_expenses) → phải gắn vào ĐÂY mới live theo thay đổi HĐ.
       ["deposit-dashboard"],
@@ -18,7 +19,6 @@ export const CONTRACT_SYNC_ENTRIES: readonly SyncEntry[] = [
       ["dashboard-alerts"],
       ["recent-activities"],
       ["dashboard-summary"],
-      ["business-performance"],
       ["occupancy-dashboard"],
       // 21/10/2026 (RT-HUB-3): màn phòng/toà đọc HĐ đang hiệu lực. Tạo, thanh lý
       // hay chuyển HĐ ở máy khác ⇒ trước đây Sơ đồ toà vẫn hiện phòng trống.
@@ -31,8 +31,10 @@ export const CONTRACT_SYNC_ENTRIES: readonly SyncEntry[] = [
       ["customer-contracts"], // chi tiết khách: danh sách HĐ (REC_FIX RT-HUB-3)
       // RT-HUB-11: báo cáo HĐ (sắp hết hạn, ký mới, thanh lý…) — ["reports",…].
       ["reports"],
+      // 23/12/2026: Bảng chính và Sale phòng: ký hay thanh lý là phòng đổi tình trạng ngay.
+      ["sale-room-inventory"],
+      ["room-reservations"],
     ],
-    domain: "contracts",
   },
   // contract_terminations: hồ sơ thanh lý đổi status (DRAFT → PENDING_APPROVAL →
   // APPROVED/COMPLETED) và đổi số quyết toán. Từ Đợt −1 có trigger đông cứng đầu
@@ -51,6 +53,7 @@ export const CONTRACT_SYNC_ENTRIES: readonly SyncEntry[] = [
     table: "contract_terminations",
     keys: [
       ["deposit-dashboard"],
+      ["sale-room-inventory"],
       // Key THẬT mà màn thanh lý dùng, thay cho ["contract-terminations"] chết
       // (23/09/2026 bỏ ["termination-refund-preview"] cùng hộp thoại Kiểm tra):
       ["contract-termination-info"], // useContractDetailData
@@ -61,7 +64,6 @@ export const CONTRACT_SYNC_ENTRIES: readonly SyncEntry[] = [
       ["customer-residence"],
       ["customers"],
     ],
-    domain: "contracts",
   },
   // contract_transfers: Đợt 2 biến bảng này thành SỔ AUDIT thật (audit ghi trước,
   // không nuốt lỗi) và dựng projection đoạn cư trú đọc từ nó. Chuỗi cư trú đổi mà
@@ -86,6 +88,5 @@ export const CONTRACT_SYNC_ENTRIES: readonly SyncEntry[] = [
       ["customers"],
       ["rooms"],
     ],
-    domain: "contracts",
   },
 ];

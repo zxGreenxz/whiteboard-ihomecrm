@@ -1,10 +1,39 @@
 # Biến động số dư
 
-Trang `/bien-dong-so-du` là hộp tiếp nhận toàn hệ thống dành riêng cho **super admin**. Chủ công ty, Admin của công ty và kế toán chưa được mở trang này. Quyền được kiểm bằng `is_super_admin()` phía máy chủ; bộ chọn công ty không giới hạn trang tổng.
+Chỉ **super admin** được mở hộp tin toàn hệ thống tại `/bien-dong-so-du`. Máy chủ kiểm tra `is_super_admin()`. Bộ chọn công ty chỉ xác định nơi gắn sổ và cài đặt đối soát. Chủ công ty và nhân viên có thể dùng các phần được cấp quyền trong Thu chi và Thu tiền.
+
+## Từ tin ngân hàng đến phiếu thu
+
+Trang tổng cho biết ngân hàng đã gửi gì. Để ghi nhận hóa đơn hoặc ghép phiếu, mở **Thu chi → Đối soát** trong đúng công ty. Không cộng các tin làm doanh thu. Cùng một lần chuyển tiền có thể được báo qua nhiều kênh.
+
+### Thiết lập lần đầu
+
+1. Super admin mở **Nguồn kết nối** (trên điện thoại chọn **Nguồn**). Nếu chưa có nguồn, bấm **Thêm nguồn** hoặc dấu **+**. Kết nối Android hoặc Gmail theo hướng dẫn bên dưới. Dùng **Tin đã ẩn** để tìm tin thử. Cần tin báo tiền vào thực tế để tìm được tài khoản.
+2. Kiểm tra đúng công ty. Chọn **Tìm tài khoản**. Số tin còn lại là số đang khảo sát, chưa phải số giao dịch. Trang tự kiểm tra lại mỗi 10 giây khi đang tìm. Có thể rời trang rồi quay lại, không bấm tìm lại liên tục. Hệ thống dùng các nguồn đang bật và phù hợp với công ty. Phạm vi từ ngày 09/10/2026 tới ngày hiện tại, chia từng đợt tối đa 90 ngày.
+3. Đối chiếu ngân hàng, đuôi tài khoản và tên nguồn với thông tin đang dùng. Chọn đúng **Sổ quỹ** và bấm **Gắn sổ**. Xem lại nguồn, ngày bắt đầu và sổ trong hộp xác nhận. Số tin trùng với phiếu cùng ngày, cùng số tiền chỉ dùng để gợi ý. Nếu thiếu đuôi, chỉ xác nhận khi đã kiểm tra nguồn thực sự chỉ nhận một tài khoản. Nếu trùng đuôi hoặc nguồn ngừng hoạt động, kiểm tra lại trước khi gắn.
+4. Chủ công ty bật **Dò tiền vào** để tìm khoản có thể khớp. Khi dò đang tắt, chủ có quyền xem đối soát vào **Thu chi → Cài đặt đối soát** để bật lần đầu hoặc bật lại. Khi dò đã bật, dùng **Thu chi → Đối soát → Cài đặt**. Bật thêm **Cho xác nhận ghép** để chủ và người có quyền được ghép. Tắt dò cũng tắt hai tùy chọn còn lại. Super admin không đồng thời là chủ chỉ có thể tắt dò. Các nút không cấp thêm quyền xem sổ hoặc quyền thu.
+5. **AI đối soát** là tùy chọn. Khi có nhiều khoản tương tự, hệ thống có thể nhờ 9router so tên người chuyển với tên khách. Khi bạn bấm **Gửi cả ảnh bill cho AI**, web giữ trọn khung, đổi sang JPEG, giới hạn cạnh dài 1.600 điểm ảnh và dung lượng 2 MiB. Dữ liệu ẩn của tệp được loại bỏ. Mọi nội dung nhìn thấy trên ảnh đều có thể được gửi. Chọn ảnh chỉ có biên lai, tránh ảnh chứa mã xác thực, mã QR riêng tư hay thông tin không liên quan. Không dựa riêng vào kết quả AI để ghi thu.
+
+### Chọn đúng việc cần làm
+
+| Tình trạng | Thao tác | Cách kiểm tra |
+| --- | --- | --- |
+| Có báo có, chưa có phiếu | **Xem tiền vào chưa có phiếu** → chọn ngày và **Sổ nhận** → **Áp dụng**. Đối chiếu tên, tòa nhà, phòng, kỳ, số còn nợ. Chỉ chọn **Mở Thu tiền** trên dòng đã kiểm tra. | Màn Thu tiền kiểm tra lại hóa đơn và sổ. Nếu được hỏi, chọn đúng hình thức. Kiểm tra ngày, số tiền và sổ. Bấm **Thu** một lần. Với khoản đủ tiền, kiểm tra **Đã thu đủ**. |
+| Vừa ghi thu | Trong **Đã lưu phiếu thu**, đối chiếu khoản báo có. Nếu có yêu cầu kiểm tra riêng thì hoàn tất kiểm tra trước. Bấm **Ghép với khoản này** khi chắc chắn. | Kiểm tra **Đã ghép**. Nếu không có nút ghép nhanh, tìm lại phiếu trong Thu chi. |
+| Đã có phiếu | **Đối soát phiếu đã thu** → **Phiếu thu chuyển khoản**. Chọn **Gợi ý khớp**, **Cần kiểm tra** hoặc **Tất cả**. Mở đúng mã phiếu, so báo có và ảnh. Chọn **Ghép với khoản này**, chọn lý do nếu cần, rồi **Xác nhận**. | Vào **Đã ghép** kiểm tra mã phiếu. Không thu lại hóa đơn. |
+| Chưa có gợi ý phù hợp | Kiểm tra đúng nguồn, ngày, sổ, quyền và số còn nợ. Xem cả **Tin đã ẩn**. Khi đã xác minh tiền thực nhận và chưa có phiếu, có thể mở hóa đơn → **Ghi nhận thanh toán**, chọn đúng phương thức và sổ, ghi đúng số thực nhận rồi lưu. | Kiểm tra phiếu và số còn phải thu. Chỉ đối soát khi có dữ kiện phù hợp. |
+| Ghép nhầm | **Thu chi → Đối soát → Đã ghép**, mở phiếu, chọn **Gỡ ghép**, chọn lý do và **Xác nhận**. | Phiếu thu vẫn còn. Gỡ ghép không hủy phiếu, không hoàn tiền và không sửa công nợ. Sai nghiệp vụ thu phải xử lý phiếu riêng theo quyền. |
+
+- **TK** là chuyển khoản, **TT** là thanh toán. Chỉ các dòng phù hợp mới được dò. **TM** là tiền mặt. Dò có trên hộp thu một hóa đơn, thu nhiều hóa đơn và màn Thu tiền. Mỗi dòng của đợt thu phải được kiểm tra riêng.
+- Nhiều phòng cùng nợ một số tiền có thể cho nhiều gợi ý. Nếu chưa xác định được phòng, không chọn đại. Mở Thu tiền từ gợi ý chỉ điền trước sau khi kiểm tra lại. Hết 5 phút, tải lại màn hình hoặc đổi công ty có thể phải mở lại từ danh sách.
+- Nếu sổ phục vụ nhiều nhà mà bạn không có đủ quyền, kiểm theo từng phiếu trong phạm vi được xem. Dò rộng hơn chỉ thay đổi phạm vi tìm kiếm. Không dùng thao tác này để hợp thức hóa khoản lệch.
+- **Gắn tiếp** bổ sung kênh còn thiếu. **Đổi sổ** cũng ảnh hưởng tin cũ. **Ngừng gắn** đóng liên kết từ hiện tại. Kiểm tra lại các khoản bị chuyển sang trạng thái cần kiểm tra. Mất kết nối giữa các bước thì xem lại kênh đã gắn trước khi chọn **Tiếp tục**.
+- Nếu chưa xác định kết quả lưu, kiểm tra lịch sử hóa đơn và danh sách phiếu trước khi thử lại. Không bấm thu lần nữa chỉ vì chưa thấy trạng thái ghép.
 
 ## Các màn hình
 
-- **Tin nhận được:** lọc theo nguồn, loại tin (SMS, thông báo app, email, tin thử), mã sự kiện và thời điểm máy chủ nhận. Ngày lọc dùng giờ Việt Nam. Mỗi trang tối đa 25 tin. Mỗi dòng hiện **số tiền vào (+) hoặc ra (−), nội dung chuyển khoản, ngân hàng, 4 số cuối tài khoản và số dư** do máy chủ tách từ tin; tin không phải biến động (OTP, quảng cáo) ghi "Không phải tin biến động số dư". Bấm một dòng mới tải nội dung nguyên văn.
+- **Tin nhận được** mặc định hiển thị tin có chiều vào hoặc ra và số tiền dương. **Tin đã ẩn** giữ tin thử, tin chưa tách được hoặc thiếu dữ kiện. Chọn loại **Tin thử** cũng mở danh sách này. Các tin ẩn không tăng bộ đếm giao dịch và không báo tin mới. Bấm một dòng để xem chi tiết. Trên điện thoại, bấm thêm để tải bản gốc.
+- Chọn nguồn, loại tin, tên nguồn hoặc mã sự kiện và ngày nhận theo giờ Việt Nam. Mỗi lần lấy tối đa 25 tin. Nếu không có tin phù hợp, web tự đọc tiếp tối đa 4 lô kể cả lô đầu. Chọn **Sau** hoặc **Trang sau** để tìm tiếp. Tổng hôm nay chỉ tính các báo có hoặc báo nợ trong tối đa 100 tin mới nhất, có cảnh báo khi chưa đủ.
 - **Nguồn kết nối:** tạo nguồn loại **Điện thoại Android** hoặc **Gmail**, cấp lại khóa, tạm dừng hoặc thu hồi. Khóa chỉ hiện sau lần tạo/cấp lại; với điện thoại thì sao chép vào iHome Gateway, với Gmail thì nằm sẵn trong script phải dán trước khi đóng. Khóa cũ mất hiệu lực khi cấp lại; thu hồi là vĩnh viễn, không xóa tin đã nhận.
 - **Vận hành:** trạng thái tiếp nhận, địa chỉ nhận đã cấu hình, hướng dẫn kết nối Gmail.
 
@@ -49,11 +78,16 @@ SMS có thể bao gồm OTP và tin cá nhân. Danh sách chỉ nhận phần đ
 
 Khóa của nguồn điện thoại không gửi được email và khóa của nguồn Gmail không gửi được SMS/thông báo; máy chủ từ chối (403) loại tin không đúng loại nguồn.
 
-Nguồn giữ dấu vết thiết bị và công ty nếu đã được xác minh để có thể phân quyền tổ chức sau. Giai đoạn này chưa cấp ACL nhân viên, chưa tự gắn tin chưa phân loại vào công ty đang chọn, chưa tự hạch toán, xác nhận thanh toán hoặc cộng tin nhắn thành doanh thu/số dư. Tìm kiếm chỉ dựa trên tên nguồn/mã sự kiện, không tìm trong nội dung mã hóa. Android hoặc ngân hàng có thể ẩn nội dung thông báo; không phải ngân hàng nào cũng gửi email cho từng giao dịch.
+Nguồn giữ dấu vết thiết bị và công ty nếu đã được xác minh để có thể phân quyền tổ chức sau. Hộp tin không tự gắn nguồn vào công ty đang chọn. Việc gắn sổ, ghi thu và ghép phiếu là ba thao tác riêng. Tìm kiếm chỉ dựa trên tên nguồn/mã sự kiện, không tìm trong nội dung mã hóa. Android hoặc ngân hàng có thể ẩn nội dung thông báo; không phải ngân hàng nào cũng gửi email cho từng giao dịch.
+
+## Nhịp xử lý tài khoản
+
+Lịch `bank-rec-dispatch` giữ các mốc năm phút. Ở phút xen, lịch chỉ gọi lại bộ điều phối khi có lô thủ công sẵn sàng, thiết bị còn phù hợp và không còn vé hay lượt xử lý hiệu lực. Mỗi lần cấp tối đa 100 vé theo thứ tự chung. Lịch không bảo đảm 100 tin mỗi phút. Phân tích tài khoản chỉ phục vụ đối soát, tách biệt với bộ tóm tắt hộp tin.
 
 ## Nguồn triển khai và kiểm chứng
 
 - Giao diện: `src/pages/bank-events/BankEventsPage.tsx`, hộp kết nối Gmail `src/pages/bank-events/GmailSetup.tsx`. Nút tải trỏ tới APK ở GitHub Release theo hằng `gatewayApk`; phát hành bản mới thì đăng release từ artifact ký của CI rồi đổi hằng này.
+- Phần đối soát dùng `src/pages/bank-events/ReceivingAccounts.tsx`, `src/components/bank-reconcile/` và `src/lib/bank-reconcile/`. Hai đường dẫn nhanh là `/income-expense?doi-soat=tien-vao` và `/income-expense?doi-soat=phieu-thu`. Quyền được kiểm lại ở trang đích và máy chủ.
 - Script Gmail: `src/lib/bank-events/gmailScript.ts`; test Deno `supabase/functions/bank-event-ingest/gmail-script.test.ts` chạy đúng script trên Google giả lập rồi đưa tin qua handler nhận thật.
 - Service/validation: `src/lib/bank-events/service.ts`; truy vấn theo tài khoản: `src/hooks/bank-events/useBankEvents.ts`.
 - Guard: `src/components/auth/RequireSuperAdmin.tsx`; navigation dùng `superAdminOnly` trong capability registry.
@@ -62,3 +96,7 @@ Nguồn giữ dấu vết thiết bị và công ty nếu đã được xác min
 - Test trình duyệt fixture: `.e2e-fleet/specs/bank-events.spec.ts`. Fixture chỉ dùng dữ liệu giả; kiểm này không thay bằng chứng JWT/RLS thật, nhận SMS từ thiết bị hay chạy Apps Script thật.
 
 Khi API báo chưa xác định kết quả ghi, tải lại danh sách trước khi thử lại. Nếu nguồn đã tạo nhưng khóa chưa được giữ, dùng **Cấp lại khóa**; không thử tạo thêm nguồn một cách tự động.
+
+### Ghi chú về dữ liệu ảnh
+
+Vì tương thích với máy chủ, yêu cầu đọc ảnh vẫn có `maskRev = user-1`. Cả ứng dụng cũ lẫn mới đều dùng giá trị này. `masked_by` chỉ xác định người gửi yêu cầu tạo kết quả đọc. Hai trường này không chứng minh nội dung đã được che hoặc cắt. Ảnh mới giữ trọn khung. Bộ nhớ đệm phân biệt theo công ty, nội dung JPEG thực gửi, mô hình và phiên bản xử lý.

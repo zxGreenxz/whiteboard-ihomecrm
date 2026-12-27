@@ -9,6 +9,7 @@ import type { Database } from "@/integrations/supabase/types";
 import type { BuildingStatus, BuildingWithRelations } from "@/types/building";
 import { toast } from "sonner";
 import { nullIfNotFound } from "@/hooks/readErrors";
+import { CATALOG_STALE_MS } from "@/lib/catalogStale";
 import { friendlyError } from "@/lib/friendlyError";
 
 type Building = Database["public"]["Tables"]["buildings"]["Row"];
@@ -27,6 +28,7 @@ export const useBuildings = (options?: {
   const includeVirtual = options?.includeVirtual ?? false;
   return useQuery({
     enabled: options?.enabled ?? true,
+    staleTime: CATALOG_STALE_MS,
     queryKey: ["buildings", { includeVirtual }],
     queryFn: async () => {
       // hermes-parity:begin w2d-buildings — Hermes chép vùng này, xem infra/hermes-broker/web-parity.json
@@ -109,7 +111,7 @@ export const useCreateBuilding = (options:{silentSuccess?:boolean}={}) => {
   const refresh=()=>queryClient.invalidateQueries({queryKey:['buildings']});
   return useMutation({
     meta:{handlesFeedback:true},
-    mutationFn:async(building:Omit<BuildingInsert,'user_id'>)=>{
+    mutationFn:async(building:Omit<BuildingInsert,'user_id'|'organization_id'>)=>{
       const user=await getSessionUser();if(!user)throw new Error('Not authenticated');
       const payload=withOrg({...building,user_id:user.id},selectedOrganizationId);
       const created=await repeatableWrite('tạo tòa nhà',async()=>{

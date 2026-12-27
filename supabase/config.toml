@@ -7,6 +7,13 @@ verify_jwt = false
 [functions.bank-event-admin]
 verify_jwt = true
 
+[functions.bank-reconcile-preview]
+verify_jwt = true
+
+[functions.bank-reconcile-worker]
+# Chỉ nhận vé một lần, RPC claim kiểm bằng service_role trong Edge.
+verify_jwt = false
+
 [functions.gps-checkin-ingest]
 # Device bearer credentials are verified inside the handler and database.
 verify_jwt = false
@@ -39,3 +46,15 @@ verify_jwt = false
 [functions.meter-capture-worker]
 # Worker uses a dedicated bearer; user routes forward their JWT to scoped SQL RPCs.
 verify_jwt = false
+
+[functions.ai-review-worker]
+# Gọi bằng pg_net. Nhận mã ngẫu nhiên dùng một lần từ lịch nội bộ, kiểm qua RPC chỉ dành cho service_role.
+verify_jwt = false
+
+[functions.cleaning-portal-upload]
+# Link được xác minh ở máy chủ với mã việc, bên được giao và thời hạn.
+verify_jwt = false
+
+[functions.sale-deposit-inbox]
+# JWT anon cho danh sách và nộp hồ sơ, JWT chủ đúng công ty cho lượt đọc.
+verify_jwt = true

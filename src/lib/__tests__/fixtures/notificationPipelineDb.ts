@@ -289,6 +289,36 @@ export async function taoDbThongBao(): Promise<PGlite> {
   return db;
 }
 
+/**
+ * Chuỗi bản vá kế tiếp theo thứ tự đã áp production: 20261021171253 (hoãn giờ yên) → 20261219082946 (theo thành viên)
+ * → 20261219105635 (hàng loạt, khung giờ) → 20261220021839 (thiết bị, biên nhận). Sáu hàm bị vá lấy thân gốc từ file nguồn.
+ */
+export async function apChuoiThanhVien(db: PGlite): Promise<void> {
+  await db.exec(`
+    ALTER FUNCTION app_private.org_timezone_v1(uuid) SET search_path TO pg_catalog, public;
+    CREATE TABLE public.profiles(id uuid PRIMARY KEY, full_name text);
+    CREATE TABLE app_private.hermes_schedule_incidents(id uuid);
+    CREATE TABLE app_private.hermes_schedule_grants(id uuid);
+    CREATE TABLE app_private.camera_alert_settings(organization_id uuid, push_enabled boolean);
+  `);
+  for (const [file, name] of [
+    ['20261015110000_hermes_task_follow_v1', 'app_private.hermes_task_follow_notify_v1'],
+    ['20261021171252_sua_producer_v5_thong_bao_v1', 'public.v5_run_digest'],
+    ['20261124171943_network_center_camera_alerts_v2', 'app_private.camera_alert_send_bell_v1'],
+    ['20261015100000_hermes_schedule_health_v1', 'app_private.hermes_schedule_notify_v1'],
+    ['20261015185559_hermes_notify_retry_digest_v1', 'app_private.hermes_schedule_notify_v2'],
+    ['20261009171352_zalo_canh_gac_worker', 'app_private.zalo_canh_gac_bao_v1'],
+  ]) await db.exec(trichHam(`supabase/migrations/${file}.sql`, name));
+  const quiet = docMigration('supabase/migrations/20261021171253_hoan_push_gio_yen_lane_thang_v1.sql');
+  await db.exec(quiet.slice(quiet.indexOf('DO $va_hermes_task$'), quiet.indexOf('END $va_lane_thang$;') + 'END $va_lane_thang$;'.length));
+  for (const file of ['20261219082946_thong_bao_theo_thanh_vien', '20261219105635_thong_bao_hang_loat_va_khung_gio',
+    '20261220021839_thong_bao_thiet_bi_va_bien_nhan']) {
+    const sql = docMigration(`supabase/migrations/${file}.sql`);
+    await db.exec(sql);
+    await db.exec(sql);
+  }
+}
+
 /** Chạy fn dưới vai `vai` với auth.uid() = uid (NULL nếu không truyền). Luôn trả về vai postgres sau đó. */
 export async function voiVai<T>(db: PGlite, vai: 'authenticated' | 'service_role' | 'anon', uid: string | null, fn: () => Promise<T>): Promise<T> {
   await db.query("SELECT set_config('test.uid', $1, false)", [uid ?? '']);

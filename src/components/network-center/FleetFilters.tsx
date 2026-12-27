@@ -1,4 +1,5 @@
 import { RotateCcw, Search } from "lucide-react";
+import { memo } from "react";
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,7 +11,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import type { BackupStatus, FleetFilters as FilterState, IncidentSeverity, NetworkHealth } from "@/lib/network-center/contracts";
+import type { BackupStatus, FleetFilters as FilterState, IncidentSeverity } from "@/lib/network-center/contracts";
 
 interface FleetFiltersProps {
   filters: FilterState;
@@ -20,30 +21,21 @@ interface FleetFiltersProps {
   onReset: () => void;
 }
 
-export function FleetFilters({ filters, resultCount, totalCount, onChange, onReset }: FleetFiltersProps) {
+/** Sức khoẻ lọc bằng dải số đếm phía trên (NetworkMetricStrip), không lặp lại ở đây. */
+export const FleetFilters = memo(function FleetFilters({ filters, resultCount, totalCount, onChange, onReset }: FleetFiltersProps) {
   return (
     <section className="nc-filters" aria-label="Bộ lọc toà nhà">
       <label className="nc-search-field">
         <span className="sr-only">Tìm toà nhà</span>
         <Search aria-hidden="true" />
         <Input
+          type="search"
           value={filters.search ?? ""}
           onChange={(event) => onChange({ ...filters, search: event.target.value })}
           placeholder="Tìm theo tên toà nhà"
         />
       </label>
 
-      <FilterSelect
-        label="Sức khoẻ"
-        value={filters.health ?? "all"}
-        options={[
-          ["all", "Mọi sức khoẻ"],
-          ["online", "Hoạt động tốt"],
-          ["degraded", "Suy giảm"],
-          ["offline", "Mất kết nối"],
-        ]}
-        onChange={(health) => onChange({ ...filters, health: health as NetworkHealth | "all" })}
-      />
       <FilterSelect
         label="Mức sự cố"
         value={filters.severity ?? "all"}
@@ -59,7 +51,7 @@ export function FleetFilters({ filters, resultCount, totalCount, onChange, onRes
       <FilterSelect
         label="Backup"
         value={filters.backup ?? "all"}
-        options={[["all", "Mọi trạng thái backup"], ["fresh", "Backup mới"], ["stale", "Backup cũ"]]}
+        options={[["all", "Mọi backup"], ["fresh", "Backup mới"], ["stale", "Backup cũ"]]}
         onChange={(backup) => onChange({ ...filters, backup: backup as BackupStatus | "all" })}
       />
       <FilterSelect
@@ -69,15 +61,15 @@ export function FleetFilters({ filters, resultCount, totalCount, onChange, onRes
         onChange={(firmware) => onChange({ ...filters, firmware: firmware as "drift" | "all" })}
       />
 
-      <div className="nc-filter-result" aria-live="polite">
-        <strong>{resultCount}</strong> / {totalCount} toà nhà
-      </div>
-      <Button variant="outline" onClick={onReset}>
+      <p className="nc-filter-result" aria-live="polite">
+        <strong>{resultCount}</strong>/{totalCount} toà nhà
+      </p>
+      <Button variant="ghost" onClick={onReset}>
         <RotateCcw data-icon="inline-start" aria-hidden="true" /> Đặt lại
       </Button>
     </section>
   );
-}
+});
 
 function FilterSelect({
   label,
@@ -92,7 +84,7 @@ function FilterSelect({
 }) {
   return (
     <Select value={value} onValueChange={onChange}>
-      <SelectTrigger aria-label={label}><SelectValue /></SelectTrigger>
+      <SelectTrigger aria-label={label} data-filtered={value !== "all" || undefined}><SelectValue /></SelectTrigger>
       <SelectContent className="network-center nc-select-content">
         <SelectGroup>
           {options.map(([optionValue, optionLabel]) => (

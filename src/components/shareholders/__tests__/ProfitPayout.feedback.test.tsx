@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 // Hộp CHỐT "Chi lợi nhuận cổ đông" của chủ (không nhập tay số tiền), hộp "Chi tạm ứng cho tôi" của cổ đông,
 // và hộp lương điều hành (giữ phép kiểm ngày nháp cũ). Dữ liệu GIẢ.
-import { render, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react';
+import { render as rtlRender, screen, fireEvent, waitFor, cleanup, within } from '@testing-library/react';
+import type { ReactElement } from 'react';
+import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 type SettleInput = { shareholderId: string | null; throughMonth: string | null; accountId: string | null; enabled?: boolean };
@@ -15,11 +17,14 @@ const m = vi.hoisted(() => ({
   settle: vi.fn(),
   advance: vi.fn(),
   voidSettle: vi.fn(),
-  cancel: vi.fn(),
+  /** Nút của phiếu tiền trên từng lần chốt (máy chủ trả) và hai hộp chung mở từ đó. */
+  nut: {} as Record<string, unknown>,
+  hopChi: vi.fn(),
+  hopHuy: vi.fn(),
   managerCreate: vi.fn(),
   route: 'CANONICAL' as string,
   months: [] as { month: string; allocated: number; selectable: boolean; unpaid_through: number }[],
-  /** Tạm ứng đã duyệt đang có / còn chờ duyệt của cổ đông. */
+  /** Tạm ứng đã chi đang có / chưa chi của cổ đông. */
   advanceOutstanding: 40_000,
   advancePending: 0,
   overoffset: 0,
@@ -53,7 +58,7 @@ const m = vi.hoisted(() => ({
   failError: null as unknown,
   /** Xem trước tạm ứng kèm cảnh báo "vượt ước tính các tháng chưa chốt" của máy chủ. */
   exceedsEstimate: false,
-  /** Khối "Duyệt và Chi" (giả ở đây — luồng thật: ProfitDistributeDialog.duyetVaChi.test.tsx). */
+  /** Khối «Chi» (giả ở đây; luồng thật: OwnerPayoutChiNgay.test.tsx). */
   custodian: true as boolean | null,
   complete: vi.fn(),
   ensureReady: vi.fn(),
@@ -76,8 +81,9 @@ vi.mock('@/hooks/profit-ledger/useProfitLedgerMutations', () => ({
   useSettleShareholderProfit: () => ({ mutateAsync: m.settle, isPending: false }),
   useCreateShareholderAdvance: () => ({ mutateAsync: m.advance, isPending: false }),
   useVoidProfitSettlement: () => ({ mutateAsync: m.voidSettle, isPending: false }),
-  useCancelProfitLedgerPayout: () => ({ mutateAsync: m.cancel, isPending: false }),
 }));
+vi.mock('@/hooks/thu-chi/useThuChiNut', () => ({ useThuChiNut: () => ({ data: m.nut, isError: false, isFetching: false, refetch: vi.fn() }) }));
+vi.mock('@/components/thu-chi/useHopPhieu', () => ({ useHopPhieu: () => ({ chi: m.hopChi, hoanTac: vi.fn(), huy: m.hopHuy, hop: null }) }));
 vi.mock('@/hooks/profit-ledger/useOwnerPayoutPosting', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/hooks/profit-ledger/useOwnerPayoutPosting')>(),
   useOwnerPayoutPosting: () => ({
@@ -86,7 +92,7 @@ vi.mock('@/hooks/profit-ledger/useOwnerPayoutPosting', async (importOriginal) =>
       waiting: false, committing: false, addFiles: vi.fn(), remove: vi.fn(), retry: vi.fn(), removePending: vi.fn(),
       dropPreview: vi.fn(), waitForUploads: vi.fn(), ensureReady: m.ensureReady, commitTo: vi.fn(),
     },
-    stepFor: (id: string | null | undefined) => (id ? (m.custodian ? 'APPROVE_AND_POST' : 'APPROVE') : undefined),
+    xet: (id: string | null | undefined) => (id ? { vuong: m.custodian ? null : 'Bạn không giữ sổ này.' } : undefined),
     cashbooksError: false, retryCashbooks: vi.fn(), complete: m.complete, pending: false,
   }),
   OwnerPayoutStateError: class OwnerPayoutStateError extends Error {},
@@ -192,12 +198,13 @@ import { toast } from 'sonner';
 import { FinancialWorkflowError } from '@/lib/financialWorkflow';
 import { ProfitLedgerPriorWrittenError } from '@/lib/profitLedger/errors';
 
+const render = (ui: ReactElement) => rtlRender(ui, { wrapper: MemoryRouter });
 const ownerProps = { onOpenChange: vi.fn(), organizationId: 'org-a' };
 const select = (name: string) => document.querySelector(`[name="${name}"]`) as HTMLSelectElement | null;
 const optionsOf = (name: string) => Array.from(select(name)!.options).map((o) => o.value).filter(Boolean);
-const submitButton = (name = 'Lập phiếu chờ duyệt') => screen.getByRole('button', { name }) as HTMLButtonElement;
-/** Hộp chốt: người bấm giữ sổ đã chọn ⇒ nút "Duyệt và Chi" (19/11/2026). */
-const settleButton = (name = 'Duyệt và Chi') => submitButton(name);
+const submitButton = (name = 'Lập phiếu') => screen.getByRole('button', { name }) as HTMLButtonElement;
+/** Hộp chốt: người bấm giữ sổ đã chọn ⇒ nút «Chi». */
+const settleButton = (name = 'Chi') => submitButton(name);
 const text = (testId: string) => screen.getByTestId(testId).textContent ?? '';
 const pickAccount = (id = 'a1') => fireEvent.change(select('accountId')!, { target: { value: id } });
 const noteInput = () => document.querySelector('[name="note"]') as HTMLTextAreaElement;
@@ -208,8 +215,8 @@ beforeEach(() => {
   m.ownerAdvance = false; m.advanceBlocked = null; m.hidePosition = false; m.fetching = false; m.previewError = false;
   m.secondShareholder = false; m.monthsBy = {}; m.hold = false; m.holdFetching = true; m.lastSettle = null; m.failMonth = null; m.failError = null;
   m.exceedsEstimate = false;
-  m.custodian = true;
-  m.complete.mockResolvedValue('POSTED');
+  m.custodian = true; m.nut = {};
+  m.complete.mockResolvedValue([]);
   m.ensureReady.mockResolvedValue(null);
   m.settle.mockResolvedValue({ settlement_id: 'st-9', through_month: '2026-10-01', recognized_amount: 100_000, advance_offset_amount: 40_000, cash_amount: 60_000, voucher_id: 'v9', approval_request_id: 'r9', state: 'PENDING_APPROVAL', code: 'PC2611999' });
   m.advance.mockResolvedValue({ voucher_id: 'v8', code: 'PC2611888', amount: 50_000, within_amount: 0, advance_amount: 50_000, balance_before: 60_000, maker_kind: 'CUSTODIAN_ADVANCE' });
@@ -270,11 +277,11 @@ describe('hộp chốt Chi lợi nhuận cổ đông (chủ)', () => {
       accountId: 'a1', voucherDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), note: null,
     });
     await waitFor(() => expect(ownerProps.onOpenChange).toHaveBeenCalledWith(false));
-    // Giữ sổ đã chọn ⇒ làm tiếp Duyệt và Chi cho đúng phiếu vừa lập; thông báo theo trạng thái thật.
+    // Giữ sổ đã chọn ⇒ chi luôn đúng phiếu vừa lập.
     expect(m.complete).toHaveBeenCalledWith({
-      voucherId: 'v9', organizationId: 'org-a', accountId: 'a1', postedOn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), step: 'APPROVE_AND_POST',
+      voucherId: 'v9', organizationId: 'org-a', accountId: 'a1', postedOn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
     });
-    expect(vi.mocked(toast.success).mock.calls[0]![0]).toMatch(/Đã chốt chi lợi nhuận đến hết 10\/2026 cho An.*khấu trừ tạm ứng 40\.000.*thực chi 60\.000.*Phiếu PC2611999 đã duyệt và chi từ sổ Quỹ chủ/);
+    expect(vi.mocked(toast.success).mock.calls[0]![0]).toMatch(/Đã chốt chi lợi nhuận đến hết 10\/2026 cho An.*khấu trừ tạm ứng 40\.000.*thực chi 60\.000.*Đã chi phiếu PC2611999 từ sổ Quỹ chủ/);
   });
   it('chủ đổi sang tháng chọn được khác ⇒ xem trước đúng tháng đó, gửi đúng số của tháng đó', async () => {
     render(dialog());
@@ -295,7 +302,7 @@ describe('hộp chốt Chi lợi nhuận cổ đông (chủ)', () => {
     expect(select('accountId')).toBeNull();
     expect(document.querySelector('[name="voucherDate"]')).toBeNull();
     expect(screen.getByTestId('profit-settle-zero-cash')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Duyệt và Chi' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Chi' })).toBeNull();
     fireEvent.click(submitButton('Chốt, không ra tiền'));
     const confirm = await screen.findByRole('alertdialog');
     expect(confirm.textContent).toMatch(/đến hết 10\/2026 cho An/);
@@ -363,17 +370,21 @@ describe('hộp chốt Chi lợi nhuận cổ đông (chủ)', () => {
     render(dialog({ onSetMarker }));
     expect(screen.queryByTestId('profit-settle-marker-reminder')).toBeNull();
   });
-  it('còn tạm ứng chờ duyệt ⇒ nhắc chưa được khấu trừ (không chặn)', () => {
+  it('còn phiếu tạm ứng chưa chi ⇒ nhắc chưa được khấu trừ (không chặn)', () => {
     m.advancePending = 15_000;
     render(dialog());
-    expect(text('profit-settle-pending-advance')).toMatch(/Còn 15\.000.*tạm ứng chờ duyệt — chưa được khấu trừ/);
+    expect(text('profit-settle-pending-advance')).toMatch(/Còn 15\.000.*phiếu tạm ứng chưa chi, chưa được khấu trừ/);
     expect(settleButton().disabled).toBe(false);
   });
-  it('lần chốt không phiếu tiền: "Huỷ chốt" đòi lý do 8 ký tự; lần có phiếu: mở hộp huỷ phiếu chi', async () => {
+  it('lần chốt không phiếu tiền: "Huỷ chốt" đòi lý do 8 ký tự; lần có phiếu: Chi và Huỷ thẳng trên phiếu', async () => {
     m.settlements = [
       { id: 'st-0', through_month: '2026-09-01', recognized_amount: 60_000, advance_offset_amount: 60_000, cash_amount: 0, cash_voucher_id: null, cash_voucher_code: null, cash_voucher_status: null, cash_voucher_posting_status: null, created_at: '2026-11-01T00:00:00Z', excluded_by_marker: false },
       { id: 'st-1', through_month: '2026-08-01', recognized_amount: 30_000, advance_offset_amount: 0, cash_amount: 30_000, cash_voucher_id: 'v-cash', cash_voucher_code: 'PC2611001', cash_voucher_status: 'UNAPPROVED', cash_voucher_posting_status: 'UNPOSTED', created_at: '2026-10-01T00:00:00Z', excluded_by_marker: false },
     ];
+    m.nut = { 'v-cash': {
+      voucherId: 'v-cash', state: 'CHUA_CHI', pay: { allowed: true, reason: null, lockedCashbookId: 'a1', hasImage: false },
+      undo: { allowed: false, reason: null }, cancel: { allowed: true, reason: null, mode: 'LOI_NHUAN', effects: [] }, warnings: [],
+    } };
     render(dialog());
     const voidRow = screen.getByTestId('profit-settle-row-st-0');
     expect(voidRow.textContent).toMatch(/Đến hết 09\/2026.*Không ra tiền/);
@@ -389,11 +400,12 @@ describe('hộp chốt Chi lợi nhuận cổ đông (chủ)', () => {
     await waitFor(() => expect(m.voidSettle).toHaveBeenCalledWith({ organizationId: 'org-a', settlementId: 'st-0', reason: 'Chốt nhầm tháng, chốt lại sau' }));
     await waitFor(() => expect(m.refetch).toHaveBeenCalled());
     const cashRow = screen.getByTestId('profit-settle-row-st-1');
-    expect(cashRow.textContent).toMatch(/Phiếu chi chờ duyệt · phiếu PC2611001/);
+    expect(cashRow.textContent).toMatch(/Chưa chi · phiếu PC2611001/);
     expect(within(cashRow).queryByRole('button', { name: 'Huỷ chốt' })).toBeNull();
-    fireEvent.click(within(cashRow).getByRole('button', { name: 'Huỷ phiếu chi' }));
-    expect(await screen.findByText('Huỷ phiếu chi lợi nhuận')).toBeTruthy();
-    expect(m.cancel).not.toHaveBeenCalled();
+    fireEvent.click(within(cashRow).getByRole('button', { name: 'Huỷ' }));
+    expect(m.hopHuy).toHaveBeenCalledWith({ id: 'v-cash', organizationId: 'org-a' });
+    fireEvent.click(within(cashRow).getByRole('button', { name: 'Chi' }));
+    expect(m.hopChi).toHaveBeenCalledWith({ id: 'v-cash', organizationId: 'org-a' });
   });
   it('chưa rõ kết quả ⇒ khoá gửi mới, "Kiểm tra lại kết quả" gửi lại ĐÚNG nội dung; giữ nguyên khi đóng/mở', async () => {
     m.settle.mockRejectedValueOnce(new FinancialWorkflowError('Chưa xác nhận được kết quả chốt chi lợi nhuận.', 'unknown', []));
@@ -402,7 +414,7 @@ describe('hộp chốt Chi lợi nhuận cổ đông (chủ)', () => {
     fireEvent.change(noteInput(), { target: { value: 'Chốt đợt tháng 10' } });
     fireEvent.click(settleButton());
     expect(await screen.findByRole('button', { name: 'Kiểm tra lại kết quả' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Duyệt và Chi' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Chi' })).toBeNull();
     expect(noteInput().closest('fieldset')?.disabled).toBe(true);
     view.rerender(<ProfitDistributeDialog open={false} {...ownerProps} defaultShareholderId="s" />);
     view.rerender(dialog());
@@ -529,7 +541,7 @@ describe('hộp chốt Chi lợi nhuận cổ đông (chủ)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Kiểm tra lại kết quả' }));
     await waitFor(() => expect(m.settle).toHaveBeenCalledTimes(2));
     expect(await screen.findByRole('button', { name: 'Kiểm tra lại kết quả' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Duyệt và Chi' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Chi' })).toBeNull();
     expect(noteInput().closest('fieldset')?.disabled).toBe(true);
   });
 
@@ -673,26 +685,26 @@ describe('hộp Chi tạm ứng cho tôi (cổ đông có quyền tạm ứng)',
     expect(screen.queryByRole('checkbox')).toBeNull();
     expect(text('profit-advance-position')).toMatch(/Lợi nhuận chưa chi: 100\.000.*Tạm ứng đang có: 40\.000/);
     await fill('50000');
-    expect(text('profit-advance-after')).toMatch(/tạm ứng chờ duyệt 50\.000.*tổng tạm ứng 90\.000/);
+    expect(text('profit-advance-after')).toMatch(/tạm ứng chưa chi 50\.000.*tổng tạm ứng 90\.000/);
     expect(screen.queryByTestId('profit-advance-over')).toBeNull();
     fireEvent.click(submitButton());
     await waitFor(() => expect(m.advance).toHaveBeenCalledTimes(1));
     expect(m.advance).toHaveBeenCalledWith({
       organizationId: 'org-a', shareholderId: 's', amount: 50_000, accountId: 'a2', voucherDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), note: null,
     });
-    await waitFor(() => expect(vi.mocked(toast.success).mock.calls[0]![0]).toMatch(/phiếu PC2611888 tạm ứng 50\.000.*chờ người có quyền duyệt/));
+    await waitFor(() => expect(vi.mocked(toast.success).mock.calls[0]![0]).toMatch(/phiếu PC2611888 tạm ứng 50\.000.*đang ở Chưa chi/));
   });
-  it('chủ tự ứng từ sổ mình giữ: cần chứng từ và duyệt chi đúng phiếu vừa lập', async () => {
+  it('chủ tự ứng từ sổ mình giữ: cần chứng từ rồi chi đúng phiếu vừa lập', async () => {
     m.ownerAdvance = true;
     m.advance.mockResolvedValue({ voucher_id: 'v-owner', maker_kind: 'OWNER', code: 'PC-OWNER', advance_amount: 50_000 });
     render(dialog());
     await fill('50000');
     m.ensureReady.mockResolvedValueOnce('Thiếu chứng từ');
-    fireEvent.click(submitButton('Duyệt và Chi'));
+    fireEvent.click(submitButton('Chi'));
     await screen.findByText('Thiếu chứng từ');
     expect(m.advance).not.toHaveBeenCalled();
-    fireEvent.click(submitButton('Duyệt và Chi'));
-    await waitFor(() => expect(m.complete).toHaveBeenCalledWith(expect.objectContaining({ voucherId: 'v-owner', step: 'APPROVE_AND_POST', accountId: 'a2' })));
+    fireEvent.click(submitButton('Chi'));
+    await waitFor(() => expect(m.complete).toHaveBeenCalledWith(expect.objectContaining({ voucherId: 'v-owner', accountId: 'a2' })));
     expect(m.advance).toHaveBeenCalledTimes(1);
   });
   it('khôi phục biên nhận chủ: mở lại hộp là khoản mới, không gửi lại nội dung cũ', async () => {
@@ -702,9 +714,9 @@ describe('hộp Chi tạm ứng cho tôi (cổ đông có quyền tạm ứng)',
     m.complete.mockRejectedValueOnce(new Error('Chưa ghi được chứng từ'));
     const v = render(dialog());
     await fill('50000');
-    fireEvent.click(submitButton('Duyệt và Chi'));
+    fireEvent.click(submitButton('Chi'));
     fireEvent.click(await screen.findByRole('button', { name: 'Kiểm tra lại kết quả' }));
-    const resume = await screen.findByRole('button', { name: 'Làm tiếp trên phiếu đã lập' });
+    const resume = await screen.findByRole('button', { name: 'Chi phiếu này' });
     expect(Number(amountInput().value.replace(/\D/g, ''))).toBe(50000);
     fireEvent.click(resume);
     await waitFor(() => expect(m.complete).toHaveBeenCalledTimes(2));
@@ -721,8 +733,8 @@ describe('hộp Chi tạm ứng cho tôi (cổ đông có quyền tạm ứng)',
     m.complete.mockRejectedValueOnce(new Error('Chưa gắn được chứng từ'));
     render(dialog());
     await fill('50000');
-    fireEvent.click(submitButton('Duyệt và Chi'));
-    fireEvent.click(await screen.findByRole('button', { name: 'Làm tiếp trên phiếu đã lập' }));
+    fireEvent.click(submitButton('Chi'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Chi phiếu này' }));
     await waitFor(() => expect(m.complete).toHaveBeenCalledTimes(2));
     expect(m.advance).toHaveBeenCalledTimes(1);
     expect(m.complete.mock.calls[1]?.[0]).toEqual(m.complete.mock.calls[0]?.[0]);
@@ -730,7 +742,7 @@ describe('hộp Chi tạm ứng cho tôi (cổ đông có quyền tạm ứng)',
   it('ứng vượt lợi nhuận chưa chi ⇒ chỉ CẢNH BÁO, vẫn gửi được không cần lý do', async () => {
     render(dialog());
     await fill('80000');
-    // 40.000 đang có + 80.000 chờ duyệt − 100.000 chưa chi = vượt 20.000
+    // 40.000 đang có + 80.000 của phiếu này − 100.000 chưa chi = vượt 20.000
     expect(text('profit-advance-over')).toMatch(/Ứng vượt lợi nhuận chưa chi 20\.000/);
     expect(noteInput().value).toBe('');
     expect(submitButton().disabled).toBe(false);
@@ -742,7 +754,7 @@ describe('hộp Chi tạm ứng cho tôi (cổ đông có quyền tạm ứng)',
     render(dialog());
     await fill('80000');
     const box = screen.getByTestId('profit-advance-preview');
-    expect(text('profit-advance-over')).toBe('Ứng vượt lợi nhuận chưa chi 20.000 đ — vẫn lập được, phiếu chờ người có quyền duyệt.');
+    expect(text('profit-advance-over')).toBe('Ứng vượt lợi nhuận chưa chi 20.000 đ — vẫn lập được.');
     expect(box.textContent).not.toMatch(/ước tính|còn treo/);
     expect(within(box).getAllByText(/vượt/)).toHaveLength(1);
   });
@@ -802,8 +814,8 @@ describe('hộp Chi tạm ứng cho tôi (cổ đông có quyền tạm ứng)',
 
 // U2 (18/11): hàng nút cuối của hai hộp dài dính đáy hộp (thân cuộn, nút luôn thấy — kiểu thanh nút form Thu chi điện thoại).
 it.each([
-  ['hộp chốt', () => <ProfitDistributeDialog open {...ownerProps} defaultShareholderId="s" />, 'Duyệt và Chi'],
-  ['hộp tự tạm ứng', () => <ProfitSelfAdvanceDialog open onOpenChange={ownerProps.onOpenChange} organizationId="org-a" me={{ shareholderId: 's', name: 'An' }} />, 'Lập phiếu chờ duyệt'],
+  ['hộp chốt', () => <ProfitDistributeDialog open {...ownerProps} defaultShareholderId="s" />, 'Chi'],
+  ['hộp tự tạm ứng', () => <ProfitSelfAdvanceDialog open onOpenChange={ownerProps.onOpenChange} organizationId="org-a" me={{ shareholderId: 's', name: 'An' }} />, 'Lập phiếu'],
 ])('%s: thân giới hạn theo khung nhìn + cuộn; hàng nút dính đáy, cả hai nút chia đôi trên màn hẹp', (_name, view, submitName) => {
   m.access = [{ cashbook_id: 'a2', possession_kind: 'CUSTODIAN' }];
   render(view());
@@ -827,7 +839,7 @@ it.each(['manager'] as const)('ngày draft sai ở %s không gửi ngày cũ, gi
   fireEvent.change(document.querySelector('[name="accountId"]')!, { target: { value: 'a1' } });
   const date = document.querySelector('[name="voucherDate"]') as HTMLInputElement;
   fireEvent.change(date, { target: { value: '31/02/2026' } });
-  fireEvent.click(screen.getByRole('button', { name: 'Ghi phiếu chi' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Lập phiếu' }));
   await waitFor(() => expect(document.activeElement).toBe(date));
   expect(date.getAttribute('aria-invalid')).toBe('true');
   expect(date.value).toBe('31/02/2026');

@@ -4,6 +4,25 @@
   "deferredModules": "tooling/deferred-modules.json",
   "sourceSelectionRules": [
     {
+      "id": "contract-renewal-price",
+      "sourcePaths": [
+        "supabase/migrations/*_gia_moi_tu_ky_gia_han.sql",
+        "scripts/tests/test-renewal-rent-live.sql",
+        "scripts/__tests__/renewal-rent-sql.test.mjs",
+        "src/lib/contract-lifecycle/renewalRent.ts",
+        "src/hooks/invoices/useContractInvoiceRents.ts"
+      ],
+      "suiteId": "app-unit",
+      "testPatterns": [
+        "scripts/__tests__/renewal-rent-sql.test.mjs",
+        "src/lib/__tests__/renewalRentMigration.test.ts",
+        "src/lib/contract-lifecycle/__tests__/renewalRent.test.ts",
+        "src/components/contracts/__tests__/RenewDialog.notice.test.tsx",
+        "src/components/invoices/ExcelInvoiceDialog.rentSupport.test.tsx",
+        "src/components/invoices/GenerateInvoiceDialog.rentSupport.test.tsx"
+      ]
+    },
+    {
       "id": "contract-exit-transfer-candidate",
       "sourcePaths": [
         "supabase/migrations/*_khoa_ho_so_chuyen_coc_khi_ky.sql",
@@ -14,6 +33,29 @@
       "testPatterns": [
         "src/lib/__tests__/contractExitSupportMigration.test.ts",
         "src/lib/__tests__/contractExitEarlyTermsMigration.test.ts"
+      ]
+    },
+    {
+      "id": "contract-exit-forfeited-deposit",
+      "sourcePaths": [
+        "supabase/migrations/*_chan_huy_rieng_phieu_thu_da_bo_coc.sql",
+        "scripts/__tests__/forfeited-deposit-guard-sql.test.mjs"
+      ],
+      "suiteId": "app-unit",
+      "testPatterns": [
+        "scripts/__tests__/forfeited-deposit-guard-sql.test.mjs"
+      ]
+    },
+    {
+      "id": "contract-exit-forfeit-snapshots",
+      "sourcePaths": [
+        "supabase/migrations/*_chup_truoc_khi_bo_coc.sql",
+        "scripts/__tests__/forfeit-test-fixture.mjs",
+        "scripts/__tests__/forfeit-snapshot-sql.test.mjs"
+      ],
+      "suiteId": "app-unit",
+      "testPatterns": [
+        "scripts/__tests__/forfeit-snapshot-sql.test.mjs"
       ]
     },
     {
@@ -133,6 +175,22 @@
       ]
     },
     {
+      "id": "contract-exit-deposit-commitment",
+      "sourcePaths": [
+        "supabase/migrations/*_sua_muc_coc_khi_tra_phong.sql",
+        "scripts/tests/test-deposit-commitment-live.sql",
+        "scripts/__tests__/deposit-commitment-sql.test.mjs",
+        "src/components/contracts/DepositComparison.tsx",
+        "src/hooks/useDepositCommitment.ts"
+      ],
+      "suiteId": "app-unit",
+      "testPatterns": [
+        "scripts/__tests__/deposit-commitment-sql.test.mjs",
+        "src/components/contracts/__tests__/TerminateDialog.workflow.test.tsx",
+        "src/components/contracts/__tests__/ContractExitCasePanel.returnNote.test.tsx"
+      ]
+    },
+    {
       "id": "contract-exit-deposit-retained",
       "sourcePaths": [
         "supabase/migrations/*_coc_giu_lai_theo_thoa_thuan.sql",
@@ -169,7 +227,6 @@
       "id": "quick-entry",
       "sourcePaths": [
         "src/components/quick-entry/**",
-        "src/pages/quick-entry/**",
         "src/hooks/quick-entry/**",
         "src/lib/quickEntry/**",
         "supabase/migrations/*_ie_quick_entry_shared_rules_v1.sql"
@@ -177,7 +234,6 @@
       "suiteId": "app-unit",
       "testPatterns": [
         "src/components/quick-entry/**/*.test.*",
-        "src/pages/quick-entry/**/*.test.*",
         "src/hooks/quick-entry/**/*.test.*",
         "src/lib/**/quickEntry*.test.*",
         "src/lib/quickEntry/**/*.test.*"
@@ -235,13 +291,17 @@
         "supabase/functions/quick-entry/**",
         "supabase/functions/zalo-owner-voice/**",
         "supabase/functions/_shared/ai-routing.ts",
-        "supabase/functions/ai-routing/**"
+        "supabase/functions/ai-routing/**",
+        "supabase/functions/ai-review-worker/**",
+        "supabase/functions/cleaning-portal-upload/**"
       ],
       "suiteId": "edge-deno-quick-entry",
       "testPatterns": [
         "supabase/functions/zalo-owner-voice/index.test.ts",
         "supabase/functions/quick-entry/index.test.ts",
-        "supabase/functions/ai-routing/index.test.ts"
+        "supabase/functions/ai-routing/index.test.ts",
+        "supabase/functions/ai-review-worker/index.test.ts",
+        "supabase/functions/cleaning-portal-upload/index.test.ts"
       ]
     },
     {
@@ -525,6 +585,8 @@
       "id": "bank-event-edge",
       "sourcePaths": [
         "supabase/functions/bank-event-ingest/**",
+        "supabase/functions/bank-reconcile-worker/**",
+        "supabase/functions/bank-reconcile-preview/**",
         "supabase/functions/bank-event-admin/**",
         "supabase/functions/_shared/bank-events*",
         "src/lib/bank-events/gmailScript.ts"
@@ -532,6 +594,8 @@
       "suiteId": "edge-deno-bank-events",
       "testPatterns": [
         "supabase/functions/bank-event-ingest/*.test.ts",
+        "supabase/functions/bank-reconcile-worker/*.test.ts",
+        "supabase/functions/bank-reconcile-preview/*.test.ts",
         "supabase/functions/bank-event-admin/*.test.ts"
       ]
     },
@@ -560,6 +624,30 @@
       "suiteId": "android-gateway",
       "testPatterns": [
         "extensions/sms-webhook/android/app/src/test/**/*.java"
+      ]
+    },
+    {
+      "id": "bank-reconcile-live-browser",
+      "sourcePaths": [
+        "src/components/bank-reconcile/**",
+        "src/lib/bank-reconcile/**",
+        "src/components/invoices/*RecordPaymentDialog.tsx",
+        "src/components/thu-tien/Collect*.tsx",
+        "src/pages/ThuTien.tsx",
+        "src/pages/payments/IncomeExpense*.tsx",
+        "src/pages/bank-events/ReceivingAccounts.tsx",
+        "supabase/functions/bank-event-ingest/**",
+        "supabase/functions/bank-reconcile-*/**",
+        "supabase/migrations/*_doi_soat_chuyen_khoan_*.sql",
+        "scripts/test-env/bank-reconcile-browser-fixture.mjs",
+        ".e2e-fleet/specs/bank-reconcile.spec.ts"
+      ],
+      "suiteId": "e2e-fleet",
+      "testPatterns": [
+        ".e2e-fleet/specs/bank-reconcile.spec.ts"
+      ],
+      "viewports": [
+        "desktop"
       ]
     },
     {
@@ -1826,7 +1914,6 @@
       "sourcePaths": [
         "infra/hermes-zalo-router/**",
         "worker/lib/hermes-link.js",
-        "worker/lib/hermes-command.js",
         "worker/lib/hermes-reply.js",
         "worker/lib/watchdog.js",
         "worker/lib/inbound.js",
@@ -2191,6 +2278,7 @@
         "scripts/__tests__/test-hermes-broker-authz.test.mjs",
         "scripts/__tests__/hermes-refresh-auth.test.mjs",
         "scripts/__tests__/hermes-durable-schema.test.mjs",
+        "scripts/__tests__/hermes-web-*.test.mjs",
         "scripts/__tests__/hermes-durable-store.test.mjs",
         "scripts/__tests__/hermes-connection-renewal-schema.test.mjs",
         "scripts/__tests__/hermes-room-scope-schema.test.mjs",
@@ -2261,15 +2349,17 @@
       "ciExecutor": "gate-registry",
       "runner": "deno",
       "ciJob": "ci-gates / quality-gates",
-      "command": "deno test --config supabase/functions/quick-entry/deno.json supabase/functions/quick-entry/index.test.ts supabase/functions/ai-routing/index.test.ts supabase/functions/zalo-owner-voice/index.test.ts --allow-env",
+      "command": "deno test --config supabase/functions/quick-entry/deno.json supabase/functions/quick-entry/index.test.ts supabase/functions/ai-routing/index.test.ts supabase/functions/zalo-owner-voice/index.test.ts supabase/functions/ai-review-worker/index.test.ts supabase/functions/cleaning-portal-upload/index.test.ts --allow-env",
       "runtime": "deno 2.9.4",
       "risk": "normal",
       "includes": [
         "supabase/functions/quick-entry/index.test.ts",
         "supabase/functions/zalo-owner-voice/index.test.ts",
-        "supabase/functions/ai-routing/index.test.ts"
+        "supabase/functions/ai-routing/index.test.ts",
+        "supabase/functions/ai-review-worker/index.test.ts",
+        "supabase/functions/cleaning-portal-upload/index.test.ts"
       ],
-      "note": "Hàm AI của trang Báo chi nhanh /chi-tieu: công tắc, JWT, quyền ghi chi, chế độ thử, trần lượt/ngày giờ VN, chuỗi mô hình dự phòng, chép giọng qua OpenRouter, đọc chữ/ảnh qua 9router, trần âm thanh. Nối vào ci-gates.yml ngày 01/10/2026, ngay sau bước llm-proxy (cùng bước cài Deno).",
+      "note": "Hàm AI của ô ghi nhanh trong Ví cá nhân: công tắc, JWT, quyền ghi chi, chế độ thử, trần lượt/ngày giờ VN, chuỗi mô hình dự phòng, chép giọng qua OpenRouter, đọc chữ/ảnh qua 9router, trần âm thanh. Nối vào ci-gates.yml ngày 01/10/2026, ngay sau bước llm-proxy (cùng bước cài Deno).",
       "ciJobs": [
         {
           "workflow": ".github/workflows/ci-gates.yml",
@@ -2358,7 +2448,7 @@
         ".e2e-fleet/specs/copilot-confirmation.spec.ts",
         ".e2e-fleet/specs/copilot-draft-matrix.spec.ts"
       ],
-      "note": "Ba spec Copilot mà .github/workflows/copilot-e2e.yml chạy thật trên CI (workflow_dispatch + cron 19:00 UTC), sau khi 5 secret FLEET_* được nạp ngày 02/09/2026. Chỉ ghi vào org DEMO. EXPECTED_SOURCE_SHA lấy từ thẻ <meta name=\"build-sha\"> của bản đang chạy chứ không phải github.sha. CI KHÔNG sinh HTML report và KHÔNG tải trace lên: cả hai mang mật khẩu DEMO (attachment error-context.md, và tiêu đề bước Fill \"<giá trị>\" nằm trong report JSON nhúng zip ở index.html) — xem known-gap e2e-copilot-khong-co-trace. Artifact duy nhất là log của reporter list, qua bước dọn + guard.",
+      "note": "Ba spec Copilot mà .github/workflows/copilot-e2e.yml chạy thật trên CI (workflow_dispatch + cron 19:00 UTC), sau khi 5 secret FLEET_* được nạp ngày 02/09/2026. Chỉ ghi vào org DEMO. EXPECTED_SOURCE_SHA lấy từ thẻ <meta name=\"build-sha\"> của bản đang chạy chứ không phải github.sha. CI KHÔNG sinh HTML report và KHÔNG tải trace lên: cả hai mang mật khẩu DEMO (attachment error-context.md, và tiêu đề bước Fill \"<giá trị>\" nằm trong report JSON nhúng zip ở index.html) — canh bằng scripts/__tests__/workflow-khong-tai-trace.test.mjs. Artifact duy nhất là log của reporter list, qua bước dọn + guard.",
       "ciJobs": [
         {
           "workflow": ".github/workflows/copilot-e2e.yml",
@@ -2587,6 +2677,7 @@
         "scripts/__tests__/test-hermes-broker-authz.test.mjs",
         "scripts/__tests__/hermes-refresh-auth.test.mjs",
         "scripts/__tests__/hermes-durable-schema.test.mjs",
+        "scripts/__tests__/hermes-web-*.test.mjs",
         "scripts/__tests__/hermes-durable-store.test.mjs",
         "scripts/__tests__/hermes-connection-renewal-schema.test.mjs",
         "scripts/__tests__/hermes-room-scope-schema.test.mjs",
@@ -2646,11 +2737,13 @@
       "ciExecutor": "gate-registry",
       "runner": "deno",
       "ciJob": "quality-gates",
-      "command": "deno test --config supabase/functions/bank-event-ingest/deno.json supabase/functions/bank-event-ingest/index.test.ts supabase/functions/bank-event-ingest/gmail-script.test.ts supabase/functions/bank-event-admin/index.test.ts supabase/functions/bank-event-admin/parse.test.ts --allow-env",
+      "command": "deno test --config supabase/functions/bank-event-ingest/deno.json supabase/functions/bank-event-ingest/index.test.ts supabase/functions/bank-event-ingest/gmail-script.test.ts supabase/functions/bank-event-admin/index.test.ts supabase/functions/bank-event-admin/parse.test.ts supabase/functions/bank-reconcile-worker/index.test.ts supabase/functions/bank-reconcile-preview/index.test.ts --allow-env",
       "runtime": "deno 2.9.4",
       "risk": "authorization",
       "includes": [
         "supabase/functions/bank-event-ingest/*.test.ts",
+        "supabase/functions/bank-reconcile-worker/*.test.ts",
+        "supabase/functions/bank-reconcile-preview/*.test.ts",
         "supabase/functions/bank-event-admin/*.test.ts"
       ],
       "ciJobs": [

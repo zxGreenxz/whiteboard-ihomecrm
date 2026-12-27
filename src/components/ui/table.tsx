@@ -2,12 +2,28 @@ import * as React from "react";
 
 import { cn } from "@/lib/utils";
 
-const Table = React.forwardRef<HTMLTableElement, React.HTMLAttributes<HTMLTableElement>>(
-  ({ className, ...props }, ref) => (
-    <div className="relative w-full overflow-auto">
-      <table ref={ref} className={cn("w-full caption-bottom text-sm", className)} {...props} />
-    </div>
-  ),
+import { usePhoneCards } from "./usePhoneCards";
+import "./phone-cards.css";
+
+interface TableProps extends React.HTMLAttributes<HTMLTableElement> {
+  /** Chỉ dùng với danh sách phẳng, không có ô gộp dọc. */
+  phoneCards?: boolean;
+}
+
+const Table = React.forwardRef<HTMLTableElement, TableProps>(
+  ({ className, phoneCards = false, ...props }, ref) => {
+    const wrapper = usePhoneCards(phoneCards);
+    return (
+      <div ref={wrapper} className="relative w-full overflow-auto">
+        <table
+          ref={ref}
+          data-phone-cards={phoneCards || undefined}
+          className={cn("w-full caption-bottom text-sm", className)}
+          {...props}
+        />
+      </div>
+    );
+  },
 );
 Table.displayName = "Table";
 

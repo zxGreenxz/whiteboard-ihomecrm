@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { cameraConnectionSchema, type CameraConnection, type CameraIngest } from "./cameraApiTypes.js";
+import { cameraConnectionSchema, cameraIngestResultSchema, type CameraConnection, type CameraIngest, type CameraIngestResult } from "./cameraApiTypes.js";
 
 import type {
   CommandClaim,
@@ -255,8 +255,12 @@ export class NetworkCenterApiClient implements NetworkCenterWorkerApi {
     return data.items;
   }
 
-  async ingestCamera(payload: CameraIngest): Promise<unknown> {
-    return this.#post("camera-ingest", { payload }, z.object({ accepted: z.literal(true) }).passthrough());
+  async ingestCameraBatch(items: CameraIngest[]): Promise<CameraIngestResult[]> {
+    // An answer that cannot be matched item by item acknowledges nothing: everything is sent again and deduplicated.
+    const data = await this.#post("camera-ingest-batch", { items }, z.object({
+      results: z.array(cameraIngestResultSchema).length(items.length),
+    }));
+    return data.results;
   }
 
   async heartbeat(input: {

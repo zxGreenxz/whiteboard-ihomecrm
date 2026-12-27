@@ -210,7 +210,7 @@ export default function OccupancyReport() {
                   <div className="text-center py-8 text-muted-foreground">Không có dữ liệu</div>
                 ) : (
                   <div className="rounded-md border overflow-x-auto">
-                    <Table>
+                    <Table phoneCards>
                       <TableHeader>
                         <TableRow>
                           <TableHead>Toà nhà</TableHead>
@@ -273,7 +273,7 @@ export default function OccupancyReport() {
                     </div>
                   ) : (
                     <div className="rounded-md border overflow-x-auto">
-                      <Table>
+                      <Table phoneCards>
                         <TableHeader>
                           <TableRow>
                             <TableHead>Toà</TableHead>

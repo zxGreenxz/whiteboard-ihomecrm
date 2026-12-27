@@ -179,7 +179,7 @@ function CompanyOverviewBody({ year: externalYear, onYearChange, children }: Com
             overviewMoney(pos.unpaid_profit) +
             ' · ứng chưa cấn ' +
             overviewMoney(pos.advance_outstanding) +
-            ' · ứng chờ duyệt ' +
+            ' · ứng chưa chi ' +
             overviewMoney(pos.advance_pending)
           : 'Chưa đọc được vị thế'),
     });

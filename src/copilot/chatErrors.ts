@@ -115,7 +115,7 @@ const THEO_MA_KE_HOACH: readonly [string, string][] = [
   ['step_preview_failed', 'Không xem trước được một bước — dữ liệu của bước đó không hợp lệ. Sửa bước rồi lập lại kế hoạch.'],
   ['step_ref_incompatible', 'Bước nộp hồ sơ đang trỏ tới một bước không tạo ra phiếu thu/chi.'],
   ['step_ref_invalid', 'Tham chiếu tới bước trước không hợp lệ (phải là một bước ĐỨNG TRƯỚC trong cùng kế hoạch).'],
-  ['step_voucher_invalid', 'Phiếu được chọn để nộp không hợp lệ: phải là phiếu nháp của chính bạn, chưa duyệt.'],
+  ['step_voucher_invalid', 'Phiếu được chọn để nộp không hợp lệ: phải là phiếu thu đang Chờ thu do chính bạn lập.'],
   ['executor_not_supported', 'Kiểu thực thi của bước này chưa được hỗ trợ ở phiên bản hiện tại.'],
 
   // — PIN step-up (G5-A, điểm nối #3) — không phân biệt "chưa đặt" khỏi "sai"

@@ -1,10 +1,10 @@
 {
   "$comment": "BỀ MẶT EDGE FUNCTION. Thư mục trong repo KHÔNG có nghĩa là hàm đang chạy — deploy là thao tác riêng, không gắn với git push. Sinh từ BA nguồn: thư mục supabase/functions/*, Management API (trạng thái đang chạy), và call site functions.invoke(). Sinh bởi scripts/generate-edge-surface.mjs; kiểm bởi scripts/check-edge-surface.mjs.",
   "counts": {
-    "source": 17,
-    "deployed": 16,
-    "invoked": 4,
-    "publiclyCallable": 7
+    "source": 22,
+    "deployed": 21,
+    "invoked": 7,
+    "publiclyCallable": 10
   },
   "sourceWithoutDeployment": [
     "network-watchdog"
@@ -16,7 +16,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 36,
+      "version": 38,
       "verifyJwt": true,
       "callers": []
     },
@@ -24,15 +24,23 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 5,
+      "version": 7,
       "verifyJwt": true,
+      "callers": []
+    },
+    "ai-review-worker": {
+      "hasSource": true,
+      "deployed": true,
+      "status": "ACTIVE",
+      "version": 10,
+      "verifyJwt": false,
       "callers": []
     },
     "ai-routing": {
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 7,
+      "version": 9,
       "verifyJwt": true,
       "callers": [
         "src/hooks/useAiRouting.ts"
@@ -42,7 +50,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 11,
+      "version": 15,
       "verifyJwt": true,
       "callers": [
         "src/lib/bank-events/service.ts"
@@ -52,15 +60,43 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 12,
+      "version": 15,
       "verifyJwt": false,
       "callers": []
+    },
+    "bank-reconcile-preview": {
+      "hasSource": true,
+      "deployed": true,
+      "status": "ACTIVE",
+      "version": 2,
+      "verifyJwt": true,
+      "callers": [
+        "src/lib/bank-reconcile/ai.ts"
+      ]
+    },
+    "bank-reconcile-worker": {
+      "hasSource": true,
+      "deployed": true,
+      "status": "ACTIVE",
+      "version": 3,
+      "verifyJwt": false,
+      "callers": []
+    },
+    "cleaning-portal-upload": {
+      "hasSource": true,
+      "deployed": true,
+      "status": "ACTIVE",
+      "version": 5,
+      "verifyJwt": false,
+      "callers": [
+        "src/pages/my-day/CleaningPage.tsx"
+      ]
     },
     "demo-reset": {
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 32,
+      "version": 34,
       "verifyJwt": false,
       "callers": []
     },
@@ -68,7 +104,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 8,
+      "version": 10,
       "verifyJwt": true,
       "callers": []
     },
@@ -76,7 +112,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 7,
+      "version": 9,
       "verifyJwt": false,
       "callers": []
     },
@@ -84,7 +120,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 14,
+      "version": 16,
       "verifyJwt": true,
       "callers": []
     },
@@ -92,7 +128,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 47,
+      "version": 49,
       "verifyJwt": true,
       "callers": []
     },
@@ -100,7 +136,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 6,
+      "version": 8,
       "verifyJwt": false,
       "callers": [
         "src/lib/meter-capture/service.ts"
@@ -110,7 +146,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 23,
+      "version": 26,
       "verifyJwt": false,
       "callers": []
     },
@@ -126,7 +162,7 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 18,
+      "version": 20,
       "verifyJwt": true,
       "callers": []
     },
@@ -134,27 +170,36 @@
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 37,
+      "version": 39,
       "verifyJwt": false,
       "callers": []
+    },
+    "sale-deposit-inbox": {
+      "hasSource": true,
+      "deployed": true,
+      "status": "ACTIVE",
+      "version": 1,
+      "verifyJwt": true,
+      "callers": [
+        "src/lib/saleDepositApi.ts"
+      ]
     },
     "send-push": {
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 39,
+      "version": 41,
       "verifyJwt": true,
       "callers": [
         "src/lib/push.ts",
-        "src/lib/push/appleSubscription.ts",
-        "src/lib/salaryBonusNotify.ts"
+        "src/lib/push/appleSubscription.ts"
       ]
     },
     "zalo-owner-voice": {
       "hasSource": true,
       "deployed": true,
       "status": "ACTIVE",
-      "version": 3,
+      "version": 5,
       "verifyJwt": false,
       "callers": []
     }

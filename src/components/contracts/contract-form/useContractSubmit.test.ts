@@ -404,3 +404,48 @@ it('stale deposit form error có một owner toast, callback giữ draft/field v
  useContractSubmit({state,onOpenChange:vi.fn()})({room_id:'11111111-1111-4111-8111-111111111111',signed_date:'2026-09-01',start_date:'2026-09-01',end_date:'2027-09-01',start_billing_date:'2026-09-01',end_billing_date:'2026-09-30',rent_price:100,total_deposit:0,payment_cycle:'MONTHLY'} as ContractFormData);
  await vi.waitFor(()=>expect(toast.error).toHaveBeenCalledOnce());expect(createContract.mutate.mock.calls[0][0]).toMatchObject({suppressErrorToast:true});expect(refetch).toHaveBeenCalledOnce();
 });
+
+describe('tài sản bàn giao khi tạo hợp đồng', () => {
+  const line = { asset_id: null, name: ' Tủ lạnh ', quantity: 1, unit: '', condition: 'GOOD' as const, note: '' };
+  const blank = { asset_id: null, name: '', quantity: 1, unit: 'cái', condition: 'GOOD' as const, note: '' };
+  function useSubmitted(assets: unknown, isDraft = false) {
+    vi.mocked(toast.error).mockClear();
+    const setError = vi.fn(), createContract = { mutate: vi.fn() }, prepared = vi.fn();
+    const state = { isEditMode: false, form: { setError }, selectedCustomers: [{ id: '22222222-2222-4222-8222-222222222222', is_representative: true }],
+      selectedServices: [], useCustomServices: false, createContract, typedDepositTotal: 0, approvedOrphanTotal: 0, orphanDepositVouchers: [],
+      invoiceItems: [], firstInvoiceDiscount: { amount: 0, notes: null }, depositRows: [], assets } as unknown as ContractFormState;
+    useContractSubmit({ state, onOpenChange: vi.fn(), ...(isDraft ? { onCreateRequest: prepared } : {}) })({ room_id: '11111111-1111-4111-8111-111111111111',
+      signed_date: '2026-12-01', start_date: '2026-12-01', end_date: '2027-11-30', start_billing_date: '2026-12-01', end_billing_date: '2026-12-31',
+      rent_price: 4_000_000, total_deposit: 0, payment_cycle: 'MONTHLY' } as ContractFormData);
+    return { setError, request: (isDraft ? prepared : createContract.mutate).mock.calls[0]?.[0] as ContractCreateRequest | undefined };
+  }
+
+  it('gửi danh sách đã bỏ dòng trống cùng ảnh hiện trạng', () => {
+    const { request } = useSubmitted({ lines: [line, blank], photos: ['https://anh/1.jpg'], check: () => null });
+    expect(request?.payload.assets).toEqual([{ asset_id: null, name: 'Tủ lạnh', quantity: 1, unit: 'cái', condition: 'GOOD', note: '' }]);
+    expect(request?.payload.asset_photos).toEqual(['https://anh/1.jpg']);
+  });
+  it.each([
+    ['chưa tải được danh sách', { lines: null, photos: [], check: () => null }],
+    ['phòng không có đồ', { lines: [], photos: [], check: () => null }],
+    ['chỉ có dòng trống', { lines: [blank], photos: ['https://anh/1.jpg'], check: () => null }],
+  ])('%s: vẫn tạo hợp đồng và nội dung gửi không có khoá tài sản', (_name, assets) => {
+    const { request, setError } = useSubmitted(assets);
+    expect(request).toBeDefined();
+    expect(request?.payload).not.toHaveProperty('assets');
+    expect(request?.payload).not.toHaveProperty('asset_photos');
+    expect(setError).not.toHaveBeenCalled();
+  });
+  it('dòng sai: báo tại mục tài sản và không gửi', () => {
+    const { request, setError } = useSubmitted({ lines: [{ ...line, name: '', note: 'Cũ' }], photos: [], check: () => 'Tài sản dòng 1: chưa có tên.' });
+    expect(request).toBeUndefined();
+    expect(setError).toHaveBeenCalledWith('assets', expect.objectContaining({ message: 'Tài sản dòng 1: chưa có tên.' }));
+    expect(toast.error).toHaveBeenCalledWith('Chưa thể lưu hợp đồng', { description: 'Tài sản dòng 1: chưa có tên.' });
+  });
+  it('ký từ bản nháp: tài sản đi theo nội dung nháp, không lẫn vào lựa chọn lúc ký', () => {
+    const { request } = useSubmitted({ lines: [line], photos: [], check: () => null }, true);
+    const { options } = buildPreparedSigningCreation(request!, 0);
+    expect(options).not.toHaveProperty('assets');
+    expect(options).not.toHaveProperty('asset_photos');
+  });
+});

@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { CustomerCreditRefund } from "./CustomerCreditRefund";
 import {
   ArrowLeft,
   DollarSign,
@@ -36,11 +37,15 @@ interface RelatedVoucher {
 }
 
 interface Props {
+  lossControl?: React.ReactNode;
+  closedLoss?: boolean;
   invoice: InvoiceWithRelations;
   relatedVouchers: RelatedVoucher[];
   onBack: () => void;
   showPay: boolean;
   payIsRefund: boolean;
+  /** Câu cho hoá đơn thu quá tổng và còn phải làm gì với phần vượt không; null khi không thu vượt. */
+  thuVuot: { cau: string; conViec: boolean } | null;
   onRecordPayment: () => void;
   showEdit: boolean;
   onEdit: () => void;
@@ -89,11 +94,14 @@ const voucherAmount = (v: RelatedVoucher): number =>
  * props (dialog/mutation do page giữ). Scope .cm-stage/.cm-app, ngoài MainLayout.
  */
 export function InvoiceDetailMobile({
+  lossControl,
+  closedLoss,
   invoice,
   relatedVouchers,
   onBack,
   showPay,
   payIsRefund,
+  thuVuot,
   onRecordPayment,
   showEdit,
   onEdit,
@@ -124,6 +132,7 @@ export function InvoiceDetailMobile({
   const st = STATUS[invoice.status] ?? STATUS.DRAFT;
   const showStatusBadge = invoice.status !== "APPROVED";
   const isOverdue =
+    !closedLoss && invoice.status !== "CANCELLED" &&
     invoice.status !== "PAID" &&
     !!invoice.due_date &&
     new Date(invoice.due_date) < new Date();
@@ -143,7 +152,7 @@ export function InvoiceDetailMobile({
 
   const total = invoice.total_amount || 0;
   const paid = invoice.paid_amount || 0;
-  const outstanding = total - paid;
+  const outstanding = closedLoss || invoice.status === "CANCELLED" ? 0 : total - paid;
   const totalReceived = relatedVouchers
     .filter((v) => v.type === "INCOME")
     .reduce((s, v) => s + voucherAmount(v), 0);
@@ -178,7 +187,7 @@ export function InvoiceDetailMobile({
                   onClick={onRecordPayment}
                 >
                   <DollarSign size={16} />
-                  {payIsRefund ? "Hoàn trả khách" : "Ghi nhận thanh toán"}
+                  {payIsRefund ? (paid > 0 ? 'Hoàn trả khách' : 'Đối chiếu khoản hoàn') : 'Ghi nhận thanh toán'}
                 </button>
               )}
               {showQR && (
@@ -207,6 +216,8 @@ export function InvoiceDetailMobile({
               )}
             </div>
 
+            {lossControl}
+            <CustomerCreditRefund contractId={invoice.contract_id} buildingId={invoice.building_id} />
             {/* Thông tin hoá đơn */}
             <div className="cd-card">
               <div className="cd-card-h">
@@ -220,7 +231,7 @@ export function InvoiceDetailMobile({
                     style={{ color: st.c, background: st.bg, borderColor: st.line }}
                   >
                     <span className="bd" style={{ background: st.c }} />
-                    {st.label}
+                    {closedLoss ? 'Không thu hồi được' : st.label}
                   </span>
                 )}
               </div>
@@ -444,10 +455,10 @@ export function InvoiceDetailMobile({
                 </div>
               </div>
 
-              {invoice.status === "PAID" && (
-                <div className="inv-alert ok">
-                  <CheckCircle size={15} />
-                  Hoá đơn đã được thanh toán đầy đủ
+              {(thuVuot || invoice.status === "PAID") && (
+                <div className={"inv-alert " + (thuVuot?.conViec ? "bad" : "ok")}>
+                  {thuVuot?.conViec ? <AlertCircle size={15} /> : <CheckCircle size={15} />}
+                  {thuVuot?.cau ?? "Hoá đơn đã được thanh toán đầy đủ"}
                 </div>
               )}
               {isOverdue && outstanding > 0 && (

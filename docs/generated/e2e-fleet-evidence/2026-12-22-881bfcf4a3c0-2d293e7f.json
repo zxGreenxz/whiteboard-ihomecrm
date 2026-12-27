@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "e2e-fleet",
+  "jwtCases": 0,
+  "status": "failed",
+  "commit": "881bfcf4a3c0cde5a7f4d9246dc6c6f87cd38882",
+  "fleetTree": "d483285162774b4c072a7d105afccc6058ac5788",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "881bfcf4a3c0cde5a7f4d9246dc6c6f87cd38882",
+  "actor": {
+    "gitUser": "zxGreenxz",
+    "agent": "claude"
+  },
+  "reportSha256": "49002916d0e95c2be1d71375e1e8f98a0e4f15c939f43852774e4a981a20b25f",
+  "runner": {
+    "node": "v22.20.0",
+    "playwright": "1.61.1"
+  },
+  "runId": "2d293e7f-96db-45b0-8e5b-5a805ea9b491",
+  "startedAt": "2026-12-22T18:43:07.327Z",
+  "completedAt": "2026-12-22T18:45:47.873Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/capability-route-smoke.spec.ts",
+      "tests": 25,
+      "passed": 24,
+      "failed": 1,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}

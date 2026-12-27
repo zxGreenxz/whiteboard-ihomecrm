@@ -6,13 +6,16 @@
 // publication supabase_realtime qua các migration realtime) và khi có thay đổi:
 //   1. Invalidate các query key liên quan → trang đang mở refetch tại chỗ
 //      (giữ data cũ trên màn trong lúc fetch, không nháy "Đang tải").
-//   2. Re-prefetch trang đầu của domain đó (prefetchDomain) → cache prefetch
-//      từ màn chính LUÔN ẤM, quay lại trang vẫn hiện ngay dữ liệu mới.
+//   2. Dữ liệu của màn đang đóng chỉ bị đánh dấu cũ: mở màn hiện ngay bản trong
+//      cache rồi tải lại. Hub không tải trước hộ màn nào.
 //
 // Gom theo CỤM xuyên bảng (src/lib/realtime/hubCollector.ts): debounce 800ms,
 // trần 2,4s — một giao dịch chạm nhiều bảng chỉ làm mỗi query refetch một lần.
 // Bài học Zalo 26/06 vẫn giữ: thao tác bulk bắn 1 event/dòng, tuyệt đối không
 // refetch theo từng event.
+//
+// Tab ẩn (23/12/2026): bộ gom chỉ giữ cụm, hiện lại mới nhả; ẩn đủ 10 phút thì kênh
+// rời hẳn, hiện lại nối và bắt kịp một lượt. Luật chung ở src/lib/realtime/tabNghi.ts.
 //
 // Vòng đời kênh đi qua subscribeResilient (21/10/2026): SUBSCRIBED lại sau rớt,
 // tab hiện lại sau ≥60s hay 'online' ⇒ catchUp (một lượt làm tươi query active);
@@ -27,8 +30,6 @@
 import { useEffect } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
-// prefetchPages (kéo theo hooks của 4 trang) được import ĐỘNG trong
-// hubCollector — file này mount từ entry chunk, import tĩnh sẽ phồng bundle đầu.
 // Danh sách bảng chuẩn ở src/lib/realtime/syncTables.ts (dữ liệu thuần cho gate
 // check-realtime-descriptors); hub chỉ đọc descriptor đã đối chiếu với nó.
 import { catchUp } from "@/lib/realtime/catchUp";
@@ -115,7 +116,11 @@ function dungHub(qc: QueryClient, userId: string): () => void {
       }
       return ch;
     },
-    onResync: () => catchUp(qc),
+    // Lượt bắt kịp làm tươi mọi query đang mở, nên cụm đang giữ không cần nhả nữa.
+    onResync: () => {
+      collector.cancel();
+      catchUp(qc);
+    },
   });
 
   return () => {

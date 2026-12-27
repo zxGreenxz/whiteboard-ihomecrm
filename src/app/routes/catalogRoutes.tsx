@@ -6,7 +6,7 @@
 //
 // Gate scripts/check-route-guards.mjs quét cả thư mục này, nên guard của các
 // route ở đây vẫn được kiểm như khi chúng còn nằm trong App.tsx.
-import { Route, Navigate } from "react-router-dom";
+import { Route, Navigate, useParams, useLocation } from "react-router-dom";
 import {
   AssetsPage,
   BuildingDetailPage,
@@ -20,6 +20,12 @@ import {
 import ProtectedRoute from "../../components/auth/ProtectedRoute";
 import { RequirePermission } from "../../components/auth/RequirePermission";
 
+function LegacyRoomRedirect() {
+  const { id = "" } = useParams();
+  const { search, hash } = useLocation();
+  return <Navigate to={{ pathname: `/apartments/${encodeURIComponent(id)}`, search, hash }} replace />;
+}
+
 export const catalogRoutes = (
   <>
     {/* === DANH MỤC DỮ LIỆU === */}
@@ -31,7 +37,7 @@ export const catalogRoutes = (
     <Route path="/apartments" element={<ProtectedRoute><RequirePermission module="rooms"><RoomsPage /></RequirePermission></ProtectedRoute>} />
     <Route path="/apartments/:id" element={<ProtectedRoute><RequirePermission module="rooms"><RoomDetailPage /></RequirePermission></ProtectedRoute>} />
     <Route path="/rooms" element={<Navigate to="/apartments" replace />} />
-    <Route path="/rooms/:id" element={<Navigate to="/apartments" replace />} />
+    <Route path="/rooms/:id" element={<LegacyRoomRedirect />} />
     <Route path="/services" element={<ProtectedRoute><RequirePermission module="services"><ServicesPage /></RequirePermission></ProtectedRoute>} />
     <Route path="/sale-phong" element={<ProtectedRoute><RequirePermission module="sale_phong" action="view"><SalePhongPage /></RequirePermission></ProtectedRoute>} />
     <Route path="/assets" element={<ProtectedRoute><RequirePermission module="assets"><AssetsPage /></RequirePermission></ProtectedRoute>} />

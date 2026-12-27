@@ -4,6 +4,7 @@ import {
   buildDepositWorkQueue,
   countTasks,
   formatMoneyShort,
+  tasksOfRoom,
   type DepositTaskKind,
 } from "../depositWorkQueue";
 import type { HeldDepositRow } from "@/hooks/useDepositDashboard";
@@ -136,7 +137,7 @@ describe("buildDepositWorkQueue — nợ cọc theo ngày hẹn", () => {
 });
 
 describe("buildDepositWorkQueue — phiếu giữ chỗ", () => {
-  it("chờ duyệt luôn vào CHỜ DUYỆT dù hạn làm HĐ đã qua", () => {
+  it("phiếu chưa thu luôn vào CHỜ THU dù hạn làm HĐ đã qua", () => {
     // Phiếu chưa duyệt thì việc cần làm là DUYỆT, không phải đi ký hợp đồng.
     const groups = buildDepositWorkQueue({
       today: TODAY,
@@ -301,7 +302,7 @@ describe("buildDepositWorkQueue — hạn BỔ SUNG CỌC của phiếu giữ ch
     expect(kinds(groups)).toEqual(["HOLD_READY"]);
   });
 
-  it("chưa duyệt thì vẫn là CHỜ DUYỆT, không phải quá hạn bổ sung", () => {
+  it("chưa thu thì vẫn là CHỜ THU, không phải quá hạn bổ sung", () => {
     const groups = buildDepositWorkQueue({
       today: "2026-08-30",
       held: [],
@@ -446,4 +447,16 @@ describe("formatMoneyShort", () => {
     expect(formatMoneyShort(null)).toBe("0");
     expect(formatMoneyShort(Number.NaN)).toBe("0");
   });
+});
+
+it("tasksOfRoom giữ đúng việc của một phòng, bỏ nhóm rỗng", () => {
+  const groups = buildDepositWorkQueue({
+    today: TODAY,
+    held: [heldRow()],
+    reservations: [resvRow(), resvRow({ id: "v2", reservation_id: "reservation-2", room_id: "r2", room_name: "310" })],
+  });
+  const only = tasksOfRoom(groups, "r2");
+  expect(only.flatMap((g) => g.tasks.map((t) => t.roomName))).toEqual(["310"]);
+  expect(only).toHaveLength(1);
+  expect(tasksOfRoom(groups, "r9")).toEqual([]);
 });

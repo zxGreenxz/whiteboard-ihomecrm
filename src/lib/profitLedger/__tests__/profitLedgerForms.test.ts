@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  PROFIT_FORM_MESSAGES, advanceFormSchema, cancelFormSchema, isPastMarkerMonth, makeResolveFormSchema, markerFormSchema,
+  PROFIT_FORM_MESSAGES, advanceFormSchema, isPastMarkerMonth, makeResolveFormSchema, markerFormSchema,
   markerMonthValue, settleFormSchema, settlementVoidFormSchema,
 } from '../forms';
 
@@ -60,20 +60,6 @@ describe('settlementVoidFormSchema', () => {
   it('lý do chép câu báo lỗi của hệ thống ⇒ từ chối; lý do thật ⇒ đạt', () => {
     expect(issues(settlementVoidFormSchema.safeParse({ reason: PROFIT_FORM_MESSAGES.settleVoidReasonLength }))).toEqual([`reason:${PROFIT_FORM_MESSAGES.settleVoidReasonSystem}`]);
     expect(settlementVoidFormSchema.safeParse({ reason: 'Chốt nhầm tháng, chốt lại sau' }).success).toBe(true);
-  });
-});
-
-describe('cancelFormSchema', () => {
-  it.each(['', 'ngắn', '       '])('lý do "%s" ⇒ từ chối', (reason) => {
-    expect(issues(cancelFormSchema.safeParse({ reason }))).toEqual([`reason:${PROFIT_FORM_MESSAGES.cancelReasonLength}`]);
-  });
-  it('lý do chép câu báo lỗi của hệ thống ⇒ từ chối', () => {
-    expect(issues(cancelFormSchema.safeParse({ reason: PROFIT_FORM_MESSAGES.cancelReasonLength }))).toEqual([`reason:${PROFIT_FORM_MESSAGES.cancelReasonSystem}`]);
-    expect(issues(cancelFormSchema.safeParse({ reason: 'Phải ghi lý do huỷ từ 8 đến 1000 ký tự' }))).toEqual([`reason:${PROFIT_FORM_MESSAGES.cancelReasonSystem}`]);
-  });
-  it('lý do thật ⇒ đạt; > 1000 ⇒ từ chối', () => {
-    expect(cancelFormSchema.safeParse({ reason: 'Lập nhầm sổ quỹ, lập lại phiếu khác' }).success).toBe(true);
-    expect(cancelFormSchema.safeParse({ reason: 'x'.repeat(1001) }).success).toBe(false);
   });
 });
 

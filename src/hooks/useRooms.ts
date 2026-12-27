@@ -1,31 +1,42 @@
+import { manualStatusAllowed, type RoomVersion, type ActivityState } from '@/lib/roomActivity';
 import { FinancialWorkflowError } from '@/lib/financialWorkflow';
 import { confirmedRecordId, recordWriteMessage, repeatableWrite } from '@/lib/recordWriteOutcome';
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
-import type { RoomWithRelations } from "@/types/room";
+import type { RoomListRow, RoomWithRelations } from "@/types/room";
 import { compareBuildingThenRoom } from "@/lib/roomSort";
-import { fetchAllRows } from "@/lib/supabaseFetchAll";
+import { demTrangDau, fetchAllRows } from "@/lib/supabaseFetchAll";
 import { toast } from "sonner";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import { withOrg } from "@/lib/orgPayload";
 import { nullIfNotFound } from "@/hooks/readErrors";
+import { CATALOG_STALE_MS } from "@/lib/catalogStale";
 import { friendlyError } from "@/lib/friendlyError";
 
 type Room = Database["public"]["Tables"]["rooms"]["Row"];
 type RoomInsert = Database["public"]["Tables"]["rooms"]["Insert"];
 type RoomUpdate = Database["public"]["Tables"]["rooms"]["Update"];
 
-// Fetch all rooms (optionally filtered by building)
-// options.enabled: dialog/dropdown gate fetch khi chưa cần (default true).
-export const useRooms = (
-  buildingId?: string,
-  options?: { enabled?: boolean }
-) => {
-  return useQuery({
+// Mọi cột của `rooms` TRỪ `images`: ảnh là 60 % dung lượng (590 → 238 KB cho 294 phòng) mà không ô chọn nào dùng.
+// Thêm cột mới vào bảng `rooms` thì thêm vào đây nếu màn danh sách cần.
+const ROOM_LIST_COLUMNS = `
+            id, organization_id, building_id, name, name_sort, code, room_type, floor, status, area, max_occupants,
+            rent_price, deposit_amount, description, amenities, sale_note, sale_bonus_note, sale_status_note,
+            sale_status_note_key, invoice_template_id, lease_template_id, created_at, updated_at, deleted_at,
+            building:buildings(id, name, code)
+          `;
+const ROOM_COLUMNS_WITH_IMAGES = `
+            *,
+            building:buildings(id, name, code)
+          `;
+
+const roomsQuery = <Row extends RoomListRow>(buildingId: string | undefined, options: { enabled?: boolean } | undefined, images: boolean) => ({
     enabled: options?.enabled ?? true,
-    queryKey: buildingId ? ["rooms", "building", buildingId] : ["rooms"],
-    queryFn: async () => {
+    staleTime: CATALOG_STALE_MS,
+    // Bản có ảnh giữ khoá riêng, vẫn dưới tiền tố ["rooms"] để mọi lệnh làm mới phòng bắt được cả hai.
+    queryKey: [...(buildingId ? ["rooms", "building", buildingId] : ["rooms"]), ...(images ? ["images"] : [])],
+    queryFn: async (): Promise<Row[]> => {
       // hermes-parity:begin w2d-rooms — Hermes chép vùng này, xem infra/hermes-broker/web-parity.json
       // PHÂN TRANG: key ["rooms"] được gọi org-wide (5 dialog dùng chung). Một
       // request trần chỉ lấy được 1000 dòng và PostgREST KHÔNG báo gì —
@@ -35,10 +46,7 @@ export const useRooms = (
       const rows = await fetchAllRows((from, to) => {
         let query = supabase
           .from("rooms")
-          .select(`
-            *,
-            building:buildings(id, name, code)
-          `)
+          .select(images ? ROOM_COLUMNS_WITH_IMAGES : ROOM_LIST_COLUMNS, demTrangDau(from))
           .is("deleted_at", null)
           .order("building_id", { ascending: true })
           .order("floor", { ascending: true })
@@ -60,7 +68,7 @@ export const useRooms = (
 
       // Sắp xếp theo toà nhà rồi tên phòng (MB* → G* → L* → 1,2,3,4...) — áp dụng
       // cho mọi nơi dùng useRooms: dropdown chọn phòng, sơ đồ toà nhà, danh sách...
-      const rooms = rows as unknown as RoomWithRelations[];
+      const rooms = rows as unknown as Row[];
       return [...rooms].sort((a, b) =>
         compareBuildingThenRoom(
           a.building?.name ?? "",
@@ -71,8 +79,16 @@ export const useRooms = (
       );
       // hermes-parity:end w2d-rooms
     },
-  });
-};
+});
+
+// Fetch all rooms (optionally filtered by building), KHÔNG kèm ảnh.
+// options.enabled: dialog/dropdown gate fetch khi chưa cần (default true).
+export const useRooms = (buildingId?: string, options?: { enabled?: boolean }) =>
+  useQuery(roomsQuery<RoomListRow>(buildingId, options, false));
+
+/** Như `useRooms` nhưng có `images`; CHỈ dùng ở màn sửa ảnh Sale phòng, vì màn đó ghi lại đúng danh sách ảnh đang đọc. */
+export const useRoomsWithImages = (buildingId?: string, options?: { enabled?: boolean }) =>
+  useQuery(roomsQuery<RoomWithRelations>(buildingId, options, true));
 
 // Fetch single room by ID
 export const useRoom = (id: string) => {
@@ -152,17 +168,45 @@ export const useCreateRoom = () => {
     onError: error => { refresh(); toast.error('Chưa tạo được căn hộ', {description:recordWriteMessage(error,'tạo căn hộ',{rules:duplicateRoomRules})}); },
   });
 };
+// Chỉ gửi trạng thái khi người dùng chủ động đổi. So khớp phiên bản ngay trong
+// UPDATE để biểu mẫu cũ không ghi đè lần ký, giữ chỗ hoặc bàn giao vừa hoàn tất.
+async function writeRoom(id: string, updates: RoomUpdate, expected: RoomVersion | undefined, org: string | null) {
+  const conflict = () => new FinancialWorkflowError('Phòng đã thay đổi, đang thuê, giữ chỗ hoặc chờ xử lý. Tải lại trước khi sửa trạng thái.', 'failure', []);
+  if (updates.status !== undefined && (!expected || expected.id !== id || !expected.updated_at
+    || !expected.building_id || !org || !manualStatusAllowed(expected.status, updates.status)
+    || (updates.building_id !== undefined && updates.building_id !== expected.building_id))) throw conflict();
+
+  let query = supabase.from('rooms').update(updates).eq('id', id);
+  if (updates.status !== undefined && expected && org) {
+    query = query.eq('organization_id', org).eq('building_id', expected.building_id)
+      .eq('updated_at', expected.updated_at).eq('status', expected.status).is('deleted_at', null);
+  }
+  const {data,error} = await query.select().single();
+  if (error && updates.status !== undefined && (error.code === 'PT409' || error.code === 'PGRST116')) throw conflict();
+  if (error) throw error;
+  confirmedRecordId(data,'cập nhật căn hộ',id);
+  if (updates.status !== undefined && data.status !== updates.status) {
+    throw new FinancialWorkflowError('Chưa xác nhận được trạng thái căn hộ đã đổi. Tải lại căn hộ để đối chiếu trước khi đổi tiếp.', 'unknown', [{id,label:'Căn hộ cần đối chiếu'}]);
+  }
+  return data;
+}
+
+function useRefreshRoomState() {
+  const client = useQueryClient();
+  return () => {
+    for (const key of ['rooms','buildings','rooms-with-contracts','sale-room-inventory','my-available-rooms']) {
+      void client.invalidateQueries({ queryKey: [key] });
+    }
+  };
+}
+
 export const useUpdateRoom = () => {
-  const queryClient = useQueryClient();
-  const refresh = () => { queryClient.invalidateQueries({queryKey:['rooms']}); queryClient.invalidateQueries({queryKey:['buildings']}); };
+  const refresh = useRefreshRoomState();
+  const { selectedOrganizationId } = useOrganization();
   return useMutation({
     meta: {handlesFeedback:true},
-    mutationFn: async ({id,updates}: {id:string;updates:RoomUpdate}) => {
-      const {data,error} = await supabase.from('rooms').update(updates).eq('id',id).select().single();
-      if(error) throw error;
-      confirmedRecordId(data,'cập nhật căn hộ',id);
-      return data;
-    },
+    mutationFn: ({id,updates,expected}: {id:string;updates:RoomUpdate;expected?:RoomVersion}) =>
+      writeRoom(id, updates, expected, selectedOrganizationId),
     onSuccess: data => { refresh(); toast.success(`Đã cập nhật căn hộ ${data.name || data.id}`); },
     onError: error => { refresh(); toast.error('Chưa cập nhật được căn hộ',{description:recordWriteMessage(error,'cập nhật căn hộ',{rules:duplicateRoomRules})}); },
   });
@@ -183,16 +227,13 @@ export const useDeleteRoom = () => {
   });
 };
 export const useUpdateRoomStatus = () => {
-  const queryClient = useQueryClient();
-  const refresh = () => queryClient.invalidateQueries({queryKey:['rooms']});
+  const refresh = useRefreshRoomState();
+  const { selectedOrganizationId } = useOrganization();
   return useMutation({
     meta: {handlesFeedback:true},
-    mutationFn: async ({id,status}:{id:string;status:Database['public']['Enums']['room_status']}) => {
-      const {data,error}=await supabase.from('rooms').update({status}).eq('id',id).select().single();
-      if(error) throw error;
-      confirmedRecordId(data,'đổi trạng thái căn hộ',id);
-      if(data.status!==status) throw new FinancialWorkflowError('Chưa xác nhận được trạng thái căn hộ đã đổi. Tải lại căn hộ để đối chiếu trước khi đổi tiếp.','unknown',[{id,label:'Căn hộ cần đối chiếu'}]);
-      return data;
+    mutationFn: async ({expected,status}:{expected:RoomVersion;status:ActivityState}) => {
+      if (expected.status === 'MAINTENANCE') throw new FinancialWorkflowError('Hãy kết thúc bảo trì trong chi tiết phòng.', 'failure', []);
+      return writeRoom(expected.id, {status}, expected, selectedOrganizationId);
     },
     onSuccess: data => { refresh(); toast.success(`Đã đổi trạng thái căn hộ ${data.name || data.id}.`); },
     onError: error => { refresh(); toast.error('Chưa đổi được trạng thái căn hộ',{description:recordWriteMessage(error,'đổi trạng thái căn hộ')}); },

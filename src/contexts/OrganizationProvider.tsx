@@ -1,9 +1,12 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { abortPhotoOwner, startPhotoOwner } from '@/lib/storage/photoResume';
+import { PhotoRecovery } from '@/components/PhotoRecovery';
+import { useLayoutEffect, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { useAuth } from '@/hooks/useAuth';
 import { usePendingValveLogFlushOnOpen } from '@/hooks/usePendingValveLogFlushOnOpen';
 import { companySessionToken, readLocalCompany, syncActiveCompany } from '@/lib/companyPreference';
+import { openingDirectory } from '@/lib/openingReads';
 import type { CompanyPreferenceSession, PreferenceResult } from '@/lib/companyPreferenceRemote';
 import { OrganizationContext, parseOrganizations, resetOrgScopedQueries, resolveSelectedOrganizationId, type Organization, type OrganizationState } from './OrganizationContext';
 
@@ -14,10 +17,19 @@ export default function OrganizationProviderImplementation({ children }: { child
     queryKey: ['my-organizations', user?.id ?? null],
     enabled: !!user,
     queryFn: async (): Promise<Organization[]> => {
-      const token = await companySessionToken(user!.id);
-      const { data: rpc, error } = await supabase.rpc('list_my_copilot_organizations_v1').setHeader('Authorization', `Bearer ${token}`);
-      if (error) throw error;
-      return parseOrganizations(rpc);
+      const early = openingDirectory.take(user!.id, 'organizations'); // lúc mở app, src/app/opening.ts đã hỏi sẵn
+      if (early) {
+        try { return parseOrganizations(await early); } catch { /* lượt hỏi sẵn hỏng: hỏi lại như dưới, lỗi (nếu có) là của lượt dưới */ }
+      }
+      const reading = (async (): Promise<unknown> => {
+        const token = await companySessionToken(user!.id);
+        const { data: rpc, error } = await supabase.rpc('list_my_copilot_organizations_v1').setHeader('Authorization', `Bearer ${token}`);
+        if (error) throw error;
+        return rpc;
+      })();
+      openingDirectory.remember(user!.id, reading); // useIsSuperAdmin nhận cờ is_super trong cùng gói
+      void openingDirectory.take(user!.id, 'organizations'); // chính chỗ này coi như đã nhận: bấm Thử lại phải hỏi máy chủ
+      return parseOrganizations(await reading);
     },
     // Membership đổi rất hiếm; hỏi lại mỗi 5 phút là đủ. Cùng mốc với
     // useMyContext để hai nguồn không lệch nhau giữa chừng.
@@ -44,12 +56,17 @@ export default function OrganizationProviderImplementation({ children }: { child
   // Nhật ký tự gỡ khoá chưa lên được máy chủ ở lần trước: đẩy nốt khi mở ứng dụng. Đặt ở đây (gói nạp lười chạy
   // cho mọi phiên đã đăng nhập) chứ không ở gốc ứng dụng, để gói tải đầu không phình.
   usePendingValveLogFlushOnOpen(userId);
+  useLayoutEffect(() => {
+    if (!userId || !selectedOrganizationId || isError || isLoading) return;
+    return startPhotoOwner(userId, selectedOrganizationId);
+  }, [userId, selectedOrganizationId, isLoading, isError]);
 
   // Synchronous auth fence: never await Supabase inside this callback.
   useEffect(() => {
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       const next = session?.user.id ?? null;
       if (identity.current !== next) {
+        abortPhotoOwner(_event === 'SIGNED_OUT');
         identity.current = next;
         controller.current?.dispose();
         syncActiveCompany(null, null);
@@ -141,6 +158,7 @@ export default function OrganizationProviderImplementation({ children }: { child
   return (
     <OrganizationContext.Provider value={value}>
       {children}
+      {userId && selectedOrganizationId && <PhotoRecovery key={userId + selectedOrganizationId} />}
     </OrganizationContext.Provider>
   );
 }

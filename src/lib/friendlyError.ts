@@ -1,5 +1,6 @@
 import {FinancialWorkflowError,workflowFeedbackDescription} from './financialWorkflowError';
 import { hasUnconfirmedResponse } from './operationOutcome';
+import { periodBlockMessage } from './cashbookClosing';
 /** User feedback retains technical cause for logs; UI only uses title/description. */
 export type FeedbackOutcome = 'failure' | 'unknown' | 'partial' | 'success' | 'no-op' | 'pending';
 export type FeedbackRecovery = 'correct-fields' | 'reload' | 'reconcile' | 'sign-in' | 'contact-admin' | 'retry';
@@ -61,6 +62,33 @@ export function isSelfApproveOverThreshold(error: unknown): boolean {
     && String(record.hint ?? '').trim() === SELF_APPROVE_OVER_THRESHOLD_REASON;
 }
 /**
+ * Loại việc hệ thống (migration 20261218092556): trigger trên job_types từ chối xoá bằng 42501 + HINT
+ * 'job_types_system_undeletable'. Không phải thiếu quyền — chủ công ty cũng không xoá được, vì máy sinh việc dùng loại này.
+ */
+export const JOB_TYPE_SYSTEM_UNDELETABLE_REASON = 'job_types_system_undeletable';
+export const JOB_TYPE_SYSTEM_UNDELETABLE_FEEDBACK = {
+  title: 'Không xoá được loại việc hệ thống',
+  description: 'Máy sinh việc dùng loại này. Đổi tên hoặc thời gian chuẩn thì được, nhưng không xoá.',
+} as const;
+export function isJobTypeSystemUndeletable(error: unknown): boolean {
+  const record = details(error);
+  return String(record.code ?? '').trim() === '42501'
+    && String(record.hint ?? '').trim() === JOB_TYPE_SYSTEM_UNDELETABLE_REASON;
+}
+/**
+ * Luật việc Hôm nay (migration 20261218120141 / 20261218120143: Xong theo ảnh, Dời việc, khoá hạn, khoá xoá): máy chủ từ chối
+ * bằng HINT 'job_rule:<mã>' và câu tiếng Việt viết sẵn cho người dùng ở message. Trả mã (vd 'postpone_window') hoặc null.
+ * Chỉ nhận đúng các mã lỗi mà các hàm đó dùng, để HINT lạ không làm lộ câu kỹ thuật.
+ */
+const JOB_RULE_CODES = ['P0001', '22023', '42501', 'PT409'] as const;
+export function jobRuleReason(error: unknown): string | null {
+  const record = details(error);
+  const hint = String(record.hint ?? '').trim();
+  const reason = /^job_rule:([a-z_]{1,40})$/.exec(hint)?.[1];
+  if (!reason || !(JOB_RULE_CODES as readonly string[]).includes(String(record.code ?? '').trim())) return null;
+  return String(record.message ?? '').trim() ? reason : null;
+}
+/**
  * Trigger thu tiền `app_private.pin_invoice_collection_manifest_v2` (migration 20261112120719) từ chối MỌI lần thu của
  * hoá đơn có cơ cấu tiền không đối soát được bằng 55000 + HINT 'INVOICE_COMPONENT_MISMATCH' — thường do ô Nợ cũ bị gõ tay
  * nên nợ cũ ≠ tổng nguồn nợ. Câu máy chủ khuyên «điều chỉnh hoá đơn» là đường cụt (adjust_invoice_v2 giữ nguyên nợ cũ rồi
@@ -74,7 +102,9 @@ export function isInvoiceComponentMismatch(error: unknown): boolean {
     || (String(record.code ?? '').trim() === '55000' && String(record.message ?? '').trim().startsWith('Phân bổ kế toán chưa khớp hóa đơn'));
 }
 const LEGACY_REASONS: Record<string, readonly string[]> = {
-  '42501': ['Sổ quỹ cọc không thuộc tổ chức', 'Không có quyền tạo hợp đồng', 'Không có quyền ghi tiền cọc vào sổ đã chọn', 'Khách hàng không thuộc tổ chức'],
+  '42501': ['Sổ quỹ cọc không thuộc tổ chức', 'Không có quyền tạo hợp đồng', 'Không có quyền ghi tiền cọc vào sổ đã chọn', 'Khách hàng không thuộc tổ chức',
+    'Không có quyền tạo phiếu thu/chi cho toà này', 'Không có quyền tạo hạng mục thu/chi hạn chế',
+    'Quyền tạo phiếu trên toà đã bị thu hồi', 'Quyền tạo hạng mục hạn chế đã bị thu hồi'],
   '55000': ['Phiếu cọc được chọn không hợp lệ hoặc đã được dùng', 'Số tiền cọc phải lớn hơn 0', 'Phòng đang có hợp đồng hiệu lực',
     'Hợp đồng đang hiệu lực. Hãy xử lý qua luồng trả phòng hoặc thanh lý.',
     'Hợp đồng có tiền cọc, chứng từ hoặc hồ sơ nghiệp vụ liên quan. Cần giữ hợp đồng để đối chiếu.'],
@@ -94,11 +124,18 @@ export function friendlyError(error: unknown, fallbackTitle = 'Chưa thực hi�
   if(error instanceof FinancialWorkflowError)return result({description:workflowFeedbackDescription(error),outcome:error.outcome,recovery:error.outcome==='failure'?'reload':'reconcile'});
   if (code === '55000' && raw.includes('RENT_SUPPORT_WRITERS_DISABLED')) return result({ description: 'Chức năng lưu lịch hỗ trợ tiền thuê chưa được bật. Nội dung đang nhập vẫn được giữ; chưa ghi nhận thay đổi.' });
   if (isInvoiceComponentMismatch(error)) return result({ description: INVOICE_COMPONENT_MISMATCH_MESSAGE, recovery: 'correct-fields' });
+  // Chỉ chuyển tiếp câu do trigger viết cho người dùng khi mã khoá đứng đầu.
+  const period = /^\[(CASHBOOK_CLOSED|HANDOVER_LOCKED|PROFIT_LOCKED)\]/.test(raw) ? periodBlockMessage(raw) : null;
+  if (period) return result({ description: period, recovery: 'correct-fields' });
   if (status === 401 || ['PGRST301','PGRST302','JWT_EXPIRED'].includes(code) || /jwt.*expired|not authenticated|unauthorized|refresh token.*(invalid|not found)/i.test(raw)) {
     return result({ title: 'Phiên đăng nhập đã hết hạn', description: 'Đăng nhập lại để tiếp tục.', recovery: 'sign-in' });
   }
   if (isSystemOnlyManualBlocked(error)) return result({ ...SYSTEM_ONLY_MANUAL_BLOCKED_FEEDBACK, recovery: 'correct-fields' });
   if (isSelfApproveOverThreshold(error)) return result({ ...SELF_APPROVE_OVER_THRESHOLD_FEEDBACK, recovery: 'contact-admin' });
+  if (isJobTypeSystemUndeletable(error)) return result({ ...JOB_TYPE_SYSTEM_UNDELETABLE_FEEDBACK, recovery: 'reload' });
+  if (jobRuleReason(error)) {
+    return result({ description: raw, recovery: code === 'PT409' ? 'reload' : code === '42501' ? 'contact-admin' : 'correct-fields' });
+  }
   if (options.operation) {
     const rule = options.rules?.find(item => (!item.code || item.code === code) &&
       (typeof item.message === 'string' ? item.message === raw : new RegExp(item.message.source, item.message.flags.replace('g', '')).test(raw)));

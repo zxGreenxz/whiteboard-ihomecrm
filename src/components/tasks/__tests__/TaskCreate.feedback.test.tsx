@@ -4,7 +4,9 @@ import {afterEach,expect,it,vi} from 'vitest';
 const m=vi.hoisted(()=>({create:vi.fn(),khoVp:{id:'kho-vp',name:'Kho Văn Phòng Chung',code:'Chung, VP'}}));
 vi.mock('@/hooks/useBuildings',()=>({useBuildings:(options?:{includeVirtual?:boolean})=>query(options?.includeVirtual?[m.khoVp]:[])}));
 vi.mock('@/hooks/useRooms',()=>({useRooms:()=>query([])}));
-vi.mock('@/hooks/useJobTypes',()=>({useJobTypes:()=>query([{id:'loai-sua',name:'sửa'}]),useCreateJobType:()=>({isPending:false,mutateAsync:vi.fn()})}));
+// Sau migration loại việc hệ thống: «decor» nhận lại (system_key, vẫn bật); «kiemtra» là loại máy tạo mới (đang tắt).
+vi.mock('@/hooks/useJobTypes',()=>({useJobTypes:()=>query([{id:'loai-sua',name:'sửa'},{id:'loai-decor',name:'decor',system_key:'decor',is_active:true},
+ {id:'loai-may',name:'kiemtra',system_key:'kiem_tra_nha',is_active:false}]),useCreateJobType:()=>({isPending:false,mutateAsync:vi.fn()})}));
 vi.mock('@/hooks/useJobs',()=>({useProfiles:()=>query([]),useCreateJob:()=>({isPending:false,mutateAsync:m.create})}));
 vi.mock('@/hooks/useAuth',()=>({useAuth:()=>({data:{id:'u'}})}));
 vi.mock('@/hooks/use-mobile',()=>({useIsMobile:()=>false}));
@@ -27,4 +29,17 @@ it.each(['vp','chung'])('gõ mã %s tạo được việc ở Kho Văn Phòng Ch
  fireEvent.change(screen.getByRole('textbox',{name:/Mô tả nhanh/}),{target:{value:`tn ${ma} sửa bóng đèn`}});
  fireEvent.click(screen.getByRole('button',{name:'Lưu'}));
  await waitFor(()=>expect(m.create).toHaveBeenCalledWith(expect.objectContaining({building_id:'kho-vp',room_id:null})));
+});
+
+it('ô chọn tay không nhận loại máy sinh chưa bật; loại nhận lại vẫn chọn được như cũ',async()=>{
+ m.create.mockResolvedValue({id:'job-2'});
+ render(<TaskCreateDialog open onOpenChange={vi.fn()} onSuccess={vi.fn()}/>);
+ const input=screen.getByRole('textbox',{name:/Mô tả nhanh/});
+ fireEvent.change(input,{target:{value:'tn vp kiemtra cửa cuốn'}});
+ expect(screen.getByText('Loại công việc "kiemtra" chưa tồn tại. Bấm "Tạo nhanh" để thêm hoặc sửa lại.')).toBeTruthy();
+ fireEvent.click(screen.getByRole('button',{name:'Lưu'}));
+ await waitFor(()=>expect(input.getAttribute('aria-invalid')).toBe('true'));expect(m.create).not.toHaveBeenCalled();
+ fireEvent.change(input,{target:{value:'tn vp decor ban công'}});
+ fireEvent.click(screen.getByRole('button',{name:'Lưu'}));
+ await waitFor(()=>expect(m.create).toHaveBeenCalledWith(expect.objectContaining({job_type_id:'loai-decor',title:'decor ban công'})));
 });

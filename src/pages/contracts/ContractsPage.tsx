@@ -1,12 +1,14 @@
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import { LoadingState } from '@/components/loading/LoadingState';
-import { useState, useMemo, useCallback, useEffect, useRef, lazy, Suspense } from 'react';
+import { useState, useMemo, useCallback, useEffect, useRef, Suspense } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { lazyPhonePage } from '@/lib/lazyWithRetry';
 import { FileText, Plus, Upload, Download, Filter, Search, AlertTriangle } from 'lucide-react';
 import MainLayout from '@/components/layout/MainLayout';
 
 // Mobile: trang Hợp đồng dạng app full-screen (CSS + font scope riêng) — lazy
 // để chỉ nạp trên điện thoại, không kéo vào bundle desktop.
-const ContractsMobilePage = lazy(() => import('./ContractsMobilePage'));
+const ContractsMobilePage = lazyPhonePage(() => import('./ContractsMobilePage'));
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
@@ -15,20 +17,21 @@ import EmptyState from '@/components/ui/EmptyState';
 import ContractStatsCards from '@/components/contracts/ContractStatsCards';
 import ContractListFilters from '@/components/contracts/ContractListFilters';
 import ContractListTable from '@/components/contracts/ContractListTable';
-import { ContractFormDialog } from '@/components/contracts/ContractFormDialog';
-import { RenewDialog } from '@/components/contracts/RenewDialog';
-import { TransferRoomDialog } from '@/components/contracts/TransferRoomDialog';
-import { MoveOutDialog } from '@/components/contracts/MoveOutDialog';
+import { deferDialog } from "@/lib/deferDialog";
+const ContractFormDialog = deferDialog(async () => ({ default: (await import("@/components/contracts/ContractFormDialog")).ContractFormDialog }));
+const RenewDialog = deferDialog(async () => ({ default: (await import("@/components/contracts/RenewDialog")).RenewDialog }));
+const TransferRoomDialog = deferDialog(async () => ({ default: (await import("@/components/contracts/TransferRoomDialog")).TransferRoomDialog }));
+const MoveOutDialog = deferDialog(async () => ({ default: (await import("@/components/contracts/MoveOutDialog")).MoveOutDialog }));
 import { MoveOutNoticeQueue } from '@/components/contracts/MoveOutNoticeQueue';
 import { ContractDraftWorkspace } from '@/components/contracts/ContractDraftWorkspace';
 import { ContractExitQueue } from '@/components/contracts/ContractExitQueue';
 import { ContractMeterFollowupQueue } from '@/components/contracts/ContractMeterFollowupQueue';
-import { TerminateDialog } from '@/components/contracts/TerminateDialog';
-import { DeleteContractDialog } from '@/components/contracts/DeleteContractDialog';
-import { ContractImportExportDialog } from '@/components/contracts/ContractImportExportDialog';
-import { PrintContractDialog } from '@/components/contracts/PrintContractDialog';
-import ContractQRDialog from '@/components/contracts/ContractQRDialog';
-import ContractDetailModal from '@/components/contracts/ContractDetailModal';
+const TerminateDialog = deferDialog(async () => ({ default: (await import("@/components/contracts/TerminateDialog")).TerminateDialog }));
+const DeleteContractDialog = deferDialog(async () => ({ default: (await import("@/components/contracts/DeleteContractDialog")).DeleteContractDialog }));
+const ContractImportExportDialog = deferDialog(async () => ({ default: (await import("@/components/contracts/ContractImportExportDialog")).ContractImportExportDialog }));
+const PrintContractDialog = deferDialog(async () => ({ default: (await import("@/components/contracts/PrintContractDialog")).PrintContractDialog }));
+const ContractQRDialog = deferDialog(() => import("@/components/contracts/ContractQRDialog"));
+const ContractDetailModal = deferDialog(() => import("@/components/contracts/ContractDetailModal"));
 import { friendlyError } from '@/lib/friendlyError';
 import { exportContracts } from '@/lib/contractExcelHelpers';
 
@@ -73,7 +76,9 @@ function ContractsDesktopPage() {
   // State
   // =============================================
 
-  const [workspaceTab, setWorkspaceTab] = useState('contracts');
+  // `?tab=exits` mở thẳng thẻ quyết toán: ô «Khách trả phòng chờ quyết toán» ở Bảng chính trỏ vào đây.
+  const [searchParams] = useSearchParams();
+  const [workspaceTab, setWorkspaceTab] = useState(searchParams.get('tab') === 'exits' ? 'exits' : 'contracts');
   // Stats filter — giữ qua F5 trong cùng tab (sessionStorage)
   const [activeStatFilter, setActiveStatFilter] = usePersistedState<ContractStatFilter>('flt:contracts:stat', 'ALL');
 

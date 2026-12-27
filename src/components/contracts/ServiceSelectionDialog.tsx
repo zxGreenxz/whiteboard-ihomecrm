@@ -1,3 +1,4 @@
+import { toggleSetItem } from '@/lib/toggleSetItem';
 import {QueryRegion} from '@/components/errors/QueryRegion';
 import { useState, useMemo, useEffect } from "react";
 import {
@@ -76,17 +77,7 @@ export function ServiceSelectionDialog({
     return services.filter((s) => s.name?.toLowerCase().includes(term));
   }, [services, searchTerm]);
 
-  const toggleService = (id: string) => {
-    setCheckedIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) {
-        next.delete(id);
-      } else {
-        next.add(id);
-      }
-      return next;
-    });
-  };
+  const toggleService = (id: string) => setCheckedIds((prev) => toggleSetItem(prev, id));
 
   const handleConfirm = () => {
     if(sourceQuery.isError||sourceQuery.data===undefined) return;

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-// Đợt 6: đổi sổ quỹ cho cả đợt phiếu (cách A: chạy lại). revise_pending_income_expense_v1 (production 25/11/2026) khoá
-// công ty + phiếu FOR UPDATE rồi tra mã (trả kết quả cũ KHÔNG so nội dung), rồi so phiên bản. Vòng của trình duyệt đọc lại
-// phiếu và bỏ qua phiếu đã ở đúng sổ.
+// Đợt 6: đổi sổ quỹ cho cả đợt phiếu (cách A: chạy lại). Cửa Sửa đưa phiếu chưa vào sổ tới
+// revise_pending_income_expense_v1: khoá công ty + phiếu FOR UPDATE rồi tra mã (trả kết quả cũ KHÔNG so nội dung), rồi so
+// phiên bản. Vòng của trình duyệt đọc lại phiếu và bỏ qua phiếu đã ở đúng sổ.
 import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeRecordServer, pendingKeys, seedLegacyPending, type FakeRecordServer } from '../../__tests__/fakeRecordServer';
@@ -17,7 +17,7 @@ import { useUpdateBatchAccount } from '../batch';
 
 type Row = Record<string, unknown>;
 const move = (accountId: string) => (renderHook(() => useUpdateBatchAccount()).result.current as unknown as { mutationFn: (v: unknown) => Promise<{ count: number }> }).mutationFn({ batchId: 'b1', accountId, reason: 'Đổi sổ ghi phiếu' });
-const revisions = () => io.server.rpcCalls.filter(call => call.name === 'revise_pending_income_expense_v1');
+const revisions = () => io.server.rpcCalls.filter(call => call.name === 'thu_chi_sua_v1');
 let changes = 0;
 function install() {
   changes = 0;
@@ -27,17 +27,18 @@ function install() {
     { id: 'v2', code: 'PC2', approval_status: 'UNAPPROVED', approval_version: 1, account_id: 'old' },
   ];
   const seen = new Map<string, Row>();
-  io.server.rpcHandlers.revise_pending_income_expense_v1 = args => {
-    const voucher = io.server.rows.income_expenses.find(row => row.id === args.p_voucher)!;
-    const prior = seen.get(String(args.p_idempotency_key));
+  io.server.rpcHandlers.thu_chi_sua_v1 = args => {
+    const input = args.input as Row;
+    const voucher = io.server.rows.income_expenses.find(row => row.id === input.voucherId)!;
+    const prior = seen.get(String(input.idempotencyKey));
     // Trả kết quả cũ theo mã mà không so nội dung (đúng thân hàm production).
     if (prior) return { data: { ...prior, replayed: true }, error: null };
-    if (voucher.approval_version !== args.p_expected_approval_version) return { data: null, error: { code: 'PT409', message: 'Phiếu vừa được người khác sửa — tải lại để xem thay đổi.' } };
+    if (voucher.approval_version !== input.expectedApprovalVersion) return { data: null, error: { code: 'PT409', message: 'Phiếu vừa được người khác sửa — tải lại để xem thay đổi.' } };
     changes += 1;
-    voucher.account_id = (args.p_patch as Row).account_id;
+    voucher.account_id = (input.patch as Row).account_id;
     voucher.approval_version = Number(voucher.approval_version) + 1;
-    const result = { id: voucher.id, changed: true, approval_version: voucher.approval_version, changed_fields: ['account_id'] };
-    seen.set(String(args.p_idempotency_key), result);
+    const result = { voucherId: voucher.id, changed: true, postingId: null, approvalVersion: voucher.approval_version };
+    seen.set(String(input.idempotencyKey), result);
     return { data: result, error: null };
   };
 }
@@ -51,7 +52,7 @@ beforeEach(() => {
 
 describe('đổi sổ đợt phiếu (cách A)', () => {
   it('lệnh không tới máy chủ ở phiếu đầu: chạy lại ngay, đổi đủ hai phiếu', async () => {
-    io.server.failNext('revise_pending_income_expense_v1', 'rpc', 'drop-before');
+    io.server.failNext('thu_chi_sua_v1', 'rpc', 'drop-before');
     await expect(move('new')).rejects.toBeTruthy();
     await expect(move('new')).resolves.toEqual({ count: 2 });
     expect(io.server.rows.income_expenses.map(row => row.account_id)).toEqual(['new', 'new']);
@@ -60,7 +61,7 @@ describe('đổi sổ đợt phiếu (cách A)', () => {
   });
 
   it('tới nhưng mất phản hồi ở phiếu đầu: chạy lại bỏ qua phiếu đã đúng sổ, mỗi phiếu đổi một lần', async () => {
-    io.server.failNext('revise_pending_income_expense_v1', 'rpc', 'drop-after');
+    io.server.failNext('thu_chi_sua_v1', 'rpc', 'drop-after');
     await expect(move('new')).rejects.toBeTruthy();
     await expect(move('new')).resolves.toEqual({ count: 1 });
     expect(io.server.rows.income_expenses.map(row => row.account_id)).toEqual(['new', 'new']);
@@ -69,9 +70,9 @@ describe('đổi sổ đợt phiếu (cách A)', () => {
   });
 
   it('tới nhưng mất phản hồi ở phiếu cuối: chạy lại không đổi gì thêm', async () => {
-    const inner = io.server.rpcHandlers.revise_pending_income_expense_v1!;
+    const inner = io.server.rpcHandlers.thu_chi_sua_v1!;
     let call = 0;
-    io.server.rpcHandlers.revise_pending_income_expense_v1 = args => { call += 1; const result = inner(args); return call === 2 ? { data: null, error: { message: 'TypeError: Failed to fetch', code: '' } } : result; };
+    io.server.rpcHandlers.thu_chi_sua_v1 = args => { call += 1; const result = inner(args); return call === 2 ? { data: null, error: { message: 'TypeError: Failed to fetch', code: '' } } : result; };
     await expect(move('new')).rejects.toBeTruthy();
     await expect(move('new')).resolves.toEqual({ count: 0 });
     expect(changes).toBe(2);
@@ -79,7 +80,7 @@ describe('đổi sổ đợt phiếu (cách A)', () => {
   });
 
   it('chạy lại sang sổ khác với lần kẹt: mã gồm sổ đích, không nhận "đã đổi" của lần trước khi phiếu còn ở sổ cũ', async () => {
-    io.server.failNext('revise_pending_income_expense_v1', 'rpc', 'drop-after');
+    io.server.failNext('thu_chi_sua_v1', 'rpc', 'drop-after');
     await expect(move('new')).rejects.toBeTruthy();
     await expect(move('other')).resolves.toEqual({ count: 2 });
     expect(io.server.rows.income_expenses.map(row => row.account_id)).toEqual(['other', 'other']);

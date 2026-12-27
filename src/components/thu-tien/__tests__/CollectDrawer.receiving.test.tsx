@@ -3,15 +3,19 @@
 // thu lặp cùng số tiền trong 30 phút phải hỏi lại, thiếu sổ tiền mặt riêng thì
 // bàn phím tiền mặt bị chặn kèm câu hướng dẫn.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { useCollectionQuestion } from '@/hooks/useCollectionQuestion';
 import { CollectDrawer } from '../CollectDrawer';
 import type { InvoiceWithRelations } from '@/types/invoice';
 
 const mocks = vi.hoisted(() => ({
   collect: vi.fn(),
   undo: vi.fn(),
+  huy: vi.fn(),
+  phieuThu: vi.fn(),
   recent: vi.fn(),
   blockTm: null as string | null,
+  credit: false,
   file: null as File | null,
   upload: vi.fn(),
 }));
@@ -27,10 +31,9 @@ vi.mock('@/hooks/useQuickCollect', () => ({
 }));
 vi.mock('@/hooks/useDeletePayment', () => ({
   useDeletePayment: () => ({ mutate: mocks.undo, isPending: false }),
-  useCollectionReversalEligibility: () => ({ data: {} }),
-  COLLECTION_BLOCK_TEXT: {},
 }));
-vi.mock('@/hooks/useCollectionTenders', () => ({ fetchRecentInvoiceCollections: mocks.recent }));
+vi.mock('@/components/thu-chi/useHopPhieu', () => ({ useHopPhieu: () => ({ huy: mocks.huy, hop: null }) }));
+vi.mock('@/hooks/useCollectionTenders', () => ({ fetchRecentInvoiceCollections: mocks.recent, fetchCollectionVoucherId: mocks.phieuThu }));
 vi.mock('@/hooks/useCollectionReport', () => ({ useInvoiceItemsLite: () => ({ data: [], isLoading: false, isError: false }) }));
 vi.mock('@/hooks/useUpdateInvoiceNote', () => ({ useUpdateInvoiceNote: () => ({ mutate: vi.fn() }) }));
 vi.mock('@/hooks/useInvoices', () => ({ useInvoice: () => ({ data: undefined, isLoading: false, isError: false }) }));
@@ -39,7 +42,6 @@ vi.mock('@/lib/permissionPages', () => ({ canUse: () => false }));
 vi.mock('@/lib/receiptUpload', () => ({ uploadReceiptToStorage: mocks.upload }));
 vi.mock('@/lib/paymentRecordRpc', () => ({ deriveInvoiceDepositDue: () => 0 }));
 vi.mock('../InvoiceDetailCard', () => ({ InvoiceDetailCard: () => null }));
-vi.mock('../CollectKeypad', () => ({ CollectKeypad: () => <div>BÀN PHÍM</div> }));
 // Form thu báo một khoản thu hợp lệ 2.000 đ tiền mặt lên ngăn. Báo SAU một nhịp:
 // effect của con chạy trước effect "làm mới khi đổi hoá đơn" của ngăn cha.
 vi.mock('../CollectPayForm', async () => {
@@ -48,13 +50,14 @@ vi.mock('../CollectPayForm', async () => {
     CollectPayForm: ({ onChange }: { onChange: (state: unknown) => void }) => {
       useEffect(() => {
         const t = setTimeout(() => onChange({
-          total: 2000,
-          overpay: 0,
-          keepAsCredit: false,
+          total: mocks.credit ? 40_000_000 : 2000,
+          overpay: mocks.credit ? 36_000_000 : 0,
+          keepAsCredit: mocks.credit,
           canSubmit: true,
           payload: {
-            lines: [{ method: 'TM', amount: 2000, accountId: 'cash' }],
-            keepAsCredit: false,
+            lines: mocks.credit ? [{ method: 'TK', amount: 40_000_000, accountId: 'bank' }]
+              : [{ method: 'TM', amount: 2000, accountId: 'cash' }],
+            keepAsCredit: mocks.credit,
             changeAmount: 0,
             paymentDate: '2026-09-25',
             receiptFile: mocks.file,
@@ -90,6 +93,7 @@ afterEach(cleanup);
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.blockTm = null;
+  mocks.credit = false;
   mocks.file = null;
   mocks.upload.mockReset();
   mocks.collect.mockResolvedValue({ ok: ['inv'], failures: [] });
@@ -97,6 +101,89 @@ beforeEach(() => {
 });
 
 describe('CollectDrawer — thu trùng', () => {
+  it('giữ nguyên nội dung hộp khi đóng, kể cả khi bước kế tiếp sẽ hỏi thu trùng', () => {
+    const { result } = renderHook(() => useCollectionQuestion<{ tender?: string; question: string }>());
+    const amount = { tender: '4,173 tỷ', question: 'Khách đưa 4,173 tỷ?' };
+    act(() => result.current[1](amount));
+    expect(result.current[2]).toBe(true);
+    act(() => result.current[1](null));
+    expect(result.current[2]).toBe(false);
+    expect(result.current[0]).toBe(amount);
+    act(() => result.current[1]({ question: 'Thu trùng?' }));
+    expect(result.current[0]).toEqual({ question: 'Thu trùng?' });
+  });
+
+  it('rớt mạng khi dò trùng, bấm lại cùng số thì vẫn dò trùng nhưng không hỏi dư lần hai', async () => {
+    mocks.recent.mockRejectedValueOnce(new Error('Mất mạng')).mockResolvedValueOnce([{
+      invoice_id: 'inv', status: 'ACTIVE', gross_amount: 4_173_000_000, created_at: new Date().toISOString(),
+      collector_name: 'Người thu thử',
+    }]);
+    render(<CollectDrawer {...props} mode="keypad" invoice={{ ...invoice, total_amount: 4_173_000 }} />);
+    for (const name of ['4', '1', '7', '3', '000']) fireEvent.click(screen.getByRole('button', { name }));
+    const send = screen.getByRole('button', { name: /^Thu đủ/ });
+    fireEvent.click(send);
+    expect(screen.getByText(/Khách đưa 4,173 tỷ\?/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Đúng, khách đưa 4,173 tỷ' }));
+    await screen.findByText(/Chưa kiểm tra được các khoản thu gần đây/);
+    fireEvent.click(send);
+    fireEvent.click(await screen.findByRole('button', { name: 'Vẫn thu tiếp' }));
+    await waitFor(() => expect(mocks.collect).toHaveBeenCalledOnce());
+    expect(mocks.recent).toHaveBeenCalledTimes(2);
+    expect(mocks.collect.mock.lastCall?.[0].lines[0].amount).toBe(4_173_000_000);
+  });
+
+  it('đổi số hoặc đóng ngăn thì huỷ lần đã đồng ý dù sau đó gõ lại số cũ', async () => {
+    mocks.recent.mockRejectedValue(new Error('Mất mạng'));
+    const data = { ...props, mode: 'keypad' as const, invoice: { ...invoice, total_amount: 4_173_000 } };
+    const view = render(<CollectDrawer {...data} />);
+    for (const name of ['2', '0', '000']) fireEvent.click(screen.getByRole('button', { name }));
+    const send = screen.getByRole('button', { name: /^Thu đủ/ });
+    fireEvent.click(send);
+    fireEvent.click(screen.getByRole('button', { name: 'Đúng, khách đưa 20 triệu' }));
+    await screen.findByText(/Chưa kiểm tra được các khoản thu gần đây/);
+    view.rerender(<CollectDrawer {...data} show={false} />);
+    view.rerender(<CollectDrawer {...data} show />);
+    fireEvent.click(send);
+    fireEvent.click(screen.getByRole('button', { name: 'Sửa lại' }));
+    fireEvent.click(screen.getByRole('button', { name: '0' }));
+    fireEvent.click(send);
+    expect(screen.getByRole('button', { name: 'Đúng, khách đưa 200 triệu' })).toBeTruthy();
+    expect(mocks.recent).toHaveBeenCalledOnce();
+  });
+
+  it('bàn phím nghìn đồng hỏi dư lớn trước dò trùng, sửa vẫn giữ số, bấm nhanh chỉ ghi một lần', async () => {
+    mocks.recent.mockResolvedValue([{
+      invoice_id: 'inv', status: 'ACTIVE', gross_amount: 2_000_000_000, created_at: new Date().toISOString(),
+      collector_name: 'Người thu thử',
+    }]);
+    render(<CollectDrawer {...props} mode="keypad" invoice={{ ...invoice, total_amount: 4_000_000 }} />);
+    for (const name of ['2', '000', '000']) fireEvent.click(screen.getByRole('button', { name }));
+    const send = screen.getByRole('button', { name: /^Thu đủ/ });
+    fireEvent.click(send);
+    fireEvent.click(send);
+    expect(screen.getAllByRole('alertdialog')).toHaveLength(1);
+    expect(screen.getByText(/Khách đưa 2 tỷ\?/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Sửa lại' }));
+    expect(mocks.recent).not.toHaveBeenCalled();
+    expect(mocks.collect).not.toHaveBeenCalled();
+    fireEvent.click(send);
+    fireEvent.click(screen.getByRole('button', { name: 'Đúng, khách đưa 2 tỷ' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Vẫn thu tiếp' }));
+    await waitFor(() => expect(mocks.collect).toHaveBeenCalledOnce());
+    expect(mocks.recent).toHaveBeenCalledOnce();
+    expect(mocks.collect.mock.lastCall?.[0].lines[0].amount).toBe(2_000_000_000);
+  });
+
+  it('form chuyển khoản hỏi rõ phần giữ lại', async () => {
+    mocks.credit = true;
+    render(<CollectDrawer {...props} invoice={{ ...invoice, total_amount: 4_000_000, contract_id: 'contract' }} />);
+    fireEvent.click(await nutThu());
+    expect(await screen.findByText(/giữ lại 36\.000\.000 đ/)).toBeTruthy();
+    expect(mocks.recent).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Đúng, khách đưa 40 triệu' }));
+    await waitFor(() => expect(mocks.collect).toHaveBeenCalledOnce());
+    expect(mocks.collect.mock.lastCall?.[0].keepAsCredit).toBe(true);
+  });
   it('không có khoản thu trùng: thu luôn, không hỏi', async () => {
     render(<CollectDrawer {...props} />);
     fireEvent.click(await nutThu());
@@ -183,14 +270,26 @@ describe('CollectDrawer — thu trùng', () => {
   });
 });
 
-describe('CollectDrawer — hoàn tác phải có lý do', () => {
-  const paid = {
+describe('CollectDrawer — huỷ lần thu', () => {
+  const daThu = (collection_id: string | null) => ({
     ...invoice,
+    organization_id: 'org',
     paid_amount: 1000,
-    payments: [{ id: 'p1', amount: 1000, payment_date: '2026-09-25', collection_id: 'c1', reversed_at: null }],
-  } as unknown as InvoiceWithRelations;
+    payments: [{ id: 'p1', amount: 1000, payment_date: '2026-09-25', collection_id, reversed_at: null }],
+  }) as unknown as InvoiceWithRelations;
+  const paid = daThu(null);
 
-  it('mở ô lý do, chỉ cho xác nhận khi đủ 8 ký tự, gửi đúng lý do đã gõ', () => {
+  it('lần thu kiểu mới: mở đúng hộp Huỷ của phiếu thu, không đi cửa hoàn tác riêng', async () => {
+    mocks.phieuThu.mockResolvedValue('phieu-thu');
+    render(<CollectDrawer {...props} invoice={daThu('c1')} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Huỷ lần thu gần nhất' }));
+    await waitFor(() => expect(mocks.huy).toHaveBeenCalledWith({ id: 'phieu-thu', organizationId: 'org' }));
+    expect(mocks.phieuThu).toHaveBeenCalledWith('c1');
+    expect(screen.queryByRole('textbox', { name: 'Lý do hoàn tác' })).toBeNull();
+    expect(mocks.undo).not.toHaveBeenCalled();
+  });
+
+  it('khoản thu kiểu cũ: mở ô lý do, chỉ cho xác nhận khi đủ 8 ký tự, gửi đúng lý do đã gõ', () => {
     render(<CollectDrawer {...props} invoice={paid} />);
     fireEvent.click(screen.getByRole('button', { name: 'Hoàn tác' }));
     const xacNhan = screen.getByRole('button', { name: 'Xác nhận hoàn tác' }) as HTMLButtonElement;
@@ -207,7 +306,7 @@ describe('CollectDrawer — hoàn tác phải có lý do', () => {
     expect(xacNhan.disabled).toBe(false);
     fireEvent.click(xacNhan);
     expect(mocks.undo).toHaveBeenCalledWith(
-      { payment_id: 'p1', collection_id: 'c1', reason: 'Thu trùng với anh Hiển' },
+      { payment_id: 'p1', reason: 'Thu trùng với anh Hiển' },
       expect.objectContaining({ onSuccess: expect.any(Function) }),
     );
   });
@@ -217,13 +316,13 @@ describe('CollectDrawer — bàn phím tiền mặt', () => {
   it('thiếu sổ tiền mặt riêng: thay bàn phím bằng câu hướng dẫn', () => {
     mocks.blockTm = 'Người thu chưa có sổ tiền mặt riêng — nhờ chủ công ty cài ở Sổ nhận tiền.';
     render(<CollectDrawer {...props} mode="keypad" />);
-    expect(screen.queryByText('BÀN PHÍM')).toBeNull();
+    expect(screen.queryByRole('button', { name: '000' })).toBeNull();
     expect(screen.getByRole('alert').textContent).toBe(mocks.blockTm);
   });
 
   it('có sổ tiền mặt riêng: hiện bàn phím', () => {
     render(<CollectDrawer {...props} mode="keypad" />);
-    expect(screen.getByText('BÀN PHÍM')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '000' })).toBeTruthy();
   });
 });
 

@@ -1,5 +1,5 @@
 import { AlertTriangle, Bell, Camera, CheckCheck, Clock3, HardDrive, Radio, RefreshCw, ShieldAlert } from "lucide-react";
-import { lazy, Suspense, useState } from "react";
+import { lazy, memo, Suspense, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { LoadingState } from "@/components/loading/LoadingState";
 import { Button } from "@/components/ui/button";
@@ -25,8 +25,12 @@ const stateLabels: Record<string, string> = {
   NORMAL: "Bình thường", ERROR: "Có lỗi", MISSING: "Không có ổ cứng",
 };
 const stateLabel = (value: string) => stateLabels[value] ?? value;
-const timeLabel = (value: string) => new Date(value).toLocaleString("vi-VN");
-const bytesLabel = (value?: number) => value === undefined ? "Chưa đo được" : `${(value / 1_000_000_000).toLocaleString("vi-VN", { maximumFractionDigits: 1 })} GB`;
+const eventClock = new Intl.DateTimeFormat("vi-VN", {
+  year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric",
+});
+const timeLabel = (value: string) => eventClock.format(new Date(value));
+const gigabytes = new Intl.NumberFormat("vi-VN", { maximumFractionDigits: 1 });
+const bytesLabel = (value?: number) => value === undefined ? "Chưa đo được" : `${gigabytes.format(value / 1_000_000_000)} GB`;
 
 function StateBadge({ state, historical = false }: { state: string; historical?: boolean }) {
   const tone = historical || ["UNKNOWN", "EMPTY", "DISABLED"].includes(state) ? "neutral"
@@ -78,8 +82,8 @@ function CameraIncidentList({ incidents, label, controls }: { incidents: CameraI
     }
   };
   return (
-    <section className="border-l-4 border-red-600 bg-red-50 p-3 text-sm text-red-950" aria-label={label}>
-      <h4 className="mb-2 flex items-center gap-2 font-bold"><AlertTriangle className="h-4 w-4" aria-hidden="true" />{label} ({incidents.length})</h4>
+    <section className="nc-camera-alert" aria-label={label}>
+      <h4 className="mb-2"><AlertTriangle aria-hidden="true" />{label} ({incidents.length})</h4>
       <ul className="space-y-2">
         {incidents.map((incident) => (
           <li key={incident.id} className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -101,24 +105,30 @@ function CameraIncidentList({ incidents, label, controls }: { incidents: CameraI
   );
 }
 
-function RecorderCard({ recorder, now, incidents, controls }: { recorder: CameraRecorder; now: number; incidents: CameraIncident[]; controls: CameraAlertControls }) {
+const RecorderCard = memo(function RecorderCard({ recorder, status, incidents, controls }: {
+  recorder: CameraRecorder; status: ReturnType<typeof cameraRecorderStatus>; incidents: CameraIncident[]; controls: CameraAlertControls;
+}) {
   const snapshot = recorder.snapshot;
-  const status = cameraRecorderStatus(recorder, now);
   const historical = status !== "ONLINE";
   const channels = new Map(snapshot?.channels.map((channel) => [channel.channel, channel]));
   // B1: ổ lỗi thì đầu ghi VẪN ONLINE — một badge nhỏ trong danh sách ổ là quá dễ bỏ sót.
-  const failedDisks = status === "ONLINE" ? (snapshot?.storage ?? []).filter((disk) => disk.state === "ERROR") : [];
+  const failedDisks = (status === "ONLINE" || status === "STALE") && snapshot?.status === "ONLINE" ? snapshot.storage.filter((disk) => disk.state === "ERROR") : [];
+  const failedSlots = failedDisks.map((disk) => disk.slot).join(", ");
   return (
     <section className="nc-panel" aria-label={recorder.display_name}>
       <div className="nc-panel-heading">
-        <div><p className="nc-eyebrow">{recorder.vendor} · {recorder.model ?? "Chưa xác định model"}</p><h3>{recorder.display_name}</h3></div>
+        <div><h3>{recorder.display_name}</h3><p className="nc-eyebrow">{recorder.vendor} · {recorder.model ?? "Chưa xác định model"}</p></div>
         <StateBadge state={status} />
       </div>
-      <div className="space-y-4 p-4">
+      <div className="nc-panel-body space-y-4">
         {failedDisks.length > 0 && (
-          <div role="alert" className="flex items-start gap-2 border-2 border-red-700 bg-red-100 p-3 font-bold text-red-950">
+          <div role="alert" className="nc-form-error flex items-start gap-2">
             <HardDrive className="mt-0.5 h-5 w-5 shrink-0" aria-hidden="true" />
-            <p>Ổ cứng {failedDisks.map((disk) => disk.slot).join(", ")} báo lỗi — đầu ghi có thể không lưu được video. Cần kiểm tra hoặc thay ổ.</p>
+            {historical ? (
+              <p>Lần ghi nhận gần nhất, ổ cứng {failedSlots} báo lỗi. Bấm “Làm mới camera” để xem dữ liệu mới nhất.</p>
+            ) : (
+              <p>Ổ cứng {failedSlots} báo lỗi — đầu ghi có thể không lưu được video. Cần kiểm tra hoặc thay ổ.</p>
+            )}
           </div>
         )}
         <CameraIncidentList incidents={incidents} label="Sự cố đang mở" controls={controls} />
@@ -126,7 +136,7 @@ function RecorderCard({ recorder, now, incidents, controls }: { recorder: Camera
           <p><Clock3 className="mr-1 inline h-4 w-4" aria-hidden="true" />Lần kiểm tra: {snapshot ? timeLabel(snapshot.checked_at) : "Chưa có dữ liệu"}</p>
           <p><Radio className="mr-1 inline h-4 w-4" aria-hidden="true" />{snapshot?.event_coverage === "EVENT_STREAM" ? "Luồng sự kiện" : "Theo lần kiểm tra"}</p>
         </div>
-        {historical && snapshot && <p className="border-l-4 border-amber-500 bg-amber-50 p-3 text-sm">Các kênh và ổ cứng bên dưới là lần ghi nhận gần nhất. Chưa thể kết luận trạng thái camera hiện tại.</p>}
+        {historical && snapshot && <p className="nc-locked-note nc-note-warn">Các kênh và ổ cứng bên dưới là lần ghi nhận gần nhất. Chưa thể kết luận trạng thái camera hiện tại.</p>}
         {snapshot?.issues.length ? <p className="text-sm" role="status">Một phần dữ liệu chưa thu thập được. Trạng thái chưa xác định cần được kiểm tra lại.</p> : null}
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4" aria-label="Các kênh camera">
           {Array.from({ length: recorder.channel_count }, (_, index) => {
@@ -135,7 +145,7 @@ function RecorderCard({ recorder, now, incidents, controls }: { recorder: Camera
             const mute = controls.mutes.get(muteKey(recorder.id, number));
             const channelLabel = channel?.name ? `Kênh ${number} “${channel.name}”` : `Kênh ${number}`;
             return (
-              <article key={number} className="flex min-w-0 flex-col gap-3 border-2 border-black p-4" aria-label={`${recorder.display_name} · ${channelLabel}`}>
+              <article key={number} className="nc-camera-channel" aria-label={`${recorder.display_name} · ${channelLabel}`}>
                 <div className="flex items-start gap-2"><Camera className="h-5 w-5 shrink-0" aria-hidden="true" /><strong className="break-words">{channel?.name || `Kênh ${number}`}</strong></div>
                 {channel?.name && <span className="text-sm">Kênh {number}</span>}
                 <StateBadge state={channel?.state ?? "UNKNOWN"} historical={historical} />
@@ -151,8 +161,8 @@ function RecorderCard({ recorder, now, incidents, controls }: { recorder: Camera
             );
           })}
         </div>
-        <div className="border-t-2 border-black pt-4">
-          <h4 className="mb-3 flex items-center gap-2 font-bold"><HardDrive className="h-5 w-5" aria-hidden="true" />Lưu trữ tại đầu ghi</h4>
+        <div className="nc-camera-storage">
+          <h4 className="mb-3 flex items-center gap-2"><HardDrive className="h-5 w-5" aria-hidden="true" />Lưu trữ tại đầu ghi</h4>
           {!snapshot?.storage.length ? <p>Chưa có dữ liệu ổ cứng.</p> : <ul className="space-y-3">
             {snapshot.storage.map((disk) => <li key={disk.slot} className="flex flex-wrap items-center gap-3"><strong>Ổ {disk.slot}</strong><StateBadge state={disk.state} historical={historical} /><span>Đã dùng {bytesLabel(disk.usedBytes)} / Tổng {bytesLabel(disk.totalBytes)}</span></li>)}
           </ul>}
@@ -160,7 +170,7 @@ function RecorderCard({ recorder, now, incidents, controls }: { recorder: Camera
       </div>
     </section>
   );
-}
+});
 
 /** Sự cố và trạng thái tắt báo đọc riêng: lỗi của chúng hiện một lần, tại chỗ. */
 function CameraAlertDataError({ errors, retry }: { errors: Error[]; retry: () => void }) {
@@ -174,10 +184,27 @@ function CameraAlertDataError({ errors, retry }: { errors: Error[]; retry: () =>
   );
 }
 
-function eventTarget(event: CameraEvent, recorders: CameraRecorder[]) {
-  const name = recorders.find((recorder) => recorder.id === event.recorder_id)?.display_name ?? "Đầu ghi đã lưu trong lịch sử";
-  return `${name}${event.channel !== null ? ` · Kênh ${event.channel}` : ""}${event.slot !== null ? ` · Ổ ${event.slot}` : ""}`;
-}
+const EventRow = memo(function EventRow({ event, name = "Đầu ghi đã lưu trong lịch sử" }: { event: CameraEvent; name?: string }) {
+  return <TableRow>
+    <TableHead scope="row">{timeLabel(event.observed_at)}</TableHead>
+    <TableCell>{name}{event.channel !== null ? ` · Kênh ${event.channel}` : ""}{event.slot !== null ? ` · Ổ ${event.slot}` : ""}</TableCell>
+    <TableCell>{event.previous_state ? `${stateLabel(event.previous_state)} → ` : ""}{stateLabel(event.state)}{event.code ? <small className="block">{event.code}{event.action ? ` · ${event.action}` : ""}</small> : null}</TableCell>
+  </TableRow>;
+});
+
+const RecorderPlayers = memo(function RecorderPlayers({ recorder, refreshKey, actorId, organizationId, buildingName }: {
+  recorder: CameraRecorder; refreshKey: number; actorId: string; organizationId: string; buildingName: string;
+}) {
+  return <Suspense fallback={<LoadingState label="trình xem camera" variant="cards" rows={1} />}>
+    {recorder.enabled && <>
+      <CameraLiveWall recorder={recorder} refreshKey={refreshKey} />
+      <CameraArchivePanel recorder={recorder} buildingName={buildingName} />
+    </>}
+    <CameraSharePanel recorder={recorder} buildingName={buildingName} scope={{ actorId, organizationId, buildingId: recorder.building_id }} />
+  </Suspense>;
+});
+
+const noIncidents: CameraIncident[] = [];
 
 export function CamerasTab({ site, controller }: {
   site: NetworkBuilding;
@@ -189,26 +216,39 @@ export function CamerasTab({ site, controller }: {
     canView: controller.canView, mode: controller.mode,
   });
   const { snapshotQuery, eventsQuery, incidentsQuery, mutesQuery } = cameras;
-  const actions = useCameraChannelAlertActions(controller.mode, cameras.key);
+  const { setMute: { mutateAsync: setMute }, clearMute: { mutateAsync: clearMute }, acknowledge: { mutateAsync: acknowledge } } =
+    useCameraChannelAlertActions(controller.mode, cameras.key);
   const [refreshKey, setRefreshKey] = useState(0);
+  const recorderNames = useMemo(() => new Map(cameras.recorders.map((recorder) => [recorder.id, recorder.display_name])), [cameras.recorders]);
+  const eventRows = useMemo(() => cameras.events.map((event) =>
+    <EventRow key={event.id} event={event} name={recorderNames.get(event.recorder_id)} />), [cameras.events, recorderNames]);
+  const incidentsByRecorder = useMemo(() => {
+    const groups = new Map<string | null, CameraIncident[]>();
+    for (const incident of cameras.incidents) {
+      const id = incident.recorder_id && recorderNames.has(incident.recorder_id) ? incident.recorder_id : null;
+      const rows = groups.get(id);
+      if (rows) rows.push(incident); else groups.set(id, [incident]);
+    }
+    return groups;
+  }, [cameras.incidents, recorderNames]);
+  // "Đã biết": chủ công ty/superadmin, hoặc network_center.execute ở đúng toà này (máy chủ kiểm lại).
+  const canAcknowledge = cameras.canEditAlerts || canUse(controller.permissionsQuery?.data, "network_center", "execute", site.buildingId);
+  const controls = useMemo<CameraAlertControls>(() => ({
+    canEditChannels: cameras.canEditAlerts, canAcknowledge, isDemo: controller.isDemo,
+    mutes: new Map(cameras.mutes.map((mute) => [muteKey(mute.recorderId, mute.channel), mute])),
+    setMute, clearMute: (recorderId, channel) => clearMute({ recorderId, channel }), acknowledge,
+  }), [cameras.canEditAlerts, canAcknowledge, controller.isDemo, cameras.mutes, setMute, clearMute, acknowledge]);
   if (!controller.canView) return <p role="alert" className="nc-empty-copy">Bạn không có quyền xem camera của tòa nhà này.</p>;
   if (!cameras.enabled) return <p role="alert" className="nc-empty-copy">Chưa xác định được phạm vi camera của tòa nhà.</p>;
   const keepSnapshot = snapshotQuery.isError && snapshotQuery.data !== undefined && isTemporaryCameraError(snapshotQuery.error);
-  const refetchAll = () => { void snapshotQuery.refetch(); void eventsQuery.refetch(); void incidentsQuery.refetch(); void mutesQuery.refetch(); };
+  const refetchAll = () => {
+    void snapshotQuery.refetch({ cancelRefetch: false });
+    void cameras.refreshEvents();
+    void incidentsQuery.refetch({ cancelRefetch: false });
+    void mutesQuery.refetch({ cancelRefetch: false });
+  };
   if (cameras.blockingError || (snapshotQuery.isError && !keepSnapshot)) return <CameraError error={cameras.blockingError ?? snapshotQuery.error} retry={refetchAll} />;
   if (snapshotQuery.isPending) return <LoadingState label="trạng thái camera" variant="cards" rows={4} />;
-  const recorderIds = new Set(cameras.recorders.map((recorder) => recorder.id));
-  const unattachedIncidents = cameras.incidents.filter((incident) => !incident.recorder_id || !recorderIds.has(incident.recorder_id));
-  const controls: CameraAlertControls = {
-    canEditChannels: cameras.canEditAlerts,
-    // "Đã biết": chủ công ty/superadmin, hoặc network_center.execute Ở ĐÚNG TOÀ NÀY (máy chủ kiểm lại).
-    canAcknowledge: cameras.canEditAlerts || canUse(controller.permissionsQuery?.data, "network_center", "execute", site.buildingId),
-    isDemo: controller.isDemo,
-    mutes: new Map(cameras.mutes.map((mute) => [muteKey(mute.recorderId, mute.channel), mute])),
-    setMute: (input) => actions.setMute.mutateAsync(input),
-    clearMute: (recorderId, channel) => actions.clearMute.mutateAsync({ recorderId, channel }),
-    acknowledge: (incidentId) => actions.acknowledge.mutateAsync(incidentId),
-  };
   const alertErrors = [incidentsQuery.isError ? incidentsQuery.error : null, mutesQuery.isError ? mutesQuery.error : null]
     .filter((error): error is Error => error !== null);
 
@@ -216,32 +256,34 @@ export function CamerasTab({ site, controller }: {
     <div className="nc-tab-stack">
       {keepSnapshot && <div className="space-y-2"><CameraError error={snapshotQuery.error} retry={() => void snapshotQuery.refetch()} /><p className="text-sm">Đang giữ trạng thái ghi nhận trước đó. Đoạn đang xem và video đã cắt vẫn được giữ trong trang này.</p></div>}
       <div className="nc-panel-heading">
-        <div><p className="nc-eyebrow">{controller.isDemo ? "Dữ liệu DEMO · mô phỏng" : "Theo dõi camera theo tòa nhà"}</p><h3>Camera · {site.buildingName}</h3></div>
+        <div><h3>Camera · {site.buildingName}</h3><p className="nc-eyebrow">{controller.isDemo ? "Dữ liệu DEMO · mô phỏng" : "Lấy mẫu mỗi 30 phút. Bấm Làm mới camera để đọc mẫu mới nhất đã nhận."}</p></div>
         <div className="nc-heading-actions">
           <Button asChild variant="outline"><Link to="/network-center/camera-alerts" className="nc-link-button"><Bell className="mr-2 h-4 w-4" aria-hidden="true" />Cài đặt cảnh báo</Link></Button>
           <Button variant="outline" disabled={snapshotQuery.isFetching || eventsQuery.isFetching} onClick={() => { setRefreshKey((value) => value + 1); refetchAll(); }}><RefreshCw className="mr-2 h-4 w-4" aria-hidden="true" />Làm mới camera</Button>
         </div>
       </div>
-      {alertErrors.length > 0 && !cameras.blockingError ? <CameraAlertDataError errors={alertErrors} retry={() => { void incidentsQuery.refetch(); void mutesQuery.refetch(); }} /> : null}
-      <CameraIncidentList incidents={unattachedIncidents} label="Sự cố camera đang mở của tòa nhà" controls={controls} />
-      {controller.isDemo ? <p className="nc-empty-copy">DEMO chỉ mô phỏng trạng thái; không kết nối video thật.</p> : cameras.recorders.map((recorder) => <Suspense key={`${controller.actor.id}:${organizationId}:${recorder.id}`} fallback={<LoadingState label="trình xem camera" variant="cards" rows={1} />}><CameraLiveWall recorder={recorder} refreshKey={refreshKey} /><CameraArchivePanel recorder={recorder} buildingName={site.buildingName} /><CameraSharePanel recorder={recorder} buildingName={site.buildingName} scope={{ actorId: controller.actor.id, organizationId, buildingId: site.buildingId }} /></Suspense>)}
-      {cameras.recorders.length === 0 ? <section className="nc-panel p-6"><h3>Chưa cấu hình đầu ghi</h3><p>Tòa nhà chưa có đầu ghi được đăng ký theo dõi.</p></section>
-        : cameras.recorders.map((recorder) => <RecorderCard key={recorder.id} recorder={recorder} now={cameras.now} controls={controls} incidents={cameras.incidents.filter((incident) => incident.recorder_id === recorder.id)} />)}
+      {alertErrors.length > 0 && !cameras.blockingError ? <CameraAlertDataError errors={alertErrors} retry={() => {
+        if (incidentsQuery.isError) void incidentsQuery.refetch({ cancelRefetch: false });
+        if (mutesQuery.isError) void mutesQuery.refetch({ cancelRefetch: false });
+      }} /> : null}
+      <CameraIncidentList incidents={incidentsByRecorder.get(null) ?? noIncidents} label="Sự cố camera đang mở của tòa nhà" controls={controls} />
+      {controller.isDemo ? <p className="nc-locked-note">DEMO chỉ mô phỏng trạng thái; không kết nối video thật.</p> : cameras.recorders.map((recorder) =>
+        <RecorderPlayers key={`${controller.actor.id}:${organizationId}:${site.buildingId}:${recorder.id}`} recorder={recorder}
+          refreshKey={refreshKey} actorId={controller.actor.id} organizationId={organizationId} buildingName={site.buildingName} />)}
+      {cameras.recorders.length === 0 ? <section className="nc-panel nc-panel-body"><h3>Chưa cấu hình đầu ghi</h3><p>Tòa nhà chưa có đầu ghi được đăng ký theo dõi.</p></section>
+        : cameras.recorders.map((recorder) => <RecorderCard key={recorder.id} recorder={recorder} status={cameraRecorderStatus(recorder, cameras.now)}
+          controls={controls} incidents={incidentsByRecorder.get(recorder.id) ?? noIncidents} />)}
       <section className="nc-panel" aria-labelledby="camera-events-title">
-        <div className="nc-panel-heading"><div><p className="nc-eyebrow">Lịch sử đã nhận</p><h3 id="camera-events-title">Sự kiện camera</h3></div></div>
-        <p className="p-4 text-sm">Theo lần kiểm tra chỉ ghi nhận thay đổi đã quan sát. Luồng sự kiện ghi nhận thông báo đầu ghi gửi đến; không đảm bảo lấy lại mọi sự kiện trong thời gian mất kết nối.</p>
+        <div className="nc-panel-heading"><div><h3 id="camera-events-title">Sự kiện camera</h3><p className="nc-eyebrow">Lịch sử đã nhận</p></div></div>
+        <p className="nc-panel-body text-sm">Theo lần kiểm tra chỉ ghi nhận thay đổi đã quan sát. Luồng sự kiện ghi nhận thông báo đầu ghi gửi đến; không đảm bảo lấy lại mọi sự kiện trong thời gian mất kết nối.</p>
         {eventsQuery.isPending ? <LoadingState label="lịch sử camera" variant="table" rows={3} /> : null}
         {eventsQuery.isError ? <CameraError error={eventsQuery.error} retry={() => void eventsQuery.refetch()} /> : null}
-        {cameras.events.length > 0 ? <Table>
+        {cameras.events.length > 0 ? <Table phoneCards>
           <TableCaption className="sr-only">Lịch sử sự kiện camera của tòa nhà</TableCaption>
           <TableHeader><TableRow><TableHead scope="col">Thời điểm ghi nhận</TableHead><TableHead scope="col">Thiết bị</TableHead><TableHead scope="col">Sự kiện</TableHead></TableRow></TableHeader>
-          <TableBody>{cameras.events.map((event) => <TableRow key={event.id}>
-            <TableHead scope="row">{timeLabel(event.observed_at)}</TableHead>
-            <TableCell>{eventTarget(event, cameras.recorders)}</TableCell>
-            <TableCell>{event.previous_state ? `${stateLabel(event.previous_state)} → ` : ""}{stateLabel(event.state)}{event.code ? <small className="block">{event.code}{event.action ? ` · ${event.action}` : ""}</small> : null}</TableCell>
-          </TableRow>)}</TableBody>
+          <TableBody>{eventRows}</TableBody>
         </Table> : !eventsQuery.isPending && !eventsQuery.isError ? <p className="nc-empty-copy">Chưa nhận được sự kiện camera.</p> : null}
-        {eventsQuery.hasNextPage && !eventsQuery.isError ? <div className="p-4"><Button variant="outline" disabled={eventsQuery.isFetchingNextPage} onClick={() => void eventsQuery.fetchNextPage()}>Xem sự kiện cũ hơn</Button></div> : null}
+        {eventsQuery.hasNextPage && !eventsQuery.isError ? <div className="nc-panel-body"><Button variant="outline" disabled={eventsQuery.isFetching} onClick={() => void eventsQuery.fetchNextPage()}>Xem sự kiện cũ hơn</Button></div> : null}
       </section>
     </div>
   );

@@ -62,7 +62,10 @@ describe('nguồn chỉ số của hóa đơn nhanh', () => {
     db.tables = {
       contracts: [contract(1, '101'), contract(2, '102')],
       meters: [{ id: id(81), room_id: id(71), meter_type: 'ELECTRICITY' }, { id: id(82), room_id: id(72), meter_type: 'ELECTRICITY' }],
-      meter_readings: [{ meter_id: id(81), current_reading: 8670, reading_date: '2026-10-31' }, { meter_id: id(82), current_reading: 13641, reading_date: '2026-10-31' }],
+      meter_readings: [
+        { id: id(83), meter_id: id(81), current_reading: 8670, reading_date: '2026-10-31', created_at: '2026-10-31T02:00:00Z' },
+        { id: id(84), meter_id: id(82), current_reading: 13641, reading_date: '2026-10-31', created_at: '2026-10-31T02:00:00Z' },
+      ],
     };
     // 101: HĐ ACTIVE đã quá end_date ⇒ resolver 22023. 102: resolver trả số 30/04 (bản duy nhất có contract_id).
     db.resolve.mockImplementation(async (_org: string, input: { contractId: string }) => {

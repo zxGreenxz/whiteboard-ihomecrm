@@ -56,7 +56,7 @@ const advance=(ms:number)=>{clock+=ms;vi.setSystemTime(clock);};
 const scope={namespace:'voucher-batch-create',userId:'u1',organizationId:'o1',businessKey:'EXPENSE'};
 const item={income_expense_type_id:'t1',quantity:1,unit_price:100,building_id:'b1',room_id:null,start_date:'2026-11-01',end_date:'2026-11-30'};
 const input={type:'EXPENSE',shared_name:'Bảo trì thang máy',account_id:'a1',voucher_date:'2026-11-24',items:[item,{...item,building_id:'b2'}]};
-const submit=()=>(renderHook(()=>useCreateIncomeExpenseBatch()).result.current as unknown as {mutationFn:(i:unknown)=>Promise<{batch:{id:string};voucherIds:string[]}>}).mutationFn(input);
+const submit=()=>(renderHook(()=>useCreateIncomeExpenseBatch({buildingName:id=>id==='b2'?'Toà mẫu':undefined})).result.current as unknown as {mutationFn:(i:unknown)=>Promise<{batch:{id:string};voucherIds:string[]}>}).mutationFn(input);
 const batches=()=>io.tables.income_expense_batches??[];
 const activeChildren=()=>(io.tables.income_expenses??[]).filter(v=>v.approval_status!=='CANCELLED');
 
@@ -88,9 +88,11 @@ beforeEach(()=>{
       vouchers.push({id,code:'PT-'+io.seq,type:'INCOME',approval_status:'APPROVED',deleted_at:null,user_id:'u1',created_at:new Date(clock).toISOString()});
       return {data:{id,code:'PT-'+io.seq,approval_status:'APPROVED',reservation_id:null,reservation:null},error:null};
     }
-    if(name==='ie_compat_cancel_v2'){
-      const ids=args.p_ids as string[];for(const v of vouchers)if(ids.includes(String(v.id)))v.approval_status='CANCELLED';
-      return {data:{cancelled:ids.length},error:null};
+    if(name==='thu_chi_huy_v1'){
+      const {voucherId}=args.input as {voucherId:string};const v=vouchers.find(row=>row.id===voucherId);
+      if(!v)return {data:null,error:{code:'P0002',message:'Không tìm thấy phiếu.'}};
+      const changed=v.approval_status!=='CANCELLED';v.approval_status='CANCELLED';
+      return {data:{voucherId,changed,pending:false,mode:'THUONG',effects:[],alsoCancelled:[]},error:null};
     }
     throw new Error('rpc lạ '+name);
   });
@@ -124,6 +126,7 @@ describe('phiếu tổng: mã đợt do trình duyệt sinh',()=>{
     io.fail.ie_compat_insert_keyed_v1='reject';
     const error=await submit().then(()=>null,(e:unknown)=>e);
     expect(error).not.toBeInstanceOf(VoucherPartialError);expect((error as Error).message).toMatch(/đã được huỷ lại/);
+    expect((error as Error).message).toContain('Dòng 2 (Toà mẫu)');
     expect(batches()).toHaveLength(0);expect(activeChildren()).toHaveLength(0);expect(financialPending.read(scope)).toBeNull();
     await expect(submit()).resolves.toMatchObject({voucherIds:['v1','v2']});
   });
@@ -218,7 +221,7 @@ describe('phiếu tổng: mã đợt do trình duyệt sinh',()=>{
 it('đợt đã xoá nhưng huỷ lại phiếu con hỏng: báo mã phiếu con còn hiệu lực, không gửi lại',async()=>{
   io.rpc.mockImplementationOnce(async()=>({data:{id:'v-dau'},error:null}));
   (io.tables.income_expenses??=[]).push({id:'v-dau',code:'PC-dau',approval_status:'UNAPPROVED',deleted_at:null});
-  io.fail.ie_compat_insert_keyed_v1='reject';io.fail.ie_compat_cancel_v2='drop';
+  io.fail.ie_compat_insert_keyed_v1='reject';io.fail.thu_chi_huy_v1='drop';
   await expect(submit()).rejects.toBeInstanceOf(VoucherPartialError);
   expect(batches()).toHaveLength(0);expect(activeChildren()).toHaveLength(1);
   // Đợt 10a: phép đối chiếu có đọc theo mã yêu cầu (get_own_*), nên chỉ đếm lệnh GHI.

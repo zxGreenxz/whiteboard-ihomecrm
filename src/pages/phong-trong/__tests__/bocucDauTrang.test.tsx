@@ -77,7 +77,7 @@ describe('đầu trang công khai', () => {
     expect(mini.textContent).toContain('Tổng hợp');
     expect(mini.textContent).toContain('Mọi khu vực');
     expect(mini.textContent).toContain('Mọi giá');
-    expect(mini.textContent).toContain('23 trống');
+    expect(mini.textContent).toContain('23 đang chào');
 
     const scrollTo = vi.fn();
     scroll.scrollTo = scrollTo as unknown as typeof scroll.scrollTo;
@@ -85,15 +85,18 @@ describe('đầu trang công khai', () => {
     expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: 'smooth' });
   });
 
-  it('Khoảng giá là một ô chọn: đổi dải giá lọc số trống trên chip toà', () => {
+  it('Khoảng giá là một ô chọn: chip toà giữ tổng trước khi lọc giá, dòng «Theo bộ lọc» đổi theo dải giá', () => {
     view();
     const select = screen.getByRole('combobox', { name: 'Khoảng giá' }) as HTMLSelectElement;
     expect([...select.options].map((o) => o.textContent)).toEqual(['Mọi giá', '< 4tr', '4–5tr', '> 5tr']);
+    expect(screen.getByText('Theo bộ lọc · 23 đang chào')).toBeTruthy();
     fireEvent.change(select, { target: { value: 'lt4' } });
     expect(select.value).toBe('lt4');
+    // Chip toà: tổng trước khi lọc giá (main 27/12), không đổi theo dải giá.
+    expect(screen.getByRole('button', { name: /1392QT/ }).textContent).toContain('20 đang chào');
+    expect(screen.getByRole('button', { name: /Tổng hợp/ }).textContent).toContain('23 đang chào');
     // 20 phòng giá 3/4/5 lặp lại → 7 phòng < 4tr; 3 phòng của toà kia → 1.
-    expect(screen.getByRole('button', { name: /1392QT/ }).textContent).toContain('7 trống');
-    expect(screen.getByRole('button', { name: /Tổng hợp/ }).textContent).toContain('8 trống');
+    expect(screen.getByText('Theo bộ lọc · 8 đang chào')).toBeTruthy();
   });
 
   it('chế độ nhúng trong app: không có thanh thương hiệu, vẫn đủ Danh sách/Sơ đồ + Khoảng giá', () => {
