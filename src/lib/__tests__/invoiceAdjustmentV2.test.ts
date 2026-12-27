@@ -21,7 +21,10 @@ function banDaCapture(): string {
 }
 
 /** Thân đang sống: lần CREATE cuối cộng các mẩu vá về sau. */
-const collectionLive = () => thanHamSong('public.record_invoice_collection_v5').sql;
+const collectionLive = () => [
+  thanHamSong('public.record_invoice_collection_v5').sql,
+  thanHamSong('app_private.allocate_finance_collection_components_v1').sql,
+].join('\n');
 const db = new PGlite();
 const item = (price = 100, cls = 'REVENUE') => ({type:'RENT', accounting_class:cls, unit_price:price, quantity:1, coefficient:1, description:'Rent'});
 

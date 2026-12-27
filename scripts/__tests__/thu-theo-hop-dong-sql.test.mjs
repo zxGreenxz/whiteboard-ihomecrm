@@ -1,5 +1,5 @@
 // PostgreSQL thật, dữ liệu tự tạo. Cùng vai và sổ với ca hồi quy thu và hoàn tiền.
-import { afterAll, beforeAll, expect, it, vi } from 'vitest';
+import { describe, afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { mauVaCua, thanHamSong } from '../lib/than-ham-song.mjs';
 import { CHU, CTY, GIU_A, GIU_AB, LAP, NGOAI, SO_A, SO_B, SO_SAP_CHOT, TOA, homNay, id, lenh, maBam, moNen } from './mot-duong-thu-chi-nen.mjs';
@@ -9,7 +9,10 @@ const TIEN = 1_000_000;
 const TEP = readdirSync('supabase/migrations').find(f => f.endsWith('_contract_receipt_foundation.sql'));
 const migration = readFileSync('supabase/migrations/' + TEP,'utf8').replaceAll('\r','');
 const patches = mauVaCua(migration);
-const RPC = ['public.cancel_income_voucher_v1','public.invoice_loss_action_v1','public.record_invoice_collection_v5', 'public.reverse_invoice_collection_v5',
+const RPC = ['app_private.detach_carried_invoice_debt_v1', 'app_private.pin_invoice_collection_manifest_v2',
+  'public.adjust_invoice_v2', 'app_private.allocate_finance_collection_components_v1',
+  'public.cancel_income_voucher_v1', 'public.invoice_loss_action_v1',
+  'public.record_invoice_collection_v5', 'public.reverse_invoice_collection_v5',
   'public.can_reverse_collection_v1', 'public.change_collection_tender_method_v1',
   'public.can_cancel_income_voucher_v1', 'public.invoice_collection_plan_v1',
   'app_private.assert_previous_debt_sources_v1', 'public.contract_collection_debts_v1', 'public.get_public_latest_invoice_by_contract',
@@ -21,7 +24,9 @@ const PHONG = id(62);
 
 let n;
 beforeAll(async () => {
-  n = await moNen({ goc: RPC, trigger: ['trg_payments_recompute_invoice','trg_settle_previous_debt'] });
+  n = await moNen({ goc: RPC, trigger: ['trg_payments_recompute_invoice','trg_settle_previous_debt',
+    'finance_invoice_component_allocate_from_accounting','finance_invoice_component_sync_from_invoice',
+    'finance_invoice_component_sync_from_items','meter_capture_invoice_items_consistent','guard_transfer_electric_item'] });
   // Nạp lại thân ngay trước migration để kiểm hai lượt vá thật.
   await n.datHam(patches.map(p => thanHamSong(p.ten,{ truoc: TEP }).sql).join('\n'));
   // Lần đầu phải phân tích cả các tham chiếu trong LANGUAGE sql trên nền chưa có bảng nhóm thu.
@@ -557,4 +562,406 @@ it('hai kết nối đề nghị không thu hồi và huỷ từ Thu chi cùng �
   expect(xong(request)).toMatchObject({status:'PENDING'});
   xong(cancel);
   expect([await daThu(a),await daThu(b)]).toEqual([0,0]);
+});
+
+describe('gỡ nợ đã chép', () => {
+  const file = readdirSync('supabase/migrations').find(f => f.endsWith('_restore_debt_to_source_invoice.sql'));
+  const body = readFileSync('supabase/migrations/' + file, 'utf8').replaceAll('\r', '');
+  beforeAll(async () => {
+    // moNen dựng sẵn thân cuối. Trả về đúng nền sau 140605 và 141739 để thử cả hai lượt vá.
+    await n.datHam(mauVaCua(body).map(p=>thanHamSong(p.ten,{truoc:file}).sql).join('\n'));
+    await n.pool.query(body);
+    await n.pool.query(body);
+    await gieo(`INSERT INTO public.permission_definitions(key,resource,action,sensitivity,permission_domain,is_active,scope_kinds,required_dimensions)
+      VALUES('invoices.edit','invoices','edit','MANAGE','TENANT',true,'{ORGANIZATION,AREA,BUILDING,CASHBOOK}','{}') ON CONFLICT DO NOTHING;
+      INSERT INTO public.role_permissions(organization_id,role_id,permission_key,effect)
+      VALUES('${CTY}','${id(1001)}','invoices.edit','ALLOW') ON CONFLICT DO NOTHING`);
+    await gieo("UPDATE public.organization_memberships SET activated_at='2020-01-01' WHERE organization_id=$1 AND user_id=$2",[CTY,CHU]);
+    await n.pool.query(`CREATE OR REPLACE TRIGGER pin_invoice_collection_manifest_v2
+      BEFORE INSERT OR UPDATE ON public.invoice_payment_collections
+      FOR EACH ROW EXECUTE FUNCTION app_private.pin_invoice_collection_manifest_v2()`);
+  });
+  const go = async (apply=false, inv=null, checked=null, pool=n.pool) =>
+    (await pool.query('SELECT app_private.detach_carried_invoice_debt_v1($1,$2,$3,$4) r', [CTY,apply,inv,checked])).rows[0].r;
+  const xem = async id => n.mot(`SELECT total_amount::int tong, previous_debt::int no, paid_amount::int thu,
+    previous_debt_sources nguon,status,adjustment_revision::int phien,adjustment_review_status duyet
+    FROM public.invoices WHERE id=$1`,[id]);
+  const chiTiet = (r,id) => r.rows.find(t => t.invoice_id===id);
+  const thuVaHuy = async (id,ct,amount,paid=0) => {
+    await bat(true);
+    const cu=await dsThu(ct),so=await n.soDu(SO_A);
+    const got=xong(await thu(id,amount,{paid}));
+    expect(await n.soDu(SO_A)-so).toBe(amount);
+    xong(await n.bam(GIU_A,cauDao(got.collection_id)));
+    expect(await dsThu(ct)).toEqual(cu);
+    expect(await n.soDu(SO_A)).toBe(so);
+    return got;
+  };
+  const dungCap = async (cu=1623000,moi=3979000) => {
+    await bat(false);
+    const p=await cap({cu,moi});
+    await chenNguon(p,cu,moi);
+    return p;
+  };
+
+  it('xem trước chỉ đọc, gỡ bằng phiên bản mới, thu đủ rồi huỷ cả hai lượt không sửa phiếu cũ',async()=>{
+    const {a,b,ct}=await dungCap();
+    const old=xong(await thu(b,2199000));
+    const snapshot=await xem(b), so=await n.soDu(SO_A);
+    const cli=await n.pool.connect();
+    try {
+      await cli.query('BEGIN READ ONLY');
+      expect(chiTiet(await go(false,null,null,cli),b)).toMatchObject({detach:1623000,after_total:3979000,before_contract:3403000});
+    } finally { await cli.query('ROLLBACK');cli.release(); }
+    expect(await xem(b)).toEqual(snapshot);
+    const result=await go(true);
+    expect(chiTiet(result,b).review).toEqual([]);
+    expect(await xem(b)).toMatchObject({tong:3979000,no:0,nguon:[],thu:2199000,phien:1,duyet:'PENDING'});
+    expect(await n.mot(`SELECT s.previous_debt::int debt,s.total_amount::int total,a.adjusted_by,
+      a.delta::int delta,app_private.invoice_component_manifest_matches_v1(s.invoice_id) matches
+      FROM app_private.invoice_debt_detach_snapshots s JOIN public.invoice_adjustments a ON a.invoice_id=s.invoice_id
+      WHERE s.run_id=$1 AND s.invoice_id=$2`,[result.run_id,b]))
+      .toMatchObject({debt:1623000,total:5602000,adjusted_by:CHU,delta:-1623000,matches:true});
+    expect(await n.soDu(SO_A)).toBe(so);
+    expect(chiTiet(await go(true),b)).toBeUndefined();
+    const next=await thuVaHuy(b,ct,3403000,2199000);
+    expect(next.parts.map(t=>t.applied_amount)).toEqual([1623000,1780000]);
+    xong(await n.bam(GIU_A,cauDao(old.collection_id)));
+    expect(await dsThu(ct)).toEqual([[a,1623000],[b,3979000]]);
+    expect(await n.soDu(SO_A)-so).toBe(-2199000);
+  });
+
+  it('ba kỳ gỡ từ tờ mới nhất, giữ tổng đã làm tròn và huỷ lần thu mới',async()=>{
+    const {ct,a,b}=await dungCap(710000,1810000);
+    const {b:c}=await cap({moi:3250000});
+    await gieo("UPDATE public.invoices SET contract_id=$2,billing_month='2027-01',subtotal=subtotal+300 WHERE id=$1",[c,ct]);
+    await chenNguon({a:b,b:c},2520000,3250000);
+    const r=await go(true);
+    expect(r.rows.filter(x=>x.contract_id===ct).map(x=>x.invoice_id)).toEqual([c,b]);
+    expect(await dsThu(ct)).toEqual([[a,710000],[b,1810000],[c,3250000]]);
+    await thuVaHuy(c,ct,4090000);
+  });
+
+  it.each(['DRAFT','PENDING_APPROVAL'])('giữ %s, bỏ đúng phần nguồn và không lập điều chỉnh',async status=>{
+    const {ct,a,b}=await dungCap();
+    await gieo('UPDATE public.invoices SET status=$2 WHERE id=$1',[b,status]);
+    await go(true);
+    expect(await xem(b)).toMatchObject({status,tong:3979000,no:0,nguon:[],phien:0});
+    await thuVaHuy(a,ct,510000);
+  });
+
+  it('nguồn đã trả thêm thì báo đủ hai số, sai tổng đối chiếu lùi cả lượt',async()=>{
+    const {ct,a,b}=await dungCap();
+    xong(await thu(a,500000));
+    const old=await xem(b);
+    const decision=chiTiet(await go(true),b);
+    expect(decision).toMatchObject({detach:0,review:[{copied:1623000,remaining:1123000}]});
+    expect(await xem(b)).toEqual(old);
+    await thuVaHuy(b,ct,310000);
+    const beforeMismatch=await xem(b);
+    await expect(go(true,b,5102001)).rejects.toMatchObject({code:'PT409',hint:'job_rule:debt_detach_total'});
+    expect(await xem(b)).toEqual(beforeMismatch);
+    await go(true,b,5102000);
+    expect(await dsThu(ct)).toEqual([[a,1123000],[b,3979000]]);
+    await thuVaHuy(b,ct,1700000);
+  });
+
+  it('đã thu lấn nợ thì giữ nguyên tờ gánh, vẫn cho thu và huỷ',async()=>{
+    const {ct,b}=await dungCap();
+    xong(await thu(b,4200000));
+    const before=await xem(b);
+    expect(chiTiet(await go(true),b).review[0].reason).toMatch(/thu lấn/);
+    expect(await xem(b)).toEqual(before);
+    await thuVaHuy(b,ct,370000,4200000);
+  });
+
+  it('đã giảm bù nợ khi tờ nguồn trả đủ thì không lấy thêm của khách',async()=>{
+    const {ct,a,b}=await dungCap();
+    xong(await thu(a,1623000));
+    await gieo('UPDATE public.invoices SET discount_amount=previous_debt,total_amount=total_amount-previous_debt WHERE id=$1',[b]);
+    expect(chiTiet(await go(true),b)).toMatchObject({detach:0,review:[{remaining:0}]});
+    expect(await xem(b)).toMatchObject({no:1623000,tong:3979000});
+    await thuVaHuy(b,ct,610000);
+  });
+
+  it('tổng âm không bị đổi và không chặn thu tờ khác',async()=>{
+    const {ct,a,b}=await cap({moi:-120000});
+    const before=await xem(b);
+    await go(true);
+    expect(await xem(b)).toEqual(before);
+    await thuVaHuy(a,ct,750000);
+  });
+
+  it('hai chủ có hiệu lực thì ghi chủ kích hoạt trước và chỉ dừng khi không còn chủ',async()=>{
+    const {b}=await dungCap();
+    const cli=await n.pool.connect();
+    try {
+      await cli.query('BEGIN');
+      await cli.query("UPDATE organization_memberships SET member_type='OWNER',activated_at='2019-12-01' WHERE id=$1",[TV_AB]);
+      await cli.query(`INSERT INTO role_bindings(id,organization_id,membership_id,role_id,valid_from)
+        SELECT gen_random_uuid(),organization_id,$1,id,now() FROM organization_roles
+        WHERE organization_id=$2 AND system_key='TENANT_OWNER'`,[TV_AB,CTY]);
+      const r=await go(true,null,null,cli);
+      expect((await cli.query('SELECT actor_id FROM app_private.invoice_debt_detach_snapshots WHERE run_id=$1 AND invoice_id=$2',
+        [r.run_id,b])).rows).toEqual([{actor_id:GIU_AB}]);
+      await cli.query("UPDATE organization_memberships SET activated_at=NULL WHERE organization_id=$1",[CTY]);
+      await expect(go(true,null,null,cli)).rejects.toMatchObject({hint:'job_rule:debt_detach_owner'});
+    } finally { await cli.query('ROLLBACK');cli.release(); }
+  });
+
+  it.each(['thu lấn ở tờ mới','thu thêm ở tờ giữa','hai tờ chép cùng nguồn'])('giữ nguyên chuỗi khi %s, vẫn gỡ phòng khác',async cause=>{
+    const {a,b,ct}=await dungCap(1973000,3967000);
+    xong(await thu(b,2500000));
+    const {b:c}=await cap({moi:4000000});
+    await gieo("UPDATE invoices SET contract_id=$2,billing_month='2027-01' WHERE id=$1",[c,ct]);
+    await chenNguon({a:b,b:c},3440000,4000000);
+    if (cause==='thu lấn ở tờ mới') xong(await thu(c,5000000));
+    if (cause==='thu thêm ở tờ giữa') xong(await thu(b,100000,{paid:2500000}));
+    if (cause==='hai tờ chép cùng nguồn') {
+      const {b:d}=await cap({moi:4000000});
+      await gieo("UPDATE invoices SET contract_id=$2,billing_month='2027-02' WHERE id=$1",[d,ct]);
+      await chenNguon({a:b,b:d},3440000,4000000);
+    }
+    const clean=await dungCap(),old=await Promise.all([a,b,c].map(xem)),plan=await go();
+    expect(chiTiet(plan,b)).toMatchObject({detach:0,review:[{reason:expect.stringContaining('vẫn đang gánh')}]});
+    await expect(go(true,b,chiTiet(plan,b).before_contract)).rejects.toMatchObject({
+      code:'PT409',hint:'job_rule:debt_detach_held',message:'Tờ mới hơn vẫn đang gánh nợ của tờ này',
+    });
+    expect(chiTiet(plan,c).detach).toBe(0);
+    expect(chiTiet(plan,c).review[0].reason).toMatch(/thu lấn|ít hơn số đã chép|chép nhiều lần/);
+    expect(chiTiet(plan,clean.b).detach).toBe(1623000);
+    expect((await go(true)).rows).toEqual(plan.rows);
+    expect(await Promise.all([a,b,c].map(xem))).toEqual(old);
+    expect(await xem(clean.b)).toMatchObject({no:0,phien:1});
+  });
+
+  it('danh sách chờ làm rõ tháng cũ vẫn hiện, giữ nguyên cả hợp đồng và gỡ phòng khác',async()=>{
+    const waiting=await dungCap(),clean=await dungCap(),before=await xem(waiting.b);
+    const skip=async apply=>(await n.pool.query(
+      'SELECT app_private.detach_carried_invoice_debt_v1($1,$2,p_skip_contracts=>$3::uuid[]) r',[CTY,apply,[waiting.ct]])).rows[0].r;
+    const plan=await skip(false);
+    expect(chiTiet(plan,waiting.b)).toMatchObject({detach:0,review:[{reason:'Hợp đồng đang chờ, không gỡ'}]});
+    await expect(n.pool.query('SELECT app_private.detach_carried_invoice_debt_v1($1,true,$2,$3,$4::uuid[])',
+      [CTY,waiting.b,chiTiet(plan,waiting.b).before_contract,[waiting.ct]])).rejects.toMatchObject({
+      code:'PT409',hint:'job_rule:debt_detach_held',message:'Hợp đồng đang chờ, không gỡ',
+    });
+    expect((await skip(true)).rows).toEqual(plan.rows);
+    expect(await xem(waiting.b)).toEqual(before);
+    expect(await xem(clean.b)).toMatchObject({no:0,phien:1});
+  });
+
+  const dieuChinh=(hd,gia)=>n.bam(CHU,[`SELECT (public.adjust_invoice_v2(i.id,(
+    SELECT jsonb_agg(jsonb_build_object('id',x.id,'type',x.type,'description',x.description,
+      'unit_price',CASE WHEN x.type='RENT' THEN $2::numeric ELSE x.unit_price END,
+      'quantity',x.quantity,'coefficient',x.coefficient,'accounting_class',x.accounting_class,'sort_order',x.sort_order)
+      ORDER BY x.sort_order,x.id) FROM public.invoice_items x WHERE x.invoice_id=i.id
+    ),0,NULL,NULL,'Sửa tiền phòng thử',i.adjustment_revision,i.paid_amount,i.updated_at,$3)).after_total r
+    FROM public.invoices i WHERE i.id=$1`,[hd,gia,maBam()]]);
+  const phanBo=async hd=>(await n.pool.query(`SELECT o.component_kind loai,sum(a.amount)::int tien
+    FROM public.finance_invoice_component_allocations a
+    JOIN public.invoice_payment_collections c ON c.id=a.collection_id AND c.status='ACTIVE'
+    JOIN public.finance_invoice_components o ON o.id=a.component_id
+    WHERE a.invoice_id=$1 GROUP BY 1 ORDER BY 1`,[hd])).rows;
+
+  it('gỡ nợ rồi huỷ cả hai lượt thu, thu lại không tính phần nợ cũ đã huỷ vào tiền tháng',async()=>{
+    const {a,b,ct}=await dungCap(1973000,3967000);
+    const cu=xong(await thu(b,2500000));
+    expect(await phanBo(b)).toContainEqual({loai:'CARRIED_INVOICE_DEBT',tien:1973000});
+    expect(chiTiet(await go(true,b,3440000),b).detach).toBe(1973000);
+    await bat(true);
+    const moi=xong(await thu(b,3440000,{paid:2500000}));
+    expect(await dsThu(ct)).toEqual([]);
+    xong(await n.bam(GIU_A,cauDao(moi.collection_id)));
+    xong(await n.bam(GIU_A,cauDao(cu.collection_id)));
+    expect(await dsThu(ct)).toEqual([[a,1973000],[b,3967000]]);
+    xong(await thu(b,5940000));
+    expect(await phanBo(b)).toEqual([{loai:'CURRENT_CHARGE',tien:3967000}]);
+    expect(await dsThu(ct)).toEqual([]);
+  });
+
+  it('gỡ xong điều chỉnh được tới đúng số đã thu, không sửa phân bổ gốc',async()=>{
+    const {b}=await dungCap(1973000,3967000);
+    xong(await thu(b,2500000));
+    const cu=await phanBo(b);
+    expect(cu).toEqual([{loai:'CARRIED_INVOICE_DEBT',tien:1973000},{loai:'CURRENT_CHARGE',tien:527000}]);
+    expect(chiTiet(await go(true),b).detach).toBe(1973000);
+    await bat(true);
+    expect(Number(xong(await dieuChinh(b,4000000)))).toBe(4000000);
+    expect(Number(xong(await dieuChinh(b,2500000)))).toBe(2500000);
+    const dung=await xem(b);
+    expect(dung).toMatchObject({tong:2500000,thu:2500000,no:0});
+    expect(await dieuChinh(b,2400000)).toMatchObject({ma:'55000',loi:expect.stringContaining('thấp hơn tiền đã phân bổ')});
+    expect(await xem(b)).toEqual(dung);
+    expect(await phanBo(b)).toEqual(cu);
+  });
+
+  it.each([4300000,4200000,4000000,0])('tờ gánh có cọc đã thu %i, thu nốt bằng V5 vẫn giữ đủ 300.000đ cọc',async paid=>{
+    const {b,ct}=await dungCap(2000000,4300000);
+    await gieo("UPDATE public.invoice_items SET amount=4000000,unit_price=4000000 WHERE invoice_id=$1 AND type='RENT'",[b]);
+    await gieo(`INSERT INTO public.invoice_items(invoice_id,organization_id,type,description,unit_price,quantity,coefficient,amount,sort_order,accounting_class)
+      VALUES($1,$2,'OTHER','Tiền cọc',300000,1,1,300000,2,'DEPOSIT')`,[b,CTY]);
+    if(paid) xong(await thu(b,paid));
+    const before=await xem(b),plan=chiTiet(await go(),b);
+    if(paid>4000000){
+      expect(plan).toMatchObject({detach:0,review:[{reason:expect.stringMatching(/cọc.*nợ cũ/)}]});
+      await expect(go(true,b,6300000-paid)).rejects.toMatchObject({code:'PT409',hint:'job_rule:debt_detach_overpaid'});
+    }else{
+      expect(plan).toMatchObject({detach:2000000,review:[]});
+    }
+    expect(chiTiet(await go(true),b)).toEqual(plan);
+    if(paid>4000000) expect(await xem(b)).toEqual(before);
+    else expect(await xem(b)).toMatchObject({tong:4300000,no:0,thu:paid});
+    await bat(true);
+    const final=xong(await thu(b,6300000-paid,{paid}));
+    expect(final.tenders.reduce((s,t)=>s+t.deposit_amount,0)).toBe(300000);
+    expect(final.tenders.reduce((s,t)=>s+t.revenue_amount,paid)).toBe(6000000);
+    expect(Number((await n.mot('SELECT public.contract_deposit_paid_derived($1) c',[ct])).c)).toBe(300000);
+    expect(await dsThu(ct)).toEqual([]);
+    if(paid===4000000){
+      expect(await phanBo(b)).toContainEqual({loai:'CURRENT_DEPOSIT',tien:300000});
+      expect(Number(xong(await dieuChinh(b,4033000)))).toBe(4333000);
+      expect(Number((await n.mot('SELECT public.contract_deposit_paid_derived($1) c',[ct])).c)).toBe(300000);
+    }
+  });
+
+  it('khi tính phần doanh thu riêng của tờ, vẫn trừ NON_PNL',async()=>{
+    const {b}=await dungCap(2000000,4300000);
+    await gieo("UPDATE public.invoice_items SET amount=4000000,unit_price=4000000 WHERE invoice_id=$1 AND type='RENT'",[b]);
+    await gieo(`INSERT INTO public.invoice_items(invoice_id,organization_id,type,description,unit_price,quantity,coefficient,amount,sort_order,accounting_class)
+      VALUES($1,$2,'OTHER','Nội bộ',300000,1,1,300000,2,'NON_PNL')`,[b,CTY]);
+    await gieo("UPDATE public.invoices SET paid_amount=4200000,status='PARTIAL_PAID' WHERE id=$1",[b]);
+    const before=await xem(b),plan=chiTiet(await go(),b);
+    expect(plan.detach).toBe(0);
+    expect(plan.review[0].reason).toContain('tiền đã thu đang tính vào nợ cũ');
+    await expect(go(true,b,plan.before_contract)).rejects.toMatchObject({code:'PT409',hint:'job_rule:debt_detach_overpaid'});
+    expect(chiTiet(await go(true),b)).toEqual(plan);
+    expect(await xem(b)).toEqual(before);
+  });
+
+  it.each([4200000,4300000,4300001])('nguồn deposit không id chỉ trừ một lần, cờ bật, gỡ toàn công ty khi đã thu %i',async paid=>{
+    const {a,b,ct}=await dungCap(2000000,4300000);
+    const khac=await dungCap();
+    const coc={type:'deposit',amount:300000};
+    await gieo(`UPDATE public.invoices SET previous_debt=2300000,total_amount=6600000,previous_debt_sources=$2::jsonb
+      WHERE id=$1`,[b,JSON.stringify([{type:'invoice',id:a,amount:2000000},coc])]);
+    xong(await thu(b,paid));
+    await bat(true);
+    const truoc=await xem(b),plan=chiTiet(await go(),b);
+    expect(plan.detach).toBe(paid<=4300000?2000000:0);
+    const ketQua=await go(true);
+    expect(chiTiet(ketQua,b)).toEqual(plan);
+    expect(chiTiet(ketQua,khac.b).detach).toBe(1623000);
+    if(paid>4300000){
+      expect(await xem(b)).toEqual(truoc);
+      await expect(go(true,b,plan.before_contract)).rejects.toMatchObject({code:'PT409',hint:'job_rule:debt_detach_overpaid'});
+    }else{
+      expect(await xem(b)).toMatchObject({tong:4600000,no:300000,nguon:[coc],thu:paid});
+      await expect(n.pool.query('UPDATE public.invoices SET previous_debt_sources=$2::jsonb WHERE id=$1',
+        [b,JSON.stringify([{...coc,contract_id:ct}])])).rejects.toMatchObject({code:'PT409',hint:'job_rule:invoice_old_debt'});
+    }
+  });
+
+  it('không chấp nhận cả tổng đối chiếu bằng số sai nếu gỡ riêng sẽ còn âm',async()=>{
+    const {b}=await dungCap(1973000,3967000);
+    xong(await thu(b,4500000));
+    const old=await xem(b);
+    await expect(go(true,b,1440000)).rejects.toMatchObject({code:'PT409',hint:'job_rule:debt_detach_overpaid'});
+    expect(await xem(b)).toEqual(old);
+  });
+
+  it('tờ gánh thu đủ phần của nó chuyển thành đã trả, không đóng nhầm nguồn',async()=>{
+    const {a,b}=await dungCap();
+    xong(await thu(b,3979000));
+    await go(true);
+    expect(await xem(b)).toMatchObject({status:'PAID',thu:3979000,tong:3979000,no:0,nguon:[]});
+    expect(await xem(a)).toMatchObject({thu:0,tong:1623000});
+  });
+
+  it('nguồn đã đóng không thu hồi thì giữ nguyên tờ gánh',async()=>{
+    const {a,b}=await dungCap(),before=await xem(b);
+    await gieo(`INSERT INTO app_private.invoice_loss_requests(
+      id,organization_id,building_id,invoice_id,room_id,contract_id,building_name,room_name,invoice_number,billing_month,
+      amount,paid,revision,reason,evidence,requested_by,requested_name,status,reviewed_by,reviewed_at)
+      SELECT gen_random_uuid(),organization_id,building_id,id,room_id,contract_id,'Toà thử','Phòng thử',invoice_number,billing_month,
+        total_amount,paid_amount,adjustment_revision,'Đã liên hệ','Đã nhắc',$2,'Người thử','APPROVED',$3,now()
+      FROM public.invoices WHERE id=$1`,[a,GIU_AB,CHU]);
+    expect(chiTiet(await go(true),b)).toMatchObject({detach:0,review:[{reason:'Nợ đã đóng, cần kiểm tra riêng'}]});
+    expect(await xem(b)).toEqual(before);
+  });
+
+  it('số chép không khớp tổng nguồn không được gỡ tự động',async()=>{
+    const {b}=await dungCap();
+    await gieo('UPDATE invoices SET previous_debt=previous_debt+1 WHERE id=$1',[b]);
+    const old=await xem(b);
+    expect(chiTiet(await go(true),b)).toMatchObject({detach:0,review:[{reason:'Tổng nguồn không khớp số nợ đã chép'}]});
+    expect(await xem(b)).toEqual(old);
+  });
+
+  const reverseRun=async result=>{
+    const undo=readFileSync('scripts/tests/undo-invoice-debt-detach.sql','utf8');
+    const cli=await n.pool.connect();
+    try{
+      await cli.query('BEGIN');
+      await cli.query("SELECT set_config('app.debt_detach_run_id',$1,true)",[result.run_id]);
+      await cli.query(undo);
+      await cli.query('COMMIT');
+    }catch(e){await cli.query('ROLLBACK');throw e;}finally{cli.release();}
+  };
+
+  it('thu vào tờ gốc sau khi gỡ thì lùi phải dừng dù tờ gánh còn đúng ảnh',async()=>{
+    const {a,b}=await dungCap();
+    const result=await go(true,b,5602000);
+    xong(await thu(a,100000));
+    const before=await Promise.all([xem(a),xem(b),n.soDu(SO_A)]);
+    await expect(reverseRun(result)).rejects.toMatchObject({code:'PT409',hint:'job_rule:debt_undo_before'});
+    expect(await Promise.all([xem(a),xem(b),n.soDu(SO_A)])).toEqual(before);
+    expect(await n.mot('SELECT reversed_at FROM app_private.invoice_debt_detach_snapshots WHERE run_id=$1 AND invoice_id=$2',
+      [result.run_id,b])).toEqual({reversed_at:null});
+  });
+
+  it('lùi cả lượt theo mã, đòi cờ tắt và ảnh khớp, giữ hai phiên bản và manifest',async()=>{
+    const {a,b}=await dungCap();
+    const old=await xem(b),source=await xem(a);
+    const result=await go(true,b,5602000);
+    const reverse=()=>reverseRun(result);
+    await bat(true);
+    await expect(reverse()).rejects.toMatchObject({hint:'job_rule:debt_undo_flag'});
+    await bat(false);
+    await reverse();
+    expect(await xem(b)).toMatchObject({...old,phien:2,duyet:'PENDING',status:expect.stringMatching(/OVERDUE|APPROVED/)});
+    expect(await xem(a)).toEqual(source);
+    expect(await n.mot(`SELECT count(*)::int n,sum(delta)::int d,app_private.invoice_component_manifest_matches_v1($1) matches
+      FROM public.invoice_adjustments WHERE invoice_id=$1`,[b])).toEqual({n:2,d:0,matches:true});
+    await expect(reverse()).rejects.toMatchObject({hint:'job_rule:debt_undo_snapshot'});
+    const second=await go(true,b,5602000);
+    result.run_id=second.run_id;
+    await gieo("UPDATE invoices SET notes='Chỉnh sau khi gỡ' WHERE id=$1",[b]);
+    await expect(reverse()).rejects.toMatchObject({hint:'job_rule:debt_undo_changed'});
+    expect(await xem(b)).toMatchObject({no:0,phien:3});
+  });
+
+  it.each(['partial','chain','offset','invaded','paid-source','draft','negative','chain-invaded'])('kịch bản TEST lùi toàn bộ %s', async scenario=>{
+    await bat(false);
+    const {b}=await cap();
+    const cli=await n.pool.connect();
+    try {
+      await cli.query('BEGIN');
+      await cli.query(`SELECT set_config('request.jwt.claims',$1,true),set_config('qa.org',$2,true),
+         set_config('qa.current',$3,true),set_config('qa.owner',$4,true),set_config('qa.cash',$5,true),
+         set_config('qa.contract',(SELECT contract_id::text FROM public.invoices WHERE id=$3::text::uuid),true),
+         set_config('qa.detach_case',$6,true)`,[JSON.stringify({sub:GIU_A,role:'authenticated'}),CTY,b,GIU_A,SO_A,scenario]);
+      await cli.query(readFileSync('scripts/tests/test-invoice-debt-detach-live.sql','utf8'));
+    } finally { await cli.query('ROLLBACK'); cli.release(); }
+  });
+
+  it('không cho vai web gọi công cụ hoặc đọc ảnh chụp, không đổi cờ',async()=>{
+    await bat(false);
+    await go(true);
+    const r=await n.mot(`SELECT app_private.collect_by_contract_enabled_v1($1) flag,
+      bool_or(has_function_privilege(role,'app_private.detach_carried_invoice_debt_v1(uuid,boolean,uuid,numeric,uuid[])','EXECUTE')
+      OR has_table_privilege(role,'app_private.invoice_debt_detach_snapshots','SELECT')) allowed
+      FROM unnest(ARRAY['anon','authenticated','service_role']) role`,[CTY]);
+    expect(r).toEqual({flag:false,allowed:false});
+    await expect(go(true,id(999999))).rejects.toMatchObject({code:'22023'});
+  });
 });

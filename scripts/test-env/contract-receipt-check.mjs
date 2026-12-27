@@ -11,6 +11,10 @@ const dir = new URL('../../supabase/migrations/', import.meta.url);
 const files = readdirSync(dir).filter(f => f.endsWith('_contract_receipt_foundation.sql'));
 if (files.length !== 1) throw Error('Không xác định được đúng một migration thu theo hợp đồng');
 const ddl = readFileSync(new URL(files[0], dir), 'utf8');
+const debtFiles = readdirSync(dir).filter(f => f.endsWith('_restore_debt_to_source_invoice.sql'));
+if (debtFiles.length !== 1) throw Error('Không xác định được đúng một migration gỡ nợ');
+const restore = readFileSync(new URL(debtFiles[0], dir), 'utf8');
+const proof = readFileSync(new URL('../tests/test-invoice-debt-detach-live.sql', import.meta.url), 'utf8');
 kiemCongCu();
 const cred = credential();
 const { test } = await ketNoi(cred);
@@ -52,8 +56,8 @@ await withTestLock(context, async lease => {
             VALUES(inv.organization_id,inv.user_id,inv.contract_id,inv.building_id,inv.room_id,'MONTHLY',
               to_char(today-interval '1 month','YYYY-MM'),(today-interval '1 month')::date,today,'APPROVED',60000,60000,'QA A')
             RETURNING id INTO old_id;
-          INSERT INTO public.invoice_items(invoice_id,accounting_class,type,description,unit_price,quantity,coefficient,amount,sort_order)
-            VALUES(old_id,'REVENUE','RENT','QA A',60000,1,1,60000,1);
+          INSERT INTO public.invoice_items(invoice_id,organization_id,accounting_class,type,description,unit_price,quantity,coefficient,amount,sort_order)
+            VALUES(old_id,inv.organization_id,'REVENUE','RENT','QA A',60000,1,1,60000,1);
           PERFORM public.recompute_invoice_for_id(old_id);
           WITH added AS (INSERT INTO public.accounts(user_id,organization_id,name,is_virtual)
             VALUES(inv.user_id,inv.organization_id,'QA thối',true) RETURNING id)
@@ -131,6 +135,44 @@ await withTestLock(context, async lease => {
         RAISE NOTICE 'QA-PASS làm tròn một lần cuối';
       END $round$;
     `);
+    // Thử thay đổi trên cùng công ty tạm, mỗi tình huống lại bắt đầu từ bản gốc.
+    const scenarios = ['partial', 'chain', 'offset', 'invaded', 'paid-source', 'draft', 'negative', 'chain-invaded'];
+    run(`RESET ROLE;
+      ${restore}
+      ${restore}
+      ${scenarios.map(tag => `
+        SAVEPOINT before_detach;
+        SELECT set_config('qa.detach_case',${lit(tag)},true);
+        DO $ci_owner$
+        DECLARE org uuid:=current_setting('qa.org')::uuid; owner_member uuid; owner_role uuid; second_member uuid;
+        BEGIN
+          -- Công ty ci-finance cấp quyền thử theo từng tác vụ, chưa có ràng buộc TENANT_OWNER.
+          -- Dựng thêm vai đúng chủ JWT trong savepoint của riêng ca này. Tất cả sẽ được lùi.
+          SELECT m.id INTO STRICT owner_member
+            FROM public.organizations o JOIN public.organization_memberships m ON m.organization_id=o.id
+           WHERE o.id=org AND o.is_demo AND o.slug='ci-finance-'||org::text
+             AND o.created_by=auth.uid() AND m.user_id=o.created_by AND m.member_type='OWNER'
+             AND m.status='ACTIVE' AND m.revoked_at IS NULL AND m.valid_from<=now()
+             AND (m.valid_to IS NULL OR m.valid_to>now());
+          UPDATE public.organization_memberships SET activated_at=coalesce(activated_at,now()) WHERE id=owner_member;
+          INSERT INTO public.organization_roles(organization_id,name,is_system,system_key,status)
+            VALUES(org,'Chủ sở hữu tổ chức',true,'TENANT_OWNER','ACTIVE') RETURNING id INTO owner_role;
+          INSERT INTO public.role_bindings(organization_id,membership_id,role_id,valid_from)
+            VALUES(org,owner_member,owner_role,now());
+          IF NOT app_private.is_org_owner_v1(org,auth.uid()) THEN RAISE EXCEPTION 'Thiếu vai chủ công ty thử'; END IF;
+          -- Công ty tạm của riêng lượt chạy. Chỉ ca chuỗi bị giữ mới có hai chủ.
+          IF current_setting('qa.detach_case')='chain-invaded' THEN
+            SELECT m.id INTO STRICT second_member FROM public.organization_memberships m
+             WHERE m.organization_id=org AND m.status='ACTIVE' AND m.member_type='STAFF'
+               AND m.user_id<>auth.uid() AND m.revoked_at IS NULL ORDER BY m.id LIMIT 1;
+            UPDATE public.organization_memberships SET member_type='OWNER',activated_at=now() WHERE id=second_member;
+            INSERT INTO public.role_bindings(organization_id,membership_id,role_id,valid_from)
+              VALUES(org,second_member,owner_role,now());
+          END IF;
+        END $ci_owner$;
+        ${proof}
+        ROLLBACK TO before_detach;
+        RELEASE SAVEPOINT before_detach;`).join('\n')}`);
   });
 });
 console.log('QA-PASS đã rollback và đóng công ty TEST tạm');
