@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { thanHamSong } from '../lib/than-ham-song.mjs';
-import { CHU, CTY, GIU_A, TOA, homNay, id, moNen } from './mot-duong-thu-chi-nen.mjs';
+import { CHU, CTY, GIU_A, NGOAI, TOA, homNay, id, moNen } from './mot-duong-thu-chi-nen.mjs';
 
 const tep = '20261226132614_nhac_giu_cho_toi_khi_ky.sql';
 const migration = readFileSync('supabase/migrations/' + tep, 'utf8');
@@ -115,22 +115,38 @@ describe('Chủ xoá việc máy giao', () => {
     } finally { await c.query('ROLLBACK'); c.release(); }
   };
   const DA_XOA = { state: 'SYSTEM_CLOSED', close_reason: 'OWNER_DELETED', job_id: null };
-
-  it('nhắc giữ chỗ: nhân viên không xoá được; chủ xoá thì hôm nay thôi nhắc, ngày làm việc sau nhắc một lần', () => trongCa({}, async ({ c, xoa, nguon, ngaySau }) => {
-    const [giu, nha, d] = [id(53), id(54), homNay()];
+  const giuCho = async (c, giu, nha, ma) => {
     await c.query("INSERT INTO public.rooms(id,organization_id,building_id,name,rent_price,deposit_amount) VALUES($1,$2,$3,'Phòng giữ',10000,0)", [nha, CTY, TOA]);
     await c.query(`INSERT INTO public.room_reservations(id,organization_id,building_id,room_id,customer_hint,created_by,idempotency_key,payload_hash,hold_until)
-      VALUES($1,$2,$3,$4,'Khách thử',$5,'giu-cho-chu-xoa',md5('giu-cho-chu-xoa'),$6::date-1)`, [giu, CTY, TOA, nha, CHU, d]);
+      VALUES($1,$2,$3,$4,'Khách thử',$5,$6::text,md5($6::text),$7::date-1)`, [giu, CTY, TOA, nha, CHU, ma, homNay()]);
+  };
+
+  it('nhắc giữ chỗ: nhân viên không xoá được; chủ xoá thì hôm nay thôi nhắc, ngày làm việc sau nhắc một lần', () => trongCa({}, async ({ c, xoa, nguon, ngaySau }) => {
+    const [giu, d] = [id(53), homNay()];
+    await giuCho(c, giu, id(54), 'giu-cho-chu-xoa');
     const chay = (ngay) => c.query('SELECT app_private.work_other_v1($1,$2)', [CTY, ngay]);
     await chay(d);
     const [{ job_id: viec }] = await nguon('RESERVATION', giu);
     expect(await xoa(GIU_A, viec)).toBe('job_rule:delete_assigned');
+    expect(await xoa(NGOAI, viec)).toBe('job_rule:delete_assigned'); // chủ của công ty khác
     expect(await xoa(CHU, viec)).toBe(1);
     await chay(d); await chay(d);
     expect(await nguon('RESERVATION', giu)).toEqual([DA_XOA]);
     const sau = await ngaySau(d);
     await chay(sau); await chay(sau);
     expect(await nguon('RESERVATION', giu)).toEqual([DA_XOA, { state: 'OPEN', close_reason: null, job_id: expect.any(String) }]);
+  }));
+  it('việc nhắc từ hôm trước, hôm nay chủ mới xoá: quét lại trong ngày cũng thôi nhắc', () => trongCa({}, async ({ c, xoa, nguon }) => {
+    const [giu, d] = [id(56), homNay()];
+    await giuCho(c, giu, id(57), 'giu-cho-hom-truoc');
+    const { rows: [{ truoc }] } = await c.query(`SELECT max(x)::date::text truoc FROM generate_series($2::date-7,$2::date-1,interval '1 day') x
+      WHERE app_private.org_is_workday_v1($1,x::date)`, [CTY, d]);
+    const chay = (ngay) => c.query('SELECT app_private.work_other_v1($1,$2)', [CTY, ngay]);
+    await chay(truoc);
+    const [{ job_id: viec }] = await nguon('RESERVATION', giu);
+    expect(await xoa(CHU, viec)).toBe(1);
+    await chay(d); await chay(d);
+    expect(await nguon('RESERVATION', giu)).toEqual([DA_XOA]);
   }));
   it('decor phòng đang trống: chủ xoá thì không giao lại, kể cả sang tháng sau', () => trongCa({ flags: { decor: true, decor_backlog: true }, khac: { decor_mode: 'BUILDING_MANAGER' } }, async ({ c, xoa, nguon, ngaySau }) => {
     const [nha, d] = [id(55), homNay()];
