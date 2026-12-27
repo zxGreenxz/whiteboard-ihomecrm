@@ -29,3 +29,10 @@ export async function countWorkAI(org: string) {
     throw Error("Chưa xác định số gợi ý");
   return data;
 }
+
+export async function countPendingPhotos(org: string) {
+  const { data, error } = await rpc.rpc("work_ai_pending_photos_v1", { p_org: org });
+  if (error) throw error;
+  if (typeof data !== "number" || !Number.isInteger(data) || data < 0) throw Error("Chưa xác định số ảnh");
+  return data;
+}

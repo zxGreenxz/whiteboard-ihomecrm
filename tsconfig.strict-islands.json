@@ -1805,6 +1805,7 @@
     "src/components/my-day/bookControls.ts",
     "src/lib/workAI.ts",
     "src/components/my-day/WorkAIEntry.tsx",
+    "src/components/my-day/ManagerPhotoFeedback.tsx",
     "src/components/my-day/MorningSuggestions.tsx",
     "src/hooks/useWorkAIAction.ts",
     "src/pages/my-day/WorkAIPage.tsx",

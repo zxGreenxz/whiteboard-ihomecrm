@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock('../lib/ctx.js', () => ({
   sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
+  chunk: rows => rows.length ? [rows] : [],
   sessions: state.sessions, log: () => {}, orgOf: () => 'org', SUPABASE_URL: 'https://storage.example.test',
   sb: {
     rpc: async (name, args) => {
@@ -47,6 +48,7 @@ vi.mock('../lib/ctx.js', () => ({
         return { data: state.queueExists ? [{ id: 'job' }] : [], count: 1, error: table === 'zalo_messages' && patch?.status === 'sent' ? state.persistError : null };
       };
       const q = {
+        upsert: rows => ({ select: async () => ({ data: rows }) }),
         update: value => { patch = value; state.writes.push({ table, patch, filters }); return q; },
         delete: () => { deleting = true; return q; }, select: () => q,
         eq: (column, value) => { filters.push([column, value]); return q; },
@@ -64,15 +66,19 @@ vi.mock('../lib/ctx.js', () => ({
     },
   },
 }));
-vi.mock('../lib/lease.js', () => ({ INSTANCE_ID: 'instance' }));
-vi.mock('../lib/inbound.js', () => ({ syncDirectory: vi.fn(async api => ({ group_count: (await api.getAllGroups()).length, label_count: 2, tagged_count: 3, missing_count: 0 })), upsertMessagesForThread: vi.fn(), emojiToZca: value => value }));
+vi.mock('../lib/lease.js', () => ({ INSTANCE_ID: 'instance', isLeaseActive: () => true }));
+vi.mock('../lib/auto-reply.js', () => ({ xuLyTinDen: vi.fn() }));
+vi.mock('../lib/label-sync.js', async importOriginal => ({
+  ...await importOriginal(),
+  syncAccountLabels: vi.fn(async () => ({ label_count: 2, tagged_count: 3, missing_count: 0 })),
+}));
 vi.mock('../lib/scope-guard.js', () => ({
   scopeNeeds: () => ({}), validateZaloCommandScope: () => ({ ok: true, account: { status: state.status, user_id: 'owner' }, conv: { thread_id: 'thread', thread_type: state.threadType } }),
   formatScopeRejection: value => value.reason, logScopeRejection: vi.fn(), clampHistoryCount: value => value,
 }));
 vi.mock('../lib/automation-delivery.js', () => ({ deliveryNeeds: () => ({}), roomsUnread: () => false, validateAutomationDelivery: () => state.automationResults.shift()
   ?? (state.autoAllowed ? { ok: true } : { ok: false, reason: 'CANCELLED_AUTOMATION' }) }));
-import { syncDirectory } from '../lib/inbound.js';
+import { syncAccountLabels } from '../lib/label-sync.js';
 import { processJob, recoverInterruptedJobs } from '../lib/queue.js';
 
 const makeJob = payload => ({ id: 'job', account_id: 'account', organization_id: 'org', conversation_id: 'conv', message_id: 'message', payload: { body: 'hello', ...payload } });
@@ -156,14 +162,31 @@ describe('queue admission and delivery outcomes', () => {
     ]);
     expect(api.sendMessage).not.toHaveBeenCalled();
   });
-  it('refreshes groups through the selected session without sending any message', async () => {
+  it('refreshes groups through the provider fence without sending any message', async () => {
     const api = connect();
-    api.getAllGroups = vi.fn(async () => ['g1', 'g2']);
+    state.sessions.get('account').ownerId = 'owner';
+    api.getAllFriends = vi.fn(async () => []);
+    api.getAllGroups = vi.fn(async () => ({ gridVerMap: { g1: 1, g2: 1 } }));
+    api.getGroupInfo = vi.fn(async () => ({ gridInfoMap: { g1: { name: 'A' }, g2: { name: 'B' } } }));
+    api.getLabels = vi.fn(async () => ({ labelData: [] }));
     await processJob({ id: 'job', account_id: 'account', organization_id: 'org', user_id: 'staff', payload: { action: 'sync_groups' } });
-    expect(syncDirectory).toHaveBeenCalledWith(expect.anything(), 'account', 'owner', 'org');
+    expect(state.calls.filter(row => row.name === 'zalo_worker_begin_provider_v1')).toHaveLength(4);
+    expect(syncAccountLabels).toHaveBeenCalledWith(expect.anything(), expect.anything(), 'account', 'owner', 'org', expect.anything());
+    expect(syncAccountLabels.mock.calls[0][0]).not.toBe(api);
     expect(api.getAllGroups).toHaveBeenCalledOnce();
     expect(api.sendMessage).not.toHaveBeenCalled();
     expect(state.writes).toContainEqual(expect.objectContaining({ table: 'zalo_send_queue', patch: expect.objectContaining({ status: 'sent', result: { group_count: 2, label_count: 2, tagged_count: 3, missing_count: 0 } }) }));
+  });
+  it('does not use the provider when admission for the directory request fails', async () => {
+    const api = connect();
+    state.sessions.get('account').ownerId = 'owner';
+    api.getAllFriends = vi.fn();
+    api.getAllGroups = vi.fn();
+    state.fenceAllowed = false;
+    await processJob({ id: 'job', account_id: 'account', organization_id: 'org', payload: { action: 'sync_groups' } });
+    expect(api.getAllFriends).not.toHaveBeenCalled();
+    expect(api.getAllGroups).not.toHaveBeenCalled();
+    expect(state.writes[0].patch).toMatchObject({ status: 'failed', last_error: expect.stringMatching(/^PROVIDER_NOT_ADMITTED/) });
   });
   it('routes a forward-media job through the same provider fence and retains unknown send receipts', async () => {
     const api = connect(); state.persistError = { message: 'finalize unavailable' };

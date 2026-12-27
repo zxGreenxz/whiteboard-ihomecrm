@@ -434,10 +434,11 @@ async function syncFriends(api, accountId, ownerId, orgId, onLogin) {
   if (friendRows.length) await upsertConvRows(friendRows, !onLogin);
 }
 
-export async function syncDirectory(api, accountId, ownerId, orgId, onLogin = false) {
+// A queued refresh calls Zalo through the job proxy, but belongs to the original login session.
+export async function syncDirectory(session, accountId, ownerId, orgId, { api = session.api, onLogin = false } = {}) {
   if (!orgId || orgOf(accountId) !== orgId) throw new Error('Sai công ty của nick Zalo');
-  const session = sessions.get(accountId);
-  const active = () => !!session && session.api === api && session.ownerId === ownerId && sessions.get(accountId) === session
+  const originalApi = session.api;
+  const active = () => session.api === originalApi && session.ownerId === ownerId && sessions.get(accountId) === session
     && orgOf(accountId) === orgId && isLeaseActive();
   return serialDirectory(accountId, async () => {
     if (!active()) throw new Error('stale_session');
@@ -453,7 +454,7 @@ export async function syncDirectory(api, accountId, ownerId, orgId, onLogin = fa
     const snapshot = labelSnapshot(await api.getLabels());
     const receipt = await syncAccountLabels(api, sb, accountId, ownerId, orgId, { snapshot, active });
     // Lỗi đối chiếu phòng không được làm hỏng kết quả đồng bộ danh bạ thông thường.
-    await publishRoomLabels(sb, orgId, accountId, session, active, { snapshot, receipt })
+    await publishRoomLabels(sb, orgId, accountId, session, active, { snapshot, receipt, api })
       .catch(() => log('Không đối chiếu được thẻ phòng Zalo, sẽ thử lại.'));
     log('synced', groups.value, 'nhóm,', receipt.label_count, 'nhãn,', receipt.tagged_count, 'hội thoại, thiếu', receipt.missing_count);
     return { group_count: groups.value, ...receipt };
@@ -641,5 +642,5 @@ export async function attachSession(accountId, ownerId, api, { onClosed, session
       try { api.listener.requestOldMessages(ThreadType.Group); } catch (e) { log('reqOld group', e?.message || e); }
     }, 2000);
   } catch (e) { log('listener start error', e.message); }
-  syncDirectory(api, accountId, ownerId, orgOf(accountId), true).catch(() => log('Zalo directory sync failed', accountId));
+  syncDirectory(session, accountId, ownerId, orgOf(accountId), { onLogin: true }).catch(() => log('Zalo directory sync failed', accountId));
 }

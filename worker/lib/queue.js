@@ -434,7 +434,7 @@ export async function processJob(job) {
       await s.api.sendTypingEvent(threadId, type);
       await jobDone(job.id);
     } else if (p.action === 'sync_groups') {
-      const result = await syncDirectory(s.api, job.account_id, scope.account.user_id, job.organization_id);
+      const result = await syncDirectory(session, job.account_id, scope.account.user_id, job.organization_id, { api: s.api });
       await jobDone(job.id, { result });
     } else if (p.action === 'find_user') {
       await findUserJob(s, job, p);
