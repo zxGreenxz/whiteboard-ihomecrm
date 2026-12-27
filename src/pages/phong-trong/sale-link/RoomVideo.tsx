@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { Download, Play, X } from 'lucide-react';
+import { lightPhotoUrls } from '@/lib/storage/r2Config';
 import type { Room } from '../sampleData';
 import { useTrack } from '../useTracking';
 import { inertIf, useLayerFocus, type Say } from './layer';
@@ -42,11 +43,12 @@ function useSaveVideo(room: Room, src: string, index: number, say: Say) {
 export function VideoRow({ room, src, index, say }: { room: Room; src: string; index: number; say: Say }) {
   const { step, press, canSave } = useSaveVideo(room, src, index, say);
   const [seconds, setSeconds] = useState(0);
+  const cover = roomPhotos(room)[0];
   if (!canSave) return null;
   return (
     <button type="button" className="sl-video-row" onClick={() => void press()}>
       <span className="sl-video-thumb">
-        <video src={src} poster={roomPhotos(room)[0]} preload="metadata" muted playsInline aria-hidden="true" tabIndex={-1}
+        <video src={src} poster={cover && lightPhotoUrls(cover)[0]} preload="metadata" muted playsInline aria-hidden="true" tabIndex={-1}
           onLoadedMetadata={(event) => { if (Number.isFinite(event.currentTarget.duration)) setSeconds(Math.round(event.currentTarget.duration)); }} />
         <Play />
       </span>
