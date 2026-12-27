@@ -24,6 +24,14 @@ BEGIN
   PERFORM set_config('request.jwt.claim.sub',actor::text,true);
   PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',actor,'role','authenticated')::text,true);
 
+  -- Không có cổng của RPC huỷ nhầm, mọi đường xoá tay vẫn bị chặn bên dưới.
+  IF to_regclass('app_private.mistaken_contract_gate') IS NOT NULL THEN
+    IF has_table_privilege('authenticated','app_private.mistaken_contract_gate','INSERT') OR
+       has_function_privilege('authenticated','app_private.cancel_unpaid_invoice_core_v1(uuid,text,uuid,boolean)','EXECUTE') OR
+       EXISTS(SELECT FROM app_private.mistaken_contract_gate WHERE txid=txid_current())
+      THEN RAISE EXCEPTION 'Cổng huỷ nhầm không được mở ngoài RPC'; END IF;
+  END IF;
+
   FOREACH scenario IN ARRAY ARRAY['active','extended','deposit','closed-voucher','signed-file','clean-expired','stale-edit'] LOOP
     room := gen_random_uuid();
     agreement := gen_random_uuid();

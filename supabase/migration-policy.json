@@ -991,10 +991,10 @@
         "appliedEvidencePath": "docs/generated/schema-change-evidence/20261226144409_chan_khoi_phuc_hop_dong_huy_nham.json"
       },
       "ciEvidence": "https://github.com/zxGreenxz/whiteboard-ihomecrm/pull/798",
-      "lop": "Thân hàm đã đổi ở bước kế tiếp của cùng đợt phát hành",
-      "why": "Bước 144408 cập nhật khóa phòng, đưa thân hàm từ ff8e50e2 sang 48c007d2. Bước 144409 thay tiếp thành 32b3e9b4. Đã đo lỗi 55000 khi kiểm riêng bước 144408 trên catalog sau cùng. Trên TEST ngày 27/12/2026, chạy đúng thứ tự 144407 đến 144409 hai lần đều cho cùng định nghĩa cuối và đã hoàn tác.",
-      "heQua": "Kiểm riêng 144408 phải dừng đúng tại chốt bảo vệ phiên bản sau. Sai thông báo, mã lỗi, nội dung hoặc biên nhận của bất kỳ tệp nào đều chặn phát hành.",
-      "exitCondition": "Gỡ khi bộ kiểm chạy lại được cả chuỗi theo thứ tự trên cơ sở dữ liệu dùng một lần."
+      "lop": "Chốt phiên bản từ chối ghi đè hàm hủy hợp đồng đã được sửa ở bước sau.",
+      "why": "Sau khi áp 144408 và 144409, chạy lại nguyên tệp 144408 trên PostgreSQL 17 riêng ngày 27/12/2026 dừng ở chốt của cancel_mistaken_contract_v1. Bản 144409 sửa cách nhận diện hóa đơn đầu và ẩn thông tin phiếu ngoài quyền xem trong hàm này. Một trigger riêng chặn khôi phục hợp đồng đã hủy nhầm. Dấu 32b3e9b4ba1ff472016fa3cd80653a25 khớp bản đang dùng. Cả hai tệp đã có biên nhận áp.",
+      "heQua": "CI phải đo lại và báo EXEMPT riêng cho lỗi 55000 đúng thông báo, hai tệp và hai biên nhận này. Mọi sai khác phải dừng. Không áp lại tệp đã ghi sổ.",
+      "exitCondition": "Gỡ khi chuyển sang kiểm theo thứ tự trên cơ sở dữ liệu dùng một lần. Nếu thân hàm đổi tiếp, phải đo và duyệt lại."
     }
   ],
   "idempotencyRetirementRule": "Chỉ ngừng replay migration lịch sử đã được compensation áp thật thay thế: pin SQL và biên nhận của cả hai phía, kiểm catalog sống đầy đủ mỗi lượt. Chưa có receipt compensation chỉ giữ ACTIVE khi catalog cũ khớp. Receipt thiếu/sai hoặc catalog partial/drift phải đỏ, không replay feature để tự sửa. RETIRED không phải idempotent PASS, không ghi/giữ chứng nhận cache cho các file đó; lane apply không dùng retirement để bỏ kiểm hai lượt của migration mới.",

@@ -69,3 +69,13 @@ it('cảnh báo hoá đơn quá hạn gồm trạng thái OVERDUE, còn nợ, m�
   expect(steps.find(([method]) => method === 'lt')?.[2]).toMatch(/^\d{4}-\d{2}-\d{2}$/);
   expect(alerts.find(alert => alert.type === 'overdue_invoice')?.description).toContain('Nợ 70đ');
 });
+
+it('ẩn hợp đồng đã xoá trong cả cảnh báo và hoạt động gần đây', async () => {
+  for (const [hook, count] of [[useAlerts, 2], [useRecentActivities, 1]] as const) {
+    h.steps = [];
+    const query = hook() as unknown as { queryFn: () => Promise<unknown> };
+    await query.queryFn();
+    expect(h.steps.filter(([table, op, field, value]) =>
+      table === 'contracts' && op === 'is' && field === 'deleted_at' && value === null)).toHaveLength(count);
+  }
+});
