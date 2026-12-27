@@ -3,7 +3,7 @@ DO $kiem_phu$
 BEGIN
   IF EXISTS(SELECT 1 FROM pg_catalog.pg_proc WHERE
     oid=pg_catalog.to_regprocedure('app_private.reopen_exit_jobs_v1(uuid,uuid,uuid,timestamptz,timestamptz,boolean)')
-    AND md5(replace(prosrc,chr(13),''))<>'d899514529dd826403d2df08c3fd1156') THEN
+    AND md5(replace(prosrc,chr(13),''))<>'0a579ffccc06c441021ddcad78e860c7') THEN
     RAISE EXCEPTION 'Đã có hàm mở việc khác bản này' USING ERRCODE='55000';
   END IF;
 END $kiem_phu$;
@@ -39,7 +39,7 @@ BEGIN
     WHERE s.organization_id=p_org AND s.state='SYSTEM_CLOSED'
       AND j.source_kind='SYSTEM' AND j.status='COMPLETED'
       AND (j.system_closed_at>=p_since OR j.system_closed_at=p_exit_stamp)
-      AND ((NOT p_mistake AND s.source_type IN ('DEPOSIT','ARRIVAL','RENEWAL_ASK')
+      AND ((NOT p_mistake AND s.source_type IN ('DEPOSIT','ARRIVAL','RENEWAL_ASK','OVERDUE_CLOSE')
             AND s.source_ref_id=p_contract AND j.system_close_reason IN ('EXIT_CASE','SOURCE_GONE'))
         OR (p_mistake AND s.source_type IN ('CLEAN_ROOM','DECOR','DECOR_BACKLOG')
             AND j.room_id=p_room AND j.system_close_reason='NEW_TENANT'))
@@ -49,7 +49,10 @@ BEGIN
       target:=app_private.org_next_workday_v1(p_org, public.org_today_v1(p_org)+1);
       IF target IS NULL THEN RAISE EXCEPTION 'Chưa có ngày làm việc tiếp theo.' USING ERRCODE='55000'; END IF;
     END IF;
-    UPDATE public.jobs SET status='IN_PROGRESS',system_close_reason=NULL,system_closed_at=NULL,exclude_from_salary=false
+    -- Việc chưa có người nhận phải về lại hàng chờ, không thì đội dọn và chủ không thấy.
+    UPDATE public.jobs SET status='IN_PROGRESS',system_close_reason=NULL,system_closed_at=NULL,exclude_from_salary=false,
+        held_reason=CASE WHEN assignee_id IS NULL THEN 'UNASSIGNED' END,
+        held_at=CASE WHEN assignee_id IS NULL THEN now() END
       WHERE id=item.job_id AND organization_id=p_org;
     PERFORM app_private.job_deadline_write_v1(item.job_id,
       app_private.job_deadline_on_day_v1(p_org,item.deadline,target),'reopen_exit_jobs_v1',false);
@@ -65,7 +68,7 @@ DECLARE
 BEGIN
   IF (SELECT md5(replace(prosrc,chr(13),'')) FROM pg_catalog.pg_proc
       WHERE oid=pg_catalog.to_regprocedure('app_private.reopen_exit_jobs_v1(uuid,uuid,uuid,timestamptz,timestamptz,boolean)'))
-    IS DISTINCT FROM 'd899514529dd826403d2df08c3fd1156' THEN
+    IS DISTINCT FROM '0a579ffccc06c441021ddcad78e860c7' THEN
     RAISE EXCEPTION 'Thân hàm mở việc không khớp' USING ERRCODE='55000';
   END IF;
   FOR r IN SELECT * FROM (VALUES

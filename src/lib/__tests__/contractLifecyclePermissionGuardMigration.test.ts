@@ -437,14 +437,25 @@ describe('sổ nhận tiền khi trả phòng', () => {
     expect(result.rows).toEqual([{ checked: expected, received: expected }]);
   }));
 
-  it('không dùng sổ khác công ty, sổ đã ngưng hay sổ không có quyền thu', () => scenario(after, async () => {
+  it('phân biệt thiếu quyền thu, sổ đã ngưng và không còn sổ để chọn', () => scenario(after, async () => {
     await setup();
     await grantPerms(after, FULL);
     await rejectedAsUser(after, pay, [contract, 500, 'PAID', selected], '42501', /receipt permission/);
     await grantPerms(after, FULL + ',thu_tien.collect');
     await after.query('UPDATE accounts SET stopped_at=now() WHERE organization_id=$1', [org]);
-    await rejectedAsUser(after, pay, [contract, 500, 'PAID', selected], '42501');
+    await rejectedAsUser(after, pay, [contract, 500, 'PAID', selected], '22023', /^Sổ nhận tiền này đã ngưng dùng\. Chọn sổ khác\.$/);
     await rejectedAsUser(after, pay, [contract, 500, 'PAID', null], '22023', /Chọn sổ nhận tiền/);
+    expect(await count(after, 'SELECT 1 FROM canonical_calls')).toBe(0);
+  }));
+
+  it.each([
+    ['khác công ty', 'organization_id=gen_random_uuid()'],
+    ['đã xoá', 'deleted_at=now()'],
+    ['ảo', 'is_virtual=true'],
+  ])('không tiết lộ trạng thái sổ %s khi trả phòng', (_, change) => scenario(after, async () => {
+    await setup();
+    await after.query(`UPDATE accounts SET stopped_at=now(), ${change} WHERE id=$1`, [selected]);
+    await rejectedAsUser(after, pay, [contract, 500, 'PAID', selected], '42501', /Receipt account is outside the contract organization/);
     expect(await count(after, 'SELECT 1 FROM canonical_calls')).toBe(0);
   }));
 

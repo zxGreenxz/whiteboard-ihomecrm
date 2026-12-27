@@ -230,8 +230,8 @@ it('nhắc từng hoá đơn tương lai theo giá cũ và vẫn cho chuyển', 
   render(dialog());
   chooseRoom();
   enterReason();
-  expect(screen.getByText(/Hoá đơn T11\/2026 đã lập theo giá phòng cũ 3\.000\.000đ/)).toBeTruthy();
-  expect(screen.getByText(/Hoá đơn T1\/2027 đã lập theo giá phòng cũ 3\.200\.000đ/)).toBeTruthy();
+  expect(screen.getByText(/Hoá đơn T11\/2026 đang ghi tiền phòng 3\.000\.000đ, chưa theo giá phòng mới/)).toBeTruthy();
+  expect(screen.getByText(/Hoá đơn T1\/2027 đang ghi tiền phòng 3\.200\.000đ, chưa theo giá phòng mới/)).toBeTruthy();
   expect(submit().disabled).toBe(false);
 });
 

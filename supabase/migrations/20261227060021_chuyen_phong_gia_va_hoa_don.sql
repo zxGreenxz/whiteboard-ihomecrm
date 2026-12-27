@@ -6,12 +6,14 @@ DECLARE
   r record; f regprocedure; body_hash text; ddl text; i integer; anchor text;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public.preview_room_transfer_v1(uuid,uuid,uuid,date,numeric,numeric)', 'e6d87b787360c9384ea65ed9b810b4a8', '94c255c10640a919465c3b69c959556f', ARRAY[
+    ('public.preview_room_transfer_v1(uuid,uuid,uuid,date,numeric,numeric)', 'e6d87b787360c9384ea65ed9b810b4a8', '33fd3ea25dea05b04f919fcd0402184e', ARRAY[
 ARRAY[$v1a$DECLARE source_building uuid; destination_building uuid; quote jsonb; allowed boolean;$v1a$, $v1b$DECLARE source_building uuid; destination_building uuid; quote jsonb; allowed boolean;
   credit numeric; future jsonb := '[]'::jsonb;$v1b$],
 ARRAY[$v2a$  RETURN quote||jsonb_build_object('quote_key',md5(jsonb_build_array(p_org,p_contract_id,p_new_room_id,p_transfer_date,quote)::text));$v2a$, $v2b$  -- settle_room_transfer_invoice_v1 chỉ sửa dòng khi chênh lệch sau hoàn khác 0.
   -- Không so tổng đã làm tròn. Hai tổng có thể bằng nhau dù dòng tiền thuê phải đổi.
-  IF quote->>'invoice_id' IS NOT NULL AND (quote->>'rent_delta')::numeric <> 0
+  -- Tờ nháp sửa bằng update_invoice_v1, đường đó nhận cả tờ đã trừ tiền dư.
+  IF quote->>'invoice_id' IS NOT NULL AND quote->>'invoice_status' IS DISTINCT FROM 'DRAFT'
+     AND (quote->>'rent_delta')::numeric <> 0
      AND (quote->>'rent_delta')::numeric + (quote->>'refund_pending')::numeric <> 0 THEN
     SELECT sum(ca.amount) INTO credit FROM public.customer_credit_applications ca
      WHERE ca.organization_id=p_org AND ca.invoice_id=(quote->>'invoice_id')::uuid AND ca.reversed_at IS NULL;
@@ -27,36 +29,43 @@ ARRAY[$v2a$  RETURN quote||jsonb_build_object('quote_key',md5(jsonb_build_array(
   IF (quote->>'new_rent')::numeric <> (quote->>'old_rent')::numeric
      AND coalesce(public.can_do_on_building('invoices','view',source_building),false) THEN
     SELECT coalesce(jsonb_agg(jsonb_build_object('billing_month',i.billing_month,
-           'rent_amount',(quote->>'old_rent')::numeric) ORDER BY i.billing_month,i.id),'[]'::jsonb)
+           'rent_amount',rent.amount) ORDER BY i.billing_month,i.id),'[]'::jsonb)
       INTO future
       FROM public.invoices i
+      CROSS JOIN LATERAL (SELECT sum(it.amount) AS amount,
+          bool_and(it.unit_price=(quote->>'new_rent')::numeric OR it.amount=(quote->>'new_rent')::numeric) AS new_price
+        FROM public.invoice_items it WHERE it.invoice_id=i.id AND it.type='RENT'
+          AND coalesce(it.accounting_class,'REVENUE')='REVENUE') rent
      WHERE i.organization_id=p_org AND i.contract_id=p_contract_id AND i.building_id=source_building
        AND i.kind='MONTHLY' AND i.deleted_at IS NULL AND i.status<>'CANCELLED'
        AND i.billing_month > (quote->>'billing_month') AND i.id IS DISTINCT FROM (quote->>'invoice_id')::uuid
-       AND EXISTS (SELECT 1 FROM public.invoice_items it WHERE it.invoice_id=i.id AND it.type='RENT'
-         AND coalesce(it.accounting_class,'REVENUE')='REVENUE'
-         AND (it.unit_price=(quote->>'old_rent')::numeric OR it.amount=(quote->>'old_rent')::numeric));
+       AND rent.amount>0 AND NOT coalesce(rent.new_price,false);
   END IF;
   RETURN quote||jsonb_build_object('quote_key',md5(jsonb_build_array(p_org,p_contract_id,p_new_room_id,p_transfer_date,quote)::text),
     'future_invoices',future);$v2b$]
     ]),
-    ('public.contract_rents_for_month_v1(uuid,text)', '705d2f17c736c04f169ba3d529628654', 'e8a7a9264751973b414eb5da0921f9db', ARRAY[
+    ('public.contract_rents_for_month_v1(uuid,text)', '705d2f17c736c04f169ba3d529628654', 'd8b101b7d28ebfc6067aa5680f6e2c8c', ARRAY[
 ARRAY[$v3a$    SELECT c.id,app_private.renewal_prior_rent_v1(org,c.id,p_billing_month) AS rent
-      FROM public.contracts c JOIN public.rooms r ON r.id=c.room_id AND r.organization_id=c.organization_id$v3a$, $v3b$    -- Giá trước lần thay đổi đầu tiên sau kỳ hỏi. Cùng tháng thì so ngày hiệu lực.
+      FROM public.contracts c JOIN public.rooms r ON r.id=c.room_id AND r.organization_id=c.organization_id$v3a$, $v3b$    -- Giá trước lần thay đổi đầu tiên sau kỳ hỏi. Cùng tháng thì lần nào có giá mới bằng giá cũ
+    -- của lần kia là lần trước. Không nối được giá thì so ngày hiệu lực.
     SELECT c.id,CASE WHEN mv.old_rent IS NOT NULL AND
        (ext.rent_effective_month IS NULL OR mv.month_key<ext.rent_effective_month
-        OR (mv.month_key=ext.rent_effective_month AND mv.move_date<ext.rent_effective_from))
+        OR (mv.month_key=ext.rent_effective_month AND CASE
+              WHEN mv.new_rent=ext.old_rent_price AND ext.new_rent_price IS DISTINCT FROM mv.old_rent THEN true
+              WHEN ext.new_rent_price=mv.old_rent AND mv.new_rent IS DISTINCT FROM ext.old_rent_price THEN false
+              ELSE mv.move_date<ext.rent_effective_from END))
        THEN mv.old_rent ELSE app_private.renewal_prior_rent_v1(org,c.id,p_billing_month) END AS rent
       FROM public.contracts c JOIN public.rooms r ON r.id=c.room_id AND r.organization_id=c.organization_id
       LEFT JOIN LATERAL (
-        SELECT e.old_rent,e.move_date,coalesce(e.billing_month,to_char(e.move_date,'YYYY-MM')) AS month_key
+        SELECT e.old_rent,e.new_rent,e.move_date,coalesce(e.billing_month,to_char(e.move_date,'YYYY-MM')) AS month_key
           FROM app_private.room_transfer_rent_events e
          WHERE e.organization_id=org AND e.contract_id=c.id
            AND coalesce(e.billing_month,to_char(e.move_date,'YYYY-MM'))>p_billing_month
          ORDER BY month_key,e.move_date LIMIT 1
       ) mv ON true
       LEFT JOIN LATERAL (
-        SELECT h.rent_effective_month,h.rent_effective_from FROM public.contract_extensions h
+        SELECT h.rent_effective_month,h.rent_effective_from,h.old_rent_price,h.new_rent_price
+          FROM public.contract_extensions h
          WHERE h.organization_id=org AND h.contract_id=c.id AND h.status='COMPLETED'
            AND h.old_rent_price IS NOT NULL AND h.rent_effective_month>p_billing_month
          ORDER BY h.rent_effective_month,h.created_at,h.old_end_date,h.id LIMIT 1

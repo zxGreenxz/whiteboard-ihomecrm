@@ -74,7 +74,7 @@ function TransferAmounts({ quote }: { quote: RoomTransferQuote }) {
       <p className="mt-1 text-muted-foreground">{quote.old_days} ngày trước khi chuyển · {quote.new_days} ngày ở phòng mới</p>
       {quote.future_invoices?.map(({ billing_month, rent_amount }) => (
         <p key={billing_month} className="mt-2 text-amber-800">
-          Hoá đơn T{Number(billing_month.slice(5))}/{billing_month.slice(0, 4)} đã lập theo giá phòng cũ {rent_amount.toLocaleString('vi-VN')}đ. Điều chỉnh tờ này sau khi chuyển.
+          Hoá đơn T{Number(billing_month.slice(5))}/{billing_month.slice(0, 4)} đang ghi tiền phòng {rent_amount.toLocaleString('vi-VN')}đ, chưa theo giá phòng mới. Điều chỉnh tờ này sau khi chuyển.
         </p>
       ))}
       <dl className="mt-3 space-y-1">

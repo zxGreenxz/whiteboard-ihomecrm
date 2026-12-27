@@ -21,6 +21,8 @@ export function transferRoomFeedback(error: unknown) {
     rules: [
       ...unavailableRules,
       { code: '55000', message: /^Hoá đơn tháng \d{2}\/\d{4} đã trừ [\d.,]+đ tiền dư\. Huỷ hoá đơn này, chuyển phòng, rồi lập lại\.$/, description: serverText },
+      { code: '55000', message: /^Hóa đơn có làm tròn hoặc cấn trừ credit đang hiệu lực/, description: 'Hoá đơn kỳ này đã thu có làm tròn. Vào Lịch sử thanh toán hoàn tác lần thu đó, chuyển phòng, rồi thu lại.' },
+      { code: '55000', message: /^Nợ đã chuyển sang hóa đơn sau/, description: 'Nợ của hoá đơn kỳ này đã nằm trong hoá đơn tháng sau. Huỷ hoá đơn tháng sau, chuyển phòng, rồi lập lại.' },
       { code: '22023', message: 'Tải lại trang web, rồi vào Hợp đồng bấm Chuyển phòng để nhập số điện phòng cũ', description: serverText },
       { code: '55000', message: /^Đồng hồ dùng QR/, description: 'Đồng hồ dùng QR, cần chốt bằng ảnh ở Ghi chỉ số.' },
       { code: '22023', message: /^(Chuyển phòng trên web|Nhập số cuối|Cần nhập số điện|Số cuối phải|Thiếu đơn giá|Đơn giá điện)/, description: 'Kiểm tra số cuối và đơn giá điện của phòng cũ.' },

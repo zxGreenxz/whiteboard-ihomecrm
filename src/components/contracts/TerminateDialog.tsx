@@ -1088,7 +1088,7 @@ function StepMoveOut({
   const receiptBook = needsReceipt && selectedReceipt
     ? selectedReceipt.id === personal?.id ? personal : selectedReceipt
     : null;
-  const missingReceipt = needsReceipt && (!accountsQuery.isSuccess || !receiptBook);
+  const missingReceipt = needsReceipt && !receiptBook;
   const receiptChanged = pendingReceipt !== (receiptBook?.id ?? null);
 
   const onSubmit = (data: TerminateMoveOutFormData) => {
@@ -1586,9 +1586,10 @@ function StepMoveOut({
                         </Select>
                         {missingReceipt && (
                           <span className="mt-1 block text-xs text-amber-800" role="status">
-                            {accountsQuery.isError ? "Chưa tải được danh sách sổ. Tải lại rồi chọn sổ nhận tiền."
-                              : accountsQuery.isPending || receiving.isLoading ? "Đang tìm sổ nhận tiền…"
-                              : "Chọn sổ nhận tiền trước khi thanh lý."}
+                            {accountsQuery.isPending || receiving.isLoading ? "Đang tìm sổ nhận tiền…"
+                              : realAccounts.length > 0 ? "Chọn sổ nhận tiền trước khi thanh lý."
+                              : accountsQuery.isError ? "Chưa tải được danh sách sổ. Đóng hộp này rồi mở lại, hoặc chọn «Ghi nợ»."
+                              : "Chưa có sổ nhận tiền nào để chọn. Chọn «Ghi nợ», hoặc nhờ chủ công ty cài sổ nhận tiền."}
                           </span>
                         )}
                       </span>

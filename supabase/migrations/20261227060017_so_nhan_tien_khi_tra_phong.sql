@@ -8,7 +8,7 @@ DECLARE
   i integer;
 BEGIN
   FOR r IN SELECT * FROM (VALUES
-    ('public.terminate_contract_move_out(uuid,date,numeric,numeric,numeric,numeric,text,jsonb,text,uuid,jsonb)', '0420bf7649e1306b1ed1308bddaed9c9', 'a138e6920cbc06b451dee3081a3453db', ARRAY[
+    ('public.terminate_contract_move_out(uuid,date,numeric,numeric,numeric,numeric,text,jsonb,text,uuid,jsonb)', '0420bf7649e1306b1ed1308bddaed9c9', '221de01c884c9f9ecb333c3e87ddbc06', ARRAY[
 ARRAY[$v0a$    v_receipt_account := COALESCE(
       p_receipt_account_id,
       public._collector_thu_account(auth.uid()),
@@ -42,7 +42,16 @@ ARRAY[$v1a$    WHERE account_row.id = v_receipt_account
       AND account_row.deleted_at IS NULL$v1a$,
 $v1b$    WHERE account_row.id = v_receipt_account
       AND account_row.organization_id = v_org
-      AND account_row.deleted_at IS NULL AND account_row.stopped_at IS NULL$v1b$]
+      AND account_row.deleted_at IS NULL AND account_row.stopped_at IS NULL$v1b$],
+ARRAY[$v2a$    IF NOT FOUND THEN
+      RAISE EXCEPTION 'Cannot resolve an active real receipt account in the contract organization'$v2a$,
+$v2b$    IF NOT FOUND THEN
+      IF EXISTS (SELECT 1 FROM public.accounts a WHERE a.id = v_receipt_account AND a.organization_id = v_org
+                 AND a.deleted_at IS NULL AND NOT a.is_virtual AND a.stopped_at IS NOT NULL) THEN
+        RAISE EXCEPTION 'Sổ nhận tiền này đã ngưng dùng. Chọn sổ khác.'
+          USING ERRCODE = '22023', HINT = 'job_rule:termination_receipt_account';
+      END IF;
+      RAISE EXCEPTION 'Cannot resolve an active real receipt account in the contract organization'$v2b$]
     ]),
     ('public.terminate_contract_move_out_impl(uuid,date,numeric,numeric,numeric,numeric,text,jsonb,text,uuid,jsonb)', 'cd14dfe71b9444e2001e8e7aa0efc594', '42a0cdcfabae1f583387dc66856d380c', ARRAY[
 ARRAY[$v0a$  v_acc_op    uuid;   -- sổ vận hành (fallback nhận tiền thật)$v0a$,
