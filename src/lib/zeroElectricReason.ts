@@ -41,7 +41,7 @@ export function zeroElectricReason({ hasMeter, form, previous, current, amount, 
   if (rate === 0) return { kind: 'zero-rate', message: 'Đơn giá điện đang là 0đ.' };
   if (capturedReadingsEqual ?? (current === previous)) return {
     kind: 'equal',
-    message: 'Số cuối bằng số đầu. Nếu đang lập lại hoá đơn đã huỷ, số đầu có thể là số của kỳ này. ' +
+    message: 'Số cuối bằng số đầu. Nếu kỳ này đã ghi số mà chưa có hoá đơn, hoặc đang lập lại hoá đơn đã huỷ, thì số đầu đang là số của kỳ này. ' +
       (form === 'single' ? 'Hãy sửa ô Chỉ số đầu.' : 'Bấm bút chì sửa lại số đầu.'),
   };
   return { kind: 'rounded', message: 'Tiền điện làm tròn còn 0đ.' };

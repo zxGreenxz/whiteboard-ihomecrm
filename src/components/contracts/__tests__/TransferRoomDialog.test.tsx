@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContractWithRelations } from '@/types/contract';
+import { transferRoomFeedback } from '@/lib/contract-lifecycle/transferRoomFeedback';
 import { TransferRoomDialog } from '../TransferRoomDialog';
 import { assetLine, handoverRecord, handoverState, resetHandoverState } from './assetHandoversFixture';
 
@@ -222,6 +223,30 @@ it('chỉ gửi sau khi có báo giá mới, cho tải lại khi lỗi và hiể
   expect(submit().disabled).toBe(false);
 });
 
+it('nhắc từng hoá đơn tương lai theo giá cũ và vẫn cho chuyển', () => {
+  h.quote.mockReturnValue({ data: { ...quote, future_invoices: [
+    { billing_month: '2026-11', rent_amount: 3000000 }, { billing_month: '2027-01', rent_amount: 3200000 },
+  ] } });
+  render(dialog());
+  chooseRoom();
+  enterReason();
+  expect(screen.getByText(/Hoá đơn T11\/2026 đã lập theo giá phòng cũ 3\.000\.000đ/)).toBeTruthy();
+  expect(screen.getByText(/Hoá đơn T1\/2027 đã lập theo giá phòng cũ 3\.200\.000đ/)).toBeTruthy();
+  expect(submit().disabled).toBe(false);
+});
+
+it('khoá xác nhận khi xem trước báo đã trừ dư dù còn bản tính lần trước', () => {
+  const message = 'Hoá đơn tháng 10/2026 đã trừ 180.000đ tiền dư. Huỷ hoá đơn này, chuyển phòng, rồi lập lại.';
+  h.quote.mockReturnValue({ data: quote, isError: true, error: { code: '55000', message }, refetch: h.refetch });
+  render(dialog());
+  chooseRoom();
+  enterReason();
+  expect(screen.getByText(message)).toBeTruthy();
+  expect(submit().disabled).toBe(true);
+  fireEvent.click(submit());
+  expect(h.mutate).not.toHaveBeenCalled();
+});
+
 it('kỳ chưa lập hóa đơn chỉ báo tiền thuê sẽ dùng khi lập hóa đơn', () => {
   h.quote.mockReturnValue({ data: { ...quote, invoice_id: null, invoice_status: null, billed_rent: 0, rent_delta: 230 } });
   render(dialog());
@@ -370,6 +395,11 @@ it('đồng hồ QR chỉ dẫn sang Ghi chỉ số và chặn số gõ tay', as
   expect(screen.getByText(/chốt bằng ảnh ở Ghi chỉ số/)).toBeTruthy();
   await act(async()=>fireEvent.click(submit()));
   expect(h.mutate).not.toHaveBeenCalled();
+});
+
+it('bản cũ thiếu chỉ số được hướng dẫn tải lại và mở Chuyển phòng', () => {
+  const message = 'Tải lại trang web, rồi vào Hợp đồng bấm Chuyển phòng để nhập số điện phòng cũ';
+  expect(transferRoomFeedback({ code: '22023', hint: 'job_rule:transfer_requires_web', message }).description).toContain(message);
 });
 
 it('máy chủ cũ không có truy vấn đồng hồ, chuyển theo v2', async () => {

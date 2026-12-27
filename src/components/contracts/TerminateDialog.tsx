@@ -65,6 +65,9 @@ import type { MeterBoundaryInput } from '@/lib/contractMeterBoundaries';
 import { useUnpaidInvoices, type ContractDebtRow } from "@/hooks/useContracts";
 import { useExcessAmount } from "@/hooks/useInvoices";
 import { useAccounts } from "@/hooks/useAccounts";
+import { useReceivingCashbooks } from "@/hooks/useReceivingCashbooks";
+import { useOrganization } from "@/contexts/OrganizationContext";
+import { useAuth } from "@/hooks/useAuth";
 import {
   Select,
   SelectContent,
@@ -1007,13 +1010,14 @@ function StepMoveOut({
   // "đã trả ngay" (ghi thu) hay "ghi nợ" (giữ công nợ thật chờ thu).
   const [shortfallMode, setShortfallMode] = useState<"PAID" | "DEBT">(() => initialDraft.moveOut?.shortfallMode ?? "PAID");
 
-  // B3 (04/07): sổ THỰC nhận tiền "khách trả thêm" — mặc định để trống,
-  // server tự chọn sổ "%Thu" của người bấm. Chỉ hiện sổ tiền thật.
+  // Nháp chỉ giữ lựa chọn chủ động. Khi người khác mở, mặc định tiền mặt phải theo người đang thu.
   const [receiptAccountId, setReceiptAccountId] = useState<string>(() => initialDraft.moveOut?.receiptAccountId ?? "");
+  const { selectedOrganizationId } = useOrganization();
+  const { data: collector } = useAuth();
   const accountsQuery = useAccounts();
-  const realAccounts = (accountsQuery.data ?? []).filter((a) => !a.is_virtual);
-  // Sổ trong nháp (có thể do người khác lưu) không nằm trong danh sách sổ của người đang mở ⇒ về "Tự chọn", không gửi
-  // một sổ người này không thấy.
+  const realAccounts = (accountsQuery.data ?? []).filter((a) =>
+    !a.is_virtual && !a.stopped_at && (!a.organization_id || a.organization_id === selectedOrganizationId));
+  // Không mang sổ trong nháp sang người không thấy sổ đó.
   // Chỉ kiểm một lần khi danh sách sổ tải xong (lúc đó ô đang giữ đúng sổ của nháp); về sau không tự đổi lựa chọn.
   const receiptListed = !receiptAccountId || realAccounts.some((a) => a.id === receiptAccountId);
   const receiptChecked = useRef(false);
@@ -1025,6 +1029,7 @@ function StepMoveOut({
 
   // B4: xác nhận hệ quả trước khi chạy.
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [pendingReceipt, setPendingReceipt] = useState<string | null>(null);
   const [pendingData, setPendingData] =
     useState<TerminateMoveOutFormData | null>(null);
 
@@ -1076,15 +1081,25 @@ function StepMoveOut({
   );
   const otherExtraTotal = extraTotal - retention.retained;
   const settlementAmount = settlement.net;
+  const needsReceipt = settlementAmount < 0 && shortfallMode === "PAID";
+  const receiving = useReceivingCashbooks(needsReceipt ? selectedOrganizationId : null, null, collector?.id);
+  const personal = receiving.data?.personalCashBook;
+  const selectedReceipt = realAccounts.find((a) => a.id === (receiptAccountId || personal?.id));
+  const receiptBook = needsReceipt && selectedReceipt
+    ? selectedReceipt.id === personal?.id ? personal : selectedReceipt
+    : null;
+  const missingReceipt = needsReceipt && (!accountsQuery.isSuccess || !receiptBook);
+  const receiptChanged = pendingReceipt !== (receiptBook?.id ?? null);
 
   const onSubmit = (data: TerminateMoveOutFormData) => {
-    if (!settlementValid || !refundReady || data.deposit_refund !== depositRefund) return;
+    if (!settlementValid || !refundReady || missingReceipt || data.deposit_refund !== depositRefund) return;
+    setPendingReceipt(receiptBook?.id ?? null);
     setPendingData(data);
     setConfirmOpen(true);
   };
 
   const doTerminate = async () => {
-    if (!pendingData || !settlementValid || !refundReady || pendingData.deposit_refund !== depositRefund) return;
+    if (!pendingData || !settlementValid || !refundReady || missingReceipt || receiptChanged || pendingData.deposit_refund !== depositRefund) return;
     setConfirmOpen(false);
     const sent = retentionFor(pendingData.deposit_refund);
     try {
@@ -1097,7 +1112,7 @@ function StepMoveOut({
         extraCharges: chargesFor(sent.retained),
         refundItems,
         shortfallMode,
-        receiptAccountId: receiptAccountId || null,
+        receiptAccountId: pendingReceipt,
       });
       onClose();
     } catch { /* Mutation reports the error; keep settlement inputs. */ }
@@ -1557,19 +1572,11 @@ function StepMoveOut({
                         <span className="text-xs text-muted-foreground block mb-1">
                           Sổ nhận tiền (tiền thật vào két nào)
                         </span>
-                        <Select
-                          value={receiptAccountId || "auto"}
-                          onValueChange={(v) =>
-                            setReceiptAccountId(v === "auto" ? "" : v)
-                          }
-                        >
-                          <SelectTrigger className="h-8 text-sm bg-white">
-                            <SelectValue placeholder="Tự chọn sổ Thu của bạn" />
+                        <Select value={receiptBook?.id ?? ""} onValueChange={setReceiptAccountId}>
+                          <SelectTrigger aria-label="Sổ nhận tiền" className="h-8 text-sm bg-white">
+                            <SelectValue placeholder="Chọn sổ nhận tiền">{receiptBook?.name}</SelectValue>
                           </SelectTrigger>
                           <SelectContent>
-                            <SelectItem value="auto">
-                              Tự chọn (sổ Thu của bạn)
-                            </SelectItem>
                             {realAccounts.map((a) => (
                               <SelectItem key={a.id} value={a.id}>
                                 {a.name}
@@ -1577,6 +1584,13 @@ function StepMoveOut({
                             ))}
                           </SelectContent>
                         </Select>
+                        {missingReceipt && (
+                          <span className="mt-1 block text-xs text-amber-800" role="status">
+                            {accountsQuery.isError ? "Chưa tải được danh sách sổ. Tải lại rồi chọn sổ nhận tiền."
+                              : accountsQuery.isPending || receiving.isLoading ? "Đang tìm sổ nhận tiền…"
+                              : "Chọn sổ nhận tiền trước khi thanh lý."}
+                          </span>
+                        )}
                       </span>
                     )}
                   </span>
@@ -1626,7 +1640,7 @@ function StepMoveOut({
           <Button
             type="submit"
             variant="destructive"
-            disabled={isPending || !settlementValid || !refundReady}
+            disabled={isPending || !settlementValid || !refundReady || missingReceipt}
           >
             {isPending && !draftSaving && (
               <Loader2 className="h-4 w-4 mr-2 animate-spin" />
@@ -1726,6 +1740,12 @@ function StepMoveOut({
                     {formatVND(Math.abs(settlementAmount))} đ
                   </b>
                 </div>
+                {needsReceipt && (
+                  <div className="flex justify-between gap-2">
+                    <span>Sổ nhận tiền</span>
+                    <b className="text-right">{receiptChanged ? "Sổ đã đổi. Quay lại chọn lại sổ." : receiptBook?.name}</b>
+                  </div>
+                )}
                 <p className="pt-2 text-muted-foreground">
                   Thao tác này <b>không thể hoàn tác</b>: hợp đồng chuyển "Đã
                   thanh lý", phòng được giải phóng, phiếu thu/chi được tạo.
@@ -1735,7 +1755,7 @@ function StepMoveOut({
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Xem lại</AlertDialogCancel>
-            <AlertDialogAction onClick={doTerminate} disabled={isPending || !settlementValid || !refundReady}>
+            <AlertDialogAction onClick={doTerminate} disabled={isPending || !settlementValid || !refundReady || missingReceipt || receiptChanged}>
               Xác nhận thanh lý
             </AlertDialogAction>
           </AlertDialogFooter>

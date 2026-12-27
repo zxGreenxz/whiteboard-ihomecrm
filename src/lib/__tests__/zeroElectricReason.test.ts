@@ -28,6 +28,12 @@ it('giải thích số thấp hơn bị bỏ qua và cách sửa khi lập lại
   expect(zeroElectricReason({ ...base, amount: 420_000 })).toBeNull();
 });
 
+it.each(['single', 'excel'] as const)('giải thích cả hai lý do số đầu trùng số cuối trên %s', form => {
+  const result = zeroElectricReason({ ...base, current: base.previous, form });
+  expect(result?.message).toContain('đã ghi số mà chưa có hoá đơn, hoặc đang lập lại hoá đơn đã huỷ');
+  expect(result?.message).toContain(form === 'single' ? 'sửa ô Chỉ số đầu' : 'bút chì sửa lại số đầu');
+});
+
 it('đang gõ dở số cuối thì không coi đó là số thấp hơn hoặc hiển thị NaN', () => {
   expect(lowerElectricReadingMessage(6200, NaN)).toBeNull();
   expect(lowerElectricReadingMessage(NaN, 6320)).toBeNull();

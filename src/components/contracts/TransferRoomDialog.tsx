@@ -72,6 +72,11 @@ function TransferAmounts({ quote }: { quote: RoomTransferQuote }) {
     <section aria-label="Đối chiếu tiền khi chuyển phòng" className="rounded-md border bg-muted/40 p-3 text-sm">
       <h3 className="font-medium">Kỳ chuyển phòng {ngay(quote.period_start)} – {ngay(quote.period_end)}</h3>
       <p className="mt-1 text-muted-foreground">{quote.old_days} ngày trước khi chuyển · {quote.new_days} ngày ở phòng mới</p>
+      {quote.future_invoices?.map(({ billing_month, rent_amount }) => (
+        <p key={billing_month} className="mt-2 text-amber-800">
+          Hoá đơn T{Number(billing_month.slice(5))}/{billing_month.slice(0, 4)} đã lập theo giá phòng cũ {rent_amount.toLocaleString('vi-VN')}đ. Điều chỉnh tờ này sau khi chuyển.
+        </p>
+      ))}
       <dl className="mt-3 space-y-1">
         {rows.map(([label, value]) => <div key={label} className="flex justify-between gap-3"><dt>{label}</dt><dd className="text-right font-medium tabular-nums">{value}</dd></div>)}
       </dl>
@@ -173,7 +178,8 @@ function TransferRoomForm({
   const needsPrice = electric.length > 0;
   const electricError = meters.isError || electric.some(m => !Number.isFinite(m.unit_price) || m.unit_price < 0);
   const loadingElectric = meters.data === undefined || meters.isFetching;
-  const canSubmit = !!quoteInput && !!quote.data && !electricError && !loadingElectric && !futureDate && !transferRoom.isPending;
+  const canSubmit = !!quoteInput && !!quote.data && !quote.isError &&
+    !electricError && !loadingElectric && !futureDate && !transferRoom.isPending;
 
   // Chuyển xong thì contract.room_id thành phòng mới, nên phòng cũ phải nhớ từ lúc mở hộp.
   const [oldRoom] = useState(() => ({ id: contract.room_id, name: contract.room?.name ?? "cũ" }));

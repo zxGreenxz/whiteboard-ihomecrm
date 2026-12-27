@@ -14,11 +14,14 @@ export function isTransferRoomUnavailable(error: unknown): boolean {
 }
 
 export function transferRoomFeedback(error: unknown) {
+  const serverText = error && typeof error === 'object' && 'message' in error && typeof error.message === 'string' ? error.message : '';
   return friendlyError(error, 'Chưa chuyển phòng.', {
     operation: 'chuyển phòng',
     financial: true,
     rules: [
       ...unavailableRules,
+      { code: '55000', message: /^Hoá đơn tháng \d{2}\/\d{4} đã trừ [\d.,]+đ tiền dư\. Huỷ hoá đơn này, chuyển phòng, rồi lập lại\.$/, description: serverText },
+      { code: '22023', message: 'Tải lại trang web, rồi vào Hợp đồng bấm Chuyển phòng để nhập số điện phòng cũ', description: serverText },
       { code: '55000', message: /^Đồng hồ dùng QR/, description: 'Đồng hồ dùng QR, cần chốt bằng ảnh ở Ghi chỉ số.' },
       { code: '22023', message: /^(Chuyển phòng trên web|Nhập số cuối|Cần nhập số điện|Số cuối phải|Thiếu đơn giá|Đơn giá điện)/, description: 'Kiểm tra số cuối và đơn giá điện của phòng cũ.' },
       { code: 'PT409', message: /^(Danh sách đồng hồ|Số đầu đã thay đổi)/, description: 'Mở lại hộp chuyển phòng để kiểm tra chỉ số mới nhất và ngày chuyển.' },

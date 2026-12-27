@@ -61,3 +61,10 @@ it('keeps the specific reconciliation reason for an unreconciled invoice instead
   rpc.mockResolvedValue({ data: null, error: { code: '55000', message } });
   await expect(adjustInvoice(request)).rejects.toMatchObject({ kind: 'constraint', message });
 });
+it('giữ câu báo điện phòng cũ có job_rule dù cùng PT409 với lỗi phiên bản', async () => {
+  const message = 'Hủy hóa đơn trước khi thay đổi điện phòng cũ';
+  rpc.mockResolvedValue({ data: null, error: { code: 'PT409', message, hint: 'job_rule:transfer_item_changed' } });
+  await expect(adjustInvoice(request)).rejects.toMatchObject({ message, kind: 'conflict' });
+  rpc.mockResolvedValue({ data: null, error: { code: 'PT409', message, hint: 'technical detail' } });
+  await expect(adjustInvoice(request)).rejects.toThrow(/vừa thay đổi/);
+});
