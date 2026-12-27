@@ -413,6 +413,12 @@
       "tu": "20261225064701_ngung_dung_so_quy.sql",
       "thongDiep": "Thiếu hàm hoặc thân hàm đã đổi: public.pay_period_fee(uuid,text,numeric,text,text,date,text,text,uuid,jsonb,boolean)",
       "why": "Diễn tập PostgreSQL 17 ngày 27/12/2026. Tệp 20261225064701 dừng theo sổ, nên thân pay_period_fee chưa có dấu b3441ecd… mà bước này yêu cầu. Đối chiếu dòng 234 của tệp cha. Giao dịch của tệp này đã lùi."
+    },
+    "20261226134430_lui_lai_bo_coc.sql": {
+      "kyVong": "cascade",
+      "tu": "20261226133610_chup_truoc_khi_bo_coc.sql",
+      "thongDiep": "relation \"app_private.contract_forfeit_snapshots\" does not exist",
+      "why": "Diễn tập PostgreSQL 17 ngày 27/12/2026. Tệp 20261226133610 dừng theo sổ, nên chưa tạo contract_forfeit_snapshots. Đối chiếu dòng 6 của tệp cha. Giao dịch của tệp này đã lùi."
     }
   }
 }

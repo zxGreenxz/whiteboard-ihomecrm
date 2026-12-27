@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "e2e-fleet",
+  "jwtCases": 0,
+  "status": "passed",
+  "commit": "d5790ffc11e616ecffc36cfa0be5c1cfc89f8817",
+  "fleetTree": "1bdf136560964281a3aa460c3c1bc8d1970b5cf0",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "d5790ffc11e616ecffc36cfa0be5c1cfc89f8817",
+  "actor": {
+    "gitUser": "zxGreenxz",
+    "agent": "codex"
+  },
+  "reportSha256": "eed14c530fad52d0ce0384c2e260b4cb4802b42c9c99743825b35b1566e8e2eb",
+  "runner": {
+    "node": "v22.20.0",
+    "playwright": "1.61.1"
+  },
+  "runId": "87cd1cd1-9bf1-4de6-afa9-198dd30f0099",
+  "startedAt": "2026-12-27T06:19:29.811Z",
+  "completedAt": "2026-12-27T06:26:26.795Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/contract-moveout-deferred.spec.ts",
+      "tests": 1,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    {
+      "file": ".e2e-fleet/specs/contract-return-note.spec.ts",
+      "tests": 9,
+      "passed": 9,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}

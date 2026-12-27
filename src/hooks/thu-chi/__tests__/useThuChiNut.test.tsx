@@ -88,6 +88,8 @@ describe('lamMoiThuChi', () => {
       'invoices-legacy', 'invoice-vouchers', 'invoice-statistics', 'invoice-totals-by-ids', 'first-invoice-details', 'profit-report-invoices', 'invoice-collectors',
       'ie-related-invoice', 'room-latest-invoice', 'payments-summary', 'invoice-payments-summary', 'dashboard-summary', 'dashboard-alerts', 'recent-activities',
       'reports', 'profit-verification', 'income-expense-revisions',
+      'contract-exit-cases', 'contract-exit-case', 'contracts', 'contract-history', 'contract-termination-info',
+      'rooms', 'phong-trong', 'sale-room-inventory', 'contract-meter-boundaries', 'compute-previous-debt', 'contract-deposit-vouchers',
     ].map(ten => [ten]);
     for (const key of khoa) client.setQueryData(key, 1);
     lamMoiThuChi(client);

@@ -10,6 +10,7 @@ import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { canUse } from '@/lib/permissionPages';
 import type { ContractWithRelations } from '@/types/contract';
 import { EXIT_KIND_LABELS } from './ContractReturnStep';
+import { ReverseForfeitButton } from './ReverseForfeitButton';
 import { DepositComparison, useComparedContract } from './DepositComparison';
 import { TerminateDialog } from './TerminateDialog';
 import { ContractMeterBoundaryPanel } from './ContractMeterBoundaryPanel';
@@ -50,6 +51,10 @@ export function ContractExitCasePanel({ contract: original }: { contract: Contra
     <div className="flex flex-wrap items-center justify-between gap-3">
       <div><h2 className="font-semibold">{exitCase.state === 'PENDING' ? 'Đã trả phòng · Chờ quyết toán' : 'Đã chốt quyết toán'}</h2>
         <p className="text-sm">Ngày khách trả: {exitCase.actual_move_out_on.split('-').reverse().join('/')}</p></div>
+      {exitCase.state === 'FINALIZED' && exitCase.current_kind === 'FORFEIT' &&
+        organization?.memberType === 'OWNER' && organization.id === selectedOrganizationId &&
+        organization.id === exitCase.organization_id && exitCase.contract_id === contract.id &&
+        <ReverseForfeitButton key={exitCase.id} contractId={contract.id} room={exitCase.room_name} />}
       {exitCase.state === 'PENDING' && canSettle && <div className="flex flex-col items-end gap-1">
         {draft && <p className="text-xs text-sky-800">Có nháp · lưu {draftSavedBy(draft)}</p>}
         <div className="flex flex-wrap justify-end gap-2">
