@@ -134,13 +134,16 @@ flowchart LR
     WK --> R2[("R2 bucket\nroom-sale-images")]
     R2 -->|"custom domain có edge cache"| CDN["img.chillhome.io.vn/&lt;bucket&gt;/&lt;path&gt;"]
     CDN --> IMG
+    WK -->|"ảnh mới: trả lời xong thì thu nhỏ"| NHE[("R2 light-800/\nbản nhẹ ngang 800 điểm")]
+    NHE --> CDN
     DL -->|"corsFetchUrl(): Worker GET /file?key=\n(vì bản cache cũ trên custom domain\nkhông trả header CORS)"| WK
 ```
 
 - **Lớp định tuyến** [src/lib/storage/r2Config.ts](src/lib/storage/r2Config.ts): 2 set `R2_PUBLIC_BUCKETS` (hiện chỉ `room-sale-images`) và `R2_PRIVATE_BUCKETS` (**Phase 2 — còn trống, chưa làm**); bucket ngoài 2 set vẫn đi Supabase Storage. Env: `VITE_R2_PUBLIC_BASE` (= `https://img.chillhome.io.vn`) + `VITE_STORAGE_GATEWAY` (= `https://storage.chillhome.io.vn`) — thiếu env thì `r2Configured()`=false, tự rơi về Supabase. Call-site **không cần biết gì**: `uploadFile()`/`createSignedUrlFromStored()` trong [storage.ts](src/lib/storage.ts) tự đọc bảng này.
 - **Upload** qua [r2Client.ts](src/lib/storage/r2Client.ts) `uploadToR2()`: Worker kiểm access token Supabase rồi mới ghi; response là URL công khai `<base>/<bucket>/<path>`; header `X-Cache-Control: immutable`. Trước upload mọi ảnh được **nén WebP client-side** ([imageCompress.ts](src/lib/imageCompress.ts)) — đuôi file đổi thành `.webp`.
 - **Hiển thị**: URL R2 công khai dùng **thẳng** (không ký, cache edge). `parseR2Ref()` nhận diện URL đã migrate; R2 **riêng tư** (Phase 2) sẽ ký presigned GET qua Worker `GET /sign`.
-- **Tải/chia sẻ ảnh** (fetch→blob ở trang link cho sale và ở thẻ phòng trong app) phải đi qua `corsFetchUrl()` → Worker `GET /file?key=` vì R2 custom domain không trả CORS cho bản đã cache (`30cc74b`). Hiển thị `<img>` thì không cần.
+- **Bản nhẹ cho trang link cho sale** (28/12/2026): mỗi ảnh phòng có thêm bản WebP ngang 800 điểm ở `light-800/<bucket>/<path>.webp`, khoảng 30 KB so với 150 KB của ảnh gốc. Worker tạo ngay sau khi nhận ảnh mới ([light-photo.ts](infra/cloudflare-worker/src/light-photo.ts)); ảnh chưa có bản nhẹ thì `GET /light?key=` tạo rồi cất lại. Trang hiện ảnh qua [Photo.tsx](src/pages/phong-trong/sale-link/Photo.tsx): danh sách và dải ảnh nhỏ dùng bản nhẹ; mở phòng thì bản nhẹ hiện trước, ảnh gốc về đủ mới thay vào; không lấy được bản nhẹ thì dùng ảnh gốc. Thu nhỏ bằng Cloudflare Images gói miễn phí, 5.000 ảnh mới mỗi tháng; quá mức thì Cloudflare báo lỗi chứ không tính tiền, trang lùi về ảnh gốc.
+- **Tải/chia sẻ ảnh** (fetch→blob ở trang link cho sale và ở thẻ phòng trong app) luôn lấy ảnh gốc và phải đi qua `corsFetchUrl()` → Worker `GET /file?key=` vì R2 custom domain không trả CORS cho bản đã cache (`30cc74b`). Hiển thị `<img>` thì không cần.
 - **Trạng thái migrate**: Phase 1 **xong** — 126 ảnh cũ đã copy sang R2 và `rooms.images`/`buildings.images` rewrite thành URL R2. Phase 2 (10 bucket riêng tư) **chưa bật**.
 - **Bucket Supabase `room-sale-images` (PUBLIC, migration [20260607090200](supabase/migrations/20260607090200_room_sale_images_bucket.sql)) vẫn tồn tại làm fallback**: adapter [supabaseData.ts](src/pages/phong-trong/supabaseData.ts) `imageUrl()` pass-through URL đầy đủ (giờ là URL R2), chỉ dựng `getPublicUrl` Supabase khi giá trị còn là storage path trần. RLS `storage.objects` như cũ: đọc = `public`; ghi/sửa/xoá = `authenticated`.
 
