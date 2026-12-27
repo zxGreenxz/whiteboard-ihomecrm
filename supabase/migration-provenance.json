@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-27T13:23:38.328Z",
+  "generatedAt": "2026-12-27T13:52:17.247Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
     "ledger-applied": 1165,
-    "unknown": 91,
+    "unknown": 93,
     "catalog-proven": 210,
     "superseded": 15
   },
@@ -16801,6 +16801,34 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-27T13:23:21.049Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226144407_huy_hop_dong_lap_nham.sql",
+      "version": "20261226144407",
+      "name": "huy_hop_dong_lap_nham",
+      "scheme": "timestamp14",
+      "sha256": "48118facb0fb154c3aecd7d2b017bcd6e5888218d8e16129c7fc656de90b12f4",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "table:app_private.mistaken_contract_cancellations",
+        "table:app_private.mistaken_contract_gate",
+        "function:app_private.mistaken_contract_allowed_v1",
+        "function:app_private.cancel_unpaid_invoice_core_v1",
+        "function:public.cancel_mistaken_contract_v1"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226144408_huy_hop_dong_khong_cho_khoa_phong.sql",
+      "version": "20261226144408",
+      "name": "huy_hop_dong_khong_cho_khoa_phong",
+      "scheme": "timestamp14",
+      "sha256": "642f41b39a7756c1a49ecc9685e44e926dcd8896a6b15b0f8038de45d6c64528",
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "(file không CREATE object nào — chỉ ALTER/DML)"
       ]
     },
     {
