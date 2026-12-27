@@ -1,38 +1,40 @@
 import { test, expect } from '@playwright/test';
+import { ciFixtureId } from '../support/financial-browser-room';
 import { login, trackConsoleErrors } from './auth';
 
-/**
- * Chốt bản vá 27/07/2026: ô LỌC toà nhà ở màn Thu chi phải chọn được TOÀ ẢO.
- *
- * Toà ảo (buildings.is_virtual) là bucket tài chính gom thu/chi không thuộc toà
- * vật lý — org thật là "Kho Văn Phòng Chung", org DEMO là "Chung (Demo)". Form
- * tạo phiếu vẫn ghi được vào đó, nên phiếu tồn tại; nhưng BuildingFilterSelect
- * gọi useBuildings() mặc định (is_virtual = false) nên toà ảo bị cắt khỏi
- * dropdown → phiếu của nó không lọc ra được. Nay ô lọc truyền includeVirtual.
- *
- * LƯU Ý: fleet mặc định trỏ production; bài này chỉ xanh khi bản đang chạy đã có
- * thay đổi. Kiểm trước khi deploy:
- *   npm run dev
- *   FLEET_BASE_URL=http://localhost:8080 npx playwright test specs/ie-filter-virtual-building.spec.ts
- */
-
+// Tòa ảo thuộc tổ chức DEMO riêng, do runner TEST cấp. Đối chiếu với chính dữ liệu ứng dụng tải.
 test('loc-thu-chi-chon-duoc-toa-ao', async ({ page }) => {
+  const org = ciFixtureId('FLEET_CI_FINANCE_ORG_ID');
+  const building = ciFixtureId('FLEET_CI_ACCOUNTING_BUILDING');
   const errs = trackConsoleErrors(page);
 
   await login(page, 'chunha');
-  await page.goto('/income-expense');
+  const [response] = await Promise.all([
+    page.waitForResponse(r => {
+      const url = new URL(r.url());
+      return r.request().method() === 'GET' && url.origin === 'https://' + process.env.TEST_SUPABASE_REF + '.supabase.co'
+        && url.pathname === '/rest/v1/buildings' && !url.searchParams.has('is_virtual')
+        && url.searchParams.get('select')?.includes('area_links:area_buildings') === true;
+    }, { timeout: 30_000 }),
+    page.goto('/income-expense', { waitUntil: 'domcontentloaded' }),
+  ]);
+  expect(response.status()).toBe(200);
+  const rows = await response.json() as {id: string; name: string; organization_id: string; is_virtual: boolean}[];
+  expect(rows.filter(r => r.name === 'Chung (Demo)')).toMatchObject([{
+    id: building, organization_id: org, is_virtual: true,
+  }]);
 
   const oLoc = page.getByRole('combobox', { name: 'Chọn toà nhà' }).first();
   await expect(oLoc).toBeVisible({ timeout: 20_000 });
   await oLoc.click();
 
   await page.getByPlaceholder('Tìm toà nhà...').fill('Chung');
-  await expect(page.getByRole('option', { name: 'Chung (Demo)' })).toBeVisible({
+  await expect(page.getByRole('option', { name: 'Chung (Demo)', exact: true })).toBeVisible({
     timeout: 15_000,
   });
 
   // Chọn thật để chắc bộ lọc nhận giá trị, không chỉ hiện trong danh sách.
-  await page.getByRole('option', { name: 'Chung (Demo)' }).click();
+  await page.getByRole('option', { name: 'Chung (Demo)', exact: true }).click();
   await expect(oLoc).toContainText('Chung (Demo)');
 
   expect(errs, `console: ${errs.join(' | ')}`).toEqual([]);

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { useState, type ReactNode } from 'react';
-import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import EditInvoiceDialog from '../EditInvoiceDialog';
@@ -48,6 +48,21 @@ it('waits for the full fresh invoice before capturing form fields and expected t
   client.clear();
 });
 
+it('waits for the replacement read when realtime invalidates the invoice while opening', async () => {
+  const pending: Array<(data: InvoiceWithRelations) => void> = [];
+  network.fetch.mockImplementation(() => new Promise<InvoiceWithRelations>(done => pending.push(done)));
+  const { client } = setup();
+  try {
+    await waitFor(() => expect(pending).toHaveLength(1));
+    await act(async () => { void client.invalidateQueries({ queryKey: ['invoice'] }); });
+    expect(pending).toHaveLength(2);
+    expect(screen.queryByLabelText('Ảnh chụp chỉnh sửa')).toBeNull();
+    await act(async () => pending[1](invoice(3239000)));
+    await act(async () => pending[0](invoice(0)));
+    expect(JSON.parse((await screen.findByLabelText('Ảnh chụp chỉnh sửa')).textContent!)).toEqual(invoice(3239000));
+  } finally { client.clear(); }
+});
+
 it('does not fall back to cached editable data on read failure and allows an explicit retry', async () => {
   network.fetch.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(invoice(3239000));
   const { client } = setup();
@@ -55,6 +70,22 @@ it('does not fall back to cached editable data on read failure and allows an exp
   expect(screen.queryByLabelText('Ảnh chụp chỉnh sửa')).toBeNull();
   expect(JSON.parse((await screen.findByLabelText('Ảnh chụp chỉnh sửa')).textContent!)).toEqual(invoice(3239000));
   client.clear();
+});
+
+it('does not open cached adjustment data when offline and waits for an explicit retry', async () => {
+  const wasOnline = onlineManager.isOnline();
+  network.fetch.mockResolvedValue(invoice(3239000));
+  onlineManager.setOnline(false);
+  const { client, unmount } = setup();
+  try {
+    const retry = await screen.findByRole('button', { name: 'Thử tải lại' });
+    expect(network.fetch).not.toHaveBeenCalled();
+    expect(screen.queryByLabelText('Ảnh chụp chỉnh sửa')).toBeNull();
+    await act(async () => onlineManager.setOnline(true));
+    expect(screen.queryByLabelText('Ảnh chụp chỉnh sửa')).toBeNull();
+    fireEvent.click(retry);
+    expect(JSON.parse((await screen.findByLabelText('Ảnh chụp chỉnh sửa')).textContent!)).toEqual(invoice(3239000));
+  } finally { unmount(); client.clear(); onlineManager.setOnline(wasOnline); }
 });
 
 it('rejects a fresh cancelled invoice even when the cached row allowed adjustment', async () => {

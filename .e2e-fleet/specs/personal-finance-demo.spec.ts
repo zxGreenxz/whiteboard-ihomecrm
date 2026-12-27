@@ -327,6 +327,7 @@ test('mobile and desktop fit the viewport; flow report and screenshots',async({p
   await expect(page.getByTestId('month-expense')).toContainText('13.800.000');
   // Đổi tháng chạy lại hiệu ứng trượt của cả thẻ. Đo cùng khung hình để không so sánh hai thời điểm.
   const [monthBox,eyeBox,cardBox]=await page.evaluate(elements=>elements.map(element=>{
+   if(!element)throw new Error('Không tìm thấy phần tử để đo bố cục thẻ số dư.');
    const {x,y,width}=element.getBoundingClientRect();
    return {x,y,width};
   }),[

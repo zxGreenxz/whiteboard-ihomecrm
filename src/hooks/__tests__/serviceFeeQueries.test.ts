@@ -19,3 +19,25 @@ it.each([
   await expect(query()).rejects.toThrow('đã lấy select');
   expect(io.select.mock.calls[0][0]).toMatch(/service:services[^(]*\([^)]*\bfee_type\b/);
 });
+
+it('chi tiết hợp đồng giữ cả phòng và toà đã xoá để quyết định có được đọc tiền dư', async () => {
+  const deleted_at = '2026-12-01T00:00:00Z';
+  const contract = {
+    id: 'contract', deleted_at: null, organization_id: 'org',
+    room: { id: 'room', building_id: 'building', deleted_at,
+      building: { id: 'building', organization_id: 'org', deleted_at } },
+  };
+  const single = vi.fn().mockResolvedValue({ data: contract, error: null });
+  const eq = vi.fn().mockReturnValue({ single });
+  io.select.mockReset().mockReturnValue({ eq });
+  await expect(run(useContract(contract.id))).resolves.toEqual(contract);
+  expect(eq).toHaveBeenCalledWith('id', contract.id);
+
+  // Đọc cờ xoá ở đúng cấp. Dùng !inner hay lọc quan hệ sẽ làm mất lịch sử.
+  const select = String(io.select.mock.calls[0][0]).replace(/\s/g, '');
+  const join = /(?:^|,)room:rooms!contracts_room_id_fkey\(([^()]*)\bbuilding:buildings!rooms_building_id_fkey\(([^()]*)\)([^()]*)\)/.exec(select);
+  if (!join) throw new Error('Cần quan hệ phòng và toà lồng nhau, không dùng !inner');
+  const [, before, building, after] = join;
+  expect([...before.split(','), ...after.split(',')]).toEqual(expect.arrayContaining(['id', 'building_id', 'deleted_at']));
+  expect(building.split(',')).toEqual(expect.arrayContaining(['id', 'deleted_at', 'organization_id']));
+});

@@ -186,13 +186,21 @@ test('TEST owner: commission-only gross3m/withheld1.8m/net1.2m and lost response
   await checkPreparation(prepared, f, subject, '3000000');
   const committed = await committedPromise as Receipt;
   const observed = await observedPromise; expect(observed.status()).toBe(200); expect(await observed.json()).toEqual(committed);
-  expect(committed!.sources).toMatchObject([{ gross: '3000000', withheld: '1800000', net: '1200000' }]);
+  expect(committed.sources).toMatchObject([{ kind: 'broker', voucher_id: expect.any(String), gross: '3000000', withheld: '1800000', net: '1200000' }]);
   await expect(dialog.getByRole('status').filter({ hasText: 'Theo thỏa thuận: 3.000.000' })).toContainText('thực nhận: 1.200.000');
   await receiptTruth(audit, f, subject, committed!);
   expect(audit.writes.filter(name => name === 'prepare_contract_payouts_with_support_v1')).toHaveLength(1);
+  await dialog.getByRole('button', { name: 'Để xử lý sau', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  const brokerLink = page.locator('[aria-label="Tạo hoa hồng và thưởng Sale"] p')
+    .filter({ hasText: /^Hoa hồng môi giới: Đã có phiếu/ }).locator('a');
+  const voucherPath = `/income-expense/voucher/${committed.sources[0].voucher_id}`;
+  await expect(brokerLink).toBeVisible();
+  await expect(brokerLink).toHaveAttribute('href', voucherPath);
   await audit.reload();
   await waitForPayoutPanel(page, subject);
-  await expect(page.getByText(/Đã có phiếu/).first()).toBeVisible();
+  await expect(brokerLink).toBeVisible();
+  await expect(brokerLink).toHaveAttribute('href', voucherPath);
   await receiptTruth(audit, f, subject, committed!);
   await audit.verify(info, { exact_receipt: committed, response_lost_after_commit: true });
   if (process.env.RENT_SUPPORT_CURRENT_COMMISSION_PROOF) {

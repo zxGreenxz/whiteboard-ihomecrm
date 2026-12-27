@@ -17,6 +17,7 @@ import {
 import { StorageImage } from '@/components/ui/storage-image';
 import { friendlyError } from '@/lib/friendlyError';
 import { useClipboardImagePaste } from '@/hooks/useClipboardImagePaste';
+import { isPdfAttachment } from '@/lib/postingEvidenceItems';
 
 const DEFAULT_BUCKET = 'income-expense-attachments';
 const ACCEPTED_TYPES = ['image/jpeg', 'image/png', 'application/pdf'];
@@ -59,6 +60,7 @@ export function validateAttachmentFile(
     compressFirst?: boolean;
   } = {},
 ): string | null {
+  if (file.size === 0) return 'Tệp trống. Hãy chọn tệp có nội dung.';
   if (!ACCEPTED_TYPES.includes(file.type) && !(options.compressFirst && /^image\/(heic|heif)$/i.test(file.type))) {
     return 'Chỉ chấp nhận file JPG, PNG, PDF';
   }
@@ -315,9 +317,6 @@ export default function AttachmentUpload({
     multiple: true,
   });
 
-  const isPdf = (url: string) =>
-    url.toLowerCase().endsWith('.pdf') || url.includes('.pdf');
-
   const picker = (
     <div className="flex shrink-0 items-center gap-0.5" {...pasteHandlers}>
       <button type="button" title="Đính kèm ảnh" aria-label="Đính kèm ảnh" disabled={disabled || isUploading}
@@ -420,7 +419,7 @@ export default function AttachmentUpload({
               key={url}
               className="relative w-20 h-20 rounded-lg border overflow-hidden bg-gray-100"
             >
-              {isPdf(url) ? (
+              {isPdfAttachment(url) ? (
                 <div className="flex items-center justify-center w-full h-full">
                   <FileText className="h-8 w-8 text-muted-foreground" />
                 </div>

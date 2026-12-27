@@ -5,7 +5,7 @@ import { createReservationLiveFixture, cleanupReservationLiveFixture, inspectRes
 
 test.describe.configure({ mode: 'serial' });
 test.use({ serviceWorkers: 'block' });
-const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64');
 
 async function openSource(page: Page, marker: string, mobile: boolean) {
   await page.goto('/income-expense');

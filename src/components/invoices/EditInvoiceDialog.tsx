@@ -44,6 +44,7 @@ import { useToast } from '@/hooks/use-toast';
 import { useInvoiceRentSupport } from '@/hooks/invoices/useInvoiceRentSupport';
 
 import IssuedInvoiceEditor from './IssuedInvoiceEditor';
+import { readIssuedInvoice } from './readIssuedInvoice';
 import { InlineSkeleton, LoadingState } from '@/components/loading/LoadingState';
 
 interface EditInvoiceDialogProps {
@@ -297,14 +298,14 @@ const OpenIssuedInvoiceEditor = ({ invoice, onOpenChange }: EditInvoiceDialogPro
     let active = true;
     // A collection can finish before its cache invalidation finishes. Capture
     // fields and concurrency tokens together only after this opening's read.
-    void refetch({ cancelRefetch: true }).then(result => {
+    void readIssuedInvoice(refetch).then(result => {
       if (!active) return;
-      if (result.isError || !result.data) {
+      if (result.status !== 'ready') {
         setLoadError('Không tải được hóa đơn mới nhất. Vui lòng thử lại.');
-      } else if (getInvoiceEditMode(result.data) !== 'adjustment') {
+      } else if (getInvoiceEditMode(result.invoice) !== 'adjustment') {
         setLoadError('Hóa đơn không còn cho phép điều chỉnh.');
       } else {
-        setLoadedInvoice(result.data);
+        setLoadedInvoice(result.invoice);
       }
     });
     return () => { active = false; };
