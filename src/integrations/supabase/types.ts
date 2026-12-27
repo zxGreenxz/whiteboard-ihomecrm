@@ -31899,6 +31899,15 @@ export type Database = {
         }
         Returns: Json
       }
+      reverse_contract_forfeit_v1: {
+        Args: {
+          p_check_only: boolean
+          p_contract_id: string
+          p_key: string
+          p_reason: string
+        }
+        Returns: Json
+      }
       reverse_customer_credit_application_v1: {
         Args: {
           p_application_id: string

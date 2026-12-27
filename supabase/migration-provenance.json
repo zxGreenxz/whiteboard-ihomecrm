@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-27T05:18:23.646Z",
+  "generatedAt": "2026-12-27T06:06:12.690Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1154,
-    "unknown": 93,
+    "ledger-applied": 1156,
+    "unknown": 91,
     "catalog-proven": 210,
     "superseded": 15
   },
@@ -16732,14 +16732,9 @@
       "name": "lui_lai_bo_coc",
       "scheme": "timestamp14",
       "sha256": "5ca90f5a7d25931e80f024bea3a3b174ce1ef4cc8c9360a3db630a26a17939d8",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "table:app_private.forfeit_reversal_gate",
-        "table:app_private.forfeit_reversal_archive",
-        "function:app_private.forfeit_unchanged_after_reversal_v1",
-        "function:app_private.forfeit_snapshot_changed_v1",
-        "function:public.reverse_contract_forfeit_v1"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T05:59:31.897Z|bien-nhan-backup"
       ]
     },
     {
@@ -16781,11 +16776,9 @@
       "name": "chan_phuc_hoi_hoa_don_bo_coc",
       "scheme": "timestamp14",
       "sha256": "1d61d87995dad4ce4e73048a44c6d73bf70abb392428ebeaf1a8531bcae3463d",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:app_private.guard_forfeit_invoice_restore_v1",
-        "trigger:public.invoices.a02_forfeit_invoice_restore_guard"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T06:04:47.649Z|bien-nhan-backup"
       ]
     },
     {
