@@ -23,7 +23,7 @@ interface TaskTableProps {
   onComplete: (job: JobWithRelations) => void;
   onEdit: (job: JobWithRelations) => void;
   onAddNotes: (job: JobWithRelations) => void;
-  onDelete: (id: string) => void;
+  onDelete: (job: JobWithRelations) => void;
   pagination: {
     page: number;
     pageSize: number;
@@ -147,15 +147,18 @@ export default function TaskTable({
                           <MessageSquarePlus className="h-[18px] w-[18px]" />
                         </Button>
                       )}
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className="h-9 w-9 text-red-600 hover:text-red-700 hover:bg-red-50"
-                        onClick={() => onDelete(job.id)}
-                        title="Xoá"
-                      >
-                        <Trash2 className="h-[18px] w-[18px]" />
-                      </Button>
+                      {/* Việc đã xong: máy chủ không cho ai xoá, vì bảng lương còn dùng tới. */}
+                      {job.status !== "COMPLETED" && (
+                        <Button
+                          size="icon"
+                          variant="ghost"
+                          className="h-9 w-9 text-red-600 hover:text-red-700 hover:bg-red-50"
+                          onClick={() => onDelete(job)}
+                          title="Xoá"
+                        >
+                          <Trash2 className="h-[18px] w-[18px]" />
+                        </Button>
+                      )}
                     </div>
                   </TableCell>
                   <TableCell className="py-3">

@@ -10,16 +10,6 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet';
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog';
 import { useJobs, useDeleteJob } from '@/hooks/useJobs';
 import { useAuth } from '@/hooks/useAuth';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
@@ -32,6 +22,7 @@ import TaskDetailDialog from '@/components/tasks/TaskDetailDialog';
 import TaskEditDialog from '@/components/tasks/TaskEditDialog';
 import TaskNotesDialog from '@/components/tasks/TaskNotesDialog';
 import TaskCompleteDialog from '@/components/tasks/TaskCompleteDialog';
+import TaskDeleteDialog from '@/components/tasks/TaskDeleteDialog';
 import type { TaskFilters, JobWithRelations } from '@/types/jobs';
 import { defaultTaskFilters } from '@/types/jobs';
 import {
@@ -97,7 +88,7 @@ export default function TasksMobilePage({ onBack }: { onBack?: () => void }) {
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isNotesOpen, setIsNotesOpen] = useState(false);
   const [completeTarget, setCompleteTarget] = useState<JobWithRelations | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<JobWithRelations | null>(null);
 
   const { data: allJobs = [], isLoading, isError, refetch } = useJobs(appliedFilters);
   const deleteJob = useDeleteJob();
@@ -419,7 +410,7 @@ export default function TasksMobilePage({ onBack }: { onBack?: () => void }) {
         onComplete={() => { if (selectedJob) setCompleteTarget(selectedJob); }}
         onEdit={() => { if (selectedJob) { setIsDetailOpen(false); setIsEditOpen(true); } }}
         onAddNotes={() => { if (selectedJob) { setIsDetailOpen(false); setIsNotesOpen(true); } }}
-        onDelete={() => { if (selectedJob) { setIsDetailOpen(false); setDeleteTarget(selectedJob.id); } }}
+        onDelete={() => { if (selectedJob) { setIsDetailOpen(false); setDeleteTarget(selectedJob); } }}
       />
       <TaskEditDialog
         open={isEditOpen}
@@ -439,23 +430,11 @@ export default function TasksMobilePage({ onBack }: { onBack?: () => void }) {
         job={completeTarget}
         onSuccess={() => { setCompleteTarget(null); setIsDetailOpen(false); setSelectedJob(null); }}
       />
-      <AlertDialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Xác nhận xoá</AlertDialogTitle>
-            <AlertDialogDescription>Bạn có chắc chắn muốn xoá công việc này không?</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Huỷ</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => { if (deleteTarget) { deleteJob.mutate(deleteTarget); setDeleteTarget(null); } }}
-              className="bg-red-500 hover:bg-red-600 text-white"
-            >
-              Xoá
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <TaskDeleteDialog
+        job={deleteTarget}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={(job) => { deleteJob.mutate(job.id); setDeleteTarget(null); }}
+      />
     </div>
   );
 }

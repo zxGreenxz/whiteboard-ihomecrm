@@ -6,6 +6,7 @@
 --   1. bản ghép đợt 1 như đầu file scripts/tests/test-hom-nay-dot1-live.sql (tuyen_0, #623, D1D, D1B, D1A, tuyen_1, D1C,
 --      tuyen_2);
 --   2. 20261218120141_hoan_thanh_viec_qua_may_chu, 20261218120143_doi_viec_co_ly_do — HAI lượt (chạy lại được);
+--      rồi 20261227040306_chu_xoa_viec_chua_xong (chủ xoá được việc chưa xong) — HAI lượt;
 --   3. file này (để công tắc Dời BẬT khi xong);
 --   4. scripts/tests/test-hom-nay-dot1-live.sql — đường máy chủ của đợt 1 phải đạt khi Dời đang bật.
 --   npm run test-env:thu-sql -- <bản ghép>          (thu-sql tự bọc BEGIN … ROLLBACK)
@@ -549,30 +550,36 @@ BEGIN
   END IF;
   pass := pass + 1;
 
-  -- Xoá việc khi bật: việc chủ giao / máy giao, việc tới hạn hôm nay ⇒ chặn; việc tự tạo hạn sau ⇒ xoá được.
+  -- Xoá việc khi bật: nhân viên bị chặn ở việc chủ giao / máy giao; chủ xoá được việc chưa xong kể cả tới hạn; việc đã xong
+  -- thì chủ cũng bị chặn.
   INSERT INTO public.jobs (user_id, organization_id, title, assignee_id, deadline, building_id)
   VALUES (u_owner, org, '[QA d2a] chu giao', u_mgr, pg_temp.d2a_at(d0 + 3, '17:00'), bld) RETURNING id INTO j_own;
   INSERT INTO public.jobs (user_id, organization_id, title, assignee_id, deadline)
   VALUES (u_owner, org, '[QA d2a] toi han', u_owner, pg_temp.d2a_at(d0, '23:00')) RETURNING id INTO j_due;
   INSERT INTO public.jobs (user_id, organization_id, title, assignee_id, deadline)
   VALUES (u_owner, org, '[QA d2a] han sau', u_owner, pg_temp.d2a_at(d0 + 3, '17:00')) RETURNING id INTO j_later;
-  PERFORM pg_temp.d2a_as(u_owner);
+  PERFORM pg_temp.d2a_as(u_mgr);
   SET LOCAL ROLE authenticated;
   BEGIN
     DELETE FROM public.jobs WHERE id = j_own;
     err := 'ok';
   EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS err = PG_EXCEPTION_HINT;
   END;
+  RESET ROLE;
+  UPDATE public.jobs SET status = 'COMPLETED', completion_time = now() WHERE id = j_later;
+  PERFORM pg_temp.d2a_as(u_owner);
+  SET LOCAL ROLE authenticated;
   BEGIN
-    DELETE FROM public.jobs WHERE id = j_due;
+    DELETE FROM public.jobs WHERE id = j_later;
     hint := 'ok';
   EXCEPTION WHEN OTHERS THEN GET STACKED DIAGNOSTICS hint = PG_EXCEPTION_HINT;
   END;
-  DELETE FROM public.jobs WHERE id = j_later;
+  DELETE FROM public.jobs WHERE id IN (j_own, j_due);
+  GET DIAGNOSTICS n = ROW_COUNT;
   RESET ROLE;
-  IF err <> 'job_rule:delete_assigned' OR hint <> 'job_rule:delete_due'
-     OR (SELECT count(*) FROM public.jobs WHERE id IN (j_own, j_due)) <> 2 OR EXISTS (SELECT 1 FROM public.jobs WHERE id = j_later) THEN
-    RAISE EXCEPTION 'Xoá việc: % %', err, hint;
+  IF err <> 'job_rule:delete_assigned' OR hint <> 'job_rule:delete_completed' OR n <> 2
+     OR NOT EXISTS (SELECT 1 FROM public.jobs WHERE id = j_later) THEN
+    RAISE EXCEPTION 'Xoá việc: % % %', err, hint, n;
   END IF;
   pass := pass + 1;
 
