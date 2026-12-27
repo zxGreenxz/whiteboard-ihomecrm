@@ -1,15 +1,18 @@
 # Trang Phòng trống
 
-Trang hiển thị danh sách và sơ đồ phòng cho sale. Có hai đường vào dùng chung giao diện.
+Thư mục này có hai màn dùng chung dữ liệu phòng nhưng khác người dùng và khác giao diện.
 
-| Đường vào | Nguồn dữ liệu |
-|---|---|
-| Liên kết công khai `/r/:token` | [usePhongTrong](./usePhongTrong.ts) gọi RPC `get_public_available_rooms` với token chia sẻ. Token sai hoặc đã thu hồi có trạng thái lỗi riêng. |
-| Màn hình Sale trong ứng dụng | [SalePhongMobilePage](../sale-phong/SalePhongMobilePage.tsx) lấy dữ liệu theo phiên đăng nhập qua [useMyAvailableRooms](../../hooks/useMyAvailableRooms.ts) rồi truyền danh sách tòa vào trang. |
+| Màn | Người dùng | Nguồn dữ liệu |
+|---|---|---|
+| Trang link cho sale `/r/:token`, bí danh `/phongtrong`: [SaleLinkPage](./sale-link/SaleLinkPage.tsx) | Sale và khách có link, không đăng nhập | [usePhongTrong](./usePhongTrong.ts) gọi RPC `get_public_available_rooms` với token chia sẻ. Token sai hoặc đã thu hồi có trạng thái lỗi riêng. |
+| Phòng trống trong Sale Phòng trên điện thoại: [PhongTrongPage](./PhongTrongPage.tsx) | Nhân viên đăng nhập | [SalePhongMobilePage](../sale-phong/SalePhongMobilePage.tsx) đọc theo phiên đăng nhập qua [useMyAvailableRooms](../../hooks/useMyAvailableRooms.ts) rồi truyền danh sách tòa vào. |
 
 ## Khi sửa
 
-- Đường dẫn công khai và bí danh `/phongtrong` được khai báo trong [publicRoutes](../../app/routes/publicRoutes.tsx). [PhongTrongPage](./PhongTrongPage.tsx) điều phối trạng thái tải, lỗi, danh sách rỗng và dữ liệu được truyền sẵn.
-- [supabaseData](./supabaseData.ts) ánh xạ dữ liệu phòng và tòa, gồm ảnh, thông tin liên hệ công khai và dữ liệu sơ đồ. [PhongTrongParts](./PhongTrongParts.tsx) hiển thị danh sách, bộ lọc và sơ đồ. [PhongTrongSheet](./PhongTrongSheet.tsx) hiển thị chi tiết phòng.
-- Đối chiếu thay đổi về token, dữ liệu rỗng và lỗi mạng với [test trạng thái trang](./__tests__/PhongTrongPage.states.test.tsx). Thay đổi về quyền thao tác có [test phân quyền](./__tests__/PhongTrongPage.permissions.test.tsx).
+- Đường dẫn công khai khai báo trong [publicRoutes](../../app/routes/publicRoutes.tsx). [supabaseData](./supabaseData.ts) ánh xạ dữ liệu phòng và tòa cho cả hai màn.
+- Trang link cho sale nằm trọn trong [sale-link](./sale-link/SaleLinkPage.tsx), kiểu dáng ở `saleLink.css`, mọi luật nằm dưới `.sl`. Màn của nhân viên dùng [PhongTrongParts](./PhongTrongParts.tsx), [PhongTrongSheet](./PhongTrongSheet.tsx) và `phongTrong.css`. Sửa màn này không được kéo theo màn kia.
+- Mọi thứ mở chồng trên danh sách của trang link (phòng, ảnh, DS TỔNG, bảng lưu ảnh) là một nấc trong [useBackLock](./sale-link/useBackLock.ts): nút quay lại đóng nấc trên cùng, ở danh sách thì hỏi trước khi thoát. Thêm lớp mới thì mở qua `open`, đừng tự giữ trạng thái riêng.
+- Ô Khuyến mãi (`sale_note`) đang gõ chung ưu đãi của khách với thưởng của sale. [saleNote](./sale-link/saleNote.ts) tách hai phần, tin chép gửi khách không được có phần của sale.
+- DS TỔNG vẽ bằng [exportRoomListImage](./exportRoomListImage.ts), cùng mẫu với ảnh gửi Zalo.
+- Đối chiếu thay đổi với [test trang link](./sale-link/__tests__/SaleLinkPage.test.tsx), [test quyền của nhân viên trên link](./sale-link/__tests__/StaffTools.test.tsx), [test phân quyền màn nhân viên](./__tests__/PhongTrongPage.permissions.test.tsx) và bài chạy trình duyệt `.e2e-fleet/specs/sale-link.spec.ts`.
 - Khi cần đổi RPC hoặc schema, dùng [quy trình migration của dự án](../../../docs/engineering/MIGRATION_STRATEGY.md). Kiểm tra trước push theo [Project Contract](../../../docs/engineering/PROJECT_CONTRACT.md#10-hoàn-tất-thay-đổi).

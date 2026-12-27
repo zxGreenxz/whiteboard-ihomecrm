@@ -160,6 +160,7 @@ const LOCAL_STORAGE_FILES: Record<string, LocalStorageRole> = {
   "src/components/pwa/InstallHint.tsx": "tuy-chon-may",
   "src/components/chat-zalo/composer/EmojiPicker.tsx": "tuy-chon-may",
   "src/pages/phong-trong/PhongTrongPage.tsx": "tuy-chon-may",
+  "src/pages/phong-trong/sale-link/hotline.ts": "tuy-chon-may",
   "src/pages/phong-trong/tracking.ts": "tuy-chon-may",
 };
 

@@ -5,7 +5,7 @@ import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { compressImage } from '@/lib/imageCompress';
 import { scanBankQR } from '../saleBankQRData';
-import PhongTrongPage from '../PhongTrongPage';
+import SaleLinkPage from '../sale-link/SaleLinkPage';
 import SaleDepositPage from '../SaleDepositPage';
 
 const api = vi.hoisted(() => ({ invoke: vi.fn(), rpc: vi.fn() }));
@@ -75,7 +75,7 @@ function mount(page = <SaleDepositPage token="test" onClose={vi.fn()} initialRoo
 
 function openLink() {
   mount(<MemoryRouter initialEntries={['/r/test', '/r/test?giay-coc=1']} initialIndex={1}>
-    <Location /><PhongTrongPage token="test" />
+    <Location /><SaleLinkPage token="test" />
   </MemoryRouter>);
 }
 

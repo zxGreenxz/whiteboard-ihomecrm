@@ -2,12 +2,14 @@ import { buildRoomListTable, exportFileName, type RoomListTable } from "./roomLi
 import type { Building } from "./sampleData";
 import { drawRoomList, roomListFont as font } from "../../../worker/lib/room-list-layout.js";
 
-/** Dùng cùng hàm tính kích thước, xuống dòng và vẽ với ảnh gửi Zalo. */
-export function drawRoomListImage(table: RoomListTable): HTMLCanvasElement {
+/** Dùng cùng hàm tính kích thước, xuống dòng và vẽ với ảnh gửi Zalo. Bảng lớn hơn `maxPixels` thì vẽ nhỏ lại, vẫn đủ hàng. */
+export function drawRoomListImage(table: RoomListTable, maxPixels = Infinity): HTMLCanvasElement {
   return drawRoomList(table, (width, height) => {
     const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
+    const k = Math.min(1, Math.sqrt(maxPixels / (width * height)));
+    canvas.width = Math.floor(width * k);
+    canvas.height = Math.floor(height * k);
+    if (k < 1) canvas.getContext("2d")?.scale(k, k);
     return canvas;
   });
 }
@@ -32,27 +34,36 @@ function toBlob(canvas: HTMLCanvasElement): Promise<Blob> {
   );
 }
 
+/** iPhone vẽ ra ảnh trắng khi khung vẽ quá 4096 × 4096 điểm. */
+export const PHONE_MAX_PIXELS = 4096 * 4096;
+
+/** Vẽ ảnh danh sách phòng trống; null khi không còn phòng nào để vẽ. */
+export async function createRoomListPicture(
+  buildings: Building[], { now = new Date(), maxPixels }: { now?: Date; maxPixels?: number } = {},
+): Promise<{ file: File; rooms: number } | null> {
+  const table = buildRoomListTable(buildings);
+  if (!table.totalRooms) return null;
+  await ensureFonts();
+  const blob = await toBlob(drawRoomListImage(table, maxPixels));
+  return { file: new File([blob], exportFileName(now), { type: "image/png" }), rooms: table.totalRooms };
+}
+
 /**
  * Dựng và tải ảnh danh sách phòng trống. Trả về số phòng đã đưa vào ảnh để
  * chỗ gọi báo toast cho đúng (0 phòng thì không tải file rỗng).
  */
 export async function downloadRoomListImage(buildings: Building[], now = new Date()): Promise<number> {
-  const table = buildRoomListTable(buildings);
-  if (!table.totalRooms) return 0;
-
-  await ensureFonts();
-  const canvas = drawRoomListImage(table);
-  const blob = await toBlob(canvas);
-
-  const url = URL.createObjectURL(blob);
+  const picture = await createRoomListPicture(buildings, { now });
+  if (!picture) return 0;
+  const url = URL.createObjectURL(picture.file);
   const a = document.createElement("a");
   a.href = url;
-  a.download = exportFileName(now);
+  a.download = picture.file.name;
   document.body.appendChild(a);
   a.click();
   a.remove();
   // Chờ hết nhịp hiện tại rồi mới thu hồi URL (Safari huỷ tải nếu revoke ngay).
   window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
 
-  return table.totalRooms;
+  return picture.rooms;
 }

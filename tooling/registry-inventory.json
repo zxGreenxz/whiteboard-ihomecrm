@@ -1319,7 +1319,7 @@
       "permissionModule": null,
       "permissionAction": null,
       "systemDocDoan": "docs/he-thong/15-kenh-cong-khai-sale-thu-tien.md",
-      "e2eSpec": ".e2e-fleet/specs/phong-trong-export-image.spec.ts"
+      "e2eSpec": ".e2e-fleet/specs/sale-link.spec.ts"
     },
     {
       "path": "/phongtrong",
