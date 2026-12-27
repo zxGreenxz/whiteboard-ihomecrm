@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { resolve } from 'node:path';
 import { expect, type Page, type Request, type TestInfo } from '@playwright/test';
 import { createNavigationReadGuard } from '../../scripts/lib/commission-e2e-network.mjs';
+import { MAX_WAIT_MS as HUB_MAX_WAIT_MS } from '../../src/lib/realtime/hubDebounce';
 import { readRpcAllowlist } from '../support/read-rpc-allowlist';
 
 export const TEST_REF = 'hzulujxgonszuleqticb';
@@ -97,10 +98,10 @@ export async function openTest(page: Page, f: BrowserFixture, role: keyof Browse
   const networkJobs: Promise<void>[] = []; browserAuditPending.set(page, networkJobs);
   const pendingRequests = new Set<Request>();
   let lastRequestActivity = performance.now();
-  const waitForCurrentRequests = async () => {
+  const waitForCurrentRequests = async (quietMs = 500) => {
     // A document may already have fired networkidle before a later mutation
     // starts loading its readers and lazy modules. Wait for that work too.
-    await expect.poll(() => pendingRequests.size === 0 && performance.now() - lastRequestActivity >= 500,
+    await expect.poll(() => pendingRequests.size === 0 && performance.now() - lastRequestActivity >= quietMs,
       { message: 'Wait for the current browser requests to finish' }).toBe(true);
     await Promise.all(networkJobs);
   };
@@ -111,7 +112,10 @@ export async function openTest(page: Page, f: BrowserFixture, role: keyof Browse
     && ['/rest/v1/rpc/read_contract_rent_support_v1', '/rest/v1/rpc/quote_contract_rent_support_v1'].includes(new URL(request.url()).pathname);
   const snapshot = () => { navigation.snapshot('harness-navigation'); for (const request of pendingSupportReads) reloadSupportReads.add(request); };
   const prepareNavigation = async () => {
-    await waitForCurrentRequests();
+    // A payout refreshes the panel immediately. The income_expenses realtime
+    // batch can start a second round of detail reads after 500 ms of silence.
+    const executedPayout = writes.includes('execute_contract_payout_operation_v1');
+    await waitForCurrentRequests(executedPayout ? HUB_MAX_WAIT_MS : undefined);
     snapshot();
   };
   beforeNavigation.set(page, prepareNavigation);

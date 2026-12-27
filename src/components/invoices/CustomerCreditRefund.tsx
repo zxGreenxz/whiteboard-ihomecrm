@@ -12,6 +12,7 @@ import { FinancialWorkflowError } from '@/lib/financialWorkflowError';
 import { isConfirmedFinancialRejection } from '@/lib/financialWorkflow';
 import { refundCustomerCredit } from '@/lib/customerCreditRefundApi';
 import { notifyCreditRefund } from '@/lib/customerCreditRefund';
+import type { ContractWithRelations } from '@/types/contract';
 import {
   buildCustomerCreditRefundArgs, prepareCustomerCreditRequest,
 } from '@/lib/customerCreditRpc';
@@ -20,18 +21,30 @@ interface Props {
   contractId?: string | null;
   buildingId?: string | null;
   contractStatus?: string;
+  contractScope?: Pick<ContractWithRelations, 'id' | 'room_id' | 'organization_id' | 'deleted_at' | 'room'>;
 }
 
-export function CustomerCreditRefund({ contractId, buildingId, contractStatus }: Props) {
+export function CustomerCreditRefund({ contractId, buildingId, contractStatus, contractScope }: Props) {
   if (!contractId || !buildingId) return null;
-  return <CreditPermission contractId={contractId} buildingId={buildingId} contractStatus={contractStatus} />;
+  return <CreditPermission contractId={contractId} buildingId={buildingId} contractStatus={contractStatus} contractScope={contractScope} />;
 }
 
-function CreditPermission({ contractId, buildingId, contractStatus }: {
-  contractId: string; buildingId: string; contractStatus?: string;
-}) {
+// Hợp đồng lịch sử vẫn mở được khi phòng hoặc toà đã xoá. RPC tiền dư
+// chỉ chấp nhận phòng và toà còn hoạt động thuộc chính tổ chức của hợp đồng.
+function canReadDetailCredit(scope: NonNullable<Props['contractScope']>, contractId: string, buildingId: string) {
+  const room = scope.room;
+  const building = room?.building;
+  return scope.id === contractId && scope.deleted_at === null && !!scope.organization_id &&
+    room?.id === scope.room_id && room?.deleted_at === null && room.building_id === buildingId &&
+    building?.id === buildingId && building.deleted_at === null && building.organization_id === scope.organization_id;
+}
+
+function CreditPermission({ contractId, buildingId, contractStatus, contractScope }: Props & { contractId: string; buildingId: string }) {
   const { data: permissions } = useMyPermissions();
   if (!canUse(permissions, 'excess_amounts', 'view', buildingId)) return null;
+  if (contractScope && !canReadDetailCredit(contractScope, contractId, buildingId)) {
+    return <p className="m-3 text-sm text-muted-foreground">Chưa xác định được tiền dư của hợp đồng này.</p>;
+  }
   return <CreditBalance key={contractId} contractId={contractId}
     allowEdit={canUse(permissions, 'excess_amounts', 'edit', buildingId)} contractStatus={contractStatus} />;
 }
@@ -80,7 +93,14 @@ function CreditBalance({ contractId, allowEdit, contractStatus }: {
     },
     onSettled: () => { void cache.invalidateQueries({ queryKey: key }); },
   });
-  if (balance.isError || !balance.isSuccess) return null;
+  if (balance.isError) {
+    return <div role="status" className="m-3 flex flex-wrap items-center gap-2 text-sm">
+      Chưa tải được tiền dư của hợp đồng.
+      <Button type="button" size="sm" variant="outline" disabled={balance.isFetching}
+        onClick={() => { void balance.refetch(); }}>Thử lại</Button>
+    </div>;
+  }
+  if (!balance.isSuccess) return null;
   if (refund.data && amount <= 0) {
     return <div role="status" className="m-3 flex flex-wrap items-center gap-2 rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-950">
       <span>Đã lập phiếu chi {refund.data.code}, chưa chi tiền.</span>
