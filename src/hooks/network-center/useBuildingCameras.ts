@@ -5,6 +5,7 @@ import type { CameraAlertRepository, CameraEvent, CameraEventCursor, CameraEvent
 import { cameraAlertRepositoryFor } from "./useCameraAlerts";
 import { useCameraExpiry } from "./useCameraExpiry";
 import { scheduleNetworkCenterRefresh } from "@/lib/network-center/refreshPolicy";
+import { watchCameraBell } from "@/lib/notifications/cameraBell";
 import { shouldRetryCameraShare } from "@/lib/network-center/cameraShare";
 import { demoCameraRepository } from "@/lib/network-center/cameraDemo";
 import { supabaseCameraRepository } from "@/lib/network-center/cameraRepository";
@@ -167,19 +168,39 @@ export function useBuildingCameras(scope: BuildingCameraScope, repository?: Came
     if (!enabled || blockingError || mode !== "production") return;
     // Một lịch cho cả tòa, kể cả khi nhiều đầu ghi cùng hiển thị danh sách chia sẻ.
     // Không chạm vào phiên xem, video xuất, hay những trang không còn mở.
-    return scheduleNetworkCenterRefresh(() => {
+    const buildingKey = ["network-center", actorId, organizationId, "building", buildingId];
+    const cameraKey = [...buildingKey, "camera", mode];
+    const refresh = (bell: boolean) => {
+      if (blockedCameraRead(queryClient, cameraKey)) return;
       void queryClient.refetchQueries({
-        queryKey: ["network-center", actorId, organizationId, "building", buildingId],
+        queryKey: bell ? cameraKey : buildingKey,
         type: "active",
         predicate: (query) => {
           const { queryKey, state } = query;
+          if (bell && queryKey[7] !== "snapshot" && queryKey[7] !== "events" && queryKey[7] !== "incidents") return false;
           if (queryKey[5] === "camera-shares") return !state.error || shouldRetryCameraShare(0, state.error);
           if (queryKey[5] !== "camera" || queryKey[6] !== mode || (state.error && !isTemporaryCameraError(state.error))) return false;
           if (queryKey[7] === "events" && state.fetchStatus === "idle") scheduledEventReads.add(query);
           return true;
         },
       }, { cancelRefetch: false });
-    });
+    };
+    const stopSchedule = scheduleNetworkCenterRefresh(() => refresh(false));
+    let closed = false;
+    let waiting = false;
+    const stopBell = watchCameraBell(queryClient, { actorId, organizationId, buildingId, refresh: async () => {
+      if (waiting) return;
+      // Lượt đọc đang chạy có thể bắt đầu trước lúc có chuông. Đợi xong rồi lấy dữ liệu mới.
+      const pending = queryClient.getQueryCache().findAll({ queryKey: cameraKey, type: "active", fetchStatus: "fetching" })
+        .flatMap(query => query.promise ? [query.promise] : []);
+      if (pending.length) {
+        waiting = true;
+        await Promise.allSettled(pending);
+        waiting = false;
+      }
+      if (!closed) refresh(true);
+    } });
+    return () => { closed = true; stopSchedule(); stopBell(); };
   }, [enabled, blockingError, actorId, organizationId, buildingId, mode, queryClient]);
   const events = useMemo(() => {
     const rows = new Map<string, CameraEvent>();
