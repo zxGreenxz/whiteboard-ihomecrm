@@ -102,7 +102,9 @@ export function isInvoiceComponentMismatch(error: unknown): boolean {
     || (String(record.code ?? '').trim() === '55000' && String(record.message ?? '').trim().startsWith('Phân bổ kế toán chưa khớp hóa đơn'));
 }
 const LEGACY_REASONS: Record<string, readonly string[]> = {
-  '42501': ['Sổ quỹ cọc không thuộc tổ chức', 'Không có quyền tạo hợp đồng', 'Không có quyền ghi tiền cọc vào sổ đã chọn', 'Khách hàng không thuộc tổ chức'],
+  '42501': ['Sổ quỹ cọc không thuộc tổ chức', 'Không có quyền tạo hợp đồng', 'Không có quyền ghi tiền cọc vào sổ đã chọn', 'Khách hàng không thuộc tổ chức',
+    'Không có quyền tạo phiếu thu/chi cho toà này', 'Không có quyền tạo hạng mục thu/chi hạn chế',
+    'Quyền tạo phiếu trên toà đã bị thu hồi', 'Quyền tạo hạng mục hạn chế đã bị thu hồi'],
   '55000': ['Phiếu cọc được chọn không hợp lệ hoặc đã được dùng', 'Số tiền cọc phải lớn hơn 0', 'Phòng đang có hợp đồng hiệu lực',
     'Hợp đồng đang hiệu lực. Hãy xử lý qua luồng trả phòng hoặc thanh lý.',
     'Hợp đồng có tiền cọc, chứng từ hoặc hồ sơ nghiệp vụ liên quan. Cần giữ hợp đồng để đối chiếu.'],

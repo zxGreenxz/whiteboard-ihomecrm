@@ -11,6 +11,12 @@ describe('safe operation feedback', () => {
   it.each(['[OTHER_LOCKED] secret', 'SQL secret [CASHBOOK_CLOSED] chi tiết'])('không chuyển tiếp lỗi kỹ thuật %s', message => {
     expect(friendlyError({ code: 'P0001', message }).description).not.toContain('secret');
   });
+  it.each([
+    'Không có quyền tạo phiếu thu/chi cho toà này', 'Không có quyền tạo hạng mục thu/chi hạn chế',
+    'Quyền tạo phiếu trên toà đã bị thu hồi', 'Quyền tạo hạng mục hạn chế đã bị thu hồi',
+  ])('giữ lý do từ chối lập phiếu %s', message => {
+    expect(friendlyError({ code: '42501', message }).description).toBe(message);
+  });
   it.each([500,502,503,504])('treats HTTP %s without transport words as an unconfirmed result', status => {
     const result = friendlyError({status,message:'Internal Server Error'}, 'Chưa thu tiền', {operation:'thu tiền',financial:true});
     expect(result.outcome).toBe('unknown');

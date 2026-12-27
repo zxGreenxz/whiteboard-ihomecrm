@@ -83,6 +83,8 @@ export interface MemberAuthorization {
   version: number;
   isSelf: boolean;
   roleBindings: MemberRoleBinding[];
+  /** Chỉ đọc. Máy chủ cũ chưa trả phần làm hộ theo vai gốc. */
+  collaborationPermissions?: { sourceRoleId: string; permissionKey: string; scopeIds: string[] }[];
   overrides: MemberOverride[];
   cashbooksHeld: { cashbookId: string; name: string | null; kind: string }[];
   effectiveKeys: string[];

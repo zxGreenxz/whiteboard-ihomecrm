@@ -22,6 +22,22 @@ it('không hỏi sổ quỹ; phiếu sinh ra được báo đang ở Chưa chi',
   expect(H.sinh).toHaveBeenCalledWith({ period: '2026-12', buildingIds: ['b1'], accountId: null });
 });
 
+it('nêu rõ toà bị bỏ qua khi thiếu quyền lập', async () => {
+  H.sinh.mockResolvedValue({ created: 0, posted: 0, totalAmount: 0, voucherIds: [], skippedBuildings: ['Toà mẫu'] });
+  render(<SpecialFeeBatchDialog open onOpenChange={() => {}} period="2026-12" />);
+  fireEvent.click(screen.getByRole('button', { name: 'Sinh 1 phiếu' }));
+  await waitFor(() => expect(H.toast.info).toHaveBeenCalledWith('Bỏ qua phí không có quyền lập ở Toà mẫu.'));
+});
+
+it('vừa sinh vừa bỏ qua thì vẫn nêu tổng và nơi xem phiếu', async () => {
+  H.sinh.mockResolvedValue({ created: 1, posted: 0, totalAmount: 1000, voucherIds: ['v1'], skippedBuildings: ['Toà mẫu'] });
+  render(<SpecialFeeBatchDialog open onOpenChange={() => {}} period="2026-12" />);
+  fireEvent.click(screen.getByRole('button', { name: 'Sinh 1 phiếu' }));
+  await waitFor(() => expect(H.toast.info).toHaveBeenCalledWith(
+    'Đã sinh 1 phiếu, tổng 1.000đ. Phiếu nằm ở Chưa chi. Bỏ qua phí không có quyền lập ở Toà mẫu.',
+  ));
+});
+
 it('chưa đọc được phần xem trước thì khoá nút sinh và cho tải lại', () => {
   H.preview.isError = true;
   render(<SpecialFeeBatchDialog open onOpenChange={() => {}} period="2026-12" />);
