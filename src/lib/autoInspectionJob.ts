@@ -27,6 +27,20 @@ export function isAutoInspectionJob(row: unknown): boolean {
   return meta.success && meta.data.source_kind === "SYSTEM" && meta.data.sys_type?.system_key === "kiem_tra_nha";
 }
 
+// Máy giao việc nào chỉ giao một lần, trừ ba loại dưới đây (migration 20261227040306 và khoá của từng nguồn).
+const AFTER_DELETE: Record<string, string> = {
+  giu_cho: "Máy sẽ nhắc lại vào ngày làm việc sau nếu phòng vẫn đang giữ chỗ.",
+  thu_no: "Máy sẽ nhắc lại vào ngày làm việc sau nếu vẫn còn nợ.",
+  kiem_tra_nha: "Máy chỉ giao việc kiểm tra toà này trở lại sau lần kiểm tra đủ nhà kế tiếp.",
+};
+
+/** Xoá việc máy giao thì sau đó máy làm gì; việc người tạo ⇒ null. */
+export function machineJobDeleteNote(row: unknown): string | null {
+  const meta = sourceMeta.safeParse(row);
+  if (!meta.success || meta.data.source_kind !== "SYSTEM") return null;
+  return AFTER_DELETE[meta.data.sys_type?.system_key ?? ""] ?? "Máy sẽ không giao lại việc này.";
+}
+
 export const AUTO_INSPECTION_NOTE = "Việc này tự xong khi bạn hoàn tất lượt kiểm tra nhà";
 /** Lượt kiểm tra nhà bắt đầu từ thẻ tuyến ở Hôm nay. */
 export const INSPECTION_ENTRY_PATH = "/my-day";

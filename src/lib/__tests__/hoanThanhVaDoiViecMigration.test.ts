@@ -2,9 +2,10 @@
 // Đợt 2 «việc tự sinh vào Hôm nay» — phần D2A máy chủ:
 //   20261218120141_hoan_thanh_viec_qua_may_chu.sql   job_photos, complete_job_v1, chặn Xong thẳng việc máy giao / chụp theo bước
 //   20261218120143_doi_viec_co_ly_do.sql             dời việc, chủ quyết, chủ đổi hạn, hộp duyệt lý do, chặn sửa hạn, chặn xoá
+//   20261227040306_chu_xoa_viec_chua_xong.sql        chủ xoá được việc chưa xong; việc đã xong khoá với mọi người
 //
-// Chạy trên PGlite theo đúng thứ tự production: D1B → D1A → D1C (như boSinhViecHomNayMigration.test.ts) → D2A (hai lượt —
-// phải idempotent). Hàm đang chạy mà D2A gọi tới dựng từ thân migration trước đợt 1 (liveBeforeFix): v5_distance_m,
+// Chạy trên PGlite theo đúng thứ tự production: D1B → D1A → D1C (như boSinhViecHomNayMigration.test.ts) → D2A → luật xoá
+// (mỗi phần hai lượt — phải idempotent). Hàm đang chạy mà D2A gọi tới dựng từ thân migration trước đợt 1 (liveBeforeFix): v5_distance_m,
 // get_acceptance_geofence_config, job_photo_ok, v5_tick_from_job, jobs_stamp_completion_time, hai hàm Hermes
 // (hermes_task_action_write_v1, hermes_action_reason_v1). award_job_bonus là bản giả GIỮ ĐÚNG cổng của bản thật
 // (COMPLETED + người nhận = auth.uid() + job_photo_ok), chỉ đếm lần phát.
@@ -31,10 +32,11 @@ const C3 = mig("20261218103101_nghi_phep_giu_viec_va_hop_chu");
 const C4 = mig("20261218103103_bo_sinh_viec_chay_15_phut");
 const XONG = mig("20261218120141_hoan_thanh_viec_qua_may_chu");
 const DOI = mig("20261218120143_doi_viec_co_ly_do");
+const XOA = mig("20261227040306_chu_xoa_viec_chua_xong");
 
 function original(file: string, fn: string, tag = "$fn$") {
   const text = mig(file);
-  const start = text.indexOf("CREATE OR REPLACE FUNCTION public." + fn + "(");
+  const start = text.indexOf("CREATE OR REPLACE FUNCTION " + (fn.includes(".") ? fn : "public." + fn) + "(");
   const end = text.indexOf(tag + ";", start);
   if (start < 0 || end < 0) throw Error(fn);
   return text.slice(start, end + tag.length + 1);
@@ -533,6 +535,9 @@ beforeAll(async () => {
     await db.exec(XONG);
     await db.exec(DOI);
   }
+  // Migration ghim vân tay thân cũ của hàm giao việc, nên nạp đúng thân đang chạy trước nó.
+  await db.exec(original("20261218224742_hom_nay_gia_han_chuan_bi_phong_cham_ngay", "app_private.work_spawn_v1"));
+  for (let i = 0; i < 2; i++) await db.exec(XOA);
   await db.query("select set_config('request.jwt.claims', $1, false)", [JSON.stringify({ iss: ISS })]);
 }, 120_000);
 
@@ -604,6 +609,19 @@ describe("migration", () => {
       await expect(db.exec(body)).rejects.toMatchObject({ code: "55000" });
     } finally {
       await db.exec("rollback");
+    }
+  });
+
+  it("luật xoá dừng khi thân hàm đang chạy khác bản đã đọc", async () => {
+    for (const fn of ["jobs_delete_guard_v1()", "work_spawn_v1(uuid,text,text,uuid,uuid,uuid,text,text,date,int,jsonb)"]) {
+      await db.exec("begin");
+      try {
+        const than = await scalar<string>("select pg_get_functiondef(('app_private.' || $1)::regprocedure) as v", [fn]);
+        await db.exec(than.replace(/\bBEGIN\b/, "BEGIN /* phiên khác vừa sửa */"));
+        await expect(db.exec(XOA)).rejects.toMatchObject({ code: "55000" });
+      } finally {
+        await db.exec("rollback");
+      }
     }
   });
 
@@ -1143,7 +1161,7 @@ describe("2a.2 dời việc", () => {
 });
 
 describe("T2.8 Hermes khi đã bật Dời", () => {
-  it("sửa hạn qua deadlineDate ⇒ write_failed (P0001) → lý do crm_refused, hạn không đổi; sửa tên vẫn được; huỷ việc chủ giao ⇒ từ chối", async () => {
+  it("sửa hạn qua deadlineDate ⇒ write_failed (P0001) → lý do crm_refused, hạn không đổi; sửa tên vẫn được; nhân viên huỷ việc chủ giao ⇒ từ chối, chủ huỷ được", async () => {
     const j = await newJob({ creator: OWNER, assignee: MGR_A, deadline: "2027-03-10T17:00:00+07:00" });
     const w = await hermesWrite(OWNER, { kind: "write", action: "task.update", actorId: OWNER, jobId: j, job: { deadline: "2027-03-12T17:00:00+07:00" } });
     expect(w).toMatchObject({ kind: "write_failed", sqlstate: "P0001" });
@@ -1155,32 +1173,109 @@ describe("T2.8 Hermes khi đã bật Dời", () => {
     expect(t.kind).toBe("written");
     expect((await job(j)).title).toBe("Tên Hermes");
 
-    const c = await hermesWrite(OWNER, { kind: "write", action: "task.cancel", actorId: OWNER, jobId: j });
+    const c = await hermesWrite(MGR_A, { kind: "write", action: "task.cancel", actorId: MGR_A, jobId: j });
     expect(c).toMatchObject({ kind: "write_failed", sqlstate: "P0001" });
     expect(await hermesReason(c)).toBe("crm_refused");
     expect(await count("select 1 from public.jobs where id = $1", [j])).toBe(1);
+    expect((await hermesWrite(OWNER, { kind: "write", action: "task.cancel", actorId: OWNER, jobId: j })).kind).toBe("written");
+    expect(await count("select 1 from public.jobs where id = $1", [j])).toBe(0);
   });
 });
 
 describe("xoá việc khi đã bật Dời", () => {
-  it("việc máy giao, chủ giao, đã tới hạn không xoá được; việc tự tạo chưa tới hạn / chưa có hạn vẫn xoá; vai máy chủ không bị chặn", async () => {
+  const LATE = "2027-03-05T17:00:00+07:00";
+
+  it("nhân viên: việc máy giao, chủ giao, đã tới hạn không xoá được; việc tự tạo chưa tới hạn / chưa có hạn vẫn xoá; vai máy chủ không bị chặn", async () => {
     await today("2027-03-10");
     const sys = await newJob({ creator: OWNER, assignee: MGR_A, deadline: "2027-03-20T17:00:00+07:00", system: true });
     const owned = await newJob({ creator: OWNER, assignee: MGR_A, deadline: "2027-03-20T17:00:00+07:00" });
     const dueToday = await webCreate(MGR_A, MGR_A, "2027-03-10T23:00:00+07:00");
-    const overdue = await webCreate(MGR_A, MGR_A, "2027-03-05T17:00:00+07:00");
-    expect(await fail(webDelete(MGR_A, sys))).toMatchObject({ code: "P0001", hint: "job_rule:delete_assigned" });
-    expect(await fail(webDelete(OWNER, owned))).toMatchObject({ code: "P0001", hint: "job_rule:delete_assigned" });
-    expect(await fail(webDelete(MGR_A, dueToday))).toMatchObject({ code: "P0001", hint: "job_rule:delete_due" });
-    expect(await fail(webDelete(MGR_A, overdue))).toMatchObject({ code: "P0001", hint: "job_rule:delete_due" });
+    const overdue = await webCreate(MGR_A, MGR_A, LATE);
+    for (const id of [sys, owned]) expect(await fail(webDelete(MGR_A, id))).toMatchObject({ code: "P0001", hint: "job_rule:delete_assigned" });
+    for (const id of [dueToday, overdue]) expect(await fail(webDelete(MGR_A, id))).toMatchObject({ code: "P0001", hint: "job_rule:delete_due" });
     const later = await webCreate(MGR_A, MGR_A, "2027-03-11T08:00:00+07:00");
     const none = await webCreate(MGR_A, MGR_A, null);
     for (const id of [later, none]) expect((await webDelete(MGR_A, id)).rows).toHaveLength(1);
-    // Vai máy chủ (không JWT) và công ty chưa bật vẫn xoá như cũ.
+    // Vai máy chủ (không JWT) và công ty chưa bật vẫn xoá như cũ, kể cả việc đã xong.
     await db.query("delete from public.jobs where id = $1", [sys]);
     expect(await count("select 1 from public.jobs where id = $1", [sys])).toBe(0);
     const x = await newJob({ org: ORG2, creator: OWNER2, assignee: MGR2, deadline: "2027-03-01T17:00:00+07:00" });
-    expect((await webDelete(OWNER2, x)).rows).toHaveLength(1);
+    const xDone = await newJob({ org: ORG2, creator: OWNER2, assignee: MGR2, deadline: null });
+    await webComplete(MGR2, xDone);
+    for (const id of [x, xDone]) expect((await webDelete(MGR2, id)).rows).toHaveLength(1);
+  });
+
+  it("chủ: xoá được mọi việc chưa xong, kể cả việc máy giao, chủ giao và đã quá hạn; chủ công ty khác không chạm được", async () => {
+    await today("2027-03-10");
+    const ids = [
+      await newJob({ creator: OWNER, assignee: MGR_A, deadline: LATE, system: true }),
+      await newJob({ creator: OWNER, assignee: MGR_A, deadline: LATE }),
+      await newJob({ creator: OWNER, assignee: null, deadline: "2027-03-20T17:00:00+07:00", system: true }),
+      await webCreate(MGR_A, MGR_A, LATE),
+      await webCreate(MGR_A, MGR_A, null),
+    ];
+    for (const id of ids) {
+      expect((await webDelete(OWNER2, id)).rows).toHaveLength(0);
+      expect((await webDelete(OWNER, id)).rows).toHaveLength(1);
+    }
+    expect(await count("select 1 from public.jobs where id = any($1::uuid[])", [ids])).toBe(0);
+  });
+
+  it("việc đã xong: chủ và nhân viên đều không xoá được, kể cả việc tự tạo không đặt hạn", async () => {
+    await today("2027-03-10");
+    const own = await webCreate(MGR_A, MGR_A, null);
+    await webComplete(MGR_A, own);
+    const owned = await newJob({ creator: OWNER, assignee: MGR_A, deadline: LATE });
+    await db.query("update public.jobs set status = 'COMPLETED', completion_time = now() where id = $1", [owned]);
+    for (const id of [own, owned]) {
+      for (const uid of [OWNER, MGR_A]) {
+        expect(await fail(webDelete(uid, id))).toMatchObject({
+          code: "P0001",
+          hint: "job_rule:delete_completed",
+          message: expect.stringContaining("Việc đã xong không xoá được"),
+        });
+      }
+    }
+    expect(await count("select 1 from public.jobs where id = any($1::uuid[])", [[own, owned]])).toBe(2);
+  });
+
+  it("chủ xoá việc kiểm tra nhà: sổ nguồn ghi ai xoá, ngày nào; máy không giao lại cho tới sau lượt kiểm tra đủ nhà kế tiếp", async () => {
+    await flags(ORG, { autogen: true, inspection_jobs: true });
+    const open = async () => (await inspectionJob(B.A1)).filter((j) => j.status === "IN_PROGRESS");
+    const quet = async (d: string, hm?: string) => {
+      await today(d);
+      await run(ORG, at(d, hm));
+    };
+    await quet("2027-03-10");
+    const [viec] = await open();
+    const ma = await scalar<string>("select code as v from public.jobs where id = $1", [viec.id]);
+    expect(await fail(webDelete(MGR_A, viec.id))).toMatchObject({ hint: "job_rule:delete_assigned" });
+    expect((await webDelete(OWNER, viec.id)).rows).toHaveLength(1);
+    const nguon = async () =>
+      (
+        await db.query<Json>(
+          "select state, close_reason, job_id, meta from public.job_sources where source_ref_id = $1 and close_reason = 'OWNER_DELETED'",
+          [B.A1],
+        )
+      ).rows;
+    const dau = [
+      {
+        state: "SYSTEM_CLOSED",
+        close_reason: "OWNER_DELETED",
+        job_id: null,
+        meta: expect.objectContaining({ owner_deleted_on: "2027-03-10", owner_deleted_by: OWNER, job_code: ma }),
+      },
+    ];
+    expect(await nguon()).toEqual(dau);
+    await quet("2027-03-10", "09:00");
+    await quet("2027-03-11");
+    await quet("2027-03-17");
+    expect(await open()).toEqual([]);
+    expect(await nguon()).toEqual(dau);
+    await fullDone(B.A1, "2027-03-17");
+    await quet("2027-03-24");
+    expect(await open()).toHaveLength(1);
+    await flags(ORG, { autogen: false, inspection_jobs: false });
   });
 });
 

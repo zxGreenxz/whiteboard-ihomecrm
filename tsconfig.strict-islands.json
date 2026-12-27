@@ -861,6 +861,7 @@
     "src/components/tasks/JobCaptureCamera.tsx",
     "src/components/tasks/TaskCompleteDialog.tsx",
     "src/components/tasks/TaskCreateDialog.tsx",
+    "src/components/tasks/TaskDeleteDialog.tsx",
     "src/components/tasks/TaskDetailDialog.tsx",
     "src/components/tasks/TaskEditDialog.tsx",
     "src/components/tasks/TaskFiltersPanel.tsx",

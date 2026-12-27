@@ -7,16 +7,6 @@ import { ClipboardList, Plus, SlidersHorizontal, Search, AlertTriangle } from "l
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { SkeletonBar } from "@/components/loading/LoadingState";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
 import { useJobs, useDeleteJob } from "@/hooks/useJobs";
 import { useAuth } from "@/hooks/useAuth";
 import { useIsMobile, usePhoneViewport } from "@/hooks/use-mobile";
@@ -32,6 +22,7 @@ import TaskDetailDialog from "@/components/tasks/TaskDetailDialog";
 import TaskEditDialog from "@/components/tasks/TaskEditDialog";
 import TaskNotesDialog from "@/components/tasks/TaskNotesDialog";
 import TaskCompleteDialog from "@/components/tasks/TaskCompleteDialog";
+import TaskDeleteDialog from "@/components/tasks/TaskDeleteDialog";
 import type { TaskFilters, JobWithRelations } from "@/types/jobs";
 import { defaultTaskFilters } from "@/types/jobs";
 import { sortJobs, defaultTaskSort, type TaskSort } from "@/lib/taskSort";
@@ -82,7 +73,7 @@ function TaskManagementDesktopPage({ onBack }: { onBack: () => void }) {
   const [isEditOpen, setIsEditOpen] = useState(false);
   const [isNotesOpen, setIsNotesOpen] = useState(false);
   const [completeTarget, setCompleteTarget] = useState<JobWithRelations | null>(null);
-  const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<JobWithRelations | null>(null);
   const pagination = usePagination(isMobile ? 50 : 20);
 
   // Data hooks
@@ -210,15 +201,9 @@ function TaskManagementDesktopPage({ onBack }: { onBack: () => void }) {
     setIsNotesOpen(true);
   };
 
-  const handleDelete = (id: string) => {
-    setDeleteTarget(id);
-  };
-
-  const handleConfirmDelete = () => {
-    if (deleteTarget) {
-      deleteJob.mutate(deleteTarget);
-      setDeleteTarget(null);
-    }
+  const handleConfirmDelete = (job: JobWithRelations) => {
+    deleteJob.mutate(job.id);
+    setDeleteTarget(null);
   };
 
   const handleApplyFilters = () => {
@@ -277,7 +262,7 @@ function TaskManagementDesktopPage({ onBack }: { onBack: () => void }) {
             ? () => {
                 if (selectedJob) {
                   setIsDetailOpen(false);
-                  handleDelete(selectedJob.id);
+                  setDeleteTarget(selectedJob);
                 }
               }
             : undefined
@@ -319,25 +304,7 @@ function TaskManagementDesktopPage({ onBack }: { onBack: () => void }) {
           setSelectedJob(null);
         }}
       />
-      <AlertDialog open={!!deleteTarget} onOpenChange={(open) => !open && setDeleteTarget(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Xác nhận xoá</AlertDialogTitle>
-            <AlertDialogDescription>
-              Bạn có chắc chắn muốn xoá công việc này không?
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Huỷ</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={handleConfirmDelete}
-              className="bg-red-500 hover:bg-red-600 text-white"
-            >
-              Xoá
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <TaskDeleteDialog job={deleteTarget} onClose={() => setDeleteTarget(null)} onConfirm={handleConfirmDelete} />
     </>
   );
 
@@ -462,7 +429,7 @@ function TaskManagementDesktopPage({ onBack }: { onBack: () => void }) {
           onComplete={handleRequestComplete}
           onEdit={handleEdit}
           onAddNotes={handleAddNotes}
-          onDelete={handleDelete}
+          onDelete={setDeleteTarget}
           pagination={{
             page: pagination.page,
             pageSize: pagination.pageSize,

@@ -18,7 +18,7 @@ còn Edge Function (Deno), `services/` và `infra/` nằm ngoài hoàn toàn.
 |---|---|
 | RPC được gọi từ mã nguồn | 457 |
 | Hàm trong catalog (public + api) | 1830 |
-| File mã nguồn đã quét | 3809 |
+| File mã nguồn đã quét | 3811 |
 | SECURITY DEFINER | 421 |
 | **Gọi mà server KHÔNG CÓ** | **0** |
 
