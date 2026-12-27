@@ -1,3 +1,7 @@
+import { canRoundContract, debtForInvoice, previousMonths, totalDue, type ContractDebt } from '@/lib/contractCollection';
+import { contractDuplicate } from '@/lib/contractCollectionRpc';
+import { DebtNotice } from '@/components/invoices/DebtNotice';
+import { ContractAllocation } from '@/components/invoices/ContractAllocation';
 import type { TransferDraft } from '@/lib/bank-reconcile/transfer';
 import { useEffect, useRef, useState } from 'react';
 import { quickCollectFailureMessage } from '@/lib/quickCollectFeedback';
@@ -11,6 +15,7 @@ import {
   fmtBillingMonth,
   fmtFull,
   fmtShort,
+  todayISO,
   remainingOf,
   repCustomer,
   telUrl,
@@ -58,6 +63,9 @@ import type { InvoiceWithRelations } from '@/types/invoice';
 
 interface Props {
   initial?: TransferDraft;
+  contractDebts?: ContractDebt[];
+  contractStatus?: 'loading' | 'failed' | 'ready';
+  retryContractDebts?: () => void;
   invoice: InvoiceWithRelations | null;
   show: boolean;
   /** keypad = mở từ nút "Thu 1P" (sheet gọn); view = tap ô (sheet đầy đủ). */
@@ -75,6 +83,9 @@ interface Props {
 
 export function CollectDrawer({
   initial,
+  contractDebts: latestDebts,
+  contractStatus,
+  retryContractDebts,
   invoice,
   show,
   mode,
@@ -133,7 +144,17 @@ export function CollectDrawer({
   const checkingRef = useRef(false);
   const writingRef = useRef(false);
   const [writing, setWriting] = useState(false);
-  const remaining = invoice ? remainingOf(invoice) : 0;
+  // Khi danh sách phòng đổi, lần đọc mới có thể chưa có dữ liệu. Chỉ giữ
+  // số mặc định của đúng tờ đang mở, tuyệt đối không lấy nợ của phòng khác.
+  const reading = !!invoice?.contract_id && (contractStatus === 'loading' || contractStatus === 'failed');
+  const lastReady = useRef<{ id: string; debts?: ContractDebt[] } | null>(null);
+  useEffect(() => {
+    if (!invoice || lastReady.current?.id !== invoice.id) lastReady.current = null;
+    if (invoice && !reading) lastReady.current = { id: invoice.id, debts: latestDebts };
+  }, [invoice, reading, latestDebts]);
+  const previous = invoice && lastReady.current?.id === invoice.id ? lastReady.current : null;
+  const contractDebts = reading ? previous?.debts : latestDebts;
+  const remaining = !invoice ? 0 : contractDebts ? totalDue(contractDebts) : remainingOf(invoice);
 
   useEffect(() => {
     amountAckRef.current = null;
@@ -166,8 +187,9 @@ export function CollectDrawer({
 
   // Tên sổ thối org-scoped theo HĐ đang mở (invoice đã chắc chắn non-null tại đây).
   const changeAccountName = changeAccountNameFor(invoice);
-  const allowRounding = !loadingItems && !itemsError
-    && deriveInvoiceDepositDue({ ...invoice, invoice_items: lazyItems }) === 0;
+  const contractIssue = !invoice.contract_id ? null : contractStatus === 'loading' ? 'Đang kiểm tra các tháng còn nợ…'
+    : contractStatus === 'failed' ? 'Chưa tải được công nợ của hợp đồng. Tải lại trước khi thu.'
+    : contractDebts?.length === 0 && collectStatus(invoice) !== 'paid' ? 'Hợp đồng đã hết nợ.' : null;
   const st = collectStatus(invoice);
   const meta = STATUS_META[st];
   const rep = repCustomer(invoice);
@@ -185,7 +207,27 @@ export function CollectDrawer({
   const enteredVal = pristine
     ? Math.max(0, Math.round(remaining))
     : (parseInt(entered, 10) || 0) * 1000;
-  const blocked = blockedInvoices.current.has(invoice.id);
+  const applied = compact ? Math.min(remaining, enteredVal - (changeAmount ?? 0))
+    : (payState?.total ?? remaining) - (payState?.payload?.changeAmount ?? 0);
+  const allowRounding = !loadingItems && !itemsError && (contractDebts
+    ? canRoundContract(contractDebts, applied)
+    : deriveInvoiceDepositDue({ ...invoice, invoice_items: lazyItems }) === 0);
+  const residual = remaining - applied;
+  const prior = previousMonths(contractDebts ?? [], invoice.billing_month);
+  const current = debtForInvoice(contractDebts, invoice.id, invoice.status, remainingOf(invoice));
+  const allocation = contractIssue ? <div role="status" className="pf-hint px-4">
+      {contractIssue}
+      {contractStatus === 'failed' && retryContractDebts &&
+        <button type="button" className="ml-2 font-semibold underline" onClick={retryContractDebts}>Thử lại</button>}
+    </div>
+    : contractDebts?.length ? <div className="px-4">
+      <DebtNotice rows={prior} current={current} throughMonth={invoice.billing_month} />
+      {canRecordPayment && st !== 'paid' &&
+        <ContractAllocation rows={contractDebts} amount={applied}
+          rounding={allowRounding && residual > 0 && residual < 10000 ? residual : 0} />}
+    </div> : null;
+  const blocked = !!contractIssue || blockedInvoices.current.has(invoice.id);
+  const showForm = !contractIssue || (reading && !!previous);
   const busy = writing || checkingDup || isCollecting || uploading || deletePayment.isPending || asking;
   const closeWhenIdle = () => { if (!busy && !writingRef.current && !checkingRef.current) onClose(); };
   const reportFailure = (error:unknown) => {
@@ -202,7 +244,10 @@ export function CollectDrawer({
       return false;
     }
     if (!result.ok.includes(invoice.id)) {reportFailure(new TypeError('Unconfirmed invoice collection'));return false;}
-    toast.success(`Đã ghi nhận khoản thu cho hóa đơn ${invoice.invoice_number || fullCode}.`);
+    toast.success(result.transfers?.some(row => row.recovered)
+      ? 'Đã xác nhận lần thu trước. Không tạo khoản thu mới.'
+      : contractDebts ? 'Đã ghi nhận khoản thu cho hợp đồng.'
+      : `Đã ghi nhận khoản thu cho hóa đơn ${invoice.invoice_number || fullCode}.`);
     reconcileAfterPayment(() => reconcile?.afterSave(invoice.organization_id, result.transfers));
     return true;
   };
@@ -211,7 +256,7 @@ export function CollectDrawer({
    * LỰC cùng tổng tiền trong 30 phút ⇒ hỏi lại, nêu giờ thu + người thu. Không đọc
    * được lịch sử thu thì dừng và yêu cầu tải lại để tránh ghi nhận trùng.
    */
-  const guardDuplicate = async (grossAmount: number, run: (timing: ReturnType<typeof startCollectionTiming>) => Promise<void>) => {
+  const guardDuplicate = async (grossAmount: number, run: (timing: ReturnType<typeof startCollectionTiming>, confirmed?: boolean) => Promise<void>, day = todayISO()) => {
     if (checkingRef.current || writingRef.current || blocked) return;
     const timing = startCollectionTiming('drawer');
     checkingRef.current = true;
@@ -222,6 +267,7 @@ export function CollectDrawer({
       const recent = await fetchRecentInvoiceCollections([invoice.id]);
       const dup = findRecentDuplicateCollection(recent, grossAmount, Date.now());
       if (dup) question = duplicateCollectionQuestion(dup);
+      if (contractDebts) question = (await contractDuplicate(invoice.id, day, grossAmount)) ?? question;
     } catch (e) {
       console.error('Recent invoice collection check failed', e);
       setFailure('Chưa kiểm tra được các khoản thu gần đây. Tải lại hóa đơn để tránh ghi nhận trùng.');
@@ -231,13 +277,13 @@ export function CollectDrawer({
       setCheckingDup(false);
     }
     if (question) {
-      setDupAsk({ question, run: () => run(startCollectionTiming('drawer')) });
+      setDupAsk({ question, run: () => run(startCollectionTiming('drawer'), true) });
       return;
     }
     await run(timing);
   };
 
-  const collectKeypad = async (timing: ReturnType<typeof startCollectionTiming>) => {
+  const collectKeypad = async (timing: ReturnType<typeof startCollectionTiming>, duplicateConfirmed = false) => {
     if (writingRef.current || blocked) return;
     writingRef.current = true; setWriting(true);
     try {
@@ -245,13 +291,14 @@ export function CollectDrawer({
         enteredVal > remaining || (changeAmount ?? 0) > 0
           ? await collect({
               invoice,
+              contractDebts, duplicateConfirmed,
               allowRounding,
               lines: [{ method: 'TM' as const, amount: enteredVal }],
               keepAsCredit: keepAsCredit && !!invoice.contract_id,
               changeAmount: keepAsCredit ? undefined : changeAmount ?? undefined,
               notes: noteDraft,
             })
-          : await collect({ invoice, amount: enteredVal, notes: noteDraft, allowRounding });
+          : await collect({ invoice, contractDebts, duplicateConfirmed, amount: enteredVal, notes: noteDraft, allowRounding });
       if (readOutcome(res)) {
         onClose();
         timing.feedbackShown();
@@ -260,18 +307,18 @@ export function CollectDrawer({
       reportFailure(e);
     } finally {writingRef.current=false;setWriting(false);}
   };
-  const guardAmount = async (gross: number, credit: boolean, run: Parameters<typeof guardDuplicate>[1]) => {
+  const guardAmount = async (gross: number, credit: boolean, run: Parameters<typeof guardDuplicate>[1], day = todayISO()) => {
     if (busy || checkingRef.current || writingRef.current || blocked) return;
     const question = largeOverpayQuestion(gross, remaining, credit);
     const fingerprint = JSON.stringify([invoice.id, gross, remaining, credit]);
     if (question && amountAckRef.current !== fingerprint) {
       setDupAsk({ question, tender: customerTenderLabel(gross), run: () => {
         amountAckRef.current = fingerprint;
-        return guardDuplicate(gross, run);
+        return guardDuplicate(gross, run, day);
       } });
       return;
     }
-    await guardDuplicate(gross, run);
+    await guardDuplicate(gross, run, day);
   };
 
   const submitKeypad = async () => {
@@ -344,10 +391,10 @@ export function CollectDrawer({
   // Chứng từ đã chọn phải tải thành công trước khi ghi nhận khoản thu.
   const submitPayForm = (payload: PayFormSubmit) => {
     const gross = payload.lines.reduce((s, l) => s + (Number(l.amount) || 0), 0);
-    return guardAmount(gross, !!payload.keepAsCredit, timing => runPayForm(payload, timing));
+    return guardAmount(gross, !!payload.keepAsCredit, (timing, confirmed) => runPayForm(payload, timing, confirmed), payload.paymentDate);
   };
 
-  const runPayForm = async ({ lines, keepAsCredit, changeAmount, paymentDate, receiptFile }: PayFormSubmit, timing: ReturnType<typeof startCollectionTiming>) => {
+  const runPayForm = async ({ lines, keepAsCredit, changeAmount, paymentDate, receiptFile }: PayFormSubmit, timing: ReturnType<typeof startCollectionTiming>, duplicateConfirmed = false) => {
     if (writingRef.current || blocked) return;
     writingRef.current=true;setWriting(true);setReceiptError('');
     try {
@@ -369,6 +416,7 @@ export function CollectDrawer({
       }
       const result = await collect({
         invoice,
+        contractDebts, duplicateConfirmed,
         allowRounding,
         lines,
         keepAsCredit,
@@ -463,7 +511,8 @@ export function CollectDrawer({
               </div>
             </div>
             <CustomerCreditRefund contractId={invoice.contract_id} buildingId={invoice.building_id} />
-            {keypad}
+            {allocation}
+            {showForm && keypad}
             <div className="is-note">
               <div className="ib-lbl">Ghi chú</div>
               <NoteEditor value={noteDraft} onChange={setNoteDraft} />
@@ -496,6 +545,7 @@ export function CollectDrawer({
           </div>
 
           <InvoiceDetailCard invoice={invoice} collectors={collectors} items={lazyItems} />
+          {allocation}
           <CustomerCreditRefund contractId={invoice.contract_id} buildingId={invoice.building_id} />
 
           {getInvoiceEditMode(invoice) === 'adjustment' && <div className="is-note">
@@ -513,8 +563,9 @@ export function CollectDrawer({
                 <NoteEditor value={noteDraft} onChange={setNoteDraft} onBlur={saveNote} />
                 {getInvoiceEditMode(invoice) !== 'draft' && <p className="text-xs text-muted-foreground">Ghi chú này được lưu cùng khoản thu khi bấm Thu.</p>}
               </div>
-              {loadingItems || itemsError ? itemsStatus : receivingStatus ?? <CollectPayForm
+              {!showForm ? null : loadingItems || itemsError ? itemsStatus : receivingStatus ?? <CollectPayForm
                 key={invoice.id}
+                contractTotal={contractDebts ? remaining : undefined}
                 initial={initial}
                 probe={show && !blocked ? { org: invoice.organization_id, invoiceId: invoice.id, paid: invoice.paid_amount ?? 0 } : undefined}
                 remaining={remaining}
@@ -526,7 +577,7 @@ export function CollectDrawer({
                 onChange={setPayState}
                 validationAttempt={validationAttempt}
                 receiptError={receiptError}
-                disabled={busy || blocked}
+                disabled={busy || blockedInvoices.current.has(invoice.id)}
               />}
             </>
           )}

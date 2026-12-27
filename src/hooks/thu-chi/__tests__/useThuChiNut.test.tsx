@@ -74,7 +74,7 @@ describe('lamMoiThuChi', () => {
       ['accounts-with-balance'], ['cash-flow-by-day'],
       ['manager-salary', '2026-11-01'], ['salary-pending-payouts'], ['manager-salary-payouts'],
       ['commission-interventions'], ['contract-commission-followups'], ['existing-commission-vouchers'], ['commission-voucher-facts', 'v1'],
-      ['period-fee-status'], ['invoices'], ['invoice', 'hd'], ['invoice-history', 'hd'], ['payments'], ['unpaid-invoices'],
+      ['room-transfer-electric', 'toa', 'hop-dong'], ['period-fee-status'], ['invoices'], ['invoice', 'hd'], ['invoice-history', 'hd'], ['payments'], ['unpaid-invoices'],
       ['contract-settlement', 'lifecycle'], ['contract-settlement', 'vouchers'], ['termination-refund-facts', 'v1'], ['pending-terminations'],
       ['reservation-settlements'], ['deposit-dashboard'], ['deposit-breakdown'], ['cash-handovers'], ['handover-vouchers', 'bg'],
       ['profit-ledger'], ['shared-fund'], ['monthly-building-profit'], ['settlement-report'],

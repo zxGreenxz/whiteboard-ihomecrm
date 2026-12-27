@@ -1,3 +1,4 @@
+import { DebtNotice } from '@/components/invoices/DebtNotice';
 import { parsePublicInvoice, publicInvoiceOverdue, publicInvoiceTicket, type PublicPayload } from '@/lib/publicInvoicePayload';
 import { PublicRequestError, publicFailure } from '@/lib/publicFeedback';
 import { useParams } from 'react-router-dom';
@@ -251,7 +252,7 @@ export default function PublicContractInvoicePage() {
           <CardHeader className="pb-3">
             <div className="flex items-center justify-between">
               <CardTitle className="text-base">Thông tin hoá đơn</CardTitle>
-              <Badge variant={stat.variant}>{stat.label}</Badge>
+              <Badge variant={stat.variant}>{invoice.status === 'PAID' && data.prior_debts?.length ? 'Đã trả tháng này' : stat.label}</Badge>
             </div>
           </CardHeader>
           <CardContent>
@@ -416,7 +417,8 @@ export default function PublicContractInvoicePage() {
               </span>
             </div>
 
-            {invoice.status === 'PAID' && (
+            <DebtNotice rows={data.prior_debts ?? []} current={Math.max(0, outstanding)} />
+            {invoice.status === 'PAID' && !data.prior_debts?.length && (
               <Alert className="bg-green-50 border-green-200 mt-2">
                 <CheckCircle className="h-4 w-4 text-green-600" />
                 <AlertDescription className="text-green-800 text-sm">

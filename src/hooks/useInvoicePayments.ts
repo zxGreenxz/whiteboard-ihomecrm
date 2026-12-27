@@ -73,6 +73,8 @@ export const useRecordPaymentRPC = () => {
     },
     onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      queryClient.invalidateQueries({ queryKey: ['contract-collection-debts'] });
+      queryClient.invalidateQueries({ queryKey: ['room-transfer-electric'] });
       queryClient.invalidateQueries({ queryKey: ['invoice-rounding-report'] });
       queryClient.invalidateQueries({ queryKey: ['invoice'] });
       // Thẻ Thanh toán & phiếu thu ở chi tiết hoá đơn đọc phiếu qua key này —
@@ -96,9 +98,11 @@ export const useRecordPaymentRPC = () => {
       });
     },
     onError: (error: Error) => {
+      // Máy khác có thể vừa thu xong. Đọc lại kế hoạch cả hợp đồng trước lượt kế.
+      void queryClient.invalidateQueries({ queryKey: ['contract-collection-debts'] });
       // Đối chiếu kết luận lần thu trước đã ghi (còn hiệu lực hoặc đã hoàn tác): hoá đơn trên màn đang cũ.
       if (error instanceof PriorCollectionSettledError) {
-        for (const queryKey of [['invoices'], ['invoice'], ['payments'], ['invoice-payments-summary'], ['invoice-vouchers']]) queryClient.invalidateQueries({ queryKey });
+        for (const queryKey of [['invoices'], ['room-transfer-electric'], ['invoice'], ['payments'], ['invoice-payments-summary'], ['invoice-vouchers']]) queryClient.invalidateQueries({ queryKey });
       }
       toast({
         variant: 'destructive',
@@ -171,6 +175,8 @@ export const useRecordRefundRPC = () => {
     },
     onSuccess: (receipt) => {
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      queryClient.invalidateQueries({ queryKey: ['contract-collection-debts'] });
+      queryClient.invalidateQueries({ queryKey: ['room-transfer-electric'] });
       queryClient.invalidateQueries({ queryKey: ['invoice'] });
       queryClient.invalidateQueries({ queryKey: ['invoice-vouchers'] });
       queryClient.invalidateQueries({ queryKey: ['payments'] });
@@ -187,7 +193,7 @@ export const useRecordRefundRPC = () => {
     },
     onError: (error: Error) => {
       const already = error instanceof FinancialAlreadyRecordedError;
-      if (already) for (const queryKey of [['invoices'], ['invoice'], ['invoice-vouchers'], ['income-expenses'], ['invoice-payments-summary']]) queryClient.invalidateQueries({ queryKey });
+      if (already) for (const queryKey of [['invoices'], ['room-transfer-electric'], ['invoice'], ['invoice-vouchers'], ['income-expenses'], ['invoice-payments-summary']]) queryClient.invalidateQueries({ queryKey });
       // Máy chủ từ chối vì hết phần dư thì số trong hộp đã cũ: đọc lại dù lỗi gì.
       queryClient.invalidateQueries({ queryKey: ['invoice-refundable'] });
       toast({

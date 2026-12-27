@@ -40,6 +40,18 @@ const nutHoan = () => screen.queryByRole('button', { name: 'Hoàn trả khách' 
 beforeEach(() => { Object.assign(h, { dienThoai: false, quyen: true, hoaDon: hoaDon(), tra: [], loi: null }); h.hoi.mockClear(); });
 afterEach(cleanup);
 
+it.each([false, true])('xem chi tiết trên điện thoại %s, lỗi đọc cờ thì thử lại tại chỗ',async dienThoai=>{
+  h.dienThoai=dienThoai;
+  h.hoaDon=hoaDon({organization_id:'org',contract_id:'contract'});
+  h.loi=new TypeError('Failed to fetch');
+  ve();
+  const message=await screen.findByText(/Chưa tải được nợ các tháng trước/,{},CHO);
+  h.loi=null;
+  fireEvent.click(message.querySelector('button')!);
+  await waitFor(()=>expect(screen.queryByText(/Chưa tải được nợ các tháng trước/)).toBeNull(),CHO);
+  expect(h.hoi.mock.calls.filter(([key])=>key==='get_contract_collection_flags_v1')).toHaveLength(2);
+});
+
 it.each([['máy tính', false], ['điện thoại', true]])('%s: hoá đơn Đã thanh toán còn dư thì có nút Hoàn trả khách', async (_, dienThoai) => {
   h.dienThoai = dienThoai; h.tra = phan({ refundable: 300 }); ve();
   await waitFor(() => expect(nutHoan()).toBeTruthy(), CHO);

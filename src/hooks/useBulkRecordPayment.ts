@@ -1,3 +1,4 @@
+import { canRoundContract, contractTender, depositDue, totalDue, type ContractDebt } from '@/lib/contractCollection';
 import {financialReadNumber} from '@/lib/financialReadValidation';
 import {runDurableCollection,reconcilePendingCollection,PriorCollectionSettledError} from '@/lib/pendingCollection';
 import {lookupPendingCollection} from '@/lib/collectionRecovery';
@@ -49,6 +50,8 @@ export interface BulkPaymentItem {
   rounding_account_id?: string | null;
   /** Caller-owned stable key. The hook also caches one when omitted. */
   idempotency_key?: string;
+  contractDebts?: ContractDebt[];
+  duplicateConfirmed?: boolean;
 }
 
 export interface BulkPaymentParams {
@@ -81,6 +84,8 @@ interface PreparedAttempt {
 const itemFingerprint = (paymentDate: string, item: BulkPaymentItem): string => JSON.stringify({
   payment_date: paymentDate,
   invoice_id: item.invoice_id,
+  debts: item.contractDebts,
+  confirmed: item.duplicateConfirmed,
   amount_tm: item.amount_tm,
   amount_tk: item.amount_tk,
   amount_tt: item.amount_tt,
@@ -165,7 +170,7 @@ export const useBulkRecordPayment = (options?: {silentFeedback?:boolean}) => {
 
             const totalAmount = financialReadNumber(invoice.total_amount);
             const paidAmount = financialReadNumber(invoice.paid_amount);
-            const remaining = Math.max(totalAmount - paidAmount, 0);
+            const remaining = item.contractDebts ? totalDue(item.contractDebts) : Math.max(totalAmount - paidAmount, 0);
             const grossTotal = grossLines.reduce((sum, line) => sum + line.gross_amount, 0);
             const overpay = Math.max(grossTotal - remaining, 0);
             const overpayPolicy = deriveOverpayPolicy({
@@ -210,7 +215,7 @@ export const useBulkRecordPayment = (options?: {silentFeedback?:boolean}) => {
             );
 
             const allowRounding = (Number(item.rounding_amount) || 0) > 0
-              && deriveInvoiceDepositDue(invoice) === 0;
+              && (item.contractDebts ? canRoundContract(item.contractDebts, grossTotal - actualChange) : deriveInvoiceDepositDue(invoice) === 0);
             if (
               actualChange > 0
               && !keepAsCredit
@@ -233,6 +238,7 @@ export const useBulkRecordPayment = (options?: {silentFeedback?:boolean}) => {
                 throw new Error(`Sổ nhận ${line.payment_method} phải là sổ quỹ thật`);
               }
               return {
+                ...(index === 0 ? contractTender(item.contractDebts, item.duplicateConfirmed) : {}),
                 payment_method: line.payment_method,
                 gross_amount: line.gross_amount,
                 account_id: accountId,
@@ -267,7 +273,7 @@ export const useBulkRecordPayment = (options?: {silentFeedback?:boolean}) => {
               receipt_image_url: item.receipt_image_url ?? null,
               expected_paid_amount: paidAmount,
               invoice_total_amount: totalAmount,
-              deposit_due: deriveInvoiceDepositDue(invoice),
+              deposit_due: item.contractDebts ? depositDue(item.contractDebts) : deriveInvoiceDepositDue(invoice),
               has_contract: !!invoice.contract_id,
             };
             planInvoiceCollection(request);
@@ -317,6 +323,8 @@ export const useBulkRecordPayment = (options?: {silentFeedback?:boolean}) => {
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      queryClient.invalidateQueries({ queryKey: ['contract-collection-debts'] });
+      queryClient.invalidateQueries({ queryKey: ['room-transfer-electric'] });
       queryClient.invalidateQueries({ queryKey: ['invoice-rounding-report'] });
       queryClient.invalidateQueries({ queryKey: ['invoice'] });
       queryClient.invalidateQueries({ queryKey: ['payments'] });

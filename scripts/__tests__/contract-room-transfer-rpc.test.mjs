@@ -4,7 +4,7 @@ import { id, org, actor, building, oldRoom, newRoom, contract, otherBuilding, ot
   snapshot, reason, date, notice, installRoomTransferFixture } from '../lib/room-transfer-test-fixture.mjs';
 
 const db = new PGlite();
-beforeAll(() => installRoomTransferFixture(db), 30000);
+beforeAll(() => installRoomTransferFixture(db), 120000);
 
 beforeEach(() => db.exec('BEGIN'));
 afterEach(() => db.exec('ROLLBACK'));

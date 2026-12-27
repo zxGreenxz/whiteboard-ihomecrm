@@ -161,6 +161,15 @@ describe("buildPreviousDebtByContract — nợ cũ + carry-over", () => {
     previous_debt_sources: srcs as never,
     room: { id: "r", name: "101" }, building: { id: "b", name: "B" },
   });
+  it("chỉ bỏ nguyên tờ còn cọc, vẫn cho chép tờ thường", () => {
+    const m = buildPreviousDebtByContract([
+      { ...inv("coc", "c1", 3_000_000, 1_250_000),
+        invoice_items: [{ id: "a", type: "OTHER", description: "Cọc", accounting_class: "DEPOSIT", amount: 2_400_000 }] },
+      inv("thuong", "c1", 350_000, 0),
+    ]);
+    expect(m.get("c1")).toMatchObject({ total: 350_000, sources: [{ type: "invoice", id: "thuong", amount: 350_000 }] });
+  });
+
   it("HĐ đã bị HĐ khác carry-over thì KHÔNG tính nữa", () => {
     const m = buildPreviousDebtByContract([
       inv("i1", "c1", 500000, 0),

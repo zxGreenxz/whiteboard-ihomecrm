@@ -97,6 +97,11 @@ const STORE = ['activate', 'read_connection', 'restrict_connection', 'renew_conn
   'dispatch_refresh', 'stage_refresh', 'publish_refresh', 'reconnect_session', 'revoke_session', 'release_refresh',
   'claim_private_command', 'dispatch_private_command', 'finish_private_command', 'fail_private_command', 'prune_private_commands',
   'prune_work_memories', 'connection_settings'];
+const CONTRACT_COLLECTION_CALLER = [
+  'public.get_contract_collection_flags_v1()',
+  'public.contract_collection_debts_v1(uuid[])',
+  'public.contract_receipt_status_v1(uuid,text,date,numeric)',
+];
 // The notification migration patches Hermes schedule delivery. Only the listed CRM
 // endpoints are callable by an authenticated user. Delivery helpers stay private.
 const NOTIFICATION_MEMBER_CALLER = [
@@ -299,7 +304,7 @@ const REVIEWED_DEFAULTS = new Map([
 ]);
 function signature(name, args, named = false) {
   const reviewed = named ? REVIEWED_DEFAULTS.get(name) ?? [] : [];
-  const types = args.trim() === '' ? [] : args.split(',').map(arg => {
+  const types = args.trim() === '' ? [] : args.split(',').filter(arg => !(named && /^\s*OUT\s/i.test(arg))).map(arg => {
     const argument = reviewed.find(([text]) => arg.trim() === text)?.[1] ?? arg.trim();
     const parts = (named ? argument.replace(/\s+DEFAULT NULL$/i, '') : argument).split(/\s+/);
     assert.equal(parts.length, named ? 2 : 1, 'only the reviewed argument grammar is accepted');
@@ -999,7 +1004,7 @@ function securityContract(sql = all, registry = functions) {
     ['anon', new Set([guestPage])],
     ['authenticated', new Set([...PUBLIC.map(name => `public.${name}`), ...TASK_FUNCTIONS.filter(spec => spec.authenticated).map(spec => spec.signature),
       ...CUSTOMER_ACTION_ACL.targets.filter(([, role]) => role === 'authenticated').map(([target]) => target), ...TASK_FOLLOW_STEPS,
-      ...ZALO_ONESHOT_CALLER, ...W2_CALLER, ...NOTIFICATION_MEMBER_CALLER, ...INHERITED_CRM_ACL.map(spec => spec.signature),
+      ...ZALO_ONESHOT_CALLER, ...W2_CALLER, ...NOTIFICATION_MEMBER_CALLER, ...CONTRACT_COLLECTION_CALLER, ...INHERITED_CRM_ACL.map(spec => spec.signature),
       // CRM-only reconciliation in the migration that retires Hermes customer assignment.
       'public.reconcile_deposit_income_hold_v1(uuid,uuid,uuid,bigint,numeric,numeric)',
       ...FORWARD_ACL_BLOCKS.find(block => block.name === 'shared-read').targets.map(([target]) => target),

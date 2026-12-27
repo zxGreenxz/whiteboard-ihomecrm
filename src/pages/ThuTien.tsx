@@ -1,3 +1,5 @@
+import { useContractDebts } from '@/hooks/useContractDebts';
+import { matchesIncoming } from '@/lib/contractCollection';
 import { clearCollection, collectionTarget, type TransferDraft } from '@/lib/bank-reconcile/transfer';
 import { importInBackground } from '@/lib/chunkReload';
 import { useReconcile } from '@/lib/bank-reconcile/context';
@@ -107,7 +109,9 @@ const ThuTien = () => {
       ? (monthInvoices ?? []).filter((i) => i.building_id === buildingId) : [],
     [monthInvoices, buildingId, buildings],
   );
-
+  const debts = useContractDebts(allRooms[0]?.organization_id, allRooms.map(i => i.contract_id));
+  const readingDebts = debts.loading || debts.refreshing;
+  const debtReadFailed = debts.failed || debts.refreshFailed;
   // Ai thu bao nhiêu (creator_name phiếu thu theo payment) cho ô phòng + drawer.
   // Đọc cả kỳ, song song với hoá đơn (không chờ mã hoá đơn); map tra theo id nên
   // thừa entry vô hại, đổi tab toà = 0 refetch. Kỳ không có hoá đơn thì không bắt buộc.
@@ -237,17 +241,20 @@ const ThuTien = () => {
   useEffect(() => {
     if (!waiting || !monthInvoices || !buildingsQuery.data || invoicesQuery.isFetching ||
       buildingsQuery.isFetching || invoicesQuery.isError || buildingsQuery.isError) return;
-    setWaiting(undefined);
     const inv = allRooms.find(i => i.id === waiting.invoiceId && i.organization_id === waiting.org);
+    if (inv?.contract_id && readingDebts) return;
+    setWaiting(undefined);
     if (!inv || scope?.org !== waiting.org || scope.actor !== waiting.actor) {
       toast.error('Không tìm thấy hóa đơn trong nhà và kỳ đã chọn.');
       return;
     }
-    const same = remainingOf(inv) === waiting.amount && (inv.paid_amount ?? 0) === waiting.paid;
+    const plan = inv.contract_id ? debts.rows?.filter(row => row.contract_id === inv.contract_id) : undefined;
+    const same = (!inv.contract_id || !debtReadFailed) && matchesIncoming(plan, inv.id, remainingOf(inv), waiting.amount) &&
+      (inv.paid_amount ?? 0) === waiting.paid;
     if (!same) toast.info('Số còn nợ vừa thay đổi, chưa điền sẵn. Hãy kiểm tra rồi thu.');
     setDrawer({ id: inv.id, mode: 'view', show: true, initial: same ? waiting : undefined });
   }, [waiting, allRooms, scope, monthInvoices, buildingsQuery.data, buildingsQuery.isFetching,
-    buildingsQuery.isError, invoicesQuery.isError, invoicesQuery.isFetching]);
+    buildingsQuery.isError, invoicesQuery.isError, invoicesQuery.isFetching, readingDebts, debtReadFailed, debts.rows]);
   const initial = drawer.initial;
   const openInvoice = drawer.id && (!initial || (scope?.org === initial.org && scope.actor === initial.actor))
     ? allRooms.find(i => i.id === drawer.id && (!initial || i.organization_id === initial.org)) ?? null : null;
@@ -537,6 +544,9 @@ const ThuTien = () => {
 
         <CollectDrawer
           invoice={openInvoice}
+          contractStatus={debtReadFailed ? 'failed' : readingDebts ? 'loading' : 'ready'}
+          retryContractDebts={() => void debts.retry()}
+          contractDebts={openInvoice?.contract_id ? debts.rows?.filter(row => row.contract_id === openInvoice.contract_id) : undefined}
           initial={initial}
           show={drawer.show}
           mode={drawer.mode}

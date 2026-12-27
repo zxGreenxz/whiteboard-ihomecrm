@@ -33,7 +33,7 @@ interface QuoteArgs {
 type Reply = PromiseLike<{ data: unknown; error: unknown }>;
 const transferRpc = supabase as unknown as {
   rpc(name: 'preview_room_transfer_v1', args: QuoteArgs): Reply;
-  rpc(name: 'transfer_room_with_notice_v2', args: ReturnType<typeof buildTransferRoomNoticeArgs>): Reply;
+  rpc(name: 'transfer_room_with_notice_v2' | 'transfer_room_with_notice_v3', args: ReturnType<typeof buildTransferRoomNoticeArgs>): Reply;
 };
 
 export async function readRoomTransferQuote(org: string, input: RoomTransferQuoteInput) {
@@ -55,4 +55,6 @@ export async function readRoomTransferQuote(org: string, input: RoomTransferQuot
 }
 
 export const submitRoomTransfer = (args: ReturnType<typeof buildTransferRoomNoticeArgs>) =>
-  transferRpc.rpc('transfer_room_with_notice_v2', args);
+  args.p_electric
+    ? transferRpc.rpc('transfer_room_with_notice_v3', args)
+    : transferRpc.rpc('transfer_room_with_notice_v2', args);

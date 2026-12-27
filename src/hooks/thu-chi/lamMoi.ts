@@ -15,6 +15,7 @@ const BANG_DOI: readonly SyncTable[] = [
 ];
 
 const KHOA_THEM = [
+  ['contract-collection-debts'],
   ['commission-interventions'],
   ['commission-support'],
   ['income-expense-revisions'],
@@ -44,6 +45,8 @@ const GOC = new Set(
     .filter(key => !isSettlementQueryKey(key))
     .map(key => String(key[0])),
 );
+// Một khoá có cả ở realtime và trong danh sách trên chỉ cần đọc lại một lần.
+for (const [key] of KHOA_THEM) GOC.delete(key);
 
 /** Đánh dấu cũ mọi truy vấn đọc tiền; màn đang mở tự tải lại, màn đang đóng tải lại khi mở. */
 export function lamMoiThuChi(client: QueryClient): void {

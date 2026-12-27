@@ -1,3 +1,5 @@
+import { useContractDebts } from '@/hooks/useContractDebts';
+import { debtForInvoice, debtNotice, previousMonths, totalDue } from '@/lib/contractCollection';
 import { useState, useCallback, useEffect } from 'react';
 import {
   Dialog,
@@ -42,7 +44,7 @@ type ActionType = 'print' | 'download-image' | 'download-pdf';
 /**
  * Build template data object from an InvoiceWithRelations.
  */
-function buildTemplateData(invoice: InvoiceWithRelations): InvoiceTemplateData {
+function buildTemplateData(invoice: InvoiceWithRelations, current?: number): InvoiceTemplateData {
   const items = invoice.invoice_items || [];
   const fees: InvoiceFeeItem[] = items.map((item, idx) => ({
     index: idx + 1,
@@ -56,7 +58,7 @@ function buildTemplateData(invoice: InvoiceWithRelations): InvoiceTemplateData {
   // Từ migration 20260527 nợ cũ: total_amount đã bao gồm previous_debt rồi.
   // Không cộng lại để tránh double count.
   const totalWithDebt = invoice.total_amount || 0;
-  const remain = totalWithDebt - (invoice.paid_amount || 0);
+  const remain = current ?? totalWithDebt - (invoice.paid_amount || 0);
 
   return {
     APARTMENT_NAME: invoice.building?.name || '',
@@ -178,7 +180,7 @@ function downloadAsPDF(htmlContent: string, fileName: string) {
 /**
  * Generate A4 format HTML content (hardcoded fallback).
  */
-function generateA4Content(invoice: InvoiceWithRelations): string {
+function generateA4Content(invoice: InvoiceWithRelations, current: number): string {
   const fmtCurrency = (amount: number) =>
     new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount);
 
@@ -337,7 +339,7 @@ function generateA4Content(invoice: InvoiceWithRelations): string {
     </div>
     <div class="summary-row total">
       <span>Còn lại:</span>
-      <span style="color: #dc2626;">${fmtCurrency(invoice.remaining_amount || 0)}</span>
+      <span style="color: #dc2626;">${fmtCurrency(current)}</span>
     </div>
   </div>
 
@@ -365,7 +367,7 @@ function generateA4Content(invoice: InvoiceWithRelations): string {
 /**
  * Generate Thermal (80mm) format HTML content (hardcoded fallback).
  */
-function generateThermalContent(invoice: InvoiceWithRelations): string {
+function generateThermalContent(invoice: InvoiceWithRelations, current: number): string {
   const fmtCurrency = (amount: number) =>
     new Intl.NumberFormat('vi-VN', { style: 'currency', currency: 'VND' }).format(amount);
 
@@ -475,7 +477,7 @@ function generateThermalContent(invoice: InvoiceWithRelations): string {
     </div>
     <div class="total-row grand">
       <span>Còn lại:</span>
-      <span>${fmtCurrency(invoice.remaining_amount || 0)}</span>
+      <span>${fmtCurrency(current)}</span>
     </div>
   </div>
 
@@ -490,6 +492,9 @@ function generateThermalContent(invoice: InvoiceWithRelations): string {
 }
 
 const PrintInvoiceDialog = ({ open, onOpenChange, invoice }: PrintInvoiceDialogProps) => {
+  const debts = useContractDebts(invoice?.organization_id, [invoice?.contract_id], open);
+  const debtReadFailed = debts.failed || debts.refreshFailed;
+  const verifyBeforePrinting = debts.loading || debts.refreshing || debtReadFailed;
   const [printMode, setPrintMode] = useState<PrintMode>('template');
   const [actionType, setActionType] = useState<ActionType>('print');
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
@@ -527,26 +532,37 @@ const PrintInvoiceDialog = ({ open, onOpenChange, invoice }: PrintInvoiceDialogP
 
   const generateContent = useCallback((): string => {
     if (!invoice) return '';
+    const current = debtForInvoice(debts.rows, invoice.id, invoice.status,
+      invoice.remaining_amount ?? (invoice.total_amount || 0) - (invoice.paid_amount || 0));
+    const prior = previousMonths(debts.rows ?? [], invoice.billing_month);
+    const withNotice = (html: string) => {
+      if (!prior.length) return html;
+      const message = '<section style="margin:10px 0;break-inside:avoid;font-size:13px">' +
+        debtNotice(prior) + '<br><strong>Tổng cần trả ' + formatCurrencyVND(totalDue(prior) + Math.max(0, current)) +
+        '</strong></section>';
+      return /<\/body>/i.test(html) ? html.replace(/<\/body>/i, message + '</body>') : html + message;
+    };
 
     // Template-based rendering
     if (printMode === 'template' && selectedTemplate?.content) {
-      const data = buildTemplateData(invoice);
+      const data = buildTemplateData(invoice, current);
       const rendered = renderInvoiceTemplate(selectedTemplate.content, data);
       // Wrap in a full HTML document if not already
       if (rendered.trim().toLowerCase().startsWith('<!doctype') || rendered.trim().toLowerCase().startsWith('<html')) {
-        return rendered;
+        return withNotice(rendered);
       }
-      return `<!DOCTYPE html>
+      return withNotice(`<!DOCTYPE html>
 <html><head><meta charset="UTF-8"><title>Hóa đơn ${invoice.invoice_number || ''}</title>
 <style>@media print { .no-print { display: none !important; } } body { font-family: Arial, sans-serif; }</style>
-</head><body>${rendered}</body></html>`;
+</head><body>${rendered}</body></html>`);
     }
 
     // Fallback: hardcoded formats
-    return printMode === 'THERMAL' ? generateThermalContent(invoice) : generateA4Content(invoice);
-  }, [invoice, printMode, selectedTemplate]);
+    return withNotice(printMode === 'THERMAL' ? generateThermalContent(invoice, current) : generateA4Content(invoice, current));
+  }, [invoice, printMode, selectedTemplate, debts.rows]);
 
   const handleAction = () => {
+    if (verifyBeforePrinting) return;
     const content = generateContent();
     if (!content) return;
 
@@ -584,6 +600,10 @@ const PrintInvoiceDialog = ({ open, onOpenChange, invoice }: PrintInvoiceDialogP
           </DialogDescription>
         </DialogHeader>
 
+        {debtReadFailed && <p role="alert">
+          Chưa đọc được nợ cũ.{' '}
+          <button type="button" className="underline" onClick={() => void debts.retry()}>Thử lại</button>
+        </p>}
         <div className="space-y-4 py-4">
           {/* Template selection */}
           {hasTemplates && (
@@ -711,7 +731,7 @@ const PrintInvoiceDialog = ({ open, onOpenChange, invoice }: PrintInvoiceDialogP
           <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
             Hủy
           </Button>
-          <Button type="button" onClick={handleAction}>
+          <Button type="button" disabled={verifyBeforePrinting} onClick={handleAction}>
             {actionType === 'print' && <Printer className="h-4 w-4 mr-2" />}
             {actionType === 'download-image' && <ImageDown className="h-4 w-4 mr-2" />}
             {actionType === 'download-pdf' && <FileDown className="h-4 w-4 mr-2" />}

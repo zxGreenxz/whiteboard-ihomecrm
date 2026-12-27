@@ -17,8 +17,8 @@ import type { ExtraChargeItem } from "@/lib/contractValidation";
 import type { ExtraChargesDraft } from "@/lib/contractExitSettlementDrafts";
 import type { ContractWithRelations } from "@/types/contract";
 
-/** Dòng gợi ý từ biên bản trả phòng (món hư, mất). Luôn 0 đồng: người quyết toán tự nhập tiền. */
-export interface SuggestedChargeRow { name: string; amount: number }
+/** Đồ hỏng, mất chờ nhập tiền. Điện phòng cũ có mã và số tiền máy chủ tính. */
+export interface SuggestedChargeRow { name: string; amount: number; room_transfer_electric_charge_id?: string }
 
 interface TerminationExtraChargesProps {
   contract: ContractWithRelations;
@@ -37,6 +37,7 @@ interface TerminationExtraChargesProps {
   onDraftChange?: (draft: ExtraChargesDraft) => void;
 }
 
+const NO_SUGGESTIONS: SuggestedChargeRow[] = [];
 let customRowSeq = 0;
 interface CustomRow {
   id: number;
@@ -69,7 +70,7 @@ export function TerminationExtraCharges({
   onChange,
   onValidityChange,
   meterOptional = false,
-  suggestedRows = [],
+  suggestedRows = NO_SUGGESTIONS,
   initialDraft,
   onDraftChange,
 }: TerminationExtraChargesProps) {
@@ -147,11 +148,15 @@ export function TerminationExtraCharges({
   const [proratedAmount, setProratedAmount] = useState(() => initialDraft?.proratedAmount ?? 0);
   const [proratedTouched, setProratedTouched] = useState(() => initialDraft?.proratedTouched ?? false);
   const [cleaningAmount, setCleaningAmount] = useState(() => initialDraft?.cleaningAmount ?? 200000);
+  // Khoản chờ do máy chủ quản lý. Tách khỏi phần nháp người dùng nhập để mở lại không trùng và luôn lấy số đã sửa.
+  const oldElectric = useMemo(() => Array.from(new Map(suggestedRows.filter(r => !!r.room_transfer_electric_charge_id)
+    .map(r => [r.room_transfer_electric_charge_id, r])).values()), [suggestedRows]);
+  const optionalRows = suggestedRows.filter(r => !r.room_transfer_electric_charge_id);
   const [customRows, setCustomRows] = useState<CustomRow[]>(() =>
-    (initialDraft?.customRows ?? suggestedRows.slice(0, MAX_SUGGESTED_ROWS)).map(toCustomRow));
+    (initialDraft?.customRows ?? optionalRows.slice(0, MAX_SUGGESTED_ROWS)).map(toCustomRow));
   // Món đã đưa vào bảng (kể cả sau đó sửa tên hay xoá) thì không mời thêm lần nữa.
   const [offered, setOffered] = useState<string[]>(() => customRows.map((row) => row.name));
-  const notOffered = suggestedRows.filter((row) => !offered.includes(row.name.slice(0, 200)))
+  const notOffered = optionalRows.filter((row) => !offered.includes(row.name.slice(0, 200)))
     .slice(0, Math.max(0, MAX_SUGGESTED_ROWS - customRows.length));
 
   const days = calcProratedDays(fromDate, toDate);
@@ -224,6 +229,9 @@ export function TerminationExtraCharges({
         amount: cleaningAmount,
       });
     }
+    for (const r of oldElectric) {
+      items.push({kind: 'CUSTOM', description: r.name, amount: r.amount, room_transfer_electric_charge_id: r.room_transfer_electric_charge_id});
+    }
     for (const r of customRows) {
       if (r.name.trim() && r.amount > 0) {
         items.push({
@@ -244,6 +252,7 @@ export function TerminationExtraCharges({
     electricAmount,
     electricItems,
     cleaningAmount,
+    oldElectric,
     customRows,
   ]);
 
@@ -260,6 +269,7 @@ export function TerminationExtraCharges({
     proratedAmount +
     electricAmount +
     cleaningAmount +
+    oldElectric.reduce((sum, item) => sum + item.amount, 0) +
     customRows.reduce(
       (s, r) => s + (r.name.trim() && r.amount > 0 ? r.amount : 0),
       0,
@@ -388,6 +398,9 @@ export function TerminationExtraCharges({
           <div className="w-9 shrink-0" />
         </div>
 
+        {oldElectric.map(item => <div key={item.room_transfer_electric_charge_id} className="flex flex-wrap justify-between gap-2 px-3.5 py-3 text-sm">
+          <span>{item.name}</span><strong>{formatVND(item.amount)} đ</strong>
+        </div>)}
         {/* Dòng tuỳ ý */}
         {customRows.map((r) => (
           <div key={r.id} className="flex flex-wrap items-center gap-2 px-3.5 py-3">

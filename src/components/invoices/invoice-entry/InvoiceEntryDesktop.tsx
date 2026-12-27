@@ -1,3 +1,4 @@
+import { DebtNotice, DepositNotices } from '../DebtNotice';
 import { transferRentPeriodNote } from '@/lib/roomTransferInvoiceRent';
 import {EntryFieldError} from './EntryFieldError';
 import type { ReactNode } from 'react';
@@ -463,6 +464,11 @@ export function InvoiceEntryDesktop(props: InvoiceEntryProps) {
                   <div />
                 </div>
                 {extras.map(({ item, index, key }) => {
+                  if (item.room_transfer_electric_charge_id) return (
+                    <div key={key} className="flex flex-wrap justify-between gap-2 p-2 text-sm">
+                      <span>{item.description}</span><strong>{item.unit_price.toLocaleString('vi-VN')} đ</strong>
+                    </div>
+                  );
                   const kind: ExtraKind = item.type === 'RENT' ? 'OTHER' : item.type;
                   return (
                     <div key={key} data-extra-row className="grid min-w-[560px] grid-cols-[120px_minmax(0,1fr)_70px_120px_120px_34px] items-center border-b border-[hsl(210_20%_94%)] last:border-b-0">
@@ -561,6 +567,8 @@ export function InvoiceEntryDesktop(props: InvoiceEntryProps) {
               ) : !debt.locked ? (
                 <p className={cn('mt-1 text-right text-[11px]', MUTED)}>Máy tự tính từ hoá đơn cũ chưa tất toán; thiếu tiền kỳ trước thì thêm ở Khoản thu thêm.</p>
               ) : null}
+              <DebtNotice rows={debt.priorRows ?? []} current={Math.max(0, totals.total - (current?.paid ?? 0))} />
+              <DepositNotices rows={debt.depositNotices} />
             </div>
           </div>
 

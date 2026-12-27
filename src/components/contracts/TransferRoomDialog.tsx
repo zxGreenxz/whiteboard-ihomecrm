@@ -1,3 +1,6 @@
+import { useTransferMeters } from '@/hooks/useRoomTransferElectric';
+import { transferNumberError } from '@/lib/roomTransferElectric';
+import { Input } from '@/components/ui/input';
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -155,7 +158,22 @@ function TransferRoomForm({
   // quả, chưa thì gửi lại đúng mã đó; máy chủ khoá hợp đồng rồi mới tra mã nên không chuyển hai lần).
   // Máy chủ luôn từ chối ngày tương lai, còn bản xem trước tiền thì không: khoá nút và nói lý do ngay ở ô ngày.
   const futureDate = !!date && date > vnTodayISO();
-  const canSubmit = !!quoteInput && !!quote.data && !futureDate && !transferRoom.isPending;
+  const meters = useTransferMeters(contract.id);
+  const [numbers, setNumbers] = useState<Record<string,string>>({});
+  const [attempted, setAttempted] = useState(false);
+  const electric = (meters.data ?? []).map(m => {
+    const key = `${m.meter_id}:${m.reading_id ?? m.previous_reading}`;
+    const value = numbers[key] ?? '';
+    const effectiveDay = m.eff?.slice(5).split('-').reverse().join('/');
+    const error = m.qr ? 'Đồng hồ dùng QR, cần chốt bằng ảnh ở Ghi chỉ số.'
+      : m.eff && m.eff > date ? `Đồng hồ đã ghi số ${m.previous_reading.toLocaleString('vi-VN')} ngày ${effectiveDay}. Chọn ngày chuyển từ ${effectiveDay}.`
+      : transferNumberError(value, m.previous_reading);
+    return { ...m, key, value, error };
+  });
+  const needsPrice = electric.length > 0;
+  const electricError = meters.isError || electric.some(m => !Number.isFinite(m.unit_price) || m.unit_price < 0);
+  const loadingElectric = meters.data === undefined || meters.isFetching;
+  const canSubmit = !!quoteInput && !!quote.data && !electricError && !loadingElectric && !futureDate && !transferRoom.isPending;
 
   // Chuyển xong thì contract.room_id thành phòng mới, nên phòng cũ phải nhớ từ lúc mở hộp.
   const [oldRoom] = useState(() => ({ id: contract.room_id, name: contract.room?.name ?? "cũ" }));
@@ -167,6 +185,12 @@ function TransferRoomForm({
 
   const onSubmit = (data: TransferRoomFormData) => {
     if (!canSubmit || !quote.data) return;
+    const invalid = electric.find(m => m.error);
+    if (invalid) {
+      setAttempted(true);
+      document.getElementById(`transfer-${invalid.meter_id}`)?.focus();
+      return;
+    }
     if (!isCommissionReasonValid(data.notes)) {
       form.setError("notes", { message: COMMISSION_REASON_MESSAGE }, { shouldFocus: true });
       return;
@@ -188,6 +212,9 @@ function TransferRoomForm({
       newDeposit: data.new_required_deposit,
       quoteKey: quote.data.quote_key,
       transferDate: data.transfer_date,
+      electric: meters.data === null ? undefined : electric.map(({ meter_id, reading_id, previous_reading, value, unit_price }) => ({
+        meter_id, reading_id, previous_reading, current_reading: Number(value), unit_price,
+      })),
       notes: data.notes,
       noticeReason: data.notes?.trim(),
     };
@@ -338,6 +365,25 @@ function TransferRoomForm({
               </FormItem>
             )}
           />
+
+          {electricError ? <div role="alert" className="text-sm text-destructive">
+            Chưa đọc được đồng hồ hoặc đơn giá điện phòng cũ.
+            <Button type="button" variant="link" onClick={() => { void meters.refetch(); }}>Tải lại</Button>
+          </div> : loadingElectric ? <p role="status">Đang đọc điện phòng cũ…</p> : needsPrice && (
+            <section className="space-y-3 rounded-lg border p-3 text-sm" aria-label="Điện phòng cũ">
+              <h3 className="font-semibold">Điện phòng cũ</h3>
+              {electric.map(m => <div key={m.key} className="space-y-1.5">
+                <p>{m.meter_name} · Số đầu {m.previous_reading.toLocaleString('vi-VN')} · {dong(m.unit_price)}/số</p>
+                <label className="block" htmlFor={`transfer-${m.meter_id}`}>Số cuối ngày chuyển</label>
+                <Input id={`transfer-${m.meter_id}`} aria-required="true" type="number" step="any" inputMode="decimal"
+                  value={m.value} disabled={transferRoom.isPending} readOnly={m.qr}
+                  onChange={e => setNumbers({ ...numbers, [m.key]: e.target.value })} />
+                {m.error && (m.qr || m.value || attempted || (m.eff && m.eff > date)) && <p role="alert" className="text-destructive">{m.error}</p>}
+                {!m.error && <p className="font-medium">Tạm tính {dong(Math.round((Math.round(Number(m.value) * 100) - Math.round(m.previous_reading * 100)) * m.unit_price / 100))}</p>}
+              </div>)}
+              <p className="text-muted-foreground">Tiền điện phòng cũ sẽ vào hóa đơn kế tiếp hoặc thu thêm khi thanh lý.</p>
+            </section>
+          )}
 
           {quoteInput && (quote.isError ? <div role="alert" className="text-sm text-destructive">
             {isTransferRoomUnavailable(quote.error) ? "Phòng đã chọn không còn trống. Vui lòng chọn phòng khác." : "Chưa xem trước được cọc và tiền thuê."}

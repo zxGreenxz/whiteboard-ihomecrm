@@ -2,6 +2,7 @@
 // Lỗi dựng lại trên TEST 23/11/2026: ở bước quyết toán, số gõ tay ở "Tiền phòng ngày không ở" bị thay bằng số tự tính khi
 // con trỏ rời ô ngày, nên hộp xác nhận và phiếu chi dùng số tự tính. Test này chạy hai mục tiền THẬT bên trong hộp Thanh lý
 // và dựng tham số RPC bằng đúng hàm của luồng thật, để số gõ tay phải đi nguyên vẹn tới hộp xác nhận và payload.
+vi.mock('@/hooks/useRoomTransferElectric', () => { const data: never[] = []; return { useTransferCharges: () => ({data}) }; });
 vi.mock('@/hooks/contracts/useContractRenewalPrices', () => ({ useContractRenewalPrices: () => ({ data: spies.history }) }));
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

@@ -5,6 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ExcelInvoiceDialog from './ExcelInvoiceDialog';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 vi.mock('@/lib/invoiceRentSupport', async original => ({ ...await original<typeof import('@/lib/invoiceRentSupport')>(), quoteInvoiceRentSupport: api.quote, readSavedInvoiceSupportRequest: api.read }));
+const prior=vi.hoisted(()=>vi.fn());
+vi.mock('@/hooks/useRoomTransferElectric',()=>({useTransferCharges:prior}));
 const api = vi.hoisted(() => ({ load: vi.fn(), create: vi.fn(), read: vi.fn(), quote: vi.fn(), toast: vi.fn(), rents: vi.fn() }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { rpc: api.rents } }));
 vi.mock('@/hooks/invoices/useExcelInvoiceData', async original => ({ ...await original<typeof import('@/hooks/invoices/useExcelInvoiceData')>(), fetchExcelInvoiceSource: api.load }));
@@ -17,6 +19,7 @@ vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: api.toast }) }))
 vi.mock('@/components/ui/select', async original => { const actual = await original<typeof import('@/components/ui/select')>(); return { ...actual, SelectContent: (props: React.ComponentProps<typeof actual.SelectContent>) => <actual.SelectContent {...props} position="item-aligned" /> }; });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 beforeEach(() => {
+  prior.mockReturnValue({data:[], refetch: vi.fn()});
   api.rents.mockReset().mockResolvedValue({ data: {}, error: null });
   api.create.mockReset(); api.toast.mockClear(); api.read.mockReset(); api.quote.mockReset();
   api.create.mockResolvedValue({ id: 'created' }); api.read.mockResolvedValue(null); api.quote.mockResolvedValue({ state: 'READY' });
@@ -46,6 +49,8 @@ async function loadNovember(onOpenChange = vi.fn(), client = new QueryClient({ d
 }
 it('Tải dữ liệu lần nữa trong một phút phải chờ giá tháng sau khi máy khác gia hạn', async () => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
+  const reloadElectric = vi.fn().mockResolvedValue({ data: [] });
+  prior.mockReturnValue({ data: [], refetch: reloadElectric });
   // Mở lại hộp với giá tháng còn nằm trong bộ nhớ của lượt trước.
   client.setQueryData(['contract-invoice-rents', 'b1', '2026-11'], { c1: 4200000 });
   const source = await api.load();
@@ -60,6 +65,7 @@ it('Tải dữ liệu lần nữa trong một phút phải chờ giá tháng sau
     : { data: {}, error: null });
   fireEvent.click(screen.getByRole('button', { name: 'Tải dữ liệu' }));
   await waitFor(() => expect(finish).toBeTypeOf('function'));
+  expect(reloadElectric).toHaveBeenCalledOnce();
   expect(document.querySelector('input[value="4.700.000"]')).toBeNull();
   expect((screen.getByRole('button', { name: /Tạo .* hoá đơn/ }) as HTMLButtonElement).disabled).toBe(true);
   await act(async () => finish());
@@ -219,4 +225,49 @@ it('PGRST202 dùng giá hợp đồng, lỗi máy chủ khoá tạo và nút t�
   fireEvent.click(screen.getByRole('button', {name:'Tải lại'}));
   await waitFor(() => expect(submit.disabled).toBe(false));
   expect(document.querySelector('input[value="900.000"]')).toBeTruthy();
+});
+it('hiện và gửi đúng một dòng OTHER theo mã khoản, không có chỉ số chính',async()=>{
+  const charge='00000000-0000-4000-8000-000000000030';
+  prior.mockReturnValue({data:[{id:charge,contract_id:'c1',room_name:'10',previous_reading:1263,current_reading:1399,unit_price:3500,amount:476000,invoiced:false}]});
+  await loadNovember();
+  const create = screen.getByRole('button', {name:/Tạo 1 hoá đơn/});
+  expect(await screen.findByText(/Điện phòng cũ 10/)).toBeTruthy();
+  fireEvent.click(create);
+  await waitFor(()=>expect(api.create).toHaveBeenCalledTimes(1));
+  const lines=api.create.mock.calls[0][0].items.filter((x:{room_transfer_electric_charge_id?:string})=>x.room_transfer_electric_charge_id);
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).toMatchObject({type:'OTHER',unit_price:476000,room_transfer_electric_charge_id:charge});
+  expect(lines[0].previous_reading).toBeUndefined();
+  expect(lines[0].current_reading).toBeUndefined();
+});
+
+it('tải lại bảng đang mở lấy số điện phòng cũ mới nhất và khoá lập nếu lần đọc kế bị lỗi', async () => {
+  const { useTransferCharges } = await vi.importActual<typeof import('@/hooks/useRoomTransferElectric')>('@/hooks/useRoomTransferElectric');
+  prior.mockImplementation(useTransferCharges);
+  const contract = '00000000-0000-4000-8000-000000000031';
+  const source = await api.load();
+  api.load.mockResolvedValue({ ...source, contracts: [{ ...source.contracts[0], id: contract }] });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
+  let reading = 1399;
+  api.rents.mockImplementation(async name => {
+    if (name !== 'room_transfer_electric_charges_v1') return { data: {}, error: null };
+    if (!reading) throw new TypeError('Failed to fetch');
+    return { data: [{ id: '00000000-0000-4000-8000-000000000030', contract_id: contract, transfer_date: '2026-11-10',
+      room_name: '10', previous_reading: 1263, current_reading: reading, unit_price: 3500,
+      amount: (reading - 1263) * 3500, invoiced: false }], error: null };
+  });
+  await loadNovember(vi.fn(), client);
+  expect(screen.getByText(/Điện phòng cũ 10/).textContent).toContain('476.000');
+  const reload = () => fireEvent.click(screen.getByRole('button', { name: 'Tải dữ liệu' }));
+  const submit = () => screen.getByRole<HTMLButtonElement>('button', { name: /Tạo [0-9]+ hoá đơn/ });
+  reading = 1400;
+  reload();
+  await waitFor(() => expect(screen.getByText(/Điện phòng cũ 10/).textContent).toContain('479.500'));
+  await waitFor(() => expect(submit().disabled).toBe(false));
+  reading = 0;
+  reload();
+  await waitFor(() => expect(client.getQueryState(['room-transfer-electric', 'b1', undefined])?.status).toBe('error'));
+  expect(submit().disabled).toBe(true);
+  fireEvent.click(submit());
+  expect(api.create).not.toHaveBeenCalled();
 });

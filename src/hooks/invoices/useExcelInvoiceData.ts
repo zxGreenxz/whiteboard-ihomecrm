@@ -1,3 +1,5 @@
+import type { ContractDebt, DebtByMonth } from '@/lib/contractCollection';
+import { readContractDebts } from '@/lib/contractCollectionRpc';
 import {financialReadRows} from '@/lib/financialReadValidation';
 import { classifyDbError } from '@/lib/contracts/errors';
 import { InvoicePartialError, invoiceFailureMessage } from '@/lib/invoiceFeedback';
@@ -43,6 +45,8 @@ export interface ExcelInvoiceSource {
   creditByContract: Map<string, number>;
   invoiceCountByContract: Map<string, number>;
   previousDebtByContract: Map<string, { total: number; sources: PreviousDebtSource[] }>;
+  priorRows?: ContractDebt[];
+  depositNotices?: Map<string, DebtByMonth[]>;
 }
 
 /** Tải 5 nguồn dữ liệu lập hoá đơn cho 1 toà (thứ tự query giữ như bản cũ). */
@@ -151,7 +155,9 @@ export async function fetchExcelInvoiceSource(buildingId: string, period?: { mon
 
   // 5) Nợ cũ per contract (carry-over 2 pass — logic trong lib).
   let previousDebtByContract = new Map<string, { total: number; sources: PreviousDebtSource[] }>();
-  if (contractIds.length > 0) {
+  const priorRows = await readContractDebts(buildingContracts[0]?.organization_id, contractIds);
+  const depositNotices = new Map<string, DebtByMonth[]>();
+  if (!priorRows && contractIds.length > 0) {
     const { data: oldInvoices, error: e6 } = await supabase
       .from("invoices")
       .select(`
@@ -159,7 +165,7 @@ export async function fetchExcelInvoiceSource(buildingId: string, period?: { mon
         previous_debt, previous_debt_sources,
         room:rooms!invoices_room_id_fkey (id, name),
         building:buildings!invoices_building_id_fkey (id, name),
-        invoice_items (id, type, description)
+        invoice_items (id, type, description, amount, accounting_class)
       `)
       .in("contract_id", contractIds)
       .in("status", ["APPROVED", "PARTIAL_PAID", "OVERDUE"])
@@ -167,6 +173,7 @@ export async function fetchExcelInvoiceSource(buildingId: string, period?: { mon
     if (e6) throw e6;
     previousDebtByContract = buildPreviousDebtByContract(
       financialReadRows(oldInvoices) as unknown as RawOldInvoice[],
+      depositNotices,
     );
   }
 
@@ -179,6 +186,7 @@ export async function fetchExcelInvoiceSource(buildingId: string, period?: { mon
     creditByContract,
     invoiceCountByContract,
     previousDebtByContract,
+    priorRows, depositNotices,
   };
 }
 

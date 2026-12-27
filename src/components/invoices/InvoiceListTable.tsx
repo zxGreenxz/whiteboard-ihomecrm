@@ -28,8 +28,11 @@ import type { InvoiceWithRelations, InvoiceItem } from '@/types/invoice';
 import { canEditInvoice, canCancelInvoice, canOpenInvoiceEditor, getInvoiceTitle } from '@/lib/invoiceUtils';
 import { daThuVuot } from '@/lib/invoiceRefundable';
 import type { InvoiceColumnVisibility } from './invoiceListColumns';
+import { totalDue, type ContractDebt } from '@/lib/contractCollection';
 
 interface InvoiceListTableProps {
+  /** undefined khi TẮT. null khi chưa xác nhận được nợ toàn hợp đồng. */
+  contractDebts?: ContractDebt[] | null;
   losses?: ReadonlyMap<string, import('@/hooks/useInvoiceLosses').InvoiceLoss>;
   invoices: InvoiceWithRelations[];
   selectedIds: string[];
@@ -120,6 +123,7 @@ const splitServiceAmounts = (items: InvoiceItem[] | undefined) => {
 };
 
 const InvoiceListTable = ({
+  contractDebts,
   losses,
   invoices,
   selectedIds,
@@ -238,6 +242,12 @@ const InvoiceListTable = ({
               const loss = losses?.get(invoice.id);
               const closed = loss?.status === 'APPROVED';
               const remaining = closed || invoice.status === 'CANCELLED' ? 0 : (invoice.total_amount || 0) - (invoice.paid_amount || 0);
+              // Nháp chưa nằm trong danh sách có thể thu. Chỉ cộng phần của chính nó một lần.
+              const cumulative = !v.no_cong_don || !invoice.contract_id || contractDebts === undefined || invoice.status === 'CANCELLED' ? remaining
+                : !contractDebts || !invoice.billing_month ? null
+                : (invoice.status === 'DRAFT' ? Math.max(0, remaining) : 0) + totalDue(contractDebts.filter(row =>
+                  row.contract_id === invoice.contract_id && row.billing_month <= invoice.billing_month &&
+                  (invoice.status !== 'DRAFT' || row.invoice_id !== invoice.id)));
               const isSelectable = invoice.status !== 'CANCELLED' && (invoice.paid_amount ?? 0) === 0;
               const isFullyPaid =
                 (invoice.total_amount || 0) > 0 &&
@@ -543,17 +553,14 @@ const InvoiceListTable = ({
                     </TableCell>
                   )}
 
-                  {/* Nợ cộng dồn — sau migration nợ cũ:
-                     total_amount đã bao gồm previous_debt → remaining_amount
-                     chính là tổng còn nợ (kỳ này + nợ cũ kéo sang).
-                     Hiển thị bằng `remaining` để tránh double count. */}
+                  {/* Khi bật, máy chủ đã loại phần nợ chuyển sang tờ khác. */}
                   {v.no_cong_don && (
                     <TableCell
                       className={`text-right text-sm ${
-                        remaining > 0 ? 'text-red-600 font-medium' : 'text-muted-foreground'
+                        cumulative != null && cumulative > 0 ? 'text-red-600 font-medium' : 'text-muted-foreground'
                       }`}
                     >
-                      {formatCurrency(remaining)}
+                      {cumulative == null ? '—' : formatCurrency(cumulative)}
                     </TableCell>
                   )}
 
