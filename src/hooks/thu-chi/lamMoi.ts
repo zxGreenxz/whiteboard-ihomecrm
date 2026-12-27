@@ -28,6 +28,11 @@ const KHOA_THEM = [
   ['rent-support-lifecycle'],
   ['deposit-breakdown'],
   ['deposit-income-hold'],
+  // Huỷ một trong hai phiếu bỏ cọc có thể lùi cả hồ sơ và trạng thái phòng.
+  ['contract-exit-cases'], ['contract-exit-case'], ['contract-exit-early-terms'], ['contracts'],
+  ['contract-meter-boundaries'], ['contract-meter-followups'], ['contract-history'], ['contract-termination-info'],
+  ['contract-deposit-vouchers'], ['contract-pending-forfeit'], ['rooms'], ['phong-trong'], ['sale-room-inventory'],
+  ['my-available-rooms'], ['compute-previous-debt'],
   ['voucher-slot-warning'],
 ] as const;
 

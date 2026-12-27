@@ -67,3 +67,11 @@ it('thêm vào lượt chi: không trùng phiếu, dừng ở 60', () => {
   expect(themVaoLuotChi(phieu.slice(0, 2), phieu.slice(1, 3)).map(p => p.id)).toEqual(['0', '1', '2']);
   expect(themVaoLuotChi([], phieu)).toHaveLength(60);
 });
+
+it('chỉ chủ lùi bỏ cọc, không mở riêng thao tác hoàn tác cho phiếu ghi nhận', () => {
+  const reason = 'Chỉ chủ lùi được bỏ cọc';
+  const locked = nut('GHI_NHAN', { cancel: { mode: 'BO_COC', allowed: false, reason } });
+  expect(hien(locked)).toEqual(['huy']);
+  expect(cacNutTien(locked).huy).toEqual({ hien: true, duoc: false, lyDo: reason });
+  expect(cacNutTien(nut('GHI_NHAN', { cancel: { mode: 'BO_COC' } })).huy.duoc).toBe(true);
+});
