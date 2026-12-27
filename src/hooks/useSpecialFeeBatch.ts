@@ -65,6 +65,7 @@ export interface GenerateResult {
   totalAmount: number;
   voucherIds: string[];
   note: string;
+  skippedBuildings: string[];
 }
 
 /**

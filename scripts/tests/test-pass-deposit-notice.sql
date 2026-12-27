@@ -58,10 +58,23 @@ BEGIN
   WHERE organization_id = org AND deleted_at IS NULL AND NOT coalesce(is_virtual, false)
   ORDER BY is_default DESC NULLS LAST, id LIMIT 1;
 
+  INSERT INTO public.authorization_scopes(organization_id,scope_type,building_id)
+    VALUES(org,'BUILDING',building) ON CONFLICT DO NOTHING;
   WITH demo_role AS (
-    INSERT INTO public.roles(organization_id,user_id,name,permissions) VALUES(org,actor,'QA deposits '||gen_random_uuid(),
-      '{"income_expenses":{"create":true,"restricted_create":true,"approve":true}}'::jsonb) RETURNING id
-  ) INSERT INTO public.staff_assignments(organization_id,user_id,staff_id,role_id,building_id) SELECT org,actor,actor,id,building FROM demo_role;
+    INSERT INTO public.organization_roles(organization_id,name,is_system,status)
+      VALUES(org,'QA deposits '||gen_random_uuid(),false,'ACTIVE') RETURNING id
+  ), permissions AS (
+    INSERT INTO public.role_permissions(organization_id,role_id,permission_key,effect)
+      SELECT org,r.id,k,'ALLOW' FROM demo_role r
+      CROSS JOIN unnest(ARRAY['income_expenses.create','income_expenses.restricted_create','income_expenses.approve']) k
+  ), binding AS (
+    INSERT INTO public.role_bindings(organization_id,membership_id,role_id,valid_from)
+      SELECT org,(SELECT m.id FROM public.organization_memberships m
+        WHERE m.organization_id=org AND m.user_id=actor AND m.status='ACTIVE'),r.id,now() FROM demo_role r RETURNING id
+  )
+  INSERT INTO public.role_binding_scopes(organization_id,role_binding_id,scope_id)
+    SELECT org,b.id,s.id FROM binding b CROSS JOIN public.authorization_scopes s
+    WHERE s.organization_id=org AND s.scope_type='BUILDING' AND s.building_id=building;
   claims := jsonb_build_object('sub', actor, 'role', 'authenticated')::text;
   PERFORM set_config('request.jwt.claim.sub', actor::text, true);
   PERFORM set_config('request.jwt.claims', claims, true);

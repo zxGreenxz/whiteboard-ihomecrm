@@ -88,6 +88,8 @@ interface OverrideRow {
   effect: Effect;
   scopeIds: string[];
   reason: string;
+  daChonPhamVi?: boolean;
+  phamViTruocCam?: string[];
 }
 
 interface Props {
@@ -190,6 +192,7 @@ export function MemberAuthorizationDialog({ membershipId, open, onOpenChange }: 
         permissionKey: o.permissionKey,
         effect: o.effect,
         scopeIds: o.scopeIds,
+        daChonPhamVi: o.effect === 'DENY',
         reason: o.reason ?? '',
       })),
     );
@@ -200,10 +203,18 @@ export function MemberAuthorizationDialog({ membershipId, open, onOpenChange }: 
 
   const soBindingGoc = mem?.roleBindings.length ?? 0;
   const seGopLai = soBindingGoc > rows.length;
+  const toanCongTy = scopes.find((s) => s.scopeType === 'ORGANIZATION')?.scopeId;
+  const lamHo = useMemo(() => {
+    const vaiConGiu = new Set(rows.filter((r) => r.scopeIds.length).map((r) => r.roleId));
+    return (mem?.collaborationPermissions ?? []).filter((p) => vaiConGiu.has(p.sourceRoleId) && p.scopeIds.length);
+  }, [mem, rows]);
+  const lamHoToanCongTy = useMemo(() => new Set(lamHo
+    .filter((p) => toanCongTy && p.scopeIds.includes(toanCongTy))
+    .map((p) => p.permissionKey)), [lamHo, toanCongTy]);
 
   /* ---------- Quyền hiệu lực tính tại chỗ (xem trước khi lưu) ---------- */
   const hieuLuc = useMemo(() => {
-    const tuVaiTro = new Set<string>();
+    const tuVaiTro = new Set(lamHo.map((p) => p.permissionKey));
     for (const r of rows) {
       if (!r.scopeIds.length) continue;
       const role = roleById.get(r.roleId);
@@ -237,7 +248,7 @@ export function MemberAuthorizationDialog({ membershipId, open, onOpenChange }: 
       ket.add(k);
     }
     return { ket, tuVaiTro, themLe, camToanTC };
-  }, [rows, ovs, roleById, scopes, permByKey]);
+  }, [rows, ovs, roleById, scopes, permByKey, lamHo]);
 
   const banDau = useMemo(() => new Set(mem?.effectiveKeys ?? []), [mem]);
   const themVao = useMemo(() => [...hieuLuc.ket].filter((k) => !banDau.has(k)).sort(), [hieuLuc, banDau]);
@@ -256,7 +267,7 @@ export function MemberAuthorizationDialog({ membershipId, open, onOpenChange }: 
           return [...g].map(([roleId, s]) => ({ roleId, scopeIds: [...s] }));
         })(),
       ) ||
-    JSON.stringify(ovs) !==
+    JSON.stringify(ovs.map(({ permissionKey, effect, scopeIds, reason }) => ({ permissionKey, effect, scopeIds, reason }))) !==
       JSON.stringify(
         (mem?.overrides ?? []).map((o) => ({
           permissionKey: o.permissionKey,
@@ -509,6 +520,7 @@ export function MemberAuthorizationDialog({ membershipId, open, onOpenChange }: 
                     const pd = permByKey.get(o.permissionKey);
                     const dangMo = ovMo === i;
                     const thua = hieuLuc.tuVaiTro.has(o.permissionKey) && o.effect === 'ALLOW';
+                    const lapHo = o.permissionKey === 'income_expenses.create' && lamHoToanCongTy.has(o.permissionKey);
                     return (
                       <div key={i} className={cn('rounded-lg border', dangMo && 'bg-muted/30')}>
                         <div className="flex flex-wrap items-center gap-2 px-3 py-2">
@@ -598,11 +610,16 @@ export function MemberAuthorizationDialog({ membershipId, open, onOpenChange }: 
                                 size="sm"
                                 onClick={() =>
                                   setOvs((s) =>
-                                    s.map((x, j) =>
-                                      j === i
-                                        ? { ...x, effect: x.effect === 'DENY' ? 'ALLOW' : 'DENY' }
-                                        : x,
-                                    ),
+                                    s.map((x, j) => {
+                                      if (j !== i) return x;
+                                      if (x.effect === 'DENY') {
+                                        return { ...x, effect: 'ALLOW', scopeIds: x.phamViTruocCam ?? x.scopeIds, phamViTruocCam: undefined };
+                                      }
+                                      if (lapHo && toanCongTy && !x.daChonPhamVi) {
+                                        return { ...x, effect: 'DENY', phamViTruocCam: x.scopeIds, scopeIds: [toanCongTy] };
+                                      }
+                                      return { ...x, effect: 'DENY' };
+                                    }),
                                   )
                                 }
                               >
@@ -610,6 +627,11 @@ export function MemberAuthorizationDialog({ membershipId, open, onOpenChange }: 
                                 Đổi thành {o.effect === 'DENY' ? 'Cho' : 'Cấm'}
                               </Button>
                             </div>
+                            {lapHo && o.effect === 'DENY' && toanCongTy && !o.scopeIds.includes(toanCongTy) && (
+                              <p className="mb-2 text-sm text-amber-700 dark:text-amber-400">
+                                Người này vẫn lập được phiếu ở các toà còn lại vì có quyền làm hộ toàn công ty.
+                              </p>
+                            )}
                             {thua && (
                               <p className="mb-2 text-xs text-muted-foreground">
                                 Vai trò đã cho quyền này rồi — ngoại lệ CHO ở đây không thêm gì.
@@ -621,7 +643,9 @@ export function MemberAuthorizationDialog({ membershipId, open, onOpenChange }: 
                                 {(() => {
                                   const datPhamVi = (v: string[]) =>
                                     setOvs((s) =>
-                                      s.map((x, j) => (j === i ? { ...x, scopeIds: v } : x)),
+                                      s.map((x, j) =>
+                                        j === i ? { ...x, scopeIds: v, daChonPhamVi: true, phamViTruocCam: undefined } : x,
+                                      ),
                                     );
                                   const macDinh = phamViMacDinhCho(o.permissionKey);
                                   const toaNha = pd?.scopeKinds?.includes('BUILDING')
@@ -733,6 +757,16 @@ export function MemberAuthorizationDialog({ membershipId, open, onOpenChange }: 
                     {matDi.length > 0 && <DanhSachThayDoi nhan="Sẽ MẤT" keys={matDi} am />}
                     {themVao.length > 0 && <DanhSachThayDoi nhan="Sẽ ĐƯỢC THÊM" keys={themVao} />}
                   </div>
+                )}
+                {lamHoToanCongTy.size > 0 && (
+                  <details className="mb-4 rounded-md border p-3">
+                    <summary className="cursor-pointer text-sm font-medium">Quyền làm hộ toàn công ty</summary>
+                    <ul className="mt-2 grid gap-x-4 gap-y-1 text-sm sm:grid-cols-2">
+                      {[...lamHoToanCongTy].sort().map((key) => (
+                        <li key={key}>{nhanQuyen(key).label}{!hieuLuc.ket.has(key) && ' (đã cấm)'}</li>
+                      ))}
+                    </ul>
+                  </details>
                 )}
 
                 <p className="mb-2 text-sm text-muted-foreground">

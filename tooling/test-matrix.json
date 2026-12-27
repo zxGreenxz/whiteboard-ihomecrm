@@ -36,6 +36,17 @@
       ]
     },
     {
+      "id": "contract-exit-forfeited-deposit",
+      "sourcePaths": [
+        "supabase/migrations/*_chan_huy_rieng_phieu_thu_da_bo_coc.sql",
+        "scripts/__tests__/forfeited-deposit-guard-sql.test.mjs"
+      ],
+      "suiteId": "app-unit",
+      "testPatterns": [
+        "scripts/__tests__/forfeited-deposit-guard-sql.test.mjs"
+      ]
+    },
+    {
       "id": "contract-exit-forfeit-snapshots",
       "sourcePaths": [
         "supabase/migrations/*_chup_truoc_khi_bo_coc.sql",

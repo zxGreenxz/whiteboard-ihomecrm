@@ -189,7 +189,7 @@ export function configureVoucherActors({test,cred},env,files) {
           WHERE m.organization_id=org AND m.status='ACTIVE' AND m.member_type='OWNER'
             AND u.id=${lit(principal)} AND u.email=${lit(env.FLEET_EMAIL_CHUNHA)})
         THEN RAISE EXCEPTION 'Missing temporary voucher owner'; END IF;
-      -- The canonical writer still requires a legacy building grant in addition to V3.
+      -- Keep legacy fixtures for older TEST schemas. The new writer checks V3 by building.
       INSERT INTO public.roles(organization_id,user_id,name,description,permissions)
         VALUES(org,${lit(principal)},'ci-voucher-'||${lit(id)},'Disposable TEST voucher creator',
                '{"income_expenses":{"create":true}}') RETURNING id INTO legacy_role;

@@ -47,6 +47,13 @@ const TRIGGER = ['a000_ie_defaults_fill', 'a001_ie_lifecycle_normalize', 'a00_ie
 const doanCua = (tep, mau) => mau.exec(doc(`${THU_MUC}/${readdirSync(THU_MUC).find((f) => f.endsWith(tep))}`))[1];
 const thayMot = (than, cu, moi) => { if (than.split(cu).length !== 2) throw new Error(`đoạn neo không xuất hiện đúng một lần: ${cu.slice(0, 80)}`); return than.replace(cu, () => moi); };
 const SUA_TAI_CHO = {
+  // Bản xem trước phí đã được sửa tại chỗ tháng 8. Dùng bản chụp đó trước khi áp bản vá tháng 12.
+  'public.preview_special_fees_v1': () => {
+    const ten = 'public.preview_special_fees_v1', r = thanHamSong(ten, { truoc: '2026' });
+    const va = mauVaCua(doc(`${THU_MUC}/${readdirSync(THU_MUC).find((f) => f.endsWith('_thu_chi_chu_va_luong_dot_2.sql'))}`)).find((v) => v.ten === ten);
+    if (md5(r.than) !== va.md5Cu) throw new Error('Sai thân gốc ' + ten);
+    return { r, than: va.cap.reduce((t, [cu, moi]) => thayMot(t, cu, moi), r.than), md5: va.md5Moi };
+  },
   // Phiếu hoa hồng: 20260929154941 thêm một lời gọi vào public.create_commission_voucher, rồi 20260930101338 chép nó sang tên này và sửa ba chỗ.
   'app_private.rent_support_legacy_commission_v1': () => {
     const r = thanHamSong('public.create_commission_voucher', { truoc: '20260929154941' }), kiem = 'app_private.commission_autopay_check_v1(p_contract_id, ';
@@ -167,6 +174,9 @@ function gom({ ra, ham, view, ...kho }, them) {
   }
   const hoi = [...GOC, ...(them.goc ?? []), ...[...trg.values(), a].flatMap((s) => [...s.matchAll(/EXECUTE\s+(?:FUNCTION|PROCEDURE)\s+((?:public|app_private)\.\w+)/gi)].map((m) => m[1]))];
   const hamDung = new Map(), bang = new Set([...trg.keys()].map((k) => k.split(' ')[1])), viewDung = new Map(), daXem = new Set(), khongCo = new Set();
+  // Có dữ liệu mẫu giao việc cũ kể cả khi các hàm lập phiếu không còn đọc hai bảng này.
+  bang.add('public.roles');
+  bang.add('public.staff_assignments');
   const theoBang = new Map();
   for (const r of ra) { const b = LOAI_DUNG.has(r.loai) && bangCua(r); if (b) theoBang.set(b, [...(theoBang.get(b) ?? []), r]); }
   const quet = (sql) => {
@@ -316,11 +326,12 @@ const GIEO = `
   INSERT INTO storage.buckets(id,name,public) VALUES('income-expense-attachments','income-expense-attachments',true);
   INSERT INTO public.permission_definitions(key,resource,action,sensitivity,permission_domain,is_active,scope_kinds,required_dimensions)
     SELECT k,split_part(k,'.',1),split_part(k,'.',2),'MANAGE','TENANT',true,'{ORGANIZATION,AREA,BUILDING,CASHBOOK}',
-      CASE WHEN split_part(k,'.',2) IN ('approve','cancel','create') THEN '{BUILDING}' ELSE '{}' END::text[] FROM unnest(ARRAY['${QUYEN.join("','")}']) k;
+      CASE WHEN split_part(k,'.',2) IN ('approve','cancel','create','restricted_create') THEN '{BUILDING}' ELSE '{}' END::text[]
+      FROM unnest(ARRAY['${QUYEN.join("','")}','income_expenses.restricted_create','income_expenses.all_buildings']) k;
   ${gieoCongTy(CTY, TOA, LOAI_CHI, 'Công ty thử', [[CHU, 'OWNER', 'Chủ', QUYEN, [SO_B]], [GIU_AB, 'STAFF', 'Giữ sổ', QUYEN, [SO_A, SO_B, SO_KHOA, SO_SAP_CHOT]],
     [GIU_A, 'STAFF', 'Giữ một sổ', QUYEN.slice(0, 3), [SO_A]], [LAP, 'STAFF', 'Lập phiếu', QUYEN.slice(0, 3), []]], [[SO_A, 'Sổ A'], [SO_B, 'Sổ B'], [SO_KHOA, 'Sổ đã chốt', homNay(-20)], [SO_SAP_CHOT, 'Sổ sắp chốt']])}
   ${gieoCongTy(CTY_KHAC, TOA_KHAC, LOAI_CHI_KHAC, 'Công ty khác', [[NGOAI, 'OWNER', 'Chủ', QUYEN, [SO_KHAC]]], [[SO_KHAC, 'Sổ khác']])}
-  -- Quyền lập phiếu còn đi theo bảng giao việc cũ.
+  -- Dữ liệu của bảng cũ không được phép thắng lệnh Cấm trên màn Phân quyền.
   INSERT INTO public.roles(id,organization_id,user_id,name,permissions) VALUES('${VAI_LAP}','${CTY}','${CHU}','Lập phiếu','{"income_expenses":{"create":true,"all_buildings":true}}');
   ${[GIU_AB, GIU_A, LAP].map((u) => `INSERT INTO public.staff_assignments(organization_id,user_id,staff_id,role_id) VALUES('${CTY}','${CHU}','${u}','${VAI_LAP}');`).join('\n')}
   -- Các công tắc đang bật trên production. Bộ máy chi theo cam kết để tắt: hai test này đo mức tiền của công ty.
