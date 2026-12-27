@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+vi.mock('@/hooks/useRoomTransferElectric', () => { const data: never[] = []; return { useTransferCharges: () => ({ data, refetch: async () => ({ data }) }) }; });
 import { cleanup, fireEvent, render, screen, waitFor, act } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useState } from 'react';

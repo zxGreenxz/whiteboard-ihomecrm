@@ -36,7 +36,7 @@ vi.mock('@/hooks/useClipboardImagePaste', () => ({ useClipboardImagePaste: () =>
 vi.mock('@/hooks/useInvoices', () => ({ useInvoice: () => ({ data: undefined }) }));
 vi.mock('@/components/invoices/EditInvoiceDialog', () => ({ default: () => null }));
 vi.mock('@/components/invoices/PaymentsSummaryDialog', () => ({ default: () => null }));
-vi.mock('@/integrations/supabase/client', () => ({ supabase: { from: () => {
+vi.mock('@/integrations/supabase/client', () => ({ supabase: { rpc: async () => ({ data: [], error: null }), from: () => {
   const data = ['i1', 'i2'].map(id => ({ ...f.invoice, id, room: { name: 'Mẫu ' + id } }));
   const b = { select: () => b, eq: () => b, in: () => b, gt: () => b, is: async () => ({ data, error: null }) };
   return b;

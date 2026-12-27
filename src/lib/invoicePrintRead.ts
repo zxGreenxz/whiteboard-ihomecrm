@@ -8,6 +8,7 @@ const date=z.string().refine(value=>{
 },'Chưa xác nhận được ngày của hóa đơn.');
 const person=z.object({full_name:z.string().nullable().optional(),phone:z.string().nullable().optional()});
 const invoicePrintSchema=z.object({
+ organization_id:z.string().min(1).nullable().optional(),contract_id:z.string().min(1).nullable().optional(),status:z.string().optional(),
  id:z.string().min(1),invoice_number:z.string().nullable().optional(),billing_month:z.string().nullable().optional(),
  total_amount:money,paid_amount:money,subtotal:money,discount_amount:money,previous_debt:money,
  issue_date:date.nullable().optional(),due_date:date.nullable().optional(),creator_name:z.string().nullable().optional(),

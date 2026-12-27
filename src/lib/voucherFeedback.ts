@@ -1,6 +1,6 @@
 import {FinancialWorkflowError,workflowFeedbackDescription} from './financialWorkflowError';
 import { VOUCHER_ERROR_RULES } from "./voucherErrorRules";
-import { friendlyError } from './friendlyError';
+import { friendlyError, jobRuleReason } from './friendlyError';
 import { periodBlockMessage } from './cashbookClosing';
 import { hasUnconfirmedResponse } from './operationOutcome';
 import {FinancialPendingError,FinancialPendingStorageError} from './financialPending';
@@ -64,6 +64,11 @@ export function voucherFailureMessage(error: unknown, action: string): string {
   if (error instanceof VoucherPartialError) return error.message;
   if (voucherOutcomeUnknown(error)) return `Chưa xác nhận được kết quả ${action}. Hãy tải lại danh sách và kiểm tra trạng thái phiếu trước khi thực hiện tiếp.`;
   const raw = String(record(error).message ?? '');
+  // Đổi sổ và huỷ từ Thu chi đi qua đây trước khi đến thông báo PT409 dùng chung.
+  if (record(error).code === 'PT409') {
+    const reason = jobRuleReason(error);
+    if (reason === 'contract_receipt_method' || reason === 'contract_receipt_order') return raw;
+  }
   if (record(error).code === 'PT409' && (action === 'tạo phiếu' || action === 'lập phiếu')) return 'Dữ liệu đã thay đổi. Kiểm tra lại thông tin trước khi tạo phiếu.';
   if (record(error).code === 'PT409' || /approval_version mismatch/i.test(raw)) return 'Phiếu vừa được người khác thay đổi — hãy tải lại phiếu để kiểm tra.';
   if (/frozen/i.test(raw) && action === 'khôi phục phiếu') return 'Phiếu đã huỷ không hỗ trợ khôi phục. Có thể dùng Tạo bản sao để lập phiếu mới sau khi kiểm tra.';

@@ -1,3 +1,6 @@
+import { debtForInvoice, previousMonths } from '@/lib/contractCollection';
+import { useContractDebts } from '@/hooks/useContractDebts';
+import { DebtNotice } from './DebtNotice';
 import {readInvoiceRelatedVouchers} from '@/lib/invoiceRelatedRead';
 import {QueryRegion} from '@/components/errors/QueryRegion';
 import { LoadingState } from '@/components/loading/LoadingState';
@@ -41,7 +44,7 @@ import { supabase } from '@/integrations/supabase/client';
 import { lazyWithRetry } from '@/lib/lazyWithRetry';
 import { StorageImage } from '@/components/ui/storage-image';
 import { AttachmentLightbox } from '@/components/ui/attachment-lightbox';
-import RecordPaymentDialog from '@/components/invoices/RecordPaymentDialog';
+import RecordPaymentDialog from '@/components/invoices/ContractPaymentDialog';
 import RecordRefundDialog from '@/components/invoices/RecordRefundDialog';
 import { useInvoiceRefundable } from '@/hooks/useInvoiceRefundable';
 import { cauThuVuot, coTheConHoan, daThuVuot, thuVuotConViec } from '@/lib/invoiceRefundable';
@@ -185,6 +188,7 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
   const canCancelPerm =
     !!invoice?.building_id && (canUse(perms, 'invoices', 'cancel', invoice.building_id) || canUse(perms, 'invoices', 'delete', invoice.building_id));
   const hoiHoan = canRecordPaymentPerm && !!invoice && coTheConHoan(invoice);
+  const debts = useContractDebts(invoice?.organization_id, [invoice?.contract_id]);
   const phanHoan = useInvoiceRefundable(useMemo(() => (hoiHoan ? [id] : []), [hoiHoan, id])).data?.[id];
   const canHoan = (phanHoan?.refundable ?? 0) > 0;
   // Chuyển sang phòng rẻ hơn: hoá đơn thu đủ, không vượt tổng, vẫn còn tiền phải hoàn khách.
@@ -261,7 +265,13 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
   const closedLoss = loss?.status === 'APPROVED';
   const closed = closedLoss || invoice.status === 'CANCELLED';
   const canPrint = !closedLoss && (!closed || (losses.isSuccess && !losses.isFetching));
-  const outstandingAmount = closed ? 0 : total - paid;
+  const outstandingAmount = closed ? 0 : debtForInvoice(debts.rows, invoice.id, invoice.status, total - paid);
+  const prior = previousMonths(debts.rows ?? [], invoice.billing_month);
+  const notice = debts.failed || debts.refreshFailed ? <p role="alert">
+    Chưa tải được nợ các tháng trước.{' '}
+    <button type="button" className="underline" onClick={() => void debts.retry()}>Thử lại</button>
+  </p> :
+    <DebtNotice rows={prior} current={Math.max(0, outstandingAmount)} />;
   const lossEligible = ['APPROVED','OVERDUE','PARTIAL_PAID'].includes(invoice.status) && outstandingAmount > 0 && paid >= 0;
   const lossControl = losses.isError && (lossEligible || invoice.status === 'CANCELLED')
     ? <Button variant="outline" size="sm" onClick={() => void losses.refetch()}>Tải lại đề nghị công nợ</Button>
@@ -404,6 +414,9 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
           lossControl={lossControl}
           closedLoss={closedLoss}
           invoice={invoice}
+          outstandingDue={outstandingAmount}
+          previousDebtNotice={notice}
+          hasPriorDebt={prior.length > 0}
           relatedVouchers={relatedVouchers as never}
           onBack={onBack}
           showPay={showPay}
@@ -722,6 +735,7 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
               >
                 {formatCurrency(Math.abs(outstandingAmount))}
               </div>
+              {notice}
               <div className="mt-[10px] h-[6px] overflow-hidden rounded-full bg-[hsl(210_16%_88%)]">
                 <div
                   className={`h-full rounded-full ${progressCls}`}

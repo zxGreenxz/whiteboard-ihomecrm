@@ -1,3 +1,5 @@
+import { useTransferCharges } from '@/hooks/useRoomTransferElectric';
+import { pendingElectricLines } from '@/lib/roomTransferElectric';
 import { contractDiscountFields } from '@/types/contract';
 import { useContractInvoiceRents } from '@/hooks/invoices/useContractInvoiceRents';
 import {QueryRegion} from '@/components/errors/QueryRegion';
@@ -165,6 +167,8 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
   const selectedContract = contracts?.find((c) => c.id === watchedContractId);
   const buildingIdOfContract = selectedContract?.room?.building_id || '';
   const transferRents = useRoomTransferInvoiceRents(buildingIdOfContract, watchedBillingMonth, open && !!selectedContract);
+  const oldElectric = useTransferCharges(buildingIdOfContract, open && !!selectedContract);
+  const oldLines = useMemo(() => pendingElectricLines(oldElectric.data, watchedContractId), [oldElectric.data, watchedContractId]);
   const monthRents = useContractInvoiceRents(buildingIdOfContract, watchedBillingMonth, open && !!selectedContract);
   const rentContext = JSON.stringify([open, watchedContractId, watchedBillingMonth]);
   const editedRent = useRef(false);
@@ -307,17 +311,17 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
     const items = old ? form.getValues('custom_items') ?? [] : [];
     const has = (list: InvoiceEntryValues['custom_items'], x: InvoiceEntryValues['custom_items'][number]) =>
       list.some((y) => x.description === y.description && x.unit_price === y.unit_price && x.quantity === y.quantity);
-    const own = items.filter((item) => !has(old ?? [], item));
+    const own = items.filter((item) => !item.room_transfer_electric_charge_id && !has(old ?? [], item));
     // Dòng của một xe đã bị người dùng sửa hoặc xoá thì không điền lại, kẻo tính phí xe đó hai lần.
     const rows = next.filter((row) => {
       const before = old?.find((o) => o.description === row.description);
       return !before || has(items, before);
     });
     parkingFilled.current = { id: selectedContract.id, rows: next };
-    seed({ custom_items: next });
-    if (own.length || rows.length !== next.length) setValue('custom_items', [...rows, ...own]);
+    seed({ custom_items: [...next, ...oldLines] });
+    if (own.length || rows.length !== next.length) setValue('custom_items', [...rows, ...own, ...oldLines]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedContract?.id, parkingKey]);
+  }, [selectedContract?.id, parkingKey, oldLines]);
 
   // Auto chọn hợp đồng khi đã có toà + phòng. Nếu có nhiều HĐ ACTIVE cùng
   // phòng → để trống và cảnh báo đỏ user phải tự chọn.
@@ -377,9 +381,11 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
   // Nợ cũ — auto-fill khi đổi contract; user chỉnh tay sẽ set overridden, không ghi đè.
   const debtQuery = useQuery({
     meta:{errorDisplay:"inline",label:"nợ cũ của hợp đồng"},
-    queryKey: ['compute-previous-debt', watchedContractId],
+    queryKey: ['compute-previous-debt', selectedOrganizationId, watchedContractId, watchedBillingMonth],
     enabled: !!watchedContractId,
-    queryFn: () => computePreviousDebt(watchedContractId),
+    queryFn: () => computePreviousDebt(watchedContractId, {
+      organizationId: selectedOrganizationId, billingMonth: watchedBillingMonth,
+    }),
     staleTime: 5_000,
   });
   const {data:previousDebtBreakdown,isFetching:isLoadingDebt,refetch:refetchDebt}=debtQuery;
@@ -387,7 +393,7 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
   useEffect(() => {
     if (!watchedContractId) return;
     if (!previousDebtBreakdown) return;
-    if (watch('previous_debt_overridden')) return;
+    if (!previousDebtBreakdown.priorRows && watch('previous_debt_overridden')) return;
     seed({ previous_debt: previousDebtBreakdown.total });
     setDebtSources(previousDebtBreakdown.sources);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -423,8 +429,8 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
   });
 
   const {data:discountSlot}=discountQuery;
-  const sources=[contractsQuery,buildingsQuery,roomsQuery,...(watchedContractId?[servicesQuery,vehiclesQuery,existingQuery,debtQuery,creditQuery,discountQuery,transferRents]:[])];
-  const sourcesUnavailable=sources.some(query=>query.isError||query.isLoading||query.data===undefined)||monthRents.isError||monthRents.data===undefined||monthRents.isFetching||transferRents.isFetching||vehiclesQuery.isFetching||!!rentError||meterLoading||!!meterError;
+  const sources=[contractsQuery,buildingsQuery,roomsQuery,...(watchedContractId?[servicesQuery,vehiclesQuery,existingQuery,debtQuery,creditQuery,discountQuery,transferRents,oldElectric]:[])];
+  const sourcesUnavailable=sources.some(query=>query.isError||query.isLoading||query.data===undefined)||monthRents.isError||monthRents.data===undefined||monthRents.isFetching||transferRents.isFetching||oldElectric.isFetching||vehiclesQuery.isFetching||!!rentError||meterLoading||!!meterError;
 
   useEffect(() => {
     if (!watchedContractId) return;
@@ -522,8 +528,8 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
       billing_month: data.billing_month, issue_date: data.issue_date, due_date: data.due_date,
       notes: data.notes || null, discount_amount: discountAmount, discount_notes: data.discount_notes?.trim() || null,
       applied_credit: appliedCredit, electricity_prev_overridden: !!data.prev_reading_overridden,
-      prepaid_amount: 0, previous_debt: data.previous_debt || 0,
-      previous_debt_sources: data.previous_debt_overridden ? [] : debtSources, items,
+      prepaid_amount: 0, previous_debt: previousDebtBreakdown?.priorRows ? 0 : data.previous_debt || 0,
+      previous_debt_sources: previousDebtBreakdown?.priorRows || data.previous_debt_overridden ? [] : debtSources, items,
     };
     try {
       const prepared = await support.prepare(invoiceFormData, { readbackOnly: reconcileRequired || sourcesUnavailable });
@@ -555,6 +561,7 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
         .select('id')
         .eq('meter_id', meterId)
         .eq('settlement_month', data.billing_month)
+        .or('reading_code.is.null,and(reading_code.not.like.CPH*,reading_code.not.like.TLY*)')
         .is('deleted_at', null)
         .limit(1);
       if(readingLookupError) throw readingLookupError;
@@ -737,6 +744,9 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
       meterId={meterId}
       debt={{
         sources: debtSources,
+        locked: !!previousDebtBreakdown?.priorRows,
+        priorRows: previousDebtBreakdown?.priorRows,
+        depositNotices: previousDebtBreakdown?.depositNotices,
         loading: isLoadingDebt,
         canReload: !!watchedContractId,
         onReload: handleReloadPreviousDebt,

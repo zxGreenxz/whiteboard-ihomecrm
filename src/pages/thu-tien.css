@@ -311,8 +311,9 @@
 .tt-page .btn-collect { flex: 1; border: 0; cursor: pointer; font-family: var(--font); font-weight: 800; font-size: 15.5px; color: #fff; background: var(--c-paid); border-radius: 13px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; padding: 8px 0; }
 .tt-page .btn-collect small { font-size: 11px; font-weight: 600; opacity: .85; }
 .tt-page .btn-collect svg { width: 19px; height: 19px; }
-.tt-page .btn-collect:active { filter: brightness(.95); }
+.tt-page .btn-collect:enabled:active { filter: brightness(.95); }
 .tt-page .btn-collect.done { flex-direction: row; gap: 8px; background: var(--surface-2); color: var(--c-paid); border: 1px solid var(--c-paid-line); }
+.tt-page .btn-collect:disabled { background: var(--line); color: var(--ink-2); border-color: transparent; cursor: not-allowed; }
 .tt-page .is-icon { flex: 0 0 auto; width: 48px; background: var(--surface-2); color: var(--ink-2); border: 1px solid var(--line); border-radius: 13px; cursor: pointer; display: grid; place-items: center; }
 .tt-page .is-icon svg { width: 19px; height: 19px; }
 .tt-page .is-icon.call { color: var(--brand); }

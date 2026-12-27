@@ -1,8 +1,11 @@
+import { mauVaCua, thanHamSong } from '../lib/than-ham-song.mjs';
+import { pendingElectricLines } from '../../src/lib/roomTransferElectric.ts';
+import { installInvoiceWriters } from '../lib/room-transfer-invoice-writers.mjs';
 import { PGlite } from '@electric-sql/pglite';
 import { readFileSync } from 'node:fs';
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from 'vitest';
 import { id, org, actor, building, oldRoom, newRoom, contract, request, notice, snapshot, reason,
-  installRoomTransferAuthorization, installRoomTransferFixture, installStatements, migration } from '../lib/room-transfer-test-fixture.mjs';
+  electricReading, electricMigration, enableTransferElectric, installTransferElectric, installRoomTransferAuthorization, installRoomTransferFixture, installStatements, migration } from '../lib/room-transfer-test-fixture.mjs';
 
 const db = new PGlite();
 const day = '2026-02-15';
@@ -31,6 +34,7 @@ beforeAll(async () => {
     UPDATE rooms SET deposit_amount=${nextDeposit} WHERE id='${newRoom}';
     INSERT INTO grants_by_building VALUES ('${building}','invoices.edit'),('${building}','invoices.record_payment'),
       ('${building}','invoices.create'), ('${building}','invoices.view');
+    CREATE TABLE app_private.invoice_loss_requests(organization_id uuid,invoice_id uuid,status text);
     CREATE TABLE invoices(id uuid PRIMARY KEY, organization_id uuid, contract_id uuid, building_id uuid, room_id uuid,
       billing_month text, invoice_number text, kind text DEFAULT 'MONTHLY', status text, subtotal numeric,
       total_amount numeric, paid_amount numeric DEFAULT 0, discount_amount numeric DEFAULT 0, previous_debt numeric DEFAULT 0,
@@ -133,7 +137,10 @@ beforeAll(async () => {
     '20261120105505_xem_truoc_chuyen_phong_khoa_quyen']) {
     await db.exec(migration(name));
   }
-}, 30000);
+  await installTransferElectric(db);
+  await db.exec(thanHamSong('app_private.apply_contract_notice_transition_v1').sql);
+  await db.exec(thanHamSong('app_private.transfer_room_finance_v1').sql);
+}, 120000);
 
 beforeEach(() => db.exec('BEGIN'));
 afterEach(() => db.exec('ROLLBACK'));
@@ -345,4 +352,552 @@ it('undoes invoice, pending refund, deposits, transfer and commission if the las
   await rejects(() => move(quote,choice),'23514');
   expect(await bill()).toEqual(originalBill);
   expect(await state()).toEqual(before);
+});
+
+async function moveWithMeters(quote, readings) {
+  return (await row('SELECT public.transfer_room_with_notice_v3($1,$2,$3,$4,$5,$6,$7,$8,$9,$9,$10,$11) AS id',
+    [org,contract,snapshot,newRoom,day,request,JSON.stringify(readings),nextRent,reason,null,quote.quote_key])).id;
+}
+
+it('chốt số ngày chuyển, khóa theo yêu cầu và sửa khi chưa lập hoá đơn', async () => {
+  const q=await preview();
+  expect((await row('SELECT public.room_transfer_meters_v1($1) AS v',[contract])).v[0]).toMatchObject({previous_reading:1263,reading_id:id(43)});
+  await enableTransferElectric(db);
+  await rejects(() => move(q),'22023');
+  await rejects(() => db.query('SELECT public.transfer_room($1,$2,$3,$4,$5)',[contract,newRoom,nextRent,day,reason]),'22023');
+  await rejects(() => moveWithMeters(q,[]),'22023');
+  await rejects(() => moveWithMeters(q,[electricReading(1200)]),'22023');
+  await rejects(() => moveWithMeters(q,[{...electricReading(),unit_price:-1}]),'22023');
+  await rejects(() => moveWithMeters(q,[{...electricReading(),unit_price:null}]),'22023');
+  await rejects(() => moveWithMeters(q,[{...electricReading(),previous_reading:1222}]),'PT409');
+  for(let i=0;i<2;i++) expect(await moveWithMeters(q,[electricReading()])).toBe(contract);
+  await rejects(() => moveWithMeters(q,[electricReading(1389)]),'23505');
+  const pending=async ()=>(await row('SELECT public.room_transfer_electric_charges_v1($1) AS v',[building])).v;
+  const list=await pending();
+  expect(list).toHaveLength(1);
+  expect(list[0]).toMatchObject({room_name:'P1',amount:476000,unit_price:3500,current_reading:1399});
+  const start=async ()=>(await row('SELECT previous_reading::int n FROM app_private.room_transfer_meters_v1($1,$2)',[org,oldRoom])).n;
+  expect(await start()).toBe(1399);
+  const correct=(why)=>db.query('SELECT public.correct_room_transfer_electric_v1($1,1399,1389,$2)',[list[0].id,why]);
+  await rejects(()=>correct('  '),'22023');
+  await correct('Đọc nhầm hàng chục');
+  expect(await start()).toBe(1389);
+  expect((await pending())[0].amount).toBe(441000);
+  expect((await row('SELECT previous_value::int n FROM app_private.room_transfer_electric_corrections')).n).toBe(1399);
+  await rejects(()=>db.exec("DELETE FROM meter_readings WHERE reading_code LIKE 'CPH%'"),'PT409');
+  expect(await state()).toMatchObject({room_id:newRoom,transfers:1,rents:1});
+});
+
+it('chặn đồng hồ QR và không sinh tiền khi hai số bằng nhau',async()=>{
+  const q=await preview();
+  await db.exec(`INSERT INTO app_private.meter_capture_profiles VALUES('${id(41)}','${org}',null)`);
+  await rejects(()=>moveWithMeters(q,[electricReading()]),'PT409');
+  await db.exec('DELETE FROM app_private.meter_capture_profiles');
+  expect(await moveWithMeters(q,[electricReading(1263)])).toBe(contract);
+  expect((await row('SELECT public.room_transfer_electric_charges_v1($1) AS v',[building])).v).toEqual([]);
+  expect((await row("SELECT count(*)::int n FROM meter_readings WHERE reading_code LIKE 'CPH%'")).n).toBe(1);
+});
+
+it('phòng không đồng hồ vẫn chuyển được cả khi đã bật chặn đường cũ',async()=>{
+  await enableTransferElectric(db);
+  await db.exec("UPDATE public.meters SET status='INACTIVE'");
+  expect(await move(await preview())).toBe(contract);
+});
+
+it('lùi máy chủ mở lại đường cũ',async()=>{
+  await enableTransferElectric(db);
+  await db.exec(readFileSync('scripts/tests/noi-chot-dien-chuyen-phong.sql','utf8'));
+  expect(await move(await preview())).toBe(contract);
+});
+
+it('dùng giá hợp đồng đầy đủ thay giá toà, từ chối đơn giá web cũ hoặc đã đổi', async () => {
+  await db.query("INSERT INTO services(id,name,fee_type,unit_price) VALUES($1,'Điện','TIEN_DIEN',3200)", [id(46)]);
+  await db.query('INSERT INTO building_services(building_id,service_id,unit_price_override) VALUES($1,$2,3400)', [building,id(46)]);
+  const rate = async () => (await row('SELECT public.room_transfer_meters_v1($1) AS v',[contract])).v[0].unit_price;
+  expect(await rate()).toBe(3400);
+  await db.query('INSERT INTO contract_services(contract_id,service_id,unit_price) VALUES($1,$2,3900)', [contract,id(46)]);
+  expect(await rate()).toBe(3900);
+  const q = await preview();
+  await rejects(() => moveWithMeters(q,[electricReading()]),'PT409');
+  await moveWithMeters(q,[{...electricReading(), unit_price:3900}]);
+  expect((await row('SELECT amount::int FROM app_private.room_transfer_electric_charges')).amount).toBe(530400);
+});
+
+it('chặn ngày chuyển trước lần ghi mới nhất, nêu rõ số và ngày có thể chọn', async () => {
+  const q = await preview();
+  await db.query("UPDATE meter_readings SET reading_date='2026-02-18',created_at='2026-02-18 09:00+07' WHERE id=$1",[id(43)]);
+  await expect(moveWithMeters(q,[electricReading()])).rejects.toMatchObject({
+    code:'PT409', hint:'job_rule:transfer_later_reading', message:'Đồng hồ đã ghi số 1.263 ngày 18/02. Chọn ngày chuyển từ 18/02.',
+  });
+});
+
+it('không có quyền xem ở toà thì không đọc được khoản', async () => {
+  await moveWithMeters(await preview(),[electricReading()]);
+  await db.query('DELETE FROM grants_by_building WHERE building_id=$1',[building]);
+  await rejects(() => db.query('SELECT public.room_transfer_electric_charges_v1($1,$2)',[building,contract]),'42501');
+});
+
+it('thiếu quyền sửa tại toà thì không thể sửa số dù đã biết mã khoản', async () => {
+  await moveWithMeters(await preview(),[electricReading()]);
+  const {id:charge}=await row('SELECT id FROM app_private.room_transfer_electric_charges');
+  await db.query("DELETE FROM grants_by_building WHERE building_id=$1 AND permission='contracts.edit'",[building]);
+  await rejects(() => db.query("SELECT public.correct_room_transfer_electric_v1($1,1399,1389,'Sửa chỉ số')",[charge]),'42501');
+  expect((await row('SELECT current_reading::int FROM app_private.room_transfer_electric_charges')).current_reading).toBe(1399);
+});
+
+async function adjust(statement, discount=0) {
+  return db.query(`SELECT public.adjust_invoice_v2(i.id,(
+    SELECT jsonb_agg(${statement} ORDER BY x.sort_order,x.id) FROM invoice_items x WHERE x.invoice_id=i.id
+  ),$2,null,null,'Điều chỉnh thử',i.adjustment_revision,i.paid_amount,i.updated_at,gen_random_uuid()::text)
+  FROM invoices i WHERE i.id=$1`, [invoice,discount]);
+}
+
+async function seedWithElectric(status='APPROVED', amounts={}) {
+  await installInvoiceWriters(db);
+  await seedElectricInvoice(status,amounts);
+}
+
+async function seedElectricInvoice(status,amounts) {
+  await seedInvoice({status,service:100000,...amounts});
+  await db.query('INSERT INTO app_private.room_transfer_electric_context VALUES(txid_current(),$1,$2,$3,$4)',
+    [actor,contract,request,JSON.stringify([electricReading()])]);
+  await db.query("SELECT app_private.capture_room_transfer_electric_v1($1,$2,$3,'2026-02-14')",[org,contract,oldRoom]);
+  await db.query(`INSERT INTO invoice_items(invoice_id,type,accounting_class,description,unit_price,amount,sort_order,room_transfer_electric_charge_id)
+    SELECT $1,'OTHER','REVENUE','Điện phòng trước',amount,amount,2,id FROM app_private.room_transfer_electric_charges`,[invoice]);
+  await db.query('UPDATE invoices SET subtotal=subtotal+476000,total_amount=total_amount+476000 WHERE id=$1',[invoice]);
+  await db.query('SELECT app_private.claim_room_transfer_electric_v1($1,$2)',[contract,invoice]);
+}
+
+it('điều chỉnh hoá đơn thường bằng RPC thật ngay sau A khi web cũ chưa gửi mã', async () => {
+  await installInvoiceWriters(db);
+  await seedInvoice({rent:3000000,service:100000});
+  await adjust(`(to_jsonb(x)-'room_transfer_electric_charge_id')||CASE WHEN x.type='SERVICE' THEN '{"unit_price":150000}'::jsonb ELSE '{}'::jsonb END`);
+  expect(await bill()).toMatchObject({total_amount:3150000,service:150000,adjustment_revision:1});
+});
+
+it.each(['DRAFT','APPROVED'])('quyết toán chuyển phòng đổi giá giữ dòng điện cũ, RPC thật %s', async status => {
+  await seedWithElectric(status);
+  await db.exec('SET CONSTRAINTS ALL IMMEDIATE');
+  await db.query("SELECT app_private.settle_room_transfer_invoice_v1($1,$2,'2026-02-15')",[
+    JSON.stringify({invoice_id:invoice,rent_item_id:rentItem,rent_delta:271000,refund_pending:0}),contract,
+  ]);
+  expect(await bill()).toMatchObject({rent:3071000,total_amount:3647000});
+  const saved = await row(`SELECT x.amount::int,x.type FROM public.invoice_items x JOIN app_private.room_transfer_electric_charges c
+    ON x.room_transfer_electric_charge_id=c.id AND x.invoice_id=c.invoice_id`);
+  expect(saved).toEqual({amount:476000,type:'OTHER'});
+});
+
+it('giảm giá và sửa điện mới được phép, không được xoá hay sửa dòng điện cũ', async () => {
+  await seedWithElectric();
+  await adjust("to_jsonb(x)-'room_transfer_electric_charge_id'",50000);
+  await adjust(`to_jsonb(x)||CASE WHEN x.type='SERVICE' THEN '{"unit_price":150000}'::jsonb ELSE '{}'::jsonb END`,50000);
+  expect(await bill()).toMatchObject({total_amount:3376000,adjustment_revision:2});
+  await rejects(()=>adjust(`to_jsonb(x)||CASE WHEN x.type='OTHER' THEN '{"unit_price":1}'::jsonb ELSE '{}'::jsonb END`),'PT409');
+  await rejects(()=>db.exec("DELETE FROM invoice_items WHERE type='OTHER'"),'PT409');
+  await rejects(()=>db.exec("UPDATE invoice_items SET type='SERVICE' WHERE type='OTHER'"),'PT409');
+  expect((await row("SELECT amount::int FROM invoice_items WHERE type='OTHER'")).amount).toBe(476000);
+});
+
+it('có quyền sửa mà thiếu quyền chuyển thì không xem đồng hồ hoặc sửa chỉ số', async () => {
+  const drop = () => db.query("DELETE FROM grants_by_building WHERE building_id=$1 AND permission='contracts.transfer'",[building]);
+  await drop();
+  await rejects(() => db.query('SELECT public.room_transfer_meters_v1($1)',[contract]),'42501');
+  await db.query("INSERT INTO grants_by_building VALUES ($1,'contracts.transfer')",[building]);
+  await moveWithMeters(await preview(),[electricReading()]);
+  const {id:charge}=await row('SELECT id FROM app_private.room_transfer_electric_charges');
+  await drop();
+  await rejects(() => db.query("SELECT public.correct_room_transfer_electric_v1($1,1399,1389,'Sửa chỉ số')",[charge]),'42501');
+});
+
+// Đúng trường useUpdateInvoice gửi từ buildInvoiceItems. Mở nháp từ danh sách
+// không có id của dòng hay room_transfer_electric_charge_id.
+async function saveDraft({reading=510,discount=0,price=476000}={}) {
+  const items = [
+    {type:'RENT',description:'Tiền thuê',unit_price:2800000,quantity:1},
+    {type:'SERVICE',description:`Tiền điện (500 → ${reading})`,unit_price:3500,quantity:reading-500,
+      previous_reading:500,current_reading:reading,from_date:'2026-02-01',to_date:'2026-02-28'},
+    ...(price ? [{type:'OTHER',description:'Điện phòng trước',unit_price:price,quantity:1}] : []),
+  ].map((line,sort_order)=>({
+    service_id:null,accounting_class:'REVENUE',coefficient:1,amount:line.unit_price*line.quantity,
+    previous_reading:null,current_reading:null,from_date:null,to_date:null,...line,sort_order,
+  }));
+  const subtotal = items.reduce((sum,x)=>sum+x.amount,0);
+  await db.query(`SELECT public.update_invoice_v1($1,$2,$3,$4,'2026-02','2026-02-01','2026-02-05',
+    $5,$6,$7,0,$8,0,null,false,'[]',null,'Đã kiểm tra',null)`,
+    [invoice,contract,building,oldRoom,subtotal,discount,subtotal-discount,JSON.stringify(items)]);
+}
+
+it('nháp lưu ghi chú, giảm giá và sửa số mới khi web không gửi mã dòng cũ', async () => {
+  await seedWithElectric('DRAFT',{service:35000});
+  await db.exec("UPDATE invoice_items SET description='Tiền điện (500 → 510)',unit_price=3500,quantity=10,previous_reading=500,current_reading=510,from_date='2026-02-01',to_date='2026-02-28' WHERE type='SERVICE'");
+  await saveDraft();
+  expect((await row('SELECT notes FROM invoices WHERE id=$1',[invoice])).notes).toBe('Đã kiểm tra');
+  await saveDraft({discount:50000});
+  expect(await bill()).toMatchObject({total_amount:3261000});
+  await saveDraft({reading:512,discount:50000});
+  expect(await bill()).toMatchObject({total_amount:3268000,service:42000});
+  await rejects(()=>saveDraft({price:475000}),'PT409');
+  await rejects(()=>saveDraft({price:0}),'PT409');
+  expect(await row(`SELECT x.amount::int FROM invoice_items x JOIN app_private.room_transfer_electric_charges c
+    ON c.id=x.room_transfer_electric_charge_id AND c.invoice_id=x.invoice_id`)).toEqual({amount:476000});
+});
+
+const electricForContract = async () => (await row('SELECT public.room_transfer_electric_charges_v1($1,$2) AS v',[building,contract])).v[0];
+async function verifyNoExtra() {
+  const charge = await electricForContract();
+  expect(charge).toMatchObject({amount:476000,invoiced:true,cancelled_on_forfeit:false});
+  expect((await row('SELECT public.room_transfer_electric_charges_v1($1) AS v',[building])).v).toEqual([]);
+  await db.query('SELECT app_private.claim_room_transfer_electric_v1($1,null)',[contract]);
+  await rejects(()=>db.query("SELECT public.correct_room_transfer_electric_v1($1,1399,1389,'Sửa chỉ số')",[charge.id]),'PT409');
+}
+
+
+async function expectPendingElectric() {
+  expect(await electricForContract()).toMatchObject({amount:476000,invoiced:false,cancelled_on_forfeit:false});
+  expect((await row('SELECT public.room_transfer_electric_charges_v1($1) AS v',[building])).v)
+    .toMatchObject([{amount:476000,invoiced:false}]);
+  await rejects(()=>db.query('SELECT app_private.claim_room_transfer_electric_v1($1,null)',[contract]),'PT409');
+}
+
+it('đã trừ tiền dư không đòi điện lần hai, huỷ tay và hoàn lại tiền dư thì khoản về chờ', async () => {
+  await seedWithElectric('APPROVED',{rent:3000000,service:0});
+  await enableTransferElectric(db);
+  await db.query('INSERT INTO customer_credit_applications VALUES ($1,$2,3476000,NULL)',[org,invoice]);
+  await verifyNoExtra();
+  await db.query("UPDATE invoices SET status='CANCELLED' WHERE id=$1",[invoice]);
+  await verifyNoExtra();
+  await db.exec('UPDATE customer_credit_applications SET reversed_at=now()');
+  await expectPendingElectric();
+});
+
+async function carryDebt(status, paid=0) {
+  await db.query(`INSERT INTO invoices(id,organization_id,contract_id,building_id,room_id,billing_month,status,subtotal,
+      total_amount,previous_debt,paid_amount,previous_debt_sources)
+    VALUES ($1,$2,$3,$4,$5,'2026-03',$6,3000000,6476000,3476000,$7,$8)`,
+    [id(77),org,contract,building,oldRoom,status,paid,JSON.stringify([{type:'invoice',id:invoice,amount:3476000}])]);
+}
+
+it('tờ sau đã thu một phần nợ của tờ gốc, bỏ cọc không cộng lại điện dù huỷ cả hai tờ', async () => {
+  await seedWithElectric('APPROVED',{rent:3000000,service:0});
+  await enableTransferElectric(db);
+  await carryDebt('PARTIAL_PAID',6300000);
+  await verifyNoExtra();
+  await db.exec("UPDATE invoices SET status='CANCELLED'");
+  await verifyNoExtra();
+});
+
+it.each(['APPROVED','OVERDUE','PARTIAL_PAID','PAID'])('tờ %s còn gánh nợ giữ điện khi huỷ tay, không chặn thu thêm nếu cả hai chưa thu và cùng huỷ', async status => {
+  await seedWithElectric('APPROVED',{rent:3000000,service:0});
+  await enableTransferElectric(db);
+  await carryDebt(status);
+  expect(await electricForContract()).toMatchObject({invoiced:true,cancelled_on_forfeit:true});
+  await db.query("UPDATE invoices SET status='CANCELLED' WHERE id=$1",[invoice]);
+  expect(await electricForContract()).toMatchObject({invoiced:true,cancelled_on_forfeit:true});
+  expect((await row('SELECT public.room_transfer_electric_charges_v1($1) AS v',[building])).v).toEqual([]);
+  await db.query("UPDATE invoices SET status='CANCELLED' WHERE id=$1",[id(77)]);
+  await expectPendingElectric();
+});
+
+// Không có cọc đã thu hay hồ sơ trả phòng. Dùng đúng hai hàm ghi tờ thu thêm và nhận khoản điện.
+async function installForfeitWriter() {
+  await db.exec(`
+    UPDATE contracts SET deposit_paid=0;
+    ALTER TABLE invoices ALTER COLUMN id SET DEFAULT gen_random_uuid(), ALTER COLUMN organization_id SET DEFAULT '${org}',
+      ADD user_id uuid, ADD remaining_amount numeric GENERATED ALWAYS AS (total_amount-paid_amount) STORED;
+    ALTER TABLE invoice_items ALTER COLUMN accounting_class SET DEFAULT 'REVENUE';
+    CREATE FUNCTION public._internal_settlement_account(uuid) RETURNS uuid LANGUAGE sql AS $$ SELECT '${id(80)}'::uuid $$;
+    CREATE FUNCTION app_private.is_contract_exit_settlement_v1(uuid,date) RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
+    CREATE TABLE contract_terminations(user_id uuid,contract_id uuid,termination_date date,actual_move_out_date date,
+      termination_type text,outstanding_debt numeric,early_termination_fee numeric,prorated_rent numeric,prorated_days int,
+      prorated_services numeric,total_deposit numeric,status text,approved_by uuid,approved_at timestamptz,notes text);
+  `);
+  // Lệnh DO tháng 9 vá cả hai lõi thanh lý. Dựng cả hai để không phải sửa nội dung lệnh.
+  await installStatements(db,'20260731070000_current_date_to_org_today',[
+    'CREATE OR REPLACE FUNCTION public.terminate_contract_forfeit_impl(',
+  ]);
+  await installStatements(db,'20260915074638_coc_thanh_ly_va_cap_hoan_coc',[
+    'CREATE OR REPLACE FUNCTION public.terminate_contract_move_out_impl(',
+  ]);
+  await installStatements(db,'20260928015559_contract_exit_case_workflow',['DO $patch$']);
+  const patch = mauVaCua(electricMigration('dien_chuyen_phong').replaceAll('\r',''))
+    .find(v => v.ten === 'public.terminate_contract_forfeit_impl');
+  const readWriter = () => row(`SELECT pg_get_functiondef(oid) AS sql, md5(prosrc) AS digest
+    FROM pg_proc WHERE oid='public.terminate_contract_forfeit_impl(uuid,date,jsonb)'::regprocedure`);
+  const writer = await readWriter();
+  expect(writer.digest).toBe(patch.md5Cu);
+  await db.exec(patch.cap.reduce((sql,[old,next]) => sql.replace(old,()=>next),writer.sql));
+  expect((await readWriter()).digest).toBe(patch.md5Moi);
+}
+
+async function addElectricToCarrier() {
+  const {reading_id} = await row('SELECT reading_id FROM app_private.room_transfer_electric_charges');
+  const reading = {...electricReading(1409),reading_id,previous_reading:1399};
+  await db.query('INSERT INTO app_private.room_transfer_electric_context VALUES(txid_current(),$1,$2,$3,$4)',
+    [actor,contract,id(81),JSON.stringify([reading])]);
+  await db.query("SELECT app_private.capture_room_transfer_electric_v1($1,$2,$3,'2026-03-14')",[org,contract,oldRoom]);
+  await db.query(`INSERT INTO invoice_items(invoice_id,type,accounting_class,description,unit_price,amount,room_transfer_electric_charge_id)
+    SELECT $1,'OTHER','REVENUE','Điện phòng trước',amount,amount,id FROM app_private.room_transfer_electric_charges
+      WHERE invoice_id IS NULL`,[id(77)]);
+  await db.query('UPDATE invoices SET subtotal=subtotal+35000,total_amount=total_amount+35000 WHERE id=$1',[id(77)]);
+  await db.query('SELECT app_private.claim_room_transfer_electric_v1($1,$2)',[contract,id(77)]);
+}
+
+async function reverseForfeitWithCarrier(count,softDeleteRoot) {
+  await installInvoiceWriters(db);
+  await installForfeitWriter();
+  await seedElectricInvoice('APPROVED',{rent:3000000,service:0});
+  await db.exec(thanHamSong('public._termination_apply_extra_charges').sql);
+  await enableTransferElectric(db);
+  await carryDebt('APPROVED');
+  if (count===2) await addElectricToCarrier();
+  if (softDeleteRoot) await db.query("UPDATE invoices SET deleted_at=now() WHERE id=$1",[invoice]);
+  else await db.query("UPDATE invoices SET status='CANCELLED' WHERE id=$1",[invoice]);
+  const previous = await row('SELECT status,total_amount::int FROM invoices WHERE id=$1',[id(77)]);
+  const charges = (await row('SELECT public.room_transfer_electric_charges_v1($1,$2) AS v',[building,contract])).v;
+  const extras = pendingElectricLines(charges,contract,true).map(line => ({
+    kind:'CUSTOM', description:line.description, amount:line.unit_price,
+    room_transfer_electric_charge_id:line.room_transfer_electric_charge_id,
+  }));
+  const amounts = count===2 ? [476000,35000] : [476000];
+  const total = amounts.reduce((sum,n)=>sum+n,0);
+  expect(extras).toMatchObject(amounts.map((amount,i)=>({amount,room_transfer_electric_charge_id:charges[i].id})));
+  const result = (await row("SELECT public.terminate_contract_forfeit_impl($1,'2026-04-01',$2) AS v",
+    [contract,JSON.stringify(extras)])).v;
+  expect(result).toMatchObject({cancelled_invoices:1,extra_charges_total:total,kept_paid_amount:0});
+  expect(await row('SELECT status,total_amount::int FROM invoices WHERE id=$1',[id(77)]))
+    .toEqual({status:'CANCELLED',total_amount:0});
+  expect((await db.query(`SELECT i.id,i.total_amount::int,c.id AS charge FROM invoices i
+    LEFT JOIN app_private.room_transfer_electric_charges c ON c.invoice_id=i.id WHERE i.status<>'CANCELLED' AND i.deleted_at IS NULL
+    ORDER BY c.transfer_date`)).rows)
+    .toEqual(charges.map(c=>({id:result.extra_invoice_id,total_amount:total,charge:c.id})));
+
+  // Phần ghi hoá đơn khi lùi bỏ cọc: cùng giao dịch, huỷ tờ thu thêm trước rồi khôi phục Y.
+  await db.exec(`
+    CREATE TABLE app_private.forfeit_reversal_gate(txid bigint,actor uuid,contract_id uuid,snapshot_id uuid);
+    CREATE TABLE app_private.contract_forfeit_snapshots(id uuid,contract_id uuid,organization_id uuid,writer_result jsonb,before_state jsonb);
+    INSERT INTO app_private.forfeit_reversal_gate VALUES(txid_current(),'${actor}','${contract}','${id(80)}');
+    INSERT INTO app_private.contract_forfeit_snapshots VALUES ('${id(80)}','${contract}','${org}',
+      '{"termination":{"extra_invoice_id":"${result.extra_invoice_id}"}}','{"invoices":{"${id(77)}":{}}}');
+  `);
+  await db.query("UPDATE invoices SET status='CANCELLED' WHERE id=$1",[result.extra_invoice_id]);
+  await db.query('UPDATE invoices SET status=$2,total_amount=$3 WHERE id=$1',[id(77),previous.status,previous.total_amount]);
+  await db.exec('DELETE FROM app_private.forfeit_reversal_gate');
+  expect((await db.query('SELECT id,invoice_id FROM app_private.room_transfer_electric_charges ORDER BY transfer_date')).rows)
+    .toEqual(charges.map((c,i)=>({id:c.id,invoice_id:i===0 ? invoice : id(77)})));
+  expect((await row('SELECT public.room_transfer_electric_charges_v1($1) AS v',[building])).v).toEqual([]);
+  return total;
+}
+
+it.each([1,2])('huỷ tay X rồi bỏ cọc huỷ Y chưa thu, lùi trả đúng %i khoản điện về tờ gốc', async count => {
+  const total = await reverseForfeitWithCarrier(count,false);
+  await db.query(`INSERT INTO invoices(id,organization_id,contract_id,building_id,room_id,billing_month,status,subtotal,
+      total_amount,previous_debt,previous_debt_sources)
+    SELECT $1,organization_id,contract_id,building_id,room_id,'2026-04','APPROVED',3000000,3000000+total_amount,
+      total_amount,jsonb_build_array(jsonb_build_object('type','invoice','id',id,'amount',total_amount))
+    FROM invoices WHERE id=$2`,[id(78),id(77)]);
+  await db.query('SELECT app_private.claim_room_transfer_electric_v1($1,$2)',[contract,id(78)]);
+  expect(await row('SELECT total_amount::int FROM invoices WHERE id=$1',[id(78)])).toEqual({total_amount:9000000+total});
+});
+
+it('xoá mềm X khi Y gánh nợ, bỏ cọc rồi lùi trả 476.000 điện về X và danh sách chờ rỗng', async () => {
+  await reverseForfeitWithCarrier(1,true);
+});
+
+it('khôi phục Y gánh nợ X được khi khoản còn ở X, bị chặn khi W đã nhận khoản', async () => {
+  await seedWithElectric('APPROVED',{rent:3000000,service:0});
+  await enableTransferElectric(db);
+  await carryDebt('APPROVED');
+  await db.exec("UPDATE invoices SET status='CANCELLED'");
+  await db.query("UPDATE invoices SET status='APPROVED' WHERE id=$1",[id(77)]);
+  expect(await electricForContract()).toMatchObject({invoiced:true});
+  await expectCarrierBlockedAfterReissue();
+});
+
+it('xoá mềm X rồi lùi bỏ cọc, huỷ Y và lập W nhận điện thì khôi phục Y bị PT409', async () => {
+  await reverseForfeitWithCarrier(1,true);
+  await expectCarrierBlockedAfterReissue();
+});
+
+async function expectCarrierBlockedAfterReissue() {
+  await db.query("UPDATE invoices SET status='CANCELLED' WHERE id=$1",[id(77)]);
+  await expectPendingElectric();
+  await db.query(`INSERT INTO invoices(id,organization_id,contract_id,building_id,room_id,billing_month,status,subtotal,total_amount)
+    VALUES ($1,$2,$3,$4,$5,'2026-04','APPROVED',3476000,3476000)`,[id(78),org,contract,building,oldRoom]);
+  await db.query(`INSERT INTO invoice_items(invoice_id,type,accounting_class,unit_price,amount,room_transfer_electric_charge_id)
+    SELECT $1,'OTHER','REVENUE',amount,amount,id FROM app_private.room_transfer_electric_charges`,[id(78)]);
+  await db.query('SELECT app_private.claim_room_transfer_electric_v1($1,$2)',[contract,id(78)]);
+  await rejects(()=>db.query("UPDATE invoices SET status='APPROVED' WHERE id=$1",[id(77)]),'PT409');
+  expect(await row('SELECT status FROM invoices WHERE id=$1',[id(77)])).toEqual({status:'CANCELLED'});
+  expect(await row('SELECT invoice_id FROM app_private.room_transfer_electric_charges')).toEqual({invoice_id:id(78)});
+}
+
+it('X và Y gánh nợ lẫn nhau, truy vấn dừng và chỉ trả Y một lần', async () => {
+  await seedWithElectric('APPROVED',{rent:3000000,service:0});
+  await carryDebt('APPROVED');
+  await db.query('UPDATE invoices SET previous_debt_sources=$2 WHERE id=$1',
+    [invoice,JSON.stringify([{type:'invoice',id:id(77),amount:6476000}])]);
+  // Giới hạn cả tệp tạm vì PGlite có thể không phát tín hiệu hết giờ như PostgreSQL.
+  await db.exec("SET LOCAL statement_timeout='3s'; SET LOCAL work_mem='64kB'; SET LOCAL temp_file_limit='1MB'");
+  expect((await db.query(`SELECT y.id FROM invoices x CROSS JOIN LATERAL
+    app_private.room_transfer_electric_carriers_v1(x) y WHERE x.id=$1`,[invoice])).rows).toEqual([{id:id(77)}]);
+});
+
+async function carryThroughTwoMonths() {
+  await seedWithElectric('APPROVED',{rent:3000000,service:0});
+  await enableTransferElectric(db);
+  await carryDebt('APPROVED');
+  await db.query(`INSERT INTO invoices(id,organization_id,contract_id,building_id,room_id,billing_month,status,subtotal,
+      total_amount,previous_debt,previous_debt_sources)
+    VALUES ($1,$2,$3,$4,$5,'2026-04','APPROVED',3000000,9476000,6476000,$6)`,
+    [id(78),org,contract,building,oldRoom,JSON.stringify([{type:'invoice',id:id(77),amount:6476000}])]);
+}
+
+it('Z còn gánh nợ qua Y đã huỷ, chỉ trả điện X về chờ khi Z cũng huỷ', async () => {
+  await carryThroughTwoMonths();
+  await db.query("UPDATE invoices SET status='CANCELLED' WHERE id<>$1",[id(78)]);
+  expect(await electricForContract()).toMatchObject({invoiced:true,cancelled_on_forfeit:true});
+  await db.query("UPDATE invoices SET status='CANCELLED' WHERE id=$1",[id(78)]);
+  await expectPendingElectric();
+});
+
+it('xoá mềm Y ở giữa vẫn thấy Z gánh nợ X đã huỷ, chỉ trả điện khi Z cũng huỷ', async () => {
+  await carryThroughTwoMonths();
+  await db.query("UPDATE invoices SET status='CANCELLED' WHERE id=$1",[invoice]);
+  await db.query('UPDATE invoices SET deleted_at=now() WHERE id=$1',[id(77)]);
+  expect((await db.query(`SELECT y.id FROM invoices x CROSS JOIN LATERAL
+    app_private.room_transfer_electric_carriers_v1(x) y WHERE x.id=$1`,[invoice])).rows).toEqual([{id:id(78)}]);
+  expect(await electricForContract()).toMatchObject({invoiced:true});
+  await db.query("UPDATE invoices SET status='CANCELLED' WHERE id=$1",[id(78)]);
+  await expectPendingElectric();
+});
+
+it('xoá mềm X không trả điện về chờ khi Y vẫn gánh nợ', async () => {
+  await seedWithElectric('APPROVED',{rent:3000000,service:0});
+  await enableTransferElectric(db);
+  await carryDebt('APPROVED');
+  await db.query('UPDATE invoices SET deleted_at=now() WHERE id=$1',[invoice]);
+  expect(await electricForContract()).toMatchObject({invoiced:true});
+  await db.query("UPDATE invoices SET status='CANCELLED' WHERE id=$1",[id(77)]);
+  await expectPendingElectric();
+});
+
+it('Z đã thu 9.300.000 trên nợ X qua Y, bỏ cọc không đòi lại điện của X', async () => {
+  await carryThroughTwoMonths();
+  await db.query("UPDATE invoices SET status='PARTIAL_PAID',paid_amount=9300000 WHERE id=$1",[id(78)]);
+  await verifyNoExtra();
+  await db.exec("UPDATE invoices SET status='CANCELLED'");
+  await verifyNoExtra();
+});
+
+it('trừ đủ tiền dư ở Y giữ điện của X sau khi huỷ, đảo tiền dư mới trả khoản về chờ', async () => {
+  await seedWithElectric('APPROVED',{rent:3000000,service:0});
+  await enableTransferElectric(db);
+  await carryDebt('PAID');
+  await db.query('INSERT INTO customer_credit_applications VALUES ($1,$2,6476000,NULL)',[org,id(77)]);
+  await verifyNoExtra();
+  await db.exec("UPDATE invoices SET status='CANCELLED'");
+  await verifyNoExtra();
+  await db.exec('UPDATE customer_credit_applications SET reversed_at=now()');
+  await expectPendingElectric();
+});
+
+it('tờ gánh nợ còn nháp, bị xoá hoặc khác hợp đồng không giữ điện của tờ huỷ', async () => {
+  await seedWithElectric('APPROVED',{rent:3000000,service:0});
+  await enableTransferElectric(db);
+  await carryDebt('DRAFT');
+  await db.query("UPDATE invoices SET status='CANCELLED' WHERE id=$1",[invoice]);
+  await expectPendingElectric();
+  await db.query("UPDATE invoices SET status='APPROVED',deleted_at=now(),paid_amount=1 WHERE id=$1",[id(77)]);
+  await expectPendingElectric();
+  await db.query("UPDATE invoices SET contract_id=$2,deleted_at=NULL WHERE id=$1",[id(77),id(78)]);
+  await expectPendingElectric();
+});
+
+it.each(['REJECTED','STALE'])('đề nghị ghi mất nợ %s không giữ điện của tờ huỷ chưa thu', async status => {
+  await seedWithElectric();
+  await enableTransferElectric(db);
+  await db.query('INSERT INTO app_private.invoice_loss_requests VALUES ($1,$2,$3)',[org,invoice,status]);
+  await db.query("UPDATE invoices SET status='CANCELLED' WHERE id=$1",[invoice]);
+  await expectPendingElectric();
+});
+
+it('vai web không gọi được hàm đọc tiền và điện nội bộ',async()=>{
+  for (const role of ['anon','authenticated','service_role']) {
+    expect(await row(`SELECT
+      has_function_privilege($1::name,'app_private.room_transfer_electric_paid_v1(public.invoices)','EXECUTE') AS paid,
+      has_function_privilege($1::name,'app_private.room_transfer_electric_carriers_v1(public.invoices)','EXECUTE') AS carriers`,
+      [role])).toEqual({paid:false,carriers:false});
+  }
+});
+
+it.each([3300000,1000000])('bỏ cọc đã thu %i không cộng thêm điện, lùi vẫn điều chỉnh được tờ cũ', async paid => {
+  await seedWithElectric('PARTIAL_PAID',{rent:3000000,service:0,paid});
+  await enableTransferElectric(db);
+  expect(await bill()).toMatchObject({total_amount:3476000});
+  // Giữ đầy đủ phiếu, sự kiện và phân bổ mà adjust_invoice_v2 đối chiếu sau khi lùi.
+  await db.exec(`
+    INSERT INTO invoice_payment_collections (id,status,invoice_id,rounding_amount) VALUES ('${id(81)}','ACTIVE','${invoice}',0);
+    INSERT INTO payments(id,invoice_id,collection_id,amount,rounding_amount)
+      VALUES ('${id(82)}','${invoice}','${id(81)}',${paid},0);
+    INSERT INTO income_expenses(id,invoice_id,type,approval_status,payment_collection_id,payment_id,total_amount)
+      VALUES ('${id(83)}','${invoice}','INCOME','APPROVED','${id(81)}','${id(82)}',${paid});
+    INSERT INTO income_expense_items(income_expense_id,amount,accounting_class) VALUES ('${id(83)}',${paid},'PNL');
+    INSERT INTO finance_invoice_components VALUES ('${id(84)}','${invoice}','CURRENT_CHARGE',3476000);
+    INSERT INTO finance_invoice_component_allocations VALUES ('${invoice}','${id(81)}','${id(84)}',${paid});
+  `);
+  expect(await electricForContract()).toMatchObject({invoiced:true,cancelled_on_forfeit:false});
+  await db.query("UPDATE invoices SET status='CANCELLED' WHERE id=$1",[invoice]);
+  await verifyNoExtra();
+  await db.query("UPDATE invoices SET status='PARTIAL_PAID' WHERE id=$1",[invoice]);
+  await adjust("to_jsonb(x)-'room_transfer_electric_charge_id'",50000);
+  expect(await bill()).toMatchObject({total_amount:3426000,adjustment_revision:1});
+  expect(await row('SELECT invoice_id,amount::int FROM app_private.room_transfer_electric_charges')).toEqual({invoice_id:invoice,amount:476000});
+});
+
+it.each([3300000,0])('đã duyệt ghi mất nợ sau thu %i, kỳ sau không đòi lại điện', async paid => {
+  await seedWithElectric(paid?'PARTIAL_PAID':'APPROVED',{rent:3000000,service:0,paid});
+  await enableTransferElectric(db);
+  await db.query("INSERT INTO app_private.invoice_loss_requests VALUES ($1,$2,'APPROVED')",[org,invoice]);
+  await db.query("UPDATE invoices SET status='CANCELLED' WHERE id=$1",[invoice]);
+  await verifyNoExtra();
+  await db.query(`INSERT INTO invoices(id,organization_id,contract_id,building_id,room_id,billing_month,status,subtotal,total_amount)
+    VALUES ($1,$2,$3,$4,$5,'2026-03','APPROVED',3000000,3000000)`,[id(77),org,contract,building,oldRoom]);
+  await db.query('SELECT app_private.claim_room_transfer_electric_v1($1,$2)',[contract,id(77)]);
+  expect((await row('SELECT invoice_id FROM app_private.room_transfer_electric_charges')).invoice_id).toBe(invoice);
+});
+
+it('bỏ cọc chưa thu vẫn phải cộng điện, khi lùi chỉ trả khoản cùng người bấm và đúng số tiền', async () => {
+  await seedWithElectric();
+  await enableTransferElectric(db);
+  expect(await electricForContract()).toMatchObject({invoiced:true,cancelled_on_forfeit:true});
+  await db.query("UPDATE invoices SET status='CANCELLED' WHERE id=$1",[invoice]);
+  await rejects(()=>db.query('SELECT app_private.claim_room_transfer_electric_v1($1,null)',[contract]),'PT409');
+  const extra=id(78);
+  await db.exec(`
+    CREATE TABLE app_private.forfeit_reversal_gate(txid bigint,actor uuid,contract_id uuid,snapshot_id uuid);
+    CREATE TABLE app_private.contract_forfeit_snapshots(id uuid,contract_id uuid,organization_id uuid,writer_result jsonb,before_state jsonb);
+    INSERT INTO app_private.forfeit_reversal_gate VALUES(txid_current(),'${id(79)}','${contract}','${id(80)}');
+    INSERT INTO app_private.contract_forfeit_snapshots VALUES ('${id(80)}','${contract}','${org}',
+      '{"termination":{"extra_invoice_id":"${extra}"}}','{"invoices":{"${invoice}":{}}}');
+    INSERT INTO invoices(id,organization_id,contract_id,building_id,room_id,kind,status,subtotal,total_amount)
+      VALUES ('${extra}','${org}','${contract}','${building}','${oldRoom}','EXTRA','CANCELLED',476000,476000);
+    UPDATE app_private.room_transfer_electric_charges SET invoice_id='${extra}';
+    -- Phát hiện cả lệnh trả sai bị bước kiểm cuối huỷ trong cùng giao dịch.
+    CREATE FUNCTION pg_temp.forbid_move() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+      RAISE EXCEPTION 'Đã chuyển khoản không đúng điều kiện' USING ERRCODE='P0001'; END $$;
+    CREATE TRIGGER forbid_move BEFORE UPDATE OF invoice_id ON app_private.room_transfer_electric_charges
+      FOR EACH ROW EXECUTE FUNCTION pg_temp.forbid_move();
+  `);
+  const restore=()=>db.query("UPDATE invoices SET status='APPROVED' WHERE id=$1",[invoice]);
+  await rejects(restore,'PT409');
+  await db.query('UPDATE app_private.forfeit_reversal_gate SET actor=$1',[actor]);
+  await db.exec('UPDATE app_private.room_transfer_electric_charges SET unit_price=3501');
+  await rejects(restore,'PT409');
+  await db.exec('UPDATE app_private.room_transfer_electric_charges SET unit_price=3500');
+  await db.query('UPDATE invoices SET paid_amount=1 WHERE id=$1',[extra]);
+  await rejects(restore,'PT409');
+  await db.query('UPDATE invoices SET paid_amount=0 WHERE id=$1',[extra]);
+  await db.exec('DROP TRIGGER forbid_move ON app_private.room_transfer_electric_charges');
+  await restore();
+  expect((await row('SELECT invoice_id FROM app_private.room_transfer_electric_charges')).invoice_id).toBe(invoice);
 });

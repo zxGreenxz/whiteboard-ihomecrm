@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
-import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
+import {act,cleanup,fireEvent,render as mount,screen,waitFor} from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ComponentProps, ReactElement } from 'react';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 type QueryFixture = { isFetching?: boolean; data: unknown; status: string; fetchStatus: string; isLoading: boolean; isError: boolean; error: unknown; refetch: ReturnType<typeof vi.fn> };
 const h=vi.hoisted(()=>({transfer: '', error:vi.fn(), info:vi.fn(), afterSave:vi.fn(), success:vi.fn(), collect:vi.fn(), invoices:{} as QueryFixture,buildings:{} as QueryFixture,collectors:{} as QueryFixture}));
@@ -31,28 +33,35 @@ vi.mock('@/components/bank-reconcile/IncomingDraft',async()=>{
     return null;
   }};
 });
-vi.mock('@/hooks/useQuickCollect',()=>({useQuickCollect:()=>({collect:h.collect,receiving:{loading:false,error:null,books:{TM:[],TK:[],TT:[]}},
+vi.mock('@/hooks/useQuickCollect',()=>({useQuickCollect:()=>({collect:h.collect,receiving:{loading:false,error:null,books:{TM:[{id:'cash',name:'TM'}],TK:[{id:'bank',name:'TK'}],TT:[]}},
   receivingBlockFor:()=>null,changeAccountNameFor:()=>'',isCollecting:false})}));
 vi.mock('@/hooks/useDeletePayment',()=>({useDeletePayment:()=>({isPending:false})}));
 vi.mock('@/components/thu-chi/useHopPhieu',()=>({useHopPhieu:()=>({hop:null})}));
 vi.mock('@/hooks/useCollectionTenders',()=>({fetchRecentInvoiceCollections:async()=>[]}));
 vi.mock('@/hooks/useUpdateInvoiceNote',()=>({useUpdateInvoiceNote:()=>({})}));
 vi.mock('@/hooks/useInvoices',()=>({useInvoice:()=>({})}));
-vi.mock('@/lib/receiptUpload',()=>({}));
+const debt = vi.hoisted(() => ({ rpc: vi.fn(), realForm: false }));
+vi.mock('@/integrations/supabase/client', () => ({ supabase: { rpc: debt.rpc } }));
+vi.mock('@/components/invoices/CustomerCreditRefund', () => ({ CustomerCreditRefund: () => null }));
+vi.mock('@/components/bank-reconcile/TransferStatus', () => ({ TransferStatus: () => null }));
+vi.mock('@/lib/receiptUpload',()=>({ validateReceiptFile: () => null }));
 vi.mock('@/lib/paymentRecordRpc',()=>({deriveInvoiceDepositDue:()=>0}));
 vi.mock('@/components/thu-tien/InvoiceDetailCard',()=>({InvoiceDetailCard:({invoice}:{invoice:{id:string}})=><div>Hoá đơn {invoice.id}</div>}));
 vi.mock('@/components/thu-tien/CollectKeypad',()=>({CollectKeypad:()=>null}));
-vi.mock('@/components/thu-tien/CollectPayForm',async()=>{
+vi.mock('@/components/thu-tien/CollectPayForm',async original=>{
   const {useEffect}=await import('react');
-  return {CollectPayForm:({initial,onChange}:{initial?:unknown,onChange:(value:unknown)=>void})=>{
+  const { CollectPayForm: RealForm } = await original<typeof import('@/components/thu-tien/CollectPayForm')>();
+  type Props = ComponentProps<typeof RealForm>;
+  const FakeForm = ({initial,onChange}:Props)=>{
     useEffect(()=>{
       const id=setTimeout(()=>onChange({total:100,canSubmit:true,payload:{
-        lines:[{method:'TK',amount:100,accountId:'a'}],paymentDate:'2026-12-25',changeAmount:0,keepAsCredit:false
-      }}),0);
+        lines:[{method:'TK',amount:100,accountId:'a'}],paymentDate:'2026-12-25',changeAmount:0,keepAsCredit:false,receiptFile:null
+      },overpay:0,keepAsCredit:false}),0);
       return ()=>clearTimeout(id);
     },[onChange]);
     return <div>{initial?'Có điền sẵn':'Chưa điền'}</div>;
-  }};
+  };
+  return { CollectPayForm: (props: Props) => debt.realForm ? <RealForm {...props}/> : <FakeForm {...props}/> };
 });
 import {clearCollection,prepareCollection} from '@/lib/bank-reconcile/transfer';
 vi.mock('@/components/thu-tien/CollectionReport',()=>({CollectionReport:()=>null}));
@@ -65,9 +74,14 @@ vi.mock('@/components/thu-tien/ManagePanel',()=>({ManagePanel:()=>null}));
 vi.mock('@/components/thu-tien/room-lifecycle/RoomLifecycleSheet',()=>({RoomLifecycleSheet:()=>null}));
 vi.mock('@/components/invoices/InvoiceRoundingReportButton',()=>({default:()=>null}));
 import ThuTien from '../ThuTien';
+function render(page: ReactElement) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+  return { client, ...mount(page, { wrapper: ({ children }) =>
+    <QueryClientProvider client={client}>{children}</QueryClientProvider> }) };
+}
 const ready=(data:unknown)=>({data,isError:false,isLoading:false,status:'success',fetchStatus:'idle',error:null,refetch:vi.fn()});
 beforeEach(()=>{vi.clearAllMocks();h.transfer="";h.invoices=ready([]);h.buildings=ready([]);h.collectors=ready({});});
-afterEach(()=>{ cleanup(); quyen.mockReturnValue(true); });
+afterEach(()=>{ cleanup(); quyen.mockReturnValue(true); debt.realForm = false; vi.unstubAllGlobals(); });
 it('chuyển nội bộ mở và đóng riêng, cạnh nút bàn giao tiền mặt', async () => {
   render(<ThuTien/>);
   expect(screen.getByTitle('Bàn giao tiền mặt')).toBeTruthy();
@@ -111,6 +125,65 @@ it('không báo đã thu đủ theo ngày khi hóa đơn kỳ trước chỉ đ�
 });
 
 const current = {id:'i',organization_id:'o',building_id:'b',status:'APPROVED',payments:[],total_amount:100,paid_amount:0,remaining_amount:100};
+it.each([false, true])('giữ form khi thêm phòng và khi đọc lại lỗi, thu theo hợp đồng = %s', async enabled => {
+  debt.realForm = true;
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL() { return 'blob:anh'; }
+    static revokeObjectURL() {}
+  });
+  const invoice = { ...current, contract_id: 'c', billing_month: '2026-12', total_amount: 2_000_000, remaining_amount: 2_000_000 };
+  h.buildings = ready([{id:'b',name:'Tòa mẫu'}]);
+  h.invoices = ready([invoice]);
+  sessionStorage.setItem('flt:thu-tien:invoice', '"i"');
+  let offline = false;
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  const flags = 'get_contract_collection_flags_v1';
+  debt.rpc.mockImplementation(async (name: string, input?: { p_contract_ids: string[] }) => {
+    if (offline) throw new TypeError('Failed to fetch');
+    if (name === flags) return {data: [{organization_id: 'o', enabled}]};
+    if (input?.p_contract_ids.includes('other')) await wait;
+    return {data: [{...invoice, invoice_id: invoice.id, outstanding: 2_000_000, deposit_remaining: 0}]};
+  });
+  const view = render(<ThuTien/>);
+  fireEvent.change(await screen.findByLabelText('Ngày thanh toán'), {target: {value: '2026-12-20'}});
+  fireEvent.change(screen.getByLabelText('Số tiền dòng 1'), {target: {value: '700000'}});
+  fireEvent.click(screen.getByRole('button', {name: /Thêm phương thức/}));
+  fireEvent.change(screen.getByLabelText('Số tiền dòng 2'), {target: {value: '200000'}});
+  fireEvent.change(view.container.querySelector('input[type=file]')!, {
+    target: {files: [new File(['anh'], 'thu.jpg', {type:'image/jpeg'})]},
+  });
+  const submit = () => screen.getByRole<HTMLButtonElement>('button', { name: /^Thu / });
+  const kept = () => {
+    expect(screen.getByLabelText<HTMLInputElement>('Ngày thanh toán').value).toBe('2026-12-20');
+    expect(screen.getByLabelText<HTMLInputElement>('Số tiền dòng 1').value).toBe('700.000');
+    expect(screen.getByLabelText<HTMLInputElement>('Số tiền dòng 2').value).toBe('200.000');
+    expect(screen.getByAltText('Ảnh chứng từ').getAttribute('src')).toBe('blob:anh');
+  };
+  h.invoices = ready([invoice, {...invoice, id:'j', contract_id:'other'}]);
+  view.rerender(<ThuTien/>);
+  if (enabled) await screen.findByText(/Đang kiểm tra các tháng còn nợ/);
+  expect(debt.rpc.mock.calls.filter(([name]) => name === flags)).toHaveLength(1);
+  expect(submit().disabled).toBe(enabled);
+  kept();
+  release();
+  await waitFor(() => expect(submit().disabled).toBe(false));
+  offline = true;
+  await act(() => view.client.invalidateQueries({queryKey: ['contract-collection-debts']}));
+  await waitFor(() => expect(submit().disabled).toBe(enabled));
+  expect(debt.rpc.mock.calls.filter(([name]) => name === flags)).toHaveLength(2);
+  kept();
+  if (enabled) {
+    offline = false;
+    fireEvent.click(screen.getByRole('button', {name:'Thử lại'}));
+    await waitFor(() => expect(submit().disabled).toBe(false));
+    kept();
+  } else {
+    expect(debt.rpc).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/Chưa tải được công nợ/)).toBeNull();
+  }
+  expect(h.collect).not.toHaveBeenCalled();
+});
 function handoff(rows:unknown[], fetching = false) {
   h.buildings=ready([{id:'b',name:'Tòa mẫu'}]);
   h.invoices={...ready(rows),isFetching:fetching};

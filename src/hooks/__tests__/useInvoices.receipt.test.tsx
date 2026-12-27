@@ -67,3 +67,16 @@ it('source invoice calls only the atomic wrapper and preserves retry identity on
  expect(api.meterCreate).toHaveBeenCalledWith('org',expect.objectContaining({p_idempotency_key:'meter-invoice-stable-key',p_items:[expect.objectContaining({meter_source:source,quantity:0})]}),[source]);
  expect(api.rpc).not.toHaveBeenCalled();expect(api.from).not.toHaveBeenCalled();
 });
+
+it('không ghi qua đường cũ khi hỏng RPC mà có khoản điện chuyển phòng',async()=>{
+  const error={code:'PGRST202',message:'writer not ready'};
+  api.rpc.mockResolvedValue({data:null,error});
+  const {result}=createHook();
+  const items: InvoiceFormData['items']=[{type:'OTHER',description:'Điện phòng cũ',quantity:1,coefficient:1,unit_price:476000,
+    room_transfer_electric_charge_id:requestId,sort_order:0}];
+  await expect(result.current.mutateAsync({...form,rent_support_context:undefined,discount_amount:0,items})).rejects.toMatchObject(error);
+  expect(api.rpc).toHaveBeenCalledWith('create_invoice_v1',expect.objectContaining({
+    p_items:[expect.objectContaining({room_transfer_electric_charge_id:requestId,previous_reading:null,current_reading:null})],
+  }));
+  expect(api.from).not.toHaveBeenCalled();
+});
