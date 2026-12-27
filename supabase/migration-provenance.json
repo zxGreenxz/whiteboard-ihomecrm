@@ -1,12 +1,12 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-27T06:06:12.690Z",
+  "generatedAt": "2026-12-27T09:19:05.109Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1156,
+    "ledger-applied": 1158,
     "unknown": 91,
     "catalog-proven": 210,
     "superseded": 15
@@ -16738,6 +16738,17 @@
       ]
     },
     {
+      "path": "supabase/migrations/20261227045024_network_center_bao_mat_ket_noi.sql",
+      "version": "20261227045024",
+      "name": "network_center_bao_mat_ket_noi",
+      "scheme": "timestamp14",
+      "sha256": "f1d164a4046dcd166802567593f802b1cdd31e0a09b24cb6f963148aa2ae037d",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T05:15:49.291Z|bien-nhan-backup"
+      ]
+    },
+    {
       "path": "supabase/migrations/20261227060001_collaboration_cashbook_permissions.sql",
       "version": "20261227060001",
       "name": "collaboration_cashbook_permissions",
@@ -16779,6 +16790,17 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-27T06:04:47.649Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261227070521_huy_phieu_thu_goi_ham_co_khoa.sql",
+      "version": "20261227070521",
+      "name": "huy_phieu_thu_goi_ham_co_khoa",
+      "scheme": "timestamp14",
+      "sha256": "cc2211f27fa571742f79804590c178c90aab46c5c57fd5bd7e03dafe9072c4d5",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T08:42:32.555Z|bien-nhan-backup"
       ]
     },
     {

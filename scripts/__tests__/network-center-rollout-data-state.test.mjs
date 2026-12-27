@@ -91,6 +91,8 @@ const STAGE_32 =
 // đọc chi tiết nhiều tòa là mới trong bước 33.
 const STAGE_33 =
   "supabase/migrations/20261226114002_network_center_fleet_details.sql";
+const STAGE_34 =
+  "supabase/migrations/20261227045024_network_center_bao_mat_ket_noi.sql";
 
 // Measured against production on 2026-08-03, read-only, via the Management API.
 // These are the ONLY manifest descriptors that were absent.
@@ -265,6 +267,22 @@ const MEASURED_ABSENT_STAGE_33 = [
   "function:public.network_center_fleet_details_v1(uuid[])",
 ];
 
+// Lúc đo ngày 03/08 chưa có bảng lưu cạnh mất và khôi phục hoặc hàm phát
+// chuông. Ghi riêng các dấu hiệu mới để không thay đổi 438 mục đã đo.
+const MEASURED_ABSENT_STAGE_34 = [
+  "function:app_private.network_link_bell_v1(uuid,uuid,uuid,integer,boolean,timestamp with time zone)",
+  "function:app_private.network_link_event_bell_v1()",
+  "function:app_private.network_link_snapshot_bell_v1()",
+  "index:app_private:network_link_bell_state_pkey",
+  "rls:app_private.network_link_bell_state",
+  "table:app_private.network_link_bell_state",
+];
+const ABSENT_BODIES_STAGE_34 = [
+  "app_private.network_link_bell_v1",
+  "app_private.network_link_event_bell_v1",
+  "app_private.network_link_snapshot_bell_v1",
+];
+
 const MEASURED_STALE_BODIES = [
   "app_private.network_center_bind_managed_interface_v1",
   "app_private.network_center_list_fleet_base_v1",
@@ -274,6 +292,7 @@ const MEASURED_STALE_BODIES = [
   "public.network_center_watchdog_liveness_v1",
 ];
 const MEASURED_ABSENT_BODIES = [
+  ...ABSENT_BODIES_STAGE_34,
   "public.network_center_fleet_details_v1",
   "app_private.camera_alert_actor_can_edit_v1",
   "app_private.camera_alert_actor_can_view_v1",
@@ -365,6 +384,7 @@ async function productionFixture() {
     ...MEASURED_ABSENT_STAGE_30,
     ...MEASURED_ABSENT_STAGE_32,
     ...MEASURED_ABSENT_STAGE_33,
+    ...MEASURED_ABSENT_STAGE_34,
   ]);
   const present = every.filter((descriptor) => !absent.has(descriptor));
 
@@ -386,9 +406,9 @@ async function productionFixture() {
 // testing something else.
 test("the fixture reproduces the state measured on production", async () => {
   const { manifest, expectations, present, live, every } = await productionFixture();
-  assert.equal(every.length, 573);
+  assert.equal(every.length, 579);
   assert.equal(present.length, 438);
-  assert.equal(manifest.migrations.length, 33);
+  assert.equal(manifest.migrations.length, 34);
   assert.equal(manifest.migrations[22].path, STAGE_23);
   assert.equal(manifest.migrations[24].path, STAGE_25);
   assert.equal(manifest.migrations[26].path, STAGE_27);
@@ -397,8 +417,19 @@ test("the fixture reproduces the state measured on production", async () => {
   assert.equal(manifest.migrations[30].path, STAGE_31);
   assert.equal(manifest.migrations[31].path, STAGE_32);
   assert.equal(manifest.migrations[32].path, STAGE_33);
+  assert.equal(manifest.migrations[33].path, STAGE_34);
+  const prior = new Set(manifest.migrations[32].postApply.required);
+  assert.deepEqual(
+    manifest.migrations[33].postApply.required.filter((descriptor) => !prior.has(descriptor)).sort(),
+    MEASURED_ABSENT_STAGE_34,
+  );
   const classification = classifyCatalog(manifest, present, { expectations, live });
-  assert.equal(classification.bodyMismatches.length, 70);
+  assert.equal(classification.bodyMismatches.length, 73);
+  assert.deepEqual(
+    classification.bodyMismatches.filter((item) => item.migration === STAGE_34)
+      .map((item) => item.qualifiedName).sort(),
+    ABSENT_BODIES_STAGE_34,
+  );
   assert.deepEqual(
     classification.bodyMismatches.filter((item) => item.migration === STAGE_33)
       .map((item) => item.qualifiedName).sort(),
@@ -410,7 +441,7 @@ test("the fixture reproduces the state measured on production", async () => {
   );
   assert.deepEqual(
     [...new Set(classification.bodyMismatches.map((item) => item.migration))].sort(),
-    [STAGE_23, STAGE_25, STAGE_27, STAGE_28, STAGE_29, STAGE_30, STAGE_31, STAGE_32, STAGE_33].sort(),
+    [STAGE_23, STAGE_25, STAGE_27, STAGE_28, STAGE_29, STAGE_30, STAGE_31, STAGE_32, STAGE_33, STAGE_34].sort(),
     "every stale body must belong to an unapplied stage; an earlier one would be a different bug",
   );
 });

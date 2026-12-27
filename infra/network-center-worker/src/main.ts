@@ -19,6 +19,7 @@ import {
 } from "./domain.js";
 import { FilePortCycleEvidenceStore } from "./portCycleEvidence.js";
 import { PollingCoordinator, type WorkerHeartbeatStatus } from "./polling.js";
+import { RouterReachability, ROUTER_REACHABILITY_INTERVAL_MS } from "./routerReachability.js";
 import { SshRouterConnector } from "./routeros/sshConnector.js";
 
 const HEARTBEAT_CAPABILITIES = ["routeros-ssh", "polling", "commands", "snapshots"];
@@ -128,6 +129,7 @@ interface WorkerRuntimeOptions {
   heartbeat(): Promise<void>;
   heartbeatStopped(): Promise<void>;
   pollIntervalMs: number;
+  nextReachabilityDelay?(): number;
   commandIntervalMs: number;
   heartbeatIntervalMs: number;
   sleep(milliseconds: number, signal: AbortSignal): Promise<void>;
@@ -173,7 +175,10 @@ export class WorkerRuntime {
         300_000,
         intervalMs * 2 ** Math.min(Math.max(0, consecutiveFailures - 1), 6),
       );
-      await this.#options.sleep(delay, this.#controller.signal);
+      const sleepMs = name === "poll" && consecutiveFailures === 0 && this.#options.nextReachabilityDelay
+        ? Math.min(delay, this.#options.nextReachabilityDelay())
+        : delay;
+      await this.#options.sleep(sleepMs, this.#controller.signal);
     }
   }
 
@@ -243,6 +248,16 @@ async function run(): Promise<void> {
     workerVersion: config.releaseSha,
     logger,
     enforceScheduling: true,
+    reachability: new RouterReachability({
+      verifyRecovery: (connection) => routerOperationSemaphore.use(async () => {
+        const router = await connectorFactory(connection);
+        try {
+          return await router.verifyIdentity();
+        } finally {
+          await router.close();
+        }
+      }),
+    }),
     connectionRefreshIntervalMs: config.connectionRefreshIntervalMs,
     // NETWORK_CENTER_EMERGENCY_STOP is a WRITE freeze, not a full stop, and
     // here it is a LABEL only - the read-only poll loop keeps running. That is
@@ -303,7 +318,9 @@ async function run(): Promise<void> {
       workerVersion: config.releaseSha,
       startedAt,
     })).then(() => undefined),
-    pollIntervalMs: Math.min(config.pollIntervalMs, config.connectionRefreshIntervalMs),
+    // Wake the scheduler for reachability, not a full read. Each router keeps its own sample interval.
+    pollIntervalMs: Math.min(config.pollIntervalMs, config.connectionRefreshIntervalMs, ROUTER_REACHABILITY_INTERVAL_MS),
+    nextReachabilityDelay: () => polling.nextReachabilityDelay(),
     commandIntervalMs: config.commandPollIntervalMs,
     heartbeatIntervalMs: config.heartbeatIntervalMs,
     sleep: (milliseconds, signal) => systemClock.sleep(milliseconds, signal),

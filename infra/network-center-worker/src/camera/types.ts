@@ -34,4 +34,8 @@ export interface CameraSnapshot {
 
 export interface CameraPollingClient {
   poll(): Promise<CameraSnapshot>;
+  /** Partial evidence for local change detection only. Never send this as a full snapshot. */
+  probeChannels?(): Promise<CameraProbe>;
 }
+
+export type CameraProbe = Pick<CameraSnapshot, "status" | "channels">;

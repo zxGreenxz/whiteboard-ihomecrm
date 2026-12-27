@@ -499,14 +499,26 @@ không đổi bằng exact worker+revision readback:
 
 ## Heartbeat nói thật về sức khỏe fleet
 
-Nhịp gọi database của worker router (`src/main.ts`, `src/polling.ts`; khoá bằng
-`test/controlPlaneCadence.test.ts`). Vòng poll vẫn chạy mỗi 60 giây ở trong máy:
+Worker router giữ lịch lấy mẫu đầy đủ theo `pollIntervalSeconds` của từng router
+(thường 30 phút). Giữa hai mẫu, `src/routerReachability.ts` kiểm tra đường quản trị
+khoảng 60 giây một lần, tính cả thời gian chạy vòng trước. Khi worker hoặc API gặp
+lỗi, khoảng này có thể dài hơn. Xem `test/routerReachability.test.ts` và
+`test/controlPlaneCadence.test.ts`.
 
-- Danh sách router được dùng lại tối đa `NETWORK_CENTER_CONNECTION_REFRESH_MS`
-  (mặc định 300000; `worker.env` có sẵn trên máy chủ giữ giá trị cũ 60000 thì phải
-  sửa khi phát hành). Có router đến lượt đọc thì hỏi lại danh sách trước khi mở
-  SSH, nên không bao giờ quay số bằng địa chỉ cũ. Vòng lỗi, hoặc database hạ
-  `ONLINE` xuống `DEGRADED` vì thấy thiếu router, thì hỏi lại ở vòng kế tiếp.
+- Mỗi vòng cần kết nối chỉ đọc danh sách phân công một lần cho cả cụm. Nếu danh
+  sách trống, worker có thể dùng lại đến `NETWORK_CENTER_CONNECTION_REFRESH_MS`
+  (mặc định 300000 ms). Khi đọc danh sách lỗi, worker bỏ lượt, không dùng địa
+  chỉ cũ. Nếu máy chủ phát hiện thiếu router, vòng sau đọc lại danh sách.
+- Chỉ kiểm tra cổng quản trị đã cấu hình trên IP riêng của MikroTik có ghim khoá
+  máy chủ. Worker rải lượt, kiểm tra tối đa ba kết nối TCP cùng lúc và đóng ngay
+  khi kết nối được. Lúc ổn định không đăng nhập SSH, đọc danh mục hay gửi thêm
+  mẫu. Router có thể ghi nhật ký kết nối đóng trước khi đăng nhập.
+- Khi hai lần kiểm tra cách nhau 3 giây cùng thất bại, worker báo
+  `ROUTER_UNREACHABLE`. Khi cổng mở lại, worker chờ 3 giây rồi xác thực SSH
+  và đọc định danh trước khi báo khôi phục. Lần lấy mẫu đầy đủ lúc khởi động
+  đối chiếu lại sự cố cùng mã. Mất liên lạc qua đường quản trị chưa đủ để
+  kết luận nhà mạng gián đoạn. Lỗi cấu hình, xác thực hoặc tài nguyên tại VPS
+  không tự tạo cảnh báo mất kết nối.
 - `maintenance` chạy 5 phút một lần; lần lỗi được thử lại ở vòng sau. Nơi đọc
   cửa sổ bảo trì và khách mạng đều tự lọc theo giờ. Riêng nhãn bảo trì ở trang
   chi tiết toà đọc theo trạng thái, nên có thể tắt trễ tới 5 phút.
@@ -544,7 +556,8 @@ vòng này:
 - `successfulPolls` = poll thành công trong vòng này **+** connection bị bỏ qua
   vì lần poll trước đã thành công và chưa hết `pollIntervalSeconds` (`freshPolls`).
 - `failedPolls` = poll lỗi trong vòng này **+** connection bị backoff hoãn
-  (`deferredPolls`).
+  (`deferredPolls`) **+** router đã xác nhận mất kết nối sau lần lấy mẫu tốt
+  (`lostBeforeNextPoll`, khi có). Nhóm cuối được trừ khỏi `freshPolls`.
 - `attemptedPolls` / `deferredPolls` / `freshPolls` được gửi kèm để phân biệt
   "không thử vì đang backoff" với "không có gì để thử" — hai trạng thái ngược
   nhau nhưng trước đây hiện ra y hệt.

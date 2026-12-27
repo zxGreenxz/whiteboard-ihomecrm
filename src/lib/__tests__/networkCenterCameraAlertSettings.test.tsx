@@ -143,6 +143,35 @@ const advance = (ms: number) => act(async () => {
 });
 
 describe("Cảnh báo camera theo lịch của Trung tâm mạng", () => {
+  it("chưa lưu cài đặt thì báo chuông mặc định và cảnh báo trước khi lưu lần đầu ở chế độ tắt", async () => {
+    const repository = repositoryMock(settingsView({
+      exists: false, zalo: { account: null, conversation: null, warning: "NOT_CONFIGURED" },
+    }, { enabled: false, version: 0, zaloAccountId: null, zaloConversationId: null }));
+    renderPage(repository);
+    expect(await screen.findByText("Chuông CRM mặc định")).toBeTruthy();
+    expect(screen.getByText(/Mặc định không gửi Zalo/)).toBeTruthy();
+    expect(screen.getByText(/Nếu lưu khi tắt hoặc chạy thử/)).toBeTruthy();
+    expect(screen.getByText(/Cảnh báo router không gửi qua Zalo/)).toBeTruthy();
+    expect(screen.queryByText("Đang tắt")).toBeNull();
+    fireEvent.change(screen.getByLabelText("Tối đa tin Zalo mỗi ngày"), { target: { value: "5" } });
+    expect(screen.getByText(/Lưu thay đổi này sẽ ngừng chuông camera mặc định/)).toBeTruthy();
+    expect(repository.saveSettings).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: /Lưu cài đặt/ }));
+    expect(await screen.findByText("Đang tắt")).toBeTruthy();
+    expect(repository.saveSettings).toHaveBeenCalledWith(org, 0, { dailyZaloCap: 5 });
+    expect(repository.sendTest).not.toHaveBeenCalled();
+    expect(screen.queryByText("Chuông CRM mặc định")).toBeNull();
+    expect(screen.getByText(/Router được giám sát có chuông CRM riêng/)).toBeTruthy();
+  });
+
+  it("cấu hình chạy thử không nhận chuông camera mặc định", async () => {
+    renderPage(repositoryMock());
+    const status = await screen.findByText("Trạng thái hiện tại", { exact: false });
+    expect(status.textContent).toContain("Chạy thử (không gửi)");
+    expect(screen.queryByText("Chuông CRM mặc định")).toBeNull();
+    expect(screen.getByText(/Router được giám sát có chuông CRM riêng/)).toBeTruthy();
+  });
+
   it("mỗi 30 phút cập nhật lượt gửi và nhật ký một lần, giữ bản nháp khi nhóm nhận đã đổi", async () => {
     const repository = repositoryMock();
     renderPage(repository);

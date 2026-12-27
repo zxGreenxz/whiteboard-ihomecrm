@@ -94,7 +94,7 @@ const sharePath = 'supabase/migrations/20261110070438_network_center_camera_shar
  * its own rolled-back transaction. `cases` narrows the run for mutation
  * proofs; omitted means all.
  */
-export async function runCameraAlertsProof({ repoRoot = root, environment = process.env, mutation, cadenceMutation, cases } = {}) {
+export async function runCameraAlertsProof({ repoRoot = root, environment = process.env, mutation, cadenceMutation, cases, linkBell = false, linkMutation } = {}) {
   const camera = await readFile(resolve(repoRoot, migrationPath), 'utf8');
   const share = await readFile(resolve(repoRoot, sharePath), 'utf8');
   const vendor = await readFile(resolve(repoRoot, vendorMigrationPath), 'utf8');
@@ -108,6 +108,14 @@ export async function runCameraAlertsProof({ repoRoot = root, environment = proc
   const helpers = await loadRealAlertHelpers(repoRoot);
   const proof = await readFile(new URL('./__tests__/network-center-camera-alerts-runtime.sql', import.meta.url), 'utf8');
   const split = splitAlertCases(proof);
+  let links = '';
+  if (linkBell) {
+    const base = await readFile(resolve(repoRoot, 'supabase/migrations/20261227045024_network_center_bao_mat_ket_noi.sql'), 'utf8');
+    const migration = linkMutation ? linkMutation(base) : base;
+    if (linkMutation && base === migration) throw new Error('Link mutation missed its target');
+    const linkCases = await readFile(new URL('./__tests__/network-center-link-bell.sql', import.meta.url), 'utf8');
+    links = [migration, migration, linkCases].join('\n');
+  }
   const selected = cases ? split.cases.filter((item) => cases.includes(item.name)) : split.cases;
   if (cases && selected.length !== cases.length) throw new Error(`Unknown camera alert proof case in ${cases.join(',')}`);
   return runDisposableLocalClusterMatrix({ repoRoot, environment,
@@ -127,9 +135,11 @@ ${split.fixture}
 ${cadence}
 ${cadence}
 ${selected.map((item) => item.sql).join('\n')}
+${links}
 SELECT 'CAMERA_ALERTS_PROOF_OK' AS verdict, ${selected.length} AS cases;`,
     parseVerdict: (output) => {
       if (!output.includes('CAMERA_ALERTS_PROOF_OK')) throw new Error('Camera alert proof did not finish');
+      if (linkBell && !output.includes('LINK_BELL_OK')) throw new Error('Link bell proof did not finish');
       return { passed: true, cases: selected.map((item) => item.name), migrationAppliedTwice: true, productionPostgrestVerified: false };
     },
   });
