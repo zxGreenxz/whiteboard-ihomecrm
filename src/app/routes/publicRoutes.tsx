@@ -29,7 +29,7 @@ import {
   LandlordPortalPage,
   CameraSharePage,
   SharedItemPage,
-  PhongTrongPage,
+  SaleLinkPage,
 } from "../lazyPages";
 
 const CleaningPage = lazy(() => import("../../pages/my-day/CleaningPage"));
@@ -64,13 +64,12 @@ export const publicRoutes = (
         ======================================== */}
     <Route path="/c/:code" element={<PublicContractInvoicePage />} />
 
-    {/* Trang công khai "Phòng trống" (Sale view, share link). Lazy + Suspense
-        để cô lập phongTrong.css. KHÔNG bọc ProtectedRoute. */}
+    {/* Trang link cho sale: ai có link cũng xem được. KHÔNG bọc ProtectedRoute. */}
     <Route
       path="/r/:token"
       element={
         <Suspense fallback={null}>
-          <PhongTrongPage />
+          <SaleLinkPage />
         </Suspense>
       }
     />
@@ -128,7 +127,7 @@ export const publicRoutes = (
       path="/phongtrong"
       element={
         <Suspense fallback={null}>
-          <PhongTrongPage token="demo" />
+          <SaleLinkPage token="demo" />
         </Suspense>
       }
     />

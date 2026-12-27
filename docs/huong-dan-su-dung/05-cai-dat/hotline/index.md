@@ -47,7 +47,7 @@ Nguyên tắc cần nhớ: nếu bạn **không chọn** hotline cụ thể ở 
 **Bước 6**: Sửa hoặc xoá khi cần. Trên mỗi dòng, ấn **bút chì** để mở hộp **Cập nhật**, hoặc **thùng rác** để mở hộp **Xác nhận xóa**.
 
 ::: tip Số nào thật sự hiện ra cho khách — thứ tự ưu tiên
-Trên trang Phòng trống công khai, số liên hệ của một phòng được ưu tiên theo thứ tự: **Liên hệ quản lý toà** (nếu toà đã điền ở **Sale Phòng** => tab **Thông tin sale**) => **Hotline hiển thị** chọn ở **Cài đặt hiển thị** => **hotline hoạt động đầu tiên**. Riêng phòng dạng **Khách nhờ sale**, trang có thể dùng số của khách hoặc số quản lý tuỳ cách khách chọn. Nếu đã cấu hình hotline mà khách vẫn thấy số khác, hãy kiểm tra **Liên hệ quản lý toà** của toà đó.
+Trên trang Phòng trống công khai, **Gọi admin** và **Nhắn Zalo** ở danh sách dùng hotline chung; nút gọi trong từng phòng ưu tiên theo thứ tự: **Liên hệ quản lý toà** (nếu toà đã điền ở **Sale Phòng** => tab **Thông tin sale**) => **Hotline hiển thị** chọn ở **Cài đặt hiển thị** => **hotline hoạt động đầu tiên**. Riêng phòng dạng **Khách nhờ sale**, trang có thể dùng số của khách hoặc số quản lý tuỳ cách khách chọn. Nếu đã cấu hình hotline mà khách vẫn thấy số khác, hãy kiểm tra **Liên hệ quản lý toà** của toà đó.
 :::
 
 ::: warning Xoá hotline không hoàn tác được

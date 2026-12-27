@@ -2,13 +2,11 @@ import { hasPrecontractDeposit } from './depositHold';
 import React, { useEffect, useState, useRef, useLayoutEffect } from "react";
 import { Icon, amenIcon } from "./icons";
 import { STATUS_META, fmtPrice, genInfoLines, type Room, type Building } from "./sampleData";
-import { useTrack } from "./useTracking";
 import { corsFetchUrl } from "@/lib/storage/r2Config";
 import { isUnavailableTestMedia, TEST_MEDIA_MESSAGE, testMediaSource } from '@/lib/storage/testMedia';
 import { saleLockRemaining } from "@/lib/roomSaleLockRpc";
 import { EXIT_HOLD_STATUS_LABEL, exitHoldLines, isExitHeld } from "./exitHold";
 import { buildShareText } from "./shareText";
-import { FileText } from "lucide-react";
 
 import { isRoomVideo, roomAlbum } from '@/lib/roomMedia';
 
@@ -115,7 +113,7 @@ async function fetchImageFiles(r: Room): Promise<File[]> {
 type FilesCacheEntry = { key: string; promise: Promise<File[]>; done: boolean };
 
 export function DetailSheet({
-  room, show, onClose, onToast, saved, toggleSave, onGo, buildings, onQuickDeposit, onSendProof, onLock, onReleaseLock, canReleaseLock,
+  room, show, onClose, onToast, saved, toggleSave, onGo, buildings, onQuickDeposit, onLock, onReleaseLock, canReleaseLock,
   onReopenHold, onExtendHold,
 }: {
   room: Room | null;
@@ -128,7 +126,6 @@ export function DetailSheet({
   buildings: Building[];
   /** Có quyền tạo cọc nhanh → hiện nút "Tạo cọc giữ phòng" (phòng chưa thuê). */
   onQuickDeposit?: (r: Room) => void;
-  onSendProof?: (r: Room) => void;
   /** Có quyền lock tạm → nút "Lock tạm" cho phòng đang bán (trống/sắp trống). */
   onLock?: (r: Room) => void;
   /** Gỡ lock: hiện khi phòng đang chốt tạm và canReleaseLock(r) đúng (người lock hoặc người tạo cọc). */
@@ -138,7 +135,6 @@ export function DetailSheet({
   onReopenHold?: (r: Room) => void;
   onExtendHold?: (r: Room) => void;
 }) {
-  const track = useTrack();
   const [lb, setLb] = useState<number | null>(null);
   const rid = room ? room.id : null;
   useEffect(() => { setLb(null); }, [rid]);
@@ -192,24 +188,12 @@ export function DetailSheet({
     : (building?.phone || '');
   const contactDigits = contactPhone.replace(/\D/g, '');
 
-  // Helper: ghi sự kiện gắn phòng hiện hành.
-  const trackRoom = (type: Parameters<typeof track.track>[0], meta?: Record<string, unknown>) =>
-    track.track(type, {
-      room_id: r.id, room_code: r.code, room_name: String(r.no),
-      building_id: r.buildingId, building_name: r.buildingName, metadata: meta,
-    });
-
   const doCall = () => {
-    trackRoom("contact_click", { channel: "call", is_pass: isPass });
     onToast("Đang gọi " + contactName + " để giữ phòng…");
     window.location.href = "tel:" + contactDigits;
   };
-  const doZalo = () => {
-    trackRoom("contact_click", { channel: "zalo", is_pass: isPass });
-    window.open("https://zalo.me/" + contactDigits, "_blank");
-  };
+  const doZalo = () => { window.open("https://zalo.me/" + contactDigits, "_blank"); };
   const doRoute = () => {
-    trackRoom("directions");
     // Link Chỉ đường riêng từng tòa nếu đã set; chưa có -> tìm theo địa chỉ.
     const url = building?.mapUrl
       || "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(r.buildingAddr);
@@ -241,24 +225,19 @@ export function DetailSheet({
       catch (e) { if ((e as DOMException)?.name === "AbortError") return; }
     }
     try { await navigator.clipboard.writeText(text); onToast(copyFallbackMsg); return; } catch { /* */ }
-    track.trackError({ kind: "ui", where: "share", msg: "share+clipboard failed", room_id: r.id });
     onToast("Không chia sẻ được — bấm thử lại");
   };
-  const doShare = () => {
-    trackRoom("share");
-    return shareRoom("Đã copy thông tin phòng — ảnh vui lòng gửi kèm thủ công");
-  };
+  const doShare = () => shareRoom("Đã copy thông tin phòng — ảnh vui lòng gửi kèm thủ công");
 
   // "Tải ảnh": gom TOÀN BỘ ảnh rồi mở share sheet 1 lần → trên iOS/Android chọn
   // "Lưu N ảnh" để lưu thẳng vào Thư viện ảnh (không còn tải đè từng tấm vào Files).
   // Desktop / máy không hỗ trợ share file → tải từng ảnh bằng <a download>.
   const doDownload = async () => {
-    trackRoom("download");
     const nav = navigator as ShareNav;
     const entry = ensureFiles(r);
     if (!entry.done) onToast("Đang chuẩn bị ảnh…");
     const files = await entry.promise;
-    if (!files.length) { track.trackError({ kind: "ui", where: "download", msg: "no images", room_id: r.id }); onToast("Không tải được ảnh"); return; }
+    if (!files.length) { onToast("Không tải được ảnh"); return; }
 
     if (nav.share && nav.canShare && nav.canShare({ files })) {
       try {
@@ -300,7 +279,7 @@ export function DetailSheet({
         <button className="sheet-close" onClick={onClose} aria-label="Đóng" title="Đóng"><Icon.Close /></button>
         <div className="sheet-grab" onClick={onClose} />
         <div className="sheet-scroll">
-          {images.length ? show && <Gallery key={r.id} images={images} onZoom={(i) => { trackRoom("image_view", { index: i }); setLb(i); }} /> : <div className="empty">Chưa có ảnh phòng</div>}
+          {images.length ? show && <Gallery key={r.id} images={images} onZoom={setLb} /> : <div className="empty">Chưa có ảnh phòng</div>}
 
           <div className="sheet-body">
             <div className="sh-head">
@@ -331,9 +310,6 @@ export function DetailSheet({
               </div>
             )}
 
-            {onSendProof && <button type="button" className="qd-trigger" onClick={() => onSendProof(r)}>
-              <FileText size={17} />Gửi giấy cọc phòng này
-            </button>}
             {/* Phòng đang giữ cho khách sang nhượng: người khác vẫn cọc được (máy chủ quyết định). */}
             {onQuickDeposit && (r.status !== "rented" || hasPrecontractDeposit(r) || isExitHeld(r)) && (
               <button className="qd-trigger" onClick={() => onQuickDeposit(r)}>

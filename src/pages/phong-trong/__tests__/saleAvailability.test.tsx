@@ -1,23 +1,15 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
 import { RoomCard } from '../PhongTrongParts';
 import { DetailSheet } from '../PhongTrongSheet';
 import PhongTrongPage from '../PhongTrongPage';
 import { mapPayloadToBuildings, type RpcPayload } from '../supabaseData';
 
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
-vi.mock('../usePhongTrong', () => ({ usePhongTrong: () => ({}) }));
 vi.mock('@/hooks/useAuth', () => ({ useSession: () => ({ data: null }) }));
 vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: null }), can: () => false }));
 vi.mock('../QuickDepositModal', () => ({ QuickDepositModal: () => null }));
-vi.mock('../useTracking', () => ({
-  useRoomImpression: () => ({ current: null }),
-  useTracking: () => ({ track: vi.fn(), trackError: vi.fn() }),
-  useTrack: () => ({ track: vi.fn(), trackError: vi.fn() }),
-  TrackingProvider: ({ children }: { children: React.ReactNode }) => children,
-}));
 const payload: RpcPayload = {
   buildings: [{ id: 'b', name: 'Toà thật', code: 'B', district: null, ward: null, address: 'Địa chỉ thật', total_floors: 1 }],
   rooms: [{ id: 'r', building_id: 'b', floor: 1, name: '101', code: null, area: 20, rent_price: 4000000,
@@ -53,16 +45,16 @@ describe('actual sale room presentation', () => {
   it('updates an already open detail after notice changes and removes it when a hold blocks the room', async () => {
     vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback) => { callback(0); return 0; });
     const initial = mapPayloadToBuildings({ ...payload, rooms: [{ ...payload.rooms[0], status_public: 'soon', sale_state: 'NOTICE', avail_date: '2026-10-01' }] });
-    const view = render(<MemoryRouter><PhongTrongPage embedded buildings={initial} /></MemoryRouter>);
+    const view = render(<PhongTrongPage buildings={initial} />);
     fireEvent.click(screen.getByRole('button', { name: /Toà thật/ }));
     fireEvent.click(screen.getByText('101'));
     expect(screen.getAllByText('Sắp trống · 01/10/2026').length).toBeGreaterThan(2);
     const updated = mapPayloadToBuildings({ ...payload, rooms: [{ ...payload.rooms[0], status_public: 'soon', sale_state: 'NOTICE', avail_date: '2026-10-03' }] });
-    view.rerender(<MemoryRouter><PhongTrongPage embedded buildings={updated} /></MemoryRouter>);
+    view.rerender(<PhongTrongPage buildings={updated} />);
     expect(screen.queryByText('Sắp trống · 01/10/2026')).toBeNull();
     expect(screen.getAllByText('Sắp trống · 03/10/2026').length).toBeGreaterThan(2);
     const blocked = mapPayloadToBuildings({ ...payload, rooms: [{ ...payload.rooms[0], status_public: 'rented', sale_state: 'RENTED' }] });
-    view.rerender(<MemoryRouter><PhongTrongPage embedded buildings={blocked} /></MemoryRouter>);
+    view.rerender(<PhongTrongPage buildings={blocked} />);
     expect(screen.queryByText('Sắp trống · 03/10/2026')).toBeNull();
     expect(screen.queryByRole('button', { name: 'Chia sẻ' })).toBeNull();
   });
