@@ -12,7 +12,8 @@ import {
   type RouterObservation,
   type WorkerLogger,
 } from "./domain.js";
-import { AsyncSemaphore } from "./concurrency.js";
+import { AsyncSemaphore, mapWithConcurrency } from "./concurrency.js";
+import { ROUTER_REACHABILITY_INTERVAL_MS, type RouterReachability } from "./routerReachability.js";
 import type { RouterConnector } from "./routeros/connector.js";
 
 type PollingApi = Pick<
@@ -31,6 +32,7 @@ interface PollingCoordinatorOptions {
   logger: WorkerLogger;
   paused?: () => boolean;
   enforceScheduling?: boolean;
+  reachability?: RouterReachability;
   retryBackoffBaseMs?: number;
   retryBackoffMaximumMs?: number;
   inventoryRefreshIntervalMs?: number;
@@ -40,11 +42,19 @@ interface PollingCoordinatorOptions {
 }
 
 interface PollState {
+  endpoint: string;
   lastSuccessAt: number | null;
   consecutiveFailures: number;
   retryAt: number;
   lastReportedReachable: boolean | null;
+  confirmedDown: boolean;
+  linkWarningAt: number | null;
   lastInventoryDegraded: boolean | null;
+}
+
+function endpoint(c: NetworkConnection): string {
+  return JSON.stringify([c.organizationId, c.buildingId, c.connectionId, c.managementIp, c.managementPort,
+    c.credentialRef, c.hostKeyFingerprint]);
 }
 
 /** The four heartbeat states `20260729136000` accepts for a worker release. */
@@ -52,7 +62,7 @@ export type WorkerHeartbeatStatus = "ONLINE" | "DEGRADED" | "PAUSED" | "STOPPING
 
 /**
  * What a configured connection did during one cycle. Exactly one applies, and
- * the four buckets partition the configured set - that is what keeps
+ * the buckets partition the configured set - that is what keeps
  * `successfulPolls + failedPolls = connections`, the CHECK constraint the
  * control plane enforces on every poll heartbeat.
  */
@@ -83,7 +93,7 @@ export interface FleetPollEvidence {
   connections: number;
   /** Proven reachable this cycle: polled successfully, or still fresh. */
   successfulPolls: number;
-  /** Known unreachable: failed this cycle, or deferred by backoff. */
+  /** A full poll failed, was deferred by backoff, or reachability has since been lost. */
   failedPolls: number;
   /** Actually dialled this cycle. Distinguishes deferral from having nothing to do. */
   attemptedPolls: number;
@@ -91,6 +101,8 @@ export interface FleetPollEvidence {
   deferredPolls: number;
   /** Skipped with a fresh success. Counted inside `successfulPolls`. */
   freshPolls: number;
+  /** A confirmed loss superseded a fresh poll. Counted inside `failedPolls`. */
+  lostBeforeNextPoll?: number;
   degradedInventories: number;
 }
 
@@ -261,6 +273,8 @@ export class PollingCoordinator {
   readonly #logger: WorkerLogger;
   readonly #paused: () => boolean;
   readonly #enforceScheduling: boolean;
+  readonly #reachability: RouterReachability | undefined;
+  #lastReachabilityAt: number | null = null;
   readonly #retryBackoffBaseMs: number;
   readonly #retryBackoffMaximumMs: number;
   readonly #inventoryRefreshIntervalMs: number;
@@ -283,6 +297,7 @@ export class PollingCoordinator {
     this.#logger = options.logger;
     this.#paused = options.paused ?? (() => false);
     this.#enforceScheduling = options.enforceScheduling ?? false;
+    this.#reachability = options.reachability;
     this.#retryBackoffBaseMs = options.retryBackoffBaseMs ?? 5_000;
     this.#retryBackoffMaximumMs = options.retryBackoffMaximumMs ?? 300_000;
     this.#inventoryRefreshIntervalMs = options.inventoryRefreshIntervalMs ?? 600_000;
@@ -330,6 +345,12 @@ export class PollingCoordinator {
     return age >= 0 && age < milliseconds;
   }
 
+  /** Account for time spent on this cycle. A slow cycle cannot trigger a tight catch-up loop. */
+  nextReachabilityDelay(): number {
+    const elapsed = this.#lastReachabilityAt === null ? 0 : this.#now().getTime() - this.#lastReachabilityAt;
+    return Math.max(5_000, ROUTER_REACHABILITY_INTERVAL_MS - Math.max(0, elapsed));
+  }
+
   /** The CONFIGURED set: every connection this worker is responsible for polling. */
   async #configuredConnections(now: number, reuse: boolean): Promise<NetworkConnection[]> {
     const age = this.#connectionList ? now - this.#connectionList.readAt : Number.POSITIVE_INFINITY;
@@ -341,6 +362,14 @@ export class PollingCoordinator {
       connection.transport === "ROUTEROS_SSH" &&
       connection.monitoringEnabled
     );
+    // Reassignment, credential rotation or removal invalidates both the full sample and reachability.
+    const current = new Map(items.map((item) => [item.deviceId, endpoint(item)]));
+    for (const [deviceId, state] of this.#states) {
+      if (current.get(deviceId) === state.endpoint) continue;
+      this.#states.delete(deviceId);
+      this.#inventoryCache.delete(deviceId);
+      this.#interfaceRegistry.clear(deviceId);
+    }
     this.#connectionList = { readAt: now, items };
     return items;
   }
@@ -589,6 +618,30 @@ export class PollingCoordinator {
     });
   }
 
+  /** This updates only the incident. Never advance lastSuccessAt, ingest samples or change inventory here. */
+  async #observeLink(connection: NetworkConnection, state: PollState, fullPollFailed = false): Promise<void> {
+    if (!this.#reachability) return;
+    try {
+      const reachable = await this.#reachability.observe(connection, state.lastReportedReachable, fullPollFailed);
+      if (reachable === null || reachable === state.lastReportedReachable) return;
+      // A TCP outage says nothing about port identity. Preserve the last full mapping:
+      // port commands revalidate it over SSH, and endpoint changes or failed full polls clear it.
+      state.confirmedDown = !reachable;
+      // A timed-out response might have committed. Reconcile even if the next observation reverses the change.
+      state.lastReportedReachable = null;
+      await this.#incident(connection, reachable, this.#now().toISOString());
+      state.lastReportedReachable = reachable;
+      state.linkWarningAt = null;
+    } catch (error) {
+      const now = this.#now().getTime();
+      if (state.linkWarningAt !== null && now >= state.linkWarningAt && now - state.linkWarningAt < 300_000) return;
+      state.linkWarningAt = now;
+      this.#logger.warn("Unable to verify or report router reachability", redactForLog({
+        deviceId: connection.deviceId, error: error instanceof Error ? error.name : "unknown",
+      }));
+    }
+  }
+
   async #inventoryIncident(
     connection: NetworkConnection,
     resolved: boolean,
@@ -651,6 +704,7 @@ export class PollingCoordinator {
       let lastInventoryDegraded = previous?.lastInventoryDegraded ?? null;
       if (lastReportedReachable !== true) {
         try {
+          lastReportedReachable = null;
           await this.#incident(connection, true, observation.observedAt);
           lastReportedReachable = true;
         } catch (incidentError) {
@@ -679,6 +733,9 @@ export class PollingCoordinator {
         }
       }
       this.#states.set(connection.deviceId, {
+        endpoint: endpoint(connection),
+        confirmedDown: false,
+        linkWarningAt: null,
         lastSuccessAt: now.getTime(),
         consecutiveFailures: 0,
         retryAt: 0,
@@ -695,6 +752,9 @@ export class PollingCoordinator {
         this.#retryBackoffBaseMs * 2 ** Math.min(failures - 1, 10),
       );
       const failedState: PollState = {
+        endpoint: endpoint(connection),
+        confirmedDown: previous?.confirmedDown ?? false,
+        linkWarningAt: previous?.linkWarningAt ?? null,
         lastSuccessAt: previous?.lastSuccessAt ?? null,
         consecutiveFailures: failures,
         retryAt: now.getTime() + delay,
@@ -707,7 +767,10 @@ export class PollingCoordinator {
         failures,
       }));
       try {
-        if (failedState.lastReportedReachable !== false) {
+        if (this.#reachability) {
+          // A failed collection could be an authentication or data error, not a lost network.
+          if (failedState.lastReportedReachable !== false) await this.#observeLink(connection, failedState, true);
+        } else if (failedState.lastReportedReachable !== false) {
           await this.#incident(connection, false, now.toISOString());
           failedState.lastReportedReachable = false;
         }
@@ -736,7 +799,10 @@ export class PollingCoordinator {
       // (20260729143000), so the number reported here is the number the deploy
       // gate measures it against. Backoff may change WHICH of these are dialled
       // in a given cycle; it must never change HOW MANY exist.
-      let configured = await this.#configuredConnections(now, true);
+      const checkLinks = this.#reachability !== undefined && (this.#lastReachabilityAt === null
+        || now < this.#lastReachabilityAt || now - this.#lastReachabilityAt >= ROUTER_REACHABILITY_INTERVAL_MS);
+      // One shared, fresh assignment read for the whole fleet before dialing any address.
+      let configured = await this.#configuredConnections(now, !checkLinks || this.#connectionList?.items.length === 0);
       let schedule = this.#schedule(configured, now);
       if (schedule.due.length > 0 && this.#connectionList?.readAt !== now) {
         // A stored list is good enough to count routers, never to dial one: the address, the credential or the
@@ -745,6 +811,23 @@ export class PollingCoordinator {
         schedule = this.#schedule(configured, now);
       }
       const { due, deferredPolls, freshPolls } = schedule;
+      const dueIds = new Set(due.map((connection) => connection.deviceId));
+      const idle = configured.filter((connection) => !dueIds.has(connection.deviceId));
+      if (checkLinks && this.#reachability) {
+        const reachability = this.#reachability;
+        this.#lastReachabilityAt = now;
+        await mapWithConcurrency(idle, Math.min(3, this.#maxConcurrency), async (connection, index) => {
+          const state = this.#states.get(connection.deviceId);
+          if (!state) return;
+          await reachability.stagger(index, idle.length, this.#now().getTime() - now);
+          await this.#observeLink(connection, state);
+        });
+      }
+      // A known loss invalidates "fresh success" for health but does not accelerate full telemetry.
+      const lost = idle.filter(({ deviceId }) => {
+        const state = this.#states.get(deviceId);
+        return state?.confirmedDown && state.consecutiveFailures === 0;
+      }).length;
       let successes = 0;
       let failures = 0;
       let degradedInventories = 0;
@@ -762,16 +845,13 @@ export class PollingCoordinator {
       await this.#ingestTelemetry(telemetry);
       const evidence: FleetPollEvidence = {
         connections: configured.length,
-        // A fresh connection carries a recent SUCCESS, so it belongs on the
-        // healthy side; a deferred one carries a recent FAILURE, so it belongs
-        // on the failing side. Splitting them this way is what makes the two
-        // "not attempted this cycle" cases opposite instead of identical, and
-        // it keeps the buckets summing to the configured count.
-        successfulPolls: successes + freshPolls,
-        failedPolls: failures + deferredPolls,
+        // Never count a later confirmed loss as a healthy cached result.
+        successfulPolls: successes + freshPolls - lost,
+        failedPolls: failures + deferredPolls + lost,
         attemptedPolls: due.length,
         deferredPolls,
-        freshPolls,
+        freshPolls: freshPolls - lost,
+        ...(lost ? { lostBeforeNextPoll: lost } : {}),
         degradedInventories,
       };
       this.#lastEvidence = evidence;
