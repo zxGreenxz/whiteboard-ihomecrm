@@ -18,6 +18,8 @@ vi.mock('@/integrations/supabase/client',()=>({supabase:{rpc:h.rpc,from:()=>{
 vi.mock('@tanstack/react-query',()=>({useMutation:(o:unknown)=>o,useQueryClient:()=>({invalidateQueries:vi.fn()})}));
 vi.mock('@/contexts/OrganizationContext',()=>({useOrganization:()=>({selectedOrganizationId:'org1'})}));
 vi.mock('@/lib/authSession',()=>({getSessionUser:async()=>({id:'u1'})}));
+const notify = vi.hoisted(() => vi.fn());
+vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: notify }) }));
 import {useBulkCancelInvoices} from '../useInvoices';
 import {financialPending} from '@/lib/financialPending';
 type Result={done:number;skipped:number;failed:number;completedIds:string[];failures:{id:string;outcomeUnknown:boolean}[]};
@@ -37,6 +39,21 @@ beforeEach(()=>{
     if(mode==='lost')throw new TypeError('Failed to fetch');
     return {data:{invoice:{id:row.id,status:'CANCELLED'},credit:null,noop},error:null};
   });
+});
+
+it('tháng chốt ngăn huỷ hai hoá đơn thì ghi rõ ở từng dòng, thông báo chung chỉ nhắc một lần', async () => {
+  h.invoices.push({ ...h.invoices[0], id: 'i2' });
+  const message = 'Phiếu ghi nhận tiền dư lập ngày 27/12/2026. Lợi nhuận tháng 12/2026 đã chốt. Nhờ chủ mở khoá tháng đó rồi huỷ lại.';
+  h.rpc.mockResolvedValue({ data: null, error: { code: 'PT409', message, hint: 'job_rule:profit_month_closed' } });
+  const { result } = renderHook(() => useBulkCancelInvoices());
+  const mutation = result.current as unknown as {
+    mutationFn: (ids: string[]) => Promise<Result>;
+    onSuccess: (value: Result) => void;
+  };
+  const answer = await mutation.mutationFn(['i1', 'i2']);
+  expect(answer).toMatchObject({ done: 0, failed: 2, failures: [{ message }, { message }] });
+  mutation.onSuccess(answer);
+  expect(notify.mock.calls[0][0].description.split(message)).toHaveLength(2);
 });
 
 it('lệnh không tới máy chủ: lần bấm sau trong cùng phiên đọc trạng thái rồi huỷ, cùng mã yêu cầu',async()=>{

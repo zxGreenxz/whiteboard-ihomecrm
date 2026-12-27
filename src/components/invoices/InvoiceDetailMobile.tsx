@@ -136,12 +136,6 @@ export function InvoiceDetailMobile({
   };
 
   const st = STATUS[invoice.status] ?? STATUS.DRAFT;
-  const showStatusBadge = invoice.status !== "APPROVED";
-  const isOverdue =
-    !closedLoss && invoice.status !== "CANCELLED" &&
-    invoice.status !== "PAID" &&
-    !!invoice.due_date &&
-    new Date(invoice.due_date) < new Date();
 
   const bld = (invoice as { building?: { name?: string } }).building?.name?.trim() || "";
   const room = (invoice as { room?: { name?: string } }).room?.name?.trim() || "";
@@ -159,6 +153,9 @@ export function InvoiceDetailMobile({
   const total = invoice.total_amount || 0;
   const paid = invoice.paid_amount || 0;
   const outstanding = closedLoss || invoice.status === "CANCELLED" ? 0 : outstandingDue ?? total - paid;
+  const showStatusBadge = invoice.status !== "APPROVED" && (closedLoss || invoice.status !== "OVERDUE" || outstanding > 0);
+  const isOverdue = outstanding > 0 && invoice.status !== "PAID" &&
+    !!invoice.due_date && new Date(invoice.due_date) < new Date();
   const totalReceived = relatedVouchers
     .filter((v) => v.type === "INCOME")
     .reduce((s, v) => s + voucherAmount(v), 0);
@@ -468,7 +465,7 @@ export function InvoiceDetailMobile({
                   {thuVuot?.cau ?? "Hoá đơn đã được thanh toán đầy đủ"}
                 </div>
               )}
-              {isOverdue && outstanding > 0 && (
+              {isOverdue && (
                 <div className="inv-alert bad">
                   <AlertCircle size={15} />
                   Hoá đơn đã quá hạn thanh toán

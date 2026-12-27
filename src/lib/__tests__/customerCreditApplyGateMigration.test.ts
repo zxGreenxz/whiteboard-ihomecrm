@@ -9,6 +9,14 @@ const sql = readFileSync(
 ).replace(/\r\n/g, "\n");
 
 describe("customer credit apply gate (§B7 server fail-closed)", () => {
+  it("chỉ cho lõi máy chủ ghi nhận sau khi qua cổng trừ dư", () => {
+    const thu = readFileSync("supabase/migrations/20261226140828_ghi_nhan_tien_du_vao_doanh_thu.sql", "utf8");
+    expect(thu).toContain("customer_credit_recognitions ENABLE ROW LEVEL SECURITY");
+    expect(thu).toContain("REVOKE ALL ON TABLE app_private.customer_credit_recognitions FROM PUBLIC, anon, authenticated, service_role");
+    expect(thu).toContain("REVOKE ALL ON FUNCTION app_private.recognize_invoice_credit_v1(uuid,jsonb,boolean) FROM PUBLIC, anon, authenticated, service_role");
+    expect(thu).not.toMatch(/(?:INSERT INTO|UPDATE|DELETE FROM) app_private\.server_feature_flags/i);
+  });
+
   it("installs a BEFORE INSERT trigger on customer_credit_lots", () => {
     expect(sql).toContain("BEFORE INSERT ON public.customer_credit_lots");
     expect(sql).toContain("a05_customer_credit_apply_gate");

@@ -359,6 +359,17 @@ async function moveWithMeters(quote, readings) {
     [org,contract,snapshot,newRoom,day,request,JSON.stringify(readings),nextRent,reason,null,quote.quote_key])).id;
 }
 
+it('bật chốt điện sau khi lên web và giữ nguyên cả hai cờ khi áp lại', async () => {
+  const flags = () => row('SELECT required,require_charges FROM app_private.room_transfer_electric_enforcement WHERE singleton');
+  expect(await flags()).toEqual({ required: false, require_charges: false });
+  const sql = electricMigration('bat_chot_dien_chuyen_phong');
+  await db.exec(sql);
+  const enabled = await flags();
+  expect(enabled).toEqual({ required: true, require_charges: true });
+  await db.exec(sql);
+  expect(await flags()).toEqual(enabled);
+});
+
 it('chốt số ngày chuyển, khóa theo yêu cầu và sửa khi chưa lập hoá đơn', async () => {
   const q=await preview();
   expect((await row('SELECT public.room_transfer_meters_v1($1) AS v',[contract])).v[0]).toMatchObject({previous_reading:1263,reading_id:id(43)});

@@ -468,6 +468,19 @@ it('nhân viên cùng toà không được huỷ lần thu của người khác 
   expect([await daThu(a),await daThu(b),await n.soDu(SO_A)-truoc]).toEqual([1973000,527000,2500000]);
 });
 
+it('người lập tờ đầu không được huỷ nhóm của người thu khác khi hai tờ khác người lập',async()=>{
+  await bat(true);
+  const {a,b}=await cap(), truoc=await n.soDu(SO_B);
+  await gieo('UPDATE public.invoices SET user_id=$1 WHERE id=$2',[GIU_A,b]);
+  const r=xong(await thu(b,2500000,{nguoi:GIU_AB}));
+  expect(r.parts.map(part=>part.invoice_id)).toEqual([a,b]);
+  const {ie}=await dotVao(r.parts[0].collection_id);
+  expect(xong(await n.bam(LAP,['SELECT to_jsonb(x) r FROM public.can_cancel_income_voucher_v1(ARRAY[$1]::uuid[]) x',[ie]])))
+    .toMatchObject({eligible:false,reason_code:'NOT_OWNER'});
+  expect((await n.bam(LAP,["SELECT to_jsonb(public.cancel_income_voucher_v1($1,'Thu nhầm')) r",[ie]])).ma).toBe('42501');
+  expect([await daThu(a),await daThu(b),await n.soDu(SO_B)-truoc]).toEqual([1973000,527000,2500000]);
+});
+
 it('bật làm tròn nhưng còn 500 đồng tiền cọc thì giữ nguyên nợ cọc',async()=>{
   await bat(true);
   const {ct,a,b}=await cap({cu:TIEN,coc:500000});
