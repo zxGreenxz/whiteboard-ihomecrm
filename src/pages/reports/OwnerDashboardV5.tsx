@@ -4,7 +4,7 @@ import { InlineSkeleton, SkeletonBar } from "@/components/loading/LoadingState";
 import { salarySettingsErrorMessage, SALARY_JOB_LABELS } from "@/lib/salarySettingsFeedback";
 import { voucherOutcomeUnknown } from "@/lib/voucherFeedback";
 // OwnerDashboardV5 (/reports/coverage) — TRUNG TÂM v5 của CHỦ, 5 tab:
-// Coverage map · Nghi án · Đối soát tháng (3 ASSERT + nút chốt tiền) · Shadow/Gates · Cài đặt v5.
+// Coverage map · Nghi án · Đối soát tháng (3 kiểm tra) · Shadow/Gates · Cài đặt v5.
 // LƯU Ý VỊ TRÍ (lệch nhỏ so US-5.1, ghi log): settings v5 đặt TẠI ĐÂY thay vì GeneralSettingsPage
 // để chủ có đúng 1 nơi vận hành v5; chức năng đầy đủ theo catalog.
 import { useMemo, useState } from "react";
@@ -17,9 +17,12 @@ import { useSignedUrlQuery } from "@/hooks/useSignedUrl";
 import {
   useV5Coverage, useV5Flagged, useV5InspectionLog, useV5SessionPhotos,
   useV5LockAssert, useV5ShadowReport, useV5AdminConfig, useV5CronRuns,
-  useV5SetConfig, useV5Verdict, useV5ApplyLock, useV5RunJob,
+  useV5SetConfig, useV5Verdict, useV5RunJob,
   type InspectionSessionRow, type InspectionPhotoRow,
 } from "@/hooks/salary-v5/useSalaryV5Admin";
+import { fullOverrides, fullOverrideText, fullTierSummary, type FullOverride } from "@/lib/inspectionStart";
+import { inspectionPhotoTimeNote } from "@/lib/inspectionPhotoTime";
+import { useBuildings } from "@/hooks/useBuildings";
 
 const fmt = (n: number) => Math.round(Number(n) || 0).toLocaleString("vi-VN") + "đ";
 // Đọc theo giờ LOCAL, không qua toISOString(): toISOString đổi sang UTC nên trước
@@ -68,6 +71,7 @@ export function InspPhoto({ p }: { p: InspectionPhotoRow }) {
   const geo = p.geofence_status as string | null;
   const geoColor =
     geo === "ok" ? "text-emerald-600" : geo === "out_of_range" ? "text-red-600" : "text-muted-foreground";
+  const time = inspectionPhotoTimeNote(p);
   return (
     <QueryRegion label={`ảnh kiểm tra ${p.slot}`} queries={[source]} loading={
       <div role="status">
@@ -87,6 +91,8 @@ export function InspPhoto({ p }: { p: InspectionPhotoRow }) {
         <div className="mt-0.5 truncate text-[10px] text-muted-foreground">
           {p.slot}{p.distance_m != null ? ` · ${p.distance_m}m` : ""} · <span className={geoColor}>{geo ?? "—"}</span>
         </div>
+        <div className="text-[10px] text-muted-foreground">{time.kind} {hhmm(time.at)}</div>
+        {time.warning && <div className="text-[10px] font-medium leading-tight text-amber-700">{time.warning}</div>}
       </div>
     </QueryRegion>
   );
@@ -95,7 +101,10 @@ export function InspPhoto({ p }: { p: InspectionPhotoRow }) {
 function InspSessionCard({ s }: { s: InspectionSessionRow }) {
   const [open, setOpen] = useState(false);
   const photos = useV5SessionPhotos(s.id, open);
-  const stat = STATUS_META[s.status] ?? { label: s.status, cls: "bg-slate-100 text-slate-600" };
+  const verifiedStart = s.start_geofence_status === "ok";
+  const stat = !verifiedStart && s.status === "presence"
+    ? { label: s.photos_count ? "Chưa xác minh lúc bắt đầu" : "Chưa xác nhận có mặt", cls: "bg-amber-100 text-amber-700" }
+    : STATUS_META[s.status] ?? { label: s.status, cls: "bg-slate-100 text-slate-600" };
   // Buộc vào const: `Array.isArray(s.fail_reasons)` thu hẹp được ngay tại chỗ, nhưng
   // kết quả cất vào biến boolean thì TS không mang thu hẹp đó xuống chỗ gọi .join().
   const failReasons = Array.isArray(s.fail_reasons) ? s.fail_reasons : [];
@@ -119,7 +128,7 @@ function InspSessionCard({ s }: { s: InspectionSessionRow }) {
           </div>
           <div className="mt-1 text-xs text-muted-foreground">
             {hhmm(s.started_at)}
-            {s.ended_at ? `–${hhmm(s.ended_at)}` : ""} · ở {fmtDwell(s.dwell_seconds)} · {s.photos_count} ảnh
+            {s.ended_at ? `–${hhmm(s.ended_at)}` : ""}{verifiedStart && ` · ở ${fmtDwell(s.dwell_seconds)}`} · {s.photos_count} ảnh
           </div>
           {s.condition_note && s.condition_note !== "OK" && (
             <div className="mt-1 text-xs">
@@ -218,10 +227,11 @@ export default function OwnerDashboardV5() {
 
   const setCfg = useV5SetConfig();
   const verdict = useV5Verdict();
-  const applyLock = useV5ApplyLock(month);
   const runJob = useV5RunJob();
 
   const flags = cfgQ.data?.system_v5?.feature_flags ?? {};
+  const fullTiers = fullTierSummary(cfgQ.data?.coverage_v5);
+  const fullOverrideList = fullOverrides(cfgQ.data?.coverage_v5);
   const dColor = (d: number | null) =>
     d == null ? "bg-red-500" : d > 6 ? "bg-red-500" : d > 4 ? "bg-red-400" : d > 3 ? "bg-amber-400" : "bg-emerald-500";
 
@@ -232,7 +242,7 @@ export default function OwnerDashboardV5() {
         <Link to="/my-day/bao-cao" className="inline-flex h-9 items-center rounded-md border bg-white px-3 text-sm font-medium">Báo cáo đánh giá</Link>
       </div>
       <Tabs defaultValue="coverage" className="w-full">
-        <TabsList className="flex-wrap">
+        <TabsList className="grid h-auto grid-cols-2 gap-1 sm:flex sm:flex-wrap sm:justify-start [&>button]:min-h-10">
           <TabsTrigger value="coverage">Coverage</TabsTrigger>
           <TabsTrigger value="insplog">Nhật ký KT</TabsTrigger>
           <TabsTrigger value="fraud">Nghi án {flagged.data?.length ? `(${flagged.data.length})` : ""}</TabsTrigger>
@@ -397,9 +407,10 @@ export default function OwnerDashboardV5() {
         </QueryRegion>
         </TabsContent>
 
-        {/* TAB 3 — Đối soát tháng: 3 ASSERT + nút chốt tiền v5 */}
+        {/* TAB 3 — Đối soát tháng */}
         <TabsContent value="recon">
-          <QueryRegion label="đối soát lương tháng" queries={[assertQ,cfgQ]} skeleton="table" rows={6}>
+          <p className="mb-2 text-sm text-muted-foreground">Bảng lương tự cộng chuyên cần và thưởng chuỗi. Trang này chỉ để so số.</p>
+          <QueryRegion label="đối soát lương tháng" queries={[assertQ]} skeleton="table" rows={6}>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead><tr className="border-b text-left text-xs text-muted-foreground">
@@ -418,20 +429,6 @@ export default function OwnerDashboardV5() {
                 ))}
               </tbody>
             </table>
-          </div>
-          {applyLock.isError && <p role="alert" className="text-sm text-destructive">{salarySettingsErrorMessage(applyLock.error,'ghi tiền chuyên cần và chuỗi vào bảng lương')}</p>}
-          <div className="mt-3 flex items-center gap-3">
-            <Button
-              disabled={applyLock.isPending || assertQ.isError || cfgQ.isError || !assertQ.data?.length || voucherOutcomeUnknown(applyLock.error) || (assertQ.data ?? []).some((r) => !r.all_ok) || !flags.v5_money}
-              onClick={() => applyLock.mutate()}
-            >
-              Ghi tiền v5 vào bảng lương tháng này
-            </Button>
-            {!flags.v5_money && (
-              <span className="text-xs text-muted-foreground">
-                Đang SHADOW (v5_money tắt) — số chỉ hiển thị, chưa ghi vào lương.
-              </span>
-            )}
           </div>
         </QueryRegion>
         </TabsContent>
@@ -476,7 +473,7 @@ export default function OwnerDashboardV5() {
               <p className="mb-2 text-[11px] text-muted-foreground">
                 Cả hai cùng tính song song. Bật cái nào thì trang <b>Bảng lương</b> (/finance/salary) hiển thị &amp; chốt theo cái đó.
               </p>
-              <div className="flex gap-2">
+              <div className="flex flex-wrap gap-2">
                 {[
                   { key: "legacy", label: "Lương cũ (v4)" },
                   { key: "v5", label: "Lương v5 (chuyên cần + chuỗi)" },
@@ -492,14 +489,14 @@ export default function OwnerDashboardV5() {
                 })}
               </div>
               <p className="mt-2 text-[11px] text-muted-foreground">
-                Đổi tức thì. Lương v5 hiện <b>TẠM TÍNH</b>; ghi vào lương thật vẫn qua tab Đối soát (cần bật <code>v5_money</code>).
+                Đổi xong, bảng lương tháng chưa chốt tự tính theo số mới.
               </p>
             </div>
 
             <div className="rounded-xl border p-4">
               <div className="mb-2 text-sm font-semibold">Feature flags (kill-switch)</div>
               <div className="flex items-center justify-between py-1.5">
-                <span className="text-sm">Tiền v5 (<code>v5_money</code>) — TẮT = lương giữ nguyên cơ chế cũ</span>
+                <span className="text-sm">Tiền v5 (<code>v5_money</code>) chỉ gác lệnh ghi tay cũ, không ảnh hưởng bảng lương.</span>
                 <Switch disabled={setCfg.isPending || cfgQ.isError || voucherOutcomeUnknown(setCfg.error)} checked={!!flags.v5_money}
                   onCheckedChange={(v) => setCfg.mutate({ system_v5: { feature_flags: { ...flags, v5_money: v } } })} />
               </div>
@@ -520,6 +517,39 @@ export default function OwnerDashboardV5() {
               </div>
               <p className="mt-2 text-[11px] text-muted-foreground">
                 Key 💰 (attendance_v5/streak_v5) đổi qua RPC sẽ hiệu lực từ đầu tháng kế + có audit. Flags/stage áp NGAY.
+              </p>
+            </div>
+
+            <div className="min-w-0 rounded-xl border p-3 sm:p-4" data-testid="full-inspection-settings">
+              <div className="mb-2 text-sm font-semibold">Kiểm tra nhà FULL</div>
+              <table className="w-full text-xs">
+                <thead>
+                  <tr className="text-left text-muted-foreground">
+                    <th className="py-1 pr-2 font-medium">Cỡ toà</th>
+                    <th className="py-1 pr-2 text-right font-medium">Việc</th>
+                    <th className="py-1 pr-2 text-right font-medium">Ảnh</th>
+                    <th className="py-1 text-right font-medium">Phút</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {fullTiers.tiers.map((t) => (
+                    <tr key={t.label} className="border-t">
+                      <td className="py-1 pr-2">{t.label}</td>
+                      <td className="py-1 pr-2 text-right tabular-nums">{t.items}</td>
+                      <td className="py-1 pr-2 text-right tabular-nums">{t.photos}</td>
+                      <td className="py-1 text-right tabular-nums">{t.minutes}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <p className="mt-2 text-[11px] text-muted-foreground">
+                Việc = hành lang từng tầng + sân thượng + nhà xe; thiếu thì bù mục ngẫu nhiên xoay vòng (ít nhất {fullTiers.randomMin}).
+                Phòng trống thêm ngoài số trên. Đổi mức chỉ áp cho phiên mở sau đó.
+              </p>
+              {fullOverrideList.length > 0 && <FullOverrideList overrides={fullOverrideList} />}
+              <p className="mt-3 text-sm">
+                Cả kiểm tra đầy đủ và kiểm tra nhanh đều phải ở đúng tòa khi bắt đầu, mở lại và hoàn tất.
+                Kiểm tra đầy đủ cần tối thiểu 10 phút ở mọi tòa. Kiểm tra nhanh không cần chờ.
               </p>
             </div>
 
@@ -547,5 +577,25 @@ export default function OwnerDashboardV5() {
         </TabsContent>
       </Tabs>
     </MainLayout>
+  );
+}
+
+/** Toà có mức kiểm tra FULL riêng (`coverage_v5.building_overrides`), chỉ đọc; tên toà lấy từ danh sách toà. */
+function FullOverrideList({ overrides }: { overrides: FullOverride[] }) {
+  const buildingsQ = useBuildings();
+  const nameOf = (id: string) => buildingsQ.data?.find((b) => b.id === id)?.name ?? `Toà ${id.slice(0, 8)}`;
+  return (
+    <div className="mt-2 text-[11px] text-muted-foreground" data-testid="full-inspection-overrides">
+      <div className="font-medium text-foreground">Toà có mức riêng</div>
+      <QueryRegion label="tên toà có mức riêng" queries={[buildingsQ]} rows={overrides.length}>
+        <ul className="mt-0.5 space-y-0.5">
+          {overrides.map((o) => (
+            <li key={o.buildingId} className="break-words">
+              <span className="font-medium text-foreground">{nameOf(o.buildingId)}</span>: {fullOverrideText(o)}
+            </li>
+          ))}
+        </ul>
+      </QueryRegion>
+    </div>
   );
 }

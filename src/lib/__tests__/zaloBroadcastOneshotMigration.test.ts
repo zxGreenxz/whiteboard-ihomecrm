@@ -87,6 +87,8 @@ beforeAll(async () => {
   await db.exec('ALTER TABLE public.zalo_messages ADD COLUMN zalo_msg_id text, ADD COLUMN cli_msg_id text');
   const batches = readFileSync('supabase/migrations/20261128022009_zalo_thu_hoi_va_gui_lai_dot_phong.sql', 'utf8');
   await db.exec(batches); await db.exec(batches);
+  const edits = readFileSync('supabase/migrations/20261219010205_zalo_cap_nhat_tung_tin_phong.sql', 'utf8');
+  await db.exec(edits); await db.exec(edits);
 }, 60_000);
 afterAll(() => db.close());
 
@@ -148,6 +150,56 @@ async function claimed(recipients = [G1, G2], requestId = 'req-1') {
 }
 
 describe('thu hồi đợt đang gửi khi danh sách phòng đổi', () => {
+  it.each(['price','newRoom','all','missing','quota','late'] as const)('so sánh đúng từng tin qua nhiều phiên bản (%s)',async mode=>{
+    await setConfig({ ...WHOLE_DAY,recipients:[G1,G2] },true);
+    const key='scheduled:2026-12-19';
+    const register=(k:string)=>as(null,'service_role','SELECT public.zalo_worker_register_sale_batch_v1($1,$2,$3,$4,$5,NULL,$6,NULL) v',
+      [INSTANCE,ORG,k,'full',uuids([G1,G2]),'a'.repeat(64)]);
+    const put=(k:string,part:string,group=G1)=>as<Enqueue>(null,'service_role',
+      "SELECT public.zalo_enqueue_broadcast_v1($1,'phòng',clock_timestamp(),$2,NULL) v",[group,k+':'+group+':'+part]);
+    const mark=async (job:Enqueue)=>{
+      await db.query("UPDATE public.zalo_send_queue SET status='sent',provider_started_at=now() WHERE id=$1",[job.job_id]);
+      await db.query("UPDATE public.zalo_messages SET zalo_msg_id=id::text,status='sent' WHERE id=$1",[job.message_id]);
+    };
+    const freeze=async (job:Enqueue)=>{
+      await as(null,'service_role','SELECT public.zalo_worker_stop_sale_batch_v1($1,$2) v',[INSTANCE,job.job_id]);
+      return scalar<string>("SELECT payload->>'sale_batch_id' v FROM public.zalo_send_queue WHERE id=$1",[job.job_id]);
+    };
+    const step=(batch:string,finish:string|null=null)=>as<{phase:string;posted?:{id:string}[];retained?:{part:string}[]}>(null,'service_role',
+      'SELECT public.zalo_worker_advance_sale_batch_v1($1,$2,$3) v',[INSTANCE,batch,finish]);
+    const choose=(replace:unknown[])=>'select-v1:'+JSON.stringify({replace,fingerprint:'b'.repeat(64),
+      needed:mode==='quota'?118:2,duration:mode==='late'?86400:60});
+    await register(key);
+    const first=await put(key,'room:401'),second=await put(key,'room:402'),other=await put(key,'room:401',G2);
+    await mark(first); await mark(second); await mark(other);
+    if(mode==='missing')await db.query('UPDATE public.zalo_messages SET zalo_msg_id=NULL WHERE id=$1',[first.message_id]);
+    const batch=await freeze(await put(key,'table_image'));
+    expect((await step(batch)).posted).toHaveLength(3);
+    const selection=mode==='newRoom'?[]:mode==='all'?[first.job_id,second.job_id]:[first.job_id];
+    let plan=await step(batch,choose(selection));
+    const targets=await db.query("SELECT payload->>'sale_recall_message' AS target FROM public.zalo_send_queue WHERE payload ? 'sale_recall_batch'");
+    expect(targets.rows).toEqual(mode==='price'?[{target:first.message_id}]:[]);
+    if(['all','missing','quota','late'].includes(mode)){expect(plan.phase).toBe('closed');return;}
+    if(mode==='price'){
+      expect(plan.phase).toBe('recalling');
+      await db.exec("UPDATE public.zalo_send_queue SET status='processing' WHERE payload ? 'sale_recall_batch'; UPDATE public.zalo_send_queue SET status='sent' WHERE payload ? 'sale_recall_batch'");
+      expect((await step(batch)).posted?.map(j=>j.id).sort()).toEqual([second.job_id,other.job_id].sort());
+      plan=await step(batch,choose([]));
+    }
+    expect(plan.phase).toBe('rebuilding');
+    expect(plan.retained).toHaveLength(mode==='price'?2:3);
+    const child='refresh:'+batch;
+    await register(child);
+    await expect(put(child,'room:402')).rejects.toThrow(/đã có/);
+    const changed=await put(child,mode==='price'?'room:401':'room:403');
+    await mark(changed);
+    const pending=await put(child,'table_image');
+    await step(batch,'Đã đối chiếu từng tin');
+    const next=await freeze(pending);
+    const review=await step(next);
+    expect(review.posted?.map(j=>j.id)).toEqual(expect.arrayContaining([changed.job_id,second.job_id,other.job_id]));
+    if(mode==='price')expect(review.posted?.map(j=>j.id)).not.toContain(first.job_id);
+  });
   it('dừng riêng giờ gửi đang chạy, chặn enqueue muộn và phục hồi cùng mã đợt sau khi worker khởi động lại', async () => {
     await setConfig({ ...WHOLE_DAY, recipients:[G1,G2] }, true);
     const key = 'scheduled:2026-11-28';
@@ -188,7 +240,7 @@ describe('thu hồi đợt đang gửi khi danh sách phòng đổi', () => {
     const other = await claimed([G1],'other-run');
     const outside = await enqueue(other,G1);
     await db.query("UPDATE public.zalo_send_queue SET status='sent',provider_started_at=now() WHERE id=$1",[sent.job_id]);
-    const album = await scalar<string>("INSERT INTO public.zalo_messages(organization_id,account_id,conversation_id,direction,zalo_msg_id,status) VALUES($1,$2,$3,'out','photo-2','sent') RETURNING id v",[ORG,ACC,G1]);
+    const album = await scalar<string>("INSERT INTO public.zalo_messages(organization_id,account_id,conversation_id,direction,zalo_msg_id,status,msg_type) VALUES($1,$2,$3,'out','photo-2','sent','image') RETURNING id v",[ORG,ACC,G1]);
     await db.query("UPDATE public.zalo_messages SET zalo_msg_id='photo-1',status='sent' WHERE id=$1",[sent.message_id]);
     await db.query("UPDATE public.zalo_send_queue SET payload=payload||jsonb_build_object('message_ids',jsonb_build_array(message_id,$2::uuid)) WHERE id=$1",[sent.job_id,album]);
     if (outcome==='unknown') {
@@ -202,14 +254,25 @@ describe('thu hồi đợt đang gửi khi danh sách phòng đổi', () => {
     expect(await scalar('SELECT status v FROM public.zalo_send_queue WHERE id=$1',[pending.job_id])).toBe('failed');
     expect(await scalar('SELECT status v FROM public.zalo_send_queue WHERE id=$1',[outside.job_id])).toBe('queued');
     const [batch] = await as<string[]>(null,'service_role','SELECT public.zalo_worker_sale_batches_due_v1($1,$2) v',[INSTANCE,uuids([ORG])]);
-    const step=() => as<{phase:string;reason?:string}>(null,'service_role','SELECT public.zalo_worker_advance_sale_batch_v1($1,$2) v',[INSTANCE,batch]);
+    const step=(finish:string|null=null) => as<{phase:string;reason?:string;posted?:{id:string;uncertain:boolean}[]}>(null,'service_role','SELECT public.zalo_worker_advance_sale_batch_v1($1,$2,$3) v',[INSTANCE,batch,finish]);
     if (outcome==='stopBeforeRecall') {
       await stop();
       expect((await step()).phase).toBe('closed');
       expect(await scalar("SELECT count(*)::int v FROM public.zalo_send_queue WHERE payload ? 'sale_recall_message'")).toBe(0);
       return;
     }
-    expect((await step()).phase).toBe('recalling');
+    const review=await step();
+    expect(review.phase).toBe('comparing');
+    expect(await step()).toEqual(review);
+    expect(await scalar("SELECT count(*)::int v FROM public.zalo_send_queue WHERE payload ? 'sale_recall_message'")).toBe(0);
+    expect(review.posted).toContainEqual(expect.objectContaining({id:sent.job_id,uncertain:false}));
+    const choose=(replace:unknown[])=>'select-v1:'+JSON.stringify({replace,needed:1,duration:60,fingerprint:'a'.repeat(64)});
+    await expect(step(choose([outside.job_id]))).rejects.toThrow(/ngoài phạm vi/);
+    if (outcome==='unknown') {
+      const uncertain=review.posted!.find(j=>j.uncertain)!;
+      await expect(step(choose([uncertain.id]))).rejects.toThrow(/ngoài phạm vi/);
+    }
+    expect((await step(choose([sent.job_id]))).phase).toBe('recalling');
     expect((await step()).phase).toBe('recalling');
     expect(await scalar("SELECT count(*)::int v FROM public.zalo_send_queue WHERE payload->>'sale_recall_batch'=$1",[batch])).toBe(2);
     expect(await scalar("SELECT count(*)::int v FROM public.zalo_automation_oneshots WHERE request_id LIKE 'refresh:%'")).toBe(0);
@@ -222,9 +285,15 @@ describe('thu hồi đợt đang gửi khi danh sách phòng đổi', () => {
       await db.query("UPDATE public.zalo_send_queue SET status=$2 WHERE payload->>'sale_recall_batch'=$1",[batch,outcome==='recallFailed'?'failed':'sent']);
       expect(await scalar('SELECT msg_type v FROM public.zalo_messages WHERE id=$1',[sent.message_id])).toBe(outcome==='recallFailed'?'text':'sys');
     }
-    expect((await step()).phase).toBe('closed');
+    if (outcome==='unknown') {
+      const survivors=await step();
+      expect(survivors.phase).toBe('comparing');
+      expect(survivors.posted).toHaveLength(1);
+      expect(survivors.posted![0].uncertain).toBe(true);
+      expect((await step(choose([]))).phase).toBe('closed');
+    } else expect((await step()).phase).toBe('closed');
     await step();
-    expect(await scalar("SELECT count(*)::int v FROM public.zalo_automation_oneshots WHERE request_id LIKE 'refresh:%'")).toBe(outcome==='confirmed'?1:0);
+    expect(await scalar("SELECT count(*)::int v FROM public.zalo_automation_oneshots WHERE request_id LIKE 'refresh:%'")).toBe(['confirmed','unknown'].includes(outcome)?1:0);
     if (outcome==='confirmed') {
       const clone=(await claim()).oneshot!;
       expect(clone.result.sale_refresh_parent).toBe(batch);

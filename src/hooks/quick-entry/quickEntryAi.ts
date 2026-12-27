@@ -1,4 +1,4 @@
-// Gọi AI cho trang "Báo chi nhanh" qua hàm máy chủ riêng `quick-entry` (supabase/functions/quick-entry).
+// Gọi AI cho ô ghi nhanh trong Ví cá nhân qua hàm máy chủ riêng `quick-entry` (supabase/functions/quick-entry).
 //
 //   readWithAi      — chữ/ảnh ⇒ JSON (aiSchema) qua 9router. Non-stream; model do MÁY CHỦ chọn theo
 //                     chuỗi dự phòng (gửi "quick_entry:auto"). Trả sai khuôn ⇒ thử lại MỘT lần với header
@@ -48,8 +48,6 @@ interface ChatOpts {
   messages: ChatMessage[];
   fetchImpl: FetchLike;
   signal?: AbortSignal;
-  /** Mô hình người dùng chọn (id 9router kèm mức); máy chủ tự kiểm danh sách, id lạ ⇒ chuỗi mặc định. */
-  model?: string;
 }
 
 /** Một lượt hỏi AI đường đọc, kiểm khuôn bằng `parse`; sai khuôn ⇒ thử mô hình kế MỘT lần. */
@@ -70,7 +68,7 @@ async function chatJson<T>(
         signal: opts.signal,
         body: JSON.stringify({
           ...(opts.application ? { application: opts.application } : {}),
-          model: opts.model ?? "quick_entry:auto",
+          model: "quick_entry:auto",
           messages: opts.messages,
           stream: false,
           max_tokens: maxTokens,
@@ -125,8 +123,6 @@ export async function transcribeAudio(opts: {
   audio: { blob: Blob; format: AudioFormat };
   fetchImpl: FetchLike;
   signal?: AbortSignal;
-  /** Mô hình chép giọng người dùng chọn; máy chủ tự kiểm danh sách, id lạ ⇒ chuỗi mặc định. */
-  model?: string;
 }): Promise<TranscribeResult> {
   // Câu báo "quá lớn" mặc định nói về ảnh — ở đường giọng nói phải nói về đoạn ghi âm.
   const audioError = (e: AiErrorView): AiErrorView => (e.kind === "too_large" ? { ...e, message: AUDIO_TOO_LONG } : e);
@@ -140,7 +136,7 @@ export async function transcribeAudio(opts: {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       signal: opts.signal,
-      body: JSON.stringify({ format: opts.audio.format, data, language: "vi", ...(opts.model ? { model: opts.model } : {}) }),
+      body: JSON.stringify({ format: opts.audio.format, data, language: "vi" }),
     });
   } catch (e) {
     if (isAbort(e)) throw e;

@@ -115,13 +115,13 @@ const LOCAL_STORAGE_FILES: Record<string, LocalStorageRole> = {
   "src/lib/accountBrowserState.ts": "tai-khoan",
   "src/components/layout/useSidebarState.ts": "gan-nguoi-dung",
   "src/lib/companyPreference.ts": "gan-nguoi-dung",
+  // Chỉ đọc lại khoá của companyPreference.ts để hỏi sớm quyền lúc mở app.
+  "src/app/opening.ts": "gan-nguoi-dung",
   // Chất lượng camera: khoá theo userId và loại xem/xuất, không sang tài khoản khác.
   "src/hooks/network-center/useCameraQuality.ts": "gan-nguoi-dung",
   // Mã tác vụ trích xuất theo tài khoản + đầu ghi; giữ để đúng chủ có thể khôi phục sau F5.
   "src/hooks/network-center/useCameraExport.ts": "gan-nguoi-dung",
   "src/hooks/quick-entry/useQuickEntryFeed.ts": "gan-nguoi-dung",
-  "src/lib/quickEntry/models.ts": "gan-nguoi-dung",
-  "src/pages/quick-entry/QuickEntryPage.tsx": "gan-nguoi-dung",
   "src/hooks/usePersonalTasks.ts": "gan-nguoi-dung",
   "src/hooks/usePersonalTaskReminders.ts": "gan-nguoi-dung",
   // Máy cửa vừa chọn: khoá `door-access.last-device.v1:<công ty>:<người dùng>` — không sang tài khoản khác.
@@ -145,13 +145,9 @@ const LOCAL_STORAGE_FILES: Record<string, LocalStorageRole> = {
   // Đọc công ty đang chọn để tìm dấu khoá chung bản trước để lại (đợt 4), gỡ nó qua kho dấu chung.
   "src/lib/legacyPendingExit.ts": "nhat-ky-chong-ghi-trung",
   "src/hooks/income-expenses/batch.ts": "nhat-ky-chong-ghi-trung",
-  // Vết chuyển khách hẹn bản trước (đợt 11: gỡ khi xong việc; vết mồ côi gỡ bằng `forgetOrphanLeadConversionTraces`).
-  "src/lib/leadConversionProgress.ts": "nhat-ky-chong-ghi-trung",
-  "src/lib/luckyDrawApi.ts": "nhat-ky-chong-ghi-trung",
   // Quét nền khi mở app (đợt 11): liệt kê khoá của kho dấu chung, đối chiếu chỉ đọc, gỡ dấu qua kho dấu chung; `forgetDeadIntentKeys`
   // dọn hai họ khoá «ý định» không còn ai đọc (gồm `ihome:template-default-intent:v1:*` của `templateDefaultIntent.ts` đã xoá).
   "src/lib/pendingSweep.ts": "nhat-ky-chong-ghi-trung",
-  "src/lib/luckyProofPending.ts": "nhat-ky-chong-ghi-trung",
   "src/lib/network-center/intentRegistry.ts": "nhat-ky-chong-ghi-trung",
   "src/integrations/supabase/client.ts": "phien-dang-nhap",
   "src/hooks/useAuth.ts": "phien-dang-nhap",
@@ -163,8 +159,6 @@ const LOCAL_STORAGE_FILES: Record<string, LocalStorageRole> = {
   "src/components/door-access/TempPasswordDialogs.tsx": "chi-chu-thich",
   "src/components/pwa/InstallHint.tsx": "tuy-chon-may",
   "src/components/chat-zalo/composer/EmojiPicker.tsx": "tuy-chon-may",
-  "src/pages/quayso/QuaySoPage.tsx": "tuy-chon-may",
-  "src/pages/quayso/AnimalRaceTrack.tsx": "tuy-chon-may",
   "src/pages/phong-trong/PhongTrongPage.tsx": "tuy-chon-may",
   "src/pages/phong-trong/tracking.ts": "tuy-chon-may",
 };

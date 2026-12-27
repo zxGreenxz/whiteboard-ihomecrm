@@ -35,11 +35,11 @@ export default function BuildingServicesSection({
     onChange(updated);
   };
 
-  const handlePriceChange = (index: number, value: number) => {
+  const handlePriceChange = (index: number, value: number | null) => {
     const updated = [...services];
     updated[index] = {
       ...updated[index],
-      unit_price_override: value || null,
+      unit_price_override: value,
     };
     onChange(updated);
   };
@@ -66,7 +66,7 @@ export default function BuildingServicesSection({
         </p>
       ) : (
         <div className="border rounded-lg overflow-hidden">
-          <Table>
+          <Table phoneCards>
             <TableHeader>
               <TableRow className="bg-muted/50">
                 <TableHead className="w-[80px] text-center">Sử dụng</TableHead>
@@ -88,6 +88,8 @@ export default function BuildingServicesSection({
                     <CurrencyInput
                       placeholder={formatPrice(service.default_unit_price)}
                       value={service.unit_price_override}
+                      showZero
+                      onClear={() => handlePriceChange(index, null)}
                       onChange={(v) => handlePriceChange(index, v)}
                       className="h-8"
                     />

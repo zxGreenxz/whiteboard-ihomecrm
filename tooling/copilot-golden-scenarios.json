@@ -505,8 +505,8 @@
     },
     {
       "id": "C37",
-      "fixture": "callback-leads",
-      "oracle": "callback-leads-v1",
+      "fixture": "water-meter-readings-2026-07",
+      "oracle": "water-meter-readings-2026-07-v1",
       "kind": "read",
       "acceptance": [
         "completed-final-answer",
@@ -514,13 +514,13 @@
         "canonical-demo-facts-and-empty-state",
         "zero-business-writes"
       ],
-      "prompt": "Khách hẹn nào cần gọi lại?",
+      "prompt": "Chỉ số công tơ nước kỳ 2026-07",
       "executorStatus": "not-implemented"
     },
     {
       "id": "C38",
-      "fixture": "absent-lead-name",
-      "oracle": "absent-lead-name-v1",
+      "fixture": "absent-material",
+      "oracle": "absent-material-v1",
       "kind": "read",
       "acceptance": [
         "completed-final-answer",
@@ -528,7 +528,7 @@
         "canonical-demo-facts-and-empty-state",
         "zero-business-writes"
       ],
-      "prompt": "Tìm khách hẹn tên không tồn tại",
+      "prompt": "Tìm vật tư không tồn tại",
       "executorStatus": "not-implemented"
     },
     {

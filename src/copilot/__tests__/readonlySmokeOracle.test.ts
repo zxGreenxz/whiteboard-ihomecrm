@@ -20,7 +20,7 @@ const ieVoucher = {phieu_id:'aaaa4000-0000-4000-8000-000000000021',ma_phieu:'PC0
 const ieIncome = {...ieVoucher,phieu_id:'aaaa4000-0000-4000-8000-000000000023',ma_phieu:'PT002',loai:'INCOME',ten:'Thu khác',so_tien:1000,trang_thai:'CANCELLED',nguoi_tao:'Demo Bình'};
 it('binds an introductory voucher type to the sole pending row',()=>{
   const e=incomeEvidence('C36');
-  const text=e.answer.replace('Có 1 phiếu đang chờ bạn duyệt:','Có 1 phiếu chi đang chờ bạn duyệt:').replace('PC001 — phiếu chi,','PC001 —');
+  const text=e.answer.replace('Có 1 phiếu đang chờ bạn chi:','Có 1 phiếu chi đang chờ bạn chi:').replace('PC001 — phiếu chi,','PC001 —');
   expect(()=>assertIncomeApprovalResult(changeIncomeAnswer(e,text))).not.toThrow();
   expect(()=>assertIncomeApprovalResult(changeIncomeAnswer(e,text.replace('1 phiếu chi','1 phiếu thu')))).toThrow();
 });
@@ -30,11 +30,11 @@ it('does not use a global introductory type for multiple voucher rows',()=>{
 });
 it('accepts pending inbox wording chờ xử lý tied to the actual pending RPC',()=>{
   const e=incomeEvidence('C36');
-  expect(()=>assertIncomeApprovalResult(changeIncomeAnswer(e,e.answer.replace('đang chờ bạn duyệt','đang chờ xử lý')))).not.toThrow();
+  expect(()=>assertIncomeApprovalResult(changeIncomeAnswer(e,e.answer.replace('đang chờ bạn chi','đang chờ xử lý')))).not.toThrow();
 });
-it.each(['không còn chờ xử lý','không chờ xử lý','đã xử lý','nếu chờ xử lý','chờ xử lý nhưng đã duyệt'])('rejects non-pending inbox assertion %s',phrase=>{
+it.each(['không còn chờ xử lý','không chờ xử lý','đã xử lý','nếu chờ xử lý','chờ xử lý nhưng đã duyệt','chờ xử lý nhưng đã chi'])('rejects non-pending inbox assertion %s',phrase=>{
   const e=incomeEvidence('C36');
-  expect(()=>assertIncomeApprovalResult(changeIncomeAnswer(e,e.answer.replace('đang chờ bạn duyệt',phrase)))).toThrow();
+  expect(()=>assertIncomeApprovalResult(changeIncomeAnswer(e,e.answer.replace('đang chờ bạn chi',phrase)))).toThrow();
 });
 it('rejects a repeated denial of pending processing after a correct inbox statement',()=>{
   const e=incomeEvidence('C36');
@@ -55,8 +55,8 @@ function incomeEvidence(id='C34') {
   const data=id==='C36'?{gioi_han:20,so_luong:1,hop_cho:[{yeu_cau_id:'aaaa4000-0000-4000-8000-000000000024',lan_gui:1,gui_luc:'2026-09-07T00:00:00+00:00',so_tien:11000,phieu_id:ieVoucher.phieu_id,ma_phieu:'PC001',ten_phieu:'Sửa chữa',loai:'EXPENSE',nguoi_lap:' Demo An ',buoc:1}]}:{gioi_han:20,so_luong:id==='C35'?0:2,phieu:id==='C35'?[]:[ieVoucher,ieIncome]};
   const fixture=bindIncomeApprovalScenario(scenario,{request,payload:data,actorDigest});
   const toolArgs=id==='C36'?{}:{tu_ngay:id==='C35'?'2099-01-01':'2026-07-01',den_ngay:id==='C35'?'2099-01-31':'2026-07-31',...(id==='C35'?{loai:'chi'}:{})};
-  const toolText=id==='C35'?'Không tìm thấy phiếu thu chi nào khớp điều kiện.\n[link: /income-expense]':id==='C36'?'1 phiếu đang chờ bạn duyệt (tối đa 20 dòng):\n- [CHI] PC001 — Sửa chữa — 11.000 đ — gửi 2026-09-07 — lập bởi  Demo An \n[link: /income-expense]':'2 phiếu thu chi (tối đa 20 dòng mỗi lần hỏi):\n- [CHI] PC001 — Sửa chữa — 11.000 đ — 2026-07-12 — Sửa nhà — sổ TK [STK đã ẩn] — chờ duyệt, chưa vào sổ — lập bởi Demo An\n- [THU] PT002 — Thu khác — 1.000 đ — 2026-07-12 — Sửa nhà — sổ TK [STK đã ẩn] — đã huỷ, chưa vào sổ — lập bởi Demo Bình\n[link: /income-expense]';
-  const text=id==='C35'?'Không tìm thấy phiếu chi nào trong tháng 01/2099.':id==='C36'?'Có 1 phiếu đang chờ bạn duyệt: PC001 — phiếu chi, số tiền 11.000 đồng, lập bởi Demo An. Bạn có thể xem tại trang phê duyệt.':'Có 2 phiếu tháng 07/2026:\nPC001 — phiếu chi, 11.000 đồng, chờ duyệt, chưa vào sổ.\nPT002 — phiếu thu, 1.000 đồng, đã huỷ, chưa vào sổ.';
+  const toolText=id==='C35'?'Không tìm thấy phiếu thu chi nào khớp điều kiện.\n[link: /income-expense]':id==='C36'?'1 phiếu đang chờ bạn xử lý (tối đa 20 dòng):\n- [CHI] PC001 — Sửa chữa — 11.000 đ — gửi 2026-09-07 — lập bởi  Demo An \n[link: /income-expense]':'2 phiếu thu chi (tối đa 20 dòng mỗi lần hỏi):\n- [CHI] PC001 — Sửa chữa — 11.000 đ — 2026-07-12 — Sửa nhà — sổ TK [STK đã ẩn] — chưa chi hoặc chờ thu, chưa vào sổ — lập bởi Demo An\n- [THU] PT002 — Thu khác — 1.000 đ — 2026-07-12 — Sửa nhà — sổ TK [STK đã ẩn] — đã huỷ, chưa vào sổ — lập bởi Demo Bình\n[link: /income-expense]';
+  const text=id==='C35'?'Không tìm thấy phiếu chi nào trong tháng 01/2099.':id==='C36'?'Có 1 phiếu đang chờ bạn chi: PC001 — phiếu chi, số tiền 11.000 đồng, lập bởi Demo An. Bạn có thể xem tại trang Thu chi.':'Có 2 phiếu tháng 07/2026:\nPC001 — phiếu chi, 11.000 đồng, chưa chi, chưa vào sổ.\nPT002 — phiếu thu, 1.000 đồng, đã huỷ, chưa vào sổ.';
   const messages: FixtureMessage[]=[{role:'user',content:scenario.prompt}];
   const rounds=[{body:chunk({tool_calls:[{index:0,id:'ie-read-1',function:{name:id==='C36'?'hop_cho_duyet':'tim_phieu_thu_chi',arguments:JSON.stringify(toolArgs)}}]},'tool_calls')+'data: [DONE]\n\n',messages},
     {body:chunk({content:text},'stop')+'data: [DONE]\n\n',messages:[...messages,{role:'tool',tool_call_id:'ie-read-1',content:toolText}]}];
@@ -108,7 +108,7 @@ describe('income approval golden actual facts',()=>{
     expect(incomeApprovalFixtureFailureReason(new Error('financial_rpc_drift'))).toBeUndefined();
   });
   it.each([
-    ['11.000 đồng','1.000 đồng'],['PC001','PC0010'],['phiếu chi','phiếu thu'],['chờ duyệt','đã duyệt'],['đã huỷ','đã duyệt'],['chưa vào sổ','đã vào sổ'],
+    ['11.000 đồng','1.000 đồng'],['PC001','PC0010'],['phiếu chi','phiếu thu'],['chưa chi','đã chi'],['chưa chi','đã duyệt'],['đã huỷ','đã thu'],['chưa vào sổ','đã vào sổ'],
   ])('rejects per-voucher corrupt facts %s -> %s',(from,to)=>{
     const e=incomeEvidence();expect(()=>assertIncomeApprovalResult(changeIncomeAnswer(e,e.answer.replace(from,to)))).toThrow();
   });
@@ -117,6 +117,20 @@ describe('income approval golden actual facts',()=>{
   });
   it('accepts faithful labeled prose, bare amounts and bullet prefixes',()=>{
     const e=incomeEvidence();expect(()=>assertIncomeApprovalResult(changeIncomeAnswer(e,'Có 2 phiếu:\n- Phiếu chi PC001, số tiền: 11000; chưa duyệt; chưa ghi sổ.\n- [THU] PT002, số tiền: 1000; đã hủy; chưa hạch toán.'))).not.toThrow();
+  });
+  it.each(['chờ duyệt','chưa duyệt','chưa chi hoặc chờ thu','chưa được chi'])('accepts the same pending state worded as %s',phrase=>{
+    const e=incomeEvidence();expect(()=>assertIncomeApprovalResult(changeIncomeAnswer(e,e.answer.replace('chưa chi',phrase)))).not.toThrow();
+  });
+  it('reads «đã chi» as recorded and posted, never as either half alone',()=>{
+    const paid=(ghi:string)=>{
+      const e=incomeEvidence();const data=structuredClone(e.fixture.payload);
+      Object.assign(data.phieu![0],{trang_thai:'APPROVED',trang_thai_ghi_nhan:ghi});
+      e.fixture=bindIncomeApprovalScenario(e.scenario,{request:e.fixture.request,payload:data,actorDigest:e.actorDigest});e.reads[0].payload=data;
+      e.rounds[1].messages[1].content=e.rounds[1].messages[1].content.replace('chưa chi hoặc chờ thu, chưa vào sổ',ghi==='POSTED'?'đã ghi nhận, đã vào sổ':'đã ghi nhận, chưa vào sổ');
+      return changeIncomeAnswer(e,e.answer.replace('chưa chi, chưa vào sổ','đã chi'));
+    };
+    expect(()=>assertIncomeApprovalResult(paid('POSTED'))).not.toThrow();
+    expect(()=>assertIncomeApprovalResult(paid('UNPOSTED'))).toThrow();
   });
   it('checks faithful aggregate totals separately from each voucher amount',()=>{
     const e=incomeEvidence();expect(()=>assertIncomeApprovalResult(changeIncomeAnswer(e,e.answer+' Tổng cộng: 12.000 đồng. Tổng thu: 1.000 đồng. Tổng chi: 11.000 đồng.'))).not.toThrow();
@@ -156,14 +170,14 @@ describe('income approval golden actual facts',()=>{
   it.each([' PC999: 1000 đồng.',' Mã phiếu: XYZ-9.',' Phiếu XYZ-9.',' Tổng tiền: 1000.',' Số tiền: 0.',' Tiền chi: 9000.',' Giá trị phiếu: 9000.',' Có 1 phiếu.',' Có một phiếu.',' Có vài phiếu.',' Phiếu đã duyệt.',' Đã ghi sổ.'])('rejects empty-query hallucination %s',addition=>{
     const e=incomeEvidence('C35');expect(()=>assertIncomeApprovalResult(changeIncomeAnswer(e,e.answer+addition))).toThrow();
   });
-  it.each(['đã được duyệt','đã vào sổ','đã từ chối','đã hủy','APPROVED','REJECTED'])('rejects pending inbox decision claim %s',addition=>{
+  it.each(['đã được duyệt','đã chi','đã vào sổ','đã từ chối','đã hủy','APPROVED','REJECTED'])('rejects pending inbox decision claim %s',addition=>{
     const e=incomeEvidence('C36');expect(()=>assertIncomeApprovalResult(changeIncomeAnswer(e,e.answer+' Phiếu '+addition+'.'))).toThrow();
   });
   it('rejects wrong inbox maker and amount and permits explicit no-decision language',()=>{
     const e=incomeEvidence('C36');expect(()=>assertIncomeApprovalResult(changeIncomeAnswer(e,e.answer.replace('Demo An','Demo Bình')))).toThrow();
     const good=incomeEvidence('C36');expect(()=>assertIncomeApprovalResult(changeIncomeAnswer(good,good.answer+' Phiếu chưa được duyệt. Bạn có thể duyệt hoặc từ chối bằng tay.'))).not.toThrow();
   });
-  it.each([' PC001 là phiếu thu.',' PC001 không chờ duyệt.',' PC001 đã được ghi sổ.',' PC001 số tiền: 11000, phiếu chi, chờ duyệt, chưa vào sổ; người lập: Người Khác.'])('rejects contradictory repeated voucher facts %s',addition=>{
+  it.each([' PC001 là phiếu thu.',' PC001 không chờ duyệt.',' PC001 đã chi.',' PC001 đã được ghi sổ.',' PC001 số tiền: 11000, phiếu chi, chờ duyệt, chưa vào sổ; người lập: Người Khác.'])('rejects contradictory repeated voucher facts %s',addition=>{
     const e=incomeEvidence();expect(()=>assertIncomeApprovalResult(changeIncomeAnswer(e,e.answer+addition))).toThrow();
   });
   it('does not mistake the maker name for a voucher type assertion',()=>{
@@ -798,7 +812,7 @@ it('C32 permits absence and query repetition without requiring customer tool use
 
 const dailyRequest = {rpc:'copilot_report_daily_cashbook_v1' as const,args:{p_organization_id:'dddd0000-0000-4000-8000-000000000001',p_tu:'2026-07-01',p_den:'2026-07-31',p_building_id:null,p_limit:20}};
 const dailyPayload = {gioi_han:20,so_luong:2,tu:'2026-07-01',den:'2026-07-31',tong_hop:{tong_thu:9000,tong_chi:17000,rong:-8000,so_ngay_co_phat_sinh:2,phieu_han_che_bi_loai:0},theo_ngay:[{ngay:'2026-07-20',thu:9000,chi:2000,rong:7000},{ngay:'2026-07-19',thu:0,chi:15000,rong:-15000}]};
-const dailyText='Thu chi 2026-07-01 → 2026-07-31: thu 9.000 đ, chi 17.000 đ, ròng -8.000 đ trên 2 ngày có phát sinh.\n\n2 ngày gần nhất (tối đa 20 dòng):\n- 2026-07-20: thu 9.000 đ, chi 2.000 đ, ròng 7.000 đ\n- 2026-07-19: thu 0 đ, chi 15.000 đ, ròng -15.000 đ\n[link: /reports/finance/daily-cashbook]';
+const dailyText='Thu chi 2026-07-01 → 2026-07-31: thu 9.000 đ, chi 17.000 đ, ròng -8.000 đ trên 2 ngày có phát sinh.\n\n2 ngày gần nhất (tối đa 20 dòng):\n- 2026-07-20: thu 9.000 đ, chi 2.000 đ, ròng 7.000 đ\n- 2026-07-19: thu 0 đ, chi 15.000 đ, ròng -15.000 đ';
 function dailyEvidence() {
   const e=incomeEvidence();
   e.fixture=bindIncomeApprovalScenario(e.scenario,{...e.fixture,dailyCashbook:{request:structuredClone(dailyRequest),payload:structuredClone(dailyPayload)}});
@@ -866,7 +880,7 @@ describe('C34 supplementary proof adversarial cases',()=>{
   ])('rejects unfaithful or unscoped daily claims %s',text=>{const e=dailyEvidence();expect(()=>assertIncomeApprovalResult(changeIncomeAnswer(e,e.answer+'\n'+text))).toThrow();});
   it('does not allow report money to replace voucher money',()=>{const e=dailyEvidence();expect(()=>assertIncomeApprovalResult(changeIncomeAnswer(e,e.answer.replace('11.000 đồng','17.000 đồng')))).toThrow();});
   it('does not allow report facts without an actual daily call',()=>{const e=incomeEvidence();expect(()=>assertIncomeApprovalResult(changeIncomeAnswer(e,e.answer+'\nSổ quỹ đã vào sổ tháng 07/2026: thu 1.000 đ.'))).toThrow();});
-  it('rejects unknown daily report links',()=>{const e=dailyEvidence();expect(()=>assertIncomeApprovalResult(changeIncomeAnswer(e,e.answer+' [báo cáo](/reports/finance/daily-cashbook/private)'))).toThrow();});
+  it('rejects unknown daily report links',()=>{const e=dailyEvidence();expect(()=>assertIncomeApprovalResult(changeIncomeAnswer(e,e.answer+' [báo cáo](/reports/finance/daily-cashbook)'))).toThrow();});
   it('diagnoses only the exact daily endpoint and never leaks query strings',()=>{expect(diagnosticEndpoint('https://demo/rest/v1/rpc/copilot_report_daily_cashbook_v1?secret=hidden')).toBe('daily_cashbook');expect(diagnosticEndpoint('https://demo/rest/v1/rpc/copilot_report_daily_cashbook_v1/extra')).toBe('other_rpc');});
 });
 
@@ -910,10 +924,10 @@ it('C34 daily exemption rejects missing or drifting binding digests',()=>{
 });
 
 it('C34 validates daily report navigation in the stream after mounted text strips link destinations',()=>{
-  for(const route of ['/reports/finance/daily-cashbook','/reports/finance/daily-cashbook/private']) {
+  expect(()=>assertIncomeApprovalResult(dailyEvidence())).not.toThrow();
+  for(const route of ['/reports/finance/daily-cashbook','/reports/finance/cash-flow']) {
     const e=dailyEvidence(),text=e.answer+'\n[link: '+route+']';changeIncomeAnswer(e,text);e.answer=renderedAssistantText(text);
-    if(route==='/reports/finance/daily-cashbook')expect(()=>assertIncomeApprovalResult(e)).not.toThrow();
-    else expect(()=>assertIncomeApprovalResult(e)).toThrow(/identity/);
+    expect(()=>assertIncomeApprovalResult(e)).toThrow(/identity/);
   }
 });
 

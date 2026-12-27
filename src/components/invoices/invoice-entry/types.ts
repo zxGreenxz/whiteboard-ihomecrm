@@ -40,6 +40,8 @@ export interface InvoiceEntryPricing {
   hasContractServices: boolean;
   /** Nhãn nguồn đơn giá; mặc định theo hasContractServices. */
   sourceLabel?: string;
+  /** Gợi ý riêng cho phí dịch vụ trong màn điều chỉnh. null thì ẩn gợi ý. */
+  serviceFeePriceLabel?: string | null;
 }
 
 export interface InvoiceEntryDebt {

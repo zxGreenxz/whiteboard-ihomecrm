@@ -240,56 +240,6 @@ export async function exportInvoices(invoices: Array<{
 }
 
 /**
- * Export Leads to Excel
- */
-export async function exportLeads(leads: Array<{
-  id: string;
-  customer_name: string;
-  phone: string | null;
-  email: string | null;
-  source: string | null;
-  status: string;
-  appointment_date: string | null;
-  notes: string | null;
-  created_at: string;
-  room?: { name: string; building?: { name: string } };
-}>): Promise<void> {
-  const sourceMap: Record<string, string> = {
-    WEBSITE: 'Website',
-    FACEBOOK: 'Facebook',
-    ZALO: 'Zalo',
-    REFERRAL: 'Giới thiệu',
-    WALK_IN: 'Khách đến trực tiếp',
-    OTHER: 'Khác',
-  };
-
-  const statusMap: Record<string, string> = {
-    NEW: 'Mới',
-    CONTACTED: 'Đã liên hệ',
-    VIEWING_SCHEDULED: 'Đã hẹn xem',
-    VIEWED: 'Đã xem căn hộ',
-    DEPOSITED: 'Đã cọc',
-    CONVERTED: 'Đã chuyển đổi',
-    FAILED: 'Thất bại',
-  };
-
-  const columns: ExportColumn<typeof leads[0]>[] = [
-    { header: 'Tên khách hàng', key: 'customer_name', width: 25 },
-    { header: 'Số điện thoại', key: 'phone', width: 15 },
-    { header: 'Email', key: 'email', width: 25 },
-    { header: 'Nguồn', key: item => sourceMap[item.source || ''] || item.source || '', width: 15 },
-    { header: 'Tòa nhà', key: item => item.room?.building?.name || '', width: 20 },
-    { header: 'Căn hộ', key: item => item.room?.name || '', width: 15 },
-    { header: 'Ngày hẹn', key: item => item.appointment_date ? new Date(item.appointment_date).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' }) : '', width: 15 },
-    { header: 'Trạng thái', key: item => statusMap[item.status] || item.status, width: 15 },
-    { header: 'Ghi chú', key: 'notes', width: 30 },
-    { header: 'Ngày tạo', key: item => new Date(item.created_at).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' }), width: 15 },
-  ];
-
-  await exportToExcel(leads, columns, 'danh-sach-khach-hen', 'Khách hẹn');
-}
-
-/**
  * Export Payments to Excel
  */
 export async function exportPayments(payments: Array<{

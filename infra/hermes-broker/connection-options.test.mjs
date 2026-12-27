@@ -13,7 +13,7 @@ test('enrollment options are frozen own-data projections bound to the verified c
 test('options reject foreign identity, unsupported capabilities and malformed scope labels without invoking getters',()=>{
  let invoked=0;
  for(const mutate of [
-  x=>x.userId=OTHER,x=>x.organizationId=OTHER,x=>x.read.push('future.unsupported_read'),x=>x.action.push('rooms.delete'),
+  x=>x.userId=OTHER,x=>x.organizationId=OTHER,x=>x.read.push('future.unsupported_read'),x=>x.action.push('future.unsupported_delete'),
   x=>x.scopes[0].scopeType='CASHBOOK',x=>x.scopes[0].areaId=OTHER,x=>x.scopes[0].buildingId=null,
   x=>x.scopes[0].label='x'.repeat(1025),x=>x.scopes[0].label='a\0b',x=>x.scopes.push({...x.scopes[0]}),
   x=>x.scopes=[],x=>x.enabled=false,x=>x.policyVersion=-1,x=>x.authorizationVersion=0,

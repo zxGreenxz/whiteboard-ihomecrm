@@ -142,7 +142,7 @@ export function ShareholderOverviewContent({
                   { key: 'advance', title: 'Trừ tạm ứng chưa cấn', amount: -position.advance_outstanding },
                   {
                     key: 'pending',
-                    title: 'Trừ phiếu ứng chờ duyệt theo sổ',
+                    title: 'Trừ phiếu ứng chưa chi theo sổ',
                     amount: -position.advance_pending,
                   },
                   { key: 'net', title: 'Số dư ròng hiện tại', amount: position.balance },

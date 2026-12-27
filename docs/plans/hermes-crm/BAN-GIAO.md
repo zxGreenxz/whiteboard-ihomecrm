@@ -86,7 +86,7 @@ Nhắn riêng cho bot từ nick Zalo chính đã liên kết. Ví dụ:
 | Cập nhật tin khách nhờ pass | Dán nguyên tin "KHÁCH PASS PHÒNG…" và nhờ cập nhật lên Sale phòng |
 | Giao việc / theo dõi / huỷ việc | "Tạo việc kiểm tra máy lạnh 405PVB giao cho &lt;tên nhân viên&gt;, hạn 17h mai, nhắc trước 1 tiếng"; "Huỷ việc vừa giao" |
 | Ghi phiếu chi | "Ghi phiếu chi 350k sửa ống nước 158PVC hôm nay" |
-| Thêm khách (Cư dân) / lead (Khách hẹn) | "Thêm cư dân Nguyễn Văn A 09xxxxxxxx" hoặc "Thêm khách hẹn Trần Thị B 09xxxxxxxx" — kết nối phải có phạm vi Toàn tổ chức |
+| Thêm khách (Cư dân); thêm khách hẹn đã tắt 23/12/2026 | "Thêm cư dân Nguyễn Văn A 09xxxxxxxx" — kết nối phải có phạm vi Toàn tổ chức |
 | Tra khách, hợp đồng | "SĐT và CCCD của khách phòng 103 417LVT?", "Hợp đồng phòng 405PVB hết hạn khi nào?" |
 | Tra thu chi, công nợ, chỉ số, cọc giữ, lãi lỗ, công suất, hộp duyệt | Hỏi bằng lời thường, nêu toà/tháng |
 

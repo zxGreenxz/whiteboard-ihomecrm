@@ -10,7 +10,7 @@
 //   hiện diện.
 //
 // VÌ SAO DÙNG AST, KHÔNG DÙNG REGEX
-//   Ba test hiện có (openclawNavigation, businessPerformanceNavigation) khẳng
+//   Ba test hiện có (openclawNavigation, retiredFinanceReports) khẳng
 //   định bằng regex trên VĂN BẢN NGUỒN của App.tsx. Chúng vỡ ngay khi ai đó
 //   xuống dòng khác đi, và chúng chặn việc tách App.tsx — thứ chính plan đang
 //   muốn làm.
@@ -141,15 +141,14 @@ export const PUBLIC_ROUTES = new Map([
   ["/forgot-password", "quên mật khẩu"],
   ["/reset-password", "đặt lại mật khẩu qua link email"],
   ["/auth/callback", "OAuth callback"],
+  ["/vs", "Cổng vệ sinh theo link riêng từng đội, kiểm bằng crew_work_v1"],
   ["/c/:code", "link hoá đơn hợp đồng công khai gửi khách"],
   ["/r/:token", "trang Phòng trống công khai (token)"],
   ["/phongtrong", "alias thương hiệu của /r/:token"],
   ["/qt/:token", "quyết toán vận hành chỉ đọc cho chủ nhà (token thu hồi được)"],
   ["/cn/:slug", "link tên miền cho chủ nhà — vào bằng PIN, server chống dò, phiên thu hồi được"],
   ["/xem-camera/:code?", "khách xem lại một kênh camera được chia sẻ — vào bằng ID + mật khẩu, server chống dò, lượt tự hết hạn và thu hồi được"],
-  ["/quayso", "sự kiện quay số cho sale, không đăng nhập"],
-  ["/quayso/:slug", "sự kiện quay số theo slug"],
-  ["/quayso/:slug/quay", "màn quay của sự kiện"],
+  ["/xem-file/:code?", "mở mục được chia sẻ từ Lưu trữ của tôi — ID + mật khẩu, server chống dò, lượt tự hết hạn"],
   ["*", "trang 404"],
 ]);
 

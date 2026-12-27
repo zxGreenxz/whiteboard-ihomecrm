@@ -78,7 +78,8 @@ beforeAll(async () => {
     CREATE TABLE public.public_room_share_tokens(owner_id uuid,token text,revoked boolean);
     CREATE TABLE public.buildings(id uuid PRIMARY KEY,organization_id uuid,user_id uuid,name text,code text,district text,ward text,
       street_address text,province text,total_floors integer,floor_layouts jsonb,images jsonb,
-      public_contact_name text,public_contact_phone text,public_map_url text,public_lift_type text,is_virtual boolean,deleted_at timestamptz);
+      public_contact_name text,public_contact_phone text,public_map_url text,public_lift_type text,is_virtual boolean,deleted_at timestamptz,
+      has_elevator boolean,commission_tiers jsonb);
     CREATE TABLE public.rooms(id uuid PRIMARY KEY,organization_id uuid,building_id uuid,floor integer,name text,code text,area numeric,
       rent_price numeric,deposit_amount numeric,max_occupants integer,amenities jsonb,images jsonb,description text,
       sale_note text,sale_bonus_note text,room_type text,status text,deleted_at timestamptz);
@@ -93,8 +94,9 @@ beforeAll(async () => {
     CREATE FUNCTION public.room_has_holding_deposit(uuid) RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT EXISTS(SELECT 1 FROM public.holds WHERE room_id=$1) $$;
     CREATE TABLE public.areas(id uuid,user_id uuid,name text,deleted_at timestamptz);
     CREATE TABLE public.area_buildings(building_id uuid,area_id uuid);
-    CREATE TABLE public.building_services(building_id uuid,service_id uuid,is_active boolean,unit_price_override numeric);
-    CREATE TABLE public.services(id uuid,unit text,unit_price numeric,type text,deleted_at timestamptz);
+    -- Cột mà link công khai sống đọc cho image_terms / đơn giá điện theo công ty (ảnh phòng trống 20261221022531).
+    CREATE TABLE public.building_services(building_id uuid,service_id uuid,is_active boolean,unit_price_override numeric,organization_id uuid);
+    CREATE TABLE public.services(id uuid,unit text,unit_price numeric,type text,deleted_at timestamptz,organization_id uuid,fee_type text);
     CREATE TABLE public.hotlines(id uuid,user_id uuid,name text,phone_number text,is_active boolean,created_at timestamptz);
     -- Match existing authenticated reader ACL; replacement must retain it.
     -- Đợt 2 Sale phòng: «Phòng trống» theo công ty (my_org_ids), lọc toà theo quyền xem, hotline theo người đứng tên chung.
@@ -158,8 +160,8 @@ beforeAll(async () => {
   await db.exec(extraRoomSQL);
   await db.exec(extraRoomSQL);
   // Đợt 2 Sale phòng (20261125034429): link, bot, Hermes theo công ty — đo định nghĩa sống của ba hàm đọc. Link công khai
-  // sống ở «Phòng trống» đợt 3 (supabase/migrations/20261206133450_phong_trong_cong_khai_rut_gon.sql): phòng đã thuê rút gọn.
-  for (const [name, file] of [['public.get_public_available_rooms', '20261206133450_phong_trong_cong_khai_rut_gon.sql'],
+  // sống ở «Phòng trống» đợt 3 (supabase/migrations/20261227032038_phong_trong_cong_khai_rut_gon.sql): phòng đã thuê rút gọn.
+  for (const [name, file] of [['public.get_public_available_rooms', '20261227032038_phong_trong_cong_khai_rut_gon.sql'],
     ['app_private.public_sale_rooms_payload_v1', '20261125034429_sale_phong_theo_cong_ty.sql'],
     ['public.hermes_available_rooms_page_v1', '20261125034429_sale_phong_theo_cong_ty.sql']]) {
     expect(liveDefinitionOf(name).file).toBe(file);

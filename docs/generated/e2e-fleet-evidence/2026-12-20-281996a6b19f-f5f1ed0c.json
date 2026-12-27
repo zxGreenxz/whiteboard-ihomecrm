@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "e2e-fleet",
+  "jwtCases": 0,
+  "status": "passed",
+  "commit": "281996a6b19fca928f929e77b4130a0c38a13f67",
+  "fleetTree": "4260e8e6bb98213208c8cefabfd2abfcfc74e967",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "281996a6b19fca928f929e77b4130a0c38a13f67",
+  "actor": {
+    "gitUser": "zxGreenxz",
+    "agent": "codex"
+  },
+  "reportSha256": "243d85eff03b09be88921a34cf2ec5e89405aec749fda1e1ceb051ee4fe8546b",
+  "runner": {
+    "node": "v22.20.0",
+    "playwright": "1.61.1"
+  },
+  "runId": "f5f1ed0c-d1c9-4d2c-88f3-320262b224de",
+  "startedAt": "2026-12-20T18:03:47.830Z",
+  "completedAt": "2026-12-20T18:13:29.746Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/rent-support-schedule.spec.ts",
+      "tests": 11,
+      "passed": 11,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}

@@ -1,8 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
-import { createServer, transformWithEsbuild, type ViteDevServer } from 'vite';
+import { createServer, optimizeDeps, resolveConfig, transformWithEsbuild, type InlineConfig, type ViteDevServer } from 'vite';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readFile, mkdtemp } from 'node:fs/promises';
+import { readFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { execFileSync } from 'node:child_process';
 import PizZip from 'pizzip';
@@ -11,10 +11,13 @@ import PizZip from 'pizzip';
 // Synthetic REST responses only; no connection or write to an organization.
 let server: ViteDevServer;
 let base: string;
+let tempDir: string | undefined;
 test.describe.configure({ mode: 'serial' });
 test.beforeAll(async () => {
   const root = fileURLToPath(new URL('../..', import.meta.url));
-  const cssPath = path.join(await mkdtemp(path.join(tmpdir(), 'ct01-browser-')), 'app.css');
+  tempDir = await mkdtemp(path.join(tmpdir(), 'ct01-browser-'));
+  const cssPath = path.join(tempDir, 'app.css');
+  const cacheDir = path.join(tempDir, 'vite');
   execFileSync(process.execPath, [path.join(root, 'node_modules/tailwindcss/lib/cli.js'), '-i', path.join(root, 'src/index.css'), '-o', cssPath, '-c', path.join(root, 'tailwind.config.ts')], { cwd: root, stdio: 'pipe' });
   const css = await readFile(cssPath);
   const fixture = `
@@ -34,9 +37,9 @@ test.beforeAll(async () => {
     '@/components/customers/DeleteCustomerDialog': 'export default function Delete(){return null;}',
     '@/integrations/supabase/client': `import {createClient} from '@supabase/supabase-js'; export const supabase=createClient(location.origin,'synthetic-fixture-key',{auth:{persistSession:false,autoRefreshToken:false}});`,
   };
-  server = await createServer({
-    configFile: false, root, cacheDir: path.join(root, 'node_modules/.vite-ct01-browser'),
-    optimizeDeps: { noDiscovery: true, include: ['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom', 'react-dom/client', 'react-router-dom', 'lucide-react', 'sonner', '@supabase/supabase-js', 'docxtemplater', 'pizzip', '@radix-ui/react-dialog', '@radix-ui/react-separator', '@radix-ui/react-slot', '@tanstack/react-query', 'class-variance-authority', 'clsx', 'tailwind-merge'] },
+  const config: InlineConfig = {
+    configFile: false, root, cacheDir,
+    optimizeDeps: { noDiscovery: true, entries: [], include: ['react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom', 'react-dom/client', 'react-router-dom', 'lucide-react', 'sonner', '@supabase/supabase-js', 'docxtemplater', 'pizzip', '@radix-ui/react-dialog', '@radix-ui/react-separator', '@radix-ui/react-slot', '@tanstack/react-query', 'class-variance-authority', 'clsx', 'tailwind-merge'] },
     resolve: { alias: [
       ...Object.keys(modules).filter(id => id.startsWith('@')).map(id => ({ find: id, replacement: `virtual:ct01:${id}` })),
       { find: '@', replacement: path.join(root, 'src') },
@@ -57,13 +60,19 @@ test.beforeAll(async () => {
         res.end(await vite.transformIndexHtml('/__ct01.html', '<html><head><meta charset="UTF-8"><link rel="stylesheet" href="/__ct01.css"></head><body><div id="root"></div><script type="module" src="/__ct01_fixture.tsx"></script></body></html>'));
       }); },
     }], server: { host: '127.0.0.1', port: 0 },
-  });
+  };
+  // On a cold cache Vite optimizes again after the first page load and reloads that page mid-test.
+  await optimizeDeps(await resolveConfig(config, 'serve'));
+  server = await createServer(config);
   await server.listen();
   const address = server.httpServer!.address();
   if (!address || typeof address === 'string') throw new Error('Missing fixture port');
   base = `http://127.0.0.1:${address.port}`;
 });
-test.afterAll(async () => { await server?.close(); });
+test.afterAll(async () => {
+  await server?.close();
+  if (tempDir) await rm(tempDir, { recursive: true, force: true });
+});
 
 const building = { id: 'ct01-demo-building', name: 'Tòa kiểm thử', street_address: '123 Đường Kiểm Thử', ward: 'Phường Bình Thạnh', district: '', province: 'Thành phố Hồ Chí Minh', deleted_at: null };
 const owner = { full_name: 'Trần Thị Chủ Quyền', birth_year: 1970, id_number: '001234567890', id_issue_date: '2020-02-03', id_issue_place: 'Cục Cảnh Sát', permanent_address: '45 Đường Chủ Quyền' };
@@ -298,7 +307,7 @@ test('khối Hồ sơ tạm trú: hai hàng ảnh, cảnh báo thiếu chủ quy
   await expect(section.getByLabel('Thời hạn tạm trú')).toHaveValue('24');
   await section.getByRole('button', { name: 'Đăng ký tạm trú trên DVC' }).click();
   await expect(page.getByRole('dialog', { name: 'Cài extension iHome Tạm trú' })).toBeVisible();
-  await expect(page.getByText('extensions/tam-tru')).toBeVisible();
+  await expect(page.getByRole('link', { name: /Tải extension \(bản/ })).toHaveAttribute('href', '/downloads/ihome-tam-tru.zip');
   await page.getByRole('button', { name: 'Đóng' }).click();
   await expect(page.getByRole('dialog', { name: 'Chi tiết khách hàng' })).toBeVisible();
 });

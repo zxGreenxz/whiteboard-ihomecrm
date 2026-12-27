@@ -134,7 +134,7 @@ export function ContractLifecycleBand({
           <DongTrangThai ten="Lịch sử phòng" st={v.status.lanes} />
           <DongTrangThai ten="Nguồn cọc" st={v.status.deposit} />
           <DongTrangThai ten="Tiền thuê / phí" st={v.status.rent} />
-          <DongTrangThai ten="Đối chiếu bút toán" st={v.status.postings} />
+          <DongTrangThai ten="Đối chiếu sổ quỹ" st={v.status.postings} />
           <div className="cs-life-foot">
             <span>Phòng hiện tại: <b>{v.roomState.label}</b></span>
             <span>{sourceLabel}: <b className="mono">{sourceText}</b></span>

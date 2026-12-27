@@ -8,6 +8,7 @@ import { useQuery } from '@tanstack/react-query';
 import { isUnavailableTestMedia, TEST_MEDIA_PLACEHOLDER } from '@/lib/storage/testMedia';
 import {
   parseStorageRef,
+  isUnsignedPrivateFile,
   createSignedUrlFromStored,
   SIGNED_URL_TTL,
 } from '@/lib/storage';
@@ -24,20 +25,25 @@ export function useSignedUrlQuery(
   options: {errorDisplay?: "inline"} = {},
 ) {
   const v = value || '';
-  const isStorage = !!parseStorageRef(v);
+  const ref = parseStorageRef(v);
+  const isStorage = !!ref;
   const unavailableInTest = isUnavailableTestMedia(v);
 
   const query = useQuery({
     meta:{label:"ảnh hoặc tệp đính kèm",...options},
     queryKey: ['signed-url', v, expiresIn],
     enabled: !!v && isStorage && !unavailableInTest,
-    queryFn: () => createSignedUrlFromStored(v, expiresIn),
+    queryFn: async () => {
+      const url = await createSignedUrlFromStored(v, expiresIn);
+      if (url === v && isUnsignedPrivateFile(v)) throw new Error('Không mở được tệp riêng tư.');
+      return url;
+    },
     staleTime: Math.max(0, (expiresIn - 300) * 1000), // làm mới trước khi hết hạn 5'
     gcTime: expiresIn * 1000,
     retry: 1,
   });
 
-  return {...query,data:unavailableInTest ? TEST_MEDIA_PLACEHOLDER : !v ? undefined : !isStorage ? v : query.data};
+  return {...query, canRefresh: isStorage && !unavailableInTest, data:unavailableInTest ? TEST_MEDIA_PLACEHOLDER : !v ? undefined : !isStorage ? v : query.data};
 }
 
 /** Compatibility for image-only callers; error-aware views use useSignedUrlQuery. */

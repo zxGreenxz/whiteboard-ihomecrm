@@ -30,6 +30,13 @@
 //   mà các aggregate RPC v2 dùng: cashbook_period_totals_v2/…). Số dư sổ quỹ (việc 1) là
 //   TỔNG luỹ kế thời-điểm nên KHÔNG scope theo kỳ.
 //
+// TIỀN CHUYỂN GIỮA HAI SỔ (20261225072740, income_expenses.system_source = 'cashbook.transfer'):
+//   Script này chỉ cộng signed_amount, không gọi hai hàm dưới. Mỗi lần chuyển có một dòng âm ở sổ đi và một dòng dương ở
+//   sổ nhận, cùng posted_on, nên tổng của nó bằng 0 và không làm lệch T, P hay số dư: không phải trừ gì ở đây.
+//   Nhưng cashflow_by_day_v2 và cashbook_period_totals_v2 cộng riêng cột thu, cột chi, có cả hai dòng đó: số đầu kỳ + thu
+//   − chi của TỪNG sổ mới ra số cuối kỳ. Đem tổng thu, tổng chi của hai hàm này khi gộp nhiều sổ so với báo cáo Thu chi thì
+//   phải trừ tiền chuyển sổ ở cả hai cột (bằng nhau), không thì tưởng là lệch.
+//
 // Exit: 0 khớp (hoặc schema V2 chưa apply) · 1 có lệch · 2 lỗi.
 import {
   executeManagementQuery,
@@ -196,6 +203,9 @@ async function main() {
       WHERE p.event_kind IN ('POSTING', 'REVERSAL') ${win}`;
 
   console.log(`— §11.2 CAP-1000 GUARD: SUM(signed_amount) posting lines (POSTING+REVERSAL), ${scopeLabel} —\n`);
+
+  console.log("  (tiền chuyển giữa hai sổ, system_source = 'cashbook.transfer', tự triệt tiêu ở tổng này; nhưng vẫn nằm trong cả cột thu lẫn cột chi");
+  console.log('   của cashflow_by_day_v2 và cashbook_period_totals_v2 — trừ cả hai cột trước khi so với báo cáo Thu chi)\n');
 
   // T — chân lý: aggregate SUM trong DB (miễn nhiễm cap-1000).
   const tRows = await roQuery(

@@ -371,7 +371,7 @@ export function readSalaryQuoteResult(
       organization_id: optStr(root.organization_id, 'E15.organization_id'),
     };
   }
-  // Báo giá phải gắn ĐÚNG khoá trả lương sẽ gửi salary_payout_v1, nếu không F3 không bao giờ khớp.
+  // Báo giá phải gắn ĐÚNG mã yêu cầu sẽ gửi thu_chi_tra_luong_v1, nếu không F3 không bao giờ khớp.
   if (root.payout_request_key !== request.payoutKey) fail('E15.payout_request_key');
   return {
     kind: 'QUOTED',

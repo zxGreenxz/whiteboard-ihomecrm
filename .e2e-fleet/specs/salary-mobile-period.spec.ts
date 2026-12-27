@@ -77,12 +77,20 @@ test('mobile: lùi/tiến tháng ở trang Lương của tôi', async ({ page })
   await expect(backNow).toHaveText(new RegExp(start.replace('/', '\\/')));
   await expect(page.getByRole('button', { name: 'Tháng sau' })).toBeDisabled();
 
-  // Hàng đầu hero KHÔNG được tràn: nút thoát phải nằm trọn trong khung.
-  const exitBtn = page.getByRole('button', { name: 'Quay lại' });
-  const box = await exitBtn.boundingBox();
+  // Đầu trang KHÔNG được tràn. Từ 40eb43777 (29/10/2026) đầu trang có hai hàng, nút thoát
+  // đổi tên «Quay lại» thành «Đóng»: hai phần tử ngoài cùng bên phải của hai hàng (nút
+  // thoát, nhãn chốt kỳ) phải nằm trọn trong khung.
+  const header = page.locator('header').filter({ has: page.getByRole('navigation', { name: 'Chọn tháng' }) });
   const vw = page.viewportSize()!.width;
-  expect(box, 'không thấy nút Quay lại').not.toBeNull();
-  expect(box!.x + box!.width).toBeLessThanOrEqual(vw);
+  for (const [ten, el] of [
+    ['nút Đóng', header.getByRole('button', { name: 'Đóng', exact: true })],
+    ['nhãn chốt kỳ', header.getByText(/^(Đã chốt|Chưa chốt)$/)],
+  ] as const) {
+    const box = await el.boundingBox();
+    expect(box, `không thấy ${ten}`).not.toBeNull();
+    expect(box!.x, `${ten} tràn mép trái`).toBeGreaterThanOrEqual(0);
+    expect(box!.x + box!.width, `${ten} tràn mép phải`).toBeLessThanOrEqual(vw);
+  }
 
   await page.screenshot({ path: 'salary-mobile-period.png' });
   expect(errs, 'console errors: ' + errs.join(' | ')).toEqual([]);

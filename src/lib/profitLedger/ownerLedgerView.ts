@@ -5,12 +5,10 @@
 //   LEGACY  — số đầu trang giữ CÁCH TÍNH CŨ; bảng sổ tổng hiện kèm nhãn "xem thử" (không phải số chính thức).
 //   SHADOW / CANONICAL / FROZEN — số đầu trang đọc sổ tổng.
 
-import type {
-  LedgerEntryKind, ManagerLedgerRow, ShareholderLedgerEntry, ShareholderLedgerRow,
-} from './ledgerReaders';
+import type { LedgerEntryKind, ManagerLedgerRow, ShareholderLedgerRow } from './ledgerReaders';
 import { profitLedgerRouteState, type ProfitLedgerRouteState } from './route';
 import { activeMarkerMonth, type LedgerBalanceStatus, type ProfitLedgerMarker } from './sharedReaders';
-import { expectedCancelState, type ProfitPayoutCancelTarget } from './vouchers';
+import { chuTrangThai, suyTrangThai } from '@/lib/thuChi/hopDong';
 import { formatVND } from '@/lib/utils';
 
 /* ───────────────────────────── chế độ số đầu trang ───────────────────────────── */
@@ -72,7 +70,7 @@ export function summarizeShareholderLedger(rows: readonly ShareholderLedgerRow[]
 
 /**
  * Nhãn trạng thái của SỐ DƯ RÒNG trong sổ chi tiết (E2): số dư ròng = lợi nhuận chưa chi − tạm ứng (đang có +
- * chờ duyệt). Đây KHÔNG phải "Tạm ứng đang có" — con số đó đọc riêng từ vị thế.
+ * chưa chi). Đây KHÔNG phải "Tạm ứng đang có" — con số đó đọc riêng từ vị thế.
  */
 export const SHAREHOLDER_STATUS_LABEL: Readonly<Record<LedgerBalanceStatus, string>> = {
   OWED: 'Số dư ròng — lợi nhuận chưa chi sau khi trừ tạm ứng',
@@ -108,16 +106,9 @@ export function markerText(marker: Pick<ProfitLedgerMarker, 'settled_through_mon
   return month ? `hết ${ledgerMonthLabel(month)}` : null;
 }
 
-/** Trạng thái phiếu cho người dùng (không lộ mã kỹ thuật). */
+/** Trạng thái phiếu chi, cùng chữ với trang Thu chi: Chưa chi, Đã chi, Đã huỷ. */
 export function voucherStateLabel(approval: string | null | undefined, posting: string | null | undefined): string {
-  if (approval === 'UNAPPROVED') return 'Chờ duyệt';
-  if (approval === 'CANCELLED') return 'Đã huỷ';
-  if (approval === 'APPROVED') {
-    if (posting === 'POSTED') return 'Đã chi';
-    if (posting === 'REVERSED') return 'Đã đảo';
-    return 'Đã duyệt, chưa chi';
-  }
-  return '—';
+  return approval ? chuTrangThai(suyTrangThai({ type: 'EXPENSE', approval_status: approval, posting_status: posting })) : '—';
 }
 
 export const LEDGER_ENTRY_KIND_LABEL: Readonly<Record<LedgerEntryKind, string>> = {
@@ -163,46 +154,4 @@ export function managerPayBlock(row: ManagerLedgerRow, routeState: ProfitLedgerR
   if (!routeState.canPayManager) return 'Sổ tổng đang đóng băng — tạm khoá chi lương điều hành.';
   if (routeState.ledgerReady && row.balance <= 0) return 'Không còn lương điều hành để chi.';
   return null;
-}
-
-/**
- * Được bấm Huỷ một phiếu chi của sổ chi tiết: người có quyền chi lợi nhuận, hoặc chính người lập
- * khi phiếu còn chờ duyệt (máy chủ E6 là chốt cuối).
- */
-export function canCancelLedgerEntry(entry: Pick<ShareholderLedgerEntry, 'is_mine' | 'voucher_status'>, canDistribute: boolean): boolean {
-  return canDistribute || (entry.is_mine && entry.voucher_status === 'UNAPPROVED');
-}
-
-/** Phiếu lương điều hành (useManagerLedgerPayouts) — chỉ những trường cần cho hộp huỷ. */
-export interface ManagerPayoutLike {
-  id: string;
-  code: string | null;
-  total_amount: number;
-  approval_status: string;
-  posting_status: string | null;
-  account_name: string | null;
-  is_ledger_voucher: boolean;
-}
-
-/**
- * Hộp huỷ (E6) cho một phiếu lương điều hành. Chỉ phiếu lập theo sổ tổng (`profit.manager_salary`);
- * phiếu cũ huỷ theo đường cũ ở Thu chi ⇒ null. Trạng thái không huỷ được ⇒ null.
- */
-export function cancelTargetFromManagerPayout(
-  payout: ManagerPayoutLike,
-  context: { organizationId: string; subjectName: string | null },
-): ProfitPayoutCancelTarget | null {
-  if (!payout.is_ledger_voucher) return null;
-  if (!expectedCancelState(payout.approval_status, payout.posting_status)) return null;
-  return {
-    voucherId: payout.id,
-    organizationId: context.organizationId,
-    kind: 'MANAGER',
-    code: payout.code,
-    amount: payout.total_amount,
-    approvalStatus: payout.approval_status,
-    postingStatus: payout.posting_status,
-    subjectName: context.subjectName,
-    accountName: payout.account_name,
-  };
 }

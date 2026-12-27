@@ -85,7 +85,7 @@ export async function probeTarget({ origin, fetchText, maxFiles = 120 }) {
 
 /** Chỉ đúng {TEST}. Thiếu, lẫn production hay ref lạ đều dừng — không chạy spec. */
 export function verifyTestTarget({ supabaseRefs }) {
-  if (!supabaseRefs?.length) return { ok: false, problem: 'Không đọc được project Supabase của đích (HTML/JS không lộ <ref>.supabase.co; preview cần VERCEL_AUTOMATION_BYPASS_SECRET?)' };
+  if (!supabaseRefs?.length) return { ok: false, problem: 'Không đọc được project Supabase của đích (HTML/JS không lộ <ref>.supabase.co; preview cần PREVIEW_AUTOMATION_KEY?)' };
   if (supabaseRefs.includes(PROD_SUPABASE_REF)) return { ok: false, problem: 'Đích dùng Supabase PRODUCTION — dừng, không chạy spec.' };
   if (supabaseRefs.length !== 1 || supabaseRefs[0] !== TEST_SUPABASE_REF) return { ok: false, problem: `Đích dùng project Supabase không phải TEST: ${supabaseRefs.join(', ')}` };
   return { ok: true, ref: TEST_SUPABASE_REF };

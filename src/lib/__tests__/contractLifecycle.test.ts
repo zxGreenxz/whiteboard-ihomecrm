@@ -206,7 +206,7 @@ describe('buildDepositSources — phản chiếu contract_deposit_sources_v1', (
     const t = goiCoc({
       ...CA_THAT_TRUOC_HOAN,
       reaches: [{ contractId: HD, voucherId: PT_THU, via: 'direct' }],
-      vouchers: [phieu({ id: PT_THU, code: 'PT-HON-HOP' })],
+      vouchers: [phieu({ id: PT_THU, code: 'PT-HON-HOP', total_amount: 9_300_000 })],
       items: [
         item({ id: 'i1', income_expense_id: PT_THU, amount: 4_500_000 }),
         item({ id: 'i2', income_expense_id: PT_THU, accounting_class: 'RENT', amount: 4_500_000 }),
@@ -214,6 +214,7 @@ describe('buildDepositSources — phản chiếu contract_deposit_sources_v1', (
       ],
     });
     expect(t.grossCollected).toBe(4_500_000);
+    expect(t.evidence[0]).toMatchObject({ amount: 4_500_000, voucherTotal: 9_300_000 });
   });
 
   it('linked receipt (qua contract_deposit_links) được tính', () => {
@@ -1001,7 +1002,7 @@ describe('buildLifecycleLanes — nhiều lane theo LỊCH SỬ PHÒNG', () => {
     expect(v.target?.deposit?.netHeld).toBe(3_076_000);
   });
 
-  it('CHỦ CÔNG TY không đọc nổi bút toán: CÙNG bộ nguồn ⇒ dải treo cảnh báo cần quyền giữ sổ', () => {
+  it('CHỦ CÔNG TY không đọc nổi bút toán: CÙNG bộ nguồn ⇒ dải nói khoản cọc nằm ở sổ không giữ', () => {
     const nguon = buildDepositSources(CA_THAT_TRUOC_HOAN).get(HD) ?? [];
 
     const coc = summariseDeposit(nguon, reconcilePostings(
@@ -1016,7 +1017,7 @@ describe('buildLifecycleLanes — nhiều lane theo LỊCH SỬ PHÒNG', () => {
       depositByContract: new Map([[HD, coc]]),
     });
     expect(v.status.postings.kind).toBe('insufficient');
-    expect((v.status.postings as { reason: string }).reason).toMatch(/sổ quỹ/);
+    expect((v.status.postings as { reason: string }).reason).toMatch(/sổ quỹ bạn không giữ/);
     // Và số tiền KHÔNG vì thế mà tụt về 0 — chưa xác minh khác không có đồng nào.
     expect(v.target?.deposit?.netHeld).toBe(3_076_000);
   });

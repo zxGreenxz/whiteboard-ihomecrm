@@ -87,3 +87,30 @@ Deno.test('email events and gmail heartbeats have their own exact shape; android
   assert.equal((await handler(request(bad))).status,400);
  assert.equal(saved.length,2);
 });
+
+
+for (const status of ['accepted','duplicate'] as const) {
+  Deno.test('Biên nhận Android giữ từng byte khi báo việc lỗi, treo, hoặc waitUntil ném: '+status, async()=>{
+    for(const mode of ['reject','hang','throw','ok']) {
+      let wakes=0, waiting: Promise<unknown>|undefined;
+      const handler=createHandler({env,waitUntil(work){
+        waiting=work;
+        if(mode==='throw')throw new Error('fixture');
+      },rpc:async(name,args)=>{
+        if(name==='bank_event_ingest_v1')return {data:{...receipt(status),acceptedAt:'2026-10-09T01:02:03.456000+00:00'},error:null};
+        wakes++;
+        assert.equal(name,'bank_rec_wake_v1');
+        assert.deepEqual(args,{event_id:eventId,source_id:sourceId});
+        if(mode==='reject')throw new Error('fixture');
+        if(mode==='hang')return await new Promise<never>(()=>{});
+        return {data:{queued:false},error:null};
+      }});
+      const response=await handler(request());
+      assert.equal(response.status,status==='accepted'?201:200);
+      const expected=JSON.stringify({schemaVersion:1,ok:true,data:receipt(status)});
+      assert.deepEqual(new Uint8Array(await response.arrayBuffer()),new TextEncoder().encode(expected));
+      if(mode!=='hang')await waiting;
+      assert.equal(wakes,1);
+    }
+  });
+}

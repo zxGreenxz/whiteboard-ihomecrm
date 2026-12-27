@@ -1,4 +1,4 @@
-// Máy chủ giả cho test đợt 4 (tạo khách, khách hẹn, loại thu chi, phiên bàn giao): giữ dòng theo bảng, chặn trùng
+// Máy chủ giả cho test đợt 4 (tạo khách, loại thu chi, phiên bàn giao): giữ dòng theo bảng, chặn trùng
 // mã như khoá chính, và giả được hai kiểu rớt mạng.
 //   drop-before: lệnh không tới máy chủ (không ghi gì, trả lỗi mạng).
 //   drop-after:  lệnh tới và đã ghi, nhưng phản hồi mất (trả lỗi mạng).
@@ -83,6 +83,7 @@ export function fakeRecordServer(): FakeRecordServer {
     let mode: 'read' | 'insert' | 'update' | 'delete' = 'read';
     let payload: Row | Row[] | undefined;
     let limit: number | undefined;
+    let offset = 0;
     let order: { column: string; ascending: boolean } | undefined;
     const run = (shape: 'many' | 'single' | 'maybe'): Result => {
       if (mode === 'insert') {
@@ -126,7 +127,7 @@ export function fakeRecordServer(): FakeRecordServer {
         const { column, ascending } = order;
         found = [...found].sort((a, b) => String(a[column]).localeCompare(String(b[column])) * (ascending ? 1 : -1));
       }
-      if (limit !== undefined) found = found.slice(0, limit);
+      if (limit !== undefined) found = found.slice(offset, offset + limit);
       // Máy chủ thật trả bản sao: dòng đọc ra không đổi theo các lệnh ghi sau đó.
       found = found.map(row => ({ ...row }));
       if (shape === 'many') return { data: found, error: null };
@@ -146,6 +147,7 @@ export function fakeRecordServer(): FakeRecordServer {
       gte: (column: string, value: string) => { filters.push(row => String(row[column]) >= value); return query; },
       lte: (column: string, value: string) => { filters.push(row => String(row[column]) <= value); return query; },
       order: (column: string, options?: { ascending?: boolean }) => { order = { column, ascending: options?.ascending ?? true }; return query; },
+      range: (from: number, to: number) => { offset = from; limit = to - from + 1; return query; },
       limit: (count: number) => { limit = count; return query; },
       single: async () => run('single'),
       maybeSingle: async () => run('maybe'),

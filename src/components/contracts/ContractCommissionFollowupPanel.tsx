@@ -10,6 +10,7 @@ import { LoadingState } from '@/components/loading/LoadingState';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
 import { COMMISSION_REASON_MAX, commissionReasonValid } from '@/lib/commissionCreationPolicy';
+import { MoPhieu } from '@/components/thu-chi/MoPhieu';
 import { CommissionRequestEvidence } from './CommissionRequestEvidence';
 
 const CommissionModal = lazy(() => import('./CommissionVoucherModal').then(module => ({ default: module.CommissionVoucherModal })));
@@ -129,7 +130,8 @@ export function ContractCommissionFollowupPanel({ contractId }: { contractId: st
     <div><Button type="button" size="sm" variant="outline" disabled={!canCreate} onClick={() => setOpen(true)}>Tạo phiếu hoa hồng</Button></div>
     <CommissionFailureList query={query} scope={contractId} />
     {!query.isError && rows.filter(row => row.state === 'VOUCHER_CREATED').map(row =>
-      <p key={row.kind} className="text-xs text-muted-foreground">{KIND_LABEL[row.kind]}: Đã có phiếu{row.voucher_code ? ` ${row.voucher_code}` : ''}.</p>)}
+      <p key={row.kind} className="text-xs text-muted-foreground">{KIND_LABEL[row.kind]}: Đã có phiếu{' '}
+        {row.voucher_id ? <MoPhieu voucherId={row.voucher_id} className="font-medium underline">{row.voucher_code ?? 'Mở phiếu'}</MoPhieu> : row.voucher_code}.</p>)}
     {!query.isError && rows.filter(row => row.state === 'SETTLED_BY_SUPPORT').map(row =>
       <p key={row.kind} className="text-xs text-muted-foreground">{KIND_LABEL[row.kind]}: Đã xử lý bằng hỗ trợ tiền thuê.</p>)}
     {!query.isError && !query.isPending && rows.filter(row => row.can_manage).map(row => <div key={`decision:${row.kind}`} className="space-y-1 text-sm">

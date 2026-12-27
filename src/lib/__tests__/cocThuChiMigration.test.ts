@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { latestMigrationFunction } from '@/test/latestMigrationFunction';
 import { DEPOSIT_AMOUNT_SERVER_MESSAGE } from '../incomeExpenseValidation';
 
 // Mỗi ca dựng CSDL PGlite riêng mất 10–20 giây trên máy chậm.
@@ -18,8 +19,20 @@ const FILE = 'supabase/migrations/20261125165113_coc_thu_chi_chan_0d_va_khoi_da_
 const DOT2 = 'supabase/migrations/20261125034429_sale_phong_theo_cong_ty.sql';
 const PR499 = 'supabase/migrations/20261125133852_unified_deposit_voucher_workflow.sql';
 // Link công khai đo trên định nghĩa SỐNG: «Phòng trống» đợt 3 (phòng đã thuê rút gọn, không cụm quản lý), chạy cả file
-// (tiền kiểm nhận thân đợt 2, hậu kiểm hình payload) sau file đợt 3 Sale.
-const PHONG_TRONG = 'supabase/migrations/20261206133450_phong_trong_cong_khai_rut_gon.sql';
+// (tiền kiểm nhận thân đang chạy, hậu kiểm hình payload) sau file đợt 3 Sale. Thân đang chạy của link công khai là thân đợt 2
+// cộng hai phép thay của ảnh phòng trống (20261221022531): chạy đúng khối đó nhưng CHỈ cho hàm này (hai reader nội bộ ở đây
+// giữ thân của file đợt 3 Sale để các ca md5 của file này đo đúng), kèm các cột mà phép thay đọc.
+const PHONG_TRONG = 'supabase/migrations/20261227032038_phong_trong_cong_khai_rut_gon.sql';
+const ANH_PHONG_TRONG = 'supabase/migrations/20261221022531_anh_phong_trong_phi_hoa_hong.sql';
+const anhPhongTrongCongKhaiSql = (() => {
+  const text = readFileSync(ANH_PHONG_TRONG, 'utf8').replace(/\r\n/g, '\n');
+  const ba = /'public\.get_public_available_rooms\(text\)'::regprocedure,\s*'public\.get_my_available_rooms\(uuid\)'::regprocedure, inventory\]/;
+  if (!ba.test(text)) throw new Error(`${ANH_PHONG_TRONG}: không thấy danh sách ba hàm được vá`);
+  return `ALTER TABLE public.buildings ADD COLUMN has_elevator boolean, ADD COLUMN commission_tiers jsonb;
+    ALTER TABLE public.services ADD COLUMN organization_id uuid, ADD COLUMN fee_type text;
+    ALTER TABLE public.building_services ADD COLUMN organization_id uuid;
+    ${text.replace(ba, "'public.get_public_available_rooms(text)'::regprocedure]")}`;
+})();
 const sql = readFileSync(FILE, 'utf8').replace(/\r\n/g, '\n');
 // Ca hành vi chạy file KHÔNG có hậu kiểm md5 (đột biến thân hàm phải làm đỏ ca hành vi, không chỉ ca md5); hậu kiểm chạy
 // riêng ở ca «chạy lại CẢ FILE».
@@ -28,6 +41,10 @@ const dot2Sql = readFileSync(DOT2, 'utf8').replace(/\r\n/g, '\n')
   .replace(/DO \$truoc\$[\s\S]*?\$truoc\$;/, '').replace(/DO \$sau\$[\s\S]*?\$sau\$;/, '');
 // Đúng khối #499 đã dùng để thêm has_deposit_hold vào hai reader trên production.
 const pr499InventorySql = /DO \$inventory\$[\s\S]*?\$inventory\$;/.exec(readFileSync(PR499, 'utf8').replace(/\r\n/g, '\n'))![0];
+// Thân ĐANG CHẠY của get_sale_room_inventory_v1: bản tính một lượt cho cả danh sách. Khối tự kiểm md5 của nó được đo ở
+// salePhongTheoCongTyMigration (fixture có đủ phần ảnh phòng trống); ở đây chỉ lấy thân hàm.
+const MOT_LUOT = 'supabase/migrations/20261223024731_phong_trong_tinh_mot_luot.sql';
+const motLuotSql = /CREATE OR REPLACE FUNCTION public\.get_sale_room_inventory_v1\([\s\S]*?\$fn\$;/.exec(readFileSync(MOT_LUOT, 'utf8').replace(/\r\n/g, '\n'))![0];
 
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const ORG = id(101), ORG_B = id(102);
@@ -353,6 +370,7 @@ let db: PGlite;
 beforeAll(async () => {
   db = await productionLikeDb();
   await db.exec(behaviourSql);
+  await db.exec(anhPhongTrongCongKhaiSql);
   await db.exec(readFileSync(PHONG_TRONG, 'utf8').replace(/\r\n/g, '\n'));
 }, 120_000);
 afterAll(async () => { await db?.close(); });
@@ -648,5 +666,39 @@ describe('tiền kiểm và hậu kiểm md5 của file migration', () => {
     const live = await readerMd5(db);
     expect(live['get_sale_room_inventory_v1(uuid,uuid,uuid)']).toBe(bodyMd5(sql, 'public.get_sale_room_inventory_v1'));
     expect(live['get_my_available_rooms(uuid)']).toBe(bodyMd5(sql, 'public.get_my_available_rooms'));
+  });
+});
+
+describe('bảng Sale tính một lượt: từng phòng y hệt bản đợt 3', () => {
+  // Công thức khoá tình trạng nằm ở hai nơi (hàm này và sale_room_fact_key_v1): nạp thân mới nhất để đổi một nơi là đỏ.
+  const factKeySql = latestMigrationFunction('app_private.sale_room_fact_key_v1');
+  const XEM_BANG = [SALE, CHU, XEM, COC_TOA];
+
+  it('khối cọc, cờ quyền, khoá và ghi chú tình trạng không đổi với bốn kiểu người xem', async () => {
+    const db = await productionLikeDb();
+    try {
+      await db.exec(behaviourSql);
+      await db.exec(`${factKeySql}
+        ALTER TABLE public.buildings ADD COLUMN has_elevator boolean, ADD COLUMN commission_tiers jsonb;
+        ALTER TABLE public.services ADD COLUMN organization_id uuid, ADD COLUMN fee_type text;
+        ALTER TABLE public.building_services ADD COLUMN organization_id uuid;
+        INSERT INTO public.room_pass_listings(id, room_id, organization_id, active, contact_manager, contact_name, pass_price, avail_date)
+          VALUES ('${id(951)}','${P_THUE}','${ORG}',true,false,'Khách pass',4500000,'2026-12-20');
+        UPDATE public.rooms SET sale_status_note = 'Ghi chú còn khớp', sale_status_note_key = app_private.sale_room_fact_key_v1(id, organization_id)
+          WHERE id IN ('${P_TRONG}','${P_THUE}');
+        UPDATE public.rooms SET sale_status_note = 'Ghi chú đã cũ', sale_status_note_key = 'khac' WHERE id = '${P_COC}';`);
+      const truoc = new Map<string, Room[]>();
+      for (const uid of XEM_BANG) truoc.set(uid, (await inventory(db, uid)).rooms);
+      await db.exec(motLuotSql);
+      for (const uid of XEM_BANG) expect((await inventory(db, uid)).rooms, uid).toEqual(truoc.get(uid));
+      // Không xanh rỗng: có phòng giữ bằng đợt, bằng phiếu, có người thấy và không thấy tên khách, có ghi chú khớp và không khớp.
+      const cua = (uid: string, room: string) => truoc.get(uid)?.find(r => r.id === room);
+      expect(cua(SALE, P_DOT)?.deposit_hold).toMatchObject({ source: 'hold', detail: true, payer_name: 'Chị Hoa' });
+      expect(cua(SALE, P_COC)?.deposit_hold).toMatchObject({ source: 'voucher', payer_name: 'Chị Lan' });
+      expect(cua(XEM, P_COC)?.deposit_hold).toMatchObject({ source: 'voucher', detail: false, payer_name: null });
+      expect(cua(SALE, P_TRONG)).toMatchObject({ deposit_hold: null, sale_status_note: 'Ghi chú còn khớp' });
+      expect(cua(SALE, P_THUE)).toMatchObject({ status_public: 'pass', pass_price: 4500000, sale_status_note: 'Ghi chú còn khớp' });
+      expect(cua(SALE, P_COC)).toMatchObject({ sale_status_note: null, sale_status_note_raw: 'Ghi chú đã cũ' });
+    } finally { await db.close(); }
   });
 });

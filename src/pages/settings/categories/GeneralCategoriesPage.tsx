@@ -1,12 +1,5 @@
-import PlaceholderPage from "./PlaceholderPage";
-import { FolderOpen } from "lucide-react";
+import { Navigate } from "react-router-dom";
 
 export default function GeneralCategoriesPage() {
-  return (
-    <PlaceholderPage
-      title="Danh mục chung"
-      subtitle="Quản lý danh mục chung"
-      icon={FolderOpen}
-    />
-  );
+  return <Navigate to="/settings/categories" replace />;
 }

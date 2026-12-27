@@ -19,6 +19,7 @@
 //      xong: không thêm byte nào vào gói entry.
 import type { QueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
+import { importInBackground } from './chunkReload';
 import { financialPending, formatPendingTime, isAttemptRunning, pendingHasSettled, PENDING_SETTLE_MS, type FinancialPendingRecord, type FinancialPendingScope, type FinancialPendingStore } from './financialPending';
 import { reconcilePendingOnly, type PendingReadOnlyOutcome, type PendingSweepHandler } from './financialWorkflow';
 import { pendingOperationName } from './pendingValve';
@@ -41,21 +42,26 @@ export interface PendingSweepSource {
  * (`npm run build` rồi `node scripts/generate-bundle-inventory.mjs`).
  */
 export const PENDING_SWEEP_SOURCES: readonly PendingSweepSource[] = [
-  { namespaces: ['voucher-unapprove', 'voucher-restore', 'voucher-verify'], load: async () => (await import('@/hooks/income-expenses/statusMutations')).VOUCHER_PENDING_SWEEP },
+  { namespaces: [
+    'voucher-restore', 'voucher-verify',
+    // Dấu của các nút đã gỡ 25/12/2026: không ai ghi mới, chỉ còn đọc để gỡ.
+    'voucher-approve', 'voucher-v2-approve', 'voucher-unapprove', 'voucher-v2-post', 'voucher-v2-approve-post', 'voucher-v2-reverse',
+    'voucher-cancel', 'voucher-flex-cancel', 'voucher-income-cancel', 'profit-ledger-cancel',
+  ], load: async () => (await importInBackground(() => import('@/hooks/income-expenses/statusMutations'))).VOUCHER_PENDING_SWEEP },
 ];
 
 /**
- * Hai họ khoá «ý định» của bản trước không còn mã nào ghi hay đọc (đo đợt 11, 27/11/2026):
- * - quay số `ihome:lucky-draw-intent:v1:<mã yêu cầu>`: bản hiện hành lưu lượt quay vào `meta` của dấu `lucky-admin`; khoá cũ
- *   chỉ còn được gỡ khi dấu bản trước của đúng sự kiện được gỡ (`luckyDrawApi.ts`);
+ * Ba họ khoá của bản trước không còn mã nào ghi hay đọc (hai họ đầu đo đợt 11, 27/11/2026):
+ * - quay số `ihome:lucky-draw-intent:v1:<mã yêu cầu>`: gỡ cùng trang Quay số (23/12/2026);
  * - mẫu in mặc định `ihome:template-default-intent:v1:<mã yêu cầu>`: đợt 8 bỏ dấu và bỏ chỗ ghi (`useToggleDefaultTemplate`),
- *   đợt 11 xoá luôn module đọc/ghi của nó.
+ *   đợt 11 xoá luôn module đọc/ghi của nó;
+ * - vết chuyển khách hẹn `ihome:lead-conversion-trace:v1:<mã yêu cầu>`: gỡ cùng trang Khách hẹn (22/12/2026).
  * Khoá dài hơn cũng phải khớp NGUYÊN tiền tố (kể cả dấu hai chấm cuối): `…:v1` không kèm mã, `…:v2:`, `…:v10:` là khoá khác.
  */
-const DEAD_INTENT_PREFIXES = ['ihome:lucky-draw-intent:v1:', 'ihome:template-default-intent:v1:'] as const;
+const DEAD_INTENT_PREFIXES = ['ihome:lucky-draw-intent:v1:', 'ihome:template-default-intent:v1:', 'ihome:lead-conversion-trace:v1:'] as const;
 
 /**
- * Dọn khoá của hai họ trên còn nằm trong trình duyệt nhân viên (chạy nền lúc mở app). Hàm thuần: nhận kho qua tham số (mặc
+ * Dọn khoá của ba họ trên còn nằm trong trình duyệt nhân viên (chạy nền lúc mở app). Hàm thuần: nhận kho qua tham số (mặc
  * định kho thật), không ném lỗi (kho chặn ⇒ 0), trả số khoá đã gỡ. Đọc hết danh sách khoá TRƯỚC khi gỡ (gỡ trong vòng đọc
  * làm lệch chỉ số); kho chặn giữa lúc đọc ⇒ không gỡ khoá nào.
  */
@@ -231,11 +237,10 @@ export interface PendingSweepOnOpenInput {
 }
 
 /**
- * Một lượt quét nền khi mở app: dọn hai họ khoá «ý định» đã chết (đợt 11), quét dấu (một tab một lúc), làm mới dữ liệu của
+ * Một lượt quét nền khi mở app: dọn ba họ khoá đã chết, quét dấu (một tab một lúc), làm mới dữ liệu của
  * dấu đã gỡ, báo MỘT lần. Không bao giờ ném. Trả `null` khi tab khác đang quét.
  */
 export async function runPendingSweepOnOpen(input: PendingSweepOnOpenInput): Promise<PendingSweepReport | null> {
-  // Vết chuyển khách hẹn mồ côi được gỡ lúc mở hộp chuyển khách hẹn (`forgetOrphanLeadConversionTraces`), không ở đây.
   try { forgetDeadIntentKeys(); } catch { /* dọn khoá chết là việc phụ; hàm vốn không ném */ }
   const sweep = input.sweep ?? sweepPendingMarks;
   // Mỗi yêu cầu một dòng (`whitespace-pre-line`): khổ điện thoại đọc được, không dồn thành một khối chữ.

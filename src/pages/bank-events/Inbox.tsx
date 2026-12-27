@@ -3,20 +3,19 @@ import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, Inbox as InboxIco
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { BankEvent } from '@/lib/bank-events/service';
-import { dayLabel, dayText, eventFacts, money, shortId, vnClock, weekday, type DayGroup, type FlowFilter, type FlowTotals } from '@/lib/bank-events/view';
+import { dayLabel, dayText, eventFacts, money, shortId, vnClock, weekday, type DayGroup, type FlowFilter, type FlowTotals, type SourceHealth } from '@/lib/bank-events/view';
 import { cn } from '@/lib/utils';
 import { eventIcons, eventLabels, flowTone } from './labels';
 import { BankTile, FlowIcon } from './parts';
 
 const mono = 'font-numeric tabular-nums';
 const flowOptions: [FlowFilter, string, string][] = [
-  ['all', 'Tất cả', 'text-foreground'], ['in', 'Tiền vào', 'text-emerald-700 dark:text-emerald-400'],
-  ['out', 'Tiền ra', 'text-red-600 dark:text-red-400'], ['other', 'Khác', 'text-muted-foreground'],
+  ['all', 'Giao dịch', 'text-foreground'], ['in', 'Tiền vào', 'text-emerald-700 dark:text-emerald-400'],
+  ['out', 'Tiền ra', 'text-red-600 dark:text-red-400'], ['other', 'Tin đã ẩn', 'text-muted-foreground'],
 ];
 const fieldClass = 'h-[34px] rounded-lg border border-input bg-background px-2.5 text-[13px] text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
 export interface TodayState { totals: FlowTotals; count: number; partial: boolean; loading: boolean; error: boolean }
-export interface SourceHealth { enabled: number; total: number; silent: number; loading: boolean }
 
 function Figure({ loading, error, children }: { loading: boolean; error: boolean; children: ReactNode }) {
   // Khung chờ cao bằng con số + dòng phụ để bảng bên dưới không bị xô khi số liệu về.
@@ -26,29 +25,35 @@ function Figure({ loading, error, children }: { loading: boolean; error: boolean
 }
 
 /** Tổng hôm nay: tham khảo từ tin đã tách, không phải sổ sách. */
-export function TodaySummary({ phone, day, today, health, totalEvents }: { phone: boolean; day: string; today: TodayState; health: SourceHealth; totalEvents: number | undefined }) {
+export function TodaySummary({ phone, day, today, health }: { phone: boolean; day: string; today: TodayState; health: SourceHealth }) {
   const { totals } = today;
   const share = totals.inShare ?? 50;
   const bar = <div aria-hidden className="flex h-1.5 gap-0.5 overflow-hidden rounded-full bg-muted">
     {totals.inShare !== null && <><div className="rounded-full bg-emerald-500 transition-[width] duration-500" style={{ width: `${share}%` }} /><div className="flex-1 rounded-full bg-red-400" /></>}
   </div>;
   const net = `${totals.net < 0 ? '−' : '+'}${money(totals.net)}`;
-  const partial = today.partial && <p className="border-t px-5 py-2 text-xs text-amber-700 dark:text-amber-300">Hôm nay nhiều hơn 100 tin: tổng tiền chỉ tính trên 100 tin mới nhất.</p>;
+  const hint = <span className="inline-flex items-start gap-1.5 text-xs leading-4 text-muted-foreground">
+    <Info aria-hidden className="mt-0.5 h-3 w-3 shrink-0" />
+    Tổng tin báo vào và ra theo giờ máy chủ nhận (giờ Việt Nam), trước khi lọc. Các kênh có thể báo trùng. Chưa đối soát hay xác nhận thu.
+  </span>;
+  const partial = today.partial && <p role="status" className="border-t px-5 py-2 text-xs text-amber-700 dark:text-amber-300">Tổng hôm nay có thể chưa đủ. Hệ thống chỉ kiểm tra 100 tin mới nhất, kể cả tin đã ẩn.</p>;
 
   if (phone) return <section aria-label="Tổng quan hôm nay" className="rounded-2xl border bg-card shadow-sm">
     <div className="px-4 pb-3 pt-3.5">
-      <div className="flex items-center justify-between gap-2"><span className="text-[12.5px] font-semibold">Hôm nay · {dayText(day).slice(0, 5)}</span><span className="inline-flex items-center gap-1 text-[11.5px] text-muted-foreground"><Info className="h-3 w-3" />Tham khảo, không phải sổ sách</span></div>
+      <div className="text-[12.5px] font-semibold">Hôm nay · {dayText(day).slice(0, 5)}</div>
       <div className="mt-3 grid grid-cols-2 gap-3">
         {(['in', 'out'] as const).map(flow => <div key={flow} className={flow === 'out' ? 'border-l pl-3' : undefined}>
           <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><FlowIcon flow={flow} className="h-5 w-5" />{flow === 'in' ? 'Tiền vào' : 'Tiền ra'}</div>
           <Figure loading={today.loading} error={today.error}>
             <p className={cn(mono, 'mt-1.5 whitespace-nowrap text-[17px] font-bold tracking-tight', flowTone[flow])}>{flow === 'in' ? '+' : '−'}{money(flow === 'in' ? totals.inSum : totals.outSum)}</p>
-            <p className="text-[11.5px] text-muted-foreground">{flow === 'in' ? totals.inCount : totals.outCount} giao dịch</p>
+            <p className="text-[11.5px] text-muted-foreground">{flow === 'in' ? totals.inCount : totals.outCount} tin báo</p>
           </Figure>
         </div>)}
       </div>
       <div className="mt-3">{bar}</div>
       <div className="mt-2.5 flex items-center justify-between border-t pt-2.5"><span className="text-[12.5px] text-muted-foreground">Chênh lệch vào − ra</span><span className={cn(mono, 'text-sm font-bold')}>{today.loading || today.error ? '—' : `${net} ₫`}</span></div>
+      <p className={cn('mt-2 text-xs font-medium', health.warning ? 'text-amber-700 dark:text-amber-300' : 'text-muted-foreground')}>Nguồn · {health.caption}</p>
+      <div className="mt-2">{hint}</div>
     </div>
     {partial}
   </section>;
@@ -58,14 +63,14 @@ export function TodaySummary({ phone, day, today, health, totalEvents }: { phone
   return <section aria-label="Tổng quan hôm nay" className="rounded-xl border bg-card shadow-sm">
     <div className="flex flex-wrap items-center justify-between gap-2 border-b px-5 py-3">
       <span className="text-[13px] font-semibold">Hôm nay · {weekday(day)}, {dayText(day)}</span>
-      <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground"><Info className="h-[13px] w-[13px]" />Tham khảo · tách tự động từ tin ngân hàng, không phải số liệu sổ sách</span>
+      {hint}
     </div>
     <div className="grid md:grid-cols-3 xl:grid-cols-[1.15fr_1.15fr_1.3fr_1fr_1fr]">
       {(['in', 'out'] as const).map(flow => <div key={flow} className={cell}>
         <div className={caption}><FlowIcon flow={flow} className="h-[22px] w-[22px]" />{flow === 'in' ? 'Tiền vào' : 'Tiền ra'}</div>
         <Figure loading={today.loading} error={today.error}>
           <p className={cn(mono, 'mt-2.5 text-[22px] font-bold leading-7 tracking-tight', flowTone[flow])}>{flow === 'in' ? '+' : '−'}{money(flow === 'in' ? totals.inSum : totals.outSum)}<span className="ml-1 text-sm">₫</span></p>
-          <p className="mt-1 text-xs text-muted-foreground">{flow === 'in' ? totals.inCount : totals.outCount} giao dịch</p>
+          <p className="mt-1 text-xs text-muted-foreground">{flow === 'in' ? totals.inCount : totals.outCount} tin báo</p>
         </Figure>
       </div>)}
       <div className={cell}>
@@ -77,18 +82,18 @@ export function TodaySummary({ phone, day, today, health, totalEvents }: { phone
         </Figure>
       </div>
       <div className={cell}>
-        <div className={caption}><InboxIcon className="h-[15px] w-[15px]" />Tin tiếp nhận</div>
+        <div className={caption}><InboxIcon className="h-[15px] w-[15px]" />Tin báo giao dịch</div>
         <Figure loading={today.loading} error={today.error}>
-          <p className="mt-2.5 text-[22px] font-bold leading-7">{today.partial ? '100+' : today.count}<span className="ml-1.5 text-[13px] font-medium text-muted-foreground">tin hôm nay</span></p>
-          <p className="mt-1 text-xs text-muted-foreground">{totalEvents === undefined ? '—' : totalEvents.toLocaleString('vi-VN')} tin từ trước tới nay</p>
+          <p className="mt-2.5 text-[22px] font-bold leading-7">{today.count}<span className="ml-1.5 text-[13px] font-medium text-muted-foreground">tin hôm nay</span></p>
+          <p className="mt-1 text-xs text-muted-foreground">Đã loại tin ẩn khỏi tổng</p>
         </Figure>
       </div>
       <div className={cell}>
         <div className={caption}><Smartphone className="h-[15px] w-[15px]" />Nguồn đang bật</div>
-        <Figure loading={health.loading} error={false}>
+        <Figure loading={health.loading} error={health.error}>
           <p className="mt-2.5 text-[22px] font-bold leading-7">{health.enabled} / {health.total}</p>
-          <p className={cn('mt-1 text-xs font-medium', health.silent ? 'text-amber-700 dark:text-amber-300' : health.enabled ? 'text-emerald-700 dark:text-emerald-400' : 'text-muted-foreground')}>
-            {health.silent ? `${health.silent} nguồn cần kiểm tra` : health.enabled ? 'Các nguồn đang bật đều ổn định' : 'Chưa có nguồn nào đang bật'}
+          <p className={cn('mt-1 text-xs font-medium', health.warning ? 'text-amber-700 dark:text-amber-300' : 'text-muted-foreground')}>
+            {health.description}
           </p>
         </Figure>
       </div>
@@ -106,15 +111,15 @@ export interface FilterControls {
   serverFilterCount: number; active: boolean; clear: () => void; problem: string | null;
 }
 
-/** Thanh lọc desktop: chiều tiền và ngân hàng lọc ngay trên trang đang xem; nguồn, loại, ngày, từ khóa hỏi lại máy chủ. */
+/** Các số trên nút đếm theo lô đang xem. Không dùng số tin ẩn làm huy hiệu thông báo. */
 export function DesktopFilterBar({ f, resultText }: { f: FilterControls; resultText: string }) {
   return <>
     <div className="flex flex-wrap items-center gap-4 border-b px-4 py-3">
-      <div role="group" aria-label="Chiều tiền" className="flex gap-0.5 rounded-[9px] bg-muted p-[3px]">
+      <div role="group" aria-label="Chiều tiền" className="flex flex-wrap gap-0.5 rounded-[9px] bg-muted p-[3px]">
         {flowOptions.map(([id, label, tone]) => <button key={id} type="button" aria-pressed={f.flow === id} onClick={() => f.setFlow(id)}
           className={cn('inline-flex h-[30px] items-center gap-1.5 whitespace-nowrap rounded-[7px] px-3 text-[13px] font-semibold transition-colors',
             f.flow === id ? cn('bg-background shadow-sm', tone) : 'text-muted-foreground hover:text-foreground')}>
-          {label}<span className="text-[11.5px] font-medium text-muted-foreground">{f.counts[id]}</span>
+          {label}{id !== 'other' && f.flow !== 'other' && <span className="text-[11.5px] font-medium text-muted-foreground">{f.counts[id]}</span>}
         </button>)}
       </div>
       {f.banks.length > 0 && <>
@@ -158,10 +163,10 @@ const chip = (on: boolean) => cn('h-[34px] whitespace-nowrap rounded-full border
 export function MobileQuickFilters({ f, onOpenFilters }: { f: FilterControls; onOpenFilters: () => void }) {
   const flowSolid: Record<FlowFilter, string> = { all: 'border-foreground bg-foreground text-background', in: 'border-emerald-600 bg-emerald-600 text-white', out: 'border-red-600 bg-red-600 text-white', other: 'border-slate-500 bg-slate-500 text-white' };
   const extra = f.serverFilterCount;
-  return <div className="flex gap-2 overflow-x-auto pb-0.5 [scrollbar-width:none]">
+  return <div className="flex flex-wrap gap-1.5 pb-0.5">
     {flowOptions.map(([id, label]) => <button key={id} type="button" aria-pressed={f.flow === id} onClick={() => f.setFlow(id)}
       className={cn('inline-flex h-[34px] flex-none items-center gap-1.5 whitespace-nowrap rounded-full border px-[13px] text-[13px] font-semibold', f.flow === id ? flowSolid[id] : 'border-border bg-background text-foreground')}>
-      {label}<span className="text-[11.5px] font-medium opacity-75">{f.counts[id]}</span>
+      {label}{id !== 'other' && f.flow !== 'other' && <span className="text-[11.5px] font-medium opacity-75">{f.counts[id]}</span>}
     </button>)}
     <button type="button" onClick={onOpenFilters} className={cn(chip(!!f.bank), 'inline-flex flex-none items-center gap-1')}>{f.bank || 'Ngân hàng'}<ChevronDown className="h-3.5 w-3.5" /></button>
     <button type="button" onClick={onOpenFilters} className="inline-flex h-[34px] flex-none items-center gap-1.5 whitespace-nowrap rounded-full border bg-background px-3 text-[13px] font-semibold">
@@ -175,7 +180,7 @@ export function MobileFilterSheet({ f, rowCount, onDone }: { f: FilterControls; 
   const heading = 'text-[12.5px] font-semibold text-muted-foreground';
   return <form onSubmit={event => { event.preventDefault(); f.submitQuery(); onDone(); }}>
     <p className={heading}>Chiều tiền</p>
-    <div role="group" aria-label="Chiều tiền" className="mt-2 grid grid-cols-4 gap-0.5 rounded-[11px] bg-muted p-[3px]">
+    <div role="group" aria-label="Chiều tiền" className="mt-2 grid grid-cols-2 gap-0.5 rounded-[11px] bg-muted p-[3px]">
       {flowOptions.map(([id, label, tone]) => <button key={id} type="button" aria-pressed={f.flow === id} onClick={() => f.setFlow(id)}
         className={cn('h-[34px] whitespace-nowrap rounded-[9px] text-[12.5px] font-semibold', f.flow === id ? cn('bg-background shadow-sm', tone) : 'text-muted-foreground')}>{label}</button>)}
     </div>
@@ -206,7 +211,8 @@ export function MobileFilterSheet({ f, rowCount, onDone }: { f: FilterControls; 
 }
 
 export interface RowMarks { fresh: ReadonlySet<string>; flash: ReadonlySet<string>; selectedId: string | null }
-const rowAria = (event: BankEvent) => `Xem tin ${event.sourceName} ${shortId(event.externalId)}`;
+const rowAria = (event: BankEvent, notice: string | null) =>
+  [`Xem tin ${event.sourceName} ${shortId(event.externalId)}`, notice].filter(Boolean).join(', ');
 
 /** Bảng desktop dày đặc, nhóm theo ngày máy chủ nhận. */
 export function EventTable({ groups, today, marks, onOpen }: { groups: DayGroup[]; today: string; marks: RowMarks; onOpen: (event: BankEvent) => void }) {
@@ -218,11 +224,13 @@ export function EventTable({ groups, today, marks, onOpen }: { groups: DayGroup[
     {groups.map(group => <div key={group.day}>
       <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-muted/50 px-4 py-[7px]">
         <span className="text-xs font-semibold">{dayLabel(group.day, today)}<span className="ml-1.5 font-medium text-muted-foreground">{weekday(group.day)}, {dayText(group.day)}</span></span>
-        <span className={cn(mono, 'flex gap-3.5 text-[11.5px]')}><span className={flowTone.in}>Vào +{money(group.totals.inSum)}</span><span className={flowTone.out}>Ra −{money(group.totals.outSum)}</span><span className="font-sans text-muted-foreground">{group.events.length} tin</span></span>
+        {group.totals.inCount + group.totals.outCount > 0
+          ? <span className={cn(mono, 'flex flex-wrap gap-3.5 text-[11.5px]')}><span className={flowTone.in}>Vào +{money(group.totals.inSum)}</span><span className={flowTone.out}>Ra −{money(group.totals.outSum)}</span><span className="font-sans text-muted-foreground">{group.events.length} tin báo trên trang</span></span>
+          : <span className="text-xs text-muted-foreground">{group.events.length} tin ẩn trên trang</span>}
       </div>
       {group.events.map(event => {
         const facts = eventFacts(event), TypeIcon = eventIcons[event.eventType];
-        return <button key={event.id} type="button" onClick={() => onOpen(event)} aria-label={rowAria(event)} aria-current={marks.selectedId === event.id || undefined}
+        return <button key={event.id} type="button" onClick={() => onOpen(event)} aria-label={rowAria(event, facts.timeNotice)} aria-current={marks.selectedId === event.id || undefined}
           className={cn(cols, 'w-full items-center border-b px-4 py-2.5 text-left transition-colors duration-1000 hover:bg-emerald-50/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring dark:hover:bg-emerald-950/20',
             marks.selectedId === event.id ? 'bg-emerald-50 dark:bg-emerald-950/30' : marks.flash.has(event.id) ? 'bg-emerald-100 dark:bg-emerald-900/40' : 'bg-card')}>
           <div>
@@ -240,6 +248,7 @@ export function EventTable({ groups, today, marks, onOpen }: { groups: DayGroup[
           <div className="min-w-0">
             <div className={cn('truncate text-[13px]', !facts.hasDescription && 'text-muted-foreground')}>{facts.description}</div>
             <div className={cn(mono, 'truncate text-[11px] text-muted-foreground/80')}><span className="font-sans xl:hidden">{event.sourceName} · {eventLabels[event.eventType]} · </span>{shortId(event.externalId)}</div>
+            {facts.timeNotice && <div className="mt-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">{facts.timeNotice}</div>}
           </div>
           <div className="hidden min-w-0 xl:block">
             <div className="truncate text-[13px]">{event.sourceName}</div>
@@ -260,15 +269,17 @@ export function EventTable({ groups, today, marks, onOpen }: { groups: DayGroup[
 /** Danh sách thẻ trên điện thoại. */
 export function EventCards({ groups, today, marks, onOpen }: { groups: DayGroup[]; today: string; marks: RowMarks; onOpen: (event: BankEvent) => void }) {
   return <>{groups.map(group => <div key={group.day} className="flex flex-col gap-1.5">
-    <div className="flex items-baseline justify-between px-1 pt-1">
+    <div className="flex flex-wrap items-baseline justify-between gap-x-2 px-1 pt-1">
       <span className="text-[11.5px] font-bold uppercase tracking-wider text-muted-foreground">{dayLabel(group.day, today)} · {dayText(group.day).slice(0, 5)}</span>
-      <span className={cn(mono, 'flex gap-2 text-[11px]')}><span className={flowTone.in}>+{money(group.totals.inSum)}</span><span className={flowTone.out}>−{money(group.totals.outSum)}</span></span>
+      {group.totals.inCount + group.totals.outCount > 0
+        ? <span className={cn(mono, 'flex flex-wrap gap-2 text-[11px]')}><span className="font-sans text-muted-foreground">Trên trang</span><span className={flowTone.in}>+{money(group.totals.inSum)}</span><span className={flowTone.out}>−{money(group.totals.outSum)}</span></span>
+        : <span className="text-[11px] text-muted-foreground">{group.events.length} tin ẩn trên trang</span>}
     </div>
     <div className="overflow-hidden rounded-[14px] border bg-card">
       {group.events.map(event => {
         const facts = eventFacts(event);
         const meta = facts.code ? `${facts.code}${facts.account ? ` ${facts.account}` : ''} · ${eventLabels[event.eventType]}` : `${event.sourceName} · ${eventLabels[event.eventType]}`;
-        return <button key={event.id} type="button" onClick={() => onOpen(event)} aria-label={rowAria(event)}
+        return <button key={event.id} type="button" onClick={() => onOpen(event)} aria-label={rowAria(event, facts.timeNotice)}
           className={cn('flex w-full items-center gap-3 border-t px-3.5 py-3 text-left transition-colors duration-1000 first:border-t-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
             marks.flash.has(event.id) ? 'bg-emerald-100 dark:bg-emerald-900/40' : 'bg-card')}>
           <span aria-hidden className={cn('grid h-10 w-10 shrink-0 place-items-center rounded-[11px] bg-muted text-[10px] font-bold tracking-wide', facts.code ? 'text-foreground' : 'text-muted-foreground/60')}>{facts.code ?? '—'}</span>
@@ -278,6 +289,7 @@ export function EventCards({ groups, today, marks, onOpen }: { groups: DayGroup[
               {marks.fresh.has(event.id) && <span className="h-[7px] w-[7px] shrink-0 rounded-full bg-emerald-500"><span className="sr-only">Tin mới</span></span>}
               <span className="truncate">{meta}</span>
             </div>
+            {facts.timeNotice && <div className="mt-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">{facts.timeNotice}</div>}
           </div>
           <div className="shrink-0 text-right">
             <div className={cn(mono, 'whitespace-nowrap text-sm font-bold', facts.amountText ? flowTone[facts.flow] : flowTone.other)}>{facts.amountText ?? '—'}</div>

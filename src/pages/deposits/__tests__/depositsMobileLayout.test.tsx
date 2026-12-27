@@ -34,13 +34,16 @@ vi.mock("@/hooks/useMyPermissions", () => ({
   useMyPermissions: () => ({ data: {} }),
 }));
 
+const chu = vi.hoisted(() => ({ laChu: false }));
+vi.mock("@/hooks/useCanManageReceivingCashbooks", () => ({
+  useCanManageReceivingCashbooks: () => ({ allowed: chu.laChu }),
+}));
+
 vi.mock("@/lib/permissionPages", () => ({
   canUse: () => true,
 }));
 
-vi.mock("@/hooks/income-expenses/statusMutations", () => ({
-  useApproveVoucher: () => ({ mutate: vi.fn(), isPending: false }),
-}));
+vi.mock("@/components/thu-chi/useHopPhieu", () => ({ useHopPhieu: () => ({ chi: vi.fn(), hop: null }) }));
 
 vi.mock("@/hooks/useDepositDashboard", () => ({
   useHeldDeposits: () => ({ data: [], isLoading: false }),
@@ -131,5 +134,24 @@ describe("DepositsMobilePage · khung app", () => {
     const probe = host.querySelector('[data-probe="contract-refunds"]');
     expect(probe).toBeTruthy();
     expect(probe?.closest(".mbody")).toBeTruthy();
+  });
+
+  it('nút «Nợ Tâm» chỉ hiện cho chủ công ty', () => {
+    const nut = () => Array.from(dungKhung().host.querySelectorAll("button")).filter((b) => b.textContent === "Nợ Tâm");
+    expect(nut()).toHaveLength(0);
+    chu.laChu = true;
+    try { expect(nut()).toHaveLength(1); } finally { chu.laChu = false; }
+  });
+
+  it('mở từ một phòng trên Bảng chính: nói rõ đang xem phòng nào, không trộn số tổng và khoản hoàn của phòng khác', () => {
+    sessionStorage.setItem("flt:deposits:room", '"r1"');
+    sessionStorage.setItem("flt:deposits:room-name", '"Toà A 101"');
+    try {
+      const { host } = dungKhung();
+      expect(host.querySelector('.mbody [role="status"]')?.textContent).toContain("Toà A 101");
+      expect(host.querySelector(".dp-kpi")).toBeNull();
+      expect(host.querySelector('[data-probe="pending-refund"], [data-probe="contract-refunds"]')).toBeNull();
+      expect(host.querySelector('[data-probe="room-reservations"]')).toBeTruthy();
+    } finally { sessionStorage.clear(); }
   });
 });

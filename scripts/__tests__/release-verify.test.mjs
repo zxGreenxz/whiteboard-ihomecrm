@@ -3,7 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 
-import { chonDeployment, docBuildSha, parseWaitSeconds, resolveCommitSha, verifyVercelRelease } from "../release-verify.mjs";
+import { docBuildSha, parseWaitSeconds, resolveCommitSha, verifyCloudflareRelease } from "../release-verify.mjs";
 
 const SHA = "a".repeat(40);
 const OTHER = "b".repeat(40);
@@ -33,15 +33,6 @@ describe("đọc trang và chọn deployment", () => {
     expect(docBuildSha(undefined)).toBeNull();
   });
 
-  it("chỉ nhận deployment production của ihomecrm đúng SHA, mới nhất trước", () => {
-    const d = (name, sha, created, extra = {}) => ({ name, target: "production", meta: { githubCommitSha: sha }, created, state: "READY", ...extra });
-    expect(chonDeployment([d("ptcrm-docs", SHA, 9)], SHA)).toBeNull();
-    expect(chonDeployment([d("ihomecrm", OTHER, 9)], SHA)).toBeNull();
-    expect(chonDeployment([d("ihomecrm", SHA, 9, { target: "preview" })], SHA)).toBeNull();
-    expect(chonDeployment([d("ihomecrm", SHA, 1, { state: "ERROR" }), d("ihomecrm", SHA, 2), d("ptcrm-docs", SHA, 3)], SHA).created).toBe(2);
-    expect(chonDeployment(undefined, SHA)).toBeNull();
-  });
-
   it("giới hạn thời gian chờ", () => {
     expect(parseWaitSeconds([], 900)).toBe(900);
     expect(parseWaitSeconds(["--wait-seconds", "0"], 900)).toBe(0);
@@ -49,65 +40,38 @@ describe("đọc trang và chọn deployment", () => {
   });
 });
 
-describe("verifyVercelRelease", () => {
-  const json = (body, status = 200) => ({ ok: status < 400, status, json: async () => body, text: async () => String(body) });
-  const html = (sha) => ({ ok: true, status: 200, text: async () => `<html><head><meta name="build-sha" content="${sha}" /></head></html>` });
-  const deployment = (state, name = "ihomecrm", sha = SHA) => ({ name, target: "production", state, created: 1, meta: { githubCommitSha: sha } });
-  function harness(timeline, { page = () => html(SHA), project = { name: "ihomecrm", id: "prj" } } = {}) {
-    let time = 0;
-    const calls = [];
-    const request = async (url, init) => {
-      calls.push({ url, init });
-      if (url === "https://api.vercel.com/v9/projects/ihomecrm") return json(project);
-      if (url.startsWith("https://api.vercel.com/v6/deployments?projectId=prj&target=production")) {
-        const next = timeline.length > 1 ? timeline.shift() : timeline[0];
-        return typeof next === "number" ? json({}, next) : json({ deployments: next });
-      }
-      if (url.startsWith("https://ptcrm.vercel.app/")) return page();
-      throw new Error(`Unexpected URL ${url}`);
+
+describe('verifyCloudflareRelease', () => {
+  function harness({ marker = SHA, meta = SHA, docsStatus = 401, apiStatus = 405, stage, redirect = false } = {}) {
+    return async (url, init) => {
+      expect(init.redirect).toBe('manual');
+      expect(init.headers).toBeUndefined();
+      const docs = url.startsWith('https://docs.chillhome.io.vn/');
+      const api = url.startsWith('https://chillhome.io.vn/api/');
+      const headers = { 'cf-ray': 'mock', 'x-ihome-worker': stage ?? (docs ? 'docs' : 'production'),
+        'x-ihome-release': marker, 'www-authenticate': 'Basic realm="docs"', allow: 'POST' };
+      return new Response('<meta name="build-sha" content="' + meta + '">', {
+        status: redirect ? 302 : docs ? docsStatus : api ? apiStatus : 200, headers,
+      });
     };
-    const run = (waitMs = 60) => verifyVercelRelease({ sha: SHA, token: "fixture", request, waitMs, pollMs: 10, now: () => time, sleep: async (ms) => { time += ms; }, log: () => {} });
-    return { run, calls, clock: () => time };
   }
-
-  it("thiếu VERCEL_TOKEN là chưa kiểm (3), không phải đạt", async () => {
-    expect((await verifyVercelRelease({ sha: SHA, token: "" })).code).toBe(3);
+  const run = request => verifyCloudflareRelease({ sha: SHA, request, waitMs: 0 });
+  it('requires the app, API and gated docs at the exact release', async () => {
+    expect((await run(harness())).code).toBe(0);
   });
-
-  it("chờ deployment từ BUILDING tới READY rồi đối chiếu trang thật", async () => {
-    const h = harness([[], [deployment("BUILDING")], [deployment("READY")]]);
-    const result = await h.run();
-    expect(result.code).toBe(0);
-    expect(h.calls.every((c) => !c.init?.method || c.init.method === "GET")).toBe(true);
-    expect(h.calls.find((c) => c.url.startsWith("https://api.vercel.com/")).init.headers.Authorization).toBe("Bearer fixture");
+  it.each([{ marker: OTHER }, { meta: OTHER }, { stage: 'docs' }, { apiStatus: 200 },
+    { docsStatus: 200 }, { docsStatus: 404 }, { redirect: true }])('rejects %j', async fixture => {
+    expect((await run(harness(fixture))).code).toBe(1);
   });
-
-  it.each(["ERROR", "CANCELED"])("deployment %s là đỏ ngay (1), không chờ", async (state) => {
-    const h = harness([[deployment(state)]]);
-    expect((await h.run()).code).toBe(1);
-    expect(h.clock()).toBe(0);
+  it('does not pass if the endpoints are unreachable', async () => {
+    expect((await run(() => { throw Error(); })).code).toBe(3);
   });
-
-  it("READY nhưng trang vẫn chạy commit khác tới hết giờ ⇒ 1", async () => {
-    const h = harness([[deployment("READY")]], { page: () => html(OTHER) });
-    const result = await h.run();
-    expect(result.code).toBe(1);
-    expect(result.message).toMatch(/bbbbbbbbbbbb/);
-  });
-
-  it("alias trỏ sang chậm vẫn đạt khi trang đổi trước hạn", async () => {
-    const pages = [html(OTHER), html(OTHER), html(SHA)];
-    expect((await harness([[deployment("READY")]], { page: () => pages.shift() }).run()).code).toBe(0);
-  });
-
-  it("chỉ có deployment ptcrm-docs cùng SHA ⇒ hết giờ, chưa kiểm được (3)", async () => {
-    const result = await harness([[deployment("READY", "ptcrm-docs")]]).run();
-    expect(result.code).toBe(3);
-    expect(result.message).toMatch(/Hết giờ/);
-  });
-
-  it("lỗi API và project lạ là chưa kiểm được (3)", async () => {
-    expect((await harness([403]).run()).code).toBe(3);
-    expect((await harness([[]], { project: { name: "ptcrm-docs", id: "x" } }).run()).code).toBe(3);
+  it('polls through a stale release only up to the deadline', async () => {
+    let now = 0;
+    const run = await verifyCloudflareRelease({ sha: SHA, waitMs: 15, pollMs: 10, now: () => now,
+      request: (...args) => harness({ marker: now < 15 ? OTHER : SHA })(...args),
+      sleep: async ms => { now += ms; }, log: () => {} });
+    expect(run.code).toBe(0);
+    expect(now).toBe(15);
   });
 });

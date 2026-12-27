@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "e2e-fleet",
+  "jwtCases": 0,
+  "status": "passed",
+  "commit": "4142d6f5e047e65b8ae8af9772f6cd9175d958f6",
+  "fleetTree": "1b4c17e6076ca837984c7ea52e1ed4b0fb9c8058",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "4142d6f5e047e65b8ae8af9772f6cd9175d958f6",
+  "actor": {
+    "gitUser": "zxGreenxz",
+    "agent": "codex"
+  },
+  "reportSha256": "b3ee00f266c9beacc0354677c3692b1bf4d26f6b5fd7aac695b322880181d14a",
+  "runner": {
+    "node": "v24.22.0",
+    "playwright": "1.61.1"
+  },
+  "runId": "c03028b6-0e3e-4bc0-b9b5-48e2d2cbd6fe",
+  "startedAt": "2026-12-25T18:44:07.798Z",
+  "completedAt": "2026-12-25T18:46:58.873Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/capability-route-smoke.spec.ts",
+      "tests": 24,
+      "passed": 24,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    {
+      "file": ".e2e-fleet/specs/home-navigation.spec.ts",
+      "tests": 4,
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    {
+      "file": ".e2e-fleet/specs/moi-truong-test.spec.ts",
+      "tests": 4,
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    {
+      "file": ".e2e-fleet/specs/retired-finance-reports.spec.ts",
+      "tests": 3,
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    {
+      "file": ".e2e-fleet/specs/sidebar-auto-hide.spec.ts",
+      "tests": 6,
+      "passed": 6,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    {
+      "file": ".e2e-fleet/specs/system-settings.spec.ts",
+      "tests": 4,
+      "passed": 4,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}

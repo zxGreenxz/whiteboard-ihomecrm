@@ -18,13 +18,13 @@ afterEach(cleanup);
 it('does not present read failure as no approval threshold',()=>{
  h.query={...h.query,data:undefined,status:'error',isError:true,error:{code:'42501',message:'permission denied'}};
  render(<IeAutoApproveThresholdCard/>);
- expect(screen.getByRole('alert').textContent).toContain('Chưa tải được ngưỡng tự duyệt phiếu chi');
- expect(screen.queryByText(/Hiện chưa đặt ngưỡng/)).toBeNull();
- expect(screen.queryByRole('button',{name:'Lưu ngưỡng'})).toBeNull();
+ expect(screen.getByRole('alert').textContent).toContain('Chưa tải được mức cảnh báo khoản chi');
+ expect(screen.queryByText(/Chưa đặt mức/)).toBeNull();
+ expect(screen.queryByRole('button',{name:'Lưu mức'})).toBeNull();
 });
 it('preserves an edited amount when the server value refreshes',()=>{
  const view=render(<IeAutoApproveThresholdCard/>);
- const input=screen.getByRole('textbox',{name:'Ngưỡng tự duyệt phiếu chi'});
+ const input=screen.getByRole('textbox',{name:'Mức cảnh báo khoản chi'});
  fireEvent.change(input,{target:{value:'200'}});
  h.query={...h.query,data:150};view.rerender(<IeAutoApproveThresholdCard/>);
  expect((input as HTMLInputElement).value).toBe('200');
@@ -32,16 +32,16 @@ it('preserves an edited amount when the server value refreshes',()=>{
 // Đợt 8 (luật 5): ngưỡng là giá trị đặt tuyệt đối (upsert theo công ty), lưu lại cho cùng kết quả. Kết quả chưa rõ báo rõ,
 // giữ số đang nhập, KHÔNG khoá nút: bấm lại gửi đúng ngưỡng đó. (Trước đợt 8: nút khoá tới khi tải lại trang.)
 it('keeps the draft and a visible warning after uncertain save and lets the owner save again',async()=>{
- h.save.mockRejectedValueOnce(new RepeatableWriteUnknownError('lưu ngưỡng tự duyệt phiếu chi',{status:504,message:'upstream timeout'})).mockResolvedValueOnce(undefined);
+ h.save.mockRejectedValueOnce(new RepeatableWriteUnknownError('lưu mức cảnh báo khoản chi',{status:504,message:'upstream timeout'})).mockResolvedValueOnce(undefined);
  render(<IeAutoApproveThresholdCard/>);
- const input=screen.getByRole('textbox',{name:'Ngưỡng tự duyệt phiếu chi'});
+ const input=screen.getByRole('textbox',{name:'Mức cảnh báo khoản chi'});
  fireEvent.change(input,{target:{value:'200'}});
- fireEvent.click(screen.getByRole('button',{name:'Lưu ngưỡng'}));
+ fireEvent.click(screen.getByRole('button',{name:'Lưu mức'}));
  await waitFor(()=>expect(screen.getByRole('alert').textContent).toContain('Bấm lại'));
  expect((input as HTMLInputElement).value).toBe('200');
- const save=screen.getByRole('button',{name:'Lưu ngưỡng'}) as HTMLButtonElement;
+ const save=screen.getByRole('button',{name:'Lưu mức'}) as HTMLButtonElement;
  expect(save.disabled).toBe(false);
- expect((screen.getByRole('button',{name:'Bỏ ngưỡng (tự duyệt tất cả)'}) as HTMLButtonElement).disabled).toBe(false);
+ expect((screen.getByRole('button',{name:'Bỏ mức cảnh báo'}) as HTMLButtonElement).disabled).toBe(false);
  fireEvent.click(save);
  await waitFor(()=>expect(h.save).toHaveBeenCalledTimes(2));
  expect(h.save.mock.calls.map(call=>call[0])).toEqual([200,200]);

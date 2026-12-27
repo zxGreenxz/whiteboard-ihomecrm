@@ -1,12 +1,5 @@
-import PlaceholderPage from "./PlaceholderPage";
-import { ArrowRightLeft } from "lucide-react";
+import { Navigate } from "react-router-dom";
 
 export default function AssetMovementsPage() {
-  return (
-    <PlaceholderPage
-      title="Lịch sử di chuyển tài sản"
-      subtitle="Xem lịch sử di chuyển tài sản"
-      icon={ArrowRightLeft}
-    />
-  );
+  return <Navigate to="/assets?tab=movements" replace />;
 }

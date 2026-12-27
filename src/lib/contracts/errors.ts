@@ -124,6 +124,8 @@ const MA_SQLSTATE: Readonly<Record<string, ErrorCategory>> = {
   HC001: "internal_invariant",
   // Hàm gắn ảnh bắt HP001 để trả evidence_required. Nếu mã này lọt ra tới client, hợp đồng RPC đã hỏng.
   HP001: "internal_invariant",
+  // SQL hoàn tác bước ghi và trả state_changed. Nếu PZ001 thoát ra ngoài thì RPC đã mất bước xử lý này.
+  PZ001: "internal_invariant",
 };
 
 /** Mã của PostgREST (không phải SQLSTATE) — nằm cùng trường `code`. */

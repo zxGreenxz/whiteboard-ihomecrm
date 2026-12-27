@@ -15,7 +15,6 @@
 //             C  đọc trạng thái: đã ở đích thì xong, còn cũ thì chạy lại.
 //             D  tra đúng bản ghi theo mã do trình duyệt sinh hoặc ràng buộc duy nhất.
 //             van  chưa có cách tự đối chiếu: dùng hộp cảnh báo.
-//   silent    Không mở hộp cảnh báo (trang công khai). Dấu vẫn chặn như cũ cho tới khi nơi gọi có đối chiếu đúng.
 //   label     Tên việc để câu báo gọi được dấu cũ không lưu tên thao tác. Không chứa tên khách hay số tiền.
 //   legacyOnly  Namespace CHUNG của bản trước (đợt 5–6 tách khoá theo thao tác): không nơi nào ghi dấu mới, chỉ còn đọc
 //             dấu cũ qua `legacy` của nơi ghi mới. Dấu cũ không cho biết thuộc thao tác nào nên không đối chiếu tự động
@@ -38,8 +37,6 @@ export interface PendingStrategy {
   money: boolean;
   reconcile: PendingReconcile;
   label: string;
-  /** Không mở hộp cảnh báo cho namespace này: nơi ghi chạy tự động trên trang công khai, người xem không phải nhân viên. */
-  silent?: boolean;
   /** Namespace chung của bản trước: không ai ghi dấu mới, chỉ còn đọc dấu cũ (xem cột `legacyOnly` ở đầu tệp). */
   legacyOnly?: boolean;
 }
@@ -62,37 +59,25 @@ export const PENDING_STRATEGIES: Readonly<Record<string, PendingStrategy>> = {
   'room-deposit-receipt': tien('D', 'thu cọc theo phòng'), // Tra đúng phiếu của mã yêu cầu, gửi lại cùng mã khi chưa ghi.
   'deposit-create': tien('B', 'tạo cọc giữ chỗ'), // create_room_reservation_v1 khoá phòng rồi tra khoá; thưởng Sale ngoài vùng giữ dấu
   'period-fee-pay': tien('A', 'đóng phí kỳ'), // pay_period_fee khoá slot rồi đếm phiếu; gửi lại KHÔNG ép, "đã có phiếu" = đã ghi
-  'draft-fee-pay': tien('C', 'trả phiếu phí nháp'), // đọc trạng thái phiếu; pay_draft_fee_voucher khoá dòng, đòi còn nháp
-  'period-fee-cancel': tien('A', 'huỷ phiếu phí kỳ'), // cancel_period_fee khoá dòng; "đã bị hủy trước đó" khi gửi lại = xong
   'utility-pay': tien('A', 'đóng điện nước'), // pay_utility_bill khoá công tơ × tháng, trùng ⇒ 55000 kèm mã phiếu
-  'utility-cancel': tien('A', 'huỷ phiếu điện nước'), // như huỷ phiếu phí kỳ
   'special-fee-generate': tien('A', 'sinh phí đặc biệt'), // khoá theo kỳ, chỉ sinh ô còn thiếu (không trả kết quả cũ theo khoá)
   'reconciliation-propose': tien('B', 'đề nghị đối soát sổ'), // đợt 10a: propose_reconciliation nhận p_request_key, khoá sổ rồi giữ mã kèm băm nội dung; gửi lại ngay cùng mã; dấu bản trước: tra gần đúng một lần
   'invoice-cancel': tien('C', 'huỷ hoá đơn'), // huỷ hàng loạt (đợt 3) và huỷ lẻ (đợt 5) đọc trạng thái hoá đơn; cancel_invoice_with_credit_v1 khoá rồi trả noop
+  'invoice-loss': tien('D', 'xử lý nợ không thu hồi được'), // tra đúng mã đề nghị và hóa đơn, kiểm tra trạng thái khi xét duyệt
 
-  // Đợt 4: tạo khách, khách hẹn, bàn giao. Bốn dòng `khac` không còn ghi dấu mới (luật 5: không khoá dữ liệu không phải
+  // Đợt 4: tạo khách, bàn giao. Ba dòng `khac` không còn ghi dấu mới (luật 5: không khoá dữ liệu không phải
   // tiền); chỉ còn đọc MỘT LẦN dấu khoá chung bản trước để lại (`settleLegacyPending`), đối chiếu gần đúng rồi gỡ.
   'customer-create': khac('D', 'tạo khách hàng'), // mã khách do trình duyệt sinh, gửi lại cùng mã (khoá chính chặn khách thứ hai); xe hỏng = khách đã tạo, không dấu
   'customer-import': khac('D', 'nhập khách hàng từ Excel'), // mỗi dòng một mã khách; báo theo dòng; dòng chưa xong nhập lại đúng mã; bỏ dấu lồng với tạo khách
-  'useCreateLead': khac('D', 'tạo khách hẹn'), // như tạo khách
   'handover-create': tien('A', 'lập phiên bàn giao tiền'), // create_cash_handover khoá phiếu FOR UPDATE rồi đòi handover_id rỗng; đọc phiên của phiếu trước khi gửi
   'income-expense-type-create': khac('D', 'tạo loại thu chi'), // ràng buộc duy nhất (công ty, chiều, tên chuẩn hoá); trùng ⇒ trả loại đã có
 
   // Đợt 5: chuyển trạng thái phiếu, hoá đơn, bàn giao, chốt sổ. Ba dấu chung (`voucher-lifecycle`, `handover-lifecycle`,
   // `closing-request-lifecycle`) được tách theo thao tác; dòng của dấu chung giữ `van`: không ai ghi dấu mới ở đó, dấu
   // cũ không cho biết thuộc thao tác nào nên chặn đúng bản ghi đó qua hộp cảnh báo (`legacy` của nơi gọi mới).
-  'voucher-lifecycle': tienCu('duyệt, huỷ hoặc khôi phục phiếu thu chi'), // dấu chung bản trước của 7 thao tác phiếu; chỉ còn đọc
-  'voucher-approve': tien('A', 'duyệt phiếu'), // approve_pending_income_expense_checked_v1 khoá phiếu rồi trả `already`
-  'voucher-unapprove': tien('C', 'bỏ duyệt phiếu'), // unapprove_voucher không xét trạng thái hiện tại: so trạng thái trước khi bấm, chờ 2 phút
-  'voucher-cancel': tien('C', 'huỷ phiếu'), // thang huỷ cũ nhiều bước: đã hoàn tác mà chưa huỷ thì chỉ chạy bước huỷ
+  'voucher-lifecycle': tienCu('duyệt, huỷ hoặc khôi phục phiếu thu chi'), // dấu chung bản trước của mọi thao tác phiếu; chỉ còn đọc
   'voucher-restore': tien('C', 'khôi phục phiếu'), // restore_income_expense không khoá dòng: chỉ gửi lại sau 2 phút
   'voucher-verify': tien('A', 'cập nhật trạng thái đã kiểm'), // đợt 10c: verify_income_expense_v1(p_verified) khoá phiếu rồi so, đúng giá trị ⇒ {changed:false}; dấu bản trước (bật/tắt) vẫn đọc trạng thái, chờ 2 phút
-  'voucher-flex-cancel': tien('A', 'huỷ phiếu'), // cancel_income_expense_flex_v1 khoá phiếu rồi trả {changed:false}
-  'voucher-income-cancel': tien('A', 'huỷ phiếu thu'), // cancel_income_voucher_v1 khoá phiếu rồi trả {changed:false}
-  'voucher-v2-approve': tien('B', 'duyệt phiếu'), // khoá phiếu rồi tra mã yêu cầu (finance_v2_begin_canonical_op); nội dung đổi ⇒ đọc trạng thái
-  'voucher-v2-post': tien('B', 'ghi sổ phiếu'),
-  'voucher-v2-approve-post': tien('B', 'duyệt và ghi sổ phiếu'),
-  'voucher-v2-reverse': tien('B', 'hoàn tác ghi sổ phiếu'), // ngày ghi là hôm nay: qua ngày là nội dung khác ⇒ đọc trạng thái
   'handover-lifecycle': tienCu('xác nhận hoặc huỷ phiên bàn giao tiền'), // dấu chung bản trước của 4 thao tác bàn giao; chỉ còn đọc
   'handover-confirm': tien('C', 'xác nhận nhận bàn giao'), // bốn hàm bàn giao khoá phiên FOR UPDATE rồi mới xét trạng thái
   'handover-cancel-request': tien('C', 'xin huỷ phiên bàn giao'),
@@ -128,10 +113,10 @@ export const PENDING_STRATEGIES: Readonly<Record<string, PendingStrategy>> = {
   'profit-unlock': tien('B', 'mở khoá lợi nhuận'), // mã máy chủ suy từ mã của dấu; dấu bản trước (mã ngẫu nhiên) ⇒ hộp cảnh báo
   'profit-reset': tien('B', 'đặt lại lợi nhuận'),
 
-  // Đợt 7: hợp đồng, chuyển khách hẹn, tạm trú (chuyển phòng ở dòng `contract-notice-transition` của khối đợt 6). Sửa hợp
+  // Đợt 7: hợp đồng, tạm trú (chuyển phòng ở dòng `contract-notice-transition` của khối đợt 6). Sửa hợp
   // đồng dùng kho riêng `contractEditWorkflow.ts` (cách A, nối hộp cảnh báo chung), không nằm ở sổ này; đợt 10b: bước dịch vụ
-  // của nó là MỘT giao dịch (replace_contract_services_v1, pha `reconciling` như phần khách). Dấu chuyển khách hẹn
-  // bản trước (`lead-conversion`) chỉ còn được hộp chuyển khách hẹn đọc một lần; `tenant-legacy-create` bỏ cùng hook chết.
+  // của nó là MỘT giao dịch (replace_contract_services_v1, pha `reconciling` như phần khách). Dấu
+  // `lead-conversion` bỏ cùng trang Khách hẹn (22/12/2026); `tenant-legacy-create` bỏ cùng hook chết.
   'contract-signing': tien('B', 'ký hợp đồng'), // sign_and_checkin_contract_draft_v1 khoá phòng + công ty + nháp rồi tra lần ký theo nháp (một lần ký mỗi nháp)
   'contract-excel-import': tien('D', 'nhập hợp đồng từ Excel'), // dòng chưa rõ: tra hợp đồng hiệu lực của phòng (contracts_one_active_per_room_uq); mỗi dòng độc lập
   'residence-registration-save': khac('A', 'lưu mã hồ sơ tạm trú'), // upsert theo (công ty, mã hồ sơ), không ghi dấu mới; dấu bản trước gỡ sau lần lưu kế tiếp
@@ -143,10 +128,6 @@ export const PENDING_STRATEGIES: Readonly<Record<string, PendingStrategy>> = {
   'public-room-admin': khac('A', 'lưu link và cài đặt phòng công khai'), // link: không dấu; tạo chưa rõ ⇒ lần sau tìm link vừa tạo (báo mã), thu hồi chưa rõ ⇒ đọc lại trạng thái rồi gửi; nhãn gửi đã cắt (btrim chỉ cắt dấu cách). Cài đặt (usePublicRoomSettings) giữ dấu, chạy lại theo CAS
   'customer-update': khac('A', 'cập nhật khách hàng'), // sửa theo mã; xe chưa có mã khớp xe hiện có theo biển số chuẩn hoá khi lưu lại; xe dở = khách đã cập nhật, lưu lại
   'customer-delete': khac('C', 'xoá khách hàng'), // đọc deleted_at trước; soft_delete_customer khoá khách còn sống, 42501 + đã xoá = thành công
-  'useUpdateLead': khac('A', 'cập nhật khách hẹn'), // sửa theo mã; khớp 0 dòng = PGRST116, từ chối rõ
-  'useDeleteLead': khac('A', 'xoá khách hẹn'), // xoá mềm dòng còn sống; khớp 0 dòng ⇒ settleZeroRowDelete
-  'lead-activity-create': khac('D', 'thêm hoạt động khách hẹn'), // mã do trình duyệt sinh (insertWithClientId), bấm lại cùng nội dung gửi đúng mã cũ (nhớ theo tab)
-  'lead-activity-delete': khac('A', 'xoá hoạt động khách hẹn'), // xoá theo mã; khớp 0 dòng ⇒ settleZeroRowDelete
   'useUpdateMeterReading': khac('A', 'cập nhật chỉ số'), // UPDATE thẳng bảng, đặt giá trị tuyệt đối, chỉ trigger BEFORE; hoá đơn chỉ đọc chỉ số lúc lập
   'useDeleteMeterReading': khac('A', 'xoá chỉ số'), // xoá mềm dòng còn sống; khớp 0 dòng ⇒ settleZeroRowDelete
   'useBulkDeleteMeterReadings': khac('A', 'xoá chỉ số hàng loạt'), // mã thiếu trong biên nhận được đọc lại; mã lạ = chưa rõ
@@ -164,7 +145,7 @@ export const PENDING_STRATEGIES: Readonly<Record<string, PendingStrategy>> = {
   'income-expense-template-delete': khac('A', 'xoá mẫu in thu chi'), // xoá mềm mẫu còn sống; khớp 0 dòng ⇒ đọc lại
   'income-expense-template-default': khac('C', 'đặt mẫu in thu chi mặc định'), // mỗi lần đọc nhóm mẫu, chỉ làm phần còn thiếu; không ghi dấu
   'voucher-recurring-stop': khac('A', 'ngừng lặp phiếu'), // ie_stop_recurring_v1 khoá phiếu FOR UPDATE, đã dừng ⇒ changed:false; không ghi dấu
-  'voucher-recurring-generate': tien('A', 'sinh phiếu định kỳ'), // generate_recurring_vouchers chỉ sinh kỳ chưa có phiếu con (uniq_ie_repeat_child_date); giữ dấu, gửi lại ngay
+  'voucher-recurring-generate': tien('A', 'sinh phiếu định kỳ'), // Khoá phiếu gốc và giữ chỗ theo kỳ trong recurring_voucher_periods, gửi lại ngay.
   'voucher-kqkd': tien('A', 'đổi cờ KQKD của phiếu bỏ cọc'), // set_forfeit_voucher_kqkd_v1 khoá phiếu rồi so cờ, đã đúng ⇒ changed:false; giữ dấu, gửi lại ngay
   'auto-approve-threshold': khac('A', 'lưu ngưỡng tự duyệt phiếu'), // set_ie_auto_approve_threshold_v1 upsert tuyệt đối theo công ty; không ghi dấu
   'receiving-personal': khac('A', 'lưu sổ tiền mặt riêng'), // set_personal_cash_book_v1 khoá công ty + dòng hiệu lực, chỉ đổi khi khác; không ghi dấu
@@ -173,10 +154,10 @@ export const PENDING_STRATEGIES: Readonly<Record<string, PendingStrategy>> = {
   'profit-manager-save': khac('D', 'lưu quản lý và lương điều hành'), // sửa: A (hồ sơ theo mã, xoá rồi tạo lại cả bộ quy tắc); thêm: tra theo tài khoản (profit_managers.auth_user_id duy nhất); không ghi dấu
   'shareholder-save': khac('D', 'lưu cổ đông'), // bỏ dấu lồng; sửa theo mã (A), thêm tra theo tài khoản (shareholders.auth_user_id duy nhất)
 
-  // Đợt 9: tạo mới ở màn thiết lập, nhập Excel, Quay số. Dòng `khac` của đường TẠO không ghi dấu mới (luật 5): mã do trình
+  // Đợt 9: tạo mới ở màn thiết lập, nhập Excel. Dòng `khac` của đường TẠO không ghi dấu mới (luật 5): mã do trình
   // duyệt sinh (`createRecordOnce`), bấm lại sau một lần chưa rõ gửi lại đúng mã nên khoá chính chặn bản thứ hai; dấu khoá
-  // chung bản trước (`create`, `new`…) gỡ sau lần tạo xong. Bốn dòng còn giữ dấu (nhập Excel thu chi, nhập / ghi chỉ số hàng
-  // loạt, quay số) có hàm đối chiếu luôn kết luận được.
+  // chung bản trước (`create`, `new`…) gỡ sau lần tạo xong. Ba dòng còn giữ dấu (nhập Excel thu chi, nhập / ghi chỉ số hàng
+  // loạt) có hàm đối chiếu luôn kết luận được. Hai dòng `lucky-*` bỏ cùng trang Quay số (23/12/2026).
   'room-create': khac('D', 'tạo phòng'), // tên duy nhất trong toà (idx_rooms_unique_name_per_building): trùng phòng KHÁC ⇒ tra theo tên, báo mã
   'meter-create': khac('D', 'tạo công tơ'), // duy nhất (user_id, code): trùng công tơ khác ⇒ tra theo mã, báo mã
   'building-create': khac('D', 'tạo toà nhà'), // trigger chỉ đặt user_id; sinh phạm vi quyền AFTER ON CONFLICT DO NOTHING
@@ -184,7 +165,6 @@ export const PENDING_STRATEGIES: Readonly<Record<string, PendingStrategy>> = {
   'building-owner-form-save': khac('A', 'lưu toà nhà và chủ sở hữu'), // sửa theo mã; save_building_legal_owner khoá toà rồi upsert
   'vehicle-create': khac('D', 'tạo xe'), // khoá nhận dạng theo biển số chuẩn hoá + khách
   'asset-create': khac('D', 'tạo tài sản'),
-  'asset-handover-create': khac('D', 'tạo biên bản bàn giao tài sản'),
   'asset-movement-create': khac('D', 'ghi di chuyển tài sản'), // không trigger AFTER, không bước đổi phòng ở trình duyệt
   'asset-maintenance-create': khac('D', 'tạo phiếu bảo trì tài sản'),
   'service-create': khac('D', 'tạo dịch vụ'), // toà áp dụng đồng bộ theo phần chênh trên đúng dịch vụ đã tạo; nguyên tử ở đợt 10
@@ -196,10 +176,6 @@ export const PENDING_STRATEGIES: Readonly<Record<string, PendingStrategy>> = {
   'voucher-excel-import': tien('D', 'nhập thu chi từ Excel'), // giữ dấu: mỗi dòng mang mã phiếu do trình duyệt sinh + mã yêu cầu `<lượt>:<dòng>` (đợt 10a: ie_compat_insert_keyed_v1), tra theo mã phiếu rồi theo mã yêu cầu; ảnh chụp trước đợt 10a tra gần đúng ⇒ «có thể đã ghi», không tự gửi lại
   'useImportMeterReadings': khac('B', 'nhập chỉ số từ Excel'), // record_meter_readings_v2 khoá toà rồi mới tra mã; một mã cho mỗi nhóm toà + ngày, gửi lại ngay cùng mã
   'useBulkCreateMeterReadings': khac('B', 'tạo chỉ số hàng loạt'), // gửi lại ngay cùng khoá; 23505 (mã đã dùng với nội dung khác) = lần trước đã ghi
-  // Viết thẳng, KHÔNG trải (`...khac(...)`): phép trải ở cấp tệp làm Rollup coi cả sổ là có tác dụng phụ, nên mọi chunk dính tới
-  // bộ chống ghi trùng phải nạp riêng sổ này (đợt 8 đo: chunk sổ tách riêng, bảng nạp trước của chunk entry vượt ngưỡng).
-  'lucky-public-draw': { money: false, reconcile: 'C', label: 'quay số', silent: true }, // lucky_draw_v1 khoá sự kiện FOR UPDATE rồi mới xét «đã quay»: đọc trạng thái, đã quay ⇒ nhận, chưa quay ⇒ gửi lại
-  'lucky-admin': khac('C', 'thao tác quản trị Quay số'), // chỉ lệnh quay giữ dấu (khoá draw:<sự kiện>, ba hàm quay khoá sự kiện rồi mới xét); 7 thao tác khác không ghi dấu, gỡ dấu chung bản trước
 
   // Đợt 11 (siết gate: thao tác tiền không còn `van`): bảy dòng «đã đúng theo plan» được xác nhận lại bằng thân hàm đang chạy
   // trên production (27/11/2026, md5 replace(prosrc, chr(13), '')). Mọi hàm khoá công ty (lock_org_for_decision_v1, FOR NO KEY
@@ -208,10 +184,32 @@ export const PENDING_STRATEGIES: Readonly<Record<string, PendingStrategy>> = {
   'profit-ledger-advance': tien('B', 'ghi tạm ứng lợi nhuận'), // shareholder_profit_advance_v1 0e180034: khoá rồi claim canonical_write_operations (ON CONFLICT + FOR UPDATE)
   'profit-ledger-settle': tien('B', 'chốt chi lợi nhuận'), // shareholder_profit_settle_v1 1674838b; SETTLE_CHANGED / SETTLE_NOTHING ném SAU bước claim ⇒ chứng minh chưa ghi
   'profit-ledger-settle-void': tien('B', 'huỷ chốt chi lợi nhuận'), // shareholder_profit_settlement_void_v1 5ebbf3ed
-  'profit-ledger-cancel': tien('B', 'huỷ khoản trong sổ lợi nhuận'), // profit_ledger_payout_cancel_v1 a990969e: khoá phiếu + công ty rồi claim; đã huỷ ⇒ changed:false
   'profit-ledger-marker': tien('B', 'đặt mốc sổ lợi nhuận'), // profit_ledger_set_marker_v1 99bf06d8 → app_private.profit_ledger_tao_set_marker_v1 6f68c04a
   'profit-ledger-salary-resolve': tien('B', 'xử lý lương trong sổ lợi nhuận'), // profit_ledger_salary_resolve_v1 0d835486: khoá công ty, tra FOR UPDATE, khoá chính chặn cuối
   'shared-fund': tien('B', 'ghi quỹ chung'), // quỹ chung: shared_fund_record_source_v1 / _distribute_v1 → shared_fund_write_v1 ead505a2, opening_advance 4df84bf1 (đối chiếu shared_fund_state_v1 theo người + mã); quỹ góp theo nhà: house_pool_activate_v1 966004d1 / _return_v1 4b1b8a74 (đợt 11: chưa thấy biên nhận ⇒ gửi lại ngay cùng mã)
+
+  // Một đường thu chi (25/12/2026): mỗi thao tác tiền trên phiếu một cửa máy chủ, mọi màn dùng chung hook ở src/hooks/thu-chi.
+  // Các cửa khoá phiếu (trả lương: khoá công ty) TRƯỚC rồi mới tra mã yêu cầu, nên gửi lại cùng mã ngay cũng không ghi hai
+  // lần; nội dung đổi ⇒ đọc trạng thái phiếu.
+  'thu-chi-chi': tien('B', 'chi phiếu'),
+  'thu-chi-chi-nhieu': tien('B', 'chi nhiều phiếu'), // khoá nghiệp vụ = tập mã phiếu; cùng thành hoặc cùng không
+  'thu-chi-hoan-tac': tien('B', 'hoàn tác phiếu'),
+  'thu-chi-huy': tien('B', 'huỷ phiếu'), // đã huỷ ⇒ coi là xong, không gửi
+  'thu-chi-sua': tien('B', 'sửa phiếu'), // so phiên bản phiếu dưới khoá; mã gửi đi gồm cả dấu nội dung ⇒ luôn gửi lại được ngay
+  'thu-chi-tra-luong': tien('B', 'trả lương'), // máy chủ không chặn phiếu lương thứ hai trong kỳ ⇒ luôn gửi lại cùng mã, không cho đổi nội dung
+  'thu-chi-chuyen-so': tien('B', 'chuyển tiền'), // khoá nghiệp vụ = sổ đi; máy chủ khoá công ty rồi tra mã, gửi lại cùng mã
+  // Dấu của các nút đã gỡ cùng ngày: không nơi nào ghi mới, không chặn nút mới. Quét nền đọc trạng thái phiếu rồi gỡ
+  // (`VOUCHER_PENDING_SWEEP`); xoá được khi không còn máy nào mang dấu bản trước.
+  'voucher-approve': tien('C', 'duyệt phiếu'),
+  'voucher-v2-approve': tien('C', 'duyệt phiếu'),
+  'voucher-unapprove': tien('C', 'bỏ duyệt phiếu'),
+  'voucher-v2-post': tien('C', 'ghi nhận thu/chi'),
+  'voucher-v2-approve-post': tien('C', 'duyệt và ghi nhận thu/chi'),
+  'voucher-v2-reverse': tien('C', 'hoàn tác thu/chi'),
+  'voucher-cancel': tien('C', 'huỷ phiếu'),
+  'voucher-flex-cancel': tien('C', 'huỷ phiếu'),
+  'voucher-income-cancel': tien('C', 'huỷ phiếu thu'),
+  'profit-ledger-cancel': tien('C', 'huỷ khoản trong sổ lợi nhuận'),
 
   // Đã đúng theo plan (không phải tiền): không đợt nào sửa nơi gọi; vẫn khai `van` cho tới khi được xác nhận lại
   'residence-dossier-upload': khac('van', 'tải ảnh hồ sơ tạm trú'),

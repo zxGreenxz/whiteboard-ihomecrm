@@ -1,5 +1,5 @@
-import { useState, useMemo, useCallback, lazy, Suspense } from 'react';
-import { toast } from 'sonner';
+import { useState, useMemo, useCallback, Suspense } from 'react';
+import { lazyPhonePage } from '@/lib/lazyWithRetry';
 import { Search, Car, SlidersHorizontal } from 'lucide-react';
 import MainLayout from '@/components/layout/MainLayout';
 import { Input } from '@/components/ui/input';
@@ -12,7 +12,7 @@ import { useIsMobile, usePhoneViewport } from '@/hooks/use-mobile';
 import { useVehicles } from '@/hooks/useVehicles';
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import { useMyBuildingScope } from '@/hooks/useMyBuildingScope';
-import VehicleListToolbar, { type ViewMode } from '@/components/vehicles/VehicleListToolbar';
+import VehicleListToolbar from '@/components/vehicles/VehicleListToolbar';
 import VehicleListTable from '@/components/vehicles/VehicleListTable';
 import VehicleFormDialog from '@/components/vehicles/VehicleFormDialog';
 import DeleteVehicleDialog from '@/components/vehicles/DeleteVehicleDialog';
@@ -22,7 +22,7 @@ import type { VehicleWithRelations, VehicleFilters } from '@/types/vehicle';
 
 const EMPTY_FILTERS: VehicleFilters = { vehicle_type: 'MOTORBIKE' };
 
-const VehiclesMobilePage = lazy(() => import('./VehiclesMobilePage'));
+const VehiclesMobilePage = lazyPhonePage(() => import('./VehiclesMobilePage'));
 
 // Mobile (≤767px): màn hình app full-screen riêng (khởi tạo đồng bộ → không nháy
 // bảng desktop). Desktop giữ nguyên bên dưới.
@@ -42,7 +42,6 @@ function VehiclesDesktopPage() {
   // State
   const isMobile = useIsMobile();
   const [searchQuery, setSearchQuery] = usePersistedState('flt:vehicles:search', '');
-  const [viewMode, setViewMode] = useState<ViewMode>('list');
   const [formDialogOpen, setFormDialogOpen] = useState(false);
   const [selectedVehicle, setSelectedVehicle] = useState<VehicleWithRelations | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -96,14 +95,6 @@ function VehiclesDesktopPage() {
     setDeleteDialogOpen(true);
   }, []);
 
-  const handleExport = useCallback(() => {
-    toast.info('Xuất danh sách phương tiện — tính năng đang phát triển');
-  }, []);
-
-  const handleImport = useCallback(() => {
-    toast.info('Nhập danh sách phương tiện — tính năng đang phát triển');
-  }, []);
-
   const handlePrint = useCallback(() => {
     window.print();
   }, []);
@@ -149,11 +140,7 @@ function VehiclesDesktopPage() {
           </div>
           <VehicleListToolbar
             onAdd={handleAdd}
-            onExport={handleExport}
-            onImport={handleImport}
             onPrint={handlePrint}
-            viewMode={viewMode}
-            onViewModeChange={setViewMode}
           />
         </div>
 

@@ -4,6 +4,9 @@ import {
   canFinish,
   canReopen,
   isOverdue,
+  splitDayResults,
+  vnMinuteAt,
+  reminderAt,
   type WorkDay,
   type Item,
   reviewTicket,
@@ -46,6 +49,33 @@ describe("Công việc và Hôm nay dùng cùng phiếu", () => {
     expect(list([job({ deadline: "2026-12-31T16:59:59Z" })])[0].day).toBe(
       "2026-12-31",
     );
+  });
+  it("hai lần cập nhật trong cùng phút nhắc dùng chung mốc, không đánh rơi mốc sau", () => {
+    const rule = { freq: "daily" as const, step: 1, slot: 1, first_min: 480, gap: 10, times: 2 };
+    const times = ["07:59:59", "08:00:13", "08:00:43", "08:01:00", "08:10:11"];
+    const marks = times.map((t) => reminderAt(rule, vnMinuteAt(new Date(day + "T" + t + "+07:00"))));
+    expect(marks).toEqual([null, 480, 480, null, 490]);
+    expect(new Set(marks.filter((minute) => minute !== null)).size).toBe(2);
+  });
+  it("so hạn theo giờ Việt Nam trên cả hai tab, giữ nguyên giây và mốc cuối ngày", () => {
+    const at = (t: string) => vnMinuteAt(new Date(day + "T" + t + "+07:00"));
+    for (const exchange of [true, false]) {
+      const row = list([job({deadline: day + "T10:00:00Z"})], exchange)[0];
+      expect(row.detail).toContain("17:00");
+      expect(isOverdue(row, day, at("17:00:00"))).toBe(false);
+      expect(isOverdue(row, day, at("17:00:01"))).toBe(true);
+      expect(isOverdue(list([job()], exchange)[0], day, 1439)).toBe(false);
+      const end = list([job({deadline:day+"T16:59:59.999Z"})],exchange)[0];
+      expect(isOverdue(end,day,at("23:59:59"))).toBe(false);
+    }
+  });
+  it.each(["2026-12-31","2027-01-02"])("xong khác ngày hẹn %s chỉ tính một lần, giữ liên kết phiếu", due => {
+    const t = job({status:"COMPLETED",deadline:due+"T03:00Z",completion_time:day+"T02:00Z"});
+    const view = (d:string) => splitDayResults(workRows(undefined,[t],"staff",d,day,false),d);
+    expect(view(due).current).toHaveLength(0);
+    expect(view(due).references[0].ticket).toBe(t);
+    expect(view(day).current).toHaveLength(1);
+    expect(view(day).references).toEqual([]);
   });
   it("đổi người thì bỏ khỏi việc của tôi, người tạo còn thấy trong Giao Nhận", () => {
     const next = job({ assignee_id: "other" });
@@ -264,5 +294,8 @@ describe("Hai trạng thái giao nhận", () => {
     expect(workRows(data, [], "staff", prev, day, false)).toHaveLength(1);
     data.items[0].happened = "2026-12-31T17:15:00Z";
     expect(workRows(data, [], "staff", day, day, false)).toHaveLength(1);
+    const original = workRows(data, [], "staff", prev, day, false);
+    expect(splitDayResults(original,prev).current).toHaveLength(0);
+    expect(splitDayResults(original,prev).references).toHaveLength(1);
   });
 });

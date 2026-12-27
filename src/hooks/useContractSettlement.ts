@@ -2,7 +2,7 @@
 // useContractSettlement — READ MODEL của khu "Hợp đồng & quyết toán".
 //
 // ── DANH SÁCH DO PHIẾU DẪN DẮT ──────────────────────────────────────────────
-// Chủ đã chốt: phiếu vào từ trang Thu chi, khu này chỉ rà soát → duyệt → chi.
+// Chủ đã chốt: phiếu vào từ trang Thu chi, khu này chỉ rà soát rồi chi.
 // Vì thế nguồn sự thật của danh sách là bảng `income_expenses`, KHÔNG phải nguồn
 // nghiệp vụ (hợp đồng, hồ sơ thanh lý). Nguồn nghiệp vụ chỉ cấp SỐ CĂN CỨ để
 // đối chiếu, không sinh dòng nào.
@@ -634,7 +634,7 @@ export function useContractSettlement(a: UseContractSettlementArgs) {
         commissionKind: v.commission_kind ?? null,
         basis: basisOf(v, kind),
         validationState,
-        status: settlementStatusOf(v.approval_status, v.posting_status),
+        status: settlementStatusOf(v.approval_status, v.posting_status, v.posting_mode),
         approvalStatus: v.approval_status,
         postingStatus: v.posting_status,
         postingMode: v.posting_mode,

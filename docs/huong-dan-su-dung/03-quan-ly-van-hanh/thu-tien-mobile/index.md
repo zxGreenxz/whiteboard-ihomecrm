@@ -38,14 +38,14 @@ Nếu kỳ/toà đang chọn không có hoá đơn, màn hiện **Không có ho�
 
 **Bước 3**: Ở phần thu cuối trang, chọn hình thức (`TM` / `TK` / `TT`), nhập số tiền; TM luôn vào **Sổ tiền mặt riêng của người thu**, TK/TT chọn **Sổ nhận tiền**. Có thể thêm dòng để chia nhiều hình thức. Nhập **Tiền thối** hoặc tích **Nợ khách (trừ kỳ sau)** nếu khách đưa dư, chọn **Ngày thanh toán** và đính **Ảnh chứng từ** (bấm chọn, kéo thả hoặc Ctrl+V).
 
-**Bước 4**: Bấm nút xanh **Thu …** ở cuối màn. Nếu hoá đơn vừa có khoản thu **cùng số tiền trong 30 phút**, hệ thống hỏi **Có thể đang thu trùng** — chọn **Không thu** hoặc thu tiếp. Thu xong, ô phòng chuyển sang **Đủ** (hoặc giảm số còn lại khi thu một phần).
+**Bước 4**: Bấm nút xanh **Thu …** ở cuối màn. Nếu khách đưa dư từ 1.000.000 đ, hãy đối chiếu số tiền trong hộp **Kiểm tra số tiền khách đưa** rồi chọn **Sửa lại** nếu nhập nhầm hoặc xác nhận nếu đúng. Nếu hoá đơn vừa có khoản thu **cùng số tiền trong 30 phút**, hệ thống hỏi **Có thể đang thu trùng** — chọn **Không thu** hoặc thu tiếp. Thu xong, ô phòng chuyển sang **Đủ** (hoặc giảm số còn lại khi thu một phần).
 
 ::: tip Thu nhanh bằng nút THU trên ô
 Bấm **THU** ngay trên ô phòng mở bàn phím gọn: **Khách trả** điền sẵn đúng số còn phải thu (nút **Thu đủ …**), có phím tắt **500k / 1tr / 2tr / Xóa**. Gõ số nhỏ hơn để thu một phần; gõ số lớn hơn thì chọn thối lại hoặc **Nợ khách (trừ kỳ sau) thay vì thối lại**. Bàn phím nhanh ghi bằng tiền mặt.
 :::
 
 ::: info Một hoá đơn — một giao dịch nguyên tử
-Mọi dòng TM/TK/TT của một lần thu được ghi cùng nhau: hoặc tất cả thành công, hoặc không dòng nào được lưu. Phiếu thu tạo ra đã ở trạng thái duyệt, nhưng tiền chỉ coi là vào sổ quỹ khi phiếu ở trạng thái **Đã Thu** (đã ghi sổ); đối chiếu ở [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/) trước khi bàn giao.
+Mọi dòng TM/TK/TT của một lần thu được ghi cùng nhau: hoặc tất cả thành công, hoặc không dòng nào được lưu. Tiền chỉ coi là vào sổ quỹ khi phiếu thu là **Đã thu**; đối chiếu ở [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/) trước khi bàn giao.
 :::
 
 ## Thu nhiều phòng
@@ -73,7 +73,7 @@ Nếu chọn nhầm tiền, sổ hoặc hoá đơn, dùng **Hoàn tác** rồi g
 ## Tiền cọc và tiền thừa
 
 - Phần cọc và phần doanh thu được phân bổ trong cùng lần thu, không tạo một phiếu cọc tách rời.
-- Tiền khách trả dư giữ làm **Nợ khách** của hợp đồng và trừ vào hoá đơn kỳ sau; báo cáo [Tiền thừa](/03-quan-ly-van-hanh/tien-thua/) là báo cáo cũ, không phải số dư credit chuẩn.
+- Tiền khách trả dư giữ làm **Nợ khách** của hợp đồng và trừ vào hoá đơn kỳ sau.
 
 ## Thử trực tiếp trên sandbox
 

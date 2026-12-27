@@ -2,6 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { friendlyError } from '../friendlyError';
 
 describe('safe operation feedback', () => {
+  it.each(['CASHBOOK_CLOSED', 'PROFIT_LOCKED', 'HANDOVER_LOCKED'])('bỏ đúng mã khoá %s khỏi câu báo', prefix => {
+    const error = { code: 'P0001', message: `[${prefix}] Kỳ đã khoá.` };
+    expect(friendlyError({ cause: error })).toMatchObject({
+      description: 'Kỳ đã khoá.', recovery: 'correct-fields', outcome: 'failure',
+    });
+  });
+  it.each(['[OTHER_LOCKED] secret', 'SQL secret [CASHBOOK_CLOSED] chi tiết'])('không chuyển tiếp lỗi kỹ thuật %s', message => {
+    expect(friendlyError({ code: 'P0001', message }).description).not.toContain('secret');
+  });
   it.each([500,502,503,504])('treats HTTP %s without transport words as an unconfirmed result', status => {
     const result = friendlyError({status,message:'Internal Server Error'}, 'Chưa thu tiền', {operation:'thu tiền',financial:true});
     expect(result.outcome).toBe('unknown');

@@ -1,4 +1,6 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
+import { useOrganization } from '@/contexts/OrganizationContext';
 import { Button } from '@/components/ui/button';
 import { LoadingState } from '@/components/loading/LoadingState';
 import { useContractExitCases } from '@/hooks/useContractExitCases';
@@ -8,6 +10,7 @@ import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { canUse } from '@/lib/permissionPages';
 import type { ContractWithRelations } from '@/types/contract';
 import { EXIT_KIND_LABELS } from './ContractReturnStep';
+import { DepositComparison, useComparedContract } from './DepositComparison';
 import { TerminateDialog } from './TerminateDialog';
 import { ContractMeterBoundaryPanel } from './ContractMeterBoundaryPanel';
 import { ExitCommissionDialog } from './ExitCommissionForm';
@@ -19,8 +22,11 @@ import { forfeitCreditReceiptText } from '@/lib/contractExitCases';
 
 const vnd = (value: number) => new Intl.NumberFormat('vi-VN').format(value);
 
-export function ContractExitCasePanel({ contract }: { contract: ContractWithRelations }) {
+export function ContractExitCasePanel({ contract: original }: { contract: ContractWithRelations }) {
+  const comparison = useComparedContract(original);
+  const { contract } = comparison;
   const query = useContractExitCases({ contractId: contract.id, limit: 1 });
+  const { organization, selectedOrganizationId } = useOrganization();
   const { data: permissions } = useMyPermissions();
   const [open, setOpen] = useState(false);
   const [resumeDraft, setResumeDraft] = useState(false);
@@ -47,11 +53,19 @@ export function ContractExitCasePanel({ contract }: { contract: ContractWithRela
       {exitCase.state === 'PENDING' && canSettle && <div className="flex flex-col items-end gap-1">
         {draft && <p className="text-xs text-sky-800">Có nháp · lưu {draftSavedBy(draft)}</p>}
         <div className="flex flex-wrap justify-end gap-2">
-          {draft && <Button onClick={() => { setResumeDraft(true); setOpen(true); }}>Mở bản nháp</Button>}
-          <Button variant={draft ? 'outline' : 'default'} onClick={() => { setResumeDraft(false); setOpen(true); }}>Quyết toán hồ sơ này</Button>
+          {draft && <Button disabled={comparison.saving} onClick={() => { setResumeDraft(true); setOpen(true); }}>Mở bản nháp</Button>}
+          <Button disabled={comparison.saving} variant={draft ? 'outline' : 'default'} onClick={() => { setResumeDraft(false); setOpen(true); }}>Quyết toán hồ sơ này</Button>
         </div>
       </div>}
     </div>
+    {pendingCase && !open && !earlyQuery.isLoading && !earlyQuery.isError &&
+      <DepositComparison {...comparison} returned supportAmount={earlyTerms?.support_amount} />}
+    {exitCase.state === 'PENDING' && (
+      organization?.memberType === 'OWNER' && organization.id === selectedOrganizationId && organization.id === exitCase.organization_id
+        ? <Link className="inline-block text-sm font-semibold text-teal-800 underline"
+            to={`/my-day/so-ngay?tab=crews&org=${organization.id}&exit=${exitCase.id}`}>Kiểm tra thanh lý nhầm</Link>
+        : <p className="text-xs text-muted-foreground">Nếu ghi nhầm trả phòng, liên hệ chủ công ty để kiểm tra trước khi quyết toán.</p>
+    )}
     <div className="text-sm"><p>Loại ban đầu: <strong>{EXIT_KIND_LABELS[exitCase.initial_kind]}</strong></p>
       <p>Loại hiện tại: <strong>{EXIT_KIND_LABELS[exitCase.current_kind]}</strong></p>
       {earlyTerms && <p>Trường hợp: <strong>{EARLY_REASON_LABELS[earlyTerms.early_reason]}</strong>

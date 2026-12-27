@@ -1,6 +1,6 @@
 import { JobMaterials } from "./JobMaterials";
+import { JobAttachmentLink } from "./JobAttachmentLink";
 import { QueryRegion } from '@/components/errors/QueryRegion';
-import { actionErrorMessage } from '@/lib/actionFeedback';
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
@@ -13,11 +13,9 @@ import {
 import { Button } from "@/components/ui/button";
 import { Camera, Clock, Loader2, MapPin } from "lucide-react";
 import { toast } from "sonner";
-import { useAuth } from "@/hooks/useAuth";
 import { useCompleteJob } from "@/hooks/useJobs";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { useAcceptanceGeofenceConfig } from "@/hooks/useAcceptanceGeofence";
-import { uploadFile } from "@/lib/storage";
 import { StorageImage } from "@/components/ui/storage-image";
 import JobCaptureCamera, {
   type JobCaptureResult,
@@ -25,6 +23,9 @@ import JobCaptureCamera, {
 import { awardAndNotifyJobBonus } from "@/lib/salaryBonusNotify";
 import { jsonProp } from "@/lib/jsonValue";
 import { v5TickFromJob } from "@/hooks/useV5TickFromJob";
+import { useJobFacts, useWorkSwitches } from "@/hooks/staff-day/useJobRules";
+import { jobPhotoPath, needsServerComplete } from "@/lib/jobRules";
+import JobStepCapture from "@/components/tasks/JobStepCapture";
 import type { JobWithRelations } from "@/types/jobs";
 
 interface TaskCompleteDialogProps {
@@ -59,7 +60,6 @@ export default function TaskCompleteDialog({
   job,
   onSuccess,
 }: TaskCompleteDialogProps) {
-  const { data: authUser } = useAuth();
   const queryClient = useQueryClient();
   const completeJob = useCompleteJob({ silent: true });
   const isMobile = useIsMobile();
@@ -72,6 +72,10 @@ export default function TaskCompleteDialog({
   const [savedPhoto, setSavedPhoto] = useState<string | null>(null);
   const [outcomeMessage, setOutcomeMessage] = useState<string | null>(null);
   const [outcomeBlocked, setOutcomeBlocked] = useState(false);
+  // Đợt 2a: công tắc bật ⇒ việc máy giao / loại việc có bước bấm Xong qua máy chủ. Công tắc tắt ⇒ không đọc gì thêm.
+  const switches = useWorkSwitches();
+  const facts = useJobFacts(job?.id, open && switches.postpone);
+  const serverMode = switches.postpone ? (facts.data ? needsServerComplete(facts.data) : null) : false;
 
   useEffect(() => {
     if (open) {
@@ -83,7 +87,7 @@ export default function TaskCompleteDialog({
       setOutcomeMessage(null);
       setOutcomeBlocked(false);
     }
-  }, [open]);
+  }, [open, job?.id]);
 
   // Đồng hồ chạy để mốc hiển thị không bị "đứng hình" khi dialog mở lâu.
   useEffect(() => {
@@ -96,26 +100,33 @@ export default function TaskCompleteDialog({
 
   const existingAttachments = job.attachments ?? [];
 
-  // Chụp ảnh xong (xác nhận "Dùng ảnh này") → upload + HOÀN THÀNH luôn.
+  // Sau khi máy chủ nhận Xong (đường cũ hay complete_job_v1): thưởng rồi ngày công, đúng thứ tự cũ để lương không đổi.
+  const afterCompleted = async () => {
+    setFinished(true);
+    setCameraOpen(false);
+    const followups = await Promise.allSettled([
+      awardAndNotifyJobBonus(job.id, { throwOnError: true }),
+      v5TickFromJob(job.id, { throwOnError: true }),
+    ]);
+    void queryClient.invalidateQueries({ queryKey: ["notifications"] });
+    void queryClient.invalidateQueries({ queryKey: ["v5-my-day-summary"] });
+    void queryClient.invalidateQueries({ queryKey: ["v5-my-missions"] });
+    const missing = followups.flatMap((result, index) => result.status === 'rejected' ? [index === 0 ? 'thưởng' : 'ngày công'] : []);
+    if (missing.length) {
+      setOutcomeBlocked(true);
+      setOutcomeMessage(`Đã ghi nhận hoàn thành công việc ${job.code || job.id} và lưu ảnh. Chưa xác nhận được ${missing.join(' và ')}. Kiểm tra bảng lương/ngày công; không hoàn thành lại công việc.`);
+      return;
+    }
+    toast.success(`Đã ghi nhận hoàn thành công việc ${job.code || job.title}.`);
+  };
+
+  // Camera đã nhận biên nhận tải ảnh. Lúc này mới gửi lệnh hoàn thành.
   // Đây là con đường DUY NHẤT để hoàn thành: chưa chụp ảnh thì không xong được.
-  const handleCaptured = async (result: JobCaptureResult) => {
+  const handleCaptured = async (result: JobCaptureResult, { url }: { url: string }) => {
     if (finished || outcomeBlocked || processing) return;
     setProcessing(true);
     setOutcomeMessage(null);
-    let url: string;
-    try {
-      const userId = authUser?.id ?? "anon";
-      url = await uploadFile(
-        "job-attachments",
-        `${userId}/${Date.now()}-${Math.random().toString(36).slice(2, 8)}.jpg`,
-        result.file,
-      );
-      setSavedPhoto(url);
-    } catch (error) {
-      setOutcomeMessage(actionErrorMessage(error, "Chưa tải được ảnh hoàn thành công việc"));
-      setProcessing(false);
-      return;
-    }
+    setSavedPhoto(url);
 
     try {
       const merged = [...existingAttachments, url];
@@ -129,22 +140,14 @@ export default function TaskCompleteDialog({
         completion_geofence_status: result.status,
         completion_address: result.address,
       });
-      setFinished(true);
-      setCameraOpen(false);
-      const followups = await Promise.allSettled([
-        awardAndNotifyJobBonus(job.id, { throwOnError: true }),
-        v5TickFromJob(job.id, { throwOnError: true }),
-      ]);
-      void queryClient.invalidateQueries({ queryKey: ["notifications"] });
-      void queryClient.invalidateQueries({ queryKey: ["v5-my-day-summary"] });
-      void queryClient.invalidateQueries({ queryKey: ["v5-my-missions"] });
-      const missing = followups.flatMap((result, index) => result.status === 'rejected' ? [index === 0 ? 'thưởng' : 'ngày công'] : []);
-      if (missing.length) {
-        setOutcomeBlocked(true);
-        setOutcomeMessage(`Đã ghi nhận hoàn thành công việc ${job.code || job.id} và lưu ảnh. Chưa xác nhận được ${missing.join(' và ')}. Kiểm tra bảng lương/ngày công; không hoàn thành lại công việc.`);
-        return;
-      }
-      toast.success(`Đã ghi nhận hoàn thành công việc ${job.code || job.title}.`);
+    } catch (error) {
+      setOutcomeBlocked(true);
+      setOutcomeMessage(`Ảnh đã tải lên. Chưa xác nhận được kết quả hoàn thành công việc ${job.code || job.id}. Kiểm tra trạng thái công việc trước khi thao tác tiếp; không chụp và gửi lại chỉ vì chưa thấy phản hồi.`);
+      setProcessing(false);
+      return;
+    }
+    try {
+      await afterCompleted();
     } catch (error) {
       setOutcomeBlocked(true);
       setOutcomeMessage(`Ảnh đã tải lên. Chưa xác nhận được kết quả hoàn thành công việc ${job.code || job.id}. Kiểm tra trạng thái công việc trước khi thao tác tiếp; không chụp và gửi lại chỉ vì chưa thấy phản hồi.`);
@@ -196,14 +199,14 @@ export default function TaskCompleteDialog({
 
       {existingAttachments.length > 0 && (
         <div className="space-y-1.5">
-          <label className="text-[13px] font-medium block">Ảnh đã có</label>
+          <p className="text-[13px] font-medium">Tệp đã có</p>
           <div className="grid grid-cols-3 gap-2">
             {existingAttachments.map((url) => (
               <div
                 key={`old-${url}`}
-                className="relative aspect-square rounded-lg overflow-hidden border bg-muted"
+                className="grid aspect-square rounded-lg overflow-hidden border bg-muted"
               >
-                <StorageImage value={url} className="w-full h-full object-cover" />
+                <JobAttachmentLink jobId={job.id} url={url} className="w-full h-full object-cover" alt="Ảnh công việc" />
               </div>
             ))}
           </div>
@@ -220,6 +223,36 @@ export default function TaskCompleteDialog({
       </p>
       </QueryRegion>
     </>
+  );
+
+  // Đợt 2a (công tắc bật): đọc việc xong mới biết đi đường nào; việc máy giao / có bước ⇒ chụp theo bước rồi bấm Xong.
+  const serverBody = serverMode === false ? null : (
+    <QueryRegion label="việc cần bấm Xong" queries={[facts]} skeleton="inline">
+      {facts.data && serverMode ? (
+        <>
+          <div className="text-[12px] text-muted-foreground">
+            {job.code} — {job.title}
+          </div>
+          <JobStepCapture
+            job={job}
+            facts={facts.data}
+            key={job.id}
+            geofence={geofence}
+            onCompleted={async () => {
+              setProcessing(true);
+              try {
+                await afterCompleted();
+              } finally {
+                setProcessing(false);
+              }
+            }}
+            onStale={() => void facts.refetch()}
+            onCancel={() => onOpenChange(false)}
+            onBusyChange={setProcessing}
+          />
+        </>
+      ) : null}
+    </QueryRegion>
   );
 
   // Nút chính: mở camera; chụp xong tự hoàn thành.
@@ -246,10 +279,11 @@ export default function TaskCompleteDialog({
     <>
       <Dialog open={open} onOpenChange={handleDialogOpenChange}>
         <DialogContent
+          aria-describedby={undefined}
           className={
             isMobile
               ? "max-w-full w-full h-[100dvh] !top-auto !bottom-0 !left-0 !translate-x-0 !translate-y-0 rounded-t-2xl rounded-b-none flex flex-col p-0 gap-0 data-[state=open]:!slide-in-from-bottom data-[state=closed]:!slide-out-to-bottom"
-              : "sm:max-w-[520px]"
+              : "sm:max-w-[520px] max-h-[90dvh] flex flex-col"
           }
         >
           {isMobile ? (
@@ -263,9 +297,9 @@ export default function TaskCompleteDialog({
                 </DialogTitle>
               </DialogHeader>
               <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
-                {formBody}
+                {serverBody ?? formBody}
               </div>
-              <DialogFooter className="shrink-0 px-4 py-3 border-t flex flex-col gap-2 bg-background">
+              {!serverBody && <DialogFooter className="shrink-0 px-4 py-3 border-t flex flex-col gap-2 bg-background">
                 {primaryButton("w-full h-11")}
                 <Button
                   type="button"
@@ -276,7 +310,7 @@ export default function TaskCompleteDialog({
                 >
                   Huỷ
                 </Button>
-              </DialogFooter>
+              </DialogFooter>}
             </>
           ) : (
             <>
@@ -285,8 +319,8 @@ export default function TaskCompleteDialog({
                   Hoàn thành công việc
                 </DialogTitle>
               </DialogHeader>
-              <div className="space-y-4">{formBody}</div>
-              <DialogFooter>
+              <div className="min-h-0 space-y-4 overflow-y-auto">{serverBody ?? formBody}</div>
+              {!serverBody && <DialogFooter>
                 <Button
                   type="button"
                   variant="outline"
@@ -296,14 +330,17 @@ export default function TaskCompleteDialog({
                   Huỷ
                 </Button>
                 {primaryButton("")}
-              </DialogFooter>
+              </DialogFooter>}
             </>
           )}
         </DialogContent>
       </Dialog>
 
       <JobCaptureCamera
-        open={cameraOpen}
+        key={job.id}
+        open={open && cameraOpen}
+        photoScope={'complete:' + job.id}
+        pathForPhoto={uid => jobPhotoPath(uid, job.id)}
         onOpenChange={setCameraOpen}
         building={job.buildings}
         geofenceEnabled={geofence?.enabled ?? true}

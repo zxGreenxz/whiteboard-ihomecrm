@@ -69,7 +69,7 @@ type RentDepositSectionProps = Pick<
   | "addDepositRow"
   | "updateDepositRow"
   | "removeDepositRow"
-> & Partial<Pick<ContractFormState, "exitSupport" | "roomHold">>;
+> & Partial<Pick<ContractFormState, "exitSupport" | "roomHold">> & { onAttachmentPending?: (pending: boolean) => void };
 
 /** ===== Section 3: Tiền thuê & Tiền cọc ===== (JSX chuyển NGUYÊN VĂN) */
 export function RentDepositSection({
@@ -97,6 +97,7 @@ export function RentDepositSection({
   authUser,
   addDepositRow,
   updateDepositRow,
+  onAttachmentPending,
   removeDepositRow,
   exitSupport,
   roomHold,
@@ -393,6 +394,7 @@ export function RentDepositSection({
               </div>
               {authUser?.id && (
                 <AttachmentUpload
+                  onPendingChange={onAttachmentPending}
                   attachments={r.images}
                   onChange={(urls) =>
                     updateDepositRow(r.uid, { images: urls })

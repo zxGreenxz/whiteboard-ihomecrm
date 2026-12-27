@@ -111,7 +111,7 @@ export async function withContractFinanceOrganization({context,lease},run,{colle
             (SELECT count(*)::int FROM public.income_expenses WHERE organization_id=${sqlOrg}) AS receipts,
             NOT EXISTS(SELECT FROM public.income_expenses WHERE organization_id=${sqlOrg}
               AND (name IS DISTINCT FROM ${lit('[E2E-CT] '+org)} OR approval_status IS DISTINCT FROM 'CANCELLED'
-                OR posting_status IS DISTINCT FROM 'REVERSED')) AS closed,
+                OR posting_status IS NOT DISTINCT FROM 'POSTED')) AS closed,
             NOT EXISTS(SELECT l.account_id FROM public.income_expenses e
               JOIN public.income_expense_postings p ON p.voucher_id=e.id
               JOIN public.income_expense_posting_lines l ON l.posting_id=p.id

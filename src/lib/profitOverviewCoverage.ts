@@ -1,3 +1,5 @@
+import type { LandlordIhomeProfitRow } from './landlordSettlement';
+
 // =============================================================================
 // profitOverviewCoverage.ts — phần ĐỐI CHIẾU của tab Tổng quan (Báo cáo Lợi Nhuận),
 // đợt rà 21/10 (F18/F20/F21). Hàm thuần: trang truyền dữ liệu đã tải, nhận về số.
@@ -327,10 +329,10 @@ export const splitOpenNetByMonthEnd = (
 // ───────────────────────────── chữ hiển thị (desktop + mobile) ─────────────────────────────
 
 export const COVERAGE_BASIS_NOTE =
-  'Cơ sở: dồn tích theo kỳ phân bổ · chỉ phiếu đã duyệt · chỉ KQKD · trước lương điều hành và trước chia · bỏ toà ảo · công ty đang chọn. Cùng nguồn với màn Chốt LN.';
+  'Cơ sở: dồn tích theo kỳ phân bổ · phiếu đã chi, đã thu; từ 12/2026 gồm cả phiếu chưa chi · chỉ KQKD · trước lương điều hành và trước chia · bỏ toà ảo · công ty đang chọn. Cùng nguồn với màn Chốt LN.';
 
 export const COVERAGE_OPEN_NOTE =
-  'Ước tính trước chia: chưa trừ lương điều hành, chưa trừ phần chủ nhà của toà vận hành, chưa gồm phiếu chờ duyệt, chưa dò thiếu chi cố định.';
+  'Ước tính trước chia: chưa trừ lương điều hành, chưa trừ phần chủ nhà của toà vận hành, chưa gồm phiếu chờ thu, chưa dò thiếu chi cố định.';
 
 /** Số có dấu: +1.000 / −1.000 / 0 (dấu trừ thật, không gạch nối). */
 export const signedAmount = (n: number, fmt: (v: number) => string): string =>
@@ -382,6 +384,8 @@ export const coverageSummaryLines = (
 
 /** Một dòng profit_monthly — các trường phân rã đọc. */
 export interface LockedSplitRow {
+  building_id?: string;
+  period_month?: string;
   status: 'DRAFT' | 'LOCKED';
   adjusted_profit: number;
   management_salary: number;
@@ -403,6 +407,7 @@ export interface LockedProfitSplit {
   retained: number;
   /** unallocated, disposition LEGACY_RETAINED_UNALLOCATED (chốt trước V3). */
   legacyRetained: number;
+  heldForLandlord: number;
   /** unallocated, disposition CARRY_FORWARD. */
   carryForward: number;
   /** unallocated chưa có disposition hợp lệ. */
@@ -411,7 +416,11 @@ export interface LockedProfitSplit {
   unexplained: number;
 }
 
-export const splitLockedProfit = (rows: readonly LockedSplitRow[]): LockedProfitSplit => {
+export const splitLockedProfit = (
+  rows: readonly LockedSplitRow[],
+  shares: readonly LandlordIhomeProfitRow[] = [],
+): LockedProfitSplit => {
+  const byMonth = new Map(shares.map(row => [`${row.building_id}:${row.period_month.slice(0, 7)}`, row]));
   const out: LockedProfitSplit = {
     lockedCount: 0,
     adjusted: 0,
@@ -420,6 +429,7 @@ export const splitLockedProfit = (rows: readonly LockedSplitRow[]): LockedProfit
     housePool: 0,
     retained: 0,
     legacyRetained: 0,
+    heldForLandlord: 0,
     carryForward: 0,
     undecided: 0,
     unexplained: 0,
@@ -433,14 +443,21 @@ export const splitLockedProfit = (rows: readonly LockedSplitRow[]): LockedProfit
     out.housePool += r.house_pool_amount ?? 0;
     const u = r.unallocated_profit ?? 0;
     if (u === 0) continue;
-    if (r.unallocated_disposition === 'RETAINED_EARNINGS') out.retained += u;
-    else if (r.unallocated_disposition === 'LEGACY_RETAINED_UNALLOCATED') out.legacyRetained += u;
-    else if (r.unallocated_disposition === 'CARRY_FORWARD') out.carryForward += u;
+    if (r.unallocated_disposition === 'RETAINED_EARNINGS' || r.unallocated_disposition === 'LEGACY_RETAINED_UNALLOCATED') {
+      const share = byMonth.get(`${r.building_id}:${r.period_month?.slice(0, 7)}`);
+      // Trừ khoản công ty đã phân bổ trước. Phần giữ hộ không thể vượt phần còn trong số đã khoá.
+      const used = r.management_salary + (r.shareholder_allocated_amount ?? 0) + (r.house_pool_amount ?? 0);
+      const companyLeft = share ? Math.max(0, share.manager_share - used) : 0;
+      const held = share ? Math.max(0, Math.min(share.landlord_share, u - companyLeft)) : 0;
+      out.heldForLandlord += held;
+      if (r.unallocated_disposition === 'RETAINED_EARNINGS') out.retained += u - held;
+      else out.legacyRetained += u - held;
+    } else if (r.unallocated_disposition === 'CARRY_FORWARD') out.carryForward += u;
     else out.undecided += u;
   }
   out.unexplained =
     out.adjusted -
-    (out.managementSalary + out.shareholderAllocated + out.housePool + out.retained + out.legacyRetained + out.carryForward + out.undecided);
+    (out.managementSalary + out.shareholderAllocated + out.housePool + out.retained + out.legacyRetained + out.heldForLandlord + out.carryForward + out.undecided);
   return out;
 };
 
@@ -450,6 +467,7 @@ export const lockedSplitTitle = (s: LockedProfitSplit, fmt: (v: number) => strin
   ` + phần cổ đông lúc chốt ${fmt(s.shareholderAllocated)}` +
   (s.housePool ? ` + góp vào quỹ công ty ${fmt(s.housePool)}` : '') +
   ` + giữ lại công ty ${fmt(s.retained + s.legacyRetained)}` +
+  (s.heldForLandlord ? ` + giữ hộ chủ nhà ${fmt(s.heldForLandlord)}` : '') +
   ` + chuyển kỳ sau ${fmt(s.carryForward)}` +
   (s.undecided !== 0 ? ` + chưa chọn cách xử lý ${fmt(s.undecided)}` : '') +
   (Math.abs(s.unexplained) >= COVERAGE_TOLERANCE ? ` · còn lệch ${signedAmount(s.unexplained, fmt)} chưa giải thích` : '');
@@ -457,6 +475,7 @@ export const lockedSplitTitle = (s: LockedProfitSplit, fmt: (v: number) => strin
 /** Dòng phụ của KPI "Giữ lại công ty". */
 export const retainedKpiSub = (s: LockedProfitSplit, fmt: (v: number) => string): string => {
   const parts: string[] = [];
+  if (s.heldForLandlord) parts.push(`Giữ hộ chủ nhà ${fmt(s.heldForLandlord)}`);
   if (s.legacyRetained !== 0) parts.push(`gồm ${fmt(s.legacyRetained)} chốt kiểu cũ`);
   if (s.carryForward !== 0) parts.push(`chuyển kỳ sau ${fmt(s.carryForward)}`);
   if (s.undecided !== 0) parts.push(`chưa chọn ${fmt(s.undecided)}`);

@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { fetchAllRows } from '@/lib/supabaseFetchAll';
+import { suyTrangThai, type TrangThaiPhieu } from '@/lib/thuChi/hopDong';
 
 /**
  * SỔ THEO DÕI của trang Thanh toán: cọc đã thu. Khác các hạng mục phí: đây
@@ -31,9 +32,8 @@ export interface DepositLedgerRow {
   code: string | null;
   amount: number;
   voucherDate: string | null;
-  approvalStatus: string;
-  /** POSTED = tiền THẬT đã vào két · NOT_APPLICABLE = ghi nhận sổ ảo · khác = chờ. */
-  postingStatus: string | null;
+  /** DA_THU = tiền THẬT đã vào két · GHI_NHAN = ghi nhận sổ ảo · CHO_THU = chờ. */
+  trangThai: TrangThaiPhieu;
   buildingName: string;
   roomName: string | null;
   contractNumber: string | null;
@@ -93,8 +93,7 @@ export const useDepositLedger = (period: string, enabled = true) =>
           code: r.code ?? null,
           amount: Number(r.total_amount) || 0,
           voucherDate: r.voucher_date ?? null,
-          approvalStatus: r.approval_status,
-          postingStatus: r.posting_status ?? null,
+          trangThai: suyTrangThai({ ...r, type: 'INCOME' }),
           buildingName: r.buildings?.name ?? '—',
           roomName: r.rooms?.name ?? null,
           contractNumber: r.contracts?.contract_number ?? null,
@@ -109,15 +108,13 @@ export const useDepositLedger = (period: string, enabled = true) =>
 export const useDepositLedgerSummary = (rows: DepositLedgerRow[] | undefined) =>
   useMemo(() => {
     const list = rows ?? [];
-    const sum = (f: (r: DepositLedgerRow) => boolean) =>
-      list.filter(f).reduce((s, r) => s + r.amount, 0);
+    const gom = (trangThai: TrangThaiPhieu) => list.filter((r) => r.trangThai === trangThai);
+    const tong = (nhom: DepositLedgerRow[]) => nhom.reduce((s, r) => s + r.amount, 0);
+    const [daThu, soAo, choThu] = [gom('DA_THU'), gom('GHI_NHAN'), gom('CHO_THU')];
     return {
       total: list.length,
-      posted: sum((r) => r.postingStatus === 'POSTED'),
-      postedN: list.filter((r) => r.postingStatus === 'POSTED').length,
-      virtual: sum((r) => r.postingStatus === 'NOT_APPLICABLE'),
-      virtualN: list.filter((r) => r.postingStatus === 'NOT_APPLICABLE').length,
-      pending: sum((r) => r.approvalStatus !== 'APPROVED'),
-      pendingN: list.filter((r) => r.approvalStatus !== 'APPROVED').length,
+      posted: tong(daThu), postedN: daThu.length,
+      virtual: tong(soAo), virtualN: soAo.length,
+      pending: tong(choThu), pendingN: choThu.length,
     };
   }, [rows]);

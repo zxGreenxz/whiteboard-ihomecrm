@@ -15,18 +15,18 @@ Khi tư vấn phòng, phân biệt ngày khách đang ở đã báo trả với 
 
 ## 1. Tổng quan & vai trò nghiệp vụ
 
-Domain này đưa kênh **Zalo cá nhân** vào CRM: nhắn tin 2 chiều với khách trọ / lead / môi giới ngay trong web (route `/chat-zalo`), gửi hàng loạt theo nhãn phân loại, và nhận Web Push khi có tin mới. Trong vòng đời tổng của CRM, Chat Zalo nằm ở khâu **giao tiếp khách hàng** — trước hợp đồng (tư vấn lead) lẫn sau hợp đồng (chăm sóc khách trọ, nhắc nợ) — nhưng hiện **chưa nối dữ liệu** với các domain khách hàng/HĐ (xem mục 6).
+Domain này đưa kênh **Zalo cá nhân** vào CRM: nhắn tin 2 chiều với khách trọ / lead / môi giới ngay trong web (route `/chat-zalo`), và gửi hàng loạt theo nhãn phân loại. Trong vòng đời tổng của CRM, Chat Zalo nằm ở khâu **giao tiếp khách hàng** — trước hợp đồng (tư vấn lead) lẫn sau hợp đồng (chăm sóc khách trọ, nhắc nợ) — nhưng hiện **chưa nối dữ liệu** với các domain khách hàng/HĐ (xem mục 6).
 
 Nguyên tắc kiến trúc cốt lõi (khác mọi domain khác trong hệ thống):
 
-- **Web KHÔNG bao giờ gọi Zalo trực tiếp.** Frontend (React trên Vercel) chỉ nói chuyện với Supabase: đọc bảng `zalo_*`, gọi RPC, nhận Supabase Realtime.
-- Kết nối Zalo thật do **một worker Node riêng** ([worker/index.js](worker/index.js), ~574 dòng, nằm trong repo nhưng **KHÔNG deploy lên Vercel** — chạy local/VPS bằng pm2) đảm nhiệm qua thư viện **zca-js** (API Zalo cá nhân *không chính thức* — rủi ro khoá nick, dùng tài khoản phụ). Worker dùng **service-role key** (bypass RLS): đọc hàng đợi `zalo_send_queue` để gửi đi, nghe WebSocket Zalo để ghi tin đến vào `zalo_messages` → Realtime tự đẩy sang trình duyệt.
+- **Web KHÔNG bao giờ gọi Zalo trực tiếp.** Frontend (React trên Cloudflare Workers) chỉ nói chuyện với Supabase: đọc bảng `zalo_*`, gọi RPC, nhận Supabase Realtime.
+- Kết nối Zalo thật do **một worker Node riêng** ([worker/index.js](worker/index.js), ~574 dòng, nằm trong repo nhưng **KHÔNG deploy cùng web** — chạy local/VPS bằng pm2) đảm nhiệm qua thư viện **zca-js** (API Zalo cá nhân *không chính thức* — rủi ro khoá nick, dùng tài khoản phụ). Worker dùng **service-role key** (bypass RLS): đọc hàng đợi `zalo_send_queue` để gửi đi, nghe WebSocket Zalo để ghi tin đến vào `zalo_messages` → Realtime tự đẩy sang trình duyệt.
 - **Media (ảnh/video) KHÔNG lưu trong hệ thống** — chỉ lưu **URL CDN của Zalo** trong `zalo_messages.media_url`; FE render trực tiếp từ CDN Zalo. Vì vậy chuyển media sang R2 là vô nghĩa với module này (đã kiểm chứng trong sự cố egress 26/06 — mục 4.7).
 
 ```
 ┌──────────────┐   RPC zalo_send_message /…   ┌────────────────────┐
 │  Web (React) │ ───────────────────────────► │ Supabase (Postgres)│
-│  trên Vercel │ ◄────── Realtime ─────────── │  bảng zalo_*       │
+│ trên Workers │ ◄────── Realtime ─────────── │  bảng zalo_*       │
 └──────────────┘                              └─────────┬──────────┘
                                                         │ service_role
                                      poll queue 2s / ghi inbound
@@ -37,7 +37,7 @@ Nguyên tắc kiến trúc cốt lõi (khác mọi domain khác trong hệ thố
                                              └────────────────────────┘
 ```
 
-> **Trạng thái thực tế của codebase (2026-07-02):** phần **đang chạy thật** gồm: kết nối đa tài khoản qua QR, đồng bộ danh bạ + nhóm (~1.470 bạn + ~354 nhóm), nhận tin realtime (kể cả ảnh/video/reaction/thu hồi/seen), gửi text + reply, thả reaction / thu hồi / tải thêm tin cũ (nhóm) từ web, nhãn phân loại + broadcast theo nhãn, Web Push tin mới. Phần **chưa chạy** (UI có sẵn hoặc schema chừa sẵn): gửi ảnh/file/sticker từ web, gắn hội thoại với customer/lead/contract (cột FK có, không gì ghi), OA/ZNS. Chi tiết mục 7.
+> **Trạng thái thực tế của codebase (2026-07-02):** phần **đang chạy thật** gồm: kết nối đa tài khoản qua QR, đồng bộ danh bạ + nhóm (~1.470 bạn + ~354 nhóm), nhận tin realtime (kể cả ảnh/video/reaction/thu hồi/seen), gửi text + reply, thả reaction / thu hồi / tải thêm tin cũ (nhóm) từ web, nhãn phân loại + broadcast theo nhãn. Phần **chưa chạy** (UI có sẵn hoặc schema chừa sẵn): gửi ảnh/file/sticker từ web, gắn hội thoại với customer/lead/contract (cột FK có, không gì ghi), OA/ZNS. Chi tiết mục 7.
 >
 > **Cập nhật 2026-08-30:** hai luồng **tự động hoá đã có engine thật** trong worker — broadcast phòng trống định kỳ (hai chế độ GỌN/ĐẦY ĐỦ, ảnh bảng render server-side) và auto-reply cho sale theo từ khoá. Xem mục 2.7 và 4.1b. Chưa chạy trên production tính tới lúc viết dòng này: cần apply migration và bật trong tab Tự động hoá.
 >
@@ -82,7 +82,7 @@ Cột chủ chốt:
 
 ### 2.4. `zalo_send_queue` — hàng đợi lệnh cho worker
 
-Mọi thao tác từ web đi Zalo đều thành 1 job ở đây (worker poll 2s):
+Mọi thao tác từ web đi Zalo đều thành 1 job ở đây (database gọi worker ngay khi có việc, mục 4.2):
 - `message_id` (FK `zalo_messages` — job gửi tin trỏ về dòng tin để cập nhật tick), `conversation_id`, `account_id`.
 - `channel` (CHECK ∈ {`personal`,`oa`}) — vòng này chỉ `personal`.
 - `payload` (jsonb): job gửi = `{type, body, media_url, reply_to}`; job hành động = `{action: 'react'|'recall'|'load_history', …}` kèm `target_msg_id/thread_id/thread_type` ([20260626000005](supabase/migrations/20260626000005_zalo_chat_actions.sql)).
@@ -228,10 +228,14 @@ Nội dung trả lời = lời chào người dùng soạn sẵn + số liệu l
 
 ### 4.2. Vòng lặp worker ([worker/index.js](worker/index.js))
 
-- **Tick 2s**, chống tick chồng (`ticking` flag). Mỗi tick: (a) quét `zalo_accounts` kind=personal — account `connecting`/`waiting_scan` → chạy `startLoginQR`; lần tick đầu account `connected` → `tryRelogin` từ cookie file; (b) lấy tối đa 10 job `queued` (channel personal), xử lý tuần tự.
+- **Database gọi khi có việc** ([20261222155125](supabase/migrations/20261222155125_zalo_goi_worker_khi_co_viec.sql) + [wake-channel.js](worker/lib/wake-channel.js)): trigger trên `zalo_send_queue` và `zalo_accounts` phát tên loại việc (`queue`/`accounts`, không kèm dữ liệu) vào kênh Realtime riêng tư `zalo-worker`. `realtime.messages` không có policy nào nên chỉ service role nghe được; đừng thêm policy cho kênh này. Tin hẹn xa hơn 12 giây thì trigger không gọi, worker tự hẹn giờ.
+- **Tick 2s chạy trong RAM**, chống tick chồng (`ticking` flag), chỉ hỏi database khi được gọi, tới giờ `not_before` gần nhất, hoặc chưa nghe được kênh. Mỗi tick: (a) xét danh sách nick kind=personal đang nhớ (đọc lại khi được gọi, khi nối lại kênh và mỗi giờ) — account `connecting`/`waiting_scan` → đọc lại rồi chạy `startLoginQR`; account `connected` chưa có phiên → `tryRelogin` từ cookie file; (b) lấy tối đa 10 job `queued` (channel personal), xử lý tuần tự; đủ 10 thì lấy tiếp tới hết.
+- **Lời gọi rớt không mất việc**: nhịp báo còn sống 5 giây (`zalo_worker_heartbeat_v1`) trả kèm việc tới hạn sớm nhất và dấu vân tay danh sách nick. Mất kênh thì worker hỏi mỗi 2 giây như trước 22/12/2026. `ZALO_WORKER_POLL_ONLY=1` trong `.env` của worker ép về cách đó.
 - **Claim nguyên tử**: `UPDATE … SET status='processing' WHERE id=… AND status='queued'` — 0 dòng đổi nghĩa là tick khác đã nhận → bỏ qua (chống gửi trùng, commit 33fafad).
+- **Đọc gộp trước khi gửi** ([send-facts.js](worker/lib/send-facts.js)): mỗi phép kiểm khai các dòng nó cần (`scopeNeeds`, `deliveryNeeds`, `saleBatchNeeds`), worker hỏi một lần bằng hàm chỉ đọc `zalo_worker_send_facts_v1` (chỉ `service_role`), rồi các luật ở `worker/lib` quyết định trên dữ liệu đó. Hàm SQL không chứa luật. Tin tự động được đọc lại MỚI ngay trước mỗi lần gọi Zalo. Một tin tốn 4 đến 6 lệnh: đọc, nhận việc, đọc lại, xin phép gửi, chốt; album có video gọi Zalo nhiều lần nên tốn hơn. Không đọc được thì hoãn 15 giây, không đoán.
 - **Rải nhịp anti-spam**: giữa các job ngủ 700–1500ms ngẫu nhiên — để broadcast hàng loạt không bị Zalo coi là spam.
-- **Inbound** (`listener.on('message')`, bật `selfListen: true`): upsert hội thoại theo `(account_id, thread_id)` → upsert tin theo `(account_id, zalo_msg_id)` (`ignoreDuplicates`) → cập nhật preview + `unread_count` (+1 nếu tin đến; tin **mình tự gửi từ điện thoại** cũng về đây với `isSelf=true` → lưu `direction='out'`, unread=0).
+- **Inbound** (`listener.on('message')`, bật `selfListen: true`): một lệnh `zalo_worker_ingest_message_v1` làm cả ba việc trong một giao dịch: tìm hoặc tạo hội thoại theo `(account_id, thread_id)` → chèn tin nếu chưa có theo `(account_id, zalo_msg_id)` → cập nhật preview + `unread_count` (+1 nếu tin đến; tin **mình tự gửi từ điện thoại** cũng về đây với `isSelf=true` → lưu `direction='out'`, unread=0).
+- **Database hỏng lúc tin tới** ([inbound-hold.js](worker/lib/inbound-hold.js)): lỗi mạng hoặc database tạm hỏng thì tin nằm trong RAM và thử lại sau 1, 2, 4, 8 rồi 15 giây một lần; trong một hội thoại tin sau đợi tin trước. Tối đa 2.000 tin và 5 phút; phiên đóng, nick đổi công ty hoặc mất lease thì bỏ, log ghi số tin đã bỏ. Tin chờ quá một phút vẫn lưu nhưng máy không tự trả lời. Mất hẳn database quá 30 giây thì worker mất lease và tự thoát, tin đang giữ mất theo. Thu hồi, cảm xúc, đã xem và đồng bộ tin cũ chưa có phần giữ lại này.
 - **Phân loại media** (`classifyMessage`): `chat.photo` → `msg_type='image'` + URL CDN; `chat.video.msg` → `video` + `media_meta={thumb,duration}`; còn lại text/nhãn (`[Sticker]`, `[Tin nhắn thoại]`, `[Danh thiếp]`, `[Vị trí]`…).
 - **Đồng bộ khi kết nối**: `requestOldMessages(User+Group)` (tin gần đây, về qua event `old_messages` → upsert theo thread, preview chỉ cập nhật khi mới hơn — guard `.lt('last_message_at', ts)`); `syncContacts` (getAllFriends 20k + getAllGroups/getGroupInfo → upsert hội thoại, chunk 200); `syncLabels` (mục 4.5).
 - **Inbound phụ**: `reaction` (map mã zca `/-heart`↔emoji), `undo` (đổi tin thành thu hồi), `seen_messages` (set `status='seen'` cho tin `out` của thread) — best-effort, defensive theo shape event.
@@ -262,9 +266,9 @@ FE hiện QR qua Realtime `zalo_accounts` ([ConnectZaloDialog](src/components/ch
 
 Worker đồng bộ `api.getLabels()` → upsert `zalo_labels` + xoá nhãn không còn; rồi gắn `label_ids` vào hội thoại: reset về `[]` rồi gộp các thread có **cùng bộ nhãn** thành ít câu UPDATE (chunk 300). Gotcha: id hội thoại nhóm phía Zalo có thể mang tiền tố `g` → worker thử cả 2 biến thể để khớp `thread_id`. FE lọc theo 1 nhãn ([LabelFilter](src/components/chat-zalo/LabelFilter.tsx)), broadcast chọn người nhận theo nhãn.
 
-### 4.6. Web Push khi có tin Zalo mới
+### 4.6. Tin Zalo mới chưa báo ra điện thoại
 
-Worker (không phải FE) là bên đẩy: tin **đến** (`!isSelf`) → `notifyPush()` gọi edge function [send-push](supabase/functions/send-push/index.ts) bằng service-role, payload `{userId: chủ tài khoản, title: "Tin nhắn Zalo · <tên>", body: 120 ký tự đầu, url: '/chat-zalo', tag: 'zalo-<conv_id>'}` (tag để tin cùng hội thoại đè nhau thay vì dồn đống). Hạ tầng push (sw.js, `push_subscriptions`, VAPID, [push.ts](src/lib/push.ts)) là của domain Thông báo — xem [13-bao-cao-dashboard-thong-bao.md](docs/he-thong/13-bao-cao-dashboard-thong-bao.md). **Lưu ý vận hành:** logic push nằm trong tiến trình worker → đổi code push phải **restart worker** mới có hiệu lực.
+Hiện không có báo đẩy khi có tin Zalo đến; tin chỉ hiện trong màn Chat Zalo. Trước 22/12/2026 worker có gọi edge `send-push` cho mỗi tin đến nhưng thiếu `idempotencyKey` nên lượt nào cũng bị trả lỗi 400, chưa điện thoại nào nhận được. Lời gọi đó đã gỡ. Muốn có tính năng này thì ghi thông báo vào hàng đợi chung (`push_state='QUEUED'`) để đi qua cài đặt cá nhân và giờ yên, xem [13-bao-cao-dashboard-thong-bao.md](docs/he-thong/13-bao-cao-dashboard-thong-bao.md); không gọi `send-push` thẳng từ worker.
 
 ### 4.7. ⚡ QUY TẮC HIỆU NĂNG — bài học egress 3.1GB ngày 26/06 (fix [49f33f7](src/hooks/useZaloChat.ts), 30/06)
 
@@ -319,7 +323,7 @@ Route khai báo trong [App.tsx](src/App.tsx) với `RequirePermission module="ch
 ## 6. Liên kết sang domain khác (vào / ra)
 
 **Đi RA:**
-- → **Thông báo / Web Push**: worker gọi edge fn `send-push` khi có tin đến (mục 4.6) — dùng chung hạ tầng `push_subscriptions`/VAPID/sw.js của domain Thông báo ([doc 13](docs/he-thong/13-bao-cao-dashboard-thong-bao.md)). Ghi chú: enum `notification_channel` của domain Thông báo có giá trị `ZALO` — đó là **khung gửi thông báo hệ thống qua Zalo, chưa chạy**, không liên quan tới module chat này.
+- → **Thông báo / Web Push**: tin Zalo đến chưa báo ra điện thoại (mục 4.6). Ghi chú: enum `notification_channel` của domain Thông báo có giá trị `ZALO` — đó là **khung gửi thông báo hệ thống qua Zalo, chưa chạy**, không liên quan tới module chat này.
 - → **Khách hàng / Lead / HĐ / Phòng**: FK `customer_id`/`lead_id`/`contract_id`/`room_id`/`assigned_staff_id` trên `zalo_conversations` + nhánh UI Tenant/Lead/Broker đã dựng sẵn — **chưa có luồng nào ghi** các cột này (việc "gắn hội thoại vào hồ sơ CRM" là bước tiếp theo tự nhiên của module).
 - → **Phân quyền nhân sự**: module `chat_zalo` (view/send/manage_automation/manage_templates) trong catalog quyền theo trang; RPC guard qua `zalo_can` (mục 4.1).
 
@@ -327,7 +331,7 @@ Route khai báo trong [App.tsx](src/App.tsx) với `RequirePermission module="ch
 - ← **Sale Phòng / Phòng trống**: automation `broadcast_vacant` đọc phòng trống qua `zalo_phong_trong_cho_worker_v1` (cùng định nghĩa "trống" với trang chia sẻ công khai `/r/:token`) rồi vẽ đúng bảng Excel mà Sale vẫn gửi Zalo — dùng lại model bảng của [roomListTable.ts](src/pages/phong-trong/roomListTable.ts), port sang Node ở [worker/lib/room-list-table.js](worker/lib/room-list-table.js).
 - ← Các domain khác hiện **không đọc** bảng `zalo_*` nào (nút "Gửi Zalo" trên hoá đơn (`InvoiceSendActions` — dead code, đã xóa 02/09/2026), trang khách hàng… hiện mở deep-link/copy nội dung, không đi qua module chat).
 
-**Ranh giới hạ tầng:** worker là tiến trình ngoài Vercel giữ service-role key, poll queue mỗi 2 giây và có thể bypass RLS. Cookie phiên Zalo nằm trong JSON plaintext ở `worker/sessions/`; giới hạn quyền file/backup/log, dùng tài khoản phụ và xoay phiên nếu lộ. Xem [runbook Zalo](../zalo/README.md).
+**Ranh giới hạ tầng:** worker là tiến trình riêng giữ service-role key, poll queue mỗi 2 giây và có thể bypass RLS. Cookie phiên Zalo nằm trong JSON plaintext ở `worker/sessions/`; giới hạn quyền file/backup/log, dùng tài khoản phụ và xoay phiên nếu lộ. Xem [runbook Zalo](../zalo/README.md).
 
 ---
 

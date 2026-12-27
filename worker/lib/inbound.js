@@ -1,9 +1,11 @@
+import { withoutClientCopies } from './history-identity.js';
 // =============================================================
 // inbound.js — nghe tin từ Zalo → ghi DB. Port 4 bài học WEB2:
 //   §13.7  Tên hội thoại 1-1 không được nhiễm uid SHOP: tin isSelf tạo thread
 //          mới → peer_zalo_uid = threadId (uid KHÁCH), KHÔNG lấy dName.
 //   §13.11 unread CHỈ cộng khi tin THẬT SỰ mới chèn VÀ có msgId (dedup là
-//          partial unique — tin thiếu msgId luôn "mới" giả).
+//          partial unique — tin thiếu msgId luôn "mới" giả). Luật này nằm
+//          trong hàm SQL zalo_worker_ingest_message_v1.
 //   §13.17 Lưu zalo_raw (subset thô) cho tin có msgId — nguyên liệu dựng
 //          quote khi reply + params cho sendSeenEvent.
 //   §13.9  Reaction ghi bằng MỘT UPDATE (atomic), có nhánh GỠ reaction.
@@ -11,18 +13,20 @@
 // service-role bypass RLS nên PHẢI tự kỷ luật ở đây).
 // =============================================================
 import { ThreadType } from 'zca-js';
-import { sb, log, chunk, orgOf, notifyPush, sessions } from './ctx.js';
+import { sb, log, chunk, orgOf, sessions } from './ctx.js';
 import { xuLyTinDen } from './auto-reply.js';
 import { captureSaleQuestion } from './sale-advice-channel.js';
 import { laChuoiMay, phanLoaiTinThe } from './message-card.js';
 import messageNotices from './message-notices.json' with { type: 'json' };
 import { createGroupMemberSync } from './group-members.js';
+import { labelSnapshot, syncAccountLabels } from './label-sync.js';
+import { publishRoomLabels, serialDirectory } from './work-zalo.js';
 import { createHermesIngress, isHermesLinkMessage, redactHermesLinkMessage } from './hermes-link.js';
-import { prepareLivePrivateCommand } from './hermes-command.js';
 import { createHermesReplyRunner } from './hermes-reply.js';
 import { getNativeBridge } from './hermes-native-bridge.js';
 import { registerZaloStatementOrder, registerZaloStatementDraft, confirmZaloStatement, recordZaloStatementPreview } from './hermes-native-statement.js';
 import { INSTANCE_ID, isLeaseActive } from './lease.js';
+import { inboundHold, temporaryFault } from './inbound-hold.js';
 
 const syncGroupMembers = createGroupMemberSync({ db: sb });
 function refreshGroupMembers(api, accountId, conversationId, options = {}) {
@@ -92,10 +96,10 @@ export function rawSubset(m) {
   const d = m?.data || {};
   if (!d.msgId) return null;
   let content = null;
-  if (typeof d.content === 'string') content = d.content.slice(0, 2000);
+  if (typeof d.content === 'string') content = d.content.slice(0, 2000).toWellFormed(); // cắt giữa emoji thì jsonb từ chối cả tin
   return {
     uidFrom: d.uidFrom != null ? String(d.uidFrom) : null,
-    senderName: typeof (d.dName || d.fromName) === 'string' ? (d.dName || d.fromName).trim().slice(0, 160) : null,
+    senderName: typeof (d.dName || d.fromName) === 'string' ? (d.dName || d.fromName).trim().slice(0, 160).toWellFormed() : null,
     idTo: d.idTo != null ? String(d.idTo) : null,
     ts: d.ts ?? null,
     msgType: d.msgType ?? null,
@@ -157,71 +161,64 @@ async function fillPeerInfo(api, convId, uid) {
   } catch (e) { log('fillPeerInfo', e?.message || e); }
 }
 
-async function upsertConversation(accountId, ownerId, m, api) {
+// Hội thoại mà tin này thuộc về. Tên và uid chỉ dùng khi database phải TẠO hội thoại.
+function conversationOf(m) {
   const threadId = threadIdOf(m);
   const ttype = threadTypeOf(m);
-  // Lấy kèm user_id/organization_id/is_sale_partner: auto-reply cần cả ba ngay
-  // sau khi ghi tin, và một truy vấn ở đây rẻ hơn một truy vấn thứ hai sau đó.
-  const COT_CONV = 'id, unread_count, user_id, organization_id, is_sale_partner';
-  let { data: conv } = await sb.from('zalo_conversations')
-    .select(COT_CONV).eq('account_id', accountId).eq('thread_id', threadId).maybeSingle();
-  if (!conv) {
-    const isSelf = !!m?.isSelf;
+  const isSelf = !!m?.isSelf;
+  return {
+    thread_id: threadId, thread_type: ttype,
     // §13.7 — tin MÌNH gửi tạo thread mới: uidFrom/dName là của SHOP, không
     // phải khách → uid khách = threadId (1-1), tên đặt tạm rồi điền async.
-    const peerUid = ttype === 'user'
+    peer_zalo_uid: ttype === 'user'
       ? (isSelf ? threadId : String(m?.data?.uidFrom ?? threadId))
-      : String(m?.data?.uidFrom ?? '');
+      : String(m?.data?.uidFrom ?? ''),
     // NHÓM: `dName`/`fromName` là tên NGƯỜI GỬI, không phải tên nhóm — dùng nó
     // sẽ đặt cho nhóm cái tên của người tình cờ nhắn đầu tiên. Đặt tạm rồi hỏi
-    // Zalo tên thật ở dưới.
-    const peerName = ttype === 'group'
+    // Zalo tên thật sau khi lưu.
+    peer_name: ttype === 'group'
       ? 'Nhóm Zalo'
-      : ((!isSelf && (m?.data?.dName || m?.data?.fromName)) || 'Khách Zalo');
-    const ins = await sb.from('zalo_conversations').insert({
-      user_id: ownerId, organization_id: orgOf(accountId),
-      account_id: accountId, thread_id: threadId, thread_type: ttype,
-      peer_name: peerName, peer_zalo_uid: peerUid, kind: 'unknown',
-    }).select(COT_CONV).single();
-    conv = ins.data;
-    if (conv && api) {
-      if (ttype === 'group') fillGroupInfo(api, accountId, conv.id, threadId);
-      else if (isSelf) fillPeerInfo(api, conv.id, threadId);
-    }
-  }
-  return conv;
+      : String((!isSelf && (m?.data?.dName || m?.data?.fromName)) || 'Khách Zalo'),
+  };
 }
 
-async function sharedInboxAllowed(accountId, ingress = sessions.get(accountId)?.hermesIngress) {
-  try { return (await ingress?.privacy())?.status === 'shared'; }
-  catch { return false; } // An unknown decision must never release private content.
+// 'shared' là câu trả lời DUY NHẤT cho phép lưu tin riêng vào hộp thư chung.
+async function inboxPrivacy(ingress) {
+  try { return (await ingress?.privacy())?.status; }
+  catch { return undefined; } // An unknown decision must never release private content.
 }
+const sharedInboxAllowed = async (accountId) => await inboxPrivacy(sessions.get(accountId)?.hermesIngress) === 'shared';
+// Chưa hỏi được, khác với bị từ chối: hỏi lại được, và chưa có câu trả lời thì vẫn chưa lưu.
+const PRIVACY_UNKNOWN = new Set(['outcome_unknown', 'overloaded', 'inactive']);
 
-export async function handleInbound(accountId, ownerId, m, api, { ingress = sessions.get(accountId)?.hermesIngress, ticket, privateCommand } = {}) {
+// Database tự ngắt câu lệnh sau 8 giây, nên quá hạn này là câu trả lời đã mất chứ không phải còn đang chạy.
+const SAVE_TIMEOUT_MS = 15_000;
+// Trả lời tự động vốn đi sau khoảng 8 giây. Sau một phút, người thật có thể đã trả lời trên điện thoại mà
+// worker chưa biết, nên câu trả lời máy tới muộn dễ thừa hoặc sai lúc: im lặng để người trả lời.
+const AUTO_REPLY_MAX_WAIT_MS = 60_000;
+
+/**
+ * Lưu một tin vừa tới rồi chạy các bước sau khi lưu. Database tạm hỏng thì tin được giữ lại và thử tiếp
+ * (inbound-hold.js) chừng nào canSave() còn đúng; không truyền canSave thì hỏng là bỏ, không giữ.
+ * retryIngress hỏi lại quyền riêng tư cho tin đang giữ, kể cả khi worker đang tắt và ingress của phiên đã đóng.
+ */
+export async function handleInbound(accountId, ownerId, m, api, {
+  ingress = sessions.get(accountId)?.hermesIngress, ticket, retryIngress = ingress, canSave = () => false,
+} = {}) {
   const linkMessage = isHermesLinkMessage(m);
-  if (!linkMessage && threadTypeOf(m) !== 'group' && getNativeBridge()?.isPrivateThread(accountId, threadIdOf(m))) return;
+  const personal = !linkMessage && threadTypeOf(m) !== 'group';
+  if (personal && getNativeBridge()?.isPrivateThread(accountId, threadIdOf(m))) return;
   m = redactHermesLinkMessage(m);
   try {
-    if (!linkMessage && threadTypeOf(m) !== 'group') {
-      let privacy;
-      try { privacy = await ingress?.privacy(); } catch { /* Fail closed, including logs. */ }
-      if (privacy?.status !== 'shared') {
-        // Only the live listener supplies a parsed, immutable command. History,
-        // self echoes and media never reach this intake; no shared fallback.
-        let result;
-        if (privacy?.status === 'private' && privateCommand) {
-          try { result = await ingress.acceptPrivateCommand(privateCommand); } catch { /* Do not log raw transport errors. */ }
-        }
-        const status = ['queued','duplicate','denied','context_changed','overloaded','inactive','outcome_unknown'].includes(result?.status)
-          ? result.status : 'suppressed';
-        log('hermes private ingress', status);
-        return;
-      }
-    }
+    const receivedAt = performance.now();
+    const organizationId = orgOf(accountId);
+    // Tin riêng của Hermes chỉ có một nơi nhận là native bridge (đã trả về ở trên).
+    // Không có native bridge thì dừng ở đây: không lưu nội dung, không báo là đã nhận.
+    // Hỏi ngay, không đợi tới lượt trong hội thoại: loạt tin tới cùng lúc dùng chung một câu trả lời.
+    let privacy = personal ? inboxPrivacy(ingress) : 'shared';
     // isSelf = tin do CHÍNH tài khoản gửi (kể cả từ điện thoại) → lưu là 'out'.
     const out = !!m?.isSelf;
-    const conv = await upsertConversation(accountId, ownerId, m, api);
-    if (!conv) return;
+    const conversation = conversationOf(m);
     const cm = classifyMessage(m);
     const body = cm.body;
     const msgId = m?.data?.msgId ? String(m.data.msgId) : null;
@@ -229,47 +226,60 @@ export async function handleInbound(accountId, ownerId, m, api, { ingress = sess
     // Echo identity comes only from the provider ID. Matching pending messages
     // by body/type/time can attach phone sends or reordered album echoes to the
     // wrong row. The atomic send finalizer merges the exact echo into canonical.
-    const { data: insData, error: insertError } = await sb.from('zalo_messages').upsert({
-      user_id: ownerId, organization_id: orgOf(accountId),
-      conversation_id: conv.id, account_id: accountId,
-      direction: out ? 'out' : 'in', msg_type: cm.msg_type, body,
-      media_url: cm.media_url, media_label: cm.media_label, media_meta: cm.media_meta || null,
-      zalo_msg_id: msgId,
-      cli_msg_id: m?.data?.cliMsgId ? String(m.data.cliMsgId) : null,
-      zalo_raw: rawSubset(m),
-      status: out ? 'sent' : 'delivered', created_at: new Date().toISOString(),
-    }, { onConflict: 'account_id,zalo_msg_id', ignoreDuplicates: true }).select('id');
-    if (insertError) throw new Error(linkMessage ? 'hermes_link_persist_failed' : insertError.message);
-
-    // §13.11 — unread chỉ cộng khi dòng THẬT SỰ mới VÀ có msgId. Tin thiếu
-    // msgId không dedup được (partial unique) nên double-fire sẽ cộng ảo.
-    const isNew = Array.isArray(insData) && insData.length > 0;
+    //
+    // MỘT lệnh, một giao dịch: tìm hoặc tạo hội thoại, ghi tin nếu chưa có, cập
+    // nhật tin cuối và số chưa đọc. Luật cộng chưa đọc (§13.11) nằm trong hàm SQL.
+    // Dựng một lần lúc tin tới: lần thử lại gửi đúng lời gọi này, cùng công ty, cùng giờ nhận.
+    const call = {
+      p_account_id: accountId, p_organization_id: organizationId, p_conversation: conversation,
+      p_message: {
+        direction: out ? 'out' : 'in', msg_type: cm.msg_type, body,
+        media_url: cm.media_url, media_label: cm.media_label, media_meta: cm.media_meta || null,
+        zalo_msg_id: msgId,
+        cli_msg_id: m?.data?.cliMsgId ? String(m.data.cliMsgId) : null,
+        zalo_raw: rawSubset(m),
+        created_at: new Date().toISOString(),
+      },
+    };
+    let maybeSaved = false; // một lần thử trước có thể đã ghi xong mà mất câu trả lời
+    const saved = await inboundHold.save(`${accountId}:${conversation.thread_id}`, async (waited) => {
+      if (waited && PRIVACY_UNKNOWN.has(await privacy)) privacy = inboxPrivacy(retryIngress);
+      const decision = await privacy;
+      if (PRIVACY_UNKNOWN.has(decision)) return { retry: `hermes ${decision}` };
+      if (decision !== 'shared') { log('hermes private ingress', 'suppressed'); return null; }
+      const response = await sb.rpc('zalo_worker_ingest_message_v1', call).abortSignal(AbortSignal.timeout(SAVE_TIMEOUT_MS));
+      const fault = response.error && temporaryFault(response);
+      // Hàm SQL chống trùng theo mã Zalo, nên tin có mã thử lại lúc nào cũng được. Tin không mã chỉ thử lại
+      // khi chắc chắn chưa ghi: thà mất còn hơn hiện hai lần. Production 7 ngày tới 23/12/2026: 52.434 tin
+      // lưu, không tin nào thiếu mã, nên không đáng thêm lệnh dò trùng riêng.
+      if (fault && (msgId || !fault.maybeSaved)) { maybeSaved ||= fault.maybeSaved; return { retry: fault.why }; }
+      if (response.error || !response.data?.conversation?.id) {
+        throw new Error(linkMessage ? 'hermes_link_persist_failed' : response.error?.message || 'database không xác nhận đã lưu tin');
+      }
+      return response.data;
+    }, () => canSave() && orgOf(accountId) === organizationId);
+    if (!saved) return;
+    const conv = saved.conversation;
+    // Lần trước đã ghi mà mất câu trả lời thì lần này database báo «đã có», nhưng các bước dưới đây chưa chạy.
+    const savedEarlier = maybeSaved && saved.message_new !== true;
+    const isNew = saved.message_new === true || savedEarlier;
+    if ((saved.conversation_created || savedEarlier) && api) {
+      if (conversation.thread_type === 'group') fillGroupInfo(api, accountId, conv.id, conversation.thread_id);
+      else if (out) fillPeerInfo(api, conv.id, conversation.thread_id);
+    }
     // Observe only after a new, redacted identity row exists. History and
     // duplicates cannot propose a sender; this RPC never confirms the binding.
     if (linkMessage && isNew && ticket && ingress) {
       const result = await ingress.observe(ticket);
       log('hermes link', result.status);
     }
-    const bump = isNew && !out && !!msgId;
-    await sb.from('zalo_conversations').update({
-      last_message_text: body || '[Tin nhắn]', last_message_at: new Date().toISOString(),
-      last_message_dir: out ? 'out' : 'in',
-      unread_count: out ? 0 : (conv.unread_count || 0) + (bump ? 1 : 0),
-    }).eq('id', conv.id);
     log(out ? 'self →' : 'inbound →', conv.id, (body || '').slice(0, 40));
     if (api && threadTypeOf(m) === 'group' && !out) {
       void refreshGroupMembers(api, accountId, conv.id, { senderIds: [String(m?.data?.uidFrom || '')] });
     }
 
     if (!out && isNew && !linkMessage) {
-      const peerName = m?.data?.dName || m?.data?.fromName || 'Zalo';
-      notifyPush({
-        userId: ownerId,
-        title: `Tin nhắn Zalo · ${peerName}`,
-        body: (body || '[Tin nhắn]').slice(0, 120),
-        url: '/chat-zalo',
-        tag: `zalo-${conv.id}`,
-      });
+      if (performance.now() - receivedAt > AUTO_REPLY_MAX_WAIT_MS) { log('auto-reply bỏ qua: tin đã chờ lưu quá lâu', conv.id); return; }
       // Tự động trả lời sale — fire & forget. Hàm tự nuốt mọi lỗi: đường NHẬN
       // tin không được hỏng vì một tính năng phụ, và người dùng thà mất một tin
       // trả lời tự động còn hơn mất một tin của khách.
@@ -300,7 +310,7 @@ export async function upsertMessagesForThread(accountId, ownerId, threadId, tt, 
     const ins = await sb.from('zalo_conversations').insert({
       user_id: ownerId, organization_id: orgOf(accountId),
       account_id: accountId, thread_id: threadId, thread_type: tt,
-      // Cùng lý do như upsertConversation: với NHÓM thì `dName` là tên người
+      // Cùng lý do như conversationOf: với NHÓM thì `dName` là tên người
       // gửi, không phải tên nhóm.
       peer_name: tt === 'group' ? 'Nhóm Zalo' : ((!isSelf && f?.data?.dName) || 'Khách Zalo'),
       peer_zalo_uid: tt === 'user' ? (isSelf ? threadId : String(f?.data?.uidFrom || threadId)) : String(f?.data?.uidFrom || ''),
@@ -309,7 +319,7 @@ export async function upsertMessagesForThread(accountId, ownerId, threadId, tt, 
     if (conv && tt === 'group' && api) fillGroupInfo(api, accountId, conv.id, threadId);
   }
   if (!conv) return 0;
-  const rows = msgs.map((m) => {
+  const candidates = msgs.map((m) => {
     const cm = classifyMessage(m);
     return {
       user_id: ownerId, organization_id: orgOf(accountId),
@@ -322,19 +332,20 @@ export async function upsertMessagesForThread(accountId, ownerId, threadId, tt, 
       status: m.isSelf ? 'sent' : 'delivered',
       created_at: m?.data?.ts ? new Date(Number(m.data.ts)).toISOString() : new Date().toISOString(),
     };
-  }).filter((r) => r.zalo_msg_id);
-  // History fills gaps only. Replaying an existing row must not replace owned
-  // Storage media with an expiring CDN URL, undo a recall, or regress seen→sent.
-  if (rows.length) {
-    const { error } = await sb.from('zalo_messages').upsert(rows, { onConflict: 'account_id,zalo_msg_id', ignoreDuplicates: true });
-    if (error) throw new Error(`Không ghi được lịch sử: ${error.message}`);
-  }
-  // cập nhật preview từ tin mới nhất (chỉ khi mới hơn)
-  const last = msgs[msgs.length - 1];
-  const lastTs = last?.data?.ts ? new Date(Number(last.data.ts)).toISOString() : null;
-  if (lastTs) {
-    const cmLast = classifyMessage(last);
-    await sb.from('zalo_conversations').update({ last_message_text: cmLast.body || '[Tin nhắn]', last_message_at: lastTs, last_message_dir: last.isSelf ? 'out' : 'in' }).eq('id', conv.id).lt('last_message_at', lastTs);
+  }).filter((r) => r.zalo_msg_id && r.zalo_msg_id !== '0');
+  const scope = q => q.eq('organization_id', orgOf(accountId)).eq('account_id', accountId);
+  const rows = await withoutClientCopies(sb, scope, candidates);
+  if (!rows.length) return 0;
+  const { data: added, error } = await sb.from('zalo_messages')
+    .upsert(rows, { onConflict: 'account_id,zalo_msg_id', ignoreDuplicates: true }).select('zalo_msg_id');
+  if (error) throw new Error('Không ghi được lịch sử: ' + error.message);
+  // Never put a replayed hidden or recalled message back in the preview.
+  const ids = new Set(added.map(row => row.zalo_msg_id));
+  const last = rows.filter(row => ids.has(row.zalo_msg_id)).sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  if (last) {
+    await scope(sb.from('zalo_conversations').update({
+      last_message_text: last.body || '[Tin nhắn]', last_message_at: last.created_at, last_message_dir: last.direction,
+    })).eq('id', conv.id).lt('last_message_at', last.created_at);
   }
   if (tt === 'group' && api) await refreshGroupMembers(api, accountId, conv.id, {
     senderIds: msgs.filter(m => !m.isSelf).map(m => String(m?.data?.uidFrom || '')),
@@ -361,10 +372,10 @@ export async function handleOldMessages(accountId, ownerId, messages, type, api 
 }
 
 // ── Đồng bộ bạn bè + nhóm → zalo_conversations ──
-async function upsertConvRows(rows) {
+async function upsertConvRows(rows, ignoreDuplicates) {
   for (const c of chunk(rows, 200)) {
-    const { error } = await sb.from('zalo_conversations').upsert(c, { onConflict: 'account_id,thread_id', ignoreDuplicates: false });
-    if (error) log('upsert conv error', error.message);
+    const { error } = await sb.from('zalo_conversations').upsert(c, { onConflict: 'account_id,thread_id', ignoreDuplicates });
+    if (error) throw new Error('Chưa lưu được danh bạ Zalo');
   }
 }
 
@@ -410,24 +421,46 @@ export async function syncAccountGroups(api, accountId, ownerId, orgId, loadMemb
   return saved;
 }
 
-export async function syncContacts(api, accountId, ownerId) {
-  const orgId = orgOf(accountId);
-  // Bạn bè
-  let friends = [];
-  try { friends = await api.getAllFriends(20000, 0); } catch (e) { log('getAllFriends', e?.message || e); }
-  const friendRows = (friends || []).filter((u) => u && u.userId).map((u) => ({
+async function syncFriends(api, accountId, ownerId, orgId, onLogin) {
+  const friends = await api.getAllFriends(20000, 0);
+  if (!Array.isArray(friends)) throw new Error('Zalo chưa trả về danh bạ');
+  const friendRows = friends.filter((u) => u && u.userId).map((u) => ({
     user_id: ownerId, organization_id: orgId,
     account_id: accountId, thread_id: String(u.userId), thread_type: 'user',
     peer_name: u.displayName || u.zaloName || 'Bạn Zalo', peer_avatar_url: u.avatar || null,
     peer_phone: u.phoneNumber || null, peer_zalo_uid: String(u.userId),
   }));
-  if (friendRows.length) await upsertConvRows(friendRows);
+  // Manual refresh fills gaps without overwriting existing contact details.
+  if (friendRows.length) await upsertConvRows(friendRows, !onLogin);
+}
 
-  let groupCount = 0;
-  try { groupCount = await syncAccountGroups(api, accountId, ownerId, orgId, true); }
-  catch (e) { log('sync groups error', e?.message || e); }
-  log('synced', friendRows.length, 'bạn,', groupCount, 'nhóm →', accountId);
+export async function syncDirectory(api, accountId, ownerId, orgId, onLogin = false) {
+  if (!orgId || orgOf(accountId) !== orgId) throw new Error('Sai công ty của nick Zalo');
+  const session = sessions.get(accountId);
+  const active = () => !!session && session.api === api && session.ownerId === ownerId && sessions.get(accountId) === session
+    && orgOf(accountId) === orgId && isLeaseActive();
+  return serialDirectory(accountId, async () => {
+    if (!active()) throw new Error('stale_session');
+    const [friends, groups] = await Promise.allSettled([
+      syncFriends(api, accountId, ownerId, orgId, onLogin),
+      syncAccountGroups(api, accountId, ownerId, orgId, onLogin),
+    ]);
+    if (onLogin) await linkContacts(accountId);
+    if (groups.status === 'rejected') throw groups.reason;
+    if (friends.status === 'rejected') throw new Error('Chưa tải đủ danh bạ để đồng bộ nhãn');
+    if (!active()) throw new Error('stale_session');
+    delete session.labelStamp;
+    const snapshot = labelSnapshot(await api.getLabels());
+    const receipt = await syncAccountLabels(api, sb, accountId, ownerId, orgId, { snapshot, active });
+    // Lỗi đối chiếu phòng không được làm hỏng kết quả đồng bộ danh bạ thông thường.
+    await publishRoomLabels(sb, orgId, accountId, session, active, { snapshot, receipt })
+      .catch(() => log('Không đối chiếu được thẻ phòng Zalo, sẽ thử lại.'));
+    log('synced', groups.value, 'nhóm,', receipt.label_count, 'nhãn,', receipt.tagged_count, 'hội thoại, thiếu', receipt.missing_count);
+    return { group_count: groups.value, ...receipt };
+  });
+}
 
+async function linkContacts(accountId) {
   // Gắn hội thoại ↔ hồ sơ CRM theo SĐT vừa đổ về từ danh bạ (matcher nằm trọn
   // trong SQL — trigger phủ dòng mới, RPC này phủ dòng đã tồn tại trước đó).
   try {
@@ -435,51 +468,6 @@ export async function syncContacts(api, accountId, ownerId) {
     if (error) log('backfill CRM', error.message);
     else log('backfill CRM →', data, 'hội thoại gắn hồ sơ');
   } catch (e) { log('backfill CRM', e?.message || e); }
-}
-
-// ── Đồng bộ NHÃN "Phân loại" (getLabels) → zalo_labels + gắn vào hội thoại ──
-export async function syncLabels(api, accountId, ownerId) {
-  let labels = [];
-  try { const r = await api.getLabels(); labels = r?.labelData || []; } catch (e) { log('getLabels', e?.message || e); return; }
-  const rows = labels.filter((l) => l && l.id != null).map((l, i) => ({
-    user_id: ownerId, organization_id: orgOf(accountId),
-    account_id: accountId, label_id: Number(l.id),
-    name: l.text || ('Nhãn ' + l.id), color: l.color || null, emoji: l.emoji || null, sort_order: l.offset ?? i,
-  }));
-  if (rows.length) await sb.from('zalo_labels').upsert(rows, { onConflict: 'account_id,label_id' });
-  const ids = rows.map((r) => r.label_id);
-  if (ids.length) await sb.from('zalo_labels').delete().eq('account_id', accountId).not('label_id', 'in', '(' + ids.join(',') + ')');
-  else await sb.from('zalo_labels').delete().eq('account_id', accountId);
-  // thread → [label_id]. Nhóm có thể mang tiền tố 'g' → thử cả 2 biến thể.
-  const threadToLabels = new Map();
-  const addThread = (raw, labId) => {
-    const variants = new Set([String(raw)]);
-    const s = String(raw);
-    if (/^g/i.test(s)) variants.add(s.replace(/^g/i, ''));
-    for (const k of variants) {
-      if (!threadToLabels.has(k)) threadToLabels.set(k, new Set());
-      threadToLabels.get(k).add(Number(labId));
-    }
-  };
-  for (const l of labels) for (const t of (l.conversations || [])) addThread(t, l.id);
-
-  await sb.from('zalo_conversations').update({ label_ids: [] }).eq('account_id', accountId).neq('label_ids', '[]');
-  const bySet = new Map();
-  for (const [t, labSet] of threadToLabels) {
-    const labs = [...labSet].sort((a, b) => a - b);
-    const key = labs.join(',');
-    if (!bySet.has(key)) bySet.set(key, { labs, threads: [] });
-    bySet.get(key).threads.push(t);
-  }
-  let tagged = 0;
-  for (const { labs, threads } of bySet.values()) {
-    for (const ch of chunk(threads, 300)) {
-      const { data } = await sb.from('zalo_conversations').update({ label_ids: labs })
-        .eq('account_id', accountId).in('thread_id', ch).select('id');
-      tagged += (data || []).length;
-    }
-  }
-  log('labels synced', rows.length, 'nhãn /', threadToLabels.size, 'thread →', tagged, 'hội thoại khớp');
 }
 
 // ── Inbound: reaction / undo / seen (best-effort, defensive) ──
@@ -536,13 +524,16 @@ export async function attachSession(accountId, ownerId, api, { onClosed, session
   sessions.get(accountId)?.hermesIngress?.close();
   sessions.get(accountId)?.hermesNative?.close();
   const session = {
-    api, ownId,
+    api, ownId, ownerId,
     connectedAt: Date.now(),
     probeFails: 0,
     sessionSavedAt: sessionSavedAt || Date.now(),
   };
   sessions.set(accountId, session);
   const active = () => sessions.get(accountId) === session && isLeaseActive();
+  // Tin đang giữ còn được lưu không. Worker đang tắt thì phiên đã đóng nhưng lease vẫn của mình.
+  const canSave = () => active() || (session.flushing === true && isLeaseActive());
+  let retryIngress;
   try {
     session.hermesNative = getNativeBridge()?.attach({
       accountId, ownUid: String(ownId), api, isActive: active,
@@ -580,12 +571,13 @@ export async function attachSession(accountId, ownerId, api, { onClosed, session
     return;
   }
   try {
-    session.hermesIngress = createHermesIngress({
+    const channel = {
       source: { accountId, organizationId: orgOf(accountId), instanceId: INSTANCE_ID,
         accountOwnerId: ownerId, ownUid: String(ownId), loginRequestedAt },
-      isActive: active,
       rpc: ({ functionName, args, signal }) => sb.rpc(functionName, args).abortSignal(signal),
-    });
+    };
+    session.hermesIngress = createHermesIngress({ ...channel, isActive: active });
+    retryIngress = createHermesIngress({ ...channel, isActive: canSave });
     const registration = session.hermesIngress.register().then(result => log('hermes ingress', accountId, result.status));
     if (session.hermesNative) {
       // The native DM grant does not depend on CRM registration or its token.
@@ -609,11 +601,9 @@ export async function attachSession(accountId, ownerId, api, { onClosed, session
       }
       if (!active() || (saleHandled && m.type === ThreadType.User)) return;
       const ingress = session.hermesIngress;
-      const privateSource = ingress?.privateCommandSource();
-      const privateCommand = privateSource ? prepareLivePrivateCommand({ event: m, source: privateSource }) : null;
       const ticket = await ingress?.captureLive(m);
       if (!active()) return;
-      return handleInbound(accountId, ownerId, m, api, { ingress, ticket, privateCommand });
+      return handleInbound(accountId, ownerId, m, api, { ingress, ticket, retryIngress, canSave });
     });
     api.listener.on('old_messages', (msgs, type) => active() && handleOldMessages(accountId, ownerId, msgs, type, api));
     api.listener.on('reaction', (e) => active() && handleReaction(accountId, e));
@@ -651,6 +641,5 @@ export async function attachSession(accountId, ownerId, api, { onClosed, session
       try { api.listener.requestOldMessages(ThreadType.Group); } catch (e) { log('reqOld group', e?.message || e); }
     }, 2000);
   } catch (e) { log('listener start error', e.message); }
-  syncContacts(api, accountId, ownerId).catch((e) => log('syncContacts error', e?.message || e));
-  syncLabels(api, accountId, ownerId).catch((e) => log('syncLabels error', e?.message || e));
+  syncDirectory(api, accountId, ownerId, orgOf(accountId), true).catch(() => log('Zalo directory sync failed', accountId));
 }

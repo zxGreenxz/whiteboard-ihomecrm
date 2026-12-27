@@ -16,12 +16,12 @@ vi.mock('@/integrations/supabase/client', () => ({
 }));
 
 import {
-  useMyProfitLedger, useMyShareholderPosition, useProfitLedgerMarkerPreview, useProfitLedgerPayoutDetail, useProfitManagerLedger,
+  useMyProfitLedger, useMyShareholderPosition, useProfitLedgerMarkerPreview, useProfitManagerLedger,
   useProfitSettlementPreview, useProfitUnlockSalaryImpact, useShareholderAdvanceOptions,
   useShareholderAdvancePreview, useShareholderProfitLedger, useShareholderProfitLedgerEntries, useShareholderProfitPositions,
 } from '../useProfitLedgerQueries';
 import {
-  PROFIT_LEDGER_INVALIDATE_KEYS, useCancelProfitLedgerPayout, useCreateShareholderAdvance,
+  PROFIT_LEDGER_INVALIDATE_KEYS, useCreateShareholderAdvance,
   useResolveSalaryProfitLine, useSetProfitLedgerMarker, useSettleShareholderProfit, useVoidProfitSettlement,
 } from '../useProfitLedgerMutations';
 import { fetchSalaryProfitInputs, freezeSalaryProfitSettlement, quoteSalaryProfitPayout, salaryQuoteKey } from '@/lib/profitLedger/salaryProfitApi';
@@ -42,7 +42,7 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('hook đọc gọi đúng RPC + tham số', () => {
-  it('E1 / E2 / E10 / E7', async () => {
+  it('E1 / E2 / E10', async () => {
     m.rpc.mockImplementation(async (name: string) => {
       if (name === 'shareholder_profit_ledger_v1') return { data: { organization_id: ORG, route: 'LEGACY', as_of: '2026-11-15T00:00:00Z', shareholders: [] }, error: null };
       if (name === 'shareholder_profit_ledger_entries_v1') return { data: { organization_id: ORG, shareholder: { shareholder_id: SH, name: 'A', is_active: true, is_deleted: false, has_login: true }, marker: null, totals: { allocated: 0, payouts_approved: 0, payouts_pending: 0, salary_investment: 0, salary_advance_offset: 0, balance: 0, status: 'SETTLED', excluded_before_marker: { allocated: 0, payouts: 0, salary: 0 }, needs_review: { count: 0, suggested: 0 } }, entries: [] }, error: null };
@@ -52,15 +52,12 @@ describe('hook đọc gọi đúng RPC + tham số', () => {
     const e1 = renderHook(() => useShareholderProfitLedger(ORG), { wrapper });
     const e2 = renderHook(() => useShareholderProfitLedgerEntries(ORG, SH), { wrapper });
     const e10 = renderHook(() => useProfitManagerLedger(ORG), { wrapper });
-    const e7 = renderHook(() => useProfitLedgerPayoutDetail('v1'), { wrapper });
     await waitFor(() => expect(e1.result.current.data?.route).toBe('LEGACY'));
     await waitFor(() => expect(e2.result.current.data?.entries).toEqual([]));
     await waitFor(() => expect(e10.result.current.data?.managers).toEqual([]));
-    await waitFor(() => expect(e7.result.current.isError).toBe(true));
     expect(m.rpc).toHaveBeenCalledWith('shareholder_profit_ledger_v1', { p_organization_id: ORG });
     expect(m.rpc).toHaveBeenCalledWith('shareholder_profit_ledger_entries_v1', { p_organization_id: ORG, p_shareholder_id: SH });
     expect(m.rpc).toHaveBeenCalledWith('profit_manager_ledger_v1', { p_organization_id: ORG });
-    expect(m.rpc).toHaveBeenCalledWith('profit_ledger_payout_detail_v1', { p_voucher_id: 'v1' });
   });
   it('không có công ty ⇒ không gọi', () => {
     renderHook(() => useShareholderProfitLedger(null), { wrapper });
@@ -93,20 +90,7 @@ describe('hook đọc gọi đúng RPC + tham số', () => {
   });
 });
 
-describe('E6 / E9 / E16', () => {
-  it('E6 gửi đủ p_voucher_id, p_reason (đã cắt), p_idempotency_key, p_expected_state', async () => {
-    m.rpc.mockResolvedValue({ data: { voucher_id: 'v1', changed: true, cancellation_kind: 'CANCELLED_UNPOSTED', reversal_posting_id: null, balance_after: 10 }, error: null });
-    const h = renderHook(() => useCancelProfitLedgerPayout(), { wrapper });
-    await act(async () => { await h.result.current.mutateAsync({ voucherId: 'v1', organizationId: ORG, reason: '  Lập nhầm sổ quỹ  ', expectedState: 'PENDING' }); });
-    expect(m.rpc).toHaveBeenCalledWith('profit_ledger_payout_cancel_v1', {
-      p_voucher_id: 'v1', p_reason: 'Lập nhầm sổ quỹ', p_idempotency_key: expect.stringMatching(/^[0-9a-f-]{36}$/), p_expected_state: 'PENDING',
-    });
-  });
-  it('E6 không bao giờ gửi kỳ vọng rỗng', async () => {
-    const h = renderHook(() => useCancelProfitLedgerPayout(), { wrapper });
-    await act(async () => { await expect(h.result.current.mutateAsync({ voucherId: 'v1', organizationId: ORG, reason: 'Lập nhầm sổ quỹ', expectedState: '' as never })).rejects.toBeTruthy(); });
-    expect(m.rpc).not.toHaveBeenCalled();
-  });
+describe('E9 / E16', () => {
   it('E9 gỡ mốc: tháng null + id mốc kỳ vọng null + cờ xác nhận', async () => {
     m.rpc.mockResolvedValue({ data: { marker_id: 'm9', settled_through_month: null, supersedes_id: null, balance_before: 0, balance_after: 0, advance_erased: 0 }, error: null });
     const h = renderHook(() => useSetProfitLedgerMarker(), { wrapper });
@@ -117,13 +101,6 @@ describe('E6 / E9 / E16', () => {
     }));
   });
   it.each([
-    {
-      name: 'E6 huỷ', message: 'PROFIT_LEDGER_IDEMPOTENCY_REUSED: khoá chống gửi trùng đã dùng cho lệnh huỷ khác nội dung',
-      run: async () => {
-        const h = renderHook(() => useCancelProfitLedgerPayout(), { wrapper });
-        return (reason: string) => h.result.current.mutateAsync({ voucherId: 'v1', organizationId: ORG, reason, expectedState: 'PENDING' });
-      },
-    },
     {
       name: 'E9 mốc', message: 'idempotency_key đã dùng với nội dung khác',
       run: async () => {
@@ -345,7 +322,7 @@ describe('W1 lập phiếu tạm ứng', () => {
     await act(async () => { await expect(h.result.current.mutateAsync(advanceInput)).rejects.toBeTruthy(); });
     const keys = spy.mock.calls.map((c) => JSON.stringify((c[0] as { queryKey: unknown }).queryKey));
     for (const key of PROFIT_LEDGER_INVALIDATE_KEYS) expect(keys).toContain(JSON.stringify(key));
-    for (const key of ['profit-ledger', 'profit-ledger-entries', 'my-profit-ledger', 'profit-manager-ledger', 'manager-ledger-payouts', 'income-expenses', 'accounts-with-balance', 'pending-approvals', 'manager-salary', 'cash-flow-by-day']) {
+    for (const key of ['profit-ledger', 'profit-ledger-entries', 'my-profit-ledger', 'profit-manager-ledger', 'manager-ledger-payouts', 'income-expenses', 'accounts-with-balance', 'manager-salary', 'cash-flow-by-day']) {
       expect(keys).toContain(JSON.stringify([key]));
     }
     // Khoá xem trước của hộp chi cũ đã bỏ cùng hook của nó.
@@ -481,7 +458,7 @@ describe('W2 chốt chi lợi nhuận / W3 huỷ lần chốt', () => {
     const h = renderHook(() => useCreateShareholderAdvance(), { wrapper });
     await act(async () => { await h.result.current.mutateAsync(advanceInput); });
     const keys = spy.mock.calls.map((c) => JSON.stringify((c[0] as { queryKey: unknown }).queryKey));
-    for (const key of ['profit-positions', 'my-profit-position', 'profit-advance-options', 'profit-advance-preview', 'profit-settlement-preview', 'profit-ledger', 'my-profit-ledger', 'pending-approvals', 'income-expenses']) {
+    for (const key of ['profit-positions', 'my-profit-position', 'profit-advance-options', 'profit-advance-preview', 'profit-settlement-preview', 'profit-ledger', 'my-profit-ledger', 'income-expenses']) {
       expect(keys).toContain(JSON.stringify([key]));
     }
   });

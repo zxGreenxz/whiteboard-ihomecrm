@@ -1,10 +1,9 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
+import { MoPhieu } from '@/components/thu-chi/MoPhieu';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { useAccounts } from '@/hooks/useAccounts';
 import { useContractExitEarlyTerms, useCreateContractExitCommission } from '@/hooks/contracts/useContractExitEarlyTerms';
 import { contractNumberLabel, hasLiveExitCommission, newContractDepositFull } from '@/lib/contractExitEarlyTerms';
 
@@ -20,19 +19,10 @@ export function ExitCommissionForm({ exitCaseId, onDone, laterLabel = 'Để sau
   const id = useId();
   const query = useContractExitEarlyTerms({ exitCaseId });
   const create = useCreateContractExitCommission();
-  const { data: accounts = [] } = useAccounts();
   const terms = query.data?.[0];
-  const realAccounts = useMemo(() => accounts.filter(account => !account.is_virtual), [accounts]);
-  const defaultAccount = useMemo(() => {
-    const name = terms?.building_name?.trim().toLowerCase();
-    const same = name ? realAccounts.filter(account => account.name?.trim().toLowerCase() === name) : [];
-    return (same.find(account => account.is_default) ?? same[0] ?? realAccounts.find(account => account.is_default))?.id ?? '';
-  }, [realAccounts, terms?.building_name]);
-  const [accountId, setAccountId] = useState('');
   const [bank, setBank] = useState('');
   const [accountNo, setAccountNo] = useState('');
   const requestIds = useRef(new Map<string, string>());
-  useEffect(() => { if (!accountId && defaultAccount) setAccountId(defaultAccount); }, [accountId, defaultAccount]);
 
   if (query.isLoading) return <div className="h-24 animate-pulse rounded-md bg-muted" aria-label="Đang đọc hồ sơ hoa hồng" />;
   if (query.isError || !terms) return <div className="space-y-2 text-sm">
@@ -41,7 +31,9 @@ export function ExitCommissionForm({ exitCaseId, onDone, laterLabel = 'Để sau
       <Button variant="ghost" onClick={onDone}>{laterLabel}</Button></div>
   </div>;
   if (hasLiveExitCommission(terms)) return <div className="space-y-2 text-sm">
-    <p role="status">Đã có phiếu hoa hồng môi giới <strong>{terms.commission_code ?? ''}</strong> cho sale {terms.sale_name}.</p>
+    <p role="status">Đã có phiếu hoa hồng môi giới {terms.commission_voucher_id
+      ? <MoPhieu voucherId={terms.commission_voucher_id} className="font-medium underline">{terms.commission_code ?? 'Mở phiếu'}</MoPhieu>
+      : <strong>{terms.commission_code ?? ''}</strong>} cho sale {terms.sale_name}.</p>
     <div className="flex justify-end"><Button onClick={onDone}>Đóng</Button></div>
   </div>;
   if (!(terms.broker_fee > 0)) return <div className="space-y-2 text-sm">
@@ -50,12 +42,12 @@ export function ExitCommissionForm({ exitCaseId, onDone, laterLabel = 'Để sau
   </div>;
   const depositFull = newContractDepositFull(terms);
   const submit = async () => {
-    const intent = JSON.stringify({ case: exitCaseId, version: terms.version, accountId, bank: bank.trim(), accountNo: accountNo.trim() });
+    const intent = JSON.stringify({ case: exitCaseId, version: terms.version, bank: bank.trim(), accountNo: accountNo.trim() });
     let requestId = requestIds.current.get(intent);
     if (!requestId) { requestId = crypto.randomUUID(); requestIds.current.set(intent, requestId); }
     try {
       await create.mutateAsync({ caseId: exitCaseId, expectedVersion: terms.version, requestId,
-        accountId: accountId || null, recipientBank: bank.trim() || null, recipientAccount: accountNo.trim() || null });
+        accountId: null, recipientBank: bank.trim() || null, recipientAccount: accountNo.trim() || null });
       onDone();
     } catch { /* Hook đã báo lỗi (quyền / dữ liệu / phiên bản); giữ form để thử lại. */ }
   };
@@ -72,13 +64,6 @@ export function ExitCommissionForm({ exitCaseId, onDone, laterLabel = 'Để sau
       Khách nhận phòng chưa nộp đủ cọc ({vnd(terms.new_contract_deposit_paid ?? 0)} / {vnd(terms.new_contract_total_deposit ?? 0)} đ).
       Phiếu hoa hồng chỉ lập được khi đã thu đủ cọc; hồ sơ trả phòng sẽ tiếp tục nhắc.
     </p>}
-    <div className="space-y-1">
-      <Label htmlFor={`${id}-account`}>Sổ quỹ chi</Label>
-      <Select value={accountId} onValueChange={setAccountId} disabled={create.isPending}>
-        <SelectTrigger id={`${id}-account`}><SelectValue placeholder="Chọn sổ quỹ (để trống: chọn khi duyệt)" /></SelectTrigger>
-        <SelectContent>{realAccounts.map(account => <SelectItem key={account.id} value={account.id}>{account.name}</SelectItem>)}</SelectContent>
-      </Select>
-    </div>
     <div className="grid gap-3 sm:grid-cols-2">
       <div className="space-y-1"><Label htmlFor={`${id}-bank`}>Ngân hàng người nhận</Label>
         <Input id={`${id}-bank`} value={bank} maxLength={200} disabled={create.isPending} onChange={event => setBank(event.target.value)} /></div>

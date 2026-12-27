@@ -1,17 +1,17 @@
 {
   "$comment": "Sinh bởi scripts/generate-repository-inventory.mjs. Con số khongPhanLoaiDuoc là MỘT PHẦN CỦA KẾT QUẢ: quét không dùng AST nên có phần không giải được biến, và làm tròn nó xuống sẽ biến \"chưa đo\" thành \"không có\".",
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
-  "tongSoFileTest": 2104,
-  "soFileDocBangFs": 534,
-  "tongLoiGoi": 1471,
-  "khongPhanLoaiDuoc": 638,
+  "tongSoFileTest": 2354,
+  "soFileDocBangFs": 593,
+  "tongLoiGoi": 1578,
+  "khongPhanLoaiDuoc": 707,
   "theoLoai": {
     "ma-nguon": {
-      "soFile": 68,
+      "soFile": 62,
       "moTa": "Đọc mã nguồn rồi khẳng định trên văn bản — thứ cần chuyển sang data-driven."
     },
     "manifest": {
-      "soFile": 78,
+      "soFile": 83,
       "moTa": "Đọc manifest/cấu hình. Hợp lệ: đây đúng là dữ liệu, và lệch manifest là thứ cần canh."
     },
     "tai-lieu": {
@@ -19,7 +19,7 @@
       "moTa": "Đọc tài liệu/asset."
     },
     "sql": {
-      "soFile": 236,
+      "soFile": 259,
       "moTa": "Đọc migration/SQL. Thường hợp lệ: SQL không import được, và nội dung CHÍNH LÀ hợp đồng."
     },
     "powershell": {
@@ -57,9 +57,6 @@
     "scripts/__tests__/test-hermes-broker-authz.test.mjs",
     "scripts/org-context-repair/sealed-artifact.test.mjs",
     "src/components/errors/ErrorBoundary.pageNames.test.tsx",
-    "src/components/finance-performance/__tests__/BuildingPerformanceTab.test.tsx",
-    "src/components/finance-performance/__tests__/BusinessOverviewTab.test.tsx",
-    "src/components/finance-performance/__tests__/RevenueCostStructureTab.test.tsx",
     "src/components/income-expenses/__tests__/IncomeExpenseFormDongThiKhongDoc.test.tsx",
     "src/components/income-expenses/__tests__/IncomeExpenseFormShareholderAdvance.test.tsx",
     "src/contexts/__tests__/OrganizationContext.test.ts",
@@ -70,13 +67,12 @@
     "src/hooks/__tests__/accountsWithBalanceMasking.test.ts",
     "src/hooks/__tests__/incomeExpenseTypeWriterOrganizationScope.test.ts",
     "src/hooks/__tests__/realtimeTenantBoundary.test.ts",
-    "src/hooks/__tests__/salaryProfitSettlement.test.ts",
     "src/hooks/__tests__/useCustomers.deleteActiveContractGuard.test.ts",
-    "src/hooks/__tests__/useManagerSalaryOrganizationScope.test.ts",
     "src/hooks/__tests__/useManagerSalaryV5Bulk.test.ts",
     "src/hooks/__tests__/useMeterReadings.noLegacyFallback.test.ts",
     "src/hooks/__tests__/useMeters.serviceResolve.test.ts",
     "src/hooks/__tests__/useMyPermissionsOrgScope.test.tsx",
+    "src/hooks/__tests__/useRoomsImages.test.ts",
     "src/hooks/quick-entry/__tests__/quickEntryAi.test.ts",
     "src/lib/__tests__/accountingCompatibilityGuardsMigration.test.ts",
     "src/lib/__tests__/accountingHistoryResolutionMigration.test.ts",
@@ -84,18 +80,16 @@
     "src/lib/__tests__/copilotSensitiveRpcMigration.test.ts",
     "src/lib/__tests__/docsDemoSeedP3.test.ts",
     "src/lib/__tests__/errorPageNames.test.ts",
-    "src/lib/__tests__/financeV2Characterization.test.ts",
     "src/lib/__tests__/ieGuardHandoverScopeMigration.test.ts",
     "src/lib/__tests__/networkCenterDatabaseRuntimeSafety.test.ts",
     "src/lib/__tests__/networkCenterSettingsBoundsMatchDatabase.test.ts",
     "src/lib/__tests__/pendingStrategies.test.ts",
     "src/lib/__tests__/permissionPages.test.ts",
     "src/lib/__tests__/profitClose.test.ts",
+    "src/lib/__tests__/renewalRentMigration.test.ts",
     "src/lib/__tests__/salaryCompletionDate.test.ts",
     "src/lib/__tests__/zodConfig.test.ts",
-    "src/lib/quickEntry/__tests__/models.test.ts",
-    "src/pages/phong-trong/__tests__/exportRoomListImage.test.ts",
-    "src/pages/reports/finance/__tests__/BusinessPerformanceReportPage.test.tsx"
+    "src/lib/quickEntry/__tests__/models.test.ts"
   ],
   "chiTiet": [
     {
@@ -106,9 +100,9 @@
     },
     {
       "file": "src/lib/__tests__/quyetToanVanHanhMigration.test.ts",
-      "soGoi": 24,
+      "soGoi": 27,
       "loai": {
-        "sql": 3
+        "sql": 6
       },
       "khongPhanLoaiDuoc": 21
     },
@@ -130,9 +124,9 @@
     },
     {
       "file": "src/lib/__tests__/soTongLoiNhuanChuChiLuonMigration.test.ts",
-      "soGoi": 19,
+      "soGoi": 18,
       "loai": {
-        "sql": 16
+        "sql": 15
       },
       "khongPhanLoaiDuoc": 3
     },
@@ -238,14 +232,6 @@
       "khongPhanLoaiDuoc": 11
     },
     {
-      "file": "src/lib/__tests__/soTongLoiNhuanTamUngChotMigration.test.ts",
-      "soGoi": 11,
-      "loai": {
-        "sql": 8
-      },
-      "khongPhanLoaiDuoc": 3
-    },
-    {
       "file": "infra/hermes-broker/wave2-b.test.mjs",
       "soGoi": 10,
       "loai": {
@@ -272,20 +258,20 @@
       "khongPhanLoaiDuoc": 0
     },
     {
-      "file": "src/lib/__tests__/invoiceAdjustmentV2.test.ts",
-      "soGoi": 10,
-      "loai": {
-        "sql": 9
-      },
-      "khongPhanLoaiDuoc": 1
-    },
-    {
       "file": "src/lib/__tests__/saleReservationIntegrityMigration.test.ts",
       "soGoi": 10,
       "loai": {
         "sql": 8
       },
       "khongPhanLoaiDuoc": 2
+    },
+    {
+      "file": "src/lib/__tests__/soTongLoiNhuanTamUngChotMigration.test.ts",
+      "soGoi": 10,
+      "loai": {
+        "sql": 7
+      },
+      "khongPhanLoaiDuoc": 3
     },
     {
       "file": "infra/hermes-runtime/runtime-contract.test.mjs",
@@ -316,6 +302,14 @@
         "ma-nguon": 3
       },
       "khongPhanLoaiDuoc": 6
+    },
+    {
+      "file": "src/lib/__tests__/invoiceAdjustmentV2.test.ts",
+      "soGoi": 9,
+      "loai": {
+        "sql": 9
+      },
+      "khongPhanLoaiDuoc": 0
     },
     {
       "file": "src/lib/__tests__/soTongLoiNhuanBanLuiMigration.test.ts",
@@ -376,6 +370,22 @@
       "khongPhanLoaiDuoc": 2
     },
     {
+      "file": "src/lib/__tests__/contractTerminationSecondRefundGuardMigration.test.ts",
+      "soGoi": 8,
+      "loai": {
+        "sql": 5
+      },
+      "khongPhanLoaiDuoc": 3
+    },
+    {
+      "file": "src/lib/__tests__/khoaKyThangDaChotLnMigration.test.ts",
+      "soGoi": 8,
+      "loai": {
+        "sql": 5
+      },
+      "khongPhanLoaiDuoc": 3
+    },
+    {
       "file": "src/lib/__tests__/selfApproveOverThresholdMigration.test.ts",
       "soGoi": 8,
       "loai": {
@@ -424,6 +434,14 @@
       "khongPhanLoaiDuoc": 2
     },
     {
+      "file": "scripts/__tests__/dien-tap-forward-lane.test.mjs",
+      "soGoi": 7,
+      "loai": {
+        "manifest": 3
+      },
+      "khongPhanLoaiDuoc": 4
+    },
+    {
       "file": "scripts/__tests__/hermes-task-function-catalog.test.mjs",
       "soGoi": 7,
       "loai": {
@@ -432,20 +450,12 @@
       "khongPhanLoaiDuoc": 1
     },
     {
-      "file": "src/lib/__tests__/commissionReasonAuditMigration.test.ts",
+      "file": "src/lib/__tests__/contractMeterBoundaryFinalReadingSync.test.ts",
       "soGoi": 7,
       "loai": {
         "sql": 6
       },
       "khongPhanLoaiDuoc": 1
-    },
-    {
-      "file": "src/lib/__tests__/contractTerminationSecondRefundGuardMigration.test.ts",
-      "soGoi": 7,
-      "loai": {
-        "sql": 5
-      },
-      "khongPhanLoaiDuoc": 2
     },
     {
       "file": "src/lib/__tests__/customerResidenceMigration.test.ts",
@@ -456,18 +466,26 @@
       "khongPhanLoaiDuoc": 0
     },
     {
-      "file": "src/lib/__tests__/khoaKyThangDaChotLnMigration.test.ts",
-      "soGoi": 7,
-      "loai": {
-        "sql": 5
-      },
-      "khongPhanLoaiDuoc": 2
-    },
-    {
       "file": "src/lib/__tests__/networkCenterDatabaseMigration.test.ts",
       "soGoi": 7,
       "loai": {},
       "khongPhanLoaiDuoc": 7
+    },
+    {
+      "file": "src/lib/__tests__/salePhongTheoCongTyMigration.test.ts",
+      "soGoi": 7,
+      "loai": {
+        "sql": 7
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
+      "file": "src/lib/__tests__/zaloBroadcastOneshotMigration.test.ts",
+      "soGoi": 7,
+      "loai": {
+        "sql": 6
+      },
+      "khongPhanLoaiDuoc": 1
     },
     {
       "file": ".e2e-fleet/specs/ct01-download.spec.ts",
@@ -509,6 +527,14 @@
       "khongPhanLoaiDuoc": 4
     },
     {
+      "file": "scripts/__tests__/network-center-fleet-details.test.mjs",
+      "soGoi": 6,
+      "loai": {
+        "sql": 6
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
       "file": "scripts/org-context-repair/sealed-artifact.test.mjs",
       "soGoi": 6,
       "loai": {
@@ -520,6 +546,14 @@
     },
     {
       "file": "src/lib/__tests__/accountingRolloutSafety.test.ts",
+      "soGoi": 6,
+      "loai": {
+        "sql": 6
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
+      "file": "src/lib/__tests__/cocThuChiMigration.test.ts",
       "soGoi": 6,
       "loai": {
         "sql": 6
@@ -541,14 +575,6 @@
         "sql": 6
       },
       "khongPhanLoaiDuoc": 0
-    },
-    {
-      "file": "src/lib/__tests__/zaloBroadcastOneshotMigration.test.ts",
-      "soGoi": 6,
-      "loai": {
-        "sql": 5
-      },
-      "khongPhanLoaiDuoc": 1
     },
     {
       "file": "worker/deploy/native-deployment.test.mjs",
@@ -639,6 +665,20 @@
       "khongPhanLoaiDuoc": 2
     },
     {
+      "file": "scripts/__tests__/test-env-lock.test.mjs",
+      "soGoi": 5,
+      "loai": {},
+      "khongPhanLoaiDuoc": 5
+    },
+    {
+      "file": "src/lib/__tests__/boSinhDinhKyChongTrungMigration.test.ts",
+      "soGoi": 5,
+      "loai": {
+        "sql": 2
+      },
+      "khongPhanLoaiDuoc": 3
+    },
+    {
       "file": "src/lib/__tests__/chiPhieuDaDuyetQuaKhoaThangLnMigration.test.ts",
       "soGoi": 5,
       "loai": {},
@@ -709,14 +749,6 @@
         "sql": 3
       },
       "khongPhanLoaiDuoc": 2
-    },
-    {
-      "file": "src/lib/__tests__/soTongLoiNhuanChanMigration.test.ts",
-      "soGoi": 5,
-      "loai": {
-        "sql": 4
-      },
-      "khongPhanLoaiDuoc": 1
     },
     {
       "file": "src/lib/__tests__/soTongLoiNhuanTaoMigration.test.ts",
@@ -892,12 +924,6 @@
       "khongPhanLoaiDuoc": 3
     },
     {
-      "file": "scripts/__tests__/test-env-lock.test.mjs",
-      "soGoi": 4,
-      "loai": {},
-      "khongPhanLoaiDuoc": 4
-    },
-    {
       "file": "src/copilot/__tests__/pageAgentCompatibility.test.ts",
       "soGoi": 4,
       "loai": {
@@ -915,29 +941,10 @@
       "khongPhanLoaiDuoc": 0
     },
     {
-      "file": "src/lib/__tests__/accountingHistoryResolutionMigration.test.ts",
+      "file": "src/copilot/plan/__tests__/actionCatalog.test.ts",
       "soGoi": 4,
-      "loai": {
-        "sql": 2,
-        "ma-nguon": 2
-      },
-      "khongPhanLoaiDuoc": 0
-    },
-    {
-      "file": "src/lib/__tests__/boSinhDinhKyChongTrungMigration.test.ts",
-      "soGoi": 4,
-      "loai": {
-        "sql": 2
-      },
-      "khongPhanLoaiDuoc": 2
-    },
-    {
-      "file": "src/lib/__tests__/cocThuChiMigration.test.ts",
-      "soGoi": 4,
-      "loai": {
-        "sql": 4
-      },
-      "khongPhanLoaiDuoc": 0
+      "loai": {},
+      "khongPhanLoaiDuoc": 4
     },
     {
       "file": "src/lib/__tests__/contractLifecyclePermissionGuardMigration.test.ts",
@@ -954,6 +961,14 @@
         "sql": 4
       },
       "khongPhanLoaiDuoc": 0
+    },
+    {
+      "file": "src/lib/__tests__/permissionFunctionPlanCacheMigration.test.ts",
+      "soGoi": 4,
+      "loai": {
+        "manifest": 1
+      },
+      "khongPhanLoaiDuoc": 3
     },
     {
       "file": "src/lib/__tests__/profitClose.test.ts",
@@ -997,12 +1012,12 @@
       "khongPhanLoaiDuoc": 3
     },
     {
-      "file": "src/lib/__tests__/salePhongTheoCongTyMigration.test.ts",
+      "file": "src/lib/__tests__/soTongLoiNhuanChanMigration.test.ts",
       "soGoi": 4,
       "loai": {
-        "sql": 4
+        "sql": 3
       },
-      "khongPhanLoaiDuoc": 0
+      "khongPhanLoaiDuoc": 1
     },
     {
       "file": "src/lib/__tests__/soTongLoiNhuanLuongMigration.test.ts",
@@ -1011,14 +1026,6 @@
         "sql": 3
       },
       "khongPhanLoaiDuoc": 1
-    },
-    {
-      "file": "src/lib/__tests__/terminationNonCashPaymentMigration.test.ts",
-      "soGoi": 4,
-      "loai": {
-        "sql": 2
-      },
-      "khongPhanLoaiDuoc": 2
     },
     {
       "file": "src/lib/__tests__/xinNghiPhepNhieuNgayMigration.test.ts",
@@ -1081,6 +1088,14 @@
         "sql": 3
       },
       "khongPhanLoaiDuoc": 0
+    },
+    {
+      "file": "infra/hermes-runtime/dashboard/launcher.test.mjs",
+      "soGoi": 3,
+      "loai": {
+        "manifest": 1
+      },
+      "khongPhanLoaiDuoc": 2
     },
     {
       "file": "infra/hermes-zalo-native/bridge-media.test.mjs",
@@ -1172,12 +1187,28 @@
       "khongPhanLoaiDuoc": 0
     },
     {
+      "file": "scripts/__tests__/external-controls-drift.test.mjs",
+      "soGoi": 3,
+      "loai": {
+        "manifest": 3
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
       "file": "scripts/__tests__/gen-supabase-types.test.ts",
       "soGoi": 3,
       "loai": {
         "ma-nguon": 3
       },
       "khongPhanLoaiDuoc": 0
+    },
+    {
+      "file": "scripts/__tests__/gop-tin-sang-sql.test.mjs",
+      "soGoi": 3,
+      "loai": {
+        "sql": 2
+      },
+      "khongPhanLoaiDuoc": 1
     },
     {
       "file": "scripts/__tests__/hermes-cde-live.test.mjs",
@@ -1194,6 +1225,14 @@
         "sql": 3
       },
       "khongPhanLoaiDuoc": 0
+    },
+    {
+      "file": "scripts/__tests__/revoke-legacy-cashbook-staff-sql.test.mjs",
+      "soGoi": 3,
+      "loai": {
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 2
     },
     {
       "file": "scripts/__tests__/room-cash-lifecycle-one-source-sql.test.mjs",
@@ -1221,6 +1260,12 @@
       "khongPhanLoaiDuoc": 0
     },
     {
+      "file": "src/components/__tests__/dialogGateFetchKhiDong.test.ts",
+      "soGoi": 3,
+      "loai": {},
+      "khongPhanLoaiDuoc": 3
+    },
+    {
       "file": "src/components/income-expenses/__tests__/IncomeExpenseFormShareholderAdvance.test.tsx",
       "soGoi": 3,
       "loai": {
@@ -1229,17 +1274,28 @@
       "khongPhanLoaiDuoc": 1
     },
     {
-      "file": "src/copilot/plan/__tests__/actionCatalog.test.ts",
-      "soGoi": 3,
-      "loai": {},
-      "khongPhanLoaiDuoc": 3
-    },
-    {
       "file": "src/hooks/__tests__/incomeExpenseTypeWriterOrganizationScope.test.ts",
       "soGoi": 3,
       "loai": {
         "ma-nguon": 2,
         "sql": 1
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
+      "file": "src/hooks/__tests__/useRoomsImages.test.ts",
+      "soGoi": 3,
+      "loai": {
+        "ma-nguon": 1
+      },
+      "khongPhanLoaiDuoc": 2
+    },
+    {
+      "file": "src/lib/__tests__/accountingHistoryResolutionMigration.test.ts",
+      "soGoi": 3,
+      "loai": {
+        "sql": 2,
+        "ma-nguon": 1
       },
       "khongPhanLoaiDuoc": 0
     },
@@ -1253,14 +1309,6 @@
     },
     {
       "file": "src/lib/__tests__/contractExitSettlementDraftMigration.test.ts",
-      "soGoi": 3,
-      "loai": {
-        "sql": 2
-      },
-      "khongPhanLoaiDuoc": 1
-    },
-    {
-      "file": "src/lib/__tests__/contractMeterBoundaryFinalReadingSync.test.ts",
       "soGoi": 3,
       "loai": {
         "sql": 2
@@ -1292,6 +1340,14 @@
       "khongPhanLoaiDuoc": 0
     },
     {
+      "file": "src/lib/__tests__/copilotReportRpcMigration.test.ts",
+      "soGoi": 3,
+      "loai": {
+        "ma-nguon": 3
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
       "file": "src/lib/__tests__/copilotRolloutSeedPagesMigration.test.ts",
       "soGoi": 3,
       "loai": {
@@ -1304,6 +1360,14 @@
       "soGoi": 3,
       "loai": {},
       "khongPhanLoaiDuoc": 3
+    },
+    {
+      "file": "src/lib/__tests__/customerCreditMigration.test.ts",
+      "soGoi": 3,
+      "loai": {
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 2
     },
     {
       "file": "src/lib/__tests__/depositRetainedMigration.test.ts",
@@ -1320,6 +1384,22 @@
         "sql": 1
       },
       "khongPhanLoaiDuoc": 2
+    },
+    {
+      "file": "src/lib/__tests__/inspectionFloorRules.test.ts",
+      "soGoi": 3,
+      "loai": {
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 2
+    },
+    {
+      "file": "src/lib/__tests__/invoiceReadSharedMigration.test.ts",
+      "soGoi": 3,
+      "loai": {
+        "sql": 2
+      },
+      "khongPhanLoaiDuoc": 1
     },
     {
       "file": "src/lib/__tests__/invoiceRentSupportMigration.test.ts",
@@ -1366,14 +1446,6 @@
       "khongPhanLoaiDuoc": 1
     },
     {
-      "file": "src/lib/__tests__/permissionFunctionPlanCacheMigration.test.ts",
-      "soGoi": 3,
-      "loai": {
-        "manifest": 1
-      },
-      "khongPhanLoaiDuoc": 2
-    },
-    {
       "file": "src/lib/__tests__/rentSupportFundingMigration.test.ts",
       "soGoi": 3,
       "loai": {
@@ -1398,6 +1470,14 @@
       "khongPhanLoaiDuoc": 0
     },
     {
+      "file": "src/lib/__tests__/salaryV5NotificationProducersMigration.test.ts",
+      "soGoi": 3,
+      "loai": {
+        "sql": 2
+      },
+      "khongPhanLoaiDuoc": 1
+    },
+    {
       "file": "src/lib/__tests__/shareholderForecastMigration.test.ts",
       "soGoi": 3,
       "loai": {
@@ -1407,6 +1487,14 @@
     },
     {
       "file": "src/lib/__tests__/soTongLoiNhuanDocMigration.test.ts",
+      "soGoi": 3,
+      "loai": {
+        "sql": 2
+      },
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "src/lib/__tests__/terminationNonCashPaymentMigration.test.ts",
       "soGoi": 3,
       "loai": {
         "sql": 2
@@ -1495,6 +1583,14 @@
         "sql": 1
       },
       "khongPhanLoaiDuoc": 0
+    },
+    {
+      "file": "infra/hermes-broker/invoice-meter-order-sql.test.mjs",
+      "soGoi": 2,
+      "loai": {
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 1
     },
     {
       "file": "infra/hermes-broker/jobs-assignee-sql.test.mjs",
@@ -1661,6 +1757,24 @@
       "khongPhanLoaiDuoc": 1
     },
     {
+      "file": "scripts/__tests__/bank-reconcile-ai.test.mjs",
+      "soGoi": 2,
+      "loai": {
+        "sql": 1,
+        "manifest": 1
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
+      "file": "scripts/__tests__/bank-reconcile-page.test.mjs",
+      "soGoi": 2,
+      "loai": {
+        "sql": 1,
+        "manifest": 1
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
       "file": "scripts/__tests__/cash-flow-report-sql.test.mjs",
       "soGoi": 2,
       "loai": {
@@ -1749,14 +1863,6 @@
       "khongPhanLoaiDuoc": 0
     },
     {
-      "file": "scripts/__tests__/external-controls-drift.test.mjs",
-      "soGoi": 2,
-      "loai": {
-        "manifest": 2
-      },
-      "khongPhanLoaiDuoc": 0
-    },
-    {
       "file": "scripts/__tests__/gate-e2e-local-evidence.test.mjs",
       "soGoi": 2,
       "loai": {
@@ -1786,6 +1892,22 @@
       "soGoi": 2,
       "loai": {},
       "khongPhanLoaiDuoc": 2
+    },
+    {
+      "file": "scripts/__tests__/loi-nhuan-thang-phat-sinh-sql.test.mjs",
+      "soGoi": 2,
+      "loai": {
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "scripts/__tests__/luong-chu-cong-ty-sql.test.mjs",
+      "soGoi": 2,
+      "loai": {
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 1
     },
     {
       "file": "scripts/__tests__/meter-capture-sql.test.mjs",
@@ -1829,6 +1951,14 @@
         "ma-nguon": 1
       },
       "khongPhanLoaiDuoc": 0
+    },
+    {
+      "file": "scripts/__tests__/nhac-giu-cho-sql.test.mjs",
+      "soGoi": 2,
+      "loai": {
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 1
     },
     {
       "file": "scripts/__tests__/qr-csp-bindings.test.mjs",
@@ -1879,7 +2009,7 @@
       "khongPhanLoaiDuoc": 0
     },
     {
-      "file": "src/components/__tests__/dialogGateFetchKhiDong.test.ts",
+      "file": "scripts/__tests__/workflow-khong-tai-trace.test.mjs",
       "soGoi": 2,
       "loai": {},
       "khongPhanLoaiDuoc": 2
@@ -1947,6 +2077,14 @@
       "khongPhanLoaiDuoc": 0
     },
     {
+      "file": "src/lib/__tests__/boSinhViecHomNayMigration.test.ts",
+      "soGoi": 2,
+      "loai": {
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 1
+    },
+    {
       "file": "src/lib/__tests__/businessPerformanceRealtimeSourcesMigration.test.ts",
       "soGoi": 2,
       "loai": {},
@@ -1957,6 +2095,22 @@
       "soGoi": 2,
       "loai": {},
       "khongPhanLoaiDuoc": 2
+    },
+    {
+      "file": "src/lib/__tests__/chotCongTyCacBangMigration.test.ts",
+      "soGoi": 2,
+      "loai": {
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "src/lib/__tests__/commissionReasonAuditMigration.test.ts",
+      "soGoi": 2,
+      "loai": {
+        "sql": 2
+      },
+      "khongPhanLoaiDuoc": 0
     },
     {
       "file": "src/lib/__tests__/contractCommissionFollowupMigration.test.ts",
@@ -1991,27 +2145,7 @@
       "khongPhanLoaiDuoc": 1
     },
     {
-      "file": "src/lib/__tests__/copilotReportRpcMigration.test.ts",
-      "soGoi": 2,
-      "loai": {
-        "ma-nguon": 2
-      },
-      "khongPhanLoaiDuoc": 0
-    },
-    {
-      "file": "src/lib/__tests__/copilotStandingGrantsMigration.test.ts",
-      "soGoi": 2,
-      "loai": {},
-      "khongPhanLoaiDuoc": 2
-    },
-    {
       "file": "src/lib/__tests__/ct01HuyDocument.test.ts",
-      "soGoi": 2,
-      "loai": {},
-      "khongPhanLoaiDuoc": 2
-    },
-    {
-      "file": "src/lib/__tests__/customerCreditMigration.test.ts",
       "soGoi": 2,
       "loai": {},
       "khongPhanLoaiDuoc": 2
@@ -2045,6 +2179,14 @@
       "khongPhanLoaiDuoc": 0
     },
     {
+      "file": "src/lib/__tests__/hoanThanhVaDoiViecMigration.test.ts",
+      "soGoi": 2,
+      "loai": {
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 1
+    },
+    {
       "file": "src/lib/__tests__/ieGuardHandoverScopeMigration.test.ts",
       "soGoi": 2,
       "loai": {
@@ -2070,14 +2212,6 @@
       "khongPhanLoaiDuoc": 0
     },
     {
-      "file": "src/lib/__tests__/invoiceReadSharedMigration.test.ts",
-      "soGoi": 2,
-      "loai": {
-        "sql": 2
-      },
-      "khongPhanLoaiDuoc": 0
-    },
-    {
       "file": "src/lib/__tests__/maChongTrungPhieuTaoMoiMigration.test.ts",
       "soGoi": 2,
       "loai": {},
@@ -2093,6 +2227,12 @@
     },
     {
       "file": "src/lib/__tests__/networkCenterWorkerIdentityMigration.test.ts",
+      "soGoi": 2,
+      "loai": {},
+      "khongPhanLoaiDuoc": 2
+    },
+    {
+      "file": "src/lib/__tests__/pendingSweep.test.ts",
       "soGoi": 2,
       "loai": {},
       "khongPhanLoaiDuoc": 2
@@ -2130,6 +2270,15 @@
       "khongPhanLoaiDuoc": 1
     },
     {
+      "file": "src/lib/__tests__/renewalRentMigration.test.ts",
+      "soGoi": 2,
+      "loai": {
+        "sql": 1,
+        "ma-nguon": 1
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
       "file": "src/lib/__tests__/rentSupportPlanMigration.test.ts",
       "soGoi": 2,
       "loai": {
@@ -2160,7 +2309,21 @@
       "khongPhanLoaiDuoc": 2
     },
     {
+      "file": "src/lib/__tests__/tamTruGoiCai.test.ts",
+      "soGoi": 2,
+      "loai": {},
+      "khongPhanLoaiDuoc": 2
+    },
+    {
       "file": "src/lib/__tests__/terminationCustomerRefundMigration.test.ts",
+      "soGoi": 2,
+      "loai": {
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "src/lib/__tests__/vaDemLanSaiRpcCongKhaiMigration.test.ts",
       "soGoi": 2,
       "loai": {
         "sql": 1
@@ -2188,14 +2351,6 @@
         "manifest": 2
       },
       "khongPhanLoaiDuoc": 0
-    },
-    {
-      "file": "src/pages/phong-trong/__tests__/exportRoomListImage.test.ts",
-      "soGoi": 2,
-      "loai": {
-        "ma-nguon": 1
-      },
-      "khongPhanLoaiDuoc": 1
     },
     {
       "file": "src/pages/phong-trong/__tests__/sheetStyles.test.tsx",
@@ -2526,6 +2681,14 @@
       "khongPhanLoaiDuoc": 0
     },
     {
+      "file": "infra/hermes-broker/task-type-infer-system-types-sql.test.mjs",
+      "soGoi": 1,
+      "loai": {
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
       "file": "infra/hermes-broker/wave2-c-task-recurrences.test.mjs",
       "soGoi": 1,
       "loai": {},
@@ -2584,6 +2747,12 @@
         "manifest": 1
       },
       "khongPhanLoaiDuoc": 0
+    },
+    {
+      "file": "infra/hermes-fleet/model-service.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
     },
     {
       "file": "infra/hermes-fleet/netwatch.test.mjs",
@@ -2694,6 +2863,12 @@
       "khongPhanLoaiDuoc": 0
     },
     {
+      "file": "scripts/__tests__/bank-reconcile-dispatch.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
       "file": "scripts/__tests__/building-legal-owner-rls.test.mjs",
       "soGoi": 1,
       "loai": {
@@ -2717,6 +2892,12 @@
     },
     {
       "file": "scripts/__tests__/cashbook-reopening-sql.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "scripts/__tests__/chan-coc-vao-so-ao-sql.test.mjs",
       "soGoi": 1,
       "loai": {},
       "khongPhanLoaiDuoc": 1
@@ -2816,12 +2997,10 @@
       "khongPhanLoaiDuoc": 1
     },
     {
-      "file": "scripts/__tests__/dien-tap-forward-lane.test.mjs",
+      "file": "scripts/__tests__/deposit-commitment-sql.test.mjs",
       "soGoi": 1,
-      "loai": {
-        "manifest": 1
-      },
-      "khongPhanLoaiDuoc": 0
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
     },
     {
       "file": "scripts/__tests__/evidence-store.test.mjs",
@@ -2840,6 +3019,12 @@
       "khongPhanLoaiDuoc": 0
     },
     {
+      "file": "scripts/__tests__/guard-direct-invoice-collection-sql.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
       "file": "scripts/__tests__/hermes-connection-renewal-schema.test.mjs",
       "soGoi": 1,
       "loai": {},
@@ -2847,6 +3032,84 @@
     },
     {
       "file": "scripts/__tests__/hermes-public-conflict-schema.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "scripts/__tests__/hermes-web-auto.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "scripts/__tests__/hermes-web-cashbook.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "scripts/__tests__/hermes-web-directory-reads.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "scripts/__tests__/hermes-web-directory.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "scripts/__tests__/hermes-web-forms.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "scripts/__tests__/hermes-web-jobs.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "scripts/__tests__/hermes-web-lookup.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "scripts/__tests__/hermes-web-money.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "scripts/__tests__/hermes-web-operations.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "scripts/__tests__/hermes-web-quick.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "scripts/__tests__/hermes-web-reports.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "scripts/__tests__/hermes-web-step.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "scripts/__tests__/kpi-dem-du-viec-sql.test.mjs",
       "soGoi": 1,
       "loai": {},
       "khongPhanLoaiDuoc": 1
@@ -2866,6 +3129,24 @@
         "ma-nguon": 1
       },
       "khongPhanLoaiDuoc": 0
+    },
+    {
+      "file": "scripts/__tests__/luong-quyen-ghi-sql.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "scripts/__tests__/moc-coc-va-canh-bao-sql.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "scripts/__tests__/mot-duong-thu-chi-sql.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
     },
     {
       "file": "scripts/__tests__/nc-clients-customer-scope-sql.test.mjs",
@@ -2918,7 +3199,25 @@
       "khongPhanLoaiDuoc": 1
     },
     {
+      "file": "scripts/__tests__/network-session-replay.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "scripts/__tests__/ngay-le-theo-cong-ty-sql.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
       "file": "scripts/__tests__/provenance-bien-nhan.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "scripts/__tests__/renewal-rent-sql.test.mjs",
       "soGoi": 1,
       "loai": {},
       "khongPhanLoaiDuoc": 1
@@ -2958,6 +3257,12 @@
       "khongPhanLoaiDuoc": 1
     },
     {
+      "file": "scripts/__tests__/sua-phieu-da-chi-sql.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
       "file": "scripts/__tests__/test-hermes-broker-authz.test.mjs",
       "soGoi": 1,
       "loai": {
@@ -2966,7 +3271,41 @@
       "khongPhanLoaiDuoc": 0
     },
     {
+      "file": "scripts/__tests__/thu-va-hoan-tien-hoa-don-sql.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "scripts/__tests__/tra-tien-du-cho-khach-sql.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "scripts/__tests__/with-cred.test.mjs",
+      "soGoi": 1,
+      "loai": {
+        "manifest": 1
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
+      "file": "scripts/__tests__/work-ai-photo-schedule.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
       "file": "scripts/__tests__/zalo-broadcast-tag-all.test.mjs",
+      "soGoi": 1,
+      "loai": {
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
+      "file": "scripts/__tests__/zalo-goi-worker-sql.test.mjs",
       "soGoi": 1,
       "loai": {
         "sql": 1
@@ -2991,36 +3330,6 @@
     },
     {
       "file": "src/components/errors/ErrorBoundary.pageNames.test.tsx",
-      "soGoi": 1,
-      "loai": {
-        "ma-nguon": 1
-      },
-      "khongPhanLoaiDuoc": 0
-    },
-    {
-      "file": "src/components/finance-performance/__tests__/BuildingPerformanceTab.test.tsx",
-      "soGoi": 1,
-      "loai": {
-        "ma-nguon": 1
-      },
-      "khongPhanLoaiDuoc": 0
-    },
-    {
-      "file": "src/components/finance-performance/__tests__/BusinessOverviewTab.test.tsx",
-      "soGoi": 1,
-      "loai": {
-        "ma-nguon": 1
-      },
-      "khongPhanLoaiDuoc": 0
-    },
-    {
-      "file": "src/components/finance-performance/__tests__/DataDefinitionsAndStates.test.tsx",
-      "soGoi": 1,
-      "loai": {},
-      "khongPhanLoaiDuoc": 1
-    },
-    {
-      "file": "src/components/finance-performance/__tests__/RevenueCostStructureTab.test.tsx",
       "soGoi": 1,
       "loai": {
         "ma-nguon": 1
@@ -3078,6 +3387,12 @@
       "khongPhanLoaiDuoc": 0
     },
     {
+      "file": "src/hooks/__tests__/invoiceOverdueCheck.test.ts",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
       "file": "src/hooks/__tests__/realtimeOrchestratorThin.test.ts",
       "soGoi": 1,
       "loai": {},
@@ -3092,20 +3407,10 @@
       "khongPhanLoaiDuoc": 0
     },
     {
-      "file": "src/hooks/__tests__/salaryProfitSettlement.test.ts",
-      "soGoi": 1,
-      "loai": {
-        "ma-nguon": 1
-      },
-      "khongPhanLoaiDuoc": 0
-    },
-    {
       "file": "src/hooks/__tests__/useManagerSalaryOrganizationScope.test.ts",
       "soGoi": 1,
-      "loai": {
-        "ma-nguon": 1
-      },
-      "khongPhanLoaiDuoc": 0
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
     },
     {
       "file": "src/hooks/__tests__/useManagerSalaryV5Bulk.test.ts",
@@ -3210,12 +3515,6 @@
       "khongPhanLoaiDuoc": 0
     },
     {
-      "file": "src/lib/__tests__/businessPerformanceNavigation.test.ts",
-      "soGoi": 1,
-      "loai": {},
-      "khongPhanLoaiDuoc": 1
-    },
-    {
       "file": "src/lib/__tests__/businessPerformanceSnapshotsMigration.test.ts",
       "soGoi": 1,
       "loai": {
@@ -3267,6 +3566,12 @@
     },
     {
       "file": "src/lib/__tests__/cocThanhLyCapHoanCocMigration.test.ts",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "src/lib/__tests__/collectGpsScopeMigration.test.ts",
       "soGoi": 1,
       "loai": {},
       "khongPhanLoaiDuoc": 1
@@ -3544,10 +3849,8 @@
     {
       "file": "src/lib/__tests__/financeV2Characterization.test.ts",
       "soGoi": 1,
-      "loai": {
-        "ma-nguon": 1
-      },
-      "khongPhanLoaiDuoc": 0
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
     },
     {
       "file": "src/lib/__tests__/financeV2ContainmentMigration.test.ts",
@@ -3634,6 +3937,12 @@
       "khongPhanLoaiDuoc": 0
     },
     {
+      "file": "src/lib/__tests__/hamNayNguoiPhuTrachLichMigration.test.ts",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
       "file": "src/lib/__tests__/hermesNameMatchParity.test.ts",
       "soGoi": 1,
       "loai": {
@@ -3651,6 +3960,12 @@
     },
     {
       "file": "src/lib/__tests__/hoaDonQuetQuaHanMigration.test.ts",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "src/lib/__tests__/hoaHongDaDuyetSangLuongMigration.test.ts",
       "soGoi": 1,
       "loai": {},
       "khongPhanLoaiDuoc": 1
@@ -3708,6 +4023,12 @@
       "khongPhanLoaiDuoc": 1
     },
     {
+      "file": "src/lib/__tests__/inspectionPhotoLockMigration.test.ts",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
       "file": "src/lib/__tests__/invoiceCollectionInPlaceCancelMigration.test.ts",
       "soGoi": 1,
       "loai": {},
@@ -3734,6 +4055,44 @@
       "soGoi": 1,
       "loai": {},
       "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "src/lib/__tests__/invoiceLossMigration.test.ts",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "src/lib/__tests__/invoiceOverdueClockMigration.test.ts",
+      "soGoi": 1,
+      "loai": {
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
+      "file": "src/lib/__tests__/luongChonThangTruTienPhongMigration.test.ts",
+      "soGoi": 1,
+      "loai": {
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
+      "file": "src/lib/__tests__/luongDaTraThuongTruMigration.test.ts",
+      "soGoi": 1,
+      "loai": {
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
+      "file": "src/lib/__tests__/manualRoomStatusMigration.test.ts",
+      "soGoi": 1,
+      "loai": {
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 0
     },
     {
       "file": "src/lib/__tests__/networkCenterH196aMigration.test.ts",
@@ -3787,12 +4146,6 @@
     },
     {
       "file": "src/lib/__tests__/paidInvoiceAdjustmentGuard.test.ts",
-      "soGoi": 1,
-      "loai": {},
-      "khongPhanLoaiDuoc": 1
-    },
-    {
-      "file": "src/lib/__tests__/pendingSweep.test.ts",
       "soGoi": 1,
       "loai": {},
       "khongPhanLoaiDuoc": 1
@@ -3864,6 +4217,12 @@
       "khongPhanLoaiDuoc": 0
     },
     {
+      "file": "src/lib/__tests__/quyenVaTuyenNhanhHonMigration.test.ts",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
       "file": "src/lib/__tests__/rentSupportContractVouchersMigration.test.ts",
       "soGoi": 1,
       "loai": {
@@ -3906,6 +4265,14 @@
       "khongPhanLoaiDuoc": 1
     },
     {
+      "file": "src/lib/__tests__/roomSaleAlbumsMigration.test.ts",
+      "soGoi": 1,
+      "loai": {
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
       "file": "src/lib/__tests__/rpcCasTra409Migration.test.ts",
       "soGoi": 1,
       "loai": {
@@ -3914,12 +4281,10 @@
       "khongPhanLoaiDuoc": 0
     },
     {
-      "file": "src/lib/__tests__/salaryV5NotificationProducersMigration.test.ts",
+      "file": "src/lib/__tests__/salarySnapshotMigration.test.ts",
       "soGoi": 1,
-      "loai": {
-        "sql": 1
-      },
-      "khongPhanLoaiDuoc": 0
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
     },
     {
       "file": "src/lib/__tests__/saleBonusDepositAccountAttachments.test.ts",
@@ -3954,7 +4319,19 @@
       "khongPhanLoaiDuoc": 1
     },
     {
+      "file": "src/lib/__tests__/soNguonViecMigration.test.ts",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
       "file": "src/lib/__tests__/softDeleteCustomerGuardMigration.test.ts",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "src/lib/__tests__/staffActivityEventsMigration.test.ts",
       "soGoi": 1,
       "loai": {},
       "khongPhanLoaiDuoc": 1
@@ -3994,6 +4371,14 @@
       "soGoi": 1,
       "loai": {},
       "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "src/lib/__tests__/vaLoHongDenHanMigration.test.ts",
+      "soGoi": 1,
+      "loai": {
+        "manifest": 1
+      },
+      "khongPhanLoaiDuoc": 0
     },
     {
       "file": "src/lib/__tests__/zaloWorkerRoomsSalePageParity.test.ts",
@@ -4062,12 +4447,16 @@
       "khongPhanLoaiDuoc": 0
     },
     {
-      "file": "src/pages/reports/finance/__tests__/BusinessPerformanceReportPage.test.tsx",
+      "file": "src/pages/phong-trong/__tests__/usePhongTrongStyles.test.tsx",
       "soGoi": 1,
-      "loai": {
-        "ma-nguon": 1
-      },
-      "khongPhanLoaiDuoc": 0
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "worker/__tests__/inbound-ingest-db.test.js",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
     }
   ]
 }

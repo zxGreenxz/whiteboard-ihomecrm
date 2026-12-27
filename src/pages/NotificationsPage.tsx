@@ -1,6 +1,8 @@
+import { PushSetupNotice } from "@/components/notifications/PushSetupNotice";
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import { LoadingState, SkeletonBar } from '@/components/loading/LoadingState';
-import { Suspense, lazy, useEffect, useMemo } from 'react';
+import { Suspense, useEffect, useMemo } from 'react';
+import { lazyPhonePage } from '@/lib/lazyWithRetry';
 import MainLayout from "@/components/layout/MainLayout";
 import { usePhoneViewport } from '@/hooks/use-mobile';
 import { Bell, CheckCheck, Trash2, Filter, X, Settings } from 'lucide-react';
@@ -28,7 +30,7 @@ import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { friendlyError } from '@/lib/friendlyError';
 
 // Bản tin mobile: web-app full-screen riêng (scope CSS .cm-app) — lazy.
-const NotificationsMobilePage = lazy(() => import('./NotificationsMobilePage'));
+const NotificationsMobilePage = lazyPhonePage(() => import('./NotificationsMobilePage'));
 
 // =============================================
 // Bảng tra theo LOẠI thông báo — một nguồn sự thật cho icon / nhãn / màu / chip.
@@ -40,13 +42,13 @@ const TYPE_META: Record<NotificationType, { icon: string; label: string; chip: s
     icon: '🛎️',
     label: 'Chờ tôi xử lý',
     chip: 'Chờ tôi xử lý',
-    // Khớp badge "Chờ duyệt" của phiếu thu chi (VoucherDetailPage: bg-amber-100 text-amber-700).
+    // Khớp badge "Chưa chi" của phiếu thu chi (VoucherDetailPage: bg-amber-100 text-amber-700).
     color: 'bg-amber-100 text-amber-700 border-amber-200',
   },
   APPROVAL_RESULT: {
     icon: '✅',
-    label: 'Kết quả duyệt',
-    chip: 'Kết quả duyệt',
+    label: 'Kết quả xử lý',
+    chip: 'Kết quả xử lý',
     color: 'bg-emerald-100 text-emerald-700 border-emerald-200',
   },
   PAYMENT_REMINDER: {
@@ -270,6 +272,7 @@ const NotificationsDesktopPage = () => {
         </div>
       </div>
 
+      <PushSetupNotice />
       {/* Filters */}
       <div className="mb-6 space-y-4">
         {/* Tabs: All / Unread */}
@@ -366,7 +369,7 @@ const NotificationsDesktopPage = () => {
                   )}
 
                   {/* Content */}
-                  <p className="text-sm text-gray-700 leading-relaxed">
+                  <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-wrap break-words">
                     {notification.content}
                   </p>
                 </div>

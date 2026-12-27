@@ -83,21 +83,26 @@ export function shouldRelogin(accountId) {
 async function afterLogin(account, api, { viaQR = false } = {}) {
   const id = account.id;
   const { data: latest, error: latestError } = await sb.from('zalo_accounts')
-    .select('id, organization_id, status, login_requested_at').eq('id', id).maybeSingle();
-  if (!isLeaseActive() || latestError || !isCurrentLogin(account, latest, viaQR)) {
+    .select('id, organization_id, user_id, zalo_uid, status, login_requested_at').eq('id', id).maybeSingle();
+  if (!isLeaseActive() || latestError || !isCurrentLogin(account, latest, viaQR) || latest.user_id !== account.user_id) {
     try { api.listener?.stop?.(); } catch { /* cancelled login */ }
     log('bỏ phiên đăng nhập đã bị huỷ/thay thế', id);
     return null;
   }
+  const currentUid = latest.zalo_uid ?? null;
   let uid = '';
-  try { uid = String((await api.getOwnId?.()) || ''); } catch { /* */ }
+  try { uid = String((await api.getOwnId?.()) || '').trim(); } catch { /* */ }
 
-  // Guard WRONG_ACCOUNT — chỉ áp khi slot ĐÃ gắn một uid trước đó.
-  const expected = String(account.zalo_uid || '').trim();
-  if (!viaQR && expected && uid && uid !== expected) {
-    await updateLoginAccount(account, { status: 'error', last_error: `WRONG_ACCOUNT: phiên trả về uid ${uid}, slot này thuộc uid ${expected}. Không gắn.` });
-    stateOf(id).gaveUp = true;
-    log('WRONG_ACCOUNT', id, uid, '≠', expected);
+  // Quét lại QR cũng phải đúng nick. Kiểm cả phiên đã lưu lẫn UID hiện tại trên CRM.
+  if (!uid || [account.zalo_uid, currentUid].some(value => value && String(value).trim() !== uid)) {
+    try { api.listener?.stop?.(); } catch { /* từ chối phiên */ }
+    const changed = await updateLoginAccount(account, {
+      status: 'error', qr_data: null, qr_expires_at: null,
+      last_error: uid ? 'WRONG_ACCOUNT: Hãy quét lại bằng đúng tài khoản Zalo đã kết nối.'
+        : 'Không xác minh được tài khoản Zalo. Hãy kết nối lại.',
+    }, viaQR, currentUid);
+    if (changed) stateOf(id).gaveUp = true;
+    log(uid ? 'WRONG_ACCOUNT' : 'MISSING_ACCOUNT', id);
     return null;
   }
 
@@ -110,6 +115,14 @@ async function afterLogin(account, api, { viaQR = false } = {}) {
   } catch { /* */ }
 
   const savedAt = Date.now();
+  const attached = await updateLoginAccount(account, {
+    status: 'connected', qr_data: null, qr_expires_at: null, last_error: null,
+    name, zalo_uid: uid, ...(avatar ? { avatar_url: avatar } : {}),
+  }, viaQR, currentUid);
+  if (!attached || !isLeaseActive()) {
+    try { api.listener?.stop?.(); } catch { /* user disconnected meanwhile */ }
+    return null;
+  }
   try {
     const ctx = api.getContext?.();
     if (ctx) {
@@ -117,19 +130,11 @@ async function afterLogin(account, api, { viaQR = false } = {}) {
       saveSession(id, {
         creds: { imei: ctx.imei, userAgent: ctx.userAgent, cookie },
         savedAt,
-        expectedUid: uid || expected || null,
+        expectedUid: uid,
       });
     }
   } catch (e) { log('save ctx error', e.message); }
 
-  const attached = await updateLoginAccount(account, {
-    status: 'connected', qr_data: null, qr_expires_at: null, last_error: null,
-    name, zalo_uid: uid || expected || '', ...(avatar ? { avatar_url: avatar } : {}),
-  }, viaQR);
-  if (!attached || !isLeaseActive()) {
-    try { api.listener?.stop?.(); } catch { /* user disconnected meanwhile */ }
-    return null;
-  }
   await attachSession(id, account.user_id, api, {
     onClosed: (code) => noteDisconnect(id, code),
     sessionSavedAt: savedAt,
@@ -148,10 +153,12 @@ async function afterLogin(account, api, { viaQR = false } = {}) {
 
 // Conditional write: a delayed QR/login callback cannot undo a user's latest
 // disconnect or a newer connection request.
-async function updateLoginAccount(account, patch, viaQR = false) {
+async function updateLoginAccount(account, patch, viaQR = false, currentUid) {
   if (!isLeaseActive()) return false;
   let query = sb.from('zalo_accounts').update({ ...patch, updated_at: new Date().toISOString() })
-    .eq('id', account.id).in('status', viaQR ? ['connecting', 'waiting_scan'] : ['connected', 'error']);
+    .eq('id', account.id).eq('organization_id', account.organization_id).eq('user_id', account.user_id)
+    .in('status', viaQR ? ['connecting', 'waiting_scan'] : ['connected', 'error']);
+  if (currentUid !== undefined) query = currentUid === null ? query.is('zalo_uid', null) : query.eq('zalo_uid', currentUid);
   query = account.login_requested_at
     ? query.eq('login_requested_at', account.login_requested_at)
     : query.is('login_requested_at', null);
@@ -187,8 +194,7 @@ export async function startLoginQR(account) {
       }
     });
     await updateLoginAccount(account, { meta: { ...(account.meta || {}), userAgent: ua } }, true);
-    await afterLogin(account, api, { viaQR: true });
-    log('connected (QR)', id);
+    if (await afterLogin(account, api, { viaQR: true })) log('connected (QR)', id);
   } catch (e) {
     log('loginQR error', id, e?.message || e);
     await updateLoginAccount(account, { status: 'error', qr_data: null, last_error: String(e?.message || e).slice(0, 300) }, true);
@@ -225,7 +231,7 @@ export async function tryRelogin(account) {
     if (!isLeaseActive()) return;
     const zalo = new Zalo({ selfListen: true, logging: false });
     const api = await zalo.login(payload.creds);
-    // expectedUid trong file phiên ưu tiên hơn cột DB (file đi cùng cookie).
+    // File đi cùng cookie. afterLogin đối chiếu thêm UID mới đọc trong DB.
     const acc = { ...account, zalo_uid: payload.expectedUid || account.zalo_uid };
     const ok = await afterLogin(acc, api);
     if (ok) log('re-login ok', id);

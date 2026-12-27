@@ -320,3 +320,30 @@ describe('compressImage', () => {
     await expect(pending).resolves.toBe(original);
   });
 });
+
+it('HEIC chỉ gửi dưới dạng JPEG khi giải mã được, kể cả tệp nhỏ', async () => {
+  installCanvas({ webp: true });
+  const photo = new File(['test'], 'iphone.heic', { type: 'image/heic' });
+  const jpg = await compressImage(photo);
+  expect(jpg.type).toBe('image/jpeg');
+  expect(jpg.name).toBe('iphone.jpg');
+  vi.stubGlobal('createImageBitmap', vi.fn().mockRejectedValue(new Error('unsupported')));
+  await expect(compressImage(photo)).resolves.toBe(photo);
+});
+
+it('huỷ khi giải mã chậm: dừng chờ, trả bộ nhớ khi có kết quả và không vẽ ảnh cũ', async () => {
+  const { contexts } = installCanvas({ webp: true });
+  let finish!: (image: { close: () => void }) => void;
+  const decode = vi.fn(() => new Promise(resolve => { finish = resolve; }));
+  vi.stubGlobal('createImageBitmap', decode);
+  const controller = new AbortController();
+  const file = cameraJpeg();
+  const done = compressImage(file, { signal: controller.signal });
+  await vi.waitFor(() => expect(decode).toHaveBeenCalledOnce());
+  controller.abort();
+  await expect(done).resolves.toBe(file);
+  const close = vi.fn();
+  finish({ close });
+  await vi.waitFor(() => expect(close).toHaveBeenCalledOnce());
+  expect(contexts.some(c => c.calls.includes('drawImage'))).toBe(false);
+});

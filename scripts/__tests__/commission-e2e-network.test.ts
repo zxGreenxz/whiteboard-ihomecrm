@@ -65,7 +65,7 @@ describe('harness navigation cancellation boundary', () => {
   it('records verified reader RPCs and local module reads only', () => {
     const guard = setup();
     const reads = [request('/rest/v1/rpc/list_contract_commission_followups_v2', 'POST'),
-      request('/rest/v1/rpc/business_performance_organizations_v1', 'POST'), request('/src/module.ts', 'GET', appOrigin)];
+      request('/src/module.ts', 'GET', appOrigin)];
     reads.forEach(guard.started); guard.snapshot('reload');
     for (const read of reads) expect(guard.cancelled(read, 'net::ERR_ABORTED')).not.toBeNull();
   });

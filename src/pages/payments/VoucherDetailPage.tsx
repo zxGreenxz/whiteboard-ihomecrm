@@ -5,7 +5,7 @@
 // Hiển thị, in và bổ sung mô tả; sửa/huỷ làm ở trang /income-expense.
 // =============================================
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import { ArrowLeft, Printer, FileText, FilePlus2, Layers } from 'lucide-react';
 import { format } from 'date-fns';
@@ -18,14 +18,16 @@ import { formatPeriod } from '@/lib/monthPeriod';
 import { kqkdStatusLabel } from '@/lib/kqkd';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { IncomeExpenseWithRelations, IncomeExpenseBatchSummary } from '@/hooks/useIncomeExpenses';
-// Finance V2 (route-aware §9.6/§12.1): badge composite khi org CANONICAL read-semantics.
-import { useFinanceV2Routes, isCanonicalRead } from '@/lib/financeV2Route';
+import { suyTrangThai } from '@/lib/thuChi/hopDong';
+import { dongNgayTien } from '@/lib/thuChi/ngayPhieu';
+import { nguoiNhanPhieu, nguoiTaoPhieu } from '@/lib/thuChi/tenNguoi';
 import { VoucherStatusBadge } from '@/components/income-expenses/VoucherStatusBadge';
+import { VoucherWarnings } from '@/components/income-expenses/VoucherWarnings';
+import { useThuChiNut } from '@/hooks/thu-chi/useThuChiNut';
 import {
   VoucherNote,
   coGhiChuHeThong,
 } from '@/components/income-expenses/VoucherNote';
-import type { VoucherDisplayInput } from '@/lib/financeV2VoucherState';
 import { getVoucherDisplayAttachments } from '@/lib/incomeExpenseSupplement';
 import { useAuth } from '@/hooks/useAuth';
 import { useIsAdmin } from '@/hooks/useIsAdmin';
@@ -56,47 +58,6 @@ const SectionTitle = ({ children }: { children: React.ReactNode }) => (
     {children}
   </h3>
 );
-
-const StatusBadge = ({ status }: { status: IncomeExpenseWithRelations['approval_status'] }) => {
-  if (status === 'CANCELLED')
-    return <span className="px-2 py-0.5 text-xs rounded bg-red-100 text-red-700">Đã huỷ</span>;
-  if (status === 'UNAPPROVED')
-    return <span className="px-2 py-0.5 text-xs rounded bg-amber-100 text-amber-700">Chờ duyệt</span>;
-  return <span className="px-2 py-0.5 text-xs rounded bg-green-100 text-green-800">Đã ghi nhận</span>;
-};
-
-// Finance V2 (route-aware §9.6/§12.1): khi org của phiếu đã CANONICAL read-semantics
-// VÀ row có posting_status (cột V2 — cast vì chưa vào generated types), render badge
-// composite dùng chung (VoucherStatusBadge + v2). Ngược lại giữ NGUYÊN StatusBadge
-// legacy ở trên — mọi chuỗi/lối rẽ hiện tại không đổi.
-const RouteAwareStatusBadge = ({
-  v,
-}: {
-  v: Pick<IncomeExpenseWithRelations, 'approval_status' | 'type'>;
-}) => {
-  const v2Routes = useFinanceV2Routes();
-  const row = v as {
-    organization_id?: string | null;
-    review_state?: string | null;
-    posting_mode?: string | null;
-    posting_status?: string | null;
-  };
-  const orgRoutes = v2Routes.getOrg(row.organization_id ?? null);
-  if (isCanonicalRead(orgRoutes) && row.posting_status) {
-    return (
-      <VoucherStatusBadge
-        status={v.approval_status}
-        v2={{
-          type: v.type,
-          review_state: (row.review_state ?? null) as VoucherDisplayInput['review_state'],
-          posting_mode: (row.posting_mode ?? null) as VoucherDisplayInput['posting_mode'],
-          posting_status: row.posting_status as VoucherDisplayInput['posting_status'],
-        }}
-      />
-    );
-  }
-  return <StatusBadge status={v.approval_status} />;
-};
 
 // Lưới ảnh đính kèm — click mở lightbox.
 const Attachments = ({
@@ -140,6 +101,7 @@ function VoucherCard({
   onOpenLightbox: (urls: string[], idx: number) => void;
 }) {
   const isExpense = v.type === 'EXPENSE';
+  const ngayTien = dongNgayTien(v.type, v);
   const attachments = getVoucherDisplayAttachments(v);
   const needsSettlement = !!v.system_source?.startsWith('reservation.') || (v.type === 'INCOME' && !v.contract_id && v.items.some((item) => item.is_deposit));
   const settlement = useReservationSettlementForVoucher(v.id, needsSettlement);
@@ -155,7 +117,7 @@ function VoucherCard({
           value={
             <span className="inline-flex items-center gap-2">
               <span className="font-medium">{v.code}</span>
-              <RouteAwareStatusBadge v={v} />
+              <VoucherStatusBadge state={suyTrangThai(v)} phieu={v} />
             </span>
           }
         />
@@ -164,7 +126,7 @@ function VoucherCard({
           label="Số tiền"
           value={<span className={amountCls(v.type)}>{fmtAmount(v.type, v.total_amount)}</span>}
         />
-        <Row label="Sổ quỹ" value={v.account_name} />
+        <Row label="Sổ quỹ" value={v.account_name ?? (suyTrangThai(v) === 'CHUA_CHI' ? 'Chưa chọn sổ' : null)} />
         <Row
           label="Tòa nhà"
           value={
@@ -186,16 +148,17 @@ function VoucherCard({
             }
           />
         )}
-        <Row label={isExpense ? 'Người nhận' : 'Người nộp'} value={v.payer_name} />
+        <Row label={isExpense ? 'Người nhận' : 'Người nộp'} value={nguoiNhanPhieu(v)} />
         <Row
           label="Thời gian"
           value={v.voucher_date ? format(new Date(v.voucher_date), 'dd-MM-yyyy') : '—'}
         />
+        {ngayTien && <Row {...ngayTien} />}
         <Row
           label="Ngày tạo"
           value={v.created_at ? format(new Date(v.created_at), 'dd-MM-yyyy HH:mm') : '—'}
         />
-        <Row label="Người tạo" value={v.creator_name} />
+        <Row label="Người tạo" value={nguoiTaoPhieu(v)} />
         <Row label="Hạch toán kết quả kinh doanh" value={kqkdStatusLabel(v)} />
         {(v.notes || coGhiChuHeThong(v)) && (
           <Row
@@ -258,6 +221,7 @@ function BatchCard({
   onOpenLightbox: (urls: string[], idx: number) => void;
 }) {
   const isExpense = batch.type === 'EXPENSE';
+  const ngayTien = dongNgayTien(batch.type, ...batch.vouchers);
   return (
     <div className="rounded-lg border bg-card p-4">
       <h2 className="text-primary uppercase tracking-wide font-semibold border-b pb-3 flex items-center gap-2">
@@ -281,6 +245,7 @@ function BatchCard({
           label="Ngày"
           value={batch.voucher_date ? format(new Date(batch.voucher_date), 'dd-MM-yyyy') : '—'}
         />
+        {ngayTien && <Row {...ngayTien} />}
         <Row
           label="Ngày tạo"
           value={batch.created_at ? format(new Date(batch.created_at), 'dd-MM-yyyy HH:mm') : '—'}
@@ -345,7 +310,7 @@ function BatchCard({
                 {fmtAmount(v.type, v.total_amount)}
               </div>
               <div className="px-3 py-2 flex items-center gap-1.5">
-                <RouteAwareStatusBadge v={v} />
+                <VoucherStatusBadge state={suyTrangThai(v)} phieu={v} />
                 {isCurrent && <span className="text-[10px] text-violet-600 font-medium">đang xem</span>}
               </div>
             </div>
@@ -358,6 +323,7 @@ function BatchCard({
 
 export default function VoucherDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const nut = useThuChiNut(useMemo(() => (id ? [id] : []), [id]));
   const navigate = useNavigate();
   const { data, isLoading, isFetching, isError, isFetchedAfterMount, refetch } = useVoucherWithBatch(id);
   const voucher = !isError && !isFetching && isFetchedAfterMount ? data?.voucher ?? null : null;
@@ -439,7 +405,10 @@ export default function VoucherDetailPage() {
                 : 'max-w-2xl mx-auto'
             }
           >
-            <VoucherCard v={voucher} onOpenLightbox={openLightbox} />
+            <div>
+              <VoucherWarnings canhBao={nut.data?.[voucher.id]?.warnings} className="mb-3" />
+              <VoucherCard v={voucher} onOpenLightbox={openLightbox} />
+            </div>
             {batch && (
               <BatchCard
                 batch={batch}

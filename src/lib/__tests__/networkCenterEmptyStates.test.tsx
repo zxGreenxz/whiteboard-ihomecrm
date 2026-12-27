@@ -42,6 +42,7 @@ function controllerStub(fleet: NetworkBuilding[]): NetworkCenterController {
     fleet,
     isDemo: false,
     canExecute: false,
+    canExecuteBuilding: () => false,
     executeDisabledMessage: "Tài khoản chỉ có quyền xem.",
     acknowledgeIncident: async (): Promise<void> => undefined,
     updateSettings: async (): Promise<void> => undefined,

@@ -15,16 +15,18 @@ vi.mock('@/integrations/supabase/client',()=>({supabase:{
     return builder;
   },
 }}));
-import { useSalaryPayout, useUnlockSalaryMonth, useLockSalaryMonth, useSaveSalaryAdjustment, useDeleteSalaryAdjustment, useToggleJobExcluded } from '../useManagerSalary';
+import { useUnlockSalaryMonth, useLockSalaryMonth, useSaveSalaryAdjustment, useDeleteSalaryAdjustment, useToggleJobExcluded } from '../useManagerSalary';
+import { useThuChiTraLuong } from '../thu-chi/useThuChiTraLuong';
 import { FinancialWorkflowError } from '@/lib/financialWorkflow';
 const staffId='11111111-1111-4111-8111-111111111111';
-const input={ownerId:'owner',staffId,staffName:'An',periodMonth:'2026-09-01',amount:100,account_id:'account',voucher_date:'2026-09-30'};
+const input={periodMonth:'2026-09-01'};
+const traLuong={staffId,staffName:'An',periodMonth:'2026-09-01',takeHome:100,cashbookId:'account',paidOn:'2026-09-30',evidenceIds:['anh']};
 beforeEach(()=>{h.rpc.mockReset();h.responses=[];h.writes=[];});
 
 function mockLegacySalaryRpc() {
   h.rpc.mockImplementation(async (name:string) => {
     if (name === 'rent_support_salary_bridge_required_v1') return {data:false,error:null};
-    if (['lock_salary_month_v2','unlock_salary_month_v2','salary_payout_v1'].includes(name)) {
+    if (['lock_salary_month_v2','unlock_salary_month_v2'].includes(name)) {
       return {data:null,error:{code:'55000',message:'Writer chưa bật'}};
     }
     throw new Error(`Unexpected salary RPC: ${name}`);
@@ -80,24 +82,23 @@ describe('salary financial feedback',()=>{
     await expect(hook.mutationFn(args)).rejects.toBe(error);
     expect(h.rpc.mock.calls.map(([name])=>name)).toEqual(['unlock_salary_month_v2','rent_support_salary_bridge_required_v1']);
   });
-  it('retains a created legacy salary voucher when its items fail and blocks another voucher',async()=>{
-    mockLegacySalaryRpc();
-    h.responses=[{data:{id:'building',organization_id:'org'},error:null},{data:[{id:'type',name:'Lương quản lý'}],error:null},{data:{id:'voucher1'},error:null},{data:null,error:{message:'SQL item failed'}}];
-    const hook=useSalaryPayout() as unknown as {mutationFn:(input:unknown)=>Promise<unknown>};
-    const error=await hook.mutationFn(input).catch(e=>e);
-    expect(error).toBeInstanceOf(FinancialWorkflowError);
-    if (!(error instanceof FinancialWorkflowError)) throw new Error("Expected partial workflow result");
-    expect(error.completed[0].id).toBe('voucher1');
-    await expect(hook.mutationFn(input)).rejects.toBe(error);
-    expect(h.writes.filter(item=>item==='income_expenses:insert')).toHaveLength(1);
+  // Trả lương chỉ có một cửa ở máy chủ: cửa đó không nhận thì web không tự lập phiếu, tạo loại phiếu hay cộng số đã trả.
+  it.each([
+    {code:'55000',message:'Writer chưa bật'},{code:'PGRST202',message:'Could not find the function public.thu_chi_tra_luong_v1'},{code:'42501',message:'permission denied for function'},
+  ])('refused salary payment %j has no browser fallback that writes tables',async error=>{
+    h.rpc.mockResolvedValue({data:null,error});
+    const hook=useThuChiTraLuong() as unknown as {mutationFn:(input:unknown)=>Promise<unknown>};
+    await expect(hook.mutationFn(traLuong)).rejects.toBeTruthy();
+    expect(h.rpc.mock.calls.map(([name])=>name)).toEqual(['thu_chi_tra_luong_v1']);
+    expect(h.writes).toEqual([]);
   });
-  it('does not claim a null canonical payout response was successful',async()=>{
-    h.rpc.mockResolvedValue({data:null,error:null});
-    const hook=useSalaryPayout() as unknown as {mutationFn:(input:unknown)=>Promise<unknown>};
-    const error=await hook.mutationFn(input).catch(e=>e);
+  it.each([null,{},{voucherId:''},{postingId:'p1'}])('does not claim an incomplete payment response %j was successful',async data=>{
+    h.rpc.mockResolvedValue({data,error:null});
+    const hook=useThuChiTraLuong() as unknown as {mutationFn:(input:unknown)=>Promise<unknown>};
+    const error=await hook.mutationFn(traLuong).catch(e=>e);
     if (!(error instanceof FinancialWorkflowError)) throw new Error("Expected unknown workflow result");
     expect(error.outcome).toBe('unknown');
-    await expect(hook.mutationFn(input)).rejects.toBe(error);
+    await expect(hook.mutationFn(traLuong)).rejects.toBe(error);
     expect(h.rpc).toHaveBeenCalledTimes(1);
   });
 });
@@ -112,25 +113,6 @@ it('a legacy commission approval requires matching returned IDs before claiming 
  await expect(hook.mutationFn({ownerId:'owner',periodMonth:'2026-09-01',managers:[manager]})).rejects.toBeInstanceOf(FinancialWorkflowError);
  expect(h.writes).toEqual(['income_expenses:update']);
 });
-it('a zero-row monthly payout update does not complete a created salary voucher',async()=>{
- mockLegacySalaryRpc();
- h.responses=[{data:{id:'building',organization_id:'org'},error:null},{data:[{id:'type',name:'Lương quản lý'}],error:null},{data:{id:'voucher1'},error:null},{data:null,error:null},{data:{id:'month1'},error:null},{data:{paid:0},error:null},{data:[],error:null},{data:{code:'PC1',approval_status:'APPROVED',posting_status:'POSTED'},error:null}];
- const hook=useSalaryPayout() as unknown as {mutationFn:(input:unknown)=>Promise<unknown>};
- const error=await hook.mutationFn(input).catch(cause=>cause);
- expect(error).toBeInstanceOf(FinancialWorkflowError);
- if(!(error instanceof FinancialWorkflowError))throw new Error('Expected partial outcome');
- expect(error.outcome).toBe('partial');expect(error.completed).toEqual(expect.arrayContaining([expect.objectContaining({id:'voucher1'})]));
- await expect(hook.mutationFn(input)).rejects.toBeInstanceOf(FinancialWorkflowError);
- expect(h.writes.filter(item=>item==='income_expenses:insert')).toHaveLength(1);
-});
-
-it('does not create a salary type from an unreadable null type list',async()=>{
- mockLegacySalaryRpc();
- h.responses=[{data:{id:'building',organization_id:'org'},error:null},{data:null,error:null}];
- const hook=useSalaryPayout() as unknown as {mutationFn:(input:unknown)=>Promise<unknown>};
- await expect(hook.mutationFn(input)).rejects.toBeInstanceOf(FinancialWorkflowError);expect(h.writes).toEqual([]);
-});
-
 it('retains a newly created monthly salary ID if the following adjustment fails',async()=>{
  h.responses=[{data:null,error:null},{data:{organization_id:'org'},error:null},{data:{id:'month-created'},error:null},{data:null,error:{code:'42501',message:'denied'}}];
  const hook=useSaveSalaryAdjustment() as unknown as {mutationFn:(input:unknown)=>Promise<unknown>};

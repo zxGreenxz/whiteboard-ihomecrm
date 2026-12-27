@@ -2,17 +2,17 @@
   "$comment": "SINH BỞI scripts/capture-production-catalog.mjs — không sửa tay. Tài liệu cần số đếm thì đọc file này.",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
-  "serverVersion": "17.6",
-  "capturedAt": "2026-12-17T06:20:21.143Z",
-  "catalogFingerprint": "d76e74d69018010d4d9d90d3a41bf0a72513e7b540723b5c20aa17ddf5427eb8",
+  "serverVersion": "17.12",
+  "capturedAt": "2026-12-27T01:09:12.249Z",
+  "catalogFingerprint": "e12cc2987e1cfa3c235d3ae691e75ce9f881539cc403b77fe4a6a4b449d6835d",
   "counts": {
-    "logicalTables": 295,
+    "logicalTables": 300,
     "childPartitions": 92,
-    "views": 12,
-    "functions": 3038,
-    "securityDefinerFunctions": 2195,
+    "views": 13,
+    "functions": 3434,
+    "securityDefinerFunctions": 2465,
     "enums": 30,
-    "realtimeTables": 29
+    "realtimeTables": 28
   },
   "invariants": {
     "tablesWithoutRls": [],

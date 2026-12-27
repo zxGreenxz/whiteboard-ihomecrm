@@ -10,6 +10,7 @@ import {
 } from "@/hooks/useIncomeExpenseTypes";
 import { useStaffUsers } from "@/hooks/useStaffUsers";
 import type { IncomeExpenseFilters } from "@/hooks/useIncomeExpenses";
+import { CHON_TRANG_THAI, locTheoTrangThai, suaBoLoc, trangThaiDangLoc, type ChonTrangThai } from "@/lib/thuChi/boLoc";
 
 interface IncomeExpenseFiltersProps {
   filters: IncomeExpenseFilters;
@@ -26,15 +27,15 @@ export function IncomeExpenseFiltersBar({
   const singleBuildingId =
     buildingIds.length === 1 ? buildingIds[0] : undefined;
 
-  const { data: rooms } = useRooms(singleBuildingId);
-  const { data: accounts } = useAccounts();
+  const { data: rooms } = useRooms(singleBuildingId, { enabled: !!singleBuildingId });
+  const { data: accounts } = useAccounts({ history: true });
   const { data: incomeTypes } = useIncomeExpenseTypes("income");
   const { data: expenseTypes } = useIncomeExpenseTypes("expense");
   const { data: typeCategories } = useIncomeExpenseTypeCategories();
   const { data: staffUsers } = useStaffUsers();
 
   const handleChange = (patch: Partial<IncomeExpenseFilters>) => {
-    onChange({ ...filters, ...patch });
+    onChange(suaBoLoc(filters, patch));
   };
 
   const handleBuildingIdsChange = (ids: string[]) => {
@@ -101,12 +102,6 @@ export function IncomeExpenseFiltersBar({
     });
   };
 
-  const handleApprovalChange = (value: string) => {
-    handleChange({
-      approval_status: value as IncomeExpenseFilters["approval_status"],
-    });
-  };
-
   return (
     <div className="flex items-center gap-2 flex-wrap">
       {/* Từ ngày */}
@@ -161,7 +156,7 @@ export function IncomeExpenseFiltersBar({
         placeholder="Sổ quỹ"
         options={[
           { value: "ALL", label: "Sổ quỹ" },
-          ...(accounts || []).map((acc) => ({ value: acc.id, label: acc.name })),
+          ...(accounts || []).filter((acc) => !acc.is_virtual).map((acc) => ({ value: acc.id, label: acc.name })),
         ]}
       />
 
@@ -242,22 +237,13 @@ export function IncomeExpenseFiltersBar({
         ]}
       />
 
-      {/* Trạng thái — mặc định Tất cả (Đã ghi nhận + Nháp) */}
+      {/* Trạng thái */}
       <SearchableSelect
-        value={filters.approval_status ?? "ALL_ACTIVE"}
-        onValueChange={handleApprovalChange}
+        value={trangThaiDangLoc(filters)}
+        onValueChange={(value) => handleChange(locTheoTrangThai(value as ChonTrangThai))}
         className="w-[160px] h-9 text-sm"
         placeholder="Trạng thái"
-        options={[
-          { value: "ALL_ACTIVE", label: "Tất cả" },
-          { value: "UNAPPROVED", label: "Chờ duyệt" },
-          // V2 §12.1: trạng thái composite duyệt × tiền.
-          { value: "APPROVED_UNPOSTED", label: "Đã duyệt - Chưa thu/chi" },
-          { value: "POSTED", label: "Đã thu/chi" },
-          { value: "REVERSED", label: "Đã hoàn tác" },
-          { value: "APPROVED", label: "Đã duyệt (tất cả)" },
-          { value: "CANCELLED", label: "Đã huỷ" },
-        ]}
+        options={[...CHON_TRANG_THAI]}
       />
     </div>
   );

@@ -106,7 +106,7 @@ export function TemplateCodesDialog({
                           <div className="font-mono text-xs text-green-700 truncate">
                             {entry.code}
                           </div>
-                          <div className="text-xs text-muted-foreground truncate">
+                          <div className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
                             {entry.label}
                           </div>
                         </div>

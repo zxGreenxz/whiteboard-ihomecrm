@@ -30,7 +30,7 @@ export const sidebar: DefaultTheme.Sidebar = [
     text: '2. Theo dõi nhanh',
     collapsed: false,
     items: [
-      { text: 'Bảng tin', link: '/02-theo-doi-nhanh/bang-tin/' },
+      { text: 'Trang chủ', link: '/02-theo-doi-nhanh/bang-tin/' },
       { text: 'Sơ đồ toà nhà', link: '/02-theo-doi-nhanh/so-do-toa-nha/' },
       { text: 'Thông báo', link: '/02-theo-doi-nhanh/thong-bao/' },
       { text: 'Hôm nay (ngày công)', link: '/02-theo-doi-nhanh/viec-cua-toi/' },
@@ -56,7 +56,6 @@ export const sidebar: DefaultTheme.Sidebar = [
         text: 'Khách hàng',
         collapsed: true,
         items: [
-          { text: 'Khách hẹn (Lead)', link: '/03-quan-ly-van-hanh/khach-hen/' },
           { text: 'Đặt cọc giữ chỗ', link: '/03-quan-ly-van-hanh/dat-coc/' },
           { text: 'Hoàn cọc, bỏ cọc', link: '/03-quan-ly-van-hanh/hoan-bo-coc/' },
           { text: 'Hợp đồng — danh sách, nháp & ký mới', link: '/03-quan-ly-van-hanh/hop-dong/' },
@@ -81,10 +80,8 @@ export const sidebar: DefaultTheme.Sidebar = [
           { text: 'Thu tiền tại hoá đơn', link: '/03-quan-ly-van-hanh/thu-tien-hoa-don/' },
           { text: 'Thu tiền tại phòng (điện thoại)', link: '/03-quan-ly-van-hanh/thu-tien-mobile/' },
           { text: 'Thu chi — tạo phiếu', link: '/03-quan-ly-van-hanh/thu-chi/' },
-          { text: 'Báo chi nhanh (gõ, nói, chụp bill)', link: '/03-quan-ly-van-hanh/bao-chi-nhanh/' },
           { text: 'Sổ quỹ', link: '/03-quan-ly-van-hanh/so-quy/' },
           { text: 'Bàn giao & đối soát', link: '/03-quan-ly-van-hanh/ban-giao-doi-soat/' },
-          { text: 'Tiền thừa', link: '/03-quan-ly-van-hanh/tien-thua/' },
           { text: 'Chia lợi nhuận cổ đông', link: '/03-quan-ly-van-hanh/chia-loi-nhuan/' },
           { text: 'Bảng lương quản lý', link: '/03-quan-ly-van-hanh/bang-luong/' },
           { text: 'Lương của tôi', link: '/03-quan-ly-van-hanh/luong-cua-toi/' },
@@ -129,11 +126,7 @@ export const sidebar: DefaultTheme.Sidebar = [
         collapsed: true,
         items: [
           { text: 'Tổng quan', link: '/04-bao-cao/hub-tai-chinh/' },
-          { text: 'Trung tâm tài chính', link: '/04-bao-cao/trung-tam-tai-chinh/' },
-          { text: 'Phân tích tài chính', link: '/04-bao-cao/phan-tich-tai-chinh/' },
-          { text: 'Sổ quỹ theo ngày (Tài khoản theo ngày)', link: '/04-bao-cao/so-quy-ngay/' },
           { text: 'Dòng tiền', link: '/04-bao-cao/dong-tien/' },
-          { text: 'Lịch thanh toán', link: '/04-bao-cao/lich-thanh-toan/' },
           { text: 'Danh sách tiền cọc', link: '/04-bao-cao/danh-sach-coc/' },
           { text: 'Chu kỳ Thu — Bàn giao', link: '/04-bao-cao/thu-ban-giao/' },
         ],
@@ -176,7 +169,7 @@ export const sidebar: DefaultTheme.Sidebar = [
     collapsed: true,
     items: [
       { text: 'Thông tin cá nhân', link: '/06-tai-khoan/thong-tin-ca-nhan/' },
-      { text: 'Gói cước', link: '/06-tai-khoan/goi-cuoc/' },
+      { text: 'Sắp xếp menu bên trái', link: '/06-tai-khoan/sap-xep-menu/' },
     ],
   },
   {

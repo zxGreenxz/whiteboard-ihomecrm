@@ -1,3 +1,4 @@
+import { spaFallback, immutable } from '../../infra/web-cloudflare/routing.mjs';
 import { readFile, readdir } from "node:fs/promises";
 import { createServer } from "node:http";
 import { resolve, extname, sep } from "node:path";
@@ -7,7 +8,7 @@ import { gzipSync } from "node:zlib";
 const reviewFixesOnly = process.argv.includes("--review-fixes-only");
 const root = process.cwd(),
   dist = resolve(root, "dist");
-const config = JSON.parse(await readFile("vercel.json", "utf8"));
+const config = JSON.parse(await readFile("web-headers.json", "utf8"));
 const csp = config.headers
   .flatMap((item) => item.headers)
   .find((item) => item.key === "Content-Security-Policy").value;
@@ -23,6 +24,7 @@ const server = createServer(async (req, res) => {
   res.setHeader("Content-Security-Policy", csp);
   const pathname = new URL(req.url, "http://localhost").pathname;
   requests.push(pathname);
+  if (immutable.test(pathname)) res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
   for (const rule of config.headers)
     if (new RegExp(`^${rule.source}$`).test(pathname))
       for (const header of rule.headers)
@@ -319,9 +321,7 @@ try {
   );
   assert.equal(missing.status(), 404);
   assert.ok(
-    !config.rewrites.some((rule) =>
-      new RegExp(`^${rule.source}$`).test(assets.directory + "/missing.onnx"),
-    ),
+    !spaFallback(assets.directory + "/missing.onnx"),
     "Missing model must bypass SPA rewrite",
   );
   console.log(

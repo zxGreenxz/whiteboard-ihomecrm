@@ -19,11 +19,37 @@ interface InvoiceStatisticsArgsInput {
   building_id?: string;
   building_ids?: string[];
   room_id?: string;
+  room_ids?: string[];
   status?: InvoiceStatus;
   start_date?: string;
   end_date?: string;
   billing_month?: string;
   payment_status?: 'paid' | 'unpaid' | 'partial';
+}
+
+/** Cả bảng, thẻ và hai hộp chi tiết dùng cùng cách chọn danh sách phòng. */
+export function invoiceRoomIds({ room_ids, room_id }: Pick<InvoiceFilters, 'room_id' | 'room_ids'> = {}) {
+  return room_ids?.length ? room_ids : room_id ? [room_id] : undefined;
+}
+
+/** Lấy từ bộ lọc đã giải mã ô tìm kiếm, trước khi phân trang. */
+export function invoiceStatisticsScope(filters: InvoiceFilters) {
+  const statsFilters: InvoiceStatisticsArgsInput = {
+    building_id: filters.building_ids?.length ? undefined : filters.building_id,
+    building_ids: filters.building_ids,
+    room_ids: invoiceRoomIds(filters),
+    // Hàm thống kê mặc định bỏ hoá đơn huỷ, kể cả khi bảng đang xem riêng tab này.
+    status: filters.status ?? (filters.view_status === 'cancelled' ? 'CANCELLED' : undefined),
+    start_date: filters.date_range?.start,
+    end_date: filters.date_range?.end,
+    billing_month: filters.billing_month,
+    payment_status: filters.payment_status,
+  };
+  return {
+    statsFilters,
+    searchExcluded: Boolean(filters.search || filters.amount_target != null),
+    reviewExcluded: Boolean(filters.adjustment_review_status),
+  };
 }
 
 // Tham số vắng để undefined (supabase-js bỏ khỏi body ⇒ hàm dùng DEFAULT NULL), khớp kiểu
@@ -33,7 +59,6 @@ export function invoiceListRpcArgs(filters: InvoiceFilters = {}, pagination?: In
   const buildingIds = filters.building_ids?.length
     ? filters.building_ids
     : filters.building_id ? [filters.building_id] : undefined;
-  const roomIds = filters.room_ids?.length ? filters.room_ids : filters.room_id ? [filters.room_id] : undefined;
   const paged = Boolean(pagination?.page && pagination?.pageSize);
   const page = pagination?.page ?? 1;
   const pageSize = pagination?.pageSize ?? INVOICE_LIST_MAX_ROWS;
@@ -43,7 +68,7 @@ export function invoiceListRpcArgs(filters: InvoiceFilters = {}, pagination?: In
     p_status: filters.status || undefined,
     p_payment_status: filters.payment_status,
     p_filter_building_ids: buildingIds,
-    p_room_ids: roomIds,
+    p_room_ids: invoiceRoomIds(filters),
     p_contract_id: filters.contract_id || undefined,
     p_issue_date_from: filters.date_range?.start || undefined,
     p_issue_date_to: filters.date_range?.end || undefined,
@@ -67,7 +92,7 @@ export function invoiceStatisticsRpcArgs(filters: InvoiceStatisticsArgsInput = {
     p_status: filters.status,
     p_payment_status: filters.payment_status,
     p_filter_building_ids: buildingIds,
-    p_room_ids: filters.room_id ? [filters.room_id] : undefined,
+    p_room_ids: invoiceRoomIds(filters),
     p_issue_date_from: filters.start_date,
     p_issue_date_to: filters.end_date,
   };

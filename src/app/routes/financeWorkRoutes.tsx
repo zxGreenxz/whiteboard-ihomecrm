@@ -18,6 +18,8 @@ import {
   MeterReadingsPage,
   MyDayPage,
   TeamDayPage,
+  HeldJobsPage,
+  PostponeReviewPage,
   StaffDayPage,
   StaffJourneyPage,
   StaffCalendarPage,
@@ -27,7 +29,6 @@ import {
   CallLogPage,
   PersonalTasksPage,
   OwnerDashboardV5,
-  QuickEntryPage,
   RefundLogPage,
   TaskManagementPage,
   ThanhToan,
@@ -39,6 +40,8 @@ import { RequirePermission } from "../../components/auth/RequirePermission";
 import { lazyWithRetry } from "@/lib/lazyWithRetry";
 import { Suspense, useEffect, useLayoutEffect, useState } from "react";
 
+const WorkBookPage = lazyWithRetry(() => import("../../pages/my-day/WorkBookPage"));
+const WorkAIPage = lazyWithRetry(() => import("../../pages/my-day/WorkAIPage"));
 const RequireSuperAdmin = lazyWithRetry(() => import("../../components/auth/RequireSuperAdmin").then(module => ({ default: module.RequireSuperAdmin })));
 const AdminOnlyRoute = lazyWithRetry(() => import("../../components/auth/AdminOnlyRoute").then(module => ({ default: module.AdminOnlyRoute })));
 
@@ -60,20 +63,18 @@ export const financeWorkRoutes = (
     <Route path="/income-expense/print/:id" element={<ProtectedRoute><RequirePermission module="income_expenses" action="print"><IncomeExpensePrintPage /></RequirePermission></ProtectedRoute>} />
     <Route path="/income-expense/voucher/:id" element={<ProtectedRoute><RequirePermission module="income_expenses"><VoucherDetailPage /></RequirePermission></ProtectedRoute>} />
     <Route path="/finance/refund-log" element={<ProtectedRoute><RequirePermission module="deposits"><RefundLogPage /></RequirePermission></ProtectedRoute>} />
-    {/* Màn "Chờ duyệt" đã bỏ 25/11/2026 (chủ chốt: duyệt phiếu MỘT đường ở Thu chi). Giữ đường dẫn cũ cho dấu trang /
-        liên kết cũ: chuyển thẳng về tab "Chờ xử lý" của Thu chi (cần đủ hai tham số — xem notificationRoutes.ts). */}
-    <Route path="/approvals" element={<Navigate to="/income-expense?approval_status=UNAPPROVED&layer=PENDING" replace />} />
-    {/* Báo chi nhanh: KHÔNG gate RequirePermission — trang phục vụ HAI nhóm quyền
-        (income_expenses.create ⇒ phiếu chi; personal_finance.create ⇒ Ví cá nhân) và tự rẽ
-        bên trong; người không có quyền nào thấy câu báo. Chặn thật ở writer: phiếu chi qua
-        create_income_expense_v1, khoản cá nhân qua RLS của personal_transactions. */}
-    <Route path="/chi-tieu" element={<ProtectedRoute><QuickEntryPage /></ProtectedRoute>} />
+    {/* Màn "Chờ duyệt" đã bỏ 25/11/2026. Dấu trang và liên kết cũ về thẳng thẻ Chưa chi của Thu chi. */}
+    <Route path="/approvals" element={<Navigate to="/income-expense?approval_status=CHUA_CHI" replace />} />
+    {/* Trang "Báo chi nhanh" đã bỏ 22/12/2026 (chủ chốt). Dấu trang cũ về Thu chi; ô ghi nhanh còn ở Ví cá nhân. */}
+    <Route path="/chi-tieu" element={<Navigate to="/income-expense" replace />} />
     <Route path="/payments" element={<Navigate to="/income-expense" replace />} />
     <Route path="/payments/income-expenses" element={<Navigate to="/income-expense" replace />} />
     <Route path="/payments/income-expense" element={<Navigate to="/income-expense" replace />} />
 
     {/* === CÔNG VIỆC === */}
     <Route path="/tasks" element={<ProtectedRoute><RequirePermission module="tasks"><TaskManagementPage /></RequirePermission></ProtectedRoute>} />
+    <Route path="/my-day/so-ngay" element={<ProtectedRoute><WorkBookPage /></ProtectedRoute>} />
+    <Route path="/my-day/ai" element={<ProtectedRoute><WorkAIPage /></ProtectedRoute>} />
     <Route path="/my-day" element={<ProtectedRoute><MyDayPage /></ProtectedRoute>} />
     {/* Điểm danh tự động của chính quản lý; máy chủ tự trả "không áp dụng" cho người khác. */}
     <Route path="/my-day/diem-danh" element={<ProtectedRoute><GpsCheckinPage /></ProtectedRoute>} />
@@ -82,6 +83,8 @@ export const financeWorkRoutes = (
     {/* Chủ công ty/super admin xem theo từng quản lý. Hàng rào thật ở các hàm staff_day_* và gps_checkin_*. */}
     <Route path="/my-day/diem-danh/cai-dat" element={<ProtectedRoute><StaffDayViewerRoute><GpsCheckinSettingsPage /></StaffDayViewerRoute></ProtectedRoute>} />
     <Route path="/my-day/team" element={<ProtectedRoute><StaffDayViewerRoute><TeamDayPage /></StaffDayViewerRoute></ProtectedRoute>} />
+    <Route path="/my-day/ly-do-doi" element={<ProtectedRoute><StaffDayViewerRoute><PostponeReviewPage /></StaffDayViewerRoute></ProtectedRoute>} />
+    <Route path="/my-day/nghi-phep" element={<ProtectedRoute><StaffDayViewerRoute><HeldJobsPage /></StaffDayViewerRoute></ProtectedRoute>} />
     <Route path="/my-day/bao-cao" element={<ProtectedRoute><StaffDayViewerRoute><StaffReportPage /></StaffDayViewerRoute></ProtectedRoute>} />
     <Route path="/my-day/nguoi/:userId" element={<ProtectedRoute><StaffDayViewerRoute><StaffDayPage /></StaffDayViewerRoute></ProtectedRoute>} />
     <Route path="/my-day/nguoi/:userId/hanh-trinh" element={<ProtectedRoute><StaffDayViewerRoute><StaffJourneyPage /></StaffDayViewerRoute></ProtectedRoute>} />

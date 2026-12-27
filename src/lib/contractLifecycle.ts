@@ -107,6 +107,7 @@ export interface DepositVoucherRow {
   reversal_of_income_expense_id: string | null;
   account_id: string | null;
   system_source: string | null;
+  total_amount?: number | null;
   voucher_date: string | null;
   created_at: string | null;
 }
@@ -210,6 +211,8 @@ export interface DepositSource {
   excludeReason: string | null;
   /** Tổng các item DEPOSIT của phiếu. KHÔNG BAO GIỜ là `total_amount`. */
   amount: number;
+  /** Tổng phiếu chỉ để đối chiếu khi một phiếu thu cả cọc và khoản khác. */
+  voucherTotal?: number | null;
   /** 0 khi bị loại; +amount cho phiếu thu; −amount cho phiếu chi. */
   signedAmount: number;
   accountId: string | null;
@@ -297,6 +300,7 @@ export function buildDepositSources(input: DepositSourceInput): Map<string, Depo
         bucket,
         excludeReason,
         amount,
+        voucherTotal: v.total_amount,
         signedAmount: bucket === 'EXCLUDED' ? 0 : direction === 'IN' ? amount : -amount,
         accountId: v.account_id,
         isVirtual,
@@ -338,6 +342,8 @@ function phanLoaiNguonCoc(
 // ── Ba con số + chứng cứ ───────────────────────────────────────────────────
 
 export interface DepositEvidence {
+  voucherTotal?: number | null;
+  accountId?: string | null;
   voucherId: string;
   code: string | null;
   date: string | null;
@@ -362,6 +368,8 @@ export interface DepositFigures {
   evidence: DepositEvidence[];
   /** Nguồn bị loại, kèm lý do — để nói được vì sao không cộng. */
   excluded: DepositSource[];
+  /** Có liên kết của riêng hợp đồng này nhưng không đọc được phiếu. */
+  hasUnreadLinkedVouchers?: boolean;
   /** Có khoản tiền thật chưa đối chiếu được bút toán. */
   hasUnverified: boolean;
 }
@@ -387,8 +395,8 @@ export function summariseDeposit(
       if (s.direction === 'IN') historicalIn += s.amount; else historicalOut += s.amount;
     }
     evidence.push({
-      voucherId: s.voucherId, code: s.code, date: s.voucherDate,
-      amount: s.amount, direction: s.direction, bucket: s.bucket, verification: xacMinh,
+      voucherId: s.voucherId, code: s.code, date: s.voucherDate, accountId: s.accountId,
+      amount: s.amount, voucherTotal: s.voucherTotal, direction: s.direction, bucket: s.bucket, verification: xacMinh,
     });
   }
 
@@ -1011,7 +1019,8 @@ export function buildLifecycleLanes(input: LaneInput): LifecycleView {
   const trangThaiButToan: SectionStatus =
     tuReadState(input.reads.postings)
     ?? (lanes.some((l) => l.deposit?.hasUnverified)
-      ? { kind: 'insufficient', reason: 'Chưa đối chiếu được bút toán hiệu lực — cần quyền giữ sổ quỹ' }
+      // Chỉ người giữ ĐÚNG sổ nhận cọc mới đọc được dòng ghi sổ; người giữ sổ khác và phiếu cũ chưa có dòng ghi sổ cũng rơi vào đây.
+      ? { kind: 'insufficient', reason: 'Có khoản cọc chưa đối chiếu được: nằm ở sổ quỹ bạn không giữ, hoặc là phiếu cũ' }
     : { kind: 'sufficient' });
 
   // ── Tình trạng phòng ────────────────────────────────────────────────────

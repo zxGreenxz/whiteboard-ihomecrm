@@ -6,10 +6,9 @@ vi.mock('@/contexts/OrganizationContext',()=>({useOrganization:()=>({selectedOrg
 vi.mock('@/integrations/supabase/client',()=>({supabase:{from:()=>{const q={select:()=>q,eq:()=>q,is:()=>q,order:()=>q,limit:async()=>({data:[],error:null}),range:async()=>({data:[],error:null})};return q;},rpc:io.rpc}}));
 vi.mock('@tanstack/react-query',()=>({useQuery:(options:unknown)=>options,useMutation:(options:unknown)=>options,useQueryClient:()=>({invalidateQueries:vi.fn()}),keepPreviousData:(value:unknown)=>value}));
 vi.mock('@/lib/authSession',()=>({getSessionUser:async()=>({id:'u1'})}));
-import {useMyCashbookAccessV2,useCashbookVisibilityV2,useCustodianCashbooksV2} from '../income-expenses/financeV2Mutations';
+import {useMyCashbookAccessV2,useCustodianCashbooksV2} from '../income-expenses/financeV2Mutations';
 import {incomeExpenseStatsQuery} from '../income-expenses/queries';
 import {useHeldDepositSummary,useRefundForfeitSummary} from '../useDepositDashboard';
-import {usePendingApprovals} from '../useApprovals';
 import {invoiceStatisticsQuery} from '../useInvoices';
 import {useReservationDepositSummary} from '../useDeposits';
 import {usePeriodFeeStatus} from '../usePeriodFees';
@@ -33,7 +32,7 @@ it.each([null,{}])('tổng cọc thiếu dữ liệu không thành zero %s',asyn
   await expect(query.queryFn()).rejects.toThrow('Chưa đọc');
   expect(io.rpc).toHaveBeenCalledWith('get_reservation_deposit_summary',{p_building_ids:[]});
 });
-it('trạng thái phí không biến tiền đã đóng lỗi thành chưa đóng',async()=>{io.rpc.mockResolvedValue({data:[{building_id:'b1',category_key:'wifi',paid_amount:'invalid',draft_amount:0}],error:null});const {result}=renderHook(()=>usePeriodFeeStatus('2026-09',['wifi'],['b1']));await expect((result.current as unknown as {queryFn:()=>Promise<unknown>}).queryFn()).rejects.toThrow();});
+it.each([undefined,[{id:'v1',status:'APPROVED',posting_status:'POSTED',amount:'invalid'}]])('trạng thái phí không biến tiền đã đóng lỗi thành chưa đóng: %s',async vouchers=>{io.rpc.mockResolvedValue({data:[{building_id:'b1',category_key:'wifi',vouchers}],error:null});const {result}=renderHook(()=>usePeriodFeeStatus('2026-09',['wifi'],['b1']));await expect((result.current as unknown as {queryFn:()=>Promise<unknown>}).queryFn()).rejects.toThrow();});
 
 it.each([null,{}, {contractId:'c1',alreadyPaid:null}, {contractId:'c1',alreadyPaid:true}])('thưởng Sale chưa xác minh không thành chưa trả %s',async data=>{io.rpc.mockResolvedValue({data,error:null});const query=useSaleBonusStatus('c1') as unknown as {queryFn:()=>Promise<unknown>};await expect(query.queryFn()).rejects.toThrow();});
 it('thiếu mã phiếu thưởng vừa tạo là chưa xác nhận',async()=>{io.rpc.mockResolvedValue({data:{amount:1000},error:null});const hook=useCreateSaleBonusFromDeposit() as unknown as {mutationFn:(input:unknown)=>Promise<unknown>};await expect(hook.mutationFn({depositVoucherId:'d1',amount:1000,commissionReason:'Thưởng Sale theo biên bản đã xác nhận'})).rejects.toThrow('Chưa xác nhận');});
@@ -41,7 +40,6 @@ it('thiếu mã phiếu thưởng vừa tạo là chưa xác nhận',async()=>{i
 it.each([null,{}, {total_amount:'not-a-number'}])('thống kê hoá đơn không biến dữ liệu thiếu thành zero %s',async data=>{io.rpc.mockResolvedValue({data,error:null});await expect(invoiceStatisticsQuery().queryFn()).rejects.toThrow();});
 
 it('tổng phiếu thu chi thiếu phản hồi không thành zero',async()=>{io.rpc.mockResolvedValue({data:null,error:null});await expect(incomeExpenseStatsQuery({},false).queryFn()).rejects.toThrow();});
-it('danh sách chờ duyệt null không thành không có phiếu',async()=>{io.rpc.mockResolvedValue({data:null,error:null});await expect((usePendingApprovals() as unknown as {queryFn:()=>Promise<unknown>}).queryFn()).rejects.toThrow();});
 // get_held_deposit_summary: `SUM(...) FILTER (WHERE st='SHORT')` trả NULL cho toà không có HĐ thiếu cọc — prod 01/10/2026: 17/18 toà.
 const heldRow={building_id:'b1',building_name:'331PHI',contract_count:5,expected:25000000,held:25000000,shortfall_all:0,full_count:5,short_count:0,first_invoice_count:0};
 it('toà không có HĐ thiếu cọc (SUM FILTER rỗng = NULL) đọc là 0đ, không làm hỏng cả trang cọc',async()=>{io.rpc.mockResolvedValue({data:[{...heldRow,shortfall_short:null}],error:null});await expect((useHeldDepositSummary() as unknown as {queryFn:()=>Promise<unknown>}).queryFn()).resolves.toMatchObject([{shortfallShort:0,held:25000000}]);});
@@ -59,7 +57,7 @@ it('chu kỳ bàn giao giữ0 thật và mã lỗi quyền để UI phân loại
  const error={code:'42501',message:'permission denied'};io.rpc.mockResolvedValue({data:null,error});await expect(useCycleRead()).rejects.toBe(error);
 });
 
-it.each([useMyCashbookAccessV2,useCashbookVisibilityV2,()=>useCustodianCashbooksV2(true)])('danh mục quyền/sổ quỹ null không thành không có sổ',async hook=>{
+it.each([useMyCashbookAccessV2,()=>useCustodianCashbooksV2(true)])('danh mục quyền/sổ quỹ null không thành không có sổ',async hook=>{
  io.rpc.mockResolvedValue({data:null,error:null});await expect((hook() as unknown as {queryFn:()=>Promise<unknown>}).queryFn()).rejects.toThrow();
 });
 const feeStatus=(v:unknown)=>[{building_id:'b1',category_key:'wifi',paid_amount:0,draft_amount:100,vouchers:[v]}];

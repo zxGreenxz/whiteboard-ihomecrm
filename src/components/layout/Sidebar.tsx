@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
-import { cn } from '@/lib/utils';
+import { cn, normalizeVietnamese } from '@/lib/utils';
 import { prefetchOnIntent } from '@/lib/prefetchIntent';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -18,30 +18,36 @@ import {
 import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { useIsSuperAdmin } from '@/hooks/useIsAdmin';
 import { useIsCompanyOwner } from '@/hooks/useIsCompanyOwner';
+import { useWorkAISettingsAccess } from './useWorkAISettingsAccess';
 import { canShowSurface } from '@/lib/superAdminSurface';
-import { useBusinessPerformanceOrganizations } from '@/hooks/reports/useBusinessPerformance';
 import { canUse } from '@/lib/permissionPages';
 import type { ActionKey } from '@/lib/permissions';
 import { navFieldsFor } from '@/app/capabilities/surfaceAdapters';
+import SidebarMenuArranger from './SidebarMenuArranger';
+import {
+  dropEmpty,
+  projectMenu,
+  resolveMenuLayout,
+  type ViewSection,
+} from './sidebarMenuLayout';
+import type { SidebarMenuPreference } from './useSidebarMenu';
 import {
   Collapsible,
   CollapsibleContent,
   CollapsibleTrigger,
 } from '@/components/ui/collapsible';
 import {
-  LayoutDashboard,
+  Grid3x3,
   Building2,
   Home,
   Wrench,
   Users,
-  UserPlus,
   DollarSign,
   FileText,
   User,
   Car,
   Gauge,
   Receipt,
-  MessageSquarePlus,
   HandCoins,
   Banknote,
   CreditCard,
@@ -54,20 +60,22 @@ import {
   Bell,
   List,
   ClipboardList,
-  UserCircle,
   HelpCircle,
   History,
   Smartphone,
   Wallet,
-  Book,
   TrendingUp,
   PieChart,
-  Calendar,
   Coins,
   Share2,
   MessageSquare,
   Bot,
-  Gift,
+  BookCheck,
+  BriefcaseBusiness,
+  SlidersHorizontal,
+  Sparkles,
+  Search,
+  X,
   Landmark,
   ShieldCheck,
   PanelLeft,
@@ -78,25 +86,27 @@ import {
   BadgeCheck,
   Handshake,
   Fingerprint,
+  FolderLock,
   Sun,
+  Folder,
 } from 'lucide-react';
 
 interface NavItem {
   title: string;
+  keywords?: string;
   href: string;
   icon: React.ComponentType<{ className?: string }>;
   /**
    * Quyền cần để THẤY mục này trên sidebar — phải khớp đúng (module, action)
    * mà route guard <RequirePermission> dùng trong App.tsx. Thiếu quyền → ẩn
    * khỏi sidebar (không hiện rồi bấm-bị-đá-về-trang-chủ). Bỏ trống `module` =
-   * luôn hiện (vd Bảng tin, trang tài khoản cá nhân).
+   * luôn hiện (vd Bảng chính, Hôm nay).
    */
   module?: string;
   /** Action cần — mặc định "view". */
   action?: ActionKey;
   superAdminOnly?: boolean;
-  /** Business Performance chỉ hiện sau khi roster tổ chức tải thành công và không rỗng. */
-  requiresBusinessPerformanceOrganization?: boolean;
+  workAISettingsOnly?: boolean;
   /** Chỉ hiện cho chủ công ty hoặc super admin (cờ hiển thị — RPC của trang mới là hàng rào). */
   requiresCompanyOwnerOrSuperAdmin?: boolean;
   /**
@@ -107,13 +117,19 @@ interface NavItem {
   selfHref?: string;
 }
 
+/**
+ * `id` của mục chính và của nhóm nằm trong cách sắp xếp mỗi người đã lưu (xem
+ * sidebarMenuLayout.ts). Đổi chữ hiển thị thì tự do; đổi `id` là làm mất chỗ đã xếp.
+ */
 interface NavSection {
+  id: string;
   title: string;
   icon: React.ComponentType<{ className?: string }>;
   items: NavItem[];
 }
 
 interface NavGroup {
+  id: string;
   label: string;
   items: (NavItem | NavSection)[];
 }
@@ -122,35 +138,40 @@ interface NavGroup {
 //
 // Mỗi mục khai báo (module, action) ĐÚNG bằng quyền route guard
 // <RequirePermission> trong App.tsx kiểm — sidebar tự ẩn mục thiếu quyền (xem
-// useMyPermissions + canUse bên dưới). Mục KHÔNG có guard ở route (Bảng tin,
-// trang tài khoản cá nhân, FAQ…) thì bỏ `module` để luôn hiện.
+// useMyPermissions + canUse bên dưới). Mục KHÔNG có guard ở route (Bảng chính,
+// Hôm nay…) thì bỏ `module` để luôn hiện.
 //
 // EXPORT có chủ đích: test đối chiếu cần đọc cấu trúc này như DỮ LIỆU. Trước đây
 // nó là biến nội bộ nên test buộc phải regex trên mã nguồn — một cách kiểm vừa
 // dễ vỡ khi format đổi, vừa có thể tự khớp vào chính comment của mình.
 export const navigationGroups: NavGroup[] = [
   {
+    id: 'theo-doi-nhanh',
     label: 'THEO DÕI NHANH',
     items: [
-      // Bảng tin = trang chủ kiêm fallback của RequirePermission → luôn hiện.
-      { title: 'Bảng tin', href: '/', icon: LayoutDashboard },
+      // Bảng chính cũng là trang chủ trên máy tính. Từng ô tự ẩn theo quyền.
+      { title: 'Bảng chính', href: '/bang-chinh', icon: Grid3x3 },
       // Hôm nay: ô đầu tiên của launcher điện thoại nhưng trước 19/11/2026 không có mục nào trên
       // máy tính. Route /my-day không bọc RequirePermission (ai đăng nhập cũng có ngày công của
       // mình) ⇒ không khai `module`, luôn hiện như ô launcher.
       { title: 'Hôm nay', href: '/my-day', icon: Sun },
+      { title: 'Lưu trữ của tôi', href: '/luu-tru', icon: FolderLock, requiresCompanyOwnerOrSuperAdmin: true },
       ...navFieldsFor('map').map((x) => ({ ...x, icon: Map }) satisfies NavItem),
     ],
   },
   {
+    id: 'kenh-chat',
     label: 'KÊNH CHAT',
     items: [
       ...navFieldsFor('chat-zalo').map((x) => ({ ...x, icon: MessageSquare }) satisfies NavItem),
     ],
   },
   {
+    id: 'quan-ly-van-hanh',
     label: 'QUẢN LÝ & VẬN HÀNH',
     items: [
       {
+        id: 'danh-muc-du-lieu',
         title: 'Danh mục dữ liệu',
         icon: Building2,
         items: [
@@ -166,10 +187,10 @@ export const navigationGroups: NavGroup[] = [
         ],
       },
       {
+        id: 'khach-hang',
         title: 'Khách hàng',
         icon: Users,
         items: [
-          ...navFieldsFor('leads').map((x) => ({ ...x, icon: UserPlus }) satisfies NavItem),
           ...navFieldsFor('deposits').map((x) => ({ ...x, icon: DollarSign }) satisfies NavItem),
           ...navFieldsFor('contracts').map((x) => ({ ...x, icon: FileText }) satisfies NavItem),
           ...navFieldsFor('customers').map((x) => ({ ...x, icon: User }) satisfies NavItem),
@@ -177,6 +198,7 @@ export const navigationGroups: NavGroup[] = [
         ],
       },
       {
+        id: 'tai-chinh',
         title: 'Tài chính',
         icon: CreditCard,
         items: [
@@ -186,7 +208,6 @@ export const navigationGroups: NavGroup[] = [
           // Đóng tiền Tập trung theo Kỳ (tách khỏi overlay của /thu-tien).
           { title: 'Thanh toán', href: '/thanh-toan', icon: Banknote, module: 'thu_tien', action: 'collect' },
           ...navFieldsFor('cashbook').map((x) => ({ ...x, icon: CreditCard }) satisfies NavItem),
-          ...navFieldsFor('chi-tieu').map((x) => ({ ...x, icon: MessageSquarePlus }) satisfies NavItem),
           ...navFieldsFor('funds').map((x) => ({ ...x, icon: Wallet }) satisfies NavItem),
           ...navFieldsFor('bank-events').map((x) => ({ ...x, icon: Landmark }) satisfies NavItem),
           // Cấu hình giá phí cố định theo toà — nguồn gợi ý số tiền cho /thanh-toan.
@@ -202,63 +223,66 @@ export const navigationGroups: NavGroup[] = [
     ],
   },
   {
+    id: 'bao-cao',
     label: 'BÁO CÁO',
     items: [
       ...navFieldsFor('reports').map((x) => ({ ...x, icon: BarChart3 }) satisfies NavItem),
       {
+        id: 'bao-cao-tai-chinh',
         title: 'Báo cáo tài chính',
         icon: CreditCard,
         items: [
           // Mỗi báo cáo gate theo action riêng của module reports_finance —
           // khớp đúng RequirePermission của route tương ứng trong App.tsx.
-          { title: 'Trung tâm tài chính', href: '/reports/finance/business-performance', icon: BarChart3, requiresBusinessPerformanceOrganization: true },
-          { title: 'Phân tích tài chính', href: '/reports/finance/analysis', icon: BarChart3, module: 'reports_finance', action: 'analysis' },
-          { title: 'Tài khoản theo ngày', href: '/reports/finance/daily-cashbook', icon: Book, module: 'reports_finance', action: 'daily_cashbook' },
           { title: 'Dòng tiền', href: '/reports/finance/cash-flow', icon: TrendingUp, module: 'reports_finance', action: 'cash_flow' },
           { title: 'Báo cáo Lợi Nhuận', href: '/reports/finance/profit-distribution', icon: PieChart, module: 'reports_finance', action: 'profit_distribution' },
-          // Chủ xem việc từng quản lý: cờ hiển thị; hàm staff_day_* mới là hàng rào.
-          { title: 'Việc của quản lý', href: '/my-day/team', icon: Users, requiresCompanyOwnerOrSuperAdmin: true },
           { title: 'Quyết toán vận hành', href: '/reports/finance/quyet-toan-van-hanh', icon: Handshake, requiresCompanyOwnerOrSuperAdmin: true },
-          { title: 'Lịch thanh toán', href: '/reports/finance/payment-schedule', icon: Calendar, module: 'reports_finance', action: 'payment_schedule' },
-          ...navFieldsFor('overpayment').map((x) => ({ ...x, icon: Coins }) satisfies NavItem),
           { title: 'Danh sách tiền cọc', href: '/reports/finance/deposits', icon: Wallet, module: 'reports_finance', action: 'deposits_report' },
         ],
       },
     ],
   },
   {
+    id: 'cai-dat-he-thong',
     label: 'CÀI ĐẶT HỆ THỐNG',
     items: [
       {
-        title: 'Cài đặt hệ thống',
-        icon: Settings,
+        id: 'cai-dat-van-phong',
+        title: 'Văn phòng',
+        icon: BriefcaseBusiness,
         items: [
-          ...navFieldsFor('settings').map((x) => ({ ...x, icon: Settings }) satisfies NavItem),
-          { title: 'Danh mục khác', href: '/settings/categories', icon: List, module: 'categories' },
-          ...navFieldsFor('templates').map((x) => ({ ...x, icon: FileText }) satisfies NavItem),
-          { title: 'Tổ chức', href: '/settings/organization', icon: Landmark, module: 'users' },
-          { title: 'Thành viên', href: '/settings/members', icon: UserCog, module: 'users' },
-          { title: 'Mẫu vai trò', href: '/settings/roles', icon: ShieldCheck, module: 'users' },
-          // Kết nối cá nhân: route cần đăng nhập, backend kiểm quyền và chủ sở hữu.
-          { title: 'Kết nối Hermes', href: '/settings/hermes', icon: Bot },
-          { title: 'Nguồn AI', href: '/settings/ai-routing', icon: Settings, superAdminOnly: true },
-          // Sự kiện quay số may mắn: không gắn `module` vì tính năng nằm ngoài
-          // ma trận phân quyền theo sổ/toà — RPC tự chặn OWNER/STAFF (42501).
-          { title: 'Quay số may mắn', href: '/quayso/admin', icon: Gift },
+          { title: 'Tổ chức', href: '/settings/organization', icon: Landmark, module: 'users', keywords: 'công ty' },
+          ...navFieldsFor('templates').map((x) => ({ ...x, icon: FileText, keywords: 'chữ ký hợp đồng hóa đơn' }) satisfies NavItem),
         ],
       },
-    ],
-  },
-  {
-    label: 'TÀI KHOẢN',
-    items: [
       {
-        title: 'Tài khoản',
-        icon: UserCircle,
+        id: 'cai-dat-quan-ly',
+        title: 'Quản lý',
+        icon: SlidersHorizontal,
         items: [
-          // Trang cá nhân — không gate quyền, luôn hiện.
-          { title: 'Thông tin cá nhân', href: '/account/profile', icon: User },
-          { title: 'Gói cước', href: '/account/subscription', icon: CreditCard },
+          ...navFieldsFor('settings').map((x) => ({ ...x, icon: Settings, keywords: 'logo hợp đồng hóa đơn thu chi thông báo' }) satisfies NavItem),
+          { title: 'Danh mục khác', href: '/settings/categories', icon: List, module: 'categories' },
+        ],
+      },
+      {
+        id: 'cai-dat-nguoi-dung',
+        title: 'Người dùng',
+        icon: Users,
+        items: [
+          { title: 'Thành viên', href: '/settings/members', icon: UserCog, module: 'users', keywords: 'nhân viên phân quyền' },
+          { title: 'Mẫu vai trò', href: '/settings/roles', icon: ShieldCheck, module: 'users', keywords: 'phân quyền' },
+        ],
+      },
+      {
+        id: 'cai-dat-ai',
+        title: 'AI',
+        icon: Sparkles,
+        items: [
+          // Kết nối cá nhân: route cần đăng nhập, backend kiểm quyền và chủ sở hữu.
+          { title: 'Kết nối Hermes', href: '/settings/hermes', icon: Bot, keywords: 'trợ lý bot Zalo' },
+          { title: 'Bài học chờ duyệt', href: '/settings/hermes?tab=bai-hoc', icon: BookCheck, module: 'users', action: 'edit', keywords: 'Hermes' },
+          { title: 'AI công việc', href: '/my-day/ai?tab=settings', icon: ClipboardList, workAISettingsOnly: true, keywords: 'gán nick Zalo gợi ý đánh giá lịch trình ảnh' },
+          { title: 'Nguồn AI', href: '/settings/ai-routing', icon: Settings, superAdminOnly: true, keywords: 'model ghi nhanh ví đồng hồ giọng nói' },
         ],
       },
     ],
@@ -267,6 +291,7 @@ export const navigationGroups: NavGroup[] = [
 
 interface SidebarProps {
   className?: string;
+  onNavigate?: () => void;
   /**
    * Thu về RAIL 72px chỉ-icon. Mặc định false = panel 264px đầy đủ (drawer
    * mobile và mọi chỗ render sidebar không có chrome thu gọn).
@@ -286,10 +311,16 @@ interface SidebarProps {
    * notifications (và supabase client) vào những nơi chỉ render cây điều hướng.
    */
   notificationSlot?: React.ReactNode;
+  /**
+   * Cách sắp xếp menu của tài khoản. Truyền từ MainLayout, cùng lý do với
+   * `notificationSlot`. Không truyền ⇒ menu mặc định, không có nút «Sắp xếp menu».
+   */
+  menu?: SidebarMenuPreference;
 }
 
 const Sidebar = ({
   className,
+  onNavigate,
   collapsed = false,
   floating = false,
   pinned = false,
@@ -298,10 +329,11 @@ const Sidebar = ({
   onPointerEnter,
   onPointerLeave,
   notificationSlot,
+  menu,
 }: SidebarProps) => {
   const location = useLocation();
   const queryClient = useQueryClient();
-  const { data: perms, isLoading: permsLoading } = useMyPermissions();
+  const { data: perms, isLoading: permsLoading, isError: permsError } = useMyPermissions();
   const { data: user } = useAuth();
   const { data: profile } = useProfile();
   const logoutMutation = useLogout();
@@ -324,13 +356,9 @@ const Sidebar = ({
     return user?.email?.substring(0, 2).toUpperCase() || 'U';
   };
 
-  // Không poll: chỉ để quyết định hiện một mục menu (RT-OTHER-4) — xem hook.
-  const businessPerformanceOrganizations = useBusinessPerformanceOrganizations(true, { poll: false });
   const superAdmin = useIsSuperAdmin();
   const companyOwner = useIsCompanyOwner();
-  const canShowBusinessPerformance =
-    businessPerformanceOrganizations.isSuccess &&
-    (businessPerformanceOrganizations.data?.length ?? 0) > 0;
+  const workAISettings = useWorkAISettingsAccess(user?.id, companyOwner.isSuccess && companyOwner.data === true);
 
   // Admin Bảng lương = có quyền chốt/quản lý/chi lương (hoặc superadmin). Nhân viên
   // thường (self-view) sẽ mở "Lương của tôi" ở tab mới thay vì vào trang quản lý.
@@ -341,99 +369,92 @@ const Sidebar = ({
     canUse(perms, 'salary', 'distribute');
 
   // Mục chỉ hiện khi có quyền XEM tương ứng (đúng quyền route guard kiểm).
-  // Mục không khai báo `module` (Bảng tin, trang cá nhân) luôn hiện.
+  // Mục không khai báo `module` (Bảng chính, Hôm nay) luôn hiện.
   const canShow = (item: NavItem) => {
-    if (item.requiresBusinessPerformanceOrganization) {
-      return canShowBusinessPerformance;
-    }
+    if (item.workAISettingsOnly) return workAISettings;
+    if (permsError && item.module && item.href.startsWith('/settings/')) return false;
     if (item.requiresCompanyOwnerOrSuperAdmin) {
       return superAdmin.data === true || companyOwner.data === true;
     }
     return canShowSurface(item, perms, !superAdmin.isError && !superAdmin.isLoading && !superAdmin.isPending && superAdmin.data === true);
   };
 
-  // Lọc cây điều hướng theo quyền: ẩn mục thiếu quyền, ẩn luôn section/nhóm
-  // rỗng (không còn mục con nào để hiện).
-  const visibleGroups: NavGroup[] = navigationGroups
-    .map((group) => {
-      const items = group.items.reduce<(NavItem | NavSection)[]>((acc, entry) => {
-        if ('items' in entry) {
-          const children = entry.items.filter(canShow);
-          if (children.length) acc.push({ ...entry, items: children });
-        } else if (canShow(entry)) {
-          acc.push(entry);
-        }
-        return acc;
-      }, []);
-      return { ...group, items };
-    })
-    .filter((group) => group.items.length > 0);
-
-  const [openSections, setOpenSections] = useState<string[]>(() => {
-    // Auto-open sections that contain the current active route
-    const active: string[] = [];
-    navigationGroups.forEach((group) => {
-      group.items.forEach((section) => {
-        if ('items' in section) {
-          const hasActiveItem = section.items.some(
-            (item) => location.pathname === item.href || location.pathname.startsWith(item.href + '/')
-          );
-          if (hasActiveItem) {
-            active.push(section.title);
-          }
-        }
-      });
-    });
-    return active;
-  });
-
-  const toggleSection = (title: string) => {
-    setOpenSections((prev) =>
-      prev.includes(title) ? prev.filter((t) => t !== title) : [...prev, title]
-    );
-  };
-
+  const tab = new URLSearchParams(location.search).get('tab');
   const isActive = (href: string) => {
-    if (href === '/') {
-      return location.pathname === '/';
+    if (location.pathname === '/') return href === '/bang-chinh';
+    if (location.pathname === '/settings/hermes' && tab === 'bai-hoc' && !permsError && canUse(perms, 'users', 'edit')) {
+      return href === '/settings/hermes?tab=bai-hoc';
     }
+    if (location.pathname === '/my-day/ai' && tab === 'settings' && workAISettings) return href === '/my-day/ai?tab=settings';
     return location.pathname === href || location.pathname.startsWith(href + '/');
   };
+
+  const layout = useMemo(() => resolveMenuLayout(navigationGroups, menu?.saved ?? null), [menu?.saved]);
+
+  // Mục chứa trang đang mở tự bung (kể cả khi trang đó không hiện trên menu); bấm tay
+  // thì theo lựa chọn của người dùng. Tính lúc vẽ chứ không chốt lúc mount: cách sắp
+  // xếp đã lưu có thể về sau khung đầu.
+  const [toggledSections, setToggledSections] = useState<Record<string, boolean>>({});
+  const openSectionIds = layout.groups.flatMap((group) =>
+    group.entries.flatMap((entry) =>
+      entry.kind === 'section' && (toggledSections[entry.id] ?? entry.pages.some(isActive)) ? [entry.id] : []
+    )
+  );
+
+  // Xếp theo lựa chọn của người dùng rồi lọc theo quyền: ẩn mục thiếu quyền, ẩn luôn
+  // section/nhóm rỗng (không còn mục con nào để hiện).
+  const visibleGroups = dropEmpty(projectMenu<NavItem, NavSection>(layout, navigationGroups, canShow).groups);
+  const [search, setSearch] = useState<string | null>(null);
+  const words = normalizeVietnamese(search ?? '').trim().split(/\s+/).filter(Boolean);
+  // Chỉ tìm trong các mục sau khi lọc quyền và áp dụng tuỳ chọn ẩn của tài khoản.
+  const matches = words.length && !collapsed ? visibleGroups.find(g => g.id === 'cai-dat-he-thong')?.entries
+    .flatMap(entry => {
+      const pages = entry.kind === 'section' ? entry.pages : [entry.page];
+      const group = entry.kind === 'section' ? entry.title : '';
+      return pages.filter(item => {
+        const text = normalizeVietnamese([group, item.title, item.keywords].join(' '));
+        return words.every(word => word === 'ai' ? text.split(' ').includes(word) : text.includes(word));
+      });
+    }) : null;
 
   const renderNavItem = (item: NavItem) => {
     const active = isActive(item.href);
     const Icon = item.icon;
 
+    // Liên kết tự nhận kiểu nút để mỗi mục chỉ có một điểm dừng Tab.
+    const linkProps = {
+      className: cn(
+        buttonVariants({ variant: 'ghost' }),
+        'w-full justify-start gap-2 text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
+        active && 'bg-sidebar-accent text-sidebar-primary font-medium'
+      ),
+      title: collapsed ? item.title : undefined,
+    };
     const inner = (
-      <Button
-        variant="ghost"
-        className={cn(
-          'w-full justify-start gap-2 text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
-          active && 'bg-sidebar-accent text-sidebar-primary font-medium'
-        )}
-        // Ở rail chỉ còn icon: nhãn phải có title để vẫn đọc được khi hover.
-        title={collapsed ? item.title : undefined}
-      >
+      <>
         <Icon className="h-4 w-4 shrink-0" />
         <span className={cn('truncate text-sm', fadeLabel)}>{item.title}</span>
-      </Button>
+      </>
     );
 
     // Nhân viên (không phải admin module): mở trang self-view ở TAB MỚI.
     if (item.selfHref && !salaryAdmin) {
       return (
-        <a key={item.href} href={item.selfHref} target="_blank" rel="noopener noreferrer">
+        <a key={item.href} {...linkProps} href={item.selfHref} target="_blank" rel="noopener noreferrer">
           {inner}
         </a>
       );
     }
 
-    // Nạp nền theo ý định: rê chuột/focus vào mục → ấm cache trước khi bấm
-    // (chỉ 4 trang list nặng được map trong prefetchOnIntent; href khác no-op).
+    // Nạp nền theo ý định: rê chuột/focus vào mục → có sẵn màn trước khi bấm
+    // (màn nào và nạp gì: xem prefetchOnIntent; href khác no-op).
     return (
       <Link
         key={item.href}
+        {...linkProps}
         to={item.href}
+        aria-current={active ? 'page' : undefined}
+        onClick={() => { setSearch(null); onNavigate?.(); }}
         onPointerEnter={() => prefetchOnIntent(queryClient, item.href)}
         onFocus={() => prefetchOnIntent(queryClient, item.href)}
       >
@@ -442,18 +463,19 @@ const Sidebar = ({
     );
   };
 
-  const renderSection = (section: NavSection) => {
-    const isOpen = openSections.includes(section.title);
-    const Icon = section.icon;
-    const hasActiveItem = section.items.some((item) => isActive(item.href));
+  const renderSection = (section: ViewSection<NavItem, NavSection>) => {
+    const isOpen = openSectionIds.includes(section.id);
+    // Mục chính do người dùng tự thêm không có biểu tượng riêng.
+    const Icon = section.def?.icon ?? Folder;
+    const hasActiveItem = section.pages.some((item) => isActive(item.href));
 
     return (
       <Collapsible
-        key={section.title}
+        key={section.id}
         // Ở rail, menu con XỔ DỌC không dùng được (icon con thụt lề sẽ lệch trục
         // icon cha). Thu hết về một hàng icon; rê chuột bung panel là mở lại.
         open={isOpen && !collapsed}
-        onOpenChange={() => toggleSection(section.title)}
+        onOpenChange={() => setToggledSections((prev) => ({ ...prev, [section.id]: !isOpen }))}
       >
         <CollapsibleTrigger asChild>
           <Button
@@ -480,7 +502,7 @@ const Sidebar = ({
           </Button>
         </CollapsibleTrigger>
         <CollapsibleContent className="space-y-1 pl-4 pt-1">
-          {section.items.map((item) => renderNavItem(item))}
+          {section.pages.map((item) => renderNavItem(item))}
         </CollapsibleContent>
       </Collapsible>
     );
@@ -575,8 +597,8 @@ const Sidebar = ({
         </div>
 
         <ScrollArea className="flex-1 px-3 py-4">
-          {permsLoading ? (
-            // Chưa biết quyền — hiện skeleton thay vì nháy toàn bộ menu rồi co lại.
+          {permsLoading || menu?.waiting ? (
+            // Chưa biết quyền hoặc cách sắp xếp — hiện skeleton thay vì nháy toàn bộ menu rồi co lại.
             <div className="space-y-2 px-1">
               {Array.from({ length: 8 }).map((_, i) => (
                 <Skeleton key={i} className="h-8 w-full" />
@@ -585,7 +607,7 @@ const Sidebar = ({
           ) : (
             <nav className="space-y-4">
               {visibleGroups.map((group) => (
-                <div key={group.label}>
+                <div key={group.id} className="relative">
                   <p
                     className={cn(
                       'px-3 mb-1 text-xs font-semibold text-sidebar-foreground/50 uppercase tracking-wider truncate',
@@ -594,9 +616,26 @@ const Sidebar = ({
                   >
                     {group.label}
                   </p>
+                  {group.id === 'cai-dat-he-thong' && !collapsed && <>
+                    <button
+                      type="button"
+                      aria-label={search === null ? 'Tìm cài đặt' : 'Đóng tìm kiếm cài đặt'}
+                      aria-expanded={search !== null}
+                      className="absolute -top-2 right-1 grid size-8 place-items-center rounded-md text-sidebar-foreground/70 hover:bg-sidebar-accent"
+                      onClick={() => setSearch(search === null ? '' : null)}
+                    >
+                      {search === null ? <Search className="size-4" /> : <X className="size-4" />}
+                    </button>
+                    {search !== null && <input type="search" autoFocus aria-label="Tìm cài đặt" placeholder="Tìm cài đặt…"
+                      className="my-2 h-10 w-full rounded-md border bg-background px-3 text-base lg:text-sm"
+                      value={search} onChange={event => setSearch(event.target.value)}
+                      onKeyDown={event => { if (event.key === 'Escape') { event.stopPropagation(); setSearch(null); } }} />}
+                  </>}
                   <div className="space-y-1">
-                    {group.items.map((section) =>
-                      'items' in section ? renderSection(section) : renderNavItem(section)
+                    {group.id === 'cai-dat-he-thong' && matches
+                      ? matches.length ? matches.map(renderNavItem) : <p role="status" className="px-3 py-2 text-sm text-muted-foreground">Không tìm thấy cài đặt</p>
+                      : group.entries.map((entry) =>
+                      entry.kind === 'section' ? renderSection(entry) : renderNavItem(entry.page)
                     )}
                   </div>
                 </div>
@@ -607,6 +646,17 @@ const Sidebar = ({
 
         {/* Footer: liên kết phụ + chuông + tài khoản */}
         <div className="flex-none border-t border-sidebar-border py-2">
+          {menu && !permsLoading && (
+            <SidebarMenuArranger
+              menu={menu}
+              defaults={navigationGroups}
+              initial={layout}
+              canShow={canShow}
+              initialOpen={openSectionIds}
+              collapsed={collapsed}
+              fadeLabel={fadeLabel}
+            />
+          )}
           <div className={cn('flex items-center gap-3 px-4 pb-1', fadeLabel)}>
             <Link
               to="/faq"
@@ -643,11 +693,15 @@ const Sidebar = ({
           <div className="flex items-center gap-1 px-3">
             <Link
               to="/account/profile"
-              tabIndex={collapsed ? -1 : undefined}
-              className="flex min-w-0 flex-1 items-center gap-3 rounded-md px-2 py-1.5 transition-colors hover:bg-sidebar-accent"
-              title={profile?.email || user?.email || 'Tài khoản của bạn'}
+              title="Mở hồ sơ cá nhân"
+              aria-current={isActive('/account/profile') ? 'page' : undefined}
+              className={cn(
+                'flex min-w-0 items-center gap-3 rounded-md px-2 py-1.5 transition-colors hover:bg-sidebar-accent focus-visible:ring-2 focus-visible:ring-sidebar-ring aria-[current=page]:bg-sidebar-accent',
+                collapsed ? 'w-12' : 'flex-1'
+              )}
             >
-              <Avatar className="h-8 w-8 flex-none ring-2 ring-primary/20">
+              <span className="sr-only">Mở hồ sơ cá nhân</span>
+              <Avatar aria-hidden="true" className="h-8 w-8 flex-none ring-2 ring-primary/20">
                 <AvatarImage src={profile?.avatar_url || undefined} />
                 <AvatarFallback className="bg-primary text-xs font-semibold text-white">
                   {getUserInitials()}
@@ -655,7 +709,7 @@ const Sidebar = ({
               </Avatar>
               <span className={cn('flex min-w-0 flex-col leading-tight', fadeLabel)}>
                 <span className="truncate text-[13px] font-semibold">
-                  {profile?.full_name || 'User'}
+                  {profile?.full_name || 'Người dùng'}
                 </span>
                 <span className="truncate text-[10px] text-muted-foreground">
                   {profile?.email || user?.email}

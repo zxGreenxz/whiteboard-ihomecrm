@@ -1,3 +1,4 @@
+import { representativeName } from '@/lib/invoiceRepresentative';
 import {invoiceFailureMessage,InvoicePartialError} from '@/lib/invoiceFeedback';
 import {voucherOutcomeUnknown} from '@/lib/voucherFeedback';
 import { useEffect, useMemo, useState } from 'react';
@@ -47,12 +48,6 @@ interface EditInvoiceDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   invoice: InvoiceWithRelations;
-}
-
-function representativeName(invoice: InvoiceWithRelations): string {
-  const ccs = invoice.contract?.contract_customers ?? [];
-  const rep = ccs.find((c) => c.is_representative) ?? ccs[0];
-  return rep?.customer?.full_name ?? invoice.tenant?.full_name ?? '';
 }
 
 function initialDebtSources(invoice: InvoiceWithRelations): PreviousDebtSource[] {

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// Tab "Tạm ứng LN": chỉ ứng cho CHÍNH MÌNH (hộp tạm ứng, đúng công ty của E3), mọi khoản chờ chủ duyệt;
-// khoản tự lập còn chờ thì tự huỷ; hai con số của vị thế (R2) chỉ hiện khi sổ tổng đã chạy; công tắc chưa mở ⇒ nút khoá.
+// Tab "Tạm ứng LN": chỉ ứng cho CHÍNH MÌNH (hộp tạm ứng, đúng công ty của E3), mọi khoản chờ chủ bấm Chi;
+// khoản tự lập chưa chi thì tự huỷ; hai con số của vị thế (R2) chỉ hiện khi sổ tổng đã chạy; công tắc chưa mở ⇒ nút khoá.
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,7 +8,7 @@ import type { Shareholder } from '@/hooks/useShareholders';
 import type { MyProfitLedger } from '@/lib/profitLedger/ledgerReaders';
 
 const h = vi.hoisted(() => ({
-  ledgerData: undefined as unknown, ledgerHook: vi.fn(), distribute: vi.fn(), cancel: vi.fn(),
+  ledgerData: undefined as unknown, ledgerHook: vi.fn(), distribute: vi.fn(), huy: vi.fn(),
   /** Vị thế của chính mình (R2): dữ liệu hoặc lỗi đọc. */
   position: undefined as unknown, positionHook: vi.fn(),
 }));
@@ -34,12 +34,7 @@ vi.mock('@/components/shareholders/ProfitSelfAdvanceDialog', () => ({
     return props.open ? createElement('div', { 'data-testid': 'advance-dialog' }) : null;
   },
 }));
-vi.mock('@/components/shareholders/ProfitPayoutCancelDialog', () => ({
-  ProfitPayoutCancelDialog: (props: { open: boolean; target: unknown }) => {
-    h.cancel(props);
-    return props.open ? createElement('div', { 'data-testid': 'cancel-dialog' }) : null;
-  },
-}));
+vi.mock('@/components/thu-chi/useHopPhieu', () => ({ useHopPhieu: () => ({ huy: h.huy, hop: null }) }));
 
 import ShareholderAdvanceTab from '../ShareholderAdvanceTab';
 
@@ -59,7 +54,7 @@ const ledger = (over: Partial<MyProfitLedger> = {}): MyProfitLedger => ({
   ...over,
 });
 
-/** Vị thế của chính mình (R2): chưa chi 1.000.000, tạm ứng đã duyệt 1.000.000, còn 500.000 chờ duyệt. */
+/** Vị thế của chính mình (R2): chưa chi 1.000.000, tạm ứng đã chi 1.000.000, còn 500.000 chưa chi. */
 const myPosition = (over: Record<string, unknown> = {}) => ({
   organization_id: 'org-a', route: 'CANONICAL', shareholder: { id: 'sh-1', name: 'Cổ đông 1' },
   unpaid_profit: 1_000_000, advance_outstanding: 1_000_000, advance_pending: 500_000, settlement_cash_pending: 0, balance: -500_000,
@@ -82,7 +77,7 @@ describe.each([false, true])('ShareholderAdvanceTab (điện thoại: %s)', (pho
     expect(h.positionHook).toHaveBeenCalledWith('org-a', true);
     const numbers = screen.getByTestId('advance-balance').textContent ?? '';
     expect(numbers).toMatch(/Lợi nhuận chưa chi: 1\.000\.000/);
-    expect(numbers).toMatch(/Tạm ứng đang có: 1\.000\.000.*\(chờ duyệt 500\.000/);
+    expect(numbers).toMatch(/Tạm ứng đang có: 1\.000\.000.*\(chưa chi 500\.000/);
     expect(numbers).not.toMatch(/Đang tạm ứng|Còn được nhận/);
     expect(document.body.textContent).toMatch(/Tạm ứng cộng dồn/);
     expect(document.body.textContent).toContain('PC-TU');
@@ -114,12 +109,12 @@ describe.each([false, true])('ShareholderAdvanceTab (điện thoại: %s)', (pho
     expect(screen.queryByTestId('self-settlements-card')).toBeNull();
   });
 
-  it('khoản tự lập còn chờ ⇒ "Huỷ yêu cầu" mở hộp huỷ đúng phiếu', () => {
+  it('khoản tự lập chưa chi ⇒ «Huỷ» mở hộp Huỷ chung cho đúng phiếu, đúng công ty', () => {
     h.ledgerData = ledger();
     view();
-    fireEvent.click(screen.getByRole('button', { name: 'Huỷ yêu cầu' }));
-    expect(screen.getByTestId('cancel-dialog')).toBeTruthy();
-    expect(h.cancel).toHaveBeenLastCalledWith(expect.objectContaining({ target: expect.objectContaining({ voucherId: 'v2', organizationId: 'org-a' }) }));
+    fireEvent.click(screen.getByRole('button', { name: 'Huỷ' }));
+    expect(h.huy).toHaveBeenCalledWith({ id: 'v2', organizationId: 'org-a' });
+    expect(document.body.textContent).not.toMatch(/duyệt/i);
   });
 
   it('công tắc còn tắt (LEGACY) ⇒ không số sổ tổng (không đọc vị thế), nút khoá kèm câu giải thích', () => {

@@ -14,6 +14,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { formatDate } from "@/lib/formatDate";
 import { FileText, Inbox } from "lucide-react";
 import {
   useCashbookClosings,
@@ -111,7 +112,7 @@ export default function CashbookClosingInbox({
                 <div className="min-w-0">
                   <span className="font-medium">{p.cashbook_name}</span>
                   <span className="text-muted-foreground">
-                    {" "}· {p.proposed_by_name ?? "người giữ sổ"} đề nghị chốt tới {p.closed_through}
+                    {" "}· {p.proposed_by_name ?? "người giữ sổ"} đề nghị chốt tới {formatDate(p.closed_through)}
                     {" "}· đã đếm <span className="tabular-nums">{fmtVND(p.counted_balance)}</span>
                     {Number(p.difference) !== 0 && (
                       <span className="text-amber-800">
@@ -158,7 +159,7 @@ export default function CashbookClosingInbox({
                 <div className="min-w-0">
                   <span className="font-medium">{c.cashbook_name}</span>
                   <span className="text-muted-foreground">
-                    {" "}· chốt tới {c.closed_through} · đã đếm{" "}
+                    {" "}· chốt tới {formatDate(c.closed_through)} · đã đếm{" "}
                     <span className="tabular-nums">{fmtVND(c.counted_balance)}</span>
                     {Number(c.difference) !== 0 && (
                       <span className="text-amber-800"> (lệch {fmtVND(c.difference)})</span>

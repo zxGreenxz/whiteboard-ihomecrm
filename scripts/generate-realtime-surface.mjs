@@ -43,7 +43,8 @@ export const SQL_REALTIME = `
       when 'i' then 'INDEX'
       when 'n' then 'NOTHING'
     end as replica_identity,
-    c.relrowsecurity as rls_enabled
+    c.relrowsecurity as rls_enabled,
+    has_any_column_privilege('anon', c.oid, 'SELECT') as anon_doc
   from pg_publication_tables t
   join pg_class c on c.relname = t.tablename
   join pg_namespace n on n.oid = c.relnamespace and n.nspname = t.schemaname

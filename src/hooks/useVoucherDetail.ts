@@ -123,6 +123,7 @@ export async function loadIncomeExpenseBatch(batchId: string, organizationId: st
     notes: bRow.notes,
     created_at: bRow.created_at,
     voucher_date: first.voucher_date,
+    ngay_tien: first.ngay_tien ?? null,
     account_id: first.account_id,
     account_name: first.account_name,
     business_result_accounting: first.business_result_accounting,

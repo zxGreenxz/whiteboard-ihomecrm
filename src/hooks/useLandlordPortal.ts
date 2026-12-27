@@ -15,6 +15,7 @@ import {
   portalUnlockReceiptSchema,
   portalViewerAddReceiptSchema,
   portalViewerRevokeReceiptSchema,
+  type PortalLoginResult,
 } from '@/lib/landlordPortal';
 
 type LoiRpc = { code?: string; message: string; details?: string | null; hint?: string | null };
@@ -37,34 +38,50 @@ export const landlordPortalKeys = {
 
 // ─────────────────────────────── link tên miền (anon) ───────────────────────────────
 
-export const useLandlordPortalLogin = () =>
-  useMutation({
+const fetchPortalPage = async (slug: string, session: string | null, building: string | null, month: string | null) => {
+  const { data, error } = await goiRpc('landlord_portal_v1', {
+    p_slug: slug, p_session: session, p_building: building, p_month: month,
+  });
+  if (error) throw error;
+  return data == null ? null : portalPayloadSchema.parse(data);
+};
+
+/**
+ * Hai bước có chủ đích: bước một chỉ ghi lượt thử và trả phiên, PIN đúng hay sai đọc ở bước hai (trang của phiên đó).
+ * Trả đúng/sai ngay ở bước một thì người dò huỷ được bản ghi lần sai mà vẫn biết kết quả.
+ */
+export const useLandlordPortalLogin = () => {
+  const qc = useQueryClient();
+  return useMutation({
     meta: { handlesFeedback: true },
-    mutationFn: async (input: { slug: string; pin: string }) => {
+    mutationFn: async (input: { slug: string; pin: string }): Promise<PortalLoginResult> => {
       const { data, error } = await goiRpc('landlord_portal_login_v1', { p_slug: input.slug, p_pin: input.pin });
       if (error) throw error;
-      return portalLoginSchema.parse(data);
+      const attempt = portalLoginSchema.parse(data);
+      if (attempt.status !== 'TICKET') return attempt;
+      // Bước hai không bị đếm: lỗi thoáng qua thì hỏi lại một lần, đừng bắt gõ PIN lại (gõ lại là thêm một lượt thử).
+      const docTrang = () => fetchPortalPage(input.slug, attempt.session, null, null);
+      const page = await docTrang().catch(docTrang);
+      if (!page) return { status: 'INVALID', attempts_left: attempt.attempts_left };
+      qc.setQueryData(landlordPortalKeys.page(input.slug, attempt.session, null, null), page);
+      return { status: 'OK', session: attempt.session };
     },
   });
+};
 
 /** Trang của link: NULL = phiên không còn hiệu lực (trang xoá phiên, hỏi lại PIN). */
 export const useLandlordPortal = (slug: string, session: string | null, building: string | null, month: string | null) =>
   useQuery({
     queryKey: landlordPortalKeys.page(slug, session, building, month),
     enabled: !!session,
-    staleTime: 0,
+    // Trang vừa tải lúc đăng nhập được dùng luôn, không tính lại quyết toán ngay sau đó.
+    staleTime: 5_000,
     refetchOnWindowFocus: true,
     // Chỉ giữ tháng trước trong cùng phiên và cùng toà.
     placeholderData: (prev, prevQuery) =>
       prevQuery?.queryKey[2] === slug && prevQuery.queryKey[3] === session && prevQuery.queryKey[4] === building
         ? prev : undefined,
-    queryFn: async () => {
-      const { data, error } = await goiRpc('landlord_portal_v1', {
-        p_slug: slug, p_session: session, p_building: building, p_month: month,
-      });
-      if (error) throw error;
-      return data == null ? null : portalPayloadSchema.parse(data);
-    },
+    queryFn: () => fetchPortalPage(slug, session, building, month),
   });
 
 export interface PortalConfirmInput {

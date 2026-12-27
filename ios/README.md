@@ -1,6 +1,6 @@
 # iHomeCRM Public trên TestFlight
 
-App `com.ihomecrm.mobile` mở giao diện đã phát hành ở `https://ptcrm.vercel.app/`. Thay đổi giao diện web lên production theo quy trình promote của repo. Thư mục `ios/` chứa vỏ iPhone dùng cho bản Public 1.0 (2). Luồng kiểm dữ liệu TEST nội bộ ở [mobile](../mobile/README.md).
+App `com.ihomecrm.mobile` mở giao diện đã phát hành ở `https://chillhome.io.vn/`. Thay đổi giao diện web lên production theo quy trình promote của repo. Thư mục `ios/` chứa vỏ iPhone dùng cho bản Public 1.0 (2). Luồng kiểm dữ liệu TEST nội bộ ở [mobile](../mobile/README.md). Địa chỉ web nằm trong `Browser.home` của `App.swift`. Khi đổi tên miền, phải phát lại bản TestFlight. Bản cũ coi tên miền mới là trang ngoài và mở bằng khung trình duyệt của iOS.
 
 ## Thông báo màn hình khóa
 

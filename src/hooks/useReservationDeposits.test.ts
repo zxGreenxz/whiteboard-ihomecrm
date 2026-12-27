@@ -39,9 +39,9 @@ const respond = (body: unknown, status = 200) => new Response(JSON.stringify(bod
   status, headers: { 'Content-Type': 'application/json' },
 });
 
-const runReservationQuery = (buildingIds?: string[]) => (
-  reservationQueryOptions(buildingIds) as unknown as { queryFn: () => Promise<ReservationDepositRow[]> }
-).queryFn();
+const runReservationQuery = (buildingIds?: string[], signal?: AbortSignal) => (
+  reservationQueryOptions(buildingIds) as unknown as { queryFn: (context: { signal?: AbortSignal }) => Promise<ReservationDepositRow[]> }
+).queryFn({ signal });
 
 const requestUrls = () => mocks.fetch.mock.calls.map(([input]) => new URL(String(input)));
 
@@ -51,6 +51,48 @@ beforeEach(() => {
 });
 
 describe('reservation deposit management visibility', () => {
+  const timeout = { code: '57014', message: 'canceling statement due to statement timeout' };
+  it('recovers a timed-out first page without a second exact count and reads through the last row', async () => {
+    mocks.fetch.mockResolvedValueOnce(respond(timeout, 500))
+      .mockResolvedValueOnce(respond([voucher('a')]))
+      .mockResolvedValueOnce(respond([voucher('b')]))
+      .mockResolvedValueOnce(respond([]))
+      .mockResolvedValueOnce(respond([]));
+    const rows = await runReservationQuery(['building-1']);
+    expect(rows.map(row => [row.id, row.total_amount])).toEqual([['a', 1000], ['b', 1000]]);
+    const requests = requestUrls().filter(url => url.pathname.endsWith('/income_expenses'));
+    expect(requests.map(url => url.searchParams.get('offset'))).toEqual(['0', '0', '1', '2']);
+    expect(requests[1].href).toBe(requests[0].href);
+    const preferences = mocks.fetch.mock.calls.map(([, init]) => new Headers(init?.headers).get('Prefer'));
+    expect(preferences[0]).toContain('count=exact');
+    expect(preferences.slice(1).some(value => value?.includes('count=exact'))).toBe(false);
+  });
+  it.each([[timeout, 2], [{ code: '42501', message: 'permission denied' }, 1],
+    [{ code: '57014', message: 'canceling statement due to user request' }, 1]] as const)(
+    'surfaces %o without returning a partial ledger', async (error, attempts) => {
+      mocks.fetch.mockImplementation(async () => respond(error, 400));
+      await expect(runReservationQuery()).rejects.toMatchObject(error);
+      expect(mocks.fetch).toHaveBeenCalledTimes(attempts);
+    },
+  );
+  it('rejects all rows if the next page fails after recovery', async () => {
+    const denied = { code: '42501', message: 'permission denied' };
+    mocks.fetch.mockResolvedValueOnce(respond(timeout, 500))
+      .mockResolvedValueOnce(respond([voucher('a')]))
+      .mockResolvedValueOnce(respond(denied, 403));
+    await expect(runReservationQuery()).rejects.toMatchObject(denied);
+    expect(requestUrls().map(url => url.searchParams.get('offset'))).toEqual(['0', '0', '1']);
+  });
+  it('stops the superseded read before fetching another page or payment facts', async () => {
+    const controller = new AbortController();
+    mocks.fetch.mockImplementationOnce(async () => {
+      controller.abort();
+      return respond([voucher('old')]);
+    }).mockImplementation(async () => respond([]));
+    await expect(runReservationQuery(undefined, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
+    expect(mocks.fetch).toHaveBeenCalledTimes(1);
+    expect(mocks.fetch.mock.calls[0][1]?.signal?.aborted).toBe(true);
+  });
   it('excludes management-hidden vouchers on every page without changing deposit amounts or building scope', async () => {
     mocks.fetch
       .mockResolvedValueOnce(respond([voucher('visible-1')]))

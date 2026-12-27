@@ -14,7 +14,7 @@ test('checker rejects inline executable content and an unsafe CSP', () => {
   const root = mkdtempSync(join(tmpdir(), 'csp-build-attestation-'));
   writeFileSync(join(root, 'index.html'), '<script>alert(1)</script><style>body{}</style><link rel="preload" onload="bad()">');
   writeFileSync(
-    join(root, 'vercel.json'),
+    join(root, 'web-headers.json'),
     JSON.stringify({ headers: [{ source: '/(.*)', headers: [{ key: 'Content-Security-Policy', value: "script-src 'self' 'unsafe-eval'" }] }] }),
   );
   const problems = validateCspBuildAttestation(root);

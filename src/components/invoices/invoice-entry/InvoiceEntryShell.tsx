@@ -13,6 +13,7 @@ import type { InvoiceEntryProps } from './types';
 
 interface Props extends InvoiceEntryProps {
   open: boolean;
+  confirmationOpen?: boolean;
   onOpenChange: (open: boolean) => void;
   onSubmit: FormEventHandler<HTMLFormElement>;
 }
@@ -22,7 +23,7 @@ interface Props extends InvoiceEntryProps {
  * (≤767px) mở màn hình app full-screen (.cm-stage/.cm-app). Dữ liệu và
  * submit do hộp thoại cha giữ; ở đây chỉ chọn biến thể và bọc <form>.
  */
-export function InvoiceEntryShell({ open, onOpenChange, onSubmit, ...entry }: Props) {
+export function InvoiceEntryShell({ open, confirmationOpen, onOpenChange, onSubmit, ...entry }: Props) {
   const isPhone = usePhoneViewport();
   const formRoot=useRef<HTMLFormElement>(null);
   useEffect(()=>{
@@ -33,7 +34,14 @@ export function InvoiceEntryShell({ open, onOpenChange, onSubmit, ...entry }: Pr
   if (isPhone) {
     // sheet-ov: dấu hiệu để copilot.css ẩn nút Copilot nổi trong lúc màn hình này mở.
     return (
-      <div className="cm-stage ien-stage sheet-ov" role="dialog" aria-modal="true" aria-label={entry.header.title}>
+      <div
+        className="cm-stage ien-stage sheet-ov"
+        // Khi hỏi lại, đưa form (z-index 60) xuống dưới nền và hộp xác nhận Radix (50).
+        style={confirmationOpen ? { zIndex: 49 } : undefined}
+        role="dialog"
+        aria-modal="true"
+        aria-label={entry.header.title}
+      >
         <div className="cm-app">
           <form ref={formRoot} onSubmit={onSubmit} className="ien-form" noValidate>
             <InvoiceEntryMobile {...entry} />

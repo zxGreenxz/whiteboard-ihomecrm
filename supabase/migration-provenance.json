@@ -1,14 +1,14 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-17T14:38:38.121Z",
+  "generatedAt": "2026-12-27T04:08:03.713Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1029,
-    "unknown": 84,
-    "catalog-proven": 218,
+    "ledger-applied": 1150,
+    "unknown": 91,
+    "catalog-proven": 211,
     "superseded": 15
   },
   "duplicateVersions": {
@@ -6985,14 +6985,14 @@
       "name": "lucky_draw_events",
       "scheme": "timestamp14",
       "sha256": "585786ed2d778a5a3e31ffecbbc7e0084202735052deef1a062727a7ed890386",
-      "state": "catalog-proven",
-      "evidence": [
-        "catalog:table:public.lucky_events",
-        "catalog:table:public.lucky_event_teams",
-        "catalog:function:public.lucky_gen_code",
-        "catalog:function:public.lucky_set_team_code",
-        "catalog:index:public.lucky_event_teams_code_key",
-        "catalog:trigger:public.lucky_event_teams.trg_lucky_set_team_code"
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "table:public.lucky_events",
+        "table:public.lucky_event_teams",
+        "function:public.lucky_gen_code",
+        "function:public.lucky_set_team_code",
+        "function:public.lucky_admin_org_v1"
       ]
     },
     {
@@ -7001,9 +7001,10 @@
       "name": "lucky_checkin_deadline",
       "scheme": "timestamp14",
       "sha256": "3ebdc9a31ec46a5061496b150661bf6d46d25efefafab2696876b3dbc47c82e7",
-      "state": "catalog-proven",
-      "evidence": [
-        "catalog:function:public.lucky_checkin_v1"
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:public.lucky_checkin_v1"
       ]
     },
     {
@@ -7027,11 +7028,14 @@
       "name": "lucky_payout_and_proof",
       "scheme": "timestamp14",
       "sha256": "e035c8ec0c9c16d5602a2ccc320b49bcdb426e843439d7da45c85c70b7aea123",
-      "state": "catalog-proven",
-      "evidence": [
-        "catalog:function:public.lucky_event_payload_v1",
-        "catalog:function:public.lucky_save_payout_v1",
-        "catalog:policy:storage.objects.lucky proofs upload"
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:public.lucky_event_payload_v1",
+        "function:public.lucky_save_payout_v1",
+        "function:public.lucky_admin_get_v1",
+        "policy:storage.objects.lucky proofs upload",
+        "policy:storage.objects.lucky proofs read by staff"
       ]
     },
     {
@@ -7055,10 +7059,11 @@
       "name": "lucky_proof_upload_policy_fix",
       "scheme": "timestamp14",
       "sha256": "851b7c974ea4957237fc32a0f04c1163e5ca29711f7e11549a674f24bfe15a67",
-      "state": "catalog-proven",
-      "evidence": [
-        "catalog:function:public.lucky_event_open_v1",
-        "catalog:policy:storage.objects.lucky proofs upload"
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:public.lucky_event_open_v1",
+        "policy:storage.objects.lucky proofs upload"
       ]
     },
     {
@@ -7079,10 +7084,12 @@
       "name": "lucky_multiple_proofs",
       "scheme": "timestamp14",
       "sha256": "cf56441451be11bcec8e574987d4a432058305eddfc2c33e740d2619303bd9da",
-      "state": "catalog-proven",
-      "evidence": [
-        "catalog:function:public.lucky_event_payload_v1",
-        "catalog:function:public.lucky_save_payout_v1"
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:public.lucky_event_payload_v1",
+        "function:public.lucky_save_payout_v1",
+        "function:public.lucky_admin_get_v1"
       ]
     },
     {
@@ -7103,12 +7110,14 @@
       "name": "lucky_event_slug",
       "scheme": "timestamp14",
       "sha256": "00c7c70b458cd918bf6192941d77c53794e87c18eb81feda149512874105d166",
-      "state": "catalog-proven",
-      "evidence": [
-        "catalog:function:public.lucky_gen_slug",
-        "catalog:function:public.lucky_set_event_slug",
-        "catalog:index:public.lucky_events_slug_key",
-        "catalog:trigger:public.lucky_events.trg_lucky_set_event_slug"
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:public.lucky_gen_slug",
+        "function:public.lucky_set_event_slug",
+        "function:public.lucky_event_payload_v1",
+        "function:public.lucky_public_state_v1",
+        "function:public.lucky_admin_upsert_event_v1"
       ]
     },
     {
@@ -7129,9 +7138,10 @@
       "name": "lucky_draw_manual_mode",
       "scheme": "timestamp14",
       "sha256": "d1f3824ad34d4b24374166fa0cc7df324ba24909b8e3f1f2f45ee76fa8767950",
-      "state": "catalog-proven",
-      "evidence": [
-        "catalog:function:public.lucky_draw_v1"
+      "state": "unknown",
+      "evidence": [],
+      "missingObjects": [
+        "function:public.lucky_draw_v1"
       ]
     },
     {
@@ -15298,17 +15308,6 @@
       ]
     },
     {
-      "path": "supabase/migrations/20261206133450_phong_trong_cong_khai_rut_gon.sql",
-      "version": "20261206133450",
-      "name": "phong_trong_cong_khai_rut_gon",
-      "scheme": "timestamp14",
-      "sha256": "3cbe5f0527ae7fd2146bd0aaeb1b5d7971a76e4d360549327dd353ba0ac30091",
-      "state": "catalog-proven",
-      "evidence": [
-        "catalog:function:public.get_public_available_rooms"
-      ]
-    },
-    {
       "path": "supabase/migrations/20261208161102_staff_call_log_v1.sql",
       "version": "20261208161102",
       "name": "staff_call_log_v1",
@@ -15383,6 +15382,1348 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-17T06:19:35.801Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261217163218_ghi_vi_tri_thu_tien_qua_cua_hep.sql",
+      "version": "20261217163218",
+      "name": "ghi_vi_tri_thu_tien_qua_cua_hep",
+      "scheme": "timestamp14",
+      "sha256": "6f97c0a173a7f0d1019afe7c6280935bf9252276031121fe0334f790fdd16c94",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T01:10:05.334Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261217163902_kiem_tra_nha_theo_tang.sql",
+      "version": "20261217163902",
+      "name": "kiem_tra_nha_theo_tang",
+      "scheme": "timestamp14",
+      "sha256": "6ed4b6ff5d5ee73268f629da81f6216314b7d2de8d2caae26d37770d584b4e5e",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T15:12:52.346Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218024630_coc_phong_pass_xac_nhan_bao_tra.sql",
+      "version": "20261218024630",
+      "name": "coc_phong_pass_xac_nhan_bao_tra",
+      "scheme": "timestamp14",
+      "sha256": "b473bff4ab241ff2efbf27a55cc088fe0dfbc536ac89f56c5d4a77a1c01b6edf",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T03:34:15.137Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218092102_chup_luong_thang_cu_va_bai_so.sql",
+      "version": "20261218092102",
+      "name": "chup_luong_thang_cu_va_bai_so",
+      "scheme": "timestamp14",
+      "sha256": "75c8d88bf641b911f89b23fa33976fb8913c92da737827cdf271b90404f27896",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T10:48:49.464Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218092103_ghi_nguoi_thao_tac_hd_phong_khach.sql",
+      "version": "20261218092103",
+      "name": "ghi_nguoi_thao_tac_hd_phong_khach",
+      "scheme": "timestamp14",
+      "sha256": "004823cb9e1db49200a4920093fe3a9c14f5d7d573f0c907a35f9eca327b824b",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T10:51:53.239Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218092123_khoa_anh_kiem_tra_va_gio_chup.sql",
+      "version": "20261218092123",
+      "name": "khoa_anh_kiem_tra_va_gio_chup",
+      "scheme": "timestamp14",
+      "sha256": "d808f3a687bd77ca19d76382135637fdbc965f1ed147e30246f5e9a631b7e155",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T15:43:51.353Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218092556_so_nguon_viec_va_loai_viec_he_thong.sql",
+      "version": "20261218092556",
+      "name": "so_nguon_viec_va_loai_viec_he_thong",
+      "scheme": "timestamp14",
+      "sha256": "c621ec3f992c4d21b5a6f77af124b1aef5af2979885acd2f38fb6aa3cab9a404",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T15:47:33.886Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218092724_lich_ngay_lam_va_cai_dat_cong_ty.sql",
+      "version": "20261218092724",
+      "name": "lich_ngay_lam_va_cai_dat_cong_ty",
+      "scheme": "timestamp14",
+      "sha256": "b7e530e7104c83131f36974f6c1189423c466ec4ad85a32703d88059af37da37",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T15:50:07.615Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218092726_nguoi_phu_trach_toa_va_ben_ve_sinh.sql",
+      "version": "20261218092726",
+      "name": "nguoi_phu_trach_toa_va_ben_ve_sinh",
+      "scheme": "timestamp14",
+      "sha256": "eb10384df3070c6d7e212ab12832883382ec1153e909f662e475ec8c3f36c8c9",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T15:52:43.845Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218092728_tuyen_kiem_tra_doc_nguoi_phu_trach.sql",
+      "version": "20261218092728",
+      "name": "tuyen_kiem_tra_doc_nguoi_phu_trach",
+      "scheme": "timestamp14",
+      "sha256": "3cbcd8107a78e9f152a812f50a7fb44331d984ef4cfaef119926524dbc021718",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T15:55:35.376Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218103057_bo_sinh_viec_lich_su_doi_han.sql",
+      "version": "20261218103057",
+      "name": "bo_sinh_viec_lich_su_doi_han",
+      "scheme": "timestamp14",
+      "sha256": "fdd1818e3b8ccaa15d846f75c47c7be66097365c036af57d7e501dac86874803",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T15:58:06.410Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218103059_nguon_kiem_tra_nha_den_han.sql",
+      "version": "20261218103059",
+      "name": "nguon_kiem_tra_nha_den_han",
+      "scheme": "timestamp14",
+      "sha256": "49931a58ce7e231a1ad13e87482f9276da7d101a81ed284ba89b3213ba523b86",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T16:02:21.436Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218103101_nghi_phep_giu_viec_va_hop_chu.sql",
+      "version": "20261218103101",
+      "name": "nghi_phep_giu_viec_va_hop_chu",
+      "scheme": "timestamp14",
+      "sha256": "7f4d7a8f2d369b3065fabe11177f4571fad877f50431376dd9ed5ebce2254e7f",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T16:05:43.310Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218103103_bo_sinh_viec_chay_15_phut.sql",
+      "version": "20261218103103",
+      "name": "bo_sinh_viec_chay_15_phut",
+      "scheme": "timestamp14",
+      "sha256": "8b03d3ab42ab109f0908f86cd925f8f02b9649fe4e931576d1c3cb8a81736416",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T16:08:04.678Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218120141_hoan_thanh_viec_qua_may_chu.sql",
+      "version": "20261218120141",
+      "name": "hoan_thanh_viec_qua_may_chu",
+      "scheme": "timestamp14",
+      "sha256": "1e64a54c207ed03f5c82f9e5e3c64a6d8aeb2b13fbedd5a187497637d5c972b7",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T16:43:05.808Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218120143_doi_viec_co_ly_do.sql",
+      "version": "20261218120143",
+      "name": "doi_viec_co_ly_do",
+      "scheme": "timestamp14",
+      "sha256": "38193e7b14b5209789b952c29bd360d7649787452c42c3ebcf139ee77ff0d156",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T16:45:36.340Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218123927_viec_may_dong_khong_tinh_xong.sql",
+      "version": "20261218123927",
+      "name": "viec_may_dong_khong_tinh_xong",
+      "scheme": "timestamp14",
+      "sha256": "7cc75189ac019baa80d0fb7edc56846b9cecc4c5c963619b673c4256620c8fcd",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T16:10:46.153Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218142914_viec_ve_sinh_khi_thanh_ly.sql",
+      "version": "20261218142914",
+      "name": "viec_ve_sinh_khi_thanh_ly",
+      "scheme": "timestamp14",
+      "sha256": "85a06f791a64604371e2e7140bd23842df7894feaeb039c74cf7abe74ef58b27",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T16:48:01.272Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218142915_viec_ve_sinh_bao_tra_chuyen_phong.sql",
+      "version": "20261218142915",
+      "name": "viec_ve_sinh_bao_tra_chuyen_phong",
+      "scheme": "timestamp14",
+      "sha256": "c19a6abc5c59fead6b37cda5f4d3e7c650a2937ce947b772200d3fdde0a63145",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T16:51:17.425Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218142917_huy_thanh_ly_nham.sql",
+      "version": "20261218142917",
+      "name": "huy_thanh_ly_nham",
+      "scheme": "timestamp14",
+      "sha256": "b2b300ec518630a40938676202e295c12fec767d3e1bff30477ddc3e87456978",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T16:53:42.759Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218160933_bao_vuong_viec_hom_nay.sql",
+      "version": "20261218160933",
+      "name": "bao_vuong_viec_hom_nay",
+      "scheme": "timestamp14",
+      "sha256": "d8ed93ab08586220dbd522fbce314dafcc0f2387a9f6be10ce279e48c0bbe7f7",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T16:56:21.222Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218163344_hom_nay_ai_va_phan_cong_zalo.sql",
+      "version": "20261218163344",
+      "name": "hom_nay_ai_va_phan_cong_zalo",
+      "scheme": "timestamp14",
+      "sha256": "947b918813caa07193867f9152449bcb455f98c7398661b4387e8ab8de1a8901",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T17:22:56.242Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261218224742_hom_nay_gia_han_chuan_bi_phong_cham_ngay.sql",
+      "version": "20261218224742",
+      "name": "hom_nay_gia_han_chuan_bi_phong_cham_ngay",
+      "scheme": "timestamp14",
+      "sha256": "64eec859f63f828e6a4dcf08794d4dbb96662be985fd53f41030623fdead5927",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-18T23:35:05.926Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261219004756_hom_nay_xac_nhan_da_tu_tao.sql",
+      "version": "20261219004756",
+      "name": "hom_nay_xac_nhan_da_tu_tao",
+      "scheme": "timestamp14",
+      "sha256": "ac1ed14dedb3724e4f195759e8c3407852478156156a8d369393d6467f1ebd08",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-19T01:31:48.490Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261219010205_zalo_cap_nhat_tung_tin_phong.sql",
+      "version": "20261219010205",
+      "name": "zalo_cap_nhat_tung_tin_phong",
+      "scheme": "timestamp14",
+      "sha256": "e45315b229a907e18c700413baa7432883116523cfdbb47cbc25c454d456c13c",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-19T01:28:36.967Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261219011350_hom_nay_go_phieu_ba_nguon_da_tat.sql",
+      "version": "20261219011350",
+      "name": "hom_nay_go_phieu_ba_nguon_da_tat",
+      "scheme": "timestamp14",
+      "sha256": "dd62419b37e4a6fcac18be08960c6fee057a6d0d51418d0d78854c07b304f496",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-19T01:34:48.578Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261219024233_ve_sinh_ghi_am_bao_hu.sql",
+      "version": "20261219024233",
+      "name": "ve_sinh_ghi_am_bao_hu",
+      "scheme": "timestamp14",
+      "sha256": "2d640f0066bf1c928c8bff8f232fbbb8273be95ac71047c1dfcb5efa725b7765",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-19T02:48:04.896Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261219061630_kiem_tra_dung_toa_muoi_phut.sql",
+      "version": "20261219061630",
+      "name": "kiem_tra_dung_toa_muoi_phut",
+      "scheme": "timestamp14",
+      "sha256": "f2b7ad97586628253bd2df1def29fe4b5b42d6710bc3843b79e89f05e9651a1b",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-19T06:37:10.980Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261219081549_bo_anh_dang_phong_trong.sql",
+      "version": "20261219081549",
+      "name": "bo_anh_dang_phong_trong",
+      "scheme": "timestamp14",
+      "sha256": "c3d8e5b9d61833dedc8f0f4860256dd027c150cc48dc50b0a3b8898a98ee8eba",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-19T08:27:47.075Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261219082946_thong_bao_theo_thanh_vien.sql",
+      "version": "20261219082946",
+      "name": "thong_bao_theo_thanh_vien",
+      "scheme": "timestamp14",
+      "sha256": "2b660f94b1a21a42528bbf3fa372e262e482019bd7eb14dc563aadc9ddfdba41",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-19T08:56:37.832Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261219105635_thong_bao_hang_loat_va_khung_gio.sql",
+      "version": "20261219105635",
+      "name": "thong_bao_hang_loat_va_khung_gio",
+      "scheme": "timestamp14",
+      "sha256": "215238d26d0b077d763c4878cf5da8b2e432e04091573c1e63f9411c3623c610",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-19T11:22:21.741Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261219151943_chot_no_thanh_ly_khong_lap_nguon.sql",
+      "version": "20261219151943",
+      "name": "chot_no_thanh_ly_khong_lap_nguon",
+      "scheme": "timestamp14",
+      "sha256": "2150d3ce8a42eaab60ed54aa7f6741b8d0ff1987a8b02f50b7196cd1d78c9355",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-20T04:32:01.866Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261219152338_ly_do_hoan_va_ngay_han_hoa_don.sql",
+      "version": "20261219152338",
+      "name": "ly_do_hoan_va_ngay_han_hoa_don",
+      "scheme": "timestamp14",
+      "sha256": "e9bf562095d00d1e3823f730ba1430ddbd10d97f96022b0ff0f4d1f44bbf0b2a",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-20T04:35:40.519Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261219152545_bao_tra_va_khach_hen.sql",
+      "version": "20261219152545",
+      "name": "bao_tra_va_khach_hen",
+      "scheme": "timestamp14",
+      "sha256": "908f29ee03222ed5756d4402c9e837eb3b2aba9d1ad7a530c9b4b43ff9e8872b",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-20T04:39:17.689Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261219153034_bo_nhap_khoi_thu_tien.sql",
+      "version": "20261219153034",
+      "name": "bo_nhap_khoi_thu_tien",
+      "scheme": "timestamp14",
+      "sha256": "410b27aa59ee519112e81f857a4da273a85b4c81fbb7e51c4a78b602abca6134",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-20T05:06:24.101Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261219153054_hermes_web_actions_v1.sql",
+      "version": "20261219153054",
+      "name": "hermes_web_actions_v1",
+      "scheme": "timestamp14",
+      "sha256": "18c37f38f538d51f3c7ca4765a2eeb81791f3aba82ef671896c1525f2aac96b3",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-19T17:16:42.653Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261219153814_hermes_web_actions_activation_v1.sql",
+      "version": "20261219153814",
+      "name": "hermes_web_actions_activation_v1",
+      "scheme": "timestamp14",
+      "sha256": "e5002cf746ecb8537d0bfa169ab0266e9da64c96af3538e91f76affecda522d5",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-19T17:40:52.350Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261220021257_dong_bo_kpi_hom_nay.sql",
+      "version": "20261220021257",
+      "name": "dong_bo_kpi_hom_nay",
+      "scheme": "timestamp14",
+      "sha256": "ace0ab97a5683278195dc547bf7987b9b84d09e82bd1e1b811d58df0f6df75df",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-20T03:17:43.026Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261220021839_thong_bao_thiet_bi_va_bien_nhan.sql",
+      "version": "20261220021839",
+      "name": "thong_bao_thiet_bi_va_bien_nhan",
+      "scheme": "timestamp14",
+      "sha256": "f0fa1d9cf0902f131af54a66f40267b1b968d58258e19f65a74acfe73e2109bc",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-20T02:39:17.844Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261220044018_so_ngay_phieu_con_nguon_va_nhat_ky_tai_san.sql",
+      "version": "20261220044018",
+      "name": "so_ngay_phieu_con_nguon_va_nhat_ky_tai_san",
+      "scheme": "timestamp14",
+      "sha256": "1de0587c2a3d9d40a755b383644c0c83550a3f6cbdcb24fb0d4afb6ac853632b",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-20T05:03:52.668Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261220051031_hermes_my_day_v1.sql",
+      "version": "20261220051031",
+      "name": "hermes_my_day_v1",
+      "scheme": "timestamp14",
+      "sha256": "d28b50ec85005ba10dea0401f8cdbc17392054b41a4207a1f56808ad98139c0e",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-20T09:39:44.235Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261220164107_hermes_gioi_han_toa_theo_web.sql",
+      "version": "20261220164107",
+      "name": "hermes_gioi_han_toa_theo_web",
+      "scheme": "timestamp14",
+      "sha256": "ea29713fef4900e5e45f9c1edb823cf997ad0b76f1d0c624754784d375fb4d51",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-21T01:08:57.472Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261220164122_ngung_phat_nhip_tim_network_center.sql",
+      "version": "20261220164122",
+      "name": "ngung_phat_nhip_tim_network_center",
+      "scheme": "timestamp14",
+      "sha256": "103a6aeefe947c6eae48c0c4b4835da354a6423617811974d87cb4f35c86c507",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-21T01:12:27.739Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261220165916_network_session_skip_unchanged.sql",
+      "version": "20261220165916",
+      "name": "network_session_skip_unchanged",
+      "scheme": "timestamp14",
+      "sha256": "64c824389b1ed6646bf6f98887b57627ad95264f90a5d3ddc00fe3be4077971a",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-21T03:49:02.088Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261221022531_anh_phong_trong_phi_hoa_hong.sql",
+      "version": "20261221022531",
+      "name": "anh_phong_trong_phi_hoa_hong",
+      "scheme": "timestamp14",
+      "sha256": "153b2973ee96d7a6055c6735dda42ad0726ef683fa61ab0d61e673d1a1ed9ca7",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-21T02:52:59.910Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261222031247_dong_ho_toa_tu_dien_cong_ty.sql",
+      "version": "20261222031247",
+      "name": "dong_ho_toa_tu_dien_cong_ty",
+      "scheme": "timestamp14",
+      "sha256": "82d76671379149a6afd0b5be3e6796dcd5133ba798fb36ad5f1bbd8ef55e350b",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-22T03:45:57.578Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261222053251_luong_chon_thang_tru_tien_phong.sql",
+      "version": "20261222053251",
+      "name": "luong_chon_thang_tru_tien_phong",
+      "scheme": "timestamp14",
+      "sha256": "fafacb03a72901e9ad5644a102368615b85004de7757850387cfd29de580a791",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-22T06:18:45.304Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261222054737_hoa_hong_da_duyet_chua_chi_chuyen_sang_tra_qua_luong.sql",
+      "version": "20261222054737",
+      "name": "hoa_hong_da_duyet_chua_chi_chuyen_sang_tra_qua_luong",
+      "scheme": "timestamp14",
+      "sha256": "32ba04cddbc6bee0485c8a38c1cfe2f4928ff9db89f037591fa9319f8993227c",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-22T09:13:03.367Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261222073146_khoa_cong_ty_truoc_so_quy_khi_ghi_so.sql",
+      "version": "20261222073146",
+      "name": "khoa_cong_ty_truoc_so_quy_khi_ghi_so",
+      "scheme": "timestamp14",
+      "sha256": "5256ea0b212c87c804421cbc6ad88287dc41969126ba8aa79f9a680bb2a38624",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-22T12:14:48.357Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261222073537_chot_cong_ty_cac_bang_con_de_trong.sql",
+      "version": "20261222073537",
+      "name": "chot_cong_ty_cac_bang_con_de_trong",
+      "scheme": "timestamp14",
+      "sha256": "525a51662645e313c50c2fee9fc20097a0124ccaf572fa89b0f0d2d033d50737",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-22T10:13:44.342Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261222074728_gian_lich_thu_lai_cham_ai.sql",
+      "version": "20261222074728",
+      "name": "gian_lich_thu_lai_cham_ai",
+      "scheme": "timestamp14",
+      "sha256": "06aa3ac70e8689551d094bc739a27d8ab8fb952404a8af5b7940f00320824bce",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-22T14:27:27.635Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261222113210_va_lo_hong_den_han_31_12.sql",
+      "version": "20261222113210",
+      "name": "va_lo_hong_den_han_31_12",
+      "scheme": "timestamp14",
+      "sha256": "39322bd5a5c52c02c51eb3956734547c5a371aa9b43a8154bd18862c37d911e8",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-22T12:40:43.054Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261222152352_luu_tru_ca_nhan_chia_se.sql",
+      "version": "20261222152352",
+      "name": "luu_tru_ca_nhan_chia_se",
+      "scheme": "timestamp14",
+      "sha256": "5ab1a0f3d9f4f017f910b0f437151cb2cdd28bbef917115f7d57b3a32705968f",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-22T16:46:34.970Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261222154928_zalo_luu_tin_den_mot_lenh.sql",
+      "version": "20261222154928",
+      "name": "zalo_luu_tin_den_mot_lenh",
+      "scheme": "timestamp14",
+      "sha256": "197f03819c9b240ca9b51f267b2e064b5bb5bd628b5315fc139aa765d34ea395",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-23T03:55:09.151Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261222155125_zalo_goi_worker_khi_co_viec.sql",
+      "version": "20261222155125",
+      "name": "zalo_goi_worker_khi_co_viec",
+      "scheme": "timestamp14",
+      "sha256": "7d5bbbcac7ff54a58ee14ae60d95d5717f32d0106b02ec6bfda506283af19c54",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-23T03:43:49.192Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261222155204_zalo_doc_gop_truoc_khi_gui.sql",
+      "version": "20261222155204",
+      "name": "zalo_doc_gop_truoc_khi_gui",
+      "scheme": "timestamp14",
+      "sha256": "11a89f869c66a933c73c9c43c8dc4f74f69d9397771b3d96f4600ae5eb065eb5",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-23T10:37:02.356Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261222171500_camera_gui_theo_lo_network.sql",
+      "version": "20261222171500",
+      "name": "camera_gui_theo_lo_network",
+      "scheme": "timestamp14",
+      "sha256": "142760721e6ee71ef853c8e200b67fd723abcaafe213d3ac8e111f05755a4b64",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-22T18:33:08.737Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261222172435_bao_cao_loi_nhuan_doc_gop.sql",
+      "version": "20261222172435",
+      "name": "bao_cao_loi_nhuan_doc_gop",
+      "scheme": "timestamp14",
+      "sha256": "babb7c13476b53711cc6b1401897a4e141907d3c34f323e1f23617a981e9a4d3",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-23T01:41:46.654Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261222225624_tat_lich_anh_chup_tai_chinh_thang.sql",
+      "version": "20261222225624",
+      "name": "tat_lich_anh_chup_tai_chinh_thang",
+      "scheme": "timestamp14",
+      "sha256": "0d7c4cf270667dc12c7366b1047d65381ae829e912960c4d3896ea4b62db2773",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-22T23:05:30.577Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261222225800_hermes_leads_disable_v1.sql",
+      "version": "20261222225800",
+      "name": "hermes_leads_disable_v1",
+      "scheme": "timestamp14",
+      "sha256": "176b85f6e8030efeb9651e99d01de90e469fe0d94a9db8462546deef6751b8af",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-22T23:31:37.386Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261222231543_va_dem_lan_sai_rpc_cong_khai.sql",
+      "version": "20261222231543",
+      "name": "va_dem_lan_sai_rpc_cong_khai",
+      "scheme": "timestamp14",
+      "sha256": "b9c0a42a6a4fd6e6b189af7ee92389c4e92a9867204d414267999447eb3b3008",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-23T00:23:14.911Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261223002716_xoa_du_lieu_quay_so.sql",
+      "version": "20261223002716",
+      "name": "xoa_du_lieu_quay_so",
+      "scheme": "timestamp14",
+      "sha256": "cdd7b44ce3adf1a38342e019c2ef2af3a8ecff2aed922932a75478aee06a739d",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-23T01:30:28.454Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261223024715_tuyen_va_quyen_nhanh_hon.sql",
+      "version": "20261223024715",
+      "name": "tuyen_va_quyen_nhanh_hon",
+      "scheme": "timestamp14",
+      "sha256": "faf5b7aa09c52c7addb82cd635b318160232fdec7b8d0282e5a91863fa903fad",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-23T12:55:44.345Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261223024727_zalo_hoi_quyen_theo_nick.sql",
+      "version": "20261223024727",
+      "name": "zalo_hoi_quyen_theo_nick",
+      "scheme": "timestamp14",
+      "sha256": "ce8d68f31c53ec554e0203c2c965381e2997bd19af8954665f3b6a346de4cea6",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-23T13:08:09.278Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261223024731_phong_trong_tinh_mot_luot.sql",
+      "version": "20261223024731",
+      "name": "phong_trong_tinh_mot_luot",
+      "scheme": "timestamp14",
+      "sha256": "28f99bf5913cd014c2deeb146a5712d21b7eea78b157e663cc7c0f4f8fd2e619",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-23T12:58:49.266Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261223024736_quyen_cua_toi_noi_mot_luot.sql",
+      "version": "20261223024736",
+      "name": "quyen_cua_toi_noi_mot_luot",
+      "scheme": "timestamp14",
+      "sha256": "80dbb13ff4dd5d669a166c6d17383fcdc036e4a1174b15bf549685479220d0d2",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-23T13:01:37.286Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261223024740_dong_tien_doc_mot_luot.sql",
+      "version": "20261223024740",
+      "name": "dong_tien_doc_mot_luot",
+      "scheme": "timestamp14",
+      "sha256": "5e05624e01d469e11ae32929e54b7715f6fba696efc6b04779e5c3ab3969ad95",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-23T13:04:12.047Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261223025321_canh_gac_may_ngoai.sql",
+      "version": "20261223025321",
+      "name": "canh_gac_may_ngoai",
+      "scheme": "timestamp14",
+      "sha256": "64d132a2a25c884eb5cdf23305049eeb607fa7ba6cfa38cb7aa329d10f33e61c",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-23T13:11:05.976Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261224204937_loi_nhuan_theo_thang_phat_sinh.sql",
+      "version": "20261224204937",
+      "name": "loi_nhuan_theo_thang_phat_sinh",
+      "scheme": "timestamp14",
+      "sha256": "2a576a2c63da1417b463cc4a470db2645e0b33953ce13a84bacce644d7fa2738",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T05:34:35.967Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261224204938_mot_duong_thu_chi.sql",
+      "version": "20261224204938",
+      "name": "mot_duong_thu_chi",
+      "scheme": "timestamp14",
+      "sha256": "f8e4789740db81b542ef9ef256dd60eaa3e3df4c5f57b2248bfe6813a4d5f1e4",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T05:37:35.836Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261224204939_hermes_theo_mot_duong.sql",
+      "version": "20261224204939",
+      "name": "hermes_theo_mot_duong",
+      "scheme": "timestamp14",
+      "sha256": "7b8bd81de296a589b9f2caef9b3f6e57eeab09278d6f6a3e40909e52962fbc07",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T05:41:23.731Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225063436_thu_chi_sua_phieu_da_chi.sql",
+      "version": "20261225063436",
+      "name": "thu_chi_sua_phieu_da_chi",
+      "scheme": "timestamp14",
+      "sha256": "58dc1c3f1f9081ab30bd7eefebac725c7d524050eb84e8591297ee9716264dc4",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T11:36:03.843Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225063443_thu_va_hoan_tien_hoa_don.sql",
+      "version": "20261225063443",
+      "name": "thu_va_hoan_tien_hoa_don",
+      "scheme": "timestamp14",
+      "sha256": "365fffe2c24623e48755d0e240f7b9cdc29da5c7f30939c3479e35d2166d4d75",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T11:38:47.173Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225064138_moc_coc_va_no_tam.sql",
+      "version": "20261225064138",
+      "name": "moc_coc_va_no_tam",
+      "scheme": "timestamp14",
+      "sha256": "3161a7108bd4251c6cb3e0a32ec2219b44a6ed2dfe1c6070b4025c8df3b4404e",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T11:41:43.677Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225064701_ngung_dung_so_quy.sql",
+      "version": "20261225064701",
+      "name": "ngung_dung_so_quy",
+      "scheme": "timestamp14",
+      "sha256": "5696e694e80d30b0108fb61525236e4948bbdb2a5ede970ff783ba74643c0e14",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T11:44:33.849Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225065658_chot_so_cuoi_nam.sql",
+      "version": "20261225065658",
+      "name": "chot_so_cuoi_nam",
+      "scheme": "timestamp14",
+      "sha256": "52dae3ee29515a47bb39d620b811d74a5d02e9c8eeec881fbaf8b41d72a86813",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T11:48:04.122Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225070750_bat_mot_duong_thu_chi.sql",
+      "version": "20261225070750",
+      "name": "bat_mot_duong_thu_chi",
+      "scheme": "timestamp14",
+      "sha256": "2a456c2899a24fce42414dfbb8ee17e2ef9e53c8a8415186c677d89c464628df",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T07:17:50.589Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225070946_thu_chi_bao_cao_theo_tien_that.sql",
+      "version": "20261225070946",
+      "name": "thu_chi_bao_cao_theo_tien_that",
+      "scheme": "timestamp14",
+      "sha256": "623641eb4162c1a58b3d70f1ea53eb6f53e34b58c6937bbcb9a650c400f3b685",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T11:50:50.457Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225071345_thu_chi_chu_va_luong_dot_2.sql",
+      "version": "20261225071345",
+      "name": "thu_chi_chu_va_luong_dot_2",
+      "scheme": "timestamp14",
+      "sha256": "dc79e7665b7cea93e090d99481f006d095e3b8a92db9e780b02cead73e313d57",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T11:53:44.381Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225071527_cai_dat_canh_bao_thu_chi.sql",
+      "version": "20261225071527",
+      "name": "cai_dat_canh_bao_thu_chi",
+      "scheme": "timestamp14",
+      "sha256": "69d58c3f277f002d08a789565dac790e98f902924bb31fe2d19faa32ee20acdd",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T11:56:41.208Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225072740_chuyen_tien_giua_hai_so.sql",
+      "version": "20261225072740",
+      "name": "chuyen_tien_giua_hai_so",
+      "scheme": "timestamp14",
+      "sha256": "d5c00258521883e406f9b42b6f04374223d8ef5fe295b3b78636d33a4a0c5aa9",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T11:59:26.303Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225074512_doc_phieu_thu_chi.sql",
+      "version": "20261225074512",
+      "name": "doc_phieu_thu_chi",
+      "scheme": "timestamp14",
+      "sha256": "e585556802c5a8b49b31ebc05bb2db83015cabe98e25435b69202f8077e5709c",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T12:03:17.214Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225082405_tai_san_theo_hop_dong.sql",
+      "version": "20261225082405",
+      "name": "tai_san_theo_hop_dong",
+      "scheme": "timestamp14",
+      "sha256": "b1f93617a0d2a287851e2f7dc6117967999e5629ec11bbf9e0f89105bd8f3fb8",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T13:05:41.492Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225114954_cau_huy_tien_thua_va_sua_phieu_thu_so_ngung.sql",
+      "version": "20261225114954",
+      "name": "cau_huy_tien_thua_va_sua_phieu_thu_so_ngung",
+      "scheme": "timestamp14",
+      "sha256": "aa45d51e55429171049847b32ba74fd9dd12b0960f82d08b47fd60d3df7a17ec",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T14:28:28.649Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225115007_so_du_so_quy_chi_nguoi_giu_so.sql",
+      "version": "20261225115007",
+      "name": "so_du_so_quy_chi_nguoi_giu_so",
+      "scheme": "timestamp14",
+      "sha256": "4ec5f0738ad48b52472347a067034348c2e30183b13cf28769543639f0f4c803",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T14:31:42.381Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225115743_luong_chu_cong_ty_thay_du_doi.sql",
+      "version": "20261225115743",
+      "name": "luong_chu_cong_ty_thay_du_doi",
+      "scheme": "timestamp14",
+      "sha256": "08c531ff3487eaf7ec619fee9d0c3482a447c4bcedaa0589635e49571c738b09",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T14:34:35.826Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225120516_chan_chi_luong_vuot_va_phien_ban_tung_phieu.sql",
+      "version": "20261225120516",
+      "name": "chan_chi_luong_vuot_va_phien_ban_tung_phieu",
+      "scheme": "timestamp14",
+      "sha256": "042252d4f6cbb2aca017bd044fc93e91dde79749bbad6badffedc886f8b4bf58",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T14:38:13.972Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225121037_siet_quyen_ghi_bang_luong.sql",
+      "version": "20261225121037",
+      "name": "siet_quyen_ghi_bang_luong",
+      "scheme": "timestamp14",
+      "sha256": "f036c09d2e068a02f2e47fce6c1b33e8128138d2c39f044f3c8d3f80d89a0930",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T14:51:16.045Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225122618_ngay_le_theo_cong_ty.sql",
+      "version": "20261225122618",
+      "name": "ngay_le_theo_cong_ty",
+      "scheme": "timestamp14",
+      "sha256": "18f14c816c1948e24a17a3b6df943bb3fe43ec08b1a921d6e48b7789ddef350d",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T14:53:47.789Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225123633_zalo_goi_y_phong_hom_nay.sql",
+      "version": "20261225123633",
+      "name": "zalo_goi_y_phong_hom_nay",
+      "scheme": "timestamp14",
+      "sha256": "adb31f50f7e6368b946c51c1f822fad753485ad3d884393eb3b12e343c46dd39",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T13:01:49.613Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225143018_zalo_doc_lai_tep_va_su_co.sql",
+      "version": "20261225143018",
+      "name": "zalo_doc_lai_tep_va_su_co",
+      "scheme": "timestamp14",
+      "sha256": "f117868f6a1efe6c28101a160c8d4c59c7db0a16d65cef8ebd4751183c4cc0c8",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T14:42:57.658Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261225144145_zalo_ten_goi_nho_tren_goi_y.sql",
+      "version": "20261225144145",
+      "name": "zalo_ten_goi_nho_tren_goi_y",
+      "scheme": "timestamp14",
+      "sha256": "199ed2e8ee6491ba3713ad504cbc23beb6b5fa39861531126cda9f7329c76f28",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T14:47:19.582Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226021427_admin_ky_kqkd_hoa_hong_moi_gioi.sql",
+      "version": "20261226021427",
+      "name": "admin_ky_kqkd_hoa_hong_moi_gioi",
+      "scheme": "timestamp14",
+      "sha256": "92bd45daac5d6593c2d8687efe33d21e50db1c9b810c96e62790fcbcd2bb76f6",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-26T02:43:37.286Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226022932_cong_no_khong_thu_hoi.sql",
+      "version": "20261226022932",
+      "name": "cong_no_khong_thu_hoi",
+      "scheme": "timestamp14",
+      "sha256": "1db5964af7833684eec8d4a4eff8102f7275543092da8ea8b888c6e6e5e2f9ac",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-26T03:01:48.417Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226023642_doi_soat_dien_quyet_toan_muon.sql",
+      "version": "20261226023642",
+      "name": "doi_soat_dien_quyet_toan_muon",
+      "scheme": "timestamp14",
+      "sha256": "059a8a6c4d6033601bea5654de44e7c8dbe9e8a6fbf5c507528dece3b4f7bcba",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-26T02:55:01.537Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226023941_bao_ve_trang_thai_can_ho.sql",
+      "version": "20261226023941",
+      "name": "bao_ve_trang_thai_can_ho",
+      "scheme": "timestamp14",
+      "sha256": "e68e1d2af356c307afc032f7707f7aaeed56d6d19f9f5d177c21091699d80674",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-26T02:55:21.221Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226033021_hoa_don_qua_han_theo_gio_cong_ty.sql",
+      "version": "20261226033021",
+      "name": "hoa_don_qua_han_theo_gio_cong_ty",
+      "scheme": "timestamp14",
+      "sha256": "8ae99433680e53a61d94bfe01947dfe4a89f4b4cd0dd8a27c56d79d93263f87e",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-26T03:52:55.134Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226034912_giu_doi_soat_dien_khi_dong_no.sql",
+      "version": "20261226034912",
+      "name": "giu_doi_soat_dien_khi_dong_no",
+      "scheme": "timestamp14",
+      "sha256": "07149641f52f4d74d6f38d9553dc3bcc69abf0de645a4daf8c013d6d8e750712",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-26T03:57:27.369Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226060607_tang_toc_xep_anh_kiem_tra.sql",
+      "version": "20261226060607",
+      "name": "tang_toc_xep_anh_kiem_tra",
+      "scheme": "timestamp14",
+      "sha256": "972597ebe361efb91e8dc02f51cd062b986aa4d409ef65eb2c487b46d4bf998c",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-26T08:56:01.183Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226101746_ho_so_coc_sale_chi_qua_edge.sql",
+      "version": "20261226101746",
+      "name": "ho_so_coc_sale_chi_qua_edge",
+      "scheme": "timestamp14",
+      "sha256": "c5dfc2ebe3d7ccc2d5b431bfabad01783ed10ea3eb7be86cf4fd1078dea8a9df",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-26T10:33:13.987Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226110543_dong_bo_lay_mau_va_canh_bao_camera_30_phut.sql",
+      "version": "20261226110543",
+      "name": "dong_bo_lay_mau_va_canh_bao_camera_30_phut",
+      "scheme": "timestamp14",
+      "sha256": "134e84fc4a8970a38d7a13c56a4004e5fc17e340292ce89cf0c2263f7e3ff338",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-26T12:13:15.149Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226114002_network_center_fleet_details.sql",
+      "version": "20261226114002",
+      "name": "network_center_fleet_details",
+      "scheme": "timestamp14",
+      "sha256": "059a88c7e95bcb2e7ffe8da04421fee70ed8f2b1887fb5448d3a0f47da8bb8c9",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-26T12:26:37.198Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226132500_doi_soat_chuyen_khoan_bo_do.sql",
+      "version": "20261226132500",
+      "name": "doi_soat_chuyen_khoan_bo_do",
+      "scheme": "timestamp14",
+      "sha256": "68b53b360755638bd4ec6b77a22b159df3ee97f006f084ba0528b77e31a073e2",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T20:38:47.482Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226132501_doi_soat_chuyen_khoan_nhan_tin.sql",
+      "version": "20261226132501",
+      "name": "doi_soat_chuyen_khoan_nhan_tin",
+      "scheme": "timestamp14",
+      "sha256": "e49810b6f3c65f5e5df73a03405a0c296e603064471a1762166bfe3d1f8f7232",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T20:42:30.157Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226132502_doi_soat_chuyen_khoan_ai.sql",
+      "version": "20261226132502",
+      "name": "doi_soat_chuyen_khoan_ai",
+      "scheme": "timestamp14",
+      "sha256": "909559633227c2ba539aaa11d7cc64af689ee390327877e1430e72fcf3bec361",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-25T20:45:37.187Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226132504_doi_soat_chuyen_khoan_tang_nhip_khao_sat.sql",
+      "version": "20261226132504",
+      "name": "doi_soat_chuyen_khoan_tang_nhip_khao_sat",
+      "scheme": "timestamp14",
+      "sha256": "2f9357943a04ad333967fcd963a12677e45d8e70f85bbb5c276d1b1d8c6d1c80",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-26T12:40:26.845Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226132505_revoke_legacy_cashbook_staff_entrypoints.sql",
+      "version": "20261226132505",
+      "name": "revoke_legacy_cashbook_staff_entrypoints",
+      "scheme": "timestamp14",
+      "sha256": "dc81ed8883b03ed9be3d0fe4f8eea39a14fb69ef5732f35f3f00d80d7b364633",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T00:04:20.271Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226132506_meter_reading_effective_order_v1.sql",
+      "version": "20261226132506",
+      "name": "meter_reading_effective_order_v1",
+      "scheme": "timestamp14",
+      "sha256": "17dea8d64b973842d25753fa095baee156b52d2a723c43c4da97773411cea090",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T00:07:53.501Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226132507_guard_direct_invoice_collection.sql",
+      "version": "20261226132507",
+      "name": "guard_direct_invoice_collection",
+      "scheme": "timestamp14",
+      "sha256": "1b7e830e6ac98351b242cff435ec3b3ede332fdc8d2b3baeda67f8b362b25b9e",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T00:11:11.844Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226132508_invoice_breakdown_active_payments.sql",
+      "version": "20261226132508",
+      "name": "invoice_breakdown_active_payments",
+      "scheme": "timestamp14",
+      "sha256": "9e27aa641eedcacc396eba2a302c7fc0613e58ee63bdd08da83cbf743a5d3280",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T00:14:25.041Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226132509_chan_coc_vao_so_ao.sql",
+      "version": "20261226132509",
+      "name": "chan_coc_vao_so_ao",
+      "scheme": "timestamp14",
+      "sha256": "92f1e2ec9997ec54d7468b51fa01baa90ea9b7ccde245a46dcee5fe6e02c618b",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T00:17:11.443Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226132510_landlord_operations_cashbooks.sql",
+      "version": "20261226132510",
+      "name": "landlord_operations_cashbooks",
+      "scheme": "timestamp14",
+      "sha256": "cb48cb3dcd3cdd53f5e785c0aab811a98aaac42e4e3df0718a3c02cb0006271c",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T00:19:57.001Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226132511_sua_muc_coc_khi_tra_phong.sql",
+      "version": "20261226132511",
+      "name": "sua_muc_coc_khi_tra_phong",
+      "scheme": "timestamp14",
+      "sha256": "39bdf944611c5cb52c15b40d029f014a3c49b10fcff6d9c536b9d986b316ce5a",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T00:27:35.296Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226132613_work_evidence_and_salary_owner.sql",
+      "version": "20261226132613",
+      "name": "work_evidence_and_salary_owner",
+      "scheme": "timestamp14",
+      "sha256": "04dc3bb3e9ed14b53352baa7a92bb830dd7df6ba53335038e541b7bb447ec73a",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T00:31:16.293Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226132614_nhac_giu_cho_toi_khi_ky.sql",
+      "version": "20261226132614",
+      "name": "nhac_giu_cho_toi_khi_ky",
+      "scheme": "timestamp14",
+      "sha256": "ed16095680b03d78014e002e6099d2ba290d7d6e4a35272e2200ff33d88ad40f",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T00:48:39.252Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226132615_recurring_voucher_periods.sql",
+      "version": "20261226132615",
+      "name": "recurring_voucher_periods",
+      "scheme": "timestamp14",
+      "sha256": "d32cc7bfb53ba1fb44e77a42a77bed54d1f123d5c81189ea8b4856d03d4d34a6",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T00:51:26.806Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226132616_gia_moi_tu_ky_gia_han.sql",
+      "version": "20261226132616",
+      "name": "gia_moi_tu_ky_gia_han",
+      "scheme": "timestamp14",
+      "sha256": "6225516bd251b60c3d04814e4be9f3964cc4ce147f6f9e63e38b6f11945e8a1c",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T00:54:15.197Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226132617_invoice_collection_profit_month.sql",
+      "version": "20261226132617",
+      "name": "invoice_collection_profit_month",
+      "scheme": "timestamp14",
+      "sha256": "9d730dbdcea08547db8601f3f0f4a0bdc9cb1cfa84e051b59ad27fdb236b766e",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T00:58:10.776Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226132618_tra_tien_du_cho_khach.sql",
+      "version": "20261226132618",
+      "name": "tra_tien_du_cho_khach",
+      "scheme": "timestamp14",
+      "sha256": "c203e78f013b9f8d3aa07a6419d4d8cefc55f1779862c824fb2421d1499bb93e",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T01:02:13.068Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226133610_chup_truoc_khi_bo_coc.sql",
+      "version": "20261226133610",
+      "name": "chup_truoc_khi_bo_coc",
+      "scheme": "timestamp14",
+      "sha256": "6a7599ecbd95386120f39354277b373ce92c31f28a8b19f7daa27804aacf9265",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T01:05:01.192Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226134133_gop_tin_sang.sql",
+      "version": "20261226134133",
+      "name": "gop_tin_sang",
+      "scheme": "timestamp14",
+      "sha256": "b026115b6c7b84efda83b4b2187e1e0d7873472dc32d38745eabb23e3b222830",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T01:07:48.055Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261227032038_phong_trong_cong_khai_rut_gon.sql",
+      "version": "20261227032038",
+      "name": "phong_trong_cong_khai_rut_gon",
+      "scheme": "timestamp14",
+      "sha256": "d3b9afd7345a7cf2bb44949a1b1560492a11e254bdd5cbc11b45d133c5a596e1",
+      "state": "catalog-proven",
+      "evidence": [
+        "catalog:function:public.get_public_available_rooms"
       ]
     },
     {

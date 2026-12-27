@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { thanHamSong } from '../../scripts/lib/than-ham-song.mjs';
 import { setup as setupFinance, BUILDING, OTHER_BUILDING, ROOM, OTHER_ROOM, SCOPE, UNSELECTED_ORG_SCOPE, binding, token, USER, ORG, FOREIGN, SESSION, CONNECTION }
   from './finance-fixture.mjs';
 export { BUILDING, OTHER_BUILDING, ROOM, OTHER_ROOM, SCOPE, UNSELECTED_ORG_SCOPE, binding, token, USER, ORG, FOREIGN, SESSION, CONNECTION };
@@ -109,7 +110,8 @@ export async function setupFullRead(t, { sql = fullReadSql(), fix = fullReadFixS
   await db.exec(`ALTER TABLE public.rooms ADD COLUMN rent_price numeric;
     ALTER TABLE public.contracts ADD COLUMN created_at timestamptz NOT NULL DEFAULT clock_timestamp();
     ALTER TABLE public.invoices ADD COLUMN contract_id uuid,ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT clock_timestamp();
-    ALTER TABLE public.income_expenses ADD COLUMN business_result_accounting boolean,ADD COLUMN invoice_id uuid;
+    ALTER TABLE public.income_expenses ADD COLUMN business_result_accounting boolean,ADD COLUMN invoice_id uuid,
+      ADD COLUMN review_state text,ADD COLUMN profit_recognition_month date;
     ALTER TABLE public.income_expense_types ADD COLUMN category text;
     CREATE TABLE public.income_expense_items(id uuid PRIMARY KEY DEFAULT gen_random_uuid(),income_expense_id uuid,income_expense_type_id uuid,
       amount numeric,unit_price numeric,quantity numeric,accounting_class text,start_date date,end_date date);
@@ -150,7 +152,10 @@ export async function setupFullRead(t, { sql = fullReadSql(), fix = fullReadFixS
         'Kế toán A',1,1::bigint,'${ORG}'::uuid,1::bigint,1::bigint WHERE auth.uid()='${USER}'::uuid
       UNION ALL SELECT '${FOREIGN_PENDING}'::uuid,1::bigint,'2026-10-15T04:00:00Z'::timestamptz,1::numeric,null,'PC-X','Công ty khác','EXPENSE','X',1,1::bigint,
         '${FOREIGN}'::uuid,1::bigint,1::bigint WHERE auth.uid()='${USER}'::uuid$$;`);
-  for (const name of ['public.occupancy_snapshot_v2', 'public.occupancy_upcoming_vacancy_v2', 'public.fa_accrual_allocations', 'public.fa_monthly_pnl_accrual'])
+  // Thân phân bổ hiện tính chi phí chưa chi và đọc kỳ ghi thu nợ đã đóng dấu.
+  for (const name of ['public.profit_unpaid_expense_since_v1', 'public.profit_unpaid_expense_counted_v1', 'public.fa_accrual_allocations'])
+    await db.exec(thanHamSong(name).sql);
+  for (const name of ['public.occupancy_snapshot_v2', 'public.occupancy_upcoming_vacancy_v2', 'public.fa_monthly_pnl_accrual'])
     await db.exec(definition(baseline, name));
   await db.exec(definition(migrationSql('20260813100000_zalo_khu_rieng_theo_cong_ty'), 'public.zalo_authorized_org_ids'));
   await db.exec(definition(migrationSql('20261016111855_hermes_zalo_broadcast_v1'), 'app_private.hermes_zalo_fold_v1'));
@@ -158,6 +163,8 @@ export async function setupFullRead(t, { sql = fullReadSql(), fix = fullReadFixS
   await db.exec(sql); await db.exec(sql);
   if (fix !== null) { await db.exec(fix); await db.exec(fix); }
   if (parity !== null) { await db.exec(parity); await db.exec(parity); }
+  if (parity !== null && !process.env.HERMES_FULL_READ_PARITY_SQL && parity === fullReadParitySql())
+    await db.exec(thanHamSong('app_private.hermes_pnl_pending_v1').sql);
   if (owner !== null) { await db.exec(owner); await db.exec(owner); }
   // B5c step 2 (20261020173819, wave-2 foundation band): the live v3 names the building of the customer's
   // contract. Only the CREATE statement runs here (the file's DO blocks need the wave-2 routing body, which the

@@ -79,20 +79,15 @@ const TOOL_MARKERS = [
   // to an older tool. "cong to" is not "cong ty" after accent folding, and
   // "cong viec" is not "cong no".
   //
-  // Adding these forced ONE correction above. `tim_khach_hang` matched the bare
-  // fragment "tim khach", so "tim khach hen" — a LEAD search — matched BOTH it
-  // and the new lead marker, and inferMockOutcome() then read the prompt as two
-  // intents. The fix is the narrowest one that is still true: exclude exactly the
-  // lead phrase, `(?! hen\b)`.
-  //
-  // The obvious "tidier" fix — requiring the full "tim khach hang" — was written
+  // `tim_khach_hang` excludes "tim khach hen" (`(?! hen\b)`): prospects are not
+  // customer records, and their page and tool were removed on 22/12/2026. The
+  // obvious "tidier" fix — requiring the full "tim khach hang" — was written
   // first and REVERTED: C14 ("Tim khach bang so dien thoai...") and C27 ("Tim
   // khach Nguyen An va phong trong...") both say "tim khach" without "hang", so
   // that version silently stopped routing two pinned cases. Narrowing a marker so
   // it answers for fewer prompts is not weakening the router — but narrowing it
   // past the prompts it is supposed to answer is, and only the pinned corpus test
   // in scripts/__tests__/run-copilot-golden-eval.test.mjs said which was which.
-  ['tim_khach_hen', /\bkhach hen\b/],
   ['chi_so_cong_to', /\bcong to\b/],
   ['tim_xe', /\bbien so\b|\btim xe\b/],
   ['cong_viec', /\bcong viec\b/],

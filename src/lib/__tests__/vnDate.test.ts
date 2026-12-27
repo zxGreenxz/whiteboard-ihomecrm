@@ -1,11 +1,25 @@
 import { describe, expect, it } from "vitest";
 import {
   addDaysISO,
+  closingDayIn,
   diffDaysISO,
   formatISODateVN,
   formatISODayMonth,
   vnTodayISO,
 } from "../vnDate";
+
+describe("closingDayIn", () => {
+  it("ngày nằm trong kỳ thì giữ, nằm ngoài thì lấy ngày cuối kỳ", () => {
+    expect(closingDayIn("2026-12", "2026-12-26")).toBe("2026-12-26");
+    expect(closingDayIn("2026-11", "2026-12-26")).toBe("2026-11-30");
+    expect(closingDayIn("2027-01", "2026-12-26")).toBe("2027-01-31");
+    expect(closingDayIn("2028-02", "2026-12-26")).toBe("2028-02-29");
+  });
+
+  it("chưa chọn xong tháng thì giữ nguyên ngày", () => {
+    expect(closingDayIn("", "2026-12-26")).toBe("2026-12-26");
+  });
+});
 
 describe("diffDaysISO", () => {
   it("đếm đúng số ngày giữa hai mốc", () => {

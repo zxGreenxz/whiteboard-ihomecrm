@@ -194,7 +194,7 @@ export default function PassListingsTab({ focusRoomId, onFocusedClose, blockedRe
               Chưa có phòng khách nhờ sale nào. Bấm "Thêm phòng pass" để bắt đầu.
             </div>
           ) : (
-            <Table>
+            <Table phoneCards>
               <TableHeader>
                 <TableRow>
                   <TableHead>Phòng</TableHead>

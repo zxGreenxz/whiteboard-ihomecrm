@@ -18,7 +18,8 @@ const invoke: SaleRoomRpcInvoker = (name, args) => {
   const rpc = supabase.rpc as unknown as SaleRoomRpcInvoker;
   return rpc.call(supabase, name, args);
 };
-export function useSaleRoomInventory() {
+/** `inlineErrors`: màn gọi tự báo lỗi tại chỗ, không bật thông báo nổi. */
+export function useSaleRoomInventory({ inlineErrors = false }: { inlineErrors?: boolean } = {}) {
   const { selectedOrganizationId } = useOrganization();
   const { data: session } = useSession();
   const query = useQuery({
@@ -36,6 +37,7 @@ export function useSaleRoomInventory() {
     refetchOnReconnect: 'always',
     refetchIntervalInBackground: false,
     refetchInterval: query => roomSaleQueryInterval('internal', query),
+    ...(inlineErrors ? { meta: { errorDisplay: 'inline', label: 'kho phòng' } } : {}),
   });
   const [, setBoundaryTick] = useState(0);
   const clock = query.data ? saleInventoryClock(query.data) : null;

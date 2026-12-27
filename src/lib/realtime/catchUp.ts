@@ -13,7 +13,7 @@
 //     loạt request vào cache nền.
 //
 // Tập gốc = hợp phần tử đầu của mọi key trong SYNC_ENTRIES (descriptor đã nối
-// sẵn nhóm quyết toán/facts ở hooks/realtime/index.ts) + nhóm báo cáo. Khai
+// sẵn nhóm quyết toán/facts ở hooks/realtime/index.ts). Khai
 // thêm bảng/key vào descriptor là tự vào tập này — không có danh sách thứ hai
 // để quên sửa.
 // =============================================================
@@ -23,7 +23,6 @@ import { SYNC_ENTRIES } from "@/hooks/realtime";
 
 /** Gốc key bắt buộc có kể cả khi descriptor đổi cách nối (RT-HUB-1 REC_FIX). */
 const GOC_LUON_CO = [
-  "business-performance",
   "contract-settlement",
   "termination-refund-facts",
   "commission-voucher-facts",

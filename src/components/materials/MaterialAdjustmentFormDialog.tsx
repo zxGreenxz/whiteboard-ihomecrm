@@ -138,7 +138,7 @@ export default function MaterialAdjustmentFormDialog({ open, onOpenChange }: Pro
           {rootError && <p role="alert" className="rounded-md border border-destructive p-3 text-sm text-destructive">{rootError}</p>}
           {materialsQuery.isError && <Button type="button" variant="outline" onClick={() => void materialsQuery.refetch()}>Tải lại vật tư</Button>}
           <fieldset disabled={isSubmitting} className="space-y-4">
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
             <div className="space-y-1">
               <Label>Ngày kiểm kê</Label>
               <Input data-field-name="adjustment_date" aria-invalid={!!errors.adjustment_date} type="date" value={date} onChange={(e) => setDate(e.target.value)} />
@@ -177,7 +177,7 @@ export default function MaterialAdjustmentFormDialog({ open, onOpenChange }: Pro
             </div>
 
             <div className="border rounded-md divide-y">
-              <div className="grid grid-cols-12 gap-2 px-3 py-2 bg-muted/40 text-xs font-medium text-muted-foreground">
+              <div className="hidden md:grid grid-cols-12 gap-2 px-3 py-2 bg-muted/40 text-xs font-medium text-muted-foreground">
                 <div className="col-span-7">Vật tư</div>
                 <div className="col-span-3 text-right">
                   {type === 'SET' ? 'Tồn mục tiêu' : 'Số lượng'}
@@ -193,8 +193,8 @@ export default function MaterialAdjustmentFormDialog({ open, onOpenChange }: Pro
                 const delta = type === 'SET' ? (Number.isNaN(target) ? null : target - cur) : null;
                 return (
                   <div key={r.key} className="grid grid-cols-12 gap-2 px-3 py-2 items-center">
-                    <div className="col-span-7 flex items-center gap-2">
-                      <div className="flex-1" data-field-name={`materials.${index}.material_id`}>
+                    <div className="col-span-12 min-w-0 md:col-span-7 flex items-center gap-2">
+                      <div className="flex-1 min-w-0" data-field-name={`materials.${index}.material_id`}>
                         <MaterialPicker
                           value={r.material_id}
                           onChange={(id) => updateItem(r.key, { material_id: id })}
@@ -207,15 +207,18 @@ export default function MaterialAdjustmentFormDialog({ open, onOpenChange }: Pro
                         type="button"
                         size="icon"
                         variant="ghost"
-                        className="h-7 w-7 text-red-600 hover:text-red-700 shrink-0"
+                        className="h-7 w-7 max-md:h-10 max-md:w-10 text-red-600 hover:text-red-700 shrink-0"
                         disabled={items.length === 1}
+                        aria-label={`Xóa vật tư dòng ${index + 1}`}
                         onClick={() => removeItem(r.key)}
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </Button>
                     </div>
-                    <div className="col-span-3">
+                    <div className="col-span-7 md:col-span-3">
+                      <span className="mb-1 block text-xs text-muted-foreground md:hidden">{type === 'SET' ? 'Tồn mục tiêu' : 'Số lượng'}</span>
                       <Input
+                        aria-label={type === 'SET' ? 'Tồn mục tiêu' : 'Số lượng'}
                         type="number"
                         min={0}
                         step="any"
@@ -225,7 +228,8 @@ export default function MaterialAdjustmentFormDialog({ open, onOpenChange }: Pro
                       />
                       {errors[`materials.${index}.quantity`] && <p role="alert" className="text-xs text-destructive">{errors[`materials.${index}.quantity`]}</p>}
                     </div>
-                    <div className="col-span-2 text-right text-sm font-mono">
+                    <div className="col-span-5 md:col-span-2 text-right text-sm font-mono">
+                      {type === 'SET' && <span className="block font-sans text-muted-foreground md:hidden">Chênh lệch</span>}
                       {delta !== null ? (
                         <span className={delta > 0 ? 'text-green-600' : delta < 0 ? 'text-red-600' : 'text-muted-foreground'}>
                           {delta > 0 ? '+' : ''}

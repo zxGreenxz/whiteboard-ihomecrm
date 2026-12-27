@@ -6,7 +6,9 @@ import type { ZaloConversation } from '../types';
 
 // Isolate only the attachment drafting/send path. Real ChatThread, Composer and
 // AttachmentTray are rendered. No Supabase, storage, worker or external send runs.
-vi.mock("@/hooks/chat-zalo/useZaloMedia", () => ({ ZaloMediaSendError: class extends Error {} }));
+vi.mock("@/hooks/chat-zalo/useZaloMedia", () => ({
+  ZaloMediaSendError: class extends Error {}, MAX_ALBUM: 12, MAX_MEDIA_BYTES: 25 * 1024 * 1024,
+}));
 vi.mock("@/components/chat-zalo/ThreadHeader", () => ({ default: ({ conv }: { conv: ZaloConversation }) => <div data-testid="recipient">{conv.name}</div> }));
 vi.mock("@/components/chat-zalo/MessageList", () => ({ default: () => null }));
 vi.mock("@/components/chat-zalo/ThreadSearchBar", () => ({ default: () => null }));
@@ -28,6 +30,52 @@ function choosePhoto(container: HTMLElement, name: string) {
   fireEvent.change(container.querySelector('input[type=file][accept]')!, { target: { files: [file] } });
   return file;
 }
+
+it("không thay ảnh và chú thích khi chọn thêm tệp hoặc thả một lô lẫn ảnh và PDF", async () => {
+  const send = vi.fn().mockResolvedValue(undefined);
+  const { container } = render(<ChatThread {...common} conv={conversation("A")} onSendMedia={send} />);
+  const first = choosePhoto(container, "anh.png");
+  const caption = screen.getByPlaceholderText("Thêm chú thích…");
+  fireEvent.change(caption, { target: { value: "Ảnh phòng" } });
+  const pdf = new File(["PDF"], "hoso.pdf", { type: "application/pdf" });
+  fireEvent.change(container.querySelector('input[type=file]:not([accept])')!, { target: { files: [pdf] } });
+  expect(screen.getByRole("alert").textContent).toContain("Chưa thêm tệp mới");
+  fireEvent.drop(container.querySelector("section")!, { dataTransfer: { files: [first, pdf] } });
+  expect(screen.getByRole("alert").textContent).toContain("một nhóm ảnh");
+  expect(screen.getByAltText(first.name)).toBeTruthy();
+  expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+  fireEvent.keyDown(caption, { key: "Enter" });
+  await waitFor(() => expect(send).toHaveBeenCalledWith("image", [first], "Ảnh phòng"));
+  await waitFor(() => expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:repro-1"));
+});
+
+it("không cắt ngầm lô ảnh vượt giới hạn, nhận đủ 12 ảnh khi người dùng chọn lại", () => {
+  const send = vi.fn();
+  const { container } = render(<ChatThread {...common} conv={conversation("A")} onSendMedia={send} />);
+  const input = container.querySelector('input[type=file][accept]')!;
+  const files = Array.from({ length: 13 }, (_, i) => new File(["a"], i + ".jpg", { type: "image/jpeg" }));
+  fireEvent.change(input, { target: { files } });
+  expect(screen.getByRole("alert").textContent).toContain("Tối đa 12 ảnh");
+  expect(screen.queryByPlaceholderText("Thêm chú thích…")).toBeNull();
+  fireEvent.change(input, { target: { files: files.slice(0, 12) } });
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getAllByAltText(/\.jpg$/)).toHaveLength(12);
+  fireEvent.change(input, { target: { files: files.slice(12) } });
+  expect(screen.getByRole("alert").textContent).toContain("Chưa thêm 1 ảnh");
+  expect(send).not.toHaveBeenCalled();
+});
+
+it("bỏ ảnh cuối cùng thì ảnh chọn sau không bị kèm chú thích cũ", () => {
+  const send = vi.fn();
+  const { container } = render(<ChatThread {...common} conv={conversation("A")} onSendMedia={send} />);
+  choosePhoto(container, "a.png");
+  fireEvent.change(screen.getByPlaceholderText("Thêm chú thích…"), { target: { value: "Bản cũ" } });
+  fireEvent.click(screen.getByTitle("Bỏ tệp này"));
+  choosePhoto(container, "b.png");
+  expect((screen.getByPlaceholderText("Thêm chú thích…") as HTMLInputElement).value).toBe("");
+  expect(send).not.toHaveBeenCalled();
+});
+
 it("keeps attachments bound to their original conversation", async () => {
   URL.createObjectURL = vi.fn(() => "blob:repro");
   URL.revokeObjectURL = vi.fn();

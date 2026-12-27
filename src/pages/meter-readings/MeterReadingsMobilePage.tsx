@@ -10,6 +10,7 @@ import { useBuildings } from "@/hooks/useBuildings";
 import { usePagination } from "@/hooks/usePagination";
 import { usePersistedState } from "@/hooks/usePersistedState";
 import MeterReadingForm from "@/components/meter-readings/MeterReadingForm";
+import { useMeterReadingDialog } from "@/components/meter-readings/useMeterReadingDialog";
 import MeterReadingImportDialog from "@/components/meter-readings/MeterReadingImportDialog";
 import type { BuildingWithRelations } from "@/types/building";
 import { InlineSkeleton, LoadingState } from "@/components/loading/LoadingState";
@@ -60,7 +61,7 @@ export default function MeterReadingsMobilePage() {
   });
 
   const [fabOpen, setFabOpen] = useState(false);
-  const [isFormOpen, setIsFormOpen] = useState(false);
+  const { start, isFormOpen, setIsFormOpen } = useMeterReadingDialog(filters);
   const [isImportOpen, setIsImportOpen] = useState(false);
   const [isCaptureOpen, setIsCaptureOpen] = useState(false);
   const [hasCaptureOpened, setHasCaptureOpened] = useState(false);
@@ -276,7 +277,7 @@ export default function MeterReadingsMobilePage() {
 
       {/* Thêm chỉ số / Import — dùng lại dialog desktop */}
       {hasCaptureOpened && <Suspense fallback={null}><MeterCaptureDialog open={isCaptureOpen} onOpenChange={setIsCaptureOpen} month={filters.month} /></Suspense>}
-      <MeterReadingForm open={isFormOpen} onOpenChange={setIsFormOpen} reading={null} />
+      <MeterReadingForm open={isFormOpen} onOpenChange={setIsFormOpen} reading={null} start={start} />
       <MeterReadingImportDialog open={isImportOpen} onOpenChange={setIsImportOpen} />
     </div>
   );

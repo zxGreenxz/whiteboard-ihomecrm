@@ -3,7 +3,7 @@ SET LOCAL statement_timeout='90s';
 DO $test$
 DECLARE
   org constant uuid:='dddd0000-0000-4000-8000-000000000001'; actor uuid; building uuid; book uuid;
-  room uuid; first_source uuid; second_source uuid; hold uuid; key text; day date:=public.org_today_v1(org);
+  room uuid; first_source uuid; second_source uuid; virtual_book uuid:=gen_random_uuid(); hold uuid; key text; day date:=public.org_today_v1(org);
   row_data jsonb; terms jsonb; saved jsonb; replay jsonb; snap jsonb; first_channel text; second_channel text;
 BEGIN
   IF to_regclass('test_env.danh_dau') IS NULL OR NOT EXISTS(SELECT 1 FROM public.organizations WHERE id=org AND is_demo)
@@ -12,6 +12,8 @@ BEGIN
     WHERE m.organization_id=org AND m.member_type='OWNER' AND m.status='ACTIVE' AND u.email='demo.chunha@username.ihomecrm.local';
   SELECT id INTO STRICT building FROM public.buildings WHERE organization_id=org AND user_id=actor AND deleted_at IS NULL AND NOT coalesce(is_virtual,false) ORDER BY id LIMIT 1;
   SELECT id INTO STRICT book FROM public.accounts WHERE organization_id=org AND user_id=actor AND deleted_at IS NULL AND NOT coalesce(is_virtual,false) ORDER BY is_default DESC NULLS LAST,id LIMIT 1;
+  INSERT INTO public.accounts(id,organization_id,user_id,name,code,is_virtual)
+    VALUES(virtual_book,org,actor,'Sổ thử nội bộ','QA'||left(virtual_book::text,8),true);
   WITH demo_role AS (
     INSERT INTO public.roles(organization_id,user_id,name,permissions) VALUES(org,actor,'QA deposits '||gen_random_uuid(),
       '{"income_expenses":{"create":true,"restricted_create":true,"approve":true}}'::jsonb) RETURNING id
@@ -26,10 +28,29 @@ BEGIN
       SET LOCAL ROLE authenticated;
       row_data:=jsonb_build_object('type','INCOME','name','QA first','room_id',room,'account_id',book,'payer_name','Người gửi A','voucher_date',day,'amount',400000);
       terms:=jsonb_build_object('channel',first_channel,'expected_hold',NULL,'hold_until',day+3,'intended_move_in_on',day+3,'topup_due_on',day+7);
+      BEGIN
+        PERFORM public.create_deposit_income_v1(org,key,row_data||jsonb_build_object('account_id',virtual_book),'[]',terms);
+        RAISE EXCEPTION 'Đã nhận cọc vào sổ ảo';
+      EXCEPTION WHEN SQLSTATE '22023' THEN
+        IF SQLERRM <> 'Sổ này là sổ nội bộ, không nhận tiền cọc. Chọn sổ có tiền thật.' THEN RAISE; END IF;
+      END;
+      RESET ROLE;
+      IF EXISTS(SELECT FROM public.income_expenses WHERE room_id=room)
+        OR EXISTS(SELECT FROM public.room_reservations WHERE room_id=room)
+        OR EXISTS(SELECT FROM app_private.deposit_income_requests WHERE request_key=key)
+        THEN RAISE EXCEPTION 'Từ chối còn để lại phiếu, giữ chỗ hoặc khoá gửi'; END IF;
+      SET LOCAL ROLE authenticated;
       saved:=public.create_deposit_income_v1(org,key,row_data,'[]',terms);
       hold:=(saved->>'reservation_id')::uuid;first_source:=(saved->>'id')::uuid;
       IF (public.get_deposit_income_hold_v1(org,room)->'hold'->>'id')::uuid IS DISTINCT FROM hold THEN RAISE EXCEPTION 'Incorrect room prefill'; END IF;
+      -- Mô phỏng yêu cầu cũ đã ghi thành công khi sổ nội bộ chưa bị chặn.
+      RESET ROLE;
+      UPDATE public.accounts SET is_virtual=true WHERE id=book;
+      SET LOCAL ROLE authenticated;
       replay:=public.create_deposit_income_v1(org,key,row_data,'[]',terms);
+      RESET ROLE;
+      UPDATE public.accounts SET is_virtual=false WHERE id=book;
+      SET LOCAL ROLE authenticated;
       IF hold IS NULL OR first_source IS NULL OR replay->>'id'<>saved->>'id' THEN RAISE EXCEPTION 'failed first / replay'; END IF;
       BEGIN
         PERFORM public.create_deposit_income_v1(org,key,row_data||jsonb_build_object('amount',500000),'[]',terms);

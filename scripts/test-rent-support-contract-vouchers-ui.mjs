@@ -42,7 +42,7 @@ export async function runBrowser(ctx, fixture, subject, session) {
         writes.push(name); return route.continue();
       }
       // All other allowed POST RPCs are reads; reject incidental application writers.
-      if (name && /^(get_|read_|list_|is_|can_|accessible_|my_|quote_|sale_bonus_status|business_performance_organizations)/.test(name)) return route.continue();
+      if (name && /^(get_|read_|list_|is_|can_|accessible_|my_|quote_|sale_bonus_status)/.test(name)) return route.continue();
       if (url.pathname.startsWith('/auth/v1/')) return route.continue();
       blocked.push(url.pathname); return route.abort();
     });

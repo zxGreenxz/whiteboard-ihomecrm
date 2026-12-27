@@ -57,6 +57,15 @@ const CTX: SubmitContext = {
 };
 
 describe("resolveBuildingDefaults", () => {
+  it("giữ giá 0, chỉ dùng giá chung khi bỏ trống và bỏ qua dịch vụ tắt", () => {
+    const defaults = resolveBuildingDefaults([
+      { is_active: true, service_id:"e", unit_price_override:0, service:{name:"Điện",unit_price:3500} },
+      { is_active: true, service_id:"w", unit_price_override:null, service:{name:"Nước",unit_price:0} },
+      { is_active: true, service_id:"p", unit_price_override:null, service:{name:"Phí dịch vụ",unit_price:80000} },
+      { is_active: false, service_id:"inactive", unit_price_override:5000, service:{name:"Điện"} },
+    ]);
+    expect(defaults).toMatchObject({elec:0,water:0,pdv:80000,elecServiceId:"e"});
+  });
   it("chỉ lấy dịch vụ is_active; ưu tiên unit_price_override; nhận diện điện/nước/PDV theo tên", () => {
     const d = resolveBuildingDefaults([
       { is_active: true, service_id: "e1", unit_price_override: 3800, service: { name: "Điện 3k8", unit_price: 3500 } },
@@ -68,13 +77,33 @@ describe("resolveBuildingDefaults", () => {
       elec: 3800, elecServiceId: "e1",
       water: 120000, waterServiceId: "w1",
       pdv: 180000, pdvServiceId: "p1",
+      multipleServiceFees: false,
     });
   });
-  it("không có dịch vụ nào → fallback hardcode 3500/100000/150000, serviceId null", () => {
+  it("không có dịch vụ nào → điện và nước giữ mặc định, phí dịch vụ là 0", () => {
     expect(resolveBuildingDefaults([])).toEqual({
-      elec: 3500, water: 100000, pdv: 150000,
+      elec: 3500, water: 100000, pdv: 0,
       elecServiceId: null, waterServiceId: null, pdvServiceId: null,
+      multipleServiceFees: false,
     });
+  });
+  it('lấy giá PDV đang bật, tôn trọng giá riêng 0 và bỏ qua phí gửi xe', () => {
+    const pdv = { is_active: true, service_id: 'pdv', service: { name: 'PDV', fee_type: 'TIEN_PHI_DICH_VU', unit_price: 200_000 } };
+    const parking = { is_active: true, service_id: 'parking', service: { name: 'Phí gửi xe', fee_type: 'TIEN_PHI_KHAC', unit_price: 100_000 } };
+    const electric = { is_active: true, service_id: 'electric', service: { name: 'Điện 3k9', unit_price: 3900 } };
+    expect(resolveBuildingDefaults([pdv, parking, electric])).toMatchObject({ pdv: 200_000, pdvServiceId: 'pdv', elec: 3900, multipleServiceFees: false });
+    expect(resolveBuildingDefaults([{ ...pdv, unit_price_override: 180_000 }]).pdv).toBe(180_000);
+    expect(resolveBuildingDefaults([{ ...pdv, unit_price_override: 0 }])).toMatchObject({ pdv: 0, pdvServiceId: 'pdv' });
+    expect(resolveBuildingDefaults([{ ...pdv, is_active: false }, parking])).toMatchObject({ pdv: 0, pdvServiceId: null });
+  });
+  it('khi có nhiều phí dịch vụ, chọn theo tên rồi theo id và giữ cờ cảnh báo', () => {
+    const fee = (id: string, name: string, price: number) => ({
+      id, service_id: id, is_active: true,
+      service: { name, fee_type: 'TIEN_PHI_DICH_VU', unit_price: price },
+    });
+    const rows = [fee('z', 'PDV Z', 210_000), fee('b', 'PDV A', 220_000), fee('a', 'PDV A', 230_000)];
+    expect(resolveBuildingDefaults(rows)).toMatchObject({ pdv: 230_000, pdvServiceId: 'a', multipleServiceFees: true });
+    expect(resolveBuildingDefaults([...rows].reverse())).toEqual(resolveBuildingDefaults(rows));
   });
 });
 
@@ -101,15 +130,16 @@ describe("dedupeContractsByRoom — phòng 2 HĐ ACTIVE giữ HĐ mới nhất",
   });
 });
 
-describe("buildLastReadingByMeter — nhiều reading lấy dòng ĐẦU (đã sort desc)", () => {
-  it("giữ reading đầu tiên gặp cho mỗi meter", () => {
+describe("buildLastReadingByMeter — lấy số mới nhất theo ngày ghi thật", () => {
+  it("chốt trả phòng mới hơn số lập trước kỳ, giữ đồng hồ tách biệt", () => {
     const m = buildLastReadingByMeter([
-      { meter_id: "m1", current_reading: 500 }, // mới nhất (sort desc từ query)
-      { meter_id: "m1", current_reading: 450 },
-      { meter_id: "m2", current_reading: null }, // null → 0
+      { id: 'a', meter_id: "m1", current_reading: 500, reading_date: '2026-11-30', created_at: '2026-11-01T02:00:00Z' },
+      { id: 'b', meter_id: "m1", current_reading: 580, reading_date: '2026-11-25', created_at: '2026-11-25T02:00:00Z' },
+      { id: 'c', meter_id: "m2", current_reading: null, reading_date: '2026-11-25', created_at: '2026-11-25T02:00:00Z' },
     ]);
-    expect(m.get("m1")).toBe(500);
+    expect(m.get("m1")).toBe(580);
     expect(m.get("m2")).toBe(0);
+    expect(m.has('m3')).toBe(false);
   });
 });
 
@@ -210,9 +240,10 @@ describe("buildExcelRows — ghép contract-room-meter + promo/credit/nợ", () 
     contract_customers: [{ id: "cc1" }, { id: "cc2" }],
     contract_services: [],
   };
-  const build = (used: number, credit = 0) =>
+  const build = (used: number, credit = 0, billingMonth?: string, expectedMoveOutDate?: string | null) =>
     buildExcelRows({
-      contracts: [contract],
+      contracts: [{ ...contract, expected_move_out_date: expectedMoveOutDate }],
+      billingMonth,
       meterByRoom: new Map([["r1", "m1"]]),
       lastReading: new Map([["m1", 500]]),
       creditByContract: new Map(credit ? [["c1", credit]] : []),
@@ -244,9 +275,34 @@ describe("buildExcelRows — ghép contract-room-meter + promo/credit/nợ", () 
     expect(rNeg.discount).toBe(0);
     expect(rNeg.applied_credit).toBe(0);
   });
+
+  it.each([
+    [null, '2027-01', true],
+    ['2026-10-31', '2027-01', false],
+    ['2026-12-31', '2027-01', false],
+    ['2027-01-01', '2027-01', false],
+    ['2027-01-15', '2027-01', false],
+    ['2027-01-31', '2027-01', true],
+    ['2027-08-30', '2027-01', true],
+    ['2027-01-01', '2026-12', true],
+    ['2028-02-28', '2028-02', false],
+    ['2028-02-29', '2028-02', true],
+  ])('ngày báo trả %s khi lập kỳ %s có chọn sẵn = %s', (date, month, selected) => {
+    expect(build(2, 0, month, date)).toMatchObject({ expected_move_out_date: date, selected, rent_price: contract.rent_price });
+  });
 });
 
 describe("reresolveRowPricing — tôn trọng override tay", () => {
+  it('giữ đơn giá PDV riêng và chia phí theo số ngày khi lập kỳ lẻ', () => {
+    const row = baseRow({
+      services_raw: [{ service_id: 'private-pdv', unit_price: 150_000, service: { name: 'PDV', fee_type: 'TIEN_PHI_DICH_VU' } }],
+      period_start_date: '2026-07-01',
+      period_end_date: '2026-07-15',
+    });
+    const repriced = reresolveRowPricing(row, { ...DEFAULTS, pdv: 200_000 });
+    expect(repriced).toMatchObject({ pdv_from_contract: true, pdv_amount: 150_000, pdv_service_id: 'private-pdv' });
+    expect(buildInvoiceItems(repriced, CTX)).toContainEqual(expect.objectContaining({ unit_price: 75_000, service_id: 'private-pdv' }));
+  });
   it("user đã override nước → giữ nguyên; chưa override → tính lại theo giá mới", () => {
     const row = baseRow({ water_overridden: true, water_amount: 123456 });
     const out = reresolveRowPricing(row, { ...DEFAULTS, water: 130000 });
@@ -487,4 +543,16 @@ describe('v2 Excel support uses the requested month', () => {
     const form = buildInvoiceFormData(rows[0], { ...CTX, billingMonth });
     expect(form.rent_support_context).toMatchObject({ version: 1, expected_plan_revision: 2, manual_discount_amount: '0' });
   });
+});
+
+it('ưu tiên tiền chuyển phòng, sau đó giá đang chờ rồi mới đến giá hiện hành', () => {
+  const args = {
+    contracts: [{id:'c1',room_id:'r1',rent_price:4700000,room:{name:'P101'}}] as RawContract[],
+    meterByRoom:new Map(),lastReading:new Map(),creditByContract:new Map(),invoiceCountByContract:new Map(),
+    previousDebtByContract:new Map(),defaults:DEFAULTS,
+  };
+  expect(buildExcelRows(args)[0].rent_price).toBe(4700000);
+  const before = {...args,monthRents:{c1:4500000}};
+  expect(buildExcelRows(before)[0].rent_price).toBe(4500000);
+  expect(buildExcelRows({...before,transferRents:{c1:4850000}})[0]).toMatchObject({rent_price:4850000,transferPeriodRent:4850000});
 });

@@ -14,7 +14,7 @@ status: published
 
 # Quy trình: Chu kỳ thu tiền hàng tháng
 
-Trang này là SOP các bước bạn lặp lại **mỗi tháng**: ghi chỉ số, lập hoá đơn, gửi khách, thu tiền, đối soát và bàn giao. Hệ thống **không tự sinh hoá đơn hằng tháng** — mỗi kỳ bạn chủ động lập (cả lô bằng **Mode Excel — Tạo nhanh** hoặc từng hoá đơn bằng **Thêm**). Chu kỳ chỉ coi là xong khi mọi hợp đồng đang hiệu lực đã có hoá đơn của kỳ và tiền thu được đã thực vào sổ quỹ (**Đã Thu**), không chỉ khi phiếu đã duyệt.
+Trang này là SOP các bước bạn lặp lại **mỗi tháng**: ghi chỉ số, lập hoá đơn, gửi khách, thu tiền, đối soát và bàn giao. Hệ thống **không tự sinh hoá đơn hằng tháng** — mỗi kỳ bạn chủ động lập (cả lô bằng **Mode Excel — Tạo nhanh** hoặc từng hoá đơn bằng **Thêm**). Chu kỳ chỉ coi là xong khi mọi hợp đồng đang hiệu lực đã có hoá đơn của kỳ và tiền thu được đã thực vào sổ quỹ (**Đã thu**), không chỉ khi phiếu đã lập.
 
 ::: info Điều kiện tiên quyết
 Trước khi bắt đầu một kỳ thu tiền, toà nhà cần có sẵn:
@@ -37,7 +37,7 @@ flowchart TD
     D -->|"máy tính"| E["Ghi nhận thanh toán<br/>(tại hoá đơn)"]
     D -->|"tại phòng"| F["Thu tiền trên điện thoại<br/>(/thu-tien, nút THU)"]
     D -->|"nhiều phòng"| G["Thanh toán hàng loạt — Mode Excel"]
-    E --> H["Bước 5 · Đối soát<br/>Đã duyệt ≠ Đã Thu · thừa = Nợ khách"]
+    E --> H["Bước 5 · Đối soát<br/>Phiếu phải là Đã thu · thừa = Nợ khách"]
     F --> H
     G --> H
     H --> I["Bước 6 · Bàn giao tiền mặt & chốt sổ"]
@@ -65,7 +65,7 @@ Mỗi phòng được tạo riêng. Nếu lô dừng giữa chừng, **không b�
 :::
 
 ::: danger Không có sinh hoá đơn tự động
-Sau mỗi lượt, đối chiếu danh sách hợp đồng đang hiệu lực của toà với danh sách hoá đơn kỳ (lọc **Chọn tháng** + toà): phòng nào chưa có thì lập bổ sung bằng **Thêm**. [Lịch thanh toán](/04-bao-cao/lich-thanh-toan/) chỉ là báo cáo hỗ trợ.
+Sau mỗi lượt, đối chiếu danh sách hợp đồng đang hiệu lực của toà với danh sách hoá đơn kỳ (lọc **Chọn tháng** + toà): phòng nào chưa có thì lập bổ sung bằng **Thêm**.
 :::
 
 **Bước 3**: **Kiểm tra và gửi khách.** Mở [Chi tiết, in hoá đơn & QR tra cứu](/03-quan-ly-van-hanh/hoa-don-chi-tiet/) bằng **Xem chi tiết**: đối chiếu **Tổng hoá đơn**, **Chi tiết các khoản thu**, **Nợ cũ kỳ trước**, hạn thanh toán. Bấm **In hóa đơn** (Khổ A4 / 80mm, in, tải ảnh hoặc PDF) hoặc **QR hợp đồng** để gửi khách đường dẫn tự tra hoá đơn mới nhất. Cần sửa thì dùng nút bút chì (**Cập nhật** với nháp chưa thu, **Điều chỉnh hóa đơn** với hoá đơn đã phát hành).
@@ -79,15 +79,15 @@ Sau mỗi lượt, đối chiếu danh sách hợp đồng đang hiệu lực c�
 Thu xong, hoá đơn chuyển **Đã thanh toán** (đủ) hoặc **Trả 1 phần**, và mỗi dòng thu tạo một phiếu thu "Thu tiền theo HĐ …".
 
 ::: danger Thu tiền là thao tác ghi tiền thật
-Trước khi bấm, đối chiếu **số tiền**, **phương thức TM/TK/TT** và **sổ nhận**. Nếu hoá đơn vừa có khoản thu **cùng số tiền trong 30 phút**, hệ thống hỏi **Có thể đang thu trùng** — chọn **Không thu** nếu đúng là trùng. Thu nhầm thì dùng **Hoàn tác** (ghi lý do) hoặc **Đổi hình thức thu** (chỉ đổi hình thức/sổ, không đổi số tiền); không xoá phiếu thu, không chỉnh tay số dư.
+Trước khi bấm, đối chiếu **số tiền**, **phương thức TM/TK/TT** và **sổ nhận**. Nếu khách đưa dư từ 1.000.000 đ, hãy đối chiếu số tiền trong hộp **Kiểm tra số tiền khách đưa** rồi chọn **Sửa lại** nếu nhập nhầm hoặc xác nhận nếu đúng. Nếu hoá đơn vừa có khoản thu **cùng số tiền trong 30 phút**, hệ thống hỏi **Có thể đang thu trùng** — chọn **Không thu** nếu đúng là trùng. Thu nhầm thì dùng **Hoàn tác** (ghi lý do) hoặc **Đổi hình thức thu** (chỉ đổi hình thức/sổ, không đổi số tiền). Không xoá phiếu thu, không chỉnh tay số dư.
 :::
 
 **Bước 5**: **Đối soát sau khi thu.**
 
-- **Đã duyệt ≠ Đã Thu**: phiếu thu từ lần thu ở trạng thái duyệt, nhưng tiền chỉ coi là vào sổ quỹ khi phiếu là **Đã Thu** (đã ghi sổ — `POSTED`). Kiểm ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/) và [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/) (cột **Tồn quỹ** chỉ cộng bút toán đã ghi sổ).
+- **Nhìn nhãn phiếu, không chỉ nhìn hoá đơn**: tiền chỉ coi là vào sổ quỹ khi phiếu thu là **Đã thu**. Kiểm ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/) và [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/) (cột **Tồn quỹ** chỉ cộng phiếu đã vào sổ).
 - **Khách trả thiếu**: hoá đơn ở **Trả 1 phần**; phần nợ được máy kéo vào ô **Nợ cũ** của hoá đơn kỳ sau.
-- **Khách trả thừa**: nhập **Tiền thối** thực tế, hoặc tích **Nợ khách (trừ kỳ sau)** để giữ phần dư làm credit của hợp đồng. Báo cáo [Tiền thừa](/03-quan-ly-van-hanh/tien-thua/) là báo cáo legacy, không phải số dư credit chuẩn.
-- **Khoản thu/chi ngoài hoá đơn** (phí phạt, sửa chữa…) ghi ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/); phiếu cần duyệt nằm ở tab **Chờ xử lý** của màn đó.
+- **Khách trả thừa**: nhập **Tiền thối** thực tế, hoặc tích **Nợ khách (trừ kỳ sau)** để giữ phần dư làm credit của hợp đồng.
+- **Khoản thu/chi ngoài hoá đơn** (phí phạt, sửa chữa…) ghi ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/); khoản chưa trả nằm ở thẻ **Chưa chi** của màn đó.
 
 **Bước 6**: **Bàn giao tiền mặt và chốt sổ.** Tiền mặt người thu đang giữ được nộp cho người nhận qua nút **Bàn giao tiền mặt** trên màn Thu tiền (hai phía xác nhận), sau đó người giữ sổ chốt sổ ở **Sổ quỹ**. Xem [Quy trình: Bàn giao & đối soát](/01-bat-dau/quy-trinh-ban-giao/).
 
@@ -120,7 +120,7 @@ Trước khi bấm, đối chiếu **số tiền**, **phương thức TM/TK/TT**
 | Mode Excel báo **Phòng có nhiều hợp đồng hiệu lực** | Phòng còn hợp đồng cũ chưa thanh lý | Thanh lý hợp đồng cũ; hệ thống tạm chọn hợp đồng mới nhất |
 | Hộp thu báo **Người thu chưa có sổ tiền mặt riêng** | Chưa cài sổ cho người thu | Chủ công ty cài ở **Sổ quỹ → Sổ nhận tiền** |
 | Màn Thu tiền trống | Kỳ/toà chưa có hoá đơn, hoặc đang lọc **Hôm nay** | Đổi kỳ, chọn toà, bấm **Tất cả** |
-| Thu đủ nhưng sổ quỹ chưa tăng | Phiếu mới ở trạng thái duyệt, chưa **Đã Thu** | Kiểm trạng thái ghi sổ ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/) |
+| Thu đủ nhưng sổ quỹ chưa tăng | Phiếu thu chưa phải **Đã thu** | Kiểm nhãn phiếu ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/); phiếu **Chờ thu** thì người giữ sổ bấm **Thu** |
 | Báo **Số đã thu vừa thay đổi; vui lòng tải lại hóa đơn** | Người khác vừa thu hoá đơn này | Đóng hộp, tải lại, thu theo số còn lại mới |
 | Báo lợi nhuận tháng **đã chốt** | Tháng của khoản thu đã khoá lợi nhuận | Lập điều chỉnh ở tháng hiện tại, hoặc nhờ chủ mở khoá nhà/tháng đó |
 
@@ -144,4 +144,4 @@ Kết quả mong đợi: bạn đọc được dữ liệu mỗi bước và kh�
 - [Ghi chỉ số điện nước](/03-quan-ly-van-hanh/ghi-chi-so/) · [Sinh hoá đơn hàng loạt](/03-quan-ly-van-hanh/sinh-hoa-don/)
 - [Hoá đơn — danh sách & tạo lẻ](/03-quan-ly-van-hanh/hoa-don/) · [Chi tiết, in hoá đơn & QR tra cứu](/03-quan-ly-van-hanh/hoa-don-chi-tiet/)
 - [Thu tiền tại hoá đơn](/03-quan-ly-van-hanh/thu-tien-hoa-don/) · [Thu tiền tại phòng (điện thoại)](/03-quan-ly-van-hanh/thu-tien-mobile/)
-- [Thu chi](/03-quan-ly-van-hanh/thu-chi/) · [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/) · [Tiền thừa](/03-quan-ly-van-hanh/tien-thua/)
+- [Thu chi](/03-quan-ly-van-hanh/thu-chi/) · [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/)

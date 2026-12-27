@@ -38,7 +38,7 @@ function candidatesFrom(results) {
   return candidates;
 }
 
-export default async function handler(req, res) {
+export default async function handler(req, res, env = process.env) {
   res.setHeader('Cache-Control', 'private, no-store');
   if (req.method !== 'POST') {
     res.setHeader('Allow', 'POST');
@@ -59,16 +59,16 @@ export default async function handler(req, res) {
     return res.status(400).json({ code: 'INVALID_ADDRESS' });
   }
   const address = body.address.trim().replace(/\s+/g, ' ');
-  const key = process.env.GOONG_API_KEY;
-  const supabaseUrl = process.env.VITE_SUPABASE_URL;
-  const publicKey = process.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+  const key = env.GOONG_API_KEY;
+  const supabaseUrl = env.VITE_SUPABASE_URL;
+  const publicKey = env.VITE_SUPABASE_PUBLISHABLE_KEY;
   if (!key || !supabaseUrl || !publicKey) {
     return res.status(503).json({ code: 'NOT_CONFIGURED' });
   }
   // Validate the JWT with this app's GoTrue server, not merely by decoding it.
   try {
     const auth = await fetch(`${supabaseUrl.replace(/\/$/, '')}/auth/v1/user`, {
-      headers: { authorization, apikey: publicKey }, signal: AbortSignal.timeout(4000),
+      redirect: "error", headers: { authorization, apikey: publicKey }, signal: AbortSignal.timeout(4000),
     });
     const user = auth.ok ? await auth.json() : null;
     if (typeof user?.id !== 'string' || !user.id || user.is_anonymous === true) {
@@ -86,7 +86,7 @@ export default async function handler(req, res) {
   url.searchParams.set('api_key', key);
   url.searchParams.set('has_deprecated_administrative_unit', 'true');
   try {
-    const upstream = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    const upstream = await fetch(url, { redirect: "error", signal: AbortSignal.timeout(8000) });
     if (!upstream.ok) return res.status(502).json({ code: 'PROVIDER_UNAVAILABLE' });
     const payload = await upstream.json();
     if (payload?.status === 'ZERO_RESULTS') {

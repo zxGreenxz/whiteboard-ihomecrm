@@ -134,7 +134,7 @@ test('lập đề xuất phiếu KHÔNG tạo phiếu nào cho tới khi ngườ
   expect(loiConsole, `Lỗi console: ${loiConsole.join(' | ')}`).toEqual([]);
 });
 
-test('bấm xác nhận tạo ĐÚNG MỘT phiếu chờ duyệt', async ({ page }) => {
+test('bấm xác nhận tạo ĐÚNG MỘT phiếu chưa chi', async ({ page }) => {
   const ghi = demRequestGhi(page);
   const batDau = Date.now();
   const ten = `E2E Copilot xác nhận ${Date.now()}`;
@@ -150,8 +150,8 @@ test('bấm xác nhận tạo ĐÚNG MỘT phiếu chờ duyệt', async ({ page
   expect(result.entity_id, 'Phải trả về id phiếu thực sự').toMatch(/^[0-9a-f-]{36}$/);
 
   try {
-    // Kết quả phải nói rõ đây là bản CHỜ DUYỆT — Copilot không được tự duyệt.
-    await expect(page.getByText(/Đã tạo phiếu CHỜ DUYỆT/)).toBeVisible({ timeout: 30_000 });
+    // Kết quả phải nói rõ tiền chưa ra khỏi sổ quỹ — Copilot không được tự chi.
+    await expect(page.getByText(/Đã tạo phiếu .+, chưa vào sổ quỹ/)).toBeVisible({ timeout: 30_000 });
     const { row } = await docPhieu(page, executed, result.entity_id);
     expect(row.name).toBe(ten);
     expect(row.approval_status).toBe('UNAPPROVED');
@@ -168,8 +168,8 @@ test('bấm xác nhận tạo ĐÚNG MỘT phiếu chờ duyệt', async ({ page
     // Thẻ biến mất sau khi dùng — nonce đã tiêu, không bấm lại được.
     await expect(page.getByTestId('copilot-confirm-card')).toBeHidden();
   } finally {
-    // Cùng đường huỷ legacy mà UI dùng (statusMutations.ts). cancel v1 chỉ
-    // nhận phiếu canonical; phiếu Copilot nháp phải qua ie_compat_cancel_v2.
+    // Dọn thẳng qua RPC, không qua màn hình: cancel v1 chỉ nhận phiếu
+    // canonical nên phiếu Copilot đi ie_compat_cancel_v2.
     // ID từ execute của CHÍNH ca này + org DEMO + mới tạo: độc lập với phép
     // kiểm tên phía trên, nên tên bị model đổi vẫn dọn được. Giữ audit.
     const { row, base, headers } = await docPhieu(page, executed, result.entity_id);

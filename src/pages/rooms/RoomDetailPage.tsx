@@ -1,6 +1,9 @@
 import {useRoomDetailContracts,useRoomDetailTenants,useRoomDetailInvoices,useRoomDetailAssets} from '@/hooks/usePropertyDetailQueries';
-import { useParams, useNavigate } from 'react-router-dom';
-import { lazy, Suspense, useState, type ReactNode } from 'react';
+import { useParams, useNavigate, useLocation } from 'react-router-dom';
+import { lazy, Suspense, useState } from 'react';
+import { lazyPhonePage } from '@/lib/lazyWithRetry';
+import { usePhoneViewport } from '@/hooks/use-mobile';
+import { resolveRoomPrice } from '@/lib/roomPrice';
 import MainLayout from '@/components/layout/MainLayout';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -25,27 +28,32 @@ import {
   Users,
   Package,
 } from 'lucide-react';
+import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { canUse } from '@/lib/permissionCheck';
 import { useRoom } from '@/hooks/useRooms';
 import { QueryRegion } from '@/components/errors/QueryRegion';
-import { InlineSkeleton, LoadingState } from '@/components/loading/LoadingState';
-import { format } from 'date-fns';
-import { vi } from 'date-fns/locale';
+import { LoadingState } from '@/components/loading/LoadingState';
+import { formatDate } from '@/lib/formatDate';
+import { formatCurrency, getContractStatusBadge, getInvoiceStatusBadge, tabCount } from '@/components/property/detailPresentation';
 import { EditRoomDialog } from '@/components/rooms/EditRoomDialog';
+import { RoomAssetHandovers } from '@/components/assets/AssetHandoverHistory';
 import { RoomTurnoverPanel } from '@/components/rooms/RoomTurnoverPanel';
+import { assetConditionLabel } from '@/lib/assetHandover';
 import { isContractInEffect } from '@/types/contract';
 
+const RoomDetailMobilePage = lazyPhonePage(() => import('./RoomDetailMobilePage'));
 const RoomReservationPanel = lazy(() => import('@/components/deposits/RoomReservationPanel').then(module => ({ default: module.RoomReservationPanel })));
-
-/** Số trên tab: đang chờ thì vạch xám nhỏ (không in 0); nguồn hỏng giữ "…", lỗi hiện trong tab. */
-function tabCount(query: { data: unknown; isError: boolean }, count: number, label: string): ReactNode {
-  if (query.isError) return '…';
-  if (query.data === undefined) return <InlineSkeleton label={label} width="1.25rem" />;
-  return count;
-}
 
 const RoomDetailPage = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const { state } = useLocation();
+  const isPhone = usePhoneViewport();
+  const permissions = useMyPermissions();
+  const goBack = () => {
+    if (state?.roomOrigin === 'list' || state?.roomOrigin === 'search') navigate(-1);
+    else navigate('/apartments', { replace: true });
+  };
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const roomQuery = useRoom(id || '');
   const {data:room,isLoading:loadingRoom}=roomQuery;
@@ -58,12 +66,25 @@ const RoomDetailPage = () => {
   const assetsQuery=useRoomDetailAssets(id||'');
   const {data:assets=[]}=assetsQuery;
 
+  // Dùng cùng nguồn khách với thẻ hợp đồng. Khách bị ẩn không được thay bằng tên cũ trên hoá đơn.
+  const tenantNames = new Map(contractsQuery.isError ? [] : contracts.map(c => [c.id, c.tenant?.full_name]));
+
+  if (isPhone) {
+    return (
+      <Suspense fallback={<LoadingState label="chi tiết căn hộ" variant="detail" rows={8} />}>
+        <RoomDetailMobilePage key={id} onBack={goBack} roomQuery={roomQuery}
+          contractsQuery={contractsQuery} tenantsQuery={tenantsQuery}
+          invoicesQuery={invoicesQuery} tenantNames={tenantNames} assetsQuery={assetsQuery} />
+      </Suspense>
+    );
+  }
+
   if (loadingRoom) {
     // Khung trang (quay lại + tiêu đề) hiện ngay, chi tiết là khối xám (chủ chốt 02/10/2026).
     return (
       <MainLayout title="Chi tiết Căn hộ" icon={Home}>
         <div className="mb-6">
-          <Button variant="outline" onClick={() => navigate('/rooms')}>
+          <Button variant="outline" onClick={goBack}>
             <ArrowLeft className="h-4 w-4 mr-2" />
             Quay lại
           </Button>
@@ -84,7 +105,7 @@ const RoomDetailPage = () => {
       <MainLayout title="Chi tiết Căn hộ" icon={Home}>
         <div className="flex flex-col items-center justify-center h-64 gap-4">
           <p className="text-muted-foreground">Không tìm thấy căn hộ</p>
-          <Button variant="outline" onClick={() => navigate('/rooms')}>
+          <Button variant="outline" onClick={goBack}>
             <ArrowLeft className="h-4 w-4 mr-2" />
             Quay lại danh sách
           </Button>
@@ -117,69 +138,8 @@ const RoomDetailPage = () => {
     );
   };
 
-  const getContractStatusBadge = (status: string) => {
-    const variants: Record<string, 'default' | 'secondary' | 'destructive' | 'outline'> = {
-      DRAFT: 'outline',
-      ACTIVE: 'default',
-      TRANSFERRED: 'secondary',
-      TERMINATED: 'destructive',
-      EXPIRED: 'destructive',
-    };
-
-    const labels: Record<string, string> = {
-      DRAFT: 'Nháp',
-      ACTIVE: 'Đang hoạt động',
-      TRANSFERRED: 'Đã chuyển nhượng',
-      TERMINATED: 'Đã thanh lý',
-      EXPIRED: 'Hết hạn',
-    };
-
-    return (
-      <Badge variant={variants[status] || 'outline'}>
-        {labels[status] || status}
-      </Badge>
-    );
-  };
-
-  const getInvoiceStatusBadge = (status: string) => {
-    const variants: Record<string, 'default' | 'secondary' | 'destructive' | 'outline'> = {
-      DRAFT: 'outline',
-      SENT: 'secondary',
-      PAID: 'default',
-      PARTIAL: 'secondary',
-      OVERDUE: 'destructive',
-      CANCELLED: 'destructive',
-    };
-
-    const labels: Record<string, string> = {
-      DRAFT: 'Nháp',
-      SENT: 'Đã gửi',
-      PAID: 'Đã thanh toán',
-      PARTIAL: 'Thanh toán một phần',
-      OVERDUE: 'Quá hạn',
-      CANCELLED: 'Đã hủy',
-    };
-
-    return (
-      <Badge variant={variants[status] || 'outline'}>
-        {labels[status] || status}
-      </Badge>
-    );
-  };
-
-  const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat('vi-VN', {
-      style: 'currency',
-      currency: 'VND',
-    }).format(amount);
-  };
-
-  const formatDate = (dateString: string) => {
-    return format(new Date(dateString), 'dd/MM/yyyy', { locale: vi });
-  };
-
-  // Get active contract
   const activeContract = contracts.find(c => isContractInEffect(c.status));
+  const price = resolveRoomPrice({ roomRentPrice: room.rent_price, contractRentPrice: activeContract?.rent_price });
 
   return (
     <MainLayout
@@ -190,7 +150,7 @@ const RoomDetailPage = () => {
       <QueryRegion label="chi tiết phòng" queries={[roomQuery]} skeleton="detail">
       {/* Header Actions */}
       <div className="flex items-center justify-between mb-6">
-        <Button variant="outline" onClick={() => navigate('/rooms')}>
+        <Button variant="outline" onClick={goBack}>
           <ArrowLeft className="h-4 w-4 mr-2" />
           Quay lại
         </Button>
@@ -247,7 +207,7 @@ const RoomDetailPage = () => {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Trạng thái:</span>
-                  {getStatusBadge(room.status)}
+                  {getStatusBadge(activeContract ? 'OCCUPIED' : room.status)}
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Tầng:</span>
@@ -277,7 +237,7 @@ const RoomDetailPage = () => {
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Giá thuê hiện tại:</span>
-                  <span className="font-medium">{formatCurrency(room.rent_price)}</span>
+                  <span className="font-medium">{contractsQuery.isError || !contractsQuery.data ? '—' : formatCurrency(price.primary)}</span>
                 </div>
                 <div className="flex justify-between">
                   <span className="text-muted-foreground">Tiền cọc:</span>
@@ -355,7 +315,7 @@ const RoomDetailPage = () => {
                   <Button
                     variant="link"
                     className="p-0 h-auto font-medium"
-                    onClick={() => activeContract.tenant && navigate(`/tenants/${activeContract.tenant.id}`)}
+                    onClick={() => activeContract.tenant && navigate(`/customers/${activeContract.tenant.id}`)}
                   >
                     {activeContract.tenant?.full_name || '-'}
                   </Button>
@@ -421,7 +381,8 @@ const RoomDetailPage = () => {
                           <Button
                             variant="ghost"
                             size="icon"
-                            onClick={() => navigate(`/tenants/${tenant.id}`)}
+                            aria-label={`Xem khách hàng ${tenant.full_name}`}
+                            onClick={() => navigate(`/customers/${tenant.id}`)}
                           >
                             <Eye className="h-4 w-4" />
                           </Button>
@@ -476,6 +437,7 @@ const RoomDetailPage = () => {
                           <Button
                             variant="ghost"
                             size="icon"
+                            aria-label={`Xem hợp đồng ${contract.contract_number || contract.id.slice(0, 8)}`}
                             onClick={() => navigate(`/contracts/${contract.id}`)}
                           >
                             <Eye className="h-4 w-4" />
@@ -496,7 +458,7 @@ const RoomDetailPage = () => {
         </TabsContent>
 
         {/* Assets Tab */}
-        <TabsContent value="assets">
+        <TabsContent value="assets" className="space-y-4">
           <Card>
             <CardHeader>
               <CardTitle>Tài sản trong căn hộ</CardTitle>
@@ -523,8 +485,8 @@ const RoomDetailPage = () => {
                         <TableCell>{asset.name}</TableCell>
                         <TableCell className="text-right">{asset.quantity}</TableCell>
                         <TableCell>
-                          <Badge variant={asset.condition === 'GOOD' ? 'default' : asset.condition === 'DAMAGED' ? 'destructive' : 'secondary'}>
-                            {asset.condition === 'GOOD' ? 'Tốt' : asset.condition === 'DAMAGED' ? 'Hỏng' : asset.condition === 'FAIR' ? 'Bình thường' : asset.condition || '-'}
+                          <Badge variant={asset.condition === 'GOOD' ? 'default' : asset.condition === 'BROKEN' ? 'destructive' : 'secondary'}>
+                            {assetConditionLabel(asset.condition)}
                           </Badge>
                         </TableCell>
                         <TableCell className="text-right">
@@ -540,6 +502,14 @@ const RoomDetailPage = () => {
                 </div>
               )}
               </QueryRegion>
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle>Lịch sử bàn giao</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <RoomAssetHandovers roomId={room.id} />
             </CardContent>
           </Card>
         </TabsContent>
@@ -570,7 +540,7 @@ const RoomDetailPage = () => {
                         <TableCell className="font-medium">
                           {invoice.invoice_number || invoice.id.slice(0, 8)}
                         </TableCell>
-                        <TableCell>{invoice.contract?.tenant?.full_name || '-'}</TableCell>
+                        <TableCell>{(invoice.contract && tenantNames.get(invoice.contract.id)) || '-'}</TableCell>
                         <TableCell>{formatDate(invoice.due_date)}</TableCell>
                         <TableCell>{formatCurrency(invoice.total_amount)}</TableCell>
                         <TableCell>{getInvoiceStatusBadge(invoice.status)}</TableCell>
@@ -578,6 +548,7 @@ const RoomDetailPage = () => {
                           <Button
                             variant="ghost"
                             size="icon"
+                            aria-label={`Xem hóa đơn ${invoice.invoice_number || invoice.id.slice(0, 8)}`}
                             onClick={() => navigate(`/invoices/${invoice.id}`)}
                           >
                             <Eye className="h-4 w-4" />
@@ -600,6 +571,8 @@ const RoomDetailPage = () => {
 
       {/* Edit Dialog */}
       <EditRoomDialog
+        allowStatusChange={contractsQuery.isSuccess && !activeContract && !permissions.isError
+          && canUse(permissions.data, 'rooms', 'edit', room.building_id)}
         open={editDialogOpen}
         onOpenChange={setEditDialogOpen}
         room={room as any}

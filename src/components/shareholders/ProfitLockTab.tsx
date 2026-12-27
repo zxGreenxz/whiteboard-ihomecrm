@@ -1,3 +1,4 @@
+import { useDebouncedValue } from "@/hooks/useDebouncedValue";
 import { QueryRegion, type RegionQuery } from "@/components/errors/QueryRegion";
 import { LoadingState, RefreshBar } from "@/components/loading/LoadingState";
 import { focusFirstError } from "@/lib/formErrors";
@@ -116,15 +117,6 @@ interface FormState {
   scopeKey: string;
   drafts: ProfitCloseDraftMap;
   dirty: Record<string, true>;
-}
-
-function useDebouncedValue<T>(value: T, delayMs: number): T {
-  const [debounced, setDebounced] = useState(value);
-  useEffect(() => {
-    const timer = setTimeout(() => setDebounced(value), delayMs);
-    return () => clearTimeout(timer);
-  }, [value, delayMs]);
-  return debounced;
 }
 
 function SignedAdjustmentInput({
@@ -1576,7 +1568,7 @@ export default function ProfitLockTab({ organizations }: ProfitLockTabProps) {
                             <p
                               className="mt-1 max-w-[220px] text-[11px] font-normal leading-snug text-amber-700"
                               data-testid="post-lock-label"
-                              title={`${label} — tạo/duyệt sau lúc chốt nên không nằm trong số đã chốt. ${POST_LOCK_HOW_TO_ADD}.`}
+                              title={`${label} — lập hoặc ghi nhận sau lúc chốt nên không nằm trong số đã chốt. ${POST_LOCK_HOW_TO_ADD}.`}
                             >
                               {label}
                             </p>
@@ -1900,8 +1892,9 @@ export default function ProfitLockTab({ organizations }: ProfitLockTabProps) {
                 <p>
                   Chốt xong, MỌI phiếu có ngày trong {periodToLabel(period)} của những nhà
                   này bị khoá với tất cả mọi người, kể cả chủ công ty — muốn sửa phải mở
-                  khoá tháng và ghi lý do. Nhà còn phiếu Chờ duyệt trong tháng thì máy chủ
-                  không cho chốt.
+                  khoá tháng và ghi lý do. Phiếu chưa chi vẫn bấm Chi được. Nhà còn phiếu chờ
+                  thu trong tháng thì máy chủ không cho chốt; tháng trước 12/2026 còn phiếu
+                  chưa chi cũng vậy.
                 </p>
                 {recloseMode && (
                   <p>
@@ -1952,14 +1945,14 @@ export default function ProfitLockTab({ organizations }: ProfitLockTabProps) {
             {precheck.status === "clean" && lockChecks.checks && (
               <p className="text-muted-foreground">
                 Đã dò chi cố định {lockChecks.checks.fixedFees.checkedBuildingCount} nhà: không thấy khoản thiếu hay trùng
-                (theo kỳ phân bổ, gồm phiếu chờ duyệt, chỉ KQKD, so với mức khai ở Phí cố định theo toà).
+                (theo kỳ phân bổ, gồm phiếu chưa chi, chỉ KQKD, so với mức khai ở Phí cố định theo toà).
               </p>
             )}
             {precheck.status === "issues" && lockChecks.checks && (
               <>
                 <p className="font-medium text-amber-700">
                   Còn {precheck.issueCount} khoản chi cố định thiếu hoặc có thể trùng ở các nhà sắp chốt — chốt
-                  bây giờ thì lợi nhuận đem chia có thể sai. Cơ sở dò: theo kỳ phân bổ, gồm phiếu chờ duyệt, chỉ KQKD,
+                  bây giờ thì lợi nhuận đem chia có thể sai. Cơ sở dò: theo kỳ phân bổ, gồm phiếu chưa chi, chỉ KQKD,
                   so với mức khai ở Phí cố định theo toà.
                 </p>
                 <div className="max-h-56 overflow-y-auto">

@@ -13,7 +13,7 @@ Khối dưới được sinh bằng `node scripts/check-copilot-tool-inventory.m
 <!-- KHỐI NÀY SINH TỰ ĐỘNG. Đừng sửa tay:
      node scripts/check-copilot-tool-inventory.mjs --write -->
 
-**65 tool**: 53 đọc · 11 ghi · 1 điều hướng (chỉ mở trang / trả link).
+**64 tool**: 52 đọc · 11 ghi · 1 điều hướng (chỉ mở trang / trả link).
 
 | Tool | Loại | Quyền | Nguồn |
 | --- | --- | --- | --- |
@@ -75,7 +75,6 @@ Khối dưới được sinh bằng `node scripts/check-copilot-tool-inventory.m
 | `tim_hoa_don` | read | `invoices.view` | `src/copilot/tools/registry.ts` |
 | `tim_hop_dong` | read | `contracts.view` | `src/copilot/tools/nghiepVuTools.ts` |
 | `tim_khach_hang` | read | `customers.view` | `src/copilot/tools/registry.ts` |
-| `tim_khach_hen` | read | `leads.view` | `src/copilot/tools/nghiepVuTools.ts` |
 | `tim_phieu_thu_chi` | read | `income_expenses.view` | `src/copilot/tools/nghiepVuTools.ts` |
 | `tim_xe` | read | `vehicles.view` | `src/copilot/tools/nghiepVuTools.ts` |
 | `ton_kho_vat_tu` | read | `materials.view` | `src/copilot/tools/nghiepVuTools.ts` |

@@ -128,6 +128,13 @@ export const BOOTSTRAP_UNMODELLED_MIGRATIONS = Object.freeze({
     + "schema production ngày 28/08/2026 (nạp 5 thiết bị, trễ ba lượt trước khi "
     + "gọi OFFLINE, gộp trùng stableKey, chặn MAC ngẫu nhiên, và ba ràng buộc "
     + "chỉ-để-nhìn / phải-có-cha / một-MikroTik-một-toà)",
+  "20261226114002_network_center_fleet_details.sql":
+    "Phép thử nhịp và trạng thái worker không dựng hai hàm đọc riêng "
+    + "network_center_list_fleet_base_v1 và network_center_require_view_v1. "
+    + "Giữ nguyên bước kiểm quyền của migration. Bộ kiểm "
+    + "scripts/__tests__/network-center-fleet-details.test.mjs chạy migration "
+    + "hai lần trên PostgreSQL tạm có đủ hai hàm, đối chiếu chủ sở hữu, "
+    + "quyền thực thi và phạm vi từng tòa.",
 });
 
 export function discoverForwardFixMigrations(directory = MIGRATION_DIRECTORY) {

@@ -41,6 +41,9 @@ interface CustomerFormProps {
  */
 export default function CustomerForm({ defaultValues, onSubmit, isSubmitting }: CustomerFormProps) {
   const queryClient = useQueryClient();
+  // Mặt trước và mặt sau có thể đang tải đồng thời.
+  const [pendingImages, setPendingImages] = useState(0);
+  const trackImage = (active: boolean) => setPendingImages(n => n + (active ? 1 : -1));
   const [saving, setSaving] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const submitting = useRef(false);
@@ -58,7 +61,7 @@ export default function CustomerForm({ defaultValues, onSubmit, isSubmitting }: 
   });
 
   const submit = async (data: CustomerFormData) => {
-    if (submitting.current || blocked || isSubmitting) return;
+    if (submitting.current || blocked || isSubmitting || pendingImages > 0) return;
     submitting.current = true; setSaving(true); form.clearErrors('root.server');
     try { await onSubmit(data); }
     catch (error) {
@@ -175,10 +178,10 @@ export default function CustomerForm({ defaultValues, onSubmit, isSubmitting }: 
     <Form {...form}>
             <form onSubmit={form.handleSubmit(submit, errors => {void focusFirstError(errors);})} className="space-y-6">
         {form.formState.errors.root?.server?.message && <p role="alert" className="rounded border border-destructive p-3 text-sm text-destructive">{form.formState.errors.root.server.message}</p>}
-        <fieldset disabled={isSubmitting || saving || blocked} className="space-y-6">
+        <fieldset disabled={isSubmitting || saving || blocked} className="space-y-3 md:space-y-6 max-md:min-w-0">
         {/* Toggle Cá nhân / Tổ chức */}
-        <div className="bg-white rounded-lg border p-4">
-          <div className="flex gap-2">
+        <div className="bg-white rounded-lg border p-3 md:p-4">
+          <div className="flex gap-2 max-md:[&>button]:flex-1 max-md:[&>button]:min-h-11">
             <Button
               type="button"
               variant={!isOrganization ? 'default' : 'outline'}
@@ -200,7 +203,7 @@ export default function CustomerForm({ defaultValues, onSubmit, isSubmitting }: 
 
         {/* QR CCCD scan — chỉ áp dụng cho khách cá nhân */}
         {!isOrganization && (
-          <div className="bg-white rounded-lg border p-4">
+          <div className="bg-white rounded-lg border p-3 md:p-4">
             <CCCDQrUpload
               key={scannerGeneration}
               onParsed={scannerCallback}
@@ -210,10 +213,12 @@ export default function CustomerForm({ defaultValues, onSubmit, isSubmitting }: 
         )}
 
         {/* Image Upload Section */}
-        <div className="bg-white rounded-lg border p-4 space-y-3">
+        <div className="bg-white rounded-lg border p-3 md:p-4 space-y-3">
           <h3 className="text-sm font-semibold text-gray-700">Hình ảnh</h3>
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <div className="grid grid-cols-2 gap-2 md:grid-cols-4 md:gap-4 max-md:[&_[data-clipboard-image-paste-target=upload]]:h-14">
             <ImageUploadZone
+              key={customerType}
+              onUploadingChange={trackImage}
               label={isOrganization ? 'Đăng ký kinh doanh' : 'CCCD mặt trước'}
               value={form.watch('id_images')?.front}
               onChange={(url) => {
@@ -226,6 +231,7 @@ export default function CustomerForm({ defaultValues, onSubmit, isSubmitting }: 
             {!isOrganization && (
               <>
                 <ImageUploadZone
+                  onUploadingChange={trackImage}
                   label="CCCD mặt sau"
                   value={form.watch('id_images')?.back}
                   onChange={(url) => {
@@ -236,6 +242,7 @@ export default function CustomerForm({ defaultValues, onSubmit, isSubmitting }: 
                   imagePolicy="identity-original"
                 />
                 <ImageUploadZone
+                  onUploadingChange={trackImage}
                   label="Hộ chiếu"
                   value={form.watch('id_images')?.passport}
                   onChange={(url) => {
@@ -306,7 +313,7 @@ export default function CustomerForm({ defaultValues, onSubmit, isSubmitting }: 
           </div>
         </div>
 
-        <div className="bg-white rounded-lg border p-4">
+        <div className="bg-white rounded-lg border p-3 md:p-4">
           <CustomerAdministrativeAddress
             province={form.watch('province')}
             district={form.watch('district')}
@@ -357,7 +364,7 @@ export default function CustomerForm({ defaultValues, onSubmit, isSubmitting }: 
 
         {/* Submit */}
         <div className="flex justify-end gap-3">
-          <Button type="submit" disabled={isSubmitting || saving || blocked} className="bg-green-600 hover:bg-green-700">
+          <Button type="submit" disabled={isSubmitting || saving || blocked || pendingImages > 0} className="bg-green-600 hover:bg-green-700">
             {isSubmitting ? 'Đang lưu...' : 'Lưu'}
           </Button>
         </div>

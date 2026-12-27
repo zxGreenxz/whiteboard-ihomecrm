@@ -81,7 +81,7 @@
     {
       "id": "monthly-pnl",
       "kind": "rpc",
-      "description": "Phân tích tài chính: lãi lỗ từng tháng từng toà, dồn tích hoặc tiền mặt (crm_read_monthly_pnl).",
+      "description": "Lãi lỗ từng tháng từng toà, dồn tích hoặc tiền mặt (crm_read_monthly_pnl): cùng RPC với phần kiểm chứng của Báo cáo Lợi Nhuận trên web.",
       "rpc": [
         "fa_monthly_pnl_accrual",
         "fa_monthly_pnl"
@@ -128,22 +128,12 @@
     {
       "id": "pending-approvals",
       "kind": "rpc",
-      "description": "Hộp /approvals: việc chờ chính người hỏi duyệt (crm_read_pending_approvals).",
+      "description": "Việc chờ chính người hỏi duyệt (crm_read_pending_approvals). Web không còn màn này, chỉ Hermes đọc.",
       "rpc": [
         "list_my_pending_approvals_v1"
       ],
-      "web": [
-        {
-          "path": "src/hooks/useApprovals.ts",
-          "region": "pending-approvals",
-          "sha256": "069149e58b7037c6c75d19323073166368bf9a673350412e54edc201347989ca"
-        }
-      ],
-      "webCalls": [
-        {
-          "path": "src/hooks/useApprovals.ts",
-          "rpc": "list_my_pending_approvals_v1"
-        }
+      "successorGuard": [
+        "list_my_pending_approvals_v1"
       ],
       "hermes": [
         {
@@ -415,7 +405,7 @@
         {
           "path": "src/hooks/useContracts.ts",
           "region": "contract-detail",
-          "sha256": "ef08f9116b8fb90ff0e99c35eb9181971e74a1338de74d0e52f6c10fbb6d3b66"
+          "sha256": "1b2ff3ec67c0cb276bbdd7f09c2068c9a8b835dad47ca14058c9fd2302396bed"
         }
       ],
       "hermes": [
@@ -530,12 +520,17 @@
         {
           "path": "src/hooks/useZaloChat.ts",
           "region": "zalo-conversations",
-          "sha256": "12fa48857f32ff75cb98cad804822f59a38504689923691617eefde54c36fd75"
+          "sha256": "1dd3f6a2973b7002a5df27e8aef07cbc85ecb4cdc640ee413687de29302e301c"
         },
         {
           "path": "src/pages/chat-zalo/ChatZaloPage.tsx",
           "region": "zalo-conversations",
-          "sha256": "bb35dbdb62e7cc58080ba93a27980d14fe8f1507c22bb2bdea652236b6cc2bb0"
+          "sha256": "5c5df8a8642f6890af85697cc7c6fabc16221409692fe329593fa59e0aefd858"
+        },
+        {
+          "path": "src/components/chat-zalo/conversationState.ts",
+          "region": "zalo-conversations",
+          "sha256": "62a48762c0fd8a373cda4f7abcbedf175131d6730289f28c05b9e65b5a71ba3e"
         }
       ],
       "hermes": [
@@ -551,17 +546,17 @@
           "contains": "crm.zalo_conversations"
         }
       ],
-      "notes": "Web hiện nhóm của nick đang xem kể cả khi chưa có tin. Liên hệ cá nhân chưa có tin hiện trong Danh bạ hoặc khi tìm kiếm, lọc nhãn. Web tìm cả tên phòng, không bỏ dấu; Hermes hiện mọi hội thoại, bỏ dấu, không tìm tên phòng."
+      "notes": "Web giữ nhóm trong hộp thư và hiện mọi liên hệ thuộc các nick đang xem ở Danh bạ. Nhãn lọc theo nick, gồm cả nhóm và người chưa nhắn tin. Web và Hermes cùng tìm bỏ dấu theo tên Zalo. Web tìm thêm tên gợi nhớ, phòng, tòa. Hermes vẫn hiện mọi hội thoại và giữ phạm vi dữ liệu cũ, không đọc hai trường nội bộ mới."
     },
     {
       "id": "pnl-pending",
       "kind": "mirrored",
-      "description": "Phần thu/chi CHỜ DUYỆT của lãi lỗ: BC Doanh Thu Chi Phí cộng ALL_ACTIVE; Hermes chép cách phân bổ fa_accrual_allocations (dồn tích) và fa_monthly_pnl (tiền mặt), chỉ đổi approval_status.",
+      "description": "Phần thu/chi CHỜ DUYỆT của lãi lỗ: BC Doanh Thu Chi Phí cộng ALL_ACTIVE; Hermes chép cách phân bổ fa_accrual_allocations (dồn tích) và fa_monthly_pnl (tiền mặt), chỉ đổi approval_status. Từ 23/12/2026 web lọc trạng thái trong profit_report_month_rows_v1 (cùng luật ALL_ACTIVE = APPROVED + UNAPPROVED), không đổi con số. Từ kỳ 12/2026 phiếu chi Chưa chi đã nằm trong lợi nhuận nên không còn ở phần chờ: web đọc cột counted_in_profit của profit_report_month_rows_v1, Hermes bỏ các phiếu đó trong hermes_pnl_pending_v1.",
       "web": [
         {
           "path": "src/hooks/useAccrualReport.ts",
           "region": "pnl-pending",
-          "sha256": "97932afdeea8e9d21f6252fcb372fc70ea2f7c9b2fdd11692bbcf7e76c0e3b48"
+          "sha256": "4cfce534d6bda7f2cb7819304e8a0d2d5ce46b42ddc6d8aa938d91485a58615e"
         }
       ],
       "sql": [
@@ -572,6 +567,10 @@
         {
           "function": "public.fa_monthly_pnl",
           "sha256": "5a7e290d6bc206b1daabf417cdd58d0cd38c4c6308f0791ce6c1d96bbb7d3283"
+        },
+        {
+          "function": "public.profit_report_month_rows_v1",
+          "sha256": "441e29aa63a7643b8d41e8b28016f102f9e164912ee5a3a02dc03e1d5ed0810e"
         }
       ],
       "hermes": [
@@ -742,18 +741,30 @@
     },
     {
       "id": "w2d-re-expense-ratio",
-      "kind": "mirrored",
-      "description": "Báo cáo BĐS tỷ lệ chi phí/doanh thu (useExpenseRatioReport): doanh thu phiếu INCOME đã duyệt, chi theo nhóm/loại hạng mục expense, theo tháng (Hermes re_expense_ratio).",
+      "kind": "rpc",
+      "description": "Báo cáo BĐS tỷ lệ chi phí/doanh thu: web và Hermes re_expense_ratio cùng gọi một hàm, doanh thu và chi phí lấy từ máy tính lợi nhuận (fa_type_breakdown_accrual), theo tháng phát sinh.",
+      "rpc": [
+        "real_estate_expense_ratio_v1"
+      ],
       "web": [
         {
           "path": "src/hooks/reports/realEstateReports.ts",
           "region": "w2d-re-expense-ratio",
-          "sha256": "d8ee755a37ef8c2f66433cc3498ca54130991011b529549d4a3340f732ff32d3"
+          "sha256": "24e1731ee77f8e5855bebe4f344de0286a1b7b8698c7b1615e320d0639efdc78"
+        }
+      ],
+      "webCalls": [
+        {
+          "path": "src/hooks/reports/realEstateReports.ts",
+          "rpc": "real_estate_expense_ratio_v1"
         }
       ],
       "hermes": [
         {
-          "sql": "public.real_estate_expense_ratio_v1",
+          "sql": "app_private.hermes_w2d_read_v1",
+          "calls": [
+            "public.real_estate_expense_ratio_v1"
+          ],
           "note": "re_expense_ratio"
         },
         {
@@ -761,7 +772,7 @@
           "contains": "crm.real_estate_expense_ratio_v1"
         }
       ],
-      "notes": "Web gộp mọi toà ngay trong hook; Hermes lấy hàng thô theo toà rồi tự gộp summary/byMonth. Phiếu có hạng mục hạn chế do RLS của người hỏi quyết như web."
+      "notes": "Web và Hermes nhận cùng các hàng theo toà rồi tự gộp summary/byMonth. Hạng mục hạn chế (lương, chia lợi nhuận) chỉ trả cho người có quyền xem, hàm tự xét."
     },
     {
       "id": "w2d-assets",
@@ -771,7 +782,7 @@
         {
           "path": "src/hooks/useAssets.ts",
           "region": "w2d-assets",
-          "sha256": "718c0acb6dbbcb2eb876ffa4077e731b743b179e22fc3c3e2432ad47d0c97a03"
+          "sha256": "1f91fbfc9443c726b0c363515b09ab8b5e3d39f07642295c2fc4513a83493c44"
         }
       ],
       "hermes": [
@@ -833,12 +844,12 @@
     {
       "id": "w2d-suppliers",
       "kind": "mirrored",
-      "description": "Nhà cung cấp (useSuppliersList trong MaterialPurchaseFormDialog; CreateAssetDialog/EditAssetDialog cũng chỉ hiện tên): id + tên, chưa xoá, sắp tên (Hermes suppliers).",
+      "description": "Danh mục, phiếu nhập và tài sản dùng cùng danh sách nhà cung cấp đang hoạt động của công ty đã chọn.",
       "web": [
         {
-          "path": "src/components/materials/MaterialPurchaseFormDialog.tsx",
+          "path": "src/hooks/useSuppliersList.ts",
           "region": "w2d-suppliers",
-          "sha256": "d3bb73772bfa3b2425e8c6371f43ec793918eb05899bcecf7307edcce39b010a"
+          "sha256": "d2f506bc34ca07c91088482131e11414bfc4cfed43ad2ae77833beba946a1d7c"
         }
       ],
       "hermes": [
@@ -851,7 +862,7 @@
           "contains": "crm.suppliers_list_v1"
         }
       ],
-      "notes": "CreateAssetDialog.tsx/EditAssetDialog.tsx đọc select(*) không lọc deleted_at nhưng chỉ hiển thị tên; Hermes theo danh sách trắng id,name và bỏ NCC đã xoá như MaterialPurchaseFormDialog."
+      "notes": "Cùng lọc organization_id và deleted_at IS NULL, thứ tự name,id như public.suppliers_list_v1. Quan hệ lịch sử giữ tên đã lưu trên chứng từ."
     },
     {
       "id": "w2d-meters",
@@ -951,7 +962,7 @@
         {
           "path": "src/hooks/useRooms.ts",
           "region": "w2d-rooms",
-          "sha256": "bff58328ff431afb848567f584286039e82de7b6d923218abf36be3ee93b8333"
+          "sha256": "30600a8e394258e8eaa5522459ea4436c6fd09d18546cba171710d66e1713491"
         },
         {
           "path": "src/lib/roomStatus.ts",
@@ -984,7 +995,7 @@
         {
           "path": "src/hooks/usePropertyDetailQueries.ts",
           "region": "w2d-room-detail",
-          "sha256": "b755dd38fa725c3928c1aaa151e7752131f1fbff544baef29d14c625ca421ab6"
+          "sha256": "ce7e80195bbb9fc80f141cacb3b40eb4e93d430d8144fcc397500f22adbab0aa"
         }
       ],
       "hermes": [
@@ -997,7 +1008,7 @@
           "contains": "crm.room_tenancy_v1"
         }
       ],
-      "notes": "LỆCH ĐÃ BIẾT 18/10: web nhúng bảng tenants cũ cho HĐ và người đang ở, Hermes đọc khách từ contract_customers (đại diện trước); web liệt kê mọi HĐ của phòng, Hermes chỉ trả HĐ ACTIVE."
+      "notes": "Web và Hermes đọc contract_customers, ưu tiên người đại diện. Web còn hiển thị lịch sử hợp đồng và dùng tenants cho hợp đồng cũ chưa gắn khách. Hermes chỉ trả hợp đồng ACTIVE."
     },
     {
       "id": "w2d-floors",
@@ -1029,7 +1040,7 @@
         {
           "path": "src/hooks/useIncomeExpenseTypes.ts",
           "region": "w2d-ie-types",
-          "sha256": "2600b8eba6414f475bb9c1a29e58ef2e4f541313a441229b99f37d7149ab20d4"
+          "sha256": "ae9f1d331e881ae6bc72e542d57d20c396c08fa1370096d66bb9478b17b47210"
         }
       ],
       "hermes": [
@@ -1229,7 +1240,7 @@
         {
           "path": "src/hooks/useMaterialPurchases.ts",
           "region": "w2c-material-purchases",
-          "sha256": "82c91531fe68cddb68dc4b05d58d939fd3665f2baaf0cd5bcc8c2c40e948e58b"
+          "sha256": "bc10dec35710dc2b05c3c9b0fe4c0f99b0d7a47367d805b1286cdb95735f8a03"
         }
       ],
       "hermes": [
@@ -1258,7 +1269,7 @@
         {
           "path": "src/hooks/useMaterialUsages.ts",
           "region": "w2c-material-usages",
-          "sha256": "1c10d59dcab718fd974a0e8749b1552cc37488d215f778111a48d9fd5abcb6b4"
+          "sha256": "4783b3cda6637500b483eb97e025d7aaf7d50b025038ba38aed50c4421a91700"
         },
         {
           "path": "src/components/materials/MaterialUsagesContent.tsx",
@@ -1292,7 +1303,7 @@
         {
           "path": "src/hooks/useMaterialAdjustments.ts",
           "region": "w2c-material-adjustments",
-          "sha256": "36f5b6c3d2e47acc194e6af00b11e6632ba29013bd0a68c81d999f5978c54301"
+          "sha256": "03d308b1b0fbfc27b372150eaf7dba95d0c1324e57fc0d2bddd0f19151155c4a"
         }
       ],
       "hermes": [
@@ -1378,7 +1389,12 @@
         {
           "path": "src/hooks/useManagerSalary.ts",
           "region": "w2c-salary-locked",
-          "sha256": "3002062931adc176df730fae141c175f0991fc737ad410b190fa88461885dd2f"
+          "sha256": "ef48f448468e9f512dc498ab69a633d99136cd2b4f7396a61bb7553432727f54"
+        },
+        {
+          "path": "src/lib/managerSalaryReads.ts",
+          "region": "w2c-salary-locked",
+          "sha256": "49d04723f7ac6d9c587477c11e9881a03f3f8796dc1200ba7378fbdc61bb6568"
         },
         {
           "path": "src/pages/finance/MySalaryPage.tsx",
@@ -1465,7 +1481,7 @@
         {
           "path": "src/lib/network-center/supabaseRepository.ts",
           "region": "w2c-network-center",
-          "sha256": "e59f8a0f92b3faf10b4ae6edefec4db933081de5671cdeb7bd550ee206c0529e"
+          "sha256": "707ddd92f1eeec846f9bd76c7635d0959ac7c2c11a76a37267f89d8b2a326fbd"
         }
       ],
       "successorGuard": [
@@ -1502,32 +1518,16 @@
     },
     {
       "id": "cashbook-daily-cash-flow",
-      "kind": "rpc",
-      "description": "Sổ quỹ theo ngày: Hermes gọi cùng cashbook_opening_balance + cashflow_by_day như web, giữ lịch sử luân chuyển để đối chiếu số dư.",
-      "rpc": [
-        "cashbook_opening_balance",
-        "cashflow_by_day"
-      ],
-      "web": [
+      "kind": "mirrored",
+      "description": "Sổ quỹ theo ngày (crm_read_report report=cashbook_daily): Hermes gọi cashbook_opening_balance + cashflow_by_day, giữ lịch sử luân chuyển để đối chiếu số dư. Trang web cùng báo cáo đã gỡ 22/12/2026.",
+      "sql": [
         {
-          "path": "src/hooks/useCashBook.ts",
-          "region": "cashbook-daily-cash-flow",
-          "sha256": "6aad17f15a207f28ae9a07090b93b8a78d11b259673b45235901b00bc72aae3e"
+          "function": "public.cashbook_opening_balance",
+          "sha256": "8e690e48c005f8787d16a6259c3528ba49702a6a3e24a8b6c27af92d4cfe4d32"
         },
         {
-          "path": "src/pages/reports/finance/DailyCashbookReport.tsx",
-          "region": "cashbook-daily-cash-flow",
-          "sha256": "286f1cc9f985b9185afa35e64cb043e664bdb43c03d5b78a6c5ff07d66a69bea"
-        }
-      ],
-      "webCalls": [
-        {
-          "path": "src/hooks/useCashBook.ts",
-          "rpc": "cashbook_opening_balance"
-        },
-        {
-          "path": "src/hooks/useCashBook.ts",
-          "rpc": "cashflow_by_day"
+          "function": "public.cashflow_by_day",
+          "sha256": "2b6aae17f6d97248845d99ea65a1076abd53c919dc3d464702d8f30ec45e4012"
         }
       ],
       "hermes": [
@@ -1551,7 +1551,7 @@
           "contains": "crm.cashbook_daily_v1"
         }
       ],
-      "notes": "Dòng tiền năm dùng cashbook_cash_flow_v1 ở mục cash-flow-external-report. Sổ quỹ ngày vẫn giữ bút toán bàn giao, sổ ảo và hoàn tác để đối chiếu số dư."
+      "notes": "Dòng tiền năm dùng cashbook_cash_flow_v1 ở mục cash-flow-external-report. Sổ quỹ ngày vẫn giữ bút toán bàn giao, sổ ảo và hoàn tác để đối chiếu số dư. CRM có thêm cashbook_opening_balance_v2 và cashflow_by_day_v2 nhưng chưa màn web nào dùng; Hermes giữ bản đầu như trang cũ, nên canh thân hai hàm này thay cho canh lời gọi của web. Từ 20261225115007 báo cáo chỉ cộng sổ người hỏi được xem số dư (giữ sổ, chủ công ty, quản trị)."
     },
     {
       "id": "cash-flow-external-report",
@@ -1596,12 +1596,12 @@
     {
       "id": "cashbook-list",
       "kind": "mirrored",
-      "description": "Danh sách /finance/cashbooks (crm_read_report report=cashbooks): web đọc view accounts_with_balance (bỏ mã DEMO ngoài phiên demo, tìm tên/mã), gắn tên người phụ trách từ profiles và chỉ hiện số dư đầu kỳ/tồn quỹ của sổ mà list_cashbook_visibility_v2 cho phép (còn lại null); Hermes cashbook_list_v1 chép đúng các bước đó, không trả số tài khoản/ngân hàng.",
+      "description": "Danh sách /finance/cashbooks (crm_read_report report=cashbooks): web đọc view accounts_with_balance (bỏ sổ ảo, bỏ mã DEMO ngoài phiên demo, tìm tên/mã), gắn tên người phụ trách từ profiles và chỉ hiện số dư đầu kỳ/tồn quỹ của sổ mà list_cashbook_visibility_v2 cho phép (còn lại null); Hermes cashbook_list_v1 chép đúng các bước đó, không trả số tài khoản/ngân hàng.",
       "web": [
         {
           "path": "src/hooks/useAccounts.ts",
           "region": "cashbook-list",
-          "sha256": "65cb98477e93f9e23b370f59088eddcb95c0212287e433f4922a4a51b1265186"
+          "sha256": "13fab09428ecea8c2acf4be5bd3755570b9d730b47b111db0e22bc7501320023"
         }
       ],
       "webCalls": [
@@ -1635,7 +1635,7 @@
     {
       "id": "cashbook-closings",
       "kind": "rpc",
-      "description": "Chốt sổ quỹ (crm_read_report report=cashbook_closings): Hermes gọi cùng list_cashbook_closings_v1 như useCashbookClosings và đọc hai mảng pending/closures theo tên khoá của PendingClosure/ConfirmedClosure, nhưng chỉ giữ sổ người hỏi nhìn thấy (chặt hơn web).",
+      "description": "Chốt sổ quỹ (crm_read_report report=cashbook_closings): Hermes gọi cùng list_cashbook_closings_v1 như useCashbookClosings và đọc hai mảng pending/closures theo tên khoá của PendingClosure/ConfirmedClosure, thêm một lớp chỉ lấy sổ người hỏi mở được. Từ 20261225115007 số đếm và chênh lệch chỉ dành cho người giữ sổ, chủ công ty, quản trị, và hai bên của lần chốt; web và Hermes cùng luật vì cùng hàm.",
       "rpc": [
         "list_cashbook_closings_v1"
       ],
@@ -1677,7 +1677,7 @@
     {
       "id": "finance-analysis-rpc",
       "kind": "rpc",
-      "description": "Phân tích tài chính (crm_read_report report=fa_type_breakdown, fa_snapshot_kpis, fa_occupancy_monthly, fa_lease_events, fa_invoice_collection): Hermes gọi cùng các RPC fa_* như useFinancialAnalysis; hạng mục thu/chi chọn fa_type_breakdown_accrual (mặc định dồn tích như FinancialAnalysisReport) hoặc fa_type_breakdown (tiền mặt).",
+      "description": "Phân tích tài chính (crm_read_report report=fa_type_breakdown, fa_snapshot_kpis, fa_occupancy_monthly, fa_lease_events, fa_invoice_collection): Hermes gọi thẳng các RPC fa_*; hạng mục thu/chi chọn fa_type_breakdown_accrual (mặc định dồn tích) hoặc fa_type_breakdown (tiền mặt). Trang web Phân tích tài chính đã gỡ 22/12/2026, web chỉ còn gọi fa_occupancy_monthly ở báo cáo Tỷ lệ lấp đầy.",
       "rpc": [
         "fa_type_breakdown_accrual",
         "fa_type_breakdown",
@@ -1686,42 +1686,10 @@
         "fa_lease_events",
         "fa_invoice_collection"
       ],
-      "web": [
-        {
-          "path": "src/hooks/useFinancialAnalysis.ts",
-          "region": "finance-analysis-rpc",
-          "sha256": "620e05eff530d6363190035802f390f9f77b1c2e358249b481e7a43b770ad5fc"
-        },
-        {
-          "path": "src/pages/reports/finance/FinancialAnalysisReport.tsx",
-          "region": "finance-analysis-rpc",
-          "sha256": "2dcb1c2108025207492ee9d2bc5d91e228cdbb00e214fd8c0ba6b7dcdf87543b"
-        }
-      ],
       "webCalls": [
         {
-          "path": "src/hooks/useFinancialAnalysis.ts",
-          "rpc": "fa_type_breakdown_accrual"
-        },
-        {
-          "path": "src/hooks/useFinancialAnalysis.ts",
-          "rpc": "fa_type_breakdown"
-        },
-        {
-          "path": "src/hooks/useFinancialAnalysis.ts",
-          "rpc": "fa_snapshot_kpis"
-        },
-        {
-          "path": "src/hooks/useFinancialAnalysis.ts",
+          "path": "src/hooks/reports/useOccupancyDashboard.ts",
           "rpc": "fa_occupancy_monthly"
-        },
-        {
-          "path": "src/hooks/useFinancialAnalysis.ts",
-          "rpc": "fa_lease_events"
-        },
-        {
-          "path": "src/hooks/useFinancialAnalysis.ts",
-          "rpc": "fa_invoice_collection"
         }
       ],
       "hermes": [
@@ -1765,18 +1733,20 @@
           "contains": "crm.fa_invoice_collection"
         }
       ],
-      "notes": "Hạng mục hạn chế (lương, cổ đông…): Hermes chỉ cho khi restricted_view phủ mọi toà, còn fa_type_breakdown của web lộ tổng cho mọi người có reports_finance.analysis (cố ý chặt hơn, không phải lệch). Hermes truyền mảng toà tường minh, web truyền undefined khi không chọn toà (normIds). Cột trả về của 5 RPC được Hermes đọc theo tên; web chỉ bọc lời gọi, không bọc phần ánh xạ cột."
+      "successorGuard": [
+        "fa_type_breakdown_accrual",
+        "fa_type_breakdown",
+        "fa_snapshot_kpis",
+        "fa_lease_events",
+        "fa_invoice_collection"
+      ],
+      "notes": "Hạng mục hạn chế (lương, cổ đông…): Hermes chỉ cho khi restricted_view phủ mọi toà, chặt hơn RPC fa_type_breakdown gốc (cố ý). Hermes truyền mảng toà tường minh. Cột trả về của 5 RPC được Hermes đọc theo tên."
     },
     {
       "id": "finance-top-expenses",
       "kind": "mirrored",
-      "description": "Top 10 khoản chi của Phân tích tài chính (crm_read_report report=top_expenses): Hermes chép bộ lọc ExpenseTab (phiếu EXPENSE, approval_status APPROVED, kqkd_amount > 0, voucher_date trong tháng, đọc dưới RLS) và cách xếp theo số tiền lấy 10.",
+      "description": "Top 10 khoản chi (crm_read_report report=top_expenses): Hermes chép bộ lọc danh sách phiếu của Thu chi (phiếu EXPENSE, approval_status APPROVED, kqkd_amount > 0, voucher_date trong tháng, đọc dưới RLS) và xếp theo số tiền lấy 10. Thẻ Top 10 khoản chi trên web đã gỡ 22/12/2026 cùng trang Phân tích tài chính.",
       "web": [
-        {
-          "path": "src/components/finance-analysis/ExpenseTab.tsx",
-          "region": "finance-top-expenses",
-          "sha256": "240b596db2c428645650fa48280f8c58854c6e376ce62836de6b0e4f05f0e05c"
-        },
         {
           "path": "src/hooks/income-expenses/queries.ts",
           "region": "finance-top-expenses",
@@ -1807,62 +1777,18 @@
           "contains": "crm.finance_analysis_top_expenses_v1"
         }
       ],
-      "notes": "Đã biết 18/10 (cố ý): web lấy 100 phiếu MỚI NHẤT của kỳ rồi mới xếp theo số tiền (sai khi tháng có hơn 100 phiếu chi), Hermes xếp trên cả kỳ rồi lấy 10; Hermes ẩn thêm phiếu hạn chế của người khác khi restricted_view không phủ mọi toà — lọc trong finance_analysis_top_expenses_v2 (p_include_restricted=false) TRƯỚC khi xếp/cắt, không lọc sau LIMIT (sửa sau review PR #208). queries.ts chỉ bọc quy tắc business_result_only → kqkd_amount > 0; deleted_at và nhánh approval_status = APPROVED của hook chưa bọc."
+      "notes": "Hermes xếp toàn kỳ theo total_amount giảm dần, voucher_date giảm dần, id tăng dần rồi lấy 10; chỉ nhận toà trong phạm vi kết nối và ẩn thêm phiếu hạn chế của người khác nếu restricted_view không phủ mọi toà trước khi xếp hạng. Danh sách Thu chi trên web giữ RLS và cho phép phiếu không gắn toà khi không lọc toà."
     },
     {
       "id": "business-performance",
       "kind": "rpc",
-      "description": "Hiệu quả kinh doanh (crm_read_report report=bp_pnl, bp_cohort, bp_cash_received, bp_categories): Hermes gọi thẳng 4 RPC business_performance_*_v1 như trang, lấy toà từ business_performance_organizations_v1 (authorized_buildings, restricted_allowed) và chỉ truyền toà được xem phiếu hạn chế; cơ sở ghi nhận ACCRUAL / VOUCHER_DATE (mặc định ACCRUAL như BusinessPerformanceReportPage).",
+      "description": "Hiệu quả kinh doanh (crm_read_report report=bp_pnl, bp_cohort, bp_cash_received, bp_categories): Hermes gọi thẳng 4 RPC business_performance_*_v1, lấy toà từ business_performance_organizations_v1 (authorized_buildings, restricted_allowed) và chỉ truyền toà được xem phiếu hạn chế; cơ sở ghi nhận ACCRUAL / VOUCHER_DATE (mặc định ACCRUAL). Trang web Trung tâm tài chính đã gỡ 22/12/2026.",
       "rpc": [
         "business_performance_organizations_v1",
         "business_performance_pnl_v1",
         "business_performance_invoice_cohort_v1",
         "business_performance_cash_received_v1",
         "business_performance_category_breakdown_v1"
-      ],
-      "web": [
-        {
-          "path": "src/hooks/reports/useBusinessPerformance.ts",
-          "region": "business-performance",
-          "sha256": "b707e36ffbdbbf5de2ed5c497d518d95bef6451a5671f864c2dbace0e2a0f977"
-        },
-        {
-          "path": "src/hooks/reports/useBusinessPerformanceGatedData.ts",
-          "region": "business-performance",
-          "sha256": "71030553beff14ecd2cfb307afb2fa7f503796323ed390f7ed2ae5033b43831c"
-        },
-        {
-          "path": "src/lib/businessPerformance.ts",
-          "region": "business-performance",
-          "sha256": "853c00b18b77fe35db98f266a9ebfa3f6bfb3801f04c5247797783a23af4e61d"
-        },
-        {
-          "path": "src/pages/reports/finance/BusinessPerformanceReportPage.tsx",
-          "region": "business-performance",
-          "sha256": "e4afe56f7cb44f8555e1aab732c9125b188aa9e19110a5caffb51e8379a46f35"
-        }
-      ],
-      "webCalls": [
-        {
-          "path": "src/hooks/reports/useBusinessPerformance.ts",
-          "rpc": "business_performance_organizations_v1"
-        },
-        {
-          "path": "src/hooks/reports/useBusinessPerformance.ts",
-          "rpc": "business_performance_pnl_v1"
-        },
-        {
-          "path": "src/hooks/reports/useBusinessPerformanceGatedData.ts",
-          "rpc": "business_performance_invoice_cohort_v1"
-        },
-        {
-          "path": "src/hooks/reports/useBusinessPerformanceGatedData.ts",
-          "rpc": "business_performance_cash_received_v1"
-        },
-        {
-          "path": "src/hooks/reports/useBusinessPerformanceGatedData.ts",
-          "rpc": "business_performance_category_breakdown_v1"
-        }
       ],
       "hermes": [
         {
@@ -1893,7 +1819,14 @@
           "contains": "crm.business_performance_category_breakdown_v1"
         }
       ],
-      "notes": "Hermes gọi các RPC theo VỊ TRÍ tham số (tổ chức, cơ sở/tháng, ngày, mảng toà) và gửi cả mảng toà một lượt, web chia pnl thành lô PNL_RPC_BUILDING_BATCH_SIZE; category_breakdown Hermes gọi từng toà một; bp_pnl Hermes bỏ toà ảo (is_virtual). RPC \"tất cả hoặc không\" (42501) nên Hermes chỉ gửi toà restricted_allowed ∩ restricted_view của kết nối: không còn toà nào ⇒ 42501 như web, không có toà thật ⇒ no_building_scope. Phần web đọc cột của từng RPC (parse*Row) chưa có marker."
+      "successorGuard": [
+        "business_performance_organizations_v1",
+        "business_performance_pnl_v1",
+        "business_performance_invoice_cohort_v1",
+        "business_performance_cash_received_v1",
+        "business_performance_category_breakdown_v1"
+      ],
+      "notes": "Hermes gọi các RPC theo VỊ TRÍ tham số (tổ chức, cơ sở/tháng, ngày, mảng toà) và gửi cả mảng toà một lượt; category_breakdown gọi từng toà một; bp_pnl bỏ toà ảo (is_virtual). RPC \"tất cả hoặc không\" (42501) nên Hermes chỉ gửi toà restricted_allowed ∩ restricted_view của kết nối: không còn toà nào ⇒ 42501, không có toà thật ⇒ no_building_scope."
     },
     {
       "id": "shareholder-profit",
@@ -2059,19 +1992,7 @@
     {
       "id": "finance-payment-schedule",
       "kind": "mirrored",
-      "description": "Lịch thanh toán (/reports/finance/payment-schedule): hoá đơn chưa huỷ hạn ≤ hôm nay+365, gộp theo phòng, đến ngày = hạn xa nhất, khách của hoá đơn đầu (crm_read_report report=payment_schedule).",
-      "web": [
-        {
-          "path": "src/hooks/reports/financeReports.ts",
-          "region": "finance-payment-schedule",
-          "sha256": "98442b19e8182fe73d4abf3d6580bbd38a98d07999df56bb17273bf4d7ba8e3d"
-        },
-        {
-          "path": "src/pages/reports/finance/PaymentScheduleReport.tsx",
-          "region": "finance-payment-schedule",
-          "sha256": "8d190fd651e1a5b19364d611a8d0d3b7518930a1e6b5ddad6a3c02d651f72326"
-        }
-      ],
+      "description": "Hermes đọc lịch thanh toán theo phòng từ SQL (crm_read_report, payment_schedule).",
       "hermes": [
         {
           "sql": "public.finance_payment_schedule_v1"
@@ -2088,32 +2009,28 @@
           "contains": "crm.finance_payment_schedule_v1"
         }
       ],
-      "notes": "Web phân trang đủ (fetchAllRows, sắp due_date,id — #209); Hermes đọc đủ trong SQL cùng thứ tự due_date,id, trả ≤2000 phòng."
+      "sql": [
+        {
+          "function": "public.finance_payment_schedule_v1",
+          "sha256": "141168b0402232eb437cd22999a058ae811e89a4be0f520972ce40b28aa543fe"
+        }
+      ]
     },
     {
       "id": "finance-overpayment",
       "kind": "rpc",
-      "description": "Tiền thừa (/reports/finance/overpayment): hoá đơn đã thu > tổng (kể cả đã huỷ như web) + tổng RPC get_overpayment_summary (report=overpayment).",
+      "description": "Hermes đọc hoá đơn thu thừa và tổng theo toà từ SQL (crm_read_report, overpayment).",
       "rpc": [
         "get_overpayment_summary"
-      ],
-      "web": [
-        {
-          "path": "src/hooks/reports/financeReports.ts",
-          "region": "finance-overpayment",
-          "sha256": "874782848739aadf96b4006284501a9e1770bcd4b18a68e463cf4ae0f11b7d80"
-        }
-      ],
-      "webCalls": [
-        {
-          "path": "src/hooks/reports/financeReports.ts",
-          "rpc": "get_overpayment_summary"
-        }
       ],
       "sql": [
         {
           "function": "public.get_overpayment_summary",
           "sha256": "091812fab6905395c86b8a10cfe7fbcb1b93f36848f1d96aa6250f813fb857bd"
+        },
+        {
+          "function": "public.finance_overpayment_invoices_v1",
+          "sha256": "8d3d7e2a9fea3f67298c02a5b4ea5f2d4175b470abf6904f7339badfb87a0ea4"
         }
       ],
       "hermes": [
@@ -2132,6 +2049,9 @@
           "path": "infra/hermes-broker/wave2-a-contract.mjs",
           "contains": "crm.finance_overpayment_invoices_v1"
         }
+      ],
+      "successorGuard": [
+        "get_overpayment_summary"
       ]
     },
     {
@@ -2142,7 +2062,7 @@
         {
           "path": "src/hooks/useCollectionReport.ts",
           "region": "thu-tien-collection",
-          "sha256": "6b5631eabf33cae85d22f50a26c0b8ae116b71aaf2d82e1647d4dd7479079b52"
+          "sha256": "012430171fff7bd5f3bf5b2429e561fff3f5d77f6ca49babf5e628d1a3ea96c3"
         },
         {
           "path": "src/pages/ThuTien.tsx",
@@ -2157,7 +2077,7 @@
         {
           "path": "src/hooks/useInvoiceCollectors.ts",
           "region": "thu-tien-collection",
-          "sha256": "6c67a87ca0b6d7ba56e8f0dedd3f7e69e0661f2a63f116531aa732deec8d48a4"
+          "sha256": "5ad8f1fce6325d0b905502dbc613d3b57ad90943cc76149744eb6c464bd3c008"
         }
       ],
       "hermes": [
@@ -2222,7 +2142,7 @@
         {
           "path": "src/hooks/useDeposits.ts",
           "region": "deposit-reservation-vouchers",
-          "sha256": "e3e8a0d2dd2f41b10aa08c5d4df2c53f7b6a5bdf558703439331f828a2a4a2e3"
+          "sha256": "42bca14e60f434177bda4424c121b24e6577afe78f9b8b4a537b3c1577075dff"
         },
         {
           "path": "src/hooks/useReservationHoldDeadlines.ts",
@@ -2396,7 +2316,7 @@
         {
           "path": "src/pages/payments/RefundLogPage.tsx",
           "region": "cashbook-change-ledger",
-          "sha256": "bb0d52fe25402ccb0f452749db5adac2fe2e34692e15dde25b0618cd1347e498"
+          "sha256": "2f5a63a40fbd0b3e40d7a1e709ef1c28dff493c361bf52454d392d904edc8371"
         }
       ],
       "hermes": [
@@ -2563,7 +2483,7 @@
       "sql": [
         {
           "function": "public.get_public_available_rooms",
-          "sha256": "fa80e4a757e9fb012d6316ebb8e8c66bae0e702fad465026f7784007a1a5f375"
+          "sha256": "2996e67ad9fc9f0fd2c6dfb17c2a1f76756add11226a6d60db37eea50420117a"
         }
       ],
       "hermes": [
@@ -2590,7 +2510,7 @@
           "contains": "hermes_available_rooms_page_v1"
         }
       ],
-      "notes": "Bản chép thứ tư của trang Sale (R1 thiết kế B3); hướng sạch dài hạn là trích lõi dùng chung và đổi get_public_available_rooms thành wrapper (PR riêng). Khối admission so với FAST và các vị từ chép từ get_public_available_rooms ở infra/hermes-broker/available-rooms-page-parity.test.mjs; parity với oracle thật trên PG17 ở infra/hermes-broker/available-rooms-page-sql.test.mjs. LỆCH ĐÃ BIẾT (R7): tìm tên tòa SQL dùng lower() theo lc_ctype của database, connector legacy dùng toLowerCase() Unicode; chưa đo trên production. Timed policy 21/10: forward migration 20261021072345 chỉ đổi sale_note bằng canonical active text [start,end), giữ bound 241; admission/filter/sort/page giữ nguyên từng byte. Actual local PG so public/legacy/page và production JS projection ACTIVE/SCHEDULED/EXPIRED/CANCELLED, long text, scope/revoke: scripts/test-hermes-sale-policy-parity-local.mjs. Display vẫn rút gọn 240 ký tự, không hứa đầy đủ toàn văn. «Phòng trống» đợt 3 (06/12/2026, 20261206133450): get_public_available_rooms chỉ rút gọn phòng ĐÃ THUÊ (khoá sơ đồ tầng), bỏ areas/area_ids và không ghép lớp chính sách cho phòng đã thuê; vị từ chọn trang và phòng còn chào giữ nguyên từng khoá ⇒ hàm trang Hermes không đổi, chỉ ghi lại hash."
+      "notes": "Bản chép thứ tư của trang Sale (R1 thiết kế B3); hướng sạch dài hạn là trích lõi dùng chung và đổi get_public_available_rooms thành wrapper (PR riêng). Khối admission so với FAST và các vị từ chép từ get_public_available_rooms ở infra/hermes-broker/available-rooms-page-parity.test.mjs; parity với oracle thật trên PG17 ở infra/hermes-broker/available-rooms-page-sql.test.mjs. LỆCH ĐÃ BIẾT (R7): tìm tên tòa SQL dùng lower() theo lc_ctype của database, connector legacy dùng toLowerCase() Unicode; chưa đo trên production. Timed policy 21/10: forward migration 20261021072345 chỉ đổi sale_note bằng canonical active text [start,end), giữ bound 241; admission/filter/sort/page giữ nguyên từng byte. Actual local PG so public/legacy/page và production JS projection ACTIVE/SCHEDULED/EXPIRED/CANCELLED, long text, scope/revoke: scripts/test-hermes-sale-policy-parity-local.mjs. Display vẫn rút gọn 240 ký tự, không hứa đầy đủ toàn văn. «Phòng trống» đợt 3 (soạn 06/12/2026, file 20261227032038 áp sau 20261221022531): get_public_available_rooms chỉ rút gọn phòng ĐÃ THUÊ (khoá sơ đồ tầng), bỏ areas/area_ids và không ghép lớp chính sách cho phòng đã thuê; vị từ chọn trang và phòng còn chào giữ nguyên từng khoá ⇒ hàm trang Hermes không đổi, chỉ ghi lại hash. Thân này cũng chép nguyên văn hai phép thay của 20261221022531 (image_terms của toà, lọc dịch vụ điện theo công ty) mà file đó vá bằng pg_get_functiondef nên trước đây phép so hash không thấy; 20261221022531 không vá hermes_available_rooms_page_v1 (trang Hermes không có image_terms, elec_rate chưa lọc theo công ty) — lệch có từ 20261221022531, không do đợt 3."
     },
     {
       "id": "receivables-fast-read",

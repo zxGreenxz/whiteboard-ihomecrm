@@ -9,6 +9,10 @@ import {
 export const PROFIT_LEDGER_SUBJECT_KINDS = ['SHAREHOLDER', 'MANAGER'] as const;
 export type ProfitLedgerSubjectKind = (typeof PROFIT_LEDGER_SUBJECT_KINDS)[number];
 
+/** Trạng thái phiếu mà cửa lập phiếu trả về: chưa chi, hoặc máy chủ đã chi luôn. */
+export const LEDGER_PAYOUT_STATES = ['PENDING_APPROVAL', 'POSTED'] as const;
+export type LedgerPayoutState = (typeof LEDGER_PAYOUT_STATES)[number];
+
 export const LEDGER_BALANCE_STATUSES = ['OWED', 'SETTLED', 'ADVANCE'] as const;
 /** OWED: công ty còn nợ (số dư > 0) · SETTLED: = 0 · ADVANCE: đang tạm ứng (< 0). */
 export type LedgerBalanceStatus = (typeof LEDGER_BALANCE_STATUSES)[number];

@@ -1,0 +1,46 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "e2e-fleet",
+  "jwtCases": 0,
+  "status": "passed",
+  "commit": "502fac203fbc391880c8faa8424b9b09c2e2a33c",
+  "fleetTree": "97a10ea860e6f2b58979709c6b849419f070a854",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "502fac203fbc391880c8faa8424b9b09c2e2a33c",
+  "actor": {
+    "gitUser": "zxGreenxz",
+    "agent": "claude"
+  },
+  "reportSha256": "a08e71cf45f9e0c82c8866efe1ebb4df67b4169dabc04b4cd03bb1096e5da1df",
+  "runner": {
+    "node": "v22.20.0",
+    "playwright": "1.61.1"
+  },
+  "runId": "c5b47fcb-80d2-4d9c-bdd4-846989dd7659",
+  "startedAt": "2026-12-22T09:37:52.632Z",
+  "completedAt": "2026-12-22T09:47:04.489Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/contract-settlement-screen.spec.ts",
+      "tests": 2,
+      "passed": 2,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    {
+      "file": ".e2e-fleet/specs/salary-commission-manager.spec.ts",
+      "tests": 3,
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}

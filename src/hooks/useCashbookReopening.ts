@@ -48,7 +48,7 @@ export const useReopenCashbook = () => {
       for (const key of [
         ['cashbook-reopening'], ['cashbook-closings'], ['cashbook-closing-blockers'],
         ['cashbook-closing-monthly'], ['cashbook-balance-as-of'], ['accounts-with-balance'],
-        ['accounts'], ['cash-book-summary'], ['cash-flow-by-day'], ['settlement-report'], ['income-expenses'],
+        ['accounts'], ['cash-flow-by-day'], ['settlement-report'], ['income-expenses'],
       ]) void qc.invalidateQueries({ queryKey: key });
       toast.success(`Đã ghi nhận mở khóa sổ ${input.cashbookName || ''}. Danh sách sẽ cập nhật trạng thái mới nhất.`);
     },

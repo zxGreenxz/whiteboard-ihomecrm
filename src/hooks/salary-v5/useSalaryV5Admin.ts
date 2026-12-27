@@ -38,6 +38,7 @@ export interface InspectionSessionRow {
   session_date: string;
   started_at: string | null;
   ended_at: string | null;
+  start_geofence_status: string | null;
   dwell_seconds: number | null;
   condition_note: string | null;
   fail_reasons: string[] | null;
@@ -55,6 +56,12 @@ export interface InspectionPhotoRow {
   distance_m: number | null;
   geofence_status: string | null;
   exif_time: string | null;
+  /** Giờ máy chủ nhận ảnh. */
+  created_at?: string | null;
+  /** Kết quả so giờ chụp (migration 20261218092123); thiếu khi máy chủ chưa lên bản đó. */
+  time_check?: string | null;
+  time_suspect?: boolean | null;
+  time_skew_seconds?: number | null;
 }
 
 export interface LockAssertRow {
@@ -148,7 +155,7 @@ export function useV5InspectionLog(dateFrom: string, dateTo: string) {
       const { data, error } = await supabase
         .from("inspection_sessions")
         .select(
-          "id, user_id, building_id, type, status, session_date, started_at, ended_at, dwell_seconds, condition_note, fail_reasons, photos_count, buildings(name)",
+          "id, user_id, building_id, type, status, session_date, started_at, ended_at, start_geofence_status, dwell_seconds, condition_note, fail_reasons, photos_count, buildings(name)",
         )
         .gte("session_date", dateFrom)
         .lte("session_date", dateTo)
@@ -179,9 +186,11 @@ export function useV5SessionPhotos(sessionId: string, enabled: boolean) {
     meta:{label:"vận hành lương",errorDisplay:"inline"},
     enabled,
     queryFn: async (): Promise<InspectionPhotoRow[]> => {
+      // `*` thay cho danh sách cột: cột giờ chụp mới (time_check…) có thì lấy, máy chủ chưa lên bản
+      // có cột đó thì không lỗi 400 — màn vẫn hiện ảnh như cũ.
       const { data, error } = await supabase
         .from("inspection_photos")
-        .select("id, slot, storage_path, lat, lng, distance_m, geofence_status, exif_time")
+        .select("*")
         .eq("session_id", sessionId)
         .order("slot");
       if (error) throw error;
@@ -258,6 +267,7 @@ export function useV5SetConfig() {
         ? !!actual && typeof actual === 'object' && Object.entries(expected).every(([key,value])=>matches((actual as Record<string,unknown>)[key],value))
         : actual === expected;
       if (patch.system_v5 && !matches(data.system_v5,patch.system_v5)) throw new TypeError('Unconfirmed salary configuration change');
+      if (patch.coverage_v5 && !matches((data as Record<string,unknown>).coverage_v5,patch.coverage_v5)) throw new TypeError('Unconfirmed salary configuration change');
       return data;
     },
     onSuccess: () => {
@@ -287,23 +297,6 @@ export function useV5Verdict() {
       qc.invalidateQueries({ queryKey: ["v5-lock-assert"] });
       toast.success(args.confirm ? `Đã hủy công ngày ${args.date} và cập nhật mốc thưởng tháng.` : `Đã xác nhận ngày ${args.date} hợp lệ và trả lại công.`);
     },
-  });
-}
-
-export function useV5ApplyLock(month: string) {
-  const qc=useQueryClient();
-  return useMutation({
-    mutationFn: async () => {
-      const { data, error } = await supabase.rpc("v5_apply_lock_adjustments", { p_month: month });
-      if (error) throw error;
-      if(!data||typeof data!=='object'||!('staff_applied' in data)||!Number.isInteger(data.staff_applied)||Number(data.staff_applied)<0||!('month' in data)||data.month!==month)throw new TypeError('Unconfirmed salary application result');
-      return {staff_applied:Number(data.staff_applied)};
-    },
-    onSuccess: (d) => {
-      qc.invalidateQueries({queryKey:['manager-salary']});qc.invalidateQueries({queryKey:['v5-lock-assert']});
-      toast[d.staff_applied ? 'success' : 'info'](d.staff_applied ? `Đã cập nhật tiền chuyên cần và chuỗi vào bảng lương của ${d.staff_applied} nhân viên tháng ${month.slice(5,7)}/${month.slice(0,4)}.` : 'Không có nhân viên cần ghi tiền vào bảng lương trong tháng này.');
-    },
-    onError: (error) => toast.error(salarySettingsErrorMessage(error,"ghi tiền chuyên cần và chuỗi vào bảng lương")),
   });
 }
 

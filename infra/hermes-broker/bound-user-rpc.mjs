@@ -1,3 +1,4 @@
+import { WEB_PERMISSION_BYTES } from './authorization-size.mjs';
 import { BrokerError, actionRejected } from './broker.mjs';
 const fail = code => { throw new BrokerError(code); };
 const record = value => value !== null && typeof value === 'object' && [Object.prototype, null].includes(Object.getPrototypeOf(value));
@@ -7,15 +8,15 @@ function jwt(value) {
   if (typeof value !== 'string' || value.length > 16384 || !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(value)) return false;
   try { const claims = JSON.parse(Buffer.from(value.split('.')[1], 'base64url')); return record(claims) && claims.role === 'authenticated' && id(claims.sub) && id(claims.session_id); } catch { return false; }
 }
-async function json(response, signal) {
+async function json(response, signal, limit) {
   if (response.redirected || !response.body || !/^application\/json(?:\s*;|$)/i.test(response.headers.get('content-type') ?? '') ||
-    Number(response.headers.get('content-length')) > 131072) { await response.body?.cancel().catch(() => {}); fail('backend_unavailable'); }
+    Number(response.headers.get('content-length')) > limit) { await response.body?.cancel().catch(() => {}); fail('backend_unavailable'); }
   const reader = response.body.getReader(), chunks = []; let length = 0, cancelled;
   const stop = () => cancelled ??= reader.cancel().catch(() => {});
   signal.addEventListener('abort', stop, { once: true });
   try {
     while (true) { signal.throwIfAborted(); const part = await reader.read(); signal.throwIfAborted(); if (part.done) break;
-      length += part.value.byteLength; if (length > 131072) fail('response_too_large'); chunks.push(part.value); }
+      length += part.value.byteLength; if (length > limit) fail('response_too_large'); chunks.push(part.value); }
     return JSON.parse(new TextDecoder('utf8', { fatal: true }).decode(Buffer.concat(chunks)));
   } finally { signal.removeEventListener('abort', stop); await stop(); reader.releaseLock(); }
 }
@@ -40,7 +41,7 @@ export function createBoundUserRpcTransport({ url, publishableKey, fetch: reques
       const response = await request(new URL(`/rest/v1/rpc/${name}`, endpoint).href, { method: 'POST', redirect: 'error', signal,
         headers: { ...(clientInfo ? { 'x-client-info': clientInfo } : {}), apikey: publishableKey, authorization: `Bearer ${accessToken}`, 'content-type': 'application/json', 'content-profile': 'public', 'accept-profile': 'public' }, body: JSON.stringify(args) });
       if (signal.aborted) { await response.body?.cancel().catch(() => {}); fail('timeout'); }
-      const data = await json(response, signal);
+      const data = await json(response, signal, ['hermes_web_capabilities_v1', 'hermes_action_capabilities_v1'].includes(name) ? WEB_PERMISSION_BYTES : 131072);
       const error = exact(data, ['code', 'message', 'details', 'hint']) && typeof data.code === 'string' && typeof data.message === 'string' &&
         [data.details, data.hint].every(v => v === null || typeof v === 'string');
       const transient = action && error && ['40001', '40P01', '55P03', '57014'].includes(data.code);

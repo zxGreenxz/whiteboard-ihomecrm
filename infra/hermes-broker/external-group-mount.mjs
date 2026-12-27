@@ -3,7 +3,7 @@ import { createGroupRoomPreviewService } from './group-room-preview.mjs';
 import { createRoomReadService, createSupabaseRoomReads } from './room-read-service.mjs';
 import { GROUP_DIRECTORY_TOOL, GROUP_PREVIEW_TOOL, GROUP_SEND_TOOL, GROUP_SEND_STATUS_TOOL,
   groupDirectoryResponse, groupSendStatusResponse, groupPreviewIntent } from './group-preview-mount.mjs';
-import { BrokerError } from './broker.mjs';
+import { BrokerError } from './broker-error.mjs';
 import { REQUEST_ID_GUIDANCE, REQUEST_ID_PROPERTY } from './request-id-contract.mjs';
 
 export const EXTERNAL_GROUP_TOOLS = Object.freeze([

@@ -1,7 +1,8 @@
+import { fitsAuthorization } from './authorization-size.mjs';
 import { permissionShape, connectionPermissionSettings } from './connection-permissions.mjs';
 import { DurableConnectionStoreError } from './durable-connection-store.mjs';
 import { createHash } from 'node:crypto';
-import { BrokerError } from './broker.mjs';
+import { BrokerError } from './broker-error.mjs';
 import { validateSessionMaterial } from './session-crypto.mjs';
 import { authorityRequestEntries, BROKER_AUTHORITY } from './authority-request-scope.mjs';
 import { AUTHORITY_CONTEXT_CACHE, authorityContextKey, forgetsAuthorityContext } from './authority-context-cache.mjs';
@@ -39,9 +40,9 @@ function permissionScopes(value, grants) {
     buildingIds: list(value[key].buildingIds, uuid), cashbookIds: list(value[key].cashbookIds, uuid),
   }]));
 }
-function copyBounded(value) {
+function copyBounded(value, authorization = false) {
   try {
-    if (Buffer.byteLength(JSON.stringify(value)) > 131072) malformed();
+    if (authorization ? !fitsAuthorization(value) : Buffer.byteLength(JSON.stringify(value)) > 131072) malformed();
     return structuredClone(value);
   } catch { malformed(); }
 }
@@ -76,7 +77,7 @@ function verifiedSession(value, expected, material, now) {
       value.expiresAt !== material.expiresAt) fail('unauthorized');
 }
 function authorization(value, before, now) {
-  const current = copyBounded(value), { connection: row, membership } = before;
+  const current = copyBounded(value, true), { connection: row, membership } = before;
   if (!record(current) || !uuid(current.userId) || typeof current.isSuperadmin !== 'boolean' ||
       typeof current.epoch !== 'string' || current.epoch.length < 1 || current.epoch.length > 256) malformed();
   const activeOrganizations = list(current.activeOrganizationIds, uuid);
@@ -128,12 +129,13 @@ function authorization(value, before, now) {
  * authorization are read concurrently; their checks keep the sequential order.
  *
  * Optional contextCache (authority-context-cache.mjs): a call whose options carry
- * AUTHORITY_CONTEXT_CACHE (only authenticate/tools/list and the host renewal lane)
- * may reuse the last CRM authorization read (auth.readAuthorization) of the same
- * token while the joined store snapshot (minus token expiry) is unchanged and the
- * entry is younger than its TTL. The store snapshot is still read twice, the
+ * AUTHORITY_CONTEXT_CACHE (the broker, its services and the host renewal lane; not
+ * group preview/send) may reuse the last CRM authorization read
+ * (auth.readAuthorization) of the same token while the permission-bearing part of the
+ * joined store snapshot is unchanged (authorityContextKey: not the token expiry, nor
+ * the session revision/expiry) and the entry is younger than its TTL. The store snapshot is still read twice, the
  * envelope opened and the Auth session verified on every call; all checks below
- * run on the reused value. Calls without the flag (tools/call, services) always
+ * run on the reused value. Calls without the flag always
  * read CRM authorization and refresh the entry after a fully successful build.
  * unauthorized/forbidden/context_changed seen here drop the token's entry.
  */
@@ -164,6 +166,30 @@ export function createDurableAuthority({ connectionStore, crypto, auth, clock = 
     if (!contextCache || !(error instanceof BrokerError) || !forgetsAuthorityContext(error)) return;
     if (error.code === 'unauthorized') contextCache.discardDigest(tokenDigest); else contextCache.forgetDigest(tokenDigest);
   };
+  // Only identical, explicitly cacheable misses can share a CRM read. The
+  // store snapshots, session verification and deadlines remain per caller.
+  const pendingReads = new Map();
+  function shareRead(key, signal, read) {
+    let entry = pendingReads.get(key);
+    if (!entry) {
+      const controller = new AbortController();
+      const done = () => {
+        if (pendingReads.get(key) === entry) pendingReads.delete(key);
+      };
+      const promise = Promise.resolve().then(() => read(controller.signal)).finally(done);
+      entry = { controller, promise, done, consumers: 0 };
+      pendingReads.set(key, entry);
+    }
+    entry.consumers++;
+    // bounded aborts the inner signal on every exit, including Auth failure.
+    signal.addEventListener('abort', () => {
+      if (--entry.consumers === 0) {
+        entry.done();
+        entry.controller.abort();
+      }
+    }, { once: true });
+    return entry.promise;
+  }
   async function bounded(signal, operation) {
     if (!(signal instanceof AbortSignal)) malformed();
     if (signal.aborted) malformed();
@@ -217,9 +243,10 @@ export function createDurableAuthority({ connectionStore, crypto, auth, clock = 
       try { material = validateSessionMaterial(crypto.open(before.session.envelope, before.session.binding)); }
       catch { malformed(); }
       if (material.expiresAt <= now() || material.expiresAt !== before.session.expiresAt) fail('unauthorized');
-      // The remembered CRM read is bound to every stored field except the token's
-      // own expiry (renewal moves it); a changed epoch, session revision, binding,
-      // membership version or policy is a different key and reads CRM again.
+      // The remembered CRM read is bound to every stored field that carries a
+      // permission: a changed epoch, credential, binding, membership version or
+      // policy is a different key and reads CRM again. A token renewal or a
+      // provider refresh of the same session changes no permission.
       const cacheKey = contextCache && contextCache.ttlMs > 0 ? authorityContextKey(before) : undefined;
       const remembered = reuse && cacheKey ? contextCache.lookup(tokenDigest, cacheKey) : undefined;
       const cacheMark = cacheKey && remembered === undefined ? contextCache.mark() : undefined;
@@ -227,9 +254,11 @@ export function createDurableAuthority({ connectionStore, crypto, auth, clock = 
       // start together, but are awaited in the sequential order: an Auth
       // rejection is returned at once and leaving bounded() aborts the CRM read.
       const verifying = Promise.resolve().then(() => auth.verifySession({ accessToken: material.accessToken, signal: innerSignal }));
+      const readGrants = signal => auth.readAuthorization({ accessToken: material.accessToken, userId: before.connection.userId,
+        organizationId: before.connection.organizationId, signal });
       const reading = remembered !== undefined ? Promise.resolve(remembered)
-        : Promise.resolve().then(() => auth.readAuthorization({ accessToken: material.accessToken, userId: before.connection.userId,
-          organizationId: before.connection.organizationId, signal: innerSignal }));
+        : reuse && cacheKey ? shareRead(JSON.stringify([tokenDigest, cacheKey, cacheMark, digest(material.accessToken)]), innerSignal, readGrants)
+        : Promise.resolve().then(() => readGrants(innerSignal));
       void reading.catch(() => {});
       const verified = await verifying; check();
       verifiedSession(verified, before.session.binding, material, now());
@@ -253,9 +282,8 @@ export function createDurableAuthority({ connectionStore, crypto, auth, clock = 
       effective, policyEpoch, isSuperadmin: current.isSuperadmin, assistantScopeIds,
       scopesByPermission: current.scopesByPermission, contextVersion });
       // Only a CRM read that passed every check above is remembered (or refreshed),
-      // never longer than the provider session behind it, and never if any entry
-      // was forgotten while this read was in flight.
-      if (cacheKey && remembered === undefined) contextCache.remember(tokenDigest, cacheKey, live, material.expiresAt, cacheMark);
+      // and never if any entry was forgotten while this read was in flight.
+      if (cacheKey && remembered === undefined) contextCache.remember(tokenDigest, cacheKey, live, cacheMark);
       issued.add(result); return result;
     }).catch(error => { forgetOn(tokenDigest, error); throw error; });
     if (broker) offer(tokenDigest, { kind: 'resolved', result: pending });

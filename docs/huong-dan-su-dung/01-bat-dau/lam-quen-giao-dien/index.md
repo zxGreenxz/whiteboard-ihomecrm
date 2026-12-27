@@ -1,7 +1,7 @@
 ---
 title: "Làm quen giao diện"
 description: "Bố cục desktop/mobile, nhóm điều hướng, bộ lọc và quan hệ giữa menu, capability và phạm vi dữ liệu."
-routes: ["/", "/dashboard"]
+routes: ["/", "/bang-chinh"]
 permissions: []
 viewport: desktop
 audience: [tat-ca]
@@ -14,7 +14,7 @@ status: published
 
 # Làm quen giao diện
 
-Sau đăng nhập, máy tính mở **Bảng tin** tại `/`; điện thoại mở **màn hình chính dạng lưới biểu tượng** tại `/`, còn Bảng tin trên điện thoại nằm ở `/dashboard`. Giao diện chỉ hiện menu/ô chức năng khớp capability, trong khi dữ liệu bên trong tiếp tục được lọc độc lập theo phạm vi và RLS.
+Sau khi đăng nhập, máy tính mở **Bảng chính** và điện thoại mở **lưới chức năng**. Các mục bạn thấy phụ thuộc vào quyền và phạm vi dữ liệu được cấp.
 
 ::: info Điều kiện tiên quyết
 - Có tài khoản đăng nhập tại <https://ptcrm.vercel.app>.
@@ -27,35 +27,30 @@ Sau đăng nhập, máy tính mở **Bảng tin** tại `/`; điện thoại m�
 
 **Bước 1**: Sau khi đăng nhập, nhìn thanh bên (sidebar) ở mép trái.
 
-![Bảng tin trên máy tính với thanh bên chia nhóm Theo dõi nhanh, Kênh chat, Quản lý & Vận hành, Báo cáo, Cài đặt hệ thống](./images/buoc-01-desktop.webp)
-
 Trên màn hình rộng, thanh bên mở sẵn. Màn hình hẹp hơn thì thanh bên thu về một dải biểu tượng; rê chuột vào để mở tạm. Nút ghim ở góc trên thanh bên (**Ghim sidebar mở** / **Thu gọn sidebar**, phím tắt **Ctrl/⌘ + B**) giữ lựa chọn cho tài khoản của bạn.
 
 **Bước 2**: Các nhóm hiện hành (chỉ hiện mục bạn có quyền):
 
-- **THEO DÕI NHANH** — Bảng tin, Sơ đồ toà nhà.
+- **THEO DÕI NHANH** — Bảng chính, Sơ đồ toà nhà.
 - **KÊNH CHAT** — Chat Zalo.
 - **QUẢN LÝ & VẬN HÀNH**
   - **Danh mục dữ liệu**: Toà nhà, Căn hộ, Dịch vụ, Sale Phòng, Tài sản, Kho vật tư.
-  - **Khách hàng**: Khách hẹn, Đặt cọc, Hợp đồng, Khách hàng, Phương tiện.
-  - **Tài chính**: Ghi chỉ số, Hoá đơn, Thu tiền, Thanh toán, Thu chi, Báo chi nhanh, Chờ duyệt, Sổ quỹ, Phí cố định, Cam kết chi, Bảng lương, Ví cá nhân.
+  - **Khách hàng**: Đặt cọc, Hợp đồng, Khách hàng, Phương tiện.
+  - **Tài chính**: Ghi chỉ số, Hoá đơn, Thu tiền, Thanh toán, Thu chi, Sổ quỹ, Chi phí theo tòa, Bảng lương, Ví cá nhân.
   - Các mục đơn: **Trung tâm mạng**, **Công việc**, **Thông báo**.
-- **BÁO CÁO** — Báo cáo bất động sản; **Báo cáo tài chính**: Trung tâm tài chính, Phân tích tài chính, Tài khoản theo ngày, Dòng tiền, Báo cáo Lợi Nhuận, Lịch thanh toán, Tiền thừa, Danh sách tiền cọc.
-- **CÀI ĐẶT HỆ THỐNG** — **Cài đặt hệ thống**: Cài đặt chung, Danh mục khác, Mẫu biểu, Tổ chức, Thành viên, Mẫu vai trò, Kết nối Hermes, Quay số may mắn.
-- **TÀI KHOẢN** — Thông tin cá nhân, Gói cước.
+- **BÁO CÁO** — Báo cáo bất động sản; **Báo cáo tài chính**: Dòng tiền, Báo cáo Lợi Nhuận, Danh sách tiền cọc.
+- **CÀI ĐẶT HỆ THỐNG** — **Cài đặt hệ thống**: Cài đặt chung, Danh mục khác, Mẫu biểu, Tổ chức, Thành viên, Mẫu vai trò, Kết nối Hermes.
 
 **Bước 3**: Bấm tên một mục có mũi tên (vd **Tài chính**) để mở danh sách con. Mục chứa trang đang mở tự bung sẵn.
 
-![Thanh bên mở mục Tài chính: Ghi chỉ số, Hoá đơn, Thu tiền, Thanh toán, Thu chi, Báo chi nhanh, Chờ duyệt, Sổ quỹ…](./images/buoc-02-sidebar-tai-chinh.webp)
+Các mục **Báo chi nhanh** và **Chờ duyệt** cũ đã bỏ. Phiếu cần chi nằm ở **Thu chi**, thẻ **Chưa chi**.
 
 Menu được lọc theo capability chính xác, ví dụ `buildings.view`, `rooms.view`, `cashbooks.view`. Tên vai trò không phải gate trực tiếp và việc thấy menu không đồng nghĩa được tạo/sửa/xoá. Một số trường hợp đặc biệt:
 
-- **Chờ duyệt** luôn hiện; người không phải bước duyệt nào chỉ thấy danh sách rỗng.
-- **Thanh toán**, **Phí cố định**, **Cam kết chi** cần quyền thu tiền (`thu_tien.collect`); riêng **Cam kết chi** chỉ chủ công ty đọc/sửa được.
+- **Thanh toán** và **Chi phí theo tòa** cần quyền thu tiền (`thu_tien.collect`). Ở **Chi phí theo tòa**, chỉ chủ công ty hoặc quản trị xem và sửa được số cam kết của tháng.
 - **Bảng lương**: người không có quyền quản lý lương bấm vào sẽ mở **Lương của tôi** ở tab mới.
-- **Trung tâm tài chính** chỉ hiện khi tài khoản có công ty được xem báo cáo kết quả kinh doanh.
 
-**Bước 4**: Chân thanh bên có liên kết **FAQ**, **Lịch sử** (ghi chú phiên bản), **Hướng dẫn App**; chuông thông báo (kèm số chưa đọc); tên tài khoản (mở **Thông tin cá nhân**) và nút **Đăng xuất**. Trang thông báo đầy đủ là `/notifications`, cần `notifications.view`.
+**Bước 4**: Chân thanh bên có nút **Sắp xếp menu** để tự kéo thả, thêm, đổi tên hoặc ẩn các mục (xem [Sắp xếp menu bên trái](/06-tai-khoan/sap-xep-menu/)); liên kết **FAQ**, **Lịch sử** (ghi chú phiên bản), **Hướng dẫn App**; chuông thông báo (kèm số chưa đọc); ảnh hoặc tên của bạn (mở **Thông tin cá nhân**) và nút **Đăng xuất**. Trang thông báo đầy đủ là `/notifications`, cần `notifications.view`.
 
 **Bước 5**: Trên các trang danh sách, dùng bộ lọc toà/khu/trạng thái theo đúng UI của trang. Không có một quy tắc “mọi trang chỉ chọn một toà”: trang Căn hộ và nhiều danh sách hỗ trợ nhiều toà/khu; một số trang như Sơ đồ chỉ chọn một toà. Bộ lọc được nhớ trong tab đang dùng và bị xoá khi đăng xuất hoặc đổi tài khoản.
 
@@ -63,19 +58,25 @@ Menu được lọc theo capability chính xác, ví dụ `buildings.view`, `roo
 
 ## Giao diện điện thoại
 
-Trang `/` trên điện thoại là màn hình chính: lời chào và tên bạn, nút chuông và ảnh đại diện (mở Tài khoản), ô tìm kiếm **Tìm phòng, khách, hoá đơn…**, hai thẻ **THU THÁNG NÀY** và **CÔNG NỢ**, rồi lưới ô chức năng chia nhóm.
+Trang `/` trên điện thoại là màn hình chính: lời chào và tên bạn, nút chuông và ảnh đại diện (mở Tài khoản), ô tìm kiếm **Tìm phòng, khách, hoá đơn…**, hai thẻ **THU THÁNG NÀY** và **CÔNG NỢ**, mục **Hay dùng** và lưới ô chức năng chia nhóm.
+
+Chạm **Tìm phòng, khách, hoá đơn…** rồi gõ số phòng (ví dụ `101`), tên hoặc số điện thoại khách, hay mã hoá đơn. Nếu nhiều toà có cùng số phòng, gõ thêm tên toà. Kết quả hiện theo quyền xem của bạn. Chạm một dòng để mở chi tiết, dùng nút quay lại của trình duyệt để trở về kết quả, hoặc chạm **Huỷ** để đóng tìm kiếm.
+
+Để tìm khách, bạn chỉ cần gõ tên gọi, chẳng hạn `Hùng` hoặc `Hung`. Khách có tên ở cuối họ tên khớp trọn từ được ưu tiên hơn khách chỉ có từ đó trong họ, tên đệm hoặc một phần tên. Nếu nhiều người trùng tên, gõ thêm tên đệm như `Minh Hùng`.
+
+Chạm một căn hộ trong kết quả tìm kiếm hoặc trong danh sách **Căn hộ** đều mở cùng một màn hình. Chọn **Tổng quan**, **Khách**, **Hợp đồng**, **Tài sản** hoặc **Hoá đơn** để xem từng mục. Mũi tên **Quay lại** đưa bạn về kết quả đang tìm hoặc danh sách đã lọc.
 
 ![Màn hình chính điện thoại: thẻ Thu tháng này, Công nợ và nhóm Vận hành, Khách hàng & Hợp đồng](./images/buoc-03-mobile-home.webp)
 
-- **Vận hành** — Hôm nay, Việc của tôi, Bảng tin, Sơ đồ toà nhà, Toà nhà, Căn hộ (kèm số phòng), Khách hẹn, Công việc, Trung tâm mạng, Sale Phòng.
+- **Vận hành** — Hôm nay, Việc của tôi, Bảng chính, Sơ đồ toà nhà, Toà nhà, Căn hộ (kèm số phòng), Công việc, Trung tâm mạng, Sale Phòng.
 - **Khách hàng & Hợp đồng** — Khách hàng, Đặt cọc, Hợp đồng, Phương tiện. Ô **Đặt cọc** là lối vào duy nhất của màn Sổ cọc trên điện thoại.
-- **Tài chính** — Thu tiền, **Báo chi nhanh**, Thanh toán, Hoá đơn, Ghi chỉ số, Thu chi, Sổ quỹ, Bảng lương, Báo cáo bất động sản, BC Lợi Nhuận.
+- **Tài chính** — Thu tiền, Thanh toán, Hoá đơn, Ghi chỉ số, Thu chi, Sổ quỹ, Bảng lương, Báo cáo bất động sản, BC Lợi Nhuận.
 - **Cá nhân** — Ví cá nhân.
 - **Hệ thống** — Cài đặt chung, Tài khoản.
 
 ![Phần dưới màn hình chính điện thoại: nhóm Tài chính có ô Báo chi nhanh, nhóm Cá nhân và Hệ thống](./images/buoc-04-mobile-tai-chinh.webp)
 
-Mỗi ô được lọc bằng đúng `module.action`; vì vậy hai người cùng tên vai trò nhưng khác ngoại lệ quyền có thể thấy lưới khác nhau. Ví dụ ô **Báo chi nhanh** (`/chi-tieu` — gõ, nói hoặc chụp hoá đơn để tạo thẻ nháp phiếu chi) chỉ hiện khi có quyền tạo phiếu thu chi; ô **Thanh toán** cần quyền thu tiền.
+Mỗi ô được lọc bằng đúng `module.action`; vì vậy hai người cùng tên vai trò nhưng khác ngoại lệ quyền có thể thấy lưới khác nhau. Ví dụ ô **Thanh toán** cần quyền thu tiền.
 
 - **Hôm nay** (`/my-day`) gom việc cần làm trong ngày — xem [Việc của tôi](/02-theo-doi-nhanh/viec-cua-toi/).
 - **Việc của tôi** (`/viec-cua-toi`) là danh sách việc cá nhân, lưu trên chính thiết bị.
@@ -116,6 +117,5 @@ So sánh desktop và mobile, rồi so `demo.quanly` với `demo.ketoan`. Bạn s
 
 - [Đăng nhập](/01-bat-dau/dang-nhap/)
 - [Sandbox — Môi trường thực hành](/01-bat-dau/sandbox/)
-- [Bảng tin](/02-theo-doi-nhanh/bang-tin/)
-- [Báo chi nhanh](/03-quan-ly-van-hanh/bao-chi-nhanh/)
+- [Trang chủ](/02-theo-doi-nhanh/bang-tin/)
 - [Thêm nhân viên & phân quyền](/01-bat-dau/them-nhan-vien/)

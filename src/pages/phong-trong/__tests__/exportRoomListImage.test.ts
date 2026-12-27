@@ -2,7 +2,7 @@
 // Chạy THẬT đường vẽ ảnh (jsdom không có canvas 2D nên dùng context ghi lại lệnh vẽ).
 // Có từ 10/10/2026: một lần thay chữ hàng loạt biến colW thành tự gọi chính nó — test bảng
 // (roomListTable) vẫn xanh, còn nút "Tải ảnh" trên production chết vì tràn ngăn xếp.
-import { readFileSync } from "node:fs";
+import { drawRoomList } from "../../../../worker/lib/room-list-layout.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { drawRoomListImage } from "../exportRoomListImage";
 import { buildRoomListTable } from "../roomListTable";
@@ -47,13 +47,13 @@ describe("drawRoomListImage", () => {
         liftLabel: "Thang bộ", rooms: [room({ id: "r2", code: "401", buildingId: "b2" })] }),
     ]);
     const canvas = drawRoomListImage(table);
-    expect(canvas.width).toBe(1520 * 2);
+    expect(canvas.width).toBe(1534 * 2);
     const texts = drawn.map((d) => d.text);
-    for (const h of ["ĐỊA CHỈ", "MÃ PHÒNG", "GIÁ", "CHÍNH SÁCH SALE", "LOẠI PHÒNG", "NỘI THẤT", "TÌNH TRẠNG"]) expect(texts).toContain(h);
-    expect(texts).toEqual(expect.arrayContaining(["0923 889 880", "Nước 100k/người", "Xe free", "(thang máy)", "(thang bộ)", "0708 882 357"]));
-    expect(drawn.find((d) => d.text === "Ký 1 năm giảm 200k suốt HĐ")?.fill).toBe("#c00000");
+    for (const h of ["TÒA NHÀ", "PHÒNG", "GIÁ", "CHÍNH SÁCH SALE", "LOẠI PHÒNG", "NỘI THẤT", "TÌNH TRẠNG"]) expect(texts).toContain(h);
+    expect(texts).toEqual(expect.arrayContaining(["0923 889 880", "Nước 100k/người", "Xe free", "Thang máy", "Thang bộ", "0708 882 357"]));
+    expect(drawn.filter(d => d.fill === "#a1361b").map(d => d.text).join(" ")).toContain("Ký 1 năm giảm 200k suốt HĐ");
     // Toàn bộ chữ ô địa chỉ cùng một màu mực.
-    expect(new Set(drawn.filter((d) => /Lê Văn Thọ|Thông Tây Hội|Tân Bình/.test(d.text)).map((d) => d.fill))).toEqual(new Set(["#111111"]));
+    expect(new Set(drawn.filter((d) => /Lê Văn Thọ|Thông Tây Hội|Tân Bình/.test(d.text)).map((d) => d.fill))).toEqual(new Set(["#101f29"]));
     expect(texts.join(" ")).not.toMatch(/admin ihome|Thành phố|Hồ Chí Minh/i);
     // Khối đầu chỉ in chữ chủ gõ — không tự sinh "Điện 3.500đ/số" từ giá điện tòa.
     expect(texts.some((t) => /đ\/số/.test(t))).toBe(false);
@@ -66,13 +66,33 @@ describe("drawRoomListImage", () => {
   });
 });
 
-describe("hằng số bố cục ảnh web = worker", () => {
-  const ts = readFileSync("src/pages/phong-trong/exportRoomListImage.ts", "utf8");
-  const js = readFileSync("worker/lib/room-list-image.js", "utf8");
-  const pick = (src: string, name: string) =>
-    src.match(new RegExp(`const ${name}[^=]*= \\[([^\\]]+)\\]`))?.[1]?.replace(/["']/g, "").replace(/\s+/g, " ").trim();
-  it.each(["COLS", "HEADERS"])("%s khớp nhau", (name) => {
-    expect(pick(ts, name)).toBeTruthy();
-    expect(pick(js, name)).toBe(pick(ts, name));
+describe("Mẫu chung cho Zalo và web", () => {
+  it("hiển thị đúng mốc, tiền lẻ, nội quy và số mở cửa từ nguồn", () => {
+    const drawn = stubCanvas();
+    const table = buildRoomListTable([building({
+      hotline: "0999 111 111", phone: "0999 111 111", liftLabel: null, elecRate: 3800,
+      imageTerms: { elevator: false, water: 100000, service: 150000, tiers: [
+        { min_months: 6, max_months: 9, rate_percent: 50 }, { min_months: 10, max_months: 13, rate_percent: 65 },
+      ] },
+      salePolicy: "Điện: 3800k/kw với nhà thang máy.\nTòa khác điện 3900/kw\n3500k/kw với nhà thang bộ.\nNước: 100k/người, Phí dịch vụ: 150k/phòng\nXe Free , Wifi Free, Có máy giặt chung, Sân phơi\nTối đa 3 người, 2 xe, KHÔNG NHẬN XE ĐIỆN, Chỉ nhận nuôi mèo với phòng ban công",
+    })]);
+    drawRoomListImage(table);
+    const words = drawn.map(d => d.text.trim());
+    expect(words).toEqual(expect.arrayContaining(["Thang bộ", "Điện 3k8, Nước 100k, PDV 150k", "6–9 tháng", "10–13 tháng", "50%", "65%", "Gửi xe và Wi-Fi miễn phí"]));
+    expect(words.join(" ")).not.toMatch(/3900|3500|3800|tháng hợp đồng/);
+    expect(drawn.find(d => d.text === "0999 111 111")).toMatchObject({ fill: "#cf1026", font: expect.stringContaining("900 36px") });
+    expect(drawn.find(d => d.text === "KHÔNG NHẬN XE ĐIỆN")).toMatchObject({ fill: "#ae2718", font: expect.stringContaining("800 20px") });
+    const web = drawn.splice(0);
+    drawRoomList(table, () => document.createElement("canvas"));
+    expect(drawn).toEqual(web);
+  });
+
+  it("không gán giá hay hoa hồng mẫu cho tòa thiếu cấu hình, giữ chính sách tự nhập", () => {
+    const drawn = stubCanvas();
+    const table = buildRoomListTable([building({ elecRate: null, liftLabel: null, salePolicy:"Nhận khách theo lịch hẹn", imageTerms:null })]);
+    drawRoomListImage(table);
+    const words = drawn.map(d=>d.text).join(" ");
+    expect(words).toContain("Nhận khách theo lịch hẹn");
+    expect(words).not.toMatch(/Thang máy|Thang bộ|PDV|Hoa hồng|Điện/);
   });
 });

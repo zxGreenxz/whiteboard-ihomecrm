@@ -11,7 +11,6 @@ import { Route, StaticRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
 import type { PermissionsMap } from "@/hooks/useMyPermissions";
-import type { BusinessPerformanceOrganization } from "@/lib/businessPerformance";
 
 vi.mock("@/lib/network-center/runtime", async (importOriginal) => {
   const actual = await importOriginal<
@@ -26,6 +25,12 @@ vi.mock("@/lib/network-center/runtime", async (importOriginal) => {
   };
 });
 
+// Sidebar còn đọc công ty hiện hành để lọc lối tắt AI. Giữ nguyên phép kiểm cờ Network Center.
+vi.mock("@/contexts/OrganizationContext", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/contexts/OrganizationContext")>()),
+  useOrganization: () => ({ selectedOrganizationId: "org-a", isMultiOrg: false, isLoading: false, isError: false }),
+}));
+
 vi.mock("@/hooks/useMyPermissions", () => ({
   useMyPermissions: () => ({
     data: {
@@ -34,19 +39,6 @@ vi.mock("@/hooks/useMyPermissions", () => ({
     isLoading: false,
   }),
 }));
-
-vi.mock("@/hooks/reports/useBusinessPerformance", () => {
-  const organizations: BusinessPerformanceOrganization[] = [];
-
-  return {
-    useBusinessPerformanceOrganizations: () => ({
-      data: organizations,
-      isSuccess: true,
-      isLoading: false,
-      isError: false,
-    }),
-  };
-});
 
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ data: { id: "user-a", email: "user@example.com" } }),
@@ -67,7 +59,7 @@ vi.mock("@/integrations/supabase/client", () => ({
   },
 }));
 
-import { AppRoutes } from "@/app/routes";
+import { AppRouteTree } from "@/app/routes";
 import Sidebar from "@/components/layout/Sidebar";
 import {
   isNetworkCenterEnabled,
@@ -146,7 +138,8 @@ describe("Network Center runtime mode", () => {
     // dưới đây đi bộ trên JSX, nên nó phải nhận đúng chỗ cây route ĐANG nằm —
     // gọi App() nay chỉ trả về <AppRoutes /> chưa render, và duyệt qua đó sẽ đếm
     // ra 0 route rồi khẳng định "không có /network-center" một cách rỗng tuếch.
-    const paths = collectRoutePaths(AppRoutes());
+    // 23/12/2026: cây route nằm trong AppRouteTree, dùng chung cho app và khung nổi của Bảng chính.
+    const paths = collectRoutePaths(AppRouteTree());
     expect(paths.length, "không dựng được bảng route — phép đo hỏng").toBeGreaterThan(50);
 
     expect(paths).not.toContain("/network-center/*");

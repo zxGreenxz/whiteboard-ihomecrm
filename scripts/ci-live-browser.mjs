@@ -12,6 +12,7 @@ import { assertSuite } from './test-env/receipt.mjs';
 import { chromeBuildEnv, serveChromeBuild, validateChromeTarget } from './test-env/chrome.mjs';
 import { matKhauTest } from './test-env/hau-ky.mjs';
 import { prepareMeterWorker } from './test-env/ci-meter-worker.mjs';
+import { isVoucherActorSpec } from './ci-live-browser-fixtures.mjs';
 import { withDemoBrowserActors } from './test-env/ci-browser-actors.mjs';
 import { assertTestLease, withTestLock } from './test-env/lock.mjs';
 import { isDeferredTest } from './lib/deferred-modules.mjs';
@@ -170,7 +171,8 @@ try {
         await withDemoBrowserActors(connection,lease,async actors => {
           Object.assign(browserEnv,actors);
           await withLiveBrowserFixtures({files:groupFiles,context:connection,lease,directory:temp,env:browserEnv},run);
-        },{profitOwner:groupFiles.some(file => profitReportSpecs.has(file))});
+        },{profitOwner:groupFiles.some(file => profitReportSpecs.has(file)),
+          voucherActors:groupFiles.length===1 && isVoucherActorSpec(groupFiles[0])});
       } catch (error) {
         // Require normal lease verification and release after fixture teardown before continuing.
         if (error instanceof BrowserCaseFailure) return error;

@@ -18,12 +18,11 @@ import {
   exportTenants,
   exportContracts,
   exportInvoices,
-  exportLeads,
   exportPayments,
 } from "@/lib/excelHelpers";
 
 export type ExportEntity =
-  | "buildings" | "rooms" | "tenants" | "contracts" | "invoices" | "leads" | "payments";
+  | "buildings" | "rooms" | "tenants" | "contracts" | "invoices" | "payments";
 
 export interface ExportDatasetSpec {
   title: string;
@@ -123,18 +122,6 @@ export const EXPORT_DATASETS: Record<ExportEntity, ExportDatasetSpec> = {
         };
       }),
     run: exportInvoices as (rows: never[]) => Promise<void>,
-  },
-  leads: {
-    title: "Xuất danh sách Khách hẹn",
-    description: "Xuất toàn bộ hoặc một phần danh sách khách hẹn ra file Excel",
-    table: "leads",
-    baseSelect:
-      "id, customer_name, phone, email, source, status, appointment_date, notes, building_id, room_id, created_at",
-    relationsSelect:
-      "id, customer_name, phone, email, source, status, appointment_date, notes, building_id, room_id, created_at, room:rooms(name, building:buildings(name))",
-    orderBy: "created_at",
-    softDelete: true,
-    run: exportLeads as (rows: never[]) => Promise<void>,
   },
   payments: {
     title: "Xuất danh sách Thanh toán",

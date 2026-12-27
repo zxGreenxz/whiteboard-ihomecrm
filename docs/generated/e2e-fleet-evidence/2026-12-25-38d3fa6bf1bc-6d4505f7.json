@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "e2e-fleet",
+  "jwtCases": 0,
+  "status": "passed",
+  "commit": "38d3fa6bf1bce12e95cabcfe9b7bc13eccf072db",
+  "fleetTree": "e56d7a9b07280d742ef13f5c86d8bbec8e593561",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "38d3fa6bf1bce12e95cabcfe9b7bc13eccf072db",
+  "actor": {
+    "gitUser": "zxGreenxz",
+    "agent": "codex"
+  },
+  "reportSha256": "6bddfd8a6c1d60339954e0bb778201d25068ba191ee7751047cd7c3f553e52e0",
+  "runner": {
+    "node": "v22.20.0",
+    "playwright": "1.61.1"
+  },
+  "runId": "6d4505f7-755d-4d4b-96e2-97afe8f40528",
+  "startedAt": "2026-12-25T15:58:34.603Z",
+  "completedAt": "2026-12-25T16:00:29.064Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/my-day-morning-suggestions.spec.ts",
+      "tests": 2,
+      "passed": 2,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}

@@ -1,7 +1,7 @@
 /**
  * Môi trường đang chạy của bản build web.
  *
- * `VITE_APP_ENV=test` chỉ đặt cho Vercel Preview của nhánh `test-env` — nơi app trỏ vào
+ * `VITE_APP_ENV=test` chỉ đặt cho Cloudflare Preview của nhánh `test-env` — nơi app trỏ vào
  * project Supabase TEST (bản sao đầy đủ production, xem scripts/test-env/). Production
  * không đặt biến này. Dữ liệu hai nơi GIỐNG HỆT nhau, nên thứ duy nhất cho người dùng
  * biết mình đang ở đâu là nhãn trên màn hình — thiếu nó thì rất dễ tưởng đang thao tác

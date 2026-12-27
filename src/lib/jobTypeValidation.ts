@@ -46,6 +46,25 @@ export function getPriorityLabel(priority: IssuePriority): string {
 }
 
 // ============================================================
+// Loại việc máy sinh chưa bật
+// ============================================================
+
+/**
+ * Loại việc hệ thống TẠO MỚI cho máy sinh việc: có system_key và đang tắt (is_active = false). Công tắc đợt chưa bật thì
+ * người dùng không thấy gì đổi ⇒ loại này không hiện ở ô chọn/ô lọc loại và màn Loại công việc. Loại nhận lại («sửa»,
+ * «decor») vẫn bật nên vẫn hiện như cũ. Tên loại ở các màn hiện việc lấy qua job_types nhúng theo khoá ngoại, không qua đây.
+ */
+export function isUnreleasedSystemJobType(jobType: object): boolean {
+  const row = jobType as { system_key?: unknown; is_active?: unknown };
+  return typeof row.system_key === 'string' && row.system_key !== '' && row.is_active === false;
+}
+
+/** Loại cho ô chọn tay: bỏ loại máy chưa bật, trừ loại đang gắn với việc đang sửa (keepId) để ô vẫn hiện đúng tên. */
+export function selectableJobTypes<T extends { id: string }>(jobTypes: readonly T[], keepId?: string | null): T[] {
+  return jobTypes.filter((jobType) => jobType.id === keepId || !isUnreleasedSystemJobType(jobType));
+}
+
+// ============================================================
 // Search & Pagination Helpers
 // ============================================================
 

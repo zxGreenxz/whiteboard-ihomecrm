@@ -11,11 +11,11 @@ const KEEP_ONLY_RENT = ['dien', 'nuoc', 'internet', 'quan_ly', 've_sinh', 'cong_
 const rentRow = (buildingId: string, voucherId: string, expense: number, extra: Partial<ProfitCheckRow> = {}): ProfitCheckRow => ({
   voucherId, voucherName: `Tiền nhà ${voucherId}`, buildingId, buildingName: null, voucherDate: '2026-10-05',
   typeId: 't-rent', typeName: 'Tiền nhà', category: 'Tiền nhà', income: 0, expense,
-  countsInBusinessResult: true, approvalStatus: 'APPROVED', ...extra,
+  countsInBusinessResult: true, approvalStatus: 'APPROVED', countedInProfit: true, ...extra,
 });
 const checks = computeProfitReportChecks({
   rows: [
-    rentRow('B', 'tu-lap', 20_000_000, { approvalStatus: 'UNAPPROVED', voucherDate: '2026-09-01' }),
+    rentRow('B', 'tu-lap', 20_000_000, { approvalStatus: 'UNAPPROVED', countedInProfit: false, voucherDate: '2026-09-01' }),
     rentRow('B', 'lap-tay', 20_000_000),
   ],
   buildings: ['A', 'B'].map((id) => ({ id, name: `Toà ${id}`, hidden_fixed_expenses: KEEP_ONLY_RENT })),
@@ -32,7 +32,7 @@ describe('ProfitReportChecks', () => {
     render(<div className="ph"><ProfitReportChecks checks={checks} /></div>);
     expect(screen.getByRole('button', { name: /Thiếu chi cố định: 1 toà · ≈30tr/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Có thể trùng: 1 toà · ≈20tr/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Chờ duyệt quá 30 ngày: 1 phiếu · 20tr/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /1 phiếu chưa chi quá 30 ngày · 20tr/ })).toBeTruthy();
     expect(screen.queryByText(/Chi cố định đủ/)).toBeNull();
     expect(document.querySelector('.ph-chip--ok')).toBeNull();
   });
@@ -47,10 +47,10 @@ describe('ProfitReportChecks', () => {
     expect(onCreate).toHaveBeenCalledWith(expect.objectContaining({ buildingId: 'A', key: 'tien_nha', status: 'MISSING' }));
 
     fireEvent.click(screen.getByRole('button', { name: /Có thể trùng/ }));
-    expect(screen.getByText(/Tiền nhà tu-lap · 01\/09\/2026 · 20\.000\.000.* · chờ duyệt/)).toBeTruthy();
+    expect(screen.getByText(/Tiền nhà tu-lap · 01\/09\/2026 · 20\.000\.000.* · chưa chi/)).toBeTruthy();
     expect(screen.getByText(/Tiền nhà lap-tay/)).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: /Chờ duyệt quá 30 ngày/ }));
+    fireEvent.click(screen.getByRole('button', { name: /phiếu chưa chi quá 30 ngày/ }));
     expect(screen.getByText(/ngày phiếu 01\/09\/2026 · đã 51 ngày/)).toBeTruthy();
   });
 

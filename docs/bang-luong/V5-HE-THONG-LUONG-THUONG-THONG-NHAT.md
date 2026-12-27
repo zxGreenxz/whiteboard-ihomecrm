@@ -371,6 +371,8 @@ UI: **"Bắt đầu"** (1 chạm, auto geofence 70m — đọc config geofence h
 | 11–20 phòng | ≥5 | ≥3 vị trí | **12′** | 15–25′ | 403/405PVB, 44TL, 512TT, 331PHI, 111PVC, 417LVT, 158PVC |
 | >20 phòng | ≥7 | **≥2 tầng khác nhau** | **18′** | 25–45′ | 1392QT, 102LVT, 80DS3 |
 
+> **Đã thay 17/12/2026** ([20261217163902](../../supabase/migrations/20261217163902_kiem_tra_nha_theo_tang.sql)): đến 9 phòng 7 việc / 7 ảnh / 10′, 10–19 phòng 10 / 10 / 12′, từ 20 phòng 12 / 12 / 15′; danh sách có hành lang từng tầng + sân thượng + nhà xe, bù mục ngẫu nhiên xoay vòng; mỗi mục bắt buộc cần ảnh riêng. Chi tiết hiện hành: [17-luong-thuong.md](../he-thong/17-luong-thuong.md).
+
 - Dwell = timestamp ảnh đầu → ảnh cuối trong geofence, hệ tự đo — không ai bấm giờ; **cộng dồn các phiên cùng ngày cùng toà** (C1).
 - Fail gate báo **NGAY TẠI TOÀ**, gain-framing: *"còn 2 mục nữa là đủ công hôm nay"* — resume phiên bổ sung đến 23:59.
 - **Lằn ranh riêng tư:** ảnh chỉ KHU CHUNG + phòng TRỐNG; cấm cửa/nội thất phòng khách đang ở, cấm mặt khách.

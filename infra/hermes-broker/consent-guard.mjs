@@ -26,7 +26,8 @@
 export const CONSENT_TEXT_MAX = 300;
 export const CONSENT_CLASSES = Object.freeze(['irreversible']);
 /** Thao tác của danh mục phải kèm consentText ở lượt xác nhận: lớp irreversible, và thao tác reversible khai confirm: 'always'. */
-export const consentRequired = action => CONSENT_CLASSES.includes(action?.class) || (action?.class === 'reversible' && action?.confirm === 'always');
+export const consentRequired = action => CONSENT_CLASSES.includes(action?.class) ||
+  (action?.class === 'money' && action.rpc === 'hermes_web_action_v1') || (action?.class === 'reversible' && action?.confirm === 'always');
 // Câu tĩnh cho mục lục crm_action_list (khoá consentText của thao tác cần lời đồng ý).
 export const CONSENT_HINT = 'trường cạnh confirmToken (không trong params), bắt buộc ở lượt xác nhận: NGUYÊN VĂN tin mới nhất của người dùng (≤ 300 ký tự), ' +
   'phải là lời đồng ý rõ';

@@ -325,7 +325,7 @@ serve(async (req) => {
     const anonKey = Deno.env.get('SUPABASE_ANON_KEY');
     const vapidPublic = Deno.env.get('VAPID_PUBLIC_KEY');
     const vapidPrivate = Deno.env.get('VAPID_PRIVATE_KEY');
-    const vapidSubject = Deno.env.get('VAPID_SUBJECT') || 'mailto:admin@ptcrm.vercel.app';
+    const vapidSubject = Deno.env.get('VAPID_SUBJECT') || 'mailto:admin@chillhome.io.vn';
 
     if (!supabaseUrl || !serviceKey || !anonKey) {
       return respond({

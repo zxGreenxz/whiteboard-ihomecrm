@@ -12,7 +12,8 @@ export function useMoveOutNoticeQueue(buildingIds: string[] = [], page = 0) {
     queryKey: ['contracts', 'move-out-due', selectedOrganizationId, scope, page],
     enabled: Boolean(selectedOrganizationId),
     staleTime: 15_000,
-    refetchInterval: 60_000,
+    // Hub realtime phủ ['contracts'] và tải bù sau khi rớt kết nối. Nhịp này lo phần còn lại: sang ngày mới thì có thêm phiếu tới hạn.
+    refetchInterval: 5 * 60_000,
     refetchOnWindowFocus: true,
     queryFn: async () => {
       if (!selectedOrganizationId) throw new Error('Chưa chọn công ty.');

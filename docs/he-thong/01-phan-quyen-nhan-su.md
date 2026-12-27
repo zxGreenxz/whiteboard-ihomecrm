@@ -42,7 +42,7 @@ Fallback legacy vẫn tồn tại có chủ đích ở một số màn chưa đ�
 
 ## Approval và possession
 
-- Hạng mục `force_approval` luôn cần duyệt; phiếu chi thường từ ngưỡng owner cấu hình trở lên sinh nháp chờ duyệt.
+- Phiếu chi không còn bước duyệt (25/12/2026, công tắc `thu_chi.mot_duong.v1`): người đang giữ sổ (possession CUSTODIAN) có ảnh là chi được, vượt mức chỉ cảnh báo. `income_expenses.approve` còn dùng cho tiền chia lợi nhuận, phiếu thu đang chờ và huỷ lần bỏ cọc. Xem [20](20-phe-duyet-tai-chinh.md).
 - Maker không tự duyệt request engine. Owner emergency approve cần re-auth, reason đủ dài và audit.
 - Sổ quỹ có possession/binding; quyền `cashbooks.post` có thể yêu cầu CUSTODIAN của đúng sổ, không chỉ permission chung.
 - Off-boarding đóng binding và tăng authorization version để quyền cũ không sống tiếp.

@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "e2e-fleet",
+  "jwtCases": 0,
+  "status": "passed",
+  "commit": "ed15d82a403622814732b07e608681b66bee281b",
+  "fleetTree": "32cbf275c0a5f6742efc2e4f5b052a1cf008d315",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "ed15d82a403622814732b07e608681b66bee281b",
+  "actor": {
+    "gitUser": "zxGreenxz",
+    "agent": "claude"
+  },
+  "reportSha256": "959cac39e861789fea879f2a25939377072554604f61f7c59d5be442731b7587",
+  "runner": {
+    "node": "v22.20.0",
+    "playwright": "1.61.1"
+  },
+  "runId": "b5e02f41-e83a-4f2a-8f97-19340e83e1e2",
+  "startedAt": "2026-12-22T17:14:13.528Z",
+  "completedAt": "2026-12-22T17:18:57.264Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/retired-finance-reports.spec.ts",
+      "tests": 3,
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}

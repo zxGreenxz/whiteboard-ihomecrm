@@ -8,8 +8,25 @@ import { HikvisionClient } from "./camera/hikvisionClient.js";
 import type { CameraPollingClient, CameraSnapshot } from "./camera/types.js";
 import type { CameraConnection, CameraDeviceEvent, CameraIngest, CameraWorkerApi } from "./cameraApiTypes.js";
 import { validateCameraOrigin, type CameraCredential } from "./cameraConfig.js";
+import { CameraDelivery, DELIVERY_TICK_MS } from "./cameraDelivery.js";
 import { CameraOutbox } from "./cameraOutbox.js";
 import type { WorkerLogger } from "./domain.js";
+
+/** The running collectors are looked after this often; the assignment list is asked for less often. */
+const SUPERVISION_MS = 30_000;
+const ASSIGNMENT_REFRESH_MS = 300_000;
+
+/** The database looks for camera alerts at the start of a minute. Polling this long before it, that look sees this turn. */
+const POLL_LEAD_MS = 20_000;
+
+/**
+ * Wait until the next shared poll time: the same moment on the clock for every recorder. Their snapshots then arrive
+ * together and fit in one request. A remainder this short is a timer that fired early, not a turn.
+ */
+function untilNextPoll(intervalMs: number, now: number): number {
+  const remaining = intervalMs - (now + POLL_LEAD_MS) % intervalMs;
+  return remaining < 5000 ? remaining + intervalMs : remaining;
+}
 
 const delay = async (ms: number, signal: AbortSignal) => {
   try { await sleep(ms, undefined, { signal }); } catch (error) { if (!signal.aborted) throw error; }
@@ -37,23 +54,22 @@ export interface CameraCollector {
   client: CameraPollingClient;
   /** Absent for a vendor observed by polling only: no stream loop runs, and neither a stream gap nor a stream issue is reported. */
   openEventStream?: (signal: AbortSignal) => AsyncGenerator<CameraStreamMessage>;
-  /** Wait after a refused login before the next attempt. */
+  /** At least one poll interval and the vendor's minimum after a refused login. */
   authDeniedDelayMs: number;
-  /** Keep that wait when this process rebuilds the collector (assignment refresh), not only inside one poll loop. */
-  holdAuthDeniedAcrossRebuild: boolean;
   /** Fixed code of the first failure in the client's latest poll, when the client exposes one. */
   lastFailure?: () => CameraClientErrorCode | null;
 }
 
 /** Choose the protocol client from the enrolled vendor. An unknown vendor is refused: no client, no request. */
 export function cameraCollector(connection: CameraConnection, credential: CameraCredential): CameraCollector {
+  const intervalMs = connection.pollIntervalSeconds * 1000;
   if (connection.vendor === "HIKVISION") {
     const client = new HikvisionClient({
       baseUrl: connection.endpoint, username: credential.username, password: credential.password,
       tlsFingerprint256: credential.tlsFingerprint256, timeoutMs: connection.connectTimeoutMs, channelCount: connection.channelCount,
     });
     // These recorders lock the account and the client address after a few refused logins, for about half an hour.
-    return { client, authDeniedDelayMs: 1_800_000, holdAuthDeniedAcrossRebuild: true, lastFailure: () => client.lastFailure };
+    return { client, authDeniedDelayMs: Math.max(1_800_000, intervalMs), lastFailure: () => client.lastFailure };
   }
   // A database older than the vendor field sends none; every recorder enrolled before it speaks the Dahua protocol.
   if (connection.vendor !== undefined && connection.vendor !== "KBVISION" && connection.vendor !== "DAHUA") throw new Error("CAMERA_VENDOR_UNSUPPORTED");
@@ -63,7 +79,7 @@ export function cameraCollector(connection: CameraConnection, credential: Camera
     baseUrl: connection.endpoint, username: credential.username, password: credential.password,
     timeoutMs: connection.connectTimeoutMs, expectedChannelCount: connection.channelCount,
   });
-  return { client, openEventStream: (signal) => client.openEventStream(signal), authDeniedDelayMs: 300_000, holdAuthDeniedAcrossRebuild: false };
+  return { client, openEventStream: (signal) => client.openEventStream(signal), authDeniedDelayMs: Math.max(300_000, intervalMs) };
 }
 
 function collectorRefusal(error: unknown): string {
@@ -84,10 +100,12 @@ export function cameraBatchQuarantineReason(connectionId: string, payload: Camer
 export class CameraRuntime {
   private readonly running = new Map<string, { signature: string; controller: AbortController; done: Promise<void> }>();
   /** Earliest next login per recorder binding, kept for the life of the process. */
-  private readonly authDeniedUntil = new Map<string, number>();
+  private readonly authHolds = new Map<string, { refusedAt: number; until: number }>();
   private readonly sleep: (ms: number, signal: AbortSignal) => Promise<void>;
   private readonly now: () => number;
   private readonly collector: typeof cameraCollector;
+  private readonly delivery: CameraDelivery;
+  private assignmentsDoubted = false;
   constructor(private readonly options: {
     api: CameraWorkerApi; credentials: ReadonlyMap<string, CameraCredential>;
     stateDirectory: string; logger: WorkerLogger;
@@ -97,6 +115,11 @@ export class CameraRuntime {
     this.sleep = options.sleep ?? delay;
     this.now = options.now ?? Date.now;
     this.collector = options.collector ?? cameraCollector;
+    this.delivery = new CameraDelivery({
+      api: options.api, now: options.now ?? (() => performance.now()),
+      requestFailed: (code, recorders) => { options.logger.error("Camera telemetry delivery failed; saved batches retained", { code, recorders }); },
+      assignmentRefused: () => { this.assignmentsDoubted = true; },
+    });
   }
 
   private async recorder(connection: CameraConnection, collector: CameraCollector, signal: AbortSignal): Promise<void> {
@@ -107,7 +130,13 @@ export class CameraRuntime {
     let latest: CameraSnapshot | null = null;
     let streamLastMessage = 0;
     let gapPending = true; // Restart cannot prove coverage while the collector was stopped.
-    let authenticationDenied = false;
+    // A rebuilt collector inherits the original refusal. A change in cadence may lengthen the wait, never shorten it.
+    const inherited = this.authHolds.get(holdKey);
+    if (inherited) inherited.until = Math.max(inherited.until, inherited.refusedAt + collector.authDeniedDelayMs);
+    const denyAuthentication = () => {
+      const refusedAt = this.now();
+      this.authHolds.set(holdKey, { refusedAt, until: refusedAt + collector.authDeniedDelayMs });
+    };
     let reportedFailure: CameraClientErrorCode | null = null;
     const reportFailure = (operation: string, error: unknown) => this.options.logger.error(operation, {
       recorderId: connection.recorderId,
@@ -118,19 +147,16 @@ export class CameraRuntime {
     });
     const streamHealthy = () => streamLastMessage > 0 && Date.now() - streamLastMessage < 20_000;
     const poll = async () => {
-      if (collector.holdAuthDeniedAcrossRebuild) {
-        // A rebuilt collector inherits the rest of the wait: a new loop must not spend another login attempt.
-        const remaining = (this.authDeniedUntil.get(holdKey) ?? 0) - this.now();
-        if (remaining > 0) await this.sleep(remaining, signal);
-      }
       while (!signal.aborted) {
+        // A stream login may have been refused while the poll was waiting for the next shared time.
+        const hold = this.authHolds.get(holdKey);
+        const remaining = hold ? hold.until - this.now() : 0;
+        if (remaining > 0) { await this.sleep(remaining, signal); continue; }
         try {
           latest = await client.poll();
-          authenticationDenied = latest.status === "AUTH_DENIED";
-          if (collector.holdAuthDeniedAcrossRebuild) {
-            if (authenticationDenied) this.authDeniedUntil.set(holdKey, this.now() + collector.authDeniedDelayMs);
-            else this.authDeniedUntil.delete(holdKey);
-          }
+          if (latest.status === "AUTH_DENIED") denyAuthentication();
+          // A newer stream refusal during this poll still applies.
+          else if (hold && this.authHolds.get(holdKey) === hold) this.authHolds.delete(holdKey);
           // Name the cause once per change; the snapshot itself only carries the fixed issue codes.
           const failure = collector.lastFailure?.() ?? null;
           if (failure !== reportedFailure) {
@@ -143,15 +169,22 @@ export class CameraRuntime {
           // disk write must remain pending for the next successful observation.
           gapPending = false;
           await queue.enqueue(cameraPayload(connection, latest, streamHealthy(), includeGap ? [gap()] : [], streamed));
-        } catch (error) { gapPending = true; reportFailure("Camera observation could not be saved", error); }
-        // Slow retries after authentication refusal avoid locking an operator account.
-        await this.sleep(authenticationDenied ? collector.authDeniedDelayMs : connection.pollIntervalSeconds * 1000, signal);
+        } catch (error) {
+          if (error instanceof CameraClientError && error.code === "AUTH_DENIED") denyAuthentication();
+          gapPending = true;
+          reportFailure("Camera observation could not be saved", error);
+        }
+        const nextHold = this.authHolds.get(holdKey);
+        if (!nextHold || nextHold === hold) {
+          await this.sleep(untilNextPoll(connection.pollIntervalSeconds * 1000, this.now()), signal);
+        }
       }
     };
     const events = async (open: NonNullable<CameraCollector["openEventStream"]>) => {
       let failures = 0;
       while (!signal.aborted) {
-        if (!latest || authenticationDenied) { await this.sleep(5000, signal); continue; }
+        const hold = this.authHolds.get(holdKey);
+        if (!latest || hold) { await this.sleep(hold ? Math.max(5000, hold.until - this.now()) : 5000, signal); continue; }
         try {
           for await (const message of open(signal)) {
             streamLastMessage = Date.now(); failures = 0;
@@ -169,30 +202,35 @@ export class CameraRuntime {
           if (!signal.aborted) {
             reportFailure("Camera event stream interrupted", error);
             failures += 1;
-            if (error instanceof CameraClientError && error.code === "AUTH_DENIED") authenticationDenied = true;
+            if (error instanceof CameraClientError && error.code === "AUTH_DENIED") denyAuthentication();
           }
         } finally {
           streamLastMessage = 0;
           gapPending = true;
         }
-        await this.sleep(authenticationDenied ? collector.authDeniedDelayMs : Math.min(60_000, 5000 * 2 ** Math.min(failures, 4)), signal);
+        if (!this.authHolds.has(holdKey)) await this.sleep(Math.min(60_000, 5000 * 2 ** Math.min(failures, 4)), signal);
       }
     };
-    const delivery = async () => {
-      while (!signal.aborted) {
-        try { await queue.drain((payload) => this.options.api.ingestCamera(payload), 20, {
-          reason: (payload) => cameraBatchQuarantineReason(connection.connectionId, payload),
-          recorded: (reason) => {
-            gapPending = true;
-            this.options.logger.error("Camera batch quarantined for operator review; original evidence retained", { recorderId: connection.recorderId, reason });
-          },
-        }); }
-        catch (error) { reportFailure("Camera telemetry delivery failed; saved batches retained", error); }
-        await this.sleep(2000, signal);
-      }
-    };
+    const stopDelivery = this.delivery.add({
+      connection, queue,
+      quarantineReason: (payload) => cameraBatchQuarantineReason(connection.connectionId, payload),
+      quarantined: (reason) => {
+        gapPending = true;
+        this.options.logger.error("Camera batch quarantined for operator review; original evidence retained", { recorderId: connection.recorderId, reason });
+      },
+      failed: (code) => { this.options.logger.error("Camera telemetry delivery failed; saved batches retained", { recorderId: connection.recorderId, code }); },
+    });
     // Without an event stream there is no stream loop at all, so nothing retries a connection that cannot exist.
-    await Promise.all([poll(), ...(openEventStream ? [events(openEventStream)] : []), delivery()]);
+    try { await Promise.all([poll(), ...(openEventStream ? [events(openEventStream)] : [])]); }
+    finally { stopDelivery(); }
+  }
+
+  private async deliver(signal: AbortSignal): Promise<void> {
+    while (!signal.aborted) {
+      try { await this.delivery.tick(); }
+      catch { this.options.logger.error("Camera telemetry delivery failed; saved batches retained", { code: "CAMERA_DELIVERY_FAILED" }); }
+      await this.sleep(DELIVERY_TICK_MS, signal);
+    }
   }
 
   private async stopAll(): Promise<void> {
@@ -204,10 +242,18 @@ export class CameraRuntime {
   async run(signal: AbortSignal): Promise<void> {
     const abort = () => { for (const value of this.running.values()) value.controller.abort(); };
     signal.addEventListener("abort", abort, { once: true });
+    const delivering = this.deliver(signal);
+    let connections: CameraConnection[] = [];
+    let listedAt: number | null = null;
     try {
       while (!signal.aborted) {
         try {
-          const connections = await this.options.api.listCameraConnections();
+          const age = listedAt === null ? null : this.now() - listedAt;
+          if (age === null || age < 0 || age >= ASSIGNMENT_REFRESH_MS || this.assignmentsDoubted) {
+            this.assignmentsDoubted = false;
+            connections = await this.options.api.listCameraConnections();
+            listedAt = this.now();
+          }
           const desired = new Map(connections.map((connection) => [connection.recorderId, connection]));
           for (const [id, value] of this.running) {
             const connection = desired.get(id);
@@ -234,10 +280,11 @@ export class CameraRuntime {
         } catch {
           // Losing the assignment service is a coverage gap, not proof that every recorder is offline.
           this.options.logger.error("Camera assignments unavailable; collection suspended");
+          listedAt = null;
           await this.stopAll();
         }
-        await this.sleep(30_000, signal);
+        await this.sleep(SUPERVISION_MS, signal);
       }
-    } finally { signal.removeEventListener("abort", abort); await this.stopAll(); }
+    } finally { signal.removeEventListener("abort", abort); await this.stopAll(); await delivering; }
   }
 }

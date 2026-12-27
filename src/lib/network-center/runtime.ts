@@ -6,8 +6,8 @@ export type NetworkCenterMode = "off" | "demo" | "production";
  * 21/10/2026 (RT-OTHER-1, RT-DB-2): BỎ `network_worker_building_status`. Heartbeat
  * worker UPSERT bảng đó ~6.300 lần/ngày mà KHÔNG RPC hay màn nào đọc nó; mỗi nhịp
  * tim (~30 s) vẫn làm tab Network Center — kể cả tab ẩn — gọi lại ~21 RPC ra đúng
- * dữ liệu cũ. Bảng rời publication ở migration
- * 20261021170902_realtime_publication_toi_uu.sql. Nhịp tim từng là cơ chế tự làm
+ * dữ liệu cũ. Migration 20261021170902 vẫn giữ bảng
+ * trong publication để tương thích với các client cũ. Nhịp tim từng là cơ chế tự làm
  * tươi duy nhất sau khi rớt kết nối; nay việc đó do bắt kịp của subscribeResilient
  * (src/lib/network-center/realtimeSync.ts).
  */

@@ -4,14 +4,16 @@
 // cái chôn trong thẻ Tiền cọc của ContractSummary (phải bấm sang tab mới thấy).
 //
 // GIỮ NGUYÊN CÂU CHỮ VÀ LINK. Riêng hai cảnh báo về phiếu thanh lý chờ xử lý là
-// chỗ DUY NHẤT trong app nhắc kế toán đi duyệt phiếu — mất nó là cọc không vào
+// chỗ DUY NHẤT trong app nhắc đi chi phiếu trả khách — mất nó là cọc không vào
 // doanh thu và tiền hoàn không ra khỏi két mà không ai biết.
 
 import { AlertCircle, Calendar, CheckCircle2 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { ContractWithRelations } from '@/hooks/useContracts';
 import { formatAmount } from '@/components/contracts/detail/formatCurrency';
-import { Button } from '@/components/ui/button';
+import { Button, buttonVariants } from '@/components/ui/button';
+import { MoPhieu } from '@/components/thu-chi/MoPhieu';
+import type { PhieuHoanChuaChi } from '@/hooks/contracts/useContractDetailData';
 import { getMoveOutNoticeState } from '@/lib/contractMoveOutNotice';
 
 type Mau = 'do' | 'cam' | 'xanhDuong' | 'hoPhach';
@@ -55,6 +57,8 @@ interface Props {
   sideLoadErrors: string[];
   pendingForfeitCount: number;
   pendingRefundCount: number;
+  /** Phiếu trả khách chưa chi, để mở thẳng đúng phiếu. */
+  pendingRefundVouchers: PhieuHoanChuaChi[];
   today?: string;
   onManageNotice?: () => void;
 }
@@ -67,10 +71,12 @@ export function ContractAlertStrip({
   sideLoadErrors,
   pendingForfeitCount,
   pendingRefundCount,
+  pendingRefundVouchers,
   today,
   onManageNotice,
 }: Props) {
-  const cocThieu = (contract.deposit_remaining ?? 0) > 0;
+  // Hợp đồng hết hiệu lực thì cọc đã xử lý ở quyết toán, không còn khoản nào để nhắc thu thêm.
+  const cocThieu = isActive && (contract.deposit_remaining ?? 0) > 0;
   const choXuLy = pendingForfeitCount + pendingRefundCount;
   const noticeState = today ? getMoveOutNoticeState(contract.expected_move_out_date, today) : 'upcoming';
   const coGi =
@@ -118,23 +124,27 @@ export function ContractAlertStrip({
           <p className="font-medium">Phiếu thanh lý chờ xử lý ({choXuLy} phiếu)</p>
           {pendingForfeitCount > 0 && (
             <p className="text-[length:var(--fs-sm)]">
-              Vào{' '}
+              Phiếu «Doanh thu bỏ cọc» chưa được ghi nhận, nên cọc chưa vào doanh thu và hoá đơn
+              thanh lý chưa tất toán. Báo chủ công ty kiểm phiếu này trong{' '}
               <a href="/income-expense" className="font-medium underline">
                 Thu chi
-              </a>{' '}
-              bấm <b>Duyệt</b> phiếu "Doanh thu bỏ cọc" thì cọc mới vào doanh thu và hoá đơn
-              thanh lý mới tất toán.
+              </a>
+              .
             </p>
           )}
           {pendingRefundCount > 0 && (
-            <p className="text-[length:var(--fs-sm)]">
-              Phiếu chi <b>"Trả khách thanh lý"</b> đang chờ: vào{' '}
-              <a href="/income-expense" className="font-medium underline">
-                Thu chi
-              </a>{' '}
-              → Sửa phiếu → <b>chọn sổ quỹ chi tiền</b> → Duyệt (chưa chọn sổ sẽ không duyệt
-              được).
-            </p>
+            <>
+              <p className="text-[length:var(--fs-sm)]">
+                Phiếu trả khách thanh lý <b>chưa chi</b>. Người giữ sổ mở phiếu, bấm <b>Chi</b>, chọn sổ mình giữ và thêm ảnh.
+              </p>
+              <div className="mt-1.5 flex flex-wrap gap-2">
+                {pendingRefundVouchers.map((v) => (
+                  <MoPhieu key={v.id} voucherId={v.id} className={buttonVariants({ variant: 'outline', size: 'sm' })}>
+                    Mở phiếu {v.code ?? 'trả khách'}
+                  </MoPhieu>
+                ))}
+              </div>
+            </>
           )}
         </Dai>
       )}

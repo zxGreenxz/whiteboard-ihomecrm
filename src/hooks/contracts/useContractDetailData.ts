@@ -1,9 +1,8 @@
-// Data layer cho ContractDetailView (Phase 9B) — gom 6 nhóm query phụ của trang
-// chi tiết HĐ về 1 chỗ. GIỮ NGUYÊN query key các query có sẵn; 2 query mới
-// (services/history — trước là useEffect + state thủ công) đặt key mới.
+// Các truy vấn phụ của trang chi tiết hợp đồng.
 // KHÁC HÀNH VI CŨ CÓ CHỦ Ý: lỗi fetch được THROW để UI hiện error state,
 // không console.error rồi giả thành []/null nữa (4 chỗ nuốt lỗi cũ).
 import { financialReadNumber, financialReadRows } from "@/lib/financialReadValidation";
+import { fetchAllRows } from "@/lib/supabaseFetchAll";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { TERMINATION_REFUND_SOURCE } from "@/hooks/useDepositDashboard";
@@ -17,45 +16,60 @@ import type {
 /** Marker của phiếu "cấn cọc / chuyển cọc thành doanh thu" khi thanh lý. */
 export const TERMINATION_OFFSET_SOURCE = "termination.offset";
 
-// Phiếu thu cọc (IE INCOME có item is_deposit) — minh bạch nguồn deposit_paid.
+interface VoucherItem {
+  amount: number | null;
+  quantity: number;
+  unit_price: number;
+  accounting_class: string;
+}
+
+function itemAmount(item: VoucherItem) {
+  return item.amount == null
+    ? financialReadNumber(item.unit_price) * financialReadNumber(item.quantity)
+    : financialReadNumber(item.amount);
+}
+
+function contractVouchers() {
+  return supabase.from("income_expenses")
+    .select(`id, code, type, deleted_at, total_amount, voucher_date, approval_status, posting_status, system_source,
+      account:accounts!income_expenses_account_id_fkey (name),
+      income_expense_items (amount, quantity, unit_price, accounting_class)`)
+    .order("voucher_date", { ascending: false }).order("id");
+}
+
+// Cùng hai nguồn và chiều bút toán với contract_deposit_paid_derived.
+// Giữ dòng huỷ/chưa duyệt để tra cứu, không cộng chúng vào cột đã thu.
 export function useContractDepositVouchers(contractId: string) {
   return useQuery({
-    queryKey: ["contract-deposit-vouchers", contractId],
+    // Hóa đơn chỉ lấy phiếu thu độc lập có ảnh. Lịch sử còn có phiếu chi và cấn cọc.
+    queryKey: ["contract-deposit-vouchers", contractId, "history"],
     enabled: !!contractId,
     queryFn: async (): Promise<ContractDepositVoucher[]> => {
-      const { data, error } = await supabase
-        .from("income_expenses")
-        .select(`
-          id, code, name, total_amount, voucher_date, approval_status,
-          posting_status, system_source,
-          account:accounts!income_expenses_account_id_fkey ( id, name ),
-          income_expense_items (
-            id, income_expense_type_id,
-            type:income_expense_types!income_expense_items_income_expense_type_id_fkey (
-              id, name, is_deposit
-            )
-          )
-        `)
-        .eq("contract_id", contractId)
-        .eq("type", "INCOME")
-        .is("deleted_at", null)
-        .order("voucher_date", { ascending: false });
-      if (error) throw error;
-      // Chỉ giữ phiếu có ít nhất 1 item is_deposit.
-      // `posting_status`/`system_source` được select thêm để UI giải thích được
-      // phiếu cọc ĐẦU KỲ (`system_source='contract.deposit'`,
-      // `posting_status='NOT_APPLICABLE'`): tiền khách đóng TRƯỚC khi dùng phần
-      // mềm, lên sổ ảo, nên không hề chạy qua sổ quỹ.
-      return (financialReadRows(data) as unknown as Array<
-        ContractDepositVoucher & {
-          posting_status?: string | null;
-          system_source?: string | null;
-          income_expense_items?: Array<{ type?: { is_deposit?: boolean } | null }>;
-        }
-      >).filter((v) => {
-        financialReadNumber(v.total_amount);
-        return financialReadRows(v.income_expense_items).some((it) => it.type?.is_deposit);
-      });
+      type Row = NonNullable<Awaited<ReturnType<typeof contractVouchers>>["data"]>[number];
+      const [direct, links] = await Promise.all([
+        fetchAllRows<Row>((from, to) => contractVouchers().eq("contract_id", contractId)
+          .is("deleted_at", null).range(from, to), { label: "contracts.vouchers" }),
+        fetchAllRows<{ income_expense_id: string }>((from, to) => supabase.from("contract_deposit_links")
+          .select("income_expense_id").eq("contract_id", contractId).order("id").range(from, to),
+        { label: "contracts.deposit-links" }),
+      ]);
+      const vouchers = new Map(financialReadRows(direct).map(row => [row.id, row]));
+      const missing = financialReadRows(links).map(link => link.income_expense_id).filter(id => !vouchers.has(id));
+      for (let i = 0; i < missing.length; i += 100) {
+        const ids = missing.slice(i, i + 100);
+        const { data, error } = await contractVouchers().in("id", ids);
+        if (error) throw error;
+        for (const row of financialReadRows(data)) vouchers.set(row.id, row);
+        if (ids.some(id => !vouchers.has(id))) throw new Error("Chưa đọc đủ phiếu cọc liên kết.");
+      }
+      return [...vouchers.values()].flatMap(row => {
+        if (row.deleted_at) return [];
+        const items = financialReadRows(row.income_expense_items).filter(item => item.accounting_class === "DEPOSIT");
+        if (!items.length) return [];
+        const amount = items.reduce((sum, item) => sum + itemAmount(item), 0);
+        return [{ ...row, total_amount: financialReadNumber(row.total_amount),
+          deposit_amount: row.type === "EXPENSE" ? -amount : amount }];
+      }).sort((a, b) => b.voucher_date.localeCompare(a.voucher_date));
     },
   });
 }
@@ -68,6 +82,19 @@ export interface PendingTerminationVoucher {
   approval_status?: string | null;
   posting_status?: string | null;
   active_posting_id_v2?: string | null;
+}
+
+const laPhieuHoanThanhLy = (v: PendingTerminationVoucher) =>
+  v.system_source === TERMINATION_REFUND_SOURCE || (v.notes ?? "").startsWith("[HOÀN KHÁCH THANH LÝ]");
+
+/** Hoàn là TIỀN THẬT: chưa duyệt, hoặc đã duyệt mà chưa có bút toán sống ⇒ đều còn dang dở. */
+const chuaRaTien = (v: PendingTerminationVoucher) =>
+  !(v.approval_status === "APPROVED" && v.posting_status === "POSTED" && v.active_posting_id_v2 != null);
+
+/** Phiếu trả khách thanh lý chưa chi, đủ để mở thẳng đúng phiếu. */
+export interface PhieuHoanChuaChi {
+  id: string;
+  code: string | null;
 }
 
 /**
@@ -96,14 +123,8 @@ export function classifyPendingTerminationVouchers(
     const src = v.system_source ?? "";
     const notes = v.notes ?? "";
     const approval = v.approval_status ?? "UNAPPROVED";
-    const moneyOut =
-      approval === "APPROVED" &&
-      v.posting_status === "POSTED" &&
-      v.active_posting_id_v2 != null;
-    if (src === TERMINATION_REFUND_SOURCE || notes.startsWith("[HOÀN KHÁCH THANH LÝ]")) {
-      // Hoàn là TIỀN THẬT: chưa duyệt, hoặc đã duyệt mà chưa có bút toán sống
-      // ⇒ đều còn dang dở.
-      if (!moneyOut) refund += 1;
+    if (laPhieuHoanThanhLy(v)) {
+      if (chuaRaTien(v)) refund += 1;
     } else if (src === TERMINATION_OFFSET_SOURCE || notes.startsWith("[CẤN CỌC BỎ CỌC")) {
       if (approval === "UNAPPROVED") forfeit += 1;
     }
@@ -112,14 +133,14 @@ export function classifyPendingTerminationVouchers(
 }
 
 // B1 (audit 03/07): phiếu thanh lý đang CHỜ XỬ LÝ của HĐ này:
-//  - forfeit: cặp "cấn cọc bỏ cọc" chờ Duyệt (quên → cọc không vào doanh thu)
-//  - refund: phiếu chi "Trả khách thanh lý" nháp, CHƯA CÓ SỔ QUỸ — phải chọn
-//    sổ (Sửa phiếu) rồi duyệt thì tiền hoàn mới được ghi nhận chi.
+//  - forfeit: cặp "cấn cọc bỏ cọc" chưa ghi nhận (quên → cọc không vào doanh thu)
+//  - refund: phiếu chi "Trả khách thanh lý" Chưa chi — người giữ sổ mở phiếu,
+//    bấm Chi, chọn sổ và thêm ảnh thì tiền hoàn mới được ghi nhận.
 export function useContractPendingTermination(contractId: string) {
   return useQuery({
     queryKey: ["contract-pending-forfeit", contractId],
     enabled: !!contractId,
-    queryFn: async (): Promise<{ forfeit: number; refund: number }> => {
+    queryFn: async (): Promise<{ forfeit: number; refund: number; refundVouchers: PhieuHoanChuaChi[] }> => {
       // Một query lấy tập phiếu CHƯA XONG của HĐ rồi phân loại phía client
       // (một HĐ chỉ có vài phiếu — không cần phân trang). Trước đây là 2 query
       // `head:true count` với 2 pattern LIKE trên `notes`.
@@ -129,12 +150,16 @@ export function useContractPendingTermination(contractId: string) {
       // classifyPendingTerminationVouchers lo phần phân loại theo trạng thái.
       const { data, error } = await supabase
         .from("income_expenses")
-        .select("id, system_source, notes, approval_status, posting_status, active_posting_id_v2")
+        .select("id, code, system_source, notes, approval_status, posting_status, active_posting_id_v2")
         .eq("contract_id", contractId)
         .in("approval_status", ["UNAPPROVED", "APPROVED"])
         .is("deleted_at", null);
       if (error) throw error;
-      return classifyPendingTerminationVouchers(financialReadRows(data) as PendingTerminationVoucher[]);
+      const rows = financialReadRows(data);
+      return {
+        ...classifyPendingTerminationVouchers(rows),
+        refundVouchers: rows.filter((v) => laPhieuHoanThanhLy(v) && chuaRaTien(v)).map(({ id, code }) => ({ id, code })),
+      };
     },
   });
 }
@@ -154,6 +179,9 @@ export interface ContractTerminationInfo {
   refund_amount: number | null;
   /** Σ phiếu chi hoàn cọc ĐÃ DUYỆT + ĐÃ VÀO SỔ của HĐ này (đồng). */
   posted_refund: number;
+  posted_other_refund?: number;
+  expected_other_refund?: number;
+  rent_refund_amount?: number;
   posted_refund_count: number;
   /** Mã phiếu để người dùng tra thẳng ở trang Thu chi. */
   posted_refund_codes: string[];
@@ -175,9 +203,10 @@ export function useContractTerminationInfo(contractId: string, status?: string) 
         supabase
           .from("contract_terminations")
           .select(
-            "termination_type, actual_move_out_date, outstanding_debt, early_termination_fee, total_deposit, total_deductions, refund_amount",
+            "termination_type, actual_move_out_date, outstanding_debt, early_termination_fee, total_deposit, total_deductions, refund_amount, rent_refund_amount",
           )
           .eq("contract_id", contractId)
+          .eq("status", "COMPLETED")
           .order("created_at", { ascending: false })
           .limit(1)
           .maybeSingle(),
@@ -185,7 +214,7 @@ export function useContractTerminationInfo(contractId: string, status?: string) 
         // Một HĐ chỉ có vài phiếu nên không cần phân trang.
         supabase
           .from("income_expenses")
-          .select("id, code, total_amount")
+          .select("id, code, total_amount, income_expense_items (amount, quantity, unit_price, accounting_class)")
           .eq("contract_id", contractId)
           .eq("type", "EXPENSE")
           .eq("system_source", TERMINATION_REFUND_SOURCE)
@@ -200,9 +229,21 @@ export function useContractTerminationInfo(contractId: string, status?: string) 
       // hoàn" (một tuyên bố sai về tiền).
       if (vouchers.error) throw vouchers.error;
       const rows = financialReadRows(vouchers.data);
-      for (const row of rows) financialReadNumber(row.total_amount);
+      let deposit = 0;
+      let other = 0;
+      for (const row of rows) {
+        const total = financialReadNumber(row.total_amount);
+        let checked = 0;
+        for (const item of financialReadRows(row.income_expense_items)) {
+          const amount = itemAmount(item);
+          if (item.accounting_class === "DEPOSIT") deposit += amount;
+          else other += amount;
+          checked += amount;
+        }
+        if (Math.abs(checked - total) >= 0.005) throw new Error("Chưa đối chiếu đủ các khoản trên phiếu hoàn.");
+      }
       if (!term.data) return null;
-      for (const field of ["outstanding_debt", "early_termination_fee", "total_deposit", "total_deductions", "refund_amount"] as const) {
+      for (const field of ["outstanding_debt", "early_termination_fee", "total_deposit", "total_deductions", "refund_amount", "rent_refund_amount"] as const) {
         if (term.data[field] != null) financialReadNumber(term.data[field]);
       }
       return {
@@ -210,7 +251,8 @@ export function useContractTerminationInfo(contractId: string, status?: string) 
           ContractTerminationInfo,
           "posted_refund" | "posted_refund_count" | "posted_refund_codes"
         >),
-        posted_refund: rows.reduce((s, v) => s + financialReadNumber(v.total_amount), 0),
+        posted_refund: deposit,
+        posted_other_refund: other,
         posted_refund_count: rows.length,
         posted_refund_codes: rows.map((v) => v.code).filter((c): c is string => !!c),
       };
@@ -323,11 +365,13 @@ export function useContractHistory(contractId: string) {
         if (rooms.error) throw rooms.error;
         if (tenants.error) throw tenants.error;
         const tenPhong = new Map<string, string>();
+        const tenNgan = new Map<string, string>();
         for (const r of financialReadRows<{id:string;name:string;building:{name:string}|null}>(rooms.data) as Array<{
           id: string;
           name: string;
           building?: { name?: string | null } | null;
         }>) {
+          tenNgan.set(r.id, r.name);
           tenPhong.set(r.id, r.building?.name ? `${r.name} — ${r.building.name}` : r.name);
         }
         const tenKhach = new Map<string, string>();
@@ -338,6 +382,7 @@ export function useContractHistory(contractId: string) {
         for (const t of transfers) {
           const row = t as Record<string, unknown>;
           if (t.old_room_id) row.old_room_label = tenPhong.get(t.old_room_id) ?? null;
+          if (t.old_room_id) row.old_room_name = tenNgan.get(t.old_room_id) ?? null;
           if (t.new_room_id) row.new_room_label = tenPhong.get(t.new_room_id) ?? null;
           if (t.old_tenant_id) row.old_tenant_name = tenKhach.get(t.old_tenant_id) ?? null;
           if (t.new_tenant_id) row.new_tenant_name = tenKhach.get(t.new_tenant_id) ?? null;

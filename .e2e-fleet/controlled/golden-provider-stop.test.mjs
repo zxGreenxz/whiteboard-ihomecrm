@@ -94,7 +94,7 @@ for (const [code, reason, readiness] of [
     await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
     try {
       const env = { ...process.env, FLEET_BASE_URL: `http://127.0.0.1:${server.address().port}`, FLEET_PASS_CHUNHA: 'synthetic-controlled-only',
-        EXPECTED_SOURCE_SHA: sha, COPILOT_E2E_MODEL: model, COPILOT_REVIEWED_EDGE_DIGEST: hash, COPILOT_DEPLOYED_EDGE_DIGEST: hash, VERCEL_AUTOMATION_BYPASS_SECRET: '' };
+        EXPECTED_SOURCE_SHA: sha, COPILOT_E2E_MODEL: model, COPILOT_REVIEWED_EDGE_DIGEST: hash, COPILOT_DEPLOYED_EDGE_DIGEST: hash, PREVIEW_AUTOMATION_KEY: '' };
       const child = spawn(process.execPath, ['scripts/generate-copilot-golden-real-results.mjs', '--attestation', join(dir, 'attestation.json'), '--results-out', join(dir, 'results.json')],
         { cwd: root, env, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] });
       let output = '';
@@ -488,7 +488,7 @@ for(const caseId of ['C14','C02'])test(`${caseId} registered customer cycle requ
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   try{
-    const env={...process.env,FLEET_BASE_URL:`http://127.0.0.1:${server.address().port}`,FLEET_PASS_CHUNHA:'synthetic-controlled-only',EXPECTED_SOURCE_SHA:sha,COPILOT_E2E_MODEL:model,COPILOT_REVIEWED_EDGE_DIGEST:hash,COPILOT_DEPLOYED_EDGE_DIGEST:hash,VERCEL_AUTOMATION_BYPASS_SECRET:''};
+    const env={...process.env,FLEET_BASE_URL:`http://127.0.0.1:${server.address().port}`,FLEET_PASS_CHUNHA:'synthetic-controlled-only',EXPECTED_SOURCE_SHA:sha,COPILOT_E2E_MODEL:model,COPILOT_REVIEWED_EDGE_DIGEST:hash,COPILOT_DEPLOYED_EDGE_DIGEST:hash,PREVIEW_AUTOMATION_KEY:''};
     const child=spawn(process.execPath,['scripts/generate-copilot-golden-real-results.mjs','--attestation',join(dir,'attestation.json'),'--results-out',join(dir,'results.json'),'--case-ids',caseId==='C02'?'C02':'C02,C14'],{cwd:root,env,windowsHide:true,stdio:['ignore','pipe','pipe']});
     let output='';child.stdout.on('data',c=>{output+=c;});child.stderr.on('data',c=>{output+=c;});
     const exit=await new Promise((resolve,reject)=>{child.on('close',resolve);child.on('error',reject);});

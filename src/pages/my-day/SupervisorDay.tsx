@@ -1,3 +1,4 @@
+import WorkAIEntry from "@/components/my-day/WorkAIEntry";
 import { Link, useSearchParams } from "react-router-dom";
 import { ArrowLeft } from "lucide-react";
 import { useAuth } from "@/hooks/useAuth";
@@ -6,7 +7,7 @@ import {
   useStaffDayRoute,
   useStaffDayTeam,
 } from "@/hooks/staff-day/useStaffDay";
-import { PersonPicker } from "@/components/staff-day/PersonPicker";
+import { TeamPersonPicker } from "@/components/staff-day/PersonPicker";
 import { LeaveApprovalCard } from "@/components/staff-day/LeaveApprovalCard";
 import DayBoard from "@/components/my-day/DayBoard";
 import { dayBadge, vnDateOf } from "@/lib/staffDay";
@@ -21,8 +22,8 @@ export default function SupervisorDay({
 }) {
   const [params] = useSearchParams();
   const { data: user } = useAuth();
-  const { selectedOrganizationId: org } = useOrganization();
-  const team = useStaffDayTeam(undefined, !!org, true);
+  const { selectedOrganizationId: org, isLoading: orgLoading } = useOrganization();
+  const team = useStaffDayTeam(undefined, !!org && !archive, true);
   const today = vnDateOf();
   const date = selectedWorkDate(params.get("ngay"), today);
   const candidate = params.get("ke-hoach");
@@ -31,13 +32,14 @@ export default function SupervisorDay({
     ? team.data?.members.find((m) => m.user.id === candidate)
     : undefined;
   const current = member && date === today;
-  const route = useStaffDayRoute(current ? member.user.id : undefined);
+  const route = useStaffDayRoute(current ? member.user.id : undefined, !archive);
   const visits = workVisits(
     current ? (route.data?.items ?? []) : [],
-    new Date(today + "T12:00Z").getUTCDay() === 0,
+    member?.rest_day ?? new Date(today + "T12:00Z").getUTCDay() === 0,
   );
   const picker = (
-    <PersonPicker
+    <TeamPersonPicker
+      members={team.data?.members}
       active={member?.user.id ?? "me"}
       day={date === today ? undefined : date}
     />
@@ -46,9 +48,12 @@ export default function SupervisorDay({
     current &&
     (member.day.status === "leave_approved" ||
       member.day.status === "pending_leave");
+  // Công ty nằm trong key của DayBoard: mở bảng lúc chưa biết công ty thì lát sau cả bảng dựng lại, menu vừa mở đóng theo.
+  if (!org && orgLoading && !archive) return <p className="p-4 text-sm" role="status">Đang mở công việc…</p>;
   return (
     <div hidden={archive} className="min-h-dvh bg-slate-50">
       <div className="mx-auto max-w-[1080px] px-3 pb-20 pt-3 sm:px-4 sm:pt-5">
+          <WorkAIEntry />
         {other && !member ? (
           <div className="space-y-3 text-sm">
             {picker}

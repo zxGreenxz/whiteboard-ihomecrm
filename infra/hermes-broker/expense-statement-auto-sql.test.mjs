@@ -209,8 +209,9 @@ test('Đợt 3a: tự ghi khi đủ bốn điều kiện; thiếu ⇒ hỏi đú
     // Đợt 3b (buộc đổi): dòng cuối tin kết quả giờ chỉ cách huỷ cả đợt kèm mã đợt của chính biên nhận; dòng số ảnh đứng ngay trước nó.
     assert.match(receipt.tinKetQua,/\nMỗi phiếu gắn 2 ảnh bảng kê\.\nMuốn huỷ cả đợt này thì trả lời "huỷ đợt" vào tin này · mã BK-[ACDEFHJKMNPQRTUVWXY34679]{6}$/);
     assert.ok(receipt.tinKetQua.endsWith(' · mã '+out.result.batchCode),'mã đợt của chính biên nhận');
-    const posted=[...out.result.vouchers,...out.result.incomeVouchers].filter(v=>v.postingStatus==='POSTED').length;
-    assert.ok(receipt.tinKetQua.includes(`Vào sổ ngay: ${posted} phiếu`),receipt.tinKetQua);
+    const posted=rows=>rows.filter(v=>v.postingStatus==='POSTED').length;
+    assert.ok(receipt.tinKetQua.includes(`\nĐã chi: ${posted(out.result.vouchers)} phiếu`),receipt.tinKetQua);
+    assert.ok(receipt.tinKetQua.includes(`\nPhiếu thu đã vào sổ: ${posted(out.result.incomeVouchers)} phiếu`),receipt.tinKetQua);
     // Gọi lại / mất phản hồi: phát lại đúng biên nhận, không phiếu nào thêm; lượt {orderId} báo đã ghi (replay), tra crm_action_status thấy applied.
     const again=await bind(p); assert.equal(again.replay,true);
     assert.deepEqual(await apply(p,again.grant),out);

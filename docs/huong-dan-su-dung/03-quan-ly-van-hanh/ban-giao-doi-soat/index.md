@@ -47,11 +47,11 @@ Màn **Bàn giao tiền & Đối soát sổ** giúp chủ theo dõi tiền đang
 
 ## Cách đọc số trên trang
 
-- **Đã thu (kỳ)** / **Đã chi (kỳ)** cộng các phiếu thu/chi **đã duyệt** có ngày phiếu trong kỳ, bỏ qua phiếu chuyển tiền của phiên bàn giao. Đây là số theo trạng thái duyệt, chưa phải phép đo tiền đã ghi sổ: chỉ phiếu **Đã Thu/Đã Chi** (`posting_status = POSTED`) mới là tiền thật vào/ra sổ.
+- **Đã thu (kỳ)** / **Đã chi (kỳ)** cộng các phiếu thu/chi có ngày phiếu trong kỳ, bỏ qua phiếu **Chờ thu**, **Chưa chi** và phiếu chuyển tiền của phiên bàn giao. Khi cần chắc số tiền thật vào/ra sổ, đối chiếu với các phiếu **Đã thu/Đã chi** ở [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/).
 - **Đã bàn giao** cộng các phiên bàn giao đã xác nhận trong kỳ, tính theo ngày xác nhận.
 - **Còn phải nộp** là số dư hiện tại của sổ, không phụ thuộc kỳ đang chọn.
 
-Vì vậy "đã thu − đã chi − đã bàn giao" của một kỳ thường **không** bằng số đang giữ (còn số dư đầu kỳ, chuyển nội bộ, phiếu chưa ghi sổ…). Khi cần tồn chính xác của một sổ theo ngày, dùng [Sổ quỹ theo ngày](/04-bao-cao/so-quy-ngay/).
+Vì vậy "đã thu − đã chi − đã bàn giao" của một kỳ thường **không** bằng số đang giữ (còn số dư đầu kỳ, chuyển nội bộ, phiếu chưa ghi sổ…). Khi cần tồn chính xác hiện tại của một sổ, xem **Tồn quỹ** ở màn [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/).
 
 ## Tình huống & lỗi thường gặp
 
@@ -84,6 +84,5 @@ Vì vậy "đã thu − đã chi − đã bàn giao" của một kỳ thường 
 
 - [Chu kỳ Thu → Bàn giao](/04-bao-cao/thu-ban-giao/)
 - [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/) — chốt sổ hai bên ký và bàn giao quỹ.
-- [Sổ quỹ theo ngày](/04-bao-cao/so-quy-ngay/)
 - [Thu tiền tại phòng](/03-quan-ly-van-hanh/thu-tien-mobile/)
 - [Báo cáo tài chính](/04-bao-cao/hub-tai-chinh/)

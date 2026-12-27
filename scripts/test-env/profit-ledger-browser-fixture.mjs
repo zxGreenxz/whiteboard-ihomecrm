@@ -47,6 +47,8 @@ export async function withProfitLedgerBrowserFixture({context,lease,env},run){
           (${lit(payoutBook)},${lit(org)},${lit(maker.user)},${lit(payoutName)},${lit('QA-'+payoutBook)},${lit(marker)},20000,false,false,current_date);
       INSERT INTO public.cashbook_possession_bindings(organization_id,membership_id,cashbook_id,possession_kind,reason)
         VALUES(${lit(org)},${lit(holder.member)},${lit(advanceBook)},'CUSTODIAN',${lit(marker)}),
+              -- Chủ cùng giữ sổ tạm ứng: phiếu chia lợi nhuận chỉ chi được từ sổ này, bởi người giữ sổ có quyền duyệt.
+              (${lit(org)},${lit(owner.member)},${lit(advanceBook)},'CUSTODIAN',${lit(marker)}),
               (${lit(org)},${lit(maker.member)},${lit(payoutBook)},'CUSTODIAN',${lit(marker)});
       ${['reports_finance.profit_distribution','shareholder_profit.advance_own_cashbook'].map((key,i)=>`
         WITH granted AS (INSERT INTO public.member_permission_overrides(id,organization_id,membership_id,permission_key,effect,reason,scope_mode)
@@ -98,7 +100,7 @@ export async function withProfitLedgerBrowserFixture({context,lease,env},run){
           'Unexpected ledger voucher ownership');
         if(row.approval_status==='CANCELLED')continue;
         const state=row.approval_status==='UNAPPROVED'?'PENDING':row.posting_status==='POSTED'?'POSTED':'APPROVED_UNPOSTED';
-        const actorId=state==='POSTED'?own.user:owner.user;
+        const actorId=state==='POSTED' && row.account_id===payoutBook ? maker.user : owner.user;
         psql(test,`BEGIN; SELECT set_config('request.jwt.claim.sub',${lit(actorId)},true); SET LOCAL ROLE authenticated;
           SELECT public.profit_ledger_payout_cancel_v1(${lit(row.id)},${lit(marker+' cleanup')},md5(${lit(marker+row.id)}),${lit(state)}); COMMIT;`);
       }

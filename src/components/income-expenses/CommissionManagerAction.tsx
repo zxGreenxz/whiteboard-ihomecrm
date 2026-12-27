@@ -1,9 +1,8 @@
-// Phiếu hoa hồng (chi, chờ duyệt) trên màn Thu chi: nút "Gán QL" chọn quản lý nhận hoa
-// hồng → phiếu chuyển sang sổ ảo "Hoa hồng QL chờ trả lương" (migration 20260927155251):
-// duyệt vẫn tính chi phí toà nhưng không ra tiền sổ thật; tiền trả qua lương quản lý.
+// Phiếu hoa hồng Chưa chi trên màn Thu chi: nút "Trả qua lương" chọn quản lý nhận hoa hồng → phiếu chuyển
+// sang sổ ảo "Hoa hồng QL chờ trả lương" (migration 20260927155251): vẫn tính chi phí toà nhưng không ra
+// tiền sổ thật; tiền trả qua lương quản lý. Kể cả phiếu đã hoàn tác lần chi, hoặc của tháng đã chốt.
 //
-// Nút chỉ hiện khi phiếu còn đủ điều kiện server nhận (chi, có hạng mục hoa hồng, chờ
-// duyệt, chưa ghi sổ, phiếu tay hoặc phiếu HH hợp đồng). Quyền thật do
+// Nút chỉ hiện khi phiếu còn đủ điều kiện server nhận (canMoveCommissionToPayroll). Quyền thật do
 // assign_commission_manager_v1 quyết — thiếu quyền thì lỗi hiện nguyên văn.
 
 import { useEffect, useState, type ReactNode } from "react";
@@ -20,6 +19,7 @@ import {
 import { Label } from "@/components/ui/label";
 import { useAssignCommissionManager, useCommissionSupport } from "@/hooks/useCommissionManager";
 import { isCommissionType } from "@/lib/managerSalary";
+import { canMoveCommissionToPayroll } from "@/lib/commissionPayRoute";
 import { CommissionReasonField } from "./CommissionReasonField";
 import { isCommissionReasonValid } from "@/lib/commissionAudit";
 import { QlManagerSelect } from "./QlManagerSelect";
@@ -35,6 +35,7 @@ interface Props {
     approval_version: number;
     organization_id?: string | null;
     posting_status?: string | null;
+    posting_mode?: string | null;
     system_source?: string | null;
     account_name?: string | null;
     account_is_virtual?: boolean | null;
@@ -50,12 +51,7 @@ export function CommissionManagerAction({ voucher, row, locked = false }: Props)
   const isCommission =
     voucher.type === "EXPENSE" &&
     (voucher.items || []).some((i) => isCommissionType({ category: i.category, name: i.type_name }));
-  const assignable =
-    isCommission &&
-    voucher.approval_status === "UNAPPROVED" &&
-    (voucher.posting_status == null || voucher.posting_status === "UNPOSTED" || voucher.posting_status === "NOT_APPLICABLE") &&
-    (voucher.system_source == null || voucher.system_source === "contract.commission") &&
-    !!voucher.organization_id;
+  const assignable = isCommission && canMoveCommissionToPayroll(voucher);
   const [open, setOpen] = useState(false);
   const [managerId, setManagerId] = useState("");
   const [reason, setReason] = useState("");
@@ -77,7 +73,7 @@ export function CommissionManagerAction({ voucher, row, locked = false }: Props)
       {row(
         "Quản lý nhận HH",
         <span className="inline-flex flex-wrap items-center gap-2">
-          <span>{onBook ? "Sổ ảo HH QL — tiền trả qua lương" : "Chưa gán (tiền chi từ sổ quỹ khi duyệt)"}</span>
+          <span>{onBook ? "Đã gán — tiền trả qua lương" : "Chưa gán — sổ quỹ chưa chi"}</span>
           {assignable && (
             <Button
               type="button"
@@ -87,7 +83,7 @@ export function CommissionManagerAction({ voucher, row, locked = false }: Props)
               onClick={() => { setReason(""); setOpen(true); }}
               data-testid="ie-assign-commission-manager"
             >
-              {onBook ? "Đổi QL" : "Gán QL"}
+              {onBook ? "Đổi quản lý" : "Trả qua lương"}
             </Button>
           )}
         </span>,
@@ -100,8 +96,8 @@ export function CommissionManagerAction({ voucher, row, locked = false }: Props)
             <DialogHeader>
               <DialogTitle>Gán quản lý nhận hoa hồng</DialogTitle>
               <DialogDescription>
-                Phiếu chuyển sang sổ ảo <b>{COMMISSION_MANAGER_BOOK_NAME}</b>: duyệt vẫn tính chi phí tòa nhưng
-                không chi tiền từ sổ quỹ; tiền trả qua lương của quản lý.
+                Phiếu chuyển sang sổ ảo <b>{COMMISSION_MANAGER_BOOK_NAME}</b>: chi phí toà và lợi nhuận tháng không đổi, nhưng
+                sổ quỹ không chi khoản này; tiền trả qua lương của quản lý.
               </DialogDescription>
             </DialogHeader>
             <div className="space-y-1">

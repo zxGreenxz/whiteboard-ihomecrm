@@ -1,3 +1,4 @@
+import { allowBackgroundPrefetch } from "@/lib/backgroundPrefetch";
 // =============================================================
 // Prefetch trang danh sách nặng (Hoá đơn / Thu chi / Hợp đồng / Công việc)
 // khi người dùng đứng ở màn chính — vào trang là bảng + ô thống kê hiện NGAY
@@ -17,8 +18,11 @@
 // =============================================================
 
 import type { QueryClient } from "@tanstack/react-query";
+import { loadInBackground } from "@/lib/chunkReload";
 import { canUse } from "@/lib/permissionPages";
+import { invoiceStatisticsScope } from "@/lib/invoiceReadArgs";
 import { resolveSearch } from "@/lib/roomCodeSearch";
+import { chuanHoaBoLoc } from "@/lib/thuChi/boLoc";
 import {
   invoicesListQuery,
   invoiceStatisticsQuery,
@@ -110,33 +114,17 @@ function prefetchInvoices(qc: QueryClient) {
   qc.prefetchQuery(
     invoicesListQuery(effective, { page: 1, pageSize: DESKTOP_PAGE_SIZE }),
   );
-  qc.prefetchQuery(
-    invoiceStatisticsQuery({
-      building_id: filters.building_id,
-      building_ids: filters.building_ids,
-      room_id:
-        filters.room_ids?.length === 1
-          ? filters.room_ids[0]
-          : filters.room_ids?.length
-            ? undefined
-            : filters.room_id,
-      status: filters.status,
-      start_date: filters.date_range?.start,
-      end_date: filters.date_range?.end,
-      billing_month: filters.billing_month,
-      payment_status: filters.payment_status,
-    }),
-  );
+  qc.prefetchQuery(invoiceStatisticsQuery(invoiceStatisticsScope(effective).statsFilters));
 }
 
 // --- Thu chi -------------------------------------------------
 
 function prefetchIncomeExpenses(qc: QueryClient) {
   const mb = isPhoneViewport();
-  const filters = readPersisted<IncomeExpenseFilters>(
+  const filters = chuanHoaBoLoc(readPersisted<IncomeExpenseFilters>(
     mb ? "flt:income-expense-mb:filters" : "flt:income-expense:filters",
     EMPTY_INCOME_EXPENSE_FILTERS,
-  );
+  ));
   // Desktop dùng search persisted NGAY từ render đầu; mobile debounce khởi
   // tạo '' nên key đầu luôn không search.
   const search = mb
@@ -150,15 +138,19 @@ function prefetchIncomeExpenses(qc: QueryClient) {
     ...filters,
     building_ids: buildingIds.length ? buildingIds : undefined,
     building_id: buildingIds.length === 1 ? buildingIds[0] : null,
-    // B4: khớp default lớp TIỀN THẬT của trang (persisted cũ thiếu key layer).
-    layer: filters.layer === undefined ? "CASH" : filters.layer,
     amount_target: parsed.amountTarget,
     room_ids: parsed.roomIds ?? filters.room_ids,
   };
-  const pageSize = mb ? MOBILE_FIRST_PAGE_SIZE : DESKTOP_PAGE_SIZE;
-  qc.prefetchQuery(
-    incomeExpensesListQuery(effective, { page: 1, pageSize }, parsed.text),
+  const viewMode = readPersisted<string>(
+    mb ? "flt:income-expense-mb:viewMode" : "flt:income-expense:viewMode",
+    "individual",
   );
+  if (viewMode === "individual") {
+    const pageSize = mb ? MOBILE_FIRST_PAGE_SIZE : DESKTOP_PAGE_SIZE;
+    qc.prefetchQuery(
+      incomeExpensesListQuery(effective, { page: 1, pageSize }, parsed.text),
+    );
+  }
   qc.prefetchQuery(incomeExpenseStatsQuery(effective, false));
 }
 
@@ -224,8 +216,7 @@ function prefetchJobs(qc: QueryClient) {
 }
 
 // --- Warm JS chunk của route ---------------------------------
-// Cùng specifier resolve với React.lazy trong App.tsx → trúng cùng chunk;
-// lỗi mạng nuốt im (trang vẫn lazy-load được như thường).
+// Cùng specifier resolve với React.lazy trong App.tsx → trúng cùng chunk.
 
 const warmedChunks = new Set<PrefetchDomain>();
 
@@ -233,31 +224,29 @@ function warmRouteChunk(domain: PrefetchDomain) {
   if (warmedChunks.has(domain)) return;
   warmedChunks.add(domain);
   const mb = isPhoneViewport();
-  const swallow = () => {};
   switch (domain) {
     case "invoices":
-      import("@/pages/invoices/InvoicesPage").catch(swallow);
-      if (mb) import("@/pages/invoices/InvoicesMobilePage").catch(swallow);
+      void loadInBackground(() => import("@/pages/invoices/InvoicesPage"));
+      if (mb) void loadInBackground(() => import("@/pages/invoices/InvoicesMobilePage"));
       break;
     case "income-expenses":
-      import("@/pages/payments/IncomeExpensePage").catch(swallow);
-      if (mb) import("@/pages/payments/IncomeExpenseMobilePage").catch(swallow);
+      void loadInBackground(() => import("@/pages/payments/IncomeExpensePage"));
+      if (mb) void loadInBackground(() => import("@/pages/payments/IncomeExpenseMobilePage"));
       break;
     case "contracts":
-      import("@/pages/contracts/ContractsPage").catch(swallow);
-      if (mb) import("@/pages/contracts/ContractsMobilePage").catch(swallow);
+      void loadInBackground(() => import("@/pages/contracts/ContractsPage"));
+      if (mb) void loadInBackground(() => import("@/pages/contracts/ContractsMobilePage"));
       break;
     case "jobs":
-      import("@/pages/TaskManagementPage").catch(swallow);
-      if (mb) import("@/pages/TasksMobilePage").catch(swallow);
+      void loadInBackground(() => import("@/pages/TaskManagementPage"));
+      if (mb) void loadInBackground(() => import("@/pages/TasksMobilePage"));
       break;
   }
 }
 
 // --- API chính -----------------------------------------------
 
-/** Prefetch 1 domain (data + chunk). Realtime hub gọi lại hàm này để giữ
- *  cache luôn ấm sau khi invalidate. Nuốt lỗi — prefetch fail thì trang tự
+/** Prefetch 1 domain (data + chunk). Nuốt lỗi — prefetch fail thì trang tự
  *  tải như cũ, không được làm màn chính văng lỗi. */
 export function prefetchDomain(qc: QueryClient, domain: PrefetchDomain) {
   try {
@@ -295,41 +284,6 @@ export function duocXemDomain(perms: PermsLike, domain: PrefetchDomain): boolean
   return canUse(perms, MODULE_CUA_DOMAIN[domain], "view");
 }
 
-/**
- * Bảng quyền đang hiệu lực, đọc từ cache react-query (query ['my-permissions',
- * <org>] do useMyPermissions nạp).
- *
- * Hub realtime mount ở AppProviders, NGOÀI OrganizationProvider, nên không gọi
- * được useMyPermissions. Cache là nguồn chung: lấy query đang có observer (công
- * ty đang chọn), mới nhất trước; không có thì lấy bản mới nhất bất kỳ.
- */
-export function quyenTrongCache(qc: QueryClient): PermsLike | undefined {
-  const queries = qc
-    .getQueryCache()
-    .findAll({ queryKey: ["my-permissions"] })
-    .filter((query) => query.state.data !== undefined)
-    .sort((a, b) =>
-      (b.getObserversCount() > 0 ? 1 : 0) - (a.getObserversCount() > 0 ? 1 : 0)
-      || b.state.dataUpdatedAt - a.state.dataUpdatedAt,
-    );
-  return queries[0]?.state.data as PermsLike | undefined;
-}
-
-/**
- * Lượt prefetch do HUB REALTIME kích hoạt (RT-HUB-13, 21/10/2026).
- *
- * Trước đây hub gọi thẳng prefetchDomain: người không có quyền xem hoá đơn, thu
- * chi, HĐ hay công việc vẫn bị nạp danh sách + thống kê của các trang đó mỗi
- * khi có event — RPC trả lỗi quyền hoặc rỗng, tốn một lượt server vô ích.
- *
- * FAIL-CLOSED khi chưa biết quyền: bỏ lượt hâm cache thì trang vẫn tự tải lúc
- * mở (mất phần tiết kiệm), còn đoán bừa là có quyền thì lại đúng lỗi vừa sửa.
- */
-export function prefetchDomainTuHub(qc: QueryClient, domain: PrefetchDomain) {
-  if (!duocXemDomain(quyenTrongCache(qc), domain)) return;
-  prefetchDomain(qc, domain);
-}
-
 /** Prefetch mọi domain user có quyền xem (gate = cùng RequirePermission của
  *  route: canUse(module, 'view')). Gọi từ màn chính lúc rảnh.
  *
@@ -346,9 +300,14 @@ export function prefetchHeavyPages(
     duocXemDomain(perms, domain),
   );
 
+  const timers: ReturnType<typeof setTimeout>[] = [];
   const gapMs = isPhoneViewport() ? 900 : 0;
   domains.forEach((d, i) => {
-    if (gapMs) setTimeout(() => prefetchDomain(qc, d), i * gapMs);
-    else prefetchDomain(qc, d);
+    const warm = () => {
+      if (allowBackgroundPrefetch()) prefetchDomain(qc, d);
+    };
+    if (gapMs) timers.push(setTimeout(warm, i * gapMs));
+    else warm();
   });
+  return () => timers.forEach(clearTimeout);
 }

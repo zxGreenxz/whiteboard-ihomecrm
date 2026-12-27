@@ -25,6 +25,12 @@ vi.mock('@/components/ui/storage-image', () => ({
   StorageImage: ({ value, alt }: { value: string; alt: string }) => <img src={value} alt={alt} />,
 }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn() } }));
+// Đợt 2a: công tắc Dời tắt ⇒ hộp sửa y như cũ (ca bật nằm ở TaskEditPostpone.test.tsx).
+vi.mock('@/hooks/staff-day/useJobRules', () => ({
+  useWorkSwitches: () => ({ postpone: false, postponeMax: 3, windowDays: 5, ready: true }),
+  useJobFacts: vi.fn(), usePostponeJob: vi.fn(), useSetJobDeadlineOwner: vi.fn(),
+}));
+vi.mock('@/hooks/staff-day/useStaffViewer', () => ({ useStaffViewer: () => ({ isOwner: false }) }));
 
 const OLD_IMAGE = 'https://storage.test/job-attachments/old.png';
 const NEW_IMAGE = 'https://storage.test/job-attachments/new.png';
@@ -64,11 +70,16 @@ describe('bổ sung ảnh khi sửa công việc', () => {
     const close = vi.fn();
     const success = vi.fn();
     render(<TaskEditDialog open job={job} onOpenChange={close} onSuccess={success} />);
+    if (mobile) {
+      expect(screen.getByLabelText('Camera công việc').getAttribute('capture')).toBe('environment');
+      expect(screen.getByLabelText('Chọn ảnh công việc')).toBeTruthy();
+    }
     selectImage();
     await screen.findByRole('img', { name: 'Đính kèm' });
     fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
     await waitFor(() => expect(success).toHaveBeenCalledOnce());
-    expect(mocks.upload).toHaveBeenCalledWith('job-attachments', expect.stringMatching(/^user-1\//), expect.any(File));
+    expect(mocks.upload).toHaveBeenCalledWith('job-attachments', expect.stringMatching(/^user-1\//), expect.any(File),
+      expect.objectContaining({ resilient: expect.objectContaining({ signal: expect.any(AbortSignal) }) }));
     expect(mocks.save).toHaveBeenCalledWith({ id: job.id, patch: expect.objectContaining({ attachments: [NEW_IMAGE], title: job.title }) });
     expect(close).toHaveBeenCalledWith(false);
   });

@@ -209,6 +209,10 @@ describe('W1 — biên nhận lập phiếu tạm ứng', () => {
   it('lập hộ: số dư trước là null (không phải 0)', () => {
     expect(readAdvanceResult(w1(), { shareholderId: SH, amount: 10 })).toMatchObject({ voucher_id: 'v-1', advance_amount: 10, within_amount: 0, balance_before: null, maker_kind: 'CUSTODIAN_FOR_PAYEE' });
   });
+  it('máy chủ đã chi luôn (POSTED) vẫn là biên nhận đúng; trạng thái lạ thì không', () => {
+    expect(readAdvanceResult(w1({ state: 'POSTED' }), { shareholderId: SH, amount: 10 }).state).toBe('POSTED');
+    expect(() => readAdvanceResult(w1({ state: 'VOID' }), { shareholderId: SH, amount: 10 })).toThrow(ProfitLedgerPayloadError);
+  });
   it('chấp nhận phiếu ứng mang vai trò chủ do máy chủ xác định', () => {
     expect(readAdvanceResult(w1({ owner_workflow: true }), { shareholderId: SH, amount: 10 }).maker_kind).toBe('OWNER');
   });
@@ -297,8 +301,9 @@ describe('W2 / W3 — biên nhận chốt và huỷ chốt', () => {
     state: 'PENDING_APPROVAL', settlement_id: 'st-1', through_month: '2026-10-01', recognized_amount: 100,
     advance_offset_amount: 40, cash_amount: 60, voucher_id: 'v-cash', approval_request_id: 'r-1', ...over,
   });
-  it('có tiền: phiếu chờ duyệt', () => {
+  it('có tiền: phiếu Chưa chi, hoặc máy chủ đã chi luôn', () => {
     expect(readSettleResult(w2(), { throughMonth: '2026-10-01' })).toMatchObject({ state: 'PENDING_APPROVAL', voucher_id: 'v-cash', cash_amount: 60, advance_offset_amount: 40 });
+    expect(readSettleResult(w2({ state: 'POSTED' }), { throughMonth: '2026-10-01' })).toMatchObject({ state: 'POSTED', voucher_id: 'v-cash', cash_amount: 60 });
   });
   it('không tiền: có hiệu lực ngay, không phiếu', () => {
     const got = readSettleResult(w2({ state: 'SETTLED', through_month: '2026-09-01', recognized_amount: 80, advance_offset_amount: 80, cash_amount: 0, voucher_id: null, approval_request_id: null }), { throughMonth: '2026-09-01' });

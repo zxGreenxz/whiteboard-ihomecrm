@@ -71,6 +71,8 @@ describe('buildMobileProfitAlerts', () => {
       'info:vacant', 'info:pending',
     ]);
     expect(a.items.find((it) => it.key === 'missing')?.value).toBe('≈18.5tr');
+    expect(a.items.find((it) => it.key === 'stale')?.title).toBe('Phiếu chưa chi quá 30 ngày');
+    expect(a.items.find((it) => it.key === 'pending')?.title).toBe('Phiếu chờ thu / chưa chi trong tổng');
     expect(a.items.find((it) => it.key === 'unpaid')?.sub).toBe('6 hoá đơn · 2 quá hạn');
     expect(a.items.find((it) => it.key === 'commission')?.sub).toBe('2 HĐ thiếu phiếu · 1 phiếu cần đối chiếu');
     expect(a.footnotes).toEqual([]);

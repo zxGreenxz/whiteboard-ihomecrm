@@ -22,7 +22,7 @@ import { ContractDetailRegion, type ContractDetailQueries } from '../ContractDet
 import type { ContractWithRelations } from '@/hooks/useContracts';
 import type { ReactNode } from 'react';
 import type { InvoiceWithRelations } from '@/hooks/useInvoices';
-import type { ContractTerminationInfo } from '@/hooks/contracts/useContractDetailData';
+import type { ContractTerminationInfo, PhieuHoanChuaChi } from '@/hooks/contracts/useContractDetailData';
 import type {
   ContractServiceItem,
   ContractHistoryItem,
@@ -43,6 +43,7 @@ import { TheCho } from './ui';
 export interface ContractDetailDesktopProps {
   contract: ContractWithRelations;
   commissionFollowup?: ReactNode;
+  assetsCard?: ReactNode;
   queryStates?: ContractDetailQueries;
   perms: Parameters<typeof canUse>[0];
   isActive: boolean;
@@ -64,10 +65,12 @@ export interface ContractDetailDesktopProps {
   historyLoading: boolean;
   invoices: InvoiceWithRelations[] | undefined;
   invoicesLoading: boolean;
+  financeLoading?: boolean;
   depositVouchers: ContractDepositVoucher[];
   terminationInfo: ContractTerminationInfo | null | undefined;
   pendingForfeitCount: number;
   pendingRefundCount: number;
+  pendingRefundVouchers: PhieuHoanChuaChi[];
   onBack: () => void;
   onEdit: () => void;
   onPrint: () => void;
@@ -152,6 +155,7 @@ export function ContractDetailDesktop(props: ContractDetailDesktopProps) {
           sideLoadErrors={sideLoadErrors}
           pendingForfeitCount={pendingForfeitCount}
           pendingRefundCount={pendingRefundCount}
+          pendingRefundVouchers={props.pendingRefundVouchers}
           today={noticeSnapshot.data?.today}
           onManageNotice={canUse(perms, 'contracts', 'terminate') ? props.onMoveOut : undefined}
         />
@@ -184,10 +188,11 @@ export function ContractDetailDesktop(props: ContractDetailDesktopProps) {
               vehiclesByCustomer={vehiclesByCustomer}
             />
             </ContractDetailRegion>
+            {props.assetsCard}
           </div>
 
           <div className="flex min-w-0 flex-col gap-4">
-            <ContractDetailRegion label="tài chính của hợp đồng" queries={[props.queryStates?.invoices,props.queryStates?.deposits,props.queryStates?.termination]}
+            <ContractDetailRegion label="tài chính của hợp đồng" queries={[props.queryStates?.invoices, props.queryStates?.outstanding, props.queryStates?.deposits, props.queryStates?.termination, props.queryStates?.pending, props.queryStates?.exitCase]}
               loading={<TheCho icon={DollarSign} nhan="Tài chính" label="tài chính của hợp đồng" skeleton="table" rows={6} />}>
             <ContractFinanceCard
               contract={contract}
@@ -195,6 +200,7 @@ export function ContractDetailDesktop(props: ContractDetailDesktopProps) {
               invoices={invoices}
               invoicesLoading={invoicesLoading}
               terminationInfo={terminationInfo}
+              pending={props.financeLoading || pendingForfeitCount > 0 || pendingRefundCount > 0}
             />
             </ContractDetailRegion>
           </div>

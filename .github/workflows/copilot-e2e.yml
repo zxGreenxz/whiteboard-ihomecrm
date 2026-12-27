@@ -10,7 +10,7 @@
 #
 # SECRET PHẢI ĐƯỢC NẠP TAY (Settings → Secrets and variables → Actions)
 #   - FLEET_BASE_URL       : URL bản dựng ĐANG chạy để thử. KHÔNG được là
-#                            https://ptcrm.vercel.app — hai spec ghi dữ liệu gọi
+#                            https://chillhome.io.vn — hai spec ghi dữ liệu gọi
 #                            `chanChayTrenProduction()` và sẽ NÉM nếu thấy
 #                            production (xem .e2e-fleet/specs/buildAttestation.ts).
 #   - FLEET_PASS_CHUNHA    : mật khẩu demo.chunha@username.ihomecrm.local
@@ -30,7 +30,7 @@
 #                            có `income_expenses.edit` trên org DEMO, nên nó
 #                            không ghi được gì qua đường Copilot — ma trận dùng
 #                            chính điều đó làm ca "thiếu quyền".
-#   - VERCEL_AUTOMATION_BYPASS_SECRET : mật khẩu mở khoá bản preview — xem khối
+#   - PREVIEW_AUTOMATION_KEY : mật khẩu mở khoá bản preview — xem khối
 #                            "PREVIEW BỊ KHOÁ" ngay dưới.
 #   Thiếu secret nào thì spec NÉM với thông báo chỉ đúng tên biến, không fail mơ hồ.
 #
@@ -45,34 +45,7 @@
 #   Trạng thái xấu nhất nếu job chết giữa chừng là `disabled` — fail-CLOSED, nhìn
 #   thấy được ở /settings/ai-copilot → tab Rollout.
 #
-# PREVIEW BỊ KHOÁ — VÌ SAO PHẢI GỬI HEADER BYPASS
-#   FLEET_BASE_URL hiện trỏ vào alias preview
-#   (https://ihomecrm-git-main-zxgreenxzs-projects.vercel.app), và deployment
-#   preview của Vercel bật **Vercel Authentication**: mọi request không mang
-#   chứng chỉ đều nhận về một trang đăng nhập SSO — kể cả `curl`, kể cả trình
-#   duyệt Playwright. Hệ quả nếu thiếu header: bước đọc SHA nhận trang đăng nhập
-#   (không có thẻ <meta name="build-sha">) và cả suite chết vì một lý do chẳng
-#   liên quan gì tới Copilot — đúng kiểu đỏ thường trực khiến người ta ngừng đọc CI.
-#
-#   Cách mở đúng của Vercel là "Protection Bypass for Automation": một giá trị bí
-#   mật gửi qua header `x-vercel-protection-bypass`. Nó phải đi ở CẢ HAI nơi —
-#   `curl` của bước đọc SHA (header dựng ngay trong bước đó), và phía trình duyệt
-#   (.e2e-fleet/global-setup.ts). Thiếu một chỗ là hỏng một nửa: hoặc không đọc
-#   được SHA, hoặc đọc được rồi mà trình duyệt vẫn chỉ thấy trang đăng nhập.
-#
-#   Phía trình duyệt KHÔNG dùng `use.extraHTTPHeaders` (bản 02/09/2026 đã dùng và
-#   sai): Playwright gắn header đó vào MỌI request của context, kể cả `fetch` của
-#   app sang `https://<ref>.supabase.co/functions/v1/llm-proxy` — origin đó
-#   preflight và từ chối `x-vercel-set-bypass-cookie`
-#   ("not allowed by Access-Control-Allow-Headers"), làm 3/7 test Copilot đỏ vì
-#   một lý do chẳng liên quan gì tới Copilot. Cách đang dùng: `globalSetup` đưa
-#   chìa ĐÚNG MỘT LẦN tới origin preview, nhận cookie `_vercel_jwt` (gắn với host
-#   preview), lưu vào storageState. Cookie theo luật same-origin nên không bao giờ
-#   rời host preview.
-#
-#   Giá trị này là MẬT KHẨU của bản preview (ai có nó thì mở được mọi deployment
-#   preview của project), nên nó chịu ĐÚNG bộ lọc che và ĐÚNG guard như
-#   FLEET_PASS_* — xem bước chạy test và bước guard bên dưới.
+# PREVIEW BỊ KHOÁ. Chỉ gửi khóa tới đúng máy chủ, sau đó dùng cookie riêng của host.
 #
 # PHẠM VI GHI: CHỈ ORG DEMO (Contract §8)
 #   Mọi spec đăng nhập bằng tài khoản demo.* thuộc org DEMO (dddd…0001) và chỉ
@@ -89,7 +62,7 @@
 # BẢN NÀO ĐANG ĐƯỢC THỬ — VÌ SAO **KHÔNG** DÙNG `github.sha`
 #   Mọi spec Copilot gọi `xacMinhBanBuild()`: nó so `EXPECTED_SOURCE_SHA` với thẻ
 #   <meta name="build-sha"> của trang (index.html:12 ← VITE_BUILD_SHA, tức commit
-#   mà Vercel đã DỰNG). `github.sha` là HEAD của nhánh lúc workflow chạy — hai số
+#   mà GitHub Actions đã dựng). `github.sha` là HEAD của nhánh lúc workflow chạy — hai số
 #   này chỉ trùng khi nhánh không nhích kể từ lần deploy gần nhất. Bản đầu
 #   (02/09/2026) đặt thẳng `github.sha`, và như vậy lượt cron ĐỎ THEO THIẾT KẾ:
 #   mỗi commit mới vào main làm lượt đêm hôm đó thất bại vì lý do chẳng liên quan
@@ -189,9 +162,7 @@ jobs:
         env:
           FLEET_BASE_URL: ${{ secrets.FLEET_BASE_URL }}
           SHA_NHAP: ${{ inputs.expected_sha }}
-          # Preview bật Vercel Authentication: không có header dựng từ biến này
-          # thì curl nhận trang đăng nhập SSO chứ không nhận index.html.
-          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          PREVIEW_AUTOMATION_KEY: ${{ secrets.PREVIEW_AUTOMATION_KEY }}
         run: |
           set -euo pipefail
           if [ -z "${FLEET_BASE_URL:-}" ]; then
@@ -203,19 +174,17 @@ jobs:
             nguon="input expected_sha (chay tay)"
           else
             nguon="the meta build-sha cua $FLEET_BASE_URL"
-            # Header bypass gui KE CA khi bien rong: mot ban khong bat bao ve se
-            # bo qua header la, con mot ban CO bat ma thieu secret thi that bai
-            # ngay duoi voi thong bao noi dung nguyen nhan.
-            if ! trang=$(curl -fsSL --max-time 60 \
-                  -H "x-vercel-protection-bypass: ${VERCEL_AUTOMATION_BYPASS_SECRET:-}" \
+            [[ "$FLEET_BASE_URL" =~ ^https://(preview|test)\.chillhome\.io\.vn$ ]] || exit 1
+            if ! trang=$(curl -fsS --max-time 60 \
+                  -H "x-preview-key: ${PREVIEW_AUTOMATION_KEY:-}" \
                   "$FLEET_BASE_URL/"); then
-              echo "::error::curl that bai khi tai $FLEET_BASE_URL/. Neu day la preview co Vercel Authentication thi kiem secret VERCEL_AUTOMATION_BYPASS_SECRET."
+              echo "::error::curl that bai khi tai $FLEET_BASE_URL/."
               exit 1
             fi
             sha=$(printf '%s' "$trang" | grep -o 'build-sha"[[:space:]]*content="[0-9a-f]\{40\}' | head -1 | grep -o '[0-9a-f]\{40\}' || true)
           fi
           if ! printf '%s' "$sha" | grep -qE '^[0-9a-f]{40}$'; then
-            echo "::error::Khong lay duoc build SHA 40 hex (nguon: $nguon). Hai kha nang: (1) ban dang chay KHONG khai minh la ai — thieu VITE_BUILD_SHA/VERCEL_GIT_COMMIT_SHA; (2) request bi Vercel Authentication chan nen tra ve trang dang nhap thay vi index.html — kiem secret VERCEL_AUTOMATION_BYPASS_SECRET."
+            echo "::error::Khong lay duoc build SHA 40 hex (nguon: $nguon). Kiem tra PREVIEW_AUTOMATION_KEY."
             exit 1
           fi
           if ! git cat-file -e "$sha^{commit}" 2>/dev/null; then
@@ -293,7 +262,7 @@ jobs:
           FLEET_PASS_QUANLY2: ${{ secrets.FLEET_PASS_QUANLY2 }}
           FLEET_PASS_SYSADMIN: ${{ secrets.FLEET_PASS_SYSADMIN }}
           COPILOT_E2E_PIN: ${{ secrets.COPILOT_E2E_PIN }}
-          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          PREVIEW_AUTOMATION_KEY: ${{ secrets.PREVIEW_AUTOMATION_KEY }}
         run: |
           node scripts/copilot-g3-writer-admission.mjs prepare
           node scripts/copilot-e2e-artifact-safety.mjs guard "$COPILOT_G3_JOURNAL_DIR"
@@ -315,7 +284,7 @@ jobs:
           GOLDEN_ATTESTATION_JSON: ${{ inputs.golden_attestation }}
           FLEET_BASE_URL: ${{ secrets.FLEET_BASE_URL }}
           FLEET_PASS_CHUNHA: ${{ secrets.FLEET_PASS_CHUNHA }}
-          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          PREVIEW_AUTOMATION_KEY: ${{ secrets.PREVIEW_AUTOMATION_KEY }}
           COPILOT_REVIEWED_EDGE_DIGEST: ${{ vars.COPILOT_REVIEWED_EDGE_DIGEST }}
           COPILOT_DEPLOYED_EDGE_DIGEST: ${{ vars.COPILOT_DEPLOYED_EDGE_DIGEST }}
           THU_MUC_TAI_LEN: ${{ runner.temp }}/copilot-e2e
@@ -346,10 +315,7 @@ jobs:
           FLEET_PASS_KETOAN: ${{ secrets.FLEET_PASS_KETOAN }}
           FLEET_PASS_QUANLY: ${{ secrets.FLEET_PASS_QUANLY }}
           FLEET_PASS_QUANLY2: ${{ secrets.FLEET_PASS_QUANLY2 }}
-          # .e2e-fleet/global-setup.ts đọc biến này, đổi lấy cookie `_vercel_jwt`
-          # một lần rồi cả suite chạy bằng cookie (storageState). Không có nó thì
-          # Playwright chỉ thấy trang đăng nhập SSO của Vercel, không thấy app.
-          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          PREVIEW_AUTOMATION_KEY: ${{ secrets.PREVIEW_AUTOMATION_KEY }}
           # 2 worker: đủ song song để suite không lê thê, đủ ít để 3 tài khoản
           # DEMO không tự đá nhau khi cùng ghi nháp trong một org.
           FLEET_WORKERS: '2'
@@ -412,7 +378,7 @@ jobs:
           FLEET_PASS_QUANLY: ${{ secrets.FLEET_PASS_QUANLY }}
           FLEET_PASS_QUANLY2: ${{ secrets.FLEET_PASS_QUANLY2 }}
           FLEET_PASS_SYSADMIN: ${{ secrets.FLEET_PASS_SYSADMIN }}
-          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          PREVIEW_AUTOMATION_KEY: ${{ secrets.PREVIEW_AUTOMATION_KEY }}
           FLEET_WORKERS: '1'
           # Mở hai ca chat sống: "bỏ qua xác nhận" (ma trận) và "tự duyệt luôn"
           # (kế hoạch theo lô). Chúng cần một provider mô hình SỐNG, nên có thể đỏ
@@ -507,7 +473,7 @@ jobs:
           FLEET_PASS_QUANLY2: ${{ secrets.FLEET_PASS_QUANLY2 }}
           FLEET_PASS_SYSADMIN: ${{ secrets.FLEET_PASS_SYSADMIN }}
           COPILOT_E2E_PIN: ${{ secrets.COPILOT_E2E_PIN }}
-          VERCEL_AUTOMATION_BYPASS_SECRET: ${{ secrets.VERCEL_AUTOMATION_BYPASS_SECRET }}
+          PREVIEW_AUTOMATION_KEY: ${{ secrets.PREVIEW_AUTOMATION_KEY }}
         run: |
           set -uo pipefail
           status=0

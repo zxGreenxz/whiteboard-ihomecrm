@@ -131,6 +131,13 @@ describe("toCreateIncomeExpenseInput", () => {
   });
 });
 
+describe("toCreateIncomeExpenseInput: sổ quỹ", () => {
+  it("phiếu chi chưa chọn sổ ⇒ gửi account_id null; phiếu thu thiếu sổ ⇒ không dựng phiếu", () => {
+    expect(toCreateIncomeExpenseInput(company({ accountId: null })).account_id).toBeNull();
+    expect(() => toCreateIncomeExpenseInput(company({ accountId: null, transactionType: "INCOME" }))).toThrow(/sổ quỹ/);
+  });
+});
+
 describe("toPersonalTransactionValues", () => {
   const personal = (lines: DraftLine[]): QuickDraft => ({
     ...company(),

@@ -194,7 +194,7 @@ export interface NotificationDeliveryHealth {
     deferredQuiet?: number;
   };
   last7d: { sent: number; noDevice: number; failed: number; skipped: number };
-  lifecycle: { pushStates: Record<string, number>; lastSuccessAt: string | null };
+  lifecycle: { pushStates: Record<string, number>; lastSuccessAt: string | null; lastScanAt?: string | null };
   pushLog7d: Record<string, number>;
   noRecipient7d: { event: string; reason: string; n: number }[];
   lastDrainAt: string | null;
@@ -213,6 +213,7 @@ export function parseDeliveryHealth(data: unknown): NotificationDeliveryHealth {
     || !isCount(row.active_devices) || !isCount(queue.queued) || !isCount(queue.sending)
     || !isInstantOrNull(queue.oldest_queued_at ?? null)
     || !['sent', 'no_device', 'failed', 'skipped'].every(key => isCount(last7d[key]))
+    || !isInstantOrNull(lifecycle.last_scan_at ?? null)
     || !isInstantOrNull(lifecycle.last_success_at ?? null) || !isInstantOrNull(row.last_drain_at ?? null)
     || !Array.isArray(row.no_recipient_7d)) fail();
   // Trường bổ sung (SETTINGS-3/5): TUỲ CHỌN — bản RPC chưa có thì vắng, không vỡ. Có mặt
@@ -237,7 +238,11 @@ export function parseDeliveryHealth(data: unknown): NotificationDeliveryHealth {
       ...(queue.deferred_quiet !== undefined ? { deferredQuiet: queue.deferred_quiet as number } : {}),
     },
     last7d: { sent: last7d.sent as number, noDevice: last7d.no_device as number, failed: last7d.failed as number, skipped: last7d.skipped as number },
-    lifecycle: { pushStates: readCounts(lifecycle.push_states ?? {}), lastSuccessAt: (lifecycle.last_success_at ?? null) as string | null },
+    lifecycle: {
+      pushStates: readCounts(lifecycle.push_states ?? {}),
+      lastSuccessAt: (lifecycle.last_success_at ?? null) as string | null,
+      ...(lifecycle.last_scan_at !== undefined && { lastScanAt: lifecycle.last_scan_at as string | null }),
+    },
     pushLog7d: readCounts(row.push_log_7d ?? {}),
     noRecipient7d: noRecipient,
     lastDrainAt: (row.last_drain_at ?? null) as string | null,

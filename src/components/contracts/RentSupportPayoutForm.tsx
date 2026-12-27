@@ -1,3 +1,4 @@
+import { useAttachmentGuard } from '@/hooks/useAttachmentGuard';
 import { useEffect, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { registerRentSupportParty, quoteContractRentSupport, readRentSupportDepositCandidate, verifyRentSupportDepositPayee, type SupportRead, type VerifyDepositPayeeInput } from '@/lib/rentSupportApi';
@@ -6,7 +7,6 @@ import { buildSupportMonths } from '@/lib/rentSupport';
 import { safeCommissionReason, matchesCommissionReplacement, type CommissionKind, type ContractCommissionFollowup, type CommissionReplacement } from '@/lib/contractCommissionFollowup';
 import { useRentSupportPayout } from '@/hooks/useRentSupportPayout';
 import { useRentSupportParties } from '@/hooks/useRentSupportParties';
-import { useAccounts } from '@/hooks/useAccounts';
 import { useRetryCommissionVoucher, type CommissionPrefillData } from '@/hooks/useCommissionVoucher';
 import { Input } from '@/components/ui/input';
 import { CurrencyInput } from '@/components/ui/currency-input';
@@ -14,12 +14,16 @@ import { DateInput } from '@/components/ui/date-input';
 import { Button } from '@/components/ui/button';
 import { LoadingState, RefreshBar } from '@/components/loading/LoadingState';
 import { QlManagerSelectForBuilding } from '@/components/income-expenses/QlManagerSelect';
+import { CommissionPayRouteField } from '@/components/income-expenses/CommissionPayRouteField';
+import { useCommissionManagerOptions } from '@/hooks/useCommissionManager';
+import { COMMISSION_SUPPORT_PAYROLL_ONLY, payrollStaffByName } from '@/lib/commissionPayRoute';
 import AttachmentUpload from '@/components/income-expenses/AttachmentUpload';
+import { MoPhieu } from '@/components/thu-chi/MoPhieu';
 import { CommissionAmountReview } from './CommissionAmountReview';
 import { CommissionRequestEvidence } from './CommissionRequestEvidence';
 import { commissionItemDescription, commissionNeedsReason, commissionReasonValid, defaultCommissionAmount } from '@/lib/commissionCreationPolicy';
 
-interface SourceForm { partyId: string; managerId: string; amount: number; reason: string; route: 'CASHBOOK' | 'MANAGER_PAYROLL'; accountId: string; payer: string; recipient: string; bank: string; accountNumber: string; attachments: string[] }
+interface SourceForm { partyId: string; managerId: string; amount: number; reason: string; route: 'CASHBOOK' | 'MANAGER_PAYROLL'; payer: string; recipient: string; bank: string; accountNumber: string; attachments: string[] }
 interface Props { organizationId: string; contractId: string; plan: SupportRead['rows'][number]; prefill: CommissionPrefillData;
   rows: ContractCommissionFollowup[]; refetchRows: () => Promise<{ data?: { rows?: ContractCommissionFollowup[] }; isError: boolean }>;
   onlyKind?: CommissionKind; userId?: string; replacement?: CommissionReplacement | null;
@@ -38,14 +42,13 @@ const issues: Record<string, string> = {
   PAYMENT_EVIDENCE_REVIEW: 'Chưa xác minh được tiền thực trả của thưởng cọc; kiểm tra chứng từ thanh toán.',
   PARTIAL_PAYMENT_REVIEW: 'Thưởng cọc đã trả một phần; cần đối chiếu phần còn lại trước khi khấu trừ.',
   DEPOSIT_GROSS_REVIEW: 'Gross trên yêu cầu thưởng và dòng phiếu cọc chưa khớp; đối chiếu quyền lợi gốc.',
-  DEPOSIT_NOT_MUTABLE: 'Phiếu thưởng cọc đã duyệt, ghi sổ hoặc thuộc kỳ khóa; cần xử lý chứng từ trước khi tiếp nhận.',
+  DEPOSIT_NOT_MUTABLE: 'Phiếu thưởng cọc đã chi hoặc thuộc kỳ khóa; cần xử lý chứng từ trước khi tiếp nhận.',
   SOURCE_ALREADY_ISSUED: 'Nguồn thưởng đã được xử lý; đối chiếu kết quả hiện có, không tạo nguồn thay thế.',
 };
 
 export function RentSupportPayoutForm({ organizationId, contractId, plan, prefill, rows, refetchRows, onlyKind, userId, replacement, onReplaceRequest }: Props) {
   const financial = plan.financial;
   const contractVouchers = financial?.payload.sale_party_id === null;
-  const { data: accounts = [] } = useAccounts();
   const payout = useRentSupportPayout(organizationId, contractId);
   const legacyRetry = useRetryCommissionVoucher();
   const intentIds = useRef({ broker: crypto.randomUUID(), sale: crypto.randomUUID() });
@@ -73,17 +76,25 @@ export function RentSupportPayoutForm({ organizationId, contractId, plan, prefil
     return () => { mounted.current = false; active.current = null; };
   }, [organizationId, contractId]);
   const defaultBrokerAmount = defaultCommissionAmount(prefill.rent_price, prefill.matched_tier?.rate_percent);
-  const initial = (amount: number): SourceForm => ({ partyId: '', managerId: '', amount, reason: '', route: 'CASHBOOK', accountId: '', payer: '', recipient: '', bank: '', accountNumber: '', attachments: [] });
+  const initial = (amount: number): SourceForm => ({ partyId: '', managerId: '', amount, reason: '', route: 'CASHBOOK', payer: '', recipient: '', bank: '', accountNumber: '', attachments: [] });
   const [forms, setForms] = useState({ broker: initial(defaultBrokerAmount ?? 0), sale: initial(0) });
   const update = (kind: CommissionKind, patch: Partial<SourceForm>) => setForms(current => ({ ...current, [kind]: {
     ...current[kind], ...patch,
     ...(contractVouchers && ('recipient' in patch || 'managerId' in patch || 'route' in patch) ? { partyId: '' } : {}),
   } }));
+  // Người nhận gõ tay trùng nhân viên hưởng lương ⇒ chuyển sang trả qua lương (chủ chốt 22/12/2026). Hoa hồng có hỗ trợ
+  // tiền nhà không chi từ sổ quỹ cho nhân viên được: bảng lương không đọc được phiếu đó và chặn cả tháng.
+  // Thưởng Sale ở luồng này chỉ chi từ sổ quỹ nên không hỏi.
+  const { data: payrollOptions } = useCommissionManagerOptions(contractVouchers ? organizationId : null);
+  const [routeError, setRouteError] = useState<string | null>(null);
+  const brokerStaff = contractVouchers && forms.broker.route === 'CASHBOOK' ? payrollStaffByName(payrollOptions, forms.broker.payer, forms.broker.recipient) : null;
+  const brokerRouteMissing = !!brokerStaff;
   const recipientRequests = useRef<Partial<Record<CommissionKind, { key: string; requestId: string }>>>({});
   const formsRef = useRef(forms); formsRef.current = forms;
   const [resolvingRecipients, setResolvingRecipients] = useState(false);
   const resolveRecipients = async () => {
     if (active.current || payout.pending || payout.receipt || resolvingRecipients) return;
+    if (selected.includes('broker') && brokerRouteMissing) { setRouteError('Chọn "Trả qua lương" để tiếp tục.'); return; }
     const token = Symbol('voucher recipients'); active.current = token;
     const current = () => mounted.current && active.current === token;
     const snapshot = forms;
@@ -133,7 +144,7 @@ export function RentSupportPayoutForm({ organizationId, contractId, plan, prefil
     const form = forms[kind], party = parties.data?.find(party => party.party_id === form.partyId);
     return { action: 'ISSUE_NEW', intent_id: intentIds.current[kind], source_id: null, kind: kind === 'broker' ? 'COMMISSION' : 'BONUS', party_id: form.partyId,
       gross_amount: String(form.amount), route: form.route, manager_id: form.route === 'MANAGER_PAYROLL' ? (contractVouchers ? form.managerId || null : party?.profile_id ?? null) : null,
-      account_id: form.route === 'MANAGER_PAYROLL' ? null : form.accountId || null, voucher_date: date, payer_name: form.payer || null,
+      account_id: null, voucher_date: date, payer_name: form.payer || null,
       recipient_name: form.recipient || null, recipient_bank: form.bank || null, recipient_account: form.accountNumber || null,
       commission_reason: replacement?.kind === kind || commissionNeedsReason(form.amount, kind === 'broker' ? defaultBrokerAmount : null) ? form.reason.trim() || null : null,
       item_description: kind === 'broker'
@@ -147,12 +158,14 @@ export function RentSupportPayoutForm({ organizationId, contractId, plan, prefil
       if (!context || !financial) throw new Error('context');
       return quoteContractRentSupport(organizationId, { contractId, payload: financial.payload, payoutContext: context });
     }, retry: false, staleTime: 0 });
-  const ready = reasonsValid && !resolvingRecipients && !!context && !!financial && !financial.review && candidateCurrent && !verificationPending && !(adopt && !adopting) && (contractVouchers || !parties.isFetching && !parties.isError) && !query.isFetching && !query.isError && query.data?.state === 'READY'
+  const ready = reasonsValid && !(selected.includes('broker') && brokerRouteMissing) && !resolvingRecipients && !!context && !!financial && !financial.review && candidateCurrent && !verificationPending && !(adopt && !adopting) && (contractVouchers || !parties.isFetching && !parties.isError) && !query.isFetching && !query.isError && query.data?.state === 'READY'
     && query.data.plan_revision === plan.revision && selected.every(kind => query.data?.sources.some(source => source.intent_id === intentIds.current[kind]));
   const depositFingerprint = JSON.stringify(deposit.data);
   const fingerprint = JSON.stringify([organizationId, contractId, onlyKind, replacement, plan.revision, financial, context, deposit.data, query.data?.quote_hash, query.data?.payload_hash]);
   const latest = useRef({ fingerprint, ready, revision: plan.revision, depositFingerprint, verificationFingerprint }); latest.current = { fingerprint, ready, revision: plan.revision, depositFingerprint, verificationFingerprint };
+  const { attachmentsBlocked, trackAttachment } = useAttachmentGuard();
   const run = async (action: 'submit' | 'retry' | 'read') => {
+    if (action === 'submit' && attachmentsBlocked) return;
     if (active.current || payout.isPending || retrying || verificationPending) return;
     const submission = Symbol('payout preflight'); active.current = submission;
     const current = () => mounted.current && active.current === submission;
@@ -307,16 +320,22 @@ export function RentSupportPayoutForm({ organizationId, contractId, plan, prefil
             <label className="text-sm">Luồng chi {labels[kind]}<select aria-label={`Luồng chi ${labels[kind]}`} className="block w-full rounded border p-2" value={form.route} onChange={event => update(kind, { route: event.target.value === 'MANAGER_PAYROLL' ? 'MANAGER_PAYROLL' : 'CASHBOOK' })}>
               <option value="CASHBOOK">Sổ quỹ</option>{kind === 'broker' && <option value="MANAGER_PAYROLL">Hoa hồng quản lý trả qua lương</option>}
             </select></label>
-            {form.route === 'CASHBOOK' ? <label className="text-sm">Sổ quỹ {labels[kind]}<select className="block w-full rounded border p-2" value={form.accountId} onChange={event => update(kind, { accountId: event.target.value })}>
-              <option value="">Chọn sổ khi duyệt phiếu</option>{accounts.map(account => <option key={account.id} value={account.id}>{account.name}</option>)}
-            </select></label> : contractVouchers ? <QlManagerSelectForBuilding id={`support-manager-${kind}`} buildingId={prefill.building_id} value={form.managerId}
+            {form.route === 'CASHBOOK' ? null : contractVouchers ? <QlManagerSelectForBuilding id={`support-manager-${kind}`} buildingId={prefill.building_id} value={form.managerId}
               onPick={manager => update(kind, { managerId: manager.staffId, recipient: manager.displayName })} />
-              : <p className="text-sm">Khoản ròng chuyển sang sổ ảo chờ trả lương; duyệt không đồng nghĩa đã trả.</p>}
+              : <p className="text-sm">Khoản ròng trả cùng lương của quản lý, không chi từ sổ quỹ.</p>}
             {(['payer', 'recipient', 'bank', 'accountNumber'] as const).filter(field => !(contractVouchers && form.route === 'MANAGER_PAYROLL' && field === 'recipient')).map(field => <label key={field} className="text-sm">{{ payer: 'Tên đơn vị / Sale', recipient: 'Tên người nhận', bank: 'Ngân hàng', accountNumber: 'Số tài khoản' }[field]}<Input aria-label={`${field} ${kind}`} value={form[field]} onChange={event => update(kind, { [field]: event.target.value })} /></label>)}
           </div>
+          {kind === 'broker' && brokerStaff && <CommissionPayRouteField name="support-broker-route" staffName={brokerStaff.displayName}
+            value={null} error={routeError}
+            cashbookBlocked={`${COMMISSION_SUPPORT_PAYROLL_ONLY} Người nhận không phải nhân viên này thì ghi họ tên đầy đủ.`}
+            onChange={route => {
+              if (route !== 'PAYROLL') return;
+              setRouteError(null);
+              update('broker', { route: 'MANAGER_PAYROLL', managerId: brokerStaff.staffId, recipient: brokerStaff.displayName });
+            }} />}
           <CommissionAmountReview kind={kind} amount={form.amount} defaultAmount={kind === 'broker' ? defaultBrokerAmount : null}
             reason={form.reason} onReason={reason => update(kind, { reason })} gross requireReason={replacement?.kind === kind} />
-          {userId && <AttachmentUpload userId={userId} attachments={form.attachments} onChange={attachments => update(kind, { attachments })} />}
+          {userId && <AttachmentUpload onPendingChange={trackAttachment} userId={userId} attachments={form.attachments} onChange={attachments => update(kind, { attachments })} />}
         </section>;
       })}
     </fieldset>
@@ -338,8 +357,8 @@ export function RentSupportPayoutForm({ organizationId, contractId, plan, prefil
     </div>}
     {payout.receipt?.status === 'COMPLETED' && <div role="status" className="rounded border border-emerald-300 p-3 text-sm">
       {recovered && <p>Đã tìm thấy kết quả yêu cầu trước. Nội dung đang nhập chưa được gửi thêm.</p>}
-      {payout.receipt.sources.map(source => <p key={source.source_id}>{source.status === 'SETTLED_BY_SUPPORT' ? 'Đã xử lý bằng hỗ trợ tiền thuê; không tạo phiếu chi 0.' : `Đã có phiếu ${source.code ?? ''}; duyệt không đồng nghĩa đã thanh toán.`} Theo thỏa thuận: {vnd(source.gross)}; khấu trừ: {vnd(source.withheld)}; thực nhận: {vnd(source.net)}.</p>)}
+      {payout.receipt.sources.map(source => <p key={source.source_id}>{source.status === 'SETTLED_BY_SUPPORT' || !source.voucher_id ? 'Đã xử lý bằng hỗ trợ tiền thuê; không tạo phiếu chi 0.' : <>Đã lập phiếu <MoPhieu voucherId={source.voucher_id} className="font-mono underline">{source.code ?? 'mở phiếu'}</MoPhieu>, chưa chi.</>} Theo thỏa thuận: {vnd(source.gross)}; khấu trừ: {vnd(source.withheld)}; thực nhận: {vnd(source.net)}.</p>)}
     </div>}
-    {!payout.pending && !payout.receipt && <Button disabled={!ready || preflighting || payout.isPending || retrying} onClick={() => void run('submit')}>Tạo phiếu ròng</Button>}
+    {!payout.pending && !payout.receipt && <Button disabled={attachmentsBlocked || !ready || preflighting || payout.isPending || retrying} onClick={() => void run('submit')}>Tạo phiếu ròng</Button>}
   </div>;
 }

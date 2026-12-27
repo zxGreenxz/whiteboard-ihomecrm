@@ -16,7 +16,7 @@ export function statementCancelText(receipt) {
   const lines = [`Đã huỷ cả đợt bảng kê ${receipt.batchCode}: ${receipt.expenseVouchers} phiếu chi, tổng ${thousands(receipt.expenseTotal)} đ`
     + (receipt.incomeVouchers ? `; ${receipt.incomeVouchers} phiếu thu, tổng ${thousands(receipt.incomeTotal)} đ.` : '.')];
   lines.push(`Phiếu đã huỷ: ${receipt.vouchers.map(v => v.code).join(', ')}.`);
-  if (receipt.reversed) lines.push(`${receipt.reversed} phiếu đã vào sổ nên CRM ghi bút toán đảo vào sổ.`);
+  if (receipt.reversed) lines.push(`${receipt.reversed} phiếu đã vào sổ: tiền đã hoàn lại đúng sổ quỹ.`);
   lines.push('Muốn lập lại thì gửi lại bảng kê (là đợt mới).');
   return lines.join('\n');
 }

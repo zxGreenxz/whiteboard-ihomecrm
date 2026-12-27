@@ -2,7 +2,16 @@
 import { useEffect, type ReactNode } from 'react';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import HermesConnectionsPage from './HermesConnectionsPage';
+import { BrowserRouter, Link } from 'react-router-dom';
+import Page from './HermesConnectionsPage';
+
+function HermesConnectionsPage() {
+  return <BrowserRouter>
+    <Link to="/settings/hermes">Kết nối Hermes</Link>
+    <Link to="/settings/hermes?tab=bai-hoc">Duyệt bài</Link>
+    <Page />
+  </BrowserRouter>;
+}
 
 // Chỉ kiểm khung tab của trang; các khối con đã có test riêng nên được thay bằng bản giả.
 const probe = vi.hoisted(() => ({ learningMounts: 0, workspaceModelCalls: 0, admin: true }));
@@ -57,7 +66,7 @@ describe('Cài đặt › Hermes: tab Kết nối và tab Bài học chờ duy�
     expect(screen.queryByText(/Khối bài học của/)).toBeNull();
   });
 
-  it('người không giữ users.edit không thấy tab duyệt; mở bằng link thì vẫn có tab (máy chủ báo thiếu quyền)', () => {
+  it('người không giữ users.edit không thấy công cụ duyệt kể cả khi mở link cũ', () => {
     probe.admin = false;
     render(<HermesConnectionsPage />);
     expect(screen.queryByRole('tablist')).toBeNull();
@@ -65,7 +74,24 @@ describe('Cài đặt › Hermes: tab Kết nối và tab Bài học chờ duy�
     cleanup();
     window.history.replaceState({}, '', '/settings/hermes?tab=bai-hoc');
     render(<HermesConnectionsPage />);
-    expect(screen.getByRole('tab', { name: 'Bài học chờ duyệt' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByText(/không có quyền duyệt bài học/)).toBeTruthy();
+    expect(screen.queryByRole('tablist')).toBeNull();
+    expect(probe.learningMounts).toBe(0);
+  });
+
+  it('liên kết cùng trang đổi tab theo URL và giữ phần kết nối đã dựng', () => {
+    render(<HermesConnectionsPage />);
+    const workspace = screen.getByRole('tabpanel');
+    fireEvent.click(screen.getByText('Duyệt bài'));
+    expect(screen.getByText(/Khối bài học của/)).toBeTruthy();
+    expect(workspace.isConnected).toBe(true);
+    fireEvent.click(screen.getByText('Kết nối Hermes'));
+    expect(screen.queryByText(/Khối bài học của/)).toBeNull();
+    expect(workspace.getAttribute('data-state')).toBe('active');
+    activate('Bài học chờ duyệt');
+    expect(window.location.search).toBe('?tab=bai-hoc');
+    activate('Cài đặt & kết nối');
+    expect(window.location.search).toBe('');
   });
 
   it('mất quyền khi đang ở tab duyệt: tab bị gỡ và trang về "Cài đặt & kết nối" (không trang trắng)', () => {

@@ -29,15 +29,17 @@ export default function SaleImageManager({
   const removeAt = (i: number) => onChange(imgs.filter((_, idx) => idx !== i));
   const move = (i: number, dir: -1 | 1) => {
     const j = i + dir;
-    if (j < 0 || j >= imgs.length) return;
+    const from = imgs[i], to = imgs[j];
+    if (from === undefined || to === undefined) return;
     const next = [...imgs];
-    [next[i], next[j]] = [next[j], next[i]];
+    [next[i], next[j]] = [to, from];
     onChange(next);
   };
   const toFront = (i: number) => {
     if (i === 0) return;
     const next = [...imgs];
     const [x] = next.splice(i, 1);
+    if (x === undefined) return;
     next.unshift(x);
     onChange(next);
   };
@@ -47,14 +49,16 @@ export default function SaleImageManager({
       {imgs.length > 0 && (
         <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
           {imgs.map((url, i) => (
-            <div key={url + i} className="relative group rounded-lg border overflow-hidden">
-              {isRoomVideo(url) ? <video src={testMediaSource(url)} controls playsInline preload="metadata" className="w-full h-28 object-contain" aria-label={`Video phòng ${i + 1}`} /> : <StorageImage value={url} alt={`Ảnh ${i + 1}`} className="w-full h-28 object-cover" />}
+            <div key={url + i} className={`relative group self-start rounded-lg border overflow-hidden ${isRoomVideo(url) ? 'col-span-2' : ''}`}>
+              {isRoomVideo(url) ? <video src={testMediaSource(url)} controls playsInline preload="metadata" className="w-full h-40 bg-black object-contain" aria-label={`Video phòng ${i + 1}`} /> : <StorageImage value={url} alt={`Ảnh ${i + 1}`} className="w-full h-28 object-cover" />}
               {i === coverIndex && (
                 <span className="absolute top-1 left-1 text-[10px] bg-primary text-primary-foreground rounded px-1.5 py-0.5">
                   Ảnh bìa
                 </span>
               )}
-              <div className="absolute inset-x-0 bottom-0 flex justify-center gap-1 bg-black/45 py-0.5 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition">
+              <div className={`flex justify-center gap-1 py-0.5 ${isRoomVideo(url)
+                ? "bg-slate-800"
+                : "absolute inset-x-0 bottom-0 bg-black/45 [@media(hover:hover)]:opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition"}`}>
                 <Button type="button" variant="ghost" size="icon" className="h-6 w-6 text-white hover:text-white hover:bg-white/20"
                   title="Sang trái" onClick={() => move(i, -1)} disabled={disabled || i === 0}>
                   <ArrowLeft className="h-3.5 w-3.5" />
@@ -68,8 +72,8 @@ export default function SaleImageManager({
                   <ArrowRight className="h-3.5 w-3.5" />
                 </Button>
               </div>
-              <button type="button" disabled={disabled} onClick={() => removeAt(i)} title="Xoá ảnh"
-                className="absolute top-1 right-1 bg-red-500 text-white rounded-full p-1 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition">
+              <button type="button" disabled={disabled} onClick={() => removeAt(i)} title={isRoomVideo(url) ? "Xoá video" : "Xoá ảnh"}
+                className="absolute top-1 right-1 bg-red-500 text-white rounded-full p-1 [@media(hover:hover)]:opacity-0 group-hover:opacity-100 focus:opacity-100 transition">
                 <X className="h-3 w-3" />
               </button>
             </div>

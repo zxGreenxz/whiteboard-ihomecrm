@@ -23,7 +23,7 @@ jobs:
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
-          node-version: '24.18.0'
+          node-version: '24.22.0'
           cache: 'npm'
 
       - name: Cài dependency
@@ -31,8 +31,9 @@ jobs:
 
       - name: Kiểm soát ngoài repo
         env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-          GH_TOKEN: ${{ secrets.GH_TOKEN || secrets.GITHUB_TOKEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_READ_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          GH_TOKEN: ${{ secrets.EXTERNAL_CONTROLS_GH_TOKEN || secrets.GITHUB_TOKEN }}
         run: node scripts/check-external-controls.mjs --so-ban-commit --write --output "$RUNNER_TEMP/external-controls.json"
 
       - name: Lưu bằng chứng thành artifact
@@ -53,3 +54,9 @@ jobs:
         env:
           SUPABASE_PAT: ${{ secrets.SUPABASE_PAT }}
         run: node scripts/check-partition-runway.mjs
+
+      - name: Việc định kỳ của database và hàng đợi báo đẩy
+        if: always()
+        env:
+          SUPABASE_PAT: ${{ secrets.SUPABASE_PAT }}
+        run: node scripts/check-cron-health.mjs

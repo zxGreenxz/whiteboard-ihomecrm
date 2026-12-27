@@ -21,13 +21,12 @@ const OLDEST_PENDING = Object.freeze({ invoiceNumber: number, buildingName, room
   adjustedTime: nullable(longText(5)), beforeTotal: amount, afterTotal: amount, delta: amount, revision: count });
 
 export const W2A_REPORTS = Object.freeze({
-  // /reports/finance/payment-schedule (financeReports.ts:17-65; PaymentScheduleReport.tsx:36-69).
+  // Hai truy vấn này đọc trực tiếp từ SQL, độc lập với danh sách báo cáo trên web.
   payment_schedule: w2Report({ permission: 'reports_finance.payment_schedule', source: 'crm.finance_payment_schedule_v1', scope: 'rows',
     title: 'Lịch thanh toán: mỗi phòng một dòng, "đã lên hoá đơn đến" = hạn hoá đơn xa nhất (hoá đơn chưa huỷ, hạn ≤ hôm nay+365); fromDate/toDate lọc theo ngày đó; mới nhất trước.',
     params: ['buildingId', 'fromDate', 'toDate'], scopeKeys: CUSTOMER, private: true,
     fields: { buildingId: id, buildingName, roomId: nullable(id), roomName, customerName: personName, billedThrough: date },
     summary: { rooms: count } }),
-  // /reports/finance/overpayment (financeReports.ts:71-138): tổng = RPC get_overpayment_summary.
   overpayment: w2Report({ permission: 'reports_finance.overpayment', source: 'crm.finance_overpayment_invoices_v1', scope: 'rows',
     title: 'Tiền thừa: hoá đơn khách trả nhiều hơn tổng tiền (đã thu > tổng), số tiền thừa từng hoá đơn; summary: tổng tiền thừa và số hoá đơn.',
     params: ['buildingId'], scopeKeys: CUSTOMER, private: true,

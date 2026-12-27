@@ -9,20 +9,21 @@
 import { Route, Navigate } from "react-router-dom";
 import { NETWORK_CENTER_RUNTIME_ENABLED } from "@/lib/network-center/runtime";
 import {
+  BangChinhPage,
   BuildingMapPage,
   DoorAccessPage,
   NetworkCenterApp,
   NotificationsPage,
+  PersonalBoxPage,
 } from "../lazyPages";
 import ProtectedRoute from "../../components/auth/ProtectedRoute";
 import HomeRoute from "../../pages/home/HomeRoute";
-import DashboardRoute from "../../pages/home/DashboardRoute";
 import { RequirePermission } from "../../components/auth/RequirePermission";
 
 export const quickTrackRoutes = (
   <>
     {/* === THEO DÕI NHANH === */}
-    {/* "/" tách nhánh: mobile → Home launcher (web-app), desktop → Dashboard. */}
+    {/* "/" tách nhánh: mobile → Home launcher (web-app), desktop → Bảng chính. */}
     <Route
       path="/"
       element={
@@ -31,13 +32,16 @@ export const quickTrackRoutes = (
         </ProtectedRoute>
       }
     />
-    {/* /dashboard: Bảng tin — mobile mở màn web-app riêng, desktop về "/". */}
-    <Route path="/dashboard" element={<ProtectedRoute><DashboardRoute /></ProtectedRoute>} />
+    <Route path="/dashboard" element={<Navigate to="/" replace />} />
+    {/* Bảng chính: ai đăng nhập cũng mở được, từng ô tự ẩn theo quyền của người xem (canSeeTile). */}
+    <Route path="/bang-chinh" element={<ProtectedRoute><BangChinhPage /></ProtectedRoute>} />
     <Route path="/building-map" element={<ProtectedRoute><RequirePermission module="buildings"><BuildingMapPage /></RequirePermission></ProtectedRoute>} />
     {NETWORK_CENTER_RUNTIME_ENABLED ? (
       <Route path="/network-center/*" element={<ProtectedRoute><RequirePermission module="network_center" action="view"><NetworkCenterApp /></RequirePermission></ProtectedRoute>} />
     ) : null}
     <Route path="/cua-van-tay" element={<ProtectedRoute><RequirePermission module="door_access"><DoorAccessPage /></RequirePermission></ProtectedRoute>} />
+    {/* Lưu trữ riêng của từng nick: RPC personal_box_* là hàng rào (chủ công ty / super admin, chỉ mục của chính mình). */}
+    <Route path="/luu-tru" element={<ProtectedRoute><PersonalBoxPage /></ProtectedRoute>} />
     <Route path="/notifications" element={<ProtectedRoute><RequirePermission module="notifications"><NotificationsPage /></RequirePermission></ProtectedRoute>} />
 
   </>

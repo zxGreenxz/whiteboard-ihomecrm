@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { pickOwnDefaultDepositAccountId } from "@/lib/depositAccounts";
 import type { Account } from "@/hooks/useAccounts";
 import {
   pickDefaultDepositAccountId,
@@ -105,4 +106,18 @@ describe("pickDefaultDepositAccountId", () => {
     expect(allVirtual).toEqual([]);
     expect(pickDefaultDepositAccountId(allVirtual, JOEY)).toBe("");
   });
+});
+
+it("chỉ gợi ý sổ thật đang dùng, mặc định và của người nhận cọc", () => {
+  const own = account({ id: "mine", name: "Sổ thu thử", user_id: "actor", is_default: true });
+  const books = [
+    { ...own, id: "virtual", is_virtual: true },
+    { ...own, id: "stopped", stopped_at: "2026-12-01" },
+    { ...own, id: "other", user_id: "other" },
+    { ...own, id: "manual", is_default: false },
+  ];
+  expect(selectDepositAccounts(books, "actor").map(a => a.id)).toEqual(["manual", "other"]);
+  expect(pickOwnDefaultDepositAccountId(books, "actor")).toBe("");
+  expect(pickOwnDefaultDepositAccountId(books, null)).toBe("");
+  expect(pickOwnDefaultDepositAccountId([...books, own], "actor")).toBe("mine");
 });

@@ -2,7 +2,8 @@
 // 24/10/2026). Dữ liệu giả, mã tạm như server trả.
 import { describe, expect, it } from 'vitest';
 import { settlementRoomDataSchema, settlementVoucherSchema, type SettlementVoucher } from '@/lib/landlordSettlement';
-import { compareRoomOrNone, monthEndOf, settlementRoomNoteRows } from '@/lib/settlementRoomNotes';
+import { compareRoomOrNone, settlementRoomNoteRows } from '@/lib/settlementRoomNotes';
+import { monthEndOf } from '@/lib/vnDate';
 
 type Obj = Record<string, unknown>;
 const hd = (id: string, room: string, p: Obj = {}): Obj => ({
@@ -63,6 +64,19 @@ describe('settlementRoomNoteRows', () => {
 
   it('phòng trống mà có khoản thu (thanh lý, bỏ cọc…) ⇒ không ghi "Phòng trống"', () => {
     expect(nhan(settlementRoomNoteRows(duLieu(), '2025-03-01', [phieuThu('202', false)], '2026-10-24'))).toEqual({ 201: 'Chưa đóng' });
+  });
+
+  it('thu nợ kỳ cũ vẫn báo phòng chưa có hoá đơn tháng này và số ngày trống', () => {
+    const data = duLieu({
+      contracts: [hd('h1', 'p1'), hd('h2', 'p2', { status: 'EXPIRED', end_date: '2025-02-20' })],
+    });
+    const receipts = ['201', '202'].map(room => {
+      const voucher = phieuThu(room, true);
+      return { ...voucher, invoice: { ...voucher.invoice!, billing_month: '2024-11' } };
+    });
+    const rows = settlementRoomNoteRows(data, '2025-03-01', receipts, '2025-03-10');
+    expect(rows.find(row => row.roomName === '201')?.text).toBe('Chưa có hoá đơn tháng này');
+    expect(rows.find(row => row.roomName === '202')?.text).toBe('Trống 18 ngày từ 20/02 — Hết hạn HĐ');
   });
 
   it('HĐ kết thúc giữa tháng chưa thanh lý ⇒ "Chưa thanh lý" (link chủ nhà không có số HĐ)', () => {

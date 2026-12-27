@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Loader2, Share2, ShieldAlert, UserRoundCheck } from "lucide-react";
 import { LoadingState } from "@/components/loading/LoadingState";
 import {
@@ -7,6 +7,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useCameraShares, useRevokeCameraShare, type CameraShareScope } from "@/hooks/network-center/useCameraShares";
+import { useCameraExpiry } from "@/hooks/network-center/useCameraExpiry";
 import { cameraTimeLabel } from "@/lib/network-center/cameraArchive";
 import type { CameraRecorder } from "@/lib/network-center/cameraContracts";
 import {
@@ -58,9 +59,23 @@ export default function CameraSharePanel({ recorder, buildingName, scope }: { re
   const [revoking, setRevoking] = useState<CameraShareRow | null>(null);
   const [revokeError, setRevokeError] = useState("");
   const [notice, setNotice] = useState("");
-  const shares = (sharesQuery.data ?? []).filter((share) => share.recorder_id === recorder.id);
   const listError = sharesQuery.error;
-  const denied = listError instanceof CameraShareError && listError.kind === "permission";
+  const denied = listError instanceof CameraShareError && (listError.kind === "permission" || listError.kind === "session");
+  const recorded = useMemo(() => sharesQuery.isSuccess ? sharesQuery.data.filter((share) => share.recorder_id === recorder.id) : [],
+    [sharesQuery.data, sharesQuery.isSuccess, recorder.id]);
+  const now = Date.now();
+  let nextExpiry = Infinity;
+  const shares = recorded.map(share => {
+    if (share.status !== "ACTIVE") return share;
+    const expires = Date.parse(share.expires_at);
+    if (expires <= now) return { ...share, status: "EXPIRED" as const };
+    if (expires < nextExpiry) nextExpiry = expires;
+    return share;
+  });
+  useCameraExpiry(nextExpiry);
+  useEffect(() => {
+    if (denied) { setCreating(false); setCreated(null); setRevoking(null); setNotice(""); }
+  }, [denied]);
 
   const confirmRevoke = async () => {
     if (!revoking) return;
@@ -77,12 +92,12 @@ export default function CameraSharePanel({ recorder, buildingName, scope }: { re
   return (
     <section className="nc-panel" aria-label={`Chia sẻ camera ${recorder.display_name}`}>
       <div className="nc-panel-heading">
-        <div><p className="nc-eyebrow">Xem lại có thời hạn</p><h3 className="flex items-center gap-2"><Share2 className="h-5 w-5" aria-hidden="true" />Chia sẻ cho khách · {recorder.display_name}</h3></div>
+        <div><h3 className="flex items-center gap-2"><Share2 className="h-5 w-5" aria-hidden="true" />Chia sẻ cho khách · {recorder.display_name}</h3><p className="nc-eyebrow">Xem lại có thời hạn</p></div>
         <Button type="button" disabled={denied || !recorder.enabled} onClick={() => { setNotice(""); setCreating(true); }}>
           <Share2 className="mr-2 h-4 w-4" aria-hidden="true" />Chia sẻ camera
         </Button>
       </div>
-      <div className="space-y-3 p-4">
+      <div className="nc-panel-body space-y-3">
         <p className="text-sm text-muted-foreground">Tạo ID + mật khẩu để khách tự xem lại một camera trong khung giờ đã chọn (tối đa 24 giờ). Link tự hết hạn; thu hồi được bất cứ lúc nào.</p>
         {!recorder.enabled && <p className="text-sm" role="status">Đầu ghi đang tạm dừng theo dõi nên chưa tạo được lượt chia sẻ mới.</p>}
         {notice && <p role="status" className="text-sm">{notice}</p>}
@@ -99,9 +114,9 @@ export default function CameraSharePanel({ recorder, buildingName, scope }: { re
           {shares.map((share) => <ShareItem key={share.id} share={share} recorder={recorder} onRevoke={() => { setRevokeError(""); setRevoking(share); }} />)}
         </ul>}
       </div>
-      <CreateCameraShareDialog open={creating} onOpenChange={setCreating} recorder={recorder} scope={scope} onCreated={setCreated} />
-      <CameraShareResultDialog result={created} recorder={recorder} buildingName={buildingName} onClose={() => setCreated(null)} />
-      <AlertDialog open={revoking !== null} onOpenChange={(open) => { if (!open && !revoke.isPending) setRevoking(null); }}>
+      {creating && !denied && recorder.enabled && <CreateCameraShareDialog open onOpenChange={setCreating} recorder={recorder} scope={scope} onCreated={setCreated} />}
+      {created && !denied && <CameraShareResultDialog result={created} recorder={recorder} buildingName={buildingName} onClose={() => setCreated(null)} />}
+      <AlertDialog open={revoking !== null && !denied} onOpenChange={(open) => { if (!open && !revoke.isPending) setRevoking(null); }}>
         <AlertDialogContent className="max-w-[calc(100vw-1.5rem)] sm:max-w-md">
           <AlertDialogHeader>
             <AlertDialogTitle>Thu hồi lượt chia sẻ?</AlertDialogTitle>

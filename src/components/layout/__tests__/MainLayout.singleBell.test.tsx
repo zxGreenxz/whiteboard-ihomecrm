@@ -9,6 +9,7 @@ const io = vi.hoisted(() => ({ desktop: true }));
 vi.mock("@/components/layout/NotificationBell", () => ({ default: () => <button type="button" aria-label="Thông báo" /> }));
 vi.mock("../NotificationBell", () => ({ default: () => <button type="button" aria-label="Thông báo" /> }));
 vi.mock("../Sidebar", () => ({ default: ({ notificationSlot }: { notificationSlot?: ReactNode }) => <nav>{notificationSlot}</nav> }));
+vi.mock("../useSidebarMenu", () => ({ useSidebarMenu: () => undefined }));
 vi.mock("@/hooks/useAuth", () => ({
   useAuth: () => ({ data: { id: "u1", email: "a@b.c" } }),
   useLogout: () => ({ mutate: vi.fn(), isPending: false }),

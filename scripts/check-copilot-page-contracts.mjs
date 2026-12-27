@@ -267,7 +267,10 @@ function main() {
   // /viec-cua-toi: kho cá nhân trên thiết bị, được khai exemption riêng, tổng 114 route.
   // /cua-van-tay (Cửa vân tay, 21/10/2026): mở cửa thật + phát mã cửa, miễn hợp đồng Copilot — tổng 115.
   // Quyết toán vận hành (21/10/2026): /reports/finance/quyet-toan-van-hanh + link /qt/:token, tổng 117.
-  const problems = validateContracts(contracts, routes, exemptions, permissionKeys, 117, actionIds);
+  // Bỏ /chi-tieu (22/12/2026, chủ chốt; đường dẫn cũ chuyển về Thu chi), tổng 116.
+  // Gỡ trang Khách hẹn /leads (22/12/2026, chủ chốt; đường dẫn cũ chuyển về Đặt cọc), tổng 115.
+  // Thêm Bảng chính /bang-chinh (23/12/2026): chỉ gom số và mở trang có sẵn trong khung nổi, miễn hợp đồng, tổng 116.
+  const problems = validateContracts(contracts, routes, exemptions, permissionKeys, 116, actionIds);
   if (problems.length) {
     console.error(`Copilot page contracts: ${problems.length} problem(s)`);
     for (const problem of problems) console.error(`  - ${problem}`);

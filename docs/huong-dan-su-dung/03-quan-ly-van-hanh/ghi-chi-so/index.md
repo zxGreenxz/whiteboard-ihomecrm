@@ -31,7 +31,7 @@ Màn **Ghi chỉ số** là nơi mỗi tháng bạn đọc số đồng hồ đi
 
 **Bước 2**: Đọc một dòng trong danh sách. Mỗi dòng gồm: **mã chỉ số** kèm badge trạng thái (**Đã duyệt** hoặc **Chưa duyệt**), tên **công tơ**, **chỉ số đầu**, **chỉ số cuối**, **số tiêu thụ** (chênh lệch, hệ thống tự tính — không sửa tay), **ngày chốt** và **người chốt**; nút **⋯** ở cột **Thao tác** mở menu **Cập nhật** / **Xoá**. Dùng hàng bộ lọc **Tất cả tòa nhà**, **Tất cả phòng**, **Tất cả loại** (Điện / Nước / Gas), **Tháng chốt** và **Tất cả trạng thái** (Đã duyệt / Chưa duyệt) để thu hẹp danh sách.
 
-**Bước 3**: Ghi chỉ số mới cho một tháng — ấn **Thêm chỉ số**. Trong hộp **Thêm chỉ số**, chọn **Tòa nhà** (bắt buộc), **Phòng** (để **Tất cả phòng** nếu ghi cả toà), **Loại công tơ** (**Điện** hoặc **Nước**), **Tháng chốt** và **Ngày chốt**. Ô tích **Công tơ chưa chốt trong tháng** (bật sẵn) giới hạn bảng vào các công tơ chưa có chỉ số của tháng. Ngay khi đủ toà và tháng, form **tự nạp bảng công tơ** với các cột **Tên công tơ**, **Chỉ số đầu** (lấy từ lần ghi trước hoặc chỉ số ban đầu của công tơ), ô nhập **Chỉ số mới**, **Ghi chú** và **Hình ảnh** (ảnh mặt đồng hồ).
+**Bước 3**: Ghi chỉ số mới cho một tháng — ấn **Thêm chỉ số**. Trong hộp **Thêm chỉ số**, chọn **Tòa nhà** (bắt buộc), **Phòng** (để **Tất cả phòng** nếu ghi cả toà), **Loại công tơ** (**Điện** hoặc **Nước**), **Tháng chốt** và **Ngày chốt**. Chọn tháng khác tháng của ngày chốt thì ngày chốt tự chuyển về ngày cuối tháng đó. Ô tích **Công tơ chưa chốt trong tháng** (bật sẵn) giới hạn bảng vào các công tơ chưa có chỉ số của tháng. Ngay khi đủ toà và tháng, form **tự nạp bảng công tơ** với các cột **Tên công tơ**, **Chỉ số đầu** (lấy từ lần ghi trước hoặc chỉ số ban đầu của công tơ), ô nhập **Chỉ số mới**, **Ghi chú** và **Hình ảnh** (ảnh mặt đồng hồ).
 
 ![Hộp Thêm chỉ số: Tòa nhà, Phòng, Loại công tơ Điện, Tháng chốt, Ngày chốt, ô tích Công tơ chưa chốt trong tháng và nút Lưu](./images/buoc-03-them-chi-so.webp)
 
@@ -82,7 +82,7 @@ Bộ lọc đang chọn được **giữ lại khi bạn tải lại trang (F5)*
 | Danh sách là các khối xám | Đang tải dữ liệu; nếu tải lỗi, khung báo **Chưa tải được…** kèm nút tải lại. |
 | Lỗi đỏ **chỉ số mới nhỏ hơn chỉ số đầu** | Số tiêu thụ không thể âm. Đọc lại con số trên đồng hồ; nếu đồng hồ đã thay/quay vòng, xử lý ở màn Công tơ trước. |
 | Phòng thiếu công tơ nên không hiện để ghi | Sang [Công tơ điện nước](/01-bat-dau/cong-to/) thêm đủ công tơ **Điện/Nước** cho phòng đó rồi quay lại ghi. |
-| Chỉ số rơi **nhầm tháng** so với mong đợi | Tháng của lần ghi bám theo **Ngày chốt**, không phải ô Tháng chốt. Chọn ngày chốt nằm đúng trong tháng bạn muốn ghi. |
+| Chỉ số rơi **nhầm tháng** so với mong đợi | Tháng của lần ghi bám theo **Ngày chốt**, không phải ô Tháng chốt. Nếu sửa tay ngày chốt sau khi chọn tháng, chọn ngày nằm đúng trong tháng bạn muốn ghi. |
 | Import báo có **dòng lỗi** | Thường do sai **mã công tơ** hoặc chỉ số mới nhỏ hơn chỉ số đầu ở dòng đó. Sửa đúng ô trong file mẫu rồi import lại — các dòng đúng vẫn được ghi. |
 | Import thành công nhưng chỉ số vẫn **Chưa duyệt** | Đúng hiện trạng của luồng import legacy; màn chưa có nút duyệt các dòng này. Chỉ số `UNAPPROVED` không lên hoá đơn, nên dùng form trực tiếp cho kỳ cần chốt hoặc nhờ quản trị xử lý. |
 

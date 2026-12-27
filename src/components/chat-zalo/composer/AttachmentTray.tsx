@@ -41,7 +41,7 @@ export default function AttachmentTray({ items, caption, onCaption, onRemove, on
           <X size={16} />
         </button>
       </div>
-      <div className="wz-scroll" style={{ display: 'flex', gap: 8, overflowX: 'auto', paddingBottom: 4 }}>
+      <div className="wz-scroll" style={{ display: 'flex', gap: 10, overflowX: 'auto', padding: '7px 7px 4px 0' }}>
         {items.map((it, i) => (
           <div key={i} style={{ position: 'relative', flex: 'none' }}>
             {it.previewUrl ? (
@@ -68,7 +68,7 @@ export default function AttachmentTray({ items, caption, onCaption, onRemove, on
           onKeyDown={(e) => { if (e.key === 'Enter' && !uploading && !blocked) { e.preventDefault(); onSend(); } }}
           placeholder="Thêm chú thích…"
           disabled={uploading || blocked}
-          style={{ flex: 1, border: '1px solid hsl(210 20% 88%)', borderRadius: 9, padding: '7px 11px', fontSize: 13, fontFamily: 'inherit', outline: 'none' }}
+          style={{ flex: 1, minWidth: 0, border: '1px solid hsl(210 20% 88%)', borderRadius: 9, padding: '7px 11px', fontSize: 13, fontFamily: 'inherit', outline: 'none' }}
         />
         <button
           onClick={onSend}

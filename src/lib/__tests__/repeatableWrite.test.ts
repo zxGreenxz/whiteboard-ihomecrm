@@ -73,14 +73,14 @@ describe('forgetLegacyPending', () => {
   });
 
   it('dấu chưa đủ 2 phút (tab bản cũ có thể còn đang gửi) để nguyên, không ném lỗi', async () => {
-    const fresh = seedLegacyPending({ namespace: 'useUpdateLead', userId: 'actor', organizationId: 'org-a', businessKey: 'l1' }, new Date(Date.now() - 30_000));
-    await expect(forgetLegacyPending({ namespace: 'useUpdateLead', businessKey: 'l1' })).resolves.toBeUndefined();
+    const fresh = seedLegacyPending({ namespace: 'useUpdateMeterReading', userId: 'actor', organizationId: 'org-a', businessKey: 'm1' }, new Date(Date.now() - 30_000));
+    await expect(forgetLegacyPending({ namespace: 'useUpdateMeterReading', businessKey: 'm1' })).resolves.toBeUndefined();
     expect(pendingKeys()).toEqual([fresh]);
   });
 
   it('dấu phạm vi công ty đang chọn được gỡ khi không khai công ty', async () => {
-    seedLegacyPending({ namespace: 'useUpdateLead', userId: 'actor', organizationId: 'org-a', businessKey: 'l1' }, new Date(Date.now() - 10 * 60_000));
-    await forgetLegacyPending({ namespace: 'useUpdateLead', businessKey: 'l1' });
+    seedLegacyPending({ namespace: 'useUpdateMeterReading', userId: 'actor', organizationId: 'org-a', businessKey: 'm1' }, new Date(Date.now() - 10 * 60_000));
+    await forgetLegacyPending({ namespace: 'useUpdateMeterReading', businessKey: 'm1' });
     expect(pendingKeys()).toEqual([]);
   });
 });

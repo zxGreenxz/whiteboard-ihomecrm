@@ -81,8 +81,12 @@ chỉ có `Replay_NN` vẫn tải được bản ghi kênh khác qua `loadfile.c
 `cs_…`; trình duyệt gửi chuỗi đó làm Bearer tới gateway thay cho JWT.
 
 Gateway hỏi RPC `camera_share_authorize_v1` bằng publishable key ở mỗi lần phát, tua
-và gia hạn (25 giây một lần), nên hết hạn hoặc thu hồi cắt hình trong tối đa một kỳ
-lease (75 giây). Chuỗi phiên chỉ dùng được cho `GET /recorders/:id`, `/playback` và
+và gia hạn. Chỉ khi có phiên phát qua liên kết, trình duyệt mới gia hạn mỗi 4 giây
+để kịp ngắt trong khoảng 5 giây khi mạng ổn định. Tạm dừng hoặc thoát thì dừng gia
+hạn. Nhân viên trong CRM vẫn gia hạn mỗi 25 giây. Nếu mất kết nối hoặc trình duyệt
+hoãn bộ đếm khi chạy nền, thời hạn dự phòng tại cổng vẫn là 75 giây. Khi xác nhận chính chuỗi đã mở luồng không còn hiệu lực lúc gia hạn,
+tua hoặc dừng, cổng đóng ngay luồng đó. Lỗi kết nối khi kiểm quyền và chuỗi bị từ chối
+của thiết bị khác không kích hoạt việc đóng sớm. Chuỗi phiên chỉ dùng được cho `GET /recorders/:id`, `/playback` và
 `/sessions/:id[/renew|/playback]`; live, live-view, archive và ảnh thu nhỏ `/preview`
 trả 403 `SHARE_SCOPE_DENIED` (ảnh thu nhỏ dùng chung hai chỗ toàn gateway với nhân viên).
 Khung giờ của lượt chia sẻ luôn nằm trong quá khứ lúc tạo, nên khách không theo dõi
@@ -495,6 +499,21 @@ không đổi bằng exact worker+revision readback:
 
 ## Heartbeat nói thật về sức khỏe fleet
 
+Nhịp gọi database của worker router (`src/main.ts`, `src/polling.ts`; khoá bằng
+`test/controlPlaneCadence.test.ts`). Vòng poll vẫn chạy mỗi 60 giây ở trong máy:
+
+- Danh sách router được dùng lại tối đa `NETWORK_CENTER_CONNECTION_REFRESH_MS`
+  (mặc định 300000; `worker.env` có sẵn trên máy chủ giữ giá trị cũ 60000 thì phải
+  sửa khi phát hành). Có router đến lượt đọc thì hỏi lại danh sách trước khi mở
+  SSH, nên không bao giờ quay số bằng địa chỉ cũ. Vòng lỗi, hoặc database hạ
+  `ONLINE` xuống `DEGRADED` vì thấy thiếu router, thì hỏi lại ở vòng kế tiếp.
+- `maintenance` chạy 5 phút một lần; lần lỗi được thử lại ở vòng sau. Nơi đọc
+  cửa sổ bảo trì và khách mạng đều tự lọc theo giờ. Riêng nhãn bảo trì ở trang
+  chi tiết toà đọc theo trạng thái, nên có thể tắt trễ tới 5 phút.
+- Periodic heartbeat im khi một vòng poll vừa báo trong 60 giây qua. Vòng poll
+  treo hoặc lỗi thì nó gửi như trước. Khoảng trống dài nhất giữa hai nhịp là 120
+  giây, so với ngưỡng 300 giây của watchdog.
+
 Hai loop cùng gửi heartbeat và chúng **không** giống nhau:
 
 | | Poll heartbeat (cuối mỗi `runCycle`) | Periodic heartbeat (60 s, `main.ts`) |
@@ -565,14 +584,17 @@ kênh analog", các từ trạng thái ổ cứng ngoài `ok`, và thân phản 
 Vendor đi từ database (`camera_recorders.vendor`, ra khoá `vendor` của
 `camera-connections`), không khai trong file credential. `KBVISION`, `DAHUA` hoặc
 thiếu khoá dùng client Dahua; `HIKVISION` dùng client ISAPI; giá trị khác thì bỏ
-qua đầu ghi đó, ghi log và không mở kết nối nào. Sau AUTH_DENIED bộ thu thập chờ
-300 s với Dahua và 1800 s với Hikvision, vì đầu ghi Hikvision khoá tài khoản và
-IP nguồn sau vài lần đăng nhập sai. Bị từ chối (401) là chung cuộc, không gửi
-lại. Ngoại lệ duy nhất: socket tái dùng bị đầu ghi đóng trước khi trả lời thì
-yêu cầu đó được gửi lại đúng một lần trên kết nối mới, và từ đó client thôi tái
-dùng socket với đầu ghi này.
-Thời gian chờ Hikvision được giữ khi collector dựng lại trong cùng tiến trình,
-còn restart service là một lần thử mới: sửa mật khẩu trong file rồi mới restart.
+qua đầu ghi đó, ghi log và không mở kết nối nào.
+Khi đầu ghi từ chối đăng nhập (`AUTH_DENIED`) ở lần lấy mẫu hoặc mở luồng sự kiện,
+bộ thu chờ ít nhất một chu kỳ lấy mẫu trước khi thử tiếp. Thời gian chờ tối thiểu
+là 300 giây cho Dahua/KBVISION và 1800 giây cho Hikvision. Với chu kỳ 30 phút,
+cả hai đều chờ ít nhất 30 phút. Cùng tiến trình, đầu ghi, địa chỉ và mã tham chiếu
+credential thì việc dựng lại bộ thu vẫn giữ thời gian chờ tính từ lần bị từ chối.
+Tăng chu kỳ có thể kéo dài thời gian chờ này. Hãy sửa mật khẩu trong file trước khi
+khởi động lại dịch vụ vì tiến trình mới sẽ thử đăng nhập ngay.
+Client không lặp lại yêu cầu đã bị từ chối (401). Nếu đầu ghi đóng socket tái dùng
+trước khi trả lời, client gửi lại yêu cầu đúng một lần trên kết nối mới rồi thôi
+tái dùng socket với đầu ghi này.
 
 Tab Camera chỉ đọc qua hai RPC có kiểm quyền theo tòa, phân trang lịch sử theo
 thời gian và ID. Dữ liệu quá hạn được hiển thị chưa xác minh, không suy tất cả
@@ -580,8 +602,11 @@ camera đều offline. Transition từ polling do database sinh, chống lặp q
 và replay. Luồng sự kiện chỉ bao phủ các mã trên; `COVERAGE_GAP` ghi nhận restart
 hoặc mất luồng, không tuyên bố mọi sự kiện trong khoảng gián đoạn đều đã lưu.
 
-Trước phát hành cần migration `network_center_camera_monitoring_v1`, Edge routes
-`camera-connections`/`camera-ingest`, read RPC và kiểm JWT/RLS theo Contract.
+Trước phát hành cần migration `network_center_camera_monitoring_v1` và
+`camera_gui_theo_lo_network`, Edge routes `camera-connections`/`camera-ingest-batch`,
+read RPC và kiểm JWT/RLS theo Contract. Collector bản này CHỈ gửi qua
+`camera-ingest-batch`: lên database và Edge trước, collector sau. Route
+`camera-ingest` giữ lại cho bản cũ, nên lùi collector không cần lùi Edge.
 Operator dùng `network_center_admin_enroll_camera_v1` (service_role only) để ghim
 recorder vào đúng organization/building/router connection đã có. Worker không
 được tự gán scope hoặc đổi đầu ghi. Không ghi fixture vào org thật.
@@ -628,6 +653,26 @@ Mỗi batch ghi atomic+fsync; chỉ xóa sau receipt ingest. Giới hạn64MiB/r
 nguyên eventKey để chống trùng; ingest nhận dữ liệu chậm tối đa30ngày. Theo dõi
 log delivery/capacity và UI freshness, không coi process đang chạy là bằng chứng
 đã thu thập thành công.
+
+Worker lấy mẫu theo `pollIntervalSeconds` của từng đầu ghi. Với 1800 giây, sau
+lần đầu lúc khởi động, các đầu ghi cùng lấy mẫu lúc hh:29:40 và hh:59:40 để
+dành 20 giây cho việc thu và gửi số liệu trước mốc hh:30 và hh:00. Đầu ghi chậm,
+lỗi mạng hoặc đăng nhập bị từ chối có thể làm mẫu đến muộn. Luồng sự kiện và
+heartbeat của Dahua vẫn chạy độc lập. Sự kiện giữ nguyên thời điểm của mẫu gần nhất.
+
+Một vòng giao chung (`src/cameraDelivery.ts`) chạy cách nhau 2 giây, mỗi lượt gửi
+tối đa một request cho nhiều đầu ghi. Khi hàng đợi trống, worker đọc lại thư mục
+sau một phút để phát hiện file khôi phục. File mới do bộ thu ghi sẽ được kiểm tra
+ngay lượt kế tiếp. Khi khởi động hoặc dựng lại bộ thu, worker đọc cả dữ liệu cũ.
+Sự kiện thiết bị, đổi trạng thái đầu ghi/kênh/ổ cứng hoặc mẫu đầu tiên được gửi
+ngay cùng phần đang chờ. Mẫu định kỳ không đổi được gom tối đa 10 giây từ lúc
+phát hiện mẫu đầu tiên, gửi sớm khi đã đủ các đầu ghi. Vừa gửi một sự kiện cũng
+không làm lùi lịch gửi mẫu. Các giới hạn thử lại sau lỗi vẫn áp dụng.
+Cả request hỏng thì lần sau gửi ít hơn (50,
+10, 2, 1), gửi được thì tăng dần trở lại. Database
+xử lý từng phần tử qua `network_center_worker_camera_ingest_v1`: phần tử lỗi chỉ
+giữ lại đầu ghi của nó, đúng thứ tự, thử lại giãn dần tới 60 giây. Danh sách đầu
+ghi hỏi 5 phút một lần, hoặc trong 30 giây khi database từ chối quyền (`42501`).
 Batch thuộc connection cũ hoặc quá cửa sổ30ngày được chuyển nguyên vẹn vào
 `quarantine/BINDING_CHANGED` hoặc `quarantine/EXPIRED` để operator đối chiếu;
 không gửi lại dưới danh tính connection mới. Có log lỗi và COVERAGE_GAP cho
@@ -667,7 +712,10 @@ MediaMTX cho encoder đọc/publish qua RTSP TCP chỉ tại `127.0.0.1:18895`; 
 publish chỉ nhận tên `playback-<uuid>`. FFmpeg chỉ nhận URL loopback không chứa
 credential, một thread giải mã/mã hóa và không tự khởi động lại. RTCP của đầu ghi
 khi tăng tốc có thể làm timestamp FFmpeg nhảy ngược; luồng chuyển mã dùng đồng hồ
-thực để phát ổn định, UI nhân theo tốc độ để ước tính vị trí. Dấu giờ trên hình
+thực để phát ổn định. Với luồng xem lại có chuyển mã, `force-cfr=0` để x264 dùng thời
+gian nhận thực tế. Nếu ép nhịp cố định, một số bản FFmpeg có thể làm cạn bộ đệm và
+chỉ còn hình xám dù vẫn có khung mới. Khi kiểm, phát mẫu màu chuyển động trên 15 giây,
+đối chiếu điểm ảnh sau tua và đổi tốc độ. UI nhân theo tốc độ để ước tính vị trí. Dấu giờ trên hình
 vẫn là giờ đầu ghi. Luồng client cũ không chuyển mã dùng RTP gốc. Media chờ reader
 PLAY trước khi yêu cầu bản ghi, tránh mất keyframe đầu. Lệnh tua được xác nhận
 sau PLAY thành công, timeout 3 giây; về 1× bỏ hẳn Scale vì firmware đầu ghi trả
