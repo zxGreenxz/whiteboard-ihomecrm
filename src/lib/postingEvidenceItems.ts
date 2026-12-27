@@ -68,7 +68,7 @@ export function describeEvidenceSkipReason(reason: string | undefined): string {
 
 /** PDF thì vẽ icon thay vì thumbnail (đối xứng AttachmentUpload lúc tạo phiếu). */
 export function isPdfAttachment(url: string): boolean {
-  return /\.pdf(\?|#|$)/i.test(url);
+  return /^[^?#]*\.pdf(?:[?#]|$)/i.test(url);
 }
 
 /**

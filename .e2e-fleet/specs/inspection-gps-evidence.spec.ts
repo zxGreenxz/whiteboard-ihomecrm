@@ -7,7 +7,7 @@
 //
 // Spec này chạy trên dev server local (FLEET_BASE_URL=http://localhost:8080) vì
 // bản vá chưa lên prod. RPC ghi đều bị mock → KHÔNG đụng dữ liệu org nào.
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Locator, type Page, type Request, type Route } from '@playwright/test';
 import { credentials, trackConsoleErrors } from './auth';
 
 const APP_URL = (process.env.FLEET_BASE_URL || 'http://localhost:8080').replace(/\/$/, '');
@@ -16,9 +16,11 @@ const RPC = (name: string) => `**/rest/v1/rpc/${name}*`;
 // Camera giả của Chromium + tự chấp nhận prompt quyền camera.
 test.use({
   viewport: { width: 390, height: 844 },
-  launchOptions: {
-    args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'],
-    slowMo: process.env.FLEET_HEADED ? 350 : 0,
+  launchOptions: async ({ launchOptions }, use) => {
+    await use({
+      ...launchOptions,
+      args: [...(launchOptions.args ?? []), '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'],
+    });
   },
 });
 
@@ -94,16 +96,21 @@ async function fulfillJson(route: Route, value: unknown) {
 
 async function loginAt(page: Page, who: 'quanly' | 'sysadmin' = 'quanly') {
   const user = credentials(who);
-  await page.goto(`${APP_URL}/login`);
+  const response = await page.goto(`${APP_URL}/login`, { waitUntil: 'domcontentloaded' });
+  if (!response?.ok()) throw new Error(`Trang đăng nhập chưa tải được (HTTP ${response?.status() ?? 'n/a'}).`);
   await page.getByRole('textbox', { name: 'Tài Khoản' }).fill(user.email);
   await page.getByRole('textbox', { name: 'Mật khẩu' }).fill(user.pass);
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
-  await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 45_000 });
+  await page.waitForURL((url) => url.origin === new URL(APP_URL).origin && !url.pathname.startsWith('/login'), {
+    waitUntil: 'domcontentloaded', timeout: 45_000,
+  });
 }
 
 /** Mock toàn bộ đường ghi của phiên kiểm tra; `geo` = kết quả server chấm ảnh. */
 async function mockInspection(page: Page, geo: 'ok' | 'gps_denied' | 'out_of_range') {
   await page.route(RPC('get_my_day_summary'), (r) => fulfillJson(r, summary));
+  // Lịch cùng ngày với dữ liệu giả. Một ngày nghỉ sẽ ẩn tuyến sau khi tải lịch xong.
+  await page.route(RPC('vn_workdays'), (r) => fulfillJson(r, [summary.today.date]));
   await page.route(RPC('v5_route_candidates_self'), (r) => fulfillJson(r, missions));
   await page.route(RPC('start_inspection'), (r) => fulfillJson(r, session));
   await page.route(RPC('submit_inspection_photo'), (r) =>
@@ -308,6 +315,56 @@ test.afterEach(async ({ page }, info) => {
   }
 });
 
+// Chỉ đọc tệp của multipart. Mỗi lần gửi có thể có boundary khác nhau.
+async function cameraFile(req: Request) {
+  const raw = req.postDataBuffer();
+  if (!raw?.length) throw new Error('Thiếu nội dung ảnh gửi đi');
+  const body = new Response(new Uint8Array(raw), { headers: { 'content-type': req.headers()['content-type'] } });
+  const files = [...(await body.formData()).values()].filter(value => typeof value !== 'string');
+  const file = files[0];
+  if (files.length !== 1 || !file?.size || !['image/jpeg', 'image/webp'].includes(file.type)) {
+    throw new Error('Mỗi lần gửi phải có đúng một ảnh camera');
+  }
+  return { type: file.type, bytes: Buffer.from(await file.arrayBuffer()) };
+}
+
+type CameraFile = Awaited<ReturnType<typeof cameraFile>>;
+
+async function expectCameraContent(preview: Locator, file: CameraFile) {
+  const same = await preview.evaluate(async (img: HTMLImageElement, uploaded) => {
+    await img.decode();
+    const data = Uint8Array.from(atob(uploaded.b64), letter => letter.charCodeAt(0));
+    const sent = await createImageBitmap(new Blob([data], { type: uploaded.type }));
+    try {
+      const w = img.naturalWidth, h = img.naturalHeight;
+      const canvas = new OffscreenCanvas(sent.width, sent.height);
+      const ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+      // Camera giả Chromium tạo JPEG, hiển thị và gửi nguyên ảnh nếu đủ nhỏ.
+      if (uploaded.type === 'image/jpeg') {
+        if (sent.width !== w || sent.height !== h) return false;
+        ctx.drawImage(img, 0, 0);
+        const before = ctx.getImageData(0, 0, w, h).data;
+        ctx.drawImage(sent, 0, 0);
+        const after = ctx.getImageData(0, 0, w, h).data;
+        return before.every((value, i) => value === after[i]);
+      }
+      // Với khung hình phải nén, đối chiếu WebP được mã hoá từ chính ảnh
+      // xem trước bằng các mức chất lượng được imageCompress hỗ trợ.
+      const scale = Math.min(1, 1600 / Math.max(w, h));
+      if (sent.width !== Math.round(w * scale) || sent.height !== Math.round(h * scale)) return false;
+      ctx.drawImage(img, 0, 0, sent.width, sent.height);
+      for (const quality of [0.82, 0.7, 0.6]) {
+        const blob = await canvas.convertToBlob({ type: 'image/webp', quality });
+        if (blob.size !== data.length) continue;
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        if (bytes.every((value, i) => value === data[i])) return true;
+      }
+      return false;
+    } finally { sent.close(); }
+  }, { b64: file.bytes.toString('base64'), type: file.type });
+  expect(same, 'Tệp gửi đi phải chứa đúng ảnh camera đang xem, bao gồm dấu giờ và vị trí').toBe(true);
+}
+
 for (const width of [390, 1280]) {
   test(`hoàn thành phiếu ở ${width}px: còn ảnh sau lỗi, gửi lại đúng ảnh, chỉ ghi một lần`, async ({ page, context }) => {
     await page.setViewportSize({ width, height: 844 });
@@ -324,6 +381,7 @@ for (const width of [390, 1280]) {
     await context.grantPermissions(['geolocation'], { origin: new URL(APP_URL).origin });
     await context.setGeolocation({ latitude: BUILDING.lat, longitude: BUILDING.lng });
     const sent: string[] = [];
+    const files: CameraFile[] = [];
     const stopByHand = width === 1280;
     const beforeRetry = stopByHand ? 1 : 3;
     let release!: () => void;
@@ -356,6 +414,7 @@ for (const width of [390, 1280]) {
       expect(req.method()).toBe('POST');
       expect(req.headers()['x-upsert']).toBe('false');
       const key = new URL(req.url()).pathname.split('/object/')[1];
+      files.push(await cameraFile(req));
       sent.push(key);
       if (stopByHand && sent.length === 1) {
         await slow;
@@ -391,6 +450,7 @@ for (const width of [390, 1280]) {
     await expect(retry).toBeVisible({ timeout: 15_000 });
     expect(await preview.getAttribute('src')).toBe(original);
     expect(sent).toHaveLength(beforeRetry);
+    await expectCameraContent(preview, files[0]);
     expect(writes).toHaveLength(0);
     expect([awards, ticks]).toEqual([0, 0]);
     await test.info().attach('Ảnh giữ lại ' + width, { body: await page.screenshot(), contentType: 'image/png' });
@@ -398,6 +458,9 @@ for (const width of [390, 1280]) {
     await expect(page.getByRole('heading', { name: 'Đã hoàn thành công việc' })).toBeVisible();
     expect(checks).toBe(1);
     expect(sent).toHaveLength(beforeRetry + 1);
+    expect(files).toHaveLength(sent.length);
+    expect(files.every(f => f.type === files[0].type && f.bytes.equals(files[0].bytes)),
+      'Cả lần tự thử lại và bấm gửi lại đều phải giữ nguyên byte ảnh đầu tiên').toBe(true);
     expect(new Set(sent).size).toBe(1);
     expect(sent[0]).toContain('/jobs/' + job.id + '/');
     expect(writes).toHaveLength(1);
@@ -457,6 +520,7 @@ test('mở lại trang khi mất phản hồi ảnh kiểm tra nhà chỉ khôi 
   await context.grantPermissions(['geolocation'], { origin: new URL(APP_URL).origin });
   await context.setGeolocation({ latitude: BUILDING.lat, longitude: BUILDING.lng });
   let sent = 0, checked = 0, recorded = 0, size = 0;
+  const uploads: CameraFile[] = [];
   let key = '';
   let end!: () => void;
   const hold = new Promise<void>(resolve => { end = resolve; });
@@ -468,9 +532,9 @@ test('mở lại trang khi mất phản hồi ảnh kiểm tra nhà chỉ khôi 
     const req = r.request();
     sent++;
     key = new URL(req.url()).pathname.split('/object/')[1];
-    const body = new Response(new Uint8Array(req.postDataBuffer()!), { headers: { 'content-type': req.headers()['content-type'] } });
-    const file = [...(await body.formData()).values()].find(value => typeof value !== 'string');
-    size = file?.size ?? 0;
+    const file = await cameraFile(req);
+    uploads.push(file);
+    size = file.bytes.length;
     await hold;
     await r.abort('aborted').catch(() => {});
   });
@@ -488,6 +552,7 @@ test('mở lại trang khi mất phản hồi ảnh kiểm tra nhà chỉ khôi 
   await usePhoto.click();
   try {
     await expect.poll(() => size).toBeGreaterThan(0);
+    await expectCameraContent(page.getByAltText('Ảnh vừa chụp'), uploads[0]);
     await openRunner(page);
   } finally { end(); }
   await slot.click();
@@ -497,6 +562,7 @@ test('mở lại trang khi mất phản hồi ảnh kiểm tra nhà chỉ khôi 
   expect(checked).toBe(1);
   await restored.click();
   await expect(page.getByAltText('Ảnh vừa chụp')).toBeVisible();
+  await expectCameraContent(page.getByAltText('Ảnh vừa chụp'), uploads[0]);
   expect(recorded).toBe(0);
   await usePhoto.click();
   await expect(page.getByText('1 ảnh có vị trí ✓')).toBeVisible();

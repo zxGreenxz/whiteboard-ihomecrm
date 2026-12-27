@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { StorageImage } from '@/components/ui/storage-image';
+import { isPdfAttachment } from '@/lib/postingEvidenceItems';
 import { FileText } from 'lucide-react';
 import { AttachmentLightbox } from '@/components/ui/attachment-lightbox';
 import AttachmentUpload from './AttachmentUpload';
@@ -69,7 +70,7 @@ export function IncomeExpenseQuickEditDialog({ open, onOpenChange, voucher }: Pr
           <Label>Ảnh / chứng từ đã có</Label>
           {oldAttachments.length ? <div className="flex flex-wrap gap-2">{oldAttachments.map((url, index) =>
             <button type="button" key={url} className="h-20 w-20 rounded border overflow-hidden" aria-label={`Xem chứng từ đã có ${index + 1}`} onClick={() => setLightbox(index)}>
-              {/\.pdf(?:$|[?#])/i.test(url) ? <FileText className="m-auto h-8 w-8" /> : <StorageImage value={url} alt={`Chứng từ đã có ${index + 1}`} className="h-full w-full object-cover" />}
+              {isPdfAttachment(url) ? <FileText className="m-auto h-8 w-8" /> : <StorageImage value={url} alt={`Chứng từ đã có ${index + 1}`} className="h-full w-full object-cover" />}
             </button>)}</div> : <p className="text-sm text-muted-foreground">Chưa có ảnh đính kèm.</p>}
           {previous.isLoading && <LoadingState label="các lần bổ sung" rows={2} className="py-0" />}
           {previous.isError && <p role="alert" className="text-sm text-destructive">Chưa tải được các lần bổ sung. Hãy đóng và mở lại phiếu.</p>}

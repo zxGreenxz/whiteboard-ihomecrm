@@ -39,9 +39,10 @@ export type Contract = Pick<Tables<'contracts'>,
 type Building = Tables<'buildings'>;
 type Customer = Tables<'customers'>;
 export interface ContractWithRelations extends Contract {
-  room?: (Pick<Tables<'rooms'>, 'id' | 'name' | 'building_id'> & {
+  organization_id?: Tables<'contracts'>['organization_id'];
+  room?: (Pick<Tables<'rooms'>, 'id' | 'name' | 'building_id'> & Partial<Pick<Tables<'rooms'>, 'deleted_at'>> & {
     building?: (Pick<Building, 'id' | 'name' | 'type'> &
-      Partial<Pick<Building, 'street_address' | 'ward' | 'district' | 'province'>>) | null;
+      Partial<Pick<Building, 'street_address' | 'ward' | 'district' | 'province' | 'organization_id' | 'deleted_at'>>) | null;
   }) | null;
   contract_customers?: ContractCustomer[];
   contract_services?: ContractServiceWithDetails[];

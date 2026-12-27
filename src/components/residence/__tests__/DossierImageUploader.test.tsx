@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import React from 'react';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/components/ui/storage-image', () => ({ StorageImage: ({ alt }: { alt: string }) => <img alt={alt} /> }));
@@ -248,6 +248,27 @@ describe('DossierImageUploader', () => {
     fireEvent.change(pick, { target: { files: [new File(['w'], 'a.webp', { type: 'image/webp' })] } });
     await waitFor(() => expect(screen.getByRole('alert').textContent).toMatch(/Cổng DVC chỉ nhận ảnh JPG hoặc PNG/));
     expect(screen.queryByRole('button', { name: /thử lại/i })).toBeNull();
+  });
+
+  it('xóa lại ảnh thành công thì hết lỗi của ảnh đó, ảnh chưa rõ kết quả vẫn bị khóa', async () => {
+    const onRemove = vi.fn()
+      .mockRejectedValueOnce(new FinancialWorkflowError('Ảnh A chưa xóa.', 'failure', []))
+      .mockRejectedValueOnce(new FinancialWorkflowError('Ảnh B chưa rõ kết quả.', 'unknown', []))
+      .mockResolvedValue(undefined);
+    const show = (ids: string[]) => <DossierImageUploader kind="LEASE" files={ids.map(file)} canEdit onUpload={vi.fn()} onRemove={onRemove} />;
+    const view = render(show(['a', 'b']));
+    const remove = () => screen.getAllByRole('button', { name: 'Xoá ảnh' }) as HTMLButtonElement[];
+    const clickRemove = (i: number) => act(async () => { fireEvent.click(remove()[i]!); });
+    await clickRemove(0);
+    expect(screen.getByText('Ảnh A chưa xóa.')).toBeTruthy();
+    await clickRemove(1);
+    expect(screen.getByText('Ảnh B chưa rõ kết quả.')).toBeTruthy();
+    await clickRemove(0);
+    expect(onRemove.mock.calls.map(([id]) => id)).toEqual(['a', 'b', 'a']);
+    view.rerender(show(['b']));
+    expect(screen.queryByText('Ảnh A chưa xóa.')).toBeNull();
+    expect(screen.getByText('Ảnh B chưa rõ kết quả.')).toBeTruthy();
+    expect(remove()[0]!.disabled).toBe(true);
   });
 
   it('hiện thumbnail và xoá được khi có quyền', async () => {

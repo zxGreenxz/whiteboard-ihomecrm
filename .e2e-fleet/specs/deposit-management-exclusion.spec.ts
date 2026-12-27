@@ -162,6 +162,34 @@ async function readBuildingReference(request: APIRequestContext, headers: Record
   };
 }
 
+type ReservationRead = {
+  url: URL;
+  status: number;
+  rows: Array<{ id: string; building_id: string }>;
+  exactTotal: number | null;
+};
+
+// PostgREST reports the exact count on the first page. With no count, even a
+// short page can be a server-side cap, so require a final empty read.
+function ledgerComplete(reads: ReservationRead[]): boolean {
+  const seen = new Set<string>();
+  let total: number | null = null;
+  const offset = (read: ReservationRead) => Number(read.url.searchParams.get('offset') ?? 0);
+  for (const read of [...reads].sort((a, b) => offset(a) - offset(b))) {
+    const start = offset(read);
+    if (start !== seen.size || !Array.isArray(read.rows)) return false;
+    if (!read.rows.length) return total === null || seen.size >= total;
+    if (start === 0) total = read.exactTotal;
+    for (const row of read.rows) {
+      if (!row?.id || seen.has(row.id)) return false;
+      seen.add(row.id);
+    }
+    const limit = Number(read.url.searchParams.get('limit'));
+    if (total === seen.size && (start === 0 || read.rows.length < limit)) return true;
+  }
+  return false;
+}
+
 for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844 }]) {
   test(`TEST: ẩn phiếu giữ chỗ; sổ HĐ/hoàn cọc dùng fixture (${viewport.width}px)`, async ({ page, request }) => {
     test.setTimeout(120_000);
@@ -196,7 +224,7 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
     const controlledReads = new Set<string>();
     const supabaseHosts = new Set<string>();
     const blockedBackgroundUrls = new Set<string>();
-    const reservationReads: Array<{ url: URL; status: number; rows: Array<{ id: string; building_id: string }> }> = [];
+    const reservationReads: ReservationRead[] = [];
     const ledgerReads = () => reservationReads.filter(({ url }) =>
       url.searchParams.get('organization_id') === `eq.${ORGANIZATION_ID}` &&
       url.searchParams.get('building_id') === (viewport.width > 768 ? `in.(${BUILDING_ID})` : null));
@@ -294,7 +322,11 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
           !url.searchParams.get('select')?.includes('reservation_deposit_settlements')) return;
       readCompletions.push((async () => {
         const rows = await response.json();
-        reservationReads.push({ url, status: response.status(), rows });
+        const range = response.headers()['content-range']?.match(/^0-(\d+)\/(\d+)$/);
+        const exact = response.request().headers().prefer?.split(',').some(item => item.trim() === 'count=exact');
+        const exactTotal = exact && range && Array.isArray(rows) && Number(range[1]) + 1 === rows.length &&
+          Number(range[2]) >= rows.length ? Number(range[2]) : null;
+        reservationReads.push({ url, status: response.status(), rows, exactTotal });
       })());
     });
 
@@ -309,7 +341,7 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
     try {
       await page.goto(`${APP_ORIGIN}/deposits`);
       await expect(page.getByRole('heading', { name: 'Quản lý Cọc', exact: true })).toBeVisible();
-      await expect.poll(() => ledgerReads().some(read => Array.isArray(read.rows) && read.rows.length === 0), {
+      await expect.poll(() => ledgerComplete(ledgerReads()), {
         message: 'danh sách cọc phải đọc đến trang cuối, không chỉ hiện màn hình rỗng khi còn tải',
       }).toBe(true);
     } catch (error) {
@@ -318,7 +350,9 @@ for (const viewport of [{ width: 1440, height: 1000 }, { width: 390, height: 844
     await Promise.all(readCompletions);
     expect(reservationReads.length).toBeGreaterThan(0);
     for (const read of reservationReads) {
-      expect(read.status).toBe(200);
+      // An exact count larger than this page can produce HTTP 206 Partial Content.
+      if (read.status === 206) expect(read.exactTotal).toBeGreaterThan(read.rows.length);
+      else expect(read.status).toBe(200);
       expect(read.url.searchParams.get('management_exclusion')).toBe('is.null');
       expect(read.url.searchParams.get('select')).toContain('management_exclusion:deposit_management_exclusions');
       expect(read.rows.some(row => row.id === VOUCHER_ID)).toBe(false);
