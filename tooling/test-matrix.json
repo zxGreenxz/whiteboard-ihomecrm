@@ -59,6 +59,22 @@
       ]
     },
     {
+      "id": "contract-exit-forfeit-reversal",
+      "sourcePaths": [
+        "supabase/migrations/*_lui_lai_bo_coc.sql",
+        "scripts/__tests__/forfeit-test-fixture.mjs",
+        "scripts/__tests__/reverse-forfeit-sql.test.mjs",
+        "scripts/tests/test-reverse-forfeit-live.sql",
+        "src/components/contracts/ReverseForfeitButton.tsx",
+        "src/lib/reverseForfeitApi.ts"
+      ],
+      "suiteId": "app-unit",
+      "testPatterns": [
+        "scripts/__tests__/reverse-forfeit-sql.test.mjs",
+        "src/components/contracts/__tests__/ContractExitCasePanel.returnNote.test.tsx"
+      ]
+    },
+    {
       "id": "contract-exit-debt-snapshot",
       "sourcePaths": [
         "supabase/migrations/*_doi_chieu_cong_no_khi_quyet_toan.sql",

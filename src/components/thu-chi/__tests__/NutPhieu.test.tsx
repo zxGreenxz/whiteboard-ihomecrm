@@ -82,3 +82,13 @@ describe('HopPhieu', () => {
     for (const mo of [H.actions.pay, H.actions.undo, H.actions.cancel]) expect(mo).not.toHaveBeenCalled();
   });
 });
+
+it('phiếu ghi nhận bỏ cọc khoá nút Huỷ và giải thích khi không phải chủ', () => {
+  const cancel: ThuChiNut['cancel'] = { allowed: false, reason: 'Chỉ chủ lùi được bỏ cọc', mode: 'BO_COC', effects: [] };
+  render(<NutPhieu voucherId="v1" hop={hop} hoi={hoi({ v1: nut({ state: 'GHI_NHAN', cancel }) })} />);
+  const button = screen.getByRole('button', { name: 'Huỷ' }) as HTMLButtonElement;
+  expect(button.disabled).toBe(true);
+  expect(screen.getByText(/Chỉ chủ lùi được bỏ cọc/)).toBeTruthy();
+  fireEvent.click(button);
+  expect(hop.huy).not.toHaveBeenCalled();
+});
