@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { digestAuthorization } from "./digestAuth.js";
 import { CameraClientError } from "./errors.js";
 import { CameraMultipartParser, type CameraStreamMessage } from "./eventParser.js";
-import type { CameraChannelObservation, CameraDiskObservation, CameraIssue, CameraSnapshot } from "./types.js";
+import type { CameraChannelObservation, CameraDiskObservation, CameraIssue, CameraProbe, CameraSnapshot } from "./types.js";
 
 export { CameraClientError } from "./errors.js";
 
@@ -260,7 +260,17 @@ export class DahuaClient {
     } finally { clearTimeout(timer); }
   }
 
-  async poll(): Promise<CameraSnapshot> {
+  poll(): Promise<CameraSnapshot> {
+    return this.observe(false);
+  }
+
+  /** Only used after loss of stream coverage. Login and logout use the same bounded RPC path. */
+  async probeChannels(): Promise<CameraProbe> {
+    const { status, channels } = await this.observe(true);
+    return { status, channels };
+  }
+
+  private async observe(channelsOnly: boolean): Promise<CameraSnapshot> {
     const snapshot: CameraSnapshot = { observedAt: this.now().toISOString(), status: "UNKNOWN", channels: [], storage: [], eventCoverage: "STATE_POLLING_ONLY", issues: [] };
     let session: string | number | undefined;
     let loggedIn = false;
@@ -276,6 +286,10 @@ export class DahuaClient {
       const expectedCount = this.options.expectedChannelCount;
       if (expectedCount !== undefined && (snapshot.channels.length !== expectedCount || snapshot.channels.some((channel) => channel.channel > expectedCount))) {
         throw new CameraClientError("INVALID_RESPONSE");
+      }
+      if (channelsOnly) {
+        snapshot.status = "ONLINE";
+        return snapshot;
       }
       phase = "storage";
       snapshot.storage = await this.readStorage();
