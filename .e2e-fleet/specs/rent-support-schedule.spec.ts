@@ -351,8 +351,14 @@ test('TEST owner: single invoice and Excel change11→12, preserve manual20k and
   await page.locator('button:has(svg.lucide-table)').first().click();
   const excel = page.getByRole('dialog', { name: 'Tạo nhanh hoá đơn — Mode Excel', exact: true });
   await selectRadix(page, excel.getByRole('combobox').first(), f.building_name);
-  await excel.locator('input[type="month"]').fill('2026-11'); await excel.getByRole('button', { name: 'Tải dữ liệu', exact: true }).click();
+  await excel.locator('input[type="month"]').fill('2026-11');
+  // Loading the building reads support plans, meter sources and rents before any room is rendered.
+  const loadStarted = performance.now();
+  await excel.getByRole('button', { name: 'Tải dữ liệu', exact: true }).click();
+  await expect(excel.getByText(/^Đã tải [1-9]\d* phòng/)).toBeVisible({ timeout: 60_000 });
+  await expect(excel.getByText('Đang chờ dữ liệu lập hoá đơn.', { exact: true })).toHaveCount(0);
   const row = excel.getByRole('row').filter({ hasText: f.subjects.excel.room_name }); await expect(row).toHaveCount(1);
+  info.annotations.push({ type: 'excel-load-ms', description: String(Math.round(performance.now() - loadStarted)) });
   const all = excel.locator('thead').getByRole('checkbox'); await expect(all).toBeChecked(); await all.uncheck(); await row.getByRole('checkbox').check();
   await expect(row.getByText(/Hỗ trợ 300.000đ/)).toBeVisible();
   const discount = row.getByRole('cell').filter({hasText:/Hỗ trợ/}).locator('input');
