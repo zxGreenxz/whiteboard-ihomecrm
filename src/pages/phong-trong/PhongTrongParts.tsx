@@ -7,7 +7,6 @@ import {
   STATUS_META, fmtPrice, GENERAL_POLICY,
   type Room, type Building, type FloorPlan as FloorPlanData, type RoomStatus,
 } from "./sampleData";
-import { useRoomImpression } from "./useTracking";
 import { saleLockRemaining } from "@/lib/roomSaleLockRpc";
 import { exitHoldLines, isExitHeld } from "./exitHold";
 
@@ -79,9 +78,8 @@ export function FilterBar({ showRented, setShowRented, band, setBand }: {
 /* ===== List view ===== */
 export function RoomCard({ r, onOpen }: { r: Room; onOpen: (r: Room) => void }) {
   const cover = r.images?.find(url => !isRoomVideo(url));
-  const impRef = useRoomImpression<HTMLDivElement>(r);
   return (
-    <div className="room-card" ref={impRef} onClick={() => onOpen(r)}>
+    <div className="room-card" onClick={() => onOpen(r)}>
       <div className="rc-photo">
         {cover ? <img className="rc-img" src={testMediaSource(cover)} alt={r.type} loading="lazy" decoding="async" /> : <div className="rc-img" aria-label="Chưa có ảnh phòng" />}
         <span className="rc-badge">
@@ -238,11 +236,10 @@ export function OverviewView({
   );
 }
 
-/** 1 hàng phòng trong trang Tổng hợp — tách riêng để gắn impression observer. */
+/** 1 hàng phòng trong trang Tổng hợp. */
 function OvRow({ r, onOpen }: { r: Room; onOpen: (r: Room) => void }) {
-  const impRef = useRoomImpression<HTMLDivElement>(r);
   return (
-                  <div className={"ov-row" + (r.status === "pass" || r.status === "locked" ? " " + r.status : "")} ref={impRef} onClick={() => onOpen(r)}>
+                  <div className={"ov-row" + (r.status === "pass" || r.status === "locked" ? " " + r.status : "")} onClick={() => onOpen(r)}>
                     <span className="ovr-bar" style={{ background: stColor(r.status) }} />
                     <div className="ovr-body">
                       <div className="ovr-l1">

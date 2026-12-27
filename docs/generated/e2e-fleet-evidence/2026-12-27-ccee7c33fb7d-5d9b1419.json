@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "e2e-fleet",
+  "jwtCases": 0,
+  "status": "passed",
+  "commit": "ccee7c33fb7d1a9726d9effce4c6a27efe5b4dce",
+  "fleetTree": "aaeb8aee6a89082f8e1a6e18b0761a7f20414e6d",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "ccee7c33fb7d1a9726d9effce4c6a27efe5b4dce",
+  "actor": {
+    "gitUser": "zxGreenxz",
+    "agent": "claude"
+  },
+  "reportSha256": "0ce4dfe91ae31dcf9b197038a369c9ee12f43ea74fec658ea7aaba2112400bbb",
+  "runner": {
+    "node": "v22.20.0",
+    "playwright": "1.61.1"
+  },
+  "runId": "5d9b1419-9e0d-4157-886c-39310de04efd",
+  "startedAt": "2026-12-27T14:42:11.029Z",
+  "completedAt": "2026-12-27T14:44:47.135Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/sale-link.spec.ts",
+      "tests": 5,
+      "passed": 5,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}

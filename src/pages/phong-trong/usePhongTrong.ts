@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import { useCallback } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { PublicRoomLinkError } from "./supabaseData";
 import { roomSaleQueryInterval } from '@/lib/roomSaleFacts';
@@ -21,6 +22,10 @@ export function usePhongTrong(token?: string) {
     refetchOnReconnect: 'always',
     refetchIntervalInBackground: false,
     retry: false,
+    // Mặc định thì máy báo mất mạng là thư viện đứng chờ, không coi là lỗi: trang không có gì để báo cho người xem.
+    networkMode: 'always',
+    // Trang tự báo mất mạng ngay trong danh sách; hộp báo chung của ứng dụng che mất thanh «Gọi admin».
+    meta: { errorDisplay: "inline" },
     refetchInterval: (query) => query.state.error instanceof PublicRoomLinkError ? false : roomSaleQueryInterval('public', query),
     queryFn: async () => {
       if (!token) throw new PublicRoomLinkError();
@@ -36,5 +41,12 @@ export function usePhongTrong(token?: string) {
       return parseTimedRoomSaleRead(data, false, started, performance.now());
     },
   });
-  return useTimedRoomSaleResult(query);
+  const client = useQueryClient();
+  const { refetch } = query;
+  // Lần đầu mà mạng treo thì refetch() chỉ chờ tiếp yêu cầu cũ; phải bỏ yêu cầu đó thì «Thử lại» mới có tác dụng.
+  const retry = useCallback(async () => {
+    await client.cancelQueries({ queryKey: ["phong-trong", token] });
+    await refetch();
+  }, [client, refetch, token]);
+  return { ...useTimedRoomSaleResult(query), retry };
 }

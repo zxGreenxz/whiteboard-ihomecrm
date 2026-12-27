@@ -49,11 +49,11 @@ Tab **Cập nhật phòng** liệt kê mọi phòng trong phạm vi được gia
 
 - **Số ngày báo "sắp trống"** (mặc định 30): phòng có hợp đồng còn hiệu lực sẽ hết hạn trong vòng số ngày này được đánh dấu **Sắp trống** trên trang công khai.
 - Công tắc **Hiển thị phòng đã thuê (trên sơ đồ)**: hiện chỉ lưu cấu hình cho lần cập nhật sau — trang công khai luôn vẽ phòng đã thuê (làm mờ) để giữ đủ sơ đồ tầng.
-- **Bảng phòng trống — điền như Excel**: bảng có bố cục y như ảnh **Danh sách phòng trống** (nút **Tải ảnh** và tin gửi Zalo). Ô nền trắng viền đứt là ô điền:
+- **Bảng phòng trống — điền như Excel**: bảng có bố cục y như ảnh **Danh sách phòng trống** (nút **DS TỔNG** trên link và tin gửi Zalo). Ô nền trắng viền đứt là ô điền:
   - **Hotline chung cho tất cả nhà** (ô đỏ góc trên trái): chọn số in ở dòng **LIÊN HỆ ADMIN ĐỂ MỞ CỬA** và cho nút **Gọi / Zalo**; để **Mặc định (hotline đầu tiên)** thì lấy hotline đang bật tạo sớm nhất. Chưa có số thì bấm **Thêm / sửa số hotline**.
   - **Chính sách sale chung** (khối trên đầu): mỗi dòng một ý — tự ghi cả giá điện, nước, phí dịch vụ, nội quy; ảnh in đúng các dòng này.
   - **SĐT riêng** trong ô địa chỉ của từng nhà: chỉ điền khi nhà đó dùng số khác hotline — ảnh sẽ in số này kèm icon điện thoại trong ô địa chỉ. Để trống là dùng hotline chung.
-  - **Chính sách sale** từng phòng đang trống: in chữ đỏ ở cột **CHÍNH SÁCH SALE** và hiện thành dòng **Khuyến mãi** trên trang công khai.
+  - **Chính sách sale** từng phòng đang trống: in chữ đỏ ở cột **CHÍNH SÁCH SALE** và hiện trên trang link cho sale. Trang này tách ô làm hai: ưu đãi của khách hiện thành dòng xanh; câu có chữ **thưởng**, **hoa hồng**, **sale**, cùng các mức tiền gõ tiếp ngay sau, hiện ở **Phần của sale** và không vào tin gửi khách. Muốn ưu đãi có trong tin gửi khách thì gõ đúng kiểu "Giảm còn 3Tr2 cho HĐ tới 30/6"; ưu đãi kiểu khác (giảm, tặng, miễn phí…) chỉ vào tin khi cả ô không nhắc thưởng sale. Có gõ thêm điều kiện (ví dụ "cọc 2 tháng", "áp dụng HĐ 12 tháng") thì tin không ghi ưu đãi nào, để khỏi hứa thiếu với khách; trang nhắc sale tự ghi thêm.
   - **Giá**, **Loại phòng**, **Nội thất** từng phòng: lưu là sửa thẳng dữ liệu phòng (cùng chỗ với màn sửa phòng). Ô **Loại phòng** gõ như ảnh in, ví dụ `Phòng 20m², ban công` — phần `Phòng 20m²` thành diện tích, phần còn lại thành loại phòng; không có cụm `Phòng …m²` thì diện tích giữ nguyên. Ô **Nội thất** phân cách bằng dấu phẩy; để trống thì ảnh in mô tả phòng (hiện mờ trong ô). Phòng **khách pass** lấy giá khách đặt, sửa ở tab **Khách nhờ sale**.
   - **Tình trạng** từng phòng: để trống thì tự tính theo hợp đồng (**TRỐNG SẴN**, **1/8 TRỐNG**…); gõ chữ thì ảnh in đúng chữ đó (viết hoa). Chữ gõ tay chỉ còn hiệu lực khi tình trạng tự tính vẫn như lúc gõ: khách vào/ra hay giữ chỗ cọc thì chữ tự xoá; gia hạn hay đổi ngày trả phòng, bật/tắt tin pass, phòng sửa xong… thì chữ cũ tự ẩn — ảnh quay về chữ tự tính. Chỉ ảnh và bảng dùng chữ này; trang công khai vẫn hiện trạng thái tự tính.
   - Địa chỉ trong ảnh tự rút tới phường (phường đánh số giữ thêm quận), bỏ thành phố; loại thang in cùng dòng kèm icon.
@@ -71,7 +71,7 @@ Trên điện thoại (màn **Quản lý** => **Cài đặt hiển thị**), b�
 
 ![Tab Thông tin sale: khối Thông tin toà nhà và Thông tin phòng, chờ chọn toà](./images/buoc-03-thong-tin-sale.webp)
 
-**Bước 6**: Vẽ sơ đồ tầng — sang tab **Sơ đồ tòa nhà**. Chọn **Toà nhà** và **Tầng**, rồi **kéo-thả** vị trí từng phòng, thang máy/cầu thang, hành lang cho khớp thực tế. Thanh công cụ có công tắc **Bắt lưới**, nút **Tự sắp xếp**, **Hoàn tác** và **Lưu sơ đồ**. Trên trang công khai, khách chuyển sang chế độ **Sơ đồ** sẽ thấy đúng bố trí bạn đã vẽ; phòng chưa đặt vị trí thì hệ thống tự xếp tạm.
+**Bước 6**: Vẽ sơ đồ tầng — sang tab **Sơ đồ tòa nhà**. Chọn **Toà nhà** và **Tầng**, rồi **kéo-thả** vị trí từng phòng, thang máy/cầu thang, hành lang cho khớp thực tế. Thanh công cụ có công tắc **Bắt lưới**, nút **Tự sắp xếp**, **Hoàn tác** và **Lưu sơ đồ**. Nhân viên mở **Phòng trống** trên điện thoại, chế độ **Sơ đồ**, sẽ thấy đúng bố trí bạn đã vẽ; phòng chưa đặt vị trí thì hệ thống tự xếp tạm. Link công khai chỉ xếp phòng theo tầng, không dùng bố trí này.
 
 - **Lưu sơ đồ** chỉ ghi các tầng bạn đã sửa (thanh công cụ ghi **Chưa lưu: tầng …**); tầng bạn chỉ mở xem giữ nguyên bản trên máy chủ.
 - Còn tầng chưa lưu mà đổi toà, đổi tab hoặc đóng/tải lại trang thì màn hỏi trước khi bỏ thay đổi.
@@ -102,7 +102,7 @@ Bảng liệt kê **Phòng**, **Liên hệ khách**, **Chính sách sale**, **Gi
 
 ### Trang công khai khách nhìn thấy gì
 
-Xem chi tiết ở trang [Trang phòng trống công khai](/03-quan-ly-van-hanh/trang-phong-trong/): danh sách/sơ đồ phòng, lọc theo quận, toà, khoảng giá, bảng chi tiết phòng với các nút **Gọi / Zalo / Chỉ đường / Chia sẻ / Tải ảnh**. Riêng nút **Tạo cọc giữ phòng** chỉ hiện khi **người mở đang đăng nhập và có quyền** **Đặt cọc => Tạo phiếu cọc** (`deposits.create`) ở đúng toà đó, và nút **Lock tạm** chỉ hiện khi có quyền **Lock tạm phòng** (`lock_room`) — khách vãng lai không bao giờ thấy.
+Xem chi tiết ở trang [Trang phòng trống công khai](/03-quan-ly-van-hanh/trang-phong-trong/): phòng đang chào theo khu vực và khoảng giá, ảnh **DS TỔNG**, từng phòng với các nút **Tải ảnh / Chép tin / Gọi / Chỉ đường / Gửi giấy cọc**. Riêng nút **Tạo cọc** chỉ hiện khi **người mở đang đăng nhập và có quyền** **Đặt cọc => Tạo phiếu cọc** (`deposits.create`) ở đúng toà đó, và nút **Lock tạm** chỉ hiện khi có quyền **Lock tạm phòng** (`lock_room`) — khách vãng lai không bao giờ thấy.
 
 ### Lock tạm phòng
 

@@ -29,7 +29,7 @@ export function createTokenErrorMessage(error:unknown):string{
  return `${feedback.title.replace(/[.。]+$/,'')}. ${feedback.description}`;
 }
 
-/** Token của trang /phongtrong (src/app/routes/publicRoutes.tsx: <PhongTrongPage token="demo" />). */
+/** Token của trang /phongtrong (src/app/routes/publicRoutes.tsx: <SaleLinkPage token="demo" />). */
 export const PHONG_TRONG_TOKEN='demo';
 type TokenLike={token:string;owner_id:string;organization_id:string|null;revoked:boolean;created_at:string;label?:string|null};
 /**

@@ -13,7 +13,6 @@ vi.mock('@/hooks/useRoomSaleLocks', () => ({
   useLockRoomForSale: () => ({ mutateAsync: m.lock, isPending: false }),
   useReleaseRoomSaleLock: () => ({ mutateAsync: m.release, isPending: false }),
 }));
-vi.mock('../useTracking', () => ({ useTrack: () => ({ track: vi.fn(), trackError: vi.fn() }) }));
 
 const expiresAt = new Date(Date.now() + 18 * 3600_000 - 60_000).toISOString();
 const saleLock = { id: 'lock1', hours: 24, note: 'Khách hẹn mai', locked_at: '2026-10-10T00:00:00Z', expires_at: expiresAt, locked_by_name: 'Sale A', locked_by_me: false };

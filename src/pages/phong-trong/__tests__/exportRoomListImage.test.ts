@@ -4,7 +4,7 @@
 // (roomListTable) vẫn xanh, còn nút "Tải ảnh" trên production chết vì tràn ngăn xếp.
 import { drawRoomList } from "../../../../worker/lib/room-list-layout.js";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { drawRoomListImage } from "../exportRoomListImage";
+import { drawRoomListImage, PHONE_MAX_PIXELS } from "../exportRoomListImage";
 import { buildRoomListTable } from "../roomListTable";
 import type { Building, Room } from "../sampleData";
 
@@ -63,6 +63,19 @@ describe("drawRoomListImage", () => {
     stubCanvas();
     const table = buildRoomListTable([building({ address: "", liftLabel: null, phone: "", hotline: "", salePolicy: "", elecRate: null })]);
     expect(() => drawRoomListImage(table)).not.toThrow();
+  });
+
+  it("bảng dài quá khung vẽ của iPhone thì thu nhỏ cả bảng, không mất hàng nào", () => {
+    const drawn = stubCanvas();
+    const rooms = Array.from({ length: 90 }, (_, index) => room({ id: `r${index}`, code: String(100 + index) }));
+    const table = buildRoomListTable([building({ rooms })]);
+    const full = drawRoomListImage(table);
+    const words = drawn.splice(0).map((d) => d.text);
+    const small = drawRoomListImage(table, PHONE_MAX_PIXELS);
+    expect(full.width * full.height).toBeGreaterThan(PHONE_MAX_PIXELS);
+    expect(small.width * small.height).toBeLessThanOrEqual(PHONE_MAX_PIXELS);
+    expect(small.width / small.height).toBeCloseTo(full.width / full.height, 2);
+    expect(drawn.map((d) => d.text)).toEqual(words);
   });
 });
 

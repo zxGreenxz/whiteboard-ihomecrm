@@ -3,7 +3,6 @@
 // Phòng trống: parse khoá exit_hold của reader trong app, link công khai bỏ qua, thẻ chi tiết và hai nút xử lý.
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
 import type { PermissionsMap } from '@/hooks/useMyPermissions';
 import { mapPayloadToBuildings, parseRoomSalePayload, type RpcPayload } from '../supabaseData';
 import { buildRoomListTable } from '../roomListTable';
@@ -18,16 +17,10 @@ vi.mock('@/hooks/contracts/useContractExitEarlyTerms', () => ({
   useReopenContractExitHold: () => ({ mutateAsync: h.reopen, isPending: false }),
   useExtendContractExitHold: () => ({ mutateAsync: h.extend, isPending: false }),
 }));
-vi.mock('../usePhongTrong', () => ({ usePhongTrong: () => ({ data: [], isLoading: false, isError: false }) }));
 vi.mock('@/hooks/useAuth', () => ({ useSession: () => ({ data: { user: { id: 'sale' } } }) }));
 vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: h.perms }) }));
 vi.mock('../QuickDepositModal', () => ({ QuickDepositModal: ({ room }: { room: Room | null }) => room ? <div data-testid="quick-deposit">{room.id}</div> : null }));
 vi.mock('../LockRoomModal', () => ({ LockRoomModal: () => null }));
-vi.mock('../useTracking', () => ({
-  useTracking: () => ({ track: vi.fn(), trackError: vi.fn() }), useTrack: () => ({ track: vi.fn(), trackError: vi.fn() }),
-  TrackingProvider: ({ children }: { children: React.ReactNode }) => children,
-  useRoomImpression: () => () => undefined,
-}));
 import PhongTrongPage from '../PhongTrongPage';
 
 const CASE = '11111111-1111-4111-8111-111111111111';
@@ -177,8 +170,7 @@ describe('hộp thoại Mở bán lại / Giữ tiếp', () => {
 });
 
 describe('trang Phòng trống trong app', () => {
-  const view = (buildings: Building[]) => render(<MemoryRouter>
-    <PhongTrongPage embedded buildings={buildings} /></MemoryRouter>);
+  const view = (buildings: Building[]) => render(<PhongTrongPage buildings={buildings} />);
 
   it('nhân viên thấy phòng đang giữ, mở thẻ rồi Mở bán lại gửi đúng hồ sơ và phiên bản', async () => {
     sessionStorage.setItem('flt:phong-trong:propId', JSON.stringify('b'));
