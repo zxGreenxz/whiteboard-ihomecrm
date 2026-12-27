@@ -5,25 +5,30 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { CustomerCreditRefund } from '../CustomerCreditRefund';
 import { onCreditRefund } from '@/lib/customerCreditRefund';
+import type { ContractWithRelations } from '@/types/contract';
 
 const api = vi.hoisted(() => ({
-  view: true, edit: true, fail: false, balance: 184000, rpc: vi.fn(), message: vi.fn(), read: vi.fn(),
+  view: true, edit: true, fail: false, balance: 184000, rpc: vi.fn(), message: vi.fn(), read: vi.fn(), reload: vi.fn(),
 }));
 vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: {} }) }));
 vi.mock('@/lib/permissionPages', () => ({ canUse: (_: unknown, m: string, a: string, b: string) =>
   b === 'toa' && m === 'excess_amounts' && (a === 'view' ? api.view : api.edit) }));
 vi.mock('@/hooks/useInvoices', () => ({ useExcessAmount: (id: string) => {
   api.read(id);
-  return { data: api.balance, isSuccess: !api.fail, isError: api.fail };
+  return { data: api.balance, isSuccess: !api.fail, isError: api.fail, refetch: api.reload };
 } }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { rpc: api.rpc } }));
 vi.mock('sonner', () => ({ toast: { error: api.message } }));
 
 const voucher = '00000000-0000-4000-8000-000000000004';
-const open = (status = 'ACTIVE') => {
+const building = { id: 'toa', name: 'A', type: 'HOUSE' as const, organization_id: 'org', deleted_at: null };
+const room = { id: 'room', name: '101', building_id: 'toa', deleted_at: null, building };
+const detail = { id: 'hd', room_id: room.id, organization_id: 'org', deleted_at: null, room };
+type Scope = Pick<ContractWithRelations, 'id' | 'room_id' | 'organization_id' | 'deleted_at' | 'room'>;
+const open = (status = 'ACTIVE', contractScope?: Scope) => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(<MemoryRouter><QueryClientProvider client={client}>
-    <CustomerCreditRefund contractId="hd" buildingId="toa" contractStatus={status} />
+    <CustomerCreditRefund contractId="hd" buildingId="toa" contractStatus={status} contractScope={contractScope} />
   </QueryClientProvider></MemoryRouter>);
   return client;
 };
@@ -42,7 +47,41 @@ describe('trả tiền dư', () => {
     expect(api.read).not.toHaveBeenCalled();
     expect(screen.queryByText(/Đang giữ/)).toBeNull();
   });
-  it.each(['lỗi', 'hết dư'])('ẩn cả khối khi %s', (state) => {
+  it('hợp đồng thanh lý còn phòng và toà hợp lệ vẫn được xem tiền dư', () => {
+    open('TERMINATED', detail);
+    expect(api.read).toHaveBeenCalledWith('hd');
+    expect(screen.getByText('184.000đ')).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+  it.each([
+    ['hợp đồng đã xoá', { ...detail, deleted_at: '2026-01-01' }],
+    ['khác hợp đồng', { ...detail, id: 'khac' }],
+    ['thiếu phòng', { ...detail, room: null }],
+    ['sai phòng', { ...detail, room_id: 'khac' }],
+    ['phòng đã xoá', { ...detail, room: { ...room, deleted_at: '2026-01-01' } }],
+    ['thiếu trạng thái phòng', { ...detail, room: { ...room, deleted_at: undefined } }],
+    ['thiếu toà', { ...detail, room: { ...room, building: null } }],
+    ['khác toà', { ...detail, room: { ...room, building: { ...building, id: 'khac' } } }],
+    ['toà đã xoá', { ...detail, room: { ...room, building: { ...building, deleted_at: '2026-01-01' } } }],
+    ['thiếu trạng thái toà', { ...detail, room: { ...room, building: { ...building, deleted_at: undefined } } }],
+    ['khác tổ chức', { ...detail, organization_id: 'khac' }],
+  ] as const)('không đọc hay hoàn tiền khi %s', (_name, scope) => {
+    open('TERMINATED', scope);
+    expect(api.read).not.toHaveBeenCalled();
+    expect(screen.getByText(/Chưa xác định được tiền dư/)).toBeTruthy();
+    expect(screen.queryByText(/Đang giữ|0đ/)).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+  it('không hiện số tiền cũ và cho tải lại khi đọc lỗi', () => {
+    api.fail = true;
+    open('ACTIVE', detail);
+    expect(screen.queryByText(/Đang giữ|0đ/)).toBeNull();
+    expect(screen.queryByText('Trả lại khách')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
+    expect(api.reload).toHaveBeenCalledTimes(1);
+    expect(api.rpc).not.toHaveBeenCalled();
+  });
+  it.each(['lỗi', 'hết dư'])('không hiện số tiền khi %s', (state) => {
     if (state === 'lỗi') api.fail = true;
     else api.balance = 0;
     open();

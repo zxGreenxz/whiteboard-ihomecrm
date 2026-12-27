@@ -8,7 +8,7 @@ import { expect, test, type Page } from '@playwright/test';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { writeFile } from 'node:fs/promises';
-import { createServer, transformWithEsbuild, type ViteDevServer } from 'vite';
+import { createServer, optimizeDeps, transformWithEsbuild, type ViteDevServer } from 'vite';
 import tailwindcss from 'tailwindcss';
 import autoprefixer from 'autoprefixer';
 import loadTailwindConfig from 'tailwindcss/loadConfig.js';
@@ -34,6 +34,7 @@ import React, {useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {QueryClient, QueryClientProvider} from '@tanstack/react-query';
 import InvoiceDetailView from '@/components/invoices/InvoiceDetailView';
+import {OrganizationContext} from '@/contexts/OrganizationContext';
 import {copyContractQrToClipboard} from '@/lib/contractQrImage';
 import jsQR from 'jsqr';
 import '@/index.css';
@@ -46,7 +47,9 @@ function DirectCopy(){
 }
 createRoot(document.getElementById('root')).render(
   <QueryClientProvider client={client}>
+    <OrganizationContext.Provider value={{ selectedOrganizationId: null }}>
     {new URLSearchParams(location.search).has('direct') ? <DirectCopy/> : <InvoiceDetailView id=${JSON.stringify(invoice.id)} onBack={()=>{}}/>}
+    </OrganizationContext.Provider>
   </QueryClientProvider>
 );
 `;
@@ -57,6 +60,8 @@ test.describe.configure({ mode: 'serial' });
 test.use({ storageState: { cookies: [], origins: [] } });
 
 test.beforeAll(async () => {
+  // Dựng CSS và thư viện ở bước chuẩn bị, trước khi bắt đầu đo điều hướng trang.
+  test.setTimeout(360_000);
   const virtual = new Map([
     ['virtual:notes-qr-invoices', `
       const invoice=${JSON.stringify(invoice)};
@@ -68,11 +73,15 @@ test.beforeAll(async () => {
       export const useCancelInvoice=()=>({mutate:forbidden});
       export const useRestoreInvoice=()=>({mutate:forbidden});
       export const useReviewInvoiceAdjustment=()=>({mutateAsync:forbidden});
+      export const useExcessAmount=()=>({data:0});
     `],
     ['virtual:notes-qr-context', 'export const useMyContext=()=>({data:{isSuper:false}});'],
     ['virtual:notes-qr-permissions', 'export const useMyPermissions=()=>({data:{}});'],
-    ['virtual:notes-qr-signed-url', 'export const useSignedUrl=()=>null;'],
-    ['virtual:notes-qr-storage', "export const createSignedUrlFromStored=()=>{throw new Error('Fixture forbids storage access')};"],
+    ['virtual:notes-qr-signed-url', 'export const useSignedUrl=()=>null; export const useSignedUrlQuery=()=>({data:null});'],
+    ['virtual:notes-qr-storage', `
+      const forbidden=()=>{throw new Error('Fixture forbids storage access')};
+      export const createSignedUrlFromStored=forbidden, uploadFileDetailed=forbidden;
+    `],
     ['virtual:notes-qr-backend', "export const supabase=new Proxy({},{get(){throw new Error('Fixture forbids backend access')}});"],
     ['virtual:notes-qr-closed-dialog', 'export default function ClosedDialog(){return null}'],
   ]);
@@ -87,7 +96,8 @@ test.beforeAll(async () => {
       { find: '@/hooks/useMyContext', replacement: 'virtual:notes-qr-context' },
       { find: '@/hooks/useMyPermissions', replacement: 'virtual:notes-qr-permissions' },
       { find: '@/hooks/useSignedUrl', replacement: 'virtual:notes-qr-signed-url' },
-      { find: '@/lib/storage', replacement: 'virtual:notes-qr-storage' },
+      // StorageImage cũng đọc '@/lib/storage/testMedia'. Giữ nguyên module con đó.
+      { find: /^@\/lib\/storage$/, replacement: 'virtual:notes-qr-storage' },
       { find: '@/integrations/supabase/client', replacement: 'virtual:notes-qr-backend' },
       ...['RecordPaymentDialog', 'RecordRefundDialog', 'PrintInvoiceDialog', 'EditInvoiceDialog'].map(name => ({
         find: `@/components/invoices/${name}`, replacement: 'virtual:notes-qr-closed-dialog',
@@ -112,9 +122,13 @@ test.beforeAll(async () => {
         });
       },
     }],
-    server: { host: '127.0.0.1', port: 0, strictPort: true, hmr: false },
+    server: { host: '127.0.0.1', port: 0, strictPort: true, watch: null, hmr: false },
   });
+  await optimizeDeps(server.config);
   await server.listen();
+  await server.transformRequest('/src/index.css');
+  await server.warmupRequest('/__notes_qr_fixture.tsx');
+  await server.waitForRequestsIdle();
   const address = server.httpServer?.address();
   if (!address || typeof address === 'string') throw new Error('Missing local fixture address');
   base = `http://127.0.0.1:${address.port}`;

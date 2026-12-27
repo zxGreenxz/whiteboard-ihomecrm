@@ -62,7 +62,7 @@ vi.mock("@/components/income-expenses/PayViaBankAppSheet", () => {
   const Tam = ({ open }: { open: boolean }) => (open ? <div>tam-chi-qua-app</div> : null);
   return { default: Tam, PayViaBankAppSheet: Tam };
 });
-vi.mock("@/components/ui/storage-image", () => ({ StorageImage: ({ alt }: { alt: string }) => <span>{alt}</span> }));
+vi.mock("@/components/ui/storage-image", () => ({ StorageImage: ({ alt, value }: { alt: string; value: string }) => <span data-storage={value}>{alt}</span> }));
 // Dấu data-open phân biệt "đã gỡ hẳn" (không có dấu) với "chỉ đóng" (data-open=false).
 vi.mock("@/components/deposits/ReservationSettlementDialog", () => ({
   ReservationSettlementDialog: ({ open }: { open: boolean }) => <div data-testid="hop-bo-coc" data-open={String(open)} />,
@@ -80,6 +80,7 @@ vi.mock("@/components/invoices/ChangeCollectionMethodDialog", () => ({
 import IncomeExpenseDetailMobile from "../IncomeExpenseDetailMobile";
 import { IncomeExpenseDetailDialog } from "../IncomeExpenseDetailDialog";
 import { IncomeExpenseBatchDetailMobile } from "../IncomeExpenseBatchDetailMobile";
+import { IncomeExpenseBatchDetailDialog } from "../IncomeExpenseBatchDetailDialog";
 import type { IncomeExpenseBatchSummary } from "@/hooks/useIncomeExpenses";
 import type { VoucherActions } from "@/hooks/income-expenses/useVoucherActions";
 
@@ -111,6 +112,23 @@ const batch = {
 afterEach(() => {
   cleanup();
   detail.refetch.mockReset();
+});
+
+it.each([
+  ["phiếu trên máy tính", false, () => <IncomeExpenseDetailDialog open voucher={null} voucherId="v" onOpenChange={vi.fn()} />],
+  ["phiếu trên điện thoại", false, () => <IncomeExpenseDetailMobile voucherId="v" onClose={vi.fn()} />],
+  ["đợt trên máy tính", true, () => <IncomeExpenseBatchDetailDialog open batch={batch} actions={boThaoTac()} onOpenChange={vi.fn()} />],
+  ["đợt trên điện thoại", true, () => <IncomeExpenseBatchDetailMobile batch={batch} actions={boThaoTac()} onClose={vi.fn()} />],
+] as const)("mở lại %s phân biệt ảnh với PDF theo đuôi tệp", (_name, isBatch, open) => {
+  const images = ["hoa-don.pdf.png", "chung-tu.jpg?download=x.pdf"];
+  const attachments = [...images, "phieu.PDF#page=2"];
+  setState({ isSuccess: true, data: isBatch ? { batch: { ...batch, attachments } } : { ...listRow, attachments } });
+  render(wrap(open()));
+  const previews = screen.getAllByText("Đính kèm", { selector: "span[data-storage]" });
+  expect(previews.map(item => item.dataset.storage)).toEqual(images);
+  fireEvent.click(previews[1]!);
+  expect(screen.getByText("Đính kèm phóng lớn").dataset.storage).toBe(images[1]);
+  expect(screen.getByText("2 / 3")).toBeTruthy();
 });
 
 // Chủ chốt 30/09/2026: bấm phiếu là hiện NGAY từ dòng danh sách; nút thao tác khoá

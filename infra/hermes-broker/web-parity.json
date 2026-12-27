@@ -405,7 +405,7 @@
         {
           "path": "src/hooks/useContracts.ts",
           "region": "contract-detail",
-          "sha256": "1b2ff3ec67c0cb276bbdd7f09c2068c9a8b835dad47ca14058c9fd2302396bed"
+          "sha256": "48b81df9fac0ebb050476901708a604f9181e59d75fc0b88debd86f6b0b3e276"
         }
       ],
       "hermes": [

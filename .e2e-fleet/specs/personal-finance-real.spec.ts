@@ -27,7 +27,12 @@ if (!/^http:\/\/(?:localhost|127\.0\.0\.1):\d+$/.test(base)) throw new Error('Lo
 // Independent accounts: a writer failure must not skip the read-only role proof.
 test.use({
   viewport: { width: 390, height: 844 }, storageState: { cookies: [], origins: [] },
-  launchOptions: { args: ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] },
+  launchOptions: async ({ launchOptions }, use) => {
+    await use({
+      ...launchOptions,
+      args: [...(launchOptions.args ?? []), '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'],
+    });
+  },
 });
 
 async function openAs(page: Page, actor: Actor, canWrite: boolean) {

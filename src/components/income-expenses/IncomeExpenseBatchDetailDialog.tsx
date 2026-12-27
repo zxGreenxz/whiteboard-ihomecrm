@@ -6,6 +6,7 @@ import { useState, useEffect, useMemo } from 'react';
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
@@ -19,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useIsAdmin } from '@/hooks/useIsAdmin';
 import { StorageImage } from '@/components/ui/storage-image';
+import { isPdfAttachment } from '@/lib/postingEvidenceItems';
 import { AttachmentLightbox } from '@/components/ui/attachment-lightbox';
 import type {
   IncomeExpenseBatchSummary,
@@ -58,8 +60,6 @@ interface Props {
 }
 
 const formatVND = (n: number) => `${n.toLocaleString('vi-VN')} đ`;
-const isPdf = (url: string) =>
-  url.toLowerCase().endsWith('.pdf') || url.includes('.pdf');
 
 const Row = ({
   label,
@@ -166,6 +166,9 @@ function IncomeExpenseBatchDetailContent({
               <Layers className="h-4 w-4" />
               Chi tiết phiếu tổng
             </DialogTitle>
+            <DialogDescription className="sr-only">
+              Xem các phiếu trong đợt và chứng từ đính kèm của phiếu tổng.
+            </DialogDescription>
           </DialogHeader>
 
           <div className="flex items-center justify-between mt-1">
@@ -293,7 +296,7 @@ function IncomeExpenseBatchDetailContent({
                     onClick={() => setLightboxIdx(idx)}
                     className="group relative w-24 h-24 rounded-md border border-zinc-200 overflow-hidden bg-zinc-50 hover:border-primary hover:shadow-md transition-all cursor-zoom-in"
                   >
-                    {isPdf(url) ? (
+                    {isPdfAttachment(url) ? (
                       <div className="flex items-center justify-center w-full h-full">
                         <FileText className="h-10 w-10 text-muted-foreground" />
                       </div>

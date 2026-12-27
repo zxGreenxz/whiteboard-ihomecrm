@@ -4,13 +4,16 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { AssetHandoverRecord, AssetLine } from '@/lib/assetHandover';
 import { RecordAssetHandoverDialog } from '../RecordAssetHandoverDialog';
 
-const h = vi.hoisted(() => ({ handovers: {} as Record<string, unknown>, stock: {} as Record<string, unknown>, record: vi.fn() }));
+const h = vi.hoisted(() => ({ handovers: {} as Record<string, unknown>, stock: {} as Record<string, unknown>, record: vi.fn(), saving: false, upload: vi.fn() }));
 vi.mock('@/hooks/useAssetHandovers', () => ({
   useContractAssetHandovers: () => h.handovers,
   useSuggestedAssetLines: () => h.stock,
-  useRecordAssetHandover: () => ({ mutateAsync: h.record, isPending: false, isError: false, reset: vi.fn() }),
+  useRecordAssetHandover: () => ({ mutateAsync: h.record, isPending: h.saving, isError: false, reset: vi.fn() }),
 }));
-vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ data: null }) }));
+vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ data: { id: 'tester' } }) }));
+vi.mock('@/lib/storage', () => ({ uploadFile: h.upload, deleteFile: vi.fn() }));
+vi.mock('@/components/PhotoRecovery', () => ({ RecoveredPicker: () => null }));
+vi.mock('@/components/ui/storage-image', () => ({ StorageImage: () => null }));
 
 const line = (name: string): AssetLine => ({ asset_id: name, name, quantity: 1, unit: 'cái', condition: 'GOOD', note: '' });
 const query = (data: unknown, over: Record<string, unknown> = {}) => ({ data, isFetching: false, isError: false, refetch: vi.fn(), ...over });
@@ -18,8 +21,41 @@ const stock = (names: string[], over?: Record<string, unknown>) => query({ lines
 const dialog = () => <RecordAssetHandoverDialog open onOpenChange={vi.fn()} contractId="hd" roomId="p1" type="CHECK_IN" />;
 const save = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Lưu biên bản' });
 
-beforeEach(() => { h.record.mockReset().mockResolvedValue({}); h.handovers = query([] as AssetHandoverRecord[]); });
+beforeEach(() => {
+  h.record.mockReset().mockResolvedValue({});
+  h.handovers = query([] as AssetHandoverRecord[]);
+  h.saving = false;
+  h.upload.mockReset().mockResolvedValue('/photo.png');
+});
 afterEach(cleanup);
+
+it('không nhận thêm ảnh dán khi biên bản đang lưu', () => {
+  h.stock = stock(['Giường']);
+  const view = render(dialog());
+  fireEvent.mouseEnter(screen.getByRole('button', { name: 'Thêm chứng từ' }));
+  h.saving = true;
+  view.rerender(dialog());
+  const image = new File(['x'], 'bed.png', { type: 'image/png' });
+  expect(fireEvent.paste(document.body, { clipboardData: { files: [image] } })).toBe(true);
+  expect(screen.queryByRole('button', { name: 'Thêm chứng từ' })).toBeNull();
+  expect(h.upload).not.toHaveBeenCalled();
+});
+
+it('ảnh lỗi không báo đang tải, chỉ lưu biên bản với ảnh đã thử lại thành công', async () => {
+  h.stock = stock(['Giường']);
+  h.upload.mockRejectedValueOnce(new Error('offline'));
+  render(dialog());
+  const image = new File(['x'], 'bed.png', { type: 'image/png' });
+  fireEvent.change(document.querySelector('input[type="file"]')!, { target: { files: [image] } });
+  const retry = await screen.findByRole('button', { name: 'Thử lại bed.png' });
+  expect(screen.queryByText('Đang tải ảnh...')).toBeNull();
+  expect(save().disabled).toBe(true);
+  fireEvent.click(retry);
+  await waitFor(() => expect(save().disabled).toBe(false));
+  fireEvent.click(save());
+  expect(h.record).toHaveBeenCalledTimes(1);
+  expect(h.record).toHaveBeenCalledWith(expect.objectContaining({ photos: ['/photo.png'] }));
+});
 
 it('mở lại hộp: đợi lượt tải mới, không điền từ bản cũ còn trong bộ nhớ đệm', async () => {
   h.stock = stock(['Giường'], { isFetching: true });
