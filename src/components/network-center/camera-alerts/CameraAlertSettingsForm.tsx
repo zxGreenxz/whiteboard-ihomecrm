@@ -26,7 +26,7 @@ import {
 import { CameraAlertZaloPicker, type CameraAlertZaloGroup } from "./CameraAlertZaloPicker";
 
 const ZALO_WARNINGS: Record<NonNullable<CameraAlertSettingsView["zalo"]["warning"]>, (view: CameraAlertSettingsView) => string> = {
-  NOT_CONFIGURED: () => "Chưa chọn nhóm Zalo nhận cảnh báo. Khi chưa có nhóm, cảnh báo chỉ hiện ở chuông CRM.",
+  NOT_CONFIGURED: () => "Chưa chọn nhóm Zalo nhận cảnh báo. Muốn gửi Zalo, hãy chọn nhóm và bật gửi thật.",
   GROUP_MISSING: () => "Nhóm Zalo đã chọn không còn (nick đã rời nhóm, nhóm bị xoá hoặc không thuộc nick đã chọn). Chọn lại nhóm.",
   ACCOUNT_DISCONNECTED: (view) => `Nick Zalo ${view.zalo.account ? `“${view.zalo.account.name}” ` : ""}đang mất kết nối — tin Zalo sẽ không gửi được. Vào Chat Zalo để kết nối lại nick.`,
 };
@@ -125,7 +125,10 @@ export function CameraAlertSettingsForm({ view, scope, repository, isDemo, onSav
     }
   };
 
-  const status = !view.settings.enabled ? { label: "Đang tắt", tone: "neutral" }
+  // Version 0 is the unsaved template. An explicit off or shadow setting also replaces the default bell.
+  const defaultBell = !isDemo && view.settings.version === 0;
+  const status = defaultBell ? { label: "Chuông CRM mặc định", tone: "info" }
+    : !view.settings.enabled ? { label: "Đang tắt", tone: "neutral" }
     : view.settings.mode === "LIVE" ? { label: "Đang gửi thật", tone: "good" } : { label: "Chạy thử (không gửi)", tone: "info" };
 
   return (
@@ -144,12 +147,23 @@ export function CameraAlertSettingsForm({ view, scope, repository, isDemo, onSav
             <div><h3 id="camera-alert-power-title">Bật cảnh báo</h3><p className="nc-eyebrow">Trạng thái hiện tại · <span className={`nc-status nc-status-${status.tone}`}>{status.label}</span></p></div>
           </div>
           <div className="nc-alert-section">
-            <p className="nc-log-intro">Cứ 30 phút, hệ thống lấy mẫu và gom sự cố đủ ngưỡng để báo qua chuông và Zalo theo cách đã chọn. Cần hai lượt kiểm tra tốt liên tiếp để xác nhận khôi phục.</p>
+            {defaultBell ? (
+              <>
+                <p className="nc-hint">Chuông CRM báo một lần khi xác nhận camera mất hình hoặc đầu ghi mất kết nối và một lần khi khôi phục. Mặc định không gửi Zalo.</p>
+                <div className="nc-locked-note nc-display-note" role="note">
+                  <AlertTriangle aria-hidden="true" />
+                  <p><strong>Lần đầu lưu thay đổi sẽ thay thế chuông camera mặc định.</strong> Nếu lưu khi tắt hoặc chạy thử, bạn sẽ không nhận chuông camera.</p>
+                </div>
+              </>
+            ) : (
+              <p className="nc-hint">Khi bật gửi thật, hệ thống xét sự cố camera mỗi 30 phút và báo theo ngưỡng, nơi nhận đã chọn. Cần hai lượt kiểm tra tốt liên tiếp để xác nhận khôi phục.</p>
+            )}
+            {!isDemo && <p className="nc-hint">Router được giám sát có chuông CRM riêng khi mất kết nối và khi kết nối lại. Cài đặt camera không ảnh hưởng đến chuông này. Cảnh báo router không gửi qua Zalo.</p>}
             <FormField control={form.control} name="enabled" render={({ field }) => (
               <FormItem className="nc-setting-switch">
                 <div>
                   <FormLabel>Bật cảnh báo camera cho cả công ty</FormLabel>
-                  <FormDescription>Tắt thì không gửi gì, kể cả chuông CRM.</FormDescription>
+                  <FormDescription>{defaultBell ? "Bật để dùng cài đặt riêng theo lịch 30 phút sau khi lưu." : "Tắt để ngừng cả chuông CRM và tin Zalo về camera."}</FormDescription>
                 </div>
                 <FormControl><Switch checked={field.value} onCheckedChange={field.onChange} disabled={disabled} /></FormControl>
               </FormItem>
@@ -245,7 +259,9 @@ export function CameraAlertSettingsForm({ view, scope, repository, isDemo, onSav
                 <div className={feedback.kind === "info" ? "nc-inline-feedback nc-tone-info" : "nc-form-error"} role={feedback.kind === "info" ? "status" : "alert"}>
                   <p>{feedback.text}</p>
                 </div>
-              ) : <p className="nc-hint">{form.formState.isDirty ? "Có thay đổi chưa lưu." : "Không có thay đổi chưa lưu."}</p>}
+              ) : <p className="nc-hint">{defaultBell && isDirty && (!enabled || mode === "SHADOW")
+                ? "Lưu thay đổi này sẽ ngừng chuông camera mặc định."
+                : isDirty ? "Có thay đổi chưa lưu." : "Không có thay đổi chưa lưu."}</p>}
             </div>
             <div className="nc-heading-actions">
               <Button type="button" variant="outline" disabled={saving || !form.formState.isDirty} onClick={() => { form.reset(); setPicked(null); setFeedback(null); }}>Bỏ thay đổi</Button>

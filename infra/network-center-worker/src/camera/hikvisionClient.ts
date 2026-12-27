@@ -2,7 +2,7 @@ import { digestAuthorization, selectDigestChallenge } from "./digestAuth.js";
 import { CameraClientError, type CameraClientErrorCode } from "./errors.js";
 import { childText, childrenNamed, parseXml, type XmlElement } from "./isapiXml.js";
 import { PinnedHttpClient, ReusedSocketClosedError, type PinnedHttpReply } from "./pinnedHttp.js";
-import type { CameraChannelObservation, CameraChannelState, CameraDiskObservation, CameraIssue, CameraPollingClient, CameraSnapshot } from "./types.js";
+import type { CameraChannelObservation, CameraChannelState, CameraDiskObservation, CameraIssue, CameraPollingClient, CameraProbe, CameraSnapshot } from "./types.js";
 
 // Element names, value vocabularies and status codes below follow the published
 // ISAPI schema. The channel, IP-status and storage replies were checked on
@@ -256,6 +256,8 @@ export class HikvisionClient implements CameraPollingClient {
   private readonly now: () => Date;
   private reuseConnections = true;
   private failure: CameraClientErrorCode | null = null;
+  /** The proxy list contains configuration, not current signal status. Refresh it only on a full read. */
+  private proxyList: HikvisionProxyChannel[] | null | undefined;
 
   constructor(private readonly options: HikvisionClientOptions) {
     this.base = new URL(options.baseUrl);
@@ -334,7 +336,17 @@ export class HikvisionClient implements CameraPollingClient {
     }
   }
 
-  async poll(): Promise<CameraSnapshot> {
+  poll(): Promise<CameraSnapshot> {
+    return this.observe(false);
+  }
+
+  /** Read analog signals plus online flags for provisioned IP cameras, one session for the recorder. */
+  async probeChannels(): Promise<CameraProbe> {
+    const { status, channels } = await this.observe(true);
+    return { status, channels };
+  }
+
+  private async observe(channelsOnly: boolean): Promise<CameraSnapshot> {
     const snapshot: CameraSnapshot = { observedAt: this.now().toISOString(), status: "UNKNOWN", channels: [], storage: [], eventCoverage: "STATE_POLLING_ONLY", issues: [] };
     const http = this.transport();
     this.failure = null;
@@ -353,7 +365,10 @@ export class HikvisionClient implements CameraPollingClient {
       let channelsRead = false;
       try {
         const analog = await this.read(http, HIKVISION_ANALOG_CHANNELS_PATH, parseHikvisionAnalogChannels);
-        const proxy = await this.read(http, HIKVISION_PROXY_CHANNELS_PATH, parseHikvisionProxyChannels);
+        if (!channelsOnly || this.proxyList === undefined) {
+          this.proxyList = await this.read(http, HIKVISION_PROXY_CHANNELS_PATH, parseHikvisionProxyChannels);
+        }
+        const proxy = this.proxyList;
         // Neither channel type could be listed: that is no evidence of an empty recorder.
         if (analog === null && proxy === null) throw new CameraClientError("UNSUPPORTED");
         let online: ReadonlyMap<number, boolean> = new Map();
@@ -376,14 +391,16 @@ export class HikvisionClient implements CameraPollingClient {
         if (ends(code)) throw error;
         snapshot.issues.push(issueOf(code, "CHANNEL_STATUS_UNAVAILABLE"));
       }
-      try {
-        const disks = await this.read(http, HIKVISION_STORAGE_PATH, parseHikvisionStorage);
-        if (disks !== null) snapshot.storage = disks;
-        if (disks === null || disks.some((disk) => disk.state === "UNKNOWN")) snapshot.issues.push("STORAGE_STATUS_UNAVAILABLE");
-      } catch (error) {
-        const code = codeOf(error);
-        if (ends(code)) throw error;
-        snapshot.issues.push(issueOf(code, "STORAGE_STATUS_UNAVAILABLE"));
+      if (!channelsOnly) {
+        try {
+          const disks = await this.read(http, HIKVISION_STORAGE_PATH, parseHikvisionStorage);
+          if (disks !== null) snapshot.storage = disks;
+          if (disks === null || disks.some((disk) => disk.state === "UNKNOWN")) snapshot.issues.push("STORAGE_STATUS_UNAVAILABLE");
+        } catch (error) {
+          const code = codeOf(error);
+          if (ends(code)) throw error;
+          snapshot.issues.push(issueOf(code, "STORAGE_STATUS_UNAVAILABLE"));
+        }
       }
       // One unreadable channel or disk is reported as UNKNOWN in place and
       // flagged above; it does not discard the states that were measured.

@@ -5,6 +5,7 @@ import { DahuaClient, CameraClientError } from "./camera/dahuaClient.js";
 import type { CameraClientErrorCode } from "./camera/errors.js";
 import type { CameraStreamMessage } from "./camera/eventParser.js";
 import { HikvisionClient } from "./camera/hikvisionClient.js";
+import { CameraTransitions } from "./camera/transitions.js";
 import type { CameraPollingClient, CameraSnapshot } from "./camera/types.js";
 import type { CameraConnection, CameraDeviceEvent, CameraIngest, CameraWorkerApi } from "./cameraApiTypes.js";
 import { validateCameraOrigin, type CameraCredential } from "./cameraConfig.js";
@@ -18,6 +19,7 @@ const ASSIGNMENT_REFRESH_MS = 300_000;
 
 /** The database looks for camera alerts at the start of a minute. Polling this long before it, that look sees this turn. */
 const POLL_LEAD_MS = 20_000;
+const SIGNAL_PROBE_MS = 60_000;
 
 /**
  * Wait until the next shared poll time: the same moment on the clock for every recorder. Their snapshots then arrive
@@ -143,18 +145,88 @@ export class CameraRuntime {
       code: error instanceof CameraClientError ? error.code : "CAMERA_COLLECTION_OR_DELIVERY_FAILED",
     });
     const gap = (): CameraDeviceEvent => ({
-      eventKey: randomUUID(), code: "COVERAGE_GAP", action: "Pulse", channel: null, observedAt: new Date().toISOString(),
+      eventKey: randomUUID(), code: "COVERAGE_GAP", action: "Pulse", channel: null, observedAt: new Date(this.now()).toISOString(),
     });
-    const streamHealthy = () => streamLastMessage > 0 && Date.now() - streamLastMessage < 20_000;
+    const streamHealthy = () => streamLastMessage > 0 && this.now() - streamLastMessage < 20_000;
+    const transitions = new CameraTransitions();
+    let reconcileStream = false;
+    const save = async (snapshot: CameraSnapshot) => {
+      const includeGap = streamed && gapPending;
+      // A stream interruption during the disk write must stay pending for the next observation.
+      gapPending = false;
+      await queue.enqueue(cameraPayload(connection, snapshot, streamHealthy(), includeGap ? [gap()] : [], streamed));
+      latest = snapshot;
+      transitions.remember(snapshot);
+      if (snapshot.status === "OFFLINE") reconcileStream = true;
+    };
+    let polling = false;
+    let probing: Promise<void> | null = null;
+    let nextProbe = 0;
+    let nextReconcile = 0;
+    const canProbe = client.probeChannels && connection.pollIntervalSeconds * 1000 > SIGNAL_PROBE_MS;
+    const checkSignals = async () => {
+      if (!canProbe || !client.probeChannels || signal.aborted || polling || !latest || this.authHolds.has(holdKey)) return;
+      if (probing) return probing;
+      // A Stop can be lost while the stream is broken. Reconcile on reconnect even if
+      // we just checked a gap, but keep flapping streams from causing a login storm.
+      const resumed = streamHealthy() && reconcileStream;
+      const now = this.now();
+      if (now < (resumed ? nextReconcile : nextProbe)) return;
+      // Leave room for timer jitter around a minute boundary.
+      const next = now + SIGNAL_PROBE_MS - 1000;
+      if (resumed) { nextReconcile = next; reconcileStream = false; }
+      else nextProbe = next;
+      const probe = client.probeChannels();
+      probing = (async () => {
+        try {
+          const hint = await probe;
+          if (hint.status === "AUTH_DENIED") throw new CameraClientError("AUTH_DENIED");
+          if (signal.aborted || this.authHolds.has(holdKey) || !transitions.changed(hint)) return;
+          if (hint.status === "OFFLINE") {
+            await this.sleep(2000, signal);
+            if (signal.aborted || this.authHolds.has(holdKey)) return;
+          }
+          // Confirm the change, including genuine recorder failure, with fresh evidence.
+          // Never refresh disk health or the 30-minute sample timestamp with a partial read.
+          const snapshot = await client.poll();
+          if (snapshot.status === "AUTH_DENIED") denyAuthentication();
+          if (signal.aborted) return;
+          if (snapshot.status === "AUTH_DENIED" || (hint.status === snapshot.status && transitions.changed(snapshot))) await save(snapshot);
+        } catch (error) {
+          if (error instanceof CameraClientError && error.code === "AUTH_DENIED") denyAuthentication();
+          gapPending = true;
+          reportFailure("Camera signal check failed", error);
+        }
+      })();
+      try { await probing; } finally { probing = null; }
+    };
+    const watchSignals = async () => {
+      // Stagger recorders; a working event stream costs no extra device reads.
+      const offset = 10_000 + Number.parseInt(connection.recorderId.slice(-6), 16) % 20_000;
+      while (!signal.aborted) {
+        const wait = (SIGNAL_PROBE_MS + offset - this.now() % SIGNAL_PROBE_MS) % SIGNAL_PROBE_MS;
+        await this.sleep(wait < 1000 ? wait + SIGNAL_PROBE_MS : wait, signal);
+        if (!signal.aborted && (!streamHealthy() || reconcileStream || latest?.status === "OFFLINE")) await checkSignals();
+      }
+    };
     const poll = async () => {
       while (!signal.aborted) {
+        if (probing) await probing;
+        if (signal.aborted) return;
         // A stream login may have been refused while the poll was waiting for the next shared time.
         const hold = this.authHolds.get(holdKey);
         const remaining = hold ? hold.until - this.now() : 0;
         if (remaining > 0) { await this.sleep(remaining, signal); continue; }
+        polling = true;
         try {
-          latest = await client.poll();
-          if (latest.status === "AUTH_DENIED") denyAuthentication();
+          let snapshot = await client.poll();
+          // Do not report a lone transient connection failure as a new outage.
+          if (snapshot.status === "OFFLINE" && transitions.changed(snapshot) && this.authHolds.get(holdKey) === hold) {
+            await this.sleep(2000, signal);
+            if (signal.aborted || this.authHolds.get(holdKey) !== hold) continue;
+            snapshot = await client.poll();
+          }
+          if (snapshot.status === "AUTH_DENIED") denyAuthentication();
           // A newer stream refusal during this poll still applies.
           else if (hold && this.authHolds.get(holdKey) === hold) this.authHolds.delete(holdKey);
           // Name the cause once per change; the snapshot itself only carries the fixed issue codes.
@@ -163,17 +235,12 @@ export class CameraRuntime {
             reportedFailure = failure;
             if (failure) reportFailure("Camera poll failed", new CameraClientError(failure));
           }
-          // A polling-only recorder never claimed stream coverage, so it has no gap to report.
-          const includeGap = streamed && gapPending;
-          // Consume before yielding: a stream interruption/quarantine during the
-          // disk write must remain pending for the next successful observation.
-          gapPending = false;
-          await queue.enqueue(cameraPayload(connection, latest, streamHealthy(), includeGap ? [gap()] : [], streamed));
+          await save(snapshot);
         } catch (error) {
           if (error instanceof CameraClientError && error.code === "AUTH_DENIED") denyAuthentication();
           gapPending = true;
           reportFailure("Camera observation could not be saved", error);
-        }
+        } finally { polling = false; }
         const nextHold = this.authHolds.get(holdKey);
         if (!nextHold || nextHold === hold) {
           await this.sleep(untilNextPoll(connection.pollIntervalSeconds * 1000, this.now()), signal);
@@ -187,15 +254,18 @@ export class CameraRuntime {
         if (!latest || hold) { await this.sleep(hold ? Math.max(5000, hold.until - this.now()) : 5000, signal); continue; }
         try {
           for await (const message of open(signal)) {
-            streamLastMessage = Date.now(); failures = 0;
+            streamLastMessage = this.now(); failures = 0;
+            if (reconcileStream && streamLastMessage >= nextReconcile) await checkSignals();
             if (message.type !== "event" || !latest) continue;
             const event: CameraDeviceEvent = {
               eventKey: randomUUID(), code: message.event.code,
               action: message.event.action, channel: message.event.channelNumber ?? null,
-              observedAt: new Date().toISOString(),
+              observedAt: new Date(streamLastMessage).toISOString(),
             };
+            if (transitions.repeated(event)) continue;
             // Keep the last poll timestamp. A heartbeat/event never makes old channel evidence fresh.
             await queue.enqueue(cameraPayload(connection, latest, true, [event]));
+            transitions.rememberEvent(event);
           }
           if (!signal.aborted) throw new CameraClientError("STREAM_ENDED");
         } catch (error) {
@@ -207,13 +277,15 @@ export class CameraRuntime {
         } finally {
           streamLastMessage = 0;
           gapPending = true;
+          reconcileStream = true;
         }
+        if (!signal.aborted) await checkSignals();
         if (!this.authHolds.has(holdKey)) await this.sleep(Math.min(60_000, 5000 * 2 ** Math.min(failures, 4)), signal);
       }
     };
     const stopDelivery = this.delivery.add({
       connection, queue,
-      quarantineReason: (payload) => cameraBatchQuarantineReason(connection.connectionId, payload),
+      quarantineReason: (payload) => cameraBatchQuarantineReason(connection.connectionId, payload, this.now()),
       quarantined: (reason) => {
         gapPending = true;
         this.options.logger.error("Camera batch quarantined for operator review; original evidence retained", { recorderId: connection.recorderId, reason });
@@ -221,7 +293,7 @@ export class CameraRuntime {
       failed: (code) => { this.options.logger.error("Camera telemetry delivery failed; saved batches retained", { recorderId: connection.recorderId, code }); },
     });
     // Without an event stream there is no stream loop at all, so nothing retries a connection that cannot exist.
-    try { await Promise.all([poll(), ...(openEventStream ? [events(openEventStream)] : [])]); }
+    try { await Promise.all([poll(), ...(canProbe ? [watchSignals()] : []), ...(openEventStream ? [events(openEventStream)] : [])]); }
     finally { stopDelivery(); }
   }
 

@@ -315,6 +315,29 @@ const clientFor = (url: string, overrides: Partial<ConstructorParameters<typeof 
   new HikvisionClient({ baseUrl: url, username: USER, password: PASSWORD, channelCount: 4, timeoutMs: 5000, now: fixedNow, ...overrides });
 
 describe("Hikvision read-only polling over HTTP Digest", () => {
+  it("probes only signals after a full read, using a single socket for every channel of a hybrid recorder", async () => {
+    const recorder = await fakeRecorder({ routes: HEALTHY_ROUTES });
+    const client = clientFor(recorder.url);
+    await client.poll();
+    const before = recorder.seen.length;
+    expect(await client.probeChannels()).toEqual({ status: "ONLINE", channels: HEALTHY_CHANNELS });
+    const probe = recorder.seen.slice(before);
+    expect(probe.filter((r) => r.authorization).map((r) => r.path))
+      .toEqual([HIKVISION_ANALOG_CHANNELS_PATH, HIKVISION_PROXY_STATUS_PATH]);
+    expect(new Set(probe.map((r) => r.connection)).size).toBe(1);
+    expect(probe).toHaveLength(4);
+  });
+
+  it("needs only the analog signal endpoint for a recorder with no IP cameras", async () => {
+    const recorder = await fakeRecorder({ routes: { ...HEALTHY_ROUTES, [HIKVISION_PROXY_CHANNELS_PATH]: { status: 404, body: "" } } });
+    const client = clientFor(recorder.url);
+    await client.poll();
+    const before = recorder.seen.length;
+    const signal = await client.probeChannels();
+    expect(signal.channels.slice(0, 2)).toEqual(HEALTHY_CHANNELS.slice(0, 2));
+    expect(recorder.seen.slice(before).map((r) => r.path)).toEqual([HIKVISION_ANALOG_CHANNELS_PATH, HIKVISION_ANALOG_CHANNELS_PATH]);
+  });
+
   it("answers each challenge once, reuses one connection and reports a complete snapshot", async () => {
     const recorder = await fakeRecorder({ routes: HEALTHY_ROUTES, alsoOffer: [`Basic realm="${REALM}"`] });
     const client = clientFor(recorder.url);
