@@ -2,7 +2,7 @@
 // là "Nhập tay" và bộ lọc nhóm không tìm thấy.
 import { describe, expect, it } from 'vitest';
 import {
-  VOUCHER_GROUPS, VOUCHER_SOURCES, isInternalSource, laPhieuNoiBo, voucherSourceGroup, voucherSourceLabel,
+  NGUON_NGOAI_TONG, VOUCHER_GROUPS, VOUCHER_SOURCES, isInternalSource, laPhieuNoiBo, voucherSourceGroup, voucherSourceLabel,
 } from '../voucherSources';
 
 const sourcesOfGroup = (group: string) => Object.entries(VOUCHER_SOURCES).filter(([, m]) => m.group === group).map(([k]) => k);
@@ -10,6 +10,14 @@ const sourcesOfGroup = (group: string) => Object.entries(VOUCHER_SOURCES).filter
 it('phiếu trả tiền dư trong nhóm Hoá đơn', () => {
   expect(voucherSourceLabel('customer_credit.refund')).toBe('Trả lại tiền dư cho khách');
   expect(voucherSourceGroup('customer_credit.refund')).toBe('Hoá đơn');
+});
+
+it('tiền dư trừ vào hoá đơn chỉ ghi nhận doanh thu, không cộng lại vào tổng Thu', () => {
+  const source = 'customer_credit.recognition';
+  expect(voucherSourceLabel(source)).toBe('Tiền dư trừ vào hoá đơn');
+  expect(voucherSourceGroup(source)).toBe('Hoá đơn');
+  expect(NGUON_NGOAI_TONG).toContain(source);
+  expect(NGUON_NGOAI_TONG).not.toContain('customer_credit.refund');
 });
 
 describe('nguồn phiếu sổ tổng lợi nhuận', () => {

@@ -3,14 +3,14 @@
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "serverVersion": "17.12",
-  "capturedAt": "2026-12-27T10:25:45.877Z",
-  "catalogFingerprint": "ea28320b694cec7640b6f03255f16849af28b66a1051470549836b498774e36a",
+  "capturedAt": "2026-12-27T13:23:42.866Z",
+  "catalogFingerprint": "563c14e8632984bf345ac1769bfe50795ae10d0133c8e3c693b23c2cf88a98c2",
   "counts": {
     "logicalTables": 300,
     "childPartitions": 92,
     "views": 13,
-    "functions": 3471,
-    "securityDefinerFunctions": 2489,
+    "functions": 3477,
+    "securityDefinerFunctions": 2490,
     "enums": 30,
     "realtimeTables": 28
   },

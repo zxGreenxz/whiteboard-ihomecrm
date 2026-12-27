@@ -431,6 +431,30 @@
       "tu": "20261225071345_thu_chi_chu_va_luong_dot_2.sql",
       "thongDiep": "Thân public.terminate_contract_move_out_impl(uuid,date,numeric,numeric,numeric,numeric,text,jsonb,text,uuid,jsonb) không phải bản đã rà",
       "why": "Diễn tập PostgreSQL 17 ngày 27/12/2026. Tệp 20261225071345 dừng theo sổ, nên thân terminate_contract_move_out_impl chưa có dấu 30220cd0… mà bước này yêu cầu. Đối chiếu dòng 69 của tệp cha. Giao dịch của tệp này đã lùi."
+    },
+    "20261226140606_hermes_thu_theo_hop_dong.sql": {
+      "kyVong": "cascade",
+      "tu": "20261226140605_contract_receipt_foundation.sql",
+      "thongDiep": "function public.contract_collection_debts_v1(uuid[]) does not exist",
+      "why": "Diễn tập PostgreSQL 17 ngày 27/12/2026. Tệp 20261226140605 dừng theo sổ, nên chưa tạo contract_collection_debts_v1. Đối chiếu dòng 87 của tệp cha. Giao dịch của tệp này đã lùi."
+    },
+    "20261226140828_ghi_nhan_tien_du_vao_doanh_thu.sql": {
+      "kyVong": "cascade",
+      "tu": "20261225072740_chuyen_tien_giua_hai_so.sql",
+      "thongDiep": "Thân hàm spend_b0_source_v1 đã thay đổi",
+      "why": "Diễn tập PostgreSQL 17 ngày 27/12/2026. Tệp 20261225072740 dừng theo sổ, nên thân spend_b0_source_v1 chưa có dấu 35400038… mà bước này yêu cầu. Đối chiếu dòng 282 của tệp cha. Giao dịch của tệp này đã lùi."
+    },
+    "20261226142346_bat_chot_dien_chuyen_phong.sql": {
+      "kyVong": "cascade",
+      "tu": "20261226141739_dien_chuyen_phong.sql",
+      "thongDiep": "relation \"app_private.room_transfer_electric_enforcement\" does not exist",
+      "why": "Diễn tập PostgreSQL 17 ngày 27/12/2026. Tệp 20261226141739 dừng theo sổ, nên chưa tạo room_transfer_electric_enforcement. Đối chiếu dòng 41 của tệp cha. Giao dịch của tệp này đã lùi."
+    },
+    "20261226142939_restore_debt_to_source_invoice.sql": {
+      "kyVong": "cascade",
+      "tu": "20261226141739_dien_chuyen_phong.sql",
+      "thongDiep": "Thiếu hàm hoặc thân hàm đã đổi: public.adjust_invoice_v2(uuid,jsonb,numeric,text,text,text,bigint,numeric,timestamp with time zone,text)",
+      "why": "Diễn tập PostgreSQL 17 ngày 27/12/2026. Tệp 20261226141739 dừng theo sổ, nên thân adjust_invoice_v2 chưa có dấu b4c16c48… mà bước này yêu cầu. Đối chiếu dòng 492 của tệp cha. Giao dịch của tệp này đã lùi."
     }
   }
 }
