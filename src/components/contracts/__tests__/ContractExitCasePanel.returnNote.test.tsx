@@ -162,7 +162,7 @@ it('chỉ chủ lùi bộ đã chốt, xem trước không ghi, bấm hai lần 
   expect(screen.getByText('700.000đ')).toBeTruthy();
   expect(screen.getByText('Sổ quỹ không đổi.')).toBeTruthy();
   expect(rpc).toHaveBeenCalledExactlyOnceWith('reverse_contract_forfeit_v1',
-    { p_contract_id: contractId, p_check_only: true, p_reason: null, p_key: null });
+    { p_contract_id: contractId, p_check_only: true, p_reason: '', p_key: '' });
   const button = screen.getByText('Xác nhận lùi bỏ cọc') as HTMLButtonElement;
   expect(button.disabled).toBe(true);
   fireEvent.change(screen.getByLabelText('Lý do lùi bỏ cọc'), { target: { value: 'Ghi nhầm rồi' } });

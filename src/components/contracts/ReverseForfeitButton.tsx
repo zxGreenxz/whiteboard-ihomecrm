@@ -35,7 +35,7 @@ export function ReverseForfeitButton({ contractId, room }: Props) {
       if (!write) {
         setOpen(true);
         setPreview(undefined);
-        const current = await reverseForfeit({ p_contract_id: contractId, p_check_only: true, p_reason: null, p_key: null });
+        const current = await reverseForfeit({ p_contract_id: contractId, p_check_only: true, p_reason: '', p_key: '' });
         if (attempt.current?.p_contract_id !== contractId || !attempt.current.p_key?.startsWith('undo:' + current.snapshotId + ':')) {
           attempt.current = null;
         }
