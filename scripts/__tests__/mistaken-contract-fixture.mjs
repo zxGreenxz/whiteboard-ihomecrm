@@ -3,6 +3,7 @@ import { localCluster } from '../../infra/hermes-broker/crm-shared-read-sql-fixt
 import { thanHamSong } from '../lib/than-ham-song.mjs';
 
 export const file = '20261226144407_huy_hop_dong_lap_nham.sql';
+export const roomLockFile = '20261226144408_huy_hop_dong_khong_cho_khoa_phong.sql';
 const migration = readFileSync('supabase/migrations/' + file, 'utf8');
 export const id = n => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
 export const [org, user, owner, room, building, contract, bill, book, cash, hold, reservation, boundary, payment, other] =
@@ -179,7 +180,8 @@ export async function openMistake(before) {
       CREATE TRIGGER readings BEFORE DELETE ON contract_meter_boundaries FOR EACH ROW EXECUTE FUNCTION app_private.guard_meter_boundary_immutable_v1();
       CREATE TRIGGER history BEFORE DELETE ON app_private.contract_meter_boundary_history FOR EACH ROW EXECUTE FUNCTION app_private.guard_meter_boundary_immutable_v1();
     `);
-    return { db, close, row };
+    await db.query(readFileSync('supabase/migrations/' + roomLockFile, 'utf8'));
+    return { db, pool: cluster.pool, close, row };
   } catch (error) { await close(); throw error; }
 }
 
