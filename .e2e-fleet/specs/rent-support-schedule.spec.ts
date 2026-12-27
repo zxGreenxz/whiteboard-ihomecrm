@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import PizZip from 'pizzip';
 import { test, expect, type Locator, type Page } from '@playwright/test';
-import { browserAudits, browserAuditPending, draftRow, fixtures, navigateTest, openPayout, openTest, rpcResponse, selectRadix, TEST_ORIGIN, type BrowserFixture, type Subject } from './rent-support-browser';
+import { browserAudits, browserAuditPending, draftRow, fixtures, navigateTest, openPayout, openTest, rpcResponse, selectRadix, TEST_ORIGIN, waitForPayoutPanel, type BrowserFixture, type Subject } from './rent-support-browser';
 
 // Actual TEST fixtures are provisioned/cleaned by the existing integration flow.
 // This spec has no seed, financial response stub, feature toggle or skip branch.
@@ -38,13 +38,32 @@ async function assertSchedule(dialog: Locator) {
     await expect(cells.nth(1)).toContainText(index < 3 ? '300.000' : '100.000');
   }
 }
+async function selectCashbookRoute(dialog: Locator, label: string) {
+  const route = dialog.getByLabel(`Luồng chi ${label}`, { exact: true });
+  await route.selectOption('CASHBOOK');
+  await expect(route).toHaveValue('CASHBOOK');
+  // Lập phiếu chưa chi. Sổ quỹ cụ thể chỉ được chọn khi ghi chi.
+  await expect(dialog.getByRole('combobox', { name: `Sổ quỹ ${label}`, exact: true })).toHaveCount(0);
+}
+function cashbookIntent(f: BrowserFixture, kind: 'COMMISSION' | 'BONUS', amount: string) {
+  return { action: 'ISSUE_NEW', kind, party_id: f.party_id, gross_amount: amount, route: 'CASHBOOK', manager_id: null, account_id: null };
+}
+async function checkPreparation(prepared: ReturnType<typeof rpcResponse>, f: BrowserFixture, subject: Subject, commission: string, bonus = '0') {
+  const response = await prepared;
+  expect(response.status()).toBe(200);
+  const intents = [cashbookIntent(f, 'COMMISSION', commission)];
+  if (bonus !== '0') intents.push(cashbookIntent(f, 'BONUS', bonus));
+  const body = response.request().postDataJSON();
+  expect(body).toMatchObject({ p_organization_id: f.organization_id, p_contract_id: subject.contract_id, p_payload: { version: 3 } });
+  expect(body.p_payload.intents).toHaveLength(intents.length);
+  for (const intent of intents) expect(body.p_payload.intents).toContainEqual(expect.objectContaining(intent));
+}
 async function fillSource(dialog: Locator, f: BrowserFixture, commission: string, bonus = '0') {
   for (const [label, amount] of [['hoa hồng', commission], ['thưởng', bonus]]) {
     await dialog.getByLabel(`Gross ${label}`, { exact: true }).fill(amount);
     if (amount !== '0') {
       await dialog.getByLabel(`Người hưởng ${label}`, { exact: true }).selectOption(f.party_id);
-      await dialog.getByLabel(`Luồng chi ${label}`, { exact: true }).selectOption('CASHBOOK');
-      await dialog.getByRole('combobox', { name: `Sổ quỹ ${label}`, exact: true }).selectOption(f.account_id);
+      await selectCashbookRoute(dialog, label);
       const reason = dialog.getByLabel(label === 'hoa hồng' ? /^Lý do điều chỉnh hoa hồng/ : /^Lý do điều chỉnh thưởng Sale/);
       if (await reason.count()) await reason.fill('Đối chiếu quyền lợi theo thỏa thuận hỗ trợ của hợp đồng TEST.');
     }
@@ -99,7 +118,13 @@ test('TEST owner: preview3+9 → real saved draft → DOCX bytes → reopen → 
   expect(savedResponse.request().postDataJSON().p_payload.rent_support).toMatchObject({payer:'SALE',sale_party_id:null,deduction_policy:'COMMISSION_ONLY'});
   const saved = await savedResponse.json() as { id: string; revision: number };
   expect(saved.id).toBe(f.draft.id);
-  await editor.getByRole('button', { name: 'Hủy', exact: true }).click();
+  // The editor stays locked while the successful save refreshes the draft list.
+  // Check the version the user can print, not just the response from the write.
+  const closeEditor = editor.getByRole('button', { name: 'Hủy', exact: true });
+  await expect(closeEditor).toBeEnabled({ timeout: 45_000 });
+  await closeEditor.click();
+  await expect(row).toContainText(`Phiên bản ${saved.revision} ·`);
+  expect(audit.writes.filter(name => name === 'save_contract_draft')).toHaveLength(1);
   await row.getByRole('button', { name: 'In', exact: true }).click();
   const print = page.getByRole('dialog', { name: 'In hợp đồng', exact: true });
   await print.getByText(f.draft.template_name, { exact: true }).click();
@@ -146,22 +171,28 @@ test('TEST owner: commission-only gross3m/withheld1.8m/net1.2m and lost response
     expect(previous.exact_receipt.sources).toMatchObject([{ gross: '3000000', withheld: '1800000', net: '1200000' }]);
     await openPayout(page, subject); await expect(page.getByText(/Đã có phiếu/).first()).toBeVisible();
     await receiptTruth(audit, f, subject, previous.exact_receipt);
-    await audit.reload(); await expect(page.getByText(/Đã có phiếu/).first()).toBeVisible();
+    await audit.reload();
+    await waitForPayoutPanel(page, subject);
+    await expect(page.getByText(/Đã có phiếu/).first()).toBeVisible();
     await receiptTruth(audit, f, subject, previous.exact_receipt); expect(audit.writes).toEqual([]);
     await audit.verify(info, { exact_receipt: previous.exact_receipt, prior_lost_response_source_sha: previous.source_sha, current_readback_only: true }); return;
   }
   const dialog = await openPayout(page, subject); await expect(dialog.getByText('Chỉ khấu trừ hoa hồng', { exact: true })).toBeVisible();
   await fillSource(dialog, f, '3000000'); await expect(dialog.getByRole('button', { name: 'Tạo phiếu ròng', exact: true })).toBeEnabled();
+  const prepared = rpcResponse(page, 'prepare_contract_payouts_with_support_v1');
   const committedPromise = audit.loseNextExecuteResponse();
   const observedPromise = rpcResponse(page, 'read_contract_payout_operation_v1');
   await dialog.getByRole('button', { name: 'Tạo phiếu ròng', exact: true }).click();
+  await checkPreparation(prepared, f, subject, '3000000');
   const committed = await committedPromise as Receipt;
   const observed = await observedPromise; expect(observed.status()).toBe(200); expect(await observed.json()).toEqual(committed);
   expect(committed!.sources).toMatchObject([{ gross: '3000000', withheld: '1800000', net: '1200000' }]);
   await expect(dialog.getByRole('status').filter({ hasText: 'Theo thỏa thuận: 3.000.000' })).toContainText('thực nhận: 1.200.000');
   await receiptTruth(audit, f, subject, committed!);
   expect(audit.writes.filter(name => name === 'prepare_contract_payouts_with_support_v1')).toHaveLength(1);
-  await audit.reload(); await expect(page.getByText(/Đã có phiếu/).first()).toBeVisible();
+  await audit.reload();
+  await waitForPayoutPanel(page, subject);
+  await expect(page.getByText(/Đã có phiếu/).first()).toBeVisible();
   await receiptTruth(audit, f, subject, committed!);
   await audit.verify(info, { exact_receipt: committed, response_lost_after_commit: true });
   if (process.env.RENT_SUPPORT_CURRENT_COMMISSION_PROOF) {
@@ -181,6 +212,7 @@ test('TEST owner: bonus-first policy and net0 persist SETTLED_BY_SUPPORT with no
     for (const [index, key] of ['bonus_first', 'net_zero'].entries()) {
       const subject = f.subjects[key as 'bonus_first' | 'net_zero'];
       await navigateTest(page, `/contracts/${subject.contract_id}`);
+      await waitForPayoutPanel(page, subject);
       if (key === 'net_zero') {
         await page.setViewportSize({ width: 390, height: 844 });
         await expect(page.getByText('Hoa hồng môi giới: Đã xử lý bằng hỗ trợ tiền thuê.', { exact: true })).toBeVisible();
@@ -207,9 +239,11 @@ test('TEST owner: bonus-first policy and net0 persist SETTLED_BY_SUPPORT with no
     if (key === 'bonus_first') await expect(dialog.getByText('Thưởng trước, phần thiếu sang hoa hồng', { exact: true })).toBeVisible();
     await fillSource(dialog, f, commission, bonus);
     await expect(dialog.getByRole('button', { name: 'Tạo phiếu ròng', exact: true })).toBeEnabled();
+    const prepared = rpcResponse(page, 'prepare_contract_payouts_with_support_v1');
     const committedPromise = key === 'bonus_first' ? audit.loseNextExecuteResponse() : undefined;
     const responsePromise = rpcResponse(page, committedPromise ? 'read_contract_payout_operation_v1' : 'execute_contract_payout_operation_v1');
     await dialog.getByRole('button', { name: 'Tạo phiếu ròng', exact: true }).click();
+    await checkPreparation(prepared, f, subject, commission, bonus);
     const response = await responsePromise; expect(response.status()).toBe(200); const receipt = await response.json() as Receipt;
     if (committedPromise) expect(receipt).toEqual(await committedPromise);
     if (key === 'bonus_first') {
@@ -232,12 +266,20 @@ test('TEST owner: source1.5m is insufficient for1.8m, UI blocks all prepare/exec
   const dialog = await openPayout(page, subject);
   const quotePromise = page.waitForResponse(response => {
     if (response.url() !== `${TEST_ORIGIN}/rest/v1/rpc/quote_contract_rent_support_v1` || response.request().method() !== 'POST') return false;
-    const body = response.request().postDataJSON() as { p_payout_context?: { intents?: { gross_amount: string; account_id: string }[] } };
-    return body.p_payout_context?.intents?.some(intent => intent.gross_amount === '1500000' && intent.account_id === f.account_id) === true;
+    const body = response.request().postDataJSON();
+    const context = body.p_payout_context;
+    const intent = context?.intents?.[0];
+    return body.p_organization_id === f.organization_id && body.p_contract_id === subject.contract_id
+      && context?.version === 3 && context.intents?.length === 1 && intent != null
+      && Object.entries(cashbookIntent(f, 'COMMISSION', '1500000')).every(([key, value]) => intent[key] === value);
   });
   await fillSource(dialog, f, '1500000');
   const response = await quotePromise; expect(response.status()).toBe(200);
-  const quote = await response.json() as { state: string; unallocated: string };
+  const quote = await response.json();
+  expect(quote).toMatchObject({
+    due_upfront: '1800000', state: 'NEEDS_REVIEW',
+    sources: [{ kind: 'COMMISSION', route: 'CASHBOOK', origin: 'PROPOSED', gross_original: '1500000' }],
+  });
   // Poll the actual final query, since earlier incomplete form contexts may quote too.
   await expect(dialog.getByRole('alert').filter({ hasText: /Nguồn.*chưa đủ|Nguồn chi cần đối chiếu/ }).first()).toBeVisible();
   await expect(dialog.getByRole('button', { name: 'Tạo phiếu ròng', exact: true })).toBeDisabled();
@@ -288,13 +330,17 @@ test('TEST owner: single invoice and Excel change11→12, preserve manual20k and
   const createdResponse = await singlePromise; expect(createdResponse.status()).toBe(200);
   const created = await createdResponse.json() as { invoice_id: string };
   await expect(single).toHaveCount(0);
-  const saved = await audit.get<{ id: string; invoice_number: string; contract_id: string; billing_month: string; invoice_support_amount: number; manual_discount_amount: number; credit_discount_amount: number }[]>(
-    `invoices?select=id,invoice_number,contract_id,billing_month,invoice_support_amount,manual_discount_amount,credit_discount_amount&id=eq.${created.invoice_id}&organization_id=eq.${f.organization_id}&deleted_at=is.null`);
+  // No service fee is configured for this building. Only rent and water are billable.
+  const saved = await audit.get<{ id: string; invoice_number: string; contract_id: string; billing_month: string; invoice_support_amount: number; manual_discount_amount: number; credit_discount_amount: number; total_amount: number }[]>(
+    `invoices?select=id,invoice_number,contract_id,billing_month,invoice_support_amount,manual_discount_amount,credit_discount_amount,total_amount&id=eq.${created.invoice_id}&organization_id=eq.${f.organization_id}&deleted_at=is.null`);
   expect(saved).toEqual([expect.objectContaining({ id: created.invoice_id, contract_id: f.subjects.invoice.contract_id, billing_month: '2026-12',
-    invoice_support_amount: 100000, manual_discount_amount: 20000, credit_discount_amount: 0 })]);
+    invoice_support_amount: 100000, manual_discount_amount: 20000, credit_discount_amount: 0,
+    total_amount: 5_000_000 + 100_000 - 100_000 - 20_000 })]);
   await verifyInvoiceDetails(saved[0], async detail => {
+    await expect(detail.getByRole('row', { name: /Tiền thuê.*5\.000\.000/ })).toBeVisible();
+    await expect(detail.getByRole('row', { name: /Tiền nước.*100\.000/ })).toBeVisible();
     await expect(detail.getByRole('row', { name: /Giảm trừ.*120\.000/ })).toBeVisible();
-    await expect(detail.getByRole('row', { name: /Tổng cộng.*5\.130\.000/ })).toBeVisible();
+    await expect(detail.getByRole('row', { name: /Tổng cộng.*4\.980\.000/ })).toBeVisible();
   });
   }
   const existingExcel = await audit.get<{ id: string; invoice_number: string }[]>(`invoices?select=id,invoice_number&organization_id=eq.${f.organization_id}&contract_id=eq.${f.subjects.excel.contract_id}&billing_month=eq.2026-12&deleted_at=is.null`);
@@ -316,9 +362,13 @@ test('TEST owner: single invoice and Excel change11→12, preserve manual20k and
   await expect(row.getByText(/Hỗ trợ 100.000đ · Giảm khác 20.000đ · Credit 0đ/)).toBeVisible();
   await expect.poll(async () => numeric(await discount.inputValue())).toBe('120000');
   if (!existingExcel.length) {
-  const excelPromise = rpcResponse(page, 'create_invoice_v1');
-  await excel.getByRole('button', { name: /Tạo.*hoá đơn/ }).click(); expect((await excelPromise).status()).toBe(200);
-  await expect(excel).toHaveCount(0);
+    await expect(row.getByRole('checkbox')).toBeChecked();
+    const create = excel.getByRole('button', { name: 'Tạo 1 hoá đơn', exact: true });
+    await expect(create).toBeEnabled();
+    const excelPromise = rpcResponse(page, 'create_invoice_v1');
+    await create.click();
+    expect((await excelPromise).status()).toBe(200);
+    await expect(excel).toHaveCount(0);
   } else {
     // Attempt14 already committed this exact Excel invoice. Exercise the real
     // period/manual-discount UI again, then leave without another create call.
@@ -416,8 +466,7 @@ test('TEST owner: v3 deposit payee verification → explicit adoption → bonus 
     payrollRoute = quote.state === 'READY';
   }
   if (!payrollRoute) {
-    await dialog.getByLabel('Luồng chi hoa hồng', { exact: true }).selectOption('CASHBOOK');
-    await dialog.getByRole('combobox', { name: 'Sổ quỹ hoa hồng', exact: true }).selectOption(f.account_id);
+    await selectCashbookRoute(dialog, 'hoa hồng');
   }
   await expect(dialog.getByLabel('Gross thưởng', { exact: true })).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: 'Tạo phiếu ròng', exact: true })).toBeEnabled();
@@ -428,7 +477,10 @@ test('TEST owner: v3 deposit payee verification → explicit adoption → bonus 
   expect(payload.version).toBe(3);
   expect(payload.intents.find((intent: { kind: string }) => intent.kind === 'BONUS')).toMatchObject({ action: 'ADOPT_DEPOSIT_BONUS',
     bonus_voucher_id: subject.bonus_voucher_id, deposit_voucher_id: subject.deposit_voucher_id, deposit_claim_id: subject.deposit_claim_id, gross_amount: '500000', party_id: f.party_id });
-  expect(payload.intents.find((intent: { kind: string }) => intent.kind === 'COMMISSION')).toMatchObject({ route: payrollRoute ? 'MANAGER_PAYROLL' : 'CASHBOOK', manager_id: payrollRoute ? f.actors.owner.id : null });
+  expect(payload.intents.find((intent: { kind: string }) => intent.kind === 'COMMISSION')).toMatchObject({
+    action: 'ISSUE_NEW', party_id: f.party_id, gross_amount: '3000000', account_id: null,
+    route: payrollRoute ? 'MANAGER_PAYROLL' : 'CASHBOOK', manager_id: payrollRoute ? f.actors.owner.id : null,
+  });
   const executed = await executedPromise; expect(executed.status()).toBe(200); const receipt = await executed.json() as Receipt;
   expect(receipt.status, 'V3 payout writer receipt: '+JSON.stringify(receipt)).toBe('COMPLETED');
   expect(receipt.sources.find(source => source.kind === 'sale')).toMatchObject({ gross: '500000', withheld: '500000', net: '0', status: 'SETTLED_BY_SUPPORT', voucher_id: null });
@@ -451,8 +503,14 @@ test('TEST owner: v3 deposit payee verification → explicit adoption → bonus 
 });
 
 test('TEST owner: completed v3 payroll source is visible in November salary without payment or lock writes', async ({ page }, info) => {
-  const f = fixtures(), audit = await openTest(page, f, 'owner');
+  const f = fixtures();
   expect(f.deposit_v3).toBeTruthy();
+  // Open the intended period on the first load, without booting /contracts in between.
+  await page.addInitScript(() => {
+    sessionStorage.setItem('flt:salary-manager:period', JSON.stringify('2026-11-01'));
+    sessionStorage.setItem('flt:salary-manager:tab', JSON.stringify('people'));
+  });
+  const audit = await openTest(page, f, 'owner', '/finance/salary');
   const vouchers = await audit.get<{ id: string; name: string; total_amount: number; approval_status: string }[]>(`income_expenses?select=id,name,total_amount,approval_status&organization_id=eq.${f.organization_id}&contract_id=eq.${f.deposit_v3!.contract_id}&commission_kind=eq.broker&deleted_at=is.null`);
   expect(vouchers).toHaveLength(1); expect(vouchers[0]).toMatchObject({ total_amount: 1700000, approval_status: 'UNAPPROVED' });
   const items = await audit.get<{ income_expense_type_id: string; start_date: string; amount: number }[]>(
@@ -463,13 +521,13 @@ test('TEST owner: completed v3 payroll source is visible in November salary with
   expect(types).toEqual([expect.objectContaining({ id: items[0].income_expense_type_id, name: 'Hoa hồng môi giới' })]);
   const parts = await audit.rpc<{ state: string; voucher_id: string; part: { gross: string; withheld: string; net: string; period_month: string } }[]>('read_rent_support_salary_parts_v1', { p_voucher_ids: [vouchers[0].id], p_period_month: '2026-11-01' });
   expect(parts).toMatchObject([{ state: 'READY', voucher_id: vouchers[0].id, part: { gross: '3000000', withheld: '1300000', net: '1700000', period_month: '2026-11-01' } }]);
-  await page.evaluate(() => { sessionStorage.setItem('flt:salary-manager:period', JSON.stringify('2026-11-01')); sessionStorage.setItem('flt:salary-manager:tab', JSON.stringify('people')); });
-  await navigateTest(page, '/finance/salary');
-  await expect(page.getByRole('button', { name: /Thu nhập & thanh toán/ })).toBeVisible();
+  // Same first-load budget as salary-commission-manager and salary-amount-override.
+  await expect(page.getByRole('button', { name: /Thu nhập & thanh toán/ })).toBeVisible({ timeout: 45_000 });
   const item = page.getByRole('button').filter({ hasText: vouchers[0].name }).first();
   await expect(item).toBeVisible(); await item.click();
   const trace = page.getByRole('dialog', { name: vouchers[0].name, exact: true });
   await expect(trace).toBeVisible(); await expect(trace).toContainText(/1\.700\.000/);
-  await expect(trace).toContainText('Hoa hồng QL chờ trả lương');
+  await expect(trace.getByText('Trạng thái phiếu', { exact: true }).locator('..')).toContainText('Trả chung trong lương');
+  await expect(trace.getByText('Sổ quỹ', { exact: true }).locator('..')).toContainText('Không chi riêng — tiền nằm trong lương');
   expect(audit.writes).toEqual([]); await audit.verify(info, { salary_period: '2026-11-01', exact_vouchers: vouchers, exact_parts: parts, readonly_salary_trace: true });
 });

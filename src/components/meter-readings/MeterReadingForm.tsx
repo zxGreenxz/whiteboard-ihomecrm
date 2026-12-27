@@ -691,14 +691,14 @@ const MeterReadingForm = ({ open, onOpenChange, reading, start }: MeterReadingFo
                                     className="h-10 w-10 rounded object-cover"
                                   />
                                 ) : null}
-                                <label className={`flex h-11 w-11 cursor-pointer items-center justify-center rounded border border-dashed ${imageErrors[index] ? 'rounded ring-2 ring-destructive' : ''}`}
-                                  data-field-name={`readings.${index}.meter_image_url`} tabIndex={0}
-                                  aria-invalid={Boolean(imageErrors[index])}>
+                                <label className={`flex h-11 w-11 cursor-pointer items-center justify-center rounded border border-dashed focus-within:ring-2 focus-within:ring-ring ${imageErrors[index] ? 'rounded ring-2 ring-destructive' : ''}`}>
                                   <input
                                     type="file"
+                                    data-field-name={`readings.${index}.meter_image_url`}
+                                    aria-invalid={Boolean(imageErrors[index])}
                                     aria-label={`Chọn ảnh công tơ ${getMeterName(field.meter_id)}`}
                                     accept="image/*"
-                                    className="hidden"
+                                    className="sr-only"
                                     onChange={(e) => {
                                       const file = e.target.files?.[0];
                                       e.currentTarget.value = '';

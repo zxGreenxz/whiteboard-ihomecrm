@@ -5,6 +5,8 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { InvoiceWithRelations } from '@/types/invoice';
 
 const h = vi.hoisted(() => ({
+  upload: vi.fn(),
+  uploading: false,
   read: vi.fn(),
   undo: vi.fn(),
   huy: vi.fn(),
@@ -31,7 +33,7 @@ vi.mock('@/hooks/useDeletePayment', () => ({
   useDeletePayment: () => ({ mutate: h.undo, isPending: false }),
 }));
 vi.mock('@/components/thu-chi/useHopPhieu', () => ({ useHopPhieu: () => ({ huy: h.huy, hop: null }) }));
-vi.mock('@/hooks/useUploadPaymentReceipt', () => ({ useUploadPaymentReceipt: () => ({ mutate: vi.fn(), isPending: false }) }));
+vi.mock('@/hooks/useUploadPaymentReceipt', () => ({ useUploadPaymentReceipt: () => ({ mutate: h.upload, isPending: h.uploading }) }));
 vi.mock('@/hooks/useClipboardImagePaste', () => ({ useClipboardImagePaste: () => ({}) }));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ data: { id: 'user1' } }) }));
 vi.mock('@/hooks/useIsCompanyOwner', () => ({ useIsCompanyOwner: () => ({ data: false }) }));
@@ -53,6 +55,23 @@ function view() {
 }
 beforeEach(() => { vi.clearAllMocks(); h.firstError = false; h.tenderError = false; h.read.mockResolvedValue({ data: [receipt], error: null }); });
 afterEach(cleanup);
+
+it.each([false, true])('phiếu cũ chỉ cho chọn ảnh khi chưa gửi, đang gửi = %s', async busy => {
+  h.uploading = busy;
+  h.read.mockResolvedValue({ data: [{ ...receipt, id: 'pay1', source_kind: 'LEGACY_PAYMENT', payment_id: 'pay1', collection_id: null }], error: null });
+  view();
+  const button = await screen.findByRole('button', { name: 'Thêm ảnh chứng từ' }) as HTMLButtonElement;
+  const input = document.querySelector<HTMLInputElement>('input[type=file]')!;
+  const click = vi.spyOn(input, 'click');
+  fireEvent.click(button);
+  expect(click).toHaveBeenCalledTimes(busy ? 0 : 1);
+  expect(input.disabled).toBe(busy);
+  const file = new File(['image'], 'bien-lai.jpg', { type: 'image/jpeg' });
+  fireEvent.change(input, { target: { files: [file] } });
+  if (busy) expect(h.upload).not.toHaveBeenCalled();
+  else expect(h.upload).toHaveBeenCalledWith({ payment_id: 'pay1', file });
+  h.uploading = false;
+});
 
 it.each([null, [{ ...receipt, collected_amount: null }], [{ ...receipt, applied_amount: 'invalid' }], [{ ...receipt, credit_amount: '' }]])(
   'biên nhận thiếu hoặc tiền lỗi không thành empty/zero: %s', async data => {

@@ -5,6 +5,7 @@
 // Dùng thay cho <img src={...}> ở mọi nơi hiển thị ảnh từ Storage.
 // =============================================================================
 
+import { useState } from 'react';
 import { ImageIcon, ImageOff } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useSignedUrlQuery } from '@/hooks/useSignedUrl';
@@ -23,7 +24,11 @@ type StorageImageProps = Omit<
   ttl?: number;
 };
 
-export function StorageImage({
+export function StorageImage(props: StorageImageProps) {
+  return <StoredImageContent key={props.value} {...props} />;
+}
+
+function StoredImageContent({
   value,
   fallback,
   ttl,
@@ -31,13 +36,14 @@ export function StorageImage({
   alt = '',
   ...imgProps
 }: StorageImageProps) {
-  const { data: src, isError } = useSignedUrlQuery(value, ttl, { errorDisplay: 'inline' });
+  const { data: src, isError, canRefresh, refetch } = useSignedUrlQuery(value, ttl, { errorDisplay: 'inline' });
+  const [failedSrc, setFailedSrc] = useState<string>();
 
   if (isUnavailableTestMedia(value)) return <TestMediaPlaceholder className={className} />;
 
-  if (!src) {
+  if (!src || src === failedSrc) {
     if (fallback !== undefined) return <>{fallback}</>;
-    if (isError) {
+    if (isError || failedSrc) {
       const message = 'Không tải được ảnh. Kiểm tra kết nối hoặc quyền xem.';
       return (
         <span role="img" aria-label={message} title={message}
@@ -68,6 +74,12 @@ export function StorageImage({
       decoding="async"
       className={className}
       {...imgProps}
+      onError={event => {
+        setFailedSrc(src);
+        // Một lần cấp lại khi ảnh tải muộn hơn thời hạn của URL.
+        if (canRefresh && !failedSrc) void refetch({ cancelRefetch: false });
+        imgProps.onError?.(event);
+      }}
     />
   );
 }

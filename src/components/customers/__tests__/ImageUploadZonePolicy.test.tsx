@@ -76,8 +76,11 @@ describe('ImageUploadZone upload policy', () => {
 
   it('ô giấy tờ giữ nguyên bytes không nhận WebP kể cả khi nơi gọi lỡ khai accept có WebP', async () => {
     const view = render(<ImageUploadZone label="CCCD mặt trước" imagePolicy="identity-original" accept={ROOM_ACCEPT} onChange={vi.fn()} />);
+    const picker = view.container.querySelector<HTMLInputElement>('input[type=file]')!;
+    expect(picker.accept).not.toMatch(/webp|heic|heif/);
     pick(view, webp());
     expect((await view.findByRole('alert')).textContent).toContain('Chỉ chấp nhận file PNG, JPG, JPEG');
+    expect(view.queryByRole('button', { name: 'Thử lại ảnh chưa tải' })).toBeNull();
     expect(boundary.uploadFile).not.toHaveBeenCalled();
     pick(view, new File(['image'], 'front.jpg', { type: 'image/jpeg' }));
     await waitFor(() => expect(boundary.uploadFile).toHaveBeenCalledOnce());
@@ -85,6 +88,9 @@ describe('ImageUploadZone upload policy', () => {
 
   it('ảnh phòng cho phép đổi HEIC và nén trước khi kiểm 5 MB, giới hạn nguồn 25 MB', async () => {
     const view = render(<ImageUploadZone label="Thêm ảnh" bucket="room-sale-images" accept={ROOM_ACCEPT} maxSizeMB={5} onChange={vi.fn()} />);
+    const picker = view.container.querySelector<HTMLInputElement>('input[type=file]')!;
+    expect(picker.accept).toContain('image/heic');
+    expect(picker.accept).toContain('image/heif');
     const photo = new File(['x'], 'iphone.heic', { type: 'image/heic' });
     Object.defineProperty(photo, 'size', { value: 6 * 1024 * 1024 });
     pick(view, photo);

@@ -1,7 +1,7 @@
 import { toast } from 'sonner';
 import { takeSavedPhoto, listPhotos, purgePhotos, removePhotos, savePhotos, type SavedPhoto } from './photoStore';
 import { importInBackground } from '../chunkReload';
-import { uploadAbortError } from '../uploadDeadline';
+import { uploadAbortError } from '../uploadAbortError';
 
 type Start = Pick<SavedPhoto, 'bucket' | 'path' | 'file' | 'policy' | 'limit' | 'field' | 'capture' | 'prepared' | 'privateUntilAttached'>;
 type Owner = { key: string; userId: string; controller: AbortController };

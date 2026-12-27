@@ -16,12 +16,14 @@
 // (đúng thao tác user mong đợi), khỏi phải bấm ô Số tiền trước.
 // =============================================================================
 
-import { useCallback, useEffect, useRef } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import { toast } from 'sonner';
 
 interface Target {
   owner: number;
   key: string;
+  scope: string;
+  valid: (checkVisibility?: boolean) => boolean;
 }
 
 let ownerSeq = 0;
@@ -58,7 +60,7 @@ export function clipboardImageFile(e: ClipboardEvent): File | null {
  * @param onImage  gọi khi dán ảnh trúng đích của instance này (key = key dòng).
  *                 Callback được đọc qua ref nên KHÔNG cần memo hoá.
  */
-export function useReceiptPasteTarget(onImage: (key: string, file: File) => void) {
+export function useReceiptPasteTarget(onImage: (key: string, file: File) => void, scope: string) {
   const ownerRef = useRef(0);
   if (ownerRef.current === 0) ownerRef.current = ++ownerSeq;
   const owner = ownerRef.current;
@@ -66,18 +68,45 @@ export function useReceiptPasteTarget(onImage: (key: string, file: File) => void
   const cbRef = useRef(onImage);
   cbRef.current = onImage;
 
-  /** Đánh dấu dòng đang thao tác (focus ô Số tiền / bấm nút ảnh). */
+  // Khi đổi tab, khoá dòng hoặc chuyển kỳ, hook có thể vẫn còn gắn trên trang.
+  // Chỉ xét sau khi React gắn lại hết ref để một lần vẽ lại không làm mất đích.
+  const rows = useRef(new Map<string, HTMLElement>());
+  const target = useCallback((key: string): Target => {
+    const row = rows.current.get(key);
+    return { owner, key, scope, valid: (checkVisibility = false) => {
+      if (!row) return true;
+      if (!row.isConnected || rows.current.get(key) !== row) return false;
+      // Dưới 1024px CSS ẩn cả bảng desktop. Chỉ đo khi dán ảnh.
+      if (!checkVisibility) return true;
+      if (row.checkVisibility) return row.checkVisibility({ checkVisibilityCSS: true });
+      for (let node: HTMLElement | null = row; node; node = node.parentElement) {
+        const style = getComputedStyle(node);
+        if (style.display === 'none' || style.visibility === 'hidden') return false;
+      }
+      return true;
+    } };
+  }, [owner, scope]);
+  useLayoutEffect(() => {
+    const expired = (t: Target | null) => t?.owner === owner && (t.scope !== scope || !t.valid());
+    if (expired(hoverTarget)) hoverTarget = null;
+    if (expired(focusTarget)) focusTarget = null;
+  });
+
   const setActiveKey = useCallback((key: string) => {
-    focusTarget = { owner, key };
-  }, [owner]);
+    focusTarget = target(key);
+  }, [target]);
 
   const setHoverKey = useCallback((key: string | null) => {
-    if (key) hoverTarget = { owner, key };
+    if (key) hoverTarget = target(key);
     else if (hoverTarget?.owner === owner) hoverTarget = null;
-  }, [owner]);
+  }, [owner, target]);
 
   /** Spread vào <tr>/<div> của dòng: rê chuột tới đâu, Ctrl+V đính vào đó. */
   const pasteProps = useCallback((key: string) => ({
+    ref: (row: HTMLElement | null) => {
+      if (row) rows.current.set(key, row);
+      else rows.current.delete(key);
+    },
     onMouseEnter: () => setHoverKey(key),
     onMouseLeave: () => setHoverKey(null),
   }), [setHoverKey]);
@@ -86,6 +115,9 @@ export function useReceiptPasteTarget(onImage: (key: string, file: File) => void
     const onPaste = (e: ClipboardEvent) => {
       const file = clipboardImageFile(e);
       if (!file || dangMoHop()) return; // dán text bình thường — không can thiệp
+      // Bảng con có thể tự lọc dòng mà không vẽ lại component sở hữu hook.
+      if (hoverTarget && !hoverTarget.valid(true)) hoverTarget = null;
+      if (focusTarget && !focusTarget.valid(true)) focusTarget = null;
       const t = hoverTarget ?? focusTarget;
       if (t && t.owner !== owner) return; // instance khác đang giữ đích
       e.preventDefault();

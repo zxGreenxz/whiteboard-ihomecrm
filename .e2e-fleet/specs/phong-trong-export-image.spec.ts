@@ -24,10 +24,17 @@ function trackConsoleErrors(page: import('@playwright/test').Page): string[] {
   return errs;
 }
 
+async function openRoomList(page: import('@playwright/test').Page, token: string) {
+  await page.goto(`/r/${token}`);
+  const stage = page.locator('#stage');
+  await expect(stage).toBeVisible();
+  await expect(stage.getByRole('status').filter({ hasText: /danh sách phòng/i })).toHaveCount(0, { timeout: 45_000 });
+}
+
 for (const token of ['demo', 'dsphongtrong']) {
   test(`/r/${token}: nút Tải ảnh xuất PNG danh sách phòng trống`, async ({ page }) => {
     const errs = trackConsoleErrors(page);
-    await page.goto(`/r/${token}`);
+    await openRoomList(page, token);
 
     const btn = page.locator('button.hdr-dl');
     const live = page.locator('.live');
@@ -46,6 +53,8 @@ for (const token of ['demo', 'dsphongtrong']) {
 
     const [download] = await Promise.all([
       page.waitForEvent('download', { timeout: 30_000 }),
+      // Thông báo chỉ hiện 2,2 giây. Theo dõi từ lúc bấm, trước khi ghi và đọc lại PNG.
+      expect(page.locator('div.toast.show')).toContainText(/Đã tải ảnh \d+ phòng trống/, { timeout: 30_000 }),
       btn.click(),
     ]);
 
@@ -59,13 +68,10 @@ for (const token of ['demo', 'dsphongtrong']) {
     expect(buf.subarray(0, 8).toString('hex')).toBe('89504e470d0a1a0a');
     const w = buf.readUInt32BE(16);
     const h = buf.readUInt32BE(20);
-    expect(w).toBe(2800);            // 1400px @ DPR 2
+    expect(w).toBe(1534 * 2);        // 7 cột của mẫu phòng trống, xuất ở tỉ lệ 2×
     expect(h).toBeGreaterThan(600);  // tiêu đề + thông tin chung + ít nhất vài hàng
     expect(buf.length).toBeGreaterThan(20_000);
     console.log(`[${token}] ${path.basename(file)} — ${w}×${h}, ${(buf.length / 1024).toFixed(0)} kB`);
-
-    // .toast của trang này, KHÔNG phải <li class="toast"> của sonner (toaster chung).
-    await expect(page.locator('div.toast.show')).toContainText(/Đã tải ảnh \d+ phòng trống/);
 
     // Toaster chung không được nổi toast lỗi nào trên trang công khai.
     const sonner = await page.locator('[data-sonner-toast]').allInnerTexts();
@@ -77,7 +83,7 @@ for (const token of ['demo', 'dsphongtrong']) {
 
 test('màn hẹp: nút Tải ảnh + ô Live vẫn nằm trên 1 dòng với thanh thương hiệu', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 }); // iPhone 14
-  await page.goto('/r/dsphongtrong');
+  await openRoomList(page, 'dsphongtrong');
 
   const mark = page.locator('.brand-mark');
   const btn = page.locator('button.hdr-dl');

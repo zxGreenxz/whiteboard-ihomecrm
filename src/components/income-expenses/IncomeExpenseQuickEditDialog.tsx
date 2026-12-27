@@ -24,6 +24,7 @@ export function IncomeExpenseQuickEditDialog({ open, onOpenChange, voucher }: Pr
   const append = useAppendIncomeExpenseSupplement();
   const previous = useIncomeExpenseSupplements(voucher?.id, open);
   const [uploading, setUploading] = useState(false);
+  const [attachmentsPending, setAttachmentsPending] = useState(false);
   const [lightbox, setLightbox] = useState<number | null>(null);
   const saving = useRef(false);
   const operation = useRef<{ payload: string; key: string } | null>(null);
@@ -40,7 +41,7 @@ export function IncomeExpenseQuickEditDialog({ open, onOpenChange, voucher }: Pr
   const oldAttachments = getVoucherDisplayAttachments({ attachments: voucher?.attachments, supplements: oldSupplements });
   const changeOpen = (next: boolean) => { if (!busy && !saving.current) onOpenChange(next); };
   const save = form.handleSubmit(async values => {
-    if (!voucher || busy || saving.current) return;
+    if (!voucher || busy || attachmentsPending || saving.current) return;
     saving.current = true;
     const payload = JSON.stringify({ voucherId: voucher.id, ...values });
     if (operation.current?.payload !== payload) operation.current = { payload, key: crypto.randomUUID() };
@@ -74,8 +75,9 @@ export function IncomeExpenseQuickEditDialog({ open, onOpenChange, voucher }: Pr
           {previous.isError && <p role="alert" className="text-sm text-destructive">Chưa tải được các lần bổ sung. Hãy đóng và mở lại phiếu.</p>}
         </section>
         <div className="space-y-2"><Label>Ảnh / chứng từ bổ sung</Label>
-          <AttachmentUpload attachments={attachments} onChange={urls => form.setValue('attachments', urls, { shouldValidate: true })}
-            userId={user?.id ?? ''} disabled={busy} onUploadingChange={setUploading} maxFiles={20} deleteOnRemove={false} />
+          <AttachmentUpload key={voucher.id} attachments={attachments} onChange={urls => form.setValue('attachments', urls, { shouldValidate: true })}
+            userId={user?.id ?? ''} disabled={append.isPending} onUploadingChange={setUploading}
+            onPendingChange={setAttachmentsPending} maxFiles={20} deleteOnRemove={false} />
           {form.formState.errors.attachments && <p role="alert" className="text-sm text-destructive">{form.formState.errors.attachments.message}</p>}
         </div>
         <div className="space-y-2"><Label htmlFor="supplement-note">Ghi chú bổ sung</Label>
@@ -83,7 +85,7 @@ export function IncomeExpenseQuickEditDialog({ open, onOpenChange, voucher }: Pr
           {form.formState.errors.note && <p role="alert" className="text-sm text-destructive">{form.formState.errors.note.message}</p>}
         </div>
         <DialogFooter><Button type="button" variant="outline" onClick={() => changeOpen(false)} disabled={busy}>Huỷ</Button>
-          <Button type="submit" aria-label="Lưu bổ sung" disabled={busy || (!note.trim() && !attachments.length) || !user?.id}>{busy ? 'Đang lưu…' : 'Lưu bổ sung'}</Button>
+          <Button type="submit" aria-label="Lưu bổ sung" disabled={busy || attachmentsPending || (!note.trim() && !attachments.length) || !user?.id}>{busy ? 'Đang lưu…' : 'Lưu bổ sung'}</Button>
         </DialogFooter>
       </form>
       <AttachmentLightbox index={lightbox} onIndexChange={setLightbox} attachments={oldAttachments} />

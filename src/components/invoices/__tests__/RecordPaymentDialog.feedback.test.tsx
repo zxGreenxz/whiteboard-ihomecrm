@@ -18,6 +18,19 @@ const invoice={id:'invoice',organization_id:'org',building_id:'b1',invoice_numbe
 beforeEach(()=>{vi.stubGlobal('ResizeObserver',class {observe(){} unobserve(){} disconnect(){}});vi.clearAllMocks();h.record.mockReset();h.recent.mockResolvedValue([]);HTMLElement.prototype.scrollIntoView=vi.fn();});
 afterEach(cleanup);
 const show=()=>render(<RecordPaymentDialog open onOpenChange={h.close} invoice={invoice as never}/>);
+it('kéo ảnh vào ô chứng từ rồi gỡ ảnh không gửi lệnh thanh toán', async () => {
+  URL.createObjectURL = vi.fn(() => 'blob:receipt');
+  URL.revokeObjectURL = vi.fn();
+  show();
+  const zone = screen.getByRole('button', { name: 'Chọn ảnh chứng từ thanh toán' });
+  const file = new File(['image'], 'keo-tha.jpg', { type: 'image/jpeg' });
+  expect(fireEvent.dragOver(zone)).toBe(false);
+  expect(fireEvent.drop(zone, { dataTransfer: { files: [file] } })).toBe(false);
+  expect(await screen.findByText(file.name)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Gỡ ảnh chứng từ' }));
+  expect(screen.queryByText(file.name)).toBeNull();
+  expect(h.record).not.toHaveBeenCalled();
+});
 it('dư lớn có thể sửa, đổi số phải hỏi lại, gửi lại đúng lần lỗi không hỏi hay đổi khoá', async () => {
   h.record.mockRejectedValueOnce({ code: 'P0001', message: 'Từ chối thu' });
   h.recent.mockRejectedValueOnce(new TypeError('Failed to fetch'));

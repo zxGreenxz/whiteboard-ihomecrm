@@ -193,7 +193,7 @@ export function PostingEvidenceUpload({
       <input
         ref={inputRef}
         type="file"
-        accept="image/jpeg,image/png,application/pdf"
+        accept="image/jpeg,image/png,image/heic,image/heif,application/pdf"
         multiple
         className="hidden"
         onChange={(e) => handleFiles(e.target.files)}

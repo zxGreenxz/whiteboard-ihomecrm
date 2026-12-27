@@ -1,11 +1,12 @@
 import AttachmentUpload from "@/components/income-expenses/AttachmentUpload";
 import { useAuth } from "@/hooks/useAuth";
 
-export function ReservationRefundAttachments({ attachments, onChange, disabled, onUploadingChange, error }: {
+export function ReservationRefundAttachments({ attachments, onChange, disabled, onUploadingChange, onPendingChange, error }: {
   attachments: string[];
   onChange: (urls: string[]) => void;
   disabled: boolean;
   onUploadingChange: (busy: boolean) => void;
+  onPendingChange: (pending: boolean) => void;
   /** Câu báo thiếu ảnh. */
   error?: string;
 }) {
@@ -16,7 +17,7 @@ export function ReservationRefundAttachments({ attachments, onChange, disabled, 
     <p className="text-xs text-muted-foreground">Cần ít nhất 1 ảnh · Tối đa 10 tệp. Ảnh sẽ lưu trên phiếu chi và hiển thị trong thông tin bỏ cọc của phiếu thu gốc.</p>
     <AttachmentUpload attachments={attachments} onChange={onChange} userId={user?.id ?? ""}
       disabled={disabled || !user} maxFiles={10} onUploadingChange={onUploadingChange}
-      deleteOnRemove={false} />
+      onPendingChange={onPendingChange} deleteOnRemove={false} />
     {error && <p id="refundAttachments-error" role="alert" className="text-sm text-destructive">{error}</p>}
   </section>;
 }

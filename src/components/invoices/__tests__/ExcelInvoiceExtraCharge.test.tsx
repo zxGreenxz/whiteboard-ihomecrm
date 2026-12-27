@@ -59,6 +59,65 @@ it('đặt cột Thu thêm sau Phí Dịch Vụ, trước Giảm trừ', async (
   expect(rowOf('P101').children).toHaveLength(headers.length);
 });
 
+it('bỏ chọn tất cả rồi chọn lại một phòng và đổi tháng chỉ tạo hoá đơn của phòng đó', async () => {
+  const data = source('P101', 'c1');
+  api.load.mockResolvedValue({ ...data, contracts: [
+    ...data.contracts, ...source('P102', 'c2').contracts, ...source('P103', 'c3').contracts,
+  ] });
+  open(); await load('Toà A', 'P101');
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Chọn tất cả phòng có thể tích chung' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Chọn phòng P102' }));
+  expect(screen.getByRole('button', { name: 'Tạo 1 hoá đơn' })).toBeTruthy();
+  fireEvent.change(document.querySelector('input[type="month"]')!, { target: { value: '2026-12' } });
+
+  const submit = screen.getByRole('button', { name: /Tạo \d+ hoá đơn/ });
+  await waitFor(() => expect((submit as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(submit);
+  await waitFor(() => expect(api.toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Đã tạo hoá đơn' })));
+  expect(api.create.mock.calls.map(([payload]) => payload.contract_id)).toEqual(['c2']);
+  expect(api.create.mock.calls[0][0].billing_month).toBe('2026-12');
+});
+
+it('chọn riêng một phòng rồi đổi kỳ đi và về không gửi thêm phòng đổi tình trạng sắp trả', async () => {
+  const data = source('P201', 'c1');
+  api.load.mockResolvedValue({ ...data, contracts: [
+    data.contracts[0],
+    { ...source('P202', 'c2').contracts[0], expected_move_out_date: '2026-12-15' },
+  ] });
+  open(); await load('Toà A', 'P201');
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Chọn tất cả phòng có thể tích chung' }));
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Chọn phòng P201' }));
+  const month = document.querySelector('input[type="month"]')!;
+  for (const value of ['2026-12', '2026-11']) {
+    fireEvent.change(month, { target: { value } });
+    expect(screen.getByRole('checkbox', { name: 'Chọn phòng P202' }).getAttribute('aria-checked')).toBe('false');
+  }
+  const submit = screen.getByRole('button', { name: 'Tạo 1 hoá đơn' });
+  await waitFor(() => expect((submit as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.click(submit);
+  await waitFor(() => expect(api.toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Đã tạo hoá đơn' })));
+  expect(api.create.mock.calls.map(([payload]) => payload.contract_id)).toEqual(['c1']);
+  expect(api.create.mock.calls[0][0].billing_month).toBe('2026-11');
+});
+
+it('lùi kỳ sau khi bỏ chọn tất cả không tự thêm cả phòng trước đó bị loại do sắp trả', async () => {
+  const data = source('P101', 'c1');
+  api.load.mockResolvedValue({ ...data, contracts: [
+    ...data.contracts, { ...source('P102', 'c2').contracts[0], expected_move_out_date: '2026-11-15' },
+  ] });
+  open(); await load('Toà A', 'P101');
+  const bulk = screen.getByRole('checkbox', { name: 'Chọn tất cả phòng có thể tích chung' });
+  fireEvent.click(bulk);
+  const month = document.querySelector('input[type="month"]')!;
+  fireEvent.change(month, { target: { value: '2026-10' } });
+  expect(screen.getByRole('button', { name: 'Tạo 0 hoá đơn' })).toBeTruthy();
+  fireEvent.click(bulk);
+  expect(screen.getByRole('button', { name: 'Tạo 2 hoá đơn' })).toBeTruthy();
+  fireEvent.change(month, { target: { value: '2026-11' } });
+  expect(screen.getByRole('checkbox', { name: 'Chọn phòng P102' }).getAttribute('aria-checked')).toBe('false');
+  expect(screen.getByRole('button', { name: 'Tạo 1 hoá đơn' })).toBeTruthy();
+});
+
 it('bảng nhận PDV theo giá toà và ghi riêng khi hợp đồng có giá khác', async () => {
   api.buildingServices.mockReturnValue([{ is_active: true, service_id: 'pdv', service: { name: 'PDV', fee_type: 'TIEN_PHI_DICH_VU', unit_price: 200_000 } }]);
   const data = source('P201', 'c1');

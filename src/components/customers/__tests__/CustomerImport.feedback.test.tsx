@@ -6,6 +6,54 @@ vi.mock('@/lib/customerExcelHelpers',()=>({parseCustomerExcel:io.parse,downloadC
 import {CustomerImportExportDialog} from '../CustomerImportExportDialog';
 import {FinancialWorkflowError} from '@/lib/financialWorkflow';
 afterEach(()=>{cleanup();vi.resetAllMocks();});
+it.each([false, true])('sau khi đọc Excel rồi thả tệp sai, chỉ giữ lượt nhập dở nếu có (%s)', async retry => {
+  const row = { full_name: 'Khách', phone: '0900', client_id: 'id-1' };
+  io.parse.mockResolvedValue({ validRows: [row], errors: [], warnings: [] });
+  const onImport = vi.fn().mockResolvedValueOnce([row]).mockResolvedValueOnce([]);
+  render(<CustomerImportExportDialog open onOpenChange={vi.fn()} onImport={onImport} />);
+  const drop = (name: string) => fireEvent.drop(screen.getByRole('button', { name: 'Chọn file Excel' }),
+    { dataTransfer: { files: [new File(['x'], name)] } });
+  drop('A.xlsx');
+  const read = screen.getByRole('button', { name: 'Nhập dữ liệu' }) as HTMLButtonElement;
+  fireEvent.click(read);
+  const confirm = await screen.findByRole('button', { name: 'Xác nhận nhập (1 dòng)' });
+  if (retry) {
+    fireEvent.click(confirm);
+    await screen.findByRole('button', { name: 'Nhập lại (1 dòng chưa xong)' });
+  }
+  drop('B.pdf');
+  expect(screen.queryByRole('button', { name: /Xác nhận nhập/ })).toBeNull();
+  if (retry) {
+    expect(screen.getByText(/chưa thay thế A.xlsx/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Nhập lại (1 dòng chưa xong)' }));
+    await waitFor(() => expect(onImport).toHaveBeenCalledTimes(2));
+    expect(onImport).toHaveBeenLastCalledWith([row]);
+  } else {
+    expect(read.disabled).toBe(true);
+    expect(screen.queryByText('A.xlsx')).toBeNull();
+    expect(onImport).not.toHaveBeenCalled();
+  }
+});
+it('kéo thả Excel để đọc, không để tệp khác thay thế khi đang đọc', async () => {
+  const onImport = vi.fn();
+  let finish!: () => void;
+  io.parse.mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ validRows: [], errors: [], warnings: [] });
+  }));
+  render(<CustomerImportExportDialog open onOpenChange={vi.fn()} onImport={onImport} />);
+  const zone = screen.getByRole('button', { name: 'Chọn file Excel' });
+  const drop = (file: File) => fireEvent.drop(zone, { dataTransfer: { files: [file] } });
+  expect(fireEvent.dragOver(zone)).toBe(false);
+  const file = new File(['excel'], 'danh-sach.xlsx');
+  expect(drop(file)).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Nhập dữ liệu' }));
+  expect(io.parse).toHaveBeenCalledWith(file);
+  drop(new File(['excel2'], 'khac.xlsx'));
+  await act(async () => finish());
+  expect(screen.getByText(file.name)).toBeTruthy();
+  expect(screen.queryByText('khac.xlsx')).toBeNull();
+  expect(onImport).not.toHaveBeenCalled();
+});
 // Đợt 4: lượt nhập không giữ dấu chung nữa. Dòng chưa xong được giữ lại (cùng mã khách của từng dòng) để nhập lại;
 // hộp không bị khoá tới khi tải lại trang như trước.
 it('dòng chưa xong: hộp giữ đúng các dòng đó qua đóng/mở lại và cho nhập lại cùng mã, không khoá',async()=>{

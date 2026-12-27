@@ -110,6 +110,8 @@ export function RoomDetailDialog({ open, onOpenChange, roomId }: RoomDetailDialo
 
   const { data: latestInvoice } = invoiceQuery;
   if (!roomId) return null;
+  const detailQueries = [roomQuery, contractQuery, ...(activeContract?.id ? [invoiceQuery] : [])];
+  const showRoomName = detailQueries.every(query => query.status === "success");
 
   const handleCreateContract = () => {
     onOpenChange(false);
@@ -133,21 +135,17 @@ export function RoomDetailDialog({ open, onOpenChange, roomId }: RoomDetailDialo
     <>
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-        {/* Lúc chờ: tiêu đề hộp thoại hiện ngay, chi tiết là khối xám (chủ chốt 02/10/2026). */}
+        <DialogHeader>
+          <DialogTitle className="text-2xl flex items-center gap-2">
+            <Home className="w-6 h-6" />
+            {showRoomName && room?.name ? room.name : "Chi tiết căn hộ"}
+          </DialogTitle>
+          <DialogDescription>Chi tiết căn hộ và hợp đồng hiện tại</DialogDescription>
+        </DialogHeader>
         <QueryRegion
           label="thông tin phòng, hợp đồng và hóa đơn"
-          queries={[roomQuery, contractQuery, ...(activeContract?.id ? [invoiceQuery] : [])]}
-          loading={
-            <>
-              <DialogHeader>
-                <DialogTitle className="text-2xl flex items-center gap-2">
-                  <Home className="w-6 h-6" />
-                  Chi tiết căn hộ
-                </DialogTitle>
-              </DialogHeader>
-              <LoadingState label="thông tin phòng, hợp đồng và hóa đơn" variant="detail" rows={6} />
-            </>
-          }
+          queries={detailQueries}
+          loading={<LoadingState label="thông tin phòng, hợp đồng và hóa đơn" variant="detail" rows={6} />}
         >
         {roomLoading ? (
           <div className="space-y-4">
@@ -157,16 +155,6 @@ export function RoomDetailDialog({ open, onOpenChange, roomId }: RoomDetailDialo
           </div>
         ) : room ? (
           <>
-            <DialogHeader>
-              <DialogTitle className="text-2xl flex items-center gap-2">
-                <Home className="w-6 h-6" />
-                {room.name}
-              </DialogTitle>
-              <DialogDescription>
-                Chi tiết căn hộ và hợp đồng hiện tại
-              </DialogDescription>
-            </DialogHeader>
-
             <div className="space-y-6">
               {/* Room Info */}
               <div className="grid grid-cols-2 gap-4">
