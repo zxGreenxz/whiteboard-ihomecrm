@@ -7,6 +7,7 @@ import { X, Ban, Layers, ChevronRight, Pencil, FileText } from "lucide-react";
 import { format } from "date-fns";
 import { formatPeriod } from "@/lib/monthPeriod";
 import { StorageImage } from "@/components/ui/storage-image";
+import { isPdfAttachment } from "@/lib/postingEvidenceItems";
 import { AttachmentLightbox } from "@/components/ui/attachment-lightbox";
 import { useIsAdmin } from "@/hooks/useIsAdmin";
 import { useAccounts } from "@/hooks/useAccounts";
@@ -36,7 +37,6 @@ interface Props {
 }
 
 const fmtVND = (n: number) => `${n.toLocaleString("vi-VN")} đ`;
-const isPdf = (url: string) => /\.pdf(\?|$)/i.test(url);
 
 /**
  * Chi tiết phiếu tổng — bottom-sheet warm-neutral, dựng cùng "ngôn ngữ Thu tiền".
@@ -233,7 +233,7 @@ function IncomeExpenseBatchDetailContent({
                   onClick={() => setLightboxIdx(idx)}
                   title="Xem ảnh / tệp"
                 >
-                  {isPdf(url) ? (
+                  {isPdfAttachment(url) ? (
                     <FileText size={26} />
                   ) : (
                     <StorageImage value={url} alt="Đính kèm" loading="lazy" />

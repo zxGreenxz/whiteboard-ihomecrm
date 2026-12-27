@@ -9,6 +9,7 @@ import { useQuery } from "@tanstack/react-query";
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
 } from "@/components/ui/dialog";
@@ -53,6 +54,7 @@ import { CollectionMethodAction } from "@/components/income-expenses/CollectionM
 import { CommissionManagerAction } from "./CommissionManagerAction";
 import { getVoucherDisplayAttachments } from '@/lib/incomeExpenseSupplement';
 import { StorageImage } from "@/components/ui/storage-image";
+import { isPdfAttachment } from "@/lib/postingEvidenceItems";
 import { AttachmentLightbox } from "@/components/ui/attachment-lightbox";
 import { ReservationSettlementDetails } from "@/components/deposits/ReservationSettlementDetails";
 import { format } from "date-fns";
@@ -82,8 +84,6 @@ const fmtBillingMonth = (m: string | null | undefined) => {
   const match = /^(\d{4})-(\d{2})$/.exec(m ?? "");
   return match ? `${match[2]}/${match[1]}` : m ?? "";
 };
-const isPdf = (url: string) =>
-  url.toLowerCase().endsWith(".pdf") || url.includes(".pdf");
 
 const Row = ({ label, value }: { label: string; value: React.ReactNode }) => (
   <div className="grid grid-cols-[180px_1fr] border-b border-zinc-200 last:border-b-0">
@@ -240,6 +240,9 @@ function IncomeExpenseDetailDialogContent({
             <DialogTitle className="text-primary uppercase tracking-wide">
               Thông tin thu/chi
             </DialogTitle>
+            <DialogDescription className="sr-only">
+              Xem nội dung phiếu, chứng từ đính kèm và lịch sử xử lý.
+            </DialogDescription>
           </DialogHeader>
 
           <QueryRegion label="nhật ký phiếu" queries={[historyQuery]} skeleton="none"><></></QueryRegion>
@@ -545,7 +548,7 @@ function IncomeExpenseDetailDialogContent({
                     className="group relative w-24 h-24 rounded-md border border-zinc-200 overflow-hidden bg-zinc-50 hover:border-primary hover:shadow-md transition-all cursor-zoom-in"
                     title="Click để xem lớn"
                   >
-                    {isPdf(url) ? (
+                    {isPdfAttachment(url) ? (
                       <div className="flex items-center justify-center w-full h-full">
                         <FileText className="h-10 w-10 text-muted-foreground" />
                       </div>

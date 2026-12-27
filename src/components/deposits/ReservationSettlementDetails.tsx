@@ -4,6 +4,7 @@ import { FileText } from "lucide-react";
 import { useReservationSettlementAudit } from "@/hooks/useReservationSettlement";
 import { useReservationRefundEvidence } from "@/hooks/useReservationRefundEvidence";
 import { StorageImage } from "@/components/ui/storage-image";
+import { isPdfAttachment } from "@/lib/postingEvidenceItems";
 import { AttachmentLightbox } from "@/components/ui/attachment-lightbox";
 import { InlineSkeleton } from "@/components/loading/LoadingState";
 import { chuTrangThai, suyTrangThai } from "@/lib/thuChi/hopDong";
@@ -47,7 +48,7 @@ export function ReservationSettlementDetails({ settlement, onImageOpenChange }: 
         {suyTrangThai({ ...refund, type: "EXPENSE" }) !== "DA_CHI" && <span className="ml-1 font-medium text-amber-800">({chuTrangThai(suyTrangThai({ ...refund, type: "EXPENSE" }))})</span>}</p>
       {!!refund.attachments?.length && <div className="flex flex-wrap gap-2">{refund.attachments.map((url, index) => <button type="button" key={`${index}:${url}`} className="h-20 w-20 overflow-hidden rounded border bg-white" aria-label={`Xem chứng từ hoàn tiền ${index + 1}`}
         onClick={() => { setLightbox({ urls: refund.attachments ?? [], index }); onImageOpenChange?.(true); }}>
-        {/\.pdf(?:\?|$)/i.test(url) ? <FileText className="mx-auto h-8 w-8" /> : <StorageImage value={url} alt={`Chứng từ hoàn tiền ${index + 1}`} className="h-full w-full object-cover" />}
+        {isPdfAttachment(url) ? <FileText className="mx-auto h-8 w-8" /> : <StorageImage value={url} alt={`Chứng từ hoàn tiền ${index + 1}`} className="h-full w-full object-cover" />}
       </button>)}</div>}
     </div>)}
     <AttachmentLightbox attachments={lightbox.urls} index={lightbox.index} onIndexChange={changeIndex} />

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { QueryClient, QueryObserver } from '@tanstack/react-query';
+import { onlineManager, QueryClient, QueryObserver } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { InvoiceWithRelations } from '@/types/invoice';
 import IssuedInvoiceEditor from '../IssuedInvoiceEditor';
@@ -107,6 +107,34 @@ it.each(['40001', 'PT409'])('%s: refetch does not change edited snapshot; explic
   await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2));
   expect(mocks.save.mock.calls[1]?.[0]).toMatchObject({ expectedRevision: 3, expectedPaidAmount: 1000, notes: 'Mới từ server' });
 });
+it('releases the conflict dialog without saving or discarding edits when the invoice query pauses offline', async () => {
+  const wasOnline = onlineManager.isOnline();
+  const client = new QueryClient();
+  const queryKey = ['invoice', invoice.id];
+  client.setQueryData(queryKey, invoice);
+  const observer = new QueryObserver(client, { queryKey, staleTime: Infinity, retry: 1, retryDelay: 0,
+    queryFn: async () => { onlineManager.setOnline(false); throw new Error('offline'); } });
+  const unsubscribe = observer.subscribe(() => {});
+  const close = vi.fn();
+  try {
+    mocks.refetch.mockImplementation(options => observer.refetch(options));
+    mocks.save.mockRejectedValueOnce(new InvoiceAdjustmentError({ code: 'PT409' }));
+    render(<IssuedInvoiceEditor invoice={invoice} onOpenChange={close} />);
+    fireEvent.change(screen.getByLabelText('Ghi chú'), { target: { value: 'Chưa lưu' } });
+    fillReason();
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu điều chỉnh' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Tải lại hóa đơn' }));
+    await waitFor(() => expect(observer.getCurrentResult().isPaused).toBe(true));
+    await screen.findByText('Chưa tải lại được hóa đơn. Vui lòng thử lại.');
+    expect((screen.getByLabelText('Ghi chú') as HTMLTextAreaElement).value).toBe('Chưa lưu');
+    expect((screen.getByRole('button', { name: 'Lưu điều chỉnh' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Tải lại hóa đơn' }) as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Hủy' }));
+    expect(close).toHaveBeenCalledWith(false);
+    expect(mocks.save).toHaveBeenCalledTimes(1);
+  } finally { mocks.refetch.mockReset(); unsubscribe(); client.clear(); onlineManager.setOnline(wasOnline); }
+});
+
 it('uses the newer deposit description and revision when realtime interrupts conflict reload', async () => {
   const client = new QueryClient();
   const queryKey = ['invoice', invoice.id];

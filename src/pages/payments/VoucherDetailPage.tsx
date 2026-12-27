@@ -13,6 +13,7 @@ import { useVoucherWithBatch } from '@/hooks/useVoucherDetail';
 import { useReservationSettlementForVoucher } from '@/hooks/useReservationSettlement';
 import { ReservationSettlementDetails } from '@/components/deposits/ReservationSettlementDetails';
 import { StorageImage } from '@/components/ui/storage-image';
+import { isPdfAttachment } from '@/lib/postingEvidenceItems';
 import { AttachmentLightbox } from '@/components/ui/attachment-lightbox';
 import { formatPeriod } from '@/lib/monthPeriod';
 import { kqkdStatusLabel } from '@/lib/kqkd';
@@ -37,8 +38,6 @@ import { canShowAnnotateAction } from '@/lib/voucherAnnotate';
 import IncomeExpenseQuickEditDialog from '@/components/income-expenses/IncomeExpenseQuickEditDialog';
 
 const formatVND = (n: number) => `${n.toLocaleString('vi-VN')} đ`;
-const isPdf = (url: string) =>
-  url.toLowerCase().endsWith('.pdf') || url.includes('.pdf');
 const fmtAmount = (type: 'INCOME' | 'EXPENSE', n: number) =>
   `${type === 'INCOME' ? '+' : '-'}${formatVND(n)}`;
 const amountCls = (type: 'INCOME' | 'EXPENSE') =>
@@ -76,7 +75,7 @@ const Attachments = ({
         className="group relative w-24 h-24 rounded-md border border-zinc-200 overflow-hidden bg-zinc-50 hover:border-primary hover:shadow-md transition-all cursor-zoom-in"
         title="Click để xem lớn"
       >
-        {isPdf(url) ? (
+        {isPdfAttachment(url) ? (
           <div className="flex items-center justify-center w-full h-full">
             <FileText className="h-10 w-10 text-muted-foreground" />
           </div>

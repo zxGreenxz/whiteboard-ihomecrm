@@ -7,6 +7,7 @@ import { format } from "date-fns";
 import { formatVND } from "@/lib/utils";
 import { getVoucherDisplayAttachments } from '@/lib/incomeExpenseSupplement';
 import { StorageImage } from '@/components/ui/storage-image';
+import { isPdfAttachment } from '@/lib/postingEvidenceItems';
 import { InlineSkeleton, LoadingState } from '@/components/loading/LoadingState';
 import {
   VoucherNote,
@@ -22,7 +23,7 @@ const IncomeExpensePrintPage = () => {
   const [loadedImages, setLoadedImages] = useState<Set<string>>(() => new Set());
   const printedVoucher = useRef<string | null>(null);
   const attachments = getVoucherDisplayAttachments(voucher ?? {});
-  const imagesReady = attachments.filter(url => !/\.pdf(?:$|[?#])/i.test(url)).every(url => loadedImages.has(url));
+  const imagesReady = attachments.filter(url => !isPdfAttachment(url)).every(url => loadedImages.has(url));
 
   useEffect(() => {
     if (voucher && imagesReady && printedVoucher.current !== voucher.id) {
@@ -216,7 +217,7 @@ const IncomeExpensePrintPage = () => {
         {attachments.length > 0 && <div style={{ marginTop: 12 }}>
           <b>Chứng từ đính kèm:</b>
           <div className="flex flex-wrap gap-2 mt-2">{attachments.map((url, index) =>
-            /\.pdf(?:$|[?#])/i.test(url) ? <span key={url}>Chứng từ PDF {index + 1}</span> :
+            isPdfAttachment(url) ? <span key={url}>Chứng từ PDF {index + 1}</span> :
               <StorageImage key={url} value={url} alt={`Chứng từ ${index + 1}`} loading="eager"
                 onLoad={() => setLoadedImages(previous => new Set(previous).add(url))}
                 className="h-36 max-w-48 object-contain" />)}</div>
