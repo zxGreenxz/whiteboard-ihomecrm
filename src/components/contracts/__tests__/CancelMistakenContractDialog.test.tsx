@@ -18,8 +18,7 @@ const preview = {
   ],
 };
 const receipt = { data: { ...preview, cancelled: true, reserved: true }, error: null };
-function open() {
-  const client = new QueryClient();
+function open(client = new QueryClient()) {
   const view = (updated_at = contract.updated_at) => <QueryClientProvider client={client}>
     <CancelMistakenContractDialog open contract={{ ...contract, updated_at }} onOpenChange={api.close} onCancelled={api.back} />
   </QueryClientProvider>;
@@ -95,6 +94,29 @@ it('máy chủ kiểm lại sau khi có lần thu, không báo huỷ thành côn
   expect(await screen.findByText(/đã thu ngoài cọc/)).toBeTruthy();
   expect(api.success).not.toHaveBeenCalled();
   expect(api.close).not.toHaveBeenCalled();
+});
+
+it('chỉ làm mới danh sách phòng, sơ đồ và chi tiết sau khi máy chủ xác nhận huỷ', async () => {
+  const client = new QueryClient();
+  const keys = [
+    ['rooms-with-contracts', 'all'], ['rooms-with-contracts', 'toa'],
+    ['room-active-contract', 'phong'], ['room-detail-contracts', 'phong'], ['room-detail-tenants', 'phong'],
+    ['building-detail-contracts', 'toa', 'cong-ty', 1, true],
+  ];
+  for (const key of keys) client.setQueryData(key, 'đã xem');
+  const invalidate = vi.spyOn(client, 'invalidateQueries');
+  api.rpc.mockResolvedValueOnce({ data: preview })
+    .mockResolvedValueOnce({ error: { code: '55000', message: 'Hoá đơn HD-101 đã thu ngoài cọc.' } })
+    .mockResolvedValueOnce({ data: preview }).mockResolvedValueOnce(receipt);
+  open(client);
+  await explain();
+  fireEvent.click(confirm());
+  fireEvent.click(await screen.findByRole('button', { name: 'Tải lại' }));
+  await explain();
+  expect(invalidate).not.toHaveBeenCalled();
+  fireEvent.click(confirm());
+  await waitFor(() => expect(api.back).toHaveBeenCalledOnce());
+  expect(keys.filter(key => !client.getQueryState(key)?.isInvalidated)).toEqual([]);
 });
 
 it('mất phản hồi và trả sai mã không đổi khoá hoặc báo thành công', async () => {

@@ -62,6 +62,7 @@ function Cancellation({ contract, onOpenChange, onCancelled }: Props) {
       setRetry(undefined);
       if (!response.value) { setIssue(response.issue); return; }
       for (const group of ['contracts','contract-settlement','contract-exit-early-terms','rooms','room-reservations',
+        'rooms-with-contracts','room-active-contract','room-detail-contracts','room-detail-tenants','building-detail-contracts',
         'sale-room-inventory','deposits','asset-handovers','invoices','income-expenses','accounts','cashbook','customer-residence']) {
         void client.invalidateQueries({ queryKey: [group] });
       }
