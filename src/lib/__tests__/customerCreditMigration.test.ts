@@ -45,16 +45,14 @@ function functionBody(name: string): string {
 function liveFunctionBody(qualified: string): { file: string; body: string } {
   const dir = "supabase/migrations";
   const re = new RegExp(`CREATE\\s+(?:OR\\s+REPLACE\\s+)?FUNCTION\\s+${qualified}\\s*\\(`, "i");
-  let hit: { file: string; body: string } | null = null;
-  for (const f of readdirSync(dir).filter((x) => x.endsWith(".sql")).sort()) {
+  for (const f of readdirSync(dir).filter((x) => x.endsWith(".sql")).sort().reverse()) {
     const text = readFileSync(`${dir}/${f}`, "utf8");
     const at = text.search(re);
     if (at < 0) continue;
     const next = text.indexOf("CREATE OR REPLACE FUNCTION", at + 1);
-    hit = { file: f, body: text.slice(at, next === -1 ? undefined : next) };
+    return { file: f, body: text.slice(at, next === -1 ? undefined : next) };
   }
-  if (!hit) throw new Error(`Không tìm thấy định nghĩa nào của ${qualified}`);
-  return hit;
+  throw new Error(`Không tìm thấy định nghĩa nào của ${qualified}`);
 }
 
 describe("customer credit lifecycle migration", () => {
@@ -163,6 +161,16 @@ describe("customer credit lifecycle migration", () => {
       "Invoice discount must equal non-credit discount plus applied credit",
     );
   });
+
+  it.each(["public.create_invoice_with_credit_v1", "public.restore_invoice_with_credit_v1"])(
+    "%s chỉ ghi doanh thu sau khi đã trừ tiền dư",
+    (name) => {
+      const { body } = liveFunctionBody(name);
+      const apply = body.indexOf("app_private.apply_customer_credit_fifo_v1(");
+      expect(apply).toBeGreaterThan(0);
+      expect(body.indexOf("app_private.recognize_invoice_credit_v1(")).toBeGreaterThan(apply);
+    },
+  );
 
   it("uses a restore-cycle key derived from the pending reversal set", () => {
     const body = functionBody("public.restore_invoice_with_credit_v1");

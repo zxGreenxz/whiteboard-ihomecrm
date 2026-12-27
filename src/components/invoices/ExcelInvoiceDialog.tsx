@@ -118,7 +118,7 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
     if (!open) return;
     setRows(rows => rows.map(row => {
       if (row.contract_id !== contractId) return row;
-      const cleared = removeRefundedCredit(row.discount, row.discount_notes, row.applied_credit);
+      const cleared = removeRefundedCredit(row.discount, row.discount_notes, row.applied_credit, row.promotion_amount);
       return { ...row, discount: cleared.discount_amount, discount_notes: cleared.discount_notes, applied_credit: 0, credit_balance: 0 };
     }));
   }), [open]);

@@ -20,6 +20,7 @@ import {
 } from '@/components/ui/select';
 import { useCreateInvoice, useExcessAmount } from '@/hooks/useInvoices';
 import { onCreditRefund, removeRefundedCredit } from '@/lib/customerCreditRefund';
+import { invoiceCreditAfterPromotion, invoiceCreditLimitError, invoiceCreditNotes } from '@/lib/customerCreditRpc';
 import type { InvoiceFormData, PreviousDebtSource } from '@/types/invoice';
 import { isContractInEffect } from '@/types/contract';
 import { useContracts } from '@/hooks/useContracts';
@@ -410,16 +411,6 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
   // Credit auto-fill discount + Khuyến mãi HĐ (tháng X/Y).
   const creditQuery=useExcessAmount(watchedContractId);
   const {data:creditBalance=0}=creditQuery;
-  useEffect(() => onCreditRefund(contractId => {
-    if (!open || contractId !== watchedContractId) return;
-    const values = form.getValues();
-    if (values.applied_credit) {
-      const cleared = removeRefundedCredit(values.discount_amount ?? 0, values.discount_notes, values.applied_credit);
-      // Lịch hỗ trợ tự gỡ tiền dư khi số dư về 0. Trừ thêm ở đây sẽ ăn vào phần giảm gõ tay.
-      seed(contractDiscountFields(selectedContract?.discounts).version === 2
-        ? { discount_notes: cleared.discount_notes } : cleared);
-    }
-  }), [form, open, seed, selectedContract?.discounts, watchedContractId]);
   const discountQuery = useQuery({
     meta:{errorDisplay:"inline",label:"khuyến mãi của hợp đồng"},
     queryKey: ['contract-discount-slot', watchedContractId, watchedBillingMonth],
@@ -429,12 +420,24 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
   });
 
   const {data:discountSlot}=discountQuery;
+  const promotion = discountSlot?.applicable && contractDiscountFields(selectedContract?.discounts).version !== 2 ? discountSlot.amountPerMonth : 0;
+  useEffect(() => onCreditRefund(contractId => {
+    if (!open || contractId !== watchedContractId) return;
+    const values = form.getValues();
+    if (values.applied_credit) {
+      const cleared = removeRefundedCredit(values.discount_amount ?? 0, values.discount_notes, values.applied_credit, promotion);
+      // Lịch hỗ trợ tự gỡ tiền dư khi số dư về 0. Trừ thêm ở đây sẽ ăn vào phần giảm gõ tay.
+      seed(contractDiscountFields(selectedContract?.discounts).version === 2
+        ? { discount_notes: cleared.discount_notes } : cleared);
+    }
+  }), [form, open, seed, selectedContract?.discounts, watchedContractId, promotion]);
   const sources=[contractsQuery,buildingsQuery,roomsQuery,...(watchedContractId?[servicesQuery,vehiclesQuery,existingQuery,debtQuery,creditQuery,discountQuery,transferRents,oldElectric]:[])];
   const sourcesUnavailable=sources.some(query=>query.isError||query.isLoading||query.data===undefined)||monthRents.isError||monthRents.data===undefined||monthRents.isFetching||transferRents.isFetching||oldElectric.isFetching||vehiclesQuery.isFetching||!!rentError||meterLoading||!!meterError;
 
   useEffect(() => {
     if (!watchedContractId) return;
     if (contractDiscountFields(selectedContract?.discounts).version === 2) return;
+    if (creditQuery.data === undefined || discountSlot === undefined) return;
     if (watchedDiscount > 0 && !discountSlot?.supportRevision) return;
     const promoAmount = discountSlot?.applicable ? discountSlot.amountPerMonth : 0;
     const promoNote = discountSlot?.applicable ? discountSlot.label : '';
@@ -448,7 +451,7 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
     const notes = [promoNote, creditNote].filter(Boolean).join(' — ');
     seed({ discount_amount: total, discount_notes: notes, applied_credit: creditAmount });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [watchedContractId, watchedBillingMonth, creditBalance, discountSlot?.applicable, discountSlot?.amountPerMonth, discountSlot?.supportRevision, contractDiscountFields(selectedContract?.discounts).version]);
+  }, [watchedContractId, watchedBillingMonth, creditQuery.data, discountSlot?.applicable, discountSlot?.amountPerMonth, discountSlot?.supportRevision, contractDiscountFields(selectedContract?.discounts).version]);
 
   const entry = useInvoiceEntry(form, { baseline, pricing, active: !!selectedContract, transferPeriodRent: transferPrice });
   const ctl = { ...entry, set: { ...entry.set, pdv: (amount: number) => {
@@ -520,13 +523,13 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
     setSubmitting(true);
     setSubmitError(null);
     const discountAmount = data.discount_amount || 0;
-    const appliedCredit = Math.min(Math.max(0, data.applied_credit || 0), Math.max(0, discountAmount));
+    const appliedCredit = invoiceCreditAfterPromotion(discountAmount, data.applied_credit || 0, promotion);
     const items = buildInvoiceItems(data, { transferPeriodRent: transferPrice, elecServiceId: pricing.elecServiceId, waterServiceId: pricing.waterServiceId,
       pdvServiceId: pricing.pdvServiceId, rentDescription: `Tiền thuê căn hộ ${roomData?.name || ''}`.trim() });
     const invoiceFormData: InvoiceFormData = {
       building_id: buildingId, room_id: roomId, contract_id: data.contract_id,
       billing_month: data.billing_month, issue_date: data.issue_date, due_date: data.due_date,
-      notes: data.notes || null, discount_amount: discountAmount, discount_notes: data.discount_notes?.trim() || null,
+      notes: data.notes || null, discount_amount: discountAmount, discount_notes: invoiceCreditNotes(data.discount_notes?.trim(), appliedCredit) || null,
       applied_credit: appliedCredit, electricity_prev_overridden: !!data.prev_reading_overridden,
       prepaid_amount: 0, previous_debt: previousDebtBreakdown?.priorRows ? 0 : data.previous_debt || 0,
       previous_debt_sources: previousDebtBreakdown?.priorRows || data.previous_debt_overridden ? [] : debtSources, items,
@@ -544,6 +547,12 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
       if (prepared.context) invoiceFormData.rent_support_context = prepared.context;
     } catch (error) {
       toast({ variant: 'destructive', title: 'Chưa thể tạo hóa đơn', description: (error as Error).message }); return;
+    }
+
+    const creditError = invoiceCreditLimitError(invoiceFormData);
+    if (creditError) {
+      setSubmitError(creditError);
+      return;
     }
 
     // 1) Ghi chỉ số mới (nếu user nhập) — APPROVED ngay.

@@ -6,6 +6,7 @@ import {financialReadNumber,financialReadRows} from '@/lib/financialReadValidati
 import {runFinancialPending} from '@/lib/financialPendingAction';
 import {beforeStateMeta,financialPending,transitionVerdict,type FinancialPendingRecord,type FinancialPendingScope,type PendingReconciliation} from '@/lib/financialPending';
 import { voucherOutcomeUnknown } from "@/lib/voucherFeedback";
+import { jobRuleReason } from '@/lib/friendlyError';
 import { invoiceFailureMessage, invoiceLabel, invoiceLifecycleFeedback, confirmedInvoiceReceipt, InvoicePartialError } from '@/lib/invoiceFeedback';
 // =============================================
 // Invoice Module Hooks (Reimplemented)
@@ -45,6 +46,7 @@ import { withOrg, withOrgAll } from '@/lib/orgPayload';
 import {
   buildCreditInvoiceCreateRpcArgs,
   capInvoiceCreditApplication,
+  invoiceCreditNotes,
   buildInvoiceCreditLifecycleRpcArgs,
   invokeCustomerCreditRpc,
   prepareCustomerCreditRequest,
@@ -459,7 +461,9 @@ export const useCreateInvoice = (options: {silent?:boolean} = {}) => {
           sort_order: item.sort_order,
         })),
         p_prepaid_amount: invoiceFields.prepaid_amount || 0,
-        p_discount_notes: invoiceFields.discount_notes || null,
+        p_discount_notes: creditApplication.remainingCredit > 0
+          ? invoiceCreditNotes(invoiceFields.discount_notes ?? undefined, appliedCredit) || null
+          : invoiceFields.discount_notes || null,
         p_electricity_prev_overridden: !!invoiceFields.electricity_prev_overridden,
         p_previous_debt_sources: (invoiceFields.previous_debt_sources ?? []) as unknown as Json,
         p_template_id: invoiceFields.template_id || null,
@@ -767,6 +771,8 @@ export const useUpdateInvoice = () => {
 // vốn độc lập; hoá đơn không đủ điều kiện bị BỎ QUA và báo trong toast tổng.
 // =============================================
 
+interface CancelFailure { id: string; message: string; outcomeUnknown: boolean; profitMonthClosed?: boolean }
+
 export const useBulkCancelInvoices = () => {
   const queryClient = useQueryClient();
   const { toast } = useToast();
@@ -777,7 +783,7 @@ export const useBulkCancelInvoices = () => {
       const user = await getSessionUser();
       if (!user) throw new Error('Not authenticated');
 
-      if (invoiceIds.length === 0) return { done: 0, skipped: 0, failed: 0, completedIds: [] as string[], failures: [] as {id:string;message:string;outcomeUnknown:boolean}[] };
+      if (invoiceIds.length === 0) return { done: 0, skipped: 0, failed: 0, completedIds: [] as string[], failures: [] as CancelFailure[] };
 
       // RPC cancel KHÔNG guard status/paid ở DB → lọc trước bằng canCancelInvoice.
       const { data: rows, error: fetchError } = await supabase
@@ -801,7 +807,7 @@ export const useBulkCancelInvoices = () => {
       );
 
       const completedIds:string[]=[];
-      const failures:{id:string;message:string;outcomeUnknown:boolean}[]=[];
+      const failures: CancelFailure[] = [];
       let done = 0;
       let failed = 0;
       for (const row of eligible) {
@@ -828,7 +834,10 @@ export const useBulkCancelInvoices = () => {
           }});
           done += 1; completedIds.push(row.id);
         } catch (error) {
-          failures.push({id:row.id,message:invoiceFailureMessage(error,"hủy hóa đơn"),outcomeUnknown:voucherOutcomeUnknown(error)});
+          failures.push({
+            id: row.id, message: invoiceFailureMessage(error, "hủy hóa đơn"), outcomeUnknown: voucherOutcomeUnknown(error),
+            profitMonthClosed: jobRuleReason(error) === 'profit_month_closed',
+          });
           failed += 1;
         }
       }
@@ -847,6 +856,7 @@ export const useBulkCancelInvoices = () => {
       const extras = [
         skipped > 0 ? `${skipped} hoá đơn không đủ điều kiện (đã thu tiền/đã huỷ) bị bỏ qua` : '',
         failed > 0 ? `${failed} hoá đơn lỗi khi huỷ` : '',
+        ...new Set(result?.failures.filter(f => f.profitMonthClosed).map(f => f.message.replace(/\.$/, ''))),
       ].filter(Boolean).join('; ');
       toast({
         variant: failed > 0 ? 'destructive' : undefined,

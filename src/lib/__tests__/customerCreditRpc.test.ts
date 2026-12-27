@@ -16,6 +16,17 @@ import {
 const KEY = "invoice-credit-request-00000001";
 
 describe("customer credit RPC request preparation", () => {
+  it("trần tiền dư loại cọc, khoản ngoài doanh thu, nợ cũ và phần khuyến mãi", () => {
+    const { invoiceCreditLimitError } = customerCreditRpcModule;
+    const item = { service_id: null, description: 'Mẫu', type: 'OTHER' as const,
+      unit_price: 3_000_000, quantity: 1, coefficient: 1, sort_order: 0 };
+    const items = [item, { ...item, accounting_class: 'DEPOSIT' as const, unit_price: 5_000_000 },
+      { ...item, accounting_class: 'NON_PNL' as const, unit_price: 1_000_000 }];
+    const form = { items, applied_credit: 3_500_000, discount_amount: 3_500_000, previous_debt: 700_000 };
+    expect(invoiceCreditLimitError(form)).toContain('tối đa 3.000.000đ.');
+    expect(invoiceCreditLimitError({ ...form, discount_amount: 3_700_000 })).toContain('tối đa 2.800.000đ.');
+    expect(invoiceCreditLimitError({ ...form, discount_amount: 3_000_000, applied_credit: 2_800_000 })).toBeNull();
+  });
   it("trả đúng số tiền vừa xem, nhận lại đúng phiếu và giữ nguyên mã lệnh", () => {
     const request = prepareCustomerCreditRequest("customer-refund", KEY);
     const { buildCustomerCreditRefundArgs, readCustomerCreditRefund } = customerCreditRpcModule;
@@ -29,6 +40,8 @@ describe("customer credit RPC request preparation", () => {
     expect(() => readCustomerCreditRefund(null, 184000)).toThrow();
   });
   it("bỏ phần tiền dư đã trả ở hoá đơn nháp, không xoá khuyến mãi", () => {
+    expect(removeRefundedCredit(3_000_000, 'Khuyến mãi — Nợ 3.500.000 Tiền Thối', 3_500_000, 200_000))
+      .toEqual({ discount_amount: 200_000, discount_notes: 'Khuyến mãi', applied_credit: 0 });
     expect(removeRefundedCredit(200000, "Giảm giá — Nợ 184.000 Tiền Thối", 184000))
       .toEqual({ discount_amount: 16000, discount_notes: "Giảm giá", applied_credit: 0 });
     expect(removeRefundedCredit(1000, undefined, 2000).discount_amount).toBe(0);
@@ -61,6 +74,14 @@ describe("customer credit RPC request preparation", () => {
 });
 
 describe("credit-aware writer selection", () => {
+  it("giữ khuyến mãi ngoài phần trừ tiền dư khi phòng 3 triệu có thêm 5 triệu cọc", () => {
+    const { invoiceCreditAfterPromotion, capInvoiceCreditApplication } = customerCreditRpcModule;
+    const requestedCredit = invoiceCreditAfterPromotion(3_000_000, 3_500_000, 200_000);
+    expect(capInvoiceCreditApplication({ subtotal: 8_000_000, previousDebt: 0, requestedDiscount: 3_000_000, requestedCredit }))
+      .toMatchObject({ appliedCredit: 2_800_000, discountAmount: 3_000_000, nonCreditDiscount: 200_000 });
+    expect(invoiceCreditAfterPromotion(200_000, 3_500_000, 200_000)).toBe(0);
+    expect(invoiceCreditAfterPromotion(3_700_000, 3_500_000, 200_000)).toBe(3_500_000);
+  });
   it("caps applied credit at the invoice amount after non-credit discounts", () => {
     const cap = (customerCreditRpcModule as any).capInvoiceCreditApplication;
     expect(cap).toBeTypeOf("function");
@@ -91,6 +112,17 @@ describe("credit-aware writer selection", () => {
   it("routes invoices with applied credit only to the atomic wrapper", () => {
     expect(selectInvoiceCreateRpc(1)).toBe("create_invoice_with_credit_v1");
     expect(selectInvoiceCreateRpc(0)).toBe("create_invoice_v1");
+  });
+
+  it("giữ nguyên dòng cọc và gửi riêng tiền dư, giảm giá để máy chủ tính trần", () => {
+    const items = [{ accounting_class: "REVENUE", amount: 3_000_000 }, { accounting_class: "DEPOSIT", amount: 5_000_000 }];
+    const args = buildCreditInvoiceCreateRpcArgs(
+      { p_items: items, p_discount_amount: 3_000_000 },
+      2_800_000,
+      prepareCustomerCreditRequest("invoice-create", KEY),
+    );
+    expect(args).toMatchObject({ p_items: items, p_applied_credit: 2_800_000, p_non_credit_discount_amount: 200_000 });
+    expect(args).not.toHaveProperty("p_voucher_id");
   });
 
   it("maps invoice credit without exposing a direct compatibility-ledger write", () => {

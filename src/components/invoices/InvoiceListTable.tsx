@@ -567,7 +567,7 @@ const InvoiceListTable = ({
                   {/* Hạn TT + sub-line "Còn N ngày" / "Quá hạn N ngày" */}
                   {v.han_tt && (
                     <TableCell className="text-sm">
-                      {closed ? 'Đã đóng nợ' : invoice.status === 'CANCELLED' ? '—' : <DueCell dueDate={invoice.due_date} status={invoice.status} />}
+                      {closed ? 'Đã đóng nợ' : invoice.status === 'CANCELLED' ? '—' : <DueCell dueDate={invoice.due_date} status={invoice.status} remaining={remaining} />}
                     </TableCell>
                   )}
 
@@ -591,7 +591,7 @@ const InvoiceListTable = ({
  * Hạn TT cell — show date + "Còn N ngày" or "Quá hạn N ngày" indicator,
  * matching Resident's invoice list layout.
  */
-function DueCell({ dueDate, status }: { dueDate: string | null; status: string }) {
+function DueCell({ dueDate, status, remaining }: { dueDate: string | null; status: string; remaining: number }) {
   if (!dueDate) return <span className="text-muted-foreground">—</span>;
   const due = new Date(dueDate);
   const today = new Date();
@@ -603,11 +603,11 @@ function DueCell({ dueDate, status }: { dueDate: string | null; status: string }
   let sub: React.ReactNode = null;
   if (status === 'PAID') {
     sub = <span className="text-xs text-emerald-600">Đã thanh toán</span>;
-  } else if (diffDays < 0) {
+  } else if (remaining > 0 && diffDays < 0) {
     sub = <span className="text-xs text-red-600 font-medium">Quá hạn {Math.abs(diffDays)} ngày</span>;
-  } else if (diffDays === 0) {
+  } else if (remaining > 0 && diffDays === 0) {
     sub = <span className="text-xs text-amber-600 font-medium">Hết hạn hôm nay</span>;
-  } else if (diffDays <= 14) {
+  } else if (remaining > 0 && diffDays <= 14) {
     sub = <span className="text-xs text-amber-600">Còn {diffDays} ngày</span>;
   }
 
