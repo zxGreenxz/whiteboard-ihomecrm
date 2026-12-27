@@ -1169,6 +1169,7 @@
     "src/hooks/useNotificationBatch.ts",
     "src/hooks/useNotificationMembers.ts",
     "src/hooks/useNotificationSettings.ts",
+    "src/hooks/useNotificationActions.ts",
     "src/hooks/useNotifications.ts",
     "src/hooks/useNotificationPages.ts",
     "src/hooks/useMarkNotificationsRead.ts",

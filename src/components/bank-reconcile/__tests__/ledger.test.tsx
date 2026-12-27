@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { focusManager, onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ReactElement } from 'react';
@@ -304,6 +304,53 @@ it.each(['network', 'timeout'])('đọc nền gặp %s giữ đúng dòng, chặ
     cleanup();
     vi.useRealTimers();
   }
+});
+
+it.each(['tab', 'mạng'])('tải tay đã thành công, %s gián đoạn không để nhịp cũ khóa trang', async kind => {
+  vi.useFakeTimers();
+  const move = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  const available = (value: boolean) => act(() => {
+    if (kind === 'tab') focusManager.setFocused(value);
+    else onlineManager.setOnline(value);
+  });
+  try {
+    vi.mocked(ledger.vouchers).mockResolvedValueOnce(page).mockRejectedValueOnce(new BankError('network'))
+      .mockResolvedValue({ ...page, rows: [{ ...row, code: 'PT-MOI' }] });
+    mount(<Reconciliation access={scope} open={props.open} />);
+    await move(31_000);
+    expect(screen.getByText(/Đang hiển thị dữ liệu cũ/)).toBeTruthy();
+    await move(3_000);
+    fireEvent.click(screen.getByText('Tải lại'));
+    await move(200);
+    expect(screen.getByText(/PT-MOI/)).toBeTruthy();
+    available(false);
+    await move(27_000);
+    available(true);
+    await move(200);
+    expect(screen.getByText('Tải lại').matches(':disabled')).toBe(false);
+    expect(screen.getByText(/PT-MOI/).closest('button')?.matches(':disabled')).toBe(false);
+    expect(ledger.vouchers).toHaveBeenCalledTimes(3);
+    await move(5_000);
+    expect(ledger.vouchers).toHaveBeenCalledTimes(4);
+  } finally {
+    cleanup();
+    focusManager.setFocused(undefined);
+    onlineManager.setOnline(true);
+    vi.useRealTimers();
+  }
+});
+
+it.each(['42501', 'invalid'])('sau lỗi %s, mất kết nối khi bấm thử lại không hiện dữ liệu đã ẩn', async code => {
+  vi.mocked(ledger.vouchers).mockResolvedValueOnce(page).mockRejectedValueOnce(new BankError(code))
+    .mockRejectedValueOnce(new BankError('network'));
+  mount(<Reconciliation access={scope} open={props.open} />);
+  await screen.findByText(/PT-MAU/);
+  fireEvent.click(screen.getByText('Tải lại'));
+  await waitFor(() => expect(screen.queryByText(/PT-MAU/)).toBeNull());
+  fireEvent.click(screen.getByText('Tải lại'));
+  await waitFor(() => expect(ledger.vouchers).toHaveBeenCalledTimes(3));
+  await screen.findByText(/Đang chờ kết nối mạng/);
+  expect(screen.queryByText(/PT-MAU|Đang hiển thị dữ liệu cũ/)).toBeNull();
 });
 
 it.each(['quyền', 'tài khoản', 'tab'])('khi chờ mạng, đổi %s phải ngừng đọc và bỏ dòng cũ', async change => {

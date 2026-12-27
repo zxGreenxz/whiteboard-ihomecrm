@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useQuery, type QueryStatus } from '@tanstack/react-query';
+import { onlineManager, useQuery, type QueryFunctionContext, type QueryStatus } from '@tanstack/react-query';
 import { ArrowRight, ChevronLeft, ChevronRight, RefreshCw, Settings2 } from 'lucide-react';
 import { useAccounts } from '@/hooks/useAccounts';
 import { useBuildings } from '@/hooks/useBuildings';
@@ -27,19 +27,34 @@ const groups: { label: string; states: Match['state'][] }[] = [
   { label: 'Tất cả', states: [...todo, 'not_seen', 'unavailable', 'linked'] },
 ];
 const field = 'mt-1 block h-11 w-full min-w-0 rounded-md border bg-background px-2 text-sm font-normal';
-const connectionError = (error: unknown) =>
+const connectionError = (error: unknown): error is BankError =>
   error instanceof BankError && (error.code === 'network' || error.code === 'timeout');
+// TanStack vẫn giữ data sau lỗi 42501. Chỉ cho dùng lại nếu lần đọc trước của
+// đúng khóa thành công hoặc chuỗi lỗi từ đó đến nay chỉ là lỗi kết nối.
+class InterruptedPage extends BankError {}
+async function readPage<T>({ client, queryKey }: Pick<QueryFunctionContext, 'client' | 'queryKey'>, read: () => Promise<T>) {
+  const previous = client.getQueryState(queryKey);
+  try {
+    if (!onlineManager.isOnline()) throw new BankError('network');
+    return await read();
+  } catch (error) {
+    if (connectionError(error) && (previous?.status === 'success' || previous?.error instanceof InterruptedPage)) {
+      throw new InterruptedPage(error.code);
+    }
+    throw error;
+  }
+}
+const reconnect = ({ state }: { state: { error: unknown } }) => connectionError(state.error);
 // Bù khi mất kết nối chuông, chủ tắt chuông hoặc người có quyền xem không phải chủ.
 // TanStack dời nhịp sau mỗi lần tải, kể cả do Realtime. Chỉ trang hiện tại có nhịp này.
 const pageOptions = {
   ...ledgerOptions,
-  networkMode: 'online' as const,
-  // Chỉ thử lại lệnh đọc bị gián đoạn. TanStack giữ kết quả của đúng khóa
-  // trong lúc chờ, và dừng ngay khi máy chủ từ chối quyền hoặc trả dữ liệu sai.
-  retry: (_count: number, error: unknown) => connectionError(error),
-  retryDelay: 30_000,
-  refetchInterval: ({ state }: { state: { status: QueryStatus } }): number | false =>
-    state.status === 'success' ? 30_000 : false,
+  // Chỉ một đồng hồ. Không để lần thử lại cũ chuyển trang sang paused sau khi đã tải tay.
+  retry: false,
+  refetchOnReconnect: reconnect,
+  refetchOnWindowFocus: reconnect,
+  refetchInterval: ({ state }: { state: { status: QueryStatus; error: unknown } }): number | false =>
+    state.status === 'success' || connectionError(state.error) ? 30_000 : false,
   refetchIntervalInBackground: false,
 };
 function defaultFilters() {
@@ -74,21 +89,20 @@ export default function Reconciliation({ access, open }: Props) {
     ...(accountId ? { accountId } : {}), ...(building ? { buildingIds: [building] } : {}),
     ...(image ? { hasImage: image === 'yes' } : {}) };
   const needBook = incoming && !accountId;
-  // Đổi khóa để hủy cả lần thử lại đang chờ của tab vừa rời.
   const vouchers = useQuery({
     ...pageOptions, enabled: !incoming, queryKey: [...ledgerKey(access), 'vouchers', incoming ? null : f, cursor],
-    queryFn: ({ signal }) => ledger.vouchers(access.org, f, cursor, signal),
+    queryFn: ctx => readPage(ctx, () => ledger.vouchers(access.org, f, cursor, ctx.signal)),
   });
   const credits = useQuery({
     ...pageOptions, enabled: incoming && !!accountId,
     queryKey: [...ledgerKey(access), 'incoming', incoming ? common : null, accountId, cursor],
-    queryFn: ({ signal }) => ledger.incoming(access.org, { ...common, accountId }, cursor, signal),
+    queryFn: ctx => readPage(ctx, () => ledger.incoming(access.org, { ...common, accountId }, cursor, ctx.signal)),
   });
   const query = incoming ? credits : vouchers;
   const { error } = query;
   useDenied(access, error);
-  const data = query.isError || query.isPlaceholderData ? undefined : query.data;
-  const interrupted = query.isPaused || connectionError(query.failureReason);
+  const interrupted = connectionError(error);
+  const data = query.isPlaceholderData || (query.isError && !(error instanceof InterruptedPage)) ? undefined : query.data;
   const first = data?.coverage.firstDay;
   const span = (Date.parse(draft.to) - Date.parse(draft.from)) / 86400000;
   const valid = span >= 0 && span < 90 && (!draft.amount || /^[1-9]\d{0,17}$/.test(draft.amount));
@@ -102,8 +116,7 @@ export default function Reconciliation({ access, open }: Props) {
       <Button variant="outline" aria-expanded={editing || needBook} className="min-h-11 md:hidden"
         onClick={() => setEditing(!editing)}>Bộ lọc</Button>
       <div className="flex gap-1">
-        <Button variant="ghost" className="min-h-11" disabled={needBook || query.isPaused ||
-          (query.isFetching && !(interrupted && data))}
+        <Button variant="ghost" className="min-h-11" disabled={needBook || query.isFetching}
           onClick={() => void query.refetch()}><RefreshCw className="mr-2 h-4 w-4" />Tải lại</Button>
         {access.owner && <Button variant="outline" className="min-h-11" aria-expanded={settings}
           onClick={() => setSettings(!settings)}><Settings2 className="mr-2 h-4 w-4" />Cài đặt</Button>}
@@ -149,7 +162,7 @@ export default function Reconciliation({ access, open }: Props) {
       {groups.map(({ label, states }, index) => <button key={label} aria-pressed={selected === index}
         className="min-h-11 rounded-full border px-3 text-xs font-medium aria-pressed:border-primary aria-pressed:bg-primary aria-pressed:text-primary-foreground"
         onClick={() => { setSelected(index); setPages([null]); }}>
-        {label} <span className="ml-1 tabular-nums">{data && !error ? states.reduce((n, s) => n + (data.byState[s] ?? 0), 0) : '…'}</span>
+        {label} <span className="ml-1 tabular-nums">{data ? states.reduce((n, s) => n + (data.byState[s] ?? 0), 0) : '…'}</span>
       </button>)}
     </div>}
     <div className="space-y-1 rounded-lg bg-muted px-3 py-2 text-xs leading-5">
@@ -164,7 +177,7 @@ export default function Reconciliation({ access, open }: Props) {
       Chưa cập nhật được. Đang hiển thị dữ liệu cũ và sẽ tự tải lại.
     </p>}
     {needBook ? <p className="py-5 text-center">Chọn sổ nhận rồi bấm Áp dụng để xem tiền vào.</p>
-      : error ? <p className="py-5 text-center" role="alert">{incoming && error instanceof BankError && error.code === '42501'
+      : error && !interrupted ? <p className="py-5 text-center" role="alert">{incoming && error instanceof BankError && error.code === '42501'
         ? 'Chỉ xem được theo từng phiếu' : errorMessage(error)}</p>
       : !data ? <p role="status" className="py-5 text-center">
         {interrupted ? 'Đang chờ kết nối mạng để tự tải lại…' : 'Đang đọc đối soát…'}</p>
