@@ -98,6 +98,16 @@ describe("camera boundary parsers", () => {
 });
 
 describe("Dahua authenticated read-only polling", () => {
+  it("probes signal state without reading disk health or labels, then logs out", async () => {
+    const { client, calls } = fixture([challenge, session, states, success]);
+    expect(await client.probeChannels()).toEqual({
+      status: "ONLINE", channels: [{ channel: 1, state: "CONNECTED" }, { channel: 2, state: "EMPTY" }],
+    });
+    expect(calls.map((call) => JSON.parse(String(call.init?.body)).method)).toEqual([
+      "global.login", "global.login", "LogicDeviceManager.getCameraState", "global.logout",
+    ]);
+  });
+
   it("downloads native recordings with Digest and percent-encoded wall-clock times", async () => {
     const {client,calls}=fixture([
       ()=>new Response("",{status:401,headers:{"www-authenticate":'Digest realm="fixture", nonce="nonce", qop="auth", algorithm=MD5'}}),
