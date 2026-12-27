@@ -5,7 +5,6 @@ import { MessageSquareText, Sparkles } from "lucide-react";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import { useAuth } from "@/hooks/useAuth";
 import { MorningSuggestions } from "./MorningSuggestions";
-import { vnDateOf } from "@/lib/staffDay";
 import { countPendingPhotos, countWorkAI } from "@/lib/workAI";
 
 // Chỉ hẹn hai mốc đổi trạng thái trong ngày, kể cả khi người dùng để trang mở.
@@ -17,7 +16,7 @@ function useReminderDay(enabled: boolean) {
     function refresh() {
       window.clearTimeout(timer);
       const now = new Date();
-      const today = vnDateOf(now);
+      const today = new Date(now.getTime() + 7 * 3600000).toISOString().slice(0, 10);
       const start = Date.parse(today + "T16:00:00+07:00");
       const active = now.getTime() >= start;
       setDay(active ? today : undefined);

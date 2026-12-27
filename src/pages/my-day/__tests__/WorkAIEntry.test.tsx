@@ -59,6 +59,11 @@ it("tự bật nhắc lúc 16 giờ Việt Nam, giữ hai liên kết độc l�
     expect(link.querySelector("svg")?.classList.contains("motion-safe:animate-pulse")).toBe(true);
   }
   vi.mocked(countWorkAI).mockResolvedValue(0);
+  await act(async () => { await client.invalidateQueries({ queryKey: ["work-ai"] }); });
+  await advance(10);
+  expect(screen.queryByText(/Cần cập nhật/)).toBeNull();
+  expect(screen.getByRole("link", { name: /Cần góp ý · 3 ảnh/ }).getAttribute("href"))
+    .toBe("/my-day/ai?tab=photo&feedback=none");
   vi.mocked(countPendingPhotos).mockResolvedValue(0);
   await act(async () => { await client.invalidateQueries({ queryKey: ["work-ai"] }); });
   await advance(10);

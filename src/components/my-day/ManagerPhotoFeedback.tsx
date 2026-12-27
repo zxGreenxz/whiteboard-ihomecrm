@@ -24,6 +24,7 @@ export function ManagerPhotoFeedback({ id, vote, note, act }: Props) {
           type="button"
           className={btn + " aria-pressed:border-teal-700 aria-pressed:bg-teal-50 aria-pressed:text-teal-900"}
           aria-pressed={vote === "agree"}
+          disabled={draft !== null}
           onClick={() => act({ action: "photo_feedback", options: { id, vote: "agree" } })}
         >
           {vote === "agree" && <Check aria-hidden size={16} />}
@@ -33,6 +34,7 @@ export function ManagerPhotoFeedback({ id, vote, note, act }: Props) {
           type="button"
           className={btn + " aria-pressed:border-rose-700 aria-pressed:bg-rose-50 aria-pressed:text-rose-900"}
           aria-pressed={vote === "wrong"}
+          disabled={draft !== null}
           onClick={() => act({ action: "photo_feedback", options: { id, vote: "wrong" } })}
         >
           {vote === "wrong" && <Check aria-hidden size={16} />}

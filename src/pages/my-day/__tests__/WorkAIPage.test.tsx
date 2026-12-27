@@ -415,6 +415,18 @@ describe("Gợi ý và đánh giá", () => {
     expect(await screen.findByText("Bạn đã phản hồi 2/3 ảnh")).toBeTruthy();
     expect(screen.getAllByRole("article")).toHaveLength(1);
     expect(screen.getByText("Đồng ý").getAttribute("aria-pressed")).toBe("false");
+    fireEvent.click(screen.getByText("Góp ý"));
+    fireEvent.change(screen.getByLabelText("Góp ý của bạn"), { target: { value: "Lối đi vẫn trống" } });
+    for (const name of ["AI sai", "Đồng ý"]) {
+      const button = screen.getByRole("button", { name });
+      expect(button).toHaveProperty("disabled", true);
+      fireEvent.click(button);
+    }
+    expect(called("photo_feedback")).toHaveLength(0);
+    expect(screen.getByLabelText("Góp ý của bạn")).toHaveProperty("value", "Lối đi vẫn trống");
+    fireEvent.click(screen.getByText("Hủy"));
+    fireEvent.click(screen.getByRole("button", { name: "AI sai" }));
+    await waitFor(() => expect(called("photo_feedback")[0]?.[1].p_options).toEqual({ id: "r", vote: "wrong" }));
   });
   it("chủ xem được góp ý của quản lý và vẫn có đánh giá riêng", async () => {
     const data = board(true);
