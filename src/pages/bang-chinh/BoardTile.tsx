@@ -76,6 +76,7 @@ function TodayHalf({ model, reading, news, title, unseen, onDetail, preview, ope
 export function BoardTile({ tile, reading, changes, unread, pageTitle, onOpen, onDetail, onHide, open }: BoardTileProps) {
   const spec = TILE_CATALOG[tile.id];
   const { model } = reading;
+  const words = model?.landlord?.companyLabel ?? spec.now;
   const preview = !!onHide;
   const news = unseenSummary(changes);
   const slow = useSlowFlag(!model && !reading.error);
@@ -127,12 +128,12 @@ export function BoardTile({ tile, reading, changes, unread, pageTitle, onOpen, o
         <div className="bc-half bc-now" data-beside={formBeside(tile.form, tile.size) || undefined}>
           <button
             type="button" className="bc-hit" onClick={onOpen} disabled={preview} title={`Mở ${pageTitle}`}
-            aria-label={`Mở ${pageTitle}${model ? `, ${formatValue(model.kind, model.value)} ${spec.now}` : ''}`}
+            aria-label={`Mở ${pageTitle}${model ? `, ${formatValue(model.kind, model.value)} ${words}` : ''}`}
           />
           {model ? (
             <>
               <div className="bc-main">
-                <Figure kind={model.kind} value={model.value} words={spec.now} />
+                <Figure kind={model.kind} value={model.value} words={words} />
                 {moved ? <p className="bc-moved">{moved}</p> : <p className="bc-note">{model.note}</p>}
                 {reading.stale && (
                   <p className="bc-stale"><CircleAlert aria-hidden="true" /> <span>Chưa cập nhật được<span>, đang hiện số lần trước</span></span></p>

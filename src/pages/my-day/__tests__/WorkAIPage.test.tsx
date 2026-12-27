@@ -363,6 +363,16 @@ describe("Gợi ý và đánh giá", () => {
     await waitFor(() => expect(called("wrong")).toHaveLength(1));
     expect(called("redo")).toHaveLength(0);
   });
+  it("lịch trình tách riêng lúc bắt đầu kiểm tra, chụp ảnh và xong lượt", async () => {
+    const data = board(false);
+    data.reviews[1]!.metrics!.events = [
+      ["09:00", "session_open"], ["09:05", "session_photos"], ["09:15", "session_done"],
+    ];
+    open(false, "day", data);
+    expect(await screen.findByText("Bắt đầu kiểm tra")).toBeTruthy();
+    expect(screen.getByText("Ảnh kiểm tra")).toBeTruthy();
+    expect(screen.getByText("Xong lượt")).toBeTruthy();
+  });
   it("lịch trình chỉ hiển thị dữ liệu thực trả về", async () => {
     open(false, "day");
     expect(await screen.findByText("Còn một việc chưa xong.")).toBeTruthy();

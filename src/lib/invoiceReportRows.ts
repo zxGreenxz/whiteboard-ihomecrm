@@ -150,7 +150,8 @@ export function invoiceRentPeriodOf(inv: { id: string; billing_month: string | n
   // (loại trường hợp HĐ đủ tháng vẫn lỡ set from/to = 1→cuối tháng).
   const bm = inv.billing_month;
   if (bm && /^\d{4}-\d{2}$/.test(bm)) {
-    const [y, m] = bm.split('-').map(Number);
+    const y = Number(bm.slice(0, 4));
+    const m = Number(bm.slice(5, 7));
     const monthEnd = `${bm}-${String(new Date(y, m, 0).getDate()).padStart(2, '0')}`;
     if (rent.from_date.slice(0, 10) <= `${bm}-01` && rent.to_date.slice(0, 10) >= monthEnd) return null;
   }

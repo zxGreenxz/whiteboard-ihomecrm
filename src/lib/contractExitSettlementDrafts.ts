@@ -19,7 +19,8 @@ export const refundItemsDraftSchema = z.object({
   fromDate: isoDate, toDate: isoDate, proratedAmount: money, proratedTouched: z.boolean(), customRows,
 }).strict();
 export const moveOutDraftSchema = z.object({
-  depositRefund: money, excessRent: money, notes: z.string().max(8000),
+  // Vắng dấu này là nháp cũ. Số khác gợi ý phải được xác nhận lại trước khi quyết toán.
+  depositRefund: money, depositRefundTouched: z.boolean().optional(), excessRent: money, notes: z.string().max(8000),
   shortfallMode: z.enum(['PAID', 'DEBT']), receiptAccountId: z.union([z.literal(''), uuid]),
 }).strict();
 export const exitSettlementDraftPayloadSchema = z.object({

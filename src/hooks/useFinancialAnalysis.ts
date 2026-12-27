@@ -75,6 +75,7 @@ const readMonthlyPnl = (
     // `check-rpc-arg-names`, `check-rpc-layer`) vì cả ba tìm chuỗi viết thẳng
     // trong văn bản — xem `scripts/check-rpc-name-literal.mjs`.
     () => {
+      // fa_monthly_pnl_accrual đã tính tháng ghi nhận của khoản thu nợ kỳ đã chốt.
       // hermes-parity:begin monthly-pnl — Hermes chép vùng này, xem infra/hermes-broker/web-parity.json
       const args = {
         p_start_date: batBuoc(start, 'start'),

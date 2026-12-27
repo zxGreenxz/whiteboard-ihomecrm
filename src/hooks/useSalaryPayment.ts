@@ -9,6 +9,7 @@ import type { SalManager } from '@/lib/managerSalary';
 import { startMoneyBatch } from '@/lib/moneyBatch';
 import { salaryProfitQuoteFor, type SalaryPayoutChoice } from '@/lib/salaryProfit';
 import { formatVND } from '@/lib/utils';
+import { lockSalaryBeforePayment, type SalaryLockBeforePayment } from '@/lib/salaryPayAndLock';
 
 /** Tiền ra từ đâu, ngày nào, ảnh nào: giống nhau cho mọi người trong một lần bấm. */
 export interface SalaryPayPlace {
@@ -22,18 +23,27 @@ export interface SalaryPayRow { staffId: string; staffName: string; amount: numb
 export interface SalaryPayOne extends SalaryPayRow, SalaryPayPlace {
   /** Cổ đông, kỳ chưa chốt: phần lợi nhuận đầu tư được chọn trả. Không đưa thì trả hết phần chưa trả. */
   choice?: SalaryPayoutChoice;
+  /** Người quản lý đã chọn trả dù lệnh chốt bị từ chối. */
+  withoutLock?: boolean;
 }
 export interface SalaryPayMany extends SalaryPayPlace { rows: SalaryPayRow[] }
 
-export function useSalaryPayment({ periodMonth, managers }: { periodMonth: string; managers: readonly SalManager[] }) {
+export function useSalaryPayment({ periodMonth, managers, lockBeforePay }: {
+  periodMonth: string;
+  managers: readonly SalManager[];
+  lockBeforePay?: SalaryLockBeforePayment;
+}) {
   const queryClient = useQueryClient();
   const lamMoi = useInvalidateMoney();
   const { mutateAsync, isPending } = useThuChiTraLuong({ deferFeedback: true });
 
-  const pay = async (row: SalaryPayRow, place: SalaryPayPlace, choice?: SalaryPayoutChoice) => {
-    const m = managers.find(x => x.id === row.staffId);
+  const pay = async (row: SalaryPayRow, place: SalaryPayPlace, choice?: SalaryPayoutChoice, withoutLock?: boolean) => {
+    const shown = managers.find(x => x.id === row.staffId);
     // Không thấy dòng lương thì dừng: hoá đơn tiền phòng và phần lợi nhuận của người nhận nằm ở dòng đó.
-    if (!m) throw new FinancialWorkflowError('Không thấy dòng lương của người nhận. Tải lại bảng lương rồi trả lại.', 'failure', []);
+    if (!shown) throw new FinancialWorkflowError('Không thấy dòng lương của người nhận. Tải lại bảng lương rồi trả lại.', 'failure', []);
+    const m = lockBeforePay && !withoutLock && shown.status !== 'LOCKED'
+      ? await lockSalaryBeforePayment(row.staffId, row.amount, lockBeforePay, periodMonth)
+      : shown;
     const rent = m.roomRentInvoice;
     return mutateAsync({
       staffId: row.staffId, staffName: row.staffName, periodMonth, takeHome: row.amount, expectedPaid: m.paid,
@@ -44,10 +54,10 @@ export function useSalaryPayment({ periodMonth, managers }: { periodMonth: strin
   };
 
   /** Trả một người. Xong khi bảng lương đã có số mới, để không ai bấm trả tiếp trên số còn nhận cũ. */
-  const payOne = async ({ staffId, staffName, amount, choice, ...place }: SalaryPayOne) => {
+  const payOne = async ({ staffId, staffName, amount, choice, withoutLock, ...place }: SalaryPayOne) => {
     const reads = startMoneyBatch(queryClient);
     try {
-      const result = await pay({ staffId, staffName, amount }, place, choice);
+      const result = await pay({ staffId, staffName, amount }, place, choice, withoutLock);
       toast.success(`Đã trả lương cho ${staffName}: ${formatVND(amount)}.`, {
         description: result.rentOffset ? `Đã trừ thêm ${formatVND(result.rentOffset)} tiền phòng vào lương.` : undefined,
       });

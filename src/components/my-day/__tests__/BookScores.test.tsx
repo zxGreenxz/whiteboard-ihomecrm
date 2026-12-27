@@ -35,6 +35,17 @@ it("cảnh báo trước chốt, mở đúng người và đúng ngày, tra danh
   expect(c.save).toHaveBeenCalledWith("lock", { person: "boss" }, expect.stringContaining("1 giải thích chờ duyệt"));
 });
 
+it("gọi đúng tên chứng cứ, gộp lượt kiểm tra và chỉ hiện nhãn vị trí", () => {
+  const c = controls(false);
+  c.book.blocks = [
+    { m: 540, span: 15, kind: "office", proof: ["crm_invoices", "crm_meter_readings", "crm_income_expenses"], explanation: null, detail: null },
+    { m: 555, span: 15, kind: "work", proof: ["session_open", "session_photos", "session_done", "payment", "gps"], explanation: null, detail: null },
+  ];
+  render(<MemoryRouter><Timeline c={c} /></MemoryRouter>);
+  expect(screen.getByText("Lập hoá đơn · Ghi điện nước · Lập phiếu thu chi")).toBeTruthy();
+  expect(screen.getByText("Kiểm tra nhà · Thu tiền · Vị trí")).toBeTruthy();
+});
+
 it("ẩn thao tác duyệt và chốt khi tuần đã khóa", () => {
   const c = controls(true);
   render(<MemoryRouter><Timeline c={c} /><BookScores c={c} see={vi.fn()} /></MemoryRouter>);

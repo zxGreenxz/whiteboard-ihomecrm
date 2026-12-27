@@ -144,9 +144,12 @@ Không cần mở khoá/xoá allocation bằng nhiều DML client như flow cũ.
   sửa / xoá dòng có kỳ trong tháng đã chốt). Câu lỗi: `[PROFIT_LOCKED] Tháng MM/YYYY của toà X đã chốt lợi nhuận —
   không ghi được phiếu có kỳ trong tháng này. Muốn ghi: mở khoá tháng ở tab Chốt LN.` Form phiếu
   (`postLockFormBlock` trong `src/lib/profitPostLock.ts`) báo đúng câu này trước khi lưu và mờ nút Lưu.
-- **Thu mới nợ cũ** vẫn đi: phiếu theo hoá đơn (tháng KQKD = tháng hoá đơn) không bị cửa kỳ chặn — thu tiền hoá
-  đơn của tháng đã chốt (kèm tiền thối/hoàn trả gắn hoá đơn) và duyệt khoản đó vẫn làm được. Phiếu chờ duyệt có kỳ
-  trong tháng đã chốt (dữ liệu trước khoá kỳ) vẫn huỷ/xoá được.
+- **Thu nợ hoá đơn đã chốt lợi nhuận.** Khi thu qua V5, máy kiểm tra tháng hoá đơn của chính toà đó.
+  Nếu tháng ấy đang chốt, máy ghi tháng của ngày thu vào `income_expenses.profit_recognition_month`.
+  Khoản thu chỉ tính vào tháng nhận tiền. Báo cáo ghi rõ «Thu nợ tháng 11» nếu hoá đơn của tháng 11.
+  Việc mở lại hay chốt lại tháng hoá đơn không đổi dấu đã ghi. Ngày thu thuộc tháng đã chốt vẫn bị từ chối.
+  Nếu tháng hoá đơn đang mở lúc thu thì để trống dấu và tính theo tháng hoá đơn. Phiếu cũ giữ nguyên.
+  Phiếu chờ duyệt có kỳ trong tháng đã chốt (dữ liệu trước khoá kỳ) vẫn huỷ/xoá được.
 - **Chi / Thu phiếu đã duyệt vẫn đi** (luật cho tháng chốt trước 12/2026; chủ chốt 16/11/2026, migration
   [20261116090142](../../supabase/migrations/20261116090142_chi_phieu_da_duyet_qua_khoa_thang_ln.sql)): cửa chặn
   chốt chỉ đòi hết phiếu chờ duyệt, nên tháng có thể chốt khi còn phiếu **đã duyệt chưa chi**. Ghi sổ không đổi lợi

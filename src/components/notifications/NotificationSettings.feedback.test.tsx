@@ -8,6 +8,7 @@ vi.mock('@/hooks/useNotificationSettings',()=>{
  const prefs={E1:{event_key:'E1',in_app:true,push:true,cadence:'IMMEDIATE'}};
  const personalData={prefs,available:true}; const orgData={organizationId:'org-a',organizationName:'Công ty A',events:{E1:{enabled:true,min_amount:null}},quietStart:21,quietEnd:7,updatedAt:null,updatedBy:null};
  return {NotificationSettingsReceiptError,NotificationOrgConfigConflictError,NOTIFICATION_EVENT_KEYS:['E1'],NOTIFICATION_EVENT_LABELS:{E1:{title:'Phiếu chờ duyệt',desc:'Thông báo thử'}},
+ MORNING_MERGE_KEYS:new Set(['E4','LIFECYCLE','BILLING','CONTRACT_EXPIRY','DEPOSIT']),
  PUSH_FOLLOWS_IN_APP_KEYS:new Set(['E1']),ORG_MIN_AMOUNT_KEYS:new Set(),diffOrgEvents:()=>({}),
  useMyNotificationPreferences:()=>({data:personalData,isLoading:false,isError:false,refetch:m.refetch}),
  useNotificationOrgConfig:()=>({data:orgData,isLoading:false,isError:false,refetch:m.refetch}),

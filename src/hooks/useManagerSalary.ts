@@ -1,4 +1,5 @@
 import { financialReadNumber } from '@/lib/financialReadValidation';
+import { checkSalaryProfitBeforeLock } from '@/lib/salaryPayAndLock';
 import { persistentFinancialWorkflow } from '@/lib/persistentFinancialWorkflow';
 import { useRef } from "react";
 import { FinancialAlreadyRecordedError, FinancialWorkflowError, workflowErrorMessage, type FinancialWorkflowProgress, type PendingReconciliation } from "@/lib/financialWorkflow";
@@ -494,13 +495,12 @@ async function readManagerSalary(periodMonth: string, engine: SalaryEngine, scop
         let bonusAuto = buildBonusAuto(ledger);
         const adjustments = mRow ? adjByMonthly.get(mRow.id) || [] : [];
 
-        // đầu tư: phân bổ các toà ĐÃ CHỐT lợi nhuận kỳ này (E12); "chưa chốt" khi công ty của
-        // người này còn toà chưa chốt và chưa có phần nào.
+        // Chưa từng chốt cũng chưa có dòng DRAFT. Một phân bổ đã chốt, kể cả 0 đ, là đủ.
         const staffProfit = profitByStaff.get(staff) ?? null;
         const investmentBy = investmentByFromProfit(staffProfit);
         const investment = investmentBy.reduce((s, a) => s + a.amount, 0);
         const hasSh = staffProfit?.shareholder_id != null;
-        const pending = hasSh && investment === 0 && staffProfit?.profit_draft === true;
+        const pending = hasSh && !staffProfit.settled_by_marker && investmentBy.length === 0;
 
         // HH Sale (commByStaff): cả phiếu đã duyệt lẫn chờ duyệt; phiếu đã tính ở kỳ/người
         // khác nằm ở flagged (gạch, không cộng). Tháng ĐÃ CHỐT: dùng số đã đóng băng.
@@ -957,7 +957,11 @@ export const useLockSalaryMonth = () => {
   const guard = useRef(persistentFinancialWorkflow('salary-lock',{scope:'actor'}));
   return useMutation({
     meta: { handlesFeedback: true },
-    mutationFn: async ({ ownerId, periodMonth, managers }: { ownerId: string; periodMonth: string; managers: SalManager[] }) => {
+    mutationFn: async ({ ownerId, periodMonth, managers, individual = false }: {
+      ownerId: string; periodMonth: string; managers: SalManager[]; individual?: boolean;
+    }) => {
+      if (individual && managers.length !== 1) throw new FinancialWorkflowError('Chọn đúng một người để chốt lương.', 'failure', []);
+      checkSalaryProfitBeforeLock(managers, periodMonth);
       // Hoa hồng còn ở sổ thật chưa chi: dừng TRƯỚC khi đóng băng phần cổ đông hay gửi gì lên máy chủ
       // (lock_salary_month_v2 cũng từ chối; nhánh ghi cũ bên dưới thì không tự kiểm).
       const commissionBlock = commissionLockBlock(managers);
@@ -970,7 +974,8 @@ export const useLockSalaryMonth = () => {
       // (production 25/11/2026), cùng mã cùng nội dung ⇒ trả kết quả cũ. Gửi lại chỉ đi đường có mã, không rơi sang
       // nhánh ghi cũ.
       let resend = false;
-      return guard.current.run(`lock-${ownerId}-${periodMonth}`, `chốt bảng lương tháng ${monthLabel}`, async (progress) => {
+      const businessKey = `lock-${ownerId}-${periodMonth}${individual ? `-${managers[0].id}` : ''}`;
+      return guard.current.run(businessKey, `chốt bảng lương tháng ${monthLabel}`, async (progress) => {
       const nowIso = new Date().toISOString();
 
       // Sổ tổng: đóng băng phần lợi nhuận của cổ đông TRƯỚC cả hai nhánh chốt bên dưới.
@@ -1142,12 +1147,14 @@ export const useUnlockSalaryMonth = () => {
   const guard = useRef(persistentFinancialWorkflow('salary-unlock',{scope:'actor'}));
   return useMutation({
     meta: { handlesFeedback: true },
-    mutationFn: async ({ periodMonth, staffIds }: { periodMonth: string; staffIds: string[] }) => {
+    mutationFn: async ({ periodMonth, staffIds, individual = false }: { periodMonth: string; staffIds: string[]; individual?: boolean }) => {
+      if (individual && staffIds.length !== 1) throw new FinancialWorkflowError('Chọn đúng một người để mở khoá lương.', 'failure', []);
       // Cách C: lần bấm sau đọc trạng thái tháng của đúng các nhân viên đó. Không còn dòng nào khoá ⇒ đã mở (có thể do lần
       // gửi trước), không gửi; còn dòng khoá ⇒ gửi lại ngay cùng mã: unlock_salary_month_v2 khoá công ty TRƯỚC khi tra mã
       // (production 25/11/2026) và chỉ mở dòng đang LOCKED, nên gửi lại không mở hai lần. Gửi lại không rơi sang nhánh cũ.
       let resend = false;
-      return guard.current.run(`unlock-${periodMonth}`, `mở khóa bảng lương tháng ${periodMonth.slice(5,7)}/${periodMonth.slice(0,4)}`, async (progress) => {
+      const businessKey = `unlock-${periodMonth}${individual ? `-${staffIds[0]}` : ''}`;
+      return guard.current.run(businessKey, `mở khóa bảng lương tháng ${periodMonth.slice(5,7)}/${periodMonth.slice(0,4)}`, async (progress) => {
       // Canonical unlock (atomic + giữ organization_id); fallback legacy. v2 gỡ luôn dấu
       // "đã tính vào lương" của kỳ này để lần chốt sau tính lại được đúng các phiếu đó.
       const canonical = await supabase.rpc("unlock_salary_month_v2", {

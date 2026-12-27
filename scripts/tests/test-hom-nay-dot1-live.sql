@@ -306,6 +306,21 @@ BEGIN
   END IF;
   pass := pass + 1;
 
+  -- Khi bật gộp cho DEMO, cùng một buổi chỉ sinh một dòng cho mỗi người.
+  SET LOCAL ROLE authenticated;
+  r := public.get_org_work_settings_v1(org);
+  r := public.set_org_work_settings_v1(org, '{"flags":{"morning_merge":true,"morning_merge_push":false}}'::jsonb, (r->>'version')::bigint);
+  RESET ROLE;
+  PERFORM app_private.job_morning_digest_v1(org, timestamptz '2026-12-24 07:00+07');
+  PERFORM app_private.job_morning_digest_v1(org, timestamptz '2026-12-24 07:15+07');
+  PERFORM app_private.job_morning_digest_v1(org, timestamptz '2026-12-24 08:00+07');
+  IF NOT EXISTS (SELECT FROM public.notifications WHERE organization_id=org AND metadata->>'event'='MORNING_JOBS'
+      AND metadata->>'date'='2026-12-24' AND metadata->>'merged'='true')
+    OR EXISTS (SELECT FROM public.notifications WHERE organization_id=org AND metadata->>'event'='MORNING_JOBS'
+      AND metadata->>'date'='2026-12-24' GROUP BY user_id HAVING count(*)>1 OR bool_or(push_state='QUEUED')) THEN
+    RAISE EXCEPTION 'M2: tin sáng thiếu, trùng hoặc đẩy khi công ty chưa bật';
+  END IF;
+
   RAISE NOTICE 'HOM_NAY_DOT1 PASS %/8', pass;
   IF pass <> 8 THEN RAISE EXCEPTION 'Thiếu ca: %/8', pass; END IF;
 END

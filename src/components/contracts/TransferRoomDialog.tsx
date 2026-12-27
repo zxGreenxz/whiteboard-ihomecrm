@@ -31,6 +31,8 @@ import type { ContractWithRelations } from "@/types/contract";
 import { useTransferRoom } from "@/hooks/useContractOperations";
 import { useRooms } from "@/hooks/useRooms";
 import { vnTodayISO } from '@/lib/vnDate';
+import { useContractHistory } from '@/hooks/contracts/useContractDetailData';
+import { renewalRentNote } from '@/lib/contract-lifecycle/renewalRent';
 import { useRoomTransferQuote } from "@/hooks/useRoomTransferQuote";
 import type { RoomTransferQuote } from "@/lib/contract-lifecycle/roomTransferQuote";
 import { isTransferRoomUnavailable, transferRoomFeedback } from "@/lib/contract-lifecycle/transferRoomFeedback";
@@ -116,6 +118,11 @@ function TransferRoomForm({
 }: TransferRoomDialogProps & { transferRoom: ReturnType<typeof useTransferRoom>; handover: HandoverSave }) {
   // Mở sẵn: biên bản ghi «Đủ» cho món không ai đụng tới, nên người chuyển phải thấy danh sách.
   const [assetsOpen, setAssetsOpen] = useState(true);
+  const { data: history } = useContractHistory(contract.id);
+  const rentNote = renewalRentNote({
+    rent_price: contract.rent_price,
+    contract_extensions: history?.filter(row => row.type === 'extension').map(row => row.details) ?? contract.contract_extensions,
+  }, vnTodayISO());
   const buildingId = contract.room?.building_id ?? contract.room?.building?.id;
   const rooms = useRooms(buildingId, { enabled: open && !!buildingId });
   const [unavailableRooms, setUnavailableRooms] = useState<string[]>([]);
@@ -226,9 +233,10 @@ function TransferRoomForm({
           <span className="font-medium">Phòng:</span> {currentRoom}
         </p>
         <p>
-          <span className="font-medium">Giá thuê hiện tại:</span>{" "}
+          <span className="font-medium">Giá trên hợp đồng:</span>{" "}
           {contract.rent_price?.toLocaleString("vi-VN")} đ
         </p>
+        {rentNote && <p className="font-medium">{rentNote}</p>}
       </div>
 
       <Form {...form}>

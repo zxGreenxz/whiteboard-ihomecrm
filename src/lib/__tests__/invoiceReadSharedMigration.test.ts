@@ -1,7 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AMOUNT_SEARCH_TOLERANCE } from '@/lib/roomCodeSearch';
+import { thanHamSong } from '../../../scripts/lib/than-ham-song.mjs';
 
 // Hàm đọc hoá đơn dùng chung (chủ chốt 17/10/2026): danh sách + thẻ thống kê của /invoices.
 // Một PGlite cho cả file; mỗi ca chạy trong BEGIN … ROLLBACK. Migration nạp HAI lượt (idempotent).
@@ -11,6 +12,9 @@ const migrationSql = readFileSync(MIGRATION, 'utf8');
 // đã kéo sang hoá đơn gánh còn mở. Nạp SAU bản 17/10, hai lượt.
 const OUTSTANDING_MIGRATION = 'supabase/migrations/20261021183549_invoice_effective_outstanding_v1.sql';
 const outstandingSql = readFileSync(OUTSTANDING_MIGRATION, 'utf8');
+const breakdownFile = readdirSync('supabase/migrations').find(file => file.endsWith('_invoice_breakdown_active_payments.sql'));
+if (!breakdownFile) throw new Error('Thiếu migration đối chiếu tiền thối và cọc');
+const breakdownSql = readFileSync(`supabase/migrations/${breakdownFile}`, 'utf8');
 
 const u = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 const ORG_A = 'aaaa0000-0000-4000-8000-0000000000a1';
@@ -256,6 +260,20 @@ beforeAll(async () => {
   await db.exec(migrationSql);
   await db.exec(outstandingSql);
   await db.exec(outstandingSql);
+  await db.exec(`
+    CREATE TABLE accounts(id uuid PRIMARY KEY, name text);
+    ALTER TABLE contracts ADD COLUMN total_deposit numeric, ADD COLUMN deposit_paid numeric,
+      ADD COLUMN deposit_remaining numeric, ADD COLUMN deposit_debt_mode text;
+    ALTER TABLE income_expenses ADD COLUMN contract_id uuid, ADD COLUMN account_id uuid,
+      ADD COLUMN change_account_id uuid, ADD COLUMN code text, ADD COLUMN notes text,
+      ADD COLUMN creator_name text, ADD COLUMN payer_name text;
+    CREATE FUNCTION public.has_full_building_scope() RETURNS boolean LANGUAGE sql STABLE AS $$ SELECT false $$;
+  `);
+  for (const fn of ['public.get_change_breakdown_v2', 'public.get_deposit_breakdown_v2']) {
+    await db.exec(thanHamSong(fn, { truoc: breakdownFile }).sql);
+    await db.exec(`REVOKE EXECUTE ON FUNCTION ${fn} FROM PUBLIC; GRANT EXECUTE ON FUNCTION ${fn} TO authenticated;`);
+  }
+  await db.exec(breakdownSql);
 }, 60_000);
 
 afterAll(async () => { await db.close(); });
@@ -313,6 +331,37 @@ async function stats(uid: string | null, args: Record<string, unknown> = {}) {
   expect(res.rows).toHaveLength(1);
   return Object.fromEntries(Object.entries(res.rows[0]).map(([k, v]) => [k, Number(v)]));
 }
+
+async function expectBreakdowns(month: string, rooms: string[] | null, status: string | null = null) {
+  const card = await stats(OWNER, { p_billing_month: month, p_room_ids: rooms, p_status: status });
+  await db.exec('SET LOCAL ROLE authenticated');
+  try {
+    const result = await db.query<{ change_total: number; deposit_total: number }>(`
+      WITH scope AS (SELECT unnest(coalesce($2::uuid[], ARRAY[NULL::uuid])) AS id)
+      SELECT (SELECT coalesce(sum(c.change_amount),0)::int FROM scope s
+        CROSS JOIN LATERAL get_change_breakdown_v2(p_billing_month => $1, p_room_id => s.id,
+          p_status => $3::invoice_status) c) AS change_total,
+        (SELECT coalesce(sum(d.amount),0)::int FROM get_deposit_breakdown_v2(p_billing_month => $1) d
+          WHERE $2::uuid[] IS NULL OR d.room_id = ANY($2::uuid[])) AS deposit_total
+    `, [month, toParam(rooms), status]);
+    expect(result.rows[0]).toEqual({ change_total: card.change_amount, deposit_total: card.deposit_collected });
+  } finally {
+    await db.exec('RESET ROLE').catch(() => undefined);
+  }
+}
+
+it('hai hộp nạp lại được, giữ quyền gọi và từ chối ghi đè thân lạ', async () => {
+  await tx(async () => {
+    await db.exec(breakdownSql);
+    const acl = await db.query(`SELECT proname FROM pg_proc WHERE proname IN ('get_change_breakdown_v2', 'get_deposit_breakdown_v2')
+      AND prosecdef AND proconfig = ARRAY['search_path=public'] AND has_function_privilege('authenticated', oid, 'EXECUTE')
+      AND NOT has_function_privilege('anon', oid, 'EXECUTE')`);
+    expect(acl.rows).toHaveLength(2);
+    const otherBody = thanHamSong('public.get_deposit_breakdown_v2', { truoc: breakdownFile }).sql;
+    await db.exec(otherBody.replace('dep.amount > 0', 'dep.amount > 1'));
+    await expect(db.exec(breakdownSql)).rejects.toMatchObject({ code: '55000' });
+  });
+});
 
 const ZERO_STATS = {
   total_amount: 0, total_paid: 0, total_remaining: 0, total_refunded: 0, total_count: 0, rent_amount: 0,
@@ -724,6 +773,11 @@ describe('invoice_statistics_v3', () => {
       expect(await stats(OWNER, { p_billing_month: '2026-10' })).toMatchObject({
         change_amount: 28000, deposit_collected: 3050000,
         total_collected: 825000, payment_tm: 500000, payment_tk: 300000, payment_tt: 0, payment_ct: 25000 });
+      await expectBreakdowns('2026-10', null);
+      await expectBreakdowns('2026-10', [R1]);
+      await expectBreakdowns('2026-10', [R1, R2, R3, RX]);
+      await expectBreakdowns('2026-09', [R1]);
+      await expectBreakdowns('2026-09', [R1], 'CANCELLED');
       expect(await ids(OWNER, { p_payment_method: 'CT' })).toEqual([I1]);
       const i1 = (await list(OWNER, { p_limit: 100 })).rows.find((r) => r.id === I1)!;
       expect(i1.active_payment_methods).toEqual(['CT']);

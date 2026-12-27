@@ -1,4 +1,5 @@
 import { useTerminationPricing } from "./TerminationPricing";
+import { moveOutRent } from '@/lib/contract-lifecycle/renewalRent';
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Trash2, Building2, Zap, Sparkles } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -74,7 +75,7 @@ export function TerminationExtraCharges({
 }: TerminationExtraChargesProps) {
   const { pricing, blocked, feedback } = useTerminationPricing(contract);
   const occupants = contract.contract_customers?.length || 1;
-  const rent = Number(contract.rent_price) || 0;
+  const rent = moveOutRent(contract, chargeDate);
   // Cơ sở prorate tháng: tiền phòng + nước (×số người nếu HĐ áp) + PDV (nếu áp).
   const proratedBase = useMemo(
     () =>

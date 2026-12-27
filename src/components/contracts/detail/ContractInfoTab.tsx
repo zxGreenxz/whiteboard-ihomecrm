@@ -10,6 +10,7 @@ import {
 import type { ContractServiceItem, ContractDepositVoucher } from './types';
 import { deriveFinanceQueryState } from '@/lib/financeQueryState';
 import { returnSummary } from './returnSummary';
+import { CustomerCreditRefund } from '@/components/invoices/CustomerCreditRefund';
 import { MoPhieu } from '@/components/thu-chi/MoPhieu';
 import { depositVoucherLabel, unpaidDeposit } from './depositVoucherLabel';
 import { ContractDetailRegion, type ContractDetailQueries } from './ContractDetailRegions';
@@ -69,6 +70,8 @@ export function ContractInfoTab({
 
   return (
     <>
+      <CustomerCreditRefund contractId={contract.id} contractStatus={contract.status}
+        buildingId={contract.room?.building_id ?? contract.room?.building?.id} />
       <div className="cd-card">
         <div className="cd-card-h">
           <span className="cd-card-t"><FileText size={16} />Thông tin hợp đồng</span>

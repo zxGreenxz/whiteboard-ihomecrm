@@ -91,7 +91,7 @@ const HD_COT = [
 const PHIEU_COT = [
   'id', 'code', 'organization_id', 'type', 'approval_status', 'posting_status',
   'posting_mode', 'deleted_at', 'reversal_of_income_expense_id', 'account_id',
-  'system_source', 'voucher_date', 'created_at',
+  'system_source', 'voucher_date', 'created_at', 'total_amount',
 ].join(', ');
 
 /** Lỗi đọc một nguồn PHỤ: ghi lại trạng thái, không làm sập cả dải. */
@@ -416,10 +416,18 @@ export function useContractLifecycle(a: ContractLifecycleArgs) {
               virtualAccountIds: soQuy.filter((s) => s.is_virtual).map((s) => s.id),
             });
 
+            const missingVouchers = new Set(bienMat);
+            const incompleteContracts = new Set(links
+              .filter(link => missingVouchers.has(link.income_expense_id))
+              .map(link => link.contract_id));
             depositByContract = new Map<string, DepositFigures>(
               // Mọi hợp đồng trong chuỗi đều phải có MỘT mục — kể cả khi không
               // có nguồn nào. Thiếu mục nghĩa là "chưa đọc", khác hẳn "bằng 0".
-              hdIds.map((id) => [id, summariseDeposit(nguon.get(id) ?? [], xacMinh)]),
+              hdIds.map((id) => {
+                const figures = summariseDeposit(nguon.get(id) ?? [], xacMinh);
+                if (incompleteContracts.has(id)) figures.hasUnreadLinkedVouchers = true;
+                return [id, figures];
+              }),
             );
           }
         }

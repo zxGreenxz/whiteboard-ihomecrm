@@ -4,11 +4,11 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { useState } from 'react';
 import ExcelInvoiceDialog from '../ExcelInvoiceDialog';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-const source = vi.hoisted(() => ({ load: vi.fn(), submit: vi.fn() }));
-vi.mock('@/integrations/supabase/client', () => ({ supabase: { rpc: async () => ({ data: {}, error: null }) } }));
+const source = vi.hoisted(() => ({ load: vi.fn(), submit: vi.fn(), services: vi.fn().mockReturnValue([]), rents: vi.fn().mockResolvedValue({ data: {}, error: null }) }));
+vi.mock('@/integrations/supabase/client', () => ({ supabase: { rpc: async (name: string) => name === 'contract_rents_for_month_v1' ? source.rents() : { data: {}, error: null } } }));
 vi.mock('@/hooks/invoices/useExcelInvoiceData', () => ({ fetchExcelInvoiceSource: source.load, fetchPreviousDebtForContract: vi.fn(), useSubmitExcelInvoices: () => ({ submit: source.submit, isPending: false }) }));
 vi.mock('@/hooks/useBuildings', () => ({ useBuildings: () => ({ data: [{ id: 'b1', name: 'Building' }] }) }));
-vi.mock('@/hooks/useBuildingServices', () => ({ useBuildingServices: () => ({ data: [], refetch: async () => ({ data: [] }), isLoading: false, isError: false }) }));
+vi.mock('@/hooks/useBuildingServices', () => ({ useBuildingServices: () => ({ data: source.services(), refetch: async () => ({ data: source.services() }), isLoading: false, isError: false }) }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock('@/components/ui/select', async (importOriginal) => {
  const actual = await importOriginal<typeof import('@/components/ui/select')>();
@@ -43,6 +43,67 @@ it('clears already loaded meter endpoints when the billing month changes', async
  fireEvent.click(screen.getByRole('button',{name:'Tải dữ liệu'}));await screen.findByText('SOURCE-MONTH-ROOM');
  fireEvent.change(month,{target:{value:'2027-01'}});
  expect(screen.queryByText('SOURCE-MONTH-ROOM')).toBeNull();
+});
+it.each(['load', 'rent-error'])('bỏ chỉ số cũ khi đổi kỳ trong lúc tải lại (%s)', async state => {
+  vi.stubGlobal('PointerEvent', MouseEvent);
+  HTMLElement.prototype.scrollIntoView = vi.fn();
+  HTMLElement.prototype.hasPointerCapture = vi.fn(() => false);
+  HTMLElement.prototype.releasePointerCapture = vi.fn();
+  const data = {
+    dupRoomNames: [], contracts: [{ id: 'c1', room_id: 'r1', room: { name: 'P201' }, rent_price: 1000000 }],
+    meterByRoom: new Map([['r1', 'meter-1']]), lastReading: new Map([['meter-1', 120]]),
+    creditByContract: new Map(), invoiceCountByContract: new Map(), previousDebtByContract: new Map(),
+  };
+  source.load.mockResolvedValue(data);
+  render(<QueryClientProvider client={new QueryClient()}><ExcelInvoiceDialog open onOpenChange={() => {}} /></QueryClientProvider>);
+  const month = document.querySelector<HTMLInputElement>('input[type="month"]')!;
+  fireEvent.change(month, { target: { value: '2026-12' } });
+  fireEvent.keyDown(screen.getAllByRole('combobox')[0], { key: 'ArrowDown' });
+  fireEvent.keyDown(screen.getByRole('option', { name: 'Building' }), { key: 'Enter' });
+  const load = screen.getByRole('button', { name: 'Tải dữ liệu' });
+  fireEvent.click(load);
+  fireEvent.change(await screen.findByLabelText('Chỉ số cuối phòng P201'), { target: { value: '170' } });
+
+  let finish!: (data: unknown) => void;
+  if (state === 'load') source.load.mockReturnValueOnce(new Promise(done => { finish = done; }));
+  else source.rents.mockResolvedValueOnce({ data: null, error: { code: 'PT409' } });
+  fireEvent.click(load);
+  if (state === 'rent-error') await screen.findByText('Chưa đọc được giá theo tháng, bấm tải lại');
+  expect(screen.getByText('Đang chờ dữ liệu lập hoá đơn.')).toBeTruthy();
+  expect((screen.getByLabelText('Chọn tất cả phòng có thể tích chung') as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.change(month, { target: { value: '2027-01' } });
+  if (state === 'load') await act(async () => finish(data));
+  expect(screen.queryByText('P201')).toBeNull();
+  expect(screen.getByText('Chưa tải dữ liệu.')).toBeTruthy();
+  expect((screen.getByRole('button', { name: 'Tạo 0 hoá đơn' }) as HTMLButtonElement).disabled).toBe(true);
+});
+it('dùng giá toà mới nhất nếu đổi trong lúc chờ tải phòng', async () => {
+  vi.stubGlobal('PointerEvent', MouseEvent);
+  HTMLElement.prototype.scrollIntoView = vi.fn();
+  HTMLElement.prototype.hasPointerCapture = vi.fn(() => false);
+  HTMLElement.prototype.releasePointerCapture = vi.fn();
+  const setRate = (unit_price: number) => source.services.mockReturnValue([{
+    is_active: true, service_id: 'pdv', service: { name: 'PDV', fee_type: 'TIEN_PHI_DICH_VU', unit_price },
+  }]);
+  let finish!: (data: unknown) => void;
+  source.load.mockReturnValueOnce(new Promise(done => { finish = done; }));
+  setRate(100000);
+  const client = new QueryClient();
+  const page = () => <QueryClientProvider client={client}><ExcelInvoiceDialog open onOpenChange={() => {}} /></QueryClientProvider>;
+  const view = render(page());
+  fireEvent.keyDown(screen.getAllByRole('combobox')[0], { key: 'ArrowDown' });
+  fireEvent.keyDown(screen.getByRole('option', { name: 'Building' }), { key: 'Enter' });
+  fireEvent.click(screen.getByRole('button', { name: 'Tải dữ liệu' }));
+  setRate(130000);
+  view.rerender(page());
+  await act(async () => finish({
+    dupRoomNames: [], contracts: [{ id: 'c1', room_id: 'r1', room: { name: 'P302' }, rent_price: 1000000 }],
+    meterByRoom: new Map(), lastReading: new Map(), creditByContract: new Map(),
+    invoiceCountByContract: new Map(), previousDebtByContract: new Map(),
+  }));
+  const fee = await screen.findByLabelText('Phí dịch vụ phòng P302') as HTMLInputElement;
+  expect(fee.value.replace(/\D/g, '')).toBe('130000');
+  source.services.mockReturnValue([]);
 });
 it('keeps batch receipts with their rows and explains locked rooms across batches, closing, reloading and month changes', async () => {
   vi.stubGlobal('PointerEvent', MouseEvent);

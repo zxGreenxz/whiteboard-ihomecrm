@@ -87,7 +87,7 @@ export function QuickFigure({ tileId, model, today, fee, onFee }: {
     switch (tileId) {
       case 'cho-thue':
       case 'no-cu': return !!model.trend?.length && <TileFormView id={tileId} form="cot-thang" model={model} size="rong" />;
-      case 'tien-quy': return !!model.groups?.length && <TileFormView id={tileId} form="so-quy" model={model} size="lon" />;
+      case 'tien-quy': return (!!model.groups?.length || !!model.landlord) && <TileFormView id={tileId} form="so-quy" model={model} size="lon" />;
       case 'loi-nhuan': return model.rows.length > 0 && <TileFormView id={tileId} form="thu-chi" model={model} size="rong" />;
       case 'mat-mang': return !!model.sites?.length && <TileFormView id={tileId} form="khoi-toa" model={model} size="rong" />;
       case 'luong':

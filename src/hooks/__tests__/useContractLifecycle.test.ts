@@ -272,6 +272,26 @@ describe('useContractLifecycle — nguồn và ranh giới', () => {
     expect(result.current.data?.target?.deposit?.grossCollected).toBe(4_500_000);
   });
 
+  it('phiếu bị ẩn của hợp đồng khác cùng phòng không đánh dấu thiếu cho hợp đồng đang xem', async () => {
+    napCaThat();
+    const other = '0c0c0c0c-0000-4000-8000-000000000002';
+    H.bang.set('lifecycle.contracts-room', [HOP_DONG, { ...HOP_DONG, id: other }]);
+    H.bang.set('lifecycle.deposit-links', [
+      { id: 'l2', organization_id: ORG, contract_id: other, income_expense_id: 'hidden' },
+    ]);
+    H.bang.set('lifecycle.deposit-linked', []);
+    const { result } = await chay();
+    expect(result.current.data?.status.deposit.kind).toBe('insufficient');
+    expect(result.current.data?.target?.deposit?.grossCollected).toBe(4_500_000);
+    expect(result.current.data?.target?.deposit?.hasUnreadLinkedVouchers).toBeFalsy();
+    const queries = H.chuoi.filter(q => q.bang === 'income_expenses');
+    expect(queries.length).toBeGreaterThanOrEqual(2);
+    for (const q of queries) {
+      const select = q.ops.find(([op]) => op === 'select');
+      expect(String(select?.[1][0]).split(/,\s*/)).toContain('total_amount');
+    }
+  });
+
   it('nguồn LIÊN KẾT bị RLS giấu ⇒ báo THIẾU NGUỒN, KHÔNG im lặng cộng thiếu', async () => {
     // `contract_deposit_links` mở theo `can_access_building` của phòng hợp đồng
     // (20260721090000:31-42), còn `income_expenses` đi policy hẹp hơn
@@ -286,6 +306,7 @@ describe('useContractLifecycle — nguồn và ranh giới', () => {
     expect(result.current.data?.status.deposit.kind).toBe('insufficient');
     const ly = (result.current.data?.status.deposit as { reason: string }).reason;
     expect(ly).toContain('1/1');
+    expect(result.current.data?.target?.deposit?.hasUnreadLinkedVouchers).toBe(true);
     // CÓ bằng chứng bị giữ lại (hỏi 1, nhận 0) ⇒ được phép nói là do quyền.
     expect(ly).toMatch(/quyền/i);
     // Số đọc được vẫn hiện, nhưng KHÔNG được coi là đã đủ.

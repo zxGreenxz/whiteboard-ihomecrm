@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { notifyCreditRefund } from '@/lib/customerCreditRefund';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import ExcelInvoiceDialog from './ExcelInvoiceDialog';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -35,14 +36,41 @@ it('recalculates support after loading while preserving manual discount, credit 
   await waitFor(() => expect(document.querySelector('input[value="170.000"]')).toBeTruthy());
   expect(screen.getByText('Room')).toBeTruthy();
 });
-async function loadNovember(onOpenChange = vi.fn()) {
-  render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><ExcelInvoiceDialog open onOpenChange={onOpenChange} /></QueryClientProvider>);
+async function loadNovember(onOpenChange = vi.fn(), client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+  render(<QueryClientProvider client={client}><ExcelInvoiceDialog open onOpenChange={onOpenChange} /></QueryClientProvider>);
   fireEvent.keyDown(screen.getAllByRole('combobox')[0], { key: 'ArrowDown' }); fireEvent.keyDown(screen.getByRole('option', { name: 'Building' }), { key: 'Enter' });
   fireEvent.change(document.querySelector('input[type="month"]')!, { target: { value: '2026-11' } });
   fireEvent.click(screen.getByRole('button', { name: 'Tải dữ liệu' }));
   await screen.findByText('Room');
   await waitFor(() => expect((screen.getByRole('button', { name: /Tạo \d+ hoá đơn/ }) as HTMLButtonElement).disabled).toBe(false));
 }
+it('Tải dữ liệu lần nữa trong một phút phải chờ giá tháng sau khi máy khác gia hạn', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } });
+  // Mở lại hộp với giá tháng còn nằm trong bộ nhớ của lượt trước.
+  client.setQueryData(['contract-invoice-rents', 'b1', '2026-11'], { c1: 4200000 });
+  const source = await api.load();
+  const before = { ...source.contracts[0], rent_price: 4500000 };
+  api.load.mockResolvedValue({ ...source, contracts: [before] });
+  await loadNovember(vi.fn(), client);
+  expect(document.querySelector('input[value="4.500.000"]')).toBeTruthy();
+  api.load.mockResolvedValue({ ...source, contracts: [{ ...before, rent_price: 4700000 }] });
+  let finish!: () => void;
+  api.rents.mockImplementation(async name => name === 'contract_rents_for_month_v1'
+    ? new Promise(resolve => { finish = () => resolve({ data: { c1: 4500000 }, error: null }); })
+    : { data: {}, error: null });
+  fireEvent.click(screen.getByRole('button', { name: 'Tải dữ liệu' }));
+  await waitFor(() => expect(finish).toBeTypeOf('function'));
+  expect(document.querySelector('input[value="4.700.000"]')).toBeNull();
+  expect((screen.getByRole('button', { name: /Tạo .* hoá đơn/ }) as HTMLButtonElement).disabled).toBe(true);
+  await act(async () => finish());
+  await waitFor(() => expect(document.querySelector('input[value="4.500.000"]')).toBeTruthy());
+  const create = screen.getByRole('button', { name: 'Tạo 1 hoá đơn' }) as HTMLButtonElement;
+  await waitFor(() => expect(create.disabled).toBe(false));
+  fireEvent.click(create);
+  await waitFor(() => expect(api.create).toHaveBeenCalledOnce());
+  expect(api.create.mock.calls[0][0].items).toContainEqual(expect.objectContaining({ type: 'RENT', unit_price: 4500000 }));
+});
+
 it('sửa giảm trừ theo giá và hỗ trợ đang hiển thị sau khi đổi kỳ có giá nhập tay', async () => {
   const source = await api.load();
   const contract = source.contracts[0];
@@ -72,13 +100,26 @@ it('reads one building/month rent map for multiple rooms and writes the combined
   api.load.mockResolvedValue({ ...source, contracts: [...source.contracts, { id: 'c2', room_id: 'r2', organization_id: 'org1', room: { name: 'Room 2' }, rent_price: 600000 }] });
   api.rents.mockResolvedValue({ data: { c1: 1750000 }, error: null });
   await loadNovember();
-  expect(api.rents.mock.calls).toEqual([['room_transfer_invoice_rents_v1', { p_building_id: 'b1', p_billing_month: '2026-11' }]]);
+  const args = { p_building_id: 'b1', p_billing_month: '2026-11' };
+  expect(api.rents.mock.calls).toEqual([['room_transfer_invoice_rents_v1', args], ['contract_rents_for_month_v1', args]]);
   expect(document.querySelector('input[value="1.750.000"]')).toBeTruthy();
   expect(document.querySelector('input[value="600.000"]')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: /Tạo 2 hoá đơn/ }));
   await waitFor(() => expect(api.create).toHaveBeenCalledTimes(2));
   const transferred = api.create.mock.calls.map(([invoice]) => invoice).find(invoice => invoice.contract_id === 'c1');
   expect(transferred.items.filter((item: { type: string }) => item.type === 'RENT')).toMatchObject([{ unit_price: 1750000 }]);
+});
+it('trả lại dư khi lập hàng loạt, giữ lịch hỗ trợ và phần giảm nhập tay', async () => {
+  await loadNovember();
+  fireEvent.change(document.querySelector('input[value="350.000"]')!, { target: { value: '400000' } });
+  act(() => notifyCreditRefund('c1'));
+  await waitFor(() => expect(document.querySelector('input[value="350.000"]')).toBeTruthy());
+  const submit = screen.getByRole('button', { name: /Tạo \d+ hoá đơn/ }) as HTMLButtonElement;
+  await waitFor(() => expect(submit.disabled).toBe(false));
+  fireEvent.click(submit);
+  await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
+  expect(api.create.mock.calls[0][0]).toMatchObject({ discount_amount: 350000, applied_credit: 0,
+    rent_support_context: { manual_discount_amount: '50000' } });
 });
 it('retains a manual rent for the current period and blocks the next period when its rent lookup fails', async () => {
   api.rents.mockResolvedValueOnce({ data: { c1: 1600000 }, error: null });
@@ -147,4 +188,35 @@ it('quotes support with the extra charge line while its description is still emp
   fireEvent.click(screen.getByRole('button', { name: /Tạo \d+ hoá đơn/ }));
   expect(api.toast).toHaveBeenCalledWith(expect.objectContaining({ title: 'Cần sửa cột Thu thêm' }));
   expect(api.create).not.toHaveBeenCalled();
+});
+
+it('đọc giá cũ theo tháng, cho sửa tay và dùng giá mới khi qua kỳ áp giá', async () => {
+  api.rents.mockImplementation(async (name, args) => ({
+    data: name === 'contract_rents_for_month_v1' && args.p_billing_month === '2026-11' ? { c1: 900000 } : {}, error: null,
+  }));
+  await loadNovember();
+  const rent = document.querySelector('input[value="900.000"]')!;
+  expect(rent).toBeTruthy();
+  fireEvent.change(rent, { target: { value: '880000' } });
+  expect(document.querySelector('input[value="880.000"]')).toBeTruthy();
+  await waitFor(() => expect((screen.getByRole('button', { name: /Tạo 1 hoá đơn/ }) as HTMLButtonElement).disabled).toBe(false));
+  fireEvent.change(document.querySelector('input[type="month"]')!, { target: { value: '2026-12' } });
+  await waitFor(() => expect(document.querySelector('input[value="1.000.000"]')).toBeTruthy());
+});
+it('PGRST202 dùng giá hợp đồng, lỗi máy chủ khoá tạo và nút tải lại lấy giá theo kỳ', async () => {
+  let code = 'PGRST202';
+  api.rents.mockImplementation(async name => name === 'contract_rents_for_month_v1'
+    ? code ? { data: null, error: { code } } : {data: {c1: 900000}, error: null}
+    : {data: {}, error: null});
+  await loadNovember();
+  expect(document.querySelector('input[value="1.000.000"]')).toBeTruthy();
+  code = '500';
+  fireEvent.change(document.querySelector('input[type="month"]')!, { target: { value: '2026-12' } });
+  await screen.findByText('Chưa đọc được giá theo tháng, bấm tải lại');
+  const submit = screen.getByRole('button', { name: /Tạo 1 hoá đơn/ }) as HTMLButtonElement;
+  expect(submit.disabled).toBe(true);
+  code = '';
+  fireEvent.click(screen.getByRole('button', {name:'Tải lại'}));
+  await waitFor(() => expect(submit.disabled).toBe(false));
+  expect(document.querySelector('input[value="900.000"]')).toBeTruthy();
 });

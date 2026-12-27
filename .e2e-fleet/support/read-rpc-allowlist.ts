@@ -59,7 +59,7 @@ const PAGES = {
     // Báo cáo công nợ không thu hồi trên trang hoá đơn (20261226022932).
     'invoice_loss_report_v1',
     'get_invoice_statistics_v2', 'invoice_active_payment_methods', 'invoice_payment_method_drilldown',
-    'get_customer_credit_balance_v1',
+    'get_customer_credit_balance_v1', 'contract_rents_for_month_v1',
     // Số còn hoàn được của hoá đơn thu vượt: src/lib/invoiceRefundable.ts.
     'invoice_refundable_v1',
   ],

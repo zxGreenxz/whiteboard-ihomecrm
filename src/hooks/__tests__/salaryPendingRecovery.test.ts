@@ -25,6 +25,8 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), info: vi.fn(), error: vi.f
 vi.mock('@/lib/rentSupportSalary', async original => ({ ...await original<typeof import('@/lib/rentSupportSalary')>(), salaryBridgeRequired: async () => false }));
 
 import type { SalManager } from '@/lib/managerSalary';
+import { salaryLockFailure, SalaryLockRejectedBeforePay, type SalaryLockBeforePayment } from '@/lib/salaryPayAndLock';
+import { salaryProfitFailure } from '@/lib/salaryProfit';
 import { useLockSalaryMonth, useSaveSalaryAdjustment, useUnlockSalaryMonth, type SaveAdjustmentInput } from '../useManagerSalary';
 import { useSalaryPayment, type SalaryPayMany, type SalaryPayOne } from '../useSalaryPayment';
 
@@ -56,13 +58,144 @@ const dongLuong = (id: string, name: string): SalManager => ({
   advance: 0, advanceItems: [], roomRentItems: [], roomRentInvoice: null, paid: 0,
   stats: { jobs: 0, repairs: 0, afterHour: 0, workdays: 20, streak: 0 }, trend: [], status: 'DRAFT', salaryMonthlyId: null, ledger: [],
 });
-const manLuong = () => renderHook(() => useSalaryPayment({ periodMonth: PERIOD, managers: [dongLuong(STAFF, 'Nhân viên mẫu'), dongLuong(NGUOI_KHAC, 'Người thứ hai')] })).result.current;
+const manLuong = (lockBeforePay?: SalaryLockBeforePayment) => renderHook(() => useSalaryPayment({
+  periodMonth: PERIOD, managers: [dongLuong(STAFF, 'Nhân viên mẫu'), dongLuong(NGUOI_KHAC, 'Người thứ hai')], lockBeforePay,
+})).result.current;
 const noiTra = { cashbookId: 'so-a', paidOn: '2026-11-05', attachmentUrls: ['kho/anh-1.jpg'], note: '' };
 const traMotNguoi = (over: Partial<SalaryPayOne> = {}) => manLuong().payOne({ ...noiTra, staffId: STAFF, staffName: 'Nhân viên mẫu', amount: 4_000_000, ...over });
 const traNhieuNguoi = (over: Partial<SalaryPayMany> = {}) => manLuong().payMany({
   ...noiTra, rows: [{ staffId: STAFF, staffName: 'Nhân viên mẫu', amount: 4_000_000 }, { staffId: NGUOI_KHAC, staffName: 'Người thứ hai', amount: 3_000_000 }], ...over,
 });
 const lanTra = () => calls('thu_chi_tra_luong_v1').map(call => call.args.input as Row);
+
+const amountOnLockedSalary = (takehome: number) => ({ takehome, gross: takehome, autoSum: 0, adjSum: 0, bonus: 0 });
+
+describe('Trả và chốt theo người', () => {
+  const payment = { ...noiTra, staffId: STAFF, staffName: 'Nhân viên mẫu', amount: 4_000_000 };
+
+  it('chốt đúng người rồi lấy dòng LOCKED và số đã trả mới trước khi chi', async () => {
+    moCuaTraLuong();
+    const original = dongLuong(STAFF, 'Nhân viên mẫu');
+    const locked = { ...original, status: 'LOCKED' as const, paid: 100_000, calc: amountOnLockedSalary(5_000_000) };
+    const readStaff = vi.fn().mockResolvedValueOnce(original).mockResolvedValueOnce(locked).mockResolvedValueOnce(locked);
+    const lockStaff = vi.fn(async () => { expect(lanTra()).toHaveLength(0); });
+    const salary = manLuong({ readStaff, lockStaff });
+
+    await salary.payOne(payment);
+    expect(lockStaff).toHaveBeenCalledWith(original);
+    expect(readStaff.mock.calls).toEqual([[STAFF], [STAFF]]);
+    expect(lanTra()[0]).toMatchObject({ staffId: STAFF, expectedPaid: 100_000, takeHome: 4_000_000 });
+
+    await salary.payOne({ ...payment, amount: 100_000 });
+    expect(lockStaff).toHaveBeenCalledTimes(1);
+  });
+
+  it('vượt số vừa chốt thì dừng trước khi tạo phiếu', async () => {
+    moCuaTraLuong();
+    const original = dongLuong(STAFF, 'Nhân viên mẫu');
+    const lockStaff = vi.fn();
+    const readStaff = vi.fn().mockResolvedValueOnce(original)
+      .mockResolvedValueOnce({ ...original, status: 'LOCKED', calc: amountOnLockedSalary(3_950_000) });
+    await expect(manLuong({ readStaff, lockStaff }).payOne(payment)).rejects.toThrow(/3.950.000/);
+    expect(lockStaff).toHaveBeenCalledTimes(1);
+    expect(lanTra()).toHaveLength(0);
+  });
+
+  it('lượt chốt bị từ chối không chi trừ khi người dùng chọn trả chưa chốt', async () => {
+    moCuaTraLuong();
+    const lockStaff = vi.fn().mockRejectedValue({ code: '55000', message: 'Phải CHỐT LỢI NHUẬN tháng 10/2026 trước khi chốt lương (phần đầu tư trong lương lấy từ đó)' });
+    const salary = manLuong({ readStaff: async () => dongLuong(STAFF, 'Nhân viên mẫu'), lockStaff });
+    await expect(salary.payOne(payment)).rejects.toBeInstanceOf(SalaryLockRejectedBeforePay);
+    expect(lanTra()).toHaveLength(0);
+    await salary.payOne({ ...payment, withoutLock: true });
+    expect(lockStaff).toHaveBeenCalledTimes(1);
+    expect(lanTra()).toHaveLength(1);
+  });
+
+  it.each([
+    ['55000', 'Hoa hồng của PC-MAU vừa đổi cách trả, bảng lương đang mở là bản cũ. Tải lại bảng lương rồi chốt lại.'],
+    ['55000', 'Phiếu hoa hồng PC-MAU đã tính vào lương kỳ 09/2026 của người khác — không tính lần nữa'],
+    ['55000', 'Các phiếu hoa hồng sau CHƯA CHỌN SỔ QUỸ — bổ sung rồi mới chốt được: PC-MAU'],
+    ['22023', 'Phiếu hoa hồng PC-MAU đã huỷ / xoá — không tính vào lương'],
+  ])('giữ nguyên câu của lệnh chốt và mã phiếu %s %s', (code, message) => {
+    expect(new SalaryLockRejectedBeforePay({ code, message }).message).toBe(message);
+  });
+
+  it.each([
+    ['22023', 'Phiếu hoa hồng', 'không thuộc công ty của quản lý'],
+    ['22023', 'Phiếu hoa hồng', 'đã huỷ / xoá — không tính vào lương'],
+    ['22023', 'Phiếu', 'không có hạng mục hoa hồng trong kỳ 10/2026 — không tính vào lương kỳ này'],
+    ['22023', 'Phiếu hoa hồng', 'đã gán cho quản lý khác — không tính vào lương người này'],
+    ['55000', 'Phiếu hoa hồng', 'đã tính vào lương kỳ 09/2026 của người khác — không tính lần nữa'],
+  ])('chốt kỳ và trả kèm chốt dùng số phiếu khi máy chủ trả mã nội bộ %s %s %s', async (code, prefix, reason) => {
+    const voucherId = '33333333-3333-4333-8333-333333333333';
+    const error = { code, message: `${prefix} ${voucherId} ${reason}` };
+    const other = dongLuong(NGUOI_KHAC, 'Người thứ hai');
+    const current = dongLuong(STAFF, 'Nhân viên mẫu');
+    current.commissionItems = [{ voucherId, code: 'PC-MAU', amount: 100000, label: 'Mẫu', approved: true }];
+    const expected = `Phiếu hoa hồng PC-MAU ${reason}`;
+    expect(salaryLockFailure(error, [other, current])).toMatchObject({ message: expected });
+    expect(salaryLockFailure(error, [other])).toMatchObject({ message: `Một phiếu hoa hồng ${reason}` });
+    const salary = manLuong({ readStaff: async () => current, lockStaff: vi.fn().mockRejectedValue(error) });
+    await expect(salary.payOne(payment)).rejects.toThrow(expected);
+    expect(lanTra()).toHaveLength(0);
+  });
+
+  it('chốt kỳ giữ nguyên lỗi chưa rõ kết quả', () => {
+    const error = { code: '57014', message: 'canceling statement due to statement timeout' };
+    expect(salaryLockFailure(error, [])).toBe(error);
+  });
+
+  it.each(['SALARY_SOURCE_MISSING', 'SALARY_SOURCE_CHANGED', 'SALARY_SOURCE_LOCKED', 'SALARY_PERIOD_LOCKED',
+    'SALARY_TOTAL_CHANGED', 'SALARY_SNAPSHOT_MISSING'])('giải thích cách xử lý %s', message => {
+    expect(new SalaryLockRejectedBeforePay({ code: 'PT409', message }).message).toMatch(/Tải lại bảng lương|Đối chiếu kỳ đã chốt/);
+  });
+
+  it.each(['một người', 'hàng loạt'])('chưa từng chốt lợi nhuận thì không đóng băng, chốt hay chi khi trả %s', async kind => {
+    const lockStaff = vi.fn();
+    const readStaff = async (id: string) => ({ ...dongLuong(id, id), investmentLocked: false,
+      profit: { settledByMarker: false } as NonNullable<SalManager['profit']> });
+    const salary = manLuong({ readStaff, lockStaff });
+    const result = kind === 'một người' ? salary.payOne(payment)
+      : salary.payMany({ ...noiTra, rows: [payment, { ...payment, staffId: NGUOI_KHAC, staffName: 'Người thứ hai' }] });
+    await expect(result).rejects.toThrow(/Chưa chốt lợi nhuận tháng 10\/2026 nên lương chưa có phần lợi nhuận/);
+    if (kind === 'một người') await expect(result).rejects.toBeInstanceOf(SalaryLockRejectedBeforePay);
+    expect(lockStaff).not.toHaveBeenCalled();
+    expect(lanTra()).toHaveLength(0);
+  });
+
+  it.each(['đọc', 'đóng băng'])('mất mạng khi %s thì không cho bỏ qua chốt', async stage => {
+    const error = new TypeError('Failed to fetch');
+    const lockStaff = vi.fn().mockRejectedValue(salaryProfitFailure(error, 'salary_freeze', 'Mẫu'));
+    const readStaff = async () => {
+      if (stage === 'đọc') throw error;
+      return dongLuong(STAFF, 'Mẫu');
+    };
+    const result = manLuong({ readStaff, lockStaff }).payOne(payment);
+    await expect(result).rejects.not.toBeInstanceOf(SalaryLockRejectedBeforePay);
+    await expect(result).rejects.toMatchObject({ outcome: 'failure', message: expect.stringContaining(
+      stage === 'đọc' ? 'Chưa tải được bảng lương mới. Chưa chốt và chưa chi. Bấm lại.' : 'Thử lại') });
+    expect(lanTra()).toHaveLength(0);
+  });
+
+  it('trả hàng loạt chốt riêng từng người và báo phần còn vướng', async () => {
+    moCuaTraLuong();
+    const locked = new Set<string>();
+    const readStaff = async (staffId: string): Promise<SalManager> => {
+      const shown = dongLuong(staffId, staffId === STAFF ? 'Nhân viên mẫu' : 'Người thứ hai');
+      return locked.has(staffId) ? { ...shown, status: 'LOCKED', calc: amountOnLockedSalary(5_000_000) } : shown;
+    };
+    const lockStaff = vi.fn(async (m: SalManager) => {
+      if (m.id === NGUOI_KHAC) throw { code: '55000', message: 'Hoa hồng chưa chi từ sổ quỹ và chưa chuyển sang trả qua lương: PC-MAU. Chọn cách trả cho từng phiếu rồi chốt lương.' };
+      locked.add(m.id);
+    });
+    await expect(manLuong({ readStaff, lockStaff }).payMany({
+      ...noiTra, rows: [payment, { staffId: NGUOI_KHAC, staffName: 'Người thứ hai', amount: 3_000_000 }],
+    })).rejects.toMatchObject({ outcome: 'partial', message: expect.stringContaining('Người thứ hai') });
+    expect(lockStaff.mock.calls.map(([m]) => m.id)).toEqual([STAFF, NGUOI_KHAC]);
+    expect(lanTra().map(row => row.staffId)).toEqual([STAFF]);
+  });
+});
 let phieuLuong: Row[] = [];
 /** Lập phiếu lương và chi trong một giao dịch: tra mã trước, mã đã xong thì trả đúng kết quả cũ. */
 function moCuaTraLuong() {
@@ -180,6 +313,19 @@ function installLock() {
 }
 
 describe('chốt tháng lương (lock_salary_month_v2, cách B)', () => {
+  it('dấu chốt chưa rõ của một người giữ đúng mã khi thử lại và không dùng cho người khác', async () => {
+    const writes = installLock();
+    const first = { ...lockArgs, managers: [dongLuong(STAFF, 'Nhân viên mẫu')], individual: true };
+    const second = { ...lockArgs, managers: [dongLuong(NGUOI_KHAC, 'Người thứ hai')], individual: true };
+    io.server.failNext('lock_salary_month_v2', 'rpc', 'drop-after');
+    await expect(run(useLockSalaryMonth())(first)).rejects.toMatchObject({ outcome: 'unknown' });
+    await expect(run(useLockSalaryMonth())(second)).resolves.toEqual({ count: 0 });
+    await expect(run(useLockSalaryMonth())(first)).resolves.toEqual({ count: 0 });
+    const keys = keysOf('lock_salary_month_v2');
+    expect(keys[0]).toBe(keys[2]);
+    expect(keys[0]).not.toBe(keys[1]);
+    expect(writes()).toBe(2);
+  });
   it('lệnh không tới máy chủ: gửi lại ngay đúng mã cũ', async () => {
     const writes = installLock();
     io.server.failNext('lock_salary_month_v2', 'rpc', 'drop-before');
@@ -233,6 +379,17 @@ function installUnlock() {
 }
 
 describe('mở khoá tháng lương (cách C: đọc trạng thái tháng)', () => {
+  it('mở khoá riêng giữ nguyên tiền đã trả và kỳ của người khác', async () => {
+    installUnlock();
+    io.server.rows.salary_monthly[0].paid = 2_000_000;
+    io.server.rows.salary_monthly.push({ id: 'sm2', staff_id: NGUOI_KHAC, period_month: PERIOD, status: 'LOCKED', paid: 1_000_000 });
+    await expect(run(useUnlockSalaryMonth())({ ...unlockArgs, individual: true })).resolves.toEqual({ count: 1 });
+    expect(calls('unlock_salary_month_v2')[0].args.p_staff_ids).toEqual([STAFF]);
+    expect(io.server.rows.salary_monthly).toMatchObject([
+      { staff_id: STAFF, status: 'DRAFT', paid: 2_000_000 },
+      { staff_id: NGUOI_KHAC, status: 'LOCKED', paid: 1_000_000 },
+    ]);
+  });
   it('lệnh không tới máy chủ: tháng còn khoá ⇒ gửi lại ngay đúng mã cũ', async () => {
     const writes = installUnlock();
     io.server.failNext('unlock_salary_month_v2', 'rpc', 'drop-before');

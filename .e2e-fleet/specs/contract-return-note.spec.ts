@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { createServer, transformWithEsbuild, type ViteDevServer } from 'vite';
+import { createServer, optimizeDeps, transformWithEsbuild, type ViteDevServer } from 'vite';
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -67,7 +67,15 @@ test.beforeAll(async () => {
     `,
     '@/contexts/OrganizationContext': `export const useOrganization=()=>({selectedOrganizationId:'${ORG_ID}'});`,
     '@/hooks/useMyPermissions': 'export const useMyPermissions=()=>({data:{contracts:{view:true,terminate:true,edit:false}}});',
-    '@/hooks/useContracts': 'const data=[]; export const useUnpaidInvoices=()=>({data});',
+    '@/hooks/useContracts': `
+      const data=[];
+      export const useUnpaidInvoices=()=>({data});
+      const contract=${JSON.stringify(contract)};
+      export const useContract=(id)=>{
+        if (id !== contract.id) throw new Error('Unexpected contract in return-note fixture');
+        return {data:contract,refetch:async()=>({data:contract,isError:false})};
+      };
+    `,
     '@/hooks/useInvoices': 'export const useExcessAmount=()=>({data:0});',
     '@/hooks/useAccounts': 'const data=[]; export const useAccounts=()=>({data});',
     '@/hooks/useMeters': 'const data=[]; export const useMeters=()=>({data,isPending:false,isError:false});',
@@ -78,7 +86,7 @@ test.beforeAll(async () => {
   };
   server = await createServer({
     configFile: false, root, cacheDir: path.join(root, 'node_modules/.vite-return-note-browser'),
-    optimizeDeps: { noDiscovery: true, include: [
+    optimizeDeps: { noDiscovery: true, entries: [], include: [
       'react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom', 'react-dom/client',
       'react-router-dom', 'react-hook-form', '@hookform/resolvers/zod', 'zod', 'lucide-react',
       'sonner', '@supabase/supabase-js', '@tanstack/react-query', '@radix-ui/react-dialog',
@@ -114,6 +122,8 @@ test.beforeAll(async () => {
       },
     }], server: { host: '127.0.0.1', port: 0, watch: null, hmr: false },
   });
+  // Finish the cold dependency build before the first page requests versioned modules.
+  await optimizeDeps(server.config);
   await server.listen();
   const address = server.httpServer!.address();
   if (!address || typeof address === 'string') throw new Error('Missing fixture port');
@@ -216,6 +226,12 @@ test.beforeEach(async ({ page }) => {
       expect(request.postDataJSON()).toMatchObject({ action: 'rpc', organizationId: ORG_ID, rpcAction: 'resolveBilling',
         payload: { contractId: CONTRACT_ID, purpose: 'MOVE_OUT' } });
       return route.fulfill({ json: { meters: [] } });
+    }
+    // Hợp đồng thử chưa từng gia hạn. Bước quyết toán đọc giá qua hook thật.
+    if (url.origin === base && url.pathname === '/rest/v1/contract_extensions' && request.method() === 'GET') {
+      expect(url.searchParams.getAll('contract_id')).toEqual([`eq.${CONTRACT_ID}`]);
+      expect(url.searchParams.getAll('status')).toEqual(['eq.COMPLETED']);
+      return route.fulfill({ json: [] });
     }
     if (url.origin === base && url.pathname === '/rest/v1/meters' && request.method() === 'GET') {
       return route.fulfill({ json: [] });

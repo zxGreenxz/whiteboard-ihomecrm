@@ -265,7 +265,8 @@ const CompanyNotificationBell = () => {
                       )}
 
                       {/* Content */}
-                      <p className="text-sm text-gray-700 line-clamp-2">
+                      <p className={cn("text-sm text-gray-700", notification.metadata?.merged === true
+                        ? "whitespace-pre-wrap break-words" : "line-clamp-2")}>
                         {notification.content}
                       </p>
 

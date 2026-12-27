@@ -29,7 +29,7 @@ export function useRoomResize(ref: RefObject<Element>, mounted: boolean, onResiz
  * cỡ chữ hay cỡ màn nào. Không hiện hết thì chừa chỗ cho phần «và N nữa»: một dòng riêng, hoặc một mục (`restIsItem`).
  * `guess` dùng khi ô tự cao theo nội dung.
  */
-export function useFit<T extends HTMLElement>(total: number, guess: number, restIsItem = false): { ref: RefObject<T>; count: number } {
+export function useFit<T extends HTMLElement>(total: number, guess: number, restIsItem = false, hasLandlord = false): { ref: RefObject<T>; count: number } {
   const ref = useRef<T>(null);
   const [count, setCount] = useState(guess);
   // Mục cao nhất từng thấy ở bề ngang này. Không cho giảm, nếu không số mục sẽ nhảy qua nhảy lại giữa hai lần đo.
@@ -53,11 +53,13 @@ export function useFit<T extends HTMLElement>(total: number, guess: number, rest
     const height = Math.max(1, seen, ...items.map((item) => item.offsetHeight));
     tallest.current = { width: form.clientWidth, height };
     const rowsIn = (space: number) => Math.max(1, Math.floor((space + gap) / (height + gap)));
-    const room = rowsIn(form.clientHeight) * columns;
+    const label = hasLandlord ? form.querySelector<HTMLElement>('.bc-landlord') : null;
+    const available = form.clientHeight - (label ? label.offsetHeight + (parseFloat(getComputedStyle(label).marginBottom) || 0) : 0);
+    const room = rowsIn(available) * columns;
     if (total <= room) setCount(total);
-    else setCount(Math.max(1, restIsItem ? room - 1 : rowsIn(form.clientHeight - REST_LINE - gap) * columns));
+    else setCount(Math.max(1, restIsItem ? room - 1 : rowsIn(available - REST_LINE - gap) * columns));
     // `count`: mục vừa thêm có thể cao hơn các mục trước, phải đo lại; `turn`: ô vừa đổi cỡ.
-  }, [count, guess, restIsItem, total, turn]);
+  }, [count, guess, hasLandlord, restIsItem, total, turn]);
 
   return { ref, count: Math.min(count, total) };
 }

@@ -229,7 +229,7 @@ beforeAll(async () => {
       verified_by uuid, verified_by_name text, verified_note text, posting_mode text, posting_status text,
       review_state text, approval_version bigint NOT NULL DEFAULT 1, posting_version bigint NOT NULL DEFAULT 0,
       active_posting_id_v2 uuid, posting_id uuid, reversed_by_posting_id uuid, posted_at_v2 timestamptz,
-      cancellation_kind text);
+      cancellation_kind text, profit_recognition_month date);
     CREATE TABLE public.income_expense_items(id uuid PRIMARY KEY DEFAULT gen_random_uuid(), income_expense_id uuid,
       amount numeric, unit_price numeric DEFAULT 0, quantity numeric DEFAULT 1, accounting_class text DEFAULT 'PNL',
       income_expense_type_id uuid, start_date date, end_date date, description text);

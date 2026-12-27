@@ -7,6 +7,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({
+  split: 'none' as 'none' | 'ok' | 'failed' | 'stale',
   route: 'LEGACY' as string,
   ledgerError: null as unknown,
   /** Vị thế (R1): 'ok' | 'pending' | lỗi đọc. */
@@ -41,7 +42,9 @@ vi.mock('@/hooks/useShareholderProfit', async () => {
   const lib = await vi.importActual<typeof import('@/lib/shareholderProfit')>('@/lib/shareholderProfit');
   return {
     computeShareholderSummary: lib.computeShareholderSummary,
-    useProfitMonthly: () => ok([]),
+    useProfitMonthly: () => ok(m.split === 'none' ? [] : [{ building_id: 'b1', period_month: '2026-09-01',
+      adjusted_profit: 64_000_000, management_salary: 0, unallocated_profit: 64_000_000,
+      unallocated_disposition: 'RETAINED_EARNINGS', status: 'LOCKED' }]),
     useProfitAllocations: () => ok([{ shareholder_id: 's1', building_id: 'b1', period_month: '2026-09-01', amount: 7_000, percent: 50 }]),
     // Cách tính cũ: đã ứng 3.000 ⇒ còn phải trả 4.000 (khác hẳn số sổ tổng bên dưới).
     useShareholderDistributions: () => ok([{ shareholder_id: 's1', total_amount: 3_000 }]),
@@ -113,7 +116,32 @@ import ProfitOverviewTab from '../ProfitOverviewTab';
 const rowOf = (id: string) => screen.getByTestId(`ledger-row-${id}`);
 const chiOf = (id: string) => within(rowOf(id)).queryByRole('button', { name: 'Chi' }) as HTMLButtonElement | null;
 
+vi.mock('@/hooks/useLandlordSettlement', () => ({
+  useLandlordIhomeProfit: (from: string | null, to: string | null) => ({
+    isError: m.split === 'failed' || m.split === 'stale',
+    data: m.split === 'failed' ? undefined : from === '2026-09-01' && to === from ? [{ building_id: 'b1', period_month: from, status: 'CLOSED',
+      profit: 64_000_000, manager_share: 9_600_000, landlord_share: 54_400_000 }] : [],
+  }),
+}));
+
+it.each(['ok', 'stale'] as const)('tách phần công ty và giữ hộ chủ nhà theo tháng đã khoá khi có dữ liệu %s', state => {
+  m.split = state;
+  render(<ProfitOverviewTab />);
+  const kpi = screen.getByText('Giữ lại công ty (luỹ kế)').parentElement!;
+  expect(kpi.textContent).toContain('Giữ hộ chủ nhà');
+  expect(kpi.textContent).toMatch(/9[.,]6/);
+  expect(kpi.textContent).toMatch(/54[.,]4/);
+  expect(screen.queryByText('Chưa tách được tiền chủ nhà')).toBeNull();
+});
+
+it('lỗi tải không coi cả số giữ lại là tiền công ty', () => {
+  m.split = 'failed';
+  render(<ProfitOverviewTab />);
+  expect(screen.getByText('Chưa tách được tiền chủ nhà')).toBeTruthy();
+});
+
 beforeEach(() => {
+  m.split = 'none';
   m.memberType = 'OWNER';
   m.route = 'LEGACY';
   m.ledgerError = null;

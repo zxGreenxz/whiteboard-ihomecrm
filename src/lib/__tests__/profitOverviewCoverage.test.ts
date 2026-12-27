@@ -249,6 +249,42 @@ describe('chữ hiển thị', () => {
 });
 
 describe('splitLockedProfit (F21)', () => {
+  it.each([
+    ['RETAINED_EARNINGS', 640, 0, 0, 0, 96, 544],
+    ['RETAINED_EARNINGS', 96, 0, 0, 0, 96, 0],
+    ['LEGACY_RETAINED_UNALLOCATED', 590, 50, 0, 0, 46, 544],
+    ['RETAINED_EARNINGS', 440, 0, 200, 0, 0, 440],
+    ['RETAINED_EARNINGS', 610, 0, 0, 30, 66, 544],
+    ['CARRY_FORWARD', 640, 0, 0, 0, 0, 0],
+    [null, 640, 0, 0, 0, 0, 0],
+  ] as const)('giữ hộ trong %s khi còn %i, lương %i, cổ đông %i, quỹ %i',
+    (disposition, left, salary, allocated, pool, company, held) => {
+      const s = splitLockedProfit([{
+        status: 'LOCKED', building_id: 'a', period_month: '2026-11-01', management_salary: salary,
+        shareholder_allocated_amount: allocated, house_pool_amount: pool, adjusted_profit: left + salary + allocated + pool,
+        unallocated_profit: left, unallocated_disposition: disposition,
+      }], [{ building_id: 'a', period_month: '2026-11-01', status: 'CLOSED', profit: 640, manager_share: 96, landlord_share: 544 }]);
+      expect(s.heldForLandlord).toBe(held);
+      expect(s.retained + s.legacyRetained).toBe(company);
+      expect(s.unexplained).toBe(0);
+      if (held) {
+        expect(lockedSplitTitle(s, String)).toContain(`giữ hộ chủ nhà ${held}`);
+        expect(retainedKpiSub(s, String)).toContain(`Giữ hộ chủ nhà ${held}`);
+      }
+    });
+
+  it('đúng toà, đúng tháng, không giữ hộ âm và giữ nguyên kỳ trước thoả thuận', () => {
+    const match = { building_id: 'a', period_month: '2026-11-01' };
+    const s = splitLockedProfit([{ ...match, status: 'LOCKED', management_salary: 0,
+      adjusted_profit: -10, unallocated_profit: -10, unallocated_disposition: 'RETAINED_EARNINGS' }],
+    [{ ...match, status: 'OPEN', profit: -10, manager_share: 0, landlord_share: -10 }]);
+    expect(s).toMatchObject({ retained: -10, heldForLandlord: 0 });
+    const old = splitLockedProfit([{ ...match, status: 'LOCKED', management_salary: 0,
+      adjusted_profit: 100, unallocated_profit: 100, unallocated_disposition: 'RETAINED_EARNINGS' }],
+    [{ ...match, period_month: '2026-12-01', status: 'OPEN', profit: 100, manager_share: 20, landlord_share: 80 },
+      { ...match, building_id: 'b', status: 'CLOSED', profit: 100, manager_share: 20, landlord_share: 80 }]);
+    expect(old).toMatchObject({ retained: 100, heldForLandlord: 0 });
+  });
   const rows: LockedSplitRow[] = [
     { status: 'LOCKED', adjusted_profit: 1000, management_salary: 100, shareholder_allocated_amount: 500, unallocated_profit: 400, unallocated_disposition: 'RETAINED_EARNINGS' },
     { status: 'LOCKED', adjusted_profit: 300, management_salary: 0, shareholder_allocated_amount: 100, unallocated_profit: 200, unallocated_disposition: 'LEGACY_RETAINED_UNALLOCATED' },

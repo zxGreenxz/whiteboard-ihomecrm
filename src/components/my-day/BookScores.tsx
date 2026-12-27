@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { dateLabel, timeLabel, vnToday, type Book } from "@/lib/workBook";
+import { workEvidenceLabels } from "@/lib/workEvidenceLabels";
 import { box, btn, input, muted, primary, type Controls } from "./bookControls";
 
 const choices: Record<string, string> = {
@@ -11,15 +12,6 @@ const choices: Record<string, string> = {
   private: "Việc riêng",
 };
 const categories: Record<string, string> = { ...choices, work: "Có ghi nhận", gap: "Chưa rõ" };
-const proof: Record<string, string> = {
-  call: "Cuộc gọi",
-  job_done: "Xong việc",
-  inspection: "Kiểm tra nhà",
-  cash: "Thu tiền",
-  gps: "Vị trí",
-  checkin: "Điểm danh",
-  crm_action: "Thao tác CRM",
-};
 const isLocked = (b: Book) => b.week_locked ?? b.scores.some((s) => s.day === b.day && s.locked);
 
 function Gap({ g, c }: { g: Book["gaps"][number]; c: Controls }) {
@@ -153,7 +145,7 @@ export function Timeline({ c }: { c: Controls }) {
           <div>
             <b>{categories[x.explanation ?? x.kind]}</b>
             <p className={muted}>
-              {Array.from(new Set(x.proof?.map((k) => proof[k] ?? "Hoạt động CRM"))).join(" · ")}{" "}
+              {Array.from(new Set(x.proof?.map((k) => workEvidenceLabels[k] ?? "Hoạt động CRM"))).join(" · ")}{" "}
               {x.detail}
             </p>
           </div>

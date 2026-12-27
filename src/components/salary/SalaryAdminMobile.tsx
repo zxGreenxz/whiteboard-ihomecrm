@@ -1,6 +1,7 @@
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import { SlowNotice, useSlowFlag } from '@/components/loading/LoadingState';
 import { useSalaryFormFeedback } from "./useSalaryFormFeedback";
+import { useSalaryPayLockFeedback } from "./useSalaryPayLockFeedback";
 // Tab "Quản trị viên" — bản MOBILE (QUEST). Import từ thiết kế claude.ai/design
 // "Bảng lương quản lý - Mobile.dc.html": theme tối tím-vàng, 4 tab dưới đáy
 // (Lương / Cá nhân / Bảng kê / Cấu hình). DÙNG CHUNG dữ liệu + callback với bản
@@ -54,6 +55,9 @@ interface AdminMobileProps {
   /** Câu báo đang xem số cũ vì lượt tải lại hỏng, kèm nút Tải lại. */
   notice?: React.ReactNode;
   canLock: boolean;
+  canUnlock?: boolean;
+  canLockOnPay?: boolean;
+  onUnlockStaff?: (manager: SalManager) => void;
   canPay: boolean;
   canManageSalary: boolean;
   onSaveAdjustment: (staffId: string, payload: SalAdjustPayload) => Promise<unknown> | void;
@@ -517,13 +521,14 @@ function UnspentNote({ pending, nut, hop }: UnspentProps) {
   ))}</>;
 }
 
-function BreakdownSheet({ m, canPay, unspent, locked, onClose, onPay, onAdjust, onGoLog }: {
-  m: SalManager; canPay: boolean; unspent: UnspentProps; locked: boolean; onClose: () => void;
-  onPay: () => void; onAdjust: () => void; onGoLog: () => void;
+function BreakdownSheet({ m, canPay, unspent, onClose, onPay, onAdjust, onGoLog, onUnlockStaff }: {
+  m: SalManager; canPay: boolean; unspent: UnspentProps; onClose: () => void;
+  onPay: () => void; onAdjust: () => void; onGoLog: () => void; onUnlockStaff?: (manager: SalManager) => void;
 }) {
   const c = m.calc!;
   const t = avaTone(m);
   const remain = remainOf(m);
+  const staffLocked = m.status === "LOCKED";
   // Cổ đông: "ứng" của bảng đã gồm trừ tạm ứng lợi nhuận và phần đầu tư đã trả theo mốc — tách dòng.
   const { offset: profitOffset, marker: markerPaid } = profitDeductionsOf(m);
   const profitBlock = salaryProfitPayoutBlock(m);
@@ -538,6 +543,7 @@ function BreakdownSheet({ m, canPay, unspent, locked, onClose, onPay, onAdjust, 
         <div className="flex-1 min-w-0">
           <div className="text-[15px] font-extrabold text-[#EDEAF7] truncate">{m.short}{m.alias ? ` · ${m.alias}` : ""}</div>
           <div className="text-[11px] text-[#9A8FC4]">{m.role} · {m.workdays} công</div>
+          {staffLocked && <div className="text-[11px] text-[#7BE7AC]">{m.paid > 0 ? "Đã chốt" : "Đã chốt, chưa trả"}</div>}
         </div>
         <button onClick={onClose} className="w-8 h-8 rounded-[10px] grid place-items-center" style={{ background: "#17132A", border: "1px solid #322A55", color: "#9A8FC4" }}><X size={16} strokeWidth={2.5} /></button>
       </div>
@@ -563,9 +569,13 @@ function BreakdownSheet({ m, canPay, unspent, locked, onClose, onPay, onAdjust, 
       <div className="flex gap-2.5 mt-3.5">
         <button onClick={onGoLog} className="flex-1 inline-flex items-center justify-center gap-1.5 text-[12.5px] font-semibold rounded-[13px] py-3"
           style={{ background: "#17132A", border: "1px solid #322A55", color: "#FFD23F" }}><Zap size={14} />Bảng kê</button>
-        {!locked && (
+        {!staffLocked && (
           <button onClick={onAdjust} className="flex-1 inline-flex items-center justify-center gap-1.5 text-[12.5px] font-semibold rounded-[13px] py-3"
             style={{ background: "#17132A", border: "1px solid #322A55", color: "#EDEAF7" }}><Gift size={14} />Thưởng / trừ</button>
+        )}
+        {staffLocked && onUnlockStaff && (
+          <button onClick={() => onUnlockStaff(m)} className="flex-1 inline-flex items-center justify-center gap-1.5 text-[12.5px] font-semibold rounded-[13px] py-3"
+            style={{ background: "#17132A", border: "1px solid #322A55", color: "#EDEAF7" }}><Unlock size={14} />Mở khoá người này</button>
         )}
       </div>
       {profitBlock && (
@@ -582,11 +592,12 @@ function BreakdownSheet({ m, canPay, unspent, locked, onClose, onPay, onAdjust, 
   );
 }
 
-function PayoutSheet({ m, unspent, refreshing, notice, accounts, period, onClose, onPay }: {
+function PayoutSheet({ m, unspent, refreshing, notice, accounts, period, onClose, onPay, canLockOnPay }: {
   m: SalManager; unspent: UnspentProps; refreshing: boolean; notice?: React.ReactNode; accounts: SalaryAccount[]; period: { label: string; year: number };
-  onClose: () => void; onPay: (payment: SalaryPayOne) => Promise<unknown>;
+  onClose: () => void; onPay: (payment: SalaryPayOne) => Promise<unknown>; canLockOnPay?: boolean;
 }) {
   const feedback = useSalaryFormFeedback("trả lương");
+  const { lockRejected, pay } = useSalaryPayLockFeedback(onPay);
   const form = useSalaryPayForm({ accounts, period });
   const remain = remainOf(m);
   // Chưa gõ thì ô tiền đi theo số còn nhận: hộp mở lúc bảng còn số cũ, số mới về mà ô giữ nguyên là trả dư.
@@ -595,6 +606,11 @@ function PayoutSheet({ m, unspent, refreshing, notice, accounts, period, onClose
   const numVal = parseNum(amount);
   const locked = refreshing || unspent.pending.length > 0 || remain <= 0;
   const amountIssue = !numVal ? "Nhập số tiền lớn hơn 0 đồng." : numVal > remain ? `Chỉ còn nhận ${salFmt(remain)}.` : undefined;
+  const lockBeforePay = !!canLockOnPay && m.status !== "LOCKED";
+  const submit = (withoutLock?: boolean) => feedback.run(
+    () => form.send(place => pay({ ...place, staffId: m.id, staffName: m.name, amount: numVal, ...(withoutLock ? { withoutLock } : {}) })),
+    onClose, { amount: amountIssue, ...form.invalid }, { retryable: true },
+  );
   return (
     <Sheet onClose={() => feedback.close(onClose)}><div ref={feedback.root}>
       <div className="flex items-center gap-2.5 mb-3.5">
@@ -613,25 +629,31 @@ function PayoutSheet({ m, unspent, refreshing, notice, accounts, period, onClose
             {...feedback.field("amount")} value={numVal ? numVal.toLocaleString("vi-VN") : amount} onChange={(e) => setAmount(e.target.value)} />{feedback.issue("amount")}
         </div>
         <SalaryPayFields form={form} feedback={feedback} dark />
-        <div className="flex items-start gap-2 text-[11.5px] text-[#9A8FC4]"><Info size={14} className="mt-0.5 shrink-0" />Bấm Chi là tiền ra khỏi sổ quỹ ngay. Trả làm nhiều đợt thì sửa số tiền rồi Chi từng lần.</div>
+        <div className="flex items-start gap-2 text-[11.5px] text-[#9A8FC4]"><Info size={14} className="mt-0.5 shrink-0" />
+          {lockBeforePay
+            ? "Trả và chốt giữ số lương của người này trước khi chi. Các đợt sau dùng số đã chốt."
+            : "Bấm Chi là tiền ra khỏi sổ quỹ ngay. Trả làm nhiều đợt thì sửa số tiền rồi Chi từng lần."}
+        </div>
         {!feedback.saving && <UnspentNote {...unspent} />}
         {notice && <div className="rounded-md bg-background text-foreground">{notice}</div>}
       </div>
       <div className="flex gap-2.5 mt-4">
         <button onClick={() => feedback.close(onClose)} className="flex-1 text-[13.5px] font-semibold rounded-[13px] py-3" style={{ color: "#CFC9E0", background: "#17132A", border: "1px solid #322A55" }}>Đóng</button>
         <button disabled={feedback.saving || feedback.blocked || locked}
-          onClick={() => void feedback.run(() => form.send((place) => onPay({ ...place, staffId: m.id, staffName: m.name, amount: numVal })), onClose, { amount: amountIssue, ...form.invalid }, { retryable: true })}
+          onClick={() => void submit()}
           className="inline-flex items-center justify-center gap-1.5 text-[13.5px] font-bold rounded-[13px] py-3" style={{ flex: 1.5, color: "#17132A", background: "#FFD23F", border: "none", opacity: feedback.saving || locked ? 0.5 : 1 }}>
-          <Check size={16} />{feedback.saving ? "Đang chi…" : "Chi"}
+          <Check size={16} />{feedback.saving ? "Đang chi…" : lockBeforePay ? "Trả và chốt" : "Chi"}
         </button>
       </div>
+      {lockBeforePay && lockRejected && <button disabled={feedback.saving || feedback.blocked || locked} onClick={() => void submit(true)}
+        className="mt-2 w-full rounded-[13px] border border-[#322A55] bg-[#17132A] py-3 text-[13.5px] font-semibold text-[#EDEAF7]">Trả, chưa chốt</button>}
     {feedback.notice}</div></Sheet>
   );
 }
 
-function BatchSheet({ managers, waiting, refreshing, notice, accounts, period, onClose, onPay }: {
+function BatchSheet({ managers, waiting, refreshing, notice, accounts, period, onClose, onPay, canLockOnPay }: {
   managers: SalManager[]; waiting: ReadonlySet<string>; refreshing: boolean; notice?: React.ReactNode; accounts: SalaryAccount[]; period: { label: string; year: number };
-  onClose: () => void; onPay: (payment: SalaryPayMany) => Promise<unknown>;
+  onClose: () => void; onPay: (payment: SalaryPayMany) => Promise<unknown>; canLockOnPay?: boolean;
 }) {
   const feedback = useSalaryFormFeedback("trả lương");
   const form = useSalaryPayForm({ accounts, period });
@@ -670,7 +692,7 @@ function BatchSheet({ managers, waiting, refreshing, notice, accounts, period, o
         <button disabled={!rows.length || refreshing || feedback.saving || feedback.blocked}
           onClick={() => void feedback.run(() => form.send((place) => onPay({ ...place, rows: rows.map(salaryPayRow) })), onClose, form.invalid, { retryable: true })}
           className="inline-flex items-center justify-center gap-1.5 text-[13.5px] font-bold rounded-[13px] py-3" style={{ flex: 1.5, color: "#17132A", background: "#FFD23F", border: "none", opacity: !rows.length || refreshing || feedback.saving ? 0.5 : 1 }}>
-          <Check size={16} />{feedback.saving ? "Đang chi…" : "Chi"}
+          <Check size={16} />{feedback.saving ? "Đang chi…" : canLockOnPay && rows.some(({ m }) => m.status === "DRAFT") ? "Trả và chốt" : "Chi"}
         </button>
       </div>
     {feedback.notice}</div></Sheet>
@@ -928,7 +950,7 @@ export default function SalaryAdminMobile(props: AdminMobileProps) {
             <EmptyScreen period={period} {...headerNav} canManageSalary={canManageSalary} onGoConfig={() => setTab("config")} />
           ) : tab === "home" ? (
             <HomeScreen managers={managers} period={period} locked={locked} totals={totals} metrics={metrics}
-              canPay={canPay} canLock={canLock} recomputing={recomputing} pendingLeaveCount={pendingLeaves.length}
+              canPay={canPay} canLock={locked ? !!props.canUnlock : canLock} recomputing={recomputing} pendingLeaveCount={pendingLeaves.length}
               onBack={headerNav.onBack} onRecompute={handleRecompute} onPrevMonth={onPrevMonth} onNextMonth={onNextMonth}
               onOpenBreakdown={(m) => setSheet({ kind: "breakdown", m })}
               onOpenBatch={() => setSheet({ kind: "batch" })} onOpenClose={() => setSheet({ kind: "close" })}
@@ -968,20 +990,21 @@ export default function SalaryAdminMobile(props: AdminMobileProps) {
 
         {/* sheets */}
         {sheet?.kind === "breakdown" && (
-          <BreakdownSheet m={live(sheet.m)} canPay={canPay} unspent={unspentOf(sheet.m)} locked={locked} onClose={() => setSheet(null)}
+          <BreakdownSheet m={live(sheet.m)} canPay={canPay} unspent={unspentOf(sheet.m)} onClose={() => setSheet(null)}
+            onUnlockStaff={props.onUnlockStaff}
             onPay={() => setSheet({ kind: "payout", m: sheet.m })}
             onAdjust={() => setSheet({ kind: "adjust", m: sheet.m })}
             onGoLog={() => { setSheet(null); setTab("log"); }} />
         )}
         {sheet?.kind === "payout" && (
-          <PayoutSheet m={live(sheet.m)} unspent={unspentOf(sheet.m)} refreshing={props.refreshing ?? false} notice={props.notice} accounts={accounts} period={period} onClose={() => setSheet(null)} onPay={onPay} />
+          <PayoutSheet m={live(sheet.m)} unspent={unspentOf(sheet.m)} refreshing={props.refreshing ?? false} notice={props.notice} accounts={accounts} period={period} onClose={() => setSheet(null)} onPay={onPay} canLockOnPay={props.canLockOnPay} />
         )}
-        {sheet?.kind === "adjust" && (
+        {sheet?.kind === "adjust" && live(sheet.m).status !== "LOCKED" && (
           <AdjustSheet m={sheet.m} edit={sheet.edit} onClose={() => setSheet(null)}
             onSave={(p) => onSaveAdjustment(sheet.m.id, p)} />
         )}
         {sheet?.kind === "batch" && (
-          <BatchSheet managers={managers} waiting={waiting} refreshing={props.refreshing ?? false} notice={props.notice} accounts={accounts} period={period} onClose={() => setSheet(null)} onPay={onPayMany} />
+          <BatchSheet managers={managers} waiting={waiting} refreshing={props.refreshing ?? false} notice={props.notice} accounts={accounts} period={period} onClose={() => setSheet(null)} onPay={onPayMany} canLockOnPay={props.canLockOnPay} />
         )}
         {sheet?.kind === "close" && (
           <CloseSheet locked={locked} period={period} unpaidCount={metrics.unpaidCount} onClose={() => setSheet(null)}

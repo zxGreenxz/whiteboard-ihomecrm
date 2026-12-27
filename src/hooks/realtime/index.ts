@@ -20,22 +20,30 @@ export type { SyncEntry } from "./types";
  *   đối chiếu với publication thật). Ba nguồn phải khớp: bảng được publish, bảng
  *   hub đăng ký, và bảng có descriptor.
  */
-/** Dependencies of the settlement read models; independent of the fee grids. */
+// Hub được nạp ngay khi mở app. Dùng chung các nhóm khoá theo đúng thứ tự làm mới.
+const voucherChecks = ['vouchers', 'lifecycle', 'profit-commission-checks'] as const;
+const movements = ['vouchers', 'movements', 'lifecycle'] as const;
+const movementsWithCommission = [...movements, 'commission-basis', 'profit-commission-checks'] as const;
+
 export const CONTRACT_SETTLEMENT_INVALIDATION_RULES: Partial<Record<SyncTable, readonly string[]>> = {
-  income_expenses: ['vouchers', 'lifecycle', 'profit-commission-checks'],
-  income_expense_items: ['vouchers', 'lifecycle', 'profit-commission-checks'],
+  income_expenses: voucherChecks,
+  income_expense_items: voucherChecks,
   income_expense_supplements: ['supplements'],
   invoices: ['lifecycle', 'profit-commission-checks'],
   payments: ['lifecycle'],
   accounts: ['vouchers', 'lifecycle'],
-  contracts: ['vouchers', 'movements', 'lifecycle', 'commission-basis', 'profit-commission-checks'],
-  contract_terminations: ['vouchers', 'movements', 'lifecycle'],
-  contract_transfers: ['vouchers', 'movements', 'lifecycle'],
-  reservation_deposit_settlements: ['vouchers', 'movements', 'lifecycle'],
-  rooms: ['vouchers', 'movements', 'lifecycle', 'commission-basis', 'profit-commission-checks'],
-  buildings: ['org-of-buildings', 'vouchers', 'movements', 'lifecycle', 'commission-basis', 'profit-commission-checks'],
-  customers: ['vouchers', 'movements', 'lifecycle'],
+  contracts: movementsWithCommission,
+  contract_terminations: movements,
+  contract_transfers: movements,
+  reservation_deposit_settlements: movements,
+  rooms: movementsWithCommission,
+  buildings: ['org-of-buildings', ...movementsWithCommission],
+  customers: movements,
 };
+
+const refundAndCommission = ['termination-refund-facts', 'commission-voucher-facts'] as const;
+const refundAndCash = ['termination-refund-facts', 'room-cash-lifecycle'] as const;
+const allSettlementFacts = [...refundAndCommission, 'room-cash-lifecycle'] as const;
 
 /**
  * Voucher detail RPCs are also mounted by the settlement modals.
@@ -44,18 +52,18 @@ export const CONTRACT_SETTLEMENT_INVALIDATION_RULES: Partial<Record<SyncTable, r
  * subtype 'contract-settlement' để lane chạy lại không đọc cache cũ.
  */
 export const SETTLEMENT_FACTS_INVALIDATION_RULES: Partial<Record<SyncTable, readonly string[]>> = {
-  income_expenses: ['termination-refund-facts', 'commission-voucher-facts', 'room-cash-lifecycle'],
-  income_expense_items: ['termination-refund-facts', 'commission-voucher-facts', 'room-cash-lifecycle'],
-  contracts: ['termination-refund-facts', 'commission-voucher-facts', 'room-cash-lifecycle'],
-  contract_terminations: ['termination-refund-facts', 'room-cash-lifecycle'],
-  contract_transfers: ['termination-refund-facts', 'room-cash-lifecycle'],
+  income_expenses: allSettlementFacts,
+  income_expense_items: allSettlementFacts,
+  contracts: allSettlementFacts,
+  contract_terminations: refundAndCash,
+  contract_transfers: refundAndCash,
   reservation_deposit_settlements: ['termination-refund-facts'],
-  invoices: ['termination-refund-facts', 'room-cash-lifecycle'],
-  payments: ['termination-refund-facts', 'room-cash-lifecycle'],
-  accounts: ['termination-refund-facts', 'commission-voucher-facts'],
-  rooms: ['termination-refund-facts', 'commission-voucher-facts'],
-  buildings: ['termination-refund-facts', 'commission-voucher-facts'],
-  customers: ['termination-refund-facts', 'commission-voucher-facts'],
+  invoices: refundAndCash,
+  payments: refundAndCash,
+  accounts: refundAndCommission,
+  rooms: refundAndCommission,
+  buildings: refundAndCommission,
+  customers: refundAndCommission,
 };
 
 export const SYNC_ENTRIES: readonly SyncEntry[] = [

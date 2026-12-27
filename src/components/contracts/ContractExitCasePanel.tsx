@@ -10,6 +10,7 @@ import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { canUse } from '@/lib/permissionPages';
 import type { ContractWithRelations } from '@/types/contract';
 import { EXIT_KIND_LABELS } from './ContractReturnStep';
+import { DepositComparison, useComparedContract } from './DepositComparison';
 import { TerminateDialog } from './TerminateDialog';
 import { ContractMeterBoundaryPanel } from './ContractMeterBoundaryPanel';
 import { ExitCommissionDialog } from './ExitCommissionForm';
@@ -21,7 +22,9 @@ import { forfeitCreditReceiptText } from '@/lib/contractExitCases';
 
 const vnd = (value: number) => new Intl.NumberFormat('vi-VN').format(value);
 
-export function ContractExitCasePanel({ contract }: { contract: ContractWithRelations }) {
+export function ContractExitCasePanel({ contract: original }: { contract: ContractWithRelations }) {
+  const comparison = useComparedContract(original);
+  const { contract } = comparison;
   const query = useContractExitCases({ contractId: contract.id, limit: 1 });
   const { organization, selectedOrganizationId } = useOrganization();
   const { data: permissions } = useMyPermissions();
@@ -50,11 +53,13 @@ export function ContractExitCasePanel({ contract }: { contract: ContractWithRela
       {exitCase.state === 'PENDING' && canSettle && <div className="flex flex-col items-end gap-1">
         {draft && <p className="text-xs text-sky-800">Có nháp · lưu {draftSavedBy(draft)}</p>}
         <div className="flex flex-wrap justify-end gap-2">
-          {draft && <Button onClick={() => { setResumeDraft(true); setOpen(true); }}>Mở bản nháp</Button>}
-          <Button variant={draft ? 'outline' : 'default'} onClick={() => { setResumeDraft(false); setOpen(true); }}>Quyết toán hồ sơ này</Button>
+          {draft && <Button disabled={comparison.saving} onClick={() => { setResumeDraft(true); setOpen(true); }}>Mở bản nháp</Button>}
+          <Button disabled={comparison.saving} variant={draft ? 'outline' : 'default'} onClick={() => { setResumeDraft(false); setOpen(true); }}>Quyết toán hồ sơ này</Button>
         </div>
       </div>}
     </div>
+    {pendingCase && !open && !earlyQuery.isLoading && !earlyQuery.isError &&
+      <DepositComparison {...comparison} returned supportAmount={earlyTerms?.support_amount} />}
     {exitCase.state === 'PENDING' && (
       organization?.memberType === 'OWNER' && organization.id === selectedOrganizationId && organization.id === exitCase.organization_id
         ? <Link className="inline-block text-sm font-semibold text-teal-800 underline"

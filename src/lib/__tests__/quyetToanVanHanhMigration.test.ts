@@ -665,6 +665,24 @@ describe("quyền", () => {
     });
   });
 
+  it("chỉ chủ xem sổ giữ hộ ở mọi mốc điều khoản, kể cả khi đã tạm ngừng", async () => {
+    await trongGiaoDich(async () => {
+      const migration = readFileSync("supabase/migrations/20261226132510_landlord_operations_cashbooks.sql", "utf8");
+      await db.exec(migration);
+      await db.exec(migration);
+      await db.query(`INSERT INTO app_private.landlord_operation_terms
+        (building_id, valid_from, manager_percent, landlord_account_ids, created_by)
+        VALUES ($1,'2025-02-01',30,ARRAY[$2::uuid],$3), ($1,'2025-03-01',30,ARRAY[$2::uuid],$3)`,
+        [TOA_A, SO_CHU_NHA_C, CHU_A]);
+      await db.query("UPDATE app_private.landlord_operations SET is_active = false WHERE building_id = $1", [TOA_A]);
+      await asUser(CHU_A);
+      const ds = landlordOperationsListSchema.parse(await rpc("public.landlord_operations_list_v1()"));
+      expect(ds.operations[0]).toMatchObject({ is_active: false, landlord_account_ids: [SO_CHU_NHA, SO_CHU_NHA_C] });
+      await asUser(NHAN_VIEN_A);
+      expect(await rpc("public.landlord_operations_list_v1()")).toMatchObject({ can_manage: false, operations: [] });
+    });
+  });
+
   it("danh sách toà: nhân viên không quản được, chủ công ty A thấy toà A", async () => {
     const [nv, chu] = await trongGiaoDich(async () => {
       await asUser(NHAN_VIEN_A);

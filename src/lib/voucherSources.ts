@@ -31,6 +31,7 @@ export const VOUCHER_SOURCES: Record<string, VoucherSourceMeta> = {
   "invoice.collection.v5": { label: "Thu tiền hoá đơn", group: "Hoá đơn" },
   "invoice.collection.reverse.v5": { label: "Hoàn tác thu tiền hoá đơn", group: "Hoá đơn" },
   "invoice.refund": { label: "Hoàn tiền hoá đơn", group: "Hoá đơn" },
+  "customer_credit.refund": { label: "Trả lại tiền dư cho khách", group: "Hoá đơn" },
   "contract.deposit": { label: "Thu cọc hợp đồng", group: "Cọc" },
   "contract.create.v2": { label: "Thu cọc hợp đồng", group: "Cọc" },
   "exit.support_out": { label: "Chuyển cọc đi", group: "Cọc" },

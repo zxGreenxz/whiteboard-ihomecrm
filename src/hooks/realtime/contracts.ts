@@ -11,6 +11,7 @@ export const CONTRACT_SYNC_ENTRIES: readonly SyncEntry[] = [
       ["customer-residence"],
       ["customers"],
       ["contracts-legacy"],
+      ["contract-invoice-rents"],
       // deposit-dashboard đọc contracts + contract_terminations (KHÔNG phải
       // income_expenses) → phải gắn vào ĐÂY mới live theo thay đổi HĐ.
       ["deposit-dashboard"],

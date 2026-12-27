@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { notifyCreditRefund } from '@/lib/customerCreditRefund';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { CONTRACT_SYNC_ENTRIES } from '@/hooks/realtime/contracts';
 import GenerateInvoiceDialog from './GenerateInvoiceDialog';
 vi.mock('@/components/ui/select', async original => {
   const actual = await original<typeof import('@/components/ui/select')>();
@@ -9,9 +11,11 @@ vi.mock('@/components/ui/select', async original => {
 });
 
 const api = vi.hoisted(() => ({ create: vi.fn(), toast: vi.fn(), debt: vi.fn(), plan: vi.fn(), quote: vi.fn(), read: vi.fn(), rents: vi.fn(), withMeter: false, services: vi.fn(), sourceBlocked: false, vehiclesFetching: false, vehicles: [] as { license_plate: string; vehicle_type: string; parking_fee: number }[] }));
-vi.mock('@/hooks/useInvoices', () => ({ useCreateInvoice: () => ({ mutate: api.create, mutateAsync: api.create, isPending: false }), useExcessAmount: () => ({ data: 50000 }) }));
+const credit = vi.hoisted(() => ({ amount: 50000 }));
+vi.mock('@/hooks/useInvoices', () => ({ useCreateInvoice: () => ({ mutate: api.create, mutateAsync: api.create, isPending: false }), useExcessAmount: () => ({ data: credit.amount }) }));
 vi.mock('@/lib/invoiceRentSupport', async original => ({ ...await original<typeof import('@/lib/invoiceRentSupport')>(), readInvoiceRentSupportPlan: api.plan, quoteInvoiceRentSupport: api.quote, readSavedInvoiceSupportRequest: api.read }));
-vi.mock('@/hooks/useContracts', () => ({ useContracts: () => ({ data: [{ id: 'c1', status: 'ACTIVE', discounts: { version: 2 }, rent_price: 1000000, room_id: api.withMeter ? 'r1' : undefined, room: { id: 'r1', name: 'Room', building_id: 'b1' } }] }) }));
+let contractRent = 1000000;
+vi.mock('@/hooks/useContracts', () => ({ useContracts: () => ({ data: [{ id: 'c1', status: 'ACTIVE', discounts: { version: 2 }, rent_price: contractRent, room_id: api.withMeter ? 'r1' : undefined, room: { id: 'r1', name: 'Room', building_id: 'b1' } }] }) }));
 vi.mock('@/hooks/useBuildings', () => ({ useBuildings: () => ({ data: [], isError: api.sourceBlocked }) }));
 vi.mock('@/hooks/useRooms', () => ({ useRooms: () => ({ data: [] }) }));
 vi.mock('@/hooks/useVehicles', () => ({ useVehicles: () => ({ data: { data: api.vehicles }, isFetching: api.vehiclesFetching }) }));
@@ -50,6 +54,8 @@ beforeEach(() => {
   api.toast.mockClear();
   api.debt.mockReset().mockResolvedValue({ total: 0, sources: [] });
   api.services.mockReturnValue({ data: [] });
+  contractRent = 1000000;
+  credit.amount = 50000;
   api.rents.mockReset().mockResolvedValue({ data: {}, error: null });
   vi.stubGlobal('PointerEvent', MouseEvent);
   HTMLElement.prototype.scrollIntoView = vi.fn(); HTMLElement.prototype.hasPointerCapture = vi.fn(() => false); HTMLElement.prototype.releasePointerCapture = vi.fn();
@@ -58,8 +64,7 @@ beforeEach(() => {
   api.plan.mockResolvedValue({ revision: 2, schedule: { version: 2, start_billing_month: '2026-09', segments: [{ month_count: 3, monthly_amount: '300000' }, { month_count: 9, monthly_amount: '100000' }] } });
   api.quote.mockImplementation(async (_org, _contract, month) => ({ state: 'READY', plan_revision: 2, billing_month: month, invoice_support: month === '2026-12' ? '100000' : '300000', quote_hash: 'quote' }));
 });
-function open() {
-  const query = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function open(query = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   render(<QueryClientProvider client={query}><GenerateInvoiceDialog open onOpenChange={() => {}} /></QueryClientProvider>);
   fireEvent.change(screen.getByLabelText('Tháng'), { target: { value: '2026-11' } });
   fireEvent.keyDown(screen.getByRole('combobox'), { key: 'ArrowDown' });
@@ -160,6 +165,23 @@ it('blocks submit for missing/bad rent data and preserves a price typed while lo
   fireEvent.click(submit);
   await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
   expect(api.create.mock.calls[0][0].items).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'RENT', unit_price: 800000 })]));
+});
+it('trả lại dư khi đang lập lẻ, lịch hỗ trợ chỉ gỡ tiền dư một lần', async () => {
+  open();
+  fireEvent.change(screen.getByLabelText('Tháng'), { target: { value: '2026-11' } });
+  const discount = screen.getByLabelText('Giảm trừ') as HTMLInputElement;
+  await waitFor(() => expect(discount.value).toBe('350000'));
+  fireEvent.change(discount, { target: { value: '400000' } });
+  credit.amount = 0;
+  act(() => notifyCreditRefund('c1'));
+  fireEvent.change(screen.getByLabelText('Giá thuê'), { target: { value: '1200000' } });
+  await waitFor(() => expect(discount.value).toBe('350000'));
+  const submit = screen.getByRole('button', { name: 'Tạo' }) as HTMLButtonElement;
+  await waitFor(() => expect(submit.disabled).toBe(false));
+  fireEvent.click(submit);
+  await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
+  expect(api.create.mock.calls[0][0]).toMatchObject({ discount_amount: 350000, applied_credit: 0,
+    rent_support_context: { manual_discount_amount: '50000' } });
 });
 it('preserves manual discount and credit when November changes to December', async () => {
   open();
@@ -346,4 +368,58 @@ it('giá về sau khi đã nhập số người, số cuối và tiền tay khô
   api.services.mockReturnValue({ data: services(180_000, 80_000) });
   enter('Giá thuê', '910000');
   expect(amounts()).toEqual(['3','1250','100000','50000','0']);
+});
+
+it('form lẻ đang mở nhận thay đổi hợp đồng từ máy khác và giữ giá kỳ trước', async () => {
+  contractRent = 4500000;
+  const client = open(new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 60_000 } } }));
+  const rent = screen.getByLabelText('Giá thuê') as HTMLInputElement;
+  const create = screen.getByRole('button', { name: 'Tạo' }) as HTMLButtonElement;
+  await waitFor(() => expect(create.disabled).toBe(false));
+  expect(rent.value).toBe('4500000');
+  contractRent = 4700000;
+  let finish!: () => void;
+  api.rents.mockImplementation(async name => name === 'contract_rents_for_month_v1'
+    ? new Promise(resolve => { finish = () => resolve({ data: { c1: 4500000 }, error: null }); })
+    : { data: {}, error: null });
+  const keys = CONTRACT_SYNC_ENTRIES.find(entry => entry.table === 'contracts')!.keys;
+  const refreshed = Promise.all(keys.map(queryKey => client.invalidateQueries({ queryKey })));
+  await waitFor(() => expect(create.disabled).toBe(true));
+  expect(rent.value).toBe('4500000');
+  await act(async () => { finish(); await refreshed; });
+  await waitFor(() => expect(create.disabled).toBe(false));
+  expect(rent.value).toBe('4500000');
+  fireEvent.click(create);
+  await waitFor(() => expect(api.create).toHaveBeenCalledOnce());
+  expect(api.create.mock.calls[0][0].items).toContainEqual(expect.objectContaining({ type: 'RENT', unit_price: 4500000 }));
+});
+
+it('dùng giá gia hạn theo tháng khi không chuyển phòng và giữ giá sửa tay khi tải lại', async () => {
+  api.rents.mockImplementation(async (name, args) => ({
+    data: name === 'contract_rents_for_month_v1' && args.p_billing_month === '2026-11' ? { c1: 900000 } : {}, error: null,
+  }));
+  const client = open();
+  const rent = screen.getByLabelText('Giá thuê') as HTMLInputElement;
+  await waitFor(() => expect(rent.value).toBe('900000'));
+  expect(api.rents).toHaveBeenCalledWith('contract_rents_for_month_v1',{p_building_id:'b1',p_billing_month:'2026-11'});
+  fireEvent.change(rent, { target: { value: '880000' } });
+  await client.invalidateQueries({queryKey:['contract-invoice-rents']});
+  await waitFor(() => expect((screen.getByRole('button', {name:'Tạo'}) as HTMLButtonElement).disabled).toBe(false));
+  expect(rent.value).toBe('880000');
+  fireEvent.change(screen.getByLabelText('Tháng'), { target: { value: '2026-12' } });
+  await waitFor(() => expect(rent.value).toBe('1000000'));
+});
+it.each(['500','42501','57014','BAD_DATA'])('lỗi đọc giá tháng %s khoá tạo, PGRST202 dùng giá hợp đồng', async code => {
+  let oldServer = false;
+  api.rents.mockImplementation(async name => name !== 'contract_rents_for_month_v1' ? {data:{},error:null}
+    : !oldServer && code === 'BAD_DATA' ? {data:{c1:'900000'},error:null}
+    : {data:null,error:{code:oldServer?'PGRST202':code}});
+  open();
+  await screen.findByText('Chưa đọc được giá theo tháng, bấm tải lại');
+  const submit = screen.getByRole('button',{name:'Tạo'}) as HTMLButtonElement;
+  expect(submit.disabled).toBe(true);
+  oldServer = true;
+  fireEvent.click(screen.getByRole('button',{name:'Tải lại'}));
+  await waitFor(() => expect(submit.disabled).toBe(false));
+  expect((screen.getByLabelText('Giá thuê') as HTMLInputElement).value).toBe('1000000');
 });

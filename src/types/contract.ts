@@ -45,6 +45,7 @@ export interface ContractWithRelations extends Contract {
   }) | null;
   contract_customers?: ContractCustomer[];
   contract_services?: ContractServiceWithDetails[];
+  contract_extensions?: Tables<'contract_extensions'>[];
 }
 
 export type ContractCustomer = Pick<Tables<'contract_customers'>,

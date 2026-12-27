@@ -60,7 +60,7 @@ function Figures({ tileId, model, todayPending, onToday }: { tileId: TileId; mod
           <p className="bc-debt-total">{fullMoney(model.side?.value ?? 0)} <span>còn nợ</span></p>
           <p className="bc-q-note">{TILE_CATALOG[tileId].meaning}</p>
         </> : <>
-          <p className="bc-q-big"><strong>{text}</strong><span>{[unit, TILE_CATALOG[tileId].now].filter(Boolean).join(' ')}</span></p>
+          <p className="bc-q-big"><strong>{text}</strong><span>{[unit, model.landlord?.companyLabel ?? TILE_CATALOG[tileId].now].filter(Boolean).join(' ')}</span></p>
           <p className="bc-q-note">{model.note}</p>
         </>}
       </div>

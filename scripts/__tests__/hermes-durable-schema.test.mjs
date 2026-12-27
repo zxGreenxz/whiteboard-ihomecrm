@@ -21,6 +21,8 @@ const clean = sql => sql.replace(/--[^\n]*/g, '').replace(/\s+/g, ' ').trim();
 const INCIDENTAL_HERMES_MENTIONS = new Set([
   // Pipeline thông báo (đã áp production 22/10): chú thích nhắc hermes_task_follow_notify_v1 + nhánh 'HERMES_TASK' → E4.
   '20261021171249_notify_pipeline_v2.sql',
+  // Gộp tin sáng: notify_push_family_v1 đọc khoá dữ liệu 'hermes_schedule' trong metadata; không khai, vá hay cấp quyền hàm Hermes.
+  '20261226134133_gop_tin_sang.sql',
 ]);
 // Chọn theo MÃ (đã bỏ chú thích `--`), không theo văn bản thô: một migration chỉ NHẮC
 // "hermes_" trong chú thích thì không định nghĩa/cấp quyền gì cho Hermes, nên không thuộc
@@ -2051,7 +2053,7 @@ test('wave-2 INVOKER entry and package reads stay INVOKER, keep pg_catalog,publi
 test('incidental Hermes mentions stay incidental: no Hermes declaration, patch, grant or table change', () => {
   for (const name of INCIDENTAL_HERMES_MENTIONS) {
     // Chú thích bị bỏ; khoá sự kiện viết hoa ('HERMES_TASK') là dữ liệu, không phải định danh SQL.
-    const body = clean(readFileSync(join(directory, name), 'utf8'));
+    const body = clean(readFileSync(join(directory, name), 'utf8')).replaceAll("WHEN 'hermes_schedule' THEN", '');
     assert.doesNotMatch(body, /\bhermes_[a-z0-9_]/, `${name}: định danh hermes_* ngoài chú thích ⇒ phải vào phép quét`);
     assert.doesNotMatch(body, /\b(?:public|app_private)\.hermes/i, `${name}: tham chiếu đối tượng Hermes`);
   }

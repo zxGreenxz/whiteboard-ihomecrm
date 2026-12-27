@@ -1,4 +1,5 @@
 import { useTerminationPricing } from "./TerminationPricing";
+import { moveOutRent } from '@/lib/contract-lifecycle/renewalRent';
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Plus, Trash2, CalendarMinus2, Undo2 } from "lucide-react";
 import { Input } from "@/components/ui/input";
@@ -78,7 +79,7 @@ export function TerminationRefundItems({
 }: TerminationRefundItemsProps) {
   const { pricing, blocked, feedback } = useTerminationPricing(contract);
   const occupants = contract.contract_customers?.length || 1;
-  const rent = Number(contract.rent_price) || 0;
+  const rent = moveOutRent(contract, moveOutDate);
   const proratedBase = useMemo(
     () =>
       rent +

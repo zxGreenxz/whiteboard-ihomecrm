@@ -1,11 +1,13 @@
+import { useContractInvoiceRents } from '@/hooks/invoices/useContractInvoiceRents';
 import {QueryRegion} from '@/components/errors/QueryRegion';
 import { MeterEvidenceThumb } from '@/components/meter-readings/MeterEvidenceThumb';
 import { InlineSkeleton } from '@/components/loading/LoadingState';
 import {invoiceFailureMessage} from '@/lib/invoiceFeedback';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { format, addMonths, endOfMonth, startOfMonth, parse, isValid } from 'date-fns';
 import { Table as TableIcon, Download, Eraser, Loader2, Pencil, RotateCcw } from 'lucide-react';
 import { DiscountNoteTrigger } from './DiscountNoteTrigger';
+import { onCreditRefund, removeRefundedCredit } from '@/lib/customerCreditRefund';
 import { calcProratedDays, prorateAmount } from '@/lib/prorateCalculation';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { formatCurrency } from '@/lib/utils';
@@ -107,7 +109,21 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
   const [issueDate, setIssueDate] = useState(format(new Date(), 'yyyy-MM-dd'));
   const [dueDate, setDueDate] = useState(format(addMonths(new Date(), 1), 'yyyy-MM-dd'));
   const [draftRows, setRows] = useState<RowData[]>([]);
+  useEffect(() => onCreditRefund(contractId => {
+    if (!open) return;
+    setRows(rows => rows.map(row => {
+      if (row.contract_id !== contractId) return row;
+      const cleared = removeRefundedCredit(row.discount, row.discount_notes, row.applied_credit);
+      return { ...row, discount: cleared.discount_amount, discount_notes: cleared.discount_notes, applied_credit: 0, credit_balance: 0 };
+    }));
+  }), [open]);
   const [loaded, setLoaded] = useState(false);
+  const [pendingLoad, setPendingLoad] = useState<'loading' | {
+    revision: number;
+    src: Awaited<ReturnType<typeof fetchExcelInvoiceSource>>;
+    priorServices: typeof bldSvc;
+    freshDefaults: ReturnType<typeof resolveBuildingDefaults>;
+  } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const submitInFlight = useRef(false);
   const [showZeroElectric, setShowZeroElectric] = useState(false);
@@ -124,12 +140,12 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
   const loadRevision = useRef(0);
   const rowSelectionMonth = useRef(billingMonth);
   // Biên nhận đi cùng các dòng nó mô tả: đổi toà/kỳ hay đóng dialog (mount sẵn ở trang) đều xoá.
-  const invalidateRows = () => { loadRevision.current++; setRows([]); setLoaded(false); setSubmitResult(null); setSubmitError(null); setShowZeroElectric(false); setElectricPrompt(null); };
+  const invalidateRows = () => { loadRevision.current++; setPendingLoad(null); setRows([]); setLoaded(false); setSubmitResult(null); setSubmitError(null); setShowZeroElectric(false); setElectricPrompt(null); };
   // Phòng đã khoá ở kỳ `month` không tự chọn lại và mang theo lỗi của lần tạo trước.
-  const lockRows = (list: RowData[], month: string) => list.map(row => {
+  const lockRows = useCallback((list: RowData[], month: string) => list.map(row => {
     const key = `${month}:${row.contract_id}`;
     return lockedContractsRef.current.has(key) ? { ...row, selected: false, selectedTouched: true, submit_error: lockedContractsRef.current.get(key) } : row;
-  });
+  }), []);
   const isLocked = (row: RowData) => lockedContractsRef.current.has(`${billingMonth}:${row.contract_id}`);
 
   const servicesQuery = useBuildingServices(buildingId);
@@ -144,29 +160,41 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
   const periodStart = BILLING_MONTH_PATTERN.test(billingMonth) ? startOfMonth(parse(billingMonth + '-01', 'yyyy-MM-dd', new Date())) : null;
   const submitContext: SubmitContext | null = periodStart && isValid(periodStart) ? { buildingId, billingMonth, issueDate, dueDate, periodStart,
     fromDate: format(periodStart, 'yyyy-MM-dd'), toDate: format(endOfMonth(periodStart), 'yyyy-MM-dd') } : null;
-  const transferRents = useRoomTransferInvoiceRents(buildingId, billingMonth, open && loaded);
-  const rentUnavailable = transferRents.data === undefined || transferRents.isError || transferRents.isFetching;
-  const rows = useMemo(() => draftRows.map(row => {
+  const readRents = open && (loaded || (!!pendingLoad && pendingLoad !== 'loading'));
+  const transferRents = useRoomTransferInvoiceRents(buildingId, billingMonth, readRents);
+  const monthRents = useContractInvoiceRents(buildingId, billingMonth, readRents);
+  const rentUnavailable = monthRents.isFetching || monthRents.isError || monthRents.data === undefined || transferRents.data === undefined || transferRents.isError || transferRents.isFetching;
+  const rows = useMemo(() => pendingLoad ? [] : draftRows.map(row => {
     const expected = transferRents.data?.[row.contract_id];
-    const rent = row.manualRent?.month === billingMonth ? row.manualRent.amount : expected ?? row.contractRent;
+    const rent = row.manualRent?.month === billingMonth ? row.manualRent.amount : expected ?? monthRents.data?.[row.contract_id] ?? row.contractRent;
     if (rent === row.rent_price && row.transferPeriodRent === expected) return row;
     const quoted = { ...row, rent_price: rent, transferPeriodRent: expected };
     return { ...quoted, ...requoteExcelRowSupport(quoted, billingMonth) };
-  }), [draftRows, transferRents.data, billingMonth]);
+  }), [draftRows, transferRents.data, monthRents.data, billingMonth, pendingLoad]);
   const invalidSelectedRent = rows.some(row => row.selected && transferRentMismatch(transferRents.data?.[row.contract_id], row.rent_price));
   const supportQuotes = useExcelInvoiceSupportQuotes(rows, submitContext);
+
+  const reportLoadError = useCallback((err: unknown) => {
+    console.error(err);
+    toast({
+      variant: 'destructive',
+      title: 'Lỗi tải dữ liệu',
+      description: invoiceFailureMessage(err,'tải phòng và dữ liệu lập hoá đơn'),
+    });
+  }, [toast]);
 
   // Load rooms + active contracts + meters + last reading for the building.
   // Fetch nằm ở hook (fetchExcelInvoiceSource), transform ở lib (buildExcelRows).
   const handleLoad = async () => {
     if (!buildingId || sourcesBlocked || !submitContext) return;
     const revision = ++loadRevision.current;
-    setLoaded(false);
+    setPendingLoad('loading');
     try {
       // Hộp được giữ khi đóng. Mỗi lần tải phải lấy giá mới, kể cả khi bộ nhớ vẫn có giá cũ.
       const fresh = await servicesQuery.refetch();
       if (revision !== loadRevision.current) return;
       if (fresh.isError || fresh.error || !fresh.data) {
+        setPendingLoad(null);
         toast({ variant: 'destructive', title: 'Chưa tải được giá dịch vụ của toà', description: 'Tải lại trước khi lập hoá đơn.' });
         return;
       }
@@ -179,22 +207,39 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
           description: `Phòng ${src.dupRoomNames.join(', ')} đang có 2 hợp đồng hiệu lực — đã chọn HĐ mới nhất để lập hoá đơn. Vui lòng thanh lý hợp đồng cũ.`,
         });
       }
-      const rooms = buildExcelRows({ ...src, defaults: resolveBuildingDefaults(fresh.data), billingMonth });
+      // Khi bảng đã mở, truy vấn vẫn hoạt động nên đổi dữ liệu nguồn không tự tải lại giá.
+      if (loaded) {
+        await Promise.all([transferRents.refetch(), monthRents.refetch()]);
+        if (revision !== loadRevision.current) return;
+      }
+      setPendingLoad({ revision, src, priorServices: bldSvc, freshDefaults: resolveBuildingDefaults(fresh.data) });
+    } catch (err) {
+      if (revision !== loadRevision.current) return;
+      setPendingLoad(null);
+      reportLoadError(err);
+    }
+  };
+
+  // Lần đầu mở nguồn, hai truy vấn tự tải khi có dữ liệu phòng. Chờ đúng giá
+  // rồi mới dựng dòng để không báo hỗ trợ hoặc cho tạo từ giá hợp đồng mới.
+  useEffect(() => {
+    if (!pendingLoad || pendingLoad === 'loading' || pendingLoad.revision !== loadRevision.current || rentUnavailable) return;
+    const { src } = pendingLoad;
+    try {
+      // Nếu giá trên màn hình chưa đổi trong lúc chờ phòng, dùng kết quả vừa đọc từ máy chủ.
+      const rowDefaults = bldSvc === pendingLoad.priorServices ? pendingLoad.freshDefaults : defaults;
+      const rooms = buildExcelRows({ ...src, defaults: rowDefaults, billingMonth, transferRents: transferRents.data, monthRents: monthRents.data });
+      const contractRents = new Map(src.contracts.map(contract => [contract.id, Number(contract.rent_price) || 0]));
       rowSelectionMonth.current = billingMonth;
-      setRows(lockRows(rooms.map(row => ({ ...row, contractRent: row.rent_price })), billingMonth));
+      setRows(lockRows(rooms.map(row => ({ ...row, contractRent: contractRents.get(row.contract_id) ?? row.rent_price })), billingMonth));
       setSubmitError(null);
       setShowZeroElectric(false);
       setLoaded(true);
     } catch (err) {
-      if (revision !== loadRevision.current) return;
-      console.error(err);
-      toast({
-        variant: 'destructive',
-        title: 'Lỗi tải dữ liệu',
-        description: invoiceFailureMessage(err,'tải phòng và dữ liệu lập hoá đơn'),
-      });
+      reportLoadError(err);
     }
-  };
+    setPendingLoad(null);
+  }, [pendingLoad, bldSvc, defaults, billingMonth, rentUnavailable, transferRents.data, monthRents.data, lockRows, reportLoadError]);
 
   // Re-resolve đơn giá khi building_services load sau handleLoad. Re-resolve
   // theo từng dòng (HĐ có dịch vụ riêng giữ nguyên giá HĐ; HĐ legacy nhận giá
@@ -295,7 +340,7 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
   const handleSubmit = async (confirmedZeroElectric = false) => {
     if (submitInFlight.current || !submitContext) return;
     if (sourcesBlocked || rentUnavailable || !supportQuotes.ready) {
-      if (confirmedZeroElectric && !sourceQueries.some(query => query.isError) && !transferRents.isError && !supportQuotes.states.some(state => state.error)) {
+      if (confirmedZeroElectric && !sourceQueries.some(query => query.isError) && !transferRents.isError && !monthRents.isError && !supportQuotes.states.some(state => state.error)) {
         toast({ title: invoiceReloadingMessage });
       }
       return;
@@ -375,8 +420,12 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
           </DialogDescription>
         </DialogHeader>
 
+        {monthRents.isError && <div role="alert" className="space-x-2 text-sm text-destructive">
+          <span>Chưa đọc được giá theo tháng, bấm tải lại</span>
+          <button type="button" className="underline" disabled={monthRents.isFetching} onClick={() => void monthRents.refetch()}>Tải lại</button>
+        </div>}
         <QueryRegion label="danh mục lập hoá đơn" queries={sourceQueries} skeleton="none"><span /></QueryRegion>
-        {loaded && submitContext && <QueryRegion label="tiền thuê của kỳ chuyển phòng" queries={[transferRents]} skeleton="inline">{null}</QueryRegion>}
+        {readRents && submitContext && <QueryRegion label="tiền thuê của kỳ chuyển phòng" queries={[transferRents]} skeleton="inline">{null}</QueryRegion>}
         <div className="grid grid-cols-5 gap-3 py-2">
           <div className="space-y-1 col-span-2">
             <Label>Toà nhà *</Label>
@@ -403,11 +452,12 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
               onChange={(e) => {
                 const month = e.target.value;
                 loadRevision.current++;
+                setPendingLoad(null);
                 setBillingMonth(month);
                 // Reload period-bound meter sources. Rooms without meters keep their
                 // manual discounts and the existing recovery flow for an unknown write.
                 // Lỗi lần tạo của kỳ cũ bỏ đi; dòng khoá ở kỳ mới nhận lại lý do của kỳ đó.
-                if (rows.some(row => row.meter_id || row.meter_billing?.length)) invalidateRows();
+                if (draftRows.some(row => row.meter_id || row.meter_billing?.length)) invalidateRows();
                 else if (loaded && BILLING_MONTH_PATTERN.test(month)) {
                   const previousMonth = rowSelectionMonth.current;
                   rowSelectionMonth.current = month;
@@ -468,7 +518,7 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
             <thead className="bg-slate-100 sticky top-0 z-10">
               <tr className="text-xs uppercase">
                 <th className="p-2 border w-8">
-                  <Checkbox aria-label="Chọn tất cả phòng có thể tích chung" checked={allSelected} onCheckedChange={toggleAll} />
+                  <Checkbox aria-label="Chọn tất cả phòng có thể tích chung" disabled={!!pendingLoad} checked={allSelected} onCheckedChange={toggleAll} />
                 </th>
                 <th className="p-2 border text-left">Phòng</th>
                 <th className="p-2 border text-right">Giá Phòng</th>
@@ -488,7 +538,7 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
               {rows.length === 0 && (
                 <tr>
                   <td colSpan={13} className="text-center p-8 text-muted-foreground">
-                    {loaded ? 'Toà này không có hợp đồng đang hiệu lực.' : 'Chưa tải dữ liệu.'}
+                    {pendingLoad ? 'Đang chờ dữ liệu lập hoá đơn.' : loaded ? 'Toà này không có hợp đồng đang hiệu lực.' : 'Chưa tải dữ liệu.'}
                   </td>
                 </tr>
               )}

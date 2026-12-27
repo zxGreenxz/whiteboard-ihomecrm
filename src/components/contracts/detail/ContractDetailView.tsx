@@ -1,3 +1,4 @@
+import { renewalRentNote } from '@/lib/contract-lifecycle/renewalRent';
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import type { ContractDetailQueries } from './ContractDetailRegions';
 import { Button } from '@/components/ui/button';
@@ -211,6 +212,11 @@ const ContractDetailView = ({ id, onBack, showBackButton = true, title }: Contra
   // contract_display_status_v1): cảnh báo "sắp hết hạn" bật đúng khi nhãn là Sắp hết hạn,
   // không đọc giờ máy (máy UTC lệch một ngày trong 00:00–07:00 giờ VN).
   const todayISO = vnTodayISO();
+  const rentNote = renewalRentNote({
+    rent_price: contract.rent_price,
+    contract_extensions: contractHistory.filter(row => row.type === 'extension').map(row => row.details),
+  }, todayISO);
+  const rentSummary = rentNote && <p className="rounded-md border bg-muted/40 p-3 text-sm">{rentNote}</p>;
   const daysRemaining = diffDaysISO(contract.end_date, todayISO) ?? 0;
   const totalDays = diffDaysISO(contract.end_date, contract.start_date) ?? 0;
   const daysElapsed = diffDaysISO(todayISO, contract.start_date) ?? 0;
@@ -254,7 +260,7 @@ const ContractDetailView = ({ id, onBack, showBackButton = true, title }: Contra
           contract={contract}
           animateEntry={frameShownFor !== id}
           queryStates={queryStates}
-          commissionFollowup={<ContractCommissionFollowupPanel key={`commission:${contract.id}`} contractId={contract.id} />}
+          commissionFollowup={<>{rentSummary}<ContractCommissionFollowupPanel key={`commission:${contract.id}`} contractId={contract.id} /></>}
           assetsCard={<ContractAssetsCard key={`assets:${contract.id}`} contract={contract} perms={perms} history={contractHistory} mobile />}
           exitCasePanel={contract.status === 'TERMINATED' ? <ContractExitCasePanel key={`exit:${contract.id}`} contract={contract} /> : null}
           services={contractServices}
@@ -289,7 +295,7 @@ const ContractDetailView = ({ id, onBack, showBackButton = true, title }: Contra
       {contract.status === 'TERMINATED' && <ContractExitCasePanel key={`exit:${contract.id}`} contract={contract} />}
       <ContractDetailDesktop
         contract={contract}
-        commissionFollowup={<ContractCommissionFollowupPanel key={`commission:${contract.id}`} contractId={contract.id} />}
+        commissionFollowup={<>{rentSummary}<ContractCommissionFollowupPanel key={`commission:${contract.id}`} contractId={contract.id} /></>}
         assetsCard={<ContractAssetsCard key={`assets:${contract.id}`} contract={contract} perms={perms} history={contractHistory} />}
         queryStates={queryStates}
         perms={perms}

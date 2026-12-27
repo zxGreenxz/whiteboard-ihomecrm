@@ -8,6 +8,8 @@ import {Input} from '@/components/ui/input';
 import {LoadingState} from '@/components/loading/LoadingState';
 import {useRoomReservations,useUpdateRoomReservation} from '@/hooks/useRoomReservations';
 import {useMyPermissions} from '@/hooks/useMyPermissions';
+import {useAuth} from '@/hooks/useAuth';
+import {NO_DEPOSIT_ACCOUNT, selectDepositAccounts} from '@/lib/depositAccounts';
 import {useAccounts} from '@/hooks/useAccounts';
 import {canUse} from '@/lib/permissionPages';
 import {todayISO} from '@/lib/collect';
@@ -22,6 +24,7 @@ interface PanelActions {
   onReceive?: (voucher: ReservationDepositRow) => void;
 }
 export function RoomReservationPanel({roomId,buildingId,enabled=true,buildingIds=[],...actions}:PanelActions & {roomId?:string;buildingId?:string;buildingIds?:string[];enabled?:boolean}){
+ const actor=useAuth().data?.id;
  const[status,setStatus]=useState<'HOLD'|'CONVERTED'|'CANCELLED'|''>('HOLD');
  const permissionQuery=useMyPermissions();const canRead=canUse(permissionQuery.data,'deposits','view',buildingId);
  const query=useRoomReservations({roomId,status:status||undefined,limit:200},enabled&&canRead,buildingIds);
@@ -31,22 +34,25 @@ export function RoomReservationPanel({roomId,buildingId,enabled=true,buildingIds
   <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Giữ chỗ / Cọc trước hợp đồng</h2><select aria-label="Trạng thái hồ sơ giữ chỗ" value={status} onChange={e=>setStatus(e.target.value as typeof status)} className="rounded border p-1"><option value="HOLD">Đang giữ chỗ</option><option value="CONVERTED">Đã ký hợp đồng</option><option value="CANCELLED">Đã hủy</option><option value="">Tất cả</option></select></div>
   <p className="text-xs text-muted-foreground">Mỗi đợt giữ chỗ có thể có nhiều phiếu thu. Tên người gửi giúp nhận biết phiếu. Khi ký hợp đồng, chọn khách và hệ thống tự nhận cọc đã thu.</p>
   {query.isLoading?<LoadingState label="giữ chỗ" rows={2} onRetry={()=>void query.refetch()}/>:query.isError?<p role="alert">Không tải được hồ sơ giữ chỗ. <Button variant="link" onClick={()=>void query.refetch()}>Thử lại</Button></p>:
-   visible?.length?<div className="space-y-3">{visible.map(r=><ReservationRow key={r.id+':'+r.revision} reservation={r} {...actions} onMoneyClosed={()=>void query.refetch()}/>)}</div>:<p className="text-sm text-muted-foreground">Chưa có giữ chỗ</p>}
+   visible?.length?<div className="space-y-3">{visible.map(r=><ReservationRow key={r.id+':'+r.revision+':'+actor} actor={actor} reservation={r} {...actions} onMoneyClosed={()=>void query.refetch()}/>)}</div>:<p className="text-sm text-muted-foreground">Chưa có giữ chỗ</p>}
 
  </section>;
 }
-function ReservationRow({reservation:r,onMoneyClosed,onContract,onReceive,rows=[],balances=[]}:PanelActions & {reservation:RoomReservation;onMoneyClosed:()=>void}){
+function ReservationRow({reservation:r,actor,onMoneyClosed,onContract,onReceive,rows=[],balances=[]}:PanelActions & {actor?:string;reservation:RoomReservation;onMoneyClosed:()=>void}){
  const{data:permissions}=useMyPermissions();const mutation=useUpdateRoomReservation();
  const[edit,setEdit]=useState<'deadline'|'topup'|null>(null);const[amount,setAmount]=useState('');const[accountId,setAccountId]=useState('');const[voucherDate,setVoucherDate]=useState(todayISO());const[error,setError]=useState('');const[settlementVoucher,setSettlementVoucher]=useState<string|null>(null);
  const[payer,setPayer]=useState(r.customer_hint??r.customer_name);
  const[schedule,setSchedule]=useState({holdUntil:r.hold_until??'',moveIn:r.intended_move_in_on??'',topup:r.topup_due_on??''});
- const{data:accounts=[]}=useAccounts({enabled:edit==='topup'});const intent=useRef<{fingerprint:string;key:string}|null>(null);
+ const books=useAccounts({enabled:edit==='topup'});
+ const accounts=edit==='topup'&&!books.isError?selectDepositAccounts(books.data??[],actor):[];
+ const validAccount=accounts.some(a=>a.id===accountId);
+ const intent=useRef<{fingerprint:string;key:string}|null>(null);
  const canEdit=canUse(permissions,'deposits','edit',r.building_id),canTopup=canUse(permissions,'deposits','create',r.building_id),canCancel=canUse(permissions,'deposits','delete',r.building_id);
  const moneyActive=r.receipts.some(p=>!p.released);const hintOnly=!!r.customer_hint;
  async function submit(action:UpdateRoomReservationInput['action']){
   const input:Omit<UpdateRoomReservationInput,'idempotencyKey'>={reservationId:r.id,expectedRevision:r.revision,action};
   if(action==='UPDATE'){if(!schedule.holdUntil&&!r.receipts.length){setError('Giữ chỗ chưa nhận tiền phải chọn hạn.');return;}input.changes={holdUntil:schedule.holdUntil||null,intendedMoveInOn:schedule.moveIn||null,topupDueOn:schedule.topup||null};}
-  if(action==='TOPUP'){const money=Number(amount);if(!Number.isSafeInteger(money)||money<=0||!accountId){setError('Nhập tiền cọc dương và chọn sổ quỹ.');return;}input.roomId=r.room_id;input.payerName=payer;input.changes={holdUntil:schedule.holdUntil||null,intendedMoveInOn:schedule.moveIn||null,topupDueOn:schedule.topup||null};input.receipt={amount:money,accountId,voucherDate,name:`Bổ sung cọc phòng ${r.room_name} · ${r.customer_name}`};}
+  if(action==='TOPUP'){const money=Number(amount);if(!Number.isSafeInteger(money)||money<=0||!validAccount){setError('Nhập tiền cọc dương và chọn sổ quỹ.');return;}input.roomId=r.room_id;input.payerName=payer;input.changes={holdUntil:schedule.holdUntil||null,intendedMoveInOn:schedule.moveIn||null,topupDueOn:schedule.topup||null};input.receipt={amount:money,accountId,voucherDate,name:`Bổ sung cọc phòng ${r.room_name} · ${r.customer_name}`};}
   const fingerprint=JSON.stringify(input);if(intent.current?.fingerprint!==fingerprint)intent.current={fingerprint,key:`reservation-change-${crypto.randomUUID()}`};setError('');
   try{await mutation.mutateAsync({...input,idempotencyKey:intent.current.key});setEdit(null);}catch(e){if(e instanceof ConfirmedDepositIncome){setEdit(null);onMoneyClosed();return;}setError(reservationErrorMessage(e));}
  }
@@ -78,7 +84,10 @@ function ReservationRow({reservation:r,onMoneyClosed,onContract,onReceive,rows=[
   {r.status==='HOLD'&&<div className="flex flex-wrap gap-2">{canEdit&&<Button size="sm" variant="outline" onClick={()=>{setEdit('deadline');setError('');}} disabled={mutation.isPending}>Điều chỉnh hạn</Button>}{canTopup&&<Button size="sm" variant="outline" onClick={()=>{setEdit('topup');setError('');}} disabled={mutation.isPending}>Bổ sung cọc</Button>}{canCancel&&<Button size="sm" variant="outline" disabled={mutation.isPending||moneyActive} onClick={()=>void submit('CANCEL')}>Hủy giữ chỗ</Button>}</div>}
   {r.status==='HOLD'&&moneyActive&&<p className="text-xs text-muted-foreground">Hủy/đối soát phiếu cọc theo luồng hiện tại trước khi hủy giữ chỗ. Phiếu Chờ thu không cộng vào tiền đã nhận.</p>}
   {edit==='deadline'&&<div className="flex flex-wrap items-end gap-2"><DepositScheduleFields voucherDate={todayISO()} value={schedule} onChange={setSchedule} disabled={mutation.isPending}/><Button size="sm" onClick={()=>void submit('UPDATE')} disabled={mutation.isPending}>Lưu hạn</Button></div>}
-  {edit==='topup'&&<div className="grid gap-2 sm:grid-cols-2"><label className="text-sm">Người gửi<Input value={payer} onChange={e=>setPayer(e.target.value)} disabled={mutation.isPending}/></label><DepositScheduleFields value={schedule} onChange={setSchedule} voucherDate={voucherDate} disabled={mutation.isPending}/><label className="text-sm">Số tiền bổ sung<Input inputMode="numeric" value={amount} onChange={e=>setAmount(e.target.value.replace(/\D/g,''))} disabled={mutation.isPending}/></label><label className="text-sm">Sổ quỹ<select aria-label="Sổ quỹ bổ sung cọc" className="block w-full rounded border p-2" value={accountId} onChange={e=>setAccountId(e.target.value)} disabled={mutation.isPending}><option value="">Chọn sổ quỹ</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select></label><label className="text-sm">Ngày phiếu<Input type="date" value={voucherDate} onChange={e=>setVoucherDate(e.target.value)} disabled={mutation.isPending}/></label><Button className="self-end" onClick={()=>void submit('TOPUP')} disabled={mutation.isPending}>Tạo phiếu bổ sung cọc</Button></div>}
+  {edit==='topup'&&<div className="grid gap-2 sm:grid-cols-2"><label className="text-sm">Người gửi<Input value={payer} onChange={e=>setPayer(e.target.value)} disabled={mutation.isPending}/></label><DepositScheduleFields value={schedule} onChange={setSchedule} voucherDate={voucherDate} disabled={mutation.isPending}/><label className="text-sm">Số tiền bổ sung<Input inputMode="numeric" value={amount} onChange={e=>setAmount(e.target.value.replace(/\D/g,''))} disabled={mutation.isPending}/></label><label className="text-sm">Sổ quỹ<select aria-label="Sổ quỹ bổ sung cọc" className="block w-full rounded border p-2" value={validAccount?accountId:''} onChange={e=>setAccountId(e.target.value)} disabled={mutation.isPending}><option value="">Chọn sổ quỹ</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select>
+  {books.isError?<span role="alert">Chưa tải được sổ nhận cọc. <button type="button" onClick={()=>void books.refetch()}>Thử lại</button></span>
+    :books.data&&!accounts.length&&<span>{NO_DEPOSIT_ACCOUNT}</span>}
+  </label><label className="text-sm">Ngày phiếu<Input type="date" value={voucherDate} onChange={e=>setVoucherDate(e.target.value)} disabled={mutation.isPending}/></label><Button className="self-end" onClick={()=>void submit('TOPUP')} disabled={mutation.isPending}>Tạo phiếu bổ sung cọc</Button></div>}
   {edit&&<Button size="sm" variant="ghost" onClick={()=>setEdit(null)} disabled={mutation.isPending}>Đóng thao tác</Button>}{error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
   {canEdit && paid !== undefined && reconcileRows.length>0 && <ReconcileDepositReceipt hold={r} rows={reconcileRows} paid={paid}/>}
   {!!r.history.length&&<details className="text-xs"><summary>Lịch sử giữ chỗ ({r.history.length})</summary><ol>{r.history.map(h=><li key={h.revision}>{h.action} · {new Date(h.changed_at).toLocaleString('vi-VN')} · {h.changed_by}</li>)}</ol></details>}

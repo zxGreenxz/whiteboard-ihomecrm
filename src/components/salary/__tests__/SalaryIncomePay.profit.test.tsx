@@ -8,6 +8,7 @@ import type { PendingPayout } from "@/hooks/useSalaryFund";
 import { salCalc, type SalManager } from "@/lib/managerSalary";
 import type { SalaryProfitStaff } from "@/lib/profitLedger/salaryReaders";
 import { withSalaryProfit } from "@/lib/salaryProfit";
+import { SalaryLockRejectedBeforePay } from "@/lib/salaryPayAndLock";
 
 const h = vi.hoisted(() => ({ nut: {} as Record<string, unknown>, chi: vi.fn(), huy: vi.fn() }));
 vi.mock("@/hooks/income-expenses/deferredPostingEvidence", () => ({
@@ -47,12 +48,12 @@ function manager(profit: SalaryProfitStaff | null, over: Partial<SalManager> = {
   return m;
 }
 
-function view(m: SalManager, refreshing = false, pending: PendingPayout[] = []) {
+function view(m: SalManager, refreshing = false, pending: PendingPayout[] = [], canLockOnPay = false) {
   const onPay = vi.fn(async (_payment: object) => undefined);
   render(
     <MemoryRouter>
       <SalaryIncomePay managers={[m]} period={{ label: "Tháng 10", year: 2026 }} selectedId={m.id} onSelect={() => {}}
-        pending={pending} accounts={[{ id: "acc", name: "Sổ A" }]} canPay onPay={onPay} payBusy={false} refreshing={refreshing}
+        pending={pending} accounts={[{ id: "acc", name: "Sổ A" }]} canPay canLockOnPay={canLockOnPay} onPay={onPay} payBusy={false} refreshing={refreshing}
         onOpenLedger={() => {}} onAdjust={() => {}} onRemoveAdjustment={() => {}} canEditAmounts={false} onEditAmount={() => {}} />
     </MemoryRouter>,
   );
@@ -62,6 +63,19 @@ function view(m: SalManager, refreshing = false, pending: PendingPayout[] = []) 
 const payButton = () => screen.getByRole("button", { name: /^Chi$|^Chưa trả được|^Còn phiếu chưa chi$|^Không còn tiền phải trả$/ });
 const place = { cashbookId: "acc", paidOn: expect.any(String), attachmentUrls: ["kho/anh.jpg"] };
 const dhBox = () => screen.getByRole("checkbox", { name: "Đưa vào thanh toán: T1 · lợi nhuận kỳ" }) as HTMLInputElement;
+
+it("trả và chốt chỉ đưa lối trả chưa chốt ra sau khi lệnh chốt bị từ chối chắc chắn", async () => {
+  const onPay = view(manager(null, { investment: 0, investmentBy: [] }), false, [], true);
+  onPay.mockRejectedValueOnce(new SalaryLockRejectedBeforePay({ code: "55000", message: "Phải CHỐT LỢI NHUẬN tháng 10/2026 trước khi chốt lương (phần đầu tư trong lương lấy từ đó)" }));
+  expect(screen.queryByRole("button", { name: "Trả, chưa chốt" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Trả và chốt" }));
+  const fallback = await screen.findByRole("button", { name: "Trả, chưa chốt" });
+  expect(screen.getByRole("alert").textContent).toContain("Chưa chốt lợi nhuận tháng 10/2026");
+  expect(onPay).toHaveBeenCalledTimes(1);
+  fireEvent.click(fallback);
+  await waitFor(() => expect(onPay).toHaveBeenCalledTimes(2));
+  expect(onPay.mock.calls[1][0]).toMatchObject({ staffId: "s1", withoutLock: true });
+});
 
 describe("trừ tạm ứng lợi nhuận chỉ trong phần đầu tư được chọn", () => {
   const withD = profitStaff({ advance_offset_month: 1_200_000, suggested_advance_offset: 1_200_000 });

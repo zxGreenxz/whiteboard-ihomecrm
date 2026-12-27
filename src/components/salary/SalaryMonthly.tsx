@@ -54,7 +54,7 @@ export function AdjustDialog({ m, edit, onClose, onSave }: { m: SalManager; edit
   );
 }
 
-export function BulkPayoutDialog({ managers, waiting, refreshing = false, notice, accounts, period, onClose, onPay }: {
+export function BulkPayoutDialog({ managers, waiting, refreshing = false, notice, accounts, period, onClose, onPay, canLockOnPay }: {
   managers: SalManager[];
   /** Người đang có phiếu lương chưa chi: bỏ qua, để không trả hai lần. */
   waiting: ReadonlySet<string>;
@@ -64,6 +64,7 @@ export function BulkPayoutDialog({ managers, waiting, refreshing = false, notice
   notice?: ReactNode;
   accounts: SalaryAccount[]; period: { label: string; year: number };
   onClose: () => void; onPay: (payment: SalaryPayMany) => Promise<unknown>;
+  canLockOnPay?: boolean;
 }) {
   const feedback = useSalaryFormFeedback("trả lương");
   const form = useSalaryPayForm({ accounts, period });
@@ -97,26 +98,31 @@ export function BulkPayoutDialog({ managers, waiting, refreshing = false, notice
         <button className="sal-btn sal-btn--ghost" onClick={() => feedback.close(onClose)}>Đóng</button>
         <button className="sal-btn sal-btn--primary" disabled={!rows.length || refreshing || feedback.saving || feedback.blocked}
           onClick={() => void feedback.run(() => form.send((place) => onPay({ ...place, rows: rows.map(salaryPayRow) })), onClose, form.invalid, { retryable: true })}>
-          <I.Check size={16} />{feedback.saving ? "Đang chi…" : "Chi"}
+          <I.Check size={16} />{feedback.saving ? "Đang chi…" : canLockOnPay && rows.some(({ m }) => m.status === "DRAFT") ? "Trả và chốt" : "Chi"}
         </button>
       </div>
     {feedback.notice}</div></Modal>
   );
 }
 
-export function LockDialog({ locked, period, onClose, onConfirm }: { locked: boolean; period: { label: string; year: number }; onClose: () => void; onConfirm: () => Promise<unknown> | void }) {
+export function LockDialog({ locked, period, staff, onClose, onConfirm }: {
+  locked: boolean; period: { label: string; year: number }; staff?: Pick<SalManager, "name" | "paid">;
+  onClose: () => void; onConfirm: () => Promise<unknown> | void;
+}) {
   const feedback = useSalaryFormFeedback("chốt hoặc mở khóa bảng lương");
   return (
     <Modal onClose={() => feedback.close(onClose)}><div ref={feedback.root}>
       <div className="sal-modal-head">
         <span className="mic" style={locked ? { background: "hsl(var(--status-warning-bg))", color: "hsl(var(--status-warning-fg))" } : { background: "hsl(var(--status-success-bg))", color: "hsl(var(--status-success-fg))" }}>
           {locked ? <I.Unlock size={19} /> : <I.Lock size={19} />}</span>
-        <div><h3>{locked ? "Mở khoá tháng?" : "Chốt tháng?"}</h3><p>{period.label}/{period.year}</p></div>
+        <div><h3>{staff ? `Mở khoá lương của ${staff.name}?` : locked ? "Mở khoá tháng?" : "Chốt tháng?"}</h3><p>{period.label}/{period.year}</p></div>
         <button className="x" onClick={() => feedback.close(onClose)}><I.X size={18} /></button>
       </div>
       <div className="sal-modal-body">
         <p style={{ fontSize: 13.5, lineHeight: 1.55, color: "hsl(var(--muted-foreground))" }}>
-          {locked
+          {staff
+            ? `Đã trả ${salFmt(staff.paid)}. Mở khoá thì số lương có thể đổi, tiền đã trả vẫn giữ nguyên.`
+            : locked
             ? "Mở khoá cho phép sửa lại số liệu. Mọi thay đổi việc/HĐ cũ sẽ lại ảnh hưởng tháng này. Nếu đã có phiếu trả lương, hãy kiểm tra lại."
             : "Hệ thống tính lần cuối và đóng băng toàn bộ bảng lương + bảng kê chi tiết. Sau khi chốt, sửa hay đóng việc cũ sẽ không còn ảnh hưởng tháng này."}
         </p>

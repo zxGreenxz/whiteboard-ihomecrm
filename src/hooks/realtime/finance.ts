@@ -70,7 +70,7 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
   },
   {
     table: "income_expenses",
-    keys: queryPrefixes([
+    keys: [...queryPrefixes([
       "fee-config-matrix",
       "spend-engine",
       "shareholder-forecast",
@@ -159,7 +159,7 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
       ...detailVoucherPrefixes,
       "revenue-chart", // RT-HUB-11
       "reports",
-    ]),
+    ]), ["landlord-settlement", "ihome"]],
   },
 
   {

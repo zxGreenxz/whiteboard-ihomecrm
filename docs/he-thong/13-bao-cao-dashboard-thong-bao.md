@@ -661,7 +661,8 @@ một nguồn. Phần chưa trang nào đọc thì nằm ở [useBangChinhFund.t
 - **Chi phí và tiền nhà** dùng cùng truy vấn với trang Thanh toán (`usePeriodFeeStatus`): đã có phiếu duyệt là đã trả;
   điện, nước lấy số dự kiến trước phiếu nháp (chưa có số dự kiến thì lấy số trên phiếu nháp, trang Thanh toán bỏ qua).
 - **Mặt quỹ và vận hành**:
-  - «Tiền trong quỹ» cộng số dư các sổ như trang Sổ quỹ (sổ đã ngưng mà hết tiền thì bỏ qua). Chỉ khi thấy số dư của MỌI sổ
+  - «Tiền trong quỹ» hiện số lớn là số dư các sổ công ty. Sổ giữ hộ chủ nhà được cộng riêng theo cấu hình vận hành.
+    Bỏ qua sổ đã ngưng và hết tiền. Chỉ khi thấy số dư của MỌI sổ
     (chủ công ty, quản trị hệ thống) ô mới trừ tiền nhà và chi phí tháng này chưa trả, và mới hiện thu chi trong ngày. Người
     chỉ thấy vài sổ thì ô ghi rõ là số của các sổ đó. Thu chi trong ngày là đúng số trang Thu chi hiện khi lọc ngày đó.
   - «Quản lý đang cầm tiền» là sổ tiền mặt không đứng tên chủ công ty. Chỉ chủ công ty và quản trị hệ thống thấy ô này
@@ -670,8 +671,8 @@ một nguồn. Phần chưa trang nào đọc thì nằm ở [useBangChinhFund.t
   - «Khách nợ từ các tháng trước» dùng cùng định nghĩa với biểu đồ công nợ (`invoice_effective_outstanding_v1`): nợ đã dồn
     sang hoá đơn sau chỉ tính một lần, ở tháng phát sinh.
   - «Lợi nhuận trong tháng» cần đủ hai quyền `reports_finance.profit_distribution` và `shareholder_profit.view_building_totals`.
-    Số lấy từ `useMonthlyBuildingProfit`, không gồm toà ảo (chi phí chung) và phiếu chờ duyệt nên có thể lệch trang Báo cáo
-    lợi nhuận; ô ghi rõ điều đó.
+    Số lớn là tổng thu trừ tổng chi các toà từ `useMonthlyBuildingProfit`, trừ tiếp phần chủ nhà từ `useLandlordIhomeProfit`
+    theo cùng kỳ và cùng phạm vi toà. Chi phí chung, lương quản lý và phiếu chờ duyệt chưa tính vào số này.
   - «Khách trả phòng chờ quyết toán» mở `/contracts?tab=exits`. Trang Hợp đồng trên điện thoại không có thẻ quyết toán nên mở
     nhóm Đã thanh lý.
   - Số vừa ghi hôm nay của «Chưa ghi điện nước» tính theo lúc NHẬP, vì ngày ghi trên chỉ số thường để cuối kỳ.

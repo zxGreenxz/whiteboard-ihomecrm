@@ -9,6 +9,18 @@ const TODAY = '2026-12-23';
 const book = (id: string, balance: number | null, holder = 'LAN'): CashbookFact => ({ id, name: `Sổ ${id}`, holder, balance });
 
 describe('tiền trong quỹ', () => {
+  it('chỉ trừ khoản phải trả khỏi tiền công ty, nhóm người giữ không gộp sổ chủ nhà', () => {
+    const model = cashModel([book('a', 300), book('b', -50), { ...book('c', 100), landlordBuilding: 'Toà thử' },
+      { ...book('d', 40), landlordBuilding: 'Toà khác' }], { owed: { rent: 100, fees: 100, unknown: 0 }, today: null, before: null });
+    expect(model.value).toBe(250);
+    expect(model.groups?.map(g => g.value)).toEqual([250]);
+    expect(model.side?.value).toBe(50);
+    expect(model.landlord?.value).toBe(140);
+    expect(model.facts).toContainEqual({ label: 'Tổng mọi sổ', value: '390 ₫' });
+    expect(model.rows.map(row => row.group)).toEqual(['company','company','landlord','landlord']);
+    expect(model.rows[2].detail).toContain('Toà thử');
+    expect(cashModel([book('a', 100)], null).landlord).toBeUndefined();
+  });
   const whole = { owed: { rent: 200, fees: 250, unknown: 1 }, today: { into: 70, out: 20 }, before: { into: 5, out: 0 } };
   it('cộng mọi sổ kể cả sổ âm, gộp theo người giữ, trừ khoản sắp trả và nói rõ còn khoản chưa có số tiền', () => {
     const model = cashModel([book('a', 300), book('b', -50), book('c', 100, 'MINH')], whole);
@@ -79,6 +91,23 @@ it('lợi nhuận: toà lỗ đứng đầu, toà không có thu chi thì bỏ q
   const model = profitModel([row('A', 100, 40), row('B', 10, 30), row('C', 0, 0)], '2026-12', TODAY);
   expect([model.value, model.rows.map((item) => item.label)]).toEqual([40, ['B', 'A']]);
   expect(model.pair?.map((item) => item.value)).toEqual([110, 70]);
+});
+
+it('tách lãi và lỗ đúng kỳ, giữ số thu chi cả toà và ghi tạm tính khi còn mở', () => {
+  const building = { buildingId: 'a', buildingName: 'A', income: 100, expense: 36 };
+  const share = { building_id: 'a', period_month: '2026-12-01', profit: 64, status: 'OPEN' as const,
+    manager_share: 9.6, landlord_share: 54.4 };
+  const m = profitModel([building], '2026-12', TODAY, [share, { ...share, building_id: 'b' }]);
+  expect(m.value).toBeCloseTo(9.6);
+  expect(m.landlord?.value).toBe(54.4);
+  expect(m.landlord?.companyLabel).toContain('tạm tính');
+  expect(m.rows[0].amount).toBe(64);
+  expect(m.rows[0].detail).toMatch(/^Công ty được/);
+  expect(m.pair?.map(p => p.value)).toEqual([100,36]);
+  const loss = profitModel([{ ...building, expense: 110 }], '2026-12', TODAY,
+    [{ ...share, profit: -10, manager_share: 0, landlord_share: -10 }]);
+  expect(loss.value).toBe(0);
+  expect(loss.landlord?.value).toBe(-10);
 });
 
 it('công tơ: chỉ đếm công tơ chưa ghi; chỉ số của công tơ đã bỏ không tính vào hôm nay', () => {

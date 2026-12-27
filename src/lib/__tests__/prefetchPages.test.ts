@@ -8,7 +8,7 @@ vi.mock("@/hooks/useJobs", () => ({
 }));
 vi.mock("@/hooks/useInvoices", () => ({
   invoicesListQuery: () => ({ queryKey: ["invoices", "prefetch"], queryFn: () => [] }),
-  invoiceStatisticsQuery: () => ({ queryKey: ["invoice-statistics", "prefetch"], queryFn: () => [] }),
+  invoiceStatisticsQuery: (filters: unknown) => ({ queryKey: ["invoice-statistics", filters], queryFn: () => [] }),
 }));
 vi.mock("@/hooks/useIncomeExpenses", () => ({
   incomeExpensesListQuery: () => ({ queryKey: ["income-expenses", "prefetch"], queryFn: () => [] }),
@@ -27,6 +27,8 @@ vi.mock("@/pages/TasksMobilePage", () => ({ default: null }));
 vi.mock("@/pages/invoices/InvoicesPage", () => ({ default: null }));
 vi.mock("@/pages/invoices/InvoicesMobilePage", () => ({ default: null }));
 
+import { invoiceStatisticsQuery } from "@/hooks/useInvoices";
+import { invoiceStatisticsScope } from "@/lib/invoiceReadArgs";
 import type { PermissionsMap } from "@/lib/permissions";
 import { duocXemDomain, prefetchDomain, prefetchHeavyPages } from "@/lib/prefetchPages";
 
@@ -42,6 +44,8 @@ describe("prefetchPages: tải trước trang danh sách", () => {
 
   afterEach(() => {
     qc.clear();
+    sessionStorage.removeItem("flt:invoices:filters");
+    sessionStorage.removeItem("flt:invoices:search");
     sessionStorage.removeItem("flt:income-expense:viewMode");
     sessionStorage.removeItem("flt:income-expense-mb:viewMode");
     vi.useRealTimers();
@@ -87,6 +91,17 @@ describe("prefetchPages: tải trước trang danh sách", () => {
     prefetchHeavyPages(qc, perms);
     vi.runOnlyPendingTimers();
     expect(prefetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("tải trước đúng khoá của ô tổng với nhiều phòng và thẻ đã huỷ", () => {
+    const filters = { room_ids: ["r2", "r1"], room_id: "cũ", view_status: "cancelled" } as const;
+    const effective = { ...filters, room_ids: [...filters.room_ids], amount_target: 200000 };
+    sessionStorage.setItem("flt:invoices:filters", JSON.stringify(filters));
+    sessionStorage.setItem("flt:invoices:search", JSON.stringify("200000"));
+    prefetchDomain(qc, "invoices");
+    const key = invoiceStatisticsQuery(invoiceStatisticsScope(effective).statsFilters).queryKey;
+    expect(prefetch.mock.calls[1][0].queryKey).toEqual(key);
+    expect(key[1]).toMatchObject({ status: "CANCELLED", room_ids: ["r2", "r1"] });
   });
 
   it.each([false, true])("phiếu tổng không tải trước danh sách phiếu lẻ, mobile=%s", mobile => {

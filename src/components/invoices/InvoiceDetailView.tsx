@@ -31,6 +31,7 @@ import { useInvoiceLosses } from '@/hooks/useInvoiceLosses';
 import { InvoiceLossControl } from './InvoiceLoss';
 import { useMyContext } from '@/hooks/useMyContext';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
+import { CustomerCreditRefund } from './CustomerCreditRefund';
 import { canUse } from '@/lib/permissionPages';
 import { canCancelInvoice, canOpenInvoiceEditor } from '@/lib/invoiceUtils';
 import { format } from 'date-fns';
@@ -695,6 +696,8 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
               )}
             </div>
           </div>
+
+          <CustomerCreditRefund contractId={invoice.contract_id} buildingId={invoice.building_id} />
 
           {/* Ba ô tiền — đường kẻ mảnh giữa các ô bằng nền grid */}
           <div className="grid gap-px bg-[hsl(210_20%_93%)] [grid-template-columns:repeat(auto-fit,minmax(180px,1fr))]">

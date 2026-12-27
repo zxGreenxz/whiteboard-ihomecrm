@@ -838,6 +838,7 @@ export const useBulkCancelInvoices = () => {
       queryClient.invalidateQueries({ queryKey: ['excess-amount'] });
 
       const { done, skipped, failed } = result ?? { done: 0, skipped: 0, failed: 0 };
+      const creditBlocks = [...new Set(result?.failures.map(f => f.message).filter(message => message.startsWith('Tiền dư đã')))];
       const extras = [
         skipped > 0 ? `${skipped} hoá đơn không đủ điều kiện (đã thu tiền/đã huỷ) bị bỏ qua` : '',
         failed > 0 ? `${failed} hoá đơn lỗi khi huỷ` : '',
@@ -846,7 +847,7 @@ export const useBulkCancelInvoices = () => {
         variant: failed > 0 ? 'destructive' : undefined,
         title: done>0 ? `Đã huỷ ${done} hoá đơn` : "Chưa có hóa đơn nào được hủy",
         description: extras
-          ? `${extras}.`
+          ? [`${extras}.`, ...creditBlocks].join(' ')
           : 'Các hoá đơn đã chuyển vào mục "Đã huỷ" và có thể phục hồi.',
       });
     },
@@ -956,6 +957,7 @@ export interface InvoiceStatisticsFilters {
   /** Lọc nhiều toà — RPC nhận p_building_ids (migration 20260610100000). */
   building_ids?: string[];
   room_id?: string;
+  room_ids?: string[];
   status?: InvoiceStatus;
   start_date?: string;
   end_date?: string;

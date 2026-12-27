@@ -7,6 +7,11 @@ import {
 
 const sourcesOfGroup = (group: string) => Object.entries(VOUCHER_SOURCES).filter(([, m]) => m.group === group).map(([k]) => k);
 
+it('phiếu trả tiền dư trong nhóm Hoá đơn', () => {
+  expect(voucherSourceLabel('customer_credit.refund')).toBe('Trả lại tiền dư cho khách');
+  expect(voucherSourceGroup('customer_credit.refund')).toBe('Hoá đơn');
+});
+
 describe('nguồn phiếu sổ tổng lợi nhuận', () => {
   it('profit.ledger_payout: "Chia lợi nhuận cổ đông", nhóm "Chia lợi nhuận", không nội bộ', () => {
     expect(voucherSourceLabel('profit.ledger_payout')).toBe('Chia lợi nhuận cổ đông');

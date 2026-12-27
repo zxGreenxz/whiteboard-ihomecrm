@@ -15,6 +15,7 @@ import { TILE_IDS, type TileId, type TileModel } from './types';
 const rowRef = z.object({ kind: z.enum(['room', 'contract', 'invoice', 'voucher']), id: z.string() });
 const markSchema = z.object({
   at: z.number(), value: z.number(), partial: z.boolean(),
+  landlordSeparated: z.boolean().optional(),
   rows: z.record(z.string(), z.object({
     label: z.string(), amount: z.number().optional(), refs: z.array(rowRef).optional(), path: z.string().optional(),
   })),
@@ -89,6 +90,14 @@ export function useBoardChanges(scopeKey: string, me: string): BoardChanges {
     const current = store.current;
     const previous = current.marks[id];
     const mark = markOf(model, at);
+    // Tin chưa xem tính theo tổng cũ không thể nối vào số riêng của công ty, và ngược lại.
+    if (previous && !!previous.landlordSeparated !== !!mark.landlordSeparated) {
+      commit({
+        marks: { ...current.marks, [id]: mark },
+        changes: { ...current.changes, [id]: [] },
+      });
+      return;
+    }
     if (!previous || at - previous.at > MARK_LIFETIME_MS) {
       store.current = { ...current, marks: { ...current.marks, [id]: mark } };
       save(storageKey, store.current);

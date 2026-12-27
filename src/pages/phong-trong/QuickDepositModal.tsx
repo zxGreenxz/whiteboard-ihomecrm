@@ -7,7 +7,8 @@ import {CurrencyInput} from '@/components/ui/currency-input';
 import {validateInputDrafts} from '@/lib/inputDraftValidation';
 import {useAccounts} from '@/hooks/useAccounts';
 import {useCreateRoomReservation} from '@/hooks/useRoomReservations';
-import {getSessionUser} from '@/lib/authSession';
+import {useAuth} from '@/hooks/useAuth';
+import {NO_DEPOSIT_ACCOUNT, pickOwnDefaultDepositAccountId, selectDepositAccounts} from '@/lib/depositAccounts';
 import {CUSTOMER_HINT_MAX,reservationErrorMessage,type CreateRoomReservationInput} from '@/lib/reservationIdentityRpc';
 import {saleLockRemaining} from '@/lib/roomSaleLockRpc';
 import {Icon} from './icons';
@@ -16,17 +17,24 @@ import {useTrack} from './useTracking';
 import {todayISO} from '@/lib/collect';
 
 export function QuickDepositModal({room,onClose,onDone,blockedReason}:{room:Room|null;onClose:()=>void;onDone:(msg:string)=>void;blockedReason?:string}){
- const create=useCreateRoomReservation({silent:true}),track=useTrack();const{data:accounts=[]}=useAccounts();
+ const create=useCreateRoomReservation({silent:true}),track=useTrack();const books=useAccounts();
+ const myId=useAuth().data?.id;
+ const accounts=useMemo(()=>selectDepositAccounts(books.data??[],myId),[books.data,myId]);
  const[amount,setAmount]=useState(0);const[holdUntil,setHoldUntil]=useState('');const[moveInDate,setMoveInDate]=useState('');const[topupDate,setTopupDate]=useState('');
- const[hint,setHint]=useState('');const[accountId,setAccountId]=useState('');const[myId,setMyId]=useState<string|null>(null);const[submitting,setSubmitting]=useState(false);const[error,setError]=useState('');
+ const[hint,setHint]=useState('');const[submitting,setSubmitting]=useState(false);const[error,setError]=useState('');
  const[fieldErrors,setFieldErrors]=useState<Partial<Record<'customer'|'amount'|'accountId',string>>>({});
  const modalRef=useRef<HTMLDivElement>(null),customerRef=useRef<HTMLInputElement>(null),amountRef=useRef<HTMLInputElement>(null),accountRef=useRef<HTMLSelectElement>(null);
  const clearField=(field:keyof typeof fieldErrors)=>setFieldErrors(current=>({...current,[field]:undefined}));
  const intent=useRef<{fingerprint:string;key:string}|null>(null);
- useEffect(()=>{let active=true;getSessionUser().then(u=>{if(active)setMyId(u?.id??null);});return()=>{active=false;};},[]);
- const defaultAccount=useMemo(()=>{const mine=accounts.filter(a=>a.user_id===myId);return mine.find(a=>a.is_default)??mine[0];},[accounts,myId]);
- useEffect(()=>{if(!accountId&&defaultAccount)setAccountId(defaultAccount.id);},[defaultAccount,accountId]);
- useEffect(()=>{setAmount(0);setHoldUntil('');setMoveInDate('');setTopupDate('');setHint('');setError('');setFieldErrors({});intent.current=null;},[room?.id]);
+ // Chỉ gợi ý lần đầu. Không tự thay một sổ vừa ngưng bằng sổ khác khi đang nhập.
+ const [selection,setSelection]=useState<{actor?:string; id:string}|null>(null);
+ const selectedId=selection ? (selection.actor===myId ? selection.id : '') : pickOwnDefaultDepositAccountId(accounts,myId);
+ const accountId=books.isError?'':accounts.find(a=>a.id===selectedId)?.id??'';
+ useEffect(()=>{setSelection(null);setAmount(0);setHoldUntil('');setMoveInDate('');setTopupDate('');setHint('');setError('');setFieldErrors({});intent.current=null;},[room?.id]);
+ useEffect(()=>{
+   if(selection===null&&accountId)setSelection({actor:myId,id:accountId});
+   else if(selection&&(selection.actor!==myId||selection.id!==accountId))setSelection({actor:myId,id:''});
+ },[selection,myId,accountId]);
  const holdQuery=useDepositIncomeHold(room?.id);
  const pass=useDepositPassNotice(holdQuery.occupancy,moveInDate);
  const loadedHold=useRef<string|null>(null);
@@ -70,7 +78,9 @@ export function QuickDepositModal({room,onClose,onDone,blockedReason}:{room:Room
     <input ref={customerRef} className={`qd-input ${fieldErrors.customer?"border-destructive":""}`} aria-label="Người gửi" placeholder="Nhập tên người gửi tiền cọc" value={hint} maxLength={CUSTOMER_HINT_MAX} aria-invalid={!!fieldErrors.customer} aria-describedby={fieldErrors.customer?"quick-customer-error":undefined} onChange={e=>{setHint(e.target.value);clearField('customer');}} disabled={submitting}/>
     {fieldErrors.customer&&<p id="quick-customer-error" role="alert" className="text-sm text-destructive">{fieldErrors.customer}</p>}</div>
    <label className="qd-field"><span className="qd-field-lbl">Số tiền cọc</span><CurrencyInput ref={amountRef} aria-label="Số tiền cọc" className={`qd-input ${fieldErrors.amount?"border-destructive":""}`} value={amount} aria-invalid={!!fieldErrors.amount} aria-describedby={fieldErrors.amount?"quick-amount-error":undefined} onChange={value=>{setAmount(value);clearField("amount");}} disabled={submitting}/>{fieldErrors.amount&&<p id="quick-amount-error" role="alert" className="text-sm text-destructive">{fieldErrors.amount}</p>}</label>
-   <label className="qd-field"><span className="qd-field-lbl">Sổ quỹ nhận cọc</span><select aria-label="Sổ quỹ nhận cọc" ref={accountRef} className={`qd-input ${fieldErrors.accountId?"border-destructive":""}`} value={accountId} aria-invalid={!!fieldErrors.accountId} aria-describedby={fieldErrors.accountId?"quick-account-error":undefined} onChange={e=>{setAccountId(e.target.value);clearField("accountId");}} disabled={submitting}><option value="">Chọn sổ quỹ</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select>{fieldErrors.accountId&&<p id="quick-account-error" role="alert" className="text-sm text-destructive">{fieldErrors.accountId}</p>}</label>
+   <label className="qd-field"><span className="qd-field-lbl">Sổ quỹ nhận cọc</span><select aria-label="Sổ quỹ nhận cọc" ref={accountRef} className={`qd-input ${fieldErrors.accountId?"border-destructive":""}`} value={accountId} aria-invalid={!!fieldErrors.accountId} aria-describedby={fieldErrors.accountId?"quick-account-error":undefined} onChange={e=>{setSelection({actor:myId,id:e.target.value});clearField("accountId");}} disabled={submitting}><option value="">Chọn sổ nhận cọc</option>{accounts.map(a=><option key={a.id} value={a.id}>{a.name}</option>)}</select>{fieldErrors.accountId&&<p id="quick-account-error" role="alert" className="text-sm text-destructive">{fieldErrors.accountId}</p>}</label>
+   {books.isError?<p role="alert" className="qd-err">Chưa tải được sổ nhận cọc. <button type="button" onClick={()=>void books.refetch()}>Thử lại</button></p>
+    :books.data&&!accounts.length&&<p className="qd-hint">{NO_DEPOSIT_ACCOUNT}</p>}
    <p className="qd-hint">Phiếu cọc còn Chờ thu thì chưa tính là đã nhận tiền.</p>
    <DepositScheduleFields pass={pass} destinationChanged={holdQuery.destinationChanged} targetHold={holdQuery.data} key={holdQuery.data?.id??room.id} voucherDate={todayISO()} value={{holdUntil,moveIn:moveInDate,topup:topupDate}}
     disabled={submitting} onChange={next=>{setHoldUntil(next.holdUntil);setMoveInDate(next.moveIn);setTopupDate(next.topup);}}/>

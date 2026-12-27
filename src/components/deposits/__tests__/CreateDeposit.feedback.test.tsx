@@ -7,7 +7,7 @@ import { financialPending } from '@/lib/financialPending';
 
 const h = vi.hoisted(() => ({
   create: vi.fn(), hold: vi.fn(), bonus: vi.fn(), close: vi.fn(), success: vi.fn(), error: vi.fn(),
-  roomsError: false, roomsRetry: vi.fn(),
+  actor: '', roomsError: false, roomsRetry: vi.fn(),
   exitRows: [] as unknown[], exitCalls: [] as [unknown, boolean | undefined][],
 }));
 // Không gọi máy chủ: băng báo phòng chờ khách sang nhượng đọc qua hook này.
@@ -32,8 +32,9 @@ vi.mock('@/hooks/useReservationHoldDeadlines', () => ({ useSetReservationHoldTer
 vi.mock('@/hooks/useSaleBonus', () => ({ useCreateSaleBonusFromDeposit: () => ({ mutateAsync: h.bonus, isPending: false }) }));
 const room2Id = '00000000-0000-4000-8000-000000000009';
 vi.mock('@/hooks/useRooms', () => ({ useRooms: () => query([{ id: roomId, name: '101', building_id: 'building1', rent_price: 1000000, building: { id: 'building1', name: 'Tòa Demo' } }, { id: room2Id, name: '102', building_id: 'building1', rent_price: 1000000, building: { id: 'building1', name: 'Tòa Demo' } }], h.roomsError, h.roomsRetry) }));
-vi.mock('@/hooks/useAccounts', () => ({ useAccounts: () => query([{ id: bookId, name: 'Sổ Demo', user_id: userId }]) }));
+vi.mock('@/hooks/useAccounts', () => ({ useAccounts: () => query([{ id:'virtual',name:'Nội bộ',is_virtual:true },{ id: bookId, name: 'Sổ Demo', user_id: userId }]) }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: organizationId }) }));
+vi.mock('@/hooks/useAuth', () => ({useAuth:()=>({data:{id:h.actor}})}));
 vi.mock('@/lib/authSession', () => ({ getSessionUser: async () => ({ id: userId }) }));
 vi.mock('sonner', () => ({ toast: { success: h.success, error: h.error } }));
 vi.mock('@/components/contracts/CustomerSelectionDialog', () => ({
@@ -93,7 +94,7 @@ beforeAll(() => {
   globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
 });
 beforeEach(() => {
-  vi.clearAllMocks(); localStorage.clear(); h.roomsError = false; h.exitRows = []; h.exitCalls = [];
+  vi.clearAllMocks(); h.actor = userId; localStorage.clear(); h.roomsError = false; h.exitRows = []; h.exitCalls = [];
   h.create.mockResolvedValue(result(false)); h.hold.mockResolvedValue({}); h.bonus.mockResolvedValue({ voucherId: bonusId, code: 'PC-01', amount: 200000 });
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -271,4 +272,24 @@ it('tiếp tục thưởng Sale theo đúng mã cọc đã xác nhận sau mất
   expect(h.bonus).toHaveBeenCalledTimes(1);
   expect(h.bonus.mock.calls[0][0]).toMatchObject({depositVoucherId:voucherId,amount:200000});
   expect(h.create).toHaveBeenCalledTimes(1);
+});
+
+it('tạo cọc không hiển thị sổ nội bộ và buộc chọn sổ thật', () => {
+  view();
+  expect(screen.queryByText('Nội bộ')).toBeNull();
+  expect(screen.getByText('Sổ Demo')).toBeTruthy();
+  expect(screen.getAllByRole('combobox')[1]).toHaveProperty('value', '');
+});
+
+it('đổi người đăng nhập phải chọn lại sổ nhận cọc kể cả khi sổ cũ vẫn trong danh sách', () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const modal = () => <QueryClientProvider client={client}><CreateDepositDialog open onOpenChange={h.close} /></QueryClientProvider>;
+  const { rerender } = render(modal());
+  const book = () => screen.getAllByRole('combobox')[1];
+  fireEvent.change(book(), { target: { value: bookId } });
+  expect(book()).toHaveProperty('value', bookId);
+  h.actor = '00000000-0000-4000-8000-000000000009';
+  rerender(modal());
+  expect(screen.getByText('Sổ Demo')).toBeTruthy();
+  expect(book()).toHaveProperty('value', '');
 });

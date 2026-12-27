@@ -49,6 +49,7 @@ import {
 import { uploadReceiptToStorage } from '@/lib/receiptUpload';
 import { startCollectionTiming } from '@/lib/collectionTiming';
 import { InvoiceDetailCard } from './InvoiceDetailCard';
+import { CustomerCreditRefund } from '@/components/invoices/CustomerCreditRefund';
 import { CollectKeypad } from './CollectKeypad';
 import { CollectPayForm, type PayFormState, type PayFormSubmit } from './CollectPayForm';
 import { NoteEditor } from './NoteEditor';
@@ -461,6 +462,7 @@ export function CollectDrawer({
                 Còn phải thu <b>{fmtFull(remaining)}</b>
               </div>
             </div>
+            <CustomerCreditRefund contractId={invoice.contract_id} buildingId={invoice.building_id} />
             {keypad}
             <div className="is-note">
               <div className="ib-lbl">Ghi chú</div>
@@ -494,6 +496,7 @@ export function CollectDrawer({
           </div>
 
           <InvoiceDetailCard invoice={invoice} collectors={collectors} items={lazyItems} />
+          <CustomerCreditRefund contractId={invoice.contract_id} buildingId={invoice.building_id} />
 
           {getInvoiceEditMode(invoice) === 'adjustment' && <div className="is-note">
             <div className="ib-lbl">Ghi chú hóa đơn</div>

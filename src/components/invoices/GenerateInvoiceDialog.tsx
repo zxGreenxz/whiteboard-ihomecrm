@@ -1,4 +1,5 @@
 import { contractDiscountFields } from '@/types/contract';
+import { useContractInvoiceRents } from '@/hooks/invoices/useContractInvoiceRents';
 import {QueryRegion} from '@/components/errors/QueryRegion';
 import { InlineSkeleton } from '@/components/loading/LoadingState';
 import {InvoicePartialError,invoiceFailureMessage,invoiceLabel} from '@/lib/invoiceFeedback';
@@ -16,6 +17,7 @@ import {
   SelectValue,
 } from '@/components/ui/select';
 import { useCreateInvoice, useExcessAmount } from '@/hooks/useInvoices';
+import { onCreditRefund, removeRefundedCredit } from '@/lib/customerCreditRefund';
 import type { InvoiceFormData, PreviousDebtSource } from '@/types/invoice';
 import { isContractInEffect } from '@/types/contract';
 import { useContracts } from '@/hooks/useContracts';
@@ -163,12 +165,13 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
   const selectedContract = contracts?.find((c) => c.id === watchedContractId);
   const buildingIdOfContract = selectedContract?.room?.building_id || '';
   const transferRents = useRoomTransferInvoiceRents(buildingIdOfContract, watchedBillingMonth, open && !!selectedContract);
+  const monthRents = useContractInvoiceRents(buildingIdOfContract, watchedBillingMonth, open && !!selectedContract);
   const rentContext = JSON.stringify([open, watchedContractId, watchedBillingMonth]);
   const editedRent = useRef(false);
   const transferPrice = transferRents.data?.[watchedContractId];
   const rentError = transferRentMismatch(transferPrice, watch('rent_price'));
-  const quotedRent = transferRents.data && selectedContract
-    ? transferRents.data[selectedContract.id] ?? Number(selectedContract.rent_price ?? 0)
+  const quotedRent = transferRents.data && monthRents.data && !monthRents.isFetching && !monthRents.isError && selectedContract
+    ? transferRents.data[selectedContract.id] ?? monthRents.data[selectedContract.id] ?? Number(selectedContract.rent_price ?? 0)
     : undefined;
   useEffect(() => {
     editedRent.current = false;
@@ -401,6 +404,16 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
   // Credit auto-fill discount + Khuyến mãi HĐ (tháng X/Y).
   const creditQuery=useExcessAmount(watchedContractId);
   const {data:creditBalance=0}=creditQuery;
+  useEffect(() => onCreditRefund(contractId => {
+    if (!open || contractId !== watchedContractId) return;
+    const values = form.getValues();
+    if (values.applied_credit) {
+      const cleared = removeRefundedCredit(values.discount_amount ?? 0, values.discount_notes, values.applied_credit);
+      // Lịch hỗ trợ tự gỡ tiền dư khi số dư về 0. Trừ thêm ở đây sẽ ăn vào phần giảm gõ tay.
+      seed(contractDiscountFields(selectedContract?.discounts).version === 2
+        ? { discount_notes: cleared.discount_notes } : cleared);
+    }
+  }), [form, open, seed, selectedContract?.discounts, watchedContractId]);
   const discountQuery = useQuery({
     meta:{errorDisplay:"inline",label:"khuyến mãi của hợp đồng"},
     queryKey: ['contract-discount-slot', watchedContractId, watchedBillingMonth],
@@ -411,7 +424,7 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
 
   const {data:discountSlot}=discountQuery;
   const sources=[contractsQuery,buildingsQuery,roomsQuery,...(watchedContractId?[servicesQuery,vehiclesQuery,existingQuery,debtQuery,creditQuery,discountQuery,transferRents]:[])];
-  const sourcesUnavailable=sources.some(query=>query.isError||query.isLoading||query.data===undefined)||transferRents.isFetching||vehiclesQuery.isFetching||!!rentError||meterLoading||!!meterError;
+  const sourcesUnavailable=sources.some(query=>query.isError||query.isLoading||query.data===undefined)||monthRents.isError||monthRents.data===undefined||monthRents.isFetching||transferRents.isFetching||vehiclesQuery.isFetching||!!rentError||meterLoading||!!meterError;
 
   useEffect(() => {
     if (!watchedContractId) return;
@@ -733,6 +746,10 @@ const GenerateInvoiceDialog = ({ open, onOpenChange, start }: GenerateInvoiceDia
       ready={!!selectedContract}
       validationError={rentError || (support.checking ? null : support.error) || firstEntryError(errors)}
       notice={<>
+        {monthRents.isError && <div role="alert" className="space-x-2 text-sm text-destructive">
+          <span>Chưa đọc được giá theo tháng, bấm tải lại</span>
+          <button type="button" className="underline" disabled={monthRents.isFetching} onClick={() => void monthRents.refetch()}>Tải lại</button>
+        </div>}
         <QueryRegion label="dữ liệu lập hoá đơn" queries={sources} skeleton="none">{null}</QueryRegion>
         {rentError && transferPrice !== undefined && <button type="button" className="text-sm underline" onClick={() => { editedRent.current = false; seed({ rent_price: transferPrice }); }}>Dùng mức thuê đã tính</button>}
         {feeNotice && <p className="text-sm text-amber-800">{feeNotice}</p>}

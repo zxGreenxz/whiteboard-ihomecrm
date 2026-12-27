@@ -2,7 +2,7 @@ import {z} from 'zod';
 import { paidHoldConflictMessage } from '@/lib/contractMoveOutNotice';
 import {useRef} from 'react';
 import {persistentFinancialWorkflow} from '@/lib/persistentFinancialWorkflow';
-import {FinancialAlreadyRecordedError,workflowErrorMessage} from '@/lib/financialWorkflow';
+import {FinancialWorkflowError,FinancialAlreadyRecordedError,workflowErrorMessage} from '@/lib/financialWorkflow';
 import {financialReadNumber} from '@/lib/financialReadValidation';
 import {readContractNoticeOperationReceipt,type ContractNoticeOperationReceipt} from '@/lib/contractNoticeOperationReceipt';
 import { submitRoomTransfer } from '@/lib/contract-lifecycle/roomTransferQuote';
@@ -52,7 +52,13 @@ export const useRenewContract = () => {
       // hợp đồng FOR UPDATE TRƯỚC khi tra mã yêu cầu; cùng mã cùng nội dung ⇒ trả hợp đồng cũ, khác nội dung ⇒ 23505.
       let resend=false;
       return workflow.current.run<ContractNoticeOperationReceipt>(params.contractId,"gia hạn hợp đồng",async progress=>{
-        const {data,error}=await supabase.rpc("renew_contract_with_notice_v1",{...args,p_request_id:progress.requestKey});
+        const request = {...args, p_request_id:progress.requestKey};
+        const {data,error} = args.p_rent_effective_from
+          ? await supabase.rpc('renew_contract_with_notice_v2', request)
+          : await supabase.rpc("renew_contract_with_notice_v1", request);
+        if (args.p_rent_effective_from && error?.code === 'PGRST202') {
+          throw new FinancialWorkflowError('Máy chủ chưa cập nhật phần ngày áp giá mới. Chưa gia hạn, thử lại sau.', 'failure', [], error);
+        }
         if(error){
           if(resend&&String((error as {code?:unknown}).code??'')==='23505')throw new FinancialAlreadyRecordedError('Hợp đồng đã được gia hạn ở lần gửi trước (nội dung lúc đó khác nội dung đang gửi). Tải lại hợp đồng để kiểm tra trước khi gia hạn tiếp.',[params.contractId]);
           throw error;
@@ -75,12 +81,15 @@ export const useRenewContract = () => {
         }
         resend=true;
         return {outcome:'not-written',serverDedupesRequestKey:true};
-      });
+      }, undefined, args.p_rent_effective_from ? { requestKey: params.requestId } : {});
     },
     onSuccess: (receipt) => {
       queryClient.invalidateQueries({ queryKey: ["contracts"] });
       queryClient.invalidateQueries({ queryKey: ["rooms"] });
       queryClient.invalidateQueries({ queryKey: ["contract-history"] });
+      queryClient.invalidateQueries({ queryKey: ['contract-invoice-rents'] });
+      queryClient.invalidateQueries({ queryKey: ['room-transfer-invoice-rents'] });
+      queryClient.invalidateQueries({ queryKey: ['room-transfer-preview'] });
       toast.success(`Đã gia hạn hợp đồng ${receipt.contractNumber} đến ${receipt.endDate.split('-').reverse().join('/')}.`);
     },
     onError: (error: any) => {
@@ -177,7 +186,7 @@ export const useTransferRoom = () => {
       queryClient.invalidateQueries({ queryKey: ["commission-prefill", receipt.contractId] });
       queryClient.invalidateQueries({ queryKey: ["commission-interventions"] });
       for (const key of [
-        'room-transfer-preview', 'room-transfer-invoice-rents', 'invoices', 'invoices-legacy', 'invoice', 'invoice-history',
+        'room-transfer-preview', 'contract-invoice-rents', 'room-transfer-invoice-rents', 'invoices', 'invoices-legacy', 'invoice', 'invoice-history',
         'invoice-statistics', 'unpaid-invoices', 'income-expenses', 'deposit-dashboard',
       ]) {
         void queryClient.invalidateQueries({ queryKey: [key] });

@@ -16,6 +16,16 @@ export async function readContractNoticeOperationReceipt(organizationId:string,r
  const expectedChoice='noticeChoice' in input?input.noticeChoice:'CANCEL';
  if(core.id!==input.contractId||core.organization_id!==organizationId||event.organization_id!==organizationId||event.contract_id!==input.contractId||event.result_contract_id!==core.id||event.request_id!==requestId||event.operation!==operation||event.notice_choice!==expectedChoice||Date.parse(event.expected_updated_at)!==Date.parse(input.expectedUpdatedAt)||core.room.id!==core.room_id||core.expected_move_out_date!==(expectedChoice==='KEEP'?event.previous_notice_date:null))throw new TypeError('Unconfirmed contract operation receipt');
  if('newEndDate' in input&&core.end_date!==input.newEndDate)throw new TypeError('Unconfirmed contract renewal date');
+ if ('newEndDate' in input && input.rentEffectiveFrom) {
+   const {data,error} = await supabase.from('contract_extensions').select('*')
+     .eq('organization_id', organizationId).eq('contract_id', core.id)
+     .eq('new_end_date', input.newEndDate).eq('status', 'COMPLETED')
+     .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(1).maybeSingle();
+   if (error) throw error;
+   const extension = z.object({rent_effective_from:isoDate, rent_effective_month:z.string()}).parse(data);
+   if (extension.rent_effective_from !== input.rentEffectiveFrom || extension.rent_effective_month !== input.rentEffectiveMonth)
+     throw new TypeError('Unconfirmed effective date of contract rent');
+ }
  if('newRoomId' in input&&core.room_id!==input.newRoomId)throw new TypeError('Unconfirmed contract transfer room');
  if(input.newRentPrice!==undefined&&!matchesContractMoneyReceipt(core.rent_price,input.newRentPrice))throw new TypeError('Unconfirmed contract operation rent');
  if('newDeposit' in input&&input.newDeposit!==undefined&&!matchesContractMoneyReceipt(core.total_deposit,input.newDeposit))throw new TypeError('Unconfirmed contract operation deposit');

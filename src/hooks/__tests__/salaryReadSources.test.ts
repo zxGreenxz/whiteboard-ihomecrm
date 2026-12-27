@@ -21,6 +21,14 @@ const useReadQuery=(engine:'legacy'|'v5'='legacy')=>(useManagerSalary('2026-09-0
 const profitStaff=(over:Record<string,unknown>={})=>({staff_id:'staff',organization_id:'org',shareholder_id:null,sheet_status:'NONE',profit_draft:false,allocations:[],by_building:[],allocated_total:0,investment_month:0,investment_cap:0,marker_through:null,settled_by_marker:false,settlement:null,paid_lines:[],paid_investment:0,paid_offset:0,advance_open:0,advance_offset_month:0,suggested_advance_offset:0,remaining_offset:0,offset_conflict:false,needs_review:{count:0,suggested:0},...over});
 beforeEach(()=>{h.log=[];h.tables={manager_salary_config:{data:[{staff_id:'staff',user_id:'owner',organization_id:'org',base_salary:100,default_room_rent:0}],error:null}};h.rpcs={v5_month_money_bulk:{data:{},error:null},salary_profit_inputs_v1:{data:{period_month:'2026-09-01',staff:[profitStaff()]},error:null}};});
 describe('required salary read sources',()=>{
+ it.each([
+  [false,[],false],
+  [true,[],true],
+  [false,[{building_id:'b',building_label:'Tòa mẫu',amount:0,status:'LOCKED',is_stale:false}],true],
+ ] as const)('cổ đông, theo mốc %s, phân bổ %j: phân biệt 0 đ đã chốt với chưa từng chốt', async(settled_by_marker,allocations,investmentLocked)=>{
+  h.rpcs.salary_profit_inputs_v1.data={period_month:'2026-09-01',staff:[profitStaff({shareholder_id:'sh',settled_by_marker,allocations})]};
+  expect((await useReadQuery()).managers[0].investmentLocked).toBe(investmentLocked);
+ });
  it('keeps a confirmed empty configuration distinct from failure',async()=>{h.tables.manager_salary_config.data=[];await expect(useReadQuery()).resolves.toMatchObject({managers:[]});});
  it.each(['manager_salary_config','profiles','salary_monthly','income_expenses','income_expense_types'])('rejects a missing %s response instead of calculating zeros',async table=>{h.tables[table]={data:null,error:null};await expect(useReadQuery()).rejects.toThrow();});
  it.each(['shareholders','profit_monthly','profit_allocations','buildings'])('no longer reads %s directly — profit share comes from the server (E12)',async table=>{h.tables[table]={data:null,error:null};await expect(useReadQuery()).resolves.toMatchObject({managers:[{investment:0,profit:null}]});});
