@@ -119,6 +119,40 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 describe("Gợi ý và đánh giá", () => {
+  it("chỉ ghi hai giờ Việt Nam ở cuối dòng đã giải quyết", async () => {
+    const data = board(false);
+    const item = {
+      ...data.suggestions[0]!,
+      reported_at: "2026-12-17T01:05:54Z",
+      resolved_at: "2026-12-17T09:30:00+07:00",
+    };
+    open(false, "zalo", {
+      ...data,
+      suggestions: [
+        { ...item, state: "resolved" },
+        { ...item, id: "other", state: "ignored", title: "Sửa đèn" },
+      ],
+    });
+    expect((await screen.findByText(/Đã giải quyết · Sửa quạt/)).textContent).toBe(
+      "Đã giải quyết · Sửa quạt · Khách báo 08:05 · QL giải quyết 09:30",
+    );
+    expect(screen.getByText(/Bỏ qua · Sửa đèn/).textContent).toBe("Bỏ qua · Sửa đèn");
+  });
+  it("ghi thêm ngày khi qua nửa đêm Việt Nam và không đoán giờ bị thiếu", async () => {
+    const data = board(false);
+    const item = { ...data.suggestions[0]!, state: "resolved", resolved_at: "2026-12-17T17:06:00Z" };
+    open(false, "zalo", {
+      ...data,
+      suggestions: [
+        { ...item, reported_at: "2026-12-17T16:53:00Z" },
+        { ...item, id: "old", title: "Tin cũ", reported_at: null },
+      ],
+    });
+    expect((await screen.findByText(/Đã giải quyết · Sửa quạt/)).textContent).toBe(
+      "Đã giải quyết · Sửa quạt · Khách báo 23:53 17/12 · QL giải quyết 00:06 18/12",
+    );
+    expect(screen.getByText(/Đã giải quyết · Tin cũ/).textContent).toContain("Khách báo — · QL giải quyết 00:06");
+  });
   it("Hôm nay hiện tên gợi nhớ riêng, giữ đúng tòa và không gửi tên khách khi tạo việc", async () => {
     const data = board(false);
     api.rpc.mockImplementation(async (fn) => ({
@@ -351,11 +385,45 @@ describe("Gợi ý và đánh giá", () => {
     expect(screen.getByText("Không có ảnh khớp bộ lọc.")).toBeTruthy();
     expect(called("redo")).toHaveLength(0);
   });
-  it("nhân viên xem kết quả, không có nút đánh giá thay chủ", async () => {
+  it("quản lý đánh giá và góp ý độc lập, không thực hiện thay chủ", async () => {
     open(false, "photo");
-    expect(await screen.findByText("Có thùng chắn lối.")).toBeTruthy();
-    expect(screen.queryByLabelText("Lọc theo phản hồi")).toBeNull();
-    expect(screen.queryByText("AI sai")).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: "AI sai" }));
+    await waitFor(() => expect(called("photo_feedback")[0]?.[1].p_options).toEqual({ id: "r", vote: "wrong" }));
+    expect(screen.queryByText("Tạo việc làm lại")).toBeNull();
+    await waitFor(() => expect(screen.getByText("Góp ý").closest("fieldset")?.disabled).toBe(false));
+    fireEvent.click(screen.getByText("Góp ý"));
+    const note = screen.getByLabelText("Góp ý của bạn");
+    fireEvent.change(note, { target: { value: "  Không có thùng  " } });
+    api.rpc.mockResolvedValueOnce({ error: { code: "42501" } });
+    fireEvent.click(screen.getByText("Lưu góp ý"));
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(screen.getByLabelText("Góp ý của bạn")).toHaveProperty("value", "  Không có thùng  ");
+    expect(called("photo_feedback")[1]?.[1].p_options).toEqual({ id: "r", note: "Không có thùng" });
+    expect(called("wrong")).toHaveLength(0);
+    expect(called("redo")).toHaveLength(0);
+  });
+  it("liên kết nhắc chỉ hiện ảnh hoàn tất còn thiếu phản hồi của quản lý", async () => {
+    const data = board(false);
+    const photo = data.reviews[0]!;
+    const reviews = [
+      { ...photo, feedback: "agree" },
+      { ...photo, id: "2", manager_note: "Không đúng" },
+      { ...photo, id: "3", manager_feedback: "wrong" },
+      { ...photo, id: "4", state: "pending" },
+    ];
+    open(false, "photo&feedback=none", { ...data, reviews });
+    expect(await screen.findByText("Bạn đã phản hồi 2/3 ảnh")).toBeTruthy();
+    expect(screen.getAllByRole("article")).toHaveLength(1);
+    expect(screen.getByText("Đồng ý").getAttribute("aria-pressed")).toBe("false");
+  });
+  it("chủ xem được góp ý của quản lý và vẫn có đánh giá riêng", async () => {
+    const data = board(true);
+    const review = { ...data.reviews[0], manager_feedback: "wrong", manager_note: "Lối đi vẫn trống" };
+    open(true, "photo", { ...data, reviews: [review] });
+    expect(await screen.findByText("Lối đi vẫn trống")).toBeTruthy();
+    expect(screen.getByText("Chủ đã phản hồi 0/1 ảnh")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "AI sai" }).getAttribute("aria-pressed")).toBe("false");
+    expect(screen.queryByText("Sửa góp ý")).toBeNull();
   });
   it("chủ phản hồi ảnh sai không tự tạo việc làm lại", async () => {
     open(true, "photo");
