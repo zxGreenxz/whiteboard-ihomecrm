@@ -60,9 +60,6 @@ describe("termination non-cash payment migration", () => {
     expect(migrationSql).toContain(
       "Forfeit voucher status must be changed by its authorized transition RPC",
     );
-    expect(migrationSql).toContain(
-      "CREATE OR REPLACE FUNCTION public.set_termination_forfeit_status_v1",
-    );
   });
 
   it("settles only the exact authorized pair and cascades cancellation", () => {
@@ -107,9 +104,9 @@ describe("termination non-cash payment migration", () => {
   });
 
   it("locks both forfeit legs and detects migration-gap payments", () => {
-    const transition = functionBody(
-      "CREATE OR REPLACE FUNCTION public.set_termination_forfeit_status_v1(",
-    );
+    const transition = thanHamSong("public.set_termination_forfeit_status_v1").than;
+    expect(transition).toContain("app_private.forfeit_reversal_gate");
+    expect(transition).toContain("p_status IS DISTINCT FROM 'CANCELLED'");
     expect(transition).toContain("ORDER BY voucher.id");
     expect(transition).toContain("FOR UPDATE");
     expect(transition).toContain("'income_expenses.approve'");

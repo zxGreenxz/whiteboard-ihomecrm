@@ -499,7 +499,7 @@ async function reconcileBatchCreate<T>(pending: FinancialPendingRecord, type: st
 }
 
 // Tạo phiếu tổng = INSERT 1 batch + N phiếu con + N junction + N items.
-export const useCreateIncomeExpenseBatch = (options: {silent?:boolean} = {}) => {
+export const useCreateIncomeExpenseBatch = (options: {silent?:boolean; buildingName?: (id: string) => string | undefined} = {}) => {
   const queryClient = useQueryClient();
   const { selectedOrganizationId } = useOrganization();
 
@@ -611,6 +611,9 @@ export const useCreateIncomeExpenseBatch = (options: {silent?:boolean} = {}) => 
       } catch (error: unknown) {
         // Keep all receipts even if compensation fails; the user must reconcile,
         // never blindly create the whole batch again after a multi-step failure.
+        const item = input.items[childIds.length];
+        const toa = item && options.buildingName?.(item.building_id);
+        const viTri = item ? `Dòng ${childIds.length + 1}${toa ? ` (${toa})` : ''}. ` : '';
         let cancelled = 0;
         let cleanupFailed = false;
         try {
@@ -629,12 +632,12 @@ export const useCreateIncomeExpenseBatch = (options: {silent?:boolean} = {}) => 
         if (!cleanupFailed && isConfirmedFinancialRejection(error)) {
           progress.releaseCompleted();
           throw new FinancialWorkflowError(
-            `Chưa tạo được đợt phiếu: ${voucherFailureMessage(error, "tạo đợt phiếu")} Các phiếu con đã tạo (${cancelled}) đã được huỷ lại và đợt đã được xoá; sửa lỗi rồi lập lại.`,
+            `${viTri}Chưa tạo được đợt phiếu. ${voucherFailureMessage(error, "tạo đợt phiếu")} Các phiếu con đã tạo (${cancelled}) đã được huỷ lại và đợt đã được xoá. Hãy sửa lỗi rồi lập lại.`,
             "failure", [], error,
           );
         }
         throw new VoucherPartialError(
-          `Chưa hoàn tất đợt phiếu. Đã nhận kết quả tạo ${childIds.length} phiếu, đã huỷ lại ${cancelled} phiếu.${cleanupFailed ? " Chưa xác nhận được việc dọn toàn bộ đợt." : ""} Hãy kiểm tra danh sách phiếu trước khi lập đợt mới.`,
+          `${viTri}Chưa hoàn tất đợt phiếu. Đã nhận kết quả tạo ${childIds.length} phiếu, đã huỷ lại ${cancelled} phiếu.${cleanupFailed ? " Chưa xác nhận được việc dọn toàn bộ đợt." : ""} Hãy kiểm tra danh sách phiếu trước khi lập đợt mới.`,
           childIds, batch.id, error,
         );
       }

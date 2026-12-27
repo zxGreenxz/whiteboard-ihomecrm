@@ -36,6 +36,17 @@
       ]
     },
     {
+      "id": "contract-exit-forfeited-deposit",
+      "sourcePaths": [
+        "supabase/migrations/*_chan_huy_rieng_phieu_thu_da_bo_coc.sql",
+        "scripts/__tests__/forfeited-deposit-guard-sql.test.mjs"
+      ],
+      "suiteId": "app-unit",
+      "testPatterns": [
+        "scripts/__tests__/forfeited-deposit-guard-sql.test.mjs"
+      ]
+    },
+    {
       "id": "contract-exit-forfeit-snapshots",
       "sourcePaths": [
         "supabase/migrations/*_chup_truoc_khi_bo_coc.sql",
@@ -45,6 +56,22 @@
       "suiteId": "app-unit",
       "testPatterns": [
         "scripts/__tests__/forfeit-snapshot-sql.test.mjs"
+      ]
+    },
+    {
+      "id": "contract-exit-forfeit-reversal",
+      "sourcePaths": [
+        "supabase/migrations/*_lui_lai_bo_coc.sql",
+        "scripts/__tests__/forfeit-test-fixture.mjs",
+        "scripts/__tests__/reverse-forfeit-sql.test.mjs",
+        "scripts/tests/test-reverse-forfeit-live.sql",
+        "src/components/contracts/ReverseForfeitButton.tsx",
+        "src/lib/reverseForfeitApi.ts"
+      ],
+      "suiteId": "app-unit",
+      "testPatterns": [
+        "scripts/__tests__/reverse-forfeit-sql.test.mjs",
+        "src/components/contracts/__tests__/ContractExitCasePanel.returnNote.test.tsx"
       ]
     },
     {

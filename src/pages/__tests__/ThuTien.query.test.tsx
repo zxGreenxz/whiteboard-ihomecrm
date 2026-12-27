@@ -76,11 +76,14 @@ it('chuyển nội bộ mở và đóng riêng, cạnh nút bàn giao tiền m�
   expect(screen.queryByText('Đóng hộp chuyển nội bộ')).toBeNull();
   expect(h.collect).not.toHaveBeenCalled();
 });
-it.each(['view','create'])('quyền thu tiền không thay quyền %s của Thu chi để mở chuyển nội bộ', (thieu) => {
+it.each([
+  ['view', false],
+  ['create', true],
+] as const)('thiếu quyền %s của Thu chi, hiện nút chuyển tiền nội bộ là %s', (thieu, hien) => {
   quyen.mockImplementation((module,action)=>module!=='income_expenses'||action!==thieu);
   render(<ThuTien/>);
   expect(screen.getByTitle('Bàn giao tiền mặt')).toBeTruthy();
-  expect(screen.queryByRole('button',{name:'Chuyển tiền nội bộ'})).toBeNull();
+  expect(!!screen.queryByRole('button',{name:'Chuyển tiền nội bộ'})).toBe(hien);
 });
 it.each(['invoices','buildings','collectors'] as const)('blocks incomplete totals when %s cannot load',async key=>{
  h.invoices=ready([{id:'invoice',building_id:'b',status:'APPROVED',payments:[],total_amount:100,paid_amount:0,remaining_amount:100}]);

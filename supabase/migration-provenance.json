@@ -1,12 +1,12 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-27T04:08:03.713Z",
+  "generatedAt": "2026-12-27T07:08:33.308Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1150,
+    "ledger-applied": 1156,
     "unknown": 91,
     "catalog-proven": 211,
     "superseded": 15
@@ -16716,6 +16716,28 @@
       ]
     },
     {
+      "path": "supabase/migrations/20261226134134_chan_huy_rieng_phieu_thu_da_bo_coc.sql",
+      "version": "20261226134134",
+      "name": "chan_huy_rieng_phieu_thu_da_bo_coc",
+      "scheme": "timestamp14",
+      "sha256": "a69e169f37d732232bcf497d0f8b091f55befa5e8cf3df742a1074bd28537c91",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T04:12:04.465Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226134430_lui_lai_bo_coc.sql",
+      "version": "20261226134430",
+      "name": "lui_lai_bo_coc",
+      "scheme": "timestamp14",
+      "sha256": "5ca90f5a7d25931e80f024bea3a3b174ce1ef4cc8c9360a3db630a26a17939d8",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T05:59:31.897Z|bien-nhan-backup"
+      ]
+    },
+    {
       "path": "supabase/migrations/20261227032038_phong_trong_cong_khai_rut_gon.sql",
       "version": "20261227032038",
       "name": "phong_trong_cong_khai_rut_gon",
@@ -16724,6 +16746,50 @@
       "state": "catalog-proven",
       "evidence": [
         "catalog:function:public.get_public_available_rooms"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261227060001_collaboration_cashbook_permissions.sql",
+      "version": "20261227060001",
+      "name": "collaboration_cashbook_permissions",
+      "scheme": "timestamp14",
+      "sha256": "7a3b49fe4598d9cbd499a602f237c5e60a9f9d7edb820bc1bec8853d513b75b1",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T04:17:07.837Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261227060002_authorize_voucher_creation_by_building.sql",
+      "version": "20261227060002",
+      "name": "authorize_voucher_creation_by_building",
+      "scheme": "timestamp14",
+      "sha256": "d6feff44689abd842ec17fd50dea9fce91088e24ff76b215e8c78c5c256a6656",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T04:22:14.510Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261227060003_authorize_fee_vouchers_by_building.sql",
+      "version": "20261227060003",
+      "name": "authorize_fee_vouchers_by_building",
+      "scheme": "timestamp14",
+      "sha256": "217d33363defda73cb9fcb620652ea5486cde333d6d4490b8562092d62f6bfc1",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T04:28:43.503Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261227060004_chan_phuc_hoi_hoa_don_bo_coc.sql",
+      "version": "20261227060004",
+      "name": "chan_phuc_hoi_hoa_don_bo_coc",
+      "scheme": "timestamp14",
+      "sha256": "1d61d87995dad4ce4e73048a44c6d73bf70abb392428ebeaf1a8531bcae3463d",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T06:04:47.649Z|bien-nhan-backup"
       ]
     },
     {

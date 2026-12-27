@@ -22,7 +22,8 @@ membership đang hoạt động
 - `role_bindings`, `role_binding_scopes`, `authorization_scopes`.
 - `member_permission_overrides`, `member_override_scopes`.
 - `authorization_audit_events`.
-- `staff_assignments` và `roles` còn phục vụ compatibility/UI trong giai đoạn chuyển đổi; không dùng riêng chúng để kết luận tenant boundary mới.
+- `staff_assignments` và `roles` còn phục vụ các báo cáo cũ. Web chỉ đọc hai bảng. Khi lập phiếu, máy chủ dùng quyền ràng buộc theo toà trên màn Phân quyền, kể cả với phiếu lặp, phiếu tổng, nhập Excel và phí.
+- Khi sửa mẫu vai quản lý, quyền làm hộ toàn công ty phản ánh thay đổi Cho của hai khoá `income_expenses.create` và `income_expenses.all_buildings`. Hộp Phân quyền hiển thị phần làm hộ ở thẻ Quyền hiệu lực. Khi cấm lập phiếu của người đang có quyền làm hộ, mặc định là toàn công ty. Chọn phạm vi hẹp hơn vẫn cho phép người đó lập ở toà khác.
 
 ## Trách nhiệm các lớp
 
