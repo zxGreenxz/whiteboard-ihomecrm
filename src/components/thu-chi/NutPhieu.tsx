@@ -38,8 +38,9 @@ export function NutPhieu({ voucherId, organizationId, trangThai, hoi, hop, chiTh
   const chuaChi = (nut?.state ?? trangThai ?? 'CHUA_CHI') === 'CHUA_CHI';
   const hoanTacDuoc = !chiThoi && !!nut?.undo.allowed;
   const huyDuoc = !chiThoi && !!nut?.cancel.allowed;
-  const lyDo = chuaChi && nut && !nut.pay.allowed ? nut.pay.reason : null;
-  if (!chuaChi && !hoanTacDuoc && !huyDuoc) return null;
+  const khoaBoCoc = !chiThoi && nut?.cancel.mode === 'BO_COC' && !huyDuoc;
+  const lyDo = khoaBoCoc ? nut.cancel.reason : chuaChi && nut && !nut.pay.allowed ? nut.pay.reason : null;
+  if (!chuaChi && !hoanTacDuoc && !huyDuoc && !khoaBoCoc) return null;
   const phieu = { id: voucherId, organizationId };
   return (
     <div className={className}>
@@ -47,6 +48,7 @@ export function NutPhieu({ voucherId, organizationId, trangThai, hoi, hop, chiTh
         <button type="button" className={chiClassName} disabled={!nut?.pay.allowed} aria-describedby={lyDo ? lyDoId : undefined} onClick={() => hop.chi(phieu)}>Chi</button>
       )}
       {hoanTacDuoc && <button type="button" className={huyClassName} onClick={() => hop.hoanTac(phieu)}>Hoàn tác</button>}
+      {khoaBoCoc && <button type="button" className={huyClassName} disabled aria-describedby={lyDo ? lyDoId : undefined}>Huỷ</button>}
       {huyDuoc && <button type="button" className={huyClassName} onClick={() => hop.huy(phieu)}>Huỷ</button>}
       {lyDo && <span id={lyDoId} className={lyDoClassName}>{lyDo}</span>}
     </div>
