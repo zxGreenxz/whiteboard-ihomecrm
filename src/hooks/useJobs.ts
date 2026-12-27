@@ -335,7 +335,7 @@ export const useDeleteJob = () => {
       toast.success("Đã xóa công việc.");
     },
     onError: (error) => {
-      notifyActionError(error, "Chưa xác nhận được kết quả thao tác công việc");
+      notifyActionError(error, "Không xoá được công việc");
     },
   });
 };

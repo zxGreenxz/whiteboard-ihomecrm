@@ -469,7 +469,7 @@ export default function TaskDetailDialog({
                     Ghi chú đánh giá
                   </Button>
                 )}
-                {onDelete && (
+                {onDelete && !isCompleted && (
                   <Button
                     variant="outline"
                     onClick={onDelete}
