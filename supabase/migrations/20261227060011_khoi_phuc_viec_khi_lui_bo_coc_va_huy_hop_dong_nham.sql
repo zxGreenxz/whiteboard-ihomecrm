@@ -115,7 +115,7 @@ ARRAY[$v4a$ PERFORM app_private.turnover_notice_sync_v1(c.id);$v4a$, $v4b$ -- Ná
    ORDER BY s.captured_at LIMIT 1),c.updated_at),false);
  PERFORM app_private.turnover_notice_sync_v1(c.id);$v4b$]
     ]),
-    ('public.cancel_mistaken_contract_v1(uuid,timestamp with time zone,text,text,boolean)', 'ff8e50e299cc4b18b5a69ef39eaddbeb', '942a2fd417cf6036d413b16940b72374', ARRAY[
+    ('public.cancel_mistaken_contract_v1(uuid,timestamp with time zone,text,text,boolean)', '48c007d2fa4f3cc53b7aa6330122fa5f', '09c53d2ef27188c9939bcebdcea594b6', ARRAY[
 ARRAY[$v5a$before_change jsonb; answer jsonb; room_reserved boolean;$v5a$, $v5b$before_change jsonb; answer jsonb; room_reserved boolean; v_hold boolean;$v5b$],
 ARRAY[$v6a$  IF EXISTS(SELECT FROM public.contract_deposit_links l WHERE l.contract_id=c.id AND NOT l.income_expense_id=ANY(keep_ids))$v6a$, $v6b$  IF EXISTS(SELECT FROM public.contract_deposit_links l
        JOIN public.income_expenses x ON x.id=l.income_expense_id AND x.organization_id=l.organization_id
