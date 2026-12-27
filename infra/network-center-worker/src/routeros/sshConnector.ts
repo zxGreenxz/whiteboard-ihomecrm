@@ -1573,6 +1573,11 @@ export class SshRouterConnector implements RouterConnector {
     return { artifact, redactedExport };
   }
 
+  /** Reuse host key pinning and authentication. Only read identity when the management port comes back. */
+  async verifyIdentity(): Promise<boolean> {
+    return parseRouterOsRecords(await this.#execute(ROUTER_OS_READ_COMMANDS.identity)).length > 0;
+  }
+
   async healthCheck(): Promise<RouterHealth> {
     const [identity, interfaces, dhcp, dns] = await Promise.all([
       this.#execute(ROUTER_OS_READ_COMMANDS.identity),

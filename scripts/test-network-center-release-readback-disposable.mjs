@@ -810,12 +810,16 @@ CREATE TABLE public.network_incident_events (
   actor_id uuid,
   worker_id text,
   details jsonb NOT NULL DEFAULT '{}'::jsonb,
+  -- Trigger chuông chỉ nhận sự kiện có khóa của worker, như bảng thật
+  -- trong 20260729030000_network_center_operations.sql.
+  external_event_key text CHECK (external_event_key IS NULL OR char_length(external_event_key) BETWEEN 8 AND 200),
   CONSTRAINT network_incident_events_incident_fk
     FOREIGN KEY (organization_id, building_id, incident_id)
     REFERENCES public.network_incidents(organization_id, building_id, id),
   CONSTRAINT network_incident_events_actor_check
     CHECK (actor_id IS NOT NULL OR worker_id IS NOT NULL),
-  UNIQUE (incident_id, event_seq)
+  UNIQUE (incident_id, event_seq),
+  UNIQUE (organization_id, external_event_key)
 );
 
 CREATE TABLE public.network_audit_events (
