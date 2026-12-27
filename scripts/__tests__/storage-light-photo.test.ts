@@ -1,5 +1,6 @@
 /** Bản nhẹ của ảnh phòng: kho tạo lúc nào, và trang link cho sale có hỏi đúng tên mà kho đã cất không. */
 import { beforeEach, expect, it, vi } from 'vitest';
+import deployment from '../../web-headers.json';
 import worker, { type Env } from '../../infra/cloudflare-worker/src/index';
 
 const KEY = 'room-sale-images/actor/phong-1.jpg';
@@ -117,4 +118,16 @@ it('chỉ làm cho ảnh phòng có thật: không đụng kho riêng tư, khôn
   expect((await light('room-sale-images/actor/khong-co.jpg')).status).toBe(404);
   expect(resize).not.toHaveBeenCalled();
   expect(store.size).toBe(2);
+});
+
+it('web thật cho trình duyệt tải ảnh từ mọi địa chỉ mà trang link sẽ thử', async () => {
+  vi.stubEnv('VITE_R2_PUBLIC_BASE', 'https://img.chillhome.io.vn');
+  vi.stubEnv('VITE_STORAGE_GATEWAY', 'https://storage.chillhome.io.vn');
+  vi.resetModules();
+  const { lightPhotoUrls } = await import('../../src/lib/storage/r2Config');
+  const policy = deployment.headers.flatMap((rule) => rule.headers).find((header) => header.key === 'Content-Security-Policy');
+  const allowed = policy?.value.split(';').map((part) => part.trim().split(/\s+/)).find(([name]) => name === 'img-src');
+  const origins = lightPhotoUrls(`https://img.chillhome.io.vn/${KEY}`).map((url) => new URL(url).origin);
+  expect(new Set(origins)).toEqual(new Set(['https://img.chillhome.io.vn', 'https://storage.chillhome.io.vn']));
+  expect(allowed).toEqual(expect.arrayContaining(origins));
 });
