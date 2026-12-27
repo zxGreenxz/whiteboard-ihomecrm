@@ -10,6 +10,8 @@ import { subscribeResilient } from '@/lib/realtime/subscribeResilient';
 import { useRealtimeHealth, type RealtimeLinkState } from '@/lib/realtime/channelHealth';
 import { khiDuocXem } from '@/lib/realtime/tabNghi';
 import { suKienCanLamMoi, taoBoGomThongBao, type NotificationChangePayload } from '@/lib/notifications/realtimeSignal';
+import { createBankPageRefresh, incomingOrg } from '@/lib/notifications/bankIncoming';
+import { createCameraBellRelay } from '@/lib/notifications/cameraBell';
 
 // Mọi dòng notifications đều mang organization_id (trigger autofill_org_strict
 // fail-closed từ 15/09/2026, đo 0 dòng NULL) ⇒ đã chốt công ty thì MỌI thông báo —
@@ -439,8 +441,25 @@ export function useNotificationsRealtime() {
 
   useEffect(() => {
     if (!uid) return;
-    const lamMoi = () => {
+    const bankOrgs = new Set<string>();
+    const bankPages = createBankPageRefresh(queryClient, uid);
+    const cameraBells = createCameraBellRelay(queryClient, uid);
+    let stopped = false;
+    const lamMoi = (resync = false) => {
+      // Nếu lượt đọc đầu đang bay, invalidateQueries sẽ dùng lại chính lượt đó.
+      // Đọc bù sau khi nó xong để không bỏ qua tin ngay lúc đăng nhập.
+      const firstReads = queryClient.getQueryCache().findAll({ queryKey: ['notifications'], type: 'active' })
+        .filter(q => q.state.data === undefined && q.state.fetchStatus === 'fetching' && q.promise);
+      for (const q of firstReads) {
+        void q.promise?.then(() => {
+          if (!stopped && q.isActive() && queryClient.getQueryCache().get(q.queryHash) === q)
+            return queryClient.invalidateQueries({ queryKey: q.queryKey, exact: true }, { cancelRefetch: false });
+        }, () => undefined);
+      }
       void queryClient.invalidateQueries({ queryKey: ['notifications'] });
+      cameraBells.flush(resync);
+      if (resync || bankOrgs.size) bankPages.refresh(resync ? undefined : bankOrgs);
+      bankOrgs.clear();
     };
     /** Lượt làm tươi đang bị giữ vì tab chưa được xem; gọi để huỷ. */
     let boGiu: (() => void) | null = null;
@@ -452,6 +471,8 @@ export function useNotificationsRealtime() {
     });
     const boViecCho = () => {
       boGom.huy();
+      cameraBells.clear();
+      bankOrgs.clear();
       boGiu?.();
       boGiu = null;
     };
@@ -459,6 +480,7 @@ export function useNotificationsRealtime() {
     const stop = subscribeResilient({
       id: NOTIF_CHANNEL_ID,
       topic: `notif-${uid}`,
+      resyncOnFirstReady: true,
       bind: (channel) =>
         channel.on(
           'postgres_changes',
@@ -469,18 +491,23 @@ export function useNotificationsRealtime() {
             filter: `user_id=eq.${uid}`,
           },
           (payload: NotificationChangePayload) => {
-            if (suKienCanLamMoi(payload)) boGom.day();
+            const org = incomingOrg(payload, uid);
+            cameraBells.record(payload);
+            if (org) bankOrgs.add(org);
+            if (org || suKienCanLamMoi(payload)) boGom.day();
           },
         ),
       // Sau gián đoạn/ngủ máy: làm tươi NGAY, không chờ gom — đây là lần bù duy nhất.
       onResync: () => {
         boViecCho();
-        lamMoi();
+        lamMoi(true);
       },
     });
 
     return () => {
+      stopped = true;
       boViecCho();
+      bankPages.stop();
       stop();
     };
   }, [uid, queryClient]);

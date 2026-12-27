@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ReactElement } from 'react';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import type { IncomeExpenseWithRelations } from '@/hooks/income-expenses/types';
 import { ReconcileContext } from '@/lib/bank-reconcile/context';
-import { bank, BankError, type DetailLine, type Match } from '@/lib/bank-reconcile/service';
+import { bank, BankError, readBank, type DetailLine, type Match } from '@/lib/bank-reconcile/service';
+import { z } from 'zod';
 import { ledger, type VoucherRow } from '@/lib/bank-reconcile/ledger';
 import { messages } from '@/lib/bank-reconcile/messages';
 import { useLedgerAccess, useLedgerControls, useVoucherLabels } from '@/lib/bank-reconcile/useLedger';
@@ -15,7 +16,8 @@ import { BankBadge, LedgerDetail, LedgerSetup } from '../LedgerSlot';
 import Reconciliation from '../Reconciliation';
 import Comparison from '../Comparison';
 
-vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
+const rpc = vi.hoisted(() => vi.fn());
+vi.mock('@/integrations/supabase/client', () => ({ supabase: { rpc } }));
 vi.mock('@/components/ui/storage-image', () => ({ StorageImage: () => null }));
 vi.mock('@/hooks/useAccounts', () => ({ useAccounts: () => ({ data: [{ id: 'a', name: 'Sổ mẫu', organization_id: 'o' }] }) }));
 vi.mock('@/hooks/useBuildings', () => ({ useBuildings: () => ({ data: [{ id: 'b', name: 'Nhà mẫu', organization_id: 'o' }] }) }));
@@ -228,6 +230,101 @@ it('không nhận tên nhánh lạ, mở tab mặc định vào phiếu thu', ()
   mount(<RouteProbe />, true, true, '/income-expense?doi-soat=khac');
   fireEvent.click(screen.getByText('Đối soát'));
   expect(screen.getByTestId('url').textContent).toBe('?doi-soat=phieu-thu');
+});
+
+it.each(['bộ lọc', 'người', 'quyền', 'công ty'])('giữ dòng khi tải nền nhưng không giữ khi đổi %s', async change => {
+  vi.mocked(ledger.vouchers).mockResolvedValueOnce(page).mockImplementation(() => new Promise(() => {}));
+  const replace = mount(<Reconciliation access={scope} open={props.open} />);
+  await screen.findByText(/PT-MAU/);
+  fireEvent.click(screen.getByText('Tải lại'));
+  await waitFor(() => expect(ledger.vouchers).toHaveBeenCalledTimes(2));
+  expect(screen.getByText(/PT-MAU/)).toBeTruthy();
+  if (change === 'bộ lọc') {
+    fireEvent.change(screen.getByLabelText('Sổ nhận'), { target: { value: 'a' } });
+    fireEvent.click(screen.getByText('Áp dụng'));
+  } else {
+    const access = { ...scope, ...(change === 'người' ? { actor: 'other' } :
+      change === 'quyền' ? { permissions: 2 } : { org: 'second' }) };
+    replace(<Reconciliation access={access} open={props.open} />);
+  }
+  expect(screen.queryByText(/PT-MAU/)).toBeNull();
+  expect(screen.getByText(/Đang đọc đối soát/)).toBeTruthy();
+});
+
+it.each([false, true])('đọc bù khi đang xem, dừng khi ẩn hoặc mất quyền (chủ %s)', async owner => {
+  vi.useFakeTimers();
+  const move = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  try {
+    focusManager.setFocused(true);
+    mount(<Reconciliation access={{ ...scope, owner }} open={props.open} />);
+    await move(28_000);
+    expect(ledger.vouchers).toHaveBeenCalledOnce();
+    focusManager.setFocused(false);
+    await move(35_000);
+    expect(ledger.vouchers).toHaveBeenCalledOnce();
+    focusManager.setFocused(true);
+    vi.mocked(ledger.vouchers).mockRejectedValueOnce(new BankError('42501'));
+    await move(31_000);
+    expect(ledger.vouchers).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(/PT-MAU/)).toBeNull();
+    await move(60_000);
+    expect(ledger.vouchers).toHaveBeenCalledTimes(2);
+    expect(bank.confirm).not.toHaveBeenCalled();
+  } finally {
+    cleanup();
+    focusManager.setFocused(undefined);
+    vi.useRealTimers();
+  }
+});
+
+it.each([401, 403])('mã HTTP %i không kèm mã SQL vẫn phải ẩn dữ liệu', async status => {
+  rpc.mockReturnValueOnce({ abortSignal: async () => ({ data: null, error: {}, status }) });
+  await expect(readBank('incoming', {}, z.unknown())).rejects.toMatchObject({ code: '42501' });
+});
+
+it.each(['network', 'timeout'])('đọc nền gặp %s giữ đúng dòng, chặn thao tác và tự phục hồi sau 30 giây', async code => {
+  vi.useFakeTimers();
+  const move = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  try {
+    vi.mocked(ledger.vouchers).mockResolvedValueOnce(page).mockRejectedValueOnce(new BankError(code))
+      .mockResolvedValueOnce({ ...page, rows: [{ ...row, code: 'PT-MOI' }] });
+    mount(<Reconciliation access={scope} open={props.open} />);
+    await move(31_000);
+    expect(ledger.vouchers).toHaveBeenCalledTimes(2);
+    expect(screen.getByText(/Đang hiển thị dữ liệu cũ/)).toBeTruthy();
+    expect(screen.getByText(/PT-MAU/).closest('button')?.matches(':disabled')).toBe(true);
+    await move(27_000);
+    expect(ledger.vouchers).toHaveBeenCalledTimes(2);
+    await move(4_000);
+    expect(ledger.vouchers).toHaveBeenCalledTimes(3);
+    expect(screen.getByText(/PT-MOI/)).toBeTruthy();
+    expect(screen.queryByText(/PT-MAU|Đang hiển thị dữ liệu cũ/)).toBeNull();
+    expect(bank.confirm).not.toHaveBeenCalled();
+  } finally {
+    cleanup();
+    vi.useRealTimers();
+  }
+});
+
+it.each(['quyền', 'tài khoản', 'tab'])('khi chờ mạng, đổi %s phải ngừng đọc và bỏ dòng cũ', async change => {
+  vi.useFakeTimers();
+  const move = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+  try {
+    vi.mocked(ledger.vouchers).mockResolvedValueOnce(page).mockRejectedValueOnce(new BankError('network'))
+      .mockRejectedValue(new BankError('42501'));
+    const replace = mount(<Reconciliation access={scope} open={props.open} />);
+    await move(31_000);
+    expect(screen.getByText(/PT-MAU/)).toBeTruthy();
+    if (change === 'tài khoản') replace(<Reconciliation access={{ ...scope, actor: 'other' }} open={props.open} />);
+    if (change === 'tab') fireEvent.click(screen.getByText('Tiền vào chưa có phiếu'));
+    await move(31_000);
+    expect(screen.queryByText(/PT-MAU|Đang hiển thị dữ liệu cũ/)).toBeNull();
+    await move(61_000);
+    expect(ledger.vouchers).toHaveBeenCalledTimes(change === 'tab' ? 2 : 3);
+  } finally {
+    cleanup();
+    vi.useRealTimers();
+  }
 });
 
 it('phân trang đúng con trỏ, giữ bộ lọc, thiếu quyền cả sổ không hiện các khoản vào', async () => {

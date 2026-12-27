@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, type QueryStatus } from '@tanstack/react-query';
 import { ArrowRight, ChevronLeft, ChevronRight, RefreshCw, Settings2 } from 'lucide-react';
 import { useAccounts } from '@/hooks/useAccounts';
 import { useBuildings } from '@/hooks/useBuildings';
@@ -27,6 +27,21 @@ const groups: { label: string; states: Match['state'][] }[] = [
   { label: 'Tất cả', states: [...todo, 'not_seen', 'unavailable', 'linked'] },
 ];
 const field = 'mt-1 block h-11 w-full min-w-0 rounded-md border bg-background px-2 text-sm font-normal';
+const connectionError = (error: unknown) =>
+  error instanceof BankError && (error.code === 'network' || error.code === 'timeout');
+// Bù khi mất kết nối chuông, chủ tắt chuông hoặc người có quyền xem không phải chủ.
+// TanStack dời nhịp sau mỗi lần tải, kể cả do Realtime. Chỉ trang hiện tại có nhịp này.
+const pageOptions = {
+  ...ledgerOptions,
+  networkMode: 'online' as const,
+  // Chỉ thử lại lệnh đọc bị gián đoạn. TanStack giữ kết quả của đúng khóa
+  // trong lúc chờ, và dừng ngay khi máy chủ từ chối quyền hoặc trả dữ liệu sai.
+  retry: (_count: number, error: unknown) => connectionError(error),
+  retryDelay: 30_000,
+  refetchInterval: ({ state }: { state: { status: QueryStatus } }): number | false =>
+    state.status === 'success' ? 30_000 : false,
+  refetchIntervalInBackground: false,
+};
 function defaultFilters() {
   const now = Date.now();
   return { from: vnDay(new Date(now - 29 * 86400000).toISOString()), to: vnDay(new Date(now).toISOString()),
@@ -59,19 +74,21 @@ export default function Reconciliation({ access, open }: Props) {
     ...(accountId ? { accountId } : {}), ...(building ? { buildingIds: [building] } : {}),
     ...(image ? { hasImage: image === 'yes' } : {}) };
   const needBook = incoming && !accountId;
+  // Đổi khóa để hủy cả lần thử lại đang chờ của tab vừa rời.
   const vouchers = useQuery({
-    ...ledgerOptions, enabled: !incoming, queryKey: [...ledgerKey(access), 'vouchers', f, cursor],
+    ...pageOptions, enabled: !incoming, queryKey: [...ledgerKey(access), 'vouchers', incoming ? null : f, cursor],
     queryFn: ({ signal }) => ledger.vouchers(access.org, f, cursor, signal),
   });
   const credits = useQuery({
-    ...ledgerOptions, enabled: incoming && !!accountId,
-    queryKey: [...ledgerKey(access), 'incoming', common, accountId, cursor],
+    ...pageOptions, enabled: incoming && !!accountId,
+    queryKey: [...ledgerKey(access), 'incoming', incoming ? common : null, accountId, cursor],
     queryFn: ({ signal }) => ledger.incoming(access.org, { ...common, accountId }, cursor, signal),
   });
   const query = incoming ? credits : vouchers;
   const { error } = query;
   useDenied(access, error);
-  const data = query.isError ? undefined : query.data;
+  const data = query.isError || query.isPlaceholderData ? undefined : query.data;
+  const interrupted = query.isPaused || connectionError(query.failureReason);
   const first = data?.coverage.firstDay;
   const span = (Date.parse(draft.to) - Date.parse(draft.from)) / 86400000;
   const valid = span >= 0 && span < 90 && (!draft.amount || /^[1-9]\d{0,17}$/.test(draft.amount));
@@ -85,7 +102,8 @@ export default function Reconciliation({ access, open }: Props) {
       <Button variant="outline" aria-expanded={editing || needBook} className="min-h-11 md:hidden"
         onClick={() => setEditing(!editing)}>Bộ lọc</Button>
       <div className="flex gap-1">
-        <Button variant="ghost" className="min-h-11" disabled={needBook || query.isFetching}
+        <Button variant="ghost" className="min-h-11" disabled={needBook || query.isPaused ||
+          (query.isFetching && !(interrupted && data))}
           onClick={() => void query.refetch()}><RefreshCw className="mr-2 h-4 w-4" />Tải lại</Button>
         {access.owner && <Button variant="outline" className="min-h-11" aria-expanded={settings}
           onClick={() => setSettings(!settings)}><Settings2 className="mr-2 h-4 w-4" />Cài đặt</Button>}
@@ -142,11 +160,15 @@ export default function Reconciliation({ access, open }: Props) {
         {accountId && data && !data.coverage.covered && 'Nguồn chưa phủ đủ kỳ đã chọn. '}
         Thiếu tin không có nghĩa là khách chưa chuyển.</p>
     </div>
+    {!needBook && interrupted && data && <p role="status" className="text-amber-800 dark:text-amber-200">
+      Chưa cập nhật được. Đang hiển thị dữ liệu cũ và sẽ tự tải lại.
+    </p>}
     {needBook ? <p className="py-5 text-center">Chọn sổ nhận rồi bấm Áp dụng để xem tiền vào.</p>
       : error ? <p className="py-5 text-center" role="alert">{incoming && error instanceof BankError && error.code === '42501'
         ? 'Chỉ xem được theo từng phiếu' : errorMessage(error)}</p>
-      : !data || query.isFetching ? <p role="status" className="py-5 text-center">Đang đọc đối soát…</p>
-      : <><div className="divide-y">
+      : !data ? <p role="status" className="py-5 text-center">
+        {interrupted ? 'Đang chờ kết nối mạng để tự tải lại…' : 'Đang đọc đối soát…'}</p>
+      : <><fieldset className="min-w-0 divide-y" disabled={interrupted}>
         {!data.rows.length && <p className="py-5 text-center">{incoming
           ? 'Không có khoản tiền vào chưa có phiếu trong dữ liệu đã nhận.' : 'Không có phiếu phù hợp bộ lọc.'}</p>}
         {incoming ? credits.data?.rows.map(item => <Credit key={item.txId} item={item} access={access}
@@ -161,7 +183,7 @@ export default function Reconciliation({ access, open }: Props) {
             <span className="space-y-1 text-right"><strong className="block tabular-nums">{moneyText(v.amount)}</strong>
               <BankBadge state={v.state} /></span><ChevronRight className="h-4 w-4" />
           </button>)}
-      </div>
+      </fieldset>
       {!!data.total && <div className="flex items-center justify-between gap-2 border-t pt-3">
         <Button variant="outline" disabled={!cursor} onClick={() => setPages(pages.slice(0, -1))}><ChevronLeft size={16} />Trước</Button>
         <span>Trang {pages.length} · {data.total} {incoming ? 'khoản' : 'phiếu'}</span>

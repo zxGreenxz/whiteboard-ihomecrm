@@ -24,6 +24,19 @@ const NONE = {} as PermsLike;
 const BOOK = "f21f1cb7-e9af-4b2d-99d4-e24f2a605889";
 const REQ = "3fa85f64-5717-4562-b3fc-2c963f66afa6";
 
+describe("Chuông riêng cho chủ", () => {
+  it.each([
+    ["/sale-phong", "tab", "deposits"],
+    ["/income-expense", "doi-soat", "tien-vao"],
+    ["/income-expense", "doi-soat", "phieu-thu"],
+  ])("mở đúng trang %s và giữ bộ lọc hợp lệ", (path, param, value) => {
+    const url = `${path}?${param}=${value}`;
+    expect(resolveNotificationUrl(url + "&customer=hidden", ALL)).toBe(url);
+    expect(resolveNotificationUrl(url, NONE)).toBe(NOTIFICATION_FALLBACK_URL);
+    expect(resolveNotificationUrl(`${path}?${param}=other`, ALL)).toBe(path);
+  });
+});
+
 describe("resolveNotificationUrl — PA4 (E6a/E6b/E6c)", () => {
   it("E6a: ?close=<uuid> đi qua và giữ param", () => {
     expect(resolveNotificationUrl(`/finance/cashbooks?close=${BOOK}`, ALL)).toBe(
