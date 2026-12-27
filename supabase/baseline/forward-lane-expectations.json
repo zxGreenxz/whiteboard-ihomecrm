@@ -473,6 +473,12 @@
       "tu": "20261226144407_huy_hop_dong_lap_nham.sql",
       "thongDiep": "Thiếu hàm public.cancel_mistaken_contract_v1(uuid,timestamp with time zone,text,text,boolean)",
       "why": "Diễn tập PostgreSQL 17.10 ngày 27/12/2026. Tệp 144407 dừng trước khi tạo hàm huỷ hợp đồng. Tệp 144409 thiếu hàm này để kiểm tra hoá đơn đầu tiên nên toàn bộ giao dịch được lùi."
+    },
+    "20261227153010_tin_hieu_tuc_thi_ihome.sql": {
+      "kyVong": "cascade",
+      "tu": "20261226132500_doi_soat_chuyen_khoan_bo_do.sql",
+      "thongDiep": "type \"app_private.bank_transactions\" does not exist",
+      "why": "Diễn tập PostgreSQL 17.10 ngày 27/12/2026 trên dbf565fd. Khi dựng từ schema rỗng, 20261226132500 dừng theo sổ vì thiếu public.phieu_thu_chi_v1, nên không tạo được kiểu dòng bank_transactions. Khai báo biến trong hàm báo tiền vào tại dòng 219 của luồng phục hồi dừng đúng lỗi này và hoàn tác cả tệp. Trên cụm tạm có đủ DDL ngân hàng gốc và trên Supabase TEST 5, toàn bộ tệp chạy hai lượt thành công."
     }
   }
 }

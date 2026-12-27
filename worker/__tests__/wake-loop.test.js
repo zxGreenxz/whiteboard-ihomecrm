@@ -41,7 +41,11 @@ function database() {
       return row;
     },
     setAccount(patch, { call = true } = {}) { Object.assign(accounts[0], patch); if (call) db.call('accounts'); },
-    rpc: vi.fn(async name => {
+    rpc: vi.fn(name => name === 'work_ai_photo_wake_v1' ? {
+      abortSignal: () => db.photos(),
+    } : db.heartbeat(name)),
+    photos: vi.fn(async () => ({ data: 0, error: null })),
+    heartbeat: async name => {
       if (name !== 'zalo_worker_heartbeat_v1' || !db.hasCheck) return { data: null, error: { code: 'PGRST202', message: 'missing' } };
       if (db.checkFails) {
         db.failedChecks = (db.failedChecks || 0) + 1;
@@ -52,7 +56,7 @@ function database() {
       if (db.taken) return { data: { held: false }, error: null };
       const due = jobs.filter(row => row.status === 'queued').map(row => row.not_before ?? row.created_at).sort()[0] ?? null;
       return { data: { held: true, queue_due_at: due, accounts_rev: JSON.stringify(accounts) }, error: null };
-    }),
+    },
     from(table) {
       const filters = []; let write = null, sort = null, cap = Infinity;
       const run = async () => {
@@ -123,6 +127,32 @@ async function boot({ settle = 6_000 } = {}) {
 const quiet = () => { db.reads.length = 0; };
 
 describe('worker được database gọi', () => {
+  it('gom tín hiệu ảnh riêng, không đọc Zalo và không chặn gửi khi xếp ảnh chậm', async () => {
+    await boot();
+    quiet();
+    expect(db.photos).toHaveBeenCalledTimes(1); // đọc bù khi kết nối
+    let release;
+    db.photos.mockImplementationOnce(() => new Promise(resolve => { release = resolve; }));
+    for (let i = 0; i < 10; i++) db.call('work-photo');
+    await advance(400);
+    expect(db.reads).toEqual([]);
+    expect(db.photos).toHaveBeenCalledTimes(2);
+    expect(db.rpc).toHaveBeenLastCalledWith('work_ai_photo_wake_v1', {
+      p_instance_id: expect.any(String), p_org_ids: null,
+    });
+    db.call('work-photo');
+    db.addJob();
+    await advance(500);
+    expect(sent()).toEqual(['job-1']);
+    expect(db.photos).toHaveBeenCalledTimes(2);
+    release({ error: { code: 'timeout' } });
+    await advance(400);
+    expect(db.photos).toHaveBeenCalledTimes(3);
+    db.drop();
+    await advance(5500);
+    expect(db.photos).toHaveBeenCalledTimes(4);
+  });
+
   it('lúc rảnh chỉ còn nhịp còn sống, danh sách nick đọc lại mỗi giờ', async () => {
     db.accounts.push({ id: 'nick', organization_id: 'org', status: 'disconnected' });
     await boot();
