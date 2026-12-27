@@ -4,7 +4,7 @@ import { z } from "zod";
 import { changeWorkAI } from "@/lib/workAI";
 
 type Command = { action: string; options: Record<string, unknown> };
-export type WorkAIAct = (command: Command) => void;
+export type WorkAIAct = (command: Command, callbacks?: { onSuccess: () => void }) => void;
 
 export function useWorkAIAction(org: string) {
   const qc = useQueryClient();

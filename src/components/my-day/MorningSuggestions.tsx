@@ -12,6 +12,8 @@ export const suggestionSchema = z.object({
   account: text,
   state: text,
   source_day: text,
+  reported_at: text.nullish(),
+  resolved_at: text.nullish(),
   contact_alias: text.nullish(),
   building_id: text.nullish(),
   room: text.nullish(),
