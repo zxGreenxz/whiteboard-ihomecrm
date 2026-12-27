@@ -1,16 +1,11 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import { credentials, trackConsoleErrors } from './auth';
+import { login as loginDemo, trackConsoleErrors } from './auth';
 
 // Only browser-local fixtures; the existing DEMO account is used for sign-in.
 // Full Chromium in new headless mode supports notifications; headless-shell reports permission=denied.
 test.use({ channel: 'chromium', viewport: { width: 390, height: 844 }, hasTouch: true });
 async function login(page: Page, role: 'quanly' | 'chunha' = 'quanly') {
-  const user = credentials(role);
-  await page.goto('/login');
-  await page.getByRole('textbox', { name: 'Tài Khoản' }).fill(user.email);
-  await page.getByRole('textbox', { name: 'Mật khẩu' }).fill(user.pass);
-  await page.getByRole('button', { name: 'Đăng nhập' }).click();
-  await page.waitForURL(url => !url.pathname.startsWith('/login'));
+  await loginDemo(page, role);
 }
 async function add(page: Page, text: string) {
   await page.getByRole('button', { name: 'Thêm việc', exact: true }).click();

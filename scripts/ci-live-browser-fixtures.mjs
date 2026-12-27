@@ -4,6 +4,7 @@ import { basename, join } from 'node:path';
 import { readdirSync } from 'node:fs';
 import { mkdtemp } from 'node:fs/promises';
 import { financialRoomSpecs, withFinancialBrowserRoom } from './test-env/financial-browser-room.mjs';
+import { withContractFinanceOrganization } from './test-env/financial-contract-organization.mjs';
 import { withBankReconcileFixture } from './test-env/bank-reconcile-browser-fixture.mjs';
 import { withAccountingBrowserFixture } from './test-env/accounting-browser-fixture.mjs';
 import { withVoucherEvidenceBrowserFixture } from './test-env/voucher-evidence-browser-fixture.mjs';
@@ -20,7 +21,9 @@ import { withRentSupportBrowserFixture } from './test-env/rent-support-browser-f
 import { assertTestLease, markTestCleanupRequired, withTestCleanup } from './test-env/lock.mjs';
 
 export const isVoucherActorSpec = file => [
-  'finance-v2.spec.ts','ie-income-auto-approve.spec.ts','ie-deposit-all-buildings.spec.ts','income-voucher-cancel.spec.ts',
+  'finance-v2.spec.ts','ie-create.spec.ts','ie-income-auto-approve.spec.ts','ie-deposit-all-buildings.spec.ts','income-voucher-cancel.spec.ts',
+  // useSoMinhGiu giao các sổ đang giữ với useAccounts. Phiên demo.* mới thấy sổ mã DEMO.
+  'income-expense-supplements.spec.ts','reservation-deposit-settlement.spec.ts','reservation-settlement-evidence.spec.ts',
 ].includes(basename(file));
 
 const meterSpec = '.e2e-fleet/specs/meter-capture-live.spec.ts';
@@ -101,6 +104,8 @@ export async function withLiveBrowserFixtures({files,context,lease,directory,env
     const spec=basename(file);
     if (financialRoomSpecs.has(spec)) {
       await withFinancialBrowserRoom(base,spec,variables=>run([file],variables));
+    } else if (spec==='ie-filter-virtual-building.spec.ts') {
+      await withContractFinanceOrganization(base, actors => run([file], actors), {virtualBuilding:true});
     } else if (spec==='bank-reconcile.spec.ts') {
       await withBankReconcileFixture(base,variables=>run([file],variables));
     } else if (spec==='accounting-chain.spec.ts' || spec==='invoice-collection-v5.spec.ts') {

@@ -48,6 +48,21 @@ it('waits for the full fresh invoice before capturing form fields and expected t
   client.clear();
 });
 
+it('waits for the replacement read when realtime invalidates the invoice while opening', async () => {
+  const pending: Array<(data: InvoiceWithRelations) => void> = [];
+  network.fetch.mockImplementation(() => new Promise<InvoiceWithRelations>(done => pending.push(done)));
+  const { client } = setup();
+  try {
+    await waitFor(() => expect(pending).toHaveLength(1));
+    await act(async () => { void client.invalidateQueries({ queryKey: ['invoice'] }); });
+    expect(pending).toHaveLength(2);
+    expect(screen.queryByLabelText('Ảnh chụp chỉnh sửa')).toBeNull();
+    await act(async () => pending[1](invoice(3239000)));
+    await act(async () => pending[0](invoice(0)));
+    expect(JSON.parse((await screen.findByLabelText('Ảnh chụp chỉnh sửa')).textContent!)).toEqual(invoice(3239000));
+  } finally { client.clear(); }
+});
+
 it('does not fall back to cached editable data on read failure and allows an explicit retry', async () => {
   network.fetch.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(invoice(3239000));
   const { client } = setup();

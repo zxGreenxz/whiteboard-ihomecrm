@@ -13,6 +13,7 @@ test('TEST DEMO: returned contract mobile status loads from existing readers wit
   await page.setViewportSize({ width: 390, height: 844 });
   await context.addInitScript(org => localStorage.setItem('ihomecrm.selectedOrganizationId', org), DEMO_ORG);
   const blocked: string[] = [];
+  const returnedIds = new Set<string>();
   const errors: string[] = [];
   let observedTest = false;
   await context.route('**/*', async route => {
@@ -38,6 +39,15 @@ test('TEST DEMO: returned contract mobile status loads from existing readers wit
         const fake = uiPreferenceFakeBody(request, DEMO_ORG);
         return fake ? route.fulfill({ status: 200, contentType: 'application/json', body: fake }) : block();
       }
+      // ContractInfoTab → CustomerCreditRefund đọc số dư riêng hợp đồng đang mở.
+      // Chỉ cho đúng hợp đồng đã thanh lý thuộc DEMO trong danh sách vừa nhận.
+      if (rpc === 'get_customer_credit_balance_v1' && readRpcAllowlist('invoices').has(rpc) && method === 'POST') {
+        const body = request.postDataJSON();
+        const id = body?.p_contract_id;
+        if (!returnedIds.has(id) || Object.keys(body).length !== 1 ||
+          page.url() !== process.env.FLEET_BASE_URL + '/contracts/' + id) return block();
+        return route.continue();
+      }
       if (rpc && READ_RPC.has(rpc) && method === 'POST') {
         const body = request.postDataJSON();
         if (body?.p_organization_id && body.p_organization_id !== DEMO_ORG) return block();
@@ -60,6 +70,9 @@ test('TEST DEMO: returned contract mobile status loads from existing readers wit
   expect(result.ok()).toBe(true);
   const records = await listReadRows(result);
   test.skip(records.length === 0, 'TEST DEMO không có hợp đồng TERMINATED có sẵn; không seed giao dịch.');
+  for (const row of records) {
+    if (row.organization_id === DEMO_ORG && row.status === 'TERMINATED' && typeof row.id === 'string') returnedIds.add(row.id);
+  }
   await expect(page.locator('.rowlist .ctr').first()).toBeVisible();
   await page.locator('.rowlist .ctr').first().click();
   await expect(page).toHaveURL(/\/contracts\/[0-9a-f-]+$/);

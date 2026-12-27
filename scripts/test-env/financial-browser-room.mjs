@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { request, signInTest } from '../test-voucher-detail-read-authz.mjs';
 import { lit, psql, psqlJson } from './lib.mjs';
@@ -7,7 +9,9 @@ import { METER_DEMO_ORG, METER_TEST_REF as testRef } from './meter-capture-fixtu
 
 import { withContractFinanceOrganization } from './financial-contract-organization.mjs';
 
+const ieCreate = 'ie-create.spec.ts';
 const depositScopes = new Map([
+  [ieCreate, 'DEMO Toà B'],
   ['ie-income-auto-approve.spec.ts', 'DEMO Toà B'],
   ['ie-deposit-all-buildings.spec.ts', 'DEMO Toà D'],
 ]);
@@ -34,6 +38,12 @@ export async function withFinancialBrowserRoom(options, spec, run) {
       {...options, env: {...options.env,...variables}}, spec, ids => run({...variables,...ids})
     ));
   }
+  if (spec === ieCreate) {
+    const {env} = options;
+    assert.ok(env.FLEET_USER_ID_KETOAN && env.FLEET_USER_ID_KETOAN !== env.FLEET_USER_ID_CHUNHA);
+    return runRoom({...options, env: {...env, FLEET_USER_ID_DEPOSIT_MAKER: env.FLEET_USER_ID_KETOAN,
+      FLEET_EMAIL_DEPOSIT_MAKER: env.FLEET_EMAIL_KETOAN, FLEET_PASS_DEPOSIT_MAKER: env.FLEET_PASS_KETOAN}}, spec, run);
+  }
   if (spec === 'ie-deposit-all-buildings.spec.ts') {
     const {env} = options;
     assert.ok(env.FLEET_USER_ID_QUANLY2);
@@ -43,7 +53,7 @@ export async function withFinancialBrowserRoom(options, spec, run) {
   return runRoom(options, spec, run);
 }
 
-async function runRoom({ context, lease, env }, spec, run) {
+async function runRoom({ context, lease, env, directory }, spec, run) {
   const privateTenant = Boolean(env.FLEET_CI_FINANCE_ORG_ID);
   const demo = env.FLEET_CI_FINANCE_ORG_ID ?? METER_DEMO_ORG;
   assert.ok(financialRoomSpecs.has(spec));
@@ -69,6 +79,18 @@ async function runRoom({ context, lease, env }, spec, run) {
     assert.ok(result.ok, name + ' returned HTTP ' + result.status);
     return result.json;
   };
+  let ie;
+  if (spec === ieCreate) {
+    const options = psqlJson(test, `SELECT a.id AS cashbook, t.id AS category
+      FROM public.accounts a JOIN public.income_expense_types t ON t.organization_id=a.organization_id
+      WHERE a.organization_id=${sqlOrg} AND a.name='DEMO Quỹ tiền mặt' AND NOT a.is_virtual AND a.deleted_at IS NULL AND a.stopped_at IS NULL
+        AND t.type='income' AND lower(t.name)='thu chi khác' AND NOT t.is_deposit AND NOT t.system_only AND NOT t.is_restricted
+        AND t.archived_at IS NULL AND NOT t.manual_hidden AND NOT t.internal_transfer`);
+    assert.equal(options.length, 1, 'Expected exactly one eligible TEST cashbook and ordinary income type');
+    ie = {...options[0], directory: mkdtempSync(join(directory, 'ie-create-'))};
+    writeFileSync(join(ie.directory, 'scope.json'), JSON.stringify({room, building: scope.id, cashbook: ie.cashbook,
+      category: ie.category, org: demo, chunha: actor, ketoan: env.FLEET_USER_ID_KETOAN}), {flag:'wx'});
+  }
   markTestCleanupRequired(lease, test, owner, () => ({
     kind: 'browser-finance', project: testRef, organizationId: demo, roomId: room, voucherId: voucher, ownerId: actor,
   }));
@@ -92,7 +114,9 @@ async function runRoom({ context, lease, env }, spec, run) {
         AND name=${lit(marker)} AND type='EXPENSE' AND approval_status='UNAPPROVED' AND deleted_at IS NULL`);
       assert.equal(created?.id, voucher, 'Expected the exact newly-created pending TEST voucher');
     }
-    await run({ FLEET_CI_ROOM_ID: room, FLEET_CI_VOUCHER_ID: voucher });
+    await run({ FLEET_CI_ROOM_ID: room, FLEET_CI_VOUCHER_ID: voucher,
+      ...(ie ? {FLEET_CI_ACCOUNTING_BUILDING: scope.id, FLEET_CI_FINANCE_CASHBOOK: ie.cashbook,
+        FLEET_CI_FINANCE_ORG_ID: demo, FLEET_IE_CREATE_JOURNAL: ie.directory} : {}) });
   } finally {
     await withTestCleanup(lease, test, async cleanup => {
       await assertTestLease(cleanup, test);
@@ -135,10 +159,36 @@ async function runRoom({ context, lease, env }, spec, run) {
           });
           assert.equal(closed?.state, 'FINALIZED', 'The TEST contract settlement must be final');
         }
+        let confirmedIe, unresolvedIe;
+        if (ie) {
+          const issued = new Map();
+          for (const [role, user] of [['chunha', actor], ['ketoan', env.FLEET_USER_ID_KETOAN]]) {
+            const file = join(ie.directory, role);
+            if (!existsSync(file)) continue;
+            const key = readFileSync(file, 'utf8');
+            assert.match(key, /^ie-create-[a-z0-9:._-]{8,160}$/i);
+            if (!existsSync(file + '.denied')) issued.set(user, {key, name: 'E2E-ie-' + role + '-' + room});
+          }
+          const rows = psqlJson(test, `SELECT v.id,v.organization_id,v.user_id,v.room_id,v.building_id,v.name,v.type,v.account_id,
+              v.contract_id,v.invoice_id,v.total_amount,op.idempotency_key
+            FROM public.income_expenses v LEFT JOIN app_private.canonical_write_operations op ON op.organization_id=v.organization_id
+              AND op.actor_id=v.user_id AND op.operation='income_expense.create_draft.v1' AND op.subject_id=v.id
+              AND op.subject_scope=v.building_id::text AND op.completed_at IS NOT NULL
+            WHERE v.room_id=${sqlRoom} OR (v.organization_id=${sqlOrg}
+              AND v.name IN (${lit('E2E-ie-chunha-'+room)},${lit('E2E-ie-ketoan-'+room)}))`);
+          assert.ok(new Set(rows.map(r => r.user_id)).size === rows.length && rows.every(v =>
+            v.organization_id === demo && v.building_id === scope.id && v.room_id === room && v.account_id === ie.cashbook &&
+            v.type === 'INCOME' && v.contract_id === null && v.invoice_id === null && Number(v.total_amount) === 123000 &&
+            issued.has(v.user_id) && issued.get(v.user_id).key === v.idempotency_key && issued.get(v.user_id).name === v.name
+          ), 'Unconfirmed TEST voucher identity. Retain the lease.');
+          confirmedIe = new Set(rows.map(r => r.id));
+          unresolvedIe = rows.length !== issued.size;
+        }
         const owned = psqlJson(test, `SELECT id,type,organization_id,user_id,approval_status FROM public.income_expenses
           WHERE (room_id=${sqlRoom} OR contract_id IN (SELECT id FROM public.contracts WHERE room_id=${sqlRoom}))
           AND deleted_at IS NULL AND (approval_status='UNAPPROVED' OR
             (approval_status='APPROVED' AND (${privateTenant ? 'true' : 'contract_id IS NULL'})))`);
+        if (ie) assert.ok(owned.every(v => confirmedIe.has(v.id)), 'Unexpected TEST voucher before cancellation');
         assert.ok(owned.every(v => v.organization_id === demo && (v.user_id === actor || (env.FLEET_USER_ID_DEPOSIT_MAKER && v.user_id === env.FLEET_USER_ID_DEPOSIT_MAKER))), 'Unexpected TEST voucher owner');
         const makerIncome = owned.some(v => v.type === 'INCOME' && v.user_id !== actor);
         const maker = makerIncome ? await signInTest(context, env.FLEET_EMAIL_DEPOSIT_MAKER, env.FLEET_PASS_DEPOSIT_MAKER) : null;
@@ -170,8 +220,11 @@ async function runRoom({ context, lease, env }, spec, run) {
               WHERE id=${contractId} AND organization_id=${sqlOrg} AND room_id=${sqlRoom} AND user_id=${lit(actor)} AND status IN ('ACTIVE','EXTENDED');
           END $retire$;`);
         }
+        assert.ok(!unresolvedIe, 'Incomplete TEST voucher response. Retain the lease.');
         psql(test, `DO $cleanup$ BEGIN
           IF (${unsafeCommission})
+            OR (${ie ? 'true' : 'false'} AND EXISTS(SELECT FROM public.income_expenses v
+              WHERE v.room_id=${sqlRoom} AND (v.approval_status IS DISTINCT FROM 'CANCELLED' OR v.posting_status='POSTED')))
             OR (${depositScopes.has(spec) ? 'true' : 'false'} AND (
               EXISTS(SELECT FROM public.rooms WHERE id=${sqlRoom} AND status IS DISTINCT FROM 'AVAILABLE')
               OR EXISTS(SELECT FROM public.income_expenses v JOIN public.income_expense_postings p ON p.voucher_id=v.id

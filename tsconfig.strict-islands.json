@@ -650,6 +650,7 @@
     "src/components/invoices/RecordPaymentDialog.tsx",
     "src/components/invoices/RecordRefundDialog.tsx",
     "src/components/invoices/SuperAdminForceDeleteDialog.tsx",
+    "src/components/invoices/readIssuedInvoice.ts",
     "src/components/invoices/__tests__/InvoiceListTable.activeMethods.test.ts",
     "src/components/invoices/invoice-entry/EntryFieldError.tsx",
     "src/components/invoices/invoice-entry/InvoiceEntryDesktop.tsx",

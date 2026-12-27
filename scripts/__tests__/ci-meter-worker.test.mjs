@@ -8,7 +8,11 @@ import { BrowserCaseFailure, recordBrowserReport, runFleetBrowserGroups } from '
 
 const meter = '.e2e-fleet/specs/meter-capture-live.spec.ts';
 const contract = '.e2e-fleet/specs/contract-return-note.spec.ts';
+const recovery = '.e2e-fleet/specs/reservation-contract-recovery.spec.ts';
 const deposit = '.e2e-fleet/specs/reservation-deposit-settlement.spec.ts';
+const create = '.e2e-fleet/specs/ie-create.spec.ts';
+const supplements = '.e2e-fleet/specs/income-expense-supplements.spec.ts';
+const evidence = '.e2e-fleet/specs/reservation-settlement-evidence.spec.ts';
 
 test('only complete allowlisted AI error categories may leave the TEST worker',()=>{
   expect(safeMeterAiDiagnostic('METER_CI_AI=HTTP_429')).toBe('HTTP_429');
@@ -22,7 +26,12 @@ test('only complete allowlisted AI error categories may leave the TEST worker',(
 test.each([
   {name:'one independent spec',files:[contract],expected:[{files:[contract]}]},
   {name:'mixed plan',files:[deposit,meter,contract],expected:[
-    {files:[deposit,contract]},'prepare meter',{files:[meter],launcher:'worker'},
+    {files:[deposit]},{files:[contract]},'prepare meter',{files:[meter],launcher:'worker'},
+  ]},
+  {name:'one lease per voucher spec before ordinary files and meter',
+    files:[contract,create,meter,supplements,recovery,deposit,evidence],expected:[
+      {files:[create]},{files:[supplements]},{files:[deposit]},{files:[evidence]},
+      {files:[contract,recovery]},'prepare meter',{files:[meter],launcher:'worker'},
   ]},
   {name:'only the meter spec',files:[meter],expected:['prepare meter',{files:[meter],launcher:'worker'}]},
 ])('executes the exact browser selection for $name',async ({files,expected})=>{
@@ -114,36 +123,45 @@ test.each([
   {failed: [], reported: [contract]},
   {failed: [contract], reported: [contract, contract]},
   {failed: [contract, contract], reported: [contract]},
-  {failed: [contract], reported: [deposit]},
+  {failed: [contract], reported: [recovery]},
   {failed: [contract], reported: [contract, meter]},
 ])('invalid report coverage stops before acquiring another lease: %o', async ({failed, reported}) => {
   const failure = new BrowserCaseFailure(failed, reported);
   const events = [];
+  await expect(runFleetBrowserGroups([contract, recovery, meter],
+    async group => { events.push(group); return failure; },
+    async () => { events.push('prepare meter'); return 'worker'; })).rejects.toThrow(/coverage/i);
+  expect(events).toEqual([[contract, recovery]]);
+});
+
+test('an isolated voucher cannot report another lease as covered', async () => {
+  const events = [];
+  const failure = new BrowserCaseFailure([deposit], [deposit, contract]);
   await expect(runFleetBrowserGroups([contract, deposit, meter],
     async group => { events.push(group); return failure; },
     async () => { events.push('prepare meter'); return 'worker'; })).rejects.toThrow(/coverage/i);
-  expect(events).toEqual([[contract, deposit]]);
+  expect(events).toEqual([[deposit]]);
 });
 
 test('preserves earlier case failures and stops on infrastructure failure in a later lease', async () => {
   const first = new BrowserCaseFailure([contract]);
   const infrastructure = new Error('TEST lease or cleanup failed');
   const events = [];
-  await expect(runFleetBrowserGroups([contract, deposit, meter], async group => {
+  await expect(runFleetBrowserGroups([contract, recovery, meter], async group => {
     events.push(group);
     if (events.length === 1) return first;
     throw infrastructure;
   }, async () => { events.push('prepare meter'); return 'worker'; })).rejects.toMatchObject({errors: [first, infrastructure]});
-  expect(events).toEqual([[contract, deposit], [deposit]]);
+  expect(events).toEqual([[contract, recovery], [recovery]]);
 });
 
 test('a case error thrown before verified lease release cannot authorize another group', async () => {
   const failure = new BrowserCaseFailure([contract]);
   const events = [];
-  await expect(runFleetBrowserGroups([contract, deposit, meter],
+  await expect(runFleetBrowserGroups([contract, recovery, meter],
     async group => { events.push(group); throw failure; },
     async () => { events.push('prepare meter'); return 'worker'; })).rejects.toBe(failure);
-  expect(events).toEqual([[contract, deposit]]);
+  expect(events).toEqual([[contract, recovery]]);
 });
 
 test('does not record a partial, repeated or abnormal process report', () => {

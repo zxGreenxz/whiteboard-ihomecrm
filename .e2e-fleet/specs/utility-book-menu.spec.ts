@@ -15,13 +15,20 @@
 //         npx playwright test specs/utility-book-menu.spec.ts
 // =============================================================================
 
-import { test, expect, Page } from '@playwright/test';
+import { randomBytes } from 'node:crypto';
+import { test, expect, type Page } from '@playwright/test';
+import { queryTestFixture, testPublicApi } from '../support/test-project-sql';
 import { login, trackConsoleErrors } from './auth';
+import { cleanupUtilityMeters, meterRows, openTestUtilityMeters } from '../support/utility-test-meters';
+
+test.afterEach(cleanupUtilityMeters);
 
 const SEED_PREFIX = 'ZFleet Sổ ';
 const SEED_NAMES = ['AG708', 'AG810', 'ATâm', 'Chung', 'HKDHIEN', 'HKDHUY', 'HKDTâm', 'Đức'];
 
-interface Api { base: string; apikey: string; token: string; uid: string; org: string }
+const DEMO_ORG = 'dddd0000-0000-4000-8000-000000000001';
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+interface Api { base: string; apikey: string; token: string; uid: string; stamp: string; attempts: (string | null)[] }
 
 /** Bắt apikey từ request supabase đầu tiên (khỏi hard-code key vào repo). */
 function trackApiKey(page: Page): { value: string | null } {
@@ -43,14 +50,20 @@ async function apiOf(page: Page, keyBox: { value: string | null }): Promise<Api>
   });
   expect(sess, 'phiên supabase trong localStorage').not.toBeNull();
   expect(keyBox.value, 'apikey bắt từ request app').toBeTruthy();
-  const base = `https://${sess!.ref}.supabase.co`;
-  const H = { apikey: keyBox.value!, authorization: `Bearer ${sess!.token}`, 'accept-profile': 'public' };
-  const res = await page.request.get(
-    `${base}/rest/v1/accounts?select=organization_id&user_id=eq.${sess!.uid}&limit=1`, { headers: H },
-  );
-  const rows = await res.json();
-  expect(rows[0]?.organization_id, 'org của sổ quỹ hiện có').toBeTruthy();
-  return { base, apikey: keyBox.value!, token: sess!.token, uid: sess!.uid, org: rows[0].organization_id };
+  const { url: base, key } = testPublicApi();
+  if (!sess?.token || !UUID.test(sess.uid) || `https://${sess.ref}.supabase.co` !== base || keyBox.value !== key ||
+      process.env.FLEET_TARGET_ENV !== 'TEST' || sess.uid !== process.env.FLEET_USER_ID_CHUNHA) {
+    throw new Error('Không xác minh được tài khoản chủ DEMO tạm trên TEST');
+  }
+  // Actor tạm nhận quyền sử dụng sổ qua membership, không sở hữu sổ mẫu của chủ gốc.
+  const [owner] = await queryTestFixture<{ ok: boolean }>(`SELECT EXISTS (
+    SELECT FROM public.organization_memberships m
+    JOIN public.organizations o ON o.id=m.organization_id AND o.is_demo AND o.status='ACTIVE'
+    WHERE m.organization_id='${DEMO_ORG}' AND m.user_id='${sess.uid}' AND m.member_type='OWNER'
+      AND m.status='ACTIVE' AND m.revoked_at IS NULL AND (m.valid_to IS NULL OR m.valid_to>now())
+  ) AS ok`, true);
+  if (!owner?.ok) throw new Error('Thiếu quyền chủ công ty DEMO đang hiệu lực');
+  return { base, apikey: key, token: sess.token, uid: sess.uid, stamp: randomBytes(8).toString('hex'), attempts: [] };
 }
 
 const headers = (a: Api) => ({
@@ -62,7 +75,7 @@ const headers = (a: Api) => ({
 /**
  * Tạo sổ tạm để danh sách đủ dài (test lọc/cuộn). Tên gắn `stamp` riêng từng
  * lần chạy vì các test chạy SONG SONG trên cùng tài khoản — trùng tên là kết
- * quả lọc lẫn của nhau. Trả id để xoá sau.
+ * quả lọc lẫn của nhau. Ghi nhận cả lần tạo đang chờ để dọn nếu mất phản hồi.
  *
  * PHẢI đi qua RPC canonical `create_cashbook_v1`, KHÔNG POST thẳng
  * /rest/v1/accounts: `20260730102000_money_tables_revoke_dml.sql` đã REVOKE
@@ -72,9 +85,8 @@ const headers = (a: Api) => ({
  * for table accounts` — đúng thiết kế, không phải lỗi. Giao diện thật cũng đã
  * chuyển sang RPC này (`useAccounts.ts` → `useCreateAccount`).
  */
-async function seedBooks(page: Page, a: Api): Promise<{ ids: string[]; stamp: string }> {
-  const stamp = Date.now().toString(36).slice(-5) + Math.floor(Math.random() * 900 + 100);
-  const ids: string[] = [];
+async function seedBooks(page: Page, a: Api) {
+  const { stamp } = a;
   // RPC tạo MỘT sổ mỗi lần gọi (khác POST cũ ghi cả mảng), nên tuần tự hoá.
   for (const [i, n] of SEED_NAMES.entries()) {
     const payload = {
@@ -92,6 +104,7 @@ async function seedBooks(page: Page, a: Api): Promise<{ ids: string[]; stamp: st
       p_description: null,
       p_is_default: false,
       p_owner_user_id: null,
+      p_organization_id: DEMO_ORG,
     };
     // ⚠ LỖI SERVER ĐÃ XÁC NHẬN, KHÔNG PHẢI LỖI TEST: `create_cashbook_v1` gây
     // DEADLOCK (40P01) khi nhiều phiên cùng tạo sổ trong một org. Đo thật
@@ -108,8 +121,9 @@ async function seedBooks(page: Page, a: Api): Promise<{ ids: string[]; stamp: st
     // phát lại (idempotency_key) giữ nguyên qua các lần thử nên không thể sinh sổ
     // thứ hai. Backoff có JITTER, nếu không hai phiên cùng ngủ rồi cùng thức và
     // deadlock lại y như cũ.
+    a.attempts.push(null);
     const post = () => page.request.post(`${a.base}/rest/v1/rpc/create_cashbook_v1`, {
-      headers: headers(a), data: payload,
+      headers: headers(a), data: payload, maxRedirects: 0,
     });
     let res = await post();
     for (let retry = 0; retry < 8 && !res.ok(); retry++) {
@@ -121,14 +135,13 @@ async function seedBooks(page: Page, a: Api): Promise<{ ids: string[]; stamp: st
       await new Promise((r) => setTimeout(r, 200 * (retry + 1) + Math.random() * 400));
       res = await post();
     }
-    expect(res.ok(), `tạo sổ tạm qua create_cashbook_v1: ${res.status()} ${await res.text()}`).toBeTruthy();
+    expect(res.ok(), `tạo sổ tạm qua create_cashbook_v1: HTTP ${res.status()}`).toBeTruthy();
     const body = await res.json();
     // RPC trả json; id có thể nằm ở gốc hoặc trong khoá con tuỳ phiên bản.
     const id = body?.id ?? body?.cashbook_id ?? body?.account_id ?? body?.data?.id;
-    expect(id, `create_cashbook_v1 phải trả id (nhận: ${JSON.stringify(body)})`).toBeTruthy();
-    ids.push(id);
+    if (typeof id !== 'string' || !UUID.test(id) || a.attempts.includes(id)) throw new Error('Mã sổ tạo mới thiếu, trùng hoặc sai');
+    a.attempts[i] = id;
   }
-  return { ids, stamp };
 }
 
 /**
@@ -136,29 +149,38 @@ async function seedBooks(page: Page, a: Api): Promise<{ ids: string[]; stamp: st
  * bảng cũng đã bị REVOKE. RPC từ chối nếu sổ còn phiếu — các sổ này vừa tạo và
  * chưa hề dùng nên phải xoá được; nếu không, để test đỏ chứ đừng bỏ qua âm thầm.
  */
-async function removeBooks(page: Page, a: Api, ids: string[]) {
-  if (!ids.length) return;
-  for (const id of ids) {
-    const res = await page.request.post(`${a.base}/rest/v1/rpc/archive_cashbook_v1`, {
-      headers: headers(a), data: { p_cashbook_id: id },
-    });
-    expect(res.ok(), `dọn sổ tạm ${id}: ${res.status()} ${await res.text()}`).toBeTruthy();
+async function removeBooks(page: Page, a: Api) {
+  if (!a.attempts.length) return;
+  // Match a completed server operation as well as owner, org and exact test name.
+  // Do not trust a bare response ID or search by a broad prefix.
+  const keys = a.attempts.map((_, i) => `fleet-${a.stamp}-${i}`);
+  const query = `SELECT b.id, b.name, op.idempotency_key AS key
+    FROM app_private.canonical_write_operations op
+    JOIN public.accounts b ON b.id=op.subject_id AND b.organization_id=op.organization_id
+    WHERE op.organization_id='${DEMO_ORG}' AND op.operation='cashbook.create.v1'
+      AND op.subject_scope='${DEMO_ORG}' AND op.actor_id='${a.uid}' AND op.completed_at IS NOT NULL
+      AND op.idempotency_key IN (${keys.map(k => `'${k}'`).join(',')})
+      AND b.user_id=op.actor_id AND b.initial_amount=0 AND b.deleted_at IS NULL`;
+  const rows = await queryTestFixture<{ id: string; name: string; key: string }>(query, true);
+  let failures = 0;
+  for (const [i, key] of keys.entries()) {
+    const found = rows.filter(row => row.key === key);
+    if (!found.length && !a.attempts[i]) continue;
+    if (found.length !== 1 || !UUID.test(found[0].id) || found[0].name !== `${SEED_PREFIX}${SEED_NAMES[i]}-${a.stamp}` ||
+      (a.attempts[i] && found[0].id !== a.attempts[i])) { failures++; continue; }
+    try {
+      const res = await page.request.post(`${a.base}/rest/v1/rpc/archive_cashbook_v1`, {
+        headers: headers(a), data: { p_cashbook_id: found[0].id }, maxRedirects: 0,
+      });
+      if (!res.ok()) failures++;
+    } catch { failures++; }
   }
-}
-
-async function openUtilityTable(page: Page) {
-  await page.addInitScript(() => {
-    sessionStorage.setItem('flt:thu-tien:fee-cat', JSON.stringify('overview'));
-  });
-  await page.goto('/thu-tien');
-  await page.locator('.tt-utility[title="Đóng tiền điện nước"]').click();
-  await expect(page.locator('.ptt-panel')).toBeVisible();
-  await page.locator('.ptt-panel .ptt-trigger').click();
-  await page.locator('.ptt-panel .ptt-menu-item', { hasText: 'Điện & Nước' }).click();
+  const left = await queryTestFixture(query, true);
+  expect({ failures, remaining: left.length }, 'Dọn đúng và đủ sổ tạm DEMO').toEqual({ failures: 0, remaining: 0 });
 }
 
 function firstUnpaidRow(page: Page) {
-  return page.locator('.ptt-panel .ud-table tbody tr').filter({ has: page.locator('.ud-attach') }).first();
+  return meterRows(page).first();
 }
 
 async function openBookMenu(page: Page) {
@@ -171,7 +193,7 @@ async function openBookMenu(page: Page) {
 test('so quy: popup khong ve mang nen de len bang', async ({ page }) => {
   const errs = trackConsoleErrors(page);
   await login(page, 'chunha');
-  await openUtilityTable(page);
+  await openTestUtilityMeters(page);
   await openBookMenu(page);
 
   const portal = page.locator('.ub-bookportal');
@@ -199,9 +221,9 @@ test('so quy: lươt trong danh sach khong lam dong menu', async ({ page }) => {
   const keyBox = trackApiKey(page);
   await login(page, 'chunha');
   const api = await apiOf(page, keyBox);
-  const { ids } = await seedBooks(page, api);
   try {
-    await openUtilityTable(page);
+    await seedBooks(page, api);
+    await openTestUtilityMeters(page);
     await openBookMenu(page);
 
     const list = page.locator('.ub-booklist');
@@ -216,7 +238,7 @@ test('so quy: lươt trong danh sach khong lam dong menu', async ({ page }) => {
       .poll(() => list.evaluate((el) => el.scrollTop), { message: 'đã cuộn được', timeout: 5_000 })
       .toBeGreaterThan(0);
   } finally {
-    await removeBooks(page, api, ids);
+    await removeBooks(page, api);
   }
 });
 
@@ -224,9 +246,10 @@ test('so quy: o loc nhanh — go khong dau van ra dung so, Enter chon luon', asy
   const keyBox = trackApiKey(page);
   await login(page, 'chunha');
   const api = await apiOf(page, keyBox);
-  const { ids, stamp } = await seedBooks(page, api);
+  const { stamp } = api;
   try {
-    await openUtilityTable(page);
+    await seedBooks(page, api);
+    await openTestUtilityMeters(page);
     await openBookMenu(page);
 
     const search = page.locator('.ub-booksearch-in');
@@ -246,7 +269,7 @@ test('so quy: o loc nhanh — go khong dau van ra dung so, Enter chon luon', asy
     await expect(page.locator('.ub-bookpop')).toHaveCount(0);
     await expect(firstUnpaidRow(page).locator('.ub-bookbtn-nm')).toHaveText(`${SEED_PREFIX}HKDTâm-${stamp}`);
   } finally {
-    await removeBooks(page, api, ids);
+    await removeBooks(page, api);
   }
 });
 
@@ -254,15 +277,15 @@ test('so quy: loc khong khop thi bao ro, khong tra ve danh sach cu', async ({ pa
   const keyBox = trackApiKey(page);
   await login(page, 'chunha');
   const api = await apiOf(page, keyBox);
-  const { ids } = await seedBooks(page, api);
   try {
-    await openUtilityTable(page);
+    await seedBooks(page, api);
+    await openTestUtilityMeters(page);
     await openBookMenu(page);
 
     await page.locator('.ub-booksearch-in').fill('zzzkhongcosonao');
     await expect(page.locator('.ub-bookopt')).toHaveCount(0);
     await expect(page.locator('.ub-bookpop-empty')).toContainText('Không có sổ nào khớp');
   } finally {
-    await removeBooks(page, api, ids);
+    await removeBooks(page, api);
   }
 });

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { QueryClient, QueryObserver } from '@tanstack/react-query';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { InvoiceWithRelations } from '@/types/invoice';
 import IssuedInvoiceEditor from '../IssuedInvoiceEditor';
 import { InvoiceAdjustmentError } from '@/lib/invoiceAdjustmentRpc';
@@ -106,6 +107,42 @@ it.each(['40001', 'PT409'])('%s: refetch does not change edited snapshot; explic
   await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2));
   expect(mocks.save.mock.calls[1]?.[0]).toMatchObject({ expectedRevision: 3, expectedPaidAmount: 1000, notes: 'Mới từ server' });
 });
+it('uses the newer deposit description and revision when realtime interrupts conflict reload', async () => {
+  const client = new QueryClient();
+  const queryKey = ['invoice', invoice.id];
+  const pending: Array<(data: InvoiceWithRelations) => void> = [];
+  const fresh = { ...invoice, adjustment_revision: 3, updated_at: '2026-09-12T11:00:00Z',
+    invoice_items: [{ ...invoice.invoice_items![0], description: 'E2E tab thứ hai' }] };
+  client.setQueryData(queryKey, invoice);
+  const observer = new QueryObserver(client, { queryKey, staleTime: Infinity, retry: false,
+    queryFn: () => new Promise<InvoiceWithRelations>(done => pending.push(done)) });
+  const unsubscribe = observer.subscribe(() => {});
+  try {
+    mocks.refetch.mockImplementation(options => observer.refetch(options));
+    mocks.save.mockRejectedValueOnce(new InvoiceAdjustmentError({ code: 'PT409' }));
+    render(<IssuedInvoiceEditor invoice={invoice} onOpenChange={() => {}} />);
+    const description = () => (screen.getByLabelText('Mô tả cọc') as HTMLInputElement).value;
+    fireEvent.change(screen.getByLabelText('Mô tả cọc'), { target: { value: 'Ghi chú chưa lưu' } });
+    fillReason();
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu điều chỉnh' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Tải lại hóa đơn' }));
+    expect(mocks.save.mock.calls[0][0]).toMatchObject({ expectedRevision: 2, afterItems: [{ description: 'Ghi chú chưa lưu' }] });
+    expect(pending).toHaveLength(1);
+    await act(async () => { void client.invalidateQueries({ queryKey: ['invoice'] }); });
+    expect(pending).toHaveLength(2);
+    expect(description()).toBe('Ghi chú chưa lưu');
+    expect((screen.getByRole('button', { name: 'Đang lưu…' }) as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => pending[1](fresh));
+    await act(async () => pending[0](invoice));
+    await waitFor(() => expect(description()).toBe('E2E tab thứ hai'));
+    fillReason();
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu điều chỉnh' }));
+    await waitFor(() => expect(mocks.save).toHaveBeenCalledTimes(2));
+    expect(mocks.save.mock.calls[1][0]).toMatchObject({ expectedRevision: 3, expectedUpdatedAt: fresh.updated_at,
+      afterItems: [{ description: 'E2E tab thứ hai' }] });
+  } finally { mocks.refetch.mockReset(); unsubscribe(); client.clear(); }
+});
+
 it('opens the canonical payment history in context after an allocation constraint', async () => {
   mocks.save.mockRejectedValue(new InvoiceAdjustmentError({ code: '55000', message: 'Tiền đã phân bổ; đảo giao dịch' }));
   render(<IssuedInvoiceEditor invoice={invoice} onOpenChange={() => {}} />); fillReason();
