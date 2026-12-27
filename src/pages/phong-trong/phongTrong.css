@@ -466,17 +466,21 @@ body {
 .act2:active { background: var(--line-2); }
 .act2 svg { width: 18px; height: 18px; color: var(--brand); }
 
-/* toast */
-.toast {
+/* Thông báo của màn này. Tên riêng `pt-toast`: tệp CSS này được chèn cho cả trang Sale Phòng, mà thông báo của sonner
+   (src/components/ui/sonner.tsx) cũng mang lớp `toast`, nên luật `.toast { opacity: 0 }` từng làm thông báo của cả trang
+   biến mất. Rộng theo chữ, tới sát hai mép trừ 16px: không đặt width thì `left: 50%` chỉ cho nửa màn, câu dài thành bốn,
+   năm dòng. */
+.pt-toast {
   position: absolute; left: 50%; bottom: 26px; transform: translateX(-50%) translateY(20px);
+  width: max-content; max-width: calc(100% - 32px);
   background: var(--ink); color: #fff; font-size: 13px; font-weight: 600;
   padding: 11px 18px; border-radius: 999px; z-index: 90; box-shadow: var(--sh-3);
   opacity: 0; transition: .24s; pointer-events: none; display: flex; align-items: center; gap: 8px;
 }
-.toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+.pt-toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 /* Đang mở ảnh lớn (lời nhắc «Nhấn giữ từng ảnh để lưu»): thông báo nổi trên ảnh, ngay trên nút «Lưu tất cả ảnh». */
-.lightbox.show ~ .toast { z-index: 101; bottom: 82px; }
-.toast svg { width: 15px; height: 15px; color: var(--st-free); }
+.lightbox.show ~ .pt-toast { z-index: 101; bottom: 82px; }
+.pt-toast svg { width: 15px; height: 15px; color: var(--st-free); }
 
 /* Photo placeholder gradients (varied so cards differ) */
 .ph-a { background-image: repeating-linear-gradient(135deg,#ece9e1 0 11px,#e3e0d6 11px 22px); }

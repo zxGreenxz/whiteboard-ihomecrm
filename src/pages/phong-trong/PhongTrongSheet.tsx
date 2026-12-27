@@ -5,7 +5,7 @@ import { STATUS_META, fmtPrice, genInfoLines, type Room, type Building } from ".
 import { isUnavailableTestMedia, TEST_MEDIA_MESSAGE, testMediaSource } from '@/lib/storage/testMedia';
 import { saleLockRemaining } from "@/lib/roomSaleLockRpc";
 import { EXIT_HOLD_STATUS_LABEL, exitHoldLines, isExitHeld } from "./exitHold";
-import { buildShareText } from "./shareText";
+import { buildShareText, promoNotice } from "./shareText";
 import { copyText, fetchMedia, inLots, PER_SHARE, readDevice, saveToDownloads, savingWay, shareFiles } from "./sale-link/photoFiles";
 
 import { isRoomVideo, roomAlbum } from '@/lib/roomMedia';
@@ -263,13 +263,16 @@ export function DetailSheet({
     const last = index + 1 >= lots.length;
     if (result === "done") batch.next = last ? 0 : index + 1; // xong hết thì lần sau làm lại từ đầu
     const sent = result === "done" ? Math.min(files.length, (index + 1) * PER_SHARE) : 0;
-    return { result, batch, sent, left: result === "done" && !last ? files.length - sent : 0, lots: lots.length, blocked };
+    return { result, batch, sent, left: result === "done" && !last ? files.length - sent : 0, lots: lots.length, blocked, first: index === 0 };
   };
 
   // Gửi khách: ảnh (theo lô ≤ 10) + chữ. Lô đầu kèm chữ, lô sau chỉ ảnh. Phòng không có ảnh
   // hay máy không chia sẻ tệp: chỉ chia sẻ chữ, không được thì chép chữ.
   const doShare = oneAtATime(async () => {
     const text = buildShareText(r, building);
+    // Tin đã bỏ thưởng sale gõ trong ô Khuyến mãi: nói cho người gửi biết; ưu đãi của khách cũng rơi thì nhắc tự ghi thêm.
+    const promoHint = promoNotice(r);
+    const withHint = (msg: string | null) => [msg, promoHint].filter(Boolean).join(". ");
     const title = r.buildingName + " · " + r.code;
     const key = photoSetKey(r);
     if (roomImages(r).length && readDevice().sharesFiles && !batchOf("share", key).refused) {
@@ -284,22 +287,24 @@ export function DetailSheet({
         const step = await shareNextLot("share", files, { title, text });
         if (step.result === "closed") return; // tự đóng bảng: im lặng, bấm lại gửi đúng lô này
         if (step.result === "done") {
-          if (step.left) onToast(`Đã gửi ${step.sent}/${files.length} ảnh — bấm Chia sẻ lần nữa để gửi ${step.left} ảnh còn lại`);
-          else { const done = doneMessage("gửi", files.length, step.lots); if (done) onToast(done); }
+          const msg = step.left ? `Đã gửi ${step.sent}/${files.length} ảnh — bấm Chia sẻ lần nữa để gửi ${step.left} ảnh còn lại`
+            : doneMessage("gửi", files.length, step.lots);
+          const shown = step.first ? withHint(msg) : msg; // chữ chỉ đi cùng lô đầu
+          if (shown) onToast(shown);
           return;
         }
         // Ảnh chưa sẵn lúc bấm: chờ tải làm hết hạn cử chỉ. Lần sau ảnh đã trong cache nên chỉ mời một lần.
         if (!ready && !step.blocked) { onToast("Ảnh đã sẵn sàng — bấm Chia sẻ lần nữa"); return; }
         step.batch.refused = true;
-        openHold((await copyText(text)) ? "Đã chép thông tin phòng — nhấn giữ từng ảnh để lưu" : HOLD_HINT);
+        openHold((await copyText(text)) ? withHint("Đã chép thông tin phòng — nhấn giữ từng ảnh để lưu") : HOLD_HINT);
         return;
       }
     }
     if (typeof navigator.share === "function") {
-      try { await navigator.share({ title, text }); return; }
+      try { await navigator.share({ title, text }); if (promoHint) onToast(promoHint); return; }
       catch (e) { if (isAbort(e)) return; }
     }
-    if (await copyText(text)) { onToast("Đã copy thông tin phòng — ảnh vui lòng gửi kèm thủ công"); return; }
+    if (await copyText(text)) { onToast(withHint("Đã copy thông tin phòng — ảnh vui lòng gửi kèm thủ công")); return; }
     onToast("Không chia sẻ được — bấm thử lại");
   });
 
@@ -485,5 +490,5 @@ export function DetailSheet({
 }
 
 export function Toast({ msg, show }: { msg: string; show: boolean }) {
-  return (<div className={"toast" + (show ? " show" : "")}><Icon.Check />{msg}</div>);
+  return (<div className={"pt-toast" + (show ? " show" : "")}><Icon.Check />{msg}</div>);
 }

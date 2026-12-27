@@ -103,9 +103,11 @@ export default function PhongTrongPage({ buildings }: { buildings: Building[] })
     () => ["all", ...Array.from(new Set(buildings.map((p) => p.district)))],
     [buildings],
   );
+  // Khu vực lạ còn lưu từ bản trước (tên cụm như «JOEY», tên phường) → coi như "Tất cả", như dải giá; không ghi đè chỗ lưu.
+  const activeDistrict = districts.includes(district) ? district : "all";
   const visibleBuildings = useMemo(
-    () => buildings.filter((p) => district === "all" || p.district === district),
-    [buildings, district],
+    () => buildings.filter((p) => activeDistrict === "all" || p.district === activeDistrict),
+    [buildings, activeDistrict],
   );
   const totalFree = useMemo(
     () => visibleBuildings.reduce((n, p) => n + p.freeCount, 0),
@@ -158,10 +160,13 @@ export default function PhongTrongPage({ buildings }: { buildings: Building[] })
     setHoldAction({ mode, roomId: r.id, roomLabel: `${r.buildingName} · Phòng ${r.code}`, hold: r.exitHold });
   };
 
+  // Câu dài (gửi theo lô kèm lời nhắc Khuyến mãi) cần thêm thời gian đọc: 2,2 giây cho 40 ký tự đầu, mỗi ký tự sau
+  // thêm 50 ms, tối đa 6 giây.
   const showToast = (msg: string) => {
     setToast({ msg, show: true });
     window.clearTimeout(toastTimer.current);
-    toastTimer.current = window.setTimeout(() => setToast((x) => ({ ...x, show: false })), 2200);
+    const ms = Math.min(6000, 2200 + Math.max(0, msg.length - 40) * 50);
+    toastTimer.current = window.setTimeout(() => setToast((x) => ({ ...x, show: false })), ms);
   };
 
   if (buildings.length === 0) {
@@ -188,7 +193,7 @@ export default function PhongTrongPage({ buildings }: { buildings: Building[] })
           <div className="sel-lbl">Quận</div>
           <div className="districts" ref={districtsRef}>
             {districts.map((d) => (
-              <button key={d} className={"dist-chip" + (district === d ? " on" : "")} onClick={() => pickDistrict(d)}>
+              <button key={d} className={"dist-chip" + (activeDistrict === d ? " on" : "")} onClick={() => pickDistrict(d)}>
                 {d === "all" ? "Tất cả" : d}
               </button>
             ))}

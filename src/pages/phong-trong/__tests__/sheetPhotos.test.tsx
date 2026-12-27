@@ -25,18 +25,18 @@ const device = (userAgent: string, sharesFiles: boolean) => vi.stubGlobal('navig
   ...(sharesFiles ? { share, canShare: () => true } : {}),
 });
 
-const payload = (count: number): RpcPayload => ({
+const payload = (count: number, extra: Partial<RpcPayload['rooms'][number]> = {}): RpcPayload => ({
   areas: [{ id: 'cum-joey', name: 'JOEY' }],
   buildings: [{ id: 'nk', name: '950NK', code: 'NK', district: null, ward: 'Phường 3', address: '950 Đường Thử', total_floors: 6, area_ids: ['cum-joey'] }],
   rooms: [{
     id: 'paris5', building_id: 'nk', floor: 5, name: 'PARIS 5', code: '503', area: 25, rent_price: 5_000_000, max_occupants: 2,
     amenities: [], images: Array.from({ length: count }, (_, i) => `https://anh.test/p${i + 1}.jpg`), description: null,
-    status_public: 'free', avail_date: null, sale_state: 'READY', sale_today: '2026-12-28', expected_ready_on: null,
+    status_public: 'free', avail_date: null, sale_state: 'READY', sale_today: '2026-12-28', expected_ready_on: null, ...extra,
   }],
 });
 
-const open = (count: number) => {
-  const [building] = mapPayloadToBuildings(payload(count), { includeInternal: true });
+const open = (count: number, extra: Partial<RpcPayload['rooms'][number]> = {}) => {
+  const [building] = mapPayloadToBuildings(payload(count, extra), { includeInternal: true });
   const room = building.rooms[0]!;
   const onToast = vi.fn();
   const view = render(<DetailSheet room={room} show onClose={vi.fn()} onToast={onToast} onGo={vi.fn()} buildings={[building]} />);
@@ -213,6 +213,35 @@ describe('Chia sẻ', () => {
     expect(String(writeText.mock.calls[0]![0])).toContain('Phòng 503');
     expect(lastToast(onToast)).toBe('Đã copy thông tin phòng — ảnh vui lòng gửi kèm thủ công');
   });
+
+  // Chủ chốt 06/12/2026: thưởng sale chỉ sale thấy. Thẻ phòng vẫn hiện đủ ô, tin gửi khách thì không.
+  // Kiểu ô hay gặp nhất trên production: giá ưu đãi vẫn vào tin, nên lời nhắc không bảo ghi thêm gì.
+  const SALE_NOTE = 'Flash Sale Giảm còn 4Tr5 cho HĐ Tới 31/8 + Thưởng Sale 500K';
+  const HINT = 'Tin gửi khách đã bỏ thưởng sale';
+
+  it('ô Khuyến mãi có thưởng sale: tin chỉ có giá ưu đãi, lô đầu nhắc người gửi', async () => {
+    device(IPHONE, true);
+    const { onToast } = open(12, { sale_note: SALE_NOTE });
+    expect(document.body.textContent).toContain(SALE_NOTE); // nhân viên vẫn thấy đủ ô
+    await settle();
+    await press('Chia sẻ');
+    const first = share.mock.calls[0]![0] as { text?: string };
+    expect(first.text).toContain('• Khuyến mãi: Hợp đồng tới 31/8 còn 4,5 triệu/tháng');
+    expect(first.text).not.toMatch(/thưởng|500k/i);
+    expect(lastToast(onToast)).toBe(`Đã gửi 10/12 ảnh — bấm Chia sẻ lần nữa để gửi 2 ảnh còn lại. ${HINT}`);
+    await press('Chia sẻ');
+    expect(lastToast(onToast)).toBe('Đã gửi đủ 12 ảnh');
+  });
+
+  it('ô Khuyến mãi có thưởng sale, máy chỉ chép chữ: chữ chép không có thưởng, kèm lời nhắc', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    vi.stubGlobal('navigator', { userAgent: ANDROID_ZALO, maxTouchPoints: 5, clipboard: { writeText } });
+    const { onToast } = open(4, { sale_note: SALE_NOTE });
+    await press('Chia sẻ');
+    await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    expect(String(writeText.mock.calls[0]![0])).not.toMatch(/thưởng|500k/i);
+    expect(lastToast(onToast)).toBe(`Đã copy thông tin phòng — ảnh vui lòng gửi kèm thủ công. ${HINT}`);
+  });
 });
 
 describe('Tải ảnh trên máy tính và trong khung web của Zalo', () => {
@@ -235,7 +264,12 @@ describe('Tải ảnh trên máy tính và trong khung web của Zalo', () => {
     const rule = /\.lb-slide img \{([^}]*)\}/.exec(css)?.[1] ?? '';
     expect(rule).not.toMatch(/pointer-events:\s*none/);
     expect(rule).toMatch(/-webkit-touch-callout:\s*default/);
-    expect(css).toMatch(/\.lightbox\.show ~ \.toast \{[^}]*z-index: 101/);
+    expect(css).toMatch(/\.lightbox\.show ~ \.pt-toast \{[^}]*z-index: 101/);
+  });
+
+  it('CSS của màn không có luật cho lớp `toast` trần: tệp được chèn cả trang Sale Phòng, thông báo sonner mang lớp đó', () => {
+    const css = readFileSync(resolve(__dirname, '../phongTrong.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).not.toMatch(/\.toast(?![\w-])/);
   });
 
   it('khung web trong Zalo (không nhận tệp): mở ảnh lớn, nhắc nhấn giữ', async () => {

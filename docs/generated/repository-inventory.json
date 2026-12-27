@@ -3,7 +3,7 @@
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
   "tongSoFileTest": 2395,
   "soFileDocBangFs": 607,
-  "tongLoiGoi": 1600,
+  "tongLoiGoi": 1601,
   "khongPhanLoaiDuoc": 721,
   "theoLoai": {
     "ma-nguon": {
@@ -2401,6 +2401,14 @@
       "khongPhanLoaiDuoc": 0
     },
     {
+      "file": "src/pages/phong-trong/__tests__/sheetPhotos.test.tsx",
+      "soGoi": 2,
+      "loai": {
+        "tai-lieu": 2
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
       "file": "src/pages/phong-trong/__tests__/sheetStyles.test.tsx",
       "soGoi": 2,
       "loai": {
@@ -4535,14 +4543,6 @@
       "soGoi": 1,
       "loai": {
         "ma-nguon": 1
-      },
-      "khongPhanLoaiDuoc": 0
-    },
-    {
-      "file": "src/pages/phong-trong/__tests__/sheetPhotos.test.tsx",
-      "soGoi": 1,
-      "loai": {
-        "tai-lieu": 1
       },
       "khongPhanLoaiDuoc": 0
     },
