@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { createServer, transformWithEsbuild, type ViteDevServer } from 'vite';
+import { createServer, optimizeDeps, transformWithEsbuild, type ViteDevServer } from 'vite';
 import { execFileSync } from 'node:child_process';
 import { mkdtemp, readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -86,7 +86,7 @@ test.beforeAll(async () => {
   };
   server = await createServer({
     configFile: false, root, cacheDir: path.join(root, 'node_modules/.vite-return-note-browser'),
-    optimizeDeps: { noDiscovery: true, include: [
+    optimizeDeps: { noDiscovery: true, entries: [], include: [
       'react', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'react-dom', 'react-dom/client',
       'react-router-dom', 'react-hook-form', '@hookform/resolvers/zod', 'zod', 'lucide-react',
       'sonner', '@supabase/supabase-js', '@tanstack/react-query', '@radix-ui/react-dialog',
@@ -122,6 +122,8 @@ test.beforeAll(async () => {
       },
     }], server: { host: '127.0.0.1', port: 0, watch: null, hmr: false },
   });
+  // Finish the cold dependency build before the first page requests versioned modules.
+  await optimizeDeps(server.config);
   await server.listen();
   const address = server.httpServer!.address();
   if (!address || typeof address === 'string') throw new Error('Missing fixture port');
