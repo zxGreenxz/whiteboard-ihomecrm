@@ -125,13 +125,9 @@ Mục đích: lưu tính toán tài chính khi thanh lý.
 
 > Nhiều cột tài chính được **trigger `auto_calculate_termination_financials` tự tính (BEFORE INSERT/UPDATE) và ĐÈ LÊN giá trị truyền vào** (xem mục 4.2) — frontend không cần tính tay, nhưng cũng nghĩa là số RPC truyền vào audit bị đè: RPC move-out đánh PAID mọi hoá đơn **trước** khi insert audit, nên trigger tính lại `outstanding_debt ≈ 0` (mất số nợ thật đã quyết toán); `prorated_*` cũng bị tính lại theo công thức cũ dù RPC không dùng prorate.
 
-### 2.8. `asset_handovers` — biên bản bàn giao tài sản (10 cột)
+### 2.8. `asset_handovers` — biên bản tài sản theo hợp đồng
 
-Mục đích: biên bản nhận/trả phòng kèm danh mục tài sản.
-
-- `type` (text, CHECK `CHECK_IN`/`CHECK_OUT`), `handover_date`, `items` (jsonb NOT NULL — `[{asset_id, quantity, condition, notes}]`).
-- `landlord_signature`, `tenant_signature` (URL ảnh ký).
-- Liên kết domain **Tài sản**: được dùng qua `useAssets` ([src/hooks/useAssets.ts](../../src/hooks/useAssets.ts)), không có UI riêng trong trang Hợp đồng.
+Danh sách đồ lúc nhận phòng, lúc trả phòng và danh sách ghi theo hợp đồng khi khách chưa tới ngày nhận. `create_contract_v2` nhận khoá tuỳ chọn `assets` và ghi trong cùng giao dịch; bản nháp giữ danh sách ở khoá `assets` của payload. Cột, luật ghi và quyền: [10-tai-san.md mục 2.6](10-tai-san.md).
 
 ### Enum liên quan
 
@@ -269,7 +265,7 @@ stateDiagram-v2
   - `_termination_apply_extra_charges(invoice, charges, date, user, contract)` + `_termination_free_billing_month(contract, start)` ([20260627000001](../../supabase/migrations/20260627000001_termination_extra_charges.sql)) — cặp helper "Thu thêm": itemize `p_extra_charges` vào hoá đơn (`PRORATED→RENT`, `ELECTRIC→SERVICE`, còn lại `→OTHER`, kèm chốt điện `meter_readings` mã `TLY` best-effort) và tìm `billing_month` còn trống né UNIQUE `(contract_id, billing_month)` cho các hoá đơn forfeit.
 - `recompute_contract_deposit_paid(contract_id)` / trigger `trg_ie_recompute_contract_deposit` — đồng bộ `deposit_paid` từ phiếu IE `is_deposit` (xem domain Thu chi & Cọc).
 - `get_contract_extension_count(contract_id)` — đếm số lần gia hạn `COMPLETED`.
-- `get_public_latest_invoice_by_code(code)` ([20260530000003](../../supabase/migrations/20260530000003_contract_public_short_code.sql)) — RPC **public** (anon): resolve `public_code` → contract → hoá đơn mới nhất; trả NULL nếu mã sai / HĐ thanh lý / đã xoá. Đây là cổng duy nhất cho link QR.
+- `get_public_latest_invoice_by_code(code)` ([20260530000003](../../supabase/migrations/20260530000003_contract_public_short_code.sql)) — RPC **public** (anon), hai bước từ migration [20261222231543](../../supabase/migrations/20261222231543_va_dem_lan_sai_rpc_cong_khai.sql): gọi với `public_code` luôn trả một vé ngẫu nhiên `iv_…` (mã đúng hay sai trả giống nhau, mã sai được đếm theo IP), gọi lại với vé mới ra hoá đơn mới nhất; NULL nếu mã sai / HĐ thanh lý / đã xoá / vé quá 10 phút. Tách hai bước vì gọi GET hoặc `?select=` ép kiểu lỗi làm mất lần đếm mà câu trả lời vẫn ra ngoài. Đây là cổng duy nhất cho link QR.
 - View `contract_extension_history` — tổng hợp gia hạn kèm tên tenant.
 - View `v_termination_calculation` ([029](../../supabase/migrations/029_missing_features.sql)) — tính sẵn số liệu thanh lý.
 

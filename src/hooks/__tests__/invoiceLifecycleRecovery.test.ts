@@ -5,12 +5,12 @@ import { renderHook } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { fakeRecordServer, pendingKeys, seedLegacyPending, type FakeRecordServer } from './fakeRecordServer';
 
-const io = vi.hoisted(() => ({ server: undefined as unknown as FakeRecordServer, user: { id: 'actor' } as { id: string } | null }));
+const io = vi.hoisted(() => ({ server: undefined as unknown as FakeRecordServer, user: { id: 'actor' } as { id: string } | null, toast: vi.fn() }));
 vi.mock('@tanstack/react-query', () => ({ useMutation: (config: unknown) => config, useQuery: (config: unknown) => config, useQueryClient: () => ({ invalidateQueries: vi.fn() }), keepPreviousData: undefined }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { from: (table: string) => io.server.from(table), get rpc() { return io.server.rpc; } } }));
 vi.mock('@/lib/authSession', () => ({ getSessionUser: async () => io.user }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'org-a' }) }));
-vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
+vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: io.toast }) }));
 
 import { useCancelInvoice, useForceCancelInvoice, useRestoreInvoice } from '../useInvoices';
 
@@ -69,6 +69,20 @@ describe.each([
     expect(calls(rpcName)[0].args.p_idempotency_key).toBe('legacy-attempt');
     expect(pendingKeys()).toEqual([]);
   });
+});
+
+it.each([
+  ['huỷ lẻ', 'cancel_invoice_with_credit_v1', () => useCancelInvoice(), 'APPROVED'],
+  ['buộc huỷ', 'super_admin_force_cancel_invoice_with_credit_v1', () => useForceCancelInvoice(), 'PAID'],
+] as const)('%s giữ nguyên mã phiếu tiền dư cần huỷ trước', async (_label, rpc, hook, state) => {
+  invoice().status = state;
+  const message = 'Tiền dư đã trả lại khách bằng phiếu PC-MAU. Huỷ phiếu đó trước.';
+  io.server.rpcHandlers[rpc] = () => ({ data: null, error: { code: '55000', message } });
+  const { result } = renderHook(hook);
+  const action = result.current as unknown as { mutationFn: (id: string) => Promise<unknown>, onError: (error: unknown) => void };
+  const error = await action.mutationFn('i1').catch(e => e);
+  action.onError(error);
+  expect(io.toast).toHaveBeenLastCalledWith(expect.objectContaining({ description: message }));
 });
 
 describe('huỷ lẻ: phép đọc đứng trước khi ghi dấu', () => {

@@ -60,7 +60,7 @@ export default function TerminationsReport() {
   }));
 
   const filters = (
-    <div className="flex flex-wrap gap-4">
+    <div className="crm-filters flex flex-wrap gap-4">
       <div className="w-[200px]">
         <SearchableSelect
           value={buildingId || "all"}
@@ -95,7 +95,7 @@ export default function TerminationsReport() {
               <div className="space-y-2">{[1, 2, 3].map(i => (<Skeleton key={i} className="h-12 w-full" />))}</div>
             ) : terminations.length > 0 ? (
               <div className="rounded-md border">
-                <Table>
+                <Table phoneCards>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Mã HĐ</TableHead>

@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import {renderHook,cleanup} from '@testing-library/react';
 import { afterEach,beforeEach, expect, it, vi } from 'vitest';
-const h = vi.hoisted(() => ({ rows: null as unknown, read: vi.fn(), rpc: vi.fn() }));
+const h = vi.hoisted(() => ({ rows: null as unknown, read: vi.fn(), rpc: vi.fn(), toast: vi.fn() }));
+vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: h.toast }) }));
 vi.mock('@/integrations/supabase/client', () => ({
   supabase: { rpc: h.rpc, from: () => {
     const b = { select: () => b, in: () => b, eq: () => b, single: h.read,
@@ -27,6 +28,26 @@ it('bulk hủy chỉ xác nhận ID có receipt đã hủy, giữ unknown và kh
   h.rows=(h.rows as {id:string}[]).filter(row=>row.id==='i2');
   const before = h.rpc.mock.calls.length; await run(['i2']);
   expect(h.rpc).toHaveBeenCalledTimes(before);
+});
+it('huỷ hàng loạt cũng giữ mã phiếu trả tiền dư', async () => {
+  const message = 'Tiền dư đã trả lại khách bằng phiếu PC-MAU. Huỷ phiếu đó trước.';
+  h.rpc.mockResolvedValue({ data: null, error: { code: '55000', message } });
+  expect(await run(['i1', 'i2'])).toMatchObject({ done: 0, failed: 2, failures: [{ message }, { message }] });
+});
+it('thông báo huỷ lô nêu một lần mã phiếu trả khách đang chặn cả hai hoá đơn', async () => {
+  const message = 'Tiền dư đã trả lại khách bằng phiếu PC-MAU. Huỷ phiếu đó trước.';
+  h.rpc.mockResolvedValue({ data: null, error: { code: '55000', message } });
+  const { result } = renderHook(() => useBulkCancelInvoices());
+  const mutation = result.current as unknown as {
+    mutationFn: (ids: string[]) => Promise<unknown>;
+    onSuccess: (value: unknown) => void;
+  };
+  mutation.onSuccess(await mutation.mutationFn(['i1', 'i2']));
+  expect(h.toast).toHaveBeenCalledTimes(1);
+  const { description } = h.toast.mock.calls[0][0];
+  expect(description).toContain('2 hoá đơn lỗi khi huỷ');
+  expect(description).toContain(message);
+  expect(description.match(/PC-MAU/g)).toHaveLength(1);
 });
 it('receipt sai ID hoặc state không cho bulk nói đã hủy', async () => {
   h.rows = [{ id: 'i3', organization_id: 'org1', status: 'DRAFT', paid_amount: 0, deleted_at: null }];

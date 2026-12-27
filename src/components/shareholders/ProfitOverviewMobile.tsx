@@ -6,9 +6,9 @@ import { colorAt } from "./shareholderUtils";
 import { useMyShareholder, useShareholders } from "@/hooks/useShareholders";
 import { useBuildings } from "@/hooks/useBuildings";
 import { useProfitOverviewCoverage } from "@/hooks/useProfitOverviewCoverage";
+import { useLockedProfitSplit } from "@/hooks/useLockedProfitSplit";
 import {
   retainedKpiSub,
-  splitLockedProfit,
 } from "@/lib/profitOverviewCoverage";
 import { ProfitCoverageMobile } from "./ProfitCoverageCard";
 import {
@@ -201,7 +201,7 @@ export default function ProfitOverviewMobile({
   );
 
   // Rà 21/10 (F21): LN đã chốt đi về đâu — CHỈ HIỆN (đồng bộ desktop).
-  const lockedSplit = useMemo(() => splitLockedProfit(profitMonthly), [profitMonthly]);
+  const { lockedSplit, splitMessage } = useLockedProfitSplit(profitMonthly);
   // Rà 21/10 (F18/F20): phủ chốt theo tháng + LN chưa chốt (ước tính) + đối chiếu.
   const coverageData = useProfitOverviewCoverage(year, month === ALL ? null : Number(month), profitMonthly);
 
@@ -294,9 +294,9 @@ export default function ProfitOverviewMobile({
         {kpiMode === "LEDGER" ? (
           <>
             <div className={`${CARD} px-3 py-2.5`} data-testid="kpi-paid">
-              <div className={kpiLabel}>Đã chi (đã duyệt)</div>
+              <div className={kpiLabel}>Đã chi</div>
               <div className={`${kpiVal} text-[#c97a10]`}>{fmtShort(ledgerSum.approved)}</div>
-              <div className={kpiSub}>chờ duyệt {fmtShort(ledgerSum.pending)} · qua lương {fmtShort(ledgerSum.viaSalary)}</div>
+              <div className={kpiSub}>chưa chi {fmtShort(ledgerSum.pending)} · qua lương {fmtShort(ledgerSum.viaSalary)}</div>
             </div>
             {/* Hai con số của vị thế (R1). */}
             <div className={`${CARD} px-3 py-2.5`} data-testid="kpi-remaining">
@@ -308,7 +308,7 @@ export default function ProfitOverviewMobile({
               </div>
               <div className={kpiSub}>
                 {positionSum
-                  ? positionSum.cashPending !== 0 ? `đang chờ chi ${fmtShort(positionSum.cashPending)}` : `${positionSum.unpaidCount} cổ đông còn chưa chi`
+                  ? positionSum.cashPending !== 0 ? `phiếu chưa chi ${fmtShort(positionSum.cashPending)}` : `${positionSum.unpaidCount} cổ đông còn chưa chi`
                   : positionsPending ? "" : positionGapNote}
               </div>
             </div>
@@ -321,7 +321,7 @@ export default function ProfitOverviewMobile({
               </div>
               <div className={kpiSub}>
                 {positionSum
-                  ? positionSum.advancePending !== 0 ? `chờ duyệt ${fmtShort(positionSum.advancePending)}` : "đã duyệt, chưa khấu trừ"
+                  ? positionSum.advancePending !== 0 ? `chưa chi ${fmtShort(positionSum.advancePending)}` : "chưa khấu trừ"
                   : positionsPending ? "" : positionGapNote}
               </div>
             </div>
@@ -344,7 +344,7 @@ export default function ProfitOverviewMobile({
         ) : (
           <>
             <div className={`${CARD} px-3 py-2.5`} data-testid="kpi-paid">
-              <div className={kpiLabel}>Đã chi (đã duyệt)</div>
+              <div className={kpiLabel}>Đã chi</div>
               <div className={`${kpiVal} text-[#1b1813]`}>
                 {kpiMode === "PENDING" ? <Skeleton className="h-5 w-16" aria-label="Đang tải sổ tổng" /> : "—"}
               </div>
@@ -362,8 +362,8 @@ export default function ProfitOverviewMobile({
         {/* Sổ tổng chạy: sáu ô xếp đủ ba hàng đôi; các chế độ khác còn năm ô nên ô cuối trải hai cột. */}
         <div className={`${CARD} px-3 py-2.5 ${kpiMode === "LEDGER" ? "" : "col-span-2"}`}>
           <div className={kpiLabel}>Giữ lại công ty (luỹ kế)</div>
-          <div className={`${kpiVal} text-[#1b1813]`}>{fmtShort(lockedSplit.retained + lockedSplit.legacyRetained)}</div>
-          <div className={kpiSub}>{retainedKpiSub(lockedSplit, fmtShort)}</div>
+          <div className={`${kpiVal} text-[#1b1813]`}>{splitMessage ? '—' : fmtShort(lockedSplit.retained + lockedSplit.legacyRetained)}</div>
+          <div className={kpiSub}>{splitMessage ?? retainedKpiSub(lockedSplit, fmtShort)}</div>
         </div>
       </div>
       <ProfitLedgerRouteBanner route={ledger?.route} className="-mt-1 text-[11px]" />
@@ -538,7 +538,7 @@ export default function ProfitOverviewMobile({
                   </span>
                   <span className="text-[10.5px] font-semibold text-[#8d8678]">
                     Chia sau mốc <b className="font-mono text-[#0e7a47]">{fmtShort(row.allocated)}</b> · Đã chi{" "}
-                    <b className="font-mono text-[#c97a10]">{fmtShort(row.payouts_approved)}</b> · Chờ duyệt{" "}
+                    <b className="font-mono text-[#c97a10]">{fmtShort(row.payouts_approved)}</b> · Chưa chi{" "}
                     <b className="font-mono">{fmtShort(row.payouts_pending)}</b> · Qua lương{" "}
                     <b className="font-mono">{fmtShort(salaryNet(row))}</b>
                   </span>

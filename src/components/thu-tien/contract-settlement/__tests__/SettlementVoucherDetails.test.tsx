@@ -146,7 +146,7 @@ const dong = (over: Partial<SettlementRow> = {}): SettlementRow => ({
   buildingName: '32PVC', roomName: '401', customerName: 'Khách 401',
   recipientName: 'Khách 401', amount: 3_076_000,
   basis: { kind: 'not-found', reason: CAN_CU_HOAN_TRA_KHI_MO_PHIEU },
-  status: 'approved', approvalStatus: 'APPROVED', postingStatus: 'UNPOSTED',
+  status: 'unpaid', approvalStatus: 'APPROVED', postingStatus: 'UNPOSTED',
   postingMode: null, bankAccount: '0123456789', bankName: 'VCB',
   attachments: [], hasAttachment: false,
   eventDate: '2026-09-05', origin: 'contract', eventLabel: 'Thanh lý',
@@ -213,7 +213,7 @@ describe('cùng một phiếu hoàn — modal khớp nguồn Thu chi', () => {
     const modal = chu(ve(<SettlementVoucherDetails row={dong()} />));
     expect(thuChi).toContain('[HOÀN KHÁCH THANH LÝ]');
     expect(modal).not.toContain('[HOÀN KHÁCH THANH LÝ]');
-    expect(modal).not.toContain('CHỌN SỔ QUỸ chi tiền');
+    expect(modal).not.toContain('CHƯA CHI: người giữ sổ');
 
     for (const m of MOC) {
       expect(thuChi, `Thu chi phải có "${m}"`).toContain(m);

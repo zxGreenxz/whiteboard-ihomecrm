@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "e2e-fleet",
+  "jwtCases": 0,
+  "status": "failed",
+  "commit": "e9d0d42112b9d104d8e4aee877dca7d786fdda0c",
+  "fleetTree": "d626b4d204727d89ef13c6dc5548b49ce45c619f",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "e9d0d42112b9d104d8e4aee877dca7d786fdda0c",
+  "actor": {
+    "gitUser": "zxGreenxz",
+    "agent": "codex"
+  },
+  "reportSha256": "9044888261d245269bd654e5ed23076c334ba7d8d5e03fbe914ddc60c8746e6e",
+  "runner": {
+    "node": "v22.20.0",
+    "playwright": "1.61.1"
+  },
+  "runId": "78511341-c324-4dab-a85f-d62bae44c495",
+  "startedAt": "2026-12-26T19:18:30.385Z",
+  "completedAt": "2026-12-26T19:56:02.926Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/bank-reconcile.spec.ts",
+      "tests": 1,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    {
+      "file": ".e2e-fleet/specs/finance-writers-scope.spec.ts",
+      "tests": 3,
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    {
+      "file": ".e2e-fleet/specs/rent-support-schedule.spec.ts",
+      "tests": 11,
+      "passed": 6,
+      "failed": 5,
+      "skipped": 0,
+      "flaky": 0
+    },
+    {
+      "file": ".e2e-fleet/specs/authz-override-default-scope.spec.ts",
+      "tests": 1,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    {
+      "file": ".e2e-fleet/specs/phong-trong-export-image.spec.ts",
+      "tests": 3,
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    },
+    {
+      "file": ".e2e-fleet/specs/reservation-deposit-settlement.spec.ts",
+      "tests": 3,
+      "passed": 3,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}

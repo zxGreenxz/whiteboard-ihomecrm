@@ -8,7 +8,26 @@ vi.mock('@/integrations/supabase/client',()=>({supabase:{rpc:h.rpc,from:()=>h.fr
 vi.mock('@/hooks/useAuth',()=>({useAuth:()=>({data:{id:'u'}})}));
 vi.mock('@/hooks/useReceivingCashbooks',()=>({useReceivingCashbooks:()=>({data:{}})}));
 vi.mock('@/contexts/OrganizationContext',()=>({useOrganization:()=>({selectedOrganizationId:'o'})}));
-import {useCreateHandover,useConfirmHandover} from '../useCashHandovers';
+// Danh sách phiếu chưa bàn giao đọc theo trang: chạy đúng câu lọc của hook trên vài phiếu giả.
+const phieu=vi.hoisted(()=>[
+  {id:'da-thu',type:'INCOME',approval_status:'APPROVED',posting_status:'POSTED'},
+  {id:'da-chi',type:'EXPENSE',approval_status:'APPROVED',posting_status:'POSTED'},
+  {id:'chua-chi',type:'EXPENSE',approval_status:'UNAPPROVED',posting_status:'UNPOSTED'},
+  {id:'da-duyet-kieu-cu',type:'EXPENSE',approval_status:'APPROVED',posting_status:'UNPOSTED'},
+  {id:'da-hoan-tac',type:'INCOME',approval_status:'APPROVED',posting_status:'REVERSED'},
+  {id:'da-huy',type:'INCOME',approval_status:'CANCELLED',posting_status:'REVERSED'},
+].map(row=>({account_id:'so-1',deleted_at:null,handover_id:null,handover_transfer_id:null,...row}) as Record<string,unknown>));
+vi.mock('@/lib/supabaseFetchAll',()=>({fetchAllRows:async(page:(from:number,to:number)=>Promise<{data:unknown[]}>)=>{
+  let rows=phieu;
+  const q:Record<string,unknown>={select:()=>q,or:()=>q,order:()=>q,
+    eq:(cot:string,x:unknown)=>{rows=rows.filter(row=>row[cot]===x);return q;},
+    is:(cot:string,x:unknown)=>{rows=rows.filter(row=>row[cot]===x);return q;},
+    in:(cot:string,xs:unknown[])=>{rows=rows.filter(row=>xs.includes(row[cot]));return q;},
+    range:async()=>({data:rows,error:null})};
+  h.freeVouchers=()=>q as unknown as ReturnType<typeof h.freeVouchers>;
+  return (await page(0,999)).data;
+}}));
+import {useCreateHandover,useConfirmHandover,useUnhandedVouchers} from '../useCashHandovers';
 beforeEach(()=>{h.rpc.mockReset();});
 describe('handover result validation',()=>{
   it('does not accept null or create again after an unconfirmed response',async()=>{
@@ -18,6 +37,11 @@ describe('handover result validation',()=>{
     await expect(mutation.mutationFn(args)).rejects.toMatchObject({outcome:'unknown'});
     await expect(mutation.mutationFn(args)).rejects.toMatchObject({outcome:'unknown'});
     expect(h.rpc).toHaveBeenCalledTimes(1);
+  });
+  it('chỉ phiếu đã vào sổ mới nằm trong danh sách bàn giao: Chưa chi, đã Hoàn tác, đã huỷ không có tiền trong sổ',async()=>{
+    const query=useUnhandedVouchers('so-1') as unknown as {queryFn:()=>Promise<{id:string}[]>};
+    const cu=h.freeVouchers;
+    try{expect((await query.queryFn()).map(row=>row.id)).toEqual(['da-thu','da-chi']);}finally{h.freeVouchers=cu;}
   });
   it('rejects a confirmation belonging to another handover',async()=>{
     h.rpc.mockResolvedValue({data:{id:'other',code:'BG2'},error:null});

@@ -1,4 +1,5 @@
-import { useState, useMemo, lazy, Suspense } from 'react';
+import { useState, useMemo, Suspense } from 'react';
+import { lazyPhonePage } from '@/lib/lazyWithRetry';
 import { useNavigate } from 'react-router-dom';
 import { usePhoneViewport } from '@/hooks/use-mobile';
 import { Building2, MapPin, Plus, Search, RefreshCw, LayoutGrid, List } from 'lucide-react';
@@ -256,7 +257,7 @@ function BuildingsDesktop() {
   );
 }
 
-const BuildingsMobilePage = lazy(() => import('./BuildingsMobilePage'));
+const BuildingsMobilePage = lazyPhonePage(() => import('./BuildingsMobilePage'));
 
 export default function BuildingsPage() {
   const isPhone = usePhoneViewport();

@@ -11,8 +11,8 @@
 //
 // HAI CON SỐ (đã qua luật gấp một chiều của máy chủ):
 //   unpaid_profit        "Lợi nhuận chưa chi"  — CÓ THỂ ÂM (mở chốt tháng đã chốt chi, mốc…)
-//   advance_outstanding  "Tạm ứng đang có"     — luôn ≥ 0 (chỉ phiếu tạm ứng ĐÃ duyệt, chưa khấu trừ)
-//   advance_pending      tạm ứng còn chờ duyệt — chưa được khấu trừ khi chốt
+//   advance_outstanding  "Tạm ứng đang có"     — luôn ≥ 0 (chỉ phiếu tạm ứng ĐÃ chi, chưa khấu trừ)
+//   advance_pending      tạm ứng chưa chi, chưa được khấu trừ khi chốt
 // Bất biến máy chủ bảo đảm: unpaid_profit − advance_outstanding − advance_pending = balance (số dư ròng).
 // Bộ đọc kiểm lại bất biến đó: lệch là payload hỏng, không tự chọn một bên để hiện.
 
@@ -22,8 +22,8 @@ import {
   type PayloadRow,
 } from './readPrimitives';
 import {
-  PAYOUT_MAKER_KINDS, readNeedsReview, readWarnings,
-  type NeedsReviewSummary, type PayoutMakerKind, type PayoutWarning,
+  LEDGER_PAYOUT_STATES, PAYOUT_MAKER_KINDS, readNeedsReview, readWarnings,
+  type LedgerPayoutState, type NeedsReviewSummary, type PayoutMakerKind, type PayoutWarning,
 } from './sharedReaders';
 
 /* ───────────────────────────── vị thế (dùng chung R1, R2, R4, R5) ───────────────────────────── */
@@ -47,13 +47,13 @@ export interface ShareholderPositionComponents {
 export interface ShareholderPosition {
   /** Lợi nhuận chưa chi (có thể âm). */
   unpaid_profit: number;
-  /** Tạm ứng đã duyệt đang có (≥ 0). */
+  /** Tạm ứng đã chi đang có (≥ 0). */
   advance_outstanding: number;
-  /** Tạm ứng còn chờ duyệt (≥ 0) — chưa được khấu trừ. */
+  /** Tạm ứng chưa chi (≥ 0), chưa được khấu trừ. */
   advance_pending: number;
-  /** Tiền của các lần chốt mà phiếu chi còn chờ duyệt (≥ 0). */
+  /** Tiền của các lần chốt mà phiếu còn Chưa chi (≥ 0). */
   settlement_cash_pending: number;
-  /** Số dư ròng của sổ tổng = lợi nhuận chưa chi − tạm ứng đang có − tạm ứng chờ duyệt. */
+  /** Số dư ròng của sổ tổng = lợi nhuận chưa chi − tạm ứng đang có − tạm ứng chưa chi. */
   balance: number;
   /** Luỹ kế các lần chốt còn hiệu lực sau mốc: phần ghi nhận, phần khấu trừ tạm ứng, tiền. */
   settled: { recognized: number; offset: number; cash: number };
@@ -334,7 +334,7 @@ export const ADVANCE_BLOCKED_REASONS = ['ROUTE', 'NOT_CUSTODIAN', 'PAYEE_NO_RIGH
 export type AdvanceBlockedReason = (typeof ADVANCE_BLOCKED_REASONS)[number] | 'OTHER';
 
 export interface AdvancePreviewPosition extends ShareholderPosition {
-  /** Sau khi lập phiếu này (phiếu chờ duyệt); null khi chưa nhập số tiền. */
+  /** Sau khi lập phiếu này (phiếu Chưa chi); null khi chưa nhập số tiền. */
   after_advance: { advance_pending: number; balance: number } | null;
 }
 
@@ -387,7 +387,7 @@ export function readAdvancePreview(value: unknown, request: AdvancePreviewReques
         advance_pending: money(row.advance_pending, 'R4.position.after_advance.advance_pending'),
         balance: money(row.balance, 'R4.position.after_advance.balance'),
       };
-      // Phiếu mới là phiếu chờ duyệt: cộng đúng số tiền vào "chờ duyệt", trừ đúng số tiền khỏi số dư ròng.
+      // Phiếu mới là phiếu Chưa chi: cộng đúng số tiền vào "chưa chi", trừ đúng số tiền khỏi số dư ròng.
       if (!sameMoney(after.advance_pending, base.advance_pending + request.amount)
           || !sameMoney(after.balance, base.balance - request.amount)) {
         fail('R4.position.after_advance');
@@ -424,7 +424,8 @@ export interface AdvanceResult {
   warnings: PayoutWarning[];
   maker_kind: PayoutMakerKind;
   payout_kind: 'ADVANCE';
-  state: 'PENDING_APPROVAL';
+  /** PENDING_APPROVAL: phiếu Chưa chi · POSTED: máy chủ đã chi luôn. */
+  state: LedgerPayoutState;
 }
 
 export function readAdvanceResult(value: unknown, request: { shareholderId: string; amount: number }): AdvanceResult {
@@ -448,7 +449,7 @@ export function readAdvanceResult(value: unknown, request: { shareholderId: stri
     warnings: readWarnings(root.warnings, 'W1.warnings'),
     maker_kind: root.owner_workflow === true ? 'OWNER' : makerKind,
     payout_kind: oneOf(root.payout_kind, ['ADVANCE'] as const, 'W1.payout_kind'),
-    state: oneOf(root.state, ['PENDING_APPROVAL'] as const, 'W1.state'),
+    state: oneOf(root.state, LEDGER_PAYOUT_STATES, 'W1.state'),
   };
 }
 
@@ -485,7 +486,7 @@ export interface SettlementPreview {
   cash_amount: number | null;
   /** Tạm ứng còn lại sau lần chốt; null khi không có gì để chốt. */
   advance_left: number | null;
-  /** Tạm ứng còn chờ duyệt — KHÔNG được khấu trừ trong lần chốt này. */
+  /** Tạm ứng chưa chi, KHÔNG được khấu trừ trong lần chốt này. */
   advance_pending: number;
   /** Các lần chốt còn hiệu lực của cổ đông, mới nhất trước. */
   settlements: ProfitSettlementRow[];
@@ -569,11 +570,11 @@ export interface SettleResult {
   recognized_amount: number;
   advance_offset_amount: number;
   cash_amount: number;
-  /** Phiếu chi tiền chờ duyệt; null khi lần chốt không ra tiền. */
+  /** Phiếu chi tiền; null khi lần chốt không ra tiền. */
   voucher_id: string | null;
   approval_request_id: string | null;
-  /** PENDING_APPROVAL: có phiếu chi chờ duyệt · SETTLED: không ra tiền, có hiệu lực ngay. */
-  state: 'PENDING_APPROVAL' | 'SETTLED';
+  /** PENDING_APPROVAL: có phiếu Chưa chi · POSTED: phiếu đã chi · SETTLED: không ra tiền, có hiệu lực ngay. */
+  state: LedgerPayoutState | 'SETTLED';
 }
 
 export function readSettleResult(value: unknown, request: { throughMonth: string }): SettleResult {
@@ -585,10 +586,10 @@ export function readSettleResult(value: unknown, request: { throughMonth: string
   const cash = money(root.cash_amount, 'W2.cash_amount');
   if (!(recognized > 0) || offset < -0.005 || cash < -0.005 || !sameMoney(offset + cash, recognized)) fail('W2.recognized_amount');
   const voucherId = optStr(root.voucher_id, 'W2.voucher_id') || null;
-  const state = oneOf(root.state, ['PENDING_APPROVAL', 'SETTLED'] as const, 'W2.state');
-  // Có tiền ⇔ có phiếu chờ duyệt; không tiền ⇔ không phiếu, có hiệu lực ngay.
+  const state = oneOf(root.state, [...LEDGER_PAYOUT_STATES, 'SETTLED'] as const, 'W2.state');
+  // Có tiền ⇔ có phiếu chi; không tiền ⇔ không phiếu, có hiệu lực ngay.
   const hasCash = cash > 0.005;
-  if (hasCash !== (voucherId !== null) || hasCash !== (state === 'PENDING_APPROVAL')) fail('W2.state');
+  if (hasCash !== (voucherId !== null) || hasCash !== (state !== 'SETTLED')) fail('W2.state');
   return {
     settlement_id: str(root.settlement_id, 'W2.settlement_id'),
     through_month: through,

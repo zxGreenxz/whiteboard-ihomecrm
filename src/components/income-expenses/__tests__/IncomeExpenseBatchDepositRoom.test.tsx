@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({ create: vi.fn(), toastError: vi.fn() }));
 vi.mock('sonner', () => ({ toast: { error: h.toastError, warning: vi.fn(), success: vi.fn() } }));
 vi.mock('@/hooks/useIncomeExpenses', () => ({ useCreateIncomeExpenseBatch: () => ({ mutateAsync: h.create, isPending: false }) }));
+vi.mock('@/hooks/income-expenses/financeV2Mutations', () => ({ useMyCashbookAccessV2: () => ({ data: [{ cashbook_id: 'a1', possession_kind: 'CUSTODIAN' }] }) }));
 vi.mock('@/hooks/useIncomeExpenseFormScope', () => ({ useIncomeExpenseFormBuildings: () => ({ data: [{ id: 'b1', name: '1392QT', managed: true }] }), useIncomeExpenseFormRooms: () => ({ data: [] }) }));
 vi.mock('@/hooks/useAccounts', () => ({ useAccounts: () => ({ data: [{ id: 'a1', name: 'TKHIEP' }] }) }));
 vi.mock('@/hooks/useIncomeExpenseTypes', () => ({ useIncomeExpenseTypes: () => ({ data: [{ id: 'tien-coc', name: 'Tiền Cọc', is_deposit: true }] }) }));

@@ -234,8 +234,9 @@ test('browser bootstrap reuses existing local throttles without executing server
     sessionStorage: { setItem: (key, value) => session.set(key, value) },
   });
   assert.deepEqual([...local], [['ihomecrm.selectedOrganizationId', org], [`schedNotif:lastRun:${actorId}`, String(now)]]);
-  assert.deepEqual([...session], [['invoices:overdue-checked-at', String(now)]]);
-  assert.equal(now - Number(session.get('invoices:overdue-checked-at')) < 10 * 60_000, true);
+  const key = `invoices:overdue-checked-at:${actorId}:${org}`;
+  assert.deepEqual([...session], [[key, String(now)]]);
+  assert.equal(now - Number(session.get(key)) < 10 * 60_000, true);
 });
 test('allows only reviewed POST read signatures and scoped DEMO identity, never an unknown or financial writer', () => {
   const guard = createG1Guard({ actorId, organizationId: org, supabaseOrigin: origin, baseUrl });

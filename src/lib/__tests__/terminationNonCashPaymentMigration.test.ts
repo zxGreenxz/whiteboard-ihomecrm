@@ -1,51 +1,6 @@
-import { readFileSync, readdirSync } from "node:fs";
-import { join } from "node:path";
-
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-
-const MIG_DIR = join(process.cwd(), "supabase", "migrations");
-
-/**
- * Thân hàm ĐANG CHẠY = lần CREATE cuối cùng trên toàn bộ thư mục migration.
- *
- * Cần thiết từ 22/08/2026: đợt "Hoàn lại khách" phải DROP rồi CREATE lại
- * public.terminate_contract_move_out để thêm tham số p_refund_items, nên định
- * nghĩa sống đã dời sang file khác. Đọc file cũ thì vế 'actual' thành hằng số —
- * test xanh vĩnh viễn kể cả khi hàm thật đổi hành vi.
- * Xem scripts/check-migration-test-liveness.mjs.
- */
-let corpus: string[] | null = null;
-function thanHamDangChay(tenHam: string): string {
-  const signature = `FUNCTION public.${tenHam}(`;
-  // Đọc cả thư mục MỘT lần cho mọi lời gọi (≈1.100 file; đọc lại mỗi lần làm test sát trần 5 s).
-  corpus ??= readdirSync(MIG_DIR)
-    .filter((f) => f.endsWith(".sql"))
-    .sort()
-    .map((f) => readFileSync(join(MIG_DIR, f), "utf8"));
-  let hit: string | null = null;
-  for (const sql of corpus) {
-    if (sql.includes(signature)) hit = sql;
-  }
-  expect(hit, `không thấy định nghĩa nào của ${tenHam}`).not.toBeNull();
-  const sql = hit as string;
-  // Tên hàm còn xuất hiện ở REVOKE/GRANT/postflight NẰM SAU phần thân, nên
-  // lastIndexOf() trần sẽ rơi vào một dòng cấp quyền và không tìm thấy thân.
-  // Chỉ nhận lần xuất hiện thật sự mở đầu một định nghĩa.
-  let start = -1;
-  for (let i = sql.indexOf(signature); i >= 0; i = sql.indexOf(signature, i + 1)) {
-    if (/\bCREATE\s+(OR\s+REPLACE\s+)?$/i.test(sql.slice(Math.max(0, i - 24), i))) {
-      start = i;
-    }
-  }
-  expect(start, `không thấy định nghĩa của ${tenHam}`).toBeGreaterThan(-1);
-  // Thẻ dollar-quote thay đổi theo cách sinh: `$$` khi viết tay, `$function$`
-  // khi lấy ra bằng pg_get_functiondef.
-  const tag = /\bAS (\$[A-Za-z_]*\$)/.exec(sql.slice(start))?.[1] ?? "$$";
-  const open = sql.indexOf(tag, start);
-  const close = sql.indexOf(tag, open + tag.length);
-  expect(close, signature).toBeGreaterThan(open);
-  return sql.slice(start, close + tag.length);
-}
+import { thanHamSong } from "../../../scripts/lib/than-ham-song.mjs";
 
 const migrationPath =
   "supabase/migrations/20260721135500_termination_non_cash_payment_semantics.sql";
@@ -60,7 +15,6 @@ const reversalSql = readFileSync(
 const rolloutScripts = [
   "scripts/validate-accounting-migrations.mjs",
   "scripts/audit-accounting-rollout.mjs",
-  "scripts/test-accounting-chain.mjs",
 ].map((path) => ({ path, source: readFileSync(path, "utf8") }));
 
 function functionBody(signature: string): string {
@@ -134,8 +88,8 @@ describe("termination non-cash payment migration", () => {
     // Đo ĐỊNH NGHĨA SỐNG cả hai: move_out được DROP/CREATE lại ở đợt "Hoàn lại
     // khách" (22/08/2026); cả hai được thêm kiểm contracts.terminate ở câu 26
     // (20261021180057) nên không còn nằm trong file migration của đợt này.
-    const forfeitWrapper = thanHamDangChay("terminate_contract_forfeit");
-    const moveOutWrapper = thanHamDangChay("terminate_contract_move_out");
+    const forfeitWrapper = thanHamSong("public.terminate_contract_forfeit").than;
+    const moveOutWrapper = thanHamSong("public.terminate_contract_move_out").than;
     for (const wrapper of [forfeitWrapper, moveOutWrapper]) {
       expect(wrapper).toContain("public.can_do_on_building(\n        'contracts', 'edit',");
       expect(wrapper).toContain("app_private.require_building_perm_v1(");

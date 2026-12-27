@@ -14,7 +14,7 @@ status: published
 
 # Giới thiệu hệ thống
 
-ptcrm là hệ thống quản lý cho thuê phòng trọ / căn hộ: từ khách hẹn xem phòng, giữ chỗ và đặt cọc, ký hợp đồng, bàn giao phòng, ghi chỉ số điện nước, phát hành hoá đơn, thu tiền, ghi chi — đối soát và chốt sổ quỹ, đến thanh lý hợp đồng, hoàn cọc, báo cáo tài chính và chia lợi nhuận cổ đông.
+ptcrm là hệ thống quản lý cho thuê phòng trọ / căn hộ: từ giữ chỗ và đặt cọc, ký hợp đồng, bàn giao phòng, ghi chỉ số điện nước, phát hành hoá đơn, thu tiền, ghi chi — đối soát và chốt sổ quỹ, đến thanh lý hợp đồng, hoàn cọc, báo cáo tài chính và chia lợi nhuận cổ đông.
 
 Tài liệu này dành cho chủ nhà, quản lý toà, kế toán, sale, kỹ thuật và cổ đông. Mỗi trang hướng dẫn một màn hình hoặc nghiệp vụ, nêu rõ điều kiện vào trang, quyền cần có, phạm vi dữ liệu nhìn thấy, kết quả sau thao tác và các ngoại lệ thường gặp.
 
@@ -22,8 +22,7 @@ Tài liệu này dành cho chủ nhà, quản lý toà, kế toán, sale, kỹ t
 
 ```mermaid
 flowchart LR
-  A[Khách hẹn] --> B[Giữ chỗ / đặt cọc]
-  B --> C[Hợp đồng: bản nháp → ký]
+  B[Giữ chỗ / đặt cọc] --> C[Hợp đồng: bản nháp → ký]
   C --> D[Bàn giao nhận phòng]
   D --> E[Ghi chỉ số hàng tháng]
   E --> F[Phát hành hoá đơn]
@@ -35,15 +34,15 @@ flowchart LR
   K -.-> L[Hoàn cọc / bỏ cọc]
 ```
 
-Tiền chỉ thật sự vào/ra sổ quỹ khi phiếu thu chi ở trạng thái **Đã Thu / Đã Chi** (đã ghi sổ). Phiếu được duyệt là bước kiểm soát quy trình, chưa phải tiền thật vào sổ.
+Tiền chỉ thật sự vào/ra sổ quỹ khi phiếu thu chi ở trạng thái **Đã thu / Đã chi**. Phiếu **Chờ thu** hoặc **Chưa chi** mới là phiếu đã lập, tiền chưa vào hay ra sổ.
 
 Xem bản đồ từng luồng: [Khách thuê](/01-bat-dau/quy-trinh-khach-thue/), [Thu tiền](/01-bat-dau/quy-trinh-thu-tien/), [Bàn giao](/01-bat-dau/quy-trinh-ban-giao/), [Thanh lý](/01-bat-dau/quy-trinh-thanh-ly/), [Chốt tháng](/01-bat-dau/quy-trinh-chot-thang/).
 
 ## Bản đồ điều hướng hiện tại
 
-Trên máy tính, thanh bên được chia theo các nhóm **THEO DÕI NHANH**, **KÊNH CHAT**, **QUẢN LÝ & VẬN HÀNH** (gồm Danh mục dữ liệu, Khách hàng, Tài chính, Trung tâm mạng, Công việc, Thông báo), **BÁO CÁO**, **CÀI ĐẶT HỆ THỐNG** và **TÀI KHOẢN**. Trên điện thoại, trang `/` là màn hình chính dạng lưới biểu tượng (Vận hành, Khách hàng & Hợp đồng, Tài chính, Cá nhân, Hệ thống) và chỉ hiện các ô đúng capability của tài khoản. Chi tiết xem [Làm quen giao diện](/01-bat-dau/lam-quen-giao-dien/).
+Trên máy tính, thanh bên được chia theo các nhóm **THEO DÕI NHANH**, **KÊNH CHAT**, **QUẢN LÝ & VẬN HÀNH** (gồm Danh mục dữ liệu, Khách hàng, Tài chính, Trung tâm mạng, Công việc, Thông báo), **BÁO CÁO** và **CÀI ĐẶT HỆ THỐNG**. Bấm ảnh hoặc tên ở cuối thanh bên để mở hồ sơ cá nhân. Trên điện thoại, trang `/` là màn hình chính dạng lưới biểu tượng (Vận hành, Khách hàng & Hợp đồng, Tài chính, Cá nhân, Hệ thống) và chỉ hiện các ô đúng capability của tài khoản. Chi tiết xem [Làm quen giao diện](/01-bat-dau/lam-quen-giao-dien/).
 
-Các đường dẫn nghiệp vụ như `/`, `/dashboard`, `/building-map`, `/notifications`, `/my-day`, `/buildings`, `/apartments`, `/services` và các trang cài đặt đều yêu cầu đăng nhập; mở khi chưa đăng nhập sẽ được đưa tới `/login` rồi quay lại đúng trang sau khi đăng nhập. Riêng `/login`, `/forgot-password`, `/reset-password` là luồng xác thực công khai; người đã đăng nhập sẽ được chuyển khỏi hai trang đầu. Đăng ký công khai (`/register`) đã bỏ — tài khoản mới do quản trị tạo hoặc qua lời mời. Các kênh chia sẻ `/c/:code` (hoá đơn mới nhất theo mã QR hợp đồng), `/r/:token`, `/phongtrong` (phòng trống) và trang quay số công khai `/quayso/…` không yêu cầu tài khoản.
+Các đường dẫn nghiệp vụ như `/`, `/bang-chinh`, `/building-map`, `/notifications`, `/my-day`, `/buildings`, `/apartments`, `/services` và các trang cài đặt đều yêu cầu đăng nhập; mở khi chưa đăng nhập sẽ được đưa tới `/login` rồi quay lại đúng trang sau khi đăng nhập. Riêng `/login`, `/forgot-password`, `/reset-password` là luồng xác thực công khai; người đã đăng nhập sẽ được chuyển khỏi hai trang đầu. Đăng ký công khai (`/register`) đã bỏ — tài khoản mới do quản trị tạo hoặc qua lời mời. Các kênh chia sẻ `/c/:code` (hoá đơn mới nhất theo mã QR hợp đồng) và `/r/:token`, `/phongtrong` (phòng trống) không yêu cầu tài khoản.
 
 ## Công ty, quyền và phạm vi
 

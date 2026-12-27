@@ -15,8 +15,8 @@ import { ciFixtureId } from '../support/financial-browser-room';
  * mắt người dùng. Đo trên phiếu thật "Cọc giữ phòng MB Toà nhà 158PVC":
  * 6 chứng từ / 0 ảnh đính kèm.
  *
- * Ảnh ở dạng nháp tới khi xác nhận Thu. Mỗi lần thu dùng ảnh mới và ảnh đã xác
- * nhận phải hiện ngoài danh sách sau khi tải lại.
+ * Ảnh ở dạng nháp tới khi bấm Chi. Ảnh đã lên phiếu phải hiện ngoài danh sách sau khi tải lại, và
+ * chi lại sau khi hoàn tác thì dùng luôn ảnh đó, không bắt thêm (25/12/2026).
  *
  * Runner TEST cấp một tổ chức riêng cho từng lượt và đóng tổ chức sau khi đối soát.
  */
@@ -71,23 +71,35 @@ async function findVoucherRow(page: Page, name: string) {
   return row;
 }
 
-/** Chờ ảnh nháp tải xong và sẵn sàng dùng cho lần ghi sổ này. */
+/** Hộp Chi đang mở. */
+const hopChi = (page: Page) => page.getByRole('dialog', { name: 'Chi phiếu' });
+
+/** Thêm một ảnh nháp trong hộp Chi, chờ tải xong. */
 async function addEvidence(page: Page, fileName: string) {
-  const dialog = page.getByRole('dialog');
+  const dialog = hopChi(page);
   const [chooser] = await Promise.all([
     page.waitForEvent('filechooser'),
     dialog.getByRole('button', { name: 'Thêm chứng từ' }).click(),
   ]);
   await chooser.setFiles({ name: fileName, mimeType: 'image/png', buffer: PNG_1PX });
-  await expect(dialog.getByText(/1 ảnh tính là chứng từ/)).toBeVisible();
+  await expect(dialog.getByRole('button', { name: 'Gỡ chứng từ' })).toHaveCount(1, { timeout: 30_000 });
+}
+
+/** Bấm Chi một lần, chờ máy chủ ghi sổ. */
+async function bamChi(page: Page) {
+  const [res] = await Promise.all([
+    page.waitForResponse((r) => RPC('thu_chi_chi_v1').test(r.url()), { timeout: 30_000 }),
+    hopChi(page).getByRole('button', { name: 'Chi', exact: true }).click(),
+  ]);
+  expect(res.status(), await res.text()).toBe(200);
 }
 
 async function chonSoQuy(page: Page, cashbookName: string) {
-  await page.getByRole('dialog').getByRole('combobox', { name: 'Sổ quỹ *' }).click();
+  await hopChi(page).getByRole('combobox', { name: 'Chi từ sổ' }).click();
   await page.getByRole('option', { name: cashbookName, exact: true }).click();
 }
 
-test('chứng từ dán lúc Thu/Chi là ảnh đính kèm của phiếu — hiện ở dòng thu chi', async ({
+test('chứng từ dán lúc Chi là ảnh đính kèm của phiếu — hiện ở dòng thu chi', async ({
   browser,
 }) => {
   const org = ciFixtureId('FLEET_CI_FINANCE_ORG_ID');
@@ -113,12 +125,13 @@ test('chứng từ dán lúc Thu/Chi là ảnh đính kèm của phiếu — hi�
     const voucher = await getVoucher(auth, name);
     const voucherId = voucher.id;
     expect(voucher.attachments ?? []).toHaveLength(0);
-    expect(voucher).toMatchObject({ approval_status: 'APPROVED', posting_status: 'REVERSED' });
+    expect(voucher.approval_status).toBe('UNAPPROVED');
+    expect(voucher.posting_status).not.toBe('POSTED');
 
-    // ---- 1. Mở hộp thoại Thu, dán ảnh: phải thấy THUMBNAIL, không phải dòng chữ ----
+    // ---- 1. Mở hộp Chi, thêm ảnh: phải thấy THUMBNAIL, không phải dòng chữ ----
     let row = await findVoucherRow(page, name);
-    await row.getByRole('button', { name: 'Thu LẠI vào sổ (bút toán mới sau hoàn tác)', exact: true }).click();
-    const dialog = page.getByRole('dialog');
+    await row.getByRole('button', { name: 'Chi', exact: true }).click();
+    const dialog = hopChi(page);
     await chonSoQuy(page, cashbookName);
 
     await addEvidence(page, 'e2e-chung-tu-1.png');
@@ -126,64 +139,45 @@ test('chứng từ dán lúc Thu/Chi là ảnh đính kèm của phiếu — hi�
     await expect(dialog.getByRole('img', { name: 'Chứng từ' }).first()).toBeVisible({
       timeout: 30_000,
     });
-    await expect(dialog.getByText(/1 ảnh tính là chứng từ/)).toBeVisible();
 
-    // Huỷ hộp thoại phải bỏ ảnh nháp và giữ nguyên phiếu.
+    // Đóng hộp phải bỏ ảnh nháp và giữ nguyên phiếu.
     expect(await countAttachments(auth, voucherId)).toBe(0);
-    await dialog.getByRole('button', { name: 'Huỷ bỏ' }).click();
+    await dialog.getByRole('button', { name: 'Đóng', exact: true }).click();
     row = await findVoucherRow(page, name);
     await expect(row.getByRole('img', { name: 'Đính kèm' })).toHaveCount(0);
     expect(await countAttachments(auth, voucherId)).toBe(0);
 
-    // ---- 3. Thu thật ----
-    await row.getByRole('button', { name: 'Thu LẠI vào sổ (bút toán mới sau hoàn tác)', exact: true }).click();
+    // ---- 3. Chi thật ----
+    await row.getByRole('button', { name: 'Chi', exact: true }).click();
     await chonSoQuy(page, cashbookName);
     await addEvidence(page, 'e2e-chung-tu-xac-nhan.png');
-    await Promise.all([
-      page.waitForResponse(
-        (r) => RPC('post_approved_income_expense_v2').test(r.url()) && r.status() === 200,
-        { timeout: 30_000 },
-      ),
-      page.getByRole('dialog').getByRole('button', { name: /^(Thu|Chi)$/ }).click(),
-    ]);
-    await expect(row.getByText(/^Đã (Thu|Chi)$/)).toBeVisible({ timeout: 30_000 });
+    await bamChi(page);
+    await expect(row.getByText('Đã chi', { exact: true })).toBeVisible({ timeout: 30_000 });
     expect(await countAttachments(auth, voucherId)).toBe(1);
 
-    // ---- 4. HOÀN TÁC rồi THU LẠI — đúng luồng chủ báo ----
-    await row.getByRole('button', { name: /Mở lại \(tiền (rời|về) sổ/ }).click();
-    await page.getByRole('alertdialog').getByRole('textbox').fill('E2E hoàn tác để thu lại');
+    // ---- 4. HOÀN TÁC rồi CHI LẠI — đúng luồng chủ báo ----
+    await row.getByRole('button', { name: 'Hoàn tác', exact: true }).click();
+    await page.getByRole('alertdialog').getByRole('textbox').fill('E2E hoàn tác để chi lại');
     await page.getByRole('alertdialog').getByRole('button', { name: 'Hoàn tác' }).click();
     await expect
       .poll(async () => (await getVoucher(auth, name)).posting_status, { timeout: 30_000 })
-      .toBe('REVERSED');
+      .not.toBe('POSTED');
 
     await page.reload();
     row = await findVoucherRow(page, name);
-    await row.getByRole('button', { name: 'Thu LẠI vào sổ (bút toán mới sau hoàn tác)', exact: true }).click();
-    const dialog2 = page.getByRole('dialog');
+    await row.getByRole('button', { name: 'Chi', exact: true }).click();
     await chonSoQuy(page, cashbookName);
 
-    // Ảnh của lần thu trước phải NÓI RÕ vì sao không dùng lại được (luật one-shot).
-    await expect(dialog2.getByText(/Đã dùng cho lần ghi sổ trước/)).toBeVisible({
-      timeout: 30_000,
-    });
+    // Ảnh của lần chi trước vẫn trên phiếu và dùng lại được: không phải thêm ảnh mới.
+    await expect(hopChi(page).getByRole('img', { name: 'Chứng từ' })).toHaveCount(1, { timeout: 30_000 });
+    await bamChi(page);
+    await expect(row.getByText('Đã chi', { exact: true })).toBeVisible({ timeout: 30_000 });
 
-    await addEvidence(page, 'e2e-chung-tu-2.png');
-    await Promise.all([
-      page.waitForResponse(
-        (r) => RPC('post_approved_income_expense_v2').test(r.url()) && r.status() === 200,
-        { timeout: 30_000 },
-      ),
-      dialog2.getByRole('button', { name: /^(Thu|Chi)$/ }).click(),
-    ]);
-    await expect(row.getByText(/^Đã (Thu|Chi)$/)).toBeVisible({ timeout: 30_000 });
-
-    // ---- 5. ĐÍCH: ảnh của lần thu lại có mặt trên phiếu (dòng thu chi thấy được) ----
-    expect(await countAttachments(auth, voucherId)).toBe(2);
+    // ---- 5. ĐÍCH: ảnh chứng từ có mặt trên phiếu (dòng thu chi thấy được) ----
+    expect(await countAttachments(auth, voucherId)).toBe(1);
     await page.reload();
     row = await findVoucherRow(page, name);
     await expect(row.getByRole('img', { name: 'Đính kèm' })).toBeVisible({ timeout: 30_000 });
-    await expect(row.getByText('+1')).toBeVisible();
 
     expect(errs, `console errors: ${errs.join(' | ')}`).toEqual([]);
   } finally {

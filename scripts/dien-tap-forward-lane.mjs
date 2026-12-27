@@ -40,6 +40,7 @@ import { fileURLToPath } from "node:url";
 import { giaiMoc, taoTruyVanRetirement } from "./check-forward-migration-idempotent.mjs";
 import { chanProduction, coPsql, goiPsql } from "./lib/goi-psql-dich.mjs";
 import { HERMES_RESTORE_BEFORE, HERMES_RESTORE_SOURCES, assertHermesRestoreStops, buildHermesRestoreFixture } from "./lib/restore-hermes-prerequisites.mjs";
+import { splitSqlStatements } from "./network-center-function-bodies.mjs";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..");
 const MIGRATIONS = join(repoRoot, "supabase", "migrations");
@@ -126,9 +127,178 @@ export function chonFileForwardLane(tenTrenDia, cutoff) {
     .sort();
 }
 
+const lifecycleFile = "20261021171251_nhac_viec_server_lifecycle_v1.sql";
+const invoiceFile = "20261021183549_invoice_effective_outstanding_v1.sql";
+const windowFile = "20261219105635_thong_bao_hang_loat_va_khung_gio.sql";
+
+// Tên file xếp nhắc việc trước công thức nợ, ngược thứ tự đã áp. Giữ nguyên
+// lần dừng đầu trong sổ. Chỉ chạy lại SQL gốc khi công thức vừa chạy sạch.
+export function lifecycleFixture(source, invoice, results, ledger) {
+  const sql = source.replaceAll("\r\n", "\n");
+  if (sha256(sql) !== "fe3daf8710d213b85724bd87d272fc9680d503875d234b1d0d799fbc767478cc"
+      || sha256(invoice.replaceAll("\r\n", "\n")) !== "19865fa07bd85ecac87b4b3c978e41a71e651d009aa8240ad0c0a389da026734")
+    throw Error("Sai nguồn nhắc việc hoặc công thức nợ");
+  const stop = results.find(r => r.ten === lifecycleFile);
+  const prerequisite = results.at(-1);
+  const expected = ledger[lifecycleFile];
+  if (stop?.ok !== false || prerequisite?.ten !== invoiceFile || prerequisite.ok !== true
+      || expected?.kyVong !== "dung-vi-thu-tu-ap"
+      || expected.thongDiep !== "cần công thức nợ chung 20261021183549_invoice_effective_outstanding_v1"
+      || !doiChieuKyVong([stop], { [lifecycleFile]: expected }).dat)
+    throw Error("Sai điểm dừng nhắc việc hoặc chưa áp công thức nợ");
+  return sql + `
+DO $check_lifecycle$
+BEGIN
+  IF (SELECT md5(replace(prosrc, chr(13), '')) FROM pg_proc
+      WHERE oid = to_regprocedure('public.lifecycle_reminder_claim_v1(integer)'))
+        IS DISTINCT FROM '55f995dbbcb3adcc9d0bbea92289bf49'
+     OR to_regprocedure('app_private.lifecycle_family_event_v1(text)') IS NULL THEN
+    RAISE EXCEPTION 'Sai phiên bản nhắc việc sau khi phục hồi';
+  END IF;
+END $check_lifecycle$;
+`;
+}
+
+const publicInvoiceFile = "20260808100000_bo_sdt_khoi_payload_cong_khai.sql";
+const refundFile = "20261219152338_ly_do_hoan_va_ngay_han_hoa_don.sql";
+
+// Lần chạy trên baseline rỗng vẫn phải dừng vì không có payload để đo.
+// Chạy lại đúng DDL và khối nghiệm thu với một khách mẫu, sau đó chỉ giữ DDL.
+// ROLLBACK TO loại cả dữ liệu phát sinh từ trigger trước COMMIT của file gốc.
+export function publicInvoiceFixture(source, stop, ledger) {
+  const sql = source.replaceAll("\r\n", "\n");
+  const expected = ledger[publicInvoiceFile];
+  if (sha256(sql) !== "ee6ce0e77688401244d8dc33dc05084a800103852cac4e6733d4eb8d1042c8e5"
+      || stop.ten !== publicInvoiceFile || stop.ok !== false
+      || expected?.kyVong !== "dung-vi-du-lieu" || expected.thongDiep !== "phép nghiệm thu đang MÙ"
+      || !doiChieuKyVong([stop], { [publicInvoiceFile]: expected }).dat)
+    throw Error("Sai nguồn hoặc điểm dừng hóa đơn công khai");
+  return sql.replace("DO $nghiem_thu$", () => `SAVEPOINT sample_public_invoice;
+DO $sample$
+DECLARE
+  org uuid := gen_random_uuid();
+  actor uuid := gen_random_uuid();
+  customer uuid;
+  contract uuid;
+  code text;
+  payload jsonb;
+BEGIN
+  IF EXISTS (SELECT FROM public.contracts) THEN
+    RAISE EXCEPTION 'Diễn tập hóa đơn cần database không có hợp đồng';
+  END IF;
+  INSERT INTO auth.users(id) VALUES (actor);
+  INSERT INTO public.organizations(id,slug,name) VALUES (org,'drill-invoice','Drill');
+  INSERT INTO public.customers(organization_id,user_id,full_name,phone)
+    VALUES (org,actor,'Drill','0000000000') RETURNING id INTO customer;
+  INSERT INTO public.contracts(organization_id,user_id,signed_date,start_date,end_date,rent_price)
+    VALUES (org,actor,current_date,current_date,current_date+1,0) RETURNING id,public_code INTO contract,code;
+  INSERT INTO public.contract_customers(organization_id,contract_id,customer_id,is_representative)
+    VALUES (org,contract,customer,true);
+  payload := public.get_public_latest_invoice_by_code(code);
+  IF payload #>> '{customer,full_name}' IS DISTINCT FROM 'Drill' OR payload->'customer' ? 'phone' THEN
+    RAISE EXCEPTION 'Mẫu hóa đơn không có tên hoặc còn số điện thoại';
+  END IF;
+END $sample$;
+DO $nghiem_thu$`).replace("\nCOMMIT;", () => `
+ROLLBACK TO SAVEPOINT sample_public_invoice;
+DO $verify_public_invoice$
+BEGIN
+  IF EXISTS (SELECT FROM public.contracts)
+     OR md5(replace(pg_get_functiondef('public.get_public_latest_invoice_by_contract(uuid)'::regprocedure),chr(13),''))
+        IS DISTINCT FROM '0f8fbd20bcceb7c7464cc487f69ea092' THEN
+    RAISE EXCEPTION 'Sai phiên bản hóa đơn sau khi bỏ dữ liệu diễn tập';
+  END IF;
+END $verify_public_invoice$;
+COMMIT;`);
+}
+
+export const workAIFile = "20261218163344_hom_nay_ai_va_phan_cong_zalo.sql";
+// Chỉ trên đích diễn tập đã qua chanProduction. Đo lỗi thật trước, sau đó replay
+// nguyên file với marker TEST trong một DB rỗng để có đủ bảng cho các bản kế tiếp.
+export function workAIFixture(source, stop, ledger) {
+  const sql = source.replaceAll("\r\n", "\n");
+  const sha = createHash("sha256").update(sql).digest("hex");
+  if (sha !== "947b918813caa07193867f9152449bcb455f98c7398661b4387e8ab8de1a8901"
+      || stop.ten !== workAIFile || stop.ok || !ledger[workAIFile]
+      || !doiChieuKyVong([stop], { [workAIFile]: ledger[workAIFile] }).dat)
+    throw Error("Sai nguồn hoặc điểm dừng AI");
+  return [
+    "CREATE SCHEMA test_env;",
+    "CREATE TABLE test_env.danh_dau(ref text);",
+    sql,
+    "DROP TABLE test_env.danh_dau;",
+    "DROP SCHEMA test_env;",
+    "DO $$ BEGIN IF to_regclass('app_private.work_ai_queue') IS NULL OR to_regprocedure('app_private.work_ai_day_v1(uuid,uuid,date)') IS NULL THEN RAISE EXCEPTION 'Thiếu dữ liệu nền AI'; END IF; END $$;",
+  ].join("\n");
+}
+
+const zaloOrgFile = "20260813100000_zalo_khu_rieng_theo_cong_ty.sql";
+const zaloMediaFile = "20260813110000_zalo_gui_media_va_idempotency.sql";
+const zaloRoomFile = "20261225123633_zalo_goi_y_phong_hom_nay.sql";
+
+// Hermes đã dựng is_sale_partner và zalo_raw. Phục hồi thêm đúng cờ mà trigger
+// theo nick cần và CHECK nhận tin thoại. Không tạo helper quyền hoặc bucket giả.
+export function zaloRoomFixture(source, results, ledger) {
+  const sql = source.replaceAll("\r\n", "\n");
+  if (sha256(sql) !== HERMES_RESTORE_SOURCES[zaloMediaFile]) throw Error("Sai nguồn media Zalo");
+  const stops = results.filter(r => r.ten === zaloOrgFile || r.ten === zaloMediaFile);
+  const org = ledger[zaloOrgFile], media = ledger[zaloMediaFile];
+  if (stops.length !== 2 || stops[0].ten !== zaloOrgFile || stops[1].ten !== zaloMediaFile
+      || stops.some(r => r.ok !== false)
+      || org?.kyVong !== "dung-vi-du-lieu" || org.thongDiep !== "Không có người dùng org DEMO để nghiệm thu"
+      || media?.kyVong !== "cascade" || media.tu !== zaloOrgFile
+      || media.thongDiep !== "zalo_authorized_org_ids(unknown) does not exist"
+      || !doiChieuKyVong(stops, { [zaloOrgFile]: org, [zaloMediaFile]: media }).dat)
+    throw Error("Sai điểm dừng Zalo trước khi phục hồi cột");
+  const statements = splitSqlStatements(sql).map(s => s.replace(/^(?:\s|--[^\n]*(?:\n|$))*/, ""));
+  const ddl = [
+    /^ALTER TABLE public\.zalo_messages DROP CONSTRAINT IF EXISTS zalo_messages_msg_type_check$/,
+    /^ALTER TABLE public\.zalo_messages ADD CONSTRAINT zalo_messages_msg_type_check\s+CHECK /,
+    /^ALTER TABLE public\.zalo_conversations ADD COLUMN IF NOT EXISTS marked_unread boolean NOT NULL DEFAULT false$/,
+    /^COMMENT ON COLUMN public\.zalo_conversations\.marked_unread IS /,
+  ].map(pattern => {
+    const matches = statements.filter(s => pattern.test(s));
+    if (matches.length !== 1) throw Error("Sai DDL gốc Zalo: " + pattern);
+    return matches[0];
+  });
+  const msgCheck = voice => `EXISTS (SELECT FROM pg_constraint WHERE conrelid='public.zalo_messages'::regclass
+    AND conname='zalo_messages_msg_type_check' AND convalidated AND pg_get_constraintdef(oid)=
+    $check$CHECK ((msg_type = ANY (ARRAY['text'::text, 'image'::text, 'file'::text, 'sticker'::text, 'sys'::text, 'video'::text${voice ? ", 'voice'::text" : ""}])))$check$)`;
+  return `BEGIN;
+DO $before_zalo$ BEGIN
+  IF current_user <> 'postgres' OR EXISTS (SELECT FROM public.zalo_conversations) OR EXISTS (SELECT FROM public.zalo_messages)
+     OR EXISTS (SELECT FROM pg_attribute WHERE attrelid='public.zalo_conversations'::regclass
+       AND attname IN ('marked_unread','work_alias','work_building') AND NOT attisdropped)
+     OR NOT ${msgCheck(false)} THEN
+    RAISE EXCEPTION 'Sai trạng thái trước phục hồi Zalo';
+  END IF;
+END $before_zalo$;
+${ddl.join(";\n")};
+DO $after_zalo$ BEGIN
+  IF (SELECT count(*) FROM pg_attribute a JOIN pg_attrdef d ON d.adrelid=a.attrelid AND d.adnum=a.attnum
+      WHERE a.attrelid='public.zalo_conversations'::regclass AND a.attname IN ('marked_unread','is_sale_partner')
+        AND NOT a.attisdropped AND a.atttypid='boolean'::regtype AND a.attnotnull AND pg_get_expr(d.adbin,d.adrelid)='false') <> 2
+     OR NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid='public.zalo_messages'::regclass
+       AND attname='hidden_at' AND NOT attisdropped AND atttypid='timestamptz'::regtype)
+     OR NOT ${msgCheck(true)} THEN
+    RAISE EXCEPTION 'Sai trạng thái sau phục hồi Zalo';
+  END IF;
+END $after_zalo$;
+COMMIT;`;
+}
+
 function dauLoi(stderr) {
   const dong = String(stderr || "").split(/\r?\n/).find((l) => /ERROR|FATAL/.test(l));
   return (dong || String(stderr || "").trim().split(/\r?\n/)[0] || "(không có stderr)").slice(0, 220);
+}
+
+// Forward lane áp cả file trong MỘT giao dịch: hỏng ở đâu thì cuộn lại từ đầu. psql thì chạy
+// từng câu, nên file dừng giữa chừng để lại hàm đã tạo mà chưa có quyền — trạng thái production
+// không bao giờ có. Từ mốc này, file không tự mở giao dịch được bọc giống lane. Các file cũ giữ
+// cách chạy cũ vì thông điệp trong sổ kỳ vọng của chúng đã đo theo cách đó.
+export const MOC_BOC_GIAO_DICH = "20261226132500";
+export function thamSoGiaoDich(ten, sql) {
+  return ten >= MOC_BOC_GIAO_DICH && !/^\s*BEGIN\s*;/im.test(sql) ? ["--single-transaction"] : [];
 }
 
 /**
@@ -232,6 +402,9 @@ function main(argv) {
     // This fixture is for a disposable, local drill only, never a remote DB.
     if (!["localhost", "127.0.0.1", "[::1]"].includes(new URL(dich).hostname)) throw Error("drill ACL fixture requires a local disposable database");
     fixtureSql = taoFixtureAcl(readFileSync(ACL_FIXTURE, "utf8"), ACL_FIXTURE_SHA256, restoreGroup);
+    for (const file of [lifecycleFile, invoiceFile, windowFile, publicInvoiceFile, refundFile, zaloRoomFile]) {
+      if (!files.includes(file)) throw Error("Thiếu file diễn tập: " + file);
+    }
     if (!files.includes(HERMES_RESTORE_BEFORE)) throw Error("Hermes restore boundary missing");
     hermesFixtureSql = buildHermesRestoreFixture(Object.fromEntries(Object.keys(HERMES_RESTORE_SOURCES).map(file => {
       if (!files.includes(file) || file >= HERMES_RESTORE_BEFORE) throw Error(`Hermes restore source outside lane: ${file}`);
@@ -285,6 +458,17 @@ function main(argv) {
     kiemCatalogPhucHoi(restoreGroup, JSON.parse(String(r.stdout).trim()), restored);
   };
   for (const ten of files) {
+    if (ten === zaloRoomFile) {
+      try {
+        const input = zaloRoomFixture(readFileSync(join(MIGRATIONS, zaloMediaFile), "utf8"), ketQua, kyVong);
+        const rebuilt = goiPsql(["-d", dich, "-q", "-v", "ON_ERROR_STOP=1", "-f", "-"], { ...psqlOptions, input });
+        if (rebuilt.status !== 0) throw Error(dauLoi(rebuilt.stderr));
+        console.log("→ Zalo giữ nguyên hai lần dừng, đã kiểm cờ chưa đọc và CHECK tin thoại trước khi áp gợi ý phòng.");
+      } catch (error) {
+        console.error("❌ Không khôi phục được điều kiện Zalo", error.message);
+        return 1;
+      }
+    }
     if (ten === HERMES_RESTORE_BEFORE) {
       try {
         assertHermesRestoreStops(ketQua, kyVong);
@@ -322,16 +506,66 @@ function main(argv) {
       }
       continue;
     }
-    const r = goiPsql(["-d", dich, "-q", "-v", "ON_ERROR_STOP=1", "-f", join(MIGRATIONS, ten)], {
-      encoding: "utf8",
-      timeout: 5 * 60 * 1000,
-      maxBuffer: 64 * 1024 * 1024,
+    // Docker đã dùng stdin. Dùng cùng đường đọc với psql cài trực tiếp
+    // để đối chiếu chính xác cả tiền tố psql:<stdin>:<dòng> trong sổ lỗi.
+    const sql = readFileSync(join(MIGRATIONS, ten), "utf8");
+    const r = goiPsql(["-d", dich, "-q", "-v", "ON_ERROR_STOP=1", ...thamSoGiaoDich(ten, sql), "-f", "-"], {
+      ...psqlOptions, input: sql,
     });
     if (r.status !== 0 && restoreGroup.migrations.some(m => m.file === ten)) {
       console.error(`❌ Migration dựng đầu vào scenario phải chạy sạch, kể cả ngoài --moc: ${ten}: ${dauLoi(r.stderr)}`);
       return 1;
     }
-    ketQua.push({ ten, ok: r.status === 0, stderr: String(r.stderr || "") });
+    const stop = { ten, ok: r.status === 0, stderr: String(r.stderr || "") };
+    ketQua.push(stop);
+    if (ten === zaloRoomFile && !stop.ok) {
+      console.error("❌ Không áp được gợi ý phòng sau phục hồi Zalo", dauLoi(stop.stderr));
+      return 1;
+    }
+    if (ten === publicInvoiceFile) {
+      try {
+        const input = publicInvoiceFixture(readFileSync(join(MIGRATIONS, ten), "utf8"), stop, kyVong);
+        const rebuilt = goiPsql(["-d", dich, "-q", "-v", "ON_ERROR_STOP=1", "-f", "-"], { ...psqlOptions, input });
+        if (rebuilt.status !== 0) throw Error(dauLoi(rebuilt.stderr));
+        console.log("→ Hóa đơn công khai đã kiểm tên, loại số điện thoại và hoàn tác dữ liệu mẫu.");
+      } catch (error) {
+        console.error("❌ Không khôi phục được hàm hóa đơn công khai", error.message);
+        return 1;
+      }
+    }
+    // Khi chỉ đổi script diễn tập, --moc không chứa file SQL phụ thuộc này.
+    if (ten === refundFile && !stop.ok) {
+      console.error("❌ Không áp được ngày hạn và lý do hoàn sau phục hồi", dauLoi(stop.stderr));
+      return 1;
+    }
+    if (ten === invoiceFile) {
+      try {
+        const input = lifecycleFixture(readFileSync(join(MIGRATIONS, lifecycleFile), "utf8"),
+          readFileSync(join(MIGRATIONS, invoiceFile), "utf8"), ketQua, kyVong);
+        const rebuilt = goiPsql(["-d", dich, "-q", "-v", "ON_ERROR_STOP=1", "-f", "-"], { ...psqlOptions, input });
+        if (rebuilt.status !== 0) throw Error(dauLoi(rebuilt.stderr));
+        console.log("→ Giữ lần dừng nhắc việc, chạy lại sau công thức nợ và xác nhận đúng phiên bản hàm.");
+      } catch (error) {
+        console.error("❌ Không khôi phục được nhắc việc", error.message);
+        return 1;
+      }
+    }
+    // Bản cài giờ đẩy sử dụng trực tiếp hàm vừa phục hồi, phải chạy sạch cả ngoài --moc.
+    if (ten === windowFile && !stop.ok) {
+      console.error("❌ Không áp được khung giờ thông báo sau phục hồi", dauLoi(stop.stderr));
+      return 1;
+    }
+    if (ten === workAIFile && !stop.ok) {
+      try {
+        const input = workAIFixture(readFileSync(join(MIGRATIONS, ten), "utf8"), stop, kyVong);
+        const rebuilt = goiPsql(["-d", dich, "-q", "-v", "ON_ERROR_STOP=1", "-f", "-"], { ...psqlOptions, input });
+        if (rebuilt.status !== 0) throw Error(dauLoi(rebuilt.stderr));
+        console.log("→ AI giữ nguyên lỗi thiếu cron. Replay lần hai theo chế độ TEST đã dựng bảng và hàm, không tạo lịch.");
+      } catch (error) {
+        console.error("❌ Không dựng lại được AI sau lỗi cron", error.message);
+        return 1;
+      }
+    }
   }
 
   const { dat, dong } = doiChieuKyVong(ketQua, kyVong, phamVi);

@@ -111,17 +111,17 @@ export default function ServicesPage() {
             <Plus className="h-4 w-4 mr-1" />
             Thêm
           </Button>
-          <Button size="sm" variant="outline" onClick={handleRefresh}>
+          <Button size="sm" variant="outline" aria-label="Làm mới danh sách" onClick={handleRefresh}>
             <RefreshCw className="h-4 w-4" />
           </Button>
         </div>
 
         {/* Filters */}
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-3 max-md:grid max-md:grid-cols-2">
           <SearchableSelect
             value={buildingFilter}
             onValueChange={(v) => { setBuildingFilter(v === "ALL" ? "" : v); setCurrentPage(1); }}
-            className="w-[200px]"
+            className="w-full md:w-[200px]"
             disabled={buildingsLoading}
             placeholder={buildingsLoading ? <InlineSkeleton label="danh sách tòa nhà" width="7rem" /> : "Chọn tòa nhà"}
             options={[
@@ -133,7 +133,7 @@ export default function ServicesPage() {
           <SearchableSelect
             value={feeTypeFilter}
             onValueChange={(v) => { setFeeTypeFilter(v === "ALL" ? "" : v); setCurrentPage(1); }}
-            className="w-[200px]"
+            className="w-full md:w-[200px]"
             placeholder="Loại dịch vụ"
             options={[
               { value: 'ALL', label: 'Tất cả loại' },
@@ -150,14 +150,16 @@ export default function ServicesPage() {
           <LoadingState label="danh sách dịch vụ" variant="table" rows={6} />
         ) : (
           <div className="rounded-md border">
-            <Table>
+            <Table phoneCards>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-10">
+                  <TableHead data-label="Chọn" className="w-10">
                     <Checkbox
                       checked={paginatedServices.length > 0 && selectedIds.size === paginatedServices.length}
+                      aria-label="Chọn tất cả dịch vụ trên trang"
                       onCheckedChange={toggleSelectAll}
                     />
+                    <span className="md:hidden">Chọn tất cả trên trang</span>
                   </TableHead>
                   <TableHead>Mã</TableHead>
                   <TableHead>Thao tác</TableHead>
@@ -180,6 +182,7 @@ export default function ServicesPage() {
                     <TableRow key={service.id}>
                       <TableCell>
                         <Checkbox
+                          aria-label={`Chọn ${service.name}`}
                           checked={selectedIds.has(service.id)}
                           onCheckedChange={() => toggleSelect(service.id)}
                         />
@@ -193,6 +196,7 @@ export default function ServicesPage() {
                             variant="ghost"
                             size="icon"
                             className="h-7 w-7 text-green-600 hover:text-green-700"
+                            aria-label={`Sửa ${service.name}`}
                             onClick={() => handleEdit(service)}
                           >
                             <Pencil className="h-4 w-4" />
@@ -201,6 +205,7 @@ export default function ServicesPage() {
                             variant="ghost"
                             size="icon"
                             className="h-7 w-7 text-red-600 hover:text-red-700"
+                            aria-label={`Xóa ${service.name}`}
                             onClick={() => handleDelete(service)}
                           >
                             <Trash2 className="h-4 w-4" />
@@ -225,7 +230,7 @@ export default function ServicesPage() {
         )}
 
         {/* Pagination */}
-        <div className="flex items-center justify-between text-sm">
+        <div className="crm-pager flex items-center justify-between text-sm">
           <div className="flex items-center gap-2">
             <span>Số bản ghi:</span>
             <Select value={String(pageSize)} onValueChange={(v) => { setPageSize(Number(v)); setCurrentPage(1); }}>

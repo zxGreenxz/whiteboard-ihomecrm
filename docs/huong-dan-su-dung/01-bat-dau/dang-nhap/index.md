@@ -39,7 +39,7 @@ Hệ thống chuẩn hoá định danh như sau:
 **Bước 3**: Ấn **Đăng nhập**. Thành công sẽ hiện thông báo **Đăng nhập thành công** và đưa bạn tới:
 
 - **Trang bạn đang mở dở** — nếu bạn mở một đường dẫn cần đăng nhập (link mời, link ghim Ví cá nhân, link chia sẻ nội bộ…), hệ thống chuyển tới `/login?next=…` và sau khi đăng nhập quay lại đúng trang đó. Chỉ đường dẫn nội bộ của ứng dụng được chấp nhận; link trỏ ra ngoài hoặc trở lại các trang đăng nhập/quên mật khẩu bị bỏ qua và bạn về `/`.
-- **Trang chủ `/`** trong các trường hợp còn lại: máy tính hiển thị Bảng tin, điện thoại hiển thị lưới chức năng.
+- **Trang chủ `/`** trong các trường hợp còn lại: máy tính hiển thị Bảng chính, điện thoại hiển thị lưới chức năng.
 
 Trang đích vẫn kiểm tra quyền và phạm vi như bình thường.
 
@@ -99,7 +99,7 @@ Bấm **Đăng xuất** (máy tính: biểu tượng ở góc dưới thanh bên
 
 <SandboxTry account="demo.quanly" app-path="/login" app-label="Mở trang Đăng nhập" view-only>
 
-Dùng username demo và mật khẩu được công bố trên [trang Sandbox](/01-bat-dau/sandbox/). Sau đăng nhập, desktop mở Bảng tin tại `/`, còn mobile mở lưới chức năng. Mở **Tài khoản** để xem ô **Công ty làm việc** — tài khoản demo chỉ thuộc công ty DEMO nên công ty được chọn sẵn. Không đổi mật khẩu tài khoản demo.
+Dùng username demo và mật khẩu được công bố trên [trang Sandbox](/01-bat-dau/sandbox/). Sau đăng nhập, desktop mở Bảng chính tại `/`, còn mobile mở lưới chức năng. Mở **Tài khoản** để xem ô **Công ty làm việc** — tài khoản demo chỉ thuộc công ty DEMO nên công ty được chọn sẵn. Không đổi mật khẩu tài khoản demo.
 
 </SandboxTry>
 
@@ -109,4 +109,4 @@ Dùng username demo và mật khẩu được công bố trên [trang Sandbox](/
 - [Làm quen giao diện](/01-bat-dau/lam-quen-giao-dien/)
 - [Thông tin cá nhân](/06-tai-khoan/thong-tin-ca-nhan/)
 - [Thêm nhân viên & phân quyền](/01-bat-dau/them-nhan-vien/)
-- [Bảng tin](/02-theo-doi-nhanh/bang-tin/)
+- [Trang chủ](/02-theo-doi-nhanh/bang-tin/)

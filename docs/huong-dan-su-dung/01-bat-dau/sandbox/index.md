@@ -35,7 +35,7 @@ Mỗi trang có khối **Thử trực tiếp**. Đọc điều kiện/quyền tr
 | `demo.quanly` | Quản lý DEMO Toà A + B | Toà/phòng, hợp đồng, chỉ số, công việc trong A+B. |
 | `demo.quanly2` | Quản lý DEMO Toà C + D | Kiểm tra phân tách phạm vi C+D. |
 | `demo.ketoan` | Kế toán, phạm vi tổ chức | Hoá đơn, thu tiền, thu chi, sổ quỹ, đối soát. |
-| `demo.sale` | Sale, phạm vi tổ chức | Khách hẹn, cọc giữ chỗ, khách hàng. |
+| `demo.sale` | Sale, phạm vi tổ chức | Cọc giữ chỗ, khách hàng. |
 | `demo.kythuat` | Kỹ thuật, phạm vi tổ chức | Việc của tôi, kiểm tra nhà, tài sản/kho. |
 | `demo.codong` | Cổ đông, phạm vi tổ chức | Báo cáo phân bổ lợi nhuận được cấp. |
 

@@ -1,11 +1,14 @@
+import { holdUploadScreen } from '@/lib/storage/uploadScreen';
+import { assertPhotoOwner, finishBatch, forgetPhoto, persistPhoto, stagePhotos } from './storage/photoResume';
+import type { SavedPhoto } from './storage/photoStore';
 import { FinancialWorkflowError } from './financialWorkflowError';
 import { supabase } from "@/integrations/supabase/client";
 import { createSignedUrlBatched } from "./signedUrlBatcher";
 import { compressImage } from "./imageCompress";
-import { isR2Bucket, isR2PublicBucket, parseR2Ref } from "./storage/r2Config";
+import { isR2Bucket, isR2PublicBucket, parseR2Ref, r2PublicUrl } from "./storage/r2Config";
 import { uploadToR2, signR2 } from "./storage/r2Client";
 import { uploadResilient, type ResilientUploadOptions } from "./storage/resilientUpload";
-import { isAbortError, uploadAbortError, uploadDeadlineMs, UploadRejectedError, UploadTimeoutError, UploadTooLargeError } from "./uploadDeadline";
+import { isAbortError, uploadAbortError, patientUploadDeadlineMs, uploadDeadlineMs, UploadRejectedError, UploadTimeoutError, UploadTooLargeError } from "./uploadDeadline";
 import { isUnavailableTestMedia, TEST_MEDIA_DETAIL, TEST_MEDIA_MESSAGE, testMediaSource } from './storage/testMedia';
 import { toast } from 'sonner';
 
@@ -19,10 +22,12 @@ export { sanitizeStorageFileName } from "./storageKey";
 export type UploadImagePolicy = 'default' | 'identity-original' | 'evidence' | 'meter-original';
 
 export interface UploadFileOptions {
+  ticket?: SavedPhoto;
+  field?: string;
   imagePolicy?: UploadImagePolicy;
   /**
    * Có truyền = tải bằng đường chịu mạng chập chờn (báo %, tự tải lại khi mạng
-   * đứng, huỷ thật được) — chỉ áp cho bucket Supabase, bucket R2 đi như cũ.
+   * đứng, huỷ thật được) — dùng được với cả ảnh R2.
    */
   resilient?: ResilientUploadOptions;
   /** Cỡ tối đa SAU khi nén; vượt thì ném UploadTooLargeError trước khi gửi. */
@@ -67,13 +72,13 @@ export async function uploadToStorageWithDeadline(
   fileOptions: { cacheControl?: string; contentType?: string; upsert?: boolean },
 ) {
   const request = supabase.storage.from(bucket).upload(key, body, fileOptions);
-  const ms = uploadDeadlineMs(body.size);
+  const ms = body.type.startsWith('image/') ? patientUploadDeadlineMs(body.size) : uploadDeadlineMs(body.size);
   let timer: ReturnType<typeof setTimeout> | undefined;
   const deadline = new Promise<{ data: null; error: UploadTimeoutError }>((resolve) => {
     timer = setTimeout(() => {
       void request
         .then(async ({ data }) => {
-          if (!data?.path) return;
+          if (fileOptions.upsert || data?.path !== key) return;
           // remove() báo lỗi qua `error`, không ném — phải đọc mới biết xoá hỏng.
           const { error } = await supabase.storage.from(bucket).remove([data.path]);
           if (error) console.warn("[storage] không xoá được file tải xong sau hạn:", error.message);
@@ -84,7 +89,8 @@ export async function uploadToStorageWithDeadline(
       resolve({ data: null, error: new UploadTimeoutError(ms) });
     }, ms);
   });
-  return Promise.race([request, deadline]).finally(() => clearTimeout(timer));
+  const release = body.type.startsWith('image/') ? holdUploadScreen() : undefined;
+  return Promise.race([request, deadline]).finally(() => { clearTimeout(timer); release?.(); });
 }
 
 /** File đã nằm trong kho: nén có thể đổi cả đường dẫn, định dạng lẫn cỡ so với file đã chọn. */
@@ -143,20 +149,81 @@ export async function uploadFileDetailed(
   file: File,
   options: UploadFileOptions = {},
 ): Promise<StoredUpload> {
+  const image = file.type.startsWith('image/');
+  const release = image ? holdUploadScreen() : undefined;
+  let ticket = options.ticket;
+  const signal = options.resilient?.signal;
+  const controller = new AbortController();
+  const cancel = () => controller.abort();
+  let session: AbortSignal | undefined;
+  try {
+    if (signal?.aborted) throw uploadAbortError();
+    // Máy quét công tơ có hàng đợi theo mã lần chụp riêng.
+    if (!ticket && image && options.resilient && bucket !== 'meter-capture-media') {
+      [ticket] = await stagePhotos([{ bucket, path, file, policy: options.imagePolicy, field: options.field,
+        limit: options.maxBytes, privateUntilAttached: options.resilient.readableBeforeAttach === false }]);
+    }
+    if (!ticket) return await transfer(bucket, path, file, options);
+    const scope = assertPhotoOwner(ticket);
+    session = scope.controller.signal;
+    if (signal?.aborted || session.aborted) throw uploadAbortError();
+    signal?.addEventListener('abort', cancel, { once: true });
+    session.addEventListener('abort', cancel, { once: true });
+    if (ticket.ready) {
+      const { bucket: savedBucket, path: key, file: stored } = ticket;
+      return {
+        path: key, file: stored, type: stored.type, size: stored.size, unverified: ticket.unverified,
+        url: isR2Bucket(savedBucket) ? r2PublicUrl(savedBucket, key) : getPublicUrl(savedBucket, key),
+      };
+    }
+    const result = await transfer(ticket.bucket, ticket.path, ticket.file, {
+      ...options, ticket, resilient: {
+        ...options.resilient, signal: controller.signal, ownerId: scope.userId,
+        resume: ticket.prepared, keepForRetry: true,
+      },
+    });
+    if (controller.signal.aborted) throw uploadAbortError();
+    ticket.ready = true;
+    ticket.unverified = result.unverified;
+    if (options.ticket) await persistPhoto(ticket);
+    return result;
+  } catch (error) {
+    const reason = error instanceof FinancialWorkflowError ? error.cause : error;
+    if (ticket && (error instanceof UploadTooLargeError || !ticket.prepared ||
+      (reason instanceof UploadRejectedError && [400, 403, 405, 409, 413, 415, 422].includes(reason.statusCode)))) {
+      await forgetPhoto(ticket);
+    }
+    throw error;
+  } finally {
+    release?.();
+    signal?.removeEventListener('abort', cancel);
+    session?.removeEventListener('abort', cancel);
+    if (ticket && !options.ticket) finishBatch([ticket], [file], signal?.aborted === true);
+  }
+}
+
+async function transfer(bucket: string, path: string, file: File, options: UploadFileOptions): Promise<StoredUpload> {
   // Nén ảnh trước khi upload (giảm kho + băng thông egress). Nén ra WebP/JPEG thì
   // đổi đuôi key cho khớp content-type; non-image giữ nguyên file & key. Ảnh
   // giấy tờ được kiểm tra rồi lưu đúng bytes gốc để không làm mất chi tiết QR.
   const compressStarted = Date.now();
-  const toUpload = options.imagePolicy === 'meter-original' ? file : options.imagePolicy === 'identity-original'
+  const toUpload = options.ticket?.prepared || options.imagePolicy === 'meter-original' ? file : options.imagePolicy === 'identity-original'
     ? identityOriginal(file)
     : await compressImage(file, {
         ...(options.imagePolicy === 'evidence' ? { profile: 'evidence' as const } : {}),
+        // Ảnh JPEG lớn của phiếu: mã hoá một lần, giữ cạnh 1600px để đọc chữ nhỏ.
+        ...(bucket === 'payment-receipts' && options.imagePolicy === 'evidence'
+          && file.size >= 1024 * 1024 && /^image\/jpe?g$/i.test(file.type) ? { quality: 0.77 } : {}),
+        ...(options.imagePolicy === 'evidence' ? {} : { targetBytes: 420 * 1024 }),
         signal: options.resilient?.signal,
       });
   const compressMs = Date.now() - compressStarted;
   // Ảnh đã bị gỡ trong lúc chờ nén: hàng đợi trả nguyên ảnh gốc — dừng ở đây, đừng
   // báo nhầm "sau khi nén vẫn quá 5 MB" cho ảnh người dùng đã bỏ.
   if (options.resilient?.signal?.aborted) throw uploadAbortError();
+  if (options.imagePolicy !== 'meter-original' && /^image\/(heic|heif)$/i.test(toUpload.type)) {
+    throw new FinancialWorkflowError('Không đọc được ảnh HEIC trên máy này. Hãy chọn ảnh JPG hoặc PNG.', 'failure', []);
+  }
   if (options.maxBytes !== undefined && toUpload.size > options.maxBytes) {
     throw new UploadTooLargeError(toUpload.size, options.maxBytes);
   }
@@ -166,19 +233,23 @@ export async function uploadFileDetailed(
     key = path.replace(/\.[^./]+$/, "") + ext;
   }
   const stored = { type: toUpload.type, size: toUpload.size };
+  if (options.ticket && !options.ticket.prepared) {
+    Object.assign(options.ticket, { path: key, file: toUpload, prepared: true });
+    await persistPhoto(options.ticket);
+  }
+  if (options.resilient?.signal?.aborted) throw uploadAbortError();
 
   // Bucket đã chuyển sang R2 → upload qua Worker (egress $0). Còn lại: Supabase.
   try {
     if (isR2Bucket(bucket)) {
-      const url = await uploadToR2(bucket, key, toUpload);
+      const url = await uploadToR2(bucket, key, toUpload, options.resilient);
       if (typeof url !== 'string' || !url.trim()) throw new Error('Missing upload receipt');
       return { ...stored, url, path: key };
     }
 
     if (options.resilient) {
-      // Ảnh giấy tờ gửi nguyên byte nặng hơn ảnh đã nén nhiều lần: đi đường kiên nhẫn, không
-      // cắt lần gửi còn đang nhích byte trên mạng chậm (xem storage/resilientUpload.ts).
-      const transport = options.imagePolicy === 'identity-original'
+      // iPhone có thể giao hết ảnh cho bộ đệm trước khi máy chủ nhận đủ.
+      const transport = toUpload.type.startsWith('image/') || options.imagePolicy === 'identity-original'
         ? { ...options.resilient, patient: true }
         : options.resilient;
       const done = await uploadResilient(bucket, key, toUpload, transport);
@@ -206,13 +277,13 @@ export async function uploadFileDetailed(
     // nhận, chọn tải lại (tên mới) là an toàn — không phải ca "kết quả chưa rõ".
     if (options.resilient && error instanceof UploadTimeoutError) {
       throw new FinancialWorkflowError(
-        `Mạng chậm — quá ${Math.round((error.ms ?? 0) / 1000)} giây chưa tải xong tệp. Tệp chưa được lưu; bấm Thử lại khi mạng ổn hơn.`,
+        `Mạng chậm — quá ${Math.round((error.ms ?? 0) / 1000)} giây chưa tải xong tệp. Chưa xác nhận được tệp. Bấm Thử lại khi mạng ổn hơn.`,
         'failure', [], error);
     }
     // Máy chủ lưu trữ lỗi cả 3 lượt: lần gửi dở đã được dọn, tải lại (tên mới) an toàn.
     if (options.resilient && error instanceof UploadRejectedError && error.statusCode >= 500) {
       throw new FinancialWorkflowError(
-        'Máy chủ lưu trữ đang lỗi — tệp chưa được lưu. Bấm Thử lại sau ít phút.',
+        'Máy chủ lưu trữ đang lỗi — chưa xác nhận được tệp. Bấm Thử lại sau ít phút.',
         'failure', [], error);
     }
     const status = error && typeof error === 'object' && 'statusCode' in error ? Number(error.statusCode) : null;
@@ -256,7 +327,24 @@ function parseSupabaseRef(value: string): { bucket: string; path: string } | nul
   const bucket = m?.[1];
   const path = m?.[2];
   if (!bucket || !path) return null;
-  return { bucket, path: decodeURIComponent(path) };
+  try {
+    return { bucket, path: decodeURIComponent(path) };
+  } catch {
+    // Tệp cũ có thể chứa dấu % chưa mã hoá trong tên.
+    return { bucket, path };
+  }
+}
+
+// Các kho riêng tư từng lưu URL /public/ làm mã tham chiếu. Không dùng
+// đường dẫn đó để hiển thị khi máy chủ chưa cấp được liên kết đọc.
+const privateBuckets = new Set([
+  'customer-id-cards', 'customer-images', 'payment-receipts', 'income-expense-attachments',
+  'meter-images', 'job-attachments', 'ui-references', 'document-templates', 'residence-docs',
+]);
+
+export function isUnsignedPrivateFile(value: string): boolean {
+  const ref = parseSupabaseRef(value);
+  return !!ref && privateBuckets.has(ref.bucket) && /\/object\/(public|authenticated)\//.test(value);
 }
 
 /**
@@ -310,10 +398,30 @@ export async function openStoredFile(value: string): Promise<void> {
     toast.info(TEST_MEDIA_MESSAGE, { description: TEST_MEDIA_DETAIL });
     return;
   }
-  const w = window.open('', '_blank', 'noopener,noreferrer');
-  const url = await createSignedUrlFromStored(value);
-  if (w) w.location.href = url;
-  else window.location.href = url;
+  // noopener trong window.open trả null ngay cả khi đã tạo được tab.
+  // Tách opener khi tab còn trống, trước khi chờ ký hay điều hướng.
+  const w = window.open('', '_blank');
+  if (!w) {
+    toast.error('Trình duyệt đã chặn tab mới. Hãy cho phép mở cửa sổ rồi thử lại.');
+    return;
+  }
+  try {
+    w.opener = null;
+    const referrer = w.document.createElement('meta');
+    referrer.name = 'referrer';
+    referrer.content = 'no-referrer';
+    w.document.head.append(referrer);
+    const url = await createSignedUrlFromStored(value);
+    if (w.closed) return;
+    if ((url === value && isUnsignedPrivateFile(value)) ||
+        !['https:', 'http:', 'blob:'].includes(new URL(url).protocol)) {
+      throw new Error('Không có liên kết đọc tệp.');
+    }
+    w.location.replace(url);
+  } catch {
+    w.close();
+    toast.error('Không mở được tệp. Kiểm tra kết nối hoặc quyền xem rồi thử lại.');
+  }
 }
 
 /**

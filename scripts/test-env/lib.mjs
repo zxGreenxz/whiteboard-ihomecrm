@@ -43,6 +43,7 @@ export const CRON_BO_QUA = {
   clone_org_sync_worker: "cơ chế org TEST cũ (đã xoá 08/08) — vô nghĩa trên project riêng",
   network_center_watchdog_liveness_v1: "không worker nào báo nhịp về TEST ⇒ watchdog sẽ báo sự cố giả hàng loạt",
   network_center_watchdog_maintenance_v1: "đi cặp với watchdog liveness",
+  "canh-gac-may-ngoai-1h": "không chương trình nào báo về TEST ⇒ mỗi ngày báo giả «đã ngừng» cho chủ công ty",
 };
 
 // ---------------------------------------------------------------------------

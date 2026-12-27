@@ -185,7 +185,7 @@ export function OverviewView({
             <div className={"ov-bld-head" + (isOpen ? "" : " closed")} onClick={() => toggle(b.id)}>
               <div className="ovh-top">
                 <span className="ovh-name">{b.name}</span>
-                <span className="ovh-count">{rooms.filter((r) => r.status === "free" || r.status === "soon" || r.status === "pass").length} trống</span>
+                <span className="ovh-count">{rooms.filter((r) => r.status === "free" || r.status === "soon" || r.status === "pass").length} đang chào</span>
                 <span className={"ovh-chev" + (isOpen ? " open" : "")}><Icon.Chevron /></span>
               </div>
               <div className="ovh-meta">
@@ -209,7 +209,7 @@ export function OverviewView({
               </div>
               <div className="ov-quick">
                 {rooms.slice(0, QUICK).map((r) => {
-                  const depositable = !!onQuickDeposit && (r.status === "free" || hasPrecontractDeposit(r)) && (canQuickDeposit?.(r) ?? true);
+                  const depositable = !!onQuickDeposit && (r.status === "free" || r.status === "pass" || hasPrecontractDeposit(r)) && (canQuickDeposit?.(r) ?? r.status !== "pass");
                   return (
                     <span
                       className={"ovq" + (depositable ? " ovq-dep" : "")}
@@ -365,7 +365,7 @@ export function FloorPlan({
         <div className="bld-head">
           <span className="bld-name">{building.name}</span>
           <span className="bld-addr">{building.area}</span>
-          <span className="bld-stat">{building.freeCount} trống</span>
+          <span className="bld-stat">{building.freeCount} đang chào toàn tòa</span>
         </div>
         {building.floors.map((fp) => {
           const avail = fp.rooms.filter((r) => r.status === "free" || r.status === "soon" || r.status === "pass").length;
@@ -373,7 +373,7 @@ export function FloorPlan({
             <div className="fp-floor" key={fp.floor}>
               <div className="fp-head">
                 <span className="fp-floor-lbl">Tầng {fp.floor}</span>
-                <span className="fp-floor-meta">{avail} phòng trống</span>
+                <span className="fp-floor-meta">{avail} đang chào toàn tầng</span>
               </div>
               <FloorCanvas fp={fp} visible={visible} onOpen={onOpen} />
             </div>

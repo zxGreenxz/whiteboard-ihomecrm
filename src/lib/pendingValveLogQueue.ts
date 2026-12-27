@@ -9,6 +9,8 @@
 //
 // Khoá localStorage `ihome:pending-valve-log:v1:<người dùng>` là của van (đợt 1); đăng xuất không xoá nó, để lần
 // tự gỡ không mất dấu vết trước khi lên được máy chủ.
+import { importInBackground } from './chunkReload';
+
 type ReadPort = Pick<Storage, 'getItem'>;
 
 export const PENDING_VALVE_LOG_PREFIX = 'ihome:pending-valve-log:v1:';
@@ -36,7 +38,7 @@ export async function flushPendingValveLogSoon(
 ): Promise<void> {
   try {
     if (options.delayMs) await new Promise((resolve) => setTimeout(resolve, options.delayMs));
-    const sync = await (options.load ?? (() => import('./pendingValveLogSync')))();
+    const sync = await (options.load ?? (() => importInBackground(() => import('./pendingValveLogSync'))))();
     await sync.flushPendingValveLog(userId);
   } catch {
     // Nạp hụt (mất mạng, bản mới vừa phát hành) hay đẩy hỏng: thử lại ở lần sau.

@@ -677,16 +677,16 @@ describe('RPC mới — hoa hồng / thưởng: 10 type, chỉ là mốc', () =>
   });
 
   it.each([
-    ['COMMISSION_PENDING', 'Hoa hồng môi giới', 'Chờ duyệt', '1.000.000 đ', 'neutral', 'amber', true, false],
-    ['COMMISSION_UNPOSTED', 'Hoa hồng môi giới', 'Đã duyệt, chưa ghi sổ', '1.000.000 đ', 'neutral', 'amber', false, false],
+    ['COMMISSION_PENDING', 'Hoa hồng môi giới', 'Chưa chi', '1.000.000 đ', 'neutral', 'amber', true, false],
+    ['COMMISSION_UNPOSTED', 'Hoa hồng môi giới', 'Chưa chi', '1.000.000 đ', 'neutral', 'amber', false, false],
     ['COMMISSION_PAID', 'Hoa hồng môi giới', 'Đã chi', '−1.000.000 đ', 'orange', 'muted', false, false],
     ['COMMISSION_OFFBOOK', 'Hoa hồng môi giới', 'Trả ngoài sổ tiền', '−1.000.000 đ', 'purple', 'purple', false, false],
-    ['COMMISSION_REVERSED', 'Hoa hồng môi giới', 'Đã đảo', '1.000.000 đ', 'neutral', 'red', true, true],
-    ['SALE_BONUS_PENDING', 'Thưởng Sale', 'Chờ duyệt', '1.000.000 đ', 'neutral', 'amber', true, false],
-    ['SALE_BONUS_UNPOSTED', 'Thưởng Sale', 'Đã duyệt, chưa ghi sổ', '1.000.000 đ', 'neutral', 'amber', false, false],
+    ['COMMISSION_REVERSED', 'Hoa hồng môi giới', 'Đã hoàn tác', '1.000.000 đ', 'neutral', 'red', true, true],
+    ['SALE_BONUS_PENDING', 'Thưởng Sale', 'Chưa chi', '1.000.000 đ', 'neutral', 'amber', true, false],
+    ['SALE_BONUS_UNPOSTED', 'Thưởng Sale', 'Chưa chi', '1.000.000 đ', 'neutral', 'amber', false, false],
     ['SALE_BONUS_PAID', 'Thưởng Sale', 'Đã chi', '−1.000.000 đ', 'orange', 'muted', false, false],
     ['SALE_BONUS_OFFBOOK', 'Thưởng Sale', 'Trả ngoài sổ tiền', '−1.000.000 đ', 'purple', 'purple', false, false],
-    ['SALE_BONUS_REVERSED', 'Thưởng Sale', 'Đã đảo', '1.000.000 đ', 'neutral', 'red', true, true],
+    ['SALE_BONUS_REVERSED', 'Thưởng Sale', 'Đã hoàn tác', '1.000.000 đ', 'neutral', 'red', true, true],
   ] as const)('%s', (type, title, note, amt, amtTone, noteTone, hollow, struck) => {
     const d = detailA(base([phieu(type, 1)]));
     const r = d.events.find((e) => e.kind === 'comm')!;

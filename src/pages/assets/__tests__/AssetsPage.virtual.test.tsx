@@ -9,6 +9,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { demDongTrongBang, giaLapKichThuocKhungCuon } from "@/components/ui/__tests__/giaLapKichThuoc";
 import { formatCurrency } from "@/lib/utils";
 
+vi.mock("@/contexts/OrganizationContext", () => ({ useOrganization: () => ({ selectedOrganizationId: "org-a" }) }));
+import { MemoryRouter } from "react-router-dom";
+
 const fx = vi.hoisted(() => ({ assets: [] as unknown[] }));
 
 vi.mock("@/integrations/supabase/client", () => ({ supabase: {} }));
@@ -37,7 +40,10 @@ vi.mock("@/hooks/useAssets", async (importOriginal) => ({
 }));
 vi.mock("@/components/ui/searchable-select", () => ({ SearchableSelect: () => null }));
 vi.mock("@/components/assets/CreateAssetDialog", () => ({ CreateAssetDialog: () => null }));
-vi.mock("@/components/assets/AssetHandoverDialog", () => ({ AssetHandoverDialog: () => null }));
+vi.mock("@/components/assets/AssetHandoverHistory", () => ({
+  RecentAssetHandovers: () => null,
+  AssetHandoverHistoryDialog: ({ asset }: { asset: { name: string } }) => <div data-testid="history-dialog">{asset.name}</div>,
+}));
 vi.mock("@/components/assets/AssetMovementDialog", () => ({ AssetMovementDialog: () => null }));
 vi.mock("@/components/assets/AssetMaintenanceDialog", () => ({ AssetMaintenanceDialog: () => null }));
 vi.mock("@/components/assets/EditAssetDialog", () => ({
@@ -45,7 +51,8 @@ vi.mock("@/components/assets/EditAssetDialog", () => ({
     open ? <div data-testid="edit-dialog">{asset.name}</div> : null,
 }));
 
-const { default: AssetsPage } = await import("../AssetsPage");
+const { default: Page } = await import("../AssetsPage");
+const AssetsPage = () => <MemoryRouter><Page /></MemoryRouter>;
 
 /** Giá trị của thẻ tóm tắt có nhãn `nhan` (thẻ = tổ tiên gần nhất mang lớp Card). */
 function giaTriThe(nhan: string): string {
@@ -78,10 +85,11 @@ describe("AssetsPage · danh sách dài", () => {
     fx.assets = Array.from({ length: 500 }, (_, i) => taiSan(i));
     const { container } = render(<AssetsPage />);
     const soDong = demDongTrongBang(container);
-    // eslint-disable-next-line no-console
     console.log(`[đo DOM] AssetsPage 500 tài sản → ${soDong} <tr> trong tbody`);
     expect(soDong, `tbody đang chứa ${soDong} dòng`).toBeLessThan(50);
     expect(soDong).toBeGreaterThan(0);
+    // Tiêu đề bị đưa ra ngoài luồng trên điện thoại. Khung cuộn phải tự có chiều cao.
+    expect(container.querySelector(".crm-virtual-cards > div > table[data-phone-cards]")).not.toBeNull();
   });
 
   it("tổng số / tổng giá trị tính trên TOÀN BỘ danh sách, không chỉ cửa sổ", () => {
@@ -113,9 +121,18 @@ describe("AssetsPage · danh sách dài", () => {
     expect(screen.getByTestId("edit-dialog").textContent).toBe("Tài sản 0");
   });
 
+  it("mỗi dòng mở lịch sử bàn giao của đúng món đó, bảng vẫn ảo hoá", () => {
+    fx.assets = Array.from({ length: 500 }, (_, i) => taiSan(i));
+    const { container } = render(<AssetsPage />);
+    fireEvent.click(screen.getByRole("button", { name: "Lịch sử bàn giao của Tài sản 1" }));
+    expect(screen.getByTestId("history-dialog").textContent).toBe("Tài sản 1");
+    expect(demDongTrongBang(container)).toBeLessThan(50);
+  });
+
   it("dưới ngưỡng ảo hoá (20 dòng) → render đủ 20 dòng như cũ", () => {
     fx.assets = Array.from({ length: 20 }, (_, i) => taiSan(i));
     const { container } = render(<AssetsPage />);
     expect(demDongTrongBang(container)).toBe(20);
+    expect(container.querySelector(".crm-virtual-cards")).toBeNull();
   });
 });

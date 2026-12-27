@@ -134,7 +134,7 @@ export function useCashbookAccessAdminV2(
   });
 }
 
-/** Nhãn hiển thị user (full_name ▸ email ▸ id cụt) — 1 query profiles .in('id', …). */
+/** Tên của user (full_name ▸ email), một query profiles .in('id', …). Hồ sơ không đọc được hoặc chưa có tên thì vắng mặt trong kết quả. */
 export function useProfileLabels(userIds: string[]) {
   const sorted = Array.from(new Set(userIds)).sort();
   return useQuery({
@@ -149,7 +149,8 @@ export function useProfileLabels(userIds: string[]) {
       if (error) throw error;
       const map = new Map<string, string>();
       for (const p of ((data as { id: string; full_name?: string | null; email?: string | null }[]) ?? [])) {
-        map.set(p.id, p.full_name || p.email || p.id.slice(0, 8));
+        const ten = p.full_name || p.email;
+        if (ten) map.set(p.id, ten);
       }
       return map;
     },

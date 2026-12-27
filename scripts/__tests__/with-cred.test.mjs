@@ -4,7 +4,7 @@
 // không bao giờ đọc vault thật của máy. Giá trị giả ghép lúc chạy.
 
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -64,6 +64,17 @@ describe('with-cred — GH_TOKEN từ GitHub CLI', () => {
     expect(them.GH_TOKEN).toBe(GH_GIA);
     expect(thieu).not.toContain('GH_TOKEN');
     expect(env.GH_TOKEN).toBeUndefined();
+  });
+
+  it('lệnh npm ghi trong Contract tự lấy phiên, không phải bọc thêm with-cred', () => {
+    const { scripts } = JSON.parse(readFileSync(resolve(SCRIPT, '..', '..', 'package.json'), 'utf8'));
+    const boc = 'node scripts/with-cred.mjs ';
+    for (const ten of ['ci:wait', 'promote:production']) {
+      expect(scripts[ten].startsWith(boc)).toBe(true);
+      const run = vi.fn(() => ({ status: 0, stdout: GH_GIA }));
+      const argv = scripts[ten].slice(boc.length).split(' ');
+      expect(credentialChoLenh(argv, { env: envThu(cauHinh), run }).them.GH_TOKEN).toBe(GH_GIA);
+    }
   });
 
   it('gh tự đăng nhập, lệnh khác không nhận token hay chuỗi cấu hình', () => {

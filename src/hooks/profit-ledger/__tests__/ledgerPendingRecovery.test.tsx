@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-// Đợt 11: sổ tổng lợi nhuận, cách B (gửi lại cùng mã). Sáu RPC của useProfitLedgerMutations, đo production 26/11/2026
+// Đợt 11: sổ tổng lợi nhuận, cách B (gửi lại cùng mã). Năm RPC của useProfitLedgerMutations, đo production 26/11/2026
 // (`pg_get_functiondef`, chỉ đọc; md5(prosrc)): shareholder_profit_advance_v1 0e180034, shareholder_profit_settle_v1
-// 1674838b, shareholder_profit_settlement_void_v1 5ebbf3ed, profit_ledger_payout_cancel_v1 a990969e,
-// profit_ledger_set_marker_v1 99bf06d8, profit_ledger_salary_resolve_v1 0d835486. Cả sáu khoá công ty TRƯỚC, rồi giữ mã ở
+// 1674838b, shareholder_profit_settlement_void_v1 5ebbf3ed,
+// profit_ledger_set_marker_v1 99bf06d8, profit_ledger_salary_resolve_v1 0d835486. Cả năm khoá công ty TRƯỚC, rồi giữ mã ở
 // canonical_write_operations: cùng mã cùng nội dung ⇒ trả kết quả cũ; khác nội dung ⇒ 23505. runLedgerWrite gửi lại ĐÚNG
 // mã của dấu trong hàm đối chiếu. Máy chủ giả dưới đây làm đúng hợp đồng đó và đếm số bản ghi thật.
 // Ba kịch bản cho từng lệnh: (i) lệnh không tới máy chủ; (ii) tới nhưng mất phản hồi; (iii) dấu bản trước gieo sẵn.
@@ -22,7 +22,7 @@ vi.mock('@/integrations/supabase/client', () => ({
 }));
 
 import {
-  useCancelProfitLedgerPayout, useCreateShareholderAdvance, useResolveSalaryProfitLine, useSetProfitLedgerMarker,
+  useCreateShareholderAdvance, useResolveSalaryProfitLine, useSetProfitLedgerMarker,
   useSettleShareholderProfit, useVoidProfitSettlement,
 } from '../useProfitLedgerMutations';
 
@@ -114,18 +114,6 @@ const cases: LedgerCase[] = [
     mount: () => {
       const h = renderHook(() => useVoidProfitSettlement(), { wrapper });
       return () => h.result.current.mutateAsync({ organizationId: ORG, settlementId: 'st-1', reason: 'Chốt nhầm tháng' });
-    },
-  },
-  {
-    name: 'E6 huỷ phiếu chi',
-    rpc: 'profit_ledger_payout_cancel_v1',
-    namespace: 'profit-ledger-cancel',
-    mark: 'voucher:v1',
-    receipt: (n) => ({ voucher_id: 'v1', changed: true, cancellation_kind: 'CANCELLED_UNPOSTED', reversal_posting_id: null, balance_after: 10 * n }),
-    first: { voucher_id: 'v1', balance_after: 10 },
-    mount: () => {
-      const h = renderHook(() => useCancelProfitLedgerPayout(), { wrapper });
-      return () => h.result.current.mutateAsync({ voucherId: 'v1', organizationId: ORG, reason: 'Lập nhầm sổ quỹ', expectedState: 'PENDING' });
     },
   },
   {

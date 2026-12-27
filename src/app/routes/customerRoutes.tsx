@@ -15,7 +15,6 @@ import {
   CustomerFormPage,
   CustomersPage,
   DepositsPage,
-  LeadsPage,
   VehiclesPage,
 } from "../lazyPages";
 import ProtectedRoute from "../../components/auth/ProtectedRoute";
@@ -32,7 +31,8 @@ function TenantToCustomerRedirect() {
 export const customerRoutes = (
   <>
     {/* === KHÁCH HÀNG === */}
-    <Route path="/leads" element={<ProtectedRoute><RequirePermission module="leads"><LeadsPage /></RequirePermission></ProtectedRoute>} />
+    {/* Trang Khách hẹn đã bỏ (22/12/2026): đường dẫn cũ về Đặt cọc; ai thiếu quyền ở đó được đưa về trang chủ. */}
+    <Route path="/leads" element={<Navigate to="/deposits" replace />} />
     <Route path="/deposits" element={<ProtectedRoute><RequirePermission module="deposits"><DepositsPage /></RequirePermission></ProtectedRoute>} />
     <Route path="/reservations" element={<Navigate to="/deposits" replace />} />
     <Route path="/reservations/all" element={<Navigate to="/deposits" replace />} />

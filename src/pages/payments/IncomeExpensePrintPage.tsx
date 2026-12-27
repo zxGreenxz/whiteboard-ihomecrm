@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useParams } from "react-router-dom";
 import { useIncomeExpenseDetail } from "@/hooks/income-expenses/detailRead";
 import { hasCompleteVoucherDetail } from "@/lib/incomeExpenseDetailRead";
+import { dongNgayTien } from "@/lib/thuChi/ngayPhieu";
 import { format } from "date-fns";
 import { formatVND } from "@/lib/utils";
 import { getVoucherDisplayAttachments } from '@/lib/incomeExpenseSupplement';
@@ -42,6 +43,7 @@ const IncomeExpensePrintPage = () => {
   }
 
   const isIncome = voucher.type === "INCOME";
+  const ngayTien = dongNgayTien(voucher.type, voucher);
 
   return (
     <div className="bg-white text-black min-h-screen">
@@ -135,6 +137,7 @@ const IncomeExpensePrintPage = () => {
           {voucher.voucher_date
             ? format(new Date(voucher.voucher_date), "dd/MM/yyyy")
             : "—"}
+          {ngayTien && ` · ${ngayTien.label}: ${ngayTien.value}`}
         </h2>
 
         <div className="info-row">

@@ -15,18 +15,18 @@ vi.mock('@/integrations/supabase/client', () => ({
 vi.mock('@tanstack/react-query', () => ({ useQuery: (o: unknown) => o, useMutation:(o:unknown)=>o, useQueryClient: () => ({}), keepPreviousData: (v: unknown) => v }));
 vi.mock('@/contexts/OrganizationContext',()=>({useOrganization:()=>({selectedOrganizationId:'org1'})}));
 vi.mock('@/lib/authSession',()=>({getSessionUser:async()=>({id:'u1'})}));
-import { usePaymentScheduleReport,useOverpaymentReport,useDepositsReport } from '../reports/financeReports';
-import { useInvoice,useInvoiceRentPeriods,useInvoiceTotalsByIds,useInvoicesLegacy,useInvoices,useFirstInvoiceDetails, useContractDepositVouchers } from '../useInvoices';
+import { useDepositsReport } from '../reports/financeReports';
+import { useInvoice,useInvoiceTotalsByIds,useInvoicesLegacy,useInvoices,useFirstInvoiceDetails, useContractDepositVouchers } from '../useInvoices';
 import {incomeExpensesListQuery,useIncomeExpenseBatches} from '../income-expenses/queries';
-import {useCollectionReversalEligibility} from '../useDeletePayment';
 import {useFeeConfigMatrix,useSaveFeeConfig} from '../useFeeConfigMatrix';
 import {useSpecialFeePrices,useSetSpecialFeePrice} from '../useSpecialFeePrices';
 import {useExistingCommissionVouchers} from '../useCommissionVoucher';
 import {useCommissionVoucherFacts} from '../useCommissionVoucherFacts';
-import {useCancelPeriodFee,useAppendFeeAttachment,useUpdatePeriodFee,useFeeAccounts,usePeriodMaintenance,useUpsertFeeAccount} from '../usePeriodFees';
+import {useUpdatePeriodFee,useFeeAccounts,usePeriodMaintenance,useUpsertFeeAccount} from '../usePeriodFees';
 import {useSetReservationHoldTerms,useReservationHoldDeadlines} from '../useReservationHoldDeadlines';
 import {useReservationDeposits,useCreateDeposit,useDeposits} from '../useDeposits';
-import {useUtilityAccounts,useSaveUtilityMeter,useAddUtilityMeter,useCancelUtilityBill,useDeleteUtilityMeter,useUtilityPayments} from '../useUtilityBills';
+import {useUtilityAccounts,useSaveUtilityMeter,useAddUtilityMeter,useDeleteUtilityMeter,useUtilityPayments} from '../useUtilityBills';
+import { useProfitReportInvoices } from '../useProfitReportInvoices';
 import { fetchInvoiceTenders, fetchRecentInvoiceCollections } from '../useCollectionTenders';
 
 function query(hook: () => unknown) {
@@ -68,9 +68,6 @@ it.each([()=>useInvoices(),()=>useInvoicesLegacy(),()=>useInvoiceTotalsByIds(['i
 it('tổng hóa đơn theo IDs thiếu số tiền không thành0',async()=>{
  h.response.data=[{id:'i1',total_amount:null,paid_amount:0,remaining_amount:0}];await expect(query(()=>useInvoiceTotalsByIds(['i1']))).rejects.toThrow();
 });
-it.each([()=>usePaymentScheduleReport(),()=>useOverpaymentReport()])('báo cáo hóa đơn có tiền thiếu phải báo lỗi nguồn',async hook=>{
- h.response.data=[{id:'i1',total_amount:null,paid_amount:100,remaining_amount:0,due_date:'2026-10-01'}];await expect(query(hook)).rejects.toThrow();
-});
 it('báo cáo cọc thiếu tiền không thành0',async()=>{
  h.response.data=[{id:'d1',amount:null,deposit_date:'2026-09-01'}];await expect(query(()=>useDepositsReport())).rejects.toThrow();
 });
@@ -95,14 +92,6 @@ it.each([useSaveUtilityMeter,useAddUtilityMeter])('tạo/sửa đồng hồ thi�
  h.rpc.mockResolvedValue({data:null,error:null});const {result}=renderHook(()=>hook() as unknown);
  await expect((result.current as unknown as {mutationFn:(args:unknown)=>Promise<unknown>}).mutationFn({buildingId:'b1',type:'electric',code:'PE1',holder:'A'})).rejects.toThrow();
 });
-// Đợt 3 đổi: trước đây lần bấm sau không gửi lại (khoá mãi). Huỷ phiếu phí/điện nước là cách A: máy chủ khoá dòng
-// rồi xét deleted_at, nên lần sau chạy lại an toàn; biên nhận sai vẫn không được nói là đã huỷ.
-it.each([()=>useCancelUtilityBill('2026-09'),useCancelPeriodFee])('hủy phí thiếu/sai voucher receipt không nói thành công; lần sau chạy lại, vẫn không nói thành công',async hook=>{
- h.rpc.mockResolvedValue({data:{ok:true,voucher_id:'other'},error:null});const {result}=renderHook(()=>hook() as unknown);
- const mutate=(result.current as unknown as {mutationFn:(id:string)=>Promise<unknown>}).mutationFn;
- await expect(mutate('v1')).rejects.toThrow();const count=h.rpc.mock.calls.length;
- await expect(mutate('v1')).rejects.toThrow();expect(h.rpc).toHaveBeenCalledTimes(count+1);
-});
 it('xóa đồng hồ null không xác nhận đã xóa',async()=>{
  h.rpc.mockResolvedValue({data:null,error:null});const {result}=renderHook(useDeleteUtilityMeter);
  await expect((result.current as unknown as {mutationFn:(id:string)=>Promise<unknown>}).mutationFn('m1')).rejects.toThrow();
@@ -124,11 +113,22 @@ it.each([{approval_status:'unexpected',total_amount:100,it:[{income_expense_type
  h.tables={income_expense_types:[{id:'e1',name:'Đóng tiền điện'}],income_expenses:[{id:'v1',...row}]};
  await expect(query(()=>useUtilityPayments('2026-09'))).rejects.toThrow();
 });
-it('phiếu utility item0 không lấy tổng phiếu100 để báo đã đóng',async()=>{
- h.tables={income_expense_types:[{id:'e1',name:'Đóng tiền điện'}],income_expenses:[{id:'v1',approval_status:'APPROVED',total_amount:100,it:[{income_expense_type_id:'e1',amount:0}]}]};
- await expect(query(()=>useUtilityPayments('2026-09'))).resolves.toMatchObject([{amount:0}]);
+it('điện nước hiển thị biên nhận bổ sung trước xác nhận, không đếm trùng ảnh',async()=>{
+ const confirmation='https://kho.test/u/123-abc-xac-nhan-noi-bo-00000000-0000-4000-8000-000000000001.webp';
+ const receipt='https://kho.test/u/anh.jpg';
+ h.tables={income_expense_types:[{id:'e1',name:'Đóng tiền điện'}],income_expenses:[{
+   id:'v1',approval_status:'APPROVED',posting_status:'POSTED',total_amount:100,it:[{income_expense_type_id:'e1',amount:100}],
+   attachments:[confirmation],supplements:[{attachments:[receipt,receipt]}],
+ }]};
+ await expect(query(()=>useUtilityPayments('2026-09'))).resolves.toMatchObject([
+   {amount:100,pending:false,hasReceipt:true,attachments:[receipt,confirmation]},
+ ]);
 });
-it.each([useAppendFeeAttachment,useUpdatePeriodFee])('đính/sửa phiếu phí thiếu receipt target không tự báo đã lưu',async hook=>{
+it('phiếu utility item0 không lấy tổng phiếu100 để báo đã đóng',async()=>{
+ h.tables={income_expense_types:[{id:'e1',name:'Đóng tiền điện'}],income_expenses:[{id:'v1',approval_status:'APPROVED',posting_status:'POSTED',total_amount:100,it:[{income_expense_type_id:'e1',amount:0}]}]};
+ await expect(query(()=>useUtilityPayments('2026-09'))).resolves.toMatchObject([{amount:0,pending:false}]);
+});
+it.each([useUpdatePeriodFee])('sửa phiếu phí thiếu receipt target không tự báo đã lưu',async hook=>{
  h.rpc.mockResolvedValue({data:null,error:null});const {result}=renderHook(()=>hook() as unknown);
  await expect((result.current as unknown as {mutationFn:(value:unknown)=>Promise<unknown>}).mutationFn({voucherId:'v1',url:'https://files/receipt.png'})).rejects.toThrow();
 });
@@ -136,7 +136,7 @@ it('lưu kỳ hạn thiếu target receipt không tự báo đã đặt kỳ h�
  h.rpc.mockResolvedValue({data:null,error:null});const {result}=renderHook(()=>useSetReservationHoldTerms());
  await expect((result.current as unknown as {mutationFn:(value:unknown)=>Promise<unknown>}).mutationFn({incomeExpenseId:'v1',holdUntil:'2026-10-01',topupDueDate:null,depositTarget:null})).rejects.toThrow();
 });
-it.each([()=>useInvoice('i1'),()=>useInvoiceRentPeriods(['i1']),()=>useCollectionReversalEligibility(['c1']),()=>useIncomeExpenseBatches({},{page:1,pageSize:20})])('đọc invoice/kỳ/điều kiện hoàn tác/phiếu tổng null không thành trống',async hook=>{
+it.each([()=>useInvoice('i1'),()=>useProfitReportInvoices({invoiceIds:['i1']}),()=>useProfitReportInvoices({organizationId:'org1',month:'2026-10'}),()=>useIncomeExpenseBatches({},{page:1,pageSize:20})])('đọc invoice/kỳ/phiếu tổng null không thành trống',async hook=>{
  h.rpc.mockResolvedValue({data:null,error:null});await expect(query(hook)).rejects.toThrow();
 });
 it('list phiếu null không thành không có dữ liệu/tổng0',async()=>{

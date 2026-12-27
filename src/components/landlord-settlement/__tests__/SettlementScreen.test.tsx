@@ -65,7 +65,7 @@ it('đầu trang: Doanh thu − Chi phí = Lợi nhuận, phần quản lý, chi
   // thanh = phần quản lý / lợi nhuận (chỉ để vẽ)
   expect(screen.getByTestId('settlement-manager-bar').style.width).toBe('15%');
   expect(screen.getByTestId('chip-status').textContent).toBe('Tạm tính — tháng đang chạy');
-  expect(screen.getByTestId('chip-pending').textContent).toBe('Không còn phiếu chờ duyệt');
+  expect(screen.getByTestId('chip-pending').textContent).toBe('Không còn phiếu chờ thu / chưa chi');
   const sau = screen.getByRole('button', { name: 'Tháng sau' }) as HTMLButtonElement;
   expect(sau.disabled).toBe(true);
   expect(sau.title).toBe('Chưa có tháng sau');
@@ -512,4 +512,22 @@ it('tab Thu chi: bảng "Ai thu, ai chi" nằm DƯỚI CÙNG; "Khoản khác" ch
   ve({ mode: 'public', buildingId: undefined, token: 'tok' });
   expect(screen.queryByTestId('settlement-other-vouchers')).toBeNull();
   expect(screen.getByTestId('settlement-who-grid')).toBeTruthy();
+});
+
+it('bản cũ chỉ ghi nhận đã xem đúng lần chốt và giải thích một xác nhận chung', async () => {
+  m.confirm.mockResolvedValue({ status: 'CONFIRMED', confirmed_at: '2026-11-03T02:12:00Z' });
+  ve({ mode: 'public', buildingId: undefined, token: 'tok', month: closedMonth({ is_stale: true }) });
+  fireEvent.click(tab(/Bàn giao/));
+  expect(screen.getByText(/chỉ lưu xác nhận đã xem đầu tiên/)).toBeTruthy();
+  expect(screen.getByText(/Bản chốt mới sẽ cần xác nhận riêng/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Xác nhận đã xem bản cũ' }));
+  await waitFor(() => expect(m.success).toHaveBeenCalledWith('Đã ghi nhận xem bản cũ, chờ chốt lại.'));
+  expect(m.confirm).toHaveBeenCalledWith({ token: 'tok', month: '2026-10-01', revision: 3, note: null });
+  cleanup();
+  ve({ mode: 'public', buildingId: undefined, token: 'tok', month: closedMonth({
+    is_stale: true, confirmation: { confirmed_at: '2026-11-03T02:12:00Z', note: null, by: 'Người xem A' },
+  }) });
+  fireEvent.click(tab(/Bàn giao/));
+  expect(tien(screen.getByTestId('settlement-confirmed'))).toContain('Người xem A đã xem bản cũ, chờ chốt lại');
+  expect(screen.queryByRole('button', { name: /Xác nhận đã xem/ })).toBeNull();
 });

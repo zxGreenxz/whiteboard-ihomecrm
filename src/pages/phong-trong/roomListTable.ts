@@ -41,6 +41,8 @@ export interface TableRow {
 export type LiftKind = "elevator" | "stairs";
 
 export interface TableGroup {
+  elecRate?: Building["elecRate"];
+  imageTerms?: Building["imageTerms"];
   buildingId: string;
   /** Cột ĐỊA CHỈ (gộp ô cho cả khối): địa chỉ rút tới phường (xem shortAddress). */
   address: string;
@@ -192,6 +194,8 @@ export function buildRoomListTable(buildings: Building[]): RoomListTable {
       buildingId: b.id,
       address: shortAddress(b.address || b.name),
       lift: liftCell(b),
+      elecRate: b.elecRate,
+      imageTerms: b.imageTerms,
       phone: phone && !samePhone(phone, hotline) ? phone : null,
       rows: rooms.map((r) => ({
         roomId: r.id,

@@ -2,7 +2,7 @@ import { QueryRegion } from '@/components/errors/QueryRegion';
 import { LoadingState } from '@/components/loading/LoadingState';
 import { isZaloActionUnconfirmed, zaloActionErrorMessage, ZaloActionUnknownError } from '@/lib/zaloActionFeedback';
 import { actionErrorMessage } from '@/lib/actionFeedback';
-import { useMemo, useState, useCallback } from 'react';
+import { useMemo, useState, useCallback, useRef } from 'react';
 import { withMessageSenders } from '@/components/chat-zalo/messageSenders';
 import { AlertTriangle, RefreshCw } from 'lucide-react';
 import MainLayout from '@/components/layout/MainLayout';
@@ -17,9 +17,12 @@ import ConnectZaloDialog from '@/components/chat-zalo/ConnectZaloDialog';
 import BroadcastDialog from '@/components/chat-zalo/BroadcastDialog';
 import ForwardMediaDialog from '@/components/chat-zalo/ForwardMediaDialog';
 import ComposeNewDialog from '@/components/chat-zalo/ComposeNewDialog';
+import { Link } from 'react-router-dom';
+import { useIsCompanyOwner } from '@/hooks/useIsCompanyOwner';
 import LinkCustomerDialog from '@/components/chat-zalo/LinkCustomerDialog';
 import TemplateManagerDialog from '@/components/chat-zalo/TemplateManagerDialog';
 import SyncGroupsButton from '@/components/chat-zalo/SyncGroupsButton';
+import { HistoryStatus, SavedHistory } from '@/components/chat-zalo/SavedHistory';
 import AutomationSettingsDialog from '@/components/chat-zalo/automation/AutomationSettingsDialog';
 import type { FilterKey, RightTab, ZaloConversation, ZaloMessage } from '@/components/chat-zalo/types';
 import {
@@ -34,7 +37,7 @@ import { useSendZaloMedia, useSendZaloSticker, type StickerItem } from '@/hooks/
 import { useForwardZaloMedia } from '@/hooks/chat-zalo/useForwardZaloMedia';
 import { useSetConversationFlags, useStartChatByPhone, useDeleteMessageForMe, useThreadPresence } from '@/hooks/chat-zalo/useZaloConversationActions';
 import { useMyPermissions, can } from '@/hooks/useMyPermissions';
-import { conversationHasLabel, isTenantConversation, zaloLabelKey } from '@/components/chat-zalo/conversationState';
+import { countZaloLabels, filterConversations, selectedZaloAccounts, zaloLabelKey } from '@/components/chat-zalo/conversationState';
 
 /**
  * Trang Chat Zalo — workspace 3 cột (danh sách · khung chat · panel thông tin).
@@ -47,7 +50,9 @@ export default function ChatZaloPage() {
 }
 
 function ChatZaloWorkspace() {
-  const convQuery = useZaloConversations();
+  const { data: isWorkOwner } = useIsCompanyOwner();
+  const changedIds = useRef<readonly string[] | null>(null);
+  const convQuery = useZaloConversations(changedIds);
   const conversations = convQuery.data ?? [];
   const { data: automations = { broadcastOn: false, autoReplyOn: false } } = useZaloAutomations();
   const { data: templates = [] } = useZaloTemplates();
@@ -55,7 +60,8 @@ function ChatZaloWorkspace() {
   const { data: accounts = [] } = accountsQuery;
   // Nhịp tim worker: lỗi đọc (vd chưa áp migration) thì để undefined, không kết luận worker chết.
   const { data: workerStatus } = useZaloWorkerStatus();
-  const { data: rawLabels = [] } = useZaloLabels();
+  const labelsQuery = useZaloLabels();
+  const { data: rawLabels = [] } = labelsQuery;
   const labels = useMemo(() => rawLabels.map(label => ({ ...label, accountName: accounts.find(account => account.id === label.accountId)?.name })), [rawLabels, accounts]);
   const { data: perms } = useMyPermissions();
   const canSend = can(perms, 'chat_zalo', 'send');
@@ -112,26 +118,37 @@ function ChatZaloWorkspace() {
   // InfoPanel được render hai lần (cột phải desktop + sheet mobile), để dialog
   // bên trong nó thì sẽ có hai bản cùng lúc, hai bộ state, hai lần nạp cấu hình.
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [archiveId, setArchiveId] = useState<string | null>(null);
   // Số tin chưa đọc CHỐT tại lúc mở thread — vẽ divider "Tin nhắn chưa đọc"
   const [unreadAtOpen, setUnreadAtOpen] = useState<Record<string, number>>({});
 
-  const selIds = useMemo(() => selectedIds ?? accounts.map(a => a.id), [selectedIds, accounts]);
-  const selectedAccounts = useMemo(() => accounts.filter(a => selIds.includes(a.id)), [accounts, selIds]);
-  const directory = useZaloGroupDirectory(selIds, conversations.length >= CONV_LIMIT);
+  const selectedAccounts = useMemo(() => selectedZaloAccounts(accounts, selectedIds), [accounts, selectedIds]);
+  const selIds = useMemo(() => selectedAccounts.map(a => a.id), [selectedAccounts]);
+  const needsDirectory = conversations.length >= CONV_LIMIT && selIds.length > 0;
+  const directory = useZaloGroupDirectory(selIds, needsDirectory, true);
   const accountConversations = useMemo(() => {
     const selected = new Set(selIds);
     const rows = conversations.filter(c => c.accountId ? selected.has(c.accountId) : selectedIds === null);
+    // useQuery vẫn giữ data cũ khi bị tắt (ví dụ vừa thu hẹp quyền).
+    if (!needsDirectory) return rows;
     const recentIds = new Set(rows.map(c => c.id));
-    return rows.concat((directory.data ?? []).filter(c => !recentIds.has(c.id)));
-  }, [conversations, selIds, selectedIds, directory.data]);
-  const sendableConversations = useMemo(() => accountConversations.filter(c => c.accountId), [accountConversations]);
+    return rows.concat((directory.data ?? []).filter(c => c.accountId && selected.has(c.accountId) && !recentIds.has(c.id)));
+  }, [conversations, selIds, selectedIds, needsDirectory, directory.data]);
+  const sendableConversations = useMemo(() => accountConversations.filter(c => c.accountId && selectedAccounts.some(a => a.id === c.accountId)), [accountConversations, selectedAccounts]);
   const accountLabels = useMemo(() => labels.filter(l => selIds.includes(l.accountId)), [labels, selIds]);
+  const directoryLoading = accountsQuery.isLoading || convQuery.isLoading || (needsDirectory && directory.isLoading);
+  const countedLabels = useMemo(() => directoryLoading || convQuery.isError || (needsDirectory && directory.isError)
+    ? accountLabels : countZaloLabels(accountLabels, accountConversations),
+  [accountLabels, accountConversations, directoryLoading, convQuery.isError, needsDirectory, directory.isError]);
   const [activeId, setActiveId] = useActiveConversation(accountConversations, zaloOrgId);
   const effectiveId = accountConversations.find(c => c.id === activeId)?.id ?? accountConversations[0]?.id ?? '';
   const { message: replyTarget, select: setReplyTarget, clearSent: clearSentReply } = useConversationReply(effectiveId);
   const draft = drafts[effectiveId] ?? '';
   const setDraft = (value:string) => setDrafts(previous=>({...previous,[effectiveId]:value}));
-  useZaloRealtime(effectiveId || undefined);
+  const access = perms && accountsQuery.data ? JSON.stringify([
+    perms.__superadmin, perms.chat_zalo, accounts.map(a => a.id).sort(),
+  ]) : undefined;
+  useZaloRealtime(effectiveId || undefined, changedIds, access);
   const msgQuery = useZaloMessages(effectiveId || undefined);
   const messages = msgQuery.data ?? [];
 
@@ -139,38 +156,21 @@ function ChatZaloWorkspace() {
   const recipientAccount = selectedAccounts.length === 1 ? selectedAccounts[0] : selectedAccounts.find(a => a.id === base?.accountId);
   const memberQuery = useZaloGroupMembers(base);
   const active = useMemo(() => base ? {
-    ...base, messages: withMessageSenders(messages, base, conversations, accounts.find(account => account.id === base.accountId), memberQuery.data),
-  } : undefined, [base, messages, conversations, accounts, memberQuery.data]);
+    ...base, messages: withMessageSenders(messages, base, accountConversations, accounts.find(account => account.id === base.accountId), memberQuery.data),
+  } : undefined, [base, messages, accountConversations, accounts, memberQuery.data]);
 
   const activeLabel = labels.find(label => zaloLabelKey(label) === selectedLabel && selIds.includes(label.accountId));
   const labelKey = activeLabel ? zaloLabelKey(activeLabel) : null;
   const selectLabel = (key: string | null) => {
-    const label = labels.find(item => zaloLabelKey(item) === key);
-    if (label && !selIds.includes(label.accountId)) setSelectedIds([label.accountId]);
+    // Mở một phân loại luôn cho xem toàn bộ nhãn, kể cả sau khi đang tìm hoặc xem nhóm sale.
+    setFilter('all');
+    setSearch('');
     setSelectedLabel(key);
   };
 
   // hermes-parity:begin zalo-conversations — Hermes chép vùng này, xem infra/hermes-broker/web-parity.json
-  const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return accountConversations.filter((c) => {
-      if (!conversationHasLabel(c, labelKey)) return false;
-      // Nhóm vừa đồng bộ hiện ở danh sách mặc định, kể cả khi chưa có tin.
-      if (filter === 'contacts') { if (c.hasMessages || c.isGroup) return false; }
-      else if (filter === 'saleGroups') { if (!c.isGroup || !c.isSalePartner) return false; }
-      else if (!c.hasMessages && !(filter === 'all' && c.isGroup) && !q && !labelKey) return false;
-      if (filter === 'unread' && c.unread <= 0 && !c.markedUnread) return false;
-      if (filter === 'tenant' && !isTenantConversation(c)) return false;
-      if (filter === 'lead' && !c.leadId) return false;
-      if (!q) return true;
-      return (
-        c.name.toLowerCase().includes(q) ||
-        c.phone.toLowerCase().includes(q) ||
-        c.sub.toLowerCase().includes(q) ||
-        (c.profile.room || '').toLowerCase().includes(q)
-      );
-    });
-  }, [accountConversations, filter, search, labelKey]);
+  const filtered = useMemo(() => filterConversations(accountConversations, filter, search, labelKey),
+    [accountConversations, filter, search, labelKey]);
   // hermes-parity:end zalo-conversations
 
   const connectingAccount = connectingId ? accounts.find((a) => a.id === connectingId) || null : null;
@@ -210,7 +210,7 @@ function ChatZaloWorkspace() {
       ? {
           replyToMessageId: replyTarget.id,
           replyPreview: {
-            name: replyTarget.dir === 'out' ? 'Bạn' : active.name,
+            name: replyTarget.dir === 'out' ? 'Bạn' : active.peerName || 'Khách Zalo',
             text: (replyTarget.text || replyTarget.label || '[Media]').slice(0, 120),
           },
         }
@@ -282,27 +282,36 @@ function ChatZaloWorkspace() {
       accounts={accounts}
       selectedIds={selIds}
       onToggle={(id) => {
-        if (activeLabel?.accountId === id && selIds.includes(id)) setSelectedLabel(null);
+        setSelectedLabel(null);
+        setSearch('');
         setSelectedIds((prev) => {
           const base2 = prev ?? accounts.map((a) => a.id);
           return base2.includes(id) ? base2.filter((x) => x !== id) : [...base2, id];
         });
       }}
       onOnly={(id) => {
-        if (activeLabel?.accountId !== id) setSelectedLabel(null);
+        setSelectedLabel(null);
+        setSearch('');
         setSelectedIds([id]);
       }}
-      onAll={() => setSelectedIds(null)}
+      onAll={() => { setSelectedLabel(null); setSearch(''); setSelectedIds(null); }}
       onConnectNew={onConnectNew}
       onReconnect={onReconnect}
-      onDisconnect={(id) => disconnect.mutate(id)}
+      showAssignment={!!isWorkOwner}
+      onDisconnect={canSend ? async (id) => {
+        await disconnect.mutateAsync(id);
+        const result = await accountsQuery.refetch();
+        return !result.isError && result.data?.some(a => a.id === id && a.status === 'disconnected') === true;
+      } : undefined}
       workerOffline={workerStatus ? !workerStatus.online : false}
     />
     {selectedAccounts.length === 1 && selectedAccounts[0] && (canSend || canManageAutomation) &&
-      <div className="flex items-center justify-between px-3 pb-1">
-        <SyncGroupsButton key={selectedAccounts[0].id} account={selectedAccounts[0]} />
+      <div className="flex flex-wrap items-center justify-between px-3 pb-1">
+        <SyncGroupsButton key={selectedAccounts[0].id} account={selectedAccounts[0]} showLabels />
         {!active && canManageAutomation && <button type="button" className="px-2 py-1 text-xs text-emerald-700" onClick={() => setSettingsOpen(true)}>Cài đặt chi tiết</button>}
       </div>}
+    {selectedAccounts.length === 1 && <HistoryStatus account={selectedAccounts[0]} />}
+    {isWorkOwner && <Link to="/my-day/ai?tab=settings" className="flex min-h-10 items-center px-3 text-xs font-semibold text-teal-800">Gán nick cho quản lý và cài AI →</Link>}
     <ZaloWorkerBanner status={workerStatus} accounts={selectedAccounts} onReconnect={(id) => { void onReconnect(id); }} />
     </QueryRegion>
   );
@@ -314,16 +323,20 @@ function ChatZaloWorkspace() {
           className={cn('w-full lg:w-[322px] lg:flex', mobileView === 'list' ? 'flex' : 'hidden')}
           conversations={filtered}
           totalCount={accountConversations.length}
-          loading={convQuery.isLoading}
+          loading={directoryLoading}
           activeId={effectiveId}
           filter={filter}
           search={search}
           automationActive={automationActive}
-          onFilter={setFilter}
+          onFilter={key => {
+            setSelectedLabel(null);
+            setFilter(key);
+            setSearch('');
+          }}
           onSearch={setSearch}
           onSelect={select}
           topSlot={switcher}
-          labels={accountLabels}
+          labels={countedLabels}
           selectedLabel={labelKey}
           saleAction={saleAction}
           onSelectLabel={selectLabel}
@@ -335,9 +348,12 @@ function ChatZaloWorkspace() {
           onLinkCrm={setLinkConv}
           errorBanner={convQuery.isError
             ? errorBanner(convQuery.data ? 'Mất kết nối — danh sách có thể cũ' : 'Không tải được hội thoại', () => convQuery.refetch())
-            : directory.isError ? errorBanner('Không tải được đầy đủ danh sách nhóm', () => directory.refetch()) : undefined}
+            : needsDirectory && directory.isError ? errorBanner('Không tải được đầy đủ danh bạ và nhóm', () => directory.refetch())
+            : labelsQuery.isError ? errorBanner('Không tải được phân loại Zalo', () => labelsQuery.refetch()) : undefined}
         />
 
+        {active && archiveId === active.id && <SavedHistory key={active.id} conv={active} contacts={accountConversations}
+          account={recipientAccount} members={memberQuery.data} close={() => setArchiveId(null)} />}
         {active ? (
           <ChatThread
             className={cn('lg:flex', mobileView === 'thread' ? 'flex' : 'hidden')}
@@ -356,6 +372,7 @@ function ChatZaloWorkspace() {
             onBack={() => setMobileView('list')}
             onOpenInfo={() => setInfoOpen(true)}
             canLoadHistory={active.isGroup && !!active.accountId}
+            onHistory={active.accountId ? () => setArchiveId(active.id) : undefined}
             loadingHistory={loadHistoryMut.isPending}
             onLoadHistory={() => loadHistoryMut.mutate({ conversationId: active.id })}
             onReact={(id, emoji) => reactMut.mutate({ messageId: id, emoji, conversationId: active.id })}
@@ -463,7 +480,7 @@ function ChatZaloWorkspace() {
         onOpenChange={setForwardOpen}
         messages={forwardMessages}
         conversations={sendableConversations}
-        labels={accountLabels}
+        labels={countedLabels}
         accountNames={Object.fromEntries(accounts.map(account => [account.id, account.name]))}
         sending={forwardMediaMut.isPending}
         onSend={(ids, requestId) => forwardMediaMut.mutateAsync({
@@ -474,12 +491,13 @@ function ChatZaloWorkspace() {
       />
 
       <BroadcastDialog
-        open={broadcastOpen}
+        open={broadcastOpen && canSend}
         onOpenChange={setBroadcastOpen}
+        accounts={selectedAccounts}
         conversations={sendableConversations}
-        labels={accountLabels}
+        labels={countedLabels}
         initialMessage={broadcastInitial}
-        sending={broadcastMut.isPending}
+        sending={broadcastMut.pendingInScope}
         onSend={(ids, body) => broadcastMut.mutateAsync({ conversationIds: ids, body })}
       />
 

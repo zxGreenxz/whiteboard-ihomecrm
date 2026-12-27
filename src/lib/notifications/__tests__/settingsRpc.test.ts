@@ -30,6 +30,15 @@ const health = {
 beforeEach(() => { m.rpc.mockReset(); });
 
 describe('wrapper RPC mới theo hợp đồng §4', () => {
+  it('phân biệt quét nhắc với lần đẩy thành công và đọc được phản hồi cũ', () => {
+    const lifecycle = { ...health.lifecycle, last_success_at: '2026-10-21T01:00:00Z', last_scan_at: health.generated_at };
+    expect(parseDeliveryHealth({ ...health, lifecycle }).lifecycle).toMatchObject({
+      lastSuccessAt: lifecycle.last_success_at, lastScanAt: health.generated_at,
+    });
+    expect(parseDeliveryHealth(health).lifecycle.lastScanAt).toBeUndefined();
+    expect(() => parseDeliveryHealth({ ...health, lifecycle: { ...lifecycle, last_scan_at: 'hôm nay' } }))
+      .toThrow(NotificationSettingsReceiptError);
+  });
   it('giờ yên: gửi đúng tên tham số và kiểm hình dạng', async () => {
     m.rpc.mockResolvedValue({ data: { enabled: true, quiet_start: 22, quiet_end: 6, updated_at: null }, error: null });
     await expect(saveMyQuietHours({ organizationId: 'org-a', enabled: true, quietStart: 22, quietEnd: 6 }))

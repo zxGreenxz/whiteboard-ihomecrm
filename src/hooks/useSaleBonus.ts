@@ -63,15 +63,13 @@ export interface CreateSaleBonusFromDepositArgs {
   recipient?: string;
   accountNumber?: string;
   bank?: string;
-  /** Sổ quỹ chi thưởng. Bỏ trống ⇒ phiếu ra chưa gắn sổ, duyệt sau mới chọn. */
-  accountId?: string | null;
   /** URL ảnh chứng từ đã upload (bucket income-expense-attachments). */
   attachments?: string[];
 }
 
 /**
  * Tạo phiếu thưởng Sale ngay từ phiếu cọc, lúc hợp đồng chưa tồn tại.
- * Phiếu ra CHỜ DUYỆT — giống hệt đường thưởng kèm hợp đồng.
+ * Phiếu ra Chưa chi, người chi chọn sổ lúc bấm Chi: giống hệt đường thưởng kèm hợp đồng.
  */
 export const useCreateSaleBonusFromDeposit = () => {
   const qc = useQueryClient();
@@ -86,7 +84,6 @@ export const useCreateSaleBonusFromDeposit = () => {
         p_account_number: a.accountNumber ?? undefined,
         p_bank: a.bank ?? undefined,
         p_voucher_date: undefined,
-        p_account_id: a.accountId ?? undefined,
         p_attachments: a.attachments ?? [],
         p_commission_reason: a.commissionReason.trim(),
       });

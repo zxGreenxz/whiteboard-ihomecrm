@@ -2,7 +2,7 @@ import type {MyNotificationPreferences} from '../useNotificationSettings';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const m = vi.hoisted(() => ({ rpc: vi.fn(), success: vi.fn(), warning: vi.fn(), info: vi.fn(), error: vi.fn(), invalidate: vi.fn() }));
-vi.mock('@tanstack/react-query', () => ({ useQuery: (v: unknown) => v, useMutation: (v: unknown) => v, useQueryClient: () => ({ invalidateQueries: m.invalidate }) }));
+vi.mock('@tanstack/react-query', () => ({ useQuery: (v: unknown) => v, useMutation: (v: unknown) => v, useIsMutating: () => 0, useQueryClient: () => ({ invalidateQueries: m.invalidate }) }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { rpc: m.rpc, auth:{getSession:async()=>({data:{session:{user:{id:'user-a'}}},error:null})} } }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'org-a' }) }));
 vi.mock('sonner', () => ({ toast: { success: m.success, warning: m.warning, info: m.info, error: m.error } }));

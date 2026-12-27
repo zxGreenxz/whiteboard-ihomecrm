@@ -7,6 +7,7 @@ import type {
   RoomNotesSummary,
   StalePendingVoucher,
 } from "@/lib/profitReportChecks";
+import { pendingVoucherLabel } from "@/lib/profitVerification";
 
 // =============================================================================
 // Chip cảnh báo của Báo cáo Lợi Nhuận — trình bày kết quả `computeProfitReportChecks`
@@ -117,7 +118,7 @@ function MissingDetail({
                     <span className="font-medium">{c.label}</span>
                     <span className="text-muted-foreground">: {missingText(c)}</span>
                     {c.pendingAmount > 0 && (
-                      <span className="text-muted-foreground"> · {formatCurrency(c.pendingAmount)} đang chờ duyệt</span>
+                      <span className="text-muted-foreground"> · {formatCurrency(c.pendingAmount)} chưa chi</span>
                     )}
                   </span>
                   {onCreateExpense && (
@@ -163,7 +164,7 @@ function DuplicateDetail({ checks }: { checks: ProfitReportChecksResult }) {
                   {c.vouchers.map((v) => (
                     <li key={v.voucherId}>
                       {v.voucherName || "Phiếu không tên"} · {fmtDay(v.voucherDate)} · {formatCurrency(v.amount)}
-                      {v.pending ? " · chờ duyệt" : ""}
+                      {v.pending ? " · chưa chi" : ""}
                     </li>
                   ))}
                 </ul>
@@ -181,8 +182,8 @@ function StaleDetail({ checks }: { checks: ProfitReportChecksResult }) {
   return (
     <div>
       <SectionTitle
-        title={`Phiếu chờ duyệt quá ${s.thresholdDays} ngày`}
-        hint="Các phiếu này đang được cộng vào tổng tháng dù chưa ai duyệt — duyệt hoặc huỷ để số liệu chắc chắn."
+        title={`Phiếu ${pendingVoucherLabel(s)} quá ${s.thresholdDays} ngày`}
+        hint="Tổng tháng đang cộng các phiếu này nhưng số chốt lợi nhuận chưa tính — xử lý hoặc huỷ trước khi chốt."
       />
       <ul className="divide-y">
         {s.vouchers.map((v: StalePendingVoucher) => (
@@ -243,7 +244,7 @@ const buildChips = (
         key: "stale",
         tone: "yellow",
         section: "stale",
-        text: `Chờ duyệt quá ${s.thresholdDays} ngày: ${s.count} phiếu · ${fmtShortVnd(s.income + s.expense)}`,
+        text: `${s.count} phiếu ${pendingVoucherLabel(s)} quá ${s.thresholdDays} ngày · ${fmtShortVnd(s.income + s.expense)}`,
       });
     }
   }

@@ -140,6 +140,25 @@ describe('Old sheet / Quick / embedded Excel with real query and mutation hooks'
 
   // Đợt 4 «Tải nhẹ» (25/11/2026): bảng nội bộ đọc lại 30 giây một lần thay vì 5 giây.
   const inventoryReads = () => m.rpc.mock.calls.filter(([name]) => name === 'get_sale_room_inventory_v1').length;
+  it('bảng Nhanh chỉ tải lại kho một lần sau lưu, vẫn hiển thị giá vừa đọc từ máy chủ', async () => {
+    render(<SaleRoomWorkspace />, { wrapper: wrapper(client()) });
+    fireEvent.click(await screen.findByRole('button', { name: 'Chi tiết Nhà đồng bộ · 101' }));
+    expect(inventoryReads()).toBe(1);
+    fireEvent.change(screen.getByLabelText('Giá niêm yết (đ/tháng)'), { target: { value: '4200000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+    await screen.findByText('Đã lưu Nhà đồng bộ · 101.');
+    fireEvent.click(await screen.findByRole('button', { name: 'Chi tiết Nhà đồng bộ · 101' }));
+    expect(screen.getByLabelText('Giá niêm yết (đ/tháng)')).toHaveProperty('value', '4200000');
+    expect(inventoryReads()).toBe(2);
+  });
+
+  it('bảng Excel và bộ lưu dùng chung một lượt theo dõi dữ liệu phòng', async () => {
+    const cache = client();
+    render(<DisplaySettingsTab />, { wrapper: wrapper(cache) });
+    await priceField(false);
+    expect(cache.getQueryCache().find({ queryKey: ['sale-room-inventory', ORG, ACTOR] })?.getObserversCount()).toBe(1);
+  });
+
   it('cache khác tự đọc thay đổi sau chu kỳ 30 giây khi tab đang hiển thị, không đọc lại ở mốc 5 giây cũ', async () => {
     vi.useFakeTimers();
     const view = renderHook(useSaleRoomInventory, { wrapper: wrapper(client()) });
@@ -211,12 +230,15 @@ describe('Old sheet / Quick / embedded Excel with real query and mutation hooks'
     lostAck = true;
     render(<SaleRoomWorkspace />, { wrapper: wrapper(client()) });
     fireEvent.click(await screen.findByRole('button', { name: 'Chi tiết Nhà đồng bộ · 101' }));
+    expect(inventoryReads()).toBe(1);
     fireEvent.change(screen.getByLabelText('Giá niêm yết (đ/tháng)'), { target: { value: '4600000' } });
     fireEvent.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
     await screen.findByRole('button', { name: 'Đối chiếu lần lưu' });
+    expect(inventoryReads()).toBe(2);
     expect(stored.rent_price).toBe(4_600_000); denyWrites = true;
     fireEvent.click(screen.getByRole('button', { name: 'Đối chiếu lần lưu' }));
     await screen.findByText('Bạn không còn quyền thực hiện thay đổi này ở tòa đã chọn.');
+    expect(inventoryReads()).toBe(3);
     expect(screen.getByRole('button', { name: 'Đối chiếu lần lưu' })).toBeTruthy();
     expect(screen.getByLabelText('Giá niêm yết (đ/tháng)').closest('fieldset')).toHaveProperty('disabled', true);
     expect(receipts.size).toBe(1); expect(version).toBe(2);

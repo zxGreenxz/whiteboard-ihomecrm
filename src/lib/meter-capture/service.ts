@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { addDaysISO } from '@/lib/vnDate';
+import { pickLatestReading } from '@/lib/latestMeterReading';
 import { supabase } from '@/integrations/supabase/client';
 import { uploadFileDetailed } from '@/lib/storage';
 import { confirmedInvoiceReceipt } from '@/lib/invoiceFeedback';
@@ -77,7 +79,7 @@ export async function submitMeterCapture(input: SubmitMeterCaptureInput): Promis
   }
   await uploadFileDetailed(started.bucket, started.uploadPath, file, {
     imagePolicy: 'meter-original', maxBytes: 100 * 1024 * 1024,
-    resilient: onProgress ? { onProgress: (progress) => onProgress(progress.total ? progress.loaded / progress.total * 100 : 0) } : {},
+    resilient: onProgress ? { onProgress: (progress) => onProgress(progress.total ? Math.min(99, progress.loaded / progress.total * 100) : 0) } : {},
   });
   const done = z.object({ capture: meterCaptureSchema }).parse(await gateway({ action: 'finalize', organizationId: orgId, captureId: started.capture.id }));
   if (!done.capture.mediaReceived || !receiptMatches(done.capture)) throw new Error('Chưa xác minh được ảnh trên máy chủ; vẫn giữ bản trên điện thoại.');
@@ -96,7 +98,7 @@ export async function saveMeterCaptureProfile(input: SaveMeterCaptureProfileInpu
   const { orgId, referenceFile, ...profile } = input;
   const { data, error } = await supabase.auth.getUser();
   if (error || !data.user) throw error ?? new Error('Cần đăng nhập.');
-  const reference = await uploadFileDetailed('meter-capture-media', `${orgId}/profiles/${input.meterId}/${data.user.id}/${crypto.randomUUID()}`, referenceFile, { imagePolicy: 'meter-original', maxBytes: 20 * 1024 * 1024 });
+  const reference = await uploadFileDetailed('meter-capture-media', `${orgId}/profiles/${input.meterId}/${data.user.id}/${crypto.randomUUID()}`, referenceFile, { imagePolicy: 'meter-original', resilient: {}, maxBytes: 20 * 1024 * 1024 });
   return z.object({ qrText: z.string() }).parse(await call(orgId, 'profile', { ...profile, expectedVersion: input.expectedVersion ?? 0, referencePath: reference.path }));
 }
 export async function revokeMeterCaptureQr(orgId: string, meterId: string, expectedVersion: number, reason = 'Thu hồi tem đồng hồ') {
@@ -108,13 +110,20 @@ export async function rotateMeterCaptureQr(orgId: string, meterId: string, expec
 export async function resolveMeterBilling(orgId: string, input: { contractId: string; month: string; readingDate: string; purpose: 'MONTHLY' | 'MOVE_OUT' }) {
   return z.object({ meters: z.array(meterBillingSourceSchema) }).parse(await call(orgId, 'resolveBilling', input)).meters;
 }
-/** Số đầu của đồng hồ ghi tay, như trước capture: chỉ số APPROVED mới nhất; null khi chưa có. */
-export async function readLatestApprovedReading(meterId: string) {
-  const { data, error } = await supabase.from('meter_readings').select('current_reading, reading_date')
+/** Quyết toán muộn không được lấy số của kỳ sau làm số đầu cho khách cũ. */
+export async function readLatestApprovedReading(meterId: string, throughDate: string, contractId: string) {
+  const day = z.iso.date().parse(throughDate);
+  const next = addDaysISO(day, 1);
+  // Hoá đơn Excel có ngày chỉ số cuối tháng dù đã chốt đầu tháng. Giữ lần chốt đó
+  // nếu đã ghi vào ngày trả hoặc sớm hơn, không lấy lần ghi muộn của khách kế tiếp.
+  const alreadyRecorded = `and(created_at.lt.${next}T00:00:00+07:00,or(contract_id.is.null,contract_id.eq.${uuid.parse(contractId)}))`;
+  const { data, error } = await supabase.from('meter_readings').select('id, current_reading, reading_date, created_at')
     .eq('meter_id', uuid.parse(meterId)).eq('status', 'APPROVED').is('deleted_at', null)
-    .order('reading_date', { ascending: false }).order('created_at', { ascending: false }).limit(1);
+    .or(`reading_date.lte.${day},${alreadyRecorded}`)
+    .order('reading_date', { ascending: false }).order('created_at', { ascending: false })
+    .order('id', { ascending: false }).limit(50);
   if (error) throw error;
-  const row = data?.[0];
+  const row = pickLatestReading(data ?? []);
   const value = Number(row?.current_reading);
   return row && Number.isFinite(value) ? { value, readingDate: String(row.reading_date) } : null;
 }

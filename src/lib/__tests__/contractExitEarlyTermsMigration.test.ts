@@ -224,6 +224,10 @@ beforeAll(async () => {
   // lại get_sale_room_inventory_v1 theo công ty — khối exit_hold phải còn nguyên ở cả hai.
   await db.exec(`ALTER TABLE public.public_room_settings ADD COLUMN IF NOT EXISTS organization_id uuid;
     ALTER TABLE public.hotlines ADD COLUMN IF NOT EXISTS organization_id uuid;
+    -- Bản sống của bảng Sale đọc thêm phí dịch vụ theo công ty, thang máy và bậc môi giới (ảnh phòng trống).
+    ALTER TABLE public.services ADD COLUMN IF NOT EXISTS organization_id uuid, ADD COLUMN IF NOT EXISTS fee_type text;
+    ALTER TABLE public.building_services ADD COLUMN IF NOT EXISTS organization_id uuid;
+    ALTER TABLE public.buildings ADD COLUMN IF NOT EXISTS has_elevator boolean, ADD COLUMN IF NOT EXISTS commission_tiers jsonb;
     CREATE FUNCTION app_private.authorized_scope_v3(p_permission_key text, p_org uuid)
       RETURNS TABLE(org_wide boolean, building_ids uuid[], cashbook_ids uuid[]) LANGUAGE sql STABLE AS $$ SELECT true, '{}'::uuid[], '{}'::uuid[] $$;
     -- Sale đợt 3 (20261125165113) thêm khoá deposit_hold vào hai reader sống. Test này đo khối exit_hold, không đo cọc giữ

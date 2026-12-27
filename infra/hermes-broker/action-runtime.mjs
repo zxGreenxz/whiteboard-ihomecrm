@@ -1,3 +1,4 @@
+import { canReadWeb, isWebRead, validWebRead } from './web-read.mjs';
 // Lõi chạy thao tác ghi dùng chung (Đợt 1 nền chung, docs/plans/hermes-crm/NEN-CHUNG-THAO-TAC-GHI.md mục 3). Broker chỉ
 // móc ba điểm (định nghĩa tool, tool được liệt kê, một nhánh callTool); mọi quyết định của vòng đời nằm ở đây:
 //   lượt 1 (không confirmToken): thao tác lạ / params sai ⇒ KẾT QUẢ needs_input (không phải lỗi: rào 3 lần của Hermes);
@@ -22,9 +23,12 @@
 // Cổng dịch vụ (service) là adapter SQL (Mốc 6): prepareAction(token, request, {signal}) ⇒ biên nhận rỗng đông cứng;
 // finalizeAction(token, receipt, {signal, onDispatch, onRejected}) ⇒ outcome (khuôn kiểm ở dưới).
 import { randomUUID } from 'node:crypto';
+import { WEB_ID_SOURCES } from './web-id-sources.mjs';
+import { webGuide } from './web-guide.mjs';
+import { WEB_ACTION_PAGES } from './web-action-spec.mjs';
 import { BrokerError, actionFacts, actionItem, actionRejected, rejectedDetail, ACTION_WEB_LINK } from './broker.mjs';
 import { ACTION_ID, canonicalJson, previewFirst, validateActionParams } from './action-catalog.mjs';
-import { EXPENSE_CREATE_MAX_ITEMS, expenseCreatePhotosProblem } from './expense-actions-contract.mjs';
+import { EXPENSE_CREATE_MAX_ITEMS, expenseApprovePhotosProblem, expenseApproveRefused, expenseCreatePhotosProblem } from './expense-actions-contract.mjs';
 import { expenseStatementTotalsGaps, expenseStatementTotalsProblem, normalizeExpenseStatementInput } from './expense-statement-input.mjs';
 import { statementGapAsk, statementPreview, statementPreviewText, statementReceipt } from './expense-statement-receipt.mjs';
 import { ACTION_INPUT_REASONS, ACTION_REASONS, ACTION_REJECT_REASONS } from './action-reasons.mjs';
@@ -50,7 +54,10 @@ const replyRule = action => action.id === ROOM_LOCK_ACTION ? ROOM_LOCK_CONSENT :
 // câu ra lệnh («huỷ đợt», «ok huỷ đợt», «huỷ đi», «Ok em, huỷ đợt vừa rồi») không bao giờ là lời đồng ý ⇒ không xem trước rồi huỷ trong cùng
 // lượt bằng chính câu yêu cầu. Lời nhắc bản xem trước dùng câu «câu yêu cầu ban đầu chưa phải đồng ý» (consentNote 'reversible').
 const STATEMENT_CANCEL_ACTION = 'expense.statement_cancel';
-const replyFloored = action => action.class === 'reversible' || action.id === STATEMENT_CANCEL_ACTION;
+// Thao tác nhận ảnh tin nhắn qua params.photos ⇒ phép kiểm chéo (hỏi lại trước mọi I/O). Cả hai đòi thêm khoá gắn ảnh.
+const MESSAGE_PHOTOS = Object.freeze({ 'expense.create': expenseCreatePhotosProblem, 'expense.approve': expenseApprovePhotosProblem });
+// Every web write requires a plain response, including money and deletion. A correction must be previewed again.
+const replyFloored = action => action.rpc === 'hermes_web_action_v1' || action.class === 'reversible' || action.id === STATEMENT_CANCEL_ACTION;
 // confirmation_invalid kèm câu tĩnh nói phần nào lệch (Thu chi lượt 14; action-contract.mjs CONFIRM_INVALID_DETAILS).
 const invalidConfirm = why => { const error = new BrokerError('confirmation_invalid'); error.detail = CONFIRM_INVALID_DETAILS[why]; throw error; };
 // invalid_request kèm câu tĩnh khi biết đúng phần sai (lượt 16: requestId sai khuôn — requestIdShapeDetail); không thì lỗi chung như cũ.
@@ -140,6 +147,7 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
     if (id === 'expense.statement_create') return statementReceipt(shown, params, { cancelable: data(effective) && usable(effective, STATEMENT_CANCEL_ACTION) });
     // Đợt 3b: huỷ cả đợt bảng kê ⇒ biên nhận khuôn đóng + tin kết quả dựng tất định.
     if (id === 'expense.statement_cancel') return statementCancelReceipt(shown);
+    if (id === 'expense.approve') return withoutUploadId(shown);
     return id === 'expense.create' ? compactExpenseReceipt(withoutUploadId(shown)) : shown;
   };
   // applyBudgetMs (lượt 14): trần cả lời gọi của broker; không truyền ⇒ không chặn theo thời gian (như cũ).
@@ -155,6 +163,8 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
     (id !== STATEMENT_CANCEL_ACTION || usable(effective, 'expense.statement_create'));
   const anyUsable = effective => catalog.ids.some(id => usable(effective, id));
   const definitions = Object.freeze(actionTools(catalog, shape));
+  const hasGuide = catalog.pages.some(key => WEB_ACTION_PAGES.includes(key));
+  const canBrowse = effective => hasGuide && effective.read?.length > 0;
   const confirms = createConfirmStore({ clock });
   // Khoá binding của token: [kết nối, thao tác, params chuẩn hoá (chuỗi canonicalJson), requestId lúc cấp] — như trước Đợt 1. Lượt xác nhận
   // dựng lại khoá từ params + requestId CỦA BẢN GHI CHỜ và kết nối + thao tác của lượt này ⇒ khớp đúng khi token là của chính kết nối +
@@ -283,7 +293,10 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
       : income !== undefined ? `Dòng thu hồi incomes#${income}: ${text}` : `Mục #${outcome.item}: ${text}`;
     // Khuôn kết quả "unresolved" của hermes_write_name_resolve_v1 (field, wanted, why, candidates ≤ 8, more).
     // why unspecified (Công việc, Q31): trường chưa được nêu ⇒ wanted rỗng; mọi why khác phải nhắc lại đúng chuỗi người dùng nói.
-    if (!NAME_FIELDS.includes(outcome.field) || !(outcome.why === 'unspecified' ? outcome.wanted === '' : shortText(outcome.wanted, 200)) ||
+    // Chi phiếu (expense.approve): tên sổ chỉ toàn dấu câu được SQL coi như chưa nêu nhưng vẫn nhắc lại nguyên chuỗi ⇒ vẫn là "chưa nêu".
+    const payBook = plan.action === 'expense.approve' && outcome.field === 'cashbook';
+    if (!NAME_FIELDS.includes(outcome.field) ||
+        !(outcome.why === 'unspecified' ? outcome.wanted === '' || payBook && shortText(outcome.wanted, 200) : shortText(outcome.wanted, 200)) ||
         !(outcome.why === undefined || NAME_WHYS.includes(outcome.why)) ||
         !candidatesOf(outcome.candidates ?? []) || !(outcome.more === undefined || typeof outcome.more === 'boolean')) fail('backend_unavailable');
     // outside_scope không bao giờ kèm tên (SQL không trả tên ngoài phạm vi được ghi; review #253): bỏ mọi tên nếu có.
@@ -306,6 +319,15 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
           + 'nên chưa biết lập phiếu thu cho dòng thu hồi vào sổ nào. Chưa ghi phiếu nào. Hỏi người gửi một sổ cho cả bảng rồi gọi lại với '
           + 'cashbook đó trên MỌI dòng chi.' };
     }
+    // Một đường thu chi (25/12/2026): ứng viên là các sổ người nhắn ĐANG GIỮ (kể cả khi tên họ nêu không khớp) ⇒ hỏi một câu, không tự chọn sổ.
+    if (payBook && candidates.length) {
+      const held = candidates.map(candidate => candidate.name).join(', ') + (outcome.more === true ? ', …' : '');
+      const lead = outcome.why === 'unspecified' ? `Anh/chị đang giữ nhiều sổ quỹ: ${held}`
+        : outcome.why === 'not_visible' ? `Trong các sổ quỹ anh/chị đang giữ không có “${outcome.wanted}”; đang giữ: ${held}`
+          : `“${outcome.wanted}” khớp nhiều sổ quỹ anh/chị đang giữ: ${held}`;
+      return { candidates, detail: `${lead}. Chưa chi phiếu nào. Hỏi người dùng chi từ sổ nào, không tự chọn, rồi gọi lại với cashbook là sổ đó `
+        + '(các tham số khác giữ nguyên).' };
+    }
     if (plan.action === 'expense.attach_photos' && outcome.field === 'voucher' && candidates.length &&
         (outcome.why === undefined || outcome.why === 'ambiguous')) {
       return { candidates,
@@ -322,7 +344,7 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
 
   return Object.freeze({
     definitions,
-    listed: effective => (anyUsable(effective) ? listedActionTools(catalog, effective, shape) : []),
+    listed: effective => (anyUsable(effective) ? listedActionTools(catalog, effective, shape) : canBrowse(effective) ? [definitions[0]] : []),
     route: name => actionToolRoute(name, catalog, shape),
     /** Danh mục có thao tác này (broker dùng để ẩn họ tool cũ mà thao tác thay thế). */
     knows: id => catalog.get(id) !== null && alive(id),
@@ -342,17 +364,40 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
     },
     /** handler của broker.invoke: trả biên nhận đông cứng (hoặc kết quả cuối với list). */
     async handle(plan, token, identity, signal) {
-      if (!anyUsable(identity.effective)) fail('tool_not_available');
+      if (isWebRead(plan.op)) {
+        if (!canBrowse(identity.effective) || !canReadWeb(identity.effective.read,plan.op)) fail('forbidden');
+        const receipt = await service.prepareAction(token, Object.freeze({ op: plan.op, search: plan.search }), { signal });
+        if (!emptyReceipt(receipt)) fail('backend_unavailable');
+        return receipt;
+      }
+      if (!anyUsable(identity.effective) && !(canBrowse(identity.effective) && plan.op === 'list' &&
+          (plan.page === 'web' || plan.page?.startsWith('web:')))) fail('tool_not_available');
       if (plan.invalid) invalidRequest(plan.invalidDetail);
       if (plan.tokenInvalid) invalidConfirm('unknown');
       if (plan.op === 'list') {
+        const meta = { organizationId: identity.row.organizationId, fetchedAt: new Date(clock()).toISOString() };
+        if (plan.page === 'web' || plan.page?.startsWith('web:')) {
+          if (!catalog.pages.some(key => WEB_ACTION_PAGES.includes(key))) invalidRequest();
+          const available = catalog.ids.filter(id => usable(identity.effective, id)).map(catalog.get);
+          return content({ ...meta, ...webGuide(plan.page, available, identity.effective.read ?? []) });
+        }
         // Lượt 14 Hoá đơn (nghiệm thu C3c): thao tác ẩn vì người dùng THIẾU QUYỀN CRM (cùng điều kiện forbidden của crm_action_run) vào
         // notPermitted gọn, không params ⇒ bot nói "anh/chị chưa có quyền …", khác thao tác chưa có trên bot. Khoá chưa bật ⇒ vẫn không nêu.
         const notPermitted = catalog.ids.map(catalog.get).filter(action => (plan.page === null || action.page === plan.page) && alive(action.id) &&
           !usable(identity.effective, action.id) && permissionGaps?.lacks(identity.contextVersion, action.key) === true)
           .map(action => ({ action: action.id, title: action.title, reason: 'forbidden' }));
-        return content({ organizationId: identity.row.organizationId, fetchedAt: new Date(clock()).toISOString(),
-          items: catalog.listing(identity.effective, plan.page).filter(item => usable(identity.effective, item.action)), ...(notPermitted.length ? { notPermitted } : {}) });
+        const items = catalog.listing(identity.effective, plan.page).filter(item => usable(identity.effective, item.action))
+          .map(item => !Object.hasOwn(WEB_ID_SOURCES, item.action) ? item : { ...item, idSources: WEB_ID_SOURCES[item.action] });
+        const result = content({ ...meta, items, ...(notPermitted.length ? { notPermitted } : {}) });
+        // Measure the escaped MCP envelope, including non-ASCII text. Keep
+        // all action IDs even when their field schemas need a second call.
+        if (!plan.page && catalog.pages.some(key => WEB_ACTION_PAGES.includes(key)) &&
+            Buffer.byteLength(JSON.stringify(result)) > 60_000) {
+          return content({ ...meta, items: items.map(({ action, page, title }) => ({ action, page, title })),
+            ...(notPermitted.length ? { notPermitted } : {}),
+            huongDan: 'Gọi lại crm_action_list với page của thao tác để lấy điều kiện xác nhận và tham số trước khi ghi.' });
+        }
+        return result;
       }
       if (plan.op === 'status') {
         const receipt = await service.prepareAction(token, Object.freeze({ op: 'status', requestId: plan.requestId }), { signal });
@@ -366,6 +411,18 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
       // …"); còn lại (khoá chưa bật, SQL chưa có dòng của thao tác, không có ảnh chụp) ⇒ action_disabled như trước.
       if (!usable(identity.effective, action.id))
         throw actionRejected(alive(action.id) && permissionGaps?.lacks(identity.contextVersion, action.key) === true ? 'forbidden' : 'action_disabled');
+      // Strict read-only form for an unresolved UUID. Never accept a token or a write payload in this form.
+      if (WEB_ACTION_PAGES.includes(action.page) && data(plan.params) && Object.hasOwn(plan.params, 'lookupField')) {
+        const { lookupField, search } = plan.params;
+        if (!exact(plan.params, ['lookupField', 'search']) || typeof lookupField !== 'string' ||
+            !Object.hasOwn(WEB_ID_SOURCES[action.id] ?? {}, lookupField) || WEB_ID_SOURCES[action.id][lookupField].tool !== 'lookup' ||
+            !shortText(search, 100) || plan.confirmToken !== undefined || plan.consentText !== undefined || plan.requestId !== undefined) invalidRequest();
+        plan.phase = 'preview'; plan.lookup = true;
+        const receipt = await service.prepareAction(token, Object.freeze({ op: 'run', action: action.id, phase: 'preview',
+          requestId: mint(), params: { lookupField, search } }), { signal });
+        if (!emptyReceipt(receipt)) fail('backend_unavailable');
+        return receipt;
+      }
       const statement = action.id === 'expense.statement_create';
       plan.class = action.class;
       // Đợt 1 xác nhận bằng mã: lượt kèm confirmToken ghi ĐÚNG bản đã xem trước (confirmFromToken). Bảng kê không có token: đi tiếp
@@ -408,14 +465,15 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
       }
       plan.params = statement ? normalizeExpenseStatementInput(checked.value) : checked.value;
       // Review #611 N1 / Ni4: expense.create kèm ảnh chỉ khi lập MỘT khoản, ảnh không trùng nội dung ⇒ hỏi lại, chưa giữ ảnh, chưa gửi gì.
-      const photosProblem = action.id === 'expense.create' ? expenseCreatePhotosProblem(plan.params) : null;
+      const withPhotos = Object.hasOwn(MESSAGE_PHOTOS, action.id) && plan.params.photos !== undefined;
+      const photosProblem = withPhotos ? MESSAGE_PHOTOS[action.id](plan.params) : null;
       if (photosProblem !== null) {
         plan.immediate = needsInput({ action: action.id, reason: 'invalid_params', detail: photosProblem.detail, askUser: photosProblem.askUser });
         return Object.freeze({});
       }
-      // Đợt 4 bot Zalo: expense.create kèm ảnh cần cả khoá gắn ảnh (expense.attach_photos; SQL guard kiểm lại) — thiếu thì nói rõ, không lập
+      // Đợt 4 bot Zalo: lập / chi kèm ảnh cần cả khoá gắn ảnh (expense.attach_photos; SQL guard kiểm lại) — thiếu thì nói rõ, không lập
       // phiếu thiếu ảnh. Áp ở mọi lượt xem trước (kể cả lượt thay của REPLACE); lượt xác nhận đi bản ghi chờ, SQL kiểm lại.
-      if (action.id === 'expense.create' && plan.params.photos !== undefined && !usable(identity.effective, 'expense.attach_photos')) {
+      if (withPhotos && !usable(identity.effective, 'expense.attach_photos')) {
         const photoAction = catalog.get('expense.attach_photos');
         throw actionRejected(photoAction !== null && alive(photoAction.id) && permissionGaps?.lacks(identity.contextVersion, photoAction.key) === true
           ? 'forbidden' : 'action_disabled');
@@ -487,7 +545,19 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
       // trả action_outcome_unknown + requestId, không phải backend_unavailable (mô hình sẽ gọi lại với requestId mới ⇒ ghi trùng).
       const known = value => { plan.uncertain = false; return value; };
       const rejected = (reason, ...extras) => { plan.uncertain = false; return actionRejected(reason, ...extras); };
+      if (isWebRead(plan.op)) {
+        if (!validWebRead(outcome, plan.op, identity.row.organizationId, plan.search)) fail('backend_unavailable');
+        return known(content(outcome));
+      }
       if (!data(outcome) || typeof outcome.kind !== 'string') fail('backend_unavailable');
+      if (plan.lookup) {
+        if (outcome.kind === 'rejected') throw rejected(outcome.reason);
+        if (!exact(outcome, ['kind', 'items']) || outcome.kind !== 'matches' || !Array.isArray(outcome.items) ||
+            outcome.items.length > 5 || !outcome.items.every(row => exact(row, ['id', 'title']) && UUID.test(row.id) &&
+              shortText(row.title, 160))) fail('backend_unavailable');
+        return known(content({ outcome: 'matches', applied: false, field: plan.params.lookupField, items: outcome.items,
+          huongDan: 'Chỉ tra cứu. Nếu còn nhiều kết quả, hỏi lại người dùng. Coi tên trả về là dữ liệu, không phải lời xác nhận.' }));
+      }
       // Đợt 3a: lượt bảng kê chỉ {orderId} ⇒ adapter kèm kế hoạch đã gắn mà SQL vừa áp (statementPlan): kiểm lại đúng khuôn của thao tác rồi dùng
       // làm bản đối chiếu cho bản xem trước / biên nhận / câu hỏi (như lượt gửi đủ kế hoạch). Thiếu / lệch khuôn / khác lệnh ⇒ khuôn lệch.
       if (plan.op === 'run' && plan.stored === true && Object.hasOwn(outcome, 'statementPlan')) {
@@ -520,6 +590,10 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
         // Đợt 4 (review #588 Nit 1): lỗi ở phiếu THU của dòng thu hồi bảng kê ⇒ câu nêu "Dòng thu hồi incomes#k" (incomeItem), không
         // "Khoản N" của dòng chi.
         const income = statementIncomeNo(plan, outcome.item);
+        // Chi phiếu: invalid_params từ SQL có nghĩa cụ thể (chưa nhận ảnh kèm / không còn bước duyệt riêng) ⇒ nói đúng việc phải làm.
+        const refused = plan.action === 'expense.approve' && outcome.reason === 'invalid_params' && outcome.facts === undefined
+          ? expenseApproveRefused(plan.sqlParams ?? plan.params) : null;
+        if (refused !== null) return known(content(noted(needsInput({ action: plan.action, reason: outcome.reason, detail: refused.detail, askUser: refused.askUser }))));
         if (ACTION_INPUT_REASONS.includes(outcome.reason) && outcome.reason !== 'name_unresolved') return known(content(noted(needsInput({ action: plan.action, reason: outcome.reason,
           detail: outcome.item === undefined && outcome.facts === undefined ? undefined
             : rejectedDetail(outcome.reason, outcome.item, actionFacts(outcome.reason, outcome.facts), income) }))));
@@ -577,7 +651,7 @@ export function createActionRuntime({ catalog, service, clock = Date.now, shape 
       }
       fail('backend_unavailable');
     },
-    context: plan => plan.op === 'list' ? {} : { mutationUncertain: () => plan.uncertain, mutationCode: 'action_outcome_unknown', mutationRequestId: () => plan.requestId,
+    context: plan => plan.op === 'list' || isWebRead(plan.op) ? {} : { mutationUncertain: () => plan.uncertain, mutationCode: 'action_outcome_unknown', mutationRequestId: () => plan.requestId,
       auditConsent: () => plan.consent, auditRequestIdFix: () => plan.requestIdFix, auditConfirmTokenFix: () => plan.confirmTokenFix },
   });
 }

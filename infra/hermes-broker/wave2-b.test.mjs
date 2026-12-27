@@ -36,6 +36,7 @@ let shared;
 before(async () => { shared = await sharedW2b(); });
 after(async () => { await shared?.close(); });
 const inCase = work => shared.isolated(work);
+const grantPercent = db => db.exec("INSERT INTO public.fixture_acl(permission,allowed,org_wide) VALUES('shareholder_profit.view_percent',true,true)");
 const code = expected => error => error.code === expected;
 const sorted = values => [...values].sort();
 const stripComments = sql => sql.replace(/--[^\n]*/g, '');
@@ -197,9 +198,12 @@ test('B1 sổ quỹ theo ngày = RPC web cashbook_opening_balance + cashflow_by_
   assert.ok(value.items.every(row => row.buildingId === null) && value.items.length === 12, 'một chuỗi buildingId null');
   value = await all(env, 'cashbook_daily', { ...range, buildingId: OTHER_BUILDING });
   assert.deepEqual([value.summary.totalIncome, value.summary.totalExpense, value.items[0].buildingId], ['0', '300000.00', OTHER_BUILDING], 'buildingId thu hẹp về một toà');
-  // Sổ người khác: không nhìn thấy (RLS) ⇒ 42501; được giao giữ sổ ⇒ có, như web.
+  // Sổ người khác: không nhìn thấy (RLS) ⇒ 42501; chỉ biết sổ ⇒ cũng 42501 và "Tất cả" không cộng sổ đó; giữ sổ ⇒ có.
   await assert.rejects(run(env, 'cashbook_daily', { ...range, cashbookId: FOREIGN_CASHBOOK }), code('42501'));
-  await db.exec(`INSERT INTO public.cashbook_possession_bindings(organization_id,cashbook_id,membership_id,possession_kind) VALUES('${ORG}','${FOREIGN_CASHBOOK}','${USER}','OPERATOR')`);
+  await db.exec(`INSERT INTO public.cashbook_possession_bindings(organization_id,cashbook_id,membership_id,possession_kind) VALUES('${ORG}','${FOREIGN_CASHBOOK}','${USER}','KNOWER')`);
+  await assert.rejects(run(env, 'cashbook_daily', { ...range, cashbookId: FOREIGN_CASHBOOK }), code('42501'));
+  assert.equal((await all(env, 'cashbook_daily', range)).summary.totalIncome, '1300000.00', '"Tất cả" bỏ sổ chỉ biết, không báo lỗi cả báo cáo');
+  await db.exec(`UPDATE public.cashbook_possession_bindings SET possession_kind='CUSTODIAN' WHERE cashbook_id='${FOREIGN_CASHBOOK}'`);
   value = await all(env, 'cashbook_daily', { ...range, cashbookId: FOREIGN_CASHBOOK });
   assert.deepEqual([value.summary.cashbookId, value.summary.totalIncome], [FOREIGN_CASHBOOK, '700000.00']);
   assert.equal((await all(env, 'cashbook_daily', range)).summary.totalIncome, '2000000.00', '"Tất cả" gồm sổ được giữ');
@@ -263,6 +267,7 @@ test('B3 sổ quỹ = hàm dùng chung cashbook_list_v1 dưới RLS: sổ nhìn 
   assert.deepEqual((await all(env, 'cashbooks', { query: 'nh01' })).items.map(row => row.code), ['NH01']);
   // Công ty chạy đọc chuẩn (CANONICAL): tồn chỉ cho người giữ sổ (CUSTODIAN) như list_cashbook_visibility_v2.
   await db.exec(`INSERT INTO app_private.server_feature_flags(feature_key,mode) VALUES('income_expense.read_semantics.v2','ON')`);
+  await db.exec('DELETE FROM public.cashbook_possession_bindings');
   value = await all(env, 'cashbooks');
   assert.ok(value.items.every(row => row.balanceVisible === false && row.initialAmount === null && row.currentAmount === null));
   await db.exec(`INSERT INTO public.cashbook_possession_bindings(organization_id,cashbook_id,membership_id,possession_kind) VALUES('${ORG}','${OWNER_BOOK}','${USER}','CUSTODIAN')`);
@@ -273,12 +278,12 @@ test('B3 sổ quỹ = hàm dùng chung cashbook_list_v1 dưới RLS: sổ nhìn 
   await assert.rejects(web(env, 'SELECT count(*) FROM public.cashbook_list_v1($1::uuid)', [ORG]), code('42501'));
 }));
 
-test('B4 chốt sổ: web list_cashbook_closings_v1 lộ chênh lệch MỌI sổ cho mọi thành viên; Hermes chỉ sổ người hỏi nhìn thấy', { timeout: 120000 }, () => inCase(async env => {
+test('B4 chốt sổ: Hermes = web list_cashbook_closings_v1 trong các sổ người hỏi mở được; người chỉ biết sổ không thấy số đếm trừ lần chốt mình là một bên', { timeout: 120000 }, () => inCase(async env => {
   const { db } = env;
   await grantRead(db, ['cashbooks.view'], { orgWide: true });
   await orgOverlay(db);
   const webAll = await web(env, 'public.list_cashbook_closings_v1(NULL)');
-  assert.deepEqual(sorted(webAll.closures.map(row => row.cashbook_id)), sorted([CASHBOOK, FOREIGN_CASHBOOK]), 'web: lộ sổ người khác (lỗ hổng ghi nhận)');
+  assert.deepEqual(sorted(webAll.closures.map(row => row.cashbook_id)), sorted([CASHBOOK, FOREIGN_CASHBOOK]), 'web: sổ mình giữ, và sổ mình đã ký nhận');
   const value = await all(env, 'cashbook_closings');
   assert.deepEqual(value.items.map(row => [row.state, row.cashbookId, row.difference, row.mineToConfirm]),
     [['PENDING', CASHBOOK, '-10000.00', true], ['CONFIRMED', CASHBOOK, '-10000.00', false]]);
@@ -288,6 +293,12 @@ test('B4 chốt sổ: web list_cashbook_closings_v1 lộ chênh lệch MỌI s�
   assert.equal(value.items[0].note, 'thiếu 10k');
   assert.deepEqual((await all(env, 'cashbook_closings', { status: 'CONFIRMED' })).items.map(row => row.state), ['CONFIRMED']);
   assert.deepEqual((await all(env, 'cashbook_closings', { cashbookId: FOREIGN_CASHBOOK })).items, [], 'sổ không nhìn thấy: không biên bản nào');
+  // Biết sổ (KNOWER): mở được sổ nhưng chỉ thấy biên bản chính mình ký, không thấy đề nghị giữa hai người khác.
+  await db.exec(`INSERT INTO public.cashbook_possession_bindings(organization_id,cashbook_id,membership_id,possession_kind) VALUES('${ORG}','${FOREIGN_CASHBOOK}','${USER}','KNOWER')`);
+  const known = async () => (await all(env, 'cashbook_closings', { cashbookId: FOREIGN_CASHBOOK })).items.map(row => row.state);
+  assert.deepEqual(await known(), ['CONFIRMED']);
+  await db.exec(`UPDATE app_private.cashbook_closures SET confirmed_by='${OTHER_USER}' WHERE cashbook_id='${FOREIGN_CASHBOOK}'`);
+  assert.deepEqual(await known(), [], 'không phải bên nào: không số đếm');
   await db.exec(`INSERT INTO public.fixture_company_owners VALUES('${ORG}','${USER}')`);
   assert.equal((await all(env, 'cashbook_closings')).items.length, 4, 'chủ công ty thấy mọi sổ ⇒ mọi biên bản');
 }));
@@ -457,6 +468,9 @@ test('B8 Hiệu quả kinh doanh: RPC web "tất cả hoặc không" chỉ nhậ
 test('B10 cổ đông tự xem: chỉ phần của CHÍNH người hỏi trong công ty, theo toà kết nối; luỹ kế được chia/đã ứng/còn lại như ShareholderSelfView', { timeout: 120000 }, () => inCase(async env => {
   const { db } = env;
   await grantRead(db, ['reports_finance.profit_distribution'], { orgWide: true });
+  // Cổ đông thiếu quyền xem tỷ lệ: báo thiếu quyền, không trả danh sách rỗng như thể không có phần chia.
+  await assert.rejects(run(env, 'profit_my_share'), code('42501'), 'thiếu view_percent');
+  await grantPercent(db);
   let value = await all(env, 'profit_my_share');
   assert.deepEqual(value.items.map(row => [row.periodMonth, row.buildingId, row.status, row.amount, row.buildingName]),
     [['2026-09-01', BUILDING, 'LOCKED', '3000000', 'Toà A'], ['2025-10-01', BUILDING, 'LOCKED', '600000', 'Toà A']], 'kết nối chỉ toà A');
@@ -727,7 +741,7 @@ const probes = [
   { name: 'cổ đông tự xem: luỹ kế chỉ trên toà kết nối', sql: mutate([`    v_raw:=public.profit_my_share_v1(v_org,v_buildings);`, `    v_raw:=public.profit_my_share_v1(v_org,NULL);`],
     [`      SELECT COALESCE(sum((a->>'amount')::numeric),0),count(*) INTO v_a,v_n FROM jsonb_array_elements(v_raw->'allocations') a
         WHERE (a->>'building_id')::uuid=ANY(v_buildings);`, `      SELECT COALESCE(sum((a->>'amount')::numeric),0),count(*) INTO v_a,v_n FROM jsonb_array_elements(v_raw->'allocations') a;`]),
-    run: async env => { await grantRead(env.db, ['reports_finance.profit_distribution'], { orgWide: true });
+    run: async env => { await grantRead(env.db, ['reports_finance.profit_distribution'], { orgWide: true }); await grantPercent(env.db);
       return (await all(env, 'profit_my_share')).summary.accrued !== '3600000'; } },
   { name: 'hàm dùng chung sổ quỹ: đúng một công ty', sql: mutate([`  JOIN public.accounts o ON o.id=a.id AND o.organization_id=p_organization_id`, `  JOIN public.accounts o ON o.id=a.id`]),
     run: async env => { await secondOrg(env.db); await grantRead(env.db, ['cashbooks.view'], { orgWide: true });

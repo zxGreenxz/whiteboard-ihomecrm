@@ -15,6 +15,14 @@ const BLD: BuildingDefaults = {
 };
 
 describe('classifyService', () => {
+  it('loại phí thắng tên và cách tính, gồm phí gửi xe và vệ sinh', () => {
+    expect(classifyService('Mức A', null, 'TIEN_DIEN')).toBe('electric');
+    expect(classifyService('Mức B', null, 'TIEN_NUOC')).toBe('water');
+    expect(classifyService('Mức C', null, 'TIEN_PHI_DICH_VU')).toBe('pdv');
+    expect(classifyService('Phí gửi xe', 'DON_GIA_THEO_PHONG', 'TIEN_PHI_KHAC')).toBe('other');
+    expect(classifyService('Phí vệ sinh', 'DON_GIA_THEO_PHONG', 'TIEN_VE_SINH')).toBe('other');
+    expect(classifyService('Điện 3k9')).toBe('electric');
+  });
   it('phân loại theo tên', () => {
     expect(classifyService('Điện 3K1', null)).toBe('electric');
     expect(classifyService('Điện 3k8', null)).toBe('electric');
@@ -32,6 +40,12 @@ describe('classifyService', () => {
 });
 
 describe('resolveInvoicePricing', () => {
+  it('PDV giá riêng 0 vẫn theo hợp đồng, hợp đồng chỉ có phí khác thì không tự cộng PDV', () => {
+    const monthly = { service_id: 'pdv', unit_price: 0, service: { name: 'Mức A', fee_type: 'TIEN_PHI_DICH_VU' } };
+    const parking = { service_id: 'parking', unit_price: 100_000, service: { name: 'Phí gửi xe', fee_type: 'TIEN_PHI_KHAC' } };
+    expect(resolveInvoicePricing([parking, monthly], BLD)).toMatchObject({ pdv: 0, pdvApplicable: true, pdvServiceId: 'pdv', pdvFromContract: true });
+    expect(resolveInvoicePricing([parking], BLD)).toMatchObject({ pdvApplicable: false, pdvFromContract: false });
+  });
   it('HĐ legacy (không có dịch vụ) → fallback đơn giá toà, áp cả nước & PDV', () => {
     const p = resolveInvoicePricing([], BLD);
     expect(p.hasContractServices).toBe(false);

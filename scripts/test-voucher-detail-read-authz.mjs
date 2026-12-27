@@ -101,7 +101,7 @@ const replicaTransaction = (ctx, sql) => {
 export function newVoucherReadFixture(project,organizationId,feeOwnerId) {
   const suffix = randomBytes(6).toString('hex');
   const email = 'voucher-read-'+suffix+'@example.invalid';
-  const scenarios = ['owner','possession','none','restricted','cross','zero','large','change','rounding','recipient'];
+  const scenarios = ['owner','possession','none','maker','restricted','cross','zero','large','change','rounding','recipient'];
   const fixtures = Object.fromEntries(scenarios.map(name=>[name,randomUUID()]));
   const fixtureIds = Object.values(fixtures), accountIds = [randomUUID(),randomUUID()];
   const membershipId = randomUUID(), bindingId = randomUUID();
@@ -178,9 +178,9 @@ export async function runHarness({ baseline = false, context, lease, reportPath 
           values(${lit(bindingId)},${lit(ORG)},${lit(accountIds[1])},${lit(membershipId)},'CUSTODIAN',now()-interval '2 days');
         ${Object.entries(fixtures).map(([name, id]) => {
           const org = name === 'cross' ? OTHER_ORG : ORG;
-          const account = ['none', 'recipient'].includes(name) ? 'NULL' : lit(name === 'possession' ? accountIds[1] : accountIds[0]);
+          const account = ['none', 'maker', 'recipient'].includes(name) ? 'NULL' : lit(name === 'possession' ? accountIds[1] : accountIds[0]);
           return `insert into public.income_expenses(id,user_id,code,type,name,building_id,voucher_date,total_amount,approval_status,organization_id,account_id,change_account_id,rounding_account_id,has_restricted_item,salary_staff_id)
-          values(${lit(id)},${lit(original.user_id)},${lit(`JWT-${suffix}-${name}`)},'EXPENSE',${lit(`JWT fixture ${name}`)},${lit(name === 'cross' ? otherBuilding : original.building_id)},current_date,200,'UNAPPROVED',${lit(org)},${['change','rounding'].includes(name) ? 'NULL' : account},${name === 'change' ? account : 'NULL'},${name === 'rounding' ? account : 'NULL'},${name === 'restricted'},${name === 'recipient' ? lit(actorId) : 'NULL'});
+          values(${lit(id)},${lit(name === 'maker' ? actorId : original.user_id)},${lit(`JWT-${suffix}-${name}`)},'EXPENSE',${lit(`JWT fixture ${name}`)},${lit(name === 'cross' ? otherBuilding : original.building_id)},current_date,200,'UNAPPROVED',${lit(org)},${['change','rounding'].includes(name) ? 'NULL' : account},${name === 'change' ? account : 'NULL'},${name === 'rounding' ? account : 'NULL'},${name === 'restricted'},${name === 'recipient' ? lit(actorId) : 'NULL'});
           insert into public.income_expense_items(id,income_expense_id,income_expense_type_id,quantity,unit_price,amount,organization_id,accounting_class,start_date,end_date)
           select gen_random_uuid(),${lit(id)},${lit(original.income_expense_type_id)},1,100,100,${lit(org)},${lit(original.accounting_class)},'2026-08-01','2026-08-31' from generate_series(1,${name === 'zero' ? 0 : name === 'large' ? 1001 : 2});`;
         }).join('\n')}
@@ -222,15 +222,25 @@ export async function runHarness({ baseline = false, context, lease, reportPath 
         assert.deepEqual(await get(jwt, `rooms?select=id&building_id=eq.${original.building_id}`), []);
       });
       await check('scope.no-access', () => expectDenied(fixtures.none));
-      await check('scope.creator-alone-denied', async () => {
-        replicaTransaction(ctx, `update public.income_expenses set user_id=${lit(actorId)} where id=${lit(fixtures.none)};`);
+      // 25/12: người lập đọc được cả phiếu Chưa chi. Mẫu none không bao giờ đổi chủ.
+      await check('scope.maker-without-cashbook', async () => {
+        const own = await expectComplete(fixtures.maker);
+        assert.equal(own.header.user_id, actorId);
+        assert.equal(own.header.account_id, null);
+        assert.deepEqual(idsOf(await get(jwt, `income_expense_items?select=id&income_expense_id=eq.${fixtures.maker}`)), idsOf(own.items));
         await expectDenied(fixtures.none);
       });
       await check('scope.restricted-denied', () => expectDenied(fixtures.restricted));
       await check('scope.cross-org-denied', () => expectDenied(fixtures.cross, OTHER_ORG));
       await check('scope.mixed-org-no-leak', async () => {
-        const rows = await read(jwt, [fixtures.owner, fixtures.cross, fixtures.restricted, fixtures.none]);
-        assert.deepEqual(rows.map(r => r.header.id), [fixtures.owner]);
+        const rows = await read(jwt, [fixtures.owner, fixtures.cross, fixtures.restricted, fixtures.none, fixtures.maker]);
+        assert.deepEqual(rows.map(r => r.header.id).sort(), [fixtures.owner, fixtures.maker].sort());
+        for (const row of rows) {
+          assert.equal(row.header.organization_id, ORG);
+          assert.equal(row.items_complete, true);
+          assert.equal(row.items.length, 2);
+          assert(row.items.every(item => item.income_expense_id === row.header.id && item.organization_id === ORG));
+        }
       });
       await check('scope.salary-recipient', () => expectComplete(fixtures.recipient));
       for (const kind of ['CUSTODIAN', 'OPERATOR', 'KNOWER']) {
@@ -243,10 +253,13 @@ export async function runHarness({ baseline = false, context, lease, reportPath 
       await check('scope.possession-expired-owner-remains', async () => {
         replicaTransaction(ctx, `update public.cashbook_possession_bindings set valid_to=now()-interval '1 day' where id=${lit(bindingId)};`);
         await expectDenied(fixtures.possession); await expectComplete(fixtures.owner);
+        // Cùng sổ đã hết quyền, chỉ phiếu của chính người lập được đọc.
+        replicaTransaction(ctx, `update public.income_expenses set account_id=${lit(accountIds[1])} where id=${lit(fixtures.maker)};`);
+        await expectComplete(fixtures.maker);
       });
       await check('scope.membership-inactive', async () => {
         replicaTransaction(ctx, `update public.organization_memberships set status='SUSPENDED' where id=${lit(membershipId)};`);
-        try { await expectDenied(fixtures.owner); await expectDenied(fixtures.recipient); }
+        try { await expectDenied(fixtures.owner); await expectDenied(fixtures.recipient); await expectDenied(fixtures.maker); }
         finally { replicaTransaction(ctx, `update public.organization_memberships set status='ACTIVE' where id=${lit(membershipId)};`); }
       });
       await check('scope.active-expired-membership-parent-parity', async () => {

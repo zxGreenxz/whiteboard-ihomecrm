@@ -148,12 +148,12 @@ export function parseTerminationRefundFacts(raw: Json | null | undefined): Termi
   };
 }
 
-/** Dòng đầu: nhắc chọn sổ quỹ CHỈ khi phiếu còn chờ duyệt và chưa gán sổ. */
+/** Dòng đầu: nhắc cách chi CHỈ khi phiếu chưa chi và chưa gán sổ (phiếu máy lập để trống sổ, người chi chọn). */
 export function dongDauHoanKhach(f: TerminationRefundFacts): string {
-  const canChonSo = f.voucher.approval_status === "UNAPPROVED" && !f.voucher.account_id;
+  const chuaChi = f.voucher.approval_status === "UNAPPROVED" && !f.voucher.account_id;
   return (
     "[HOÀN KHÁCH THANH LÝ] Phiếu chi hoàn khách (tiền thật)." +
-    (canChonSo ? " CHỌN SỔ QUỸ chi tiền (Sửa phiếu) rồi mới duyệt được." : "")
+    (chuaChi ? " CHƯA CHI: người giữ sổ bấm Chi, chọn sổ và thêm ảnh." : "")
   );
 }
 

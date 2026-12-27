@@ -106,7 +106,7 @@ export default function HousePoolPanel({
       setReview(null);
       setFeedback(
         result.voucher
-          ? "Đã lập một phiếu chi cho cả đợt. Phiếu đang chờ duyệt và ghi sổ."
+          ? "Đã lập một phiếu chi cho cả đợt. Phiếu đang ở Chưa chi."
           : "Đã kích hoạt quy tắc. Số kỳ-nhà vừa chuyển vào quỹ: " +
               result.imported +
               ".",

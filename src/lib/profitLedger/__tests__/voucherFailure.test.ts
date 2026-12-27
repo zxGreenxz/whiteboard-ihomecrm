@@ -27,7 +27,7 @@ describe('ledgerAwareVoucherFailure / ledgerAwareWorkflowError', () => {
     const cases: Array<[unknown, string]> = [
       [loi('55000', 'PROFIT_LEDGER_ACCOUNT_LOCKED: sai sổ'), 'Phiếu này chỉ chi được từ sổ quỹ đã chọn lúc lập.'],
       [loi('55000', 'PROFIT_LEDGER_CANCEL_ONLY: chỉ huỷ'), 'Phiếu chi theo sổ tổng chỉ bỏ được bằng nút Huỷ (ghi lý do).'],
-      [loi('55000', 'PROFIT_LEDGER_ROUTE_OFF: tắt', '{"route":"LEGACY"}'), 'Sổ tổng chưa bật — chưa duyệt hay chi phiếu này được (vẫn huỷ được).'],
+      [loi('55000', 'PROFIT_LEDGER_ROUTE_OFF: tắt', '{"route":"LEGACY"}'), 'Sổ tổng chưa bật — chưa chi phiếu này được (vẫn huỷ được).'],
       [loi('42501', 'PROFIT_LEDGER_PAYEE_SELF_POST: người nhận'), 'Người nhận tiền không tự chi khoản này — cần người giữ sổ khác chi.'],
       [loi('55000', 'PROFIT_LEDGER_SALARY_REVIEW_PENDING: còn', '{"count":2,"suggested":10}'),
         'Cổ đông còn 2 phiếu lương cần chủ xem lại phần lợi nhuận. Xác nhận phần lương trước rồi mới chi.'],

@@ -1,12 +1,13 @@
 // Tab "Tạm ứng LN" — người được chủ cấp riêng quyền tạm ứng lợi nhuận (shareholder_profit.advance_own_cashbook)
 // mà KHÔNG có tab tự xem (không có trang Báo cáo Lợi Nhuận). Chỉ: giải thích ngắn, hai con số của chính mình
 // ("Lợi nhuận chưa chi" · "Tạm ứng đang có" — R2), nút mở hộp tạm ứng cho CHÍNH MÌNH (chỉ sổ đang giữ, mọi
-// khoản chờ duyệt), các lần chủ chốt chi và các khoản mình đã lập (tự huỷ khi còn chờ).
+// khoản nằm ở Chưa chi tới khi chủ bấm Chi), các lần chủ chốt chi và các khoản mình đã lập (tự huỷ khi chưa chi).
 // Không đọc sổ tổng của cổ đông khác, không cần quyền chi lợi nhuận. Số chỉ hiện khi sổ tổng đã chạy.
 
 import { useMemo, useState } from 'react';
 import { HandCoins } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useHopPhieu } from '@/components/thu-chi/useHopPhieu';
 import { useMyPositionView } from '@/hooks/profit-ledger/useMyPositionView';
 import { useMyProfitLedger } from '@/hooks/profit-ledger/useProfitLedgerQueries';
 import type { Shareholder } from '@/hooks/useShareholders';
@@ -17,12 +18,10 @@ import {
 import {
   newestFirst, payoutStatusLabel, selfAdvanceBlockedNote, shareholderOrganizationId,
 } from '@/lib/profitLedger/selfView';
-import { cancelTargetFromMyPayout, type ProfitPayoutCancelTarget } from '@/lib/profitLedger/vouchers';
 import { formatCurrency } from '@/lib/utils';
 import { formatISODateVN } from '@/lib/vnDate';
 import { ProfitHubSlot } from '@/pages/reports/finance/ProfitHubShell';
 import { MyProfitLedgerGate } from './MyProfitLedgerGate';
-import { ProfitPayoutCancelDialog } from './ProfitPayoutCancelDialog';
 import ProfitSelfAdvanceDialog from './ProfitSelfAdvanceDialog';
 import { MyPositionError, MySettlementsCard, MySettlementsMobile } from './ShareholderSelfPosition';
 import { CARD } from './profitMobileShared';
@@ -43,14 +42,13 @@ export default function ShareholderAdvanceTab({ me, phone = false }: { me: Share
 
 const EXPLAIN = [
   'Chủ công ty cho bạn tạm ứng lợi nhuận từ sổ quỹ bạn đang giữ.',
-  'Mỗi lần ứng là một phiếu chờ duyệt. Người có đủ quyền được duyệt cả phiếu mình lập. Tiền ra khỏi sổ khi ghi chi. Phiếu còn chờ duyệt thì bạn tự huỷ được.',
-  'Tạm ứng cộng dồn. Khi chủ chốt chi lợi nhuận, tạm ứng đã duyệt được khấu trừ vào phần lợi nhuận chưa chi.',
+  'Mỗi lần ứng là một phiếu nằm ở Chưa chi. Tiền ra khỏi sổ khi chủ công ty bấm Chi. Chưa chi thì bạn tự huỷ được.',
+  'Tạm ứng cộng dồn. Khi chủ chốt chi lợi nhuận, tạm ứng đã chi được khấu trừ vào phần lợi nhuận chưa chi.',
 ];
 
 function AdvanceBody({ ledger, phone }: { ledger: MyProfitLedger; phone: boolean }) {
   const [advanceOpen, setAdvanceOpen] = useState(false);
-  const [cancelOpen, setCancelOpen] = useState(false);
-  const [cancelTarget, setCancelTarget] = useState<ProfitPayoutCancelTarget | null>(null);
+  const hop = useHopPhieu();
   const note = selfAdvanceBlockedNote(ledger.route);
   // Hai con số là số sổ tổng: chỉ đọc và hiện khi máy chủ báo sổ đã chạy (`ready`), không thì không hiện như số chính thức.
   const positionView = useMyPositionView(ledger.organization_id, { enabled: ledger.ready });
@@ -59,12 +57,7 @@ function AdvanceBody({ ledger, phone }: { ledger: MyProfitLedger; phone: boolean
   const advancePending = position ? advancePendingText(position, formatCurrency) : null;
   const cashPending = position ? settlementCashPendingText(position, formatCurrency) : null;
   const unpaidNegative = !!position && isUnpaidNegative(position);
-  const mine = useMemo(() => newestFirst(ledger.payouts.filter((p) => p.is_mine)), [ledger.payouts]);
-  const rows = mine.map((p) => ({
-    payout: p,
-    target: cancelTargetFromMyPayout(p, { organizationId: ledger.organization_id, subjectName: ledger.shareholder.name }),
-  }));
-  const openCancel = (target: ProfitPayoutCancelTarget) => { setCancelTarget(target); setCancelOpen(true); };
+  const rows = useMemo(() => newestFirst(ledger.payouts.filter((p) => p.is_mine)), [ledger.payouts]);
 
   const dialogs = (
     <>
@@ -74,7 +67,7 @@ function AdvanceBody({ ledger, phone }: { ledger: MyProfitLedger; phone: boolean
         organizationId={ledger.organization_id}
         me={{ shareholderId: ledger.shareholder.id, name: ledger.shareholder.name }}
       />
-      <ProfitPayoutCancelDialog open={cancelOpen} onOpenChange={setCancelOpen} target={cancelTarget} />
+      {hop.hop}
     </>
   );
 
@@ -117,7 +110,7 @@ function AdvanceBody({ ledger, phone }: { ledger: MyProfitLedger; phone: boolean
             <span className="text-[13.5px] font-extrabold text-[#1b1813]">Khoản bạn đã lập</span>
           </div>
           {rows.length === 0 && <p className="m-0 px-[15px] py-3.5 text-[12.5px] font-semibold text-[#8d8678]">Chưa có khoản nào.</p>}
-          {rows.map(({ payout: p, target }) => (
+          {rows.map((p) => (
             <div key={p.voucher_id} className="flex items-center gap-[11px] px-[15px] py-[11px] border-b border-[#f4f1ea] last:border-b-0">
               <div className="flex-1 min-w-0 flex flex-col gap-px">
                 {/* Xuống dòng thay vì cắt "· Tạm ứng" (chữ mang nghĩa). */}
@@ -128,9 +121,9 @@ function AdvanceBody({ ledger, phone }: { ledger: MyProfitLedger; phone: boolean
               </div>
               <div className="flex flex-col items-end gap-1 shrink-0">
                 <span className="font-mono text-[13px] font-bold text-[#c97a10] whitespace-nowrap">{formatCurrency(p.amount)}</span>
-                {target && (
-                  <button type="button" onClick={() => openCancel(target)} className="rounded-lg border border-[#e7e3da] bg-white px-2 py-0.5 text-[11px] font-bold text-[#514c42]">
-                    Huỷ yêu cầu
+                {p.is_mine_pending && (
+                  <button type="button" onClick={() => hop.huy({ id: p.voucher_id, organizationId: ledger.organization_id })} className="rounded-lg border border-[#e7e3da] bg-white px-2 py-0.5 text-[11px] font-bold text-[#514c42]">
+                    Huỷ
                   </button>
                 )}
               </div>
@@ -197,7 +190,7 @@ function AdvanceBody({ ledger, phone }: { ledger: MyProfitLedger; phone: boolean
                 {rows.length === 0 && (
                   <tr><td colSpan={5} style={{ textAlign: 'center', color: 'var(--ph-ink-4)' }}>Chưa có khoản nào</td></tr>
                 )}
-                {rows.map(({ payout: p, target }) => (
+                {rows.map((p) => (
                   <tr key={p.voucher_id}>
                     <td>{formatISODateVN(p.voucher_date)}</td>
                     <td>
@@ -207,7 +200,7 @@ function AdvanceBody({ ledger, phone }: { ledger: MyProfitLedger; phone: boolean
                     </td>
                     <td>{payoutStatusLabel(p)}</td>
                     <td className="num neg strong">{formatCurrency(p.amount)}</td>
-                    <td>{target && <button type="button" className="ph-mini-btn" onClick={() => openCancel(target)}>Huỷ yêu cầu</button>}</td>
+                    <td>{p.is_mine_pending && <button type="button" className="ph-mini-btn" onClick={() => hop.huy({ id: p.voucher_id, organizationId: ledger.organization_id })}>Huỷ</button>}</td>
                   </tr>
                 ))}
               </tbody>

@@ -17,6 +17,11 @@ describe('Copilot page contracts', () => {
     expect(copilotRouteForKey('unknown')).toBeUndefined();
   });
 
+  it.each(['payment-schedule', 'overpayment'])('does not offer navigation to retired report %s', (slug) => {
+    expect(copilotRouteForKey('reports.finance.' + slug)).toBeUndefined();
+    expect(copilotPageByRoute('/reports/finance/' + slug)).toBeUndefined();
+  });
+
   it('keeps high-risk pilot pages read/navigation only', () => {
     for (const page of COPILOT_PAGE_CONTRACTS) {
       if (page.dataClass === 'financial' || page.dataClass === 'security') {

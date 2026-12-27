@@ -1,4 +1,13 @@
 import { format, parse } from "date-fns";
+import { buttonVariants } from "@/components/ui/button";
+
+/** Kiểu của các nút Chi, Hoàn tác, Huỷ trên một dòng phiếu ở trang lợi nhuận của chủ (NutPhieu). */
+export const NUT_DONG_PHIEU = {
+  className: "flex flex-wrap items-center justify-end gap-1.5",
+  chiClassName: buttonVariants({ size: "sm", className: "h-9 px-3 text-xs sm:h-7 sm:px-2" }),
+  huyClassName: buttonVariants({ variant: "outline", size: "sm", className: "h-9 px-3 text-xs sm:h-7 sm:px-2" }),
+  lyDoClassName: "basis-full whitespace-normal text-right text-[11px] text-muted-foreground",
+} as const;
 
 // period_month luôn là chuỗi YYYY-MM-01.
 export function periodOf(year: number, month1to12: number): string {

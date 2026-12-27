@@ -140,7 +140,7 @@ Không phải bảng mới mà là **cột jsonb trên `profiles`** ([2026062700
 
 - Hook [useUiPreferences.ts](src/hooks/useUiPreferences.ts): `useUiPreferences()` đọc cả object; `useUiPrefBool(key, fallback)` lấy 1 toggle; `useSetUiPreference()` ghi **merge từng key** (đọc bản hiện tại → spread → update, không đè key khác) + **optimistic update** (rollback nếu lỗi).
 - RLS: tận dụng policy sẵn có của `profiles` (user tự update hàng `id = auth.uid()`) — không cần policy mới.
-- Key đang dùng: `pd_hideStatCards` / `pd_hideTotals` / `pd_hideSpecialTypes` (ẩn thẻ thống kê / số tổng / hạng mục đặc biệt ở trang Phân bổ lợi nhuận — cả bản desktop lẫn mobile), `v5_onboarding_ack` (đã xem giới thiệu lương v5 ở trang "Ngày hôm nay của tôi").
+- Key đang dùng: `pd_hideStatCards` / `pd_hideTotals` / `pd_hideSpecialTypes` (ẩn thẻ thống kê / số tổng / hạng mục đặc biệt ở trang Phân bổ lợi nhuận — cả bản desktop lẫn mobile), `v5_onboarding_ack` (đã xem giới thiệu lương v5 ở trang "Ngày hôm nay của tôi"), `sidebar_menu` (cách sắp xếp menu trái; `null` = menu mặc định, luật gộp ở [sidebarMenuLayout.ts](src/components/layout/sidebarMenuLayout.ts)).
 - Phân biệt 3 tầng "nhớ trạng thái UI": `settings` (per-OWNER, hành vi nghiệp vụ) · `profiles.ui_preferences` (per-USER, server, toggle hiển thị) · sessionStorage `flt:*` qua [usePersistedState](src/hooks/usePersistedState.ts) (per-TAB, bộ lọc đang chọn — commit 7fd2d3f, URL param thắng giá trị khôi phục).
 
 ---
@@ -281,6 +281,7 @@ Tính năng tiêu thụ lớn nhất của `document_templates`: in HĐ thuê t�
 
 - [contractTemplateEngine.ts](src/lib/contractTemplateEngine.ts) render bằng `docxtemplater` + `pizzip`. Cú pháp placeholder trong file mẫu: `{NAME}` (scalar) và `{#NAME}...{/NAME}` (loop).
 - `buildContractTemplateData({ contract, vehicles })` gom dữ liệu contract + room + building + khách đại diện + danh sách tenants + vehicles + assets + phí dịch vụ thành bộ placeholder **CỐ ĐỊNH** (UPPERCASE: `{CONTRACT_NUMBER}`, `{REPRESENT_NAME}`, `{RENT_PRICE}`…), gồm 4 bảng loop `TENANTS_TABLE` / `ASSETS_TABLE` / `FEES_TABLE` / `VEHICLES_TABLE` (+ loop `{#fees}`). Số tiền kèm bản chữ tiếng Việt (`numberToVietnameseWords` — import từ invoiceTemplateEngine) và tiếng Anh (`numberToEnglishWords` nội bộ).
+- **Tài sản:** `ASSETS_TABLE` lấy từ biên bản nhận phòng của hợp đồng (chưa nhận thì danh sách theo hợp đồng). Mẫu không chèn bảng này mà hợp đồng có tài sản thì engine tự thêm phụ lục «Danh mục tài sản bàn giao» ở cuối file. Đọc danh sách lỗi thì hộp in báo và không cho tải.
 - `fetchTemplateBuffer()` tải file mẫu từ bucket private qua SDK (`storage.download` với session user — public URL sẽ 400), fallback fetch trực tiếp nếu URL không parse được path.
 - `renderContractDocx()` render với `nullGetter: () => ""` — placeholder lạ/thiếu trả chuỗi rỗng thay vì throw; `downloadDocxBlob()` tải file kết quả.
 - [contractTemplateCodes.ts](src/lib/contractTemplateCodes.ts) liệt kê `CONTRACT_TEMPLATE_CODE_SECTIONS` — **9 nhóm mã** (tổng `TOTAL_CONTRACT_CODES` = 97 mã liệt kê; comment spec gọi tròn "99 placeholder") hiển thị trong [TemplateCodesDialog](src/components/document-templates/TemplateCodesDialog.tsx) với tìm kiếm + copy-to-clipboard từng mã.
@@ -299,7 +300,7 @@ Tính năng tiêu thụ lớn nhất của `document_templates`: in HĐ thuê t�
 ### 5.1. `GeneralSettingsPage` — Cài đặt chung
 **Route:** `/settings/general` · **File:** [GeneralSettingsPage.tsx](src/pages/settings/GeneralSettingsPage.tsx)
 
-**Mục đích:** bật/tắt và chỉnh ~20 cấu hình hành vi hệ thống, gom theo 5 tab: Cài đặt cơ bản (logo + geo-fence nghiệm thu) · Hợp đồng · Hoá đơn · Thu chi · Thông báo.
+**Mục đích:** bật/tắt và chỉnh ~20 cấu hình hành vi hệ thống, gom theo 5 tab: Cài đặt cơ bản (logo + geo-fence nghiệm thu) · Hợp đồng · Hoá đơn · Thu chi · Thông báo. Tab **Thu chi** từ 25/12/2026 chỉ còn hai thẻ **Chuẩn kế toán** và **Mức cảnh báo khoản chi** ([20](20-phe-duyet-tai-chinh.md)); các công tắc cũ của tab này (gồm «Tự động duyệt thu chi») đã gỡ khỏi màn.
 
 **Dữ liệu hiển thị:**
 - `useGeneralSettings()` — query 1 lần toàn bộ key đơn (`.in('key', keys)`), merge với `GENERAL_SETTINGS_DEFAULTS` để mọi key luôn có giá trị.
@@ -315,7 +316,7 @@ Tab cơ bản: nút "Tải lên logo" mở file picker; hiện tại chỉ tạo
 
 Tab cơ bản còn có card **"Kiểm tra vị trí khi nghiệm thu"** (2026-06-28): Switch bật/tắt geo-fence + NumberInput bán kính (10–2000m, mặc định 70) → `useAcceptanceGeofenceSetting`/`useUpdateAcceptanceGeofenceSetting` upsert **key gộp `acceptance_geofence`** (§2.1). Cấu hình này quyết định việc gắn toạ độ GPS + cảnh báo khoảng cách khi staff bấm "Hoàn thành công việc" (audit-only, KHÔNG chặn; mốc so là `buildings.latitude/longitude` — xem [02-co-cau-toa-nha-phong-dich-vu.md](02-co-cau-toa-nha-phong-dich-vu.md) §2.2 + [11-cong-viec-su-co.md](11-cong-viec-su-co.md)). Migration [20260628000001_acceptance_geofence.sql](supabase/migrations/20260628000001_acceptance_geofence.sql).
 
-> ⚠️ **CẢ 20 key đơn giờ là "cấu hình ma"** (cập nhật 06/08/2026): trước đây `payment_auto_approve` có một consumer thật là `CollectPaymentDialog`, nhưng component đó **đã bị xoá** (commit `4cb62387`, đồng bộ client V5). Rà lại 06/08: key này chỉ còn xuất hiện ở `useSettings.ts` (giá trị mặc định) và `GeneralSettingsPage.tsx` (cái switch) — **không consumer nào đọc để quyết định hành vi**. 19 key kia (`invoice_auto_approve`, `contract_e_signing_enabled`, `invoice_payment_deadline_days`, `notification_*`…) **không được đọc ở bất kỳ đâu** ngoài chính trang này + `useSettings` — gạt switch không đổi hành vi gì của hệ thống. Phía DB cũng không có trigger nào đọc các key đơn này. Chi tiết xem §6.
+> ⚠️ **CẢ 20 key đơn giờ là "cấu hình ma"** (cập nhật 06/08/2026): trước đây `payment_auto_approve` có một consumer thật là `CollectPaymentDialog`, nhưng component đó **đã bị xoá** (commit `4cb62387`, đồng bộ client V5). Rà lại 06/08: key này chỉ còn xuất hiện ở `useSettings.ts` (giá trị mặc định) và (tới 25/12/2026) cái switch ở `GeneralSettingsPage.tsx`, nay đã gỡ — **không consumer nào đọc để quyết định hành vi**. 19 key kia (`invoice_auto_approve`, `contract_e_signing_enabled`, `invoice_payment_deadline_days`, `notification_*`…) **không được đọc ở bất kỳ đâu** ngoài chính trang này + `useSettings` — gạt switch không đổi hành vi gì của hệ thống. Phía DB cũng không có trigger nào đọc các key đơn này. Chi tiết xem §6.
 
 > ⚠️ **Settings KHÔNG chảy từ owner xuống staff:** `useSetting`/`useIndividualSetting`/`useGeneralSettings` đọc theo RLS `auth.uid()` (không filter `user_id` owner), còn upsert luôn ghi `user_id = user.id` của người thao tác. Staff mở `/settings/general` sẽ thấy toàn default và gạt switch tạo bản ghi settings **của chính staff** — cấu hình owner bật không có hiệu lực với staff (kể cả `payment_auto_approve` — nay đã mất consumer). DB có policy `settings_staff_update` cho staff sửa settings của owner nhưng FE không bao giờ dùng (và staff không SELECT được dòng owner để mà sửa).
 >
@@ -406,34 +407,9 @@ Mỗi item là `<Link>` tĩnh; không gọi hook. Là "bản đồ" sang các do
 **Route:** `/settings/categories/general` · **File:** [GeneralCategoriesPage.tsx](src/pages/settings/categories/GeneralCategoriesPage.tsx)
 Hiện chỉ là **`PlaceholderPage`** (chưa cài đặt nội dung). Để trống chờ phát triển.
 
-### 5.7. `SubscriptionPage` — Gói cước
-**Route:** `/account/subscription` · **File:** [SubscriptionPage.tsx](src/pages/account/SubscriptionPage.tsx) · **Hook:** [useSubscription.ts](src/hooks/useSubscription.ts)
+### 5.7. Liên kết Gói cước cũ
 
-**Mục đích:** xem gói cước hiện tại + danh sách gói khả dụng + đăng ký gói.
-
-**Dữ liệu hiển thị:**
-- `useSubscriptionPlans()` — gói `is_active=true`, sắp theo `price` tăng dần.
-- `useUserSubscription()` — gói `status='active'` mới nhất của user, join `plan:subscription_plans(*)` (hook chỉ trả bản ghi; `isExpired = end_date < now` được tính ở **SubscriptionPage**, không phải trong hook).
-
-**Thao tác từng bước:**
-1. Bấm **"Đăng ký"** trên một gói → `handleSubscribe(planId, durationMonths)`: tính `start_date = hôm nay`, `end_date = +duration_months` → `useCreateUserSubscription.mutate({ plan_id, start_date, end_date, status:'active' })` → `INSERT { ...values, user_id }`.
-2. (Hook cũng có `useUpdateUserSubscription`, `useCancelUserSubscription` set `status='cancelled'` — chưa nối nút trên trang này.)
-
-**Validate / edge case:** gói đang dùng (`isCurrent`) bị disable nút. Chưa đăng ký gói nào → hiển thị "Bạn chưa đăng ký gói cước nào". `max_rooms`/`max_buildings` null = không giới hạn (ẩn dòng).
-
-**Lưu ý — toàn bộ luồng đăng ký là client-side, KHÔNG phải hàng rào nghiệp vụ:**
-- Bấm "Đăng ký" là INSERT trực tiếp `user_subscriptions` với `status='active'`; RLS `user_subscriptions_insert` chỉ check `user_id = auth.uid()` — **không thanh toán, không server validation**, user có thể tự cấp gói đắt nhất miễn phí.
-- Đăng ký nhiều lần tạo **nhiều bản ghi `active` chồng nhau** — `useUserSubscription` chỉ lấy bản mới nhất, các bản cũ "active" vĩnh viễn vì **không có job/trigger nào chuyển `expired`** (`isExpired` chỉ là cờ hiển thị ở trang).
-- `max_rooms`/`max_buildings` **không enforce ở đâu** trong tầng tạo phòng/toà.
-- Nếu subscription trở thành tính năng thật cần: chuyển INSERT qua RPC/edge function có kiểm thanh toán, thu hồi quyền INSERT trực tiếp, thêm job chuyển expired, enforce giới hạn tài nguyên. Hiện trạng nên coi là **demo**.
-
-```mermaid
-flowchart TD
-    plans["useSubscriptionPlans()<br/>(is_active, sort price)"] --> grid["Lưới gói cước"]
-    grid -->|bấm Đăng ký| calc["start=hôm nay<br/>end=+duration_months"]
-    calc --> ins["useCreateUserSubscription<br/>INSERT user_subscriptions status=active"]
-    ins --> cur["useUserSubscription()<br/>hiển thị gói hiện tại + isExpired"]
-```
+Đường dẫn `/account/subscription` chuyển đến hồ sơ cá nhân và thay thế mục cũ trong lịch sử trình duyệt. Trang hồ sơ vẫn yêu cầu đăng nhập. Việc gỡ giao diện giữ nguyên dữ liệu, hạn mức và các hàm trong [useSubscription.ts](src/hooks/useSubscription.ts).
 
 ---
 
@@ -445,14 +421,14 @@ flowchart TD
   - [PrintInvoiceDialog](src/components/invoices/PrintInvoiceDialog.tsx) (Hoá đơn) — đọc `useDocumentTemplates('INVOICE')` (lọc theo **`category`**, không phải `type`), ưu tiên `invoice.template_id` rồi mẫu `is_default`; render **cột `content` (HTML)** qua `renderInvoiceTemplate` của invoiceTemplateEngine — đây là nơi duy nhất cột `content` được dùng thật; không có content thì fallback layout A4/thermal hardcode.
   - `PaymentReceiptDialog` (Thu chi — dead code, đã xóa khỏi repo 02/09/2026) — đọc mẫu `category='RECEIPT'` nhưng hiện **chỉ hiển thị số lượng** "(N mẫu biểu có sẵn)"; nội dung biên lai vẫn là layout hardcode in qua window.print.
 - **`settings` → toàn hệ thống — thực tế dòng chảy gần như ĐỨT:**
-  - **Không còn consumer nào** trong 20 key đơn (rà 06/08/2026). `payment_auto_approve` từng được `CollectPaymentDialog` đọc để auto-duyệt phiếu thu, nhưng component đó đã bị xoá ở `4cb62387`; switch vẫn còn trên giao diện nhưng gạt không đổi hành vi gì.
+  - **Không còn consumer nào** trong 20 key đơn (rà 06/08/2026). `payment_auto_approve` từng được `CollectPaymentDialog` đọc để auto-duyệt phiếu thu, nhưng component đó đã bị xoá ở `4cb62387`; switch trên giao diện cũng đã gỡ 25/12/2026.
   - 20 key (`invoice_auto_approve`, `invoice_auto_approve_meter`, `contract_e_signing_enabled`, `contract_auto_create_on_renewal`, `invoice_payment_deadline_days`, `notification_*`…) **chưa nơi nào đọc** — "cấu hình ma", xem cảnh báo §5.1.
   - Key `onboarding_completed` (ngoài 20 key đơn + 7 key gộp) do [OnboardingWizard](src/components/onboarding/OnboardingWizard.tsx) đọc/ghi qua `useIndividualSetting` — phục vụ luồng onboarding sau đăng ký.
   - Key gộp **`acceptance_geofence`** → domain **Công việc**: luồng "Hoàn thành công việc" đọc `{enabled, radius_m}` qua RPC `get_acceptance_geofence_config()` (SECURITY DEFINER — consumer thật thứ hai, và là key duy nhất chảy owner→staff, xem §5.1) để gắn GPS + cảnh báo khoảng cách so `buildings.latitude/longitude` ([11-cong-viec-su-co.md](11-cong-viec-su-co.md)).
   - **Lệch key giữa FE và trigger DB sinh số:** `generate_invoice_number(_v2)`/`generate_contract_number` đọc settings key **`invoice_number_format`/`contract_number_format`** (field `value->>'invoice_prefix'`/`'contract_prefix'`), nhưng FE chỉ ghi key **`invoice_config`/`contract_config`** với field `invoice_number_prefix`/`contract_number_prefix` → prefix tuỳ chỉnh **không bao giờ được áp**, mã luôn fallback `INV-YYYY-00001`/`HD-YYYY-00001`. Counter cũng là `COUNT(*)+1` theo năm — xoá hoá đơn có thể gây trùng số (race song song thì ĐÃ được khoá từ 13bf498: `generate_invoice_number_v2` nay SECURITY DEFINER + advisory lock, xem §4.5 — nhưng lệch key và counter đếm-lỗ vẫn còn nguyên). (Hướng sửa: đồng bộ tên key, hoặc chuyển sang `code_sequences`/`generate_next_code` có `FOR UPDATE` đang bỏ không.)
 - **`hotlines` → module Sale Phòng**: [DisplaySettingsTab](src/components/sale-phong/DisplaySettingsTab.tsx) (`/sale-phong`) chọn "Hotline hiển thị" cho trang Phòng trống công khai `/r/:token` (mặc định lấy hotline đầu tiên).
 - **`code_sequences` → (không ai)**: engine `generate_code`/`generate_next_code` hiện mồ côi — không FE/trigger nào gọi (§4.5); mọi mã thực tế sinh bởi trigger riêng hoặc client-side.
-- **`subscription_plans.max_rooms/max_buildings` → Toà nhà / Phòng**: giới hạn tài nguyên (hiện chưa enforce cứng — §5.7).
+- **`subscription_plans.max_rooms/max_buildings` → Toà nhà / Phòng**: giới hạn tài nguyên (hiện chưa enforce cứng).
 - **`profiles.ui_preferences` → các trang có toggle hiển thị**: Phân bổ lợi nhuận (ẩn thẻ thống kê/số tổng/hạng mục đặc biệt — desktop + mobile), trang "Ngày hôm nay của tôi" (`v5_onboarding_ack`) — xem §2.8.
 - **Cấu hình "họ hàng" nằm NGOÀI domain này** (đừng tìm trong `settings`): `public_room_settings` (hiển thị kênh công khai — [15-kenh-cong-khai-sale-thu-tien.md](15-kenh-cong-khai-sale-thu-tien.md)) và cấu hình lương v5 + kill-switch trong `salary_bonus_rules.rules` qua RPC `get/set_salary_v5_config` ([17-luong-thuong.md](17-luong-thuong.md)) — bảng ranh giới ở §1.
 

@@ -153,7 +153,7 @@ export function LifecycleTimeline({ payload }: { payload: LifecyclePayload }) {
                 {e.amount != null && e.amount !== 0 && (
                   <span className="rl-item-amount">{fmtMoney(e.amount)}</span>
                 )}
-                {/* Nhãn đã nói trạng thái phiếu (chờ duyệt / đã đảo / ngoài sổ) thì
+                {/* Nhãn đã nói trạng thái phiếu (chưa chi / đã hoàn tác / ngoài sổ) thì
                     hậu tố này thừa — và sai nghĩa với phiếu đã đảo. */}
                 {!e.trusted && !info.statusInLabel && <span className="rl-item-warn"> · chưa vào sổ thật</span>}
               </span>

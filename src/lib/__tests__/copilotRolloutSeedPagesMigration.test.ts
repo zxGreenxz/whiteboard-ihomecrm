@@ -58,6 +58,15 @@ function docSeed(thanSql: string) {
   }));
 }
 
+/**
+ * Trang đã gỡ khỏi web nhưng dòng seed còn trong migration cũ (migration đã apply
+ * không sửa được) và còn trong bảng cờ. Khai đích danh: khoá thừa ngoài danh sách
+ * này vẫn đỏ, và trang quay lại web mà quên bỏ khai cũng đỏ.
+ */
+const CONTRACT_CUA_TRANG_DA_GO = [
+  'leads.list', // Khách hẹn (/leads), gỡ 22/12/2026
+];
+
 const khoaSeedTrang = docSeed(than);
 const khoaSeedNhayCam = docSeed(thanNhayCam);
 /** Hợp của mọi file seed — đây là thứ phải khớp danh sách contract của client. */
@@ -77,8 +86,9 @@ describe('seed phủ đúng danh sách contract của client', () => {
       (c) => c.contractId,
     );
     expect(mongDoi.length).toBeGreaterThanOrEqual(20); // sàn chống-xanh-rỗng
-    expect(new Set(khoaSeed.map((r) => r.contractId))).toEqual(new Set(mongDoi));
-    expect(khoaSeed).toHaveLength(mongDoi.length);
+    const phaiCoSeed = [...mongDoi, ...CONTRACT_CUA_TRANG_DA_GO];
+    expect(new Set(khoaSeed.map((r) => r.contractId))).toEqual(new Set(phaiCoSeed));
+    expect(khoaSeed).toHaveLength(phaiCoSeed.length);
   });
 
   it('có khoá điều hướng riêng — không mượn cờ của ba trang pilot', () => {

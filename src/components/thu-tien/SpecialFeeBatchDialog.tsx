@@ -8,17 +8,12 @@ import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Badge } from '@/components/ui/badge';
 import { Skeleton } from '@/components/ui/skeleton';
-import {
-  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
-} from '@/components/ui/select';
-import { Label } from '@/components/ui/label';
 import { Sparkles, AlertTriangle, Check } from 'lucide-react';
 import { toast } from 'sonner';
 import {
   useSpecialFeePreview, useGenerateSpecialFees, FEE_LABEL,
   type SpecialFeePreviewRow,
 } from '@/hooks/useSpecialFeeBatch';
-import { useAccounts } from '@/hooks/useAccounts';
 
 const fmt = (n: number | null) => (n == null ? '—' : n.toLocaleString('vi-VN') + 'đ');
 
@@ -42,6 +37,8 @@ interface Props {
  * Nút bấm CHỈ sinh những ô ở trạng thái SẼ_SINH. Bốn trạng thái còn lại hiện ra
  * kèm LÝ DO để chủ hiểu vì sao ô đó bị bỏ — đặc biệt là THIẾU_GIÁ, vốn chỉ thẳng
  * sang trang Cài đặt → Phí cố định.
+ *
+ * Mọi phiếu sinh ra ở Chưa chi nên không hỏi sổ ở đây: chọn sổ và ảnh lúc bấm Chi từng ô.
  */
 export function SpecialFeeBatchDialog({ open, onOpenChange, period }: Props) {
   const preview = useSpecialFeePreview(period, undefined, open);
@@ -49,16 +46,7 @@ export function SpecialFeeBatchDialog({ open, onOpenChange, period }: Props) {
   const [submitError,setSubmitError] = useState<string|null>(null);
   const [createdIds,setCreatedIds] = useState<string[]>([]);
   const generate = useGenerateSpecialFees();
-  const accounts = useAccounts({ enabled: open });
   const [skipped, setSkipped] = useState<Set<string>>(new Set());
-  /** '' = không chọn sổ ⇒ phiếu ra chờ duyệt, y như trước. */
-  const [accountId, setAccountId] = useState<string>('');
-
-  // Chỉ sổ THẬT: phí cố định là tiền ra khỏi két, sổ ảo không ghi sổ quỹ được.
-  const realAccounts = useMemo(
-    () => (accounts.data ?? []).filter((a: any) => !a.is_virtual),
-    [accounts.data],
-  );
 
   const rows = preview.data ?? [];
   const willGenerate = useMemo(
@@ -74,26 +62,19 @@ export function SpecialFeeBatchDialog({ open, onOpenChange, period }: Props) {
   }, [rows]);
 
   const run = async () => {
-    if (uncertain || preview.isError || accounts.isError || accounts.isPending || accounts.data===undefined) return;
+    if (uncertain || preview.isError) return;
     setSubmitError(null);
     // Server sinh theo TOÀ, nên toà nào bị bỏ hết hạng mục thì không gửi lên.
     const ids = [...new Set(willGenerate.map((r) => r.buildingId))];
     if (!ids.length) return;
     try {
       const res = await generate.mutateAsync({
-        period, buildingIds: ids, accountId: accountId || null,
+        period, buildingIds: ids, accountId: null,
       });
       if (res.created === 0) {
         toast.info('Không có ô nào cần sinh thêm.');
-      } else if (res.posted > 0) {
-        toast.success(
-          `Đã sinh ${res.created} phiếu — tổng ${fmt(res.totalAmount)}. ` +
-          `${res.posted} phiếu đã tự duyệt và vào sổ; ${res.created - res.posted} phiếu chờ duyệt.`,
-        );
       } else {
-        toast.success(
-          `Đã sinh ${res.created} phiếu — tổng ${fmt(res.totalAmount)}. Tất cả đang CHỜ DUYỆT.`,
-        );
+        toast.success(`Đã sinh ${res.created} phiếu, tổng ${fmt(res.totalAmount)}. Phiếu nằm ở Chưa chi.`);
       }
       setCreatedIds(res.voucherIds);
     } catch (e) {
@@ -129,28 +110,7 @@ export function SpecialFeeBatchDialog({ open, onOpenChange, period }: Props) {
                 <strong className="tabular-nums">{fmt(total)}</strong>
               </div>
               <p className="text-xs text-muted-foreground mt-1">
-                Kiểm tra các phiếu đã tạo trước khi sinh thêm cho kỳ này.
-              </p>
-            </div>
-
-            {accounts.isError||accounts.data===undefined ? <p role="alert" className="text-sm text-destructive">Chưa tải được danh sách sổ quỹ. Tải lại trước khi sinh phiếu.<Button variant="outline" onClick={()=>void accounts.refetch()}>Tải lại sổ quỹ</Button></p>:null}
-            <div className="space-y-1.5">
-              <Label htmlFor="sfb-account">Chi từ sổ quỹ</Label>
-              <Select value={accountId||"__pending__"} onValueChange={value=>setAccountId(value==="__pending__"?"":value)} disabled={accounts.isError||accounts.isPending||accounts.data===undefined}>
-                <SelectTrigger id="sfb-account">
-                  <SelectValue placeholder="Chưa chọn — phiếu sẽ nằm chờ duyệt" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="__pending__">Chưa chọn — phiếu nằm chờ duyệt</SelectItem>
-                  {realAccounts.map((a: any) => (
-                    <SelectItem key={a.id} value={a.id}>{a.name}</SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              <p className="text-[11px] text-muted-foreground">
-                {accountId
-                  ? 'Ô nào đóng đúng giá bạn đã công bố sẽ TỰ DUYỆT và vào sổ ngay. Ô lệch giá vẫn nằm chờ duyệt.'
-                  : 'Không chọn sổ thì mọi phiếu ra ở trạng thái CHỜ DUYỆT — hệ đề xuất, bạn duyệt.'}
+                Phiếu sinh ra ở Chưa chi. Chọn sổ, thêm ảnh rồi bấm Chi từng ô.
               </p>
             </div>
 
@@ -202,7 +162,7 @@ export function SpecialFeeBatchDialog({ open, onOpenChange, period }: Props) {
             {(byStatus['ĐÃ_SINH']?.length || byStatus['ĐÃ_CÓ_PHIẾU']?.length) ? (
               <p className="text-xs text-muted-foreground">
                 Đã bỏ qua {(byStatus['ĐÃ_SINH']?.length ?? 0)} ô đã sinh lượt trước và{' '}
-                {(byStatus['ĐÃ_CÓ_PHIẾU']?.length ?? 0)} ô đã có phiếu được duyệt.
+                {(byStatus['ĐÃ_CÓ_PHIẾU']?.length ?? 0)} ô đã có phiếu.
               </p>
             ) : null}
           </>
@@ -211,13 +171,11 @@ export function SpecialFeeBatchDialog({ open, onOpenChange, period }: Props) {
         <div>{submitError && <p role="alert" className="text-sm text-destructive">{submitError}</p>}{createdIds.map(id=><a className="block text-sm underline" key={id} href={`/income-expense/voucher/${id}`}>Mở phiếu {id}</a>)}</div>
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)}>Đóng</Button>
-          <Button onClick={run} disabled={generate.isPending || uncertain || createdIds.length > 0 || preview.isError || accounts.isError || accounts.isPending || accounts.data===undefined || willGenerate.length === 0}>
+          <Button onClick={run} disabled={generate.isPending || uncertain || createdIds.length > 0 || preview.isError || willGenerate.length === 0}>
             <Check className="h-4 w-4 mr-1" />
             {generate.isPending
               ? 'Đang sinh…'
-              : accountId
-                ? `Sinh & chi ${willGenerate.length} phiếu`
-                : `Sinh ${willGenerate.length} phiếu chờ duyệt`}
+              : `Sinh ${willGenerate.length} phiếu`}
           </Button>
         </DialogFooter>
       </DialogContent>

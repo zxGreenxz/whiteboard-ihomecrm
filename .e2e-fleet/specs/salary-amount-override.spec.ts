@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { test, expect, type Page } from '@playwright/test';
 import { login, trackConsoleErrors } from './auth';
 import {
@@ -7,6 +8,7 @@ import {
   demoSalaryMonthlyIds,
   demoSalaryStaffId,
   ensureDemoSalaryConfig,
+  setDemoSalaryFixtureAlias,
 } from './accounting-admin';
 
 // Sửa số tiền từng khoản + khoản định kỳ ở màn Lương & thu nhập (migration
@@ -21,6 +23,10 @@ test.describe.configure({ mode: 'serial' });
 
 const PREFIX = 'E2E fleet salary-extra ';
 const TAG = `${PREFIX}${Date.now()}`;
+// Chức danh riêng của lượt chạy: DEMO có thể còn cấu hình lương mẫu của lượt cũ mang cùng
+// chức danh «(fixture E2E)», mở nhầm người đó thì khoản vừa tạo không bao giờ hiện.
+const ALIAS = 'suatien-' + randomUUID();
+const roleTitle = 'Quản lý kiểm thử ' + ALIAS;
 let fixtureState: 'existing' | 'created' | null = null;
 let keepMonthly: string[] = [];
 let staffId = '';
@@ -29,6 +35,9 @@ test.beforeAll(async () => {
   keepMonthly = await demoSalaryMonthlyIds();
   staffId = await demoSalaryStaffId();
   fixtureState = await ensureDemoSalaryConfig();
+  if (fixtureState !== 'created' || (await setDemoSalaryFixtureAlias(ALIAS, roleTitle)) !== 'da-dat') {
+    throw new Error('Chưa xác minh cấu hình lương mới của quản lý kiểm thử.');
+  }
 });
 
 test.afterAll(async () => {
@@ -39,15 +48,17 @@ test.afterAll(async () => {
 
 const money = (s: string) => Number(s.replace(/[^\d-]/g, '')) || 0;
 const cashOf = async (page: Page) =>
-  money(await page.getByText('Tiền thực chuyển', { exact: true }).locator('xpath=following-sibling::span[1]').innerText());
+  money(await page.getByText('Còn phải trả', { exact: true }).locator('xpath=following-sibling::span[1]').innerText());
 
 async function openIncome(page: Page) {
   await page.goto('/finance/salary');
   const tab = page.getByRole('button', { name: /Thu nhập & thanh toán/ });
   await expect(tab).toBeVisible({ timeout: 45_000 });
   await tab.click();
-  await page.getByRole('button').filter({ hasText: '(fixture E2E)' }).first().click();
-  await expect(page.getByText('Tiền thực chuyển', { exact: true })).toBeVisible();
+  const manager = page.getByRole('button').filter({ has: page.getByText(roleTitle, { exact: true }) });
+  await expect(manager).toHaveCount(1);
+  await manager.click();
+  await expect(page.getByText('Còn phải trả', { exact: true })).toBeVisible();
 }
 
 test('chủ công ty: sửa số tiền một khoản rồi bỏ sửa tay', async ({ page }) => {

@@ -45,7 +45,7 @@ Dòng tô xanh nhạt là hoá đơn đã thu đủ; dòng tô đỏ nhạt là 
 
 **Bước 4**: Bấm **Xem chi tiết** (biểu tượng con mắt) để mở chi tiết ngay trên trang, không mất bộ lọc đang dò. Xem [Chi tiết, in hoá đơn & QR tra cứu](/03-quan-ly-van-hanh/hoa-don-chi-tiet/).
 
-**Bước 5**: Khi cần tạo một hoá đơn riêng, bấm nút tròn xanh **Thêm**. Hộp **Tạo hoá đơn lẻ** mở ra: chọn **Toà nhà**, **Phòng**, rồi **Hợp đồng** (bắt buộc). Khi chọn hợp đồng, form tự nạp giá phòng, chỉ số điện và đơn giá dịch vụ; bạn kiểm tra **Kỳ thanh toán**, **Ngày phát hành**, **Hạn thanh toán**, các dòng tiền, nợ cũ và ghi chú rồi bấm **Tạo hoá đơn**.
+**Bước 5**: Khi cần tạo một hoá đơn riêng, bấm nút tròn xanh **Thêm**. Hộp **Tạo hoá đơn lẻ** mở ra: chọn **Toà nhà**, **Phòng**, rồi **Hợp đồng** (bắt buộc). Khi chọn hợp đồng, form tự nạp giá phòng, chỉ số điện và đơn giá dịch vụ; bạn kiểm tra **Kỳ thanh toán**, **Ngày phát hành**, **Hạn thanh toán**, các dòng tiền, nợ cũ và ghi chú rồi bấm **Tạo hoá đơn**. Chỉ số điện nhập ở đây được ghi vào đúng **Kỳ thanh toán**: ngày phát hành nằm ngoài kỳ thì lấy ngày cuối kỳ làm ngày chốt.
 
 ![Hộp Tạo hoá đơn lẻ: chọn toà, phòng, hợp đồng; kỳ thanh toán, ngày phát hành, hạn thanh toán và nút Tạo hoá đơn](./images/buoc-02-tao-hoa-don-le.webp)
 
@@ -88,7 +88,7 @@ Mỗi hoá đơn được huỷ riêng. Nếu có dòng lỗi, màn hiện danh 
 ## Lưu ý đối soát
 
 - **Còn nợ** là số phải thu của hoá đơn, không phải số dư sổ quỹ.
-- **Đã duyệt** (trạng thái hoá đơn) khác **Đã Thu** (phiếu thu đã ghi sổ — posting `POSTED`). Tiền chỉ coi là đã vào sổ quỹ khi phiếu thu của lần thu ở trạng thái **Đã Thu**; kiểm tra ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/) hoặc [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/).
+- **Đã duyệt** (trạng thái hoá đơn) khác **Đã thu** (trạng thái phiếu thu). Tiền chỉ coi là đã vào sổ quỹ khi phiếu thu của lần thu là **Đã thu**; kiểm tra ở [Thu chi](/03-quan-ly-van-hanh/thu-chi/) hoặc [Sổ quỹ](/03-quan-ly-van-hanh/so-quy/).
 - Nếu thu sai, dùng **Hoàn tác** lần thu hoặc **Đổi hình thức thu**; không huỷ hoá đơn để sửa lịch sử thu.
 
 ## Tình huống & lỗi thường gặp
@@ -97,7 +97,7 @@ Mỗi hoá đơn được huỷ riêng. Nếu có dòng lỗi, màn hiện danh 
 |---|---|
 | Bảng hiện **Không tải được danh sách hoá đơn** kèm nút **Thử lại** | Lỗi tải (mạng, quá thời gian, quyền). Bấm **Thử lại**; đây không phải trạng thái "chưa có hoá đơn". |
 | Bảng hiện **Chưa có hoá đơn nào** | Bộ lọc hiện tại không có hoá đơn. Kiểm tra lại tháng, toà, trạng thái (mặc định ẩn hoá đơn **Đã huỷ**). |
-| Không thấy nút **Huỷ** trên một hoá đơn | Hoá đơn đã có tiền thu hoặc không ở trạng thái Nháp/Đã duyệt. Hoàn tác các lần thu trước, hoặc dùng **Điều chỉnh hóa đơn**. |
+| Không thấy nút **Huỷ** trên một hoá đơn | Hoá đơn đã có tiền thu hoặc không ở trạng thái Nháp/Đã duyệt. Huỷ các lần thu trước, hoặc dùng **Điều chỉnh hóa đơn**. |
 | Báo lợi nhuận tháng **đã chốt** khi thu/hoàn tác/điều chỉnh | Tháng đó đã khoá lợi nhuận và chia cho cổ đông. Lập phiếu ở tháng hiện tại, hoặc nhờ chủ tổ chức mở khoá tháng. |
 | Khi đang tải, bảng là các khối xám | Trạng thái chờ dữ liệu; số liệu hiện khi tải xong. |
 

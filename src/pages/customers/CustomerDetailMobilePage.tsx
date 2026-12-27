@@ -143,9 +143,11 @@ export default function CustomerDetailMobilePage({ id }: { id: string }) {
   }
 
   // Phòng/toà hiển thị ở header — lấy từ HĐ đang hoạt động (nếu có).
-  const headerLink =
-    (contractLinks as any[]).find((l) => l.contract?.status === 'ACTIVE') || (contractLinks as any[])[0];
-  const headerRoom = headerLink?.contract?.room;
+  const currentRooms = contractLinks.flatMap(({ contract }) =>
+    contract?.status === 'ACTIVE' && contract.room ? [contract.room] : []);
+  const formerRoom = contractLinks.find(({ contract }) =>
+    contract?.room && ['TERMINATED', 'TRANSFERRED'].includes(contract.status))?.contract?.room;
+  const headerRooms = currentRooms.length ? currentRooms : formerRoom ? [formerRoom] : [];
   const giayTo = anhGiayTo(customer.id_images, customer.customer_type === 'ORGANIZATION');
   const canEdit = canUse(perms, 'customers', 'edit');
 
@@ -188,12 +190,12 @@ export default function CustomerDetailMobilePage({ id }: { id: string }) {
           <h2 className="cdh-name">{customer.full_name}</h2>
           <div className="cdh-sub">
             {contractsQuery.isLoading && <InlineSkeleton label="phòng đang thuê" width="6.5rem" />}
-            {!contractsQuery.isError && headerRoom?.name && (
-              <span className="cdh-room">
+            {!contractsQuery.isError && headerRooms.map(headerRoom => (
+              <span className="cdh-room" key={headerRoom.id}>
                 <DoorOpen size={12} />
-                P.{headerRoom.name}{headerRoom.building?.name ? ` · ${headerRoom.building.name}` : ''}
+                {!currentRooms.length && 'Phòng cũ · '}P.{headerRoom.name}{headerRoom.building?.name ? ` · ${headerRoom.building.name}` : ''}
               </span>
-            )}
+            ))}
             {customer.phone && (
               <a className="cdh-phone" href={telHref(customer.phone)}>
                 <Phone size={12} />{customer.phone}

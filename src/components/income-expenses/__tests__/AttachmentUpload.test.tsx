@@ -9,15 +9,23 @@
 // =============================================================================
 
 import { useState } from 'react';
+import { useAttachmentGuard } from '@/hooks/useAttachmentGuard';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const H = vi.hoisted(() => ({
   taiLen: vi.fn(),
   xoaFile: vi.fn(),
+  list: vi.fn(),
+  take: vi.fn(),
 }));
 
+vi.mock('@/lib/storage/photoStore', () => ({
+  listPhotos: H.list, takeSavedPhoto: H.take,
+  purgePhotos: async () => {}, savePhotos: async () => {}, removePhotos: async () => {},
+}));
 vi.mock('@/lib/storage', () => ({
+  getPublicUrl: (bucket: string, path: string) => 'https://kho.test/storage/v1/object/public/' + bucket + '/' + path,
   uploadFile: (...a: unknown[]) => H.taiLen(...a),
   deleteFile: (...a: unknown[]) => H.xoaFile(...a),
 }));
@@ -26,8 +34,11 @@ vi.mock('@/components/ui/storage-image', () => ({
 }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() } }));
 
-vi.mock('@/lib/storage/resilientUpload', () => ({ warmUploadConnection: vi.fn() }));
+vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
+vi.mock('@/lib/storage/resilientUpload', async importOriginal => ({ ...await importOriginal<typeof import('@/lib/storage/resilientUpload')>(), warmUploadConnection: vi.fn() }));
 
+import { resumePhotos, startPhotoOwner } from '@/lib/storage/photoResume';
+import type { SavedPhoto } from '@/lib/storage/photoStore';
 import AttachmentUpload, { validateAttachmentFile } from '../AttachmentUpload';
 
 const BUCKET = 'income-expense-attachments';
@@ -83,6 +94,72 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe('AttachmentUpload — X chỉ xoá file tải lên trong lần mở này (E1)', () => {
+  it('chặn lưu đến khi mọi vùng đính kèm đã tải xong, xử lý lỗi hoặc gỡ dòng', async () => {
+    function Form({ second }: { second: boolean }) {
+      const { attachmentsBlocked, trackAttachment } = useAttachmentGuard();
+      const props = { attachments: [], onChange: vi.fn(), userId: USER, onPendingChange: trackAttachment };
+      return <>
+        <AttachmentUpload {...props} />
+        {second && <AttachmentUpload {...props} />}
+        <button disabled={attachmentsBlocked}>Lưu phiếu</button>
+      </>;
+    }
+    const view = render(<Form second />);
+    const save = screen.getByText('Lưu phiếu') as HTMLButtonElement;
+    const inputs = document.querySelectorAll('input[type=file]');
+    let finish!: (url: string) => void;
+    H.taiLen.mockImplementationOnce(() => new Promise<string>(resolve => { finish = resolve; }));
+    const choose = (i: number, file: File) => fireEvent.change(inputs[i]!, { target: { files: [file] } });
+    const invalid = new File(['x'], 'test.exe', { type: 'application/octet-stream' });
+    choose(0, new File(['a'], 'a.png', { type: 'image/png' }));
+    expect(save.disabled).toBe(true);
+    choose(1, invalid);
+    await screen.findByText('Bỏ khỏi danh sách chờ');
+    await act(async () => finish('a.png'));
+    expect(save.disabled).toBe(true);
+    fireEvent.click(screen.getByText('Bỏ khỏi danh sách chờ'));
+    expect(save.disabled).toBe(false);
+    choose(1, invalid);
+    await screen.findByText('Bỏ khỏi danh sách chờ');
+    expect(save.disabled).toBe(true);
+    view.rerender(<Form second={false} />);
+    expect(save.disabled).toBe(false);
+  });
+
+  it('đang gỡ tệp mới thì khóa lưu, chờ xóa xong và giữ các tệp của phiếu vừa nạp', async () => {
+    const pending = vi.fn();
+    const changed = vi.fn();
+    const form = (attachments: string[]) => (
+      <AttachmentUpload attachments={attachments} onChange={changed} userId={USER} onPendingChange={pending} />
+    );
+    const { rerender } = render(form([]));
+    const input = document.querySelector<HTMLInputElement>('input[type=file]')!;
+    fireEvent.change(input, { target: { files: [new File(['x'], 'a.png', { type: 'image/png' })] } });
+    await waitFor(() => expect(changed).toHaveBeenCalledOnce());
+    const [url] = changed.mock.calls[0][0] as string[];
+    rerender(form([url]));
+    let finish!: () => void;
+    H.xoaFile.mockImplementationOnce(() => new Promise<void>(resolve => { finish = resolve; }));
+    fireEvent.click(nutGo(url));
+    expect(pending).toHaveBeenLastCalledWith(true);
+    expect(input.disabled).toBe(true);
+    rerender(form([ANH_CU, url]));
+    await act(async () => finish());
+    expect(changed).toHaveBeenLastCalledWith([ANH_CU]);
+    expect(pending).toHaveBeenLastCalledWith(false);
+  });
+
+  it('thử lại khi đã đầy không làm mất các tệp khác đang chờ', async () => {
+    render(<AttachmentUpload attachments={[ANH_CU]} maxFiles={1} userId={USER} onChange={vi.fn()} />);
+    const input = document.querySelector<HTMLInputElement>('input[type=file]')!;
+    expect(input.accept).toContain('image/heic');
+    const files = ['a.png', 'b.png'].map(name => new File(['x'], name, { type: 'image/png' }));
+    fireEvent.change(input, { target: { files } });
+    fireEvent.click(screen.getByRole('button', { name: 'Thử lại a.png' }));
+    expect(screen.getByRole('button', { name: 'Thử lại b.png' })).toBeTruthy();
+    expect(H.taiLen).not.toHaveBeenCalled();
+  });
+
   it('giữ tệp và lỗi có tên khi xóa kho thất bại', async () => {
     render(<Khung dau={[]} />);
     const { url } = await taiAnhMoi();
@@ -112,6 +189,12 @@ describe('AttachmentUpload — X chỉ xoá file tải lên trong lần mở nà
     fireEvent.click(nutGo(ANH_CU));
     await waitFor(() => expect(danhSach()).toBe(''));
     expect(H.xoaFile).not.toHaveBeenCalled();
+  });
+
+  it('keep: ảnh của phiếu đã vào sổ không có nút X, ảnh khác vẫn gỡ được', () => {
+    render(<AttachmentUpload attachments={[ANH_CU, `${KHO}moi.jpg`]} onChange={vi.fn()} userId="u1" keep={[ANH_CU]} />);
+    expect(document.querySelectorAll('img')).toHaveLength(2);
+    expect(screen.getAllByRole('button', { name: /[Xx]o[áa]|[Gg]ỡ/ })).toHaveLength(1);
   });
 
   it('X trên ảnh vừa tải trong lần mở này xoá đúng file đó khỏi kho, ảnh cũ còn nguyên', async () => {
@@ -158,12 +241,12 @@ describe('AttachmentUpload — tải nhanh, chịu mạng chập chờn', () => 
     expect(validateAttachmentFile({ type: 'image/jpeg', size: 8 * 1024 * 1024 }, nenTruoc)).toBeNull();
     expect(validateAttachmentFile({ type: 'image/jpeg', size: 26 * 1024 * 1024 }, nenTruoc)).toBe('Ảnh gốc tối đa 25MB');
     expect(validateAttachmentFile({ type: 'application/pdf', size: 6 * 1024 * 1024 }, nenTruoc)).toBe('Kích thước file tối đa 5MB');
-    expect(validateAttachmentFile({ type: 'image/heic', size: 1 }, nenTruoc)).toBe('Chỉ chấp nhận file JPG, PNG, PDF');
+    expect(validateAttachmentFile({ type: 'image/heic', size: 1 }, nenTruoc)).toBeNull();
     // Kho khác (ảnh công việc…) giữ luật cũ: 5 MB trên tệp gốc.
     expect(validateAttachmentFile({ type: 'image/jpeg', size: 8 * 1024 * 1024 })).toBe('Kích thước file tối đa 5MB');
   });
 
-  it('kho khác (ảnh công việc): vẫn đi đường cũ, không đổi tham số tải, tải LẦN LƯỢT như cũ', async () => {
+  it('ảnh công việc cũng chịu mạng chậm và giữ thứ tự', async () => {
     const xong: Array<() => void> = [];
     H.taiLen.mockImplementation((_b: string, path: string) =>
       new Promise<string>((r) => { xong.push(() => r(`${KHO}${path}`)); }));
@@ -172,9 +255,9 @@ describe('AttachmentUpload — tải nhanh, chịu mạng chập chờn', () => 
     );
     chon([anh('cua.png'), anh('tuong.png')]);
     await waitFor(() => expect(H.taiLen).toHaveBeenCalledTimes(1));
-    expect(H.taiLen.mock.calls[0]).toHaveLength(3);
+    expect(H.taiLen.mock.calls[0][3]).toMatchObject({ imagePolicy: 'default', resilient: { signal: expect.any(AbortSignal) } });
     await act(() => new Promise((r) => setTimeout(r, 30)));
-    expect(H.taiLen).toHaveBeenCalledTimes(1); // đường cũ có hạn cứng mỗi lệnh: không chia băng thông
+    expect(H.taiLen).toHaveBeenCalledTimes(1);
     act(() => xong[0]());
     await waitFor(() => expect(H.taiLen).toHaveBeenCalledTimes(2));
     act(() => xong[1]());
@@ -201,7 +284,7 @@ describe('AttachmentUpload — tải nhanh, chịu mạng chập chờn', () => 
     await waitFor(() => expect(H.taiLen).toHaveBeenCalledTimes(1));
     expect(H.taiLen.mock.calls[0][3]).toMatchObject({ imagePolicy: 'evidence', maxBytes: 5 * 1024 * 1024 });
     act(() => bao?.({ loaded: 30, total: 100, attempt: 1, phase: 'sending' }));
-    await screen.findByText('Đang tải lên... 30%');
+    await screen.findByText('Đang gửi ảnh 30%…');
     act(() => xong(''));
     await waitFor(() => expect(danhSach()).not.toBe(''));
   });
@@ -226,6 +309,20 @@ describe('AttachmentUpload — tải nhanh, chịu mạng chập chờn', () => 
     expect(new Set(khoa).size).toBe(4);
   });
 
+  it('phiếu nạp xong ảnh cũ trong lúc ảnh mới còn đang tải: giữ cả hai', async () => {
+    let xong = () => {};
+    H.taiLen.mockImplementationOnce((_b: string, path: string) => new Promise<string>((r) => { xong = () => r(`${KHO}${path}`); }));
+    const nhan = vi.fn();
+    const ve = (ds: string[]) => <AttachmentUpload attachments={ds} onChange={nhan} userId={USER} />;
+    const { rerender } = render(ve([]));
+    chon([anh('moi.png')]);
+    await waitFor(() => expect(H.taiLen).toHaveBeenCalledTimes(1));
+    rerender(ve([ANH_CU]));
+    act(() => xong());
+    await waitFor(() => expect(nhan).toHaveBeenCalledTimes(1));
+    expect(nhan.mock.calls[0]![0]).toEqual([ANH_CU, expect.stringContaining('moi.png')]);
+  });
+
   it('đóng form khi đang tải: huỷ THẬT lệnh tải, không thêm ảnh mồ côi', async () => {
     let tin: AbortSignal | undefined;
     H.taiLen.mockImplementationOnce((_b: string, _p: string, _f: File, o: TuyChon) => {
@@ -240,4 +337,48 @@ describe('AttachmentUpload — tải nhanh, chịu mạng chập chờn', () => 
     unmount();
     expect(tin?.aborted).toBe(true);
   });
+});
+
+it('đang lấy ảnh đã khôi phục thì khoá lưu, nhận ảnh xong bỏ lỗi cũ và không cho gắn hai lần', async () => {
+  H.taiLen.mockRejectedValueOnce(new Error('offline'));
+  const busy = vi.fn();
+  const change = vi.fn();
+  const close = startPhotoOwner(USER, 'org');
+  const original = URL.createObjectURL;
+  const revoke = URL.revokeObjectURL;
+  URL.createObjectURL = () => 'blob:mock';
+  URL.revokeObjectURL = vi.fn();
+  const warn = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+  try {
+    render(<AttachmentUpload userId={USER} attachments={[]} onChange={change} onUploadingChange={busy} />);
+    fireEvent.change(document.querySelector('input[type=file]')!, { target: {
+      files: [new File(['a'], 'loi.png', { type: 'image/png' })],
+    } });
+    await screen.findByRole('button', { name: 'Thử lại loi.png' });
+    const ticket = H.taiLen.mock.calls[0][3].ticket as SavedPhoto;
+    const ready = { ...ticket, ready: true };
+    vi.stubGlobal('indexedDB', {});
+    H.list.mockResolvedValueOnce([ready]);
+    let accept!: () => void;
+    H.take.mockImplementationOnce(() => new Promise<SavedPhoto>(resolve => { accept = () => resolve(ready); }));
+    await act(async () => { await resumePhotos(); });
+    fireEvent.click(screen.getByRole('button', { name: 'Dùng ảnh đã tải' }));
+    await waitFor(() => expect(H.take).toHaveBeenCalledOnce());
+    expect(busy).toHaveBeenLastCalledWith(true);
+    expect(screen.queryByText('Dùng ảnh đã tải')).toBeNull();
+    expect(change).not.toHaveBeenCalled();
+    await act(async () => { accept(); });
+    expect(busy).toHaveBeenLastCalledWith(false);
+    expect(change).toHaveBeenCalledOnce();
+    expect(change).toHaveBeenCalledWith([KHO + ticket.path]);
+    expect(screen.queryByRole('button', { name: 'Thử lại loi.png' })).toBeNull();
+    expect(H.taiLen).toHaveBeenCalledOnce();
+  } finally {
+    cleanup();
+    close?.();
+    vi.unstubAllGlobals();
+    warn.mockRestore();
+    URL.createObjectURL = original;
+    URL.revokeObjectURL = revoke;
+  }
 });

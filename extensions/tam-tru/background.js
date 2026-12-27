@@ -35,7 +35,7 @@ async function getPending() {
 }
 
 const ALLOWED_FILE_HOSTS = new Set(['tryymsxyyckgbrmmvozx.supabase.co']);
-const ALLOWED_SENDER_ORIGINS = new Set(['https://ptcrm.vercel.app']);
+const ALLOWED_SENDER_ORIGINS = new Set(['https://chillhome.io.vn']);
 
 function allowedFileUrl(raw) {
   try {
@@ -118,7 +118,7 @@ async function themKetQua(ketQua) {
 /** Gõ cửa mọi tab CRM đang mở để chúng ghi mã vào sổ ngay, kể cả khi đang ở nền.
  * Chỉ là tiếng gõ cửa — dữ liệu thật thì trang tự hỏi lại qua kênh riêng. */
 async function danhThucCRM() {
-  const tabs = await chrome.tabs.query({ url: ['https://ptcrm.vercel.app/*', 'http://localhost/*'] });
+  const tabs = await chrome.tabs.query({ url: ['https://chillhome.io.vn/*', 'http://localhost/*'] });
   await Promise.all(tabs.map((t) => chrome.tabs.sendMessage(t.id, { type: 'TAM_TRU_CO_KET_QUA' }).catch(() => {})));
 }
 

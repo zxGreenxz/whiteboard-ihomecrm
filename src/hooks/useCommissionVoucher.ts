@@ -187,7 +187,6 @@ export interface CreateCommissionVoucherInput {
   building_id: string;
   room_id: string | null;
   tenant_id: string | null;
-  account_id: string | null;
   voucher_date: string;
   /** "broker" → Hoa hồng môi giới, "sale" → Thưởng nóng Sale */
   kind: "broker" | "sale";
@@ -208,7 +207,7 @@ export interface CreateCommissionVoucherInput {
 export function commissionCreationPayload(input: CreateCommissionVoucherInput) {
   return {
     contract_id: input.contract_id, kind: input.kind, amount: input.amount, voucher_date: input.voucher_date,
-    account_id: input.account_id, payer_name: input.payer_name, recipient_name: input.recipient_name,
+    account_id: null, payer_name: input.payer_name, recipient_name: input.recipient_name,
     recipient_bank: input.recipient_bank, recipient_account: input.recipient_account_number,
     item_description: input.item_description, attachments: input.attachments ?? [], manager_id: input.manager_id ?? null,
     commission_reason: input.commission_reason?.trim() || null,
@@ -275,6 +274,8 @@ export interface ExistingCommissionVoucher {
   commission_kind: "broker" | "sale";
   total_amount: number;
   approval_status: string;
+  posting_status: string | null;
+  posting_mode: string | null;
 }
 
 /**
@@ -289,7 +290,7 @@ export const useExistingCommissionVouchers = (contractId: string | null) => {
     queryFn: async (): Promise<ExistingCommissionVoucher[]> => {
       const { data, error } = await supabase
         .from("income_expenses")
-        .select("id, code, commission_kind, total_amount, approval_status")
+        .select("id, code, commission_kind, total_amount, approval_status, posting_status, posting_mode")
         .eq("contract_id", batBuoc(contractId, "contractId"))
         .in("commission_kind", ["broker", "sale"])
         .is("deleted_at", null)

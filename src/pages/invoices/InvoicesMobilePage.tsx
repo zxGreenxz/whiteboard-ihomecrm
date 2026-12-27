@@ -1,3 +1,4 @@
+import { compactAmount as compact } from "@/lib/amountDisplay";
 import { QueryRegion } from "@/components/errors/QueryRegion";
 import { LoadingState, SkeletonBar } from "@/components/loading/LoadingState";
 import { useState, useEffect, useMemo } from "react";
@@ -10,10 +11,12 @@ import { useBuildings } from "@/hooks/useBuildings";
 import { useRooms } from "@/hooks/useRooms";
 import { useRoomIdsByCode } from "@/hooks/useRoomIdsByCode";
 import { isRoomCodeQuery, resolveSearch } from "@/lib/roomCodeSearch";
+import { invoiceStatisticsScope } from "@/lib/invoiceReadArgs";
 import { useMyPermissions } from "@/hooks/useMyPermissions";
 import { canUse } from "@/lib/permissionPages";
 import { usePagination } from "@/hooks/usePagination";
 import { usePersistedState } from "@/hooks/usePersistedState";
+import { useOpenedOnce } from "@/lib/openedWith";
 import { MOBILE_FIRST_PAGE_SIZE } from "@/lib/listPageSizes";
 import { uniqueRoomNames } from "@/lib/roomSort";
 import type {
@@ -28,14 +31,8 @@ import GenerateInvoiceDialog from "@/components/invoices/GenerateInvoiceDialog";
 import ChangeBreakdownDialog from "@/components/invoices/ChangeBreakdownDialog";
 import DepositBreakdownDialog from "@/components/invoices/DepositBreakdownDialog";
 import InvoiceRoundingReportButton from "@/components/invoices/InvoiceRoundingReportButton";
-
-const compact = (n: number) => {
-  const a = Math.abs(n);
-  if (a >= 1e9) return (n / 1e9).toFixed(1).replace(/\.0$/, "") + "tỷ";
-  if (a >= 1e6) return (n / 1e6).toFixed(1).replace(/\.0$/, "") + "tr";
-  if (a >= 1e3) return (n / 1e3).toFixed(0) + "k";
-  return n.toLocaleString("vi-VN");
-};
+import { InvoiceLossReportButton } from "@/components/invoices/InvoiceLoss";
+import { useInvoiceLosses } from "@/hooks/useInvoiceLosses";
 
 const fmtBillingMonth = (m: string | null | undefined) => {
   if (!m) return null;
@@ -82,7 +79,9 @@ export default function InvoicesMobilePage() {
   // Trang đầu 15 (khớp MOBILE_FIRST_PAGE_SIZE prefetch từ màn chính — lệch là
   // trật cache key); "Tải thêm" vẫn nới +30.
   const [pageSize, setPageSize] = useState(MOBILE_FIRST_PAGE_SIZE);
-  const [createOpen, setCreateOpen] = useState(false);
+  // Bảng chính mở trang này từ một phòng chưa có hoá đơn thì mở luôn hộp lập, chọn sẵn phòng và tháng.
+  const start = useOpenedOnce("flt:invoices:new");
+  const [createOpen, setCreateOpen] = useState(start !== null);
   const [reportOpen, setReportOpen] = useState(false);
   const [methodFilter, setMethodFilter] = usePersistedState<StatMethodKey | null>("flt:invoices-mb:method", null);
   const [changeOpen, setChangeOpen] = useState(false);
@@ -122,11 +121,11 @@ export default function InvoicesMobilePage() {
   // Tìm kiếm: ưu tiên MÃ PHÒNG → nếu không có phòng nào mới tìm theo số tiền /
   // số HĐ / tên khách. (debounced đã .trim() ở effect trên.)
   const roomCode = isRoomCodeQuery(debounced) ? debounced : null;
-  const { data: roomLookup } = useRoomIdsByCode(
+  const roomLookup = useRoomIdsByCode(
     roomCode,
     buildingId ? [buildingId] : undefined,
   );
-  const resolvedSearch = resolveSearch(debounced, roomLookup);
+  const resolvedSearch = resolveSearch(debounced, roomLookup.data);
   const effectiveRoomIds = resolvedSearch.roomIds ?? roomIds;
 
   const filters: InvoiceFilters = {
@@ -139,11 +138,7 @@ export default function InvoicesMobilePage() {
     search: resolvedSearch.text,
   };
 
-  const statsFilters = {
-    building_id: buildingId || undefined,
-    room_id: roomIds && roomIds.length === 1 ? roomIds[0] : undefined,
-    status: stat === "all" ? undefined : (stat as InvoiceStatus),
-  };
+  const { statsFilters, searchExcluded } = invoiceStatisticsScope(filters);
 
   const invoicesQuery = useInvoices(filters, {
     page: 1,
@@ -155,6 +150,7 @@ export default function InvoicesMobilePage() {
 
   const { data: perms } = useMyPermissions();
   const canCreate = canUse(perms, "invoices", "create");
+  const losses = useInvoiceLosses();
 
   return (
     <div className="cm-stage">
@@ -188,7 +184,10 @@ export default function InvoicesMobilePage() {
           </div>
 
           <div className="mbody">
-            <InvoiceRoundingReportButton buildingId={buildingId} className="mb-3 w-full" />
+            <div className="mb-3 flex flex-wrap gap-2">
+              <InvoiceLossReportButton />
+              <InvoiceRoundingReportButton buildingId={buildingId} />
+            </div>
             <div className="lfilter">
               {STAT_TABS.map((t) => (
                 <button
@@ -262,6 +261,7 @@ export default function InvoicesMobilePage() {
                 {rows.map((inv) => {
                   const s = STATUS[inv.status] ?? STATUS.DRAFT;
                   const cancelled = inv.status === "CANCELLED";
+                  const loss = losses.data?.latest.get(inv.id);
                   const bld = inv.building?.name?.trim();
                   const room = inv.room?.name?.trim();
                   const apt =
@@ -283,11 +283,12 @@ export default function InvoicesMobilePage() {
                               style={{ color: s.c, background: s.bg, borderColor: s.line }}
                             >
                               <span className="bd" style={{ background: s.c }} />
-                              {s.label}
+                              {loss?.status === 'APPROVED' ? 'Không thu hồi được' : s.label}
                             </span>
                           )}
                         </div>
                         <div className="lrow-sub">
+                          {loss?.status === 'PENDING' && 'Nợ chờ chủ duyệt · '}
                           {billing ? `Kỳ ${billing}` : "—"}
                           {inv.invoice_number ? ` · ${inv.invoice_number}` : ""}
                           {` · Đã thu ${compact(inv.paid_amount || 0)}`}
@@ -336,7 +337,9 @@ export default function InvoicesMobilePage() {
                 </div>
                 <div style={{ margin: "0 -18px" }}>
                   <InvoiceStatsSummary
+                    roomLookup={roomCode ? roomLookup : undefined}
                     filters={statsFilters}
+                    searchExcluded={searchExcluded}
                     activeMethod={methodFilter}
                     onMethodClick={(m) => {
                       setMethodFilter((prev) => (prev === m ? null : m));
@@ -358,7 +361,7 @@ export default function InvoicesMobilePage() {
         </div>
       </div>
 
-      <GenerateInvoiceDialog open={createOpen} onOpenChange={setCreateOpen} />
+      <GenerateInvoiceDialog start={start} open={createOpen && canCreate} onOpenChange={setCreateOpen} />
       <ChangeBreakdownDialog open={changeOpen} onOpenChange={setChangeOpen} filters={statsFilters} />
       <DepositBreakdownDialog open={depositOpen} onOpenChange={setDepositOpen} filters={statsFilters} />
     </div>

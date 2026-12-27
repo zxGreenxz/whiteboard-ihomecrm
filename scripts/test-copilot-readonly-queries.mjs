@@ -89,7 +89,6 @@ export const REQUIRED_COPILOT_RPCS = Object.freeze([
   "copilot_contract_detail_v1",
   "copilot_income_expense_search_v1",
   "copilot_pending_requests_v1",
-  "copilot_lead_search_v1",
   "copilot_meter_readings_v1",
   "copilot_vehicle_search_v1",
   "copilot_tasks_v1",

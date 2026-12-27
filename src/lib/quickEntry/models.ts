@@ -1,7 +1,6 @@
-// Ô chọn mô hình AI trên trang "Báo chi nhanh" — chủ muốn tự thử và so sánh (01/10/2026).
-// Danh sách PHẢI khớp danh sách cho phép của hàm máy chủ quick-entry (STT_CHOICES / READ_MODEL_CHOICES /
-// READ_EFFORTS / READ_UNSUPPORTED) — test đọc mã máy chủ giữ hai bên khớp. Máy chủ vẫn tự kiểm: id lạ ⇒
-// chuỗi mặc định, nên lựa chọn cũ/hỏng trên máy không mở được mô hình ngoài danh sách.
+// Tên dễ đọc của các mô hình AI mà hàm máy chủ quick-entry có thể dùng, để ghi trên thẻ nháp và sau khi chép lời.
+// Danh sách PHẢI khớp danh sách cho phép của máy chủ (STT_CHOICES / READ_MODEL_CHOICES / READ_EFFORTS) — test đọc mã
+// máy chủ giữ hai bên khớp. Web không còn ô chọn mô hình: ô đó đi cùng trang «Báo chi nhanh» đã bỏ 22/12/2026; máy chủ tự chọn.
 // Số liệu ở `hint` là số đo 01/10/2026 (chép giọng: 64 đoạn tiếng Việt sạch + ồn; đọc: câu ngắn, mức thấp).
 
 export interface ModelOption {
@@ -40,44 +39,6 @@ export const READ_EFFORTS: readonly ModelOption[] = [
   { id: "ultra", label: "Ultra", hint: "chậm nhất" },
 ];
 
-/** Tổ hợp 9router từ chối (đo 01/10/2026: Astra trả 400 với minimal). */
-export const READ_UNSUPPORTED: readonly string[] = ["cx/gpt-6-astra(minimal)"];
-
-/** "" = để máy chủ chọn (không gửi `model` ⇒ chuỗi biến môi trường vận hành đặt quyết định). */
-export interface ModelChoice {
-  stt: string;
-  readModel: string;
-  /** Chỉ có nghĩa khi đã chọn mô hình đọc. */
-  effort: string;
-}
-
-/** Mặc định: máy chủ chọn — đổi chuỗi qua secret QUICK_ENTRY_*_MODELS có hiệu lực ngay với mọi người. */
-export const DEFAULT_CHOICE: ModelChoice = { stt: "", readModel: "", effort: "low" };
-export const SERVER_DEFAULT_LABEL = "Mặc định (máy chủ chọn)";
-
-export const readModelId = (c: Pick<ModelChoice, "readModel" | "effort">): string =>
-  c.readModel && c.effort ? `${c.readModel}(${c.effort})` : c.readModel;
-
-export const isSupported = (readModel: string, effort: string): boolean =>
-  !READ_UNSUPPORTED.includes(readModelId({ readModel, effort }));
-
-/** Mô hình gửi máy chủ — CHỈ những gì người dùng tự chọn; còn lại để máy chủ quyết. */
-export function requestedModels(c: ModelChoice): { stt?: string; read?: string } {
-  return { ...(c.stt ? { stt: c.stt } : {}), ...(c.readModel ? { read: readModelId(c) } : {}) };
-}
-
-const pick = (v: unknown, list: readonly ModelOption[], fallback: string): string =>
-  typeof v === "string" && list.some((o) => o.id === v) ? v : fallback;
-
-/** Lựa chọn đã lưu (có thể cũ/hỏng) ⇒ lựa chọn hợp lệ; tổ hợp không hỗ trợ ⇒ mức mặc định, giữ mô hình. */
-export function normalizeChoice(raw: unknown): ModelChoice {
-  const r = (raw && typeof raw === "object" ? raw : {}) as Partial<Record<keyof ModelChoice, unknown>>;
-  const stt = pick(r.stt, STT_OPTIONS, DEFAULT_CHOICE.stt);
-  const readModel = pick(r.readModel, READ_MODELS, DEFAULT_CHOICE.readModel);
-  const effort = pick(r.effort, READ_EFFORTS, DEFAULT_CHOICE.effort);
-  return { stt, readModel, effort: isSupported(readModel, effort) ? effort : DEFAULT_CHOICE.effort };
-}
-
 /** Tên dễ đọc cho id mô hình máy chủ báo đã trả lời (header x-quick-entry-model); id lạ ⇒ chính id. */
 export function modelLabel(id: string | null | undefined): string {
   if (!id) return "";
@@ -89,38 +50,4 @@ export function modelLabel(id: string | null | undefined): string {
   if (!m || !family) return id;
   const effort = READ_EFFORTS.find((o) => o.id === (m[2] ?? ""));
   return `${family.label} · ${(effort?.label ?? m[2] ?? "").toLowerCase()}`;
-}
-
-const keyOf = (userId: string) => `ihome:quick-entry:models:${userId}`;
-
-type ReadStore = Pick<Storage, "getItem">;
-type WriteStore = Pick<Storage, "setItem">;
-
-const browserStorage = (): (ReadStore & WriteStore) | null => (typeof localStorage === "undefined" ? null : localStorage);
-
-/** Lựa chọn đã nhớ của người dùng trên máy này; không đọc được ⇒ mặc định. */
-export function loadChoice(userId: string | null, storage: ReadStore | null = browserStorage()): ModelChoice {
-  let raw: string | null = null;
-  try {
-    raw = userId && storage ? storage.getItem(keyOf(userId)) : null;
-  } catch {
-    // Trình duyệt chặn bộ nhớ (chế độ riêng tư…) ⇒ không nhớ được, dùng mặc định bên dưới.
-  }
-  let parsed: unknown = null;
-  try {
-    parsed = raw ? (JSON.parse(raw) as unknown) : null;
-  } catch {
-    // Giá trị hỏng ⇒ coi như chưa chọn; normalizeChoice trả mặc định.
-  }
-  return normalizeChoice(parsed);
-}
-
-/** Nhớ lựa chọn; bộ nhớ bị chặn thì thôi — lựa chọn vẫn dùng được trong phiên này. */
-export function saveChoice(userId: string | null, choice: ModelChoice, storage: WriteStore | null = browserStorage()): void {
-  if (!userId || !storage) return;
-  try {
-    storage.setItem(keyOf(userId), JSON.stringify(normalizeChoice(choice)));
-  } catch {
-    // Không lưu được (bộ nhớ đầy/bị chặn) — chỉ mất phần "nhớ lần sau", không ảnh hưởng lần dùng này.
-  }
 }

@@ -7,6 +7,7 @@ import { notifyActionError } from "@/lib/actionFeedback";
 import { jsonProp } from "@/lib/jsonValue";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
+import { readsBetweenBatches } from "@/lib/moneyBatch";
 import { getSessionUser } from "@/lib/authSession";
 import { rpcNullable } from "@/lib/rpcNullable";
 import { toast } from "sonner";
@@ -33,6 +34,8 @@ export interface Account {
   /** Sổ ảo/kỹ thuật (CỌC giữ hộ, Cấn trừ nội bộ, Làm tròn, Thối...) — chỉ chứa
    *  bút toán, không có két tiền thật. Thống kê TIỀN THẬT phải lọc false. */
   is_virtual?: boolean;
+  /** Có giá trị = đã ngưng dùng: chỉ còn để xem, máy chủ không cho ghi tiền vào nữa. */
+  stopped_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -46,6 +49,8 @@ export interface AccountWithBalance extends Account {
    * `income_expense_posting_lines`). Không đọc được quyền thì query báo lỗi.
    */
   balance_visible: boolean;
+  can_manage?: boolean;
+  can_delete?: boolean;
   owner_name?: string | null;  // full_name của user phụ trách (JS-merged từ profiles)
 }
 
@@ -73,10 +78,12 @@ const isDemoSession = async (): Promise<boolean> => {
   return !!u?.email?.startsWith("demo.");
 };
 
-export const useAccounts = (opts?: { enabled?: boolean }) => {
+// Sổ đã ngưng dùng không nằm trong danh sách chọn. `history`: lấy cả sổ đã ngưng, cho ô lọc và chỗ tra tên sổ cũ.
+// `keep`: phiếu đang sửa còn ghi sổ đã ngưng thì giữ đúng sổ đó để ô chọn không trống.
+export const useAccounts = (opts?: { enabled?: boolean; history?: boolean; keep?: string | null }) => {
   return useQuery({
     queryKey: ["accounts"],
-    enabled: opts?.enabled ?? true,
+    enabled: (opts?.enabled ?? true) && readsBetweenBatches,
     queryFn: async () => {
       let query = (supabase
         .from("accounts" as any)
@@ -95,23 +102,39 @@ export const useAccounts = (opts?: { enabled?: boolean }) => {
       if (!Array.isArray(data)) throw new Error('Chưa xác nhận được danh sách sổ quỹ. Tải lại trước khi ghi nhận khoản cọc.');
       return data as Account[];
     },
+    select: (books) => (opts?.history ? books : books.filter((b) => !b.stopped_at || b.id === opts?.keep)),
   });
 };
+
+/** Chỉ cần nhãn cho thông báo chốt sổ trỏ tới một sổ ngoài trang đang xem. */
+export function useCashbookClosingLabel(id: string | null) {
+  return useQuery({
+    queryKey: ["accounts", "closing-label", id],
+    enabled: !!id,
+    queryFn: async () => {
+      if (!id) throw new Error("Chưa chọn sổ cần chốt.");
+      let query = supabase.from("accounts").select("name,bank_name").eq("id", id).is("deleted_at", null);
+      if (!(await isDemoSession())) query = query.not("code", "ilike", "DEMO%");
+      const { data, error } = await query.maybeSingle();
+      if (error) throw error;
+      return data;
+    },
+  });
+}
 
 /**
  * Sổ nào người đang đăng nhập được xem TỒN QUỸ.
  *
  * Lỗi kiểm tra quyền được truyền ra query; không hiển thị số dư như đã xác minh.
  */
-const readBalanceVisibility = async (): Promise<Map<string, boolean>> => {
+const readBalanceVisibility = async () => {
   // hermes-parity:begin cashbook-list — Hermes chép vùng này, xem infra/hermes-broker/web-parity.json
   const { data, error } = await supabase.rpc("list_cashbook_visibility_v2");
   if (error) {
     throw error;
   }
   if (!Array.isArray(data) || data.some(row => !row || typeof row !== "object" || typeof row.cashbook_id !== "string" || typeof row.balance_visible !== "boolean")) throw new Error("Chưa kiểm tra được quyền xem số dư sổ quỹ");
-  const rows = data as { cashbook_id: string; balance_visible: boolean }[];
-  return new Map(rows.map((r) => [r.cashbook_id, r.balance_visible === true]));
+  return new Map(data.map((r) => [r.cashbook_id, r]));
   // hermes-parity:end cashbook-list
 };
 
@@ -135,7 +158,8 @@ export const useAccountsWithBalance = (params?: {
       // hermes-parity:begin cashbook-list
       let query = supabase
         .from("accounts_with_balance" as any)
-        .select("*", { count: "exact" });
+        .select("*", { count: "exact" })
+        .eq("is_virtual", false); // sổ ảo chỉ chứa bút toán, không có két tiền
       if (!(await isDemoSession())) {
         query = (query as any).not("code", "ilike", "DEMO%");
       }
@@ -161,24 +185,24 @@ export const useAccountsWithBalance = (params?: {
 
       if (!Array.isArray(data) || typeof count !== 'number' || !Number.isSafeInteger(count) || count<0) throw new Error('Invalid cashbook list response');
       const rows = data as any[];
+      if (!rows.length) return { data: [], totalCount: count };
 
       // JS-merge owner profile (full_name) cho cột "Phụ trách".
       // hermes-parity:begin cashbook-list
       const userIds = Array.from(
         new Set(rows.map((r) => r.user_id).filter(Boolean))
       ) as string[];
-      const ownerById = new Map<string, { full_name: string | null }>();
-      if (userIds.length > 0) {
-        const { data: profiles, error: profilesError } = await (supabase
-          .from("profiles")
-          .select("id, full_name" as any) as any)
-          .in("id", userIds);
-        if (profilesError) throw profilesError;
-        if(!Array.isArray(profiles))throw new TypeError('Chưa đọc được người phụ trách sổ quỹ.');
-        for (const p of (profiles as any[])) {
-          ownerById.set(p.id, { full_name: p.full_name ?? null });
-        }
-      }
+      // Quyền xem số dư và quyền thao tác lấy cùng một lần, song song với tên.
+      const [visibleById, { data: profiles, error: profilesError }] = await Promise.all([
+        readBalanceVisibility(),
+        userIds.length
+          ? supabase.from("profiles").select("id, full_name").in("id", userIds)
+          : { data: [], error: null },
+      ]);
+      if (profilesError) throw profilesError;
+      if (!Array.isArray(profiles)) throw new TypeError('Chưa đọc được người phụ trách sổ quỹ.');
+      const owners: ReadonlyArray<{ id: string; full_name: string | null }> = profiles;
+      const ownerById = new Map(owners.map((p) => [p.id, p] as const));
       // hermes-parity:end cashbook-list
 
       // H3.4 — `accounts_with_balance` là view security_invoker, nên cột
@@ -191,16 +215,17 @@ export const useAccountsWithBalance = (params?: {
       // ra báo cáo. Hỏi server sổ nào thật sự đọc được rồi để TRỐNG phần còn
       // lại; `null` không cộng nhầm vào đâu được, `0` thì có.
       // hermes-parity:begin cashbook-list
-      const visibleById = await readBalanceVisibility();
-
       const mapped: AccountWithBalance[] = rows.map((r) => {
-        const visible = visibleById.get(r.id) === true;
+        const permissions = visibleById.get(r.id);
+        const visible = permissions?.balance_visible === true;
         if (r.initial_amount == null || !Number.isFinite(Number(r.initial_amount)) || (visible && (r.current_amount == null || !Number.isFinite(Number(r.current_amount))))) throw new Error("Invalid cashbook balance values");
         return {
           ...r,
           initial_amount: financialReadNumber(r.initial_amount),
           current_amount: visible ? financialReadNumber(r.current_amount) : null,
           balance_visible: visible,
+          can_manage: permissions?.can_manage === true,
+          can_delete: permissions?.can_delete === true,
           owner_name: ownerById.get(r.user_id)?.full_name ?? null,
         };
       });

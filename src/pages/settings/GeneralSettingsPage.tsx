@@ -1,3 +1,4 @@
+import { MAX_IMAGE_SOURCE_BYTES } from '@/lib/evidenceUpload';
 import { testMediaSource } from '@/lib/storage/testMedia';
 import {validateInputDrafts} from '@/lib/inputDraftValidation';
 import { QueryRegion, refetchStartedSources } from '@/components/errors/QueryRegion';
@@ -6,7 +7,6 @@ import { notifyActionError } from '@/lib/actionFeedback';
 import { saveCompanyLogo } from '@/lib/companyLogo';
 import { actionErrorMessage } from '@/lib/actionFeedback';
 import { useAuth } from '@/hooks/useAuth';
-import { useIsSuperAdmin } from '@/hooks/useIsAdmin';
 import { focusFirstError } from '@/lib/formErrors';
 import { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -14,6 +14,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import MainLayout from "@/components/layout/MainLayout";
 import { supabase } from '@/integrations/supabase/client';
 import { useIeAutoApproveThreshold, useSetIeAutoApproveThreshold } from '@/hooks/useIeAutoApproveThreshold';
+import { VoucherWarningSettingsCard } from './VoucherWarningSettingsCard';
 import { CurrencyInput } from '@/components/ui/currency-input';
 import { Settings, FileText, DollarSign, Bell, Upload, Info, Receipt, MapPin } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -190,15 +191,6 @@ const INVOICE_SETTINGS: SettingItem[] = [
   },
 ];
 
-const PAYMENT_SETTINGS: SettingItem[] = [
-  {
-    type: 'toggle',
-    key: 'payment_auto_approve',
-    label: 'Tự động duyệt thu chi',
-    tooltip: 'Phiếu thu/chi được tự động duyệt ngay sau khi tạo, không cần xác nhận thủ công',
-  },
-];
-
 // Tab Thông báo KHÔNG còn công tắc riêng: ba công tắc cũ ('Nhắc ngày lập hóa đơn', 'Nhắc hạn
 // thanh toán', 'Nhận thông báo quá hạn HĐ') lưu vào bảng `settings` mà không nơi nào đọc —
 // cài đặt giả (NOTIF-SETTINGS-1). Nhắc hoá đơn/HĐ/cọc nay chạy ở máy chủ và bật/tắt theo họ
@@ -314,9 +306,9 @@ function SettingsTabContent({ title, description, items, settings, onSettingChan
 }
 
 // =============================================
-// Ngưỡng tự duyệt phiếu CHI (t5_23 — org-wide, chỉ Chủ sở hữu đổi được)
+// Mức cảnh báo khoản chi (org-wide, chỉ Chủ sở hữu đổi được)
 // Nguồn sự thật: app_private.ie_auto_approve_config qua RPC get/set.
-// Bỏ trống = tự duyệt mọi phiếu chi thường; đặt số = chi >= ngưỡng sinh ở NHÁP.
+// Từ 25/12/2026 mức này không chặn chi: khoản chi từ mức trở lên vẫn vào sổ đủ, kèm cảnh báo trên phiếu và báo cho chủ.
 // =============================================
 
 export function IeAutoApproveThresholdCard() {
@@ -345,13 +337,13 @@ export function IeAutoApproveThresholdCard() {
       edited.current=false;
       toast.success(
         v === null
-          ? 'Đã bỏ ngưỡng — mọi phiếu chi thường tự duyệt khi tạo'
-          : `Đã đặt ngưỡng ${v.toLocaleString('vi-VN')}đ — phiếu chi từ mức này sinh ở CHỜ DUYỆT`,
+          ? 'Đã bỏ mức cảnh báo theo số tiền.'
+          : `Khoản chi từ ${v.toLocaleString('vi-VN')}đ trở lên sẽ kèm cảnh báo.`,
       );
     } catch (e) {
-      const message=actionErrorMessage(e,"lưu ngưỡng tự duyệt phiếu chi");
+      const message=actionErrorMessage(e,"lưu mức cảnh báo khoản chi");
       setFailure(message);
-      notifyActionError(e, "Chưa xác nhận được kết quả lưu ngưỡng tự duyệt phiếu chi");
+      notifyActionError(e, "Chưa xác nhận được kết quả lưu mức cảnh báo khoản chi");
     } finally {
       setSaving(false);
     }
@@ -360,26 +352,25 @@ export function IeAutoApproveThresholdCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Ngưỡng tự duyệt phiếu chi</CardTitle>
+        <CardTitle>Mức cảnh báo khoản chi</CardTitle>
         <CardDescription>
-          Phiếu CHI thường DƯỚI ngưỡng tự duyệt ngay khi tạo; từ ngưỡng trở lên sinh ở
-          trạng thái Chờ duyệt. Hạng mục đặc biệt (hoàn cọc, thanh lý, lương, lợi
-          nhuận, hoa hồng, thưởng…) luôn phải duyệt bất kể số tiền. Phiếu thu không áp
-          ngưỡng. Chỉ Chủ sở hữu tổ chức thay đổi được.
+          Khoản chi từ mức này trở lên vẫn vào sổ quỹ đủ số tiền, kèm cảnh báo trên phiếu
+          và báo cho chủ công ty. Phiếu thu không áp mức này. Chỉ Chủ sở hữu tổ chức thay
+          đổi được.
         </CardDescription>
       </CardHeader>
       <CardContent>
-        <QueryRegion label="ngưỡng tự duyệt phiếu chi" queries={[thresholdQuery]}>
+        <QueryRegion label="mức cảnh báo khoản chi" queries={[thresholdQuery]}>
         {failure&&<p role="alert" className="mb-3 text-sm text-destructive">{failure}</p>}
-        <div className="flex items-center gap-3" ref={inputRoot}>
-          <CurrencyInput aria-label="Ngưỡng tự duyệt phiếu chi" value={value} onChange={(v: number) => {edited.current=true;setValue(v);}} />
+        <div className="flex flex-wrap items-center gap-3" ref={inputRoot}>
+          <div className="min-w-40 flex-1"><CurrencyInput aria-label="Mức cảnh báo khoản chi" value={value} onChange={(v: number) => {edited.current=true;setValue(v);}} /></div>
           <span className="text-sm text-muted-foreground">đ</span>
           <Button
             size="sm"
             disabled={saving || isLoading || !Number.isFinite(value) || value <= 0}
             onClick={() => save(value)}
           >
-            Lưu ngưỡng
+            Lưu mức
           </Button>
           <Button
             size="sm"
@@ -387,17 +378,17 @@ export function IeAutoApproveThresholdCard() {
             disabled={saving || isLoading || threshold == null}
             onClick={() => save(null)}
           >
-            Bỏ ngưỡng (tự duyệt tất cả)
+            Bỏ mức cảnh báo
           </Button>
         </div>
         <p className="mt-2 text-xs text-muted-foreground">
           {isLoading
-            ? <InlineSkeleton label="ngưỡng tự duyệt" width="14rem" />
+            ? <InlineSkeleton label="mức cảnh báo" width="14rem" />
             : threshold == null
-              ? 'Hiện chưa đặt ngưỡng — mọi phiếu chi thường đang tự duyệt.'
-              : `Ngưỡng hiện tại: ${Number(threshold).toLocaleString('vi-VN')}đ.`}
+              ? 'Chưa đặt mức: không cảnh báo theo số tiền.'
+              : `Mức hiện tại: ${Number(threshold).toLocaleString('vi-VN')}đ.`}
         </p>
-        {value<=0&&<p className="mt-2 text-xs text-muted-foreground">Nhập ngưỡng lớn hơn 0 để lưu, hoặc chọn Bỏ ngưỡng.</p>}
+        {value<=0&&<p className="mt-2 text-xs text-muted-foreground">Nhập số lớn hơn 0 để lưu, hoặc chọn Bỏ mức cảnh báo.</p>}
         </QueryRegion>
       </CardContent>
     </Card>
@@ -488,7 +479,6 @@ function AccountingStandardCard() {
 const SETTINGS_TABS = ['basic', 'contract', 'invoice', 'payment', 'notification'] as const;
 
 const GeneralSettingsPage = () => {
-  const aiAdmin = useIsSuperAdmin();
   const logoInputRef = useRef<HTMLInputElement>(null);
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -524,7 +514,7 @@ const GeneralSettingsPage = () => {
   const updateGeofence = useUpdateAcceptanceGeofenceSetting();
 
   const handleSettingChange = (key: string, value: boolean | string | number) => {
-    const label = [...CONTRACT_SETTINGS, ...INVOICE_SETTINGS, ...PAYMENT_SETTINGS].find(item => item.key === key)?.label;
+    const label = [...CONTRACT_SETTINGS, ...INVOICE_SETTINGS].find(item => item.key === key)?.label;
     updateSetting.mutate({ key, value, label });
   };
 
@@ -534,10 +524,11 @@ const GeneralSettingsPage = () => {
 
   const handleLogoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.currentTarget.value = '';
     if (!file || logoBusy) return;
     setLogoError('');
-    if (!/^image\/(png|jpeg|webp)$/.test(file.type) || file.size > 2 * 1024 * 1024) {
-      setLogoError('Chọn ảnh PNG, JPG hoặc WEBP không quá 2 MB.');
+    if (!file.size || !/^image\/(png|jpeg|webp)$/.test(file.type) || file.size > MAX_IMAGE_SOURCE_BYTES) {
+      setLogoError('Chọn ảnh PNG, JPG hoặc WEBP không quá 25 MB.');
       void focusFirstError({ company_logo: 'invalid' });
       return;
     }
@@ -548,10 +539,10 @@ const GeneralSettingsPage = () => {
     setLogoBusy(true);
     try {
       const result = await saveCompanyLogo(file, logoUser.id, (url) => updateCompanyInfo.mutateAsync({ ...companyInfo, company_logo_url: url }));
-      setUploadedLogo(result.url);
       if (result.status === 'uploaded') {
         setLogoError('Ảnh đã tải lên nhưng chưa xác nhận được đã lưu vào cài đặt công ty. Tải lại cài đặt để kiểm tra trước khi chọn lại ảnh.');
       } else {
+        setUploadedLogo(result.url);
         toast.success('Đã cập nhật logo công ty.');
       }
     } catch (error) {
@@ -575,7 +566,6 @@ const GeneralSettingsPage = () => {
             <p className="text-sm text-muted-foreground">
               Quản lý cấu hình hệ thống cho hợp đồng, hóa đơn, thu chi và thông báo
             </p>
-            {aiAdmin.isSuccess && aiAdmin.data === true && <Link className="text-sm font-medium underline" to="/settings/ai-routing">Nguồn AI</Link>}
           </div>
         </div>
   );
@@ -583,7 +573,7 @@ const GeneralSettingsPage = () => {
   if (isLoading) {
     return (
       <MainLayout>
-        <div className="container mx-auto p-6 max-w-4xl">
+        <div className="container mx-auto max-md:p-0 md:p-6 max-w-4xl">
           {pageHeader}
           <LoadingState
             label="cài đặt"
@@ -600,7 +590,7 @@ const GeneralSettingsPage = () => {
 
   return (
     <MainLayout>
-      <div className="container mx-auto p-6 max-w-4xl">
+      <div className="container mx-auto max-md:p-0 md:p-6 max-w-4xl">
         {/* Header */}
         {pageHeader}
 
@@ -608,7 +598,7 @@ const GeneralSettingsPage = () => {
 
         {/* 5 Tabs */}
         <Tabs value={activeTab} onValueChange={handleTabChange}>
-          <TabsList className="grid w-full grid-cols-5">
+          <TabsList className="flex h-auto w-full flex-wrap justify-start md:grid md:grid-cols-5">
             <TabsTrigger value="basic">
               <Settings className="h-4 w-4 mr-2" />
               Cài đặt cơ bản
@@ -641,8 +631,8 @@ const GeneralSettingsPage = () => {
               <CardContent className="space-y-6">
                 <div className="space-y-4">
                   <Label>Logo công ty</Label>
-                  <div className="flex items-center gap-4">
-                    <div className="h-24 w-24 rounded-lg border-2 border-dashed border-gray-300 flex items-center justify-center overflow-hidden bg-gray-50">
+                  <div className="flex flex-wrap items-center gap-4">
+                    <div className="h-24 w-24 shrink-0 rounded-lg border-2 border-dashed border-gray-300 flex items-center justify-center overflow-hidden bg-gray-50">
                       {(uploadedLogo || companyInfo?.company_logo_url) ? (
                         <img
                           src={testMediaSource(uploadedLogo ?? companyInfo?.company_logo_url ?? undefined)}
@@ -653,17 +643,18 @@ const GeneralSettingsPage = () => {
                         <Upload className="h-8 w-8 text-gray-400" />
                       )}
                     </div>
-                    <div className="space-y-2">
+                    <div className="min-w-40 flex-1 space-y-2">
                       {logoError && <p id="company-logo-error" role="alert" className="text-sm text-destructive">{logoError}</p>}
                       <Button data-field-name="company_logo" aria-invalid={!!logoError} aria-describedby={logoError ? "company-logo-error" : undefined} disabled={logoBusy} variant="outline" onClick={handleLogoUpload}>
                         <Upload className="h-4 w-4 mr-2" />
-                        Tải lên logo
+                        {logoBusy ? <span role="status">Đang tải logo…</span> : 'Tải lên logo'}
                       </Button>
                       <p className="text-xs text-muted-foreground">
-                        Định dạng: PNG, JPG, WEBP. Kích thước tối đa: 2 MB
+                        PNG, JPG hoặc WEBP tối đa 25 MB, tối đa 2 MB sau nén.
                       </p>
                       <input
                         ref={logoInputRef}
+                        disabled={logoBusy}
                         type="file"
                         accept="image/png,image/jpeg,image/webp"
                         className="hidden"
@@ -752,15 +743,9 @@ const GeneralSettingsPage = () => {
           {/* Tab: Thu chi */}
           <TabsContent value="payment">
             <div className="space-y-4">
-              <SettingsTabContent
-                title="Cấu hình thu chi"
-                description="Các tùy chọn liên quan đến quản lý thu chi"
-                items={PAYMENT_SETTINGS}
-                settings={settings}
-                onSettingChange={handleSettingChange}
-              />
               <AccountingStandardCard />
               <IeAutoApproveThresholdCard />
+              <VoucherWarningSettingsCard />
             </div>
           </TabsContent>
 
@@ -771,9 +756,7 @@ const GeneralSettingsPage = () => {
               <CardHeader>
                 <CardTitle>Cấu hình thông báo</CardTitle>
                 <CardDescription>
-                  Bật/tắt từng loại thông báo cho cả công ty, giờ yên của công ty và sức khoẻ giao
-                  thông báo nay nằm ở trang Cài đặt thông báo — cùng chỗ với thiết bị nhận và tuỳ
-                  chọn riêng của từng người.
+                  Chọn thành viên, bật tắt thông báo theo nhóm chức năng và đặt giờ yên cho công ty.
                 </CardDescription>
               </CardHeader>
               <CardContent>

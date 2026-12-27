@@ -91,6 +91,7 @@ export interface BuildingServiceWithDetails extends BuildingService {
     unit: string | null;
     type?: string | null;
     pricing_type?: string | null;
+    fee_type?: string | null;
   };
 }
 

@@ -58,7 +58,7 @@ export const RUN_AGENTS = Object.freeze(['claude', 'codex', 'human']);
 // Web Preview nhánh test-env (host thật, ghim cả team slug) hoặc dev server loopback.
 // Origin chỉ là lớp đầu; lớp quyết định là targetSupabaseRef đọc từ chính đích.
 export const TARGETS = Object.freeze({
-  'test-env-preview': /^https:\/\/ihomecrm-git-test-env-zxgreenxzs-projects\.vercel\.app$/,
+  'test-env-preview': /^https:\/\/test\.chillhome\.io\.vn$/,
   loopback: /^http:\/\/(?:localhost|127\.0\.0\.1|\[::1\]):\d{2,5}$/,
 });
 

@@ -1,3 +1,4 @@
+import { fitsAuthorization } from './authorization-size.mjs';
 import { TASK_TOOLS } from './task-contract.mjs';
 import { TASK_RETIRED_BY } from './task-actions-contract.mjs';
 import { TASK_INPUT_TOOLS,TASK_OPTIONS_HINTS,taskActionOperation,taskActionInput,mayUseTaskAction,taskOptionsHint,taskOptionsCompanyWide,taskOptionsRetry } from './task-input-contract.mjs';
@@ -19,7 +20,7 @@ import { groupPreviewIntent, groupPreviewResponse, groupSendResponse,
 import { mayUseGroupTool } from './capability-contract.mjs';
 import { EXTERNAL_GROUP_TOOLS, externalGroupOperation, externalGroupInput } from './external-group-mount.mjs';
 import { advanceAuthorityRequest, BROKER_AUTHORITY, runAuthorityRequest } from './authority-request-scope.mjs';
-import { AUTHORITY_CONTEXT_CACHE, forgetsAuthorityContext } from './authority-context-cache.mjs';
+import { AUTHORITY_CONTEXT_CACHE, forgetsAuthorityContext, markStaleAuthorityContext } from './authority-context-cache.mjs';
 import { NEW_REQUEST_ID_TOOL, startsCrmRequest } from './request-id-contract.mjs';
 import { advertisedTool, normalizeToolArguments } from './tool-argument-shape.mjs';
 import { readMisuseHint } from './read-misuse-hints.mjs';
@@ -102,22 +103,8 @@ const DEFAULT_LIMITS = Object.freeze({
   maxToolsListBytes: TOOLS_LIST_MAX_BYTES,
 });
 const RATE_WINDOW_MS = 60_000;
-// Every code here can be audited as a denied/timeout tools/call event (recordAudit in invoke), so the host audit
-// protocol must accept all of them: infra/hermes-runtime/audit-codes.test.mjs pins ERROR_STATUS ⊆ AUDIT_CODES
-// (21/10 production: read_name_unresolved missing there became backend_unavailable for every unresolved name).
-export const ERROR_STATUS = Object.freeze({
-  unauthorized: 401, forbidden: 403, context_changed: 409, invalid_request: 400,
-  // B5d: buildingName/roomName the directory in scope could not resolve (0 or ambiguous); `detail` names only
-  // the model's own string and buildings/rooms the asker's RLS already lists (mcp-http forwards it).
-  read_name_unresolved: 400,
-  group_recipient_limit: 400, group_room_limit: 400,
-  tool_not_available: 403, rate_limited: 429, busy: 429, timeout: 504, confirmation_invalid: 400,
-  backend_unavailable: 503, response_too_large: 502, result_too_large: 413, send_outcome_unknown: 503, memory_outcome_unknown: 503, schedule_outcome_unknown: 503, room_pass_outcome_unknown: 503, task_outcome_unknown: 503,
-  customer_outcome_unknown: 503, expense_outcome_unknown: 503, sale_outcome_unknown: 503, zalo_broadcast_outcome_unknown: 503,
-  // Đợt 1 nền chung thao tác ghi (crm_action_*): lỗi thật (quyền/nghiệp vụ) mang `reason` của danh sách đóng
-  // action-reasons.mjs (dạng rejected) + `detail` = câu tĩnh của mã đó; thiếu/mơ hồ đầu vào KHÔNG là lỗi (needs_input).
-  action_rejected: 400, action_outcome_unknown: 503,
-});
+import { BrokerError, ERROR_STATUS } from './broker-error.mjs';
+export { BrokerError, ERROR_STATUS };
 // Write uncertainty codes. Each carries the caller's stable requestId so the
 // model reconciles with the matching *_status tool instead of creating again.
 const MUTATION_UNKNOWN = Object.freeze(['memory_outcome_unknown', 'schedule_outcome_unknown', 'room_pass_outcome_unknown',
@@ -128,15 +115,6 @@ export const REQUEST_RECEIPT_UNKNOWN = Object.freeze(['room_pass_outcome_unknown
 // vacant-room sends (crm_zalo_broadcast_*). Hermes' own text schedules stay
 // readable/revocable for existing rows but can no longer be created or replaced.
 const RETIRED_SCHEDULE_OPERATIONS = Object.freeze(Object.keys(SCHEDULE_RETIRED_BY));
-
-export class BrokerError extends Error {
-  constructor(code) {
-    super(Object.hasOwn(ERROR_STATUS, code) ? code : 'backend_unavailable');
-    this.name = 'BrokerError';
-    this.code = this.message;
-    this.status = ERROR_STATUS[this.code];
-  }
-}
 
 /** Đường dẫn web tương đối (CV12, Công việc Mốc 3): chỉ ký tự đường dẫn/truy vấn, bắt đầu bằng '/', không có '//' hay tên miền. */
 export const ACTION_WEB_LINK = /^\/(?!\/)[A-Za-z0-9/_?=&.%-]{0,299}$/;
@@ -217,11 +195,19 @@ export const EXPENSE_CREATE_PHOTO_FAILURE_TEXTS = Object.freeze({
   photo_cleanup_failed: 'Chưa lập phiếu nào, chưa gắn ảnh nào nhưng việc dọn tệp ảnh đã gửi tới kho chứng từ chưa được xác minh; sau ít phút '
     + 'chuẩn bị lại ảnh bằng zalo_stage_voucher_photo rồi gọi expense.create kèm photos để xem trước lại',
 });
-const CREATE_PHOTO_FACTS = code => ({ required: ['stage'], test: { stage: /^create$/ }, whole: true, text: () => EXPENSE_CREATE_PHOTO_FAILURE_TEXTS[code] });
+// Một đường thu chi (25/12/2026): expense.approve kèm ảnh — chi và gắn ảnh cùng một lần, hỏng ảnh nghĩa là CHƯA chi phiếu nào ⇒ facts {stage:'pay'}.
+export const EXPENSE_PAY_PHOTO_FAILURE_TEXTS = Object.freeze({
+  photo_upload_failed: 'Chưa tải được ảnh vào kho chứng từ nên chưa chi phiếu nào, chưa gắn ảnh nào; sau ít phút chuẩn bị lại ảnh bằng '
+    + 'zalo_stage_voucher_photo rồi gọi expense.approve kèm photos để xem trước lại',
+  photo_cleanup_failed: 'Chưa chi phiếu nào, chưa gắn ảnh nào nhưng việc dọn tệp ảnh đã gửi tới kho chứng từ chưa được xác minh; sau ít phút '
+    + 'chuẩn bị lại ảnh bằng zalo_stage_voucher_photo rồi gọi expense.approve kèm photos để xem trước lại',
+});
+const PHOTO_STAGE_TEXTS = Object.freeze({ create: EXPENSE_CREATE_PHOTO_FAILURE_TEXTS, pay: EXPENSE_PAY_PHOTO_FAILURE_TEXTS });
+const PHOTO_STAGE_FACTS = code => ({ required: ['stage'], test: { stage: /^(create|pay)$/ }, whole: true, text: f => PHOTO_STAGE_TEXTS[f.stage][code] });
 // whole: câu ghép THAY câu tĩnh (mã dạng needs_input mà SQL trả qua kind 'rejected'); không thì câu tĩnh + câu ghép.
 const ACTION_REJECT_FACTS = Object.freeze({
-  photo_upload_failed: CREATE_PHOTO_FACTS('photo_upload_failed'),
-  photo_cleanup_failed: CREATE_PHOTO_FACTS('photo_cleanup_failed'),
+  photo_upload_failed: PHOTO_STAGE_FACTS('photo_upload_failed'),
+  photo_cleanup_failed: PHOTO_STAGE_FACTS('photo_cleanup_failed'),
   learning_rule_duplicate: { required: ['state'], optional: ['number'], test: { state: /^(pending|rejected|active|retired|keyword)$/, number: FACT_PROPOSAL },
     text: f => (f.state !== 'keyword' && f.number === undefined ? '' : DUPLICATE_TEXT[f.state](f.number)) },
   learning_rule_conflict: { required: [], optional: ['numbers'], test: { numbers: FACT_PROPOSALS }, text: proposalsText },
@@ -331,6 +317,8 @@ function roomResult(value, request, identity) {
       !Array.isArray(value.buildings) || value.buildings.length > 100 ||
       !Array.isArray(value.rooms) || value.rooms.length !== Math.min(request.limit, Math.max(0, value.totalInSnapshot - request.offset))) fail('backend_unavailable');
   const seen = new Set(), buildings = identity.scopesByPermission[ROOM_PERMISSION].buildingIds, listed = new Set();
+  // Toà ngoài phạm vi đã nhớ: vẫn từ chối, nhưng lượt sau phải đọc quyền thật.
+  if (value.buildings.some(building => canonicalId(building?.id) && !buildings.includes(building.id))) throw markStaleAuthorityContext(new BrokerError('backend_unavailable'));
   for (const building of value.buildings) {
     if (!exactData(building, ['id', 'name', 'code', 'address', 'contact']) || !canonicalId(building.id) || listed.has(building.id) ||
         !buildings.includes(building.id) || !text(building.name, 500) || !text(building.code, 256, true) || !text(building.address, 1000, true) ||
@@ -391,7 +379,7 @@ function authorityIdentity(value, now) {
     if (!KEY.test(key) || !exactRecord(scope, ['buildingIds', 'cashbookIds'])) fail('backend_unavailable');
     authorityList(scope.buildingIds, canonicalId); authorityList(scope.cashbookIds, canonicalId);
   }
-  if (Buffer.byteLength(JSON.stringify(value)) > 131_072) fail('backend_unavailable');
+  if (!fitsAuthorization(value)) fail('backend_unavailable');
   return structuredClone(value);
 }
 
@@ -492,7 +480,7 @@ export function createBroker({
 } = {}) {
   if (observe !== undefined && typeof observe !== 'function') throw new TypeError('invalid_observer');
   if (callLog !== undefined && typeof callLog !== 'function') throw new TypeError('invalid_call_log');
-  // Nhớ quyền 30 phút (authority-context-cache.mjs): broker chỉ cần bỏ mục nhớ khi một lượt gặp lỗi quyền.
+  // Nhớ quyền tới khi quyền đổi (authority-context-cache.mjs): broker chỉ cần bỏ mục nhớ khi một lượt gặp lỗi quyền.
   if (authorityCache !== undefined && typeof authorityCache?.forget !== 'function') throw new TypeError('invalid_authority_cache');
   const definitions = toolDefinitions();
   let injectedAuthority;
@@ -818,8 +806,8 @@ export function createBroker({
     let comparisonReceipt;
     const requestId = randomUUID();
     const selectedAuthority = context.authority ?? injectedAuthority;
-    // Chỉ authenticate (ping/initialize) và tools/list được dùng lại quyền CRM đã nhớ; tools/call không bao giờ đặt cờ này.
-    const contextOption = context.cachedContext === true && operation !== 'tools/call' ? { [AUTHORITY_CONTEXT_CACHE]: true } : {};
+    // Dùng lại quyền CRM đã nhớ (authority-context-cache.mjs) khi lượt gọi khai cachedContext; vắng = đọc quyền thật.
+    const contextOption = context.cachedContext === true ? { [AUTHORITY_CONTEXT_CACHE]: true } : {};
     const maxBytes = operation === 'tools/list' ? limits.maxToolsListBytes : limits.maxResultBytes;
     let connectionId;
     const startedAt = performance.now();
@@ -900,7 +888,7 @@ export function createBroker({
       // A quota/concurrency rejection is attributable to the identified connection.
       report(identity?.row.id ?? connectionId, operation, safe.code);
       // Lỗi quyền SAU khi đã nhận diện kết nối (42501/401 của RPC, PT409, khoá thao tác tắt hay thiếu quyền) ⇒ bỏ quyền đã nhớ
-      // của token: ping/tools/list sau đó đọc lại quyền thật thay vì chờ hết 30 phút. Lỗi ở pha nhận diện/dựng authority do
+      // của token: lượt sau đọc lại quyền thật thay vì chờ hết hạn nhớ. Lỗi ở pha nhận diện/dựng authority do
       // chính authority bỏ (token lạ không làm xáo bộ nhớ của kết nối khác).
       if (authorityCache && identity && forgetsAuthorityContext(safe)) { try { authorityCache.forget(presentedToken); } catch { /* never changes the outcome */ } }
       // Audit failure is fail-closed. Never return a successful data response without a receipt.
@@ -1081,13 +1069,13 @@ export function createBroker({
       if (!await connectionStore.replace(id, row.epoch, { ...row, restrictions, epoch: row.epoch + 1 })) fail('context_changed');
     },
     // ping/initialize (keepalive 180 s của MCP client Hermes) và tools/list chỉ trả siêu dữ liệu kết nối / danh mục tool:
-    // được dùng quyền CRM đã nhớ (cachedContext). Mọi tools/call vẫn dựng authority thật.
+    // được dùng quyền CRM đã nhớ (cachedContext).
     async authorizeVoucherPhoto(presentedToken) {
       return invoke(presentedToken, 'private/voucher-photo', identity => {
         const photoActionLive = actions?.knows('expense.attach_photos') || actions?.knows('expense.add_photo');
         if (!photoActionLive || !identity.effective.action.includes('income_expenses.add_photo')) fail('forbidden');
         return { id: identity.row.id, userId: identity.row.userId, epoch: identity.row.epoch };
-      });
+      }, undefined, { cachedContext: true }); // Ảnh chỉ nằm chờ trong bộ nhớ; RPC gắn ảnh vào phiếu tự kiểm quyền.
     },
     async authenticate(presentedToken) {
       return invoke(presentedToken, 'authenticate', (identity) => safeConnection(identity.row), undefined, { cachedContext: true });
@@ -1104,7 +1092,8 @@ export function createBroker({
       // the original definition; an unknown name or non-object is left as is.
       args = normalizeToolArguments(definitions.get(name), args);
       // Every tools/call carries its tool name for tool_call_timing (name only; invoke logs it only when catalogued).
-      const call = (handler, finalize, context = {}) => invoke(presentedToken, 'tools/call', handler, finalize, { ...context, tool: publicName });
+      // Quyền đã nhớ chỉ để chọn tool; RPC nghiệp vụ tự kiểm đúng quyền của lệnh trong SQL. Xem trước/gửi tin nhóm tự tắt cờ.
+      const call = (handler, finalize, context = {}) => invoke(presentedToken, 'tools/call', handler, finalize, { cachedContext: true, ...context, tool: publicName });
       // Legacy operation names are internal dispatch identifiers, never a
       // second public transport path around the compact envelope.
       if (isInternalSaleTool(name)) return call(() => { fail('tool_not_available'); });
@@ -1394,7 +1383,7 @@ export function createBroker({
             onRejected() { uncertain = false; },
           }), clock());
           return { content: [{ type: 'text', text: JSON.stringify(result) }], isError: false };
-        }, { authority: external.authority, sendUncertain: () => uncertain, sendDispatchId: () => dispatchId });
+        }, { authority: external.authority, cachedContext: !['preview', 'send'].includes(operation), sendUncertain: () => uncertain, sendDispatchId: () => dispatchId });
       }
       // Snapshot caller-controlled filters before any awaited admission. Invalid
       // input still goes through the shared admission/audit path.

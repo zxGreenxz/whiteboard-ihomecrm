@@ -5,7 +5,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import { rpcNullable } from "@/lib/rpcNullable";
 import { toast } from "sonner";
-import { v5Copy } from "@/lib/v5Copy";
+import { attendanceReceiptMessage, v5Copy } from "@/lib/v5Copy";
 
 function getPosition(timeoutMs = 8000): Promise<GeolocationPosition | null> {
   return new Promise((resolve) => {
@@ -43,17 +43,8 @@ export async function captureGpsAndRecord(voucherIds: string[]): Promise<void> {
           });
         } else if (action === "ticked") {
           const t = (data as any)?.tick;
-          if (t?.day_rate) {
-            toast.success(
-              v5Copy.tickedToast(
-                Number(t.day_rate),
-                Number(t.streak?.current ?? 0),
-                Number(t.streak?.next?.days_to_go ?? 0),
-                Number(t.streak?.next?.delta ?? 0),
-              ),
-              { duration: 5000 },
-            );
-          }
+          const message = attendanceReceiptMessage(t);
+          if (message && t?.newly_ticked) toast.success(message, { duration: 5000 });
         }
       } catch {
         /* im lặng — không được ảnh hưởng luồng thu */

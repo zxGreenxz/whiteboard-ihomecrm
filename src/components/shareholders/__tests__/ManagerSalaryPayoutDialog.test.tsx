@@ -1,14 +1,16 @@
 // @vitest-environment jsdom
 // Hộp "Chi lương điều hành" theo sổ (E10) — D2.5: không chi quá số còn lại (mọi trạng thái sổ tổng),
 // không ô tạm ứng, đóng băng ⇒ khoá, câu OVERDRAW có số, chỉ sổ quỹ tiền thật của đúng công ty,
-// báo trước luật duyệt khi sổ tổng chạy thật. Dữ liệu GIẢ.
+// giữ sổ thì chi luôn, không giữ thì chỉ lập phiếu. Dữ liệu GIẢ.
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { toast } from 'sonner';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// Khối "Duyệt và Chi" (sổ tổng chạy thật) giả ở đây — luồng thật: ProfitDistributeDialog.duyetVaChi.test.tsx.
+// Khối «Chi» (sổ tổng chạy thật) giả ở đây; luồng thật: OwnerPayoutChiNgay.test.tsx.
 const m = vi.hoisted(() => ({ create: vi.fn(), complete: vi.fn(), custodian: true as boolean | null }));
 const ok = (data: unknown) => ({ data, status: 'success', fetchStatus: 'idle', isLoading: false, isError: false, isSuccess: true, isFetching: false, error: null, refetch: vi.fn() });
 vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), info: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 vi.mock('@/hooks/useAccounts', () => ({
   useAccounts: () => ok([
     { id: 'a1', name: 'Quỹ chủ', code: 'Q1', is_virtual: false, organization_id: 'org-a' },
@@ -24,7 +26,7 @@ vi.mock('@/hooks/profit-ledger/useOwnerPayoutPosting', () => ({
       waiting: false, committing: false, addFiles: vi.fn(), remove: vi.fn(), retry: vi.fn(), removePending: vi.fn(),
       dropPreview: vi.fn(), waitForUploads: vi.fn(), ensureReady: async () => null, commitTo: vi.fn(),
     },
-    stepFor: (id: string | null | undefined) => (id ? (m.custodian ? 'APPROVE_AND_POST' : 'APPROVE') : undefined),
+    xet: (id: string | null | undefined) => (id ? { vuong: m.custodian ? null : 'Bạn không giữ sổ này.' } : undefined),
     cashbooksError: false, retryCashbooks: vi.fn(), complete: m.complete, pending: false,
   }),
   OwnerPayoutStateError: class OwnerPayoutStateError extends Error {},
@@ -49,9 +51,9 @@ const ledgerOf = (route: string, managers = [row(), row({ manager_id: 'm-gone', 
 });
 const field = (name: string) => document.querySelector(`[name="${name}"]`) as HTMLInputElement | HTMLSelectElement;
 const options = (name: string) => Array.from((field(name) as HTMLSelectElement).options).map((o) => o.value).filter(Boolean);
-/** Sổ tổng chạy thật (CANONICAL) + giữ sổ đã chọn ⇒ "Duyệt và Chi"; route khác ⇒ "Ghi phiếu chi" như cũ. */
-const submit = (name = 'Ghi phiếu chi') => screen.getByRole('button', { name }) as HTMLButtonElement;
-const submitFor = (route: string) => submit(route === 'CANONICAL' ? 'Duyệt và Chi' : 'Ghi phiếu chi');
+/** Sổ tổng chạy thật (CANONICAL) + giữ sổ đã chọn ⇒ «Chi»; route khác ⇒ «Lập phiếu». */
+const submit = (name = 'Lập phiếu') => screen.getByRole('button', { name }) as HTMLButtonElement;
+const submitFor = (route: string) => submit(route === 'CANONICAL' ? 'Chi' : 'Lập phiếu');
 const fill = (amount: string) => {
   fireEvent.change(field('amount'), { target: { value: amount } });
   fireEvent.change(field('accountId'), { target: { value: 'a1' } });
@@ -59,7 +61,7 @@ const fill = (amount: string) => {
 
 beforeEach(() => {
   m.create.mockResolvedValue({ id: 'v1', voucher_id: 'v1', code: 'PC1', approval_status: 'UNAPPROVED', posting_status: 'UNPOSTED', balance_before: null });
-  m.complete.mockResolvedValue('POSTED');
+  m.complete.mockResolvedValue([]);
   m.custodian = true;
 });
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
@@ -102,7 +104,7 @@ describe('chi lương điều hành theo sổ', () => {
     expect(screen.getByTestId('manager-payout-balance').textContent).toMatch(/không chi thêm được/);
   });
 
-  it('trong số còn lại ⇒ gửi đúng người nhận, số tiền, sổ quỹ, công ty; rồi Duyệt và Chi đúng phiếu vừa lập', async () => {
+  it('trong số còn lại ⇒ gửi đúng người nhận, số tiền, sổ quỹ, công ty; rồi chi đúng phiếu vừa lập', async () => {
     const onOpenChange = vi.fn();
     render(<ManagerSalaryPayoutDialog open onOpenChange={onOpenChange} organizationId="org-a" ledger={ledgerOf('CANONICAL')} defaultManagerId="m1" />);
     fill('800');
@@ -111,11 +113,11 @@ describe('chi lương điều hành theo sổ', () => {
     expect(m.create).toHaveBeenCalledWith(expect.objectContaining({ manager_id: 'm1', manager_name: 'Quản lý 1', amount: 800, account_id: 'a1', organizationId: 'org-a' }));
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
     expect(m.complete).toHaveBeenCalledWith({
-      voucherId: 'v1', organizationId: 'org-a', accountId: 'a1', postedOn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/), step: 'APPROVE_AND_POST',
+      voucherId: 'v1', organizationId: 'org-a', accountId: 'a1', postedOn: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
     });
   });
 
-  it('SHADOW (sổ tổng chưa duyệt / chi được): chỉ lập phiếu chờ duyệt như cũ, không có khối Duyệt và Chi', async () => {
+  it('SHADOW (sổ tổng chưa chạy thật): chỉ lập phiếu, không có khối Chi', async () => {
     const onOpenChange = vi.fn();
     render(<ManagerSalaryPayoutDialog open onOpenChange={onOpenChange} organizationId="org-a" ledger={ledgerOf('SHADOW')} defaultManagerId="m1" />);
     expect(screen.queryByTestId('owner-payout-posting')).toBeNull();
@@ -148,25 +150,24 @@ describe('chi lương điều hành theo sổ', () => {
     expect(screen.getByRole('alert').textContent).toMatch(/Chưa tải được lương điều hành còn lại/);
   });
 
-  it('báo trước luật duyệt khi sổ tổng chạy thật (F1 nới 19/11: chủ tự duyệt / chi được, kể cả khi là người nhận); LEGACY không báo', () => {
+  it('sổ tổng chạy thật ⇒ có khối Chi, không còn câu nào về duyệt; LEGACY không có khối Chi', () => {
     const view = render(<ManagerSalaryPayoutDialog open onOpenChange={vi.fn()} organizationId="org-a" ledger={ledgerOf('CANONICAL')} defaultManagerId="m1" />);
-    expect(screen.getByTestId('manager-payout-approval-note').textContent).toMatch(/tự duyệt được phiếu mình lập/);
-    expect(screen.getByTestId('manager-payout-approval-note').textContent).toMatch(/cả khi chính mình là người nhận/);
     expect(screen.getByTestId('owner-payout-posting')).toBeTruthy();
+    expect(screen.getByRole('dialog').textContent).not.toMatch(/duyệt/i);
     view.rerender(<ManagerSalaryPayoutDialog open onOpenChange={vi.fn()} organizationId="org-a" ledger={ledgerOf('LEGACY')} defaultManagerId="m1" />);
-    expect(screen.queryByTestId('manager-payout-approval-note')).toBeNull();
     expect(screen.queryByTestId('owner-payout-posting')).toBeNull();
   });
 
-  it('CANONICAL, không giữ sổ đã chọn ⇒ nút "Lập phiếu và duyệt", bước sau chỉ Duyệt', async () => {
+  it('CANONICAL, không giữ sổ đã chọn ⇒ nút «Lập phiếu», nói lý do, phiếu nằm ở Chưa chi', async () => {
     m.custodian = false;
-    m.complete.mockResolvedValue('APPROVED');
     const onOpenChange = vi.fn();
     render(<ManagerSalaryPayoutDialog open onOpenChange={onOpenChange} organizationId="org-a" ledger={ledgerOf('CANONICAL')} defaultManagerId="m1" />);
     fill('800');
-    expect(screen.getByTestId('owner-payout-approve-only').textContent).toMatch(/không giữ sổ Quỹ chủ/);
-    fireEvent.click(submit('Lập phiếu và duyệt'));
+    expect(screen.getByTestId('owner-payout-create-only').textContent).toMatch(/Bạn không giữ sổ này\..*Chưa chi/);
+    fireEvent.click(submit());
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false));
-    expect(m.complete).toHaveBeenCalledWith(expect.objectContaining({ voucherId: 'v1', step: 'APPROVE' }));
+    expect(m.create).toHaveBeenCalledTimes(1);
+    expect(m.complete).not.toHaveBeenCalled();
+    expect(vi.mocked(toast.success).mock.calls[0]![0]).toMatch(/Đã lập phiếu PC1.*Phiếu đang ở Chưa chi/);
   });
 });

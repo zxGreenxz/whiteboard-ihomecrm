@@ -13,7 +13,7 @@
 //   - payments giữ (id, amount, payment_date, payment_method, created_at) cho
 //     lọc theo ngày + phương thức (TM/TT/TK) + Hoàn tác + hiển thị giờ thu;
 //     khoản đã hoàn tác (reversed_at) bị loại ngay sau khi tải
-//   - KHÔNG count:'exact'
+//   - KHÔNG tự đếm ở đây: fetchAllRows đã xin tổng số dòng ở trang đầu
 // =============================================
 
 import { financialReadNumber, financialReadRows } from '@/lib/financialReadValidation';
@@ -29,10 +29,10 @@ import { useThuTienBuildings } from '@/hooks/useThuTienBuildings';
 // của trang so theo name. organization_id: sổ nhận tiền (get_receiving_cashbooks_v1)
 // đọc theo ĐÚNG tổ chức của hoá đơn — máy chủ từ chối toà của tổ chức khác.
 const THU_TIEN_SELECT = `
-  id, organization_id, invoice_number, billing_month, status, total_amount, paid_amount,
+  id, organization_id, invoice_number, billing_month, kind, status, deleted_at, total_amount, paid_amount,
   remaining_amount, notes, building_id, room_id, contract_id,
   contract:contracts!invoices_contract_id_fkey (
-    id,
+    id, contract_number, status,
     contract_customers!contract_customers_contract_id_fkey (
       id, is_representative,
       customer:customers!contract_customers_customer_id_fkey (id, full_name, phone)
@@ -43,20 +43,29 @@ const THU_TIEN_SELECT = `
   payments (id, amount, payment_date, payment_method, created_at, collection_id, reversed_at)
 `;
 
-/** 1 query hoá đơn/kỳ (mọi toà) dùng chung cho cả trang Thu tiền. */
-export const useThuTienInvoices = (billing_month: string) => {
+/**
+ * Phạm vi đọc của trang Thu tiền: công ty đang chọn + các toà được xem, xếp sẵn để làm khoá.
+ * Hoá đơn và người thu (useInvoiceCollectors) PHẢI cùng dùng một phạm vi này.
+ */
+export const useThuTienScope = () => {
   const { selectedOrganizationId } = useOrganization();
   const scope = useThuTienBuildings();
   const buildingIds = scope.data?.map(building => building.id).sort();
+  return { selectedOrganizationId, buildingIds, ready: !!selectedOrganizationId && buildingIds !== undefined && !scope.isError };
+};
+
+/** 1 query hoá đơn/kỳ (mọi toà) dùng chung cho cả trang Thu tiền. */
+export const useThuTienInvoices = (billing_month: string) => {
+  const { selectedOrganizationId, buildingIds, ready } = useThuTienScope();
   return useQuery({
     // Root 'invoices' GIỮ NGUYÊN → mọi invalidateQueries(['invoices']) hiện có
     // (useBulkRecordPayment/useDeletePayment/useUpdateInvoiceNote…) vẫn bắt được.
     queryKey: ['invoices', 'thu-tien', selectedOrganizationId, buildingIds, billing_month],
-    enabled: !!selectedOrganizationId && buildingIds !== undefined && !scope.isError,
+    enabled: ready,
     queryFn: async (): Promise<InvoiceWithRelations[]> => {
       if (!selectedOrganizationId || !buildingIds) throw new Error('Chưa xác nhận phạm vi thu tiền.');
       if (buildingIds.length === 0) return [];
-      // Filter y hệt useInvoices({billing_month}) mặc định: bỏ đã xoá + đã huỷ.
+      // Chỉ thu sau duyệt. Giữ cả hóa đơn đã thanh toán để xem lại theo ngày.
       // PAGED: nguồn DUY NHẤT của /thu-tien — vượt 1000 HĐ/kỳ mà không phân
       // trang là phòng biến mất khỏi grid + báo cáo cộng thiếu (bug cap-1000).
       // hermes-parity:begin thu-tien-collection — Hermes chép vùng này (public.thu_tien_collection_v1)
@@ -67,6 +76,7 @@ export const useThuTienInvoices = (billing_month: string) => {
             .select(THU_TIEN_SELECT) as any)
             .is('deleted_at', null)
             .neq('status', 'CANCELLED')
+            .neq('status', 'DRAFT')
             .eq('organization_id', selectedOrganizationId)
             .in('building_id', buildingIds)
             .eq('billing_month', billing_month)
@@ -97,8 +107,14 @@ export const useThuTienInvoices = (billing_month: string) => {
         };
       });
     },
+    select: visibleInvoices,
   });
 };
+
+/** Lọc cả bản ghi cập nhật trong cache trước khi quy về ba trạng thái thu tiền. */
+const visibleInvoices = (rows: InvoiceWithRelations[]) => rows.filter(
+  (invoice) => !invoice.deleted_at && invoice.status !== 'CANCELLED' && invoice.status !== 'DRAFT',
+);
 
 interface CollectionReportParams {
   /** undefined = tất cả toà */

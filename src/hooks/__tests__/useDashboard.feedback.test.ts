@@ -1,17 +1,17 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 const h = vi.hoisted(() => ({ responses: [] as Array<{data: unknown; error: unknown} | Promise<{data: unknown; error: unknown}>>,
-  started: [] as string[], rpc: vi.fn() }));
+  started: [] as string[], steps: [] as unknown[][], rpc: vi.fn() }));
 vi.mock('@tanstack/react-query', () => ({ useQuery: (options: unknown) => options }));
 vi.mock('@/lib/authSession', () => ({getSessionUserId: async () => 'demo'}));
 vi.mock('@/integrations/supabase/client', () => ({supabase: {rpc: h.rpc, from: (table: string) => {
   const value = h.responses.shift() ?? {data: [], error:null};
   const builder: Record<string, unknown> = {};
-  for (const method of ['select','in','is','lt','lte','gte','gt','neq','eq','not','or','order','limit']) builder[method] = () => builder;
+  for (const method of ['select','in','is','lt','lte','gte','gt','neq','eq','not','or','order','limit']) builder[method] = (...args: unknown[]) => { h.steps.push([table, method, ...args]); return builder; };
   builder.then = (resolve: (value: unknown) => void) => { h.started.push(table); return Promise.resolve(value).then(resolve); };
   return builder;
 }}}));
 import { useAlerts, useRecentActivities, useDashboardSummary } from '../useDashboard';
-beforeEach(() => { h.responses = []; h.started = []; });
+beforeEach(() => { h.responses = []; h.started = []; h.steps = []; });
 it('does not turn a malformed summary response into zero totals', async () => {
   h.rpc.mockResolvedValue({ data: {}, error: null });
   const query = useDashboardSummary() as unknown as {queryFn: () => Promise<unknown>};
@@ -57,4 +57,15 @@ it('starts independent activity reads while contracts are pending, then reads on
     await pending;
   }
   expect(h.started).toEqual(['contracts', 'active_payment_receipts', 'issues', 'invoices']);
+});
+it('cảnh báo hoá đơn quá hạn gồm trạng thái OVERDUE, còn nợ, mới trễ hạn trước, và hiện đúng số còn nợ', async () => {
+  h.responses = [{ data: [{ id: 'inv', invoice_number: 'HD1', due_date: '2026-12-05', remaining_amount: 70, contract: null }], error: null }];
+  const alerts = await (useAlerts() as unknown as { queryFn: () => Promise<Array<{ type: string; description: string }>> }).queryFn();
+  const steps = h.steps.filter(([table]) => table === 'invoices').map(([, ...step]) => step);
+  expect(steps).toContainEqual(['in', 'status', ['APPROVED', 'PARTIAL_PAID', 'OVERDUE']]);
+  expect(steps).toContainEqual(['is', 'deleted_at', null]);
+  expect(steps).toContainEqual(['gt', 'remaining_amount', 0]);
+  expect(steps).toContainEqual(['order', 'due_date', { ascending: false }]);
+  expect(steps.find(([method]) => method === 'lt')?.[2]).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+  expect(alerts.find(alert => alert.type === 'overdue_invoice')?.description).toContain('Nợ 70đ');
 });

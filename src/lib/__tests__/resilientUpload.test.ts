@@ -9,6 +9,7 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: { storage: { from: 
 
 import {
   CONNECT_MS,
+  createJobPhotoSender,
   MAX_ATTEMPTS,
   PATIENT_STALL_MAX_MS,
   STALL_MS,
@@ -30,10 +31,11 @@ const KEY = 'u1/1790000000000-abc123-bill.webp';
 /** Một lần gửi giả: test quyết định nó nhích byte, xong, hỏng hay đứng im. */
 type Kich = (req: SendRequest) => Promise<SendResult>;
 
+const receiptFor = (req: SendRequest) => JSON.stringify({ Key: req.url.split('/storage/v1/object/')[1] });
 const ok: Kich = async (req) => {
   req.onActivity({ loaded: 40_000, total: 40_100, done: false });
   req.onActivity({ loaded: 40_100, total: 40_100, done: true });
-  return { status: 200, text: '{"Key":"x"}' };
+  return { status: 200, text: receiptFor(req) };
 };
 /** Mạng đứng: không bao giờ trả lời, chỉ dừng khi bị huỷ. */
 const dungIm: Kich = (req) =>
@@ -67,6 +69,59 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe('uploadResilient', () => {
+  it('mở lại trang đối chiếu được ảnh đã lưu thì không gửi thêm lần nào', async () => {
+    const { d, sent } = deps([], { storedSize: async () => FILE.size });
+    const result = await uploadResilient('job-attachments', KEY, FILE, { patient: true, resume: true }, d);
+    expect(result).toMatchObject({ path: KEY, attempts: 0 });
+    expect(sent).toHaveLength(0);
+  });
+
+  it('khôi phục từ máy không nhận nhầm ảnh khác và không dọn khoá cũ', async () => {
+    const { d, sent } = deps([], { storedSize: async () => FILE.size + 1 });
+    await expect(uploadResilient('job-attachments', KEY, FILE, { resume: true }, d)).rejects.toMatchObject({ statusCode: 409 });
+    expect(sent).toHaveLength(0);
+    expect(d.remove).not.toHaveBeenCalled();
+  });
+
+  it('chuyển ứng dụng ba phút, quay lại chỉ gửi tiếp đúng khoá khi lần đầu bị ngắt', async () => {
+    const page = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+    vi.stubGlobal('document', page);
+    try {
+      const { d, sent } = deps([dungIm, ok]);
+      const result = uploadResilient('job-attachments', KEY, FILE, { patient: true }, d);
+      await vi.advanceTimersByTimeAsync(100);
+      page.visibilityState = 'hidden';
+      page.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(180_000);
+      expect(sent).toHaveLength(1);
+      page.visibilityState = 'visible';
+      page.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(2_000);
+      await expect(result).resolves.toMatchObject({ path: KEY, attempts: 2 });
+      expect(sent[1].url).toBe(sent[0].url);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
+  it('kho đã nhận ảnh khi iPhone tắt màn hình thì mở lại chỉ đọc biên nhận', async () => {
+    const page = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+    vi.stubGlobal('document', page);
+    try {
+      const { d, sent } = deps([dungIm], { storedSize: vi.fn(async () => FILE.size) });
+      const result = uploadResilient('job-attachments', KEY, FILE, { patient: true }, d);
+      await vi.advanceTimersByTimeAsync(100);
+      page.visibilityState = 'hidden';
+      page.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(180_000);
+      expect(sent).toHaveLength(1);
+      page.visibilityState = 'visible';
+      page.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(2_000);
+      await expect(result).resolves.toMatchObject({ path: KEY, attempts: 1 });
+      expect(sent).toHaveLength(1);
+      expect(d.storedSize).toHaveBeenCalledTimes(1);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('gửi đúng multipart như storage-js: khoá, phiên, x-upsert=false; báo % và xong ngay lần đầu', async () => {
     const { d, sent } = deps([ok]);
     const tien: UploadProgress[] = [];
@@ -145,7 +200,7 @@ describe('uploadResilient', () => {
       new Promise((resolve, reject) => {
         req.onActivity({ loaded: 1_000, total: 40_100, done: false });
         // Đứng 10 giây (quá STALL_MS) rồi mới xong.
-        const t = setTimeout(() => resolve({ status: 200, text: '{}' }), 10_000);
+        const t = setTimeout(() => resolve({ status: 200, text: receiptFor(req) }), 10_000);
         req.signal.addEventListener('abort', () => { clearTimeout(t); reject(new DOMException('a', 'AbortError')); });
       });
     const { d, sent } = deps([dungIm, dungIm, chamMaVanToi]);
@@ -402,7 +457,7 @@ describe('uploadResilient — đường kiên nhẫn (`patient`)', () => {
         timers.push(setTimeout(() => {
           clearInterval(tick);
           req.onActivity({ loaded: o.total, total: o.total, done: true });
-          const traLoi200 = () => resolve({ status: 200, text: '{}' });
+          const traLoi200 = () => resolve({ status: 200, text: receiptFor(req) });
           // Đồng hồ giả tính hẹn 0 ms đặt giữa nhịp thành 1 ms ⇒ trả lời ngay thì gọi thẳng.
           if (o.replyMs) timers.push(setTimeout(traLoi200, o.replyMs));
           else traLoi200();
@@ -416,9 +471,9 @@ describe('uploadResilient — đường kiên nhẫn (`patient`)', () => {
     });
   }
 
-  it('hạn tổng 90 giây cho ảnh dưới 1 MB, thêm 30 giây mỗi MB vượt — đủ cho mạng ~20 KB/giây', () => {
+  it('hạn tổng 90 giây cho ảnh dưới 1 MB, thêm 65 giây mỗi MB vượt — đủ cho mạng ~20 KB/giây', () => {
     expect(patientUploadDeadlineMs(PHOTO.size)).toBe(90_000);
-    expect(patientUploadDeadlineMs(ORIGINAL.size)).toBe(150_000);
+    expect(patientUploadDeadlineMs(ORIGINAL.size)).toBe(220_000);
     // Ảnh gốc 2,87 MB ở 21 KB/giây (mức của 1/10 số lượt chậm nhất đo được) vẫn kịp.
     expect(ORIGINAL.size / 21_000 * 1_000).toBeLessThan(patientUploadDeadlineMs(ORIGINAL.size));
   });
@@ -551,7 +606,7 @@ describe('uploadResilient — đường kiên nhẫn (`patient`)', () => {
   it('trình duyệt không báo tiến độ (chưa thấy byte nào) mà lượt cuối vẫn xong trước mốc đường thường: được nhận', async () => {
     // Hai lượt đầu im 8 giây thì cắt; lượt cuối bắt đầu ở giây 18, máy chủ trả lời ở giây 40.
     const xongMuon: Kich = (req) => new Promise((resolve, reject) => {
-      const t = setTimeout(() => resolve({ status: 200, text: '{}' }), 22_000);
+      const t = setTimeout(() => resolve({ status: 200, text: receiptFor(req) }), 22_000);
       req.signal.addEventListener('abort', () => { clearTimeout(t); reject(new DOMException('a', 'AbortError')); });
     });
     const { d, sent } = deps([dungIm, dungIm, xongMuon]);
@@ -626,4 +681,146 @@ describe('storedObjectSize', () => {
     kho.info.mockRejectedValueOnce(new TypeError('lỗi lập trình trong lớp kho'));
     await expect(storedObjectSize('residence-docs', KEY)).rejects.toThrow('lỗi lập trình trong lớp kho');
   });
+});
+
+describe('ảnh công việc — giữ đúng một tệp cho tới khi kho xác nhận', () => {
+  const key = 'user/jobs/job/1790000000000-dau.jpg';
+  const file = new File([new Uint8Array(242_334)], 'anh.jpg', { type: 'image/jpeg' });
+  const receipt = traLoi(200, { Key: 'job-attachments/' + key });
+  const loi = traLoi(503, {});
+  const trung = traLoi(400, { statusCode: 409 });
+  const wait = async () => { await vi.runAllTimersAsync(); };
+
+  it('đường truyền vẫn nhích trong 31 giây: không cắt ở giây 20, chỉ gửi một lần', async () => {
+    const { d, sent } = deps([async req => {
+      for (let i = 1; i <= 8; i++) {
+        await new Promise(resolve => setTimeout(resolve, 3900));
+        req.onActivity({ loaded: Math.round(i * file.size / 8), total: file.size, done: i === 8 });
+      }
+      return receipt(req);
+    }]);
+    const report = vi.fn();
+    const upload = createJobPhotoSender(key, file, d);
+    const done = upload(report, new AbortController().signal);
+    await wait();
+    await expect(done).resolves.toMatchObject({ path: key });
+    expect(report).toHaveBeenCalledWith(expect.objectContaining({ phase: 'waiting' }));
+    expect(sent).toHaveLength(1);
+    expect(sent[0].signal.aborted).toBe(false);
+  });
+
+  it('đã gửi hết vào bộ đệm nhưng 31 giây sau mới có biên nhận: chỉ gửi một lần', async () => {
+    const { d, sent } = deps([async req => {
+      req.onActivity({ loaded: file.size, total: file.size, done: true });
+      await new Promise(resolve => setTimeout(resolve, 31_000));
+      return receipt(req);
+    }]);
+    const done = createJobPhotoSender(key, file, d)(vi.fn(), new AbortController().signal);
+    await wait();
+    await expect(done).resolves.toMatchObject({ path: key });
+    expect(sent[0].signal.aborted).toBe(false);
+    expect(sent).toHaveLength(1);
+  });
+
+  it('không dùng phản hồi 200 rỗng hoặc sai khoá để xác nhận ảnh', async () => {
+    const { d } = deps([traLoi(200, {}), traLoi(200, { Key: 'khac' }), traLoi(200, {})]);
+    const failed = expect(createJobPhotoSender(key, file, d)(vi.fn(), new AbortController().signal)).rejects.toThrow();
+    await wait();
+    await failed;
+    expect(d.remove).not.toHaveBeenCalled();
+  });
+
+  it('mất phản hồi, kho báo trùng lần hai: đối chiếu cỡ rồi nhận đúng ảnh', async () => {
+    const { d, sent } = deps([dungIm, trung], { storedSize: vi.fn(async () => file.size) });
+    const done = createJobPhotoSender(key, file, d)(vi.fn(), new AbortController().signal);
+    await wait();
+    await expect(done).resolves.toMatchObject({ path: key });
+    expect(sent).toHaveLength(2);
+    expect(d.storedSize).toHaveBeenCalledWith('job-attachments', key);
+  });
+
+  it('hết lượt rồi kho mới thấy ảnh: bấm gửi lại chỉ đối chiếu, không xoá hoặc gửi thêm', async () => {
+    const { d, sent } = deps([loi, loi, loi]);
+    const upload = createJobPhotoSender(key, file, d);
+    const failed = expect(upload(vi.fn(), new AbortController().signal)).rejects.toThrow();
+    await wait();
+    await failed;
+    expect(d.remove).not.toHaveBeenCalled();
+    vi.mocked(d.storedSize).mockResolvedValue(file.size);
+    await expect(upload(vi.fn(), new AbortController().signal)).resolves.toMatchObject({ path: key });
+    expect(d.storedSize).toHaveBeenCalledWith('job-attachments', key);
+    expect(sent).toHaveLength(3);
+  });
+
+  it('kho chưa thấy ảnh: bấm gửi lại dùng đúng đường dẫn và byte cũ, cấm ghi đè', async () => {
+    const { d, sent } = deps([dungIm, dungIm, dungIm, receipt]);
+    const upload = createJobPhotoSender(key, file, d);
+    const failed = expect(upload(vi.fn(), new AbortController().signal)).rejects.toThrow(UploadTimeoutError);
+    await wait();
+    await failed;
+    await expect(upload(vi.fn(), new AbortController().signal)).resolves.toMatchObject({ path: key });
+    expect(sent).toHaveLength(4);
+    expect(new Set(sent.map(r => r.url)).size).toBe(1);
+    for (const r of sent) {
+      expect(r.headers['x-upsert']).toBe('false');
+      expect(r.body.get('')).toBe(file);
+    }
+    expect(d.remove).not.toHaveBeenCalled();
+  });
+
+  it('không nhận tệp đã có ngay lần đầu, kể cả khi bấm lại và cùng cỡ', async () => {
+    const { d } = deps([trung, trung], { storedSize: vi.fn(async () => file.size) });
+    const upload = createJobPhotoSender(key, file, d);
+    for (let i = 0; i < 2; i++)
+      await expect(upload(vi.fn(), new AbortController().signal)).rejects.toMatchObject({ statusCode: 409 });
+    expect(d.storedSize).not.toHaveBeenCalled();
+  });
+
+  it('đối chiếu gặp lỗi bất thường: giữ ảnh, không gửi tiếp', async () => {
+    const { d, sent } = deps([loi, loi, loi]);
+    const upload = createJobPhotoSender(key, file, d);
+    const failed = expect(upload(vi.fn(), new AbortController().signal)).rejects.toThrow();
+    await wait();
+    await failed;
+    vi.mocked(d.storedSize).mockRejectedValue(new Error('Lỗi tra cứu'));
+    await expect(upload(vi.fn(), new AbortController().signal)).rejects.toThrow('Lỗi tra cứu');
+    expect(d.remove).not.toHaveBeenCalled();
+    expect(sent).toHaveLength(3);
+  });
+
+  it('không nhận tệp khác cỡ khi thử lại, không xoá ảnh', async () => {
+    const { d } = deps([loi, loi, loi]);
+    const upload = createJobPhotoSender(key, file, d);
+    const failed = expect(upload(vi.fn(), new AbortController().signal)).rejects.toThrow();
+    await wait();
+    await failed;
+    vi.mocked(d.storedSize).mockResolvedValue(file.size - 1);
+    await expect(upload(vi.fn(), new AbortController().signal)).rejects.toMatchObject({ statusCode: 409 });
+    expect(d.remove).not.toHaveBeenCalled();
+  });
+});
+
+it('WebKit đẩy 392 KB vào bộ đệm rồi 11 giây sau mới báo tiếp vẫn chỉ gửi một lượt', async () => {
+  const file = new File([new Uint8Array(533688)], 'phong.jpg', { type: 'image/jpeg' });
+  const { d, sent } = deps([async req => {
+    req.onActivity({ loaded: 392610, total: file.size, done: false });
+    await new Promise(resolve => setTimeout(resolve, 11_000));
+    req.onActivity({ loaded: file.size, total: file.size, done: true });
+    await new Promise(resolve => setTimeout(resolve, 20_000));
+    return { status: 200, text: receiptFor(req) };
+  }]);
+  const done = uploadResilient('customer-images', KEY, file, { patient: true }, d);
+  await vi.advanceTimersByTimeAsync(31_000);
+  await expect(done).resolves.toMatchObject({ path: KEY, attempts: 1 });
+  expect(sent[0].signal.aborted).toBe(false);
+});
+
+it('hết phiên rồi trùng khoá không chứng minh tệp đã lưu, kể cả trùng cỡ', async () => {
+  const { d } = deps([traLoi(401, { message: 'jwt expired' }), traLoi(409, {})], {
+    storedSize: vi.fn(async () => FILE.size),
+  });
+  const done = uploadResilient('b', KEY, FILE, { patient: true }, d).catch((e: unknown) => e);
+  await vi.runAllTimersAsync();
+  await expect(done).resolves.toMatchObject({ statusCode: 409 });
+  expect(d.storedSize).not.toHaveBeenCalled();
 });

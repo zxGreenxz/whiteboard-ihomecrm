@@ -14,6 +14,7 @@ import {
 } from "./roomImageShare";
 import { LotsPanel, SaveImagesView, type LotsPanelState, type SaveViewAction } from "./SaveImagesPanel";
 import { roomLabel } from "./roomLabel";
+import { FileText } from "lucide-react";
 
 import { isRoomVideo, roomAlbum } from '@/lib/roomMedia';
 
@@ -117,7 +118,7 @@ function connectionHint(): NetworkHint | null {
 }
 
 export function DetailSheet({
-  room, show, onClose, onToast, onGo, buildings, onQuickDeposit, onLock, onReleaseLock, canReleaseLock,
+  room, show, onClose, onToast, onGo, buildings, onQuickDeposit, onSendProof, onLock, onReleaseLock, canReleaseLock,
   onReopenHold, onExtendHold,
 }: {
   room: Room | null;
@@ -128,6 +129,7 @@ export function DetailSheet({
   buildings: Building[];
   /** Có quyền tạo cọc nhanh → hiện nút "Tạo cọc giữ phòng" (phòng chưa thuê). */
   onQuickDeposit?: (r: Room) => void;
+  onSendProof?: (r: Room) => void;
   /** Có quyền lock tạm → nút "Lock tạm" cho phòng đang bán (trống/sắp trống). */
   onLock?: (r: Room) => void;
   /** Gỡ lock: hiện khi phòng đang chốt tạm và canReleaseLock(r) đúng (người lock hoặc người tạo cọc). */
@@ -464,8 +466,11 @@ export function DetailSheet({
               </div>
             )}
 
+            {onSendProof && <button type="button" className="qd-trigger" onClick={() => onSendProof(r)}>
+              <FileText size={17} />Gửi giấy cọc phòng này
+            </button>}
             {/* Phòng đang giữ cho khách sang nhượng: người khác vẫn cọc được (máy chủ quyết định). */}
-            {onQuickDeposit && (r.status !== "rented" || hasPrecontractDeposit(r) || isExitHeld(r)) && r.status !== "pass" && (
+            {onQuickDeposit && (r.status !== "rented" || hasPrecontractDeposit(r) || isExitHeld(r)) && (
               <button className="qd-trigger" onClick={() => onQuickDeposit(r)}>
                 <Icon.Money />{r.status === "locked" ? "Tạo phiếu cọc" : "Tạo cọc giữ phòng"}
               </button>

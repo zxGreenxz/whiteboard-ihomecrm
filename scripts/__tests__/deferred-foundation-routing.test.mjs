@@ -230,11 +230,9 @@ describe('P0 shared CRM foundation routing', () => {
     const privateTests = ['infra/hermes-zalo-router/privacy-schema.test.mjs', 'infra/hermes-zalo-router/privacy-sql.test.mjs',
       'infra/hermes-zalo-router/private-command-sql.test.mjs', 'infra/hermes-zalo-router/private-dispatch-sql.test.mjs', 'infra/hermes-zalo-router/private-reply-sql.test.mjs'];
     for (const file of [bindingTest, ...privateTests]) assertNativeOwner(file);
-    const callerTests = ['worker/__tests__/hermes-link.test.js', 'worker/__tests__/hermes-command.test.js',
-      'worker/__tests__/hermes-inbound.test.js', 'worker/__tests__/hermes-reply.test.js'];
+    const callerTests = ['worker/__tests__/hermes-link.test.js', 'worker/__tests__/hermes-inbound.test.js', 'worker/__tests__/hermes-reply.test.js'];
     const files = testFiles.filter(file => [bindingTest, ...privateTests, ...callerTests].includes(file));
-    for (const source of ['infra/hermes-zalo-router/binding-service.mjs', 'worker/lib/hermes-link.js', 'worker/lib/hermes-command.js',
-      'worker/lib/inbound.js', 'worker/lib/login.js', 'worker/lib/session-lifecycle.js', 'worker/lib/hermes-reply.js', 'worker/lib/watchdog.js',
+    for (const source of ['infra/hermes-zalo-router/binding-service.mjs', 'worker/lib/hermes-link.js', 'worker/lib/inbound.js', 'worker/lib/login.js', 'worker/lib/session-lifecycle.js', 'worker/lib/hermes-reply.js', 'worker/lib/watchdog.js',
       'supabase/migrations/20261012165523_hermes_zalo_binding_v1.sql', 'supabase/migrations/20261013055055_hermes_zalo_private_command_v1.sql',
       'supabase/migrations/20261013084000_hermes_private_command_dispatch_v1.sql', 'supabase/migrations/20261013095000_hermes_zalo_private_reply_v1.sql', 'infra/hermes-zalo-router/private-command-fixture.mjs']) {
       const plan = planFor(source, matrix, files);
@@ -248,13 +246,13 @@ describe('P0 shared CRM foundation routing', () => {
     }
   });
 
-  it('requires private command authorization review even when its own tests are selected', () => {
-    const source = 'worker/lib/hermes-command.js';
+  it('requires linking authorization review even when its own tests are selected', () => {
+    const source = 'worker/lib/hermes-link.js';
     const plan = planFor(source);
     expect(plan.profiles).toContain('money-auth');
     expect(plan.crossReview).toBe(true);
     expect(plan.suiteSelections.find(s => s.id === 'app-unit').files)
-      .toContain('worker/__tests__/hermes-command.test.js');
+      .toContain('worker/__tests__/hermes-link.test.js');
     const policy = structuredClone(riskMap);
     policy.tiers.authorization.paths = policy.tiers.authorization.paths.filter(path => path !== source);
     const withoutAuthorization = createGatePlan({ snapshot, testFiles, testMatrix: matrix, riskMap: policy,

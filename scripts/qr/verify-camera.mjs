@@ -38,7 +38,7 @@ function fakeVideo() {
 await writeFile(videoPath, fakeVideo());
 const workerName = (await readdir(resolve(dist, 'assets'))).find((name) => /^qr\.worker-.*\.js$/.test(name));
 assert.ok(workerName, 'Run npm run build before the camera verifier');
-const config = JSON.parse(await readFile(resolve(root, 'vercel.json'), 'utf8'));
+const config = JSON.parse(await readFile(resolve(root, 'web-headers.json'), 'utf8'));
 const csp = config.headers.flatMap((item) => item.headers).find((item) => item.key === 'Content-Security-Policy').value;
 const server = createServer(async (request, response) => {
   response.setHeader('Content-Security-Policy', csp);

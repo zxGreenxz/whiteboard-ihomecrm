@@ -540,6 +540,10 @@ describe('sắp xếp, phân trang, toà hiện tại', () => {
       [35, 'Mai Vy', 'an@example.test', '2026-05-01'],
       [36, 'An', null, '2025-01-01'],
       [37, 'Lê Minh Anh', null, '2026-06-01'],
+      [38, 'Lê Minh Hùng', null, '2024-01-01'],
+      [39, 'Hùng Đức', null, '2025-03-02'],
+      [40, 'Vũ Hưng', null, '2025-02-01'],
+      [41, 'Lê Như Ý', null, '2024-04-01'],
     ] as const;
     for (const [number, name, email, createdAt] of samples) {
       await db.query(`INSERT INTO public.customers(id, organization_id, user_id, full_name, email, status_v2, created_at)
@@ -558,6 +562,12 @@ describe('sắp xếp, phân trang, toà hiện tại', () => {
       const page = await list(ORG_A, { ...filters, limit: 2, offset });
       expect(page.rows.map(row => row.id)).toEqual(expected.slice(offset, offset + 2));
       expect(page.stats).toEqual(full.stats);
+    }
+    // Trang chủ lấy đúng 5 khách. Không để tên chứa từ khoá nhưng mới hơn đẩy tên gọi ra khỏi trang.
+    expect((await list(ORG_A, { ...filters, limit: 5 })).rows.map(row => row.id)).toEqual(expected.slice(0, 5));
+    for (const [search, first] of [['Hùng', 38], ['hung', 40], ['Hưng', 40], ['minh hung', 38], ['duc', 39], ['Ý', 41], ['y', 41]] as const) {
+      const page = await list(ORG_A, { ...filters, search, limit: 1 });
+      expect(page.rows[0]?.id, search).toBe(C(first));
     }
     expect((await list(ORG_A, { ...filters, search: 'Ân'.normalize('NFD'), limit: 1 })).rows[0].id).toBe(C(32));
     expect((await list(ORG_A, { ...filters, search: 'y an' })).rows.map(row => row.id)).toEqual([C(30)]);

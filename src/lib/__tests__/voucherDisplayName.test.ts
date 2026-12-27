@@ -140,6 +140,13 @@ describe('tên hiển thị phiếu', () => {
 });
 
 describe('tên dòng Báo cáo LN dời về hàm dùng chung', () => {
+  it('dòng đã đóng dấu hiện tháng nợ ngay cả khi có tiêu đề hoá đơn', () => {
+    const invoice = invoiceTitlePartsOf({ kind: 'MONTHLY', billing_month: '2026-11', invoice_items: [{ type: 'RENT' }] });
+    const row = { isNote: false, side: 'income' as const, typeName: 'Tiền phòng', description: 'Thu tiền theo HĐ Tiền phòng T11', debtInvoiceMonth: 11 };
+    expect(profitReportRowDescription(row, { invoice, month: 1 })).toBe('Thu nợ tháng 11');
+    expect(profitReportRowDescription(row, { month: 1 })).toBe('Thu nợ tháng 11');
+  });
+
   it('trùng bản cũ của hai trang báo cáo trên mọi loại dòng, trừ đuôi "— HĐ <mã>" nay được bỏ', () => {
     const inv = invoiceTitlePartsOf({ kind: 'MONTHLY', billing_month: '2026-10', invoice_items: [{ type: 'RENT' }, { type: 'SERVICE' }] });
     const rows = [

@@ -88,6 +88,15 @@ describe("validated voucher detail reader", () => {
     expect(v.items).toEqual([]);
     expect(hasCompleteVoucherDetail(v)).toBe(true);
   });
+  it("keeps the columns the restore rule and the payee name rely on", async () => {
+    const extra = { cancellation_kind: "CANCELLED_AFTER_POSTING", salary_staff_id: id(5), handover_transfer_id: null };
+    const [v] = await readIncomeExpenseDetails(
+      async () => ({ data: { rows: [{ ...row(1), header: { ...header(1), ...extra } }] }, error: null }),
+      org,
+      [id(1)],
+    );
+    expect(v).toMatchObject(extra);
+  });
   it("rejects partial rows even if the RPC claims complete", async () => {
     await expect(
       readIncomeExpenseDetails(

@@ -1,11 +1,13 @@
 import { crmWebOrigin } from '@/lib/mobileRuntime';
 import { notifyActionError } from '@/lib/asyncActionFeedback';
+import { importInBackground } from '@/lib/chunkReload';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/integrations/supabase/client';
 import { User, Session } from '@supabase/supabase-js';
 import { useNavigate } from 'react-router-dom';
 import { useToast } from '@/hooks/use-toast';
 import { safeAuthRedirect } from '@/lib/authRedirect';
+import { abortPhotoOwner } from '@/lib/storage/photoResume';
 import { restartAtLogin } from '@/lib/accountBrowserState';
 import {
   isAuthBootstrapTimeoutError,
@@ -198,7 +200,7 @@ export const LOGOUT_PUSH_DEADLINE_MS = 3000;
 async function goDangKyPushTruocKhiThoat(): Promise<void> {
   try {
     await withAuthBootstrapTimeout(
-      import('@/lib/push').then((push) => push.disablePushForLogout(LOGOUT_PUSH_DEADLINE_MS)),
+      importInBackground(() => import('@/lib/push')).then((push) => push.disablePushForLogout(LOGOUT_PUSH_DEADLINE_MS)),
       LOGOUT_PUSH_DEADLINE_MS,
     );
   } catch (error) {
@@ -214,7 +216,10 @@ export const useLogout = () => {
     mutationFn: async () => {
       // Máy dùng chung: không để push của tài khoản vừa thoát tiếp tục hiện trên
       // màn khoá (xem disablePushForLogout trong src/lib/push.ts).
-      await goDangKyPushTruocKhiThoat();
+      // Không để chuyển trang ngắt giao dịch xoá ảnh. Khi chưa chọn công ty
+      // lấy người dùng từ cache phiên. IndexedDB có hạn chờ riêng 6 giây.
+      const userId = queryClient.getQueryData<User>(['auth', 'user'])?.id;
+      await Promise.all([goDangKyPushTruocKhiThoat(), abortPhotoOwner(true, userId)]);
       // scope 'local': chỉ đăng xuất thiết bị này. Mặc định 'global' thu hồi
       // session ở MỌI thiết bị — 1 phiên (tab khác / máy khác / phiên test)
       // đăng xuất là các phiên còn lại chết theo, lần đăng xuất sau dính
@@ -266,7 +271,7 @@ export const useForgotPassword = () => {
     onSuccess: () => {
       toast({
         title: 'Đã tiếp nhận yêu cầu đặt lại mật khẩu',
-        description: 'Nếu email hợp lệ, bạn sẽ nhận được hướng dẫn đặt lại mật khẩu.',
+        description: 'Hãy kiểm tra hộp thư và thư rác. Nếu không thấy thư, hãy nhờ chủ công ty hoặc quản trị hệ thống hỗ trợ.',
       });
     },
     onError: (error: Error) => {

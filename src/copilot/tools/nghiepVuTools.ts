@@ -26,7 +26,8 @@ import {
   KHOA_ROLLOUT_LUONG,
   KHOA_ROLLOUT_MANG,
 } from '../featureFlags';
-import { chotToChuc, type DomainTool } from './registry';
+import type { DomainTool } from './registry';
+import { chotToChuc } from './organizationScope';
 
 const dt = <T,>(t: DomainTool<T>): DomainTool<T> => t;
 
@@ -81,8 +82,8 @@ const MA_TRANG_THAI_PHIEU: Record<string, string> = {
   da_huy: 'CANCELLED',
 };
 const NHAN_TRANG_THAI_PHIEU: Record<string, string> = {
-  UNAPPROVED: 'chờ duyệt',
-  APPROVED: 'đã duyệt',
+  UNAPPROVED: 'chưa chi hoặc chờ thu',
+  APPROVED: 'đã ghi nhận',
   CANCELLED: 'đã huỷ',
 };
 const NHAN_GHI_NHAN: Record<string, string> = {
@@ -90,22 +91,6 @@ const NHAN_GHI_NHAN: Record<string, string> = {
   POSTED: 'đã vào sổ',
   REVERSED: 'đã đảo bút toán',
   NOT_APPLICABLE: 'không áp dụng',
-};
-
-/** Phễu khách hẹn — mã enum `lead_status` của DB. */
-const NHAN_TRANG_THAI_LEAD: Record<string, string> = {
-  B1_LEAD: 'mới ghi nhận',
-  B2_APPOINTMENT: 'đã hẹn xem',
-  B3_CONSULTATION: 'đang tư vấn',
-  CONVERTED: 'đã chốt',
-  FAILED: 'không thành',
-};
-const MA_TRANG_THAI_LEAD: Record<string, string> = {
-  moi: 'B1_LEAD',
-  da_hen: 'B2_APPOINTMENT',
-  dang_tu_van: 'B3_CONSULTATION',
-  da_chot: 'CONVERTED',
-  khong_thanh: 'FAILED',
 };
 
 /** Trạng thái kiểm của MỘT dòng chỉ số công tơ (cột `status`). */
@@ -254,9 +239,9 @@ const NHAN_NHOM_HOI_THOAI: Record<string, string> = {
  */
 const TEN_TOOL_HOP_CHO = 'hop_cho_duyet';
 
-/** Câu hiển thị có chữ "duyệt" — cùng lý do như bảng tra ở trên. */
-const CAU_HOP_CHO_RONG = 'Bạn không có phiếu nào đang chờ duyệt.';
-const TIEU_DE_HOP_CHO = 'phiếu đang chờ bạn duyệt';
+// Hộp này chỉ có phiếu đã gửi yêu cầu tới đúng người hỏi. Phiếu chi «Chưa chi» không gửi cho riêng ai, nên câu trống phải chỉ sang chỗ xem.
+const CAU_HOP_CHO_RONG = 'Không có phiếu nào gửi riêng cho bạn xử lý. Phiếu chi chưa chi thì xem ở trang Thu chi, thẻ «Chưa chi».';
+const TIEU_DE_HOP_CHO = 'phiếu đang chờ bạn xử lý';
 
 // ── Lấp đầy ─────────────────────────────────────────────────────────────────
 
@@ -811,8 +796,8 @@ export const timPhieuThuChi = dt({
   name: 'tim_phieu_thu_chi',
   description:
     'Tìm phiếu thu / phiếu chi theo khoảng ngày, loại, trạng thái hoặc từ khoá (mã phiếu, tên phiếu, người nộp). ' +
-    'Trả mã phiếu, số tiền, hạng mục, sổ quỹ, trạng thái duyệt và trạng thái vào sổ, người tạo. ' +
-    'Dùng khi hỏi "chi cái gì tháng này", "phiếu chi nào chưa duyệt", "tìm phiếu ...".',
+    'Trả mã phiếu, số tiền, hạng mục, sổ quỹ, trạng thái (chưa chi, đã chi, đã huỷ), người tạo. ' +
+    'Dùng khi hỏi "chi cái gì tháng này", "phiếu nào chưa chi", "phiếu nào chờ tôi chi", "tìm phiếu ...".',
   inputSchema: z.object({
     tu_khoa: z.string().optional().describe('Mã phiếu, tên phiếu hoặc tên người nộp/nhận'),
     tu_ngay: z.string().regex(NGAY_RE).optional().describe('Từ ngày YYYY-MM-DD'),
@@ -821,7 +806,7 @@ export const timPhieuThuChi = dt({
     trang_thai: z
       .enum(['cho_xet', 'da_xong', 'da_huy'])
       .optional()
-      .describe('cho_xet = chưa duyệt, da_xong = đã duyệt, da_huy = đã huỷ. Bỏ trống = mọi trạng thái.'),
+      .describe('cho_xet = chưa chi hoặc chờ thu, da_xong = đã ghi nhận, da_huy = đã huỷ. Bỏ trống = mọi trạng thái.'),
     so_luong: z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)'),
   }),
   requiredPermission: { module: 'income_expenses', action: 'view' },
@@ -874,8 +859,9 @@ export const timPhieuThuChi = dt({
 export const hopChoDuyet = dt({
   name: 'hop_cho_duyet',
   description:
-    'Hộp chờ duyệt của CHÍNH bạn: các phiếu thu chi đang đợi bạn xử lý, kèm mã phiếu, số tiền, người lập, thời điểm gửi. ' +
-    'Chỉ ĐỌC — Copilot không duyệt, không ghi sổ; việc đó làm bằng tay ở trang Thu chi (/income-expense), tab Chờ xử lý. ' +
+    'Các phiếu thu chi đã gửi yêu cầu tới CHÍNH bạn xử lý, kèm mã phiếu, số tiền, người lập, thời điểm gửi. ' +
+    'KHÔNG gồm mọi phiếu chi chưa chi: hỏi "phiếu nào chưa chi", "phiếu nào chờ tôi chi" thì dùng tim_phieu_thu_chi với loai = chi, trang_thai = cho_xet. ' +
+    'Chỉ ĐỌC — Copilot không chi, không ghi sổ; việc đó làm bằng tay ở trang Thu chi (/income-expense). ' +
     'Dùng khi hỏi "có gì chờ tôi duyệt không", "hộp thư duyệt của tôi".',
   inputSchema: z.object({
     so_luong: z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)'),
@@ -908,36 +894,14 @@ export const hopChoDuyet = dt({
   },
 });
 
-// ── Vận hành: khách hẹn · công tơ · xe · công việc · kho (G1-C2) ────────────
+// ── Vận hành: công tơ · xe · công việc · kho (G1-C2) ────────────────────────
 //
-// Năm tool dưới đây đọc qua RPC `copilot_*_v1` mới, KHÔNG đụng bảng qua
+// Bốn tool dưới đây đọc qua RPC `copilot_*_v1` mới, KHÔNG đụng bảng qua
 // PostgREST — cùng lý do với nhóm G1-C1. Riêng ở đây biên giới còn mỏng hơn:
-// `leads`, `vehicles` và `jobs` mang `building_id` CÓ THỂ NULL, còn `materials`
+// `vehicles` và `jobs` mang `building_id` CÓ THỂ NULL, còn `materials`
 // không có cột toà nào cả. Một `select` từ trình duyệt sẽ phải tự quyết định
 // hàng chưa gắn toà thuộc về ai — quyết định đó nằm ở server, trong
 // `authorized_scope_v3`, không nằm trong tay client.
-
-interface HangKhachHen {
-  khach_hen_id: string;
-  khach_hang: string | null;
-  dien_thoai: string | null;
-  trang_thai: string | null;
-  nguon: string | null;
-  toa_nha: string | null;
-  phong: string | null;
-  ngay_hen: string | null;
-  lien_he_cuoi: string | null;
-  hen_lien_he_toi: string | null;
-  ngan_sach_tu: number | null;
-  ngan_sach_den: number | null;
-  ngay_tao: string | null;
-}
-
-interface GoiKhachHen {
-  gioi_han: number;
-  so_luong: number;
-  khach_hen: HangKhachHen[];
-}
 
 interface HangChiSo {
   chi_so_id: string;
@@ -1067,60 +1031,6 @@ interface GoiVatTu {
 }
 
 const KY_RE = /^\d{4}-\d{2}$/;
-
-export const timKhachHen = dt({
-  name: 'tim_khach_hen',
-  description:
-    'Tìm khách hẹn (lead) theo tên hoặc số điện thoại, lọc thêm được theo bước trong phễu. ' +
-    'Trả tên khách, SĐT (che một phần), bước hiện tại, nguồn, toà/phòng quan tâm, ngày hẹn xem và ngày cần liên hệ lại. ' +
-    'Dùng khi hỏi "khách hẹn nào cần gọi lại", "ai đang chờ xem phòng", "tìm lead tên ..." hoặc bước liên quan cần thiết cho ý đã hỏi. Không tự dùng làm bước thay thế khi tra khách hàng rỗng.',
-  inputSchema: z.object({
-    tu_khoa: z.string().optional().describe('Tên khách hoặc số điện thoại. Bỏ trống = không lọc theo chữ.'),
-    trang_thai: z
-      .enum(['moi', 'da_hen', 'dang_tu_van', 'da_chot', 'khong_thanh'])
-      .optional()
-      .describe('Bước trong phễu. Bỏ trống = mọi bước.'),
-    so_luong: z.number().int().min(1).max(50).default(20).describe('Số dòng tối đa (trần 50)'),
-  }),
-  requiredPermission: { module: 'leads', action: 'view' },
-  rolloutKey: 'leads.list',
-  execute: async (args, ctx) => {
-    const orgId = chotToChuc(ctx, 'tim_khach_hen');
-    const tuKhoa = args.tu_khoa?.trim() ?? '';
-    const { data, error } = await goiRpcCopilot<
-      { p_organization_id: string; p_query: string | null; p_trang_thai: string | null; p_limit: number },
-      GoiKhachHen
-    >('copilot_lead_search_v1', {
-      p_organization_id: orgId,
-      p_query: tuKhoa ? tuKhoa : null,
-      p_trang_thai: args.trang_thai ? (MA_TRANG_THAI_LEAD[args.trang_thai] ?? null) : null,
-      p_limit: args.so_luong,
-    });
-    if (error) throw Object.assign(new Error('Chưa tìm khách hẹn. Dữ liệu của yêu cầu này chưa tải được.'), { cause: error });
-    const rows = data?.khach_hen ?? [];
-    if (!rows.length) {
-      return tuKhoa
-        ? `Không tìm thấy khách hẹn nào khớp "${tuKhoa}".`
-        : 'Không có khách hẹn nào khớp điều kiện.';
-    }
-    const dong = rows.map((r) => {
-      const buoc = r.trang_thai ? (NHAN_TRANG_THAI_LEAD[r.trang_thai] ?? r.trang_thai) : '?';
-      const noi = [r.phong, r.toa_nha].filter(Boolean).join(' · ');
-      const hen = r.ngay_hen ? ` — hẹn xem ${r.ngay_hen}` : '';
-      const goiLai = r.hen_lien_he_toi ? ` — gọi lại ${r.hen_lien_he_toi}` : '';
-      const ngan =
-        r.ngan_sach_tu || r.ngan_sach_den
-          ? ` — ngân sách ${formatVND(Number(r.ngan_sach_tu) || 0)}–${formatVND(Number(r.ngan_sach_den) || 0)}`
-          : '';
-      return (
-        `- ${r.khach_hang ?? '?'} (${maskPhonePartial(r.dien_thoai)}) — ${buoc}` +
-        `${noi ? ` — quan tâm ${noi}` : ''}${hen}${goiLai}${ngan}`
-      );
-    });
-    const tran = data?.gioi_han ?? args.so_luong;
-    return `${rows.length} khách hẹn (tối đa ${tran} dòng mỗi lần hỏi):\n${dong.join('\n')}\n[link: /leads]`;
-  },
-});
 
 export const chiSoCongTo = dt({
   name: 'chi_so_cong_to',
@@ -1947,7 +1857,7 @@ export const baoCaoThuChiTheoNgay = dt({
   name: 'bao_cao_thu_chi_theo_ngay',
   description:
     'Sổ quỹ theo NGÀY trong một khoảng: mỗi ngày thu bao nhiêu, chi bao nhiêu, ròng bao nhiêu. ' +
-    'Tính theo BÚT TOÁN đã vào sổ — đúng nguồn số mà trang Sổ quỹ ngày đang dùng — nên một phiếu đã bị đảo ' +
+    'Tính theo BÚT TOÁN đã vào sổ, nên một phiếu đã bị đảo ' +
     'tự triệt tiêu thay vì được cộng nguyên, và chỉ những sổ quỹ bạn được xem tiền mới góp vào con số này. ' +
     'Mặc định từ đầu tháng này tới hôm nay. Khác tool so_quy (số dư theo từng sổ, không tách theo ngày). ' +
     'Dùng khi hỏi "thu chi theo ngày", "hôm qua thu được bao nhiêu", "ngày nào chi nhiều nhất".',
@@ -2005,7 +1915,8 @@ export const baoCaoThuChiTheoNgay = dt({
         )
         .join('\n')}`,
     );
-    return `${phan.join('\n')}\n[link: /reports/finance/daily-cashbook]`;
+    // Không kèm link: trang Dòng tiền đòi quyền khác và tính khác (bỏ bàn giao nội bộ).
+    return phan.join('\n');
   },
 });
 
@@ -2126,7 +2037,7 @@ export const baoCaoLichThuTien = dt({
         `, trong đó ${Number(th.so_qua_han) || 0} đã quá hạn (${formatVND(Number(th.con_lai_qua_han) || 0)}).\n`
       : '';
     const tran = data?.gioi_han ?? args.so_luong;
-    return `${tomTat}${rows.length} dòng (tối đa ${tran} mỗi lần hỏi):\n${dong.join('\n')}\n[link: /reports/finance/payment-schedule]`;
+    return `${tomTat}${rows.length} dòng (tối đa ${tran} mỗi lần hỏi):\n${dong.join('\n')}`;
   },
 });
 
@@ -2165,7 +2076,7 @@ export const baoCaoThuThua = dt({
       ? `Toàn phạm vi: ${Number(th.so_hoa_don) || 0} hoá đơn, tổng trả thừa ${formatVND(Number(th.tong_thu_thua) || 0)}.\n`
       : '';
     const tran = data?.gioi_han ?? args.so_luong;
-    return `${tomTat}${rows.length} dòng (tối đa ${tran} mỗi lần hỏi):\n${dong.join('\n')}\n[link: /reports/finance/overpayment]`;
+    return `${tomTat}${rows.length} dòng (tối đa ${tran} mỗi lần hỏi):\n${dong.join('\n')}`;
   },
 });
 
@@ -2423,6 +2334,10 @@ export const loiNhuanCoDong = dt({
       p_ky: args.ky ?? null,
       p_limit: args.so_luong,
     });
+    // Có quyền mở trang nhưng thiếu quyền xem tỷ lệ: server từ chối, giống màn hình giấu phần chia.
+    if (error?.message?.includes('not_permitted')) {
+      return 'Bạn không có quyền xem phần chia lợi nhuận. Cần quyền "Xem tỷ lệ % chia lợi nhuận".';
+    }
     if (error) throw Object.assign(new Error('Chưa tải lợi nhuận cổ đông. Dữ liệu của yêu cầu này chưa tải được.'), { cause: error });
     const ky = data?.ky ?? args.ky ?? '?';
     // Server tự nói phạm vi nó đã dùng — cùng hợp đồng với bảng lương. Thiếu câu
@@ -2471,7 +2386,9 @@ export const loiNhuanCoDong = dt({
       ? 'Bạn chỉ được xem phần lợi nhuận của chính mình nên đây là phần của bạn, không phải toàn bộ kỳ.\n'
       : '';
     const phan = [
-      `${nhanPhamVi}${tomTat}${dongToa.length} toà (tối đa ${tran} mỗi lần hỏi):\n${dongToa.join('\n')}`,
+      dongToa.length
+        ? `${nhanPhamVi}${tomTat}${dongToa.length} toà (tối đa ${tran} mỗi lần hỏi):\n${dongToa.join('\n')}`
+        : `${nhanPhamVi}Kỳ ${ky}: bạn không có quyền xem số của từng toà.`,
     ];
     if (dongCoDong.length) phan.push(`Theo cổ đông:\n${dongCoDong.join('\n')}`);
     return `${phan.join('\n\n')}\n[link: /reports/finance/profit-distribution]`;
@@ -2777,7 +2694,6 @@ export const TOOL_NGHIEP_VU: DomainTool[] = [
   chiTietHopDong as DomainTool,
   timPhieuThuChi as DomainTool,
   hopChoDuyet as DomainTool,
-  timKhachHen as DomainTool,
   chiSoCongTo as DomainTool,
   timXe as DomainTool,
   danhSachTaiSan as DomainTool,

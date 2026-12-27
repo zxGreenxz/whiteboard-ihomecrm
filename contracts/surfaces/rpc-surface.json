@@ -1,18 +1,18 @@
 {
   "$comment": "BỀ MẶT RPC — hợp đồng ở biên TypeScript ↔ PostgreSQL, nơi mà không có nó thì hợp đồng chỉ là một chuỗi ký tự. Sinh từ HAI nguồn (call site trong mã nguồn + catalog live đã normalize) theo plan §P1.7; KHÔNG sinh từ văn bản migration vì 628 file không khớp ledger chính xác. Chỉ ghi RPC ĐANG ĐƯỢC GỌI: ghi cả 1040 hàm sẽ tạo file đổi theo mọi migration nội bộ và người ta sẽ ngừng đọc diff của nó. Sinh bởi scripts/generate-rpc-surface.mjs; kiểm bởi scripts/check-rpc-surface.mjs.",
   "generatedFrom": {
-    "sourceCallSites": 3409,
-    "catalogFunctions": 1744,
+    "sourceCallSites": 3819,
+    "catalogFunctions": 1830,
     "schemas": [
       "public",
       "api"
     ]
   },
   "counts": {
-    "calledRpcs": 452,
+    "calledRpcs": 457,
     "byRisk": {
-      "normal": 345,
-      "financial": 106,
+      "normal": 362,
+      "financial": 94,
       "infrastructure": 1
     },
     "securityDefiner": 421
@@ -39,6 +39,25 @@
       ],
       "risk": "normal"
     },
+    "adjust_contract_deposit_commitment_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_contract_id uuid, p_expected_updated_at timestamp with time zone, p_new_total numeric, p_reason text, p_key uuid",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useDepositCommitment.ts"
+      ],
+      "risk": "normal"
+    },
     "adjust_invoice_v2": {
       "definitions": [
         {
@@ -57,45 +76,6 @@
         "src/lib/invoiceAdjustmentRpc.ts"
       ],
       "risk": "financial"
-    },
-    "annotate_income_expense_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_voucher uuid, p_add_attachments jsonb DEFAULT NULL::jsonb, p_remove_attachments jsonb DEFAULT NULL::jsonb, p_notes text DEFAULT NULL::text, p_note_mode text DEFAULT 'REPLACE'::text, p_idempotency_key text DEFAULT NULL::text",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/income-expenses/annotateMutations.ts"
-      ],
-      "risk": "financial"
-    },
-    "append_fee_attachment": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_voucher_id uuid, p_url text",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/usePeriodFees.ts"
-      ],
-      "risk": "normal"
     },
     "append_income_expense_supplement_v1": {
       "definitions": [
@@ -154,25 +134,6 @@
         "src/hooks/useContracts.ts"
       ],
       "risk": "normal"
-    },
-    "approve_pending_income_expense_checked_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_voucher uuid, p_expected_approval_version bigint",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public, app_private",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/income-expenses/revisions.ts"
-      ],
-      "risk": "financial"
     },
     "archive_cashbook_v1": {
       "definitions": [
@@ -233,291 +194,6 @@
       ],
       "risk": "financial"
     },
-    "business_performance_break_even_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_organization_id uuid, p_basis text, p_month date, p_building_ids uuid[]",
-          "returns": "TABLE(building_id uuid, building_name text, analysis_window text, window_start date, window_end date, source_month_count integer, valid_month_count integer, revenue numeric, expense numeric, net numeric, gap_to_zero numeric, r_room numeric, r_other numeric, r_pass numeric, f_landlord numeric, f_other numeric, v_room numeric, v_other numeric, e_pass numeric, mapping_coverage_pct numeric, unmapped_amount numeric, outside_model_amount numeric, missing_landlord_months date[], cmr_core numeric, cmr_room numeric, r_core_be numeric, r_total_be numeric, r_room_be numeric, break_even_revenue_available boolean, break_even_revenue_reason text, room_break_even_revenue_available boolean, room_break_even_revenue_reason text, capacity_current numeric, capacity_blocked numeric, capacity_theory numeric, invalid_rent_room_count integer, break_even_occupancy_current numeric, break_even_occupancy_theory numeric, room_revenue_utilization_pct numeric, break_even_occupancy_available boolean, break_even_occupancy_reason text, capacity_source text, capacity_as_of timestamp with time zone, generated_at timestamp with time zone)",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/reports/useBusinessPerformanceGatedData.ts"
-      ],
-      "risk": "normal"
-    },
-    "business_performance_cash_received_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_organization_id uuid, p_month date, p_building_ids uuid[]",
-          "returns": "TABLE(building_id uuid, building_name text, cash_month date, cash_received numeric, payment_event_count integer, first_payment_date date, last_payment_date date, generated_at timestamp with time zone)",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/reports/useBusinessPerformanceGatedData.ts"
-      ],
-      "risk": "normal"
-    },
-    "business_performance_category_breakdown_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_organization_id uuid, p_basis text, p_start_date date, p_end_date date, p_building_ids uuid[]",
-          "returns": "TABLE(month date, side text, type_id uuid, type_name text, category text, total_amount numeric, voucher_count bigint)",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/reports/useBusinessPerformanceGatedData.ts"
-      ],
-      "risk": "normal"
-    },
-    "business_performance_inventory_history_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_organization_id uuid, p_start_month date, p_end_month date, p_building_ids uuid[]",
-          "returns": "TABLE(snapshot_month date, building_id uuid, building_name text, snapshot_status text, snapshot_missing boolean, availability_reason text, total integer, occupied integer, reserved integer, maintenance integer, unavailable integer, available integer, occupancy_pct numeric, committed_pct numeric, listed_rent_opportunity numeric, capacity_current numeric, capacity_blocked numeric, capacity_theory numeric, invalid_rent_room_count integer, as_of_date date, as_of_timestamp timestamp with time zone, captured_at timestamp with time zone, is_late boolean, capture_version integer)",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/reports/useBusinessPerformanceGatedData.ts"
-      ],
-      "risk": "normal"
-    },
-    "business_performance_invoice_cohort_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_organization_id uuid, p_cohort_month date, p_building_ids uuid[]",
-          "returns": "TABLE(building_id uuid, building_name text, cohort_month date, cohort_available boolean, billed_current_charge numeric, collected_current_charge numeric, remaining_current_charge numeric, collection_rate_pct numeric, invoice_count integer, allocation_unknown_count integer, allocation_unknown_amount numeric, component_anomaly_count integer, carried_invoice_debt numeric, carried_deposit_debt numeric, current_deposit numeric, draft_pending_count integer, draft_pending_amount numeric, settlement_count integer, settlement_amount numeric, generated_at timestamp with time zone)",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/reports/useBusinessPerformanceGatedData.ts"
-      ],
-      "risk": "normal"
-    },
-    "business_performance_occupancy_monthly_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_organization_id uuid, p_start_date date, p_end_date date, p_building_ids uuid[]",
-          "returns": "TABLE(month date, building_id uuid, building_name text, total_rooms integer, occupied_rooms integer, occupancy_pct numeric)",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/reports/useBusinessPerformance.ts"
-      ],
-      "risk": "normal"
-    },
-    "business_performance_occupancy_snapshot_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_organization_id uuid, p_as_of_date date, p_building_ids uuid[]",
-          "returns": "TABLE(building_id uuid, building_name text, total integer, occupied integer, reserved integer, maintenance integer, unavailable integer, available integer, occupancy_pct numeric, committed_pct numeric, missed_revenue numeric, generated_at timestamp with time zone)",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/reports/useBusinessPerformance.ts"
-      ],
-      "risk": "normal"
-    },
-    "business_performance_organizations_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "",
-          "returns": "TABLE(organization_id uuid, organization_name text, authorized_buildings jsonb, authorized_physical_building_count bigint, authorization_version bigint)",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/reports/useBusinessPerformance.ts"
-      ],
-      "risk": "normal"
-    },
-    "business_performance_pnl_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_organization_id uuid, p_basis text, p_start_date date, p_end_date date, p_building_ids uuid[]",
-          "returns": "TABLE(month date, building_id uuid, building_name text, is_virtual boolean, revenue numeric, expense numeric, net numeric)",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/reports/useBusinessPerformance.ts"
-      ],
-      "risk": "normal"
-    },
-    "business_performance_reporting_roles_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_organization_id uuid, p_month date, p_building_ids uuid[]",
-          "returns": "TABLE(income_expense_type_id uuid, type_name text, side text, category text, finance_reporting_role text, effective_from date, effective_to date, confirmed_at timestamp with time zone, confirmed_by uuid, suggested_role text, can_manage boolean)",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/reports/useBusinessPerformanceGatedData.ts"
-      ],
-      "risk": "normal"
-    },
-    "business_performance_set_reporting_role_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_organization_id uuid, p_income_expense_type_id uuid, p_finance_reporting_role text, p_effective_from date",
-          "returns": "TABLE(assignment_id uuid, finance_reporting_role text, effective_from date, effective_to date, confirmed_at timestamp with time zone, confirmed_by uuid)",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/reports/useBusinessPerformanceGatedData.ts"
-      ],
-      "risk": "normal"
-    },
-    "business_performance_snapshot_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_organization_id uuid, p_building_ids uuid[]",
-          "returns": "TABLE(building_id uuid, building_name text, total_rooms integer, rooms_available integer, rooms_occupied integer, rooms_reserved integer, rooms_maintenance integer, rooms_unavailable integer, vacancy_loss_month numeric, active_contracts bigint, avg_rent numeric, deposit_held numeric, receivable_total numeric, aging_not_due numeric, aging_1_30 numeric, aging_31_60 numeric, aging_61_90 numeric, aging_over_90 numeric)",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/reports/useBusinessPerformance.ts"
-      ],
-      "risk": "normal"
-    },
-    "business_performance_upcoming_vacancy_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_organization_id uuid, p_as_of_date date, p_window_days integer, p_building_ids uuid[]",
-          "returns": "TABLE(contract_id uuid, contract_number text, building_id uuid, building_name text, room_id uuid, room_name text, effective_end_date date, days_remaining integer, rent_price numeric, extension_applied boolean)",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/reports/useBusinessPerformance.ts"
-      ],
-      "risk": "normal"
-    },
-    "can_cancel_income_voucher_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_ids uuid[]",
-          "returns": "TABLE(id uuid, eligible boolean, mode text, reason_code text, blocking_voucher_code text)",
-          "volatility": "STABLE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/income-expenses/incomeVoucherCancel.ts"
-      ],
-      "risk": "financial"
-    },
-    "can_flex_cancel_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_ids uuid[]",
-          "returns": "TABLE(id uuid, eligible boolean, reason_code text)",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/income-expenses/flexMutations.ts"
-      ],
-      "risk": "financial"
-    },
     "can_manage_shareholder_forecast_v1": {
       "definitions": [
         {
@@ -536,46 +212,6 @@
         "src/hooks/useShareholderForecast.ts"
       ],
       "risk": "normal"
-    },
-    "can_reverse_collection_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_collection_ids uuid[]",
-          "returns": "TABLE(collection_id uuid, mode text, reason_code text)",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/useDeletePayment.ts"
-      ],
-      "risk": "financial"
-    },
-    "can_view_restricted_ie": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "",
-          "returns": "boolean",
-          "volatility": "STABLE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public, app_private",
-          "execRoles": [
-            "anon",
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/useProfitCommissionChecks.ts"
-      ],
-      "risk": "financial"
     },
     "cancel_cashbook_closing_v1": {
       "definitions": [
@@ -596,101 +232,22 @@
       ],
       "risk": "financial"
     },
-    "cancel_income_expense_flex_v1": {
+    "cancel_contract_exit_case_v1": {
       "definitions": [
         {
           "schema": "public",
-          "args": "p_voucher uuid, p_reason text, p_expected_approval_version bigint DEFAULT NULL::bigint, p_expected_posting_version bigint DEFAULT NULL::bigint",
+          "args": "p_case uuid, p_expected_version bigint, p_reason text",
           "returns": "jsonb",
           "volatility": "VOLATILE",
           "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog",
+          "searchPath": "search_path=\"\"",
           "execRoles": [
             "authenticated"
           ]
         }
       ],
       "callers": [
-        "src/hooks/income-expenses/flexMutations.ts",
-        "src/hooks/income-expenses/statusMutations.ts"
-      ],
-      "risk": "financial"
-    },
-    "cancel_income_expense_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_voucher_id uuid, p_reason text DEFAULT NULL::text",
-          "returns": "void",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/income-expenses/statusMutations.ts"
-      ],
-      "risk": "financial"
-    },
-    "cancel_income_voucher_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_voucher uuid, p_reason text",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/income-expenses/incomeVoucherCancel.ts"
-      ],
-      "risk": "financial"
-    },
-    "cancel_period_fee": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_voucher_id uuid",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/usePeriodFees.ts"
-      ],
-      "risk": "normal"
-    },
-    "cancel_utility_bill": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_voucher_id uuid",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/useUtilityBills.ts"
+        "src/lib/workBook.ts"
       ],
       "risk": "normal"
     },
@@ -774,7 +331,7 @@
       "definitions": [
         {
           "schema": "public",
-          "args": "p_cashbook uuid",
+          "args": "p_cashbook uuid, p_closed_through date DEFAULT NULL::date",
           "returns": "TABLE(code text, blocking boolean, detail text, count_n integer)",
           "volatility": "VOLATILE",
           "securityDefiner": true,
@@ -808,43 +365,41 @@
       ],
       "risk": "financial"
     },
-    "cashbook_opening_balance": {
+    "cashbook_closing_sheet_v1": {
       "definitions": [
         {
           "schema": "public",
-          "args": "p_before_date date, p_building_id uuid DEFAULT NULL::uuid, p_account_id uuid DEFAULT NULL::uuid",
-          "returns": "numeric",
-          "volatility": "STABLE",
+          "args": "p_organization_id uuid, p_closed_through date",
+          "returns": "TABLE(cashbook_id uuid, cashbook_name text, bank_name text, holder_name text, state text, system_balance numeric, counted_balance numeric, closed_through date, request_id uuid, closure_id bigint, stale boolean, can_enter boolean, can_close boolean)",
+          "volatility": "VOLATILE",
           "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public",
+          "searchPath": "search_path=pg_catalog, app_private, public",
           "execRoles": [
-            "authenticated",
-            "service_role"
+            "authenticated"
           ]
         }
       ],
       "callers": [
-        "src/hooks/useCashBook.ts"
+        "src/lib/cashbookYearEnd.ts"
       ],
       "risk": "financial"
     },
-    "cashbook_period_totals": {
+    "cashbook_closing_submit_v1": {
       "definitions": [
         {
           "schema": "public",
-          "args": "p_start date DEFAULT NULL::date, p_end date DEFAULT NULL::date, p_building_id uuid DEFAULT NULL::uuid, p_account_id uuid DEFAULT NULL::uuid",
+          "args": "p_cashbook uuid, p_closed_through date, p_counted_balance numeric, p_system_balance numeric",
           "returns": "jsonb",
-          "volatility": "STABLE",
+          "volatility": "VOLATILE",
           "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public",
+          "searchPath": "search_path=pg_catalog, app_private, public",
           "execRoles": [
-            "authenticated",
-            "service_role"
+            "authenticated"
           ]
         }
       ],
       "callers": [
-        "src/hooks/useCashBook.ts"
+        "src/lib/cashbookYearEnd.ts"
       ],
       "risk": "financial"
     },
@@ -867,18 +422,17 @@
       ],
       "risk": "financial"
     },
-    "cashbook_settlement_report": {
+    "cashbook_settlement_report_v2": {
       "definitions": [
         {
           "schema": "public",
-          "args": "p_from date, p_to date",
+          "args": "p_organization_id uuid, p_from date, p_to date",
           "returns": "jsonb",
           "volatility": "VOLATILE",
           "securityDefiner": true,
           "searchPath": "search_path=public",
           "execRoles": [
-            "authenticated",
-            "service_role"
+            "authenticated"
           ]
         }
       ],
@@ -886,26 +440,6 @@
         "src/hooks/useSettlementReport.ts"
       ],
       "risk": "normal"
-    },
-    "cashflow_by_day": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_start date, p_end date, p_building_id uuid DEFAULT NULL::uuid, p_account_id uuid DEFAULT NULL::uuid",
-          "returns": "TABLE(day date, income numeric, expense numeric)",
-          "volatility": "STABLE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/useCashBook.ts"
-      ],
-      "risk": "financial"
     },
     "change_collection_tender_method_v1": {
       "definitions": [
@@ -982,6 +516,26 @@
       ],
       "callers": [
         "src/lib/companyWallet/transport.test.ts"
+      ],
+      "risk": "normal"
+    },
+    "complete_job_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_job uuid, p_photos jsonb, p_lat double precision DEFAULT NULL::double precision, p_lng double precision DEFAULT NULL::double precision, p_accuracy_m double precision DEFAULT NULL::double precision, p_note text DEFAULT NULL::text, p_expected_updated_at timestamp with time zone DEFAULT NULL::timestamp with time zone",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/staff-day/useJobRules.ts"
       ],
       "risk": "normal"
     },
@@ -1100,6 +654,25 @@
         "src/hooks/useContracts.ts"
       ],
       "risk": "normal"
+    },
+    "contract_rents_for_month_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_building_id uuid, p_billing_month text",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/invoices/useContractInvoiceRents.ts"
+      ],
+      "risk": "financial"
     },
     "contract_stats_v2": {
       "definitions": [
@@ -1808,6 +1381,46 @@
       ],
       "risk": "normal"
     },
+    "crew_link_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_org uuid, p_crew uuid, p_issue boolean",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/workBook.ts"
+      ],
+      "risk": "normal"
+    },
+    "crew_work_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_token text, p_action text, p_job uuid DEFAULT NULL::uuid, p_path text DEFAULT NULL::text, p_note text DEFAULT NULL::text",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "anon",
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/workBook.ts"
+      ],
+      "risk": "normal"
+    },
     "customer_list_v1": {
       "definitions": [
         {
@@ -1846,15 +1459,15 @@
       ],
       "risk": "normal"
     },
-    "decide_owned_income_expense_v2": {
+    "decide_job_postpone_v1": {
       "definitions": [
         {
           "schema": "public",
-          "args": "p_voucher uuid, p_decision text, p_reason text, p_idempotency_key text",
+          "args": "p_change uuid, p_accept boolean, p_note text DEFAULT NULL::text",
           "returns": "jsonb",
           "volatility": "VOLATILE",
           "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public, app_private",
+          "searchPath": "search_path=\"\"",
           "execRoles": [
             "authenticated",
             "service_role"
@@ -1862,9 +1475,28 @@
         }
       ],
       "callers": [
-        "src/hooks/income-expenses/statusMutations.ts"
+        "src/hooks/staff-day/useJobRules.ts"
       ],
-      "risk": "financial"
+      "risk": "normal"
+    },
+    "decide_turnover_clean_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_job uuid, p_needed boolean, p_expected_updated_at timestamp with time zone",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/workBook.ts"
+      ],
+      "risk": "normal"
     },
     "delete_contract_draft_v1": {
       "definitions": [
@@ -2210,46 +1842,6 @@
       ],
       "risk": "normal"
     },
-    "fa_invoice_collection": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_start_month text, p_end_month text, p_building_ids uuid[] DEFAULT NULL::uuid[]",
-          "returns": "TABLE(billing_month text, building_id uuid, building_name text, billed numeric, collected numeric, remaining numeric, invoice_count bigint, draft_count bigint, pending_count bigint, approved_count bigint, paid_count bigint, partial_count bigint, overdue_count bigint)",
-          "volatility": "STABLE",
-          "securityDefiner": true,
-          "searchPath": "search_path=public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/useFinancialAnalysis.ts"
-      ],
-      "risk": "normal"
-    },
-    "fa_lease_events": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_start_date date, p_end_date date, p_building_ids uuid[] DEFAULT NULL::uuid[]",
-          "returns": "TABLE(month date, building_id uuid, building_name text, new_contracts bigint, renewals bigint, terminations bigint)",
-          "volatility": "STABLE",
-          "securityDefiner": true,
-          "searchPath": "search_path=public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/useFinancialAnalysis.ts"
-      ],
-      "risk": "normal"
-    },
     "fa_monthly_pnl": {
       "definitions": [
         {
@@ -2287,7 +1879,6 @@
       ],
       "callers": [
         "src/hooks/useFinancialAnalysis.ts",
-        "src/hooks/useProfitVerification.ts",
         "src/hooks/useShareholderProfit.ts"
       ],
       "risk": "normal"
@@ -2308,68 +1899,7 @@
         }
       ],
       "callers": [
-        "src/hooks/reports/useOccupancyDashboard.ts",
-        "src/hooks/useFinancialAnalysis.ts"
-      ],
-      "risk": "normal"
-    },
-    "fa_snapshot_kpis": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_building_ids uuid[] DEFAULT NULL::uuid[]",
-          "returns": "TABLE(building_id uuid, building_name text, total_rooms integer, rooms_available integer, rooms_occupied integer, rooms_reserved integer, rooms_maintenance integer, rooms_unavailable integer, vacancy_loss_month numeric, active_contracts bigint, avg_rent numeric, deposit_held numeric, receivable_total numeric, aging_not_due numeric, aging_1_30 numeric, aging_31_60 numeric, aging_61_90 numeric, aging_over_90 numeric)",
-          "volatility": "STABLE",
-          "securityDefiner": true,
-          "searchPath": "search_path=public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/useFinancialAnalysis.ts"
-      ],
-      "risk": "normal"
-    },
-    "fa_type_breakdown": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_start_date date, p_end_date date, p_building_ids uuid[] DEFAULT NULL::uuid[]",
-          "returns": "TABLE(month date, side text, type_id uuid, type_name text, category text, total_amount numeric, voucher_count bigint)",
-          "volatility": "STABLE",
-          "securityDefiner": true,
-          "searchPath": "search_path=public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/useFinancialAnalysis.ts"
-      ],
-      "risk": "normal"
-    },
-    "fa_type_breakdown_accrual": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_start_date date, p_end_date date, p_building_ids uuid[] DEFAULT NULL::uuid[]",
-          "returns": "TABLE(month date, side text, type_id uuid, type_name text, category text, total_amount numeric, voucher_count bigint)",
-          "volatility": "STABLE",
-          "securityDefiner": true,
-          "searchPath": "search_path=public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/useFinancialAnalysis.ts"
+        "src/hooks/reports/useOccupancyDashboard.ts"
       ],
       "risk": "normal"
     },
@@ -2839,8 +2369,7 @@
         }
       ],
       "callers": [
-        "src/hooks/income-expenses/queries.ts",
-        "src/hooks/useProfitVerification.ts"
+        "src/hooks/income-expenses/queries.ts"
       ],
       "risk": "financial"
     },
@@ -2862,25 +2391,6 @@
       "callers": [
         "src/hooks/useProfitVerification.ts",
         "src/hooks/useUtilityBills.ts"
-      ],
-      "risk": "normal"
-    },
-    "get_lead_deposit_income_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_organization_id uuid, p_lead_id uuid",
-          "returns": "uuid",
-          "volatility": "STABLE",
-          "securityDefiner": true,
-          "searchPath": "search_path=\"\"",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/lib/depositIncomeRpc.ts"
       ],
       "risk": "normal"
     },
@@ -2914,7 +2424,6 @@
           "securityDefiner": false,
           "searchPath": null,
           "execRoles": [
-            "anon",
             "authenticated",
             "service_role"
           ]
@@ -3063,10 +2572,9 @@
         }
       ],
       "callers": [
-        "src/hooks/useMyPermissions.ts",
-        "src/hooks/useProfitCommissionChecks.ts"
+        "src/hooks/useMyPermissions.ts"
       ],
-      "risk": "financial"
+      "risk": "normal"
     },
     "get_my_push_log_v1": {
       "definitions": [
@@ -3145,6 +2653,27 @@
       ],
       "risk": "normal"
     },
+    "get_org_work_settings_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_org uuid",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public, app_private",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/staff-day/useJobRules.ts",
+        "src/lib/workBook.ts"
+      ],
+      "risk": "normal"
+    },
     "get_organization_profile_v1": {
       "definitions": [
         {
@@ -3164,26 +2693,6 @@
         "src/hooks/useOrganizationAuthorization.ts"
       ],
       "risk": "normal"
-    },
-    "get_overpayment_summary": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_building_ids uuid[] DEFAULT NULL::uuid[]",
-          "returns": "jsonb",
-          "volatility": "STABLE",
-          "securityDefiner": false,
-          "searchPath": "search_path=public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/reports/financeReports.ts"
-      ],
-      "risk": "financial"
     },
     "get_own_deposit_income_v1": {
       "definitions": [
@@ -3419,6 +2928,25 @@
       ],
       "callers": [
         "src/hooks/useContractLifecycle.ts"
+      ],
+      "risk": "normal"
+    },
+    "get_room_sale_albums_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_organization_id uuid, p_room_id uuid",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public, app_private",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/roomSaleAlbums.ts"
       ],
       "risk": "normal"
     },
@@ -3769,7 +3297,8 @@
         }
       ],
       "callers": [
-        "src/hooks/useIncomeExpenseFormScope.ts"
+        "src/hooks/useIncomeExpenseFormScope.ts",
+        "src/lib/__tests__/supabaseFetchAll.property.test.ts"
       ],
       "risk": "normal"
     },
@@ -3869,6 +3398,28 @@
       ],
       "risk": "financial"
     },
+    "invoice_effective_outstanding_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_invoice_ids uuid[]",
+          "returns": "TABLE(invoice_id uuid, remaining_amount numeric, carried_out_amount numeric, carried_in_amount numeric, effective_outstanding numeric, effective_outstanding_at_carrier numeric)",
+          "volatility": "STABLE",
+          "securityDefiner": false,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useBangChinhFund.ts",
+        "src/hooks/useContracts.ts",
+        "src/hooks/useDebtChart.ts"
+      ],
+      "risk": "normal"
+    },
     "invoice_list_v1": {
       "definitions": [
         {
@@ -3885,6 +3436,65 @@
       ],
       "callers": [
         "src/hooks/useInvoices.ts"
+      ],
+      "risk": "financial"
+    },
+    "invoice_loss_action_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_organization_id uuid, p_invoice_id uuid, p_request_id uuid, p_action text, p_amount numeric, p_reason text, p_evidence text",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useInvoiceLosses.ts"
+      ],
+      "risk": "financial"
+    },
+    "invoice_loss_report_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_organization_id uuid",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useInvoiceLosses.ts"
+      ],
+      "risk": "financial"
+    },
+    "invoice_refundable_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_invoice_ids uuid[]",
+          "returns": "TABLE(invoice_id uuid, refundable numeric, pending numeric, refunded numeric, credited numeric)",
+          "volatility": "STABLE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public, app_private",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/invoiceRefundable.ts"
       ],
       "risk": "financial"
     },
@@ -4048,6 +3658,26 @@
       ],
       "risk": "normal"
     },
+    "list_building_duties_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_org uuid",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public, app_private",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/staff-day/useBuildingDuties.ts"
+      ],
+      "risk": "normal"
+    },
     "list_cashbook_closings_v1": {
       "definitions": [
         {
@@ -4102,7 +3732,6 @@
         }
       ],
       "callers": [
-        "src/hooks/useProfitCommissionChecks.ts",
         "src/lib/contractCommissionFollowup.ts"
       ],
       "risk": "financial"
@@ -4256,28 +3885,28 @@
         }
       ],
       "callers": [
+        "src/app/opening.ts",
         "src/contexts/OrganizationProvider.tsx",
         "src/lib/myOrganizations.ts"
       ],
       "risk": "normal"
     },
-    "list_my_pending_approvals_v1": {
+    "list_notification_members_v1": {
       "definitions": [
         {
           "schema": "public",
-          "args": "",
-          "returns": "TABLE(request_id uuid, submission_no bigint, submitted_at timestamp with time zone, amount numeric, voucher_id uuid, voucher_code text, voucher_name text, voucher_type text, maker_name text, step_no integer, request_version bigint, organization_id uuid, approval_version bigint, posting_version bigint, is_maker boolean)",
-          "volatility": "STABLE",
+          "args": "p_organization_id uuid",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
           "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public, app_private",
+          "searchPath": "search_path=pg_catalog, app_private, public",
           "execRoles": [
-            "authenticated",
-            "service_role"
+            "authenticated"
           ]
         }
       ],
       "callers": [
-        "src/hooks/useApprovals.ts"
+        "src/hooks/useNotificationMembers.ts"
       ],
       "risk": "normal"
     },
@@ -4534,207 +4163,6 @@
       ],
       "risk": "financial"
     },
-    "log_income_expense_action": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_id uuid, p_action text, p_note text DEFAULT NULL::text",
-          "returns": "void",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public, app_private",
-          "execRoles": [
-            "anon",
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/income-expenses/statusMutations.ts"
-      ],
-      "risk": "financial"
-    },
-    "lucky_admin_add_team_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_event uuid, p_name text, p_deals integer DEFAULT 1, p_top_rank integer DEFAULT NULL::integer, p_top_prize numeric DEFAULT NULL::numeric, p_in_wheel boolean DEFAULT true, p_sale text DEFAULT NULL::text",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/lib/luckyDrawApi.ts"
-      ],
-      "risk": "normal"
-    },
-    "lucky_admin_delete_team_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_team uuid",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/lib/luckyDrawApi.ts"
-      ],
-      "risk": "normal"
-    },
-    "lucky_admin_force_draw_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_event uuid",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/lib/luckyDrawApi.ts"
-      ],
-      "risk": "normal"
-    },
-    "lucky_admin_get_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "",
-          "returns": "jsonb",
-          "volatility": "STABLE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/lib/luckyDrawApi.ts"
-      ],
-      "risk": "normal"
-    },
-    "lucky_admin_reset_draw_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_event uuid",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/lib/luckyDrawApi.ts"
-      ],
-      "risk": "normal"
-    },
-    "lucky_admin_set_rounds_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_event uuid, p_rounds jsonb",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/lib/luckyDrawApi.ts"
-      ],
-      "risk": "normal"
-    },
-    "lucky_admin_update_team_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_team uuid, p jsonb",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/lib/luckyDrawApi.ts"
-      ],
-      "risk": "normal"
-    },
-    "lucky_admin_upsert_event_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p jsonb",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/lib/luckyDrawApi.ts"
-      ],
-      "risk": "normal"
-    },
-    "lucky_draw_round_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_event uuid, p_ordinal integer",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/lib/luckyDrawApi.ts"
-      ],
-      "risk": "normal"
-    },
     "manage_public_room_token_v1": {
       "definitions": [
         {
@@ -4795,25 +4223,62 @@
       ],
       "risk": "financial"
     },
-    "mark_overdue_invoices_v1": {
+    "moc_coc_bang_v1": {
       "definitions": [
         {
           "schema": "public",
-          "args": "",
-          "returns": "integer",
-          "volatility": "VOLATILE",
+          "args": "p_organization_id uuid",
+          "returns": "jsonb",
+          "volatility": "STABLE",
           "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, public, app_private",
+          "searchPath": "search_path=\"\"",
           "execRoles": [
-            "authenticated",
-            "service_role"
+            "authenticated"
           ]
         }
       ],
       "callers": [
-        "src/hooks/useInvoices.ts"
+        "src/hooks/useDepositBaselines.ts"
       ],
-      "risk": "financial"
+      "risk": "normal"
+    },
+    "moc_coc_chi_tiet_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_organization_id uuid, p_building_id uuid",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useDepositBaselines.ts"
+      ],
+      "risk": "normal"
+    },
+    "moc_coc_dat_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_organization_id uuid, p_building_id uuid, p_tracked boolean, p_amount numeric DEFAULT NULL::numeric, p_as_of date DEFAULT NULL::date, p_note text DEFAULT NULL::text",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useDepositBaselines.ts"
+      ],
+      "risk": "normal"
     },
     "my_org_ids": {
       "definitions": [
@@ -4831,8 +4296,45 @@
         }
       ],
       "callers": [
-        "src/hooks/useIncomeExpenseTypes.ts",
-        "src/hooks/useSpendEngine.ts"
+        "src/lib/myOrgIds.ts"
+      ],
+      "risk": "normal"
+    },
+    "network_center_list_fleet_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useBangChinhFund.ts"
+      ],
+      "risk": "normal"
+    },
+    "notification_member_history_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_organization_id uuid, p_user_id uuid DEFAULT NULL::uuid, p_filter text DEFAULT 'all'::text, p_before jsonb DEFAULT NULL::jsonb",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useNotificationBatch.ts"
       ],
       "risk": "normal"
     },
@@ -4876,6 +4378,66 @@
       ],
       "risk": "normal"
     },
+    "owner_handle_held_job_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_job uuid, p_action text, p_note text DEFAULT NULL::text, p_expected_updated_at timestamp with time zone DEFAULT NULL::timestamp with time zone",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/staff-day/useOwnerReviewQueue.ts"
+      ],
+      "risk": "normal"
+    },
+    "owner_postpone_queue_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_org uuid, p_days integer DEFAULT 14",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/staff-day/useJobRules.ts"
+      ],
+      "risk": "normal"
+    },
+    "owner_review_queue_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_org uuid",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/staff-day/useOwnerReviewQueue.ts"
+      ],
+      "risk": "normal"
+    },
     "pass_listing_form_rooms": {
       "definitions": [
         {
@@ -4913,26 +4475,6 @@
       ],
       "callers": [
         "src/hooks/usePassListings.ts"
-      ],
-      "risk": "normal"
-    },
-    "pay_draft_fee_voucher": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_voucher_id uuid, p_account_id uuid, p_attachments jsonb DEFAULT NULL::jsonb",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/usePeriodFees.ts"
       ],
       "risk": "normal"
     },
@@ -5035,6 +4577,26 @@
         "src/hooks/personal-finance/usePersonalFinance.ts"
       ],
       "risk": "financial"
+    },
+    "postpone_job_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_job uuid, p_to date, p_reason_group text, p_reason text, p_expected_updated_at timestamp with time zone",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/staff-day/useJobRules.ts"
+      ],
+      "risk": "normal"
     },
     "pra_by_token": {
       "definitions": [
@@ -5313,50 +4875,30 @@
       ],
       "risk": "normal"
     },
-    "profit_ledger_marker_preview_v1": {
+    "profit_commission_checks_read_v1": {
       "definitions": [
         {
           "schema": "public",
-          "args": "p_organization_id uuid, p_subject_kind text, p_subject_id uuid, p_settled_through_month date",
+          "args": "p_organization_id uuid, p_building_ids uuid[], p_month text, p_room_id uuid DEFAULT NULL::uuid, p_contract_id uuid DEFAULT NULL::uuid",
           "returns": "jsonb",
           "volatility": "STABLE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
+          "securityDefiner": false,
+          "searchPath": "search_path=\"\"",
           "execRoles": [
             "authenticated"
           ]
         }
       ],
       "callers": [
-        "src/hooks/profit-ledger/useProfitLedgerQueries.ts"
+        "src/hooks/useProfitCommissionChecks.ts"
       ],
-      "risk": "normal"
+      "risk": "financial"
     },
-    "profit_ledger_payout_cancel_v1": {
+    "profit_ledger_marker_preview_v1": {
       "definitions": [
         {
           "schema": "public",
-          "args": "p_voucher_id uuid, p_reason text, p_idempotency_key text, p_expected_state text DEFAULT NULL::text",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog, app_private, public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/profit-ledger/useProfitLedgerMutations.ts"
-      ],
-      "risk": "normal"
-    },
-    "profit_ledger_payout_detail_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_voucher_id uuid",
+          "args": "p_organization_id uuid, p_subject_kind text, p_subject_id uuid, p_settled_through_month date",
           "returns": "jsonb",
           "volatility": "STABLE",
           "securityDefiner": true,
@@ -5426,6 +4968,63 @@
       ],
       "callers": [
         "src/hooks/profit-ledger/useProfitLedgerQueries.ts"
+      ],
+      "risk": "normal"
+    },
+    "profit_report_invoices_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_organization_id uuid DEFAULT NULL::uuid, p_month text DEFAULT NULL::text, p_invoice_ids uuid[] DEFAULT NULL::uuid[]",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": false,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useProfitReportInvoices.ts"
+      ],
+      "risk": "financial"
+    },
+    "profit_report_month_rows_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_month text, p_building_ids uuid[] DEFAULT NULL::uuid[], p_room_ids uuid[] DEFAULT NULL::uuid[], p_type text DEFAULT NULL::text, p_approval text DEFAULT NULL::text, p_business_result_only boolean DEFAULT false",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": false,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useAccrualReport.ts"
+      ],
+      "risk": "normal"
+    },
+    "profit_report_verification_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_month text, p_internal_sources text[], p_building_ids uuid[] DEFAULT NULL::uuid[], p_type text DEFAULT NULL::text, p_pnl_only boolean DEFAULT true, p_accrual boolean DEFAULT true",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": false,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useProfitVerification.ts"
       ],
       "risk": "normal"
     },
@@ -5513,7 +5112,7 @@
       "definitions": [
         {
           "schema": "public",
-          "args": "p_cashbook uuid, p_counted_balance numeric, p_confirmer uuid, p_note text DEFAULT NULL::text",
+          "args": "p_cashbook uuid, p_counted_balance numeric, p_confirmer uuid, p_note text DEFAULT NULL::text, p_closed_through date DEFAULT NULL::date",
           "returns": "jsonb",
           "volatility": "VOLATILE",
           "securityDefiner": true,
@@ -5853,6 +5452,25 @@
       ],
       "risk": "normal"
     },
+    "real_estate_expense_ratio_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_organization_id uuid, p_building_ids uuid[], p_from date DEFAULT NULL::date, p_to date DEFAULT NULL::date, p_category text DEFAULT NULL::text, p_restricted_building_ids uuid[] DEFAULT NULL::uuid[]",
+          "returns": "TABLE(row_kind text, building_id uuid, month text, category text, type_name text, amount numeric, organization_id uuid)",
+          "volatility": "STABLE",
+          "securityDefiner": false,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/reports/realEstateReports.ts"
+      ],
+      "risk": "normal"
+    },
     "real_estate_renewals_transfers_v1": {
       "definitions": [
         {
@@ -5907,6 +5525,25 @@
       ],
       "callers": [
         "src/hooks/useRoomReservations.ts"
+      ],
+      "risk": "normal"
+    },
+    "record_asset_handover_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_organization_id uuid, p_contract_id uuid, p_room_id uuid, p_type text, p_handover_date date, p_items jsonb, p_request_id uuid, p_photos jsonb DEFAULT '[]'::jsonb, p_notes text DEFAULT NULL::text",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public, app_private",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useAssetHandovers.ts"
       ],
       "risk": "normal"
     },
@@ -5967,6 +5604,25 @@
         "src/lib/v5PaymentGps.ts"
       ],
       "risk": "financial"
+    },
+    "refund_customer_credit_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_contract_id uuid, p_expected_amount numeric, p_idempotency_key text",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public, app_private",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/customerCreditRefundApi.ts"
+      ],
+      "risk": "normal"
     },
     "register_contract_draft_document": {
       "definitions": [
@@ -6084,11 +5740,50 @@
       ],
       "risk": "normal"
     },
+    "rename_cleaning_crew_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_crew uuid, p_display_name text, p_expected_version bigint",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public, app_private",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/staff-day/useBuildingDuties.ts"
+      ],
+      "risk": "normal"
+    },
     "renew_contract_with_notice_v1": {
       "definitions": [
         {
           "schema": "public",
           "args": "p_organization_id uuid, p_contract_id uuid, p_expected_updated_at timestamp with time zone, p_new_end_date date, p_notice_choice text, p_request_id uuid, p_new_rent_price numeric DEFAULT NULL::numeric, p_new_deposit numeric DEFAULT NULL::numeric, p_notes text DEFAULT NULL::text, p_notice_reason text DEFAULT NULL::text",
+          "returns": "uuid",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public, app_private",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useContractOperations.ts"
+      ],
+      "risk": "normal"
+    },
+    "renew_contract_with_notice_v2": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_organization_id uuid, p_contract_id uuid, p_expected_updated_at timestamp with time zone, p_new_end_date date, p_notice_choice text, p_request_id uuid, p_new_rent_price numeric DEFAULT NULL::numeric, p_new_deposit numeric DEFAULT NULL::numeric, p_notes text DEFAULT NULL::text, p_notice_reason text DEFAULT NULL::text, p_rent_effective_from date DEFAULT NULL::date, p_rent_effective_month text DEFAULT NULL::text",
           "returns": "uuid",
           "volatility": "VOLATILE",
           "securityDefiner": true,
@@ -6236,6 +5931,25 @@
       ],
       "risk": "normal"
     },
+    "report_job_blocked_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_job uuid, p_note text, p_expected_updated_at timestamp with time zone",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/staff-day/useJobRules.ts"
+      ],
+      "risk": "normal"
+    },
     "request_cancel_handover": {
       "definitions": [
         {
@@ -6352,25 +6066,6 @@
       ],
       "risk": "normal"
     },
-    "reverse_posted_income_expense_v2": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_voucher uuid, p_cashbook uuid, p_posted_on date, p_reason text, p_idempotency_key text",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/income-expenses/statusMutations.ts"
-      ],
-      "risk": "financial"
-    },
     "review_invoice_adjustment_v2": {
       "definitions": [
         {
@@ -6427,25 +6122,6 @@
         "src/lib/rentSupportApi.ts"
       ],
       "risk": "normal"
-    },
-    "revise_pending_income_expense_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_voucher uuid, p_expected_approval_version bigint, p_patch jsonb, p_items jsonb DEFAULT NULL::jsonb, p_reason text DEFAULT NULL::text, p_idempotency_key text DEFAULT NULL::text",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog",
-          "execRoles": [
-            "authenticated"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/income-expenses/revisions.ts"
-      ],
-      "risk": "financial"
     },
     "revoke_organization_invitation_v1": {
       "definitions": [
@@ -6562,26 +6238,6 @@
       ],
       "callers": [
         "src/hooks/useSalaryExtras.ts"
-      ],
-      "risk": "financial"
-    },
-    "salary_payout_v1": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_staff_id uuid, p_period_month date, p_take_home numeric, p_account_id uuid, p_voucher_date date, p_note text, p_idempotency_key text, p_rent_invoice_id uuid DEFAULT NULL::uuid, p_rent_amount numeric DEFAULT NULL::numeric",
-          "returns": "json",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=pg_catalog",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/useManagerSalary.ts"
       ],
       "risk": "financial"
     },
@@ -6881,6 +6537,25 @@
       ],
       "risk": "normal"
     },
+    "save_room_sale_albums_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_organization_id uuid, p_room_id uuid, p_expected_revision text, p_albums jsonb",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public, app_private",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/roomSaleAlbums.ts"
+      ],
+      "risk": "normal"
+    },
     "save_room_turnover_v1": {
       "definitions": [
         {
@@ -6920,6 +6595,45 @@
       ],
       "risk": "normal"
     },
+    "send_member_test_notification_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_organization_id uuid, p_user_id uuid",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useNotificationBatch.ts"
+      ],
+      "risk": "normal"
+    },
+    "set_building_duty_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_building uuid, p_manager uuid, p_crew uuid, p_excluded boolean, p_reason text, p_expected_version bigint",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public, app_private",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/staff-day/useBuildingDuties.ts"
+      ],
+      "risk": "normal"
+    },
     "set_building_receiving_cashbooks_v1": {
       "definitions": [
         {
@@ -6938,6 +6652,26 @@
         "src/hooks/useReceivingCashbooks.ts"
       ],
       "risk": "financial"
+    },
+    "set_cashbook_stopped_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_cashbook_id uuid, p_stopped boolean, p_check_only boolean DEFAULT false",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public, app_private",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/thuChi/ngungSo.ts"
+      ],
+      "risk": "normal"
     },
     "set_contract_exit_early_terms_v1": {
       "definitions": [
@@ -7074,6 +6808,45 @@
       ],
       "risk": "normal"
     },
+    "set_job_deadline_owner_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_job uuid, p_deadline timestamp with time zone, p_reason text, p_expected_updated_at timestamp with time zone DEFAULT NULL::timestamp with time zone",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/staff-day/useJobRules.ts"
+      ],
+      "risk": "normal"
+    },
+    "set_member_notification_preferences_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_organization_id uuid, p_user_id uuid, p_prefs jsonb, p_expected jsonb",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, app_private, public",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useNotificationMembers.ts"
+      ],
+      "risk": "normal"
+    },
     "set_my_notification_preferences_v1": {
       "definitions": [
         {
@@ -7134,6 +6907,25 @@
       ],
       "risk": "infrastructure"
     },
+    "set_notification_batch_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_organization_id uuid, p_changes jsonb",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useNotificationBatch.ts"
+      ],
+      "risk": "normal"
+    },
     "set_notification_org_config_v2": {
       "definitions": [
         {
@@ -7150,6 +6942,26 @@
       ],
       "callers": [
         "src/lib/notifications/settingsRpc.ts"
+      ],
+      "risk": "normal"
+    },
+    "set_org_work_settings_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_org uuid, p_patch jsonb, p_expected_version bigint",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public, app_private",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/workBook.ts"
       ],
       "risk": "normal"
     },
@@ -7750,11 +7562,11 @@
       ],
       "risk": "normal"
     },
-    "staff_period_review_set_v1": {
+    "staff_period_review_set_v2": {
       "definitions": [
         {
           "schema": "public",
-          "args": "p_user uuid, p_from date, p_to date, p_rating text, p_note text",
+          "args": "p_org uuid, p_user uuid, p_from date, p_to date, p_rating text, p_note text",
           "returns": "jsonb",
           "volatility": "VOLATILE",
           "securityDefiner": true,
@@ -7766,6 +7578,204 @@
       ],
       "callers": [
         "src/hooks/staff-day/useStaffDay.ts"
+      ],
+      "risk": "normal"
+    },
+    "thu_chi_canh_bao_cai_dat_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_organization_id uuid",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useVoucherWarningSettings.ts"
+      ],
+      "risk": "financial"
+    },
+    "thu_chi_canh_bao_dat_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_organization_id uuid, p_over_limit boolean, p_commission boolean, p_muted uuid[], p_extra uuid[]",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useVoucherWarningSettings.ts"
+      ],
+      "risk": "financial"
+    },
+    "thu_chi_chi_nhieu_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "input jsonb",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public, app_private",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/thuChi/cuaMayChu.ts"
+      ],
+      "risk": "normal"
+    },
+    "thu_chi_chi_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "input jsonb",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, app_private",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/thuChi/cuaMayChu.ts"
+      ],
+      "risk": "normal"
+    },
+    "thu_chi_chuyen_so_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "input jsonb",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public, app_private",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/thuChi/chuyenSo.ts"
+      ],
+      "risk": "normal"
+    },
+    "thu_chi_hoan_tac_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "input jsonb",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, app_private",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/thuChi/cuaMayChu.ts"
+      ],
+      "risk": "normal"
+    },
+    "thu_chi_huy_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "input jsonb",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, app_private",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/thuChi/cuaMayChu.ts"
+      ],
+      "risk": "normal"
+    },
+    "thu_chi_sua_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "input jsonb",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public, app_private",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/thuChi/cuaMayChu.ts"
+      ],
+      "risk": "normal"
+    },
+    "thu_chi_thao_tac_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_ids uuid[]",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public, app_private",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/thuChi/cuaMayChu.ts"
+      ],
+      "risk": "normal"
+    },
+    "thu_chi_tra_luong_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "input jsonb",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public, app_private",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/thuChi/cuaMayChu.ts"
       ],
       "risk": "normal"
     },
@@ -7807,26 +7817,6 @@
         "src/lib/contract-lifecycle/roomTransferQuote.ts"
       ],
       "risk": "normal"
-    },
-    "unapprove_voucher": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "voucher_id uuid, p_expected_approval_version bigint DEFAULT NULL::bigint",
-          "returns": "void",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=public, app_private",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/income-expenses/statusMutations.ts"
-      ],
-      "risk": "financial"
     },
     "unlock_salary_month_v2": {
       "definitions": [
@@ -8063,26 +8053,6 @@
       ],
       "risk": "normal"
     },
-    "v5_apply_lock_adjustments": {
-      "definitions": [
-        {
-          "schema": "public",
-          "args": "p_month date",
-          "returns": "jsonb",
-          "volatility": "VOLATILE",
-          "securityDefiner": true,
-          "searchPath": "search_path=public",
-          "execRoles": [
-            "authenticated",
-            "service_role"
-          ]
-        }
-      ],
-      "callers": [
-        "src/hooks/salary-v5/useSalaryV5Admin.ts"
-      ],
-      "risk": "financial"
-    },
     "v5_cron_finish": {
       "definitions": [
         {
@@ -8295,6 +8265,120 @@
       ],
       "callers": [
         "src/lib/rentSupportApi.ts"
+      ],
+      "risk": "normal"
+    },
+    "void_asset_handover_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_organization_id uuid, p_handover_id uuid, p_reason text",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public, app_private",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useAssetHandovers.ts"
+      ],
+      "risk": "normal"
+    },
+    "work_ai_action_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_org uuid, p_action text, p_options jsonb DEFAULT '{}'::jsonb",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/workAI.ts"
+      ],
+      "risk": "normal"
+    },
+    "work_ai_board_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_org uuid, p_day date, p_days integer DEFAULT 7",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/workAI.ts"
+      ],
+      "risk": "normal"
+    },
+    "work_ai_unread_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_org uuid",
+          "returns": "integer",
+          "volatility": "STABLE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/workAI.ts"
+      ],
+      "risk": "normal"
+    },
+    "work_book_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_org uuid, p_day date, p_user uuid DEFAULT NULL::uuid",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/workBook.ts"
+      ],
+      "risk": "normal"
+    },
+    "work_record_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_org uuid, p_action text, p_data jsonb",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/workBook.ts"
       ],
       "risk": "normal"
     },

@@ -79,6 +79,49 @@ export function stoppingHeartbeatInput(options: {
   };
 }
 
+/** How often expired client rows and maintenance windows are tidied. Every reader also filters them by time. */
+export const MAINTENANCE_INTERVAL_MS = 300_000;
+
+/**
+ * The poll and heartbeat operations of the worker, and how often each one costs the control plane a call.
+ *
+ * One completed poll cycle already sends a heartbeat, with poll evidence. The periodic one is the fallback for a poll
+ * loop that is stuck, failing or backing off, so it stays silent while a cycle has just reported. At worst the last
+ * heartbeat is two intervals old (120 s) against the 300 s after which the watchdog calls a worker lost.
+ */
+export function workerCycles(options: {
+  api: Pick<NetworkCenterApiClient, "heartbeat" | "maintenance">;
+  polling: Pick<PollingCoordinator, "runCycle" | "fleetStatus" | "reportedWithin">;
+  heartbeatIntervalMs: number;
+  workerVersion: string;
+  startedAt: Date;
+  now: () => Date;
+  recordHealth(at: string): Promise<void>;
+}): Pick<WorkerRuntimeOptions, "poll" | "heartbeat"> {
+  let maintainedAt: number | null = null;
+  return {
+    poll: async () => {
+      await options.polling.runCycle();
+      const now = options.now();
+      const age = maintainedAt === null ? null : now.getTime() - maintainedAt;
+      if (age === null || age < 0 || age >= MAINTENANCE_INTERVAL_MS) {
+        // Recorded only after it succeeded: a failed run is due again on the next cycle.
+        await options.api.maintenance(now.toISOString());
+        maintainedAt = now.getTime();
+      }
+      await options.recordHealth(options.now().toISOString());
+    },
+    heartbeat: async () => {
+      if (options.polling.reportedWithin(options.heartbeatIntervalMs)) return;
+      await options.api.heartbeat(periodicHeartbeatInput({
+        health: options.polling,
+        workerVersion: options.workerVersion,
+        startedAt: options.startedAt,
+      }));
+    },
+  };
+}
+
 interface WorkerRuntimeOptions {
   poll(): Promise<void>;
   commands(): Promise<void>;
@@ -200,6 +243,7 @@ async function run(): Promise<void> {
     workerVersion: config.releaseSha,
     logger,
     enforceScheduling: true,
+    connectionRefreshIntervalMs: config.connectionRefreshIntervalMs,
     // NETWORK_CENTER_EMERGENCY_STOP is a WRITE freeze, not a full stop, and
     // here it is a LABEL only - the read-only poll loop keeps running. That is
     // the intended contract, not an oversight: the deploy gate starts the
@@ -245,17 +289,16 @@ async function run(): Promise<void> {
     logger,
   });
   const runtime = new WorkerRuntime({
-    poll: async () => {
-      await polling.runCycle();
-      await api.maintenance(new Date().toISOString());
-      await writeFile("/tmp/network-center-worker-health", new Date().toISOString(), { mode: 0o600 });
-    },
-    commands: () => commands.runCycle(),
-    heartbeat: () => api.heartbeat(periodicHeartbeatInput({
-      health: polling,
+    ...workerCycles({
+      api,
+      polling,
+      heartbeatIntervalMs: config.heartbeatIntervalMs,
       workerVersion: config.releaseSha,
       startedAt,
-    })).then(() => undefined),
+      now: () => new Date(),
+      recordHealth: (at) => writeFile("/tmp/network-center-worker-health", at, { mode: 0o600 }),
+    }),
+    commands: () => commands.runCycle(),
     heartbeatStopped: () => api.heartbeat(stoppingHeartbeatInput({
       workerVersion: config.releaseSha,
       startedAt,

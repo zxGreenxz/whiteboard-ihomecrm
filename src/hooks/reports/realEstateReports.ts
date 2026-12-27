@@ -3,11 +3,9 @@ import { rpcNullable } from "@/lib/rpcNullable";
 import { useOrganization } from "@/contexts/OrganizationContext";
 import type { Database } from "@/integrations/supabase/types";
 import { supabase } from "@/integrations/supabase/client";
-import { getSessionUser } from "@/lib/authSession";
-import { fetchAllRows } from "@/lib/supabaseFetchAll";
+import { demTrangDau, fetchAllRows } from "@/lib/supabaseFetchAll";
 import {
   buildVacantRoomNotes,
-  roomNoteLookups,
   type RoomNoteContractRow,
   type RoomNoteInvoiceRow,
   type RoomNoteRoomRow,
@@ -132,13 +130,22 @@ export function useVacantRoomsReport(
 const embeddedName = (b: any): string =>
   (Array.isArray(b) ? b[0]?.name : b?.name) ?? "";
 
-/** Dòng `rooms` mà bộ dò phòng trống đọc. */
+/** Hợp đồng của phòng kèm thanh lý và hoá đơn kỳ đang xem (quan hệ nhúng). */
+interface NoteContractRow extends RoomNoteContractRow {
+  /** Một hợp đồng chỉ có một bản ghi thanh lý (idx_terminations_unique_contract) ⇒ PostgREST trả object. */
+  contract_terminations: RoomNoteTerminationRow | RoomNoteTerminationRow[] | null;
+  invoices: RoomNoteInvoiceRow[];
+}
+
+/** Dòng `rooms` mà bộ dò phòng trống đọc, kèm mọi thứ cần để dựng ghi chú. */
 interface NoteRoomRow {
   id: string;
   name: string | null;
   status: string | null;
   building_id: string;
   buildings: unknown;
+  contracts: NoteContractRow[];
+  contract_transfers: RoomNoteTransferRow[];
 }
 
 export interface VacantRoomNotesOptions {
@@ -150,12 +157,13 @@ export interface VacantRoomNotesOptions {
   includeEndedContracts?: boolean;
 }
 
-/** Danh sách id dài chia nhỏ cho `.in(...)` — URL GET quá dài thì PostgREST trả 400. */
-const chunkIds = (ids: readonly string[], size = 100): string[][] => {
-  const out: string[][] = [];
-  for (let i = 0; i < ids.length; i += size) out.push(ids.slice(i, i + size));
-  return out;
+/** Quan hệ nhúng một-nhiều luôn là mảng; thiếu nghĩa là đọc hỏng, không phải "không có dòng nào". */
+const requireRows = <T,>(rows: T[] | null | undefined, what: string): T[] => {
+  if (!Array.isArray(rows)) throw new Error(`Không tải đủ ${what}.`);
+  return rows;
 };
+
+const byId = (a: { id: string }, b: { id: string }): number => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
 /**
  * Danh sách phòng TRỐNG (theo ảnh chụp CUỐI tháng) của các toà đã chọn, kèm lý do
@@ -163,9 +171,10 @@ const chunkIds = (ids: readonly string[], size = 100): string[][] => {
  * Phân bổ lợi nhuận.
  *
  * LUẬT nằm ở hàm thuần buildVacantRoomNotes (src/lib/vacantRoomNotes.ts) — dùng chung với Quyết toán vận
- * hành (link chủ nhà lấy dữ liệu thô qua RPC). Hook này chỉ ĐỌC BẢNG: phòng, HĐ, rồi đúng phần cần (hoá đơn
- * kỳ, thanh lý của các HĐ cần, chuyển phòng của các phòng trống) theo roomNoteLookups. Đọc rooms/contracts/
- * invoices bằng fetchAllRows + order('id') — không cắt ngầm ở trần 1000 dòng của PostgREST (F57).
+ * hành (link chủ nhà lấy dữ liệu thô qua RPC). Hook này chỉ ĐỌC BẢNG, bằng MỘT lệnh: phòng kèm HĐ, thanh lý,
+ * hoá đơn kỳ và chuyển phòng nhúng sẵn (22/12/2026: trước đó là 5 bước nối đuôi, 7 lệnh mỗi lần mở báo cáo).
+ * Hàm thuần tự lọc phần dư. Phân trang theo phòng bằng fetchAllRows + order('id') — không cắt ngầm ở trần 1000
+ * dòng của PostgREST (F57); trần đó không áp cho dòng nhúng.
  *
  * @param monthEndDate ngày cuối tháng 'YYYY-MM-DD'.
  */
@@ -184,77 +193,39 @@ export function useVacantRoomNotes(
     queryFn: async (): Promise<Map<string, VacantRoomNote>> => {
       const ym = monthEndDate.slice(0, 7);
 
-      // 1) Phòng trong các toà đã chọn (bỏ phòng đã xoá). Phân trang + order ổn định.
+      // Hoá đơn kỳ nhúng dưới HỢP ĐỒNG nên khớp theo contract_id: HĐ đổi phòng tại chỗ vẫn khớp, không lệch toà.
       const roomList = await fetchAllRows<NoteRoomRow>((from, to) => {
         let q = supabase
           .from("rooms")
-          .select("id, name, status, building_id, buildings(id, name)")
-          .is("deleted_at", null);
+          .select(`
+            id, name, status, building_id, buildings(id, name),
+            contracts!contracts_room_id_fkey(
+              id, room_id, status, start_date, start_billing_date, end_date, actual_end_date, contract_number,
+              contract_terminations(contract_id, termination_type, termination_date, actual_move_out_date, status),
+              invoices(id, contract_id, status, kind, total_amount, paid_amount, remaining_amount, is_overdue)
+            ),
+            contract_transfers!contract_transfers_old_room_id_fkey(old_room_id, transfer_type, transfer_date, status)
+          `, demTrangDau(from))
+          .is("deleted_at", null)
+          .is("contracts.deleted_at", null)
+          .eq("contracts.invoices.billing_month", ym)
+          .is("contracts.invoices.deleted_at", null)
+          .neq("contracts.invoices.status", "CANCELLED")
+          .in("contract_transfers.status", ["APPROVED", "COMPLETED"]);
         if (buildingIds.length) q = q.in("building_id", buildingIds);
         return q.order("id", { ascending: true }).range(from, to);
-      }, { label: "vacant-room-notes:rooms" });
+      }, { label: "vacant-room-notes" });
       if (!roomList) throw new Error("Không tải đủ danh sách phòng.");
       if (roomList.length === 0) return new Map();
       const rooms: RoomNoteRoomRow[] = roomList.map((r) => ({
         id: r.id, name: r.name, status: r.status, building_id: r.building_id, building_name: embeddedName(r.buildings),
       }));
-      const roomIds = rooms.map((r) => r.id);
-
-      // 2) HĐ của các phòng (mọi status). ALL toà: KHÔNG .in(room_id, [hàng trăm id]) — URL quá dài sẽ 400;
-      // lấy toàn bộ HĐ trong scope RLS rồi hàm thuần tự khớp theo phòng.
-      const contractList = await fetchAllRows<RoomNoteContractRow>((from, to) => {
-        let q = supabase
-          .from("contracts")
-          .select("id, room_id, status, start_date, start_billing_date, end_date, actual_end_date, contract_number")
-          .is("deleted_at", null);
-        if (buildingIds.length) q = q.in("room_id", roomIds);
-        return q.order("id", { ascending: true }).range(from, to);
-      }, { label: "vacant-room-notes:contracts" });
-      if (!contractList) throw new Error("Không tải đủ danh sách hợp đồng.");
-
-      const can = roomNoteLookups(rooms, contractList, monthEndDate, includeEnded);
-
-      // 3) Hoá đơn kỳ này (chưa huỷ, chưa xoá) — khớp theo contract_id. Không lọc theo toà: một trang/tháng là
-      //    đủ và tránh lệch toà khi HĐ đổi phòng.
-      let invoices: RoomNoteInvoiceRow[] = [];
-      if (can.needInvoices) {
-        const invoiceList = await fetchAllRows<RoomNoteInvoiceRow>((from, to) =>
-          supabase
-            .from("invoices")
-            .select("id, contract_id, status, kind, total_amount, paid_amount, remaining_amount, is_overdue")
-            .eq("billing_month", ym)
-            .is("deleted_at", null)
-            .neq("status", "CANCELLED")
-            .order("id", { ascending: true })
-            .range(from, to),
-        { label: "vacant-room-notes:invoices" });
-        if (!invoiceList) throw new Error("Không tải đủ hoá đơn kỳ này.");
-        invoices = invoiceList;
-      }
-
-      // 4) Bản ghi thanh lý của các HĐ cần (lý do trống + F46).
-      const terminations: RoomNoteTerminationRow[] = [];
-      for (const ids of chunkIds(can.terminationContractIds)) {
-        const { data, error: termError } = await supabase
-          .from("contract_terminations")
-          .select("contract_id, termination_type, termination_date, actual_move_out_date, status")
-          .in("contract_id", ids);
-        if (termError) throw termError;
-        if (!Array.isArray(data)) throw new Error("Không tải đủ bản ghi thanh lý.");
-        terminations.push(...(data as RoomNoteTerminationRow[]));
-      }
-
-      // 5) Chuyển phòng có old_room_id = phòng trống (đã duyệt) — chỉ khi CÓ phòng trống.
-      let transfers: RoomNoteTransferRow[] = [];
-      if (can.transferRoomIds.length > 0) {
-        const { data: transfersData, error: transfersError } = await supabase
-          .from("contract_transfers")
-          .select("old_room_id, transfer_type, transfer_date, status")
-          .in("old_room_id", can.transferRoomIds)
-          .in("status", ["APPROVED", "COMPLETED"]);
-        if (transfersError) throw transfersError;
-        transfers = (transfersData ?? []) as RoomNoteTransferRow[];
-      }
+      // Xếp lại theo id trên toàn danh sách: thứ tự ghi chú không phụ thuộc cách nhúng theo phòng.
+      const contractRows = roomList.flatMap((r) => requireRows(r.contracts, "danh sách hợp đồng")).sort(byId);
+      const contractList: RoomNoteContractRow[] = contractRows;
+      const invoices = contractRows.flatMap((c) => requireRows(c.invoices, "hoá đơn kỳ này")).sort(byId);
+      const terminations = contractRows.flatMap((c) => c.contract_terminations ?? []);
+      const transfers = roomList.flatMap((r) => requireRows(r.contract_transfers, "lịch sử chuyển phòng"));
 
       return buildVacantRoomNotes({ rooms, contracts: contractList, invoices, terminations, transfers }, monthEndDate, includeEnded);
     },
@@ -367,10 +338,8 @@ export function useRenewalsTransfersReport(startDate?: string, endDate?: string,
 //  xem src/hooks/reports/useOccupancyDashboard.ts, Phase 8)
 
 /**
- * Expense ratio over revenue report — grouped by income_expense_types.category, by month.
- * Numerator: SUM(income_expense_items.amount) WHERE expense voucher APPROVED + (optional) category.
- * Denominator: SUM(income_expenses.total_amount) WHERE type='INCOME' APPROVED by voucher_date month.
- * (Doanh thu = thu thực tế đã ghi nhận, KHÔNG lấy từ invoices.total_amount để tránh tính HĐ chưa thu.)
+ * Tỉ lệ chi phí trên doanh thu theo tháng. Doanh thu và chi phí lấy từ máy tính lợi nhuận (theo tháng phát sinh, chỉ khoản tính
+ * vào lợi nhuận), cùng hàm với Hermes, nên khớp Báo cáo lợi nhuận: tiền cọc không phải doanh thu.
  */
 export function useExpenseRatioReport(
   startDate?: Date,
@@ -378,18 +347,22 @@ export function useExpenseRatioReport(
   category?: string,
   buildingId?: string
 ) {
+  const { selectedOrganizationId } = useOrganization();
   return useQuery({
+    enabled: !!selectedOrganizationId,
     meta: { errorDisplay: "inline", label: "báo cáo tỷ lệ chi phí và doanh thu" },
     queryKey: [
       "reports",
       "expense-ratio",
+      selectedOrganizationId,
       startDate?.toISOString(),
       endDate?.toISOString(),
       category ?? null,
       buildingId ?? null,
     ],
     queryFn: async () => {
-      // hermes-parity:begin w2d-re-expense-ratio — Hermes chép vùng này, xem infra/hermes-broker/web-parity.json
+      // hermes-parity:begin w2d-re-expense-ratio
+      if (!selectedOrganizationId) throw new Error("Chưa chọn công ty để xem báo cáo");
       const rangeEnd = endDate ? endOfMonth(endDate) : endOfMonth(new Date());
       const rangeStart = startDate
         ? startOfMonth(startDate)
@@ -399,111 +372,39 @@ export function useExpenseRatioReport(
         (d) => format(d, "yyyy-MM")
       );
 
+      type Row = Database["public"]["Functions"]["real_estate_expense_ratio_v1"]["Returns"][number];
+      const rows = await fetchAllRows<Row>((from, to) =>
+        supabase.rpc("real_estate_expense_ratio_v1", {
+          p_organization_id: selectedOrganizationId,
+          p_building_ids: rpcNullable(buildingId ? [buildingId] : null),
+          p_from: format(rangeStart, "yyyy-MM-dd"),
+          p_to: format(rangeEnd, "yyyy-MM-dd"),
+          p_category: category,
+        }).order("row_kind").order("building_id").order("month").order("category").order("type_name").range(from, to),
+        { label: "tỷ lệ chi phí" },
+      );
+      if (rows === null) throw new Error("Chưa tải được báo cáo tỷ lệ chi phí");
+
       const revenueByMonth: Record<string, number> = {};
-      for (const m of months) revenueByMonth[m] = 0;
-
-      // --- Auth + date range cho cả revenue (INCOME) và expense (EXPENSE)
-      const user = await getSessionUser();
-      if (!user) throw new Error("Not authenticated");
-
-      const startDateStr = format(rangeStart, "yyyy-MM-dd");
-      const endDateStr = format(rangeEnd, "yyyy-MM-dd");
-
-      // --- Revenue = SUM(income_expenses.total_amount) WHERE type='INCOME' approved by voucher_date month
-      // PAGED: cộng tiền qua nhiều tháng/nhiều toà — phải phân trang kẻo cap 1000 làm hụt tổng.
-      const incomeVouchers = await fetchAllRows<any>(
-        (from, to) => {
-          let q = supabase
-            .from("income_expenses" as any)
-            .select("id, voucher_date, building_id, total_amount")
-            .eq("type", "INCOME")
-            .eq("approval_status", "APPROVED")
-            .is("deleted_at", null)
-            .gte("voucher_date", startDateStr)
-            .lte("voucher_date", endDateStr);
-          if (buildingId) q = q.eq("building_id", buildingId);
-          return q.order("voucher_date", { ascending: false }).order("id", { ascending: true }).range(from, to);
-        },
-        { label: "expenseRatio.income" },
-      );
-      if (incomeVouchers === null) throw new Error("Lỗi tải doanh thu (income_expenses)");
-
-      for (const v of (incomeVouchers ?? []) as any[]) {
-        const m = (v.voucher_date as string | null)?.slice(0, 7);
-        if (!m || revenueByMonth[m] === undefined) continue;
-        revenueByMonth[m] += Number(v.total_amount ?? 0);
-      }
-
-      // PAGED: cộng chi theo hạng mục qua nhiều tháng/toà — phân trang kẻo cap 1000.
-      // Chỉ lấy MÃ loại chi rồi ghép với bảng loại đọc riêng bên dưới: nhúng
-      // `income_expense_type:income_expense_type_id(...)` cho từng dòng chi bắt RLS của
-      // income_expense_types chạy lại trên mỗi dòng — 6 tháng trên prod vượt statement
-      // timeout (57014, đo 01/10/2026: >8s; bỏ nhúng còn ~2s).
-      const vouchers = await fetchAllRows<any>(
-        (from, to) => {
-          let q = supabase
-            .from("income_expenses" as any)
-            .select(
-              `id, voucher_date, building_id, type, approval_status,
-               income_expense_items ( amount, income_expense_type_id )`
-            )
-            .eq("type", "EXPENSE")
-            .eq("approval_status", "APPROVED")
-            .is("deleted_at", null)
-            .gte("voucher_date", startDateStr)
-            .lte("voucher_date", endDateStr);
-          if (buildingId) q = q.eq("building_id", buildingId);
-          return q.order("voucher_date", { ascending: false }).order("id", { ascending: true }).range(from, to);
-        },
-        { label: "expenseRatio.expense" },
-      );
-      if (vouchers === null) throw new Error("Lỗi tải chi phí (income_expenses)");
-
-      // Bảng loại thu chi nhỏ (vài trăm dòng): đọc một lượt, có phân trang cho chắc.
-      // Loại mà RLS không trả về thì vắng trong map ⇒ bị bỏ qua, đúng như khi nhúng trả null.
-      type ExpenseTypeRow = { id: string; name: string | null; category: string | null; type: string | null };
-      const typeRows = await fetchAllRows<ExpenseTypeRow>(
-        (from, to) => supabase
-          .from("income_expense_types")
-          .select("id, name, category, type")
-          .order("id", { ascending: true })
-          .range(from, to),
-        { label: "expenseRatio.types" },
-      );
-      if (typeRows === null) throw new Error("Lỗi tải loại thu chi (income_expense_types)");
-      const typeById = new Map<string, ExpenseTypeRow>(typeRows.map((t) => [t.id, t]));
-
-      const UNCATEGORIZED = "(Chưa phân nhóm)";
       const expensesByMonthCategory: Record<string, Record<string, number>> = {};
       const byTypeNameMap: Record<string, { category: string; typeName: string; total: number }> = {};
       const categoriesSet = new Set<string>();
-
-      for (const m of months) expensesByMonthCategory[m] = {};
-
-      for (const voucher of (vouchers ?? []) as any[]) {
-        const month = (voucher.voucher_date as string | null)?.slice(0, 7);
-        if (!month || expensesByMonthCategory[month] === undefined) continue;
-        const items = (voucher.income_expense_items ?? []) as Array<{
-          amount: number | null;
-          income_expense_type_id: string | null;
-        }>;
-        for (const item of items) {
-          const typeRow = item.income_expense_type_id ? typeById.get(item.income_expense_type_id) : undefined;
-          if (!typeRow || typeRow.type !== "expense") continue;
-          const cat = (typeRow.category ?? "").trim() || UNCATEGORIZED;
-          if (category !== undefined && cat !== category) continue;
-          const amt = Number(item.amount ?? 0);
-          if (!amt) continue;
-          expensesByMonthCategory[month][cat] = (expensesByMonthCategory[month][cat] ?? 0) + amt;
-          categoriesSet.add(cat);
-
-          const tName = (typeRow.name ?? "").trim() || "(Không tên)";
-          const tKey = `${cat}|${tName}`;
-          if (!byTypeNameMap[tKey]) {
-            byTypeNameMap[tKey] = { category: cat, typeName: tName, total: 0 };
-          }
-          byTypeNameMap[tKey].total += amt;
+      for (const m of months) {
+        revenueByMonth[m] = 0;
+        expensesByMonthCategory[m] = {};
+      }
+      for (const row of rows) {
+        const amount = Number(row.amount);
+        const byCategory = expensesByMonthCategory[row.month];
+        if (!byCategory) continue;
+        if (row.row_kind === "revenue") {
+          revenueByMonth[row.month] = (revenueByMonth[row.month] ?? 0) + amount;
+          continue;
         }
+        byCategory[row.category] = (byCategory[row.category] ?? 0) + amount;
+        categoriesSet.add(row.category);
+        const loai = (byTypeNameMap[`${row.category}|${row.type_name}`] ??= { category: row.category, typeName: row.type_name, total: 0 });
+        loai.total += amount;
       }
 
       const byMonth = months.map((m) => {

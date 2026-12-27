@@ -6,20 +6,28 @@ import type { ProfitVerificationData } from "@/hooks/useProfitVerification";
 const m = vi.hoisted(() => ({
   data: undefined as unknown,
   lastOpts: undefined as unknown,
+  invoicePaid: undefined as number | undefined,
+  invoicePaidOpts: undefined as unknown,
 }));
 
+const settled = (data: unknown, enabled: boolean) => ({
+  data: enabled ? data : undefined,
+  status: enabled && data !== undefined ? "success" : "pending",
+  fetchStatus: enabled && data === undefined ? "fetching" : "idle",
+  isLoading: enabled && data === undefined,
+  isError: false,
+  error: null,
+  refetch: vi.fn(),
+});
+
 vi.mock("@/hooks/useProfitVerification", () => ({
-  useProfitVerification: (opts: unknown) => {
+  useProfitVerification: (opts: { enabled?: boolean }) => {
     m.lastOpts = opts;
-    return {
-      data: m.data,
-      status: "success",
-      fetchStatus: "idle",
-      isLoading: false,
-      isError: false,
-      error: null,
-      refetch: vi.fn(),
-    };
+    return settled(m.data, opts.enabled !== false);
+  },
+  useProfitInvoicePaid: (opts: { enabled: boolean }) => {
+    m.invoicePaidOpts = opts;
+    return settled(m.invoicePaid, opts.enabled);
   },
 }));
 
@@ -31,8 +39,6 @@ afterEach(() => {
 });
 
 const baseData: ProfitVerificationData = {
-  draftCount: 0,
-  draftTotal: 0,
   nonKqkdIncome: 0,
   nonKqkdExpense: 0,
   noBookCount: 0,
@@ -40,14 +46,11 @@ const baseData: ProfitVerificationData = {
   noBookIncome: 0,
   noBookExpense: 0,
   fa: null,
-  invoicePaid: null,
   cancelled: null,
 };
 
 const baseProps = {
   ym: "2026-09",
-  startDate: "2026-09-01",
-  endDate: "2026-09-30",
   monthLabel: "9",
   accrualMode: true,
   pnlOnly: true,
@@ -77,16 +80,30 @@ describe("ProfitVerificationBar", () => {
     expect(states.at(-1)).toBe("WARNING");
   });
 
-  it("F12: khớp engine ⇒ OK, nhãn nói rõ phần đã duyệt, không chữ LỆCH/≠/UNAVAILABLE", () => {
+  it("F12: khớp engine ⇒ OK, nhãn nói rõ phần đã tính lợi nhuận, không chữ LỆCH/≠/UNAVAILABLE", () => {
     m.data = { ...baseData, fa: engine(1000, 400) };
     const states: string[] = [];
     render(<ProfitVerificationBar {...baseProps} onStateChange={(s) => states.push(s)} />);
     const btn = screen.getByRole("button", { name: /Kiểm chứng T9/ });
     expect(btn.textContent).toContain("Thu = Σ dòng ✓");
     expect(btn.textContent).toContain("Chi = Σ dòng ✓");
-    expect(btn.textContent).toContain("Khớp engine (phần đã duyệt)");
+    expect(btn.textContent).toContain("Khớp engine (phần đã tính lợi nhuận)");
     expect(btn.textContent).not.toMatch(/UNAVAILABLE|LỆCH|≠/);
     expect(states.at(-1)).toBe("OK");
+  });
+
+  it("phần chưa tính lợi nhuận trừ ra khi so engine và gọi đúng tên phiếu; đã tính hết (T12) thì không có hàng này", () => {
+    m.data = { ...baseData, fa: engine(1000, 400) };
+    const states: string[] = [];
+    const { rerender } = render(
+      <ProfitVerificationBar {...baseProps} totalExpense={470} shownExpenseSum={470} pendingExpense={70} pendingCount={1} onStateChange={(s) => states.push(s)} />,
+    );
+    expect(states.at(-1)).not.toBe("ERROR");
+    expect(document.body.textContent).toContain("phiếu chưa chi");
+    m.data = { ...baseData, fa: engine(1000, 470) };
+    rerender(<ProfitVerificationBar {...baseProps} totalExpense={470} shownExpenseSum={470} onStateChange={(s) => states.push(s)} />);
+    expect(states.at(-1)).toBe("OK");
+    expect(document.body.textContent).not.toContain("phiếu chưa chi");
   });
 
   it("F12: cảnh báo ngoài thanh đẩy OK lên WARNING", () => {
@@ -107,7 +124,7 @@ describe("ProfitVerificationBar", () => {
     m.data = { ...baseData, fa: engine(1000, 400), nonKqkdIncome: -5000, nonKqkdExpense: 0 };
     render(<ProfitVerificationBar {...baseProps} />);
     const text = document.body.textContent ?? "";
-    expect(text).toContain("theo ngày phiếu, đã duyệt");
+    expect(text).toContain("theo ngày phiếu, đã ghi nhận");
     expect(text).toMatch(/thu -5\.000 đ/);
     expect(text).toContain("tham khảo");
     expect(text).toContain("Số âm");
@@ -126,9 +143,9 @@ describe("ProfitVerificationBar", () => {
         totalIncome={1100}
         shownIncomeSum={1100}
         accrualRows={[
-          { buildingId: "b1", buildingName: "Toà A", income: 1000, expense: 0, approvalStatus: "APPROVED" },
-          { buildingId: "b2", buildingName: "Toà B", income: 100, expense: 0, approvalStatus: "APPROVED" },
-          { buildingId: "b1", buildingName: "Toà A", income: 0, expense: 400, approvalStatus: "APPROVED" },
+          { buildingId: "b1", buildingName: "Toà A", income: 1000, expense: 0, countedInProfit: true },
+          { buildingId: "b2", buildingName: "Toà B", income: 100, expense: 0, countedInProfit: true },
+          { buildingId: "b1", buildingName: "Toà A", income: 0, expense: 400, countedInProfit: true },
         ]}
       />,
     );
@@ -171,7 +188,7 @@ describe("ProfitVerificationBar", () => {
     render(
       <ProfitVerificationBar
         {...baseProps}
-        accrualRows={[{ buildingId: "b1", buildingName: "Toà A", income: 1000, expense: 400 }]}
+        accrualRows={[{ buildingId: "b1", buildingName: "Toà A", income: 1000, expense: 400, countedInProfit: true }]}
         engineExclusions={ex}
         extraWarnings={["2 khoản phát sinh sau chốt chưa cộng"]}
         onStateChange={(s) => states.push(s)}
@@ -197,5 +214,34 @@ describe("ProfitVerificationBar", () => {
     const text = document.body.textContent ?? "";
     expect(text).toContain("Đã huỷ trong kỳ (theo ngày phiếu");
     expect(text).toMatch(/thu 2\.000 đ · chi 300 đ/);
+  });
+
+  it("chưa chốt phạm vi toà ⇒ không hỏi server, không báo lỗi, đang chờ", () => {
+    m.data = { ...baseData, fa: engine(1000, 400) };
+    const states: string[] = [];
+    render(<ProfitVerificationBar {...baseProps} ready={false} onStateChange={(s) => states.push(s)} />);
+    expect(m.lastOpts).toMatchObject({ enabled: false });
+    expect(m.invoicePaidOpts).toMatchObject({ enabled: false });
+    expect(document.body.textContent).not.toContain("Chưa tải được");
+    expect(states.at(-1)).toBe("LOADING");
+  });
+
+  it("tiền đã thu của hoá đơn kỳ chỉ tải khi mở chi tiết", () => {
+    m.data = { ...baseData, fa: engine(1000, 400) };
+    m.invoicePaid = 700;
+    render(<ProfitVerificationBar {...baseProps} />);
+    expect(m.invoicePaidOpts).toMatchObject({ enabled: false });
+    fireEvent.click(screen.getByRole("button", { name: /Kiểm chứng T9/ }));
+    expect(m.invoicePaidOpts).toMatchObject({ enabled: true, ym: "2026-09" });
+    expect(document.body.textContent).toMatch(/hoá đơn kỳ 9: 700 đ/);
+    expect(document.body.textContent).toMatch(/ghi nhận: 300 đ/);
+  });
+
+  it("chưa đọc được tiền đã thu thì không hiện số 0", () => {
+    m.data = { ...baseData, fa: engine(1000, 400) };
+    m.invoicePaid = undefined;
+    render(<ProfitVerificationBar {...baseProps} />);
+    fireEvent.click(screen.getByRole("button", { name: /Kiểm chứng T9/ }));
+    expect(document.body.textContent).not.toContain("Tiền đã thu THỰC");
   });
 });

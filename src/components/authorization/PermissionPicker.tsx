@@ -17,7 +17,7 @@ import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import { cn } from '@/lib/utils';
-import { VISIBLE_PAGE_GROUPS, featureKey, type PageFeature } from '@/lib/permissionPages';
+import { VISIBLE_PAGE_GROUPS, permissionPickerPages, featureKey, type PageFeature } from '@/lib/permissionPages';
 
 export interface PermissionPickerProps {
   /** Khoá đang bật. */
@@ -60,7 +60,7 @@ export function PermissionPicker({
   const nhomHienThi = useMemo(() => {
     return VISIBLE_PAGE_GROUPS.map((g) => ({
       ...g,
-      pages: g.pages
+      pages: g.pages.flatMap(permissionPickerPages)
         .map((p) => ({
           ...p,
           features: p.features.filter(

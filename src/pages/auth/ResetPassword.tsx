@@ -7,7 +7,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
-import { Building2, ArrowLeft, Eye, EyeOff, CheckCircle, AlertCircle, Lock } from 'lucide-react';
+import { Building2, Eye, EyeOff, CheckCircle, AlertCircle, Lock } from 'lucide-react';
+import { BackToLoginLink } from './BackToLoginLink';
 
 const ResetPassword = () => {
   const navigate = useNavigate();
@@ -175,17 +176,10 @@ const ResetPassword = () => {
             </div>
           </CardContent>
           <CardFooter className="flex flex-col space-y-2">
-            <Link to="/forgot-password" className="w-full">
-              <Button className="w-full">
-                Yêu cầu link mới
-              </Button>
-            </Link>
-            <Link to="/login" className="w-full">
-              <Button variant="ghost" className="w-full">
-                <ArrowLeft className="h-4 w-4 mr-2" />
-                Quay lại đăng nhập
-              </Button>
-            </Link>
+            <Button asChild className="w-full">
+              <Link to="/forgot-password">Yêu cầu link mới</Link>
+            </Button>
+            <BackToLoginLink />
           </CardFooter>
         </Card>
       </div>
@@ -252,16 +246,18 @@ const ResetPassword = () => {
                   placeholder="Nhập mật khẩu mới"
                   value={formData.password}
                   onChange={(e) => handleChange('password', e.target.value)}
-                  className={errors.password ? 'border-red-500' : ''}
+                  className={errors.password ? 'pr-11 border-red-500' : 'pr-11'}
                   autoComplete="new-password"
                   autoFocus
                 />
                 <button
                   type="button"
+                  aria-label={showPassword ? 'Ẩn mật khẩu mới' : 'Hiện mật khẩu mới'}
+                  aria-controls="password"
                   onClick={() => setShowPassword(!showPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-700"
+                  className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-md text-muted-foreground hover:text-foreground"
                 >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  {showPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
                 </button>
               </div>
 
@@ -301,15 +297,17 @@ const ResetPassword = () => {
                   placeholder="Nhập lại mật khẩu mới"
                   value={formData.confirmPassword}
                   onChange={(e) => handleChange('confirmPassword', e.target.value)}
-                  className={errors.confirmPassword ? 'border-red-500' : ''}
+                  className={errors.confirmPassword ? 'pr-11 border-red-500' : 'pr-11'}
                   autoComplete="new-password"
                 />
                 <button
                   type="button"
+                  aria-label={showConfirmPassword ? 'Ẩn mật khẩu xác nhận' : 'Hiện mật khẩu xác nhận'}
+                  aria-controls="confirmPassword"
                   onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-500 hover:text-gray-700"
+                  className="absolute inset-y-0 right-0 flex w-11 items-center justify-center rounded-md text-muted-foreground hover:text-foreground"
                 >
-                  {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  {showConfirmPassword ? <EyeOff className="h-4 w-4" aria-hidden="true" /> : <Eye className="h-4 w-4" aria-hidden="true" />}
                 </button>
               </div>
 
@@ -373,12 +371,7 @@ const ResetPassword = () => {
               {resetPasswordMutation.isPending ? 'Đang cập nhật...' : 'Đặt mật khẩu mới'}
             </Button>
 
-            <Link to="/login" className="w-full">
-              <Button variant="ghost" className="w-full">
-                <ArrowLeft className="h-4 w-4 mr-2" />
-                Quay lại đăng nhập
-              </Button>
-            </Link>
+            <BackToLoginLink />
           </CardFooter>
         </form>
       </Card>

@@ -216,7 +216,7 @@ export default function MaterialsListContent() {
 
           <QueryRegion label="danh sách vật tư và danh mục" queries={[materialsQuery, categoriesQuery]} skeleton="table" rows={6}>
           <div className="border rounded-md overflow-x-auto">
-            <Table>
+            <Table phoneCards>
               <TableHeader>
                 <TableRow>
                   <TableHead className="w-[80px]">Mã</TableHead>

@@ -39,7 +39,13 @@ export interface TrangKhopBanDo {
 /** Trang chỉ hiện ra khi phiên xem được ÍT NHẤT một chức năng của nó. */
 function chucNangDungDuoc(page: PermissionPage, perms: PermissionsMap | undefined): PageFeature[] {
   if (!perms) return []; // Quyền chưa tải.
-  return page.features.filter((f) => canUse(perms, f.module, f.action));
+  return page.features.filter((f) => {
+    // Quyền đọc số liệu riêng của Hermes không mở trang báo cáo trên web.
+    if (f.module === 'reports_finance' && (f.action === 'payment_schedule' || f.action === 'overpayment')) return false;
+    // Chỉ gợi ý xử lý tiền dư tại Hoá đơn khi người dùng mở được Hoá đơn.
+    if (f.module === 'excess_amounts' && !canUse(perms, 'invoices', 'view')) return false;
+    return canUse(perms, f.module, f.action);
+  });
 }
 
 /**

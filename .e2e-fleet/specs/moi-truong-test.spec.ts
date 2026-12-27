@@ -12,8 +12,8 @@ import { laWebTest, login, trackConsoleErrors } from './auth';
  *   3. Dữ liệu là bản sao công ty thật (toà 102LVT có thật), các màn chính sạch lỗi.
  *
  * Chạy (mật khẩu là dòng `TEST_PASS` trong CLAUDE.local.md, KHÔNG commit):
- *   cd .e2e-fleet && FLEET_BASE_URL=https://ihomecrm-git-test-env-zxgreenxzs-projects.vercel.app \
- *     VERCEL_AUTOMATION_BYPASS_SECRET=… FLEET_PASS_TEST_CHU=… FLEET_PASS_TEST_QUANLY=… \
+ *   cd .e2e-fleet && FLEET_BASE_URL=https://test.chillhome.io.vn \
+ *     PREVIEW_AUTOMATION_KEY=… FLEET_PASS_TEST_CHU=… FLEET_PASS_TEST_QUANLY=… \
  *     npx playwright test specs/moi-truong-test.spec.ts
  */
 

@@ -61,7 +61,7 @@ Nút **Xóa** xoá hẳn bản ghi kho, không khôi phục được. Nếu ch�
 
 | Tình huống | Cách xử lý |
 | --- | --- |
-| Không thấy thẻ **Kho tài sản** hoặc bị chuyển về Bảng tin | Tài khoản chưa có quyền **Kho => Xem** (module `warehouses`) hoặc **Danh mục khác**. Nhờ chủ nhà cấp quyền. |
+| Không thấy thẻ **Kho tài sản** hoặc bị chuyển về trang chủ | Tài khoản chưa có quyền **Kho => Xem** (module `warehouses`) hoặc **Danh mục khác**. Nhờ chủ nhà cấp quyền. |
 | Ấn lưu nhưng ô báo *"Nhập tên kho."* | Nhập **Tên kho** rồi lưu lại. |
 | Hộp thoại báo *"Chưa lưu được kho tài sản…"* hoặc *"Chưa xóa được kho tài sản…"* | Thiếu quyền tương ứng hoặc mất kết nối. Đọc phần mô tả trong thông báo, kiểm tra quyền rồi thử lại. |
 | Màn báo *"Chưa tải được kho tài sản."* | Ấn **Tải lại**; nút **Thêm mới** bị khoá cho tới khi tải được danh sách. |

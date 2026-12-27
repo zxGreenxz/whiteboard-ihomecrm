@@ -34,6 +34,8 @@ interface PollingCoordinatorOptions {
   retryBackoffBaseMs?: number;
   retryBackoffMaximumMs?: number;
   inventoryRefreshIntervalMs?: number;
+  /** How long the configured connection list may be reused. Omitted: it is read every cycle. */
+  connectionRefreshIntervalMs?: number;
   routerOperationSemaphore?: AsyncSemaphore;
 }
 
@@ -262,10 +264,13 @@ export class PollingCoordinator {
   readonly #retryBackoffBaseMs: number;
   readonly #retryBackoffMaximumMs: number;
   readonly #inventoryRefreshIntervalMs: number;
+  readonly #connectionRefreshIntervalMs: number;
   readonly #routerOperationSemaphore: AsyncSemaphore;
   readonly #states = new Map<string, PollState>();
   readonly #inventoryCache = new Map<string, InventoryCacheEntry>();
   #lastEvidence: FleetPollEvidence | null = null;
+  #connectionList: { readAt: number; items: NetworkConnection[] } | null = null;
+  #reportedAt: number | null = null;
 
   constructor(options: PollingCoordinatorOptions) {
     this.#api = options.api;
@@ -281,6 +286,7 @@ export class PollingCoordinator {
     this.#retryBackoffBaseMs = options.retryBackoffBaseMs ?? 5_000;
     this.#retryBackoffMaximumMs = options.retryBackoffMaximumMs ?? 300_000;
     this.#inventoryRefreshIntervalMs = options.inventoryRefreshIntervalMs ?? 600_000;
+    this.#connectionRefreshIntervalMs = options.connectionRefreshIntervalMs ?? 0;
     this.#routerOperationSemaphore = options.routerOperationSemaphore ?? new AsyncSemaphore(3);
   }
 
@@ -312,6 +318,51 @@ export class PollingCoordinator {
     return evidence.failedPolls > 0 || evidence.degradedInventories > 0
       ? "DEGRADED"
       : "ONLINE";
+  }
+
+  /**
+   * Whether a completed cycle told the control plane about this worker less than `milliseconds` ago. A failed cycle
+   * answers false at once, so the periodic heartbeat takes over (as DEGRADED) without waiting.
+   */
+  reportedWithin(milliseconds: number): boolean {
+    if (this.#reportedAt === null) return false;
+    const age = this.#now().getTime() - this.#reportedAt;
+    return age >= 0 && age < milliseconds;
+  }
+
+  /** The CONFIGURED set: every connection this worker is responsible for polling. */
+  async #configuredConnections(now: number, reuse: boolean): Promise<NetworkConnection[]> {
+    const age = this.#connectionList ? now - this.#connectionList.readAt : Number.POSITIVE_INFINITY;
+    if (this.#connectionList && reuse && age >= 0 && age < this.#connectionRefreshIntervalMs) {
+      return this.#connectionList.items;
+    }
+    const items = (await this.#api.listConnections(500)).filter((connection) =>
+      connection.deviceKind === "MIKROTIK" &&
+      connection.transport === "ROUTEROS_SSH" &&
+      connection.monitoringEnabled
+    );
+    this.#connectionList = { readAt: now, items };
+    return items;
+  }
+
+  #schedule(configured: readonly NetworkConnection[], now: number) {
+    const due: NetworkConnection[] = [];
+    let deferredPolls = 0;
+    let freshPolls = 0;
+    for (const connection of configured) {
+      switch (this.#disposition(connection, now)) {
+        case "DUE":
+          due.push(connection);
+          break;
+        case "DEFERRED":
+          deferredPolls += 1;
+          break;
+        case "FRESH":
+          freshPolls += 1;
+          break;
+      }
+    }
+    return { due, deferredPolls, freshPolls };
   }
 
   async #syncInventory(
@@ -679,34 +730,21 @@ export class PollingCoordinator {
 
   async runCycle(): Promise<void> {
     try {
-      const now = this.#now();
-      // The CONFIGURED set: every connection this worker is responsible for
-      // polling. It is deliberately computed BEFORE scheduling is applied and
+      const now = this.#now().getTime();
+      // The configured set is deliberately computed BEFORE scheduling is applied and
       // mirrors the predicate behind `expectedConnectionCount`
       // (20260729143000), so the number reported here is the number the deploy
       // gate measures it against. Backoff may change WHICH of these are dialled
       // in a given cycle; it must never change HOW MANY exist.
-      const configured = (await this.#api.listConnections(500)).filter((connection) =>
-        connection.deviceKind === "MIKROTIK" &&
-        connection.transport === "ROUTEROS_SSH" &&
-        connection.monitoringEnabled
-      );
-      const due: NetworkConnection[] = [];
-      let deferredPolls = 0;
-      let freshPolls = 0;
-      for (const connection of configured) {
-        switch (this.#disposition(connection, now.getTime())) {
-          case "DUE":
-            due.push(connection);
-            break;
-          case "DEFERRED":
-            deferredPolls += 1;
-            break;
-          case "FRESH":
-            freshPolls += 1;
-            break;
-        }
+      let configured = await this.#configuredConnections(now, true);
+      let schedule = this.#schedule(configured, now);
+      if (schedule.due.length > 0 && this.#connectionList?.readAt !== now) {
+        // A stored list is good enough to count routers, never to dial one: the address, the credential or the
+        // assignment may have changed, and one target that is no longer assigned makes ingest refuse the whole batch.
+        configured = await this.#configuredConnections(now, false);
+        schedule = this.#schedule(configured, now);
       }
+      const { due, deferredPolls, freshPolls } = schedule;
       let successes = 0;
       let failures = 0;
       let degradedInventories = 0;
@@ -737,19 +775,28 @@ export class PollingCoordinator {
         degradedInventories,
       };
       this.#lastEvidence = evidence;
-      await this.#api.heartbeat({
-        status: this.fleetStatus(),
+      const status = this.fleetStatus();
+      const receipt = await this.#api.heartbeat({
+        status,
         workerVersion: this.#workerVersion,
         capabilities: ["routeros-ssh", "polling", "commands", "snapshots"],
         queueAgeSeconds: 0,
         safeMetadata: { ...evidence },
         startedAt: this.#startedAt.toISOString(),
       });
+      this.#reportedAt = this.#now().getTime();
+      // The control plane lowers ONLINE to DEGRADED when it expects more connections than were reported, i.e. a router
+      // was added after the list was read. Read it again next cycle instead of staying DEGRADED until it expires.
+      if (receipt !== null && typeof receipt === "object" && "status" in receipt && receipt.status !== status) {
+        this.#connectionList = null;
+      }
     } catch (error) {
       // A cycle that did not finish proves nothing. Leaving the previous
       // evidence in place would let the periodic heartbeat keep reporting
       // ONLINE from a cycle that has since stopped happening at all.
       this.#lastEvidence = null;
+      this.#connectionList = null;
+      this.#reportedAt = null;
       throw error;
     }
   }

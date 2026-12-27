@@ -19,9 +19,9 @@ function collectHeaders(value) {
 export function validateCspBuildAttestation(root) {
   const problems = [];
   const indexPath = join(root, 'index.html');
-  const vercelPath = join(root, 'vercel.json');
+  const headersPath = join(root, 'web-headers.json');
   const index = existsSync(indexPath) ? readFileSync(indexPath, 'utf8') : '';
-  const vercel = existsSync(vercelPath) ? readJson(vercelPath) : null;
+  const policy = existsSync(headersPath) ? readJson(headersPath) : null;
   const vite = existsSync(join(root, 'vite.config.ts')) ? readFileSync(join(root, 'vite.config.ts'), 'utf8') : '';
   const metadata = existsSync(join(root, 'src', 'buildMetadata.ts'))
     ? readFileSync(join(root, 'src', 'buildMetadata.ts'), 'utf8')
@@ -49,8 +49,8 @@ export function validateCspBuildAttestation(root) {
     problems.push('index.html must declare the build-sha meta tag');
   }
   if (!/%VITE_BUILD_SHA%/.test(index)) problems.push('build-sha meta tag must use the Vite build placeholder');
-  if (!vite.includes('transformIndexHtml') || !vite.includes("process.env.VERCEL_GIT_COMMIT_SHA")) {
-    problems.push('vite.config.ts must replace the build-sha placeholder using the Vercel commit SHA fallback');
+  if (!vite.includes('transformIndexHtml') || !vite.includes("process.env.GITHUB_SHA")) {
+    problems.push('vite.config.ts must replace the build-sha placeholder using the GitHub commit SHA fallback');
   }
   if (!metadata.includes('shaHopLe') || !metadata.includes("meta[name=\"build-sha\"]")) {
     problems.push('src/buildMetadata.ts must validate and publish the build SHA');
@@ -62,10 +62,10 @@ export function validateCspBuildAttestation(root) {
     problems.push('Copilot E2E must compare EXPECTED_SOURCE_SHA with the build-sha meta tag');
   }
 
-  const headers = collectHeaders(vercel?.headers);
+  const headers = collectHeaders(policy?.headers);
   const csp = headers.find((header) => String(header?.key).toLowerCase() === 'content-security-policy');
   if (!csp?.value || typeof csp.value !== 'string') {
-    problems.push('vercel.json must define a Content-Security-Policy header');
+    problems.push('web-headers.json must define a Content-Security-Policy header');
   } else {
     if (csp.value.includes("'unsafe-eval'")) problems.push("Content-Security-Policy must not contain 'unsafe-eval'");
     if (!/script-src\s[^;]*'self'/i.test(csp.value)) problems.push("Content-Security-Policy script-src must allow 'self'");

@@ -5,7 +5,7 @@ vi.mock('../lib/outbound-presence.json', () => ({ default: presence }));
 const state = vi.hoisted(() => ({
   sessions: new Map(), writes: [], calls: [], status: 'connected', persistError: null,
   claimAllowed: true, fenceAllowed: true, autoAllowed: true, automationResults: [],
-  echoFirst: false, queueExists: true, priorJobs: [],
+  echoFirst: false, queueExists: true, priorJobs: [], needs: [],
   forwardSource: null, beforeAdmissionReturns: null, threadType: 'user',
 }));
 vi.mock('../lib/ctx.js', () => ({
@@ -14,6 +14,16 @@ vi.mock('../lib/ctx.js', () => ({
   sb: {
     rpc: async (name, args) => {
       state.calls.push({ name, args });
+      if (name === 'zalo_worker_send_facts_v1') {
+        state.calls.pop();
+        state.needs.push(args.p_need);
+        const { parts, forward } = args.p_need;
+        const statuses = state.priorJobs.map(row => row.status).sort();
+        const source = state.forwardSource;
+        return { data: { ...(parts && { parts: parts.like ? statuses.slice(0, 1) : statuses }),
+          ...(forward && { forward: { rows: [source], accounts: [{ id: source.account_id, organization_id: 'org' }],
+            conversations: [{ id: source.conversation_id, account_id: source.account_id, organization_id: 'org' }] } }) }, error: null };
+      }
       if (name === 'zalo_worker_stop_sale_batch_v1') return { data: true, error: null };
       if (name === 'zalo_worker_claim_job_v1') return { data: { ok: state.claimAllowed }, error: null };
       if (['zalo_worker_begin_provider_v1', 'zalo_worker_begin_hermes_group_provider_v1'].includes(name)) {
@@ -46,11 +56,6 @@ vi.mock('../lib/ctx.js', () => ({
         neq: (column, value) => { filters.push([column, value]); return q; },
         in: (column, value) => { filters.push([column, value]); return q; },
         maybeSingle: async () => {
-          if (state.forwardSource) {
-            if (table === 'zalo_messages') return { data: state.forwardSource, error: null };
-            if (table === 'zalo_accounts') return { data: { id: 'source-account', organization_id: 'org' }, error: null };
-            if (table === 'zalo_conversations') return { data: { id: 'source-conv', account_id: 'source-account', organization_id: 'org' }, error: null };
-          }
           return { data: state.echoFirst && table === 'zalo_messages' ? { id: 'echo' } : null, error: null };
         },
         then: (resolve, reject) => Promise.resolve(result()).then(resolve, reject),
@@ -60,14 +65,14 @@ vi.mock('../lib/ctx.js', () => ({
   },
 }));
 vi.mock('../lib/lease.js', () => ({ INSTANCE_ID: 'instance' }));
-vi.mock('../lib/inbound.js', () => ({ syncAccountGroups: vi.fn(async api => (await api.getAllGroups()).length), upsertMessagesForThread: vi.fn(), emojiToZca: value => value }));
+vi.mock('../lib/inbound.js', () => ({ syncDirectory: vi.fn(async api => ({ group_count: (await api.getAllGroups()).length, label_count: 2, tagged_count: 3, missing_count: 0 })), upsertMessagesForThread: vi.fn(), emojiToZca: value => value }));
 vi.mock('../lib/scope-guard.js', () => ({
-  validateZaloCommandScope: async () => ({ ok: true, account: { status: state.status, user_id: 'owner' }, conv: { thread_id: 'thread', thread_type: state.threadType } }),
+  scopeNeeds: () => ({}), validateZaloCommandScope: () => ({ ok: true, account: { status: state.status, user_id: 'owner' }, conv: { thread_id: 'thread', thread_type: state.threadType } }),
   formatScopeRejection: value => value.reason, logScopeRejection: vi.fn(), clampHistoryCount: value => value,
 }));
-vi.mock('../lib/automation-delivery.js', () => ({ validateAutomationDelivery: async () => state.automationResults.shift()
+vi.mock('../lib/automation-delivery.js', () => ({ deliveryNeeds: () => ({}), roomsUnread: () => false, validateAutomationDelivery: () => state.automationResults.shift()
   ?? (state.autoAllowed ? { ok: true } : { ok: false, reason: 'CANCELLED_AUTOMATION' }) }));
-import { syncAccountGroups } from '../lib/inbound.js';
+import { syncDirectory } from '../lib/inbound.js';
 import { processJob, recoverInterruptedJobs } from '../lib/queue.js';
 
 const makeJob = payload => ({ id: 'job', account_id: 'account', organization_id: 'org', conversation_id: 'conv', message_id: 'message', payload: { body: 'hello', ...payload } });
@@ -79,6 +84,7 @@ const connect = () => {
 beforeEach(() => {
   presence.enabled = false;
   state.priorJobs = [];
+  state.needs = [];
   state.automationResults = [];
   state.sessions.clear(); state.writes.length = 0; state.calls.length = 0;
   state.status = 'connected'; state.persistError = null;
@@ -122,6 +128,25 @@ describe('queue admission and delivery outcomes', () => {
     expect(state.writes[0].patch).toMatchObject({ last_error: 'PRESENCE_EXPIRED', result: { outcome: 'skipped' } });
     expect(state.calls).toEqual([]);
   });
+  it('chặn lệnh thu hồi tự động cũ, giữ lệnh thủ công và lệnh đã đối chiếu', async () => {
+    const api = connect();
+    api.undo = vi.fn();
+    const recall = { action: 'recall', target_msg_id: 'post' };
+    await processJob({ ...makeJob({ ...recall, sale_recall_batch: 'old' }), message_id: null });
+    expect(api.undo).not.toHaveBeenCalled();
+    expect(state.writes[0].patch.last_error).toContain('CANCELLED_AUTOMATION');
+    await processJob(makeJob({ ...recall, sale_recall_batch: 'new', sale_edit_v1: true }));
+    await processJob(makeJob(recall));
+    expect(api.undo).toHaveBeenCalledTimes(2);
+  });
+
+  it('gửi vạch ngăn sau phần chữ đã giữ lại và album mới', async () => {
+    const api = connect();
+    state.priorJobs = [{ status: 'sent' }];
+    await processJob(makeJob({ tu_dong: true, automation_request_key: 'refresh:b:conv:room:r1:divider',
+      sale_retained_parts: ['room:r1'] }));
+    expect(api.sendMessage).toHaveBeenCalledOnce();
+  });
   it.each([false,true])('dừng cả đợt khi danh sách đổi, cả sau khi chiếm tin (%s)', async claimed => {
     const api = connect();
     state.automationResults = [...(claimed ? [{ ok: true }] : []), { ok: false, restartBatch: true, reason: 'STALE_SALE_CONTENT' }];
@@ -135,18 +160,19 @@ describe('queue admission and delivery outcomes', () => {
     const api = connect();
     api.getAllGroups = vi.fn(async () => ['g1', 'g2']);
     await processJob({ id: 'job', account_id: 'account', organization_id: 'org', user_id: 'staff', payload: { action: 'sync_groups' } });
-    expect(syncAccountGroups).toHaveBeenCalledWith(expect.anything(), 'account', 'owner', 'org');
+    expect(syncDirectory).toHaveBeenCalledWith(expect.anything(), 'account', 'owner', 'org');
     expect(api.getAllGroups).toHaveBeenCalledOnce();
     expect(api.sendMessage).not.toHaveBeenCalled();
-    expect(state.writes).toContainEqual(expect.objectContaining({ table: 'zalo_send_queue', patch: expect.objectContaining({ status: 'sent', result: { group_count: 2 } }) }));
+    expect(state.writes).toContainEqual(expect.objectContaining({ table: 'zalo_send_queue', patch: expect.objectContaining({ status: 'sent', result: { group_count: 2, label_count: 2, tagged_count: 3, missing_count: 0 } }) }));
   });
   it('routes a forward-media job through the same provider fence and retains unknown send receipts', async () => {
     const api = connect(); state.persistError = { message: 'finalize unavailable' };
-    state.forwardSource = { id: 'source', account_id: 'source-account', organization_id: 'org', conversation_id: 'source-conv', msg_type: 'file',
+    const source = '00000000-0000-4000-8000-000000000001';
+    state.forwardSource = { id: source, account_id: 'source-account', organization_id: 'org', conversation_id: 'source-conv', msg_type: 'file',
       media_url: 'https://file.dlfl.vn/example', media_label: 'document.pdf', status: 'delivered' };
     vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response('pdf bytes')));
     api.sendMessage.mockResolvedValue({ attachment: [{ msgId: 'forward-receipt' }] });
-    await processJob(makeJob({ kind: 'forward_media', source_message_ids: ['source'], message_ids: ['message'] }));
+    await processJob(makeJob({ kind: 'forward_media', source_message_ids: [source], message_ids: ['message'] }));
     expect(api.sendMessage).toHaveBeenCalledOnce();
     expect(api.sendMessage.mock.calls[0][0]).toMatchObject({ msg: '', attachments: [{ filename: 'document.pdf' }] });
     expect(state.calls.filter(row => row.name === 'zalo_worker_begin_provider_v1')).toHaveLength(1);
@@ -201,12 +227,14 @@ describe('queue admission and delivery outcomes', () => {
     if (status==='sent') expect(content.mentions).toEqual([{pos:text.length-4,uid:'-1',len:4}]);
     else expect(content).toEqual({msg:'Link danh sách'});
   });
-  it.each(['queued', 'failed', 'sent'])('tin liên hệ của nhóm riêng đợi biên nhận từng phòng: %s', async status => {
+  it.each(['queued', 'processing', 'failed', 'sent'])('tin liên hệ của nhóm riêng đợi biên nhận từng phòng: %s', async status => {
     state.threadType = 'group';
     const api = connect();
-    state.priorJobs = [{ status, automation_request_key: 'scheduled:day:conv:room:r' }];
+    state.priorJobs = [...Array.from({length: 1000}, () => ({status:'sent'})), { status, automation_request_key: 'scheduled:day:conv:room:r' }];
     const body = 'Liên hệ admin\n@all';
     await processJob(makeJob({ tu_dong: true, automation_request_key: 'scheduled:day:conv:contact', body }));
+    expect(state.needs[0].parts).toEqual({ account: 'account', conversation: 'conv', like: 'scheduled:day:conv:room:%' });
+    if (status === 'failed') expect(state.writes[0].patch.status).toBe('failed');
     if (status === 'sent') expect(api.sendMessage).toHaveBeenCalledWith({ msg: body,
       mentions: [{ pos: body.length - 4, uid: '-1', len: 4 }] }, 'thread', 1);
     else expect(api.sendMessage).not.toHaveBeenCalled();

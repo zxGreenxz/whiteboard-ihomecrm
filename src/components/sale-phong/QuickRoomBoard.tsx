@@ -1,4 +1,5 @@
 import { roomPhotoCount } from '@/lib/roomMedia';
+import { openedWith } from '@/lib/openedWith';
 import { compareBuildingNames } from '@/lib/roomSort';
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronDown, DoorOpen, ImagePlus, LockKeyhole, Megaphone, RefreshCw, Search, SlidersHorizontal, TimerReset, Wallet } from 'lucide-react';
@@ -18,8 +19,8 @@ import { RoomTurnoverPanel } from '@/components/rooms/RoomTurnoverPanel';
 import { LockRoomModal, type SaleLockAction } from '@/pages/phong-trong/LockRoomModal';
 import { QuickDepositModal } from '@/pages/phong-trong/QuickDepositModal';
 import type { Room } from '@/pages/phong-trong/sampleData';
-import '@/pages/phong-trong/phongTrong.css';
 import SaleImageManager from './SaleImageManager';
+import RoomSaleAlbums from './RoomSaleAlbums';
 import { SaleRoomNoticeDialog } from './SaleRoomNoticeDialog';
 import { useMyPermissions } from '@/hooks/useMyPermissions';
 import { canUse } from '@/lib/permissionPages';
@@ -52,7 +53,7 @@ const statusLabel = (room: Room) => room.status === 'locked' ? 'Đang lock' : is
   free: 'Trống sẵn', soon: 'Cần xác nhận ngày trống', rented: 'Đã thuê / giữ chỗ', pass: 'Khách pass phòng',
 }[room.status]);
 /** Cọc theo luật hiện có (trống / sắp trống / lock) và phòng đang giữ cho khách sang nhượng: người khác vẫn cọc được. */
-const depositableStatus = (room: Room) => ['free', 'soon', 'locked'].includes(room.status) || hasPrecontractDeposit(room) || isExitHeld(room);
+const depositableStatus = (room: Room) => ['free', 'soon', 'locked', 'pass'].includes(room.status) || hasPrecontractDeposit(room) || isExitHeld(room);
 /**
  * Phòng đang có khách ở: đã thuê, sắp trống (khách báo trả) hoặc khách đã nhờ pass. Phòng trống, đang lock
  * (máy chủ che tình trạng thật), phòng giữ cho khách sang nhượng (khách cũ đã trả) và phòng chỉ có cọc giữ chỗ của
@@ -93,10 +94,11 @@ function QuickRoomBoardContent({ mobile, storageKey, organizationId, actorId, on
     && canUse(permissions, 'contracts', 'terminate', row.buildingId);
   const update = usePatchSaleRoom();
   const rows = inventory.data?.rooms ?? EMPTY_ROOMS;
-  const [search, setSearch] = useState('');
-  const [buildingId, setBuildingId] = useState('');
+  // Bảng chính mở trang này từ ô «Phòng trống» thì đặt sẵn tình trạng và toà, từ một phòng thì đặt sẵn đúng phòng đó.
+  const [search, setSearch] = useState(() => openedWith('flt:sale-phong:search') ?? '');
+  const [buildingId, setBuildingId] = useState(() => openedWith('flt:sale-phong:building') ?? '');
   // Điện thoại mở sẵn phòng còn chào được; phòng đã thuê chỉ hiện khi chọn bộ lọc khác.
-  const [status, setStatus] = useState<StatusFilter>(mobile ? 'open' : 'all');
+  const [status, setStatus] = useState<StatusFilter>(() => FILTERS.find(({ value }) => value === openedWith('flt:sale-phong:status'))?.value ?? (mobile ? 'open' : 'all'));
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, QuickRoomDraft>>(() => readQuickRoomDrafts(storageKey));
@@ -237,7 +239,8 @@ function QuickRoomBoardContent({ mobile, storageKey, organizationId, actorId, on
     try {
       await update.mutateAsync({ roomId: id, expectedRevision: draft.revision, requestId: request.id, patch });
       removeDraft(id);
-      done(`Đã lưu ${rowLabel(selected)}.`, id);
+      // onSettled của usePatchSaleRoom đã chờ đọc lại kho cả khi thành công lẫn lỗi.
+      setNotice({ text: `Đã lưu ${rowLabel(selected)}.`, roomId: id });
       setSelectedId(null);
     } catch (error) {
       // A denial/conflict while replaying cannot disprove the earlier write
@@ -248,7 +251,6 @@ function QuickRoomBoardContent({ mobile, storageKey, organizationId, actorId, on
       setWriteError(outcome === 'conflict'
         ? 'Phòng đã được người khác cập nhật. Bản nháp của bạn vẫn giữ nguyên; đối chiếu thông tin mới trước khi lưu.'
         : saleRoomOperationErrorMessage(error));
-      void inventory.refetch();
     } finally { submitting.current = false; }
   };
   const inventoryBlockedReason = () => inventory.isError || !inventory.data
@@ -424,7 +426,9 @@ function QuickRoomBoardContent({ mobile, storageKey, organizationId, actorId, on
             {selected.capabilities.edit && <div className="space-y-1.5 rounded-lg border border-amber-200 bg-amber-50/40 p-3"><Label htmlFor="quick-bonus">Thưởng sale · chỉ nội bộ</Label><Textarea id="quick-bonus" name="saleBonusNote" rows={2} value={draft.saleBonusNote} onChange={event => change('saleBonusNote', event.target.value)} />{fieldError('saleBonusNote')}<p className="text-xs text-muted-foreground">Không xuất vào nội dung gửi khách hoặc link công khai.</p></div>}
           </fieldset>
           {selected.capabilities.images && <div className="space-y-2 border-t pt-4"><h3 className="flex items-center gap-2 font-medium"><ImagePlus className="h-4 w-4" />Ảnh phòng</h3>
-            <p className="text-xs text-muted-foreground">Ảnh mới được thêm vào cuối. Chọn ảnh bìa hoặc gỡ ảnh rồi bấm Lưu thay đổi.</p>
+            <RoomSaleAlbums options={[{ value: selected.room.id, label: selected.buildingName + ' · Phòng ' + selected.name }]}
+              disabled={blocked || dirty || stale || unknown} />
+            <p className="text-xs text-muted-foreground">Danh sách dưới đây là bộ mặc định. Lưu thay đổi đang sửa trước khi chuyển bộ.</p>
             <SaleImageManager allowRoomVideo key={selected.room.id} value={draft.images} onChange={images => change('images', images)} disabled={update.isPending || turnoverBusy || turnoverEditing || unknown} onUploadingChange={setUploading} />
             {fieldError('images')}{uploading && <p role="status" className="text-sm text-muted-foreground">Đang tải ảnh. Chờ tải xong trước khi lưu hoặc chuyển phòng.</p>}
           </div>}

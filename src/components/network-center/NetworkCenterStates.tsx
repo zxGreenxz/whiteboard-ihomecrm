@@ -1,34 +1,28 @@
-import { AlertTriangle, ArrowLeft, Building2, Network } from "lucide-react";
+import { AlertTriangle, ArrowLeft, Building2 } from "lucide-react";
 import { Link } from "react-router-dom";
 
 import { LoadingState } from "@/components/loading/LoadingState";
 import { Button } from "@/components/ui/button";
 
 /**
- * Chờ dữ liệu lần đầu (quyền, toà nhà, đội máy): khung trang — nút về iHomeCRM + tiêu đề —
+ * Chờ dữ liệu lần đầu (quyền, toà nhà, đội máy): khung trang — nút về CRM + tiêu đề —
  * hiện ngay, phần dữ liệu là khối xám; không chữ "Đang tải" (chủ chốt 02/10/2026).
  * Chưa dựng được NetworkCenterShell vì nó cần danh sách toà nhà.
  */
 export function NetworkCenterLoading() {
   return (
-    <div className="network-center" aria-busy="true">
+    <div className="network-center nc-app" aria-busy="true">
       <header className="nc-header">
         <div className="nc-header-brand">
           <Link to="/" className="nc-back-link">
             <ArrowLeft aria-hidden="true" />
-            Về iHomeCRM
+            Về CRM
           </Link>
-          <div className="nc-title-row">
-            <span className="nc-brand-icon"><Network aria-hidden="true" /></span>
-            <div>
-              <p className="nc-eyebrow">iHomeCRM / vận hành</p>
-              <h1>Trung tâm mạng</h1>
-            </div>
-          </div>
+          <h1>Trung tâm mạng</h1>
         </div>
       </header>
       <main className="nc-main">
-        <LoadingState label="Trung tâm mạng" variant="table" rows={8} />
+        <div className="nc-panel"><LoadingState label="Trung tâm mạng" variant="table" rows={8} /></div>
       </main>
     </div>
   );
@@ -45,8 +39,10 @@ export function NetworkCenterError({ retry }: { retry: () => void }) {
       <AlertTriangle aria-hidden="true" />
       <h1>Không tải được toà nhà</h1>
       <p>Network Center không tự tạo dữ liệu thay thế khi truy vấn toà nhà thất bại.</p>
-      <Button onClick={retry}>Thử lại</Button>
-      <Button asChild variant="outline"><Link to="/">← Về iHomeCRM</Link></Button>
+      <div className="nc-heading-actions">
+        <Button onClick={retry}>Thử lại</Button>
+        <Button asChild variant="outline"><Link to="/">Về CRM</Link></Button>
+      </div>
     </main>
   );
 }
@@ -57,8 +53,10 @@ export function NetworkCenterEmpty() {
       <Building2 aria-hidden="true" />
       <h1>Chưa có toà nhà vật lý</h1>
       <p>Trung tâm mạng chỉ hiển thị các toà thật mà tài khoản hiện tại được phép truy cập.</p>
-      <Button asChild><Link to="/buildings">Mở danh mục toà nhà</Link></Button>
-      <Button asChild variant="outline"><Link to="/">← Về iHomeCRM</Link></Button>
+      <div className="nc-heading-actions">
+        <Button asChild><Link to="/buildings">Mở danh mục toà nhà</Link></Button>
+        <Button asChild variant="outline"><Link to="/">Về CRM</Link></Button>
+      </div>
     </main>
   );
 }

@@ -65,17 +65,20 @@ interface EditRoomDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   room: Room;
+  allowStatusChange?: boolean;
 }
 
 export function EditRoomDialog({
   open,
   onOpenChange,
   room,
+  allowStatusChange = false,
 }: EditRoomDialogProps) {
   const [failure, setFailure] = useState<unknown>();
   const [blocked, setBlocked] = useState(false);
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
+  const original = useRef(room);
   const draftKey = useRef<string | null>(null);
   const updateRoom = useUpdateRoom();
   const buildingsQuery = useBuildings();
@@ -124,6 +127,7 @@ export function EditRoomDialog({
     if (room) {
       if (draftKey.current === room.id && (form.formState.isDirty || failure)) return;
       draftKey.current = room.id;
+      original.current = room;
       setFailure(undefined); setBlocked(false);
       form.reset({
         building_id: room.building_id,
@@ -151,6 +155,7 @@ export function EditRoomDialog({
     try {
       await updateRoom.mutateAsync({
         id: room.id,
+        expected: original.current,
         updates: {
           building_id: data.building_id,
           name: data.name,
@@ -160,7 +165,7 @@ export function EditRoomDialog({
           rent_price: parseFloat(data.rent_price),
           deposit_amount: parseFloat(data.deposit_amount),
           max_occupants: data.max_occupants ? parseInt(data.max_occupants) : null,
-          status: data.status,
+          ...(data.status !== original.current.status ? { status: data.status } : {}),
           description: data.description || null,
           amenities: amenitiesList.length > 0 ? amenitiesList : null,
         },
@@ -405,7 +410,8 @@ export function EditRoomDialog({
                   render={({ field }) => (
                     <FormItem>
                       <FormLabel>Trạng thái *</FormLabel>
-                      <Select onValueChange={field.onChange} value={field.value}>
+                      <Select onValueChange={field.onChange} value={field.value}
+                        disabled={!allowStatusChange || room.status === 'OCCUPIED' || room.status === 'RESERVED' || saving}>
                         <FormControl>
                           <SelectTrigger>
                             <SelectValue placeholder="Chọn trạng thái" />
@@ -413,7 +419,7 @@ export function EditRoomDialog({
                         </FormControl>
                         <SelectContent>
                           <SelectItem value="AVAILABLE">Trống</SelectItem>
-                          <SelectItem value="OCCUPIED">Đã thuê</SelectItem>
+                          {room.status === 'OCCUPIED' && <SelectItem value="OCCUPIED">Đã thuê</SelectItem>}
                           {/* "Đã đặt cọc" (RESERVED) tự suy từ phiếu cọc — không chọn tay.
                               Vẫn hiển thị nếu phòng đang RESERVED để không mất giá trị. */}
                           {field.value === "RESERVED" && (

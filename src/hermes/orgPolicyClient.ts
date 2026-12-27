@@ -150,11 +150,11 @@ export function createHermesOrgPolicyClient({ userId, organizationId, currentSco
         check(); const raw = await readJson(response, controller.signal); check();
         return { response, raw };
       };
-      // v10 adds the statement capability and organization category setting; fallback only on exact PGRST202.
-      const route = { load: 'hermes_org_policy_options_v10', save: 'hermes_set_org_policy_v1', setCategory: 'hermes_set_statement_service_category_v1' };
+      // v11 includes delegated web actions; fallback only on exact PGRST202.
+      const route = { load: 'hermes_org_policy_options_v11', save: 'hermes_set_org_policy_v1', setCategory: 'hermes_set_statement_service_category_v1' };
       let { response, raw } = await send(route[operation]);
       const missing = z.object({ code: z.literal('PGRST202'), message: z.string(), details: z.string().nullable(), hint: z.string().nullable() }).strict();
-      for (const legacy of write ? [] : ['hermes_org_policy_options_v9', 'hermes_org_policy_options_v8', 'hermes_org_policy_options_v7', 'hermes_org_policy_options_v6', 'hermes_org_policy_options_v5', 'hermes_org_policy_options_v4', 'hermes_org_policy_options_v3', 'hermes_org_policy_options_v2', 'hermes_org_policy_options_v1']) {
+      for (const legacy of write ? [] : ['hermes_org_policy_options_v10', 'hermes_org_policy_options_v9', 'hermes_org_policy_options_v8', 'hermes_org_policy_options_v7', 'hermes_org_policy_options_v6', 'hermes_org_policy_options_v5', 'hermes_org_policy_options_v4', 'hermes_org_policy_options_v3', 'hermes_org_policy_options_v2', 'hermes_org_policy_options_v1']) {
         if (!(response.status === 404 && missing.safeParse(raw).success)) break;
         await session(); check();
         ({ response, raw } = await send(legacy));

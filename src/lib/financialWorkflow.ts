@@ -58,6 +58,8 @@ export interface FinancialWorkflowPersistence {
 }
 /** Tuỳ chọn thêm của một lượt ghi. `meta`: vài giá trị nguyên thuỷ lưu vào dấu (ví dụ trạng thái trước khi bấm). */
 export interface FinancialWorkflowRunOptions {
+  /** Form đã giữ mã này cho cùng nội dung. Dấu bền đang chờ đối chiếu vẫn có ưu tiên cao hơn. */
+  requestKey?: string;
   meta?: FinancialPendingMeta;
   /**
    * Đợt 6: còn dấu của lần gửi trước mà lượt này đổi những trường máy chủ KHÔNG so khi trả lại kết quả cũ theo mã yêu
@@ -88,7 +90,7 @@ export class FinancialWorkflowGuard {
     let scope:FinancialPendingScope|undefined;
     let blockedKey=key;
     let pending:FinancialPendingRecord|undefined;
-    const progress:FinancialWorkflowProgress = {completed: [] as CompletedFinancialStep[], stage: operation, requestKey: crypto.randomUUID()};
+    const progress:FinancialWorkflowProgress = {completed: [] as CompletedFinancialStep[], stage: operation, requestKey: options.requestKey ?? crypto.randomUUID()};
     let writerStarted=false;
     let recoveryAttempt=false;
     let resendPriorRequest=false;

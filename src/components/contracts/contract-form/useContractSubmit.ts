@@ -1,3 +1,4 @@
+import { contractDiscountUpdate } from '@/types/contract';
 import {validateInputDrafts} from '@/lib/inputDraftValidation';
 import { toast } from "sonner";
 
@@ -23,6 +24,8 @@ import { applyFeedbackToForm, focusFirstError } from '@/lib/formErrors';
 import {runContractEdit,readContractEditSnapshot} from '@/lib/contractEditWorkflow';
 import {workflowErrorMessage} from '@/lib/financialWorkflow';
 import { supportPlanInputSchema } from '@/lib/rentSupport';
+import { assetLinesPayload, withoutBlankLines } from '@/lib/assetHandover';
+import { rejectInvalidAssets } from './useContractAssets';
 import type { ContractFormState } from "./useContractFormState";
 import { hasCommissionBasisChange, isCommissionReasonValid, COMMISSION_REASON_MESSAGE } from '@/lib/commissionAudit';
 import { openCommissionUnlessExitLinked } from './exitLinkedCommission';
@@ -123,6 +126,7 @@ export function useContractSubmit({
       toast.error('Chưa thể lưu hợp đồng',{description:'Kiểm tra các lần cọc và dòng dịch vụ được đánh dấu đỏ.'});
       return;
     }
+    if (!isEditMode && rejectInvalidAssets(state, root)) return;
     const focusField = (name: string) => {
       void focusFirstError({ [name]: 'error' }, {
         root: root,
@@ -203,13 +207,9 @@ export function useContractSubmit({
         contract_template_id: data.contract_template_id || null,
         invoice_template_id: data.invoice_template_id || null,
         notes: notesWithAdjustment,
-        ...(state.hasPersistedRentSupport ? {} : { discounts:
-          data.discount_months && data.discount_amount_per_month
-            ? {
-                months: data.discount_months,
-                amount_per_month: data.discount_amount_per_month,
-              }
-            : null }),
+        ...(state.hasPersistedRentSupport ? {} : contractDiscountUpdate(
+          contract.discounts, data.discount_months, data.discount_amount_per_month,
+        )),
       };
 
       state.setEditSubmitting?.(true);
@@ -387,6 +387,9 @@ export function useContractSubmit({
           ? `Hoá đơn tiền phòng đầu tiên ${billingLabel} + kèm cọc ${depositBundled.toLocaleString("vi-VN")}đ (tự động)`
           : `Hoá đơn tiền phòng đầu tiên ${billingLabel} (tự động)`;
 
+      const assetLines = withoutBlankLines(state.assets?.lines ?? []);
+      const assetPhotos = state.assets?.photos ?? [];
+
       const request = prepareContractCreateRequest({
         contract: {
           room_id: data.room_id,
@@ -427,6 +430,7 @@ export function useContractSubmit({
           .filter((voucher) => voucher.received && !voucher.outsideWindow)
           .map((voucher) => voucher.id),
         ...(exitSupportAmount > 0 ? { transfer_support_amount: exitSupportAmount, transfer_support_source: state.exitSupport.source } : {}),
+        ...(assetLines.length > 0 ? { assets: assetLinesPayload(assetLines, 'CHECK_IN'), ...(assetPhotos.length > 0 ? { asset_photos: [...assetPhotos] } : {}) } : {}),
         first_invoice:
           firstInvoiceItems.length > 0
             ? {
@@ -458,6 +462,7 @@ export function useContractSubmit({
         {
           onSuccess: (contract) => {
             onOpenChange(false);
+            if (state.assets?.loading) toast.info('Hợp đồng chưa có danh sách tài sản vì lúc lưu chưa tải xong đồ của phòng. Khai ở chi tiết hợp đồng.');
             if (contract?.id) {
               onCreated?.(contract.id);
               // Khách nhận của ca nhờ sale / tự tìm: không mở hộp hoa hồng chung (xem exitLinkedCommission).

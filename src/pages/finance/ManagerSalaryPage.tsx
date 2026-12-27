@@ -1,27 +1,24 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { toast } from "sonner";
-import { FinancialWorkflowError, workflowErrorMessage } from "@/lib/financialWorkflow";
-import { createdVoucherFeedback } from "@/lib/voucherFeedback";
-import { QueryRegion } from "@/components/errors/QueryRegion";
+import { QueryRegion, type RegionQuery } from "@/components/errors/QueryRegion";
 import { LoadingState, SkeletonBar } from "@/components/loading/LoadingState";
-import { todayISO } from "@/lib/collect";
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import { Wallet, Eye, Settings, CalendarCheck, LayoutDashboard, HandCoins, Lock, Unlock, RefreshCw, ChevronLeft, ChevronRight } from "lucide-react";
 import MainLayout from "@/components/layout/MainLayout";
-import { supabase } from "@/integrations/supabase/client";
 import { useSalaryV5Config } from "@/hooks/useSalaryV5Config";
 import { useMyPermissions } from "@/hooks/useMyPermissions";
 import { canUse } from "@/lib/permissionPages";
 import {
-  useManagerSalary, useMyManagerConfig, useStaffDisplayMonth,
+  useManagerSalary, useSalaryFundPeriod, useMyManagerConfig, useStaffDisplayMonth,
   useSaveSalaryAdjustment, useDeleteSalaryAdjustment,
-  useLockSalaryMonth, useUnlockSalaryMonth, useSalaryPayout, useToggleJobExcluded,
+  useLockSalaryMonth, useUnlockSalaryMonth, useToggleJobExcluded,
 } from "@/hooks/useManagerSalary";
+import { useSalaryPayment } from "@/hooks/useSalaryPayment";
+import { useSoMinhGiu } from "@/hooks/thu-chi/useSoMinhGiu";
 import { useBonusRules } from "@/hooks/useSalaryConfig";
 import { usePendingLeaveRequests } from "@/hooks/useMyDay";
-import { AdjustDialog, BulkPayoutDialog, LockDialog, type SalaryAccount, type SalAdjustPayload } from "@/components/salary/SalaryMonthly";
+import { AdjustDialog, BulkPayoutDialog, LockDialog, type SalAdjustPayload } from "@/components/salary/SalaryMonthly";
 import SalaryFundOverview, { type FundPeriod } from "@/components/salary/SalaryFundOverview";
+import type { FundManager } from "@/lib/salaryFundReport";
 import SalaryIncomePay from "@/components/salary/SalaryIncomePay";
 import SalaryFundModal from "@/components/salary/SalaryFundModal";
 import { useSalaryFeeFund, useSalaryPendingPayouts } from "@/hooks/useSalaryFund";
@@ -42,13 +39,10 @@ import SalaryAdminMobile from "@/components/salary/SalaryAdminMobile";
 import { usePhoneViewport } from "@/hooks/use-mobile";
 import { usePersistedState } from "@/hooks/usePersistedState";
 import "@/components/salary/salary.css";
+import { useOpenedOnce } from "@/lib/openedWith";
 import { currentPeriodMonth, shiftPeriodMonth as shiftMonth } from "@/lib/salaryPeriod";
 import { resolveSalaryEngine, isUnqualifiedContractRow } from "@/lib/managerSalary";
-import { salaryProfitQuoteFor, type SalaryPayoutChoice } from "@/lib/salaryProfit";
-
-// Ngày chi theo GIỜ LOCAL — toISOString() là UTC, chi lương lúc 00:00-07:00 VN
-// sẽ rơi vào THÁNG TRƯỚC (audit 2026-07-20). Dùng helper canonical ở lib/collect.
-const today = todayISO;
+import { salaryLockFailure, salaryUnlockFailure } from "@/lib/salaryPayAndLock";
 
 // Màn chờ / rỗng MOBILE (shell tối khớp SalaryAdminMobile).
 // Dùng trong lúc chưa biết quyền để KHÔNG nháy khung MainLayout desktop.
@@ -95,11 +89,16 @@ function MobileSalaryEmpty() {
   );
 }
 
+/**
+ * Chỉ gỡ trang khi chưa có số nào để hiện, hoặc khi vừa mất quyền xem. Lượt tải lại nền bị hỏng mà còn số cũ thì giữ trang:
+ * gỡ ra là ô trả lương đang nhập dở mất sổ, ảnh, ngày và ghi chú.
+ */
+const phaiGoTrang = (query: Pick<RegionQuery, "data" | "isError" | "isLoading" | "error">) =>
+  query.isLoading || (query.isError && (query.data === undefined || (query.error as { code?: string } | null)?.code === "42501"));
+
 export default function ManagerSalaryPage() {
   const permissionQuery = useMyPermissions();
   const { data: perms, isLoading: permsLoading } = permissionQuery;
-  const managerConfigQuery = useMyManagerConfig();
-  const { data: myMgr, isLoading: myLoading } = managerConfigQuery;
   const phone = usePhoneViewport();
 
   // hermes-parity:begin w2c-salary-locked — Hermes chép vùng này (public.salary_is_admin_v1: admin trang lương)
@@ -108,12 +107,20 @@ export default function ManagerSalaryPage() {
   const canPay = canUse(perms, "salary", "distribute");
   const isAdmin = !!(perms as any)?.__superadmin || canLock || canManageSalary || canPay;
   // hermes-parity:end w2c-salary-locked
+  const canUnlock = canUse(perms, "salary", "unlock");
+
+  // Chỉ trang của nhân viên cần biết "mình có hưởng lương không"; quản trị xem mọi người nên không hỏi.
+  const managerConfigQuery = useMyManagerConfig({ enabled: permissionQuery.isSuccess && !isAdmin });
+  const { data: myMgr, isLoading: myLoading } = managerConfigQuery;
 
   const [periodMonth, setPeriodMonth] = usePersistedState<string>("flt:salary-manager:period", currentPeriodMonth());
   const [rawTab, setTab] = usePersistedState<"overview" | "people" | "ledger" | "leave" | "config" | "sheet">("flt:salary-manager:tab", "overview");
   // "sheet" = tab Bảng lương tháng cũ, nay là Tổng quan kỳ.
   const tab = rawTab === "sheet" ? "overview" : rawTab;
-  const [person, setPerson] = useState<string | null>(null);
+  // Bảng chính mở trang này từ một người. Máy tính: người đang chọn ở thẻ Thu nhập. Điện thoại: tấm bật sẵn, đóng là quên.
+  const opened = useOpenedOnce("flt:salary-manager:person");
+  const [person, setPerson] = useState(opened);
+  const [slipOf, setSlipOf] = useState(opened);
   const [fundModal, setFundModal] = useState<"funding" | "rules" | null>(null);
   const [adjDialog, setAdjDialog] = useState<{ m: SalManager; edit?: SalAdjustment | null } | null>(null);
   const [amountEdit, setAmountEdit] = useState<{ m: SalManager; line: EditableLine } | null>(null);
@@ -125,7 +132,8 @@ export default function ManagerSalaryPage() {
 
   // Nhân viên (không phải admin): mặc định hiển thị tháng lùi theo chốt lương +
   // override admin. Admin giữ điều hướng tháng tự do.
-  const displayMonthQuery = useStaffDisplayMonth(myMgr?.staff_id, !isAdmin);
+  const needStaffMonth = permissionQuery.isSuccess && !isAdmin && !!myMgr?.staff_id;
+  const displayMonthQuery = useStaffDisplayMonth(myMgr?.staff_id, needStaffMonth);
   const {data:staffMonth} = displayMonthQuery;
   // Nhân viên vẫn được LÙI về tháng cũ; trần (không vượt quá) = staffMonth.
   const [selfOverride, setSelfOverride] = useState<string | null>(null);
@@ -141,45 +149,54 @@ export default function ManagerSalaryPage() {
   // v5 chỉ áp từ system_v5.effective_from trở đi — tháng trước đó rơi về legacy.
   const salaryEngine = resolveSalaryEngine(v5cfg, effPeriod);
 
-  const salaryQuery = useManagerSalary(effPeriod, salaryEngine);
+  // Đợi đúng engine và kỳ được xem. Nếu chạy ngay, cùng một kỳ có thể bị
+  // tính trước theo legacy rồi đọc lại toàn bộ nguồn khi cấu hình v5 về.
+  const salaryReady = engineQuery.isSuccess && permissionQuery.isSuccess &&
+    (isAdmin || (needStaffMonth && displayMonthQuery.isSuccess));
+  const salaryQuery = useManagerSalary(salaryReady ? effPeriod : "", salaryEngine);
   const { data, isLoading, refetch } = salaryQuery;
 
   // Báo cáo cơ cấu quỹ so 3 tháng (chỉ admin desktop). Mỗi kỳ tự chọn engine riêng.
   const prev1 = shiftMonth(periodMonth, -1), prev2 = shiftMonth(periodMonth, -2);
-  const wantFund = isAdmin && !phone;
-  const prev1Query = useManagerSalary(wantFund ? prev1 : "", resolveSalaryEngine(v5cfg, prev1));
-  const prev2Query = useManagerSalary(wantFund ? prev2 : "", resolveSalaryEngine(v5cfg, prev2));
+  const managers = data?.managers || [];
+  const previewMgr = view === "self" ? managers.find((m) => m.id === selfId) : null;
+  const desktopAdmin = isAdmin && !phone && salaryReady;
+  // Khi mở tổng quan, kỳ trước và phí độc lập với kết quả kỳ hiện tại.
+  // Chạy song song ngay sau khi đã biết quyền và engine của từng kỳ.
+  const openingOverview = view === "admin" && salaryQuery.isPending;
+  const wantFund = desktopAdmin && tab === "overview" && !previewMgr && (openingOverview || managers.length > 0);
+  const prev1Query = useSalaryFundPeriod(wantFund ? prev1 : "", resolveSalaryEngine(v5cfg, prev1));
+  const prev2Query = useSalaryFundPeriod(wantFund ? prev2 : "", resolveSalaryEngine(v5cfg, prev2));
   const {data:dPrev1,isLoading:lPrev1} = prev1Query;
   const {data:dPrev2,isLoading:lPrev2} = prev2Query;
-  const fee0 = useSalaryFeeFund(periodMonth, wantFund);
-  const fee1 = useSalaryFeeFund(prev1, wantFund);
-  const fee2 = useSalaryFeeFund(prev2, wantFund);
+  const fee0 = useSalaryFeeFund(periodMonth, wantFund || (desktopAdmin && !!fundModal));
+  const fee1 = useSalaryFeeFund(prev1, wantFund, fee0);
+  const fee2 = useSalaryFeeFund(prev2, wantFund, fee0);
   const rulesQuery = useBonusRules();
   const { data: rulesData } = rulesQuery;
   const requirePhoto = !!rulesData?.rules?.requirePhoto;
   // Mốc chuỗi / ngân sách v5 cho trang "Lương của tôi" (chỉ khi kỳ đang xem tính theo v5).
   const selfPlan = salaryEngine === "v5" ? parseV5Plan(v5cfg) : null;
 
-  const accountsQuery = useQuery<SalaryAccount[]>({
-    queryKey: ["salary-accounts"],
-    enabled: isAdmin,
-    queryFn: async () => {
-      const { data, error } = await (supabase.from("accounts" as any).select("id, name") as any)
-        .is("deleted_at", null)
-        .order("name", { ascending: true });
-      if (error) throw error;
-      return ((data || []) as any[]).map((a) => ({ id: a.id, name: a.name }));
-    },
-  });
-
-  const accounts = accountsQuery.data ?? [];
   const { data: pendingLeaves = [] } = usePendingLeaveRequests(isAdmin);
 
   const saveAdj = useSaveSalaryAdjustment();
   const delAdj = useDeleteSalaryAdjustment();
   const lockM = useLockSalaryMonth();
   const unlockM = useUnlockSalaryMonth();
-  const payout = useSalaryPayout({silent: true});
+  const [unlockStaff, setUnlockStaff] = useState<SalManager | null>(null);
+  const canLockOnPay = canLock && periodMonth < currentPeriodMonth();
+  const { payOne, payMany, paying } = useSalaryPayment({
+    periodMonth,
+    managers,
+    lockBeforePay: canLockOnPay ? {
+      readStaff: async staffId => {
+        const fresh = await refetch({ throwOnError: true });
+        return fresh.data?.period.periodMonth === periodMonth ? fresh.data.managers.find(m => m.id === staffId) : undefined;
+      },
+      lockStaff: manager => lockM.mutateAsync({ ownerId: data?.ownerId || "", periodMonth, managers: [manager], individual: true }),
+    } : undefined,
+  });
   const toggleExcluded = useToggleJobExcluded();
   const assignCommission = useAssignCommissionManager();
   const [assignTarget, setAssignTarget] = useState<{ voucherId: string; managerId: string; managerName: string; expectedVersion: number | null } | null>(null);
@@ -187,15 +204,16 @@ export default function ManagerSalaryPage() {
   const onToggleExclude = (jobId: string, next: boolean) =>
     toggleExcluded.mutate({ jobId, excluded: next });
 
-  const managers = data?.managers || [];
   // Super admin / chủ công ty của tổ chức đang xem mới sửa được số tiền & khoản định kỳ
   // (server quyết; nút chỉ là lối vào — RPC tự chặn lần nữa).
   const salaryOrgId = managers.find((m) => m.organizationId)?.organizationId ?? null;
   const { data: canEditAmounts = false } = useSalaryCanEditAmounts(isAdmin && !phone ? salaryOrgId : null);
+  // Sổ quỹ mình giữ: chỉ cần ở chỗ trả lương (trang điện thoại, tab Thu nhập & thanh toán, hộp trả hàng loạt).
+  const { so: accounts, truyVan: accountQueries } = useSoMinhGiu(salaryOrgId, isAdmin && canPay && (phone || tab === "people" || showBulk));
   // Chủ công ty cấp thêm của kỳ = các dòng định kỳ loại Lương QL bổ sung đang phát sinh.
-  const ownerOf = (ms: SalManager[] | undefined) =>
+  const ownerOf = (ms: FundManager[] | undefined) =>
     (ms || []).reduce((s, m) => s + m.adjustments.filter((a) => a.recurring?.category === "SUPPLEMENTARY").reduce((x, a) => x + a.amount, 0), 0);
-  const pendingPayoutQuery = useSalaryPendingPayouts(periodMonth, isAdmin ? managers.map((m) => m.id) : []);
+  const pendingPayoutQuery = useSalaryPendingPayouts(periodMonth, managers.map((m) => m.id), permissionQuery.isSuccess && isAdmin);
   const pendingPayouts = pendingPayoutQuery.data ?? [];
   const period = data?.period || { label: "", year: 0, periodMonth, lockedAt: null };
   const ownerId = data?.ownerId || "";
@@ -221,51 +239,38 @@ export default function ManagerSalaryPage() {
   const onSaveAdjustment = (staffId: string, p: SalAdjustPayload) =>
     saveAdj.mutateAsync({ ownerId, staffId, periodMonth, id: p.id, kind: p.kind, label: p.label, amount: p.amount, note: p.note });
   const onRemoveAdjustment = (id: string) => delAdj.mutate(id);
-  // Dòng lương đang hiện của một người: hoá đơn tiền phòng (trả lương tự gạch nợ / cấn trừ) và phần
-  // lợi nhuận của cổ đông (báo giá sổ tổng trước khi lập phiếu). Không thấy dòng ⇒ dừng, không đoán.
-  const salaryRowOf = (staffId: string): SalManager => {
-    const m = managers.find((x) => x.id === staffId);
-    if (!m) throw new FinancialWorkflowError("Không thấy dòng lương của người nhận — tải lại bảng lương rồi lập lại phiếu.", "failure", []);
-    return m;
-  };
-  const onPayout = async (staffId: string, staffName: string, amount: number, accountId: string, voucherDate: string, note: string, choice?: SalaryPayoutChoice) => {
-    const m = salaryRowOf(staffId);
-    const result = await payout.mutateAsync({ ownerId, staffId, staffName, periodMonth, amount, account_id: accountId, voucher_date: voucherDate, note, rentInvoice: m.roomRentInvoice, profitQuote: salaryProfitQuoteFor(m, choice) });
-    const feedback = createdVoucherFeedback(result);
-    toast[feedback.kind](`${feedback.message} Người nhận: ${staffName}.`);
-    return result;
-  };
-  // Trả hàng loạt: từng người báo giá rồi lập phiếu tuần tự (phần đầu tư = trả hết phần chưa trả).
-  const onBulkPayout = async (rows: { staffId: string; staffName: string; amount: number }[], accountId: string) => {
-    const completed: {id: string; label: string}[] = [];
-    const failures: string[] = [];
-    let pending = 0;
-    let createdCount = 0;
-    let uncertain = false;
-    for (const row of rows) {
-      try {
-        const m = salaryRowOf(row.staffId);
-        const result = await payout.mutateAsync({ownerId, staffId:row.staffId, staffName:row.staffName, periodMonth, amount:row.amount, account_id:accountId, voucher_date:today(), note:`Lương ${period.label}/${period.year}`, rentInvoice:m.roomRentInvoice, profitQuote:salaryProfitQuoteFor(m)});
-        if (result.approval_status === 'UNAPPROVED') pending++;
-        createdCount++;
-        completed.push({id:result.id,label:`${row.staffName}: ${createdVoucherFeedback(result).message}`});
-      } catch (error) {
-        failures.push(`${row.staffName}: ${workflowErrorMessage(error, 'lập phiếu chi lương')}`);
-        if (error instanceof FinancialWorkflowError && error.outcome !== 'failure') {
-          uncertain = true; completed.push(...error.completed);
-          if (error.completed.length) createdCount++;
-        }
-      }
+  const onLock = async () => {
+    const drafts = managers.filter(m => m.status === "DRAFT");
+    try {
+      await lockM.mutateAsync({ ownerId, periodMonth, managers: drafts });
+    } catch (error) {
+      throw salaryLockFailure(error, drafts);
     }
-    if (failures.length) throw new FinancialWorkflowError(`Đã tạo ${createdCount}/${rows.length} phiếu chi lương. ${failures.length} nhân viên chưa hoàn tất các bước. ${failures.join(' ')}`, completed.length ? 'partial' : uncertain ? 'unknown' : 'failure', completed);
-    toast.success(`Đã lập ${rows.length}/${rows.length} phiếu chi lương. ${pending} phiếu đang chờ duyệt, chưa chi tiền.`);
   };
-  const onLock = () => lockM.mutateAsync({ ownerId, periodMonth, managers });
-  const onUnlock = () => unlockM.mutateAsync({ periodMonth, staffIds: managers.map((m) => m.id) });
+  const unlock = async (staffIds: string[], individual = false) => {
+    try {
+      await unlockM.mutateAsync({ periodMonth, staffIds, individual });
+    } catch (error) {
+      throw salaryUnlockFailure(error);
+    }
+  };
+  const onUnlock = () => unlock(managers.map(m => m.id));
+  const unlockDialog = unlockStaff && canUnlock && (
+    <LockDialog locked period={period} staff={unlockStaff} onClose={() => setUnlockStaff(null)}
+      onConfirm={() => unlock([unlockStaff.id], true)} />
+  );
 
   // ===== Render =====
-  const sources = [...(!isAdmin && myMgr?.staff_id ? [displayMonthQuery] : []), permissionQuery, managerConfigQuery, engineQuery, salaryQuery, rulesQuery, ...(isAdmin ? [accountsQuery, ...(managers.length ? [pendingPayoutQuery] : [])] : [])];
-  if (sources.some(query => query.isError || query.isLoading)) return <MainLayout title="Bảng lương"><QueryRegion label="bảng lương và sổ quỹ chi lương" queries={sources} skeleton="table" rows={6}><p>Chưa tải đủ dữ liệu tính lương. Tải lại để tiếp tục.</p></QueryRegion></MainLayout>;
+  const sources = [...(needStaffMonth ? [displayMonthQuery] : []), permissionQuery, ...(isAdmin ? [] : [managerConfigQuery]), engineQuery, ...(salaryReady ? [salaryQuery] : []), rulesQuery, ...(isAdmin ? [...(phone ? accountQueries : []), ...(managers.length ? [pendingPayoutQuery] : [])] : [])];
+  if (sources.some(phaiGoTrang)) return <MainLayout title="Bảng lương"><QueryRegion label="bảng lương và sổ quỹ chi lương" queries={sources} skeleton="table" rows={6}><p>Chưa tải đủ dữ liệu tính lương. Tải lại để tiếp tục.</p></QueryRegion></MainLayout>;
+  // Còn số cũ mà lượt tải lại hỏng: báo cũ, và khoá nút trả lương tới khi tải lại được (số còn nhận có thể đã khác).
+  const nguonHong = sources.filter(query => query.isError);
+  const baoSoCu = nguonHong.length > 0 ? <QueryRegion label="bảng lương" queries={nguonHong} skeleton="none">{null}</QueryRegion> : null;
+  // Danh sách sổ quỹ cũng vậy: còn bản cũ thì giữ ô trả lương đang nhập, chỉ báo và khoá nút Chi. Không có quyền trả lương thì không cần sổ nào.
+  const chanSoQuy = canPay && accountQueries.some(query => phaiGoTrang(query) || query.data === undefined);
+  const soQuyHong = accountQueries.filter(query => query.isError);
+  const baoSoQuy = soQuyHong.length > 0 ? <QueryRegion label="sổ quỹ chi lương" queries={soQuyHong} skeleton="none">{null}</QueryRegion> : null;
+  const chuaChacSo = salaryQuery.isFetching || lockM.isPending || unlockM.isPending || nguonHong.length > 0 || soQuyHong.length > 0;
   // PHONE: gộp TOÀN BỘ nhánh mobile — KHÔNG bao giờ dùng MainLayout desktop,
   // kể cả lúc quyền đang tải. Trước đây khi useMyPermissions còn tải, isAdmin
   // tạm = false → admin lẫn nhân viên đều RƠI xuống nhánh desktop MainLayout
@@ -280,18 +285,20 @@ export default function ManagerSalaryPage() {
       const [pyNum, pmNum] = periodMonth.split("-").map((x) => parseInt(x, 10));
       const mobilePeriod = { label: `Tháng ${pmNum}`, year: pyNum };
       return (
-        <SalaryAdminMobile
-          managers={managers} period={mobilePeriod} loading={isLoading} locked={monthLocked} accounts={accounts}
+        <><SalaryAdminMobile
+          person={slipOf} onPersonSeen={() => setSlipOf(null)} managers={managers} period={mobilePeriod} loading={isLoading} locked={monthLocked} accounts={accounts} pending={pendingPayouts} refreshing={chuaChacSo} notice={baoSoCu}
           canLock={canLock} canPay={canPay} canManageSalary={canManageSalary}
+          canUnlock={canUnlock} canLockOnPay={canLockOnPay}
+          onUnlockStaff={canUnlock ? setUnlockStaff : undefined}
           onSaveAdjustment={onSaveAdjustment} onRemoveAdjustment={onRemoveAdjustment}
-          onPayout={onPayout} onBulkPayout={onBulkPayout}
+          onPay={payOne} onPayMany={payMany}
           onLock={onLock} onUnlock={onUnlock}
           onPrevMonth={() => setPeriodMonth((p) => shiftMonth(p, -1))}
           onNextMonth={() => setPeriodMonth((p) => shiftMonth(p, 1))}
           onRecompute={() => refetch()}
           selfPlan={selfPlan}
           requirePhoto={requirePhoto}
-        />
+        />{unlockDialog}</>
       );
     }
     // Nhân viên (self) trên phone
@@ -347,20 +354,19 @@ export default function ManagerSalaryPage() {
   }
 
   // Admin (desktop) — "Lương & thu nhập" theo bản Claude Design 26/09/2026.
-  const previewMgr = view === "self" ? managers.find((m) => m.id === selfId) : null;
-  const allLocked = (ms: SalManager[] | undefined) => !!ms && ms.length > 0 && ms.every((m) => m.status === "LOCKED");
+  const allLocked = (ms: FundManager[] | undefined) => !!ms && ms.length > 0 && ms.every((m) => m.status === "LOCKED");
   const fundPeriods: FundPeriod[] = [
-    { periodMonth: prev2, locked: allLocked(dPrev2?.managers), managers: dPrev2?.managers || [], fee: fee2.total, owner: ownerOf(dPrev2?.managers), loading: lPrev2 || fee2.isLoading },
-    { periodMonth: prev1, locked: allLocked(dPrev1?.managers), managers: dPrev1?.managers || [], fee: fee1.total, owner: ownerOf(dPrev1?.managers), loading: lPrev1 || fee1.isLoading },
+    { periodMonth: prev2, locked: allLocked(dPrev2), managers: dPrev2 || [], fee: fee2.total, owner: ownerOf(dPrev2), loading: lPrev2 || fee2.isLoading },
+    { periodMonth: prev1, locked: allLocked(dPrev1), managers: dPrev1 || [], fee: fee1.total, owner: ownerOf(dPrev1), loading: lPrev1 || fee1.isLoading },
     { periodMonth, locked: monthLocked, managers, fee: fee0.total, owner: ownerOf(managers), loading: isLoading || fee0.isLoading },
   ];
-  const pendingStaff = new Set(pendingPayouts.map((p) => p.staffId));
   const openPerson = (id: string) => { setPerson(id); setTab("people"); };
   const monthShortLabel = `Th${parseInt(periodMonth.slice(5, 7), 10)}`;
 
   return (
     <MainLayout title="Lương & thu nhập" subtitle="Tài chính → Lương" icon={Wallet}>
       <div className="sal-root">
+        {baoSoCu}
         {managers.length > 1 && (
           <div className="sal-previewbar">
             <div className="sal-roleswitch">
@@ -391,7 +397,7 @@ export default function ManagerSalaryPage() {
               <div style={{ marginLeft: "auto", display: "flex", gap: 8, flexWrap: "wrap" }}>
                 {!monthLocked && <button className="sal-btn sal-btn--outline" onClick={() => refetch()}><RefreshCw size={15} />Tính lại</button>}
                 {canPay && managers.length > 0 && <button className="sal-btn sal-btn--outline" onClick={() => setShowBulk(true)}><HandCoins size={16} />Trả lương hàng loạt</button>}
-                {canLock && managers.length > 0 && (monthLocked
+                {(monthLocked ? canUnlock : canLock) && managers.length > 0 && (monthLocked
                   ? <button className="sal-btn sal-btn--outline" onClick={() => setShowLock(true)}><Unlock size={15} />Mở khoá {monthShortLabel}</button>
                   : <button className="sal-btn sal-btn--primary" onClick={() => setShowLock(true)}><Lock size={15} />Chốt kỳ {monthShortLabel}</button>)}
               </div>
@@ -426,21 +432,23 @@ export default function ManagerSalaryPage() {
             ) : tab === "overview" ? (
               <QueryRegion label="cơ cấu quỹ lương" queries={[prev1Query,prev2Query,fee0,fee1,fee2]} skeleton="cards" rows={3}>
               <SalaryFundOverview
-                periods={fundPeriods} feeBuildings={fee0.rows.length} feeUnpublished={fee0.unpublished}
+                periods={fundPeriods} managers={managers} feeBuildings={fee0.rows.length} feeUnpublished={fee0.unpublished}
                 pending={pendingPayouts} onOpenFund={setFundModal} onOpenPerson={openPerson}
               />
               </QueryRegion>
-            ) : tab === "people" ? (
+            ) : tab === "people" ? (chanSoQuy ? <QueryRegion label="sổ quỹ chi lương" queries={accountQueries} skeleton="cards" rows={3}>{null}</QueryRegion> : <>
+              {baoSoQuy}
               <SalaryIncomePay
                 managers={managers} period={period} selectedId={person} onSelect={setPerson}
                 pending={pendingPayouts} accounts={accounts} canPay={canPay}
-                onPayout={onPayout} payBusy={payout.isPending} onOpenLedger={openLedger}
+                canLockOnPay={canLockOnPay} onUnlockStaff={canUnlock ? setUnlockStaff : undefined}
+                onPay={payOne} payBusy={paying} refreshing={chuaChacSo} onOpenLedger={openLedger}
                 onAdjust={(m, edit) => setAdjDialog({ m, edit })} onRemoveAdjustment={onRemoveAdjustment}
                 canEditAmounts={canEditAmounts} onEditAmount={(m, line) => setAmountEdit({ m, line })}
                 onAssignCommission={isAdmin ? (m, voucherId, expectedVersion) => { setAssignReason(""); setAssignTarget({ voucherId, managerId: m.id, managerName: m.name, expectedVersion: expectedVersion ?? null }); } : undefined}
                 assignBusy={assignCommission.isPending}
               />
-            ) : (
+            </>) : (
               <>
                 {ledgerFilter?.who && (
                   <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12, fontSize: 13 }}>
@@ -455,6 +463,7 @@ export default function ManagerSalaryPage() {
                   ledger={ledgerAll} managers={managers} buildings={buildingsList}
                   period={period} requirePhoto={requirePhoto} initialFilter={ledgerFilter}
                   onToggleExclude={isAdmin && !monthLocked ? onToggleExclude : undefined}
+                  lockedStaffIds={new Set(managers.filter(m => m.status === "LOCKED").map(m => m.id))}
                   busyJobId={toggleExcluded.isPending ? (toggleExcluded.variables as any)?.jobId : null}
                 />
               </>
@@ -468,21 +477,22 @@ export default function ManagerSalaryPage() {
             recurring={data?.extras.recurring ?? []} extrasAvailable={data?.extras.available ?? false} canEdit={canEditAmounts} />
         </QueryRegion>)}
         <Dialog open={!!assignTarget} onOpenChange={open => { if (!open && !assignCommission.isPending) setAssignTarget(null); }}>
-          <DialogContent><DialogHeader><DialogTitle>Gán hoa hồng vào lương</DialogTitle><DialogDescription>Gán phiếu cho {assignTarget?.managerName}. Ghi rõ lý do chuyển khoản hoa hồng này sang trả qua lương.</DialogDescription></DialogHeader>
+          <DialogContent><DialogHeader><DialogTitle>Chuyển hoa hồng sang trả qua lương</DialogTitle><DialogDescription>Phiếu được gán cho {assignTarget?.managerName} và rời sổ quỹ đang giữ: tiền trả qua lương, không Chi từ sổ quỹ nữa. Lợi nhuận tháng không đổi. Ghi rõ lý do.</DialogDescription></DialogHeader>
             <CommissionReasonField id="salary-commission-reason" value={assignReason} onChange={setAssignReason} />
             <DialogFooter><Button variant="outline" onClick={() => setAssignTarget(null)} disabled={assignCommission.isPending}>Đóng</Button>
               <Button disabled={!assignTarget || !isCommissionReasonValid(assignReason) || assignCommission.isPending} onClick={() => {
                 if (assignTarget) assignCommission.mutate({ ...assignTarget, reason: assignReason }, { onSuccess: () => setAssignTarget(null) });
-              }}>Gán quản lý</Button></DialogFooter>
+              }}>Chuyển sang lương</Button></DialogFooter>
           </DialogContent>
         </Dialog>
         {amountEdit && <SalaryAmountEditDialog m={amountEdit.m} line={amountEdit.line} periodMonth={periodMonth} onClose={() => setAmountEdit(null)} />}
         {adjDialog && <AdjustDialog m={adjDialog.m} edit={adjDialog.edit} onClose={() => setAdjDialog(null)}
           onSave={(p) => onSaveAdjustment(adjDialog.m.id, p)} />}
         {showLock && <LockDialog locked={monthLocked} period={period} onClose={() => setShowLock(false)} onConfirm={() => monthLocked ? onUnlock() : onLock()} />}
-        {/* Người đang có phiếu chi chờ duyệt không vào đợt trả hàng loạt — tránh lập trùng. */}
-        {showBulk && <BulkPayoutDialog managers={managers.filter((m) => !pendingStaff.has(m.id))} accounts={accounts} period={period}
-          onClose={() => setShowBulk(false)} onSave={onBulkPayout} />}
+        {unlockDialog}
+        {showBulk && (chanSoQuy ? <QueryRegion label="sổ quỹ chi lương" queries={accountQueries} skeleton="none">{null}</QueryRegion>
+          : <BulkPayoutDialog managers={managers} waiting={new Set(pendingPayouts.map((p) => p.staffId))} refreshing={chuaChacSo} notice={<>{baoSoCu}{baoSoQuy}</>} accounts={accounts} period={period}
+            onClose={() => setShowBulk(false)} onPay={payMany} canLockOnPay={canLockOnPay} />)}
       </div>
     </MainLayout>
   );

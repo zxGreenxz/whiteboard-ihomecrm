@@ -27,7 +27,8 @@ import { supabase } from '@/integrations/supabase/client';
 import type { Json } from '@/integrations/supabase/types';
 import type { ActionKey } from '@/lib/permissions';
 import { formatVND } from '@/lib/utils';
-import { chotToChuc, type DomainTool } from './registry';
+import type { DomainTool } from './registry';
+import { chotToChuc } from './organizationScope';
 import {
   ACTION_CATALOG,
   NHAN_TRUONG_XEM_TRUOC,
@@ -133,7 +134,7 @@ export const taoPhieuThuChiNhap: DomainTool<Input> = {
   name: 'tao_phieu_thu_chi_nhap',
   description:
     'Lập ĐỀ XUẤT phiếu thu/chi để người dùng xác nhận. Tool này KHÔNG tạo phiếu: nó chỉ dựng bản xem ' +
-    'trước và hiện một thẻ xác nhận cho người dùng bấm. Phiếu tạo ra sau đó là bản CHỜ DUYỆT, chưa vào sổ quỹ.',
+    'trước và hiện một thẻ xác nhận cho người dùng bấm. Phiếu tạo ra sau đó ở trạng thái CHƯA CHI, chưa vào sổ quỹ.',
   inputSchema,
   requiredPermission: { module: 'income_expenses', action: 'create' },
   // Chat mới được cầm tool này. UI-control (PageAgent) thì KHÔNG — xem chú
@@ -194,7 +195,7 @@ export const taoPhieuThuChiNhap: DomainTool<Input> = {
       `- Toà: ${p.toa_nha}\n` +
       `- Hạng mục: ${p.hang_muc}\n` +
       `- Ngày: ${p.ngay}\n` +
-      `- Trạng thái sau khi tạo: ${p.trang_thai} (chưa duyệt, chưa vào sổ)`;
+      `- Trạng thái sau khi tạo: ${p.trang_thai} (chưa vào sổ quỹ)`;
 
     return `${banXemTruoc}\n\n${TEXT_XEM_TRUOC_MAU}`;
   },
@@ -271,7 +272,7 @@ export async function thucThiXacNhan(
     .maybeSingle();
   if (!codeError && typeof codeRow?.code === 'string') code = codeRow.code;
   } catch { /* Entity creation is confirmed; a readback failure must not invite creation again. */ }
-  return `✅ Đã tạo phiếu CHỜ DUYỆT ${code}. Phiếu chưa duyệt, chưa vào sổ; kiểm tra và duyệt tại [Thu chi](/income-expense).`;
+  return `✅ Đã tạo phiếu ${code}, chưa vào sổ quỹ. Người giữ sổ quỹ thêm ảnh rồi bấm Chi (phiếu thu: bấm Thu) tại [Thu chi](/income-expense).`;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -327,7 +328,7 @@ const KHAI_BAO_TOOL_GHI: readonly KhaiBaoToolGhi[] = [
     description:
       'Lập ĐỀ XUẤT sửa GHI CHÚ của một phiếu thu/chi đã có. Tool này KHÔNG sửa gì: nó dựng bản xem ' +
       'trước (ghi chú cũ so với ghi chú mới) và hiện thẻ xác nhận cho người dùng bấm. Ghi chú mới ' +
-      'THAY THẾ toàn bộ ghi chú cũ. Không đụng số tiền, hạng mục, trạng thái duyệt hay ảnh chứng từ.',
+      'THAY THẾ toàn bộ ghi chú cũ. Không đụng số tiền, hạng mục, trạng thái phiếu hay ảnh chứng từ.',
     chatOnly: true,
     requiredPermission: { module: 'income_expenses', action: 'edit' },
     actionId: 'income_expense.annotate',
@@ -370,7 +371,7 @@ const KHAI_BAO_TOOL_GHI: readonly KhaiBaoToolGhi[] = [
     description:
       'Lập ĐỀ XUẤT phiếu cọc giữ chỗ cho một phòng. Tool này KHÔNG tạo gì: nó dựng bản xem trước ' +
       '(phòng, số tiền, hạn giữ chỗ) và hiện thẻ xác nhận cho người dùng bấm. Phiếu tạo ra sau đó ' +
-      'là bản CHỜ DUYỆT, chưa vào sổ quỹ, và tự hết hiệu lực sau 24 giờ.',
+      'ở trạng thái Chờ thu, chưa vào sổ quỹ, và tự hết hiệu lực sau 24 giờ.',
     chatOnly: true,
     requiredPermission: { module: 'deposits', action: 'create' },
     actionId: 'reservation_deposit.create',
@@ -442,7 +443,7 @@ const GIAI_THICH_LOI_HANH_DONG: Record<string, string> = {
   // và thấy nó không đúng hình dạng đã hứa, nên cuộn cả giao dịch. Không có gì
   // được ghi, nhưng cũng không phải lỗi của người dùng — đừng bảo họ sửa dữ liệu.
   copilot_draft_invariant_violation:
-    'Bản ghi tạo ra không ở trạng thái CHỜ DUYỆT như hệ thống yêu cầu nên đã bị huỷ. Không có gì được ghi. Báo người dùng liên hệ quản trị.',
+    'Bản ghi tạo ra không ở trạng thái chưa vào sổ như hệ thống yêu cầu nên đã bị huỷ. Không có gì được ghi. Báo người dùng liên hệ quản trị.',
   copilot_write_readback_mismatch:
     'Hệ thống đọc lại bản ghi vừa tạo và thấy không khớp nên đã huỷ. Không có gì được ghi. Báo người dùng liên hệ quản trị.',
   unauthenticated: 'Phiên đăng nhập đã hết hạn. Bảo người dùng đăng nhập lại.',

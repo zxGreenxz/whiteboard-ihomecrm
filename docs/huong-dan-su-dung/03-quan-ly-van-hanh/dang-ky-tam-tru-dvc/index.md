@@ -82,13 +82,17 @@ Ngay dưới khối đăng ký có khối **Huỷ đăng ký tạm trú (Cổng 
 3. Đăng nhập Cổng DVC trước, rồi bấm **Huỷ đăng ký tạm trú trên DVC**. Extension mở trang Xoá đăng ký tạm trú; bảng nổi **iHome Tạm trú · Huỷ đăng ký** → **Điền ngay**. Extension chọn tỉnh, phường theo toà, thủ tục **Xóa đăng ký tạm trú**, trường hợp **Cả hộ do không còn chỗ ở hợp pháp** (cố định), khai hộ, điền người đề nghị và chủ hộ là chính khách, gắn CT01 huỷ vào dòng "Tờ khai thay đổi thông tin cư trú" và biên bản vào dòng "Giấy tờ chứng minh về việc không còn chỗ ở hợp pháp". Extension chỉ thao tác như người dùng trên các ô đang hiện, không đụng ô ẩn.
 4. Bạn tự rà lại, tick **Tôi xin chịu trách nhiệm…** và bấm **Nộp hồ sơ**. Mã hồ sơ về CRM thành dải **Đã huỷ tạm trú**, tách riêng với lịch sử đăng ký; nộp theo cách khác thì dùng **Ghi mã hồ sơ đã nộp** trong chính khối này.
 
-Cần extension **từ bản 1.1.0**; bản cũ chỉ biết đăng ký nên CRM hiện hướng dẫn bấm tải lại extension thay vì gửi.
+Cần extension **từ bản 1.1.0**; bản cũ chỉ biết đăng ký nên CRM hiện nút tải bản mới thay vì gửi.
 
 ## Cài extension iHome Tạm trú (một lần mỗi máy)
 
-1. Mở Chrome, vào `chrome://extensions`, bật **Developer mode**.
-2. Bấm **Load unpacked**, chọn thư mục `extensions/tam-tru` trong mã nguồn CRM.
-3. Tải lại trang CRM. Khi cập nhật phiên bản, bấm nút tải lại ở thẻ extension.
+1. Bấm **Đăng ký tạm trú trên DVC**. Máy chưa có extension thì CRM hiện hộp **Cài extension iHome Tạm trú**; bấm **Tải extension** trong hộp đó.
+2. Giải nén tệp vừa tải vào một thư mục cố định. Chrome chạy extension từ chính thư mục này nên không xoá, không dời đi.
+3. Mở Chrome, vào `chrome://extensions`, bật **Developer mode**.
+4. Bấm **Load unpacked**, chọn thư mục vừa giải nén (bên trong có tệp `manifest.json`). Đang có bản cũ thì Chrome tự thay bằng bản mới. Đừng bấm **Remove** ở thẻ cũ: gỡ thẻ là mất mã hồ sơ đã nộp mà CRM chưa kịp ghi.
+5. Tải lại trang CRM.
+
+Extension không tự cập nhật. Khi có bản mới, tải gói tại `https://chillhome.io.vn/downloads/ihome-tam-tru.zip` rồi làm lại từ bước 2.
 
 Extension không giữ mật khẩu hay khoá CRM. Gói dữ liệu đi thẳng từ trang CRM sang đúng extension này, không phát ra cho phần mềm khác trên trang; extension chỉ nhận ảnh từ kho của CRM. Trang mở lại từ hồ sơ nháp (`?id=`) không tự điền.
 
@@ -100,6 +104,7 @@ Extension không giữ mật khẩu hay khoá CRM. Gói dữ liệu đi thẳng 
 | "Mạng chậm — quá … giây chưa tải xong tệp." | Ảnh chưa được lưu. Bấm **Thử lại ảnh chưa tải** ngay dưới dòng báo lỗi — không cần chụp lại. |
 | "Chưa xác nhận được ảnh đã lưu hay chưa…" | Mạng rớt đúng lúc gửi xong. Xem danh sách ảnh của hàng đó: đã có ảnh thì thôi, chưa có mới chụp hoặc chọn lại. |
 | "Lượt tải ảnh hồ sơ trước của mục này vẫn đang chạy…" | Ảnh gửi trước đó của đúng hàng này vẫn đang lên (ví dụ bạn đóng rồi mở lại thẻ khách giữa lúc gửi). Chờ danh sách ảnh của hàng đó cập nhật xong. Đủ ảnh rồi thì thôi. Các ảnh vừa chọn lại chưa có ảnh nào trong danh sách thì bấm **Thử lại ảnh chưa tải** (nút gửi lại cả lượt vừa chọn); đã có một phần thì chỉ chọn lại riêng ảnh còn thiếu, để không thành ảnh trùng. |
+| Đã cài extension mà CRM vẫn hiện hộp **Cài extension iHome Tạm trú** | Máy còn bản cũ, chỉ nhận địa chỉ CRM trước đây (`ptcrm.vercel.app`). Tải bản mới trong hộp đó rồi cài lại. Đã cài bản mới thì tải lại trang CRM. |
 | "Không đọc được thời hạn trên ảnh hợp đồng." | Ảnh mờ/nghiêng. Sửa tay **Hợp đồng từ ngày / đến ngày**, hoặc chụp lại rõ hơn. |
 | "Địa chỉ chi tiết của toà chưa có phường/xã mới" | Sửa toà nhà, ghi địa chỉ đầy đủ dạng `…, Phường X, TP Hồ Chí Minh`. |
 | "Không thấy phường … trên cổng" | Tên phường trong địa chỉ toà không khớp danh sách cổng (sau sáp nhập). Sửa lại đúng tên phường mới. |

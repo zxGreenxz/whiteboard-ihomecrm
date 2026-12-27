@@ -38,7 +38,7 @@ Luôn dùng `/finance/cashbooks`. Các đường dẫn cũ `/setting/finance/cas
 :::
 
 ::: warning Sổ quỹ là dữ liệu tiền
-Tạo hoặc thay đổi sổ ảnh hưởng nơi ghi nhận phiếu thu chi và phạm vi người dùng nhìn thấy dòng tiền. Phiếu được duyệt chưa có nghĩa là tiền đã vào/ra sổ — chỉ phiếu ở trạng thái **Đã Thu / Đã Chi** (đã ghi sổ) mới là tiền thật. Rà lại người phụ trách và quyền trước khi lưu.
+Tạo hoặc thay đổi sổ ảnh hưởng nơi ghi nhận phiếu thu chi và phạm vi người dùng nhìn thấy dòng tiền. Lập phiếu chưa có nghĩa là tiền đã vào/ra sổ — chỉ phiếu **Đã thu / Đã chi** mới là tiền thật. Rà lại người phụ trách và quyền trước khi lưu.
 :::
 
 ## Tình huống thường gặp

@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 // external-group-mount nạp broker.mjs ngược lại: nạp trước.
 import './external-group-mount.mjs';
 import { actionRequest, createActionAuth, createActionReads } from './action-adapter.mjs';
+import { WEB_ACTIONS } from './web-action-contract.mjs';
 import { createActionCatalog } from './action-catalog.mjs';
 import { createDependencyScope } from './dependency-scope.mjs';
 import { PROBE_KEY, probeCatalog } from './action-probe-contract.mjs';
@@ -110,4 +111,33 @@ test('auth: function not deployed (PGRST202) ⇒ no action keys; catalog keys on
   const none = createActionAuth({ baseAuth: base, reads: r, catalog: createActionCatalog([], { keys: [] }) });
   assert.deepEqual((await none.readAuthorization(input)).permissions.action, []);
   assert.equal(calls.length, before, 'danh mục rỗng (production Đợt 1) không gọi RPC nào');
+});
+
+test('web capabilities negotiate a pre-web database on exact missing function only', async t => {
+  const request = { accessToken: JWT, organizationId: ORG };
+  const catalog = createActionCatalog(WEB_ACTIONS);
+  const prior = { actions: { 'task.create': { capability: 'tasks.create' } }, permissions: { 'tasks.create': {} } };
+  const full = { actions: { ...prior.actions, 'web_rooms.create': { capability: 'rooms.create' } },
+    permissions: { ...prior.permissions, 'rooms.create': {}, 'areas.view': {} } };
+  for (const [status, code] of [[200], [404, 'PGRST202'], [403, '42501'], [404, 'wrong']]) {
+    const { calls, reads: r } = reads(t, catalog, ([name]) => name === 'hermes_action_capabilities_v1' ? json(200, full)
+      : json(status, status === 200 ? full : { code, message: 'missing', details: null, hint: null }));
+    const response = r.capabilities(request, hooks());
+    if (status === 200 || code === 'PGRST202') assert.deepEqual(await response, status === 200 ? full : prior);
+    else await assert.rejects(response);
+    assert.equal(calls[0][0], 'hermes_web_capabilities_v1');
+    assert.equal(calls.length, code === 'PGRST202' ? 2 : 1);
+  }
+});
+
+test('web read only accepts named lookups and never calls the write hook', async t => {
+  const catalog = createActionCatalog(WEB_ACTIONS);
+  const { calls, reads: r } = reads(t, catalog, () => json(200, { organizationId: ORG, permission: 'templates.view', items: [] }));
+  const input = { op: 'templates.view', search: 'test' };
+  const options = hooks();
+  await r.execute(input.op, { accessToken: JWT, binding: BINDING, input }, options);
+  assert.deepEqual(calls, [['hermes_web_read_v1', { p_binding: BINDING, p_permission: input.op, p_search: 'test' }]]);
+  assert.deepEqual(options.seen, []);
+  for (const bad of [{ ...input, search: 'x'.repeat(101) }, { ...input, op: 'settings.view' }, { ...input, role: 'owner' }])
+    assert.throws(() => actionRequest(catalog, bad.op, bad), /invalid_action_request/);
 });

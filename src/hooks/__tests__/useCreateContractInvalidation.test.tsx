@@ -4,8 +4,8 @@
 //
 // create_contract_v2 ghi 5 bảng có realtime, nên hub sẽ tự đánh lượt thứ hai
 // trên ~70 khoá rồi prefetch 3 domain. Chín lượt invalidate cũ ở onSuccess gần
-// như trùng khít với lượt đó — trừ ["rooms"], thứ mà descriptor `rooms` CỐ Ý
-// không khai (nó chỉ mang ["business-performance"]).
+// như trùng khít với lượt đó — trừ ["rooms"]: phòng vừa thuê phải đổi trạng thái
+// ngay, không đợi hub.
 //
 // Ca dưới đây ghim cả ba điều: cái gì còn đánh, cái gì cố ý thôi, và mốc
 // markLocalWrite — thiếu mốc ấy thì phần cắt chỉ là dời việc sang hub.
@@ -73,6 +73,17 @@ describe('useCreateContract — lượt invalidate thứ nhất', () => {
     // và số dư đi bằng khoá `accounts-with-balance` do hub lo.
     expect(client.getQueryState(['accounts', 'ngu-canh'])?.isInvalidated).toBe(false);
 
+    unmount();
+    client.clear();
+  });
+
+  it.each([true, false])('chỉ làm mới tài sản khi hợp đồng gửi kèm tài sản (%s)', async (withAssets) => {
+    const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity }, mutations: { retry: false } } });
+    const keys = ['asset-handovers', 'assets', 'room-detail-assets'];
+    for (const key of keys) client.setQueryData([key, 'ngu-canh'], { cu: true });
+    const { result, unmount } = renderHook(useCreateContract, { wrapper: wrapperFor(client) });
+    await act(() => result.current.mutateAsync({payload:{contract:{room_id:'room-1',rent_price:200,total_deposit:0},...(withAssets?{assets:[{name:'Tủ lạnh'}]}:{})},idempotencyKey:'fixture-key'} as unknown as ContractCreateRequest));
+    for (const key of keys) expect(client.getQueryState([key, 'ngu-canh'])?.isInvalidated, key).toBe(withAssets);
     unmount();
     client.clear();
   });

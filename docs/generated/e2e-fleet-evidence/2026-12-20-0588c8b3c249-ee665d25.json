@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "e2e-fleet",
+  "jwtCases": 0,
+  "status": "passed",
+  "commit": "0588c8b3c249e0e723f3059a91e40dcd1a690c49",
+  "fleetTree": "76653efa7c1366d6750928dd2d49c79a416cd368",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "0588c8b3c249e0e723f3059a91e40dcd1a690c49",
+  "actor": {
+    "gitUser": "zxGreenxz",
+    "agent": "codex"
+  },
+  "reportSha256": "9709a6afb4f9af33720667f6d04146f9b6ddcd576086614835ff69661ad8ff11",
+  "runner": {
+    "node": "v22.20.0",
+    "playwright": "1.61.1"
+  },
+  "runId": "ee665d25-ac48-454b-a878-93cdb4ddda63",
+  "startedAt": "2026-12-20T06:28:58.215Z",
+  "completedAt": "2026-12-20T06:31:14.441Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/asset-catalog.spec.ts",
+      "tests": 2,
+      "passed": 2,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}

@@ -243,7 +243,7 @@ export async function withRentSupportBrowserFixture({context,lease,directory,env
         (bucket_id='contract-signed-documents' AND EXISTS(SELECT FROM public.contract_draft_signings s WHERE s.organization_id=${lit(org)} AND s.official_document_path=o.name))`);
       for (const file of files) await http('/storage/v1/object/'+file.bucket_id,'DELETE',JSON.stringify({prefixes:[file.name]}));
       const cleanup=await readFile(new URL('./rent-support-fixture-cleanup.sql',import.meta.url),'utf8');
-      psql(test,`BEGIN; SET LOCAL lock_timeout='15s'; SET LOCAL statement_timeout='120s'; SET LOCAL session_replication_role=replica;
+      psql(test,`BEGIN; SET LOCAL lock_timeout='15s'; SET LOCAL statement_timeout='300s'; SET LOCAL session_replication_role=replica;
         SELECT set_config('test_fixture.organization',${lit(org)},true),set_config('test_fixture.marker',${lit(marker)},true);
         ${cleanup} COMMIT;`);
       assert.equal(psqlJson(test,`SELECT count(*) n FROM public.organizations WHERE id=${lit(org)}`)[0].n,0);

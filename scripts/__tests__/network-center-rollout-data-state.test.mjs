@@ -87,6 +87,10 @@ const STAGE_31 =
 // vắng mặt, cùng khuôn stage 29/30.
 const STAGE_32 =
   "supabase/migrations/20261124171943_network_center_camera_alerts_v2.sql";
+// Lúc đo ngày 03/08 đã có hai hàm đọc riêng với thân cũ. Chỉ hàm
+// đọc chi tiết nhiều tòa là mới trong bước 33.
+const STAGE_33 =
+  "supabase/migrations/20261226114002_network_center_fleet_details.sql";
 
 // Measured against production on 2026-08-03, read-only, via the Management API.
 // These are the ONLY manifest descriptors that were absent.
@@ -257,13 +261,20 @@ const MEASURED_ABSENT_STAGE_32 = [
   "table:app_private.camera_alert_settings",
 ];
 
+const MEASURED_ABSENT_STAGE_33 = [
+  "function:public.network_center_fleet_details_v1(uuid[])",
+];
+
 const MEASURED_STALE_BODIES = [
   "app_private.network_center_bind_managed_interface_v1",
+  "app_private.network_center_list_fleet_base_v1",
+  "app_private.network_center_require_view_v1",
   "app_private.network_center_worker_inventory_legacy_impl_v1",
   "public.network_center_admin_set_rollout_v1",
   "public.network_center_watchdog_liveness_v1",
 ];
 const MEASURED_ABSENT_BODIES = [
+  "public.network_center_fleet_details_v1",
   "app_private.camera_alert_actor_can_edit_v1",
   "app_private.camera_alert_actor_can_view_v1",
   "app_private.camera_alert_channel_label_v1",
@@ -353,6 +364,7 @@ async function productionFixture() {
     ...MEASURED_ABSENT_STAGE_29,
     ...MEASURED_ABSENT_STAGE_30,
     ...MEASURED_ABSENT_STAGE_32,
+    ...MEASURED_ABSENT_STAGE_33,
   ]);
   const present = every.filter((descriptor) => !absent.has(descriptor));
 
@@ -374,9 +386,9 @@ async function productionFixture() {
 // testing something else.
 test("the fixture reproduces the state measured on production", async () => {
   const { manifest, expectations, present, live, every } = await productionFixture();
-  assert.equal(every.length, 572);
+  assert.equal(every.length, 573);
   assert.equal(present.length, 438);
-  assert.equal(manifest.migrations.length, 32);
+  assert.equal(manifest.migrations.length, 33);
   assert.equal(manifest.migrations[22].path, STAGE_23);
   assert.equal(manifest.migrations[24].path, STAGE_25);
   assert.equal(manifest.migrations[26].path, STAGE_27);
@@ -384,11 +396,21 @@ test("the fixture reproduces the state measured on production", async () => {
   assert.equal(manifest.migrations[29].path, STAGE_30);
   assert.equal(manifest.migrations[30].path, STAGE_31);
   assert.equal(manifest.migrations[31].path, STAGE_32);
+  assert.equal(manifest.migrations[32].path, STAGE_33);
   const classification = classifyCatalog(manifest, present, { expectations, live });
-  assert.equal(classification.bodyMismatches.length, 67);
+  assert.equal(classification.bodyMismatches.length, 70);
+  assert.deepEqual(
+    classification.bodyMismatches.filter((item) => item.migration === STAGE_33)
+      .map((item) => item.qualifiedName).sort(),
+    [
+      "app_private.network_center_list_fleet_base_v1",
+      "app_private.network_center_require_view_v1",
+      "public.network_center_fleet_details_v1",
+    ],
+  );
   assert.deepEqual(
     [...new Set(classification.bodyMismatches.map((item) => item.migration))].sort(),
-    [STAGE_23, STAGE_25, STAGE_27, STAGE_28, STAGE_29, STAGE_30, STAGE_31, STAGE_32].sort(),
+    [STAGE_23, STAGE_25, STAGE_27, STAGE_28, STAGE_29, STAGE_30, STAGE_31, STAGE_32, STAGE_33].sort(),
     "every stale body must belong to an unapplied stage; an earlier one would be a different bug",
   );
 });

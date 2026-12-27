@@ -95,7 +95,8 @@ function main(argv) {
     process.exitCode = 1;
     return;
   }
-  const liet = spawnSync(pgRestore, ["--list", join(dir, moi.ten)], { encoding: "utf8" });
+  // Mục lục đã vượt 1 MiB (mức mặc định của spawnSync): không nới thì bản tốt cũng bị báo hỏng.
+  const liet = spawnSync(pgRestore, ["--list", join(dir, moi.ten)], { encoding: "utf8", maxBuffer: 32 * 1024 * 1024 });
   if (liet.error || liet.status !== 0) {
     console.error(`❌ Bản dump mới nhất KHÔNG đọc lại được — cụt hoặc hỏng: ${moi.ten}`);
     if (liet.stderr) console.error(`   ${String(liet.stderr).split("\n")[0]}`);

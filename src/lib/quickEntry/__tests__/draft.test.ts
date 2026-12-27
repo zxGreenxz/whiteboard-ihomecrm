@@ -35,11 +35,15 @@ describe("validateDraft — khoản công ty", () => {
     expect(validateDraft(company())).toEqual({ ok: true });
   });
 
-  it("thiếu toà / sổ quỹ / hạng mục ⇒ báo đúng ô", () => {
+  it("thiếu toà / hạng mục ⇒ báo đúng ô", () => {
     expect(Object.keys(issues(company({ buildingId: null })))).toEqual(["buildingId"]);
-    expect(Object.keys(issues(company({ accountId: null })))).toEqual(["accountId"]);
     const noCategory = company({ lines: [{ ...company().lines[0], categoryId: null }] });
     expect(Object.keys(issues(noCategory))).toEqual(["lines.0.categoryId"]);
+  });
+
+  it("phiếu chi để trống sổ được (lưu ở Chưa chi), phiếu thu thì phải có sổ", () => {
+    expect(validateDraft(company({ accountId: null }))).toEqual({ ok: true });
+    expect(issues(company({ accountId: null, transactionType: "INCOME" }))).toEqual({ accountId: "Chọn sổ quỹ nhận tiền." });
   });
 
   it("số tiền phải là số nguyên dương", () => {

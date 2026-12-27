@@ -128,9 +128,10 @@ function backendLimits(value) {
  * Optional `callLog(record)`: one tool_call_timing record per broker invocation
  * (phase durations, result size, outcome; never arguments, results or tokens).
  * The host owns the sink; this composition still has no logger of its own.
- * Optional `authorityCacheTtlMs` (default 30 min, 0 = off, else 1–60 min): how long
- * authenticate/ping, tools/list and the host renewal lane may reuse a connection's
- * last CRM authorization read (authority-context-cache.mjs); tools/call never does.
+ * Optional `authorityCacheTtlMs` (default 24 h, 0 = off, else 1 min–24 h): how long
+ * MCP calls and the host renewal lane may reuse a connection's last CRM authorization
+ * read (authority-context-cache.mjs) while its permission version is unchanged; group
+ * preview/send never does, and every business RPC still decides its own permission.
  */
 export function createHermesBackend(configuration = {}) {
   const optional = ['fetch', 'clock', 'handoff', 'connectorOnly', 'limits', 'readFastPath', 'roomRead', 'callLog', 'actionProbe', 'actionPages', 'publicWebOrigin',
@@ -155,7 +156,7 @@ export function createHermesBackend(configuration = {}) {
         new Set(configuration.actionPages).size !== configuration.actionPages.length)) ||
       // Lượt 11 (D-HĐ9): origin web (https) để ghép link công khai của HĐ; vắng = crm_read_contract_detail trả publicLink null.
       (Object.hasOwn(configuration, 'publicWebOrigin') && !isPublicWebOrigin(configuration.publicWebOrigin)) ||
-      // 28/10: hạn nhớ quyền CRM cho ping/tools/list/gia hạn; vắng = 30 phút, 0 = tắt (đọc quyền thật mọi lượt như trước).
+      // Hạn nhớ quyền CRM (28/10, 22/12); vắng = 24 giờ, 0 = tắt (đọc quyền thật mọi lượt).
       (Object.hasOwn(configuration, 'authorityCacheTtlMs') && !validAuthorityCacheTtl(configuration.authorityCacheTtlMs)) ||
       (Object.hasOwn(configuration, 'handoff') && (!exact(configuration.handoff, ['stage']) ||
         !Object.hasOwn(Object.getOwnPropertyDescriptor(configuration.handoff, 'stage') ?? {}, 'value') ||
@@ -211,20 +212,24 @@ export function createHermesBackend(configuration = {}) {
     // Lượt 11: khoá thao tác bật cho kết nối + công ty mà người dùng thiếu quyền CRM (theo ảnh chụp quyền) ⇒ runtime báo forbidden thay
     // vì action_disabled. Chỉ authority đầy đủ ghi (thao tác ghi không đi đường đọc nhanh).
     const permissionGaps = createCrmPermissionGaps();
-    // Nhớ quyền (28/10): một bộ nhớ cho authority đầy đủ của tiến trình. Chỉ lời gọi mang AUTHORITY_CONTEXT_CACHE
-    // (ping/initialize, tools/list của broker và làn gia hạn của host dưới đây) được dùng lại phần đọc quyền CRM.
-    const contextCache = createAuthorityContextCache({ ttlMs: configuration.authorityCacheTtlMs ?? DEFAULT_AUTHORITY_CACHE_TTL_MS, clock });
+    // Nhớ quyền (28/10, 22/12): chỉ lời gọi mang AUTHORITY_CONTEXT_CACHE (broker, dịch vụ nhận contextAuthority và làn gia hạn của host
+    // dưới đây) được dùng lại phần đọc quyền CRM. Đường đọc nhanh đọc tập quyền khác (createDomainAuthAdapter) nên có bộ nhớ riêng.
+    const newContextCache = () => createAuthorityContextCache({ ttlMs: configuration.authorityCacheTtlMs ?? DEFAULT_AUTHORITY_CACHE_TTL_MS, clock });
+    const contextCache = newContextCache(), readContextCache = newContextCache();
     const authority = createDurableAuthority({ auth, connectionStore, crypto, clock, permissionGaps, contextCache });
     // Làn gia hạn/refresh của host: không trả dữ liệu CRM, chỉ giữ token sống; SQL gia hạn (hermes_store_renew_connection_v1) tự
-    // kiểm thành viên, chính sách và giới hạn kết nối mỗi lần. Mọi tools/call vẫn kiểm quyền thật trước khi đọc/ghi.
+    // kiểm thành viên, chính sách và giới hạn kết nối mỗi lần. Dịch vụ nghiệp vụ: RPC của từng lệnh tự kiểm quyền bằng JWT người dùng.
+    // Nhóm Zalo (groupPreviews, externalGroups) giữ authority gốc: xem trước/gửi tin đọc quyền thật.
     const withContext = options => ({ ...(options ?? {}), [AUTHORITY_CONTEXT_CACHE]: true });
-    const contextAuthority = Object.freeze({ identifyConnection: authority.identifyConnection,
-      resolve: (token, options) => authority.resolve(token, withContext(options)),
-      checkUnchanged: (token, receipt, options) => authority.checkUnchanged(token, receipt, withContext(options)) });
+    const forgetContext = token => { contextCache.forget(token); readContextCache.forget(token); };
+    const remembering = base => Object.freeze({ identifyConnection: base.identifyConnection, forget: forgetContext,
+      resolve: (token, options) => base.resolve(token, withContext(options)),
+      checkUnchanged: (token, receipt, options) => base.checkUnchanged(token, receipt, withContext(options)) });
+    const contextAuthority = remembering(authority);
     const readAuthority = configuration.readFastPath === true ? createReadCatalogAuthority({ connectionStore, clock,
-      authority: createDurableAuthority({ connectionStore, crypto, clock,
-        auth: createDomainAuthAdapter({ baseAuth, reads: createSupabaseDomainReads({ ...supabase, fetch: request, dependencyScope }) }) }) }) : undefined;
-    const workMemory = createWorkMemoryService({ authority, connectionStore, crypto, auth, reads: memoryReads, clock });
+      authority: remembering(createDurableAuthority({ connectionStore, crypto, clock, contextCache: readContextCache,
+        auth: createDomainAuthAdapter({ baseAuth, reads: createSupabaseDomainReads({ ...supabase, fetch: request, dependencyScope }) }) })) }) : undefined;
+    const workMemory = createWorkMemoryService({ authority: contextAuthority, connectionStore, crypto, auth, reads: memoryReads, clock });
     const renewal = createConnectionRenewal({ authority: contextAuthority, connectionStore, clock });
     const refreshProvider = createSupabaseRefreshProvider({ ...supabase, fetch: request, clock, dependencyScope });
     const refreshManager = createRefreshManager({ store: createDurableRefreshStore({ transport }),
@@ -240,7 +245,7 @@ export function createHermesBackend(configuration = {}) {
     // (refresh lỗi sau bước dispatch là cách ly phiên vĩnh viễn). Chính provider của refresh manager làm việc dò đó.
     const recovery = createConnectionRecovery({ connectionStore, refreshManager, providerProbe: refreshProvider, clock, dependencyScope,
       refreshBeforeMs: 600000 });
-    const roomReads = createRoomReadService({ authority, connectionStore, crypto, auth, clock, roomRead: configuration.roomRead ?? 'legacy',
+    const roomReads = createRoomReadService({ authority: contextAuthority, connectionStore, crypto, auth, clock, roomRead: configuration.roomRead ?? 'legacy',
       reads: createSupabaseRoomReads({ ...supabase, fetch: request, dependencyScope }) });
     // The concrete preview stack is reachable only through the broker's group
     // methods that need a host-supplied private command context (no MCP route).
@@ -250,27 +255,27 @@ export function createHermesBackend(configuration = {}) {
     const externalGroups = createExternalGroupMount({ auth, authority, connectionStore, crypto, clock, dependencyScope,
       supabase, fetch: request });
     // Same composed auth: chat_zalo.view/send (group) and manage_automation (schedule).
-    const zaloBroadcasts = createZaloBroadcastService({ auth, authority, connectionStore, crypto, clock, dependencyScope, supabase, fetch: request });
-    const schedules = createScheduleMount({ auth, authority, connectionStore, crypto, clock, dependencyScope, supabase, fetch: request }).createService();
-    const domains = createDomainMount({ auth, authority, readAuthority, connectionStore, crypto, clock, dependencyScope, supabase, fetch: request,
+    const zaloBroadcasts = createZaloBroadcastService({ auth, authority: contextAuthority, connectionStore, crypto, clock, dependencyScope, supabase, fetch: request });
+    const schedules = createScheduleMount({ auth, authority: contextAuthority, connectionStore, crypto, clock, dependencyScope, supabase, fetch: request }).createService();
+    const domains = createDomainMount({ auth, authority: contextAuthority, readAuthority, connectionStore, crypto, clock, dependencyScope, supabase, fetch: request,
       ...(configuration.publicWebOrigin === undefined ? {} : { publicWebOrigin: configuration.publicWebOrigin }) }).createService();
-    const roomPass = createRoomPassService({ auth, authority, connectionStore, crypto, clock, dependencyScope, supabase, fetch: request });
-    const tasks = createTaskServiceWithOptions({ auth, authority, connectionStore, crypto, clock, dependencyScope, supabase, fetch: request });
-    const customers = createCustomerActionService({ auth, authority, connectionStore, crypto, clock, dependencyScope, supabase, fetch: request });
+    const roomPass = createRoomPassService({ auth, authority: contextAuthority, connectionStore, crypto, clock, dependencyScope, supabase, fetch: request });
+    const tasks = createTaskServiceWithOptions({ auth, authority: contextAuthority, connectionStore, crypto, clock, dependencyScope, supabase, fetch: request });
+    const customers = createCustomerActionService({ auth, authority: contextAuthority, connectionStore, crypto, clock, dependencyScope, supabase, fetch: request });
     // applyBudgetMs: lượt đồng ý chỉ gửi lệnh ghi khi trần cả lời gọi còn đủ (action-runtime.mjs APPLY_MIN_REMAINING_SHARE).
     // presenters (đợt 3 học có kiểm duyệt): host bật actionPages ["learning"] ⇒ kết quả learning.digest kèm message tất định (link theo
     // publicWebOrigin; origin tin tối không nhận ⇒ không khởi động). Không bật trang ⇒ không bộ dựng nào, kết quả như cũ.
     const voucherPhotos = createVoucherPhotos({ clock });
     const actions = createActionRuntime({ catalog: actionCatalog, clock, live: actionLive, permissionGaps, applyBudgetMs: limits.callTimeoutMs,
       presenters: actionCatalog.get(LEARNING_DIGEST.id) === null ? {} : learningPresenters({ webOrigin: configuration.publicWebOrigin ?? null }),
-      service: createActionService({ auth, authority, connectionStore, crypto, clock, dependencyScope, supabase, fetch: request,
+      service: createActionService({ auth, authority: contextAuthority, connectionStore, crypto, clock, dependencyScope, supabase, fetch: request,
         catalog: actionCatalog, voucherPhotos, statementOrders: transport }) });
     // 64 KiB caps tools/call data (and every other response); the static tools/list catalogue has its own 192 KiB cap.
-    const saleActions = createSaleActionService({ authority, connectionStore, crypto, auth, supabase, fetch: request, dependencyScope, clock });
-    const salePolicies = createSalePolicyService({ authority, connectionStore, crypto, auth, supabase, fetch: request, dependencyScope, clock });
-    const saleBulk = createSaleBulkService({ authority, saleActions });
+    const saleActions = createSaleActionService({ authority: contextAuthority, connectionStore, crypto, auth, supabase, fetch: request, dependencyScope, clock });
+    const salePolicies = createSalePolicyService({ authority: contextAuthority, connectionStore, crypto, auth, supabase, fetch: request, dependencyScope, clock });
+    const saleBulk = createSaleBulkService({ authority: contextAuthority, saleActions });
     const broker = createBroker({ tasks, roomPass, customers, actions, saleActions, salePolicies, saleBulk, authority, roomReads, groupPreviews, externalGroups, workMemory, schedules, zaloBroadcasts, domains, dependencyScope, audit, clock,
-      observe: health.record, callLog, authorityCache: contextCache, limits: { maxResultBytes: 65_536, maxToolsListBytes: TOOLS_LIST_MAX_BYTES, maxRequestsPerMinute: limits.requestsPerMinute,
+      observe: health.record, callLog, authorityCache: { forget: forgetContext }, limits: { maxResultBytes: 65_536, maxToolsListBytes: TOOLS_LIST_MAX_BYTES, maxRequestsPerMinute: limits.requestsPerMinute,
         maxToolCallsPerMinute: limits.toolCallsPerMinute, timeoutMs: limits.callTimeoutMs } });
     // The host owns the WAL and its keyring. Track the actual filesystem promise
     // so an HTTP/control timeout cannot let close erase keys while stage is live.

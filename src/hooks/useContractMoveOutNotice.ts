@@ -62,7 +62,7 @@ export function useReadContractMoveOutNotice() {
   return { ...mutation, selectedOrganizationId };
 }
 
-export function useSaveContractMoveOutNotice() {
+export function useSaveContractMoveOutNotice(options?: { inlineErrors?: boolean }) {
   const queryClient = useQueryClient();
   const { selectedOrganizationId } = useOrganization();
   const invalidate = (contractId: string) => {
@@ -89,7 +89,7 @@ export function useSaveContractMoveOutNotice() {
     },
     onError: (error, input) => {
       if (classifyDbError(error) === 'conflict') invalidate(input.contractId);
-      toast.error(moveOutNoticeErrorMessage(error));
+      if (!options?.inlineErrors) toast.error(moveOutNoticeErrorMessage(error));
     },
   });
 }

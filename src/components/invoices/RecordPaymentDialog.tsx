@@ -1,9 +1,11 @@
+import { RecoveredPicker } from '@/components/PhotoRecovery';
+import { useCollectionQuestion } from '@/hooks/useCollectionQuestion';
 import { focusFirstError } from '@/lib/formErrors';
 import { collectionFailureMessage } from '@/lib/collectionFeedback';
 import { PriorCollectionSettledError } from '@/lib/pendingCollection';
 import { voucherOutcomeUnknown } from '@/lib/voucherFeedback';
 import { useEffect, useState, useRef, useMemo } from 'react';
-import { useForm, useFieldArray, type Resolver } from 'react-hook-form';
+import { useForm, useFieldArray, type Resolver, type FieldErrors } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import {
@@ -52,15 +54,18 @@ import { fetchRecentInvoiceCollections } from '@/hooks/useCollectionTenders';
 import { changeAccountOptions, findOwnChangeAccount } from '@/lib/changeAccounts';
 import { duplicateCollectionQuestion, findRecentDuplicateCollection } from '@/lib/duplicateCollection';
 import { useAuth } from '@/hooks/useAuth';
+import { TransferStatus } from '@/components/bank-reconcile/TransferStatus';
+import { useReconcile } from '@/lib/bank-reconcile/context';
+import { reconcileAfterPayment, savedCollection } from '@/lib/bank-reconcile/collection';
 import type { InvoiceWithRelations } from '@/types/invoice';
 import { DollarSign, CheckCircle, Upload, X, Image, Loader2, Plus, Minus } from 'lucide-react';
-import { uploadReceiptToStorage } from '@/lib/receiptUpload';
+import { restoredReceipt, uploadReceiptToStorage, validateReceiptFile } from '@/lib/receiptUpload';
 import { startCollectionTiming } from '@/lib/collectionTiming';
 import { Checkbox } from '@/components/ui/checkbox';
 import { useClipboardImagePaste } from '@/hooks/useClipboardImagePaste';
 import { toast } from 'sonner';
 import { deriveInvoiceDepositDue } from '@/lib/paymentRecordRpc';
-import { deriveOverpayPolicy, planCollect } from '@/lib/collectPlan';
+import { customerTenderLabel, deriveOverpayPolicy, largeOverpayQuestion, planCollect } from '@/lib/collectPlan';
 import { todayISO } from '@/lib/collect';
 import { InlineSkeleton } from '@/components/loading/LoadingState';
 
@@ -107,10 +112,15 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
   const recordMutation = useRecordPaymentRPC();
   const { data: accounts = [] } = useAccounts();
   const { data: currentUser } = useAuth();
+  const reconcile = useReconcile();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [receiptImage, setReceiptImage] = useState<File | null>(null);
   const [receiptPreview, setReceiptPreview] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const isProcessing = recordMutation.isPending || isUploading;
+  useEffect(() => () => {
+    if (receiptPreview) URL.revokeObjectURL?.(receiptPreview);
+  }, [receiptPreview]);
   const [changeUserEdited, setChangeUserEdited] = useState(false);
   const [creditUserEdited, setCreditUserEdited] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -125,7 +135,9 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
   } | null>(null);
   // Thu trùng (đợt 1 sửa phiếu): hoá đơn vừa có khoản thu cùng tổng tiền trong 30
   // phút ⇒ hỏi lại. `duplicateAckRef` = nội dung người dùng đã bấm "Vẫn thu tiếp".
-  const [duplicateAsk, setDuplicateAsk] = useState<{ question: string; fingerprint: string } | null>(null);
+  const [duplicateAsk, setDuplicateAsk, asking] = useCollectionQuestion<{ question: string; fingerprint: string; tender?: string }>();
+  const amountAckRef = useRef<string | null>(null);
+  const submittingRef = useRef(false);
   const duplicateAckRef = useRef<string | null>(null);
 
   const {
@@ -159,7 +171,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
   // Chỉ dùng sổ quỹ cùng tổ chức với hóa đơn — tránh chọn nhầm sổ tenant khác.
   const organizationAccounts = useMemo(
     () =>
-      (accounts as any[]).filter(
+      accounts.filter(
         (account) =>
           !invoice?.organization_id ||
           account.organization_id === invoice.organization_id,
@@ -176,7 +188,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
   );
 
   const totalPaid = (watchedLines ?? []).reduce(
-    (s, l) => s + (Number((l as any)?.amount) || 0),
+    (s, l) => s + (Number(l?.amount) || 0),
     0,
   );
 
@@ -238,8 +250,8 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
   }, [open, receivingData, getValues, setValue]);
 
   const tmTotal = (watchedLines ?? [])
-    .filter((l: any) => l?.payment_method === 'TM')
-    .reduce((s, l: any) => s + (Number(l?.amount) || 0), 0);
+    .filter((l) => l?.payment_method === 'TM')
+    .reduce((s, l) => s + (Number(l?.amount) || 0), 0);
 
   const overpayPolicy = deriveOverpayPolicy({
     total: totalPaid,
@@ -270,7 +282,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
     if (!hasBuildingTT || !hasBuildingTK) return false;
     if (priorHasTmTt) return true;
     return (watchedLines ?? []).some(
-      (l: any, i) =>
+      (l, i) =>
         i !== idx && (l?.payment_method === 'TM' || l?.payment_method === 'TT'),
     );
   };
@@ -332,7 +344,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
   // là alternate (TM ↔ TT) — KHÔNG auto chọn TK. Muốn TK, người dùng
   // mở dropdown dòng mới, bấm dấu "+" ở vị trí thứ 3 để hiện TK.
   const handleAppendPaymentRow = () => {
-    const method = defaultMethodForNewRow(watchedLines as any);
+    const method = defaultMethodForNewRow(watchedLines);
     append({
       amount: 0,
       payment_method: method,
@@ -383,53 +395,47 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
     setUnlockedTkFieldIds(new Set());
     collectionAttemptRef.current = null;
     duplicateAckRef.current = null;
+    amountAckRef.current = null;
     setDuplicateAsk(null);
     onOpenChange(false);
   };
 
   const acceptReceiptFile = (file: File) => {
-    if (!file.type.startsWith('image/')) {
-      alert('Vui lòng chọn file ảnh (jpg, png, gif...)');
-      return;
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      alert('Kích thước file không được vượt quá 5MB');
+    const invalid = validateReceiptFile(file);
+    if (invalid) {
+      alert(invalid);
       return;
     }
     setReceiptImage(file);
-    if (receiptPreview) URL.revokeObjectURL(receiptPreview);
     setReceiptPreview(URL.createObjectURL(file));
   };
 
   const handleFileSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (file) acceptReceiptFile(file);
+    e.currentTarget.value = '';
+    if (file && !isProcessing) acceptReceiptFile(file);
   };
 
   const receiptPasteHandlers = useClipboardImagePaste({
     onFiles: (files) => acceptReceiptFile(files[0]),
-    enabled: !receiptPreview,
+    enabled: !receiptPreview && !isProcessing,
   });
 
   const handleRemoveImage = () => {
     setReceiptImage(null);
-    if (receiptPreview) {
-      URL.revokeObjectURL(receiptPreview);
-      setReceiptPreview(null);
-    }
-    if (fileInputRef.current) {
-      fileInputRef.current.value = '';
-    }
+    setReceiptPreview(null);
   };
 
   const rejectField=(name:`payment_lines.${number}.account_id`|'change_account_id',message:string)=>{
     setError(name,{type:'manual',message});void focusFirstError({[name]:message},{root:formRef.current});
   };
   const onSubmit = async (data: PaymentFormData) => {
+    if (isUploading || recordMutation.isPending || submittingRef.current) return;
     if (!invoice) return;
     const timing = startCollectionTiming('invoice');
 
     try {
+      submittingRef.current = true;
       setIsUploading(true);
       const totalAcrossLines = data.payment_lines.reduce(
         (s, l) => s + (Number(l.amount) || 0),
@@ -491,7 +497,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
         return;
       }
 
-      const depositDue = deriveInvoiceDepositDue(invoice as any);
+      const depositDue = deriveInvoiceDepositDue(invoice);
       const appliedAmount = Math.min(totalAcrossLines - actualChange, outstandingAmount);
       const residualAfter = outstandingAmount - appliedAmount;
       const revenueDue = Math.max((invoice.total_amount || 0) - depositDue, 0);
@@ -550,6 +556,13 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
       // đã gửi (cùng idempotency key, máy chủ trả kết quả cũ chứ không ghi thêm)
       // hoặc người dùng đã xác nhận "vẫn thu" cho đúng nội dung này.
       const retryingSameAttempt = !!previousAttempt?.started && previousAttempt.fingerprint === fingerprint;
+      if (!retryingSameAttempt && amountAckRef.current !== fingerprint) {
+        const question = largeOverpayQuestion(totalAcrossLines, outstandingAmount, keepAsCredit);
+        if (question) {
+          setDuplicateAsk({ question, fingerprint, tender: customerTenderLabel(totalAcrossLines) });
+          return;
+        }
+      }
       if (!retryingSameAttempt && duplicateAckRef.current !== fingerprint) {
         let question: string | null = null;
         try {
@@ -574,7 +587,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
       }
       const attempt = collectionAttemptRef.current!;
       if (!attempt.request) {
-        const receiptImageUrl = receiptImage ? await uploadReceiptToStorage(receiptImage) : null;
+        const receiptImageUrl = receiptImage ? await uploadReceiptToStorage(receiptImage, invoice.id) : null;
         if (receiptImage) timing.receiptReady();
         const lastLineIndex = data.payment_lines.length - 1;
         attempt.request = {
@@ -617,10 +630,12 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
       // Đánh dấu started TRƯỚC RPC đầu tiên: timeout vẫn có thể là server đã
       // commit, nên mọi lần retry phải tái dùng đúng request + idempotency_key.
       attempt.started = true;
-      await recordMutation.mutateAsync(request);
+      const result = await recordMutation.mutateAsync(request);
       collectionAttemptRef.current = null;
       handleClose();
       timing.feedbackShown();
+      reconcileAfterPayment(() => reconcile?.afterSave(receivingOrgId, savedCollection(result, invoice.id, invoice.invoice_number || 'Hóa đơn',
+        request.tenders.some(t => t.payment_method === 'TK' || t.payment_method === 'TT'))));
     } catch (error) {
       console.error('Payment error:', error);
       const started=!!collectionAttemptRef.current?.started;
@@ -628,6 +643,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
       // Lần thu trước còn hiệu lực (đối chiếu kết luận đã ghi): khoá hộp như khi chưa rõ kết quả để không thu thêm.
       if (started && (voucherOutcomeUnknown(error) || (error instanceof PriorCollectionSettledError && !error.reversed))) setReconcileRequired(true);
     } finally {
+      submittingRef.current = false;
       setIsUploading(false);
     }
   };
@@ -653,7 +669,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
   // Áp dụng làm tròn tự động: residual > 0 và < 10K → coi như đã thanh toán
   // đủ; phần thiếu được ghi nhận vào sổ "Làm tròn tiền thiếu" (metadata).
   const ROUNDING_THRESHOLD = 10000;
-  const previewDepositDue = deriveInvoiceDepositDue(invoice as any);
+  const previewDepositDue = deriveInvoiceDepositDue(invoice);
   const previewRevenueDue = Math.max((invoice.total_amount || 0) - previewDepositDue, 0);
   const previewDepositAfter = Math.max(
     Math.min(
@@ -675,8 +691,6 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
   const willBePaid = !previewError && (newOutstanding <= 0 || willRound);
   const willBePartialPaid = newPaidAmount > 0 && newOutstanding > 0 && !willRound;
 
-  const isProcessing = recordMutation.isPending || isUploading;
-
   // Câu chặn theo hình thức: không đọc được danh sách sổ, hoặc hình thức chưa có
   // sổ nhận nào (toà chưa cài / người thu chưa có sổ tiền mặt riêng).
   const lineBookBlock = (method: PaymentMethod): string | null => {
@@ -692,6 +706,17 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
       const list = booksFor((line?.payment_method ?? 'TM') as PaymentMethod);
       return !list.length || !list.some((b) => b.id === line?.account_id);
     });
+
+  const day = watch('payment_date');
+  const transferStatus = (idx: number) => {
+    const line = watchedLines?.[idx];
+    if (!open || reconcileRequired || !line || !booksFor(line.payment_method).some(b => b.id === line.account_id)) return null;
+    return <TransferStatus org={receivingOrgId} invoiceId={invoice.id} paid={invoice.paid_amount ?? 0}
+      lineKey={fields[idx]?.id ?? String(idx)} method={line.payment_method} amount={line.amount}
+      accountId={line.account_id} day={day} image={receiptPreview}
+      competing={watchedLines.some((other, i) => i !== idx && other.payment_method !== 'TM'
+        && other.account_id === line.account_id && other.amount === line.amount)} />;
+  };
 
   /** Ô "Sổ quỹ nhận" của một dòng: TM hiện sổ riêng (không chọn), TK/TT chọn trong danh sách. */
   const renderBookField = (idx: number) => {
@@ -743,7 +768,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
   // Hiển thị toast khi zod validation fail — trước đây handleSubmit nuốt lỗi
   // âm thầm, người dùng bấm "Ghi nhận thanh toán" mà không thấy gì xảy ra
   // (lúc được lúc không tuỳ account_id đã auto-fill kịp hay chưa).
-  const onInvalid = (formErrors: Record<string, any>) => {
+  const onInvalid = (formErrors: FieldErrors<PaymentFormData>) => {
     void focusFirstError(formErrors,{root:formRef.current});
     const lines: string[] = [];
     const pl = formErrors.payment_lines;
@@ -770,7 +795,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
   };
 
   return (
-    <Dialog open={open} onOpenChange={handleClose}>
+    <Dialog open={open} onOpenChange={next => { if (!next && !isProcessing) handleClose(); }}>
       <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
@@ -782,7 +807,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
           </DialogDescription>
         </DialogHeader>
 
-        <form ref={formRef} onSubmit={handleSubmit(onSubmit, onInvalid)} className="space-y-4">
+        <form ref={formRef} onSubmit={handleSubmit(onSubmit, onInvalid)} className="group/record space-y-4">
           {/* Invoice Info */}
           <div className="bg-gray-50 p-4 rounded-md space-y-2 text-sm">
             <div className="flex justify-between">
@@ -937,6 +962,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
                 </div>
                 <div className="flex-1 min-w-0">{renderBookField(0)}</div>
               </div>
+              {transferStatus(0)}
 
               {/* Ngày thanh toán */}
               <div className="space-y-2">
@@ -1060,6 +1086,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
                   {/* Sổ nhận của dòng: TM = sổ tiền mặt riêng, TK/TT = chọn trong
                       danh sách sổ của toà. */}
                   {renderBookField(idx)}
+                  {transferStatus(idx)}
                 </div>
               ))}
 
@@ -1139,7 +1166,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
                   <SelectValue placeholder="Chọn sổ ghi nhận tiền thối" />
                 </SelectTrigger>
                 <SelectContent>
-                  {changeAccountOptions(virtualAccounts, currentUser?.id).map((a: any) => (
+                  {changeAccountOptions(virtualAccounts, currentUser?.id).map((a) => (
                     <SelectItem key={a.id} value={a.id}>
                       {a.name}
                       {a.bank_name ? ` — ${a.bank_name}` : ''}
@@ -1174,32 +1201,44 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
               Upload ảnh chuyển khoản, biên lai hoặc ảnh nhận tiền mặt (tùy chọn)
             </p>
 
+            {!receiptPreview && !isProcessing && <RecoveredPicker onBusyChange={setIsUploading} bucket="payment-receipts" field={'invoice:' + invoice.id} policy="evidence"
+              onUse={(url, item) => acceptReceiptFile(restoredReceipt(url, item))} />}
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              className="hidden"
+              disabled={isProcessing}
+              onChange={handleFileSelect}
+            />
             {!receiptPreview ? (
-              <div
-                className="border-2 border-dashed border-gray-300 rounded-lg p-6 text-center cursor-pointer hover:border-primary hover:bg-gray-50 transition-colors"
+              <button
+                type="button"
+                aria-label="Chọn ảnh chứng từ thanh toán"
+                disabled={isProcessing}
+                className="w-full border-2 border-dashed border-gray-300 rounded-lg p-6 text-center cursor-pointer hover:border-primary hover:bg-gray-50 transition-colors disabled:opacity-60"
                 onClick={() => fileInputRef.current?.click()}
+                onDragOver={event => event.preventDefault()}
+                onDrop={event => {
+                  event.preventDefault();
+                  const file = event.dataTransfer.files[0];
+                  if (file && !isProcessing) acceptReceiptFile(file);
+                }}
                 {...receiptPasteHandlers}
               >
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={handleFileSelect}
-                />
                 <Upload className="h-8 w-8 mx-auto text-gray-400 mb-2" />
-                <p className="text-sm text-gray-600">
+                <span className="block text-sm text-gray-600">
                   Click để chọn ảnh, kéo thả hoặc Ctrl+V để dán
-                </p>
-                <p className="text-xs text-gray-400 mt-1">
-                  Hỗ trợ: JPG, PNG, GIF (tối đa 5MB)
-                </p>
-              </div>
+                </span>
+                <span className="block text-xs text-gray-400 mt-1">
+                  Ảnh tối đa 5MB sau khi nén
+                </span>
+              </button>
             ) : (
               <div className="relative border rounded-lg overflow-hidden">
                 <img
                   src={receiptPreview}
-                  alt="Receipt preview"
+                  alt="Ảnh chứng từ thanh toán"
                   className="w-full max-h-48 object-contain bg-gray-100"
                 />
                 <div className="absolute top-2 right-2 flex gap-2">
@@ -1208,6 +1247,8 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
                     size="sm"
                     variant="secondary"
                     className="h-8 w-8 p-0"
+                    aria-label="Đổi ảnh chứng từ"
+                    disabled={isProcessing}
                     onClick={() => fileInputRef.current?.click()}
                   >
                     <Image className="h-4 w-4" />
@@ -1217,18 +1258,13 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
                     size="sm"
                     variant="destructive"
                     className="h-8 w-8 p-0"
+                    aria-label="Gỡ ảnh chứng từ"
+                    disabled={isProcessing}
                     onClick={handleRemoveImage}
                   >
                     <X className="h-4 w-4" />
                   </Button>
                 </div>
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  accept="image/*"
-                  className="hidden"
-                  onChange={handleFileSelect}
-                />
                 <div className="p-2 bg-gray-50 border-t">
                   <p className="text-xs text-gray-600 truncate">
                     {receiptImage?.name}
@@ -1316,7 +1352,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
           </div>
 
           {submitError && <p role="alert" className="text-sm text-destructive">{submitError}</p>}
-          <DialogFooter>
+          <DialogFooter className="max-sm:group-has-[[data-bank-status]]/record:sticky bottom-0 z-10 max-sm:group-has-[[data-bank-status]]/record:flex-row max-sm:group-has-[[data-bank-status]]/record:gap-2 bg-background max-sm:group-has-[[data-bank-status]]/record:py-2 max-sm:group-has-[[data-bank-status]]/record:[&>button]:min-h-11">
             <Button
               type="button"
               variant="outline"
@@ -1344,27 +1380,28 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
 
       {/* Thu trùng: hoá đơn vừa được thu cùng số tiền trong 30 phút. */}
       <AlertDialog
-        open={!!duplicateAsk}
+        open={asking}
         onOpenChange={(v) => {
           if (!v) setDuplicateAsk(null);
         }}
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Có thể đang thu trùng</AlertDialogTitle>
+            <AlertDialogTitle>{duplicateAsk?.tender ? 'Kiểm tra số tiền khách đưa' : 'Có thể đang thu trùng'}</AlertDialogTitle>
             <AlertDialogDescription>{duplicateAsk?.question}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Không thu</AlertDialogCancel>
+            <AlertDialogCancel>{duplicateAsk?.tender ? 'Sửa lại' : 'Không thu'}</AlertDialogCancel>
             <AlertDialogAction
               onClick={() => {
-                if (!duplicateAsk) return;
-                duplicateAckRef.current = duplicateAsk.fingerprint;
+                if (!asking || !duplicateAsk) return;
+                if (duplicateAsk.tender) amountAckRef.current = duplicateAsk.fingerprint;
+                else duplicateAckRef.current = duplicateAsk.fingerprint;
                 setDuplicateAsk(null);
                 void handleSubmit(onSubmit, onInvalid)();
               }}
             >
-              Vẫn thu tiếp
+              {duplicateAsk?.tender ? `Đúng, khách đưa ${duplicateAsk.tender}` : 'Vẫn thu tiếp'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -53,7 +53,7 @@ function Heatmap({ member }: { member: StaffReportMember }) {
   );
 }
 
-function ReviewBox({ member, from, to }: { member: StaffReportMember; from: string; to: string }) {
+function ReviewBox({ member, from, to, organizationId }: { organizationId: string; member: StaffReportMember; from: string; to: string }) {
   const save = useSaveStaffReview();
   const [rating, setRating] = useState<"A" | "B" | "C" | null>(member.review?.rating ?? null);
   const [note, setNote] = useState(member.review?.note ?? "");
@@ -64,7 +64,7 @@ function ReviewBox({ member, from, to }: { member: StaffReportMember; from: stri
   const noteId = `review-note-${member.user.id}`;
   const submit = async () => {
     try {
-      await save.mutateAsync({ userId: member.user.id, from, to, rating, note });
+      await save.mutateAsync({ organizationId, userId: member.user.id, from, to, rating, note });
       toast.success(`Đã lưu nhận xét cho ${member.user.name}`);
     } catch (error) {
       toast.error(actionErrorMessage(error, "Chưa lưu được nhận xét"));
@@ -309,7 +309,7 @@ export default function StaffReportPage() {
             <Card label="Nhận xét và xếp loại tay">
               <CardTitle right="chỉ chủ thấy · không ảnh hưởng lương">Nhận xét & xếp loại</CardTitle>
               <div className="grid gap-2 lg:grid-cols-2">
-                {members.map((member) => <ReviewBox key={member.user.id} member={member} from={query.data.from} to={query.data.to} />)}
+                {members.map((member) => <ReviewBox key={query.data.organization_id + member.user.id} organizationId={query.data.organization_id} member={member} from={query.data.from} to={query.data.to} />)}
               </div>
             </Card>
 

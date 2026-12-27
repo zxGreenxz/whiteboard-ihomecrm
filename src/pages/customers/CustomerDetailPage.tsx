@@ -1,4 +1,6 @@
-import { useState, lazy, Suspense } from 'react';
+import { customerDisplayDate as formatDate } from '@/lib/customerDisplayDate';
+import { useState, Suspense } from 'react';
+import { lazyPhonePage } from '@/lib/lazyWithRetry';
 import { useNavigate, useParams } from 'react-router-dom';
 import {useCustomerDetailContracts} from '@/hooks/useCustomerDetailContracts';
 import { usePhoneViewport } from '@/hooks/use-mobile';
@@ -42,7 +44,7 @@ import { useVehicles } from '@/hooks/useVehicles';
 import type { VehicleWithRelations } from '@/types/vehicle';
 import DeleteCustomerDialog from '@/components/customers/DeleteCustomerDialog';
 
-const CustomerDetailMobilePage = lazy(() => import('./CustomerDetailMobilePage'));
+const CustomerDetailMobilePage = lazyPhonePage(() => import('./CustomerDetailMobilePage'));
 
 const VEHICLE_TYPE_LABELS: Record<string, string> = {
   MOTORBIKE: 'Xe máy',
@@ -51,15 +53,6 @@ const VEHICLE_TYPE_LABELS: Record<string, string> = {
   ELECTRIC_BIKE: 'Xe điện',
   OTHER: 'Khác',
 };
-
-function formatDate(dateStr: string | null | undefined): string {
-  if (!dateStr) return '—';
-  try {
-    return new Date(dateStr).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
-  } catch {
-    return '—';
-  }
-}
 
 function formatCurrency(amount: number | null | undefined): string {
   if (amount == null) return '—';

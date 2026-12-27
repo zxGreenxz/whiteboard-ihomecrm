@@ -1,6 +1,6 @@
 import { QueryRegion } from "@/components/errors/QueryRegion";
 import { InlineSkeleton, LoadingState } from "@/components/loading/LoadingState";
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { ArrowLeft, Plus } from "lucide-react";
 import "@/styles/mobileApp.css";
@@ -9,7 +9,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { usePersistedState } from "@/hooks/usePersistedState";
 import { useMyPermissions } from "@/hooks/useMyPermissions";
 import { canUse } from "@/lib/permissionPages";
-import { useApproveVoucher } from "@/hooks/income-expenses/statusMutations";
+import { useHopPhieu } from "@/components/thu-chi/useHopPhieu";
 import {
   useHeldDeposits,
   useHeldDepositSummary,
@@ -21,6 +21,7 @@ import { useReservationHoldDeadlines } from "@/hooks/useReservationHoldDeadlines
 import { CreateDepositDialog } from "@/components/deposits/CreateDepositDialog";
 import { RoomReservationPanel } from "@/components/deposits/RoomReservationPanel";
 import { RoomSaleLocksPanel } from "@/components/deposits/RoomSaleLocksPanel";
+import { useOnlyRoom } from "@/components/deposits/useOnlyRoom";
 import {
   HoldDeadlineDialog,
   type HoldDeadlineTarget,
@@ -33,7 +34,7 @@ import { formatCurrency } from "@/lib/utils";
 import { formatISODateVN, formatISODayMonth, vnTodayISO } from "@/lib/vnDate";
 import {
   buildDepositWorkQueue,
-  countTasks, summarizeOpenHolds,
+  countTasks, summarizeOpenHolds, tasksOfRoom,
   formatMoneyShort,
   type DepositTask,
   type DepositTaskTone,
@@ -41,6 +42,9 @@ import {
 import { ReservationSettlementDialog } from "@/components/deposits/ReservationSettlementDialog";
 import { ReservationPendingRefundList } from "@/components/deposits/ReservationPendingRefundList";
 import { DepositRefundMobilePanel } from "./DepositRefundMobilePanel";
+import { useCanManageReceivingCashbooks } from "@/hooks/useCanManageReceivingCashbooks";
+
+const DepositDebtPanel = lazy(() => import("@/components/deposits/DepositDebtPanel").then(module => ({ default: module.DepositDebtPanel })));
 
 /**
  * Quản lý Cọc — màn hình app full-screen trên điện thoại (bản 2b của handoff
@@ -48,15 +52,15 @@ import { DepositRefundMobilePanel } from "./DepositRefundMobilePanel";
  * (`buildDepositWorkQueue`) nên hai màn không thể nói hai chuyện khác nhau về
  * việc nào đang gấp.
  *
- * Không có thanh tab dưới: điều hướng bằng hai pill "Cần xử lý" / "Sổ cọc",
- * đúng bản vẽ. Chạm một thẻ mở bảng thao tác trượt lên.
+ * Không có thanh tab dưới: điều hướng bằng pill "Cần xử lý" / "Sổ cọc" (chủ công ty
+ * có thêm "Nợ Tâm"), đúng bản vẽ. Chạm một thẻ mở bảng thao tác trượt lên.
  *
  * Nút + mở CHÍNH `CreateDepositDialog` của desktop thay vì dựng lại form trong
  * màn — form đó là nơi duy nhất biết luật tạo phiếu cọc (khoá giữ phòng, sổ quỹ
  * bắt buộc, thưởng Sale). Dựng bản thứ hai cho mobile là tạo ra hai luật.
  */
 
-type MobileView = "work" | "ledger";
+type MobileView = "work" | "ledger" | "debt";
 type LedgerFilter = "ALL" | "SHORT" | "HOLD";
 
 const TONE_CLASS: Record<DepositTaskTone, string> = {
@@ -125,13 +129,17 @@ export default function DepositsMobilePage() {
   const { data: perms } = useMyPermissions();
   const canCreate = canUse(perms, "deposits", "create");
   const canConvert = canUse(perms, "deposits", "convert");
-  const canApprove = canUse(perms, "deposits", "edit");
+  const canReceive = canUse(perms, "deposits", "edit");
 
-  const [view, setView] = usePersistedState<MobileView>("flt:deposits:mview", "work");
+  // Nợ Tâm: chỉ chủ công ty xem (cùng cờ với sổ nhận tiền); máy chủ tự kiểm lại.
+  const { allowed: canSeeDebt } = useCanManageReceivingCashbooks();
+  const [savedView, setView] = usePersistedState<MobileView>("flt:deposits:mview", "work");
+  const view = savedView === "debt" && !canSeeDebt ? "work" : savedView;
   const [ledgerFilter, setLedgerFilter] = usePersistedState<LedgerFilter>(
     "flt:deposits:mfilter",
     "ALL",
   );
+  const onlyRoom = useOnlyRoom();
   const [openTaskKey, setOpenTaskKey] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
   const [contractOpen, setContractOpen] = useState(false);
@@ -139,7 +147,8 @@ export default function DepositsMobilePage() {
   const [deadlineTarget, setDeadlineTarget] = useState<HoldDeadlineTarget | null>(null);
   const [settlementVoucherId, setSettlementVoucherId] = useState<string | null>(null);
 
-  const approveVoucher = useApproveVoucher();
+  // Phiếu thu cọc đang Chờ thu: đúng hộp của trang Thu chi (chọn sổ, bấm Thu là tiền vào sổ).
+  const { chi: moHopThu, hop: hopThu } = useHopPhieu();
   const heldDepositsQuery = useHeldDeposits();
   const { data: held = [], isLoading: heldLoading } = heldDepositsQuery;
   const reservationDepositsQuery = useReservationDeposits();
@@ -173,6 +182,7 @@ export default function DepositsMobilePage() {
     [held, reservations, holdTerms],
   );
   const todoCount = countTasks(groups)+openHolds.count;
+  const shownGroups = onlyRoom.id ? tasksOfRoom(groups, onlyRoom.id) : groups;
 
   const openTask = useMemo(() => {
     if (!openTaskKey) return null;
@@ -232,15 +242,10 @@ export default function DepositsMobilePage() {
     closeSheet();
   };
 
-  const handleApprove = (task: DepositTask) => {
-    if (!task.voucherId || task.approvalVersion === null) return;
-    // Kèm phiên bản đang xem: phiếu vừa bị sửa ⇒ máy chủ trả 40001, không duyệt nhầm.
-    approveVoucher.mutate({ id: task.voucherId, expectedApprovalVersion: task.approvalVersion }, {
-      onSettled: () => {
-        queryClient.invalidateQueries({ queryKey: ["reservation-deposits"] });
-        closeSheet();
-      },
-    });
+  const handleReceive = (task: DepositTask) => {
+    if (!task.voucherId) return;
+    moHopThu({ id: task.voucherId });
+    closeSheet();
   };
 
   const loading = heldLoading || resvLoading;
@@ -254,7 +259,7 @@ export default function DepositsMobilePage() {
               <ArrowLeft />
             </button>
             <div className="mtitle">
-              <h1>{view === "work" ? "Quản lý Cọc" : "Sổ cọc"}</h1>
+              <h1>{view === "work" ? "Quản lý Cọc" : view === "debt" ? "Nợ Tâm" : "Sổ cọc"}</h1>
               <p>
                 {heldDepositSummaryQuery.isError || reservationDepositsQuery.isError
                   ? "Chưa tải được số liệu cọc"
@@ -280,14 +285,15 @@ export default function DepositsMobilePage() {
           </div>
 
           <div className="mbody dp-body" style={{ display: "flex", flexDirection: "column", gap: 11 }}>
-            <DepositRefundMobilePanel />
-            <RoomSaleLocksPanel enabled={view === 'work'} />
-            <RoomReservationPanel enabled={view === 'work'} rows={reservations} balances={held}
+            {onlyRoom.bar ?? <DepositRefundMobilePanel />}
+            <RoomSaleLocksPanel enabled={view === 'work'} roomId={onlyRoom.id ?? undefined} />
+            <RoomReservationPanel roomId={onlyRoom.id ?? undefined} enabled={view === 'work'} rows={reservations} balances={held}
               onContract={canConvert?(buildingId,roomId)=>{setPrefill({buildingId,roomId});setContractOpen(true);}:undefined}
-              onApprove={canApprove?v=>approveVoucher.mutate({id:v.id,expectedApprovalVersion:v.approval_version}):undefined}/>
+              onReceive={canReceive?v=>moHopThu({id:v.id}):undefined}/>
             {/* Màn tiền: dải KPI cộng từ nhiều nguồn nên vẫn chờ đủ nguồn (thiếu một nguồn
                 không được thành số 0); lúc chờ là khối xám dạng thẻ (chủ chốt 02/10/2026). */}
             <QueryRegion label="cọc và kỳ hạn xử lý" queries={[heldDepositsQuery, reservationDepositsQuery, heldDepositSummaryQuery, refundForfeitSummaryQuery, reservationDepositSettlementSummaryQuery, reservationHoldDeadlinesQuery]} skeleton="list" rows={5}>
+            {!onlyRoom.id && <>
             {/* Dải KPI — số viết tắt để lọt một dòng trên máy hẹp; số chính xác
                 nằm ở bảng thao tác và ở desktop. */}
             <div className="dp-kpi">
@@ -355,18 +361,28 @@ export default function DepositsMobilePage() {
               >
                 Sổ cọc · {held.filter((r) => r.state !== "FULL").length + reservations.length}
               </button>
+              {canSeeDebt && (
+                <button type="button" className={view === "debt" ? "on" : ""} onClick={() => setView("debt")}>
+                  Nợ Tâm
+                </button>
+              )}
             </div>
+            </>}
+
+            {view === "debt" && (
+              <Suspense fallback={<LoadingState label="nợ Tâm theo toà" variant="table" rows={6} />}><DepositDebtPanel /></Suspense>
+            )}
 
             {view === "work" && (
               <>
                 {loading && <LoadingState label="hàng đợi" variant="list" rows={4} />}
-                {!loading && groups.length === 0 && (
+                {!loading && !onlyRoom.id && groups.length === 0 && (
                   <div className="dp-clear">
                     <b>Hết việc cần xử lý hôm nay</b>
                     <span>Mở sổ cọc để xem toàn bộ bản ghi</span>
                   </div>
                 )}
-                {groups.map((g) => (
+                {shownGroups.map((g) => (
                   <div key={g.kind} style={{ display: "contents" }}>
                     <div className={`dp-sec ${TONE_CLASS[g.tone]}`}>
                       <span>
@@ -487,7 +503,7 @@ export default function DepositsMobilePage() {
                 cột của layout hai cột — khung bị bóp còn ~200px, tiêu đề bị cắt,
                 dải KPI ba ô dính vào nhau. Đã đo trên ptcrm.vercel.app/deposits. */}
             </QueryRegion>
-            <ReservationPendingRefundList />
+            {!onlyRoom.id && <ReservationPendingRefundList />}
           </div>
 
           {/* Bảng thao tác — chạm thẻ để mở */}
@@ -581,14 +597,9 @@ export default function DepositsMobilePage() {
                       Mở hợp đồng
                     </Link>
                   )}
-                  {openTask.kind === "PENDING_APPROVAL" && canApprove && openTask.voucherId && (
-                    <button
-                      type="button"
-                      className="primary"
-                      disabled={approveVoucher.isPending}
-                      onClick={() => handleApprove(openTask)}
-                    >
-                      {approveVoucher.isPending ? "Đang duyệt…" : "Duyệt"}
+                  {openTask.kind === "PENDING_APPROVAL" && canReceive && openTask.voucherId && (
+                    <button type="button" className="primary" onClick={() => handleReceive(openTask)}>
+                      Thu tiền
                     </button>
                   )}
                   {(openTask.kind === "HOLD_READY" || openTask.kind === "HOLD_OVERDUE") &&
@@ -613,6 +624,7 @@ export default function DepositsMobilePage() {
       </div>
 
       <CreateDepositDialog open={createOpen} onOpenChange={setCreateOpen} />
+      {hopThu}
       <ReservationSettlementDialog voucherId={settlementVoucherId} open={!!settlementVoucherId} onOpenChange={(next) => !next && setSettlementVoucherId(null)} />
       <HoldDeadlineDialog
         target={deadlineTarget && canUse(perms, "deposits", "edit", deadlineTarget.buildingId) ? deadlineTarget : null}

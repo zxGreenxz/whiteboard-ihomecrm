@@ -36,28 +36,31 @@
     "Sau restore, chạy hàm ensure_raw_partitions của Network Center để tạo partition ngày; baseline cố ý KHÔNG chứa chúng.",
     "Baseline chỉ là ĐIỂM BẮT ĐẦU: apply tiếp các forward migration có version > cutoff trong migration-policy.json."
   ],
-  "status": "TESTED trên Postgres trần — chờ xác minh trên Supabase project để lên verified",
+  "status": "Verified application schema restore on Supabase TEST in isolated namespaces",
   "knownIssues": [
-    "Chưa restore thử trên Supabase project thật — xem whyNotVerifiedYet."
+    "Data, production ACLs and platform-managed objects require separate verification."
   ],
   "restoreDrill": {
-    "date": "2026-08-06",
-    "target": "PostgreSQL 17.10 local (Postgres TRẦN, không phải Supabase project)",
+    "date": "2026-12-20",
+    "target": "Supabase ihomecrm-test",
+    "project": "hzulujxgonszuleqticb",
+    "version": "170006",
+    "sha256": "349d9ec723e494c14b1bc4316bbc7769f8b2b99a0ae88208a02d866d43fa4248",
+    "rolesSha256": "a66bc5a150444a9cbb0b6c63b2ad4b9a728bc07cb29cf245fb3b8ee3c89b9268",
+    "scope": "Application schemas in isolated namespaces, existing Supabase Auth and extensions, transactional roles, no publication or platform event trigger changes",
     "result": {
-      "tablesRestored": 303,
-      "tablesInPublicSchema": 312,
-      "functionsRestored": 948,
-      "policiesRestored": 803,
+      "tablesRestored": 439,
+      "tablesInPublicSchema": 316,
+      "functionsRestored": 1197,
+      "policiesRestored": 1193,
+      "viewsRestored": 14,
+      "indexesRestored": 986,
+      "triggersRestored": 493,
       "runtimePartitionsLeaked": 0
     },
     "errors": {
-      "total": 817,
-      "schema auth does not exist": 277,
-      "role riêng của dự án chưa tồn tại (openclaw_*, ie_canonical_writer)": 252,
-      "schema extensions does not exist": 20,
-      "khác": 268
+      "total": 0
     },
-    "interpretation": "Toàn bộ lỗi đều do target là Postgres TRẦN: thiếu schema auth/extensions của Supabase và thiếu các role do migration trước tạo. Trên một Supabase project mới, những thứ đó có sẵn. Điểm quan trọng nhất ĐÃ ĐẠT: 0 partition runtime rò rỉ vào baseline.",
-    "whyNotVerifiedYet": "Chưa restore vào một Supabase project thật (cần tạo project mới — tốn quota/chi phí). Cho tới lúc đó, đây là bằng chứng MẠNH nhưng chưa đầy đủ."
+    "rollbackVerified": true
   }
 }

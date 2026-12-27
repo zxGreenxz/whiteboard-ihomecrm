@@ -1,4 +1,5 @@
-import { useState, useMemo, useEffect, useCallback, lazy, Suspense } from "react";
+import { useState, useMemo, useEffect, useCallback, Suspense } from "react";
+import { lazyPhonePage } from "@/lib/lazyWithRetry";
 import { usePhoneViewport } from "@/hooks/use-mobile";
 import MainLayout from "@/components/layout/MainLayout";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -425,7 +426,7 @@ const BuildingMapDesktop = () => {
   );
 };
 
-const BuildingMapMobilePage = lazy(() => import("./BuildingMapMobilePage"));
+const BuildingMapMobilePage = lazyPhonePage(() => import("./BuildingMapMobilePage"));
 
 export default function BuildingMapPage() {
   const isPhone = usePhoneViewport();

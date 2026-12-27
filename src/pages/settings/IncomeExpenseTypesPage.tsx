@@ -220,7 +220,7 @@ export default function IncomeExpenseTypesPage() {
 
         {/* Type Form Dialog */}
         <Dialog open={isFormOpen && canManage} onOpenChange={handleFormClose}>
-          <DialogContent aria-describedby={undefined} className="sm:max-w-[480px]">
+          <DialogContent aria-describedby={undefined} className="sm:max-w-[480px] max-md:max-h-[92dvh] max-md:overflow-y-auto">
             <DialogHeader>
               <DialogTitle>
                 {isEditing ? 'Sửa loại thu chi' : 'Thêm loại thu chi'}

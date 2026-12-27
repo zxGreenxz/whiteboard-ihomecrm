@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { uploadFile } from '@/lib/storage';
 import {cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {afterEach,expect,it,vi} from 'vitest';
 const io=vi.hoisted(()=>({save:vi.fn(),sourceError:false,retry:vi.fn(),meters:[{meter_id:'m1',meter_code:'M1',meter_name:'Điện P1',room_name:'P1',meter_type_value:'ELECTRICITY',last_reading:5,last_reading_date:null}]}));
@@ -13,6 +14,7 @@ vi.mock('@/components/ui/select',()=>({Select:(p:{children:React.ReactNode;value
 import MeterReadingForm from '../MeterReadingForm';
 import {FinancialWorkflowError,RepeatableWriteUnknownError} from '@/lib/financialWorkflow';
 import {MeterReadingsRejectedError} from '@/lib/meterReadingRpc';
+import {formatISODateVN,vnTodayISO} from '@/lib/vnDate';
 vi.stubGlobal('ResizeObserver',class {observe(){}unobserve(){}disconnect(){}});
 afterEach(()=>{cleanup();vi.resetAllMocks();io.sourceError=false;});
 const reading={id:'r1',meter_id:'m1',building_id:'b1',room_id:'r1',meter_type:'ELECTRICITY',current_reading:10,previous_reading:5,reading_date:'2026-09-30',settlement_month:'2026-09'} as never;
@@ -38,4 +40,49 @@ it('tháng đã có chỉ số: hàm ghi từ chối cả lô ⇒ form nêu lỗ
   expect(screen.getAllByText(/P1 \(M1\): đã có chỉ số tháng này \(140\); mở dòng đó để sửa/).length).toBeGreaterThanOrEqual(2);
   // Từ chối đã xác nhận: không khoá form như kết quả chưa rõ, sửa xong lưu lại được.
   fireEvent.click(screen.getByRole('button',{name:'Lưu'}));await waitFor(()=>expect(io.save).toHaveBeenCalledTimes(2));
+});
+
+it('chờ ảnh công tơ trước khi lưu, đóng form thì huỷ lần tải đang dở', async () => {
+  const props = { onOpenChange: vi.fn(), reading };
+  const { rerender } = render(<MeterReadingForm {...props} open />);
+  let signal: AbortSignal | undefined;
+  vi.mocked(uploadFile).mockImplementationOnce((_bucket, _key, _file, options) => {
+    signal = options?.resilient?.signal;
+    return new Promise<string>((_resolve, reject) => {
+      signal?.addEventListener('abort', () => reject(new DOMException('Đã huỷ', 'AbortError')));
+    });
+  });
+  const picker = screen.getByLabelText(/Chọn ảnh công tơ/) as HTMLInputElement;
+  expect(picker.tabIndex).toBe(0);
+  expect(picker.classList.contains('hidden')).toBe(false);
+  fireEvent.change(picker, {
+    target: { files: [new File(['ảnh'], 'test.jpg', { type: 'image/jpeg' })] },
+  });
+  await screen.findByText('Đang chuẩn bị ảnh…');
+  const save = screen.getByRole('button', { name: 'Lưu' }) as HTMLButtonElement;
+  expect(save.disabled).toBe(true);
+  fireEvent.submit(save.form!);
+  expect(signal?.aborted).toBe(false);
+  rerender(<MeterReadingForm {...props} open={false} />);
+  await waitFor(() => expect(signal?.aborted).toBe(true));
+  expect(io.save).not.toHaveBeenCalled();
+});
+
+it('mở từ Bảng chính: chọn sẵn toà, tháng, loại công tơ và ngày chốt; đổi tháng thì ngày chốt theo tháng đó', async () => {
+  render(<MeterReadingForm open onOpenChange={vi.fn()} reading={null} start={{ buildingId: 'b1', month: '2026-11', day: '2026-11-30', type: 'WATER' }} />);
+  expect(screen.getAllByRole('combobox').map((box) => (box as HTMLSelectElement).value)).toEqual(expect.arrayContaining(['b1', 'WATER']));
+  const month = screen.getByLabelText('Tháng chốt *') as HTMLInputElement, day = screen.getByLabelText('Ngày chốt *') as HTMLInputElement;
+  expect([month.value, day.value]).toEqual(['2026-11', '30/11/2026']);
+  fireEvent.change(month, { target: { value: '2027-01' } });
+  await waitFor(() => expect(day.value).toBe('31/01/2027'));
+});
+
+it('đổi tháng chốt rồi đổi về tháng này: ngày chốt lại là hôm nay, không phải cuối tháng', async () => {
+  const today = vnTodayISO();
+  render(<MeterReadingForm open onOpenChange={vi.fn()} reading={null} />);
+  const month = screen.getByLabelText('Tháng chốt *'), day = screen.getByLabelText('Ngày chốt *') as HTMLInputElement;
+  fireEvent.change(month, { target: { value: '2026-02' } });
+  await waitFor(() => expect(day.value).toBe('28/02/2026'));
+  fireEvent.change(month, { target: { value: today.slice(0, 7) } });
+  await waitFor(() => expect(day.value).toBe(formatISODateVN(today)));
 });

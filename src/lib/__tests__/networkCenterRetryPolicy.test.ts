@@ -76,6 +76,10 @@ vi.mock("@tanstack/react-query", () => {
   };
   return {
     useQueryClient: () => ({ invalidateQueries: vi.fn(async () => undefined) }),
+    useQueries: ({ queries, combine }: {
+      queries: Record<string, unknown>[];
+      combine?: (rows: never[]) => unknown;
+    }) => combine ? combine([]) : queries.map(capture),
     useQuery: capture,
     useInfiniteQuery: capture,
     useMutation: () => ({ isPending: false, mutateAsync: vi.fn() }),
@@ -154,13 +158,11 @@ describe("Network Center — trần thử lại", () => {
 
   it("mọi query Network Center đều khai trần thử lại, không rơi về mặc định toàn cục", () => {
     useNetworkCenter("building-a");
-    expect(spies.queryOptions.length).toBeGreaterThanOrEqual(4);
+    expect(spies.queryOptions).toHaveLength(6);
     for (const options of spies.queryOptions) {
       expect(options.retry).toBeDefined();
     }
-    // Thứ tự khai báo trong hook: fleet, building, activeCommand, aruba.
-    const [fleet, building, , aruba] = spies.queryOptions;
-    for (const options of [fleet, building, aruba]) {
+    for (const options of spies.queryOptions) {
       expect(options.retry).toBe(shouldRetryNetworkCenterQuery);
       expect(options.retryOnMount).toBe(false);
     }

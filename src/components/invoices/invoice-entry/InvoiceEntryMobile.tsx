@@ -215,7 +215,10 @@ export function InvoiceEntryMobile(props: InvoiceEntryProps) {
                 </label>
               </div>
               <div className="ien-note">
-                {pricing.sourceLabel ?? (pricing.hasContractServices ? 'Đơn giá HĐ' : 'Đơn giá toà')}: nước {pricing.waterApplicable ? `${formatVnd(pricing.water)}đ/người` : 'HĐ không đăng ký'} · PDV {pricing.pdvApplicable ? `${formatVnd(pricing.pdv)}đ/phòng` : 'HĐ không đăng ký'}
+                {pricing.sourceLabel ?? (pricing.hasContractServices ? 'Đơn giá HĐ' : 'Đơn giá toà')}: nước {pricing.waterApplicable ? `${formatVnd(pricing.water)}đ/người` : 'HĐ không đăng ký'}
+                {pricing.serviceFeePriceLabel === undefined
+                  ? ` · PDV ${pricing.pdvApplicable ? `${formatVnd(pricing.pdv)}đ/phòng` : 'HĐ không đăng ký'}`
+                  : pricing.serviceFeePriceLabel && ` · ${pricing.serviceFeePriceLabel}`}
               </div>
             </div>
 

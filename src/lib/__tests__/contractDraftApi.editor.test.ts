@@ -41,3 +41,18 @@ it('refuses a customer-only schedule at the financial save boundary', async () =
     draftId: id, requestId: id })).rejects.toBeInstanceOf(z.ZodError);
   expect(mocks.rpc).not.toHaveBeenCalled();
 });
+
+it.each([
+  ['có danh sách', [{ asset_id: null, name: 'Tủ lạnh', quantity: 1, unit: 'cái', condition: 'GOOD' as const, note: '' }]],
+  ['danh sách trống', []],
+  ['chưa biết danh sách', undefined],
+])('gửi tài sản của bản nháp đúng như đang có: %s', async (_name, assets) => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  const payload = { ...emptyContractDraftPayload(), ...(assets ? { assets } : {}) };
+  mocks.rpc.mockReset().mockResolvedValueOnce({ data: { id, organization_id: id, building_id: id, room_id: null, payload, template_id: null, revision: 1,
+    created_by: id, created_at: '2026-12-25T00:00:00Z', updated_at: '2026-12-25T00:00:00Z', documents: [] }, error: null });
+  const saved = await saveContractDraft({ organizationId: id, buildingId: id, payload, templateId: null, draftId: id, requestId: id });
+  const sent = mocks.rpc.mock.calls[0][1].p_payload;
+  if (assets) expect(sent.assets).toEqual(assets); else expect(sent).not.toHaveProperty('assets');
+  expect(saved.payload.assets).toEqual(assets);
+});

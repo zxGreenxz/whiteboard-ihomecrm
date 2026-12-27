@@ -8,7 +8,7 @@ const labels: Record<string, string> = {
   total_amount: 'Số tiền hoa hồng', amount: 'Số tiền', gross: 'Hoa hồng trước khấu trừ', net: 'Thực chi', withheld: 'Khấu trừ hỗ trợ',
   rent_price: 'Giá thuê', start_date: 'Ngày bắt đầu', end_date: 'Ngày kết thúc', voucher_date: 'Ngày phiếu',
   rate_percent: 'Tỷ lệ cấu hình', default_amount: 'Tiền theo cấu hình', submitted_amount: 'Tiền đề nghị',
-  approval_status: 'Trạng thái duyệt', status: 'Trạng thái', payer_name: 'Người nộp/nhận', recipient_name: 'Người nhận',
+  approval_status: 'Trạng thái phiếu', status: 'Trạng thái', payer_name: 'Người nộp/nhận', recipient_name: 'Người nhận',
   posting_status: 'Trạng thái ghi sổ', contract_number: 'Hợp đồng',
   receive_bank_account: 'Tài khoản nhận', receive_bank_name: 'Ngân hàng nhận', notes: 'Ghi chú', name: 'Tên phiếu',
   account_name: 'Sổ quỹ', manager_name: 'Quản lý nhận hoa hồng', room_name: 'Phòng', building_name: 'Tòa nhà',
@@ -17,7 +17,7 @@ const labels: Record<string, string> = {
   unit_price: 'Đơn giá', quantity: 'Số lượng', gross_amount: 'Hoa hồng trước khấu trừ', withheld_amount: 'Khấu trừ hỗ trợ', net_amount: 'Thực chi',
 };
 const money = new Set(['total_amount', 'amount', 'gross', 'net', 'withheld', 'rent_price', 'default_amount', 'submitted_amount', 'unit_price', 'gross_amount', 'withheld_amount', 'net_amount']);
-const statuses: Record<string, string> = {UNAPPROVED:'Chờ duyệt', APPROVED:'Đã duyệt', CANCELLED:'Đã hủy', ACTIVE:'Đang hiệu lực',UNPOSTED:'Chưa ghi sổ',POSTED:'Đã ghi sổ',REVERSED:'Đã hoàn tác ghi sổ',NOT_APPLICABLE:'Không ghi sổ quỹ'};
+const statuses: Record<string, string> = {UNAPPROVED:'Chưa ghi nhận', APPROVED:'Đã ghi nhận', CANCELLED:'Đã hủy', ACTIVE:'Đang hiệu lực',UNPOSTED:'Chưa ghi sổ',POSTED:'Đã ghi sổ',REVERSED:'Đã hoàn tác ghi sổ',NOT_APPLICABLE:'Không ghi sổ quỹ'};
 
 function valueText(key: string, value: unknown): string {
   if (value === null || value === undefined) return 'Chưa có';

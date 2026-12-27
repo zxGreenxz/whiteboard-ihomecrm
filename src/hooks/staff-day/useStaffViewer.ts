@@ -6,7 +6,9 @@ import { useIsSuperAdmin } from "@/hooks/useIsAdmin";
 export function useStaffViewer() {
   const owner = useIsCompanyOwner();
   const admin = useIsSuperAdmin();
-  const canView = owner.data === true || admin.data === true;
+  // Cờ chủ công ty nằm trong khoá truy vấn của Hôm nay: chưa biết thì chưa mở, kẻo người vừa là siêu quản trị vừa là chủ
+  // tải trọn một lượt theo vai siêu quản trị rồi tải lại theo vai chủ.
+  const canView = owner.data === true || (!owner.isLoading && admin.data === true);
   return {
     canView,
     isOwner: owner.data === true,

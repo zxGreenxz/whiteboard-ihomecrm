@@ -3,6 +3,7 @@ import { join, relative, sep } from "node:path";
 import { describe, expect, it } from "vitest";
 import ts from "typescript";
 import { PENDING_STRATEGIES, pendingStrategyOf, type PendingStrategy } from "@/lib/pendingStrategies";
+import { PENDING_SWEEP_SOURCES } from "@/lib/pendingSweep";
 
 // Gate chống tái phát: mọi nơi dựng bộ chống ghi trùng bền phải dùng một namespace đã khai trong sổ chiến
 // lược. Namespace mới chưa khai là đỏ: người thêm phải quyết nơi đó đối chiếu với máy chủ bằng cách nào
@@ -22,9 +23,7 @@ const DYNAMIC_SITES: Record<string, { calls: number; namespaces: string[] }> = {
   },
 };
 /** Nơi dựng thẳng `FinancialWorkflowGuard` với phạm vi tự viết, ngoài nhà máy `persistentFinancialWorkflow`. */
-const DIRECT_GUARD_SITES: Record<string, string[]> = {
-  "src/lib/luckyDrawApi.ts": ["lucky-public-draw"],
-};
+const DIRECT_GUARD_SITES: Record<string, string[]> = {};
 /** Nhà máy `persistentFinancialWorkflow`: nơi định nghĩa, không phải nơi dùng. */
 const DEFINITION_FILES = new Set(["src/lib/persistentFinancialWorkflow.ts", "src/lib/legacyPendingExit.ts"]);
 
@@ -181,7 +180,9 @@ describe("sổ chiến lược đối chiếu", () => {
   });
 
   it("sổ không giữ dòng nào mà mã nguồn không còn dùng", () => {
-    expect(Object.keys(PENDING_STRATEGIES).filter((namespace) => !scan.used.has(namespace))).toEqual([]);
+    // Thao tác đã gỡ nút vẫn được giữ dòng khi quét nền còn đọc dấu cũ của nó.
+    const quetNen = new Set(PENDING_SWEEP_SOURCES.flatMap((source) => [...source.namespaces]));
+    expect(Object.keys(PENDING_STRATEGIES).filter((namespace) => !scan.used.has(namespace) && !quetNen.has(namespace))).toEqual([]);
   });
 
   it("nơi không viết thẳng namespace, hoặc dựng guard trực tiếp, phải được khai tên ở đầu tệp này", () => {
@@ -276,9 +277,9 @@ describe("bộ quét nơi dùng", () => {
   it("tính cả nơi gỡ dấu bản trước của thao tác ghi lặp lại được (đợt 8)", () => {
     expect(scanPendingUsage(`
       const { forgetLegacyPending } = await import('@/lib/legacyPendingExit');
-      await forgetLegacyPending({ namespace: 'useUpdateLead', businessKey: id }, { organizationId: 'actor-scope' });
+      await forgetLegacyPending({ namespace: 'useUpdateMeterReading', businessKey: id }, { organizationId: 'actor-scope' });
       await forgetLegacyPending(site);
-    `)).toEqual({ literals: ["useUpdateLead"], dynamicCalls: 1, directGuards: 0 });
+    `)).toEqual({ literals: ["useUpdateMeterReading"], dynamicCalls: 1, directGuards: 0 });
   });
 
   it("đếm lời gọi không viết thẳng namespace và guard dựng trực tiếp", () => {

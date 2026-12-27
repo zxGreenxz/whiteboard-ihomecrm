@@ -4,6 +4,8 @@ import { notifyActionError } from '@/lib/actionFeedback';
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
 import { getSessionUser } from "@/lib/authSession";
+import { useOrganization } from "@/contexts/OrganizationContext";
+import { withOrg } from "@/lib/orgPayload";
 import { toast } from "sonner";
 
 export const useJobTypes = () => {
@@ -29,6 +31,7 @@ export const useJobTypes = () => {
 
 export const useCreateJobType = () => {
   const queryClient = useQueryClient();
+  const { selectedOrganizationId } = useOrganization();
 
   return useMutation({
     mutationFn: async (jobType: any) => {
@@ -38,7 +41,7 @@ export const useCreateJobType = () => {
 
       const { data, error } = await supabase
         .from("job_types")
-        .insert({ ...jobType, user_id: user.id })
+        .insert(withOrg({ ...jobType, user_id: user.id }, selectedOrganizationId))
         .select()
         .single();
 

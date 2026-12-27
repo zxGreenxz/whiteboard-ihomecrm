@@ -20,6 +20,9 @@ vi.mock('@/hooks/useDocumentTemplates', () => ({ useDocumentTemplatesByType: () 
   { id: 't-1', name: 'HĐ Hiệp 3K9', file_name: 'hd.docx', file_url: 'tpl/hd.docx', is_default: true, is_active: true },
 ], isLoading: false }) }));
 vi.mock('@/hooks/useContractRentSupport', () => ({ useContractRentSupport: () => ({ data: undefined, isPending: false, isError: false }) }));
+vi.mock('@/hooks/useAssetHandovers', () => ({ useContractAssetHandovers: () => ({
+  data: [], status: 'success', fetchStatus: 'idle', isSuccess: true, isLoading: false, isFetching: false, isError: false, error: null, refetch: vi.fn(),
+}) }));
 vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: {} }) }));
 vi.mock('@/lib/permissionPages', () => ({
   canUse: (_permissions: unknown, page: string, action: string) => page === 'customers' && action === 'print' ? spy.canPrintCustomers : true,

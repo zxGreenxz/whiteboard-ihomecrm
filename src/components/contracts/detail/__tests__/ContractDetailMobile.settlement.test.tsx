@@ -26,16 +26,18 @@ function show(overrides: Partial<ComponentProps<typeof ContractDetailMobile>> = 
   render(<MemoryRouter><ContractDetailMobile contract={contract} services={[]} invoices={[]} history={[]}
     depositVouchers={[]} perms={{}} customers={[]} onBack={noop} onEdit={noop} onPrint={noop} onShowQR={noop}
     onRenew={noop} onTransferRoom={noop} onMoveOut={noop} onTerminate={noop} onDelete={noop}
-    terminationInfo={termination} pendingForfeitCount={0} pendingRefundCount={0} statusLoading={false}
+    terminationInfo={termination} pendingForfeitCount={0} pendingRefundCount={0} pendingRefundVouchers={[]} statusLoading={false}
     sideLoadErrors={[]} {...overrides} /></MemoryRouter>);
   return within(screen.getByRole('region', { name: 'Trạng thái sau trả phòng' }));
 }
 
 it('shows an outstanding refund and the existing pending voucher count', () => {
-  const status = show({ terminationInfo: { ...termination, posted_refund: 0 }, pendingRefundCount: 1 });
+  const status = show({ terminationInfo: { ...termination, posted_refund: 0 }, pendingRefundCount: 1,
+    pendingRefundVouchers: [{ id: 'phieu-hoan', code: 'PC-DEMO' }] });
   expect(status.getByText('Khách đã trả phòng')).toBeTruthy();
   expect(status.getByText(/Chưa hoàn khách.*2\.000/)).toBeTruthy();
-  expect(status.getByText('Phiếu hoàn chờ xử lý (1)')).toBeTruthy();
+  expect(status.getByText('Phiếu trả khách chưa chi (1)')).toBeTruthy();
+  expect(status.getByRole('link', { name: 'Mở phiếu PC-DEMO' }).getAttribute('href')).toBe('/income-expense/voucher/phieu-hoan');
   expect(status.queryByText('Không còn khoản nào treo')).toBeNull();
 });
 it('keeps invoice debt and money to refund in separate visible rows', () => {
@@ -85,6 +87,6 @@ it('does not render a returned-contract status for an active contract', () => {
   render(<MemoryRouter><ContractDetailMobile contract={{ ...contract, status: 'ACTIVE' }} services={[]} invoices={[]}
     history={[]} depositVouchers={[]} perms={{}} customers={[]} onBack={noop} onEdit={noop} onPrint={noop} onShowQR={noop}
     onRenew={noop} onTransferRoom={noop} onMoveOut={noop} onTerminate={noop} onDelete={noop}
-    terminationInfo={termination} pendingForfeitCount={0} pendingRefundCount={0} statusLoading={false} sideLoadErrors={[]} /></MemoryRouter>);
+    terminationInfo={termination} pendingForfeitCount={0} pendingRefundCount={0} pendingRefundVouchers={[]} statusLoading={false} sideLoadErrors={[]} /></MemoryRouter>);
   expect(screen.queryByRole('region', { name: 'Trạng thái sau trả phòng' })).toBeNull();
 });

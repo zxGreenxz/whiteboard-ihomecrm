@@ -123,7 +123,7 @@ import {
  *
  * CHẠY:
  *   cd .e2e-fleet && FLEET_BASE_URL=<preview của commit đang review> \
- *     EXPECTED_SOURCE_SHA=<sha 40 hex> VERCEL_AUTOMATION_BYPASS_SECRET=... \
+ *     EXPECTED_SOURCE_SHA=<sha 40 hex> PREVIEW_AUTOMATION_KEY=... \
  *     FLEET_PASS_CHUNHA=... FLEET_PASS_SYSADMIN=... \
  *     COPILOT_E2E_PIN=<PIN thật của sysadmin trên production> \
  *     FLEET_WORKERS=1 COPILOT_LIVE_MODEL=1 \

@@ -4,7 +4,8 @@
 //   - `truoc`: thân PRODUCTION trước migration — preview core lấy từ baseline (md5 prosrc
 //     ff014d6c…), kiểm độ tươi lấy từ 20260721120000 (b33478e0…) — làm ĐỐI CHỨNG;
 //   - `sau`: cùng thân đó, chốt tháng 7 bằng thuật toán CŨ, rồi áp migration HAI lượt và nạp
-//     định nghĩa SỐNG (lần CREATE cuối trong thư mục migration), chốt tháng 8 bằng thuật toán MỚI.
+//     lần CREATE cuối trong thư mục migration, chốt tháng 8 bằng thuật toán MỚI.
+// Ca riêng nạp thân đang chạy sau các mẩu vá và kiểm cả hai tháng trên cùng dữ liệu.
 // Writer, wrapper, mở chốt, fa_accrual_allocations, lương điều hành… là thân production thật
 // (md5 đối chiếu bên dưới); chỉ phần quyền (_profit_assert_authorized_v2, authorize_v2,
 // can_access_building, is_super_admin) là stub cho qua. Mọi tên, số tiền, id ở đây là giả.
@@ -13,6 +14,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PGlite } from '@electric-sql/pglite';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { thanHamSong } from '../../../scripts/lib/than-ham-song.mjs';
 
 const PATCH = 'supabase/migrations/20261022172459_dau_van_tay_chot_ln_theo_so_tien.sql';
 const PAYOUT_V2 = 'supabase/migrations/20260721120000_profit_payout_reservations_v2.sql';
@@ -80,7 +82,7 @@ function definitionsOf(schema: string, fnName: string): { file: string; sql: str
   return hits;
 }
 
-/** Định nghĩa SỐNG = lần CREATE cuối theo tên file migration. */
+/** Dựng đối chứng trước các mẩu vá bằng lần CREATE cuối. Thân hiện hành lấy bằng thanHamSong. */
 function liveFunctionSql(schema: string, fnName: string): string {
   const hit = definitionsOf(schema, fnName).at(-1);
   if (!hit) throw new Error(`Không tìm thấy định nghĩa ${schema}.${fnName}`);
@@ -415,7 +417,7 @@ beforeAll(async () => {
     `SELECT to_jsonb(pm) AS r FROM public.profit_monthly pm WHERE pm.period_month = $1::date ORDER BY pm.building_id`,
     [JUL])).rows;
 
-  // Lane kiểm idempotency: áp HAI lượt; rồi nạp định nghĩa SỐNG của mọi hàm migration định nghĩa.
+  // Áp hai lượt rồi nạp các CREATE kế tiếp. Kiểm riêng phần vá sau CREATE ở cuối tệp.
   await sau.exec(PATCH_SQL);
   await sau.exec(PATCH_SQL);
   // Các nhà trong bộ kiểm này chưa gom. Nạp đúng wrapper sống cùng lõi mà migration chuyển vào schema riêng.
@@ -838,6 +840,51 @@ describe('(f) dòng chốt bằng thuật toán CŨ ⇒ kết quả y như trư�
       });
     });
   }
+
+  it('đo hai thân đang chạy sau các mẩu vá, lấy tháng ghi nhận tiền thu nợ trước tháng hoá đơn', async () => {
+    await scenario([sau], async () => {
+      // Giữ các đối chứng tháng 7 (v2.1) và tháng 8 (v2.2) vừa chốt bằng thân cũ.
+      // Nạp cả các mẩu vá sau lần CREATE cuối, ngay trên dữ liệu đó.
+      await sau.exec('ALTER TABLE public.income_expenses ADD COLUMN review_state text, ADD COLUMN profit_recognition_month date');
+      for (const name of ['public.profit_unpaid_expense_since_v1', 'public.profit_unpaid_expense_counted_v1',
+        'public.fa_accrual_allocations', 'app_private.current_profit_building_source_hash_v1',
+        'app_private.current_profit_building_source_hash_v2']) {
+        await sau.exec(thanHamSong(name).sql);
+      }
+      expect(await isCurrent(sau, JUL)).toEqual(await isCurrent(truoc, JUL));
+      expect(await isCurrent(sau, AUG)).toEqual(all(true));
+      const invoice = id(9001);
+      await sau.query("INSERT INTO public.invoices(id,billing_month) VALUES ($1,'2026-07')", [invoice]);
+      const { rows } = await sau.query<{ id: string }>(
+        `UPDATE public.income_expenses SET invoice_id = $1
+           WHERE building_id = $2 AND type = 'INCOME' AND voucher_date = $3::date RETURNING id`,
+        [invoice, D, JUL]);
+      expect(rows).toHaveLength(1);
+      const allocation = async () => (await sau.query(
+        `SELECT month::text AS month, amount::int AS amount
+           FROM public.fa_accrual_allocations($1::date, $2::date, ARRAY[$3::uuid])
+          WHERE voucher_id = $4`, [JUL, AUG, D, rows[0].id])).rows;
+
+      // So dấu trước và sau khi CHỈ đổi kỳ của cùng một phiếu đã liên kết.
+      const stamps = async () => (await sau.query<{ stamp: string }>(
+        `SELECT CASE WHEN period_month = $1::date
+                   THEN app_private.current_profit_building_source_hash_v1(id)
+                   ELSE app_private.current_profit_building_source_hash_v2(id) END AS stamp
+           FROM public.profit_monthly WHERE building_id = $3 AND period_month IN ($1::date, $2::date)
+          ORDER BY period_month`, [JUL, AUG, D])).rows.map((row) => row.stamp);
+      expect(await allocation()).toEqual([{ month: JUL, amount: 4_000_000 }]);
+      const before = await stamps();
+      expect(before).toEqual([expect.any(String), expect.any(String)]);
+      await sau.query('UPDATE public.income_expenses SET profit_recognition_month = $1::date WHERE id = $2',
+        [AUG, rows[0].id]);
+      expect(await allocation()).toEqual([{ month: AUG, amount: 4_000_000 }]);
+      const after = await stamps();
+      expect(after).toEqual([expect.any(String), expect.any(String)]);
+      expect(after[0]).not.toBe(before[0]);
+      expect(after[1]).not.toBe(before[1]);
+      expect(await isCurrent(sau, AUG)).toEqual({ ...all(true), [D]: false });
+    });
+  }, 60_000);
 
   it('đối chứng thân cũ: dòng v2.1 vẫn so bằng current_profit_building_source_hash_v1', async () => {
     await scenario([sau], async () => {

@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { z } from 'zod';
 import { supabase } from '@/integrations/supabase/client';
-import { fetchAllRows } from '@/lib/supabaseFetchAll';
+import { demTrangDau, fetchAllRows } from '@/lib/supabaseFetchAll';
 import { appendSupplementResultSchema, incomeExpenseSupplementSchema, supplementErrorMessage,
   appendSupplementInputSchema, type IncomeExpenseSupplement } from '@/lib/incomeExpenseSupplement';
 
@@ -14,7 +14,7 @@ export async function hydrateIncomeExpenseSupplements<T extends { id: string }>(
   for (let start = 0; start < ids.length; start += 50) {
     const chunk = ids.slice(start, start + 50);
     const rows = await fetchAllRows((from, to) => supabase.from('income_expense_supplements')
-      .select(columns).in('income_expense_id', chunk)
+      .select(columns, demTrangDau(from)).in('income_expense_id', chunk)
       .order('created_at', { ascending: true }).order('id', { ascending: true }).range(from, to),
     { label: 'income-expense-supplements' });
     if (rows === null) throw new Error('Không tải được phần chứng từ bổ sung. Hãy thử lại.');
@@ -56,7 +56,7 @@ export function useAppendIncomeExpenseSupplement() {
     },
     onSuccess: async () => {
       await Promise.all(['income-expense-supplements', 'income-expenses', 'income-expense-batches',
-        'voucher-with-batch', 'income-expense', 'reservation-refund-evidence', 'ie-history', 'voucher-change-log']
+        'voucher-with-batch', 'income-expense', 'reservation-refund-evidence', 'ie-history', 'voucher-change-log', 'utility-payments']
         .map(key => client.invalidateQueries({ queryKey: [key] })));
       toast.success('Đã lưu bổ sung chứng từ / ghi chú.');
     },

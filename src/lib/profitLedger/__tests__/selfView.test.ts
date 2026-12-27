@@ -59,10 +59,10 @@ describe('selfView — tháng / toà', () => {
 
 describe('selfView — phiếu, nút tạm ứng, công ty', () => {
   it('trạng thái phiếu không lộ mã kỹ thuật', () => {
-    expect(payoutStatusLabel({ status: 'UNAPPROVED', posting_status: 'UNPOSTED' })).toBe('Chờ duyệt');
-    expect(payoutStatusLabel({ status: 'APPROVED', posting_status: 'UNPOSTED' })).toBe('Đã duyệt, chưa chi');
+    expect(payoutStatusLabel({ status: 'UNAPPROVED', posting_status: 'UNPOSTED' })).toBe('Chưa chi');
+    expect(payoutStatusLabel({ status: 'APPROVED', posting_status: 'UNPOSTED' })).toBe('Chưa chi');
     expect(payoutStatusLabel({ status: 'APPROVED', posting_status: 'POSTED' })).toBe('Đã chi');
-    expect(payoutStatusLabel({ status: 'REVERSED', posting_status: null })).toBe('Đang xử lý');
+    expect(payoutStatusLabel({ status: 'CANCELLED', posting_status: 'UNPOSTED' })).toBe('Đã huỷ');
   });
   it('nút "Chi tạm ứng cho tôi" chỉ mở khi sổ tổng chạy thật; route lạ đóng an toàn', () => {
     expect(selfAdvanceBlockedNote('CANONICAL')).toBeNull();

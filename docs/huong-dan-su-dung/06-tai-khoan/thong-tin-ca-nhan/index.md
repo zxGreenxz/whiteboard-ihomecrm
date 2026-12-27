@@ -24,7 +24,7 @@ Trang **Thông tin cá nhân** là hồ sơ của chính bạn: sửa **họ tê
 
 ## Hướng dẫn từng bước
 
-**Bước 1**: Mở trang: menu bên trái => nhóm **Tài khoản** => **Thông tin cá nhân**, hoặc bấm tên/ảnh của bạn ở chân menu, hoặc vào thẳng `/account/profile`. Trên máy tính, trang gồm các thẻ theo thứ tự: **Ảnh đại diện**, **Công ty làm việc**, **Thông tin cá nhân**, **Đổi mật khẩu**, **Thông báo đẩy (Push)**, **Thông báo tôi muốn nhận**.
+**Bước 1**. Bấm ảnh hoặc tên của bạn ở chân menu bên trái để mở **Thông tin cá nhân**. Khi menu thu gọn, bấm ảnh hoặc ô chữ viết tắt ở cùng vị trí. Trên điện thoại, bạn có thể chạm **☰** rồi chạm ảnh hoặc tên ở cuối menu. Bạn cũng có thể mở trực tiếp `/account/profile`.
 
 **Bước 2**: (Tuỳ chọn) Đổi **ảnh đại diện**: ở thẻ **Ảnh đại diện**, nhấn vào vòng tròn ảnh để chọn file, hoặc rê chuột lên ảnh rồi bấm **Ctrl+V** để dán ảnh đang sao chép. Ảnh quá 2MB bị từ chối với dòng *"Chọn ảnh không quá 2MB."*; tải xong hệ thống báo *"Ảnh đại diện đã được CẬP NHẬT thành công"*.
 
@@ -46,15 +46,15 @@ Bấm **Lưu thay đổi**; hệ thống báo *"Đã cập nhật thông tin cá
 Theo mã nguồn hiện hành, hệ thống đổi mật khẩu cho **phiên đang đăng nhập** mà **không đối chiếu** ô **Mật khẩu hiện tại**. Vì vậy đừng để máy đang đăng nhập cho người khác dùng, và đăng xuất khi dùng máy chung.
 :::
 
-**Bước 5**: (Tuỳ chọn) Bật **thông báo đẩy** cho thiết bị đang dùng ở thẻ **Thông báo đẩy (Push)**: gạt **Bật trên thiết bị này** để cấp quyền và đăng ký. Badge cạnh tiêu đề đổi từ **Đang tắt** sang **Đang bật** (hoặc **Chưa xác định** nếu chưa đọc được trạng thái — bấm **Kiểm tra lại**). Bấm **Gửi thông báo thử** để kiểm tra thiết bị đã nhận được chưa; nếu gửi thử lỗi, thẻ hiện khung **Kết quả gửi thử gần nhất**.
+**Bước 5**: (Tuỳ chọn) Bật **thông báo đẩy** cho thiết bị đang dùng trong **Cài đặt thông báo** ở thẻ **Thông báo đẩy (Push)**: gạt **Bật trên thiết bị này** để cấp quyền và đăng ký. Badge cạnh tiêu đề đổi từ **Đang tắt** sang **Đang bật** (hoặc **Chưa xác định** nếu chưa đọc được trạng thái — bấm **Kiểm tra lại**). Bấm **Gửi thông báo thử** để kiểm tra thiết bị đã nhận được chưa; nếu gửi thử lỗi, thẻ hiện khung **Kết quả gửi thử gần nhất**.
 
 **Bước 6**: (Tuỳ chọn) Chọn loại thông báo ở thẻ **Thông báo tôi muốn nhận**. Mỗi loại có hai công tắc: **Trong app** (chuông và trang Bản tin) và **Đẩy về máy** (thông báo bật lên trên điện thoại/máy tính kể cả khi chưa mở web). Bảy loại hiện có:
 
 | Loại | Khi nào có thông báo |
 |---|---|
-| **Phiếu chờ tôi duyệt** | Gộp mỗi lượt: có bao nhiêu phiếu thu chi đang chờ chữ ký của bạn |
-| **Phiếu của tôi được duyệt / bị từ chối** | Kết quả xử lý phiếu do bạn lập |
-| **Phiếu chờ duyệt bị huỷ** | Báo người duyệt biết khỏi phải chờ nữa |
+| **Phiếu chưa chi và khoản chi cần xem lại** | Có bao nhiêu phiếu chưa chi bạn được chi; báo ngay khi có khoản chi vượt mức |
+| **Phiếu của tôi được chi hoặc bị huỷ** | Kết quả xử lý phiếu do bạn lập |
+| **Phiếu chờ thu bị huỷ** | Báo người duyệt phiếu thu biết không cần xử lý nữa |
 | **Việc được giao cho tôi** | Có công việc mới gán về tên bạn |
 | **Bàn giao tiền mặt chờ tôi xác nhận** | Ai đó bàn giao quỹ và đang đợi bạn nhận |
 | **Chốt sổ quỹ** | Nhắc chốt sổ sau khi bàn giao, đề nghị chốt chờ bạn ký, biên bản đã ký |
@@ -76,11 +76,11 @@ Thẻ **Công ty làm việc** (ngay dưới ảnh đại diện) có ô **Công
 
 Lựa chọn **tự lưu theo tài khoản**, không cần bấm **Lưu thay đổi**: đăng xuất rồi đăng nhập lại, đóng mở web, mở ứng dụng đã ghim hoặc đăng nhập trên trình duyệt khác đều khôi phục công ty đã chọn, cho đến khi bạn đổi. Nếu chưa đồng bộ được (ví dụ mất mạng), thẻ báo *"Chưa lưu được lựa chọn công ty lên tài khoản. Lựa chọn trên thiết bị vẫn được giữ; hãy thử lại."* kèm nút **Thử lại**. Nếu tải danh sách lỗi, bấm **Thử lại**; lựa chọn đã lưu không bị xoá. Tài khoản chưa có công ty nào thấy dòng *"Tài khoản chưa có công ty khả dụng. Liên hệ quản trị viên để được cấp quyền."* Nếu công ty không còn khả dụng, hệ thống yêu cầu chọn lại (chỉ còn một công ty thì tự chọn).
 
-Ở **Ví cá nhân** hoặc **Báo chi nhanh**, nếu chưa có công ty đã chọn, ô ghi nhanh cho chọn công ty ngay để dùng AI đọc ảnh và giọng nói; nội dung đang soạn vẫn được giữ, và bạn vẫn dùng được **Nhập tay** khi chưa có công ty.
+Ở **Ví cá nhân**, nếu chưa có công ty đã chọn, ô ghi nhanh cho chọn công ty ngay để dùng AI đọc ảnh và giọng nói; nội dung đang soạn vẫn được giữ, và bạn vẫn dùng được **Nhập tay** khi chưa có công ty.
 
 ### Trên điện thoại
 
-Mở `/account/profile` trên điện thoại hiện màn **Tài khoản** dạng ứng dụng: phần đầu có ảnh, tên, email và nhãn **Quản trị viên** (tài khoản có quyền xem thành viên) hoặc **Nhân viên**; nút máy ảnh để đổi ảnh. Bên dưới là các thẻ **Công ty làm việc**, **Thông tin cá nhân**, **Đổi mật khẩu**; mục **Tùy chọn** có công tắc **Thông báo đẩy** và thẻ **Thông báo tôi muốn nhận**; tiếp theo là dòng **Gói dịch vụ**, **Cài CRM lên máy** (hướng dẫn thêm vào màn hình chính), nút **Đăng xuất** và số phiên bản.
+Mở `/account/profile` trên điện thoại hiện màn **Tài khoản** dạng ứng dụng: phần đầu có ảnh, tên, email và nhãn **Quản trị viên** (tài khoản có quyền xem thành viên) hoặc **Nhân viên**; nút máy ảnh để đổi ảnh. Bên dưới là các thẻ **Công ty làm việc**, **Thông tin cá nhân**, **Đổi mật khẩu**; mục **Tùy chọn** có nút **Cài đặt thông báo**; tiếp theo là dòng **Gói dịch vụ**, **Cài CRM lên máy** (hướng dẫn thêm vào màn hình chính), nút **Đăng xuất** và số phiên bản.
 
 ### Bảng nút / ô
 
@@ -121,10 +121,10 @@ Nút **Đổi mật khẩu** đổi **mật khẩu đăng nhập thật**. Sau k
 
 **Bài tập chỉ xem** — đừng đổi mật khẩu hay hồ sơ của tài khoản demo dùng chung.
 
-1. Mở **Tài khoản** => **Thông tin cá nhân** và đối chiếu thứ tự các thẻ.
+1. Bấm ảnh hoặc tên ở chân menu để mở **Thông tin cá nhân** và đối chiếu thứ tự các thẻ.
 2. Xem thẻ **Công ty làm việc**: công ty đang chọn của demo là **iHome CRM (Demo)**.
 3. Xem thẻ **Đổi mật khẩu** để biết các ô cần điền — **không bấm Đổi mật khẩu**.
-4. Xem thẻ **Thông báo tôi muốn nhận**: bảy loại, hai cột công tắc — không gạt công tắc (gạt là lưu ngay).
+4. Mở **Cài đặt thông báo** và xem thẻ **Thông báo tôi muốn nhận**: bảy loại, hai cột công tắc — không gạt công tắc (gạt là lưu ngay).
 
 **Kết quả mong đợi**
 
@@ -135,7 +135,6 @@ Nút **Đổi mật khẩu** đổi **mật khẩu đăng nhập thật**. Sau k
 
 ## Quy trình liên quan
 
-- [Gói cước](/06-tai-khoan/goi-cuoc/) — gói thuê bao và hạn sử dụng của tài khoản.
 - [Kết nối Hermes](/05-cai-dat/tro-ly-ai/) dùng công ty bạn chọn ở đây.
 - [Chat Zalo](/03-quan-ly-van-hanh/chat-zalo/) — nguồn phát nhiều thông báo đẩy.
 - [Thành viên tổ chức](/05-cai-dat/nhan-vien-doi-ngu/) — nơi quản trị viên quản lý thành viên, vai trò và phạm vi.

@@ -1,5 +1,5 @@
 // Cổ đông TỰ XEM theo SỔ TỔNG (E3) — máy tính. Chỉ mount khi máy chủ báo sổ tổng đã chạy (`ready`).
-// Hiện TIỀN CỦA CHÍNH MÌNH: được chia (sau mốc đã trả đủ), đã nhận, đang chờ duyệt, trả qua lương, hai con
+// Hiện TIỀN CỦA CHÍNH MÌNH: được chia (sau mốc đã trả đủ), đã nhận, chưa chi, trả qua lương, hai con
 // số của vị thế (R2) "Lợi nhuận chưa chi" · "Tạm ứng đang có", các lần chủ chốt chi lợi nhuận, lịch sử
 // phiếu. Tỷ lệ % CHỈ hiện khi chủ cấp quyền riêng VÀ máy chủ gửi
 // kèm mảng tương ứng (thiếu quyền ⇒ máy chủ bỏ hẳn khoá). Thẻ "Doanh thu và lợi nhuận toà đã chốt" đã bỏ
@@ -13,6 +13,7 @@ import { periodStatement, postedCash } from '@/lib/profitLedger/periodStatement'
 import { HandCoins } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { useHopPhieu } from '@/components/thu-chi/useHopPhieu';
 import { useMyPositionView } from '@/hooks/profit-ledger/useMyPositionView';
 import { useBuildingFilterState } from '@/hooks/useBuildingFilterState';
 import { formatCurrency } from '@/lib/utils';
@@ -27,10 +28,8 @@ import {
   amountsByBuilding, buildingColumns, buildingMatrix, ledgerYears, monthlyAmounts, monthsInScope, newestFirst,
   payoutStatusLabel, periodLabel, salaryNet, selfAdvanceBlockedNote,
 } from '@/lib/profitLedger/selfView';
-import { cancelTargetFromMyPayout, type ProfitPayoutCancelTarget } from '@/lib/profitLedger/vouchers';
 import { BuildingFilterBar } from './BuildingFilterBar';
 import { DonutBreakdown, MiniBars } from './profitCharts';
-import { ProfitPayoutCancelDialog } from './ProfitPayoutCancelDialog';
 import ProfitSelfAdvanceDialog from './ProfitSelfAdvanceDialog';
 import { MyFundBreakdown, MyPositionError, MySettlementsCard } from './ShareholderSelfPosition';
 import { currentYear } from './shareholderUtils';
@@ -51,8 +50,7 @@ export default function ShareholderLedgerSelfView({ ledger, access }: { ledger: 
   const [year, setYear] = useState(currentYear());
   const [month, setMonth] = useState<string>(ALL); // "all" | "1".."12"
   const [advanceOpen, setAdvanceOpen] = useState(false);
-  const [cancelOpen, setCancelOpen] = useState(false);
-  const [cancelTarget, setCancelTarget] = useState<ProfitPayoutCancelTarget | null>(null);
+  const hop = useHopPhieu();
 
   const monthNumber = month === ALL ? null : Number(month);
   // Hai con số của vị thế (R2) + các lần chốt. Chưa có số ⇒ "—", không hiện 0.
@@ -93,8 +91,6 @@ export default function ShareholderLedgerSelfView({ ledger, access }: { ledger: 
   const percentRows = access.canViewPercent ? ledger.percent_rows : undefined;
   const marker = ledger.marker ? periodLabel(ledger.marker.settled_through_month) : null;
   const scopeText = monthNumber === null ? `năm ${year}` : `tháng ${monthNumber}/${year}`;
-
-  const openCancel = (target: ProfitPayoutCancelTarget) => { setCancelTarget(target); setCancelOpen(true); };
 
   return (
     <>
@@ -269,9 +265,7 @@ export default function ShareholderLedgerSelfView({ ledger, access }: { ledger: 
                 {payouts.length === 0 && !ledger.historical_advances?.length && (
                   <tr><td colSpan={5} style={{ textAlign: 'center', ...MUTED }}>Chưa có phiếu chi lợi nhuận hay tạm ứng nào</td></tr>
                 )}
-                {payouts.map((p) => {
-                  const target = cancelTargetFromMyPayout(p, { organizationId: ledger.organization_id, subjectName: ledger.shareholder.name });
-                  return (
+                {payouts.map((p) => (
                     <tr key={p.voucher_id} style={p.excluded_by_marker ? { opacity: 0.6 } : undefined}>
                       <td>{formatISODateVN(p.voucher_date)}</td>
                       <td>
@@ -283,13 +277,12 @@ export default function ShareholderLedgerSelfView({ ledger, access }: { ledger: 
                       <td>{payoutStatusLabel(p)}</td>
                       <td className="num neg strong">{formatCurrency(p.amount)}</td>
                       <td>
-                        {target && (
-                          <button type="button" className="ph-mini-btn" onClick={() => openCancel(target)}>Huỷ yêu cầu</button>
+                        {p.is_mine_pending && (
+                          <button type="button" className="ph-mini-btn" onClick={() => hop.huy({ id: p.voucher_id, organizationId: ledger.organization_id })}>Huỷ</button>
                         )}
                       </td>
                     </tr>
-                  );
-                })}
+                ))}
                 <HistoricalAdvanceList receipts={ledger.historical_advances} table />
               </tbody>
             </table>
@@ -363,7 +356,7 @@ export default function ShareholderLedgerSelfView({ ledger, access }: { ledger: 
           me={{ shareholderId: ledger.shareholder.id, name: ledger.shareholder.name }}
         />
       )}
-      <ProfitPayoutCancelDialog open={cancelOpen} onOpenChange={setCancelOpen} target={cancelTarget} />
+      {hop.hop}
     </>
   );
 }

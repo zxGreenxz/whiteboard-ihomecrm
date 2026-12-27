@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 2,
+  "kind": "e2e-fleet-local-receipt",
+  "suiteId": "e2e-fleet",
+  "jwtCases": 0,
+  "status": "passed",
+  "commit": "24c4b396d240c1986c5069d5c890599ec894a0ef",
+  "fleetTree": "c2e151e73fddf71cfc2592cbaae5c484622dd178",
+  "environment": "TEST",
+  "target": {
+    "kind": "loopback",
+    "origin": "http://127.0.0.1:5197"
+  },
+  "targetSupabaseRef": "hzulujxgonszuleqticb",
+  "targetBuildSha": "24c4b396d240c1986c5069d5c890599ec894a0ef",
+  "actor": {
+    "gitUser": "zxGreenxz",
+    "agent": "codex"
+  },
+  "reportSha256": "b26711c6f40f41a6dbb9b83646020db0f438b8c41aeb307eba91337fdef693fa",
+  "runner": {
+    "node": "v22.20.0",
+    "playwright": "1.61.1"
+  },
+  "runId": "c9c34624-c86d-4c3e-844b-52e3f2f746a0",
+  "startedAt": "2026-12-25T13:37:39.898Z",
+  "completedAt": "2026-12-25T13:39:03.431Z",
+  "specs": [
+    {
+      "file": ".e2e-fleet/specs/sua-phieu-dot-1.spec.ts",
+      "tests": 1,
+      "passed": 1,
+      "failed": 0,
+      "skipped": 0,
+      "flaky": 0
+    }
+  ]
+}

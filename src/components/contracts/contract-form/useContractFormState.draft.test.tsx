@@ -3,11 +3,11 @@ import {runContractEdit} from '@/lib/contractEditWorkflow';
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { emptyContractDraftPayload, emptyDraftOwner, type ContractDraft } from '@/lib/contractDrafts';
+import { contractDraftPayloadSchema, emptyContractDraftPayload, emptyDraftOwner, type ContractDraft } from '@/lib/contractDrafts';
 import { buildContractDraftPayload } from '@/lib/contractDraftEditor';
 import { useContractFormState } from './useContractFormState';
 
-const defaults = vi.hoisted(() => ({ rows: [] as unknown[], exitRows: [] as unknown[], buildingError: false, roomError: false, serviceError: false, accountError: false, orphanError: false, canSign: true, queriedDepositRooms: [] as (string | undefined)[] }));
+const defaults = vi.hoisted(() => ({ rows: [] as unknown[], exitRows: [] as unknown[], buildingError: false, roomError: false, serviceError: false, accountError: false, orphanError: false, canSign: true, queriedDepositRooms: [] as (string | undefined)[], suggested: {} as Record<string, unknown> }));
 vi.mock('@/hooks/contracts/useContractExitEarlyTerms', () => ({ useContractExitEarlyTerms: () => ({ data: defaults.exitRows, isError: false, error: null, refetch: () => undefined }) }));
 vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: defaults.canSign ? { __superadmin: true } : { contracts: { view: true, edit: true } } }) }));
 vi.mock('@/hooks/useContracts', () => ({ useCreateContract: () => ({ isPending: false }),
@@ -21,6 +21,7 @@ vi.mock('@/hooks/useDeposits', () => ({ useContractRoomDeposits: (roomId?: strin
   return { data: defaults.orphanError ? undefined : {hold:null,vouchers:[]}, isError: defaults.orphanError, refetch: vi.fn() };
 } }));
 vi.mock('@/hooks/useAccounts', () => ({ useAccounts: () => ({ data: defaults.accountError ? undefined : [], isError: defaults.accountError, refetch: vi.fn() }) }));
+vi.mock('@/hooks/useAssetHandovers', () => ({ useSuggestedAssetLines: (roomId: string, enabled: boolean) => ({ isError: false, refetch: vi.fn(), ...(enabled ? defaults.suggested[roomId] as object : {}) }) }));
 vi.mock('@/lib/authSession',()=>({getSessionUser:async()=>({id:'u1'})}));
 vi.mock('@/hooks/useAuth', () => ({ useAuth: () => ({ data: { id: '99999999-9999-4999-8999-999999999999' } }) }));
 
@@ -38,7 +39,7 @@ const makeDraft = (notes: string): ContractDraft => ({ id: '33333333-3333-4333-8
   organization_id: '44444444-4444-4444-8444-444444444444', building_id: building, room_id: room,
   template_id: null, revision: 1, payload: { ...payload, form: { ...payload.form, notes } },
   created_by: '55555555-5555-4555-8555-555555555555', created_at: '2026-09-29', updated_at: '2026-09-29', documents: [] });
-afterEach(() => { cleanup(); defaults.canSign = true; defaults.orphanError = false; defaults.queriedDepositRooms.length = 0; });
+afterEach(() => { cleanup(); defaults.canSign = true; defaults.orphanError = false; defaults.queriedDepositRooms.length = 0; defaults.suggested = {}; });
 it.each(['aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', null])('hydrates private v2 funding (%s) and retains it on draft save', async saleParty => {
   const draft = makeDraft('Hỗ trợ'); draft.payload.form = { ...draft.payload.form, start_billing_date: '2026-09-20', end_billing_date: '2026-10-05' };
   draft.payload.rent_support = { version: 2, start_billing_month: '2026-09', payer: 'SALE', sale_party_id: saleParty, deduction_policy: 'BONUS_THEN_COMMISSION', collection_mode: 'UPFRONT_COMMITTED', segments: [{ month_count: 1, monthly_amount: '300000' }, { month_count: 1, monthly_amount: '100000' }] };
@@ -251,4 +252,50 @@ it('keeps the confirmed donor identity when a refresh changes the case or revisi
     act(() => result.current.exitSupport.setAmount(0));
     expect(result.current.exitSupport.issue).toBeNull();
   } finally { defaults.exitRows = []; }
+});
+
+const fridge = { asset_id: 'aaaaaaaa-0000-4000-8000-000000000001', name: 'Tủ lạnh', quantity: 1, unit: 'cái', condition: 'GOOD' as const, note: '' };
+const chair = { ...fridge, asset_id: null, name: 'Ghế', quantity: 2, note: 'Trầy chân' };
+
+it('tạo mới: nội dung nháp có tài sản khi đã biết danh sách của phòng, chưa biết thì bỏ hẳn khoá này', async () => {
+  const props = { open: true, prefill: { buildingId: building, roomId: room } };
+  const { result, rerender } = renderHook(() => useContractFormState(props));
+  await waitFor(() => expect(result.current.selectedRoomId).toBe(room));
+  expect(result.current.getDraftPayload()).not.toHaveProperty('assets');
+  defaults.suggested = { [room]: { data: { lines: [fridge], notes: [] } } };
+  rerender();
+  expect(result.current.getDraftPayload().assets).toEqual([fridge]);
+  act(() => result.current.assets.setLines([]));
+  expect(result.current.getDraftPayload().assets).toEqual([]);
+});
+
+it('lỗi tải tài sản không nằm trong các nguồn chặn lưu', async () => {
+  defaults.suggested = { [room]: { isError: true } };
+  const props = { open: true, prefill: { buildingId: building, roomId: room } };
+  const { result } = renderHook(() => useContractFormState(props));
+  await waitFor(() => expect(result.current.assets.loadError).toBe(true));
+  expect(result.current.sourceIssues).toEqual([]);
+  expect(result.current.getDraftPayload()).not.toHaveProperty('assets');
+});
+
+it('mở nháp có tài sản: dùng đúng danh sách đã lưu và nội dung không lệch nháp', async () => {
+  defaults.suggested = { [room]: { data: { lines: [fridge], notes: [] } } };
+  const draft = makeDraft('Nháp có tài sản');
+  draft.payload.assets = [chair];
+  const { result } = renderHook(() => useContractFormState({ open: true, draft }));
+  await waitFor(() => expect(result.current.assets.lines).toEqual([chair]));
+  expect(result.current.assets.missingInDraft).toBe(false);
+  expect(JSON.stringify(result.current.getDraftPayload())).toBe(JSON.stringify(contractDraftPayloadSchema.parse(draft.payload)));
+});
+
+it('mở nháp cũ: không tự điền tài sản, chỉ lấy đồ của phòng khi bấm', async () => {
+  defaults.suggested = { [room]: { data: { lines: [fridge], notes: [] } } };
+  const draft = makeDraft('Nháp cũ');
+  const { result } = renderHook(() => useContractFormState({ open: true, draft }));
+  await waitFor(() => expect(result.current.assets.missingInDraft).toBe(true));
+  expect(result.current.assets.lines).toBeNull();
+  expect(JSON.stringify(result.current.getDraftPayload())).toBe(JSON.stringify(contractDraftPayloadSchema.parse(draft.payload)));
+  act(() => result.current.assets.takeFromRoom());
+  expect(result.current.assets.missingInDraft).toBe(false);
+  expect(result.current.getDraftPayload().assets).toEqual([fridge]);
 });

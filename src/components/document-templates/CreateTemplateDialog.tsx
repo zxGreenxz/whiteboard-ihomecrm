@@ -110,7 +110,7 @@ export function CreateTemplateDialog({ open, onOpenChange }: Props) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl">
+      <DialogContent className="max-w-2xl max-md:max-h-[92dvh] max-md:overflow-y-auto max-md:rounded-2xl">
         <DialogHeader>
           <DialogTitle className="text-xl text-green-600">
             THÊM MẪU HỢP ĐỒNG
@@ -200,7 +200,7 @@ export function CreateTemplateDialog({ open, onOpenChange }: Props) {
                       <button type="button" data-field-name="file" aria-invalid={!!form.formState.errors.file} className="cursor-pointer block w-full rounded aria-[invalid=true]:border aria-[invalid=true]:border-destructive" onClick={() => document.getElementById("file-upload")?.click()}>
                         <Upload className="h-10 w-10 mx-auto text-gray-400 mb-2" />
                         <p className="text-sm text-gray-600">
-                          {selectedFileName || "Click để tải file"}
+                          {selectedFileName || "Chọn tệp mẫu"}
                         </p>
                         <p className="text-xs text-gray-400 mt-1">
                           Chọn tệp .docx không quá 5MB

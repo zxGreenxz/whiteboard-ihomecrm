@@ -18,8 +18,9 @@ const TRUONG_AUTH = [
 ];
 const TRUONG_POSTGREST = ["db_schema", "max_rows", "db_extra_search_path", "db_pool"];
 
-/** URL web của môi trường TEST (alias Vercel của nhánh test-env). */
-export const WEB_TEST = "https://ihomecrm-git-test-env-zxgreenxzs-projects.vercel.app";
+/** Hai bản thử dùng chung Supabase TEST. */
+export const WEB_TEST = "https://test.chillhome.io.vn";
+const PREVIEW_RESET = "https://preview.chillhome.io.vn/reset-password";
 
 export async function cauHinhProjectTest(cred) {
   if (!cred.testPat) {
@@ -35,7 +36,7 @@ export async function cauHinhProjectTest(cred) {
   const auth = Object.fromEntries(TRUONG_AUTH.map((k) => [k, authProd[k]]));
   auth.disable_signup = true; // chốt cứng, kể cả nếu production có ngày mở lại
   auth.site_url = WEB_TEST;
-  auth.uri_allow_list = `${WEB_TEST}/**,http://localhost:8080/**`;
+  auth.uri_allow_list = [`${WEB_TEST}/**`, PREVIEW_RESET, "http://localhost:8080/**"].join(",");
   // API từ chối null (vd db_pool chưa đặt) — chỉ gửi trường production có giá trị.
   const rest = Object.fromEntries(TRUONG_POSTGREST.filter((k) => restProd[k] != null).map((k) => [k, restProd[k]]));
 
@@ -47,6 +48,10 @@ export async function cauHinhProjectTest(cred) {
     mgmt(cred.testPat, "GET", `/v1/projects/${cred.testRef}/postgrest`),
   ]);
   if (a2.disable_signup !== true) throw new Error("Không tắt được đăng ký tự do trên TEST.");
+  const redirects = new Set((a2.uri_allow_list ?? "").split(",").map(url => url.trim()));
+  if (a2.site_url !== WEB_TEST || !auth.uri_allow_list.split(",").every(url => redirects.has(url))) {
+    throw new Error("Thiếu URL chuyển hướng khôi phục mật khẩu TEST hoặc preview.");
+  }
   if (r2.db_schema !== restProd.db_schema) throw new Error(`Data API TEST "${r2.db_schema}" ≠ production "${restProd.db_schema}".`);
   ghiLog("cau-hinh", `Auth: tắt đăng ký, site ${WEB_TEST} · Data API: ${r2.db_schema}`);
   return true;

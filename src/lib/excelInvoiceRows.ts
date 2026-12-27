@@ -1,3 +1,4 @@
+import { previousDebtSourceTotal } from './previousDebtSourceTotal';
 // Pure transform cho ExcelInvoiceDialog (Phase 9C) — TRÍCH NGUYÊN VĂN logic
 // inline cũ của dialog, không đổi công thức. Characterization test:
 // src/lib/__tests__/excelInvoiceRows.test.ts (chốt hành vi trước khi di chuyển).
@@ -18,6 +19,8 @@ import { previewInvoiceRentSupport, invoiceRentSupportContextSchema } from './in
 import type { SupportCustomerSchedule } from './rentSupport';
 import { isCaptureBackedSource, meterSourceReference, type MeterBillingSource } from './meter-capture/types';
 import { FinancialWorkflowError } from './financialWorkflowError';
+import { monthEndOf } from './vnDate';
+import { pickLatestReading, type MeterReadingOrder } from './latestMeterReading';
 
 // ── Kiểu dữ liệu ─────────────────────────────────────────────────────────────
 export interface ExcelRowData {
@@ -54,6 +57,7 @@ export interface ExcelRowData {
   pdv_rate: number;
   pdv_service_id: string | null;
   pdv_applicable: boolean;
+  pdv_from_contract?: boolean;
   services_raw: ContractServiceInput[];
   discount: number;
   discount_notes: string;
@@ -70,6 +74,7 @@ export interface ExcelRowData {
   extra_note: string;
   period_start_date: string | null;
   period_end_date: string | null;
+  expected_move_out_date?: string | null;
   selected: boolean;
 }
 
@@ -84,6 +89,7 @@ export interface RawContract {
   status?: string;
   discounts?: { months?: number; amount_per_month?: number; version?: number } | null;
   start_date?: string | null;
+  expected_move_out_date?: string | null;
   created_at?: string | null;
   room?: { id: string; name: string; building_id: string } | null;
   contract_customers?: Array<{ id: string }> | null;
@@ -109,36 +115,7 @@ export interface RawOldInvoice {
 // ── 1. Đơn giá mặc định theo toà (từ building_services đang BẬT) ─────────────
 // Chỉ xét dịch vụ is_active — tránh bug nhiều dịch vụ điện cùng tên ghi đè nhau
 // và lấy phải cái đã tắt.
-export function resolveBuildingDefaults(
-  bldSvc: Array<{
-    is_active?: boolean;
-    service_id: string;
-    unit_price_override?: number | null;
-    service?: { name?: string | null; unit_price?: number | null } | null;
-  }> | null | undefined,
-): BuildingPriceDefaults {
-  let elec = 3500;
-  let water = 100000;
-  let pdv = 150000;
-  let elecServiceId: string | null = null;
-  let waterServiceId: string | null = null;
-  let pdvServiceId: string | null = null;
-  for (const bs of (bldSvc ?? []).filter((b) => b.is_active)) {
-    const name = bs.service?.name?.toLowerCase() ?? "";
-    const price = bs.unit_price_override ?? bs.service?.unit_price ?? 0;
-    if (name.includes("điện")) {
-      elec = Number(price) || elec;
-      elecServiceId = bs.service_id;
-    } else if (name.includes("nước")) {
-      water = Number(price) || water;
-      waterServiceId = bs.service_id;
-    } else if (name.includes("dịch vụ") || name.includes("phí")) {
-      pdv = Number(price) || pdv;
-      pdvServiceId = bs.service_id;
-    }
-  }
-  return { elec, water, pdv, elecServiceId, waterServiceId, pdvServiceId };
-}
+export { resolveBuildingDefaults } from './buildingPriceDefaults';
 
 // ── 2. Gom HĐ theo phòng: 1 phòng 1 HĐ (dữ liệu lỗi >1 HĐ ACTIVE → giữ HĐ
 // mới nhất theo start_date desc, tie-break created_at desc) ──────────────────
@@ -171,18 +148,20 @@ export function dedupeContractsByRoom(contracts: RawContract[]): {
   };
 }
 
-// ── 3. Chỉ số điện mới nhất per meter (input ĐÃ sort reading_date desc,
-// created_at desc — lấy dòng đầu gặp cho mỗi meter) ──────────────────────────
+// ── 3. Chỉ số điện mới nhất theo ngày thực ghi, riêng từng đồng hồ ───────────
+type MeterReading = MeterReadingOrder & { meter_id: string | null; current_reading: number | null };
+
 export function buildLastReadingByMeter(
-  readings: Array<{ meter_id: string; current_reading: number | null }>,
+  readings: MeterReading[],
 ): Map<string, number> {
-  const lastReading = new Map<string, number>();
+  const byMeter = new Map<string, MeterReading[]>();
   for (const r of readings) {
-    if (!lastReading.has(r.meter_id)) {
-      lastReading.set(r.meter_id, Number(r.current_reading) || 0);
-    }
+    if (!r.meter_id) continue;
+    const group = byMeter.get(r.meter_id) ?? [];
+    group.push(r);
+    byMeter.set(r.meter_id, group);
   }
-  return lastReading;
+  return new Map(Array.from(byMeter, ([meterId, group]) => [meterId, Number(pickLatestReading(group)?.current_reading) || 0]));
 }
 
 // ── 4. Credit (excess_amounts) per contract — bỏ dòng có source invoice đã xoá
@@ -264,7 +243,14 @@ export function buildInvoiceCountByContract(
 }
 
 // ── 7. Ghép contract → RowData (kèm khuyến mãi slot, credit, nợ cũ, pricing) ─
+export function moveOutInPeriod(row: Pick<ExcelRowData, 'expected_move_out_date'>, billingMonth?: string): string | null {
+  const date = row.expected_move_out_date;
+  return date && billingMonth && date < monthEndOf(billingMonth) ? date : null;
+}
+
 export function buildExcelRows(args: {
+  transferRents?: Readonly<Record<string, number>>;
+  monthRents?: Readonly<Record<string, number>>;
   billingSourcesByContract?: Map<string, MeterBillingSource[]>;
   billingMonth?: string;
   contracts: RawContract[];
@@ -301,7 +287,9 @@ export function buildExcelRows(args: {
       const previousDebtSources = debtEntry?.sources ?? [];
       const servicesRaw = (c.contract_services ?? []) as ContractServiceInput[];
       const pricing = resolveInvoicePricing(servicesRaw, defaults);
-      const previewRevenue = Number(c.rent_price) + (pricing.waterApplicable ? occupants * pricing.water : 0) + (pricing.pdvApplicable ? pricing.pdv : 0);
+      const transferPeriodRent = args.transferRents?.[c.id];
+      const rent = transferPeriodRent ?? args.monthRents?.[c.id] ?? (Number(c.rent_price) || 0);
+      const previewRevenue = rent + (pricing.waterApplicable ? occupants * pricing.water : 0) + (pricing.pdvApplicable ? pricing.pdv : 0);
 
       // Khuyến mãi HĐ (tháng X/Y): slot = số HĐ đã có + 1.
       const promoMonths = Number(c.discounts?.months) || 0;
@@ -329,7 +317,8 @@ export function buildExcelRows(args: {
         contract_id: c.id,
         room_id: c.room_id,
         room_name: c.room?.name ?? "?",
-        rent_price: Number(c.rent_price) || 0,
+        rent_price: rent,
+        ...(transferPeriodRent !== undefined ? { transferPeriodRent } : {}),
         occupants,
         meter_id: firstSource?.meterId ?? meterId,
         ...(sources ? { meter_billing: sources, meter_billing_error: sourceError } : {}),
@@ -350,6 +339,7 @@ export function buildExcelRows(args: {
         pdv_rate: pricing.pdv,
         pdv_service_id: pricing.pdvServiceId,
         pdv_applicable: pricing.pdvApplicable,
+        pdv_from_contract: pricing.pdvFromContract,
         services_raw: servicesRaw,
         discount: totalDiscount,
         discount_notes: combinedNotes,
@@ -362,7 +352,8 @@ export function buildExcelRows(args: {
         extra_note: "",
         period_start_date: null,
         period_end_date: null,
-        selected: true,
+        expected_move_out_date: c.expected_move_out_date ?? null,
+        selected: !moveOutInPeriod(c, args.billingMonth),
       };
     })
     .sort((a, b) => a.room_name.localeCompare(b.room_name, "vi", { numeric: true }));
@@ -385,6 +376,7 @@ export function reresolveRowPricing(
     pdv_rate: p.pdv,
     pdv_service_id: p.pdvServiceId,
     pdv_applicable: p.pdvApplicable,
+    pdv_from_contract: p.pdvFromContract,
     water_amount: r.water_overridden
       ? r.water_amount
       : p.waterApplicable
@@ -419,25 +411,7 @@ export function excelExtraChargeError(r: Pick<ExcelRowData, "extra_amount" | "ex
   return undefined;
 }
 
-const DEBT_SOURCE_AMOUNT_TEXT = /^[-+]?[0-9]+([.][0-9]+)?$/;
-/**
- * Tổng nguồn nợ cũ theo ĐÚNG `app_private.invoice_component_basis_v1` (migration 20261112120719): chỉ cộng nguồn
- * `invoice`/`deposit`; nguồn có loại khác, số tiền không phải số hoặc âm là không hợp lệ (trả null). Số JSON hữu hạn luôn
- * thành số ở máy chủ; chuỗi phải đúng dạng số thập phân. Nguồn thiếu loại không hỏng nhưng không được cộng (như máy chủ).
- */
-export function previousDebtSourceTotal(sources: readonly unknown[]): number | null {
-  let total = 0;
-  for (const source of sources) {
-    if (!source || typeof source !== "object" || Array.isArray(source)) return null;
-    const { type, amount } = source as { type?: unknown; amount?: unknown };
-    const value = typeof amount === "number" ? (Number.isFinite(amount) ? amount : null)
-      : typeof amount === "string" && DEBT_SOURCE_AMOUNT_TEXT.test(amount) ? Number(amount) : null;
-    const kind = type == null ? null : typeof type === "string" ? type : JSON.stringify(type);
-    if (value === null || value < 0 || (kind !== null && kind !== "invoice" && kind !== "deposit")) return null;
-    if (kind !== null) total += value;
-  }
-  return total;
-}
+export { previousDebtSourceTotal };
 
 /**
  * Nợ cũ gửi đi phải khớp nguồn gửi đi (sai số dưới 0,01), không thì máy chủ ghi hoá đơn với cơ cấu bất thường

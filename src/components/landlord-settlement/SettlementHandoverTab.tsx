@@ -100,7 +100,7 @@ function LandlordConfirmForm({ month, submitConfirm, revision, disabled }: {
       if (r.status === 'ALREADY_CONFIRMED') {
         toast.info(`Tháng này đã được xác nhận trước đó lúc ${vnDateTime(r.confirmed_at)} — ghi chú lần này không được lưu.`);
       } else {
-        toast.success(`Đã xác nhận đã xem số liệu ${monthLabel(month.period_month).toLowerCase()}`);
+        toast.success(month.is_stale ? 'Đã ghi nhận xem bản cũ, chờ chốt lại.' : `Đã xác nhận đã xem số liệu ${monthLabel(month.period_month).toLowerCase()}`);
       }
     } catch (e) {
       setError(laLanChotDaDoi(e)
@@ -115,7 +115,9 @@ function LandlordConfirmForm({ month, submitConfirm, revision, disabled }: {
   return (
     <div className="flex flex-col items-start gap-2.5">
       <p className="text-[12.5px] leading-relaxed text-foreground/80">
-        Xem lại số liệu {monthLabel(month.period_month).toLowerCase()}. Nếu đúng, bấm xác nhận — bên quản lý sẽ thấy thời điểm bạn xác nhận.
+        {month.is_stale
+          ? 'Số liệu đã thay đổi sau khi chốt. Xác nhận này chỉ ghi nhận bạn đã xem bản cũ. Bản chốt mới sẽ cần xác nhận riêng.'
+          : `Xem lại số liệu ${monthLabel(month.period_month).toLowerCase()}. Bên quản lý sẽ thấy thời điểm bạn xác nhận đã xem.`}
       </p>
       <div className="w-full space-y-1.5">
         <Label htmlFor="qt-landlord-note">Ghi chú của chủ nhà (không bắt buộc)</Label>
@@ -124,7 +126,7 @@ function LandlordConfirmForm({ month, submitConfirm, revision, disabled }: {
         <p className="text-[11px] text-muted-foreground">Bên quản lý đọc được ghi chú này cùng lúc với xác nhận.</p>
       </div>
       <Button type="button" size="lg" onClick={submit} disabled={pending || tooLong || disabled}>
-        {pending ? 'Đang gửi…' : 'Xác nhận đã xem số liệu'}
+        {pending ? 'Đang gửi…' : month.is_stale ? 'Xác nhận đã xem bản cũ' : 'Xác nhận đã xem số liệu'}
       </Button>
       <p className="text-[11px] text-muted-foreground">Có điểm chưa đúng? Ghi vào ô trên hoặc báo bên quản lý trước khi xác nhận.</p>
       {error && <p role="alert" className="w-full rounded-md border border-destructive/40 p-2 text-sm text-destructive">{error}</p>}
@@ -153,7 +155,7 @@ export function SettlementHandoverTab({ month, mode, buildingId, token, onConfir
 
   return (
     <SectionCard title={`Bàn giao ${thang}`} testId="settlement-handover"
-      description="Ghi chú của bên quản lý và xác nhận của chủ nhà được lưu cùng bản chốt tháng.">
+      description="Mỗi lần chốt tháng của tòa chỉ lưu xác nhận đã xem đầu tiên cùng ghi chú đi kèm. Đây là xác nhận chung cho cả tòa.">
       <div className="grid gap-3.5 px-4 pb-4 [grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr))]">
         <div className="min-w-0">
           <Eyebrow className="mb-2">Ghi chú bàn giao của quản lý</Eyebrow>
@@ -192,7 +194,9 @@ export function SettlementHandoverTab({ month, mode, buildingId, token, onConfir
               <CheckCircle2 className="mt-px h-[18px] w-[18px] shrink-0" aria-hidden />
               <div className="min-w-0">
                 {/* link tên miền ghi đúng người xem (tên gắn với PIN); link /qt cũ không có tên ⇒ tên chủ nhà */}
-                <p className="text-[13px] font-bold">{conf.by ?? month.landlord_name} đã xác nhận đã xem số liệu {thang}</p>
+                <p className="text-[13px] font-bold">
+                  {conf.by ?? month.landlord_name} {month.is_stale ? 'đã xem bản cũ, chờ chốt lại' : `đã xác nhận đã xem số liệu ${thang}`}
+                </p>
                 <p className="mt-0.5 text-xs">Lúc {vnDateTime(conf.confirmed_at)}</p>
                 {conf.note && (
                   <div className="mt-2 rounded-lg border border-green-500/30 bg-card px-2.5 py-2 text-[12.5px] leading-normal text-foreground">

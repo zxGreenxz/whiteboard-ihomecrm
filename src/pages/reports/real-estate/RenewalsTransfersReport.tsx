@@ -129,7 +129,7 @@ export default function RenewalsTransfersReport() {
               </div>
             ) : contracts && contracts.length > 0 ? (
               <div className="rounded-md border">
-                <Table>
+                <Table phoneCards>
                   <TableHeader>
                     <TableRow>
                       <TableHead>Mã HĐ</TableHead>

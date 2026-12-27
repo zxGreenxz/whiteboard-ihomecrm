@@ -16,8 +16,8 @@ Object.assign(env, {
 });
 execFileSync(process.execPath, ['node_modules/vite/bin/vite.js', 'build'], { cwd: root, env, stdio: 'inherit' });
 
-// The embedded bundle has no Vercel response headers. Apply the web CSP before scripts run.
-const config = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url)));
+// The embedded bundle has no HTTP response headers. Apply the web CSP before scripts run.
+const config = JSON.parse(readFileSync(new URL('../web-headers.json', import.meta.url)));
 const headers = config.headers.find(rule => rule.source === '/(.*)').headers;
 // Only TEST may receive authenticated CRM traffic from the signed beta.
 const testUrl = env.VITE_SUPABASE_URL;

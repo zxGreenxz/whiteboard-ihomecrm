@@ -18,7 +18,7 @@
 //   được bằng giao diện. Đường tạo tài khoản duy nhất là edge function
 //   `admin-create-user` (có org + vai). Đừng thêm lại route này.
 import { Route } from "react-router-dom";
-import { Suspense } from "react";
+import { lazy, Suspense } from "react";
 import PublicRoute from "../../components/auth/PublicRoute";
 import Login from "../../pages/auth/Login";
 import {
@@ -28,13 +28,14 @@ import {
   LandlordSettlementPublicPage,
   LandlordPortalPage,
   CameraSharePage,
+  SharedItemPage,
   PhongTrongPage,
-  QuaySoPage,
-  QuaySoScreenPage,
 } from "../lazyPages";
 
+const CleaningPage = lazy(() => import("../../pages/my-day/CleaningPage"));
 export const publicRoutes = (
   <>
+    <Route path="/vs" element={<Suspense fallback={null}><CleaningPage /></Suspense>} />
     {/* ========================================
         PUBLIC ROUTES - Only for unauthenticated users
         ======================================== */}
@@ -110,6 +111,17 @@ export const publicRoutes = (
       }
     />
 
+    {/* Mục được chia sẻ từ «Lưu trữ của tôi» (22/12/2026): /xem-file/<ID>. Đúng nick người chia sẻ thì vào thẳng, còn lại
+        nhập ID + mật khẩu; server chống dò mã, lượt chia sẻ tự hết hạn. KHÔNG bọc ProtectedRoute. */}
+    <Route
+      path="/xem-file/:code?"
+      element={
+        <Suspense fallback={null}>
+          <SharedItemPage />
+        </Suspense>
+      }
+    />
+
     {/* Link công khai có thương hiệu: chillhome.io.vn/phongtrong → cùng trang
         Phòng trống (token "demo"). Giữ nguyên /r/:token cho link cũ. */}
     <Route
@@ -117,43 +129,6 @@ export const publicRoutes = (
       element={
         <Suspense fallback={null}>
           <PhongTrongPage token="demo" />
-        </Suspense>
-      }
-    />
-
-    {/* Sự kiện quay số may mắn — trang CÔNG KHAI cho sale (không đăng
-        nhập). Định danh bằng mã 6 số web cấp cho từng đội.
-        Link đẹp: /quayso/<slug> (vd /quayso/deal). Link cũ /quayso?e=<uuid>
-        giữ nguyên cho ai đã lỡ phát ra. */}
-    <Route
-      path="/quayso"
-      element={
-        <Suspense fallback={null}>
-          <QuaySoPage />
-        </Suspense>
-      }
-    />
-    {/* Đặt SAU /quayso/admin trong bảng route cũng được — React Router xếp
-        hạng đoạn tĩnh cao hơn đoạn động, nên "admin" không rơi vào đây.
-        Slug 'admin' cũng đã bị CHECK constraint chặn ở DB.
-        Chính tính chất này là lý do việc TÁCH FILE không đổi hành vi: bảng route
-        được xếp hạng theo độ cụ thể, không theo thứ tự khai. */}
-    <Route
-      path="/quayso/:slug"
-      element={
-        <Suspense fallback={null}>
-          <QuaySoPage />
-        </Suspense>
-      }
-    />
-    {/* Màn quay riêng để chủ sự kiện ghi hình gửi group: chỉ bánh xe +
-        nút quay, vừa khít một màn hình điện thoại dọc. Cũng KHÔNG cần
-        đăng nhập. */}
-    <Route
-      path="/quayso/:slug/quay"
-      element={
-        <Suspense fallback={null}>
-          <QuaySoScreenPage />
         </Suspense>
       }
     />

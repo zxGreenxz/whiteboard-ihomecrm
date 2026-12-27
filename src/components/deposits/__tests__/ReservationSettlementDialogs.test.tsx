@@ -51,13 +51,28 @@ vi.mock("@/hooks/useReservationSettlement", () => ({
 vi.mock("@/hooks/useMyPermissions", () => ({
   useMyPermissions: () => ({ data: { deposits: { refund: true }, income_expenses: { approve: true } } }),
 }));
-vi.mock("@/hooks/income-expenses/financeV2Mutations", () => ({
-  useCustodianCashbooksV2: () => ({ error: state.accountError, isError: !!state.accountError, refetch: vi.fn(), data: state.accountError ? [] : [{ id: "00000000-0000-4000-8000-000000000010", name: "Sổ DEMO" }] }),
+vi.mock("@/contexts/OrganizationContext", () => ({ useOrganization: () => ({ selectedOrganizationId: "org-demo" }) }));
+vi.mock("@/hooks/thu-chi/useSoMinhGiu", () => ({
+  useSoMinhGiu: () => ({
+    so: state.accountError ? [] : [{ id: "00000000-0000-4000-8000-000000000010", name: "Sổ DEMO" }],
+    truyVan: [{ isError: !!state.accountError, isLoading: false, refetch: vi.fn() }, { isError: false, isLoading: false, refetch: vi.fn() }],
+  }),
 }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ data: { id: "00000000-0000-4000-8000-000000000099" } }) }));
 const proof = "https://tryymsxyyckgbrmmvozx.supabase.co/storage/v1/object/public/income-expense-attachments/00000000-0000-4000-8000-000000000099/proof.png";
-vi.mock("@/components/income-expenses/AttachmentUpload", () => ({ default: ({ onChange, onUploadingChange }: { onChange: (urls: string[]) => void; onUploadingChange: (busy: boolean) => void }) => <div><button onClick={() => onChange([proof])}>Thêm ảnh thử</button><button onClick={() => onUploadingChange(true)}>Đang tải ảnh thử</button></div> }));
+vi.mock("@/components/income-expenses/AttachmentUpload", () => ({
+  default: ({ onChange, onUploadingChange, onPendingChange }: {
+    onChange: (urls: string[]) => void;
+    onUploadingChange: (busy: boolean) => void;
+    onPendingChange?: (pending: boolean) => void;
+  }) => <div>
+    <button onClick={() => onChange([proof])}>Thêm ảnh thử</button>
+    <button onClick={() => onUploadingChange(true)}>Đang tải ảnh thử</button>
+    <button onClick={() => onPendingChange?.(true)}>Ảnh thứ hai lỗi</button>
+    <button onClick={() => onPendingChange?.(false)}>Bỏ ảnh lỗi</button>
+  </div>,
+}));
 
 beforeAll(() => {
   Object.defineProperty(window, "matchMedia", { value: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) });
@@ -73,6 +88,27 @@ beforeEach(() => {
   state.settleCalls = []; state.payCalls = []; state.payResult = "PAID"; state.closeCalls = [];
 });
 afterEach(cleanup);
+
+it.each([false, true])("chờ thử lại hoặc bỏ tệp lỗi khi chỉ tải được một phần chứng từ, hoàn sau=%s", async deferred => {
+  const id = "00000000-0000-4000-8000-000000000001";
+  render(deferred
+    ? <ReservationRefundDialog settlementId={id} amount={100} open onOpenChange={() => {}} />
+    : <ReservationSettlementDialog voucherId={id} open onOpenChange={() => {}} />);
+  if (!deferred) fireEvent.change(screen.getByLabelText("Hoàn lại khách"), { target: { value: "1000000" } });
+  fireEvent.change(screen.getByLabelText("Sổ quỹ đã chi"), { target: { value: "00000000-0000-4000-8000-000000000010" } });
+  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(screen.getByText("Thêm ảnh thử"));
+  fireEvent.click(screen.getByText("Ảnh thứ hai lỗi"));
+  const submit = screen.getByRole("button", { name: deferred ? "Ghi nhận hoàn tiền" : "Xác nhận xử lý" });
+  const calls = deferred ? state.payCalls : state.settleCalls;
+  expect(submit).toHaveProperty("disabled", true);
+  expect(screen.getByText("Bỏ ảnh lỗi").closest("fieldset")).toHaveProperty("disabled", false);
+  fireEvent.click(submit);
+  expect(calls).toHaveLength(0);
+  fireEvent.click(screen.getByText("Bỏ ảnh lỗi"));
+  fireEvent.click(submit);
+  await waitFor(() => expect(calls[0]).toMatchObject({ refundAttachments: [proof] }));
+});
 
 describe("ReservationSettlementDialog (mock RPC transport, real UI)", () => {
   it("includes transfer evidence for NOW, excludes it after switching to LATER", async () => {
@@ -128,6 +164,11 @@ describe("ReservationSettlementDialog (mock RPC transport, real UI)", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Xác nhận đã trả tiền cho khách" }));
     expect(submit).toHaveProperty("disabled", false);
     fireEvent.click(submit);
+    expect(await screen.findByText("Thêm ít nhất một ảnh chứng từ.")).toBeTruthy();
+    expect(state.settleCalls).toHaveLength(0);
+    fireEvent.click(screen.getByText("Thêm ảnh thử"));
+    await waitFor(() => expect(screen.queryByText("Thêm ít nhất một ảnh chứng từ.")).toBeNull());
+    fireEvent.click(submit);
     await waitFor(() => expect(state.settleCalls[0]).toMatchObject({ refundMode: "NOW", refundAccountId: "00000000-0000-4000-8000-000000000010" }));
   });
 
@@ -159,12 +200,25 @@ describe("ReservationRefundDialog (mock RPC transport, real UI)", () => {
     expect(state.closeCalls).toContain(false);
   });
 
-  it("keeps the dialog open when replay returns PENDING", () => {
+  it("thiếu ảnh chứng từ thì báo tại ô ảnh và chưa gửi gì", async () => {
+    render(<ReservationRefundDialog settlementId="00000000-0000-4000-8000-000000000002" amount={1_000_000} open onOpenChange={() => {}} />);
+    expect(screen.queryByText(/Không bắt buộc/)).toBeNull();
+    fireEvent.change(screen.getByLabelText("Sổ quỹ đã chi"), { target: { value: "00000000-0000-4000-8000-000000000010" } });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Xác nhận đã trả toàn bộ tiền hoàn" }));
+    fireEvent.click(screen.getByRole("button", { name: "Ghi nhận hoàn tiền" }));
+    expect(await screen.findByText("Thêm ít nhất một ảnh chứng từ.")).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole("region", { name: "Chứng từ hoàn tiền" }));
+    expect(state.payCalls).toHaveLength(0);
+  });
+
+  it("keeps the dialog open when replay returns PENDING", async () => {
     state.payResult = "PENDING";
     render(<ReservationRefundDialog settlementId="00000000-0000-4000-8000-000000000002" amount={1_000_000} open onOpenChange={(v) => state.closeCalls.push(v)} />);
     fireEvent.change(screen.getByLabelText("Sổ quỹ đã chi"), { target: { value: "00000000-0000-4000-8000-000000000010" } });
     fireEvent.click(screen.getByRole("checkbox", { name: "Xác nhận đã trả toàn bộ tiền hoàn" }));
+    fireEvent.click(screen.getByText("Thêm ảnh thử"));
     fireEvent.click(screen.getByRole("button", { name: "Ghi nhận hoàn tiền" }));
+    await waitFor(() => expect(state.payCalls).toHaveLength(1));
     expect(state.closeCalls).not.toContain(false);
   });
 });

@@ -1,9 +1,11 @@
 import {beforeEach,expect,it,vi} from 'vitest';
-const h=vi.hoisted(()=>({data:[] as unknown,count:0 as unknown,error:null as unknown,receipt:null as unknown,dependency:[] as unknown}));
+const h=vi.hoisted(()=>({owed:[] as unknown[],data:[] as unknown,count:0 as unknown,error:null as unknown,receipt:null as unknown,dependency:[] as unknown}));
 vi.mock('@tanstack/react-query',()=>({useQuery:(o:unknown)=>o,useMutation:(o:unknown)=>o,useQueryClient:()=>({invalidateQueries:vi.fn()})}));
 vi.mock('@/lib/authSession',()=>({getSessionUser:async()=>({id:'actor'})}));
 vi.mock('@/integrations/supabase/client',()=>({supabase:{
-  rpc:async()=>({data:h.data,error:h.error}),
+  rpc:(name:string)=>name==='invoice_effective_outstanding_v1'
+    ? {order:()=>({range:(from:number,to:number)=>Promise.resolve({data:h.owed.slice(from,to+1),error:h.error})})}
+    : Promise.resolve({data:h.data,error:h.error}),
   from:(table:string)=>{
     let writer=false;
     let from=0,to=999;
@@ -40,3 +42,27 @@ it.each([null,undefined,-1,1.5])('dashboard incomplete count never becomes zero 
 it('confirmed contract zero stats and dashboard zero remain accepted',async()=>{h.data={total:0,expiring:0,expired:0,terminated:0,today:'2026-10-17'};await expect(contractStatsQuery().queryFn()).resolves.toMatchObject({total:0});h.count=0;await expect(queryRead(useContractDashboardCounts())).resolves.toMatchObject({active:0});});
 it.each([null,{id:'other',deleted_at:'2026-09-30'},{id:'c1',deleted_at:null}])('delete missing or wrong receipt cannot report success %j',async receipt=>{h.receipt=receipt;await expect((useDeleteContract() as unknown as {mutationFn:(id:string)=>Promise<unknown>}).mutationFn('c1')).rejects.toThrow();});
 it('delete confirms exact ID and deleted timestamp',async()=>{h.receipt={id:'c1',contract_number:'HD01',deleted_at:'2026-09-30T00:00:00Z'};await expect((useDeleteContract() as unknown as {mutationFn:(id:string)=>Promise<unknown>}).mutationFn('c1')).resolves.toMatchObject({id:'c1'});});
+
+const linkedInvoices = [
+  { id:'a',total_amount:500000,paid_amount:0,remaining_amount:500000 },
+  { id:'b',total_amount:1500000,paid_amount:0,remaining_amount:1500000,previous_debt:500000,previous_debt_sources:[{type:'invoice',id:'a',amount:500000}] },
+];
+it('chỉ tính một lần nợ đã chuyển khi xem trước quyết toán', async()=>{
+  h.data=linkedInvoices;
+  h.owed=[{invoice_id:'b',remaining_amount:1500000,effective_outstanding:1000000},{invoice_id:'a',remaining_amount:500000,effective_outstanding:500000}];
+  await expect(useUnpaidRead()).resolves.toMatchObject([{id:'a',amount_due:500000},{id:'b',amount_due:1000000}]);
+});
+it.each(['missing','duplicate','stale'])('không cho dùng tổng nợ thiếu, trùng hay lệch (%s)',async kind=>{
+  h.data=linkedInvoices;
+  const a={invoice_id:'a',remaining_amount:500000,effective_outstanding:500000};
+  h.owed=kind==='missing'?[a]:[a,kind==='duplicate'?a:{...a,invoice_id:'b'}];
+  await expect(useUnpaidRead()).rejects.toThrow(/Công nợ/);
+});
+
+it('dừng khi có nợ cũ không có nguồn, chấp nhận nguồn cọc đã đối chiếu',async()=>{
+  const row = {...linkedInvoices[1],previous_debt_sources:[]};
+  h.data=[row];
+  await expect(useUnpaidRead()).rejects.toThrow(/lệch nguồn/);
+  h.data=[{...row,previous_debt_sources:[{type:'deposit',amount:500000}]}];
+  await expect(useUnpaidRead()).resolves.toMatchObject([{amount_due:1500000}]);
+});

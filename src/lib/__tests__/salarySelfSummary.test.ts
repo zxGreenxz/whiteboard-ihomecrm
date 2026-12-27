@@ -67,6 +67,16 @@ describe("selfSummaryOf — kỳ đang chạy", () => {
     expect(s.gross - s.deductTotal - s.paid).toBe(s.net);
   });
 
+  it("hoa hồng còn ở sổ quỹ chưa chi: vẫn nằm trong còn nhận, không bị trừ như đã chi, và báo riêng", () => {
+    const daChi = selfSummaryOf(mgr());
+    const chuaChi = selfSummaryOf(mgr({ commissionItems: [
+      { label: "HĐ P1", amount: 150_000, approved: true },
+      { label: "HĐ P2", amount: 100_000, approved: true, unpaidFromBook: 100_000, paidFrom: "Sổ A" },
+    ] }));
+    expect(daChi).toMatchObject({ paidOut: 100_000, unpaidCommission: 0 });
+    expect(chuaChi).toMatchObject({ paidOut: 0, unpaidCommission: 100_000, gross: daChi.gross });
+    expect(chuaChi.net).toBe(daChi.net + 100_000);
+  });
   it("còn nhận không âm khi đã trả quá số thực nhận", () => {
     const m = mgr({ paid: 99_000_000 });
     expect(selfSummaryOf(m).net).toBe(0);

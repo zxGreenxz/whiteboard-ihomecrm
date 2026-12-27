@@ -24,8 +24,8 @@
 /**
  * SHA 40 ký tự hex của commit dựng ra bản này, hoặc chuỗi rỗng khi không biết.
  *
- * Vite thay `import.meta.env.VITE_BUILD_SHA` lúc build. Vercel cấp
- * `VERCEL_GIT_COMMIT_SHA`; script build cục bộ có thể truyền
+ * Vite thay `import.meta.env.VITE_BUILD_SHA` lúc build. GitHub Actions cấp
+ * `GITHUB_SHA`; script build cục bộ có thể truyền
  * `VITE_BUILD_SHA=$(git rev-parse HEAD)`.
  */
 export const BUILD_SHA: string = (import.meta.env?.VITE_BUILD_SHA as string | undefined) ?? '';

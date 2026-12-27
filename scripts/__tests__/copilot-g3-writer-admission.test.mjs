@@ -65,7 +65,7 @@ function configuredGuard(directory, withPasswords = true) {
   const line = admissionStep.run.split('\n').find(line => line.includes(' guard '));
   const command = line?.trim().match(/^node (\S+) guard "\$([A-Z0-9_]+)"$/);
   assert.ok(command, 'configured admission must invoke the actual artifact guard');
-  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(FLEET_PASS_|COPILOT_E2E_PIN$|VERCEL_AUTOMATION_BYPASS_SECRET$)/.test(name)));
+  const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(FLEET_PASS_|COPILOT_E2E_PIN$|PREVIEW_AUTOMATION_KEY$)/.test(name)));
   for (const [name, value] of Object.entries({ ...workflow.env, ...workflow.jobs['copilot-e2e'].env, ...admissionStep.env })) {
     const secret = value.match?.(/^\$\{\{ secrets\.([A-Z0-9_]+) \}\}$/)?.[1];
     if (withPasswords && syntheticSecrets[secret]) env[name] = syntheticSecrets[secret];

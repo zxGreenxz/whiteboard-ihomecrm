@@ -99,6 +99,9 @@ export interface ContractCreatePayload {
   transfer_support_amount?: number;
   transfer_support_source?: TransferSupportSource;
   first_invoice?: ContractCreateFirstInvoiceInput | null;
+  /** Danh sách tài sản bàn giao (assetLinesPayload) và ảnh hiện trạng. Không có món nào thì bỏ hẳn hai khoá này. */
+  assets?: Json;
+  asset_photos?: string[];
 }
 
 export interface ContractCreateRequest {
@@ -265,6 +268,8 @@ export function buildCreateContractRpcArgs(
   };
 
   Object.assign(rpcPayload, transferSupportFields(payload.transfer_support_amount, payload.transfer_support_source));
+  if (payload.assets !== undefined) rpcPayload.assets = payload.assets;
+  if (payload.asset_photos !== undefined) rpcPayload.asset_photos = [...payload.asset_photos];
 
   if (payload.first_invoice) {
     rpcPayload.first_invoice = {

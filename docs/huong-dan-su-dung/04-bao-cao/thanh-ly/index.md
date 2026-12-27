@@ -58,7 +58,7 @@ Mẫu số của **Tỷ lệ bỏ trả** không lọc theo toà hay khoảng ng
 
 ## Cột Tiền cọc không phải số hoàn
 
-Cột **Tiền cọc** là tổng cọc ghi trên hợp đồng, không cho biết cọc đã thu thật, đã hoàn hay đã bị trừ bao nhiêu. Muốn biết tiền cọc thật và phiếu hoàn, xem [Hoàn/bỏ cọc](/03-quan-ly-van-hanh/hoan-bo-coc/) và [Danh sách cọc](/04-bao-cao/danh-sach-coc/). Phiếu hoàn cọc tạo trong luồng thanh lý chỉ là tiền ra thật khi đã **Đã Chi** (posting_status = POSTED), không phải khi mới duyệt.
+Cột **Tiền cọc** là tổng cọc ghi trên hợp đồng, không cho biết cọc đã thu thật, đã hoàn hay đã bị trừ bao nhiêu. Muốn biết tiền cọc thật và phiếu hoàn, xem [Hoàn/bỏ cọc](/03-quan-ly-van-hanh/hoan-bo-coc/) và [Danh sách cọc](/04-bao-cao/danh-sach-coc/). Phiếu hoàn cọc tạo trong luồng thanh lý chỉ là tiền ra thật khi đã **Đã chi**, không phải khi còn **Chưa chi**.
 
 ## Tình huống & lỗi thường gặp
 
