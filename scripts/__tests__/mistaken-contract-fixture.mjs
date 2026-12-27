@@ -116,8 +116,10 @@ export async function openMistake(before) {
       CREATE TABLE app_private.room_reservation_history(reservation_id uuid,revision int,action text,actor_id uuid,
         idempotency_key text,payload_hash text,response jsonb);
       CREATE TABLE events(kind text);
-      CREATE FUNCTION app_private.contract_commission_live_voucher_v1(uuid,uuid,text) RETURNS TABLE(code text)
-        LANGUAGE sql AS $$ SELECT code FROM income_expenses WHERE contract_id=$2 AND commission_kind=$3 $$;
+      CREATE FUNCTION app_private.contract_commission_live_voucher_v1(uuid,uuid,text) RETURNS TABLE(id uuid,code text)
+        LANGUAGE sql AS $$ SELECT id,code FROM income_expenses WHERE contract_id=$2 AND commission_kind=$3 $$;
+      CREATE FUNCTION app_private.ie_supplement_can_read_v1(uuid) RETURNS boolean LANGUAGE sql AS $$
+        SELECT position($1::text in coalesce(current_setting('test.hidden',true),''))=0 $$;
       CREATE FUNCTION public.ie_has_deposit_item(uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT true $$;
       CREATE FUNCTION app_private.reservation_deposit_is_settled_v1(uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
       CREATE FUNCTION app_private.thu_chi_phien_ban_giao_v1(income_expenses) RETURNS cash_handovers
@@ -181,6 +183,7 @@ export async function openMistake(before) {
       CREATE TRIGGER history BEFORE DELETE ON app_private.contract_meter_boundary_history FOR EACH ROW EXECUTE FUNCTION app_private.guard_meter_boundary_immutable_v1();
     `);
     await db.query(readFileSync('supabase/migrations/' + roomLockFile, 'utf8'));
+    await db.query(readFileSync('supabase/migrations/20261226144409_chan_khoi_phuc_hop_dong_huy_nham.sql', 'utf8'));
     return { db, pool: cluster.pool, close, row };
   } catch (error) { await close(); throw error; }
 }

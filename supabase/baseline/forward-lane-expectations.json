@@ -467,6 +467,12 @@
       "tu": "20261226144407_huy_hop_dong_lap_nham.sql",
       "thongDiep": "Thiếu hàm public.cancel_mistaken_contract_v1(uuid,timestamp with time zone,text,text,boolean)",
       "why": "Diễn tập PostgreSQL 17.10 ngày 27/12/2026. Tệp 20261226144407 dừng ở chốt income_expenses_check_lock, nên chưa tạo hàm huỷ tại dòng 247. Tệp 20261226144408 dừng ở bước kiểm chữ ký trước khi vá khoá phòng. Giao dịch đã lùi."
+    },
+    "20261226144409_chan_khoi_phuc_hop_dong_huy_nham.sql": {
+      "kyVong": "cascade",
+      "tu": "20261226144407_huy_hop_dong_lap_nham.sql",
+      "thongDiep": "Thiếu hàm public.cancel_mistaken_contract_v1(uuid,timestamp with time zone,text,text,boolean)",
+      "why": "Diễn tập PostgreSQL 17.10 ngày 27/12/2026. Tệp 144407 dừng trước khi tạo hàm huỷ hợp đồng. Tệp 144409 thiếu hàm này để kiểm tra hoá đơn đầu tiên nên toàn bộ giao dịch được lùi."
     }
   }
 }
