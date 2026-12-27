@@ -165,6 +165,21 @@ describe("quyền", () => {
 });
 
 describe("phiếu của tháng", () => {
+  it("tiền dư trừ vào hoá đơn thuộc kỳ dòng PNL dù ngày ghi nhận ở tháng sau và không nối invoice_id", async () => {
+    await db.exec(`INSERT INTO income_expenses(id,organization_id,building_id,room_id,name,type,voucher_date,posting_status,system_source,total_amount)
+      VALUES ('${V(42)}','${ORG}','${TOA_1}','${P1}','Tiền dư trừ vào hoá đơn','INCOME','2026-10-03','NOT_APPLICABLE','customer_credit.recognition',159000);
+      INSERT INTO income_expense_items(income_expense_id,organization_id,income_expense_type_id,unit_price,amount,start_date,end_date)
+      VALUES ('${V(42)}','${ORG}','${LOAI}',159000,159000,'2026-09-01','2026-09-30');`);
+    try {
+      const data = await thang(CHU);
+      expect(nhanh(data)[42]).toBe("PERIOD");
+      expect(parseAccrualMonthVouchers(data, "2026-09").find(v => v.id === V(42))?.items)
+        .toEqual([expect.objectContaining({ accounting_class: "PNL", amount: 159_000 })]);
+    } finally {
+      await db.exec(`DELETE FROM income_expense_items WHERE income_expense_id='${V(42)}'; DELETE FROM income_expenses WHERE id='${V(42)}';`);
+    }
+  });
+
   it("xếp đúng nhánh: theo tháng hoá đơn, theo kỳ, chỉ theo ngày phiếu; bỏ phiếu ngoài tháng, đã xoá, công ty khác", async () => {
     expect(nhanh(await thang(CHU))).toEqual({ 1: "INVOICE", 3: "PERIOD", 4: "PERIOD", 5: "DATED", 6: "DATED", 8: "PERIOD", 9: "PERIOD", 10: "PERIOD", 12: "PERIOD" });
   });

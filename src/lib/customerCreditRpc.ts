@@ -1,4 +1,5 @@
 import type { Json } from "@/integrations/supabase/types";
+import type { InvoiceFormData } from "@/types/invoice";
 
 const IDEMPOTENCY_KEY_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,199}$/;
 
@@ -75,6 +76,40 @@ function requirePositiveMoney(value: number, field: string): number {
 
 const money = (value: number): number => Math.round((Number(value) || 0) * 100) / 100;
 
+/** Ô giảm trừ gộp cả khuyến mãi và tiền dư. Khi hạ tổng, giữ khuyến mãi trước. */
+export function invoiceCreditAfterPromotion(discount: number, credit: number, promotion = 0): number {
+  const available = money(discount) - Math.max(0, money(promotion));
+  return Math.max(0, Math.min(money(credit), money(available)));
+}
+
+/** Cùng trần với recognize_invoice_credit_v1. Nợ cũ nằm ngoài items.
+ * Kiểm trước khi ghi chỉ số để còn sửa ô giảm trừ và gửi lại ngay. */
+export function invoiceCreditLimitError({ items, applied_credit, discount_amount, previous_debt }:
+  Pick<InvoiceFormData, 'items' | 'applied_credit' | 'discount_amount' | 'previous_debt'>): string | null {
+  // So đúng số useCreateInvoice sẽ gửi. Tiền dư lớn hơn cả hoá đơn được giữ lại cho tháng sau.
+  const { appliedCredit: credit, nonCreditDiscount } = capInvoiceCreditApplication({
+    subtotal: items.reduce((sum, item) => sum + item.unit_price * item.quantity * item.coefficient, 0),
+    previousDebt: previous_debt ?? 0,
+    requestedDiscount: discount_amount ?? 0,
+    requestedCredit: applied_credit ?? 0,
+  });
+  if (credit <= 0) return null;
+  const charge = items.reduce((sum, item) =>
+    item.accounting_class === 'DEPOSIT' || item.accounting_class === 'NON_PNL'
+      ? sum : sum + money(item.unit_price * item.quantity * item.coefficient), 0);
+  const limit = Math.max(0, money(charge - nonCreditDiscount));
+  if (credit <= limit) return null;
+  return `Tiền dư chỉ trừ được vào tiền phòng và dịch vụ tháng này, tối đa ${Math.round(limit).toLocaleString('vi-VN')}đ.`;
+}
+
+/** Chỉ cập nhật đoạn ghi chú tự điền, giữ nguyên chữ người lập nhập. */
+export function invoiceCreditNotes(notes: string | undefined, applied: number): string {
+  return (notes ?? '').split(' — ').flatMap(note => {
+    if (!/^Nợ [\d.,]+ Tiền Thối$/.test(note)) return [note];
+    return applied > 0 ? [`Nợ ${applied.toLocaleString('vi-VN')} Tiền Thối`] : [];
+  }).join(' — ');
+}
+
 export interface InvoiceCreditApplicationInput {
   subtotal: number;
   previousDebt: number;
@@ -100,7 +135,7 @@ export function capInvoiceCreditApplication(
     0,
     money(input.subtotal) + money(input.previousDebt) - nonCreditDiscount,
   );
-  const appliedCredit = Math.min(requestedCredit, creditCapacity);
+  const appliedCredit = Math.min(invoiceCreditAfterPromotion(requestedDiscount, requestedCredit), creditCapacity);
   return {
     appliedCredit,
     discountAmount: money(nonCreditDiscount + appliedCredit),

@@ -1,10 +1,10 @@
 {
   "$comment": "Sinh bởi scripts/generate-repository-inventory.mjs. Con số khongPhanLoaiDuoc là MỘT PHẦN CỦA KẾT QUẢ: quét không dùng AST nên có phần không giải được biến, và làm tròn nó xuống sẽ biến \"chưa đo\" thành \"không có\".",
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
-  "tongSoFileTest": 2376,
-  "soFileDocBangFs": 601,
-  "tongLoiGoi": 1586,
-  "khongPhanLoaiDuoc": 713,
+  "tongSoFileTest": 2380,
+  "soFileDocBangFs": 604,
+  "tongLoiGoi": 1597,
+  "khongPhanLoaiDuoc": 719,
   "theoLoai": {
     "ma-nguon": {
       "soFile": 62,
@@ -19,7 +19,7 @@
       "moTa": "Đọc tài liệu/asset."
     },
     "sql": {
-      "soFile": 263,
+      "soFile": 265,
       "moTa": "Đọc migration/SQL. Thường hợp lệ: SQL không import được, và nội dung CHÍNH LÀ hợp đồng."
     },
     "powershell": {
@@ -655,6 +655,14 @@
       "khongPhanLoaiDuoc": 5
     },
     {
+      "file": "scripts/__tests__/tien-du-vao-doanh-thu-sql.test.mjs",
+      "soGoi": 5,
+      "loai": {
+        "sql": 2
+      },
+      "khongPhanLoaiDuoc": 3
+    },
+    {
       "file": "src/lib/__tests__/boSinhDinhKyChongTrungMigration.test.ts",
       "soGoi": 5,
       "loai": {
@@ -914,6 +922,14 @@
         "tai-lieu": 1
       },
       "khongPhanLoaiDuoc": 3
+    },
+    {
+      "file": "scripts/__tests__/thu-theo-hop-dong-sql.test.mjs",
+      "soGoi": 4,
+      "loai": {
+        "sql": 2
+      },
+      "khongPhanLoaiDuoc": 2
     },
     {
       "file": "src/copilot/__tests__/pageAgentCompatibility.test.ts",
@@ -2175,6 +2191,14 @@
       "khongPhanLoaiDuoc": 2
     },
     {
+      "file": "src/lib/__tests__/customerCreditApplyGateMigration.test.ts",
+      "soGoi": 2,
+      "loai": {
+        "sql": 2
+      },
+      "khongPhanLoaiDuoc": 0
+    },
+    {
       "file": "src/lib/__tests__/daKiemDatGiaTriMigration.test.ts",
       "soGoi": 2,
       "loai": {},
@@ -3067,6 +3091,12 @@
       "khongPhanLoaiDuoc": 1
     },
     {
+      "file": "scripts/__tests__/hermes-thu-theo-hop-dong-sql.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
       "file": "scripts/__tests__/hermes-web-auto.test.mjs",
       "soGoi": 1,
       "loai": {},
@@ -3315,12 +3345,6 @@
         "ma-nguon": 1
       },
       "khongPhanLoaiDuoc": 0
-    },
-    {
-      "file": "scripts/__tests__/thu-theo-hop-dong-sql.test.mjs",
-      "soGoi": 1,
-      "loai": {},
-      "khongPhanLoaiDuoc": 1
     },
     {
       "file": "scripts/__tests__/thu-va-hoan-tien-hoa-don-sql.test.mjs",
@@ -3809,6 +3833,12 @@
       "khongPhanLoaiDuoc": 0
     },
     {
+      "file": "src/lib/__tests__/creditRecognitionFeedback.test.ts",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
+    },
+    {
       "file": "src/lib/__tests__/ct01RoomBundle.test.ts",
       "soGoi": 1,
       "loai": {},
@@ -3816,14 +3846,6 @@
     },
     {
       "file": "src/lib/__tests__/custodianRestrictedVisibilityMigration.test.ts",
-      "soGoi": 1,
-      "loai": {
-        "sql": 1
-      },
-      "khongPhanLoaiDuoc": 0
-    },
-    {
-      "file": "src/lib/__tests__/customerCreditApplyGateMigration.test.ts",
       "soGoi": 1,
       "loai": {
         "sql": 1

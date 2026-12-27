@@ -164,11 +164,17 @@ function VoucherRow({ v, mode, periodMonth, bookCodes, layout }: {
   ].filter(Boolean).join(' · ');
   const meta = `${lines.length === 1 ? `${lines[0].category} · ` : ''}${fmtDay(v.voucher_date)}${v.code ? ` · ${v.code}` : ''}`;
   // Ngày và mã phiếu thu nằm ở tooltip. Sổ thu hiển thị trực tiếp dưới dòng.
-  const accountLabel = incomeAccountLabel(v.account_name, mode === 'admin' ? v.account_code : null);
+  // Quyết toán chỉ trả source cho phiếu thanh lý. Dùng đúng tên phiếu tự sinh của
+  // recognize_invoice_credit_v1, không coi mọi phiếu thiếu sổ là trừ tiền dư.
+  const credit = income && v.group === 'PNL' && !v.source && !v.account_name && !v.account_code
+    && !(mode === 'public' && v.restricted) && v.name?.startsWith('Tiền dư trừ vào hoá đơn ');
+  const accountLabel = credit
+    ? 'Trừ từ tiền dư của khách, không thu thêm'
+    : incomeAccountLabel(v.account_name, mode === 'admin' ? v.account_code : null);
   const rowTitle = income ? `${mode === 'admin' ? (v.name ?? name) : name} — ${meta} · ${accountLabel}` : undefined;
   const accountEl = (
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11.5px] leading-snug text-muted-foreground [overflow-wrap:anywhere]">
-      {income ? <span>Sổ thu · {accountLabel}</span> : <span>{meta}<SideBadge side={v.side} /></span>}
+      {income ? <span>{!credit && 'Sổ thu · '}{accountLabel}</span> : <span>{meta}<SideBadge side={v.side} /></span>}
       <VoucherReview review={v.review} label={`${v.code ?? name} · ${formatVND(v.amount)}`} />
     </div>
   );

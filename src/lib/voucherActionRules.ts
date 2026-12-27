@@ -62,7 +62,8 @@ export function payoutPostAllowedAsPayee(perms: PermsLike, right: "distribute" |
  */
 const khoiPhucDuoc = (v: ActionVoucher): boolean =>
   v.cancellation_kind !== "CANCELLED_AFTER_POSTING" && !v.salary_staff_id && !v.handover_transfer_id
-  && !v.system_source?.startsWith("profit.") && v.system_source !== "reservation.refund";
+  && !v.system_source?.startsWith("profit.") && v.system_source !== "reservation.refund"
+  && v.system_source !== "customer_credit.recognition";
 
 export function voucherActionAvailability(v: ActionVoucher, viewer: VoucherActionViewer, nut?: ThuChiNut): VoucherActionAvailability {
   const isCancelled = v.approval_status === "CANCELLED";
