@@ -1,4 +1,6 @@
-import { expect, it, vi } from 'vitest';
+// @vitest-environment jsdom
+import { cleanup, renderHook } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
 import { useContract } from '../useContracts';
 
 const rpc = vi.hoisted(() => vi.fn());
@@ -20,7 +22,12 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: {
 } }));
 
 const info = { cancelled_at: '2026-12-26T02:35:00Z', cancelled_by: 'Người huỷ mẫu' };
-const read = () => (useContract('contract') as unknown as { queryFn: () => Promise<unknown> }).queryFn();
+afterEach(cleanup);
+
+function read() {
+  const { result } = renderHook(() => useContract('contract'));
+  return (result.current as unknown as { queryFn: () => Promise<unknown> }).queryFn();
+}
 
 it.each([
   ['có lần huỷ', { data: info, error: null }, info],
