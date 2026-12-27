@@ -24,7 +24,7 @@ import { cleanupUtilityMeters, meterRows, openTestUtilityMeters } from '../suppo
 test.afterEach(cleanupUtilityMeters);
 
 const SEED_PREFIX = 'ZFleet Sổ ';
-const SEED_NAMES = ['AG708', 'AG810', 'ATâm', 'Chung', 'HKDHIEN', 'HKDHUY', 'HKDTâm', 'Đức'];
+const SEED_NAMES = ['AG708', 'AG810', 'ATâm', 'Chung', 'HKDHIEN', 'HKDHUY', 'HKDTâm', 'Đức', 'Cuộn A', 'Cuộn B'];
 
 const DEMO_ORG = 'dddd0000-0000-4000-8000-000000000001';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -85,10 +85,10 @@ const headers = (a: Api) => ({
  * for table accounts` — đúng thiết kế, không phải lỗi. Giao diện thật cũng đã
  * chuyển sang RPC này (`useAccounts.ts` → `useCreateAccount`).
  */
-async function seedBooks(page: Page, a: Api) {
+async function seedBooks(page: Page, a: Api, count = 8) {
   const { stamp } = a;
   // RPC tạo MỘT sổ mỗi lần gọi (khác POST cũ ghi cả mảng), nên tuần tự hoá.
-  for (const [i, n] of SEED_NAMES.entries()) {
+  for (const [i, n] of SEED_NAMES.slice(0, count).entries()) {
     const payload = {
       p_name: `${SEED_PREFIX}${n}-${stamp}`,
       p_initial_amount: 0,
@@ -183,11 +183,21 @@ function firstUnpaidRow(page: Page) {
   return meterRows(page).first();
 }
 
-async function openBookMenu(page: Page) {
+async function openBookMenu(page: Page, api?: Api) {
   const row = firstUnpaidRow(page);
   await expect(row).toBeVisible({ timeout: 30_000 });
-  await row.locator('.ub-bookbtn').click();
-  await expect(page.locator('.ub-bookpop')).toBeVisible();
+  const trigger = row.locator('.ub-bookbtn');
+  await trigger.scrollIntoViewIfNeeded();
+  await expect(trigger).toBeInViewport();
+  await trigger.click();
+  const menu = page.locator('.ub-bookpop');
+  await expect(menu).toBeVisible();
+  if (api) {
+    // Chờ đủ đúng sổ thuộc ca này trước khi đo kích thước hoặc lọc.
+    const ours = menu.locator('.ub-bookopt-nm').filter({ hasText: api.stamp });
+    const expected = SEED_NAMES.slice(0, api.attempts.length).map(name => SEED_PREFIX + name + '-' + api.stamp).sort();
+    await expect.poll(async () => (await ours.allTextContents()).sort()).toEqual(expected);
+  }
 }
 
 test('so quy: popup khong ve mang nen de len bang', async ({ page }) => {
@@ -222,9 +232,10 @@ test('so quy: lươt trong danh sach khong lam dong menu', async ({ page }) => {
   await login(page, 'chunha');
   const api = await apiOf(page, keyBox);
   try {
-    await seedBooks(page, api);
+    // Mười dòng vẫn tràn khung 300 px ở mật độ chữ thấp, không phụ thuộc sổ có sẵn.
+    await seedBooks(page, api, SEED_NAMES.length);
     await openTestUtilityMeters(page);
-    await openBookMenu(page);
+    await openBookMenu(page, api);
 
     const list = page.locator('.ub-booklist');
     expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight + 4), 'danh sách phải dài hơn khung').toBe(true);
@@ -250,7 +261,7 @@ test('so quy: o loc nhanh — go khong dau van ra dung so, Enter chon luon', asy
   try {
     await seedBooks(page, api);
     await openTestUtilityMeters(page);
-    await openBookMenu(page);
+    await openBookMenu(page, api);
 
     const search = page.locator('.ub-booksearch-in');
     await expect(search, 'có ≥6 sổ thì phải hiện ô lọc').toBeVisible();
@@ -280,7 +291,7 @@ test('so quy: loc khong khop thi bao ro, khong tra ve danh sach cu', async ({ pa
   try {
     await seedBooks(page, api);
     await openTestUtilityMeters(page);
-    await openBookMenu(page);
+    await openBookMenu(page, api);
 
     await page.locator('.ub-booksearch-in').fill('zzzkhongcosonao');
     await expect(page.locator('.ub-bookopt')).toHaveCount(0);

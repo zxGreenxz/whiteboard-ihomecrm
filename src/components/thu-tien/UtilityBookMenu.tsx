@@ -99,9 +99,13 @@ export function UtilityBookMenu({ accounts, valueId, defaultId, onPick, compact,
     // Cuộn TRANG/resize làm vị trí fixed lệch khỏi nút → đóng cho an toàn.
     // Nhưng cuộn CHÍNH danh sách thì phải kệ (scroll bắt ở capture nên event
     // của popup cũng chạy qua đây).
+    // Sự kiện cuộn tự đưa nút vào tầm nhìn có thể tới sau lần bấm.
+    // Chỉ đóng khi nút đã di chuyển so với lúc mở popup.
+    const anchor = btnRef.current?.getBoundingClientRect();
     const onScroll = (e: Event) => {
-      const t = e.target as Node | null;
-      if (t && popRef.current?.contains(t)) return;
+      if (e.target instanceof Node && popRef.current?.contains(e.target)) return;
+      const rect = btnRef.current?.getBoundingClientRect();
+      if (rect && anchor && rect.left === anchor.left && rect.top === anchor.top && rect.bottom === anchor.bottom) return;
       setOpen(false);
     };
     const onResize = () => setOpen(false);

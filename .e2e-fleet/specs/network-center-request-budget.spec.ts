@@ -105,7 +105,12 @@ function observeRpc(page: Page, account: Account) {
     await expect(page.getByRole('heading', { name: 'Không tải được toà nhà' })).toBeHidden();
     return fleet;
   }
-  return { checkpoint, details, requested };
+  function detailState(id: string) {
+    if (invalid > 0) return 'RPC lỗi hoặc sai hợp đồng';
+    if (details.has(id)) return 'Đã đọc';
+    return requested.has(id) ? 'Đã gửi nhưng chưa có chi tiết' : 'Chưa gửi yêu cầu cho hàng này';
+  }
+  return { checkpoint, details, requested, detailState };
 }
 
 type Monitor = ReturnType<typeof observeRpc>;
@@ -121,19 +126,25 @@ async function openFleet(page: Page, monitor: Monitor) {
   await expect(links).toHaveCount(fleet.length);
   // Hạm đội chỉ đọc chi tiết khi có router, sự cố mở hoặc bảo trì.
   const required = fleet.filter(site => site.routerId || site.openIncidents > 0 || site.maintenanceActive);
-  // Khi có IntersectionObserver, danh sách hoãn đọc các hàng ngoài khung nhìn.
-  // Cuộn đến từng hàng chưa có dữ liệu, không tự gọi RPC bổ sung.
-  const paths = await links.evaluateAll(nodes => nodes.map(node => node.getAttribute('href')));
+  // FleetTable theo dõi cả hàng, không theo dõi riêng liên kết bên trong.
+  // Tìm lại bằng mã toà tại thời điểm cuộn. Không gọi thêm RPC hoặc in mã toà.
   for (const site of required) {
     if (monitor.details.has(site.buildingId)) continue;
-    const index = paths.indexOf('/network-center/buildings/' + site.buildingId);
-    expect(index, 'Không có liên kết tới toà cần tải chi tiết').toBeGreaterThanOrEqual(0);
-    await links.nth(index).scrollIntoViewIfNeeded();
-    await expect.poll(() => monitor.details.has(site.buildingId)).toBe(true);
+    const position = await links.evaluateAll((nodes, id) => {
+      const link = nodes.find(node => node.getAttribute('href') === '/network-center/buildings/' + id);
+      const row = link?.closest('[data-building-id]');
+      if (!link || !row || row.getAttribute('data-building-id') !== id) return 'Không có hàng khớp liên kết';
+      row.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
+      const rect = link.getBoundingClientRect();
+      return rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth
+        ? 'Trong khung nhìn' : 'Liên kết nằm ngoài khung nhìn';
+    }, site.buildingId);
+    expect(position).toBe('Trong khung nhìn');
+    await expect.poll(() => monitor.detailState(site.buildingId)).toBe('Đã đọc');
   }
   await monitor.checkpoint('đã cuộn đủ danh sách');
   await expect(page.getByRole('heading', { name: /Chưa tải được chi tiết/ })).toBeHidden();
-  expect(required.every(site => monitor.details.has(site.buildingId))).toBe(true);
+  expect(required.every(site => monitor.requested.has(site.buildingId) && monitor.details.has(site.buildingId))).toBe(true);
   expect(monitor.requested.size, 'Không yêu cầu thêm toà ngoài phạm vi hiển thị').toBe(required.length);
   expect(monitor.details.size, 'Không gọi chi tiết ngoài phạm vi cần hiển thị').toBe(required.length);
   return { fleet, links };
