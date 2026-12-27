@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-27T15:52:55.319Z",
+  "generatedAt": "2026-12-27T15:56:43.159Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1166,
-    "unknown": 92,
+    "ledger-applied": 1167,
+    "unknown": 91,
     "catalog-proven": 210,
     "superseded": 15
   },
@@ -16897,14 +16897,9 @@
       "name": "nhac_quan_ly_gop_y_ai_16h",
       "scheme": "timestamp14",
       "sha256": "b57eda4edd7ae4d78996aeb227e741c1cc3168059f11785d803a4aaef3eb73a8",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:app_private.work_ai_manager_pending_v1",
-        "function:app_private.work_ai_manager_admit_v1",
-        "function:app_private.work_ai_manager_guard_v1",
-        "function:app_private.work_ai_manager_reminder_v1",
-        "trigger:public.zalo_send_queue.work_ai_manager_guard"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T15:56:27.404Z|bien-nhan-backup"
       ]
     },
     {
