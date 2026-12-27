@@ -1,3 +1,5 @@
+import { previousMonths, type DebtByMonth } from '@/lib/contractCollection';
+import { useContractDebts } from '@/hooks/useContractDebts';
 import { representativeName } from '@/lib/invoiceRepresentative';
 import {invoiceFailureMessage,InvoicePartialError} from '@/lib/invoiceFeedback';
 import {voucherOutcomeUnknown} from '@/lib/voucherFeedback';
@@ -91,14 +93,23 @@ const DraftInvoiceEditor = ({ open, onOpenChange, invoice }: EditInvoiceDialogPr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [invoice.id]);
 
+  const contractDebts = useContractDebts(invoice.organization_id, [invoice.contract_id], open);
+  const priorRows = contractDebts.rows && previousMonths(contractDebts.rows, invoice.billing_month);
+  const debtReadFailed = contractDebts.failed || contractDebts.refreshFailed;
+  const lockDebt = !!priorRows || contractDebts.loading || debtReadFailed;
+  const [depositNotices, setDepositNotices] = useState<DebtByMonth[]>();
+  useEffect(() => { setDepositNotices(undefined); }, [invoice.id]);
   // Tính lại nợ cũ từ các HĐ cũ chưa tất toán (loại chính HĐ đang sửa).
   const handleReloadPreviousDebt = async () => {
-    if (!invoice.contract_id) return;
+    if (!invoice.contract_id || lockDebt) return;
     setIsLoadingDebt(true);
     try {
-      const { total, sources } = await computePreviousDebt(invoice.contract_id, {
+      const { total, sources, priorRows: currentPlan, depositNotices: notices } = await computePreviousDebt(invoice.contract_id, {
         excludeInvoiceId: invoice.id,
+        organizationId: invoice.organization_id, billingMonth: invoice.billing_month,
       });
+      if (currentPlan) { await contractDebts.retry(); return; }
+      setDepositNotices(notices);
       setValue('previous_debt', total, { shouldDirty: true });
       setValue('previous_debt_overridden', false);
       setDebtSources(sources);
@@ -194,10 +205,10 @@ const DraftInvoiceEditor = ({ open, onOpenChange, invoice }: EditInvoiceDialogPr
       applied_credit: isSupport ? support.credit : 0,
       electricity_prev_overridden: !!data.prev_reading_overridden,
       prepaid_amount: invoice.prepaid_amount || 0,
-      previous_debt: data.previous_debt || 0,
+      previous_debt: lockDebt ? invoice.previous_debt ?? 0 : data.previous_debt || 0,
       // User chỉnh tay → clear sources để DB trigger KHÔNG cascade-paid sai
       // (amount không còn khớp tổng sources). Cùng quy ước với flow tạo HĐ.
-      previous_debt_sources: data.previous_debt_overridden ? [] : debtSources,
+      previous_debt_sources: lockDebt ? initialDebtSources(invoice) : data.previous_debt_overridden ? [] : debtSources,
       items,
     };
 
@@ -240,7 +251,10 @@ const DraftInvoiceEditor = ({ open, onOpenChange, invoice }: EditInvoiceDialogPr
       pricing={pricing}
       meterId={meterId}
       debt={{
-        sources: debtSources,
+        sources: lockDebt ? initialDebtSources(invoice) : debtSources,
+        locked: lockDebt,
+        priorRows,
+        depositNotices: priorRows ? undefined : depositNotices,
         loading: isLoadingDebt,
         canReload: !!invoice.contract_id,
         onReload: handleReloadPreviousDebt,
@@ -255,6 +269,10 @@ const DraftInvoiceEditor = ({ open, onOpenChange, invoice }: EditInvoiceDialogPr
         {missingSources&&<p role="alert" className="text-destructive">Chưa tải đủ giá dịch vụ hoặc số tiền thừa của khách. Tải lại trước khi lưu hoá đơn.<Button type="button" variant="outline" onClick={()=>{void servicesQuery.refetch();if(invoice.contract_id)void creditQuery.refetch();}}>Tải lại dữ liệu</Button></p>}
         {meterError&&<p role="alert" className="text-destructive">{meterError}<Button type="button" variant="outline" onClick={()=>setMeterAttempt(value=>value+1)}>Tải lại công tơ</Button></p>}
         {meterLoading&&<InlineSkeleton label="công tơ của phòng" width="12rem" />}
+        {debtReadFailed && <p role="alert">
+          Chưa tải được nợ của các tháng trước. Giữ nguyên nguồn nợ đã lưu.{' '}
+          <button type="button" className="underline" onClick={() => void contractDebts.retry()}>Thử lại</button>
+        </p>}
         {submitError&&<p role="alert" className="text-destructive">{submitError}</p>}
       </>}
       onResetAll={() => { support.resetParts(); reset(decomposed.values); }}

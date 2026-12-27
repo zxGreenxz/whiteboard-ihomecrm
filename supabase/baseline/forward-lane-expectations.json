@@ -419,6 +419,18 @@
       "tu": "20261226133610_chup_truoc_khi_bo_coc.sql",
       "thongDiep": "relation \"app_private.contract_forfeit_snapshots\" does not exist",
       "why": "Diễn tập PostgreSQL 17 ngày 27/12/2026. Tệp 20261226133610 dừng theo sổ, nên chưa tạo contract_forfeit_snapshots. Đối chiếu dòng 6 của tệp cha. Giao dịch của tệp này đã lùi."
+    },
+    "20261226140605_contract_receipt_foundation.sql": {
+      "kyVong": "cascade",
+      "tu": "20261225063443_thu_va_hoan_tien_hoa_don.sql",
+      "thongDiep": "Thiếu hàm hoặc thân hàm đã đổi: public.record_invoice_collection_v5(uuid,date,jsonb,text,boolean,text,text,numeric,text)",
+      "why": "Diễn tập PostgreSQL 17 ngày 27/12/2026. Tệp 20261225063443 dừng theo sổ, nên thân record_invoice_collection_v5 chưa có dấu 20b10d20… mà bước này yêu cầu. Đối chiếu dòng 333 của tệp cha. Giao dịch của tệp này đã lùi."
+    },
+    "20261226141739_dien_chuyen_phong.sql": {
+      "kyVong": "cascade",
+      "tu": "20261225071345_thu_chi_chu_va_luong_dot_2.sql",
+      "thongDiep": "Thân public.terminate_contract_move_out_impl(uuid,date,numeric,numeric,numeric,numeric,text,jsonb,text,uuid,jsonb) không phải bản đã rà",
+      "why": "Diễn tập PostgreSQL 17 ngày 27/12/2026. Tệp 20261225071345 dừng theo sổ, nên thân terminate_contract_move_out_impl chưa có dấu 30220cd0… mà bước này yêu cầu. Đối chiếu dòng 69 của tệp cha. Giao dịch của tệp này đã lùi."
     }
   }
 }

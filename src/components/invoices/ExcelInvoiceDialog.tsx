@@ -1,3 +1,5 @@
+import { useTransferCharges } from '@/hooks/useRoomTransferElectric';
+import { pendingElectricLines } from '@/lib/roomTransferElectric';
 import { useContractInvoiceRents } from '@/hooks/invoices/useContractInvoiceRents';
 import {QueryRegion} from '@/components/errors/QueryRegion';
 import { MeterEvidenceThumb } from '@/components/meter-readings/MeterEvidenceThumb';
@@ -11,11 +13,14 @@ import { onCreditRefund, removeRefundedCredit } from '@/lib/customerCreditRefund
 import { calcProratedDays, prorateAmount } from '@/lib/prorateCalculation';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card';
 import { formatCurrency } from '@/lib/utils';
+import { previousMonths, type ContractDebt, type DebtByMonth } from '@/lib/contractCollection';
+import { DebtNotice, DepositNotices } from './DebtNotice';
 // Phase 9C: transform thuần (có characterization test) + fetch/submit tách hook.
 import {
   buildExcelRows,
   computeExcelRowTotal,
   excelExtraAmount,
+  oldElectricAmount,
   excelExtraChargeError,
   moveOutInPeriod,
   reresolveRowPricing,
@@ -136,6 +141,8 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
   // `${kỳ}:${hợp đồng}` → việc còn phải xử lý (lỗi, hoặc chưa lưu được chỉ số); để trống ⇒ hoá đơn đã tạo xong.
   const lockedContractsRef=useRef(new Map<string,string|undefined>());
   const [recoveryResult, setRecoveryResult] = useState<{ billingMonth: string; rows: SubmitExcelResult['recovered'] } | null>(null);
+  const [priorRows, setPriorRows] = useState<ContractDebt[]>();
+  const [depositNotices, setDepositNotices] = useState<Map<string, DebtByMonth[]>>();
   const [prorateRowIdx, setProrateRowIdx] = useState<number | null>(null);
   const loadRevision = useRef(0);
   const rowSelectionMonth = useRef(billingMonth);
@@ -162,15 +169,17 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
     fromDate: format(periodStart, 'yyyy-MM-dd'), toDate: format(endOfMonth(periodStart), 'yyyy-MM-dd') } : null;
   const readRents = open && (loaded || (!!pendingLoad && pendingLoad !== 'loading'));
   const transferRents = useRoomTransferInvoiceRents(buildingId, billingMonth, readRents);
+  const oldElectric = useTransferCharges(buildingId, readRents);
   const monthRents = useContractInvoiceRents(buildingId, billingMonth, readRents);
-  const rentUnavailable = monthRents.isFetching || monthRents.isError || monthRents.data === undefined || transferRents.data === undefined || transferRents.isError || transferRents.isFetching;
+  const rentUnavailable = oldElectric.isFetching || oldElectric.isError || !oldElectric.data || monthRents.isFetching || monthRents.isError || monthRents.data === undefined || transferRents.data === undefined || transferRents.isError || transferRents.isFetching;
   const rows = useMemo(() => pendingLoad ? [] : draftRows.map(row => {
     const expected = transferRents.data?.[row.contract_id];
     const rent = row.manualRent?.month === billingMonth ? row.manualRent.amount : expected ?? monthRents.data?.[row.contract_id] ?? row.contractRent;
-    if (rent === row.rent_price && row.transferPeriodRent === expected) return row;
-    const quoted = { ...row, rent_price: rent, transferPeriodRent: expected };
+    const transferElectric = pendingElectricLines(oldElectric.data, row.contract_id);
+    if (!transferElectric.length && !row.transferElectric && rent === row.rent_price && row.transferPeriodRent === expected) return row;
+    const quoted = { ...row, rent_price: rent, transferPeriodRent: expected, transferElectric };
     return { ...quoted, ...requoteExcelRowSupport(quoted, billingMonth) };
-  }), [draftRows, transferRents.data, monthRents.data, billingMonth, pendingLoad]);
+  }), [draftRows, transferRents.data, monthRents.data, oldElectric.data, billingMonth, pendingLoad]);
   const invalidSelectedRent = rows.some(row => row.selected && transferRentMismatch(transferRents.data?.[row.contract_id], row.rent_price));
   const supportQuotes = useExcelInvoiceSupportQuotes(rows, submitContext);
 
@@ -200,6 +209,8 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
       }
       const src = await fetchExcelInvoiceSource(buildingId, { month: billingMonth, readingDate: submitContext.toDate });
       if (revision !== loadRevision.current) return;
+      setPriorRows(src.priorRows);
+      setDepositNotices(src.depositNotices);
       if (src.dupRoomNames.length > 0) {
         toast({
           variant: 'destructive',
@@ -209,7 +220,7 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
       }
       // Khi bảng đã mở, truy vấn vẫn hoạt động nên đổi dữ liệu nguồn không tự tải lại giá.
       if (loaded) {
-        await Promise.all([transferRents.refetch(), monthRents.refetch()]);
+        await Promise.all([transferRents.refetch(), monthRents.refetch(), oldElectric.refetch()]);
         if (revision !== loadRevision.current) return;
       }
       setPendingLoad({ revision, src, priorServices: bldSvc, freshDefaults: resolveBuildingDefaults(fresh.data) });
@@ -220,7 +231,7 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
     }
   };
 
-  // Lần đầu mở nguồn, hai truy vấn tự tải khi có dữ liệu phòng. Chờ đúng giá
+  // Lần đầu mở nguồn, giá thuê và điện tự tải khi có dữ liệu phòng. Chờ đúng giá
   // rồi mới dựng dòng để không báo hỗ trợ hoặc cho tạo từ giá hợp đồng mới.
   useEffect(() => {
     if (!pendingLoad || pendingLoad === 'loading' || pendingLoad.revision !== loadRevision.current || rentUnavailable) return;
@@ -288,6 +299,7 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
   // Lấy lại nợ cũ máy tính cho 1 hợp đồng (nút ↻), kể cả khi đã bỏ nợ cũ khỏi hoá đơn này.
   // Ghi theo HỢP ĐỒNG, không theo vị trí dòng: đổi toà/tải lại giữa chừng thì kết quả về muộn không rơi vào dòng khác.
   const reloadPreviousDebt = async (row: RowData) => {
+    if (priorRows) return;
     const revision = loadRevision.current;
     try {
       const { total, sources } = await fetchPreviousDebtForContract(row.contract_id);
@@ -426,6 +438,7 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
         </div>}
         <QueryRegion label="danh mục lập hoá đơn" queries={sourceQueries} skeleton="none"><span /></QueryRegion>
         {readRents && submitContext && <QueryRegion label="tiền thuê của kỳ chuyển phòng" queries={[transferRents]} skeleton="inline">{null}</QueryRegion>}
+        {readRents && submitContext && <QueryRegion label="điện phòng cũ" queries={[oldElectric]} skeleton="inline">{null}</QueryRegion>}
         <div className="grid grid-cols-5 gap-3 py-2">
           <div className="space-y-1 col-span-2">
             <Label>Toà nhà *</Label>
@@ -694,6 +707,9 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
                         onChange={(v) => updateRow(i, { extra_amount: v })}
                       />
                       {/* Ô nội dung chỉ hiện khi có số tiền: dòng không thu thêm giữ gọn; Tab từ ô số đi thẳng vào đây. */}
+                      {r.transferElectric?.map(line => <p className="mt-1 whitespace-normal text-xs" key={line.room_transfer_electric_charge_id}>
+                        {line.description} · {fmt(line.unit_price)}đ
+                      </p>)}
                       {r.extra_amount !== 0 && (
                         <Input
                           className="mt-1 h-6 px-1.5 text-xs"
@@ -729,6 +745,13 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
                     </td>
                     <td className="p-1 border bg-red-50/30">
                       {/* Nợ cũ do máy tính, không gõ tay: gõ số tự do (khác tổng nguồn) làm hoá đơn không thu được. */}
+                      <DepositNotices rows={depositNotices?.get(r.contract_id)?.filter(row => row.billing_month < billingMonth)} />
+                      {priorRows ? (
+                        <div className="min-w-44 whitespace-normal">
+                          <DebtNotice rows={previousMonths(priorRows.filter(row => row.contract_id === r.contract_id), billingMonth)} current={total} />
+                          {!priorRows.some(row => row.contract_id === r.contract_id && row.billing_month < billingMonth) && '0 đ'}
+                        </div>
+                      ) : (
                       <HoverCard openDelay={0} closeDelay={100}>
                         <HoverCardTrigger asChild>
                           <div className="flex items-center justify-end gap-1">
@@ -790,6 +813,7 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
                           <p className="text-[10px] text-muted-foreground mt-2">{PREVIOUS_DEBT_HINT}</p>
                         </HoverCardContent>
                       </HoverCard>
+                      )}
                       {r.previous_debt_overridden && <p className="text-right text-[10px] leading-tight text-amber-700">Đã bỏ khỏi hoá đơn này</p>}
                     </td>
                     <td className="p-1 border text-right font-semibold bg-amber-50">
@@ -920,7 +944,7 @@ function ProrateRowDialog({ row, onClose, onApply, onClear }: ProrateRowDialogPr
   const previewRent = row?.transferPeriodRent ?? (row && days > 0 ? prorateAmount(row.rent_price, days) : row?.rent_price ?? 0);
   const previewWater = row && days > 0 ? prorateAmount(row.water_amount, days) : row?.water_amount ?? 0;
   const previewPDV = row && days > 0 ? prorateAmount(row.pdv_amount, days) : row?.pdv_amount ?? 0;
-  const previewExtra = row ? excelExtraAmount(row) : 0;
+  const previewExtra = row ? excelExtraAmount(row) + oldElectricAmount(row) : 0;
   const previewTotal =
     previewRent + (row?.electric_amount ?? 0) + previewWater + previewPDV + previewExtra - (row?.discount ?? 0);
 

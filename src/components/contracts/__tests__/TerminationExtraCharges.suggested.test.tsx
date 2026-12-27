@@ -76,3 +76,15 @@ it('không vượt số dòng mà nháp quyết toán lưu được', async () =
   await waitFor(() => expect(draft?.customRows).toHaveLength(25));
   expect(screen.queryByRole('button', { name: /theo biên bản trả phòng/ })).toBeNull();
 });
+
+it('điện phòng cũ được tính đúng một lần theo mã khi có nháp và cập nhật lại theo chỉ số đã sửa',async()=>{
+  const saved = { fromDate: '', toDate: '', proratedAmount: 0, proratedTouched: true, cleaningAmount: 0, customRows: [{ name: fridge.name, amount: 500_000 }], meter: null } as ExtraChargesDraft;
+  const id='00000000-0000-4000-8000-000000000041';
+  const old={name:'Điện phòng cũ 10',amount:476000,room_transfer_electric_charge_id:id};
+  const shown=render(view({suggestedRows:[old,old],initialDraft:saved}));
+  await waitFor(()=>expect(items.filter(x=>x.room_transfer_electric_charge_id===id)).toEqual([{kind:'CUSTOM',amount:476000,description:old.name,room_transfer_electric_charge_id:id}]));
+  expect(screen.getAllByText(old.name)).toHaveLength(1);
+  expect(draft?.customRows).toEqual(saved.customRows);
+  shown.rerender(view({suggestedRows:[{...old,amount:441000}],initialDraft:saved}));
+  await waitFor(()=>expect(items.find(x=>x.room_transfer_electric_charge_id===id)?.amount).toBe(441000));
+});

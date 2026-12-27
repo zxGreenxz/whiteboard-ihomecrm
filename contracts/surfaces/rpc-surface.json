@@ -1,7 +1,7 @@
 {
   "$comment": "BỀ MẶT RPC — hợp đồng ở biên TypeScript ↔ PostgreSQL, nơi mà không có nó thì hợp đồng chỉ là một chuỗi ký tự. Sinh từ HAI nguồn (call site trong mã nguồn + catalog live đã normalize) theo plan §P1.7; KHÔNG sinh từ văn bản migration vì 628 file không khớp ledger chính xác. Chỉ ghi RPC ĐANG ĐƯỢC GỌI: ghi cả 1040 hàm sẽ tạo file đổi theo mọi migration nội bộ và người ta sẽ ngừng đọc diff của nó. Sinh bởi scripts/generate-rpc-surface.mjs; kiểm bởi scripts/check-rpc-surface.mjs.",
   "generatedFrom": {
-    "sourceCallSites": 3820,
+    "sourceCallSites": 3842,
     "catalogFunctions": 1838,
     "schemas": [
       "public",
@@ -9,13 +9,13 @@
     ]
   },
   "counts": {
-    "calledRpcs": 458,
+    "calledRpcs": 465,
     "byRisk": {
-      "normal": 363,
+      "normal": 370,
       "financial": 94,
       "infrastructure": 1
     },
-    "securityDefiner": 422
+    "securityDefiner": 429
   },
   "missingOnServer": [],
   "rpcs": {
@@ -636,6 +636,26 @@
       ],
       "risk": "normal"
     },
+    "contract_collection_debts_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_contract_ids uuid[]",
+          "returns": "TABLE(contract_id uuid, invoice_id uuid, billing_month text, total_amount numeric, paid_amount numeric, outstanding numeric, deposit_remaining numeric)",
+          "volatility": "STABLE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/contractCollectionRpc.ts"
+      ],
+      "risk": "normal"
+    },
     "contract_list_v1": {
       "definitions": [
         {
@@ -652,6 +672,26 @@
       ],
       "callers": [
         "src/hooks/useContracts.ts"
+      ],
+      "risk": "normal"
+    },
+    "contract_receipt_status_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_invoice_id uuid, p_request_key text DEFAULT NULL::text, p_day date DEFAULT NULL::date, p_amount numeric DEFAULT NULL::numeric",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/contractCollectionRpc.ts"
       ],
       "risk": "normal"
     },
@@ -1185,6 +1225,25 @@
       ],
       "callers": [
         "src/copilot/plan/stepUpClient.ts"
+      ],
+      "risk": "normal"
+    },
+    "correct_room_transfer_electric_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_charge_id uuid, p_expected numeric, p_current numeric, p_reason text",
+          "returns": "void",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useRoomTransferElectric.ts"
       ],
       "risk": "normal"
     },
@@ -2040,6 +2099,26 @@
         "src/hooks/useCommissionVoucherFacts.ts"
       ],
       "risk": "financial"
+    },
+    "get_contract_collection_flags_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "",
+          "returns": "TABLE(organization_id uuid, enabled boolean)",
+          "volatility": "STABLE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, app_private, public",
+          "execRoles": [
+            "authenticated",
+            "service_role"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/contractCollectionRpc.ts"
+      ],
+      "risk": "normal"
     },
     "get_contract_exit_case_v1": {
       "definitions": [
@@ -6162,6 +6241,25 @@
       ],
       "risk": "normal"
     },
+    "room_transfer_electric_charges_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_building_id uuid, p_contract_id uuid DEFAULT NULL::uuid",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useRoomTransferElectric.ts"
+      ],
+      "risk": "normal"
+    },
     "room_transfer_invoice_rents_v1": {
       "definitions": [
         {
@@ -6180,6 +6278,25 @@
         "src/hooks/invoices/useRoomTransferInvoiceRents.ts"
       ],
       "risk": "financial"
+    },
+    "room_transfer_meters_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_contract_id uuid",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useRoomTransferElectric.ts"
+      ],
+      "risk": "normal"
     },
     "salary_can_edit_amounts_v1": {
       "definitions": [
@@ -7823,6 +7940,25 @@
         {
           "schema": "public",
           "args": "p_organization_id uuid, p_contract_id uuid, p_expected_updated_at timestamp with time zone, p_new_room_id uuid, p_transfer_date date, p_request_id uuid, p_new_rent_price numeric DEFAULT NULL::numeric, p_notes text DEFAULT NULL::text, p_notice_reason text DEFAULT NULL::text, p_new_deposit numeric DEFAULT NULL::numeric, p_quote_key text DEFAULT NULL::text",
+          "returns": "uuid",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/contract-lifecycle/roomTransferQuote.ts"
+      ],
+      "risk": "normal"
+    },
+    "transfer_room_with_notice_v3": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_organization_id uuid, p_contract_id uuid, p_expected_updated_at timestamp with time zone, p_new_room_id uuid, p_transfer_date date, p_request_id uuid, p_electric jsonb, p_new_rent_price numeric DEFAULT NULL::numeric, p_notes text DEFAULT NULL::text, p_notice_reason text DEFAULT NULL::text, p_new_deposit numeric DEFAULT NULL::numeric, p_quote_key text DEFAULT NULL::text",
           "returns": "uuid",
           "volatility": "VOLATILE",
           "securityDefiner": true,

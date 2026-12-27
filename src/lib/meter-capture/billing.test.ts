@@ -2,14 +2,16 @@ import { describe, expect, it, vi } from 'vitest';
 import { buildExcelRows, buildInvoiceItems, buildInvoiceFormData, reresolveRowPricing, type SubmitContext } from '../excelInvoiceRows';
 import type { MeterBillingSource } from './types';
 // Nguồn Mode Excel thật (fetchExcelInvoiceSource): bảng giả theo tên, resolver giả theo hợp đồng.
-const db = vi.hoisted(() => ({ tables: {} as Record<string, unknown[]>, resolve: vi.fn() }));
+const db = vi.hoisted(() => ({ tables: {} as Record<string, unknown[]>, resolve: vi.fn(),
+  rpc: vi.fn().mockResolvedValue({ data: null, error: { code: 'PGRST202' } }),
+}));
 vi.mock('@/integrations/supabase/client', () => {
   const query = (table: string): unknown => {
     const result = { data: db.tables[table] ?? [], error: null };
     const chain: unknown = new Proxy({}, { get: (_target, key) => key === 'then' ? (done: (value: typeof result) => unknown) => done(result) : () => chain });
     return chain;
   };
-  return { supabase: { from: query } };
+  return { supabase: { from: query, rpc: db.rpc } };
 });
 vi.mock('@/lib/meter-capture/service', () => ({ resolveMeterBilling: db.resolve, meterInvoiceRequestId: vi.fn(), readSavedMeterInvoiceRequest: vi.fn() }));
 vi.mock('@/hooks/useInvoices', () => ({ useCreateInvoice: vi.fn() }));
@@ -80,6 +82,18 @@ describe('nguồn chỉ số của hóa đơn nhanh', () => {
     // Thiếu quyền không được biến thành "nhập tay": vẫn báo lỗi tải dữ liệu.
     db.resolve.mockRejectedValue(Object.assign(new Error('Bạn chưa có quyền thực hiện thao tác này.'), { code: '42501' }));
     await expect(fetchExcelInvoiceSource(id(5), { month: '2026-11', readingDate: '2026-11-30' })).rejects.toThrow('chưa có quyền');
+  });
+  it('Mode Excel bật thu theo hợp đồng thì chỉ đọc nợ cũ, không chép vào hoá đơn mới', async () => {
+    db.tables = { contracts: [{ id: id(61), organization_id: id(90), room_id: id(71), rent_price: 1000000,
+      status: 'ACTIVE', room: { id: id(71), name: '101', building_id: id(5) }, contract_customers: [], contract_services: [] }] };
+    const debt = { contract_id: id(61), invoice_id: id(11), billing_month: '2026-10', outstanding: 600000,
+      total_amount: 1000000, paid_amount: 400000, deposit_remaining: 0 };
+    db.rpc.mockResolvedValueOnce({ data: [{ organization_id: id(90), enabled: true }] }).mockResolvedValueOnce({ data: [debt] });
+    db.resolve.mockResolvedValue([]);
+    const loaded = await fetchExcelInvoiceSource(id(5), { month: '2026-11', readingDate: '2026-11-30' });
+    expect(db.rpc).toHaveBeenLastCalledWith('contract_collection_debts_v1', { p_contract_ids: [id(61)] });
+    expect(loaded.priorRows).toEqual([debt]);
+    expect(buildExcelRows({ ...loaded, defaults, billingMonth: '2026-11' })[0]).toMatchObject({ previous_debt: 0, previous_debt_sources: [] });
   });
   it('đồng hồ ghi tay (không QR/ảnh) giữ số đầu là chỉ số đã duyệt mới nhất và nhập tay như trước 23/10', () => {
     // Hai ca production 30/10: resolver trả số đầu cũ (bản duy nhất có contract_id) hoặc thiếu số đầu.

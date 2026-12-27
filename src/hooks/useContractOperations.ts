@@ -127,7 +127,7 @@ export const useTransferRoom = () => {
       const organizationId=selectedOrganizationId;
       const args=buildTransferRoomNoticeArgs(params,organizationId);
       if(params.newRentPrice!==undefined)financialReadNumber(params.newRentPrice);
-      // Cách B: transfer_room_with_notice_v2 → apply_contract_notice_transition_v1 (production 26/11/2026) khoá công ty, hai
+      // Cách B: transfer_room_with_notice_v3 → apply_contract_notice_transition_v1 (production 26/11/2026) khoá công ty, hai
       // phòng (khoá tư vấn) và hợp đồng FOR UPDATE TRƯỚC khi tra mã yêu cầu; cùng mã cùng nội dung ⇒ trả hợp đồng cũ, khác nội
       // dung ⇒ 23505. Phiên bản hợp đồng (`expected_updated_at`) chỉ được so SAU khi tra mã, nên lần gửi lại của một lần đã
       // chuyển nhận lại kết quả cũ, không chuyển hai lần.
@@ -186,7 +186,7 @@ export const useTransferRoom = () => {
       queryClient.invalidateQueries({ queryKey: ["commission-prefill", receipt.contractId] });
       queryClient.invalidateQueries({ queryKey: ["commission-interventions"] });
       for (const key of [
-        'room-transfer-preview', 'contract-invoice-rents', 'room-transfer-invoice-rents', 'invoices', 'invoices-legacy', 'invoice', 'invoice-history',
+        'room-transfer-electric', 'room-transfer-meters', 'meter-readings', 'meters', 'room-transfer-preview', 'contract-invoice-rents', 'room-transfer-invoice-rents', 'invoices', 'invoices-legacy', 'invoice', 'invoice-history',
         'invoice-statistics', 'unpaid-invoices', 'income-expenses', 'deposit-dashboard',
       ]) {
         void queryClient.invalidateQueries({ queryKey: [key] });

@@ -9797,6 +9797,7 @@ export type Database = {
           organization_id: string | null
           previous_reading: number | null
           quantity: number
+          room_transfer_electric_charge_id: string | null
           service_id: string | null
           sort_order: number
           to_date: string | null
@@ -9817,6 +9818,7 @@ export type Database = {
           organization_id?: string | null
           previous_reading?: number | null
           quantity?: number
+          room_transfer_electric_charge_id?: string | null
           service_id?: string | null
           sort_order?: number
           to_date?: string | null
@@ -9836,6 +9838,7 @@ export type Database = {
           organization_id?: string | null
           previous_reading?: number | null
           quantity?: number
+          room_transfer_electric_charge_id?: string | null
           service_id?: string | null
           sort_order?: number
           to_date?: string | null
@@ -24687,6 +24690,18 @@ export type Database = {
         }
         Returns: Json
       }
+      contract_collection_debts_v1: {
+        Args: { p_contract_ids: string[] }
+        Returns: {
+          billing_month: string
+          contract_id: string
+          deposit_remaining: number
+          invoice_id: string
+          outstanding: number
+          paid_amount: number
+          total_amount: number
+        }[]
+      }
       contract_deposit_paid_derived: {
         Args: { p_contract_id: string }
         Returns: number
@@ -24759,6 +24774,15 @@ export type Database = {
           room_name: string
           status: string
         }[]
+      }
+      contract_receipt_status_v1: {
+        Args: {
+          p_amount?: number
+          p_day?: string
+          p_invoice_id: string
+          p_request_key?: string
+        }
+        Returns: Json
       }
       contract_renewal_end_date_v1: {
         Args: { p_end_date: string; p_months: number }
@@ -25592,6 +25616,15 @@ export type Database = {
       copilot_zalo_conversations_v1: {
         Args: { p_limit?: number; p_organization_id: string; p_query?: string }
         Returns: Json
+      }
+      correct_room_transfer_electric_v1: {
+        Args: {
+          p_charge_id: string
+          p_current: number
+          p_expected: number
+          p_reason: string
+        }
+        Returns: undefined
       }
       create_cash_handover: {
         Args: {
@@ -26878,6 +26911,13 @@ export type Database = {
         Returns: {
           facts: Json
           voucher_id: string
+        }[]
+      }
+      get_contract_collection_flags_v1: {
+        Args: Record<PropertyKey, never>
+        Returns: {
+          enabled: boolean
+          organization_id: string
         }[]
       }
       get_contract_exit_case_v1: {
@@ -32060,8 +32100,16 @@ export type Database = {
           start_date: string
         }[]
       }
+      room_transfer_electric_charges_v1: {
+        Args: { p_building_id: string; p_contract_id?: string }
+        Returns: Json
+      }
       room_transfer_invoice_rents_v1: {
         Args: { p_billing_month: string; p_building_id: string }
+        Returns: Json
+      }
+      room_transfer_meters_v1: {
+        Args: { p_contract_id: string }
         Returns: Json
       }
       rooms_list_v1: {
@@ -33302,6 +33350,23 @@ export type Database = {
       transfer_room_with_notice_v2: {
         Args: {
           p_contract_id: string
+          p_expected_updated_at: string
+          p_new_deposit?: number
+          p_new_rent_price?: number
+          p_new_room_id: string
+          p_notes?: string
+          p_notice_reason?: string
+          p_organization_id: string
+          p_quote_key?: string
+          p_request_id: string
+          p_transfer_date: string
+        }
+        Returns: string
+      }
+      transfer_room_with_notice_v3: {
+        Args: {
+          p_contract_id: string
+          p_electric: Json
           p_expected_updated_at: string
           p_new_deposit?: number
           p_new_rent_price?: number

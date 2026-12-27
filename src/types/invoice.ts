@@ -97,6 +97,7 @@ export interface Invoice {
 
 /** Matches `invoice_items` table */
 export interface InvoiceItem {
+  room_transfer_electric_charge_id?: string | null;
   id: string;
   invoice_id: string;
   service_id: string | null;
@@ -243,6 +244,7 @@ export interface InvoiceFormData {
 
 /** Single item within the invoice form */
 export interface InvoiceFormItem {
+  room_transfer_electric_charge_id?: string;
   /** Internal source only; never serialized into public invoice payloads. */
   meter_source?: import('@/lib/meter-capture/types').MeterSourceReference;
   service_id?: string | null;

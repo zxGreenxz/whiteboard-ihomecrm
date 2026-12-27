@@ -1,3 +1,5 @@
+import { matchesIncoming } from '@/lib/contractCollection';
+import { readContractDebts } from '@/lib/contractCollectionRpc';
 import { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -58,8 +60,10 @@ export default function IncomingDraft({ target, open }: {
       const amount = Number(credit.amount);
       if (!inv || inv.id !== invoiceId || inv.organization_id !== org || inv.building_id !== buildingId ||
         inv.room_id !== target.roomId || inv.contract_id !== target.contractId || !Number.isSafeInteger(amount) ||
-        !['APPROVED', 'PARTIAL_PAID', 'OVERDUE'].includes(inv.status) || remainingOf(inv) !== amount ||
-        amount <= 0 || inv.total_amount - (inv.paid_amount ?? 0) !== amount || !inv.billing_month) throw new Error();
+        !['APPROVED', 'PARTIAL_PAID', 'OVERDUE'].includes(inv.status) || amount <= 0 || !inv.billing_month) throw new Error();
+      const debts = await readContractDebts(org, [inv.contract_id]);
+      if (!matchesIncoming(debts, inv.id, remainingOf(inv), amount) ||
+          (!debts && inv.total_amount - (inv.paid_amount ?? 0) !== amount)) throw new Error();
       if (signal.aborted) return;
       const { data } = await books({ throwOnError: true });
       const methods = (['TK', 'TT'] as const).filter(m => data?.[m].some(b => b.id === accountId));

@@ -179,6 +179,17 @@ describe('ChangeCollectionMethodDialog', () => {
     expect(nutDoi().disabled).toBe(true);
   });
 
+  it('báo phải huỷ cả đợt nếu đổi riêng một phiếu trong nhóm', async () => {
+    const message = 'Không đổi sổ riêng một phần. Kiểm tra và huỷ cả đợt nếu cần.';
+    mocks.doiHinhThuc.mockRejectedValue({ code: 'PT409', hint: 'job_rule:contract_receipt_method', message });
+    renderDialog();
+    fireEvent.click(screen.getByRole('radio', { name: 'Tiền mặt' }));
+    fireEvent.change(oLyDo(), { target: { value: 'Khách đưa tiền mặt' } });
+    fireEvent.click(nutDoi());
+    expect(await screen.findByText(message)).toBeTruthy();
+    expect(onOpenChange).not.toHaveBeenCalledWith(false);
+  });
+
   it('máy chủ từ chối: giữ hộp mở để sửa', async () => {
     mocks.doiHinhThuc.mockRejectedValue(new Error('Sổ "X" không nằm trong danh sách'));
     renderDialog();
