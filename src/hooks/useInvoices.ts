@@ -442,6 +442,7 @@ export const useCreateInvoice = (options: {silent?:boolean} = {}) => {
         p_total_amount: total_amount,
         p_previous_debt: invoiceFields.previous_debt || 0,
         p_items: items.map((item) => ({
+          ...(item.room_transfer_electric_charge_id ? { room_transfer_electric_charge_id: item.room_transfer_electric_charge_id } : {}),
           ...(item.meter_source ? { meter_source: item.meter_source } : {}),
           service_id: item.service_id || null,
           type: item.type,
@@ -496,7 +497,7 @@ export const useCreateInvoice = (options: {silent?:boolean} = {}) => {
         canonicalArgs as never,
       );
       if (!canonical.error) return confirmedInvoiceReceipt(canonical.data);
-      if (appliedCredit > 0 || supportContext) throw canonical.error;
+      if (appliedCredit > 0 || supportContext || items.some(item => item.room_transfer_electric_charge_id)) throw canonical.error;
       if (!isCanonicalFallbackSignal(canonical.error)) throw canonical.error;
       const fallbackContract = await supabase.from('contracts').select('discounts').eq('id', invoiceFields.contract_id).single();
       if (fallbackContract.error) throw fallbackContract.error;
@@ -570,6 +571,7 @@ export const useCreateInvoice = (options: {silent?:boolean} = {}) => {
     },
     onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      queryClient.invalidateQueries({ queryKey: ['room-transfer-electric'] });
       queryClient.invalidateQueries({ queryKey: ['invoices-legacy'] });
       queryClient.invalidateQueries({ queryKey: ['contracts'] });
       queryClient.invalidateQueries({ queryKey: ['excess-amount'] });
@@ -649,6 +651,7 @@ export const useUpdateInvoice = () => {
         p_total_amount: total_amount,
         p_previous_debt: invoiceFields.previous_debt || 0,
         p_items: items.map((item) => ({
+          ...(item.room_transfer_electric_charge_id ? { room_transfer_electric_charge_id: item.room_transfer_electric_charge_id } : {}),
           service_id: item.service_id || null,
           type: item.type,
           accounting_class: item.accounting_class,
@@ -671,7 +674,7 @@ export const useUpdateInvoice = () => {
         p_notes: invoiceFields.notes || undefined,
       });
       if (!canonical.error) return confirmedInvoiceReceipt(canonical.data);
-      if (current.rent_support_plan_revision || invoiceFields.rent_support_context) throw canonical.error;
+      if (current.rent_support_plan_revision || invoiceFields.rent_support_context || items.some(item => item.room_transfer_electric_charge_id)) throw canonical.error;
       if (!isCanonicalFallbackSignal(canonical.error)) throw canonical.error;
 
       // Update invoice
@@ -738,6 +741,7 @@ export const useUpdateInvoice = () => {
     },
     onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      queryClient.invalidateQueries({ queryKey: ['room-transfer-electric'] });
       queryClient.invalidateQueries({ queryKey: ['invoices-legacy'] });
       queryClient.invalidateQueries({ queryKey: ['invoice'] });
 
@@ -832,6 +836,7 @@ export const useBulkCancelInvoices = () => {
     },
     onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      queryClient.invalidateQueries({ queryKey: ['room-transfer-electric'] });
       queryClient.invalidateQueries({ queryKey: ['invoices-legacy'] });
       queryClient.invalidateQueries({ queryKey: ['invoice'] });
       queryClient.invalidateQueries({ queryKey: ['invoice-statistics'] });
@@ -927,6 +932,7 @@ export const useBulkApproveInvoices = () => {
     },
     onSuccess: (data) => {
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      queryClient.invalidateQueries({ queryKey: ['room-transfer-electric'] });
       queryClient.invalidateQueries({ queryKey: ['invoices-legacy'] });
       queryClient.invalidateQueries({ queryKey: ['invoice'] });
       queryClient.invalidateQueries({ queryKey: ['invoice-statistics'] });
@@ -1314,6 +1320,7 @@ export const useRestoreInvoice = () => {
     },
     onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      queryClient.invalidateQueries({ queryKey: ['room-transfer-electric'] });
       queryClient.invalidateQueries({ queryKey: ['invoices-legacy'] });
       queryClient.invalidateQueries({ queryKey: ['invoice'] });
       queryClient.invalidateQueries({ queryKey: ['invoice-statistics'] });
@@ -1373,6 +1380,7 @@ export const useForceCancelInvoice = () => {
     },
     onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      queryClient.invalidateQueries({ queryKey: ['room-transfer-electric'] });
       queryClient.invalidateQueries({ queryKey: ['invoices-legacy'] });
       queryClient.invalidateQueries({ queryKey: ['invoice'] });
       queryClient.invalidateQueries({ queryKey: ['invoice-statistics'] });
@@ -1431,6 +1439,7 @@ export const useCancelInvoice = () => {
     },
     onSuccess: (result) => {
       queryClient.invalidateQueries({ queryKey: ['invoices'] });
+      queryClient.invalidateQueries({ queryKey: ['room-transfer-electric'] });
       queryClient.invalidateQueries({ queryKey: ['invoices-legacy'] });
       queryClient.invalidateQueries({ queryKey: ['invoice'] });
       queryClient.invalidateQueries({ queryKey: ['invoice-statistics'] });

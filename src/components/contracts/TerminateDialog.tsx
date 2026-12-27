@@ -1,3 +1,5 @@
+import { useTransferCharges } from '@/hooks/useRoomTransferElectric';
+import { pendingElectricLines } from '@/lib/roomTransferElectric';
 import { useContractRenewalPrices } from '@/hooks/contracts/useContractRenewalPrices';
 import { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { useForm } from "react-hook-form";
@@ -167,7 +169,13 @@ export function TerminateDialog({
   const linesSeen = useRef(false);
   const contractHandovers = useContractAssetHandovers(contract.id, open && !!exitCase);
   const checkedLines = exitCase ? exitCheckOut(contractHandovers.data, exitCase)?.lines : returned.lines;
-  const suggestedRows = useMemo(() => suggestedCharges(checkedLines ?? []), [checkedLines]);
+  const priorElectric = useTransferCharges(contract.room?.building_id ?? contract.room?.building?.id ?? '', open && step === 2, contract.id);
+  const suggestedRows = useMemo(() => [
+    ...pendingElectricLines(priorElectric.data, contract.id, kind === 'FORFEIT').map(item => ({
+      name: item.description, amount: item.unit_price, room_transfer_electric_charge_id: item.room_transfer_electric_charge_id,
+    })),
+    ...suggestedCharges(checkedLines ?? []),
+  ], [checkedLines, priorElectric.data, contract.id, kind]);
 
   // Query unpaid invoices — dùng cho cả move-out (tính công nợ) lẫn forfeit
   // (liệt kê các hoá đơn sẽ bị huỷ khi bỏ cọc).
@@ -182,6 +190,7 @@ export function TerminateDialog({
   const prices = useContractRenewalPrices(open && step === 2 ? contract.id : undefined);
   const pricedContract = useMemo(() => ({ ...contract, contract_extensions: prices.data }), [contract, prices.data]);
   const financeUnavailable = step === 2 && (
+    priorElectric.isPending || priorElectric.isError || priorElectric.data === undefined ||
     prices.isPending || prices.isError || prices.data === undefined ||
     invoiceQuery.isPending || invoiceQuery.isError || creditQuery.isPending || creditQuery.isError ||
     invoiceQuery.data === undefined || creditQuery.data === undefined
@@ -470,7 +479,10 @@ export function TerminateDialog({
         {financeUnavailable && prices.isError && <p role="alert" className="text-sm text-destructive">
           Chưa đọc được giá gia hạn để tính tiền ngày ở. <button type="button" className="underline" onClick={() => void prices.refetch()}>Tải lại</button>
         </p>}
-        {financeUnavailable && !prices.isError && (invoiceQuery.isError || creditQuery.isError
+        {financeUnavailable && priorElectric.isError && <p role="alert" className="text-sm text-destructive">
+          Chưa đọc được điện phòng cũ. <button type="button" className="underline" onClick={() => void priorElectric.refetch()}>Tải lại</button>
+        </p>}
+        {financeUnavailable && !prices.isError && !priorElectric.isError && (invoiceQuery.isError || creditQuery.isError
           ? <p role="alert" className="text-sm text-destructive">Không tải được công nợ và số dư khách hàng. Vui lòng tải lại trước khi quyết toán.</p>
           : <LoadingState label="công nợ và số dư khách hàng" rows={5} />)}
 

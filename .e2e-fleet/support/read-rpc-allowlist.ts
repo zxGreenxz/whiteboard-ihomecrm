@@ -82,7 +82,7 @@ const PAGES = {
     'list_deposit_income_holds_v1', 'read_reservation_deposit_received_v1',
     // Khung "Phòng đang khoá tạm" của /deposits: src/hooks/useRoomSaleLocks.ts (RoomSaleLocksPanel,
     // lock tạm phòng 10/10/2026). Thấy khi chạy deposit-management-exclusion trên TEST 19/10/2026.
-    'list_room_sale_locks_v1',
+    'list_room_sale_locks_v1', 'room_transfer_electric_charges_v1', 'room_transfer_meters_v1',
     // Hộp Tạo cọc đọc phòng có đang chờ khách sang nhượng không: ExitHoldRoomBanner + CreateDepositDialog
     // (src/hooks/contracts/useContractExitEarlyTerms.ts, migration 20261124075933, STABLE).
     'read_contract_exit_early_terms_v1',

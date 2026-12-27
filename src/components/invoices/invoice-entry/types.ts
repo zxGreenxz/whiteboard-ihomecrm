@@ -1,3 +1,4 @@
+import type { DebtByMonth } from '@/lib/contractCollection';
 import type { ReactNode } from 'react';
 import type { PreviousDebtSource } from '@/types/invoice';
 import type { InvoiceEntryController } from './useInvoiceEntry';
@@ -48,6 +49,8 @@ export interface InvoiceEntryDebt {
   /** Nợ cũ giữ cố định (luồng điều chỉnh) — chỉ hiển thị. */
   locked?: boolean;
   sources: PreviousDebtSource[];
+  priorRows?: DebtByMonth[];
+  depositNotices?: DebtByMonth[];
   loading: boolean;
   canReload: boolean;
   onReload: () => void;

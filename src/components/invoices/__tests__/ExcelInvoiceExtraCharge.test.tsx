@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+vi.mock('@/hooks/useRoomTransferElectric', () => { const data: never[] = []; return { useTransferCharges: () => ({ data, refetch: async () => ({ data }) }) }; });
 // Mode Excel: cột «Thu thêm» (một dòng «Khoản thu thêm» như form lẻ) và ô «Nợ cũ» chỉ do máy tính.
 // Án lệ 12/2026: ô Nợ cũ gõ tay được ⇒ khoản thu thêm bị nhét vào nợ cũ ⇒ hoá đơn không thu được tiền.
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';

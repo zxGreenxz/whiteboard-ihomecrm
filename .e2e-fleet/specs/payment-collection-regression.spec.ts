@@ -51,6 +51,43 @@ test('invoice partial collection -> Thu tiền keypad completes the same invoice
   await login(page, 'chunha');
   expect([...observedRefs]).toEqual([projectRef]);
   expect(await state(fixtureInvoiceId)).toMatchObject({ paid_amount: 0, remaining_amount: 5239000, active: 0 });
+  // Giả lập hai phản hồi chỉ đọc trong tab này. Giữ nguyên cờ của dự án TEST.
+  // Hai lần ghi thật và dọn phiếu dưới đây vẫn dùng duy nhất hợp đồng của fixture.
+  await test.step('Xem phần chia khi bấm ở tờ mới, không gửi lệnh thu', async () => {
+    const flagRead = '**/rest/v1/rpc/get_contract_collection_flags_v1';
+    const debtRead = '**/rest/v1/rpc/contract_collection_debts_v1';
+    const write = '**/rest/v1/rpc/record_invoice_collection_v5';
+    const [year, month] = fixture.month.split('-').map(Number);
+    const previous = (month === 1 ? year - 1 : year) + '-' + String(month === 1 ? 12 : month - 1).padStart(2, '0');
+    const [row] = await queryTestFixture(`SELECT contract_id FROM public.invoices
+      WHERE id=${uuidLiteral(fixture.id)} AND organization_id=${uuidLiteral(org)}`, true);
+    expect(row.contract_id).toBeTruthy();
+    let writes = 0;
+    const guard = async (route: import('@playwright/test').Route) => { writes++; await route.abort(); };
+    await page.route(write, guard);
+    await page.route(flagRead, route => route.fulfill({ json: [{ organization_id: org, enabled: true }] }));
+    await page.route(debtRead, route => route.fulfill({ json: [
+      { contract_id: row.contract_id, invoice_id: '00000000-0000-4000-8000-000000000091',
+        billing_month: previous, outstanding: 1800000, paid_amount: 0, total_amount: 1800000, deposit_remaining: 320000 },
+      { contract_id: row.contract_id, invoice_id: fixture.id, billing_month: fixture.month,
+        outstanding: 5239000, paid_amount: 0, total_amount: 5239000, deposit_remaining: 0 },
+    ] }));
+    try {
+      await page.goto(`/invoices/${fixture.id}`);
+      await expect(page.getByText(/trong đó tiền cọc 320.000 đ/).first()).toBeVisible();
+      await page.getByRole('button', { name: 'Ghi nhận thanh toán', exact: true }).click();
+      const preview = page.getByRole('dialog').filter({ hasText: 'Trừ tháng cũ trước' });
+      await preview.locator('#amount').fill('2000000');
+      await expect(preview.getByRole('cell', { name: '1.800.000 đ', exact: true })).toBeVisible();
+      await expect(preview.getByRole('cell', { name: '200.000 đ', exact: true })).toBeVisible();
+      await expect(preview.getByRole('cell', { name: '5.039.000 đ', exact: true })).toBeVisible();
+      expect(writes).toBe(0);
+    } finally {
+      await page.unroute(flagRead);
+      await page.unroute(debtRead);
+      await page.unroute(write, guard);
+    }
+  });
   await page.goto(`/invoices/${fixture.id}`);
   await page.getByRole('button', { name: 'Ghi nhận thanh toán', exact: true }).click();
   const dialog = page.getByRole('dialog').filter({

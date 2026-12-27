@@ -9,6 +9,7 @@ vi.mock('@tanstack/react-query', () => ({ useMutation: (options: unknown) => opt
   useQueryClient: () => ({ invalidateQueries: mock.invalidateQueries }) }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: { rpc: mock.rpc, from: mock.from } }));
 vi.mock('@/lib/authSession', () => ({ getSessionUser: async () => ({ id: 'actor' }) }));
+vi.mock('@/lib/contractCollectionRpc', () => ({ findContractReceipt: async () => null }));
 vi.mock('@/hooks/use-toast', () => ({ useToast: () => ({ toast: vi.fn() }) }));
 import { useRecordPaymentRPC } from '../useInvoicePayments';
 import { useBulkRecordPayment } from '../useBulkRecordPayment';
@@ -25,6 +26,23 @@ beforeEach(() => {
   });
 });
 afterEach(cleanup);
+
+it('bị từ chối do máy khác thu phải tải lại nợ của hợp đồng', () => {
+  const { result } = renderHook(() => useRecordPaymentRPC());
+  const mutation = result.current as unknown as { onError: (error: Error) => void };
+  mutation.onError(Object.assign(new Error('Công nợ vừa đổi, tải lại.'), { code: 'PT409', hint: 'job_rule:contract_balance_changed' }));
+  expect(mock.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['contract-collection-debts'] });
+});
+
+it('thu lẻ và thu theo lô đều đọc lại điện phòng cũ trước khi bỏ cọc', () => {
+  const single = renderHook(() => useRecordPaymentRPC()).result.current as unknown as { onSuccess: (result: unknown) => void };
+  single.onSuccess({ collection_id: 'c1', invoice_id: 'invoice', invoice: { remaining_amount: 0 }, applied_amount: 10, tenders: [] });
+  expect(mock.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['room-transfer-electric'] });
+  mock.invalidateQueries.mockClear();
+  const bulk = renderHook(() => useBulkRecordPayment()).result.current as unknown as { onSettled: () => void };
+  bulk.onSettled();
+  expect(mock.invalidateQueries).toHaveBeenCalledWith({ queryKey: ['room-transfer-electric'] });
+});
 
 it('single invoice hook preserves actual change in the V5 JSON', async () => {
   const { result } = renderHook(() => useRecordPaymentRPC());

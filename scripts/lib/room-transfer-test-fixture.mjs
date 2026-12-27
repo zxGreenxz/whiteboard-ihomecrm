@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import { splitSqlStatements } from '../network-center-function-bodies.mjs';
 
@@ -144,3 +144,42 @@ export async function installRoomTransferFixture(db) {
   await db.exec(forward);
   await db.exec(forward);
 }
+
+export function electricMigration(suffix) {
+  const file = readdirSync('supabase/migrations').find(x => x.slice(15) === suffix + '.sql');
+  return readFileSync('supabase/migrations/' + file, 'utf8');
+}
+
+// Mô phỏng bước bật sau khi web mới đã được phục vụ trên mọi máy chủ.
+export function enableTransferElectric(db) {
+  return db.exec('UPDATE app_private.room_transfer_electric_enforcement SET required=true,require_charges=true WHERE singleton;');
+}
+
+// Cài DDL thật ngoài khối vá. Hai bộ kiểm nạp đúng thân hàm cần chạy trong phần của mình.
+export async function installTransferElectric(db) {
+  await db.exec(`CREATE TABLE public.contract_extensions(organization_id uuid,contract_id uuid,status text,old_rent_price numeric,
+      rent_effective_month text,rent_effective_from date);
+    CREATE TABLE public.customer_credit_applications(organization_id uuid,invoice_id uuid,amount numeric,reversed_at timestamptz);
+    CREATE TABLE IF NOT EXISTS public.services(id uuid, name text, type text);
+    CREATE TABLE IF NOT EXISTS public.contract_services(contract_id uuid,service_id uuid,unit_price numeric);
+    ALTER TABLE public.services ADD organization_id uuid DEFAULT '${org}', ADD deleted_at timestamptz,
+      ADD unit_price numeric, ADD fee_type text, ADD pricing_type text;
+    ALTER TABLE public.contract_services ADD id uuid DEFAULT gen_random_uuid(), ADD created_at timestamptz DEFAULT now(),
+      ADD organization_id uuid DEFAULT '${org}';
+    CREATE TABLE public.building_services(id uuid DEFAULT gen_random_uuid(),building_id uuid,organization_id uuid DEFAULT '${org}',
+      created_at timestamptz DEFAULT now(),service_id uuid,unit_price_override numeric,is_active boolean DEFAULT true);
+    CREATE TABLE public.meters(id uuid PRIMARY KEY,organization_id uuid,room_id uuid,status text DEFAULT 'ACTIVE',name text,
+      code text,initial_reading numeric,meter_type text DEFAULT 'ELECTRICITY',deleted_at timestamptz);
+    CREATE TABLE public.meter_readings(id uuid PRIMARY KEY,organization_id uuid,user_id uuid,contract_id uuid,meter_id uuid,
+      reading_code text,room_id uuid DEFAULT '${oldRoom}',reading_date date,previous_reading numeric,current_reading numeric,
+      status text,approved_by uuid,approved_at timestamptz,created_at timestamptz,deleted_at timestamptz);
+    CREATE TABLE app_private.meter_capture_profiles(meter_id uuid,organization_id uuid,revoked_at timestamptz);
+    INSERT INTO public.meters(id,organization_id,room_id,name,initial_reading) VALUES('${id(41)}','${org}','${oldRoom}','Đồng hồ A',55);
+    INSERT INTO public.meter_readings(id,organization_id,meter_id,reading_date,current_reading,status,created_at) VALUES
+      ('${id(42)}','${org}','${id(41)}','2026-02-28',1222,'APPROVED','2026-02-08 08:00+07'),
+      ('${id(43)}','${org}','${id(41)}','2026-02-12',1263,'APPROVED','2026-02-12 08:00+07');`);
+  await db.exec(electricMigration('dien_chuyen_phong').split('DO $va_than_ham$')[0]);
+}
+export const electricReading = (n = 1399) => ({
+  meter_id: id(41), reading_id: id(43), previous_reading: 1263, current_reading: n, unit_price: 3500,
+});

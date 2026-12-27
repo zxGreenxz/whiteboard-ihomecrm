@@ -7,8 +7,9 @@ import { ReconcileContext } from '@/lib/bank-reconcile/context';
 import { collectionTarget, prepareCollection } from '@/lib/bank-reconcile/transfer';
 import IncomingDraft from '../IncomingDraft';
 
-const f = vi.hoisted(() => ({ books: vi.fn(), invoice: vi.fn(), rights: vi.fn(), error: vi.fn(), open: vi.fn() }));
+const f = vi.hoisted(() => ({ debts: vi.fn(), books: vi.fn(), invoice: vi.fn(), rights: vi.fn(), error: vi.fn(), open: vi.fn() }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
+vi.mock('@/lib/contractCollectionRpc', () => ({ readContractDebts: f.debts }));
 vi.mock('@/hooks/useReceivingCashbooks', () => ({ useReceivingCashbooks: () => ({ refetch: f.books }) }));
 vi.mock('@/hooks/useInvoices', () => ({ useInvoice: () => ({ refetch: f.invoice }) }));
 vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ refetch: f.rights }) }));
@@ -22,6 +23,7 @@ const inv = { id: 'i', organization_id: 'o', building_id: 'b', contract_id: 'c',
 const day = '2026-12-24';
 const match = { state: 'no_voucher' as const, candidates: [], reasons: [], missing: [], conflicts: [], coverage: null, link: null };
 beforeEach(() => {
+  f.debts.mockResolvedValue(undefined);
   f.rights.mockResolvedValue({ data: { thu_tien: { collect: true }, bank_reconcile: { view: true } } });
   f.invoice.mockResolvedValue({ data: inv });
   f.books.mockResolvedValue({ data: { TK: [{ id: 'a' }], TT: [] } });
@@ -87,4 +89,25 @@ it('hộp chọn báo lỗi khi hết năm phút', async () => {
     expect(screen.queryByText('Thanh toán')).toBeNull();
     expect(f.open).not.toHaveBeenCalled();
   } finally { vi.useRealTimers(); }
+});
+
+it('báo có 50 với hai tờ 20 và 30 không được tự tạo gợi ý thu cho tờ 30', async () => {
+  // bank_rec_hints_v1 không trả tờ nào nếu số tiền khác từng tờ. Kiểm lại cả khi tab cũ còn gợi ý.
+  vi.mocked(ledger.incoming).mockResolvedValueOnce({ rows: [{ match, roomHints: [], txId: 't',
+    at: day + 'T08:00:00Z', payerName: null, amount: '50' }], next: null, byState: {}, total: 1, coverage: { covered: true } });
+  f.invoice.mockResolvedValue({ data: { ...inv, total_amount: 40, remaining_amount: 30 } });
+  f.debts.mockResolvedValue([{ invoice_id: 'trước', outstanding: 20 }, { invoice_id: 'i', outstanding: 30 }]);
+  const nonce = mount();
+  await waitFor(() => expect(f.error).toHaveBeenCalledOnce());
+  expect(collectionTarget(nonce)).toBeUndefined();
+  expect(bank.preview).not.toHaveBeenCalled();
+  expect(f.open).not.toHaveBeenCalled();
+});
+
+it('không điền khi tiền chuyển chỉ khớp số in cũ đã chuyển sang tờ mới', async () => {
+  f.debts.mockResolvedValue([{ invoice_id: 'mới', outstanding: 70 }]);
+  mount();
+  await waitFor(() => expect(f.error).toHaveBeenCalledOnce());
+  expect(f.open).not.toHaveBeenCalled();
+  expect(bank.preview).not.toHaveBeenCalled();
 });

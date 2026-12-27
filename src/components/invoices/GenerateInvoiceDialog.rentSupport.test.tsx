@@ -10,7 +10,10 @@ vi.mock('@/components/ui/select', async original => {
   return { ...actual, SelectContent: (props: React.ComponentProps<typeof actual.SelectContent>) => <actual.SelectContent {...props} position="item-aligned" /> };
 });
 
-const api = vi.hoisted(() => ({ create: vi.fn(), toast: vi.fn(), debt: vi.fn(), plan: vi.fn(), quote: vi.fn(), read: vi.fn(), rents: vi.fn(), withMeter: false, services: vi.fn(), sourceBlocked: false, vehiclesFetching: false, vehicles: [] as { license_plate: string; vehicle_type: string; parking_fee: number }[] }));
+vi.mock('@/lib/authSession', () => ({ getSessionUser: async () => ({ id: 'staff' }) }));
+const prior=vi.hoisted(()=>vi.fn());
+vi.mock('@/hooks/useRoomTransferElectric',()=>({useTransferCharges:prior}));
+const api = vi.hoisted(() => ({ create: vi.fn(), toast: vi.fn(), debt: vi.fn(), plan: vi.fn(), quote: vi.fn(), read: vi.fn(), rents: vi.fn(), readFilter: vi.fn(), saveReading: vi.fn(), withMeter: false, services: vi.fn(), sourceBlocked: false, vehiclesFetching: false, vehicles: [] as { license_plate: string; vehicle_type: string; parking_fee: number }[] }));
 const credit = vi.hoisted(() => ({ amount: 50000 }));
 vi.mock('@/hooks/useInvoices', () => ({ useCreateInvoice: () => ({ mutate: api.create, mutateAsync: api.create, isPending: false }), useExcessAmount: () => ({ data: credit.amount }) }));
 vi.mock('@/lib/invoiceRentSupport', async original => ({ ...await original<typeof import('@/lib/invoiceRentSupport')>(), readInvoiceRentSupportPlan: api.plan, quoteInvoiceRentSupport: api.quote, readSavedInvoiceSupportRequest: api.read }));
@@ -28,7 +31,11 @@ vi.mock('@/integrations/supabase/client', () => ({ supabase: {
   from: (table: string) => {
     const query = {
       select: () => query, eq: () => query, is: () => query, neq: () => query, order: () => query,
-      limit: () => query,
+      or: (filter: string) => { api.readFilter(filter); return query; },
+      insert: api.saveReading,
+      limit: (count: number) => table === 'meter_readings' && count === 1
+        ? { data: api.readFilter.mock.lastCall?.[0]?.includes('CPH') ? [] : [{ id:'CPH-latest' }], error: null }
+        : query,
       maybeSingle: async () => ({ data: null }),
       then: (resolve: (response: { data: unknown[] }) => void) => resolve({
         data: table === 'meters'
@@ -52,6 +59,8 @@ vi.mock('./invoice-entry/InvoiceEntryShell', () => ({ InvoiceEntryShell: ({ ctl,
 afterEach(cleanup);
 beforeEach(() => {
   api.toast.mockClear();
+  prior.mockReturnValue({data:[]});
+  api.readFilter.mockClear(); api.saveReading.mockReset().mockResolvedValue({error:null});
   api.debt.mockReset().mockResolvedValue({ total: 0, sources: [] });
   api.services.mockReturnValue({ data: [] });
   contractRent = 1000000;
@@ -320,7 +329,7 @@ it('xác nhận điện 0đ lấy lại cả số nợ và nguồn sau khi khác
   fireEvent.click(create);
   const confirm = await screen.findByRole('button', { name: 'Đúng, vẫn lập điện 0đ' });
   api.debt.mockResolvedValue({ total: 0, sources: [] });
-  await act(async () => { await client.invalidateQueries({ queryKey: ['compute-previous-debt', 'c1'] }); });
+  await act(async () => { await client.invalidateQueries({ queryKey: ['compute-previous-debt', 'org1', 'c1'] }); });
   await waitFor(() => expect(screen.getByLabelText('Nợ cũ').textContent).toBe('0'));
   fireEvent.click(confirm);
   await waitFor(() => expect(api.create).toHaveBeenCalledTimes(1));
@@ -422,4 +431,33 @@ it.each(['500','42501','57014','BAD_DATA'])('lỗi đọc giá tháng %s khoá t
   fireEvent.click(screen.getByRole('button',{name:'Tải lại'}));
   await waitFor(() => expect(submit.disabled).toBe(false));
   expect((screen.getByLabelText('Giá thuê') as HTMLInputElement).value).toBe('1000000');
+});
+it('hiện và gửi đúng một dòng OTHER theo mã khoản, không có chỉ số chính',async()=>{
+  const charge='00000000-0000-4000-8000-000000000030';
+  prior.mockReturnValue({data:[{id:charge,contract_id:'c1',room_name:'10',previous_reading:1263,current_reading:1399,unit_price:3500,amount:476000,invoiced:false}]});
+  open();
+  const create = screen.getByRole('button', { name: 'Tạo' }) as HTMLButtonElement;
+  await waitFor(()=>expect(create.disabled).toBe(false));
+  expect(await screen.findByText(/Điện phòng cũ 10/)).toBeTruthy();
+  fireEvent.click(create);
+  await waitFor(()=>expect(api.create).toHaveBeenCalledTimes(1));
+  const lines=api.create.mock.calls[0][0].items.filter((x:{room_transfer_electric_charge_id?:string})=>x.room_transfer_electric_charge_id);
+  expect(lines).toHaveLength(1);
+  expect(lines[0]).toMatchObject({type:'OTHER',unit_price:476000,room_transfer_electric_charge_id:charge});
+  expect(lines[0].previous_reading).toBeUndefined();
+  expect(lines[0].current_reading).toBeUndefined();
+});
+
+it('mốc chuyển phòng và thanh lý không thay chỉ số điện cuối tháng của khách mới', async () => {
+  api.withMeter = true;
+  open();
+  await waitFor(() => expect((screen.getByLabelText('Chỉ số đầu') as HTMLInputElement).value).toBe('1200'));
+  fireEvent.change(screen.getByLabelText('Số cuối'), { target: { value: '1251' } });
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Tạo' })).toHaveProperty('disabled', false));
+  fireEvent.click(screen.getByRole('button', { name: 'Tạo' }));
+  await waitFor(() => expect(api.saveReading).toHaveBeenCalledOnce());
+  expect(api.readFilter).toHaveBeenCalledWith('reading_code.is.null,and(reading_code.not.like.CPH*,reading_code.not.like.TLY*)');
+  expect(api.saveReading).toHaveBeenCalledWith(expect.objectContaining({
+    meter_id: 'm1', previous_reading: 1200, current_reading: 1251, settlement_month: '2026-11',
+  }));
 });

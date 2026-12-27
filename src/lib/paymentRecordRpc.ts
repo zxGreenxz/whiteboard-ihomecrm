@@ -31,6 +31,8 @@ export interface PaymentRpcError {
 export type CollectionOverpayAction = "REJECT" | "REFUND" | "CREDIT";
 
 export interface InvoiceCollectionTenderInput {
+  contract_plan?: import('./contractCollection').ContractPlan;
+  duplicate_confirmed?: boolean;
   payment_method: PaymentMethod;
   gross_amount: number;
   account_id: string;
@@ -96,6 +98,8 @@ function normalizeTender(tender: InvoiceCollectionTenderInput): InvoiceCollectio
     rounding_account_id: tender.rounding_account_id?.trim() || null,
     receipt_number: tender.receipt_number?.trim() || null,
     ...(tender.requested_change_amount === undefined ? {} : { requested_change_amount: tender.requested_change_amount }),
+    ...(tender.contract_plan ? { contract_plan: tender.contract_plan } : {}),
+    ...(tender.duplicate_confirmed === true ? { duplicate_confirmed: true } : {}),
   };
 }
 
@@ -224,12 +228,15 @@ export function planInvoiceCollection(
   if (!isMoney(input.invoice_total_amount, true)) {
     throw new Error("Tổng hóa đơn không hợp lệ");
   }
+  const plan = normalized.tenders[0]?.contract_plan;
+  const due = plan?.reduce((s, row) => s + row[3], 0);
+  const basis = due === undefined ? input.invoice_total_amount : normalized.expected_paid_amount + due;
   const depositDue = input.deposit_due ?? 0;
-  if (!isMoney(depositDue, true) || depositDue - input.invoice_total_amount >= 0.01) {
+  if (!isMoney(depositDue, true) || depositDue - basis >= 0.01) {
     throw new Error("Dữ liệu cọc của hóa đơn vượt tổng phải thu; cần review kế toán");
   }
 
-  const remaining = Math.max(input.invoice_total_amount - normalized.expected_paid_amount, 0);
+  const remaining = Math.max(basis - normalized.expected_paid_amount, 0);
   const grossTotal = normalized.tenders.reduce((sum, tender) => sum + tender.gross_amount, 0);
   const tmTotal = normalized.tenders
     .filter((tender) => tender.payment_method === "TM")
@@ -242,7 +249,7 @@ export function planInvoiceCollection(
     action: normalized.overpay_action, allowRounding: normalized.allow_rounding,
     actualChange: hasExplicitChange ? normalized.tenders.reduce((s,t) => s + (t.requested_change_amount ?? 0), 0) : undefined });
   const { applied: appliedTotal, change: changeTotal, credit: creditTotal, rounding: roundingTotal } = settlement;
-  const revenueDue = Math.max(input.invoice_total_amount - depositDue, 0);
+  const revenueDue = Math.max(basis - depositDue, 0);
   const depositAfter = Math.max(
     Math.min(depositDue, normalized.expected_paid_amount + appliedTotal - revenueDue),
     0,
@@ -357,6 +364,19 @@ export function deriveInvoiceDepositDue(invoice: {
     0,
   );
   return Math.max(itemDeposit + previousDeposit, 0);
+}
+
+/** V5 thu doanh thu rồi mới thu cọc, các dòng NON_PNL được trừ cuối cùng.
+ * Khi đọc nợ nhiều tháng, truyền số còn phải thu tại tờ đang gánh nợ từ RPC.
+ */
+export function remainingInvoiceDeposit(
+  invoice: { invoice_items?: unknown; previous_debt_sources?: unknown },
+  outstanding: number,
+): number {
+  const items = Array.isArray(invoice.invoice_items) ? invoice.invoice_items : [];
+  const nonPnl = items.reduce((sum, item) =>
+    item.accounting_class === "NON_PNL" ? sum + (Number(item.amount) || 0) : sum, 0);
+  return Math.max(0, Math.min(deriveInvoiceDepositDue(invoice), outstanding - nonPnl));
 }
 
 export type UndoLegacyPaymentRpcInvoker = (

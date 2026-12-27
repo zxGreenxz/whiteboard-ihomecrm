@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+const transfers = vi.hoisted(() => ({ data: [] as unknown[] }));
+vi.mock('@/hooks/useRoomTransferElectric', () => ({ useTransferCharges: () => transfers }));
 vi.mock('@/hooks/contracts/useContractRenewalPrices', () => { const data: never[] = []; return { useContractRenewalPrices: () => ({ data }) }; });
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -65,6 +67,7 @@ const saved = (payload: ExitSettlementDraft['payload'], version = 3): ExitSettle
 const lastExtra = () => spies.extraProps[spies.extraProps.length - 1];
 const lastRefund = () => spies.refundProps[spies.refundProps.length - 1];
 beforeEach(() => {
+  transfers.data = [];
   vi.clearAllMocks(); spies.extraProps.length = 0; spies.refundProps.length = 0; drafts.data = null; drafts.isPending = false; drafts.isError = false; accounts.data = []; accounts.isSuccess = false;
   spies.save.mockImplementation(async (input: { payload: unknown }) => saved(input.payload as ExitSettlementDraft['payload']));
 });
@@ -104,6 +107,22 @@ describe('lưu nháp ở bước quyết toán', () => {
       depositRefund: 4_000_000,
       extraCharges: [expect.objectContaining({ kind: 'DEPOSIT_RETAINED', amount: 4_000_000 - expected })],
     });
+  });
+
+  it.each(['EARLY_RETURN', 'FORFEIT'] as const)('chỉ đưa điện của hoá đơn sẽ huỷ vào thu thêm khi bỏ cọc (%s)', async kind => {
+    const charge = { contract_id: contract.id, room_name: 'P1', previous_reading: 1263, current_reading: 1399,
+      amount: 476000, invoiced: true, cancelled_on_forfeit: true };
+    transfers.data = [
+      { ...charge, id: 'chua-thu' },
+      { ...charge, id: 'da-thu-mot-phan', cancelled_on_forfeit: false },
+      { ...charge, id: 'dang-cho', invoiced: false, cancelled_on_forfeit: false },
+    ];
+    drafts.data = saved({ schema: 1, kind, changeReason: 'Khách báo trả phòng', extra: null, refund: null, moveOut: null });
+    render(<TerminateDialog open onOpenChange={vi.fn()} contract={contract} exitCase={exitCase} resumeDraft />);
+    await screen.findByRole('button', { name: 'gõ khoản thu thêm' });
+    const waiting = { amount: 476000, room_transfer_electric_charge_id: 'dang-cho' };
+    expect(lastExtra().suggestedRows).toMatchObject(kind === 'FORFEIT'
+      ? [{ amount: 476000, room_transfer_electric_charge_id: 'chua-thu' }, waiting] : [waiting]);
   });
 
   it('lưu đủ loại, cọc hoàn, khoản thu/hoàn và ghi chú; không quyết toán; hồ sơ vẫn chờ', async () => {

@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   buildRecordInvoiceCollectionRpcArgs,
   deriveInvoiceDepositDue,
+  remainingInvoiceDeposit,
   planInvoiceCollection,
   recordInvoiceCollectionV5,
   undoLegacyInvoicePayment,
@@ -294,6 +295,19 @@ describe("collection planning", () => {
       ],
       previous_debt_sources: [{ type: "deposit", amount: 200_000 }],
     })).toBe(1_000_000);
+  });
+
+  it.each([
+    [3_000_000, 0, 2_400_000],
+    [1_750_000, 0, 1_750_000],
+    [1_750_000, 350_000, 1_400_000],
+    [300_000, 350_000, 0],
+    [0, 0, 0],
+  ])("còn phải thu %i, trong đó ngoài KQKD %i thì cọc chưa thu là %i", (due, nonPnl, deposit) => {
+    expect(remainingInvoiceDeposit({
+      invoice_items: [{ accounting_class: "DEPOSIT", amount: 2_000_000 }, { accounting_class: "NON_PNL", amount: nonPnl }],
+      previous_debt_sources: [{ type: "deposit", amount: 400_000 }],
+    }, due)).toBe(deposit);
   });
 
   it("keeps tender allocations balanced without client-side writes", () => {

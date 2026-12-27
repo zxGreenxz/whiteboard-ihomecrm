@@ -33,7 +33,7 @@ function install() {
   io.server.visible.contract_notice_transition_events = () => (io.hideEventReads > 0 ? (io.hideEventReads -= 1, false) : true);
   let moves = 0;
   io.server.rpcHandlers.transfer_room_with_notice_v2 = args => {
-    const hash = JSON.stringify([args.p_contract_id, args.p_expected_updated_at, args.p_new_room_id, args.p_new_rent_price, args.p_transfer_date, args.p_new_deposit, args.p_quote_key, args.p_notice_reason ?? null]);
+    const hash = JSON.stringify([args.p_contract_id, args.p_expected_updated_at, args.p_new_room_id, args.p_new_rent_price, args.p_transfer_date, args.p_new_deposit, args.p_quote_key, args.p_electric, args.p_notice_reason ?? null]);
     const prior = events.find(row => row.request_id === args.p_request_id);
     if (prior) return prior.hash === hash ? { data: CONTRACT, error: null } : { data: null, error: { code: '23505', message: 'Mã yêu cầu đã dùng cho dữ kiện khác' } };
     const contract = io.server.rows.contracts[0]!;
@@ -152,4 +152,19 @@ describe('chuyển phòng (cách B)', () => {
     expect(moves()).toBe(0);
     expect(pendingKeys()).toEqual([]);
   });
+});
+
+it('chuyển v3 gửi lại cả đơn giá và chỉ số theo đúng mã trước khi mất mạng',async()=>{
+  const moves=install();
+  io.server.rpcHandlers.transfer_room_with_notice_v3=io.server.rpcHandlers.transfer_room_with_notice_v2;
+  io.server.failNext('transfer_room_with_notice_v3','rpc','drop-before');
+  const electric=[{meter_id:id(20),reading_id:id(30),previous_reading:1263,current_reading:1399,unit_price:3500}];
+  const withMeter={...input,electric};
+  await expect(transfer(withMeter)).rejects.toBeTruthy();
+  await expect(transfer(withMeter)).resolves.toMatchObject({contractId:CONTRACT});
+  const sent=io.server.rpcCalls.filter(c=>c.name==='transfer_room_with_notice_v3');
+  expect(sent).toHaveLength(2);
+  expect(sent[0].args.p_electric).toEqual(electric);
+  expect(sent[1].args).toEqual(sent[0].args);
+  expect(moves()).toBe(1);
 });

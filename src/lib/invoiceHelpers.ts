@@ -1,3 +1,5 @@
+import { previousMonths, type DebtByMonth } from './contractCollection';
+import { readContractDebts } from './contractCollectionRpc';
 /**
  * Invoice Helper Functions
  *
@@ -9,6 +11,7 @@
 
 import { supabase } from '@/integrations/supabase/client';
 import { generateInvoiceNumber } from './codeGenerator';
+import { remainingInvoiceDeposit } from './paymentRecordRpc';
 import type { PreviousDebtSource } from '@/types/invoice';
 import { readInvoiceRentSupportPlan } from './invoiceRentSupport';
 import { buildCustomerSupportMonths } from './rentSupport';
@@ -243,11 +246,15 @@ export function allocateDepositPortion(opts: {
 export interface PreviousDebtBreakdown {
   total: number;
   sources: PreviousDebtSource[];
+  priorRows?: DebtByMonth[];
+  depositNotices?: DebtByMonth[];
 }
 
 export interface ComputePreviousDebtOptions {
   /** Khi edit HĐ hiện có, loại trừ chính HĐ đó khỏi nguồn nợ. */
   excludeInvoiceId?: string;
+  organizationId?: string | null;
+  billingMonth?: string | null;
 }
 
 /**
@@ -266,6 +273,10 @@ export async function computePreviousDebt(
   if (!contractId) return { total: 0, sources: [] };
 
   const sources: PreviousDebtSource[] = [];
+  const debts = opts.organizationId && opts.billingMonth
+    ? await readContractDebts(opts.organizationId, [contractId]) : undefined;
+  if (debts) return { total: 0, sources, priorRows: previousMonths(debts, opts.billingMonth) };
+  const depositNotices: DebtByMonth[] = [];
 
   // 1) HĐ cũ chưa tất toán — fetch kèm items/room/building/notes/previous_debt_sources
   // để build title khớp + tránh double-count.
@@ -277,7 +288,7 @@ export async function computePreviousDebt(
       previous_debt, previous_debt_sources,
       room:rooms!invoices_room_id_fkey (id, name),
       building:buildings!invoices_building_id_fkey (id, name),
-      invoice_items (id, type, description)
+      invoice_items (id, type, description, amount, accounting_class)
     `)
     .eq('contract_id', contractId)
     .is('deleted_at', null)
@@ -319,6 +330,13 @@ export async function computePreviousDebt(
   for (const inv of allInvs) {
     if (carriedInvoiceIds.has(String(inv.id))) continue;
     const remaining = (Number(inv.total_amount) || 0) - (Number(inv.paid_amount) || 0);
+    const deposit = remainingInvoiceDeposit(inv, remaining);
+    if (deposit > 0) {
+      if (opts.billingMonth && inv.billing_month && inv.billing_month < opts.billingMonth) {
+        depositNotices.push({ billing_month: inv.billing_month, outstanding: remaining, deposit_remaining: deposit });
+      }
+      continue;
+    }
     if (remaining < PREVIOUS_DEBT_ROUND_THRESHOLD) continue;
     const label = getInvoiceTitle(inv);
     sources.push({
@@ -335,7 +353,7 @@ export async function computePreviousDebt(
   // thu cọc bằng phiếu thu cọc riêng (hạng mục "Tiền cọc", is_deposit).
 
   const total = sources.reduce((sum, s) => sum + (s.amount || 0), 0);
-  return { total, sources };
+  return { total, sources, ...(depositNotices.length ? { depositNotices } : {}) };
 }
 
 /**
