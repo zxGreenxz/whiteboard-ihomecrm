@@ -270,6 +270,14 @@ describe("buildExcelRows — ghép contract-room-meter + promo/credit/nợ", () 
     expect(r.pdv_amount).toBe(150000);
     expect(r.prev_reading).toBe(500);
   });
+  it("hạ giảm trừ từ 3,7 xuống 3 triệu giữ 200.000 khuyến mãi, chỉ dùng 2,8 triệu dư", () => {
+    const row = build(1, 3_500_000);
+    expect(row.discount).toBe(3_700_000);
+    const data = buildInvoiceFormData({ ...row, discount: 3_000_000, current_reading: 500 }, CTX);
+    expect(data).toMatchObject({ discount_amount: 3_000_000, applied_credit: 2_800_000 });
+    expect(data.discount_notes).toContain('tháng 2/2');
+    expect(data.discount_notes).toContain('Nợ 2.800.000 Tiền Thối');
+  });
   it("hết slot khuyến mãi (used=2, months=2 → slot 3): không áp", () => {
     const r = build(2);
     expect(r.discount).toBe(0);

@@ -4,6 +4,8 @@ import {financialReadRows} from '@/lib/financialReadValidation';
 import { classifyDbError } from '@/lib/contracts/errors';
 import { InvoicePartialError, invoiceFailureMessage } from '@/lib/invoiceFeedback';
 import { voucherOutcomeUnknown } from '@/lib/voucherFeedback';
+import { invoiceCreditLimitError } from '@/lib/customerCreditRpc';
+import { FinancialWorkflowError } from '@/lib/financialWorkflowError';
 // Data layer cho ExcelInvoiceDialog (Phase 9C) — fetch + submit orchestration.
 // Transform thuần nằm ở src/lib/excelInvoiceRows.ts (có characterization test).
 //
@@ -253,6 +255,8 @@ export function useSubmitExcelInvoices() {
           if (old.recoveryOnly) throw new Error('Chưa xác minh được lần lưu trước. Đối chiếu hóa đơn và chỉ số điện trước khi tạo tiếp.');
         }
         const payload = buildInvoiceFormData(row, ctx, '00000000-0000-4000-8000-000000000001');
+        const creditError = invoiceCreditLimitError(payload);
+        if (creditError) throw new FinancialWorkflowError(creditError, 'failure', []);
         const fingerprint = JSON.stringify([selectedOrganizationId, payload]);
         const linkedSources = payload.items.some(item => item.meter_source);
         if (payload.rent_support_context || linkedSources) {
