@@ -193,6 +193,7 @@ function RoomsDesktop() {
 
   const handleRefresh = () => {
     queryClient.invalidateQueries({ queryKey: ['rooms'] });
+    queryClient.invalidateQueries({ queryKey: ['rooms-with-contracts'] });
   };
 
   // Đổi toà nhà → reset tầng (tầng thuộc toà cụ thể; khác toà thì tầng cũ vô nghĩa)

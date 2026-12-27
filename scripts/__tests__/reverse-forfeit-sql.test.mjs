@@ -524,6 +524,8 @@ async function withRestore(run,{extra=false,partial=false}={}) {
       CREATE FUNCTION app_private.assert_invoice_credit_cancellable_v1(uuid) RETURNS void LANGUAGE sql AS $$ SELECT $$;
       CREATE FUNCTION app_private.reverse_invoice_customer_credit_v1(uuid,uuid,text,text) RETURNS jsonb LANGUAGE sql AS $$ SELECT NULL::jsonb $$;
     `);
+    await db.query('CREATE TABLE IF NOT EXISTS app_private.mistaken_contract_cancellations(contract_id uuid PRIMARY KEY, organization_id uuid)');
+    await db.query(thanHamSong('app_private.cancel_unpaid_invoice_core_v1',{truoc:restoreFile}).sql);
     for(const name of ['cancel_invoice_with_credit_v1','restore_invoice_with_credit_v1','restore_invoice_v1'])
       await db.query(thanHamSong('public.'+name,{truoc:restoreFile}).sql);
     await db.query(restoreGuard);

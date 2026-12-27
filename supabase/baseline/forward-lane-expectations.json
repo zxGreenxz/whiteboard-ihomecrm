@@ -455,6 +455,24 @@
       "tu": "20261226141739_dien_chuyen_phong.sql",
       "thongDiep": "Thiếu hàm hoặc thân hàm đã đổi: public.adjust_invoice_v2(uuid,jsonb,numeric,text,text,text,bigint,numeric,timestamp with time zone,text)",
       "why": "Diễn tập PostgreSQL 17 ngày 27/12/2026. Tệp 20261226141739 dừng theo sổ, nên thân adjust_invoice_v2 chưa có dấu b4c16c48… mà bước này yêu cầu. Đối chiếu dòng 492 của tệp cha. Giao dịch của tệp này đã lùi."
+    },
+    "20261226144407_huy_hop_dong_lap_nham.sql": {
+      "kyVong": "cascade",
+      "tu": "20261225065658_chot_so_cuoi_nam.sql",
+      "thongDiep": "Thân public.income_expenses_check_lock() không phải bản đã rà",
+      "why": "Diễn tập PostgreSQL 17 ngày 27/12/2026. Tệp 20261225065658 dừng theo sổ, nên thân income_expenses_check_lock chưa có dấu d7863061… mà bước này yêu cầu. Đối chiếu dòng 449 của tệp cha. Giao dịch của tệp này đã lùi."
+    },
+    "20261226144408_huy_hop_dong_khong_cho_khoa_phong.sql": {
+      "kyVong": "cascade",
+      "tu": "20261226144407_huy_hop_dong_lap_nham.sql",
+      "thongDiep": "Thiếu hàm public.cancel_mistaken_contract_v1(uuid,timestamp with time zone,text,text,boolean)",
+      "why": "Diễn tập PostgreSQL 17.10 ngày 27/12/2026. Tệp 20261226144407 dừng ở chốt income_expenses_check_lock, nên chưa tạo hàm huỷ tại dòng 247. Tệp 20261226144408 dừng ở bước kiểm chữ ký trước khi vá khoá phòng. Giao dịch đã lùi."
+    },
+    "20261226144409_chan_khoi_phuc_hop_dong_huy_nham.sql": {
+      "kyVong": "cascade",
+      "tu": "20261226144407_huy_hop_dong_lap_nham.sql",
+      "thongDiep": "Thiếu hàm public.cancel_mistaken_contract_v1(uuid,timestamp with time zone,text,text,boolean)",
+      "why": "Diễn tập PostgreSQL 17.10 ngày 27/12/2026. Tệp 144407 dừng trước khi tạo hàm huỷ hợp đồng. Tệp 144409 thiếu hàm này để kiểm tra hoá đơn đầu tiên nên toàn bộ giao dịch được lùi."
     }
   }
 }

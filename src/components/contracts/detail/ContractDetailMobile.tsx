@@ -38,6 +38,7 @@ interface Props extends Pick<ContractMobileSettlementStatusProps,
   onMoveOut: () => void;
   onTerminate: () => void;
   onDelete: () => void;
+  onCancelMistaken?: () => void;
 }
 
 type TabId = 'info' | 'invoices' | 'payments' | 'history';
@@ -90,6 +91,7 @@ export function ContractDetailMobile(props: Props) {
               onMoveOut={props.onMoveOut}
               onTerminate={props.onTerminate}
               onDelete={props.onDelete}
+              onCancelMistaken={props.onCancelMistaken}
             />
             {props.commissionFollowup}
 
