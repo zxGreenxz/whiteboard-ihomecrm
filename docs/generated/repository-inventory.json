@@ -1,10 +1,10 @@
 {
   "$comment": "Sinh bởi scripts/generate-repository-inventory.mjs. Con số khongPhanLoaiDuoc là MỘT PHẦN CỦA KẾT QUẢ: quét không dùng AST nên có phần không giải được biến, và làm tròn nó xuống sẽ biến \"chưa đo\" thành \"không có\".",
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
-  "tongSoFileTest": 2364,
-  "soFileDocBangFs": 595,
-  "tongLoiGoi": 1577,
-  "khongPhanLoaiDuoc": 709,
+  "tongSoFileTest": 2365,
+  "soFileDocBangFs": 597,
+  "tongLoiGoi": 1581,
+  "khongPhanLoaiDuoc": 711,
   "theoLoai": {
     "ma-nguon": {
       "soFile": 62,
@@ -19,7 +19,7 @@
       "moTa": "Đọc tài liệu/asset."
     },
     "sql": {
-      "soFile": 260,
+      "soFile": 262,
       "moTa": "Đọc migration/SQL. Thường hợp lệ: SQL không import được, và nội dung CHÍNH LÀ hợp đồng."
     },
     "powershell": {
@@ -1225,6 +1225,14 @@
         "sql": 3
       },
       "khongPhanLoaiDuoc": 0
+    },
+    {
+      "file": "scripts/__tests__/reverse-forfeit-sql.test.mjs",
+      "soGoi": 3,
+      "loai": {
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 2
     },
     {
       "file": "scripts/__tests__/revoke-legacy-cashbook-staff-sql.test.mjs",
@@ -3161,6 +3169,14 @@
       "soGoi": 1,
       "loai": {},
       "khongPhanLoaiDuoc": 1
+    },
+    {
+      "file": "scripts/__tests__/mot-duong-thu-chi-thu-ban-giao-sql.test.mjs",
+      "soGoi": 1,
+      "loai": {
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 0
     },
     {
       "file": "scripts/__tests__/nc-clients-customer-scope-sql.test.mjs",

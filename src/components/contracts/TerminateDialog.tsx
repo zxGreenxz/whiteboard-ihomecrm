@@ -872,7 +872,7 @@ function StepForfeit({
                   </div>
                 )}
                 <p className="pt-2 text-muted-foreground">
-                  Thao tác này <b>không thể hoàn tác</b>. Phiếu "Doanh thu bỏ
+                  Bấm nhầm thì nhờ chủ lùi lại, khi tháng chưa chốt và phòng chưa có khách mới. Phiếu "Doanh thu bỏ
                   cọc" được <b>ghi nhận</b> ngay — không phải làm thêm bước nào.
                 </p>
               </div>

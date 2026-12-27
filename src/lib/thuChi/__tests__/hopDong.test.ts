@@ -164,3 +164,10 @@ describe('docDanhSachNut', () => {
     expect(() => docDanhSachNut(value)).toThrow(TypeError);
   });
 });
+
+it('giữ đủ tác động và mã chân kia khi chủ lùi từ phiếu bỏ cọc', () => {
+  const receipt = { voucherId: 'v1', changed: true, pending: false, mode: 'BO_COC',
+    effects: ['Cọc về 2.800.000đ', 'Hoá đơn HD-A nợ lại 500.000đ.', 'Sổ quỹ không đổi.'],
+    alsoCancelled: [{ voucherId: 'v2', code: 'PC02' }] };
+  expect(docKetQuaHuy(receipt, 'v1')).toMatchObject(receipt);
+});

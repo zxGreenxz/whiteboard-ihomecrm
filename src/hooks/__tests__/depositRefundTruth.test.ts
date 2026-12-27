@@ -182,6 +182,10 @@ describe("summarizeRefundForfeit — tổng cột của BẢNG (không phải ô
       forfeitTotal: 3000000,
       forfeitCount: 1,
     });
+    // Sau khi chủ lùi, dòng FORFEIT đã chuyển sang lưu trữ. Khi bỏ cọc lại chỉ có một dòng mới.
+    const remaining = rows.slice(1);
+    expect(summarizeRefundForfeit(remaining)).toMatchObject({ forfeitTotal: 0, forfeitCount: 0, refundTotal: 1000000 });
+    expect(summarizeRefundForfeit([...remaining, { ...rows[0], id: "f2" }])).toMatchObject({ forfeitTotal: 3000000, forfeitCount: 1 });
   });
 });
 
