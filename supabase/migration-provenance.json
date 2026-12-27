@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-27T09:45:13.233Z",
+  "generatedAt": "2026-12-27T10:25:40.428Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1159,
-    "unknown": 93,
+    "ledger-applied": 1161,
+    "unknown": 91,
     "catalog-proven": 210,
     "superseded": 15
   },
@@ -16743,14 +16743,9 @@
       "name": "contract_receipt_foundation",
       "scheme": "timestamp14",
       "sha256": "792d5aac466d4ec6884251173379013fa2572bc12b38015d9c1c04e27ce05cd8",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "table:app_private.contract_receipts",
-        "table:app_private.receipt_parts",
-        "function:app_private.collect_by_contract_enabled_v1",
-        "function:public.get_contract_collection_flags_v1",
-        "function:app_private.invoice_deposit_outstanding_v1"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T10:20:20.973Z|bien-nhan-backup"
       ]
     },
     {
@@ -16759,14 +16754,9 @@
       "name": "dien_chuyen_phong",
       "scheme": "timestamp14",
       "sha256": "ae3ac9fcf4745dce9e40505f0c3f6ca9993af4940396d2d1ded680001099533c",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "table:app_private.room_transfer_electric_charges",
-        "table:app_private.room_transfer_electric_corrections",
-        "table:app_private.room_transfer_electric_context",
-        "table:app_private.room_transfer_electric_enforcement",
-        "function:app_private.room_transfer_meters_v1"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T10:25:08.029Z|bien-nhan-backup"
       ]
     },
     {
