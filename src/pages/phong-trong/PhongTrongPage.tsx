@@ -71,11 +71,10 @@ export default function PhongTrongPage({ buildings }: { buildings: Building[] })
   const propsRef = useRef<HTMLDivElement>(null);
   const districtsRef = useRef<HTMLDivElement>(null);
 
-  const [saved, setSaved] = useState<string[]>(() => {
-    try { return JSON.parse(localStorage.getItem("pt_saved") || "[]"); } catch { return []; }
-  });
-  useEffect(() => { localStorage.setItem("pt_saved", JSON.stringify(saved)); }, [saved]);
-  const toggleSave = (id: string) => setSaved((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
+  // Nút Tim «lưu phòng quan tâm» đã bỏ (chủ chốt 06/12): xoá khoá cũ còn trên máy một lần.
+  useEffect(() => {
+    try { localStorage.removeItem("pt_saved"); } catch { /* chế độ riêng tư: không có localStorage */ }
+  }, []);
 
   // Kéo ngang hàng quận + tòa nhà: vuốt trên mobile (native) + kéo chuột trên desktop.
   useEffect(() => {
@@ -231,7 +230,7 @@ export default function PhongTrongPage({ buildings }: { buildings: Building[] })
                 : <ListView rooms={listRooms} onOpen={openRoom} />)}
         </div>
 
-        <DetailSheet room={currentRoom} show={sheetShow} onClose={closeSheet} onToast={showToast} saved={saved} toggleSave={toggleSave} onGo={openRoom} buildings={buildings} onQuickDeposit={currentRoom && canQuickDeposit(currentRoom) ? (r) => { closeSheet(); openDeposit(r); } : undefined}
+        <DetailSheet room={currentRoom} show={sheetShow} onClose={closeSheet} onToast={showToast} onGo={openRoom} buildings={buildings} onQuickDeposit={currentRoom && canQuickDeposit(currentRoom) ? (r) => { closeSheet(); openDeposit(r); } : undefined}
           onLock={currentRoom && canLock(currentRoom) ? (r) => { if (canLock(r)) { closeSheet(); setLockAction({ room: r, mode: "lock" }); } } : undefined}
           onReleaseLock={currentRoom && canReleaseLock(currentRoom) ? (r) => { if (canReleaseLock(r)) { closeSheet(); setLockAction({ room: r, mode: "release" }); } } : undefined}
           canReleaseLock={canReleaseLock}
