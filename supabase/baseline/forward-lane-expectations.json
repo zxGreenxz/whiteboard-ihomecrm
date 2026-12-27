@@ -461,6 +461,12 @@
       "tu": "20261225065658_chot_so_cuoi_nam.sql",
       "thongDiep": "Thân public.income_expenses_check_lock() không phải bản đã rà",
       "why": "Diễn tập PostgreSQL 17 ngày 27/12/2026. Tệp 20261225065658 dừng theo sổ, nên thân income_expenses_check_lock chưa có dấu d7863061… mà bước này yêu cầu. Đối chiếu dòng 449 của tệp cha. Giao dịch của tệp này đã lùi."
+    },
+    "20261226144408_huy_hop_dong_khong_cho_khoa_phong.sql": {
+      "kyVong": "cascade",
+      "tu": "20261226144407_huy_hop_dong_lap_nham.sql",
+      "thongDiep": "Thiếu hàm public.cancel_mistaken_contract_v1(uuid,timestamp with time zone,text,text,boolean)",
+      "why": "Diễn tập PostgreSQL 17.10 ngày 27/12/2026. Tệp 20261226144407 dừng ở chốt income_expenses_check_lock, nên chưa tạo hàm huỷ tại dòng 247. Tệp 20261226144408 dừng ở bước kiểm chữ ký trước khi vá khoá phòng. Giao dịch đã lùi."
     }
   }
 }
