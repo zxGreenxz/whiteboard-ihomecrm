@@ -235,10 +235,10 @@ export function workAIFixture(source, stop, ledger) {
 const zaloOrgFile = "20260813100000_zalo_khu_rieng_theo_cong_ty.sql";
 const zaloMediaFile = "20260813110000_zalo_gui_media_va_idempotency.sql";
 const zaloRoomFile = "20261225123633_zalo_goi_y_phong_hom_nay.sql";
+const zaloEvidenceFile = "20261226132613_work_evidence_and_salary_owner.sql";
+const zaloReminderFile = "20261227153529_nhac_quan_ly_gop_y_ai_16h.sql";
 
-// Hermes đã dựng is_sale_partner và zalo_raw. Phục hồi thêm đúng cờ mà trigger
-// theo nick cần và CHECK nhận tin thoại. Không tạo helper quyền hoặc bucket giả.
-export function zaloRoomFixture(source, results, ledger) {
+function zaloMediaStatements(source, results, ledger, patterns) {
   const sql = source.replaceAll("\r\n", "\n");
   if (sha256(sql) !== HERMES_RESTORE_SOURCES[zaloMediaFile]) throw Error("Sai nguồn media Zalo");
   const stops = results.filter(r => r.ten === zaloOrgFile || r.ten === zaloMediaFile);
@@ -251,16 +251,22 @@ export function zaloRoomFixture(source, results, ledger) {
       || !doiChieuKyVong(stops, { [zaloOrgFile]: org, [zaloMediaFile]: media }).dat)
     throw Error("Sai điểm dừng Zalo trước khi phục hồi cột");
   const statements = splitSqlStatements(sql).map(s => s.replace(/^(?:\s|--[^\n]*(?:\n|$))*/, ""));
-  const ddl = [
-    /^ALTER TABLE public\.zalo_messages DROP CONSTRAINT IF EXISTS zalo_messages_msg_type_check$/,
-    /^ALTER TABLE public\.zalo_messages ADD CONSTRAINT zalo_messages_msg_type_check\s+CHECK /,
-    /^ALTER TABLE public\.zalo_conversations ADD COLUMN IF NOT EXISTS marked_unread boolean NOT NULL DEFAULT false$/,
-    /^COMMENT ON COLUMN public\.zalo_conversations\.marked_unread IS /,
-  ].map(pattern => {
+  return patterns.map(pattern => {
     const matches = statements.filter(s => pattern.test(s));
     if (matches.length !== 1) throw Error("Sai DDL gốc Zalo: " + pattern);
     return matches[0];
   });
+}
+
+// Hermes đã dựng is_sale_partner và zalo_raw. Phục hồi thêm đúng cờ mà trigger
+// theo nick cần và CHECK nhận tin thoại. Không tạo helper quyền hoặc bucket giả.
+export function zaloRoomFixture(source, results, ledger) {
+  const ddl = zaloMediaStatements(source, results, ledger, [
+    /^ALTER TABLE public\.zalo_messages DROP CONSTRAINT IF EXISTS zalo_messages_msg_type_check$/,
+    /^ALTER TABLE public\.zalo_messages ADD CONSTRAINT zalo_messages_msg_type_check\s+CHECK /,
+    /^ALTER TABLE public\.zalo_conversations ADD COLUMN IF NOT EXISTS marked_unread boolean NOT NULL DEFAULT false$/,
+    /^COMMENT ON COLUMN public\.zalo_conversations\.marked_unread IS /,
+  ]);
   const msgCheck = voice => `EXISTS (SELECT FROM pg_constraint WHERE conrelid='public.zalo_messages'::regclass
     AND conname='zalo_messages_msg_type_check' AND convalidated AND pg_get_constraintdef(oid)=
     $check$CHECK ((msg_type = ANY (ARRAY['text'::text, 'image'::text, 'file'::text, 'sticker'::text, 'sys'::text, 'video'::text${voice ? ", 'voice'::text" : ""}])))$check$)`;
@@ -284,6 +290,43 @@ DO $after_zalo$ BEGIN
     RAISE EXCEPTION 'Sai trạng thái sau phục hồi Zalo';
   END IF;
 END $after_zalo$;
+COMMIT;`;
+}
+
+// Chỉ dựng khóa chống gửi trùng sau khi đã đo lỗi thiếu cột ở bước chứng cứ.
+export function zaloReminderFixture(source, results, ledger) {
+  const ddl = zaloMediaStatements(source, results, ledger, [
+    /^ALTER TABLE public\.zalo_messages ADD COLUMN IF NOT EXISTS client_dedup_key text$/,
+    /^COMMENT ON COLUMN public\.zalo_messages\.client_dedup_key IS\s+/,
+    /^CREATE UNIQUE INDEX IF NOT EXISTS zalo_messages_client_dedup_uidx\s+ON public\.zalo_messages\(conversation_id, client_dedup_key\)\s+WHERE client_dedup_key IS NOT NULL$/,
+  ]);
+  const evidence = ledger[zaloEvidenceFile];
+  const stops = results.filter(r => r.ten === zaloEvidenceFile);
+  if (stops.length !== 1 || stops[0].ok !== false || evidence?.kyVong !== "cascade"
+      || evidence.tu !== zaloMediaFile || evidence.thongDiep !== "column z.client_dedup_key does not exist"
+      || !doiChieuKyVong(stops, { [zaloEvidenceFile]: evidence }).dat)
+    throw Error("Sai điểm dừng chứng cứ Zalo trước khi phục hồi khóa chống gửi trùng");
+  return `BEGIN;
+DO $before_key$ BEGIN
+  IF current_user <> 'postgres' OR EXISTS (SELECT FROM public.zalo_messages)
+     OR to_regclass('public.zalo_messages_client_dedup_uidx') IS NOT NULL
+     OR EXISTS (SELECT FROM pg_attribute WHERE attrelid='public.zalo_messages'::regclass
+       AND attname='client_dedup_key' AND NOT attisdropped) THEN
+    RAISE EXCEPTION 'Sai trạng thái trước phục hồi khóa chống gửi trùng';
+  END IF;
+END $before_key$;
+${ddl.join(";\n")};
+DO $after_key$ BEGIN
+  IF NOT EXISTS (SELECT FROM pg_attribute WHERE attrelid='public.zalo_messages'::regclass
+       AND attname='client_dedup_key' AND NOT attisdropped AND atttypid='text'::regtype AND NOT attnotnull AND NOT atthasdef)
+     OR NOT EXISTS (SELECT FROM pg_index WHERE indexrelid='public.zalo_messages_client_dedup_uidx'::regclass
+       AND indrelid='public.zalo_messages'::regclass AND indisvalid AND indisunique AND indisready
+       AND indnatts=2 AND pg_get_indexdef(indexrelid,1,false)='conversation_id'
+       AND pg_get_indexdef(indexrelid,2,false)='client_dedup_key'
+       AND pg_get_expr(indpred,indrelid)='(client_dedup_key IS NOT NULL)') THEN
+    RAISE EXCEPTION 'Sai trạng thái sau phục hồi khóa chống gửi trùng';
+  END IF;
+END $after_key$;
 COMMIT;`;
 }
 
@@ -402,7 +445,7 @@ function main(argv) {
     // This fixture is for a disposable, local drill only, never a remote DB.
     if (!["localhost", "127.0.0.1", "[::1]"].includes(new URL(dich).hostname)) throw Error("drill ACL fixture requires a local disposable database");
     fixtureSql = taoFixtureAcl(readFileSync(ACL_FIXTURE, "utf8"), ACL_FIXTURE_SHA256, restoreGroup);
-    for (const file of [lifecycleFile, invoiceFile, windowFile, publicInvoiceFile, refundFile, zaloRoomFile]) {
+    for (const file of [lifecycleFile, invoiceFile, windowFile, publicInvoiceFile, refundFile, zaloRoomFile, zaloEvidenceFile, zaloReminderFile]) {
       if (!files.includes(file)) throw Error("Thiếu file diễn tập: " + file);
     }
     if (!files.includes(HERMES_RESTORE_BEFORE)) throw Error("Hermes restore boundary missing");
@@ -458,12 +501,15 @@ function main(argv) {
     kiemCatalogPhucHoi(restoreGroup, JSON.parse(String(r.stdout).trim()), restored);
   };
   for (const ten of files) {
-    if (ten === zaloRoomFile) {
+    if (ten === zaloRoomFile || ten === zaloReminderFile) {
       try {
-        const input = zaloRoomFixture(readFileSync(join(MIGRATIONS, zaloMediaFile), "utf8"), ketQua, kyVong);
+        const fixture = ten === zaloRoomFile ? zaloRoomFixture : zaloReminderFixture;
+        const input = fixture(readFileSync(join(MIGRATIONS, zaloMediaFile), "utf8"), ketQua, kyVong);
         const rebuilt = goiPsql(["-d", dich, "-q", "-v", "ON_ERROR_STOP=1", "-f", "-"], { ...psqlOptions, input });
         if (rebuilt.status !== 0) throw Error(dauLoi(rebuilt.stderr));
-        console.log("→ Zalo giữ nguyên hai lần dừng, đã kiểm cờ chưa đọc và CHECK tin thoại trước khi áp gợi ý phòng.");
+        console.log(ten === zaloRoomFile
+          ? "→ Zalo giữ nguyên hai lần dừng, đã kiểm cờ chưa đọc và CHECK tin thoại trước khi áp gợi ý phòng."
+          : "→ Đã đo lỗi chứng cứ và kiểm khóa chống gửi trùng Zalo trước lịch nhắc quản lý.");
       } catch (error) {
         console.error("❌ Không khôi phục được điều kiện Zalo", error.message);
         return 1;
@@ -518,8 +564,8 @@ function main(argv) {
     }
     const stop = { ten, ok: r.status === 0, stderr: String(r.stderr || "") };
     ketQua.push(stop);
-    if (ten === zaloRoomFile && !stop.ok) {
-      console.error("❌ Không áp được gợi ý phòng sau phục hồi Zalo", dauLoi(stop.stderr));
+    if ((ten === zaloRoomFile || ten === zaloReminderFile) && !stop.ok) {
+      console.error("❌ Không áp được " + ten + " sau phục hồi Zalo", dauLoi(stop.stderr));
       return 1;
     }
     if (ten === publicInvoiceFile) {

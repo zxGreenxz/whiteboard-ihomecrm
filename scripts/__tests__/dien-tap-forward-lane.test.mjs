@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { PGlite } from "@electric-sql/pglite";
 
-import { publicInvoiceFixture, lifecycleFixture, workAIFixture, zaloRoomFixture, TOI_THIEU_FILE, chonFileForwardLane, doiChieuKyVong, thamSoGiaoDich } from "../dien-tap-forward-lane.mjs";
+import { publicInvoiceFixture, lifecycleFixture, workAIFixture, zaloRoomFixture, zaloReminderFixture, TOI_THIEU_FILE, chonFileForwardLane, doiChieuKyVong, thamSoGiaoDich } from "../dien-tap-forward-lane.mjs";
 
 const CUTOFF = "20260805120000";
 
@@ -123,6 +123,37 @@ describe("khôi phục điều kiện cho gợi ý phòng Zalo", () => {
   const source = read("migrations/" + media);
   const stops = [org, media].map(ten => ({ ten, ok: false, stderr: "ERROR: " + ledger[ten].thongDiep }));
   const sql = zaloRoomFixture(source, stops, ledger);
+
+  it("chỉ dựng khóa chống gửi trùng sau lỗi chứng cứ và chặn tin trùng trong cùng hội thoại", { timeout: 30_000 }, async () => {
+    const ten = "20261226132613_work_evidence_and_salary_owner.sql";
+    const evidence = { ten, ok: false, stderr: "ERROR: column z.client_dedup_key does not exist" };
+    const history = [...stops, evidence];
+    const input = zaloReminderFixture(source, history, ledger);
+    expect(input).not.toMatch(/CREATE (?:OR REPLACE )?(?:FUNCTION|POLICY)|INSERT INTO|GRANT |cron\./i);
+    expect(() => zaloReminderFixture(source + " ", history, ledger)).toThrow(/nguồn/);
+    for (const bad of [stops, [...history, evidence], [...stops, { ...evidence, ok: true }],
+      [...stops, { ...evidence, stderr: "ERROR: other" }], [evidence]]) {
+      expect(() => zaloReminderFixture(source, bad, ledger)).toThrow(/điểm dừng/);
+    }
+    expect(() => zaloReminderFixture(source, history, { ...ledger, [ten]: { ...ledger[ten], tu: org } })).toThrow(/điểm dừng/);
+    const db = new PGlite();
+    try {
+      await db.exec("CREATE TABLE public.zalo_messages(conversation_id int)");
+      for (const altered of [input.replace("CREATE UNIQUE INDEX", "CREATE INDEX"),
+        input.replace("conversation_id, client_dedup_key", "client_dedup_key, conversation_id"),
+        input.replace("WHERE client_dedup_key IS NOT NULL", "WHERE client_dedup_key IS NULL")]) {
+        await expect(db.exec(altered)).rejects.toThrow(/sau phục hồi/);
+        await db.exec("ROLLBACK");
+      }
+      await db.exec(input);
+      await expect(db.exec(input)).rejects.toThrow(/trước phục hồi/);
+      await db.exec("ROLLBACK");
+      const result = await db.query(`INSERT INTO public.zalo_messages(conversation_id,client_dedup_key)
+        VALUES (1,'ngay'), (1,'ngay'), (2,'ngay'), (1,NULL), (1,NULL)
+        ON CONFLICT (conversation_id,client_dedup_key) WHERE client_dedup_key IS NOT NULL DO NOTHING RETURNING *`);
+      expect(result.rows).toHaveLength(4);
+    } finally { await db.close(); }
+  });
 
   it("chỉ trích DDL gốc đã ghim và không dựng dữ liệu hoặc helper phân quyền", () => {
     expect(zaloRoomFixture(source.replaceAll("\n", "\r\n"), stops, ledger)).toBe(sql);
