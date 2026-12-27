@@ -7,6 +7,8 @@ describe('phản hồi hoá đơn theo kết quả máy chủ',()=>{
 });
 
 it.each([
+  ['PT409', 'invoice_debt_source_cancelled', 'tạo', 'Hoá đơn tháng 2026-12 đã huỷ. Tải lại trang rồi lập lại hoá đơn.'],
+  ['PT409', 'invoice_debt_source_cancelled', 'sửa', 'Hoá đơn tháng 2026-12 đã huỷ. Tải lại trang rồi lập lại hoá đơn.'],
   ['PT409', 'invoice_debt_carried', 'huỷ', 'Nợ của hoá đơn này đã chuyển sang hoá đơn INV-MAU tháng 2027-01. Huỷ hoá đơn đó trước.'],
   ['P0001', 'invoice_restore_debt', 'khôi phục', 'Nợ cũ trong hoá đơn này đã được trả hoặc huỷ ở hoá đơn INV-MAU. Lập hoá đơn mới thay vì phục hồi.'],
   ['P0001', 'invoice_restore_debt', 'khôi phục', 'Tiền cọc trong hoá đơn này đã thu hoặc đã nằm ở hoá đơn khác. Lập hoá đơn mới thay vì phục hồi.'],
