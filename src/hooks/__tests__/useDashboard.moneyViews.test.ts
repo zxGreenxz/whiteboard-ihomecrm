@@ -45,6 +45,10 @@ const makeQueryBuilder = (initialRows: Array<Record<string, any>>) => {
     rows = rows.filter((row) => row[column] === value);
     return builder;
   });
+  builder.is = vi.fn((column: string, value: unknown) => {
+    rows = rows.filter((row) => (row[column] ?? null) === value);
+    return builder;
+  });
   builder.gt = vi.fn((column: string, value: number) => {
     rows = rows.filter((row) => Number(row[column]) > value);
     return builder;
@@ -128,7 +132,9 @@ describe("dashboard money views", () => {
   });
 
   it("keeps credit-bearing cash and excludes non-cash CT from recent activity", async () => {
-    const contractsBuilder = makeQueryBuilder([]);
+    const contractsBuilder = makeQueryBuilder([
+      { id: "cancelled", created_at: "2026-07-21T10:00:00Z", deleted_at: "2026-07-21T11:00:00Z" },
+    ]);
     const receiptsBuilder = makeQueryBuilder([
       {
         id: "cash-receipt",
@@ -179,6 +185,8 @@ describe("dashboard money views", () => {
     };
     const activities = await query.queryFn();
 
+    expect(contractsBuilder.is).toHaveBeenCalledWith("deleted_at", null);
+    expect(activities.some((entry) => entry.id === "cancelled")).toBe(false);
     expect(receiptsBuilder.neq).toHaveBeenCalledWith("payment_method", "CT");
     expect(receiptsBuilder.gt).toHaveBeenCalledWith("collected_amount", 0);
     expect(receiptsBuilder.order).toHaveBeenCalledWith("payment_date", { ascending: false });

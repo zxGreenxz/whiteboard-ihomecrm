@@ -77,6 +77,7 @@ export function RoomDetailDialog({ open, onOpenChange, roomId }: RoomDetailDialo
         `)
         .eq("room_id", roomId)
         .in("status", ["ACTIVE"])
+        .is("deleted_at", null)
         .maybeSingle();
 
       if (error) throw error;

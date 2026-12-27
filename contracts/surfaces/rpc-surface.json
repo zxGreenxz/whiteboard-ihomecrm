@@ -1,7 +1,7 @@
 {
   "$comment": "BỀ MẶT RPC — hợp đồng ở biên TypeScript ↔ PostgreSQL, nơi mà không có nó thì hợp đồng chỉ là một chuỗi ký tự. Sinh từ HAI nguồn (call site trong mã nguồn + catalog live đã normalize) theo plan §P1.7; KHÔNG sinh từ văn bản migration vì 628 file không khớp ledger chính xác. Chỉ ghi RPC ĐANG ĐƯỢC GỌI: ghi cả 1040 hàm sẽ tạo file đổi theo mọi migration nội bộ và người ta sẽ ngừng đọc diff của nó. Sinh bởi scripts/generate-rpc-surface.mjs; kiểm bởi scripts/check-rpc-surface.mjs.",
   "generatedFrom": {
-    "sourceCallSites": 3880,
+    "sourceCallSites": 3885,
     "catalogFunctions": 1841,
     "schemas": [
       "public",
@@ -9,13 +9,13 @@
     ]
   },
   "counts": {
-    "calledRpcs": 466,
+    "calledRpcs": 468,
     "byRisk": {
-      "normal": 371,
+      "normal": 373,
       "financial": 94,
       "infrastructure": 1
     },
-    "securityDefiner": 430
+    "securityDefiner": 432
   },
   "missingOnServer": [],
   "rpcs": {
@@ -248,6 +248,25 @@
       ],
       "callers": [
         "src/lib/workBook.ts"
+      ],
+      "risk": "normal"
+    },
+    "cancel_mistaken_contract_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_contract_id uuid, p_expected_updated_at timestamp with time zone, p_reason text, p_key text, p_check_only boolean DEFAULT true",
+          "returns": "jsonb",
+          "volatility": "VOLATILE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog, public, app_private",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/contract-lifecycle/cancelMistakenContract.ts"
       ],
       "risk": "normal"
     },
@@ -4301,6 +4320,25 @@
         "src/hooks/income-expenses/specialized.ts"
       ],
       "risk": "financial"
+    },
+    "mistaken_contract_cancellation_info_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_contract_id uuid",
+          "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": true,
+          "searchPath": "search_path=pg_catalog",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/hooks/useContracts.ts"
+      ],
+      "risk": "normal"
     },
     "moc_coc_bang_v1": {
       "definitions": [

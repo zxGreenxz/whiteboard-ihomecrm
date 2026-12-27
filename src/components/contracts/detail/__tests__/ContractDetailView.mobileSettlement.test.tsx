@@ -197,3 +197,38 @@ it.each([true, false])('hiện điện phòng cũ trong chi tiết, điện tho�
   expect(card.textContent).toContain('P02');
   expect(card.textContent).toContain('476.000 đ · Chờ lập hóa đơn');
 });
+
+it.each([true,false])('mở đường dẫn của hợp đồng đã huỷ, chỉ còn nút quay lại, mobile=%s', mobile=>{
+  const saved = state.contract.data;
+  viewport.mobile = mobile;
+  const deleted_at = '2026-12-26T02:35:00Z';
+  const cancelled = { ...saved, status:'ACTIVE', deleted_at,
+    cancellation:{cancelled_at:deleted_at, cancelled_by:'Người huỷ mẫu'} };
+  state.contract.data = cancelled;
+  try {
+    const onBack = vi.fn();
+    render(<MemoryRouter><ContractDetailView id="contract" onBack={onBack} /></MemoryRouter>);
+    expect(screen.getByText('Hợp đồng đã huỷ vì lập nhầm')).toBeTruthy();
+    expect(screen.getByText('Người huỷ Người huỷ mẫu')).toBeTruthy();
+    expect(screen.getByText(/09:35.*26\/12\/2026/)).toBeTruthy();
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button',{name:'Quay lại danh sách'}));
+    expect(onBack).toHaveBeenCalledOnce();
+  } finally { state.contract.data = saved; }
+});
+
+it.each([
+  [null, 'Hợp đồng đã xoá'],
+  [undefined, 'Hợp đồng đã xoá hoặc đã huỷ'],
+] as const)('hợp đồng ACTIVE đã xoá, thông tin huỷ %s hiện %s', (cancellation, title) => {
+  const saved = state.contract.data;
+  const deleted = { ...saved, status: 'ACTIVE', deleted_at: '2026-12-26T02:35:00Z', cancellation };
+  state.contract.data = deleted;
+  try {
+    render(<MemoryRouter><ContractDetailView id="contract" onBack={() => {}} /></MemoryRouter>);
+    expect(screen.getByRole('heading', { name: title })).toBeTruthy();
+    expect(screen.queryByText('Hợp đồng đã huỷ vì lập nhầm')).toBeNull();
+    expect(screen.queryByText(/^Người huỷ /)).toBeNull();
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+  } finally { state.contract.data = saved; }
+});

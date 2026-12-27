@@ -276,6 +276,7 @@ export const useAlerts = (buildingId?: string | null) => {
            )`
         )
         .in("status", ["ACTIVE"])
+        .is("deleted_at", null)
         .lte("end_date", thirtyDaysFromNow.toISOString())
         .gte("end_date", new Date().toISOString())
         .order("end_date", { ascending: true })
@@ -422,6 +423,7 @@ export const useRecentActivities = (buildingId?: string | null) => {
              ),
              room:rooms(name)`
           )
+          .is("deleted_at", null)
           .gte("created_at", sevenDaysAgo.toISOString())
           .order("created_at", { ascending: false })
           .limit(5),
