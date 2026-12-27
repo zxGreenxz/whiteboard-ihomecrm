@@ -24,6 +24,7 @@ interface ActionHandlers {
   onMoveOut: () => void;
   onTerminate: () => void;
   onDelete: () => void;
+  onCancelMistaken?: () => void;
 }
 
 /** Hàng nút hành động (icon vuông + nhãn) cuộn ngang kéo-để-cuộn — theo design
@@ -46,6 +47,8 @@ export function ContractMobileActions({
     { show: isActive && canTransferRoom(perms, contract.room?.building_id ?? contract.room?.building?.id), label: 'Chuyển phòng', icon: ArrowRightLeft, onClick: h.onTransferRoom },
     { show: isActive && canUse(perms, 'contracts', 'terminate'), label: 'Chuyển đi', icon: LogOut, onClick: h.onMoveOut },
     { show: isActive && canUse(perms, 'contracts', 'terminate'), label: 'Thanh lý', icon: Ban, onClick: h.onTerminate, danger: true },
+    { show: status === 'ACTIVE' && !!h.onCancelMistaken && canUse(perms, 'contracts', 'create', contract.room?.building_id ?? undefined),
+      label: 'Huỷ hợp đồng lập nhầm', icon: Trash2, onClick: () => h.onCancelMistaken?.(), danger: true },
     { show: status === 'DRAFT' && canUse(perms, 'contracts', 'delete'), label: 'Xoá', icon: Trash2, onClick: h.onDelete, danger: true },
   ];
   const visible = items.filter((i) => i.show);

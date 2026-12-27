@@ -143,6 +143,13 @@ export function thanHamSong(ten, { truoc } = {}) {
       if (!song || !sql.includes(old) || !sql.includes(next) || song.than.split(old).length !== 2) throw new Error(tep + ': thiếu chốt phí môi giới');
       song = { ...song, than: song.than.replace(old, next), va: [...song.va, tep] };
     }
+    if (tep === '20261201225831_gop_phi_moi_gioi_ho_so_nhuong.sql'
+      && ['app_private.contract_exit_early_terms_link_v1','app_private.contract_exit_early_terms_on_contract_v1'].includes(ham)) {
+      const edit = sql.split("'" + ham + "(")[1]?.split('\n').slice(1,3)
+        .map(line => line.trim().match(/^'(.*)'\)?,$/)?.[1]?.replaceAll("''", "'"));
+      if (!song || !edit?.[0] || !edit[1] || song.than.split(edit[0]).length !== 2) throw new Error(tep + ': thiếu chốt nối hồ sơ trả phòng');
+      song = { ...song, than: song.than.replace(edit[0], () => edit[1]), va: [...song.va, tep] };
+    }
     // Ngày kinh doanh của link khách được thêm trước mẫu $va_than_ham$.
     if (ham === 'public.get_public_latest_invoice_by_contract' && tep === '20261219152338_ly_do_hoan_va_ngay_han_hoa_don.sql') {
       const edit = /\$old\$( +[']due_date['], i\.due_date,)\$old\$, \$new\$([\s\S]*?)\$new\$/.exec(sql);

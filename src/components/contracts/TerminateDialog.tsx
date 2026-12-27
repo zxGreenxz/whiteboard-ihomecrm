@@ -458,6 +458,8 @@ export function TerminateDialog({
           <DialogDescription className="sr-only">Ghi nhận ngày trả phòng và loại thanh lý; chọn quyết toán ngay hoặc xử lý hồ sơ sau.</DialogDescription>
         </DialogHeader>
 
+        {!exitCase && kind === "FORFEIT" && contract.created_at && Date.now() - Date.parse(contract.created_at) < 86_400_000 &&
+          <p className="rounded-md bg-amber-50 p-3 text-sm text-amber-950">Lập nhầm? Dùng nút Huỷ hợp đồng lập nhầm.</p>}
         {exitCase && step !== 3 && !waitingDraft && (draftQuery.isError
           ? <p role="alert" className="text-sm text-destructive">Không tải được bản nháp của hồ sơ. Đóng và mở lại để thử; chưa lưu nháp được lúc này.</p>
           : draft ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-sky-200 bg-sky-50 px-3 py-2 text-sm text-sky-900" data-testid="exit-draft-banner">
