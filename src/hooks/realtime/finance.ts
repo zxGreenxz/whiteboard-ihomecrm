@@ -42,6 +42,7 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
   {
     table: "invoices",
     keys: queryPrefixes([
+      "contract-collection-debts",
       "shareholder-forecast",
       "invoices",
       "invoice", // chi tiết 1 hoá đơn (số ít ≠ "invoices")
@@ -188,7 +189,9 @@ export const FINANCE_SYNC_ENTRIES: readonly SyncEntry[] = [
   {
     table: "payments",
     keys: queryPrefixes([
+      "contract-collection-debts",
       "invoice-payments-summary",
+      "room-transfer-electric",
       "invoices",
       "payments",
       "invoice-statistics",

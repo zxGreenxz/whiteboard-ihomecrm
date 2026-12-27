@@ -1,3 +1,4 @@
+import { totalDue, depositDue, type DebtByMonth } from './contractCollection';
 import type { InvoiceDueFields } from './invoiceOverdueCheck';
 import { diffDaysISO } from './vnDate';
 import { PublicRequestError } from './publicFeedback';
@@ -29,6 +30,9 @@ type PublicInvoice = InvoiceDueFields & {
 
 export type PublicPayload = {
   invoice: PublicInvoice | null;
+  prior_debts?: DebtByMonth[];
+  prior_outstanding?: number;
+  prior_deposit_remaining?: number;
   room: { id: string; name: string; code: string | null } | null;
   building: { id: string; name: string } | null;
   // Số điện thoại đã bị bỏ khỏi payload ở 20260808100000: bề mặt này anon gọi
@@ -70,6 +74,18 @@ export function parsePublicInvoice(value: unknown): PublicPayload | null {
     }
   }
   if (value.customer != null && (!object(value.customer) || typeof value.customer.full_name !== 'string')) return invalid();
+  if ('prior_debts' in value) {
+    const rows = value.prior_debts;
+    if (!Array.isArray(rows) || rows.some(row => !object(row) ||
+        typeof row.billing_month !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(row.billing_month) ||
+        typeof row.outstanding !== 'number' || !Number.isFinite(row.outstanding) || row.outstanding <= 0 ||
+        typeof row.deposit_remaining !== 'number' || !Number.isFinite(row.deposit_remaining) ||
+        row.deposit_remaining < 0 || row.deposit_remaining > row.outstanding)) return invalid();
+    if (typeof value.prior_outstanding !== 'number' || !Number.isFinite(value.prior_outstanding) ||
+        typeof value.prior_deposit_remaining !== 'number' || !Number.isFinite(value.prior_deposit_remaining) ||
+        Math.abs(totalDue(rows) - value.prior_outstanding) >= 0.01 ||
+        Math.abs(depositDue(rows) - value.prior_deposit_remaining) >= 0.01) return invalid();
+  }
   return value as PublicPayload;
 }
 

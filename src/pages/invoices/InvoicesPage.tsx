@@ -10,6 +10,7 @@ import { Receipt, AlertTriangle } from 'lucide-react';
 import EmptyState from '@/components/ui/EmptyState';
 import { Button } from '@/components/ui/button';
 import { usePhoneViewport } from '@/hooks/use-mobile';
+import { useContractDebts } from '@/hooks/useContractDebts';
 
 const InvoicesMobilePage = lazyPhonePage(() => import('./InvoicesMobilePage'));
 import {
@@ -37,7 +38,7 @@ import InvoiceListTable from '@/components/invoices/InvoiceListTable';
 import { useInvoiceColumnVisibility } from '@/components/invoices/invoiceListColumns';
 import { deferDialog } from "@/lib/deferDialog";
 const GenerateInvoiceDialog = deferDialog(() => import("@/components/invoices/GenerateInvoiceDialog"));
-const RecordPaymentDialog = deferDialog(() => import("@/components/invoices/RecordPaymentDialog"));
+const RecordPaymentDialog = deferDialog(() => import("@/components/invoices/ContractPaymentDialog"));
 const RecordRefundDialog = deferDialog(() => import("@/components/invoices/RecordRefundDialog"));
 const EditInvoiceDialog = deferDialog(() => import("@/components/invoices/EditInvoiceDialog"));
 const ExcelInvoiceDialog = deferDialog(() => import("@/components/invoices/ExcelInvoiceDialog"));
@@ -160,6 +161,14 @@ const InvoicesDesktopPage = () => {
   } = useInvoices(effectiveFilters, { page, pageSize });
   const isLoading = isLoadingRaw || resolvedSearch.pending;
   const invoices = invoicesData?.data ?? [];
+  // Lấy theo hợp đồng, kể cả các tháng không xuất hiện trong trang đang xem.
+  const debtOrg = invoices[0]?.organization_id;
+  const oneOrg = !!debtOrg && invoices.every(row => row.organization_id === debtOrg);
+  const cumulative = useContractDebts(debtOrg, invoices.map(row => row.contract_id),
+    !!columnVisibility.no_cong_don && oneOrg, canRecordPayment && oneOrg);
+  const debtError = cumulative.failed || cumulative.refreshFailed;
+  // Không dùng cờ của công ty đầu tiên cho các công ty khác trên cùng trang.
+  const debtPending = oneOrg && (cumulative.loading || cumulative.refreshing || debtError);
   const totalCount = invoicesData?.count ?? 0;
   const { data: phanHoan } = useInvoiceRefundable(useMemo(
     () => (canRecordPayment ? (invoicesData?.data ?? []).filter(coTheConHoan).map((invoice) => invoice.id) : []),
@@ -367,7 +376,12 @@ const InvoicesDesktopPage = () => {
               />
             ) : (
               <>
+                {columnVisibility.no_cong_don && debtError && <p role="alert" className="p-2 text-sm">
+                  Chưa tải được nợ cộng dồn.
+                  <button type="button" className="ml-2 underline" onClick={() => void cumulative.retry()}>Thử lại</button>
+                </p>}
                 <InvoiceListTable
+                  contractDebts={debtPending ? null : cumulative.rows}
                   losses={losses.data?.latest}
                   invoices={invoices}
                   selectedIds={selectedIds}

@@ -134,6 +134,25 @@ it('Khoản thu hiện đủ phòng như Báo cáo LN: xếp MB → số → ch�
   expect(within(screen.getByTestId('settlement-income-card')).queryAllByTestId('settlement-room-note')).toHaveLength(0);
 });
 
+it.each([[1366, 'table'], [390, 'stack']] as const)('hiện tháng của khoản thu nợ ở %i px', (width, layout) => {
+  Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
+  const month = monthV3({ period_month: '2027-01-01' });
+  const st = month.statement!;
+  const vouchers = st.vouchers.map(v => v.code !== 'PT2' && v.code !== 'PT3' ? v : {
+    ...v, voucher_date: '2027-01-04',
+    invoice: { kind: 'RENT', billing_month: v.code === 'PT2' ? '2026-11' : '2027-01', issue_date: null,
+      has_rent: true, has_service: false, is_first_month: false, is_liquidation: false, is_extra: false },
+    parts: { rent: v.amount, invoice_amount: v.amount, electric: 0, water: 0, service: 0, other: 0,
+      discount: 0, debt: 0, rounding: 0, partial: false },
+  });
+  ve({ month: { ...month, statement: { ...st, period_month: '2027-01-01', vouchers } } });
+  const rows = within(screen.getByTestId('settlement-income-card')).getAllByTestId('settlement-cash-row');
+  expect(rows[1].getAttribute('data-layout')).toBe(layout);
+  expect(within(rows[1]).getByText('Thu nợ tháng 11')).toBeTruthy();
+  expect(tien(rows[2])).not.toContain('Thu nợ');
+  expect(tien(rows[0])).not.toContain('Thu nợ');
+});
+
 it('Khoản thu (thiết kế v2): màn rộng là bảng Tiền phòng · Điện · Nước · PDV · Tổng; PDV gộp khoản khác; giảm trừ / thu một phần có ghi chú, làm tròn không; phiếu chưa tách ghi tên', () => {
   const st = monthV3().statement!;
   const khong = { discount: 0, debt: 0, rounding: 0 };

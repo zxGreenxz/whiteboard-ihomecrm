@@ -1,12 +1,12 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-27T09:43:35.440Z",
+  "generatedAt": "2026-12-27T10:25:40.428Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1159,
+    "ledger-applied": 1161,
     "unknown": 91,
     "catalog-proven": 210,
     "superseded": 15
@@ -16735,6 +16735,28 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-27T05:59:31.897Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226140605_contract_receipt_foundation.sql",
+      "version": "20261226140605",
+      "name": "contract_receipt_foundation",
+      "scheme": "timestamp14",
+      "sha256": "792d5aac466d4ec6884251173379013fa2572bc12b38015d9c1c04e27ce05cd8",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T10:20:20.973Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226141739_dien_chuyen_phong.sql",
+      "version": "20261226141739",
+      "name": "dien_chuyen_phong",
+      "scheme": "timestamp14",
+      "sha256": "ae3ac9fcf4745dce9e40505f0c3f6ca9993af4940396d2d1ded680001099533c",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T10:25:08.029Z|bien-nhan-backup"
       ]
     },
     {

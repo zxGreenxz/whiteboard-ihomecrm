@@ -70,6 +70,7 @@ interface Props {
   initial?: TransferDraft;
   probe?: { org?: string | null; invoiceId: string; paid: number };
   remaining: number;
+  contractTotal?: number;
   /** Sổ được nhận theo từng hình thức (máy chủ quyết); TM = [sổ tiền mặt riêng]. */
   books: Record<CollectMethod, PayFormBook[]>;
   /** Câu báo khi một hình thức chưa có sổ nào (vd missingReceivingBookMessage). */
@@ -94,6 +95,7 @@ export function CollectPayForm({
   initial,
   probe,
   remaining,
+  contractTotal,
   books,
   missingBookMessage = MAC_DINH_THIEU_SO,
   changeAccountName,
@@ -127,6 +129,19 @@ export function CollectPayForm({
   const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const wasForcedCreditRef = useRef(false);
+
+  // Chỉ cập nhật số tự điền. Giữ ngày, ảnh, sổ nhận và các dòng đã nhập hoặc lấy từ giao dịch ngân hàng.
+  const previousTotal = useRef(contractTotal);
+  const amountEdited = useRef(false);
+  useEffect(() => {
+    const before = previousTotal.current;
+    previousTotal.current = contractTotal;
+    // Khi ngừng thu theo hợp đồng, số gợi ý chỉ còn phần của tờ đang mở.
+    const next = contractTotal ?? remaining;
+    if (initial || before == null || before === next || (contractTotal == null && amountEdited.current)) return;
+    setLines(lines => lines.length === 1 && lines[0].amount === before
+      ? [{ ...lines[0], amount: next }] : lines);
+  }, [contractTotal, initial, remaining]);
 
   useEffect(() => () => { if (receiptPreview) URL.revokeObjectURL(receiptPreview); }, [receiptPreview]);
 
@@ -318,7 +333,10 @@ export function CollectPayForm({
                   inputMode="numeric"
                   placeholder="Số tiền"
                   value={formatVN(line.amount)}
-                  onChange={(e) => setLine(idx, { amount: parseVN(e.target.value) })}
+                  onChange={(e) => {
+                    if (idx === 0) amountEdited.current = true;
+                    setLine(idx, { amount: parseVN(e.target.value) });
+                  }}
                 />
                 {lines.length > 1 && (
                   <button type="button" className="pf-rm" title="Bỏ dòng" onClick={() => removeLine(idx)}>
@@ -346,7 +364,7 @@ export function CollectPayForm({
           tránh preset ghi nhầm dòng 0 (sai phân bổ TM/TK/TT vào sổ). */}
       {lines.length === 1 && (
         <div className="kp-presets">
-          <button type="button" className="kp-preset due" onClick={() => setLine(0, { amount: remaining })}>
+          <button type="button" className="kp-preset due" onClick={() => { amountEdited.current = false; setLine(0, { amount: remaining }); }}>
             Đủ {fmtShort(remaining)}
           </button>
           {[500_000, 1_000_000, 2_000_000].map((v) => (

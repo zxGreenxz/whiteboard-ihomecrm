@@ -7,9 +7,10 @@ import {afterEach,beforeEach,describe,expect,it,vi} from 'vitest';
 import type {RecordPaymentRPCData} from '../useInvoicePayments';
 import type {BulkPaymentParams,BulkPaymentResult} from '../useBulkRecordPayment';
 
-const m=vi.hoisted(()=>({rpc:vi.fn(),lookup:vi.fn(),invalidateQueries:vi.fn(),toast:vi.fn()}));
+const m=vi.hoisted(()=>({rpc:vi.fn(),group:vi.fn(),lookup:vi.fn(),invalidateQueries:vi.fn(),toast:vi.fn()}));
 vi.mock('@tanstack/react-query',()=>({useMutation:(options:unknown)=>options,useQueryClient:()=>({invalidateQueries:m.invalidateQueries})}));
 vi.mock('@/lib/authSession',()=>({getSessionUser:async()=>({id:'actor'})}));
+vi.mock('@/lib/contractCollectionRpc', () => ({ findContractReceipt: m.group }));
 vi.mock('@/hooks/use-toast',()=>({useToast:()=>({toast:m.toast})}));
 vi.mock('@/integrations/supabase/client',()=>({supabase:{rpc:m.rpc,from:(table:string)=>{
  const filters:Record<string,unknown>={};
@@ -26,6 +27,7 @@ import {useRecordPaymentRPC} from '../useInvoicePayments';
 import {useBulkRecordPayment} from '../useBulkRecordPayment';
 import {PriorCollectionSettledError} from '@/lib/pendingCollection';
 import {pendingValve} from '@/lib/pendingValve';
+import {savedCollection} from '@/lib/bank-reconcile/collection';
 
 const markerKey=(invoiceId:string)=>`ihome:pending-collection:v1:actor:org1:${invoiceId}`;
 const marker=(invoiceId:string)=>JSON.parse(localStorage.getItem(markerKey(invoiceId))??'null') as {idempotencyKey:string}|null;
@@ -46,6 +48,7 @@ const runBulk=(hook:ReturnType<typeof mountBulk>,params:BulkPaymentParams)=>(hoo
 beforeEach(()=>{
  vi.clearAllMocks();localStorage.clear();m.rpc.mockReset();m.lookup.mockReset();
  m.lookup.mockResolvedValue({data:null,error:null});
+ m.group.mockResolvedValue(null);
  m.rpc.mockImplementation((_fn:string,args:{p_invoice_id:string})=>Promise.resolve(okResponse(args.p_invoice_id)));
 });
 afterEach(cleanup);
@@ -65,6 +68,18 @@ describe('hộp thu một hoá đơn',()=>{
   m.lookup.mockResolvedValue({data:collectionRow('inv-a','collect-first-key'),error:null});
   await expect(runSingle(single('collect-second-key'))).resolves.toMatchObject({collection_id:'col-inv-a',recovered:true});
   expect(m.rpc).toHaveBeenCalledTimes(1);expect(marker('inv-a')).toBeNull();
+ });
+ it('lần thu chia hết cho tháng trước vẫn đối chiếu được từ tờ đã bấm',async()=>{
+  seed('inv-a','collect-contract-key');
+  m.group.mockResolvedValueOnce(collectionRow('inv-a','collect-contract-key'));
+  const recovered=await runSingle(single('collect-new-key'));
+  expect(recovered).toMatchObject({collection_id:'col-inv-a',recovered:true});
+  const [row]=savedCollection(recovered,'inv-a','Mẫu',true);
+  expect(row).toHaveProperty('notice');
+  expect(row).not.toHaveProperty('invoiceId');
+  expect(m.group).toHaveBeenCalledWith('inv-a','collect-contract-key');
+  expect(m.rpc).not.toHaveBeenCalled();
+  expect(marker('inv-a')).toBeNull();
  });
  it('dấu cũ gieo sẵn: tra chưa thấy thì gửi lại đúng khoá của dấu cũ',async()=>{
   seed('inv-a','collect-seeded-key');
@@ -92,6 +107,50 @@ describe('hộp thu một hoá đơn',()=>{
 });
 
 describe('thu hàng loạt',()=>{
+ it('đã ghi hai tờ rồi mất mạng, khôi phục bằng khoá cũ không gửi yêu cầu thu nữa',async()=>{
+  m.rpc.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+  await runBulk(mountBulk(),bulk(['inv-a']));
+  const key=marker('inv-a')!.idempotencyKey;
+  const parts=[
+   {invoice_id:'inv-old',collection_id:'col-1',amount:200_000,voucher_ids:['pt1']},
+   {invoice_id:'inv-a',collection_id:'col-2',amount:300_000,voucher_ids:['pt2']},
+  ];
+  m.group.mockResolvedValueOnce({...collectionRow('inv-a',key),id:'col-1',receipt_id:'r',parts});
+  const result=await runBulk(mountBulk(),bulk(['inv-a']));
+  expect(m.group).toHaveBeenCalledWith('inv-a',key);
+  expect(result.transfers).toMatchObject([{recovered:true,notice:{voucherIds:['pt1','pt2'],total:500_000,parts:[
+    {invoiceId:'inv-old',collectionId:'col-1',amount:200_000},{invoiceId:'inv-a',collectionId:'col-2',amount:300_000},
+  ]}}]);
+  expect(sentKeys()).toEqual([key]);expect(marker('inv-a')).toBeNull();
+ });
+ it('nhóm đã huỷ thì báo rõ, lần bấm sau dùng khoá mới',async()=>{
+  seed('inv-a','collect-voided-key');
+  m.group.mockResolvedValueOnce({...collectionRow('inv-a','collect-voided-key','REVERSED'),receipt_id:'r'});
+  const hook=mountBulk();
+  const result=await runBulk(hook,bulk(['inv-a']));
+  expect(result.failures[0].message).toContain('đã huỷ');
+  expect(result.failures[0].outcomeUnknown).toBe(false);
+  expect(sentKeys()).toEqual([]);expect(marker('inv-a')).toBeNull();
+  await runBulk(hook,bulk(['inv-a']));
+  expect(sentKeys()).toHaveLength(1);expect(sentKeys()[0]).not.toBe('collect-voided-key');
+ });
+ it('bấm tờ cũ nhất thì mã phần đầu trùng mã yêu cầu, vẫn nhận ra nhóm và không thu lại',async()=>{
+  seed('inv-a','collect-contract-key');
+  m.lookup.mockResolvedValueOnce({data:collectionRow('inv-a','collect-contract-key'),error:null});
+  m.group.mockResolvedValueOnce({...collectionRow('inv-a','collect-contract-key'),applied_amount:800_000});
+  const result=await runBulk(mountBulk(),bulk(['inv-a']));
+  expect(result).toMatchObject({ok:['inv-a'],failures:[],transfers:[{recovered:true,notice:{parts:[]}}]});
+  expect(result.transfers?.[0]).not.toHaveProperty('invoiceId');
+  expect(m.rpc).not.toHaveBeenCalled();
+  expect(marker('inv-a')).toBeNull();
+ });
+ it('khôi phục một tờ không thuộc nhóm vẫn dùng cặp đã xác minh',async()=>{
+  seed('inv-a','collect-single-key');
+  m.lookup.mockResolvedValueOnce({data:collectionRow('inv-a','collect-single-key'),error:null});
+  const result=await runBulk(mountBulk(),bulk(['inv-a']));
+  expect(result.transfers).toMatchObject([{invoiceId:'inv-a',collectionId:'col-inv-a',recovered:true}]);
+  expect(m.rpc).not.toHaveBeenCalled();
+ });
  it('lệnh không tới máy chủ: lượt sau (sau tải lại) gửi lại đúng khoá của dấu cho từng hoá đơn',async()=>{
   m.rpc.mockRejectedValueOnce(new TypeError('Failed to fetch'));
   const first=mountBulk();

@@ -40,6 +40,12 @@ export function collectionSuccessMessage(value:unknown):string {
   const amount=Number(result.applied_amount);
   const remaining=invoice.remaining_amount==null?null:Number(invoice.remaining_amount);
   const money=(n:number)=>n.toLocaleString('vi-VN')+' đ';
+  if (Array.isArray(result.parts) || result.receipt_id || (result.recovered && result.singleInvoice !== true)) {
+    const applied = Number.isFinite(amount) ? ' ' + money(amount) : '';
+    return result.recovered
+      ? `Đã xác nhận lần thu trước${applied}. Không tạo khoản thu mới. Kiểm tra các phiếu tại Thu chi.`
+      : `Đã ghi nhận${applied} cho hợp đồng. Xem từng hoá đơn để kiểm tra phần đã thu.`;
+  }
   const label=typeof invoice.invoice_number==='string'?`hoá đơn ${invoice.invoice_number}`:'hoá đơn';
   return `${result.recovered?'Đã đối chiếu và xác nhận lần thu trước. Không tạo khoản thu mới. ':''}${Number.isFinite(amount)?`Đã ghi nhận ${money(amount)} vào ${label}.`:`Đã ghi nhận khoản thu cho ${label}.`}${remaining!==null&&Number.isFinite(remaining)?` Còn phải thu ${money(Math.max(remaining,0))}.`:' Tải lại hoá đơn để xem số còn phải thu.'}`;
 }

@@ -1,4 +1,6 @@
+import type { DebtByMonth } from './contractCollection';
 import { previousDebtSourceTotal } from './previousDebtSourceTotal';
+import { remainingInvoiceDeposit } from './paymentRecordRpc';
 // Pure transform cho ExcelInvoiceDialog (Phase 9C) — TRÍCH NGUYÊN VĂN logic
 // inline cũ của dialog, không đổi công thức. Characterization test:
 // src/lib/__tests__/excelInvoiceRows.test.ts (chốt hành vi trước khi di chuyển).
@@ -69,6 +71,7 @@ export interface ExcelRowData {
   /** Người lập đã bỏ nợ cũ khỏi hoá đơn này: nợ cũ về 0 và gửi nguồn rỗng (nguồn máy tính vẫn giữ để xem lại). */
   previous_debt_overridden: boolean;
   /** Khoản thu thêm của kỳ (đồng, ≥ 0): một dòng «Khoản thu thêm» như form lẻ, không chia theo ngày. Quản lý tự gõ mỗi tháng. */
+  transferElectric?: ReturnType<typeof import('./roomTransferElectric').pendingElectricLines>;
   extra_amount: number;
   /** Nội dung khoản thu thêm — bắt buộc khi có số tiền. */
   extra_note: string;
@@ -109,7 +112,7 @@ export interface RawOldInvoice {
   previous_debt_sources?: PreviousDebtSource[] | null;
   room?: { id: string; name: string } | null;
   building?: { id: string; name: string } | null;
-  invoice_items?: Array<{ id: string; type: string; description: string | null }>;
+  invoice_items?: Array<{ id: string; type: string; description: string | null; amount: number; accounting_class: string }>;
 }
 
 // ── 1. Đơn giá mặc định theo toà (từ building_services đang BẬT) ─────────────
@@ -185,6 +188,7 @@ export function buildCreditByContract(
 // 2 pass: (1) HĐ đã bị HĐ khác carry-over thì bỏ; (2) còn lại thành sources ───
 export function buildPreviousDebtByContract(
   oldInvoices: RawOldInvoice[],
+  deposits?: Map<string, DebtByMonth[]>,
 ): Map<string, { total: number; sources: PreviousDebtSource[] }> {
   const previousDebtByContract = new Map<string, { total: number; sources: PreviousDebtSource[] }>();
   const carriedInvoiceIdsByContract = new Map<string, Set<string>>();
@@ -218,6 +222,15 @@ export function buildPreviousDebtByContract(
     const carried = carriedInvoiceIdsByContract.get(inv.contract_id);
     if (carried?.has(String(inv.id))) continue;
     const remaining = (Number(inv.total_amount) || 0) - (Number(inv.paid_amount) || 0);
+    const deposit = remainingInvoiceDeposit(inv, remaining);
+    if (deposit > 0) {
+      if (deposits && inv.billing_month) {
+        const notices = deposits.get(inv.contract_id) ?? [];
+        notices.push({ billing_month: inv.billing_month, outstanding: remaining, deposit_remaining: deposit });
+        deposits.set(inv.contract_id, notices);
+      }
+      continue;
+    }
     if (remaining < PREVIOUS_DEBT_ROUND_THRESHOLD) continue;
     const label = getInvoiceTitle(inv as unknown as Parameters<typeof getInvoiceTitle>[0]);
     const entry = previousDebtByContract.get(inv.contract_id) || { total: 0, sources: [] };
@@ -388,6 +401,11 @@ export function reresolveRowPricing(
 
 // ── 9. Tổng tiền preview 1 dòng (prorate nếu có period) ──────────────────────
 /** Số thu thêm được cộng vào tổng/dòng hoá đơn; số không hợp lệ không cộng (đã báo ở excelExtraChargeError). */
+export function oldElectricAmount(r: Pick<ExcelRowData, "transferElectric">): number {
+  return r.transferElectric?.reduce((sum, item) => sum + item.unit_price, 0) ?? 0;
+}
+
+
 export function excelExtraAmount(r: Pick<ExcelRowData, "extra_amount">): number {
   const amount = r.extra_amount ?? 0;
   return Number.isSafeInteger(amount) && amount > 0 ? amount : 0;
@@ -399,7 +417,7 @@ export function computeExcelRowTotal(r: ExcelRowData): number {
   const water = days > 0 ? prorateAmount(r.water_amount, days) : r.water_amount;
   const pdv = days > 0 ? prorateAmount(r.pdv_amount, days) : r.pdv_amount;
   // Thu thêm không chia theo ngày (cùng luật dòng «Khoản thu thêm» của form lẻ).
-  return rent + r.electric_amount + water + pdv + excelExtraAmount(r) - r.discount + (r.previous_debt || 0);
+  return rent + r.electric_amount + water + pdv + excelExtraAmount(r) + oldElectricAmount(r) - r.discount + (r.previous_debt || 0);
 }
 
 // ── 9b. Chốt chặn đầu vào trước khi tạo hoá đơn ──────────────────────────────
@@ -550,6 +568,7 @@ export function buildInvoiceItems(
       sort_order: order++,
     });
   }
+  for (const item of row.transferElectric ?? []) items.push({ ...item, sort_order: items.length });
   return items;
 }
 

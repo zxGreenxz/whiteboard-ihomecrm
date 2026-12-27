@@ -19,7 +19,9 @@ vi.mock('@/hooks/useInvoices', () => ({
   useExcessAmount: () => ({ data: 0 }),
 }));
 vi.mock('@/hooks/useBuildingServices', () => ({ useBuildingServices: () => ({ data: [] }) }));
-vi.mock('@tanstack/react-query', () => ({ useQuery: ({ queryKey }: { queryKey: unknown[] }) => {
+vi.mock('@tanstack/react-query', () => ({
+  useQueryClient: () => ({ cancelQueries: vi.fn() }),
+  useQuery: ({ queryKey }: { queryKey: unknown[] }) => {
   const state = { isError: false, isLoading: false, isPending: false, refetch: vi.fn() };
   if (queryKey[0] === 'room-transfer-invoice-rents') return { ...state, data: {} };
   if (queryKey[0] === 'compute-previous-debt') return { ...state, data: boundary.debt };

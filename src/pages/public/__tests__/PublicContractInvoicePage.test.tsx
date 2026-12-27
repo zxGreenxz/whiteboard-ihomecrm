@@ -54,3 +54,17 @@ it('quá nhiều mã sai (429) ⇒ màn tạm khoá, không thử lại', async 
   expect(await screen.findByText('Tạm thời chưa xem được')).toBeTruthy();
   expect(goi).toHaveBeenCalledTimes(1);
 });
+
+it('tờ đang xem đã trả đủ nhưng khách còn thiếu cọc tháng trước', async () => {
+  goi.mockReturnValueOnce(tra({ status: 'TICKET', ticket: VE })).mockReturnValueOnce(tra({
+    ...hoaDon, invoice: { ...hoaDon.invoice, status: 'PAID', paid_amount: 20, remaining_amount: 0 },
+    prior_debts: [{ billing_month: '2026-11', outstanding: 112000, deposit_remaining: 76000 }],
+    prior_outstanding: 112000, prior_deposit_remaining: 76000,
+  }));
+  mo();
+  await vi.waitFor(() => expect(document.body.textContent).toContain('Tổng cần trả 112.000 đ'));
+  expect(document.body.textContent).toContain('trong đó tiền cọc 76.000 đ');
+  expect(screen.queryByText('Hoá đơn đã thanh toán đầy đủ')).toBeNull();
+  expect(screen.getByText('Đã trả tháng này')).toBeTruthy();
+  expect(daGui()).toEqual(['abc234', VE]);
+});

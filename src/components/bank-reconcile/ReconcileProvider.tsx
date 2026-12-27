@@ -41,7 +41,8 @@ export function ReconcileProvider({ children }: { children: ReactNode }) {
     afterSave: (company: string | null | undefined, rows?: SavedCollection[]) => {
       if (company !== org || !rows?.length) return;
       const flag = client.getQueryState<{ enabled: boolean }>(flagKey({ org, actor, permissions: revision.value }));
-      if (flag?.status === 'error' || flag?.data?.enabled === false && Date.now() - flag.dataUpdatedAt < flagLifetime) return;
+      if (!rows.some(row => 'notice' in row) &&
+          (flag?.status === 'error' || flag?.data?.enabled === false && Date.now() - flag.dataUpdatedAt < flagLifetime)) return;
       setBatch({ owner, rows });
     },
   } : null;

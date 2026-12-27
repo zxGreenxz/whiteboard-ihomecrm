@@ -1,6 +1,6 @@
 import type {ComponentProps} from 'react';
 // @vitest-environment jsdom
-import {cleanup,render as renderUI,screen,waitFor} from '@testing-library/react';
+import {cleanup,fireEvent,render as renderUI,screen,waitFor} from '@testing-library/react';
 import {QueryClient,QueryClientProvider} from '@tanstack/react-query';
 const render = (ui: React.ReactNode) => renderUI(<QueryClientProvider client={new QueryClient({defaultOptions:{queries:{retry:false}}})}>{ui}</QueryClientProvider>);
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
@@ -10,11 +10,21 @@ const io=vi.hoisted(()=>({meter:vi.fn(), services:{data:[] as unknown[]|undefine
 vi.mock('@/hooks/useInvoices',()=>({useUpdateInvoice:()=>({mutate:vi.fn(),isPending:false}),useExcessAmount:()=>io.credit,useInvoice:vi.fn()}));
 vi.mock('@/hooks/useBuildingServices',()=>({useBuildingServices:()=>io.services}));
 vi.mock('@/contexts/OrganizationContext',()=>({useOrganization:()=>({selectedOrganizationId:'org-1'})}));
-vi.mock('@/integrations/supabase/client',()=>({supabase:{from:()=>{const q={select:()=>q,eq:()=>q,is:()=>q,limit:()=>io.meter()};return q;}}}));
+const flags = vi.hoisted(() => vi.fn());
+vi.mock('@/integrations/supabase/client',()=>({supabase:{rpc:flags,from:()=>{const q={select:()=>q,eq:()=>q,is:()=>q,limit:()=>io.meter()};return q;}}}));
 vi.mock('../invoice-entry/InvoiceEntryShell',()=>({InvoiceEntryShell:(p:ComponentProps<typeof import('../invoice-entry/InvoiceEntryShell')['InvoiceEntryShell']>)=><div>{p.notice}<button disabled={p.submit.disabled}>Lưu</button></div>}));
 vi.mock('../IssuedInvoiceEditor',()=>({default:()=>null}));
 afterEach(cleanup);
 beforeEach(()=>{io.meter.mockResolvedValue({data:[],error:null});io.services={data:[],isError:false,isPending:false,refetch:vi.fn()};io.credit={data:0,isError:false,isPending:false,refetch:vi.fn()};});
 const invoice={id:'i1',status:'DRAFT',building_id:'b1',room_id:'r1',contract_id:'c1',invoice_items:[],billing_month:'2026-09',issue_date:'2026-09-01',due_date:'2026-09-10'} as unknown as InvoiceWithRelations;
+it('lỗi đọc cờ khi mở bản nháp thì thử lại được ngay trong hộp sửa',async()=>{
+  flags.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue({data:[]});
+  render(<EditInvoiceDialog open onOpenChange={()=>{}} invoice={{...invoice,organization_id:'org-1'}}/>);
+  const retry=await screen.findByRole('button',{name:'Thử lại'});
+  expect(screen.getByText(/Giữ nguyên nguồn nợ đã lưu/)).toBeTruthy();
+  fireEvent.click(retry);
+  await waitFor(()=>expect(screen.queryByText(/Giữ nguyên nguồn nợ đã lưu/)).toBeNull());
+  expect(flags.mock.calls.map(([key])=>key)).toEqual(['get_contract_collection_flags_v1','get_contract_collection_flags_v1']);
+});
 it('chặn lưu và giải thích khi không đọc được công tơ',async()=>{io.meter.mockResolvedValue({data:null,error:{message:'SQL secret'}});render(<EditInvoiceDialog open onOpenChange={()=>{}} invoice={invoice}/>);await waitFor(()=>expect((screen.getByRole('button',{name:'Lưu'}) as HTMLButtonElement).disabled).toBe(true));expect(await screen.findByText(/Chưa tải được công tơ/)).toBeTruthy();expect(screen.queryByText(/SQL secret/)).toBeNull();});
 it('chặn lưu khi nguồn giá dịch vụ tải lỗi',async()=>{io.services={...io.services,data:undefined,isError:true};render(<EditInvoiceDialog open onOpenChange={()=>{}} invoice={invoice}/>);await waitFor(()=>expect((screen.getByRole('button',{name:'Lưu'}) as HTMLButtonElement).disabled).toBe(true));expect(screen.getByText(/Chưa tải đủ giá dịch vụ/)).toBeTruthy();});

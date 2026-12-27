@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+vi.mock('@/hooks/useRoomTransferElectric', () => { const data: never[] = []; return { useTransferCharges: () => ({data}) }; });
 vi.mock('@/hooks/contracts/useContractRenewalPrices', () => { const data: never[] = []; return { useContractRenewalPrices: () => ({ data }) }; });
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';

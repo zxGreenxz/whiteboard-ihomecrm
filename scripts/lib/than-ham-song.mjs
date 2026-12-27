@@ -74,6 +74,18 @@ export function thanHamSong(ten, { truoc } = {}) {
       if (!tep) baseline = song;
       loi = null; // chép lại trọn thân thì mẩu vá không khớp ở trước đó hết ý nghĩa
     }
+    // 141739 vá trên thân đã qua DO $patch$ của quy trình trả phòng, không phải lần CREATE cuối.
+    if (ham === 'public.terminate_contract_forfeit_impl' && tep === '20260928015559_contract_exit_case_workflow.sql') {
+      const flag = 'app_private.is_contract_exit_settlement_v1(p_contract_id,p_forfeit_date)';
+      const than = song?.than
+        .replace("IF v_contract.status IN ('TERMINATED','EXPIRED') THEN",
+          "IF v_contract.status IN ('TERMINATED','EXPIRED') AND NOT (v_contract.status = 'TERMINATED' AND " + flag + ") THEN")
+        .replace(/  UPDATE contracts\s+SET status\s*=\s*'TERMINATED'[\s\S]*?WHERE id = p_contract_id;/,
+          update => '  IF NOT ' + flag + ' THEN\n' + update + '\n  END IF;');
+      if (!than || !sql.includes('app_private.is_contract_exit_settlement_v1(p_contract_id,') ||
+          md5(than) !== 'cf6132f968dbaaa9824f43d7147ec834') throw new Error(tep + ': lệch thân bỏ cọc sau vá trả phòng');
+      song = { ...song, than, va: [...song.va, tep] };
+    }
     // Đối chiếu đợt cọc và xác nhận phòng pass dùng DO với cặp $a$/$b$ trước mẫu $va_than_ham$.
     if (ham === 'app_private.write_deposit_income_v1' && ['20261126030341', '20261218024630'].includes(tep.slice(0, 14))) {
       let than = song?.than;
@@ -130,6 +142,14 @@ export function thanHamSong(ten, { truoc } = {}) {
       const next = 'PERFORM app_private.assert_exit_transfer_fees_v1(e.id,p_current_kind,p_settlement);';
       if (!song || !sql.includes(old) || !sql.includes(next) || song.than.split(old).length !== 2) throw new Error(tep + ': thiếu chốt phí môi giới');
       song = { ...song, than: song.than.replace(old, next), va: [...song.va, tep] };
+    }
+    // Ngày kinh doanh của link khách được thêm trước mẫu $va_than_ham$.
+    if (ham === 'public.get_public_latest_invoice_by_contract' && tep === '20261219152338_ly_do_hoan_va_ngay_han_hoa_don.sql') {
+      const edit = /\$old\$( +[']due_date['], i\.due_date,)\$old\$, \$new\$([\s\S]*?)\$new\$/.exec(sql);
+      if (!song || !edit || song.than.split(edit[1]).length !== 2) throw new Error(`${ham}: thiếu mẩu vá ngày kinh doanh`);
+      const than = song.than.replace(edit[1], () => edit[2]);
+      if (md5(than) !== '25c17937cef1171444cad1eb9cd4332f') throw new Error(`${ham}: lệch thân sau vá ngày kinh doanh`);
+      song = { ...song, than, va: [...song.va, tep] };
     }
     for (const v of mauVaCua(sql).filter((x) => x.ten === ham)) {
       // Bản CREATE của hàm này có trước các lần sửa tại chỗ. Baseline đã có đủ

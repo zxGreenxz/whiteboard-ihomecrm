@@ -1,3 +1,4 @@
+import { totalDue, type ContractDebt } from '@/lib/contractCollection';
 // =============================================
 // useQuickCollect — thu tiền nhanh cho 1 hoá đơn (TM/TK/TT, tách nhiều dòng)
 //
@@ -40,6 +41,8 @@ import { friendlyError } from '@/lib/friendlyError';
 
 export interface QuickCollectArgs {
   invoice: InvoiceWithRelations;
+  contractDebts?: ContractDebt[];
+  duplicateConfirmed?: boolean;
   /** Đường nhiều dòng (form). Cung cấp cái này HOẶC amount (1-chạm). */
   lines?: CollectPlanLine[];
   /** Đường 1-chạm: số tiền (cap ≤ remaining). */
@@ -161,6 +164,7 @@ export const useQuickCollect = (opts?: { invoice?: InvoiceWithRelations | null }
 
   const collect = async ({
     invoice: target,
+    contractDebts, duplicateConfirmed,
     lines,
     amount,
     method = 'TM',
@@ -177,7 +181,7 @@ export const useQuickCollect = (opts?: { invoice?: InvoiceWithRelations | null }
     if (!invoice || target.id !== invoice.id) {
       throw new QuickCollectInputError('Hoá đơn vừa đổi. Tải lại hóa đơn để kiểm tra trước khi thu tiền.');
     }
-    const remaining = remainingOf(target);
+    const remaining = contractDebts ? totalDue(contractDebts) : remainingOf(target);
     const isMulti = !!(lines && lines.length);
     const rawLines: CollectPlanLine[] = isMulti
       ? lines!
@@ -234,6 +238,7 @@ export const useQuickCollect = (opts?: { invoice?: InvoiceWithRelations | null }
 
     const item: BulkPaymentItem = {
       invoice_id: target.id,
+      ...(contractDebts ? { contractDebts, duplicateConfirmed } : {}),
       invoice_number: target.invoice_number ?? undefined,
       room_name: target.room?.name ?? undefined,
       amount_tm: amountTm,

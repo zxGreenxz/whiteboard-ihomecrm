@@ -7,7 +7,9 @@ import InvoicesPage from "@/pages/invoices/InvoicesPage";
 
 const h = vi.hoisted(() => ({
   actor: "actor", org: "org", read: vi.fn(), write: vi.fn(), retry: vi.fn(),
+  visible: undefined as boolean | undefined, debts: vi.fn(), table: vi.fn(),
 }));
+vi.mock("@/hooks/useContractDebts", () => ({ useContractDebts: h.debts }));
 vi.mock("@/hooks/useAuth", () => ({ useAuth: () => ({ data: { id: h.actor } }) }));
 vi.mock("@/contexts/OrganizationContext", () => ({ useOrganization: () => ({ selectedOrganizationId: h.org }) }));
 vi.mock("@/hooks/useInvoices", () => {
@@ -35,18 +37,52 @@ vi.mock("@/components/invoices/InvoiceStatsSummary", () => ({ default: () => nul
 vi.mock("@/components/invoices/InvoiceListFilters", () => ({ default: () => null }));
 vi.mock("@/components/invoices/InvoiceListToolbar", () => ({ default: () => null }));
 vi.mock("@/components/invoices/InvoiceRoundingReportButton", () => ({ default: () => null }));
-vi.mock("@/components/invoices/invoiceListColumns", () => ({ useInvoiceColumnVisibility: () => ({}) }));
-vi.mock("@/components/invoices/InvoiceListTable", () => ({ default: () => "Danh sách TEST" }));
+vi.mock("@/components/invoices/invoiceListColumns", () => ({
+  useInvoiceColumnVisibility: () => ({ visibility: h.visible === undefined ? {} : { no_cong_don: h.visible } }),
+}));
+vi.mock("@/components/invoices/InvoiceListTable", () => ({ default: (props: unknown) => {
+  h.table(props);
+  return "Danh sách TEST";
+} }));
 
 beforeEach(() => {
   h.actor = "actor";
   h.org = "org";
+  h.visible = undefined;
+  h.debts.mockReturnValue({});
   h.read.mockReturnValue({ data: { data: [], count: 0 }, refetch: h.retry });
 });
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.clearAllMocks();
+});
+
+describe("Nợ cộng dồn trên danh sách", () => {
+  const invoice = { id: "i", organization_id: "org", contract_id: "c", status: "APPROVED", paid_amount: 0, total_amount: 20 };
+  it("ẩn cột thì chỉ đọc trước cờ cho người có quyền thu, không tải nợ", () => {
+    h.read.mockReturnValue({ data: { data: [invoice], count: 1 } });
+    render(createElement(InvoicesPage));
+    expect(h.debts).toHaveBeenLastCalledWith("org", ["c"], false, true);
+  });
+  it.each(["loading", "refreshing", "failed", "refreshFailed"])("không hiện số cũ khi %s", state => {
+    h.visible = true;
+    h.read.mockReturnValue({ data: { data: [invoice], count: 1 } });
+    h.debts.mockReturnValue({ [state]: true, rows: [] });
+    const page = render(createElement(InvoicesPage));
+    expect(h.debts).toHaveBeenLastCalledWith("org", ["c"], true, true);
+    expect(h.table.mock.lastCall?.[0].contractDebts).toBeNull();
+    h.debts.mockReturnValue({ rows: [] });
+    page.rerender(createElement(InvoicesPage));
+    expect(h.table.mock.lastCall?.[0].contractDebts).toEqual([]);
+  });
+  it("tắt thu theo hợp đồng, trang có hai công ty dùng số tiền của từng tờ", () => {
+    h.visible = true;
+    h.read.mockReturnValue({ data: { data: [invoice, { ...invoice, id: "j", contract_id: "d", organization_id: "other" }], count: 2 } });
+    render(createElement(InvoicesPage));
+    expect(h.debts).toHaveBeenLastCalledWith("org", ["c", "d"], false, false);
+    expect(h.table.mock.lastCall?.[0].contractDebts).toBeUndefined();
+  });
 });
 
 describe("Mở danh sách chỉ đọc, lịch máy chủ chịu trách nhiệm quá hạn", () => {

@@ -1,3 +1,4 @@
+import { findContractReceipt } from './contractCollectionRpc';
 import {supabase} from '@/integrations/supabase/client';
 import type {PendingCollection,CollectionScope} from './pendingCollection';
 export async function collectionScopeForInvoice(userId:string,invoiceId:string):Promise<CollectionScope>{
@@ -11,5 +12,9 @@ export async function lookupPendingCollection(pending:PendingCollection):Promise
   const {data,error}=await supabase.from('invoice_payment_collections').select('id,organization_id,invoice_id,actor_id,idempotency_key,status,applied_amount')
     .eq('organization_id',pending.organizationId).eq('invoice_id',pending.invoiceId).eq('actor_id',pending.userId).eq('idempotency_key',pending.idempotencyKey).maybeSingle();
   if(error)throw error;
-  return data;
+  // Cả nhóm và phần đầu dùng chung khoá. Nếu bấm tờ cũ nhất, phép tra bên trên
+  // cũng thấy phần đầu. Tra nhóm trước khi kết luận chỉ có một tờ.
+  if (data?.status === 'REVERSED') return data;
+  const group = await findContractReceipt(pending.invoiceId, pending.idempotencyKey);
+  return group ?? (data ? { ...data, singleInvoice: true } : null);
 }

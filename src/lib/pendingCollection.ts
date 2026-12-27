@@ -93,7 +93,9 @@ function readLookup(value:unknown,pending:PendingCollection):LookupVerdict {
   if(typeof row.id!=='string'||!row.id||row.invoice_id!==pending.invoiceId||row.organization_id!==pending.organizationId||row.actor_id!==pending.userId||row.idempotency_key!==pending.idempotencyKey)return {kind:'unclear'};
   if(row.status==='REVERSED')return {kind:'reversed',collectionId:row.id};
   if(row.status!=='ACTIVE')return {kind:'unclear'};
-  try{return {kind:'active',receipt:{collection_id:row.id,invoice_id:row.invoice_id,applied_amount:financialReadNumber(row.applied_amount),recovered:true}};}
+  try{return {kind:'active',receipt:{collection_id:row.id,invoice_id:row.invoice_id,applied_amount:financialReadNumber(row.applied_amount),recovered:true,
+    ...(row.singleInvoice===true?{singleInvoice:true}:{}),
+    ...(typeof row.receipt_id==='string'&&row.receipt_id?{receipt_id:row.receipt_id,parts:row.parts}:{})}};}
   catch{return {kind:'unclear'};}
 }
 const confirmedReceipt=(result:Record<string,unknown>,scope:CollectionScope)=>result&&result.invoice_id===scope.invoiceId&&typeof result.collection_id==='string'&&!!result.collection_id;
@@ -108,7 +110,7 @@ function settled(pending:PendingCollection,verdict:{collectionId:string|null;rev
   clearPending(pending,pending.idempotencyKey);
   const code=verdict.collectionId?` (mã ${verdict.collectionId})`:'';
   throw new PriorCollectionSettledError(verdict.reversed
-    ? `Lần thu trước của hoá đơn này đã được ghi rồi bị hoàn tác${code}. Đã gỡ dấu chờ đối chiếu; lần này chưa thu gì. Kiểm tra số còn phải thu rồi bấm thu lại nếu vẫn cần thu.`
+    ? `Lần thu trước của hoá đơn này đã huỷ (hoàn tác)${code}. Lần này chưa thu gì. Kiểm tra số còn phải thu rồi bấm thu lại nếu vẫn cần thu.`
     : `Lần thu trước của hoá đơn này đã được ghi${code}. Không thu thêm; ${CHECK_HINT.toLowerCase()} trước khi thu tiếp.`,
   verdict.collectionId,verdict.reversed);
 }

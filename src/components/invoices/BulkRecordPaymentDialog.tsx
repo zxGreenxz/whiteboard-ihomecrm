@@ -1,3 +1,6 @@
+import { canRoundContract, totalDue, type ContractDebt } from '@/lib/contractCollection';
+import { contractDuplicate, readContractDebts } from '@/lib/contractCollectionRpc';
+import { ContractAllocation } from './ContractAllocation';
 import { RecoveredPicker } from '@/components/PhotoRecovery';
 import { useCollectionQuestion } from '@/hooks/useCollectionQuestion';
 import {invoiceFailureMessage} from '@/lib/invoiceFeedback';
@@ -98,6 +101,7 @@ interface RowData {
   total_amount: number;
   paid_amount: number;
   remaining: number;
+  contractDebts?: ContractDebt[];
   status: InvoiceStatus;
   has_contract: boolean;
 
@@ -303,7 +307,7 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
       const { data, error } = await supabase
         .from('invoices')
         .select(
-          `id, invoice_number, building_id, room_id, status,
+          `id, invoice_number, building_id, room_id, contract_id, organization_id, status,
            total_amount, paid_amount, remaining_amount, billing_month,
            room:rooms!invoices_room_id_fkey(id, name),
            contract:contracts!invoices_contract_id_fkey(
@@ -320,12 +324,15 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
         .gt('remaining_amount', 0)
         .is('deleted_at', null);
       if (error) throw error;
-
+      const debts = await readContractDebts(buildingOrganizationId ?? data?.[0]?.organization_id,
+        (data || []).map(inv => inv.contract_id));
+      const included = new Set<string>();
       const next: RowData[] = (data || [])
         .map((inv) => {
           const total = Number(inv.total_amount) || 0;
           const paid = Number(inv.paid_amount) || 0;
-          const remaining =
+          const contractDebts = inv.contract_id ? debts?.filter(row => row.contract_id === inv.contract_id) : undefined;
+          const remaining = contractDebts ? totalDue(contractDebts) :
             Number(inv.remaining_amount) || Math.max(0, total - paid);
           const cc = inv.contract?.contract_customers ?? [];
           const rep =
@@ -341,8 +348,9 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
             total_amount: total,
             paid_amount: paid,
             remaining,
+            contractDebts,
             status: (inv.status ?? 'APPROVED') as InvoiceStatus,
-            has_contract: !!inv.contract?.id,
+            has_contract: !!(inv.contract_id ?? inv.contract?.id),
             selected: remaining > 0,
             amount_tm: 0,
             amount_tk: 0,
@@ -358,6 +366,13 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
             tt_account_override: null,
             change_account_id_override: null,
           } as RowData;
+        })
+        .filter(row => {
+          if (!row.contractDebts) return true;
+          const id = row.contractDebts[0]?.contract_id;
+          if (!id || included.has(id)) return false;
+          included.add(id);
+          return true;
         })
         .sort((a: RowData, b: RowData) =>
           a.room_name.localeCompare(b.room_name, 'vi', { numeric: true }),
@@ -588,6 +603,7 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
     return JSON.stringify({
       paymentDate,
       invoice_id: r.invoice_id,
+      debts: r.contractDebts,
       amount_tm: r.amount_tm,
       amount_tk: r.amount_tk,
       amount_tt: r.amount_tt,
@@ -624,6 +640,11 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
           ? [`${r.room_name}: ${fmt(dup.gross_amount)} đ lúc ${collectionClock(dup.created_at)} bởi ${dup.collector_name || 'một người khác'}`]
           : [];
       });
+      for (const row of toCheck) {
+        if (!row.contractDebts) continue;
+        const message = await contractDuplicate(row.invoice_id, paymentDate, row.amount_tm + row.amount_tk + row.amount_tt);
+        if (message) lines.push(row.room_name + ' · ' + message);
+      }
       return lines.length ? lines : null;
     } catch (error) {
       setSubmitError('Chưa kiểm tra được các khoản thu gần đây. Chưa gửi lệnh thu tiền; dữ liệu đã nhập vẫn được giữ. Bấm ghi nhận để kiểm tra lại.');
@@ -708,12 +729,15 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
         const netThisRow = sumThisRow - r.change_amount;
         const residualAfter = r.remaining - netThisRow;
         const willRoundRow =
-          residualAfter > 0 && residualAfter < 10000 && netThisRow > 0;
+          residualAfter > 0 && residualAfter < 10000 && netThisRow > 0 &&
+          (!r.contractDebts || canRoundContract(r.contractDebts, netThisRow));
         // Mỗi hình thức vào ĐÚNG sổ của nó (useBulkRecordPayment không rơi về
         // account_id khi đã có bảng sổ theo hình thức).
         const accounts = accountsForRow(r);
         return {
           invoice_id: r.invoice_id,
+          contractDebts: r.contractDebts,
+          duplicateConfirmed: bulkDupAckRef.current === ackKey,
           invoice_number: r.invoice_number,
           room_name: r.room_name,
           amount_tm: r.amount_tm,
@@ -992,13 +1016,14 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
                 const sum = r.amount_tm + r.amount_tk + r.amount_tt;
                 const net = sum - r.change_amount;
                 const newPaid = r.paid_amount + net;
-                const residualAfter = r.total_amount - newPaid;
+                const residualAfter = r.remaining - net;
                 const willRound =
-                  residualAfter > 0 && residualAfter < 10000 && net > 0;
+                  residualAfter > 0 && residualAfter < 10000 && net > 0 &&
+                  (!r.contractDebts || canRoundContract(r.contractDebts, net));
                 const willBePaid =
-                  net > 0 && (newPaid >= r.total_amount || willRound);
+                  net > 0 && (residualAfter <= 0 || willRound);
                 const willBePartial =
-                  newPaid > 0 && newPaid < r.total_amount && !willRound;
+                  newPaid > 0 && residualAfter > 0 && !willRound;
                 const noChange = net === 0;
                 return (
                   <Fragment key={r.invoice_id}>
@@ -1058,6 +1083,9 @@ export default function BulkRecordPaymentDialog({ open, onOpenChange }: Props) {
                     </td>
                     <td className="p-1 border text-right font-semibold text-orange-600 bg-orange-50">
                       {fmt(r.remaining)}
+                      {r.contractDebts && <div className="min-w-[248px]">
+                        <ContractAllocation rows={r.contractDebts} amount={net} rounding={willRound ? residualAfter : 0} />
+                      </div>}
                     </td>
                     <td className="p-1 border">
                       <Input
