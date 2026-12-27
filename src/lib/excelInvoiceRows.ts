@@ -1,5 +1,6 @@
 import type { DebtByMonth } from './contractCollection';
 import { previousDebtSourceTotal } from './previousDebtSourceTotal';
+import { invoiceCreditAfterPromotion, invoiceCreditNotes } from './customerCreditRpc';
 import { remainingInvoiceDeposit } from './paymentRecordRpc';
 // Pure transform cho ExcelInvoiceDialog (Phase 9C) — TRÍCH NGUYÊN VĂN logic
 // inline cũ của dialog, không đổi công thức. Characterization test:
@@ -34,6 +35,7 @@ export interface ExcelRowData {
   support_error?: string;
   submit_error?: string;
   invoice_support_amount?: number;
+  promotion_amount?: number;
   support_plan_revision?: number;
   support_billing_month?: string;
   contract_id: string;
@@ -355,6 +357,7 @@ export function buildExcelRows(args: {
         pdv_from_contract: pricing.pdvFromContract,
         services_raw: servicesRaw,
         discount: totalDiscount,
+        ...(promoApplicable ? { promotion_amount: promoPer } : {}),
         discount_notes: combinedNotes,
         applied_credit: credit,
         credit_balance: credit,
@@ -596,10 +599,7 @@ export function buildInvoiceFormDataForQuote(
   ctx: SubmitContext,
   requestId?: string,
 ): InvoiceFormData {
-  const appliedCredit = Math.min(
-    Math.max(0, row.applied_credit || 0),
-    Math.max(0, row.discount || 0),
-  );
+  const appliedCredit = invoiceCreditAfterPromotion(row.discount, row.applied_credit, row.promotion_amount);
   if (row.support_plan_revision && row.support_billing_month !== ctx.billingMonth) throw new Error('Tháng hóa đơn đã đổi; tải lại lịch hỗ trợ.');
   if (row.support_error) throw new Error(row.support_error);
   if (row.meter_billing_error) throw new Error(row.meter_billing_error);
@@ -616,7 +616,7 @@ export function buildInvoiceFormDataForQuote(
     issue_date: ctx.issueDate,
     due_date: ctx.dueDate,
     discount_amount: row.discount,
-    discount_notes: row.discount_notes?.trim() || null,
+    discount_notes: invoiceCreditNotes(row.discount_notes?.trim(), appliedCredit) || null,
     applied_credit: appliedCredit,
     electricity_prev_overridden: row.prev_reading_overridden,
     prepaid_amount: 0,

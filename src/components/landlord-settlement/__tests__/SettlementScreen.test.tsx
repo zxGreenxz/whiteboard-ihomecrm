@@ -269,6 +269,22 @@ it('hiện sổ thu trên phiếu và số tiền từng sổ trong ô Chủ nh�
   expect(screen.queryByText(/Tiền mặt \(TM\)|Ngân hàng \(NH\)/)).toBeNull();
 });
 
+it.each(['admin', 'public'] as const)('tiền dư không thu thêm, phân biệt với phiếu thiếu sổ (%s)', mode => {
+  const voucher = { ...monthV3().statement!.vouchers[0], side: 'MANAGER' as const, source: null,
+    account_name: null, account_code: null, invoice: null, parts: null, restricted: false };
+  const month = monthV3({}, { vouchers: [
+    { ...voucher, code: 'PT01', name: 'Tiền dư trừ vào hoá đơn HD0123' },
+    { ...voucher, code: 'PT02', name: 'Khoản thu khác' },
+  ] });
+  ve({ mode, month });
+  const income = within(screen.getByTestId('settlement-income-card'));
+  const label = 'Trừ từ tiền dư của khách, không thu thêm';
+  const row = income.getByText(label).closest('[data-testid="settlement-cash-row"]')!;
+  expect(row.getAttribute('title')).toContain(label);
+  expect(row.textContent).not.toContain('Sổ thu');
+  expect(income.getByText('Sổ thu · Chưa xác định sổ quỹ')).toBeTruthy();
+});
+
 it('link chủ nhà hiện đúng nhãn sổ của phiếu thu cấn trừ cọc', () => {
   const voucher = monthV3().statement!.vouchers[0];
   const month = monthV3({}, { vouchers: [

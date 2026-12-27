@@ -136,7 +136,7 @@
     },
     {
       "path": "src/pages/invoices/InvoicesMobilePage.tsx",
-      "sha256": "af050deeebdbdf1b070a5d2fbd0d0979d3c9deabee4185ba498b6dd8a7e3d132"
+      "sha256": "aea20d2226d2aec49e3e46e1e2cba879bfde279ae7974d50822abe4abbc6a974"
     },
     {
       "path": "src/pages/rooms/RoomsMobilePage.tsx",

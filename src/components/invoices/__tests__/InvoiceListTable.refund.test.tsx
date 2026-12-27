@@ -44,6 +44,15 @@ it.each([['DRAFT', '5940000'], ['CANCELLED', '0']])('nợ cộng dồn của ho�
   expect(view.container.querySelector('tbody td:last-child')?.textContent?.replace(/[^\d—]/g, '')).toBe(expected);
 });
 
+it.each([[0, 0, false], [1_000, 1_000, false], [1_000, 0, true]] as const)('cảnh báo hạn trong danh sách khi tổng %s và đã thu %s', (tong, daThu, quaHan) => {
+  ve({
+    invoices: [{ ...hoaDon('HD', tong, daThu, 'OVERDUE'), due_date: '2020-01-01' }],
+    columnVisibility: { han_tt: true } as Props['columnVisibility'],
+  });
+  expect(screen.getByText('Hạn TT')).toBeTruthy();
+  expect(Boolean(screen.queryByText(/Quá hạn/))).toBe(quaHan);
+});
+
 it('nút Hoàn trả khách chỉ ở hoá đơn máy chủ nói còn dư, dù trạng thái đã là Đã thanh toán', () => {
   ve({ refundableIds: new Set(['DU']) });
   expect(nutHoan()).toEqual(['Hoàn trả khách, hoá đơn DU']);

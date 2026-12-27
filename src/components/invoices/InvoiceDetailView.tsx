@@ -304,7 +304,7 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
     .filter((v) => v.type === 'EXPENSE')
     .reduce((s, v) => s + voucherAmount(v), 0);
   // hermes-parity:end invoice-detail
-  const isOverdue = !closed && invoice.status !== 'PAID' && invoice.due_date && new Date(invoice.due_date) < new Date();
+  const isOverdue = outstandingAmount > 0 && invoice.status !== 'PAID' && invoice.due_date && new Date(invoice.due_date) < new Date();
 
   const handleCancel = () => {
     if (confirm('Huỷ hoá đơn này? Hoá đơn sẽ chuyển vào mục "Đã huỷ" và có thể phục hồi khi cần.')) {
@@ -510,7 +510,8 @@ const InvoiceDetailView = ({ id, onBack, showBackButton = true }: InvoiceDetailV
   }
   paymentRows.sort((a, b) => a.sortAt.localeCompare(b.sortAt));
 
-  const statusPill = closedLoss ? null : STATUS_PILL[invoice.status] ?? null;
+  const statusPill = closedLoss || (invoice.status === 'OVERDUE' && outstandingAmount <= 0)
+    ? null : STATUS_PILL[invoice.status] ?? null;
   const dueLabel = fmtItemDay(invoice.due_date) ?? '';
   const paidDayLabel = fmtItemDay(invoice.paid_date) ?? '';
 

@@ -52,6 +52,19 @@ it.each([false, true])('xem chi tiết trên điện thoại %s, lỗi đọc c�
   expect(h.hoi.mock.calls.filter(([key])=>key==='get_contract_collection_flags_v1')).toHaveLength(2);
 });
 
+it.each([false, true])('hạn thanh toán theo số còn phải thu trên chi tiết, điện thoại %s', async dienThoai => {
+  h.dienThoai = dienThoai;
+  for (const [status, total_amount, paid_amount] of [
+    ['APPROVED', 0, 0], ['OVERDUE', 0, 0], ['OVERDUE', 1_000, 1_000], ['APPROVED', 1_000, 0],
+  ] as const) {
+    h.hoaDon = hoaDon({ status, due_date: '2020-01-01', total_amount, paid_amount });
+    ve();
+    await screen.findByText('Hạn thanh toán', undefined, CHO);
+    expect(screen.queryAllByText(/quá hạn/i).length > 0).toBe(total_amount > paid_amount);
+    cleanup();
+  }
+});
+
 it.each([['máy tính', false], ['điện thoại', true]])('%s: hoá đơn Đã thanh toán còn dư thì có nút Hoàn trả khách', async (_, dienThoai) => {
   h.dienThoai = dienThoai; h.tra = phan({ refundable: 300 }); ve();
   await waitFor(() => expect(nutHoan()).toBeTruthy(), CHO);

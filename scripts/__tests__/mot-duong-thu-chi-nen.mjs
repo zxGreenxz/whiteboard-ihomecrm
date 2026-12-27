@@ -179,10 +179,19 @@ function gom({ ra, ham, view, ...kho }, them) {
   bang.add('public.staff_assignments');
   const theoBang = new Map();
   for (const r of ra) { const b = LOAI_DUNG.has(r.loai) && bangCua(r); if (b) theoBang.set(b, [...(theoBang.get(b) ?? []), r]); }
+  let canHoTroTienPhong = false;
   const quet = (sql) => {
     const s = boChuThich(sql);
     for (const m of s.matchAll(/\b(public|app_private)\s*\.\s*(\w+)(\s*\()?/gi)) {
       const t = `${m[1]}.${m[2]}`.toLowerCase();
+      if (t === 'app_private.create_invoice_rent_support_core_v1' && !ham.has(t)) {
+        // Lõi được tạo động từ create_invoice_v1 nên không có dòng CREATE riêng để bộ quét lần theo.
+        if (!canHoTroTienPhong) hoi.push('public.create_invoice_v1','app_private.invoice_rent_support_before_v1',
+          'app_private.invoice_rent_support_items_open_v1','app_private.invoice_rent_support_items_close_v1',
+          'app_private.resolve_invoice_rent_support_v1','app_private.invoice_rent_support_context_v1');
+        canHoTroTienPhong = true;
+        continue;
+      }
       if (ham.has(t) && m[3]) hoi.push(t); else if (bangCo.has(t)) bang.add(t); else if (view.has(t)) { if (!viewDung.has(t)) { viewDung.set(t, view.get(t)); quet(view.get(t)); } } else if (m[3]) khongCo.add(t);
     }
     for (const m of s.matchAll(/(?<![.\w])(\w+)\s*\(/g)) { const t = hamNgan.get(m[1].toLowerCase()); if (t) hoi.push(t); }
@@ -219,7 +228,7 @@ function gom({ ra, ham, view, ...kho }, them) {
     if (sql !== sach && /^ALTER\s+TABLE[^,]*\bADD\s*$/i.test(sql.trim())) continue;
     ddl.push(sql);
   }
-  return { hamDung, bang, trg: [...trg.values()], ddl: [...ddl, ...viewDung.values()], chinhSach };
+  return { hamDung, bang, trg: [...trg.values()], ddl: [...ddl, ...viewDung.values()], chinhSach, canHoTroTienPhong };
 }
 
 const THIEU = new Set(['42P01', '42883', '42704', '42703', '3F000']);
@@ -253,7 +262,7 @@ export async function apMigration(phien, sql, boThem) {
 
 /** Dựng cụm tạm với đúng phần lược đồ mà lõi thu chi chạm tới. */
 async function dungNen(them) {
-  const lenh = docLenhBang(), { hamDung, bang, trg, ddl, chinhSach } = gom(lenh, them);
+  const lenh = docLenhBang(), { hamDung, bang, trg, ddl, chinhSach, canHoTroTienPhong } = gom(lenh, them);
   const cum = await localCluster({ diagnostic: () => {} }, { initdbArgs: ['--no-sync', '--set=fsync=off'] });
   const { pool } = cum;
   // Lõi nuốt lỗi của phần báo tin (RAISE WARNING rồi chi tiếp). Gom lại để test thấy, không thì cảnh báo mất mà test vẫn xanh.
@@ -278,6 +287,19 @@ async function dungNen(them) {
       await phien.query('SET check_function_bodies=off');
       const hong = [...await chayHet(phien, [...lenh.kieu, ...ddl, ...[...hamDung.values()].flat()]), ...await chayHet(phien, [...trg, ...chinhSach])];
       if (hong.length) throw new Error(`nền còn thiếu:\n${hong.map((h) => `${h.e.message} | ${h.l.slice(0, 160)}`).join('\n')}`);
+      if (canHoTroTienPhong) {
+        // Chạy đúng hai mẩu của migration gốc dành riêng cho hàm lập, không thay các hàm còn lại trên nền.
+        const sql = doc(`${THU_MUC}/20260930065906_invoice_rent_support_claims.sql`);
+        const tao = sql.slice(sql.indexOf('DO $migration$ DECLARE f text; old regprocedure; args text; argnames text;'),
+          sql.indexOf(" old:=to_regprocedure('public.create_invoice_with_credit_v1("));
+        const tu = sql.indexOf('DO $migration$ DECLARE r record; f text; anchor text; ending text; invoice_var text;');
+        const quyen = sql.slice(tu, sql.indexOf('END $migration$;',tu))
+          .replace(/ OR \(n\.nspname='public' AND p\.proname IN \('update_invoice_v1'.*?\)\) LOOP/,' LOOP');
+        await phien.query(tao+'END $migration$;');
+        await phien.query(quyen+'END $migration$;');
+        const {rows:[r]} = await phien.query("SELECT md5(prosrc) h FROM pg_proc WHERE proname='create_invoice_rent_support_core_v1'");
+        if (r?.h !== '61f75b0d8306583f8e35d66ac7a491be') throw new Error('Sai thân lõi lập hoá đơn có hỗ trợ tiền phòng '+r?.h);
+      }
       for (const tep of [tenB, tenA]) await apMigration(phien, doc(`${THU_MUC}/${tep}`));
       await apMigration(phien, doc(`${THU_MUC}/${tenC}`), /^ALTER\s+TABLE\b/i);
       // Hàm hỏi «thấy phiếu này không» chạy bằng vai đọc riêng, chịu RLS (20260928091816); để superuser làm chủ thì ai cũng thấy hết.

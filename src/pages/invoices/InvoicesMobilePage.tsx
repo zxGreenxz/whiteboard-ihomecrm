@@ -259,9 +259,11 @@ export default function InvoicesMobilePage() {
             ) : (
               <div className="rowlist">
                 {rows.map((inv) => {
-                  const s = STATUS[inv.status] ?? STATUS.DRAFT;
-                  const cancelled = inv.status === "CANCELLED";
                   const loss = losses.data?.latest.get(inv.id);
+                  const remaining = (inv.total_amount || 0) - (inv.paid_amount || 0);
+                  const status = inv.status === "OVERDUE" && remaining <= 0 && loss?.status !== 'APPROVED' ? "APPROVED" : inv.status;
+                  const s = STATUS[status] ?? STATUS.DRAFT;
+                  const cancelled = inv.status === "CANCELLED";
                   const bld = inv.building?.name?.trim();
                   const room = inv.room?.name?.trim();
                   const apt =
@@ -277,7 +279,7 @@ export default function InvoicesMobilePage() {
                       <div className="lrow-body">
                         <div className="lrow-l1">
                           <span className="lrow-name">{apt}</span>
-                          {inv.status !== "APPROVED" && (
+                          {status !== "APPROVED" && (
                             <span
                               className="pill"
                               style={{ color: s.c, background: s.bg, borderColor: s.line }}
