@@ -34,13 +34,7 @@ function cancellationIssue(error: { code: string; message: string }) {
 }
 
 export async function cancelMistakenContract(request: CancellationRequest): Promise<CancellationResult> {
-  // S0 bỏ ép kiểu khi đã sinh kiểu cho cả đoàn.
-  const client = supabase as unknown as {
-    rpc(name: 'cancel_mistaken_contract_v1', args: CancellationRequest): PromiseLike<{
-      data: unknown; error: { code: string; message: string } | null;
-    }>;
-  };
-  const { data, error } = await client.rpc('cancel_mistaken_contract_v1', request);
+  const { data, error } = await supabase.rpc('cancel_mistaken_contract_v1', request);
   if (error) return cancellationIssue(error);
   const parsed = answer.safeParse(data);
   if (!parsed.success || parsed.data.contract_id !== request.p_contract_id || parsed.data.cancelled === request.p_check_only ||

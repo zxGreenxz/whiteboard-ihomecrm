@@ -1,13 +1,13 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-27T14:57:21.349Z",
+  "generatedAt": "2026-12-27T16:02:57.908Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1165,
-    "unknown": 94,
+    "ledger-applied": 1168,
+    "unknown": 91,
     "catalog-proven": 210,
     "superseded": 15
   },
@@ -16809,14 +16809,9 @@
       "name": "huy_hop_dong_lap_nham",
       "scheme": "timestamp14",
       "sha256": "48118facb0fb154c3aecd7d2b017bcd6e5888218d8e16129c7fc656de90b12f4",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "table:app_private.mistaken_contract_cancellations",
-        "table:app_private.mistaken_contract_gate",
-        "function:app_private.mistaken_contract_allowed_v1",
-        "function:app_private.cancel_unpaid_invoice_core_v1",
-        "function:public.cancel_mistaken_contract_v1"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T15:30:50.563Z|bien-nhan-backup"
       ]
     },
     {
@@ -16825,10 +16820,9 @@
       "name": "huy_hop_dong_khong_cho_khoa_phong",
       "scheme": "timestamp14",
       "sha256": "642f41b39a7756c1a49ecc9685e44e926dcd8896a6b15b0f8038de45d6c64528",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "(file không CREATE object nào — chỉ ALTER/DML)"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T15:35:12.250Z|bien-nhan-backup"
       ]
     },
     {
@@ -16837,11 +16831,9 @@
       "name": "chan_khoi_phuc_hop_dong_huy_nham",
       "scheme": "timestamp14",
       "sha256": "60b5ebc2c3fc4eea2d0a6ab8631837ecad9e79eb1fe3b3b62b8ae843f62ed88d",
-      "state": "unknown",
-      "evidence": [],
-      "missingObjects": [
-        "function:app_private.guard_mistaken_contract_restore_v1",
-        "trigger:public.contracts.guard_mistaken_contract_restore"
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T16:02:16.082Z|bien-nhan-backup"
       ]
     },
     {

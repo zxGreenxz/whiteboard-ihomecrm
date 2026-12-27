@@ -476,13 +476,8 @@ type CancellationInfo = { cancelled_at: string; cancelled_by: string | null };
 
 // null khi máy chủ xác nhận không có lần huỷ. undefined khi chưa xác minh được.
 async function readCancellation(id: string): Promise<CancellationInfo | null | undefined> {
-  // S0 bỏ ép kiểu sau khi sinh kiểu cho cả đoàn.
-  const client = supabase as unknown as {
-    rpc(name: 'mistaken_contract_cancellation_info_v1', args: { p_contract_id: string }):
-      PromiseLike<{ data: unknown; error: unknown }>;
-  };
   try {
-    const { data, error } = await client.rpc('mistaken_contract_cancellation_info_v1', { p_contract_id: id });
+    const { data, error } = await supabase.rpc('mistaken_contract_cancellation_info_v1', { p_contract_id: id });
     if (error) return undefined;
     if (data === null) return null;
     if (typeof data !== 'object' || !('cancelled_at' in data) ||
