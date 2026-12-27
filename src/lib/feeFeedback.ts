@@ -37,11 +37,12 @@ export function cauDongPhi(phieu:PhieuPhiVuaLap, khoan:string):VoucherFeedback &
  };
 }
 export function parseGeneratedFeeReceipt(value:unknown) {
- const d = value as {period?:unknown;created?:unknown;posted?:unknown;totalAmount?:unknown;voucherIds?:unknown;note?:unknown}|null;
+ const d = value as {period?:unknown;created?:unknown;posted?:unknown;totalAmount?:unknown;voucherIds?:unknown;note?:unknown;skippedBuildings?:unknown}|null;
  if (!d || typeof d.period!=='string' || ![d.created,d.posted,d.totalAmount].every(n=>typeof n==='number' && Number.isFinite(n) && n>=0)
    || !Number.isInteger(d.created) || !Number.isInteger(d.posted) || (d.posted as number)>(d.created as number)
    || !Array.isArray(d.voucherIds) || d.voucherIds.some(id=>typeof id!=='string'||!id) || d.voucherIds.length!==d.created) {
    throw new TypeError('Chưa xác nhận đầy đủ các phiếu phí vừa tạo');
  }
- return {period:d.period,created:d.created as number,posted:d.posted as number,totalAmount:d.totalAmount as number,voucherIds:d.voucherIds as string[],note:typeof d.note==='string'?d.note:''};
+ const skippedBuildings = Array.isArray(d.skippedBuildings) ? d.skippedBuildings.filter((s): s is string => typeof s === 'string' && !!s.trim()) : [];
+ return {period:d.period,created:d.created as number,posted:d.posted as number,totalAmount:d.totalAmount as number,voucherIds:d.voucherIds as string[],note:typeof d.note==='string'?d.note:'',skippedBuildings};
 }

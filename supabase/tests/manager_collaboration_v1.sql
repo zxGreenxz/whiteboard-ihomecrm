@@ -241,3 +241,58 @@ BEGIN
 END
 $rls$;
 RESET ROLE;
+
+-- TEST: quyền lập phiếu trên bản hiện hành
+DO $role_checks$
+DECLARE
+  c record;
+  editor uuid;
+  original jsonb;
+  requested jsonb;
+  hidden_before jsonb;
+  hidden_after jsonb;
+  step text;
+  key text;
+  checked int := 0;
+BEGIN
+  FOR c IN SELECT mc.* FROM app_private.manager_collaboration_roles mc
+      JOIN public.organization_roles r ON r.id = mc.source_role_id
+      WHERE r.status = 'ACTIVE' AND NOT r.is_system
+  LOOP
+    SELECT m.user_id INTO editor FROM public.organization_memberships m
+     WHERE m.organization_id = c.organization_id AND m.status='ACTIVE' AND m.member_type='OWNER'
+       AND (SELECT allowed FROM app_private.authorize_tenant_action_v3(m.user_id,c.organization_id,'users.edit',NULL,NULL))
+     LIMIT 1;
+    IF editor IS NULL THEN CONTINUE; END IF;
+    PERFORM set_config('request.jwt.claim.sub',editor::text,true);
+    SELECT jsonb_agg(jsonb_build_object('permission_key', permission_key,'effect',effect))
+      INTO original FROM public.role_permissions WHERE role_id = c.source_role_id;
+    SELECT jsonb_object_agg(permission_key,effect) INTO hidden_before
+      FROM public.role_permissions WHERE role_id=c.company_role_id;
+    FOREACH key IN ARRAY ARRAY['income_expenses.create','income_expenses.all_buildings'] LOOP
+      IF NOT original @> jsonb_build_array(jsonb_build_object('permission_key',key,'effect','ALLOW')) THEN CONTINUE; END IF;
+      FOREACH step IN ARRAY ARRAY['rename','other','remove','allow','deny','allow'] LOOP
+        requested := CASE step
+          WHEN 'rename' THEN NULL
+          WHEN 'other' THEN (SELECT coalesce(jsonb_agg(p),'[]') FROM jsonb_array_elements(original) p
+                              WHERE p->>'permission_key' <> 'buildings.view')
+          WHEN 'remove' THEN (SELECT coalesce(jsonb_agg(p),'[]') FROM jsonb_array_elements(original) p
+                               WHERE p->>'permission_key' <> key)
+          WHEN 'deny' THEN (SELECT jsonb_agg(CASE WHEN p->>'permission_key'=key THEN p || '{"effect":"DENY"}' ELSE p END)
+                            FROM jsonb_array_elements(original) p)
+          ELSE original END;
+        PERFORM public.upsert_organization_role_v1(c.source_role_id,
+            CASE WHEN step='rename' THEN 'Vai kiểm thử ' || left(c.source_role_id::text,8) END, requested,
+            (SELECT version FROM public.organization_roles WHERE id=c.source_role_id), 'Kiểm thử trong giao dịch lùi');
+        SELECT jsonb_object_agg(permission_key,effect) INTO hidden_after
+          FROM public.role_permissions WHERE role_id=c.company_role_id;
+        IF (hidden_after - key) IS DISTINCT FROM (hidden_before - key)
+           OR coalesce(hidden_after->>key='ALLOW',false) IS DISTINCT FROM (step NOT IN ('remove','deny'))
+        THEN RAISE EXCEPTION 'Quyền làm hộ sai sau bước %', step; END IF;
+      END LOOP;
+      checked := checked + 1;
+    END LOOP;
+  END LOOP;
+  IF checked=0 THEN RAISE EXCEPTION 'Không có vai làm hộ phù hợp để kiểm'; END IF;
+END
+$role_checks$;

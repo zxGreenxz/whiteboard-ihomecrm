@@ -295,7 +295,6 @@ const IncomeExpenseBatchForm = ({
   onOpenChange,
   defaultType,
 }: IncomeExpenseBatchFormProps) => {
-  const createMutation = useCreateIncomeExpenseBatch();
   const { data: authUser } = useAuth();
   const isMobile = useIsMobile();
 
@@ -304,6 +303,7 @@ const IncomeExpenseBatchForm = ({
   const [itemRows, setItemRows] = useState<BatchItemRow[]>([]);
 
   const { data: buildings = [] } = useIncomeExpenseFormBuildings();
+  const createMutation = useCreateIncomeExpenseBatch({ buildingName: (id) => buildings.find((b) => b.id === id)?.name });
   const { data: accounts = [] } = useAccounts();
   const { data: myAccess } = useMyCashbookAccessV2({ enabled: open });
   const { data: incomeTypes = [] } = useIncomeExpenseTypes('income');

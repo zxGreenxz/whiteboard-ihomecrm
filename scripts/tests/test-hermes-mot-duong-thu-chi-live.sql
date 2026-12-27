@@ -9,6 +9,17 @@ DO $$ BEGIN
     RAISE EXCEPTION 'Fixture requires TEST / DEMO'; END IF; END $$;
 SET LOCAL statement_timeout = '600s';
 
+-- scripts/test-env/hau-ky.mjs thay mã dự án trong các hàm sau khi đồng bộ TEST.
+-- Chỉ dựng chuỗi tham chiếu cho tệp giả trong giao dịch, không tải ảnh hay gọi dịch vụ.
+CREATE FUNCTION pg_temp.kho_anh() RETURNS text LANGUAGE plpgsql STABLE AS $kho$
+DECLARE project_ref text;
+BEGIN
+  SELECT substring(p.prosrc FROM 'https://([a-z0-9]{20})') INTO project_ref
+    FROM pg_catalog.pg_proc p WHERE p.oid=to_regprocedure('public.append_income_expense_supplement_v1(uuid,text,jsonb,text)');
+  IF project_ref IS NULL THEN RAISE EXCEPTION 'Không xác định được dự án của kho ảnh TEST'; END IF;
+  RETURN 'https://'||project_ref||'.supabase.co';
+END $kho$;
+
 -- ───────────── 01_chung ─────────────
 -- Bản Postgres cục bộ chỉ có khung tối thiểu của kho ảnh: bù hai cột và trigger ràng ảnh về công ty mà lượt kèm ảnh cần. Trên TEST đã có sẵn nên bỏ qua.
 DO $x$ BEGIN
@@ -49,11 +60,23 @@ CREATE FUNCTION pg_temp.lap_bot(p_ten text,p_uid uuid,p_so uuid[] DEFAULT '{}') 
 DECLARE v_mid uuid; s uuid; a uuid; v_sid uuid:=gen_random_uuid(); v_conn uuid:=gen_random_uuid(); d text:=encode(sha256(convert_to(gen_random_uuid()::text,'UTF8')),'hex'); c app_private.hermes_connections; pol record;
 BEGIN
   SELECT id INTO STRICT v_mid FROM public.organization_memberships WHERE organization_id=pg_temp.org() AND user_id=p_uid AND status='ACTIVE';
-  -- DEMO trên TEST không còn phân công nhân sự; quyền lập phiếu của web đọc bảng này.
-  IF NOT EXISTS(SELECT 1 FROM public.roles WHERE organization_id=pg_temp.org() AND name='thử một đường thu chi') THEN
-    INSERT INTO public.roles(user_id,organization_id,name,permissions) VALUES('de6f33f3-349f-4bec-bd3d-106192f6715e',pg_temp.org(),'thử một đường thu chi','{"income_expenses":{"create":true,"view":true}}'); END IF;
-  INSERT INTO public.staff_assignments(staff_id,role_id,user_id,organization_id,permissions)
-    SELECT p_uid,r.id,r.user_id,r.organization_id,r.permissions FROM public.roles r WHERE r.organization_id=pg_temp.org() AND r.name='thử một đường thu chi';
+  -- Vai thử chỉ tồn tại trong giao dịch tự lùi của công ty DEMO.
+  INSERT INTO public.authorization_scopes(organization_id,scope_type)
+    VALUES(pg_temp.org(),'ORGANIZATION') ON CONFLICT DO NOTHING;
+  WITH demo_role AS (
+    INSERT INTO public.organization_roles(organization_id,name,is_system,status)
+      VALUES(pg_temp.org(),'QA thu chi bot '||gen_random_uuid(),false,'ACTIVE') RETURNING id
+  ), permissions AS (
+    INSERT INTO public.role_permissions(organization_id,role_id,permission_key,effect)
+      SELECT pg_temp.org(),r.id,k,'ALLOW' FROM demo_role r
+      CROSS JOIN unnest(ARRAY['income_expenses.create','income_expenses.view','buildings.view']) k
+  ), binding AS (
+    INSERT INTO public.role_bindings(organization_id,membership_id,role_id,valid_from)
+      SELECT pg_temp.org(),v_mid,r.id,now() FROM demo_role r RETURNING id
+  )
+  INSERT INTO public.role_binding_scopes(organization_id,role_binding_id,scope_id)
+    SELECT pg_temp.org(),b.id,s.id FROM binding b CROSS JOIN public.authorization_scopes s
+    WHERE s.organization_id=pg_temp.org() AND s.scope_type='ORGANIZATION';
   FOREACH s IN ARRAY p_so LOOP
     INSERT INTO public.cashbook_possession_bindings(organization_id,cashbook_id,membership_id,possession_kind,valid_from,granted_by,reason) VALUES(pg_temp.org(),s,v_mid,'CUSTODIAN',now()-interval '1 day',p_uid,'thử một đường thu chi');
   END LOOP;
@@ -69,11 +92,14 @@ BEGIN
   SELECT * INTO pol FROM app_private.hermes_effective_org_policy_v1(pg_temp.org(),c.read_capabilities,c.action_capabilities,c.scope_ids);
   UPDATE pg_temp.bot SET binding=(SELECT jsonb_build_object('connectionId',v_conn,'tokenDigest',d,'expectedEpoch',c.epoch,'expectedPolicyVersion',pol.version,'expectedMembershipId',m->>'membershipId',
       'expectedAuthorizationVersion',(m->>'authorizationVersion')::bigint,'expectedSessionRevision',1) FROM app_private.hermes_member_v1(p_uid,pg_temp.org()) m) WHERE ten=p_ten;
+  -- Vai của bot vừa dựng đã tăng phiên bản quyền của cả công ty DEMO.
+  UPDATE pg_temp.bot SET binding = binding || jsonb_build_object('expectedAuthorizationVersion',
+    (SELECT authorization_version FROM public.organizations WHERE id = pg_temp.org()));
 END $f$;
 CREATE FUNCTION pg_temp.vao(p_ten text) RETURNS void LANGUAGE plpgsql AS $f$ DECLARE b pg_temp.bot; BEGIN
   SELECT * INTO STRICT b FROM pg_temp.bot WHERE ten=p_ten;
   PERFORM set_config('request.jwt.claim.sub',b.uid::text,true),set_config('request.jwt.claim.role','authenticated',true),
-    set_config('request.jwt.claims',jsonb_build_object('sub',b.uid,'role','authenticated','session_id',b.sid,'iss','https://tryymsxyyckgbrmmvozx.supabase.co/auth/v1')::text,true);
+    set_config('request.jwt.claims',jsonb_build_object('sub',b.uid,'role','authenticated','session_id',b.sid,'iss',pg_temp.kho_anh()||'/auth/v1')::text,true);
 END $f$;
 CREATE FUNCTION pg_temp.may() RETURNS void LANGUAGE plpgsql AS $f$ BEGIN -- worker Zalo (service_role)
   PERFORM set_config('request.jwt.claim.sub','',true),set_config('request.jwt.claim.role','service_role',true),set_config('request.jwt.claims','{"role":"service_role"}',true); END $f$;
@@ -424,11 +450,11 @@ BEGIN
   m_bs:=pg_temp.ma(pg_temp.lam('giu','expense.create',pg_temp.khoan('Mua rèm cửa',34000))); PERFORM pg_temp.cu(); p:=pg_temp.phieu(m_bs);
   INSERT INTO storage.objects(bucket_id,name,owner,owner_id,metadata) VALUES('income-expense-attachments','f9296fe1-955a-406c-87d1-e8138ad014a6/bosung-rem.jpg','f9296fe1-955a-406c-87d1-e8138ad014a6','f9296fe1-955a-406c-87d1-e8138ad014a6','{"size":1200,"mimetype":"image/jpeg"}');
   BEGIN
-    k:=pg_temp.goi('giu',format('SELECT to_jsonb(public.append_income_expense_supplement_v1(%L::uuid,%L,%L::jsonb,%L))',p->>'id','Ảnh gửi sau','["https://tryymsxyyckgbrmmvozx.supabase.co/storage/v1/object/public/income-expense-attachments/f9296fe1-955a-406c-87d1-e8138ad014a6/bosung-rem.jpg"]','thu-bosung-0001'));
+    k:=pg_temp.goi('giu',format('SELECT to_jsonb(public.append_income_expense_supplement_v1(%L::uuid,%L,%L::jsonb,%L))',p->>'id','Ảnh gửi sau',jsonb_build_array(pg_temp.kho_anh()||'/storage/v1/object/public/income-expense-attachments/f9296fe1-955a-406c-87d1-e8138ad014a6/bosung-rem.jpg'),'thu-bosung-0001'));
   EXCEPTION WHEN OTHERS THEN k:=jsonb_build_object('loi',SQLSTATE,'msg',SQLERRM); END;
   RAISE NOTICE '   (bổ sung ảnh: %)',left(k::text,300);
   k:=pg_temp.lam('giu','expense.approve',jsonb_build_object('voucherCodes',jsonb_build_array(m_bs))); p:=pg_temp.phieu(m_bs);
-  PERFORM pg_temp.kiem(nd,'ảnh chỉ có ở phần bổ sung ⇒ đưa lên phiếu làm chứng từ rồi chi',p->>'so'='POSTED' AND p->>'anh'='1',COALESCE((k->'g')::text,(k->'xt')::text));
+  PERFORM pg_temp.kiem(nd,'ảnh chỉ có ở phần bổ sung ⇒ đưa lên phiếu làm chứng từ rồi chi',p->>'so'='POSTED' AND p->>'anh'='1',COALESCE(NULLIF(k->'g','null'::jsonb),k->'xt')::text);
 
   -- sổ đã chốt hôm nay
   m_bs:=pg_temp.ma(pg_temp.lam_anh('khong','expense.create',pg_temp.khoan('Mua khăn',35000)||jsonb_build_object('photos',pg_temp.anh('khan')))); PERFORM pg_temp.cu();
