@@ -8,7 +8,8 @@ import { METER_TEST_REF } from './meter-capture-fixture.mjs';
 // Historical canonical deposits require a maker assigned to the building by an owner.
 // Give the two disposable users only this new TEST tenant. Keep signed accounting evidence
 // in the closed tenant after the run, and retire the credentials and their memberships.
-export async function withContractFinanceOrganization({context,lease},run,{collection=false,reverseVoucher=false,allowReverse=reverseVoucher,closingSql}={}) {
+export async function withContractFinanceOrganization({context,lease},run,{collection=false,reverseVoucher=false,allowReverse=reverseVoucher,closingSql,virtualBuilding=false}={}) {
+  if (virtualBuilding) assert.ok(!collection && !reverseVoucher && !allowReverse && !closingSql);
   assert.equal(context.cred.testRef,METER_TEST_REF);
   assert.equal(context.url,'https://'+METER_TEST_REF+'.supabase.co');
   const org=randomUUID(), building=randomUUID(), cashbook=randomUUID();
@@ -22,7 +23,9 @@ export async function withContractFinanceOrganization({context,lease},run,{colle
     const bookScope=lit(randomUUID()), organizationScope=lit(randomUUID());
     const personalBook=lit(randomUUID()), personalScope=lit(randomUUID());
     const reporting=['reports_finance.profit_distribution','shareholder_profit.view_building_totals'];
-    const actorAccess=[
+    const actorAccess=virtualBuilding ? [
+      [member,['buildings.view','rooms.view','categories.view','income_expenses.view','cashbooks.view']],
+    ] : [
       [member,['buildings.view','rooms.view','categories.view','customers.view','contracts.view','contracts.create','contracts.edit',
         'contracts.terminate','deposits.view','deposits.create','income_expenses.view','income_expenses.create',
         'income_expenses.cancel','income_expenses.approve','invoices.view','invoices.create','invoices.edit',
@@ -58,12 +61,14 @@ export async function withContractFinanceOrganization({context,lease},run,{colle
         INSERT INTO public.organization_memberships(id,organization_id,user_id,member_type,status,valid_from)
           VALUES(${lit(member)},${sqlOrg},${lit(owner)},'OWNER','ACTIVE',now()),
                 (${lit(makerMember)},${sqlOrg},${lit(maker)},'STAFF','ACTIVE',now());
-        INSERT INTO public.buildings(id,organization_id,user_id,name,code,province,district,ward,description)
-          VALUES(${lit(building)},${sqlOrg},${lit(owner)},${tag},${tag},'TEST','TEST','TEST',${tag});
+        INSERT INTO public.buildings(id,organization_id,user_id,name,code,province,district,ward,description,is_virtual)
+          VALUES(${lit(building)},${sqlOrg},${lit(owner)},${virtualBuilding ? lit('Chung (Demo)') : tag},${tag},
+            'TEST','TEST','TEST',${tag},${virtualBuilding ? 'TRUE' : 'DEFAULT'});
+        ${virtualBuilding ? '' : `
         INSERT INTO public.roles(id,organization_id,user_id,name,description,permissions)
           VALUES(${lit(role)},${sqlOrg},${lit(owner)},${tag},${tag},'{"income_expenses":{"create":true}}');
         INSERT INTO public.staff_assignments(organization_id,user_id,staff_id,building_id,role_id)
-          VALUES(${sqlOrg},${lit(owner)},${lit(maker)},${lit(building)},${lit(role)});
+          VALUES(${sqlOrg},${lit(owner)},${lit(maker)},${lit(building)},${lit(role)});`}
         INSERT INTO public.accounts(id,organization_id,user_id,name,code,description,initial_amount,is_virtual,is_default,initial_date)
           VALUES(${lit(cashbook)},${sqlOrg},${lit(owner)},${tag},${tag},${tag},0,false,false,current_date);
         INSERT INTO public.authorization_scopes(id,organization_id,scope_type,cashbook_id) VALUES(${bookScope},${sqlOrg},'CASHBOOK',${lit(cashbook)});
@@ -81,13 +86,14 @@ export async function withContractFinanceOrganization({context,lease},run,{colle
               (${sqlOrg},${lit(owner)},'Tiền khách trả thừa','income',false,false);
           UPDATE public.buildings SET default_account_id_tt=${lit(cashbook)} WHERE id=${lit(building)} AND organization_id=${sqlOrg};` : ''}
         ${permissions}
+        ${virtualBuilding ? '' : `
         INSERT INTO public.cashbook_possession_bindings(organization_id,membership_id,cashbook_id,possession_kind,reason)
           VALUES(${sqlOrg},${lit(member)},${lit(cashbook)},'CUSTODIAN',${tag}),
                 (${sqlOrg},${lit(makerMember)},${lit(cashbook)},'KNOWER',${tag});
         INSERT INTO public.customers(id,organization_id,user_id,full_name,phone,notes)
           VALUES(${lit(randomUUID())},${sqlOrg},${lit(owner)},${tag},'0000000000',${tag});
         INSERT INTO public.income_expense_types(id,organization_id,user_id,name,type,is_deposit)
-          VALUES(${lit(randomUUID())},${sqlOrg},${lit(owner)},${tag},'income',true);
+          VALUES(${lit(randomUUID())},${sqlOrg},${lit(owner)},${tag},'income',true);`}
         COMMIT;`);
       if (allowReverse) {
         psql(test,`BEGIN; DO $preflight$ BEGIN
@@ -99,13 +105,19 @@ export async function withContractFinanceOrganization({context,lease},run,{colle
           END $preflight$; ROLLBACK;`);
       }
       await run({...actors,FLEET_CI_FINANCE_ORG_ID:org,FLEET_CI_FINANCE_CASHBOOK:cashbook,
-        ...(collection?{FLEET_CI_ACCOUNTING_BUILDING:building}:{})});
+        ...(collection||virtualBuilding?{FLEET_CI_ACCOUNTING_BUILDING:building}:{})});
     } finally {
       await withTestCleanup(lease,test,async cleanup=>{
         await assertTestLease(cleanup,test);
         const existing=psqlJson(test,`SELECT slug,is_demo,created_by FROM public.organizations WHERE id=${sqlOrg}`);
         if (!existing.length) return;
         assert.deepEqual(existing,[{slug:marker,is_demo:true,created_by:owner}]);
+        if (virtualBuilding) {
+          const [state]=psqlJson(test,`SELECT EXISTS(SELECT FROM public.buildings WHERE id=${lit(building)}
+            AND organization_id=${sqlOrg} AND is_virtual AND user_id=${lit(owner)} AND description=${tag}) AS owned,
+            EXISTS(SELECT FROM public.income_expenses WHERE organization_id=${sqlOrg}) AS written`);
+          assert.deepEqual(state, {owned:true,written:false}, 'Unexpected change in TEST filter fixture');
+        }
         if (reverseVoucher) {
           const [state]=psqlJson(test,`SELECT
             (SELECT count(*)::int FROM public.income_expenses WHERE organization_id=${sqlOrg}) AS receipts,

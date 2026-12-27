@@ -6,7 +6,7 @@ import { createReservationLiveFixture, cleanupReservationLiveFixture, snapshotRe
 
 test.describe.configure({ mode: 'serial' });
 test.use({ serviceWorkers: 'block' });
-const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=', 'base64');
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+ip1sAAAAASUVORK5CYII=', 'base64');
 const sha = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
 async function findVoucher(page: Page, text: string, mobile: boolean, voucherId: string) {

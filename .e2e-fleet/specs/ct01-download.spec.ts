@@ -4,7 +4,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readFile, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import PizZip from 'pizzip';
 
 // Controlled browser regression: real modal, service, DOCX template and download.
@@ -14,11 +15,15 @@ let base: string;
 let tempDir: string | undefined;
 test.describe.configure({ mode: 'serial' });
 test.beforeAll(async () => {
+  // Tách thời gian dựng CSS và tối ưu thư viện lần đầu khỏi thời gian thao tác từng ca.
+  test.setTimeout(360_000);
   const root = fileURLToPath(new URL('../..', import.meta.url));
   tempDir = await mkdtemp(path.join(tmpdir(), 'ct01-browser-'));
   const cssPath = path.join(tempDir, 'app.css');
   const cacheDir = path.join(tempDir, 'vite');
-  execFileSync(process.execPath, [path.join(root, 'node_modules/tailwindcss/lib/cli.js'), '-i', path.join(root, 'src/index.css'), '-o', cssPath, '-c', path.join(root, 'tailwind.config.ts')], { cwd: root, stdio: 'pipe' });
+  await promisify(execFile)(process.execPath, [path.join(root, 'node_modules/tailwindcss/lib/cli.js'),
+    '-i', path.join(root, 'src/index.css'), '-o', cssPath, '-c', path.join(root, 'tailwind.config.ts')],
+  { cwd: root, windowsHide: true, timeout: 240_000 });
   const css = await readFile(cssPath);
   const fixture = `
     import React from 'react'; import {createRoot} from 'react-dom/client';
@@ -59,7 +64,7 @@ test.beforeAll(async () => {
         res.setHeader('Content-Type', 'text/html');
         res.end(await vite.transformIndexHtml('/__ct01.html', '<html><head><meta charset="UTF-8"><link rel="stylesheet" href="/__ct01.css"></head><body><div id="root"></div><script type="module" src="/__ct01_fixture.tsx"></script></body></html>'));
       }); },
-    }], server: { host: '127.0.0.1', port: 0 },
+    }], server: { host: '127.0.0.1', port: 0, watch: null, hmr: false },
   };
   // On a cold cache Vite optimizes again after the first page load and reloads that page mid-test.
   await optimizeDeps(await resolveConfig(config, 'serve'));
@@ -70,8 +75,8 @@ test.beforeAll(async () => {
   base = `http://127.0.0.1:${address.port}`;
 });
 test.afterAll(async () => {
-  await server?.close();
-  if (tempDir) await rm(tempDir, { recursive: true, force: true });
+  try { await server?.close(); }
+  finally { if (tempDir) await rm(tempDir, { recursive: true, force: true, maxRetries: 3 }); }
 });
 
 const building = { id: 'ct01-demo-building', name: 'Tòa kiểm thử', street_address: '123 Đường Kiểm Thử', ward: 'Phường Bình Thạnh', district: '', province: 'Thành phố Hồ Chí Minh', deleted_at: null };

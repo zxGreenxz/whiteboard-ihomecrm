@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PeriodFeePanel } from '../PeriodFeePanel';
+import { UtilityBookMenu } from '../UtilityBookMenu';
 import { PeriodFeeSheet } from '../PeriodFeeSheet';
 import { useFeeAccounts, type PeriodFeeVoucher } from '@/hooks/usePeriodFees';
 import { usePeriodFeeState } from '@/hooks/usePeriodFeeState';
@@ -225,6 +226,37 @@ describe('Phí kỳ — hoãn dữ liệu ngoài Hợp đồng & quyết toán',
     expect(screen.getByText('Đang tải dữ liệu phí…')).toBeTruthy();
     await act(async () => { finish({ data: table === 'profiles' ? { ui_preferences: {} } : [], error: null }); });
     await waitFor(() => expect(view.container.querySelector('input[placeholder="Mã NCC"]')).not.toBeNull());
+  });
+
+  it('điện nước máy tính chờ danh sách sổ và cho thử lại khi đọc lỗi', async () => {
+    let finish!: (value: { data: null; error: { message: string } }) => void;
+    H.pending.set('accounts', new Promise(resolve => { finish = resolve; }));
+    H.pending.set('building_utility_accounts', Promise.resolve({ data: [
+      { id: 'meter-book', building_id: 'building', utility_type: 'ELECTRIC', provider_code: 'M1', account_holder: '' },
+    ], error: null }));
+    sessionStorage.setItem('flt:thu-tien:fee-cat', JSON.stringify('dien_nuoc'));
+    const { container } = render(<PeriodFeePanel {...props} />, { wrapper: wrapper() });
+    await waitFor(() => expect(H.reads).toContain('accounts'));
+    await act(async () => { finish({ data: null, error: { message: 'offline' } }); });
+    const retry = await screen.findByRole('button', { name: 'Thử lại dữ liệu điện nước' });
+    expect(container.querySelector('.ub-bookbtn')).toBeNull();
+    H.pending.delete('accounts');
+    fireEvent.click(retry);
+    await waitFor(() => expect(container.querySelector('.ub-bookbtn')).not.toBeNull());
+  });
+
+  it('menu sổ giữ nguyên khi nhận sự kiện cuộn cũ và đóng khi nút di chuyển', () => {
+    const { container } = render(<UtilityBookMenu accounts={[]} valueId={null} defaultId={null} onPick={vi.fn()} />);
+    const trigger = screen.getByRole('button', { name: /Chọn sổ/ });
+    let top = 120;
+    trigger.getBoundingClientRect = () => new DOMRect(20, top, 100, 30);
+    fireEvent.click(trigger);
+    expect(screen.getByRole('listbox')).toBeTruthy();
+    fireEvent.scroll(container);
+    expect(screen.getByRole('listbox')).toBeTruthy();
+    top -= 30;
+    fireEvent.scroll(container);
+    expect(screen.queryByRole('listbox')).toBeNull();
   });
 
   it('sheet không tạo synthetic meter hoặc mở mutation khi utility source mới bật còn pending/lỗi', async () => {

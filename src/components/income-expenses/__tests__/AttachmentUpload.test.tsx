@@ -93,6 +93,31 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
+it('không tải chứng từ trống lên kho và cho phép chọn tệp khác sau khi bỏ lỗi', async () => {
+  render(<Khung dau={[]} />);
+  const input = document.querySelector('input[type="file"]') as HTMLInputElement;
+  fireEvent.change(input, { target: { files: [
+    new File([], 'trong.pdf', { type: 'application/pdf' }),
+    new File([], 'trong.png', { type: 'image/png' }),
+  ] } });
+  await waitFor(() => expect(screen.getAllByText(/Tệp trống/)).toHaveLength(2));
+  expect(H.taiLen).not.toHaveBeenCalled();
+  expect(screen.queryByRole('button', { name: /Thử lại/ })).toBeNull();
+  fireEvent.click(screen.getAllByRole('button', { name: 'Bỏ khỏi danh sách chờ' })[0]);
+  fireEvent.click(screen.getByRole('button', { name: 'Bỏ khỏi danh sách chờ' }));
+  expect(screen.queryByText(/Tệp trống/)).toBeNull();
+  await taiAnhMoi();
+  expect(H.taiLen).toHaveBeenCalledOnce();
+});
+
+it('hiển thị ảnh có .pdf trong tên và nhận ra PDF viết hoa có tham số', () => {
+  const image = KHO + 'bien-lai.pdf.png';
+  render(<Khung dau={[image, KHO + 'phieu.PDF?version=2']} />);
+  const pictures = screen.getAllByRole('img');
+  expect(pictures).toHaveLength(1);
+  expect(pictures[0].getAttribute('src')).toBe(image);
+});
+
 describe('AttachmentUpload — X chỉ xoá file tải lên trong lần mở này (E1)', () => {
   it('chặn lưu đến khi mọi vùng đính kèm đã tải xong, xử lý lỗi hoặc gỡ dòng', async () => {
     function Form({ second }: { second: boolean }) {

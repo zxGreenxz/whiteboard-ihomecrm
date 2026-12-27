@@ -1,3 +1,4 @@
+import { readIssuedInvoice } from './readIssuedInvoice';
 import { representativeName } from '@/lib/invoiceRepresentative';
 import { lazy, Suspense, useMemo, useRef, useState } from 'react';
 import { useForm, type Resolver } from 'react-hook-form';
@@ -124,10 +125,10 @@ export default function IssuedInvoiceEditor({ invoice, onOpenChange }: Props) {
     if (inFlight.current) return;
     inFlight.current = true; setBusy(true);
     try {
-      const result = await refetch();
-      if (result.error || !result.data) throw new Error('Chưa tải lại được hóa đơn. Vui lòng thử lại.');
-      if (getInvoiceEditMode(result.data) !== 'adjustment') throw new Error('Hóa đơn không còn cho phép điều chỉnh. Đóng hộp thoại và kiểm tra trạng thái.');
-      const fresh = openSnapshot(result.data);
+      const result = await readIssuedInvoice(refetch);
+      if (result.status !== 'ready') throw new Error('Chưa tải lại được hóa đơn. Vui lòng thử lại.');
+      if (getInvoiceEditMode(result.invoice) !== 'adjustment') throw new Error('Hóa đơn không còn cho phép điều chỉnh. Đóng hộp thoại và kiểm tra trạng thái.');
+      const fresh = openSnapshot(result.invoice);
       setOpened(fresh); reset({ ...fresh.entry.values, reason: '' }); setError(null); setStale(false);
       retryKey.current = createAdjustmentRetryKey();
     } catch (cause) { setError(cause instanceof Error ? cause : new InvoiceAdjustmentError({})); }

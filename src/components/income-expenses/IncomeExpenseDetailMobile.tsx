@@ -25,6 +25,7 @@ import { format } from "date-fns";
 import { supabase } from "@/integrations/supabase/client";
 import { batBuoc } from "@/lib/queryGuard";
 import { StorageImage } from "@/components/ui/storage-image";
+import { isPdfAttachment } from "@/lib/postingEvidenceItems";
 import { AttachmentLightbox } from "@/components/ui/attachment-lightbox";
 import { formatPeriod } from "@/lib/monthPeriod";
 import { kqkdStatusLabel } from "@/lib/kqkd";
@@ -75,7 +76,6 @@ const fmtBillingMonth = (m: string | null | undefined) => {
   const match = /^(\d{4})-(\d{2})$/.exec(m ?? "");
   return match ? `${match[2]}/${match[1]}` : m ?? "";
 };
-const isPdf = (url: string) => /\.pdf(\?|$)/i.test(url);
 
 const REPEAT_LABEL: Record<string, string> = {
   WEEK: "Hàng tuần",
@@ -467,7 +467,7 @@ function IncomeExpenseDetailMobileContent({
                   onClick={() => setLightboxIdx(idx)}
                   title="Xem ảnh / tệp"
                 >
-                  {isPdf(url) ? (
+                  {isPdfAttachment(url) ? (
                     <FileText size={26} />
                   ) : (
                     <StorageImage value={url} alt="Đính kèm" loading="lazy" />
