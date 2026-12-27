@@ -15,13 +15,7 @@ type DepositChange = {
 };
 
 async function changeCommitment(args: DepositChange) {
-  // S0 bỏ ép kiểu sau khi sinh lại kiểu RPC cho cả đoàn.
-  const client = supabase as unknown as {
-    rpc(name: 'adjust_contract_deposit_commitment_v1', values: DepositChange): PromiseLike<{
-      data: unknown; error: { code: string } | null;
-    }>;
-  };
-  const { data, error } = await client.rpc('adjust_contract_deposit_commitment_v1', args);
+  const { data, error } = await supabase.rpc('adjust_contract_deposit_commitment_v1', args);
   if (error) {
     if (error.code === 'PT409') throw new Error('Vừa có người đổi hợp đồng. Tải lại để kiểm tra.');
     if (error.code === '42501') throw new Error('Bạn không có quyền sửa mức cọc này.');

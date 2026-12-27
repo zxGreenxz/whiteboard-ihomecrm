@@ -4520,7 +4520,10 @@ export type Database = {
           new_services: Json | null
           notes: string | null
           old_end_date: string
+          old_rent_price: number | null
           organization_id: string | null
+          rent_effective_from: string | null
+          rent_effective_month: string | null
           rent_price_changed: boolean | null
           services_changed: boolean | null
           status: string
@@ -4546,7 +4549,10 @@ export type Database = {
           new_services?: Json | null
           notes?: string | null
           old_end_date: string
+          old_rent_price?: number | null
           organization_id?: string | null
+          rent_effective_from?: string | null
+          rent_effective_month?: string | null
           rent_price_changed?: boolean | null
           services_changed?: boolean | null
           status?: string
@@ -4571,7 +4577,10 @@ export type Database = {
           new_services?: Json | null
           notes?: string | null
           old_end_date?: string
+          old_rent_price?: number | null
           organization_id?: string | null
+          rent_effective_from?: string | null
+          rent_effective_month?: string | null
           rent_price_changed?: boolean | null
           services_changed?: boolean | null
           status?: string
@@ -8909,6 +8918,7 @@ export type Database = {
           posting_status: string | null
           posting_version: number
           profit_manager_id: string | null
+          profit_recognition_month: string | null
           receive_bank_account: string | null
           receive_bank_name: string | null
           recognition_date: string | null
@@ -9001,6 +9011,7 @@ export type Database = {
           posting_status?: string | null
           posting_version?: number
           profit_manager_id?: string | null
+          profit_recognition_month?: string | null
           receive_bank_account?: string | null
           receive_bank_name?: string | null
           recognition_date?: string | null
@@ -9090,6 +9101,7 @@ export type Database = {
           posting_status?: string | null
           posting_version?: number
           profit_manager_id?: string | null
+          profit_recognition_month?: string | null
           receive_bank_account?: string | null
           receive_bank_name?: string | null
           recognition_date?: string | null
@@ -23236,6 +23248,16 @@ export type Database = {
         Args: { anchor: string; cycle: string; k: number }
         Returns: string
       }
+      adjust_contract_deposit_commitment_v1: {
+        Args: {
+          p_contract_id: string
+          p_expected_updated_at: string
+          p_key: string
+          p_new_total: number
+          p_reason: string
+        }
+        Returns: Json
+      }
       adjust_invoice_v1: {
         Args: {
           p_after_items: Json
@@ -24742,6 +24764,10 @@ export type Database = {
         Args: { p_end_date: string; p_months: number }
         Returns: string
       }
+      contract_rents_for_month_v1: {
+        Args: { p_billing_month: string; p_building_id: string }
+        Returns: Json
+      }
       contract_stats_v2: { Args: { p_building_ids?: string[] }; Returns: Json }
       copilot_action_ledger_list_v1: {
         Args: { p_limit?: number; p_organization_id: string }
@@ -25770,6 +25796,7 @@ export type Database = {
           posting_status: string | null
           posting_version: number
           profit_manager_id: string | null
+          profit_recognition_month: string | null
           receive_bank_account: string | null
           receive_bank_name: string | null
           recognition_date: string | null
@@ -31552,6 +31579,14 @@ export type Database = {
         Args: { p_termination_id: string }
         Returns: Json
       }
+      refund_customer_credit_v1: {
+        Args: {
+          p_contract_id: string
+          p_expected_amount: number
+          p_idempotency_key: string
+        }
+        Returns: Json
+      }
       register_contract_draft_document: {
         Args: {
           p_document_data: Json
@@ -31642,6 +31677,23 @@ export type Database = {
           p_notice_choice: string
           p_notice_reason?: string
           p_organization_id: string
+          p_request_id: string
+        }
+        Returns: string
+      }
+      renew_contract_with_notice_v2: {
+        Args: {
+          p_contract_id: string
+          p_expected_updated_at: string
+          p_new_deposit?: number
+          p_new_end_date: string
+          p_new_rent_price?: number
+          p_notes?: string
+          p_notice_choice: string
+          p_notice_reason?: string
+          p_organization_id: string
+          p_rent_effective_from?: string
+          p_rent_effective_month?: string
           p_request_id: string
         }
         Returns: string

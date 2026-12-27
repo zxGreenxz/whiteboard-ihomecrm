@@ -32,10 +32,6 @@ function showContractOperationError(error: unknown, title: string, operation: st
 // Requirements: 4.2, 4.3
 // =============================================
 
-const renewV2 = supabase as unknown as {
-  rpc(name: 'renew_contract_with_notice_v2', args: ReturnType<typeof buildRenewNoticeArgs>):
-    PromiseLike<{data: unknown; error: {code?: string} | null}>;
-};
 export const useRenewContract = () => {
   const queryClient = useQueryClient();
   const { selectedOrganizationId } = useOrganization();
@@ -58,7 +54,7 @@ export const useRenewContract = () => {
       return workflow.current.run<ContractNoticeOperationReceipt>(params.contractId,"gia hạn hợp đồng",async progress=>{
         const request = {...args, p_request_id:progress.requestKey};
         const {data,error} = args.p_rent_effective_from
-          ? await renewV2.rpc('renew_contract_with_notice_v2', request)
+          ? await supabase.rpc('renew_contract_with_notice_v2', request)
           : await supabase.rpc("renew_contract_with_notice_v1", request);
         if (args.p_rent_effective_from && error?.code === 'PGRST202') {
           throw new FinancialWorkflowError('Máy chủ chưa cập nhật phần ngày áp giá mới. Chưa gia hạn, thử lại sau.', 'failure', [], error);

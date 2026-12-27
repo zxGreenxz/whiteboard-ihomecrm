@@ -16,7 +16,7 @@ const form = {
 it('đối chiếu chữ ký thật với tên từng tham số web gửi tới cả hai RPC', () => {
   expect(Object.keys(buildRenewNoticeArgs(form, id)).sort()).toEqual(params('renew_contract_with_notice_v2'));
   const hook = readFileSync('src/hooks/invoices/useContractInvoiceRents.ts', 'utf8');
-  const payload = hook.split("client.rpc('contract_rents_for_month_v1', {")[1].split('}')[0];
+  const payload = hook.match(/\.rpc\(\s*['"]contract_rents_for_month_v1['"]\s*,\s*\{([^}]*)\}/)?.[1] ?? '';
   expect(payload.match(/p_\w+(?=:)/g)?.sort()).toEqual(params('contract_rents_for_month_v1'));
 });
 it('ngày và tháng luôn đi đôi, tháng sai dạng không tới máy chủ', () => {

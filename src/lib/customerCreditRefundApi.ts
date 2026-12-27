@@ -7,11 +7,7 @@ import { type buildCustomerCreditRefundArgs, readCustomerCreditRefund } from '@/
 type Args = ReturnType<typeof buildCustomerCreditRefundArgs>;
 
 export async function refundCustomerCredit(args: Args) {
-  // S0 bỏ ép kiểu khi đã sinh lại types.ts cho RPC mới.
-  const api = supabase as unknown as {
-    rpc(name: 'refund_customer_credit_v1', input: Args): PromiseLike<{ data: unknown; error: unknown }>;
-  };
-  const { data, error } = await api.rpc('refund_customer_credit_v1', args);
+  const { data, error } = await supabase.rpc('refund_customer_credit_v1', args);
   if (error && typeof error === 'object' && 'code' in error && 'message' in error && typeof error.message === 'string'
       && ['22023', '42501', 'P0002', '55000', 'PT409', '23505'].includes(String(error.code)) && isConfirmedFinancialRejection(error)) {
     const message = readableServerText(error.message, 600);

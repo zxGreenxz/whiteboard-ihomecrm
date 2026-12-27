@@ -16,21 +16,21 @@ còn Edge Function (Deno), `services/` và `infra/` nằm ngoài hoàn toàn.
 
 | Chỉ số | Giá trị |
 |---|---|
-| RPC được gọi từ mã nguồn | 453 |
-| Hàm trong catalog (public + api) | 1826 |
-| File mã nguồn đã quét | 3779 |
-| SECURITY DEFINER | 417 |
+| RPC được gọi từ mã nguồn | 457 |
+| Hàm trong catalog (public + api) | 1830 |
+| File mã nguồn đã quét | 3809 |
+| SECURITY DEFINER | 421 |
 | **Gọi mà server KHÔNG CÓ** | **0** |
 
 ## Theo mức rủi ro
 
 | Mức | Số RPC | Nghĩa là |
 |---|---|---|
-| thường | 359 | còn lại |
-| tiền | 93 | có nơi gọi nằm trong màn tiền — sai là sai sổ sách |
+| thường | 362 | còn lại |
+| tiền | 94 | có nơi gọi nằm trong màn tiền — sai là sai sổ sách |
 | hạ tầng | 1 | nơi gọi thuộc Network Center |
 
-## 93 RPC chạm TIỀN
+## 94 RPC chạm TIỀN
 
 Đây là danh sách đáng đọc nhất trong trang này: mỗi dòng là một đường ghi hoặc
 đọc có thể làm lệch số trên sổ.
@@ -52,6 +52,7 @@ còn Edge Function (Deno), `services/` và `infra/` nằm ngoài hoàn toàn.
 | `change_collection_tender_method_v1` | ✔ | hooks/useReceivingCashbooks.ts |
 | `commission_manager_options_v1` | ✔ | hooks/useCommissionManager.ts |
 | `confirm_cashbook_closing_v1` | ✔ | hooks/useCashbookClosing.ts |
+| `contract_rents_for_month_v1` | ✔ | hooks/invoices/useContractInvoiceRents.ts |
 | `create_income_expense_v1` | ✔ | hooks/income-expenses/mutations.ts |
 | `create_invoice_refund_obligation_v2` | ✔ | hooks/useInvoicePayments.ts |
 | `execute_commission_request_v1` | ✔ | lib/contractCommissionFollowup.ts |
