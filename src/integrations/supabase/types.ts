@@ -24286,6 +24286,16 @@ export type Database = {
         Args: { p_idempotency_key: string; p_invoice_id: string }
         Returns: Json
       }
+      cancel_mistaken_contract_v1: {
+        Args: {
+          p_check_only?: boolean
+          p_contract_id: string
+          p_expected_updated_at: string
+          p_key: string
+          p_reason: string
+        }
+        Returns: Json
+      }
       cancel_period_fee: { Args: { p_voucher_id: string }; Returns: Json }
       cancel_room_sale_policy_v1: {
         Args: {
@@ -29982,6 +29992,10 @@ export type Database = {
           status: string
         }[]
       }
+      mistaken_contract_cancellation_info_v1: {
+        Args: { p_contract_id: string }
+        Returns: Json
+      }
       moc_coc_bang_v1: { Args: { p_organization_id: string }; Returns: Json }
       moc_coc_chi_tiet_v1: {
         Args: { p_building_id: string; p_organization_id: string }
@@ -34113,6 +34127,7 @@ export type Database = {
         Args: { p_id: string; p_lease: string; p_reply: Json }
         Returns: boolean
       }
+      work_ai_pending_photos_v1: { Args: { p_org: string }; Returns: number }
       work_ai_unread_v1: { Args: { p_org: string }; Returns: number }
       work_ai_zalo_contacts_v1: {
         Args: {

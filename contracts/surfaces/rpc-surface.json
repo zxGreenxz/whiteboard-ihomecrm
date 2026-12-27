@@ -1,21 +1,21 @@
 {
   "$comment": "BỀ MẶT RPC — hợp đồng ở biên TypeScript ↔ PostgreSQL, nơi mà không có nó thì hợp đồng chỉ là một chuỗi ký tự. Sinh từ HAI nguồn (call site trong mã nguồn + catalog live đã normalize) theo plan §P1.7; KHÔNG sinh từ văn bản migration vì 628 file không khớp ledger chính xác. Chỉ ghi RPC ĐANG ĐƯỢC GỌI: ghi cả 1040 hàm sẽ tạo file đổi theo mọi migration nội bộ và người ta sẽ ngừng đọc diff của nó. Sinh bởi scripts/generate-rpc-surface.mjs; kiểm bởi scripts/check-rpc-surface.mjs.",
   "generatedFrom": {
-    "sourceCallSites": 3875,
-    "catalogFunctions": 1838,
+    "sourceCallSites": 3877,
+    "catalogFunctions": 1841,
     "schemas": [
       "public",
       "api"
     ]
   },
   "counts": {
-    "calledRpcs": 465,
+    "calledRpcs": 466,
     "byRisk": {
-      "normal": 370,
+      "normal": 371,
       "financial": 94,
       "infrastructure": 1
     },
-    "securityDefiner": 429
+    "securityDefiner": 430
   },
   "missingOnServer": [],
   "rpcs": {
@@ -8467,6 +8467,25 @@
           "schema": "public",
           "args": "p_org uuid, p_day date, p_days integer DEFAULT 7",
           "returns": "jsonb",
+          "volatility": "STABLE",
+          "securityDefiner": true,
+          "searchPath": "search_path=\"\"",
+          "execRoles": [
+            "authenticated"
+          ]
+        }
+      ],
+      "callers": [
+        "src/lib/workAI.ts"
+      ],
+      "risk": "normal"
+    },
+    "work_ai_pending_photos_v1": {
+      "definitions": [
+        {
+          "schema": "public",
+          "args": "p_org uuid",
+          "returns": "integer",
           "volatility": "STABLE",
           "securityDefiner": true,
           "searchPath": "search_path=\"\"",

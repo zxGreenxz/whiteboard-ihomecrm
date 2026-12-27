@@ -34,14 +34,15 @@ it('waits for both directory writes before fetching labels and blocks cross-org 
     getAllGroups: async () => ({ gridVerMap: { g1: 1 } }),
     getGroupInfo: async () => ({ gridInfoMap: { g1: { name: 'Nhóm 1' } } }),
   };
-  await expect(syncDirectory(api, 'nick-a', 'owner', 'other')).rejects.toThrow('Sai công ty');
-  await expect(syncDirectory(api, 'nick-a', 'owner', 'org')).rejects.toThrow('stale_session');
-  sessions.set('nick-a', { api, ownerId: 'owner' });
+  const session = { api, ownerId: 'owner' };
+  await expect(syncDirectory(session, 'nick-a', 'owner', 'other')).rejects.toThrow('Sai công ty');
+  await expect(syncDirectory(session, 'nick-a', 'owner', 'org')).rejects.toThrow('stale_session');
+  sessions.set('nick-a', session);
   expect(api.getAllFriends).not.toHaveBeenCalled();
   const friends = Promise.withResolvers();
   const groups = Promise.withResolvers();
   upsert.mockImplementation(rows => rows[0].thread_type === 'group' ? { select: () => groups.promise } : friends.promise);
-  const result = syncDirectory(api, 'nick-a', 'owner', 'org');
+  const result = syncDirectory(session, 'nick-a', 'owner', 'org');
   await vi.waitFor(() => expect(upsert).toHaveBeenCalledTimes(2));
   expect(syncAccountLabels).not.toHaveBeenCalled();
   groups.resolve({ data: [{ id: '1' }] });
@@ -51,7 +52,7 @@ it('waits for both directory writes before fetching labels and blocks cross-org 
   await expect(result).resolves.toMatchObject({ group_count: 1, label_count: 2 });
   expect(syncAccountLabels).toHaveBeenCalledOnce();
   upsert.mockImplementation(rows => rows[0].thread_type === 'group' ? { select: () => groups.promise } : { error: {} });
-  await expect(syncDirectory(api, 'nick-a', 'owner', 'org')).rejects.toThrow('danh bạ');
+  await expect(syncDirectory(session, 'nick-a', 'owner', 'org')).rejects.toThrow('danh bạ');
   expect(syncAccountLabels).toHaveBeenCalledOnce();
 });
 
@@ -62,19 +63,35 @@ it.each([true, false])('đồng bộ danh bạ và phòng cùng lần đọc nh�
     getLabels: vi.fn(async () => ({ labelData: [{ id: 8, text: '123QA', conversations: ['1'] }] })),
     getAliasList: vi.fn(async () => ({ items: [{ userId: '1', alias: 'An - 201 - 123QA' }] })),
   };
-  sessions.set('nick-a', { api, ownerId: 'owner', ownId: '7', nextRoomCheck: Infinity });
+  const session = { api, ownerId: 'owner', ownId: '7', nextRoomCheck: Infinity };
+  sessions.set('nick-a', session);
+  const alias = vi.fn((...args) => api.getAliasList(...args));
+  const proxy = new Proxy(api, { get: (target, key) => key === 'getAliasList' ? alias : target[key] });
   rpc.mockImplementation((name, args) => name === 'zalo_backfill_crm_links' ? { data: 0 } : {
     abortSignal: async () => ({ data: args.p_rows ? { matched: 1 } : { binding: 'current' } }),
   });
-  await expect(syncDirectory(api, 'nick-a', 'owner', 'org', onLogin)).resolves.toEqual({
+  await expect(syncDirectory(session, 'nick-a', 'owner', 'org', onLogin ? { onLogin } : { api: proxy })).resolves.toEqual({
     group_count: 0, label_count: 2, tagged_count: 3, missing_count: 0,
   });
   expect(api.getLabels).toHaveBeenCalledOnce();
+  expect(alias).toHaveBeenCalledTimes(onLogin ? 0 : 1);
+  expect(session.labelStamp).toBeTruthy();
   expect(syncAccountLabels).toHaveBeenCalledOnce();
   expect(rpc).toHaveBeenLastCalledWith('work_ai_zalo_contacts_v1', expect.objectContaining({
     p_binding: 'current', p_account: 'nick-a', p_uid: '7',
     p_rows: [expect.objectContaining({ thread:'1', label:8, building:'123QA', room:'201' })],
   }));
+});
+
+it('rejects a replaced session before a queued directory refresh even if the same API is reused', async () => {
+  const api = { getAllFriends: vi.fn(), getAllGroups: vi.fn() };
+  const session = { api, ownerId: 'owner' };
+  sessions.set('nick-a', session);
+  const request = syncDirectory(session, 'nick-a', 'owner', 'org', { api: new Proxy(api, {}) });
+  sessions.set('nick-a', { ...session });
+  await expect(request).rejects.toThrow('stale_session');
+  expect(api.getAllFriends).not.toHaveBeenCalled();
+  expect(api.getAllGroups).not.toHaveBeenCalled();
 });
 
 it('imports every group in batches for this account without a conversation or message', async () => {
