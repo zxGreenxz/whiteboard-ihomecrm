@@ -1,12 +1,12 @@
 {
   "$comment": "SINH BỞI scripts/generate-migration-provenance.mjs — không sửa tay. State dựa trên BẰNG CHỨNG (ledger/catalog), không suy từ timestamp. Xem đầu script để biết luật phân loại.",
-  "generatedAt": "2026-12-27T15:38:17.935Z",
+  "generatedAt": "2026-12-27T16:32:27.809Z",
   "projectRef": "tryymsxyyckgbrmmvozx",
   "environment": "prod",
   "ledgerRows": 372,
   "ledgerMaxVersion": "20260727095000",
   "counts": {
-    "ledger-applied": 1166,
+    "ledger-applied": 1169,
     "unknown": 91,
     "catalog-proven": 210,
     "superseded": 15
@@ -16801,6 +16801,39 @@
       "state": "ledger-applied",
       "evidence": [
         "receipt:2026-12-27T13:23:21.049Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226144407_huy_hop_dong_lap_nham.sql",
+      "version": "20261226144407",
+      "name": "huy_hop_dong_lap_nham",
+      "scheme": "timestamp14",
+      "sha256": "48118facb0fb154c3aecd7d2b017bcd6e5888218d8e16129c7fc656de90b12f4",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T15:30:50.563Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226144408_huy_hop_dong_khong_cho_khoa_phong.sql",
+      "version": "20261226144408",
+      "name": "huy_hop_dong_khong_cho_khoa_phong",
+      "scheme": "timestamp14",
+      "sha256": "642f41b39a7756c1a49ecc9685e44e926dcd8896a6b15b0f8038de45d6c64528",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T15:35:12.250Z|bien-nhan-backup"
+      ]
+    },
+    {
+      "path": "supabase/migrations/20261226144409_chan_khoi_phuc_hop_dong_huy_nham.sql",
+      "version": "20261226144409",
+      "name": "chan_khoi_phuc_hop_dong_huy_nham",
+      "scheme": "timestamp14",
+      "sha256": "60b5ebc2c3fc4eea2d0a6ab8631837ecad9e79eb1fe3b3b62b8ae843f62ed88d",
+      "state": "ledger-applied",
+      "evidence": [
+        "receipt:2026-12-27T16:02:16.082Z|bien-nhan-backup"
       ]
     },
     {

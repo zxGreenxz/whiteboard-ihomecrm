@@ -472,10 +472,28 @@ export const useContractDashboardCounts = (buildingId?: string | null) => {
 // Requirements: 3.1, 3.2
 // =============================================
 
+type CancellationInfo = { cancelled_at: string; cancelled_by: string | null };
+
+// null khi máy chủ xác nhận không có lần huỷ. undefined khi chưa xác minh được.
+async function readCancellation(id: string): Promise<CancellationInfo | null | undefined> {
+  try {
+    const { data, error } = await supabase.rpc('mistaken_contract_cancellation_info_v1', { p_contract_id: id });
+    if (error) return undefined;
+    if (data === null) return null;
+    if (typeof data !== 'object' || !('cancelled_at' in data) ||
+      typeof data.cancelled_at !== 'string' || !Number.isFinite(Date.parse(data.cancelled_at))) return undefined;
+    return { cancelled_at: data.cancelled_at,
+      cancelled_by: 'cancelled_by' in data && typeof data.cancelled_by === 'string' ? data.cancelled_by : null };
+  } catch {
+    // Chưa xác minh được nên màn hình không được khẳng định hợp đồng đã huỷ.
+    return;
+  }
+}
+
 export const useContract = (id?: string) => {
   return useQuery({
     queryKey: ["contracts", id],
-    queryFn: async (): Promise<ContractWithRelations | null> => {
+    queryFn: async (): Promise<(ContractWithRelations & { cancellation?: CancellationInfo | null }) | null> => {
       if (!id) return null;
 
       const user = await getSessionUser();
@@ -494,6 +512,7 @@ export const useContract = (id?: string) => {
         throw error;
       }
 
+      if (data.deleted_at) return { ...data, cancellation: await readCancellation(data.id) };
       return data;
     },
     enabled: !!id,

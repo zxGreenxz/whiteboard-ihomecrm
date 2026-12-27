@@ -39,3 +39,8 @@ describe('canonical invoice receipt identity', () => {
   expect(() => confirmedInvoiceReceipt(receipt)).toThrow(TypeError);
  });
 });
+
+it('khôi phục hoá đơn báo rõ hợp đồng đã huỷ do lập nhầm', () => {
+  const message = 'Hợp đồng này đã huỷ vì lập nhầm, không phục hồi hoá đơn được.';
+  expect(invoiceFailureMessage({ code: 'P0001', hint: 'job_rule:mistaken_contract_invoice', message }, 'khôi phục hoá đơn')).toBe(message);
+});
