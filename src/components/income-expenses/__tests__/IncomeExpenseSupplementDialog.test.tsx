@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import IncomeExpenseQuickEditDialog from '../IncomeExpenseQuickEditDialog';
 import type { IncomeExpenseWithRelations } from '@/hooks/useIncomeExpenses';
@@ -18,11 +18,14 @@ vi.mock('@/components/ui/storage-image', () => ({ StorageImage: ({ src, alt }: {
 vi.mock('../AttachmentUpload', () => ({ default: (props: {
   attachments: string[]; onChange: (urls: string[]) => void; disabled?: boolean;
   onUploadingChange?: (busy: boolean) => void; deleteOnRemove?: boolean;
+  onPendingChange?: (pending: boolean) => void;
 }) => <div data-testid="new-upload" data-physical-delete={String(props.deleteOnRemove)}>
   {props.attachments.map(url => <button type="button" key={url} onClick={() => props.onChange(props.attachments.filter(x => x !== url))}>Gỡ {url}</button>)}
   <button type="button" disabled={props.disabled} onClick={() => props.onChange([...props.attachments, 'https://proof.test/new.png'])}>Chọn ảnh mới</button>
   <button type="button" onClick={() => props.onUploadingChange?.(true)}>Bắt đầu tải</button>
   <button type="button" onClick={() => props.onUploadingChange?.(false)}>Tải xong</button>
+  <button type="button" onClick={() => props.onPendingChange?.(true)}>Có tệp lỗi</button>
+  <button type="button" disabled={props.disabled} onClick={() => props.onPendingChange?.(false)}>Bỏ tệp lỗi</button>
 </div> }));
 
 const voucher = { id: '00000000-0000-4000-8000-000000000001', code: 'PC-DEMO', type: 'EXPENSE',
@@ -34,6 +37,20 @@ beforeEach(() => { state.save.mockReset().mockResolvedValue({ changed: true }); 
 afterEach(cleanup);
 
 describe('Bổ sung chứng từ / ghi chú', () => {
+  it('còn ảnh lỗi thì nút lưu và gửi biểu mẫu đều bị chặn, vẫn gỡ được tệp lỗi', async () => {
+    render(<IncomeExpenseQuickEditDialog open onOpenChange={vi.fn()} voucher={voucher} />);
+    fireEvent.click(screen.getByText('Chọn ảnh mới'));
+    fireEvent.click(screen.getByText('Có tệp lỗi'));
+    const save = screen.getByRole('button', { name: 'Lưu bổ sung' }) as HTMLButtonElement;
+    expect(save.disabled).toBe(true);
+    await act(async () => { fireEvent.submit(save.form!); });
+    expect(state.save).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Bỏ tệp lỗi'));
+    expect(save.disabled).toBe(false);
+    fireEvent.click(save);
+    await waitFor(() => expect(state.save).toHaveBeenCalledOnce());
+  });
+
   it('giữ nội dung cũ chỉ đọc, phần nhập mới trống, không có điều khiển tiền', () => {
     render(<IncomeExpenseQuickEditDialog open onOpenChange={() => {}} voucher={{ ...voucher, type: 'INCOME', account_id: 'cashbook' }} />);
     expect(screen.getByText('Ghi chú nguyên bản')).toBeTruthy();

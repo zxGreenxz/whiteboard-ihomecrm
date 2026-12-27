@@ -255,7 +255,7 @@ export function useUtilityPayState(
   // và sheet mobile cùng mount hook này → 2 instance tranh event 'paste'.
   const { setActiveKey, pasteProps } = useReceiptPasteTarget((k, file) => {
     void attachFile(k, file);
-  });
+  }, `${selectedOrganizationId}|${billingMonth}`);
 
   const onAttachClick = (key: string) => {
     if (uploadingRef.current || uploading(key) || utilityInflight.has(`${billingMonth}::${key}`)) return;

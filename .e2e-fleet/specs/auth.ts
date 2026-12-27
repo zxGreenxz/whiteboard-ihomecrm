@@ -96,11 +96,13 @@ export function credentials(who: UserKey): { email: string; pass: string } {
 /** Đăng nhập 1 tài khoản demo (mỗi worker 1 context riêng → phiên độc lập). */
 export async function login(page: Page, who: UserKey) {
   const u = credentials(who);
-  await page.goto('/login');
+  // Chờ biểu mẫu đăng nhập sẵn sàng, không phụ thuộc sự kiện load của tài nguyên phụ.
+  const response = await page.goto('/login', { waitUntil: 'domcontentloaded' });
+  if (!response?.ok()) throw new Error(`Trang đăng nhập chưa tải được (HTTP ${response?.status() ?? 'n/a'}).`);
   await page.getByRole('textbox', { name: 'Tài Khoản' }).fill(u.email);
   await page.getByRole('textbox', { name: 'Mật khẩu' }).fill(u.pass);
   await page.getByRole('button', { name: 'Đăng nhập' }).click();
-  await page.waitForURL((url) => !url.pathname.startsWith('/login'), { timeout: 45_000 });
+  await page.waitForURL((url) => !url.pathname.startsWith('/login'), { waitUntil: 'domcontentloaded', timeout: 45_000 });
 }
 
 /** Bắt các lỗi console app-level (loại bỏ noise mạng 4xx/5xx là network log). */

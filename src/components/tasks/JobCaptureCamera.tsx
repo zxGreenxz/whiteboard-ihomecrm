@@ -127,6 +127,7 @@ export default function JobCaptureCamera({
   const streamRef = useRef<MediaStream | null>(null);
   const [camState, setCamState] = useState<CamState>('starting');
   const [camError, setCamError] = useState('');
+  const [captureError, setCaptureError] = useState('');
   const [geoState, setGeoState] = useState<GeoState>('locating');
   const [gps, setGps] = useState<Gps | null>(null);
   const [now, setNow] = useState(() => new Date());
@@ -164,6 +165,7 @@ export default function JobCaptureCamera({
     let cancelled = false;
     setCamState('starting');
     setCamError('');
+    setCaptureError('');
 
     (async () => {
       try {
@@ -285,7 +287,10 @@ export default function JobCaptureCamera({
   // ---- Chụp ----
   const handleCapture = useCallback(async (signal: AbortSignal) => {
     const video = videoRef.current;
-    if (!video || video.videoWidth === 0) return;
+    if (!video || !video.videoWidth || !video.videoHeight) {
+      setCaptureError('Camera chưa có hình. Đợi vài giây rồi chụp lại hoặc mở lại camera.');
+      return;
+    }
     // Chưa có toạ độ: lần bấm ĐẦU chỉ cảnh báo + bắt lại vị trí, lần bấm sau vẫn
     // cho chụp (luật: không bao giờ CHẶN, chỉ để người dùng biết mình đang mất
     // bằng chứng tại toà thay vì phát hiện lúc bấm Hoàn tất).
@@ -324,7 +329,7 @@ export default function JobCaptureCamera({
     canvas.width = w;
     canvas.height = h;
     const ctx = canvas.getContext('2d');
-    if (!ctx) return;
+    if (!ctx) throw new Error('Camera canvas unavailable');
     ctx.drawImage(video, 0, 0, w, h);
     const { drawWatermark } = await import('@/lib/captureWatermark');
     drawWatermark(ctx, w, h, model);
@@ -332,7 +337,8 @@ export default function JobCaptureCamera({
     const blob: Blob | null = await new Promise((resolve) =>
       canvas.toBlob((b) => resolve(b), 'image/jpeg', 0.9),
     );
-    if (signal.aborted || !blob) return;
+    if (signal.aborted) return;
+    if (!blob?.size) throw new Error('Camera image unavailable');
     const file = new File([blob], `cong-viec-${Date.now()}.jpg`, { type: 'image/jpeg' });
     const url = URL.createObjectURL(blob);
     setPreview({
@@ -353,8 +359,11 @@ export default function JobCaptureCamera({
     if (capturing.current || preview) return;
     const controller = new AbortController();
     capturing.current = controller;
+    setCaptureError('');
     try {
       await handleCapture(controller.signal);
+    } catch {
+      if (!controller.signal.aborted) setCaptureError('Không tạo được ảnh. Hãy chụp lại hoặc mở lại camera.');
     } finally {
       if (capturing.current === controller) capturing.current = null;
     }
@@ -549,7 +558,7 @@ export default function JobCaptureCamera({
           <button
             type="button"
             onClick={() => onOpenChange(false)}
-            className="absolute top-4 right-4 size-12 rounded-full bg-black/60 text-white disabled:opacity-40 flex items-center justify-center backdrop-blur-sm hover:bg-black/80"
+            className="absolute top-4 right-4 z-20 size-12 rounded-full bg-black/60 text-white disabled:opacity-40 flex items-center justify-center backdrop-blur-sm hover:bg-black/80"
             disabled={!!progress}
             aria-label="Đóng"
           >
@@ -626,6 +635,11 @@ export default function JobCaptureCamera({
           ) : (
             camState === 'live' && (
               <div className="absolute inset-x-0 bottom-0 h-28 flex flex-col items-center justify-center gap-1.5 pointer-events-none">
+                {captureError && (
+                  <p role="alert" className="absolute bottom-full mx-3 rounded-lg bg-black/90 px-3 py-2 text-center text-sm text-amber-200">
+                    {captureError}
+                  </p>
+                )}
                 {gpsMissing && noGpsArmed && (
                   <span className="rounded-full bg-black/70 px-3 py-1 text-[11px] text-amber-200">
                     Bấm lần nữa để chụp dù chưa có vị trí

@@ -123,6 +123,21 @@ async function oldPathWorks() {
 }
 
 describe("công tắc tắt hoặc máy chủ chưa sẵn sàng ⇒ như cũ", () => {
+  it("mở được PDF cũ và thử lại ảnh lỗi mà không hoàn thành công việc", async () => {
+    h.settings = { flags: { postpone: false } };
+    const pdf = "https://example.test/kiem-tra.PDF?download=1";
+    const image = "https://example.test/anh.png";
+    const withFiles = { id: JOB, title: "Việc thử", code: "CV-QA", attachments: [pdf, image] } as never;
+    render(<TaskCompleteDialog open job={withFiles} onOpenChange={vi.fn()} onSuccess={vi.fn()} />, { wrapper: wrap });
+    const link = await screen.findByRole("link", { name: "Mở PDF" });
+    expect(link.getAttribute("href")).toBe(pdf);
+    expect(link.querySelector("img")).toBeNull();
+    fireEvent.error(screen.getByAltText("Ảnh công việc"));
+    fireEvent.click(screen.getByRole("button", { name: /Không mở được tệp/ }));
+    expect((await screen.findByAltText("Ảnh công việc")).getAttribute("src")).toBe(image);
+    expect(h.complete).not.toHaveBeenCalled();
+  });
+
   it("công tắc tắt: không đọc việc, không gọi complete_job_v1", async () => {
     h.settings = { flags: { postpone: false } };
     open();

@@ -128,7 +128,7 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
   // Phòng đã khoá ở kỳ `month` không tự chọn lại và mang theo lỗi của lần tạo trước.
   const lockRows = (list: RowData[], month: string) => list.map(row => {
     const key = `${month}:${row.contract_id}`;
-    return lockedContractsRef.current.has(key) ? { ...row, selected: false, selectedTouched: false, submit_error: lockedContractsRef.current.get(key) } : row;
+    return lockedContractsRef.current.has(key) ? { ...row, selected: false, selectedTouched: true, submit_error: lockedContractsRef.current.get(key) } : row;
   });
   const isLocked = (row: RowData) => lockedContractsRef.current.has(`${billingMonth}:${row.contract_id}`);
 
@@ -210,7 +210,11 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
 
   const updateRow = (idx: number, patch: Partial<RowData>) => {
     setRows((prev) => {
-      const next = [...prev];
+      // Tích tay từ một bảng đang bỏ chọn hết là chọn lô riêng. Đổi kỳ
+      // không được tự thêm lại phòng khác khi trạng thái sắp trả đổi.
+      const startsManualBatch = patch.selected === true && patch.selectedTouched && !prev.some(r => r.selected);
+      const next = startsManualBatch ? prev.map(r => ({ ...r, selectedTouched: true })) : [...prev];
+      // Giá và hỗ trợ hiển thị đã được tính lại theo kỳ, bản nháp có thể còn giá kỳ cũ.
       const row = { ...rows[idx], ...patch };
       if (patch.rent_price !== undefined) row.manualRent = { month: billingMonth, amount: patch.rent_price };
       // Auto-recompute electric_amount unless user manually overrode it.
@@ -269,7 +273,15 @@ export default function ExcelInvoiceDialog({ open, onOpenChange }: Props) {
   const selectableRows = rows.filter(canSelectInBulk);
   const allSelected = selectableRows.length > 0 && selectableRows.every((r) => r.selected);
   const toggleAll = () =>
-    setRows((prev) => prev.map((r) => canSelectInBulk(r) ? { ...r, selected: !allSelected } : r));
+    setRows((prev) => prev.map((row) => {
+      if (isLocked(row)) return row;
+      // Giữ phòng đang bị loại ngoài lô khi bỏ chọn chung rồi lùi kỳ.
+      // Phòng sắp trả được tích tay vẫn giữ lựa chọn riêng.
+      if (allSelected && !row.selected) return { ...row, selectedTouched: true };
+      if (!canSelectInBulk(row)) return row;
+      // Dòng chọn chung chỉ tính lại nếu tình trạng sắp trả đổi theo kỳ.
+      return { ...row, selected: !allSelected, selectedTouched: false };
+    }));
   const today = vnTodayISO();
 
   const handleClose = () => {

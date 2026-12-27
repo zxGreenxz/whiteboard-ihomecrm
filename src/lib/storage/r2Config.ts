@@ -70,7 +70,13 @@ export function parseR2Ref(value: string): { bucket: string; path: string } | nu
   const slash = rest.indexOf('/');
   if (slash < 0) return null;
   const bucket = rest.slice(0, slash);
-  const path = decodeURIComponent(rest.slice(slash + 1));
+  const raw = rest.slice(slash + 1);
+  let path: string;
+  try {
+    path = decodeURIComponent(raw);
+  } catch {
+    path = raw;
+  }
   if (!bucket || !path) return null;
   return { bucket, path };
 }

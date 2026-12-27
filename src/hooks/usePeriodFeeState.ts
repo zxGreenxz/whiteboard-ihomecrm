@@ -372,7 +372,7 @@ export function usePeriodFeeState(
     if (uploadingRef.current) return;
     const [mode, bId, voucherId] = target.split(':');
     void runReceiptUpload(file, mode === 'quick' ? `quick:${voucherId}` : 'pay', bId);
-  });
+  }, `${selectedOrganizationId}|${scope}`);
   /** Spread vào dòng/thẻ 1 tòa — rê chuột tới đâu, Ctrl+V đính ảnh vào đó. */
   const rowPasteProps = (bId: string, voucherId?: string | null) =>
     pasteProps(voucherId ? `quick:${bId}:${voucherId}` : `pay:${bId}`);

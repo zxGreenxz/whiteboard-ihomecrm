@@ -37,8 +37,11 @@ export function VoucherReasonDialog({ viec, voucher, onClose, onDone }: VoucherR
   const huy = viec === 'HUY';
   const hoi = useThuChiNut(useMemo(() => [voucher.id], [voucher.id]));
   const nut = hoi.data?.[voucher.id];
-  const { phienBan, chotLai } = usePhienBanLucMo(voucher, hoi);
+  // Khi vừa Chi, bộ nút trong cache có thể vẫn cho Hoàn tác nhưng dòng phiếu
+  // chưa có phiên bản mới. Chỉ chốt sau lần kiểm thành công đầu tiên.
+  const { phienBan, nutLucMo, chotLai } = usePhienBanLucMo(voucher, hoi.isError ? {} : hoi);
   const luat = huy ? nut?.cancel : nut?.undo;
+  const choPhepGui = !!nutLucMo && !hoi.isError && !!luat?.allowed;
   // Phiếu nằm trong phiên bàn giao đã nhận: bấm Huỷ mới là gửi yêu cầu, chờ bên kia đồng ý.
   const chiGuiYeuCau = huy && nut?.cancel.mode === 'BAN_GIAO';
   const laThu = voucher.type === 'INCOME';
@@ -59,7 +62,7 @@ export function VoucherReasonDialog({ viec, voucher, onClose, onDone }: VoucherR
     : nut?.cancel.effects.length ? nut.cancel.effects : ['Phiếu chuyển sang Đã huỷ và vẫn còn trong lịch sử.'];
 
   const bam = async () => {
-    if (dangGui || !luat?.allowed) return;
+    if (dangGui || !choPhepGui) return;
     if (!duLyDo(lyDo)) { setThieuLyDo(true); void focusFirstError({ lyDo: 'Thiếu lý do' }, { root: hopRef.current }); return; }
     setLoiGui(null);
     try {
@@ -84,8 +87,8 @@ export function VoucherReasonDialog({ viec, voucher, onClose, onDone }: VoucherR
           <AlertDialogDescription className="[overflow-wrap:anywhere]">{tenPhieu || 'Xem kỹ trước khi bấm.'}</AlertDialogDescription>
         </AlertDialogHeader>
 
-        {hoi.isPending && <p role="status" className="text-sm text-muted-foreground">Đang kiểm tra phiếu…</p>}
-        {hoi.isError && !hoi.data && (
+        {(hoi.isPending || (!nutLucMo && hoi.isFetching)) && <p role="status" className="text-sm text-muted-foreground">Đang kiểm tra phiếu…</p>}
+        {hoi.isError && (
           <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-destructive">
             <span>Chưa kiểm được phiếu.</span>
             <Button type="button" variant="outline" size="sm" className="min-h-11 text-foreground sm:min-h-9" onClick={() => void hoi.refetch()}>Thử lại</Button>
@@ -129,7 +132,7 @@ export function VoucherReasonDialog({ viec, voucher, onClose, onDone }: VoucherR
           <AlertDialogCancel className="min-h-11 sm:min-h-10" disabled={dangGui}>Đóng</AlertDialogCancel>
           <AlertDialogAction
             className={huy ? 'min-h-11 bg-red-600 hover:bg-red-700 sm:min-h-10' : 'min-h-11 bg-violet-600 hover:bg-violet-700 sm:min-h-10'}
-            disabled={dangGui || !luat?.allowed}
+            disabled={dangGui || !choPhepGui}
             onClick={event => { event.preventDefault(); void bam(); }}
           >
             {dangGui ? 'Đang ghi…' : !huy ? 'Hoàn tác' : chiGuiYeuCau ? 'Gửi yêu cầu huỷ' : 'Huỷ phiếu'}

@@ -67,7 +67,10 @@ export async function openTest(page: Page, f: BrowserFixture, role: keyof Browse
   const actor = f.actors[role], password = process.env[actor.password_env], key = process.env.TEST_SUPABASE_PUBLISHABLE_KEY;
   expect(password, `synthetic password env for ${role}`).toBeTruthy();
   expect(key, 'TEST publishable key in env').toBeTruthy();
-  const auth = await page.request.post(`${TEST_ORIGIN}/auth/v1/token?grant_type=password`, { headers: { apikey: key! }, data: { email: actor.email, password } });
+  // Allow a cold TEST sign-in to finish once. Keep the normal action and money request limits.
+  const auth = await page.request.post(`${TEST_ORIGIN}/auth/v1/token?grant_type=password`, {
+    headers: { apikey: key! }, data: { email: actor.email, password }, timeout: 60_000,
+  });
   expect(auth.status(), 'actual TEST login').toBe(200);
   const session = await auth.json() as { access_token: string; expires_in: number; user: { id: string } };
   expect(session.user.id).toBe(actor.id);
@@ -310,9 +313,17 @@ export async function draftRow(page: Page, customer: string) {
   const row = page.getByRole('region', { name: 'Hợp đồng nháp', exact: true }).locator('div.p-4.flex').filter({ hasText: customer });
   await expect(row).toHaveCount(1); return row;
 }
+export async function waitForPayoutPanel(page: Page, subject: Subject) {
+  // A hard navigation can finish while the contract route is still loading.
+  const launcher = page.getByRole('button', { name: 'Tạo phiếu hoa hồng', exact: true });
+  await expect(launcher).toBeVisible({ timeout: 60_000 });
+  expect(new URL(page.url()).pathname).toBe(`/contracts/${subject.contract_id}`);
+  return launcher;
+}
 export async function openPayout(page: Page, subject: Subject) {
   await navigateTest(page, `/contracts/${subject.contract_id}`);
-  await page.getByRole('button', { name: 'Tạo phiếu hoa hồng', exact: true }).click();
+  const launcher = await waitForPayoutPanel(page, subject);
+  await launcher.click();
   const dialog = page.getByRole('dialog', { name: 'Tạo phiếu hoa hồng và hỗ trợ tiền thuê', exact: true });
   await expect(dialog).toBeVisible(); return dialog;
 }

@@ -6,6 +6,15 @@ const db = new PGlite();
 const sql = () => readFileSync('supabase/migrations/20261226033021_hoa_don_qua_han_theo_gio_cong_ty.sql', 'utf8');
 const tick = 'select app_private.invoice_overdue_tick_v1() as n';
 const run = async () => (await db.query<{n:number}>(tick)).rows[0].n;
+// now() cố định trong giao dịch. Chọn nửa đêm UTC gần nhất để cả mốc
+// 21:00 hôm trước và 09:30 hôm nay đều cách now() dưới 24 giờ.
+// AT TIME ZONE từ chối interval có thành phần ngày.
+const beginFixture = `begin;
+  insert into public.organizations values
+    (1,'ACTIVE',fixture_day() + time '00:05'),
+    (2,'ACTIVE',fixture_day() + time '00:04'),
+    (3,'SUSPENDED',fixture_day() + time '00:05'),
+    (4,'ACTIVE',fixture_day() - 1 + time '21:00');`;
 beforeAll(async () => {
   await db.exec(`
     create role anon;
@@ -22,13 +31,14 @@ beforeAll(async () => {
     create table public.organizations(id int primary key, status text, local_now timestamp);
     create table public.invoices(id int primary key, organization_id int, status text,
       due_date date, paid_amount numeric, deleted_at timestamptz);
-    -- Cố định giờ của từng công ty, độc lập ngày trên máy chạy.
-    create function app_private.org_timezone_v1(int) returns interval language sql stable as $$
-      select local_now - (now() at time zone 'UTC') from public.organizations where id=$1
+    create function public.fixture_day() returns date language sql stable as $$
+      select ((now() at time zone 'UTC') + interval '12 hours')::date
     $$;
-    insert into public.organizations values
-      (1,'ACTIVE','2026-12-26 00:05'),(2,'ACTIVE','2026-12-26 00:04'),
-      (3,'SUSPENDED','2026-12-26 00:05'),(4,'ACTIVE','2026-12-25 21:00');
+    create function app_private.org_timezone_v1(int) returns interval language sql stable as $$
+      -- PostgreSQL lấy độ lệch đến giây nguyên. Giữ 00:05 ở đúng giây đầu phút.
+      select local_now - date_trunc('second', now() at time zone 'UTC')
+      from public.organizations where id=$1
+    $$;
   `);
   await db.exec(sql());
   await db.exec(sql());
@@ -44,20 +54,20 @@ it('đăng ký một lịch chạy bù và từ chối thực thi từ các vai 
   expect(rights.rows).toEqual([]);
 });
 it('chỉ đổi hóa đơn đã duyệt chưa thu theo ngày công ty, chạy lại không đếm trùng',async()=>{
-  await db.exec(`begin;
+  await db.exec(`${beginFixture}
     insert into public.invoices values
-      (1,1,'APPROVED','2026-12-25',0,null),
-      (2,1,'APPROVED','2026-12-26',0,null),
-      (3,1,'PARTIAL_PAID','2026-12-25',200,null),
-      (4,1,'APPROVED','2026-12-25',200,null),
-      (5,1,'CANCELLED','2026-12-25',0,null),
-      (6,1,'PAID','2026-12-25',500,null),
-      (7,1,'APPROVED','2026-12-25',0,now()),
-      (8,2,'APPROVED','2026-12-25',0,null),
-      (9,3,'APPROVED','2026-12-25',0,null),
-      (10,4,'APPROVED','2026-12-25',0,null),
-      (11,1,'DRAFT','2026-12-25',0,null),
-      (12,1,'APPROVED','2026-12-20',null,null);
+      (1,1,'APPROVED',fixture_day()-1,0,null),
+      (2,1,'APPROVED',fixture_day(),0,null),
+      (3,1,'PARTIAL_PAID',fixture_day()-1,200,null),
+      (4,1,'APPROVED',fixture_day()-1,200,null),
+      (5,1,'CANCELLED',fixture_day()-1,0,null),
+      (6,1,'PAID',fixture_day()-1,500,null),
+      (7,1,'APPROVED',fixture_day()-1,0,now()),
+      (8,2,'APPROVED',fixture_day()-1,0,null),
+      (9,3,'APPROVED',fixture_day()-1,0,null),
+      (10,4,'APPROVED',fixture_day()-1,0,null),
+      (11,1,'DRAFT',fixture_day()-1,0,null),
+      (12,1,'APPROVED',fixture_day()-6,null,null);
     create temp table original as table public.invoices;`);
   try {
     expect(await run()).toBe(2);
@@ -66,16 +76,16 @@ it('chỉ đổi hóa đơn đã duyệt chưa thu theo ngày công ty, chạy l
     expect((await db.query(`select i.id from public.invoices i join original o using(id)
       where (to_jsonb(i)-'status') is distinct from (to_jsonb(o)-'status')
       or (i.id not in (1,12) and i.status<>o.status)`)).rows).toEqual([]);
-    await db.exec("update public.organizations set local_now='2026-12-26 09:30' where id=2");
+    await db.exec("update public.organizations set local_now=fixture_day() + time '09:30' where id=2");
     expect(await run()).toBe(1);
     expect((await db.query("select status from public.invoices where id=8")).rows).toEqual([{status:'OVERDUE'}]);
   } finally { await db.exec('rollback'); }
 });
 
 it.each(['immediate','deferred'])('cô lập lỗi trigger %s để không chặn công ty khác và lần thử sau', async mode => {
-  await db.exec(`begin;
-    update public.organizations set local_now='2026-12-26 00:05';
-    insert into public.invoices select id,id,'APPROVED','2026-12-25',0,null from public.organizations;
+  await db.exec(`${beginFixture}
+    update public.organizations set local_now=fixture_day() + time '00:05';
+    insert into public.invoices select id,id,'APPROVED',fixture_day()-1,0,null from public.organizations;
     create function public.simulate_error() returns trigger language plpgsql as $tr$
       begin
         if NEW.organization_id=2 then raise exception 'TEST'; end if;

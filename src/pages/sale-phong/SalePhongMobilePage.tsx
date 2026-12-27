@@ -74,6 +74,7 @@ export default function SalePhongMobilePage() {
   const openTab = requestedTab === 'deposits' && !showInbox ? null : requestedTab;
   const [headerAction, setHeaderAction] = useState<HeaderAction | null>(null);
   const [busy, setBusy] = useState(false);
+  const [saleInfoDirty, setSaleInfoDirty] = useState(false);
 
   // Reset header action khi đổi/đóng tab.
   useEffect(() => { setHeaderAction(null); }, [openTab]);
@@ -97,6 +98,8 @@ export default function SalePhongMobilePage() {
 
   const goBack = () => {
     if (busy) return;
+    if (openTab === 'images' && saleInfoDirty && !window.confirm('Thông tin sale còn thay đổi chưa lưu. Bỏ bản nháp và quay lại?')) return;
+    setSaleInfoDirty(false);
     if (openTab) setOpenTab(null);
     else navigate('/');
   };
@@ -150,7 +153,7 @@ export default function SalePhongMobilePage() {
           {openTab ? (
             <div className="mbody" style={openTab === 'deposits' ? undefined : { padding: 0 }}>
               <Suspense fallback={<div style={{ padding: "14px 16px" }}><LoadingState label="mục quản lý" variant="list" rows={4} /></div>}>
-                {renderTab(openTab, setHeaderAction, setBusy)}
+                {renderTab(openTab, setHeaderAction, setBusy, setSaleInfoDirty)}
               </Suspense>
             </div>
           ) : mode === 'update' ? (
@@ -222,7 +225,7 @@ export default function SalePhongMobilePage() {
   );
 }
 
-function renderTab(key: TabKey, setHeaderAction: (a: HeaderAction | null) => void, setBusy: (busy: boolean) => void) {
+function renderTab(key: TabKey, setHeaderAction: (a: HeaderAction | null) => void, setBusy: (busy: boolean) => void, setSaleInfoDirty: (dirty: boolean) => void) {
   switch (key) {
     case 'deposits':
       return <SaleDepositInbox />;
@@ -231,7 +234,7 @@ function renderTab(key: TabKey, setHeaderAction: (a: HeaderAction | null) => voi
     case 'settings':
       return <MobileDisplaySettings onHeaderAction={setHeaderAction} onBusyChange={setBusy} />;
     case 'images':
-      return <MobileSaleInfo onBusyChange={setBusy} />;
+      return <MobileSaleInfo onBusyChange={setBusy} onDirtyChange={setSaleInfoDirty} />;
     case 'pass':
       return <MobilePassListings onHeaderAction={setHeaderAction} />;
     case 'analytics':

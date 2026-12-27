@@ -13,12 +13,25 @@ import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { X, ChevronLeft, ChevronRight } from 'lucide-react';
 import { StorageImage } from '@/components/ui/storage-image';
-import { useSignedUrl } from '@/hooks/useSignedUrl';
+import { useSignedUrlQuery } from '@/hooks/useSignedUrl';
 import { isUnavailableTestMedia } from '@/lib/storage/testMedia';
 import { TestMediaPlaceholder } from './test-media-placeholder';
 
-const isPdf = (url: string) =>
-  url.toLowerCase().endsWith('.pdf') || url.includes('.pdf');
+const isPdf = (url: string) => /\.pdf(?:[?#]|$)/i.test(url);
+
+export function PdfPreview({ url, title = 'Tệp PDF đính kèm' }: { url: string; title?: string }) {
+  const { data, isError, refetch, isFetching } = useSignedUrlQuery(url, undefined, { errorDisplay: 'inline' });
+  if (!data) {
+    if (!isError || isFetching) return <span role="status" className="text-white">Đang mở PDF…</span>;
+    return (
+      <div role="alert" className="text-center text-white" onClick={event => event.stopPropagation()}>
+        <p>Không mở được PDF. Kiểm tra kết nối hoặc quyền xem.</p>
+        <button type="button" className="mt-3 rounded border px-4 py-2" onClick={() => void refetch()}>Thử lại</button>
+      </div>
+    );
+  }
+  return <iframe title={title} src={data} className="w-full h-full max-w-5xl max-h-[90vh] bg-white rounded-md" />;
+}
 
 interface AttachmentLightboxProps {
   /** Danh sách giá trị file đã lưu (URL public cũ / path Storage). */
@@ -36,7 +49,6 @@ export function AttachmentLightbox({
 }: AttachmentLightboxProps) {
   const isOpen = index !== null;
   const url = index !== null ? attachments[index] ?? null : null;
-  const signedUrl = useSignedUrl(url);
   const hasMultiple = attachments.length > 1;
   const touchStart = useRef<{ x: number; y: number } | null>(null);
 
@@ -147,11 +159,7 @@ export function AttachmentLightbox({
         </>
       )}
       {isUnavailableTestMedia(url) ? <TestMediaPlaceholder className="max-w-sm rounded-md p-6" /> : isPdf(url) ? (
-        <iframe
-          src={signedUrl}
-          className="w-full h-full max-w-5xl max-h-[90vh] bg-white rounded-md"
-          onClick={(e) => e.stopPropagation()}
-        />
+        <PdfPreview url={url} />
       ) : (
         <StorageImage
           value={url}

@@ -91,7 +91,9 @@ const ReceiptUploadSlot = ({
 }) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const upload = useUploadPaymentReceipt();
-  const handleFile = (file: File) => upload.mutate({ payment_id: paymentId, file });
+  const handleFile = (file: File) => {
+    if (!upload.isPending && !disabledReason) upload.mutate({ payment_id: paymentId, file });
+  };
   const paste = useClipboardImagePaste({
     enabled: !disabledReason && !upload.isPending,
     onFiles: (files) => {
@@ -111,26 +113,30 @@ const ReceiptUploadSlot = ({
   }
 
   return (
-    <div
-      role="button"
-      tabIndex={0}
-      onClick={() => fileInputRef.current?.click()}
-      onMouseEnter={paste.onMouseEnter}
-      onMouseLeave={paste.onMouseLeave}
-      className="shrink-0 h-14 w-14 grid place-items-center rounded-md border border-dashed border-zinc-300 text-zinc-400 hover:border-emerald-400 hover:text-emerald-500 hover:bg-emerald-50 transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-200"
-      title="Click để chọn ảnh, hoặc hover + Ctrl/Cmd+V để dán ảnh từ clipboard"
-    >
-      {upload.isPending ? (
-        <Loader2 className="h-5 w-5 animate-spin" />
-      ) : (
-        <div className="relative">
-          <ImageIcon className="h-5 w-5" />
-          <Upload className="absolute -bottom-1 -right-1 h-3 w-3 bg-white rounded-full" />
-        </div>
-      )}
+    <>
+      <button
+        type="button"
+        aria-label="Thêm ảnh chứng từ"
+        disabled={upload.isPending}
+        onClick={() => fileInputRef.current?.click()}
+        onMouseEnter={paste.onMouseEnter}
+        onMouseLeave={paste.onMouseLeave}
+        className="shrink-0 h-14 w-14 grid place-items-center rounded-md border border-dashed border-zinc-300 text-zinc-400 hover:border-emerald-400 hover:text-emerald-500 hover:bg-emerald-50 transition cursor-pointer focus:outline-none focus:ring-2 focus:ring-emerald-200"
+        title="Click để chọn ảnh, hoặc hover + Ctrl/Cmd+V để dán ảnh từ clipboard"
+      >
+        {upload.isPending ? (
+          <Loader2 className="h-5 w-5 animate-spin" />
+        ) : (
+          <span className="relative">
+            <ImageIcon className="h-5 w-5" />
+            <Upload className="absolute -bottom-1 -right-1 h-3 w-3 bg-white rounded-full" />
+          </span>
+        )}
+      </button>
       <input
         ref={fileInputRef}
         type="file"
+        disabled={upload.isPending}
         accept="image/*"
         className="hidden"
         onChange={(e) => {
@@ -139,7 +145,7 @@ const ReceiptUploadSlot = ({
           e.target.value = '';
         }}
       />
-    </div>
+    </>
   );
 };
 
@@ -319,7 +325,7 @@ const PaymentsSummaryDialog = ({ open, onOpenChange, invoice }: Props) => {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-xl">
+      <DialogContent className="max-w-xl" aria-describedby={undefined}>
         <DialogHeader>
           <DialogTitle>Các lần thanh toán</DialogTitle>
         </DialogHeader>

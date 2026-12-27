@@ -327,7 +327,24 @@ function parseSupabaseRef(value: string): { bucket: string; path: string } | nul
   const bucket = m?.[1];
   const path = m?.[2];
   if (!bucket || !path) return null;
-  return { bucket, path: decodeURIComponent(path) };
+  try {
+    return { bucket, path: decodeURIComponent(path) };
+  } catch {
+    // Tệp cũ có thể chứa dấu % chưa mã hoá trong tên.
+    return { bucket, path };
+  }
+}
+
+// Các kho riêng tư từng lưu URL /public/ làm mã tham chiếu. Không dùng
+// đường dẫn đó để hiển thị khi máy chủ chưa cấp được liên kết đọc.
+const privateBuckets = new Set([
+  'customer-id-cards', 'customer-images', 'payment-receipts', 'income-expense-attachments',
+  'meter-images', 'job-attachments', 'ui-references', 'document-templates', 'residence-docs',
+]);
+
+export function isUnsignedPrivateFile(value: string): boolean {
+  const ref = parseSupabaseRef(value);
+  return !!ref && privateBuckets.has(ref.bucket) && /\/object\/(public|authenticated)\//.test(value);
 }
 
 /**
@@ -381,10 +398,30 @@ export async function openStoredFile(value: string): Promise<void> {
     toast.info(TEST_MEDIA_MESSAGE, { description: TEST_MEDIA_DETAIL });
     return;
   }
-  const w = window.open('', '_blank', 'noopener,noreferrer');
-  const url = await createSignedUrlFromStored(value);
-  if (w) w.location.href = url;
-  else window.location.href = url;
+  // noopener trong window.open trả null ngay cả khi đã tạo được tab.
+  // Tách opener khi tab còn trống, trước khi chờ ký hay điều hướng.
+  const w = window.open('', '_blank');
+  if (!w) {
+    toast.error('Trình duyệt đã chặn tab mới. Hãy cho phép mở cửa sổ rồi thử lại.');
+    return;
+  }
+  try {
+    w.opener = null;
+    const referrer = w.document.createElement('meta');
+    referrer.name = 'referrer';
+    referrer.content = 'no-referrer';
+    w.document.head.append(referrer);
+    const url = await createSignedUrlFromStored(value);
+    if (w.closed) return;
+    if ((url === value && isUnsignedPrivateFile(value)) ||
+        !['https:', 'http:', 'blob:'].includes(new URL(url).protocol)) {
+      throw new Error('Không có liên kết đọc tệp.');
+    }
+    w.location.replace(url);
+  } catch {
+    w.close();
+    toast.error('Không mở được tệp. Kiểm tra kết nối hoặc quyền xem rồi thử lại.');
+  }
 }
 
 /**

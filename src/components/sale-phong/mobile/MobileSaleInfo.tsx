@@ -1,4 +1,5 @@
 import { roomPhotoCount } from '@/lib/roomMedia';
+import { QueryRegion } from "@/components/errors/QueryRegion";
 import { friendlyError } from "@/lib/friendlyError";
 import { requireAccountWriteReceipt } from "@/lib/accountSettingsWriteReceipt";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -20,9 +21,13 @@ const tagOf = (s: string) => (s || "").trim().slice(0, 2).toUpperCase() || "—"
 
 type Scope = "building" | "room";
 
-export default function MobileSaleInfo({ onBusyChange }: { onBusyChange?: (busy: boolean) => void } = {}) {
+export default function MobileSaleInfo({ onBusyChange, onDirtyChange }: {
+  onBusyChange?: (busy: boolean) => void;
+  onDirtyChange?: (dirty: boolean) => void;
+} = {}) {
   const qc = useQueryClient();
-  const { data: buildings } = useBuildings();
+  const buildingQuery = useBuildings();
+  const buildings = buildingQuery.data;
   const updateBuilding = useUpdateBuilding();
 
   const [buildingId, setBuildingId] = useState("");
@@ -31,7 +36,8 @@ export default function MobileSaleInfo({ onBusyChange }: { onBusyChange?: (busy:
   const [roomSheet, setRoomSheet] = useState(false);
   const [similarSheet, setSimilarSheet] = useState(false);
 
-  const { data: rooms } = useRoomsWithImages(buildingId || undefined);
+  const roomQuery = useRoomsWithImages(buildingId || undefined, { enabled: !!buildingId });
+  const rooms = roomQuery.data;
   const [roomId, setRoomId] = useState("");
 
   // Building form
@@ -69,6 +75,8 @@ export default function MobileSaleInfo({ onBusyChange }: { onBusyChange?: (busy:
     setAmenDraft("");
   });
   const busy = uploading || savingRoom || updateBuilding.isPending;
+  const dirty = roomGuard.dirty || buildingGuard.dirty;
+  useEffect(() => { onDirtyChange?.(dirty); }, [dirty, onDirtyChange]);
   useEffect(() => { onBusyChange?.(busy); return () => onBusyChange?.(false); }, [busy, onBusyChange]);
   useEffect(() => { setRoomId(""); }, [buildingId]);
 
@@ -153,6 +161,7 @@ export default function MobileSaleInfo({ onBusyChange }: { onBusyChange?: (busy:
   return (
     <div style={{ padding: "14px 16px 28px" }}>
       {/* building picker */}
+      <QueryRegion label="danh sách toà nhà" queries={[buildingQuery]} rows={1}>
       <button className="sp-rowcard" disabled={busy} style={{ borderRadius: 16, padding: "11px 13px", marginBottom: 13 }} onClick={() => setBuildingSheet(true)}>
         <span className="sp-btag" style={{ width: 38, height: 38, borderRadius: 11 }}>{tagOf(building?.name ?? "?")}</span>
         <span style={{ flex: 1, minWidth: 0 }}>
@@ -161,6 +170,7 @@ export default function MobileSaleInfo({ onBusyChange }: { onBusyChange?: (busy:
         </span>
         <ChevronDown className="chev" size={18} />
       </button>
+      </QueryRegion>
 
       {/* scope segmented */}
       <div className="sp-pillseg" style={{ marginBottom: 15 }}>
@@ -171,7 +181,7 @@ export default function MobileSaleInfo({ onBusyChange }: { onBusyChange?: (busy:
       {!building ? (
         <div className="stub"><p>Chọn toà nhà để chỉnh sửa thông tin sale.</p></div>
       ) : scope === "building" ? (
-        <fieldset disabled={busy} className="contents">
+        <fieldset key={building.id} disabled={busy} className="contents">
           <div className="sp-card">
             <div className="sp-card-t" style={{ marginBottom: 11 }}>Liên hệ quản lý toà</div>
             <label className="sp-label">Người liên hệ</label>
@@ -193,6 +203,7 @@ export default function MobileSaleInfo({ onBusyChange }: { onBusyChange?: (busy:
       ) : (
         <>
           {/* room picker */}
+          <QueryRegion label="danh sách phòng" queries={[roomQuery]} rows={1}>
           <button className="sp-rowcard" disabled={busy} style={{ borderRadius: 16, padding: "12px 13px" }} onClick={() => setRoomSheet(true)}>
             <span className="ic" style={{ background: "var(--acc-violet)", color: "#fff" }}><DoorOpen size={19} /></span>
             <span style={{ flex: 1, minWidth: 0 }}>
@@ -201,11 +212,12 @@ export default function MobileSaleInfo({ onBusyChange }: { onBusyChange?: (busy:
             </span>
             <ChevronDown className="chev" size={18} />
           </button>
+          </QueryRegion>
 
           {!room ? (
             <div className="stub"><p>Chọn phòng để chỉnh sửa nội thất, ảnh.</p></div>
           ) : (
-            <fieldset disabled={busy} className="contents">
+            <fieldset key={room.id} disabled={busy} className="contents">
               <div className="sp-card">
                 <div className="sp-card-t" style={{ marginBottom: 11 }}>Nội thất</div>
                 <div className="sp-addrow">
@@ -261,6 +273,7 @@ export default function MobileSaleInfo({ onBusyChange }: { onBusyChange?: (busy:
       {/* building picker sheet */}
       <SaleSheet open={buildingSheet} onClose={() => setBuildingSheet(false)}>
         <h3>Chọn toà nhà</h3>
+        {!buildings?.length && <p className="desc">Chưa có toà nhà để chọn.</p>}
         <div className="sp-picklist">
           {sortBuildingsByName(buildings ?? []).map((b) => (
             <button key={b.id} className={"sp-pickitem" + (b.id === buildingId ? " sel" : "")} style={{ padding: "11px 13px" }}
@@ -279,6 +292,7 @@ export default function MobileSaleInfo({ onBusyChange }: { onBusyChange?: (busy:
       {/* room picker sheet */}
       <SaleSheet open={roomSheet} onClose={() => setRoomSheet(false)}>
         <h3>Chọn phòng</h3>
+        {!rooms?.length && <p className="desc">Toà này chưa có phòng để chọn.</p>}
         <div className="sp-picklist" style={{ gap: 8 }}>
           {(rooms ?? []).map((r) => (
             <button key={r.id} className={"sp-pickitem" + (r.id === roomId ? " sel" : "")} style={{ padding: "11px 13px" }}

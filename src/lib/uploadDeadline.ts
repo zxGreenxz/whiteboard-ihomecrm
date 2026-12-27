@@ -73,9 +73,7 @@ export class UploadRejectedError extends Error {
 }
 
 /** Lỗi do chính người dùng huỷ lệnh tải (gỡ ảnh, đóng hộp) — không phải lỗi để báo. */
-export function uploadAbortError(): DOMException {
-  return new DOMException("Đã huỷ tải tệp", "AbortError");
-}
+export { uploadAbortError } from './uploadAbortError';
 
 export function isAbortError(error: unknown): boolean {
   return typeof error === "object" && error !== null && "name" in error && (error as { name: unknown }).name === "AbortError";

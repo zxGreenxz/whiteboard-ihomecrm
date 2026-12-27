@@ -4,7 +4,29 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ReactNode } from 'react';
 const h = vi.hoisted(()=>({rpc:vi.fn(),bonus:vi.fn(),tick:vi.fn(),complete:vi.fn(),close:vi.fn(),session:{session_id:'session-demo',type:'QUICK',started_at:'2026-09-30T01:00:00Z',slot_counts:{},dwell_seconds:0,reqs:{dwell_min_seconds:0,photos_min:2},photos_count:0,checklist:[]}}));
-vi.mock('@/integrations/supabase/client',()=>({supabase:{rpc:h.rpc}}));
+// Dùng bộ đọc URL thật, chỉ giả biên ký và truy vấn ảnh được phép xem.
+const files = vi.hoisted(() => ({ from: vi.fn(), sign: vi.fn(), paths: vi.fn() }));
+vi.mock('@/lib/signedUrlBatcher', () => ({ createSignedUrlBatched: files.sign }));
+vi.mock('@/integrations/supabase/client', () => ({ supabase: {
+  rpc: h.rpc, from: files.from,
+  storage: { from: (bucket: string) => ({
+    getPublicUrl: (path: string) => ({ data: { publicUrl: publicBase + bucket + '/' + path } }),
+  }) },
+} }));
+const publicBase = (import.meta.env.VITE_SUPABASE_URL || 'https://qa-test.supabase.co') + '/storage/v1/object/public/';
+const saved = publicBase + 'job-attachments/00000000-0000-4000-8000-000000000001/123-test-saved.jpg';
+const signed = (path: string) => publicBase.replace('/public/', '/sign/') + 'job-attachments/' + path + '?token=demo';
+const assertPhoto = async (src: string) => {
+  const photo = await screen.findByAltText('Ảnh công việc');
+  expect(photo.getAttribute('src')).toBe(src);
+  expect(photo.closest('a')?.getAttribute('href')).toBe(src);
+};
+beforeEach(() => {
+  files.from.mockReset().mockReturnValue({ select: () => ({ eq: files.paths }) });
+  files.paths.mockReset();
+  files.sign.mockReset().mockImplementation(async (bucket: string, path: string) =>
+    bucket === 'job-attachments' ? signed(path) : null);
+});
 vi.mock('@/hooks/useAuth',()=>({useAuth:()=>({data:{id:'user-demo'}})}));
 vi.mock('@/hooks/use-mobile',()=>({useIsMobile:()=>false}));
 vi.mock('@/hooks/useJobs',()=>({useCompleteJob:()=>({mutateAsync:h.complete})}));
@@ -42,13 +64,59 @@ it.each([{enabled:true,radius_m:70},{enabled:false,radius_m:120}])('valid SQL co
 });
 it('task completion keeps photos and shows configuration retry on read failure',async()=>{
  h.rpc.mockResolvedValueOnce({data:null,error:new Error('Failed to fetch')});
- render(<TaskCompleteDialog open onOpenChange={h.close} onSuccess={()=>{}} job={{id:'job-demo',title:'Kiểm tra phòng',code:'CV1',attachments:['saved.jpg'],buildings:null} as never}/>,{wrapper});
+ render(<TaskCompleteDialog open onOpenChange={h.close} onSuccess={()=>{}} job={{id:'job-demo',title:'Kiểm tra phòng',code:'CV1',attachments:[saved],buildings:null} as never}/>,{wrapper});
  await waitFor(()=>expect(screen.getByRole('alert').textContent).toContain('Chưa tải được cấu hình kiểm tra vị trí'));
- expect(screen.getByAltText('Ảnh đã lưu').getAttribute('src')).toBe('saved.jpg');
+ await assertPhoto(signed(saved.split('job-attachments/')[1]!));
  expect(h.close).not.toHaveBeenCalled();
  h.rpc.mockResolvedValueOnce({data:{enabled:true,radius_m:70},error:null});
  fireEvent.click(screen.getByRole('button',{name:'Tải lại'}));
  await waitFor(()=>expect(screen.queryByRole('alert')).toBeNull());
+ await assertPhoto(signed(saved.split('job-attachments/')[1]!));
+ expect(files.from).not.toHaveBeenCalled();
+});
+const jobId = '00000000-0000-4000-8000-000000000002';
+const key = '00000000-0000-4000-8000-000000000001/jobs/' + jobId + '/x.jpg';
+function openPhotos(attachments: string[]) {
+  h.rpc.mockResolvedValue({data:{enabled:true,radius_m:70},error:null});
+  render(<TaskCompleteDialog open onOpenChange={h.close} onSuccess={()=>{}}
+    job={{id:jobId,title:'Kiểm tra phòng',code:'CV1',attachments,buildings:null} as never}/>,{wrapper});
+}
+it('đọc chung một lần, chỉ ký khoá trùng ảnh của việc, gửi nguyên giá trị cũ khi hoàn thành', async () => {
+  h.complete.mockClear();
+  files.paths.mockResolvedValue({data:[{storage_path:key}],error:null});
+  const attachments = [key, key.replace('x.jpg','missing.jpg')];
+  openPhotos(attachments);
+  await assertPhoto(signed(key));
+  expect(files.from).toHaveBeenCalledExactlyOnceWith('job_photos');
+  expect(files.paths).toHaveBeenCalledExactlyOnceWith('job_id', jobId);
+  expect(files.sign).toHaveBeenCalledExactlyOnceWith('job-attachments', key, expect.any(Number));
+  expect(screen.getByText('Không xác định được tệp công việc.')).toBeTruthy();
+  fireEvent.click(screen.getByText('Chụp ảnh & hoàn thành'));
+  fireEvent.click(screen.getByText('Dùng ảnh thử'));
+  await screen.findByText('Thêm / sửa vật tư');
+  expect(h.complete).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+    id:jobId, completion_attachments:[...attachments,'done.jpg'],
+  }));
+});
+it('tên trần, khoá sai việc hoặc đường dẫn không hợp lệ không được ký và không có nút thử lại', async () => {
+  const bad = ['saved.jpg', key.replace(jobId,'00000000-0000-4000-8000-000000000003'),
+    key.replace('x.jpg','..'), key.replace('x.jpg','../x.jpg'), 'javascript:demo'];
+  openPhotos(bad);
+  expect(screen.getAllByText('Không xác định được tệp công việc.')).toHaveLength(bad.length);
+  expect(screen.queryByRole('button',{name:/Thử lại/})).toBeNull();
+  expect(screen.queryByRole('link')).toBeNull();
+  expect(files.from).not.toHaveBeenCalled();
+  expect(files.sign).not.toHaveBeenCalled();
+});
+it('thử lại khi truy vấn ảnh lỗi, chỉ ký sau khi đối chiếu được', async () => {
+  files.paths.mockResolvedValueOnce({data:null,error:new Error('timeout')})
+    .mockResolvedValueOnce({data:[{storage_path:key}],error:null});
+  openPhotos([key]);
+  const retry = await screen.findByRole('button',{name:'Không kiểm tra được ảnh · Thử lại'});
+  expect(files.sign).not.toHaveBeenCalled();
+  fireEvent.click(retry);
+  await assertPhoto(signed(key));
+  expect(files.paths).toHaveBeenCalledTimes(2);
 });
 it('inspection session remains visible beside configuration error',async()=>{
  h.rpc.mockResolvedValue({data:null,error:new Error('Failed to fetch')});

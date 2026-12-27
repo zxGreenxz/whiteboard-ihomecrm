@@ -52,7 +52,10 @@ it('chờ ảnh công tơ trước khi lưu, đóng form thì huỷ lần tải 
       signal?.addEventListener('abort', () => reject(new DOMException('Đã huỷ', 'AbortError')));
     });
   });
-  fireEvent.change(screen.getByLabelText(/Chọn ảnh công tơ/), {
+  const picker = screen.getByLabelText(/Chọn ảnh công tơ/) as HTMLInputElement;
+  expect(picker.tabIndex).toBe(0);
+  expect(picker.classList.contains('hidden')).toBe(false);
+  fireEvent.change(picker, {
     target: { files: [new File(['ảnh'], 'test.jpg', { type: 'image/jpeg' })] },
   });
   await screen.findByText('Đang chuẩn bị ảnh…');

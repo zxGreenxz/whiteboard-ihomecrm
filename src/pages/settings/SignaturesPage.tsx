@@ -1,6 +1,6 @@
-import { FileSignature, Upload, Pencil, Type } from 'lucide-react';
+import { FileSignature } from 'lucide-react';
 import MainLayout from "@/components/layout/MainLayout";
-import { Button } from '@/components/ui/button';
+import { SignatureEditor } from './SignatureEditor';
 
 const SignaturesPage = () => {
 
@@ -15,27 +15,12 @@ const SignaturesPage = () => {
           <div>
             <h1 className="max-md:sr-only text-2xl font-bold">Mẫu chữ ký</h1>
             <p className="text-sm text-muted-foreground">
-              Quản lý chữ ký điện tử cho hợp đồng và hóa đơn
+              Tạo ảnh chữ ký để chèn vào mẫu tài liệu.
             </p>
           </div>
         </div>
 
-        <div className="crm-actions mb-6 flex gap-3">
-          <Button disabled>
-            <Upload className="h-4 w-4 mr-2" />
-            Tải ảnh lên
-          </Button>
-          <Button variant="outline" disabled>
-            <Pencil className="h-4 w-4 mr-2" />
-            Vẽ chữ ký
-          </Button>
-          <Button variant="outline" disabled>
-            <Type className="h-4 w-4 mr-2" />
-            Nhập text
-          </Button>
-        </div>
-
-        <p role="status" className="rounded-md border p-4 text-sm text-muted-foreground">Tính năng mẫu chữ ký chưa được kết nối với dữ liệu. Các thao tác tải ảnh, vẽ và nhập chữ ký chưa khả dụng.</p>
+        <SignatureEditor />
       </div>
     </MainLayout>
   );

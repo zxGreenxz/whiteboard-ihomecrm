@@ -70,6 +70,10 @@ describe('bổ sung ảnh khi sửa công việc', () => {
     const close = vi.fn();
     const success = vi.fn();
     render(<TaskEditDialog open job={job} onOpenChange={close} onSuccess={success} />);
+    if (mobile) {
+      expect(screen.getByLabelText('Camera công việc').getAttribute('capture')).toBe('environment');
+      expect(screen.getByLabelText('Chọn ảnh công việc')).toBeTruthy();
+    }
     selectImage();
     await screen.findByRole('img', { name: 'Đính kèm' });
     fireEvent.click(screen.getByRole('button', { name: 'Lưu' }));
