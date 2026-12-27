@@ -56,7 +56,7 @@ const advance=(ms:number)=>{clock+=ms;vi.setSystemTime(clock);};
 const scope={namespace:'voucher-batch-create',userId:'u1',organizationId:'o1',businessKey:'EXPENSE'};
 const item={income_expense_type_id:'t1',quantity:1,unit_price:100,building_id:'b1',room_id:null,start_date:'2026-11-01',end_date:'2026-11-30'};
 const input={type:'EXPENSE',shared_name:'Bảo trì thang máy',account_id:'a1',voucher_date:'2026-11-24',items:[item,{...item,building_id:'b2'}]};
-const submit=()=>(renderHook(()=>useCreateIncomeExpenseBatch()).result.current as unknown as {mutationFn:(i:unknown)=>Promise<{batch:{id:string};voucherIds:string[]}>}).mutationFn(input);
+const submit=()=>(renderHook(()=>useCreateIncomeExpenseBatch({buildingName:id=>id==='b2'?'Toà mẫu':undefined})).result.current as unknown as {mutationFn:(i:unknown)=>Promise<{batch:{id:string};voucherIds:string[]}>}).mutationFn(input);
 const batches=()=>io.tables.income_expense_batches??[];
 const activeChildren=()=>(io.tables.income_expenses??[]).filter(v=>v.approval_status!=='CANCELLED');
 
@@ -126,6 +126,7 @@ describe('phiếu tổng: mã đợt do trình duyệt sinh',()=>{
     io.fail.ie_compat_insert_keyed_v1='reject';
     const error=await submit().then(()=>null,(e:unknown)=>e);
     expect(error).not.toBeInstanceOf(VoucherPartialError);expect((error as Error).message).toMatch(/đã được huỷ lại/);
+    expect((error as Error).message).toContain('Dòng 2 (Toà mẫu)');
     expect(batches()).toHaveLength(0);expect(activeChildren()).toHaveLength(0);expect(financialPending.read(scope)).toBeNull();
     await expect(submit()).resolves.toMatchObject({voucherIds:['v1','v2']});
   });

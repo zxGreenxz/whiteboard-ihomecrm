@@ -1,10 +1,10 @@
 {
   "$comment": "Sinh bởi scripts/generate-repository-inventory.mjs. Con số khongPhanLoaiDuoc là MỘT PHẦN CỦA KẾT QUẢ: quét không dùng AST nên có phần không giải được biến, và làm tròn nó xuống sẽ biến \"chưa đo\" thành \"không có\".",
   "generatedFrom": "git ls-files (không phụ thuộc thời điểm chạy)",
-  "tongSoFileTest": 2353,
-  "soFileDocBangFs": 593,
-  "tongLoiGoi": 1574,
-  "khongPhanLoaiDuoc": 707,
+  "tongSoFileTest": 2356,
+  "soFileDocBangFs": 595,
+  "tongLoiGoi": 1577,
+  "khongPhanLoaiDuoc": 709,
   "theoLoai": {
     "ma-nguon": {
       "soFile": 62,
@@ -19,7 +19,7 @@
       "moTa": "Đọc tài liệu/asset."
     },
     "sql": {
-      "soFile": 259,
+      "soFile": 260,
       "moTa": "Đọc migration/SQL. Thường hợp lệ: SQL không import được, và nội dung CHÍNH LÀ hợp đồng."
     },
     "powershell": {
@@ -1969,6 +1969,14 @@
       "khongPhanLoaiDuoc": 1
     },
     {
+      "file": "scripts/__tests__/quyen-lap-phieu-sql.test.mjs",
+      "soGoi": 2,
+      "loai": {
+        "sql": 1
+      },
+      "khongPhanLoaiDuoc": 1
+    },
+    {
       "file": "scripts/__tests__/restore-hermes-drill.test.mjs",
       "soGoi": 2,
       "loai": {
@@ -3009,6 +3017,12 @@
         "manifest": 1
       },
       "khongPhanLoaiDuoc": 0
+    },
+    {
+      "file": "scripts/__tests__/forfeited-deposit-guard-sql.test.mjs",
+      "soGoi": 1,
+      "loai": {},
+      "khongPhanLoaiDuoc": 1
     },
     {
       "file": "scripts/__tests__/generate-bundle-inventory.test.mjs",

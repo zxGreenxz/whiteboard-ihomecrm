@@ -3,6 +3,8 @@ import { useLedgerControls, useVoucherLabels } from "@/lib/bank-reconcile/useLed
 import { useLedgerRoute } from "@/lib/bank-reconcile/useLedgerRoute";
 import { QueryRegion } from "@/components/errors/QueryRegion";
 import { LoadingState } from "@/components/loading/LoadingState";
+import { useMyPermissions } from "@/hooks/useMyPermissions";
+import { canUse } from "@/lib/permissionPages";
 import { useIncomeExpenseDetail } from "@/hooks/income-expenses/detailRead";
 import { useState, useCallback, useEffect, useMemo, useRef, Suspense } from "react";
 import { lazyPhonePage } from "@/lib/lazyWithRetry";
@@ -58,6 +60,8 @@ const IncomeExpenseMobilePage = lazyPhonePage(() => import("./IncomeExpenseMobil
 const EMPTY_FILTERS: IncomeExpenseFilters = EMPTY_INCOME_EXPENSE_FILTERS;
 
 const IncomeExpenseDesktopPage = () => {
+  const { data: perms } = useMyPermissions();
+  const canCreate = canUse(perms, "income_expenses", "create");
   const pagination = usePagination(20);
   // setPage là useCallback ổn định, còn `pagination` là object MỚI mỗi render —
   // đưa cả object vào deps effect dưới là reset trang mỗi render.
@@ -248,40 +252,44 @@ const IncomeExpenseDesktopPage = () => {
       <div className="space-y-4">
         {!inLedger && <>
         <div className="flex flex-wrap items-center gap-2">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button>
-                <Plus className="h-4 w-4 mr-2" />
-                Thêm phiếu
-                <ChevronDown className="h-4 w-4 ml-1" />
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="start" className="w-56">
-              <DropdownMenuItem onClick={handleAddVoucher}>
-                <FileText className="h-4 w-4 mr-2" />
-                Thêm phiếu lẻ
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => handleAddBatch("EXPENSE")}>
-                <Layers className="h-4 w-4 mr-2" />
-                Thêm phiếu tổng
-                <span className="ml-auto text-[10px] text-muted-foreground">
-                  Gom nhiều tòa
-                </span>
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => setIsTransferOpen(true)}>
-                <ArrowLeftRight className="h-4 w-4 mr-2" />
-                Chuyển tiền
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          {canCreate && (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button>
+                  <Plus className="h-4 w-4 mr-2" />
+                  Thêm phiếu
+                  <ChevronDown className="h-4 w-4 ml-1" />
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="start" className="w-56">
+                <DropdownMenuItem onClick={handleAddVoucher}>
+                  <FileText className="h-4 w-4 mr-2" />
+                  Thêm phiếu lẻ
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => handleAddBatch("EXPENSE")}>
+                  <Layers className="h-4 w-4 mr-2" />
+                  Thêm phiếu tổng
+                  <span className="ml-auto text-[10px] text-muted-foreground">
+                    Gom nhiều tòa
+                  </span>
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setIsTransferOpen(true)}>
+                  <ArrowLeftRight className="h-4 w-4 mr-2" />
+                  Chuyển tiền
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          )}
           <Button variant="outline" onClick={() => setIsTransferOpen(true)}>
             <ArrowLeftRight className="h-4 w-4 mr-2" />
             Chuyển tiền nội bộ
           </Button>
-          <Button variant="outline" onClick={() => setIsImportOpen(true)}>
-            <Upload className="h-4 w-4 mr-2" />
-            Import
-          </Button>
+          {canCreate && (
+            <Button variant="outline" onClick={() => setIsImportOpen(true)}>
+              <Upload className="h-4 w-4 mr-2" />
+              Import
+            </Button>
+          )}
           <Button
             variant="outline"
             onClick={() => generateRecurringMutation.mutate()}
@@ -407,7 +415,7 @@ const IncomeExpenseDesktopPage = () => {
         defaultType={formType}
       />
       <IncomeExpenseBatchForm
-        open={isBatchFormOpen}
+        open={canCreate && isBatchFormOpen}
         onOpenChange={setIsBatchFormOpen}
         defaultType={formType}
       />
@@ -433,7 +441,7 @@ const IncomeExpenseDesktopPage = () => {
       />
       <ChuyenTienDialog open={isTransferOpen} onOpenChange={setIsTransferOpen} />
       <IncomeExpenseImportDialog
-        open={isImportOpen}
+        open={canCreate && isImportOpen}
         onOpenChange={setIsImportOpen}
       />
       <IncomeExpenseFilterPanel
