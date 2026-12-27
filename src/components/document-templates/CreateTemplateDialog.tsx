@@ -110,15 +110,15 @@ export function CreateTemplateDialog({ open, onOpenChange }: Props) {
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl max-md:max-h-[92dvh] max-md:overflow-y-auto max-md:rounded-2xl">
+      <DialogContent className="max-w-2xl max-h-[92dvh] overflow-y-auto max-md:rounded-2xl">
         <DialogHeader>
           <DialogTitle className="text-xl text-green-600">
-            THÊM MẪU HỢP ĐỒNG
+            THÊM MẪU TÀI LIỆU
           </DialogTitle>
         </DialogHeader>
 
         <Form {...form}>
-          <form onSubmit={form.handleSubmit(onSubmit, errors => { void focusFirstError(errors, { order: ["name", "category", "file"] }); })} className="space-y-4">
+          <form onSubmit={form.handleSubmit(onSubmit, errors => { void focusFirstError(errors, { order: ["name", "category", "file"] }); })} className="min-w-0 space-y-4 [overflow-wrap:anywhere]">
             {/* Name */}
             <FormField
               control={form.control}
@@ -143,7 +143,7 @@ export function CreateTemplateDialog({ open, onOpenChange }: Props) {
               render={({ field }) => (
                 <FormItem>
                   <FormLabel>
-                    Loại biên bản bàn giao <span className="text-red-500">*</span>
+                    Loại mẫu <span className="text-red-500">*</span>
                   </FormLabel>
                   <Select
                     onValueChange={field.onChange}
@@ -199,7 +199,7 @@ export function CreateTemplateDialog({ open, onOpenChange }: Props) {
                     <div className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center hover:border-green-400 transition-colors cursor-pointer">
                       <button type="button" data-field-name="file" aria-invalid={!!form.formState.errors.file} className="cursor-pointer block w-full rounded aria-[invalid=true]:border aria-[invalid=true]:border-destructive" onClick={() => document.getElementById("file-upload")?.click()}>
                         <Upload className="h-10 w-10 mx-auto text-gray-400 mb-2" />
-                        <p className="text-sm text-gray-600">
+                        <p className="text-sm text-gray-600 [overflow-wrap:anywhere]">
                           {selectedFileName || "Chọn tệp mẫu"}
                         </p>
                         <p className="text-xs text-gray-400 mt-1">

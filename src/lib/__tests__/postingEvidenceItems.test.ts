@@ -110,5 +110,8 @@ describe('isPdfAttachment', () => {
     expect(isPdfAttachment(PDF)).toBe(true);
     expect(isPdfAttachment(A)).toBe(false);
     expect(isPdfAttachment(`${PDF}?token=abc`)).toBe(true);
+    expect(isPdfAttachment(`${A}?download=bien-lai.pdf`)).toBe(false);
+    expect(isPdfAttachment(`${A}#anh.pdf`)).toBe(false);
+    expect(isPdfAttachment(`${PDF}.png`)).toBe(false);
   });
 });

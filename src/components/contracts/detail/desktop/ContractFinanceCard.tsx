@@ -169,7 +169,7 @@ export function ContractFinanceCard({
           </span>
         )}
       </DauThe>
-      <CustomerCreditRefund contractId={contract.id} contractStatus={contract.status}
+      <CustomerCreditRefund contractId={contract.id} contractStatus={contract.status} contractScope={contract}
         buildingId={contract.room?.building_id ?? contract.room?.building?.id} />
 
       <div className="overflow-x-auto">

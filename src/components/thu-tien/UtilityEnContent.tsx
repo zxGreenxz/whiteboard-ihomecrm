@@ -112,7 +112,7 @@ export function UtilityEnContent({ billingMonth, buildings, canRecordPayment, lo
     rows.forEach((row, i) => tblRows.push({ row, first: i === 0 }));
   }
 
-  const loading = loadingBuildings || S.loadingAccts || S.loadingPay;
+  const loading = loadingBuildings || S.loadingAccts || S.loadingPay || S.detailsLoading;
 
   const reportDays = reportBld === 'all'
     ? S.byDay
@@ -220,7 +220,12 @@ export function UtilityEnContent({ billingMonth, buildings, canRecordPayment, lo
           </div>
 
           <div className="ud-body">
-            {loading ? (
+            {S.detailsError ? (
+              <div className="ud-empty" role="status">
+                Không đọc được dữ liệu điện nước.
+                <button type="button" className="ptt-btn ghost sm" onClick={() => { void S.refetchDetails(); }}>Thử lại dữ liệu điện nước</button>
+              </div>
+            ) : loading ? (
               <LoadingState label="dữ liệu điện nước" variant="table" rows={6} />
             ) : buildings.length === 0 ? (
               <div className="ud-empty">🏢 Chưa có tòa nhà nào trong phạm vi của bạn.</div>

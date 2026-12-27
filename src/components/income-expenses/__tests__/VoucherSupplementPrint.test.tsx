@@ -4,8 +4,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import IncomeExpensePrintPage from '@/pages/payments/IncomeExpensePrintPage';
 
 const state = vi.hoisted(() => ({ fetching:false, error:false, voucher: { detail_read:{complete:true,expected_item_count:0}, id: 'voucher', code: 'PT-DEMO', type: 'INCOME', total_amount: 100,
-  voucher_date: null, created_at: null, notes: 'Gốc', attachments: ['old.png'], items: [],
-  supplements: [{ id: 'supp', note: 'Bổ sung', actor_name: 'Admin DEMO', created_at: '2026-09-10T05:00:00Z', attachments: ['new.png'] }] } }));
+  voucher_date: null, created_at: null, notes: 'Gốc', attachments: ['hoa-don.pdf.png', 'phieu.PDF#page=2'], items: [],
+  supplements: [{ id: 'supp', note: 'Bổ sung', actor_name: 'Admin DEMO', created_at: '2026-09-10T05:00:00Z', attachments: ['new.png?download=x.pdf'] }] } }));
 vi.mock('react-router-dom', () => ({ useParams: () => ({ id: 'voucher' }) }));
 vi.mock('@tanstack/react-query', () => ({ useQuery: () => ({ data: state.voucher, isLoading: false, isFetching:state.fetching, isError:state.error, isSuccess:!state.error, isFetchedAfterMount:true, refetch:vi.fn() }) }));
 vi.mock('@/integrations/supabase/client', () => ({ supabase: {} }));
@@ -21,7 +21,8 @@ it('waits for original and supplemental private photos before printing and does 
   await act(async () => { vi.advanceTimersByTime(1000); });
   expect(print).not.toHaveBeenCalled();
   const images = screen.getAllByRole('img');
-  expect(images).toHaveLength(2);
+  expect(images.map(image => image.getAttribute('src'))).toEqual(['hoa-don.pdf.png', 'new.png?download=x.pdf']);
+  expect(screen.getByText('Chứng từ PDF 2')).toBeTruthy();
   expect(images.every(img => img.getAttribute('loading') === 'eager')).toBe(true);
   fireEvent.load(images[0]);
   await act(async () => { vi.advanceTimersByTime(1000); });

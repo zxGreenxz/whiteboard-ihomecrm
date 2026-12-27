@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { MoreHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { StorageImage } from '@/components/ui/storage-image';
+import { isPdfAttachment } from '@/lib/postingEvidenceItems';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { importInBackground } from '@/lib/chunkReload';
 import { useDenied } from '@/lib/bank-reconcile/queries';
@@ -80,7 +81,7 @@ function ReadComparison({ voucher: v, access, attachments, viewImage, open }: Co
             <div className="flex flex-wrap gap-1">
               {attachments.map((url, i) => <button type="button" key={i} className="max-w-full rounded-md border"
                 onClick={() => viewImage(i)} aria-label={'Xem chứng từ ' + (i + 1)}>
-                {/\.pdf(\?|$)/i.test(url) ? <span className="block p-3">Tệp PDF</span> :
+                {isPdfAttachment(url) ? <span className="block p-3">Tệp PDF</span> :
                   <StorageImage value={url} alt="Ảnh bill" loading="lazy" className="h-32 w-full rounded-md object-contain" />}
               </button>)}
             </div>
