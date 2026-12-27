@@ -71,10 +71,16 @@ export function SpecialFeeBatchDialog({ open, onOpenChange, period }: Props) {
       const res = await generate.mutateAsync({
         period, buildingIds: ids, accountId: null,
       });
-      if (res.created === 0) {
+      const created = res.created > 0
+        ? `Đã sinh ${res.created} phiếu, tổng ${fmt(res.totalAmount)}. Phiếu nằm ở Chưa chi.`
+        : '';
+      if (res.skippedBuildings?.length) {
+        const skippedFees = `Bỏ qua phí không có quyền lập ở ${res.skippedBuildings.join(', ')}.`;
+        toast.info(created ? `${created} ${skippedFees}` : skippedFees);
+      } else if (res.created === 0) {
         toast.info('Không có ô nào cần sinh thêm.');
       } else {
-        toast.success(`Đã sinh ${res.created} phiếu, tổng ${fmt(res.totalAmount)}. Phiếu nằm ở Chưa chi.`);
+        toast.success(created);
       }
       setCreatedIds(res.voucherIds);
     } catch (e) {

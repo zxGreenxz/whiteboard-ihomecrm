@@ -42,7 +42,10 @@ vi.mock("@/hooks/useIncomeExpenses", () => ({
   useGenerateRecurringVouchers: () => ({ isPending: false }),
 }));
 vi.mock("@/hooks/use-mobile", () => ({ usePhoneViewport: () => false }));
-vi.mock("@/hooks/useMyPermissions", () => ({ useMyPermissions: () => ({}) }));
+let choLap = false;
+vi.mock("@/hooks/useMyPermissions", () => ({
+  useMyPermissions: () => ({ data: { income_expenses: { view: true, create: choLap } } }),
+}));
 vi.mock("@/hooks/useRoomIdsByCode", () => ({ useRoomIdsByCode: () => ({}) }));
 vi.mock("@/hooks/useVoucherDisplayNames", () => ({ useVoucherDisplayNames: () => (v: { name: string }) => v.name }));
 vi.mock("@/hooks/income-expenses/revisions", () => ({ useRevisionCounts: () => ({}) }));
@@ -85,6 +88,7 @@ vi.mock("@/components/income-expenses/IncomeExpenseDetailDialog", () => ({ defau
 vi.mock("@/components/income-expenses/IncomeExpenseDetailMobile", () => ({ default: Detail }));
 
 afterEach(() => {
+  choLap = false;
   cleanup();
   sessionStorage.clear();
   client.clear();
@@ -103,6 +107,15 @@ describe.each(["desktop", "mobile"])("Thu chi %s", device => {
       {mobile ? <IncomeExpenseMobilePage /> : <IncomeExpensePage />}
     </MemoryRouter></QueryClientProvider>);
   }
+  it.each([true, false])("quyền lập phiếu %s không đổi nút chuyển tiền nội bộ", async (duocLap) => {
+    choLap = duocLap;
+    mount("individual");
+    await screen.findByText("single-A");
+    expect(screen.getByRole("button", { name: "Chuyển tiền nội bộ" })).toBeTruthy();
+    expect(!!screen.queryByRole("button", { name: mobile ? /^Phiếu$/ : /^Thêm phiếu$/ })).toBe(duocLap);
+    if (!mobile) expect(!!screen.queryByRole("button", { name: "Import" })).toBe(duocLap);
+  });
+
   function switchMode(batch: boolean) {
     const tab = screen.getByRole(mobile ? "button" : "tab", { name: batch ? /Phiếu tổng/ : /Phiếu lẻ/ });
     if (mobile) fireEvent.click(tab);

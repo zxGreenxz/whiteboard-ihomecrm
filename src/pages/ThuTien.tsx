@@ -66,7 +66,7 @@ const ThuTien = () => {
   const { data: perms } = useMyPermissions();
   // Quyền chi tiết trang Thu tiền (fallback legacy: invoices.record_payment)
   const canRecordPayment = canUse(perms, 'thu_tien', 'collect');
-  const canTransfer = canUse(perms, 'income_expenses', 'view') && canUse(perms, 'income_expenses', 'create');
+  const canTransfer = canUse(perms, 'income_expenses', 'view');
   const canViewReport = canUse(perms, 'thu_tien', 'report');
   // Báo cáo Chu kỳ Thu → Bàn giao (self-view; quản lý xem của mình).
   const canCycleReport = canUse(perms, 'reports_finance', 'collection_cycle');

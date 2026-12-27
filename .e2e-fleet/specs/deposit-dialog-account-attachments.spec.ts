@@ -12,12 +12,9 @@ import { login, trackConsoleErrors } from './auth';
  * — nên đây là chỗ dễ nối nhầm nhất, và cũng là chỗ đã hở suốt ba tuần (ô thưởng
  * có sẵn trong dialog mà thực tế không ai chạm tới được).
  *
- * VÌ SAO CHẶN MẠNG THAY VÌ GHI THẬT: org DEMO hiện KHÔNG có `staff_assignments`
- * nào, nên `create_income_expense_v1` từ chối mọi phiếu với 42501 "Không có
- * quyền tạo phiếu thu/chi cho toà này" — bài sẽ đỏ vì dữ liệu DEMO thiếu quyền,
- * không phải vì mã sai. Vế server của hai hàm đã đo riêng bằng lời gọi RPC thật
- * với JWT demo.chunha, gồm cả ba ca từ chối (sổ quỹ không có quyền, ảnh sai kiểu,
- * chi trùng). Ở đây chỉ đo phần mà chỉ trình duyệt mới trả lời được.
+ * Chặn hai lệnh ghi để kiểm riêng dữ liệu form gửi đi, tránh mỗi lượt thử lại
+ * lập phiếu thật. Quyền tạo phiếu trên DEMO theo màn Phân quyền giống công ty
+ * khác. Các ca máy chủ kiểm sổ, ảnh sai kiểu và chi trùng chạy riêng bằng JWT.
  *
  * Ảnh 1×1 vẫn upload THẬT lên storage — đó là cách duy nhất biết
  * AttachmentUpload kịp trả URL về form trước lúc bấm Lưu.

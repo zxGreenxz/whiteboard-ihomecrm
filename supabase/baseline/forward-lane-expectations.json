@@ -389,6 +389,30 @@
       "tu": "20261224204938_mot_duong_thu_chi.sql",
       "thongDiep": "Thân hàm notify_push_family_v1 đã thay đổi",
       "why": "Khối đầu file ghim thân notify_push_family_v1 đang chạy trên production (f5ee2359…), bản do 20261224204938 vá từ 0bcdb5f5…. Trên bản dựng lại 20261224204938 dừng đúng kỳ vọng (xem entry của nó) nên hàm còn là bản trước đó và ghim dừng, chưa đổi gì. Đo từ Restore Drill run 52024488008 (head ed4171381, PR #789)."
+    },
+    "20261226134134_chan_huy_rieng_phieu_thu_da_bo_coc.sql": {
+      "kyVong": "cascade",
+      "tu": "20261225063443_thu_va_hoan_tien_hoa_don.sql",
+      "thongDiep": "Thân public.can_cancel_income_voucher_v1(uuid[]) không phải bản đã rà",
+      "why": "Diễn tập PostgreSQL 17 ngày 27/12/2026. Tệp 20261225063443 dừng theo sổ, nên thân can_cancel_income_voucher_v1 chưa có dấu c8c3e8d9… mà bước này yêu cầu. Đối chiếu dòng 203 của tệp cha. Giao dịch của tệp này đã lùi."
+    },
+    "20261227060001_collaboration_cashbook_permissions.sql": {
+      "kyVong": "cascade",
+      "tu": "20261224204938_mot_duong_thu_chi.sql",
+      "thongDiep": "Thiếu hàm hoặc thân hàm đã đổi: app_private.thu_chi_giu_so_v1(uuid,uuid,uuid)",
+      "why": "Diễn tập PostgreSQL 17 ngày 27/12/2026. Tệp 20261224204938 dừng theo sổ, nên thân thu_chi_giu_so_v1 chưa có dấu ef37e7a4… mà bước này yêu cầu. Đối chiếu dòng 146 của tệp cha. Giao dịch của tệp này đã lùi."
+    },
+    "20261227060002_authorize_voucher_creation_by_building.sql": {
+      "kyVong": "cascade",
+      "tu": "20261224204938_mot_duong_thu_chi.sql",
+      "thongDiep": "Thiếu hàm hoặc thân hàm đã đổi: public.ie_compat_insert_v2(jsonb,jsonb)",
+      "why": "Diễn tập PostgreSQL 17 ngày 27/12/2026. Tệp 20261224204938 dừng theo sổ, nên thân ie_compat_insert_v2 chưa có dấu 4ff38778… mà bước này yêu cầu. Đối chiếu dòng 1930 của tệp cha. Giao dịch của tệp này đã lùi."
+    },
+    "20261227060003_authorize_fee_vouchers_by_building.sql": {
+      "kyVong": "cascade",
+      "tu": "20261225064701_ngung_dung_so_quy.sql",
+      "thongDiep": "Thiếu hàm hoặc thân hàm đã đổi: public.pay_period_fee(uuid,text,numeric,text,text,date,text,text,uuid,jsonb,boolean)",
+      "why": "Diễn tập PostgreSQL 17 ngày 27/12/2026. Tệp 20261225064701 dừng theo sổ, nên thân pay_period_fee chưa có dấu b3441ecd… mà bước này yêu cầu. Đối chiếu dòng 234 của tệp cha. Giao dịch của tệp này đã lùi."
     }
   }
 }
