@@ -1,3 +1,4 @@
+import { DebtNotice, DepositNotices } from '../DebtNotice';
 import { transferRentPeriodNote } from '@/lib/roomTransferInvoiceRent';
 import {EntryFieldError} from './EntryFieldError';
 import { ArrowLeft, Loader2, RotateCcw } from 'lucide-react';
@@ -278,6 +279,11 @@ export function InvoiceEntryMobile(props: InvoiceEntryProps) {
                 <button type="button" className="ien-btn add" onClick={set.addExtra}>+ Thêm</button>
               </div>
               {extras.map(({ item, index, key }) => {
+                if (item.room_transfer_electric_charge_id) return (
+                  <div key={key} className="flex flex-wrap justify-between gap-2 p-2 text-sm">
+                    <span>{item.description}</span><strong>{item.unit_price.toLocaleString('vi-VN')} đ</strong>
+                  </div>
+                );
                 const kind: ExtraKind = item.type === 'RENT' ? 'OTHER' : item.type;
                 return (
                   <div key={key} className="ien-extra" data-extra-row>
@@ -323,6 +329,8 @@ export function InvoiceEntryMobile(props: InvoiceEntryProps) {
                   ))}
                 </ul>
               ) : null}
+              <DebtNotice rows={debt.priorRows ?? []} current={Math.max(0, totals.total - (current?.paid ?? 0))} />
+              <DepositNotices rows={debt.depositNotices} />
             </div>
           </>
         )}

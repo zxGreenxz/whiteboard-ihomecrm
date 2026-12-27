@@ -14,6 +14,36 @@ const ve = (props: Partial<Props>) => render(<InvoiceListTable invoices={[hoaDon
 const nutHoan = () => screen.queryAllByRole('button', { name: /Hoàn trả khách/ }).map((nut) => nut.getAttribute('aria-label'));
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
+it('cộng đến hết tháng của hợp đồng đang xem, kể cả tờ không có trong trang hiện tại', () => {
+  const invoice = { ...hoaDon('THANG-12', 3_967_000, 0, 'APPROVED'), contract_id: 'c', billing_month: '2026-12' };
+  const debt = (id: string, month: string, amount: number, contract = 'c') => ({
+    invoice_id: id, contract_id: contract, billing_month: month, outstanding: amount,
+    total_amount: amount, paid_amount: 0, deposit_remaining: 0,
+  });
+  const show = (contractDebts: Props['contractDebts']) => {
+    const view = ve({ invoices: [invoice], contractDebts,
+      columnVisibility: { con_no: true, no_cong_don: true } as Props['columnVisibility'] });
+    const values = [...view.container.querySelectorAll('tbody td')].slice(-2).map(td => td.textContent?.replace(/[^\d—]/g, ''));
+    view.unmount();
+    return values;
+  };
+  expect(show(undefined)).toEqual(['3967000', '3967000']);
+  expect(show(null)).toEqual(['3967000', '—']);
+  expect(show([
+    debt('THANG-11', '2026-11', 1_973_000), debt(invoice.id, '2026-12', 3_967_000),
+    debt('CHUA-DEN-KY', '2027-01', 300_000), debt('KHAC', '2026-11', 500_000, 'd'),
+  ])).toEqual(['3967000', '5940000']);
+});
+
+it.each([['DRAFT', '5940000'], ['CANCELLED', '0']])('nợ cộng dồn của hoá đơn %s', (status, expected) => {
+  const invoice = { ...hoaDon('i', 3_967_000, 0, status), contract_id: 'c', billing_month: '2026-12' };
+  const contractDebts = [{ invoice_id: 'old', contract_id: 'c', billing_month: '2026-11',
+    outstanding: 1_973_000, total_amount: 1_973_000, paid_amount: 0, deposit_remaining: 0 }];
+  const view = ve({ invoices: [invoice], contractDebts,
+    columnVisibility: { no_cong_don: true } as Props['columnVisibility'] });
+  expect(view.container.querySelector('tbody td:last-child')?.textContent?.replace(/[^\d—]/g, '')).toBe(expected);
+});
+
 it('nút Hoàn trả khách chỉ ở hoá đơn máy chủ nói còn dư, dù trạng thái đã là Đã thanh toán', () => {
   ve({ refundableIds: new Set(['DU']) });
   expect(nutHoan()).toEqual(['Hoàn trả khách, hoá đơn DU']);

@@ -7,7 +7,7 @@ import type { ContractTerminationInfo } from '@/hooks/contracts/useContractDetai
 import type { ReactNode } from 'react';
 
 const state = vi.hoisted(() => ({
-  contract: { data: { id: 'contract', contract_number: 'DEMO', status: 'TERMINATED', start_date: '2026-01-01', end_date: '2026-12-31', contract_customers: [], total_deposit: 2_000, deposit_paid: 2_000, deposit_remaining: 0 }, isLoading: false, isFetching: false, isError: false, error: null as unknown, refetch: vi.fn() },
+  contract: { data: { id: 'contract', room: { building_id: 'building', name: 'P01' }, contract_number: 'DEMO', status: 'TERMINATED', start_date: '2026-01-01', end_date: '2026-12-31', contract_customers: [], total_deposit: 2_000, deposit_paid: 2_000, deposit_remaining: 0 }, isLoading: false, isFetching: false, isError: false, error: null as unknown, refetch: vi.fn() },
   invoices: { data: [] as unknown[], isLoading: false, isFetching: false, isError: false },
   outstanding: { data: [] as { id: string; amount_due: number }[], isLoading: false, isFetching: false, isError: false },
   deposits: { data: [], isLoading: false, isFetching: false, isError: false },
@@ -15,7 +15,17 @@ const state = vi.hoisted(() => ({
   termination: { data: null as ContractTerminationInfo | null, isLoading: false, isFetching: false, isError: false },
   history: { data: [], isLoading: false, isFetching: false, isError: false },
 }));
-const viewport = vi.hoisted(() => ({ mobile: true }));
+vi.mock('@tanstack/react-query', async original => ({
+  ...await original<typeof import('@tanstack/react-query')>(), useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+}));
+vi.mock('@/hooks/useRoomTransferElectric', () => ({
+  useTransferCharges: () => ({ data: !viewport.showElectric ? [] : [{
+    id: 'charge', contract_id: 'contract', transfer_date: '2026-02-15', room_name: 'P02',
+    previous_reading: 1263, current_reading: 1399, unit_price: 3500, amount: 476000, invoiced: false,
+  }] }),
+  correctTransferReading: vi.fn(),
+}));
+const viewport = vi.hoisted(() => ({ mobile: true, showElectric: false }));
 vi.mock('@/hooks/use-mobile', () => ({ usePhoneViewport: () => viewport.mobile }));
 vi.mock('@/contexts/OrganizationContext', () => ({ useOrganization: () => ({ selectedOrganizationId: 'org-1' }) }));
 vi.mock('@/hooks/useContractCommissionFollowup', () => ({
@@ -60,6 +70,7 @@ vi.mock('@/components/contracts/DeleteContractDialog', () => ({ DeleteContractDi
 
 beforeEach(() => {
   viewport.mobile = true;
+  viewport.showElectric = false;
   state.contract.error = null;
   state.invoices.data = [];
   state.outstanding.data = [];
@@ -176,4 +187,13 @@ it('shows history read errors in its mobile tab without inventing an empty histo
  state.history.isError=true;
  show();fireEvent.click(screen.getByRole('button',{name:'Lịch sử'}));
  expect(screen.getByText('Chưa tải được lịch sử hợp đồng.')).toBeTruthy();
+});
+
+it.each([true, false])('hiện điện phòng cũ trong chi tiết, điện thoại = %s', mobile => {
+  viewport.mobile = mobile;
+  viewport.showElectric = true;
+  render(<MemoryRouter><ContractDetailView id="contract" onBack={() => {}} /></MemoryRouter>);
+  const card = screen.getByRole('region', { name: 'Điện phòng cũ' });
+  expect(card.textContent).toContain('P02');
+  expect(card.textContent).toContain('476.000 đ · Chờ lập hóa đơn');
 });

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
 import { useCollectionQuestion } from '@/hooks/useCollectionQuestion';
 import { CollectDrawer } from '../CollectDrawer';
+import type { ComponentProps } from 'react';
 import type { InvoiceWithRelations } from '@/types/invoice';
 
 const mocks = vi.hoisted(() => ({
@@ -18,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   credit: false,
   file: null as File | null,
   upload: vi.fn(),
+  realForm: false,
 }));
 
 vi.mock('@/hooks/useQuickCollect', () => ({
@@ -39,15 +41,18 @@ vi.mock('@/hooks/useUpdateInvoiceNote', () => ({ useUpdateInvoiceNote: () => ({ 
 vi.mock('@/hooks/useInvoices', () => ({ useInvoice: () => ({ data: undefined, isLoading: false, isError: false }) }));
 vi.mock('@/hooks/useMyPermissions', () => ({ useMyPermissions: () => ({ data: {} }) }));
 vi.mock('@/lib/permissionPages', () => ({ canUse: () => false }));
-vi.mock('@/lib/receiptUpload', () => ({ uploadReceiptToStorage: mocks.upload }));
+vi.mock('@/lib/receiptUpload', () => ({ uploadReceiptToStorage: mocks.upload, validateReceiptFile: () => null }));
+vi.mock('@/components/invoices/CustomerCreditRefund', () => ({ CustomerCreditRefund: () => null }));
+vi.mock('@/components/bank-reconcile/TransferStatus', () => ({ TransferStatus: () => null }));
 vi.mock('@/lib/paymentRecordRpc', () => ({ deriveInvoiceDepositDue: () => 0 }));
 vi.mock('../InvoiceDetailCard', () => ({ InvoiceDetailCard: () => null }));
 // Form thu báo một khoản thu hợp lệ 2.000 đ tiền mặt lên ngăn. Báo SAU một nhịp:
 // effect của con chạy trước effect "làm mới khi đổi hoá đơn" của ngăn cha.
-vi.mock('../CollectPayForm', async () => {
+vi.mock('../CollectPayForm', async original => {
   const { useEffect } = await import('react');
-  return {
-    CollectPayForm: ({ onChange }: { onChange: (state: unknown) => void }) => {
+  const { CollectPayForm: RealForm } = await original<typeof import('../CollectPayForm')>();
+  type FormProps = ComponentProps<typeof RealForm>;
+  const FixedForm = ({ onChange }: FormProps) => {
       useEffect(() => {
         const t = setTimeout(() => onChange({
           total: mocks.credit ? 40_000_000 : 2000,
@@ -66,8 +71,8 @@ vi.mock('../CollectPayForm', async () => {
         return () => clearTimeout(t);
       }, [onChange]);
       return null;
-    },
   };
+  return { CollectPayForm: (props: FormProps) => mocks.realForm ? <RealForm {...props} /> : <FixedForm {...props} /> };
 });
 
 /** Nút xanh "Thu …" khi form đã báo khoản thu hợp lệ. */
@@ -95,9 +100,53 @@ beforeEach(() => {
   mocks.blockTm = null;
   mocks.credit = false;
   mocks.file = null;
+  mocks.realForm = false;
   mocks.upload.mockReset();
   mocks.collect.mockResolvedValue({ ok: ['inv'], failures: [] });
   mocks.recent.mockResolvedValue([]);
+});
+
+it.each([true, false])('giữ ngày và ảnh khi máy khác thu 500.000, thu theo hợp đồng %s', async enabled => {
+  mocks.realForm = true;
+  vi.stubGlobal('URL', class extends URL {
+    static createObjectURL() { return 'blob:chung-tu'; }
+    static revokeObjectURL() {}
+  });
+  try {
+    const draw = (paid: number) => <CollectDrawer {...props}
+      invoice={{ ...invoice, contract_id: 'c', billing_month: '2026-12', paid_amount: paid, total_amount: 2_000_000 }}
+      contractDebts={enabled ? [{ contract_id: 'c', invoice_id: invoice.id, billing_month: '2026-12', total_amount: 2_000_000,
+        paid_amount: paid, outstanding: 2_000_000 - paid, deposit_remaining: 0 }] : undefined} />;
+    const view = render(draw(0));
+    fireEvent.change(screen.getByLabelText('Ngày thanh toán'), { target: { value: '2026-12-20' } });
+    fireEvent.change(view.container.querySelector('input[type=file]')!, { target: { files: [new File(['abc'], 'phieu.png', { type: 'image/png' })] } });
+    expect(screen.getByAltText('Ảnh chứng từ')).toBeTruthy();
+    view.rerender(draw(500_000));
+    expect((screen.getByLabelText('Ngày thanh toán') as HTMLInputElement).value).toBe('2026-12-20');
+    expect(screen.getByAltText('Ảnh chứng từ').getAttribute('src')).toBe('blob:chung-tu');
+    await waitFor(() => expect((screen.getByLabelText('Số tiền dòng 1') as HTMLInputElement).value).toBe(enabled ? '1.500.000' : '2.000.000'));
+    view.unmount();
+  } finally { vi.unstubAllGlobals(); }
+});
+
+it('đọc công nợ lỗi thì cho thử lại, tờ không gắn hợp đồng vẫn thu được', async () => {
+  const retry = vi.fn();
+  const view = render(<CollectDrawer {...props} invoice={{ ...invoice, contract_id: 'c' }} contractStatus="failed" retryContractDebts={retry} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Thử lại' }));
+  expect(retry).toHaveBeenCalledTimes(1);
+  view.rerender(<CollectDrawer {...props} contractStatus="failed" retryContractDebts={retry} />);
+  expect(screen.queryByText(/Chưa tải được công nợ/)).toBeNull();
+  expect(await nutThu()).toBeTruthy();
+});
+
+it('tờ tháng 12 phân biệt số nợ tới tháng đang xem với tổng mọi tháng', () => {
+  const debts = ['2026-11', '2026-12', '2027-01'].map((billing_month, index) => ({
+    contract_id: 'c', invoice_id: index === 1 ? invoice.id : String(index), billing_month,
+    total_amount: (index + 1) * 1_000_000, paid_amount: 0, outstanding: (index + 1) * 1_000_000, deposit_remaining: 0,
+  }));
+  render(<CollectDrawer {...props} invoice={{ ...invoice, contract_id: 'c', billing_month: '2026-12', total_amount: 2_000_000 }} contractDebts={debts} />);
+  expect(screen.getByText('Nợ đến hết tháng 12').nextElementSibling?.textContent).toBe('3.000.000 đ');
+  expect(screen.getByText(/Tổng mọi tháng 6.000.000 đ/)).toBeTruthy();
 });
 
 describe('CollectDrawer — thu trùng', () => {

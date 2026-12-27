@@ -155,7 +155,10 @@ function VoucherRow({ v, mode, periodMonth, bookCodes, layout }: {
   const lines = v.lines ?? [];
   const income = v.type === 'INCOME';
   // khoản thu không còn ghi ngày phiếu ⇒ bỏ "tính theo kỳ tháng …" (chủ nhắn 26/10/2026)
+  const billed = income && v.parts && !(mode === 'public' && v.restricted) ? v.invoice?.billing_month?.slice(0, 7) : null;
   const note = [
+    billed && /^\d{4}-(0[1-9]|1[0-2])$/.test(billed) && billed !== periodMonth.slice(0, 7)
+      ? `Thu nợ tháng ${Number(billed.slice(5))}` : '',
     voucherRowNote(v, GROUP_OF[v.type][v.side], mode, periodMonth, { skipPeriod: income }).replace(/^ · /, ''),
     v.parts ? invoicePartialNote(v.parts, v.amount) : '',
   ].filter(Boolean).join(' · ');

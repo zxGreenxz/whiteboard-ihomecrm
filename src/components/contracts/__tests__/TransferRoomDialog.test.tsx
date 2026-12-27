@@ -6,9 +6,11 @@ import { TransferRoomDialog } from '../TransferRoomDialog';
 import { assetLine, handoverRecord, handoverState, resetHandoverState } from './assetHandoversFixture';
 
 const h = vi.hoisted(() => ({
-  history: vi.fn(), rooms: vi.fn(), quote: vi.fn(), mutate: vi.fn(), refetch: vi.fn(), close: vi.fn(), pending: false,
+  history: vi.fn(), meters: vi.fn(), rooms: vi.fn(), quote: vi.fn(), mutate: vi.fn(), refetch: vi.fn(), close: vi.fn(), pending: false,
 }));
 vi.mock('@/hooks/contracts/useContractDetailData', () => ({ useContractHistory: h.history }));
+vi.mock('@/hooks/useBuildingServices', () => ({ useBuildingServices: () => ({data: []}) }));
+vi.mock('@/hooks/useRoomTransferElectric', () => ({useTransferMeters: h.meters}));
 vi.mock('@/hooks/useContractOperations', () => ({
   useTransferRoom: () => ({ mutate: h.mutate, isPending: h.pending }),
 }));
@@ -42,6 +44,7 @@ const quote = { period_start: '2026-10-01', period_end: '2026-10-31', old_days: 
   period_rent: 230, billed_rent: 250, rent_delta: -20, invoice_id: id(25), invoice_status: 'APPROVED', quote_key: 'cccccccccccccccccccccccccccccccc' };
 beforeEach(() => {
   vi.clearAllMocks(); h.history.mockReturnValue({ data: [] }); h.pending = false; loadRooms(); resetHandoverState();
+  h.meters.mockReturnValue({data: []});
   h.quote.mockImplementation(input => ({ data: input ? quote : undefined, isError: false, refetch: h.refetch }));
 });
 afterEach(cleanup);
@@ -342,4 +345,48 @@ describe('tài sản khi chuyển phòng', () => {
     fireEvent.click(submit());
     await waitFor(() => expect(h.mutate).toHaveBeenCalledTimes(1));
   });
+});
+
+it('dừng ở ô thiếu số, chặn số giảm, hiện tiền theo phòng cũ và gửi chỉ số, đơn giá', async () => {
+  h.meters.mockReturnValue({data: [{meter_id:id(6),meter_name:'Đồng hồ A',previous_reading:1263,reading_id:id(7),unit_price:3500,qr:false}]});
+  render(dialog()); chooseRoom(); enterReason();
+  const input=screen.getByLabelText('Số cuối ngày chuyển');
+  fireEvent.click(submit());
+  await waitFor(()=>expect(document.activeElement).toBe(input));
+  fireEvent.change(input,{target:{value:'1200'}});
+  fireEvent.click(submit());
+  await screen.findByText(/Số cuối phải từ/);
+  expect(h.mutate).not.toHaveBeenCalled();
+  fireEvent.change(input,{target:{value:'1399'}});
+  expect(screen.getByText(/Tạm tính 476.000/)).toBeTruthy();
+  fireEvent.click(submit());
+  await waitFor(()=>expect(h.mutate).toHaveBeenCalledTimes(1));
+  expect(h.mutate.mock.calls[0][0].electric).toEqual([{meter_id:id(6),reading_id:id(7),previous_reading:1263,current_reading:1399,unit_price:3500}]);
+});
+
+it('đồng hồ QR chỉ dẫn sang Ghi chỉ số và chặn số gõ tay', async () => {
+  h.meters.mockReturnValue({data: [{meter_id:id(6),meter_name:'QR',previous_reading:1263,reading_id:id(7),unit_price:3500,qr:true}]});
+  render(dialog()); chooseRoom(); enterReason();
+  expect(screen.getByText(/chốt bằng ảnh ở Ghi chỉ số/)).toBeTruthy();
+  await act(async()=>fireEvent.click(submit()));
+  expect(h.mutate).not.toHaveBeenCalled();
+});
+
+it('máy chủ cũ không có truy vấn đồng hồ, chuyển theo v2', async () => {
+  h.meters.mockReturnValue({data: null});
+  render(dialog()); chooseRoom(); enterReason();
+  expect(screen.queryByRole('region', { name: 'Điện phòng cũ' })).toBeNull();
+  fireEvent.click(submit());
+  await waitFor(() => expect(h.mutate).toHaveBeenCalledTimes(1));
+  expect(h.mutate.mock.calls[0][0].electric).toBeUndefined();
+});
+
+it('dùng giá riêng từ máy chủ kể cả khi mở hợp đồng rút gọn', async () => {
+  h.meters.mockReturnValue({ data: [{meter_id:id(6),meter_name:'Điện',previous_reading:1200,reading_id:id(7),unit_price:3900,qr:false}] });
+  render(dialog()); chooseRoom(); enterReason();
+  fireEvent.change(screen.getByLabelText('Số cuối ngày chuyển'), {target:{value:'1300'}});
+  expect(screen.getByText(/Tạm tính 390.000/)).toBeTruthy();
+  fireEvent.click(submit());
+  await waitFor(() => expect(h.mutate).toHaveBeenCalledTimes(1));
+  expect(h.mutate.mock.calls[0][0].electric[0].unit_price).toBe(3900);
 });

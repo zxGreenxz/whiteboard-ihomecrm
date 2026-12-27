@@ -26,6 +26,22 @@ describe('thu tiền vào kỳ đã chốt', () => {
 
 // Trigger app_private.pin_invoice_collection_manifest_v2 (migration 20261112120719) — nguyên văn máy chủ.
 const mismatch={code:'55000',message:'Phân bổ kế toán chưa khớp hóa đơn; cần đối soát bằng điều chỉnh hóa đơn trước khi thu tiền',hint:'INVOICE_COMPONENT_MISMATCH',details:null};
+it.each([
+  ['contract_balance_changed', 'Công nợ vừa đổi, tải lại.'],
+  ['contract_payment_duplicate', 'Trùng hợp đồng, ngày và số tiền. Xác minh giao dịch khác trước khi thu.'],
+  ['contract_receipt_order', 'Huỷ lần thu mới hơn PT-12 trước.'],
+  ['contract_receipt_method', 'Không đổi sổ riêng một phần. Kiểm tra và huỷ cả đợt nếu cần.'],
+])('giữ nguyên câu có chỉ dẫn của máy chủ %s', (rule, message) => {
+  const error = { code: 'PT409', hint: 'job_rule:' + rule, message };
+  expect(collectionFailureMessage(error)).toBe(message);
+  expect(quickCollectFailureMessage(error)).toBe(message);
+  if (rule === 'contract_receipt_method' || rule === 'contract_receipt_order') {
+    const action = rule === 'contract_receipt_method' ? 'đổi hình thức thu' : 'huỷ phiếu';
+    expect(voucherFailureMessage(error, action)).toBe(message);
+    expect(voucherFailureMessage({ code: 'PT409', message }, action)).not.toContain(message);
+  }
+});
+
 describe('thu tiền bị chặn vì cơ cấu hoá đơn không khớp (55000 INVOICE_COMPONENT_MISMATCH)',()=>{
  it.each([
   ['lỗi máy chủ đầy đủ',mismatch],

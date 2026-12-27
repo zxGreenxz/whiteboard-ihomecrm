@@ -162,6 +162,10 @@ test.beforeEach(async ({ page }) => {
     if (url.origin === base && rpc) {
       expect(request.method()).toBe('POST');
       const body = request.postDataJSON() as Record<string, unknown>;
+      if (rpc === 'room_transfer_electric_charges_v1') {
+        expect(body).toStrictEqual({ p_building_id: BUILDING_ID, p_contract_id: CONTRACT_ID });
+        return route.fulfill({ json: [] });
+      }
       expect(body.p_organization_id).toBe(ORG_ID);
       if (rpc === 'confirm_contract_return_v2') {
         if (body.p_initial_kind === 'EARLY_RETURN') expect(body.p_early_terms).toEqual({ early_reason: 'LANDLORD_AGREEMENT' });

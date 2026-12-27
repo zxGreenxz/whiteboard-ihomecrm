@@ -184,6 +184,7 @@ export function useMonthMeters(organizationId: string, buildingIds: readonly str
           .eq('organization_id', organizationId)
           .in('building_id', ids)
           .eq('settlement_month', month)
+          .or('reading_code.is.null,and(reading_code.not.like.CPH*,reading_code.not.like.TLY*)')
           .is('deleted_at', null)
           .order('id', { ascending: true })
           .range(first, last), { label: 'bang-chinh.chi-so' }),

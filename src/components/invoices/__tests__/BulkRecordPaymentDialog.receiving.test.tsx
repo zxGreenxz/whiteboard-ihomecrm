@@ -3,12 +3,15 @@
 // nhận do máy chủ cho phép; hình thức chưa có sổ ⇒ chặn; phòng vừa được thu cùng
 // số tiền trong 30 phút ⇒ hỏi lại trước khi ghi.
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import BulkRecordPaymentDialog from '../BulkRecordPaymentDialog';
 
 const mocks = vi.hoisted(() => ({
   rowCount: 1,
   ghi: vi.fn(),
+  rpc: vi.fn(),
+  from: vi.fn(),
   toast: vi.fn(),
   recent: vi.fn(),
   soNhan: {
@@ -33,16 +36,8 @@ vi.mock('@/hooks/useClipboardImagePaste', () => ({ useClipboardImagePaste: () =>
 vi.mock('@/hooks/useInvoices', () => ({ useInvoice: () => ({ data: undefined }) }));
 vi.mock('../EditInvoiceDialog', () => ({ default: () => null }));
 vi.mock('../PaymentsSummaryDialog', () => ({ default: () => null }));
-vi.mock('@/lib/authSession', () => ({ getSessionUser: vi.fn() }));
-vi.mock('@/integrations/supabase/client', () => ({ supabase: { from: () => {
-  const rows = Array.from({ length: mocks.rowCount }, (_, index) => ({
-    id: index ? 'invoice' + index : 'invoice', invoice_number: 'DEMO-00' + (index+1), room_id: 'room' + index,
-    room: { name: 'P' + (101 + index) }, status: 'APPROVED', contract: { id: 'ct' + index },
-    total_amount: 1000000, paid_amount: 0, remaining_amount: 1000000,
-  }));
-  const builder = { select: () => builder, eq: () => builder, in: () => builder, gt: () => builder, is: async () => ({ data: rows, error: null }) };
-  return builder;
-} } }));
+vi.mock('@/lib/authSession', () => ({ getSessionUser: async () => ({ id: 'collector' }) }));
+vi.mock('@/integrations/supabase/client', () => ({ supabase: { rpc: mocks.rpc, from: mocks.from } }));
 vi.mock('@/components/ui/select', async importOriginal => {
   const actual = await importOriginal<typeof import('@/components/ui/select')>();
   return { ...actual, SelectContent: (props: React.ComponentProps<typeof actual.SelectContent>) => <actual.SelectContent {...props} position="item-aligned" /> };
@@ -52,6 +47,16 @@ afterEach(cleanup);
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.rowCount = 1;
+  mocks.rpc.mockReset();
+  mocks.from.mockImplementation(() => {
+    const rows = Array.from({ length: mocks.rowCount }, (_, index) => ({
+      id: index ? 'invoice' + index : 'invoice', invoice_number: 'DEMO-00' + (index+1), room_id: 'room' + index,
+      room: { name: 'P' + (101 + index) }, status: 'APPROVED', contract: { id: 'ct' + index },
+      total_amount: 1000000, paid_amount: 0, remaining_amount: 1000000,
+    }));
+    const builder = { select: () => builder, eq: () => builder, in: () => builder, gt: () => builder, is: async () => ({ data: rows, error: null }) };
+    return builder;
+  });
   mocks.soNhan.personalCashBook = { id: 'hiep-thu', name: 'Hiệp Thu' };
   mocks.soNhan.TK = [];
   mocks.soNhan.TT = [];
@@ -160,4 +165,68 @@ it('D08 kiểm tra khoản thu gần đây lỗi: giữ số tiền, không mờ
   fireEvent.click(screen.getByRole('button', { name: /Ghi nhận 1 thanh toán/ }));
   await waitFor(()=>expect(mocks.ghi).toHaveBeenCalledOnce());
   expect(mocks.recent).toHaveBeenCalledTimes(2);
+});
+
+it('BẬT, gộp từng hợp đồng, gửi đúng kế hoạch và tiếp tục các dòng khác khi một dòng bị từ chối', async () => {
+  // Chạy cả hook ghi thật tới biên RPC, kể cả bước tách lỗi theo dòng.
+  const { useBulkRecordPayment } = await vi.importActual<typeof import('@/hooks/useBulkRecordPayment')>('@/hooks/useBulkRecordPayment');
+  const client = new QueryClient({ defaultOptions: { mutations: { retry: false, gcTime: 0 } } });
+  const { result } = renderHook(() => useBulkRecordPayment(), {
+    wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+  });
+  mocks.ghi.mockImplementationOnce(result.current.mutateAsync);
+  const invoice = (id: string, room: string, contract_id: string | null) => ({
+    id, contract_id, room: { name: room }, room_id: room, invoice_number: id, organization_id: 'org',
+    status: 'APPROVED', total_amount: 900_000, paid_amount: 0, remaining_amount: 900_000, invoice_items: [],
+  });
+  const rows = [
+    invoice('a', 'P101', 'A'), invoice('a2', 'P101', 'A'), invoice('b', 'P102', 'B'),
+    invoice('single', 'P103', null), invoice('settled', 'P104', 'C'),
+  ];
+  const due = (contract_id: string, invoice_id: string, billing_month: string, outstanding: number) => ({
+    contract_id, invoice_id, billing_month, outstanding, total_amount: outstanding, paid_amount: 0, deposit_remaining: 0,
+  });
+  mocks.from.mockImplementation((table: string) => {
+    if (table === 'accounts') return { select: () => ({ in: async () => ({ data: [{ id: 'hiep-thu', is_virtual: false }] }) }) };
+    let id: string;
+    const builder = {
+      select: () => builder, eq: (field: string, value: string) => { if (field === 'id') id = value; return builder; },
+      in: () => builder, gt: () => builder, is: async () => ({ data: rows }),
+      single: async () => ({ data: rows.find(row => row.id === id) }),
+    };
+    return builder;
+  });
+  mocks.rpc.mockImplementation(async (name: string, args?: { p_invoice_id: string }) => {
+    if (name === 'get_contract_collection_flags_v1') return { data: [{ organization_id: 'org', enabled: true }] };
+    if (name === 'contract_collection_debts_v1') return { data: [
+      due('A', 'prior', '2026-11', 320_000), due('A', 'a', '2026-12', 900_000),
+      due('B', 'b', '2026-12', 900_000), due('A', 'a2', '2026-12', 900_000),
+    ] };
+    if (name === 'contract_receipt_status_v1') return { data: { duplicate: false } };
+    if (name !== 'record_invoice_collection_v5' || !args) throw new Error(name);
+    if (args.p_invoice_id === 'a') return { error: { code: 'PT409', message: 'Công nợ vừa đổi, tải lại.', hint: 'job_rule:contract_balance_changed' } };
+    return { data: {
+      collection_id: 'receipt-' + args.p_invoice_id, invoice_id: args.p_invoice_id, applied_amount: 900_000,
+      tenders: [], invoice: { id: args.p_invoice_id, remaining_amount: 0 },
+    } };
+  });
+
+  await nhapTien('TM', '1.220.000');
+  expect(screen.getAllByText('P101')).toHaveLength(1);
+  expect(screen.queryByText('P104')).toBeNull();
+  for (const room of ['P102', 'P103']) {
+    const row = screen.getByText(room).closest('tr')!;
+    fireEvent.change(within(row).getAllByRole('textbox')[0], { target: { value: '900000' } });
+  }
+  fireEvent.click(screen.getByRole('button', { name: /Ghi nhận 3 thanh toán/ }));
+  expect(await screen.findByText(/• P101:/)).toBeTruthy();
+  const calls = mocks.rpc.mock.calls.filter(([name]) => name === 'record_invoice_collection_v5').map(([, args]) => args);
+  expect(calls.map(call => call.p_invoice_id)).toEqual(['a', 'b', 'single']);
+  expect(calls[0].p_tenders[0].contract_plan).toEqual([
+    ['prior', 320_000, 0, 320_000], ['a', 900_000, 0, 900_000], ['a2', 900_000, 0, 900_000],
+  ]);
+  expect(calls[1].p_tenders[0].contract_plan).toEqual([['b', 900_000, 0, 900_000]]);
+  expect(calls[2].p_tenders[0]).not.toHaveProperty('contract_plan');
+  await expect(mocks.ghi.mock.results[0].value).resolves.toMatchObject({ ok: ['b', 'single'], failures: [{ invoice_id: 'a' }] });
+  expect(screen.getByRole('button', { name: /Ghi nhận 1 thanh toán/ })).toBeTruthy();
 });

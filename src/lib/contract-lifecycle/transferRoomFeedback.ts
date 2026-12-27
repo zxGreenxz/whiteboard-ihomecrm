@@ -19,6 +19,9 @@ export function transferRoomFeedback(error: unknown) {
     financial: true,
     rules: [
       ...unavailableRules,
+      { code: '55000', message: /^Đồng hồ dùng QR/, description: 'Đồng hồ dùng QR, cần chốt bằng ảnh ở Ghi chỉ số.' },
+      { code: '22023', message: /^(Chuyển phòng trên web|Nhập số cuối|Cần nhập số điện|Số cuối phải|Thiếu đơn giá|Đơn giá điện)/, description: 'Kiểm tra số cuối và đơn giá điện của phòng cũ.' },
+      { code: 'PT409', message: /^(Danh sách đồng hồ|Số đầu đã thay đổi)/, description: 'Mở lại hộp chuyển phòng để kiểm tra chỉ số mới nhất và ngày chuyển.' },
       { code: '55000', message: /^Hóa đơn còn thu cọc vượt số thiếu theo mức cọc mới/, description: 'Hóa đơn còn thu cọc vượt số thiếu theo mức cọc mới. Hãy điều chỉnh hóa đơn trước khi chuyển phòng.' },
       { code: 'PT409', message: /^Số cọc hoặc hóa đơn đã thay đổi/, description: 'Số cọc hoặc hóa đơn vừa thay đổi. Kiểm tra lại bản tính mới trước khi xác nhận.' },
       { code: '55000', message: /^(Giá thuê đổi giữa hai lần chuyển|Thiếu giá thuê lịch sử)/, description: 'Cần đối chiếu giá thuê của các lần chuyển trước trong kỳ hóa đơn này.' },

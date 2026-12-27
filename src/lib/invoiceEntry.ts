@@ -18,6 +18,7 @@ export type EntryItemType = 'RENT' | 'SERVICE' | 'PENALTY' | 'DISCOUNT' | 'OTHER
 export type EntryAccountingClass = 'REVENUE' | 'DEPOSIT' | 'NON_PNL';
 
 export interface EntryCustomItem {
+  room_transfer_electric_charge_id?: string;
   /** id dòng đã lưu (luồng điều chỉnh) — null/undefined là dòng mới. */
   id?: string | null;
   type: EntryItemType;
@@ -31,6 +32,7 @@ export interface EntryCustomItem {
 }
 
 export const entryCustomItemSchema = z.object({
+  room_transfer_electric_charge_id: z.string().guid().optional(),
   id: z.string().nullable().optional(),
   type: z.enum(['RENT', 'SERVICE', 'PENALTY', 'DISCOUNT', 'OTHER']),
   accounting_class: z.enum(['REVENUE', 'DEPOSIT', 'NON_PNL']).optional(),
@@ -361,6 +363,7 @@ export function buildInvoiceItems(
   }));
   for (const ci of v.custom_items ?? []) {
     items.push({
+      ...(ci.room_transfer_electric_charge_id ? {room_transfer_electric_charge_id: ci.room_transfer_electric_charge_id} : {}),
       service_id: ci.service_id || null,
       type: ci.type,
       accounting_class: ci.accounting_class,

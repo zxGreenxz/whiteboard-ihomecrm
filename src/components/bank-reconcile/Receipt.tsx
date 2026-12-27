@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type ReactElement } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ReconcileBoundary } from './ReconcileBoundary';
+import { ContractReceipt } from './ContractReceipt';
 import { Button } from '@/components/ui/button';
 import { bank, BankError, type DetailLine } from '@/lib/bank-reconcile/service';
 import { errorMessage, matchText, messages, paymentText } from '@/lib/bank-reconcile/messages';
-import { ledgerRoot, limited, useDenied, useBankEnabled, type Scope } from '@/lib/bank-reconcile/queries';
+import { ledgerRoot, limited, useDenied, useBankFlags, type Scope } from '@/lib/bank-reconcile/queries';
 import type { SavedCollection } from '@/lib/bank-reconcile/collection';
 
 type Props = { scope: Scope; rows: SavedCollection[]; close: () => void };
@@ -16,20 +17,23 @@ export default function Receipt(props: Props): ReactElement | null {
 
 function SavedReceipt({ scope, rows, close }: Props) {
   const denied = useDenied(scope);
-  const flag = useBankEnabled(scope);
+  const hasNotice = rows.some(row => 'notice' in row);
+  const flag = useBankFlags(scope, rows.some(row => 'invoiceId' in row));
   const client = useQueryClient();
   const [results, setResults] = useState<Record<string, Result>>({});
   const [claims, setClaims] = useState<Record<string, string>>({});
   const [refresh, setRefresh] = useState(0);
-  const enabled = flag.data === true && !flag.isError;
+  const enabled = flag.data?.enabled === true && !flag.isError;
   useEffect(() => {
-    if (flag.data === false || flag.isError) close();
-  }, [flag.data, flag.isError, close]);
+    if (!hasNotice && (flag.data?.enabled === false || flag.isError)) close();
+  }, [flag.data, flag.isError, close, hasNotice]);
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
     const { signal } = controller;
-    for (const { invoiceId, collectionId } of rows) {
+    for (const row of rows) {
+      if ('notice' in row) continue;
+      const { invoiceId, collectionId } = row;
       void limited(signal, () => bank.detail(scope.org, { invoiceId, collectionId }, signal))
         .catch((error): Result => {
           if (!signal.aborted) denied(error);
@@ -46,14 +50,18 @@ function SavedReceipt({ scope, rows, close }: Props) {
     ['used', 'review', 'review_held'].includes(match.state) ||
     (match.state === 'suggested' && canConfirm && voucherId &&
       match.candidates.filter(c => c.selectable && c.txId && c.version).length === 1);
-  if (!enabled || !Object.values(results).some(r => r.lines.some(actionable))) return null;
-  return <aside aria-label="Đã lưu phiếu thu" className="fixed right-2 top-[max(0.5rem,env(safe-area-inset-top))] z-40 max-h-[32dvh] w-[min(24rem,calc(100vw-1rem))] space-y-2 overflow-auto rounded-xl border bg-background p-3 shadow-lg sm:right-5 sm:top-5 sm:max-h-[50dvh]">
+  const showMatches = enabled && Object.values(results).some(r => r.lines.some(actionable));
+  if (!hasNotice && !showMatches) return null;
+  return <aside aria-label="Đã lưu phiếu thu" className={`fixed right-2 top-[max(0.5rem,env(safe-area-inset-top))] z-40 w-[min(24rem,calc(100vw-1rem))] space-y-2 overflow-auto rounded-xl border bg-background p-3 shadow-lg sm:right-5 sm:top-5 sm:max-h-[50dvh] ${hasNotice ? 'max-h-[60dvh]' : 'max-h-[32dvh]'}`}>
       <div className="flex items-center justify-between gap-2">
         <strong className="text-sm">Đã lưu phiếu thu</strong>
         <Button variant="ghost" className="min-h-11 text-muted-foreground" onClick={close}>Đóng</Button>
       </div>
-      <p className="text-xs">Ghép không đổi trạng thái phiếu, sổ quỹ hay công nợ.</p>
+      {showMatches && <p className="text-xs">Ghép không đổi trạng thái phiếu, sổ quỹ hay công nợ.</p>}
       {rows.map(row => {
+        if ('notice' in row) return <ContractReceipt key={row.collectionId} org={scope.org}
+          notice={row.notice} recovered={row.recovered} />;
+        if (!showMatches) return null;
         const result = results[row.collectionId];
         const lines = result?.lines.filter(actionable);
         if (!lines?.length) return null;

@@ -38,6 +38,9 @@ interface RelatedVoucher {
 
 interface Props {
   lossControl?: React.ReactNode;
+  outstandingDue?: number;
+  previousDebtNotice?: React.ReactNode;
+  hasPriorDebt?: boolean;
   closedLoss?: boolean;
   invoice: InvoiceWithRelations;
   relatedVouchers: RelatedVoucher[];
@@ -95,6 +98,9 @@ const voucherAmount = (v: RelatedVoucher): number =>
  */
 export function InvoiceDetailMobile({
   lossControl,
+  outstandingDue,
+  previousDebtNotice,
+  hasPriorDebt,
   closedLoss,
   invoice,
   relatedVouchers,
@@ -152,7 +158,7 @@ export function InvoiceDetailMobile({
 
   const total = invoice.total_amount || 0;
   const paid = invoice.paid_amount || 0;
-  const outstanding = closedLoss || invoice.status === "CANCELLED" ? 0 : total - paid;
+  const outstanding = closedLoss || invoice.status === "CANCELLED" ? 0 : outstandingDue ?? total - paid;
   const totalReceived = relatedVouchers
     .filter((v) => v.type === "INCOME")
     .reduce((s, v) => s + voucherAmount(v), 0);
@@ -454,8 +460,9 @@ export function InvoiceDetailMobile({
                   </b>
                 </div>
               </div>
+              {previousDebtNotice}
 
-              {(thuVuot || invoice.status === "PAID") && (
+              {(thuVuot || (!hasPriorDebt && invoice.status === "PAID")) && (
                 <div className={"inv-alert " + (thuVuot?.conViec ? "bad" : "ok")}>
                   {thuVuot?.conViec ? <AlertCircle size={15} /> : <CheckCircle size={15} />}
                   {thuVuot?.cau ?? "Hoá đơn đã được thanh toán đầy đủ"}

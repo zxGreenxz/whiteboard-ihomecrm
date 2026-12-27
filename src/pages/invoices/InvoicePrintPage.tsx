@@ -1,6 +1,9 @@
 import {invoiceForPrint,invoicePrintItemLabel} from '@/lib/invoicePrintRead';
 import { Button } from "@/components/ui/button";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+import { useContractDebts } from '@/hooks/useContractDebts';
+import { debtForInvoice, previousMonths } from '@/lib/contractCollection';
+import { DebtNotice } from '@/components/invoices/DebtNotice';
 import { useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { supabase } from "@/integrations/supabase/client";
@@ -44,18 +47,30 @@ export const useInvoiceForPrint = (id: string | undefined) =>
 const InvoicePrintPage = () => {
   const { id } = useParams<{ id: string }>();
   const { data: inv, isLoading, isError, refetch } = useInvoiceForPrint(id);
+  const debts = useContractDebts(inv?.organization_id, [inv?.contract_id]);
+  const checking = debts.loading || debts.refreshing;
+  const debtError = debts.failed || debts.refreshFailed;
+  const printed = useRef<string | null>(null);
 
   useEffect(() => {
-    if (inv && !isError) {
-      const t = setTimeout(() => window.print(), 500);
+    if (inv && !isError && !checking && !debtError && printed.current !== inv.id) {
+      const t = setTimeout(() => {
+        printed.current = inv.id;
+        window.print();
+      }, 500);
       return () => clearTimeout(t);
     }
-  }, [inv,isError]);
+  }, [inv, isError, checking, debtError]);
 
   // Chờ: khối xám trên màn, KHÔNG in ra giấy (print:hidden); hộp in chỉ tự mở khi đã có hoá đơn.
   if (isLoading) return <div className="mx-auto max-w-[720px] p-8 print:hidden"><LoadingState label="hoá đơn để in" variant="detail" rows={8} onRetry={() => void refetch()} /></div>;
   if (isError) return <div role="alert" className="p-8 text-center">Chưa tải được hóa đơn để in. Không in khi dữ liệu chưa được xác nhận.<Button variant="outline" onClick={()=>void refetch()}>Tải lại</Button></div>;
   if (!inv) return <div className="p-8 text-center text-red-600">Không tìm thấy hoá đơn</div>;
+  if (debtError) return <div role="alert" className="p-8 text-center print:hidden">
+    Chưa tải được nợ các tháng trước.
+    <Button variant="outline" onClick={() => void debts.retry()}>Thử lại</Button>
+  </div>;
+  if (checking) return <div className="p-8 print:hidden" role="status">Đang kiểm tra nợ các tháng trước…</div>;
 
   const items = inv.invoice_items.slice().sort(
     (a, b) => (a.sort_order ?? 0) - (b.sort_order ?? 0)
@@ -63,7 +78,8 @@ const InvoicePrintPage = () => {
   // Hợp đồng hiện hành để khách ở contract_customers (tenant_id = NULL); tenant chỉ còn ở hợp đồng đời cũ.
   const linked = inv.contract?.contract_customers ?? [];
   const tenant = (linked.find((c) => c.is_representative) ?? linked[0])?.customer ?? inv.contract?.tenant;
-  const remaining = inv.total_amount - inv.paid_amount;
+  const remaining = debtForInvoice(debts.rows, inv.id, inv.status ?? '', inv.total_amount - inv.paid_amount);
+  const prior = previousMonths(debts.rows ?? [], inv.billing_month);
 
   return (
     <div className="bg-white text-black min-h-screen">
@@ -201,6 +217,7 @@ const InvoicePrintPage = () => {
           <div className="total"><span>CÒN PHẢI THU:</span><span>{formatVND(remaining)}</span></div>
         </div>
 
+        <DebtNotice rows={prior} current={Math.max(0, remaining)} />
         <div className="signatures">
           <div>
             <b>Khách hàng</b>

@@ -1,3 +1,6 @@
+import { canRoundContract, contractSnapshot, contractTender, depositDue as contractDeposit, totalDue, type ContractDebt } from '@/lib/contractCollection';
+import { contractDuplicate } from '@/lib/contractCollectionRpc';
+import { ContractAllocation } from './ContractAllocation';
 import { RecoveredPicker } from '@/components/PhotoRecovery';
 import { useCollectionQuestion } from '@/hooks/useCollectionQuestion';
 import { focusFirstError } from '@/lib/formErrors';
@@ -72,6 +75,9 @@ import { InlineSkeleton } from '@/components/loading/LoadingState';
 interface RecordPaymentDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  debts?: ContractDebt[];
+  debtIssue?: string;
+  retryDebts?: () => void;
   invoice: InvoiceWithRelations | null;
 }
 
@@ -108,7 +114,7 @@ const loiDoc = (error: unknown, fallback: string): string => {
   return typeof msg === 'string' && msg.trim() ? msg.replace(/^\[[A-Z_]+\]\s*/, '') : fallback;
 };
 
-const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialogProps) => {
+const RecordPaymentDialog = ({ open, onOpenChange, invoice, debts, debtIssue, retryDebts }: RecordPaymentDialogProps) => {
   const recordMutation = useRecordPaymentRPC();
   const { data: accounts = [] } = useAccounts();
   const { data: currentUser } = useAuth();
@@ -192,7 +198,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
     0,
   );
 
-  const outstandingAmount = invoice
+  const outstandingAmount = debts ? totalDue(debts) : invoice
     ? Math.max((invoice.total_amount || 0) - (invoice.paid_amount || 0), 0)
     : 0;
 
@@ -229,12 +235,19 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
   const accountIdForMethod = (method: PaymentMethod): string =>
     defaultReceivingBookId(receivingData, method) ?? '';
 
-  // Auto-fill số tiền của dòng đầu = outstanding khi mở dialog
+  // Lần đọc lại chỉ được thay số mặc định. Giữ cả số gõ tay lẫn cách chia tiền.
+  const defaultPayment = useRef<{ id: string; amount: number } | null>(null);
+  const invoiceId = invoice?.id;
   useEffect(() => {
-    if (invoice && outstandingAmount > 0) {
+    const before = defaultPayment.current;
+    defaultPayment.current = open && invoiceId ? { id: invoiceId, amount: outstandingAmount } : null;
+    if (!open || !invoiceId || outstandingAmount <= 0 || reconcileRequired) return;
+    const lines = getValues('payment_lines');
+    if (before?.id !== invoiceId ||
+      (before.amount !== outstandingAmount && lines.length === 1 && lines[0].amount === before.amount)) {
       setValue('payment_lines.0.amount', outstandingAmount);
     }
-  }, [invoice, outstandingAmount, setValue]);
+  }, [open, invoiceId, outstandingAmount, reconcileRequired, getValues, setValue]);
 
   // Mỗi dòng luôn trỏ vào một sổ TRONG danh sách của hình thức của nó: danh sách
   // nạp xong (hoặc đổi) thì dòng mang sổ không hợp lệ kéo về sổ mặc định; hình
@@ -430,7 +443,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
     setError(name,{type:'manual',message});void focusFirstError({[name]:message},{root:formRef.current});
   };
   const onSubmit = async (data: PaymentFormData) => {
-    if (isUploading || recordMutation.isPending || submittingRef.current) return;
+    if (isUploading || recordMutation.isPending || debtIssue || reconcileRequired || submittingRef.current) return;
     if (!invoice) return;
     const timing = startCollectionTiming('invoice');
 
@@ -497,7 +510,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
         return;
       }
 
-      const depositDue = deriveInvoiceDepositDue(invoice);
+      const depositDue = debts ? contractDeposit(debts) : deriveInvoiceDepositDue(invoice);
       const appliedAmount = Math.min(totalAcrossLines - actualChange, outstandingAmount);
       const residualAfter = outstandingAmount - appliedAmount;
       const revenueDue = Math.max((invoice.total_amount || 0) - depositDue, 0);
@@ -511,12 +524,12 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
       const roundingWouldSkipDeposit =
         residualAfter > 0 &&
         residualAfter < ROUNDING_THRESHOLD &&
-        depositDue - depositAfter >= 0.01;
+        (debts ? contractDeposit(debts) > 0 : depositDue - depositAfter >= 0.01);
       const applyRounding =
         residualAfter > 0 &&
         residualAfter < ROUNDING_THRESHOLD &&
         totalAcrossLines > 0 &&
-        !roundingWouldSkipDeposit;
+        !roundingWouldSkipDeposit && (!debts || canRoundContract(debts, appliedAmount));
       if (applyRounding && !roundingAccountId) {
         toast.error('Thiếu sổ quỹ "Làm tròn tiền thiếu"');
         return;
@@ -531,6 +544,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
         : null;
       const fingerprint = JSON.stringify({
         invoice_id: invoice.id,
+        plan: debts && contractSnapshot(debts),
         payment_lines: data.payment_lines,
         payment_date: data.payment_date,
         keep_as_credit: keepAsCredit,
@@ -569,6 +583,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
           const recent = await fetchRecentInvoiceCollections([invoice.id]);
           const dup = findRecentDuplicateCollection(recent, totalAcrossLines, Date.now());
           if (dup) question = duplicateCollectionQuestion(dup);
+          if (debts) question = (await contractDuplicate(invoice.id, data.payment_date, totalAcrossLines)) ?? question;
         } catch (error) {
           setSubmitError('Chưa kiểm tra được các khoản thu gần đây. Chưa gửi lệnh thu tiền; dữ liệu đã nhập vẫn được giữ. Bấm ghi nhận để kiểm tra lại.');
           return;
@@ -594,6 +609,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
           invoice_id: invoice.id,
           collection_date: data.payment_date,
           tenders: data.payment_lines.map((line, index) => ({
+            ...(index === 0 ? contractTender(debts, duplicateAckRef.current === fingerprint) : {}),
             payment_method: line.payment_method,
             gross_amount: line.amount,
             account_id: line.account_id,
@@ -664,8 +680,8 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
     changeAmount: watchedKeepAsCredit ? undefined : previewActualChange });
   const previewError = previewPlan.ok === false && totalPaid > 0 ? previewPlan.error : null;
   const previewAppliedAmount = Math.max(0, Math.min(totalPaid - previewActualChange, outstandingAmount));
-  const newPaidAmount = (invoice.paid_amount || 0) + previewAppliedAmount;
-  const newOutstanding = (invoice.total_amount || 0) - newPaidAmount;
+  const newPaidAmount = (debts ? 0 : invoice.paid_amount || 0) + previewAppliedAmount;
+  const newOutstanding = outstandingAmount - previewAppliedAmount;
   // Áp dụng làm tròn tự động: residual > 0 và < 10K → coi như đã thanh toán
   // đủ; phần thiếu được ghi nhận vào sổ "Làm tròn tiền thiếu" (metadata).
   const ROUNDING_THRESHOLD = 10000;
@@ -681,12 +697,12 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
   const roundingBlockedByDeposit =
     newOutstanding > 0 &&
     newOutstanding < ROUNDING_THRESHOLD &&
-    previewDepositDue - previewDepositAfter >= 0.01;
+    (debts ? contractDeposit(debts) > 0 : previewDepositDue - previewDepositAfter >= 0.01);
   const willRound =
     newOutstanding > 0 &&
     newOutstanding < ROUNDING_THRESHOLD &&
     totalPaid > 0 &&
-    !roundingBlockedByDeposit;
+    !roundingBlockedByDeposit && (!debts || canRoundContract(debts, previewAppliedAmount));
   const roundingAmount = willRound ? newOutstanding : 0;
   const willBePaid = !previewError && (newOutstanding <= 0 || willRound);
   const willBePartialPaid = newPaidAmount > 0 && newOutstanding > 0 && !willRound;
@@ -808,6 +824,10 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
         </DialogHeader>
 
         <form ref={formRef} onSubmit={handleSubmit(onSubmit, onInvalid)} className="group/record space-y-4">
+          {debtIssue && !reconcileRequired && <p role="status" className="text-sm text-amber-800">
+            {debtIssue}
+            {retryDebts && <button type="button" className="ml-2 underline" onClick={retryDebts}>Thử lại</button>}
+          </p>}
           {/* Invoice Info */}
           <div className="bg-gray-50 p-4 rounded-md space-y-2 text-sm">
             <div className="flex justify-between">
@@ -831,10 +851,11 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
               <span className="font-medium text-green-600">{formatCurrency(invoice.paid_amount || 0)}</span>
             </div>
             <div className="flex justify-between border-t pt-2">
-              <span className="text-gray-900 font-medium">Còn lại:</span>
+              <span className="text-gray-900 font-medium">{debts ? 'Cả hợp đồng còn lại' : 'Còn lại:'}</span>
               <span className="font-bold text-orange-600">{formatCurrency(outstandingAmount)}</span>
             </div>
           </div>
+          {debts && <ContractAllocation rows={debts} amount={previewAppliedAmount} rounding={roundingAmount} />}
 
           {fields.length === 1 ? (
             <>
@@ -1281,7 +1302,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
 
               <div className="space-y-2 text-sm">
                 <div className="flex justify-between">
-                  <span className="text-gray-700">Đã thanh toán:</span>
+                  <span className="text-gray-700">{debts ? 'Trừ vào nợ lần này' : 'Đã thanh toán:'}</span>
                   <span className="font-medium text-green-600">{formatCurrency(newPaidAmount)}</span>
                 </div>
                 <div className="flex justify-between">
@@ -1363,7 +1384,7 @@ const RecordPaymentDialog = ({ open, onOpenChange, invoice }: RecordPaymentDialo
             </Button>
             <Button
               type="submit"
-              disabled={isProcessing || reconcileRequired || receivingBlocksSubmit}
+              disabled={isProcessing || reconcileRequired || !!debtIssue || receivingBlocksSubmit}
             >
               {isProcessing ? (
                 <>

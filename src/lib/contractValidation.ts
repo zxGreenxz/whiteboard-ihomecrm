@@ -97,6 +97,7 @@ export const transferContractFormSchema = z.object({
 //    min(cọc đã thu, cọc theo hợp đồng)); tự thêm, khoá, đúng một dòng; thành doanh thu thanh lý. Máy chủ
 //    kiểm ở terminate_contract_move_out_impl; không có ở Bỏ cọc và hai trường hợp sang nhượng.
 export const extraChargeItemSchema = z.object({
+  room_transfer_electric_charge_id: z.string().guid().optional(),
   meter_source: meterSourceReferenceSchema.optional(),
   kind: z.enum(['PRORATED', 'ELECTRIC', 'CLEANING', 'CUSTOM', 'BROKER_FEE', 'DEPOSIT_RETAINED']),
   description: z.string().min(1, 'Tên khoản thu không được để trống'),

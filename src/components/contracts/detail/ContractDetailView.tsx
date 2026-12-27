@@ -1,3 +1,5 @@
+import { canUse } from '@/lib/permissionPages';
+import { TransferElectricCard } from './TransferElectricCard';
 import { renewalRentNote } from '@/lib/contract-lifecycle/renewalRent';
 import { QueryRegion } from '@/components/errors/QueryRegion';
 import type { ContractDetailQueries } from './ContractDetailRegions';
@@ -250,6 +252,10 @@ const ContractDetailView = ({ id, onBack, showBackButton = true, title }: Contra
     </>
   );
 
+  const electricHistory = <TransferElectricCard key={contract.id} contractId={contract.id}
+    buildingId={contract.room?.building_id ?? contract.room?.building?.id ?? ''}
+    canCorrect={canUse(perms, 'contracts', 'edit') && canUse(perms, 'contracts', 'transfer')} />;
+
   // Mobile: trang chi tiết full-screen (scope CSS riêng, NGOÀI MainLayout) — giống
   // design. Import TĨNH (không lazy/Suspense) để không nháy frame trống khi mở;
   // CSS .cdt-* scope riêng nên không ảnh hưởng desktop.
@@ -260,7 +266,7 @@ const ContractDetailView = ({ id, onBack, showBackButton = true, title }: Contra
           contract={contract}
           animateEntry={frameShownFor !== id}
           queryStates={queryStates}
-          commissionFollowup={<>{rentSummary}<ContractCommissionFollowupPanel key={`commission:${contract.id}`} contractId={contract.id} /></>}
+          commissionFollowup={<>{rentSummary}{electricHistory}<ContractCommissionFollowupPanel key={`commission:${contract.id}`} contractId={contract.id} /></>}
           assetsCard={<ContractAssetsCard key={`assets:${contract.id}`} contract={contract} perms={perms} history={contractHistory} mobile />}
           exitCasePanel={contract.status === 'TERMINATED' ? <ContractExitCasePanel key={`exit:${contract.id}`} contract={contract} /> : null}
           services={contractServices}
@@ -295,7 +301,7 @@ const ContractDetailView = ({ id, onBack, showBackButton = true, title }: Contra
       {contract.status === 'TERMINATED' && <ContractExitCasePanel key={`exit:${contract.id}`} contract={contract} />}
       <ContractDetailDesktop
         contract={contract}
-        commissionFollowup={<>{rentSummary}<ContractCommissionFollowupPanel key={`commission:${contract.id}`} contractId={contract.id} /></>}
+        commissionFollowup={<>{rentSummary}{electricHistory}<ContractCommissionFollowupPanel key={`commission:${contract.id}`} contractId={contract.id} /></>}
         assetsCard={<ContractAssetsCard key={`assets:${contract.id}`} contract={contract} perms={perms} history={contractHistory} />}
         queryStates={queryStates}
         perms={perms}

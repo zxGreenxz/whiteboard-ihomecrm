@@ -64,3 +64,12 @@ it('builders require snapshot/decision/retry identity while preserving original 
   expect(buildRenewNoticeArgs({contractId:contract,expectedUpdatedAt:at,newEndDate:'2027-12-31',noticeChoice:'CANCEL',requestId:id(20),newRentPrice:100,newDeposit:200,notes:'Note'},org)).toMatchObject({p_notice_choice:'CANCEL',p_new_rent_price:100,p_new_deposit:200,p_expected_updated_at:at});
   expect(buildTransferRoomNoticeArgs({contractId:contract,expectedUpdatedAt:at,newRoomId:newRoom,transferDate:'2026-10-01',newDeposit:200,quoteKey:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',requestId:id(20),notes:'Note'},org)).toMatchObject({p_new_room_id:newRoom,p_new_deposit:200,p_quote_key:'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',p_notes:'Note'});
 });
+
+it('gửi điện trong yêu cầu chuyển và loại dữ kiện không hợp lệ trước khi gọi máy chủ',()=>{
+  const args={contractId:contract,expectedUpdatedAt:at,newRoomId:newRoom,transferDate:'2026-10-01',newDeposit:200,quoteKey:'a'.repeat(32),requestId:id(20)};
+  const reading={meter_id:id(21),reading_id:null,previous_reading:1263,current_reading:1399,unit_price:3500};
+  expect(buildTransferRoomNoticeArgs({...args,electric:[reading]},org).p_electric).toEqual([reading]);
+  expect(buildTransferRoomNoticeArgs({...args,electric:[]},org).p_electric).toEqual([]);
+  for(const item of [{...reading,current_reading:1250},{...reading,unit_price:-1},{...reading,amount:1}])
+    expect(()=>buildTransferRoomNoticeArgs({...args,electric:[item]},org)).toThrow();
+});
