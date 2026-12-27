@@ -1,5 +1,5 @@
 {
   "appId": "vn.ihome.crm",
   "appName": "iHome CRM",
-  "webDir": "../dist"
+  "webDir": "web-assets"
 }

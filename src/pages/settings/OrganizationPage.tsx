@@ -25,7 +25,7 @@ import {
 } from 'lucide-react';
 import MainLayout from '@/components/layout/MainLayout';
 import TheMoiTruongTest from '@/components/settings/TheMoiTruongTest';
-import { IS_TEST_ENV } from '@/lib/appEnvironment';
+import { CAN_SYNC_ORIGINAL_TEST } from '@/lib/appEnvironment';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -263,7 +263,7 @@ export default function OrganizationPage() {
           </Suspense>
         )}
 
-        {IS_TEST_ENV && <TheMoiTruongTest />}
+        {CAN_SYNC_ORIGINAL_TEST && <TheMoiTruongTest />}
       </div>
       </QueryRegion>
     </MainLayout>

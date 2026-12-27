@@ -2,6 +2,7 @@ import { focusFirstError } from '@/lib/asyncFormErrors';
 import { useEffect, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { useLogin } from '@/hooks/useAuth';
+import { isNativeIos } from '@/lib/mobileRuntime';
 import { hideAppSplash } from '@/lib/appSplash';
 import { resolveLoginRedirect } from '@/lib/authRedirect';
 import { Button } from '@/components/ui/button';
@@ -13,6 +14,9 @@ import { Eye, EyeOff, Building2 } from 'lucide-react';
 
 const Login = () => {
   const location = useLocation();
+  const nativeSlot = isNativeIos() ? import.meta.env.VITE_IOS_TEST_PROJECT : undefined;
+  const expectedHost = nativeSlot === 'greenx' ? 'greenx.localhost' : 'localhost';
+  const projectLabel = nativeSlot === 'greenx' ? 'Greenx Pro' : 'iHome CRM Free';
   const [formData, setFormData] = useState({
     identifier: '', // Can be phone or email
     password: '',
@@ -81,7 +85,9 @@ const Login = () => {
           </div>
           <CardTitle className="text-2xl font-bold text-center">Đăng nhập</CardTitle>
           <CardDescription className="text-center">
-            Đăng nhập để quản lý bất động sản của bạn
+            {nativeSlot
+              ? (window.location.hostname === expectedHost ? projectLabel : 'Sai môi trường iPhone')
+              : 'Đăng nhập để quản lý bất động sản của bạn'}
           </CardDescription>
         </CardHeader>
         <form onSubmit={handleSubmit}>

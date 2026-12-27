@@ -2,6 +2,12 @@
 
 Bản TestFlight nội bộ dùng project Supabase TEST của iHome CRM. Đăng nhập bằng tài khoản CRM được cấp ở TEST. Dùng công việc và hồ sơ DEMO khi thử chụp ảnh. Các bản cài đặt mang cùng Bundle ID nhận cập nhật qua TestFlight. Mỗi build có hiệu lực tối đa 90 ngày.
 
+## Đổi project TEST trên iPhone
+
+Bản ký có hai project. Greenx Pro là môi trường mặc định. Để đổi, hoàn tất thao tác đang làm, mở **Cài đặt → Ứng dụng → iHome CRM → Môi trường thử nghiệm**, chọn **iHome CRM Free** hoặc **Greenx Pro**, đóng hẳn iHome CRM rồi mở lại. Trên iOS 15–17, tìm iHome CRM trực tiếp trong danh sách Cài đặt. Đăng nhập ở môi trường vừa chọn. Thao tác đã lưu hoặc còn chờ đồng bộ ở một project sẽ chỉ xuất hiện ở project đó.
+
+Workflow dùng biến repo `TEST_SUPABASE_PUBLISHABLE_KEY` cho project Free. Để đóng gói Greenx, đặt đủ `GREENX_TEST_SUPABASE_REF`, `GREENX_TEST_PUBLISHABLE_KEY` và `GREENX_TEST_WEB_ORIGIN`. Tạo Preview riêng trên nhánh `test-greenx` dùng đúng project Greenx, dùng CSP của nhánh cho phép đúng host Supabase Greenx ở `connect-src`, `img-src`, `media-src`, `frame-src` và WebSocket Greenx ở `connect-src`. Xác minh đăng nhập, link chia sẻ và đặt lại mật khẩu trên Preview trước khi gán biến origin. CI mở từng môi trường đã cấu hình trên Simulator. Upload TestFlight yêu cầu cả hai môi trường.
+
 ## Chuẩn bị trên Windows
 
 1. Kích hoạt [Apple Developer Program](https://developer.apple.com/programs/enroll/) và chấp nhận thỏa thuận đang chờ trong App Store Connect. Trong **Certificates, Identifiers & Profiles → Identifiers**, tạo App ID loại **App**, chọn **Explicit**. ID mặc định của CRM là `vn.ihome.crm`. Nếu Apple cấp ID khác, đặt biến `IOS_BUNDLE_ID` bằng ID đã đăng ký.

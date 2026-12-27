@@ -30,6 +30,10 @@ const TRO_PRODUCTION = troProduction(import.meta.env?.VITE_SUPABASE_URL);
 /** Đúng là môi trường TEST: build khai TEST VÀ database không phải production. */
 export const IS_TEST_ENV = KHAI_TEST && !TRO_PRODUCTION;
 
+// The sync workflow owns only the original TEST database.
+export const CAN_SYNC_ORIGINAL_TEST = IS_TEST_ENV &&
+  import.meta.env?.VITE_SUPABASE_URL === 'https://hzulujxgonszuleqticb.supabase.co';
+
 /** Cấu hình mâu thuẫn: build khai TEST nhưng database là PRODUCTION. */
 export const MOI_TRUONG_MAU_THUAN = KHAI_TEST && TRO_PRODUCTION;
 
