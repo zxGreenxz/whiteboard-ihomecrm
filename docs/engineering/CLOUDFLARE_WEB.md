@@ -2,7 +2,9 @@
 
 GitHub giữ mã và kiểm thử. Supabase giữ Auth, dữ liệu và Edge Functions. Worker web
 phục vụ Vite và API cùng tên miền. Worker tài liệu yêu cầu mật khẩu cả khi đọc ảnh.
-Dự án R2 hiện có vẫn dùng cấu hình riêng trong `infra/cloudflare-worker`.
+Dự án R2 hiện có vẫn dùng cấu hình riêng trong `infra/cloudflare-worker`. Không workflow
+nào phát hành nó: chạy `npm --prefix infra/cloudflare-worker run deploy` trên máy đã đăng
+nhập `wrangler`, xong mới phát hành bản web cần tới nó.
 
 | Nhánh | Worker | Tên miền | Phạm vi |
 | --- | --- | --- | --- |
