@@ -1,51 +1,51 @@
 {
   "$comment": "Sinh bởi scripts/generate-bundle-inventory.mjs sau `npm run build`. Ngưỡng là RATCHET: chỉ được giảm. Tăng ngưỡng là một quyết định, phải ghi lý do trong commit.",
-  "soChunk": 678,
-  "soTrangLazy": 113,
-  "bytesEntry": 247440,
-  "bytesTong": 11240478,
+  "soChunk": 528,
+  "soTrangLazy": 97,
+  "bytesEntry": 235604,
+  "bytesTong": 8653129,
   "top10": [
     {
-      "ten": "ProfitHubPage",
-      "bytes": 515231
-    },
-    {
       "ten": "xlsx",
-      "bytes": 500005
+      "bytes": 429487
     },
     {
       "ten": "generateCategoricalChart",
       "bytes": 349487
     },
     {
-      "ten": "HermesConnectionsPage",
-      "bytes": 292477
-    },
-    {
       "ten": "index",
-      "bytes": 247440
-    },
-    {
-      "ten": "ChatZaloPage",
-      "bytes": 239642
+      "bytes": 235604
     },
     {
       "ten": "vendor",
       "bytes": 221973
     },
     {
-      "ten": "SalePhongPage",
-      "bytes": 217403
-    },
-    {
-      "ten": "ThanhToan",
-      "bytes": 196648
+      "ten": "ChatPanel",
+      "bytes": 215649
     },
     {
       "ten": "docxtemplater",
       "bytes": 192722
+    },
+    {
+      "ten": "ProfitHubPage",
+      "bytes": 189957
+    },
+    {
+      "ten": "ChatZaloPage",
+      "bytes": 185187
+    },
+    {
+      "ten": "ThanhToan",
+      "bytes": 180229
+    },
+    {
+      "ten": "vendor",
+      "bytes": 163878
     }
   ],
-  "nguongEntryBytes": 247440,
-  "nguongTongBytes": 11240478
+  "nguongEntryBytes": 235604,
+  "nguongTongBytes": 8653129
 }
